@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ScanWarning } from "../ipc/bindings/ScanWarning";
 import type { DocMeta } from "../ipc/bindings/DocMeta";
 import { buildTree, defaultExpanded, flattenTree } from "./tree";
@@ -18,6 +18,11 @@ export function FileTree({ docs, warnings, selected, onSelect }: FileTreeProps) 
   const [warningsOpen, setWarningsOpen] = useState(false);
 
   const items = useMemo(() => flattenTree(root, expanded), [root, expanded]);
+
+  // 折叠/数据变化后游标不越界
+  useEffect(() => {
+    setCursor((c) => Math.min(c, Math.max(items.length - 1, 0)));
+  }, [items]);
 
   const toggle = (path: string) => {
     setExpanded((prev) => {

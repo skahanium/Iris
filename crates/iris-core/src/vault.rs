@@ -221,7 +221,7 @@ pub fn scan_vault(root: &Path) -> Result<VaultInfo, CoreError> {
         };
         let title = {
             let name = rel_str.rsplit('/').next().unwrap_or(&rel_str);
-            normalize_nfc(name.trim_end_matches(".md"))
+            normalize_nfc(name.strip_suffix(".md").unwrap_or(name))
         };
         docs.push(DocMeta {
             rel_path: rel_str,
@@ -371,7 +371,11 @@ pub fn read_doc(root: &str, rel_path: &str) -> Result<DocContent, CoreError> {
     };
     let text = stripped.replace("\r\n", "\n");
 
-    let meta = std::fs::metadata(&real)?;
+    let meta = std::fs::metadata(&real).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => CoreError::DocNotFound,
+        std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+        _ => CoreError::Io(e),
+    })?;
     Ok(DocContent {
         rel_path: rel_path.to_string(),
         text,
@@ -490,6 +494,21 @@ mod tests {
         let info = scan_vault(Path::new(&v.path())).unwrap();
         let rels: Vec<&str> = info.docs.iter().map(|d| d.rel_path.as_str()).collect();
         assert_eq!(rels, vec!["a.md", "a/a.md", "b/z.md"]);
+    }
+
+    #[test]
+    fn title_strips_only_one_md_suffix() {
+        let v = TempVault::new();
+        v.write("a.md.md", b"");
+        v.write("notes.md", b"");
+        let info = scan_vault(Path::new(&v.path())).unwrap();
+        let by_rel: std::collections::HashMap<&str, &str> = info
+            .docs
+            .iter()
+            .map(|d| (d.rel_path.as_str(), d.title.as_str()))
+            .collect();
+        assert_eq!(by_rel["a.md.md"], "a.md");
+        assert_eq!(by_rel["notes.md"], "notes");
     }
 
     #[test]
@@ -747,8 +766,8 @@ mod tests {
         assert_eq!(info.docs.len(), 2000);
         println!("2k 文件扫描耗时：{elapsed:?}");
         assert!(
-            elapsed < std::time::Duration::from_millis(2000),
-            "2k 扫描过慢：{elapsed:?}"
+            elapsed < std::time::Duration::from_millis(500),
+            "2k 扫描超预算（500ms）：{elapsed:?}"
         );
     }
 }
