@@ -1,6 +1,6 @@
 # S1 · 打开与树
 
-> 所属：M0 · 依赖：S0 · 规模：1–2 天 · 状态：未开工
+> 所属：M0 · 依赖：S0 · 规模：1–2 天 · 状态：已完成（2026-11-25，DoD 全过；文档视图中文/代码块渲染留人工目检）
 >
 > 契约依据：[spec §2.2 / §2.9](../spec.md)、[commands](../commands.md)
 
@@ -54,7 +54,7 @@
 root: String
 name: String
 docs: DocMeta[]        // rel_path（原始）, title（NFC）, size, mtime_ms
-warnings: ScanWarning[] // duplicate_nfc | case_conflict | invalid_name | non_utf8_path | unreadable
+warnings: ScanWarning[] // duplicate_nfc | case_conflict | invalid_name | non_utf8_path | unreadable | symlink_outside
 ```
 
 `DocContent`：
@@ -67,7 +67,7 @@ rel_path, text, hash, mtime_ms, original_line_ending
 
 ### 4.2 内核：命令与 IPC
 
-- 命令 `app.openVault { path }` → `VaultInfo`（公共）。
+- 命令 `app.openVault { path }` → `VaultInfo`（内部，与 commands.md 一致；宿主 UI 可执行）。
 - 只读接口直连：`vault_open(path)`、`doc_read(rel_path)`；不强制走命令层。
 - 错误码：`VAULT_NOT_FOUND`、`NOT_A_DIRECTORY`、`PERMISSION_DENIED`、`INVALID_PATH`、`DOC_NOT_FOUND`、`UNSUPPORTED_ENCODING`。
 

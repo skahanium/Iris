@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import { CommandPalette } from "./shell/CommandPalette";
+import { FileTree } from "./shell/FileTree";
+import { ReadOnlyDoc } from "./editor/ReadOnlyDoc";
 import { bindShortcuts } from "./shell/keymap";
-import { executeCommand, listCommands } from "./ipc/commands";
+import { executeCommand, listCommands, readDoc } from "./ipc/commands";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
+import type { DocContent } from "./ipc/bindings/DocContent";
+import type { VaultInfo } from "./ipc/bindings/VaultInfo";
 import styles from "./App.module.css";
 
 export default function App() {
@@ -11,6 +16,9 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [version, setVersion] = useState("—");
+  const [vault, setVault] = useState<VaultInfo | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [doc, setDoc] = useState<DocContent | null>(null);
 
   useEffect(() => {
     listCommands()
@@ -24,11 +32,38 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
+  const openVault = useCallback(async () => {
+    try {
+      const picked = await open({ directory: true });
+      if (typeof picked !== "string") return;
+      const value = await executeCommand("app.openVault", { path: picked });
+      const info = value as VaultInfo;
+      setVault(info);
+      setSelected(null);
+      setDoc(null);
+      setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
+    } catch (e: unknown) {
+      // 失败保留当前 vault
+      setToast(errorText(e));
+    }
+  }, []);
+
+  const selectDoc = useCallback(async (relPath: string) => {
+    try {
+      const content = await readDoc(relPath);
+      setSelected(relPath);
+      setDoc(content);
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+  }, []);
+
   useEffect(() => {
     return bindShortcuts([
       { key: "k", meta: true, handler: () => setPaletteOpen((open) => !open) },
+      { key: "o", meta: true, handler: () => void openVault() },
     ]);
-  }, []);
+  }, [openVault]);
 
   useEffect(() => {
     if (!toast) return;
@@ -36,31 +71,63 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const runCommand = useCallback(async (id: string) => {
-    setPaletteOpen(false);
-    try {
-      const value = await executeCommand(id);
-      setToast(describeResult(id, value));
-    } catch (e: unknown) {
-      setToast(errorText(e));
-    }
-  }, []);
+  const runCommand = useCallback(
+    async (id: string) => {
+      setPaletteOpen(false);
+      // 需要参数的命令由外壳供给参数源（对话框），再走命令层执行
+      if (id === "app.openVault") {
+        await openVault();
+        return;
+      }
+      try {
+        const value = await executeCommand(id);
+        setToast(describeResult(id, value));
+      } catch (e: unknown) {
+        setToast(errorText(e));
+      }
+    },
+    [openVault],
+  );
 
   return (
     <div className={styles.app}>
       <div className={styles.main}>
         <aside className={styles.sidebar}>
-          <div className={styles.sidebarHeader}>文件树</div>
-          <div className={styles.sidebarEmpty}>打开文件夹后在此显示（S1）</div>
+          <div className={styles.sidebarHeader}>
+            <span>文件树</span>
+            <button type="button" className={styles.openBtn} onClick={() => void openVault()}>
+              打开…
+            </button>
+          </div>
+          {vault ? (
+            <FileTree
+              key={vault.root}
+              docs={vault.docs}
+              warnings={vault.warnings}
+              selected={selected}
+              onSelect={(rel) => void selectDoc(rel)}
+            />
+          ) : (
+            <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
+          )}
         </aside>
 
         <main className={styles.content}>
-          <div className={styles.contentEmpty}>
-            <p className={styles.emptyTitle}>还没有 vault</p>
-            <p className={styles.emptyHint}>
-              打开文件夹、编辑与保存在后续步骤接入。按 ⌘K 查看已注册命令。
-            </p>
-          </div>
+          {!vault && (
+            <div className={styles.contentEmpty}>
+              <p className={styles.emptyTitle}>还没有 vault</p>
+              <p className={styles.emptyHint}>
+                按 ⌘O 打开一个文件夹。此版本只读——编辑与保存在后续步骤接入。
+              </p>
+            </div>
+          )}
+          {vault && !doc && (
+            <div className={styles.contentEmpty}>
+              <p className={styles.emptyTitle}>未选择文档</p>
+              <p className={styles.emptyHint}>从左侧文件树选择一篇文档。</p>
+            </div>
+          )}
+          {doc && <ReadOnlyDoc doc={doc} />}
         </main>
 
         <button
@@ -81,8 +148,10 @@ export default function App() {
 
       <footer className={styles.statusbar}>
         <span>Iris {version}</span>
+        <span>
+          {vault ? `${vault.name} · ${vault.docs.length} 篇` : "未打开 vault"}
+        </span>
         <span>{commands.length} 条命令</span>
-        <span>未打开 vault</span>
       </footer>
 
       {paletteOpen && (

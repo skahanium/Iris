@@ -4,9 +4,11 @@ mod ipc;
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             ipc::command_execute,
-            ipc::command_list
+            ipc::command_list,
+            ipc::doc_read
         ])
         .run(tauri::generate_context!())
         .expect("error while running Iris");

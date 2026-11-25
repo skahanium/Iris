@@ -95,11 +95,19 @@ pub fn execute(id: &str, params: Value) -> Result<Value, CoreError> {
     }
     match id {
         "app.about" => {
-            let _ = params;
+            let _ = &params;
             Ok(serde_json::json!({
                 "name": "Iris",
                 "version": env!("CARGO_PKG_VERSION"),
             }))
+        }
+        "app.openVault" => {
+            let path = params
+                .get("path")
+                .and_then(|v| v.as_str())
+                .ok_or(CoreError::InvalidParams)?;
+            let info = crate::vault::open_vault(path)?;
+            serde_json::to_value(&info).map_err(|e| CoreError::Internal(e.to_string()))
         }
         _ => Err(CoreError::NotImplemented),
     }
@@ -176,11 +184,24 @@ mod tests {
 
     #[test]
     fn execute_registered_stubs_report_not_implemented() {
-        for id in ["app.openVault", "app.openSettings"] {
-            let err = execute(id, serde_json::Value::Null).unwrap_err();
-            assert!(matches!(err, CoreError::NotImplemented), "{id}");
-            assert_eq!(err.code(), "NOT_IMPLEMENTED");
-        }
+        let err = execute("app.openSettings", serde_json::Value::Null).unwrap_err();
+        assert!(matches!(err, CoreError::NotImplemented));
+        assert_eq!(err.code(), "NOT_IMPLEMENTED");
+    }
+
+    #[test]
+    fn execute_open_vault_dispatches() {
+        // 缺参 → INVALID_PARAMS
+        let err = execute("app.openVault", serde_json::Value::Null).unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
+
+        // 路径不存在 → VAULT_NOT_FOUND
+        let err = execute(
+            "app.openVault",
+            serde_json::json!({ "path": "/nonexistent-iris-vault" }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "VAULT_NOT_FOUND");
     }
 
     /// ts-rs 导出：`cargo test` 生成 `src/ipc/bindings/`，供前端 typecheck。

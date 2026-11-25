@@ -67,6 +67,13 @@ pub fn command_list(context: Option<Value>) -> Result<Vec<CommandDescriptor>, Ip
     Ok(commands::registry())
 }
 
+/// 只读接口：读取当前 vault 中的文档（S1）。
+/// `rel_path` 为 vault 相对路径（m0 共用约定）。
+#[tauri::command]
+pub fn doc_read(rel_path: String) -> Result<iris_core::vault::DocContent, IpcError> {
+    Ok(iris_core::vault::read_doc_in_current(&rel_path)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CommandRequest, CommandResult, IpcError};

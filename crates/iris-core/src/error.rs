@@ -4,8 +4,16 @@ use std::fmt;
 
 #[derive(Debug)]
 pub enum CoreError {
-    NotFound,
+    // S1：vault 与文档访问
+    VaultNotFound,
+    NotADirectory,
+    PermissionDenied,
+    DocNotFound,
+    UnsupportedEncoding,
+    // 通用
     InvalidPath,
+    InvalidParams,
+    NotFound,
     WriteConflict,
     NotImplemented,
     InvalidCommand,
@@ -16,8 +24,14 @@ pub enum CoreError {
 impl CoreError {
     pub fn code(&self) -> &'static str {
         match self {
-            CoreError::NotFound => "NOT_FOUND",
+            CoreError::VaultNotFound => "VAULT_NOT_FOUND",
+            CoreError::NotADirectory => "NOT_A_DIRECTORY",
+            CoreError::PermissionDenied => "PERMISSION_DENIED",
+            CoreError::DocNotFound => "DOC_NOT_FOUND",
+            CoreError::UnsupportedEncoding => "UNSUPPORTED_ENCODING",
             CoreError::InvalidPath => "INVALID_PATH",
+            CoreError::InvalidParams => "INVALID_PARAMS",
+            CoreError::NotFound => "NOT_FOUND",
             CoreError::WriteConflict => "WRITE_CONFLICT",
             CoreError::NotImplemented => "NOT_IMPLEMENTED",
             CoreError::InvalidCommand => "INVALID_COMMAND",
@@ -30,8 +44,14 @@ impl CoreError {
 impl fmt::Display for CoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CoreError::NotFound => write!(f, "目标不存在"),
+            CoreError::VaultNotFound => write!(f, "vault 不存在或未打开"),
+            CoreError::NotADirectory => write!(f, "路径不是文件夹"),
+            CoreError::PermissionDenied => write!(f, "没有访问权限"),
+            CoreError::DocNotFound => write!(f, "文档不存在"),
+            CoreError::UnsupportedEncoding => write!(f, "文档不是 UTF-8 编码"),
             CoreError::InvalidPath => write!(f, "路径非法"),
+            CoreError::InvalidParams => write!(f, "命令参数非法"),
+            CoreError::NotFound => write!(f, "目标不存在"),
             CoreError::WriteConflict => write!(f, "写入冲突：文件已在外部修改"),
             CoreError::NotImplemented => write!(f, "命令尚未实现"),
             CoreError::InvalidCommand => write!(f, "未知命令"),
@@ -52,7 +72,11 @@ impl std::error::Error for CoreError {
 
 impl From<std::io::Error> for CoreError {
     fn from(value: std::io::Error) -> Self {
-        CoreError::Io(value)
+        match value.kind() {
+            std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+            std::io::ErrorKind::NotFound => CoreError::NotFound,
+            _ => CoreError::Io(value),
+        }
     }
 }
 
@@ -62,12 +86,27 @@ mod tests {
 
     #[test]
     fn error_codes_are_stable() {
-        assert_eq!(CoreError::NotFound.code(), "NOT_FOUND");
+        assert_eq!(CoreError::VaultNotFound.code(), "VAULT_NOT_FOUND");
+        assert_eq!(CoreError::NotADirectory.code(), "NOT_A_DIRECTORY");
+        assert_eq!(CoreError::PermissionDenied.code(), "PERMISSION_DENIED");
+        assert_eq!(CoreError::DocNotFound.code(), "DOC_NOT_FOUND");
+        assert_eq!(
+            CoreError::UnsupportedEncoding.code(),
+            "UNSUPPORTED_ENCODING"
+        );
         assert_eq!(CoreError::InvalidPath.code(), "INVALID_PATH");
+        assert_eq!(CoreError::InvalidParams.code(), "INVALID_PARAMS");
+        assert_eq!(CoreError::NotFound.code(), "NOT_FOUND");
         assert_eq!(CoreError::WriteConflict.code(), "WRITE_CONFLICT");
         assert_eq!(CoreError::NotImplemented.code(), "NOT_IMPLEMENTED");
         assert_eq!(CoreError::InvalidCommand.code(), "INVALID_COMMAND");
         assert_eq!(CoreError::Io(std::io::Error::other("x")).code(), "IO");
         assert_eq!(CoreError::Internal("x".into()).code(), "INTERNAL");
+    }
+
+    #[test]
+    fn io_error_kind_maps_to_permission_denied() {
+        let err: CoreError = std::io::Error::from(std::io::ErrorKind::PermissionDenied).into();
+        assert_eq!(err.code(), "PERMISSION_DENIED");
     }
 }

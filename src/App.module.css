@@ -20,11 +20,30 @@
 }
 
 .sidebarHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: var(--sp-2) var(--sp-3);
   font-size: 11px;
   letter-spacing: 0.08em;
   color: var(--muted);
   border-bottom: 1px solid var(--hairline);
+}
+
+.openBtn {
+  padding: 2px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+  letter-spacing: 0;
+}
+
+.openBtn:hover {
+  color: var(--accent);
 }
 
 .sidebarEmpty {
