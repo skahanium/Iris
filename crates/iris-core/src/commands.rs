@@ -192,11 +192,4 @@ mod tests {
         Actor::export_all_to(&dir).unwrap();
         CommandDescriptor::export_all_to(&dir).unwrap();
     }
-
-    #[allow(dead_code)]
-    fn assert_visibility_variants() {
-        // 编译期锁死两种可见性
-        let _: CommandVisibility = CommandVisibility::Public;
-        let _: CommandVisibility = CommandVisibility::Internal;
-    }
 }

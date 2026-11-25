@@ -3,15 +3,14 @@
 //! `CommandDescriptor` 在 iris-core 定义，此处只 re-export。
 //! 唯一写入口 `command_execute`；只读接口 `command_list` 直连，不进命令注册表。
 
-use iris_core::commands::{self, CommandDescriptor};
+use iris_core::commands;
 use iris_core::error::CoreError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-// 命令描述符的唯一定义在 iris-core；re-export 供本模块与前端绑定使用。
-#[allow(unused_imports)]
-pub use iris_core::commands::CommandDescriptor as _CommandDescriptorReExport;
+// 命令描述符的唯一定义在 iris-core；re-export 供本模块签名与前端绑定使用。
+pub use iris_core::commands::CommandDescriptor;
 
 /// 命令请求信封。
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -22,19 +21,21 @@ pub struct CommandRequest {
 }
 
 /// 命令结果信封：成功恒为 `{ ok: true, value }`。
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct CommandResult {
     pub ok: bool,
     #[ts(type = "unknown")]
     pub value: Option<Value>,
 }
 
-/// IPC 错误信封。`code` 一律取自 `CoreError::code()`，不在别处手写字符串。
-#[derive(Debug, Clone, Serialize, TS)]
+/// IPC 错误信封 `{ code, message, details? }`。
+/// `code` 一律取自 `CoreError::code()`，不在别处手写字符串。
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IpcError {
     pub code: String,
     pub message: String,
-    #[ts(type = "unknown")]
+    #[ts(type = "unknown", optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<Value>,
 }
 
@@ -77,6 +78,25 @@ mod tests {
         let err: IpcError = CoreError::NotImplemented.into();
         assert_eq!(err.code, "NOT_IMPLEMENTED");
         assert_eq!(err.details, None);
+    }
+
+    #[test]
+    fn ipc_envelope_shapes_match_contract() {
+        // 成功信封：{ ok: true, value }
+        let ok = super::command_execute(CommandRequest {
+            id: "app.about".into(),
+            params: serde_json::Value::Null,
+        })
+        .unwrap();
+        let json = serde_json::to_value(&ok).unwrap();
+        assert_eq!(json["ok"], true);
+        assert!(json.get("value").is_some());
+
+        // 错误信封：{ code, message }，details 缺省时不出现
+        let err_json = serde_json::to_value(IpcError::from(CoreError::NotImplemented)).unwrap();
+        assert_eq!(err_json["code"], "NOT_IMPLEMENTED");
+        assert!(err_json["message"].is_string());
+        assert!(err_json.get("details").is_none());
     }
 
     #[test]

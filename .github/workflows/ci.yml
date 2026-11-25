@@ -10,9 +10,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Rust toolchain（rust-toolchain.toml 固定版本）
-        run: rustup show
-
       - uses: pnpm/action-setup@v4
         with:
           version: 12

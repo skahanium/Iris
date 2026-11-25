@@ -32,15 +32,17 @@ check_dir() {
     return 1
   fi
 
-  for f in $(find_outside_ipc "$dir"); do
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
     hits=$(grep -n -F 'invoke(' "${f}" || true)
     if [ -n "$hits" ]; then
       report "R1 invoke 只能经 src/ipc/：${f}" "$hits"
       violations=$((violations + 1))
     fi
-  done
+  done < <(find_outside_ipc "$dir")
 
-  for f in $(find_all "$dir"); do
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
     for p in '@tauri-apps/plugin-fs' '@tauri-apps/plugin-http' 'fetch(' 'XMLHttpRequest' 'WebSocket'; do
       hits=$(grep -n -F "$p" "${f}" || true)
       if [ -n "$hits" ]; then
@@ -53,7 +55,7 @@ check_dir() {
       report "R2 禁止 node:* 导入：${f}" "$hits"
       violations=$((violations + 1))
     fi
-  done
+  done < <(find_all "$dir")
 
   if [ "$violations" -gt 0 ]; then
     echo "边界检查失败：${violations} 处违规（${dir}）" >&2
@@ -113,6 +115,14 @@ self_test() {
   mkdir -p "$tmp/clean"
   echo 'export const a = 1' >"$tmp/clean/a.ts"
   expect_pass "干净目录" "$tmp/clean"
+
+  mkdir -p "$tmp/space ok"
+  echo 'export const a = 1' >"$tmp/space ok/a b.ts"
+  expect_pass "空格文件名放行" "$tmp/space ok"
+
+  mkdir -p "$tmp/space bad"
+  echo 'invoke("x")' >"$tmp/space bad/a b.ts"
+  expect_fail "空格文件名违规拦截" "$tmp/space bad"
 
   if [ "$SELF_FAILED" -ne 0 ]; then
     echo "边界脚本自检失败" >&2

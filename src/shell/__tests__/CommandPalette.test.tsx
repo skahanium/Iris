@@ -92,6 +92,15 @@ describe("CommandPalette", () => {
     expect(onExecute).toHaveBeenCalledWith("app.openSettings");
   });
 
+  it("过滤无结果时键盘不越界、Enter 不执行", () => {
+    const { input, onExecute } = setup();
+    fireEvent.change(input, { target: { value: "zzz" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onExecute).not.toHaveBeenCalled();
+  });
+
   it("Esc 关闭", () => {
     const { input, onClose } = setup();
     fireEvent.keyDown(input, { key: "Escape" });

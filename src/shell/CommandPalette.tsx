@@ -40,7 +40,9 @@ export function CommandPalette({
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
-        setSelectedIndex((i) => Math.min(i + 1, filtered.length - 1));
+        setSelectedIndex((i) =>
+          Math.min(i + 1, Math.max(filtered.length - 1, 0)),
+        );
         break;
       case "ArrowUp":
         event.preventDefault();
