@@ -1,0 +1,469 @@
+//! 写入闸门（spec I7–I9）：内核中唯一的文件写入路径。
+//!
+//! 算法：条件校验 → `.iris/tmp/` 临时文件 + fsync → rename →（尽力）fsync 目标父目录。
+//! hash 约定与 `vault::read_doc` 一致：blake3 对磁盘原始字节。
+//! `expected_hash` 语义：`Some(h)` = 当前必须等于 h；`None` = 目标必须不存在（仅供新建）。
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::error::CoreError;
+use crate::model::Actor;
+use crate::path::{normalize_nfc, resolve_rel, validate_rel_path};
+use crate::vault::mtime_ms;
+
+/// 临时文件保留上限：超过即在 open_vault 时清理。
+const TEMP_MAX_AGE: Duration = Duration::from_secs(3600);
+
+#[derive(Debug, Clone)]
+pub struct WriteResult {
+    /// blake3（写入后的磁盘原始字节）
+    pub hash: String,
+    pub mtime_ms: i64,
+}
+
+// 测试专用：模拟 rename 失败，验证临时文件清理。
+#[cfg(test)]
+thread_local! {
+    static FAIL_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub fn set_fail_rename(fail: bool) {
+    FAIL_RENAME.with(|f| f.set(fail));
+}
+
+fn do_rename(temp: &Path, target: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if FAIL_RENAME.with(|f| f.get()) {
+        return Err(std::io::Error::other("模拟 rename 失败"));
+    }
+    std::fs::rename(temp, target)
+}
+
+/// 写入文档。所有写入必经此闸门。
+pub fn write_doc(
+    root: &str,
+    rel_path: &str,
+    content: &str,
+    expected_hash: Option<&str>,
+    actor: &Actor,
+) -> Result<WriteResult, CoreError> {
+    let _ = actor; // 写入者身份：为审计预留（I9），S2 起随写入携带
+    validate_rel_path(rel_path)?;
+    let target = resolve_rel(root, rel_path)?;
+
+    // 1. 条件校验
+    let current_raw = match std::fs::read(&target) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let current_hash = current_raw
+        .as_ref()
+        .map(|b| blake3::hash(b).to_hex().to_string());
+    match expected_hash {
+        Some(h) => {
+            if current_hash.as_deref() != Some(h) {
+                return Err(CoreError::WriteConflict {
+                    current: current_hash,
+                });
+            }
+        }
+        None => {
+            if current_hash.is_some() {
+                return Err(CoreError::DocExists);
+            }
+        }
+    }
+
+    // 2. 行尾：写回既有文件的原始行尾；新建/混合为 LF
+    let bytes = encode_content(content, current_raw.as_deref());
+
+    // 3. 临时文件 + fsync + rename
+    let hash = write_bytes_atomic(root, &target, &bytes)?;
+    let mtime_ms = std::fs::metadata(&target)
+        .map(|m| mtime_ms(&m))
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => CoreError::DocNotFound,
+            std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+            _ => CoreError::Io(e),
+        })?;
+    Ok(WriteResult { hash, mtime_ms })
+}
+
+/// 新建文档：名称校验 + must-not-exist 语义。返回 (rel_path, WriteResult)。
+pub fn create_doc(
+    root: &str,
+    folder: &str,
+    name: &str,
+    content: &str,
+) -> Result<(String, WriteResult), CoreError> {
+    let file_name = validate_new_name(name)?;
+    if !folder.is_empty() {
+        validate_rel_path(folder)?;
+        let dir = resolve_rel(root, folder)?;
+        if !dir.is_dir() {
+            return Err(CoreError::NotFound);
+        }
+    }
+    let rel_path = if folder.is_empty() {
+        file_name.clone()
+    } else {
+        format!("{folder}/{file_name}")
+    };
+    check_no_case_duplicate(root, folder, &file_name)?;
+    let result = write_doc(root, &rel_path, content, None, &Actor::User)?;
+    Ok((rel_path, result))
+}
+
+/// 新建名称规则（spec §2.9 + 不以 `.` 开头、自动补 `.md`）。
+fn validate_new_name(name: &str) -> Result<String, CoreError> {
+    if name.is_empty() {
+        return Err(CoreError::InvalidName);
+    }
+    if name.starts_with('.') {
+        return Err(CoreError::InvalidName);
+    }
+    if name.contains('/') || name.contains('\\') {
+        return Err(CoreError::InvalidName);
+    }
+    let normalized = normalize_nfc(name);
+    let with_ext = if normalized.ends_with(".md") {
+        normalized
+    } else {
+        format!("{normalized}.md")
+    };
+    // 非法字符与 Windows 保留名沿用严格校验
+    validate_rel_path(&with_ext).map_err(|_| CoreError::InvalidName)?;
+    Ok(with_ext)
+}
+
+/// 同目录大小写不敏感重名拒绝（NFC 归一后比较）。
+fn check_no_case_duplicate(root: &str, folder: &str, file_name: &str) -> Result<(), CoreError> {
+    let dir = if folder.is_empty() {
+        PathBuf::from(root)
+    } else {
+        resolve_rel(root, folder)?
+    };
+    let wanted = normalize_nfc(file_name).to_lowercase();
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in entries.flatten() {
+        let existing = entry.file_name().to_string_lossy().to_string();
+        if normalize_nfc(&existing).to_lowercase() == wanted {
+            return Err(CoreError::DocExists);
+        }
+    }
+    Ok(())
+}
+
+/// 行尾编码：既有文件全为 CRLF 则写回 CRLF；其余（含混合）与新建为 LF。
+fn encode_content(content: &str, current_raw: Option<&[u8]>) -> Vec<u8> {
+    let is_all_crlf = current_raw
+        .map(|raw| {
+            let text = String::from_utf8_lossy(raw);
+            let stripped = text.strip_prefix('\u{FEFF}').unwrap_or(&text);
+            !stripped.split("\r\n").any(|part| part.contains('\n')) && stripped.contains("\r\n")
+        })
+        .unwrap_or(false);
+    if is_all_crlf {
+        content.replace('\n', "\r\n").into_bytes()
+    } else {
+        content.as_bytes().to_vec()
+    }
+}
+
+fn write_bytes_atomic(root: &str, target: &Path, bytes: &[u8]) -> Result<String, CoreError> {
+    let hash = blake3::hash(bytes).to_hex().to_string();
+    let tmp_dir = Path::new(root).join(".iris").join("tmp");
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+        _ => CoreError::Io(e),
+    })?;
+    let tmp = tmp_dir.join(temp_name());
+    match write_via_temp(&tmp, target, bytes) {
+        Ok(()) => Ok(hash),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            // 跨卷（vault 内存在挂载点）：回退同目录临时文件
+            if is_cross_device(&e) {
+                eprintln!("iris: .iris/tmp 与目标跨卷，回退同目录临时文件（{target:?}）");
+                let fallback = target.with_file_name(format!(".iris-tmp-{}", temp_name()));
+                return write_via_temp(&fallback, target, bytes)
+                    .map(|_| hash)
+                    .map_err(|e2| {
+                        let _ = std::fs::remove_file(&fallback);
+                        e2.into()
+                    });
+            }
+            Err(e.into())
+        }
+    }
+}
+
+fn write_via_temp(tmp: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::File::create(tmp)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    do_rename(tmp, target)?;
+    // 尽力同步目标父目录，保证 rename 落盘
+    if let Some(parent) = target.parent()
+        && let Ok(dir) = std::fs::File::open(parent)
+    {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+fn temp_name() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("{}-{nanos}", std::process::id())
+}
+
+fn is_cross_device(e: &std::io::Error) -> bool {
+    // EXDEV = 18（Unix），ERROR_NOT_SAME_DEVICE = 17（Windows）
+    matches!(e.raw_os_error(), Some(17 | 18))
+}
+
+/// 清理 `.iris/tmp/` 中超过 1 小时的文件；不触碰任何 `.md`。
+pub fn cleanup_temp_files(root: &str) {
+    cleanup_temp_files_older_than(root, TEMP_MAX_AGE);
+}
+
+/// 测试与崩溃恢复工具：按年龄清理临时文件。
+pub fn cleanup_temp_files_older_than(root: &str, max_age: Duration) {
+    let dir = Path::new(root).join(".iris").join("tmp");
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.ends_with(".md") {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(|t| now.duration_since(t).unwrap_or_default() > max_age)
+            .unwrap_or(false);
+        if old {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    struct TempVault {
+        root: PathBuf,
+    }
+
+    impl TempVault {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "iris-s2-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            fs::create_dir_all(&root).unwrap();
+            TempVault { root }
+        }
+        fn path(&self) -> String {
+            self.root.display().to_string()
+        }
+    }
+
+    impl Drop for TempVault {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn create_then_conditional_overwrite() {
+        let v = TempVault::new();
+        let (rel, created) = create_doc(&v.path(), "", "笔记", "第一版").unwrap();
+        assert_eq!(rel, "笔记.md");
+        assert_eq!(
+            created.hash,
+            blake3::hash("第一版".as_bytes()).to_hex().to_string()
+        );
+
+        // 冲突：错误 hash
+        let err = write_doc(&v.path(), &rel, "第二版", Some("wrong"), &Actor::Editor).unwrap_err();
+        let current = match err {
+            CoreError::WriteConflict { current } => current,
+            other => panic!("期望冲突，得到 {other:?}"),
+        };
+        assert_eq!(current, Some(created.hash.clone()));
+        assert_eq!(fs::read_to_string(v.root.join(&rel)).unwrap(), "第一版");
+
+        // 强制覆盖路径：显式用当前 hash 写入成功
+        let updated = write_doc(
+            &v.path(),
+            &rel,
+            "第二版",
+            Some(&created.hash),
+            &Actor::Editor,
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(v.root.join(&rel)).unwrap(), "第二版");
+        assert_ne!(updated.hash, created.hash);
+    }
+
+    #[test]
+    fn create_semantics_none_and_exists() {
+        let v = TempVault::new();
+        create_doc(&v.path(), "", "a", "").unwrap();
+        // None 且目标存在 → DOC_EXISTS，不覆盖
+        let err = write_doc(&v.path(), "a.md", "x", None, &Actor::User).unwrap_err();
+        assert!(matches!(err, CoreError::DocExists));
+        assert_eq!(fs::read_to_string(v.root.join("a.md")).unwrap(), "");
+        // Some + 文件已删除 → 冲突（current 为 None）
+        fs::remove_file(v.root.join("a.md")).unwrap();
+        let err = write_doc(&v.path(), "a.md", "x", Some("h"), &Actor::Editor).unwrap_err();
+        assert!(matches!(err, CoreError::WriteConflict { current: None }));
+    }
+
+    #[test]
+    fn name_validation_rules() {
+        let v = TempVault::new();
+        for bad in ["", ".hidden", "a<b>", "CON", "x/y", "nul.md"] {
+            let err = create_doc(&v.path(), "", bad, "").unwrap_err();
+            assert!(matches!(err, CoreError::InvalidName), "{bad:?}");
+        }
+        // 自动补 .md
+        let (rel, _) = create_doc(&v.path(), "", "新建文档", "").unwrap();
+        assert_eq!(rel, "新建文档.md");
+        let (rel, _) = create_doc(&v.path(), "", "已有.md", "").unwrap();
+        assert_eq!(rel, "已有.md");
+    }
+
+    #[test]
+    fn case_insensitive_duplicate_rejected() {
+        let v = TempVault::new();
+        create_doc(&v.path(), "", "Note", "").unwrap();
+        let err = create_doc(&v.path(), "", "note", "").unwrap_err();
+        assert!(matches!(err, CoreError::DocExists));
+        // 不同目录允许
+        fs::create_dir_all(v.root.join("sub")).unwrap();
+        create_doc(&v.path(), "sub", "note", "").unwrap();
+    }
+
+    #[test]
+    fn rename_failure_cleans_temp_keeps_original() {
+        let v = TempVault::new();
+        let (rel, created) = create_doc(&v.path(), "", "doc", "原文").unwrap();
+
+        set_fail_rename(true);
+        let err = write_doc(
+            &v.path(),
+            &rel,
+            "新内容",
+            Some(&created.hash),
+            &Actor::Editor,
+        )
+        .unwrap_err();
+        set_fail_rename(false);
+
+        assert!(matches!(err, CoreError::Io(_)));
+        assert_eq!(fs::read_to_string(v.root.join(&rel)).unwrap(), "原文");
+        let tmp_dir = v.root.join(".iris").join("tmp");
+        let leftovers: Vec<_> = fs::read_dir(&tmp_dir)
+            .map(|rd| rd.flatten().collect())
+            .unwrap_or_default();
+        assert!(leftovers.is_empty(), "临时文件未清理：{leftovers:?}");
+    }
+
+    #[test]
+    fn line_endings_preserved() {
+        let v = TempVault::new();
+        // CRLF 文件保存后仍为 CRLF
+        fs::write(v.root.join("crlf.md"), "a\r\nb\r\n").unwrap();
+        write_doc(&v.path(), "crlf.md", "x\ny\n", None, &Actor::Editor) // None 不适用：文件存在
+            .err()
+            .unwrap(); // DOC_EXISTS
+        let h = {
+            let bytes = fs::read(v.root.join("crlf.md")).unwrap();
+            blake3::hash(&bytes).to_hex().to_string()
+        };
+        write_doc(&v.path(), "crlf.md", "x\ny\n", Some(&h), &Actor::Editor).unwrap();
+        assert_eq!(fs::read(v.root.join("crlf.md")).unwrap(), b"x\r\ny\r\n");
+
+        // 混合行尾归一为 LF
+        fs::write(v.root.join("mixed.md"), "a\r\nb\nc").unwrap();
+        let h = {
+            let bytes = fs::read(v.root.join("mixed.md")).unwrap();
+            blake3::hash(&bytes).to_hex().to_string()
+        };
+        write_doc(&v.path(), "mixed.md", "x\ny\n", Some(&h), &Actor::Editor).unwrap();
+        assert_eq!(fs::read(v.root.join("mixed.md")).unwrap(), b"x\ny\n");
+
+        // 新建为 LF
+        create_doc(&v.path(), "", "lf", "p\nq").unwrap();
+        assert_eq!(fs::read(v.root.join("lf.md")).unwrap(), b"p\nq");
+    }
+
+    #[test]
+    fn temp_cleanup_age_based() {
+        let v = TempVault::new();
+        let tmp_dir = v.root.join(".iris").join("tmp");
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let old = tmp_dir.join("old-temp");
+        let fresh = tmp_dir.join("new-temp");
+        fs::write(&old, b"x").unwrap();
+        fs::write(&fresh, b"x").unwrap();
+        // 把 old 的 mtime 调到 2 小时前
+        let two_hours_ago = SystemTime::now() - Duration::from_secs(7200);
+        let f = fs::File::options().write(true).open(&old).unwrap();
+        f.set_modified(two_hours_ago).unwrap();
+
+        cleanup_temp_files(&v.path());
+        assert!(!old.exists(), "超过 1 小时的临时文件应被删除");
+        assert!(fresh.exists(), "新临时文件应保留");
+    }
+
+    #[test]
+    fn write_1mb_x100_no_corruption() {
+        let v = TempVault::new();
+        let content = "A".repeat(1024 * 1024);
+        let t0 = std::time::Instant::now();
+        let (rel, mut result) = create_doc(&v.path(), "", "big", "").unwrap();
+        for _ in 0..100 {
+            result = write_doc(
+                &v.path(),
+                &rel,
+                &content,
+                Some(&result.hash),
+                &Actor::Editor,
+            )
+            .unwrap();
+        }
+        let elapsed = t0.elapsed();
+        let on_disk = fs::read(v.root.join(&rel)).unwrap();
+        assert_eq!(blake3::hash(&on_disk).to_hex().to_string(), result.hash);
+        assert_eq!(on_disk.len(), content.len());
+        println!(
+            "1MB × 100 次写入耗时：{elapsed:?}（单次均值 {:?}）",
+            elapsed / 100
+        );
+    }
+}

@@ -10,11 +10,17 @@ pub enum CoreError {
     PermissionDenied,
     DocNotFound,
     UnsupportedEncoding,
+    // S2：写入闸门
+    /// 冲突显式失败；`current` 为当前文件 hash（文件已删除时为 None）
+    WriteConflict {
+        current: Option<String>,
+    },
+    InvalidName,
+    DocExists,
     // 通用
     InvalidPath,
     InvalidParams,
     NotFound,
-    WriteConflict,
     NotImplemented,
     InvalidCommand,
     Io(std::io::Error),
@@ -29,10 +35,12 @@ impl CoreError {
             CoreError::PermissionDenied => "PERMISSION_DENIED",
             CoreError::DocNotFound => "DOC_NOT_FOUND",
             CoreError::UnsupportedEncoding => "UNSUPPORTED_ENCODING",
+            CoreError::WriteConflict { .. } => "WRITE_CONFLICT",
+            CoreError::InvalidName => "INVALID_NAME",
+            CoreError::DocExists => "DOC_EXISTS",
             CoreError::InvalidPath => "INVALID_PATH",
             CoreError::InvalidParams => "INVALID_PARAMS",
             CoreError::NotFound => "NOT_FOUND",
-            CoreError::WriteConflict => "WRITE_CONFLICT",
             CoreError::NotImplemented => "NOT_IMPLEMENTED",
             CoreError::InvalidCommand => "INVALID_COMMAND",
             CoreError::Io(_) => "IO",
@@ -52,7 +60,15 @@ impl fmt::Display for CoreError {
             CoreError::InvalidPath => write!(f, "路径非法"),
             CoreError::InvalidParams => write!(f, "命令参数非法"),
             CoreError::NotFound => write!(f, "目标不存在"),
-            CoreError::WriteConflict => write!(f, "写入冲突：文件已在外部修改"),
+            CoreError::WriteConflict { current } => {
+                if current.is_some() {
+                    write!(f, "写入冲突：文件已在外部修改")
+                } else {
+                    write!(f, "写入冲突：文件已不存在")
+                }
+            }
+            CoreError::InvalidName => write!(f, "名称非法"),
+            CoreError::DocExists => write!(f, "文档已存在"),
             CoreError::NotImplemented => write!(f, "命令尚未实现"),
             CoreError::InvalidCommand => write!(f, "未知命令"),
             CoreError::Io(e) => write!(f, "IO 错误：{e}"),
@@ -97,7 +113,19 @@ mod tests {
         assert_eq!(CoreError::InvalidPath.code(), "INVALID_PATH");
         assert_eq!(CoreError::InvalidParams.code(), "INVALID_PARAMS");
         assert_eq!(CoreError::NotFound.code(), "NOT_FOUND");
-        assert_eq!(CoreError::WriteConflict.code(), "WRITE_CONFLICT");
+        assert_eq!(
+            CoreError::WriteConflict { current: None }.code(),
+            "WRITE_CONFLICT"
+        );
+        assert_eq!(
+            CoreError::WriteConflict {
+                current: Some("h".into())
+            }
+            .code(),
+            "WRITE_CONFLICT"
+        );
+        assert_eq!(CoreError::InvalidName.code(), "INVALID_NAME");
+        assert_eq!(CoreError::DocExists.code(), "DOC_EXISTS");
         assert_eq!(CoreError::NotImplemented.code(), "NOT_IMPLEMENTED");
         assert_eq!(CoreError::InvalidCommand.code(), "INVALID_COMMAND");
         assert_eq!(CoreError::Io(std::io::Error::other("x")).code(), "IO");

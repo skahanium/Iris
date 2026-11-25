@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
 import { FileTree } from "./shell/FileTree";
-import { ReadOnlyDoc } from "./editor/ReadOnlyDoc";
+import { ConflictDialog } from "./shell/ConflictDialog";
+import { DocEditor } from "./editor/DocEditor";
+import {
+  SaveCoordinator,
+  errorText,
+  saveBeforeClose,
+  type DocStatus,
+} from "./editor/autosave";
 import { bindShortcuts } from "./shell/keymap";
 import { executeCommand, listCommands, readDoc } from "./ipc/commands";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
-import type { DocContent } from "./ipc/bindings/DocContent";
+import type { DocMeta } from "./ipc/bindings/DocMeta";
 import type { VaultInfo } from "./ipc/bindings/VaultInfo";
 import styles from "./App.module.css";
 
@@ -18,7 +26,12 @@ export default function App() {
   const [version, setVersion] = useState("—");
   const [vault, setVault] = useState<VaultInfo | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [doc, setDoc] = useState<DocContent | null>(null);
+  const [editorText, setEditorText] = useState("");
+  const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
+  const [conflictPath, setConflictPath] = useState<string | null>(null);
+
+  const coordinatorRef = useRef<SaveCoordinator | null>(null);
+  const closingRef = useRef(false);
 
   useEffect(() => {
     listCommands()
@@ -38,9 +51,13 @@ export default function App() {
       if (typeof picked !== "string") return;
       const value = await executeCommand("app.openVault", { path: picked });
       const info = value as VaultInfo;
+      coordinatorRef.current?.dispose();
+      coordinatorRef.current = null;
       setVault(info);
       setSelected(null);
-      setDoc(null);
+      setEditorText("");
+      setDocStatus(null);
+      setConflictPath(null);
       setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
     } catch (e: unknown) {
       // 失败保留当前 vault
@@ -48,46 +65,224 @@ export default function App() {
     }
   }, []);
 
-  const selectDoc = useCallback(async (relPath: string) => {
+  const attachDoc = useCallback((relPath: string, text: string, hash: string) => {
+    coordinatorRef.current?.dispose();
+    const coordinator = new SaveCoordinator(text, hash, {
+      save: async (content, expectedHash) => {
+        const result = (await executeCommand("doc.save", {
+          path: relPath,
+          content,
+          expectedHash,
+        })) as { hash: string };
+        return { hash: result.hash };
+      },
+      onStatus: (s) => {
+        setDocStatus(s);
+        if (s.kind === "conflict") setConflictPath(relPath);
+      },
+    });
+    coordinatorRef.current = coordinator;
+    setSelected(relPath);
+    setEditorText(text);
+    setDocStatus(coordinator.getStatus());
+    setConflictPath(null);
+  }, []);
+
+  const selectDoc = useCallback(
+    async (relPath: string) => {
+      try {
+        // 切换前冲刷未保存内容
+        await coordinatorRef.current?.requestSave();
+        const content = await readDoc(relPath);
+        attachDoc(relPath, content.text, content.hash);
+      } catch (e: unknown) {
+        setToast(errorText(e));
+      }
+    },
+    [attachDoc],
+  );
+
+  const createDoc = useCallback(async () => {
+    if (!vault) {
+      setToast("先打开一个文件夹");
+      return;
+    }
     try {
-      const content = await readDoc(relPath);
-      setSelected(relPath);
-      setDoc(content);
+      await coordinatorRef.current?.requestSave();
+      const folder = selected ? (selected.split("/").slice(0, -1).join("/") || "") : "";
+      type CreateResult = { rel_path: string; hash: string; mtime_ms: number };
+      let created: CreateResult | null = null;
+      for (let n = 1; n <= 100 && !created; n += 1) {
+        const name = n === 1 ? "未命名" : `未命名 ${n}`;
+        try {
+          created = (await executeCommand("doc.create", {
+            folder,
+            name,
+            content: "",
+          })) as CreateResult;
+        } catch (e: unknown) {
+          if (e && typeof e === "object" && "code" in e && (e as { code: string }).code === "DOC_EXISTS") {
+            continue;
+          }
+          throw e;
+        }
+      }
+      if (!created) {
+        setToast("同名文档过多，请手动重命名");
+        return;
+      }
+      const title = created.rel_path.split("/").pop()!.replace(/\.md$/, "");
+      const meta: DocMeta = {
+        rel_path: created.rel_path,
+        title,
+        size: 0,
+        mtime_ms: created.mtime_ms,
+      };
+      // 树局部刷新（不重扫全库）
+      setVault((v) =>
+        v ? { ...v, docs: [...v.docs, meta].sort((a, b) => (a.rel_path < b.rel_path ? -1 : 1)) } : v,
+      );
+      attachDoc(created.rel_path, "", created.hash);
+      setToast(`已创建 ${created.rel_path}`);
     } catch (e: unknown) {
       setToast(errorText(e));
     }
+  }, [vault, selected, attachDoc]);
+
+  const reloadFromDisk = useCallback(async () => {
+    if (!selected) return;
+    try {
+      const content = await readDoc(selected);
+      coordinatorRef.current?.resolveConflict(content.text, content.hash);
+      setEditorText(content.text);
+      setConflictPath(null);
+      setToast("已重新载入");
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+  }, [selected]);
+
+  const overwrite = useCallback(async () => {
+    if (!selected || !coordinatorRef.current) return;
+    try {
+      const content = await readDoc(selected); // 取当前 hash，覆盖变成合法条件写入
+      coordinatorRef.current.setBaseline(content.hash);
+      await coordinatorRef.current.requestSave();
+      setConflictPath(null);
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+  }, [selected]);
+
+  const saveAsCopy = useCallback(async () => {
+    if (!selected || !coordinatorRef.current || !vault) return;
+    try {
+      const text = coordinatorRef.current.getLatestText();
+      const folder = selected.split("/").slice(0, -1).join("/") || "";
+      const base = selected.split("/").pop()!.replace(/\.md$/, "");
+      const stamp = new Date()
+        .toISOString()
+        .slice(0, 16)
+        .replace("T", "-")
+        .replace(":", "");
+      const result = (await executeCommand("doc.create", {
+        folder,
+        name: `${base} (冲突 ${stamp})`,
+        content: text,
+      })) as { rel_path: string; hash: string; mtime_ms: number };
+      const title = result.rel_path.split("/").pop()!.replace(/\.md$/, "");
+      setVault((v) =>
+        v
+          ? {
+              ...v,
+              docs: [
+                ...v.docs,
+                {
+                  rel_path: result.rel_path,
+                  title,
+                  size: text.length,
+                  mtime_ms: result.mtime_ms,
+                } as DocMeta,
+              ].sort((a, b) => (a.rel_path < b.rel_path ? -1 : 1)),
+            }
+          : v,
+      );
+      attachDoc(result.rel_path, text, result.hash);
+      setToast(`已另存副本：${result.rel_path}`);
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+  }, [selected, vault, attachDoc]);
+
+  const handleEditorChange = useCallback((text: string, composing: boolean) => {
+    coordinatorRef.current?.noteChange(text, composing);
   }, []);
+
+  const handleEditorBlur = useCallback(() => {
+    void coordinatorRef.current?.requestSave();
+  }, []);
+
+  // 命令面板执行：需参数的命令由外壳供给参数源，再走命令层
+  const runCommand = async (id: string) => {
+    setPaletteOpen(false);
+    if (id === "app.openVault") return void openVault();
+    if (id === "doc.create") return void createDoc();
+    if (id === "doc.save") return void coordinatorRef.current?.requestSave();
+    if (id === "doc.reload" && selected) return void reloadFromDisk();
+    try {
+      const value = await executeCommand(id);
+      setToast(describeResult(id, value));
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+  };
 
   useEffect(() => {
     return bindShortcuts([
-      { key: "k", meta: true, handler: () => setPaletteOpen((open) => !open) },
+      { key: "k", meta: true, handler: () => setPaletteOpen((o) => !o) },
       { key: "o", meta: true, handler: () => void openVault() },
+      { key: "n", meta: true, handler: () => void createDoc() },
+      {
+        key: "s",
+        meta: true,
+        handler: () => {
+          void coordinatorRef.current?.requestSave();
+        },
+      },
     ]);
-  }, [openVault]);
+  }, [openVault, createDoc]);
+
+  // 关闭前冲刷
+  useEffect(() => {
+    const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
+      if (closingRef.current) return;
+      const coordinator = coordinatorRef.current;
+      if (!coordinator) return;
+      if (!coordinator.isDirty()) return; // 默认放行
+      event.preventDefault();
+      closingRef.current = true;
+      await saveBeforeClose(
+        coordinator,
+        async (message) => {
+          const ok = await dialogConfirm(message, { title: "Iris", okLabel: "关闭", cancelLabel: "取消" });
+          return ok;
+        },
+        () => {
+          void getCurrentWindow().close();
+        },
+      );
+      closingRef.current = false;
+    });
+    return () => {
+      void unlisten.then((f) => f());
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), 2500);
     return () => clearTimeout(timer);
   }, [toast]);
-
-  const runCommand = useCallback(
-    async (id: string) => {
-      setPaletteOpen(false);
-      // 需要参数的命令由外壳供给参数源（对话框），再走命令层执行
-      if (id === "app.openVault") {
-        await openVault();
-        return;
-      }
-      try {
-        const value = await executeCommand(id);
-        setToast(describeResult(id, value));
-      } catch (e: unknown) {
-        setToast(errorText(e));
-      }
-    },
-    [openVault],
-  );
 
   return (
     <div className={styles.app}>
@@ -117,23 +312,48 @@ export default function App() {
             <div className={styles.contentEmpty}>
               <p className={styles.emptyTitle}>还没有 vault</p>
               <p className={styles.emptyHint}>
-                按 ⌘O 打开一个文件夹。此版本只读——编辑与保存在后续步骤接入。
+                按 ⌘O 打开一个文件夹。编辑、自动保存与冲突处理已可用——⌘S 手动保存。
               </p>
             </div>
           )}
-          {vault && !doc && (
+          {vault && !selected && (
             <div className={styles.contentEmpty}>
               <p className={styles.emptyTitle}>未选择文档</p>
-              <p className={styles.emptyHint}>从左侧文件树选择一篇文档。</p>
+              <p className={styles.emptyHint}>从左侧选择一篇文档，或按 ⌘N 新建。</p>
             </div>
           )}
-          {doc && <ReadOnlyDoc doc={doc} />}
+          {selected && (
+            <div className={styles.docWrap}>
+              <div className={styles.docHeader}>
+                <span className={styles.docPath}>{selected}</span>
+                <span className={styles.docBadge}>
+                  {docStatus?.kind === "saving"
+                    ? "保存中"
+                    : docStatus?.kind === "conflict"
+                      ? "冲突"
+                      : docStatus?.kind === "error"
+                        ? "保存失败"
+                        : docStatus?.kind === "dirty"
+                          ? "未保存"
+                          : docStatus?.savedAt
+                            ? `已保存 ${docStatus.savedAt}`
+                            : ""}
+                </span>
+              </div>
+              <DocEditor
+                text={editorText}
+                readOnly={docStatus?.kind === "conflict"}
+                onChange={handleEditorChange}
+                onBlur={handleEditorBlur}
+              />
+            </div>
+          )}
         </main>
 
         <button
           type="button"
           className={styles.panelToggle}
-          onClick={() => setPanelOpen((open) => !open)}
+          onClick={() => setPanelOpen((o) => !o)}
           aria-expanded={panelOpen}
         >
           {panelOpen ? "收起面板" : "面板"}
@@ -162,6 +382,15 @@ export default function App() {
         />
       )}
 
+      {conflictPath && (
+        <ConflictDialog
+          relPath={conflictPath}
+          onReload={() => void reloadFromDisk()}
+          onOverwrite={() => void overwrite()}
+          onSaveAs={() => void saveAsCopy()}
+        />
+      )}
+
       {toast && <div className={styles.toast}>{toast}</div>}
     </div>
   );
@@ -173,11 +402,4 @@ function describeResult(id: string, value: unknown): string {
     return `${info.name ?? "Iris"} ${info.version ?? ""}`.trim();
   }
   return `已执行：${id}`;
-}
-
-function errorText(e: unknown): string {
-  if (e && typeof e === "object" && "message" in e) {
-    return String((e as { message: unknown }).message);
-  }
-  return String(e);
 }

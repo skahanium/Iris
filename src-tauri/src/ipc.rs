@@ -41,10 +41,17 @@ pub struct IpcError {
 
 impl From<CoreError> for IpcError {
     fn from(value: CoreError) -> Self {
+        // 错误码一律取自 CoreError::code()；结构化 details 在此唯一映射
+        let details = match &value {
+            CoreError::WriteConflict { current } => {
+                Some(serde_json::json!({ "currentHash": current }))
+            }
+            _ => None,
+        };
         IpcError {
             code: value.code().to_string(),
             message: value.to_string(),
-            details: None,
+            details,
         }
     }
 }
@@ -85,6 +92,14 @@ mod tests {
         let err: IpcError = CoreError::NotImplemented.into();
         assert_eq!(err.code, "NOT_IMPLEMENTED");
         assert_eq!(err.details, None);
+
+        // 冲突携带 currentHash
+        let err: IpcError = CoreError::WriteConflict {
+            current: Some("abc".into()),
+        }
+        .into();
+        assert_eq!(err.code, "WRITE_CONFLICT");
+        assert_eq!(err.details.unwrap()["currentHash"], "abc");
     }
 
     #[test]
@@ -126,7 +141,7 @@ mod tests {
     #[test]
     fn command_list_returns_registry() {
         let list = super::command_list(None).unwrap();
-        assert_eq!(list.len(), 3);
+        assert_eq!(list.len(), 6);
     }
 
     /// ts-rs 导出 IPC 类型到前端绑定目录。

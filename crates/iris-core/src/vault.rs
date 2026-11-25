@@ -98,6 +98,8 @@ pub fn open_vault(root: &str) -> Result<VaultInfo, CoreError> {
         return Err(CoreError::NotADirectory);
     }
     let info = scan_vault(root_path)?;
+    // 崩溃恢复：清理 .iris/tmp/ 中过期临时文件（不触碰任何 .md）
+    crate::write::cleanup_temp_files(root);
     set_current_root(root_path.to_path_buf());
     Ok(info)
 }
@@ -113,7 +115,7 @@ fn is_skipped_dir_name(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules"
 }
 
-fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
+pub(crate) fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())

@@ -1,10 +1,11 @@
 //! Iris 文本内核：由文件推导结构的无头逻辑。
 //!
 //! 约束（spec I4/I5）：无 UI 依赖、无网络。
-//! S1 起包含 vault 读取（`path` / `vault`）；写入闸门在 S2（`write`）。
+//! S1 起包含 vault 读取（`path` / `vault`）；S2 起包含写入闸门（`write`）。
 
 pub mod commands;
 pub mod error;
 pub mod model;
 pub mod path;
 pub mod vault;
+pub mod write;

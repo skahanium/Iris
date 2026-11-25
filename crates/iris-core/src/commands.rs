@@ -57,7 +57,7 @@ fn is_dot_segment(s: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric())
 }
 
-/// 已注册命令（S0：3 条，与 docs/commands.md 对齐）。
+/// 已注册命令（S2：+ doc.create / doc.save / doc.reload，与 docs/commands.md 对齐）。
 pub fn registry() -> Vec<CommandDescriptor> {
     vec![
         CommandDescriptor {
@@ -80,6 +80,30 @@ pub fn registry() -> Vec<CommandDescriptor> {
             id: "app.openSettings".into(),
             title: "设置".into(),
             description: "打开设置".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M0".into(),
+            shortcut: None,
+        },
+        CommandDescriptor {
+            id: "doc.create".into(),
+            title: "新建文档".into(),
+            description: "新建文档".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M0".into(),
+            shortcut: Some("Cmd+N".into()),
+        },
+        CommandDescriptor {
+            id: "doc.save".into(),
+            title: "保存".into(),
+            description: "保存当前文档（hash 必填）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M0".into(),
+            shortcut: Some("Cmd+S".into()),
+        },
+        CommandDescriptor {
+            id: "doc.reload".into(),
+            title: "重新载入".into(),
+            description: "从磁盘重载".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: None,
@@ -109,8 +133,55 @@ pub fn execute(id: &str, params: Value) -> Result<Value, CoreError> {
             let info = crate::vault::open_vault(path)?;
             serde_json::to_value(&info).map_err(|e| CoreError::Internal(e.to_string()))
         }
+        "doc.save" => {
+            // expectedHash 必填（commands.md）
+            let path = str_param(&params, "path")?;
+            let content = params
+                .get("content")
+                .and_then(|v| v.as_str())
+                .ok_or(CoreError::InvalidParams)?;
+            let expected = str_param(&params, "expectedHash")?;
+            let result = crate::write::write_doc(
+                &current_root_str()?,
+                path,
+                content,
+                Some(expected),
+                &crate::model::Actor::Editor,
+            )?;
+            Ok(serde_json::json!({ "hash": result.hash, "mtime_ms": result.mtime_ms }))
+        }
+        "doc.create" => {
+            let folder = str_param(&params, "folder")?;
+            let name = str_param(&params, "name")?;
+            let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
+            let (rel_path, result) =
+                crate::write::create_doc(&current_root_str()?, folder, name, content)?;
+            Ok(serde_json::json!({
+                "rel_path": rel_path,
+                "hash": result.hash,
+                "mtime_ms": result.mtime_ms,
+            }))
+        }
+        "doc.reload" => {
+            let path = str_param(&params, "path")?;
+            let doc = crate::vault::read_doc_in_current(path)?;
+            serde_json::to_value(&doc).map_err(|e| CoreError::Internal(e.to_string()))
+        }
         _ => Err(CoreError::NotImplemented),
     }
+}
+
+fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, CoreError> {
+    params
+        .get(key)
+        .and_then(|v| v.as_str())
+        .ok_or(CoreError::InvalidParams)
+}
+
+fn current_root_str() -> Result<String, CoreError> {
+    crate::vault::current_root()
+        .map(|p| p.to_string_lossy().to_string())
+        .ok_or(CoreError::VaultNotFound)
 }
 
 #[cfg(test)]
@@ -202,6 +273,25 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code(), "VAULT_NOT_FOUND");
+    }
+
+    #[test]
+    fn execute_doc_save_requires_expected_hash() {
+        // 未打开 vault → VAULT_NOT_FOUND
+        let err = execute(
+            "doc.save",
+            serde_json::json!({ "path": "a.md", "content": "x", "expectedHash": "h" }),
+        )
+        .unwrap_err();
+        assert!(err.code() == "VAULT_NOT_FOUND" || err.code() == "DOC_NOT_FOUND");
+
+        // 缺 expectedHash → INVALID_PARAMS（commands.md：hash 必填）
+        let err = execute(
+            "doc.save",
+            serde_json::json!({ "path": "a.md", "content": "x" }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
     }
 
     /// ts-rs 导出：`cargo test` 生成 `src/ipc/bindings/`，供前端 typecheck。
