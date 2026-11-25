@@ -27,6 +27,7 @@ export default function App() {
   const [vault, setVault] = useState<VaultInfo | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [editorText, setEditorText] = useState("");
+  const [editorFocus, setEditorFocus] = useState(false);
   const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
   const [conflictPath, setConflictPath] = useState<string | null>(null);
 
@@ -65,34 +66,42 @@ export default function App() {
     }
   }, []);
 
-  const attachDoc = useCallback((relPath: string, text: string, hash: string) => {
-    coordinatorRef.current?.dispose();
-    const coordinator = new SaveCoordinator(text, hash, {
-      save: async (content, expectedHash) => {
-        const result = (await executeCommand("doc.save", {
-          path: relPath,
-          content,
-          expectedHash,
-        })) as { hash: string };
-        return { hash: result.hash };
-      },
-      onStatus: (s) => {
-        setDocStatus(s);
-        if (s.kind === "conflict") setConflictPath(relPath);
-      },
-    });
-    coordinatorRef.current = coordinator;
-    setSelected(relPath);
-    setEditorText(text);
-    setDocStatus(coordinator.getStatus());
-    setConflictPath(null);
-  }, []);
+  const attachDoc = useCallback(
+    (relPath: string, text: string, hash: string, focus = false) => {
+      coordinatorRef.current?.dispose();
+      const coordinator = new SaveCoordinator(text, hash, {
+        save: async (content, expectedHash) => {
+          const result = (await executeCommand("doc.save", {
+            path: relPath,
+            content,
+            expectedHash,
+          })) as { hash: string };
+          return { hash: result.hash };
+        },
+        onStatus: (s) => {
+          setDocStatus(s);
+          if (s.kind === "conflict") setConflictPath(relPath);
+        },
+      });
+      coordinatorRef.current = coordinator;
+      setSelected(relPath);
+      setEditorText(text);
+      setEditorFocus(focus);
+      setDocStatus(coordinator.getStatus());
+      setConflictPath(null);
+    },
+    [],
+  );
 
   const selectDoc = useCallback(
     async (relPath: string) => {
       try {
-        // 切换前冲刷未保存内容
+        // 切换前冲刷未保存内容；失败/冲突则中止切换，避免静默丢改动
         await coordinatorRef.current?.requestSave();
+        if (coordinatorRef.current?.isDirty()) {
+          setToast("有未保存的更改，请先处理冲突或重试保存");
+          return;
+        }
         const content = await readDoc(relPath);
         attachDoc(relPath, content.text, content.hash);
       } catch (e: unknown) {
@@ -142,7 +151,7 @@ export default function App() {
       setVault((v) =>
         v ? { ...v, docs: [...v.docs, meta].sort((a, b) => (a.rel_path < b.rel_path ? -1 : 1)) } : v,
       );
-      attachDoc(created.rel_path, "", created.hash);
+      attachDoc(created.rel_path, "", created.hash, true);
       setToast(`已创建 ${created.rel_path}`);
     } catch (e: unknown) {
       setToast(errorText(e));
@@ -343,6 +352,7 @@ export default function App() {
               <DocEditor
                 text={editorText}
                 readOnly={docStatus?.kind === "conflict"}
+                autoFocus={editorFocus}
                 onChange={handleEditorChange}
                 onBlur={handleEditorBlur}
               />

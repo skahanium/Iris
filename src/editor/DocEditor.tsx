@@ -8,6 +8,7 @@ import styles from "./DocEditor.module.css";
 export interface DocEditorProps {
   text: string;
   readOnly?: boolean;
+  autoFocus?: boolean;
   onChange: (text: string, composing: boolean) => void;
   onBlur?: () => void;
 }
@@ -15,10 +16,11 @@ export interface DocEditorProps {
 const editableComp = new Compartment();
 
 /** 文档编辑器（S2）：CM6 可编辑 + 历史 + 「砚」prose 主题。外部换文时重建内容。 */
-export function DocEditor({ text, readOnly = false, onChange, onBlur }: DocEditorProps) {
+export function DocEditor({ text, readOnly = false, autoFocus = false, onChange, onBlur }: DocEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lastEmitted = useRef(text);
+  const programmatic = useRef(false);
   const onChangeRef = useRef(onChange);
   const onBlurRef = useRef(onBlur);
   onChangeRef.current = onChange;
@@ -36,7 +38,10 @@ export function DocEditor({ text, readOnly = false, onChange, onBlur }: DocEdito
         EditorView.updateListener.of((u) => {
           if (u.docChanged) {
             lastEmitted.current = u.state.doc.toString();
-            onChangeRef.current?.(lastEmitted.current, u.view.composing);
+            // 外部换文（程序 dispatch）不算用户编辑，不得触发保存
+            if (!programmatic.current) {
+              onChangeRef.current?.(lastEmitted.current, u.view.composing);
+            }
           }
           if (u.focusChanged && !u.view.hasFocus) {
             onBlurRef.current?.();
@@ -76,12 +81,15 @@ export function DocEditor({ text, readOnly = false, onChange, onBlur }: DocEdito
     const view = viewRef.current;
     if (!view) return;
     if (text !== lastEmitted.current) {
+      programmatic.current = true;
       lastEmitted.current = text;
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: text },
       });
+      programmatic.current = false;
     }
-  }, [text]);
+    if (autoFocus) view.focus();
+  }, [text, autoFocus]);
 
   // 只读切换（冲突期间）
   useEffect(() => {

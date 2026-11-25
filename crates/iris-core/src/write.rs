@@ -100,6 +100,7 @@ pub fn create_doc(
     content: &str,
 ) -> Result<(String, WriteResult), CoreError> {
     let file_name = validate_new_name(name)?;
+    let folder = folder.trim_end_matches('/');
     if !folder.is_empty() {
         validate_rel_path(folder)?;
         let dir = resolve_rel(root, folder)?;
@@ -439,6 +440,30 @@ mod tests {
         cleanup_temp_files(&v.path());
         assert!(!old.exists(), "超过 1 小时的临时文件应被删除");
         assert!(fresh.exists(), "新临时文件应保留");
+    }
+
+    #[test]
+    fn write_then_read_hash_matches() {
+        use crate::vault::read_doc;
+        let v = TempVault::new();
+        fs::write(v.root.join("crlf.md"), "a\r\n").unwrap();
+        let h = {
+            let bytes = fs::read(v.root.join("crlf.md")).unwrap();
+            blake3::hash(&bytes).to_hex().to_string()
+        };
+        let written = write_doc(&v.path(), "crlf.md", "内容\n", Some(&h), &Actor::Editor).unwrap();
+        // 读写的 hash 均为磁盘原始字节，必须一致（S1/S2 共同约定）
+        let read = read_doc(&v.path(), "crlf.md").unwrap();
+        assert_eq!(written.hash, read.hash);
+        assert_eq!(read.original_line_ending, crate::vault::LineEnding::Crlf);
+    }
+
+    #[test]
+    fn create_folder_trailing_slash_tolerated() {
+        let v = TempVault::new();
+        fs::create_dir_all(v.root.join("library")).unwrap();
+        let (rel, _) = create_doc(&v.path(), "library/", "x", "").unwrap();
+        assert_eq!(rel, "library/x.md");
     }
 
     #[test]
