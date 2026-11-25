@@ -1,0 +1,72 @@
+/* 「砚」设计 token —— 色、字、间距、动效的唯一来源（spec §3.5）。
+   组件只消费变量，不写死颜色与字号。 */
+
+:root,
+[data-theme="light"] {
+  /* 墨 / 纸 / 发丝 / 朱砂 */
+  --ink: #2b2c2e;
+  --paper: #f7f4ee;
+  --shell: #eae7e0;
+  --hairline: rgba(43, 44, 46, 0.14);
+  --accent: #b03a2e;
+  --muted: rgba(43, 44, 46, 0.55);
+  --overlay: rgba(43, 44, 46, 0.28);
+  --panel: #f1eee7;
+
+  /* 字体栈 */
+  --font-ui: -apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei",
+    system-ui, sans-serif;
+  --font-prose: "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC",
+    Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* 间距 */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+
+  /* 动效：120–200ms ease-out，不做弹跳 */
+  --dur-fast: 120ms;
+  --dur-slow: 200ms;
+  --ease: ease-out;
+
+  --radius: 6px;
+  --sidebar-w: 260px;
+  --statusbar-h: 28px;
+}
+
+[data-theme="dark"] {
+  /* 深色 = 石墨纸 + 暖白，不是纯黑底 */
+  --ink: #e8e4dc;
+  --paper: #26272a;
+  --shell: #1e1f21;
+  --hairline: rgba(232, 228, 220, 0.16);
+  --accent: #d0574a;
+  --muted: rgba(232, 228, 220, 0.55);
+  --overlay: rgba(0, 0, 0, 0.45);
+  --panel: #2c2d30;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--shell);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

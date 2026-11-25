@@ -1,0 +1,54 @@
+# 平台矩阵
+
+> 平台承诺的唯一事实来源。契约见 [spec.md](spec.md)，决策背景见 [decisions.md](decisions.md)。
+
+## 1. 支持等级
+
+| 平台 | 架构 | 最低版本 | 等级 | 发布门槛 | WebView | 安装包 | 签名 |
+|---|---|---|---|---|---|---|---|
+| macOS | arm64 | 13.0 | 一级 | v1.0 | WKWebView（系统） | .dmg / .zip | 公证（Apple Developer） |
+| Windows | x64 | 10 22H2 | 一级 | v1.1 | WebView2（Edge Evergreen） | NSIS | 暂不签名，安装说明页 |
+| Linux / UOS | — | — | 不作承诺 | — | — | — | — |
+
+Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
+
+## 2. 每平台验收清单
+
+### macOS（v1.0）
+
+- 编辑器：WYSIWYM、块引用、反链、属性、视图。
+- 输入法：系统中文输入法连续输入、组合撤销。
+- 导出：docx（Pandoc）与 PDF（Typst）。
+- 性能：基准机实测达到 spec §4。
+- 签名与公证通过。
+
+### Windows（v1.1）
+
+- WebView2 存在性预检；缺失时引导安装（是否随包附带离线安装器，v1.1 前决定）。
+- 输入法：微软拼音连续输入、候选框定位、组合撤销。
+- 路径：spec §2.9 全项通过（大小写、NFC/NFD、保留名、分隔符）。
+- 安装包：NSIS；未签名导致的首启 SmartScreen 提示写入安装说明。
+- 导出：docx 与 PDF 与 macOS 同一黄金样例，输出一致。
+- 性能：Windows 基准机实测（v1.1 前指定具体机型）。
+
+## 3. 测试环境
+
+- macOS：开发机（arm64）日常 dogfood。
+- Windows：x64 真机或云 VM；必须能跑真实 WebView2 与中文输入法。
+- CI：GitHub Actions —— macOS arm64 runner + windows-latest；不设 Linux runner。
+
+## 4. 字体与排版
+
+- 正文与标题：随包捆绑思源宋体/黑体子集（SIL OFL），保证两平台排版一致。
+- 界面：系统字体栈。
+- 安装包内含 Pandoc 与 Typst（crate 内嵌），不依赖 TeX。
+- 字体加载失败时回退系统 CJK 字体，并在状态栏提示。
+
+## 5. 性能基准
+
+| 平台 | 基准机 | 备注 |
+|---|---|---|
+| macOS | Apple Silicon（M1 级，16GB） | v1.0 前实测记录 |
+| Windows | v1.1 前指定 | 以主流 x64 办公机为参照 |
+
+预算见 [spec.md](spec.md) §4。

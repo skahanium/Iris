@@ -1,0 +1,15 @@
+[package]
+name = "iris-app"
+version.workspace = true
+edition.workspace = true
+description = "Iris 外壳（Tauri）：IPC 与命令分发"
+
+[dependencies]
+iris-core = { path = "../crates/iris-core" }
+serde.workspace = true
+serde_json.workspace = true
+ts-rs.workspace = true
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

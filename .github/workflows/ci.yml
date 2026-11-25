@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain（rust-toolchain.toml 固定版本）
+        run: rustup show
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: cargo fmt
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: cargo test（同时生成 TS 绑定）
+        run: cargo test --workspace
+
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: typecheck / lint / test
+        run: pnpm typecheck && pnpm lint && pnpm test
+
+      - name: 边界检查（含自检）
+        run: bash scripts/check-boundaries.sh --self-test && bash scripts/check-boundaries.sh

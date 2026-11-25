@@ -1,0 +1,56 @@
+# 命令与事件目录
+
+> 活文档：先登记后实现。命令 ID 稳定；公共命令自 v1 起 semver，内部命令不承诺兼容。契约见 [spec.md](spec.md) §3.2，插件边界见 [architecture.md](architecture.md) §7.1。
+
+## 约定
+
+- ID 形如 `namespace.verbNoun`；核心用功能域（app / doc / editor / view / export / search），插件命令必须以 `pluginId.` 为前缀。
+- 本表登记 ID、参数、作用、可见性与里程碑；返回、`when`、可取消性在实现时于代码中定义，M1 起逐步补入本表。
+- 只读查询不强制走命令；事件只作失效信号，订阅者必须回查（spec §3.2 与 S3）。
+- 命令表分公共与内部两栏；插件只能调用公共命令。**可见性只约束插件通道，不约束宿主 UI**：宿主可列出并执行全部命令。
+
+## v1 命令目录（初版）
+
+| ID | 参数 | 作用 | 可见性 | 里程碑 |
+|---|---|---|---|---|
+| `app.openVault` | path | 打开文件夹为 vault | 内部 | M0 |
+| `app.openSettings` | — | 打开设置 | 内部 | M0 |
+| `app.about` | — | 显示版本与构建信息 | 公共 | M0 |
+| `doc.create` | folder, name, content? | 新建文档 | 公共 | M0 |
+| `doc.openQuickly` | query? | ⌘P 快速打开 | 公共 | M0 |
+| `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
+| `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
+| `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
+| `editor.toggleSource` | — | 源码模式切换 | 公共 | M1 |
+| `editor.focusMode` | on? | 专注模式 | 公共 | M4 |
+| `search.fullText` | query | 全库检索 | 公共 | M1 |
+| `link.insert` | target | 插入链接 / 块引用 | 公共 | M1 |
+| `block.freeze` | doc, address | 冻结块 ID | 内部 | M1 |
+| `block.copyLink` | doc, blockId | 复制块链接 | 公共 | M1 |
+| `doc.rename` | path, newName | 重命名文件并重写全库链接 | 公共 | M1 |
+| `doc.move` | path, newFolder | 移动文件并重写全库链接 | 公共 | M1 |
+| `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1 |
+| `view.create` | folder, name | 新建视图 | 公共 | M2 |
+| `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 |
+| `property.set` | doc, key, value | 写回属性 | 内部 | M2 |
+| `export.docx` | doc, dest | 导出 docx | 公共 | M3 |
+| `export.pdf` | doc, dest | 导出 PDF | 公共 | M3 |
+| `export.typst` | doc, dest | 导出 Typst 源（调试） | 内部 | M3 |
+
+## 事件（初版）
+
+| 事件 | 载荷 | 说明 |
+|---|---|---|
+| `index.ready` | docs, blocks | 首次索引完成 |
+| `index.progress` | done, total | 索引进度 |
+| `doc.changed` | relPath, change | change = modified / created / deleted |
+| `index.error` | relPath, message | 单文件解析失败 |
+| `links.changed` | relPath | 链接 / 反链失效（M1） |
+| `export.progress` | phase, pct | 导出进度（M3） |
+| `export.done` | path, format | 导出完成（M3） |
+
+## 维护
+
+- 新命令先登记再实现；删除或改名视为破坏性变更。
+- 插件命令以 `pluginId.` 为前缀，权限在 manifest 声明（architecture §7.1 S4 / S10）。
+- 本目录从 M1 起由代码生成，文档保留为契约与评审视图。

@@ -1,0 +1,48 @@
+# Iris
+
+本地优先的纯文本知识工作台。
+
+> Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
+
+- 状态：设计阶段，文档体系 v0.7 已成型（2026-11-25）
+- 文档入口：[docs/README.md](docs/README.md)
+- M0 施工方案：[docs/m0/README.md](docs/m0/README.md)
+- 协作须知：[AGENTS.md](AGENTS.md)
+
+## 是什么
+
+- 一个文件夹就是一座 vault，里面是普通的 `.md` 文件——git 可读、Pandoc 可读、AI 可读、其他编辑器可读。
+- 块级引用与嵌入、属性与类型、内建的数据库视图（表 / 看板）、全文检索。
+- 长文写作与资料整理共用一套模型：学术文稿、报告、文献库、读书笔记。
+- 平台：macOS 与 Windows（版本与验收见 [docs/platforms.md](docs/platforms.md)）。
+- 核心零网络，不做同步与协作；未来能力（剪藏、PDF 批注、Git 集成）以插件形式加入。
+
+## 技术
+
+Tauri 2 · Rust 索引器（SQLite / 全文检索）· TypeScript + React + CodeMirror 6 · 导出：Pandoc（docx）/ Typst（PDF，进程内）
+
+## 设计语言「砚」
+
+石墨色的工具外壳 + 纸白的正文页面。发丝线、等宽元信息、朱砂强调；正文 17px / 1.8 行高 / 68ch 栏宽；深浅两套主题是同一套语言的正反两面。
+
+## 开发
+
+前置：macOS 13+、Xcode Command Line Tools、Rust 1.94（`rust-toolchain.toml` 自动固定）、Node 26、pnpm 12。
+
+```bash
+pnpm install        # 安装前端依赖
+cargo test --workspace   # 内核测试 + 生成 TS 绑定（src/ipc/bindings/）
+pnpm tauri dev      # 启动应用
+```
+
+一条命令跑完全部检查（与 CI 同序）：
+
+```bash
+cargo fmt --check \
+  && cargo clippy --all-targets -- -D warnings \
+  && cargo test --workspace \
+  && pnpm install --frozen-lockfile \
+  && pnpm typecheck && pnpm lint && pnpm test \
+  && bash scripts/check-boundaries.sh --self-test \
+  && bash scripts/check-boundaries.sh
+```

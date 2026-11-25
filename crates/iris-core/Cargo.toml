@@ -1,0 +1,10 @@
+[package]
+name = "iris-core"
+version.workspace = true
+edition.workspace = true
+description = "Iris 文本内核：命令注册表与核心模型（无 UI、无网络）"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ts-rs.workspace = true

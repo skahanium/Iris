@@ -1,0 +1,90 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay);
+  display: flex;
+  justify-content: center;
+  padding-top: 18vh;
+  z-index: 100;
+  animation: fade var(--dur-fast) var(--ease);
+}
+
+.panel {
+  width: min(560px, 90vw);
+  height: fit-content;
+  max-height: 50vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  overflow: hidden;
+  animation: rise var(--dur-slow) var(--ease);
+}
+
+.input {
+  border: none;
+  outline: none;
+  padding: var(--sp-3) var(--sp-4);
+  font-size: 14px;
+  color: var(--ink);
+  background: transparent;
+  border-bottom: 1px solid var(--hairline);
+  font-family: var(--font-ui);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: var(--sp-1) 0;
+  overflow-y: auto;
+}
+
+.item,
+.selected {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
+  cursor: pointer;
+}
+
+.selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.title {
+  flex: 1;
+}
+
+.id {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.empty {
+  padding: var(--sp-3) var(--sp-4);
+  color: var(--muted);
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

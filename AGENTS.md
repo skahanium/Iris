@@ -1,0 +1,22 @@
+# AGENTS.md
+
+本仓库是 Iris。开工前先读 [docs/README.md](docs/README.md)，再读 [docs/spec.md](docs/spec.md)（数据与交互契约）、[docs/architecture.md](docs/architecture.md)（内核边界与选型）、[docs/platforms.md](docs/platforms.md)（平台承诺）、[docs/commands.md](docs/commands.md)（命令目录）与 [docs/decisions.md](docs/decisions.md)（决策历史）。与契约冲突的实现视为缺陷。
+
+## 铁律
+
+1. 文件是唯一真相，索引是可丢弃缓存；`.iris/` 中不得存放不可再生数据。
+2. 核心零网络：不引入任何 HTTP 客户端、遥测、更新检查。网络能力只属于未来的插件（显式声明权限）。
+3. 数据模型（块身份、链接语法、扩展方言、视图格式）已冻结；改动必须先更新 spec 并记录变更。
+4. 每个语法扩展必须给出三形态：CommonMark 退化、编辑器渲染、导出映射（Typst / docx）。缺一不可。
+5. 超出性能预算（spec §4）视为缺陷，不是"以后优化"。
+6. Rust 解析器与编辑器必须共享一致性测试语料，防止语义漂移。
+7. 平台承诺以 docs/platforms.md 为准；不得擅自增加或扩大平台目标。
+8. 导出依赖锁定：Pandoc 与 Typst 版本固定；升级必须通过黄金样例（docx / typst 源 / PDF）。
+9. 命令与事件先登记在 docs/commands.md，再实现；公共与内部命令分栏维护。
+
+## 技术约定
+
+- 外壳 Tauri 2；前端 TypeScript + React；编辑器 CodeMirror 6；索引器 Rust（comrak / rusqlite / notify）。
+- 导出：Pandoc（docx）+ Typst（PDF，内嵌 crate），版本锁定。
+- 不引入 UI 组件库的默认皮肤；样式一律走「砚」的设计 token。
+- 标识符英文，注释与文档中文。

@@ -1,0 +1,135 @@
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.sidebar {
+  width: var(--sidebar-w);
+  flex-shrink: 0;
+  border-right: 1px solid var(--hairline);
+  background: var(--shell);
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebarHeader {
+  padding: var(--sp-2) var(--sp-3);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.sidebarEmpty {
+  padding: var(--sp-3);
+  color: var(--muted);
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  background: var(--paper);
+  display: flex;
+  justify-content: center;
+  overflow: auto;
+}
+
+.contentEmpty {
+  margin-top: 22vh;
+  max-width: 42ch;
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0 0 var(--sp-2);
+  font-family: var(--font-prose);
+  font-size: 17px;
+  line-height: 1.8;
+}
+
+.emptyHint {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.8;
+}
+
+.panelToggle {
+  align-self: flex-start;
+  margin: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.panelToggle:hover {
+  color: var(--accent);
+}
+
+.panel {
+  width: 240px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--hairline);
+  background: var(--shell);
+  animation: slideIn var(--dur-slow) var(--ease);
+}
+
+.statusbar {
+  height: var(--statusbar-h);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-3);
+  border-top: 1px solid var(--hairline);
+  background: var(--shell);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.toast {
+  position: fixed;
+  bottom: calc(var(--statusbar-h) + var(--sp-4));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: var(--radius);
+  font-size: 12px;
+  animation: fade var(--dur-fast) var(--ease);
+  z-index: 200;
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

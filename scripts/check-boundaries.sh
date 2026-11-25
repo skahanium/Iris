@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# 边界检查（architecture §7.1 防线）：
+#   R1  src/ 内除 src/ipc/ 外不得出现 `invoke(`
+#   R2  src/ 内不得导入 @tauri-apps/plugin-fs、@tauri-apps/plugin-http、node:*
+#   R3  src/ 内不得出现 `fetch(`、`XMLHttpRequest`、`WebSocket`
+# 用法：bash scripts/check-boundaries.sh [--self-test]
+set -eu
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# R1 扫描范围：dir 内的源码文件，排除 dir/ipc/ 下的文件
+find_outside_ipc() {
+  find "$1" -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' \) ! -path "$1/ipc/*"
+}
+
+# R2/R3 扫描范围：dir 内全部源码文件
+find_all() {
+  find "$1" -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' \)
+}
+
+report() {
+  echo "违规：$1"
+  echo "$2" | sed 's/^/    /'
+}
+
+check_dir() {
+  dir="$1"
+  violations=0
+
+  if [ ! -d "$dir" ]; then
+    echo "边界检查：目录不存在 $dir" >&2
+    return 1
+  fi
+
+  for f in $(find_outside_ipc "$dir"); do
+    hits=$(grep -n -F 'invoke(' "${f}" || true)
+    if [ -n "$hits" ]; then
+      report "R1 invoke 只能经 src/ipc/：${f}" "$hits"
+      violations=$((violations + 1))
+    fi
+  done
+
+  for f in $(find_all "$dir"); do
+    for p in '@tauri-apps/plugin-fs' '@tauri-apps/plugin-http' 'fetch(' 'XMLHttpRequest' 'WebSocket'; do
+      hits=$(grep -n -F "$p" "${f}" || true)
+      if [ -n "$hits" ]; then
+        report "R2/R3 禁用 API ${p}：${f}" "$hits"
+        violations=$((violations + 1))
+      fi
+    done
+    hits=$(grep -n -E "from ['\"]node:|require\(['\"]node:|import ['\"]node:" "${f}" || true)
+    if [ -n "$hits" ]; then
+      report "R2 禁止 node:* 导入：${f}" "$hits"
+      violations=$((violations + 1))
+    fi
+  done
+
+  if [ "$violations" -gt 0 ]; then
+    echo "边界检查失败：${violations} 处违规（${dir}）" >&2
+    return 1
+  fi
+  echo "边界检查通过（${dir}）"
+}
+
+expect_fail() {
+  if check_dir "$2" >/dev/null 2>&1; then
+    echo "自检失败：$1 应当违规却被放行" >&2
+    SELF_FAILED=1
+  else
+    echo "自检通过：$1 被正确拦截"
+  fi
+}
+
+expect_pass() {
+  if check_dir "$2" >/dev/null 2>&1; then
+    echo "自检通过：$1 放行正确"
+  else
+    echo "自检失败：$1 不应违规却被拦截" >&2
+    SELF_FAILED=1
+  fi
+}
+
+self_test() {
+  SELF_FAILED=0
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+
+  mkdir -p "$tmp/r1/shell"
+  echo 'invoke("x")' >"$tmp/r1/shell/a.ts"
+  expect_fail "R1 ipc 外 invoke(" "$tmp/r1"
+
+  mkdir -p "$tmp/r1ok/ipc"
+  echo 'invoke("x")' >"$tmp/r1ok/ipc/commands.ts"
+  expect_pass "R1 ipc 内 invoke(" "$tmp/r1ok"
+
+  mkdir -p "$tmp/r2"
+  echo 'import fs from "@tauri-apps/plugin-fs"' >"$tmp/r2/a.ts"
+  expect_fail "R2 plugin-fs 导入" "$tmp/r2"
+
+  echo 'import os from "node:os"' >"$tmp/r2/a.ts"
+  expect_fail "R2 node:* 导入" "$tmp/r2"
+
+  mkdir -p "$tmp/r3"
+  echo 'fetch("http://x")' >"$tmp/r3/a.ts"
+  expect_fail "R3 fetch(" "$tmp/r3"
+
+  echo 'new XMLHttpRequest()' >"$tmp/r3/a.ts"
+  expect_fail "R3 XMLHttpRequest" "$tmp/r3"
+
+  echo 'new WebSocket("ws://x")' >"$tmp/r3/a.ts"
+  expect_fail "R3 WebSocket" "$tmp/r3"
+
+  mkdir -p "$tmp/clean"
+  echo 'export const a = 1' >"$tmp/clean/a.ts"
+  expect_pass "干净目录" "$tmp/clean"
+
+  if [ "$SELF_FAILED" -ne 0 ]; then
+    echo "边界脚本自检失败" >&2
+    exit 1
+  fi
+  echo "边界脚本自检全部通过"
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+  self_test
+else
+  check_dir "$ROOT/src"
+fi

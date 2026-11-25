@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "默认能力：仅核心窗口能力，不授予任何文件/网络权限（I5）",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
