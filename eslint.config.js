@@ -13,4 +13,15 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Node 脚本（构建/验收工具）
+    files: ["scripts/**/*.{js,mjs}"],
+    languageOptions: {
+      globals: {
+        process: "readonly",
+        console: "readonly",
+        URL: "readonly",
+      },
+    },
+  },
 );

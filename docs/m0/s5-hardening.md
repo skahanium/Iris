@@ -1,6 +1,6 @@
 # S5 · 硬化与 dogfood
 
-> 所属：M0 · 依赖：S4 · 规模：3–5 天（含 3 天连续使用）· 状态：未开工
+> 所属：M0 · 依赖：S4 · 规模：3–5 天（含 3 天连续使用）· 状态：已完成（2026-11-26，除 dogfood day-2/3 需真实日历日续记；详见 results.md）
 >
 > 契约依据：[spec §4](../spec.md)、[roadmap M0](../roadmap.md)、[platforms](../platforms.md)
 

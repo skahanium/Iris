@@ -55,7 +55,13 @@ pub fn write_doc(
     expected_hash: Option<&str>,
     actor: &Actor,
 ) -> Result<WriteResult, CoreError> {
-    tracing::debug!(actor = %actor.label(), path = %rel_path, "write begin");
+    tracing::debug!(
+        actor = %actor.label(),
+        vault = %root,
+        path = %rel_path,
+        op = "begin",
+        "write begin"
+    );
     validate_rel_path(rel_path)?;
     let target = resolve_write_target(root, rel_path)?;
 
@@ -98,8 +104,10 @@ pub fn write_doc(
     let result = WriteResult { hash, mtime_ms };
     tracing::debug!(
         actor = %actor.label(),
+        vault = %root,
         path = %rel_path,
         hash = %result.hash,
+        op = "commit",
         "write commit"
     );
     Ok(result)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 崩溃注入（S2 §4.6）：随机 50–500ms kill -9 写入循环，重复 50 轮。
-# 每轮校验：目标文件可解析（完整旧内容或完整新内容，固定内容即全 'A' × 1MB）；
-# 清理后 `.iris/tmp/` 无残留临时文件（与"重启清理后无残留"口径一致）。
+# 每轮校验（S5 §4.1）：目标文件可解析（完整旧内容或完整新内容，固定内容即全 'A' × 1MB）；
+# 清理后 `.iris/tmp/` 无残留临时文件（与"重启清理后无残留"口径一致）；索引能重建。
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,6 +36,9 @@ for i in $(seq 1 "$ROUNDS"); do
     fi
   fi
 
+  # 索引能重建（S5 补充）
+  "$BIN" --verify-index "$VAULT" >/dev/null
+
   # 清理临时文件后必须无残留
   "$BIN" --purge "$VAULT"
   LEFTOVER=$(find "$VAULT/.iris/tmp" -type f 2>/dev/null | wc -l | tr -d ' ')
@@ -47,4 +50,4 @@ for i in $(seq 1 "$ROUNDS"); do
 done
 
 echo
-echo "崩溃注入 $ROUNDS 轮全部通过：无半截文件、清理后无残留临时文件"
+echo "崩溃注入 $ROUNDS 轮全部通过：无半截文件、清理后无残留临时文件、索引每轮可重建"

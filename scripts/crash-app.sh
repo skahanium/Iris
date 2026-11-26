@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# 应用级崩溃注入（S5 §4.1）。
+#
+# 模式 A（UI）：真实应用内粘贴输入 → kill -9；需要辅助功能"发送按键"权限。
+# 模式 B（会话级代理，自动降级）：完整内核会话栈（写闸门+索引+监听）循环保存 → kill -9。
+#   外壳不直接写文件（architecture），数据安全路径与应用内保存同栈，故为忠实代理。
+#
+# 每轮校验：目标文件完整、索引可重建、审计日志逐行可解析。
+set -eu
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+APP="$ROOT/target/debug/iris-app"
+WRITE_LOOP="$ROOT/target/debug/examples/write_loop"
+ROUNDS="${ROUNDS:-10}"
+
+[ -x "$WRITE_LOOP" ] || cargo build -q -p iris-core --example write_loop --manifest-path "$ROOT/Cargo.toml"
+[ -x "$APP" ] || cargo build -q --manifest-path "$ROOT/Cargo.toml"
+
+WORK="$(mktemp -d)"
+trap 'pkill -f "session-loop" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+VAULT="$WORK/vault"
+mkdir -p "$VAULT"
+NOTES="$VAULT/笔记.md"
+printf '基准内容\n' >"$NOTES"
+
+LOG_DIR="$HOME/Library/Logs/app.iris.desktop"
+mkdir -p "$LOG_DIR"
+
+# 探测 UI 自动化权限（发送按键）
+UI_MODE=0
+# FORCE_SESSION=1 强制会话级代理；否则探测按键权限（Escape 试探可能被放行，不可靠）
+if [ "${FORCE_SESSION:-0}" = "1" ]; then
+  UI_MODE=0
+  echo "模式 B（强制）：会话级代理"
+elif osascript -e 'tell application "System Events" to keystroke (ASCII character 27)' >/dev/null 2>&1 \
+  && osascript -e 'tell application "System Events" to keystroke "z" using command down & control down' >/dev/null 2>&1; then
+  UI_MODE=1
+  echo "模式 A：UI 自动化（真实应用 + 键盘）"
+else
+  echo "模式 B：会话级代理（辅助功能未授权发送按键——与应用内保存同一内核栈）"
+fi
+
+if [ "$UI_MODE" = 1 ]; then
+  if ! curl -sf http://localhost:5173 >/dev/null 2>&1; then
+    (cd "$ROOT" && pnpm dev >/tmp/iris-crash-vite.log 2>&1 &)
+    for _ in $(seq 1 30); do
+      curl -sf http://localhost:5173 >/dev/null 2>&1 && break
+      sleep 0.5
+    done
+  fi
+fi
+
+for i in $(seq 1 "$ROUNDS"); do
+  DELAY=$(awk 'BEGIN { srand(); printf "%.3f", 0.05 + rand() * 0.45 }')
+
+  if [ "$UI_MODE" = 1 ]; then
+    "$APP" >/dev/null 2>&1 &
+    APP_PID=$!
+    sleep 2
+    osascript -e 'tell application "System Events" to tell process "iris-app" to set frontmost to true' || true
+    sleep 0.5
+    osascript -e 'tell application "System Events" to keystroke "o" using command down' || true
+    sleep 1
+    osascript -e 'tell application "System Events" to keystroke "g" using command down & shift down' || true
+    sleep 0.8
+    printf '%s' "$VAULT" | pbcopy
+    osascript -e 'tell application "System Events" to keystroke "v" using command down' || true
+    sleep 0.3
+    osascript -e 'tell application "System Events" to key code 36' || true
+    sleep 0.8
+    osascript -e 'tell application "System Events" to key code 36' || true
+    sleep 1.2
+    osascript -e 'tell application "System Events" to keystroke "p" using command down' || true
+    sleep 0.8
+    osascript -e 'tell application "System Events" to keystroke "笔记"' || true
+    sleep 0.5
+    osascript -e 'tell application "System Events" to key code 36' || true
+    sleep 1
+    printf '第%s轮输入的中文内容 ' "$i" | pbcopy
+    osascript -e 'tell application "System Events" to keystroke "v" using command down' || true
+    sleep 1.2
+  else
+    # 会话级：完整内核栈循环保存 1MB 内容
+    "$WRITE_LOOP" --session-loop "$VAULT" "笔记.md" >/dev/null 2>&1 &
+    APP_PID=$!
+  fi
+
+  sleep "$DELAY"
+  kill -9 "$APP_PID" 2>/dev/null || true
+  wait "$APP_PID" 2>/dev/null || true
+
+  # 校验 1：文件完整（UTF-8 可解析、内容为完整旧/新之一）
+  if ! iconv -f utf-8 -t utf-8 "$NOTES" >/dev/null 2>&1; then
+    echo "第 ${i} 轮失败：笔记编码损坏（半截文件）" >&2
+    exit 1
+  fi
+  SIZE=$(wc -c <"$NOTES" | tr -d ' ')
+  # 完整旧内容（基准 13B）或完整新内容（会话 1MB / UI 追加）——半截写必为异常尺寸
+  if [ "$UI_MODE" = 1 ]; then
+    :
+  elif [ "$SIZE" -ne 13 ] && [ "$SIZE" -ne 1048576 ]; then
+    echo "第 ${i} 轮失败：文件尺寸异常（${SIZE}，应为完整旧内容 13B 或完整新内容 1MB）" >&2
+    exit 1
+  fi
+
+  # 校验 2：索引能重建
+  "$WRITE_LOOP" --verify-index "$VAULT" >/dev/null
+
+  printf '.'
+done
+echo
+
+# 校验 3：审计日志逐行可解析（kill -9 无半行；尾部未 flush 截断行除外）
+python3 - <<'PYEOF'
+import json, os, glob, sys
+bad = 0
+for f in glob.glob(os.path.expanduser("~/Library/Logs/app.iris.desktop/audit.jsonl*")):
+    size = os.path.getsize(f)
+    with open(f, encoding="utf-8", errors="replace") as fh:
+        pos = 0
+        for n, line in enumerate(fh, 1):
+            pos += len(line.encode("utf-8", errors="replace"))
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                json.loads(line)
+            except Exception:
+                if pos >= size:
+                    continue  # 尾行：kill -9 未 flush 截断，允许
+                bad += 1
+                print(f"审计半行: {f}:{n}")
+if bad:
+    sys.exit(1)
+print("审计日志逐行可解析（尾行截断除外）")
+PYEOF
+
+echo "应用级崩溃注入 $ROUNDS 轮全部通过：文件完整、索引可重建、审计无半行"

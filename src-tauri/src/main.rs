@@ -1,21 +1,23 @@
 //! Iris 外壳入口（Tauri 2）。所有写操作经内核命令；本进程不直接触碰 vault（S1 起）。
 
+mod audit;
 mod ipc;
 
 fn main() {
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("iris_core=warn")),
-        )
-        .with_target(false)
-        .try_init();
-
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(ipc::AppState::new())
         .setup(|app| {
             use tauri::Manager;
+            // 审计落盘（S5 §4.7）：write 事件 JSONL 进应用日志目录，绝不进 vault
+            let log_dir = app
+                .path()
+                .app_log_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("."));
+            std::fs::create_dir_all(&log_dir).ok();
+            if let Some(guard) = audit::init_tracing(&log_dir) {
+                app.manage(guard);
+            }
             let state = app.state::<ipc::AppState>();
             ipc::attach_event_bridge(app.handle().clone(), &state);
             Ok(())

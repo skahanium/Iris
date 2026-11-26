@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { env } from "node:process";
 import { fuzzyFilter, fuzzyScore, isSubsequence } from "../fuzzy";
 
 describe("fuzzyScore", () => {
@@ -71,6 +74,34 @@ describe("fuzzyFilter", () => {
     const r = fuzzyFilter("文献12", docs, (d) => d.rel_path.replace(/\.md$/, ""));
     const elapsed = performance.now() - t0;
     console.log(`2k 路径 ⌘P 全量评分耗时：${elapsed.toFixed(2)}ms`);
+    expect(r.length).toBeGreaterThan(0);
+    expect(elapsed).toBeLessThan(50);
+  });
+});
+
+describe("真实 vault 路径（IRIS_PERF_VAULT 门控）", () => {
+  it("2000 真实路径 ⌘P 评分 < 50ms", () => {
+    const vault = env.IRIS_PERF_VAULT;
+    if (!vault) {
+      console.log("跳过：未设置 IRIS_PERF_VAULT");
+      return;
+    }
+    // 读取真实生成的路径
+    const docs: Array<{ rel_path: string }> = [];
+    const walk = (dir: string, prefix: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        if (e.name.startsWith(".")) continue;
+        const rel = prefix ? `${prefix}/${e.name}` : e.name;
+        if (e.isDirectory()) walk(join(dir, e.name), rel);
+        else if (e.name.endsWith(".md")) docs.push({ rel_path: rel });
+      }
+    };
+    walk(vault, "");
+    expect(docs.length).toBeGreaterThanOrEqual(2000);
+    const t0 = performance.now();
+    const r = fuzzyFilter("note-0012", docs, (d) => d.rel_path.replace(/\.md$/, ""));
+    const elapsed = performance.now() - t0;
+    console.log(`真实 ${docs.length} 路径 ⌘P 评分耗时：${elapsed.toFixed(2)}ms`);
     expect(r.length).toBeGreaterThan(0);
     expect(elapsed).toBeLessThan(50);
   });
