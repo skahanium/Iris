@@ -124,6 +124,12 @@ self_test() {
   echo 'invoke("x")' >"$tmp/space bad/a b.ts"
   expect_fail "空格文件名违规拦截" "$tmp/space bad"
 
+  mkdir -p "$tmp/s4/features"
+  echo 'invoke("x")' >"$tmp/s4/features/mod.ts"
+  mkdir -p "$tmp/s4/shell"
+  echo 'invoke("x")' >"$tmp/s4/shell/ui.ts"
+  expect_fail "S4 features/shell 目录 invoke 拦截" "$tmp/s4"
+
   if [ "$SELF_FAILED" -ne 0 ]; then
     echo "边界脚本自检失败" >&2
     exit 1

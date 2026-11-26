@@ -19,6 +19,48 @@ pub struct CommandDescriptor {
     pub visibility: CommandVisibility,
     pub milestone: String,
     pub shortcut: Option<String>,
+    /// 简单上下文谓词；不满足时面板隐藏、后端拒绝（UNAVAILABLE）
+    pub when: Option<WhenPredicate>,
+    /// 参数 schema（仅描述，M0 不生成表单）
+    pub params: Vec<ParamSpec>,
+    /// 是否可取消（M0 全部 false；S11 起 API 全异步可取消）
+    pub cancelable: bool,
+}
+
+/// 命令可用性谓词（S4 §4.1）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum WhenPredicate {
+    HasVault,
+    HasDoc,
+    IsDirty,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ParamSpec {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub type_name: String,
+    pub required: bool,
+}
+
+/// 校验 `when`：`hasVault` 以后端会话为真相；`hasDoc`/`isDirty` 由外壳上下文断言、后端复核。
+pub fn when_satisfied(when: Option<WhenPredicate>, has_vault: bool, ctx: &Value) -> bool {
+    let flag = |key: &str| ctx.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
+    match when {
+        None => true,
+        Some(WhenPredicate::HasVault) => has_vault,
+        Some(WhenPredicate::HasDoc) => has_vault && flag("hasDoc"),
+        Some(WhenPredicate::IsDirty) => flag("isDirty"),
+    }
+}
+
+fn param(name: &str, type_name: &str, required: bool) -> ParamSpec {
+    ParamSpec {
+        name: name.to_string(),
+        type_name: type_name.to_string(),
+        required,
+    }
 }
 
 /// 命令 ID 规则：`^[a-z][a-z0-9]*(\.[a-z][a-zA-Z0-9]*)+$`。
@@ -58,7 +100,7 @@ fn is_dot_segment(s: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric())
 }
 
-/// 已注册命令（S2：+ doc.create / doc.save / doc.reload，与 docs/commands.md 对齐）。
+/// 已注册命令（S4：元数据补全；与 docs/commands.md 的 M0 清单对齐）。
 pub fn registry() -> Vec<CommandDescriptor> {
     vec![
         CommandDescriptor {
@@ -68,6 +110,9 @@ pub fn registry() -> Vec<CommandDescriptor> {
             visibility: CommandVisibility::Public,
             milestone: "M0".into(),
             shortcut: None,
+            when: None,
+            params: vec![],
+            cancelable: false,
         },
         CommandDescriptor {
             id: "app.openVault".into(),
@@ -76,6 +121,9 @@ pub fn registry() -> Vec<CommandDescriptor> {
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: Some("Cmd+O".into()),
+            when: None,
+            params: vec![param("path", "string", true)],
+            cancelable: false,
         },
         CommandDescriptor {
             id: "app.openSettings".into(),
@@ -84,6 +132,9 @@ pub fn registry() -> Vec<CommandDescriptor> {
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: None,
+            when: None,
+            params: vec![],
+            cancelable: false,
         },
         CommandDescriptor {
             id: "doc.create".into(),
@@ -92,6 +143,24 @@ pub fn registry() -> Vec<CommandDescriptor> {
             visibility: CommandVisibility::Public,
             milestone: "M0".into(),
             shortcut: Some("Cmd+N".into()),
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("folder", "string", true),
+                param("name", "string", true),
+                param("content", "string", false),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "doc.openQuickly".into(),
+            title: "快速打开".into(),
+            description: "按名称快速打开文档".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M0".into(),
+            shortcut: Some("Cmd+P".into()),
+            when: Some(WhenPredicate::HasVault),
+            params: vec![param("query", "string", false)],
+            cancelable: false,
         },
         CommandDescriptor {
             id: "doc.save".into(),
@@ -100,14 +169,13 @@ pub fn registry() -> Vec<CommandDescriptor> {
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: Some("Cmd+S".into()),
-        },
-        CommandDescriptor {
-            id: "index.rebuild".into(),
-            title: "重建索引".into(),
-            description: "全量重建索引".into(),
-            visibility: CommandVisibility::Internal,
-            milestone: "M0".into(),
-            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("path", "string", true),
+                param("content", "string", true),
+                param("expectedHash", "string", true),
+            ],
+            cancelable: false,
         },
         CommandDescriptor {
             id: "doc.reload".into(),
@@ -116,16 +184,38 @@ pub fn registry() -> Vec<CommandDescriptor> {
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![param("path", "string", true)],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "index.rebuild".into(),
+            title: "重建索引".into(),
+            description: "全量重建索引".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M0".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![],
+            cancelable: false,
         },
     ]
 }
 
-/// 执行命令。未注册的 ID 报 `InvalidCommand`；已注册未实现报 `NotImplemented`。
+/// 执行命令。未注册的 ID 报 `InvalidCommand`；`when` 不满足报 `Unavailable`；
+/// 已注册未实现报 `NotImplemented`。后端对 `when` 再校验一次（S4 §4.1）。
 /// 会话由调用方（外壳）持有，内核不再使用进程全局 vault。
-pub fn execute(session: &mut Session, id: &str, params: Value) -> Result<Value, CoreError> {
-    let known = registry().into_iter().any(|d| d.id == id);
-    if !known {
+pub fn execute(
+    session: &mut Session,
+    id: &str,
+    params: Value,
+    context: &Value,
+) -> Result<Value, CoreError> {
+    let Some(desc) = registry().into_iter().find(|d| d.id == id) else {
         return Err(CoreError::InvalidCommand);
+    };
+    if !when_satisfied(desc.when, session.has_vault(), context) {
+        return Err(CoreError::Unavailable);
     }
     match id {
         "app.about" => {
@@ -187,10 +277,13 @@ fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, CoreError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CommandDescriptor, execute, is_valid_command_id, registry};
+    use super::{
+        CommandDescriptor, WhenPredicate, execute, is_valid_command_id, registry, when_satisfied,
+    };
     use crate::error::CoreError;
     use crate::model::{Actor, CommandVisibility};
     use crate::session::Session;
+    use serde_json::Value;
     use ts_rs::TS;
 
     #[test]
@@ -244,7 +337,13 @@ mod tests {
     #[test]
     fn execute_unknown_command_fails() {
         let mut session = Session::new();
-        let err = execute(&mut session, "app.nope", serde_json::Value::Null).unwrap_err();
+        let err = execute(
+            &mut session,
+            "app.nope",
+            serde_json::Value::Null,
+            &Value::Null,
+        )
+        .unwrap_err();
         assert!(matches!(err, CoreError::InvalidCommand));
         assert_eq!(err.code(), "INVALID_COMMAND");
     }
@@ -252,7 +351,13 @@ mod tests {
     #[test]
     fn execute_app_about_returns_version() {
         let mut session = Session::new();
-        let value = execute(&mut session, "app.about", serde_json::Value::Null).unwrap();
+        let value = execute(
+            &mut session,
+            "app.about",
+            serde_json::Value::Null,
+            &Value::Null,
+        )
+        .unwrap();
         assert_eq!(value["name"], "Iris");
         assert!(value["version"].is_string());
     }
@@ -260,7 +365,13 @@ mod tests {
     #[test]
     fn execute_registered_stubs_report_not_implemented() {
         let mut session = Session::new();
-        let err = execute(&mut session, "app.openSettings", serde_json::Value::Null).unwrap_err();
+        let err = execute(
+            &mut session,
+            "app.openSettings",
+            serde_json::Value::Null,
+            &Value::Null,
+        )
+        .unwrap_err();
         assert!(matches!(err, CoreError::NotImplemented));
         assert_eq!(err.code(), "NOT_IMPLEMENTED");
     }
@@ -269,7 +380,13 @@ mod tests {
     fn execute_open_vault_dispatches() {
         let mut session = Session::new();
         // 缺参 → INVALID_PARAMS
-        let err = execute(&mut session, "app.openVault", serde_json::Value::Null).unwrap_err();
+        let err = execute(
+            &mut session,
+            "app.openVault",
+            serde_json::Value::Null,
+            &Value::Null,
+        )
+        .unwrap_err();
         assert_eq!(err.code(), "INVALID_PARAMS");
 
         // 路径不存在 → VAULT_NOT_FOUND
@@ -277,6 +394,7 @@ mod tests {
             &mut session,
             "app.openVault",
             serde_json::json!({ "path": "/nonexistent-iris-vault" }),
+            &Value::Null,
         )
         .unwrap_err();
         assert_eq!(err.code(), "VAULT_NOT_FOUND");
@@ -284,24 +402,72 @@ mod tests {
 
     #[test]
     fn execute_doc_save_requires_expected_hash() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!(
+            "iris-cmd-hash-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
         let mut session = Session::new();
-        // 未打开 vault → VAULT_NOT_FOUND（会话隔离，不再受其他测试影响）
-        let err = execute(
-            &mut session,
-            "doc.save",
-            serde_json::json!({ "path": "a.md", "content": "x", "expectedHash": "h" }),
-        )
-        .unwrap_err();
-        assert_eq!(err.code(), "VAULT_NOT_FOUND");
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({ "hasDoc": true });
 
         // 缺 expectedHash → INVALID_PARAMS（commands.md：hash 必填）
         let err = execute(
             &mut session,
             "doc.save",
             serde_json::json!({ "path": "a.md", "content": "x" }),
+            &ctx,
         )
         .unwrap_err();
         assert_eq!(err.code(), "INVALID_PARAMS");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn execute_when_unsatisfied_returns_unavailable() {
+        let mut session = Session::new();
+        // hasDoc 谓词未满足 → UNAVAILABLE（后端再校验）
+        let err = execute(
+            &mut session,
+            "doc.save",
+            serde_json::json!({ "path": "a.md", "content": "x", "expectedHash": "h" }),
+            &Value::Null,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "UNAVAILABLE");
+
+        // hasVault 谓词：未打开 vault → UNAVAILABLE
+        let err = execute(&mut session, "index.rebuild", Value::Null, &Value::Null).unwrap_err();
+        assert_eq!(err.code(), "UNAVAILABLE");
+    }
+
+    #[test]
+    fn when_predicates_evaluate() {
+        assert!(when_satisfied(None, false, &Value::Null));
+        assert!(!when_satisfied(
+            Some(WhenPredicate::HasVault),
+            false,
+            &Value::Null
+        ));
+        assert!(when_satisfied(
+            Some(WhenPredicate::HasVault),
+            true,
+            &Value::Null
+        ));
+        let ctx = serde_json::json!({ "hasDoc": true });
+        assert!(when_satisfied(Some(WhenPredicate::HasDoc), true, &ctx));
+        assert!(!when_satisfied(
+            Some(WhenPredicate::HasDoc),
+            true,
+            &Value::Null
+        ));
+        let dirty = serde_json::json!({ "isDirty": true });
+        assert!(when_satisfied(Some(WhenPredicate::IsDirty), false, &dirty));
     }
 
     #[test]
@@ -324,6 +490,7 @@ mod tests {
             &mut session,
             "app.openVault",
             serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
         )
         .unwrap();
         assert_eq!(value["docs"][0]["rel_path"], "a.md");
@@ -332,6 +499,7 @@ mod tests {
             &mut session,
             "doc.reload",
             serde_json::json!({ "path": "a.md" }),
+            &serde_json::json!({ "hasDoc": true }),
         )
         .unwrap();
         assert_eq!(doc["text"], "hello");
@@ -346,5 +514,8 @@ mod tests {
         CommandVisibility::export_all_to(&dir).unwrap();
         Actor::export_all_to(&dir).unwrap();
         CommandDescriptor::export_all_to(&dir).unwrap();
+        use super::{ParamSpec, WhenPredicate};
+        WhenPredicate::export_all_to(&dir).unwrap();
+        ParamSpec::export_all_to(&dir).unwrap();
     }
 }

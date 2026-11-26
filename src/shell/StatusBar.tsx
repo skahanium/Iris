@@ -14,6 +14,7 @@ export interface StatusBarProps {
   blockCount: number;
   index: IndexStatus | null;
   parseErrors: ParseErrorItem[];
+  saveState: string | null;
   commandCount: number;
 }
 
@@ -25,6 +26,7 @@ export function StatusBar({
   blockCount,
   index,
   parseErrors,
+  saveState,
   commandCount,
 }: StatusBarProps) {
   const [errorsOpen, setErrorsOpen] = useState(false);
@@ -50,6 +52,7 @@ export function StatusBar({
       >
         {index?.parse_errors ? `解析错误 ${index.parse_errors}` : "解析错误 0"}
       </button>
+      <span data-testid="save-state">{saveState}</span>
       <span>{commandCount} 条命令</span>
       {errorsOpen && parseErrors.length > 0 && (
         <ul className={styles.errorList}>

@@ -22,6 +22,7 @@ pub enum CoreError {
     InvalidParams,
     NotFound,
     NotImplemented,
+    Unavailable,
     InvalidCommand,
     Io(std::io::Error),
     Internal(String),
@@ -42,6 +43,7 @@ impl CoreError {
             CoreError::InvalidParams => "INVALID_PARAMS",
             CoreError::NotFound => "NOT_FOUND",
             CoreError::NotImplemented => "NOT_IMPLEMENTED",
+            CoreError::Unavailable => "UNAVAILABLE",
             CoreError::InvalidCommand => "INVALID_COMMAND",
             CoreError::Io(_) => "IO",
             CoreError::Internal(_) => "INTERNAL",
@@ -70,6 +72,7 @@ impl fmt::Display for CoreError {
             CoreError::InvalidName => write!(f, "名称非法"),
             CoreError::DocExists => write!(f, "文档已存在"),
             CoreError::NotImplemented => write!(f, "命令尚未实现"),
+            CoreError::Unavailable => write!(f, "命令当前不可用"),
             CoreError::InvalidCommand => write!(f, "未知命令"),
             CoreError::Io(e) => write!(f, "IO 错误：{e}"),
             CoreError::Internal(msg) => write!(f, "内部错误：{msg}"),
@@ -127,6 +130,7 @@ mod tests {
         assert_eq!(CoreError::InvalidName.code(), "INVALID_NAME");
         assert_eq!(CoreError::DocExists.code(), "DOC_EXISTS");
         assert_eq!(CoreError::NotImplemented.code(), "NOT_IMPLEMENTED");
+        assert_eq!(CoreError::Unavailable.code(), "UNAVAILABLE");
         assert_eq!(CoreError::InvalidCommand.code(), "INVALID_COMMAND");
         assert_eq!(CoreError::Io(std::io::Error::other("x")).code(), "IO");
         assert_eq!(CoreError::Internal("x".into()).code(), "INTERNAL");

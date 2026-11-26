@@ -33,12 +33,14 @@ fn lock_error() -> IpcError {
 // 命令描述符的唯一定义在 iris-core；re-export 供本模块签名与前端绑定使用。
 pub use iris_core::commands::CommandDescriptor;
 
-/// 命令请求信封。
+/// 命令请求信封。`context` 为 `when` 谓词的外壳断言（后端复核）。
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct CommandRequest {
     pub id: String,
     #[ts(type = "unknown")]
     pub params: Value,
+    #[ts(type = "unknown")]
+    pub context: Option<Value>,
 }
 
 /// 命令结果信封：成功恒为 `{ ok: true, value }`。
@@ -102,7 +104,8 @@ pub fn execute_request(
     request: CommandRequest,
 ) -> Result<CommandResult, IpcError> {
     let mut session = state.session.lock().map_err(|_| lock_error())?;
-    let value = commands::execute(&mut session, &request.id, request.params)?;
+    let context = request.context.unwrap_or(Value::Null);
+    let value = commands::execute(&mut session, &request.id, request.params, &context)?;
     Ok(CommandResult {
         ok: true,
         value: Some(value),
@@ -127,12 +130,24 @@ pub async fn command_execute(
         .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
-/// 只读接口：返回全部命令描述符（宿主视角；可见性只约束未来的插件通道）。
-/// `context` 为 S4 的 `when` 谓词预留，S0 不消费。
+/// 按 `when` 过滤命令（纯函数，便于测试）：内部命令对宿主可见。
+pub fn filter_available(has_vault: bool, context: Option<Value>) -> Vec<CommandDescriptor> {
+    let ctx = context.unwrap_or(Value::Null);
+    commands::registry()
+        .into_iter()
+        .filter(|d| commands::when_satisfied(d.when, has_vault, &ctx))
+        .collect()
+}
+
+/// 只读接口：返回当前可用命令（宿主视角；可见性只约束未来的插件通道）。
+/// `context` 供 `when` 谓词评估：只含可用命令（S4 §4.1）。
 #[tauri::command]
-pub fn command_list(context: Option<Value>) -> Result<Vec<CommandDescriptor>, IpcError> {
-    let _ = context;
-    Ok(commands::registry())
+pub fn command_list(
+    state: tauri::State<'_, AppState>,
+    context: Option<Value>,
+) -> Result<Vec<CommandDescriptor>, IpcError> {
+    let session = state.session.lock().map_err(|_| lock_error())?;
+    Ok(filter_available(session.has_vault(), context))
 }
 
 /// 只读接口：读取当前会话 vault 中的文档（S1）。
@@ -235,6 +250,7 @@ mod tests {
             CommandRequest {
                 id: "app.about".into(),
                 params: serde_json::Value::Null,
+                context: None,
             },
         )
         .unwrap();
@@ -257,6 +273,7 @@ mod tests {
             CommandRequest {
                 id: "app.about".into(),
                 params: serde_json::Value::Null,
+                context: None,
             },
         )
         .unwrap();
@@ -267,6 +284,7 @@ mod tests {
             CommandRequest {
                 id: "app.nope".into(),
                 params: serde_json::Value::Null,
+                context: None,
             },
         )
         .unwrap_err();
@@ -300,6 +318,7 @@ mod tests {
             CommandRequest {
                 id: "app.openVault".into(),
                 params: serde_json::json!({ "path": root.to_str().unwrap() }),
+                context: None,
             },
         )
         .unwrap();
@@ -307,12 +326,6 @@ mod tests {
         let doc = read_doc_request(&state, "a.md").unwrap();
         assert_eq!(doc.text, "hello");
         let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn command_list_returns_registry() {
-        let list = super::command_list(None).unwrap();
-        assert_eq!(list.len(), 7);
     }
 
     /// ts-rs 导出 IPC 类型到前端绑定目录。

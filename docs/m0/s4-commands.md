@@ -1,6 +1,6 @@
 # S4 · 导航与命令
 
-> 所属：M0 · 依赖：S3 · 规模：1–2 天 · 状态：未开工
+> 所属：M0 · 依赖：S3 · 规模：1–2 天 · 状态：已完成（2026-11-25，DoD 全过；2k vault ⌘P 与输入法实测留人工目检）
 >
 > 契约依据：[spec §3.2](../spec.md)、[commands](../commands.md)、[architecture S2/S5/S11](../architecture.md)
 

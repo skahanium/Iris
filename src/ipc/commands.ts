@@ -8,17 +8,26 @@ import type { IndexStatus } from "./bindings/IndexStatus";
 // 唯一 invoke 入口：任何功能不得绕过此处直接 invoke（边界脚本强制）。
 // 只读查询直连；写操作一律走 command_execute（architecture S2）。
 
-export async function listCommands(): Promise<CommandDescriptor[]> {
-  return invoke<CommandDescriptor[]>("command_list", { context: null });
+export interface CommandContext {
+  hasDoc: boolean;
+  isDirty: boolean;
+}
+
+/** 可用命令（按 `when` 过滤，宿主视角）。 */
+export async function listCommands(
+  context?: CommandContext | null,
+): Promise<CommandDescriptor[]> {
+  return invoke<CommandDescriptor[]>("command_list", { context: context ?? null });
 }
 
 /** 执行命令，返回结果载荷；失败抛出 { code, message }。 */
 export async function executeCommand(
   id: string,
   params: unknown = null,
+  context?: CommandContext | null,
 ): Promise<unknown> {
   const result = await invoke<CommandResult>("command_execute", {
-    request: { id, params },
+    request: { id, params, context: context ?? null },
   });
   return result.value;
 }

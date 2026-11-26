@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CommandDescriptor } from "../ipc/bindings/CommandDescriptor";
+import { isSubsequence } from "./fuzzy";
 import styles from "./CommandPalette.module.css";
 
 export interface CommandPaletteProps {
@@ -18,12 +19,13 @@ export function CommandPalette({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // 子序列匹配标题 / ID / 描述；不排序（S4 §4.3）
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (!q) return commands;
     return commands.filter(
       (c) =>
-        c.title.toLowerCase().includes(q) || c.id.toLowerCase().includes(q),
+        isSubsequence(q, c.title) || isSubsequence(q, c.id) || isSubsequence(q, c.description),
     );
   }, [commands, query]);
 
@@ -57,6 +59,9 @@ export function CommandPalette({
       case "Escape":
         event.preventDefault();
         onClose();
+        break;
+      case "Tab":
+        event.preventDefault();
         break;
     }
   };

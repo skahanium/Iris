@@ -24,6 +24,7 @@ describe("StatusBar", () => {
         blockCount={40}
         index={base}
         parseErrors={[]}
+        saveState="已保存 12:00:00"
         commandCount={7}
       />,
     );
@@ -39,6 +40,7 @@ describe("StatusBar", () => {
         blockCount={2}
         index={{ ...base, state: "indexing", done: 30, total: 100 }}
         parseErrors={[]}
+        saveState="已保存 12:00:00"
         commandCount={7}
       />,
     );
@@ -51,6 +53,7 @@ describe("StatusBar", () => {
         blockCount={2}
         index={base}
         parseErrors={[]}
+        saveState="已保存 12:00:00"
         commandCount={7}
       />,
     );
@@ -66,6 +69,7 @@ describe("StatusBar", () => {
         blockCount={2}
         index={{ ...base, parse_errors: 1 }}
         parseErrors={[{ path: "bad.md", message: "frontmatter 未闭合" }]}
+        saveState="未保存"
         commandCount={7}
       />,
     );
@@ -73,6 +77,22 @@ describe("StatusBar", () => {
     fireEvent.click(screen.getByTestId("parse-errors"));
     expect(screen.getByText("bad.md")).toBeTruthy();
     expect(screen.getByText("frontmatter 未闭合")).toBeTruthy();
+  });
+
+  it("右侧显示保存状态", () => {
+    render(
+      <StatusBar
+        version="0.1.0"
+        vaultName="v"
+        docCount={1}
+        blockCount={2}
+        index={base}
+        parseErrors={[]}
+        saveState="已保存 09:30:00"
+        commandCount={7}
+      />,
+    );
+    expect(screen.getByTestId("save-state").textContent).toBe("已保存 09:30:00");
   });
 
   it("无 vault 时显示未打开", () => {
@@ -84,6 +104,7 @@ describe("StatusBar", () => {
         blockCount={0}
         index={null}
         parseErrors={[]}
+        saveState="已保存 12:00:00"
         commandCount={7}
       />,
     );

@@ -3,7 +3,9 @@ import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { CommandPalette } from "./shell/CommandPalette";
+import { QuickOpen } from "./shell/QuickOpen";
 import { StatusBar } from "./shell/StatusBar";
+import { buildCommandContext } from "./shell/commandContext";
 import { FileTree } from "./shell/FileTree";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
@@ -43,6 +45,8 @@ export default function App() {
   const [editorFocus, setEditorFocus] = useState(false);
   const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
   const [conflictPath, setConflictPath] = useState<string | null>(null);
+  const [quickOpenOpen, setQuickOpenOpen] = useState(false);
+  const recentRef = useRef<string[]>([]);
   const [indexInfo, setIndexInfo] = useState<IndexStatus | null>(null);
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
   const [externalChange, setExternalChange] = useState<string | null>(null);
@@ -51,6 +55,20 @@ export default function App() {
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
   const closingRef = useRef(false);
+
+  const saveStateText = docStatus
+    ? docStatus.kind === "saving"
+      ? "保存中"
+      : docStatus.kind === "conflict"
+        ? "冲突"
+        : docStatus.kind === "error"
+          ? "保存失败"
+          : docStatus.kind === "dirty"
+            ? "未保存"
+            : docStatus.savedAt
+              ? `已保存 ${docStatus.savedAt}`
+              : ""
+    : "";
 
   const readOnlyPaths = useMemo(
     () => invalidNamePaths(vault?.warnings ?? []),
@@ -108,7 +126,7 @@ export default function App() {
         }
       }),
     );
-    listCommands()
+    listCommands(buildCommandContext(null, false))
       .then(setCommands)
       .catch((e: unknown) => setToast(errorText(e)));
     executeCommand("app.about")
@@ -169,6 +187,7 @@ export default function App() {
         },
       });
       coordinatorRef.current = coordinator;
+      recentRef.current = [relPath, ...recentRef.current.filter((r) => r !== relPath)].slice(0, 20);
       setSelected(relPath);
       setEditorText(text);
       setEditorFocus(focus);
@@ -355,9 +374,28 @@ export default function App() {
   }, []);
 
   // 命令面板执行：需参数的命令由外壳供给参数源，再走命令层
+  // 命令面板执行：需参数的命令由外壳供给参数源（对话框/快速打开），再走命令层
+  const openPalette = useCallback(async () => {
+    const context = buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false);
+    try {
+      setCommands(await listCommands(context));
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+    setPaletteOpen(true);
+  }, [selected]);
+
   const runCommand = async (id: string) => {
     setPaletteOpen(false);
     if (id === "app.openVault") return void openVault();
+    if (id === "doc.openQuickly") {
+      if (!vault) {
+        setToast("先打开一个文件夹");
+        return;
+      }
+      setQuickOpenOpen(true);
+      return;
+    }
     if (id === "doc.create") return void createDoc();
     if (id === "doc.save") {
       const coordinator = coordinatorRef.current;
@@ -370,7 +408,8 @@ export default function App() {
     }
     if (id === "doc.reload" && selected) return void reloadFromDisk(false);
     try {
-      const value = await executeCommand(id);
+      const context = buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false);
+      const value = await executeCommand(id, null, context);
       setToast(describeResult(id, value));
     } catch (e: unknown) {
       setToast(errorText(e));
@@ -379,7 +418,8 @@ export default function App() {
 
   useEffect(() => {
     return bindShortcuts([
-      { key: "k", meta: true, handler: () => setPaletteOpen((o) => !o) },
+      { key: "k", meta: true, handler: () => void openPalette() },
+      { key: "p", meta: true, handler: () => void runCommand("doc.openQuickly") },
       { key: "o", meta: true, handler: () => void openVault() },
       { key: "n", meta: true, handler: () => void createDoc() },
       {
@@ -390,7 +430,7 @@ export default function App() {
         },
       },
     ]);
-  }, [openVault, createDoc]);
+  }, [openVault, createDoc, openPalette]);
 
   // 关闭前冲刷
   useEffect(() => {
@@ -539,6 +579,7 @@ export default function App() {
         blockCount={indexInfo?.blocks ?? 0}
         index={indexInfo}
         parseErrors={parseErrors}
+        saveState={saveStateText}
         commandCount={commands.length}
       />
 
@@ -547,6 +588,18 @@ export default function App() {
           commands={commands}
           onExecute={(id) => void runCommand(id)}
           onClose={() => setPaletteOpen(false)}
+        />
+      )}
+
+      {quickOpenOpen && vault && (
+        <QuickOpen
+          docs={vault.docs}
+          recent={recentRef.current}
+          onPick={(rel) => {
+            setQuickOpenOpen(false);
+            void selectDoc(rel);
+          }}
+          onClose={() => setQuickOpenOpen(false)}
         />
       )}
 

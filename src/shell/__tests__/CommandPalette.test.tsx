@@ -11,6 +11,9 @@ const commands: CommandDescriptor[] = [
     visibility: "public",
     milestone: "M0",
     shortcut: null,
+    when: null,
+    params: [],
+    cancelable: false,
   },
   {
     id: "app.openVault",
@@ -19,6 +22,9 @@ const commands: CommandDescriptor[] = [
     visibility: "internal",
     milestone: "M0",
     shortcut: "Cmd+O",
+    when: null,
+    params: [],
+    cancelable: false,
   },
   {
     id: "app.openSettings",
@@ -27,6 +33,9 @@ const commands: CommandDescriptor[] = [
     visibility: "internal",
     milestone: "M0",
     shortcut: null,
+    when: null,
+    params: [],
+    cancelable: false,
   },
 ];
 
@@ -111,6 +120,21 @@ describe("CommandPalette", () => {
     const { input, onExecute, onClose } = setup();
     fireEvent.keyDown(input, { key: "Enter", isComposing: true });
     fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(onExecute).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("子序列过滤关键词（描述也可命中）", () => {
+    const { input } = setup();
+    fireEvent.change(input, { target: { value: "版本" } }); // 命中 app.about 的描述
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(1);
+    expect(options[0].getAttribute("data-command-id")).toBe("app.about");
+  });
+
+  it("Tab 无行为（不关闭、不执行）", () => {
+    const { input, onExecute, onClose } = setup();
+    fireEvent.keyDown(input, { key: "Tab" });
     expect(onExecute).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
