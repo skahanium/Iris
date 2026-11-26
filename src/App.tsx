@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
@@ -12,8 +12,11 @@ import {
   type DocStatus,
 } from "./editor/autosave";
 import { bindShortcuts } from "./shell/keymap";
+import { flushBeforeNavigate } from "./shell/navigation";
+import { invalidNamePaths } from "./shell/readonly";
 import { executeCommand, listCommands, readDoc } from "./ipc/commands";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
+import type { DocContent } from "./ipc/bindings/DocContent";
 import type { DocMeta } from "./ipc/bindings/DocMeta";
 import type { VaultInfo } from "./ipc/bindings/VaultInfo";
 import styles from "./App.module.css";
@@ -34,6 +37,22 @@ export default function App() {
   const coordinatorRef = useRef<SaveCoordinator | null>(null);
   const closingRef = useRef(false);
 
+  const readOnlyPaths = useMemo(
+    () => invalidNamePaths(vault?.warnings ?? []),
+    [vault],
+  );
+  const selectedReadOnly = selected ? readOnlyPaths.has(selected) : false;
+
+  const confirmDiscard = useCallback(
+    (message: string) =>
+      dialogConfirm(message, {
+        title: "Iris",
+        okLabel: "继续",
+        cancelLabel: "取消",
+      }),
+    [],
+  );
+
   useEffect(() => {
     listCommands()
       .then(setCommands)
@@ -50,6 +69,12 @@ export default function App() {
     try {
       const picked = await open({ directory: true });
       if (typeof picked !== "string") return;
+      const canProceed = await flushBeforeNavigate(
+        coordinatorRef.current,
+        "confirm",
+        confirmDiscard,
+      );
+      if (!canProceed) return;
       const value = await executeCommand("app.openVault", { path: picked });
       const info = value as VaultInfo;
       coordinatorRef.current?.dispose();
@@ -64,7 +89,7 @@ export default function App() {
       // 失败保留当前 vault
       setToast(errorText(e));
     }
-  }, []);
+  }, [confirmDiscard]);
 
   const attachDoc = useCallback(
     (relPath: string, text: string, hash: string, focus = false) => {
@@ -96,9 +121,13 @@ export default function App() {
   const selectDoc = useCallback(
     async (relPath: string) => {
       try {
-        // 切换前冲刷未保存内容；失败/冲突则中止切换，避免静默丢改动
-        await coordinatorRef.current?.requestSave();
-        if (coordinatorRef.current?.isDirty()) {
+        // 切换前冲刷未保存内容；失败/冲突则中止切换，不提供丢弃选项
+        const canProceed = await flushBeforeNavigate(
+          coordinatorRef.current,
+          "never",
+          confirmDiscard,
+        );
+        if (!canProceed) {
           setToast("有未保存的更改，请先处理冲突或重试保存");
           return;
         }
@@ -108,7 +137,7 @@ export default function App() {
         setToast(errorText(e));
       }
     },
-    [attachDoc],
+    [attachDoc, confirmDiscard],
   );
 
   const createDoc = useCallback(async () => {
@@ -116,8 +145,13 @@ export default function App() {
       setToast("先打开一个文件夹");
       return;
     }
+    const canProceed = await flushBeforeNavigate(
+      coordinatorRef.current,
+      "confirm",
+      confirmDiscard,
+    );
+    if (!canProceed) return;
     try {
-      await coordinatorRef.current?.requestSave();
       const folder = selected ? (selected.split("/").slice(0, -1).join("/") || "") : "";
       type CreateResult = { rel_path: string; hash: string; mtime_ms: number };
       let created: CreateResult | null = null;
@@ -156,30 +190,58 @@ export default function App() {
     } catch (e: unknown) {
       setToast(errorText(e));
     }
-  }, [vault, selected, attachDoc]);
+  }, [vault, selected, attachDoc, confirmDiscard]);
 
-  const reloadFromDisk = useCallback(async () => {
-    if (!selected) return;
-    try {
-      const content = await readDoc(selected);
-      coordinatorRef.current?.resolveConflict(content.text, content.hash);
-      setEditorText(content.text);
-      setConflictPath(null);
-      setToast("已重新载入");
-    } catch (e: unknown) {
-      setToast(errorText(e));
-    }
-  }, [selected]);
+  const reloadFromDisk = useCallback(
+    async (force = false) => {
+      if (!selected) return;
+      if (!force) {
+        const canProceed = await flushBeforeNavigate(
+          coordinatorRef.current,
+          "confirm",
+          confirmDiscard,
+        );
+        if (!canProceed) return;
+      }
+      try {
+        const content = (await executeCommand("doc.reload", {
+          path: selected,
+        })) as DocContent;
+        coordinatorRef.current?.resolveConflict(content.text, content.hash);
+        setEditorText(content.text);
+        setConflictPath(null);
+        setToast("已重新载入");
+      } catch (e: unknown) {
+        setToast(errorText(e));
+      }
+    },
+    [selected, confirmDiscard],
+  );
 
   const overwrite = useCallback(async () => {
     if (!selected || !coordinatorRef.current) return;
+    const coordinator = coordinatorRef.current;
     try {
       const content = await readDoc(selected); // 取当前 hash，覆盖变成合法条件写入
-      coordinatorRef.current.setBaseline(content.hash);
-      await coordinatorRef.current.requestSave();
+      coordinator.setBaseline(content.hash);
+      await coordinator.requestSave();
+      if (coordinator.getStatus().kind !== "saved") {
+        setToast(coordinator.getStatus().message ?? "保存未完成，请重试");
+        return; // 仍冲突/失败：保留对话框
+      }
       setConflictPath(null);
     } catch (e: unknown) {
-      setToast(errorText(e));
+      if (
+        e &&
+        typeof e === "object" &&
+        "code" in e &&
+        (e as { code?: string }).code === "DOC_NOT_FOUND"
+      ) {
+        setToast("文件已被删除，请选择“另存副本”");
+      } else {
+        setToast(errorText(e));
+      }
+      // 保留冲突对话框，用户仍可选另存副本
     }
   }, [selected]);
 
@@ -236,8 +298,16 @@ export default function App() {
     setPaletteOpen(false);
     if (id === "app.openVault") return void openVault();
     if (id === "doc.create") return void createDoc();
-    if (id === "doc.save") return void coordinatorRef.current?.requestSave();
-    if (id === "doc.reload" && selected) return void reloadFromDisk();
+    if (id === "doc.save") {
+      const coordinator = coordinatorRef.current;
+      if (!coordinator) return;
+      await coordinator.requestSave();
+      if (coordinator.isDirty()) {
+        setToast(coordinator.getStatus().message ?? "保存未完成");
+      }
+      return;
+    }
+    if (id === "doc.reload" && selected) return void reloadFromDisk(false);
     try {
       const value = await executeCommand(id);
       setToast(describeResult(id, value));
@@ -270,17 +340,20 @@ export default function App() {
       if (!coordinator.isDirty()) return; // 默认放行
       event.preventDefault();
       closingRef.current = true;
-      await saveBeforeClose(
-        coordinator,
-        async (message) => {
-          const ok = await dialogConfirm(message, { title: "Iris", okLabel: "关闭", cancelLabel: "取消" });
-          return ok;
-        },
-        () => {
-          void getCurrentWindow().close();
-        },
-      );
-      closingRef.current = false;
+      try {
+        await saveBeforeClose(
+          coordinator,
+          async (message) => {
+            const ok = await dialogConfirm(message, { title: "Iris", okLabel: "关闭", cancelLabel: "取消" });
+            return ok;
+          },
+          () => {
+            void getCurrentWindow().close();
+          },
+        );
+      } finally {
+        closingRef.current = false;
+      }
     });
     return () => {
       void unlisten.then((f) => f());
@@ -336,22 +409,27 @@ export default function App() {
               <div className={styles.docHeader}>
                 <span className={styles.docPath}>{selected}</span>
                 <span className={styles.docBadge}>
-                  {docStatus?.kind === "saving"
-                    ? "保存中"
-                    : docStatus?.kind === "conflict"
-                      ? "冲突"
-                      : docStatus?.kind === "error"
-                        ? "保存失败"
-                        : docStatus?.kind === "dirty"
-                          ? "未保存"
-                          : docStatus?.savedAt
-                            ? `已保存 ${docStatus.savedAt}`
-                            : ""}
+                  {docStatus?.kind === "conflict"
+                    ? "冲突"
+                    : selectedReadOnly
+                      ? "只读（文件名非法）"
+                      : docStatus?.kind === "saving"
+                        ? "保存中"
+                        : docStatus?.kind === "error"
+                          ? "保存失败"
+                          : docStatus?.kind === "dirty"
+                            ? "未保存"
+                            : docStatus?.savedAt
+                              ? `已保存 ${docStatus.savedAt}`
+                              : ""}
                 </span>
               </div>
               <DocEditor
+                key={selected}
                 text={editorText}
-                readOnly={docStatus?.kind === "conflict"}
+                readOnly={
+                  docStatus?.kind === "conflict" || selectedReadOnly
+                }
                 autoFocus={editorFocus}
                 onChange={handleEditorChange}
                 onBlur={handleEditorBlur}
@@ -395,7 +473,7 @@ export default function App() {
       {conflictPath && (
         <ConflictDialog
           relPath={conflictPath}
-          onReload={() => void reloadFromDisk()}
+          onReload={() => void reloadFromDisk(true)}
           onOverwrite={() => void overwrite()}
           onSaveAs={() => void saveAsCopy()}
         />

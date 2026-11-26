@@ -4,12 +4,18 @@
 //! hash 约定与 `vault::read_doc` 一致：blake3 对磁盘原始字节。
 //! `expected_hash` 语义：`Some(h)` = 当前必须等于 h；`None` = 目标必须不存在（仅供新建）。
 
+use std::fs::OpenOptions;
+use std::hash::BuildHasher;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::error::CoreError;
 use crate::model::Actor;
-use crate::path::{normalize_nfc, resolve_rel, validate_rel_path};
+use crate::path::{
+    normalize_nfc, resolve_dir_in_root, resolve_rel, resolve_write_target, validate_rel_path,
+};
 use crate::vault::mtime_ms;
 
 /// 临时文件保留上限：超过即在 open_vault 时清理。
@@ -49,9 +55,9 @@ pub fn write_doc(
     expected_hash: Option<&str>,
     actor: &Actor,
 ) -> Result<WriteResult, CoreError> {
-    let _ = actor; // 写入者身份：为审计预留（I9），S2 起随写入携带
+    tracing::info!(actor = %actor.label(), path = %rel_path, "write begin");
     validate_rel_path(rel_path)?;
-    let target = resolve_rel(root, rel_path)?;
+    let target = resolve_write_target(root, rel_path)?;
 
     // 1. 条件校验
     let current_raw = match std::fs::read(&target) {
@@ -80,8 +86,8 @@ pub fn write_doc(
     // 2. 行尾：写回既有文件的原始行尾；新建/混合为 LF
     let bytes = encode_content(content, current_raw.as_deref());
 
-    // 3. 临时文件 + fsync + rename
-    let hash = write_bytes_atomic(root, &target, &bytes)?;
+    // 3. 临时文件 + fsync；提交前再次校验外部修改；rename
+    let hash = write_bytes_atomic(root, &target, &bytes, expected_hash)?;
     let mtime_ms = std::fs::metadata(&target)
         .map(|m| mtime_ms(&m))
         .map_err(|e| match e.kind() {
@@ -89,7 +95,14 @@ pub fn write_doc(
             std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
             _ => CoreError::Io(e),
         })?;
-    Ok(WriteResult { hash, mtime_ms })
+    let result = WriteResult { hash, mtime_ms };
+    tracing::info!(
+        actor = %actor.label(),
+        path = %rel_path,
+        hash = %result.hash,
+        "write commit"
+    );
+    Ok(result)
 }
 
 /// 新建文档：名称校验 + must-not-exist 语义。返回 (rel_path, WriteResult)。
@@ -103,7 +116,8 @@ pub fn create_doc(
     let folder = folder.trim_end_matches('/');
     if !folder.is_empty() {
         validate_rel_path(folder)?;
-        let dir = resolve_rel(root, folder)?;
+        // 目录 canonicalize 后仍在 vault 内；拒绝经符号链接目录写出 vault
+        let dir = resolve_dir_in_root(root, folder)?;
         if !dir.is_dir() {
             return Err(CoreError::NotFound);
         }
@@ -178,39 +192,100 @@ fn encode_content(content: &str, current_raw: Option<&[u8]>) -> Vec<u8> {
     }
 }
 
-fn write_bytes_atomic(root: &str, target: &Path, bytes: &[u8]) -> Result<String, CoreError> {
+fn write_bytes_atomic(
+    root: &str,
+    target: &Path,
+    bytes: &[u8],
+    expected_hash: Option<&str>,
+) -> Result<String, CoreError> {
     let hash = blake3::hash(bytes).to_hex().to_string();
-    let tmp_dir = Path::new(root).join(".iris").join("tmp");
+    let iris_dir = Path::new(root).join(".iris");
+    reject_symlink(&iris_dir)?;
+    let tmp_dir = iris_dir.join("tmp");
     std::fs::create_dir_all(&tmp_dir).map_err(|e| match e.kind() {
         std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
         _ => CoreError::Io(e),
     })?;
-    let tmp = tmp_dir.join(temp_name());
-    match write_via_temp(&tmp, target, bytes) {
+    reject_symlink(&tmp_dir)?;
+
+    let tmp = create_temp_file(&tmp_dir, "", bytes)?;
+    // 提交前再校验一次：缩小“检查 → rename”之间的外部修改窗口
+    if let Err(e) = check_expected(target, expected_hash) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    match commit_temp(&tmp, target) {
         Ok(()) => Ok(hash),
         Err(e) => {
             let _ = std::fs::remove_file(&tmp);
-            // 跨卷（vault 内存在挂载点）：回退同目录临时文件
             if is_cross_device(&e) {
-                eprintln!("iris: .iris/tmp 与目标跨卷，回退同目录临时文件（{target:?}）");
-                let fallback = target.with_file_name(format!(".iris-tmp-{}", temp_name()));
-                return write_via_temp(&fallback, target, bytes)
-                    .map(|_| hash)
-                    .map_err(|e2| {
-                        let _ = std::fs::remove_file(&fallback);
-                        e2.into()
-                    });
+                tracing::warn!(path = ?target, "跨卷，回退同目录临时文件");
+                let parent = target.parent().ok_or(CoreError::InvalidPath)?;
+                let fallback = create_temp_file(parent, ".iris-tmp-", bytes)?;
+                if let Err(e2) = check_expected(target, expected_hash) {
+                    let _ = std::fs::remove_file(&fallback);
+                    return Err(e2);
+                }
+                return commit_temp(&fallback, target).map(|_| hash).map_err(|e2| {
+                    let _ = std::fs::remove_file(&fallback);
+                    e2.into()
+                });
             }
             Err(e.into())
         }
     }
 }
 
-fn write_via_temp(tmp: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut f = std::fs::File::create(tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
+/// 应用缓存目录不得是符号链接（防止临时文件写出 vault）。
+fn reject_symlink(path: &Path) -> Result<(), CoreError> {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(CoreError::InvalidPath);
+    }
+    Ok(())
+}
+
+/// 条件校验：`Some(h)` 必须匹配当前内容；`None` 必须不存在。目标不得是符号链接。
+fn check_expected(target: &Path, expected_hash: Option<&str>) -> Result<(), CoreError> {
+    if let Ok(meta) = std::fs::symlink_metadata(target)
+        && meta.file_type().is_symlink()
+    {
+        return Err(CoreError::InvalidPath);
+    }
+    let current = match std::fs::read(target) {
+        Ok(bytes) => Some(blake3::hash(&bytes).to_hex().to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    match expected_hash {
+        Some(h) if current.as_deref() != Some(h) => Err(CoreError::WriteConflict { current }),
+        None if current.is_some() => Err(CoreError::DocExists),
+        _ => Ok(()),
+    }
+}
+
+/// 创建唯一临时文件（`create_new` 不跟随已存在的符号链接）。
+fn create_temp_file(dir: &Path, prefix: &str, bytes: &[u8]) -> Result<PathBuf, CoreError> {
+    for _ in 0..16 {
+        let path = dir.join(format!("{prefix}{}", temp_name()));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(bytes).and_then(|_| f.sync_all()) {
+                    drop(f);
+                    let _ = std::fs::remove_file(&path);
+                    return Err(e.into());
+                }
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(CoreError::Internal("无法创建唯一临时文件".into()))
+}
+
+fn commit_temp(tmp: &Path, target: &Path) -> std::io::Result<()> {
     do_rename(tmp, target)?;
     // 尽力同步目标父目录，保证 rename 落盘
     if let Some(parent) = target.parent()
@@ -222,11 +297,14 @@ fn write_via_temp(tmp: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()
 }
 
 fn temp_name() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    format!("{}-{nanos}", std::process::id())
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let rand = std::collections::hash_map::RandomState::new().hash_one((nanos, seq));
+    format!("{}-{nanos}-{seq}-{rand:016x}", std::process::id())
 }
 
 fn is_cross_device(e: &std::io::Error) -> bool {
@@ -241,7 +319,14 @@ pub fn cleanup_temp_files(root: &str) {
 
 /// 测试与崩溃恢复工具：按年龄清理临时文件。
 pub fn cleanup_temp_files_older_than(root: &str, max_age: Duration) {
-    let dir = Path::new(root).join(".iris").join("tmp");
+    let iris_dir = Path::new(root).join(".iris");
+    if reject_symlink(&iris_dir).is_err() {
+        return;
+    }
+    let dir = iris_dir.join("tmp");
+    if reject_symlink(&dir).is_err() {
+        return;
+    }
     let entries = match std::fs::read_dir(&dir) {
         Ok(e) => e,
         Err(_) => return,
@@ -464,6 +549,76 @@ mod tests {
         fs::create_dir_all(v.root.join("library")).unwrap();
         let (rel, _) = create_doc(&v.path(), "library/", "x", "").unwrap();
         assert_eq!(rel, "library/x.md");
+    }
+
+    #[test]
+    fn check_expected_detects_change_after_first_check() {
+        let v = TempVault::new();
+        let target = v.root.join("a.md");
+        fs::write(&target, b"one").unwrap();
+        let hash = blake3::hash(b"one").to_hex().to_string();
+        check_expected(&target, Some(&hash)).unwrap();
+
+        // 模拟“初次检查之后、提交之前”的外部修改
+        fs::write(&target, b"two").unwrap();
+        let err = check_expected(&target, Some(&hash)).unwrap_err();
+        assert!(matches!(err, CoreError::WriteConflict { current: Some(_) }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_rejects_symlink_target() {
+        let v = TempVault::new();
+        let outside = TempVault::new();
+        fs::write(outside.root.join("secret.md"), b"secret").unwrap();
+        std::os::unix::fs::symlink(outside.root.join("secret.md"), v.root.join("link.md")).unwrap();
+
+        let err = write_doc(&v.path(), "link.md", "new", None, &Actor::Editor).unwrap_err();
+        assert_eq!(err.code(), "INVALID_PATH");
+        assert_eq!(
+            fs::read(outside.root.join("secret.md")).unwrap(),
+            b"secret",
+            "vault 外的目标不得被改写"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_rejects_symlinked_iris_dir() {
+        let v = TempVault::new();
+        let outside = TempVault::new();
+        std::os::unix::fs::symlink(&outside.root, v.root.join(".iris")).unwrap();
+
+        let err = write_doc(&v.path(), "a.md", "x", None, &Actor::Editor).unwrap_err();
+        assert_eq!(err.code(), "INVALID_PATH");
+        assert!(
+            !outside.root.join("tmp").exists(),
+            "不得在 vault 外建缓存目录"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_rejects_symlink_dir_escape() {
+        let v = TempVault::new();
+        let outside = TempVault::new();
+        std::os::unix::fs::symlink(&outside.root, v.root.join("ext")).unwrap();
+
+        let err = create_doc(&v.path(), "ext", "x", "").unwrap_err();
+        assert_eq!(err.code(), "INVALID_PATH");
+        assert!(!outside.root.join("x.md").exists(), "不得写出 vault");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_allows_internal_symlink_dir() {
+        let v = TempVault::new();
+        fs::create_dir_all(v.root.join("real")).unwrap();
+        std::os::unix::fs::symlink("real", v.root.join("alias")).unwrap();
+
+        let (rel, _) = create_doc(&v.path(), "alias", "x", "").unwrap();
+        assert_eq!(rel, "alias/x.md");
+        assert!(v.root.join("real/x.md").exists());
     }
 
     #[test]

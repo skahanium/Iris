@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
@@ -11,30 +11,42 @@ export interface DocEditorProps {
   autoFocus?: boolean;
   onChange: (text: string, composing: boolean) => void;
   onBlur?: () => void;
+  /** 视图创建后回调一次；测试与未来扩展用，不改变行为。 */
+  onReady?: (view: EditorView) => void;
 }
 
 const editableComp = new Compartment();
 
 /** 文档编辑器（S2）：CM6 可编辑 + 历史 + 「砚」prose 主题。外部换文时重建内容。 */
-export function DocEditor({ text, readOnly = false, autoFocus = false, onChange, onBlur }: DocEditorProps) {
+export function DocEditor({
+  text,
+  readOnly = false,
+  autoFocus = false,
+  onChange,
+  onBlur,
+  onReady,
+}: DocEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lastEmitted = useRef(text);
   const programmatic = useRef(false);
   const onChangeRef = useRef(onChange);
   const onBlurRef = useRef(onBlur);
+  const onReadyRef = useRef(onReady);
   onChangeRef.current = onChange;
   onBlurRef.current = onBlur;
+  onReadyRef.current = onReady;
 
   useEffect(() => {
     if (!host.current) return;
     const state = EditorState.create({
       doc: text,
       extensions: [
-        editableComp.of(EditorState.readOnly.of(false)),
+        editableComp.of(EditorState.readOnly.of(readOnly)),
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         markdown(),
+        EditorView.lineWrapping,
         EditorView.updateListener.of((u) => {
           if (u.docChanged) {
             lastEmitted.current = u.state.doc.toString();
@@ -46,6 +58,13 @@ export function DocEditor({ text, readOnly = false, autoFocus = false, onChange,
           if (u.focusChanged && !u.view.hasFocus) {
             onBlurRef.current?.();
           }
+        }),
+        // 组合结束补一次非组合态变更：不依赖 CM6 是否额外补发 docChanged
+        EditorView.domEventHandlers({
+          compositionend: (_event, view) => {
+            onChangeRef.current?.(view.state.doc.toString(), false);
+            return false;
+          },
         }),
         EditorView.theme({
           "&": {
@@ -69,6 +88,7 @@ export function DocEditor({ text, readOnly = false, autoFocus = false, onChange,
     });
     const view = new EditorView({ state, parent: host.current });
     viewRef.current = view;
+    onReadyRef.current?.(view);
     return () => {
       view.destroy();
       viewRef.current = null;
@@ -85,6 +105,8 @@ export function DocEditor({ text, readOnly = false, autoFocus = false, onChange,
       lastEmitted.current = text;
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: text },
+        // 程序化换文不进入撤销栈；文档切换由父层 key 重建状态
+        annotations: Transaction.addToHistory.of(false),
       });
       programmatic.current = false;
     }

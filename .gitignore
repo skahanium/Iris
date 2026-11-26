@@ -3,4 +3,5 @@ target/
 dist/
 .DS_Store
 .iris/
+.zcode/
 *.log

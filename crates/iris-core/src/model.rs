@@ -14,6 +14,17 @@ pub enum Actor {
     Plugin(String),
 }
 
+impl Actor {
+    /// 审计标签：editor / user / plugin:<id>。
+    pub fn label(&self) -> String {
+        match self {
+            Actor::Editor => "editor".to_string(),
+            Actor::User => "user".to_string(),
+            Actor::Plugin(id) => format!("plugin:{id}"),
+        }
+    }
+}
+
 /// 命令可见性：`Public` 自 v1 起 semver 兼容，`Internal` 不承诺兼容。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
@@ -45,5 +56,12 @@ mod tests {
             serde_json::to_string(&Actor::Plugin("com.x".into())).unwrap(),
             "{\"plugin\":\"com.x\"}"
         );
+    }
+
+    #[test]
+    fn actor_labels_are_auditable() {
+        assert_eq!(Actor::Editor.label(), "editor");
+        assert_eq!(Actor::User.label(), "user");
+        assert_eq!(Actor::Plugin("com.x".into()).label(), "plugin:com.x");
     }
 }

@@ -11,6 +11,7 @@ serde_json.workspace = true
 ts-rs.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

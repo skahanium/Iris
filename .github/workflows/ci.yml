@@ -23,16 +23,22 @@ jobs:
         run: cargo fmt --check
 
       - name: cargo clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: cargo test（同时生成 TS 绑定）
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
+
+      - name: 绑定漂移检查
+        run: git diff --exit-code -- src/ipc/bindings
 
       - name: pnpm install
         run: pnpm install --frozen-lockfile
 
-      - name: typecheck / lint / test
-        run: pnpm typecheck && pnpm lint && pnpm test
+      - name: typecheck / lint / test / build
+        run: pnpm typecheck && pnpm lint && pnpm test && pnpm build
+
+      - name: Tauri 构建（校验配置 / CSP / ACL）
+        run: pnpm tauri build --debug --no-bundle
 
       - name: 边界检查（含自检）
         run: bash scripts/check-boundaries.sh --self-test && bash scripts/check-boundaries.sh

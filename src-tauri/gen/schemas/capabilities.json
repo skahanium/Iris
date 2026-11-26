@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"默认能力：核心窗口能力 + 目录选择对话框（dialog）；不授予文件读写与网络权限（I5）","local":true,"windows":["main"],"permissions":["core:default","dialog:default"]}}
+{"default":{"identifier":"default","description":"默认能力：核心窗口能力 + 目录选择对话框（dialog）；不授予文件读写与网络权限（I5）","local":true,"windows":["main"],"permissions":["core:default","core:window:allow-close","core:window:allow-destroy","dialog:default"]}}

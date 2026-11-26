@@ -71,6 +71,21 @@ describe("SaveCoordinator", () => {
     c.dispose();
   });
 
+  it("组合开始会取消已排程的保存，组合结束后再保存完整内容", async () => {
+    const { save } = makeApi();
+    const c = new SaveCoordinator("", "h0", { save });
+    c.noteChange("a"); // 已排程
+    c.noteChange("a拼", true); // 组合开始：必须取消旧定时器
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(save).not.toHaveBeenCalled();
+    expect(c.isDirty()).toBe(true);
+
+    c.noteChange("a拼音", false); // 组合结束
+    await vi.advanceTimersByTimeAsync(500);
+    expect(save).toHaveBeenCalledWith("a拼音", "h0");
+    c.dispose();
+  });
+
   it("冲突：WRITE_CONFLICT 停止自动保存并进入 conflict 态", async () => {
     const save = vi.fn(async () => {
       throw { code: "WRITE_CONFLICT", message: "冲突", details: { currentHash: "hx" } };

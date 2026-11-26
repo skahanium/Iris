@@ -34,6 +34,7 @@ export class SaveCoordinator {
   private inFlight: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private status: DocStatus;
+  private disposed = false;
   private readonly opts: SaveCoordinatorOptions;
 
   constructor(initialText: string, baselineHash: string, opts: SaveCoordinatorOptions) {
@@ -53,12 +54,17 @@ export class SaveCoordinator {
 
   /** 内容变化。组合输入（isComposing）时只标脏，不排程保存。 */
   noteChange(text: string, composing = false): void {
+    if (this.disposed) return;
     this.latest = text;
     this.dirty = true;
     if (this.status.kind !== "conflict") {
       this.setStatus({ kind: "dirty" });
     }
-    if (composing) return;
+    if (composing) {
+      // 组合开始前可能已有 500ms 定时器；必须取消，避免组合中途落盘半成品。
+      this.clearTimer();
+      return;
+    }
     if (this.status.kind === "conflict") return; // 冲突期间不自动保存
     this.clearTimer();
     this.timer = setTimeout(() => {
@@ -69,6 +75,7 @@ export class SaveCoordinator {
 
   /** 立即保存（⌘S / 失焦 / 关闭冲刷）。等待在途与合并后的「再存一次」全部落定。 */
   async requestSave(): Promise<void> {
+    if (this.disposed) return;
     this.clearTimer();
     if (this.status.kind === "conflict") return;
     this.wantSave = true;
@@ -107,6 +114,7 @@ export class SaveCoordinator {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.clearTimer();
   }
 
@@ -133,6 +141,7 @@ export class SaveCoordinator {
   }
 
   private setStatus(patch: Partial<DocStatus> & { kind: DocStatusKind }): void {
+    if (this.disposed) return;
     this.status = { ...this.status, ...patch, baselineHash: this.baselineHash };
     this.opts.onStatus?.(this.status);
   }

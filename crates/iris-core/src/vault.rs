@@ -5,7 +5,6 @@
 //! 文本内容另做归一：去 BOM、CRLF→LF（混合行尾归一为 LF）。
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
@@ -73,20 +72,38 @@ pub struct DocContent {
     pub original_line_ending: LineEnding,
 }
 
-/// 当前打开的 vault（会话态，进程内内存；持久化不在 M0）。
-static CURRENT_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
-
-pub fn current_root() -> Option<PathBuf> {
-    CURRENT_ROOT.lock().ok().and_then(|g| g.clone())
+/// 打开的 vault 会话：读、写、命令共享同一根；不使用进程全局状态。
+#[derive(Debug)]
+pub struct VaultSession {
+    root: PathBuf,
 }
 
-fn set_current_root(root: PathBuf) {
-    if let Ok(mut g) = CURRENT_ROOT.lock() {
-        *g = Some(root);
+impl VaultSession {
+    /// 打开并扫描 vault，返回会话与扫描结果。
+    pub fn open(root: &str) -> Result<(Self, VaultInfo), CoreError> {
+        let info = open_vault(root)?;
+        Ok((
+            Self {
+                root: PathBuf::from(root),
+            },
+            info,
+        ))
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn root_string(&self) -> String {
+        self.root.to_string_lossy().to_string()
+    }
+
+    pub fn read_doc(&self, rel_path: &str) -> Result<DocContent, CoreError> {
+        crate::vault::read_doc(&self.root_string(), rel_path)
     }
 }
 
-/// 打开文件夹作为 vault：校验、扫描、设为当前会话。
+/// 打开文件夹作为 vault：校验、扫描、清理过期临时文件（不写任何 .md）。
 pub fn open_vault(root: &str) -> Result<VaultInfo, CoreError> {
     let root_path = Path::new(root);
     let meta = std::fs::metadata(root_path).map_err(|e| match e.kind() {
@@ -100,15 +117,7 @@ pub fn open_vault(root: &str) -> Result<VaultInfo, CoreError> {
     let info = scan_vault(root_path)?;
     // 崩溃恢复：清理 .iris/tmp/ 中过期临时文件（不触碰任何 .md）
     crate::write::cleanup_temp_files(root);
-    set_current_root(root_path.to_path_buf());
     Ok(info)
-}
-
-/// 读取当前会话 vault 中的文档。
-pub fn read_doc_in_current(rel_path: &str) -> Result<DocContent, CoreError> {
-    let root = current_root().ok_or(CoreError::VaultNotFound)?;
-    let root_str = root.to_string_lossy().to_string();
-    read_doc(&root_str, rel_path)
 }
 
 fn is_skipped_dir_name(name: &str) -> bool {
@@ -733,8 +742,9 @@ mod tests {
     fn session_open_then_read() {
         let v = TempVault::new();
         v.write("a.md", b"hello");
-        open_vault(&v.path()).unwrap();
-        let doc = read_doc_in_current("a.md").unwrap();
+        let (session, info) = VaultSession::open(&v.path()).unwrap();
+        assert_eq!(info.docs.len(), 1);
+        let doc = session.read_doc("a.md").unwrap();
         assert_eq!(doc.text, "hello");
     }
 
@@ -753,6 +763,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "性能预算在 S5 显式测量；并行测试下不作为门禁"]
     fn perf_scan_2k_files() {
         let v = TempVault::new();
         for i in 0..2000 {

@@ -101,6 +101,54 @@ pub fn resolve_rel(root: &str, rel: &str) -> Result<PathBuf, CoreError> {
     Ok(p)
 }
 
+fn canonical_root(root: &str) -> Result<PathBuf, CoreError> {
+    std::path::Path::new(root)
+        .canonicalize()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => CoreError::VaultNotFound,
+            std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+            _ => CoreError::Io(e),
+        })
+}
+
+fn map_lookup_error(e: std::io::Error) -> CoreError {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => CoreError::NotFound,
+        std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+        _ => CoreError::Io(e),
+    }
+}
+
+/// 写入用的目录解析：目录必须真实存在，且 canonicalize 后仍在 vault 内。
+pub fn resolve_dir_in_root(root: &str, rel: &str) -> Result<PathBuf, CoreError> {
+    let dir = resolve_rel(root, rel)?;
+    let root_canon = canonical_root(root)?;
+    let dir_canon = dir.canonicalize().map_err(map_lookup_error)?;
+    if !dir_canon.starts_with(&root_canon) {
+        return Err(CoreError::InvalidPath);
+    }
+    Ok(dir_canon)
+}
+
+/// 写入目标解析：父目录 canonicalize 后必须位于 vault 内；目标本身不得是符号链接。
+/// 与 `read_doc` 的 canonicalize + starts_with 防线对齐，避免写路径绕过路径边界。
+pub fn resolve_write_target(root: &str, rel: &str) -> Result<PathBuf, CoreError> {
+    let target = resolve_rel(root, rel)?;
+    let root_canon = canonical_root(root)?;
+    let parent = target.parent().ok_or(CoreError::InvalidPath)?;
+    let parent_canon = parent.canonicalize().map_err(map_lookup_error)?;
+    if !parent_canon.starts_with(&root_canon) {
+        return Err(CoreError::InvalidPath);
+    }
+    match std::fs::symlink_metadata(&target) {
+        Ok(meta) if meta.file_type().is_symlink() => return Err(CoreError::InvalidPath),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    Ok(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{is_md, normalize_nfc, resolve_rel, validate_rel_path};

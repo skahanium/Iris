@@ -7,5 +7,6 @@ pub mod commands;
 pub mod error;
 pub mod model;
 pub mod path;
+pub mod session;
 pub mod vault;
 pub mod write;

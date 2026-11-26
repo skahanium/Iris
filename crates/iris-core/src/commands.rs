@@ -8,6 +8,7 @@ use ts_rs::TS;
 
 use crate::error::CoreError;
 use crate::model::CommandVisibility;
+use crate::session::Session;
 
 /// 命令描述符。IPC 类型的唯一定义处：ipc 层只 re-export，不另写同名字段。
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -112,7 +113,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
 }
 
 /// 执行命令。未注册的 ID 报 `InvalidCommand`；已注册未实现报 `NotImplemented`。
-pub fn execute(id: &str, params: Value) -> Result<Value, CoreError> {
+/// 会话由调用方（外壳）持有，内核不再使用进程全局 vault。
+pub fn execute(session: &mut Session, id: &str, params: Value) -> Result<Value, CoreError> {
     let known = registry().into_iter().any(|d| d.id == id);
     if !known {
         return Err(CoreError::InvalidCommand);
@@ -130,7 +132,7 @@ pub fn execute(id: &str, params: Value) -> Result<Value, CoreError> {
                 .get("path")
                 .and_then(|v| v.as_str())
                 .ok_or(CoreError::InvalidParams)?;
-            let info = crate::vault::open_vault(path)?;
+            let info = session.open_vault(path)?;
             serde_json::to_value(&info).map_err(|e| CoreError::Internal(e.to_string()))
         }
         "doc.save" => {
@@ -141,8 +143,9 @@ pub fn execute(id: &str, params: Value) -> Result<Value, CoreError> {
                 .and_then(|v| v.as_str())
                 .ok_or(CoreError::InvalidParams)?;
             let expected = str_param(&params, "expectedHash")?;
+            let root = session.vault()?.root_string();
             let result = crate::write::write_doc(
-                &current_root_str()?,
+                &root,
                 path,
                 content,
                 Some(expected),
@@ -154,8 +157,8 @@ pub fn execute(id: &str, params: Value) -> Result<Value, CoreError> {
             let folder = str_param(&params, "folder")?;
             let name = str_param(&params, "name")?;
             let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
-            let (rel_path, result) =
-                crate::write::create_doc(&current_root_str()?, folder, name, content)?;
+            let root = session.vault()?.root_string();
+            let (rel_path, result) = crate::write::create_doc(&root, folder, name, content)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
                 "hash": result.hash,
@@ -164,7 +167,7 @@ pub fn execute(id: &str, params: Value) -> Result<Value, CoreError> {
         }
         "doc.reload" => {
             let path = str_param(&params, "path")?;
-            let doc = crate::vault::read_doc_in_current(path)?;
+            let doc = session.vault()?.read_doc(path)?;
             serde_json::to_value(&doc).map_err(|e| CoreError::Internal(e.to_string()))
         }
         _ => Err(CoreError::NotImplemented),
@@ -178,17 +181,12 @@ fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, CoreError> {
         .ok_or(CoreError::InvalidParams)
 }
 
-fn current_root_str() -> Result<String, CoreError> {
-    crate::vault::current_root()
-        .map(|p| p.to_string_lossy().to_string())
-        .ok_or(CoreError::VaultNotFound)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{CommandDescriptor, execute, is_valid_command_id, registry};
     use crate::error::CoreError;
     use crate::model::{Actor, CommandVisibility};
+    use crate::session::Session;
     use ts_rs::TS;
 
     #[test]
@@ -241,33 +239,38 @@ mod tests {
 
     #[test]
     fn execute_unknown_command_fails() {
-        let err = execute("app.nope", serde_json::Value::Null).unwrap_err();
+        let mut session = Session::new();
+        let err = execute(&mut session, "app.nope", serde_json::Value::Null).unwrap_err();
         assert!(matches!(err, CoreError::InvalidCommand));
         assert_eq!(err.code(), "INVALID_COMMAND");
     }
 
     #[test]
     fn execute_app_about_returns_version() {
-        let value = execute("app.about", serde_json::Value::Null).unwrap();
+        let mut session = Session::new();
+        let value = execute(&mut session, "app.about", serde_json::Value::Null).unwrap();
         assert_eq!(value["name"], "Iris");
         assert!(value["version"].is_string());
     }
 
     #[test]
     fn execute_registered_stubs_report_not_implemented() {
-        let err = execute("app.openSettings", serde_json::Value::Null).unwrap_err();
+        let mut session = Session::new();
+        let err = execute(&mut session, "app.openSettings", serde_json::Value::Null).unwrap_err();
         assert!(matches!(err, CoreError::NotImplemented));
         assert_eq!(err.code(), "NOT_IMPLEMENTED");
     }
 
     #[test]
     fn execute_open_vault_dispatches() {
+        let mut session = Session::new();
         // 缺参 → INVALID_PARAMS
-        let err = execute("app.openVault", serde_json::Value::Null).unwrap_err();
+        let err = execute(&mut session, "app.openVault", serde_json::Value::Null).unwrap_err();
         assert_eq!(err.code(), "INVALID_PARAMS");
 
         // 路径不存在 → VAULT_NOT_FOUND
         let err = execute(
+            &mut session,
             "app.openVault",
             serde_json::json!({ "path": "/nonexistent-iris-vault" }),
         )
@@ -277,21 +280,58 @@ mod tests {
 
     #[test]
     fn execute_doc_save_requires_expected_hash() {
-        // 未打开 vault → VAULT_NOT_FOUND
+        let mut session = Session::new();
+        // 未打开 vault → VAULT_NOT_FOUND（会话隔离，不再受其他测试影响）
         let err = execute(
+            &mut session,
             "doc.save",
             serde_json::json!({ "path": "a.md", "content": "x", "expectedHash": "h" }),
         )
         .unwrap_err();
-        assert!(err.code() == "VAULT_NOT_FOUND" || err.code() == "DOC_NOT_FOUND");
+        assert_eq!(err.code(), "VAULT_NOT_FOUND");
 
         // 缺 expectedHash → INVALID_PARAMS（commands.md：hash 必填）
         let err = execute(
+            &mut session,
             "doc.save",
             serde_json::json!({ "path": "a.md", "content": "x" }),
         )
         .unwrap_err();
         assert_eq!(err.code(), "INVALID_PARAMS");
+    }
+
+    #[test]
+    fn execute_uses_session_vault() {
+        use std::fs;
+
+        let root = std::env::temp_dir().join(format!(
+            "iris-command-session-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), b"hello").unwrap();
+
+        let mut session = Session::new();
+        let value = execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+        )
+        .unwrap();
+        assert_eq!(value["docs"][0]["rel_path"], "a.md");
+
+        let doc = execute(
+            &mut session,
+            "doc.reload",
+            serde_json::json!({ "path": "a.md" }),
+        )
+        .unwrap();
+        assert_eq!(doc["text"], "hello");
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// ts-rs 导出：`cargo test` 生成 `src/ipc/bindings/`，供前端 typecheck。

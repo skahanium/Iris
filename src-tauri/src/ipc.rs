@@ -1,13 +1,33 @@
 //! IPC 契约：类型与 Tauri 命令的唯一来源（m0 共用约定）。
 //!
 //! `CommandDescriptor` 在 iris-core 定义，此处只 re-export。
-//! 唯一写入口 `command_execute`；只读接口 `command_list` 直连，不进命令注册表。
+//! 唯一写入口 `command_execute`；会话由 `AppState` 持有，不再使用进程全局 vault。
+
+use std::sync::{Arc, Mutex};
 
 use iris_core::commands;
 use iris_core::error::CoreError;
+use iris_core::session::Session;
+use iris_core::vault::DocContent;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
+
+/// 外壳持有的会话状态（每个应用实例一份）。
+#[derive(Clone, Default)]
+pub struct AppState {
+    session: Arc<Mutex<Session>>,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+fn lock_error() -> IpcError {
+    CoreError::Internal("会话锁损坏".into()).into()
+}
 
 // 命令描述符的唯一定义在 iris-core；re-export 供本模块签名与前端绑定使用。
 pub use iris_core::commands::CommandDescriptor;
@@ -56,14 +76,35 @@ impl From<CoreError> for IpcError {
     }
 }
 
-/// 唯一写命令：执行注册表中的命令。
-#[tauri::command]
-pub fn command_execute(request: CommandRequest) -> Result<CommandResult, IpcError> {
-    let value = commands::execute(&request.id, request.params)?;
+/// 同步执行入口：测试与异步包装共用。
+pub fn execute_request(
+    state: &AppState,
+    request: CommandRequest,
+) -> Result<CommandResult, IpcError> {
+    let mut session = state.session.lock().map_err(|_| lock_error())?;
+    let value = commands::execute(&mut session, &request.id, request.params)?;
     Ok(CommandResult {
         ok: true,
         value: Some(value),
     })
+}
+
+/// 同步读取入口：测试与异步包装共用。
+pub fn read_doc_request(state: &AppState, rel_path: &str) -> Result<DocContent, IpcError> {
+    let session = state.session.lock().map_err(|_| lock_error())?;
+    Ok(session.vault()?.read_doc(rel_path)?)
+}
+
+/// 唯一写命令：在阻塞线程执行，fsync 不占用 IPC 主线程。
+#[tauri::command]
+pub async fn command_execute(
+    state: tauri::State<'_, AppState>,
+    request: CommandRequest,
+) -> Result<CommandResult, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || execute_request(&state, request))
+        .await
+        .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
 /// 只读接口：返回全部命令描述符（宿主视角；可见性只约束未来的插件通道）。
@@ -74,16 +115,24 @@ pub fn command_list(context: Option<Value>) -> Result<Vec<CommandDescriptor>, Ip
     Ok(commands::registry())
 }
 
-/// 只读接口：读取当前 vault 中的文档（S1）。
+/// 只读接口：读取当前会话 vault 中的文档（S1）。
 /// `rel_path` 为 vault 相对路径（m0 共用约定）。
 #[tauri::command]
-pub fn doc_read(rel_path: String) -> Result<iris_core::vault::DocContent, IpcError> {
-    Ok(iris_core::vault::read_doc_in_current(&rel_path)?)
+pub async fn doc_read(
+    state: tauri::State<'_, AppState>,
+    rel_path: String,
+) -> Result<DocContent, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || read_doc_request(&state, &rel_path))
+        .await
+        .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CommandRequest, CommandResult, IpcError};
+    use super::{
+        AppState, CommandRequest, CommandResult, IpcError, execute_request, read_doc_request,
+    };
     use iris_core::error::CoreError;
     use ts_rs::TS;
 
@@ -104,11 +153,15 @@ mod tests {
 
     #[test]
     fn ipc_envelope_shapes_match_contract() {
+        let state = AppState::default();
         // 成功信封：{ ok: true, value }
-        let ok = super::command_execute(CommandRequest {
-            id: "app.about".into(),
-            params: serde_json::Value::Null,
-        })
+        let ok = execute_request(
+            &state,
+            CommandRequest {
+                id: "app.about".into(),
+                params: serde_json::Value::Null,
+            },
+        )
         .unwrap();
         let json = serde_json::to_value(&ok).unwrap();
         assert_eq!(json["ok"], true);
@@ -123,19 +176,62 @@ mod tests {
 
     #[test]
     fn command_execute_dispatches() {
-        let ok = super::command_execute(CommandRequest {
-            id: "app.about".into(),
-            params: serde_json::Value::Null,
-        })
+        let state = AppState::default();
+        let ok = execute_request(
+            &state,
+            CommandRequest {
+                id: "app.about".into(),
+                params: serde_json::Value::Null,
+            },
+        )
         .unwrap();
         assert!(ok.ok);
 
-        let err = super::command_execute(CommandRequest {
-            id: "app.nope".into(),
-            params: serde_json::Value::Null,
-        })
+        let err = execute_request(
+            &state,
+            CommandRequest {
+                id: "app.nope".into(),
+                params: serde_json::Value::Null,
+            },
+        )
         .unwrap_err();
         assert_eq!(err.code, "INVALID_COMMAND");
+    }
+
+    #[test]
+    fn state_holds_session_between_commands() {
+        use std::fs;
+
+        let root = std::env::temp_dir().join(format!(
+            "iris-ipc-state-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), b"hello").unwrap();
+
+        let state = AppState::default();
+        // 未打开 vault：读接口报 VAULT_NOT_FOUND
+        assert_eq!(
+            read_doc_request(&state, "a.md").unwrap_err().code,
+            "VAULT_NOT_FOUND"
+        );
+
+        execute_request(
+            &state,
+            CommandRequest {
+                id: "app.openVault".into(),
+                params: serde_json::json!({ "path": root.to_str().unwrap() }),
+            },
+        )
+        .unwrap();
+
+        let doc = read_doc_request(&state, "a.md").unwrap();
+        assert_eq!(doc.text, "hello");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -152,5 +248,42 @@ mod tests {
         CommandRequest::export_all_to(&dir).unwrap();
         CommandResult::export_all_to(&dir).unwrap();
         IpcError::export_all_to(&dir).unwrap();
+    }
+
+    /// 关窗依赖的 ACL 权限必须显式授予。
+    /// `close()` 需要 allow-close；未 preventDefault 的 close-requested 会调用 destroy()，
+    /// 需要 allow-destroy。二者都不在 core:window:default 里。
+    /// `dialog:default` 已覆盖 confirm（它走 plugin:dialog|message）。
+    #[test]
+    fn capabilities_grant_close_and_confirm() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("capabilities")
+            .join("default.json");
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let permissions = json["permissions"]
+            .as_array()
+            .expect("permissions 必须是数组")
+            .iter()
+            .map(|v| v.as_str().expect("permission 必须是字符串"))
+            .collect::<Vec<_>>();
+
+        assert!(permissions.contains(&"core:default"));
+        assert!(permissions.contains(&"dialog:default"));
+        assert!(
+            permissions.contains(&"core:window:allow-close"),
+            "缺少 core:window:allow-close：脏文档关窗会失败"
+        );
+        assert!(
+            permissions.contains(&"core:window:allow-destroy"),
+            "缺少 core:window:allow-destroy：未 preventDefault 的关窗会失败"
+        );
+        // 边界：不得借此引入文件系统或网络权限
+        for forbidden in ["fs:", "http:", "network"] {
+            assert!(
+                !permissions.iter().any(|p| p.contains(forbidden)),
+                "capabilities 不应包含 {forbidden}"
+            );
+        }
     }
 }
