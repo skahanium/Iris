@@ -16,9 +16,11 @@ export function QuickOpen({ docs, recent, onPick, onClose }: QuickOpenProps) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
+  const trimmed = query.trim();
   const results = useMemo(() => {
-    if (!query.trim()) {
+    if (!trimmed) {
       // 空查询：最近打开在前，其余按列表序随后
       const recentRank = new Map(recent.map((r, i) => [r, i]));
       const ordered = [
@@ -31,11 +33,15 @@ export function QuickOpen({ docs, recent, onPick, onClose }: QuickOpenProps) {
       ];
       return ordered.slice(0, 50).map((doc) => ({ item: doc, score: 0, indices: [] as number[] }));
     }
-    return fuzzyFilter(query, docs, (d) => d.rel_path.replace(/\.md$/, ""));
-  }, [query, docs, recent]);
+    return fuzzyFilter(trimmed, docs, (d) => d.rel_path.replace(/\.md$/, ""));
+  }, [trimmed, docs, recent]);
 
-  useEffect(() => setSelectedIndex(0), [query]);
+  useEffect(() => setSelectedIndex(0), [query, docs]);
   useEffect(() => inputRef.current?.focus(), []);
+  useEffect(() => {
+    const el = listRef.current?.querySelector<HTMLElement>('[data-selected="true"]');
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, [selectedIndex]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -81,7 +87,7 @@ export function QuickOpen({ docs, recent, onPick, onClose }: QuickOpenProps) {
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
         />
-        <ul className={styles.list} role="listbox">
+        <ul ref={listRef} className={styles.list} role="listbox">
           {results.map((r, i) => (
             <li
               key={r.item.rel_path}

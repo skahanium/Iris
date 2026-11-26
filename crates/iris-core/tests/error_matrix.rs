@@ -76,6 +76,66 @@ fn matrix_readonly_vault_save_fails_clearly() {
     );
 }
 
+/// 只读 vault 首次打开：索引降级为 unavailable，vault 仍可打开。
+#[cfg(unix)]
+#[test]
+fn matrix_readonly_first_open_degrades_index() {
+    use std::os::unix::fs::PermissionsExt;
+    let v = TempVault::new();
+    v.write("a.md", "原文");
+    fs::set_permissions(&v.root, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let mut session = Session::new();
+    session.open_vault(&v.path()).unwrap();
+    let status = session.index_status().unwrap();
+    assert_eq!(status.state, "unavailable");
+    assert!(status.reason.is_some());
+    assert_eq!(session.doc_list().unwrap().len(), 1);
+    assert!(session.parse_errors().unwrap().is_empty());
+
+    let doc = session.vault().unwrap().read_doc("a.md").unwrap();
+    let err = session
+        .save_doc("a.md", "新内容", &doc.hash, &Actor::Editor)
+        .unwrap_err();
+    assert!(err.code() == "PERMISSION_DENIED" || err.code() == "IO");
+    assert_eq!(fs::read_to_string(v.root.join("a.md")).unwrap(), "原文");
+}
+
+/// 反斜杠文件名是 POSIX 合法名：vault 仍能打开并索引，写入被严格拒绝。
+#[cfg(unix)]
+#[test]
+fn matrix_posix_odd_name_does_not_break_open() {
+    let v = TempVault::new();
+    v.write("ok.md", "ok");
+    v.write("a\\b.md", "odd");
+    let mut session = Session::new();
+    session.open_vault(&v.path()).unwrap();
+    assert_eq!(session.doc_list().unwrap().len(), 2);
+    assert_eq!(
+        session.vault().unwrap().read_doc("a\\b.md").unwrap().text,
+        "odd"
+    );
+    let err = write_doc(&v.path(), "a\\b.md", "x", None, &Actor::Editor).unwrap_err();
+    assert_eq!(err.code(), "INVALID_PATH");
+}
+
+/// `.iris` 为符号链接时降级，不把索引写到 vault 外。
+#[cfg(unix)]
+#[test]
+fn matrix_symlinked_iris_degrades_without_writing_outside() {
+    let v = TempVault::new();
+    v.write("a.md", "原文");
+    let outside = TempVault::new();
+    std::os::unix::fs::symlink(&outside.root, v.root.join(".iris")).unwrap();
+
+    let mut session = Session::new();
+    session.open_vault(&v.path()).unwrap();
+    assert_eq!(session.index_status().unwrap().state, "unavailable");
+    assert!(!outside.root.join("index.sqlite3").exists());
+    assert!(!outside.root.join("index.sqlite3-wal").exists());
+    let _ = outside;
+}
+
 /// 磁盘满（模拟小卷）：保存失败、原文件不变、临时文件清理。
 /// 用 hdiutil 挂载 512k 小卷验证；挂载在受限环境可能阻塞，故显式 opt-in。
 /// 验收记录见 docs/m0/results.md 与 scripts/disk-full-check.sh。
@@ -168,21 +228,23 @@ fn matrix_non_utf8_doc_isolated() {
 #[test]
 fn matrix_20mb_doc_does_not_block_others() {
     let v = TempVault::new();
-    // 单块巨段：验证体量隔离，不给解析器制造 70 万段落节点
-    let big = format!(
-        "20MB 文档开头 {}
-
-{}",
-        "😀",
-        "字".repeat(20 * 1024 * 1024)
+    // 精确 20 MiB（UTF-8 字节），不是 2000 万个汉字。
+    const SIZE: usize = 20 * 1024 * 1024;
+    let header = "# 20MB 文档\n\n";
+    let mut big = String::with_capacity(SIZE);
+    big.push_str(header);
+    big.push_str(&"A".repeat(SIZE - header.len()));
+    fs::write(v.root.join("big.md"), &big).unwrap();
+    assert_eq!(
+        fs::metadata(v.root.join("big.md")).unwrap().len(),
+        SIZE as u64
     );
-    v.write("big.md", &big);
     v.write("small.md", "小文件");
     let mut idx = Indexer::open(&v.root).unwrap();
     idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
     assert_eq!(idx.status().docs, 2, "20MB 之外的文件须照常索引");
     let doc = read_doc(&v.path(), "big.md").unwrap();
-    assert!(doc.text.len() > 10_000_000, "20MB 文档可打开读取");
+    assert_eq!(doc.text.len(), SIZE);
 }
 
 /// 5. 索引损坏：自动重建，不触碰文件

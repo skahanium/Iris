@@ -33,7 +33,7 @@ pub fn init_tracing(app_log_dir: &Path) -> Option<AuditGuard> {
         .json()
         .with_writer(writer)
         .with_filter(tracing_subscriber::filter::filter_fn(|meta| {
-            meta.target().starts_with("iris_core::write")
+            meta.target().starts_with("iris_core::write") && *meta.level() == tracing::Level::DEBUG
         }));
 
     let stderr_layer = tracing_subscriber::fmt::layer()
@@ -94,11 +94,7 @@ mod tests {
     #[test]
     fn audit_records_write_actor_hash_and_keeps_vault_clean() {
         let log_dir = temp_log_dir();
-        let Some(_guard) = init_tracing(&log_dir) else {
-            // 订阅已被其他测试占用（全局单例）；跳过而非误报
-            eprintln!("跳过：tracing 订阅已初始化");
-            return;
-        };
+        let _guard = init_tracing(&log_dir).expect("测试进程不应已有全局 tracing 订阅");
 
         // 一次真实保存
         let vault = temp_log_dir();

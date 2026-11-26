@@ -41,6 +41,12 @@ else
 fi
 
 if [ "$UI_MODE" = 1 ]; then
+  echo "SKIP：应用级模式 A 尚未接入 debug 测试钩子；旧 osascript 校验可零编辑通过，禁止作为证据。" >&2
+  echo "      请用 FORCE_SESSION=1 运行 E2 会话级代理，或完成测试钩子后重跑。" >&2
+  exit 77
+fi
+
+if [ "$UI_MODE" = 1 ]; then
   if ! curl -sf http://localhost:5173 >/dev/null 2>&1; then
     (cd "$ROOT" && pnpm dev >/tmp/iris-crash-vite.log 2>&1 &)
     for _ in $(seq 1 30); do
@@ -110,11 +116,19 @@ for i in $(seq 1 "$ROUNDS"); do
 done
 echo
 
-# 校验 3：审计日志逐行可解析（kill -9 无半行；尾部未 flush 截断行除外）
+# 校验 3：审计日志逐行可解析（仅模式 A 要求；模式 B 不产生应用审计）
+if [ "$UI_MODE" = 1 ]; then
 python3 - <<'PYEOF'
 import json, os, glob, sys
+files = glob.glob(os.path.expanduser("~/Library/Logs/app.iris.desktop/audit.jsonl*"))
+if not files:
+    if os.environ.get("UI_MODE") == "1":
+        print("审计目录为空：模式 A 不能声称审计通过", file=sys.stderr)
+        sys.exit(1)
+    print("模式 B 为内核会话代理，不产生应用审计（E2，不计入应用级审计）")
+    sys.exit(0)
 bad = 0
-for f in glob.glob(os.path.expanduser("~/Library/Logs/app.iris.desktop/audit.jsonl*")):
+for f in files:
     size = os.path.getsize(f)
     with open(f, encoding="utf-8", errors="replace") as fh:
         pos = 0
@@ -134,5 +148,12 @@ if bad:
     sys.exit(1)
 print("审计日志逐行可解析（尾行截断除外）")
 PYEOF
+else
+  echo "模式 B 跳过应用审计（E2 不产生审计产物）"
+fi
 
-echo "应用级崩溃注入 $ROUNDS 轮全部通过：文件完整、索引可重建、审计无半行"
+if [ "$UI_MODE" = 1 ]; then
+  echo "应用级崩溃注入 $ROUNDS 轮全部通过：文件完整、索引可重建、审计无半行"
+else
+  echo "会话级（E2）崩溃注入 $ROUNDS 轮通过：文件完整、索引可重建；不声称应用审计"
+fi

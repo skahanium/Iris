@@ -131,23 +131,36 @@ pub async fn command_execute(
 }
 
 /// 按 `when` 过滤命令（纯函数，便于测试）：内部命令对宿主可见。
-pub fn filter_available(has_vault: bool, context: Option<Value>) -> Vec<CommandDescriptor> {
+pub fn filter_available(
+    has_vault: bool,
+    has_index: bool,
+    context: Option<Value>,
+) -> Vec<CommandDescriptor> {
     let ctx = context.unwrap_or(Value::Null);
     commands::registry()
         .into_iter()
-        .filter(|d| commands::when_satisfied(d.when, has_vault, &ctx))
+        .filter(|d| commands::when_satisfied(d.when, has_vault, has_index, &ctx))
         .collect()
 }
 
 /// 只读接口：返回当前可用命令（宿主视角；可见性只约束未来的插件通道）。
 /// `context` 供 `when` 谓词评估：只含可用命令（S4 §4.1）。
 #[tauri::command]
-pub fn command_list(
+pub async fn command_list(
     state: tauri::State<'_, AppState>,
     context: Option<Value>,
 ) -> Result<Vec<CommandDescriptor>, IpcError> {
-    let session = state.session.lock().map_err(|_| lock_error())?;
-    Ok(filter_available(session.has_vault(), context))
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(filter_available(
+            session.has_vault(),
+            session.has_index(),
+            context,
+        ))
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
 /// 只读接口：读取当前会话 vault 中的文档（S1）。
@@ -165,29 +178,46 @@ pub async fn doc_read(
 
 /// 只读接口：索引状态（S3）。
 #[tauri::command]
-pub fn index_status(state: tauri::State<'_, AppState>) -> Result<IndexStatus, IpcError> {
-    let session = state.session.lock().map_err(|_| lock_error())?;
-    Ok(session.index_status()?)
+pub async fn index_status(state: tauri::State<'_, AppState>) -> Result<IndexStatus, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.index_status()?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
 /// 只读接口：文档清单（查询 = 真相；树刷新与 S4 ⌘P 数据源）。
 #[tauri::command]
-pub fn doc_list(
+pub async fn doc_list(
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<iris_core::vault::DocMeta>, IpcError> {
-    let session = state.session.lock().map_err(|_| lock_error())?;
-    Ok(session.doc_list()?)
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.doc_list()?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
 /// 只读接口：解析错误清单（状态栏可展开列表）。
 #[tauri::command]
-pub fn index_errors(state: tauri::State<'_, AppState>) -> Result<Vec<serde_json::Value>, IpcError> {
-    let session = state.session.lock().map_err(|_| lock_error())?;
-    Ok(session
-        .parse_errors()?
-        .into_iter()
-        .map(|(path, message)| serde_json::json!({ "path": path, "message": message }))
-        .collect())
+pub async fn index_errors(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<serde_json::Value>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session
+            .parse_errors()?
+            .into_iter()
+            .map(|(path, message)| serde_json::json!({ "path": path, "message": message }))
+            .collect())
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
 /// 内核事件 → Tauri 事件（事件 = 失效信号，载荷最小化）。
@@ -213,6 +243,7 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
                 "doc.changed",
                 serde_json::json!({ "relPath": rel_path, "change": change }),
             ),
+            KernelEvent::DocsChanged => ("docs.changed", serde_json::json!({})),
         };
         let _ = app_handle.emit(name, payload);
     }));
@@ -289,6 +320,36 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code, "INVALID_COMMAND");
+    }
+
+    #[test]
+    fn filter_available_respects_vault_and_index_when() {
+        use super::filter_available;
+        let ids = |has_vault: bool, has_index: bool, ctx: Option<serde_json::Value>| {
+            filter_available(has_vault, has_index, ctx)
+                .into_iter()
+                .map(|d| d.id)
+                .collect::<Vec<_>>()
+        };
+
+        let none = ids(false, false, None);
+        assert!(none.contains(&"app.about".to_string()));
+        assert!(!none.contains(&"doc.create".to_string()));
+        assert!(!none.contains(&"index.rebuild".to_string()));
+
+        let vault = ids(true, false, None);
+        assert!(vault.contains(&"doc.create".to_string()));
+        assert!(vault.contains(&"doc.openQuickly".to_string()));
+        assert!(!vault.contains(&"index.rebuild".to_string()));
+
+        let index = ids(
+            true,
+            true,
+            Some(serde_json::json!({ "hasDoc": true, "isDirty": false })),
+        );
+        assert!(index.contains(&"index.rebuild".to_string()));
+        assert!(index.contains(&"doc.save".to_string()));
+        assert!(index.contains(&"doc.reload".to_string()));
     }
 
     #[test]

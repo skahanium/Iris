@@ -7,6 +7,7 @@ BIN="$(cd "$(dirname "$0")/.." && pwd)/target/debug/examples/write_loop"
 
 # 1) 小写入成功（经真实写入闸门）
 "$BIN" --write-once "$VOL" "small.md" 1024
+BEFORE=$(shasum -a 256 "$VOL/small.md" | awk '{print $1}')
 
 # 2) 2MB 写入必须失败
 if "$BIN" --write-once "$VOL" "small.md" $((2 * 1024 * 1024)); then
@@ -14,10 +15,10 @@ if "$BIN" --write-once "$VOL" "small.md" $((2 * 1024 * 1024)); then
   exit 1
 fi
 
-# 3) 原文件不变（应仍为 1KB 级）
-SIZE=$(wc -c <"$VOL/small.md" | tr -d ' ')
-if [ "$SIZE" -gt 100000 ]; then
-  echo "FAIL：原文件被破坏（$SIZE 字节）" >&2
+# 3) 原文件内容必须完全不变
+AFTER=$(shasum -a 256 "$VOL/small.md" | awk '{print $1}')
+if [ "$BEFORE" != "$AFTER" ]; then
+  echo "FAIL：原文件被破坏（hash 变化）" >&2
   exit 1
 fi
 
@@ -28,4 +29,4 @@ if [ "$LEFT" -ne 0 ]; then
   echo "FAIL：临时文件残留 $LEFT 个" >&2
   exit 1
 fi
-echo "磁盘满检查通过：写入失败、原文件不变（$SIZE 字节）、临时文件已清理"
+echo "磁盘满检查通过：写入失败、原文件内容 hash 不变、临时文件已清理"

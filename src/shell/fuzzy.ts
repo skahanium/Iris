@@ -19,27 +19,36 @@ function normalize(s: string): string {
  * 以「码位 + 组合符」为簇整体 NFC/小写，簇内字符都映射到簇首——高亮据此回到原串。
  */
 function normalizeWithMap(s: string): { text: string; map: number[] } {
-  const chars: string[] = [];
+  const text = normalize(s);
   const map: number[] = [];
-  let i = 0;
-  while (i < s.length) {
-    const cp = s.codePointAt(i) ?? 0;
-    let j = cp > 0xffff ? i + 2 : i + 1;
-    while (j < s.length && /\p{Mark}/u.test(s[j])) j += 1;
-    const cluster = s.slice(i, j);
-    const norm = cluster.normalize("NFC").toLowerCase();
-    for (const ch of norm) {
-      chars.push(ch);
-      map.push(i);
+  // 整串归一化（希腊词尾 sigma、韩文 jamo 组合都依赖上下文），
+  // 再用字素簇把归一位置映射回原串，供高亮使用。
+  const segmenter =
+    typeof Intl !== "undefined" && "Segmenter" in Intl
+      ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+      : null;
+  if (segmenter) {
+    let pos = 0;
+    for (const { segment, index } of segmenter.segment(s)) {
+      const partLen = segment.normalize("NFC").toLowerCase().length;
+      for (let k = 0; k < partLen && pos < text.length; k += 1) {
+        map.push(index);
+        pos += 1;
+      }
     }
-    i = j;
+    while (pos < text.length) {
+      map.push(Math.max(s.length - 1, 0));
+      pos += 1;
+    }
+  } else {
+    for (let i = 0; i < text.length; i += 1) map.push(Math.min(i, s.length - 1));
   }
-  return { text: chars.join(""), map };
+  return { text, map };
 }
 
 /** 小写 NFC 子序列匹配（⌘K 用；不排序、不计分）。 */
 export function isSubsequence(query: string, candidate: string): boolean {
-  const q = normalize(query);
+  const q = [...normalize(query)];
   const c = normalize(candidate);
   let i = 0;
   for (const ch of c) {

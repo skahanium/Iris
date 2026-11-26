@@ -1,12 +1,12 @@
 # S5 · 硬化与 dogfood
 
-> 所属：M0 · 依赖：S4 · 规模：3–5 天（含 3 天连续使用）· 状态：已完成（2026-11-26，除 dogfood day-2/3 需真实日历日续记；详见 results.md）
+> 所属：M0 · 依赖：S4 · 规模：3–5 天 · 状态：未完成（2026-11-26 复审：应用级崩溃/审计/性能证据不成立；dogfood 移至 M4，本步按 E1/E2/E3/S 重做证据）
 >
 > 契约依据：[spec §4](../spec.md)、[roadmap M0](../roadmap.md)、[platforms](../platforms.md)
 
 ## 1. 目标
 
-把前四步的"能跑"变成"敢每天用"：崩溃、路径、错误、性能、审计五类硬化，加上连续三天的真实使用。S5 的产出不是新功能，是证据与债清单。
+把前四步的"能跑"变成"敢每天用"：崩溃、路径、错误、性能、审计五类硬化，加上一次真实使用冒烟。连续多日 dogfood 归 M4。S5 的产出不是新功能，是证据与债清单。
 
 ## 2. 范围
 
@@ -34,6 +34,9 @@
 ## 4. 施工步骤
 
 ### 4.1 崩溃注入
+
+> 当前实现：内核 `crash-write` 50 轮为 E2 通过；应用模式 A 尚未接入 debug 测试钩子，
+> `crash-app.sh` 在无 hook 时 exit 77，不再用 osascript 零编辑通过；模式 B 仅 E2。
 
 内核级：
 
@@ -93,9 +96,9 @@ M0 的检索指标用 ⌘P 代理；spec §4 的搜索预算由 M1 全文检索�
 
 ### 4.5 dogfood 与分诊
 
-连续三天只用 Iris 写真实笔记：
+完成一次真实使用（打开文件夹 → 写中文笔记 → 保存 → 退出重开）；连续一周 dogfood 在 M4 执行：
 
-- 记录在 `dogfood/m0/day-1.md` … `day-3.md`：用了什么、卡在哪、想要什么。
+- M0 记录一次真实使用（`dogfood/m0/README.md`）；M4 再建立连续一周的逐日日志。
 - 问题分三类：
   - **阻塞**（丢数据、打不开、保存失败）→ S5 内修；
   - **摩擦**（每次都要多点三下）→ 记入 M1 前置清单；
@@ -113,8 +116,8 @@ M0 的检索指标用 ⌘P 代理；spec §4 的搜索预算由 M1 全文检索�
 目标：把 `write begin/commit` 从 stderr 变成可事后追查的本地文件，同时不污染 vault。
 
 - **位置**：Tauri `app.path().app_log_dir()`（macOS 形如 `~/Library/Logs/app.iris.desktop/`），绝不写 vault 或 `.iris/`。
-- **格式**：JSONL，一行一个 write 事件；字段至少 `ts / actor / vault / path / hash / op`，不记录正文。
-- **实现**：`tracing-appender` 按天轮转 + `tracing-subscriber` JSON layer；write 事件为 debug 级，审计文件 filter 到 `iris_core::write=debug`，stderr 默认 warn。审计写入用阻塞/低丢失模式。启动时清理超过 30 天的文件。
+- **格式**：JSONL，一行一个 write 事件；顶层 `timestamp`，`fields` 至少 `op / actor / vault / path / hash / pid`，不记录正文；begin 无 hash，commit 有 hash。
+- **实现**：`tracing-appender` 按天轮转 + `tracing-subscriber` JSON layer；审计文件同时要求 target `iris_core::write` 与 DEBUG 级，stderr 默认 warn。审计写入用阻塞/低丢失模式。启动时清理超过 30 天的文件；日志目录失败不得回退到当前目录。
 - **崩溃语义**：kill -9 可能丢掉尚未 flush 的最后几行；已落盘行必须完整、可解析。审计是诊断记录，不是真相层。
 - **边界**：不在 vault 里建日志文件；不做远程上报；插件结构化 `AuditEvent` 留到插件运行时（1.x 审计归档）。
 - **验收**：一次保存后能在日志中查到对应 actor/hash；vault 文件数不变；kill -9 后日志无半行。
@@ -123,14 +126,14 @@ M0 的检索指标用 ⌘P 代理；spec §4 的搜索预算由 M1 全文检索�
 
 **DoD**（对齐 roadmap M0）：
 
-1. 连续三天日常使用，无数据丢失；
-2. kill -9 注入 50 轮 + 应用级 10 次，文件与索引均完好；
-3. spec §2.9 路径测试全绿；
-4. 性能基线全部记录，超预算项有明确处置；
+1. 完成一次真实使用（打开文件夹 → 写中文笔记 → 保存 → 退出重开），无数据丢失；连续一周 dogfood 归 M4；
+2. kill -9 注入 50 轮 + 应用级 10 次，文件与索引均完好，证据为 E1（真实应用进程 + 磁盘哈希 + 应用审计）；
+3. spec §2.9 路径测试全绿（环境性 fixture 必须显式 SKIP，不得计入通过）；
+4. 性能基线全部记录（release + 固定脚本），超预算项有明确处置；
 5. 已知问题清单与 M1 输入成文；
 6. 审计日志可追查一次写入的 actor/hash，vault 零新增文件。
 
-**演示**：用 dogfood 日志讲一天的真实使用；现场跑一次崩溃注入与重建。
+**演示**：用一次真实使用记录讲流程；现场跑一次崩溃注入与重建。
 
 ## 6. 风险与回退
 
@@ -144,6 +147,6 @@ M0 的检索指标用 ⌘P 代理；spec §4 的搜索预算由 M1 全文检索�
 - `scripts/{crash-write,gen-vault}.sh|mjs`
 - `tests/paths/` 与错误矩阵测试
 - `docs/m0/results.md`（性能、崩溃、已知问题）
-- `dogfood/m0/` 三天日志
+- M0 一次真实使用记录；M4 一周 dogfood 日志
 - 审计日志配置与验收记录（app 日志目录，JSONL，30 天保留）
 - M1 前置清单

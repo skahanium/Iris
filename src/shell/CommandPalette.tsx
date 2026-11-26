@@ -31,7 +31,7 @@ export function CommandPalette({
 
   useEffect(() => {
     setSelectedIndex(0);
-  }, [query]);
+  }, [query, commands]);
 
   useEffect(() => {
     inputRef.current?.focus();

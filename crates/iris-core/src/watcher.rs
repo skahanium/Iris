@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Config, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::error::CoreError;
 use crate::event::{ChangeKind, EventSink, KernelEvent, SelfWriteLog};
@@ -44,9 +44,12 @@ pub fn start(
     sink: EventSink,
 ) -> Result<WatcherHandle, CoreError> {
     let (tx, rx) = mpsc::channel();
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        let _ = tx.send(res);
-    })
+    let mut watcher = RecommendedWatcher::new(
+        move |res: notify::Result<notify::Event>| {
+            let _ = tx.send(res);
+        },
+        Config::default().with_follow_symlinks(false),
+    )
     .map_err(|e| CoreError::Internal(e.to_string()))?;
     watcher
         .watch(&root, RecursiveMode::Recursive)
@@ -77,6 +80,7 @@ fn run_loop(
 ) {
     let mut pending: HashMap<PathBuf, ()> = HashMap::new();
     let mut deadline: Option<Instant> = None;
+    let mut rescan = false;
 
     loop {
         if stop.load(Ordering::SeqCst) {
@@ -90,23 +94,40 @@ fn run_loop(
         };
         match rx.recv_timeout(timeout) {
             Ok(Ok(event)) => {
+                if event.need_rescan() {
+                    // 队列溢出/后端丢事件：必须全量对账，不能只依赖 paths。
+                    rescan = true;
+                    deadline = Some(Instant::now() + DEBOUNCE);
+                    continue;
+                }
                 if matches!(event.kind, EventKind::Access(_)) {
                     continue;
                 }
+                let mut touched = false;
                 for path in event.paths {
                     if is_watched(&root, &path) {
                         pending.insert(path, ());
+                        touched = true;
                     }
                 }
-                deadline = Some(Instant::now() + DEBOUNCE);
+                // 只让“相关路径”推进防抖；.iris SQLite WAL 等事件不能饿死 .md。
+                if touched {
+                    deadline = Some(Instant::now() + DEBOUNCE);
+                }
             }
-            Ok(Err(_)) => {}
+            Ok(Err(e)) => {
+                rescan = true;
+                deadline = Some(Instant::now() + DEBOUNCE);
+                tracing::warn!(error = %e, "watcher 后端错误，触发全量对账");
+            }
             Err(RecvTimeoutError::Timeout) => {
                 if deadline.is_some() {
                     let batch: Vec<PathBuf> = pending.keys().cloned().collect();
                     pending.clear();
                     deadline = None;
-                    process_batch(&root, &batch, &index, &self_writes, &sink);
+                    let do_rescan = rescan;
+                    rescan = false;
+                    process_batch(&root, &batch, do_rescan, &index, &self_writes, &sink);
                 }
             }
             Err(RecvTimeoutError::Disconnected) => break,
@@ -114,29 +135,34 @@ fn run_loop(
     }
 }
 
+/// 只做目录前缀过滤；文件/目录/非 .md 都进入批次，由 process_batch 分类。
 fn is_watched(root: &Path, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(root) else {
         return false;
     };
-    // 只跳过中间的 dot 目录与 node_modules（与 S1 扫描一致）；
-    // 文件名以 `.` 开头但后缀为 .md 的照常处理。
-    let mut comps: Vec<&std::ffi::OsStr> = rel.components().map(|c| c.as_os_str()).collect();
-    if comps.is_empty() {
+    if rel.components().next().is_none() {
         return false;
     }
-    let file_name = comps.pop().unwrap();
-    for comp in comps {
-        let name = comp.to_string_lossy();
+    for comp in rel.parent().into_iter().flat_map(|p| p.components()) {
+        let name = comp.as_os_str().to_string_lossy();
         if name.starts_with('.') || name == "node_modules" {
             return false;
         }
     }
-    is_md(&file_name.to_string_lossy())
+    let name = rel
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    if name == "node_modules" || (name.starts_with('.') && !is_md(&name)) {
+        return false;
+    }
+    true
 }
 
 fn process_batch(
     root: &Path,
     paths: &[PathBuf],
+    do_rescan: bool,
     index: &Arc<Mutex<Indexer>>,
     self_writes: &Arc<SelfWriteLog>,
     sink: &EventSink,
@@ -144,56 +170,132 @@ fn process_batch(
     let root_str = root.to_string_lossy().to_string();
     let mut sorted: Vec<&PathBuf> = paths.iter().collect();
     sorted.sort();
+    let mut needs_reconcile = do_rescan;
+
     for path in sorted {
         let Ok(rel) = path.strip_prefix(root) else {
             continue;
         };
-        let rel_str = rel.to_string_lossy().to_string();
-        let exists = path.is_file();
+        let Some(rel_str) = crate::path::rel_path_string(rel) else {
+            sink(KernelEvent::IndexError {
+                rel_path: rel.to_string_lossy().to_string(),
+                message: "路径不是合法 UTF-8，已跳过".into(),
+            });
+            continue;
+        };
 
-        if exists {
-            let current_hash = std::fs::read(path)
-                .map(|b| blake3::hash(&b).to_hex().to_string())
-                .unwrap_or_default();
-            // 自写过滤：hash 相同 → 自己写的，直接索引已由写路径完成，丢弃事件
-            if self_writes.consume_if_match(&rel_str, &current_hash) {
+        let meta = std::fs::symlink_metadata(path);
+        match meta {
+            Ok(m) if m.file_type().is_symlink() => {
+                // 与扫描口径一致：不跟随符号链接，绝不索引 vault 外内容。
                 continue;
             }
-            let change = {
-                let mut idx = match index.lock() {
-                    Ok(i) => i,
-                    Err(_) => continue,
-                };
-                let existed = idx.contains(&rel_str);
-                match idx.index_file(&root_str, &rel_str) {
-                    Ok(outcome) => {
-                        if let Some(message) = outcome.parse_error {
+            Ok(m) if m.is_dir() => {
+                // 目录创建/移动的新路径：做一次集合对账。
+                needs_reconcile = true;
+            }
+            Ok(_) if is_md(&rel_str) => {
+                let current_hash = std::fs::read(path)
+                    .map(|b| blake3::hash(&b).to_hex().to_string())
+                    .unwrap_or_default();
+                if self_writes.consume_if_match(&rel_str, &current_hash) {
+                    continue;
+                }
+                let change = {
+                    let mut idx = match index.lock() {
+                        Ok(i) => i,
+                        Err(e) => {
                             sink(KernelEvent::IndexError {
                                 rel_path: rel_str.clone(),
-                                message,
+                                message: format!("索引锁损坏：{e}"),
                             });
+                            continue;
                         }
-                        if existed {
-                            ChangeKind::Modified
-                        } else {
-                            ChangeKind::Created
+                    };
+                    let existed = idx.contains(&rel_str);
+                    match idx.index_file(&root_str, &rel_str) {
+                        Ok(outcome) => {
+                            if let Some(message) = outcome.parse_error {
+                                sink(KernelEvent::IndexError {
+                                    rel_path: rel_str.clone(),
+                                    message,
+                                });
+                            }
+                            if existed {
+                                ChangeKind::Modified
+                            } else {
+                                ChangeKind::Created
+                            }
+                        }
+                        Err(e) => {
+                            sink(KernelEvent::IndexError {
+                                rel_path: rel_str.clone(),
+                                message: e.to_string(),
+                            });
+                            continue;
                         }
                     }
-                    Err(_) => continue,
+                };
+                sink(KernelEvent::DocChanged {
+                    rel_path: rel_str,
+                    change,
+                });
+            }
+            Ok(_) => {
+                // 非 .md 文件（assets 等）：索引无关。
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if is_md(&rel_str) {
+                    if let Ok(mut idx) = index.lock() {
+                        idx.remove_file(&rel_str);
+                    }
+                    self_writes.clear(&rel_str);
+                    sink(KernelEvent::DocChanged {
+                        rel_path: rel_str,
+                        change: ChangeKind::Deleted,
+                    });
+                } else {
+                    // 目录或未知路径消失：集合可能变了，做全量对账。
+                    needs_reconcile = true;
+                }
+            }
+            Err(e) => {
+                sink(KernelEvent::IndexError {
+                    rel_path: rel_str,
+                    message: format!("无法读取元数据：{e}"),
+                });
+            }
+        }
+    }
+
+    if needs_reconcile {
+        let result = {
+            let mut idx = match index.lock() {
+                Ok(i) => i,
+                Err(e) => {
+                    sink(KernelEvent::IndexError {
+                        rel_path: String::new(),
+                        message: format!("索引锁损坏：{e}"),
+                    });
+                    return;
                 }
             };
-            sink(KernelEvent::DocChanged {
-                rel_path: rel_str,
-                change,
-            });
-        } else {
-            if let Ok(mut idx) = index.lock() {
-                idx.remove_file(&rel_str);
+            idx.reconcile_all(root, &mut |done, total| {
+                sink(KernelEvent::IndexProgress { done, total });
+            })
+        };
+        match result {
+            Ok(status) => {
+                sink(KernelEvent::IndexReady {
+                    docs: status.docs,
+                    blocks: status.blocks,
+                });
+                sink(KernelEvent::DocsChanged);
             }
-            sink(KernelEvent::DocChanged {
-                rel_path: rel_str,
-                change: ChangeKind::Deleted,
-            });
+            Err(e) => sink(KernelEvent::IndexError {
+                rel_path: String::new(),
+                message: format!("全量对账失败：{e}"),
+            }),
         }
     }
 }
@@ -306,6 +408,24 @@ mod tests {
                 idx.contains("b.md") && !idx.contains("a.md")
             }),
             "rename 后索引不一致"
+        );
+    }
+
+    #[test]
+    fn watcher_directory_rename_reconciles_set() {
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::create_dir_all(env.root.join("notes")).unwrap();
+        fs::write(env.root.join("notes/a.md"), "# a").unwrap();
+        assert!(env.wait_for(|| env.index.lock().unwrap().contains("notes/a.md")));
+
+        fs::rename(env.root.join("notes"), env.root.join("notes2")).unwrap();
+        assert!(
+            env.wait_for(|| {
+                let idx = env.index.lock().unwrap();
+                idx.contains("notes2/a.md") && !idx.contains("notes/a.md")
+            }),
+            "目录 rename 后索引应移除旧前缀并加入新前缀"
         );
     }
 

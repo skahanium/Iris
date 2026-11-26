@@ -3,4 +3,4 @@
 /**
  * 命令可用性谓词（S4 §4.1）。
  */
-export type WhenPredicate = "hasVault" | "hasDoc" | "isDirty";
+export type WhenPredicate = "hasVault" | "hasIndex" | "hasDoc" | "isDirty";

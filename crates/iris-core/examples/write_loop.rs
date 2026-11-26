@@ -8,15 +8,33 @@
 //!   write_loop --session-loop <root> <rel>        会话级循环保存（应用级崩溃注入代理）
 //!   write_loop --open-once <root>                 计时：打开 vault（扫描+对账+监听）
 
+use std::io::Write as _;
 use std::time::Duration;
 
 use iris_core::model::Actor;
-use iris_core::write::{cleanup_temp_files_older_than, write_doc};
+use iris_core::write::{cleanup_temp_files, cleanup_temp_files_older_than, write_doc};
+
+fn trace_write(path: &str, hash: &str) {
+    let Ok(trace) = std::env::var("IRIS_WRITE_TRACE") else {
+        return;
+    };
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(trace)
+    {
+        let _ = writeln!(f, "{{\"path\":\"{path}\",\"hash\":\"{hash}\"}}");
+    }
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--purge") {
         cleanup_temp_files_older_than(&args[2], Duration::ZERO);
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("--cleanup-production") {
+        cleanup_temp_files(&args[2]);
         return;
     }
     if args.get(1).map(String::as_str) == Some("--open-once") {
@@ -45,7 +63,10 @@ fn main() {
             .map(|b| blake3::hash(&b).to_hex().to_string());
         loop {
             match session.save_doc(rel, &content, hash.as_deref().unwrap_or(""), &Actor::User) {
-                Ok(r) => hash = Some(r.hash),
+                Ok(r) => {
+                    trace_write(rel, &r.hash);
+                    hash = Some(r.hash);
+                }
                 Err(e) => {
                     // 首轮文件不存在走 create
                     if hash.is_none() {
@@ -54,7 +75,10 @@ fn main() {
                             rel.strip_suffix(".md").unwrap_or(rel),
                             &content,
                         ) {
-                            Ok((_, r)) => hash = Some(r.hash),
+                            Ok((_, r)) => {
+                                trace_write(rel, &r.hash);
+                                hash = Some(r.hash);
+                            }
                             Err(e2) => panic!("创建失败: {}", e2.code()),
                         }
                     } else {
@@ -74,7 +98,10 @@ fn main() {
             .ok()
             .map(|b| blake3::hash(&b).to_hex().to_string());
         match write_doc(root, rel, &content, current.as_deref(), &Actor::User) {
-            Ok(r) => println!("write ok {}", r.hash),
+            Ok(r) => {
+                trace_write(rel, &r.hash);
+                println!("write ok {}", r.hash)
+            }
             Err(e) => {
                 eprintln!("write failed: {}", e.code());
                 std::process::exit(2);
@@ -104,6 +131,7 @@ fn main() {
     loop {
         let result =
             write_doc(root, rel, &content, hash.as_deref(), &Actor::User).expect("写入失败");
+        trace_write(rel, &result.hash);
         hash = Some(result.hash);
     }
 }

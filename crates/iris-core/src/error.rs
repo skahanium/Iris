@@ -24,6 +24,8 @@ pub enum CoreError {
     NotImplemented,
     Unavailable,
     InvalidCommand,
+    /// 索引因只读 vault / `.iris` 不可用而降级；vault 本身仍可打开
+    IndexUnavailable(String),
     Io(std::io::Error),
     Internal(String),
 }
@@ -45,9 +47,21 @@ impl CoreError {
             CoreError::NotImplemented => "NOT_IMPLEMENTED",
             CoreError::Unavailable => "UNAVAILABLE",
             CoreError::InvalidCommand => "INVALID_COMMAND",
+            CoreError::IndexUnavailable(_) => "INDEX_UNAVAILABLE",
             CoreError::Io(_) => "IO",
             CoreError::Internal(_) => "INTERNAL",
         }
+    }
+
+    /// 索引是缓存：这些错误允许 vault 以“索引不可用”降级打开。
+    pub fn is_index_unavailable(&self) -> bool {
+        matches!(
+            self,
+            CoreError::IndexUnavailable(_)
+                | CoreError::PermissionDenied
+                | CoreError::InvalidPath
+                | CoreError::Io(_)
+        )
     }
 }
 
@@ -74,6 +88,7 @@ impl fmt::Display for CoreError {
             CoreError::NotImplemented => write!(f, "命令尚未实现"),
             CoreError::Unavailable => write!(f, "命令当前不可用"),
             CoreError::InvalidCommand => write!(f, "未知命令"),
+            CoreError::IndexUnavailable(reason) => write!(f, "索引不可用：{reason}"),
             CoreError::Io(e) => write!(f, "IO 错误：{e}"),
             CoreError::Internal(msg) => write!(f, "内部错误：{msg}"),
         }
@@ -132,6 +147,10 @@ mod tests {
         assert_eq!(CoreError::NotImplemented.code(), "NOT_IMPLEMENTED");
         assert_eq!(CoreError::Unavailable.code(), "UNAVAILABLE");
         assert_eq!(CoreError::InvalidCommand.code(), "INVALID_COMMAND");
+        assert_eq!(
+            CoreError::IndexUnavailable("只读".into()).code(),
+            "INDEX_UNAVAILABLE"
+        );
         assert_eq!(CoreError::Io(std::io::Error::other("x")).code(), "IO");
         assert_eq!(CoreError::Internal("x".into()).code(), "INTERNAL");
     }

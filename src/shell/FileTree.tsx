@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ScanWarning } from "../ipc/bindings/ScanWarning";
 import type { DocMeta } from "../ipc/bindings/DocMeta";
 import { buildTree, defaultExpanded, flattenTree } from "./tree";
@@ -16,13 +16,29 @@ export function FileTree({ docs, warnings, selected, onSelect }: FileTreeProps) 
   const [expanded, setExpanded] = useState<Set<string>>(() => defaultExpanded(root));
   const [cursor, setCursor] = useState(0);
   const [warningsOpen, setWarningsOpen] = useState(false);
+  const cursorKeyRef = useRef<string | null>(null);
 
   const items = useMemo(() => flattenTree(root, expanded), [root, expanded]);
+  const keyOf = (item: (typeof items)[number]) =>
+    item.kind === "folder" ? `f:${item.node.path}` : `d:${item.doc.rel_path}`;
 
-  // 折叠/数据变化后游标不越界
+  // 数据/折叠变化后优先按路径恢复游标，避免下标指向另一篇。
   useEffect(() => {
+    const key = cursorKeyRef.current;
+    if (key) {
+      const idx = items.findIndex((item) => keyOf(item) === key);
+      if (idx >= 0) {
+        setCursor(idx);
+        return;
+      }
+    }
     setCursor((c) => Math.min(c, Math.max(items.length - 1, 0)));
   }, [items]);
+
+  useEffect(() => {
+    const item = items[cursor];
+    cursorKeyRef.current = item ? keyOf(item) : null;
+  }, [items, cursor]);
 
   const toggle = (path: string) => {
     setExpanded((prev) => {

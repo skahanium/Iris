@@ -15,3 +15,7 @@ walkdir = "2"
 comrak = "1.2.0"
 notify = "9.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+
+[[bench]]
+name = "m0"
+harness = false

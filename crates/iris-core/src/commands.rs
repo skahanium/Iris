@@ -32,6 +32,7 @@ pub struct CommandDescriptor {
 #[serde(rename_all = "camelCase")]
 pub enum WhenPredicate {
     HasVault,
+    HasIndex,
     HasDoc,
     IsDirty,
 }
@@ -45,11 +46,17 @@ pub struct ParamSpec {
 }
 
 /// 校验 `when`：`hasVault` 以后端会话为真相；`hasDoc`/`isDirty` 由外壳上下文断言、后端复核。
-pub fn when_satisfied(when: Option<WhenPredicate>, has_vault: bool, ctx: &Value) -> bool {
+pub fn when_satisfied(
+    when: Option<WhenPredicate>,
+    has_vault: bool,
+    has_index: bool,
+    ctx: &Value,
+) -> bool {
     let flag = |key: &str| ctx.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
     match when {
         None => true,
         Some(WhenPredicate::HasVault) => has_vault,
+        Some(WhenPredicate::HasIndex) => has_vault && has_index,
         Some(WhenPredicate::HasDoc) => has_vault && flag("hasDoc"),
         Some(WhenPredicate::IsDirty) => flag("isDirty"),
     }
@@ -126,17 +133,6 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
-            id: "app.openSettings".into(),
-            title: "设置".into(),
-            description: "打开设置".into(),
-            visibility: CommandVisibility::Internal,
-            milestone: "M0".into(),
-            shortcut: None,
-            when: None,
-            params: vec![],
-            cancelable: false,
-        },
-        CommandDescriptor {
             id: "doc.create".into(),
             title: "新建文档".into(),
             description: "新建文档".into(),
@@ -154,8 +150,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "doc.openQuickly".into(),
             title: "快速打开".into(),
-            description: "按名称快速打开文档".into(),
-            visibility: CommandVisibility::Public,
+            description: "宿主 UI：请求打开快速打开面板".into(),
+            visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: Some("Cmd+P".into()),
             when: Some(WhenPredicate::HasVault),
@@ -195,7 +191,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: None,
-            when: Some(WhenPredicate::HasVault),
+            when: Some(WhenPredicate::HasIndex),
             params: vec![],
             cancelable: false,
         },
@@ -214,7 +210,7 @@ pub fn execute(
     let Some(desc) = registry().into_iter().find(|d| d.id == id) else {
         return Err(CoreError::InvalidCommand);
     };
-    if !when_satisfied(desc.when, session.has_vault(), context) {
+    if !when_satisfied(desc.when, session.has_vault(), session.has_index(), context) {
         return Err(CoreError::Unavailable);
     }
     match id {
@@ -254,6 +250,10 @@ pub fn execute(
                 "hash": result.hash,
                 "mtime_ms": result.mtime_ms,
             }))
+        }
+        "doc.openQuickly" => {
+            let query = params.get("query").and_then(|v| v.as_str());
+            Ok(serde_json::json!({ "action": "quickOpen", "query": query }))
         }
         "index.rebuild" => {
             let status = session.rebuild_index()?;
@@ -363,17 +363,45 @@ mod tests {
     }
 
     #[test]
-    fn execute_registered_stubs_report_not_implemented() {
+    fn open_quickly_is_host_intent_and_no_dead_settings_command() {
+        assert!(!registry().iter().any(|d| d.id == "app.openSettings"));
+
         let mut session = Session::new();
         let err = execute(
             &mut session,
-            "app.openSettings",
+            "doc.openQuickly",
             serde_json::Value::Null,
             &Value::Null,
         )
         .unwrap_err();
-        assert!(matches!(err, CoreError::NotImplemented));
-        assert_eq!(err.code(), "NOT_IMPLEMENTED");
+        assert_eq!(err.code(), "UNAVAILABLE");
+
+        let root = std::env::temp_dir().join(format!(
+            "iris-quick-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        let value = execute(
+            &mut session,
+            "doc.openQuickly",
+            serde_json::json!({ "query": "文献" }),
+            &Value::Null,
+        )
+        .unwrap();
+        assert_eq!(value["action"], "quickOpen");
+        assert_eq!(value["query"], "文献");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -448,26 +476,51 @@ mod tests {
 
     #[test]
     fn when_predicates_evaluate() {
-        assert!(when_satisfied(None, false, &Value::Null));
+        assert!(when_satisfied(None, false, false, &Value::Null));
         assert!(!when_satisfied(
             Some(WhenPredicate::HasVault),
+            false,
             false,
             &Value::Null
         ));
         assert!(when_satisfied(
             Some(WhenPredicate::HasVault),
             true,
+            false,
+            &Value::Null
+        ));
+        assert!(when_satisfied(
+            Some(WhenPredicate::HasIndex),
+            true,
+            true,
+            &Value::Null
+        ));
+        assert!(!when_satisfied(
+            Some(WhenPredicate::HasIndex),
+            true,
+            false,
             &Value::Null
         ));
         let ctx = serde_json::json!({ "hasDoc": true });
-        assert!(when_satisfied(Some(WhenPredicate::HasDoc), true, &ctx));
+        assert!(when_satisfied(
+            Some(WhenPredicate::HasDoc),
+            true,
+            true,
+            &ctx
+        ));
         assert!(!when_satisfied(
             Some(WhenPredicate::HasDoc),
+            true,
             true,
             &Value::Null
         ));
         let dirty = serde_json::json!({ "isDirty": true });
-        assert!(when_satisfied(Some(WhenPredicate::IsDirty), false, &dirty));
+        assert!(when_satisfied(
+            Some(WhenPredicate::IsDirty),
+            false,
+            false,
+            &dirty
+        ));
     }
 
     #[test]

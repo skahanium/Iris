@@ -59,6 +59,7 @@ pub fn write_doc(
         actor = %actor.label(),
         vault = %root,
         path = %rel_path,
+        pid = std::process::id(),
         op = "begin",
         "write begin"
     );
@@ -107,6 +108,7 @@ pub fn write_doc(
         vault = %root,
         path = %rel_path,
         hash = %result.hash,
+        pid = std::process::id(),
         op = "commit",
         "write commit"
     );
@@ -245,7 +247,7 @@ fn write_bytes_atomic(
 }
 
 /// 应用缓存目录不得是符号链接（防止临时文件写出 vault）。
-fn reject_symlink(path: &Path) -> Result<(), CoreError> {
+pub(crate) fn reject_symlink(path: &Path) -> Result<(), CoreError> {
     if let Ok(meta) = std::fs::symlink_metadata(path)
         && meta.file_type().is_symlink()
     {

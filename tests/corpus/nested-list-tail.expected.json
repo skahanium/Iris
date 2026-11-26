@@ -1,0 +1,92 @@
+{
+  "blocks": [
+    {
+      "heading_index": 1,
+      "ordinal": 1,
+      "kind": "heading",
+      "level": 1,
+      "start_byte": 0,
+      "end_byte": 14,
+      "start_utf16": 0,
+      "end_utf16": 6,
+      "text": "# 嵌套列表"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 2,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 16,
+      "end_byte": 24,
+      "start_utf16": 8,
+      "end_utf16": 12,
+      "text": "- 父项"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 3,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 27,
+      "end_byte": 38,
+      "start_utf16": 15,
+      "end_utf16": 20,
+      "text": "- 子项甲"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 4,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 41,
+      "end_byte": 52,
+      "start_utf16": 23,
+      "end_utf16": 28,
+      "text": "- 子项乙"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 5,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 56,
+      "end_byte": 71,
+      "start_utf16": 32,
+      "end_utf16": 37,
+      "text": "父项尾段。"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 6,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 73,
+      "end_byte": 84,
+      "start_utf16": 39,
+      "end_utf16": 44,
+      "text": "- 第二项"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 7,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 87,
+      "end_byte": 101,
+      "start_utf16": 47,
+      "end_utf16": 53,
+      "text": "- 第二子项"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 8,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 105,
+      "end_byte": 120,
+      "start_utf16": 57,
+      "end_utf16": 62,
+      "text": "第二尾段。"
+    }
+  ]
+}

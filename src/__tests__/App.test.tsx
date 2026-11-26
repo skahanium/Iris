@@ -32,6 +32,18 @@ const h = vi.hoisted(() => {
     return () => {};
   });
 
+  type EventHandler = (event: { payload: unknown }) => void;
+  const eventHandlers = new Map<string, EventHandler>();
+  const listen = vi.fn(async (name: string, handler: EventHandler) => {
+    eventHandlers.set(name, handler);
+    return () => {
+      eventHandlers.delete(name);
+    };
+  });
+  const emit = async (name: string, payload: unknown) => {
+    await eventHandlers.get(name)?.({ payload });
+  };
+
   const instances: FakeSaveCoordinator[] = [];
 
   class FakeSaveCoordinator {
@@ -81,6 +93,10 @@ const h = vi.hoisted(() => {
       this.emit({ kind: "saved", baselineHash: hash });
     }
 
+    markExternalConflict(): void {
+      this.emit({ kind: "conflict", baselineHash: "h0" });
+    }
+
     dispose(): void {
       this.disposed = true;
     }
@@ -123,6 +139,9 @@ const h = vi.hoisted(() => {
     readDoc,
     close,
     onCloseRequested,
+    listen,
+    eventHandlers,
+    emit,
     getCloseHandler: () => closeHandler,
     setCloseHandler: (handler: CloseHandler | null) => {
       closeHandler = handler;
@@ -144,6 +163,10 @@ vi.mock("@tauri-apps/api/window", () => ({
     close: h.close,
     onCloseRequested: h.onCloseRequested,
   }),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: h.listen,
 }));
 
 vi.mock("../ipc/commands", () => ({
@@ -238,6 +261,8 @@ beforeEach(() => {
   h.readDoc.mockReset();
   h.close.mockReset();
   h.onCloseRequested.mockClear();
+  h.listen.mockClear();
+  h.eventHandlers.clear();
   h.saveBeforeClose.mockClear();
   h.instances.length = 0;
   h.setCloseHandler(null);
@@ -371,6 +396,52 @@ describe("App 导航守卫与关窗", () => {
 
     await waitFor(() => expect(h.readDoc).toHaveBeenCalled());
     expect(screen.getByText("写入冲突")).toBeTruthy();
+  });
+
+  it("⌘P 经 doc.openQuickly 命令后再打开面板", async () => {
+    await mountWithDoc();
+    h.executeCommand.mockClear();
+    fireEvent.keyDown(window, { key: "p", metaKey: true });
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(([id]) => id === "doc.openQuickly"),
+      ).toBe(true),
+    );
+    expect(await screen.findByLabelText("快速打开过滤")).toBeTruthy();
+  });
+
+  it("外部修改干净文档：自动采纳磁盘内容，不弹冲突框", async () => {
+    const coordinator = await mountWithDoc();
+    coordinator.dirty = false;
+    h.readDoc.mockClear();
+    h.readDoc.mockResolvedValue({ ...docContent, text: "disk", hash: "h-disk" });
+
+    await act(async () => {
+      await h.emit("doc.changed", { relPath: "a.md", change: "modified" });
+    });
+
+    await waitFor(() => expect(h.readDoc).toHaveBeenCalledWith("a.md"));
+    await waitFor(() => expect(screen.queryByText("写入冲突")).toBeNull());
+  });
+
+  it("外部修改脏文档：进入冲突三选一，不自动覆盖", async () => {
+    const coordinator = await mountWithDoc();
+    coordinator.dirty = true;
+    h.readDoc.mockResolvedValue({ ...docContent, text: "disk", hash: "h-disk" });
+
+    await act(async () => {
+      await h.emit("doc.changed", { relPath: "a.md", change: "modified" });
+    });
+
+    expect(await screen.findByText("写入冲突")).toBeTruthy();
+  });
+
+  it("当前文档被外部删除：提示失效并保留缓冲", async () => {
+    await mountWithDoc();
+    await act(async () => {
+      await h.emit("doc.changed", { relPath: "a.md", change: "deleted" });
+    });
+    expect(await screen.findByText(/已在外部删除或移动/)).toBeTruthy();
   });
 
   it("非法文件名文档显示只读标记", async () => {

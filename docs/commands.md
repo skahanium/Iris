@@ -14,10 +14,9 @@
 | ID | 参数 | 作用 | 可见性 | 里程碑 |
 |---|---|---|---|---|
 | `app.openVault` | path | 打开文件夹为 vault | 内部 | M0 |
-| `app.openSettings` | — | 打开设置 | 内部 | M0 |
 | `app.about` | — | 显示版本与构建信息 | 公共 | M0 |
 | `doc.create` | folder, name, content? | 新建文档 | 公共 | M0 |
-| `doc.openQuickly` | query? | ⌘P 快速打开 | 公共 | M0 |
+| `doc.openQuickly` | query? | 宿主 UI：请求打开快速打开面板，返回 `{action:"quickOpen",query?}`；候选来自 `doc_list` | 内部 | M0 |
 | `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
 | `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
@@ -37,14 +36,21 @@
 | `export.pdf` | doc, dest | 导出 PDF | 公共 | M3 |
 | `export.typst` | doc, dest | 导出 Typst 源（调试） | 内部 | M3 |
 
+说明：`app.openSettings` 的 ID 预留给设置界面；M0 不注册、不出现在命令面板，避免“看似可用但执行报错”。
+
+## 测试专用命令
+
+M0 暂未注册测试命令。S5 的 E1 应用级证据若需要 `test.marker`，必须先在此登记再实现；不得把未登记命令藏进发布构建。
+
 ## 事件（初版）
 
 | 事件 | 载荷 | 说明 |
 |---|---|---|
-| `index.ready` | docs, blocks | 首次索引完成 |
+| `index.ready` | docs, blocks | 索引可用（首建 / 重建 / 全量对账完成） |
 | `index.progress` | done, total | 索引进度 |
 | `doc.changed` | relPath, change | change = modified / created / deleted |
-| `index.error` | relPath, message | 单文件解析失败 |
+| `docs.changed` | — | 文档集合可能变化（目录移动/删除、need_rescan）；订阅者回查 `doc_list` |
+| `index.error` | relPath, message | 单文件解析/索引失败；relPath 可为空表示全局索引不可用 |
 | `links.changed` | relPath | 链接 / 反链失效（M1） |
 | `export.progress` | phase, pct | 导出进度（M3） |
 | `export.done` | path, format | 导出完成（M3） |

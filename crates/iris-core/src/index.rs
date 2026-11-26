@@ -24,12 +24,17 @@ pub struct IndexStatus {
     pub docs: usize,
     pub blocks: usize,
     pub parse_errors: usize,
+    /// 索引不可用原因（state == "unavailable" 时）
+    #[ts(optional)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct IndexOutcome {
     pub rel_path: String,
     pub parse_error: Option<String>,
+    /// 符号链接/越界等缓存不可索引路径；不写 documents 行
+    pub skipped: Option<String>,
 }
 
 pub struct Indexer {
@@ -42,18 +47,34 @@ pub struct Indexer {
 impl Indexer {
     /// 建 `.iris/`、开库、校验 schema、清理过期临时文件。损坏则删库重建。
     pub fn open(root: &Path) -> Result<Self, CoreError> {
-        std::fs::create_dir_all(root.join(".iris")).map_err(|e| match e.kind() {
-            std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
-            _ => CoreError::Io(e),
+        let iris_dir = root.join(".iris");
+        if crate::write::reject_symlink(&iris_dir).is_err() {
+            return Err(CoreError::IndexUnavailable(
+                ".iris 是符号链接，拒绝写入索引".into(),
+            ));
+        }
+        std::fs::create_dir_all(&iris_dir).map_err(|e| {
+            CoreError::IndexUnavailable(format!("无法创建 .iris（只读 vault？）：{e}"))
         })?;
         cleanup_temp_files(&root.to_string_lossy());
-        let db_path = root.join(".iris").join("index.sqlite3");
+        let db_path = iris_dir.join("index.sqlite3");
+        for suffix in ["", "-wal", "-shm"] {
+            let mut p = db_path.as_os_str().to_owned();
+            p.push(suffix);
+            if crate::write::reject_symlink(std::path::Path::new(&p)).is_err() {
+                return Err(CoreError::IndexUnavailable(
+                    "索引数据库文件是符号链接，拒绝使用".into(),
+                ));
+            }
+        }
         let conn = match Self::connect(&db_path) {
             Ok(conn) => conn,
-            Err(_) => {
-                // 损坏：删文件重建（索引可丢弃，不触碰 vault）
+            Err(e) => {
+                // 损坏/不可写：删文件重建（索引可丢弃，不触碰 vault）
                 let _ = std::fs::remove_file(&db_path);
-                Self::connect(&db_path)?
+                Self::connect(&db_path).map_err(|e2| {
+                    CoreError::IndexUnavailable(format!("无法打开索引数据库：{e}; {e2}"))
+                })?
             }
         };
         let mut me = Self {
@@ -65,13 +86,15 @@ impl Indexer {
             // 损坏（含 WAL 残留）：删库重建，不触碰 vault
             drop(me);
             remove_db_files(&db_path);
-            let conn = Self::connect(&db_path)?;
+            let conn = Self::connect(&db_path)
+                .map_err(|e| CoreError::IndexUnavailable(format!("无法重建索引数据库：{e}")))?;
             let mut me = Self {
                 conn,
                 done: 0,
                 total: 0,
             };
-            me.ensure_schema()?;
+            me.ensure_schema()
+                .map_err(|e| CoreError::IndexUnavailable(format!("无法建立索引 schema：{e}")))?;
             return Ok(me);
         }
         Ok(me)
@@ -149,7 +172,34 @@ impl Indexer {
 
     /// 单文件事务：upsert document、删旧 blocks、插新 blocks。
     pub fn index_file(&mut self, root: &str, rel_path: &str) -> Result<IndexOutcome, CoreError> {
-        let path = crate::path::resolve_rel(root, rel_path)?;
+        let path = match crate::path::resolve_read_target(root, rel_path) {
+            Ok(Some(path)) => path,
+            Ok(None) => {
+                self.remove_file(rel_path);
+                return Ok(IndexOutcome {
+                    rel_path: rel_path.to_string(),
+                    parse_error: None,
+                    skipped: Some("文件不存在".into()),
+                });
+            }
+            Err(CoreError::InvalidPath) => {
+                self.remove_file(rel_path);
+                return Ok(IndexOutcome {
+                    rel_path: rel_path.to_string(),
+                    parse_error: None,
+                    skipped: Some("符号链接或路径越界，已跳过".into()),
+                });
+            }
+            Err(e) => {
+                let msg = format!("无法解析路径：{e}");
+                self.upsert_error(rel_path, rel_path, 0, 0, "", &msg)?;
+                return Ok(IndexOutcome {
+                    rel_path: rel_path.to_string(),
+                    parse_error: Some(msg),
+                    skipped: None,
+                });
+            }
+        };
         let bytes = match std::fs::read(&path) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -157,6 +207,7 @@ impl Indexer {
                 return Ok(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: None,
+                    skipped: Some("文件不存在".into()),
                 });
             }
             Err(e) => {
@@ -165,6 +216,7 @@ impl Indexer {
                 return Ok(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: Some(msg),
+                    skipped: None,
                 });
             }
         };
@@ -182,6 +234,7 @@ impl Indexer {
                 return Ok(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: Some(msg),
+                    skipped: None,
                 });
             }
         };
@@ -250,6 +303,7 @@ impl Indexer {
         Ok(IndexOutcome {
             rel_path: rel_path.to_string(),
             parse_error,
+            skipped: None,
         })
     }
 
@@ -337,6 +391,16 @@ impl Indexer {
         Ok(self.status())
     }
 
+    /// 全量对账：目录 rename/删除、need_rescan 等无法按单文件处理的场景。
+    pub fn reconcile_all(
+        &mut self,
+        root: &Path,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<IndexStatus, CoreError> {
+        let info = crate::vault::scan_vault(root)?;
+        self.reconcile(root, &info.docs, progress)
+    }
+
     /// 打开时对账：新增/变更（size/mtime）重索引，消失的行删除。
     pub fn reconcile(
         &mut self,
@@ -421,6 +485,7 @@ impl Indexer {
             docs: docs as usize,
             blocks: blocks as usize,
             parse_errors: parse_errors as usize,
+            reason: None,
         }
     }
 
@@ -560,6 +625,23 @@ mod tests {
             let slice = &doc.text[*start as usize..*end as usize];
             assert_eq!(slice, text, "块偏移与编辑器缓冲错位");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn index_skips_symlink_outside_vault() {
+        let v = TempVault::new();
+        let outside = TempVault::new();
+        v.write("real.md", "# real");
+        outside.write("secret.md", "# secret");
+        std::os::unix::fs::symlink(outside.root.join("secret.md"), v.root.join("link.md")).unwrap();
+        let mut idx = Indexer::open(&v.root).unwrap();
+        let outcome = idx
+            .index_file(&v.root.to_string_lossy(), "link.md")
+            .unwrap();
+        assert!(outcome.skipped.is_some());
+        assert!(!idx.contains("link.md"));
+        assert_eq!(idx.doc_list().unwrap().len(), 0);
     }
 
     #[test]

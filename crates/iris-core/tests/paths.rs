@@ -172,7 +172,12 @@ fn item7_non_utf8_filename_skipped_with_warning() {
     let v = TempVault::new();
     fs::write(v.root.join("ok.md"), b"ok").unwrap();
     if fs::write(v.root.join(OsStr::from_bytes(b"bad\xff.md")), b"x").is_err() {
-        // macOS APFS 强制 UTF-8 文件名；退化为验证扫描不崩溃
+        // macOS APFS 强制 UTF-8 文件名；显式 SKIP，不在严格 fixture 模式下伪装通过。
+        assert!(
+            std::env::var("IRIS_FIXTURE_STRICT").is_err(),
+            "文件系统拒绝非 UTF-8 文件名，严格 fixture 模式应失败"
+        );
+        eprintln!("SKIP：文件系统拒绝非 UTF-8 文件名（APFS）");
         let info = scan_vault(&v.root).unwrap();
         assert_eq!(info.docs.len(), 1);
         return;

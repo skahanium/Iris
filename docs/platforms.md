@@ -36,6 +36,7 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 - macOS：开发机（arm64）日常 dogfood。
 - Windows：x64 真机或云 VM；必须能跑真实 WebView2 与中文输入法。
 - CI：GitHub Actions —— macOS arm64 runner + windows-latest；不设 Linux runner。
+- 应用级崩溃测试需要能启动 GUI 的 macOS runner/VM；磁盘满测试需要允许 `hdiutil` 挂载小卷的环境。普通 CI 的环境性 SKIP 不得计入通过数；发布门要求这些证据显式通过。
 
 ## 4. 字体与排版
 

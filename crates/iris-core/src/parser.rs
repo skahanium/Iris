@@ -61,6 +61,8 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
         heading_index: 0,
         ordinal: 0,
         in_quote: 0,
+        utf16_cursor_byte: 0,
+        utf16_cursor_count: 0,
         blocks: &mut blocks,
     };
 
@@ -126,6 +128,8 @@ struct Ctx<'a> {
     heading_index: u32,
     ordinal: u32,
     in_quote: u32,
+    utf16_cursor_byte: usize,
+    utf16_cursor_count: usize,
     blocks: &'a mut Vec<Block>,
 }
 
@@ -143,13 +147,26 @@ impl<'a> Ctx<'a> {
         (start + column.saturating_sub(1) + self.body_offset).min(self.source.len())
     }
 
-    fn utf16_at(&self, byte: usize) -> usize {
-        self.source[..byte].encode_utf16().count()
+    /// 块按文档顺序产出，用单调 cursor 累计 UTF-16 码元，整体 O(n)。
+    fn utf16_at(&mut self, byte: usize) -> usize {
+        let byte = byte.min(self.source.len());
+        if byte >= self.utf16_cursor_byte {
+            self.utf16_cursor_count += self.source[self.utf16_cursor_byte..byte]
+                .encode_utf16()
+                .count();
+            self.utf16_cursor_byte = byte;
+            self.utf16_cursor_count
+        } else {
+            // 列表分段/异常顺序时回退到直接计算，保证正确性。
+            self.source[..byte].encode_utf16().count()
+        }
     }
 
     fn push(&mut self, kind: BlockKind, level: Option<u8>, start: usize, end: usize) {
         let start = start.min(self.source.len());
         let end = end.clamp(start, self.source.len());
+        let start_utf16 = self.utf16_at(start);
+        let end_utf16 = start_utf16 + self.source[start..end].encode_utf16().count();
         self.ordinal += 1;
         self.blocks.push(Block {
             heading_index: self.heading_index,
@@ -158,8 +175,8 @@ impl<'a> Ctx<'a> {
             level,
             start_byte: start,
             end_byte: end,
-            start_utf16: self.utf16_at(start),
-            end_utf16: self.utf16_at(end),
+            start_utf16,
+            end_utf16,
             text: self.source[start..end].to_string(),
         });
     }
@@ -169,6 +186,8 @@ impl<'a> Ctx<'a> {
         self.ordinal = 1;
         let start = start.min(self.source.len());
         let end = end.clamp(start, self.source.len());
+        let start_utf16 = self.utf16_at(start);
+        let end_utf16 = start_utf16 + self.source[start..end].encode_utf16().count();
         self.blocks.push(Block {
             heading_index: self.heading_index,
             ordinal: 1,
@@ -176,8 +195,8 @@ impl<'a> Ctx<'a> {
             level: Some(level),
             start_byte: start,
             end_byte: end,
-            start_utf16: self.utf16_at(start),
-            end_utf16: self.utf16_at(end),
+            start_utf16,
+            end_utf16,
             text: self.source[start..end].to_string(),
         });
     }
@@ -228,26 +247,36 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// 列表项整体成块（覆盖自身内容）；嵌套列表的项各自成块（区间不重叠）。
+    /// 列表项按内容段成块：嵌套列表把父项切成若干段，各段与嵌套项都不重叠。
+    /// 这样嵌套列表后的尾段不会丢失，同时保持“列表项不重复产出子段落”。
     fn visit_item<'n>(&mut self, node: &'n AstNode<'n>, start: usize, end: usize) {
-        // 块区间止于首个嵌套列表之前（嵌套项自有块）
-        let mut item_end = end;
+        let mut cursor = start;
         for child in node.children() {
+            let child_value = child.data.borrow().value.clone();
+            if !matches!(child_value, NodeValue::List(_)) {
+                continue;
+            }
             let cpos = child.data.borrow().sourcepos;
-            if matches!(child.data.borrow().value, NodeValue::List(_)) {
-                item_end = self.to_byte(cpos.start.line, cpos.start.column);
-                // 回退掉嵌套列表前的空白
-                let slice = &self.source[start..item_end];
-                item_end = start + slice.trim_end().len();
-                break;
-            }
+            let child_start = self.to_byte(cpos.start.line, cpos.start.column);
+            let child_end =
+                (self.to_byte(cpos.end.line, cpos.end.column) + 1).min(self.source.len());
+            self.push_item_segment(cursor, child_start.min(end));
+            self.walk_children(child);
+            cursor = child_end.max(cursor);
         }
-        self.push(BlockKind::ListItem, None, start, item_end.max(start));
-        // 嵌套列表项各自成块
-        for child in node.children() {
-            if matches!(child.data.borrow().value, NodeValue::List(_)) {
-                self.walk_children(child);
-            }
+        self.push_item_segment(cursor, end);
+    }
+
+    fn push_item_segment(&mut self, start: usize, end: usize) {
+        let start = start.min(self.source.len());
+        let end = end.clamp(start, self.source.len());
+        let slice = &self.source[start..end];
+        let leading = slice.len() - slice.trim_start().len();
+        let trailing = slice.len() - slice.trim_end().len();
+        let start = start + leading;
+        let end = end.saturating_sub(trailing);
+        if start < end {
+            self.push(BlockKind::ListItem, None, start, end);
         }
     }
 }
@@ -344,6 +373,31 @@ mod tests {
         ranges.sort();
         for w in ranges.windows(2) {
             assert!(w[0].1 <= w[1].0, "区间重叠：{w:?}");
+        }
+    }
+
+    #[test]
+    fn nested_list_tail_paragraph_not_lost() {
+        let src = "- a\n  - b\n\n  c\n";
+        let doc = parse_doc(src);
+        assert!(
+            doc.blocks.iter().any(|b| b.text.contains('c')),
+            "嵌套列表后的段落不应丢失：{:?}",
+            doc.blocks.iter().map(|b| &b.text).collect::<Vec<_>>()
+        );
+        let mut ranges: Vec<_> = doc
+            .blocks
+            .iter()
+            .map(|b| (b.start_byte, b.end_byte))
+            .collect();
+        ranges.sort();
+        for w in ranges.windows(2) {
+            assert!(w[0].1 <= w[1].0, "区间重叠：{w:?}");
+        }
+        for b in &doc.blocks {
+            assert_eq!(b.text, &src[b.start_byte..b.end_byte]);
+            assert_eq!(b.start_utf16, src[..b.start_byte].encode_utf16().count());
+            assert_eq!(b.end_utf16, src[..b.end_byte].encode_utf16().count());
         }
     }
 

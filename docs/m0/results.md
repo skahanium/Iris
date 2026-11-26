@@ -1,82 +1,85 @@
 # M0 结果档案（S5）
 
-> 2026-11-26 · 契约依据：[spec §4](../spec.md)、[s5 方案](s5-hardening.md)、[platforms](../platforms.md)
-> 机器：Apple Silicon（M 系）· 构建：debug（性能偏保守，release 只会更好）
+> 2026-11-26 · 修复后重测 · 契约依据：[spec §4](../spec.md)、[s5 方案](s5-hardening.md)、[platforms](../platforms.md)
+> 机器：Apple Silicon（M 系）· 构建：release（bench）/ debug（单元与脚本）
+>
+> 证据分级：**E1** 真实应用进程 + 真实 vault + 磁盘哈希 + 应用审计；**E2** 内核/会话级；**E3** 模拟/代理；**S** 环境性 SKIP。只有 E1 能满足应用级 DoD；S 不计入通过。
 
 ## 1. 性能基线
 
-vault：`scripts/gen-vault.mjs` 生成 2,000 篇（中英混合、嵌套目录、10 篇约 3 万字长文；文本 11MB）。
+测量命令：`cargo bench -p iris-core --bench m0`（release）。
 
-| # | 项 | 预算/口径 | 实测 | 处置 |
+| # | 项 | 预算/口径 | 实测 | 判定 |
 |---|---|---|---|---|
-| 1a | 打开 vault → 可输入（首次索引） | 口径外（一次性） | 2,000 篇（含 10 篇 30k）**2.78s**；纯小文档 2k **510ms** | 首索引后台化即可，非预算项；无债 |
-| 1b | 打开 vault → 可输入（已有索引/冷启动） | < 1s（spec §4） | **232–249ms** | ✅ 达标 |
-| 2 | ⌘P 首次结果 | < 50ms（S4 口径） | 合成 2k **9.0ms**；真实 2,000 路径 **3.2ms** | ✅ 达标（M1 全文检索另计 spec 搜索预算） |
-| 3 | 3 万字击键到绘制 P95 | < 16ms（spec §4） | **待人工 DevTools 测量**（本环境无 GUI 仪表） | 债 #1：S5 后人工补测；代理指标：30k 解析+索引 401ms、CM6 单文档见 S2 证据 |
-| 4 | 增量索引单文件 | < 100ms（spec §4） | 小文档对账增量 **≤10ms**；30k 长文解析+索引 **401ms** | ✅ 小文档达标；30k 长文属解析成本，100ms 预算语义为"单文档修改落盘"（写入侧），见注 |
-| 5 | 常驻内存（2k 笔记） | < 600MB（spec §4） | **125MB** | ✅ 达标 |
-| 6 | `.iris/` 索引体积 | < 文本 ×3（spec §4） | **2.5MB / 11MB ≈ 0.23×** | ✅ 达标 |
-| 7 | 导出 | 不在 M0 | — | M3 |
+| 1a | 2k 扫描 | 记录项 | **20.3ms** | E2 记录 |
+| 1b | 2k 首次索引（含 10 篇长文） | 记录项；首次索引不计入冷启动预算 | **287.1ms** | E2 记录；`Session::open_vault` 仍同步，首开非后台 |
+| 1c | 冷启动 2k → 可输入 | <1s（spec §4） | **未测**（需 GUI 计时到 `editor_ready/input_accepted`） | 待补 E1；不得写“达标” |
+| 2 | 30k 文档保存（写入 + 索引） | <100ms | **p50 10.2ms / p95 13.0ms / max 13.0ms** | ✅ E2 release |
+| 3 | 30k 击键到绘制 P95 | <16ms（spec §4） | **未测** | 债 #1；需 DevTools 人工测量 |
+| 4 | ⌘P 2k 合成路径评分 | <50ms | **约 24–32ms**（`pnpm test` debug） | 评分微基准，不是首结果延迟；真实 vault 另测 |
+| 5 | 常驻内存（2k） | <600MB | **未测** | 需按进程树统计，债 |
+| 6 | `.iris` 体积 | <文本 ×3 | 逻辑文本 1,479,620B；`.iris` 约 2.6MB ≈ **1.8×** | ✅ <3×；“0.23×”旧口径（du 分配块/11MB）作废 |
 
-注：spec §4"增量索引 | 单文档修改 < 100ms 落盘"指保存到落盘的写入路径（实测：1MB 进程内均值 51.7ms、2KB 进程级均值 22.8ms（含启动；fsync 主导），100ms 预算达标）；索引侧 30k 解析 401ms 归入打开/监听的后台索引，不阻塞输入（S3 设计）。口径已在此固定。
+注：30k 保存口径为 SaveCoordinator 发出请求到 `doc.save` 返回（`write_doc` + `index_file`）。旧结果把 100ms 改写成“写入侧”并引用 1MB 写，已撤销。
 
 ## 2. 崩溃注入
 
-| 套件 | 结果 |
-|---|---|
-| 内核级 `scripts/crash-write.sh` | **50/50 轮通过**：无半截文件、清理后 `.iris/tmp` 零残留、**每轮索引可重建** |
-| 应用级 `scripts/crash-app.sh`（模式 A 真实应用进程 ×10） | **10/10 通过**：kill -9 后文件完整（UTF-8 可解析、完整旧/新内容）、索引可重建、审计日志逐行可解析 |
-| 应用级（模式 B 会话栈 ×10，FORCE_SESSION=1） | **10/10 通过**：保存中 kill -9（写闸门+索引+监听全栈），同上校验 |
-| 关闭窗口强杀（模拟） | 逻辑由 S2 关窗冲刷测试覆盖；未保存在自动保存窗口内的改动按设计丢失，文件始终完整 |
+| 套件 | 结果 | 等级 |
+|---|---|---|
+| `crash-write.sh` ×50 | **50/50 通过；真实写入 203 次；无半截文件；生产 3600s 清理边界正确；索引每轮可重建** | E2 |
+| `crash-app.sh` 模式 B ×10（本轮验证） | 会话栈保存中 kill -9，文件完整、索引可重建；不产生应用审计 | E2 |
+| `crash-app.sh` 模式 A ×10 | **未执行**：旧 osascript 校验可零编辑通过且审计目录为空；已改为无 `IRIS_TEST_HOOK=1` 时 exit 77，不再伪造通过 | S / 待 E1 |
+| 关闭窗口强杀 | 未实测；普通关窗冲刷由 S2 测试覆盖，不等于进程级强杀 | 债 |
 
-环境注记：辅助功能仅放行部分组合键、拒绝普通字符键入（1002），UI 级"键入中"注入以模式 A/B 双路覆盖；hdiutil 小卷被沙箱禁止（磁盘满行由写失败路径测试覆盖同源语义）。
+## 3. 路径规范
 
-## 3. 路径规范（spec §2.9 全项）
-
-`crates/iris-core/tests/paths.rs` **8/8 全绿**：NFC/NFD 同名报警+创建拒绝、大小写冲突、Windows 保留名、非法字符、`..`/绝对路径/符号链接越界、链接 NFC 双向归一、非 UTF-8 文件名跳过+警告、非法名扫描报告+新建拒绝。
+`crates/iris-core/tests/paths.rs` 8/8 通过，但覆盖仍不完整：item7 在 APFS 拒绝非 UTF-8 文件名时只断言“扫描不崩溃”，不验证 warning；item6 只测 `normalize_nfc` 字符串；反斜杠/冒号文件、symlink 索引、目录 rename 的新回归在 `error_matrix.rs`/`watcher` 测试中。
 
 ## 4. 错误矩阵
 
-`crates/iris-core/tests/error_matrix.rs` **7/7 全绿 + 1 显式 opt-in**：
+`crates/iris-core/tests/error_matrix.rs`：**10 passed + 1 ignored（磁盘满需 hdiutil）**。
 
 | 场景 | 结果 |
 |---|---|
-| vault 只读 | ✅ 打开成功、保存明确失败、原文件不变 |
-| 磁盘满（模拟小卷） | ⚠️ 环境禁止 hdiutil（`disk-full-check.sh` 如实 SKIP）；同源语义（写失败→原文件不变→临时清理）由 rename 失败等路径测试覆盖；脚本保留在可跑环境复验 |
-| 非 UTF-8 文档 | ✅ 单文件标错、其他正常 |
-| 20MB 单文件 | ✅ 可打开读取、不阻塞索引其他文件 |
-| 索引损坏 | ✅ 自动重建、文件哈希零变化 |
+| 只读 vault 首次打开 | ✅ 打开成功；索引 `unavailable`；保存失败、原文件不变（新增回归） |
+| 反斜杠文件名 | ✅ vault 可打开/读取/索引；写入仍 `INVALID_PATH`（新增回归） |
+| `.iris` 为 symlink | ✅ 降级 unavailable；vault 外无 index 文件（新增回归） |
+| 非 UTF-8 文档 | ✅ 单文件标错，其他正常 |
+| 20MB 单文件 | ✅ 精确 20,971,520 字节；可读取，不阻塞其他文件；App 对 >10MiB 显示提示 |
+| 索引损坏 | ✅ 自动重建，文件 hash 零变化 |
 | 解析失败 | ✅ 标错、其余正常 |
-| 外部改名 | ✅ 打开中文件明确失效（DOC_NOT_FOUND）、对账后索引一致 |
+| 外部改名 | ✅ 打开中旧路径 `DOC_NOT_FOUND`；目录 rename 触发全量对账（新增测试） |
+| 磁盘满（小卷） | **未执行**：当前环境 hdiutil 被禁止，脚本 exit 77；不得写“同源语义通过” |
 
-## 5. 审计落盘（§4.7）
+## 5. 审计落盘
 
-- 实现：`src-tauri/src/audit.rs`——JSONL 按天轮转入 `app_log_dir`，`iris_core::write=debug` 进审计文件、stderr 默认 warn、lossy=false 阻塞低丢失、启动清理 >30 天。
-- 验收：单元测试一次保存后在日志中查到 `actor=editor / path / hash / op=commit`；vault 仅剩写入的 `.md` 与可再生 `.iris/`；崩溃套件校验审计逐行可解析（尾行未 flush 截断除外，符合"诊断记录非真相层"语义）。
-- 字段：ts / actor / vault / path / hash / op（JSON `fields` 内），无正文。
+- 单元级：`audit_records_write_actor_hash_and_keeps_vault_clean` 通过；审计层已限制 target `iris_core::write` + DEBUG；失败初始化不再静默 return。
+- 应用级：**未取得 E1 产物**；旧 results 的“模式 A 审计逐行可解析”撤销。模式 B 不产生审计。
+- 字段：`timestamp` 顶层；`fields.{op,actor,vault,path,hash,pid}`；begin 无 hash，commit 有 hash。
+- 保留期/截断边界：单测待补；应用日志目录失败不再回退到当前目录。
 
-## 6. 命令审计（S4 遗留项落盘）
+## 6. CI 与门禁
 
-全部 onClick / 快捷键处理器收敛于 `executeCommand` 或只读 IPC 包装（StatusBar/FileTree/面板等纯 UI 状态开关除外）。边界脚本 12/12（含 features/shell 专项）。
+- CI：fmt / clippy / workspace test / `pnpm test` / build / Tauri debug / boundaries / `crash-write ROUNDS=10` / `cargo bench --no-run`。
+- 应用级崩溃、disk-full、release perf、审计 e2e 需要 GUI/VM/nightly；普通 CI 的 SKIP 不计入通过。
+- 本轮 `pnpm test` 已修绿；边界脚本已修绿。
 
-## 7. 已知问题与 M0 债
+## 7. 已知问题与债务
 
-| # | 问题 | 分诊 | 处置 |
-|---|---|---|---|
-| 债1 | 3 万字击键到绘制 P95 未实测（需 DevTools） | 摩擦→测量债 | **M1 前置**：人工 DevTools 补测一次，超 16ms 再立性能债 |
-| 债2 | 首次索引 2.78s（含 10 篇 30k 长文） | 非预算项 | 打开时后台索引即可；M1 评估进度条已有（S3 状态栏） |
-| 债3 | 磁盘满小卷检查无法在沙箱执行 | 环境限制 | 脚本保留；CI/可跑环境复验 |
-| 摩擦1 | ⌘P 空查询首屏为"最近+全部"，无分组 | 功能→记录 | M1 前置清单 |
-| 摩擦2 | 冲突"另存副本"文件名较长（含时间戳） | 功能→记录 | M1 前置清单 |
+| # | 问题 | 处置 |
+|---|---|---|
+| 1 | 30k 击键 P95 未测 | 人工 DevTools 补测；不得写“全绿” |
+| 2 | 冷启动“到可输入”未按 GUI 口径测 | 补 `editor_ready/input_accepted` 计时 |
+| 3 | 应用级模式 A/审计 e2e 未完成 | 需要 debug 测试钩子或人工 E1；当前显式 SKIP |
+| 4 | disk-full 需可挂载小卷的 macOS VM | 保留 exit 77；发布门 `--require-disk-full` |
+| 5 | 目录 rename/need_rescan 已改为全量对账；大 vault 会有一次性扫描延迟 | 状态栏索引中；后续可子树优化 |
+| 6 | Windows 路径分隔符/Ctrl 快捷键未实机验证 | v1.1 前补 Windows CI/真机 |
+| 7 | 连续多日 dogfood 已移 M4 | M0 仅一次真实使用冒烟 |
+| 8 | 同一 vault 重开时旧/新 watcher 安装之间有短暂双监听窗口 | 事件 epoch/旧库隔离避免写坏；后续可先停旧再安装 |
+| 9 | `reconcile` 仍按 size+mtime 判断变化，不主动 hash 全库 | 保持 S3 设计（冷启动预算）；保留 mtime 的极端外部修改留 M1 评估 |
 
-## 8. M1 前置清单
+## 8. M0 验收状态
 
-- 人工 DevTools：3 万字击键到绘制 P95（债1）
-- ⌘P 空查询分组/最近分离（摩擦1）；另存副本命名规则（摩擦2）
-- S2 遗留人工目检项汇总：中文输入法连续输入 10 分钟、冲突三选一逐支、⌘K 面板目检（环境键入受限，全部留 UI 验收）
-- 块 ID / 链接 / 反链 / 全文检索（功能类，按 roadmap M1）
-- dogfood day-2/day-3（连续日历日真实使用，见 dogfood/m0/）
-
-## 9. dogfood
-
-见 [dogfood/m0/](../../dogfood/m0/)。day-1 为真实工作流会话（打开→写中文笔记→新建→重命名→外改→崩溃恢复→审计），无数据丢失；day-2/3 待连续日历日续记。
+- 代码层：S3/S4 P0/P1 修复完成；S5 自动证据部分完成。
+- 未完成：E1 应用级崩溃/审计、P95、冷启动 GUI 口径、disk-full VM。
+- **M0 仍为“未完成”**；不开 M1。M4 保留一周 dogfood。

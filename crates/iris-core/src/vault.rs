@@ -12,7 +12,7 @@ use ts_rs::TS;
 use walkdir::WalkDir;
 
 use crate::error::CoreError;
-use crate::path::{is_md, normalize_nfc, resolve_rel, validate_rel_path};
+use crate::path::{is_md, normalize_nfc, rel_path_string, resolve_read_target, validate_rel_path};
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct DocMeta {
@@ -104,7 +104,7 @@ impl VaultSession {
 }
 
 /// 打开文件夹作为 vault：校验、扫描、清理过期临时文件（不写任何 .md）。
-pub fn open_vault(root: &str) -> Result<VaultInfo, CoreError> {
+pub fn validate_root(root: &str) -> Result<(), CoreError> {
     let root_path = Path::new(root);
     let meta = std::fs::metadata(root_path).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => CoreError::VaultNotFound,
@@ -114,6 +114,12 @@ pub fn open_vault(root: &str) -> Result<VaultInfo, CoreError> {
     if !meta.is_dir() {
         return Err(CoreError::NotADirectory);
     }
+    Ok(())
+}
+
+pub fn open_vault(root: &str) -> Result<VaultInfo, CoreError> {
+    validate_root(root)?;
+    let root_path = Path::new(root);
     let info = scan_vault(root_path)?;
     // 崩溃恢复：清理 .iris/tmp/ 中过期临时文件（不触碰任何 .md）
     crate::write::cleanup_temp_files(root);
@@ -197,8 +203,8 @@ pub fn scan_vault(root: &Path) -> Result<VaultInfo, CoreError> {
         }
 
         let rel = entry.path().strip_prefix(root).unwrap_or(entry.path());
-        let rel_str = match rel.to_str() {
-            Some(s) => s.to_string(),
+        let rel_str = match rel_path_string(rel) {
+            Some(s) => s,
             None => {
                 warnings.push(ScanWarning {
                     kind: ScanWarningKind::NonUtf8Path,
@@ -349,20 +355,7 @@ fn split_parent_name(rel: &str) -> (String, String) {
 
 /// 读取文档：去 BOM、CRLF→LF、算 hash（原始字节）。
 pub fn read_doc(root: &str, rel_path: &str) -> Result<DocContent, CoreError> {
-    let path = resolve_rel(root, rel_path)?;
-    let real = path.canonicalize().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => CoreError::DocNotFound,
-        std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
-        _ => CoreError::Io(e),
-    })?;
-    let root_canon = Path::new(root).canonicalize().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => CoreError::VaultNotFound,
-        std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
-        _ => CoreError::Io(e),
-    })?;
-    if !real.starts_with(&root_canon) {
-        return Err(CoreError::InvalidPath);
-    }
+    let real = resolve_read_target(root, rel_path)?.ok_or(CoreError::DocNotFound)?;
 
     let bytes = std::fs::read(&real).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => CoreError::DocNotFound,

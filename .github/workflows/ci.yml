@@ -42,3 +42,9 @@ jobs:
 
       - name: 边界检查（含自检）
         run: bash scripts/check-boundaries.sh --self-test && bash scripts/check-boundaries.sh
+
+      - name: 内核崩溃烟测（至少一次真实写入）
+        run: ROUNDS=10 bash scripts/crash-write.sh
+
+      - name: 基准可编译（release 性能在 nightly/发布门跑）
+        run: cargo bench -p iris-core --bench m0 --no-run

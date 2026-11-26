@@ -18,6 +18,7 @@ use crate::write::WriteResult;
 pub struct Session {
     vault: Option<VaultSession>,
     index: Option<Arc<Mutex<Indexer>>>,
+    index_unavailable_reason: Option<String>,
     watcher: Option<WatcherHandle>,
     self_writes: Option<Arc<SelfWriteLog>>,
     sink: Option<EventSink>,
@@ -42,35 +43,77 @@ impl Session {
     }
 
     /// 打开并替换当前 vault：扫描 + 索引对账 + 启动监听；失败保留旧会话。
+    ///
+    /// 索引是缓存：只读 vault、`.iris` symlink 等只让索引降级为 unavailable，
+    /// 不阻止 vault 打开。vault 扫描/目录错误仍是致命错误。
     pub fn open_vault(&mut self, root: &str) -> Result<VaultInfo, CoreError> {
-        let (vault, info) = VaultSession::open(root)?;
+        crate::vault::validate_root(root)?;
         let sink = self.sink();
-
-        // 派生索引：建库/校验 schema/清过期临时文件，然后与磁盘对账
-        let mut indexer = Indexer::open(PathBuf::from(root).as_path())?;
-        let mut progress = |done: usize, total: usize| {
-            sink(KernelEvent::IndexProgress { done, total });
-        };
-        let status = indexer.reconcile(PathBuf::from(root).as_path(), &info.docs, &mut progress)?;
-        let index = Arc::new(Mutex::new(indexer));
-
-        // 监听（对账之后启动，避免与首建竞态）
+        let root_path = PathBuf::from(root);
         let self_writes = SelfWriteLog::new();
-        let watcher = crate::watcher::start(
-            PathBuf::from(root),
-            index.clone(),
-            self_writes.clone(),
-            sink.clone(),
-        )?;
+        let mut unavailable: Option<String> = None;
+        let mut status = None;
+        let mut index = None;
+        let mut watcher = None;
+        let opened: (VaultSession, crate::vault::VaultInfo);
 
-        sink(KernelEvent::IndexReady {
-            docs: status.docs,
-            blocks: status.blocks,
-        });
+        match Indexer::open(&root_path) {
+            Ok(indexer) => {
+                let arc = Arc::new(Mutex::new(indexer));
+                // 先启动监听、再扫描；扫描期间持 index 锁，让 watcher 事件排队，
+                // 消除“扫描完成 → 开始监听”的漏事件窗口。
+                let pending = crate::watcher::start(
+                    root_path.clone(),
+                    arc.clone(),
+                    self_writes.clone(),
+                    sink.clone(),
+                )?;
+                let mut idx = arc
+                    .lock()
+                    .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+                let (vault, info) = VaultSession::open(root)?;
+                let mut progress = |done: usize, total: usize| {
+                    sink(KernelEvent::IndexProgress { done, total });
+                };
+                let result = idx.reconcile(&root_path, &info.docs, &mut progress);
+                drop(idx);
+                match result {
+                    Ok(s) => {
+                        index = Some(arc);
+                        watcher = Some(pending);
+                        status = Some(s);
+                    }
+                    Err(e) => {
+                        // 索引是缓存：对账失败降级，vault 仍可打开。
+                        unavailable = Some(e.to_string());
+                    }
+                }
+                opened = (vault, info);
+            }
+            Err(e) if e.is_index_unavailable() => {
+                unavailable = Some(e.to_string());
+                opened = VaultSession::open(root)?;
+            }
+            Err(e) => return Err(e),
+        }
+
+        let (vault, info) = opened;
+        if let Some(s) = status {
+            sink(KernelEvent::IndexReady {
+                docs: s.docs,
+                blocks: s.blocks,
+            });
+        } else if let Some(reason) = &unavailable {
+            sink(KernelEvent::IndexError {
+                rel_path: String::new(),
+                message: reason.clone(),
+            });
+        }
 
         self.vault = Some(vault);
-        self.index = Some(index);
-        self.watcher = Some(watcher);
+        self.index = index;
+        self.index_unavailable_reason = unavailable;
+        self.watcher = watcher;
         self.self_writes = Some(self_writes);
         Ok(info)
     }
@@ -83,8 +126,21 @@ impl Session {
         self.vault.is_some()
     }
 
+    pub fn has_index(&self) -> bool {
+        self.index.is_some()
+    }
+
     fn index(&self) -> Result<Arc<Mutex<Indexer>>, CoreError> {
-        self.index.clone().ok_or(CoreError::VaultNotFound)
+        if self.vault.is_none() {
+            return Err(CoreError::VaultNotFound);
+        }
+        self.index.clone().ok_or_else(|| {
+            CoreError::IndexUnavailable(
+                self.index_unavailable_reason
+                    .clone()
+                    .unwrap_or_else(|| "索引不可用".into()),
+            )
+        })
     }
 
     /// 写入闸门 + 自写登记 + 立即索引（S3 §4.4：保存后直接 index_file，不漏更新）。
@@ -118,18 +174,40 @@ impl Session {
         let self_writes = self.self_writes();
         self_writes.note(rel_path, hash);
         let sink = self.sink();
-        let Ok(index) = self.index() else { return };
-        let Ok(mut idx) = index.lock() else { return };
+        let Ok(index) = self.index() else {
+            // 索引不可用是已知降级；写入本身仍成功。
+            return;
+        };
+        let mut idx = match index.lock() {
+            Ok(idx) => idx,
+            Err(e) => {
+                sink(KernelEvent::IndexError {
+                    rel_path: rel_path.to_string(),
+                    message: format!("索引锁损坏：{e}"),
+                });
+                return;
+            }
+        };
         let Ok(root) = self.vault().map(|v| v.root_string()) else {
             return;
         };
-        if let Ok(outcome) = idx.index_file(&root, rel_path)
-            && let Some(message) = outcome.parse_error
-        {
-            sink(KernelEvent::IndexError {
-                rel_path: rel_path.to_string(),
-                message,
-            });
+        match idx.index_file(&root, rel_path) {
+            Ok(outcome) => {
+                if let Some(message) = outcome.parse_error {
+                    sink(KernelEvent::IndexError {
+                        rel_path: rel_path.to_string(),
+                        message,
+                    });
+                }
+            }
+            Err(e) => {
+                // 让 watcher 后续事件仍能重试，不被自写过滤吞掉。
+                self_writes.clear(rel_path);
+                sink(KernelEvent::IndexError {
+                    rel_path: rel_path.to_string(),
+                    message: format!("保存已落盘，但索引更新失败：{e}"),
+                });
+            }
         }
     }
 
@@ -155,6 +233,19 @@ impl Session {
     }
 
     pub fn index_status(&self) -> Result<IndexStatus, CoreError> {
+        if self.index.is_none() {
+            let vault = self.vault()?;
+            let docs = crate::vault::scan_vault(vault.root())?.docs.len();
+            return Ok(IndexStatus {
+                state: "unavailable".into(),
+                done: 0,
+                total: 0,
+                docs,
+                blocks: 0,
+                parse_errors: 0,
+                reason: self.index_unavailable_reason.clone(),
+            });
+        }
         let index = self.index()?;
         let idx = index
             .lock()
@@ -162,8 +253,11 @@ impl Session {
         Ok(idx.status())
     }
 
-    /// 查询 = 真相：文档清单走索引（树刷新、⌘P 数据源）。
+    /// 查询 = 真相：有索引时走索引；索引不可用时回退到磁盘扫描。
     pub fn doc_list(&self) -> Result<Vec<DocMeta>, CoreError> {
+        if self.index.is_none() {
+            return Ok(crate::vault::scan_vault(self.vault()?.root())?.docs);
+        }
         let index = self.index()?;
         let idx = index
             .lock()
@@ -172,6 +266,10 @@ impl Session {
     }
 
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {
+        if self.index.is_none() {
+            self.vault()?;
+            return Ok(Vec::new());
+        }
         let index = self.index()?;
         let idx = index
             .lock()
@@ -263,6 +361,30 @@ mod tests {
             .iter()
             .any(|e| matches!(e, KernelEvent::DocChanged { .. }));
         assert!(!has_doc_changed);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_30k_document_under_100ms() {
+        let root = temp_vault();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let content = "中文段落 with emoji 😀 and **bold**.\n\n".repeat(800);
+        let (rel, result) = session.create_doc("", "big", &content).unwrap();
+        let mut hash = result.hash;
+        for _ in 0..3 {
+            let next = format!("{content}\n\n改");
+            let t = std::time::Instant::now();
+            let r = session
+                .save_doc(&rel, &next, &hash, &Actor::Editor)
+                .unwrap();
+            let elapsed = t.elapsed();
+            hash = r.hash;
+            assert!(
+                elapsed < std::time::Duration::from_millis(100),
+                "30k 保存含索引应 <100ms，实际 {elapsed:?}"
+            );
+        }
         let _ = fs::remove_dir_all(&root);
     }
 

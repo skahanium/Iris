@@ -17,8 +17,10 @@ VAULT="$TMP/vault"
 mkdir -p "$VAULT"
 REL="notes.md"
 
-# 固定内容基准：1MB 全 'A'
+# 固定内容基准：1MB 全 'A'；预置目标，保证第一轮起就有可校验的完整旧内容
 head -c 1048576 /dev/zero | tr '\0' 'A' >"$TMP/expected"
+cp "$TMP/expected" "$VAULT/$REL"
+export IRIS_WRITE_TRACE="$TMP/trace.jsonl"
 
 for i in $(seq 1 "$ROUNDS"); do
   "$BIN" "$VAULT" "$REL" &
@@ -49,5 +51,29 @@ for i in $(seq 1 "$ROUNDS"); do
   printf '.'
 done
 
+WRITES=$(wc -l <"$TMP/trace.jsonl" 2>/dev/null | tr -d ' ')
+if [ "${WRITES:-0}" -eq 0 ]; then
+  echo "失败：$ROUNDS 轮没有任何一次真实写入（trace 为空）" >&2
+  exit 1
+fi
+
+# 生产清理路径（3600s）的哨兵：旧文件删除、fresh 保留。
+mkdir -p "$VAULT/.iris/tmp"
+OLD="$VAULT/.iris/tmp/old-sentinel"
+FRESH="$VAULT/.iris/tmp/fresh-sentinel"
+printf x >"$OLD"
+printf y >"$FRESH"
+touch -t 202001010000 "$OLD"
+"$BIN" --cleanup-production "$VAULT"
+if [ -e "$OLD" ]; then
+  echo "失败：生产清理未删除过期临时文件" >&2
+  exit 1
+fi
+if [ ! -e "$FRESH" ]; then
+  echo "失败：生产清理误删未过期临时文件" >&2
+  exit 1
+fi
+rm -f "$FRESH"
+
 echo
-echo "崩溃注入 $ROUNDS 轮全部通过：无半截文件、清理后无残留临时文件、索引每轮可重建"
+echo "崩溃注入 $ROUNDS 轮全部通过：真实写入 $WRITES 次、无半截文件、生产清理边界正确、索引每轮可重建"

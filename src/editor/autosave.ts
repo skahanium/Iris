@@ -95,6 +95,13 @@ export class SaveCoordinator {
     }
   }
 
+  /** 外部修改且缓冲不干净：停止自动保存，等待用户选择冲突分支。 */
+  markExternalConflict(): void {
+    this.clearTimer();
+    this.wantSave = false;
+    this.setStatus({ kind: "conflict" });
+  }
+
   /** 冲突解决（重新载入/覆盖）后：以新基线复位。 */
   resolveConflict(newText: string, newBaselineHash: string): void {
     this.latest = newText;

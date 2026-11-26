@@ -60,6 +60,22 @@ describe("StatusBar", () => {
     expect(screen.getByTestId("index-state").textContent).toBe("就绪");
   });
 
+  it("索引不可用时显示明确降级文案", () => {
+    render(
+      <StatusBar
+        version="0.1.0"
+        vaultName="只读"
+        docCount={3}
+        blockCount={0}
+        index={{ ...base, state: "unavailable", reason: "只读 vault" }}
+        parseErrors={[]}
+        saveState=""
+        commandCount={5}
+      />,
+    );
+    expect(screen.getByTestId("index-state").textContent).toBe("索引不可用");
+  });
+
   it("解析错误计数可展开列表", () => {
     render(
       <StatusBar

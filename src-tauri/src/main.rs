@@ -10,13 +10,18 @@ fn main() {
         .setup(|app| {
             use tauri::Manager;
             // 审计落盘（S5 §4.7）：write 事件 JSONL 进应用日志目录，绝不进 vault
-            let log_dir = app
-                .path()
-                .app_log_dir()
-                .unwrap_or_else(|_| std::path::PathBuf::from("."));
-            std::fs::create_dir_all(&log_dir).ok();
-            if let Some(guard) = audit::init_tracing(&log_dir) {
-                app.manage(guard);
+            match app.path().app_log_dir() {
+                Ok(log_dir) => {
+                    if std::fs::create_dir_all(&log_dir).is_ok()
+                        && let Some(guard) = audit::init_tracing(&log_dir)
+                    {
+                        app.manage(guard);
+                    }
+                }
+                Err(e) => {
+                    // 绝不回退到当前目录：从 vault 启动时会把审计写进 vault。
+                    eprintln!("审计日志目录不可用：{e}");
+                }
             }
             let state = app.state::<ipc::AppState>();
             ipc::attach_event_bridge(app.handle().clone(), &state);

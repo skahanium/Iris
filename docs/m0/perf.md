@@ -1,43 +1,28 @@
-# M0 性能临时记录
+# M0 性能记录
 
-> 汇入 S5 的 `results.md` 前的临时档案。每次测量注明步骤、机器与日期。
+> 口径以 [spec §4](../spec.md) 为准；测量必须 release + 固定脚本。debug 数值只作观察。
+> 机器：Apple Silicon（M 系）· 日期：2026-11-26
 
-## S1 · 扫描
+## 固定基准
 
-| 项 | 预算 | 实测 | 机器 | 日期 |
-|---|---|---|---|---|
-| 2k 文件扫描 | < 500ms | **155.4ms** | Apple Silicon（M 系） | 2026-11-26 |
+```bash
+cargo bench -p iris-core --bench m0
+```
 
-- 测量方式：`cargo test -p iris-core perf_scan_2k_files -- --ignored --nocapture`（2,000 篇 × 20 个子目录，含嵌套）。该测试已标 `ignored`，避免并行单测负载导致 CI 假失败；S5 显式测量。
-- DoD 5「全程无写入」由 `scan_and_read_do_not_write` 测试覆盖（marker 时间戳对比）。
+| 项 | 实测 | 预算/说明 |
+|---|---|---|
+| 2k 扫描 | 20.3ms | 记录项 |
+| 2k 首次索引（含 10 篇长文） | 287.1ms | 首次索引记录项；不是冷启动 |
+| 30k 保存（写盘 + 索引） | p50 10.2ms / p95 13.0ms | <100ms ✅ |
+| ⌘P 2k 合成评分 | 约 24–32ms（debug 测试） | <50ms；真实首结果另测 |
 
-## S2 · 写入
+## 未测/待补
 
-| 项 | 预算 | 实测 | 机器 | 日期 |
-|---|---|---|---|---|
-| 1MB 单次原子写（含 fsync + 目录 fsync + 提交前 hash 复检） | 方案观察线 50ms | **52.3ms**（1MB × 100 均值） | Apple Silicon（M 系） | 2026-11-26 |
+- 冷启动 2k → 可输入（GUI 到 `editor_ready/input_accepted`）：未测，不得写达标。
+- 30k 击键到绘制 P95：未测，需 DevTools 人工测量。
+- 常驻内存：需按 app 进程树统计；旧 125MB 无口径，作废。
+- `.iris` 体积：逻辑文本 1,479,620B，`.iris` 约 2.6MB ≈ 1.8×；旧 0.23× 的 du 口径作废。
 
-- 测量方式：`cargo test -p iris-core write_1mb_x100_no_corruption -- --nocapture`。
-- 相比 2026-11-25 的 38.8ms 增加，来自提交前再次 hash 校验（TOCTOU 缓解）。常规笔记 KB 级远低于此值；1MB 单文件不是 spec §4 的预算项。若未来 1MB 写入成为真实场景，再评估元数据快速路径。
-- 崩溃注入（内核级）：`bash scripts/crash-write.sh`，50 轮 kill -9 全过（无半截文件、清理后无残留临时文件）。应用级 kill -9 与应用内 IME 验收尚未执行，见 [s2-evidence.md](s2-evidence.md)。
+## 历史记录
 
-## S3 · 索引与解析
-
-| 项 | 预算/观察线 | 实测 | 机器 | 日期 |
-|---|---|---|---|---|
-| 2k 文件首次索引 | < 1s（冷启动预算同源） | **540.9ms** | Apple Silicon（M 系） | 2026-11-25 |
-| 30k 字单文档解析+索引 | 记录项 | **416.6ms** | Apple Silicon（M 系） | 2026-11-25 |
-
-- 测量方式：`cargo test -p iris-core --lib index::tests::perf -- --nocapture`。
-- 1MB × 100 原子写均值复测 **51.7ms**（S2 首测 38.8ms；波动来自本机负载）。方案 §8 观察线 50ms 针对常规保存
-  （KB 级笔记单次 ≪ 10ms）；1MB 级负载贴线，评估结论：保留文件与目录 fsync（安全优先），
-  若未来超线成为常态，再按方案去掉目录 fsync。
-
-## S4 · 快速打开
-
-| 项 | 预算 | 实测 | 机器 | 日期 |
-|---|---|---|---|---|
-| ⌘P 2k 路径全量模糊评分（每次击键） | < 50ms | **1.50ms** | Apple Silicon（M 系） | 2026-11-25 |
-
-- 测量方式：`pnpm test` 中 `fuzzyFilter` 2k 用例（断言 < 50ms 并打印实测值）。
-- 口径：⌘P 为 M0 检索代理；spec §4 的"搜索 < 50ms"指 M1 全文检索（见 S4 §4.2）。
+旧 perf.md 中 S1/S2 的扫描/1MB 写入数值保留为历史观察，不再作为 S3–S5 预算结论。

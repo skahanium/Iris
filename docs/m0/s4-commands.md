@@ -1,6 +1,6 @@
 # S4 · 导航与命令
 
-> 所属：M0 · 依赖：S3 · 规模：1–2 天 · 状态：已完成（2026-11-25，DoD 全过；2k vault ⌘P 与输入法实测留人工目检）
+> 所属：M0 · 依赖：S3 · 规模：1–2 天 · 状态：修复完成（2026-11-26；CI 与自动验证通过，2k vault ⌘P 与输入法实测待人工目检）
 >
 > 契约依据：[spec §3.2](../spec.md)、[commands](../commands.md)、[architecture S2/S5/S11](../architecture.md)
 
@@ -52,7 +52,7 @@ cancelable: bool
 
 M0 注册清单（与 commands.md 对齐）：
 
-`app.openVault`、`app.openSettings`（stub，内部）、`app.about`、`doc.create`、`doc.openQuickly`、`doc.save`、`doc.reload`。`doc.rename` 属 M1，不注册。
+`app.openVault`、`app.about`、`doc.create`、`doc.openQuickly`（内部宿主 UI 意图）、`doc.save`、`doc.reload`、`index.rebuild`。`app.openSettings` 的 ID 预留，设置界面实现前不注册；`doc.rename` 属 M1，不注册。
 
 ### 4.2 ⌘P 快速打开
 

@@ -50,12 +50,20 @@ export default function App() {
   const recentRef = useRef<string[]>([]);
   const [indexInfo, setIndexInfo] = useState<IndexStatus | null>(null);
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
-  const [externalChange, setExternalChange] = useState<string | null>(null);
+  const [missingPath, setMissingPath] = useState<string | null>(null);
+  const [navLock, setNavLock] = useState<"idle" | "opening" | "selecting" | "reloading">("idle");
 
   const coordinatorRef = useRef<SaveCoordinator | null>(null);
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
+  const navLockRef = useRef<"idle" | "opening" | "selecting" | "reloading">("idle");
+  const navSeqRef = useRef(0);
+  const epochRef = useRef(0);
   const closingRef = useRef(false);
+  const setNav = (next: typeof navLock) => {
+    navLockRef.current = next;
+    setNavLock(next);
+  };
 
   const saveStateText = docStatus
     ? docStatus.kind === "saving"
@@ -68,7 +76,7 @@ export default function App() {
             ? "未保存"
             : docStatus.savedAt
               ? `已保存 ${docStatus.savedAt}`
-              : ""
+              : "已保存"
     : "";
 
   const readOnlyPaths = useMemo(
@@ -89,7 +97,49 @@ export default function App() {
 
   useEffect(() => {
     const unlisteners: Array<Promise<() => void>> = [];
-    unlisteners.push(
+    const track = (p: Promise<() => void>) => {
+      p.catch(() => undefined);
+      unlisteners.push(p);
+    };
+    const refreshIndex = () => {
+      const epoch = epochRef.current;
+      void indexStatus()
+        .then((s) => {
+          if (epochRef.current === epoch) setIndexInfo(s);
+        })
+        .catch(() => undefined);
+      void indexErrors()
+        .then((errors) => {
+          if (epochRef.current === epoch) setParseErrors(errors);
+        })
+        .catch(() => undefined);
+    };
+    const markMissing = (path: string, coordinator: SaveCoordinator) => {
+      if (coordinatorRef.current === coordinator) coordinator.dispose();
+      setConflictPath(null);
+      setMissingPath(path);
+      setDocStatus({
+        kind: "error",
+        baselineHash: coordinator.getStatus().baselineHash,
+        message: "文件已在外部删除或移动",
+      });
+    };
+    const refreshDocs = () => {
+      const epoch = epochRef.current;
+      void docList()
+        .then((docs) => {
+          if (epochRef.current !== epoch || navLockRef.current === "opening") return;
+          setVault((v) => (v ? { ...v, docs } : v));
+          const path = selectedRef.current;
+          const coordinator = coordinatorRef.current;
+          if (path && coordinator && !docs.some((d) => d.rel_path === path)) {
+            markMissing(path, coordinator);
+          }
+        })
+        .catch(() => undefined);
+    };
+
+    track(
       listen<{ done: number; total: number }>("index.progress", (e) => {
         setIndexInfo((prev) => ({
           state: "indexing",
@@ -98,33 +148,72 @@ export default function App() {
           docs: prev?.docs ?? 0,
           blocks: prev?.blocks ?? 0,
           parse_errors: prev?.parse_errors ?? 0,
+          reason: prev?.reason,
         }));
       }),
     );
-    unlisteners.push(
+    track(
       listen<{ docs: number; blocks: number }>("index.ready", () => {
-        // 事件 = 失效信号；状态与清单回查（查询 = 真相）
-        void indexStatus().then(setIndexInfo).catch(() => undefined);
-        void indexErrors().then(setParseErrors).catch(() => undefined);
+        refreshIndex();
+        refreshDocs();
       }),
     );
-    unlisteners.push(
+    track(
       listen("index.error", () => {
-        void indexErrors().then(setParseErrors).catch(() => undefined);
-        void indexStatus().then(setIndexInfo).catch(() => undefined);
+        refreshIndex();
       }),
     );
-    unlisteners.push(
+    track(
       listen<{ relPath: string; change: string }>("doc.changed", (e) => {
         const { relPath, change } = e.payload;
+        refreshIndex();
         if (change === "modified") {
-          if (selectedRef.current === relPath) setExternalChange(relPath);
-        } else {
-          // created / deleted：树刷新（重查清单）
-          void docList()
-            .then((docs) => setVault((v) => (v ? { ...v, docs } : v)))
-            .catch(() => undefined);
+          if (selectedRef.current !== relPath) return;
+          const path = relPath;
+          const coordinator = coordinatorRef.current;
+          if (!coordinator) return;
+          void (async () => {
+            try {
+              const content = await readDoc(path);
+              if (selectedRef.current !== path || coordinatorRef.current !== coordinator) return;
+              if (coordinator.getStatus().baselineHash === content.hash) return; // touch/自写
+              if (coordinator.isDirty() || coordinator.getStatus().kind === "saving") {
+                coordinator.markExternalConflict();
+                setMissingPath(null);
+                setConflictPath(path);
+                return;
+              }
+              // 干净文档：自动采纳磁盘内容，不显示可丢数据的“重新载入”横幅。
+              coordinator.resolveConflict(content.text, content.hash);
+              setEditorText(content.text);
+              setConflictPath(null);
+              setMissingPath(null);
+            } catch (err: unknown) {
+              if (
+                err &&
+                typeof err === "object" &&
+                "code" in err &&
+                (err as { code?: string }).code === "DOC_NOT_FOUND"
+              ) {
+                markMissing(path, coordinator);
+              } else {
+                setToast(errorText(err));
+              }
+            }
+          })();
+          return;
         }
+        refreshDocs();
+        if (change === "deleted" && selectedRef.current === relPath) {
+          const coordinator = coordinatorRef.current;
+          if (coordinator) markMissing(relPath, coordinator);
+        }
+      }),
+    );
+    track(
+      listen("docs.changed", () => {
+        refreshIndex();
+        refreshDocs();
       }),
     );
     listCommands(buildCommandContext(null, false))
@@ -137,14 +226,16 @@ export default function App() {
       })
       .catch(() => undefined);
     return () => {
-      for (const u of unlisteners) void u.then((f) => f());
+      for (const u of unlisteners) void u.then((f) => f()).catch(() => undefined);
     };
   }, []);
 
   const openVault = useCallback(async () => {
+    if (navLockRef.current !== "idle") return;
     try {
       const picked = await open({ directory: true });
       if (typeof picked !== "string") return;
+      setNav("opening");
       const canProceed = await flushBeforeNavigate(
         coordinatorRef.current,
         "confirm",
@@ -153,6 +244,7 @@ export default function App() {
       if (!canProceed) return;
       const value = await executeCommand("app.openVault", { path: picked });
       const info = value as VaultInfo;
+      epochRef.current += 1;
       coordinatorRef.current?.dispose();
       coordinatorRef.current = null;
       setVault(info);
@@ -160,13 +252,18 @@ export default function App() {
       setEditorText("");
       setDocStatus(null);
       setConflictPath(null);
-      setExternalChange(null);
+      setMissingPath(null);
+      recentRef.current = [];
       setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
       void indexStatus().then(setIndexInfo).catch(() => undefined);
       void indexErrors().then(setParseErrors).catch(() => undefined);
     } catch (e: unknown) {
-      // 失败保留当前 vault
+      // 失败保留当前 vault；把失败尝试写过的进度状态回查成旧 vault 真相。
       setToast(errorText(e));
+      void indexStatus().then(setIndexInfo).catch(() => undefined);
+      void indexErrors().then(setParseErrors).catch(() => undefined);
+    } finally {
+      if (navLockRef.current !== "idle") setNav("idle");
     }
   }, [confirmDiscard]);
 
@@ -179,6 +276,10 @@ export default function App() {
         onStatus: (s) => {
           setDocStatus(s);
           if (s.kind === "conflict") setConflictPath(relPath);
+          if (s.kind === "saved") {
+            void indexStatus().then(setIndexInfo).catch(() => undefined);
+            void indexErrors().then(setParseErrors).catch(() => undefined);
+          }
         },
       });
       coordinatorRef.current = coordinator;
@@ -188,13 +289,16 @@ export default function App() {
       setEditorFocus(focus);
       setDocStatus(coordinator.getStatus());
       setConflictPath(null);
-      setExternalChange(null);
+      setMissingPath(null);
     },
     [],
   );
 
   const selectDoc = useCallback(
-    async (relPath: string) => {
+    async (relPath: string, focus = false) => {
+      if (navLockRef.current === "opening") return;
+      const seq = ++navSeqRef.current;
+      setNav("selecting");
       try {
         // 切换前冲刷未保存内容；失败/冲突则中止切换，不提供丢弃选项
         const canProceed = await flushBeforeNavigate(
@@ -202,31 +306,53 @@ export default function App() {
           "never",
           confirmDiscard,
         );
+        if (seq !== navSeqRef.current) return;
         if (!canProceed) {
           setToast("有未保存的更改，请先处理冲突或重试保存");
           return;
         }
+        const meta = vault?.docs.find((d) => d.rel_path === relPath);
+        if (meta && meta.size > 10 * 1024 * 1024) {
+          setToast(`大文件 ${(meta.size / 1024 / 1024).toFixed(1)} MB，打开可能较慢`);
+        }
         const content = await readDoc(relPath);
-        attachDoc(relPath, content.text, content.hash);
+        if (seq !== navSeqRef.current) return;
+        attachDoc(relPath, content.text, content.hash, focus);
       } catch (e: unknown) {
         setToast(errorText(e));
+      } finally {
+        if (seq === navSeqRef.current) setNav("idle");
       }
     },
-    [attachDoc, confirmDiscard],
+    [attachDoc, confirmDiscard, vault],
   );
+
+  const closeDoc = useCallback(() => {
+    coordinatorRef.current?.dispose();
+    coordinatorRef.current = null;
+    setSelected(null);
+    setEditorText("");
+    setDocStatus(null);
+    setConflictPath(null);
+    setMissingPath(null);
+  }, []);
 
   const createDoc = useCallback(async () => {
     if (!vault) {
       setToast("先打开一个文件夹");
       return;
     }
-    const canProceed = await flushBeforeNavigate(
-      coordinatorRef.current,
-      "confirm",
-      confirmDiscard,
-    );
-    if (!canProceed) return;
+    if (navLockRef.current === "opening") return;
+    const seq = ++navSeqRef.current;
+    setNav("selecting");
     try {
+      const canProceed = await flushBeforeNavigate(
+        coordinatorRef.current,
+        "confirm",
+        confirmDiscard,
+      );
+      if (seq !== navSeqRef.current) return;
+      if (!canProceed) return;
       const folder = selected ? (selected.split("/").slice(0, -1).join("/") || "") : "";
       type CreateResult = { rel_path: string; hash: string; mtime_ms: number };
       let created: CreateResult | null = null;
@@ -249,6 +375,7 @@ export default function App() {
         setToast("同名文档过多，请手动重命名");
         return;
       }
+      if (seq !== navSeqRef.current) return;
       const title = created.rel_path.split("/").pop()!.replace(/\.md$/, "");
       const meta: DocMeta = {
         rel_path: created.rel_path,
@@ -264,35 +391,69 @@ export default function App() {
       setToast(`已创建 ${created.rel_path}`);
     } catch (e: unknown) {
       setToast(errorText(e));
+    } finally {
+      if (seq === navSeqRef.current) setNav("idle");
     }
   }, [vault, selected, attachDoc, confirmDiscard]);
 
   const reloadFromDisk = useCallback(
-    async (force = false) => {
-      if (!selected) return;
-      if (!force) {
-        const canProceed = await flushBeforeNavigate(
-          coordinatorRef.current,
-          "confirm",
-          confirmDiscard,
-        );
-        if (!canProceed) return;
-      }
+    async (cause: "userCommand" | "conflictChoice" = "userCommand") => {
+      const path = selectedRef.current;
+      if (!path) return;
+      if (navLockRef.current === "opening") return;
+      const coordinator = coordinatorRef.current;
+      const seq = ++navSeqRef.current;
+      setNav("reloading");
       try {
+        if (cause === "userCommand") {
+          const canProceed = await flushBeforeNavigate(
+            coordinatorRef.current,
+            "confirm",
+            confirmDiscard,
+          );
+          if (seq !== navSeqRef.current) return;
+          if (!canProceed) return;
+        }
         const content = (await executeCommand(
           "doc.reload",
-          { path: selected },
-          buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false),
+          { path },
+          buildCommandContext(path, coordinatorRef.current?.isDirty() ?? false),
         )) as DocContent;
-        coordinatorRef.current?.resolveConflict(content.text, content.hash);
-        setEditorText(content.text);
+        if (
+          seq !== navSeqRef.current ||
+          selectedRef.current !== path ||
+          coordinatorRef.current !== coordinator
+        ) {
+          return;
+        }
+        if (missingPath === path) {
+          attachDoc(path, content.text, content.hash, true);
+        } else {
+          coordinator?.resolveConflict(content.text, content.hash);
+          setEditorText(content.text);
+        }
         setConflictPath(null);
+        setMissingPath(null);
         setToast("已重新载入");
       } catch (e: unknown) {
-        setToast(errorText(e));
+        if (
+          e &&
+          typeof e === "object" &&
+          "code" in e &&
+          (e as { code?: string }).code === "DOC_NOT_FOUND"
+        ) {
+          coordinator?.dispose();
+          setConflictPath(null);
+          setMissingPath(path);
+          setToast("文件已被删除或移动");
+        } else {
+          setToast(errorText(e));
+        }
+      } finally {
+        if (seq === navSeqRef.current) setNav("idle");
       }
     },
-    [selected, confirmDiscard],
+    [confirmDiscard, missingPath, attachDoc],
   );
 
   const overwrite = useCallback(async () => {
@@ -363,10 +524,12 @@ export default function App() {
   }, [selected, vault, attachDoc]);
 
   const handleEditorChange = useCallback((text: string, composing: boolean) => {
+    if (navLockRef.current !== "idle") return;
     coordinatorRef.current?.noteChange(text, composing);
   }, []);
 
   const handleEditorBlur = useCallback(() => {
+    if (navLockRef.current !== "idle") return;
     void coordinatorRef.current?.requestSave();
   }, []);
 
@@ -379,6 +542,7 @@ export default function App() {
     } catch (e: unknown) {
       setToast(errorText(e));
     }
+    setQuickOpenOpen(false);
     setPaletteOpen(true);
   }, [selected]);
 
@@ -390,7 +554,16 @@ export default function App() {
         setToast("先打开一个文件夹");
         return;
       }
-      setQuickOpenOpen(true);
+      try {
+        const context = buildCommandContext(
+          selected,
+          coordinatorRef.current?.isDirty() ?? false,
+        );
+        await executeCommand("doc.openQuickly", { query: null }, context);
+        setQuickOpenOpen(true);
+      } catch (e: unknown) {
+        setToast(errorText(e));
+      }
       return;
     }
     if (id === "doc.create") return void createDoc();
@@ -403,7 +576,7 @@ export default function App() {
       }
       return;
     }
-    if (id === "doc.reload" && selected) return void reloadFromDisk(false);
+    if (id === "doc.reload" && selected) return void reloadFromDisk("userCommand");
     try {
       const context = buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false);
       const value = await executeCommand(id, null, context);
@@ -413,7 +586,15 @@ export default function App() {
     }
   };
 
+  const shortcutsPaused =
+    navLock !== "idle" ||
+    missingPath !== null ||
+    conflictPath !== null ||
+    paletteOpen ||
+    quickOpenOpen;
+
   useEffect(() => {
+    if (shortcutsPaused) return;
     return bindShortcuts([
       { key: "k", meta: true, handler: () => void openPalette() },
       { key: "p", meta: true, handler: () => void runCommand("doc.openQuickly") },
@@ -427,7 +608,27 @@ export default function App() {
         },
       },
     ]);
-  }, [openVault, createDoc, openPalette]);
+  }, [openVault, createDoc, openPalette, shortcutsPaused, vault]);
+
+  useEffect(() => {
+    if (navLock !== "idle" || missingPath || conflictPath) {
+      setPaletteOpen(false);
+      setQuickOpenOpen(false);
+    }
+  }, [navLock, missingPath, conflictPath]);
+
+  useEffect(() => {
+    const epoch = epochRef.current;
+    const context = buildCommandContext(
+      missingPath ? null : selected,
+      coordinatorRef.current?.isDirty() ?? false,
+    );
+    listCommands(context)
+      .then((next) => {
+        if (epochRef.current === epoch) setCommands(next);
+      })
+      .catch(() => undefined);
+  }, [vault?.root, selected, missingPath, docStatus?.kind, docStatus?.baselineHash]);
 
   // 关闭前冲刷
   useEffect(() => {
@@ -507,43 +708,57 @@ export default function App() {
               <div className={styles.docHeader}>
                 <span className={styles.docPath}>{selected}</span>
                 <span className={styles.docBadge}>
-                  {docStatus?.kind === "conflict"
-                    ? "冲突"
-                    : selectedReadOnly
-                      ? "只读（文件名非法）"
-                      : docStatus?.kind === "saving"
-                        ? "保存中"
-                        : docStatus?.kind === "error"
-                          ? "保存失败"
-                          : docStatus?.kind === "dirty"
-                            ? "未保存"
-                            : docStatus?.savedAt
-                              ? `已保存 ${docStatus.savedAt}`
-                              : ""}
+                  {navLock === "opening"
+                    ? "正在打开…"
+                    : missingPath
+                      ? "文件已删除或移动"
+                      : docStatus?.kind === "conflict"
+                        ? "冲突"
+                        : selectedReadOnly
+                          ? "只读（文件名非法）"
+                          : docStatus?.kind === "saving"
+                            ? "保存中"
+                            : docStatus?.kind === "error"
+                              ? "保存失败"
+                              : docStatus?.kind === "dirty"
+                                ? "未保存"
+                                : docStatus?.savedAt
+                                  ? `已保存 ${docStatus.savedAt}`
+                                  : docStatus
+                                    ? "已保存"
+                                    : ""}
                 </span>
               </div>
-              {externalChange && (
+              {missingPath && (
                 <div className={styles.externalBar} role="status">
-                  <span>「{externalChange}」已在外部修改</span>
+                  <span>「{missingPath}」已在外部删除或移动，缓冲仅为本机副本</span>
                   <button
                     type="button"
-                    onClick={() => {
-                      setExternalChange(null);
-                      void reloadFromDisk(true);
-                    }}
+                    onClick={() => void reloadFromDisk("conflictChoice")}
                   >
                     重新载入
                   </button>
-                  <button type="button" onClick={() => setExternalChange(null)}>
-                    忽略
+                  <button type="button" onClick={() => void saveAsCopy()}>
+                    另存副本
                   </button>
+                  <button type="button" onClick={closeDoc}>
+                    关闭文档
+                  </button>
+                </div>
+              )}
+              {navLock === "opening" && (
+                <div className={styles.externalBar} role="status">
+                  正在打开文件夹并建立索引…
                 </div>
               )}
               <DocEditor
                 key={selected}
                 text={editorText}
                 readOnly={
-                  docStatus?.kind === "conflict" || selectedReadOnly
+                  docStatus?.kind === "conflict" ||
+                  selectedReadOnly ||
+                  missingPath !== null ||
+                  navLock !== "idle"
                 }
                 autoFocus={editorFocus}
                 onChange={handleEditorChange}
@@ -594,7 +809,7 @@ export default function App() {
           recent={recentRef.current}
           onPick={(rel) => {
             setQuickOpenOpen(false);
-            void selectDoc(rel);
+            void selectDoc(rel, true);
           }}
           onClose={() => setQuickOpenOpen(false)}
         />
@@ -603,7 +818,7 @@ export default function App() {
       {conflictPath && (
         <ConflictDialog
           relPath={conflictPath}
-          onReload={() => void reloadFromDisk(true)}
+          onReload={() => void reloadFromDisk("conflictChoice")}
           onOverwrite={() => void overwrite()}
           onSaveAs={() => void saveAsCopy()}
         />

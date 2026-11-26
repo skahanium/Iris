@@ -1,6 +1,6 @@
 # S3 · 监听与索引
 
-> 所属：M0 · 依赖：S2 · 规模：2–3 天 · 状态：已完成（2026-11-25，DoD 全过；外部修改提示与树刷新留人工目检）
+> 所属：M0 · 依赖：S2 · 规模：2–3 天 · 状态：修复完成（2026-11-26；自动验证通过，外部修改提示与树刷新待人工目检）
 >
 > 契约依据：[spec §2.1 / §2.3 / I1–I2](../spec.md)、[architecture §2](../architecture.md)
 
@@ -86,7 +86,7 @@ CREATE INDEX idx_blocks_doc ON blocks(doc_id, heading_index, ordinal);
 3. 深度优先遍历，产出块：
    - heading、paragraph、code、table、html、footnote_definition
    - 引用：每个引用段落一块（`quote_paragraph`），多段引用产生多块
-   - 列表：每个 `list_item` 一个块；嵌套列表项各自成块；不重复产出子段落
+   - 列表：列表项按内容段成块；父项被嵌套列表分隔时，嵌套列表前后各成一段；嵌套列表项各自成块；不重复产出子段落
    - 公式：段落整体为 `$$…$$` 时记 `math`（M0 子集；行内公式仍属 paragraph）
    - 跳过 thematic_break
 4. 偏移换算：
@@ -98,7 +98,7 @@ CREATE INDEX idx_blocks_doc ON blocks(doc_id, heading_index, ordinal);
 不变量：
 
 - 所有区间满足 `start <= end`；
-- 区间不重叠（列表项整体覆盖）；
+- 区间不重叠（列表项分段覆盖；嵌套列表项独立成块）；
 - `text` 与原文切片一致（`source[start_byte..end_byte]`）。
 
 ### 4.3 索引器
@@ -129,8 +129,9 @@ CREATE INDEX idx_blocks_doc ON blocks(doc_id, heading_index, ordinal);
 事件：
 
 - `index.progress { done, total }`
-- `index.ready { docs, blocks }`
-- `index.error { relPath, message }`
+- `index.ready { docs, blocks }`（首建 / 重建 / 全量对账完成）
+- `docs.changed`（目录移动/删除、need_rescan；订阅者回查 `doc_list`）
+- `index.error { relPath, message }`（relPath 可为空表示索引降级/全局失败）
 - `doc.changed { relPath, change }`（modified / created / deleted）
 
 界面：

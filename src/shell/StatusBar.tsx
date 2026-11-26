@@ -34,7 +34,9 @@ export function StatusBar({
     ? "—"
     : index.state === "indexing"
       ? `索引中 ${index.done}/${index.total}`
-      : "就绪";
+      : index.state === "unavailable"
+        ? "索引不可用"
+        : "就绪";
 
   return (
     <footer className={styles.bar}>

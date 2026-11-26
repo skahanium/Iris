@@ -14,6 +14,24 @@ pub fn normalize_nfc(s: &str) -> String {
     s.nfc().collect()
 }
 
+/// 把 OS 路径（相对 vault）转成 `/` 分隔的 vault 相对路径。
+/// Windows 的 `\` 归一为 `/`；Unix 上字面反斜杠保留在文件名内。
+pub fn rel_path_string(path: &std::path::Path) -> Option<String> {
+    let mut parts = Vec::new();
+    for comp in path.components() {
+        match comp {
+            std::path::Component::Normal(name) => parts.push(name.to_str()?.to_string()),
+            std::path::Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
+}
+
 /// 只收小写扩展名 `.md`（`.markdown` 与 `.MD` 留到后续）。
 pub fn is_md(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
@@ -51,19 +69,18 @@ fn is_windows_reserved(component: &str) -> bool {
     )
 }
 
-/// 安全子集：拒绝绝对路径、`..` 逃逸、反斜杠与控制字符。
-fn check_path_safety(rel: &str) -> Result<(), CoreError> {
-    if rel.is_empty() {
+/// 读取/索引既有路径的词法安全：只阻挡真正会逃逸或破坏 PathBuf 拼接的输入。
+///
+/// Unix 上反斜杠、冒号、控制字符都是合法文件名字符；Windows 上它们是分隔符/
+/// 盘符/非法字符，必须拒绝。写入仍走更严格的 `validate_rel_path`。
+fn check_io_safety(rel: &str) -> Result<(), CoreError> {
+    if rel.is_empty() || rel.contains('\0') {
         return Err(CoreError::InvalidPath);
     }
-    if rel.starts_with('/') || rel.starts_with('\\') {
+    if rel.starts_with('/') || (cfg!(windows) && rel.starts_with('\\')) {
         return Err(CoreError::InvalidPath);
     }
-    if rel.len() >= 2 && rel.as_bytes()[1] == b':' {
-        // 盘符形式（C:...）
-        return Err(CoreError::InvalidPath);
-    }
-    if rel.contains('\\') || rel.contains('\0') {
+    if cfg!(windows) && (rel.contains('\\') || rel.contains(':')) {
         return Err(CoreError::InvalidPath);
     }
     for comp in rel.split('/') {
@@ -76,11 +93,11 @@ fn check_path_safety(rel: &str) -> Result<(), CoreError> {
 
 /// 严格校验 vault 相对路径（创建、重命名、导入扫描用）。
 pub fn validate_rel_path(rel: &str) -> Result<(), CoreError> {
-    check_path_safety(rel)?;
+    check_io_safety(rel)?;
     for comp in rel.split('/') {
         if comp
             .chars()
-            .any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') || c.is_control())
+            .any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\\') || c.is_control())
         {
             return Err(CoreError::InvalidPath);
         }
@@ -91,14 +108,43 @@ pub fn validate_rel_path(rel: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// 读取既有文件：安全校验 + 拼接，不因命名瑕疵拒绝（瑕疵由扫描警告报告）。
+/// 读取既有文件：宽松词法校验 + 拼接，不因命名瑕疵拒绝（瑕疵由扫描警告报告）。
 pub fn resolve_rel(root: &str, rel: &str) -> Result<PathBuf, CoreError> {
-    check_path_safety(rel)?;
+    check_io_safety(rel)?;
     let mut p = PathBuf::from(root);
     for comp in rel.split('/') {
         p.push(comp);
     }
     Ok(p)
+}
+
+/// 读取/索引既有文件的统一入口。
+///
+/// 返回 `Ok(None)` 表示文件不存在；`Err(InvalidPath)` 表示路径逃逸、
+/// 中间/最终组件是符号链接或目标不是普通文件。URL 语义见 spec §2.9：
+/// 不跟随符号链接，读取也不得越出 vault。
+pub fn resolve_read_target(root: &str, rel: &str) -> Result<Option<PathBuf>, CoreError> {
+    check_io_safety(rel)?;
+    let root_canon = canonical_root(root)?;
+    let mut current = PathBuf::from(root);
+    for comp in rel.split('/') {
+        current.push(comp);
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err(CoreError::InvalidPath),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(map_lookup_error(e)),
+        }
+    }
+    let meta = std::fs::symlink_metadata(&current).map_err(map_lookup_error)?;
+    if !meta.is_file() {
+        return Err(CoreError::InvalidPath);
+    }
+    let real = current.canonicalize().map_err(map_lookup_error)?;
+    if !real.starts_with(&root_canon) {
+        return Err(CoreError::InvalidPath);
+    }
+    Ok(Some(real))
 }
 
 fn canonical_root(root: &str) -> Result<PathBuf, CoreError> {
@@ -121,6 +167,7 @@ fn map_lookup_error(e: std::io::Error) -> CoreError {
 
 /// 写入用的目录解析：目录必须真实存在，且 canonicalize 后仍在 vault 内。
 pub fn resolve_dir_in_root(root: &str, rel: &str) -> Result<PathBuf, CoreError> {
+    validate_rel_path(rel)?;
     let dir = resolve_rel(root, rel)?;
     let root_canon = canonical_root(root)?;
     let dir_canon = dir.canonicalize().map_err(map_lookup_error)?;
@@ -133,6 +180,7 @@ pub fn resolve_dir_in_root(root: &str, rel: &str) -> Result<PathBuf, CoreError> 
 /// 写入目标解析：父目录 canonicalize 后必须位于 vault 内；目标本身不得是符号链接。
 /// 与 `read_doc` 的 canonicalize + starts_with 防线对齐，避免写路径绕过路径边界。
 pub fn resolve_write_target(root: &str, rel: &str) -> Result<PathBuf, CoreError> {
+    validate_rel_path(rel)?;
     let target = resolve_rel(root, rel)?;
     let root_canon = canonical_root(root)?;
     let parent = target.parent().ok_or(CoreError::InvalidPath)?;
