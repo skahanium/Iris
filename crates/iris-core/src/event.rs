@@ -1,0 +1,116 @@
+//! 内核事件与写入记录。
+//!
+//! 事件 = 失效信号（architecture S3）：不保证顺序、不重放、不携带完整数据；
+//! 订阅者回查。外壳把 `KernelEvent` 桥接到 Tauri 事件。
+
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum KernelEvent {
+    IndexProgress {
+        done: usize,
+        total: usize,
+    },
+    IndexReady {
+        docs: usize,
+        blocks: usize,
+    },
+    IndexError {
+        rel_path: String,
+        message: String,
+    },
+    DocChanged {
+        rel_path: String,
+        change: ChangeKind,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeKind {
+    Created,
+    Modified,
+    Deleted,
+}
+
+/// 事件汇：由外壳注入（Tauri emit）或测试收集。
+pub type EventSink = Arc<dyn Fn(KernelEvent) + Send + Sync>;
+
+pub fn null_sink() -> EventSink {
+    Arc::new(|_| {})
+}
+
+/// 自写过滤记录：`rel_path → hash`（写入成功后登记）。
+/// watcher 事件到达时 hash 相同 → 自写，丢弃；不同 → 外部修改，照常处理。
+#[derive(Default)]
+pub struct SelfWriteLog {
+    map: RwLock<HashMap<String, String>>,
+}
+
+impl SelfWriteLog {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    pub fn note(&self, rel_path: &str, hash: &str) {
+        if let Ok(mut map) = self.map.write() {
+            map.insert(rel_path.to_string(), hash.to_string());
+        }
+    }
+
+    /// 若记录的 hash 与当前一致则消费记录并返回 true（自写）。
+    pub fn consume_if_match(&self, rel_path: &str, current_hash: &str) -> bool {
+        if let Ok(mut map) = self.map.write() {
+            match map.get(rel_path) {
+                Some(h) if h == current_hash => {
+                    map.remove(rel_path);
+                    true
+                }
+                Some(_) => {
+                    // 外部又改了：记录过期，丢弃记录
+                    map.remove(rel_path);
+                    false
+                }
+                None => false,
+            }
+        } else {
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ChangeKind, KernelEvent, SelfWriteLog};
+
+    #[test]
+    fn self_write_log_matches_and_consumes() {
+        let log = SelfWriteLog::new();
+        log.note("a.md", "h1");
+        assert!(log.consume_if_match("a.md", "h1"));
+        // 记录已消费
+        assert!(!log.consume_if_match("a.md", "h1"));
+    }
+
+    #[test]
+    fn self_write_log_external_change_not_dropped() {
+        let log = SelfWriteLog::new();
+        log.note("a.md", "h1");
+        assert!(!log.consume_if_match("a.md", "h2"));
+    }
+
+    #[test]
+    fn kernel_event_serde_shape() {
+        let ev = KernelEvent::DocChanged {
+            rel_path: "a.md".into(),
+            change: ChangeKind::Created,
+        };
+        let json = serde_json::to_value(&ev).unwrap();
+        assert_eq!(json["type"], "doc_changed");
+        assert_eq!(json["change"], "created");
+    }
+}

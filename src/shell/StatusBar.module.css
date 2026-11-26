@@ -1,0 +1,54 @@
+.bar {
+  height: var(--statusbar-h);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-3);
+  border-top: 1px solid var(--hairline);
+  background: var(--shell);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  position: relative;
+}
+
+.errorButton {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.errorButton[aria-expanded="true"] {
+  color: var(--accent);
+}
+
+.errorList {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  list-style: none;
+  background: var(--paper);
+  border-top: 1px solid var(--hairline);
+  max-height: 160px;
+  overflow: auto;
+  z-index: 90;
+}
+
+.errorList li {
+  display: flex;
+  gap: var(--sp-3);
+  padding: 2px 0;
+}
+
+.errorPath {
+  font-family: var(--font-mono);
+  color: var(--accent);
+}

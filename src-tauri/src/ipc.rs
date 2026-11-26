@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use iris_core::commands;
 use iris_core::error::CoreError;
+use iris_core::index::IndexStatus;
 use iris_core::session::Session;
 use iris_core::vault::DocContent;
 use serde::{Deserialize, Serialize};
@@ -147,6 +148,61 @@ pub async fn doc_read(
         .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：索引状态（S3）。
+#[tauri::command]
+pub fn index_status(state: tauri::State<'_, AppState>) -> Result<IndexStatus, IpcError> {
+    let session = state.session.lock().map_err(|_| lock_error())?;
+    Ok(session.index_status()?)
+}
+
+/// 只读接口：文档清单（查询 = 真相；树刷新与 S4 ⌘P 数据源）。
+#[tauri::command]
+pub fn doc_list(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<iris_core::vault::DocMeta>, IpcError> {
+    let session = state.session.lock().map_err(|_| lock_error())?;
+    Ok(session.doc_list()?)
+}
+
+/// 只读接口：解析错误清单（状态栏可展开列表）。
+#[tauri::command]
+pub fn index_errors(state: tauri::State<'_, AppState>) -> Result<Vec<serde_json::Value>, IpcError> {
+    let session = state.session.lock().map_err(|_| lock_error())?;
+    Ok(session
+        .parse_errors()?
+        .into_iter()
+        .map(|(path, message)| serde_json::json!({ "path": path, "message": message }))
+        .collect())
+}
+
+/// 内核事件 → Tauri 事件（事件 = 失效信号，载荷最小化）。
+pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
+    use iris_core::event::KernelEvent;
+    use tauri::Emitter;
+    let mut session = state.session.lock().unwrap_or_else(|e| e.into_inner());
+    session.attach_sink(std::sync::Arc::new(move |ev: KernelEvent| {
+        let (name, payload) = match &ev {
+            KernelEvent::IndexProgress { done, total } => (
+                "index.progress",
+                serde_json::json!({ "done": done, "total": total }),
+            ),
+            KernelEvent::IndexReady { docs, blocks } => (
+                "index.ready",
+                serde_json::json!({ "docs": docs, "blocks": blocks }),
+            ),
+            KernelEvent::IndexError { rel_path, message } => (
+                "index.error",
+                serde_json::json!({ "relPath": rel_path, "message": message }),
+            ),
+            KernelEvent::DocChanged { rel_path, change } => (
+                "doc.changed",
+                serde_json::json!({ "relPath": rel_path, "change": change }),
+            ),
+        };
+        let _ = app_handle.emit(name, payload);
+    }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -256,7 +312,7 @@ mod tests {
     #[test]
     fn command_list_returns_registry() {
         let list = super::command_list(None).unwrap();
-        assert_eq!(list.len(), 6);
+        assert_eq!(list.len(), 7);
     }
 
     /// ts-rs 导出 IPC 类型到前端绑定目录。

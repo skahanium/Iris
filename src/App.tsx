@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import { CommandPalette } from "./shell/CommandPalette";
+import { StatusBar } from "./shell/StatusBar";
 import { FileTree } from "./shell/FileTree";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
@@ -14,7 +16,15 @@ import {
 import { bindShortcuts } from "./shell/keymap";
 import { flushBeforeNavigate } from "./shell/navigation";
 import { invalidNamePaths } from "./shell/readonly";
-import { executeCommand, listCommands, readDoc } from "./ipc/commands";
+import {
+  docList,
+  executeCommand,
+  indexErrors,
+  indexStatus,
+  listCommands,
+  readDoc,
+} from "./ipc/commands";
+import type { IndexStatus } from "./ipc/bindings/IndexStatus";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
 import type { DocContent } from "./ipc/bindings/DocContent";
 import type { DocMeta } from "./ipc/bindings/DocMeta";
@@ -33,8 +43,13 @@ export default function App() {
   const [editorFocus, setEditorFocus] = useState(false);
   const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
   const [conflictPath, setConflictPath] = useState<string | null>(null);
+  const [indexInfo, setIndexInfo] = useState<IndexStatus | null>(null);
+  const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
+  const [externalChange, setExternalChange] = useState<string | null>(null);
 
   const coordinatorRef = useRef<SaveCoordinator | null>(null);
+  const selectedRef = useRef<string | null>(null);
+  selectedRef.current = selected;
   const closingRef = useRef(false);
 
   const readOnlyPaths = useMemo(
@@ -54,6 +69,45 @@ export default function App() {
   );
 
   useEffect(() => {
+    const unlisteners: Array<Promise<() => void>> = [];
+    unlisteners.push(
+      listen<{ done: number; total: number }>("index.progress", (e) => {
+        setIndexInfo((prev) => ({
+          state: "indexing",
+          done: e.payload.done,
+          total: e.payload.total,
+          docs: prev?.docs ?? 0,
+          blocks: prev?.blocks ?? 0,
+          parse_errors: prev?.parse_errors ?? 0,
+        }));
+      }),
+    );
+    unlisteners.push(
+      listen<{ docs: number; blocks: number }>("index.ready", () => {
+        // 事件 = 失效信号；状态与清单回查（查询 = 真相）
+        void indexStatus().then(setIndexInfo).catch(() => undefined);
+        void indexErrors().then(setParseErrors).catch(() => undefined);
+      }),
+    );
+    unlisteners.push(
+      listen("index.error", () => {
+        void indexErrors().then(setParseErrors).catch(() => undefined);
+        void indexStatus().then(setIndexInfo).catch(() => undefined);
+      }),
+    );
+    unlisteners.push(
+      listen<{ relPath: string; change: string }>("doc.changed", (e) => {
+        const { relPath, change } = e.payload;
+        if (change === "modified") {
+          if (selectedRef.current === relPath) setExternalChange(relPath);
+        } else {
+          // created / deleted：树刷新（重查清单）
+          void docList()
+            .then((docs) => setVault((v) => (v ? { ...v, docs } : v)))
+            .catch(() => undefined);
+        }
+      }),
+    );
     listCommands()
       .then(setCommands)
       .catch((e: unknown) => setToast(errorText(e)));
@@ -63,6 +117,9 @@ export default function App() {
         if (info?.version) setVersion(info.version);
       })
       .catch(() => undefined);
+    return () => {
+      for (const u of unlisteners) void u.then((f) => f());
+    };
   }, []);
 
   const openVault = useCallback(async () => {
@@ -84,7 +141,10 @@ export default function App() {
       setEditorText("");
       setDocStatus(null);
       setConflictPath(null);
+      setExternalChange(null);
       setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
+      void indexStatus().then(setIndexInfo).catch(() => undefined);
+      void indexErrors().then(setParseErrors).catch(() => undefined);
     } catch (e: unknown) {
       // 失败保留当前 vault
       setToast(errorText(e));
@@ -114,6 +174,7 @@ export default function App() {
       setEditorFocus(focus);
       setDocStatus(coordinator.getStatus());
       setConflictPath(null);
+      setExternalChange(null);
     },
     [],
   );
@@ -424,6 +485,23 @@ export default function App() {
                               : ""}
                 </span>
               </div>
+              {externalChange && (
+                <div className={styles.externalBar} role="status">
+                  <span>「{externalChange}」已在外部修改</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExternalChange(null);
+                      void reloadFromDisk(true);
+                    }}
+                  >
+                    重新载入
+                  </button>
+                  <button type="button" onClick={() => setExternalChange(null)}>
+                    忽略
+                  </button>
+                </div>
+              )}
               <DocEditor
                 key={selected}
                 text={editorText}
@@ -454,13 +532,15 @@ export default function App() {
         )}
       </div>
 
-      <footer className={styles.statusbar}>
-        <span>Iris {version}</span>
-        <span>
-          {vault ? `${vault.name} · ${vault.docs.length} 篇` : "未打开 vault"}
-        </span>
-        <span>{commands.length} 条命令</span>
-      </footer>
+      <StatusBar
+        version={version}
+        vaultName={vault?.name ?? null}
+        docCount={vault?.docs.length ?? 0}
+        blockCount={indexInfo?.blocks ?? 0}
+        index={indexInfo}
+        parseErrors={parseErrors}
+        commandCount={commands.length}
+      />
 
       {paletteOpen && (
         <CommandPalette

@@ -1,0 +1,136 @@
+{
+  "blocks": [
+    {
+      "heading_index": 1,
+      "ordinal": 1,
+      "kind": "heading",
+      "level": 1,
+      "start_byte": 0,
+      "end_byte": 11,
+      "start_utf16": 0,
+      "end_utf16": 5,
+      "text": "# 块语料"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 2,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 13,
+      "end_byte": 27,
+      "start_utf16": 7,
+      "end_utf16": 13,
+      "text": "- 列表项一"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 3,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 30,
+      "end_byte": 41,
+      "start_utf16": 16,
+      "end_utf16": 21,
+      "text": "- 嵌套甲"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 4,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 44,
+      "end_byte": 55,
+      "start_utf16": 24,
+      "end_utf16": 29,
+      "text": "- 嵌套乙"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 5,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 56,
+      "end_byte": 70,
+      "start_utf16": 30,
+      "end_utf16": 36,
+      "text": "- 列表项二"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 6,
+      "kind": "quote_paragraph",
+      "level": null,
+      "start_byte": 74,
+      "end_byte": 92,
+      "start_utf16": 40,
+      "end_utf16": 46,
+      "text": "引用第一段。"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 7,
+      "kind": "quote_paragraph",
+      "level": null,
+      "start_byte": 97,
+      "end_byte": 115,
+      "start_utf16": 51,
+      "end_utf16": 57,
+      "text": "引用第二段。"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 8,
+      "kind": "code",
+      "level": null,
+      "start_byte": 117,
+      "end_byte": 139,
+      "start_utf16": 59,
+      "end_utf16": 81,
+      "text": "```rs\nfn main() {}\n```"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 9,
+      "kind": "table",
+      "level": null,
+      "start_byte": 141,
+      "end_byte": 170,
+      "start_utf16": 83,
+      "end_utf16": 112,
+      "text": "| a | b |\n| - | - |\n| 1 | 2 |"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 10,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 172,
+      "end_byte": 194,
+      "start_utf16": 114,
+      "end_utf16": 124,
+      "text": "正文带脚注[^1]。"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 11,
+      "kind": "math",
+      "level": null,
+      "start_byte": 196,
+      "end_byte": 210,
+      "start_utf16": 126,
+      "end_utf16": 140,
+      "text": "$$\nE = mc^2\n$$"
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 12,
+      "kind": "footnote",
+      "level": null,
+      "start_byte": 212,
+      "end_byte": 233,
+      "start_utf16": 142,
+      "end_utf16": 153,
+      "text": "[^1]: 注释内容。"
+    }
+  ]
+}

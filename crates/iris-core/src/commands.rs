@@ -102,6 +102,14 @@ pub fn registry() -> Vec<CommandDescriptor> {
             shortcut: Some("Cmd+S".into()),
         },
         CommandDescriptor {
+            id: "index.rebuild".into(),
+            title: "重建索引".into(),
+            description: "全量重建索引".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M0".into(),
+            shortcut: None,
+        },
+        CommandDescriptor {
             id: "doc.reload".into(),
             title: "重新载入".into(),
             description: "从磁盘重载".into(),
@@ -143,27 +151,23 @@ pub fn execute(session: &mut Session, id: &str, params: Value) -> Result<Value, 
                 .and_then(|v| v.as_str())
                 .ok_or(CoreError::InvalidParams)?;
             let expected = str_param(&params, "expectedHash")?;
-            let root = session.vault()?.root_string();
-            let result = crate::write::write_doc(
-                &root,
-                path,
-                content,
-                Some(expected),
-                &crate::model::Actor::Editor,
-            )?;
+            let result = session.save_doc(path, content, expected, &crate::model::Actor::Editor)?;
             Ok(serde_json::json!({ "hash": result.hash, "mtime_ms": result.mtime_ms }))
         }
         "doc.create" => {
             let folder = str_param(&params, "folder")?;
             let name = str_param(&params, "name")?;
             let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
-            let root = session.vault()?.root_string();
-            let (rel_path, result) = crate::write::create_doc(&root, folder, name, content)?;
+            let (rel_path, result) = session.create_doc(folder, name, content)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
                 "hash": result.hash,
                 "mtime_ms": result.mtime_ms,
             }))
+        }
+        "index.rebuild" => {
+            let status = session.rebuild_index()?;
+            serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))
         }
         "doc.reload" => {
             let path = str_param(&params, "path")?;

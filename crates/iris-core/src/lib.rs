@@ -5,8 +5,12 @@
 
 pub mod commands;
 pub mod error;
+pub mod event;
+pub mod index;
 pub mod model;
+pub mod parser;
 pub mod path;
 pub mod session;
 pub mod vault;
+pub mod watcher;
 pub mod write;

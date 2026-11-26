@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { CommandDescriptor } from "./bindings/CommandDescriptor";
 import type { CommandResult } from "./bindings/CommandResult";
 import type { DocContent } from "./bindings/DocContent";
+import type { DocMeta } from "./bindings/DocMeta";
+import type { IndexStatus } from "./bindings/IndexStatus";
 
 // 唯一 invoke 入口：任何功能不得绕过此处直接 invoke（边界脚本强制）。
 // 只读查询直连；写操作一律走 command_execute（architecture S2）。
@@ -24,4 +26,19 @@ export async function executeCommand(
 /** 只读：读取当前 vault 中的文档（S1）。 */
 export async function readDoc(relPath: string): Promise<DocContent> {
   return invoke<DocContent>("doc_read", { relPath });
+}
+
+/** 只读：索引状态（S3）。 */
+export async function indexStatus(): Promise<IndexStatus> {
+  return invoke<IndexStatus>("index_status");
+}
+
+/** 只读：文档清单（查询 = 真相；树刷新与 ⌘P 数据源）。 */
+export async function docList(): Promise<DocMeta[]> {
+  return invoke<DocMeta[]>("doc_list");
+}
+
+/** 只读：解析错误清单。 */
+export async function indexErrors(): Promise<{ path: string; message: string }[]> {
+  return invoke<{ path: string; message: string }[]>("index_errors");
 }

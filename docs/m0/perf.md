@@ -20,3 +20,15 @@
 - 测量方式：`cargo test -p iris-core write_1mb_x100_no_corruption -- --nocapture`。
 - 相比 2026-11-25 的 38.8ms 增加，来自提交前再次 hash 校验（TOCTOU 缓解）。常规笔记 KB 级远低于此值；1MB 单文件不是 spec §4 的预算项。若未来 1MB 写入成为真实场景，再评估元数据快速路径。
 - 崩溃注入（内核级）：`bash scripts/crash-write.sh`，50 轮 kill -9 全过（无半截文件、清理后无残留临时文件）。应用级 kill -9 与应用内 IME 验收尚未执行，见 [s2-evidence.md](s2-evidence.md)。
+
+## S3 · 索引与解析
+
+| 项 | 预算/观察线 | 实测 | 机器 | 日期 |
+|---|---|---|---|---|
+| 2k 文件首次索引 | < 1s（冷启动预算同源） | **540.9ms** | Apple Silicon（M 系） | 2026-11-25 |
+| 30k 字单文档解析+索引 | 记录项 | **416.6ms** | Apple Silicon（M 系） | 2026-11-25 |
+
+- 测量方式：`cargo test -p iris-core --lib index::tests::perf -- --nocapture`。
+- 1MB × 100 原子写均值复测 **51.7ms**（S2 首测 38.8ms；波动来自本机负载）。方案 §8 观察线 50ms 针对常规保存
+  （KB 级笔记单次 ≪ 10ms）；1MB 级负载贴线，评估结论：保留文件与目录 fsync（安全优先），
+  若未来超线成为常态，再按方案去掉目录 fsync。

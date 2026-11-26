@@ -398,6 +398,15 @@ pub fn read_doc(root: &str, rel_path: &str) -> Result<DocContent, CoreError> {
 
 #[cfg(test)]
 mod tests {
+    fn unique_suffix() -> String {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        format!(
+            "{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        )
+    }
+
     use super::*;
     use std::fs;
     use std::path::PathBuf;
@@ -409,14 +418,7 @@ mod tests {
 
     impl TempVault {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!(
-                "iris-s1-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            ));
+            let root = std::env::temp_dir().join(format!("iris-s1-{}", unique_suffix()));
             fs::create_dir_all(&root).unwrap();
             TempVault { root }
         }

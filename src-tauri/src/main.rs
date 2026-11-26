@@ -14,10 +14,19 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(ipc::AppState::new())
+        .setup(|app| {
+            use tauri::Manager;
+            let state = app.state::<ipc::AppState>();
+            ipc::attach_event_bridge(app.handle().clone(), &state);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             ipc::command_execute,
             ipc::command_list,
-            ipc::doc_read
+            ipc::doc_read,
+            ipc::index_status,
+            ipc::doc_list,
+            ipc::index_errors
         ])
         .run(tauri::generate_context!())
         .expect("error while running Iris");
