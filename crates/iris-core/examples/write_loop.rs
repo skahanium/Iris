@@ -49,7 +49,11 @@ fn main() {
                 Err(e) => {
                     // 首轮文件不存在走 create
                     if hash.is_none() {
-                        match session.create_doc("", rel.trim_end_matches(".md"), &content) {
+                        match session.create_doc(
+                            "",
+                            rel.strip_suffix(".md").unwrap_or(rel),
+                            &content,
+                        ) {
                             Ok((_, r)) => hash = Some(r.hash),
                             Err(e2) => panic!("创建失败: {}", e2.code()),
                         }

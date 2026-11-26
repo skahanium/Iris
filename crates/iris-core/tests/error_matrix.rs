@@ -243,12 +243,8 @@ fn matrix_external_rename_invalidates_open_doc() {
     );
     // 对账后树/索引一致
     let info = iris_core::vault::scan_vault(&v.root).unwrap();
-    let status = {
-        let index = iris_core::index::Indexer::open(&v.root).unwrap();
-        // 直接对账验证
-        let mut idx = index;
-        idx.reconcile(&v.root, &info.docs, &mut |_, _| {}).unwrap()
-    };
+    let mut idx = iris_core::index::Indexer::open(&v.root).unwrap();
+    let status = idx.reconcile(&v.root, &info.docs, &mut |_, _| {}).unwrap();
     assert_eq!(status.docs, 1);
 }
 

@@ -95,9 +95,9 @@ for i in $(seq 1 "$ROUNDS"); do
     exit 1
   fi
   SIZE=$(wc -c <"$NOTES" | tr -d ' ')
-  # 完整旧内容（基准 13B）或完整新内容（会话 1MB / UI 追加）——半截写必为异常尺寸
+  # 完整旧内容（基准 13B）或完整新内容（会话 1MB / UI 追加）——半截写必为异常
   if [ "$UI_MODE" = 1 ]; then
-    :
+    grep -q "基准内容\|第.*轮输入" "$NOTES" || { echo "第 ${i} 轮失败：内容标记缺失" >&2; exit 1; }
   elif [ "$SIZE" -ne 13 ] && [ "$SIZE" -ne 1048576 ]; then
     echo "第 ${i} 轮失败：文件尺寸异常（${SIZE}，应为完整旧内容 13B 或完整新内容 1MB）" >&2
     exit 1
