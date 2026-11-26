@@ -118,14 +118,20 @@ fn is_watched(root: &Path, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(root) else {
         return false;
     };
-    for comp in rel.components() {
-        let name = comp.as_os_str().to_string_lossy();
+    // 只跳过中间的 dot 目录与 node_modules（与 S1 扫描一致）；
+    // 文件名以 `.` 开头但后缀为 .md 的照常处理。
+    let mut comps: Vec<&std::ffi::OsStr> = rel.components().map(|c| c.as_os_str()).collect();
+    if comps.is_empty() {
+        return false;
+    }
+    let file_name = comps.pop().unwrap();
+    for comp in comps {
+        let name = comp.to_string_lossy();
         if name.starts_with('.') || name == "node_modules" {
             return false;
         }
     }
-    // 仅处理 .md 与 .md 的删除（路径已不存在时无法看扩展名之外的信息——仍按扩展名筛）
-    is_md(&rel.to_string_lossy())
+    is_md(&file_name.to_string_lossy())
 }
 
 fn process_batch(
@@ -375,6 +381,24 @@ mod tests {
                 KernelEvent::DocChanged { rel_path, change: ChangeKind::Modified, .. } if rel_path == "e.md"
             ))
         }), "外部修改被自写过滤误杀");
+    }
+
+    #[test]
+    fn dot_file_md_is_watched_like_scan() {
+        // 与 S1 扫描口径一致：根层 `.x.md` 收录；dot 目录内跳过
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(env.root.join(".hidden.md"), "x").unwrap();
+        fs::create_dir_all(env.root.join(".skip")).unwrap();
+        fs::write(env.root.join(".skip").join("y.md"), "y").unwrap();
+        assert!(
+            env.wait_for(|| {
+                let idx = env.index.lock().unwrap();
+                idx.contains(".hidden.md")
+            }),
+            ".hidden.md 应被监听收录"
+        );
+        assert!(!env.index.lock().unwrap().contains(".skip/y.md"));
     }
 
     #[test]

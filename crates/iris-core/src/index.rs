@@ -172,9 +172,9 @@ impl Indexer {
         let mtime = std::fs::metadata(&path).map(|m| mtime_ms(&m)).unwrap_or(0);
         let hash = blake3::hash(&bytes).to_hex().to_string();
         let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
-        let title = crate::path::normalize_nfc(name.trim_end_matches(".md"));
+        let title = crate::path::normalize_nfc(name.strip_suffix(".md").unwrap_or(name));
 
-        let text = match String::from_utf8(bytes.clone()) {
+        let text = match String::from_utf8(bytes) {
             Ok(t) => t,
             Err(_) => {
                 let msg = "文档不是 UTF-8 编码".to_string();
@@ -185,8 +185,11 @@ impl Indexer {
                 });
             }
         };
+        // 块偏移必须与编辑器缓冲同坐标系（read_doc 同口径：去 BOM、CRLF→LF）
+        let stripped = text.strip_prefix('\u{FEFF}').unwrap_or(&text);
+        let normalized = stripped.replace("\r\n", "\n");
 
-        let parsed = parse_doc(&text);
+        let parsed = parse_doc(&normalized);
         // frontmatter 未闭合：整篇按正文处理并标错（spec §2.5）；
         // 硬解析失败（上方编码错误）才清空 blocks（S3 §4.4 M0 策略）。
         let parse_status = if parsed.frontmatter_error.is_some() {
@@ -531,6 +534,68 @@ mod tests {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .unwrap();
         rows.map(|r| r.unwrap()).collect()
+    }
+
+    #[test]
+    fn crlf_offsets_align_with_editor_buffer() {
+        // 块偏移必须落在 read_doc 的归一文本（编辑器缓冲）坐标系
+        let v = TempVault::new();
+        v.write_bytes("crlf.md", "# 标题\r\n\r\n段落一\r\n".as_bytes());
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let doc = crate::vault::read_doc(&v.root.to_string_lossy(), "crlf.md").unwrap();
+        let mut stmt = idx
+            .conn
+            .prepare(
+                "SELECT start_byte, end_byte, text FROM blocks ORDER BY heading_index, ordinal",
+            )
+            .unwrap();
+        let blocks: Vec<(i64, i64, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert!(!blocks.is_empty());
+        for (start, end, text) in &blocks {
+            let slice = &doc.text[*start as usize..*end as usize];
+            assert_eq!(slice, text, "块偏移与编辑器缓冲错位");
+        }
+    }
+
+    #[test]
+    fn index_title_strips_only_one_suffix() {
+        let v = TempVault::new();
+        v.write("a.md.md", "# x");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let list = idx.doc_list().unwrap();
+        assert_eq!(list[0].title, "a.md");
+    }
+
+    #[test]
+    fn reconcile_catches_changes_while_closed() {
+        let v = TempVault::new();
+        v.write("a.md", "# 一版");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        drop(idx);
+
+        // 应用关闭期间：外部修改 + 新建 + 删除
+        v.write("a.md", "# 二版\n\n新增段落");
+        v.write("new.md", "新文件");
+        // 模拟重新打开：scan 后对账
+        let info = crate::vault::scan_vault(&v.root).unwrap();
+        let mut idx2 = Indexer::open(&v.root).unwrap();
+        idx2.reconcile(&v.root, &info.docs, &mut |_, _| {}).unwrap();
+        let paths: Vec<String> = idx2
+            .doc_list()
+            .unwrap()
+            .into_iter()
+            .map(|d| d.rel_path)
+            .collect();
+        assert_eq!(paths, vec!["a.md", "new.md"]);
+        let a_blocks = rows(&idx2).into_iter().filter(|r| r.0 == "a.md").count();
+        assert!(a_blocks >= 2, "变更文件应被重新索引");
     }
 
     /// ts-rs 导出索引状态到前端绑定目录。
