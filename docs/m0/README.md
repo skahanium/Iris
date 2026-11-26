@@ -35,4 +35,4 @@
 
 ## 当前状态
 
-S0/S1 已完成。S2 的 P0/P1 修复与自动验证已完成，P2 的 S3 前置项（VaultSession、命令异步化、审计、TOCTOU/临时文件、CI、CSP/平台配置）也已完成，证据见 [s2-evidence.md](s2-evidence.md)。S2 的人工验收矩阵（关窗、IME、应用级 kill -9）尚未执行；S3 开工前应先跑完该矩阵。性能记录见 [perf.md](perf.md)。
+S0/S1/S2 已完成。S2 的 P0/P1 修复、P2 的 S3 前置项（VaultSession、命令异步化、审计、TOCTOU/临时文件、CI、CSP/平台配置）与自动验证均已完成；人工矩阵第 1–10 项全部通过（含中文拼音连续输入 10 分钟、应用级 kill -9 ×10），证据见 [s2-evidence.md](s2-evidence.md)。S3 可以开工。

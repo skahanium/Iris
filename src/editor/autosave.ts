@@ -73,9 +73,10 @@ export class SaveCoordinator {
     }, this.opts.debounceMs ?? 500);
   }
 
-  /** 立即保存（⌘S / 失焦 / 关闭冲刷）。等待在途与合并后的「再存一次」全部落定。 */
+  /** 立即保存（⌘S / 失焦 / 关闭冲刷）。干净文档直接返回，不产生空写。 */
   async requestSave(): Promise<void> {
     if (this.disposed) return;
+    if (!this.dirty) return;
     this.clearTimer();
     if (this.status.kind === "conflict") return;
     this.wantSave = true;

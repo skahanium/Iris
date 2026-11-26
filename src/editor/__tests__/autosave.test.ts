@@ -47,6 +47,7 @@ describe("SaveCoordinator", () => {
       .mockImplementation(async (t: string) => ({ hash: `h-${t.length}` }));
 
     const c = new SaveCoordinator("", "h0", { save });
+    c.noteChange("start");
     void c.requestSave(); // 第一次在途（阻塞在 gate）
     c.noteChange("x"); // 在途期间变化
     c.noteChange("xy");
@@ -106,6 +107,7 @@ describe("SaveCoordinator", () => {
       throw { code: "IO", message: "磁盘已满" };
     });
     const c = new SaveCoordinator("", "h0", { save });
+    c.noteChange("x");
     await c.requestSave();
     expect(c.getStatus().kind).toBe("error");
     expect(c.getStatus().message).toContain("磁盘已满");
@@ -121,6 +123,14 @@ describe("SaveCoordinator", () => {
     expect(c.isDirty()).toBe(false);
     expect(c.getStatus().kind).toBe("saved");
     expect(c.getLatestText()).toBe("磁盘内容");
+    c.dispose();
+  });
+
+  it("干净文档 requestSave 不产生空写", async () => {
+    const { save } = makeApi();
+    const c = new SaveCoordinator("", "h0", { save });
+    await c.requestSave();
+    expect(save).not.toHaveBeenCalled();
     c.dispose();
   });
 

@@ -50,13 +50,32 @@ pub struct CommandResult {
 
 /// IPC 错误信封 `{ code, message, details? }`。
 /// `code` 一律取自 `CoreError::code()`，不在别处手写字符串。
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize, TS)]
 pub struct IpcError {
     pub code: String,
     pub message: String,
     #[ts(type = "unknown", optional)]
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<Value>,
+}
+
+// 手写 Serialize 以在保留 `details` 缺省语义的同时避免 ts-rs 对
+// `#[serde(skip_serializing_if)]` 的解析警告。
+impl Serialize for IpcError {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+
+        let mut state =
+            serializer.serialize_struct("IpcError", 2 + usize::from(self.details.is_some()))?;
+        state.serialize_field("code", &self.code)?;
+        state.serialize_field("message", &self.message)?;
+        if let Some(details) = &self.details {
+            state.serialize_field("details", details)?;
+        }
+        state.end()
+    }
 }
 
 impl From<CoreError> for IpcError {

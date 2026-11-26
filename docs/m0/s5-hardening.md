@@ -114,7 +114,7 @@ M0 的检索指标用 ⌘P 代理；spec §4 的搜索预算由 M1 全文检索�
 
 - **位置**：Tauri `app.path().app_log_dir()`（macOS 形如 `~/Library/Logs/app.iris.desktop/`），绝不写 vault 或 `.iris/`。
 - **格式**：JSONL，一行一个 write 事件；字段至少 `ts / actor / vault / path / hash / op`，不记录正文。
-- **实现**：`tracing-appender` 按天轮转 + `tracing-subscriber` JSON layer；审计写入用阻塞/低丢失模式，stderr layer 在 dev 保留。启动时清理超过 30 天的文件。
+- **实现**：`tracing-appender` 按天轮转 + `tracing-subscriber` JSON layer；write 事件为 debug 级，审计文件 filter 到 `iris_core::write=debug`，stderr 默认 warn。审计写入用阻塞/低丢失模式。启动时清理超过 30 天的文件。
 - **崩溃语义**：kill -9 可能丢掉尚未 flush 的最后几行；已落盘行必须完整、可解析。审计是诊断记录，不是真相层。
 - **边界**：不在 vault 里建日志文件；不做远程上报；插件结构化 `AuditEvent` 留到插件运行时（1.x 审计归档）。
 - **验收**：一次保存后能在日志中查到对应 actor/hash；vault 文件数不变；kill -9 后日志无半行。

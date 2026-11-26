@@ -6,7 +6,7 @@ fn main() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("iris_core=info")),
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("iris_core=warn")),
         )
         .with_target(false)
         .try_init();
