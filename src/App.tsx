@@ -20,6 +20,7 @@ import { flushBeforeNavigate } from "./shell/navigation";
 import { invalidNamePaths } from "./shell/readonly";
 import {
   docList,
+  docSaveExecutor,
   executeCommand,
   indexErrors,
   indexStatus,
@@ -173,14 +174,8 @@ export default function App() {
     (relPath: string, text: string, hash: string, focus = false) => {
       coordinatorRef.current?.dispose();
       const coordinator = new SaveCoordinator(text, hash, {
-        save: async (content, expectedHash) => {
-          const result = (await executeCommand("doc.save", {
-            path: relPath,
-            content,
-            expectedHash,
-          })) as { hash: string };
-          return { hash: result.hash };
-        },
+        // when=HasDoc 复核：执行器固定携带 hasDoc 上下文
+        save: docSaveExecutor(relPath),
         onStatus: (s) => {
           setDocStatus(s);
           if (s.kind === "conflict") setConflictPath(relPath);
@@ -238,11 +233,11 @@ export default function App() {
       for (let n = 1; n <= 100 && !created; n += 1) {
         const name = n === 1 ? "未命名" : `未命名 ${n}`;
         try {
-          created = (await executeCommand("doc.create", {
-            folder,
-            name,
-            content: "",
-          })) as CreateResult;
+          created = (await executeCommand(
+            "doc.create",
+            { folder, name, content: "" },
+            buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false),
+          )) as CreateResult;
         } catch (e: unknown) {
           if (e && typeof e === "object" && "code" in e && (e as { code: string }).code === "DOC_EXISTS") {
             continue;
@@ -284,9 +279,11 @@ export default function App() {
         if (!canProceed) return;
       }
       try {
-        const content = (await executeCommand("doc.reload", {
-          path: selected,
-        })) as DocContent;
+        const content = (await executeCommand(
+          "doc.reload",
+          { path: selected },
+          buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false),
+        )) as DocContent;
         coordinatorRef.current?.resolveConflict(content.text, content.hash);
         setEditorText(content.text);
         setConflictPath(null);
@@ -336,11 +333,11 @@ export default function App() {
         .slice(0, 16)
         .replace("T", "-")
         .replace(":", "");
-      const result = (await executeCommand("doc.create", {
-        folder,
-        name: `${base} (冲突 ${stamp})`,
-        content: text,
-      })) as { rel_path: string; hash: string; mtime_ms: number };
+      const result = (await executeCommand(
+        "doc.create",
+        { folder, name: `${base} (冲突 ${stamp})`, content: text },
+        buildCommandContext(selected, true),
+      )) as { rel_path: string; hash: string; mtime_ms: number };
       const title = result.rel_path.split("/").pop()!.replace(/\.md$/, "");
       setVault((v) =>
         v

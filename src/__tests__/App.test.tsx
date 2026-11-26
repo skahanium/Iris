@@ -150,6 +150,24 @@ vi.mock("../ipc/commands", () => ({
   listCommands: h.listCommands,
   executeCommand: h.executeCommand,
   readDoc: h.readDoc,
+  docList: async () => [],
+  indexStatus: async () => ({
+    state: "ready",
+    done: 0,
+    total: 0,
+    docs: 0,
+    blocks: 0,
+    parse_errors: 0,
+  }),
+  indexErrors: async () => [],
+  docSaveExecutor: (relPath: string) => async (content: string, expectedHash: string) => {
+    const value = (await h.executeCommand(
+      "doc.save",
+      { path: relPath, content, expectedHash },
+      { hasDoc: true, isDirty: true },
+    )) as { hash: string } | null;
+    return { hash: value?.hash ?? "h1" };
+  },
 }));
 
 vi.mock("../editor/autosave", () => ({

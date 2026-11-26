@@ -14,6 +14,29 @@ function normalize(s: string): string {
   return s.normalize("NFC").toLowerCase();
 }
 
+/**
+ * 归一化并记录映射：normalized 第 i 字符 → 原串下标 map[i]。
+ * 以「码位 + 组合符」为簇整体 NFC/小写，簇内字符都映射到簇首——高亮据此回到原串。
+ */
+function normalizeWithMap(s: string): { text: string; map: number[] } {
+  const chars: string[] = [];
+  const map: number[] = [];
+  let i = 0;
+  while (i < s.length) {
+    const cp = s.codePointAt(i) ?? 0;
+    let j = cp > 0xffff ? i + 2 : i + 1;
+    while (j < s.length && /\p{Mark}/u.test(s[j])) j += 1;
+    const cluster = s.slice(i, j);
+    const norm = cluster.normalize("NFC").toLowerCase();
+    for (const ch of norm) {
+      chars.push(ch);
+      map.push(i);
+    }
+    i = j;
+  }
+  return { text: chars.join(""), map };
+}
+
 /** 小写 NFC 子序列匹配（⌘K 用；不排序、不计分）。 */
 export function isSubsequence(query: string, candidate: string): boolean {
   const q = normalize(query);
@@ -44,34 +67,37 @@ function isWordBoundary(original: string, idx: number): boolean {
 export function fuzzyScore(query: string, candidate: string): FuzzyMatch | null {
   const original = candidate;
   const q = normalize(query);
-  const c = normalize(candidate);
+  const { text: c, map } = normalizeWithMap(candidate);
   if (q.length === 0) {
     return { score: 0, indices: [] };
   }
 
-  const indices: number[] = [];
+  // 归一空间的命中位置（评分与连续性按归一空间计算）
+  const positions: number[] = [];
   let ci = 0;
   for (const qch of q) {
     const found = c.indexOf(qch, ci);
     if (found === -1) return null;
-    indices.push(found);
+    positions.push(found);
     ci = found + 1;
   }
 
-  // 基名区间（基于原始串最后一个 `/`）
+  // 基名区间（基于原始串最后一个 `/`）；词边界按原串对应下标判断
   const basenameStart = original.lastIndexOf("/") + 1;
 
   let score = 0;
-  for (let i = 0; i < indices.length; i += 1) {
-    const idx = indices[i];
+  for (let i = 0; i < positions.length; i += 1) {
+    const pos = positions[i];
+    const idx = map[pos];
     score += 2; // 命中
-    if (i > 0 && idx === indices[i - 1] + 1) score += 3; // 连续
+    if (i > 0 && pos === positions[i - 1] + 1) score += 3; // 连续
     if (idx >= basenameStart) score += 2; // 基名
     if (isWordBoundary(original, idx)) score += 3; // 词边界
   }
-  const span = indices[indices.length - 1] - indices[0] + 1;
-  score -= span - indices.length; // 跨度内跳过字符
-  return { score, indices };
+  const span = positions[positions.length - 1] - positions[0] + 1;
+  score -= span - positions.length; // 跨度内跳过字符
+  // 高亮返回原串下标
+  return { score, indices: positions.map((pos) => map[pos]) };
 }
 
 export interface FuzzyResult<T> {

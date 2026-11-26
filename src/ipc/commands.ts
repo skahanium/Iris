@@ -51,3 +51,17 @@ export async function docList(): Promise<DocMeta[]> {
 export async function indexErrors(): Promise<{ path: string; message: string }[]> {
   return invoke<{ path: string; message: string }[]>("index_errors");
 }
+
+/** 文档保存执行器（S4 when=HasDoc 复核）：固定携带 hasDoc 上下文，杜绝调用点漏传。 */
+export function docSaveExecutor(
+  relPath: string,
+): (content: string, expectedHash: string) => Promise<{ hash: string }> {
+  return async (content, expectedHash) => {
+    const result = (await executeCommand(
+      "doc.save",
+      { path: relPath, content, expectedHash },
+      { hasDoc: true, isDirty: true },
+    )) as { hash: string };
+    return { hash: result.hash };
+  };
+}

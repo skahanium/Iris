@@ -35,6 +35,17 @@ describe("fuzzyScore", () => {
     const mid = fuzzyScore("b", "cab");
     expect(boundary!.score).toBeGreaterThan(mid!.score);
   });
+
+  it("NFD 候选（macOS 文件名）高亮映射回原串下标", () => {
+    // "x́abc" 原串 5 码元；NFC 后 4 字符——命中 bc 必须映射回原串 3,4（非 2,3）
+    const nfd = "x\u{0301}abc";
+    const hit = fuzzyScore("bc", nfd);
+    expect(hit).not.toBeNull();
+    expect(hit!.indices).toEqual([3, 4]);
+    // 组合簇命中映射到簇首
+    const hit2 = fuzzyScore("x", nfd);
+    expect(hit2!.indices).toEqual([0]);
+  });
 });
 
 describe("fuzzyFilter", () => {
