@@ -1,0 +1,66 @@
+name: nightly
+
+# 夜间层（检查三层之中层）：慢检查与证据重放，小时级。
+# GUI 证据（真实应用注入 / 接受脚本 / GUI 性能）需显示会话与辅助功能，
+# 以 workflow_dispatch 手动触发；截图基线待设计基线落地后加入。
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  hardening:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: 全量测试
+        run: cargo test --workspace --locked
+
+      - name: 崩溃注入 50 轮
+        run: bash scripts/crash-write.sh
+
+      - name: 磁盘满（模拟小卷）
+        run: bash scripts/disk-full-check.sh
+
+      - name: 错误矩阵（含磁盘满 opt-in）
+        run: cargo test -p iris-core --test error_matrix -- --include-ignored
+
+      - name: 内核基准（release 口径记录）
+        run: cargo bench -p iris-core --bench m0
+
+  gui-evidence:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: 构建
+        run: cargo build --workspace --locked && pnpm install --frozen-lockfile
+
+      - name: E1 真实应用崩溃证据
+        run: bash scripts/crash-app-e1.sh
+
+      - name: S3 接受脚本
+        run: bash scripts/accept-s3.sh
+
+      - name: GUI 性能 / 冷启动 / 内存
+        run: bash scripts/perf-gui.sh

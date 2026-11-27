@@ -20,18 +20,18 @@
 | `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
 | `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
-| `editor.toggleSource` | — | 源码模式切换 | 公共 | M1 |
+| `editor.toggleSource` | — | 源码模式切换 | 公共 | M1a |
 | `editor.focusMode` | on? | 专注模式 | 公共 | M4 |
-| `search.fullText` | query | 全库检索 | 公共 | M1 |
-| `link.insert` | target | 插入链接 / 块引用 | 公共 | M1 |
-| `block.freeze` | doc, address | 冻结块 ID | 内部 | M1 |
-| `block.copyLink` | doc, blockId | 复制块链接 | 公共 | M1 |
-| `doc.rename` | path, newName | 重命名文件并重写全库链接 | 公共 | M1 |
-| `doc.move` | path, newFolder | 移动文件并重写全库链接 | 公共 | M1 |
-| `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1 |
+| `search.fullText` | query | 全库检索 | 公共 | M1b |
+| `link.insert` | target | 插入链接 / 块引用 | 公共 | M1a |
+| `block.freeze` | doc, address | 冻结块 ID | 内部 | M1a |
+| `block.copyLink` | doc, blockId | 复制块链接 | 公共 | M1a |
+| `doc.rename` | path, newName | 重命名文件并重写全库链接 | 公共 | M1b |
+| `doc.move` | path, newFolder | 移动文件并重写全库链接 | 公共 | M1b |
+| `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1b |
 | `view.create` | folder, name | 新建视图 | 公共 | M2 |
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 |
-| `property.set` | doc, key, value | 写回属性 | 内部 | M2 |
+| `property.set` | doc, key, value | 写回属性 | 内部 | M1b |
 | `export.docx` | doc, dest | 导出 docx | 公共 | M3 |
 | `export.pdf` | doc, dest | 导出 PDF | 公共 | M3 |
 | `export.typst` | doc, dest | 导出 Typst 源（调试） | 内部 | M3 |
@@ -67,3 +67,4 @@
 - 新命令先登记再实现；删除或改名视为破坏性变更。
 - 插件命令以 `pluginId.` 为前缀，权限在 manifest 声明（architecture §7.1 S4 / S10）。
 - 本目录从 M1 起由代码生成，文档保留为契约与评审视图。
+- 里程碑列与 roadmap 的 M1a/M1b 拆分对齐（2026-11-27）；`property.set` 由 M2 归 M1b，与"属性读写属 M1b"一致。

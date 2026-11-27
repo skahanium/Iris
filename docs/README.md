@@ -32,3 +32,4 @@
 4. **可验证**：文档中的"必须"都要有对应的验收方式（测试、基准或演示）。
 5. 文档用中文；代码标识符用英文。
 6. **施工方案不覆盖契约**：`m0/` 与 spec 冲突时以 spec 为准，并先修 spec 再修方案。
+7. **版本隔离**：每次开发必须从 `main` 新建版本分支 `vMAJOR.MINOR.PATCH`，大/小/补丁版本一律如此；版本号在根 `Cargo.toml`、`package.json`、`src-tauri/tauri.conf.json` 三处同步，规则见 [AGENTS.md](../AGENTS.md)。
