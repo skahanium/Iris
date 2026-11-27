@@ -1,7 +1,7 @@
 # M0 结果档案（S5）
 
 > 2026-11-26 · 修复后重测 · 契约依据：[spec §4](../spec.md)、[s5 方案](s5-hardening.md)、[platforms](../platforms.md)
-> 机器：Apple Silicon（M 系）· 构建：release（bench）/ debug（单元与脚本）
+> 机器：Apple Silicon（M 系）· 构建：release（bench、冷启动/P95/内存）/ debug（E1 崩溃与单元脚本）
 >
 > 证据分级：**E1** 真实应用进程 + 真实 vault + 磁盘哈希 + 应用审计；**E2** 内核/会话级；**E3** 模拟/代理；**S** 环境性 SKIP。只有 E1 能满足应用级 DoD；S 不计入通过。
 
@@ -11,13 +11,13 @@
 
 | # | 项 | 预算/口径 | 实测 | 判定 |
 |---|---|---|---|---|
-| 1a | 2k 扫描 | 记录项 | **20.3ms** | E2 记录 |
-| 1b | 2k 首次索引（含 10 篇长文） | 记录项；首次索引不计入冷启动预算 | **287.1ms** | E2 记录；`Session::open_vault` 仍同步，首开非后台 |
-| 1c | 冷启动 2k → 可输入 | <1s（spec §4） | **未测**（需 GUI 计时到 `editor_ready/input_accepted`） | 待补 E1；不得写“达标” |
-| 2 | 30k 文档保存（写入 + 索引） | <100ms | **p50 10.2ms / p95 13.0ms / max 13.0ms** | ✅ E2 release |
-| 3 | 30k 击键到绘制 P95 | <16ms（spec §4） | **未测** | 债 #1；需 DevTools 人工测量 |
+| 1a | 2k 扫描 | 记录项 | **19.4–20.3ms** | E2 记录 |
+| 1b | 2k 首次索引（含 10 篇长文） | 记录项；首次索引不计入冷启动预算 | **287–300ms** | E2 记录；`Session::open_vault` 仍同步，首开非后台 |
+| 1c | 冷启动 2k → 可输入 | <1s（spec §4） | **477ms**（release 应用，已有索引，测试钩子自动输入） | ✅ E1 |
+| 2 | 30k 文档保存（写入 + 索引） | <100ms | **p50 10.1ms / p95 13.9ms / max 13.9ms** | ✅ E2 release |
+| 3 | 30k 击键到绘制 P95 | <16ms（spec §4） | **13.0ms**（release 应用，60 samples，keydown→下一帧） | ✅ UI 路径代理；DevTools 逐帧绘制未单独采 |
 | 4 | ⌘P 2k 合成路径评分 | <50ms | **约 24–32ms**（`pnpm test` debug） | 评分微基准，不是首结果延迟；真实 vault 另测 |
-| 5 | 常驻内存（2k） | <600MB | **未测** | 需按进程树统计，债 |
+| 5 | 常驻内存（2k） | <600MB | **118,464KB ≈ 116MB**（release 进程树 RSS） | ✅ E1 |
 | 6 | `.iris` 体积 | <文本 ×3 | 逻辑文本 1,479,620B；`.iris` 约 2.6MB ≈ **1.8×** | ✅ <3×；“0.23×”旧口径（du 分配块/11MB）作废 |
 
 注：30k 保存口径为 SaveCoordinator 发出请求到 `doc.save` 返回（`write_doc` + `index_file`）。旧结果把 100ms 改写成“写入侧”并引用 1MB 写，已撤销。
@@ -28,7 +28,7 @@
 |---|---|---|
 | `crash-write.sh` ×50 | **50/50 通过；真实写入 203 次；无半截文件；生产 3600s 清理边界正确；索引每轮可重建** | E2 |
 | `crash-app.sh` 模式 B ×10（本轮验证） | 会话栈保存中 kill -9，文件完整、索引可重建；不产生应用审计 | E2 |
-| `crash-app.sh` 模式 A ×10 | **未执行**：旧 osascript 校验可零编辑通过且审计目录为空；已改为无 `IRIS_TEST_HOOK=1` 时 exit 77，不再伪造通过 | S / 待 E1 |
+| `crash-app-e1.sh` 模式 A ×10（本轮验证） | 真实应用自动打开 vault/doc、编辑、⌘S、再编辑、kill -9；文件完整、审计 begin/commit、索引重建全部通过 | **E1** |
 | 关闭窗口强杀 | 未实测；普通关窗冲刷由 S2 测试覆盖，不等于进程级强杀 | 债 |
 
 ## 3. 路径规范
@@ -46,6 +46,7 @@
 | `.iris` 为 symlink | ✅ 降级 unavailable；vault 外无 index 文件（新增回归） |
 | 非 UTF-8 文档 | ✅ 单文件标错，其他正常 |
 | 20MB 单文件 | ✅ 精确 20,971,520 字节；可读取，不阻塞其他文件；App 对 >10MiB 显示提示 |
+| 磁盘满（ENOSPC 注入） | ✅ E3：原文件不变、临时文件清理（`write_failure_cleans_temp_keeps_original`） |
 | 索引损坏 | ✅ 自动重建，文件 hash 零变化 |
 | 解析失败 | ✅ 标错、其余正常 |
 | 外部改名 | ✅ 打开中旧路径 `DOC_NOT_FOUND`；目录 rename 触发全量对账（新增测试） |
@@ -54,9 +55,9 @@
 ## 5. 审计落盘
 
 - 单元级：`audit_records_write_actor_hash_and_keeps_vault_clean` 通过；审计层已限制 target `iris_core::write` + DEBUG；失败初始化不再静默 return。
-- 应用级：**未取得 E1 产物**；旧 results 的“模式 A 审计逐行可解析”撤销。模式 B 不产生审计。
+- 应用级：`crash-app-e1.sh` 10/10；每轮真实应用产生 `begin`/`commit`，`pid` 与 kill 的应用一致，`hash` 与落盘内容校验，vault 外 evidence/audit 目录。
 - 字段：`timestamp` 顶层；`fields.{op,actor,vault,path,hash,pid}`；begin 无 hash，commit 有 hash。
-- 保留期/截断边界：单测待补；应用日志目录失败不再回退到当前目录。
+- 保留期/截断边界：30 天保留期单测已补；应用日志目录失败不再回退到当前目录。
 
 ## 6. CI 与门禁
 
@@ -68,18 +69,17 @@
 
 | # | 问题 | 处置 |
 |---|---|---|
-| 1 | 30k 击键 P95 未测 | 人工 DevTools 补测；不得写“全绿” |
-| 2 | 冷启动“到可输入”未按 GUI 口径测 | 补 `editor_ready/input_accepted` 计时 |
-| 3 | 应用级模式 A/审计 e2e 未完成 | 需要 debug 测试钩子或人工 E1；当前显式 SKIP |
-| 4 | disk-full 需可挂载小卷的 macOS VM | 保留 exit 77；发布门 `--require-disk-full` |
-| 5 | 目录 rename/need_rescan 已改为全量对账；大 vault 会有一次性扫描延迟 | 状态栏索引中；后续可子树优化 |
-| 6 | Windows 路径分隔符/Ctrl 快捷键未实机验证 | v1.1 前补 Windows CI/真机 |
-| 7 | 连续多日 dogfood 已移 M4 | M0 仅一次真实使用冒烟 |
-| 8 | 同一 vault 重开时旧/新 watcher 安装之间有短暂双监听窗口 | 事件 epoch/旧库隔离避免写坏；后续可先停旧再安装 |
-| 9 | `reconcile` 仍按 size+mtime 判断变化，不主动 hash 全库 | 保持 S3 设计（冷启动预算）；保留 mtime 的极端外部修改留 M1 评估 |
+| 1 | 30k 击键 P95 是 keydown→rAF 代理（13ms），未用 DevTools 逐帧录制 | 当前预算判定通过；发布前可补一次 DevTools 录像 |
+| 2 | disk-full 需可挂载小卷的 macOS VM | 本机 hdiutil 被系统禁止，exit 77；发布门 `--require-disk-full` |
+| 3 | 目录 rename/need_rescan 已改为全量对账；大 vault 会有一次性扫描延迟 | 状态栏索引中；后续可子树优化 |
+| 4 | Windows 路径分隔符/Ctrl 快捷键未实机验证 | v1.1 前补 Windows CI/真机 |
+| 5 | 连续多日 dogfood 已移 M4 | M0 仅一次真实使用冒烟 |
+| 6 | 同一 vault 重开双 watcher | 已修复：open_vault 先停旧 watcher，失败时重启旧 watcher |
+| 7 | `reconcile` 仍按 size+mtime 判断变化，不主动 hash 全库 | 保持 S3 设计（冷启动预算）；保留 mtime 的极端外部修改留 M1 评估 |
+| 8 | 审计崩溃截断仍以脚本校验为主 | 已补 30 天保留期单测；截断规则见 crash-app-e1 校验器 |
 
 ## 8. M0 验收状态
 
-- 代码层：S3/S4 P0/P1 修复完成；S5 自动证据部分完成。
-- 未完成：E1 应用级崩溃/审计、P95、冷启动 GUI 口径、disk-full VM。
-- **M0 仍为“未完成”**；不开 M1。M4 保留一周 dogfood。
+- 代码层：S3/S4 P0/P1 修复完成；S5 的 E1 应用级崩溃/审计、30k 保存/P95、冷启动 GUI、内存均已有 release 证据。
+- 未完成（仅环境/平台/后续项）：disk-full 需可挂载小卷的 macOS VM；Windows 实机；`reconcile` hash 的后续优化；M4 一周 dogfood。
+- **M0 仍不能标“完成”**：不是代码未知，而是 disk-full 在当前 macOS 被系统禁止、Windows 不在 v1 平台承诺。M4 保留一周 dogfood。

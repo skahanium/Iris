@@ -13,6 +13,11 @@ APP="$ROOT/target/debug/iris-app"
 WRITE_LOOP="$ROOT/target/debug/examples/write_loop"
 ROUNDS="${ROUNDS:-10}"
 
+# E1：显式启用测试钩子时走真实应用编辑器路径。
+if [ "${IRIS_TEST_HOOK:-0}" = "1" ]; then
+  exec "$ROOT/scripts/crash-app-e1.sh"
+fi
+
 [ -x "$WRITE_LOOP" ] || cargo build -q -p iris-core --example write_loop --manifest-path "$ROOT/Cargo.toml"
 [ -x "$APP" ] || cargo build -q --manifest-path "$ROOT/Cargo.toml"
 

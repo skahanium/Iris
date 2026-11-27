@@ -15,9 +15,20 @@ use serde_json::Value;
 use ts_rs::TS;
 
 /// 外壳持有的会话状态（每个应用实例一份）。
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct AppState {
     session: Arc<Mutex<Session>>,
+    /// 仅测试钩子使用：进程启动时刻，用于冷启动计时。
+    started: std::time::Instant,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            session: Arc::new(Mutex::new(Session::new())),
+            started: std::time::Instant::now(),
+        }
+    }
 }
 
 impl AppState {
@@ -218,6 +229,57 @@ pub async fn index_errors(
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 测试钩子总开关（仅测试构建使用；发布构建不会设置该环境变量）。
+fn test_hook_enabled() -> bool {
+    std::env::var("IRIS_TEST_HOOK").ok().as_deref() == Some("1")
+}
+
+/// 测试配置：vault/doc 自动打开、是否启用性能 trace。
+#[tauri::command]
+pub fn test_config() -> Result<Value, IpcError> {
+    if !test_hook_enabled() {
+        return Err(CoreError::Unavailable.into());
+    }
+    Ok(serde_json::json!({
+        "hook": true,
+        "vault": std::env::var("IRIS_TEST_VAULT").ok(),
+        "doc": std::env::var("IRIS_TEST_DOC").ok(),
+        "perf": std::env::var("IRIS_TEST_PERF").ok().as_deref() == Some("1"),
+        "input": std::env::var("IRIS_TEST_INPUT").ok().as_deref() == Some("1"),
+    }))
+}
+
+/// 测试证据标记：一行 JSON 追加到 IRIS_EVIDENCE_DIR，目录必须在 vault 外。
+#[tauri::command]
+pub fn test_marker(
+    state: tauri::State<'_, AppState>,
+    step: String,
+    data: Option<Value>,
+) -> Result<(), IpcError> {
+    if !test_hook_enabled() {
+        return Err(CoreError::Unavailable.into());
+    }
+    let dir = std::env::var_os("IRIS_EVIDENCE_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or(CoreError::InvalidParams)?;
+    std::fs::create_dir_all(&dir).map_err(CoreError::Io)?;
+    let line = serde_json::json!({
+        "step": step,
+        "pid": std::process::id(),
+        "elapsed_ms": state.started.elapsed().as_millis(),
+        "data": data,
+    });
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("markers.jsonl"))
+        .map_err(CoreError::Io)?;
+    use std::io::Write as _;
+    writeln!(f, "{line}").map_err(CoreError::Io)?;
+    Ok(())
 }
 
 /// 内核事件 → Tauri 事件（事件 = 失效信号，载荷最小化）。

@@ -92,6 +92,34 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_expired_removes_only_old_audit_files() {
+        use super::cleanup_expired;
+        use std::time::SystemTime;
+
+        let dir = temp_log_dir();
+        let old = dir.join("audit.jsonl.old");
+        let fresh = dir.join("audit.jsonl.fresh");
+        let other = dir.join("keep.txt");
+        fs::write(&old, b"{}\n").unwrap();
+        fs::write(&fresh, b"{}\n").unwrap();
+        fs::write(&other, b"x").unwrap();
+        let times = fs::FileTimes::new()
+            .set_modified(SystemTime::now() - std::time::Duration::from_secs(31 * 24 * 3600));
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_times(times)
+            .unwrap();
+
+        cleanup_expired(&dir);
+        assert!(!old.exists(), "31 天前的轮转文件应删除");
+        assert!(fresh.exists(), "新文件必须保留");
+        assert!(other.exists(), "非审计文件不得删除");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn audit_records_write_actor_hash_and_keeps_vault_clean() {
         let log_dir = temp_log_dir();
         let _guard = init_tracing(&log_dir).expect("测试进程不应已有全局 tracing 订阅");

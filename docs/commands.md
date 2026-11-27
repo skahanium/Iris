@@ -38,9 +38,14 @@
 
 说明：`app.openSettings` 的 ID 预留给设置界面；M0 不注册、不出现在命令面板，避免“看似可用但执行报错”。
 
-## 测试专用命令
+## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
 
-M0 暂未注册测试命令。S5 的 E1 应用级证据若需要 `test.marker`，必须先在此登记再实现；不得把未登记命令藏进发布构建。
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `test_config` | — | 返回测试 vault/doc/perf/input 配置；未启用返回 `UNAVAILABLE` | M0 测试 |
+| `test_marker` | step, data? | 向 `IRIS_EVIDENCE_DIR` 追加 JSONL 标记（目录须绝对路径） | M0 测试 |
+
+这是 debug 测试 IPC，不进入命令注册表/插件通道；未设置 `IRIS_TEST_HOOK=1` 时返回 `UNAVAILABLE`。
 
 ## 事件（初版）
 

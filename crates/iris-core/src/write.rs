@@ -32,6 +32,12 @@ pub struct WriteResult {
 #[cfg(test)]
 thread_local! {
     static FAIL_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static FAIL_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub fn set_fail_write(fail: bool) {
+    FAIL_WRITE.with(|f| f.set(fail));
 }
 
 #[cfg(test)]
@@ -281,6 +287,12 @@ fn create_temp_file(dir: &Path, prefix: &str, bytes: &[u8]) -> Result<PathBuf, C
         let path = dir.join(format!("{prefix}{}", temp_name()));
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut f) => {
+                #[cfg(test)]
+                if FAIL_WRITE.with(|v| v.get()) {
+                    drop(f);
+                    let _ = std::fs::remove_file(&path);
+                    return Err(std::io::Error::from_raw_os_error(28).into()); // ENOSPC
+                }
                 if let Err(e) = f.write_all(bytes).and_then(|_| f.sync_all()) {
                     drop(f);
                     let _ = std::fs::remove_file(&path);
@@ -489,6 +501,34 @@ mod tests {
             .map(|rd| rd.flatten().collect())
             .unwrap_or_default();
         assert!(leftovers.is_empty(), "临时文件未清理：{leftovers:?}");
+    }
+
+    #[test]
+    fn write_failure_cleans_temp_keeps_original() {
+        let v = TempVault::new();
+        let (rel, created) = create_doc(&v.path(), "", "doc", "原文").unwrap();
+
+        set_fail_write(true);
+        let err = write_doc(
+            &v.path(),
+            &rel,
+            "新内容",
+            Some(&created.hash),
+            &Actor::Editor,
+        )
+        .unwrap_err();
+        set_fail_write(false);
+
+        assert!(matches!(err, CoreError::Io(_)));
+        assert_eq!(fs::read_to_string(v.root.join(&rel)).unwrap(), "原文");
+        let tmp_dir = v.root.join(".iris").join("tmp");
+        let leftovers: Vec<_> = fs::read_dir(&tmp_dir)
+            .map(|rd| rd.flatten().collect())
+            .unwrap_or_default();
+        assert!(
+            leftovers.is_empty(),
+            "ENOSPC 注入后临时文件未清理：{leftovers:?}"
+        );
     }
 
     #[test]

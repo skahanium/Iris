@@ -35,4 +35,4 @@
 
 ## 当前状态
 
-S0/S1/S2 已完成；S3/S4 已完成代码修复与自动验证（外部修改提示/树刷新、2k ⌘P/输入法等人工项待目检）。S5 的自动硬化部分已完成，但 E1 应用级崩溃/审计、P95、冷启动 GUI 口径与 disk-full VM 仍未完成，因此 **M0 仍为未完成，不开 M1**。连续三天 dogfood 已移至 M4 的一周验收。证据见 [results.md](results.md)。
+S0/S1/S2 已完成；S3/S4 已完成代码修复与自动验证（外部修改提示/树刷新、2k ⌘P/输入法等人工项待目检）。S5 的 E1 应用崩溃/审计、release 冷启动/P95/内存、50 轮内核崩溃均已完成；仅 disk-full 需要可挂载小卷的 macOS VM、Windows 不在 v1 承诺、M4 保留一周 dogfood，以及 [results](results.md) 债务表里的 reconcile hash/DevTools 录像等后续项。因此 **M0 仍不能标完成**，但剩余项是环境/平台/后续，不是未知代码。证据见 [results.md](results.md)。

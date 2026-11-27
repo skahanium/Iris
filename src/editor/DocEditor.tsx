@@ -13,6 +13,8 @@ export interface DocEditorProps {
   onBlur?: () => void;
   /** 视图创建后回调一次；测试与未来扩展用，不改变行为。 */
   onReady?: (view: EditorView) => void;
+  /** 测试构建专用：keydown → 下一帧的耗时样本。 */
+  onPerf?: (ms: number) => void;
 }
 
 const editableComp = new Compartment();
@@ -25,6 +27,7 @@ export function DocEditor({
   onChange,
   onBlur,
   onReady,
+  onPerf,
 }: DocEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -33,9 +36,12 @@ export function DocEditor({
   const onChangeRef = useRef(onChange);
   const onBlurRef = useRef(onBlur);
   const onReadyRef = useRef(onReady);
+  const onPerfRef = useRef(onPerf);
+  const keyAtRef = useRef<number | null>(null);
   onChangeRef.current = onChange;
   onBlurRef.current = onBlur;
   onReadyRef.current = onReady;
+  onPerfRef.current = onPerf;
 
   useEffect(() => {
     if (!host.current) return;
@@ -54,6 +60,12 @@ export function DocEditor({
             if (!programmatic.current) {
               onChangeRef.current?.(lastEmitted.current, u.view.composing);
             }
+            const keyAt = keyAtRef.current;
+            keyAtRef.current = null;
+            if (keyAt !== null && onPerfRef.current) {
+              const sample = onPerfRef.current;
+              requestAnimationFrame(() => sample(performance.now() - keyAt));
+            }
           }
           if (u.focusChanged && !u.view.hasFocus) {
             onBlurRef.current?.();
@@ -61,6 +73,14 @@ export function DocEditor({
         }),
         // 组合结束补一次非组合态变更：不依赖 CM6 是否额外补发 docChanged
         EditorView.domEventHandlers({
+          keydown: (event) => {
+            if (!event.isComposing) keyAtRef.current = performance.now();
+            return false;
+          },
+          beforeinput: () => {
+            keyAtRef.current = performance.now();
+            return false;
+          },
           compositionend: (_event, view) => {
             onChangeRef.current?.(view.state.doc.toString(), false);
             return false;

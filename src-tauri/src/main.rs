@@ -10,7 +10,14 @@ fn main() {
         .setup(|app| {
             use tauri::Manager;
             // 审计落盘（S5 §4.7）：write 事件 JSONL 进应用日志目录，绝不进 vault
-            match app.path().app_log_dir() {
+            let configured_log_dir = std::env::var_os("IRIS_AUDIT_DIR")
+                .map(std::path::PathBuf::from)
+                .filter(|p| p.is_absolute());
+            let log_dir = match configured_log_dir {
+                Some(dir) => Ok(dir),
+                None => app.path().app_log_dir(),
+            };
+            match log_dir {
                 Ok(log_dir) => {
                     if std::fs::create_dir_all(&log_dir).is_ok()
                         && let Some(guard) = audit::init_tracing(&log_dir)
@@ -33,7 +40,9 @@ fn main() {
             ipc::doc_read,
             ipc::index_status,
             ipc::doc_list,
-            ipc::index_errors
+            ipc::index_errors,
+            ipc::test_config,
+            ipc::test_marker
         ])
         .run(tauri::generate_context!())
         .expect("error while running Iris");

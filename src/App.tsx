@@ -27,6 +27,7 @@ import {
   listCommands,
   readDoc,
 } from "./ipc/commands";
+import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
 import type { IndexStatus } from "./ipc/bindings/IndexStatus";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
 import type { DocContent } from "./ipc/bindings/DocContent";
@@ -60,6 +61,9 @@ export default function App() {
   const navSeqRef = useRef(0);
   const epochRef = useRef(0);
   const closingRef = useRef(false);
+  const testRef = useRef<TestConfig | null>(null);
+  const testStartedRef = useRef(false);
+  const inputMarkedRef = useRef(false);
   const setNav = (next: typeof navLock) => {
     navLockRef.current = next;
     setNavLock(next);
@@ -230,42 +234,54 @@ export default function App() {
     };
   }, []);
 
+  const openVaultPath = useCallback(
+    async (picked: string, flush = true): Promise<boolean> => {
+      if (navLockRef.current !== "idle") return false;
+      setNav("opening");
+      try {
+        if (flush) {
+          const canProceed = await flushBeforeNavigate(
+            coordinatorRef.current,
+            "confirm",
+            confirmDiscard,
+          );
+          if (!canProceed) return false;
+        }
+        const value = await executeCommand("app.openVault", { path: picked });
+        const info = value as VaultInfo;
+        epochRef.current += 1;
+        coordinatorRef.current?.dispose();
+        coordinatorRef.current = null;
+        setVault(info);
+        setSelected(null);
+        setEditorText("");
+        setDocStatus(null);
+        setConflictPath(null);
+        setMissingPath(null);
+        recentRef.current = [];
+        setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
+        void indexStatus().then(setIndexInfo).catch(() => undefined);
+        void indexErrors().then(setParseErrors).catch(() => undefined);
+        return true;
+      } catch (e: unknown) {
+        // 失败保留当前 vault；把失败尝试写过的进度状态回查成旧 vault 真相。
+        setToast(errorText(e));
+        void indexStatus().then(setIndexInfo).catch(() => undefined);
+        void indexErrors().then(setParseErrors).catch(() => undefined);
+        return false;
+      } finally {
+        if (navLockRef.current !== "idle") setNav("idle");
+      }
+    },
+    [confirmDiscard],
+  );
+
   const openVault = useCallback(async () => {
     if (navLockRef.current !== "idle") return;
-    try {
-      const picked = await open({ directory: true });
-      if (typeof picked !== "string") return;
-      setNav("opening");
-      const canProceed = await flushBeforeNavigate(
-        coordinatorRef.current,
-        "confirm",
-        confirmDiscard,
-      );
-      if (!canProceed) return;
-      const value = await executeCommand("app.openVault", { path: picked });
-      const info = value as VaultInfo;
-      epochRef.current += 1;
-      coordinatorRef.current?.dispose();
-      coordinatorRef.current = null;
-      setVault(info);
-      setSelected(null);
-      setEditorText("");
-      setDocStatus(null);
-      setConflictPath(null);
-      setMissingPath(null);
-      recentRef.current = [];
-      setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
-      void indexStatus().then(setIndexInfo).catch(() => undefined);
-      void indexErrors().then(setParseErrors).catch(() => undefined);
-    } catch (e: unknown) {
-      // 失败保留当前 vault；把失败尝试写过的进度状态回查成旧 vault 真相。
-      setToast(errorText(e));
-      void indexStatus().then(setIndexInfo).catch(() => undefined);
-      void indexErrors().then(setParseErrors).catch(() => undefined);
-    } finally {
-      if (navLockRef.current !== "idle") setNav("idle");
-    }
-  }, [confirmDiscard]);
+    const picked = await open({ directory: true });
+    if (typeof picked !== "string") return;
+    await openVaultPath(picked);
+  }, [openVaultPath]);
 
   const attachDoc = useCallback(
     (relPath: string, text: string, hash: string, focus = false) => {
@@ -326,6 +342,28 @@ export default function App() {
     },
     [attachDoc, confirmDiscard, vault],
   );
+
+  // 测试构建专用：IRIS_TEST_HOOK=1 时自动打开 vault/doc，供 E1 证据脚本使用。
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const cfg = await testConfig();
+      if (!cfg?.hook || !cfg.vault || testStartedRef.current) return;
+      testStartedRef.current = true;
+      testRef.current = cfg;
+      await testMarker("app_started", cfg);
+      const ok = await openVaultPath(cfg.vault, false);
+      if (!ok || cancelled) return;
+      await testMarker("vault_opened");
+      if (cfg.doc) {
+        await selectDoc(cfg.doc, true);
+        if (!cancelled) await testMarker("doc_opened");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [openVaultPath, selectDoc]);
 
   const closeDoc = useCallback(() => {
     coordinatorRef.current?.dispose();
@@ -525,6 +563,10 @@ export default function App() {
 
   const handleEditorChange = useCallback((text: string, composing: boolean) => {
     if (navLockRef.current !== "idle") return;
+    if (testRef.current?.hook && !inputMarkedRef.current) {
+      inputMarkedRef.current = true;
+      void testMarker("input_accepted", { chars: text.length });
+    }
     coordinatorRef.current?.noteChange(text, composing);
   }, []);
 
@@ -763,6 +805,23 @@ export default function App() {
                 autoFocus={editorFocus}
                 onChange={handleEditorChange}
                 onBlur={handleEditorBlur}
+                onReady={(view) => {
+                  if (!testRef.current?.hook) return;
+                  void testMarker("editor_ready");
+                  if (testRef.current.input) {
+                    // selectDoc 的 navLock 在 onReady 之后才归 idle，延后一拍再输入。
+                    setTimeout(() => {
+                      if (view.dom.isConnected) {
+                        view.dispatch({ changes: { from: 0, insert: "x" } });
+                      }
+                    }, 50);
+                  }
+                }}
+                onPerf={
+                  testRef.current?.perf
+                    ? (ms) => void testMarker("perf", { ms })
+                    : undefined
+                }
               />
             </div>
           )}

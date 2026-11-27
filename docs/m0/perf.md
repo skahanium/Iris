@@ -11,17 +11,19 @@ cargo bench -p iris-core --bench m0
 
 | 项 | 实测 | 预算/说明 |
 |---|---|---|
-| 2k 扫描 | 20.3ms | 记录项 |
-| 2k 首次索引（含 10 篇长文） | 287.1ms | 首次索引记录项；不是冷启动 |
-| 30k 保存（写盘 + 索引） | p50 10.2ms / p95 13.0ms | <100ms ✅ |
+| 2k 扫描 | 19.4–20.3ms | 记录项 |
+| 2k 首次索引（含 10 篇长文） | 287–300ms | 首次索引记录项；不是冷启动 |
+| 30k 保存（写盘 + 索引） | p50 10.1ms / p95 13.9ms | <100ms ✅ |
+| 冷启动 2k → 输入（release，已有索引） | 477ms | <1s ✅ |
+| 30k 击键 P95（release，keydown→rAF） | 13.0ms / 60 samples | <16ms ✅（DevTools 逐帧录像仍可补） |
+| 常驻内存（2k，release 进程树） | 118,464KB ≈ 116MB | <600MB ✅ |
 | ⌘P 2k 合成评分 | 约 24–32ms（debug 测试） | <50ms；真实首结果另测 |
 
-## 未测/待补
+## 说明
 
-- 冷启动 2k → 可输入（GUI 到 `editor_ready/input_accepted`）：未测，不得写达标。
-- 30k 击键到绘制 P95：未测，需 DevTools 人工测量。
-- 常驻内存：需按 app 进程树统计；旧 125MB 无口径，作废。
+- 冷启动/内存/P95 由 `scripts/perf-gui.sh`（`IRIS_PERF_PROFILE=release`）通过 debug 测试钩子驱动真实 release 应用测得；测试钩子只在 `IRIS_TEST_HOOK=1` 时启用。
 - `.iris` 体积：逻辑文本 1,479,620B，`.iris` 约 2.6MB ≈ 1.8×；旧 0.23× 的 du 口径作废。
+- P95 是 keydown→下一帧的 UI 路径代理；DevTools 逐帧绘制录像仍可在发布前补一次。
 
 ## 历史记录
 

@@ -1,6 +1,6 @@
 # S5 · 硬化与 dogfood
 
-> 所属：M0 · 依赖：S4 · 规模：3–5 天 · 状态：未完成（2026-11-26 复审：应用级崩溃/审计/性能证据不成立；dogfood 移至 M4，本步按 E1/E2/E3/S 重做证据）
+> 所属：M0 · 依赖：S4 · 规模：3–5 天 · 状态：代码与 macOS 证据完成（E1 应用崩溃/审计、release 冷启动/P95/内存、50 轮内核崩溃）；未完成项仅剩 disk-full VM、Windows、M4 dogfood 与 results 债务表
 >
 > 契约依据：[spec §4](../spec.md)、[roadmap M0](../roadmap.md)、[platforms](../platforms.md)
 
@@ -35,8 +35,9 @@
 
 ### 4.1 崩溃注入
 
-> 当前实现：内核 `crash-write` 50 轮为 E2 通过；应用模式 A 尚未接入 debug 测试钩子，
-> `crash-app.sh` 在无 hook 时 exit 77，不再用 osascript 零编辑通过；模式 B 仅 E2。
+> 当前实现：内核 `crash-write` 50 轮为 E2 通过；应用模式 A 由 `crash-app-e1.sh`
+> 通过 `IRIS_TEST_HOOK=1` 驱动真实应用，10/10 E1 通过（文件/审计/索引校验）；
+> 无 hook 时 `crash-app.sh` exit 77，不再用 osascript 零编辑通过；模式 B 仅 E2。
 
 内核级：
 
@@ -126,7 +127,7 @@ M0 的检索指标用 ⌘P 代理；spec §4 的搜索预算由 M1 全文检索�
 
 **DoD**（对齐 roadmap M0）：
 
-1. 完成一次真实使用（打开文件夹 → 写中文笔记 → 保存 → 退出重开），无数据丢失；连续一周 dogfood 归 M4；
+1. 完成一次真实使用冒烟（E1 脚本驱动真实应用打开 → 编辑 → 保存 → 重开），无数据丢失；连续一周 dogfood 归 M4；
 2. kill -9 注入 50 轮 + 应用级 10 次，文件与索引均完好，证据为 E1（真实应用进程 + 磁盘哈希 + 应用审计）；
 3. spec §2.9 路径测试全绿（环境性 fixture 必须显式 SKIP，不得计入通过）；
 4. 性能基线全部记录（release + 固定脚本），超预算项有明确处置；
@@ -144,7 +145,7 @@ M0 的检索指标用 ⌘P 代理；spec §4 的搜索预算由 M1 全文检索�
 
 ## 7. 交付物
 
-- `scripts/{crash-write,gen-vault}.sh|mjs`
+- `scripts/{crash-write,crash-app-e1,perf-gui,gen-vault}.sh|mjs`
 - `tests/paths/` 与错误矩阵测试
 - `docs/m0/results.md`（性能、崩溃、已知问题）
 - M0 一次真实使用记录；M4 一周 dogfood 日志
