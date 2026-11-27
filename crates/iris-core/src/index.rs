@@ -14,7 +14,7 @@ use crate::parser::{BlockKind, parse_doc};
 use crate::vault::{DocMeta, mtime_ms};
 use crate::write::cleanup_temp_files;
 
-pub const SCHEMA_VERSION: &str = "1";
+pub const SCHEMA_VERSION: &str = "2";
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IndexStatus {
@@ -42,6 +42,22 @@ pub struct Indexer {
     /// rebuild / reconcile 进度
     done: usize,
     total: usize,
+}
+
+fn refresh_block_ids(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute("UPDATE blocks SET block_id = id_candidate", [])
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    conn.execute(
+        "UPDATE blocks SET block_id = NULL
+         WHERE id_candidate IN (
+           SELECT id_candidate FROM blocks
+           WHERE id_candidate IS NOT NULL
+           GROUP BY id_candidate HAVING COUNT(*) > 1
+         )",
+        [],
+    )
+    .map_err(|e| CoreError::Internal(e.to_string()))?;
+    Ok(())
 }
 
 impl Indexer {
@@ -157,9 +173,17 @@ impl Indexer {
                end_byte      INTEGER NOT NULL,
                start_utf16   INTEGER NOT NULL,
                end_utf16     INTEGER NOT NULL,
-               text          TEXT NOT NULL
+               text          TEXT NOT NULL,
+               block_id      TEXT,
+               id_candidate  TEXT,
+               id_start_byte INTEGER,
+               id_end_byte   INTEGER,
+               id_start_utf16 INTEGER,
+               id_end_utf16  INTEGER
              );
-             CREATE INDEX idx_blocks_doc ON blocks(doc_id, heading_index, ordinal);",
+             CREATE INDEX idx_blocks_doc ON blocks(doc_id, heading_index, ordinal);
+             CREATE INDEX idx_blocks_block_id ON blocks(block_id);
+             CREATE INDEX idx_blocks_id_candidate ON blocks(id_candidate);",
         )
         .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute(
@@ -277,12 +301,21 @@ impl Indexer {
                 |r| r.get(0),
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let old_candidates: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM blocks WHERE doc_id = ?1 AND id_candidate IS NOT NULL",
+                params![doc_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
         tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         for b in &parsed.blocks {
+            let candidate = b.block_id.as_ref().map(|i| i.id.clone());
             tx.execute(
-                "INSERT INTO blocks (doc_id, heading_index, ordinal, kind, level, start_byte, end_byte, start_utf16, end_utf16, text)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT INTO blocks (doc_id, heading_index, ordinal, kind, level, start_byte, end_byte, start_utf16, end_utf16, text,
+                                     block_id, id_candidate, id_start_byte, id_end_byte, id_start_utf16, id_end_utf16)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 params![
                     doc_id,
                     b.heading_index as i64,
@@ -293,10 +326,24 @@ impl Indexer {
                     b.end_byte as i64,
                     b.start_utf16 as i64,
                     b.end_utf16 as i64,
-                    b.text
+                    b.text,
+                    candidate,
+                    candidate,
+                    b.block_id.as_ref().map(|i| i.start_byte as i64),
+                    b.block_id.as_ref().map(|i| i.end_byte as i64),
+                    b.block_id.as_ref().map(|i| i.start_utf16 as i64),
+                    b.block_id.as_ref().map(|i| i.end_utf16 as i64),
                 ],
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        }
+        let new_candidates = parsed
+            .blocks
+            .iter()
+            .filter(|b| b.block_id.is_some())
+            .count();
+        if old_candidates > 0 || new_candidates > 0 {
+            refresh_block_ids(&tx)?;
         }
         tx.commit()
             .map_err(|e| CoreError::Internal(e.to_string()))?;
@@ -347,9 +394,21 @@ impl Indexer {
     }
 
     pub fn remove_file(&mut self, rel_path: &str) {
+        let had_candidates = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM blocks b JOIN documents d ON d.id = b.doc_id
+                 WHERE d.path = ?1 AND b.id_candidate IS NOT NULL",
+                params![rel_path],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap_or(0);
         let _ = self
             .conn
             .execute("DELETE FROM documents WHERE path = ?1", params![rel_path]);
+        if had_candidates > 0 {
+            let _ = refresh_block_ids(&self.conn);
+        }
     }
 
     pub fn contains(&self, rel_path: &str) -> bool {
@@ -362,6 +421,31 @@ impl Indexer {
             .optional()
             .map(|r| r.is_some())
             .unwrap_or(false)
+    }
+
+    pub fn has_effective_block_id(&self, id: &str) -> Result<bool, CoreError> {
+        self.conn
+            .query_row(
+                "SELECT 1 FROM blocks WHERE block_id = ?1 LIMIT 1",
+                params![id],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|r| r.is_some())
+            .map_err(|e| CoreError::Internal(e.to_string()))
+    }
+
+    /// 冻结 ID 分配前的全库候选检查：候选也算占用，避免新 ID 与手写冲突。
+    pub fn has_block_id_candidate(&self, id: &str) -> Result<bool, CoreError> {
+        self.conn
+            .query_row(
+                "SELECT 1 FROM blocks WHERE id_candidate = ?1 LIMIT 1",
+                params![id],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|r| r.is_some())
+            .map_err(|e| CoreError::Internal(e.to_string()))
     }
 
     /// 全量重建：清空两表，扫描全部 `.md` 逐文件索引；每 50 个回调进度。
@@ -642,6 +726,38 @@ mod tests {
         assert!(outcome.skipped.is_some());
         assert!(!idx.contains("link.md"));
         assert_eq!(idx.doc_list().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn block_ids_are_indexed_and_duplicates_demoted_then_restored() {
+        let v = TempVault::new();
+        v.write("a.md", "# A\n\n段落 ^a1b2c\n");
+        v.write("b.md", "# B\n\n段落 ^a1b2c\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+
+        let effective = |idx: &Indexer, path: &str| -> Option<String> {
+            idx.conn
+                .query_row(
+                    "SELECT block_id FROM blocks JOIN documents ON documents.id = blocks.doc_id WHERE documents.path = ?1 AND block_id IS NOT NULL",
+                    params![path],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap()
+        };
+        assert_eq!(effective(&idx, "a.md"), None, "重复 ID 必须降级");
+        assert_eq!(effective(&idx, "b.md"), None, "重复 ID 必须降级");
+
+        v.write("b.md", "# B\n\n段落 ^z9y8x\n");
+        idx.index_file(&v.root.to_string_lossy(), "b.md").unwrap();
+        assert_eq!(
+            effective(&idx, "a.md").as_deref(),
+            Some("a1b2c"),
+            "冲突解除后原 ID 应恢复"
+        );
+        assert_eq!(effective(&idx, "b.md").as_deref(), Some("z9y8x"));
+        assert!(idx.has_block_id_candidate("a1b2c").unwrap());
     }
 
     #[test]

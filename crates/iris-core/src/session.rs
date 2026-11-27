@@ -6,13 +6,25 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use serde::Serialize;
+
 use crate::error::CoreError;
 use crate::event::{EventSink, KernelEvent, SelfWriteLog, null_sink};
 use crate::index::{IndexStatus, Indexer};
 use crate::model::Actor;
+use crate::parser::{Block, BlockKind, parse_doc};
 use crate::vault::{DocMeta, VaultInfo, VaultSession};
 use crate::watcher::WatcherHandle;
 use crate::write::WriteResult;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FreezeResult {
+    pub rel_path: String,
+    pub block_id: String,
+    pub snapshot: String,
+    pub hash: String,
+    pub mtime_ms: i64,
+}
 
 #[derive(Default)]
 pub struct Session {
@@ -187,6 +199,69 @@ impl Session {
         Ok(result)
     }
 
+    /// R1：冻结块身份。文本块在行尾追加 ` ^id`；非文本块在块后追加独立行 `^id`。
+    /// 已有有效 ID 幂等返回；重复/冲突 ID 不信任，要求先修复。
+    pub fn freeze_block(&self, rel_path: &str, address: &str) -> Result<FreezeResult, CoreError> {
+        let (heading, ordinal) = parse_block_address(address)?;
+        let vault = self.vault()?;
+        let doc = vault.read_doc(rel_path)?;
+        let parsed = parse_doc(&doc.text);
+        let block = parsed
+            .blocks
+            .iter()
+            .find(|b| b.heading_index == heading && b.ordinal == ordinal)
+            .ok_or(CoreError::NotFound)?;
+        let snapshot = block_snapshot(block);
+
+        if let Some(existing) = block.block_id.as_ref() {
+            let effective = {
+                let index = self.index()?;
+                let idx = index
+                    .lock()
+                    .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+                idx.has_effective_block_id(&existing.id)?
+            };
+            if effective {
+                return Ok(FreezeResult {
+                    rel_path: rel_path.to_string(),
+                    block_id: existing.id.clone(),
+                    snapshot,
+                    hash: doc.hash,
+                    mtime_ms: doc.mtime_ms,
+                });
+            }
+            return Err(CoreError::Internal(
+                "块 ID 冲突：请先修复重复或非法 ID".into(),
+            ));
+        }
+
+        let id = {
+            let index = self.index()?;
+            let idx = index
+                .lock()
+                .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+            allocate_block_id(&idx, rel_path, &block.text)?
+        };
+        let (at, marker) = id_insertion(block, &id)?;
+        let mut content = doc.text.clone();
+        content.insert_str(at, &marker);
+        let result = crate::write::write_doc(
+            &vault.root_string(),
+            rel_path,
+            &content,
+            Some(&doc.hash),
+            &Actor::User,
+        )?;
+        self.after_write(rel_path, &result.hash);
+        Ok(FreezeResult {
+            rel_path: rel_path.to_string(),
+            block_id: id,
+            snapshot,
+            hash: result.hash,
+            mtime_ms: result.mtime_ms,
+        })
+    }
+
     /// 新建：must-not-exist 语义 + 自写登记 + 立即索引。
     pub fn create_doc(
         &self,
@@ -308,6 +383,70 @@ impl Session {
     }
 }
 
+fn parse_block_address(address: &str) -> Result<(u32, u32), CoreError> {
+    let rest = address.strip_prefix('#').ok_or(CoreError::InvalidParams)?;
+    let (heading, ordinal) = rest.split_once("/¶").ok_or(CoreError::InvalidParams)?;
+    let heading = heading
+        .parse::<u32>()
+        .map_err(|_| CoreError::InvalidParams)?;
+    let ordinal = ordinal
+        .parse::<u32>()
+        .map_err(|_| CoreError::InvalidParams)?;
+    if ordinal == 0 {
+        return Err(CoreError::InvalidParams);
+    }
+    Ok((heading, ordinal))
+}
+
+fn block_snapshot(block: &Block) -> String {
+    let mut text = block.text.clone();
+    if let Some(span) = block.block_id.as_ref() {
+        let local_start = span.start_byte.saturating_sub(block.start_byte);
+        let local_end = span.end_byte.saturating_sub(block.start_byte);
+        if local_start <= local_end && local_end <= text.len() {
+            text.replace_range(local_start..local_end, "");
+        }
+    }
+    text.trim().chars().take(40).collect()
+}
+
+fn id_insertion(block: &Block, id: &str) -> Result<(usize, String), CoreError> {
+    let text_kind = matches!(
+        block.kind,
+        BlockKind::Heading | BlockKind::Paragraph | BlockKind::QuoteParagraph | BlockKind::ListItem
+    );
+    if text_kind {
+        Ok((block.end_byte, format!(" ^{id}")))
+    } else {
+        Ok((block.end_byte, format!("\n^{id}")))
+    }
+}
+
+fn allocate_block_id(index: &Indexer, rel_path: &str, text: &str) -> Result<String, CoreError> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for _ in 0..10_000 {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let seed = format!("{rel_path}:{text}:{started}:{n}");
+        let hash = blake3::hash(seed.as_bytes());
+        let mut value = u32::from_le_bytes(hash.as_bytes()[..4].try_into().unwrap());
+        const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+        let mut id = String::with_capacity(5);
+        for _ in 0..5 {
+            id.push(ALPHABET[(value % 36) as usize] as char);
+            value /= 36;
+        }
+        if !index.has_block_id_candidate(&id)? {
+            return Ok(id);
+        }
+    }
+    Err(CoreError::Internal("无法分配唯一块 ID".into()))
+}
+
 #[cfg(test)]
 mod tests {
     fn unique_suffix() -> String {
@@ -349,6 +488,57 @@ mod tests {
         assert_eq!(
             session.vault().unwrap().read_doc("a.md").unwrap().text,
             "# a"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_block_is_idempotent_and_writes_valid_inline_id() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "# A\n\n段落\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let first = session.freeze_block("a.md", "#1/¶2").unwrap();
+        assert_eq!(first.block_id.len(), 5);
+        assert!(
+            first
+                .block_id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        );
+        let text = fs::read_to_string(root.join("a.md")).unwrap();
+        assert!(text.contains(&format!("段落 ^{}", first.block_id)));
+        let hash_after = crate::vault::read_doc(root.to_str().unwrap(), "a.md")
+            .unwrap()
+            .hash;
+
+        let second = session.freeze_block("a.md", "#1/¶2").unwrap();
+        assert_eq!(second.block_id, first.block_id);
+        assert_eq!(second.hash, hash_after);
+        assert!(
+            fs::read_to_string(root.join("a.md"))
+                .unwrap()
+                .matches('^')
+                .count()
+                == 1
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_non_text_block_uses_trailer_line() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "```\nx\n```\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let result = session.freeze_block("a.md", "#0/¶1").unwrap();
+        let text = fs::read_to_string(root.join("a.md")).unwrap();
+        assert!(text.contains(&format!("\n^{}\n", result.block_id)));
+        let parsed = crate::parser::parse_doc(&text);
+        assert_eq!(parsed.blocks.len(), 1, "trailer 不应成为正文块");
+        assert_eq!(
+            parsed.blocks[0].block_id.as_ref().unwrap().id,
+            result.block_id
         );
         let _ = fs::remove_dir_all(&root);
     }

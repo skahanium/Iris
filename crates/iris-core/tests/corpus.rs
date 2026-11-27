@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use iris_core::parser::{Block, BlockKind, parse_doc};
+use iris_core::parser::{Block, BlockIdSpan, BlockKind, parse_doc};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -24,6 +24,8 @@ struct ExpectedBlock {
     start_utf16: usize,
     end_utf16: usize,
     text: String,
+    #[serde(default)]
+    block_id: Option<BlockIdSpan>,
 }
 
 fn kind_str(kind: BlockKind) -> &'static str {
@@ -54,6 +56,7 @@ fn to_expected(blocks: &[Block]) -> Expected {
                 start_utf16: b.start_utf16,
                 end_utf16: b.end_utf16,
                 text: b.text.clone(),
+                block_id: b.block_id.clone(),
             })
             .collect(),
     }
@@ -133,6 +136,12 @@ fn corpus_matches_expected_json() {
                 path.display()
             );
             assert_eq!(a.text, e.text, "{} 第 {i} 块 text", path.display());
+            assert_eq!(
+                a.block_id,
+                e.block_id,
+                "{} 第 {i} 块 block_id",
+                path.display()
+            );
         }
     }
     assert!(cases >= 2, "语料至少 2 个用例");

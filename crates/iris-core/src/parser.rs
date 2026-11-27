@@ -25,6 +25,16 @@ pub enum BlockKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockIdSpan {
+    /// 5 位小写 base36，不含 `^`
+    pub id: String,
+    pub start_byte: usize,
+    pub end_byte: usize,
+    pub start_utf16: usize,
+    pub end_utf16: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Block {
     pub heading_index: u32,
     pub ordinal: u32,
@@ -35,6 +45,8 @@ pub struct Block {
     pub start_utf16: usize,
     pub end_utf16: usize,
     pub text: String,
+    /// 冻结 ID；不改变 text/区间不变量。无效或重复由索引层降级。
+    pub block_id: Option<BlockIdSpan>,
 }
 
 #[derive(Debug, Clone)]
@@ -70,11 +82,144 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
     let options = comrak_options();
     let root = comrak::parse_document(&arena, body, &options);
     ctx.walk_children(root);
+    attach_block_ids(source, &mut blocks);
 
     ParsedDoc {
         body_offset,
         frontmatter_error,
         blocks,
+    }
+}
+
+fn is_text_block(kind: BlockKind) -> bool {
+    matches!(
+        kind,
+        BlockKind::Heading | BlockKind::Paragraph | BlockKind::QuoteParagraph | BlockKind::ListItem
+    )
+}
+
+fn is_trailer_block(kind: BlockKind) -> bool {
+    matches!(
+        kind,
+        BlockKind::Code
+            | BlockKind::Math
+            | BlockKind::Table
+            | BlockKind::Html
+            | BlockKind::Footnote
+    )
+}
+
+fn valid_id_token(token: &str) -> Option<&str> {
+    let rest = token.strip_prefix('^')?;
+    if rest.len() != 5
+        || !rest
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some(rest)
+}
+
+/// 行尾 ID：必须是最后 token，且 token 前有空白；不改变 text。
+fn find_inline_id(text: &str) -> Option<(String, usize, usize)> {
+    let end = text.trim_end_matches([' ', '\t', '\r', '\n']).len();
+    if end == 0 {
+        return None;
+    }
+    let token_start = text[..end].rfind(char::is_whitespace).map(|i| i + 1)?;
+    let token = &text[token_start..end];
+    let id = valid_id_token(token)?;
+    // token 前必须有空白（rfind 已保证）；token 本身必须在末尾。
+    Some((id.to_string(), token_start, end))
+}
+
+fn utf16_of(source: &str, byte: usize) -> usize {
+    source[..byte.min(source.len())].encode_utf16().count()
+}
+
+fn attach_block_ids(source: &str, blocks: &mut Vec<Block>) {
+    // 1) 文本块的行尾 ID。
+    for b in blocks.iter_mut() {
+        if !is_text_block(b.kind) {
+            continue;
+        }
+        if let Some((id, local_start, local_end)) = find_inline_id(&b.text) {
+            let start = b.start_byte + local_start;
+            let end = b.start_byte + local_end;
+            b.block_id = Some(BlockIdSpan {
+                id,
+                start_byte: start,
+                end_byte: end,
+                start_utf16: utf16_of(source, start),
+                end_utf16: utf16_of(source, end),
+            });
+        }
+    }
+
+    // 2) 围栏代码/公式/表格/HTML/脚注：块后单独一行的 ID 作为 trailer，
+    // 该行不是正文块，移除后重排 ordinal。
+    let mut remove = vec![false; blocks.len()];
+    for i in 0..blocks.len() {
+        if !is_trailer_block(blocks[i].kind) || blocks[i].block_id.is_some() {
+            continue;
+        }
+        let Some(next) = blocks.get(i + 1) else {
+            continue;
+        };
+        if next.kind != BlockKind::Paragraph {
+            continue;
+        }
+        let between =
+            &source[blocks[i].end_byte.min(source.len())..next.start_byte.min(source.len())];
+        if !between.chars().all(char::is_whitespace) {
+            continue;
+        }
+        let trailer = next.text.trim();
+        let Some(id) = valid_id_token(trailer) else {
+            continue;
+        };
+        let Some(local_start) = next.text.find('^') else {
+            continue;
+        };
+        let start = next.start_byte + local_start;
+        let end = start + 1 + id.len();
+        blocks[i].block_id = Some(BlockIdSpan {
+            id: id.to_string(),
+            start_byte: start,
+            end_byte: end,
+            start_utf16: utf16_of(source, start),
+            end_utf16: utf16_of(source, end),
+        });
+        remove[i + 1] = true;
+    }
+    if remove.iter().any(|x| *x) {
+        let mut idx = 0;
+        blocks.retain(|_| {
+            let keep = !remove[idx];
+            idx += 1;
+            keep
+        });
+        renumber_ordinals(blocks);
+    }
+}
+
+fn renumber_ordinals(blocks: &mut [Block]) {
+    let mut heading = u32::MAX;
+    let mut ordinal = 0u32;
+    for b in blocks.iter_mut() {
+        if b.kind == BlockKind::Heading {
+            heading = b.heading_index;
+            ordinal = 1;
+            b.ordinal = 1;
+            continue;
+        }
+        if b.heading_index != heading {
+            heading = b.heading_index;
+            ordinal = 0;
+        }
+        ordinal += 1;
+        b.ordinal = ordinal;
     }
 }
 
@@ -178,6 +323,7 @@ impl<'a> Ctx<'a> {
             start_utf16,
             end_utf16,
             text: self.source[start..end].to_string(),
+            block_id: None,
         });
     }
 
@@ -198,6 +344,7 @@ impl<'a> Ctx<'a> {
             start_utf16,
             end_utf16,
             text: self.source[start..end].to_string(),
+            block_id: None,
         });
     }
 
@@ -423,6 +570,58 @@ mod tests {
             assert_eq!(b.text, &src[b.start_byte..b.end_byte]);
             assert!(b.start_byte <= b.end_byte);
         }
+    }
+
+    #[test]
+    fn inline_block_id_is_extracted_without_changing_text() {
+        let src = "# 标题 ^h3k9m\n\n段落 ^abc12\n\n- 列表 ^x9y8z\n";
+        let doc = parse_doc(src);
+        let ids: Vec<_> = doc
+            .blocks
+            .iter()
+            .filter_map(|b| b.block_id.as_ref().map(|i| i.id.as_str()))
+            .collect();
+        assert_eq!(ids, vec!["h3k9m", "abc12", "x9y8z"]);
+        for b in &doc.blocks {
+            assert_eq!(b.text, &src[b.start_byte..b.end_byte]);
+        }
+        let p = doc
+            .blocks
+            .iter()
+            .find(|b| b.kind == BlockKind::Paragraph)
+            .unwrap();
+        let span = p.block_id.as_ref().unwrap();
+        assert_eq!(&src[span.start_byte..span.end_byte], "^abc12");
+        assert_eq!(
+            span.start_utf16,
+            src[..span.start_byte].encode_utf16().count()
+        );
+    }
+
+    #[test]
+    fn invalid_or_unanchored_ids_are_plain_text() {
+        let src = "# 标题^h3k9m\n\n段落 ^ABCDE\n\n段落 ^abc1\n";
+        let doc = parse_doc(src);
+        assert!(doc.blocks.iter().all(|b| b.block_id.is_none()));
+    }
+
+    #[test]
+    fn non_text_block_trailer_id_is_attached_and_line_removed() {
+        let src = "```rs\nfn main() {}\n```\n^c0de5\n\n下一段\n";
+        let doc = parse_doc(src);
+        assert_eq!(kinds(&doc), vec!["code", "paragraph"]);
+        let code = &doc.blocks[0];
+        assert_eq!(code.block_id.as_ref().unwrap().id, "c0de5");
+        assert_eq!(code.text, "```rs\nfn main() {}\n```");
+        assert_eq!(doc.blocks[1].ordinal, 2);
+        assert_eq!(doc.blocks[1].text, "下一段");
+    }
+
+    #[test]
+    fn duplicate_or_invalid_trailer_is_not_attached() {
+        let src = "```\nx\n```\n^bad-id\n\n正文\n";
+        let doc = parse_doc(src);
+        assert!(doc.blocks.iter().all(|b| b.block_id.is_none()));
     }
 
     #[test]

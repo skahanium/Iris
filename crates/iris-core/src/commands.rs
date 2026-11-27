@@ -185,6 +185,20 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "block.freeze".into(),
+            title: "冻结块身份".into(),
+            description: "为指定块写入全库唯一的冻结 ID".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M1a".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("doc", "string", true),
+                param("address", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "index.rebuild".into(),
             title: "重建索引".into(),
             description: "全量重建索引".into(),
@@ -254,6 +268,12 @@ pub fn execute(
         "doc.openQuickly" => {
             let query = params.get("query").and_then(|v| v.as_str());
             Ok(serde_json::json!({ "action": "quickOpen", "query": query }))
+        }
+        "block.freeze" => {
+            let doc = str_param(&params, "doc")?;
+            let address = str_param(&params, "address")?;
+            let result = session.freeze_block(doc, address)?;
+            serde_json::to_value(&result).map_err(|e| CoreError::Internal(e.to_string()))
         }
         "index.rebuild" => {
             let status = session.rebuild_index()?;
@@ -426,6 +446,42 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code(), "VAULT_NOT_FOUND");
+    }
+
+    #[test]
+    fn execute_block_freeze_returns_id() {
+        let root = std::env::temp_dir().join(format!(
+            "iris-freeze-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.md"), "# A\n\n段落\n").unwrap();
+        let mut session = Session::new();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        let value = execute(
+            &mut session,
+            "block.freeze",
+            serde_json::json!({ "doc": "a.md", "address": "#1/¶2" }),
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap();
+        let id = value["block_id"].as_str().unwrap();
+        assert_eq!(id.len(), 5);
+        assert!(
+            id.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -35,6 +35,10 @@ import type { DocMeta } from "./ipc/bindings/DocMeta";
 import type { VaultInfo } from "./ipc/bindings/VaultInfo";
 import styles from "./App.module.css";
 
+// R1 先落内核与徽记；block.freeze 等编辑器块选择 UI 接线后再进入宿主面板。
+const hostVisibleCommands = (items: CommandDescriptor[]): CommandDescriptor[] =>
+  items.filter((c) => c.id !== "block.freeze");
+
 export default function App() {
   const [commands, setCommands] = useState<CommandDescriptor[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -274,7 +278,7 @@ export default function App() {
     );
     listenersReadyRef.current = Promise.all(tracks).then(() => undefined);
     listCommands(buildCommandContext(null, false))
-      .then(setCommands)
+      .then((items) => setCommands(hostVisibleCommands(items)))
       .catch((e: unknown) => setToast(errorText(e)));
     executeCommand("app.about")
       .then((value) => {
@@ -646,7 +650,7 @@ export default function App() {
   const openPalette = useCallback(async () => {
     const context = buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false);
     try {
-      setCommands(await listCommands(context));
+      setCommands(hostVisibleCommands(await listCommands(context)));
     } catch (e: unknown) {
       setToast(errorText(e));
     }
@@ -733,7 +737,7 @@ export default function App() {
     );
     listCommands(context)
       .then((next) => {
-        if (epochRef.current === epoch) setCommands(next);
+        if (epochRef.current === epoch) setCommands(hostVisibleCommands(next));
       })
       .catch(() => undefined);
   }, [vault?.root, selected, missingPath, docStatus?.kind, docStatus?.baselineHash]);

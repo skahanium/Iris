@@ -3,6 +3,7 @@ import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
+import { blockIdExtension } from "./blockIds";
 import styles from "./DocEditor.module.css";
 
 export interface DocEditorProps {
@@ -50,6 +51,7 @@ export function DocEditor({
       extensions: [
         editableComp.of(EditorState.readOnly.of(readOnly)),
         history(),
+        blockIdExtension(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         markdown(),
         EditorView.lineWrapping,
@@ -97,6 +99,15 @@ export function DocEditor({
           ".cm-scroller": {
             fontFamily: "var(--font-prose)",
             lineHeight: "1.8",
+          },
+          ".cm-block-id": {
+            fontFamily: "var(--font-mono)",
+            fontSize: "11px",
+            color: "var(--muted)",
+            border: "1px solid var(--hairline)",
+            borderRadius: "4px",
+            padding: "0 3px",
+            verticalAlign: "2px",
           },
           ".cm-content": {
             maxWidth: "68ch",
