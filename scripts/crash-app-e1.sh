@@ -8,13 +8,14 @@ APP="$ROOT/target/debug/iris-app"
 ROUNDS="${ROUNDS:-10}"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
+# 测试隔离：同名进程（例如手工验收实例）会让 System Events 把按键发给错误窗口。
+pkill -9 -x iris-app 2>/dev/null || true
 mkdir -p "$VAULT"
 printf '# A\n\nBASE\n' >"$VAULT/A.md"
 
 echo "构建应用与 write_loop…"
 (cd "$ROOT" && pnpm tauri build --debug --no-bundle >/dev/null)
-[ -x "$ROOT/target/debug/examples/write_loop" ] || \
-  cargo build -q -p iris-core --example write_loop --manifest-path "$ROOT/Cargo.toml"
+cargo build -q -p iris-core --example write_loop --manifest-path "$ROOT/Cargo.toml"
 
 for i in $(seq 1 "$ROUNDS"); do
   AUDIT="$WORK/audit-$i"
@@ -89,9 +90,11 @@ for i in $(seq 1 "$ROUNDS"); do
   grep -q '"step":"input_accepted"' "$EVIDENCE/markers.jsonl"
 
   # 审计：至少一条 begin；commit 的 hash 必须与某次落盘内容一致
-  python3 - "$AUDIT" "$SEED" "$NEW" <<'PY'
-import glob, hashlib, json, os, sys
-audit_dir, seed, new = sys.argv[1:4]
+  SEED_HASH=$("$ROOT/target/debug/examples/write_loop" --hash "$SEED")
+  NEW_HASH=$("$ROOT/target/debug/examples/write_loop" --hash "$NEW")
+  python3 - "$AUDIT" "$SEED_HASH" "$NEW_HASH" "$PID" <<'PY'
+import glob, json, os, sys
+audit_dir, seed_hash, new_hash, pid = sys.argv[1:5]
 lines = []
 for f in glob.glob(os.path.join(audit_dir, "audit.jsonl*")):
     with open(f, encoding="utf-8", errors="strict") as fh:
@@ -101,10 +104,20 @@ for f in glob.glob(os.path.join(audit_dir, "audit.jsonl*")):
                 lines.append(json.loads(line))
 assert lines, "审计目录为空"
 assert any(x.get("fields", {}).get("op") == "begin" for x in lines), "缺 begin"
-assert any("pid" in x.get("fields", {}) for x in lines), "缺 pid"
-assert any("actor" in x.get("fields", {}) for x in lines), "缺 actor"
-assert any("hash" in x.get("fields", {}) for x in lines), "缺 commit hash"
+assert any(x.get("fields", {}).get("pid") == int(pid) for x in lines), "pid 不属于本轮应用"
+assert any(x.get("fields", {}).get("actor") for x in lines), "缺 actor"
+commit_hashes = {
+    x.get("fields", {}).get("hash")
+    for x in lines
+    if x.get("fields", {}).get("op") == "commit"
+}
+assert commit_hashes, "缺 commit"
+assert commit_hashes <= {seed_hash, new_hash}, f"commit hash 不属于 seed/new：{commit_hashes}"
 PY
+  if find "$VAULT" -type f -name 'audit*' | grep -q .; then
+    echo "第 $i 轮失败：vault 内出现审计文件" >&2
+    exit 1
+  fi
 
   "$ROOT/target/debug/examples/write_loop" --verify-index "$VAULT" >/dev/null
   printf '.'

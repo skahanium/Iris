@@ -39,6 +39,17 @@ describe("bindShortcuts", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it("组合期间与 compositionend 宽限内不触发", () => {
+    const handler = vi.fn();
+    unbind = bindShortcuts([{ key: "k", meta: true, handler }]);
+    window.dispatchEvent(new CompositionEvent("compositionstart"));
+    fire({ key: "k", metaKey: true });
+    expect(handler).not.toHaveBeenCalled();
+    window.dispatchEvent(new CompositionEvent("compositionend"));
+    fire({ key: "k", metaKey: true });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it("解绑后不再触发", () => {
     const handler = vi.fn();
     const stop = bindShortcuts([{ key: "k", meta: true, handler }]);

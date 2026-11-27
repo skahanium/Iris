@@ -49,6 +49,8 @@
 
 ## 事件（初版）
 
+逻辑事件名使用点号；Tauri 传输层不允许点号，实际统一走单个合法事件 `iris:kernel`，载荷为 `{ name, payload }`；前端 `src/ipc/events.ts` 按逻辑名分发。
+
 | 事件 | 载荷 | 说明 |
 |---|---|---|
 | `index.ready` | docs, blocks | 索引可用（首建 / 重建 / 全量对账完成） |

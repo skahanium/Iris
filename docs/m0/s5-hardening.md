@@ -1,6 +1,6 @@
 # S5 · 硬化与 dogfood
 
-> 所属：M0 · 依赖：S4 · 规模：3–5 天 · 状态：代码与 macOS 证据完成（E1 应用崩溃/审计、release 冷启动/P95/内存、50 轮内核崩溃）；未完成项仅剩 Windows、M4 dogfood 与 results 债务表
+> 所属：M0 · 依赖：S4 · 规模：3–5 天 · 状态：**M0 macOS 完成**（2026-11-27；E1 崩溃/审计、关窗强杀、20MB、磁盘满、release 性能均通过）；Windows 后置 v1.1，dogfood 后置 M4
 >
 > 契约依据：[spec §4](../spec.md)、[roadmap M0](../roadmap.md)、[platforms](../platforms.md)
 

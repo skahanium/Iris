@@ -430,6 +430,28 @@ mod tests {
     }
 
     #[test]
+    fn watcher_create_reflects_within_one_second() {
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+        let t = Instant::now();
+        fs::write(env.root.join("one.md"), "# one").unwrap();
+        assert!(env.wait_for(|| env.doc_count() == 1));
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "外部新建到索引超过 1s：{:?}",
+            t.elapsed()
+        );
+        fs::remove_file(env.root.join("one.md")).unwrap();
+        let t = Instant::now();
+        assert!(env.wait_for(|| env.doc_count() == 0));
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "外部删除到索引超过 1s：{:?}",
+            t.elapsed()
+        );
+    }
+
+    #[test]
     fn watcher_delete_removes_from_index() {
         let env = Env::new();
         std::thread::sleep(Duration::from_millis(300));

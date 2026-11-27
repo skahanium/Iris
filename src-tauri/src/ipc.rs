@@ -307,7 +307,11 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
             ),
             KernelEvent::DocsChanged => ("docs.changed", serde_json::json!({})),
         };
-        let _ = app_handle.emit(name, payload);
+        // Tauri 事件名不允许点号；传输层用单一合法事件，逻辑名保留在载荷内。
+        let _ = app_handle.emit(
+            "iris:kernel",
+            serde_json::json!({ "name": name, "payload": payload }),
+        );
     }));
 }
 

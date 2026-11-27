@@ -69,6 +69,17 @@ pub fn write_doc(
         op = "begin",
         "write begin"
     );
+    // 验收专用：把保存拉长到可被 kill -9 命中的窗口。仅 debug + IRIS_TEST_HOOK=1
+    // 且显式设置 IRIS_TEST_SAVE_DELAY_MS 时生效，正常构建/运行零影响。
+    if cfg!(debug_assertions)
+        && std::env::var("IRIS_TEST_HOOK").ok().as_deref() == Some("1")
+        && let Some(ms) = std::env::var("IRIS_TEST_SAVE_DELAY_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(|v| v.min(10_000))
+    {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
     validate_rel_path(rel_path)?;
     let target = resolve_write_target(root, rel_path)?;
 

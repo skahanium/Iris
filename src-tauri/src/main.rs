@@ -32,6 +32,13 @@ fn main() {
             }
             let state = app.state::<ipc::AppState>();
             ipc::attach_event_bridge(app.handle().clone(), &state);
+            // 验收专用：显式打开 Web Inspector（仅 debug 构建；release 走录像降级口径）。
+            #[cfg(debug_assertions)]
+            if std::env::var("IRIS_OPEN_DEVTOOLS").ok().as_deref() == Some("1")
+                && let Some(window) = app.get_webview_window("main")
+            {
+                window.open_devtools();
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

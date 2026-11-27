@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
 import { CommandPalette } from "./shell/CommandPalette";
 import { QuickOpen } from "./shell/QuickOpen";
 import { StatusBar } from "./shell/StatusBar";
@@ -28,6 +27,7 @@ import {
   readDoc,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
+import { listenKernel } from "./ipc/events";
 import type { IndexStatus } from "./ipc/bindings/IndexStatus";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
 import type { DocContent } from "./ipc/bindings/DocContent";
@@ -55,6 +55,8 @@ export default function App() {
   const [navLock, setNavLock] = useState<"idle" | "opening" | "selecting" | "reloading">("idle");
 
   const coordinatorRef = useRef<SaveCoordinator | null>(null);
+  const vaultRef = useRef<VaultInfo | null>(null);
+  vaultRef.current = vault;
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
   const navLockRef = useRef<"idle" | "opening" | "selecting" | "reloading">("idle");
@@ -64,6 +66,11 @@ export default function App() {
   const testRef = useRef<TestConfig | null>(null);
   const testStartedRef = useRef(false);
   const inputMarkedRef = useRef(false);
+  const listenersReadyRef = useRef<Promise<void>>(Promise.resolve());
+  const listenerStatusRef = useRef<{ ready: string[]; errors: string[] }>({
+    ready: [],
+    errors: [],
+  });
   const setNav = (next: typeof navLock) => {
     navLockRef.current = next;
     setNavLock(next);
@@ -101,9 +108,23 @@ export default function App() {
 
   useEffect(() => {
     const unlisteners: Array<Promise<() => void>> = [];
-    const track = (p: Promise<() => void>) => {
-      p.catch(() => undefined);
-      unlisteners.push(p);
+    const tracks: Promise<void>[] = [];
+    const status = { ready: [] as string[], errors: [] as string[] };
+    listenerStatusRef.current = status;
+    const track = (name: string, p: Promise<() => void>) => {
+      const seen = p.then(
+        (unlisten) => {
+          status.ready.push(name);
+          return unlisten;
+        },
+        (err: unknown) => {
+          status.errors.push(`${name}: ${String(err)}`);
+          throw err;
+        },
+      );
+      seen.catch(() => undefined);
+      unlisteners.push(seen);
+      tracks.push(seen.then(() => undefined, () => undefined));
     };
     const refreshIndex = () => {
       const epoch = epochRef.current;
@@ -127,6 +148,7 @@ export default function App() {
         baselineHash: coordinator.getStatus().baselineHash,
         message: "文件已在外部删除或移动",
       });
+      if (testRef.current?.hook) void testMarker("doc_missing", { path });
     };
     const refreshDocs = () => {
       const epoch = epochRef.current;
@@ -134,6 +156,12 @@ export default function App() {
         .then((docs) => {
           if (epochRef.current !== epoch || navLockRef.current === "opening") return;
           setVault((v) => (v ? { ...v, docs } : v));
+          if (testRef.current?.hook) {
+            void testMarker("docs_refreshed", {
+              count: docs.length,
+              paths: docs.map((d) => d.rel_path),
+            });
+          }
           const path = selectedRef.current;
           const coordinator = coordinatorRef.current;
           if (path && coordinator && !docs.some((d) => d.rel_path === path)) {
@@ -144,11 +172,12 @@ export default function App() {
     };
 
     track(
-      listen<{ done: number; total: number }>("index.progress", (e) => {
+      "index.progress",
+      listenKernel<{ done: number; total: number }>("index.progress", (payload) => {
         setIndexInfo((prev) => ({
           state: "indexing",
-          done: e.payload.done,
-          total: e.payload.total,
+          done: payload.done,
+          total: payload.total,
           docs: prev?.docs ?? 0,
           blocks: prev?.blocks ?? 0,
           parse_errors: prev?.parse_errors ?? 0,
@@ -157,19 +186,31 @@ export default function App() {
       }),
     );
     track(
-      listen<{ docs: number; blocks: number }>("index.ready", () => {
+      "index.ready",
+      listenKernel<{ docs: number; blocks: number }>("index.ready", (payload) => {
+        if (testRef.current?.hook) {
+          void testMarker("index_ready", {
+            docs: payload.docs,
+            blocks: payload.blocks,
+          });
+        }
         refreshIndex();
         refreshDocs();
       }),
     );
     track(
-      listen("index.error", () => {
+      "index.error",
+      listenKernel("index.error", () => {
         refreshIndex();
       }),
     );
     track(
-      listen<{ relPath: string; change: string }>("doc.changed", (e) => {
-        const { relPath, change } = e.payload;
+      "doc.changed",
+      listenKernel<{ relPath: string; change: string }>("doc.changed", (payload) => {
+        const { relPath, change } = payload;
+        if (testRef.current?.hook) {
+          void testMarker("doc_changed", { relPath, change });
+        }
         refreshIndex();
         if (change === "modified") {
           if (selectedRef.current !== relPath) return;
@@ -185,6 +226,9 @@ export default function App() {
                 coordinator.markExternalConflict();
                 setMissingPath(null);
                 setConflictPath(path);
+                if (testRef.current?.hook) {
+                  void testMarker("external_conflict", { path });
+                }
                 return;
               }
               // 干净文档：自动采纳磁盘内容，不显示可丢数据的“重新载入”横幅。
@@ -192,6 +236,13 @@ export default function App() {
               setEditorText(content.text);
               setConflictPath(null);
               setMissingPath(null);
+              if (testRef.current?.hook) {
+                void testMarker("external_auto_reload", {
+                  path,
+                  hash: content.hash,
+                  chars: content.text.length,
+                });
+              }
             } catch (err: unknown) {
               if (
                 err &&
@@ -215,11 +266,13 @@ export default function App() {
       }),
     );
     track(
-      listen("docs.changed", () => {
+      "docs.changed",
+      listenKernel("docs.changed", () => {
         refreshIndex();
         refreshDocs();
       }),
     );
+    listenersReadyRef.current = Promise.all(tracks).then(() => undefined);
     listCommands(buildCommandContext(null, false))
       .then(setCommands)
       .catch((e: unknown) => setToast(errorText(e)));
@@ -327,9 +380,13 @@ export default function App() {
           setToast("有未保存的更改，请先处理冲突或重试保存");
           return;
         }
-        const meta = vault?.docs.find((d) => d.rel_path === relPath);
+        const meta = vaultRef.current?.docs.find((d) => d.rel_path === relPath);
         if (meta && meta.size > 10 * 1024 * 1024) {
-          setToast(`大文件 ${(meta.size / 1024 / 1024).toFixed(1)} MB，打开可能较慢`);
+          const mb = (meta.size / 1024 / 1024).toFixed(1);
+          setToast(`大文件 ${mb} MB，打开可能较慢`);
+          if (testRef.current?.hook) {
+            void testMarker("large_doc_prompt", { path: relPath, mb: Number(mb) });
+          }
         }
         const content = await readDoc(relPath);
         if (seq !== navSeqRef.current) return;
@@ -352,6 +409,15 @@ export default function App() {
       testStartedRef.current = true;
       testRef.current = cfg;
       await testMarker("app_started", cfg);
+      // 监听注册必须先完成，否则首轮 index.ready / 后续 doc.changed 会丢。
+      await Promise.race([
+        listenersReadyRef.current,
+        new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+      ]);
+      await testMarker("listeners_ready", {
+        ready: listenerStatusRef.current.ready,
+        errors: listenerStatusRef.current.errors,
+      });
       const ok = await openVaultPath(cfg.vault, false);
       if (!ok || cancelled) return;
       await testMarker("vault_opened");
@@ -871,6 +937,11 @@ export default function App() {
             void selectDoc(rel, true);
           }}
           onClose={() => setQuickOpenOpen(false)}
+          onMeasured={
+            testRef.current?.hook
+              ? (ms, count) => void testMarker("quickopen_measured", { ms, count })
+              : undefined
+          }
         />
       )}
 

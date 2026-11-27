@@ -1,0 +1,5 @@
+{"data":{"doc":"A.md","hook":true,"input":false,"perf":false,"vault":"/tmp/iris-close/vault"},"elapsed_ms":316,"pid":70565,"step":"app_started"}
+{"data":{"errors":[],"ready":["index.ready","index.error","doc.changed","index.progress","docs.changed"]},"elapsed_ms":317,"pid":70565,"step":"listeners_ready"}
+{"data":{"blocks":2,"docs":1},"elapsed_ms":321,"pid":70565,"step":"index_ready"}
+{"data":null,"elapsed_ms":322,"pid":70565,"step":"vault_opened"}
+{"data":null,"elapsed_ms":332,"pid":70565,"step":"editor_ready"}

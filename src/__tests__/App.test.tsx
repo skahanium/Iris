@@ -25,6 +25,7 @@ const h = vi.hoisted(() => {
   const listCommands = vi.fn();
   const executeCommand = vi.fn();
   const readDoc = vi.fn();
+  const docList = vi.fn();
   const close = vi.fn();
   let closeHandler: CloseHandler | null = null;
   const onCloseRequested = vi.fn(async (handler: CloseHandler) => {
@@ -33,15 +34,24 @@ const h = vi.hoisted(() => {
   });
 
   type EventHandler = (event: { payload: unknown }) => void;
-  const eventHandlers = new Map<string, EventHandler>();
+  const eventHandlers = new Map<string, EventHandler[]>();
   const listen = vi.fn(async (name: string, handler: EventHandler) => {
-    eventHandlers.set(name, handler);
+    const list = eventHandlers.get(name) ?? [];
+    list.push(handler);
+    eventHandlers.set(name, list);
     return () => {
-      eventHandlers.delete(name);
+      eventHandlers.set(
+        name,
+        (eventHandlers.get(name) ?? []).filter((h) => h !== handler),
+      );
     };
   });
+  // 传输层统一为 iris:kernel；测试按逻辑事件名发送。
   const emit = async (name: string, payload: unknown) => {
-    await eventHandlers.get(name)?.({ payload });
+    const envelope = { payload: { name, payload } };
+    for (const handler of eventHandlers.get("iris:kernel") ?? []) {
+      await handler(envelope);
+    }
   };
 
   const instances: FakeSaveCoordinator[] = [];
@@ -137,6 +147,7 @@ const h = vi.hoisted(() => {
     listCommands,
     executeCommand,
     readDoc,
+    docList,
     close,
     onCloseRequested,
     listen,
@@ -173,7 +184,7 @@ vi.mock("../ipc/commands", () => ({
   listCommands: h.listCommands,
   executeCommand: h.executeCommand,
   readDoc: h.readDoc,
-  docList: async () => [],
+  docList: h.docList,
   indexStatus: async () => ({
     state: "ready",
     done: 0,
@@ -259,6 +270,8 @@ beforeEach(() => {
   h.listCommands.mockReset();
   h.executeCommand.mockReset();
   h.readDoc.mockReset();
+  h.docList.mockReset();
+  h.docList.mockResolvedValue([]);
   h.close.mockReset();
   h.onCloseRequested.mockClear();
   h.listen.mockClear();
@@ -434,6 +447,18 @@ describe("App 导航守卫与关窗", () => {
     });
 
     expect(await screen.findByText("写入冲突")).toBeTruthy();
+  });
+
+  it("外部新建或文档集合变化：树刷新", async () => {
+    await mountWithDoc();
+    h.docList.mockResolvedValue([
+      ...vaultInfo.docs,
+      { rel_path: "b.md", title: "b", size: 1, mtime_ms: 0 },
+    ]);
+    await act(async () => {
+      await h.emit("doc.changed", { relPath: "b.md", change: "created" });
+    });
+    expect(await screen.findByTitle("b.md")).toBeTruthy();
   });
 
   it("当前文档被外部删除：提示失效并保留缓冲", async () => {

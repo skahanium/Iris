@@ -132,6 +132,15 @@ describe("CommandPalette", () => {
     expect(options[0].getAttribute("data-command-id")).toBe("app.about");
   });
 
+  it("组合态与 compositionend 宽限内 Esc 不关闭", () => {
+    const { input, onClose } = setup();
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.compositionEnd(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("Tab 无行为（不关闭、不执行）", () => {
     const { input, onExecute, onClose } = setup();
     fireEvent.keyDown(input, { key: "Tab" });

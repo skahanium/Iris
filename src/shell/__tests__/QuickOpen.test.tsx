@@ -52,6 +52,15 @@ describe("QuickOpen", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("组合态与 compositionend 宽限内 Esc 不关闭", () => {
+    const { input, onClose } = setup();
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.compositionEnd(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("空结果 Enter 不选择；点击背景关闭", () => {
     const { input, onPick, onClose } = setup();
     fireEvent.change(input, { target: { value: "zzz" } });

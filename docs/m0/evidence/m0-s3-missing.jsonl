@@ -1,0 +1,9 @@
+{"data":{"doc":"A.md","hook":true,"input":false,"perf":false,"vault":"/var/folders/wn/0ntjkzw51m53h21122960vt00000gn/T/tmp.EEA6QnAskf/vault"},"elapsed_ms":415,"pid":78457,"step":"app_started"}
+{"data":{"errors":[],"ready":["index.progress","index.error","index.ready","doc.changed","docs.changed"]},"elapsed_ms":416,"pid":78457,"step":"listeners_ready"}
+{"data":{"blocks":4,"docs":3},"elapsed_ms":421,"pid":78457,"step":"index_ready"}
+{"data":null,"elapsed_ms":422,"pid":78457,"step":"vault_opened"}
+{"data":null,"elapsed_ms":437,"pid":78457,"step":"editor_ready"}
+{"data":{"change":"deleted","relPath":"A.md"},"elapsed_ms":768,"pid":78457,"step":"doc_changed"}
+{"data":{"path":"A.md"},"elapsed_ms":769,"pid":78457,"step":"doc_missing"}
+{"data":{"count":2,"paths":["B.md","sub2/C.md"]},"elapsed_ms":771,"pid":78457,"step":"docs_refreshed"}
+{"data":{"path":"A.md"},"elapsed_ms":772,"pid":78457,"step":"doc_missing"}

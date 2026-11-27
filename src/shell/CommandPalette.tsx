@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CommandDescriptor } from "../ipc/bindings/CommandDescriptor";
 import { isSubsequence } from "./fuzzy";
+import { isImeComposing } from "./ime";
 import styles from "./CommandPalette.module.css";
 
 export interface CommandPaletteProps {
@@ -18,6 +19,8 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const composingRef = useRef(false);
+  const compositionEndedAt = useRef(Number.NEGATIVE_INFINITY);
 
   // 子序列匹配标题 / ID / 描述；不排序（S4 §4.3）
   const filtered = useMemo(() => {
@@ -38,7 +41,11 @@ export function CommandPalette({
   }, []);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (
+      isImeComposing(event.nativeEvent, composingRef.current, compositionEndedAt.current)
+    ) {
+      return;
+    }
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
@@ -85,6 +92,13 @@ export function CommandPalette({
           placeholder="输入命令…"
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingRef.current = false;
+            compositionEndedAt.current = performance.now();
+          }}
           aria-label="命令过滤"
         />
         <ul className={styles.list} role="listbox">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DocMeta } from "../ipc/bindings/DocMeta";
 import { fuzzyFilter } from "./fuzzy";
+import { isImeComposing } from "./ime";
 import styles from "./QuickOpen.module.css";
 
 export interface QuickOpenProps {
@@ -9,16 +10,32 @@ export interface QuickOpenProps {
   recent: string[];
   onPick: (relPath: string) => void;
   onClose: () => void;
+  /** 测试构建专用：查询变化到结果渲染的耗时。 */
+  onMeasured?: (ms: number, count: number) => void;
 }
 
 /** ⌘P 快速打开（S4 §4.2）：模糊评分、前 50 条、命中高亮。 */
-export function QuickOpen({ docs, recent, onPick, onClose }: QuickOpenProps) {
+export function QuickOpen({
+  docs,
+  recent,
+  onPick,
+  onClose,
+  onMeasured,
+}: QuickOpenProps) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const measureStart = useRef(0);
+  const lastQuery = useRef("");
+  const composingRef = useRef(false);
+  const compositionEndedAt = useRef(Number.NEGATIVE_INFINITY);
 
   const trimmed = query.trim();
+  if (lastQuery.current !== trimmed) {
+    lastQuery.current = trimmed;
+    measureStart.current = performance.now();
+  }
   const results = useMemo(() => {
     if (!trimmed) {
       // 空查询：最近打开在前，其余按列表序随后
@@ -39,12 +56,20 @@ export function QuickOpen({ docs, recent, onPick, onClose }: QuickOpenProps) {
   useEffect(() => setSelectedIndex(0), [query, docs]);
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
+    if (!onMeasured || measureStart.current === 0) return;
+    const ms = performance.now() - measureStart.current;
+    measureStart.current = 0;
+    onMeasured(ms, results.length);
+  }, [results, onMeasured]);
+  useEffect(() => {
     const el = listRef.current?.querySelector<HTMLElement>('[data-selected="true"]');
     el?.scrollIntoView?.({ block: "nearest" });
   }, [selectedIndex]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing) return;
+    if (isImeComposing(e.nativeEvent, composingRef.current, compositionEndedAt.current)) {
+      return;
+    }
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
@@ -86,6 +111,13 @@ export function QuickOpen({ docs, recent, onPick, onClose }: QuickOpenProps) {
           aria-label="快速打开过滤"
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingRef.current = false;
+            compositionEndedAt.current = performance.now();
+          }}
         />
         <ul ref={listRef} className={styles.list} role="listbox">
           {results.map((r, i) => (

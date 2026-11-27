@@ -29,6 +29,11 @@ fn trace_write(path: &str, hash: &str) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--hash") {
+        let bytes = std::fs::read(&args[2]).expect("读取失败");
+        println!("{}", blake3::hash(&bytes).to_hex());
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("--purge") {
         cleanup_temp_files_older_than(&args[2], Duration::ZERO);
         return;

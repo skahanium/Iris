@@ -1,5 +1,27 @@
 // 集中快捷键注册：所有全局快捷键只在此声明。
-// event.isComposing 为真时一律忽略，避免中文组合态误触发。
+// 组合输入期间（含 compositionend 后的短宽限）一律忽略，避免中文组合态误触发。
+
+import { isImeComposing } from "./ime";
+
+let composing = false;
+let compositionEndedAt = Number.NEGATIVE_INFINITY;
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "compositionstart",
+    () => {
+      composing = true;
+    },
+    true,
+  );
+  window.addEventListener(
+    "compositionend",
+    () => {
+      composing = false;
+      compositionEndedAt = performance.now();
+    },
+    true,
+  );
+}
 
 export interface ShortcutBinding {
   /** KeyboardEvent.key，如 "k"、"o" */
@@ -12,7 +34,7 @@ export interface ShortcutBinding {
 
 export function bindShortcuts(bindings: ShortcutBinding[]): () => void {
   const listener = (event: KeyboardEvent) => {
-    if (event.isComposing) return;
+    if (isImeComposing(event, composing, compositionEndedAt)) return;
     for (const binding of bindings) {
       const keyMatch = event.key.toLowerCase() === binding.key.toLowerCase();
       const metaMatch = !!binding.meta === event.metaKey;

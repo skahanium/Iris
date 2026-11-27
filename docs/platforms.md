@@ -12,6 +12,8 @@
 
 Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 
+> M0 完成仅指 macOS；Windows 验收在 v1.1 真机执行，不以 macOS 证据替代。
+
 ## 2. 每平台验收清单
 
 ### macOS（v1.0）

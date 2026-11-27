@@ -1,0 +1,3 @@
+debug IRIS_TEST_PERF samples=81 p50=4ms p95=10ms max=11ms
+method: real CUA key presses into CodeMirror; keydown -> next requestAnimationFrame; Web Inspector opened via right-click Inspect Element; Timeline export not available in this Safari/WebKit build.
+samples=[2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 9, 10, 10, 10, 10, 11]

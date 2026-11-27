@@ -35,4 +35,8 @@
 
 ## 当前状态
 
-S0/S1/S2 已完成；S3/S4 已完成代码修复与自动验证（外部修改提示/树刷新、2k ⌘P/输入法等人工项待目检）。S5 的 E1 应用崩溃/审计、release 冷启动/P95/内存、50 轮内核崩溃均已完成；S3/S4 的人工目检项、Windows（v1.1）、M4 一周 dogfood，以及 [results](results.md) 债务表里的 reconcile hash/DevTools 录像等后续项。因此 **M0 仍不能标完成**，但剩余项是环境/平台/后续，不是未知代码。证据见 [results.md](results.md)。
+**M0（macOS）完成（2026-11-27）**。S0–S5 全部通过：自动门禁全绿；S3 外部修改/树刷新/.iris 重建、S4 2k ⌘P/⌘K/中文输入法、S5 E1 崩溃/审计/关窗强杀/20MB/磁盘满/release 性能均有证据。
+
+- 总验收：[acceptance.md](acceptance.md)
+- 结果与债务：[results.md](results.md)
+- 后置：Windows 全部实测 → v1.1；连续一周 dogfood → M4；`reconcile` size+mtime 作为 S3 设计限制交 M1 评估；DevTools Timeline 逐帧 P95 未取得，已用真实击键→rAF 互证并注明口径。

@@ -10,7 +10,7 @@
 | [architecture.md](architecture.md) | 系统如何拼装、每块为何这样选、内核边界在哪 | 实现者、评审者 |
 | [roadmap.md](roadmap.md) | 先做什么、怎样算做完、以后补什么 | 作者、贡献者 |
 | [commands.md](commands.md) | 命令与事件的目录、参数与可见性 | 实现者、插件作者 |
-| [m0/](m0/README.md) | M0 的六份施工方案（S0–S5） | 实现者、AI 协作 |
+| [m0/](m0/README.md) | M0 的六份施工方案（S0–S5）与[验收档案](m0/acceptance.md) | 实现者、AI 协作 |
 | [decisions.md](decisions.md) | 哪些假设被推翻过、为什么、何时重估 | 作者、贡献者 |
 | [glossary.md](glossary.md) | 术语的唯一解释 | 所有人 |
 
