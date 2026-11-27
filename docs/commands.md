@@ -70,4 +70,5 @@
 - 本目录从 M1 起由代码生成，文档保留为契约与评审视图。
 - 里程碑列与 roadmap 的 M1a/M1b 拆分对齐（2026-11-27）；`property.set` 由 M2 归 M1b，与"属性读写属 M1b"一致。
 - `app.openSettings` 于 M2 薄壳落地（v0.4.0）；M0 未注册，S0 方案中的 stub 未进入实现。
+- M1a 分步：`editor.toggleSource` 归 S0，`block.freeze` UI 归 S2，`link.insert`/`block.copyLink` 归 S2；详见 [M1a 施工方案](m1a/README.md)。
 - `block.freeze` 已在 M1a 内核与命令层实现；块选择 UI 接线前由宿主面板过滤，避免无参执行。

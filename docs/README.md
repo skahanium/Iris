@@ -11,6 +11,7 @@
 | [roadmap.md](roadmap.md) | 先做什么、怎样算做完、以后补什么 | 作者、贡献者 |
 | [commands.md](commands.md) | 命令与事件的目录、参数与可见性 | 实现者、插件作者 |
 | [m0/](m0/README.md) | M0 的六份施工方案（S0–S5）与[验收档案](m0/acceptance.md) | 实现者、AI 协作 |
+| [m1a/](m1a/README.md) | M1a 的七份分步方案（S0–S6）与设计/验收口径 | 实现者、AI 协作 |
 | [decisions.md](decisions.md) | 哪些假设被推翻过、为什么、何时重估 | 作者、贡献者 |
 | [glossary.md](glossary.md) | 术语的唯一解释 | 所有人 |
 
