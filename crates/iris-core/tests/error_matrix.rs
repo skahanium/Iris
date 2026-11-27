@@ -137,7 +137,7 @@ fn matrix_symlinked_iris_degrades_without_writing_outside() {
 }
 
 /// 磁盘满（模拟小卷）：保存失败、原文件不变、临时文件清理。
-/// 用 hdiutil 挂载 512k 小卷验证；挂载在受限环境可能阻塞，故显式 opt-in。
+/// 用 hdiutil 挂载 8MB 小卷验证；挂载在受限环境可能阻塞，故显式 opt-in。
 /// 验收记录见 docs/m0/results.md 与 scripts/disk-full-check.sh。
 #[cfg(target_os = "macos")]
 #[test]
@@ -152,7 +152,7 @@ fn matrix_disk_full_save_fails_and_cleans_temp() {
         .args([
             "create",
             "-size",
-            "512k",
+            "8m",
             "-fs",
             "HFS+",
             "-volname",
@@ -192,7 +192,7 @@ fn matrix_disk_full_save_fails_and_cleans_temp() {
     assert!(created.is_ok());
     let (rel, result) = created.unwrap();
     // 再写入超容量内容 → 失败、原文件不变、无临时残留
-    let big = "A".repeat(2 * 1024 * 1024);
+    let big = "A".repeat(16 * 1024 * 1024);
     let err = write_doc(&root, &rel, &big, Some(&result.hash), &Actor::Editor).unwrap_err();
     assert!(
         err.code() == "IO" || err.code() == "INTERNAL",

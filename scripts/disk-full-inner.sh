@@ -9,9 +9,9 @@ BIN="$(cd "$(dirname "$0")/.." && pwd)/target/debug/examples/write_loop"
 "$BIN" --write-once "$VOL" "small.md" 1024
 BEFORE=$(shasum -a 256 "$VOL/small.md" | awk '{print $1}')
 
-# 2) 2MB 写入必须失败
-if "$BIN" --write-once "$VOL" "small.md" $((2 * 1024 * 1024)); then
-  echo "FAIL：2MB 写入竟成功（小卷未生效）" >&2
+# 2) 16MB 写入必须失败
+if "$BIN" --write-once "$VOL" "small.md" $((16 * 1024 * 1024)); then
+  echo "FAIL：16MB 写入竟成功（小卷未生效）" >&2
   exit 1
 fi
 

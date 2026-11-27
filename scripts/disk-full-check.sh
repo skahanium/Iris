@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 磁盘满（模拟小卷）一次性检查（S5 §4.3 行 2）。
-# 512k HFS+ 小卷：先写小文件成功，再写 2MB → 必须失败、原文件不变、临时文件清理。
+# 8MB HFS+ 小卷：先写小文件成功，再写 16MB → 必须失败、原文件不变、临时文件清理。
 # 受限环境 hdiutil 挂载可能失败——失败时如实记录跳过原因。
 set -eu
 
@@ -22,8 +22,8 @@ TMP="$(mktemp -d)"
 trap 'hdiutil detach "$TMP/vol" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/vol"
 
-echo "创建 512k 小卷…"
-if ! hdiutil create -size 512k -fs HFS+ -volname irissmall "$TMP/small.dmg" >/dev/null 2>&1; then
+echo "创建 8MB 小卷…"
+if ! hdiutil create -size 8m -fs HFS+ -volname irissmall "$TMP/small.dmg" >/dev/null 2>&1; then
   skip "hdiutil 创建被环境禁止；发布门要求可挂载小卷的 macOS VM"
 fi
 echo "挂载…"

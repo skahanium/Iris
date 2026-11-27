@@ -37,7 +37,7 @@
 
 ## 4. 错误矩阵
 
-`crates/iris-core/tests/error_matrix.rs`：**10 passed + 1 ignored（磁盘满需 hdiutil）**。
+`crates/iris-core/tests/error_matrix.rs`：**10 passed + 1 ignored（磁盘满 ignored 已显式运行通过）**。
 
 | 场景 | 结果 |
 |---|---|
@@ -50,7 +50,7 @@
 | 索引损坏 | ✅ 自动重建，文件 hash 零变化 |
 | 解析失败 | ✅ 标错、其余正常 |
 | 外部改名 | ✅ 打开中旧路径 `DOC_NOT_FOUND`；目录 rename 触发全量对账（新增测试） |
-| 磁盘满（小卷） | **未执行**：当前环境 hdiutil 被禁止，脚本 exit 77；不得写“同源语义通过” |
+| 磁盘满（8MB HFS+ 小卷） | ✅ 真实 ENOSPC：1KB 成功、16MB 失败、原文件 hash 不变、临时文件清理 |
 
 ## 5. 审计落盘
 
@@ -62,7 +62,7 @@
 ## 6. CI 与门禁
 
 - CI：fmt / clippy / workspace test / `pnpm test` / build / Tauri debug / boundaries / `crash-write ROUNDS=10` / `cargo bench --no-run`。
-- 应用级崩溃、disk-full、release perf、审计 e2e 需要 GUI/VM/nightly；普通 CI 的 SKIP 不计入通过。
+- 应用级崩溃、release perf、审计 e2e 需要 GUI/nightly；disk-full 已在本机 8MB 小卷通过（`--require-disk-full`）。
 - 本轮 `pnpm test` 已修绿；边界脚本已修绿。
 
 ## 7. 已知问题与债务
@@ -70,7 +70,7 @@
 | # | 问题 | 处置 |
 |---|---|---|
 | 1 | 30k 击键 P95 是 keydown→rAF 代理（13ms），未用 DevTools 逐帧录制 | 当前预算判定通过；发布前可补一次 DevTools 录像 |
-| 2 | disk-full 需可挂载小卷的 macOS VM | 本机 hdiutil 被系统禁止，exit 77；发布门 `--require-disk-full` |
+| 2 | disk-full 8MB 小卷已通过 | 512KB 镜像过小导致 `hdiutil create` 失败；改为 8MB 后真实 ENOSPC 通过 |
 | 3 | 目录 rename/need_rescan 已改为全量对账；大 vault 会有一次性扫描延迟 | 状态栏索引中；后续可子树优化 |
 | 4 | Windows 路径分隔符/Ctrl 快捷键未实机验证 | v1.1 前补 Windows CI/真机 |
 | 5 | 连续多日 dogfood 已移 M4 | M0 仅一次真实使用冒烟 |
@@ -81,5 +81,5 @@
 ## 8. M0 验收状态
 
 - 代码层：S3/S4 P0/P1 修复完成；S5 的 E1 应用级崩溃/审计、30k 保存/P95、冷启动 GUI、内存均已有 release 证据。
-- 未完成（仅环境/平台/后续项）：disk-full 需可挂载小卷的 macOS VM；Windows 实机；`reconcile` hash 的后续优化；M4 一周 dogfood。
-- **M0 仍不能标“完成”**：不是代码未知，而是 disk-full 在当前 macOS 被系统禁止、Windows 不在 v1 平台承诺。M4 保留一周 dogfood。
+- 未完成：S3/S4 的人工目检（外部修改提示/树刷新、2k ⌘P、S4 输入法）；Windows（v1.1）；`reconcile` hash 后续优化；M4 一周 dogfood。
+- **M0 仍不能标“完成”**：剩余是人工目检项、Windows（v1.1）、`reconcile` hash 后续优化与 M4 一周 dogfood；macOS 自动证据已齐。
