@@ -116,11 +116,10 @@ types:
       tags: multi_select
 plugins:
   enabled: []        # 插件 ID 启停，可审计
-settings:
-  editor: {}
 ```
 
-- `iris.yaml` 核心键：`dialect / types / plugins.enabled / settings`；未知键保留不删。
+- `iris.yaml` 核心键：`dialect / types / plugins.enabled`；未知键保留不删。
+- **偏好与 schema 分界**：`types` / `dialect` / `plugins.enabled` 是 vault 的数据 schema，随文件迁移（P1），不属偏好；**一切偏好（主题、字体、语言、编辑器行为、启动）为应用级**，全 vault 生效，由设置面板管理。vault 级偏好不存在（`settings` 键已废除）。
 - v1 不做公式属性与 rollup。
 
 ### 2.6 视图与查询
@@ -319,3 +318,4 @@ columns: [title, authors, year, rating, status]
 | 2026-11-26 | v0.8 | 写入协调边界：I9 保持乐观并发；单写者/原子交换为强化；排除数据库取代文件真相；审计落盘不在契约层 |
 | 2026-11-26 | v0.9 | 外部删除/移动失效契约；内部宿主 UI 命令；性能口径固定为“到可输入 / 保存含索引 / 逻辑字节” |
 | 2026-11-27 | v0.10 | 性能预算改双层：硬门槛（输入延迟 50ms / 冷启动 1s / 保存 100ms 等）+ 目标线（16ms 帧预算，M4 发布门）；回归 >10% 仅适用硬门槛。消除 M0 验收口径与预算定义的矛盾 |
+| 2026-11-27 | v0.11 | 偏好/分界：废除 vault 级 `settings` 键，一切偏好应用级（设置面板管理）；`types`/`dialect`/`plugins.enabled` 明确为随文件迁移的数据 schema |

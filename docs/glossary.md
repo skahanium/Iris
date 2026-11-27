@@ -12,6 +12,8 @@
 | 块引用 | 指向冻结 ID 的链接，保存目标文本快照 |
 | 嵌入 / transclusion | 独占一段的链接，渲染为目标块内容 |
 | 属性 / property | frontmatter 中的类型化字段 |
+| 属性面板 | 右侧栏的**笔记字段**编辑器（作者/评分/状态等，写回 frontmatter）；M1b 实现，与软件设置无关 |
+| 设置面板 | **软件偏好**的浮层（主题/字体/语言/启动/关于）；齿轮入口、半透明墨色遮罩，全 vault 应用级生效；vault schema 不在其中 |
 | 类型注册表 | `iris.yaml` 中定义的类型与字段约束 |
 | 视图 / view | 一篇 `type: view` 的笔记，含查询与布局 |
 | 查询 / query | `iris` 代码块中的 `where / sort / limit / columns / group` |

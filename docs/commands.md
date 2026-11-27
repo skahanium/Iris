@@ -68,3 +68,4 @@
 - 插件命令以 `pluginId.` 为前缀，权限在 manifest 声明（architecture §7.1 S4 / S10）。
 - 本目录从 M1 起由代码生成，文档保留为契约与评审视图。
 - 里程碑列与 roadmap 的 M1a/M1b 拆分对齐（2026-11-27）；`property.set` 由 M2 归 M1b，与"属性读写属 M1b"一致。
+- `app.openSettings` 的里程碑为实现时点（M2 开篇薄壳，v0.4.0 分支）；S0 起即以 stub 登记。
