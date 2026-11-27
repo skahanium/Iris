@@ -58,7 +58,7 @@ git init
 - `error.rs`：`CoreError`——`NotFound`、`InvalidPath`、`WriteConflict`、`Io`、`Internal`。
 - `model.rs`：`Actor`（`Editor / User / Plugin(String)`）、`CommandVisibility`（`Public / Internal`）。
 - `commands.rs`：`CommandDescriptor`、`registry()`、`execute(id, params)`。
-- S0 注册 3 条（1 公共 + 2 内部，与 commands.md 一致）：`app.about`（公共，可执行）、`app.openVault`（内部，返回 `NOT_IMPLEMENTED`）、`app.openSettings`（内部，返回 `NOT_IMPLEMENTED`）。
+- S0 方案原规划 3 条（含 `app.openSettings` stub）；实际 M0 收口时注册 7 条，`app.openSettings` 未注册，留到 M2 薄壳。以 [commands.md](../commands.md) 为准。
 - 单测：ID 唯一、格式合法、可见性合法。
 
 命令 ID 规则：`^[a-z][a-z0-9]*(\.[a-z][a-zA-Z0-9]*)+$`。

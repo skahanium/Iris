@@ -20,6 +20,7 @@
 | `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
 | `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
+| `app.openSettings` | — | 打开设置面板（宿主 UI 意图；M2 薄壳） | 内部 | M2 |
 | `editor.toggleSource` | — | 源码模式切换 | 公共 | M1a |
 | `editor.focusMode` | on? | 专注模式 | 公共 | M4 |
 | `search.fullText` | query | 全库检索 | 公共 | M1b |
@@ -31,12 +32,12 @@
 | `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1b |
 | `view.create` | folder, name | 新建视图 | 公共 | M2 |
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 |
-| `property.set` | doc, key, value | 写回属性 | 内部 | M1b |
+| `property.set` | doc, key, value, expectedHash | 写回属性 | 内部 | M1b |
 | `export.docx` | doc, dest | 导出 docx | 公共 | M3 |
 | `export.pdf` | doc, dest | 导出 PDF | 公共 | M3 |
 | `export.typst` | doc, dest | 导出 Typst 源（调试） | 内部 | M3 |
 
-说明：`app.openSettings` 的 ID 预留给设置界面；M0 不注册、不出现在命令面板，避免“看似可用但执行报错”。
+说明：`app.openSettings` 在 M0 不注册；M2 薄壳实现时登记并出现在命令面板，避免提前出现“看似可用但执行报错”。
 
 ## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
 
@@ -68,4 +69,4 @@
 - 插件命令以 `pluginId.` 为前缀，权限在 manifest 声明（architecture §7.1 S4 / S10）。
 - 本目录从 M1 起由代码生成，文档保留为契约与评审视图。
 - 里程碑列与 roadmap 的 M1a/M1b 拆分对齐（2026-11-27）；`property.set` 由 M2 归 M1b，与"属性读写属 M1b"一致。
-- `app.openSettings` 的里程碑为实现时点（M2 开篇薄壳，v0.4.0 分支）；S0 起即以 stub 登记。
+- `app.openSettings` 于 M2 薄壳落地（v0.4.0）；M0 未注册，S0 方案中的 stub 未进入实现。

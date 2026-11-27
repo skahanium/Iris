@@ -1,8 +1,9 @@
 name: nightly
 
 # 夜间层（检查三层之中层）：慢检查与证据重放，小时级。
+# 磁盘满脚本在环境不支持 hdiutil 时 exit 77，会让本 job 变红，不会静默跳过。
 # GUI 证据（真实应用注入 / 接受脚本 / GUI 性能）需显示会话与辅助功能，
-# 以 workflow_dispatch 手动触发；截图基线待设计基线落地后加入。
+# 因此只在 workflow_dispatch 手动触发；它们不是每晚自动跑的检查。
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -30,7 +31,7 @@ jobs:
         run: bash scripts/crash-write.sh
 
       - name: 磁盘满（模拟小卷）
-        run: bash scripts/disk-full-check.sh
+        run: bash scripts/disk-full-check.sh --require-disk-full
 
       - name: 错误矩阵（含磁盘满 opt-in）
         run: cargo test -p iris-core --test error_matrix -- --include-ignored
