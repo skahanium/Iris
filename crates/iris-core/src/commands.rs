@@ -244,6 +244,17 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "panel.toggleBacklinks".into(),
+            title: "切换反链面板".into(),
+            description: "打开或关闭右侧反链面板（宿主 UI 意图）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M1a".into(),
+            shortcut: Some("Cmd+Shift+B".into()),
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "index.rebuild".into(),
             title: "重建索引".into(),
             description: "全量重建索引".into(),
@@ -316,6 +327,7 @@ pub fn execute(
         }
         // 内核无 UI：返回宿主意图，由外壳切换装饰；不触碰文档与保存。
         "editor.toggleSource" => Ok(serde_json::json!({ "action": "toggleSource" })),
+        "panel.toggleBacklinks" => Ok(serde_json::json!({ "action": "toggleBacklinks" })),
         "link.insert" => {
             let source = str_param(&params, "sourceDoc")?;
             let target = str_param(&params, "targetDoc")?;
@@ -912,6 +924,49 @@ mod tests {
     }
 
     #[test]
+    fn backlink_panel_command_returns_host_intent() {
+        let mut session = Session::new();
+        assert_eq!(
+            execute(
+                &mut session,
+                "panel.toggleBacklinks",
+                serde_json::Value::Null,
+                &Value::Null,
+            )
+            .unwrap_err()
+            .code(),
+            "UNAVAILABLE"
+        );
+
+        let root = std::env::temp_dir().join(format!(
+            "iris-backlinks-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.md"), "# A\n").unwrap();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        let value = execute(
+            &mut session,
+            "panel.toggleBacklinks",
+            serde_json::Value::Null,
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap();
+        assert_eq!(value["action"], "toggleBacklinks");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn link_commands_are_registered_with_public_contract() {
         let registry = registry();
         let link = registry.iter().find(|d| d.id == "link.insert").unwrap();
@@ -933,6 +988,15 @@ mod tests {
                 .iter()
                 .any(|d| d.id == "block.freeze" && d.visibility == CommandVisibility::Internal)
         );
+
+        let panel = registry
+            .iter()
+            .find(|d| d.id == "panel.toggleBacklinks")
+            .expect("panel.toggleBacklinks 必须登记");
+        assert_eq!(panel.visibility, CommandVisibility::Internal);
+        assert_eq!(panel.shortcut.as_deref(), Some("Cmd+Shift+B"));
+        assert_eq!(panel.when, Some(WhenPredicate::HasDoc));
+        assert!(panel.params.is_empty());
     }
 
     #[test]

@@ -20,6 +20,8 @@ export interface DocEditorProps {
   sourceMode?: boolean;
   /** 当前文档 vault 相对路径；用于 `[[` 补全。 */
   docPath?: string;
+  /** 光标/选区变化；反链面板用它同步当前块（S3）。 */
+  onSelectionChange?: (offset: number) => void;
   /** 点击块徽记复制标准块链接（S2）。 */
   onCopyBlockLink?: (blockId: string) => void;
   onChange: (text: string, composing: boolean) => void;
@@ -40,6 +42,7 @@ export function DocEditor({
   autoFocus = false,
   sourceMode = false,
   docPath,
+  onSelectionChange,
   onCopyBlockLink,
   onChange,
   onBlur,
@@ -56,11 +59,13 @@ export function DocEditor({
   const onPerfRef = useRef(onPerf);
   const keyAtRef = useRef<number | null>(null);
   const onCopyBlockLinkRef = useRef(onCopyBlockLink);
+  const onSelectionChangeRef = useRef(onSelectionChange);
   onChangeRef.current = onChange;
   onBlurRef.current = onBlur;
   onReadyRef.current = onReady;
   onPerfRef.current = onPerf;
   onCopyBlockLinkRef.current = onCopyBlockLink;
+  onSelectionChangeRef.current = onSelectionChange;
 
   useEffect(() => {
     if (!host.current) return;
@@ -91,6 +96,9 @@ export function DocEditor({
               const sample = onPerfRef.current;
               requestAnimationFrame(() => sample(performance.now() - keyAt));
             }
+          }
+          if (u.docChanged || u.selectionSet) {
+            onSelectionChangeRef.current?.(u.state.selection.main.head);
           }
           if (u.focusChanged && !u.view.hasFocus) {
             onBlurRef.current?.();

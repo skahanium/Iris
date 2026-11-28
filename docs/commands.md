@@ -27,6 +27,7 @@
 | `link.insert` | sourceDoc, targetDoc, targetBlock?, text? | 插入标准文档链接 / 块引用；块地址首次引用经 block.freeze | 公共 | M1a |
 | `block.freeze` | doc, address | 冻结块 ID | 内部 | M1a |
 | `block.copyLink` | doc, blockId, sourceDoc? | 复制标准块链接（同文档 `#^id` / 跨文档相对路径） | 公共 | M1a |
+| `panel.toggleBacklinks` | — | 打开/关闭右侧反链面板（宿主 UI 意图） | 内部 | M1a |
 | `doc.rename` | path, newName | 重命名文件并重写全库链接 | 公共 | M1b |
 | `doc.move` | path, newFolder | 移动文件并重写全库链接 | 公共 | M1b |
 | `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1b |
@@ -70,7 +71,7 @@
 - 本目录从 M1 起由代码生成，文档保留为契约与评审视图。
 - 里程碑列与 roadmap 的 M1a/M1b 拆分对齐（2026-11-27）；`property.set` 由 M2 归 M1b，与"属性读写属 M1b"一致。
 - `app.openSettings` 于 M2 薄壳落地（v0.4.0）；M0 未注册，S0 方案中的 stub 未进入实现。
-- M1a 分步：`editor.toggleSource` 归 S0，`block.freeze` UI 归 S2，`link.insert`/`block.copyLink` 归 S2；详见 [M1a 施工方案](m1a/README.md)。
+- M1a 分步：`editor.toggleSource` 归 S0，`block.freeze` UI 归 S2，`link.insert`/`block.copyLink` 归 S2，`panel.toggleBacklinks` 归 S3；详见 [M1a 施工方案](m1a/README.md)。
 - `block.freeze` 已在 M1a 内核与命令层实现；块选择 UI 接线前由宿主面板过滤，避免无参执行。
 - `editor.toggleSource` 已在 S0 实现并出现在命令面板：内核返回 `{action:"toggleSource"}` 宿主意图，外壳切换装饰；切换不写盘、不触发保存。
 - `block_get` / `block_get_by_id` 是只读查询，不注册为命令（S0 §4.2）；索引不可用时返回 `INDEX_UNAVAILABLE`。
@@ -78,3 +79,4 @@
 - S1 已实现 `links.changed`（载荷 `relPath`）与只读 `links_for_source` / `backlinks_for`；只读查询不注册为命令。schema v3 的 links 表只在索引层。
 - S2 已实现 `link.insert`、`block.copyLink` 与 `block.freeze` 宿主 UI；`[[` 补全经 `link.insert` 生成标准 Markdown。`link.insert` 的 `sourceDoc` 用于相对路径/同文档格式，`block.copyLink` 的 `sourceDoc` 缺省为 `doc`。
 - S2 新增只读查询 `block_at`（光标块）与 `link_candidates`（`[[` 候选），不注册为命令；`[[查询` 是编辑器瞬态，不进入保存协调器，磁盘不落 wikilink。
+- S3 新增内部命令 `panel.toggleBacklinks`（快捷键 `Cmd+Shift+B`）：内核只返回 `{action:"toggleBacklinks"}`，面板开合与查询由宿主完成；反链查询仍是只读 IPC `backlinks_for`，不注册为命令。

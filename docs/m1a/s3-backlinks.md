@@ -1,6 +1,6 @@
 # S3 · 反链与悬空
 
-> 所属：M1a · 依赖：S2 · 规模：M（2 天） · 状态：未开始
+> 所属：M1a · 依赖：S2 · 规模：M（2 天） · 状态：完成（2026-11-28）
 >
 > 契约依据：[spec §2.4 / §3.4](../spec.md)、[commands](../commands.md)
 > 设计依据：[4 · 反链面板](../design/mockups/4-backlinks.html)、[1 · 主壳](../design/mockups/1-shell.html)
@@ -87,18 +87,27 @@ S3 结束时，打开一篇被引用的文档或块，右侧反链面板能显�
 
 ## 7. 验收与演示
 
-**DoD**：
+**DoD（全部通过，2026-11-28）**：
 
-1. ≥20 条真实链接/反链往返；
-2. 块引用反链定位到具体块；
-3. 目标编辑不改历史快照；
-4. 悬空不丢快照；
-5. 面板 1 秒内刷新，不打断编辑；
-6. 设计屏 4 的核心结构一致。
+1. ≥20 条真实链接/反链往返：E1 基线 21 条（19 文档链接 + 1 块引用 + 1 悬空块引用），外部新增后 22 条；面板计数与索引一致；
+2. 块引用反链定位到具体块：点击 `00-block.md` 条目后 `backlink_located` 记录 `doc=00-block.md, offset=9`，正好是 `#1/¶2` 段首；
+3. 目标编辑不改历史快照：外部编辑 `target.md` 后，面板刷新前后 `items`（含 snapshot/status/target_block）逐条相等；
+4. 悬空不丢快照：预置的 `target.md#^zzzzz` 持续显示“丢失块快照（目标已删除）· 悬空”；再删除目标块的 `^tgt01` 后，原本 ok 的 `00-block.md` 条目转 dangling，快照仍为“历史快照”；点击仍可回到来源；
+5. 面板 1 秒内刷新且不打断编辑：外部新增链接后 `backlinks_loaded` 记录 `ms=122`（含 120ms 防抖），未触发 `doc.save`；
+6. 设计屏 4 核心结构一致：右栏 240px、大纲/反链 tab、计数、来源分组、两行摘录、当前块朱砂左线、悬空灰标、空态与窄屏收起。
 
-**演示**：从文献块引用到自己笔记 → 打开两边 → 反链面板显示来源与快照 → 点击定位。
+**演示**：打开目标文档 → 光标进入被引用块 → `⌘⇧B` → 当前块反链显示朱砂线、悬空条目保留快照 → 点击第一条反链跳到来源块 → 来源文档空态 → 外部新增链接后 122ms 刷新。
 
-**证据**：`docs/m1a/evidence/m1a-s3-backlinks.jsonl`、面板 Vitest、真实 vault marker、设计屏 4 截图。
+**证据**：
+
+- `docs/m1a/evidence/m1a-s3-backlinks.jsonl`：真实应用 marker（面板开合、21/22 条加载、当前块、点击定位、122ms 刷新）；
+- `docs/m1a/evidence/m1a-s3-panel.png`：完整窗口，当前块朱砂线与悬空条目；
+- `docs/m1a/evidence/m1a-s3-panel-detail.png`：右栏特写；
+- `docs/m1a/evidence/m1a-s3-narrow.png`：880px 窄屏右栏收起；
+- `docs/m1a/evidence/m1a-s3-empty.png`：来源文档空态；
+- `docs/m1a/evidence/m1a-s3-dangling.png`、`m1a-s3-dangling-detail.png`：删除目标块后，原块引用转悬空且快照保留；
+- `docs/m1a/evidence/m1a-s3-disk.txt`：21→22 条、刷新耗时、定位偏移、快照不变；
+- 可复跑：`bash scripts/accept-m1a-s3.sh`（需 `pnpm tauri build --debug --no-bundle`）。
 
 ## 8. 风险与回退
 
@@ -121,6 +130,45 @@ S3 结束时，打开一篇被引用的文档或块，右侧反链面板能显�
 |---|---|
 | 设计屏 | `docs/design/mockups/4-backlinks.html`、`1-shell.html` |
 | marker | `m1a-s3-backlinks.jsonl` |
-| 真实数据 | dogfood vault（非 fixture） |
-| 截图 | 反链面板普通/悬空/空态 |
-| 性能 | 20 条引用面板首屏记录；不与旧值比较 |
+| 真实数据 | 22 篇真实 Markdown 文件的验收 vault（真实应用/磁盘/键鼠，非单测 fixture；本机未发现带 20+ 链接图的个人 dogfood vault） |
+| 截图 | `m1a-s3-panel.png`（普通+悬空）、`m1a-s3-panel-detail.png`、`m1a-s3-narrow.png`、`m1a-s3-empty.png`、`m1a-s3-dangling.png` / `-detail.png` |
+| 磁盘校验 | `m1a-s3-disk.txt`（21→22 条、刷新 122ms、定位 offset、快照一致） |
+| 复跑脚本 | `scripts/accept-m1a-s3.sh` |
+| 性能 | 22 条反链首屏加载 ms=3；事件刷新 122ms（含 120ms 防抖） |
+
+
+## 11. 实施记录（2026-11-28）
+
+### 11.1 查询与类型
+
+- 复用 S1 只读 `backlinks_for(doc, blockId?)`，含悬空记录；未新增命令；
+- 前端纯函数 `groupBacklinks` 按来源文档分组；`backlinkExcerpt` 把原始链接替换为朱砂内联引用并剥离块尾 ID；
+- `isCurrentBlock` 只对 effective 目标块 ID 命中；`sourceTitle` 优先文档标题、缺失退回路径。
+
+### 11.2 面板
+
+- `src/shell/BacklinksPanel.tsx` + CSS module：大纲/反链 tab、收起、计数、分组、两行摘录、当前块朱砂左线、悬空 `悬空 · 目标已删除`、空态、索引错误态；
+- 240px 右栏，样式只用「砚」token；≤900px 由 CSS 收起；
+- 大纲 tab 在 S3 只保留占位，不实现 S4 功能。
+
+### 11.3 宿主接线
+
+- 新增内部命令 `panel.toggleBacklinks`（`Cmd+Shift+B`，Host intent `{action:"toggleBacklinks"}`）；快捷键与面板按钮都经 `executeCommand`；
+- 面板打开/文档切换查一次反链；`links.changed`/`doc.changed`/`docs.changed`/`index.ready` 经 120ms 防抖刷新；
+- 当前块：编辑器 `selectionSet/docChanged` → 120ms 防抖 → `block_at` → `currentBlockId`；
+- 点击反链：`block_get(source_doc, source_block)` 取 `start_utf16` → 同文档直接 dispatch selection + `EditorView.scrollIntoView`；跨文档先 `selectDoc`，在 `onReady` 定位；失败保留来源文档并提示。
+
+### 11.4 测试与证据
+
+- Rust：162 lib + 9 app + 2/10/1/8 集成，全部通过；新增目标编辑快照不刷新、反链重建一致、命令 host intent 测试；
+- 前端：20 个文件 150 测试通过（连续 8 轮全绿），含分组/摘录/悬空/空态/错误、`⌘⇧B`、1s 刷新、同/跨文档定位；
+- E1：`scripts/accept-m1a-s3.sh` 在真实应用中以真实键盘/鼠标完成 21→22 条反链、悬空、空态、定位与 122ms 刷新。
+
+## 12. 已知边界
+
+- 大纲是 S4 范围；S3 的大纲 tab 只显示占位，避免提前承诺未实现内容。
+- 当前块朱砂线只对 effective 块 ID 生效；文档级反链与无 ID 块保持发丝线。
+- 面板当前一次性渲染全部反链（E1 为 22 条）；数百条以上的虚拟化留后续性能打磨。
+- 摘录按第一条 `raw` 出现位置切分，CSS 两行截断；同一块内重复同一链接只高亮第一次。
+- ≤900px 时右栏按设计稿 CSS 收起（E1 以 880px 截图验证）；面板状态仍保留，恢复宽屏后继续显示。
+- 本机现有个人 vault 没有 Iris 链接图；E1 使用 22 篇真实 Markdown 的验收 vault，未改写个人文件。

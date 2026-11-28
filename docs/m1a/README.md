@@ -10,7 +10,7 @@
 | S0 | [s0-r1-identity.md](s0-r1-identity.md) | R1 收口：全部文本变化下的 ID 仲裁、无头事务语料、块查询 API、`editor.toggleSource` | M0 S0–S5 | S（1–2 天） | 完成（2026-11-28） |
 | S1 | [s1-links-kernel.md](s1-links-kernel.md) | 标准链接/块引用/嵌入解析、resolver、links 表、悬空、`links.changed` | S0 | M（2–3 天） | 完成（2026-11-28） |
 | S2 | [s2-link-commands.md](s2-link-commands.md) | `link.insert`、`block.copyLink`、`block.freeze` UI、`[[` 补全、链接显示剥离路径 | S1 | M（2–3 天） | 完成（2026-11-28） |
-| S3 | [s3-backlinks.md](s3-backlinks.md) | 反链查询与面板、快照/悬空、`⌘⇧B`、点击跳转 | S2 | M（2 天） | 未开始 |
+| S3 | [s3-backlinks.md](s3-backlinks.md) | 反链查询与面板、快照/悬空、`⌘⇧B`、点击跳转 | S2 | M（2 天） | 完成（2026-11-28） |
 | S4 | [s4-outline-embeds.md](s4-outline-embeds.md) | 大纲、块引用悬停卡、嵌入只读渲染与退化 | S3 | M（2–3 天） | 未开始 |
 | S5 | [s5-file-browser.md](s5-file-browser.md) | 双栏文件浏览器、只读附件清单、非 md 不索引 | S4 | S（1–2 天） | 未开始 |
 | S6 | [s6-hardening.md](s6-hardening.md) | 错误矩阵、IME、性能、真实摘录、≥20 链接、验收证据 | S5 | M（3–5 天） | 未开始 |
@@ -67,8 +67,9 @@ S0 未过，不进入 S1。S5 可以与 S3/S4 的设计准备并行，但必须�
 - S0：**完成**。R1 全量仲裁成立（块级 Lezer 解析、transactionFilter、撤销/粘贴/跨行删除），`block_get` / `block_get_by_id` 就绪，`editor.toggleSource` 与源码模式落地；Setext ID 落点与 Enter/Backspace 块分隔已登记 spec v0.14 §2.3/§3.1。E1 证据见 [s0-r1-identity.md](s0-r1-identity.md) §7/§10，可复跑 `scripts/accept-s0.sh`。
 - S1：**完成**。链接/块引用/同文档引用/嵌入解析、resolver（相对路径/NFC/逃逸）、schema v3 links 表与悬空状态、`links_for_source`/`backlinks_for`、`links.changed` 已落地；E1 见 [s1-links-kernel.md](s1-links-kernel.md) §7/§10，可复跑 `scripts/accept-s1.sh`。
 - S2：**完成**。`link.insert`/`block.copyLink`、`block.freeze` 光标块 UI、`[[` 文档/块补全、链接显示两态、徽记点击复制已落地；`[[` 瞬态输入不进入保存协调器，磁盘无 wikilink。E1 见 [s2-link-commands.md](s2-link-commands.md) §7/§10，可复跑 `scripts/accept-s2.sh`。
-- S3：下一步；依赖 S2 的标准链接与块引用。
-- S4–S6：未开始。
+- S3：**完成**。右侧反链面板（分组/当前块朱砂线/悬空/空态/索引错误）、`⌘⇧B`、`links.changed` 120ms 防抖刷新、点击反链跨文档定位已落地；E1 21→22 条反链、122ms 刷新、目标编辑快照不变。证据见 [s3-backlinks.md](s3-backlinks.md) §7/§10，可复跑 `scripts/accept-m1a-s3.sh`。
+- S4：下一步；依赖 S3 的右栏容器与反链面板。
+- S5–S6：未开始。
 - 非文本块 trailer ID 在普通模式仍以原文显示；trailer 徽记不在 S2 范围，留后续编辑器打磨。
 - 普通模式的 Markdown 语法标记显隐仍是 M0 现状；S0 只收口 ID 徽记/源码模式，屏 2 的语法显隐留后续编辑器打磨。
 - 文件清单是只读展示，不做附件预览或外部打开。

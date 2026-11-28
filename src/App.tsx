@@ -4,6 +4,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
 import { QuickOpen } from "./shell/QuickOpen";
 import { StatusBar } from "./shell/StatusBar";
+import {
+  BacklinksPanel,
+  type BacklinksState,
+  type PanelTab,
+} from "./shell/BacklinksPanel";
 import { buildCommandContext } from "./shell/commandContext";
 import {
   hasOpenLinkTrigger,
@@ -43,14 +48,21 @@ import type { IndexStatus } from "./ipc/bindings/IndexStatus";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
 import type { DocContent } from "./ipc/bindings/DocContent";
 import type { DocMeta } from "./ipc/bindings/DocMeta";
+import type { LinkRecord } from "./ipc/bindings/LinkRecord";
 import type { VaultInfo } from "./ipc/bindings/VaultInfo";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import styles from "./App.module.css";
 
 export default function App() {
   const [commands, setCommands] = useState<CommandDescriptor[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<PanelTab>("backlinks");
+  const [backlinkItems, setBacklinkItems] = useState<LinkRecord[]>([]);
+  const [backlinkState, setBacklinkState] = useState<BacklinksState>({
+    kind: "idle",
+  });
+  const [currentBlockId, setCurrentBlockId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [version, setVersion] = useState("—");
   const [vault, setVault] = useState<VaultInfo | null>(null);
@@ -75,6 +87,16 @@ export default function App() {
   selectedRef.current = selected;
   const navLockRef = useRef<"idle" | "opening" | "selecting" | "reloading">("idle");
   const navSeqRef = useRef(0);
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
+  const panelTabRef = useRef<PanelTab>(panelTab);
+  panelTabRef.current = panelTab;
+  const backlinkSeqRef = useRef(0);
+  const backlinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const backlinkStartedRef = useRef<number | null>(null);
+  const currentBlockSeqRef = useRef(0);
+  const currentBlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingLocateRef = useRef<{ doc: string; offset: number } | null>(null);
   const epochRef = useRef(0);
   const closingRef = useRef(false);
   const testRef = useRef<TestConfig | null>(null);
@@ -89,6 +111,128 @@ export default function App() {
     navLockRef.current = next;
     setNavLock(next);
   };
+
+  const refreshBacklinks = useCallback(async (reason: string) => {
+    const doc = selectedRef.current;
+    if (!panelOpenRef.current || panelTabRef.current !== "backlinks" || !doc) {
+      setBacklinkItems([]);
+      setBacklinkState({ kind: "idle" });
+      return;
+    }
+    const seq = ++backlinkSeqRef.current;
+    setBacklinkState((prev) =>
+      prev.kind === "ready" ? prev : { kind: "loading" },
+    );
+    const started = backlinkStartedRef.current ?? performance.now();
+    backlinkStartedRef.current = null;
+    try {
+      const items = await backlinksFor(doc);
+      if (seq !== backlinkSeqRef.current || selectedRef.current !== doc) return;
+      setBacklinkItems(items);
+      setBacklinkState({ kind: "ready" });
+      if (testRef.current?.hook) {
+        void testMarker("backlinks_loaded", {
+          doc,
+          reason,
+          count: items.length,
+          dangling: items.filter((item) => item.status === "dangling").length,
+          groups: new Set(items.map((item) => item.source_doc)).size,
+          ms: Math.round(performance.now() - started),
+          items: items.map((item) => ({
+            source_doc: item.source_doc,
+            source_block: item.source_block,
+            snapshot: item.snapshot,
+            status: item.status,
+            target_block: item.target_block,
+          })),
+        });
+      }
+    } catch (e: unknown) {
+      if (seq !== backlinkSeqRef.current || selectedRef.current !== doc) return;
+      setBacklinkItems([]);
+      setBacklinkState({ kind: "error", message: errorText(e) });
+      if (testRef.current?.hook) {
+        void testMarker("backlinks_error", {
+          doc,
+          reason,
+          message: errorText(e),
+        });
+      }
+    }
+  }, []);
+
+  const scheduleBacklinksRefresh = useCallback(
+    (reason: string) => {
+      if (!panelOpenRef.current || panelTabRef.current !== "backlinks") return;
+      backlinkStartedRef.current = performance.now();
+      if (backlinkTimerRef.current !== null) clearTimeout(backlinkTimerRef.current);
+      backlinkTimerRef.current = setTimeout(() => {
+        backlinkTimerRef.current = null;
+        void refreshBacklinks(reason);
+      }, 120);
+    },
+    [refreshBacklinks],
+  );
+  const scheduleBacklinksRefreshRef = useRef(scheduleBacklinksRefresh);
+  scheduleBacklinksRefreshRef.current = scheduleBacklinksRefresh;
+
+  const syncCurrentBlock = useCallback(async (offset?: number) => {
+    const path = selectedRef.current;
+    const view = editorViewRef.current;
+    if (!path || !view) return;
+    const at = offset ?? view.state.selection.main.head;
+    const seq = ++currentBlockSeqRef.current;
+    try {
+      const block = await blockAt(path, at);
+      if (seq !== currentBlockSeqRef.current || selectedRef.current !== path) {
+        return;
+      }
+      setCurrentBlockId(block.block_id);
+      if (testRef.current?.hook) {
+        void testMarker("backlink_current_block", {
+          doc: path,
+          offset: at,
+          address: block.address,
+          block_id: block.block_id,
+        });
+      }
+    } catch {
+      if (seq !== currentBlockSeqRef.current) return;
+      setCurrentBlockId(null);
+    }
+  }, []);
+
+  const locatePending = useCallback(() => {
+    const pending = pendingLocateRef.current;
+    const view = editorViewRef.current;
+    if (!pending || !view || selectedRef.current !== pending.doc) return;
+    pendingLocateRef.current = null;
+    requestAnimationFrame(() => {
+      if (!view.dom.isConnected || selectedRef.current !== pending.doc) return;
+      const pos = Math.min(pending.offset, view.state.doc.length);
+      view.dispatch({
+        selection: { anchor: pos },
+        effects: EditorView.scrollIntoView(pos, { y: "center" }),
+      });
+      view.focus();
+      if (testRef.current?.hook) {
+        void testMarker("backlink_located", {
+          doc: pending.doc,
+          offset: pos,
+        });
+      }
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (backlinkTimerRef.current !== null) clearTimeout(backlinkTimerRef.current);
+      if (currentBlockTimerRef.current !== null) {
+        clearTimeout(currentBlockTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const saveStateText = docStatus
     ? docStatus.kind === "saving"
@@ -210,12 +354,14 @@ export default function App() {
         }
         refreshIndex();
         refreshDocs();
+        scheduleBacklinksRefreshRef.current("index.ready");
       }),
     );
     track(
       "index.error",
       listenKernel("index.error", () => {
         refreshIndex();
+        scheduleBacklinksRefreshRef.current("index.error");
       }),
     );
     track(
@@ -225,6 +371,7 @@ export default function App() {
         if (testRef.current?.hook) {
           void testMarker("doc_changed", { relPath, change });
         }
+        scheduleBacklinksRefreshRef.current("doc.changed");
         refreshIndex();
         if (change === "modified") {
           if (selectedRef.current !== relPath) return;
@@ -284,11 +431,13 @@ export default function App() {
       listenKernel("docs.changed", () => {
         refreshIndex();
         refreshDocs();
+        scheduleBacklinksRefreshRef.current("docs.changed");
       }),
     );
     track(
       "links.changed",
       listenKernel<{ relPath: string }>("links.changed", (payload) => {
+        scheduleBacklinksRefreshRef.current("links.changed");
         if (!testRef.current?.hook) return;
         void testMarker("links_changed", payload);
         const doc = testRef.current.doc;
@@ -408,6 +557,10 @@ export default function App() {
 
   const attachDoc = useCallback(
     (relPath: string, text: string, hash: string, focus = false) => {
+      if (pendingLocateRef.current && pendingLocateRef.current.doc !== relPath) {
+        pendingLocateRef.current = null;
+      }
+      setCurrentBlockId(null);
       coordinatorRef.current?.dispose();
       const coordinator = new SaveCoordinator(text, hash, {
         // when=HasDoc 复核：执行器固定携带 hasDoc 上下文
@@ -576,6 +729,86 @@ export default function App() {
     [attachDoc, confirmDiscard, vault],
   );
 
+  const openBacklink = useCallback(
+    async (item: LinkRecord) => {
+      const sourceDoc = item.source_doc;
+      let offset: number | null = null;
+      try {
+        const block = await blockGet(sourceDoc, item.source_block);
+        offset = block.start_utf16;
+      } catch (e: unknown) {
+        if (testRef.current?.hook) {
+          void testMarker("backlink_locate_error", {
+            doc: sourceDoc,
+            address: item.source_block,
+            message: errorText(e),
+          });
+        }
+      }
+      if (testRef.current?.hook) {
+        void testMarker("backlink_navigated", {
+          target: selectedRef.current,
+          source_doc: sourceDoc,
+          source_block: item.source_block,
+          offset,
+        });
+      }
+      if (selectedRef.current === sourceDoc) {
+        if (offset === null) {
+          setToast("来源块已不存在");
+          return;
+        }
+        pendingLocateRef.current = { doc: sourceDoc, offset };
+        locatePending();
+        return;
+      }
+      pendingLocateRef.current =
+        offset === null ? null : { doc: sourceDoc, offset };
+      await selectDoc(sourceDoc, true);
+      if (offset === null) setToast("来源块已不存在，已打开来源文档");
+    },
+    [locatePending, selectDoc],
+  );
+
+  const toggleBacklinks = useCallback(async () => {
+    const path = selectedRef.current;
+    if (!path) {
+      setToast("先打开一篇文档");
+      return;
+    }
+    try {
+      await executeCommand(
+        "panel.toggleBacklinks",
+        null,
+        buildCommandContext(path, coordinatorRef.current?.isDirty() ?? false),
+      );
+      const next = !panelOpenRef.current;
+      panelOpenRef.current = next;
+      panelTabRef.current = "backlinks";
+      setPanelTab("backlinks");
+      setPanelOpen(next);
+      if (testRef.current?.hook) {
+        void testMarker("backlinks_toggled", { open: next, doc: path });
+      }
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+  }, []);
+
+  const handleSelectionChange = useCallback(
+    (offset: number) => {
+      if (!panelOpenRef.current || panelTabRef.current !== "backlinks") return;
+      if (currentBlockTimerRef.current !== null) {
+        clearTimeout(currentBlockTimerRef.current);
+      }
+      currentBlockTimerRef.current = setTimeout(() => {
+        currentBlockTimerRef.current = null;
+        void syncCurrentBlock(offset);
+      }, 120);
+    },
+    [syncCurrentBlock],
+  );
+
   // 测试构建专用：IRIS_TEST_HOOK=1 时自动打开 vault/doc，供 E1 证据脚本使用。
   useEffect(() => {
     let cancelled = false;
@@ -650,6 +883,23 @@ export default function App() {
       cancelled = true;
     };
   }, [openVaultPath, selectDoc]);
+
+  // 面板打开/文档切换：查一次反链，并把当前光标块同步给面板。
+  useEffect(() => {
+    if (!panelOpen || panelTab !== "backlinks") {
+      setBacklinkItems([]);
+      setBacklinkState({ kind: "idle" });
+      setCurrentBlockId(null);
+      return;
+    }
+    void refreshBacklinks("open");
+    const raf = requestAnimationFrame(() => {
+      if (panelOpenRef.current && panelTabRef.current === "backlinks") {
+        void syncCurrentBlock();
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [panelOpen, panelTab, selected, refreshBacklinks, syncCurrentBlock]);
 
   const closeDoc = useCallback(() => {
     coordinatorRef.current?.dispose();
@@ -945,6 +1195,7 @@ export default function App() {
     if (id === "block.freeze") return void freezeCurrentBlock();
     if (id === "block.copyLink") return void copyBlockLink();
     if (id === "link.insert") return startLinkInsert();
+    if (id === "panel.toggleBacklinks") return void toggleBacklinks();
     if (id === "editor.toggleSource") {
       try {
         const context = buildCommandContext(
@@ -997,6 +1248,12 @@ export default function App() {
       { key: "o", meta: true, handler: () => void openVault() },
       { key: "n", meta: true, handler: () => void createDoc() },
       {
+        key: "b",
+        meta: true,
+        shift: true,
+        handler: () => void toggleBacklinks(),
+      },
+      {
         key: "s",
         meta: true,
         handler: () => {
@@ -1004,7 +1261,7 @@ export default function App() {
         },
       },
     ]);
-  }, [openVault, createDoc, openPalette, shortcutsPaused, vault]);
+  }, [openVault, createDoc, openPalette, shortcutsPaused, toggleBacklinks, vault]);
 
   useEffect(() => {
     if (navLock !== "idle" || missingPath || conflictPath) {
@@ -1061,8 +1318,14 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  const docTitles = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const doc of vault?.docs ?? []) map[doc.rel_path] = doc.title;
+    return map;
+  }, [vault?.docs]);
+
   return (
-    <div className={styles.app}>
+    <div className={styles.app} data-nav-lock={navLock}>
       <div className={styles.main}>
         <aside className={styles.sidebar}>
           <div className={styles.sidebarHeader}>
@@ -1159,11 +1422,13 @@ export default function App() {
                 autoFocus={editorFocus}
                 sourceMode={sourceMode}
                 docPath={selected}
+                onSelectionChange={handleSelectionChange}
                 onCopyBlockLink={(id) => void copyBlockLink(id)}
                 onChange={handleEditorChange}
                 onBlur={handleEditorBlur}
                 onReady={(view) => {
                   editorViewRef.current = view;
+                  locatePending();
                   if (!testRef.current?.hook) return;
                   void testMarker("editor_ready");
                   if (testRef.current.input) {
@@ -1188,16 +1453,29 @@ export default function App() {
         <button
           type="button"
           className={styles.panelToggle}
-          onClick={() => setPanelOpen((o) => !o)}
+          onClick={() => void toggleBacklinks()}
           aria-expanded={panelOpen}
         >
           {panelOpen ? "收起面板" : "面板"}
         </button>
         {panelOpen && (
-          <aside className={styles.panel}>
-            <div className={styles.sidebarHeader}>属性 / 反链</div>
-            <div className={styles.sidebarEmpty}>占位（M1）</div>
-          </aside>
+          <BacklinksPanel
+            doc={selected}
+            tab={panelTab}
+            items={backlinkItems}
+            state={backlinkState}
+            currentBlockId={currentBlockId}
+            titles={docTitles}
+            onTab={(tab) => {
+              panelTabRef.current = tab;
+              setPanelTab(tab);
+            }}
+            onClose={() => {
+              panelOpenRef.current = false;
+              setPanelOpen(false);
+            }}
+            onGoTo={(item) => void openBacklink(item)}
+          />
         )}
       </div>
 

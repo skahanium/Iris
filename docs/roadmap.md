@@ -26,7 +26,7 @@
 - **DoD**：完成一次真实摘录工作流（从文献块引用到自己笔记，反链两端可见）；至少 20 条真实链接/反链往返；R1 无头语料全绿。
 - **风险**：R1 为第一验证点；失败回退“段落级 ID 全域”，比继续做链接便宜。
 - **前置**：6 屏静态设计基线先评审（见 §1.2）。
-- **状态（2026-11-28）**：S0 / R1、S1 链接内核与 S2 链接命令/编辑器完成（块身份、全量仲裁、schema v3 links 表、`link.insert`/`block.copyLink`、`block.freeze` 光标块 UI、`[[` 补全、链接显示两态；E1 证据见 [s0-r1-identity.md](m1a/s0-r1-identity.md)、[s1-links-kernel.md](m1a/s1-links-kernel.md) 与 [s2-link-commands.md](m1a/s2-link-commands.md)）；S3 起未开始，分步施工见 [M1a 分步文档](m1a/README.md)。
+- **状态（2026-11-28）**：S0 / R1、S1 链接内核、S2 链接命令/编辑器与 S3 反链面板完成（块身份、全量仲裁、schema v3 links 表、`link.insert`/`block.copyLink`、`block.freeze` UI、`[[` 补全、链接显示两态、`⌘⇧B` 反链面板与跨文档定位；E1 证据见 [s0-r1-identity.md](m1a/s0-r1-identity.md)、[s1-links-kernel.md](m1a/s1-links-kernel.md)、[s2-link-commands.md](m1a/s2-link-commands.md) 与 [s3-backlinks.md](m1a/s3-backlinks.md)）；S4 起未开始，分步施工见 [M1a 分步文档](m1a/README.md)。
 
 ### M1b · 属性、搜索与改链（规模 M · v0.3.0）
 

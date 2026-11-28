@@ -1648,6 +1648,26 @@ mod tests {
     }
 
     #[test]
+    fn backlinks_stay_identical_after_rebuild() {
+        let v = TempVault::new();
+        v.write(
+            "a.md",
+            "# A\n\n见 [文档快照](b.md) 与 [块快照](b.md#^b0b0b)。\n",
+        );
+        v.write("b.md", "# B ^b0b0b\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let before = idx.backlinks_for("b.md", None).unwrap();
+        assert_eq!(before.len(), 2);
+
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let after = idx.backlinks_for("b.md", None).unwrap();
+        assert_eq!(after, before, "重建索引后反链必须一致");
+        assert_eq!(after[0].snapshot, "文档快照");
+        assert_eq!(after[1].snapshot, "块快照");
+    }
+
+    #[test]
     fn external_and_attachment_links_are_ignored_and_bad_link_isolated() {
         let v = TempVault::new();
         v.write(
