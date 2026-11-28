@@ -13,7 +13,7 @@ use ts_rs::TS;
 use crate::error::CoreError;
 use crate::parser::{BlockKind, is_valid_block_id, parse_doc};
 use crate::path::normalize_nfc;
-use crate::resolver::{LinkKind, LinkStatus, resolve_target};
+use crate::resolver::{LinkKind, LinkStatus, block_snapshot, resolve_target};
 use crate::vault::{DocMeta, mtime_ms};
 use crate::write::cleanup_temp_files;
 
@@ -30,6 +30,18 @@ pub struct IndexStatus {
     /// 索引不可用原因（state == "unavailable" 时）
     #[ts(optional)]
     pub reason: Option<String>,
+}
+
+/// 只读块查询结果（S0 §4.2 / §5）。`block_id` 只返回 effective ID；
+/// 重复或非法候选在索引里已降级为 NULL。
+/// 链接补全候选（S2）。`markdown` 不在此处生成：由 `link.insert` 统一格式化。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LinkCandidate {
+    pub doc: String,
+    pub title: String,
+    pub block_id: Option<String>,
+    pub snapshot: String,
+    pub kind: LinkKind,
 }
 
 /// 只读块查询结果（S0 §4.2 / §5）。`block_id` 只返回 effective ID；
@@ -891,6 +903,135 @@ impl Indexer {
             .map_err(|e| CoreError::Internal(e.to_string()))
     }
 
+    /// 按编辑器 UTF-16 偏移取光标所在块（S2 block.freeze/copyLink）。
+    pub fn block_at(&self, rel_path: &str, offset: usize) -> Result<BlockRecord, CoreError> {
+        let query = |inclusive_end: bool| {
+            let end_op = if inclusive_end { "<=" } else { "<" };
+            self.conn
+                .query_row(
+                    &format!(
+                        "SELECT d.path, b.heading_index, b.ordinal, b.block_id, b.kind,
+                                b.start_byte, b.end_byte, b.start_utf16, b.end_utf16, b.text
+                         FROM blocks b JOIN documents d ON d.id = b.doc_id
+                         WHERE d.path = ?1 AND b.start_utf16 <= ?2 AND ?2 {end_op} b.end_utf16
+                         ORDER BY b.start_utf16 LIMIT 1"
+                    ),
+                    params![rel_path, offset as i64],
+                    block_record_from_row,
+                )
+                .optional()
+        };
+        if let Some(record) = query(false)
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+            .or(query(true).map_err(|e| CoreError::Internal(e.to_string()))?)
+        {
+            return Ok(record);
+        }
+        // 光标在文末换行/块间空行时不属于任何块：回退到前一个块，
+        // 让「冻结光标块」在空行上仍指向用户刚写完的段落。
+        self.conn
+            .query_row(
+                "SELECT d.path, b.heading_index, b.ordinal, b.block_id, b.kind,
+                        b.start_byte, b.end_byte, b.start_utf16, b.end_utf16, b.text
+                 FROM blocks b JOIN documents d ON d.id = b.doc_id
+                 WHERE d.path = ?1 AND b.start_utf16 <= ?2
+                   AND (
+                     ?2 <= b.end_utf16 + 1
+                     OR EXISTS (
+                       SELECT 1 FROM blocks n
+                       WHERE n.doc_id = b.doc_id
+                         AND n.start_utf16 > b.end_utf16
+                         AND n.start_utf16 > ?2
+                     )
+                   )
+                 ORDER BY b.start_utf16 DESC LIMIT 1",
+                params![rel_path, offset as i64],
+                block_record_from_row,
+            )
+            .optional()
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+            .ok_or(CoreError::NotFound)
+    }
+
+    pub fn doc_exists(&self, rel_path: &str) -> Result<bool, CoreError> {
+        let exists: i64 = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM documents WHERE path = ?1 OR path_nfc = ?2)",
+                params![rel_path, normalize_nfc(rel_path)],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        Ok(exists != 0)
+    }
+
+    /// `[[` 补全候选：文档标题/路径与 effective 块文本子串匹配。
+    pub fn link_candidates(
+        &self,
+        source_doc: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<LinkCandidate>, CoreError> {
+        let limit = limit.clamp(1, 50) as i64;
+        let mut out = Vec::new();
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT path, title FROM documents
+                 WHERE path != ?1
+                   AND (?2 = '' OR instr(lower(title), lower(?2)) > 0 OR instr(lower(path), lower(?2)) > 0)
+                 ORDER BY title, path LIMIT ?3",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![source_doc, query, limit], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        for row in rows {
+            let (doc, title) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            out.push(LinkCandidate {
+                doc,
+                snapshot: title.clone(),
+                title,
+                block_id: None,
+                kind: LinkKind::Doc,
+            });
+        }
+
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT d.path, d.title, b.block_id, b.text
+                 FROM blocks b JOIN documents d ON d.id = b.doc_id
+                 WHERE b.block_id IS NOT NULL AND (?1 = '' OR instr(lower(b.text), lower(?1)) > 0)
+                 ORDER BY d.title, b.heading_index, b.ordinal LIMIT ?2",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![query, limit], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        for row in rows {
+            let (doc, title, block_id, text) =
+                row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            out.push(LinkCandidate {
+                doc,
+                title,
+                block_id: Some(block_id),
+                snapshot: block_snapshot(&text),
+                kind: LinkKind::Block,
+            });
+        }
+        Ok(out)
+    }
+
     /// 来源文档的链接清单（S1 §5）。按来源块地址排序。
     pub fn links_for_source(&self, rel_path: &str) -> Result<Vec<LinkRecord>, CoreError> {
         let source = self
@@ -1608,6 +1749,87 @@ mod tests {
     }
 
     #[test]
+    fn block_at_resolves_cursor_offsets() {
+        let v = TempVault::new();
+        v.write("a.md", "# A ^a0a0a\n\n段落 ^b0b0b\n\n尾段\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let heading = idx.block_get("a.md", 1, 1).unwrap();
+        let para = idx.block_get("a.md", 1, 2).unwrap();
+        let tail = idx.block_get("a.md", 1, 3).unwrap();
+
+        assert_eq!(idx.block_at("a.md", 0).unwrap().address, heading.address);
+        assert_eq!(
+            idx.block_at("a.md", heading.end_utf16).unwrap().address,
+            heading.address
+        );
+        assert_eq!(
+            idx.block_at("a.md", para.start_utf16).unwrap().address,
+            para.address
+        );
+        assert_eq!(
+            idx.block_at("a.md", para.end_utf16).unwrap().address,
+            para.address
+        );
+        assert_eq!(
+            idx.block_at("a.md", tail.start_utf16).unwrap().address,
+            tail.address
+        );
+        let doc_len = "# A ^a0a0a\n\n段落 ^b0b0b\n\n尾段\n".encode_utf16().count();
+        assert_eq!(
+            idx.block_at("a.md", doc_len).unwrap().address,
+            tail.address,
+            "文末换行处回退到最后一个块"
+        );
+        assert_eq!(idx.block_at("a.md", 9999).unwrap_err().code(), "NOT_FOUND");
+        assert_eq!(idx.block_at("nope.md", 0).unwrap_err().code(), "NOT_FOUND");
+    }
+
+    #[test]
+    fn link_candidates_match_docs_and_effective_blocks() {
+        let v = TempVault::new();
+        v.write(
+            "文献.md",
+            "# 关键方法 ^b0b0b\n\n这是关键的摘录段落。 ^c0c0c\n",
+        );
+        v.write("note.md", "# 笔记 ^a0a0a\n\n自己的段落 ^d0d0d\n");
+        v.write("other.md", "# 其他\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+
+        let docs = idx.link_candidates("note.md", "文献", 10).unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].kind, LinkKind::Doc);
+        assert_eq!(docs[0].doc, "文献.md");
+        assert_eq!(docs[0].snapshot, "文献");
+        assert_eq!(docs[0].block_id, None);
+
+        let blocks = idx.link_candidates("note.md", "关键", 10).unwrap();
+        assert!(
+            blocks.iter().any(|c| c.kind == LinkKind::Block
+                && c.block_id.as_deref() == Some("b0b0b")
+                && c.snapshot.contains("关键方法")),
+            "{blocks:?}"
+        );
+        assert!(
+            blocks
+                .iter()
+                .any(|c| c.block_id.as_deref() == Some("c0c0c"))
+        );
+
+        let source_blocks = idx.link_candidates("note.md", "自己的段落", 10).unwrap();
+        assert_eq!(source_blocks[0].doc, "note.md", "同文档块候选应保留");
+        assert!(
+            idx.link_candidates("note.md", "", 10)
+                .unwrap()
+                .iter()
+                .all(|c| c.doc != "note.md" || c.kind == LinkKind::Block)
+        );
+        assert!(idx.doc_exists("文献.md").unwrap());
+        assert!(!idx.doc_exists("missing.md").unwrap());
+    }
+
+    #[test]
     fn block_get_by_address_and_id_agree() {
         let v = TempVault::new();
         v.write("a.md", "# A\n\n段落 ^abc12\n\n```\nx\n```\n\n^c0de5\n");
@@ -1747,6 +1969,7 @@ mod tests {
         IndexStatus::export_all_to(&dir).unwrap();
         BlockRecord::export_all_to(&dir).unwrap();
         LinkRecord::export_all_to(&dir).unwrap();
+        LinkCandidate::export_all_to(&dir).unwrap();
         crate::resolver::LinkKind::export_all_to(&dir).unwrap();
         crate::resolver::LinkStatus::export_all_to(&dir).unwrap();
     }

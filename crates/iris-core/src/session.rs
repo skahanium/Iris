@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::error::CoreError;
 use crate::event::{EventSink, KernelEvent, SelfWriteLog, null_sink};
-use crate::index::{BlockRecord, IndexStatus, Indexer, LinkRecord};
+use crate::index::{BlockRecord, IndexStatus, Indexer, LinkCandidate, LinkRecord};
 use crate::model::Actor;
 use crate::parser::{Block, BlockKind, is_valid_block_id, parse_doc};
 use crate::vault::{DocMeta, VaultInfo, VaultSession};
@@ -211,7 +211,7 @@ impl Session {
             .iter()
             .find(|b| b.heading_index == heading && b.ordinal == ordinal)
             .ok_or(CoreError::NotFound)?;
-        let snapshot = block_snapshot(block);
+        let snapshot = crate::resolver::block_snapshot(&block.text);
 
         if let Some(existing) = block.block_id.as_ref() {
             let effective = {
@@ -399,6 +399,43 @@ impl Session {
         idx.block_get_by_id(id)
     }
 
+    /// 只读：光标 UTF-16 偏移所在块（S2 block.freeze/copyLink）。
+    pub fn block_at(&self, rel_path: &str, offset: usize) -> Result<BlockRecord, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.block_at(rel_path, offset)
+    }
+
+    pub fn doc_exists(&self, rel_path: &str) -> Result<bool, CoreError> {
+        if self.index.is_none() {
+            return Ok(crate::vault::scan_vault(self.vault()?.root())?
+                .docs
+                .iter()
+                .any(|d| d.rel_path == rel_path));
+        }
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.doc_exists(rel_path)
+    }
+
+    /// 只读：`[[` 补全候选（S2）。
+    pub fn link_candidates(
+        &self,
+        source_doc: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<LinkCandidate>, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.link_candidates(source_doc, query, limit)
+    }
+
     /// 只读：来源文档的链接（S1 §5）。
     pub fn links_for_source(&self, rel_path: &str) -> Result<Vec<LinkRecord>, CoreError> {
         let index = self.index()?;
@@ -447,18 +484,6 @@ fn parse_block_address(address: &str) -> Result<(u32, u32), CoreError> {
         return Err(CoreError::InvalidParams);
     }
     Ok((heading, ordinal))
-}
-
-fn block_snapshot(block: &Block) -> String {
-    let mut text = block.text.clone();
-    if let Some(span) = block.block_id.as_ref() {
-        let local_start = span.start_byte.saturating_sub(block.start_byte);
-        let local_end = span.end_byte.saturating_sub(block.start_byte);
-        if local_start <= local_end && local_end <= text.len() {
-            text.replace_range(local_start..local_end, "");
-        }
-    }
-    text.trim().chars().take(40).collect()
 }
 
 fn id_insertion(block: &Block, id: &str) -> Result<(usize, String), CoreError> {

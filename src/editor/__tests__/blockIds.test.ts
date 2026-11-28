@@ -70,7 +70,11 @@ describe("blockIds 纯函数", () => {
   });
 });
 
-function makeView(doc: string, extra: Extension[] = []) {
+function makeView(
+  doc: string,
+  extra: Extension[] = [],
+  options: { onCopyLink?: (id: string) => void } = {},
+) {
   const host = document.createElement("div");
   document.body.append(host);
   const view = new EditorView({
@@ -78,7 +82,7 @@ function makeView(doc: string, extra: Extension[] = []) {
       doc,
       extensions: [
         history(),
-        blockIdExtension(),
+        blockIdExtension(options),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         ...extra,
       ],
@@ -119,6 +123,18 @@ describe("blockIds in CM6", () => {
     const { view, host } = makeView("- 列表项 ^a1b2c\n\n> 引用段 ^d4e5f");
     const badges = [...view.dom.querySelectorAll(".cm-block-id")].map((n) => n.textContent);
     expect(badges).toEqual(["^a1b2c", "^d4e5f"]);
+    destroy(view, host);
+  });
+
+  it("点击块徽记触发复制回调（ID 不含 ^）", () => {
+    const copied: string[] = [];
+    const { view, host } = makeView("alpha ^a1b2c", [], {
+      onCopyLink: (id) => copied.push(id),
+    });
+    const badge = view.dom.querySelector(".cm-block-id");
+    expect(badge).toBeTruthy();
+    badge!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(copied).toEqual(["a1b2c"]);
     destroy(view, host);
   });
 

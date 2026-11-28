@@ -1,0 +1,234 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { acceptCompletion, startCompletion } from "@codemirror/autocomplete";
+import { keymap } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { markdown } from "@codemirror/lang-markdown";
+import { waitFor } from "@testing-library/react";
+import { blockIdExtension } from "../blockIds";
+import {
+  hasOpenLinkTrigger,
+  linkCompletion,
+  posInsideCode,
+} from "../linkCompletion";
+
+const h = vi.hoisted(() => ({
+  linkCandidates: vi.fn(),
+  executeCommand: vi.fn(),
+}));
+
+vi.mock("../../ipc/commands", () => ({
+  linkCandidates: h.linkCandidates,
+  executeCommand: h.executeCommand,
+}));
+
+const hosts: HTMLElement[] = [];
+
+function makeView(doc = "", withBlockKeys = false) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  hosts.push(host);
+  const view = new EditorView({
+    state: EditorState.create({
+      doc,
+      extensions: [
+        ...(withBlockKeys
+          ? [
+              history(),
+              blockIdExtension(),
+              keymap.of([...defaultKeymap, ...historyKeymap]),
+              markdown(),
+            ]
+          : []),
+        linkCompletion("note.md"),
+      ],
+    }),
+    parent: host,
+  });
+  return view;
+}
+
+function pressEnter(view: EditorView) {
+  view.contentDOM.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Enter",
+      code: "Enter",
+      keyCode: 13,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+}
+
+function type(view: EditorView, text: string) {
+  const pos = view.state.selection.main.head;
+  view.dispatch({
+    changes: { from: pos, insert: text },
+    selection: { anchor: pos + text.length },
+    userEvent: "input.type",
+  });
+}
+
+afterEach(() => {
+  for (const host of hosts.splice(0)) host.remove();
+  document.querySelectorAll(".cm-tooltip-autocomplete").forEach((el) => el.remove());
+});
+
+beforeEach(() => {
+  h.linkCandidates.mockReset();
+  h.executeCommand.mockReset();
+});
+
+describe("hasOpenLinkTrigger", () => {
+  it("识别未完成的 [[ 查询，不把已闭合或换行后的内容当触发", () => {
+    expect(hasOpenLinkTrigger("前文\n[[关键", 7)).toBe(true);
+    expect(hasOpenLinkTrigger("[[lit]]", 7)).toBe(false);
+    expect(hasOpenLinkTrigger("[[lit\n后文", 8)).toBe(false);
+    expect(hasOpenLinkTrigger("[[", 2)).toBe(true);
+    expect(hasOpenLinkTrigger("abc", 3)).toBe(false);
+  });
+});
+
+describe("posInsideCode", () => {
+  it("区分代码区与正文，供补全与保存守卫共用", () => {
+    const state = EditorState.create({ doc: "正文\n\n```\n[[\n```\n" });
+    expect(posInsideCode(state, 2)).toBe(false);
+    expect(posInsideCode(state, 9)).toBe(true);
+  });
+});
+
+describe("linkCompletion", () => {
+  it("输入 [[ 自动打开候选（activateOnTyping）", async () => {
+    h.linkCandidates.mockResolvedValue([
+      { doc: "lit.md", title: "文献", block_id: null, snapshot: "文献", kind: "doc" },
+    ]);
+    const view = makeView();
+    view.focus();
+    type(view, "[[");
+    await waitFor(
+      () => expect(document.querySelector(".cm-tooltip-autocomplete")).toBeTruthy(),
+      { timeout: 1000 },
+    );
+    view.destroy();
+  });
+
+  it("输入 [[ 打开候选，选中后经 link.insert 落标准 Markdown", async () => {
+    h.linkCandidates.mockResolvedValue([
+      {
+        doc: "lit.md",
+        title: "文献",
+        block_id: null,
+        snapshot: "文献",
+        kind: "doc",
+      },
+    ]);
+    h.executeCommand.mockResolvedValue({ markdown: "[文献](lit.md)" });
+    const view = makeView();
+    view.focus();
+    type(view, "[[");
+    // activateOnTyping 有 100ms 延迟；显式 start 保证确定性。
+    startCompletion(view);
+    await waitFor(() =>
+      expect(document.querySelector(".cm-tooltip-autocomplete")).toBeTruthy(),
+    );
+    expect(document.body.textContent).toContain("文献");
+    // autocomplete 的 interactionDelay 默认 75ms；等过窗口再接受。
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(acceptCompletion(view)).toBe(true);
+    await waitFor(() => expect(view.state.doc.toString()).toBe("[文献](lit.md)"));
+    expect(view.state.doc.toString()).not.toContain("[[");
+    expect(h.executeCommand).toHaveBeenCalledWith(
+      "link.insert",
+      expect.objectContaining({
+        sourceDoc: "note.md",
+        targetDoc: "lit.md",
+      }),
+      expect.anything(),
+    );
+    view.destroy();
+  });
+
+  it("补全打开时 Enter 接受候选，不插入块分隔（与 blockId 键位共存）", async () => {
+    h.linkCandidates.mockResolvedValue([
+      {
+        doc: "lit.md",
+        title: "文献",
+        block_id: null,
+        snapshot: "文献",
+        kind: "doc",
+      },
+    ]);
+    h.executeCommand.mockResolvedValue({ markdown: "[文献](lit.md)" });
+    const view = makeView("", true);
+    view.focus();
+    type(view, "[[");
+    startCompletion(view);
+    await waitFor(() =>
+      expect(document.querySelector(".cm-tooltip-autocomplete")).toBeTruthy(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    pressEnter(view);
+    await waitFor(() => expect(view.state.doc.toString()).toBe("[文献](lit.md)"));
+    expect(view.state.doc.toString()).not.toContain("\n");
+    view.destroy();
+  });
+
+  it("块候选携带 blockId，选中后插入块引用", async () => {
+    h.linkCandidates.mockResolvedValue([
+      {
+        doc: "lit.md",
+        title: "文献",
+        block_id: "b0b0b",
+        snapshot: "关键段落",
+        kind: "block",
+      },
+    ]);
+    h.executeCommand.mockResolvedValue({
+      markdown: "[关键段落](lit.md#^b0b0b)",
+    });
+    const view = makeView();
+    view.focus();
+    type(view, "[[");
+    startCompletion(view);
+    await waitFor(() =>
+      expect(document.querySelector(".cm-tooltip-autocomplete")).toBeTruthy(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(acceptCompletion(view)).toBe(true);
+    await waitFor(() =>
+      expect(view.state.doc.toString()).toBe("[关键段落](lit.md#^b0b0b)"),
+    );
+    expect(h.executeCommand).toHaveBeenCalledWith(
+      "link.insert",
+      expect.objectContaining({ targetBlock: "b0b0b" }),
+      expect.anything(),
+    );
+    view.destroy();
+  });
+
+  it("行内代码/围栏代码里的 [[ 不触发补全", async () => {
+    h.linkCandidates.mockResolvedValue([
+      { doc: "lit.md", title: "文献", block_id: null, snapshot: "文献", kind: "doc" },
+    ]);
+    const view = makeView("`[[`");
+    view.focus();
+    view.dispatch({ selection: { anchor: 3 } });
+    startCompletion(view);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(document.querySelector(".cm-tooltip-autocomplete")).toBeNull();
+    expect(h.linkCandidates).not.toHaveBeenCalled();
+    view.destroy();
+  });
+
+  it("候选查询失败时保留原文，不产生半截链接", async () => {
+    h.linkCandidates.mockRejectedValue(new Error("boom"));
+    const view = makeView("[[");
+    view.focus();
+    view.dispatch({ selection: { anchor: 2 } });
+    startCompletion(view);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(view.state.doc.toString()).toBe("[[");
+    view.destroy();
+  });
+});

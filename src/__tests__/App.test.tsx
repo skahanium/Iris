@@ -26,6 +26,10 @@ const h = vi.hoisted(() => {
   const executeCommand = vi.fn();
   const readDoc = vi.fn();
   const docList = vi.fn();
+  const blockAt = vi.fn();
+  const linkCandidates = vi.fn();
+  const linksForSource = vi.fn();
+  const backlinksFor = vi.fn();
   const close = vi.fn();
   let closeHandler: CloseHandler | null = null;
   const onCloseRequested = vi.fn(async (handler: CloseHandler) => {
@@ -148,6 +152,10 @@ const h = vi.hoisted(() => {
     executeCommand,
     readDoc,
     docList,
+    blockAt,
+    linkCandidates,
+    linksForSource,
+    backlinksFor,
     close,
     onCloseRequested,
     listen,
@@ -185,6 +193,10 @@ vi.mock("../ipc/commands", () => ({
   executeCommand: h.executeCommand,
   readDoc: h.readDoc,
   docList: h.docList,
+  blockAt: h.blockAt,
+  linkCandidates: h.linkCandidates,
+  linksForSource: h.linksForSource,
+  backlinksFor: h.backlinksFor,
   indexStatus: async () => ({
     state: "ready",
     done: 0,
@@ -268,6 +280,30 @@ const commands = [
     milestone: "M1a",
     shortcut: null,
   },
+  {
+    id: "link.insert",
+    title: "插入链接",
+    description: "",
+    visibility: "public",
+    milestone: "M1a",
+    shortcut: null,
+  },
+  {
+    id: "block.copyLink",
+    title: "复制块链接",
+    description: "",
+    visibility: "public",
+    milestone: "M1a",
+    shortcut: null,
+  },
+  {
+    id: "block.freeze",
+    title: "冻结当前块",
+    description: "",
+    visibility: "internal",
+    milestone: "M1a",
+    shortcut: null,
+  },
 ];
 
 afterEach(cleanup);
@@ -280,6 +316,13 @@ beforeEach(() => {
   h.readDoc.mockReset();
   h.docList.mockReset();
   h.docList.mockResolvedValue([]);
+  h.blockAt.mockReset();
+  h.linkCandidates.mockReset();
+  h.linkCandidates.mockResolvedValue([]);
+  h.linksForSource.mockReset();
+  h.linksForSource.mockResolvedValue([]);
+  h.backlinksFor.mockReset();
+  h.backlinksFor.mockResolvedValue([]);
   h.close.mockReset();
   h.onCloseRequested.mockClear();
   h.listen.mockClear();
@@ -300,6 +343,8 @@ beforeEach(() => {
       return { rel_path: "new.md", hash: "h-new", mtime_ms: 0 };
     if (id === "doc.save") return { hash: "h-save", mtime_ms: 0 };
     if (id === "editor.toggleSource") return { action: "toggleSource" };
+    if (id === "block.copyLink") return { markdown: "[alpha](#^a1b2c)" };
+    if (id === "block.freeze") return { block_id: "abc12" };
     return {};
   });
 });
@@ -312,6 +357,24 @@ async function mountWithDoc() {
   fireEvent.click(screen.getByTitle("a.md"));
   await waitFor(() => expect(h.instances).toHaveLength(1));
   return h.instances[0];
+}
+
+/** 等徽记装饰完成（DocEditor 挂载与 Lezer 解析是异步渲染）。 */
+async function waitBadge(): Promise<HTMLElement> {
+  return await waitFor(() => {
+    const badge = document.querySelector<HTMLElement>(".cm-block-id");
+    expect(badge).toBeTruthy();
+    return badge!;
+  });
+}
+
+/** 等文档导航锁释放后再触发 ⌘K；面板打开是异步的，重试按键避免时序抖动。 */
+async function openPalette() {
+  await waitFor(() => {
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    expect(screen.queryByLabelText("命令过滤")).not.toBeNull();
+  });
+  return screen.getByLabelText("命令过滤");
 }
 
 describe("App 导航守卫与关窗", () => {
@@ -356,8 +419,7 @@ describe("App 导航守卫与关窗", () => {
     });
     h.confirm.mockResolvedValue(false);
 
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
-    const input = await screen.findByLabelText("命令过滤");
+    const input = await openPalette();
     fireEvent.change(input, { target: { value: "重新载入" } });
     fireEvent.click(screen.getByText("重新载入"));
 
@@ -432,14 +494,85 @@ describe("App 导航守卫与关窗", () => {
     expect(await screen.findByLabelText("快速打开过滤")).toBeTruthy();
   });
 
+  it("命令面板列出插入链接/复制块链接/冻结当前块", async () => {
+    await mountWithDoc();
+    await openPalette();
+    expect(screen.getByText("插入链接")).toBeTruthy();
+    expect(screen.getByText("复制块链接")).toBeTruthy();
+    expect(screen.getByText("冻结当前块")).toBeTruthy();
+  });
+
+  it("点击块徽记复制标准块链接", async () => {
+    h.readDoc.mockResolvedValue({ ...docContent, text: "alpha ^a1b2c" });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    await mountWithDoc();
+    const badge = await waitBadge();
+    fireEvent.mouseDown(badge);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("[alpha](#^a1b2c)"));
+    expect(
+      h.executeCommand.mock.calls.some(
+        ([id, params]) =>
+          id === "block.copyLink" &&
+          (params as { blockId?: string }).blockId === "a1b2c",
+      ),
+    ).toBe(true);
+  });
+
+  it("冻结当前块：先保存、查光标块并调用 block.freeze", async () => {
+    h.blockAt.mockResolvedValue({
+      doc: "a.md",
+      address: "#1/¶2",
+      block_id: null,
+      kind: "paragraph",
+      start_byte: 0,
+      end_byte: 1,
+      start_utf16: 0,
+      end_utf16: 1,
+      text: "hello",
+    });
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "hello ^abc12",
+      hash: "h-freeze",
+    });
+    const coordinator = await mountWithDoc();
+    await openPalette();
+    fireEvent.click(screen.getByText("冻结当前块"));
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(
+          ([id, params]) =>
+            id === "block.freeze" &&
+            (params as { address?: string }).address === "#1/¶2",
+        ),
+      ).toBe(true),
+    );
+    expect(coordinator.isDirty()).toBe(false);
+    await waitFor(() => expect(h.readDoc).toHaveBeenCalledTimes(2)); // 打开 + 冻结后重载
+  });
+
+  it("插入链接命令写 [[ 并打开补全，瞬态输入不进入保存缓冲", async () => {
+    const coordinator = await mountWithDoc();
+    await openPalette();
+    fireEvent.click(screen.getByText("插入链接"));
+    await waitFor(() =>
+      expect(document.querySelector(".cm-content")?.textContent).toContain("[["),
+    );
+    expect(coordinator.getLatestText().includes("[[")).toBe(false);
+    expect(coordinator.isDirty()).toBe(false);
+  });
+
   it("源码模式命令只切换装饰，不触发保存", async () => {
     h.readDoc.mockResolvedValue({ ...docContent, text: "alpha ^a1b2c" });
     const coordinator = await mountWithDoc();
     const save = vi.spyOn(coordinator, "requestSave");
-    expect(document.querySelector(".cm-block-id")).toBeTruthy();
+    await waitBadge();
 
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
-    const input = await screen.findByLabelText("命令过滤");
+    const input = await openPalette();
     fireEvent.change(input, { target: { value: "源码" } });
     fireEvent.click(await screen.findByText("切换源码模式"));
 

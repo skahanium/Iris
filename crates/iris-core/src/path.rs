@@ -91,6 +91,15 @@ fn check_io_safety(rel: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// 链接目标/来源的 vault 相对路径校验：安全 + 反斜杠（链接一律 `/`）。
+pub fn validate_link_rel(rel: &str) -> Result<(), CoreError> {
+    check_io_safety(rel)?;
+    if rel.contains('\\') {
+        return Err(CoreError::InvalidPath);
+    }
+    Ok(())
+}
+
 /// 严格校验 vault 相对路径（创建、重命名、导入扫描用）。
 pub fn validate_rel_path(rel: &str) -> Result<(), CoreError> {
     check_io_safety(rel)?;

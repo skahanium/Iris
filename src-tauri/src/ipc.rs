@@ -219,6 +219,39 @@ pub async fn block_get_by_id(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：光标 UTF-16 偏移所在块（S2）。
+#[tauri::command]
+pub async fn block_at(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+    offset: usize,
+) -> Result<iris_core::index::BlockRecord, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.block_at(&doc, offset)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：`[[` 补全候选（S2）。
+#[tauri::command]
+pub async fn link_candidates(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<iris_core::index::LinkCandidate>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.link_candidates(&doc, &query, limit.unwrap_or(20))?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：来源文档的链接（S1）。索引不可用返回 `INDEX_UNAVAILABLE`。
 #[tauri::command]
 pub async fn links_for_source(

@@ -5,6 +5,7 @@ import type { CommandResult } from "./bindings/CommandResult";
 import type { DocContent } from "./bindings/DocContent";
 import type { DocMeta } from "./bindings/DocMeta";
 import type { IndexStatus } from "./bindings/IndexStatus";
+import type { LinkCandidate } from "./bindings/LinkCandidate";
 import type { LinkRecord } from "./bindings/LinkRecord";
 
 // 唯一 invoke 入口：任何功能不得绕过此处直接 invoke（边界脚本强制）。
@@ -47,6 +48,20 @@ export async function blockGet(doc: string, address: string): Promise<BlockRecor
 /** 只读：按 effective block ID 查询块（S0）；只查索引。 */
 export async function blockGetById(id: string): Promise<BlockRecord> {
   return invoke<BlockRecord>("block_get_by_id", { id });
+}
+
+/** 只读：光标 UTF-16 偏移所在块（S2）。 */
+export async function blockAt(doc: string, offset: number): Promise<BlockRecord> {
+  return invoke<BlockRecord>("block_at", { doc, offset });
+}
+
+/** 只读：`[[` 补全候选（S2）。 */
+export async function linkCandidates(
+  doc: string,
+  query: string,
+  limit = 20,
+): Promise<LinkCandidate[]> {
+  return invoke<LinkCandidate[]>("link_candidates", { doc, query, limit });
 }
 
 /** 只读：来源文档的链接（S1）。 */

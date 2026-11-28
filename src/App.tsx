@@ -5,6 +5,11 @@ import { CommandPalette } from "./shell/CommandPalette";
 import { QuickOpen } from "./shell/QuickOpen";
 import { StatusBar } from "./shell/StatusBar";
 import { buildCommandContext } from "./shell/commandContext";
+import {
+  hasOpenLinkTrigger,
+  openLinkCompletion,
+  posInsideCode,
+} from "./editor/linkCompletion";
 import { FileTree } from "./shell/FileTree";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
@@ -19,6 +24,7 @@ import { flushBeforeNavigate } from "./shell/navigation";
 import { invalidNamePaths } from "./shell/readonly";
 import {
   backlinksFor,
+  blockAt,
   blockGet,
   blockGetById,
   docList,
@@ -26,6 +32,7 @@ import {
   executeCommand,
   indexErrors,
   indexStatus,
+  linkCandidates,
   linksForSource,
   listCommands,
   readDoc,
@@ -37,11 +44,8 @@ import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
 import type { DocContent } from "./ipc/bindings/DocContent";
 import type { DocMeta } from "./ipc/bindings/DocMeta";
 import type { VaultInfo } from "./ipc/bindings/VaultInfo";
+import type { EditorView } from "@codemirror/view";
 import styles from "./App.module.css";
-
-// R1 先落内核与徽记；block.freeze 等编辑器块选择 UI 接线后再进入宿主面板。
-const hostVisibleCommands = (items: CommandDescriptor[]): CommandDescriptor[] =>
-  items.filter((c) => c.id !== "block.freeze");
 
 export default function App() {
   const [commands, setCommands] = useState<CommandDescriptor[]>([]);
@@ -64,6 +68,7 @@ export default function App() {
   const [navLock, setNavLock] = useState<"idle" | "opening" | "selecting" | "reloading">("idle");
 
   const coordinatorRef = useRef<SaveCoordinator | null>(null);
+  const editorViewRef = useRef<EditorView | null>(null);
   const vaultRef = useRef<VaultInfo | null>(null);
   vaultRef.current = vault;
   const selectedRef = useRef<string | null>(null);
@@ -296,7 +301,7 @@ export default function App() {
     );
     listenersReadyRef.current = Promise.all(tracks).then(() => undefined);
     listCommands(buildCommandContext(null, false))
-      .then((items) => setCommands(hostVisibleCommands(items)))
+      .then((items) => setCommands(items))
       .catch((e: unknown) => setToast(errorText(e)));
     executeCommand("app.about")
       .then((value) => {
@@ -307,6 +312,49 @@ export default function App() {
     return () => {
       for (const u of unlisteners) void u.then((f) => f()).catch(() => undefined);
     };
+  }, []);
+
+  const ensureSaved = useCallback(async (): Promise<boolean> => {
+    const coordinator = coordinatorRef.current;
+    if (!coordinator) return true;
+    await coordinator.requestSave();
+    if (coordinator.isDirty()) {
+      setToast(coordinator.getStatus().message ?? "请先保存当前文档");
+      return false;
+    }
+    return true;
+  }, []);
+
+  const currentBlock = useCallback(async () => {
+    const path = selectedRef.current;
+    const view = editorViewRef.current;
+    if (!path || !view || !view.dom.isConnected) {
+      setToast("先打开一篇文档");
+      return null;
+    }
+    const offset = view.state.selection.main.head;
+    try {
+      const block = await blockAt(path, offset);
+      if (testRef.current?.hook) {
+        void testMarker("cursor_block", {
+          doc: path,
+          offset,
+          address: block.address,
+          block_id: block.block_id,
+        });
+      }
+      return block;
+    } catch (e: unknown) {
+      setToast(errorText(e));
+      if (testRef.current?.hook) {
+        void testMarker("cursor_block_error", {
+          doc: path,
+          offset,
+          message: errorText(e),
+        });
+      }
+      return null;
+    }
   }, []);
 
   const openVaultPath = useCallback(
@@ -388,6 +436,109 @@ export default function App() {
     [],
   );
 
+  const freezeCurrentBlock = useCallback(async () => {
+    const path = selectedRef.current;
+    if (!path) {
+      setToast("先打开一篇文档");
+      return;
+    }
+    if (!(await ensureSaved())) return;
+    const block = await currentBlock();
+    if (!block) return;
+    try {
+      const value = await executeCommand(
+        "block.freeze",
+        { doc: path, address: block.address },
+        buildCommandContext(path, false),
+      );
+      const id = (value as { block_id?: string } | null)?.block_id ?? "";
+      const content = await readDoc(path);
+      attachDoc(path, content.text, content.hash, false);
+      setToast(`已冻结 ^${id}`);
+      if (testRef.current?.hook) {
+        void testMarker("block_freeze", {
+          doc: path,
+          address: block.address,
+          block_id: id,
+        });
+      }
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+  }, [attachDoc, currentBlock, ensureSaved]);
+
+  const copyBlockLink = useCallback(
+    async (blockId?: string) => {
+      const path = selectedRef.current;
+      if (!path) {
+        setToast("先打开一篇文档");
+        return;
+      }
+      let id = blockId;
+      if (!id) {
+        const block = await currentBlock();
+        if (!block) return;
+        if (!block.block_id) {
+          setToast("当前块还没有冻结 ID");
+          if (testRef.current?.hook) {
+            void testMarker("block_copy_link_error", {
+              doc: path,
+              reason: "no_block_id",
+              address: block.address,
+            });
+          }
+          return;
+        }
+        id = block.block_id;
+      }
+      try {
+        const value = await executeCommand(
+          "block.copyLink",
+          { doc: path, blockId: id, sourceDoc: path },
+          buildCommandContext(path, false),
+        );
+        const markdown = (value as { markdown?: string } | null)?.markdown;
+        if (!markdown) {
+          setToast("复制失败");
+          return;
+        }
+        const ok = await copyText(markdown);
+        setToast(ok ? `已复制 ${markdown}` : "复制失败");
+        if (testRef.current?.hook) {
+          void testMarker("block_copy_link", {
+            doc: path,
+            block_id: id,
+            markdown,
+            copied: ok,
+          });
+        }
+      } catch (e: unknown) {
+        setToast(errorText(e));
+        if (testRef.current?.hook) {
+          void testMarker("block_copy_link_error", {
+            doc: path,
+            reason: "command_failed",
+            message: errorText(e),
+          });
+        }
+      }
+    },
+    [currentBlock],
+  );
+
+  const startLinkInsert = useCallback(() => {
+    const path = selectedRef.current;
+    const view = editorViewRef.current;
+    if (!path || !view || !view.dom.isConnected) {
+      setToast("先打开一篇文档");
+      return;
+    }
+    openLinkCompletion(view);
+    if (testRef.current?.hook) {
+      void testMarker("link_insert_started", { doc: path });
+    }
+  }, []);
+
   const selectDoc = useCallback(
     async (relPath: string, focus = false) => {
       if (navLockRef.current === "opening") return;
@@ -464,6 +615,17 @@ export default function App() {
         } catch (e: unknown) {
           await testMarker("block_get_error", { message: errorText(e) });
         }
+        // E1：`[[` 候选查询（S2）。
+        try {
+          const candidates = await linkCandidates(cfg.doc, "", 10);
+          await testMarker("link_candidates", {
+            doc: cfg.doc,
+            count: candidates.length,
+            candidates,
+          });
+        } catch (e: unknown) {
+          await testMarker("link_candidates_error", { message: errorText(e) });
+        }
         // E1：链接与反链只读查询（S1）。
         try {
           const links = await linksForSource(cfg.doc);
@@ -492,6 +654,7 @@ export default function App() {
   const closeDoc = useCallback(() => {
     coordinatorRef.current?.dispose();
     coordinatorRef.current = null;
+    editorViewRef.current = null;
     setSelected(null);
     setEditorText("");
     setDocStatus(null);
@@ -691,11 +854,30 @@ export default function App() {
       inputMarkedRef.current = true;
       void testMarker("input_accepted", { chars: text.length });
     }
+    // `[[查询` 是补全中的瞬态输入，不能进入保存协调器（禁止落盘 wikilink）。
+    const view = editorViewRef.current;
+    const pos = view?.state.selection.main.head ?? text.length;
+    // 代码区里的 `[[` 是普通文本，照常保存；只有补全触发中的 `[[` 是瞬态。
+    if (
+      hasOpenLinkTrigger(text, pos) &&
+      !(view && posInsideCode(view.state, pos))
+    ) {
+      return;
+    }
     coordinatorRef.current?.noteChange(text, composing);
   }, []);
 
   const handleEditorBlur = useCallback(() => {
     if (navLockRef.current !== "idle") return;
+    const view = editorViewRef.current;
+    const text = view?.state.doc.toString() ?? "";
+    const pos = view?.state.selection.main.head ?? text.length;
+    if (
+      hasOpenLinkTrigger(text, pos) &&
+      !(view && posInsideCode(view.state, pos))
+    ) {
+      return;
+    }
     void coordinatorRef.current?.requestSave();
   }, []);
 
@@ -709,15 +891,25 @@ export default function App() {
   // 命令面板执行：需参数的命令由外壳供给参数源，再走命令层
   // 命令面板执行：需参数的命令由外壳供给参数源（对话框/快速打开），再走命令层
   const openPalette = useCallback(async () => {
-    const context = buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false);
+    // 用 ref 取当前文档：快捷键监听可能比 React 状态晚一拍注册。
+    const path = selectedRef.current;
+    const context = buildCommandContext(path, coordinatorRef.current?.isDirty() ?? false);
     try {
-      setCommands(hostVisibleCommands(await listCommands(context)));
+      const items = await listCommands(context);
+      setCommands(items);
+      if (testRef.current?.hook) {
+        void testMarker("palette_opened", {
+          selected: path,
+          has_doc: context.hasDoc,
+          count: items.length,
+        });
+      }
     } catch (e: unknown) {
       setToast(errorText(e));
     }
     setQuickOpenOpen(false);
     setPaletteOpen(true);
-  }, [selected]);
+  }, []);
 
   const runCommand = async (id: string) => {
     setPaletteOpen(false);
@@ -750,6 +942,9 @@ export default function App() {
       return;
     }
     if (id === "doc.reload" && selected) return void reloadFromDisk("userCommand");
+    if (id === "block.freeze") return void freezeCurrentBlock();
+    if (id === "block.copyLink") return void copyBlockLink();
+    if (id === "link.insert") return startLinkInsert();
     if (id === "editor.toggleSource") {
       try {
         const context = buildCommandContext(
@@ -826,7 +1021,7 @@ export default function App() {
     );
     listCommands(context)
       .then((next) => {
-        if (epochRef.current === epoch) setCommands(hostVisibleCommands(next));
+        if (epochRef.current === epoch) setCommands(next);
       })
       .catch(() => undefined);
   }, [vault?.root, selected, missingPath, docStatus?.kind, docStatus?.baselineHash]);
@@ -963,9 +1158,12 @@ export default function App() {
                 }
                 autoFocus={editorFocus}
                 sourceMode={sourceMode}
+                docPath={selected}
+                onCopyBlockLink={(id) => void copyBlockLink(id)}
                 onChange={handleEditorChange}
                 onBlur={handleEditorBlur}
                 onReady={(view) => {
+                  editorViewRef.current = view;
                   if (!testRef.current?.hook) return;
                   void testMarker("editor_ready");
                   if (testRef.current.input) {
@@ -1054,6 +1252,30 @@ export default function App() {
       {toast && <div className={styles.toast}>{toast}</div>}
     </div>
   );
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // 退化到 execCommand
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 function describeResult(id: string, value: unknown): string {

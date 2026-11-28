@@ -1,6 +1,6 @@
 # S2 · 链接命令与编辑器
 
-> 所属：M1a · 依赖：S1 · 规模：M（2–3 天） · 状态：未开始
+> 所属：M1a · 依赖：S1 · 规模：M（2–3 天） · 状态：完成（2026-11-28）
 >
 > 契约依据：[spec §2.4 / §3.1 / §3.2](../spec.md)、[commands](../commands.md)
 > 设计依据：[2 · 编辑器](../design/mockups/2-editor.html)
@@ -40,8 +40,9 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 ### 4.1 命令层
 
 - 注册 `link.insert`、`block.copyLink`；参数：
-  - `link.insert { targetDoc, targetBlock?, text? }`；
-  - `block.copyLink { doc, blockId }` 返回标准链接字符串；
+  - `link.insert { sourceDoc, targetDoc, targetBlock?, text? }`；
+    `targetBlock` 可为 effective ID 或块地址 `#h/¶o`；地址走 `block.freeze`，首次引用写入 ID；
+  - `block.copyLink { doc, blockId, sourceDoc? }` 返回标准链接字符串；`sourceDoc` 用于同文档/相对路径，缺省为 `doc`；
 - `block.freeze` UI 需要当前块地址：由 S0 的 block 查询或编辑器光标块提供；
 - 插入/复制只返回数据或意图，不直接写文件；写入仍由编辑器保存或 `block.freeze` 完成。
 
@@ -101,25 +102,32 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 
 ## 7. 验收与演示
 
-**DoD**：
+**DoD（全部通过，2026-11-28）**：
 
-1. 文档链接/块引用落盘为标准 Markdown；
-2. `[[` 不落盘 wikilink；
-3. 首次引用冻结且全库唯一；
-4. 复制链接可用，格式正确；
-5. 写入不跨块，不产生半截文件；
-6. 命令目录与面板一致。
+1. 文档链接/块引用落盘为标准 Markdown；E1 磁盘 `note.md` 为 `[lit](lit.md)` 与 `[关键段落](lit.md#^l1t1t)`；
+2. `[[` 不落盘 wikilink：瞬态输入不进入 SaveCoordinator，E1 全程磁盘无 `[[`；
+3. 首次引用块地址经 `block.freeze` 写入全库唯一 ID；E1 将 `未冻结段落` 冻结为 `^a7u98`（每次运行随机），`block.freeze` marker 与磁盘一致；
+4. `block.copyLink` 与徽记点击均复制标准块引用；E1 点击徽记后剪贴板为 `[未冻结段落](#^a7u98)`；
+5. 链接插入只产生当前编辑事务；跨文件写入仅 `block.freeze`；保存失败保留原文；
+6. 命令目录、内核注册与面板一致：面板列出 11 条可用命令，含插入链接/复制块链接/冻结块身份。
 
-**演示**：打开文献笔记 → 选中块 → 复制/插入块引用 → 在自己的笔记中显示快照 → 保存重开 → 链接仍指向该块。
+**演示**：打开文献笔记 → 光标移入未冻结段落 → 「冻结块身份」→ 徽记点击复制 → 打开自己笔记 → 「插入链接」→ `[[` 选择文献/块候选 → Enter 接受 → 普通模式只显示链接文字 → 源码模式显示完整语法 → 保存后磁盘为标准 Markdown。
 
-**证据**：`docs/m1a/evidence/m1a-s2-commands.jsonl`、命令单测、CM6 测试、设计屏 2 截图。
+**证据**：
+
+- `docs/m1a/evidence/m1a-s2-commands.jsonl`：真实应用 marker（候选、链接变更、冻结、徽记复制、源码切换）；
+- `docs/m1a/evidence/m1a-s2-completion.png`、`m1a-s2-completion-block.png`：`[[` 文档/块候选；
+- `docs/m1a/evidence/m1a-s2-normal.png`、`m1a-s2-source.png`：链接显示两态；
+- `docs/m1a/evidence/m1a-s2-frozen.png`：冻结徽记与 toast；
+- `docs/m1a/evidence/m1a-s2-disk.txt`：磁盘/剪贴板校验；
+- 可复跑：`bash scripts/accept-s2.sh`（需 `pnpm tauri build --debug --no-bundle`）。
 
 ## 8. 风险与回退
 
 - **补全与 IME 冲突**：组合态一律忽略快捷键；沿用 M0 的 IME 守卫。
 - **链接写入越界**：只允许当前编辑事务；跨块只走 freeze。
 - **路径转义**：链接目标必须经路径校验；失败不写盘。
-- **`[[` 落盘**：在序列化/保存前断言不存在 `[[`；违者测试失败。
+- **`[[` 落盘**：补全中的 `[[查询` 不进入 SaveCoordinator；保存器只接收完整标准 Markdown，E1 校验磁盘无 wikilink。
 - **命令假入口**：未接 UI 的命令不注册；已注册命令必须有宿主处理。
 
 ## 9. 交付物
@@ -138,5 +146,42 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 | 设计屏 | `docs/design/mockups/2-editor.html` |
 | 补全样式 | 复用 `3-quickopen` 的浮层语言，不改变 ⌘P |
 | marker | `m1a-s2-commands.jsonl` |
-| 截图 | 编辑器插入/复制块链接（实现后补） |
+| 截图 | `m1a-s2-completion*.png`、`m1a-s2-normal.png`、`m1a-s2-source.png`、`m1a-s2-frozen.png` |
+| 磁盘校验 | `m1a-s2-disk.txt`（含 note/lit 全文、冻结 ID、剪贴板） |
+| 复跑脚本 | `scripts/accept-s2.sh` |
 | 边界 | `check-boundaries.sh`；无 `invoke(` 越界 |
+
+## 11. 实施记录（2026-11-28）
+
+### 11.1 内核与 IPC
+
+- `resolver`：`relative_link_path`、`format_doc_link`、`format_block_link`、`block_snapshot`（40 Unicode 标量、去块级标记、字素簇不拆）；
+- `index`：`block_at`（UTF-16 光标块；文末换行/块间空行回退前一块）、`doc_exists`、`link_candidates`（文档 + effective 块，limit 1..50）；
+- `session` 与 Tauri IPC：`block_at`、`link_candidates` 只读接口；
+- `commands`：`link.insert`、`block.copyLink`；`block.freeze` 复用唯一写路径；Path 校验拒绝反斜杠与逃逸。
+
+### 11.2 编辑器
+
+- `linkDisplayExtension`：Lezer `Link` 节点；普通模式隐藏 `[` 与 `](path)`，文字保留 `.cm-link-text`；源码模式无装饰；隐藏区进入 atomicRanges；
+- `linkCompletion`：`[[` 触发、代码区排除、IME compositionend 补触发；选中经 `link.insert` 落标准 Markdown；查询失败保留原文；
+- `blockIdExtension`：徽记 mousedown 复制；补全 active 时 Enter/Backspace 让路给 autocomplete；
+- 保存边界：光标前未完成的 `[[查询` 视为瞬态，不进入 SaveCoordinator；代码区内的 `[[` 仍按普通文本保存。
+
+### 11.3 宿主
+
+- `block.freeze` 接光标块：先保存 → `block_at` → freeze → 重载文档 → toast/marker；
+- 徽记点击与命令面板 `block.copyLink` 共用复制路径，`navigator.clipboard` 失败回退 `execCommand`；
+- 命令面板“插入链接”写入 `[[` 并打开补全；测试环境新增 `palette_opened`、`cursor_block`、`link_candidates` marker。
+
+### 11.4 测试与证据
+
+- Rust：`cargo test --workspace` 160 lib + 9 app + 2/10/1/8 集成，全部通过；clippy `-D warnings` 通过；
+- 前端：18 个文件 135 测试通过，含 Enter 接受补全、徽记 mousedown、链接两态、代码区守卫、瞬态不落盘；
+- E1：`scripts/accept-s2.sh` 在真实应用中以命令面板/`[[` 补全/真实鼠标点击徽记完成，磁盘与剪贴板校验见证据。
+
+## 12. 已知边界
+
+- 普通模式语法标记目前始终隐身，不随光标进入链接而回显；属后续编辑器打磨，不影响 S2 契约。
+- 独占一段的块引用按 spec §2.4 视为隐式嵌入（索引 `kind=embed`）；这是链接语义，不是 wikilink。
+- `block_at` 对文末单个换行与块间空行回退前一块；文末连续多个空行时仍需把光标放进段落内。
+- 中文输入法可能把自动键入的 `[[` 转为全角并截获 Enter/Escape；这是输入法行为。手动使用请在英文输入源下键入，或走命令面板“插入链接”；E1 脚本用固定窗口 + CGEvent 点击以避开 IME。

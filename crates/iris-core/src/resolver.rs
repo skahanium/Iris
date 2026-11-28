@@ -166,6 +166,146 @@ fn has_uri_scheme(target: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
+/// 从源文档到目标文档的相对链接路径（NFC、`/` 分隔）。
+pub fn relative_link_path(source_doc: &str, target_doc: &str) -> String {
+    let source_dir: Vec<&str> = source_doc.split('/').collect();
+    let source_dir = &source_dir[..source_dir.len().saturating_sub(1)];
+    let target: Vec<&str> = target_doc.split('/').collect();
+    let common = source_dir
+        .iter()
+        .zip(target.iter())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut parts: Vec<String> = Vec::new();
+    for _ in common..source_dir.len() {
+        parts.push("..".to_string());
+    }
+    for part in &target[common..] {
+        parts.push((*part).to_string());
+    }
+    normalize_nfc(&parts.join("/"))
+}
+
+fn escape_link_text(text: &str) -> String {
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    one_line
+        .replace('\\', "\\\\")
+        .replace('[', "\\[")
+        .replace(']', "\\]")
+}
+
+fn link_destination(path: &str) -> String {
+    if path
+        .chars()
+        .any(|c| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>'))
+    {
+        format!("<{}>", path.replace('>', "%3E"))
+    } else {
+        path.to_string()
+    }
+}
+
+/// 标准文档链接 `[text](relative/path.md)`。
+pub fn format_doc_link(source_doc: &str, target_doc: &str, text: &str) -> String {
+    let dest = link_destination(&relative_link_path(source_doc, target_doc));
+    format!("[{}]({})", escape_link_text(text), dest)
+}
+
+/// 标准块引用：同文档 `[text](#^id)`，跨文档 `[text](doc.md#^id)`。
+pub fn format_block_link(source_doc: &str, target_doc: &str, block_id: &str, text: &str) -> String {
+    let text = escape_link_text(text);
+    if normalize_nfc(source_doc) == normalize_nfc(target_doc) {
+        format!("[{text}](#^{block_id})")
+    } else {
+        let dest = link_destination(&relative_link_path(source_doc, target_doc));
+        format!("[{text}]({dest}#^{block_id})")
+    }
+}
+
+/// 目标块的 40 标量快照：去掉行尾 ID 与块级 Markdown 标记，折叠空白。
+pub fn block_snapshot(text: &str) -> String {
+    let trimmed = text.trim();
+    let end = trimmed.trim_end_matches([' ', '\t']).len();
+    let without_id = match trimmed[..end].rfind([' ', '\t']) {
+        Some(pos) => {
+            let token = &trimmed[pos + 1..end];
+            match token.strip_prefix('^') {
+                Some(id) if is_valid_block_id(id) => &trimmed[..pos],
+                _ => &trimmed[..end],
+            }
+        }
+        None => &trimmed[..end],
+    };
+    let lines: Vec<&str> = without_id.lines().collect();
+    let first = lines.first().map(|l| l.trim()).unwrap_or("");
+    let last = lines.last().map(|l| l.trim()).unwrap_or("");
+    let fence = first.starts_with("```") || first.starts_with("~~~");
+    let math = first == "$$";
+    let mut body: &[&str] = &lines;
+    if lines.len() >= 2
+        && ((fence && (last.starts_with("```") || last.starts_with("~~~")))
+            || (math && last == "$$"))
+    {
+        body = &lines[1..lines.len() - 1];
+    } else if body.len() >= 2 && is_setext_underline(body[body.len() - 1]) {
+        body = &body[..body.len() - 1];
+    }
+    let one_line = body
+        .iter()
+        .map(|line| strip_block_marker(line))
+        .collect::<Vec<_>>()
+        .join(" ");
+    snapshot_prefix(&one_line, 40)
+}
+
+fn is_setext_underline(line: &str) -> bool {
+    let t = line.trim();
+    !t.is_empty() && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-'))
+}
+
+fn strip_block_marker(line: &str) -> &str {
+    let trimmed = line.trim();
+    if let Some(rest) = strip_atx_heading(trimmed) {
+        return rest;
+    }
+    if let Some(rest) = strip_list_marker(trimmed) {
+        return rest;
+    }
+    if let Some(rest) = trimmed.strip_prefix('>') {
+        return rest.trim_start();
+    }
+    trimmed
+}
+
+fn strip_atx_heading(line: &str) -> Option<&str> {
+    let hashes = line.chars().take_while(|c| *c == '#').count();
+    if hashes == 0 || hashes > 6 {
+        return None;
+    }
+    let rest = &line[hashes..];
+    if rest.is_empty() || rest.starts_with(' ') || rest.starts_with('\t') {
+        Some(rest.trim_start())
+    } else {
+        None
+    }
+}
+
+fn strip_list_marker(line: &str) -> Option<&str> {
+    for marker in ["- ", "* ", "+ "] {
+        if let Some(rest) = line.strip_prefix(marker) {
+            return Some(rest.trim_start());
+        }
+    }
+    let digits = line.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits == 0 {
+        return None;
+    }
+    let rest = &line[digits..];
+    rest.strip_prefix(". ")
+        .or_else(|| rest.strip_prefix(") "))
+        .map(|r| r.trim_start())
+}
+
 /// 目标块前 `max_scalars` 个 Unicode 标量，不拆组合序列。
 ///
 /// 若第 N 个标量落在组合序列中间，完整保留该字素簇（结果可能略超 N），
@@ -307,6 +447,56 @@ mod tests {
         assert_eq!(snap.chars().count(), 41);
         assert!(snap.ends_with("e\u{0301}"));
         assert!(!snap.contains("tail"));
+    }
+
+    #[test]
+    fn relative_link_paths_navigate_vault() {
+        assert_eq!(super::relative_link_path("dir/a.md", "dir/b.md"), "b.md");
+        assert_eq!(
+            super::relative_link_path("dir/a.md", "dir/sub/b.md"),
+            "sub/b.md"
+        );
+        assert_eq!(super::relative_link_path("a.md", "dir/b.md"), "dir/b.md");
+        assert_eq!(
+            super::relative_link_path("dir/sub/a.md", "b.md"),
+            "../../b.md"
+        );
+    }
+
+    #[test]
+    fn formats_standard_doc_and_block_links() {
+        assert_eq!(
+            super::format_doc_link("dir/a.md", "dir/b.md", "文档 B"),
+            "[文档 B](b.md)"
+        );
+        assert_eq!(
+            super::format_block_link("dir/a.md", "dir/b.md", "a1b2c", "快照"),
+            "[快照](b.md#^a1b2c)"
+        );
+        assert_eq!(
+            super::format_block_link("dir/a.md", "dir/a.md", "a1b2c", "快照"),
+            "[快照](#^a1b2c)"
+        );
+        assert_eq!(
+            super::format_doc_link("a.md", "my note.md", "带 空格"),
+            "[带 空格](<my note.md>)"
+        );
+        assert_eq!(
+            super::format_doc_link("a.md", "b.md", "含 [括号] 文本"),
+            "[含 \\[括号\\] 文本](b.md)"
+        );
+    }
+
+    #[test]
+    fn block_snapshot_strips_id_and_collapses_whitespace() {
+        assert_eq!(super::block_snapshot("段落正文 ^a1b2c\n"), "段落正文");
+        assert_eq!(
+            super::block_snapshot("第一行\n第二行 ^a1b2c"),
+            "第一行 第二行"
+        );
+        let long = format!("{} ^a1b2c", "a".repeat(80));
+        assert_eq!(super::block_snapshot(&long), "a".repeat(40));
+        assert_eq!(super::block_snapshot("代码\n块"), "代码 块");
     }
 
     #[test]

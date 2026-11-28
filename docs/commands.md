@@ -24,9 +24,9 @@
 | `editor.toggleSource` | — | 源码模式切换 | 公共 | M1a |
 | `editor.focusMode` | on? | 专注模式 | 公共 | M4 |
 | `search.fullText` | query | 全库检索 | 公共 | M1b |
-| `link.insert` | target | 插入链接 / 块引用 | 公共 | M1a |
+| `link.insert` | sourceDoc, targetDoc, targetBlock?, text? | 插入标准文档链接 / 块引用；块地址首次引用经 block.freeze | 公共 | M1a |
 | `block.freeze` | doc, address | 冻结块 ID | 内部 | M1a |
-| `block.copyLink` | doc, blockId | 复制块链接 | 公共 | M1a |
+| `block.copyLink` | doc, blockId, sourceDoc? | 复制标准块链接（同文档 `#^id` / 跨文档相对路径） | 公共 | M1a |
 | `doc.rename` | path, newName | 重命名文件并重写全库链接 | 公共 | M1b |
 | `doc.move` | path, newFolder | 移动文件并重写全库链接 | 公共 | M1b |
 | `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1b |
@@ -76,3 +76,5 @@
 - `block_get` / `block_get_by_id` 是只读查询，不注册为命令（S0 §4.2）；索引不可用时返回 `INDEX_UNAVAILABLE`。
 - spec v0.14 §3.1 登记了 Enter/Backspace 的块分隔编辑规则；它是编辑器行为，不新增命令。S0 唯一新增的公共命令仍是 `editor.toggleSource`。
 - S1 已实现 `links.changed`（载荷 `relPath`）与只读 `links_for_source` / `backlinks_for`；只读查询不注册为命令。schema v3 的 links 表只在索引层。
+- S2 已实现 `link.insert`、`block.copyLink` 与 `block.freeze` 宿主 UI；`[[` 补全经 `link.insert` 生成标准 Markdown。`link.insert` 的 `sourceDoc` 用于相对路径/同文档格式，`block.copyLink` 的 `sourceDoc` 缺省为 `doc`。
+- S2 新增只读查询 `block_at`（光标块）与 `link_candidates`（`[[` 候选），不注册为命令；`[[查询` 是编辑器瞬态，不进入保存协调器，磁盘不落 wikilink。

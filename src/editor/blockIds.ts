@@ -27,6 +27,7 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
+import { completionStatus } from "@codemirror/autocomplete";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
 
@@ -318,6 +319,8 @@ function syntaxNames(state: EditorState, pos: number, side: -1 | 1 = -1): string
 function insertBlockBreak(view: EditorView): boolean {
   const { state } = view;
   if (view.composing) return false;
+  // 补全弹层打开时，Enter 归补全（接受候选），不拆块。
+  if (completionStatus(state) === "active") return false;
   if (state.facet(EditorState.readOnly)) return false;
   const sel = state.selection.main;
   if (!sel.empty) return false;
@@ -349,6 +352,7 @@ function insertBlockBreak(view: EditorView): boolean {
 function mergeBlockBackward(view: EditorView): boolean {
   const { state } = view;
   if (view.composing) return false;
+  if (completionStatus(state) !== null) return false;
   if (state.facet(EditorState.readOnly)) return false;
   const sel = state.selection.main;
   if (!sel.empty) return false;
@@ -673,7 +677,10 @@ const idArbiter = EditorState.transactionFilter.of((tr: Transaction) => {
 });
 
 class BlockIdBadge extends WidgetType {
-  constructor(readonly id: string) {
+  constructor(
+    readonly id: string,
+    readonly onCopyLink?: (id: string) => void,
+  ) {
     super();
   }
 
@@ -681,16 +688,32 @@ class BlockIdBadge extends WidgetType {
     return other.id === this.id;
   }
 
+  /** 让 widget 接收点击，而不是被编辑器忽略。 */
+  ignoreEvent(): boolean {
+    return false;
+  }
+
   toDOM(): HTMLElement {
     const span = document.createElement("span");
     span.className = "cm-block-id";
     span.textContent = `^${this.id}`;
-    span.title = `块身份 ^${this.id}`;
+    span.title = `块身份 ^${this.id} · 点击复制块链接`;
+    span.setAttribute("role", "button");
+    span.setAttribute("aria-label", `复制块链接 ^${this.id}`);
+    span.addEventListener("mousedown", (event) => {
+      // 只复制，不移动光标。
+      event.preventDefault();
+      event.stopPropagation();
+      this.onCopyLink?.(this.id);
+    });
     return span;
   }
 }
 
-function buildDecorations(state: EditorState): DecorationSet {
+function buildDecorations(
+  state: EditorState,
+  onCopyLink?: (id: string) => void,
+): DecorationSet {
   const source = state.facet(sourceMode);
   const builder = new RangeSetBuilder<Decoration>();
   for (const block of textBlocks(state.doc.toString())) {
@@ -703,22 +726,27 @@ function buildDecorations(state: EditorState): DecorationSet {
     if (source) {
       builder.add(from, to, Decoration.mark({ class: "cm-block-id-source" }));
     } else {
-      builder.add(from, to, Decoration.replace({ widget: new BlockIdBadge(found.id) }));
+      builder.add(
+        from,
+        to,
+        Decoration.replace({ widget: new BlockIdBadge(found.id, onCopyLink) }),
+      );
     }
   }
   return builder.finish();
 }
 
-const blockIdField = StateField.define<DecorationSet>({
-  create: (state) => buildDecorations(state),
-  update: (value, tr) =>
-    tr.docChanged || tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode)
-      ? buildDecorations(tr.state)
-      : value,
-});
-
 /** CM6 扩展：隐藏块末徽记、阻止光标进入，并仲裁全部文本变化。 */
-export function blockIdExtension(): Extension {
+export function blockIdExtension(options: {
+  onCopyLink?: (id: string) => void;
+} = {}): Extension {
+  const blockIdField = StateField.define<DecorationSet>({
+    create: (state) => buildDecorations(state, options.onCopyLink),
+    update: (value, tr) =>
+      tr.docChanged || tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode)
+        ? buildDecorations(tr.state, options.onCopyLink)
+        : value,
+  });
   return [
     idArbiter,
     Prec.highest(
