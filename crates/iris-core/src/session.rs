@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::error::CoreError;
 use crate::event::{EventSink, KernelEvent, SelfWriteLog, null_sink};
-use crate::index::{BlockRecord, IndexStatus, Indexer};
+use crate::index::{BlockRecord, IndexStatus, Indexer, LinkRecord};
 use crate::model::Actor;
 use crate::parser::{Block, BlockKind, is_valid_block_id, parse_doc};
 use crate::vault::{DocMeta, VaultInfo, VaultSession};
@@ -304,6 +304,9 @@ impl Session {
                         message,
                     });
                 }
+                for changed in outcome.links_changed {
+                    sink(KernelEvent::LinksChanged { rel_path: changed });
+                }
             }
             Err(e) => {
                 // 让 watcher 后续事件仍能重试，不被自写过滤吞掉。
@@ -333,6 +336,9 @@ impl Session {
         sink(KernelEvent::IndexReady {
             docs: status.docs,
             blocks: status.blocks,
+        });
+        sink(KernelEvent::LinksChanged {
+            rel_path: String::new(),
         });
         Ok(status)
     }
@@ -391,6 +397,28 @@ impl Session {
             .lock()
             .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
         idx.block_get_by_id(id)
+    }
+
+    /// 只读：来源文档的链接（S1 §5）。
+    pub fn links_for_source(&self, rel_path: &str) -> Result<Vec<LinkRecord>, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.links_for_source(rel_path)
+    }
+
+    /// 只读：目标文档/块的反链（S1 §5）；含悬空记录。
+    pub fn backlinks_for(
+        &self,
+        rel_path: &str,
+        block_id: Option<&str>,
+    ) -> Result<Vec<LinkRecord>, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.backlinks_for(rel_path, block_id)
     }
 
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {
@@ -652,6 +680,14 @@ mod tests {
             session.block_get_by_id("abc12").unwrap_err().code(),
             "INDEX_UNAVAILABLE"
         );
+        assert_eq!(
+            session.links_for_source("a.md").unwrap_err().code(),
+            "INDEX_UNAVAILABLE"
+        );
+        assert_eq!(
+            session.backlinks_for("a.md", None).unwrap_err().code(),
+            "INDEX_UNAVAILABLE"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -670,6 +706,51 @@ mod tests {
             parsed.blocks[0].block_id.as_ref().unwrap().id,
             result.block_id
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn link_queries_and_links_changed_on_save() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "见 [块](b.md#^b0b0b)。\n").unwrap();
+        fs::write(root.join("b.md"), "# B ^b0b0b\n").unwrap();
+        let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let events2 = events.clone();
+        let mut session = Session::new();
+        session.attach_sink(Arc::new(move |ev| {
+            events2.lock().unwrap().push(ev);
+        }));
+        session.open_vault(root.to_str().unwrap()).unwrap();
+
+        let links = session.links_for_source("a.md").unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].target_block.as_deref(), Some("b0b0b"));
+        assert_eq!(
+            session.backlinks_for("b.md", None).unwrap().len(),
+            1,
+            "目标文档反链"
+        );
+        assert_eq!(
+            session.backlinks_for("b.md", Some("b0b0b")).unwrap().len(),
+            1,
+            "目标块反链"
+        );
+
+        events.lock().unwrap().clear();
+        let doc = session.vault().unwrap().read_doc("a.md").unwrap();
+        let next = format!("{}新增 [文档](b.md)。\n", doc.text);
+        session
+            .save_doc("a.md", &next, &doc.hash, &Actor::Editor)
+            .unwrap();
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, KernelEvent::LinksChanged { .. })),
+            "保存后应发出 links.changed"
+        );
+        assert_eq!(session.links_for_source("a.md").unwrap().len(), 2);
         let _ = fs::remove_dir_all(&root);
     }
 

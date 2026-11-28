@@ -59,7 +59,7 @@
 | `doc.changed` | relPath, change | change = modified / created / deleted |
 | `docs.changed` | — | 文档集合可能变化（目录移动/删除、need_rescan）；订阅者回查 `doc_list` |
 | `index.error` | relPath, message | 单文件解析/索引失败；relPath 可为空表示全局索引不可用 |
-| `links.changed` | relPath | 链接 / 反链失效（M1） |
+| `links.changed` | relPath | 链接 / 反链失效（M1）；空字符串表示全库失效（目录移动 / need_rescan / 重建） |
 | `export.progress` | phase, pct | 导出进度（M3） |
 | `export.done` | path, format | 导出完成（M3） |
 
@@ -75,3 +75,4 @@
 - `editor.toggleSource` 已在 S0 实现并出现在命令面板：内核返回 `{action:"toggleSource"}` 宿主意图，外壳切换装饰；切换不写盘、不触发保存。
 - `block_get` / `block_get_by_id` 是只读查询，不注册为命令（S0 §4.2）；索引不可用时返回 `INDEX_UNAVAILABLE`。
 - spec v0.14 §3.1 登记了 Enter/Backspace 的块分隔编辑规则；它是编辑器行为，不新增命令。S0 唯一新增的公共命令仍是 `editor.toggleSource`。
+- S1 已实现 `links.changed`（载荷 `relPath`）与只读 `links_for_source` / `backlinks_for`；只读查询不注册为命令。schema v3 的 links 表只在索引层。

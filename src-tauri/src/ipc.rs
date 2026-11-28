@@ -219,6 +219,37 @@ pub async fn block_get_by_id(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：来源文档的链接（S1）。索引不可用返回 `INDEX_UNAVAILABLE`。
+#[tauri::command]
+pub async fn links_for_source(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+) -> Result<Vec<iris_core::index::LinkRecord>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.links_for_source(&doc)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：目标文档/块的反链（S1）；含悬空记录。
+#[tauri::command]
+pub async fn backlinks_for(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+    block_id: Option<String>,
+) -> Result<Vec<iris_core::index::LinkRecord>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.backlinks_for(&doc, block_id.as_deref())?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：索引状态（S3）。
 #[tauri::command]
 pub async fn index_status(state: tauri::State<'_, AppState>) -> Result<IndexStatus, IpcError> {
@@ -279,6 +310,7 @@ pub fn test_config() -> Result<Value, IpcError> {
         "vault": std::env::var("IRIS_TEST_VAULT").ok(),
         "doc": std::env::var("IRIS_TEST_DOC").ok(),
         "block": std::env::var("IRIS_TEST_BLOCK").ok(),
+        "backlink_doc": std::env::var("IRIS_TEST_BACKLINK_DOC").ok(),
         "perf": std::env::var("IRIS_TEST_PERF").ok().as_deref() == Some("1"),
         "input": std::env::var("IRIS_TEST_INPUT").ok().as_deref() == Some("1"),
     }))
@@ -338,6 +370,9 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
                 "doc.changed",
                 serde_json::json!({ "relPath": rel_path, "change": change }),
             ),
+            KernelEvent::LinksChanged { rel_path } => {
+                ("links.changed", serde_json::json!({ "relPath": rel_path }))
+            }
             KernelEvent::DocsChanged => ("docs.changed", serde_json::json!({})),
         };
         // Tauri 事件名不允许点号；传输层用单一合法事件，逻辑名保留在载荷内。

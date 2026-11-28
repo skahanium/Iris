@@ -26,7 +26,7 @@
 - **DoD**：完成一次真实摘录工作流（从文献块引用到自己笔记，反链两端可见）；至少 20 条真实链接/反链往返；R1 无头语料全绿。
 - **风险**：R1 为第一验证点；失败回退“段落级 ID 全域”，比继续做链接便宜。
 - **前置**：6 屏静态设计基线先评审（见 §1.2）。
-- **状态（2026-11-28）**：S0 / R1 收口完成（块级全量仲裁、无头事务语料、`block_get`、源码模式；E1 证据见 [s0-r1-identity.md](m1a/s0-r1-identity.md)）；S1 起未开始，分步施工见 [M1a 分步文档](m1a/README.md)。
+- **状态（2026-11-28）**：S0 / R1 与 S1 链接内核完成（块身份、全量仲裁、`block_get`、schema v3 links 表、`links_for_source`/`backlinks_for`、`links.changed`；E1 证据见 [s0-r1-identity.md](m1a/s0-r1-identity.md) 与 [s1-links-kernel.md](m1a/s1-links-kernel.md)）；S2 起未开始，分步施工见 [M1a 分步文档](m1a/README.md)。
 
 ### M1b · 属性、搜索与改链（规模 M · v0.3.0）
 

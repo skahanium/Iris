@@ -32,13 +32,19 @@ fn main() {
     for i in 0..2000 {
         let dir = format!("d{:02}", i % 20);
         std::fs::create_dir_all(root.join(&dir)).unwrap();
-        // 每篇一个全库唯一 ID，让保存路径覆盖 ID 唯一性刷新。
+        // 每篇一个全库唯一 ID，并链接到下一篇的块：让首索引覆盖 links 表。
         let id = format!("{i:05}");
+        let next = (i + 1) % 2000;
+        let next_dir = format!("d{:02}", next % 20);
+        let link = format!("见 [下一片](../{next_dir}/note-{next}.md#^{next:05})。\n");
         let body = if i < 10 {
             let para = "中文段落 with emoji 😀 and **bold**.\n\n";
-            format!("# long {i}\n\n{} ^{id}\n", para.repeat(800).trim_end())
+            format!(
+                "# long {i}\n\n{} ^{id}\n\n{link}",
+                para.repeat(800).trim_end()
+            )
         } else {
-            format!("# note {i}\n\n正文第 {i} 篇。 ^{id}\n")
+            format!("# note {i}\n\n正文第 {i} 篇。 ^{id}\n\n{link}")
         };
         std::fs::write(root.join(&dir).join(format!("note-{i}.md")), body).unwrap();
     }
@@ -49,7 +55,7 @@ fn main() {
     let mut idx = Indexer::open(&root).unwrap();
     let t = Instant::now();
     idx.rebuild(&root, &mut |_, _| {}).unwrap();
-    println!("index_2k_cold: {:?}", t.elapsed());
+    println!("index_2k_cold（含 links）: {:?}", t.elapsed());
     drop(idx);
 
     let mut session = Session::new();
@@ -104,6 +110,24 @@ fn main() {
         id_p95 < Duration::from_millis(100),
         "带 ID 的 2k vault 保存 p95 超 100ms: {id_p95:?}"
     );
+
+    // S1：2k 带链接的只读查询 p50/p95。
+    let mut link_samples = Vec::new();
+    let mut backlink_samples = Vec::new();
+    for _ in 0..100 {
+        let t = Instant::now();
+        session.links_for_source("d00/note-0.md").unwrap();
+        link_samples.push(t.elapsed());
+        let t = Instant::now();
+        session.backlinks_for("d01/note-1.md", None).unwrap();
+        backlink_samples.push(t.elapsed());
+    }
+    let link_p50 = percentile(link_samples.clone(), 0.50);
+    let link_p95 = percentile(link_samples, 0.95);
+    let backlink_p50 = percentile(backlink_samples.clone(), 0.50);
+    let backlink_p95 = percentile(backlink_samples, 0.95);
+    println!("links_for_source_2k: p50={link_p50:?} p95={link_p95:?} (100 samples)");
+    println!("backlinks_for_2k: p50={backlink_p50:?} p95={backlink_p95:?} (100 samples)");
 
     let _ = std::fs::remove_dir_all(&root);
 }

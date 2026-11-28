@@ -18,6 +18,7 @@ import { bindShortcuts } from "./shell/keymap";
 import { flushBeforeNavigate } from "./shell/navigation";
 import { invalidNamePaths } from "./shell/readonly";
 import {
+  backlinksFor,
   blockGet,
   blockGetById,
   docList,
@@ -25,6 +26,7 @@ import {
   executeCommand,
   indexErrors,
   indexStatus,
+  linksForSource,
   listCommands,
   readDoc,
 } from "./ipc/commands";
@@ -279,6 +281,19 @@ export default function App() {
         refreshDocs();
       }),
     );
+    track(
+      "links.changed",
+      listenKernel<{ relPath: string }>("links.changed", (payload) => {
+        if (!testRef.current?.hook) return;
+        void testMarker("links_changed", payload);
+        const doc = testRef.current.doc;
+        if (!doc) return;
+        // E1：外部改目标后回查来源链接，证明 1 秒内状态更新。
+        void linksForSource(doc)
+          .then((links) => testMarker("links_after_change", { links }))
+          .catch(() => undefined);
+      }),
+    );
     listenersReadyRef.current = Promise.all(tracks).then(() => undefined);
     listCommands(buildCommandContext(null, false))
       .then((items) => setCommands(hostVisibleCommands(items)))
@@ -448,6 +463,24 @@ export default function App() {
           });
         } catch (e: unknown) {
           await testMarker("block_get_error", { message: errorText(e) });
+        }
+        // E1：链接与反链只读查询（S1）。
+        try {
+          const links = await linksForSource(cfg.doc);
+          await testMarker("links_for_source", { doc: cfg.doc, links });
+        } catch (e: unknown) {
+          await testMarker("links_for_source_error", { message: errorText(e) });
+        }
+        if (cfg.backlink_doc) {
+          try {
+            const backlinks = await backlinksFor(cfg.backlink_doc);
+            await testMarker("backlinks_for", {
+              doc: cfg.backlink_doc,
+              backlinks,
+            });
+          } catch (e: unknown) {
+            await testMarker("backlinks_for_error", { message: errorText(e) });
+          }
         }
       }
     })();

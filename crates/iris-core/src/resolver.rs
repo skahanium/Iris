@@ -1,0 +1,320 @@
+//! 链接目标解析（spec §2.4 / §2.9）。
+//!
+//! 只做纯字符串与路径语义：把 Markdown 链接目标拆成
+//! `(target_doc_nfc, target_block, kind)`，不做索引查询、不判断目标是否存在。
+//! 存在性/effective ID 由 index 层裁决。
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::error::CoreError;
+use crate::parser::is_valid_block_id;
+use crate::path::{is_md, normalize_nfc};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkKind {
+    Doc,
+    Block,
+    Embed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkStatus {
+    Ok,
+    Dangling,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedLink {
+    /// 目标文档的 NFC vault 相对路径
+    pub target_doc_nfc: String,
+    /// 块引用目标；文档链接为 None
+    pub target_block: Option<String>,
+    pub kind: LinkKind,
+}
+
+/// 解析一条链接目标。
+///
+/// - 外部 URL / 非 `.md` 附件 / 同文档非块引用 → `Ok(None)`（不是笔记链接）；
+/// - 绝对路径、`..` 逃逸、反斜杠、Windows 盘符 → `Err(INVALID_PATH)`；
+/// - 同文档块引用 `#^id` 的 target_doc 归一为源文档路径。
+pub fn resolve_target(
+    source_doc: &str,
+    target: &str,
+    is_embed: bool,
+) -> Result<Option<ResolvedLink>, CoreError> {
+    let target = target.trim();
+    if target.is_empty() {
+        return Ok(None);
+    }
+    // Markdown 允许 `<dest>` 包裹；comrak 通常已剥离，这里兜底。
+    let target = target
+        .strip_prefix('<')
+        .and_then(|t| t.strip_suffix('>'))
+        .unwrap_or(target);
+
+    if looks_like_windows_drive(target) {
+        return Err(CoreError::InvalidPath);
+    }
+    if target.starts_with("//") {
+        return Ok(None); // 协议相对外部 URL
+    }
+    if target.starts_with('/') || target.starts_with('\\') {
+        return Err(CoreError::InvalidPath);
+    }
+    if has_uri_scheme(target) {
+        return Ok(None);
+    }
+
+    let (path, fragment) = match target.split_once('#') {
+        Some((path, fragment)) => (path, fragment),
+        None => (target, ""),
+    };
+    let block_id = fragment
+        .strip_prefix('^')
+        .filter(|id| is_valid_block_id(id))
+        .map(|id| id.to_string());
+
+    if path.is_empty() {
+        // 同文档引用只认 `#^id`；`#heading` 不是笔记链接。
+        let Some(id) = block_id else {
+            return Ok(None);
+        };
+        return Ok(Some(ResolvedLink {
+            target_doc_nfc: normalize_nfc(source_doc),
+            target_block: Some(id),
+            kind: if is_embed {
+                LinkKind::Embed
+            } else {
+                LinkKind::Block
+            },
+        }));
+    }
+
+    let target_doc_nfc = resolve_relative_path(source_doc, path)?;
+    if !is_md(&target_doc_nfc) {
+        return Ok(None);
+    }
+    let kind = if is_embed {
+        LinkKind::Embed
+    } else if block_id.is_some() {
+        LinkKind::Block
+    } else {
+        LinkKind::Doc
+    };
+    Ok(Some(ResolvedLink {
+        target_doc_nfc,
+        target_block: block_id,
+        kind,
+    }))
+}
+
+/// 按源文档目录解析相对路径；NFC 归一。拒绝逃出 vault 的 `..`。
+fn resolve_relative_path(source_doc: &str, path: &str) -> Result<String, CoreError> {
+    if path.contains('\\') || path.contains('\0') {
+        return Err(CoreError::InvalidPath);
+    }
+    let mut parts: Vec<String> = source_doc.split('/').map(|s| s.to_string()).collect();
+    parts.pop(); // 去掉源文件名，留下目录
+    for comp in path.split('/') {
+        if comp.is_empty() {
+            return Err(CoreError::InvalidPath);
+        }
+        match comp {
+            "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    return Err(CoreError::InvalidPath);
+                }
+            }
+            _ => {
+                if comp.contains(':') {
+                    return Err(CoreError::InvalidPath);
+                }
+                parts.push(comp.to_string());
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Err(CoreError::InvalidPath);
+    }
+    Ok(normalize_nfc(&parts.join("/")))
+}
+
+fn looks_like_windows_drive(target: &str) -> bool {
+    let bytes = target.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'/' || bytes[2] == b'\\')
+}
+
+fn has_uri_scheme(target: &str) -> bool {
+    let Some((scheme, _)) = target.split_once(':') else {
+        return false;
+    };
+    !scheme.is_empty()
+        && scheme
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// 目标块前 `max_scalars` 个 Unicode 标量，不拆组合序列。
+///
+/// 若第 N 个标量落在组合序列中间，完整保留该字素簇（结果可能略超 N），
+/// 以满足「不拆分组合序列」优先于精确截断。
+pub fn snapshot_prefix(text: &str, max_scalars: usize) -> String {
+    let mut out = String::new();
+    let mut count = 0usize;
+    for grapheme in text.trim().graphemes(true) {
+        if count >= max_scalars {
+            break;
+        }
+        out.push_str(grapheme);
+        count += grapheme.chars().count();
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LinkKind, LinkStatus, resolve_target, snapshot_prefix};
+    use crate::error::CoreError;
+
+    fn kind(target: &str) -> Option<LinkKind> {
+        resolve_target("dir/a.md", target, false)
+            .unwrap()
+            .map(|r| r.kind)
+    }
+
+    #[test]
+    fn relative_paths_resolve_from_source_directory() {
+        let r = resolve_target("dir/a.md", "b.md", false).unwrap().unwrap();
+        assert_eq!(r.target_doc_nfc, "dir/b.md");
+        assert_eq!(r.target_block, None);
+        assert_eq!(r.kind, LinkKind::Doc);
+
+        let r = resolve_target("dir/a.md", "../b.md", false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.target_doc_nfc, "b.md");
+
+        let r = resolve_target("a.md", "./sub/../b.md", false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.target_doc_nfc, "b.md");
+    }
+
+    #[test]
+    fn block_refs_and_same_doc_refs() {
+        let r = resolve_target("dir/a.md", "b.md#^a1b2c", false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.target_doc_nfc, "dir/b.md");
+        assert_eq!(r.target_block.as_deref(), Some("a1b2c"));
+        assert_eq!(r.kind, LinkKind::Block);
+
+        let r = resolve_target("dir/a.md", "#^a1b2c", false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.target_doc_nfc, "dir/a.md");
+        assert_eq!(r.target_block.as_deref(), Some("a1b2c"));
+        assert_eq!(r.kind, LinkKind::Block);
+
+        // 非块引用的 fragment 当作文档链接
+        let r = resolve_target("dir/a.md", "b.md#section", false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.target_block, None);
+        assert_eq!(r.kind, LinkKind::Doc);
+        assert_eq!(kind("#section"), None, "同文档标题锚点不是笔记链接");
+    }
+
+    #[test]
+    fn embeds_keep_kind() {
+        assert_eq!(
+            resolve_target("a.md", "b.md", true).unwrap().unwrap().kind,
+            LinkKind::Embed
+        );
+        let r = resolve_target("a.md", "b.md#^a1b2c", true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.kind, LinkKind::Embed);
+        assert_eq!(r.target_block.as_deref(), Some("a1b2c"));
+    }
+
+    #[test]
+    fn external_and_attachment_targets_are_ignored() {
+        for target in [
+            "https://example.com/x.md",
+            "mailto:a@example.com",
+            "//example.com/x.md",
+            "img.png",
+            "assets/x.pdf",
+            "#",
+            "",
+        ] {
+            assert_eq!(kind(target), None, "应忽略：{target}");
+        }
+    }
+
+    #[test]
+    fn absolute_and_escaping_paths_are_rejected() {
+        for target in [
+            "/abs.md",
+            "\\abs.md",
+            "C:/x.md",
+            "C:\\x.md",
+            "../../b.md",
+            "a/../../../b.md",
+            "a\\b.md",
+            "a//b.md",
+        ] {
+            assert!(
+                matches!(
+                    resolve_target("dir/a.md", target, false),
+                    Err(CoreError::InvalidPath)
+                ),
+                "应拒绝：{target}"
+            );
+        }
+    }
+
+    #[test]
+    fn nfc_normalization_applies_to_target() {
+        let r = resolve_target("dir/a.md", "e\u{0301}.md", false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.target_doc_nfc, "dir/\u{e9}.md");
+    }
+
+    #[test]
+    fn snapshot_is_40_scalars_without_splitting_graphemes() {
+        let ascii = "abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+        assert_eq!(snapshot_prefix(ascii, 40), ascii);
+        assert_eq!(snapshot_prefix("  abc  ", 40), "abc");
+
+        // 39 个 ASCII + 一个 2 标量组合字符：完整保留组合字符（41 标量）
+        let combined = format!("{}e\u{0301}tail", "a".repeat(39));
+        let snap = snapshot_prefix(&combined, 40);
+        assert_eq!(snap.chars().count(), 41);
+        assert!(snap.ends_with("e\u{0301}"));
+        assert!(!snap.contains("tail"));
+    }
+
+    #[test]
+    fn link_status_serializes_lowercase() {
+        assert_eq!(serde_json::to_string(&LinkStatus::Ok).unwrap(), "\"ok\"");
+        assert_eq!(
+            serde_json::to_string(&LinkStatus::Dangling).unwrap(),
+            "\"dangling\""
+        );
+    }
+}

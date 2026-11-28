@@ -2,6 +2,7 @@
 //!
 //! 索引是缓存不是数据（spec I1/I2）：随时可从 vault 重建，任何损坏都以删库重建处理。
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -10,11 +11,13 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::error::CoreError;
-use crate::parser::{BlockKind, parse_doc};
+use crate::parser::{BlockKind, is_valid_block_id, parse_doc};
+use crate::path::normalize_nfc;
+use crate::resolver::{LinkKind, LinkStatus, resolve_target};
 use crate::vault::{DocMeta, mtime_ms};
 use crate::write::cleanup_temp_files;
 
-pub const SCHEMA_VERSION: &str = "2";
+pub const SCHEMA_VERSION: &str = "3";
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IndexStatus {
@@ -44,12 +47,29 @@ pub struct BlockRecord {
     pub text: String,
 }
 
+/// 只读链接查询结果（S1 §5）。`source_block` 是来源块地址，
+/// `source_text` 供 S3 反链面板做上下文摘录。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LinkRecord {
+    pub source_doc: String,
+    pub source_block: String,
+    pub source_text: String,
+    pub target_doc: Option<String>,
+    pub target_block: Option<String>,
+    pub kind: LinkKind,
+    pub raw: String,
+    pub snapshot: String,
+    pub status: LinkStatus,
+}
+
 #[derive(Debug, Clone)]
 pub struct IndexOutcome {
     pub rel_path: String,
     pub parse_error: Option<String>,
     /// 符号链接/越界等缓存不可索引路径；不写 documents 行
     pub skipped: Option<String>,
+    /// 需要发 `links.changed` 的文档（来源或受影响目标）
+    pub links_changed: Vec<String>,
 }
 
 pub struct Indexer {
@@ -99,6 +119,207 @@ fn document_candidate_ids(conn: &Connection, doc_id: i64) -> Result<Vec<String>,
         .map_err(|e| CoreError::Internal(e.to_string()))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|e| CoreError::Internal(e.to_string()))
+}
+
+fn doc_path_by_nfc(conn: &Connection, nfc: &str) -> Result<Option<String>, CoreError> {
+    conn.query_row(
+        "SELECT path FROM documents WHERE path_nfc = ?1 LIMIT 1",
+        params![nfc],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(|e| CoreError::Internal(e.to_string()))
+}
+
+fn link_status_for(
+    conn: &Connection,
+    target_doc_nfc: &str,
+    target_block: Option<&str>,
+) -> Result<LinkStatus, CoreError> {
+    let exists: i64 = match target_block {
+        None => conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM documents WHERE path_nfc = ?1)",
+                params![target_doc_nfc],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?,
+        Some(id) => conn
+            .query_row(
+                "SELECT EXISTS(
+                   SELECT 1 FROM blocks b JOIN documents d ON d.id = b.doc_id
+                   WHERE d.path_nfc = ?1 AND b.block_id = ?2
+                 )",
+                params![target_doc_nfc, id],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?,
+    };
+    Ok(if exists != 0 {
+        LinkStatus::Ok
+    } else {
+        LinkStatus::Dangling
+    })
+}
+
+fn link_kind_str(kind: LinkKind) -> &'static str {
+    match kind {
+        LinkKind::Doc => "doc",
+        LinkKind::Block => "block",
+        LinkKind::Embed => "embed",
+    }
+}
+
+fn status_str(status: LinkStatus) -> &'static str {
+    match status {
+        LinkStatus::Ok => "ok",
+        LinkStatus::Dangling => "dangling",
+    }
+}
+
+fn parse_kind(value: &str) -> Result<LinkKind, CoreError> {
+    match value {
+        "doc" => Ok(LinkKind::Doc),
+        "block" => Ok(LinkKind::Block),
+        "embed" => Ok(LinkKind::Embed),
+        other => Err(CoreError::Internal(format!("未知链接类型：{other}"))),
+    }
+}
+
+fn parse_status(value: &str) -> Result<LinkStatus, CoreError> {
+    match value {
+        "ok" => Ok(LinkStatus::Ok),
+        "dangling" => Ok(LinkStatus::Dangling),
+        other => Err(CoreError::Internal(format!("未知链接状态：{other}"))),
+    }
+}
+
+/// 重算单条链接的 target_doc（存在时用磁盘原路径）与 status。
+fn resolve_link_row(conn: &Connection, link_id: i64) -> Result<Option<String>, CoreError> {
+    let (target_doc_nfc, target_block): (Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT target_doc_nfc, target_block FROM links WHERE id = ?1",
+            params![link_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    let Some(nfc) = target_doc_nfc else {
+        return Ok(None);
+    };
+    let raw = doc_path_by_nfc(conn, &nfc)?.unwrap_or_else(|| nfc.clone());
+    let status = link_status_for(conn, &nfc, target_block.as_deref())?;
+    conn.execute(
+        "UPDATE links SET target_doc = ?1, status = ?2 WHERE id = ?3",
+        params![raw, status_str(status), link_id],
+    )
+    .map_err(|e| CoreError::Internal(e.to_string()))?;
+    Ok(Some(raw))
+}
+
+/// 解析一批链接行，返回受影响的目标文档（用于 links.changed）。
+fn resolve_link_ids(
+    conn: &Connection,
+    ids: impl IntoIterator<Item = i64>,
+) -> Result<Vec<String>, CoreError> {
+    let mut targets: HashSet<String> = HashSet::new();
+    for id in ids {
+        if let Some(target) = resolve_link_row(conn, id)? {
+            targets.insert(target);
+        }
+    }
+    let mut out: Vec<String> = targets.into_iter().collect();
+    out.sort();
+    Ok(out)
+}
+
+fn link_ids_for_source(conn: &Connection, source_doc: &str) -> Result<Vec<i64>, CoreError> {
+    let mut stmt = conn
+        .prepare("SELECT id FROM links WHERE source_doc = ?1")
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    let rows = stmt
+        .query_map(params![source_doc], |r| r.get::<_, i64>(0))
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| CoreError::Internal(e.to_string()))
+}
+
+fn link_ids_for_target_doc(conn: &Connection, nfc: &str) -> Result<Vec<i64>, CoreError> {
+    let mut stmt = conn
+        .prepare("SELECT id FROM links WHERE target_doc_nfc = ?1")
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    let rows = stmt
+        .query_map(params![nfc], |r| r.get::<_, i64>(0))
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| CoreError::Internal(e.to_string()))
+}
+
+fn link_ids_for_block(conn: &Connection, block_id: &str) -> Result<Vec<i64>, CoreError> {
+    let mut stmt = conn
+        .prepare("SELECT id FROM links WHERE target_block = ?1")
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    let rows = stmt
+        .query_map(params![block_id], |r| r.get::<_, i64>(0))
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| CoreError::Internal(e.to_string()))
+}
+
+fn source_docs_targeting(conn: &Connection, nfc: &str) -> Result<Vec<String>, CoreError> {
+    let mut stmt = conn
+        .prepare("SELECT DISTINCT source_doc FROM links WHERE target_doc_nfc = ?1")
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    let rows = stmt
+        .query_map(params![nfc], |r| r.get::<_, String>(0))
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| CoreError::Internal(e.to_string()))
+}
+
+/// 写入解析出的链接；返回写入条数。无效/外部/附件链接跳过。
+fn insert_links(
+    conn: &Connection,
+    source_doc: &str,
+    links: &[crate::parser::BlockLink],
+    block_ids: &[i64],
+) -> Result<usize, CoreError> {
+    let mut inserted = 0usize;
+    for link in links {
+        let Some(source_block) = block_ids.get(link.block_index).copied() else {
+            continue;
+        };
+        let resolved = match resolve_target(source_doc, &link.target, link.embed) {
+            Ok(Some(resolved)) => resolved,
+            Ok(None) => continue,
+            Err(_) => continue, // 路径逃逸/非法：不落 links 行，也不拖垮整篇索引
+        };
+        let target_doc = doc_path_by_nfc(conn, &resolved.target_doc_nfc)?
+            .unwrap_or_else(|| resolved.target_doc_nfc.clone());
+        let status = link_status_for(
+            conn,
+            &resolved.target_doc_nfc,
+            resolved.target_block.as_deref(),
+        )?;
+        conn.execute(
+            "INSERT INTO links (source_doc, source_block, target_doc, target_doc_nfc,
+                                target_block, kind, raw, snapshot, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                source_doc,
+                source_block,
+                target_doc,
+                resolved.target_doc_nfc,
+                resolved.target_block,
+                link_kind_str(resolved.kind),
+                link.raw,
+                link.text,
+                status_str(status),
+            ],
+        )
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+        inserted += 1;
+    }
+    Ok(inserted)
 }
 
 impl Indexer {
@@ -185,7 +406,8 @@ impl Indexer {
             .transaction()
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute_batch(
-            "DROP TABLE IF EXISTS blocks;
+            "DROP TABLE IF EXISTS links;
+             DROP TABLE IF EXISTS blocks;
              DROP TABLE IF EXISTS documents;
              DROP TABLE IF EXISTS meta;",
         )
@@ -195,6 +417,7 @@ impl Indexer {
              CREATE TABLE documents (
                id            INTEGER PRIMARY KEY,
                path          TEXT NOT NULL UNIQUE,
+               path_nfc      TEXT NOT NULL,
                title         TEXT NOT NULL,
                size          INTEGER NOT NULL,
                mtime_ms      INTEGER NOT NULL,
@@ -203,6 +426,7 @@ impl Indexer {
                parse_status  TEXT NOT NULL DEFAULT 'ok',
                parse_error   TEXT
              );
+             CREATE INDEX idx_documents_path_nfc ON documents(path_nfc);
              CREATE TABLE blocks (
                id            INTEGER PRIMARY KEY,
                doc_id        INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -224,7 +448,22 @@ impl Indexer {
              );
              CREATE INDEX idx_blocks_doc ON blocks(doc_id, heading_index, ordinal);
              CREATE INDEX idx_blocks_block_id ON blocks(block_id);
-             CREATE INDEX idx_blocks_id_candidate ON blocks(id_candidate);",
+             CREATE INDEX idx_blocks_id_candidate ON blocks(id_candidate);
+             CREATE TABLE links (
+               id            INTEGER PRIMARY KEY,
+               source_doc    TEXT NOT NULL,
+               source_block  INTEGER NOT NULL,
+               target_doc    TEXT,
+               target_doc_nfc TEXT,
+               target_block  TEXT,
+               kind          TEXT NOT NULL,
+               raw           TEXT NOT NULL,
+               snapshot      TEXT NOT NULL,
+               status        TEXT NOT NULL
+             );
+             CREATE INDEX idx_links_source ON links(source_doc, source_block);
+             CREATE INDEX idx_links_target ON links(target_doc_nfc, target_block);
+             CREATE INDEX idx_links_target_block ON links(target_block);",
         )
         .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute(
@@ -240,48 +479,53 @@ impl Indexer {
         let path = match crate::path::resolve_read_target(root, rel_path) {
             Ok(Some(path)) => path,
             Ok(None) => {
-                self.remove_file(rel_path);
+                let links_changed = self.remove_file(rel_path);
                 return Ok(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: None,
                     skipped: Some("文件不存在".into()),
+                    links_changed,
                 });
             }
             Err(CoreError::InvalidPath) => {
-                self.remove_file(rel_path);
+                let links_changed = self.remove_file(rel_path);
                 return Ok(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: None,
                     skipped: Some("符号链接或路径越界，已跳过".into()),
+                    links_changed,
                 });
             }
             Err(e) => {
                 let msg = format!("无法解析路径：{e}");
-                self.upsert_error(rel_path, rel_path, 0, 0, "", &msg)?;
+                let links_changed = self.upsert_error(rel_path, rel_path, 0, 0, "", &msg)?;
                 return Ok(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: Some(msg),
                     skipped: None,
+                    links_changed,
                 });
             }
         };
         let bytes = match std::fs::read(&path) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                self.remove_file(rel_path);
+                let links_changed = self.remove_file(rel_path);
                 return Ok(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: None,
                     skipped: Some("文件不存在".into()),
+                    links_changed,
                 });
             }
             Err(e) => {
                 let msg = format!("无法读取：{e}");
-                self.upsert_error(rel_path, rel_path, 0, 0, "", &msg)?;
+                let links_changed = self.upsert_error(rel_path, rel_path, 0, 0, "", &msg)?;
                 return Ok(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: Some(msg),
                     skipped: None,
+                    links_changed,
                 });
             }
         };
@@ -295,11 +539,13 @@ impl Indexer {
             Ok(t) => t,
             Err(_) => {
                 let msg = "文档不是 UTF-8 编码".to_string();
-                self.upsert_error(rel_path, &title, size, mtime, &hash, &msg)?;
+                let links_changed =
+                    self.upsert_error(rel_path, &title, size, mtime, &hash, &msg)?;
                 return Ok(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: Some(msg),
                     skipped: None,
+                    links_changed,
                 });
             }
         };
@@ -326,13 +572,24 @@ impl Indexer {
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
         tx.execute(
-            "INSERT INTO documents (path, title, size, mtime_ms, hash, indexed_at_ms, parse_status, parse_error)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO documents (path, path_nfc, title, size, mtime_ms, hash, indexed_at_ms, parse_status, parse_error)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(path) DO UPDATE SET
+               path_nfc = excluded.path_nfc,
                title = excluded.title, size = excluded.size, mtime_ms = excluded.mtime_ms,
                hash = excluded.hash, indexed_at_ms = excluded.indexed_at_ms,
                parse_status = excluded.parse_status, parse_error = excluded.parse_error",
-            params![rel_path, title, size as i64, mtime, hash, now, parse_status, parse_error],
+            params![
+                rel_path,
+                normalize_nfc(rel_path),
+                title,
+                size as i64,
+                mtime,
+                hash,
+                now,
+                parse_status,
+                parse_error
+            ],
         )
         .map_err(|e| CoreError::Internal(e.to_string()))?;
         let doc_id: i64 = tx
@@ -343,9 +600,19 @@ impl Indexer {
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         let old_ids = document_candidate_ids(&tx, doc_id)?;
+        let old_link_count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM links WHERE source_doc = ?1",
+                params![rel_path],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        tx.execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path])
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-        let mut new_ids = std::collections::HashSet::new();
+        let mut new_ids = HashSet::new();
+        let mut block_ids = Vec::with_capacity(parsed.blocks.len());
         for b in &parsed.blocks {
             let candidate = b.block_id.as_ref().map(|i| i.id.clone());
             if let Some(id) = &candidate {
@@ -375,19 +642,39 @@ impl Indexer {
                 ],
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+            block_ids.push(tx.last_insert_rowid());
         }
         // 只有本文件旧/新候选 ID 的唯一性会变；逐 ID 增量重算。
-        let mut affected: std::collections::HashSet<String> = old_ids.into_iter().collect();
+        let mut affected: HashSet<String> = old_ids.into_iter().collect();
         affected.extend(new_ids);
-        for id in affected {
-            refresh_candidate(&tx, &id)?;
+        for id in &affected {
+            refresh_candidate(&tx, id)?;
         }
+        let new_link_count = insert_links(&tx, rel_path, &parsed.links, &block_ids)?;
+
+        // 链接状态：本文件来源 + 指向本文件的目标 + 受影响 ID 的引用。
+        let doc_nfc = normalize_nfc(rel_path);
+        let mut affected_link_ids = HashSet::new();
+        affected_link_ids.extend(link_ids_for_source(&tx, rel_path)?);
+        affected_link_ids.extend(link_ids_for_target_doc(&tx, &doc_nfc)?);
+        for id in &affected {
+            affected_link_ids.extend(link_ids_for_block(&tx, id)?);
+        }
+        let mut links_changed: HashSet<String> = resolve_link_ids(&tx, affected_link_ids)?
+            .into_iter()
+            .collect();
+        if old_link_count > 0 || new_link_count > 0 {
+            links_changed.insert(rel_path.to_string());
+        }
+        let mut links_changed: Vec<String> = links_changed.into_iter().collect();
+        links_changed.sort();
         tx.commit()
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         Ok(IndexOutcome {
             rel_path: rel_path.to_string(),
             parse_error,
             skipped: None,
+            links_changed,
         })
     }
 
@@ -399,7 +686,7 @@ impl Indexer {
         mtime: i64,
         hash: &str,
         message: &str,
-    ) -> Result<(), CoreError> {
+    ) -> Result<Vec<String>, CoreError> {
         let now = std::time::SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
@@ -409,13 +696,23 @@ impl Indexer {
             .transaction()
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute(
-            "INSERT INTO documents (path, title, size, mtime_ms, hash, indexed_at_ms, parse_status, parse_error)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'error', ?7)
+            "INSERT INTO documents (path, path_nfc, title, size, mtime_ms, hash, indexed_at_ms, parse_status, parse_error)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'error', ?8)
              ON CONFLICT(path) DO UPDATE SET
+               path_nfc = excluded.path_nfc,
                title = excluded.title, size = excluded.size, mtime_ms = excluded.mtime_ms,
                hash = excluded.hash, indexed_at_ms = excluded.indexed_at_ms,
                parse_status = 'error', parse_error = excluded.parse_error",
-            params![rel_path, title, size as i64, mtime, hash, now, message],
+            params![
+                rel_path,
+                normalize_nfc(rel_path),
+                title,
+                size as i64,
+                mtime,
+                hash,
+                now,
+                message
+            ],
         )
         .map_err(|e| CoreError::Internal(e.to_string()))?;
         let doc_id: i64 = tx
@@ -425,12 +722,44 @@ impl Indexer {
                 |r| r.get(0),
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let old_ids = document_candidate_ids(&tx, doc_id)?;
+        let nfc = normalize_nfc(rel_path);
+        let mut changed: HashSet<String> = source_docs_targeting(&tx, &nfc)?.into_iter().collect();
+        changed.insert(rel_path.to_string());
+        if let Ok(mut stmt) =
+            tx.prepare("SELECT DISTINCT target_doc FROM links WHERE source_doc = ?1")
+            && let Ok(rows) = stmt.query_map(params![rel_path], |r| r.get::<_, Option<String>>(0))
+        {
+            for target in rows.flatten().flatten() {
+                changed.insert(target);
+            }
+        }
+        tx.execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path])
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-        tx.commit().map_err(|e| CoreError::Internal(e.to_string()))
+        let mut link_ids = HashSet::new();
+        if let Ok(ids) = link_ids_for_target_doc(&tx, &nfc) {
+            link_ids.extend(ids);
+        }
+        for id in &old_ids {
+            refresh_candidate(&tx, id)?;
+            if let Ok(ids) = link_ids_for_block(&tx, id) {
+                link_ids.extend(ids);
+            }
+        }
+        for target in resolve_link_ids(&tx, link_ids)? {
+            changed.insert(target);
+        }
+        tx.commit()
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut out: Vec<String> = changed.into_iter().collect();
+        out.sort();
+        Ok(out)
     }
 
-    pub fn remove_file(&mut self, rel_path: &str) {
+    /// 删除文件索引；返回需要发 `links.changed` 的文档。
+    pub fn remove_file(&mut self, rel_path: &str) -> Vec<String> {
         let doc_id: Option<i64> = self
             .conn
             .query_row(
@@ -444,13 +773,48 @@ impl Indexer {
         let old_ids = doc_id
             .and_then(|id| document_candidate_ids(&self.conn, id).ok())
             .unwrap_or_default();
+        let nfc = normalize_nfc(rel_path);
+        let mut changed: HashSet<String> = source_docs_targeting(&self.conn, &nfc)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        changed.insert(rel_path.to_string());
+        // 本文件作为来源的链接消失：它们的目标面板也要刷新。
+        if let Ok(mut stmt) = self
+            .conn
+            .prepare("SELECT DISTINCT target_doc FROM links WHERE source_doc = ?1")
+            && let Ok(rows) = stmt.query_map(params![rel_path], |r| r.get::<_, Option<String>>(0))
+        {
+            for target in rows.flatten().flatten() {
+                changed.insert(target);
+            }
+        }
+
+        let _ = self
+            .conn
+            .execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path]);
         let _ = self
             .conn
             .execute("DELETE FROM documents WHERE path = ?1", params![rel_path]);
-        // 本文件删掉后，其他文件里同 ID 的候选可能恢复为 effective。
-        for id in old_ids {
-            let _ = refresh_candidate(&self.conn, &id);
+
+        // 本文件删掉后，其他文件里同 ID 的候选可能恢复为 effective；
+        // 指向本文件/这些 ID 的链接状态随之重算。
+        let mut link_ids = HashSet::new();
+        if let Ok(ids) = link_ids_for_target_doc(&self.conn, &nfc) {
+            link_ids.extend(ids);
         }
+        for id in &old_ids {
+            let _ = refresh_candidate(&self.conn, id);
+            if let Ok(ids) = link_ids_for_block(&self.conn, id) {
+                link_ids.extend(ids);
+            }
+        }
+        for target in resolve_link_ids(&self.conn, link_ids).unwrap_or_default() {
+            changed.insert(target);
+        }
+        let mut out: Vec<String> = changed.into_iter().collect();
+        out.sort();
+        out
     }
 
     pub fn contains(&self, rel_path: &str) -> bool {
@@ -527,13 +891,106 @@ impl Indexer {
             .map_err(|e| CoreError::Internal(e.to_string()))
     }
 
-    /// 全量重建：清空两表，扫描全部 `.md` 逐文件索引；每 50 个回调进度。
+    /// 来源文档的链接清单（S1 §5）。按来源块地址排序。
+    pub fn links_for_source(&self, rel_path: &str) -> Result<Vec<LinkRecord>, CoreError> {
+        let source = self
+            .doc_path_for(rel_path)?
+            .unwrap_or_else(|| rel_path.to_string());
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT l.source_doc, b.heading_index, b.ordinal, b.text,
+                        l.target_doc, l.target_block, l.kind, l.raw, l.snapshot, l.status
+                 FROM links l JOIN blocks b ON b.id = l.source_block
+                 WHERE l.source_doc = ?1
+                 ORDER BY b.heading_index, b.ordinal, l.id",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![source], raw_link_row)
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(link_record_from_row(
+                row.map_err(|e| CoreError::Internal(e.to_string()))?,
+            )?);
+        }
+        Ok(out)
+    }
+
+    /// 反链查询：目标文档（或目标块）的全部来源记录，含悬空。
+    pub fn backlinks_for(
+        &self,
+        rel_path: &str,
+        block_id: Option<&str>,
+    ) -> Result<Vec<LinkRecord>, CoreError> {
+        if let Some(id) = block_id
+            && !is_valid_block_id(id)
+        {
+            return Err(CoreError::InvalidParams);
+        }
+        let nfc = normalize_nfc(rel_path);
+        let sql = if block_id.is_some() {
+            "SELECT l.source_doc, b.heading_index, b.ordinal, b.text,
+                    l.target_doc, l.target_block, l.kind, l.raw, l.snapshot, l.status
+             FROM links l JOIN blocks b ON b.id = l.source_block
+             WHERE l.target_doc_nfc = ?1 AND l.target_block = ?2
+             ORDER BY l.source_doc, b.heading_index, b.ordinal, l.id"
+        } else {
+            "SELECT l.source_doc, b.heading_index, b.ordinal, b.text,
+                    l.target_doc, l.target_block, l.kind, l.raw, l.snapshot, l.status
+             FROM links l JOIN blocks b ON b.id = l.source_block
+             WHERE l.target_doc_nfc = ?1
+             ORDER BY l.source_doc, b.heading_index, b.ordinal, l.id"
+        };
+        let mut stmt = self
+            .conn
+            .prepare(sql)
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = match block_id {
+            Some(id) => stmt
+                .query_map(params![nfc, id], raw_link_row)
+                .map_err(|e| CoreError::Internal(e.to_string()))?,
+            None => stmt
+                .query_map(params![nfc], raw_link_row)
+                .map_err(|e| CoreError::Internal(e.to_string()))?,
+        };
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(link_record_from_row(
+                row.map_err(|e| CoreError::Internal(e.to_string()))?,
+            )?);
+        }
+        Ok(out)
+    }
+
+    /// 来源路径解析：优先精确路径，其次 NFC（macOS NFD 文件名）。
+    fn doc_path_for(&self, rel_path: &str) -> Result<Option<String>, CoreError> {
+        if let Some(path) = self
+            .conn
+            .query_row(
+                "SELECT path FROM documents WHERE path = ?1",
+                params![rel_path],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+        {
+            return Ok(Some(path));
+        }
+        doc_path_by_nfc(&self.conn, &normalize_nfc(rel_path))
+    }
+
+    /// 全量重建：清空三表，扫描全部 `.md` 逐文件索引；每 50 个回调进度。
     pub fn rebuild(
         &mut self,
         root: &Path,
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<IndexStatus, CoreError> {
         let info = crate::vault::scan_vault(root)?;
+        self.conn
+            .execute("DELETE FROM links", [])
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
         self.conn
             .execute("DELETE FROM documents", [])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
@@ -551,6 +1008,7 @@ impl Indexer {
                 progress(self.done, total);
             }
         }
+        self.resolve_all_links()?;
         Ok(self.status())
     }
 
@@ -614,9 +1072,25 @@ impl Indexer {
                 .collect()
         };
         for p in stale_paths {
-            self.remove_file(&p);
+            let _ = self.remove_file(&p);
         }
+        self.resolve_all_links()?;
         Ok(self.status())
+    }
+
+    /// 全库链接终态校正：rebuild/reconcile 收尾，保证跨文件状态一致。
+    fn resolve_all_links(&self) -> Result<(), CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM links")
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let ids = stmt
+            .query_map([], |r| r.get::<_, i64>(0))
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        resolve_link_ids(&self.conn, ids)?;
+        Ok(())
     }
 
     pub fn status(&self) -> IndexStatus {
@@ -686,12 +1160,16 @@ impl Indexer {
     }
 }
 
+fn format_address(heading_index: i64, ordinal: i64) -> String {
+    format!("#{heading_index}/¶{ordinal}")
+}
+
 fn block_record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BlockRecord> {
     let heading_index: i64 = row.get(1)?;
     let ordinal: i64 = row.get(2)?;
     Ok(BlockRecord {
         doc: row.get(0)?,
-        address: format!("#{heading_index}/¶{ordinal}"),
+        address: format_address(heading_index, ordinal),
         block_id: row.get(3)?,
         kind: row.get(4)?,
         start_byte: row.get::<_, i64>(5)? as usize,
@@ -699,6 +1177,60 @@ fn block_record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BlockRecor
         start_utf16: row.get::<_, i64>(7)? as usize,
         end_utf16: row.get::<_, i64>(8)? as usize,
         text: row.get(9)?,
+    })
+}
+
+type LinkRow = (
+    String,
+    i64,
+    i64,
+    String,
+    Option<String>,
+    Option<String>,
+    String,
+    String,
+    String,
+    String,
+);
+
+fn raw_link_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LinkRow> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+        row.get(5)?,
+        row.get(6)?,
+        row.get(7)?,
+        row.get(8)?,
+        row.get(9)?,
+    ))
+}
+
+fn link_record_from_row(row: LinkRow) -> Result<LinkRecord, CoreError> {
+    let (
+        source_doc,
+        heading_index,
+        ordinal,
+        source_text,
+        target_doc,
+        target_block,
+        kind,
+        raw,
+        snapshot,
+        status,
+    ) = row;
+    Ok(LinkRecord {
+        source_doc,
+        source_block: format_address(heading_index, ordinal),
+        source_text,
+        target_doc,
+        target_block,
+        kind: parse_kind(&kind)?,
+        raw,
+        snapshot,
+        status: parse_status(&status)?,
     })
 }
 
@@ -855,6 +1387,226 @@ mod tests {
         assert!(idx.has_block_id_candidate("a1b2c").unwrap());
     }
 
+    type LinkTuple = (
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        LinkKind,
+        LinkStatus,
+    );
+
+    fn link_set(index: &Indexer, doc: &str) -> Vec<LinkTuple> {
+        index
+            .links_for_source(doc)
+            .unwrap()
+            .into_iter()
+            .map(|l| {
+                (
+                    l.source_block,
+                    l.raw,
+                    l.snapshot,
+                    l.target_doc,
+                    l.target_block,
+                    l.kind,
+                    l.status,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn indexes_five_link_kinds_and_queries_both_directions() {
+        let v = TempVault::new();
+        v.write(
+            "a.md",
+            "# A ^a0a0a\n\n见 [文档](b.md)。\n\n见 [块](b.md#^b0b0b)。\n\n见 [同文](#^a0a0a)。\n\n[嵌入](b.md){.embed}\n\n[块嵌入](b.md#^b0b0b){.embed}\n",
+        );
+        v.write("b.md", "# B ^b0b0b\n\n正文 B\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+
+        let links = link_set(&idx, "a.md");
+        assert_eq!(links.len(), 5, "五类链接全部入库");
+        let kinds: Vec<_> = links.iter().map(|l| l.5).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                LinkKind::Doc,
+                LinkKind::Block,
+                LinkKind::Block,
+                LinkKind::Embed,
+                LinkKind::Embed
+            ]
+        );
+        assert_eq!(
+            links[2].3.as_deref(),
+            Some("a.md"),
+            "同文档引用 target_doc 为源文档"
+        );
+        assert_eq!(links[2].4.as_deref(), Some("a0a0a"));
+        assert!(
+            links.iter().all(|l| l.6 == LinkStatus::Ok),
+            "目标存在时应为 ok"
+        );
+        assert_eq!(links[0].2, "文档", "snapshot 保存链接文字");
+        assert_eq!(links[3].4, None, "文档嵌入没有 target_block");
+        assert_eq!(links[4].4.as_deref(), Some("b0b0b"));
+
+        let backlinks = idx.backlinks_for("b.md", None).unwrap();
+        assert_eq!(backlinks.len(), 4, "b.md 的文档链接 + 块引用 + 两个嵌入");
+        assert!(backlinks.iter().all(|l| l.source_doc == "a.md"));
+        assert!(backlinks.iter().all(|l| l.status == LinkStatus::Ok));
+
+        let block_backlinks = idx.backlinks_for("b.md", Some("b0b0b")).unwrap();
+        assert_eq!(block_backlinks.len(), 2, "块级反链只含块引用与块嵌入");
+        assert!(
+            block_backlinks
+                .iter()
+                .all(|l| l.target_block.as_deref() == Some("b0b0b"))
+        );
+
+        let same_doc = idx.backlinks_for("a.md", Some("a0a0a")).unwrap();
+        assert_eq!(same_doc.len(), 1);
+        assert_eq!(same_doc[0].source_doc, "a.md");
+    }
+
+    #[test]
+    fn link_status_reacts_to_target_doc_block_changes() {
+        let v = TempVault::new();
+        v.write("a.md", "见 [文档](b.md) 与 [块](b.md#^b0b0b)。\n");
+        v.write("b.md", "# B ^b0b0b\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        assert!(
+            idx.links_for_source("a.md")
+                .unwrap()
+                .iter()
+                .all(|l| l.status == LinkStatus::Ok)
+        );
+
+        // 目标块 ID 被外部删除：块引用悬空，文档链接仍 ok
+        v.write("b.md", "# B\n");
+        idx.index_file(&v.root.to_string_lossy(), "b.md").unwrap();
+        let links = idx.links_for_source("a.md").unwrap();
+        assert_eq!(links[0].status, LinkStatus::Ok);
+        assert_eq!(links[1].status, LinkStatus::Dangling);
+        assert_eq!(links[0].snapshot, "文档", "目标编辑不得刷新历史快照");
+        assert_eq!(links[1].snapshot, "块");
+        assert_eq!(
+            idx.backlinks_for("b.md", Some("b0b0b")).unwrap()[0].status,
+            LinkStatus::Dangling
+        );
+
+        // 目标文件删除：文档链接也悬空，反链记录仍保留
+        let _ = idx.remove_file("b.md");
+        let links = idx.links_for_source("a.md").unwrap();
+        assert!(links.iter().all(|l| l.status == LinkStatus::Dangling));
+        assert_eq!(idx.backlinks_for("b.md", None).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn external_and_attachment_links_are_ignored_and_bad_link_isolated() {
+        let v = TempVault::new();
+        v.write(
+            "a.md",
+            "[外链](https://example.com/x.md)\n\n[图](img.png)\n\n[逃逸](../../x.md)\n\n[有效](b.md)\n",
+        );
+        v.write("b.md", "# B\n");
+        v.write("c.md", "# C\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let links = idx.links_for_source("a.md").unwrap();
+        assert_eq!(links.len(), 1, "外部/附件/逃逸链接不落库");
+        assert_eq!(links[0].target_doc.as_deref(), Some("b.md"));
+        assert_eq!(idx.status().docs, 3, "坏链接不影响其他文件索引");
+    }
+
+    #[test]
+    fn nfc_link_finds_nfd_target_file() {
+        let v = TempVault::new();
+        v.write("e\u{0301}.md", "# NFD\n");
+        v.write("a.md", "见 [NFC](\u{e9}.md)。\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let links = idx.links_for_source("a.md").unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].status, LinkStatus::Ok, "NFC 链接应命中 NFD 文件");
+        assert_eq!(
+            links[0].target_doc.as_deref(),
+            Some("e\u{0301}.md"),
+            "target_doc 使用磁盘原路径"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_target_link_is_dangling_not_followed() {
+        let v = TempVault::new();
+        let outside = TempVault::new();
+        outside.write("secret.md", "# secret ^z9z9z\n");
+        std::os::unix::fs::symlink(outside.root.join("secret.md"), v.root.join("link.md")).unwrap();
+        v.write("a.md", "见 [危险](link.md#^z9z9z)。\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let links = idx.links_for_source("a.md").unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].status, LinkStatus::Dangling, "symlink 不得被跟随");
+        assert!(!idx.contains("link.md"), "symlink 目标不进入文档索引");
+    }
+
+    #[test]
+    fn external_rename_leaves_old_link_dangling() {
+        let v = TempVault::new();
+        v.write("a.md", "见 [块](b.md#^b0b0b)。\n");
+        v.write("b.md", "# B ^b0b0b\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        assert_eq!(
+            idx.links_for_source("a.md").unwrap()[0].status,
+            LinkStatus::Ok
+        );
+
+        // 外部改名：不猜旧名，旧链接悬空；新路径成为独立文档
+        fs::rename(v.root.join("b.md"), v.root.join("c.md")).unwrap();
+        let _ = idx.remove_file("b.md");
+        idx.index_file(&v.root.to_string_lossy(), "c.md").unwrap();
+        let links = idx.links_for_source("a.md").unwrap();
+        assert_eq!(links[0].status, LinkStatus::Dangling);
+        assert_eq!(links[0].target_doc.as_deref(), Some("b.md"));
+        assert!(idx.contains("c.md"));
+    }
+
+    #[test]
+    fn rebuild_links_are_stable_and_do_not_touch_files() {
+        let v = TempVault::new();
+        v.write("a.md", "见 [文档](b.md) 与 [块](b.md#^b0b0b)。\n");
+        v.write("b.md", "# B ^b0b0b\n");
+        let before: Vec<u8> = fs::read(v.root.join("a.md")).unwrap();
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let first = idx.links_for_source("a.md").unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let second = idx.links_for_source("a.md").unwrap();
+        assert_eq!(first, second, "两次 rebuild 链接行集一致");
+        assert_eq!(fs::read(v.root.join("a.md")).unwrap(), before);
+    }
+
+    #[test]
+    fn empty_queries_return_empty_and_invalid_block_id_is_rejected() {
+        let v = TempVault::new();
+        v.write("a.md", "# A\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        assert!(idx.links_for_source("a.md").unwrap().is_empty());
+        assert!(idx.backlinks_for("a.md", None).unwrap().is_empty());
+        assert_eq!(
+            idx.backlinks_for("a.md", Some("BAD")).unwrap_err().code(),
+            "INVALID_PARAMS"
+        );
+    }
+
     #[test]
     fn block_get_by_address_and_id_agree() {
         let v = TempVault::new();
@@ -994,6 +1746,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         IndexStatus::export_all_to(&dir).unwrap();
         BlockRecord::export_all_to(&dir).unwrap();
+        LinkRecord::export_all_to(&dir).unwrap();
+        crate::resolver::LinkKind::export_all_to(&dir).unwrap();
+        crate::resolver::LinkStatus::export_all_to(&dir).unwrap();
     }
 
     #[test]

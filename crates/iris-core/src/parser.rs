@@ -49,6 +49,30 @@ pub struct Block {
     pub block_id: Option<BlockIdSpan>,
 }
 
+/// 块内的一条 Markdown 链接（spec §2.4）。`target` 为磁盘原样目标，
+/// 路径解析与 target_doc/target_block 拆分由 resolver 负责。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockLink {
+    /// 所属块在 `ParsedDoc.blocks` 中的下标
+    pub block_index: usize,
+    /// 链接目标原样（不含外层 `<>`）
+    pub target: String,
+    /// 链接显示文本（纯文本，不含 Markdown 标记）
+    pub text: String,
+    /// 源文件中的原始切片 `[text](target)`
+    pub raw: String,
+    /// 独占段落的单一链接
+    pub embed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RawLink {
+    target: String,
+    text: String,
+    raw: String,
+    start_byte: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsedDoc {
     /// frontmatter 之后的字节偏移（无 frontmatter 时为 0）
@@ -56,6 +80,7 @@ pub struct ParsedDoc {
     /// frontmatter 未闭合等标错（spec §2.5：整篇按正文处理并在索引标错）
     pub frontmatter_error: Option<String>,
     pub blocks: Vec<Block>,
+    pub links: Vec<BlockLink>,
 }
 
 /// 解析整篇文档（source 为磁盘文本，含 frontmatter；已去 BOM/归一行为 LF）。
@@ -83,12 +108,118 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
     let root = comrak::parse_document(&arena, body, &options);
     ctx.walk_children(root);
     attach_block_ids(source, &mut blocks);
+    let raw_links = collect_links(root, source, &line_starts, body_offset);
+    let links = attach_links(&blocks, raw_links);
 
     ParsedDoc {
         body_offset,
         frontmatter_error,
         blocks,
+        links,
     }
+}
+
+/// 独立遍历 AST 收集 Link 节点：块遍历只下钻块级节点，链接在段落/标题等
+/// inline 内容里，必须单独扫一遍。
+fn collect_links<'n>(
+    node: &'n AstNode<'n>,
+    source: &str,
+    line_starts: &[usize],
+    body_offset: usize,
+) -> Vec<RawLink> {
+    let mut out = Vec::new();
+    collect_links_into(node, source, line_starts, body_offset, &mut out);
+    out
+}
+
+fn collect_links_into<'n>(
+    node: &'n AstNode<'n>,
+    source: &str,
+    line_starts: &[usize],
+    body_offset: usize,
+    out: &mut Vec<RawLink>,
+) {
+    for child in node.children() {
+        let value = child.data.borrow().value.clone();
+        if let NodeValue::Link(link) = value {
+            let pos = child.data.borrow().sourcepos;
+            let start = to_byte_at(
+                source,
+                line_starts,
+                body_offset,
+                pos.start.line,
+                pos.start.column,
+            );
+            let end = (to_byte_at(
+                source,
+                line_starts,
+                body_offset,
+                pos.end.line,
+                pos.end.column,
+            ) + 1)
+                .min(source.len());
+            out.push(RawLink {
+                target: link.url.clone(),
+                text: child.collect_text().trim().to_string(),
+                raw: source[start..end].to_string(),
+                start_byte: start,
+            });
+        }
+        collect_links_into(child, source, line_starts, body_offset, out);
+    }
+}
+
+fn to_byte_at(
+    source: &str,
+    line_starts: &[usize],
+    body_offset: usize,
+    line: usize,
+    column: usize,
+) -> usize {
+    if line == 0 {
+        return body_offset;
+    }
+    let start = line_starts.get(line - 1).copied().unwrap_or(source.len());
+    (start + column.saturating_sub(1) + body_offset).min(source.len())
+}
+
+/// 把链接节点归到块，并识别“独占段落的单一链接”为嵌入（spec §2.4）。
+fn attach_links(blocks: &[Block], raw_links: Vec<RawLink>) -> Vec<BlockLink> {
+    let mut by_block: Vec<Vec<RawLink>> = (0..blocks.len()).map(|_| Vec::new()).collect();
+    for raw in raw_links {
+        let Some(index) = blocks
+            .iter()
+            .position(|b| raw.start_byte >= b.start_byte && raw.start_byte < b.end_byte)
+        else {
+            continue;
+        };
+        by_block[index].push(raw);
+    }
+
+    let mut links = Vec::new();
+    for (index, mut block_links) in by_block.into_iter().enumerate() {
+        let block = &blocks[index];
+        block_links.sort_by_key(|l| l.start_byte);
+        let standalone = block.kind == BlockKind::Paragraph && block_links.len() == 1;
+        let embed = standalone && {
+            let raw = &block_links[0].raw;
+            let trimmed = block.text.trim();
+            trimmed == raw
+                || trimmed
+                    .strip_prefix(raw)
+                    .is_some_and(|rest| rest.trim() == "{.embed}")
+        };
+        for raw in block_links {
+            links.push(BlockLink {
+                block_index: index,
+                target: raw.target,
+                text: raw.text,
+                raw: raw.raw,
+                embed,
+            });
+        }
+    }
+    links
 }
 
 fn is_text_block(kind: BlockKind) -> bool {
@@ -326,15 +457,13 @@ struct Ctx<'a> {
 impl<'a> Ctx<'a> {
     fn to_byte(&self, line: usize, column: usize) -> usize {
         // comrak sourcepos 为 1 基行/列（列按字节）；正文坐标 + body_offset = 原文坐标
-        if line == 0 {
-            return self.body_offset;
-        }
-        let start = self
-            .line_starts
-            .get(line - 1)
-            .copied()
-            .unwrap_or(self.source.len());
-        (start + column.saturating_sub(1) + self.body_offset).min(self.source.len())
+        to_byte_at(
+            self.source,
+            self.line_starts,
+            self.body_offset,
+            line,
+            column,
+        )
     }
 
     /// 块按文档顺序产出，用单调 cursor 累计 UTF-16 码元，整体 O(n)。
@@ -828,6 +957,76 @@ mod tests {
             "--- 是分隔线，不是 heading 正文"
         );
         assert!(doc.blocks[0].block_id.is_none());
+    }
+
+    #[test]
+    fn extracts_links_with_target_text_raw_and_block() {
+        let src = "# A\n\n[文档](sub/b.md)\n\n前 [块引用](sub/b.md#^b1b1b) 后\n\n[同文](#^a1a1a)\n";
+        let doc = parse_doc(src);
+        let links = &doc.links;
+        assert_eq!(links.len(), 3);
+        assert_eq!(links[0].target, "sub/b.md");
+        assert_eq!(links[0].text, "文档");
+        assert_eq!(links[0].raw, "[文档](sub/b.md)");
+        assert_eq!(doc.blocks[links[0].block_index].kind, BlockKind::Paragraph);
+        assert_eq!(links[1].target, "sub/b.md#^b1b1b");
+        assert_eq!(links[1].text, "块引用");
+        assert!(!links[1].embed, "段内有其它文字，不是嵌入");
+        assert_eq!(links[2].target, "#^a1a1a");
+        assert_eq!(links[2].text, "同文");
+        assert_eq!(links[2].raw, "[同文](#^a1a1a)");
+    }
+
+    #[test]
+    fn standalone_paragraph_link_is_embed_and_suffix_is_allowed() {
+        let src =
+            "[隐式](sub/b.md)\n\n[显式](sub/b.md){.embed}\n\n[块嵌入](sub/b.md#^b1b1b){.embed}\n";
+        let doc = parse_doc(src);
+        assert_eq!(doc.links.len(), 3);
+        assert!(doc.links.iter().all(|l| l.embed), "独占段落应为嵌入");
+        assert_eq!(doc.links[1].raw, "[显式](sub/b.md)");
+    }
+
+    #[test]
+    fn links_in_code_are_not_extracted() {
+        let src = "```\n[x](a.md)\n```\n\n前 `[y](b.md)` 后\n\n    [z](c.md)\n";
+        let doc = parse_doc(src);
+        assert!(doc.links.is_empty(), "代码围栏/行内代码/缩进代码不产生链接");
+    }
+
+    #[test]
+    fn link_text_is_plain_text_and_images_use_alt() {
+        let src = "[**粗体** 与 `代码`](a.md)\n\n[![图注](img.png)](b.md)\n";
+        let doc = parse_doc(src);
+        assert_eq!(doc.links[0].text, "粗体 与 代码");
+        assert_eq!(doc.links[1].text, "图注");
+    }
+
+    #[test]
+    fn links_are_assigned_to_heading_list_and_quote_blocks() {
+        let src = "# [标题内](a.md)\n\n- [列表内](b.md)\n\n> [引用内](c.md)\n";
+        let doc = parse_doc(src);
+        assert_eq!(doc.links.len(), 3);
+        let kinds: Vec<_> = doc
+            .links
+            .iter()
+            .map(|l| doc.blocks[l.block_index].kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                BlockKind::Heading,
+                BlockKind::ListItem,
+                BlockKind::QuoteParagraph
+            ]
+        );
+        for link in &doc.links {
+            let block = &doc.blocks[link.block_index];
+            assert!(
+                block.text.contains(&link.raw),
+                "raw 应落在所属块内：{link:?}"
+            );
+        }
     }
 
     #[test]

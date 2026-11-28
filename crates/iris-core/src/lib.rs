@@ -10,6 +10,7 @@ pub mod index;
 pub mod model;
 pub mod parser;
 pub mod path;
+pub mod resolver;
 pub mod session;
 pub mod vault;
 pub mod watcher;

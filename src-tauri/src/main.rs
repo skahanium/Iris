@@ -47,6 +47,8 @@ fn main() {
             ipc::doc_read,
             ipc::block_get,
             ipc::block_get_by_id,
+            ipc::links_for_source,
+            ipc::backlinks_for,
             ipc::index_status,
             ipc::doc_list,
             ipc::index_errors,

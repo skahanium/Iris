@@ -8,7 +8,7 @@
 | 步骤 | 方案 | 目标 | 依赖 | 规模 | 状态 |
 |---|---|---|---|---|---|
 | S0 | [s0-r1-identity.md](s0-r1-identity.md) | R1 收口：全部文本变化下的 ID 仲裁、无头事务语料、块查询 API、`editor.toggleSource` | M0 S0–S5 | S（1–2 天） | 完成（2026-11-28） |
-| S1 | [s1-links-kernel.md](s1-links-kernel.md) | 标准链接/块引用/嵌入解析、resolver、links 表、悬空、`links.changed` | S0 | M（2–3 天） | 未开始 |
+| S1 | [s1-links-kernel.md](s1-links-kernel.md) | 标准链接/块引用/嵌入解析、resolver、links 表、悬空、`links.changed` | S0 | M（2–3 天） | 完成（2026-11-28） |
 | S2 | [s2-link-commands.md](s2-link-commands.md) | `link.insert`、`block.copyLink`、`block.freeze` UI、`[[` 补全、链接显示剥离路径 | S1 | M（2–3 天） | 未开始 |
 | S3 | [s3-backlinks.md](s3-backlinks.md) | 反链查询与面板、快照/悬空、`⌘⇧B`、点击跳转 | S2 | M（2 天） | 未开始 |
 | S4 | [s4-outline-embeds.md](s4-outline-embeds.md) | 大纲、块引用悬停卡、嵌入只读渲染与退化 | S3 | M（2–3 天） | 未开始 |
@@ -46,8 +46,8 @@ S0 未过，不进入 S1。S5 可以与 S3/S4 的设计准备并行，但必须�
 
 | 版本 | 变更 | 策略 |
 |---|---|---|
-| v2 | 当前：blocks 增加 `block_id / id_candidate / id_*` | 已随 R1 提交；损坏/不匹配时删库重建 |
-| v3 | S1：新增 `links` 表与链接状态 | 索引是可丢弃缓存，不迁移；删库重建 |
+| v2 | blocks 增加 `block_id / id_candidate / id_*` | 已随 R1 提交；版本不匹配删库重建 |
+| v3 | **当前**：documents 增加 `path_nfc`；新增 `links` 表（target_doc/target_doc_nfc/target_block/kind/raw/snapshot/status） | 已随 S1 提交；索引是可丢弃缓存，不迁移；删库重建 |
 
 任何 schema 变更都只发生在索引层，不得改动 vault 文件。
 
@@ -65,8 +65,9 @@ S0 未过，不进入 S1。S5 可以与 S3/S4 的设计准备并行，但必须�
 **M1a 进行中（2026-11-28）**。
 
 - S0：**完成**。R1 全量仲裁成立（块级 Lezer 解析、transactionFilter、撤销/粘贴/跨行删除），`block_get` / `block_get_by_id` 就绪，`editor.toggleSource` 与源码模式落地；Setext ID 落点与 Enter/Backspace 块分隔已登记 spec v0.14 §2.3/§3.1。E1 证据见 [s0-r1-identity.md](s0-r1-identity.md) §7/§10，可复跑 `scripts/accept-s0.sh`。
-- S1：下一步；依赖 S0 的块身份与 effective ID 查询。
-- S2–S6：未开始。
+- S1：**完成**。链接/块引用/同文档引用/嵌入解析、resolver（相对路径/NFC/逃逸）、schema v3 links 表与悬空状态、`links_for_source`/`backlinks_for`、`links.changed` 已落地；E1 见 [s1-links-kernel.md](s1-links-kernel.md) §7/§10，可复跑 `scripts/accept-s1.sh`。
+- S2：下一步；依赖 S1 的 links 数据与 effective ID。
+- S3–S6：未开始。
 - `block.freeze` 仅在内核/命令层，块选择 UI 未接线（S2）；当前宿主面板主动过滤它。
 - 非文本块 trailer ID 在普通模式仍以原文显示，trailer 徽记随 S2 块 UI 接线。
 - 普通模式的 Markdown 语法标记显隐仍是 M0 现状；S0 只收口 ID 徽记/源码模式，屏 2 的语法显隐留后续编辑器打磨。

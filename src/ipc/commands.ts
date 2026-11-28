@@ -5,6 +5,7 @@ import type { CommandResult } from "./bindings/CommandResult";
 import type { DocContent } from "./bindings/DocContent";
 import type { DocMeta } from "./bindings/DocMeta";
 import type { IndexStatus } from "./bindings/IndexStatus";
+import type { LinkRecord } from "./bindings/LinkRecord";
 
 // 唯一 invoke 入口：任何功能不得绕过此处直接 invoke（边界脚本强制）。
 // 只读查询直连；写操作一律走 command_execute（architecture S2）。
@@ -46,6 +47,19 @@ export async function blockGet(doc: string, address: string): Promise<BlockRecor
 /** 只读：按 effective block ID 查询块（S0）；只查索引。 */
 export async function blockGetById(id: string): Promise<BlockRecord> {
   return invoke<BlockRecord>("block_get_by_id", { id });
+}
+
+/** 只读：来源文档的链接（S1）。 */
+export async function linksForSource(doc: string): Promise<LinkRecord[]> {
+  return invoke<LinkRecord[]>("links_for_source", { doc });
+}
+
+/** 只读：目标文档/块的反链（S1）；含悬空记录。 */
+export async function backlinksFor(
+  doc: string,
+  blockId?: string | null,
+): Promise<LinkRecord[]> {
+  return invoke<LinkRecord[]>("backlinks_for", { doc, blockId: blockId ?? null });
 }
 
 /** 只读：索引状态（S3）。 */

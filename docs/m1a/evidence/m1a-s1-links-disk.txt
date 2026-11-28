@@ -1,0 +1,9 @@
+S1 / 链接内核 E1 验收（真实应用）
+fixture=a.md (5 links: doc/block/same-doc/doc-embed/block-embed), b.md (# B ^b0b0b)
+startup: 5 links ok; b.md backlinks=4 ok
+target-block-id-removed: block refs dangling in 241ms; doc links ok
+target-doc-deleted: 4 links dangling in 237ms (same-doc ref ok)
+a.md sha256 before rebuild=5bf4621da44d07e92c41467aa794e341597fd1bafe28c1b8b7fb7edfeb8e7fa3
+a.md sha256 after rebuild =5bf4621da44d07e92c41467aa794e341597fd1bafe28c1b8b7fb7edfeb8e7fa3
+index_rebuilt=true
+ok=true
