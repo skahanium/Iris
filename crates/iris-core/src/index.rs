@@ -29,6 +29,21 @@ pub struct IndexStatus {
     pub reason: Option<String>,
 }
 
+/// 只读块查询结果（S0 §4.2 / §5）。`block_id` 只返回 effective ID；
+/// 重复或非法候选在索引里已降级为 NULL。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct BlockRecord {
+    pub doc: String,
+    pub address: String,
+    pub block_id: Option<String>,
+    pub kind: String,
+    pub start_byte: usize,
+    pub end_byte: usize,
+    pub start_utf16: usize,
+    pub end_utf16: usize,
+    pub text: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct IndexOutcome {
     pub rel_path: String,
@@ -44,20 +59,46 @@ pub struct Indexer {
     total: usize,
 }
 
-fn refresh_block_ids(conn: &Connection) -> Result<(), CoreError> {
-    conn.execute("UPDATE blocks SET block_id = id_candidate", [])
+/// 只重算受影响的候选 ID：全库唯一 → effective；否则降级为 NULL。
+///
+/// 不能对每次保存都 `UPDATE` 全表：2k 篇带 ID 的笔记会把重建从 ~300ms 拖到
+/// 秒级（O(n²)）。单文件写入只会改变“该文件旧/新候选 ID”的唯一性。
+fn refresh_candidate(conn: &Connection, id: &str) -> Result<(), CoreError> {
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM blocks WHERE id_candidate = ?1",
+            params![id],
+            |r| r.get(0),
+        )
         .map_err(|e| CoreError::Internal(e.to_string()))?;
-    conn.execute(
-        "UPDATE blocks SET block_id = NULL
-         WHERE id_candidate IN (
-           SELECT id_candidate FROM blocks
-           WHERE id_candidate IS NOT NULL
-           GROUP BY id_candidate HAVING COUNT(*) > 1
-         )",
-        [],
-    )
-    .map_err(|e| CoreError::Internal(e.to_string()))?;
+    if count == 1 {
+        conn.execute(
+            "UPDATE blocks SET block_id = id_candidate WHERE id_candidate = ?1",
+            params![id],
+        )
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    } else {
+        conn.execute(
+            "UPDATE blocks SET block_id = NULL WHERE id_candidate = ?1",
+            params![id],
+        )
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    }
     Ok(())
+}
+
+fn document_candidate_ids(conn: &Connection, doc_id: i64) -> Result<Vec<String>, CoreError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT DISTINCT id_candidate FROM blocks
+             WHERE doc_id = ?1 AND id_candidate IS NOT NULL",
+        )
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    let rows = stmt
+        .query_map(params![doc_id], |r| r.get::<_, String>(0))
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| CoreError::Internal(e.to_string()))
 }
 
 impl Indexer {
@@ -301,17 +342,15 @@ impl Indexer {
                 |r| r.get(0),
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-        let old_candidates: i64 = tx
-            .query_row(
-                "SELECT COUNT(*) FROM blocks WHERE doc_id = ?1 AND id_candidate IS NOT NULL",
-                params![doc_id],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
+        let old_ids = document_candidate_ids(&tx, doc_id)?;
         tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut new_ids = std::collections::HashSet::new();
         for b in &parsed.blocks {
             let candidate = b.block_id.as_ref().map(|i| i.id.clone());
+            if let Some(id) = &candidate {
+                new_ids.insert(id.clone());
+            }
             tx.execute(
                 "INSERT INTO blocks (doc_id, heading_index, ordinal, kind, level, start_byte, end_byte, start_utf16, end_utf16, text,
                                      block_id, id_candidate, id_start_byte, id_end_byte, id_start_utf16, id_end_utf16)
@@ -337,13 +376,11 @@ impl Indexer {
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         }
-        let new_candidates = parsed
-            .blocks
-            .iter()
-            .filter(|b| b.block_id.is_some())
-            .count();
-        if old_candidates > 0 || new_candidates > 0 {
-            refresh_block_ids(&tx)?;
+        // 只有本文件旧/新候选 ID 的唯一性会变；逐 ID 增量重算。
+        let mut affected: std::collections::HashSet<String> = old_ids.into_iter().collect();
+        affected.extend(new_ids);
+        for id in affected {
+            refresh_candidate(&tx, &id)?;
         }
         tx.commit()
             .map_err(|e| CoreError::Internal(e.to_string()))?;
@@ -394,20 +431,25 @@ impl Indexer {
     }
 
     pub fn remove_file(&mut self, rel_path: &str) {
-        let had_candidates = self
+        let doc_id: Option<i64> = self
             .conn
             .query_row(
-                "SELECT COUNT(*) FROM blocks b JOIN documents d ON d.id = b.doc_id
-                 WHERE d.path = ?1 AND b.id_candidate IS NOT NULL",
+                "SELECT id FROM documents WHERE path = ?1",
                 params![rel_path],
-                |r| r.get::<_, i64>(0),
+                |r| r.get(0),
             )
-            .unwrap_or(0);
+            .optional()
+            .ok()
+            .flatten();
+        let old_ids = doc_id
+            .and_then(|id| document_candidate_ids(&self.conn, id).ok())
+            .unwrap_or_default();
         let _ = self
             .conn
             .execute("DELETE FROM documents WHERE path = ?1", params![rel_path]);
-        if had_candidates > 0 {
-            let _ = refresh_block_ids(&self.conn);
+        // 本文件删掉后，其他文件里同 ID 的候选可能恢复为 effective。
+        for id in old_ids {
+            let _ = refresh_candidate(&self.conn, &id);
         }
     }
 
@@ -433,6 +475,43 @@ impl Indexer {
             .optional()
             .map(|r| r.is_some())
             .map_err(|e| CoreError::Internal(e.to_string()))
+    }
+
+    /// 按 `(doc, address)` 只读查询块；地址是索引内部形态 `#3/¶2`。
+    pub fn block_get(
+        &self,
+        rel_path: &str,
+        heading_index: u32,
+        ordinal: u32,
+    ) -> Result<BlockRecord, CoreError> {
+        self.conn
+            .query_row(
+                "SELECT d.path, b.heading_index, b.ordinal, b.block_id, b.kind,
+                        b.start_byte, b.end_byte, b.start_utf16, b.end_utf16, b.text
+                 FROM blocks b JOIN documents d ON d.id = b.doc_id
+                 WHERE d.path = ?1 AND b.heading_index = ?2 AND b.ordinal = ?3",
+                params![rel_path, heading_index as i64, ordinal as i64],
+                block_record_from_row,
+            )
+            .optional()
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+            .ok_or(CoreError::NotFound)
+    }
+
+    /// 按 effective block ID 只读查询；候选（重复/非法）永不命中。
+    pub fn block_get_by_id(&self, id: &str) -> Result<BlockRecord, CoreError> {
+        self.conn
+            .query_row(
+                "SELECT d.path, b.heading_index, b.ordinal, b.block_id, b.kind,
+                        b.start_byte, b.end_byte, b.start_utf16, b.end_utf16, b.text
+                 FROM blocks b JOIN documents d ON d.id = b.doc_id
+                 WHERE b.block_id = ?1 LIMIT 1",
+                params![id],
+                block_record_from_row,
+            )
+            .optional()
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+            .ok_or(CoreError::NotFound)
     }
 
     /// 冻结 ID 分配前的全库候选检查：候选也算占用，避免新 ID 与手写冲突。
@@ -607,6 +686,22 @@ impl Indexer {
     }
 }
 
+fn block_record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BlockRecord> {
+    let heading_index: i64 = row.get(1)?;
+    let ordinal: i64 = row.get(2)?;
+    Ok(BlockRecord {
+        doc: row.get(0)?,
+        address: format!("#{heading_index}/¶{ordinal}"),
+        block_id: row.get(3)?,
+        kind: row.get(4)?,
+        start_byte: row.get::<_, i64>(5)? as usize,
+        end_byte: row.get::<_, i64>(6)? as usize,
+        start_utf16: row.get::<_, i64>(7)? as usize,
+        end_utf16: row.get::<_, i64>(8)? as usize,
+        text: row.get(9)?,
+    })
+}
+
 fn remove_db_files(db_path: &Path) {
     let _ = std::fs::remove_file(db_path);
     let mut wal = db_path.as_os_str().to_owned();
@@ -761,6 +856,101 @@ mod tests {
     }
 
     #[test]
+    fn block_get_by_address_and_id_agree() {
+        let v = TempVault::new();
+        v.write("a.md", "# A\n\n段落 ^abc12\n\n```\nx\n```\n\n^c0de5\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+
+        let by_addr = idx.block_get("a.md", 1, 2).unwrap();
+        assert_eq!(by_addr.doc, "a.md");
+        assert_eq!(by_addr.address, "#1/¶2");
+        assert_eq!(by_addr.block_id.as_deref(), Some("abc12"));
+        assert_eq!(by_addr.kind, "paragraph");
+        assert_eq!(&by_addr.text[..6], "段落");
+        assert_eq!(by_addr.start_byte, 5);
+        assert_eq!(by_addr.text.len(), by_addr.end_byte - by_addr.start_byte);
+
+        let by_id = idx.block_get_by_id("abc12").unwrap();
+        assert_eq!(by_id, by_addr, "两种查询必须返回同一块");
+
+        let code = idx.block_get_by_id("c0de5").unwrap();
+        assert_eq!(code.address, "#1/¶3");
+        assert_eq!(code.kind, "code");
+        assert_eq!(code.text, "```\nx\n```");
+    }
+
+    #[test]
+    fn block_get_reports_not_found_and_duplicates_are_never_effective() {
+        let v = TempVault::new();
+        v.write("a.md", "# A\n\n段落 ^abc12\n");
+        v.write("b.md", "# B\n\n段落 ^abc12\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+
+        assert_eq!(
+            idx.block_get_by_id("abc12").unwrap_err().code(),
+            "NOT_FOUND",
+            "重复 ID 降级后不得按 ID 命中"
+        );
+        assert!(idx.block_get("a.md", 1, 2).unwrap().block_id.is_none());
+        assert!(idx.block_get("a.md", 9, 9).is_err());
+        assert!(idx.block_get("missing.md", 1, 1).is_err());
+
+        // 冲突解除后恢复 effective
+        v.write("b.md", "# B\n\n段落 ^z9y8x\n");
+        idx.index_file(&v.root.to_string_lossy(), "b.md").unwrap();
+        assert_eq!(
+            idx.block_get_by_id("abc12").unwrap().doc,
+            "a.md",
+            "冲突解除后原 ID 恢复"
+        );
+    }
+
+    #[test]
+    fn removing_duplicate_file_restores_survivor_id() {
+        let v = TempVault::new();
+        v.write("a.md", "# A\n\n段落 ^abc12\n");
+        v.write("b.md", "# B\n\n段落 ^abc12\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        assert_eq!(
+            idx.block_get_by_id("abc12").unwrap_err().code(),
+            "NOT_FOUND",
+            "重复候选先降级"
+        );
+
+        idx.remove_file("b.md");
+        assert_eq!(
+            idx.block_get_by_id("abc12").unwrap().doc,
+            "a.md",
+            "删除重复文件后幸存者恢复 effective"
+        );
+    }
+
+    #[test]
+    fn external_id_removal_is_not_repaired() {
+        let v = TempVault::new();
+        v.write("a.md", "# A\n\n段落 ^abc12\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        assert_eq!(idx.block_get_by_id("abc12").unwrap().doc, "a.md");
+
+        // 外部编辑删掉 ID：重新索引后 effective 消失，文件不得被自动补写
+        v.write("a.md", "# A\n\n段落\n");
+        idx.index_file(&v.root.to_string_lossy(), "a.md").unwrap();
+        assert_eq!(
+            idx.block_get_by_id("abc12").unwrap_err().code(),
+            "NOT_FOUND"
+        );
+        assert_eq!(
+            fs::read_to_string(v.root.join("a.md")).unwrap(),
+            "# A\n\n段落\n",
+            "索引不得改写文件"
+        );
+    }
+
+    #[test]
     fn index_title_strips_only_one_suffix() {
         let v = TempVault::new();
         v.write("a.md.md", "# x");
@@ -803,6 +993,7 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/ipc/bindings");
         std::fs::create_dir_all(&dir).unwrap();
         IndexStatus::export_all_to(&dir).unwrap();
+        BlockRecord::export_all_to(&dir).unwrap();
     }
 
     #[test]
@@ -925,6 +1116,37 @@ mod tests {
             rows(&idx).into_iter().any(|r| r.0 == "open.md"),
             "整篇按正文索引"
         );
+    }
+
+    #[test]
+    fn id_uniqueness_refresh_is_incremental_at_scale() {
+        use std::time::Instant;
+        let v = TempVault::new();
+        for i in 0..1000 {
+            v.write(
+                &format!("d{}/n{i}.md", i % 20),
+                &format!("# n{i}\n\n正文 ^{i:05}\n"),
+            );
+        }
+        let mut idx = Indexer::open(&v.root).unwrap();
+        let started = Instant::now();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let elapsed = started.elapsed();
+        println!("1k 带 ID 重建耗时：{elapsed:?}");
+        // 旧的全表 UPDATE 在 2k 篇时是秒级；增量刷新应保持百毫秒级。
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "带 ID 重建疑似 O(n²)：{elapsed:?}"
+        );
+        let effective: i64 = idx
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM blocks WHERE block_id IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(effective, 1000, "每个唯一 ID 都应是 effective");
     }
 
     #[test]

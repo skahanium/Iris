@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { BlockRecord } from "./bindings/BlockRecord";
 import type { CommandDescriptor } from "./bindings/CommandDescriptor";
 import type { CommandResult } from "./bindings/CommandResult";
 import type { DocContent } from "./bindings/DocContent";
@@ -35,6 +36,16 @@ export async function executeCommand(
 /** 只读：读取当前 vault 中的文档（S1）。 */
 export async function readDoc(relPath: string): Promise<DocContent> {
   return invoke<DocContent>("doc_read", { relPath });
+}
+
+/** 只读：按 `(doc, address)` 查询块（S0）；只查索引。 */
+export async function blockGet(doc: string, address: string): Promise<BlockRecord> {
+  return invoke<BlockRecord>("block_get", { doc, address });
+}
+
+/** 只读：按 effective block ID 查询块（S0）；只查索引。 */
+export async function blockGetById(id: string): Promise<BlockRecord> {
+  return invoke<BlockRecord>("block_get_by_id", { id });
 }
 
 /** 只读：索引状态（S3）。 */

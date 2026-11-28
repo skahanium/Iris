@@ -45,6 +45,8 @@ fn main() {
             ipc::command_execute,
             ipc::command_list,
             ipc::doc_read,
+            ipc::block_get,
+            ipc::block_get_by_id,
             ipc::index_status,
             ipc::doc_list,
             ipc::index_errors,

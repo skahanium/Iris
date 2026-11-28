@@ -187,6 +187,38 @@ pub async fn doc_read(
         .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：按 `(doc, address)` 查询块（S0 §4.2）；只查索引，
+/// 索引不可用返回 `INDEX_UNAVAILABLE`。
+#[tauri::command]
+pub async fn block_get(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+    address: String,
+) -> Result<iris_core::index::BlockRecord, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.block_get(&doc, &address)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：按 effective block ID 查询块（S0 §4.2）。
+#[tauri::command]
+pub async fn block_get_by_id(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<iris_core::index::BlockRecord, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.block_get_by_id(&id)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：索引状态（S3）。
 #[tauri::command]
 pub async fn index_status(state: tauri::State<'_, AppState>) -> Result<IndexStatus, IpcError> {
@@ -246,6 +278,7 @@ pub fn test_config() -> Result<Value, IpcError> {
         "hook": true,
         "vault": std::env::var("IRIS_TEST_VAULT").ok(),
         "doc": std::env::var("IRIS_TEST_DOC").ok(),
+        "block": std::env::var("IRIS_TEST_BLOCK").ok(),
         "perf": std::env::var("IRIS_TEST_PERF").ok().as_deref() == Some("1"),
         "input": std::env::var("IRIS_TEST_INPUT").ok().as_deref() == Some("1"),
     }))

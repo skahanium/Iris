@@ -3,13 +3,19 @@ import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-import { blockIdExtension } from "./blockIds";
+import {
+  blockIdExtension,
+  programmaticEdit,
+  sourceMode as sourceModeFacet,
+} from "./blockIds";
 import styles from "./DocEditor.module.css";
 
 export interface DocEditorProps {
   text: string;
   readOnly?: boolean;
   autoFocus?: boolean;
+  /** 源码模式：显示 `^id` 原文（只改装饰，不改文档）。 */
+  sourceMode?: boolean;
   onChange: (text: string, composing: boolean) => void;
   onBlur?: () => void;
   /** 视图创建后回调一次；测试与未来扩展用，不改变行为。 */
@@ -19,12 +25,14 @@ export interface DocEditorProps {
 }
 
 const editableComp = new Compartment();
+const sourceComp = new Compartment();
 
 /** 文档编辑器（S2）：CM6 可编辑 + 历史 + 「砚」prose 主题。外部换文时重建内容。 */
 export function DocEditor({
   text,
   readOnly = false,
   autoFocus = false,
+  sourceMode = false,
   onChange,
   onBlur,
   onReady,
@@ -52,6 +60,7 @@ export function DocEditor({
         editableComp.of(EditorState.readOnly.of(readOnly)),
         history(),
         blockIdExtension(),
+        sourceComp.of(sourceModeFacet.of(sourceMode)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         markdown(),
         EditorView.lineWrapping,
@@ -109,6 +118,13 @@ export function DocEditor({
             padding: "0 3px",
             verticalAlign: "2px",
           },
+          ".cm-block-id-source": {
+            fontFamily: "var(--font-mono)",
+            fontSize: "12px",
+            color: "var(--muted)",
+            backgroundColor: "var(--hairline)",
+            borderRadius: "2px",
+          },
           ".cm-content": {
             maxWidth: "68ch",
             margin: "0 auto",
@@ -136,8 +152,8 @@ export function DocEditor({
       lastEmitted.current = text;
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: text },
-        // 程序化换文不进入撤销栈；文档切换由父层 key 重建状态
-        annotations: Transaction.addToHistory.of(false),
+        // 程序化换文不进入撤销栈、不参与 ID 仲裁；文档切换由父层 key 重建状态
+        annotations: [programmaticEdit.of(true), Transaction.addToHistory.of(false)],
       });
       programmatic.current = false;
     }
@@ -152,6 +168,16 @@ export function DocEditor({
       effects: editableComp.reconfigure(EditorState.readOnly.of(readOnly)),
     });
   }, [readOnly]);
+
+  // 源码模式切换：只重配装饰，不产生文档变化，因此不触发保存。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    if (view.state.facet(sourceModeFacet) === sourceMode) return;
+    view.dispatch({
+      effects: sourceComp.reconfigure(sourceModeFacet.of(sourceMode)),
+    });
+  }, [sourceMode]);
 
   return <div className={styles.editor} ref={host} />;
 }

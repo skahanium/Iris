@@ -18,6 +18,8 @@ import { bindShortcuts } from "./shell/keymap";
 import { flushBeforeNavigate } from "./shell/navigation";
 import { invalidNamePaths } from "./shell/readonly";
 import {
+  blockGet,
+  blockGetById,
   docList,
   docSaveExecutor,
   executeCommand,
@@ -49,6 +51,7 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [editorText, setEditorText] = useState("");
   const [editorFocus, setEditorFocus] = useState(false);
+  const [sourceMode, setSourceMode] = useState(false);
   const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
   const [conflictPath, setConflictPath] = useState<string | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
@@ -352,6 +355,9 @@ export default function App() {
           if (s.kind === "saved") {
             void indexStatus().then(setIndexInfo).catch(() => undefined);
             void indexErrors().then(setParseErrors).catch(() => undefined);
+            if (testRef.current?.hook) {
+              void testMarker("doc_saved", { path: relPath, hash: s.baselineHash });
+            }
           }
         },
       });
@@ -428,6 +434,21 @@ export default function App() {
       if (cfg.doc) {
         await selectDoc(cfg.doc, true);
         if (!cancelled) await testMarker("doc_opened");
+        // E1：真实验证只读块查询（地址与 ID 两条路径）与索引一致。
+        try {
+          const byAddress = await blockGet(cfg.doc, cfg.block ?? "#1/¶1");
+          const byId = byAddress.block_id
+            ? await blockGetById(byAddress.block_id)
+            : null;
+          await testMarker("block_get", {
+            address: byAddress.address,
+            block_id: byAddress.block_id,
+            kind: byAddress.kind,
+            same_by_id: byId?.address === byAddress.address,
+          });
+        } catch (e: unknown) {
+          await testMarker("block_get_error", { message: errorText(e) });
+        }
       }
     })();
     return () => {
@@ -645,6 +666,13 @@ export default function App() {
     void coordinatorRef.current?.requestSave();
   }, []);
 
+  const focusEditor = useCallback(() => {
+    if (!selectedRef.current) return;
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(".cm-content")?.focus();
+    });
+  }, []);
+
   // 命令面板执行：需参数的命令由外壳供给参数源，再走命令层
   // 命令面板执行：需参数的命令由外壳供给参数源（对话框/快速打开），再走命令层
   const openPalette = useCallback(async () => {
@@ -689,6 +717,34 @@ export default function App() {
       return;
     }
     if (id === "doc.reload" && selected) return void reloadFromDisk("userCommand");
+    if (id === "editor.toggleSource") {
+      try {
+        const context = buildCommandContext(
+          selected,
+          coordinatorRef.current?.isDirty() ?? false,
+        );
+        const value = await executeCommand(id, null, context);
+        if (
+          value &&
+          typeof value === "object" &&
+          (value as { action?: string }).action === "toggleSource"
+        ) {
+          const next = !sourceMode;
+          setSourceMode(next);
+          setToast(next ? "源码模式" : "普通模式");
+          focusEditor();
+          if (testRef.current?.hook) {
+            void testMarker("source_mode", {
+              mode: next ? "source" : "normal",
+              doc: selectedRef.current,
+            });
+          }
+        }
+      } catch (e: unknown) {
+        setToast(errorText(e));
+      }
+      return;
+    }
     try {
       const context = buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false);
       const value = await executeCommand(id, null, context);
@@ -873,6 +929,7 @@ export default function App() {
                   navLock !== "idle"
                 }
                 autoFocus={editorFocus}
+                sourceMode={sourceMode}
                 onChange={handleEditorChange}
                 onBlur={handleEditorBlur}
                 onReady={(view) => {
@@ -928,7 +985,10 @@ export default function App() {
         <CommandPalette
           commands={commands}
           onExecute={(id) => void runCommand(id)}
-          onClose={() => setPaletteOpen(false)}
+          onClose={() => {
+            setPaletteOpen(false);
+            focusEditor();
+          }}
         />
       )}
 

@@ -1,0 +1,20 @@
+S0 / R1 性能记录（2026-11-28，macOS arm64，最终代码）
+
+一、真实应用（E1，debug 构建，scripts/perf-gui.sh）
+- 冷启动 2k 笔记到可输入：694 ms（硬门槛 <1s）
+- 30k 文档（标题带 ID，覆盖仲裁与块解析）击键延迟 P95：18.00 ms / 100 samples（硬门槛 <50ms）
+- 常驻内存 RSS：125056 KB（硬门槛 <600MB）
+- 说明：debug 构建；E1 口径为 keydown→requestAnimationFrame。含块级 Lezer 解析、
+  ID 仲裁与徽记装饰的完整开销。
+
+二、保存（release，cargo bench -p iris-core --bench m0；E3）
+- save_30k（无 ID）：p50 = 10.103 ms，p95 = 14.136 ms，max = 14.136 ms（10 samples）
+- save_id_2k（2k 篇全库唯一 ID，触发唯一性刷新）：p50 = 11.083 ms，
+  p95 = 12.574 ms，max = 12.574 ms（10 samples）
+- 均含写入与本次索引；硬门槛 <100ms。不设旧值回归比较（S0 首次记录 R1 口径）。
+- 注：R1 初版的全表 UPDATE 在 2k 篇带 ID 时把冷重建拖到 9.2s（O(n²)）；
+  现已改为按受影响 ID 增量刷新，冷重建 375.7ms。
+
+三、索引（E3，同一次 bench，2k 篇均带唯一 ID）
+- scan_2k = 19.604 ms（2000 docs）
+- index_2k_cold = 375.743 ms

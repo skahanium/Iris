@@ -72,3 +72,6 @@
 - `app.openSettings` 于 M2 薄壳落地（v0.4.0）；M0 未注册，S0 方案中的 stub 未进入实现。
 - M1a 分步：`editor.toggleSource` 归 S0，`block.freeze` UI 归 S2，`link.insert`/`block.copyLink` 归 S2；详见 [M1a 施工方案](m1a/README.md)。
 - `block.freeze` 已在 M1a 内核与命令层实现；块选择 UI 接线前由宿主面板过滤，避免无参执行。
+- `editor.toggleSource` 已在 S0 实现并出现在命令面板：内核返回 `{action:"toggleSource"}` 宿主意图，外壳切换装饰；切换不写盘、不触发保存。
+- `block_get` / `block_get_by_id` 是只读查询，不注册为命令（S0 §4.2）；索引不可用时返回 `INDEX_UNAVAILABLE`。
+- spec v0.14 §3.1 登记了 Enter/Backspace 的块分隔编辑规则；它是编辑器行为，不新增命令。S0 唯一新增的公共命令仍是 `editor.toggleSource`。

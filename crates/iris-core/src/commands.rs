@@ -185,6 +185,17 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "editor.toggleSource".into(),
+            title: "切换源码模式".into(),
+            description: "显示或隐藏块 ID 等源码标记（只改装饰，不改文档）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M1a".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "block.freeze".into(),
             title: "冻结块身份".into(),
             description: "为指定块写入全库唯一的冻结 ID".into(),
@@ -269,6 +280,8 @@ pub fn execute(
             let query = params.get("query").and_then(|v| v.as_str());
             Ok(serde_json::json!({ "action": "quickOpen", "query": query }))
         }
+        // 内核无 UI：返回宿主意图，由外壳切换装饰；不触碰文档与保存。
+        "editor.toggleSource" => Ok(serde_json::json!({ "action": "toggleSource" })),
         "block.freeze" => {
             let doc = str_param(&params, "doc")?;
             let address = str_param(&params, "address")?;
@@ -481,6 +494,58 @@ mod tests {
             id.bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn toggle_source_is_registered_public_and_returns_host_intent() {
+        let desc = registry()
+            .into_iter()
+            .find(|d| d.id == "editor.toggleSource")
+            .expect("editor.toggleSource 必须登记");
+        assert_eq!(desc.visibility, CommandVisibility::Public);
+        assert_eq!(desc.milestone, "M1a");
+        assert_eq!(desc.when, Some(WhenPredicate::HasDoc));
+
+        let mut session = Session::new();
+        // 无文档上下文：后端拒绝
+        assert_eq!(
+            execute(
+                &mut session,
+                "editor.toggleSource",
+                serde_json::Value::Null,
+                &Value::Null,
+            )
+            .unwrap_err()
+            .code(),
+            "UNAVAILABLE"
+        );
+
+        let root = std::env::temp_dir().join(format!(
+            "iris-toggle-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.md"), "# A\n").unwrap();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        let value = execute(
+            &mut session,
+            "editor.toggleSource",
+            serde_json::Value::Null,
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap();
+        assert_eq!(value["action"], "toggleSource");
         let _ = std::fs::remove_dir_all(&root);
     }
 

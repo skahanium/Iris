@@ -7,7 +7,7 @@
 
 | 步骤 | 方案 | 目标 | 依赖 | 规模 | 状态 |
 |---|---|---|---|---|---|
-| S0 | [s0-r1-identity.md](s0-r1-identity.md) | R1 收口：全部文本变化下的 ID 仲裁、无头事务语料、块查询 API、`editor.toggleSource` | M0 S0–S5 | S（1–2 天） | 进行中 |
+| S0 | [s0-r1-identity.md](s0-r1-identity.md) | R1 收口：全部文本变化下的 ID 仲裁、无头事务语料、块查询 API、`editor.toggleSource` | M0 S0–S5 | S（1–2 天） | 完成（2026-11-28） |
 | S1 | [s1-links-kernel.md](s1-links-kernel.md) | 标准链接/块引用/嵌入解析、resolver、links 表、悬空、`links.changed` | S0 | M（2–3 天） | 未开始 |
 | S2 | [s2-link-commands.md](s2-link-commands.md) | `link.insert`、`block.copyLink`、`block.freeze` UI、`[[` 补全、链接显示剥离路径 | S1 | M（2–3 天） | 未开始 |
 | S3 | [s3-backlinks.md](s3-backlinks.md) | 反链查询与面板、快照/悬空、`⌘⇧B`、点击跳转 | S2 | M（2 天） | 未开始 |
@@ -64,9 +64,12 @@ S0 未过，不进入 S1。S5 可以与 S3/S4 的设计准备并行，但必须�
 
 **M1a 进行中（2026-11-28）**。
 
-- S0：R1 初版已实现（块 ID 解析、索引 schema v2、freeze、CM6 徽记与 Enter/Backspace 仲裁），但“全部文本变化下的 ID 仲裁、块查询 API、源码模式”尚未收口。
-- S1–S6：未开始。
+- S0：**完成**。R1 全量仲裁成立（块级 Lezer 解析、transactionFilter、撤销/粘贴/跨行删除），`block_get` / `block_get_by_id` 就绪，`editor.toggleSource` 与源码模式落地；Setext ID 落点与 Enter/Backspace 块分隔已登记 spec v0.14 §2.3/§3.1。E1 证据见 [s0-r1-identity.md](s0-r1-identity.md) §7/§10，可复跑 `scripts/accept-s0.sh`。
+- S1：下一步；依赖 S0 的块身份与 effective ID 查询。
+- S2–S6：未开始。
 - `block.freeze` 仅在内核/命令层，块选择 UI 未接线（S2）；当前宿主面板主动过滤它。
+- 非文本块 trailer ID 在普通模式仍以原文显示，trailer 徽记随 S2 块 UI 接线。
+- 普通模式的 Markdown 语法标记显隐仍是 M0 现状；S0 只收口 ID 徽记/源码模式，屏 2 的语法显隐留后续编辑器打磨。
 - 文件清单是只读展示，不做附件预览或外部打开。
 - 设计稿是目标态，不是 M0 当前截图。
 

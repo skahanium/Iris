@@ -1,33 +1,92 @@
 import { describe, expect, it } from "vitest";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
-import { blockIdExtension, findTerminalId, reconcileAfterEdit } from "../blockIds";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
+import {
+  blockIdExtension,
+  findTerminalId,
+  isValidBlockId,
+  programmaticEdit,
+  reconcileAfterEdit,
+  sourceMode,
+} from "../blockIds";
 
-describe("blockIds", () => {
+import corpusRaw from "../../../tests/corpus/block-id-transactions.json?raw";
+
+type CorpusCase = {
+  name: string;
+  before: string;
+  after: string;
+  expected: string;
+  expected_ids: string[];
+};
+
+const corpus = JSON.parse(corpusRaw) as { version: number; cases: CorpusCase[] };
+
+describe("blockIds 纯函数", () => {
   it("识别行尾 ID，并拒绝无空格/非法字符", () => {
     expect(findTerminalId("alpha ^a1b2c")).toEqual({ id: "a1b2c", start: 6, end: 12 });
     expect(findTerminalId("alpha^a1b2c")).toBeNull();
     expect(findTerminalId("alpha ^ABCDE")).toBeNull();
     expect(findTerminalId("alpha ^a1b2")).toBeNull();
+    expect(findTerminalId("alpha ^a1b2c  ")).toEqual({ id: "a1b2c", start: 6, end: 12 });
   });
 
-  it("拆分时把 ID 留在前半段", () => {
-    const before = "alpha beta ^a1b2c";
-    const after = "alpha\n beta ^a1b2c";
-    expect(reconcileAfterEdit(before, after)).toBe("alpha ^a1b2c\nbeta");
+  it("ID 形态与 parser 同口径（5 位小写 base36）", () => {
+    expect(isValidBlockId("a1b2c")).toBe(true);
+    expect(isValidBlockId("00000")).toBe(true);
+    expect(isValidBlockId("ABCDE")).toBe(false);
+    expect(isValidBlockId("a1b2")).toBe(false);
+    expect(isValidBlockId("a1b2c3")).toBe(false);
   });
 
-  it("合并时保留前块 ID、删除后块 ID", () => {
-    const before = "alpha ^a1b2c\nbeta ^d4e5f";
-    const after = "alpha ^a1b2cbeta ^d4e5f";
-    expect(reconcileAfterEdit(before, after)).toBe("alpha beta ^a1b2c");
+  it("R1 无头事务语料全绿（与 Rust parser 共享）", () => {
+    expect(corpus.version).toBe(2);
+    expect(corpus.cases.length).toBeGreaterThanOrEqual(20);
+    for (const c of corpus.cases) {
+      expect(reconcileAfterEdit(c.before, c.after), c.name).toBe(c.expected);
+      for (const id of c.expected_ids) expect(isValidBlockId(id), c.name).toBe(true);
+    }
   });
 
   it("普通编辑不动文本", () => {
     expect(reconcileAfterEdit("alpha", "alpha beta")).toBe("alpha beta");
     expect(reconcileAfterEdit("alpha ^a1b2c", "alpha ^a1b2c")).toBe("alpha ^a1b2c");
   });
+
+  it("800 块文档的单次输入仲裁保持低耗时", () => {
+    const lines = Array.from(
+      { length: 800 },
+      (_, i) => `中文段落 with emoji 😀 and **bold** ^${i.toString(36).padStart(5, "0")}`,
+    );
+    const before = lines.join("\n\n");
+    const after = [lines[0] + "X", ...lines.slice(1)].join("\n\n");
+    const started = performance.now();
+    const result = reconcileAfterEdit(before, after);
+    const elapsed = performance.now() - started;
+    const id0 = (0).toString(36).padStart(5, "0");
+    expect(result.startsWith(`${lines[0].split(" ^")[0]} X ^${id0}\n\n`)).toBe(true);
+    expect(elapsed).toBeLessThan(100);
+  });
 });
+
+function makeView(doc: string, extra: Extension[] = []) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const view = new EditorView({
+    state: EditorState.create({
+      doc,
+      extensions: [
+        history(),
+        blockIdExtension(),
+        keymap.of([...defaultKeymap, ...historyKeymap]),
+        ...extra,
+      ],
+    }),
+    parent: host,
+  });
+  return { view, host };
+}
 
 function key(view: EditorView, name: string): void {
   view.contentDOM.dispatchEvent(
@@ -35,39 +94,169 @@ function key(view: EditorView, name: string): void {
   );
 }
 
+function destroy(view: EditorView, host: HTMLElement): void {
+  view.destroy();
+  host.remove();
+}
+
 describe("blockIds in CM6", () => {
-  it("Enter 在 ID 前拆分时把 ID 留在前半段", () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const view = new EditorView({
-      state: EditorState.create({
-        doc: "alpha beta ^a1b2c",
-        extensions: [blockIdExtension()],
-      }),
-      parent: host,
-    });
+  it("普通模式渲染徽记，光标不能进入 ID", () => {
+    const { view, host } = makeView("alpha beta ^a1b2c");
     expect(view.dom.querySelector(".cm-block-id")?.textContent).toBe("^a1b2c");
-    view.dispatch({ selection: { anchor: 10 } });
-    key(view, "Enter");
-    expect(view.state.doc.toString()).toBe("alpha beta ^a1b2c\n");
-    view.destroy();
-    host.remove();
+    const line = view.state.doc.line(1);
+    const found = findTerminalId(line.text)!;
+    const idFrom = line.from + found.start;
+    view.dispatch({ selection: { anchor: idFrom - 1 } });
+    // 右移不能把光标停在 ID 内部（atomicRanges）
+    key(view, "ArrowRight");
+    key(view, "ArrowRight");
+    const head = view.state.selection.main.head;
+    expect(head >= idFrom && head < idFrom + 6).toBe(false);
+    destroy(view, host);
   });
 
-  it("Backspace 合并时保留前块 ID", () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const view = new EditorView({
-      state: EditorState.create({
-        doc: "alpha ^a1b2c\nbeta ^d4e5f",
-        extensions: [blockIdExtension()],
-      }),
-      parent: host,
-    });
-    view.dispatch({ selection: { anchor: 13 } });
+  it("列表项与引用段的行尾 ID 也显示徽记", () => {
+    const { view, host } = makeView("- 列表项 ^a1b2c\n\n> 引用段 ^d4e5f");
+    const badges = [...view.dom.querySelectorAll(".cm-block-id")].map((n) => n.textContent);
+    expect(badges).toEqual(["^a1b2c", "^d4e5f"]);
+    destroy(view, host);
+  });
+
+  it("setext 标题的徽记落在标题行而不是下划线行", () => {
+    const { view, host } = makeView("标题 ^abc12\n=====\n\n正文");
+    const badges = [...view.dom.querySelectorAll(".cm-block-id")].map((n) => n.textContent);
+    expect(badges).toEqual(["^abc12"]);
+    destroy(view, host);
+  });
+
+  it("脚注定义内的行尾 token 不是块 ID（非文本块用 trailer）", () => {
+    const { view, host } = makeView("正文[^1]\n\n[^1]: 注 ^f00t1");
+    expect(view.dom.querySelector(".cm-block-id")).toBeNull();
+    destroy(view, host);
+  });
+
+  it("Enter 在 ID 前拆分时把 ID 留在前半段", () => {
+    const { view, host } = makeView("alpha beta ^a1b2c");
+    view.dispatch({ selection: { anchor: 5 } });
+    key(view, "Enter");
+    expect(view.state.doc.toString()).toBe("alpha ^a1b2c\n\nbeta");
+    expect(view.state.selection.main.head).toBe("alpha ^a1b2c\n\n".length);
+    destroy(view, host);
+  });
+
+  it("Backspace 合并块时保留前块 ID", () => {
+    const { view, host } = makeView("alpha ^a1b2c\n\nbeta ^d4e5f");
+    view.dispatch({ selection: { anchor: view.state.doc.line(3).from } });
     key(view, "Backspace");
     expect(view.state.doc.toString()).toBe("alpha beta ^a1b2c");
-    view.destroy();
-    host.remove();
+    expect(view.state.selection.main.head).toBe("alpha ".length);
+    destroy(view, host);
+  });
+
+  it("在 ID 后输入时 ID 移回行尾，光标停在正文末尾", () => {
+    const { view, host } = makeView("alpha ^a1b2c");
+    const line = view.state.doc.line(1);
+    view.dispatch({
+      changes: { from: line.to, insert: "X" },
+      selection: { anchor: line.to + 1 },
+      userEvent: "input.type",
+    });
+    expect(view.state.doc.toString()).toBe("alpha X ^a1b2c");
+    expect(view.state.selection.main.head).toBe("alpha X".length);
+    destroy(view, host);
+  });
+
+  it("粘贴含换行的文本：ID 留在第一段，后段无 ID", () => {
+    const { view, host } = makeView("alpha ^a1b2c");
+    const line = view.state.doc.line(1);
+    view.dispatch({
+      changes: { from: line.to, insert: "X\nY" },
+      selection: { anchor: line.to + 3 },
+      userEvent: "input.paste",
+    });
+    expect(view.state.doc.toString()).toBe("alpha X\nY ^a1b2c");
+    destroy(view, host);
+  });
+
+  it("删除换行（跨行选择）保留前块 ID、删除后块 ID", () => {
+    const { view, host } = makeView("alpha ^a1b2c\nbeta ^d4e5f\nomega");
+    const second = view.state.doc.line(2);
+    // 从第一行 ID 前删到第二行正文末尾：模拟选中「 ^a1b2c\nbeta」删除，
+    // 第二个块的 ID 仍在行尾，合并后应保留它。
+    view.dispatch({
+      changes: { from: 5, to: second.from + "beta".length },
+      selection: { anchor: 5 },
+      userEvent: "delete.selection",
+    });
+    expect(view.state.doc.toString()).toBe("alpha ^d4e5f\nomega");
+    destroy(view, host);
+  });
+
+  it("多行替换：保留仍存活的 ID，删除被整体替换块的 ID", () => {
+    const { view, host } = makeView("alpha ^a1b2c\n\nbeta ^d4e5f");
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: "gamma ^d4e5f" },
+      userEvent: "input.paste",
+    });
+    expect(view.state.doc.toString()).toBe("gamma ^d4e5f");
+    destroy(view, host);
+  });
+
+  it("撤销与重做保留仲裁后的 ID 语义", () => {
+    const { view, host } = makeView("alpha beta ^a1b2c");
+    view.dispatch({ selection: { anchor: 5 } });
+    key(view, "Enter");
+    const split = view.state.doc.toString();
+    expect(split).toBe("alpha ^a1b2c\n\nbeta");
+    undo(view);
+    expect(view.state.doc.toString()).toBe("alpha beta ^a1b2c");
+    redo(view);
+    expect(view.state.doc.toString()).toBe(split);
+    destroy(view, host);
+  });
+
+  it("在 ID 后输入与粘贴的撤销/重做保留仲裁结果", () => {
+    const { view, host } = makeView("alpha ^a1b2c");
+    view.dispatch({
+      changes: { from: view.state.doc.length, insert: "X" },
+      userEvent: "input.type",
+    });
+    expect(view.state.doc.toString()).toBe("alpha X ^a1b2c");
+    undo(view);
+    expect(view.state.doc.toString()).toBe("alpha ^a1b2c");
+    redo(view);
+    expect(view.state.doc.toString()).toBe("alpha X ^a1b2c");
+
+    view.dispatch({
+      changes: { from: view.state.doc.length, insert: "\nY" },
+      userEvent: "input.paste",
+    });
+    expect(view.state.doc.toString()).toBe("alpha X\nY ^a1b2c");
+    undo(view);
+    expect(view.state.doc.toString()).toBe("alpha X ^a1b2c");
+    destroy(view, host);
+  });
+
+  it("程序化换文不触发仲裁", () => {
+    const { view, host } = makeView("alpha ^a1b2c");
+    const whole = view.state.doc.length;
+    view.dispatch({
+      changes: { from: 0, to: whole, insert: "alpha ^a1b2cX" },
+      annotations: [programmaticEdit.of(true)],
+    });
+    expect(view.state.doc.toString()).toBe("alpha ^a1b2cX");
+    destroy(view, host);
+  });
+
+  it("源码模式显示原文，不改变文档", () => {
+    const comp = new Compartment();
+    const { view, host } = makeView("alpha ^a1b2c", [comp.of(sourceMode.of(false))]);
+    expect(view.dom.querySelector(".cm-block-id")).toBeTruthy();
+    expect(view.dom.querySelector(".cm-block-id-source")).toBeNull();
+    view.dispatch({ effects: comp.reconfigure(sourceMode.of(true)) });
+    expect(view.dom.querySelector(".cm-block-id")).toBeNull();
+    expect(view.dom.querySelector(".cm-block-id-source")?.textContent).toBe("^a1b2c");
+    expect(view.state.doc.toString()).toBe("alpha ^a1b2c");
+    destroy(view, host);
   });
 });

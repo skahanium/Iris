@@ -103,6 +103,49 @@ describe("DocEditor", () => {
     });
   });
 
+  it("源码模式切换只改装饰：显示原文且不触发 onChange", async () => {
+    const onChange = vi.fn();
+    let view: EditorView | null = null;
+    const onReady = (v: EditorView) => {
+      view = v;
+    };
+    const { rerender } = render(
+      <DocEditor text="alpha ^a1b2c" onChange={onChange} onReady={onReady} />,
+    );
+    await waitFor(() => expect(view).not.toBeNull());
+    expect(document.querySelector(".cm-block-id")).toBeTruthy();
+
+    rerender(
+      <DocEditor text="alpha ^a1b2c" onChange={onChange} onReady={onReady} sourceMode />,
+    );
+    await waitFor(() => expect(document.querySelector(".cm-block-id")).toBeNull());
+    expect(document.querySelector(".cm-block-id-source")?.textContent).toBe("^a1b2c");
+    expect(view!.state.doc.toString()).toBe("alpha ^a1b2c");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("在行尾 ID 后输入：onChange 收到仲裁后的文本", async () => {
+    const onChange = vi.fn();
+    let view: EditorView | null = null;
+    render(
+      <DocEditor
+        text="alpha ^a1b2c"
+        onChange={onChange}
+        onReady={(v) => {
+          view = v;
+        }}
+      />,
+    );
+    await waitFor(() => expect(view).not.toBeNull());
+    act(() => {
+      view!.dispatch({
+        changes: { from: view!.state.doc.length, insert: "X" },
+        userEvent: "input.type",
+      });
+    });
+    expect(onChange).toHaveBeenCalledWith("alpha X ^a1b2c", false);
+  });
+
   it("只读切换生效", () => {
     const { rerender } = render(
       <DocEditor text="内容" onChange={vi.fn()} readOnly={false} />,

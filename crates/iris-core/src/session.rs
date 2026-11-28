@@ -10,9 +10,9 @@ use serde::Serialize;
 
 use crate::error::CoreError;
 use crate::event::{EventSink, KernelEvent, SelfWriteLog, null_sink};
-use crate::index::{IndexStatus, Indexer};
+use crate::index::{BlockRecord, IndexStatus, Indexer};
 use crate::model::Actor;
-use crate::parser::{Block, BlockKind, parse_doc};
+use crate::parser::{Block, BlockKind, is_valid_block_id, parse_doc};
 use crate::vault::{DocMeta, VaultInfo, VaultSession};
 use crate::watcher::WatcherHandle;
 use crate::write::WriteResult;
@@ -370,6 +370,29 @@ impl Session {
         idx.doc_list()
     }
 
+    /// 只读块查询：只查索引，不回退磁盘。索引不可用时明确 INDEX_UNAVAILABLE。
+    pub fn block_get(&self, rel_path: &str, address: &str) -> Result<BlockRecord, CoreError> {
+        let (heading, ordinal) = parse_block_address(address)?;
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.block_get(rel_path, heading, ordinal)
+    }
+
+    /// 只读块查询：按 effective ID；非法 ID 形态直接 INVALID_PARAMS。
+    pub fn block_get_by_id(&self, id: &str) -> Result<BlockRecord, CoreError> {
+        let id = id.strip_prefix('^').unwrap_or(id);
+        if !is_valid_block_id(id) {
+            return Err(CoreError::InvalidParams);
+        }
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.block_get_by_id(id)
+    }
+
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {
         if self.index.is_none() {
             self.vault()?;
@@ -416,9 +439,18 @@ fn id_insertion(block: &Block, id: &str) -> Result<(usize, String), CoreError> {
         BlockKind::Heading | BlockKind::Paragraph | BlockKind::QuoteParagraph | BlockKind::ListItem
     );
     if text_kind {
-        Ok((block.end_byte, format!(" ^{id}")))
+        // Setext 标题的 ID 落在下划线之前的内容末行，否则会把下划线改成正文。
+        let at = if block.kind == BlockKind::Heading {
+            crate::parser::setext_content_end(&block.text)
+                .map_or(block.end_byte, |end| block.start_byte + end)
+        } else {
+            block.end_byte
+        };
+        Ok((at, format!(" ^{id}")))
     } else {
-        Ok((block.end_byte, format!("\n^{id}")))
+        // 前后都留空行：公式/HTML/脚注块会把紧邻行吞进自身，只有独立段落
+        // 才能被 parser 识别为前一块的 trailer（spec §2.3）。
+        Ok((block.end_byte, format!("\n\n^{id}\n")))
     }
 }
 
@@ -461,6 +493,7 @@ mod tests {
     use super::Session;
     use crate::event::{KernelEvent, SelfWriteLog};
     use crate::model::Actor;
+    use crate::parser::BlockKind;
     use std::fs;
     use std::sync::{Arc, Mutex};
 
@@ -533,9 +566,106 @@ mod tests {
         session.open_vault(root.to_str().unwrap()).unwrap();
         let result = session.freeze_block("a.md", "#0/¶1").unwrap();
         let text = fs::read_to_string(root.join("a.md")).unwrap();
-        assert!(text.contains(&format!("\n^{}\n", result.block_id)));
+        assert!(
+            text.contains(&format!("\n\n^{}\n", result.block_id)),
+            "非文本块 trailer 必须与块隔空行：{text:?}"
+        );
         let parsed = crate::parser::parse_doc(&text);
         assert_eq!(parsed.blocks.len(), 1, "trailer 不应成为正文块");
+        assert_eq!(
+            parsed.blocks[0].block_id.as_ref().unwrap().id,
+            result.block_id
+        );
+
+        // 幂等：再冻结不追加第二个 trailer，也不改文件。
+        let again = session.freeze_block("a.md", "#0/¶1").unwrap();
+        assert_eq!(again.block_id, result.block_id);
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), text);
+        assert_eq!(text.matches('^').count(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_allocates_globally_unique_ids() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "# A\n\n段一\n").unwrap();
+        fs::write(root.join("b.md"), "# B\n\n段二\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let a = session.freeze_block("a.md", "#1/¶2").unwrap();
+        let b = session.freeze_block("b.md", "#1/¶2").unwrap();
+        assert_ne!(a.block_id, b.block_id, "冻结必须全库唯一");
+        assert_eq!(session.block_get_by_id(&a.block_id).unwrap().doc, "a.md");
+        assert_eq!(session.block_get_by_id(&b.block_id).unwrap().doc, "b.md");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn block_queries_read_index_and_validate_addressing() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "# A\n\n段落 ^abc12\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+
+        let by_addr = session.block_get("a.md", "#1/¶2").unwrap();
+        let by_id = session.block_get_by_id("abc12").unwrap();
+        assert_eq!(by_addr, by_id);
+        assert_eq!(by_id.address, "#1/¶2");
+        assert_eq!(by_id.doc, "a.md");
+        // 允许带 `^` 的前缀，存储形态仍是 5 位
+        assert_eq!(session.block_get_by_id("^abc12").unwrap(), by_addr);
+
+        assert_eq!(
+            session.block_get("a.md", "1/¶2").unwrap_err().code(),
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            session.block_get("a.md", "#1/0").unwrap_err().code(),
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            session.block_get_by_id("ABCDE").unwrap_err().code(),
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            session.block_get_by_id("zzzzz").unwrap_err().code(),
+            "NOT_FOUND"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn block_queries_fail_loudly_when_index_unavailable() {
+        let root = std::env::temp_dir().join(format!("iris-noindex-{}", unique_suffix()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "# A\n\n段落 ^abc12\n").unwrap();
+        // `.iris` 是普通文件：索引无法建立，vault 仍以降级态打开
+        fs::write(root.join(".iris"), b"not a directory").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        assert!(!session.has_index());
+        assert_eq!(
+            session.block_get("a.md", "#1/¶2").unwrap_err().code(),
+            "INDEX_UNAVAILABLE"
+        );
+        assert_eq!(
+            session.block_get_by_id("abc12").unwrap_err().code(),
+            "INDEX_UNAVAILABLE"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_setext_heading_inserts_before_underline() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "标题\n=====\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let result = session.freeze_block("a.md", "#1/¶1").unwrap();
+        let text = fs::read_to_string(root.join("a.md")).unwrap();
+        assert_eq!(text, format!("标题 ^{}\n=====\n", result.block_id));
+        let parsed = crate::parser::parse_doc(&text);
+        assert_eq!(parsed.blocks[0].kind, BlockKind::Heading);
         assert_eq!(
             parsed.blocks[0].block_id.as_ref().unwrap().id,
             result.block_id

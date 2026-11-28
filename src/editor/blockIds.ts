@@ -1,19 +1,42 @@
-// R1：块身份的行尾徽记与拆分/合并仲裁。
+// R1：块身份的徽记与全量文本变化仲裁。
 //
-// 文件是真相：ID 是正文里的 `^xxxxx`；这里只负责显示与把 Enter/Backspace
-// 造成的文本变化整理回「前块保留 ID」的形态，不写入第二份状态。
+// 文件是真相：ID 是块末尾的 `^xxxxx`。这里只负责显示与把任意一次事务的文本
+// 变化整理回 spec §2.3 的规则，不写入第二份状态，也不全量替换文档。
+//
+// 关键语义：块 = Markdown 块（段落/标题/列表项段/引用段），不是行。
+// - 段落内的单个换行是软换行，仍属同一块，ID 必须留在块末（最后一行）；
+// - 空行才分隔块；Enter 在普通段落里写入块分隔，Backspace 在块首删除分隔；
+// - 拆分：ID 留给第一段；合并：保留前块 ID，删除后块 ID；
+// - 粘贴带入的 ID 保留；与文档其它块重复时删除后出现的那个；
+// - 纯删除：ID 随文本消失，不自动补写。
+//
+// 块边界使用与编辑器同一套 Markdown 解析器（Lezer），避免行级启发式与
+// Rust parser 的块语义漂移（AGENTS 规则 6 / architecture R2）。
 
 import {
+  Annotation,
+  ChangeSet,
+  EditorSelection,
   EditorState,
+  Facet,
   Prec,
   RangeSetBuilder,
+  StateEffect,
   StateField,
+  Transaction,
   type Extension,
 } from "@codemirror/state";
+import { isolateHistory } from "@codemirror/commands";
+import { markdownLanguage } from "@codemirror/lang-markdown";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
 
-const ID_RE = /[ \t](\^[a-z0-9]{5})[ \t]*$/;
-const ALL_ID_RE = /\^[a-z0-9]{5}/g;
+const ID_BODY = "[a-z0-9]{5}";
+/** 行尾 ID：一个 ASCII 空格/制表符 + `^` + 5 位 base36，后接可选行尾空白。 */
+const ID_RE = new RegExp(`[ \\t](\\^${ID_BODY})[ \\t]*$`);
+const BLOCK_NODE_RE = /^ATXHeading[1-6]$/;
+const TEXT_BLOCK_RE = /^(ATXHeading[1-6]|SetextHeading[12])$/;
+/** Lezer 默认语法不含脚注扩展；按 comrak 口径排除脚注定义段。 */
+const FOOTNOTE_DEF_RE = /^ {0,3}\[\^[^\]]+\]:/;
 
 export type TerminalId = {
   id: string;
@@ -31,52 +54,623 @@ export function findTerminalId(line: string): TerminalId | null {
   return { id: m[1].slice(1), start, end: start + 6 };
 }
 
-function stripAllIds(line: string): string {
-  return line.replace(ALL_ID_RE, "");
+/** 供测试与调试：判断一个字符串是否是合法 ID 形态。 */
+export function isValidBlockId(id: string): boolean {
+  return new RegExp(`^${ID_BODY}$`).test(id);
 }
 
-function withId(line: string, id: string): string {
-  const body = stripAllIds(line).trim();
-  return body ? `${body} ^${id}` : `^${id}`;
+/** 行内是否含指定 ID token（`^id` 前必须是行首或空白）。 */
+function hasIdToken(line: string, id: string): boolean {
+  const token = `^${id}`;
+  let from = 0;
+  while (from <= line.length - token.length) {
+    const at = line.indexOf(token, from);
+    if (at < 0) return false;
+    if (at === 0 || line[at - 1] === " " || line[at - 1] === "\t") return true;
+    from = at + 1;
+  }
+  return false;
 }
+
+/** 删除行内第一个指定 ID token；行尾 token 连同前置空白一起删除。 */
+function removeIdToken(line: string, id: string): string {
+  const token = `^${id}`;
+  let from = 0;
+  while (from <= line.length - token.length) {
+    const at = line.indexOf(token, from);
+    if (at < 0) return line;
+    if (at > 0 && line[at - 1] !== " " && line[at - 1] !== "\t") {
+      from = at + 1;
+      continue;
+    }
+    const end = at + token.length;
+    if (/^[ \t]*$/.test(line.slice(end))) {
+      let cut = at;
+      if (cut > 0) cut -= 1; // token 前必有空白
+      return (line.slice(0, cut) + line.slice(end)).replace(/[ \t]+$/, "");
+    }
+    // 非行尾：保留分词空格；两侧都是空白时折叠一个。
+    const before = line.slice(0, at);
+    let after = line.slice(end);
+    if (/[ \t]$/.test(before) && /^[ \t]/.test(after)) after = after.slice(1);
+    return before + after;
+  }
+  return line;
+}
+
+function removeAllIdTokens(line: string, id: string): string {
+  let next = removeIdToken(line, id);
+  while (next !== line) {
+    line = next;
+    next = removeIdToken(line, id);
+  }
+  return line;
+}
+
+/** 删除行尾 ID（含前置分隔空白）。 */
+function removeTerminalId(line: string): string {
+  const found = findTerminalId(line);
+  if (!found) return line;
+  let cut = found.start;
+  if (cut > 0) cut -= 1;
+  return (line.slice(0, cut) + line.slice(found.end)).replace(/[ \t]+$/, "");
+}
+
+/** 把 ID 放回行尾；空行保留为一个带前导空格的行，避免拆分时丢 ID。 */
+function withTerminalId(line: string, id: string): string {
+  const body = removeTerminalId(line).replace(/[ \t]+$/, "");
+  if (!body.trim()) return ` ^${id}`;
+  return `${body} ^${id}`;
+}
+
+type TextBlock = {
+  /** 0 基行号，含 */
+  startLine: number;
+  /** 0 基行号，含；块范围最后一行（setext 标题为下划线行） */
+  endLine: number;
+  /** 行内 ID 所在行（setext 标题为下划线前的最后一行） */
+  idLine: number;
+  /** idLine 上的有效行尾 ID */
+  id: string | null;
+};
+
+function lineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function lineIndexAt(starts: number[], pos: number): number {
+  let lo = 0;
+  let hi = starts.length - 1;
+  const target = Math.max(0, pos);
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= target) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** 非文本容器：其内部段落使用 trailer ID，不参与行内 ID 徽记。 */
+const NON_TEXT_ANCESTORS = new Set([
+  "FootnoteDefinition",
+  "Table",
+  "TableRow",
+  "TableCell",
+  "FencedCode",
+  "CodeBlock",
+  "HTMLBlock",
+]);
+
+/** 文本块 = 段落 / ATX 标题 / Setext 标题；块末行上的行尾 ID 才是有效 ID。 */
+function textBlocks(text: string): TextBlock[] {
+  const lines = text.split("\n");
+  const starts = lineStarts(text);
+  const tree = markdownLanguage.parser.parse(text);
+  const blocks: TextBlock[] = [];
+  const stack: string[] = [];
+  tree.iterate({
+    enter: (node) => {
+      const insideNonText = stack.some((name) => NON_TEXT_ANCESTORS.has(name));
+      stack.push(node.name);
+      if (insideNonText) return;
+      if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) return;
+      const startLine = lineIndexAt(starts, node.from);
+      if (node.name === "Paragraph" && FOOTNOTE_DEF_RE.test(lines[startLine] ?? "")) return;
+      const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
+      const endLine = lineIndexAt(starts, endPos);
+      let idLine = endLine;
+      if (node.name.startsWith("SetextHeading")) {
+        // Lezer 的节点包含下划线行；ID 落在下划线前的内容末行。
+        while (idLine > startLine && /^\s*[=-]+\s*$/.test(lines[idLine] ?? "")) idLine -= 1;
+      }
+      const found = findTerminalId(lines[idLine] ?? "");
+      blocks.push({ startLine, endLine, idLine, id: found?.id ?? null });
+    },
+    leave: () => {
+      stack.pop();
+    },
+  });
+  blocks.sort((a, b) => a.startLine - b.startLine || a.endLine - b.endLine);
+  return blocks;
+}
+
+type Hunk = {
+  bStart: number;
+  bEnd: number;
+  aStart: number;
+  aEnd: number;
+};
+
+type LineDiff = {
+  /** 内容相同且位置对齐的行：旧行号 → 新行号 */
+  oldToNew: Map<number, number>;
+  hunks: Hunk[];
+};
 
 /**
- * 一次文本变化后的 ID 仲裁：
- * - 一行拆成两行：原 ID 留在前半段；
- * - 两行合并成一行：保留前块 ID，后块 ID 删除。
- * 只处理单行拆分/合并；其他编辑不动。
+ * 行级 LCS。只在中段做；超过上限时退化为「按索引配对」，
+ * 保证大段选择替换不会因 O(n·m) 拖慢输入。
  */
-export function reconcileAfterEdit(before: string, after: string): string {
-  if (before === after) return after;
-  const b = before.split("\n");
-  const a = after.split("\n");
+function lcsPairs(
+  b: string[],
+  b0: number,
+  b1: number,
+  a: string[],
+  a0: number,
+  a1: number,
+): Array<[number, number]> {
+  const n = b1 - b0;
+  const m = a1 - a0;
+  if (n === 0 || m === 0) return [];
+  if (n * m > 250_000) return [];
+  const width = m + 1;
+  const dp = new Int32Array((n + 1) * width);
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      dp[i * width + j] =
+        b[b0 + i] === a[a0 + j]
+          ? dp[(i + 1) * width + j + 1] + 1
+          : Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1]);
+    }
+  }
+  const pairs: Array<[number, number]> = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (b[b0 + i] === a[a0 + j]) {
+      pairs.push([b0 + i, a0 + j]);
+      i += 1;
+      j += 1;
+    } else if (dp[i * width + j + 1] >= dp[(i + 1) * width + j]) {
+      // 平手时优先跳过「新」行，让重复的空行匹配尽量靠前的旧行，
+      // 避免跨块配对把两个旧块的编辑吞进同一个 hunk。
+      j += 1;
+    } else {
+      i += 1;
+    }
+  }
+  return pairs;
+}
+
+function diffLines(b: string[], a: string[]): LineDiff {
+  const oldToNew = new Map<number, number>();
   let prefix = 0;
-  while (prefix < b.length && prefix < a.length && b[prefix] === a[prefix]) prefix += 1;
+  while (prefix < b.length && prefix < a.length && b[prefix] === a[prefix]) {
+    oldToNew.set(prefix, prefix);
+    prefix += 1;
+  }
   let suffix = 0;
   while (
     suffix < b.length - prefix &&
     suffix < a.length - prefix &&
     b[b.length - 1 - suffix] === a[a.length - 1 - suffix]
   ) {
+    oldToNew.set(b.length - 1 - suffix, a.length - 1 - suffix);
     suffix += 1;
   }
-  const bm = b.slice(prefix, b.length - suffix);
-  const am = a.slice(prefix, a.length - suffix);
-  if (bm.length === 1 && am.length === 2) {
-    const firstId = findTerminalId(bm[0]);
-    if (!firstId) return after;
-    am[0] = withId(am[0], firstId.id);
-    am[1] = stripAllIds(am[1]).trim();
-    return [...a.slice(0, prefix), ...am, ...a.slice(a.length - suffix)].join("\n");
+  const bEnd = b.length - suffix;
+  const aEnd = a.length - suffix;
+  const pairs = lcsPairs(b, prefix, bEnd, a, prefix, aEnd);
+  for (const [oldLine, newLine] of pairs) oldToNew.set(oldLine, newLine);
+
+  const hunks: Hunk[] = [];
+  let bi = prefix;
+  let ai = prefix;
+  for (const [mb, ma] of pairs) {
+    if (mb > bi || ma > ai) hunks.push({ bStart: bi, bEnd: mb, aStart: ai, aEnd: ma });
+    bi = mb + 1;
+    ai = ma + 1;
   }
-  if (bm.length === 2 && am.length === 1) {
-    const firstId = findTerminalId(bm[0]);
-    if (!firstId) return after;
-    am[0] = withId(am[0], firstId.id);
-    return [...a.slice(0, prefix), ...am, ...a.slice(a.length - suffix)].join("\n");
-  }
-  return after;
+  if (bi < bEnd || ai < aEnd) hunks.push({ bStart: bi, bEnd, aStart: ai, aEnd });
+  return { oldToNew, hunks };
 }
+
+function inMergeableContext(names: string[]): boolean {
+  return names.some(
+    (name) =>
+      name === "FencedCode" ||
+      name === "CodeBlock" ||
+      name === "Table" ||
+      name === "HTMLBlock" ||
+      name === "ListItem" ||
+      name === "Blockquote",
+  );
+}
+
+type SyntaxChainNode = { name: string; parent: SyntaxChainNode | null };
+
+function syntaxNames(state: EditorState, pos: number, side: -1 | 1 = -1): string[] {
+  const tree = markdownLanguage.parser.parse(state.doc.toString());
+  const names: string[] = [];
+  let node = tree.resolveInner(pos, side) as unknown as SyntaxChainNode | null;
+  while (node) {
+    names.push(node.name);
+    node = node.parent;
+  }
+  return names;
+}
+
+/** 受控 Enter：普通段落/标题写入块分隔（空行），列表/引用/代码交给默认命令。 */
+function insertBlockBreak(view: EditorView): boolean {
+  const { state } = view;
+  if (view.composing) return false;
+  if (state.facet(EditorState.readOnly)) return false;
+  const sel = state.selection.main;
+  if (!sel.empty) return false;
+  const line = state.doc.lineAt(sel.head);
+  // 行首光标用行内第一个字符做上下文，避免 resolveInner(-1) 落到上一行/文档根。
+  const atLineStart = sel.head === line.from && line.length > 0;
+  const names = syntaxNames(state, atLineStart ? line.from + 1 : sel.head, atLineStart ? 1 : -1);
+  if (inMergeableContext(names)) return false;
+  const inParagraph = names.includes("Paragraph");
+  const inHeading = names.some((name) => BLOCK_NODE_RE.test(name));
+  if (!inParagraph && !inHeading) return false;
+
+  let from = sel.head;
+  while (from > line.from && /[ \t]/.test(state.doc.sliceString(from - 1, from))) from -= 1;
+  // 拆分点两侧的空白归块间分隔，避免第二块以空格开头。
+  let to = sel.head;
+  while (to < line.to && /[ \t]/.test(state.doc.sliceString(to, to + 1))) to += 1;
+  const insert = "\n\n";
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: from + insert.length },
+    userEvent: "input",
+    scrollIntoView: true,
+  });
+  return true;
+}
+
+/** 受控 Backspace：块首删除块分隔（空行），保留前块 ID；其余交给默认命令。 */
+function mergeBlockBackward(view: EditorView): boolean {
+  const { state } = view;
+  if (view.composing) return false;
+  if (state.facet(EditorState.readOnly)) return false;
+  const sel = state.selection.main;
+  if (!sel.empty) return false;
+  const line = state.doc.lineAt(sel.head);
+  if (sel.head !== line.from || line.number <= 1) return false;
+
+  const names =
+    line.length > 0
+      ? syntaxNames(state, line.from + 1, 1)
+      : syntaxNames(state, line.from, 1);
+  if (inMergeableContext(names) || !names.includes("Paragraph")) return false;
+
+  let prevNumber = line.number - 1;
+  while (prevNumber >= 1 && state.doc.line(prevNumber).text.trim() === "") prevNumber -= 1;
+  if (prevNumber < 1) return false;
+  if (prevNumber === line.number - 1) return false; // 软换行，默认命令合并行
+  const prev = state.doc.line(prevNumber);
+  const prevNames = syntaxNames(state, prev.to);
+  if (inMergeableContext(prevNames) || !prevNames.includes("Paragraph")) return false;
+
+  const prevId = findTerminalId(prev.text);
+  const caretHint = prevId ? prev.text.slice(0, prevId.start) : prev.text;
+  view.dispatch({
+    changes: { from: prev.to, to: line.from, insert: "" },
+    selection: { anchor: prev.to },
+    annotations: caretAfterText.of(caretHint),
+    userEvent: "delete.backward",
+    scrollIntoView: true,
+  });
+  return true;
+}
+
+function affectedBlocks(blocks: TextBlock[], hunks: Hunk[]): TextBlock[] {
+  return blocks.filter((block) =>
+    hunks.some((hunk) => {
+      const start = Math.max(0, hunk.bStart - 1);
+      const end = hunk.bEnd;
+      return block.startLine <= end && block.endLine >= start;
+    }),
+  );
+}
+
+function successorLine(block: TextBlock, diff: LineDiff): number | null {
+  const direct = diff.oldToNew.get(block.startLine);
+  if (direct !== undefined) return direct;
+  const atStart = diff.hunks.find(
+    (hunk) => block.startLine >= hunk.bStart && block.startLine < hunk.bEnd,
+  );
+  if (atStart && atStart.aStart < atStart.aEnd) return atStart.aStart;
+  for (let line = block.startLine + 1; line <= block.endLine; line += 1) {
+    const mapped = diff.oldToNew.get(line);
+    if (mapped !== undefined) return mapped;
+  }
+  const overlapping = diff.hunks.find(
+    (hunk) => hunk.bStart <= block.endLine && hunk.bEnd > block.startLine,
+  );
+  return overlapping && overlapping.aStart < overlapping.aEnd ? overlapping.aStart : null;
+}
+
+function derivedRegionEnd(block: TextBlock, diff: LineDiff): number {
+  let end = block.endLine;
+  for (let line = block.startLine; line <= block.endLine; line += 1) {
+    const mapped = diff.oldToNew.get(line);
+    if (mapped !== undefined) end = Math.max(end, mapped);
+  }
+  for (const hunk of diff.hunks) {
+    if (hunk.bStart <= block.endLine && hunk.bEnd > block.startLine && hunk.aEnd > hunk.aStart) {
+      end = Math.max(end, hunk.aEnd - 1);
+    }
+  }
+  return end;
+}
+
+function blockTouchesHunks(block: TextBlock, hunks: Hunk[]): boolean {
+  return hunks.some(
+    (hunk) =>
+      hunk.aEnd > hunk.aStart && hunk.aStart <= block.endLine && hunk.aEnd > block.startLine,
+  );
+}
+
+/**
+ * 一次文本变化后的 ID 仲裁（纯函数）。
+ *
+ * 返回修正后的 `after`；只移动/删除 ID token，不重写无 ID 的行。
+ */
+export function reconcileAfterEdit(before: string, after: string): string {
+  if (before === after) return after;
+  const b = before.split("\n");
+  const a = after.split("\n");
+  const oldBlocks = textBlocks(before);
+  const oldHasIds = oldBlocks.some((block) => block.id !== null);
+  // 旧文档没有 ID 时仍要去重「粘贴进来的」重复 ID；但完全没有 ID 时直接返回。
+  if (!oldHasIds && !a.some((line) => findTerminalId(line) !== null)) return after;
+  const diff = diffLines(b, a);
+  if (diff.hunks.length === 0) return after;
+  const newBlocks = textBlocks(after);
+  const affected = affectedBlocks(oldBlocks, diff.hunks);
+
+  const out = a.slice();
+  const touched = new Set<TextBlock>();
+  const assignments = new Map<TextBlock, Array<{ id: string; oldStart: number }>>();
+
+  for (const block of affected) {
+    const id = block.id;
+    if (!id) continue;
+    const successorAt = successorLine(block, diff);
+    if (successorAt === null) continue;
+    const regionEnd = derivedRegionEnd(block, diff);
+    if (regionEnd < successorAt) continue;
+    const tokenSurvived = a
+      .slice(successorAt, regionEnd + 1)
+      .some((line) => hasIdToken(line, id));
+    if (!tokenSurvived) continue;
+    const successor = newBlocks.find(
+      (candidate) => candidate.endLine >= successorAt && candidate.startLine <= regionEnd,
+    );
+    if (!successor) continue;
+
+    const list = assignments.get(successor) ?? [];
+    list.push({ id, oldStart: block.startLine });
+    assignments.set(successor, list);
+
+    // 同一旧块的 ID 可能因拆分出现在多个新块：全部删除，稍后只放到首块。
+    for (const candidate of newBlocks) {
+      if (candidate.endLine < successorAt || candidate.startLine > regionEnd) continue;
+      touched.add(candidate);
+      for (let line = candidate.startLine; line <= candidate.endLine; line += 1) {
+        if (!out[line].includes(`^${id}`)) continue;
+        const next = removeAllIdTokens(out[line], id);
+        if (next !== out[line]) out[line] = next;
+      }
+    }
+  }
+
+  // 合并时保留最早的旧块 ID；拆分时首块拿到 ID。
+  for (const [block, list] of assignments) {
+    list.sort((x, y) => x.oldStart - y.oldStart);
+    const winner = list[0].id;
+    const next = withTerminalId(out[block.idLine], winner);
+    if (next !== out[block.idLine]) out[block.idLine] = next;
+    touched.add(block);
+  }
+
+  // 全库唯一：原有块（未触及 / 有血缘）先占位，粘贴内容按文档顺序保留首个。
+  // 这样「粘贴一份重复 ID 到原文之前」也不会把原文的 ID 挤掉。
+  const reserved = new Set<string>();
+  for (const block of newBlocks) {
+    if (touched.has(block) || blockTouchesHunks(block, diff.hunks)) continue;
+    const found = findTerminalId(out[block.idLine] ?? "");
+    if (found) reserved.add(found.id);
+  }
+  for (const block of assignments.keys()) {
+    const found = findTerminalId(out[block.idLine] ?? "");
+    if (found) reserved.add(found.id);
+  }
+  for (const block of newBlocks) {
+    if (assignments.has(block)) continue;
+    if (!touched.has(block) && !blockTouchesHunks(block, diff.hunks)) continue;
+    const found = findTerminalId(out[block.idLine] ?? "");
+    if (!found) continue;
+    if (reserved.has(found.id)) {
+      const next = removeTerminalId(out[block.idLine]);
+      if (next !== out[block.idLine]) out[block.idLine] = next;
+    } else {
+      reserved.add(found.id);
+    }
+  }
+
+  return out.join("\n");
+}
+
+/** 兜底：行数不一致时的最小前后缀替换（正常仲裁不会走到）。 */
+function coarseCorrection(rawAfter: string, corrected: string): ChangeSet {
+  const max = Math.min(rawAfter.length, corrected.length);
+  let prefix = 0;
+  while (prefix < max && rawAfter.charCodeAt(prefix) === corrected.charCodeAt(prefix)) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < max - prefix &&
+    rawAfter.charCodeAt(rawAfter.length - 1 - suffix) ===
+      corrected.charCodeAt(corrected.length - 1 - suffix)
+  ) {
+    suffix += 1;
+  }
+  const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff;
+  const isLow = (code: number) => code >= 0xdc00 && code <= 0xdfff;
+  if (prefix > 0 && isHigh(rawAfter.charCodeAt(prefix - 1)) && isLow(rawAfter.charCodeAt(prefix))) {
+    prefix -= 1;
+  }
+  const rawBoundary = rawAfter.length - suffix;
+  if (rawBoundary > 0 && rawBoundary < rawAfter.length) {
+    if (isHigh(rawAfter.charCodeAt(rawBoundary - 1)) && isLow(rawAfter.charCodeAt(rawBoundary))) {
+      suffix -= 1;
+    }
+  }
+  return ChangeSet.of(
+    {
+      from: prefix,
+      to: rawAfter.length - suffix,
+      insert: corrected.slice(prefix, corrected.length - suffix),
+    },
+    rawAfter.length,
+  );
+}
+
+/**
+ * rawAfter → corrected 的 ChangeSet。
+ *
+ * 仲裁只移动/删除行内 ID token，不增删换行；因此逐行比较，只替换内容变化的行
+ * （不含行分隔符）。这样：
+ * - 光标在块边界（Enter 拆分、粘贴换行）时能落到正确一侧；
+ * - 不会因整段替换/误匹配空行产生多余空行；
+ * - 仍是局部 change，不是全量替换。
+ */
+function correctionChanges(rawAfter: string, corrected: string): ChangeSet {
+  const rawLines = rawAfter.split("\n");
+  const corrLines = corrected.split("\n");
+  if (rawLines.length !== corrLines.length) return coarseCorrection(rawAfter, corrected);
+  const starts = lineStarts(rawAfter);
+  const changes: Array<{ from: number; to: number; insert: string }> = [];
+  for (let i = 0; i < rawLines.length; i += 1) {
+    if (rawLines[i] === corrLines[i]) continue;
+    const from = starts[i];
+    changes.push({ from, to: from + rawLines[i].length, insert: corrLines[i] });
+  }
+  if (changes.length === 0) return ChangeSet.empty(rawAfter.length);
+  return ChangeSet.of(changes, rawAfter.length);
+}
+
+function lineAt(text: string, pos: number): { from: number; text: string } {
+  const from = pos === 0 ? 0 : text.lastIndexOf("\n", pos - 1) + 1;
+  const end = text.indexOf("\n", pos);
+  return { from, text: text.slice(from, end < 0 ? text.length : end) };
+}
+
+/**
+ * 修正后的光标不能停在徽记内部或之后：夹到正文末尾（ID 前的分隔空白之前）。
+ * 只处理单光标；区间选择保持映射结果。
+ */
+function clampCursor(text: string, selection: EditorSelection): EditorSelection {
+  if (selection.ranges.length !== 1 || !selection.main.empty) return selection;
+  const pos = selection.main.head;
+  const line = lineAt(text, pos);
+  const found = findTerminalId(line.text);
+  if (!found) return selection;
+  const idStart = line.from + found.start;
+  if (pos < idStart) return selection;
+  return EditorSelection.create([
+    EditorSelection.cursor(Math.max(line.from, idStart - 1), -1),
+  ]);
+}
+
+/** 程序化换文（外部载入/文档切换）不参与仲裁。 */
+export const programmaticEdit = Annotation.define<boolean>();
+
+/**
+ * 合并块时把光标锚在「前块正文之后」：修正后整行可能被重写，
+ * 仅靠位置映射会把光标甩到行首/行尾。
+ */
+const caretAfterText = Annotation.define<string>();
+
+/** 源码模式：只改装饰，不改文档。 */
+export const sourceMode = Facet.define<boolean, boolean>({
+  combine: (values) => values.some(Boolean),
+});
+
+/** 搬运过滤后仍需保留的核心注解（撤销分组、用户事件、来源标记）。 */
+function carryAnnotations(
+  tr: Transaction,
+): Array<Annotation<number> | Annotation<string> | Annotation<boolean> | Annotation<null>> {
+  const out: Array<Annotation<number> | Annotation<string> | Annotation<boolean> | Annotation<null>> = [];
+  const time = tr.annotation(Transaction.time);
+  if (time !== undefined) out.push(Transaction.time.of(time));
+  const userEvent = tr.annotation(Transaction.userEvent);
+  if (userEvent !== undefined) out.push(Transaction.userEvent.of(userEvent));
+  const addToHistory = tr.annotation(Transaction.addToHistory);
+  if (addToHistory !== undefined) out.push(Transaction.addToHistory.of(addToHistory));
+  const remote = tr.annotation(Transaction.remote);
+  if (remote !== undefined) out.push(Transaction.remote.of(remote));
+  const isolate = tr.annotation(isolateHistory);
+  if (isolate !== undefined) out.push(isolateHistory.of(isolate));
+  return out;
+}
+
+/**
+ * 全量仲裁：把原始事务的 changes 与修正 changes 合成一次提交，
+ * 保留撤销栈、注释与 effects；不使用「全量替换 + 光标跳尾」。
+ */
+const idArbiter = EditorState.transactionFilter.of((tr: Transaction) => {
+  if (!tr.docChanged) return tr;
+  if (tr.annotation(programmaticEdit)) return tr;
+  if (tr.annotation(Transaction.addToHistory) === false) return tr;
+  // IME 组合态不重写：组合串中途改文档会破坏输入法会话（S6 再收口）。
+  if (tr.isUserEvent("input.type.compose")) return tr;
+
+  const before = tr.startState.doc.toString();
+  const rawAfter = tr.newDoc.toString();
+  const corrected = reconcileAfterEdit(before, rawAfter);
+  if (corrected === rawAfter) return tr;
+
+  const correction = correctionChanges(rawAfter, corrected);
+  const composed = tr.changes.compose(correction);
+  const mapped = tr.newSelection.map(correction);
+  let selection = clampCursor(corrected, mapped);
+  const caretHint = tr.annotation(caretAfterText);
+  if (caretHint && selection.ranges.length === 1 && selection.main.empty) {
+    const line = lineAt(corrected, selection.main.head);
+    const at = line.text.indexOf(caretHint);
+    if (at >= 0) {
+      selection = EditorSelection.single(line.from + at + caretHint.length);
+    }
+  }
+  return {
+    changes: composed,
+    selection,
+    effects: StateEffect.mapEffects(tr.effects, correction),
+    annotations: carryAnnotations(tr),
+    scrollIntoView: tr.scrollIntoView,
+  };
+});
 
 class BlockIdBadge extends WidgetType {
   constructor(readonly id: string) {
@@ -97,71 +691,40 @@ class BlockIdBadge extends WidgetType {
 }
 
 function buildDecorations(state: EditorState): DecorationSet {
+  const source = state.facet(sourceMode);
   const builder = new RangeSetBuilder<Decoration>();
-  for (let n = 1; n <= state.doc.lines; n += 1) {
-    const line = state.doc.line(n);
+  for (const block of textBlocks(state.doc.toString())) {
+    if (!block.id) continue;
+    const line = state.doc.line(block.idLine + 1);
     const found = findTerminalId(line.text);
     if (!found) continue;
-    builder.add(
-      line.from + found.start,
-      line.from + found.end,
-      Decoration.replace({ widget: new BlockIdBadge(found.id) }),
-    );
+    const from = line.from + found.start;
+    const to = line.from + found.end;
+    if (source) {
+      builder.add(from, to, Decoration.mark({ class: "cm-block-id-source" }));
+    } else {
+      builder.add(from, to, Decoration.replace({ widget: new BlockIdBadge(found.id) }));
+    }
   }
   return builder.finish();
 }
 
 const blockIdField = StateField.define<DecorationSet>({
   create: (state) => buildDecorations(state),
-  update: (value, tr) => (tr.docChanged ? buildDecorations(tr.state) : value),
+  update: (value, tr) =>
+    tr.docChanged || tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode)
+      ? buildDecorations(tr.state)
+      : value,
 });
 
-function splitAtId(view: EditorView): boolean {
-  const sel = view.state.selection.main;
-  if (!sel.empty) return false;
-  const line = view.state.doc.lineAt(sel.head);
-  const found = findTerminalId(line.text);
-  if (!found) return false;
-  const cursor = sel.head - line.from;
-  if (cursor >= found.start) return false; // 默认 Enter 已在 ID 之后，ID 自然留在前半段
-  const before = line.text.slice(0, cursor);
-  const after = line.text.slice(cursor, found.start);
-  const first = `${before.trimEnd()} ^${found.id}`;
-  const second = after.trimStart();
-  const insert = `${first}\n${second}`;
-  view.dispatch({
-    changes: { from: line.from, to: line.to, insert },
-    selection: { anchor: line.from + first.length + 1 },
-  });
-  return true;
-}
-
-function mergeAtId(view: EditorView): boolean {
-  const sel = view.state.selection.main;
-  if (!sel.empty) return false;
-  const line = view.state.doc.lineAt(sel.head);
-  if (sel.head !== line.from || line.number <= 1) return false;
-  const prev = view.state.doc.line(line.number - 1);
-  const prevId = findTerminalId(prev.text);
-  const currentId = findTerminalId(line.text);
-  if (!prevId && !currentId) return false;
-  const joined = stripAllIds(prev.text) + stripAllIds(line.text);
-  const merged = prevId ? withId(joined, prevId.id) : joined;
-  const anchor = prev.from + stripAllIds(prev.text).length;
-  view.dispatch({
-    changes: { from: prev.from, to: line.to, insert: merged },
-    selection: { anchor },
-  });
-  return true;
-}
-
-/** CM6 扩展：隐藏行尾 ID、阻止光标进入、并在 Enter/Backspace 时仲裁 ID。 */
+/** CM6 扩展：隐藏块末徽记、阻止光标进入，并仲裁全部文本变化。 */
 export function blockIdExtension(): Extension {
   return [
-    Prec.high(
+    idArbiter,
+    Prec.highest(
       keymap.of([
-        { key: "Enter", run: splitAtId },
-        { key: "Backspace", run: mergeAtId },
+        { key: "Enter", run: insertBlockBreak },
+        { key: "Backspace", run: mergeBlockBackward },
       ]),
     ),
     blockIdField,

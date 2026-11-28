@@ -260,6 +260,14 @@ const commands = [
     milestone: "M0",
     shortcut: null,
   },
+  {
+    id: "editor.toggleSource",
+    title: "切换源码模式",
+    description: "",
+    visibility: "public",
+    milestone: "M1a",
+    shortcut: null,
+  },
 ];
 
 afterEach(cleanup);
@@ -291,6 +299,7 @@ beforeEach(() => {
     if (id === "doc.create")
       return { rel_path: "new.md", hash: "h-new", mtime_ms: 0 };
     if (id === "doc.save") return { hash: "h-save", mtime_ms: 0 };
+    if (id === "editor.toggleSource") return { action: "toggleSource" };
     return {};
   });
 });
@@ -421,6 +430,25 @@ describe("App 导航守卫与关窗", () => {
       ).toBe(true),
     );
     expect(await screen.findByLabelText("快速打开过滤")).toBeTruthy();
+  });
+
+  it("源码模式命令只切换装饰，不触发保存", async () => {
+    h.readDoc.mockResolvedValue({ ...docContent, text: "alpha ^a1b2c" });
+    const coordinator = await mountWithDoc();
+    const save = vi.spyOn(coordinator, "requestSave");
+    expect(document.querySelector(".cm-block-id")).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const input = await screen.findByLabelText("命令过滤");
+    fireEvent.change(input, { target: { value: "源码" } });
+    fireEvent.click(await screen.findByText("切换源码模式"));
+
+    await waitFor(() => expect(document.querySelector(".cm-block-id")).toBeNull());
+    expect(document.querySelector(".cm-block-id-source")?.textContent).toBe("^a1b2c");
+    expect(save).not.toHaveBeenCalled();
+    expect(
+      h.executeCommand.mock.calls.some(([id]) => id === "editor.toggleSource"),
+    ).toBe(true);
   });
 
   it("外部修改干净文档：自动采纳磁盘内容，不弹冲突框", async () => {
