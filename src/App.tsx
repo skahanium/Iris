@@ -62,6 +62,9 @@ export default function App() {
     kind: "idle",
   });
   const [currentBlockId, setCurrentBlockId] = useState<string | null>(null);
+  const [danglingRaws, setDanglingRaws] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [toast, setToast] = useState<string | null>(null);
   const [version, setVersion] = useState("—");
   const [vault, setVault] = useState<VaultInfo | null>(null);
@@ -96,6 +99,7 @@ export default function App() {
   const currentBlockSeqRef = useRef(0);
   const currentBlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingLocateRef = useRef<{ doc: string; offset: number } | null>(null);
+  const danglingSeqRef = useRef(0);
   const epochRef = useRef(0);
   const closingRef = useRef(false);
   const testRef = useRef<TestConfig | null>(null);
@@ -174,6 +178,36 @@ export default function App() {
   );
   const scheduleBacklinksRefreshRef = useRef(scheduleBacklinksRefresh);
   scheduleBacklinksRefreshRef.current = scheduleBacklinksRefresh;
+
+  const refreshDanglingLinks = useCallback(async () => {
+    const doc = selectedRef.current;
+    if (!doc) {
+      setDanglingRaws(new Set());
+      return;
+    }
+    const seq = ++danglingSeqRef.current;
+    try {
+      const links = await linksForSource(doc);
+      if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+      const raws = new Set(
+        links
+          .filter((link) => link.status === "dangling")
+          .map((link) => link.raw),
+      );
+      setDanglingRaws(raws);
+      if (testRef.current?.hook) {
+        void testMarker("dangling_links", {
+          doc,
+          count: raws.size,
+          raws: [...raws],
+        });
+      }
+    } catch {
+      if (seq === danglingSeqRef.current) setDanglingRaws(new Set());
+    }
+  }, []);
+  const refreshDanglingLinksRef = useRef(refreshDanglingLinks);
+  refreshDanglingLinksRef.current = refreshDanglingLinks;
 
   const syncCurrentBlock = useCallback(async (offset?: number) => {
     const path = selectedRef.current;
@@ -353,6 +387,7 @@ export default function App() {
         }
         refreshIndex();
         refreshDocs();
+        void refreshDanglingLinksRef.current();
         scheduleBacklinksRefreshRef.current("index.ready");
       }),
     );
@@ -436,6 +471,7 @@ export default function App() {
     track(
       "links.changed",
       listenKernel<{ relPath: string }>("links.changed", (payload) => {
+        void refreshDanglingLinksRef.current();
         scheduleBacklinksRefreshRef.current("links.changed");
         if (!testRef.current?.hook) return;
         void testMarker("links_changed", payload);
@@ -692,8 +728,8 @@ export default function App() {
   }, []);
 
   const selectDoc = useCallback(
-    async (relPath: string, focus = false) => {
-      if (navLockRef.current === "opening") return;
+    async (relPath: string, focus = false): Promise<boolean> => {
+      if (navLockRef.current === "opening") return false;
       const seq = ++navSeqRef.current;
       setNav("selecting");
       try {
@@ -703,10 +739,10 @@ export default function App() {
           "never",
           confirmDiscard,
         );
-        if (seq !== navSeqRef.current) return;
+        if (seq !== navSeqRef.current) return false;
         if (!canProceed) {
           setToast("有未保存的更改，请先处理冲突或重试保存");
-          return;
+          return false;
         }
         const meta = vaultRef.current?.docs.find((d) => d.rel_path === relPath);
         if (meta && meta.size > 10 * 1024 * 1024) {
@@ -717,10 +753,12 @@ export default function App() {
           }
         }
         const content = await readDoc(relPath);
-        if (seq !== navSeqRef.current) return;
+        if (seq !== navSeqRef.current) return false;
         attachDoc(relPath, content.text, content.hash, focus);
+        return true;
       } catch (e: unknown) {
         setToast(errorText(e));
+        return false;
       } finally {
         if (seq === navSeqRef.current) setNav("idle");
       }
@@ -763,7 +801,10 @@ export default function App() {
       }
       pendingLocateRef.current =
         offset === null ? null : { doc: sourceDoc, offset };
-      await selectDoc(sourceDoc, true);
+      const opened = await selectDoc(sourceDoc, true);
+      if (!opened && pendingLocateRef.current?.doc === sourceDoc) {
+        pendingLocateRef.current = null;
+      }
       if (offset === null) setToast("来源块已不存在，已打开来源文档");
     },
     [locatePending, selectDoc],
@@ -882,6 +923,11 @@ export default function App() {
       cancelled = true;
     };
   }, [openVaultPath, selectDoc]);
+
+  useEffect(() => {
+    setDanglingRaws(new Set());
+    void refreshDanglingLinks();
+  }, [selected, refreshDanglingLinks]);
 
   // 面板打开/文档切换：查一次反链，并把当前光标块同步给面板。
   useEffect(() => {
@@ -1407,6 +1453,7 @@ export default function App() {
                 }
                 autoFocus={editorFocus}
                 sourceMode={sourceMode}
+                danglingLinks={danglingRaws}
                 docPath={selected}
                 onSelectionChange={handleSelectionChange}
                 onCopyBlockLink={(id) => void copyBlockLink(id)}

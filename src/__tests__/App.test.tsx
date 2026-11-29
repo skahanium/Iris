@@ -589,6 +589,35 @@ describe("App 导航守卫与关窗", () => {
     await waitFor(() => expect(h.readDoc).toHaveBeenCalledTimes(2)); // 打开 + 冻结后重载
   });
 
+  it("links_for_source 的悬空状态驱动正文目标已删除标记", async () => {
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "见 [历史快照](missing.md)。",
+    });
+    h.linksForSource.mockResolvedValue([
+      {
+        source_doc: "a.md",
+        source_block: "#0/¶1",
+        source_text: "见 [历史快照](missing.md)。",
+        target_doc: "missing.md",
+        target_block: null,
+        kind: "doc",
+        raw: "[历史快照](missing.md)",
+        snapshot: "历史快照",
+        status: "dangling",
+      },
+    ]);
+    await mountWithDoc();
+    await waitFor(() => {
+      expect(document.querySelector(".cm-link-dangling-note")?.textContent).toBe(
+        "目标已删除",
+      );
+    });
+    expect(document.querySelector(".cm-content")?.textContent).toContain(
+      "历史快照",
+    );
+  });
+
   it("瞬态 [[ 不丢前置文本：可落盘缓冲保留并标脏", async () => {
     const coordinator = await mountWithDoc();
     const dom = document.querySelector(".cm-editor") as HTMLElement | null;

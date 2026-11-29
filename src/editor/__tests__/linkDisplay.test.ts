@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { linkDisplayExtension } from "../linkDisplay";
+import { danglingLinks, linkDisplayExtension } from "../linkDisplay";
 import { sourceMode } from "../blockIds";
 
-function makeView(doc: string) {
+function makeView(doc: string, dangling: string[] = []) {
   const host = document.createElement("div");
   document.body.append(host);
   const comp = new Compartment();
   const view = new EditorView({
     state: EditorState.create({
       doc,
-      extensions: [linkDisplayExtension(), comp.of(sourceMode.of(false))],
+      extensions: [
+        linkDisplayExtension(),
+        danglingLinks.of(new Set(dangling)),
+        comp.of(sourceMode.of(false)),
+      ],
     }),
     parent: host,
   });
@@ -26,6 +30,18 @@ describe("linkDisplay", () => {
     expect(view.dom.textContent).not.toContain("b.md");
     expect(view.dom.textContent).toContain("显示");
     expect(view.dom.textContent).not.toContain("[显示");
+    view.destroy();
+    host.remove();
+  });
+
+  it("悬空链接显示目标已删除标记，保持快照文字", () => {
+    const { view, host } = makeView("见 [历史快照](missing.md)。", [
+      "[历史快照](missing.md)",
+    ]);
+    expect(view.dom.textContent).toContain("历史快照");
+    expect(view.dom.textContent).toContain("目标已删除");
+    expect(view.dom.querySelector(".cm-link-dangling-note")).toBeTruthy();
+    expect(view.dom.textContent).not.toContain("missing.md");
     view.destroy();
     host.remove();
   });

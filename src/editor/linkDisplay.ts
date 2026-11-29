@@ -2,8 +2,8 @@
 //
 // 文件是真相：这里只添加 replace/mark 装饰，不改文档字节。
 
-import { EditorState, StateField, type Extension } from "@codemirror/state";
-import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
+import { EditorState, Facet, StateField, type Extension } from "@codemirror/state";
+import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { sourceMode } from "./blockIds";
 
@@ -12,13 +12,37 @@ type LinkDisplay = {
   hidden: DecorationSet;
 };
 
+/** 当前文档中目标已删除的链接 raw（S2 §4.3 / S3）。 */
+export const danglingLinks = Facet.define<
+  ReadonlySet<string>,
+  ReadonlySet<string>
+>({
+  combine: (values) => values[values.length - 1] ?? new Set(),
+});
+
+class DanglingNote extends WidgetType {
+  eq(other: DanglingNote): boolean {
+    return other instanceof DanglingNote;
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = "cm-link-dangling-note";
+    span.textContent = "目标已删除";
+    span.title = "目标已删除，显示历史快照";
+    return span;
+  }
+}
+
 function build(state: EditorState): LinkDisplay {
   if (state.facet(sourceMode)) {
     return { decorations: Decoration.none, hidden: Decoration.none };
   }
   const text = state.doc.toString();
   const tree = markdownLanguage.parser.parse(text);
+  const dangling = state.facet(danglingLinks);
   const ranges: Array<{ from: number; to: number; deco: Decoration }> = [];
+  const hiddenRanges: Array<{ from: number; to: number }> = [];
 
   tree.iterate({
     enter: (node) => {
@@ -42,11 +66,23 @@ function build(state: EditorState): LinkDisplay {
         to: node.from + 1,
         deco: Decoration.replace({}),
       });
+      hiddenRanges.push({ from: node.from, to: node.from + 1 });
+      const raw = text.slice(node.from, node.to);
+      const isDangling = dangling.has(raw);
       if (textEnd > node.from + 1) {
         ranges.push({
           from: node.from + 1,
           to: textEnd,
-          deco: Decoration.mark({ class: "cm-link-text" }),
+          deco: Decoration.mark({
+            class: isDangling ? "cm-link-text cm-link-dangling" : "cm-link-text",
+          }),
+        });
+      }
+      if (isDangling) {
+        ranges.push({
+          from: textEnd,
+          to: textEnd,
+          deco: Decoration.widget({ widget: new DanglingNote(), side: 1 }),
         });
       }
       if (textEnd < node.to) {
@@ -55,6 +91,7 @@ function build(state: EditorState): LinkDisplay {
           to: node.to,
           deco: Decoration.replace({}),
         });
+        hiddenRanges.push({ from: textEnd, to: node.to });
       }
     },
   });
@@ -65,9 +102,7 @@ function build(state: EditorState): LinkDisplay {
     true,
   );
   const hidden = Decoration.set(
-    ranges
-      .filter((r) => r.deco.spec.class !== "cm-link-text")
-      .map((r) => Decoration.replace({}).range(r.from, r.to)),
+    hiddenRanges.map((r) => Decoration.replace({}).range(r.from, r.to)),
     true,
   );
   return { decorations, hidden };
@@ -76,7 +111,9 @@ function build(state: EditorState): LinkDisplay {
 const linkDisplayField = StateField.define<LinkDisplay>({
   create: build,
   update: (value, tr) =>
-    tr.docChanged || tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode)
+    tr.docChanged ||
+    tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
+    tr.startState.facet(danglingLinks) !== tr.state.facet(danglingLinks)
       ? build(tr.state)
       : value,
 });

@@ -6,9 +6,13 @@ import { markdown } from "@codemirror/lang-markdown";
 import {
   blockIdExtension,
   programmaticEdit,
+  reconcileComposition,
   sourceMode as sourceModeFacet,
 } from "./blockIds";
-import { linkDisplayExtension } from "./linkDisplay";
+import {
+  danglingLinks as danglingLinksFacet,
+  linkDisplayExtension,
+} from "./linkDisplay";
 import { linkCompletion } from "./linkCompletion";
 import styles from "./DocEditor.module.css";
 
@@ -18,6 +22,8 @@ export interface DocEditorProps {
   autoFocus?: boolean;
   /** 源码模式：显示 `^id` 原文（只改装饰，不改文档）。 */
   sourceMode?: boolean;
+  /** 目标已删除的链接 raw（S2 §4.3）；只改装饰。 */
+  danglingLinks?: ReadonlySet<string>;
   /** 当前文档 vault 相对路径；用于 `[[` 补全。 */
   docPath?: string;
   /** 光标/选区变化；反链面板用它同步当前块（S3）。 */
@@ -34,6 +40,7 @@ export interface DocEditorProps {
 
 const editableComp = new Compartment();
 const sourceComp = new Compartment();
+const linkStatusComp = new Compartment();
 
 /** 文档编辑器（S2）：CM6 可编辑 + 历史 + 「砚」prose 主题。外部换文时重建内容。 */
 export function DocEditor({
@@ -41,6 +48,7 @@ export function DocEditor({
   readOnly = false,
   autoFocus = false,
   sourceMode = false,
+  danglingLinks,
   docPath,
   onSelectionChange,
   onCopyBlockLink,
@@ -58,6 +66,7 @@ export function DocEditor({
   const onReadyRef = useRef(onReady);
   const onPerfRef = useRef(onPerf);
   const keyAtRef = useRef<number | null>(null);
+  const compositionStartRef = useRef<string | null>(null);
   const onCopyBlockLinkRef = useRef(onCopyBlockLink);
   const onSelectionChangeRef = useRef(onSelectionChange);
   onChangeRef.current = onChange;
@@ -78,6 +87,7 @@ export function DocEditor({
           onCopyLink: (id) => onCopyBlockLinkRef.current?.(id),
         }),
         linkDisplayExtension(),
+        linkStatusComp.of(danglingLinksFacet.of(danglingLinks ?? new Set())),
         ...(docPath ? [linkCompletion(docPath)] : []),
         sourceComp.of(sourceModeFacet.of(sourceMode)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -114,8 +124,19 @@ export function DocEditor({
             keyAtRef.current = performance.now();
             return false;
           },
+          compositionstart: (_event, view) => {
+            compositionStartRef.current = view.state.doc.toString();
+            return false;
+          },
           compositionend: (_event, view) => {
-            onChangeRef.current?.(view.state.doc.toString(), false);
+            const before = compositionStartRef.current;
+            compositionStartRef.current = null;
+            // 组合事务不重写；结束后补一次 ID 仲裁，避免组合终态永久绕过。
+            setTimeout(() => {
+              if (!view.dom.isConnected) return;
+              if (before !== null) reconcileComposition(view, before);
+              onChangeRef.current?.(view.state.doc.toString(), false);
+            }, 0);
             return false;
           },
         }),
@@ -153,6 +174,19 @@ export function DocEditor({
             textDecoration: "underline",
             textUnderlineOffset: "2px",
             textDecorationThickness: "1px",
+          },
+          ".cm-link-dangling": {
+            textDecorationStyle: "dotted",
+          },
+          ".cm-link-dangling-note": {
+            marginLeft: "4px",
+            padding: "0 3px",
+            border: "1px solid var(--hairline)",
+            borderRadius: "4px",
+            color: "var(--muted)",
+            fontFamily: "var(--font-ui)",
+            fontSize: "10px",
+            verticalAlign: "2px",
           },
           ".cm-tooltip.cm-tooltip-autocomplete": {
             border: "1px solid var(--hairline)",
@@ -234,6 +268,18 @@ export function DocEditor({
       effects: sourceComp.reconfigure(sourceModeFacet.of(sourceMode)),
     });
   }, [sourceMode]);
+
+  // 悬空链接状态只重配装饰；不触碰文档、不触发保存。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    if (view.state.facet(danglingLinksFacet) === danglingLinks) return;
+    view.dispatch({
+      effects: linkStatusComp.reconfigure(
+        danglingLinksFacet.of(danglingLinks ?? new Set()),
+      ),
+    });
+  }, [danglingLinks]);
 
   return <div className={styles.editor} ref={host} />;
 }
