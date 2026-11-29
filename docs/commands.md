@@ -5,7 +5,7 @@
 ## 约定
 
 - ID 形如 `namespace.verbNoun`；核心用功能域（app / doc / editor / view / export / search），插件命令必须以 `pluginId.` 为前缀。
-- 本表登记 ID、参数、作用、可见性与里程碑；返回、`when`、可取消性在实现时于代码中定义，M1 起逐步补入本表。
+- 本表登记 ID、参数、作用、可见性与里程碑；返回、`when`、可取消性在实现时于代码中定义；M1a 起按阶段补入本表。
 - 只读查询不强制走命令；事件只作失效信号，订阅者必须回查（spec §3.2 与 S3）。
 - 命令表分公共与内部两栏；插件只能调用公共命令。**可见性只约束插件通道，不约束宿主 UI**：宿主可列出并执行全部命令。
 
@@ -51,6 +51,7 @@
 | `block_at` | doc, offset | 光标 UTF-16 偏移所在块 | S2 |
 | `outline` | doc | 文档大纲（标题层级/文本/地址/起点） | S4 |
 | `missing_assets` | doc | 缺失附件清单（图片/非 md 目标，raw + 路径） | S4 |
+| `invalid_links` | doc | 非法链接清单（路径逃逸/绝对路径等，raw + 路径） | v0.2.1 |
 | `file_list` | folder? | 文件清单（md + 常见附件，只列不算索引） | S5 |
 | `link_candidates` | doc, query, limit? | `[[` 补全候选 | S2 |
 | `links_for_source` | doc | 来源文档链接清单（含悬空） | S1 |
@@ -77,7 +78,7 @@
 | `doc.changed` | relPath, change | change = modified / created / deleted |
 | `docs.changed` | — | 文档集合可能变化（目录移动/删除、need_rescan）；订阅者回查 `doc_list` |
 | `index.error` | relPath, message | 单文件解析/索引失败；relPath 可为空表示全局索引不可用 |
-| `links.changed` | relPath | 链接 / 反链失效（M1）；空字符串表示全库失效（目录移动 / need_rescan / 重建） |
+| `links.changed` | relPath | 链接 / 反链失效（M1a）；空字符串表示全库失效（目录移动 / need_rescan / 重建） |
 | `export.progress` | phase, pct | 导出进度（M3） |
 | `export.done` | path, format | 导出完成（M3） |
 
@@ -85,10 +86,10 @@
 
 - 新命令先登记再实现；删除或改名视为破坏性变更。
 - 插件命令以 `pluginId.` 为前缀，权限在 manifest 声明（architecture §7.1 S4 / S10）。
-- 本目录从 M1 起由代码生成，文档保留为契约与评审视图。
-- 里程碑列与 roadmap 的 M1a/M1b 拆分对齐（2026-11-27）；`property.set` 由 M2 归 M1b，与"属性读写属 M1b"一致。
+- 本目录是契约与评审视图；代码注册表必须与这里同步，不以代码生成替代评审。
+- 里程碑列与 roadmap 的 M1a/M1b 拆分对齐；`property.set` 属 M1b（属性读写），不提前到 M1a。
 - `app.openSettings` 于 M2 薄壳落地（v0.4.0）；M0 未注册，S0 方案中的 stub 未进入实现。
-- M1a 分步：`editor.toggleSource` 归 S0，`block.freeze` UI 归 S2，`link.insert`/`block.copyLink` 归 S2，`panel.toggleBacklinks` 归 S3；详见 [M1a 施工方案](m1a/README.md)。
+- M1a 分步：`editor.toggleSource` 归 S0，`block.freeze` UI 归 S2，`link.insert`/`block.copyLink` 归 S2，`panel.toggleBacklinks` 归 S3；施工记录归档见 [m1a/archive/](m1a/archive/)，当前入口见 [m1a/README.md](m1a/README.md)。
 - `block.freeze` 已在 M1a 内核与命令层实现；块选择 UI 接线前由宿主面板过滤，避免无参执行。
 - `editor.toggleSource` 已在 S0 实现并出现在命令面板：内核返回 `{action:"toggleSource"}` 宿主意图，外壳切换装饰；切换不写盘、不触发保存。
 - `block_get` / `block_get_by_id` 是只读查询，不注册为命令（S0 §4.2）；索引不可用时返回 `INDEX_UNAVAILABLE`。
@@ -100,3 +101,5 @@
 - S3 新增内部命令 `panel.toggleBacklinks`（快捷键 `Cmd+Shift+B`）：内核只返回 `{action:"toggleBacklinks"}`，面板开合与查询由宿主完成；反链查询仍是只读 IPC `backlinks_for`，不注册为命令。
 - S4 新增只读查询 `outline`（文档大纲）与 `missing_assets`（缺失附件），不注册为命令；本步无新命令。嵌入内容解析复用 `block_get_by_id` / `doc_read`，装饰层只读，不产生写入。
 - S5 新增只读查询 `file_list`（文件清单，独立于 documents 表），不注册为命令；附件变化经 `docs.changed` 刷新清单，不触发索引解析。
+- v0.2.1 新增只读查询 `invalid_links`（非法链接，不依赖索引）；编辑器以 `〔非法链接 · 路径〕` 占位显示，源码模式保留原文。
+- M1b 计划命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）已登记但**未实现**；开工前先评审参数与写路径。

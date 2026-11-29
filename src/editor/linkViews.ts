@@ -9,6 +9,10 @@ export interface LinkView {
   status: "ok" | "dangling";
   /** 创建时快照（= 链接文字）。 */
   snapshot: string;
+  /** 引用所在的源文档/块（S4 悬停卡“来源”）。 */
+  sourceDoc: string;
+  sourceBlock: string;
+  sourceTitle: string;
   targetDoc: string | null;
   targetBlock: string | null;
   /** 目标文档标题；缺失退回路径。 */

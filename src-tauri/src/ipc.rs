@@ -265,6 +265,21 @@ pub async fn missing_assets(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：非法/逃逸 Markdown 链接（S6 E8）。
+#[tauri::command]
+pub async fn invalid_links(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+) -> Result<Vec<iris_core::resolver::AssetRef>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.invalid_links(&doc)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：文件清单（S5 §4.1）。`folder` 缺省列全库；附件只列不算索引。
 #[tauri::command]
 pub async fn file_list(

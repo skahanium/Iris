@@ -297,7 +297,11 @@ pub struct FileList {
 
 /// 常见附件扩展名白名单（spec §2.2「图片、PDF 等」，S5 §2）。
 pub fn is_attachment(rel_path: &str) -> bool {
-    let ext = rel_path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let ext = rel_path
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     matches!(
         ext.as_str(),
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "pdf"
@@ -401,9 +405,7 @@ pub fn list_files(root: &Path, folder: Option<&str>) -> Result<FileList, CoreErr
         });
     }
 
-    entries.sort_by(|a, b| {
-        normalize_nfc(&a.rel_path).cmp(&normalize_nfc(&b.rel_path))
-    });
+    entries.sort_by(|a, b| normalize_nfc(&a.rel_path).cmp(&normalize_nfc(&b.rel_path)));
     Ok(FileList { entries, warnings })
 }
 
@@ -767,16 +769,29 @@ mod tests {
         assert!(!paths.iter().any(|p| p.ends_with(".txt")), "非白名单不列");
         assert!(!paths.iter().any(|p| p.contains("hidden")), "dot 目录跳过");
         assert!(!paths.iter().any(|p| p.contains("node_modules")));
-        let png = list.entries.iter().find(|e| e.rel_path == "assets/fig.png").unwrap();
+        let png = list
+            .entries
+            .iter()
+            .find(|e| e.rel_path == "assets/fig.png")
+            .unwrap();
         assert_eq!(png.kind, FileKind::Attachment);
         assert_eq!(png.size, 3);
         // folder 过滤：只列该目录直接文件
         let assets = list_files(Path::new(&v.path()), Some("assets")).unwrap();
         assert_eq!(assets.entries.len(), 3);
-        assert!(assets.entries.iter().all(|e| e.rel_path.starts_with("assets/")));
+        assert!(
+            assets
+                .entries
+                .iter()
+                .all(|e| e.rel_path.starts_with("assets/"))
+        );
         let root_level = list_files(Path::new(&v.path()), Some("")).unwrap();
         assert_eq!(
-            root_level.entries.iter().map(|e| e.rel_path.as_str()).collect::<Vec<_>>(),
+            root_level
+                .entries
+                .iter()
+                .map(|e| e.rel_path.as_str())
+                .collect::<Vec<_>>(),
             vec!["a.md"]
         );
     }
@@ -808,7 +823,10 @@ mod tests {
         let paths: Vec<&str> = list.entries.iter().map(|e| e.rel_path.as_str()).collect();
         assert!(paths.contains(&"real.png"));
         assert!(!paths.contains(&"alias.png"), "symlink 不列出");
-        assert!(!paths.contains(&"evil.png"), "vault 外 symlink 不列出/不越界");
+        assert!(
+            !paths.contains(&"evil.png"),
+            "vault 外 symlink 不列出/不越界"
+        );
     }
 
     #[test]
@@ -820,12 +838,15 @@ mod tests {
         let paths: Vec<&str> = list.entries.iter().map(|e| e.rel_path.as_str()).collect();
         assert!(paths.contains(&"ok.md"));
         assert!(paths.contains(&"bad:name.png"), "非法名仍列出");
-        assert!(list
-            .warnings
-            .iter()
-            .any(|w| w.kind == ScanWarningKind::InvalidName && w.path == "bad:name.png"));
+        assert!(
+            list.warnings
+                .iter()
+                .any(|w| w.kind == ScanWarningKind::InvalidName && w.path == "bad:name.png")
+        );
         assert_eq!(
-            list_files(Path::new(&v.path()), Some("../x")).unwrap_err().code(),
+            list_files(Path::new(&v.path()), Some("../x"))
+                .unwrap_err()
+                .code(),
             "INVALID_PATH"
         );
     }

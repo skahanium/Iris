@@ -40,6 +40,7 @@ import {
   linkCandidates,
   linksForSource,
   fileList,
+  invalidLinks,
   listCommands,
   missingAssets,
   outline,
@@ -94,6 +95,9 @@ export default function App() {
   const [missingAssetMap, setMissingAssetMap] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
   );
+  const [invalidLinkMap, setInvalidLinkMap] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
   const [preserveRaw, setPreserveRaw] = useState(false);
   const [fileEntries, setFileEntries] = useState<FileEntry[]>([]);
   const [fileWarnings, setFileWarnings] = useState<ScanWarning[]>([]);
@@ -127,6 +131,7 @@ export default function App() {
   const navLockRef = useRef<"idle" | "opening" | "selecting" | "reloading">("idle");
   const navSeqRef = useRef(0);
   const panelOpenRef = useRef(panelOpen);
+  const refreshIndexRef = useRef<() => void>(() => {});
   panelOpenRef.current = panelOpen;
   const panelTabRef = useRef<PanelTab>(panelTab);
   panelTabRef.current = panelTab;
@@ -317,6 +322,7 @@ export default function App() {
       setDanglingRaws(new Set());
       setLinkViewMap(new Map());
       setMissingAssetMap(new Map());
+      setInvalidLinkMap(new Map());
       setPreserveRaw(false);
       return;
     }
@@ -340,6 +346,20 @@ export default function App() {
       } catch {
         setMissingAssetMap(new Map());
       }
+      try {
+        const invalid = await invalidLinks(doc);
+        if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+        setInvalidLinkMap(new Map(invalid.map((a) => [a.raw, a.path])));
+        if (testRef.current?.hook) {
+          void testMarker("invalid_links", {
+            doc,
+            count: invalid.length,
+            links: invalid.map((a) => ({ raw: a.raw, path: a.path })),
+          });
+        }
+      } catch {
+        setInvalidLinkMap(new Map());
+      }
       const raws = new Set(
         links
           .filter((link) => link.status === "dangling")
@@ -357,18 +377,21 @@ export default function App() {
           }
           continue;
         }
+        const fallbackTitle = (path: string) =>
+          docTitlesRef.current[path] ??
+          path.replace(/\.md$/, "").split("/").pop() ??
+          path;
         views.set(link.raw, {
           raw: link.raw,
           kind: link.kind,
           status: link.status,
           snapshot: link.snapshot,
+          sourceDoc: link.source_doc,
+          sourceBlock: link.source_block,
+          sourceTitle: fallbackTitle(link.source_doc),
           targetDoc: link.target_doc,
           targetBlock: link.target_block,
-          title: link.target_doc
-            ? (docTitlesRef.current[link.target_doc] ??
-              link.target_doc.replace(/\.md$/, "").split("/").pop() ??
-              link.target_doc)
-            : "",
+          title: link.target_doc ? fallbackTitle(link.target_doc) : "",
         });
       }
       for (const view of views.values()) {
@@ -411,6 +434,7 @@ export default function App() {
       // 索引不可用/查询失败：保留原文（S4 §4.4），不隐藏内容。
       if (seq === danglingSeqRef.current) {
         setDanglingRaws(new Set());
+        setInvalidLinkMap(new Map());
         setPreserveRaw(true);
       }
     }
@@ -496,6 +520,12 @@ export default function App() {
   );
   const selectedReadOnly = selected ? readOnlyPaths.has(selected) : false;
 
+  useEffect(() => {
+    if (selected && selectedReadOnly && testRef.current?.hook) {
+      void testMarker("doc_readonly", { doc: selected });
+    }
+  }, [selected, selectedReadOnly]);
+
   const confirmDiscard = useCallback(
     (message: string) =>
       dialogConfirm(message, {
@@ -530,7 +560,17 @@ export default function App() {
       const epoch = epochRef.current;
       void indexStatus()
         .then((s) => {
-          if (epochRef.current === epoch) setIndexInfo(s);
+          if (epochRef.current === epoch) {
+            setIndexInfo(s);
+            if (testRef.current?.hook) {
+              void testMarker("index_status", {
+                state: s.state,
+                docs: s.docs,
+                blocks: s.blocks,
+                parse_errors: s.parse_errors,
+              });
+            }
+          }
         })
         .catch(() => undefined);
       void indexErrors()
@@ -539,6 +579,7 @@ export default function App() {
         })
         .catch(() => undefined);
     };
+    refreshIndexRef.current = refreshIndex;
     const markMissing = (path: string, coordinator: SaveCoordinator) => {
       if (coordinatorRef.current === coordinator) coordinator.dispose();
       setConflictPath(null);
@@ -779,6 +820,7 @@ export default function App() {
         setMissingPath(null);
         recentRef.current = [];
         setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
+        refreshIndexRef.current();
         void indexStatus().then(setIndexInfo).catch(() => undefined);
         void indexErrors().then(setParseErrors).catch(() => undefined);
         return true;
@@ -815,6 +857,9 @@ export default function App() {
         onStatus: (s) => {
           setDocStatus(s);
           if (s.kind === "conflict") setConflictPath(relPath);
+          if (s.kind === "error" && testRef.current?.hook) {
+            void testMarker("doc_save_error", { path: relPath, message: s.message });
+          }
           if (s.kind === "saved") {
             void indexStatus().then(setIndexInfo).catch(() => undefined);
             void indexErrors().then(setParseErrors).catch(() => undefined);
@@ -1786,6 +1831,10 @@ export default function App() {
                 danglingLinks={danglingRaws}
                 linkViews={linkViewMap}
                 missingAssets={missingAssetMap}
+                onCompletionOpen={() => {
+                  if (testRef.current?.hook) void testMarker("completion_opened");
+                }}
+                invalidLinks={invalidLinkMap}
                 preserveRaw={preserveRaw}
                 docPath={selected}
                 onSelectionChange={handleSelectionChange}

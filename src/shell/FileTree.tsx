@@ -87,13 +87,51 @@ export function FileTree({
   const [warningsOpen, setWarningsOpen] = useState(false);
   const [cursorKey, setCursorKey] = useState<string | null>(null);
   const [attachment, setAttachment] = useState<string | null>(null);
+  const seededRef = useRef(false);
   const draggingRef = useRef(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  // 新清单出现时默认展开一级（与旧树一致）。
-  useEffect(() => {
-    setExpanded(new Set(root.children.map((c) => c.path)));
+  // 首次清单出现时默认展开一级；后续刷新只剪除已消失路径，保留用户折叠状态。
+  const folderPaths = useMemo(() => {
+    const paths = new Set<string>();
+    const visit = (node: FolderNode) => {
+      for (const child of node.children) {
+        paths.add(child.path);
+        visit(child);
+      }
+    };
+    visit(root);
+    return paths;
   }, [root]);
+
+  useEffect(() => {
+    setExpanded((prev) => {
+      if (!seededRef.current && root.children.length > 0) {
+        seededRef.current = true;
+        return new Set(root.children.map((c) => c.path));
+      }
+      const next = new Set([...prev].filter((path) => folderPaths.has(path)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [root, folderPaths]);
+
+  // 切换文档时清除附件只读条；附件文件被外部删除/移出白名单时也清除。
+  useEffect(() => {
+    setAttachment(null);
+  }, [selected]);
+
+  useEffect(() => {
+    if (attachment && !entries.some((e) => e.rel_path === attachment)) {
+      setAttachment(null);
+    }
+  }, [entries, attachment]);
+
+  // 当前文件夹被外部删除/改名后回退到根，避免文件格停留在不存在的目录。
+  useEffect(() => {
+    if (currentFolder && !folderPaths.has(currentFolder)) {
+      setCurrentFolder("");
+    }
+  }, [currentFolder, folderPaths]);
 
   const treeRoot: FolderNode =
     focusRoot === null

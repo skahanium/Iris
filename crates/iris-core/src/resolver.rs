@@ -376,7 +376,10 @@ pub fn snapshot_prefix(text: &str, max_scalars: usize) -> String {
 /// 大纲显示文本（S4 §4.1）：去行尾 ID、Setext 下划线与 ATX `#` 前缀；
 /// 不截断、不折叠行内空白（标题通常单行）。
 pub fn heading_display_text(text: &str) -> String {
-    let lines: Vec<&str> = text.trim_end_matches([' ', '\t', '\r', '\n']).lines().collect();
+    let lines: Vec<&str> = text
+        .trim_end_matches([' ', '\t', '\r', '\n'])
+        .lines()
+        .collect();
     let mut body: Vec<&str> = lines;
     if body.len() >= 2 && is_setext_underline(body[body.len() - 1]) {
         body.pop();
@@ -602,6 +605,9 @@ mod tests {
         assert_eq!(heading_display_text("###  ^a1b2c\n"), "");
         assert_eq!(heading_display_text("## 标题 ^a1b2c\n"), "标题");
         assert_eq!(heading_display_text("标题 ^h3h3h\n=====\n"), "标题");
-        assert_eq!(heading_display_text("多行标题\n第二行\n------\n"), "多行标题 第二行");
+        assert_eq!(
+            heading_display_text("多行标题\n第二行\n------\n"),
+            "多行标题 第二行"
+        );
     }
 }

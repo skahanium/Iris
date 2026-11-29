@@ -6,12 +6,16 @@ set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="$ROOT/target/debug/examples/write_loop"
+OUT="$ROOT/docs/m1a/evidence/v0.2.1"
+mkdir -p "$OUT"
 REQUIRE=0
 [ "${1:-}" = "--require-disk-full" ] && REQUIRE=1
 [ -x "$BIN" ] || cargo build -q -p iris-core --example write_loop --manifest-path "$ROOT/Cargo.toml"
 
 skip() {
   echo "SKIP：$1" >&2
+  printf 'S5 磁盘满检查\nstatus=SKIP\nreason=%s\ndate=%s\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    >"$OUT/m1a-disk-full.txt"
   if [ "$REQUIRE" = "1" ]; then
     exit 1
   fi
@@ -31,7 +35,21 @@ if ! hdiutil attach -nobrowse -mountpoint "$TMP/vol" "$TMP/small.dmg" >/dev/null
   skip "hdiutil 挂载失败（环境受限）"
 fi
 
+set +e
 "$ROOT/scripts/disk-full-inner.sh" "$TMP/vol"
 RC=$?
+set -e
 hdiutil detach "$TMP/vol" >/dev/null 2>&1 || true
+if [ "$RC" = "0" ]; then
+  cat >"$OUT/m1a-disk-full.txt" <<EOF
+S5 磁盘满检查（8MB HFS+ 小卷）
+status=PASS
+小写入成功 → 16MB 写入失败 → 原文件 hash 不变 → 临时文件清理
+date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+ok=true
+EOF
+else
+  printf 'S5 磁盘满检查\nstatus=FAIL\nrc=%s\ndate=%s\nok=false\n' "$RC" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$OUT/m1a-disk-full.txt"
+fi
 exit $RC

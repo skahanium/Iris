@@ -472,7 +472,9 @@ mod tests {
         {
             let events = env.events.lock().unwrap();
             assert!(
-                !events.iter().any(|e| matches!(e, KernelEvent::DocChanged { .. })),
+                !events
+                    .iter()
+                    .any(|e| matches!(e, KernelEvent::DocChanged { .. })),
                 "附件变化不得触发 doc.changed/索引解析"
             );
         }

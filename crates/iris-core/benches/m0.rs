@@ -131,7 +131,11 @@ fn main() {
 
     // S6：新操作 p50/p95 —— freeze（link.insert 首次引用同一写路径）、file_list、outline。
     let (fr, _) = session
-        .create_doc("", "freeze-bench", "段一\n\n段二\n\n段三\n\n段四\n\n段五\n\n段六\n\n段七\n\n段八\n\n段九\n\n段十\n")
+        .create_doc(
+            "",
+            "freeze-bench",
+            "段一\n\n段二\n\n段三\n\n段四\n\n段五\n\n段六\n\n段七\n\n段八\n\n段九\n\n段十\n",
+        )
         .unwrap();
     let mut freeze_samples = Vec::new();
     for i in 1..=10 {
@@ -168,7 +172,10 @@ fn main() {
         }
     }
     let mut index_bytes: u64 = 0;
-    for e in walkdir::WalkDir::new(root.join(".iris")).into_iter().flatten() {
+    for e in walkdir::WalkDir::new(root.join(".iris"))
+        .into_iter()
+        .flatten()
+    {
         if e.file_type().is_file() {
             index_bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
         }

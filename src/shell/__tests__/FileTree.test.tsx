@@ -22,16 +22,31 @@ afterEach(cleanup);
 
 function setup(over?: Partial<{ entries: FileEntry[]; warnings: ScanWarning[]; selected: string | null }>) {
   const onOpen = vi.fn();
-  render(
-    <FileTree
-      entries={over?.entries ?? entries}
-      warnings={over?.warnings ?? []}
-      rootName="vault"
-      selected={over?.selected ?? null}
-      onOpen={onOpen}
-    />,
-  );
-  return { onOpen };
+  const props = {
+    entries: over?.entries ?? entries,
+    warnings: over?.warnings ?? [],
+    rootName: "vault",
+    selected: over?.selected ?? null,
+    onOpen,
+  };
+  const view = render(<FileTree {...props} />);
+  const rerender = (
+    next: Partial<{
+      entries: FileEntry[];
+      warnings: ScanWarning[];
+      selected: string | null;
+    }> = {},
+  ) => {
+    view.rerender(
+      <FileTree
+        {...props}
+        entries={next.entries ?? props.entries}
+        warnings={next.warnings ?? props.warnings}
+        selected={next.selected ?? props.selected}
+      />,
+    );
+  };
+  return { onOpen, rerender };
 }
 
 describe("FileTree 双栏浏览器（S5）", () => {
@@ -45,6 +60,44 @@ describe("FileTree 双栏浏览器（S5）", () => {
     fireEvent.click(screen.getByText("sub"));
     expect(screen.getByText("x")).toBeTruthy();
     expect(screen.getByText("png")).toBeTruthy();
+  });
+
+  it("entries 刷新保留用户折叠状态，首次异步清单仍默认展开一级", () => {
+    const { rerender } = setup();
+    const sub = screen.getByText("sub").closest('[role="treeitem"]')!;
+    expect(sub.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "折叠" }));
+    expect(sub.getAttribute("aria-expanded")).toBe("false");
+
+    rerender({ entries: [...entries, { rel_path: "sub/new.md", kind: "md", size: 1 }] });
+    expect(screen.getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+
+    cleanup();
+    const first = setup({ entries: [] });
+    first.rerender({ entries });
+    expect(screen.getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+  });
+
+  it("切换文档清除附件只读条", () => {
+    const { rerender } = setup();
+    fireEvent.click(screen.getByText("sub"));
+    fireEvent.click(screen.getByText("png"));
+    expect(screen.getByRole("status").textContent).toContain("sub/fig.png");
+    rerender({ selected: "sub/x.md" });
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("当前文件夹被删除后回退到根", () => {
+    const { rerender } = setup();
+    fireEvent.click(screen.getByText("sub"));
+    expect(screen.getByText("x")).toBeTruthy();
+    rerender({ entries: entries.filter((e) => !e.rel_path.startsWith("sub/")) });
+    expect(screen.queryByText("x")).toBeNull();
+    expect(screen.getByText("a")).toBeTruthy();
   });
 
   it("点击 md 触发 onOpen；点击附件只显示路径，不打开", () => {

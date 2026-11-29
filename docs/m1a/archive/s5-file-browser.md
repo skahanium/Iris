@@ -1,9 +1,12 @@
 # S5 · 文件浏览器与附件
 
+> **归档说明（v0.2.1）**：本文是 M1a 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
+
 > 所属：M1a · 依赖：S4 · 规模：S（1–2 天） · 状态：完成（2026-11-29）
 >
-> 契约依据：[spec §2.2 / §2.9](../spec.md)、[roadmap §1.1](../roadmap.md)
-> 设计依据：[1 · 主壳](../design/mockups/1-shell.html)
+> 契约依据：[spec §2.2 / §2.9](../../spec.md)、[roadmap §1.1](../../roadmap.md)
+> 设计依据：[1 · 主壳](../../design/mockups/1-shell.html)
 
 ## 1. 目标
 

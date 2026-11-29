@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# S6-1 真实摘录工作流验收（macOS）：dogfood vault + 真实应用。
+# S6-1 curated acceptance corpus 工作流验收（macOS）：样例库 + 真实应用。
 #
-# 覆盖（S6 §4.1 / DoD 1-3）：
-#   1. ≥20 条真实链接/反链往返（dogfood 摘录笔记，非 fixture）；
+# 覆盖（S6 §4.1 / DoD 1-3，demo 口径）：
+#   1. 29 条真实解析链接/反链往返（24 块引用 + 2 嵌入 + 3 文档链接）；
 #   2. 反链面板两端可见、点击定位来源；
 #   3. 目标编辑不刷新快照（历史快照保留）；
 #   4. 现场工作流：冻结新块 → `[[` 补全插入块引用 → 反链 +1、磁盘标准 Markdown。
+#   注意：语料是仓库内人工构造的样例，不是真实个人 dogfood；后者顺延 M4。
 #
 # 用法：bash scripts/accept-s6-dogfood.sh
 # 前置：pnpm tauri build --debug --no-bundle
@@ -14,7 +15,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
-OUT="$ROOT/docs/m1a/evidence"
+OUT="$ROOT/docs/m1a/evidence/v0.2.1"
 mkdir -p "$OUT"
 
 osa() { osascript "$@" >/dev/null 2>&1 || true; }
@@ -143,6 +144,9 @@ cp -R "$ROOT/dogfood/m1a" "$VAULT"
 printf '\n补充联想：把优化墙的教训推广到训练稳定性与学习率调度。\n' \
   >>"$VAULT/文献/Attention-Is-All-You-Need.md"
 HASH_LIT_BEFORE="$(shasum -a 256 "$VAULT/文献/ResNet.md" | cut -d' ' -f1)"
+OTHER_HASH_BEFORE="$(cd "$VAULT" && find . -type f -name '*.md' \
+  ! -name 'Attention-Is-All-You-Need.md' ! -name '长上下文方法综述.md' \
+  -exec shasum -a 256 {} \; | sort)"
 EV="$WORK/ev"
 mkdir -p "$EV" "$WORK/audit"
 
@@ -156,9 +160,9 @@ frontmost
 wait_marker "$EV/markers.jsonl" '"step":"editor_ready"' 200 || die "editor_ready 超时"
 wait_marker "$EV/markers.jsonl" '"step":"links_for_source"' 150 || die "links_for_source 未送达"
 
-# 1) ≥20 条真实链接（摘录笔记 → 文献笔记），块/嵌入/文档三类齐备。
+# 1) 精确 29 条链接（24 块引用 + 2 嵌入 + 3 文档），全 ok。
 python3 - "$EV/markers.jsonl" <<'PY'
-import json, sys
+import collections, json, sys
 rows = []
 for line in open(sys.argv[1], encoding="utf-8"):
     try:
@@ -169,11 +173,11 @@ for line in open(sys.argv[1], encoding="utf-8"):
         rows.append(row["data"])
 d = rows[-1]
 links = d["links"]
-assert len(links) >= 20, f"链接数不足：{len(links)}"
-kinds = {l["kind"] for l in links}
-assert "block" in kinds and "embed" in kinds and "doc" in kinds, kinds
+assert len(links) == 29, f"链接数不符：{len(links)}"
+kinds = collections.Counter(l["kind"] for l in links)
+assert kinds == {"block": 24, "embed": 2, "doc": 3}, kinds
 assert all(l["status"] == "ok" for l in links), [l for l in links if l["status"] != "ok"]
-print("dogfood links:", len(links), "kinds:", sorted(kinds))
+print("curated corpus links:", len(links), "kinds:", dict(kinds))
 PY
 
 fix_window
@@ -346,15 +350,19 @@ for line in open(sys.argv[1], encoding="utf-8"):
 assert rows, "无链接标记"
 latest = rows[-1]
 links = latest["links"]
-assert len(links) >= 21, len(links)
+assert len(links) == 30, len(links)
 assert any(l.get("target_block") == new_id for l in links), f"新引用未入索引：{new_id}"
 print("links after insert:", len(links), "new ref ok")
 PY
 screencapture -x -R80,80,1240,810 "$EV/after-insert.png"
 
-# 7) 摘录库其余文件零写入（只允许 Attention 笔记的冻结与目标修订）。
+# 7) 摘录库其余文件零写入（只允许 Attention 与综述笔记的预期修订）。
 HASH_LIT_AFTER="$(shasum -a 256 "$VAULT/文献/ResNet.md" | cut -d' ' -f1)"
 [ "$HASH_LIT_BEFORE" = "$HASH_LIT_AFTER" ] || die "无关文献被写入"
+OTHER_HASH_AFTER="$(cd "$VAULT" && find . -type f -name '*.md' \
+  ! -name 'Attention-Is-All-You-Need.md' ! -name '长上下文方法综述.md' \
+  -exec shasum -a 256 {} \; | sort)"
+[ "$OTHER_HASH_BEFORE" = "$OTHER_HASH_AFTER" ] || die "预期之外的文件被改写"
 
 kill_app
 cat "$EV/markers.jsonl" >"$OUT/m1a-s6-dogfood.jsonl"
@@ -362,15 +370,15 @@ cp "$EV/note.png" "$OUT/m1a-s6-note.png"
 cp "$EV/backlinks.png" "$OUT/m1a-s6-backlinks.png"
 cp "$EV/after-insert.png" "$OUT/m1a-s6-after-insert.png"
 cat >"$OUT/m1a-s6-dogfood-disk.txt" <<EOF
-S6 真实摘录工作流（E1，dogfood/m1a 摘录库副本）
-初始链接 ≥20（块/嵌入/文档三类，全 ok）
+S6 curated acceptance corpus 工作流（E1，dogfood/m1a 样例库副本；非真实 dogfood）
+初始链接精确 29（24 块引用 + 2 嵌入 + 3 文档，全 ok）
 反链 ≥5（文献端可见，点击定位回摘录笔记）
 目标编辑后 att03 快照保持：${SNAP_BEFORE}
 现场冻结新块 ID=${NEW_ID}；键盘敲入 [[ 触发补全并插入引用，磁盘为标准 Markdown、无 wikilink
-插入后链接总数 ≥21
-无关文献（ResNet.md）零写入
+插入后链接总数精确 30
+除 Attention 与综述笔记外，其余 Markdown 文件 hash 全部不变
 ok=true
 EOF
 
-echo "S6 摘录工作流验收通过。"
+echo "S6 curated acceptance corpus 工作流验收通过（demo 口径）。"
 echo "  $OUT/m1a-s6-dogfood.jsonl / note.png / backlinks.png / after-insert.png / dogfood-disk.txt"

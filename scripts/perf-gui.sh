@@ -119,7 +119,7 @@ OSA
 wait_marker "$EV2/markers.jsonl" perf 100 50 || true
 sleep 0.5
 kill_app "$PID"
-python3 - "$EV2/markers.jsonl" <<'PY'
+P95_LINE="$(python3 - "$EV2/markers.jsonl" <<'PY'
 import json,sys
 vals=[]
 for line in open(sys.argv[1],encoding="utf-8"):
@@ -131,3 +131,18 @@ vals.sort()
 p95=vals[int((len(vals)-1)*0.95)]
 print(f"keystroke_p95_ms={p95:.2f} samples={len(vals)}")
 PY
+)"
+echo "$P95_LINE"
+
+OUT="$ROOT/docs/m1a/evidence/v0.2.1"
+mkdir -p "$OUT"
+cat >"$OUT/m1a-perf-gui.txt" <<EOF
+GUI 性能（debug，测试钩子；v0.2.1）
+profile=$PROFILE
+cold_start_input_ms=$COLD_MS
+memory_rss_kb=$MEM_KB
+$P95_LINE
+date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+说明：debug 只是观察值；release 端到端见 m1a-release-cold.txt（PARTIAL 时不以 debug 冒充）。
+ok=true
+EOF

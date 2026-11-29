@@ -26,6 +26,9 @@ export function linkCardDom(info: {
   snapshot: string;
   targetDoc: string | null;
   targetBlock: string | null;
+  sourceDoc: string;
+  sourceBlock: string;
+  sourceTitle: string;
   status: string;
 }): HTMLElement {
   const dom = document.createElement("div");
@@ -37,7 +40,7 @@ export function linkCardDom(info: {
   const rows: Array<[string, string]> = [
     ["目标", info.targetBlock ? `${info.targetDoc ?? ""} ^${info.targetBlock}` : info.targetDoc ?? "—"],
     ["快照", info.snapshot || "—"],
-    ["来源", `见《${info.title || info.targetDoc || "未知文档"}》${info.targetBlock ? ` ^${info.targetBlock}` : ""}`],
+    ["来源", `见《${info.sourceTitle || info.sourceDoc}》${info.sourceBlock ? ` ${info.sourceBlock}` : ""}`],
   ];
   for (const [label, value] of rows) {
     const row = document.createElement("div");

@@ -1,5 +1,8 @@
 # M0 macOS 验收档案
 
+> **历史阶段（M0）**：本目录是 M0 的施工与验收记录，保留用于追溯；当前阶段与契约见 [docs/README.md](../README.md)、[M1a 收口](../m1a/README.md) 与 [M1b 入口](../m1b/README.md)。
+
+
 > 日期：2026-11-27 · 结论：**M0（macOS）通过** · 代码基线：本提交（tag `m0-macos`）
 > 机器：Apple Silicon（M 系，16GB）· macOS 27.2.1 / darwin 27.2.0 arm64
 > 构建：release（bench、GUI 冷启动/P95/内存）/ debug（应用级验收、E1、DevTools）

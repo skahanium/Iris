@@ -68,6 +68,11 @@ export async function missingAssets(doc: string): Promise<AssetRef[]> {
   return invoke<AssetRef[]>("missing_assets", { doc });
 }
 
+/** 只读：非法/逃逸 Markdown 链接（S6 E8）。 */
+export async function invalidLinks(doc: string): Promise<AssetRef[]> {
+  return invoke<AssetRef[]>("invalid_links", { doc });
+}
+
 /** 只读：文件清单（S5 §4.1）。folder 缺省列全库；附件只列不算索引。 */
 export async function fileList(folder?: string | null): Promise<FileList> {
   return invoke<FileList>("file_list", { folder: folder ?? null });

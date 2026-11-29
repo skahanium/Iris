@@ -11,6 +11,7 @@ import {
 } from "./blockIds";
 import {
   danglingLinks as danglingLinksFacet,
+  invalidLinks as invalidLinksFacet,
   linkDisplayExtension,
   missingAssets as missingAssetsFacet,
   preserveRaw as preserveRawFacet,
@@ -32,12 +33,16 @@ export interface DocEditorProps {
   linkViews?: ReadonlyMap<string, LinkView>;
   /** 缺失附件（S4 §4.4）：raw → 显示路径；渲染占位框。 */
   missingAssets?: ReadonlyMap<string, string>;
+  /** 非法/逃逸链接（S6 E8）：raw → 原目标；渲染不可跳转占位。 */
+  invalidLinks?: ReadonlyMap<string, string>;
   /** 索引不可用时保留原文：停用链接装饰，不隐藏内容。 */
   preserveRaw?: boolean;
   /** 当前文档 vault 相对路径；用于 `[[` 补全。 */
   docPath?: string;
   /** 光标/选区变化；反链面板用它同步当前块（S3）。 */
   onSelectionChange?: (offset: number) => void;
+  /** 测试钩子：`[[` 触发补全时回调。 */
+  onCompletionOpen?: () => void;
   /** 点击块徽记复制标准块链接（S2）。 */
   onCopyBlockLink?: (blockId: string) => void;
   onChange: (text: string, composing: boolean) => void;
@@ -65,9 +70,11 @@ export function DocEditor({
   danglingLinks,
   linkViews,
   missingAssets,
+  invalidLinks,
   preserveRaw = false,
   docPath,
   onSelectionChange,
+  onCompletionOpen,
   onCopyBlockLink,
   onChange,
   onBlur,
@@ -86,12 +93,14 @@ export function DocEditor({
   const compositionStartRef = useRef<string | null>(null);
   const onCopyBlockLinkRef = useRef(onCopyBlockLink);
   const onSelectionChangeRef = useRef(onSelectionChange);
+  const onCompletionOpenRef = useRef(onCompletionOpen);
   onChangeRef.current = onChange;
   onBlurRef.current = onBlur;
   onReadyRef.current = onReady;
   onPerfRef.current = onPerf;
   onCopyBlockLinkRef.current = onCopyBlockLink;
   onSelectionChangeRef.current = onSelectionChange;
+  onCompletionOpenRef.current = onCompletionOpen;
 
   useEffect(() => {
     if (!host.current) return;
@@ -109,9 +118,12 @@ export function DocEditor({
         linkViewsComp.of(linkViewsFacet.of(linkViews ?? new Map())),
         assetComp.of([
           missingAssetsFacet.of(missingAssets ?? new Map()),
+          invalidLinksFacet.of(invalidLinks ?? new Map()),
           preserveRawFacet.of(preserveRaw),
         ]),
-        ...(docPath ? [linkCompletion(docPath)] : []),
+        ...(docPath
+          ? [linkCompletion(docPath, () => onCompletionOpenRef.current?.())]
+          : []),
         sourceComp.of(sourceModeFacet.of(sourceMode)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         markdown(),
@@ -200,6 +212,15 @@ export function DocEditor({
           },
           ".cm-link-dangling": {
             textDecorationStyle: "dotted",
+          },
+          ".cm-invalid-link": {
+            padding: "0 4px",
+            border: "1px dashed var(--accent)",
+            borderRadius: "4px",
+            color: "var(--accent)",
+            fontFamily: "var(--font-ui)",
+            fontSize: "11px",
+            verticalAlign: "1px",
           },
           ".cm-link-dangling-note": {
             marginLeft: "4px",
@@ -401,8 +422,10 @@ export function DocEditor({
     const view = viewRef.current;
     if (!view) return;
     const nextAssets = missingAssets ?? EMPTY_MAP;
+    const nextInvalid = invalidLinks ?? EMPTY_MAP;
     if (
       view.state.facet(missingAssetsFacet) === nextAssets &&
+      view.state.facet(invalidLinksFacet) === nextInvalid &&
       view.state.facet(preserveRawFacet) === preserveRaw
     ) {
       return;
@@ -410,10 +433,11 @@ export function DocEditor({
     view.dispatch({
       effects: assetComp.reconfigure([
         missingAssetsFacet.of(nextAssets),
+        invalidLinksFacet.of(nextInvalid),
         preserveRawFacet.of(preserveRaw),
       ]),
     });
-  }, [missingAssets, preserveRaw]);
+  }, [missingAssets, invalidLinks, preserveRaw]);
 
   return <div className={styles.editor} ref={host} />;
 }

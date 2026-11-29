@@ -1,5 +1,8 @@
 # M0 结果档案（macOS 收口）
 
+> **历史阶段（M0）**：本目录是 M0 的施工与验收记录，保留用于追溯；当前阶段与契约见 [docs/README.md](../README.md)、[M1a 收口](../m1a/README.md) 与 [M1b 入口](../m1b/README.md)。
+
+
 > 2026-11-27 · **M0（macOS）完成** · 总验收见 [acceptance.md](acceptance.md)
 > 契约依据：[spec §4](../spec.md)、[S5 方案](s5-hardening.md)、[platforms](../platforms.md)
 > 机器：Apple Silicon（M 系）· 构建：release（bench、冷启动/P95/内存）/ debug（E1 崩溃与单元脚本）

@@ -155,7 +155,7 @@ function sourceFor(doc: string) {
 }
 
 /** 编辑器补全扩展；`doc` 为当前文档的 vault 相对路径。 */
-export function linkCompletion(doc: string): Extension {
+export function linkCompletion(doc: string, onOpen?: () => void): Extension {
   // WebView 的输入事务不总是带 `input.type` 注解；显式观察光标前的 `[[`，
   // 让补全不依赖平台输入事件的 userEvent 细节。
   const trigger = EditorView.updateListener.of((update) => {
@@ -166,6 +166,7 @@ export function linkCompletion(doc: string): Extension {
       if (!update.view.dom.isConnected) return;
       const head = update.view.state.selection.main.head;
       if (head >= 2 && update.view.state.sliceDoc(head - 2, head) === "[[") {
+        onOpen?.();
         startCompletion(update.view);
       }
     });
@@ -177,6 +178,7 @@ export function linkCompletion(doc: string): Extension {
         if (!view.dom.isConnected) return;
         const head = view.state.selection.main.head;
         if (head >= 2 && view.state.sliceDoc(head - 2, head) === "[[") {
+          onOpen?.();
           startCompletion(view);
         }
       }, 0);

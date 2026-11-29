@@ -1,0 +1,6 @@
+S4 验收磁盘校验（真实应用，E1）
+note.md sha256 前后一致：38312b71875d91359323428abbb0036a9631b595d36f43459710e97d75dae806
+embed_views=2（ok 1 + dangling 1）
+outline_loaded=3（笔记标题/方法/结论）
+vault 全程未写入
+ok=true

@@ -13,6 +13,8 @@
 Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 
 > M0 完成仅指 macOS；Windows 验收在 v1.1 真机执行，不以 macOS 证据替代。
+>
+> 交付状态（2026-11-30）：M0 与 M1a 均为 **macOS-only 验收**；M1a 以 v0.2.1 技术收口，Windows 未实测。平台承诺不因阶段验收自动扩大到 Windows。
 
 ## 2. 每平台验收清单
 

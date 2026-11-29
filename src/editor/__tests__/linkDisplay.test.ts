@@ -3,6 +3,7 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import {
   danglingLinks,
+  invalidLinks,
   linkDisplayExtension,
   missingAssets,
   preserveRaw,
@@ -15,6 +16,9 @@ function viewOf(v: Partial<LinkView> & { raw: string }): LinkView {
     kind: "doc",
     status: "ok",
     snapshot: "",
+    sourceDoc: "note.md",
+    sourceBlock: "#1/¶1",
+    sourceTitle: "笔记",
     targetDoc: null,
     targetBlock: null,
     title: "",
@@ -28,6 +32,7 @@ function makeView(
   views: LinkView[] = [],
   missing: Array<[string, string]> = [],
   rawMode = false,
+  invalid: Array<[string, string]> = [],
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -41,6 +46,7 @@ function makeView(
         danglingLinks.of(new Set(dangling)),
         linkViews.of(map),
         missingAssets.of(new Map(missing)),
+        invalidLinks.of(new Map(invalid)),
         preserveRaw.of(rawMode),
         comp.of(sourceMode.of(false)),
       ],
@@ -251,6 +257,18 @@ describe("linkDisplay", () => {
     // 外层链接先命中并替换，内层图片被跳过（不抛错、只一个占位）。
     expect(view.dom.querySelectorAll(".cm-asset-missing")).toHaveLength(1);
     expect(view.dom.textContent).toContain("x.zip");
+    view.destroy();
+    host.remove();
+  });
+
+  it("非法/逃逸链接显示不可跳转占位，源码保留原文", () => {
+    const raw = "[逃逸](../out.md)";
+    const { view, host } = makeView("见 " + raw + " 后", [], [], [], false, [
+      [raw, "../out.md"],
+    ]);
+    expect(view.dom.textContent).toContain("〔非法链接 · ../out.md〕");
+    expect(view.dom.textContent).not.toContain("逃逸");
+    expect(view.state.doc.toString()).toContain(raw);
     view.destroy();
     host.remove();
   });
