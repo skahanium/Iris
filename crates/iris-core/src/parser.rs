@@ -212,10 +212,14 @@ fn attach_links(blocks: &[Block], raw_links: Vec<RawLink>) -> Vec<BlockLink> {
                 }
                 _ => block.text.trim(),
             };
-            trimmed == raw
-                || trimmed
-                    .strip_prefix(raw)
-                    .is_some_and(|rest| rest.trim() == "{.embed}")
+            let embed_suffix = |rest: &str| {
+                let rest = rest.trim();
+                rest == "{.embed}"
+                    || (rest.starts_with('{')
+                        && rest.ends_with('}')
+                        && rest[1..rest.len() - 1].trim() == ".embed")
+            };
+            trimmed == raw || trimmed.strip_prefix(raw).is_some_and(embed_suffix)
         };
         for raw in block_links {
             links.push(BlockLink {
@@ -1026,13 +1030,14 @@ mod tests {
 
     #[test]
     fn standalone_link_with_trailing_id_keeps_embed_semantics() {
-        let src = "[隐式](sub/b.md) ^abc12\n\n[显式](sub/b.md){.embed} ^abc13\n";
+        let src = "[隐式](sub/b.md) ^abc12\n\n[显式](sub/b.md){.embed} ^abc13\n\n[空白变体](sub/b.md){ .embed } ^abc14\n";
         let doc = parse_doc(src);
-        assert_eq!(doc.links.len(), 2);
+        assert_eq!(doc.links.len(), 3);
         assert!(doc.links.iter().all(|link| link.embed), "{:?}", doc.links);
         assert_eq!(doc.links[0].block_index, 0, "链接应仍属于带 ID 的独占段落");
         assert_eq!(doc.blocks[0].block_id.as_ref().unwrap().id, "abc12");
         assert_eq!(doc.blocks[1].block_id.as_ref().unwrap().id, "abc13");
+        assert_eq!(doc.blocks[2].block_id.as_ref().unwrap().id, "abc14");
     }
 
     #[test]

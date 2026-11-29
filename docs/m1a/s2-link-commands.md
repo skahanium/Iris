@@ -175,7 +175,7 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 
 ### 11.4 测试与证据
 
-- Rust：S2 完成时 160 lib；Phase A 后 165 lib（新增 trailer/embed/旧目标事件回归），集成测试维持 9 app + 2/10/1/8；clippy `-D warnings` 通过；
+- Rust：S2 完成时 160 lib；Phase A 后 166 lib（165 passed + 1 ignored）（新增 trailer/embed/旧目标事件回归），集成测试维持 9 app + 2/10/1/8；clippy `-D warnings` 通过；
 - 前端：S2 完成时 18 个文件 135 测试；Phase A 后 20 个文件 155 测试（新增 sanitizer、瞬态保存/导航回归）；
 - E1：`scripts/accept-s2.sh` 在真实应用中以命令面板/`[[` 补全/真实鼠标点击徽记完成，磁盘与剪贴板校验见证据；Phase A 另以 `scripts/accept-phase-a.sh` 验证瞬态保存、math trailer 与 embed。
 
