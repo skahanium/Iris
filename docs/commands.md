@@ -49,6 +49,9 @@
 | `block_get` | doc, address | 按块地址查询 | S0 |
 | `block_get_by_id` | id | 按 effective ID 查询 | S0 |
 | `block_at` | doc, offset | 光标 UTF-16 偏移所在块 | S2 |
+| `outline` | doc | 文档大纲（标题层级/文本/地址/起点） | S4 |
+| `missing_assets` | doc | 缺失附件清单（图片/非 md 目标，raw + 路径） | S4 |
+| `file_list` | folder? | 文件清单（md + 常见附件，只列不算索引） | S5 |
 | `link_candidates` | doc, query, limit? | `[[` 补全候选 | S2 |
 | `links_for_source` | doc | 来源文档链接清单（含悬空） | S1 |
 | `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空） | S1 |
@@ -92,5 +95,8 @@
 - spec §3.1（v0.14 登记，v0.16 仍有效）登记了 Enter/Backspace 的块分隔编辑规则；它是编辑器行为，不新增命令。S0 唯一新增的公共命令仍是 `editor.toggleSource`。
 - S1 已实现 `links.changed`（载荷 `relPath`）与只读 `links_for_source` / `backlinks_for`；只读查询不注册为命令。schema v3 的 links 表只在索引层。
 - S2 已实现 `link.insert`、`block.copyLink` 与 `block.freeze` 宿主 UI；`[[` 补全经 `link.insert` 生成标准 Markdown。`link.insert` 的 `sourceDoc` 用于相对路径/同文档格式，`block.copyLink` 的 `sourceDoc` 缺省为 `doc`。
-- S2 新增只读查询 `block_at`（光标块）与 `link_candidates`（`[[` 候选），不注册为命令；`[[查询` 是编辑器瞬态，不进入保存协调器，磁盘不落 wikilink。
+- S2 新增只读查询 `block_at`（光标块）与 `link_candidates`（`[[` 候选），不注册为命令；`[[查询` 是编辑器瞬态，在保存序列化前经内容过滤剥离（代码区除外），磁盘不落 wikilink。
+- `link.insert` 首次引用块地址时委托 `block.freeze` 写目标文件（spec §3.1）；委托写入当前记 `Actor::User`，插件通道启用时须随调用方归因。
 - S3 新增内部命令 `panel.toggleBacklinks`（快捷键 `Cmd+Shift+B`）：内核只返回 `{action:"toggleBacklinks"}`，面板开合与查询由宿主完成；反链查询仍是只读 IPC `backlinks_for`，不注册为命令。
+- S4 新增只读查询 `outline`（文档大纲）与 `missing_assets`（缺失附件），不注册为命令；本步无新命令。嵌入内容解析复用 `block_get_by_id` / `doc_read`，装饰层只读，不产生写入。
+- S5 新增只读查询 `file_list`（文件清单，独立于 documents 表），不注册为命令；附件变化经 `docs.changed` 刷新清单，不触发索引解析。

@@ -1,0 +1,8 @@
+Phase D 性能记录（30k 文档含 [[，sanitize 保存前过滤路径）
+command = IRIS_PERF=1 npx vitest run src/editor/__tests__/linkCompletion.test.ts
+sanitize_30k p50 = 3.53 ms
+sanitize_30k p95 = 13.73 ms
+budget = 50 ms（输入延迟硬门槛，spec §4.1；sanitize 在击键路径上同步执行）
+note = 无 [[ 的文档走 includes 早退，零解析成本；含 [[ 时每键一次全文档 Lezer parse
+result = pass
+后续优化（仅当预算被破）：复用 CM6 增量 syntaxTree 替代全量 parse，须先解决视口外未解析区域的代码区误判

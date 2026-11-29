@@ -4,7 +4,7 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：M1a S0–S3 与 Phase A/B/C 修复完成（2026-11-29）；spec v0.16
+- 状态：M1a S0–S5 完成（含 Phase A–D 修复轮），S6 收口前夜（2026-11-29）；spec v0.16
 - 文档入口：[docs/README.md](docs/README.md)
 - M0 施工方案：[docs/m0/README.md](docs/m0/README.md)
 - M1a 分步方案：[docs/m1a/README.md](docs/m1a/README.md)

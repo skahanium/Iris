@@ -11,8 +11,8 @@
 | S1 | [s1-links-kernel.md](s1-links-kernel.md) | 标准链接/块引用/嵌入解析、resolver、links 表、悬空、`links.changed` | S0 | M（2–3 天） | 完成（2026-11-28） |
 | S2 | [s2-link-commands.md](s2-link-commands.md) | `link.insert`、`block.copyLink`、`block.freeze` UI、`[[` 补全、链接显示剥离路径 | S1 | M（2–3 天） | 完成（2026-11-28） |
 | S3 | [s3-backlinks.md](s3-backlinks.md) | 反链查询与面板、快照/悬空、`⌘⇧B`、点击跳转 | S2 | M（2 天） | 完成（2026-11-28） |
-| S4 | [s4-outline-embeds.md](s4-outline-embeds.md) | 大纲、块引用悬停卡、嵌入只读渲染与退化 | S3 | M（2–3 天） | 未开始 |
-| S5 | [s5-file-browser.md](s5-file-browser.md) | 双栏文件浏览器、只读附件清单、非 md 不索引 | S4 | S（1–2 天） | 未开始 |
+| S4 | [s4-outline-embeds.md](s4-outline-embeds.md) | 大纲、块引用悬停卡、嵌入只读渲染与退化 | S3 | M（2–3 天） | 完成（2026-11-29） |
+| S5 | [s5-file-browser.md](s5-file-browser.md) | 双栏文件浏览器、只读附件清单、非 md 不索引 | S4 | S（1–2 天） | 完成（2026-11-29） |
 | S6 | [s6-hardening.md](s6-hardening.md) | 错误矩阵、IME、性能、真实摘录、≥20 链接、验收证据 | S5 | M（3–5 天） | 未开始 |
 
 ```text
@@ -70,9 +70,12 @@ S0 未过，不进入 S1。S5 可以与 S3/S4 的设计准备并行，但必须�
 - S3：**完成**。右侧反链面板（分组/当前块朱砂线/悬空/空态/索引错误）、`⌘⇧B`、`links.changed` 120ms 防抖刷新、点击反链跨文档定位已落地；E1 21→22 条反链、122ms 刷新、目标编辑快照不变。证据见 [s3-backlinks.md](s3-backlinks.md) §7/§10，可复跑 `scripts/accept-m1a-s3.sh`。
 - Phase A 停线修复：**完成**。`[[` 瞬态改为保存前内容过滤（不再因光标位置丢字/落盘）；非文本 trailer 支持单换行且 math/HTML/脚注/表格统一识别；embed 判定剥离行尾 ID；`links.changed` 补旧目标。spec 升至 v0.15；E1 见 [m1a-phase-a.jsonl](evidence/m1a-phase-a.jsonl) 与 [m1a-phase-a-disk.txt](evidence/m1a-phase-a-disk.txt)，可复跑 `scripts/accept-phase-a.sh`。
 - Phase B/C 修复：**完成**。LCS 超限按索引配对保留 ID；正文悬空链接显示“目标已删除”；重复 ID 冻结重分配；Enter 选区/补全 pending 与 IME 终态收口；P2 项（`#^id`、角度转义、symlink 幽灵、debug-only 测试钩子、快照 token、2k 候选预算）落地。E1 见 [m1a-phase-bc.jsonl](evidence/m1a-phase-bc.jsonl)、[m1a-phase-bc-disk.txt](evidence/m1a-phase-bc-disk.txt)、[m1a-phase-bc-perf.txt](evidence/m1a-phase-bc-perf.txt)。
-- S4：下一步；依赖 S3 的右栏容器与反链面板。
-- S5–S6：未开始。
-- 非文本块 trailer ID 在普通模式仍以原文显示；trailer 徽记与语法显隐归 S6/M4 编辑器打磨。
+- Phase D 收尾（2026-11-29）：sanitize 嵌套触发符泄漏与代码区闭合符缺陷修复（保存不再损坏代码内容、不再漏 `[[`）；freeze 非文本冲突 trailer 与冲突幂等补测；600 替换落块断言与选区夹回测试；30k 含 `[[` 的 sanitize 性能证据（p50 3.5ms / p95 13.7ms，预算 50ms）；roadmap/commands 过时表述订正；语法显隐与 trailer 徽记归属定为 M4。证据见 [m1a-phase-d-perf.txt](evidence/m1a-phase-d-perf.txt)。
+- S4：**完成**。右栏大纲 tab（层级/折叠/当前标题/点击定位）、块引用 `［引：］` 与悬停卡（目标/快照/来源）、独占段落嵌入只读卡片与悬空退化（含目标外部删除动态退化）、缺失附件占位框、索引不可用保留原文、`outline`/`missing_assets` 只读查询已落地；E1 见 [s4-outline-embeds.md](s4-outline-embeds.md) §7.1/§11，可复跑 `scripts/accept-s4.sh`。
+- S5：**完成**。双栏文件浏览器（文件夹树 + 当前文件夹清单/格式徽标）、`file_list` 只读查询、附件只列不算索引、侧栏调宽/收起、`docs.changed` 驱动清单刷新（附件变化不触发索引解析）已落地；E1 见 [s5-file-browser.md](s5-file-browser.md) §7.1/§11，可复跑 `scripts/accept-s5.sh`。
+- S6：下一步；硬化与摘录验收。
+
+- 非文本块 trailer ID 在普通模式仍以原文显示；trailer 徽记与语法显隐归 M4 编辑器打磨（S6 不做，见 roadmap M4 范围）。
 - 普通模式的 Markdown 语法标记显隐仍是 M0 现状；S0 只收口 ID 徽记/源码模式，屏 2 的语法显隐留后续编辑器打磨。
 - 文件清单是只读展示，不做附件预览或外部打开。
 - 设计稿是目标态，不是 M0 当前截图。
