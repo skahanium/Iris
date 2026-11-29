@@ -88,4 +88,4 @@ cargo bench -p iris-core --bench m0       见 §3
 
 **M0（macOS）验收通过。** 文件真相、索引可丢弃、零网络、写入门禁与崩溃安全均有 E1/E2 证据；S3/S4 人工矩阵完成；剩余 Windows（v1.1）、M4 dogfood、DevTools Timeline 口径与 `reconcile` 增量优化均明确后置，不阻塞 M1。
 
-下一步：打 tag `m0-macos`，创建 `m1/edit-core`，按 [roadmap](../roadmap.md) M1 先做 R1（块拆分/合并仲裁）。
+下一步（历史记录）：M0 已打 tag `m0-macos`；后续按版本分支纪律使用 `v0.2.0`，先做 R1（块拆分/合并仲裁），不再使用 `m1/edit-core`。

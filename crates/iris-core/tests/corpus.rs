@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use iris_core::parser::{Block, BlockKind, parse_doc};
+use iris_core::parser::{Block, BlockIdSpan, BlockKind, parse_doc};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -24,6 +24,8 @@ struct ExpectedBlock {
     start_utf16: usize,
     end_utf16: usize,
     text: String,
+    #[serde(default)]
+    block_id: Option<BlockIdSpan>,
 }
 
 fn kind_str(kind: BlockKind) -> &'static str {
@@ -54,6 +56,7 @@ fn to_expected(blocks: &[Block]) -> Expected {
                 start_utf16: b.start_utf16,
                 end_utf16: b.end_utf16,
                 text: b.text.clone(),
+                block_id: b.block_id.clone(),
             })
             .collect(),
     }
@@ -61,6 +64,67 @@ fn to_expected(blocks: &[Block]) -> Expected {
 
 fn corpus_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
+}
+
+#[derive(Deserialize)]
+struct TransactionCorpus {
+    version: u32,
+    cases: Vec<TransactionCase>,
+}
+
+#[derive(Deserialize)]
+struct TransactionCase {
+    name: String,
+    before: String,
+    after: String,
+    expected: String,
+    expected_ids: Vec<String>,
+}
+
+/// R1 无头事务语料（AGENTS 规则 6）：编辑器仲裁的期望输出必须能被 Rust
+/// parser 以同一组 effective ID 解析。这样两侧共享同一份语料，语义漂移会在这里暴露。
+#[test]
+fn block_id_transaction_corpus_is_parser_consistent() {
+    let path = corpus_dir().join("block-id-transactions.json");
+    let raw = fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!("缺少事务语料：{path:?}");
+    });
+    let corpus: TransactionCorpus = serde_json::from_str(&raw).unwrap();
+    assert_eq!(corpus.version, 2);
+    assert!(corpus.cases.len() >= 20, "事务语料至少 20 个用例");
+
+    for case in &corpus.cases {
+        assert!(!case.name.is_empty());
+        assert_ne!(
+            case.before, case.after,
+            "{}：事务必须真的改变文本",
+            case.name
+        );
+        let parsed = parse_doc(&case.expected);
+        let ids: Vec<String> = parsed
+            .blocks
+            .iter()
+            .filter_map(|b| b.block_id.as_ref().map(|s| s.id.clone()))
+            .collect();
+        assert_eq!(
+            ids, case.expected_ids,
+            "{}：parser 看到的 ID 不符",
+            case.name
+        );
+
+        let mut seen = std::collections::HashSet::new();
+        for id in &ids {
+            assert!(
+                iris_core::parser::is_valid_block_id(id),
+                "{}：非法 ID {id}",
+                case.name
+            );
+            assert!(seen.insert(id.clone()), "{}：ID {id} 重复", case.name);
+        }
+        if !case.expected.is_empty() {
+            assert!(!parsed.blocks.is_empty(), "{}：期望输出无块", case.name);
+        }
+    }
 }
 
 #[test]
@@ -133,6 +197,12 @@ fn corpus_matches_expected_json() {
                 path.display()
             );
             assert_eq!(a.text, e.text, "{} 第 {i} 块 text", path.display());
+            assert_eq!(
+                a.block_id,
+                e.block_id,
+                "{} 第 {i} 块 block_id",
+                path.display()
+            );
         }
     }
     assert!(cases >= 2, "语料至少 2 个用例");

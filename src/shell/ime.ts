@@ -6,6 +6,31 @@
 
 export const IME_GRACE_MS = 100;
 
+let composing = false;
+let compositionEndedAt = Number.NEGATIVE_INFINITY;
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "compositionstart",
+    () => {
+      composing = true;
+    },
+    true,
+  );
+  window.addEventListener(
+    "compositionend",
+    () => {
+      composing = false;
+      compositionEndedAt = performance.now();
+    },
+    true,
+  );
+}
+
+/** 组合中或刚结束的宽限窗口：按键仍归输入法，不交给编辑器命令。 */
+export function imeGraceActive(graceMs = IME_GRACE_MS): boolean {
+  return composing || performance.now() - compositionEndedAt < graceMs;
+}
+
 export function isImeComposing(
   event: Pick<KeyboardEvent, "isComposing">,
   composing: boolean,

@@ -14,6 +14,15 @@
 8. 导出依赖锁定：Pandoc 与 Typst 版本固定；升级必须通过黄金样例（docx / typst 源 / PDF）。
 9. 命令与事件先登记在 docs/commands.md，再实现；公共与内部命令分栏维护。
 
+## 版本与分支纪律
+
+- 当前版本：**0.2.0**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json` 与 `src-tauri/tauri.conf.json` 必须同步，`scripts/check-version.sh` 负责校验。
+- **每一次新建分支都必须是版本分支**，命名 `vMAJOR.MINOR.PATCH`；禁止 `feature/*`、`fix/*`、`m1/*` 等主题分支。版本与里程碑的映射见 [docs/roadmap.md](docs/roadmap.md) §1.3（如 v0.2.0 = M1a）。
+- 大版本、小版本、补丁版本一律新建对应版本分支；分支名即该分支要交付的目标版本。
+- 版本号只在对应版本分支上提升；验收通过后合入 `main`，并在合入提交上打 annotated tag `vMAJOR.MINOR.PATCH`。
+- 同一版本分支内可以有多组提交；不得把不同目标版本的工作混在同一分支。
+- 热修复同样从 `main` 新建补丁版本分支，不允许直接在 `main` 上开发。
+
 ## 技术约定
 
 - 外壳 Tauri 2；前端 TypeScript + React；编辑器 CodeMirror 6；索引器 Rust（comrak / rusqlite / notify）。

@@ -8,6 +8,9 @@ use ts_rs::TS;
 
 use crate::error::CoreError;
 use crate::model::CommandVisibility;
+use crate::parser::is_valid_block_id;
+use crate::path::{is_md, normalize_nfc, validate_link_rel};
+use crate::resolver::{block_snapshot, format_block_link, format_doc_link};
 use crate::session::Session;
 
 /// 命令描述符。IPC 类型的唯一定义处：ipc 层只 re-export，不另写同名字段。
@@ -185,6 +188,73 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "editor.toggleSource".into(),
+            title: "切换源码模式".into(),
+            description: "显示或隐藏块 ID 等源码标记（只改装饰，不改文档）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M1a".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "link.insert".into(),
+            title: "插入链接".into(),
+            description: "插入标准文档链接或块引用；首次引用块时冻结 ID".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M1a".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("sourceDoc", "string", true),
+                param("targetDoc", "string", true),
+                param("targetBlock", "string", false),
+                param("text", "string", false),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "block.copyLink".into(),
+            title: "复制块链接".into(),
+            description: "复制标准块引用（同文档 #^id，跨文档相对路径#^id）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M1a".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("doc", "string", true),
+                param("blockId", "string", true),
+                param("sourceDoc", "string", false),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "block.freeze".into(),
+            title: "冻结块身份".into(),
+            description: "为指定块写入全库唯一的冻结 ID".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M1a".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("doc", "string", true),
+                param("address", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "panel.toggleBacklinks".into(),
+            title: "切换反链面板".into(),
+            description: "打开或关闭右侧反链面板（宿主 UI 意图）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M1a".into(),
+            shortcut: Some("Cmd+Shift+B".into()),
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "index.rebuild".into(),
             title: "重建索引".into(),
             description: "全量重建索引".into(),
@@ -255,6 +325,128 @@ pub fn execute(
             let query = params.get("query").and_then(|v| v.as_str());
             Ok(serde_json::json!({ "action": "quickOpen", "query": query }))
         }
+        // 内核无 UI：返回宿主意图，由外壳切换装饰；不触碰文档与保存。
+        "editor.toggleSource" => Ok(serde_json::json!({ "action": "toggleSource" })),
+        "panel.toggleBacklinks" => Ok(serde_json::json!({ "action": "toggleBacklinks" })),
+        "link.insert" => {
+            let source = str_param(&params, "sourceDoc")?;
+            let target = str_param(&params, "targetDoc")?;
+            validate_md_path(source)?;
+            validate_md_path(target)?;
+            let target_block = optional_str(&params, "targetBlock");
+            let text = optional_str(&params, "text");
+
+            if let Some(block_ref) = target_block {
+                // 兼容 `#^id`、`^id` 与纯 id；`#h/¶o` 才是块地址。
+                let is_block_address = block_ref.starts_with('#') && !block_ref.starts_with("#^");
+                if is_block_address {
+                    // 块地址：首次引用经 block.freeze 写入 ID（唯一跨块写路径）。
+                    let result = session.freeze_block(target, block_ref)?;
+                    let snapshot = text
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| result.snapshot.clone());
+                    let markdown = format_block_link(source, target, &result.block_id, &snapshot);
+                    return Ok(serde_json::json!({
+                        "markdown": markdown,
+                        "kind": "block",
+                        "target_doc": target,
+                        "target_block": result.block_id,
+                        "snapshot": snapshot,
+                        "status": "ok",
+                        "frozen": true,
+                        "hash": result.hash,
+                        "mtime_ms": result.mtime_ms,
+                    }));
+                }
+                let id = block_ref
+                    .strip_prefix("#^")
+                    .or_else(|| block_ref.strip_prefix('^'))
+                    .unwrap_or(block_ref);
+                if !is_valid_block_id(id) {
+                    return Err(CoreError::InvalidParams);
+                }
+                match session.block_get_by_id(id) {
+                    Ok(record) => {
+                        if normalize_nfc(&record.doc) != normalize_nfc(target) {
+                            return Err(CoreError::InvalidParams);
+                        }
+                        let snapshot = text
+                            .map(|s| s.to_string())
+                            .unwrap_or_else(|| block_snapshot(&record.text));
+                        let markdown = format_block_link(source, &record.doc, id, &snapshot);
+                        return Ok(serde_json::json!({
+                            "markdown": markdown,
+                            "kind": "block",
+                            "target_doc": record.doc,
+                            "target_block": id,
+                            "snapshot": snapshot,
+                            "status": "ok",
+                            "frozen": false,
+                        }));
+                    }
+                    Err(CoreError::NotFound) => {
+                        let Some(text) = text else {
+                            return Err(CoreError::InvalidParams);
+                        };
+                        let markdown = format_block_link(source, target, id, text);
+                        return Ok(serde_json::json!({
+                            "markdown": markdown,
+                            "kind": "block",
+                            "target_doc": target,
+                            "target_block": id,
+                            "snapshot": text,
+                            "status": "dangling",
+                            "frozen": false,
+                        }));
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+
+            let exists = session.doc_exists(target)?;
+            let title = doc_title(session, target)?;
+            let snapshot = text.map(|s| s.to_string()).unwrap_or(title);
+            let markdown = format_doc_link(source, target, &snapshot);
+            Ok(serde_json::json!({
+                "markdown": markdown,
+                "kind": "doc",
+                "target_doc": target,
+                "target_block": null,
+                "snapshot": snapshot,
+                "status": if exists { "ok" } else { "dangling" },
+                "frozen": false,
+            }))
+        }
+        "block.copyLink" => {
+            let doc = str_param(&params, "doc")?;
+            let source = optional_str(&params, "sourceDoc").unwrap_or(doc);
+            validate_md_path(doc)?;
+            validate_md_path(source)?;
+            let id_param = str_param(&params, "blockId")?;
+            let id = id_param.strip_prefix('^').unwrap_or(id_param);
+            if !is_valid_block_id(id) {
+                return Err(CoreError::InvalidParams);
+            }
+            let record = session.block_get_by_id(id)?;
+            if normalize_nfc(&record.doc) != normalize_nfc(doc) {
+                return Err(CoreError::InvalidParams);
+            }
+            let snapshot = block_snapshot(&record.text);
+            let markdown = format_block_link(source, &record.doc, id, &snapshot);
+            Ok(serde_json::json!({
+                "markdown": markdown,
+                "block_id": id,
+                "snapshot": snapshot,
+                "target_doc": record.doc,
+                "status": "ok",
+            }))
+        }
+        "block.freeze" => {
+            let doc = str_param(&params, "doc")?;
+            let address = str_param(&params, "address")?;
+            let result = session.freeze_block(doc, address)?;
+            serde_json::to_value(&result).map_err(|e| CoreError::Internal(e.to_string()))
+        }
         "index.rebuild" => {
             let status = session.rebuild_index()?;
             serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))
@@ -273,6 +465,31 @@ fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, CoreError> {
         .get(key)
         .and_then(|v| v.as_str())
         .ok_or(CoreError::InvalidParams)
+}
+
+fn optional_str<'a>(params: &'a Value, key: &str) -> Option<&'a str> {
+    params.get(key).and_then(|v| v.as_str())
+}
+
+fn validate_md_path(path: &str) -> Result<(), CoreError> {
+    if !is_md(path) {
+        return Err(CoreError::InvalidParams);
+    }
+    validate_link_rel(path)
+}
+
+fn doc_title(session: &Session, target: &str) -> Result<String, CoreError> {
+    if let Some(meta) = session
+        .doc_list()?
+        .into_iter()
+        .find(|d| normalize_nfc(&d.rel_path) == normalize_nfc(target))
+    {
+        return Ok(meta.title);
+    }
+    let name = target.rsplit('/').next().unwrap_or(target);
+    Ok(crate::path::normalize_nfc(
+        name.strip_suffix(".md").unwrap_or(name),
+    ))
 }
 
 #[cfg(test)]
@@ -426,6 +643,426 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code(), "VAULT_NOT_FOUND");
+    }
+
+    fn linked_session(files: &[(&str, &str)]) -> (std::path::PathBuf, Session) {
+        let root = std::env::temp_dir().join(format!(
+            "iris-link-cmd-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        for (path, content) in files {
+            let p = root.join(path);
+            if let Some(parent) = p.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(p, content).unwrap();
+        }
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        (root, session)
+    }
+
+    fn run_link(session: &mut Session, id: &str, params: Value) -> Value {
+        execute(
+            session,
+            id,
+            params,
+            &serde_json::json!({ "hasDoc": true, "isDirty": false }),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn link_insert_formats_doc_links_with_relative_paths() {
+        let (root, mut session) = linked_session(&[
+            (
+                "note.md",
+                "# 笔记
+",
+            ),
+            (
+                "lit.md",
+                "# 文献
+",
+            ),
+            (
+                "dir/n.md", "正文
+",
+            ),
+        ]);
+        let value = run_link(
+            &mut session,
+            "link.insert",
+            serde_json::json!({ "sourceDoc": "dir/n.md", "targetDoc": "lit.md" }),
+        );
+        assert_eq!(value["markdown"], "[lit](../lit.md)");
+        assert_eq!(value["kind"], "doc");
+        assert_eq!(value["status"], "ok");
+        assert_eq!(value["target_block"], Value::Null);
+
+        let value = run_link(
+            &mut session,
+            "link.insert",
+            serde_json::json!({
+                "sourceDoc": "note.md", "targetDoc": "lit.md", "text": "自定义"
+            }),
+        );
+        assert_eq!(value["markdown"], "[自定义](lit.md)");
+
+        let value = run_link(
+            &mut session,
+            "link.insert",
+            serde_json::json!({ "sourceDoc": "note.md", "targetDoc": "missing.md", "text": "缺失" }),
+        );
+        assert_eq!(value["markdown"], "[缺失](missing.md)");
+        assert_eq!(value["status"], "dangling");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn link_insert_freezes_first_block_reference_then_reuses_id() {
+        let (root, mut session) = linked_session(&[
+            (
+                "note.md",
+                "# 笔记
+",
+            ),
+            (
+                "lit.md",
+                "# 文献
+
+关键段落
+",
+            ),
+        ]);
+        let value = run_link(
+            &mut session,
+            "link.insert",
+            serde_json::json!({
+                "sourceDoc": "note.md", "targetDoc": "lit.md", "targetBlock": "#1/¶2"
+            }),
+        );
+        let id = value["target_block"].as_str().unwrap().to_string();
+        assert_eq!(id.len(), 5);
+        assert_eq!(value["frozen"], true);
+        assert_eq!(value["status"], "ok");
+        assert_eq!(value["markdown"], format!("[关键段落](lit.md#^{id})"));
+        let text = std::fs::read_to_string(root.join("lit.md")).unwrap();
+        assert!(text.contains(&format!("关键段落 ^{id}")));
+        assert!(session.block_get_by_id(&id).is_ok());
+
+        let again = run_link(
+            &mut session,
+            "link.insert",
+            serde_json::json!({
+                "sourceDoc": "note.md", "targetDoc": "lit.md", "targetBlock": id
+            }),
+        );
+        assert_eq!(again["frozen"], false);
+        assert_eq!(again["markdown"], value["markdown"]);
+        assert_eq!(
+            std::fs::read_to_string(root.join("lit.md")).unwrap(),
+            text,
+            "二次引用不得重复写入"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn link_insert_and_copy_support_same_doc_block_refs() {
+        let (root, mut session) = linked_session(&[(
+            "note.md",
+            "# 笔记 ^n0t0e
+",
+        )]);
+        let value = run_link(
+            &mut session,
+            "link.insert",
+            serde_json::json!({
+                "sourceDoc": "note.md", "targetDoc": "note.md", "targetBlock": "n0t0e"
+            }),
+        );
+        assert_eq!(value["markdown"], "[笔记](#^n0t0e)");
+
+        let hashed = run_link(
+            &mut session,
+            "link.insert",
+            serde_json::json!({
+                "sourceDoc": "note.md", "targetDoc": "note.md", "targetBlock": "#^n0t0e"
+            }),
+        );
+        assert_eq!(hashed["markdown"], "[笔记](#^n0t0e)");
+
+        let copied = run_link(
+            &mut session,
+            "block.copyLink",
+            serde_json::json!({ "doc": "note.md", "blockId": "n0t0e" }),
+        );
+        assert_eq!(copied["markdown"], "[笔记](#^n0t0e)");
+        assert_eq!(copied["block_id"], "n0t0e");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn block_copy_link_cross_doc_and_validation() {
+        let (root, mut session) = linked_session(&[
+            (
+                "note.md",
+                "# 笔记
+",
+            ),
+            (
+                "sub/lit.md",
+                "# 文献 ^l1t1t
+",
+            ),
+        ]);
+        let copied = run_link(
+            &mut session,
+            "block.copyLink",
+            serde_json::json!({
+                "doc": "sub/lit.md", "blockId": "^l1t1t", "sourceDoc": "note.md"
+            }),
+        );
+        assert_eq!(copied["markdown"], "[文献](sub/lit.md#^l1t1t)");
+        assert_eq!(copied["snapshot"], "文献");
+
+        assert_eq!(
+            execute(
+                &mut session,
+                "block.copyLink",
+                serde_json::json!({ "doc": "note.md", "blockId": "bad" }),
+                &serde_json::json!({ "hasDoc": true }),
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            execute(
+                &mut session,
+                "block.copyLink",
+                serde_json::json!({ "doc": "note.md", "blockId": "abc12" }),
+                &serde_json::json!({ "hasDoc": true }),
+            )
+            .unwrap_err()
+            .code(),
+            "NOT_FOUND"
+        );
+        assert_eq!(
+            execute(
+                &mut session,
+                "block.copyLink",
+                serde_json::json!({ "doc": "note.md", "blockId": "l1t1t" }),
+                &serde_json::json!({ "hasDoc": true }),
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_PARAMS"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn link_commands_reject_invalid_paths_and_missing_block_text() {
+        let (root, mut session) = linked_session(&[(
+            "note.md",
+            "# 笔记
+",
+        )]);
+        for target in ["../x.md", "/abs.md", "x.txt"] {
+            let err = execute(
+                &mut session,
+                "link.insert",
+                serde_json::json!({ "sourceDoc": "note.md", "targetDoc": target }),
+                &serde_json::json!({ "hasDoc": true }),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(err.code(), "INVALID_PARAMS" | "INVALID_PATH"),
+                "{target} -> {err:?}"
+            );
+        }
+        let err = execute(
+            &mut session,
+            "link.insert",
+            serde_json::json!({
+                "sourceDoc": "note.md", "targetDoc": "missing.md", "targetBlock": "abc12"
+            }),
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS", "悬空块引用必须提供快照文本");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn execute_block_freeze_returns_id() {
+        let root = std::env::temp_dir().join(format!(
+            "iris-freeze-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.md"), "# A\n\n段落\n").unwrap();
+        let mut session = Session::new();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        let value = execute(
+            &mut session,
+            "block.freeze",
+            serde_json::json!({ "doc": "a.md", "address": "#1/¶2" }),
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap();
+        let id = value["block_id"].as_str().unwrap();
+        assert_eq!(id.len(), 5);
+        assert!(
+            id.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn backlink_panel_command_returns_host_intent() {
+        let mut session = Session::new();
+        assert_eq!(
+            execute(
+                &mut session,
+                "panel.toggleBacklinks",
+                serde_json::Value::Null,
+                &Value::Null,
+            )
+            .unwrap_err()
+            .code(),
+            "UNAVAILABLE"
+        );
+
+        let root = std::env::temp_dir().join(format!(
+            "iris-backlinks-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.md"), "# A\n").unwrap();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        let value = execute(
+            &mut session,
+            "panel.toggleBacklinks",
+            serde_json::Value::Null,
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap();
+        assert_eq!(value["action"], "toggleBacklinks");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn link_commands_are_registered_with_public_contract() {
+        let registry = registry();
+        let link = registry.iter().find(|d| d.id == "link.insert").unwrap();
+        assert_eq!(link.visibility, CommandVisibility::Public);
+        assert_eq!(link.milestone, "M1a");
+        assert_eq!(link.when, Some(WhenPredicate::HasDoc));
+        let names: Vec<&str> = link.params.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["sourceDoc", "targetDoc", "targetBlock", "text"]);
+        assert!(link.params[0].required && link.params[1].required);
+        assert!(!link.params[2].required && !link.params[3].required);
+
+        let copy = registry.iter().find(|d| d.id == "block.copyLink").unwrap();
+        assert_eq!(copy.visibility, CommandVisibility::Public);
+        assert_eq!(copy.when, Some(WhenPredicate::HasDoc));
+        let names: Vec<&str> = copy.params.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["doc", "blockId", "sourceDoc"]);
+        assert!(
+            registry
+                .iter()
+                .any(|d| d.id == "block.freeze" && d.visibility == CommandVisibility::Internal)
+        );
+
+        let panel = registry
+            .iter()
+            .find(|d| d.id == "panel.toggleBacklinks")
+            .expect("panel.toggleBacklinks 必须登记");
+        assert_eq!(panel.visibility, CommandVisibility::Internal);
+        assert_eq!(panel.shortcut.as_deref(), Some("Cmd+Shift+B"));
+        assert_eq!(panel.when, Some(WhenPredicate::HasDoc));
+        assert!(panel.params.is_empty());
+    }
+
+    #[test]
+    fn toggle_source_is_registered_public_and_returns_host_intent() {
+        let desc = registry()
+            .into_iter()
+            .find(|d| d.id == "editor.toggleSource")
+            .expect("editor.toggleSource 必须登记");
+        assert_eq!(desc.visibility, CommandVisibility::Public);
+        assert_eq!(desc.milestone, "M1a");
+        assert_eq!(desc.when, Some(WhenPredicate::HasDoc));
+
+        let mut session = Session::new();
+        // 无文档上下文：后端拒绝
+        assert_eq!(
+            execute(
+                &mut session,
+                "editor.toggleSource",
+                serde_json::Value::Null,
+                &Value::Null,
+            )
+            .unwrap_err()
+            .code(),
+            "UNAVAILABLE"
+        );
+
+        let root = std::env::temp_dir().join(format!(
+            "iris-toggle-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.md"), "# A\n").unwrap();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        let value = execute(
+            &mut session,
+            "editor.toggleSource",
+            serde_json::Value::Null,
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap();
+        assert_eq!(value["action"], "toggleSource");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

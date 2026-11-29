@@ -187,6 +187,147 @@ pub async fn doc_read(
         .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：按 `(doc, address)` 查询块（S0 §4.2）；只查索引，
+/// 索引不可用返回 `INDEX_UNAVAILABLE`。
+#[tauri::command]
+pub async fn block_get(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+    address: String,
+) -> Result<iris_core::index::BlockRecord, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.block_get(&doc, &address)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：按 effective block ID 查询块（S0 §4.2）。
+#[tauri::command]
+pub async fn block_get_by_id(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<iris_core::index::BlockRecord, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.block_get_by_id(&id)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：光标 UTF-16 偏移所在块（S2）。
+#[tauri::command]
+pub async fn block_at(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+    offset: usize,
+) -> Result<iris_core::index::BlockRecord, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.block_at(&doc, offset)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：文档大纲（S4 §4.1）。索引不可用返回 `INDEX_UNAVAILABLE`。
+#[tauri::command]
+pub async fn outline(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+) -> Result<Vec<iris_core::index::OutlineItem>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.outline(&doc)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：缺失附件（S4 §4.4）；不依赖索引，索引不可用时仍可用。
+#[tauri::command]
+pub async fn missing_assets(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+) -> Result<Vec<iris_core::resolver::AssetRef>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.missing_assets(&doc)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：文件清单（S5 §4.1）。`folder` 缺省列全库；附件只列不算索引。
+#[tauri::command]
+pub async fn file_list(
+    state: tauri::State<'_, AppState>,
+    folder: Option<String>,
+) -> Result<iris_core::vault::FileList, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.file_list(folder.as_deref())?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：`[[` 补全候选（S2）。
+#[tauri::command]
+pub async fn link_candidates(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<iris_core::index::LinkCandidate>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.link_candidates(&doc, &query, limit.unwrap_or(20))?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：来源文档的链接（S1）。索引不可用返回 `INDEX_UNAVAILABLE`。
+#[tauri::command]
+pub async fn links_for_source(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+) -> Result<Vec<iris_core::index::LinkRecord>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.links_for_source(&doc)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：目标文档/块的反链（S1）；含悬空记录。
+#[tauri::command]
+pub async fn backlinks_for(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+    block_id: Option<String>,
+) -> Result<Vec<iris_core::index::LinkRecord>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.backlinks_for(&doc, block_id.as_deref())?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：索引状态（S3）。
 #[tauri::command]
 pub async fn index_status(state: tauri::State<'_, AppState>) -> Result<IndexStatus, IpcError> {
@@ -231,9 +372,9 @@ pub async fn index_errors(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
-/// 测试钩子总开关（仅测试构建使用；发布构建不会设置该环境变量）。
+/// 测试钩子总开关（仅 debug 构建；release 即使设置环境变量也不可写盘）。
 fn test_hook_enabled() -> bool {
-    std::env::var("IRIS_TEST_HOOK").ok().as_deref() == Some("1")
+    cfg!(debug_assertions) && std::env::var("IRIS_TEST_HOOK").ok().as_deref() == Some("1")
 }
 
 /// 测试配置：vault/doc 自动打开、是否启用性能 trace。
@@ -246,6 +387,8 @@ pub fn test_config() -> Result<Value, IpcError> {
         "hook": true,
         "vault": std::env::var("IRIS_TEST_VAULT").ok(),
         "doc": std::env::var("IRIS_TEST_DOC").ok(),
+        "block": std::env::var("IRIS_TEST_BLOCK").ok(),
+        "backlink_doc": std::env::var("IRIS_TEST_BACKLINK_DOC").ok(),
         "perf": std::env::var("IRIS_TEST_PERF").ok().as_deref() == Some("1"),
         "input": std::env::var("IRIS_TEST_INPUT").ok().as_deref() == Some("1"),
     }))
@@ -305,6 +448,9 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
                 "doc.changed",
                 serde_json::json!({ "relPath": rel_path, "change": change }),
             ),
+            KernelEvent::LinksChanged { rel_path } => {
+                ("links.changed", serde_json::json!({ "relPath": rel_path }))
+            }
             KernelEvent::DocsChanged => ("docs.changed", serde_json::json!({})),
         };
         // Tauri 事件名不允许点号；传输层用单一合法事件，逻辑名保留在载荷内。

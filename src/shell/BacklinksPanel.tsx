@@ -1,0 +1,216 @@
+// S3/S4：右侧面板。反链与大纲只读展示，点击条目由宿主完成导航与定位。
+
+import { useEffect, useState } from "react";
+import type { LinkRecord } from "../ipc/bindings/LinkRecord";
+import type { OutlineItem } from "../ipc/bindings/OutlineItem";
+import {
+  backlinkExcerpt,
+  groupBacklinks,
+  isCurrentBlock,
+  sourceTitle,
+} from "./backlinks";
+import { currentOutlineIndex, outlineRows, toggleCollapsed } from "./outline";
+import styles from "./BacklinksPanel.module.css";
+
+export type PanelTab = "outline" | "backlinks";
+
+export interface BacklinksState {
+  kind: "idle" | "loading" | "ready" | "error";
+  message?: string;
+}
+
+export interface BacklinksPanelProps {
+  doc: string | null;
+  tab: PanelTab;
+  items: LinkRecord[];
+  state: BacklinksState;
+  currentBlockId: string | null;
+  /** source_doc → 标题；缺失时退回路径。 */
+  titles: Record<string, string>;
+  /** 大纲（S4）：与文档同源的标题清单。 */
+  outlineItems: OutlineItem[];
+  outlineState: BacklinksState;
+  /** 光标 UTF-16 偏移；大纲据此高亮当前标题。 */
+  currentOffset: number | null;
+  onTab: (tab: PanelTab) => void;
+  onClose: () => void;
+  onGoTo: (item: LinkRecord) => void;
+  onGoToOutline: (item: OutlineItem) => void;
+}
+
+export function BacklinksPanel({
+  doc,
+  tab,
+  items,
+  state,
+  currentBlockId,
+  titles,
+  outlineItems,
+  outlineState,
+  currentOffset,
+  onTab,
+  onClose,
+  onGoTo,
+  onGoToOutline,
+}: BacklinksPanelProps) {
+  const groups = groupBacklinks(items);
+  const dangling = items.filter((item) => item.status === "dangling").length;
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  // 折叠按块地址记录，地址跨文档不通用：换文档必须重置（S4）。
+  useEffect(() => {
+    setCollapsed(new Set());
+  }, [doc]);
+  const rows = outlineRows(outlineItems, collapsed);
+  const currentIndex = currentOutlineIndex(outlineItems, currentOffset);
+
+  return (
+    <aside className={styles.panel} aria-label="反链面板">
+      <div className={styles.tabs} role="tablist" aria-label="右侧面板">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "outline"}
+          className={styles.tab}
+          onClick={() => onTab("outline")}
+        >
+          大纲
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "backlinks"}
+          className={styles.tab}
+          onClick={() => onTab("backlinks")}
+        >
+          反链
+        </button>
+        <button
+          type="button"
+          className={styles.collapse}
+          onClick={onClose}
+          aria-label="收起面板"
+          title="收起面板"
+        >
+          »
+        </button>
+      </div>
+
+      {tab === "outline" ? (
+        <div className={styles.body} role="tabpanel" aria-label="大纲">
+          {!doc && <p className={styles.empty}>先打开一篇文档。</p>}
+          {doc && outlineState.kind === "loading" && (
+            <p className={styles.empty}>正在生成大纲…</p>
+          )}
+          {doc && outlineState.kind === "error" && (
+            <p className={styles.error} role="alert">
+              索引不可用：{outlineState.message || "请稍后重试"}
+            </p>
+          )}
+          {doc && outlineState.kind === "ready" && rows.length === 0 && (
+            <p className={styles.empty}>这篇文档还没有标题。</p>
+          )}
+          {doc &&
+            outlineState.kind === "ready" &&
+            rows.map((row) => {
+              const active = outlineItems.indexOf(row.item) === currentIndex;
+              return (
+                <div
+                  className={styles.outlineRow}
+                  key={row.item.address}
+                  style={{ paddingLeft: `${row.depth * 12}px` }}
+                >
+                  {row.hasChildren ? (
+                    <button
+                      type="button"
+                      className={styles.outlineToggle}
+                      aria-label={row.collapsed ? "展开" : "折叠"}
+                      title={row.collapsed ? "展开" : "折叠"}
+                      onClick={() => setCollapsed(toggleCollapsed(collapsed, row.item.address))}
+                    >
+                      {row.collapsed ? "▸" : "▾"}
+                    </button>
+                  ) : (
+                    <span className={styles.outlineToggleSpacer} />
+                  )}
+                  <button
+                    type="button"
+                    className={styles.outlineItem}
+                    data-current={active ? "true" : "false"}
+                    title={row.item.text || row.item.address}
+                    aria-label={`跳转到 ${row.item.text || row.item.address}`}
+                    onClick={() => onGoToOutline(row.item)}
+                  >
+                    {row.item.text || "（无标题）"}
+                  </button>
+                </div>
+              );
+            })}
+        </div>
+      ) : (
+        <div className={styles.body} role="tabpanel" aria-label="反链">
+          <div className={styles.count}>
+            反向链接 · {state.kind === "ready" ? items.length : "—"}
+            {state.kind === "ready" && dangling > 0 && (
+              <span className={styles.countDangling}>悬空 {dangling}</span>
+            )}
+          </div>
+
+          {!doc && <p className={styles.empty}>先打开一篇文档。</p>}
+          {doc && state.kind === "loading" && (
+            <p className={styles.empty}>正在查询反链…</p>
+          )}
+          {doc && state.kind === "error" && (
+            <p className={styles.error} role="alert">
+              索引不可用：{state.message || "请稍后重试"}
+            </p>
+          )}
+          {doc && state.kind === "ready" && groups.length === 0 && (
+            <p className={styles.empty}>还没有反向链接。</p>
+          )}
+
+          {doc &&
+            state.kind === "ready" &&
+            groups.map((group) => (
+              <section className={styles.group} key={group.sourceDoc}>
+                <h3
+                  className={styles.groupTitle}
+                  title={group.sourceDoc}
+                >
+                  {sourceTitle(group.sourceDoc, titles)}
+                </h3>
+                {group.items.map((item, index) => {
+                  const current = isCurrentBlock(item, currentBlockId);
+                  const hanging = item.status === "dangling";
+                  const excerpt = backlinkExcerpt(item);
+                  return (
+                    <button
+                      type="button"
+                      className={styles.item}
+                      data-current={current ? "true" : "false"}
+                      data-dangling={hanging ? "true" : "false"}
+                      key={`${group.sourceDoc}-${item.source_block}-${index}`}
+                      title={`${group.sourceDoc} ${item.source_block}`}
+                      aria-label={`跳转到 ${sourceTitle(group.sourceDoc, titles)} ${item.source_block}`}
+                      onClick={() => onGoTo(item)}
+                    >
+                      <span className={styles.excerpt}>
+                        {excerpt.before}
+                        <span className={styles.ref}>{excerpt.ref}</span>
+                        {excerpt.after}
+                        {hanging && (
+                          <span className={styles.danglingNote}>
+                            （目标已删除）
+                          </span>
+                        )}
+                      </span>
+                      {hanging && <span className={styles.dangling}>悬空</span>}
+                    </button>
+                  );
+                })}
+              </section>
+            ))}
+        </div>
+      )}
+    </aside>
+  );
+}

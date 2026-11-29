@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
 
 const h = vi.hoisted(() => {
   type FakeStatus = {
@@ -26,6 +27,15 @@ const h = vi.hoisted(() => {
   const executeCommand = vi.fn();
   const readDoc = vi.fn();
   const docList = vi.fn();
+  const blockAt = vi.fn();
+  const blockGet = vi.fn();
+  const blockGetById = vi.fn();
+  const outline = vi.fn();
+  const missingAssets = vi.fn();
+  const fileList = vi.fn();
+  const linkCandidates = vi.fn();
+  const linksForSource = vi.fn();
+  const backlinksFor = vi.fn();
   const close = vi.fn();
   let closeHandler: CloseHandler | null = null;
   const onCloseRequested = vi.fn(async (handler: CloseHandler) => {
@@ -60,22 +70,25 @@ const h = vi.hoisted(() => {
     dirty = false;
     status: FakeStatus = { kind: "saved", baselineHash: "h0" };
     latest = "";
+    savedText = "";
     disposed = false;
     private readonly opts: FakeCoordinatorOptions;
 
     constructor(text: string, _hash: string, opts: FakeCoordinatorOptions) {
       this.latest = text;
+      this.savedText = text;
       this.opts = opts;
       instances.push(this);
     }
 
     noteChange(text: string, _composing = false): void {
       this.latest = text;
-      this.dirty = true;
-      this.emit({ kind: "dirty", baselineHash: "h0" });
+      this.dirty = text !== this.savedText;
+      if (this.dirty) this.emit({ kind: "dirty", baselineHash: "h0" });
     }
 
     async requestSave(): Promise<void> {
+      this.savedText = this.latest;
       this.dirty = false;
       this.emit({ kind: "saved", baselineHash: "h1" });
     }
@@ -93,12 +106,13 @@ const h = vi.hoisted(() => {
     }
 
     setBaseline(hash: string): void {
-      this.dirty = true;
+      this.dirty = this.latest !== this.savedText;
       this.emit({ kind: "dirty", baselineHash: hash });
     }
 
     resolveConflict(text: string, hash: string): void {
       this.latest = text;
+      this.savedText = text;
       this.dirty = false;
       this.emit({ kind: "saved", baselineHash: hash });
     }
@@ -148,6 +162,15 @@ const h = vi.hoisted(() => {
     executeCommand,
     readDoc,
     docList,
+    blockAt,
+    blockGet,
+    blockGetById,
+    outline,
+    missingAssets,
+    fileList,
+    linkCandidates,
+    linksForSource,
+    backlinksFor,
     close,
     onCloseRequested,
     listen,
@@ -185,6 +208,15 @@ vi.mock("../ipc/commands", () => ({
   executeCommand: h.executeCommand,
   readDoc: h.readDoc,
   docList: h.docList,
+  blockAt: h.blockAt,
+  blockGet: h.blockGet,
+  blockGetById: h.blockGetById,
+  outline: h.outline,
+  missingAssets: h.missingAssets,
+  fileList: h.fileList,
+  linkCandidates: h.linkCandidates,
+  linksForSource: h.linksForSource,
+  backlinksFor: h.backlinksFor,
   indexStatus: async () => ({
     state: "ready",
     done: 0,
@@ -260,6 +292,46 @@ const commands = [
     milestone: "M0",
     shortcut: null,
   },
+  {
+    id: "editor.toggleSource",
+    title: "切换源码模式",
+    description: "",
+    visibility: "public",
+    milestone: "M1a",
+    shortcut: null,
+  },
+  {
+    id: "link.insert",
+    title: "插入链接",
+    description: "",
+    visibility: "public",
+    milestone: "M1a",
+    shortcut: null,
+  },
+  {
+    id: "block.copyLink",
+    title: "复制块链接",
+    description: "",
+    visibility: "public",
+    milestone: "M1a",
+    shortcut: null,
+  },
+  {
+    id: "block.freeze",
+    title: "冻结当前块",
+    description: "",
+    visibility: "internal",
+    milestone: "M1a",
+    shortcut: null,
+  },
+  {
+    id: "panel.toggleBacklinks",
+    title: "切换反链面板",
+    description: "",
+    visibility: "internal",
+    milestone: "M1a",
+    shortcut: "Cmd+Shift+B",
+  },
 ];
 
 afterEach(cleanup);
@@ -272,6 +344,49 @@ beforeEach(() => {
   h.readDoc.mockReset();
   h.docList.mockReset();
   h.docList.mockResolvedValue([]);
+  h.blockAt.mockReset();
+  h.blockGet.mockReset();
+  h.blockGet.mockResolvedValue({
+    doc: "b.md",
+    address: "#1/¶1",
+    block_id: null,
+    kind: "paragraph",
+    start_byte: 0,
+    end_byte: 5,
+    start_utf16: 5,
+    end_utf16: 10,
+    text: "来源",
+  });
+  h.linkCandidates.mockReset();
+  h.linkCandidates.mockResolvedValue([]);
+  h.blockGetById.mockReset();
+  h.blockGetById.mockResolvedValue({
+    doc: "lit.md",
+    address: "#1/¶2",
+    block_id: "l1t1t",
+    kind: "paragraph",
+    start_byte: 0,
+    end_byte: 5,
+    start_utf16: 0,
+    end_utf16: 5,
+    text: "关键段落内容",
+  });
+  h.outline.mockReset();
+  h.outline.mockResolvedValue([]);
+  h.missingAssets.mockReset();
+  h.missingAssets.mockResolvedValue([]);
+  h.fileList.mockReset();
+  h.fileList.mockResolvedValue({
+    entries: [
+      { rel_path: "a.md", kind: "md", size: 5 },
+      { rel_path: "assets/fig.png", kind: "attachment", size: 3 },
+    ],
+    warnings: [],
+  });
+  h.linksForSource.mockReset();
+  h.linksForSource.mockResolvedValue([]);
+  h.backlinksFor.mockReset();
+  h.backlinksFor.mockResolvedValue([]);
   h.close.mockReset();
   h.onCloseRequested.mockClear();
   h.listen.mockClear();
@@ -291,6 +406,10 @@ beforeEach(() => {
     if (id === "doc.create")
       return { rel_path: "new.md", hash: "h-new", mtime_ms: 0 };
     if (id === "doc.save") return { hash: "h-save", mtime_ms: 0 };
+    if (id === "editor.toggleSource") return { action: "toggleSource" };
+    if (id === "panel.toggleBacklinks") return { action: "toggleBacklinks" };
+    if (id === "block.copyLink") return { markdown: "[alpha](#^a1b2c)" };
+    if (id === "block.freeze") return { block_id: "abc12" };
     return {};
   });
 });
@@ -302,7 +421,30 @@ async function mountWithDoc() {
   await screen.findByTitle("a.md");
   fireEvent.click(screen.getByTitle("a.md"));
   await waitFor(() => expect(h.instances).toHaveLength(1));
+  await waitFor(() =>
+    expect(
+      document.querySelector('[data-nav-lock="idle"]'),
+    ).toBeTruthy(),
+  );
   return h.instances[0];
+}
+
+/** 等徽记装饰完成（DocEditor 挂载与 Lezer 解析是异步渲染）。 */
+async function waitBadge(): Promise<HTMLElement> {
+  return await waitFor(() => {
+    const badge = document.querySelector<HTMLElement>(".cm-block-id");
+    expect(badge).toBeTruthy();
+    return badge!;
+  });
+}
+
+/** 等文档导航锁释放后再触发 ⌘K；面板打开是异步的，重试按键避免时序抖动。 */
+async function openPalette() {
+  await waitFor(() => {
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    expect(screen.queryByLabelText("命令过滤")).not.toBeNull();
+  });
+  return screen.getByLabelText("命令过滤");
 }
 
 describe("App 导航守卫与关窗", () => {
@@ -347,8 +489,7 @@ describe("App 导航守卫与关窗", () => {
     });
     h.confirm.mockResolvedValue(false);
 
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
-    const input = await screen.findByLabelText("命令过滤");
+    const input = await openPalette();
     fireEvent.change(input, { target: { value: "重新载入" } });
     fireEvent.click(screen.getByText("重新载入"));
 
@@ -423,6 +564,160 @@ describe("App 导航守卫与关窗", () => {
     expect(await screen.findByLabelText("快速打开过滤")).toBeTruthy();
   });
 
+  it("命令面板列出插入链接/复制块链接/冻结当前块", async () => {
+    await mountWithDoc();
+    await openPalette();
+    expect(screen.getByText("插入链接")).toBeTruthy();
+    expect(screen.getByText("复制块链接")).toBeTruthy();
+    expect(screen.getByText("冻结当前块")).toBeTruthy();
+  });
+
+  it("点击块徽记复制标准块链接", async () => {
+    h.readDoc.mockResolvedValue({ ...docContent, text: "alpha ^a1b2c" });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    await mountWithDoc();
+    const badge = await waitBadge();
+    fireEvent.mouseDown(badge);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("[alpha](#^a1b2c)"));
+    expect(
+      h.executeCommand.mock.calls.some(
+        ([id, params]) =>
+          id === "block.copyLink" &&
+          (params as { blockId?: string }).blockId === "a1b2c",
+      ),
+    ).toBe(true);
+  });
+
+  it("冻结当前块：先保存、查光标块并调用 block.freeze", async () => {
+    h.blockAt.mockResolvedValue({
+      doc: "a.md",
+      address: "#1/¶2",
+      block_id: null,
+      kind: "paragraph",
+      start_byte: 0,
+      end_byte: 1,
+      start_utf16: 0,
+      end_utf16: 1,
+      text: "hello",
+    });
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "hello ^abc12",
+      hash: "h-freeze",
+    });
+    const coordinator = await mountWithDoc();
+    await openPalette();
+    fireEvent.click(screen.getByText("冻结当前块"));
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(
+          ([id, params]) =>
+            id === "block.freeze" &&
+            (params as { address?: string }).address === "#1/¶2",
+        ),
+      ).toBe(true),
+    );
+    expect(coordinator.isDirty()).toBe(false);
+    await waitFor(() => expect(h.readDoc).toHaveBeenCalledTimes(2)); // 打开 + 冻结后重载
+  });
+
+  it("links_for_source 的悬空状态驱动正文目标已删除标记", async () => {
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "见 [历史快照](missing.md)。",
+    });
+    h.linksForSource.mockResolvedValue([
+      {
+        source_doc: "a.md",
+        source_block: "#0/¶1",
+        source_text: "见 [历史快照](missing.md)。",
+        target_doc: "missing.md",
+        target_block: null,
+        kind: "doc",
+        raw: "[历史快照](missing.md)",
+        snapshot: "历史快照",
+        status: "dangling",
+      },
+    ]);
+    await mountWithDoc();
+    await waitFor(() => {
+      expect(document.querySelector(".cm-link-dangling-note")?.textContent).toBe(
+        "目标已删除",
+      );
+    });
+    expect(document.querySelector(".cm-content")?.textContent).toContain(
+      "历史快照",
+    );
+  });
+
+  it("瞬态 [[ 不丢前置文本：可落盘缓冲保留并标脏", async () => {
+    const coordinator = await mountWithDoc();
+    const dom = document.querySelector(".cm-editor") as HTMLElement | null;
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    view!.dispatch({
+      changes: { from: 0, insert: "参考 [[术语" },
+      selection: { anchor: 7 },
+    });
+
+    await waitFor(() =>
+      expect(coordinator.getLatestText()).toBe("参考 术语hello"),
+    );
+    expect(coordinator.getLatestText()).not.toContain("[[");
+    expect(coordinator.isDirty()).toBe(true);
+  });
+
+  it("瞬态 [[ 下切换文档仍会冲刷前置正文", async () => {
+    const coordinator = await mountWithDoc();
+    const dom = document.querySelector(".cm-editor") as HTMLElement | null;
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    view!.dispatch({
+      changes: { from: 0, insert: "参考 [[术语" },
+      selection: { anchor: 7 },
+    });
+    await waitFor(() =>
+      expect(coordinator.getLatestText()).toBe("参考 术语hello"),
+    );
+    const save = vi.spyOn(coordinator, "requestSave");
+
+    fireEvent.click(screen.getByText("打开…"));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(coordinator.getLatestText()).toBe("参考 术语hello");
+  });
+
+  it("插入链接命令写 [[ 并打开补全，瞬态输入不进入保存缓冲", async () => {
+    const coordinator = await mountWithDoc();
+    await openPalette();
+    fireEvent.click(screen.getByText("插入链接"));
+    await waitFor(() =>
+      expect(document.querySelector(".cm-content")?.textContent).toContain("[["),
+    );
+    expect(coordinator.getLatestText().includes("[[")).toBe(false);
+    expect(coordinator.isDirty()).toBe(false);
+  });
+
+  it("源码模式命令只切换装饰，不触发保存", async () => {
+    h.readDoc.mockResolvedValue({ ...docContent, text: "alpha ^a1b2c" });
+    const coordinator = await mountWithDoc();
+    const save = vi.spyOn(coordinator, "requestSave");
+    await waitBadge();
+
+    const input = await openPalette();
+    fireEvent.change(input, { target: { value: "源码" } });
+    fireEvent.click(await screen.findByText("切换源码模式"));
+
+    await waitFor(() => expect(document.querySelector(".cm-block-id")).toBeNull());
+    expect(document.querySelector(".cm-block-id-source")?.textContent).toBe("^a1b2c");
+    expect(save).not.toHaveBeenCalled();
+    expect(
+      h.executeCommand.mock.calls.some(([id]) => id === "editor.toggleSource"),
+    ).toBe(true);
+  });
+
   it("外部修改干净文档：自动采纳磁盘内容，不弹冲突框", async () => {
     const coordinator = await mountWithDoc();
     coordinator.dirty = false;
@@ -455,6 +750,14 @@ describe("App 导航守卫与关窗", () => {
       ...vaultInfo.docs,
       { rel_path: "b.md", title: "b", size: 1, mtime_ms: 0 },
     ]);
+    h.fileList.mockResolvedValue({
+      entries: [
+        { rel_path: "a.md", kind: "md", size: 5 },
+        { rel_path: "b.md", kind: "md", size: 1 },
+        { rel_path: "assets/fig.png", kind: "attachment", size: 3 },
+      ],
+      warnings: [],
+    });
     await act(async () => {
       await h.emit("doc.changed", { relPath: "b.md", change: "created" });
     });
@@ -467,6 +770,399 @@ describe("App 导航守卫与关窗", () => {
       await h.emit("doc.changed", { relPath: "a.md", change: "deleted" });
     });
     expect(await screen.findByText(/已在外部删除或移动/)).toBeTruthy();
+  });
+
+  it("⌘⇧B 打开反链面板：分组、当前块朱砂线与悬空", async () => {
+    h.backlinksFor.mockResolvedValue([
+      {
+        source_doc: "a.md",
+        source_block: "#1/¶2",
+        source_text: "原文块： [历史快照](a.md#^a1b2c) 被引用。",
+        target_doc: "a.md",
+        target_block: "a1b2c",
+        kind: "block",
+        raw: "[历史快照](a.md#^a1b2c)",
+        snapshot: "历史快照",
+        status: "ok",
+      },
+      {
+        source_doc: "b.md",
+        source_block: "#1/¶1",
+        source_text: "见 [丢失快照](a.md#^zzzzz)。",
+        target_doc: "a.md",
+        target_block: "zzzzz",
+        kind: "block",
+        raw: "[丢失快照](a.md#^zzzzz)",
+        snapshot: "丢失快照",
+        status: "dangling",
+      },
+    ]);
+    h.blockAt.mockResolvedValue({
+      doc: "a.md",
+      address: "#1/¶2",
+      block_id: "a1b2c",
+      kind: "paragraph",
+      start_byte: 0,
+      end_byte: 5,
+      start_utf16: 5,
+      end_utf16: 10,
+      text: "alpha ^a1b2c",
+    });
+    await mountWithDoc();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+
+    await waitFor(() =>
+      expect(screen.getByText(/反向链接 · 2/)).toBeTruthy(),
+    );
+    expect(
+      h.executeCommand.mock.calls.some(([id]) => id === "panel.toggleBacklinks"),
+    ).toBe(true);
+    expect(screen.getByText("历史快照", { exact: false })).toBeTruthy();
+    const current = await waitFor(() => {
+      const item = document.querySelector<HTMLElement>(
+        'button[data-current="true"]',
+      );
+      expect(item).toBeTruthy();
+      return item!;
+    });
+    expect(current.textContent).toContain("历史快照");
+    expect(document.querySelector('button[data-dangling="true"]')?.textContent).toContain(
+      "目标已删除",
+    );
+    expect(screen.getByText(/悬空 1/)).toBeTruthy();
+  });
+
+  it("links.changed 在 1 秒内刷新反链面板且不打断编辑", async () => {
+    const first = {
+      source_doc: "a.md",
+      source_block: "#1/¶2",
+      source_text: "[快照一](a.md)",
+      target_doc: "a.md",
+      target_block: null,
+      kind: "doc" as const,
+      raw: "[快照一](a.md)",
+      snapshot: "快照一",
+      status: "ok" as const,
+    };
+    const second = {
+      ...first,
+      source_doc: "b.md",
+      source_text: "[快照二](a.md)",
+      raw: "[快照二](a.md)",
+      snapshot: "快照二",
+    };
+    h.backlinksFor.mockResolvedValue([first]);
+    await mountWithDoc();
+    fireEvent.click(screen.getByText("面板"));
+    await waitFor(() => expect(screen.getByText(/反向链接 · 1/)).toBeTruthy());
+
+    h.backlinksFor.mockResolvedValue([first, second]);
+    await act(async () => {
+      await h.emit("links.changed", { relPath: "a.md" });
+    });
+    await waitFor(
+      () => expect(screen.getByText(/反向链接 · 2/)).toBeTruthy(),
+      { timeout: 1000 },
+    );
+    expect(document.querySelector(".cm-content")).toBeTruthy();
+    expect(
+      h.executeCommand.mock.calls.some(([id]) => id === "doc.save"),
+    ).toBe(false);
+  });
+
+  it("点击反链打开来源文档并定位来源块", async () => {
+    const item = {
+      source_doc: "b.md",
+      source_block: "#1/¶2",
+      source_text: "原文块： [历史快照](a.md) 被引用。",
+      target_doc: "a.md",
+      target_block: null,
+      kind: "doc" as const,
+      raw: "[历史快照](a.md)",
+      snapshot: "历史快照",
+      status: "ok" as const,
+    };
+    h.backlinksFor.mockResolvedValue([item]);
+    h.blockGet.mockResolvedValue({
+      doc: "b.md",
+      address: "#1/¶2",
+      block_id: null,
+      kind: "paragraph",
+      start_byte: 6,
+      end_byte: 12,
+      start_utf16: 7,
+      end_utf16: 13,
+      text: "来源块",
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "b.md"
+        ? { ...docContent, rel_path: "b.md", text: "# B\n\n来源块", hash: "hb" }
+        : docContent,
+    );
+    await mountWithDoc();
+    fireEvent.click(screen.getByText("面板"));
+    const button = await screen.findByRole("button", {
+      name: /跳转到 b.md/,
+    });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(h.blockGet).toHaveBeenCalledWith("b.md", "#1/¶2"));
+    await waitFor(() => expect(h.readDoc).toHaveBeenCalledWith("b.md"));
+    await waitFor(() =>
+      expect(document.querySelector(".cm-content")?.textContent).toContain("来源块"),
+    );
+  });
+
+  it("点击同文档反链原地定位，不重新读文档", async () => {
+    const item = {
+      source_doc: "a.md",
+      source_block: "#1/¶2",
+      source_text: "原文块： [历史快照](a.md#^a1b2c) 被引用。",
+      target_doc: "a.md",
+      target_block: "a1b2c",
+      kind: "block" as const,
+      raw: "[历史快照](a.md#^a1b2c)",
+      snapshot: "历史快照",
+      status: "ok" as const,
+    };
+    h.backlinksFor.mockResolvedValue([item]);
+    h.blockGet.mockResolvedValue({
+      doc: "a.md",
+      address: "#1/¶2",
+      block_id: "a1b2c",
+      kind: "paragraph",
+      start_byte: 0,
+      end_byte: 5,
+      start_utf16: 3,
+      end_utf16: 8,
+      text: "hello",
+    });
+    await mountWithDoc();
+    fireEvent.click(screen.getByText("面板"));
+    const button = await screen.findByRole("button", {
+      name: /跳转到 a/,
+    });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(h.blockGet).toHaveBeenCalledWith("a.md", "#1/¶2"));
+    expect(h.readDoc).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".cm-content")).toBeTruthy();
+  });
+
+  it("索引不可用时反链面板显示原因，不阻塞编辑", async () => {
+    h.backlinksFor.mockRejectedValue({
+      code: "INDEX_UNAVAILABLE",
+      message: "索引不可用",
+    });
+    await mountWithDoc();
+    fireEvent.click(screen.getByText("面板"));
+    expect((await screen.findByRole("alert")).textContent).toContain("索引不可用");
+    expect(document.querySelector(".cm-content")).toBeTruthy();
+  });
+
+  it("大纲 tab 显示标题树，点击定位到标题偏移", async () => {
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "# 一\n\n正文段落\n\n## 二\n\n更多正文\n",
+    });
+    h.outline.mockResolvedValue([
+      {
+        level: 1,
+        text: "一",
+        block_id: null,
+        address: "#1/¶1",
+        start_utf16: 0,
+      },
+      {
+        level: 2,
+        text: "二",
+        block_id: "e2e2e",
+        address: "#2/¶1",
+        start_utf16: 14,
+      },
+    ]);
+    await mountWithDoc();
+    fireEvent.click(screen.getByText("面板"));
+    fireEvent.click(await screen.findByRole("tab", { name: "大纲" }));
+    await waitFor(() => expect(h.outline).toHaveBeenCalledWith("a.md"));
+    expect(await screen.findByText("一")).toBeTruthy();
+    expect(screen.getByText("二")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("二"));
+    await waitFor(() => {
+      const dom = document.querySelector<HTMLElement>(".cm-editor");
+      const view = dom ? EditorView.findFromDOM(dom) : null;
+      expect(view?.state.selection.main.head).toBe(14);
+    });
+  });
+
+  it("大纲空态：无标题文档显示空白提示", async () => {
+    h.outline.mockResolvedValue([]);
+    await mountWithDoc();
+    fireEvent.click(screen.getByText("面板"));
+    fireEvent.click(await screen.findByRole("tab", { name: "大纲" }));
+    expect(await screen.findByText("这篇文档还没有标题。")).toBeTruthy();
+  });
+
+  it("独占段落嵌入解析目标内容并渲染只读卡片", async () => {
+    const raw = "[关键段落](lit.md#^l1t1t)";
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: `${raw}\n\n正文\n`,
+    });
+    h.linksForSource.mockResolvedValue([
+      {
+        source_doc: "a.md",
+        source_block: "#1/¶1",
+        source_text: raw,
+        target_doc: "lit.md",
+        target_block: "l1t1t",
+        kind: "embed",
+        raw,
+        snapshot: "关键段落",
+        status: "ok",
+      },
+    ]);
+    await mountWithDoc();
+    const card = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(".cm-embed");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(card.textContent).toContain("关键段落内容");
+    expect(card.textContent).toContain("lit"); // 标题退回目标文件名
+    expect(card.textContent).toContain("^l1t1t"); // 头部标注目标块
+    expect(document.querySelector(".cm-content")?.textContent).not.toContain("lit.md");
+  });
+
+  it("同一链接行内与独占双出现：独占处渲染嵌入卡片，行内保留引框", async () => {
+    const raw = "[关键段落](lit.md#^l1t1t)";
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: `前 ${raw} 后\n\n${raw}\n`,
+    });
+    h.linksForSource.mockResolvedValue([
+      {
+        source_doc: "a.md",
+        source_block: "#1/¶1",
+        source_text: `前 ${raw} 后`,
+        target_doc: "lit.md",
+        target_block: "l1t1t",
+        kind: "block",
+        raw,
+        snapshot: "关键段落",
+        status: "ok",
+      },
+      {
+        source_doc: "a.md",
+        source_block: "#1/¶2",
+        source_text: raw,
+        target_doc: "lit.md",
+        target_block: "l1t1t",
+        kind: "embed",
+        raw,
+        snapshot: "关键段落",
+        status: "ok",
+      },
+    ]);
+    await mountWithDoc();
+    await waitFor(() => {
+      expect(document.querySelector(".cm-embed")).toBeTruthy();
+    });
+    // 行内的同 raw 不渲染卡片，但显示引用框
+    expect(document.querySelectorAll(".cm-embed")).toHaveLength(1);
+    const brackets = document.querySelectorAll(".cm-link-ref-bracket");
+    expect(brackets.length).toBe(2);
+    expect(brackets[0].textContent).toBe("［引：");
+  });
+
+  it("文件浏览器列出 md 与附件；附件只显示路径不打开", async () => {
+    await mountWithDoc();
+    // 进入 assets 目录：下格清单显示附件格式徽标
+    fireEvent.click(await screen.findByText("assets"));
+    expect(await screen.findByText("png")).toBeTruthy();
+    fireEvent.click(screen.getByText("png"));
+    expect(screen.getByRole("status").textContent).toContain("assets/fig.png");
+    // 文档区仍是 a.md（附件不抢焦点/不打开）
+    expect(document.querySelector(".cm-content")).toBeTruthy();
+  });
+
+  it("侧栏可收起与恢复", async () => {
+    await mountWithDoc();
+    fireEvent.click(screen.getByLabelText("收起侧栏"));
+    expect(screen.getByLabelText("展开侧栏")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("展开侧栏"));
+    expect(screen.getByLabelText("收起侧栏")).toBeTruthy();
+  });
+
+  it("缺失附件渲染占位框 + 路径", async () => {
+    const img = "![缺图](assets/missing.png)";
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: `正文 ${img}\n`,
+    });
+    h.missingAssets.mockResolvedValue([
+      { raw: img, path: "assets/missing.png" },
+    ]);
+    await mountWithDoc();
+    const box = await waitFor(() => {
+      const el = document.querySelector(".cm-asset-missing");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(box.textContent).toContain("assets/missing.png");
+    expect(document.querySelector(".cm-content")?.textContent).toContain(
+      "assets/missing.png",
+    );
+  });
+
+  it("链接视图查询失败时保留原文，不隐藏路径", async () => {
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "见 [显示](b.md#^a1b2c)。",
+    });
+    h.linksForSource.mockRejectedValue({
+      code: "INDEX_UNAVAILABLE",
+      message: "索引不可用",
+    });
+    await mountWithDoc();
+    await waitFor(() => {
+      expect(
+        document.querySelector(".cm-content")?.textContent,
+      ).toContain("[显示](b.md#^a1b2c)");
+    });
+    expect(document.querySelector(".cm-link-text")).toBeNull();
+  });
+
+  it("嵌入目标缺失退化为快照占位，不写入文件", async () => {
+    const raw = "[历史快照](lit.md#^gone)";
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: `${raw}\n`,
+    });
+    h.linksForSource.mockResolvedValue([
+      {
+        source_doc: "a.md",
+        source_block: "#1/¶1",
+        source_text: raw,
+        target_doc: "lit.md",
+        target_block: "gone",
+        kind: "embed",
+        raw,
+        snapshot: "历史快照",
+        status: "dangling",
+      },
+    ]);
+    await mountWithDoc();
+    const card = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(".cm-embed");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(card.getAttribute("data-dangling")).toBe("true");
+    expect(card.textContent).toContain("历史快照");
+    expect(card.textContent).toContain("目标已删除");
   });
 
   it("非法文件名文档显示只读标记", async () => {

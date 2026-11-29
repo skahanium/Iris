@@ -1,0 +1,239 @@
+.panel {
+  width: 240px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--hairline);
+  background: var(--shell);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  animation: slideIn var(--dur-slow) var(--ease);
+}
+
+.tabs {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-2);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.tab {
+  flex: 1;
+  padding: var(--sp-2) 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+
+.collapse {
+  align-self: center;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.collapse:hover {
+  color: var(--accent);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-2) var(--sp-3) var(--sp-6);
+}
+
+.count {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.countDangling {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.group {
+  margin-bottom: var(--sp-3);
+}
+
+.groupTitle {
+  margin: 0 0 var(--sp-1);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item {
+  display: block;
+  width: 100%;
+  margin: 0 0 var(--sp-1);
+  padding: 3px 0 3px 10px;
+  border: none;
+  border-left: 2px solid var(--hairline);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.item:hover,
+.item:focus-visible {
+  border-left-color: var(--accent);
+  outline: none;
+}
+
+.item[data-current="true"] {
+  border-left-color: var(--accent);
+}
+
+.item[data-dangling="true"] {
+  border-left-style: dashed;
+}
+
+.excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: var(--font-prose);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.ref {
+  color: var(--accent);
+}
+
+.danglingNote {
+  color: var(--muted);
+}
+
+.dangling {
+  display: inline-block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+.empty {
+  margin: 0;
+  padding: var(--sp-2) 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.outlineRow {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.outlineToggle,
+.outlineToggleSpacer {
+  flex-shrink: 0;
+  width: 16px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  line-height: 1;
+  padding: 4px 0;
+  text-align: center;
+}
+
+.outlineToggle {
+  cursor: pointer;
+}
+
+.outlineToggle:hover {
+  color: var(--accent);
+}
+
+.outlineItem {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outlineItem:hover,
+.outlineItem:focus-visible {
+  color: var(--ink);
+  outline: none;
+}
+
+.outlineItem[data-current="true"] {
+  color: var(--ink);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.error {
+  margin: 0;
+  padding: var(--sp-2) 0;
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+  .panel {
+    display: none;
+  }
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}

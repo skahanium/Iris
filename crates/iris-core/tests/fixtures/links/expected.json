@@ -1,0 +1,105 @@
+{
+  "links": [
+    {
+      "kind": "doc",
+      "raw": "[文档 B](b.md)",
+      "snapshot": "文档 B",
+      "source_block": "#1/¶2",
+      "source_doc": "a.md",
+      "source_text": "见 [文档 B](b.md)。",
+      "status": "ok",
+      "target_block": null,
+      "target_doc": "b.md"
+    },
+    {
+      "kind": "block",
+      "raw": "[块 B](b.md#^b0b0b)",
+      "snapshot": "块 B",
+      "source_block": "#1/¶3",
+      "source_doc": "a.md",
+      "source_text": "见 [块 B](b.md#^b0b0b)。",
+      "status": "ok",
+      "target_block": "b0b0b",
+      "target_doc": "b.md"
+    },
+    {
+      "kind": "block",
+      "raw": "[同文档](#^a0a0a)",
+      "snapshot": "同文档",
+      "source_block": "#1/¶4",
+      "source_doc": "a.md",
+      "source_text": "见 [同文档](#^a0a0a)。",
+      "status": "ok",
+      "target_block": "a0a0a",
+      "target_doc": "a.md"
+    },
+    {
+      "kind": "embed",
+      "raw": "[嵌入 B](b.md)",
+      "snapshot": "嵌入 B",
+      "source_block": "#1/¶5",
+      "source_doc": "a.md",
+      "source_text": "[嵌入 B](b.md){.embed}",
+      "status": "ok",
+      "target_block": null,
+      "target_doc": "b.md"
+    },
+    {
+      "kind": "embed",
+      "raw": "[嵌入块 B](b.md#^b0b0b)",
+      "snapshot": "嵌入块 B",
+      "source_block": "#1/¶6",
+      "source_doc": "a.md",
+      "source_text": "[嵌入块 B](b.md#^b0b0b){.embed}",
+      "status": "ok",
+      "target_block": "b0b0b",
+      "target_doc": "b.md"
+    }
+  ],
+  "backlinks": [
+    {
+      "kind": "doc",
+      "raw": "[文档 B](b.md)",
+      "snapshot": "文档 B",
+      "source_block": "#1/¶2",
+      "source_doc": "a.md",
+      "source_text": "见 [文档 B](b.md)。",
+      "status": "ok",
+      "target_block": null,
+      "target_doc": "b.md"
+    },
+    {
+      "kind": "block",
+      "raw": "[块 B](b.md#^b0b0b)",
+      "snapshot": "块 B",
+      "source_block": "#1/¶3",
+      "source_doc": "a.md",
+      "source_text": "见 [块 B](b.md#^b0b0b)。",
+      "status": "ok",
+      "target_block": "b0b0b",
+      "target_doc": "b.md"
+    },
+    {
+      "kind": "embed",
+      "raw": "[嵌入 B](b.md)",
+      "snapshot": "嵌入 B",
+      "source_block": "#1/¶5",
+      "source_doc": "a.md",
+      "source_text": "[嵌入 B](b.md){.embed}",
+      "status": "ok",
+      "target_block": null,
+      "target_doc": "b.md"
+    },
+    {
+      "kind": "embed",
+      "raw": "[嵌入块 B](b.md#^b0b0b)",
+      "snapshot": "嵌入块 B",
+      "source_block": "#1/¶6",
+      "source_doc": "a.md",
+      "source_text": "[嵌入块 B](b.md#^b0b0b){.embed}",
+      "status": "ok",
+      "target_block": "b0b0b",
+      "target_doc": "b.md"
+    }
+  ]
+}

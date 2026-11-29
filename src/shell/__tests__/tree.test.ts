@@ -1,71 +1,62 @@
 import { describe, expect, it } from "vitest";
-import { buildTree, defaultExpanded, flattenTree } from "../tree";
-import type { DocMeta } from "../../ipc/bindings/DocMeta";
+import {
+  buildFolderTree,
+  fileBadge,
+  filesInFolder,
+  fileTitle,
+  flattenFolders,
+} from "../tree";
+import type { FileEntry } from "../../ipc/bindings/FileEntry";
 
-const doc = (rel_path: string): DocMeta => ({
-  rel_path,
-  title: rel_path.split("/").pop()!.replace(/\.md$/, ""),
-  size: 1,
-  mtime_ms: 0,
-});
+function entry(rel_path: string, kind: FileEntry["kind"] = "md", size = 1): FileEntry {
+  return { rel_path, kind, size };
+}
 
-describe("buildTree", () => {
-  it("按 / 分组嵌套，根层文档保留在 root.docs", () => {
-    const root = buildTree([
-      doc("a.md"),
-      doc("sub/x.md"),
-      doc("sub/deep/y.md"),
+const entries: FileEntry[] = [
+  entry("a.md"),
+  entry("notes/b.md"),
+  entry("notes/assets/fig.png", "attachment"),
+  entry("notes/paper.pdf", "attachment"),
+  entry("c.md"),
+];
+
+describe("file_list 纯逻辑（S5）", () => {
+  it("按 / 分组嵌套并递归计数（md/附件分开）", () => {
+    const root = buildFolderTree(entries);
+    expect(root.mdCount).toBe(3);
+    expect(root.attachmentCount).toBe(2);
+    expect(root.children.map((c) => c.name)).toEqual(["notes"]);
+    const notes = root.children[0];
+    expect(notes.mdCount).toBe(1);
+    expect(notes.attachmentCount).toBe(2);
+    expect(notes.children.map((c) => c.name)).toEqual(["assets"]);
+  });
+
+  it("当前文件夹只列直接文件：md 在前附件在后", () => {
+    const files = filesInFolder(entries, "notes");
+    expect(files.map((f) => f.rel_path)).toEqual([
+      "notes/b.md",
+      "notes/paper.pdf",
     ]);
-    expect(root.children.map((c) => c.name)).toEqual(["sub"]);
-    expect(root.docs.map((d) => d.rel_path)).toEqual(["a.md"]);
-    const sub = root.children[0];
-    expect(sub.path).toBe("sub");
-    expect(sub.docs.map((d) => d.rel_path)).toEqual(["sub/x.md"]);
-    expect(sub.children.map((c) => c.path)).toEqual(["sub/deep"]);
-  });
-
-  it("层内文件夹在前并按名称排序", () => {
-    const root = buildTree([
-      doc("zeta.md"),
-      doc("b/t.md"),
-      doc("a/t.md"),
+    expect(filesInFolder(entries, "").map((f) => f.rel_path)).toEqual([
+      "a.md",
+      "c.md",
     ]);
-    expect(root.children.map((c) => c.name)).toEqual(["a", "b"]);
-    expect(root.docs.map((d) => d.rel_path)).toEqual(["zeta.md"]);
-  });
-});
-
-describe("flattenTree", () => {
-  it("默认展开一级：根层文件夹展开、深层折叠", () => {
-    const root = buildTree([
-      doc("a.md"),
-      doc("sub/x.md"),
-      doc("sub/deep/y.md"),
-    ]);
-    const expanded = defaultExpanded(root);
-    expect([...expanded]).toEqual(["sub"]);
-    const items = flattenTree(root, expanded);
-    const kinds = items.map((i) =>
-      i.kind === "folder" ? `f:${i.node.path}` : `d:${i.doc.rel_path}`,
-    );
-    // 折叠的子文件夹仍显示为条目，但其内容不展开
-    expect(kinds).toEqual(["f:sub", "f:sub/deep", "d:sub/x.md", "d:a.md"]);
   });
 
-  it("展开深层后子文件夹出现", () => {
-    const root = buildTree([doc("sub/deep/y.md"), doc("sub/x.md")]);
-    const expanded = new Set(["sub", "sub/deep"]);
-    const kinds = flattenTree(root, expanded).map((i) =>
-      i.kind === "folder" ? `f:${i.node.path}` : `d:${i.doc.rel_path}`,
-    );
-    expect(kinds).toEqual(["f:sub", "f:sub/deep", "d:sub/deep/y.md", "d:sub/x.md"]);
+  it("折叠过滤：展开后才出现子文件夹", () => {
+    const root = buildFolderTree(entries);
+    const none = flattenFolders(root, new Set());
+    expect(none.map((r) => r.node.name)).toEqual(["notes"]);
+    const open = flattenFolders(root, new Set(["notes"]));
+    expect(open.map((r) => r.node.name)).toEqual(["notes", "assets"]);
+    expect(open[1].depth).toBe(1);
   });
 
-  it("折叠后文档不出现", () => {
-    const root = buildTree([doc("sub/x.md")]);
-    const kinds = flattenTree(root, new Set()).map((i) =>
-      i.kind === "folder" ? `f:${i.node.path}` : `d:${i.doc.rel_path}`,
-    );
-    expect(kinds).toEqual(["f:sub"]);
+  it("显示名与格式徽标", () => {
+    expect(fileTitle("notes/b.md")).toBe("b");
+    expect(fileTitle("notes/paper.pdf")).toBe("paper.pdf");
+    expect(fileBadge(entry("x.PNG", "attachment"))).toBe("png");
+    expect(fileBadge(entry("x.md"))).toBe("");
   });
 });

@@ -11,6 +11,7 @@ ts-rs.workspace = true
 blake3 = "1"
 tracing = "0.1"
 unicode-normalization = "0.1"
+unicode-segmentation = "1"
 walkdir = "2"
 comrak = "1.2.0"
 notify = "9.0.0"

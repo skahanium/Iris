@@ -1,0 +1,8 @@
+S4 性能记录（30k 文档大纲，E2 手动 bench）
+command = cargo test -p iris-core --lib outline_30k_perf -- --ignored --nocapture
+30k rebuild = 40.0 ms
+outline 30k avg (20 次) = 398 µs
+budget = 50 ms（查询侧代理口径，spec §4.1 搜索硬门槛）
+定位 = start_utf16 由索引直接给出（E2：outline_offsets_are_exact_in_30k_doc 断言 60 个标题偏移逐一精确）
+E1 定位 = outline_located offset 45（m1a-s4-outline-embeds.jsonl，真实应用）
+result = pass

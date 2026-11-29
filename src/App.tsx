@@ -4,8 +4,18 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
 import { QuickOpen } from "./shell/QuickOpen";
 import { StatusBar } from "./shell/StatusBar";
+import {
+  BacklinksPanel,
+  type BacklinksState,
+  type PanelTab,
+} from "./shell/BacklinksPanel";
 import { buildCommandContext } from "./shell/commandContext";
+import {
+  openLinkCompletion,
+  sanitizeTransientWikilinks,
+} from "./editor/linkCompletion";
 import { FileTree } from "./shell/FileTree";
+import type { FileEntry } from "./ipc/bindings/FileEntry";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
 import {
@@ -18,12 +28,21 @@ import { bindShortcuts } from "./shell/keymap";
 import { flushBeforeNavigate } from "./shell/navigation";
 import { invalidNamePaths } from "./shell/readonly";
 import {
+  backlinksFor,
+  blockAt,
+  blockGet,
+  blockGetById,
   docList,
   docSaveExecutor,
   executeCommand,
   indexErrors,
   indexStatus,
+  linkCandidates,
+  linksForSource,
+  fileList,
   listCommands,
+  missingAssets,
+  outline,
   readDoc,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
@@ -32,19 +51,64 @@ import type { IndexStatus } from "./ipc/bindings/IndexStatus";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
 import type { DocContent } from "./ipc/bindings/DocContent";
 import type { DocMeta } from "./ipc/bindings/DocMeta";
+import type { LinkRecord } from "./ipc/bindings/LinkRecord";
+import type { OutlineItem } from "./ipc/bindings/OutlineItem";
 import type { VaultInfo } from "./ipc/bindings/VaultInfo";
+import type { ScanWarning } from "./ipc/bindings/ScanWarning";
+import type { LinkView } from "./editor/linkViews";
+import { EditorView } from "@codemirror/view";
 import styles from "./App.module.css";
+
+/** 嵌入只读预览的内容上限：超出截断并标注（S4 已知边界，完整内容回目标文档看）。 */
+function truncateEmbed(text: string, maxLines = 80, maxChars = 2000): string {
+  // 行尾 ID 是徽记（spec §2.3），不进嵌入正文。
+  const stripped = text.replace(/[ \t]\^[a-z0-9]{5}[ \t]*$/u, "");
+  const lines = stripped.split("\n");
+  if (lines.length <= maxLines && stripped.length <= maxChars) return stripped;
+  const kept = lines.slice(0, maxLines).join("\n");
+  const body = kept.length > maxChars ? kept.slice(0, maxChars) : kept;
+  return `${body}\n…（嵌入内容已截断）`;
+}
 
 export default function App() {
   const [commands, setCommands] = useState<CommandDescriptor[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<PanelTab>("backlinks");
+  const [backlinkItems, setBacklinkItems] = useState<LinkRecord[]>([]);
+  const [backlinkState, setBacklinkState] = useState<BacklinksState>({
+    kind: "idle",
+  });
+  const [currentBlockId, setCurrentBlockId] = useState<string | null>(null);
+  const [danglingRaws, setDanglingRaws] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [outlineItems, setOutlineItems] = useState<OutlineItem[]>([]);
+  const [outlineState, setOutlineState] = useState<BacklinksState>({
+    kind: "idle",
+  });
+  const [linkViewMap, setLinkViewMap] = useState<ReadonlyMap<string, LinkView>>(
+    () => new Map(),
+  );
+  const [currentOffset, setCurrentOffset] = useState<number | null>(null);
+  const [missingAssetMap, setMissingAssetMap] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const [preserveRaw, setPreserveRaw] = useState(false);
+  const [fileEntries, setFileEntries] = useState<FileEntry[]>([]);
+  const [fileWarnings, setFileWarnings] = useState<ScanWarning[]>([]);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const saved = Number(localStorage.getItem("iris.sidebarWidth") ?? "240");
+    return Number.isFinite(saved) && saved >= 160 && saved <= 480 ? saved : 240;
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [version, setVersion] = useState("—");
   const [vault, setVault] = useState<VaultInfo | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [editorText, setEditorText] = useState("");
   const [editorFocus, setEditorFocus] = useState(false);
+  const [sourceMode, setSourceMode] = useState(false);
   const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
   const [conflictPath, setConflictPath] = useState<string | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
@@ -55,12 +119,28 @@ export default function App() {
   const [navLock, setNavLock] = useState<"idle" | "opening" | "selecting" | "reloading">("idle");
 
   const coordinatorRef = useRef<SaveCoordinator | null>(null);
+  const editorViewRef = useRef<EditorView | null>(null);
   const vaultRef = useRef<VaultInfo | null>(null);
   vaultRef.current = vault;
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
   const navLockRef = useRef<"idle" | "opening" | "selecting" | "reloading">("idle");
   const navSeqRef = useRef(0);
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
+  const panelTabRef = useRef<PanelTab>(panelTab);
+  panelTabRef.current = panelTab;
+  const backlinkSeqRef = useRef(0);
+  const backlinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const backlinkStartedRef = useRef<number | null>(null);
+  const outlineSeqRef = useRef(0);
+  const outlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const offsetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentBlockSeqRef = useRef(0);
+  const currentBlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingLocateRef = useRef<{ doc: string; offset: number } | null>(null);
+  const danglingSeqRef = useRef(0);
+  const docTitlesRef = useRef<Record<string, string>>({});
   const epochRef = useRef(0);
   const closingRef = useRef(false);
   const testRef = useRef<TestConfig | null>(null);
@@ -75,6 +155,326 @@ export default function App() {
     navLockRef.current = next;
     setNavLock(next);
   };
+
+  const refreshBacklinks = useCallback(async (reason: string) => {
+    const doc = selectedRef.current;
+    if (!panelOpenRef.current || panelTabRef.current !== "backlinks" || !doc) {
+      setBacklinkItems([]);
+      setBacklinkState({ kind: "idle" });
+      return;
+    }
+    const seq = ++backlinkSeqRef.current;
+    setBacklinkState((prev) =>
+      prev.kind === "ready" ? prev : { kind: "loading" },
+    );
+    const started = backlinkStartedRef.current ?? performance.now();
+    backlinkStartedRef.current = null;
+    try {
+      const items = await backlinksFor(doc);
+      if (seq !== backlinkSeqRef.current || selectedRef.current !== doc) return;
+      setBacklinkItems(items);
+      setBacklinkState({ kind: "ready" });
+      if (testRef.current?.hook) {
+        void testMarker("backlinks_loaded", {
+          doc,
+          reason,
+          count: items.length,
+          dangling: items.filter((item) => item.status === "dangling").length,
+          groups: new Set(items.map((item) => item.source_doc)).size,
+          ms: Math.round(performance.now() - started),
+          items: items.map((item) => ({
+            source_doc: item.source_doc,
+            source_block: item.source_block,
+            snapshot: item.snapshot,
+            status: item.status,
+            target_block: item.target_block,
+          })),
+        });
+      }
+    } catch (e: unknown) {
+      if (seq !== backlinkSeqRef.current || selectedRef.current !== doc) return;
+      setBacklinkItems([]);
+      setBacklinkState({ kind: "error", message: errorText(e) });
+      if (testRef.current?.hook) {
+        void testMarker("backlinks_error", {
+          doc,
+          reason,
+          message: errorText(e),
+        });
+      }
+    }
+  }, []);
+
+  const scheduleBacklinksRefresh = useCallback(
+    (reason: string) => {
+      if (!panelOpenRef.current || panelTabRef.current !== "backlinks") return;
+      backlinkStartedRef.current = performance.now();
+      if (backlinkTimerRef.current !== null) clearTimeout(backlinkTimerRef.current);
+      backlinkTimerRef.current = setTimeout(() => {
+        backlinkTimerRef.current = null;
+        void refreshBacklinks(reason);
+      }, 120);
+    },
+    [refreshBacklinks],
+  );
+  const scheduleBacklinksRefreshRef = useRef(scheduleBacklinksRefresh);
+  scheduleBacklinksRefreshRef.current = scheduleBacklinksRefresh;
+
+  const refreshOutline = useCallback(async (reason: string) => {
+    const doc = selectedRef.current;
+    if (!panelOpenRef.current || panelTabRef.current !== "outline" || !doc) {
+      setOutlineItems([]);
+      setOutlineState({ kind: "idle" });
+      return;
+    }
+    const seq = ++outlineSeqRef.current;
+    setOutlineState((prev) =>
+      prev.kind === "ready" ? prev : { kind: "loading" },
+    );
+    const started = performance.now();
+    try {
+      const items = await outline(doc);
+      if (seq !== outlineSeqRef.current || selectedRef.current !== doc) return;
+      setOutlineItems(items);
+      setOutlineState({ kind: "ready" });
+      if (testRef.current?.hook) {
+        void testMarker("outline_loaded", {
+          doc,
+          reason,
+          count: items.length,
+          ms: Math.round(performance.now() - started),
+          headings: items.map((item) => ({
+            level: item.level,
+            text: item.text,
+            address: item.address,
+            block_id: item.block_id,
+          })),
+        });
+      }
+    } catch (e: unknown) {
+      if (seq !== outlineSeqRef.current || selectedRef.current !== doc) return;
+      setOutlineItems([]);
+      setOutlineState({ kind: "error", message: errorText(e) });
+      if (testRef.current?.hook) {
+        void testMarker("outline_error", {
+          doc,
+          reason,
+          message: errorText(e),
+        });
+      }
+    }
+  }, []);
+  const refreshOutlineRef = useRef(refreshOutline);
+  refreshOutlineRef.current = refreshOutline;
+
+  const scheduleOutlineRefresh = useCallback(
+    (reason: string) => {
+      if (!panelOpenRef.current || panelTabRef.current !== "outline") return;
+      if (outlineTimerRef.current !== null) clearTimeout(outlineTimerRef.current);
+      outlineTimerRef.current = setTimeout(() => {
+        outlineTimerRef.current = null;
+        void refreshOutline(reason);
+      }, 120);
+    },
+    [refreshOutline],
+  );
+  const scheduleOutlineRefreshRef = useRef(scheduleOutlineRefresh);
+  scheduleOutlineRefreshRef.current = scheduleOutlineRefresh;
+
+  /** 侧栏（大纲/反链）统一失效信号：S4 起两 tab 并存，各自防抖。 */
+  const schedulePanelRefresh = useCallback((reason: string) => {
+    scheduleBacklinksRefreshRef.current(reason);
+    scheduleOutlineRefreshRef.current(reason);
+  }, []);
+  const schedulePanelRefreshRef = useRef(schedulePanelRefresh);
+  schedulePanelRefreshRef.current = schedulePanelRefresh;
+
+  const refreshFiles = useCallback(() => {
+    const epoch = epochRef.current;
+    const started = performance.now();
+    void fileList()
+      .then((list) => {
+        if (epochRef.current !== epoch) return;
+        setFileEntries(list.entries);
+        setFileWarnings(list.warnings);
+        if (testRef.current?.hook) {
+          void testMarker("files_refreshed", {
+            count: list.entries.length,
+            md: list.entries.filter((e) => e.kind === "md").length,
+            attachments: list.entries.filter((e) => e.kind === "attachment").length,
+            ms: Math.round(performance.now() - started),
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+  const refreshFilesRef = useRef(refreshFiles);
+  refreshFilesRef.current = refreshFiles;
+
+  const refreshDanglingLinks = useCallback(async () => {
+    const doc = selectedRef.current;
+    if (!doc) {
+      setDanglingRaws(new Set());
+      setLinkViewMap(new Map());
+      setMissingAssetMap(new Map());
+      setPreserveRaw(false);
+      return;
+    }
+    const seq = ++danglingSeqRef.current;
+    try {
+      const links = await linksForSource(doc);
+      if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+      setPreserveRaw(false);
+      // 缺失附件（S4 §4.4）：独立只读查询，不依赖索引。
+      try {
+        const assets = await missingAssets(doc);
+        if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+        setMissingAssetMap(new Map(assets.map((a) => [a.raw, a.path])));
+        if (testRef.current?.hook) {
+          void testMarker("missing_assets", {
+            doc,
+            count: assets.length,
+            assets: assets.map((a) => ({ raw: a.raw, path: a.path })),
+          });
+        }
+      } catch {
+        setMissingAssetMap(new Map());
+      }
+      const raws = new Set(
+        links
+          .filter((link) => link.status === "dangling")
+          .map((link) => link.raw),
+      );
+      setDanglingRaws(raws);
+      // 链接视图（S4 悬停卡/嵌入）：同 raw 同目标；任一出现是嵌入则按嵌入
+      // 视图（装饰层按行判独占，行内的同 raw 仍按普通链接渲染）。
+      const views = new Map<string, LinkView>();
+      for (const link of links) {
+        const prev = views.get(link.raw);
+        if (prev) {
+          if (prev.kind !== "embed" && link.kind === "embed") {
+            prev.kind = "embed";
+          }
+          continue;
+        }
+        views.set(link.raw, {
+          raw: link.raw,
+          kind: link.kind,
+          status: link.status,
+          snapshot: link.snapshot,
+          targetDoc: link.target_doc,
+          targetBlock: link.target_block,
+          title: link.target_doc
+            ? (docTitlesRef.current[link.target_doc] ??
+              link.target_doc.replace(/\.md$/, "").split("/").pop() ??
+              link.target_doc)
+            : "",
+        });
+      }
+      for (const view of views.values()) {
+        if (view.kind !== "embed" || view.status !== "ok" || !view.targetDoc) {
+          continue;
+        }
+        try {
+          const content = view.targetBlock
+            ? (await blockGetById(view.targetBlock)).text
+            : (await readDoc(view.targetDoc)).text;
+          if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+          view.content = truncateEmbed(content);
+        } catch {
+          // 目标解析失败按悬空呈现，保留快照。
+          view.status = "dangling";
+          raws.add(view.raw);
+        }
+      }
+      if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+      setDanglingRaws(new Set(raws));
+      setLinkViewMap(views);
+      if (testRef.current?.hook) {
+        void testMarker("dangling_links", {
+          doc,
+          count: raws.size,
+          raws: [...raws],
+        });
+        const embeds = [...views.values()].filter((v) => v.kind === "embed");
+        void testMarker("embed_views", {
+          doc,
+          count: embeds.length,
+          embeds: embeds.map((v) => ({
+            raw: v.raw,
+            status: v.status,
+            content_len: v.content?.length ?? 0,
+          })),
+        });
+      }
+    } catch {
+      // 索引不可用/查询失败：保留原文（S4 §4.4），不隐藏内容。
+      if (seq === danglingSeqRef.current) {
+        setDanglingRaws(new Set());
+        setPreserveRaw(true);
+      }
+    }
+  }, []);
+  const refreshDanglingLinksRef = useRef(refreshDanglingLinks);
+  refreshDanglingLinksRef.current = refreshDanglingLinks;
+
+  const syncCurrentBlock = useCallback(async (offset?: number) => {
+    const path = selectedRef.current;
+    const view = editorViewRef.current;
+    if (!path || !view) return;
+    const at = offset ?? view.state.selection.main.head;
+    const seq = ++currentBlockSeqRef.current;
+    try {
+      const block = await blockAt(path, at);
+      if (seq !== currentBlockSeqRef.current || selectedRef.current !== path) {
+        return;
+      }
+      setCurrentBlockId(block.block_id);
+      if (testRef.current?.hook) {
+        void testMarker("backlink_current_block", {
+          doc: path,
+          offset: at,
+          address: block.address,
+          block_id: block.block_id,
+        });
+      }
+    } catch {
+      if (seq !== currentBlockSeqRef.current) return;
+      setCurrentBlockId(null);
+    }
+  }, []);
+
+  const locatePending = useCallback(() => {
+    const pending = pendingLocateRef.current;
+    const view = editorViewRef.current;
+    if (!pending || !view || selectedRef.current !== pending.doc) return;
+    pendingLocateRef.current = null;
+    requestAnimationFrame(() => {
+      if (!view.dom.isConnected || selectedRef.current !== pending.doc) return;
+      const pos = Math.min(pending.offset, view.state.doc.length);
+      view.dispatch({
+        selection: { anchor: pos },
+        effects: EditorView.scrollIntoView(pos, { y: "center" }),
+      });
+      view.focus();
+      if (testRef.current?.hook) {
+        void testMarker("backlink_located", {
+          doc: pending.doc,
+          offset: pos,
+        });
+      }
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (backlinkTimerRef.current !== null) clearTimeout(backlinkTimerRef.current);
+      if (currentBlockTimerRef.current !== null) {
+        clearTimeout(currentBlockTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const saveStateText = docStatus
     ? docStatus.kind === "saving"
@@ -196,12 +596,16 @@ export default function App() {
         }
         refreshIndex();
         refreshDocs();
+        refreshFilesRef.current();
+        void refreshDanglingLinksRef.current();
+        schedulePanelRefreshRef.current("index.ready");
       }),
     );
     track(
       "index.error",
       listenKernel("index.error", () => {
         refreshIndex();
+        schedulePanelRefreshRef.current("index.error");
       }),
     );
     track(
@@ -211,6 +615,7 @@ export default function App() {
         if (testRef.current?.hook) {
           void testMarker("doc_changed", { relPath, change });
         }
+        schedulePanelRefreshRef.current("doc.changed");
         refreshIndex();
         if (change === "modified") {
           if (selectedRef.current !== relPath) return;
@@ -259,6 +664,7 @@ export default function App() {
           return;
         }
         refreshDocs();
+        refreshFilesRef.current();
         if (change === "deleted" && selectedRef.current === relPath) {
           const coordinator = coordinatorRef.current;
           if (coordinator) markMissing(relPath, coordinator);
@@ -270,11 +676,28 @@ export default function App() {
       listenKernel("docs.changed", () => {
         refreshIndex();
         refreshDocs();
+        refreshFilesRef.current();
+        schedulePanelRefreshRef.current("docs.changed");
+      }),
+    );
+    track(
+      "links.changed",
+      listenKernel<{ relPath: string }>("links.changed", (payload) => {
+        void refreshDanglingLinksRef.current();
+        schedulePanelRefreshRef.current("links.changed");
+        if (!testRef.current?.hook) return;
+        void testMarker("links_changed", payload);
+        const doc = testRef.current.doc;
+        if (!doc) return;
+        // E1：外部改目标后回查来源链接，证明 1 秒内状态更新。
+        void linksForSource(doc)
+          .then((links) => testMarker("links_after_change", { links }))
+          .catch(() => undefined);
       }),
     );
     listenersReadyRef.current = Promise.all(tracks).then(() => undefined);
     listCommands(buildCommandContext(null, false))
-      .then(setCommands)
+      .then((items) => setCommands(items))
       .catch((e: unknown) => setToast(errorText(e)));
     executeCommand("app.about")
       .then((value) => {
@@ -285,6 +708,49 @@ export default function App() {
     return () => {
       for (const u of unlisteners) void u.then((f) => f()).catch(() => undefined);
     };
+  }, []);
+
+  const ensureSaved = useCallback(async (): Promise<boolean> => {
+    const coordinator = coordinatorRef.current;
+    if (!coordinator) return true;
+    await coordinator.requestSave();
+    if (coordinator.isDirty()) {
+      setToast(coordinator.getStatus().message ?? "请先保存当前文档");
+      return false;
+    }
+    return true;
+  }, []);
+
+  const currentBlock = useCallback(async () => {
+    const path = selectedRef.current;
+    const view = editorViewRef.current;
+    if (!path || !view || !view.dom.isConnected) {
+      setToast("先打开一篇文档");
+      return null;
+    }
+    const offset = view.state.selection.main.head;
+    try {
+      const block = await blockAt(path, offset);
+      if (testRef.current?.hook) {
+        void testMarker("cursor_block", {
+          doc: path,
+          offset,
+          address: block.address,
+          block_id: block.block_id,
+        });
+      }
+      return block;
+    } catch (e: unknown) {
+      setToast(errorText(e));
+      if (testRef.current?.hook) {
+        void testMarker("cursor_block_error", {
+          doc: path,
+          offset,
+          message: errorText(e),
+        });
+      }
+      return null;
+    }
   }, []);
 
   const openVaultPath = useCallback(
@@ -338,6 +804,10 @@ export default function App() {
 
   const attachDoc = useCallback(
     (relPath: string, text: string, hash: string, focus = false) => {
+      if (pendingLocateRef.current && pendingLocateRef.current.doc !== relPath) {
+        pendingLocateRef.current = null;
+      }
+      setCurrentBlockId(null);
       coordinatorRef.current?.dispose();
       const coordinator = new SaveCoordinator(text, hash, {
         // when=HasDoc 复核：执行器固定携带 hasDoc 上下文
@@ -348,6 +818,9 @@ export default function App() {
           if (s.kind === "saved") {
             void indexStatus().then(setIndexInfo).catch(() => undefined);
             void indexErrors().then(setParseErrors).catch(() => undefined);
+            if (testRef.current?.hook) {
+              void testMarker("doc_saved", { path: relPath, hash: s.baselineHash });
+            }
           }
         },
       });
@@ -363,9 +836,112 @@ export default function App() {
     [],
   );
 
+  const freezeCurrentBlock = useCallback(async () => {
+    const path = selectedRef.current;
+    if (!path) {
+      setToast("先打开一篇文档");
+      return;
+    }
+    if (!(await ensureSaved())) return;
+    const block = await currentBlock();
+    if (!block) return;
+    try {
+      const value = await executeCommand(
+        "block.freeze",
+        { doc: path, address: block.address },
+        buildCommandContext(path, false),
+      );
+      const id = (value as { block_id?: string } | null)?.block_id ?? "";
+      const content = await readDoc(path);
+      attachDoc(path, content.text, content.hash, false);
+      setToast(`已冻结 ^${id}`);
+      if (testRef.current?.hook) {
+        void testMarker("block_freeze", {
+          doc: path,
+          address: block.address,
+          block_id: id,
+        });
+      }
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+  }, [attachDoc, currentBlock, ensureSaved]);
+
+  const copyBlockLink = useCallback(
+    async (blockId?: string) => {
+      const path = selectedRef.current;
+      if (!path) {
+        setToast("先打开一篇文档");
+        return;
+      }
+      let id = blockId;
+      if (!id) {
+        const block = await currentBlock();
+        if (!block) return;
+        if (!block.block_id) {
+          setToast("当前块还没有冻结 ID");
+          if (testRef.current?.hook) {
+            void testMarker("block_copy_link_error", {
+              doc: path,
+              reason: "no_block_id",
+              address: block.address,
+            });
+          }
+          return;
+        }
+        id = block.block_id;
+      }
+      try {
+        const value = await executeCommand(
+          "block.copyLink",
+          { doc: path, blockId: id, sourceDoc: path },
+          buildCommandContext(path, false),
+        );
+        const markdown = (value as { markdown?: string } | null)?.markdown;
+        if (!markdown) {
+          setToast("复制失败");
+          return;
+        }
+        const ok = await copyText(markdown);
+        setToast(ok ? `已复制 ${markdown}` : "复制失败");
+        if (testRef.current?.hook) {
+          void testMarker("block_copy_link", {
+            doc: path,
+            block_id: id,
+            markdown,
+            copied: ok,
+          });
+        }
+      } catch (e: unknown) {
+        setToast(errorText(e));
+        if (testRef.current?.hook) {
+          void testMarker("block_copy_link_error", {
+            doc: path,
+            reason: "command_failed",
+            message: errorText(e),
+          });
+        }
+      }
+    },
+    [currentBlock],
+  );
+
+  const startLinkInsert = useCallback(() => {
+    const path = selectedRef.current;
+    const view = editorViewRef.current;
+    if (!path || !view || !view.dom.isConnected) {
+      setToast("先打开一篇文档");
+      return;
+    }
+    openLinkCompletion(view);
+    if (testRef.current?.hook) {
+      void testMarker("link_insert_started", { doc: path });
+    }
+  }, []);
+
   const selectDoc = useCallback(
-    async (relPath: string, focus = false) => {
-      if (navLockRef.current === "opening") return;
+    async (relPath: string, focus = false): Promise<boolean> => {
+      if (navLockRef.current === "opening") return false;
       const seq = ++navSeqRef.current;
       setNav("selecting");
       try {
@@ -375,10 +951,10 @@ export default function App() {
           "never",
           confirmDiscard,
         );
-        if (seq !== navSeqRef.current) return;
+        if (seq !== navSeqRef.current) return false;
         if (!canProceed) {
           setToast("有未保存的更改，请先处理冲突或重试保存");
-          return;
+          return false;
         }
         const meta = vaultRef.current?.docs.find((d) => d.rel_path === relPath);
         if (meta && meta.size > 10 * 1024 * 1024) {
@@ -389,16 +965,123 @@ export default function App() {
           }
         }
         const content = await readDoc(relPath);
-        if (seq !== navSeqRef.current) return;
+        if (seq !== navSeqRef.current) return false;
         attachDoc(relPath, content.text, content.hash, focus);
+        return true;
       } catch (e: unknown) {
         setToast(errorText(e));
+        return false;
       } finally {
         if (seq === navSeqRef.current) setNav("idle");
       }
     },
     [attachDoc, confirmDiscard, vault],
   );
+
+  const openBacklink = useCallback(
+    async (item: LinkRecord) => {
+      const sourceDoc = item.source_doc;
+      let offset: number | null = null;
+      try {
+        const block = await blockGet(sourceDoc, item.source_block);
+        offset = block.start_utf16;
+      } catch (e: unknown) {
+        if (testRef.current?.hook) {
+          void testMarker("backlink_locate_error", {
+            doc: sourceDoc,
+            address: item.source_block,
+            message: errorText(e),
+          });
+        }
+      }
+      if (testRef.current?.hook) {
+        void testMarker("backlink_navigated", {
+          target: selectedRef.current,
+          source_doc: sourceDoc,
+          source_block: item.source_block,
+          offset,
+        });
+      }
+      if (selectedRef.current === sourceDoc) {
+        if (offset === null) {
+          setToast("来源块已不存在");
+          return;
+        }
+        pendingLocateRef.current = { doc: sourceDoc, offset };
+        locatePending();
+        return;
+      }
+      pendingLocateRef.current =
+        offset === null ? null : { doc: sourceDoc, offset };
+      const opened = await selectDoc(sourceDoc, true);
+      if (!opened && pendingLocateRef.current?.doc === sourceDoc) {
+        pendingLocateRef.current = null;
+      }
+      if (offset === null) setToast("来源块已不存在，已打开来源文档");
+    },
+    [locatePending, selectDoc],
+  );
+
+  const toggleBacklinks = useCallback(async () => {
+    const path = selectedRef.current;
+    if (!path) {
+      setToast("先打开一篇文档");
+      return;
+    }
+    try {
+      await executeCommand(
+        "panel.toggleBacklinks",
+        null,
+        buildCommandContext(path, coordinatorRef.current?.isDirty() ?? false),
+      );
+      const next = !panelOpenRef.current;
+      panelOpenRef.current = next;
+      panelTabRef.current = "backlinks";
+      setPanelTab("backlinks");
+      setPanelOpen(next);
+      if (testRef.current?.hook) {
+        void testMarker("backlinks_toggled", { open: next, doc: path });
+      }
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+  }, []);
+
+  const handleSelectionChange = useCallback(
+    (offset: number) => {
+      // 大纲当前标题高亮（S4）：任何 tab 都需要光标偏移，防抖避免逐键重渲染。
+      if (offsetTimerRef.current !== null) clearTimeout(offsetTimerRef.current);
+      offsetTimerRef.current = setTimeout(() => {
+        offsetTimerRef.current = null;
+        setCurrentOffset(offset);
+      }, 120);
+      if (!panelOpenRef.current || panelTabRef.current !== "backlinks") return;
+      if (currentBlockTimerRef.current !== null) {
+        clearTimeout(currentBlockTimerRef.current);
+      }
+      currentBlockTimerRef.current = setTimeout(() => {
+        currentBlockTimerRef.current = null;
+        void syncCurrentBlock(offset);
+      }, 120);
+    },
+    [syncCurrentBlock],
+  );
+
+  /** 大纲点击：同文档 reveal 到标题块起点（S4 §4.2）。 */
+  const goToOutline = useCallback((item: OutlineItem) => {
+    const view = editorViewRef.current;
+    if (!view) return;
+    const pos = Math.min(item.start_utf16, view.state.doc.length);
+    view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+    view.focus();
+    if (testRef.current?.hook) {
+      void testMarker("outline_located", {
+        doc: selectedRef.current,
+        address: item.address,
+        offset: pos,
+      });
+    }
+  }, []);
 
   // 测试构建专用：IRIS_TEST_HOOK=1 时自动打开 vault/doc，供 E1 证据脚本使用。
   useEffect(() => {
@@ -424,6 +1107,66 @@ export default function App() {
       if (cfg.doc) {
         await selectDoc(cfg.doc, true);
         if (!cancelled) await testMarker("doc_opened");
+        // E1：真实验证只读块查询（地址与 ID 两条路径）与索引一致。
+        try {
+          const byAddress = await blockGet(cfg.doc, cfg.block ?? "#1/¶1");
+          const byId = byAddress.block_id
+            ? await blockGetById(byAddress.block_id)
+            : null;
+          await testMarker("block_get", {
+            address: byAddress.address,
+            block_id: byAddress.block_id,
+            kind: byAddress.kind,
+            same_by_id: byId?.address === byAddress.address,
+          });
+        } catch (e: unknown) {
+          await testMarker("block_get_error", { message: errorText(e) });
+        }
+        // E1：`[[` 候选查询（S2）。
+        try {
+          const candidates = await linkCandidates(cfg.doc, "", 10);
+          await testMarker("link_candidates", {
+            doc: cfg.doc,
+            count: candidates.length,
+            candidates,
+          });
+        } catch (e: unknown) {
+          await testMarker("link_candidates_error", { message: errorText(e) });
+        }
+        // E1：文档大纲查询（S4）。
+        try {
+          const items = await outline(cfg.doc);
+          await testMarker("outline_probe", {
+            doc: cfg.doc,
+            count: items.length,
+            headings: items.map((item) => ({
+              level: item.level,
+              text: item.text,
+              address: item.address,
+              start_utf16: item.start_utf16,
+            })),
+          });
+        } catch (e: unknown) {
+          await testMarker("outline_probe_error", { message: errorText(e) });
+        }
+        // E1：链接与反链只读查询（S1）。
+        try {
+          const links = await linksForSource(cfg.doc);
+          await testMarker("links_for_source", { doc: cfg.doc, links });
+        } catch (e: unknown) {
+          await testMarker("links_for_source_error", { message: errorText(e) });
+        }
+        if (cfg.backlink_doc) {
+          try {
+            const backlinks = await backlinksFor(cfg.backlink_doc);
+            await testMarker("backlinks_for", {
+              doc: cfg.backlink_doc,
+              backlinks,
+            });
+          } catch (e: unknown) {
+            await testMarker("backlinks_for_error", { message: errorText(e) });
+          }
+        }
       }
     })();
     return () => {
@@ -431,9 +1174,50 @@ export default function App() {
     };
   }, [openVaultPath, selectDoc]);
 
+  useEffect(() => {
+    setDanglingRaws(new Set());
+    // 打开文档时光标在文首，大纲先有一个当前标题（S4）。
+    setCurrentOffset(0);
+    void refreshDanglingLinks();
+  }, [selected, refreshDanglingLinks]);
+
+  // 打开 vault 后立即刷文件清单（S5）；后续由 docs/doc 事件驱动。
+  useEffect(() => {
+    if (vault?.root) refreshFilesRef.current();
+  }, [vault?.root]);
+
+  // 面板打开/文档切换：按 tab 查一次反链或大纲，并把当前光标块同步给面板。
+  useEffect(() => {
+    if (!panelOpen) {
+      setBacklinkItems([]);
+      setBacklinkState({ kind: "idle" });
+      setCurrentBlockId(null);
+      setOutlineItems([]);
+      setOutlineState({ kind: "idle" });
+      return;
+    }
+    if (panelTab === "outline") {
+      setBacklinkItems([]);
+      setBacklinkState({ kind: "idle" });
+      setCurrentBlockId(null);
+      void refreshOutline("open");
+      return;
+    }
+    setOutlineItems([]);
+    setOutlineState({ kind: "idle" });
+    void refreshBacklinks("open");
+    const raf = requestAnimationFrame(() => {
+      if (panelOpenRef.current && panelTabRef.current === "backlinks") {
+        void syncCurrentBlock();
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [panelOpen, panelTab, selected, refreshBacklinks, refreshOutline, syncCurrentBlock]);
+
   const closeDoc = useCallback(() => {
     coordinatorRef.current?.dispose();
     coordinatorRef.current = null;
+    editorViewRef.current = null;
     setSelected(null);
     setEditorText("");
     setDocStatus(null);
@@ -633,26 +1417,49 @@ export default function App() {
       inputMarkedRef.current = true;
       void testMarker("input_accepted", { chars: text.length });
     }
-    coordinatorRef.current?.noteChange(text, composing);
+    // 编辑器缓冲保留 `[[查询`，但保存管线只看可落盘文本：瞬态 wikilink
+    // 在序列化前剥离，前置/后续正文照常入队，避免切档或关窗丢字。
+    coordinatorRef.current?.noteChange(
+      sanitizeTransientWikilinks(text),
+      composing,
+    );
   }, []);
 
   const handleEditorBlur = useCallback(() => {
     if (navLockRef.current !== "idle") return;
+    // 失焦一律冲刷；`[[查询` 已在 noteChange 时从可落盘文本剥离。
     void coordinatorRef.current?.requestSave();
+  }, []);
+
+  const focusEditor = useCallback(() => {
+    if (!selectedRef.current) return;
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(".cm-content")?.focus();
+    });
   }, []);
 
   // 命令面板执行：需参数的命令由外壳供给参数源，再走命令层
   // 命令面板执行：需参数的命令由外壳供给参数源（对话框/快速打开），再走命令层
   const openPalette = useCallback(async () => {
-    const context = buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false);
+    // 用 ref 取当前文档：快捷键监听可能比 React 状态晚一拍注册。
+    const path = selectedRef.current;
+    const context = buildCommandContext(path, coordinatorRef.current?.isDirty() ?? false);
     try {
-      setCommands(await listCommands(context));
+      const items = await listCommands(context);
+      setCommands(items);
+      if (testRef.current?.hook) {
+        void testMarker("palette_opened", {
+          selected: path,
+          has_doc: context.hasDoc,
+          count: items.length,
+        });
+      }
     } catch (e: unknown) {
       setToast(errorText(e));
     }
     setQuickOpenOpen(false);
     setPaletteOpen(true);
-  }, [selected]);
+  }, []);
 
   const runCommand = async (id: string) => {
     setPaletteOpen(false);
@@ -685,6 +1492,38 @@ export default function App() {
       return;
     }
     if (id === "doc.reload" && selected) return void reloadFromDisk("userCommand");
+    if (id === "block.freeze") return void freezeCurrentBlock();
+    if (id === "block.copyLink") return void copyBlockLink();
+    if (id === "link.insert") return startLinkInsert();
+    if (id === "panel.toggleBacklinks") return void toggleBacklinks();
+    if (id === "editor.toggleSource") {
+      try {
+        const context = buildCommandContext(
+          selected,
+          coordinatorRef.current?.isDirty() ?? false,
+        );
+        const value = await executeCommand(id, null, context);
+        if (
+          value &&
+          typeof value === "object" &&
+          (value as { action?: string }).action === "toggleSource"
+        ) {
+          const next = !sourceMode;
+          setSourceMode(next);
+          setToast(next ? "源码模式" : "普通模式");
+          focusEditor();
+          if (testRef.current?.hook) {
+            void testMarker("source_mode", {
+              mode: next ? "source" : "normal",
+              doc: selectedRef.current,
+            });
+          }
+        }
+      } catch (e: unknown) {
+        setToast(errorText(e));
+      }
+      return;
+    }
     try {
       const context = buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false);
       const value = await executeCommand(id, null, context);
@@ -709,6 +1548,12 @@ export default function App() {
       { key: "o", meta: true, handler: () => void openVault() },
       { key: "n", meta: true, handler: () => void createDoc() },
       {
+        key: "b",
+        meta: true,
+        shift: true,
+        handler: () => void toggleBacklinks(),
+      },
+      {
         key: "s",
         meta: true,
         handler: () => {
@@ -716,7 +1561,7 @@ export default function App() {
         },
       },
     ]);
-  }, [openVault, createDoc, openPalette, shortcutsPaused, vault]);
+  }, [openVault, createDoc, openPalette, shortcutsPaused, toggleBacklinks, vault]);
 
   useEffect(() => {
     if (navLock !== "idle" || missingPath || conflictPath) {
@@ -773,28 +1618,96 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  const docTitles = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const doc of vault?.docs ?? []) map[doc.rel_path] = doc.title;
+    return map;
+  }, [vault?.docs]);
+  docTitlesRef.current = docTitles;
+
+  useEffect(() => {
+    localStorage.setItem("iris.sidebarWidth", String(sidebarWidth));
+  }, [sidebarWidth]);
+
+  const onSidebarResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidebarWidth;
+    const move = (ev: PointerEvent) => {
+      setSidebarWidth(Math.min(Math.max(startW + (ev.clientX - startX), 160), 480));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
   return (
-    <div className={styles.app}>
+    <div className={styles.app} data-nav-lock={navLock}>
       <div className={styles.main}>
-        <aside className={styles.sidebar}>
-          <div className={styles.sidebarHeader}>
-            <span>文件树</span>
-            <button type="button" className={styles.openBtn} onClick={() => void openVault()}>
-              打开…
-            </button>
-          </div>
-          {vault ? (
-            <FileTree
-              key={vault.root}
-              docs={vault.docs}
-              warnings={vault.warnings}
-              selected={selected}
-              onSelect={(rel) => void selectDoc(rel)}
+        {sidebarCollapsed ? (
+          <button
+            type="button"
+            className={styles.sidebarExpand}
+            onClick={() => setSidebarCollapsed(false)}
+            aria-label="展开侧栏"
+            title="展开侧栏"
+          >
+            »
+          </button>
+        ) : (
+          <>
+            <aside className={styles.sidebar} style={{ width: sidebarWidth }}>
+              <div className={styles.sidebarHeader}>
+                <span>文件树</span>
+                <span className={styles.sidebarActions}>
+                  <button
+                    type="button"
+                    className={styles.collapseBtn}
+                    onClick={() => setSidebarCollapsed(true)}
+                    aria-label="收起侧栏"
+                    title="收起侧栏"
+                  >
+                    «
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.openBtn}
+                    onClick={() => void openVault()}
+                  >
+                    打开…
+                  </button>
+                </span>
+              </div>
+              {vault ? (
+                <FileTree
+                  key={vault.root}
+                  entries={fileEntries}
+                  warnings={[...vault.warnings, ...fileWarnings]}
+                  rootName={vault.name}
+                  selected={selected}
+                  onOpen={(entry) => void selectDoc(entry.rel_path)}
+                  onSelectAttachment={(relPath) => {
+                    if (testRef.current?.hook) {
+                      void testMarker("asset_selected", { rel: relPath });
+                    }
+                  }}
+                />
+              ) : (
+                <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
+              )}
+            </aside>
+            <div
+              className={styles.sideResizer}
+              role="separator"
+              aria-orientation="vertical"
+              onPointerDown={onSidebarResize}
+              title="拖动调整侧栏宽度"
             />
-          ) : (
-            <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
-          )}
-        </aside>
+          </>
+        )}
 
         <main className={styles.content}>
           {!vault && (
@@ -869,9 +1782,19 @@ export default function App() {
                   navLock !== "idle"
                 }
                 autoFocus={editorFocus}
+                sourceMode={sourceMode}
+                danglingLinks={danglingRaws}
+                linkViews={linkViewMap}
+                missingAssets={missingAssetMap}
+                preserveRaw={preserveRaw}
+                docPath={selected}
+                onSelectionChange={handleSelectionChange}
+                onCopyBlockLink={(id) => void copyBlockLink(id)}
                 onChange={handleEditorChange}
                 onBlur={handleEditorBlur}
                 onReady={(view) => {
+                  editorViewRef.current = view;
+                  locatePending();
                   if (!testRef.current?.hook) return;
                   void testMarker("editor_ready");
                   if (testRef.current.input) {
@@ -896,16 +1819,33 @@ export default function App() {
         <button
           type="button"
           className={styles.panelToggle}
-          onClick={() => setPanelOpen((o) => !o)}
+          onClick={() => void toggleBacklinks()}
           aria-expanded={panelOpen}
         >
           {panelOpen ? "收起面板" : "面板"}
         </button>
         {panelOpen && (
-          <aside className={styles.panel}>
-            <div className={styles.sidebarHeader}>属性 / 反链</div>
-            <div className={styles.sidebarEmpty}>占位（M1）</div>
-          </aside>
+          <BacklinksPanel
+            doc={selected}
+            tab={panelTab}
+            items={backlinkItems}
+            state={backlinkState}
+            currentBlockId={currentBlockId}
+            titles={docTitles}
+            outlineItems={outlineItems}
+            outlineState={outlineState}
+            currentOffset={currentOffset}
+            onTab={(tab) => {
+              panelTabRef.current = tab;
+              setPanelTab(tab);
+            }}
+            onClose={() => {
+              panelOpenRef.current = false;
+              setPanelOpen(false);
+            }}
+            onGoTo={(item) => void openBacklink(item)}
+            onGoToOutline={goToOutline}
+          />
         )}
       </div>
 
@@ -924,7 +1864,10 @@ export default function App() {
         <CommandPalette
           commands={commands}
           onExecute={(id) => void runCommand(id)}
-          onClose={() => setPaletteOpen(false)}
+          onClose={() => {
+            setPaletteOpen(false);
+            focusEditor();
+          }}
         />
       )}
 
@@ -957,6 +1900,30 @@ export default function App() {
       {toast && <div className={styles.toast}>{toast}</div>}
     </div>
   );
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // 退化到 execCommand
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 function describeResult(id: string, value: unknown): string {

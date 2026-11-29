@@ -171,6 +171,7 @@ fn process_batch(
     let mut sorted: Vec<&PathBuf> = paths.iter().collect();
     sorted.sort();
     let mut needs_reconcile = do_rescan;
+    let mut needs_docs_refresh = false;
 
     for path in sorted {
         let Ok(rel) = path.strip_prefix(root) else {
@@ -188,6 +189,23 @@ fn process_batch(
         match meta {
             Ok(m) if m.file_type().is_symlink() => {
                 // 与扫描口径一致：不跟随符号链接，绝不索引 vault 外内容。
+                // 真文件被替换成 symlink 时，旧索引行必须移除，不能留幽灵。
+                if is_md(&rel_str) {
+                    let links_changed = index
+                        .lock()
+                        .map(|mut idx| idx.remove_file(&rel_str))
+                        .unwrap_or_default();
+                    self_writes.clear(&rel_str);
+                    sink(KernelEvent::DocChanged {
+                        rel_path: rel_str,
+                        change: ChangeKind::Deleted,
+                    });
+                    for changed in links_changed {
+                        sink(KernelEvent::LinksChanged { rel_path: changed });
+                    }
+                } else {
+                    needs_reconcile = true;
+                }
                 continue;
             }
             Ok(m) if m.is_dir() => {
@@ -201,7 +219,7 @@ fn process_batch(
                 if self_writes.consume_if_match(&rel_str, &current_hash) {
                     continue;
                 }
-                let change = {
+                let (change, links_changed) = {
                     let mut idx = match index.lock() {
                         Ok(i) => i,
                         Err(e) => {
@@ -221,11 +239,12 @@ fn process_batch(
                                     message,
                                 });
                             }
-                            if existed {
+                            let change = if existed {
                                 ChangeKind::Modified
                             } else {
                                 ChangeKind::Created
-                            }
+                            };
+                            (change, outcome.links_changed)
                         }
                         Err(e) => {
                             sink(KernelEvent::IndexError {
@@ -240,20 +259,33 @@ fn process_batch(
                     rel_path: rel_str,
                     change,
                 });
+                for changed in links_changed {
+                    sink(KernelEvent::LinksChanged { rel_path: changed });
+                }
             }
             Ok(_) => {
-                // 非 .md 文件（assets 等）：索引无关。
+                // 非 .md 文件：附件集合变化只刷清单（docs.changed），不触发索引解析。
+                if crate::vault::is_attachment(&rel_str) {
+                    needs_docs_refresh = true;
+                }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if is_md(&rel_str) {
-                    if let Ok(mut idx) = index.lock() {
-                        idx.remove_file(&rel_str);
-                    }
+                    let links_changed = index
+                        .lock()
+                        .map(|mut idx| idx.remove_file(&rel_str))
+                        .unwrap_or_default();
                     self_writes.clear(&rel_str);
                     sink(KernelEvent::DocChanged {
                         rel_path: rel_str,
                         change: ChangeKind::Deleted,
                     });
+                    for changed in links_changed {
+                        sink(KernelEvent::LinksChanged { rel_path: changed });
+                    }
+                } else if crate::vault::is_attachment(&rel_str) {
+                    // 附件消失：清单集合变化，无需全量对账。
+                    needs_docs_refresh = true;
                 } else {
                     // 目录或未知路径消失：集合可能变了，做全量对账。
                     needs_reconcile = true;
@@ -268,6 +300,9 @@ fn process_batch(
         }
     }
 
+    if needs_docs_refresh && !needs_reconcile {
+        sink(KernelEvent::DocsChanged);
+    }
     if needs_reconcile {
         let result = {
             let mut idx = match index.lock() {
@@ -291,6 +326,10 @@ fn process_batch(
                     blocks: status.blocks,
                 });
                 sink(KernelEvent::DocsChanged);
+                // 目录移动/need_rescan 可能改变任意链接：全局失效，订阅者回查。
+                sink(KernelEvent::LinksChanged {
+                    rel_path: String::new(),
+                });
             }
             Err(e) => sink(KernelEvent::IndexError {
                 rel_path: String::new(),
@@ -306,6 +345,7 @@ mod tests {
     use crate::event::{ChangeKind, EventSink, KernelEvent, SelfWriteLog};
     use crate::index::Indexer;
     use crate::model::Actor;
+    use crate::resolver::LinkStatus;
     use crate::session::Session;
     use std::fs;
     use std::path::PathBuf;
@@ -411,6 +451,65 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn watcher_attachment_changes_emit_docs_changed_without_index() {
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+
+        fs::write(env.root.join("fig.png"), b"png").unwrap();
+        assert!(
+            env.wait_for(|| {
+                env.events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| matches!(e, KernelEvent::DocsChanged))
+            }),
+            "附件新建未发 docs.changed"
+        );
+        assert_eq!(env.doc_count(), 0, "附件不入索引");
+        {
+            let events = env.events.lock().unwrap();
+            assert!(
+                !events.iter().any(|e| matches!(e, KernelEvent::DocChanged { .. })),
+                "附件变化不得触发 doc.changed/索引解析"
+            );
+        }
+
+        fs::remove_file(env.root.join("fig.png")).unwrap();
+        assert!(
+            env.wait_for(|| {
+                env.events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|e| matches!(e, KernelEvent::DocsChanged))
+                    .count()
+                    >= 2
+            }),
+            "附件删除未发 docs.changed"
+        );
+        assert_eq!(env.doc_count(), 0);
+    }
+
+    #[test]
+    fn watcher_symlink_replacement_removes_ghost_index_row() {
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(env.root.join("real.md"), "# real\n").unwrap();
+        assert!(env.wait_for(|| env.doc_count() == 1), "初始文件未入库");
+
+        fs::remove_file(env.root.join("real.md")).unwrap();
+        fs::write(env.root.join("other.md"), "# other\n").unwrap();
+        std::os::unix::fs::symlink(env.root.join("other.md"), env.root.join("real.md")).unwrap();
+
+        assert!(
+            env.wait_for(|| !env.index.lock().unwrap().contains("real.md")),
+            "symlink 替换后仍留下旧索引行"
+        );
+    }
+
     #[test]
     fn watcher_directory_rename_reconciles_set() {
         let env = Env::new();
@@ -426,6 +525,13 @@ mod tests {
                 idx.contains("notes2/a.md") && !idx.contains("notes/a.md")
             }),
             "目录 rename 后索引应移除旧前缀并加入新前缀"
+        );
+        assert!(
+            env.events.lock().unwrap().iter().any(|e| matches!(
+                e,
+                KernelEvent::LinksChanged { rel_path } if rel_path.is_empty()
+            )),
+            "目录移动后的全量对账应发出全局 links.changed"
         );
     }
 
@@ -448,6 +554,53 @@ mod tests {
             t.elapsed() < Duration::from_secs(1),
             "外部删除到索引超过 1s：{:?}",
             t.elapsed()
+        );
+    }
+
+    #[test]
+    fn external_target_change_updates_links_within_one_second() {
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(env.root.join("a.md"), "见 [块](b.md#^b0b0b)。\n").unwrap();
+        fs::write(env.root.join("b.md"), "# B ^b0b0b\n").unwrap();
+        assert!(
+            env.wait_for(|| {
+                env.index
+                    .lock()
+                    .unwrap()
+                    .links_for_source("a.md")
+                    .map(|links| links.len() == 1 && links[0].status == LinkStatus::Ok)
+                    .unwrap_or(false)
+            }),
+            "链接初始状态应为 ok"
+        );
+
+        // 外部删掉目标块 ID：块引用悬空；1s 内可见
+        fs::write(env.root.join("b.md"), "# B\n").unwrap();
+        let started = Instant::now();
+        assert!(
+            env.wait_for(|| {
+                env.index
+                    .lock()
+                    .unwrap()
+                    .links_for_source("a.md")
+                    .map(|links| links.len() == 1 && links[0].status == LinkStatus::Dangling)
+                    .unwrap_or(false)
+            }),
+            "外部改目标后链接未悬空"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "外部改目标到链接状态更新超过 1s：{:?}",
+            started.elapsed()
+        );
+        assert!(
+            env.events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, KernelEvent::LinksChanged { .. })),
+            "应发出 links.changed"
         );
     }
 

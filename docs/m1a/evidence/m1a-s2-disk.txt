@@ -1,0 +1,22 @@
+S2 / 链接命令与编辑器磁盘校验（真实应用，E1）
+note.md:
+# 我的笔记
+
+起点。
+[lit](lit.md)
+
+[关键段落](lit.md#^l1t1t)
+---
+lit.md:
+# 文献
+
+关键段落 ^l1t1t
+
+未冻结段落 ^a7u98
+---
+frozen_block_id=a7u98
+clipboard=[未冻结段落](#^a7u98)
+normal_contains_link_path=false
+source_contains_link_path=true
+note_contains_wikilink=false
+ok=true

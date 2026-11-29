@@ -16,7 +16,7 @@ WORK="$(mktemp -d)"
 COLD="$WORK/cold-vault"
 PERF="$WORK/perf-vault"
 mkdir -p "$COLD" "$PERF"
-printf '# big\n\n' >"$PERF/big.md"
+printf '# big ^perf1\n\n' >"$PERF/big.md"
 python3 - "$PERF/big.md" <<'PY'
 import sys
 p=sys.argv[1]

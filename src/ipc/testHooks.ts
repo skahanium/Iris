@@ -4,6 +4,10 @@ export interface TestConfig {
   hook: boolean;
   vault?: string | null;
   doc?: string | null;
+  /** 可选：启动后自动查询的块地址（默认 #1/¶1）。 */
+  block?: string | null;
+  /** 可选：启动后自动查询反链的目标文档。 */
+  backlink_doc?: string | null;
   perf?: boolean;
   input?: boolean;
 }

@@ -1848,7 +1848,7 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 
 [[package]]
 name = "iris-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "iris-core",
  "serde",
@@ -1864,7 +1864,7 @@ dependencies = [
 
 [[package]]
 name = "iris-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "comrak",
@@ -1875,6 +1875,7 @@ dependencies = [
  "tracing",
  "ts-rs",
  "unicode-normalization",
+ "unicode-segmentation",
  "walkdir",
 ]
 

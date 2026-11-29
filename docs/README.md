@@ -11,6 +11,7 @@
 | [roadmap.md](roadmap.md) | 先做什么、怎样算做完、以后补什么 | 作者、贡献者 |
 | [commands.md](commands.md) | 命令与事件的目录、参数与可见性 | 实现者、插件作者 |
 | [m0/](m0/README.md) | M0 的六份施工方案（S0–S5）与[验收档案](m0/acceptance.md) | 实现者、AI 协作 |
+| [m1a/](m1a/README.md) | M1a 的七份分步方案（S0–S6）与设计/验收口径 | 实现者、AI 协作 |
 | [decisions.md](decisions.md) | 哪些假设被推翻过、为什么、何时重估 | 作者、贡献者 |
 | [glossary.md](glossary.md) | 术语的唯一解释 | 所有人 |
 
@@ -32,3 +33,4 @@
 4. **可验证**：文档中的"必须"都要有对应的验收方式（测试、基准或演示）。
 5. 文档用中文；代码标识符用英文。
 6. **施工方案不覆盖契约**：`m0/` 与 spec 冲突时以 spec 为准，并先修 spec 再修方案。
+7. **版本隔离**：每次开发必须从 `main` 新建版本分支 `vMAJOR.MINOR.PATCH`，大/小/补丁版本一律如此；版本号在根 `Cargo.toml`、`package.json`、`src-tauri/tauri.conf.json` 三处同步，规则见 [AGENTS.md](../AGENTS.md)。

@@ -34,6 +34,9 @@ jobs:
       - name: pnpm install
         run: pnpm install --frozen-lockfile
 
+      - name: 版本号一致性
+        run: bash scripts/check-version.sh
+
       - name: typecheck / lint / test / build
         run: pnpm typecheck && pnpm lint && pnpm test && pnpm build
 

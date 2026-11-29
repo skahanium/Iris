@@ -6,13 +6,26 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use serde::Serialize;
+
 use crate::error::CoreError;
 use crate::event::{EventSink, KernelEvent, SelfWriteLog, null_sink};
-use crate::index::{IndexStatus, Indexer};
+use crate::index::{BlockRecord, IndexStatus, Indexer, LinkCandidate, LinkRecord, OutlineItem};
+use crate::resolver::AssetRef;
 use crate::model::Actor;
+use crate::parser::{Block, BlockKind, is_valid_block_id, parse_doc};
 use crate::vault::{DocMeta, VaultInfo, VaultSession};
 use crate::watcher::WatcherHandle;
 use crate::write::WriteResult;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FreezeResult {
+    pub rel_path: String,
+    pub block_id: String,
+    pub snapshot: String,
+    pub hash: String,
+    pub mtime_ms: i64,
+}
 
 #[derive(Default)]
 pub struct Session {
@@ -187,6 +200,75 @@ impl Session {
         Ok(result)
     }
 
+    /// R1：冻结块身份。文本块在行尾追加 ` ^id`；非文本块在块后追加独立行 `^id`。
+    /// 已有有效 ID 幂等返回；重复/冲突候选按普通文本保留旧 token 并重新分配
+    /// 新的全库唯一 ID（spec §2.3）。
+    pub fn freeze_block(&self, rel_path: &str, address: &str) -> Result<FreezeResult, CoreError> {
+        let (heading, ordinal) = parse_block_address(address)?;
+        let vault = self.vault()?;
+        let doc = vault.read_doc(rel_path)?;
+        let parsed = parse_doc(&doc.text);
+        let block = parsed
+            .blocks
+            .iter()
+            .find(|b| b.heading_index == heading && b.ordinal == ordinal)
+            .ok_or(CoreError::NotFound)?;
+        let snapshot = crate::resolver::block_snapshot(&block.text);
+        let snapshot_keep_id = crate::resolver::block_snapshot_keep_id(&block.text);
+
+        if let Some(existing) = block.block_id.as_ref() {
+            let effective = {
+                let index = self.index()?;
+                let idx = index
+                    .lock()
+                    .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+                idx.has_effective_block_id(&existing.id)?
+            };
+            if effective {
+                return Ok(FreezeResult {
+                    rel_path: rel_path.to_string(),
+                    block_id: existing.id.clone(),
+                    snapshot,
+                    hash: doc.hash,
+                    mtime_ms: doc.mtime_ms,
+                });
+            }
+            // 重复/非法候选按普通文本处理（spec §2.3）：不信任旧标记，
+            // 继续分配新的全库唯一 ID 并追加；旧 token 留在正文中。
+        }
+
+        let snapshot = if block.block_id.is_some() {
+            snapshot_keep_id
+        } else {
+            snapshot
+        };
+        let id = {
+            let index = self.index()?;
+            let idx = index
+                .lock()
+                .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+            allocate_block_id(&idx, rel_path, &block.text)?
+        };
+        let (at, marker) = id_insertion(block, &id)?;
+        let mut content = doc.text.clone();
+        content.insert_str(at, &marker);
+        let result = crate::write::write_doc(
+            &vault.root_string(),
+            rel_path,
+            &content,
+            Some(&doc.hash),
+            &Actor::User,
+        )?;
+        self.after_write(rel_path, &result.hash);
+        Ok(FreezeResult {
+            rel_path: rel_path.to_string(),
+            block_id: id,
+            snapshot,
+            hash: result.hash,
+            mtime_ms: result.mtime_ms,
+        })
+    }
+
     /// 新建：must-not-exist 语义 + 自写登记 + 立即索引。
     pub fn create_doc(
         &self,
@@ -229,6 +311,9 @@ impl Session {
                         message,
                     });
                 }
+                for changed in outcome.links_changed {
+                    sink(KernelEvent::LinksChanged { rel_path: changed });
+                }
             }
             Err(e) => {
                 // 让 watcher 后续事件仍能重试，不被自写过滤吞掉。
@@ -258,6 +343,9 @@ impl Session {
         sink(KernelEvent::IndexReady {
             docs: status.docs,
             blocks: status.blocks,
+        });
+        sink(KernelEvent::LinksChanged {
+            rel_path: String::new(),
         });
         Ok(status)
     }
@@ -295,6 +383,130 @@ impl Session {
         idx.doc_list()
     }
 
+    /// 只读块查询：只查索引，不回退磁盘。索引不可用时明确 INDEX_UNAVAILABLE。
+    pub fn block_get(&self, rel_path: &str, address: &str) -> Result<BlockRecord, CoreError> {
+        let (heading, ordinal) = parse_block_address(address)?;
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.block_get(rel_path, heading, ordinal)
+    }
+
+    /// 只读块查询：按 effective ID；非法 ID 形态直接 INVALID_PARAMS。
+    pub fn block_get_by_id(&self, id: &str) -> Result<BlockRecord, CoreError> {
+        let id = id.strip_prefix('^').unwrap_or(id);
+        if !is_valid_block_id(id) {
+            return Err(CoreError::InvalidParams);
+        }
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.block_get_by_id(id)
+    }
+
+    /// 只读：光标 UTF-16 偏移所在块（S2 block.freeze/copyLink）。
+    pub fn block_at(&self, rel_path: &str, offset: usize) -> Result<BlockRecord, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.block_at(rel_path, offset)
+    }
+
+    /// 只读：文档大纲（S4 §4.1）。索引不可用时 INDEX_UNAVAILABLE；
+    /// 文档不存在 NOT_FOUND；无标题返回空列表。
+    pub fn outline(&self, rel_path: &str) -> Result<Vec<OutlineItem>, CoreError> {
+        if !self.doc_exists(rel_path)? {
+            return Err(CoreError::NotFound);
+        }
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.outline(rel_path)
+    }
+
+    /// 只读：缺失附件（S4 §4.4）。图片/非 md 链接目标不在磁盘，或路径非法
+    /// （逃逸，运行时不跳转）；URL 不算。只读磁盘，索引不可用时仍可用。
+    pub fn missing_assets(&self, rel_path: &str) -> Result<Vec<AssetRef>, CoreError> {
+        let vault = self.vault()?;
+        let doc = vault.read_doc(rel_path)?;
+        let parsed = parse_doc(&doc.text);
+        let mut out = Vec::new();
+        for (raw, target) in parsed.assets {
+            match crate::resolver::resolve_asset_target(rel_path, &target) {
+                Ok(None) => continue,
+                Ok(Some(path)) => {
+                    if !vault.root().join(&path).exists() {
+                        out.push(AssetRef { raw, path });
+                    }
+                }
+                Err(_) => out.push(AssetRef {
+                    raw,
+                    path: target.clone(),
+                }),
+            }
+        }
+        Ok(out)
+    }
+
+    /// 只读：文件清单（S5 §4.1）。folder 缺省列全库（含子目录）；附件只列不算索引。
+    pub fn file_list(&self, folder: Option<&str>) -> Result<crate::vault::FileList, CoreError> {
+        crate::vault::list_files(self.vault()?.root(), folder)
+    }
+
+    pub fn doc_exists(&self, rel_path: &str) -> Result<bool, CoreError> {
+        if self.index.is_none() {
+            return Ok(crate::vault::scan_vault(self.vault()?.root())?
+                .docs
+                .iter()
+                .any(|d| d.rel_path == rel_path));
+        }
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.doc_exists(rel_path)
+    }
+
+    /// 只读：`[[` 补全候选（S2）。
+    pub fn link_candidates(
+        &self,
+        source_doc: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<LinkCandidate>, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.link_candidates(source_doc, query, limit)
+    }
+
+    /// 只读：来源文档的链接（S1 §5）。
+    pub fn links_for_source(&self, rel_path: &str) -> Result<Vec<LinkRecord>, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.links_for_source(rel_path)
+    }
+
+    /// 只读：目标文档/块的反链（S1 §5）；含悬空记录。
+    pub fn backlinks_for(
+        &self,
+        rel_path: &str,
+        block_id: Option<&str>,
+    ) -> Result<Vec<LinkRecord>, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.backlinks_for(rel_path, block_id)
+    }
+
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {
         if self.index.is_none() {
             self.vault()?;
@@ -306,6 +518,68 @@ impl Session {
             .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
         idx.parse_errors()
     }
+}
+
+fn parse_block_address(address: &str) -> Result<(u32, u32), CoreError> {
+    let rest = address.strip_prefix('#').ok_or(CoreError::InvalidParams)?;
+    let (heading, ordinal) = rest.split_once("/¶").ok_or(CoreError::InvalidParams)?;
+    let heading = heading
+        .parse::<u32>()
+        .map_err(|_| CoreError::InvalidParams)?;
+    let ordinal = ordinal
+        .parse::<u32>()
+        .map_err(|_| CoreError::InvalidParams)?;
+    if ordinal == 0 {
+        return Err(CoreError::InvalidParams);
+    }
+    Ok((heading, ordinal))
+}
+
+fn id_insertion(block: &Block, id: &str) -> Result<(usize, String), CoreError> {
+    let text_kind = matches!(
+        block.kind,
+        BlockKind::Heading | BlockKind::Paragraph | BlockKind::QuoteParagraph | BlockKind::ListItem
+    );
+    if text_kind {
+        // Setext 标题的 ID 落在下划线之前的内容末行，否则会把下划线改成正文。
+        let at = if block.kind == BlockKind::Heading {
+            crate::parser::setext_content_end(&block.text)
+                .map_or(block.end_byte, |end| block.start_byte + end)
+        } else {
+            block.end_byte
+        };
+        Ok((at, format!(" ^{id}")))
+    } else {
+        // 冻结统一写 canonical 形态（块后空行 + 独立 `^id` 行）。parser 对
+        // 单换行与空行两种 trailer 均识别（spec §2.3）；空行形态对公式/HTML/
+        // 脚注块最稳，不依赖紧邻行的归属判定。
+        Ok((block.end_byte, format!("\n\n^{id}\n")))
+    }
+}
+
+fn allocate_block_id(index: &Indexer, rel_path: &str, text: &str) -> Result<String, CoreError> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for _ in 0..10_000 {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let seed = format!("{rel_path}:{text}:{started}:{n}");
+        let hash = blake3::hash(seed.as_bytes());
+        let mut value = u32::from_le_bytes(hash.as_bytes()[..4].try_into().unwrap());
+        const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+        let mut id = String::with_capacity(5);
+        for _ in 0..5 {
+            id.push(ALPHABET[(value % 36) as usize] as char);
+            value /= 36;
+        }
+        if !index.has_block_id_candidate(&id)? {
+            return Ok(id);
+        }
+    }
+    Err(CoreError::Internal("无法分配唯一块 ID".into()))
 }
 
 #[cfg(test)]
@@ -322,6 +596,7 @@ mod tests {
     use super::Session;
     use crate::event::{KernelEvent, SelfWriteLog};
     use crate::model::Actor;
+    use crate::parser::BlockKind;
     use std::fs;
     use std::sync::{Arc, Mutex};
 
@@ -350,6 +625,342 @@ mod tests {
             session.vault().unwrap().read_doc("a.md").unwrap().text,
             "# a"
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_block_is_idempotent_and_writes_valid_inline_id() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "# A\n\n段落\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let first = session.freeze_block("a.md", "#1/¶2").unwrap();
+        assert_eq!(first.block_id.len(), 5);
+        assert!(
+            first
+                .block_id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        );
+        let text = fs::read_to_string(root.join("a.md")).unwrap();
+        assert!(text.contains(&format!("段落 ^{}", first.block_id)));
+        let hash_after = crate::vault::read_doc(root.to_str().unwrap(), "a.md")
+            .unwrap()
+            .hash;
+
+        let second = session.freeze_block("a.md", "#1/¶2").unwrap();
+        assert_eq!(second.block_id, first.block_id);
+        assert_eq!(second.hash, hash_after);
+        assert!(
+            fs::read_to_string(root.join("a.md"))
+                .unwrap()
+                .matches('^')
+                .count()
+                == 1
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_duplicate_id_is_reallocated_as_plain_text() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "# A\n\n甲 ^abc12\n").unwrap();
+        fs::write(root.join("b.md"), "# B\n\n乙 ^abc12\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+
+        let result = session.freeze_block("a.md", "#1/¶2").unwrap();
+        assert_ne!(result.block_id, "abc12", "冲突候选必须重新分配");
+        assert_eq!(result.block_id.len(), 5);
+        assert!(result.snapshot.contains("^abc12"), "冲突 token 是普通正文");
+        let text = fs::read_to_string(root.join("a.md")).unwrap();
+        assert!(text.contains("甲 ^abc12"));
+        assert!(text.contains(&format!(" ^{}", result.block_id)));
+        let parsed = crate::parser::parse_doc(&text);
+        let paragraph = parsed
+            .blocks
+            .iter()
+            .find(|block| block.text.starts_with("甲"))
+            .expect("段落");
+        assert_eq!(
+            paragraph.block_id.as_ref().map(|id| id.id.as_str()),
+            Some(result.block_id.as_str())
+        );
+
+        // 幂等：冲突路径重分配后，再次冻结走 effective 早退，不追加第二个 ID。
+        let again = session.freeze_block("a.md", "#1/¶2").unwrap();
+        assert_eq!(again.block_id, result.block_id);
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), text);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_non_text_conflict_trailer_reallocates_and_keeps_old_line() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "```\nx\n```\n^abc12\n").unwrap();
+        fs::write(root.join("b.md"), "# B\n\n乙 ^abc12\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+
+        let result = session.freeze_block("a.md", "#0/¶1").unwrap();
+        assert_ne!(result.block_id, "abc12", "冲突候选必须重新分配");
+        let text = fs::read_to_string(root.join("a.md")).unwrap();
+        assert!(
+            text.contains(&format!("\n\n^{}\n", result.block_id)),
+            "新 ID 走 canonical trailer：{text:?}"
+        );
+        assert!(text.contains("^abc12"), "旧 token 按普通文本保留");
+        let parsed = crate::parser::parse_doc(&text);
+        let code = parsed
+            .blocks
+            .iter()
+            .find(|b| b.kind == BlockKind::Code)
+            .expect("代码块");
+        assert_eq!(
+            code.block_id.as_ref().map(|id| id.id.as_str()),
+            Some(result.block_id.as_str()),
+            "冻结 ID 必须挂在代码块上"
+        );
+        let orphan = parsed
+            .blocks
+            .iter()
+            .find(|b| b.text.contains("^abc12"))
+            .expect("旧 token 残留为普通文本块");
+        assert!(orphan.block_id.is_none(), "残留 token 不得成为 ID");
+
+        // 幂等：再冻结返回同一 ID 且不改文件。
+        let again = session.freeze_block("a.md", "#0/¶1").unwrap();
+        assert_eq!(again.block_id, result.block_id);
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), text);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_non_text_block_uses_trailer_line() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "```\nx\n```\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let result = session.freeze_block("a.md", "#0/¶1").unwrap();
+        let text = fs::read_to_string(root.join("a.md")).unwrap();
+        assert!(
+            text.contains(&format!("\n\n^{}\n", result.block_id)),
+            "非文本块 trailer 必须与块隔空行：{text:?}"
+        );
+        let parsed = crate::parser::parse_doc(&text);
+        assert_eq!(parsed.blocks.len(), 1, "trailer 不应成为正文块");
+        assert_eq!(
+            parsed.blocks[0].block_id.as_ref().unwrap().id,
+            result.block_id
+        );
+
+        // 幂等：再冻结不追加第二个 trailer，也不改文件。
+        let again = session.freeze_block("a.md", "#0/¶1").unwrap();
+        assert_eq!(again.block_id, result.block_id);
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), text);
+        assert_eq!(text.matches('^').count(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_allocates_globally_unique_ids() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "# A\n\n段一\n").unwrap();
+        fs::write(root.join("b.md"), "# B\n\n段二\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let a = session.freeze_block("a.md", "#1/¶2").unwrap();
+        let b = session.freeze_block("b.md", "#1/¶2").unwrap();
+        assert_ne!(a.block_id, b.block_id, "冻结必须全库唯一");
+        assert_eq!(session.block_get_by_id(&a.block_id).unwrap().doc, "a.md");
+        assert_eq!(session.block_get_by_id(&b.block_id).unwrap().doc, "b.md");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn block_queries_read_index_and_validate_addressing() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "# A\n\n段落 ^abc12\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+
+        let by_addr = session.block_get("a.md", "#1/¶2").unwrap();
+        let by_id = session.block_get_by_id("abc12").unwrap();
+        assert_eq!(by_addr, by_id);
+        assert_eq!(by_id.address, "#1/¶2");
+        assert_eq!(by_id.doc, "a.md");
+        // 允许带 `^` 的前缀，存储形态仍是 5 位
+        assert_eq!(session.block_get_by_id("^abc12").unwrap(), by_addr);
+
+        assert_eq!(
+            session.block_get("a.md", "1/¶2").unwrap_err().code(),
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            session.block_get("a.md", "#1/0").unwrap_err().code(),
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            session.block_get_by_id("ABCDE").unwrap_err().code(),
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            session.block_get_by_id("zzzzz").unwrap_err().code(),
+            "NOT_FOUND"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn block_queries_fail_loudly_when_index_unavailable() {
+        let root = std::env::temp_dir().join(format!("iris-noindex-{}", unique_suffix()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "# A\n\n段落 ^abc12\n").unwrap();
+        // `.iris` 是普通文件：索引无法建立，vault 仍以降级态打开
+        fs::write(root.join(".iris"), b"not a directory").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        assert!(!session.has_index());
+        assert_eq!(
+            session.block_get("a.md", "#1/¶2").unwrap_err().code(),
+            "INDEX_UNAVAILABLE"
+        );
+        assert_eq!(
+            session.block_get_by_id("abc12").unwrap_err().code(),
+            "INDEX_UNAVAILABLE"
+        );
+        assert_eq!(
+            session.links_for_source("a.md").unwrap_err().code(),
+            "INDEX_UNAVAILABLE"
+        );
+        assert_eq!(
+            session.backlinks_for("a.md", None).unwrap_err().code(),
+            "INDEX_UNAVAILABLE"
+        );
+        assert_eq!(
+            session.outline("a.md").unwrap_err().code(),
+            "INDEX_UNAVAILABLE"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn missing_assets_reports_absent_attachments_and_illegal_paths() {
+        let root = temp_vault();
+        fs::create_dir_all(root.join("assets")).unwrap();
+        fs::write(root.join("assets/fig.png"), b"png").unwrap();
+        fs::write(
+            root.join("a.md"),
+            "![有图](assets/fig.png)\n\n![缺图](assets/missing.png)\n\n[附件](files/x.pdf)\n\n[网页](https://e.com/i.png)\n\n[逃逸](../out.png)\n\n见 [文档](b.md)。\n",
+        )
+        .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+
+        let missing = session.missing_assets("a.md").unwrap();
+        let raws: Vec<&str> = missing.iter().map(|a| a.raw.as_str()).collect();
+        assert!(
+            raws.contains(&"![缺图](assets/missing.png)"),
+            "{raws:?}"
+        );
+        assert!(raws.contains(&"[附件](files/x.pdf)"), "{raws:?}");
+        assert!(raws.contains(&"[逃逸](../out.png)"), "非法路径也占位提示");
+        assert!(!raws.iter().any(|r| r.contains("fig.png")), "存在附件不报");
+        assert!(!raws.iter().any(|r| r.contains("https")), "URL 不报");
+        assert!(!raws.iter().any(|r| r.contains("b.md")), "md 目标走悬空，不进附件");
+        let escape = missing.iter().find(|a| a.raw.contains("逃逸")).unwrap();
+        assert_eq!(escape.path, "../out.png");
+        assert_eq!(
+            session.missing_assets("nope.md").unwrap_err().code(),
+            "DOC_NOT_FOUND"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outline_reads_index_and_strips_heading_markers() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "# 一 ^a0a0a\n\n正文\n\n## 二\n\n无题段落\n").unwrap();
+        fs::write(root.join("b.md"), "只有正文\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+
+        let items = session.outline("a.md").unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].text, "一");
+        assert_eq!(items[0].level, 1);
+        assert_eq!(items[0].block_id.as_deref(), Some("a0a0a"));
+        assert_eq!(items[0].address, "#1/¶1");
+        assert_eq!(items[1].text, "二");
+        assert_eq!(items[1].address, "#2/¶1");
+        assert!(session.outline("b.md").unwrap().is_empty(), "无标题返回空");
+        assert_eq!(
+            session.outline("nope.md").unwrap_err().code(),
+            "NOT_FOUND"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_setext_heading_inserts_before_underline() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "标题\n=====\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let result = session.freeze_block("a.md", "#1/¶1").unwrap();
+        let text = fs::read_to_string(root.join("a.md")).unwrap();
+        assert_eq!(text, format!("标题 ^{}\n=====\n", result.block_id));
+        let parsed = crate::parser::parse_doc(&text);
+        assert_eq!(parsed.blocks[0].kind, BlockKind::Heading);
+        assert_eq!(
+            parsed.blocks[0].block_id.as_ref().unwrap().id,
+            result.block_id
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn link_queries_and_links_changed_on_save() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "见 [块](b.md#^b0b0b)。\n").unwrap();
+        fs::write(root.join("b.md"), "# B ^b0b0b\n").unwrap();
+        let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let events2 = events.clone();
+        let mut session = Session::new();
+        session.attach_sink(Arc::new(move |ev| {
+            events2.lock().unwrap().push(ev);
+        }));
+        session.open_vault(root.to_str().unwrap()).unwrap();
+
+        let links = session.links_for_source("a.md").unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].target_block.as_deref(), Some("b0b0b"));
+        assert_eq!(
+            session.backlinks_for("b.md", None).unwrap().len(),
+            1,
+            "目标文档反链"
+        );
+        assert_eq!(
+            session.backlinks_for("b.md", Some("b0b0b")).unwrap().len(),
+            1,
+            "目标块反链"
+        );
+
+        events.lock().unwrap().clear();
+        let doc = session.vault().unwrap().read_doc("a.md").unwrap();
+        let next = format!("{}新增 [文档](b.md)。\n", doc.text);
+        session
+            .save_doc("a.md", &next, &doc.hash, &Actor::Editor)
+            .unwrap();
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, KernelEvent::LinksChanged { .. })),
+            "保存后应发出 links.changed"
+        );
+        assert_eq!(session.links_for_source("a.md").unwrap().len(), 2);
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -427,3 +1038,4 @@ mod tests {
         assert!(log.consume_if_match("a.md", "h"));
     }
 }
+

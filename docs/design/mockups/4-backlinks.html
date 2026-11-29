@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>4 · 反链面板</title>
+<link rel="stylesheet" href="../../../src/design/tokens.css">
+<link rel="stylesheet" href="shared.css"></head>
+<body>
+<div class="frame">
+  <div class="main">
+    <aside class="sidebar" style="position:relative">
+      <div class="side-head"><span>文件树</span>
+        <span style="display:flex;gap:4px"><button class="collapse-btn">«</button><button>打开…</button></span>
+      </div>
+      <div class="explorer">
+        <div class="folder-pane">
+          <div class="f-root"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></span>论文-适配<span class="count">21</span></div>
+          <div class="kids"><div class="f-row"><span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>摘录<span class="count">9</span></div><div class="f-row"><span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>文献库<span class="count">12</span></div></div>
+        </div>
+        <div class="divider"></div>
+        <div class="file-pane">
+          <div class="file-toolbar"><span>论文-适配</span><span class="grow"><span>👁</span><span>⌕</span><span>＋</span></span></div>
+          <div class="file-list"><div class="file-row sel"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>main</div><div class="file-row"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>图 3 讨论</div><div class="file-row"><span class="ic"><span class="ext">png</span></span>fig-3.png</div></div>
+        </div>
+      </div>
+      <div class="resizer" style="position:absolute;right:-2px;top:0;bottom:28px"></div>
+    </aside>
+    <main class="content">
+      <div class="doc-head"><span class="doc-path">论文-适配/main.md</span><span class="badge">已保存</span><button class="panel-toggle" title="面板">面板</button></div>
+      <div class="prose">
+        <h1>方法</h1>
+        <p>我们提出了一种基于注意力的序列建模方法<span style="font-family:var(--font-mono);font-size:11px;color:var(--muted);border:1px solid var(--hairline);border-radius:4px;padding:0 3px;vertical-align:2px">^k7f2a</span>。</p>
+      </div>
+    </main>
+    <aside class="panel" style="display:flex;flex-direction:column;position:relative">
+      <div class="resizer" style="position:absolute;left:-2px;top:0;bottom:0"></div>
+      <div class="side-head"><span>大纲</span><span style="letter-spacing:0;display:flex;align-items:center;gap:6px">反链<button class="collapse-btn" title="收起">»</button></span></div>
+      <div style="padding:10px 12px;border-bottom:1px solid var(--hairline)">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:6px">反向链接 · 3</div>
+        <div style="border-left:2px solid var(--accent);padding:4px 0 4px 10px;margin-bottom:8px">
+          <div style="font-size:12px">图 3 讨论</div>
+          <div style="font-family:var(--font-prose);font-size:13px;line-height:1.7;color:var(--muted)">…方法在长序列上<span style="color:var(--accent)">［引：方法］</span>的代价显著降低…</div>
+        </div>
+        <div style="border-left:2px solid var(--hairline);padding:4px 0 4px 10px;margin-bottom:8px">
+          <div style="font-size:12px">摘录-Attention</div>
+          <div style="font-family:var(--font-prose);font-size:13px;line-height:1.7;color:var(--muted)">…原文块：<span style="color:var(--accent)">［引：方法］</span>被嵌入到此处…</div>
+        </div>
+        <div style="border-left:2px solid var(--hairline);padding:4px 0 4px 10px">
+          <div style="font-size:12px">读书-2026-W47 <span style="color:var(--muted);font-size:10px">悬空</span></div>
+          <div style="font-family:var(--font-prose);font-size:13px;line-height:1.7;color:var(--muted)">…快照文本（目标已删除）…</div>
+        </div>
+      </div>
+      <div style="padding:10px 12px">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:6px">大纲</div>
+        <div style="font-size:12px;line-height:2">方法<br><span style="padding-left:10px;display:inline-block">3.1 训练设置</span></div>
+      </div>
+    </aside>
+  </div>
+  <footer class="statusbar">
+    <button class="gear" title="设置"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <span>Iris 0.2.0</span><span>论文-适配 · 24 篇</span><span>就绪</span>
+    <span class="right"><span>已保存</span><span>26 条命令</span></span>
+  </footer>
+</div>
+<div class="notes"><b>4 · 反链面板</b>（M1a）——右侧栏与「大纲」切换共存。反链条目 = 来源文档名 + 上下文摘录（朱砂内联引标记）；当前块的反链朱砂左线，其余发丝线。<b>悬空引用</b>：快照文本 + "悬空" 小标（灰），不消失、可找回。信息密度：摘录 2 行截断。空态：「还没有反向链接」。</div>
+</body></html>

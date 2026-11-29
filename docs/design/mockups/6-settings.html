@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>6 · 设置面板</title>
+<link rel="stylesheet" href="../../../src/design/tokens.css">
+<link rel="stylesheet" href="shared.css"></head>
+<body>
+<div class="frame" style="position:relative">
+  <div class="main">
+    <aside class="sidebar" style="position:relative">
+      <div class="side-head"><span>文件树</span>
+        <span style="display:flex;gap:4px"><button class="collapse-btn">«</button><button>打开…</button></span>
+      </div>
+      <div class="explorer">
+        <div class="folder-pane">
+          <div class="f-root"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></span>论文-适配<span class="count">21</span></div>
+          <div class="kids"><div class="f-row"><span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>摘录<span class="count">9</span></div><div class="f-row"><span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>文献库<span class="count">12</span></div></div>
+        </div>
+        <div class="divider"></div>
+        <div class="file-pane">
+          <div class="file-toolbar"><span>论文-适配</span><span class="grow"><span>👁</span><span>⌕</span><span>＋</span></span></div>
+          <div class="file-list"><div class="file-row sel"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>main</div><div class="file-row"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>图 3 讨论</div><div class="file-row"><span class="ic"><span class="ext">png</span></span>fig-3.png</div></div>
+        </div>
+      </div>
+      <div class="resizer" style="position:absolute;right:-2px;top:0;bottom:28px"></div>
+    </aside>
+    <main class="content">
+      <div class="doc-head"><span class="doc-path">论文-适配/main.md</span><span class="badge">已保存</span></div>
+      <div class="prose"><p class="dimmed">主页面（被遮罩压暗）</p></div>
+    </main>
+  </div>
+  <div class="overlay" style="align-items:center">
+    <div class="modal" style="width:820px;height:560px;display:flex">
+      <div style="width:200px;border-right:1px solid var(--hairline);background:var(--panel);padding:14px 0">
+        <div style="padding:0 16px 10px;font-size:13px;font-weight:600">设置</div>
+        <div style="padding:8px 16px;box-shadow:inset 2px 0 0 var(--accent);background:rgba(176,58,46,.10)">外观</div>
+        <div style="padding:8px 16px;color:var(--muted)">关于</div>
+      </div>
+      <div style="flex:1;padding:22px 26px;overflow:auto">
+        <div style="font-size:17px;font-weight:600;margin-bottom:16px">外观</div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--hairline)">
+          <div style="max-width:420px"><div style="font-size:13px">主题</div><div style="font-size:11px;color:var(--muted);margin-top:3px;line-height:1.7">浅色适合白天，深色适合夜里。两套配色出自同一套设计语言。</div></div>
+          <div style="display:flex;gap:8px">
+            <span style="padding:4px 14px;border:1px solid var(--accent);color:var(--accent);border-radius:6px;font-size:12px">浅色</span>
+            <span style="padding:4px 14px;border:1px solid var(--hairline);color:var(--muted);border-radius:6px;font-size:12px">深色</span>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--hairline)">
+          <div style="max-width:420px"><div style="font-size:13px">正文字号</div><div style="font-size:11px;color:var(--muted);margin-top:3px;line-height:1.7">调大调小正文文字。默认 17 号，适合多数屏幕。</div></div>
+          <div style="font-family:var(--font-mono);font-size:12px;color:var(--muted)">17 px  −  ●  +</div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--hairline)">
+          <div style="max-width:420px"><div style="font-size:13px">正文栏宽</div><div style="font-size:11px;color:var(--muted);margin-top:3px;line-height:1.7">每行放多少字。行太长会看得累，太短会显得碎。</div></div>
+          <div style="font-family:var(--font-mono);font-size:12px;color:var(--muted)">68 字  −  ●  +</div>
+        </div>
+
+        <div style="margin-top:18px;padding:12px 14px;border:1px solid var(--hairline);border-radius:6px;font-size:11px;color:var(--muted);line-height:1.8">
+          字体、强调色、段首缩进将在 M4 提供。本阶段只交付主题深浅、字号与栏宽。
+        </div>
+      </div>
+    </div>
+  </div>
+  <footer class="statusbar">
+    <button class="gear" title="设置"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <span>Iris 0.4.0</span><span>论文-适配 · 24 篇</span><span>就绪</span>
+    <span class="right"><span>已保存</span><span>28 条命令</span></span>
+  </footer>
+</div>
+<div class="notes"><b>6 · 设置面板</b>（v0.4.0 开篇薄壳）——入口：状态栏最左侧齿轮，点击后主界面压暗、浮层出现（与 ⌘K 同一种压暗，不做毛玻璃）。左列为分类，右列为设置项。本阶段外观只含主题深浅、正文字号、正文栏宽；字体、强调色、段首缩进在 M4 补齐，避免薄壳变胖。所有颜色字体走 token，主题不写入 vault。</div>
+</body></html>

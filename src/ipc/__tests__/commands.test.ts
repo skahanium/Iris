@@ -4,7 +4,15 @@ const invoke = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-import { docSaveExecutor, executeCommand, listCommands } from "../commands";
+import {
+  backlinksFor,
+  blockGet,
+  blockGetById,
+  docSaveExecutor,
+  executeCommand,
+  linksForSource,
+  listCommands,
+} from "../commands";
 
 afterEach(() => {
   invoke.mockReset();
@@ -43,5 +51,60 @@ describe("命令通道", () => {
     await listCommands({ hasDoc: true, isDirty: false });
     const [, args] = invoke.mock.calls[0];
     expect(args.context).toEqual({ hasDoc: true, isDirty: false });
+  });
+});
+
+describe("块只读查询（S0）", () => {
+  it("blockGet 走只读 IPC，参数为 doc/address", async () => {
+    const record = {
+      doc: "a.md",
+      address: "#1/¶2",
+      block_id: "a1b2c",
+      kind: "paragraph",
+      start_byte: 5,
+      end_byte: 12,
+      start_utf16: 5,
+      end_utf16: 12,
+      text: "段落 ^a1b2c",
+    };
+    invoke.mockResolvedValueOnce(record);
+    await expect(blockGet("a.md", "#1/¶2")).resolves.toEqual(record);
+    expect(invoke).toHaveBeenCalledWith("block_get", { doc: "a.md", address: "#1/¶2" });
+  });
+
+  it("linksForSource 与 backlinksFor 走只读 IPC", async () => {
+    invoke.mockResolvedValueOnce([]);
+    await linksForSource("a.md");
+    expect(invoke).toHaveBeenLastCalledWith("links_for_source", { doc: "a.md" });
+
+    invoke.mockResolvedValueOnce([]);
+    await backlinksFor("b.md", "b0b0b");
+    expect(invoke).toHaveBeenLastCalledWith("backlinks_for", {
+      doc: "b.md",
+      blockId: "b0b0b",
+    });
+
+    invoke.mockResolvedValueOnce([]);
+    await backlinksFor("b.md");
+    expect(invoke).toHaveBeenLastCalledWith("backlinks_for", {
+      doc: "b.md",
+      blockId: null,
+    });
+  });
+
+  it("blockGetById 走只读 IPC，参数为 id", async () => {
+    invoke.mockResolvedValueOnce({
+      doc: "a.md",
+      address: "#1/¶2",
+      block_id: "a1b2c",
+      kind: "paragraph",
+      start_byte: 5,
+      end_byte: 12,
+      start_utf16: 5,
+      end_utf16: 12,
+      text: "段落 ^a1b2c",
+    });
+    await blockGetById("a1b2c");
+    expect(invoke).toHaveBeenCalledWith("block_get_by_id", { id: "a1b2c" });
   });
 });

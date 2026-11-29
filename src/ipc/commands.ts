@@ -1,9 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { BlockRecord } from "./bindings/BlockRecord";
 import type { CommandDescriptor } from "./bindings/CommandDescriptor";
 import type { CommandResult } from "./bindings/CommandResult";
 import type { DocContent } from "./bindings/DocContent";
 import type { DocMeta } from "./bindings/DocMeta";
 import type { IndexStatus } from "./bindings/IndexStatus";
+import type { LinkCandidate } from "./bindings/LinkCandidate";
+import type { LinkRecord } from "./bindings/LinkRecord";
+import type { OutlineItem } from "./bindings/OutlineItem";
+import type { AssetRef } from "./bindings/AssetRef";
+import type { FileList } from "./bindings/FileList";
 
 // 唯一 invoke 入口：任何功能不得绕过此处直接 invoke（边界脚本强制）。
 // 只读查询直连；写操作一律走 command_execute（architecture S2）。
@@ -35,6 +41,58 @@ export async function executeCommand(
 /** 只读：读取当前 vault 中的文档（S1）。 */
 export async function readDoc(relPath: string): Promise<DocContent> {
   return invoke<DocContent>("doc_read", { relPath });
+}
+
+/** 只读：按 `(doc, address)` 查询块（S0）；只查索引。 */
+export async function blockGet(doc: string, address: string): Promise<BlockRecord> {
+  return invoke<BlockRecord>("block_get", { doc, address });
+}
+
+/** 只读：按 effective block ID 查询块（S0）；只查索引。 */
+export async function blockGetById(id: string): Promise<BlockRecord> {
+  return invoke<BlockRecord>("block_get_by_id", { id });
+}
+
+/** 只读：光标 UTF-16 偏移所在块（S2）。 */
+export async function blockAt(doc: string, offset: number): Promise<BlockRecord> {
+  return invoke<BlockRecord>("block_at", { doc, offset });
+}
+
+/** 只读：文档大纲（S4 §4.1）。 */
+export async function outline(doc: string): Promise<OutlineItem[]> {
+  return invoke<OutlineItem[]>("outline", { doc });
+}
+
+/** 只读：缺失附件（S4 §4.4）；不依赖索引。 */
+export async function missingAssets(doc: string): Promise<AssetRef[]> {
+  return invoke<AssetRef[]>("missing_assets", { doc });
+}
+
+/** 只读：文件清单（S5 §4.1）。folder 缺省列全库；附件只列不算索引。 */
+export async function fileList(folder?: string | null): Promise<FileList> {
+  return invoke<FileList>("file_list", { folder: folder ?? null });
+}
+
+/** 只读：`[[` 补全候选（S2）。 */
+export async function linkCandidates(
+  doc: string,
+  query: string,
+  limit = 20,
+): Promise<LinkCandidate[]> {
+  return invoke<LinkCandidate[]>("link_candidates", { doc, query, limit });
+}
+
+/** 只读：来源文档的链接（S1）。 */
+export async function linksForSource(doc: string): Promise<LinkRecord[]> {
+  return invoke<LinkRecord[]>("links_for_source", { doc });
+}
+
+/** 只读：目标文档/块的反链（S1）；含悬空记录。 */
+export async function backlinksFor(
+  doc: string,
+  blockId?: string | null,
+): Promise<LinkRecord[]> {
+  return invoke<LinkRecord[]>("backlinks_for", { doc, blockId: blockId ?? null });
 }
 
 /** 只读：索引状态（S3）。 */

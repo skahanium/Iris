@@ -5,57 +5,202 @@
   flex: 1;
 }
 
-.tree {
+.explorer {
+  display: flex;
+  flex-direction: column;
   flex: 1;
+  min-height: 0;
+}
+
+/* 上格：文件夹树（子层引导竖线 + 开/关两态图标 + 笔记数） */
+.folderPane {
   overflow: auto;
-  outline: none;
-  padding: var(--sp-1) 0;
+  padding: var(--sp-1) 0 var(--sp-2);
+  flex-shrink: 0;
 }
 
 .folder,
 .cursorFolder {
   display: flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: 6px;
   padding: 3px 8px;
   cursor: pointer;
-  color: var(--muted);
+  color: var(--ink);
   user-select: none;
   white-space: nowrap;
 }
 
+.folder {
+  font-weight: 600;
+}
+
 .cursorFolder {
-  color: var(--ink);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
-.caret {
+.folder[data-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.caret,
+.caretSpacer {
+  flex-shrink: 0;
   width: 12px;
   font-size: 10px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.caret {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  font-family: var(--font-ui);
+}
+
+.caret:hover {
+  color: var(--accent);
+}
+
+.icon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.folderLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.focusBack {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 3px 8px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* 分隔条：可拖（⌟ 手柄） */
+.divider {
+  flex-shrink: 0;
+  height: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: 9px;
+  cursor: row-resize;
+  user-select: none;
+}
+
+/* 下格：文件清单 */
+.filePane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.fileToolbar {
+  flex-shrink: 0;
+  padding: 4px var(--sp-3);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.folderName {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileList {
+  flex: 1;
+  overflow: auto;
+  padding: var(--sp-1) 0;
 }
 
 .doc,
 .cursorDoc,
 .selectedDoc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 3px 8px;
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.doc,
+.cursorDoc {
+  color: var(--muted);
 }
 
 .cursorDoc {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--ink);
 }
 
 .selectedDoc {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--ink);
+}
+
+.fileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 附件格式徽标：文字小框（设计屏 1） */
+.ext {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 15px;
+  color: var(--muted);
+  text-transform: lowercase;
+}
+
+.assetBar {
+  flex-shrink: 0;
+  padding: 4px var(--sp-3);
+  border-top: 1px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .empty {
   padding: var(--sp-3);
   color: var(--muted);
+  font-size: 12px;
 }
 
 .warnBox {

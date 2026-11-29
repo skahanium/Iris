@@ -27,6 +27,10 @@ pub enum KernelEvent {
         rel_path: String,
         change: ChangeKind,
     },
+    /// 链接/反链失效（S1）；rel_path 为来源或受影响目标，订阅者回查。
+    LinksChanged {
+        rel_path: String,
+    },
     /// 文档集合可能变化（目录移动/删除、need_rescan）；订阅者回查 doc_list。
     DocsChanged,
 }
@@ -120,5 +124,12 @@ mod tests {
         let json = serde_json::to_value(&ev).unwrap();
         assert_eq!(json["type"], "doc_changed");
         assert_eq!(json["change"], "created");
+
+        let ev = KernelEvent::LinksChanged {
+            rel_path: "b.md".into(),
+        };
+        let json = serde_json::to_value(&ev).unwrap();
+        assert_eq!(json["type"], "links_changed");
+        assert_eq!(json["rel_path"], "b.md");
     }
 }

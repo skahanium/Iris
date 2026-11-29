@@ -1,63 +1,113 @@
-import type { DocMeta } from "../ipc/bindings/DocMeta";
+// S5：双栏文件浏览器纯逻辑 —— 文件夹树（含计数/焦点模式）与当前文件夹清单。
+// 数据源是 `file_list` 的只读清单（md + 常见附件），不是 documents 表。
 
-export interface TreeNode {
-  /** 显示名（文件夹段） */
+import type { FileEntry } from "../ipc/bindings/FileEntry";
+
+export interface FolderNode {
+  /** 显示名（路径段） */
   name: string;
-  /** 文件夹的 vault 相对路径（"" = 根层） */
+  /** vault 相对路径（"" = 根层） */
   path: string;
-  children: TreeNode[];
-  /** 直接属于该层的文档 */
-  docs: DocMeta[];
+  children: FolderNode[];
+  /** 递归 md 数（设计屏「笔记数」） */
+  mdCount: number;
+  /** 递归附件数 */
+  attachmentCount: number;
 }
 
-export type TreeItem =
-  | { kind: "folder"; node: TreeNode }
-  | { kind: "doc"; doc: DocMeta };
+export interface FlatRow {
+  node: FolderNode;
+  depth: number;
+}
 
-/** 扁平 docs[] 按 `/` 分组为树。层内排序：文件夹在前（名称码点序），随后文档（保持内核排序）。 */
-export function buildTree(docs: DocMeta[]): TreeNode {
-  const root: TreeNode = { name: "", path: "", children: [], docs: [] };
-
-  for (const doc of docs) {
-    const segments = doc.rel_path.split("/");
+/** 按 `/` 分组为文件夹树；层内按名称码点序。 */
+export function buildFolderTree(entries: FileEntry[]): FolderNode {
+  const root: FolderNode = {
+    name: "",
+    path: "",
+    children: [],
+    mdCount: 0,
+    attachmentCount: 0,
+  };
+  for (const entry of entries) {
+    const segments = entry.rel_path.split("/");
     let node = root;
     let acc = "";
     for (const seg of segments.slice(0, -1)) {
       acc = acc ? `${acc}/${seg}` : seg;
       let child = node.children.find((c) => c.name === seg);
       if (!child) {
-        child = { name: seg, path: acc, children: [], docs: [] };
+        child = {
+          name: seg,
+          path: acc,
+          children: [],
+          mdCount: 0,
+          attachmentCount: 0,
+        };
         node.children.push(child);
       }
       node = child;
     }
-    node.docs.push(doc);
+    if (entry.kind === "md") node.mdCount += 1;
+    else node.attachmentCount += 1;
   }
-
+  countUp(root);
   sortTree(root);
   return root;
 }
 
-function sortTree(node: TreeNode) {
+function countUp(node: FolderNode): void {
+  for (const child of node.children) {
+    countUp(child);
+    node.mdCount += child.mdCount;
+    node.attachmentCount += child.attachmentCount;
+  }
+}
+
+function sortTree(node: FolderNode): void {
   node.children.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const c of node.children) sortTree(c);
 }
 
-/** 展开集合下可见项的扁平序列（供键盘导航）。层内：子文件夹（含展开内容）在前，随后本层文档。 */
-export function flattenTree(root: TreeNode, expanded: Set<string>): TreeItem[] {
-  const out: TreeItem[] = [];
-  const walk = (node: TreeNode) => {
-    for (const child of node.children) {
-      out.push({ kind: "folder", node: child });
-      if (expanded.has(child.path)) walk(child);
+/** 展开集合下可见的文件夹行（含根层伪行由调用方决定是否显示）。 */
+export function flattenFolders(
+  node: FolderNode,
+  expanded: ReadonlySet<string>,
+  depth = 0,
+): FlatRow[] {
+  const out: FlatRow[] = [];
+  for (const child of node.children) {
+    out.push({ node: child, depth });
+    if (expanded.has(child.path)) {
+      out.push(...flattenFolders(child, expanded, depth + 1));
     }
-    for (const doc of node.docs) out.push({ kind: "doc", doc });
-  };
-  walk(root);
+  }
   return out;
 }
 
-/** 默认展开一级：根层文件夹全部展开，更深层折叠。 */
-export function defaultExpanded(root: TreeNode): Set<string> {
-  return new Set(root.children.map((c) => c.path));
+/** 当前文件夹的直接文件清单：md 在前、附件在后，各自按 NFC 路径序。 */
+export function filesInFolder(entries: FileEntry[], folder: string): FileEntry[] {
+  const direct = entries.filter((e) => {
+    const idx = e.rel_path.lastIndexOf("/");
+    return (idx < 0 ? "" : e.rel_path.slice(0, idx)) === folder;
+  });
+  return direct.sort((a, b) => {
+    const kindDiff =
+      a.kind === b.kind ? 0 : a.kind === "md" ? -1 : 1;
+    if (kindDiff !== 0) return kindDiff;
+    return a.rel_path < b.rel_path ? -1 : a.rel_path > b.rel_path ? 1 : 0;
+  });
+}
+
+/** 文件显示名：md 去扩展名，附件保留全名（徽标另带扩展）。 */
+export function fileTitle(relPath: string): string {
+  const name = relPath.slice(relPath.lastIndexOf("/") + 1);
+  return name.endsWith(".md") ? name.slice(0, -3) : name;
+}
+
+/** 附件格式徽标文字（小写扩展名；非附件返回空）。 */
+export function fileBadge(entry: FileEntry): string {
+  if (entry.kind !== "attachment") return "";
+  const dot = entry.rel_path.lastIndexOf(".");
+  return dot < 0 ? "" : entry.rel_path.slice(dot + 1).toLowerCase();
 }

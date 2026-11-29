@@ -1,0 +1,21 @@
+S3 / 反链与悬空磁盘校验（真实应用，E1）
+target.md:
+# 目标文档
+
+被引用的关键段落
+
+外部编辑目标。
+---
+backlinks_baseline=21
+backlinks_after_new_link=22
+dangling=1
+groups=21
+refresh_ms=122 (debounce 120ms + 查询)
+current_block=tgt01
+navigated_source=00-block.md
+navigated_offset=9
+snapshots_identical_after_target_edit=true
+target_block_deleted_transition=00-block dangling snapshot=历史快照
+narrow_panel_hidden=true (880px)
+note_contains_wikilink=false
+ok=true
