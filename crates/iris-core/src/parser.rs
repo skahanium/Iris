@@ -203,7 +203,15 @@ fn attach_links(blocks: &[Block], raw_links: Vec<RawLink>) -> Vec<BlockLink> {
         let standalone = block.kind == BlockKind::Paragraph && block_links.len() == 1;
         let embed = standalone && {
             let raw = &block_links[0].raw;
-            let trimmed = block.text.trim();
+            // ID 是徽记，不参与“独占段落链接”判断；否则显式/隐式嵌入
+            // 只要带冻结 ID 就会退化成普通链接。
+            let trimmed = match &block.block_id {
+                Some(span) if span.start_byte >= block.start_byte => {
+                    let rel = span.start_byte - block.start_byte;
+                    block.text[..rel].trim()
+                }
+                _ => block.text.trim(),
+            };
             trimmed == raw
                 || trimmed
                     .strip_prefix(raw)
@@ -227,6 +235,36 @@ fn is_text_block(kind: BlockKind) -> bool {
         kind,
         BlockKind::Heading | BlockKind::Paragraph | BlockKind::QuoteParagraph | BlockKind::ListItem
     )
+}
+
+/// 非文本块尾部独立一行 `^id`：从块源切片中剥离，挂到前一块。
+/// 只接受行首无缩进的 canonical trailer，避免把代码/脚注内容误当 trailer。
+struct TrailerLine {
+    content_len: usize,
+    id_start: usize,
+    id_end: usize,
+    id: String,
+}
+
+fn split_trailer_line(text: &str) -> Option<TrailerLine> {
+    let end = text.trim_end_matches(['\n', '\r']).len();
+    let line_start = text[..end].rfind('\n').map(|i| i + 1)?;
+    let line = &text[line_start..end];
+    if line.starts_with([' ', '\t']) || !line.starts_with('^') {
+        return None;
+    }
+    let token = line.trim_end_matches([' ', '\t']);
+    let id = valid_id_token(token)?.to_string();
+    let content = text[..line_start].trim_end_matches(['\n', '\r', ' ', '\t']);
+    if content.trim().is_empty() {
+        return None;
+    }
+    Some(TrailerLine {
+        content_len: content.len(),
+        id_start: line_start,
+        id_end: line_start + token.len(),
+        id,
+    })
 }
 
 fn is_trailer_block(kind: BlockKind) -> bool {
@@ -270,6 +308,11 @@ fn find_inline_id(text: &str) -> Option<(String, usize, usize)> {
         return None;
     }
     let token_start = text[..end].rfind([' ', '\t']).map(|i| i + 1)?;
+    let line_start = text[..token_start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    if text[line_start..token_start].trim().is_empty() {
+        // `  ^id` 这种独立 ID 行不是文本块的行尾 ID；留给 trailer 规则判定。
+        return None;
+    }
     let token = &text[token_start..end];
     let id = valid_id_token(token)?;
     // token 前必须有空格/制表符（rfind 已保证）；token 本身必须在末尾。
@@ -336,12 +379,19 @@ fn attach_block_ids(source: &str, blocks: &mut Vec<Block>) {
             if candidate.kind != BlockKind::Paragraph || candidate.start_byte < blocks[i].end_byte {
                 continue;
             }
+            let line_start = source[..candidate.start_byte.min(source.len())]
+                .rfind('\n')
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            if candidate.start_byte != line_start {
+                continue; // trailer 必须从行首开始，不接受缩进
+            }
             let between = &source
                 [blocks[i].end_byte.min(source.len())..candidate.start_byte.min(source.len())];
             if !between.chars().all(char::is_whitespace) {
                 continue;
             }
-            if valid_id_token(candidate.text.trim()).is_none() {
+            if !candidate.text.starts_with('^') || valid_id_token(candidate.text.trim()).is_none() {
                 continue;
             }
             if best.is_none_or(|(_, start)| candidate.start_byte < start) {
@@ -501,6 +551,61 @@ impl<'a> Ctx<'a> {
         });
     }
 
+    /// 非文本块尾部独立 `^id` 直接挂在块上，并从块 text/end 中移除。
+    fn push_non_text(&mut self, kind: BlockKind, start: usize, end: usize) {
+        let text = &self.source[start..end];
+        if let Some(trailer) = split_trailer_line(text) {
+            let content_end = start + trailer.content_len;
+            self.push(kind, None, start, content_end);
+            let index = self.blocks.len() - 1;
+            let id_start = start + trailer.id_start;
+            let id_end = start + trailer.id_end;
+            let start_utf16 = self.utf16_at(id_start);
+            let end_utf16 = self.utf16_at(id_end);
+            self.blocks[index].block_id = Some(BlockIdSpan {
+                id: trailer.id,
+                start_byte: id_start,
+                end_byte: id_end,
+                start_utf16,
+                end_utf16,
+            });
+            return;
+        }
+        self.push(kind, None, start, end);
+    }
+
+    fn push_paragraph(&mut self, start: usize, end: usize) {
+        let text = &self.source[start..end];
+        let trailer = split_trailer_line(text);
+        if let Some(trailer) = &trailer
+            && is_math_block(&text[..trailer.content_len])
+        {
+            let content_end = start + trailer.content_len;
+            self.push(BlockKind::Math, None, start, content_end);
+            let index = self.blocks.len() - 1;
+            let id_start = start + trailer.id_start;
+            let id_end = start + trailer.id_end;
+            let start_utf16 = self.utf16_at(id_start);
+            let end_utf16 = self.utf16_at(id_end);
+            self.blocks[index].block_id = Some(BlockIdSpan {
+                id: trailer.id.clone(),
+                start_byte: id_start,
+                end_byte: id_end,
+                start_utf16,
+                end_utf16,
+            });
+            return;
+        }
+        let kind = if is_math_block(text) {
+            BlockKind::Math
+        } else if self.in_quote > 0 {
+            BlockKind::QuoteParagraph
+        } else {
+            BlockKind::Paragraph
+        };
+        self.push(kind, None, start, end);
+    }
+
     fn push_heading(&mut self, level: u8, start: usize, end: usize) {
         self.heading_index += 1;
         self.ordinal = 1;
@@ -542,20 +647,14 @@ impl<'a> Ctx<'a> {
                 self.push_heading(h.level, start, end);
             }
             NodeValue::Paragraph => {
-                let text = &self.source[start..end];
-                let kind = if is_math_block(text) {
-                    BlockKind::Math
-                } else if self.in_quote > 0 {
-                    BlockKind::QuoteParagraph
-                } else {
-                    BlockKind::Paragraph
-                };
-                self.push(kind, None, start, end);
+                self.push_paragraph(start, end);
             }
             NodeValue::CodeBlock(_) => self.push(BlockKind::Code, None, start, end),
-            NodeValue::HtmlBlock(_) => self.push(BlockKind::Html, None, start, end),
-            NodeValue::Table(_) => self.push(BlockKind::Table, None, start, end),
-            NodeValue::FootnoteDefinition(_) => self.push(BlockKind::Footnote, None, start, end),
+            NodeValue::HtmlBlock(_) => self.push_non_text(BlockKind::Html, start, end),
+            NodeValue::Table(_) => self.push_non_text(BlockKind::Table, start, end),
+            NodeValue::FootnoteDefinition(_) => {
+                self.push_non_text(BlockKind::Footnote, start, end);
+            }
             NodeValue::BlockQuote => {
                 self.in_quote += 1;
                 self.walk_children(node);
@@ -796,6 +895,9 @@ mod tests {
         let src = "```\nx\n```\n^bad-id\n\n正文\n";
         let doc = parse_doc(src);
         assert!(doc.blocks.iter().all(|b| b.block_id.is_none()));
+        // trailer 不得缩进（避免把代码/脚注内容当 trailer）
+        let doc = parse_doc("```\nx\n```\n  ^abc12\n\n正文\n");
+        assert!(doc.blocks.iter().all(|b| b.block_id.is_none()));
     }
 
     #[test]
@@ -882,6 +984,55 @@ mod tests {
                 BlockKind::Footnote,
             ]
         );
+    }
+
+    #[test]
+    fn non_text_trailer_without_blank_line_is_recognized() {
+        let cases = [
+            ("$$\nE=mc^2\n$$\n^m4th5\n", BlockKind::Math, "m4th5"),
+            ("<div>x</div>\n^h7tm1\n", BlockKind::Html, "h7tm1"),
+            (
+                "正文[^1]\n\n[^1]: 注\n^f00t1\n",
+                BlockKind::Footnote,
+                "f00t1",
+            ),
+            ("| a |\n| - |\n| 1 |\n^t4b1e\n", BlockKind::Table, "t4b1e"),
+        ];
+        for (src, expected_kind, expected_id) in cases {
+            let doc = parse_doc(src);
+            let block = doc
+                .blocks
+                .iter()
+                .find(|b| b.kind == expected_kind)
+                .unwrap_or_else(|| panic!("{src:?} 未识别为 {expected_kind:?}: {:?}", doc.blocks));
+            assert_eq!(
+                block.block_id.as_ref().map(|id| id.id.as_str()),
+                Some(expected_id),
+                "{src:?} 的 trailer 未挂到 {}",
+                expected_kind as u8
+            );
+            assert!(
+                !block.text.contains(&format!("^{expected_id}")),
+                "{src:?} 的 trailer 不应并入块 text"
+            );
+            assert!(
+                !doc.blocks
+                    .iter()
+                    .any(|b| b.text.trim() == format!("^{expected_id}")),
+                "{src:?} 的 trailer 不应作为独立正文块"
+            );
+        }
+    }
+
+    #[test]
+    fn standalone_link_with_trailing_id_keeps_embed_semantics() {
+        let src = "[隐式](sub/b.md) ^abc12\n\n[显式](sub/b.md){.embed} ^abc13\n";
+        let doc = parse_doc(src);
+        assert_eq!(doc.links.len(), 2);
+        assert!(doc.links.iter().all(|link| link.embed), "{:?}", doc.links);
+        assert_eq!(doc.links[0].block_index, 0, "链接应仍属于带 ID 的独占段落");
+        assert_eq!(doc.blocks[0].block_id.as_ref().unwrap().id, "abc12");
+        assert_eq!(doc.blocks[1].block_id.as_ref().unwrap().id, "abc13");
     }
 
     #[test]

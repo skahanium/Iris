@@ -49,7 +49,7 @@
 
 - 行尾 ID 的前置分隔统一为 ASCII 空格/制表符；软换行后的 `^id` 不再是 ID，与编辑器 `ID_RE` 同口径。`&#94;` 实体不触发 ID。
 - Setext 标题的 ID 落在下划线前的内容末行（`标题 ^id\n=====`）；ATX 仍在整行末尾。freeze 与 parser 已按此实现。
-- 非文本块的 trailer 采用 canonical 形态 `块\n\n^id\n`（前后空行）。parser 按**源坐标**匹配 trailer，因为 comrak 会把脚注定义节点挪到文档末尾；`^id` 不再并入正文/索引 text。
+- 非文本块的 trailer 采用 canonical 形态：块内容、一个空行、独立的 `^id` 行；解析器也接受单个换行分隔。trailer 必须从行首开始、不得缩进。parser 按**源坐标**匹配 trailer，因为 comrak 会把脚注定义节点挪到文档末尾；`^id` 不再并入正文/索引 text。
 - 索引 schema v2 的 `block_id / id_candidate / id_*` 列满足唯一性裁决：重复候选全库降级，冲突解除后恢复；parser 只负责结构，不做唯一性判断。
 - 编辑器块边界使用与 CM6 相同的 Lezer Markdown 解析器（Paragraph / ATX / Setext），不再用行级启发式；单换行是软换行，仍属同一块。此前的 Enter/Backspace keymap 因此升级为块级仲裁（见 §4.3）。
 - 以上 Setext ID 落点与 Enter/Backspace 块分隔规则已登记 **spec v0.14**（2026-11-28）§2.3 / §3.1，变更见 spec §6；施工方案不再单独承载契约。
@@ -167,7 +167,7 @@
 - **块分隔的交互决定**：Markdown 的单个换行是软换行，不构成块边界。为保证“Enter 拆分”与 spec §2.3 一致，普通段落/ATX 标题的 Enter 写入空行分隔，块首 Backspace 删除分隔；列表/引用/代码交给 Markdown 命令。该规则已登记 spec v0.14 §3.1，只影响编辑手感，不改变数据模型。
 - **已知边界**：
   - 引用段落内的 Enter 仍是软换行（要拆成两个引用段需空引用行）；S6 的 IME/结构硬化再评估是否接管。
-  - 非文本块（代码/表格/HTML/脚注/公式）的 trailer ID 在普通模式仍以原文显示；trailer 徽记随 S2 的块 UI 一起接。源码模式始终可见。
+  - 非文本块（代码/表格/HTML/脚注/公式）的 trailer ID 在普通模式仍以原文显示；trailer 徽记不在 S0/S2 已实现范围，和语法显隐一起归 S6/M4 编辑器打磨。
   - Lezer 与 comrak 对 loose list item 的段落切分不完全一致（编辑器按段落节点，Rust 按整项分段）；列表项内多段落的行内 ID 在块 UI 接线前不承诺。
   - 普通模式的 Markdown 语法标记显隐（`#`、`**`、链接语法等）仍是 M0 现状，S0 未扩大范围；因此源码模式与普通模式在非 ID 标记上当前相同。该差异不影响 ID 契约，归后续编辑器打磨（S6/M4）。
 - **CM6 事务改写**：未使用全量替换；`transactionFilter` 返回按行拆分的合成 change，并搬运核心 annotations/effects。若未来出现无法保留的自定义注解，在扩展侧登记。
