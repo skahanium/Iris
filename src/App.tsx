@@ -15,6 +15,7 @@ import {
   sanitizeTransientWikilinks,
 } from "./editor/linkCompletion";
 import { FileTree } from "./shell/FileTree";
+import type { FileEntry } from "./ipc/bindings/FileEntry";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
 import {
@@ -38,7 +39,10 @@ import {
   indexStatus,
   linkCandidates,
   linksForSource,
+  fileList,
   listCommands,
+  missingAssets,
+  outline,
   readDoc,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
@@ -48,9 +52,23 @@ import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
 import type { DocContent } from "./ipc/bindings/DocContent";
 import type { DocMeta } from "./ipc/bindings/DocMeta";
 import type { LinkRecord } from "./ipc/bindings/LinkRecord";
+import type { OutlineItem } from "./ipc/bindings/OutlineItem";
 import type { VaultInfo } from "./ipc/bindings/VaultInfo";
+import type { ScanWarning } from "./ipc/bindings/ScanWarning";
+import type { LinkView } from "./editor/linkViews";
 import { EditorView } from "@codemirror/view";
 import styles from "./App.module.css";
+
+/** 嵌入只读预览的内容上限：超出截断并标注（S4 已知边界，完整内容回目标文档看）。 */
+function truncateEmbed(text: string, maxLines = 80, maxChars = 2000): string {
+  // 行尾 ID 是徽记（spec §2.3），不进嵌入正文。
+  const stripped = text.replace(/[ \t]\^[a-z0-9]{5}[ \t]*$/u, "");
+  const lines = stripped.split("\n");
+  if (lines.length <= maxLines && stripped.length <= maxChars) return stripped;
+  const kept = lines.slice(0, maxLines).join("\n");
+  const body = kept.length > maxChars ? kept.slice(0, maxChars) : kept;
+  return `${body}\n…（嵌入内容已截断）`;
+}
 
 export default function App() {
   const [commands, setCommands] = useState<CommandDescriptor[]>([]);
@@ -65,6 +83,25 @@ export default function App() {
   const [danglingRaws, setDanglingRaws] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [outlineItems, setOutlineItems] = useState<OutlineItem[]>([]);
+  const [outlineState, setOutlineState] = useState<BacklinksState>({
+    kind: "idle",
+  });
+  const [linkViewMap, setLinkViewMap] = useState<ReadonlyMap<string, LinkView>>(
+    () => new Map(),
+  );
+  const [currentOffset, setCurrentOffset] = useState<number | null>(null);
+  const [missingAssetMap, setMissingAssetMap] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const [preserveRaw, setPreserveRaw] = useState(false);
+  const [fileEntries, setFileEntries] = useState<FileEntry[]>([]);
+  const [fileWarnings, setFileWarnings] = useState<ScanWarning[]>([]);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const saved = Number(localStorage.getItem("iris.sidebarWidth") ?? "240");
+    return Number.isFinite(saved) && saved >= 160 && saved <= 480 ? saved : 240;
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [version, setVersion] = useState("—");
   const [vault, setVault] = useState<VaultInfo | null>(null);
@@ -96,10 +133,14 @@ export default function App() {
   const backlinkSeqRef = useRef(0);
   const backlinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const backlinkStartedRef = useRef<number | null>(null);
+  const outlineSeqRef = useRef(0);
+  const outlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const offsetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentBlockSeqRef = useRef(0);
   const currentBlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingLocateRef = useRef<{ doc: string; offset: number } | null>(null);
   const danglingSeqRef = useRef(0);
+  const docTitlesRef = useRef<Record<string, string>>({});
   const epochRef = useRef(0);
   const closingRef = useRef(false);
   const testRef = useRef<TestConfig | null>(null);
@@ -179,31 +220,199 @@ export default function App() {
   const scheduleBacklinksRefreshRef = useRef(scheduleBacklinksRefresh);
   scheduleBacklinksRefreshRef.current = scheduleBacklinksRefresh;
 
+  const refreshOutline = useCallback(async (reason: string) => {
+    const doc = selectedRef.current;
+    if (!panelOpenRef.current || panelTabRef.current !== "outline" || !doc) {
+      setOutlineItems([]);
+      setOutlineState({ kind: "idle" });
+      return;
+    }
+    const seq = ++outlineSeqRef.current;
+    setOutlineState((prev) =>
+      prev.kind === "ready" ? prev : { kind: "loading" },
+    );
+    const started = performance.now();
+    try {
+      const items = await outline(doc);
+      if (seq !== outlineSeqRef.current || selectedRef.current !== doc) return;
+      setOutlineItems(items);
+      setOutlineState({ kind: "ready" });
+      if (testRef.current?.hook) {
+        void testMarker("outline_loaded", {
+          doc,
+          reason,
+          count: items.length,
+          ms: Math.round(performance.now() - started),
+          headings: items.map((item) => ({
+            level: item.level,
+            text: item.text,
+            address: item.address,
+            block_id: item.block_id,
+          })),
+        });
+      }
+    } catch (e: unknown) {
+      if (seq !== outlineSeqRef.current || selectedRef.current !== doc) return;
+      setOutlineItems([]);
+      setOutlineState({ kind: "error", message: errorText(e) });
+      if (testRef.current?.hook) {
+        void testMarker("outline_error", {
+          doc,
+          reason,
+          message: errorText(e),
+        });
+      }
+    }
+  }, []);
+  const refreshOutlineRef = useRef(refreshOutline);
+  refreshOutlineRef.current = refreshOutline;
+
+  const scheduleOutlineRefresh = useCallback(
+    (reason: string) => {
+      if (!panelOpenRef.current || panelTabRef.current !== "outline") return;
+      if (outlineTimerRef.current !== null) clearTimeout(outlineTimerRef.current);
+      outlineTimerRef.current = setTimeout(() => {
+        outlineTimerRef.current = null;
+        void refreshOutline(reason);
+      }, 120);
+    },
+    [refreshOutline],
+  );
+  const scheduleOutlineRefreshRef = useRef(scheduleOutlineRefresh);
+  scheduleOutlineRefreshRef.current = scheduleOutlineRefresh;
+
+  /** 侧栏（大纲/反链）统一失效信号：S4 起两 tab 并存，各自防抖。 */
+  const schedulePanelRefresh = useCallback((reason: string) => {
+    scheduleBacklinksRefreshRef.current(reason);
+    scheduleOutlineRefreshRef.current(reason);
+  }, []);
+  const schedulePanelRefreshRef = useRef(schedulePanelRefresh);
+  schedulePanelRefreshRef.current = schedulePanelRefresh;
+
+  const refreshFiles = useCallback(() => {
+    const epoch = epochRef.current;
+    const started = performance.now();
+    void fileList()
+      .then((list) => {
+        if (epochRef.current !== epoch) return;
+        setFileEntries(list.entries);
+        setFileWarnings(list.warnings);
+        if (testRef.current?.hook) {
+          void testMarker("files_refreshed", {
+            count: list.entries.length,
+            md: list.entries.filter((e) => e.kind === "md").length,
+            attachments: list.entries.filter((e) => e.kind === "attachment").length,
+            ms: Math.round(performance.now() - started),
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+  const refreshFilesRef = useRef(refreshFiles);
+  refreshFilesRef.current = refreshFiles;
+
   const refreshDanglingLinks = useCallback(async () => {
     const doc = selectedRef.current;
     if (!doc) {
       setDanglingRaws(new Set());
+      setLinkViewMap(new Map());
+      setMissingAssetMap(new Map());
+      setPreserveRaw(false);
       return;
     }
     const seq = ++danglingSeqRef.current;
     try {
       const links = await linksForSource(doc);
       if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+      setPreserveRaw(false);
+      // 缺失附件（S4 §4.4）：独立只读查询，不依赖索引。
+      try {
+        const assets = await missingAssets(doc);
+        if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+        setMissingAssetMap(new Map(assets.map((a) => [a.raw, a.path])));
+        if (testRef.current?.hook) {
+          void testMarker("missing_assets", {
+            doc,
+            count: assets.length,
+            assets: assets.map((a) => ({ raw: a.raw, path: a.path })),
+          });
+        }
+      } catch {
+        setMissingAssetMap(new Map());
+      }
       const raws = new Set(
         links
           .filter((link) => link.status === "dangling")
           .map((link) => link.raw),
       );
       setDanglingRaws(raws);
+      // 链接视图（S4 悬停卡/嵌入）：同 raw 同目标；任一出现是嵌入则按嵌入
+      // 视图（装饰层按行判独占，行内的同 raw 仍按普通链接渲染）。
+      const views = new Map<string, LinkView>();
+      for (const link of links) {
+        const prev = views.get(link.raw);
+        if (prev) {
+          if (prev.kind !== "embed" && link.kind === "embed") {
+            prev.kind = "embed";
+          }
+          continue;
+        }
+        views.set(link.raw, {
+          raw: link.raw,
+          kind: link.kind,
+          status: link.status,
+          snapshot: link.snapshot,
+          targetDoc: link.target_doc,
+          targetBlock: link.target_block,
+          title: link.target_doc
+            ? (docTitlesRef.current[link.target_doc] ??
+              link.target_doc.replace(/\.md$/, "").split("/").pop() ??
+              link.target_doc)
+            : "",
+        });
+      }
+      for (const view of views.values()) {
+        if (view.kind !== "embed" || view.status !== "ok" || !view.targetDoc) {
+          continue;
+        }
+        try {
+          const content = view.targetBlock
+            ? (await blockGetById(view.targetBlock)).text
+            : (await readDoc(view.targetDoc)).text;
+          if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+          view.content = truncateEmbed(content);
+        } catch {
+          // 目标解析失败按悬空呈现，保留快照。
+          view.status = "dangling";
+          raws.add(view.raw);
+        }
+      }
+      if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+      setDanglingRaws(new Set(raws));
+      setLinkViewMap(views);
       if (testRef.current?.hook) {
         void testMarker("dangling_links", {
           doc,
           count: raws.size,
           raws: [...raws],
         });
+        const embeds = [...views.values()].filter((v) => v.kind === "embed");
+        void testMarker("embed_views", {
+          doc,
+          count: embeds.length,
+          embeds: embeds.map((v) => ({
+            raw: v.raw,
+            status: v.status,
+            content_len: v.content?.length ?? 0,
+          })),
+        });
       }
     } catch {
-      if (seq === danglingSeqRef.current) setDanglingRaws(new Set());
+      // 索引不可用/查询失败：保留原文（S4 §4.4），不隐藏内容。
+      if (seq === danglingSeqRef.current) {
+        setDanglingRaws(new Set());
+        setPreserveRaw(true);
+      }
     }
   }, []);
   const refreshDanglingLinksRef = useRef(refreshDanglingLinks);
@@ -387,15 +596,16 @@ export default function App() {
         }
         refreshIndex();
         refreshDocs();
+        refreshFilesRef.current();
         void refreshDanglingLinksRef.current();
-        scheduleBacklinksRefreshRef.current("index.ready");
+        schedulePanelRefreshRef.current("index.ready");
       }),
     );
     track(
       "index.error",
       listenKernel("index.error", () => {
         refreshIndex();
-        scheduleBacklinksRefreshRef.current("index.error");
+        schedulePanelRefreshRef.current("index.error");
       }),
     );
     track(
@@ -405,7 +615,7 @@ export default function App() {
         if (testRef.current?.hook) {
           void testMarker("doc_changed", { relPath, change });
         }
-        scheduleBacklinksRefreshRef.current("doc.changed");
+        schedulePanelRefreshRef.current("doc.changed");
         refreshIndex();
         if (change === "modified") {
           if (selectedRef.current !== relPath) return;
@@ -454,6 +664,7 @@ export default function App() {
           return;
         }
         refreshDocs();
+        refreshFilesRef.current();
         if (change === "deleted" && selectedRef.current === relPath) {
           const coordinator = coordinatorRef.current;
           if (coordinator) markMissing(relPath, coordinator);
@@ -465,14 +676,15 @@ export default function App() {
       listenKernel("docs.changed", () => {
         refreshIndex();
         refreshDocs();
-        scheduleBacklinksRefreshRef.current("docs.changed");
+        refreshFilesRef.current();
+        schedulePanelRefreshRef.current("docs.changed");
       }),
     );
     track(
       "links.changed",
       listenKernel<{ relPath: string }>("links.changed", (payload) => {
         void refreshDanglingLinksRef.current();
-        scheduleBacklinksRefreshRef.current("links.changed");
+        schedulePanelRefreshRef.current("links.changed");
         if (!testRef.current?.hook) return;
         void testMarker("links_changed", payload);
         const doc = testRef.current.doc;
@@ -837,6 +1049,12 @@ export default function App() {
 
   const handleSelectionChange = useCallback(
     (offset: number) => {
+      // 大纲当前标题高亮（S4）：任何 tab 都需要光标偏移，防抖避免逐键重渲染。
+      if (offsetTimerRef.current !== null) clearTimeout(offsetTimerRef.current);
+      offsetTimerRef.current = setTimeout(() => {
+        offsetTimerRef.current = null;
+        setCurrentOffset(offset);
+      }, 120);
       if (!panelOpenRef.current || panelTabRef.current !== "backlinks") return;
       if (currentBlockTimerRef.current !== null) {
         clearTimeout(currentBlockTimerRef.current);
@@ -848,6 +1066,22 @@ export default function App() {
     },
     [syncCurrentBlock],
   );
+
+  /** 大纲点击：同文档 reveal 到标题块起点（S4 §4.2）。 */
+  const goToOutline = useCallback((item: OutlineItem) => {
+    const view = editorViewRef.current;
+    if (!view) return;
+    const pos = Math.min(item.start_utf16, view.state.doc.length);
+    view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+    view.focus();
+    if (testRef.current?.hook) {
+      void testMarker("outline_located", {
+        doc: selectedRef.current,
+        address: item.address,
+        offset: pos,
+      });
+    }
+  }, []);
 
   // 测试构建专用：IRIS_TEST_HOOK=1 时自动打开 vault/doc，供 E1 证据脚本使用。
   useEffect(() => {
@@ -899,6 +1133,22 @@ export default function App() {
         } catch (e: unknown) {
           await testMarker("link_candidates_error", { message: errorText(e) });
         }
+        // E1：文档大纲查询（S4）。
+        try {
+          const items = await outline(cfg.doc);
+          await testMarker("outline_probe", {
+            doc: cfg.doc,
+            count: items.length,
+            headings: items.map((item) => ({
+              level: item.level,
+              text: item.text,
+              address: item.address,
+              start_utf16: item.start_utf16,
+            })),
+          });
+        } catch (e: unknown) {
+          await testMarker("outline_probe_error", { message: errorText(e) });
+        }
         // E1：链接与反链只读查询（S1）。
         try {
           const links = await linksForSource(cfg.doc);
@@ -926,17 +1176,35 @@ export default function App() {
 
   useEffect(() => {
     setDanglingRaws(new Set());
+    // 打开文档时光标在文首，大纲先有一个当前标题（S4）。
+    setCurrentOffset(0);
     void refreshDanglingLinks();
   }, [selected, refreshDanglingLinks]);
 
-  // 面板打开/文档切换：查一次反链，并把当前光标块同步给面板。
+  // 打开 vault 后立即刷文件清单（S5）；后续由 docs/doc 事件驱动。
   useEffect(() => {
-    if (!panelOpen || panelTab !== "backlinks") {
+    if (vault?.root) refreshFilesRef.current();
+  }, [vault?.root]);
+
+  // 面板打开/文档切换：按 tab 查一次反链或大纲，并把当前光标块同步给面板。
+  useEffect(() => {
+    if (!panelOpen) {
       setBacklinkItems([]);
       setBacklinkState({ kind: "idle" });
       setCurrentBlockId(null);
+      setOutlineItems([]);
+      setOutlineState({ kind: "idle" });
       return;
     }
+    if (panelTab === "outline") {
+      setBacklinkItems([]);
+      setBacklinkState({ kind: "idle" });
+      setCurrentBlockId(null);
+      void refreshOutline("open");
+      return;
+    }
+    setOutlineItems([]);
+    setOutlineState({ kind: "idle" });
     void refreshBacklinks("open");
     const raf = requestAnimationFrame(() => {
       if (panelOpenRef.current && panelTabRef.current === "backlinks") {
@@ -944,7 +1212,7 @@ export default function App() {
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [panelOpen, panelTab, selected, refreshBacklinks, syncCurrentBlock]);
+  }, [panelOpen, panelTab, selected, refreshBacklinks, refreshOutline, syncCurrentBlock]);
 
   const closeDoc = useCallback(() => {
     coordinatorRef.current?.dispose();
@@ -1355,29 +1623,91 @@ export default function App() {
     for (const doc of vault?.docs ?? []) map[doc.rel_path] = doc.title;
     return map;
   }, [vault?.docs]);
+  docTitlesRef.current = docTitles;
+
+  useEffect(() => {
+    localStorage.setItem("iris.sidebarWidth", String(sidebarWidth));
+  }, [sidebarWidth]);
+
+  const onSidebarResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidebarWidth;
+    const move = (ev: PointerEvent) => {
+      setSidebarWidth(Math.min(Math.max(startW + (ev.clientX - startX), 160), 480));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
 
   return (
     <div className={styles.app} data-nav-lock={navLock}>
       <div className={styles.main}>
-        <aside className={styles.sidebar}>
-          <div className={styles.sidebarHeader}>
-            <span>文件树</span>
-            <button type="button" className={styles.openBtn} onClick={() => void openVault()}>
-              打开…
-            </button>
-          </div>
-          {vault ? (
-            <FileTree
-              key={vault.root}
-              docs={vault.docs}
-              warnings={vault.warnings}
-              selected={selected}
-              onSelect={(rel) => void selectDoc(rel)}
+        {sidebarCollapsed ? (
+          <button
+            type="button"
+            className={styles.sidebarExpand}
+            onClick={() => setSidebarCollapsed(false)}
+            aria-label="展开侧栏"
+            title="展开侧栏"
+          >
+            »
+          </button>
+        ) : (
+          <>
+            <aside className={styles.sidebar} style={{ width: sidebarWidth }}>
+              <div className={styles.sidebarHeader}>
+                <span>文件树</span>
+                <span className={styles.sidebarActions}>
+                  <button
+                    type="button"
+                    className={styles.collapseBtn}
+                    onClick={() => setSidebarCollapsed(true)}
+                    aria-label="收起侧栏"
+                    title="收起侧栏"
+                  >
+                    «
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.openBtn}
+                    onClick={() => void openVault()}
+                  >
+                    打开…
+                  </button>
+                </span>
+              </div>
+              {vault ? (
+                <FileTree
+                  key={vault.root}
+                  entries={fileEntries}
+                  warnings={[...vault.warnings, ...fileWarnings]}
+                  rootName={vault.name}
+                  selected={selected}
+                  onOpen={(entry) => void selectDoc(entry.rel_path)}
+                  onSelectAttachment={(relPath) => {
+                    if (testRef.current?.hook) {
+                      void testMarker("asset_selected", { rel: relPath });
+                    }
+                  }}
+                />
+              ) : (
+                <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
+              )}
+            </aside>
+            <div
+              className={styles.sideResizer}
+              role="separator"
+              aria-orientation="vertical"
+              onPointerDown={onSidebarResize}
+              title="拖动调整侧栏宽度"
             />
-          ) : (
-            <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
-          )}
-        </aside>
+          </>
+        )}
 
         <main className={styles.content}>
           {!vault && (
@@ -1454,6 +1784,9 @@ export default function App() {
                 autoFocus={editorFocus}
                 sourceMode={sourceMode}
                 danglingLinks={danglingRaws}
+                linkViews={linkViewMap}
+                missingAssets={missingAssetMap}
+                preserveRaw={preserveRaw}
                 docPath={selected}
                 onSelectionChange={handleSelectionChange}
                 onCopyBlockLink={(id) => void copyBlockLink(id)}
@@ -1499,6 +1832,9 @@ export default function App() {
             state={backlinkState}
             currentBlockId={currentBlockId}
             titles={docTitles}
+            outlineItems={outlineItems}
+            outlineState={outlineState}
+            currentOffset={currentOffset}
             onTab={(tab) => {
               panelTabRef.current = tab;
               setPanelTab(tab);
@@ -1508,6 +1844,7 @@ export default function App() {
               setPanelOpen(false);
             }}
             onGoTo={(item) => void openBacklink(item)}
+            onGoToOutline={goToOutline}
           />
         )}
       </div>

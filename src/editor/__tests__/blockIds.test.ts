@@ -56,7 +56,8 @@ describe("blockIds 纯函数", () => {
     const after = Array.from({ length: 600 }, (_, i) => `新段落 ${i} ^${id(i)}\n`).join("\n");
     const corrected = reconcileAfterEdit(before, after);
     for (let i = 0; i < 600; i += 1) {
-      expect(corrected, `第 ${i} 块 ID`).toContain(`^${id(i)}`);
+      // 不仅存活，还必须落回血缘配对的新块（按索引配对）。
+      expect(corrected, `第 ${i} 块 ID 落块`).toContain(`新段落 ${i} ^${id(i)}`);
     }
   });
 
@@ -197,6 +198,21 @@ describe("blockIds in CM6", () => {
     });
     expect(view.state.doc.toString()).toBe("alpha X ^a1b2c");
     expect(view.state.selection.main.head).toBe("alpha X".length);
+    destroy(view, host);
+  });
+
+  it("选区头落在 ID 之后时随修正夹回，行外 anchor 保持不动", () => {
+    const { view, host } = makeView("first line\n\nalpha ^a1b2c");
+    const line = view.state.doc.line(3);
+    view.dispatch({
+      changes: { from: line.to, insert: "X" },
+      selection: { anchor: 3, head: line.to + 1 },
+      userEvent: "input.type",
+    });
+    expect(view.state.doc.toString()).toBe("first line\n\nalpha X ^a1b2c");
+    const sel = view.state.selection.main;
+    expect(sel.anchor).toBe(3);
+    expect(sel.head).toBe("first line\n\nalpha X".length);
     destroy(view, host);
   });
 

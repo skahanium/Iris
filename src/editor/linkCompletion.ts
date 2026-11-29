@@ -17,8 +17,9 @@ type SyntaxChainNode = { name: string; parent: SyntaxChainNode | null };
 
 const TRIGGER_RE = /\[\[([^[\]\n]*)$/;
 
-/** 保存前的瞬态 wikilink 过滤：代码区外移除 `[[`；闭合的 `[[文字]]` 收敛为文字。
- * 返回的是可落盘文本，不改变编辑器缓冲；禁止磁盘出现 wikilink。 */
+/** 保存前的瞬态 wikilink 过滤（spec v0.15 §3.1）：代码区外的 `[[`/`]]` 触发符
+ * 一律移除、查询文字保留，`[[文字]]` 收敛为文字；查询内的嵌套触发符一并剥离，
+ * 代码区里的括号原样保存。返回可落盘文本，不改变编辑器缓冲。 */
 export function sanitizeTransientWikilinks(text: string): string {
   if (!text.includes("[[")) return text;
   const ranges: Array<[number, number]> = [];
@@ -37,31 +38,34 @@ export function sanitizeTransientWikilinks(text: string): string {
   const inCode = (pos: number) =>
     ranges.some(([from, to]) => pos >= from && pos < to);
 
-  let out = "";
+  // 单遍状态机：`[[`（非代码）开启查询并剥离触发符；查询中同行的 `]]`
+  // （非代码）闭合并剥离；嵌套 `[[` 同样只留文字。闭合符不跨行（同 TRIGGER_RE）。
+  const out: string[] = [];
+  let seg = 0;
   let i = 0;
+  let inQuery = false;
   while (i < text.length) {
-    const at = text.indexOf("[[", i);
-    if (at < 0) {
-      out += text.slice(i);
-      break;
-    }
-    if (inCode(at)) {
-      out += text.slice(i, at + 2);
-      i = at + 2;
+    if (text.startsWith("[[", i) && !inCode(i)) {
+      out.push(text.slice(seg, i));
+      i += 2;
+      seg = i;
+      inQuery = true;
       continue;
     }
-    out += text.slice(i, at);
-    const lineEnd = text.indexOf("\n", at);
-    const close = text.indexOf("]]", at + 2);
-    if (close >= 0 && (lineEnd < 0 || close < lineEnd)) {
-      out += text.slice(at + 2, close);
-      i = close + 2;
-    } else {
-      // 未闭合的查询只去掉触发符，保留查询文字，避免丢失用户已输入内容。
-      i = at + 2;
+    if (inQuery && text.startsWith("]]", i) && !inCode(i)) {
+      out.push(text.slice(seg, i));
+      i += 2;
+      seg = i;
+      inQuery = false;
+      continue;
     }
+    if (inQuery && text[i] === "\n") {
+      inQuery = false;
+    }
+    i += 1;
   }
-  return out;
+  out.push(text.slice(seg));
+  return out.join("");
 }
 
 /** 光标是否位于代码块/行内代码中；补全与保存守卫共用同一判定。 */

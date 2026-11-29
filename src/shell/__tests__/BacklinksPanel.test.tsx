@@ -1,7 +1,12 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LinkRecord } from "../../ipc/bindings/LinkRecord";
+import type { OutlineItem } from "../../ipc/bindings/OutlineItem";
 import { BacklinksPanel, type BacklinksState } from "../BacklinksPanel";
+
+function outline(level: number, text: string, start: number, address: string): OutlineItem {
+  return { level, text, block_id: null, address, start_utf16: start };
+}
 
 function link(overrides: Partial<LinkRecord> = {}): LinkRecord {
   return {
@@ -40,9 +45,13 @@ function renderPanel(overrides: Partial<Parameters<typeof BacklinksPanel>[0]> = 
       state={ready}
       currentBlockId="a1b2c"
       titles={{ "lit.md": "文献", "dangling.md": "悬空源" }}
+      outlineItems={[]}
+      outlineState={ready}
+      currentOffset={null}
       onTab={vi.fn()}
       onClose={vi.fn()}
       onGoTo={vi.fn()}
+      onGoToOutline={vi.fn()}
       {...overrides}
     />,
   );
@@ -97,20 +106,109 @@ describe("BacklinksPanel", () => {
         state={{ kind: "error", message: "INDEX_UNAVAILABLE" }}
         currentBlockId={null}
         titles={{}}
+        outlineItems={[]}
+        outlineState={ready}
+        currentOffset={null}
         onTab={vi.fn()}
         onClose={vi.fn()}
         onGoTo={vi.fn()}
+        onGoToOutline={vi.fn()}
       />,
     );
     expect(screen.getByRole("alert").textContent).toContain("索引不可用");
     expect(screen.getByRole("alert").textContent).toContain("INDEX_UNAVAILABLE");
   });
 
-  it("大纲/反链 tab 切换；大纲在 S3 只留占位", () => {
+  it("大纲 tab 显示层级行、当前标题高亮、点击定位", () => {
     const onTab = vi.fn();
-    const { rerender } = renderPanel({ onTab });
+    const onGoToOutline = vi.fn();
+    renderPanel({
+      onTab,
+      onGoToOutline,
+      tab: "outline",
+      outlineItems: [
+        outline(1, "一", 0, "#1"),
+        outline(2, "1.1", 10, "#2"),
+        outline(2, "1.2", 30, "#3"),
+      ],
+      currentOffset: 12,
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "反链" }));
+    expect(onTab).toHaveBeenCalledWith("backlinks");
     fireEvent.click(screen.getByRole("tab", { name: "大纲" }));
-    expect(onTab).toHaveBeenCalledWith("outline");
+    expect(screen.getByText("一")).toBeTruthy();
+    expect(screen.getByText("1.1")).toBeTruthy();
+    expect(screen.getByText("1.2")).toBeTruthy();
+    // 光标 12 落在 1.1 区间 → 高亮 1.1
+    const current = screen.getByText("1.1").getAttribute("data-current");
+    expect(current).toBe("true");
+    expect(screen.getByText("一").getAttribute("data-current")).toBe("false");
+    fireEvent.click(screen.getByText("1.2"));
+    expect(onGoToOutline).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "1.2", start_utf16: 30 }),
+    );
+  });
+
+  it("大纲折叠隐藏子级，再点展开恢复", () => {
+    renderPanel({
+      tab: "outline",
+      outlineItems: [
+        outline(1, "一", 0, "#1"),
+        outline(2, "1.1", 10, "#2"),
+        outline(3, "1.1.1", 20, "#3"),
+        outline(1, "二", 40, "#4"),
+      ],
+      outlineState: ready,
+      currentOffset: null,
+    });
+    fireEvent.click(screen.getAllByTitle("折叠")[0]);
+    expect(screen.queryByText("1.1")).toBeNull();
+    expect(screen.queryByText("1.1.1")).toBeNull();
+    expect(screen.getByText("二")).toBeTruthy();
+    fireEvent.click(screen.getByTitle("展开"));
+    expect(screen.getByText("1.1")).toBeTruthy();
+    expect(screen.getByText("1.1.1")).toBeTruthy();
+  });
+
+  it("换文档重置折叠状态（地址跨文档不通用）", () => {
+    const items = [
+      outline(1, "一", 0, "#1"),
+      outline(2, "1.1", 10, "#2"),
+      outline(1, "二", 40, "#3"),
+    ];
+    const { rerender } = renderPanel({
+      doc: "a.md",
+      tab: "outline",
+      outlineItems: items,
+      outlineState: ready,
+      currentOffset: null,
+    });
+    fireEvent.click(screen.getAllByTitle("折叠")[0]);
+    expect(screen.queryByText("1.1")).toBeNull();
+
+    rerender(
+      <BacklinksPanel
+        doc="b.md"
+        tab="outline"
+        items={[]}
+        state={ready}
+        currentBlockId={null}
+        titles={{}}
+        outlineItems={items}
+        outlineState={ready}
+        currentOffset={null}
+        onTab={vi.fn()}
+        onClose={vi.fn()}
+        onGoTo={vi.fn()}
+        onGoToOutline={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("1.1")).toBeTruthy();
+  });
+
+  it("大纲空态与错误态", () => {
+    const { rerender } = renderPanel({ tab: "outline", outlineItems: [], outlineState: ready });
+    expect(screen.getByText("这篇文档还没有标题。")).toBeTruthy();
 
     rerender(
       <BacklinksPanel
@@ -120,14 +218,15 @@ describe("BacklinksPanel", () => {
         state={ready}
         currentBlockId={null}
         titles={{}}
-        onTab={onTab}
+        outlineItems={[]}
+        outlineState={{ kind: "error", message: "INDEX_UNAVAILABLE" }}
+        currentOffset={null}
+        onTab={vi.fn()}
         onClose={vi.fn()}
         onGoTo={vi.fn()}
+        onGoToOutline={vi.fn()}
       />,
     );
-    expect(screen.getByText("大纲将在 S4 提供。")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "大纲" }).getAttribute("aria-selected")).toBe(
-      "true",
-    );
+    expect(screen.getByRole("alert").textContent).toContain("索引不可用");
   });
 });

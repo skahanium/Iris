@@ -12,7 +12,11 @@ import {
 import {
   danglingLinks as danglingLinksFacet,
   linkDisplayExtension,
+  missingAssets as missingAssetsFacet,
+  preserveRaw as preserveRawFacet,
 } from "./linkDisplay";
+import { linkViews as linkViewsFacet, type LinkView } from "./linkViews";
+import { linkHoverExtension } from "./linkHover";
 import { linkCompletion } from "./linkCompletion";
 import styles from "./DocEditor.module.css";
 
@@ -24,6 +28,12 @@ export interface DocEditorProps {
   sourceMode?: boolean;
   /** 目标已删除的链接 raw（S2 §4.3）；只改装饰。 */
   danglingLinks?: ReadonlySet<string>;
+  /** 链接视图（S4）：悬停卡与嵌入只读渲染的数据源。 */
+  linkViews?: ReadonlyMap<string, LinkView>;
+  /** 缺失附件（S4 §4.4）：raw → 显示路径；渲染占位框。 */
+  missingAssets?: ReadonlyMap<string, string>;
+  /** 索引不可用时保留原文：停用链接装饰，不隐藏内容。 */
+  preserveRaw?: boolean;
   /** 当前文档 vault 相对路径；用于 `[[` 补全。 */
   docPath?: string;
   /** 光标/选区变化；反链面板用它同步当前块（S3）。 */
@@ -38,9 +48,13 @@ export interface DocEditorProps {
   onPerf?: (ms: number) => void;
 }
 
+const EMPTY_MAP: ReadonlyMap<string, never> = new Map<string, never>();
+
 const editableComp = new Compartment();
 const sourceComp = new Compartment();
 const linkStatusComp = new Compartment();
+const linkViewsComp = new Compartment();
+const assetComp = new Compartment();
 
 /** 文档编辑器（S2）：CM6 可编辑 + 历史 + 「砚」prose 主题。外部换文时重建内容。 */
 export function DocEditor({
@@ -49,6 +63,9 @@ export function DocEditor({
   autoFocus = false,
   sourceMode = false,
   danglingLinks,
+  linkViews,
+  missingAssets,
+  preserveRaw = false,
   docPath,
   onSelectionChange,
   onCopyBlockLink,
@@ -87,7 +104,13 @@ export function DocEditor({
           onCopyLink: (id) => onCopyBlockLinkRef.current?.(id),
         }),
         linkDisplayExtension(),
+        linkHoverExtension(),
         linkStatusComp.of(danglingLinksFacet.of(danglingLinks ?? new Set())),
+        linkViewsComp.of(linkViewsFacet.of(linkViews ?? new Map())),
+        assetComp.of([
+          missingAssetsFacet.of(missingAssets ?? new Map()),
+          preserveRawFacet.of(preserveRaw),
+        ]),
         ...(docPath ? [linkCompletion(docPath)] : []),
         sourceComp.of(sourceModeFacet.of(sourceMode)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -188,6 +211,87 @@ export function DocEditor({
             fontSize: "10px",
             verticalAlign: "2px",
           },
+          ".cm-link-ref-bracket": {
+            color: "var(--accent)",
+            fontFamily: "var(--font-ui)",
+            fontSize: "12px",
+          },
+          ".cm-embed": {
+            display: "block",
+            margin: "0.5em 0",
+            padding: "8px 12px",
+            border: "1px solid var(--hairline)",
+            borderLeft: "2px solid var(--accent)",
+            borderRadius: "var(--radius)",
+            background: "color-mix(in srgb, var(--shell) 40%, transparent)",
+            fontFamily: "var(--font-ui)",
+          },
+          ".cm-embed[data-dangling='true']": {
+            borderLeftStyle: "dashed",
+          },
+          ".cm-embed-head": {
+            display: "block",
+            fontSize: "11px",
+            color: "var(--muted)",
+            letterSpacing: "0.04em",
+            marginBottom: "4px",
+          },
+          ".cm-embed-where": {
+            marginLeft: "8px",
+            fontFamily: "var(--font-mono)",
+            fontSize: "10px",
+          },
+          ".cm-embed-body": {
+            display: "block",
+            fontFamily: "var(--font-prose)",
+            fontSize: "14px",
+            lineHeight: "1.7",
+            color: "var(--ink)",
+            whiteSpace: "pre-wrap",
+          },
+          ".cm-link-card": {
+            maxWidth: "320px",
+            padding: "8px 12px",
+            border: "1px solid var(--hairline)",
+            borderRadius: "var(--radius)",
+            background: "var(--paper)",
+            boxShadow: "none",
+            fontFamily: "var(--font-ui)",
+            fontSize: "12px",
+            lineHeight: "1.7",
+          },
+          ".cm-link-card-title": {
+            fontWeight: "500",
+            color: "var(--ink)",
+            marginBottom: "4px",
+          },
+          ".cm-link-card-row": {
+            display: "flex",
+            gap: "8px",
+          },
+          ".cm-link-card-label": {
+            flexShrink: 0,
+            color: "var(--muted)",
+          },
+          ".cm-link-card-value": {
+            color: "var(--ink)",
+            overflowWrap: "anywhere",
+          },
+          ".cm-link-card-dangling": {
+            marginTop: "4px",
+            color: "var(--muted)",
+            fontSize: "11px",
+          },
+          ".cm-asset-missing": {
+            display: "inline-block",
+            padding: "2px 8px",
+            border: "1px dashed var(--hairline)",
+            borderRadius: "var(--radius)",
+            color: "var(--muted)",
+            fontFamily: "var(--font-ui)",
+            fontSize: "12px",
+            verticalAlign: "2px",
+          },
           ".cm-tooltip.cm-tooltip-autocomplete": {
             border: "1px solid var(--hairline)",
             borderRadius: "var(--radius)",
@@ -280,6 +384,36 @@ export function DocEditor({
       ),
     });
   }, [danglingLinks]);
+
+  // 链接视图（悬停卡/嵌入）只重配装饰；不触碰文档、不触发保存。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const next = linkViews ?? EMPTY_MAP;
+    if (view.state.facet(linkViewsFacet) === next) return;
+    view.dispatch({
+      effects: linkViewsComp.reconfigure(linkViewsFacet.of(next)),
+    });
+  }, [linkViews]);
+
+  // 缺失附件占位与「保留原文」模式只重配装饰；不触碰文档、不触发保存。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const nextAssets = missingAssets ?? EMPTY_MAP;
+    if (
+      view.state.facet(missingAssetsFacet) === nextAssets &&
+      view.state.facet(preserveRawFacet) === preserveRaw
+    ) {
+      return;
+    }
+    view.dispatch({
+      effects: assetComp.reconfigure([
+        missingAssetsFacet.of(nextAssets),
+        preserveRawFacet.of(preserveRaw),
+      ]),
+    });
+  }, [missingAssets, preserveRaw]);
 
   return <div className={styles.editor} ref={host} />;
 }

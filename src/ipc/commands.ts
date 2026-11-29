@@ -7,6 +7,9 @@ import type { DocMeta } from "./bindings/DocMeta";
 import type { IndexStatus } from "./bindings/IndexStatus";
 import type { LinkCandidate } from "./bindings/LinkCandidate";
 import type { LinkRecord } from "./bindings/LinkRecord";
+import type { OutlineItem } from "./bindings/OutlineItem";
+import type { AssetRef } from "./bindings/AssetRef";
+import type { FileList } from "./bindings/FileList";
 
 // 唯一 invoke 入口：任何功能不得绕过此处直接 invoke（边界脚本强制）。
 // 只读查询直连；写操作一律走 command_execute（architecture S2）。
@@ -53,6 +56,21 @@ export async function blockGetById(id: string): Promise<BlockRecord> {
 /** 只读：光标 UTF-16 偏移所在块（S2）。 */
 export async function blockAt(doc: string, offset: number): Promise<BlockRecord> {
   return invoke<BlockRecord>("block_at", { doc, offset });
+}
+
+/** 只读：文档大纲（S4 §4.1）。 */
+export async function outline(doc: string): Promise<OutlineItem[]> {
+  return invoke<OutlineItem[]>("outline", { doc });
+}
+
+/** 只读：缺失附件（S4 §4.4）；不依赖索引。 */
+export async function missingAssets(doc: string): Promise<AssetRef[]> {
+  return invoke<AssetRef[]>("missing_assets", { doc });
+}
+
+/** 只读：文件清单（S5 §4.1）。folder 缺省列全库；附件只列不算索引。 */
+export async function fileList(folder?: string | null): Promise<FileList> {
+  return invoke<FileList>("file_list", { folder: folder ?? null });
 }
 
 /** 只读：`[[` 补全候选（S2）。 */

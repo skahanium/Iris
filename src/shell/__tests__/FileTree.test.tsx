@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { FileTree } from "../FileTree";
-import type { DocMeta } from "../../ipc/bindings/DocMeta";
+import type { FileEntry } from "../../ipc/bindings/FileEntry";
 import type { ScanWarning } from "../../ipc/bindings/ScanWarning";
 
-const docs: DocMeta[] = [
-  { rel_path: "a.md", title: "a", size: 1, mtime_ms: 0 },
-  { rel_path: "sub/x.md", title: "x", size: 1, mtime_ms: 0 },
+const entries: FileEntry[] = [
+  { rel_path: "a.md", kind: "md", size: 1 },
+  { rel_path: "sub/x.md", kind: "md", size: 1 },
+  { rel_path: "sub/fig.png", kind: "attachment", size: 3 },
 ];
 
 const warnings: ScanWarning[] = [
@@ -19,56 +20,83 @@ const warnings: ScanWarning[] = [
 
 afterEach(cleanup);
 
-function setup(over?: Partial<{ docs: DocMeta[]; warnings: ScanWarning[] }>) {
-  const onSelect = vi.fn();
+function setup(over?: Partial<{ entries: FileEntry[]; warnings: ScanWarning[]; selected: string | null }>) {
+  const onOpen = vi.fn();
   render(
     <FileTree
-      docs={over?.docs ?? docs}
+      entries={over?.entries ?? entries}
       warnings={over?.warnings ?? []}
-      selected={null}
-      onSelect={onSelect}
+      rootName="vault"
+      selected={over?.selected ?? null}
+      onOpen={onOpen}
     />,
   );
-  return { onSelect };
+  return { onOpen };
 }
 
-describe("FileTree", () => {
-  it("渲染树项与标题（去扩展名）", () => {
+describe("FileTree 双栏浏览器（S5）", () => {
+  it("上格文件夹树（名称/计数），下格当前文件夹清单（md 去扩展名、附件徽标）", () => {
     setup();
+    // 根行 + sub
+    expect(screen.getByRole("treeitem", { name: /vault/ })).toBeTruthy();
     expect(screen.getByText("sub")).toBeTruthy();
-    expect(screen.getByText("a")).toBeTruthy();
+    expect(screen.getByText("a")).toBeTruthy(); // 根层 md（去扩展名）
+    // 切到 sub：文件清单显示 x 与 png 徽标
+    fireEvent.click(screen.getByText("sub"));
     expect(screen.getByText("x")).toBeTruthy();
+    expect(screen.getByText("png")).toBeTruthy();
   });
 
-  it("点击文档触发 onSelect，tooltip 显示相对路径", () => {
-    const { onSelect } = setup();
-    const item = screen.getByTitle("sub/x.md");
-    fireEvent.click(item);
-    expect(onSelect).toHaveBeenCalledWith("sub/x.md");
+  it("点击 md 触发 onOpen；点击附件只显示路径，不打开", () => {
+    const { onOpen } = setup();
+    fireEvent.click(screen.getByText("sub"));
+    fireEvent.click(screen.getByText("png"));
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toContain("sub/fig.png");
+    fireEvent.click(screen.getByText("x"));
+    expect(onOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ rel_path: "sub/x.md", kind: "md" }),
+    );
   });
 
-  it("点击文件夹折叠/展开", () => {
-    setup();
-    const folder = screen.getByText("sub");
-    expect(screen.getByText("x")).toBeTruthy();
-    fireEvent.click(folder); // 折叠
-    expect(screen.queryByText("x")).toBeNull();
-    fireEvent.click(screen.getByText("sub")); // 再展开
-    expect(screen.getByText("x")).toBeTruthy();
-  });
-
-  it("键盘上下移动，Enter 打开文档", () => {
-    const { onSelect } = setup();
+  it("键盘 ↑↓ 移动、Enter 折叠文件夹或打开文档", () => {
+    const { onOpen } = setup();
     const tree = screen.getByRole("tree");
-    // 顺序：sub(0) → x(1) → a(2)
-    fireEvent.keyDown(tree, { key: "ArrowDown" });
+    // 行序：根(vault) → sub → a.md（根层文件）
+    fireEvent.keyDown(tree, { key: "ArrowDown" }); // → sub（并成为当前文件夹）
+    expect(screen.getByText("x")).toBeTruthy();
+    fireEvent.keyDown(tree, { key: "ArrowDown" }); // → sub/x.md
     fireEvent.keyDown(tree, { key: "Enter" });
-    expect(onSelect).toHaveBeenCalledWith("sub/x.md");
+    expect(onOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ rel_path: "sub/x.md" }),
+    );
+    // Enter 在文件夹上折叠/展开（树分支状态；文件格不受影响）
+    fireEvent.keyDown(tree, { key: "ArrowUp" });
+    const subItem = within(tree).getByText("sub").closest('[role="treeitem"]')!;
+    fireEvent.keyDown(tree, { key: "Enter" });
+    expect(subItem.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("x")).toBeTruthy();
   });
 
-  it("空 vault 显示空态", () => {
-    setup({ docs: [] });
-    expect(screen.getByText("这个文件夹里没有 Markdown 文档")).toBeTruthy();
+  it("双击文件夹进入聚焦（只看该夹），再双击返回", () => {
+    setup();
+    const sub = screen.getByText("sub");
+    fireEvent.doubleClick(sub);
+    expect(screen.getByText("‹ 返回全部")).toBeTruthy();
+    fireEvent.click(screen.getByText("‹ 返回全部"));
+    expect(screen.queryByText("‹ 返回全部")).toBeNull();
+  });
+
+  it("选中态：selected 的 md 高亮", () => {
+    setup({ selected: "a.md" });
+    expect(
+      screen.getByText("a").closest('[role="option"]')?.getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+
+  it("空清单显示空态", () => {
+    setup({ entries: [] });
+    expect(screen.getByText("这个文件夹里还没有文件。")).toBeTruthy();
   });
 
   it("扫描警告可展开查看", () => {

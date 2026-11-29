@@ -157,6 +157,62 @@
   line-height: 1.7;
 }
 
+.outlineRow {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.outlineToggle,
+.outlineToggleSpacer {
+  flex-shrink: 0;
+  width: 16px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  line-height: 1;
+  padding: 4px 0;
+  text-align: center;
+}
+
+.outlineToggle {
+  cursor: pointer;
+}
+
+.outlineToggle:hover {
+  color: var(--accent);
+}
+
+.outlineItem {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outlineItem:hover,
+.outlineItem:focus-visible {
+  color: var(--ink);
+  outline: none;
+}
+
+.outlineItem[data-current="true"] {
+  color: var(--ink);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
 .error {
   margin: 0;
   padding: var(--sp-2) 0;

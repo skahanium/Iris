@@ -99,6 +99,53 @@ describe("sanitizeTransientWikilinks", () => {
       "普通 [单括号](x.md)",
     );
   });
+
+  it("查询内的嵌套触发符一并剥离，磁盘不留未完成的 [[", () => {
+    expect(sanitizeTransientWikilinks("[[a[[b]]")).toBe("ab");
+    expect(sanitizeTransientWikilinks("[[a[[b")).toBe("ab");
+    expect(sanitizeTransientWikilinks("[[a[[b]]c")).toBe("abc");
+  });
+
+  it("代码区内的 ]] 不当作闭合符，不破坏代码内容", () => {
+    const line = "x [[y `]]` z";
+    expect(sanitizeTransientWikilinks(line)).toBe("x y `]]` z");
+    const fence = "[[查询\n```\n]]\n```\n";
+    expect(sanitizeTransientWikilinks(fence)).toBe("查询\n```\n]]\n```\n");
+  });
+
+  it("闭合符只认同一行；跨行 [[ 的后续行不受影响", () => {
+    expect(sanitizeTransientWikilinks("[[foo\nbar]]")).toBe("foo\nbar]]");
+    expect(sanitizeTransientWikilinks("[[foo\n[[bar]]")).toBe("foo\nbar");
+  });
+
+  it("查询外的孤立 ]] 是普通文本", () => {
+    expect(sanitizeTransientWikilinks("a ]] b")).toBe("a ]] b");
+  });
+
+  // 手动性能口径（同 Rust 侧 `#[ignore]`）：IRIS_PERF=1 npx vitest run 本文件。
+  it.skipIf(!process.env.IRIS_PERF)(
+    "perf：30k 文档含 [[ 时单次 sanitize 在 50ms 输入预算内",
+    () => {
+      const para = "这是正文段落，含公式 $E=mc^2$ 与 [[待补全 的查询。\n\n";
+      const code = "```ts\nconst s = \"[[ not a link ]]\";\n```\n\n";
+      let doc = "";
+      while (doc.length < 30_000) doc += para + code;
+      const runs = 20;
+      const samples: number[] = [];
+      for (let i = 0; i < runs; i += 1) {
+        const t0 = performance.now();
+        sanitizeTransientWikilinks(doc);
+        samples.push(performance.now() - t0);
+      }
+      samples.sort((a, b) => a - b);
+      const p50 = samples[Math.floor(runs * 0.5)];
+      const p95 = samples[Math.min(runs - 1, Math.floor(runs * 0.95))];
+      console.log(
+        `sanitize_30k p50=${p50.toFixed(2)}ms p95=${p95.toFixed(2)}ms len=${doc.length}`,
+      );
+      expect(p95).toBeLessThan(50);
+    },
+  );
 });
 
 describe("posInsideCode", () => {
