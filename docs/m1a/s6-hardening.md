@@ -100,9 +100,9 @@ S6 把 S0–S5 收成一个可日常使用的 M1a：真实文献块引用到自�
 | 1 roadmap M1a 三条 DoD 满足 | [acceptance.md](acceptance.md) §1 全表；摘录工作流、≥20 条真实链接/反链、R1 语料全绿 |
 | 2 ≥20 条真实链接/反链来自 dogfood | `dogfood/m1a` 摘录库 29→30 条（`m1a-s6-dogfood.jsonl`） |
 | 3 无数据丢失/半截写入 | crash-write 50/50、crash-app-e1 5/5、ENOSPC 显式通过、全部 E1 零写入校验 |
-| 4 错误矩阵有可见状态 | `accept-s6-errors.sh` 六场景截图 `m1a-s6-err-*.png` |
-| 5 性能硬门槛全绿 | 冷启动 985ms（<1s）、30k 保存 p95 14.2ms、`.iris` 0.92×、内存 130MB（[results.md](results.md) §1） |
-| 6 验收矩阵每行有证据 | acceptance.md §1 证据列 43 行可追溯 |
+| 4 错误矩阵有可见状态 | `accept-s6-errors.sh` 八场景（悬空/缺失附件/解析失败/索引不可用/只读/非法名/目标改名/路径逃逸）截图 `m1a-s6-err-*.png` |
+| 5 性能硬门槛全绿 | 冷启动 985ms（<1s）、30k 保存 p95 14.2ms、`.iris` 0.92×、内存 130MB；规模硬门槛 2 万篇/484MB 实测（索引 0.69×、查询微秒级）（[results.md](results.md) §1） |
+| 6 验收矩阵每行有证据 | acceptance.md §1 证据列 44 行可追溯 |
 | 7 无临时钩子 | diff 审计 61 文件；测试钩子 debug-only；唯一 console 在 IRIS_PERF 测试内 |
 
 ## 7. 交付物
@@ -116,7 +116,7 @@ S6 把 S0–S5 收成一个可日常使用的 M1a：真实文献块引用到自�
 ## 8. 实施记录（2026-11-29）
 
 - **dogfood 摘录库** `dogfood/m1a/`：5 篇真实文献笔记（Attention/BERT/ResNet/LoRA/RAG）+ 综述摘录，29 条块/嵌入/文档链接，手写合法唯一 ID（spec §2.3 用户手写口径）；入库作为持续 dogfood 基地。E1 复制副本演练：冻结 → `[[` 补全插入 → 反链/快照/定位全流程（`accept-s6-dogfood.sh`，含保存等待环与撤销清理式重试）。
-- **错误矩阵** `accept-s6-errors.sh`：六场景独立 vault、可见状态截图、恢复路径清单（results.md §3）。
+- **错误矩阵** `accept-s6-errors.sh`：八场景独立 vault、可见状态截图、恢复路径清单（results.md §3）。
 - **IME** `accept-s6-ime.sh`：Ctrl+Space 切中文输入法（沿用 M0 S4-3 手法），组合态 Esc/Enter/Backspace 与拆分/合并 ID 规则四组断言；候选窗实拍为证。
 - **性能**：bench 补 freeze/file_list/outline 段与索引体积比（`benches/m0.rs`）；GUI 冷启动/内存/击键由 `perf-gui.sh` 采。release 无测试钩子（Phase D 硬化）→ 冷启动以 debug 实测 985ms（仍在硬门槛内），release 引 M0 620ms 基线，口径已在档案标注。
 - **崩溃/审计**：`crash-app-e1.sh` ×5、`crash-write.sh` ×50、`disk-full-check.sh --require-disk-full` 复跑全过。

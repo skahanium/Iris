@@ -73,7 +73,7 @@ S0 未过，不进入 S1。S5 可以与 S3/S4 的设计准备并行，但必须�
 - Phase D 收尾（2026-11-29）：sanitize 嵌套触发符泄漏与代码区闭合符缺陷修复（保存不再损坏代码内容、不再漏 `[[`）；freeze 非文本冲突 trailer 与冲突幂等补测；600 替换落块断言与选区夹回测试；30k 含 `[[` 的 sanitize 性能证据（p50 3.5ms / p95 13.7ms，预算 50ms）；roadmap/commands 过时表述订正；语法显隐与 trailer 徽记归属定为 M4。证据见 [m1a-phase-d-perf.txt](evidence/m1a-phase-d-perf.txt)。
 - S4：**完成**。右栏大纲 tab（层级/折叠/当前标题/点击定位）、块引用 `［引：］` 与悬停卡（目标/快照/来源）、独占段落嵌入只读卡片与悬空退化（含目标外部删除动态退化）、缺失附件占位框、索引不可用保留原文、`outline`/`missing_assets` 只读查询已落地；E1 见 [s4-outline-embeds.md](s4-outline-embeds.md) §7.1/§11，可复跑 `scripts/accept-s4.sh`。
 - S5：**完成**。双栏文件浏览器（文件夹树 + 当前文件夹清单/格式徽标）、`file_list` 只读查询、附件只列不算索引、侧栏调宽/收起、`docs.changed` 驱动清单刷新（附件变化不触发索引解析）已落地；E1 见 [s5-file-browser.md](s5-file-browser.md) §7.1/§11，可复跑 `scripts/accept-s5.sh`。
-- S6：**完成**。dogfood 真实摘录（29→30 条真实链接/反链、现场冻结+补全插入）、错误矩阵六场景、IME 组合态回归、性能硬门槛全绿（冷启动 985ms/保存 p95 14.2ms/索引 0.92×）、崩溃/审计/ENOSPC 回归通过；[acceptance.md](acceptance.md) 与 [results.md](results.md) 已生成，合并 main 并打 tag `v0.2.0`。
+- S6：**完成**。dogfood 真实摘录（29→30 条真实链接/反链、现场冻结+补全插入）、错误矩阵八场景、IME 组合态回归、性能硬门槛全绿（冷启动 985ms/保存 p95 14.2ms/索引 0.92×/规模 2 万篇·484MB）、崩溃/审计/ENOSPC 回归通过；[acceptance.md](acceptance.md) 与 [results.md](results.md) 已生成，合并 main 并打 tag `v0.2.0`。
 
 - 非文本块 trailer ID 在普通模式仍以原文显示；trailer 徽记与语法显隐归 M4 编辑器打磨（S6 不做，见 roadmap M4 范围）。
 - 普通模式的 Markdown 语法标记显隐仍是 M0 现状；S0 只收口 ID 徽记/源码模式，屏 2 的语法显隐留后续编辑器打磨。
