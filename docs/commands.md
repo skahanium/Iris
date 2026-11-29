@@ -40,6 +40,20 @@
 
 说明：`app.openSettings` 在 M0 不注册；M2 薄壳实现时登记并出现在命令面板，避免提前出现“看似可用但执行报错”。
 
+## 只读 IPC（不注册为命令）
+
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `doc_list` | — | 文档清单 | M0 |
+| `doc_read` | relPath | 读取文档正文/hash | M0 |
+| `block_get` | doc, address | 按块地址查询 | S0 |
+| `block_get_by_id` | id | 按 effective ID 查询 | S0 |
+| `block_at` | doc, offset | 光标 UTF-16 偏移所在块 | S2 |
+| `link_candidates` | doc, query, limit? | `[[` 补全候选 | S2 |
+| `links_for_source` | doc | 来源文档链接清单（含悬空） | S1 |
+| `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空） | S1 |
+| `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
+
 ## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
 
 | IPC | 参数 | 作用 | 里程碑 |
