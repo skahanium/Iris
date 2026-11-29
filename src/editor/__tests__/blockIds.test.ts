@@ -8,6 +8,7 @@ import {
   isValidBlockId,
   programmaticEdit,
   reconcileAfterEdit,
+  reconcileComposition,
   sourceMode,
 } from "../blockIds";
 
@@ -46,6 +47,16 @@ describe("blockIds 纯函数", () => {
     for (const c of corpus.cases) {
       expect(reconcileAfterEdit(c.before, c.after), c.name).toBe(c.expected);
       for (const id of c.expected_ids) expect(isValidBlockId(id), c.name).toBe(true);
+    }
+  });
+
+  it("超大中间段按索引配对，存活 ID 不被整段吞掉", () => {
+    const id = (i: number) => i.toString(36).padStart(5, "0");
+    const before = Array.from({ length: 600 }, (_, i) => `旧段落 ${i} ^${id(i)}\n`).join("\n");
+    const after = Array.from({ length: 600 }, (_, i) => `新段落 ${i} ^${id(i)}\n`).join("\n");
+    const corrected = reconcileAfterEdit(before, after);
+    for (let i = 0; i < 600; i += 1) {
+      expect(corrected, `第 ${i} 块 ID`).toContain(`^${id(i)}`);
     }
   });
 
@@ -151,6 +162,13 @@ describe("blockIds in CM6", () => {
     destroy(view, host);
   });
 
+  it("选区 Enter 写块分隔，不退化为单个软换行", () => {
+    const { view } = makeView("alpha beta");
+    view.dispatch({ selection: { anchor: 0, head: 5 } });
+    key(view, "Enter");
+    expect(view.state.doc.toString()).toBe("\n\n beta");
+  });
+
   it("Enter 在 ID 前拆分时把 ID 留在前半段", () => {
     const { view, host } = makeView("alpha beta ^a1b2c");
     view.dispatch({ selection: { anchor: 5 } });
@@ -251,6 +269,18 @@ describe("blockIds in CM6", () => {
     undo(view);
     expect(view.state.doc.toString()).toBe("alpha X ^a1b2c");
     destroy(view, host);
+  });
+
+  it("组合结束补一次 ID 仲裁，永久组合事务不再绕过终态", () => {
+    const before = "alpha ^a1b2c";
+    const { view } = makeView(before);
+    view.dispatch({
+      changes: { from: before.length, insert: " beta" },
+      userEvent: "input.type.compose",
+    });
+    expect(view.state.doc.toString()).toBe("alpha ^a1b2c beta");
+    expect(reconcileComposition(view, before)).toBe(true);
+    expect(view.state.doc.toString()).toBe("alpha beta ^a1b2c");
   });
 
   it("程序化换文不触发仲裁", () => {

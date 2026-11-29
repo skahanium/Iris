@@ -212,6 +212,7 @@ impl Session {
             .find(|b| b.heading_index == heading && b.ordinal == ordinal)
             .ok_or(CoreError::NotFound)?;
         let snapshot = crate::resolver::block_snapshot(&block.text);
+        let snapshot_keep_id = crate::resolver::block_snapshot_keep_id(&block.text);
 
         if let Some(existing) = block.block_id.as_ref() {
             let effective = {
@@ -230,11 +231,15 @@ impl Session {
                     mtime_ms: doc.mtime_ms,
                 });
             }
-            return Err(CoreError::Internal(
-                "块 ID 冲突：请先修复重复或非法 ID".into(),
-            ));
+            // 重复/非法候选按普通文本处理（spec §2.3）：不信任旧标记，
+            // 继续分配新的全库唯一 ID 并追加；旧 token 留在正文中。
         }
 
+        let snapshot = if block.block_id.is_some() {
+            snapshot_keep_id
+        } else {
+            snapshot
+        };
         let id = {
             let index = self.index()?;
             let idx = index
@@ -607,6 +612,34 @@ mod tests {
                 .matches('^')
                 .count()
                 == 1
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn freeze_duplicate_id_is_reallocated_as_plain_text() {
+        let root = temp_vault();
+        fs::write(root.join("a.md"), "# A\n\n甲 ^abc12\n").unwrap();
+        fs::write(root.join("b.md"), "# B\n\n乙 ^abc12\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+
+        let result = session.freeze_block("a.md", "#1/¶2").unwrap();
+        assert_ne!(result.block_id, "abc12", "冲突候选必须重新分配");
+        assert_eq!(result.block_id.len(), 5);
+        assert!(result.snapshot.contains("^abc12"), "冲突 token 是普通正文");
+        let text = fs::read_to_string(root.join("a.md")).unwrap();
+        assert!(text.contains("甲 ^abc12"));
+        assert!(text.contains(&format!(" ^{}", result.block_id)));
+        let parsed = crate::parser::parse_doc(&text);
+        let paragraph = parsed
+            .blocks
+            .iter()
+            .find(|block| block.text.starts_with("甲"))
+            .expect("段落");
+        assert_eq!(
+            paragraph.block_id.as_ref().map(|id| id.id.as_str()),
+            Some(result.block_id.as_str())
         );
         let _ = fs::remove_dir_all(&root);
     }

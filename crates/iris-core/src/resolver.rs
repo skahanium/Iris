@@ -199,7 +199,7 @@ fn link_destination(path: &str) -> String {
         .chars()
         .any(|c| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>'))
     {
-        format!("<{}>", path.replace('>', "%3E"))
+        format!("<{}>", path.replace('<', "%3C").replace('>', "%3E"))
     } else {
         path.to_string()
     }
@@ -224,17 +224,30 @@ pub fn format_block_link(source_doc: &str, target_doc: &str, block_id: &str, tex
 
 /// 目标块的 40 标量快照：去掉行尾 ID 与块级 Markdown 标记，折叠空白。
 pub fn block_snapshot(text: &str) -> String {
+    block_snapshot_impl(text, true)
+}
+
+/// 冲突/非法 ID 的块：行尾 token 是普通正文，不剥离。
+pub fn block_snapshot_keep_id(text: &str) -> String {
+    block_snapshot_impl(text, false)
+}
+
+fn block_snapshot_impl(text: &str, strip_terminal_id: bool) -> String {
     let trimmed = text.trim();
     let end = trimmed.trim_end_matches([' ', '\t']).len();
-    let without_id = match trimmed[..end].rfind([' ', '\t']) {
-        Some(pos) => {
-            let token = &trimmed[pos + 1..end];
-            match token.strip_prefix('^') {
-                Some(id) if is_valid_block_id(id) => &trimmed[..pos],
-                _ => &trimmed[..end],
+    let without_id = if strip_terminal_id {
+        match trimmed[..end].rfind([' ', '\t']) {
+            Some(pos) => {
+                let token = &trimmed[pos + 1..end];
+                match token.strip_prefix('^') {
+                    Some(id) if is_valid_block_id(id) => &trimmed[..pos],
+                    _ => &trimmed[..end],
+                }
             }
+            None => &trimmed[..end],
         }
-        None => &trimmed[..end],
+    } else {
+        &trimmed[..end]
     };
     let lines: Vec<&str> = without_id.lines().collect();
     let first = lines.first().map(|l| l.trim()).unwrap_or("");
@@ -484,6 +497,10 @@ mod tests {
         assert_eq!(
             super::format_doc_link("a.md", "b.md", "含 [括号] 文本"),
             "[含 \\[括号\\] 文本](b.md)"
+        );
+        assert_eq!(
+            super::format_doc_link("a.md", "a<b>.md", "尖括号"),
+            "[尖括号](<a%3Cb%3E.md>)"
         );
     }
 

@@ -27,6 +27,7 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
+import { imeGraceActive } from "../shell/ime";
 import { completionStatus } from "@codemirror/autocomplete";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
@@ -214,7 +215,7 @@ type LineDiff = {
 
 /**
  * 行级 LCS。只在中段做；超过上限时退化为「按索引配对」，
- * 保证大段选择替换不会因 O(n·m) 拖慢输入。
+ * 保证大段选择替换不会因 O(n·m) 拖慢输入，也不会让存活 ID 被整段吞掉。
  */
 function lcsPairs(
   b: string[],
@@ -227,7 +228,16 @@ function lcsPairs(
   const n = b1 - b0;
   const m = a1 - a0;
   if (n === 0 || m === 0) return [];
-  if (n * m > 250_000) return [];
+  if (n * m > 250_000) {
+    // 大段替换的保守 fallback：按区域内行号一一配对。前缀/后缀已经匹配过，
+    // 这里只处理中段；相比返回空配对，能保留逐行移动的 ID。
+    const count = Math.min(n, m);
+    const pairs: Array<[number, number]> = Array.from(
+      { length: count },
+      (_, index) => [b0 + index, a0 + index],
+    );
+    return pairs;
+  }
   const width = m + 1;
   const dp = new Int32Array((n + 1) * width);
   for (let i = n - 1; i >= 0; i -= 1) {
@@ -318,12 +328,29 @@ function syntaxNames(state: EditorState, pos: number, side: -1 | 1 = -1): string
 /** 受控 Enter：普通段落/标题写入块分隔（空行），列表/引用/代码交给默认命令。 */
 function insertBlockBreak(view: EditorView): boolean {
   const { state } = view;
-  if (view.composing) return false;
-  // 补全弹层打开时，Enter 归补全（接受候选），不拆块。
-  if (completionStatus(state) === "active") return false;
+  if (view.composing || imeGraceActive()) return false;
+  // 补全弹层 active/pending 时，Enter 归补全，不拆块。
+  if (completionStatus(state) !== null) return false;
   if (state.facet(EditorState.readOnly)) return false;
   const sel = state.selection.main;
-  if (!sel.empty) return false;
+  if (!sel.empty) {
+    // 选区 Enter 也遵守 §3.1：普通段落/ATX 标题替换为块分隔，不退化成单换行。
+    const namesForSelection = syntaxNames(state, sel.head, -1);
+    if (inMergeableContext(namesForSelection)) return false;
+    if (
+      !namesForSelection.includes("Paragraph") &&
+      !namesForSelection.some((name) => BLOCK_NODE_RE.test(name))
+    ) {
+      return false;
+    }
+    view.dispatch({
+      changes: { from: sel.from, to: sel.to, insert: "\n\n" },
+      selection: { anchor: sel.from + 2 },
+      userEvent: "input",
+      scrollIntoView: true,
+    });
+    return true;
+  }
   const line = state.doc.lineAt(sel.head);
   // 行首光标用行内第一个字符做上下文，避免 resolveInner(-1) 落到上一行/文档根。
   const atLineStart = sel.head === line.from && line.length > 0;
@@ -351,7 +378,7 @@ function insertBlockBreak(view: EditorView): boolean {
 /** 受控 Backspace：块首删除块分隔（空行），保留前块 ID；其余交给默认命令。 */
 function mergeBlockBackward(view: EditorView): boolean {
   const { state } = view;
-  if (view.composing) return false;
+  if (view.composing || imeGraceActive()) return false;
   if (completionStatus(state) !== null) return false;
   if (state.facet(EditorState.readOnly)) return false;
   const sel = state.selection.main;
@@ -590,21 +617,36 @@ function lineAt(text: string, pos: number): { from: number; text: string } {
   return { from, text: text.slice(from, end < 0 ? text.length : end) };
 }
 
-/**
- * 修正后的光标不能停在徽记内部或之后：夹到正文末尾（ID 前的分隔空白之前）。
- * 只处理单光标；区间选择保持映射结果。
- */
-function clampCursor(text: string, selection: EditorSelection): EditorSelection {
-  if (selection.ranges.length !== 1 || !selection.main.empty) return selection;
-  const pos = selection.main.head;
+/** 修正后的位置不能停在徽记内部或之后：夹到正文末尾（ID 前空白之前）。 */
+function clampPosition(text: string, pos: number): number {
   const line = lineAt(text, pos);
   const found = findTerminalId(line.text);
-  if (!found) return selection;
+  if (!found) return pos;
   const idStart = line.from + found.start;
-  if (pos < idStart) return selection;
-  return EditorSelection.create([
-    EditorSelection.cursor(Math.max(line.from, idStart - 1), -1),
-  ]);
+  return pos < idStart ? pos : Math.max(line.from, idStart - 1);
+}
+
+function clampCursor(text: string, selection: EditorSelection): EditorSelection {
+  let changed = false;
+  const ranges = selection.ranges.map((range) => {
+    const anchor = clampPosition(text, range.anchor);
+    const head = clampPosition(text, range.head);
+    if (anchor === range.anchor && head === range.head) return range;
+    changed = true;
+    return EditorSelection.range(anchor, head);
+  });
+  return changed ? EditorSelection.create(ranges) : selection;
+}
+
+/** 组合结束后补一次仲裁：组合事务本身不重写，终态再统一整理 ID。 */
+export function reconcileComposition(view: EditorView, before: string): boolean {
+  const rawAfter = view.state.doc.toString();
+  const corrected = reconcileAfterEdit(before, rawAfter);
+  if (corrected === rawAfter) return false;
+  const correction = correctionChanges(rawAfter, corrected);
+  const selection = clampCursor(corrected, view.state.selection.map(correction));
+  view.dispatch({ changes: correction, selection });
+  return true;
 }
 
 /** 程序化换文（外部载入/文档切换）不参与仲裁。 */
@@ -697,9 +739,9 @@ class BlockIdBadge extends WidgetType {
     const span = document.createElement("span");
     span.className = "cm-block-id";
     span.textContent = `^${this.id}`;
-    span.title = `块身份 ^${this.id} · 点击复制块链接`;
+    span.title = `块身份 ^${this.id} · 点击复制同文档块链接`;
     span.setAttribute("role", "button");
-    span.setAttribute("aria-label", `复制块链接 ^${this.id}`);
+    span.setAttribute("aria-label", `复制同文档块链接 ^${this.id}`);
     span.addEventListener("mousedown", (event) => {
       // 只复制，不移动光标。
       event.preventDefault();
