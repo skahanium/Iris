@@ -26,7 +26,7 @@
 - **DoD**：完成一次真实摘录工作流（从文献块引用到自己笔记，反链两端可见）；至少 20 条真实链接/反链往返；R1 无头语料全绿。
 - **风险**：R1 为第一验证点（已于 S0 验证关闭，[ADR-0004](decisions.md)）；回退预案不再启用。
 - **前置**：6 屏静态设计基线先评审（见 §1.2）。
-- **状态（2026-11-28）**：S0 / R1、S1 链接内核、S2 链接命令/编辑器与 S3 反链面板完成（块身份、全量仲裁、schema v3 links 表、`link.insert`/`block.copyLink`、`block.freeze` UI、`[[` 补全、链接显示两态、`⌘⇧B` 反链面板与跨文档定位；E1 证据见 [s0-r1-identity.md](m1a/s0-r1-identity.md)、[s1-links-kernel.md](m1a/s1-links-kernel.md)、[s2-link-commands.md](m1a/s2-link-commands.md) 与 [s3-backlinks.md](m1a/s3-backlinks.md)）；S4 大纲/悬停卡/嵌入与 S5 双栏文件浏览器/附件清单完成（分步施工见 [M1a 分步文档](m1a/README.md)）；S6 硬化收口未开始。
+- **状态（2026-11-29）**：S0–S6 全部完成并合并 `main`（tag `v0.2.0`）。真实摘录工作流、≥20 条真实链接/反链、错误矩阵、IME、性能硬门槛与崩溃/审计回归均过；分步施工见 [M1a 分步文档](m1a/README.md)，验收见 [acceptance.md](m1a/acceptance.md) 与 [results.md](m1a/results.md)。
 
 ### M1b · 属性、搜索与改链（规模 M · v0.3.0）
 

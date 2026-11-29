@@ -1,0 +1,10 @@
+S6 错误矩阵（E1，真实应用）
+E1 悬空块引用：快照 + 目标已删除（dangling_links count=1）→ m1a-s6-err-dangling.png
+E2 缺失附件：〔缺失附件 · 路径〕占位框（missing_assets）→ m1a-s6-err-attachment.png
+E3 解析失败：原文显示不改写、索引标错 → m1a-s6-err-parse.png
+E4 索引不可用：面板报 INDEX_UNAVAILABLE、正文保留原文语法 → m1a-s6-err-index.png
+E5 只读 vault：保存失败显式、原始内容零丢失 → m1a-s6-err-readonly.png
+E6 非法名：只读（文件名非法）横幅、内容正常显示 → m1a-s6-err-name.png
+恢复路径：悬空→修复目标/删除引用；缺失附件→补文件；解析失败→修 frontmatter；
+索引不可用→移除 .iris 占位后重开重建；只读→恢复写权限；非法名→重命名文件（M1b）。
+ok=true

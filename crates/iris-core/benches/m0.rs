@@ -129,5 +129,54 @@ fn main() {
     println!("links_for_source_2k: p50={link_p50:?} p95={link_p95:?} (100 samples)");
     println!("backlinks_for_2k: p50={backlink_p50:?} p95={backlink_p95:?} (100 samples)");
 
+    // S6：新操作 p50/p95 —— freeze（link.insert 首次引用同一写路径）、file_list、outline。
+    let (fr, _) = session
+        .create_doc("", "freeze-bench", "段一\n\n段二\n\n段三\n\n段四\n\n段五\n\n段六\n\n段七\n\n段八\n\n段九\n\n段十\n")
+        .unwrap();
+    let mut freeze_samples = Vec::new();
+    for i in 1..=10 {
+        let t = Instant::now();
+        session.freeze_block(&fr, &format!("#0/¶{i}")).unwrap();
+        freeze_samples.push(t.elapsed());
+    }
+    let freeze_p50 = percentile(freeze_samples.clone(), 0.50);
+    let freeze_p95 = percentile(freeze_samples, 0.95);
+    println!("freeze_block_2k: p50={freeze_p50:?} p95={freeze_p95:?} (10 samples)");
+
+    let mut files_samples = Vec::new();
+    let mut outline_samples = Vec::new();
+    for _ in 0..100 {
+        let t = Instant::now();
+        session.file_list(None).unwrap();
+        files_samples.push(t.elapsed());
+        let t = Instant::now();
+        session.outline("d00/note-0.md").unwrap();
+        outline_samples.push(t.elapsed());
+    }
+    let files_p50 = percentile(files_samples.clone(), 0.50);
+    let files_p95 = percentile(files_samples, 0.95);
+    let outline_p50 = percentile(outline_samples.clone(), 0.50);
+    let outline_p95 = percentile(outline_samples, 0.95);
+    println!("file_list_2k: p50={files_p50:?} p95={files_p95:?} (100 samples)");
+    println!("outline_2k: p50={outline_p50:?} p95={outline_p95:?} (100 samples)");
+
+    // 索引体积 < 文本 ×3（spec §4.1）。
+    let mut text_bytes: u64 = 0;
+    for e in walkdir::WalkDir::new(&root).into_iter().flatten() {
+        if e.file_type().is_file() {
+            text_bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    let mut index_bytes: u64 = 0;
+    for e in walkdir::WalkDir::new(root.join(".iris")).into_iter().flatten() {
+        if e.file_type().is_file() {
+            index_bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    println!(
+        "index_size: text={text_bytes}B index={index_bytes}B ratio={:.2}",
+        index_bytes as f64 / text_bytes.max(1) as f64
+    );
+
     let _ = std::fs::remove_dir_all(&root);
 }
