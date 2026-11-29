@@ -188,6 +188,23 @@ fn process_batch(
         match meta {
             Ok(m) if m.file_type().is_symlink() => {
                 // 与扫描口径一致：不跟随符号链接，绝不索引 vault 外内容。
+                // 真文件被替换成 symlink 时，旧索引行必须移除，不能留幽灵。
+                if is_md(&rel_str) {
+                    let links_changed = index
+                        .lock()
+                        .map(|mut idx| idx.remove_file(&rel_str))
+                        .unwrap_or_default();
+                    self_writes.clear(&rel_str);
+                    sink(KernelEvent::DocChanged {
+                        rel_path: rel_str,
+                        change: ChangeKind::Deleted,
+                    });
+                    for changed in links_changed {
+                        sink(KernelEvent::LinksChanged { rel_path: changed });
+                    }
+                } else {
+                    needs_reconcile = true;
+                }
                 continue;
             }
             Ok(m) if m.is_dir() => {
@@ -421,6 +438,24 @@ mod tests {
                 idx.contains("b.md") && !idx.contains("a.md")
             }),
             "rename 后索引不一致"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn watcher_symlink_replacement_removes_ghost_index_row() {
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(env.root.join("real.md"), "# real\n").unwrap();
+        assert!(env.wait_for(|| env.doc_count() == 1), "初始文件未入库");
+
+        fs::remove_file(env.root.join("real.md")).unwrap();
+        fs::write(env.root.join("other.md"), "# other\n").unwrap();
+        std::os::unix::fs::symlink(env.root.join("other.md"), env.root.join("real.md")).unwrap();
+
+        assert!(
+            env.wait_for(|| !env.index.lock().unwrap().contains("real.md")),
+            "symlink 替换后仍留下旧索引行"
         );
     }
 

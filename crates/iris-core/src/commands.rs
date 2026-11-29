@@ -337,7 +337,9 @@ pub fn execute(
             let text = optional_str(&params, "text");
 
             if let Some(block_ref) = target_block {
-                if block_ref.starts_with('#') {
+                // 兼容 `#^id`、`^id` 与纯 id；`#h/¶o` 才是块地址。
+                let is_block_address = block_ref.starts_with('#') && !block_ref.starts_with("#^");
+                if is_block_address {
                     // 块地址：首次引用经 block.freeze 写入 ID（唯一跨块写路径）。
                     let result = session.freeze_block(target, block_ref)?;
                     let snapshot = text
@@ -356,7 +358,10 @@ pub fn execute(
                         "mtime_ms": result.mtime_ms,
                     }));
                 }
-                let id = block_ref.strip_prefix('^').unwrap_or(block_ref);
+                let id = block_ref
+                    .strip_prefix("#^")
+                    .or_else(|| block_ref.strip_prefix('^'))
+                    .unwrap_or(block_ref);
                 if !is_valid_block_id(id) {
                     return Err(CoreError::InvalidParams);
                 }
@@ -783,6 +788,15 @@ mod tests {
             }),
         );
         assert_eq!(value["markdown"], "[笔记](#^n0t0e)");
+
+        let hashed = run_link(
+            &mut session,
+            "link.insert",
+            serde_json::json!({
+                "sourceDoc": "note.md", "targetDoc": "note.md", "targetBlock": "#^n0t0e"
+            }),
+        );
+        assert_eq!(hashed["markdown"], "[笔记](#^n0t0e)");
 
         let copied = run_link(
             &mut session,

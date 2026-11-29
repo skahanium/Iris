@@ -1512,6 +1512,36 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
+    fn link_candidates_2k_perf_budget() {
+        let v = TempVault::new();
+        for i in 0..2000 {
+            let id = format!("{:05}", i % 60466176);
+            // 统一 5 位 base36；i < 2000 的十进制补零仍是合法 [a-z0-9]。
+            v.write(
+                &format!("doc-{i}.md"),
+                &format!("# 文档 {i}\n\n关键段落 {i} ^{id}\n"),
+            );
+        }
+        let mut idx = Indexer::open(&v.root).unwrap();
+        let started = std::time::Instant::now();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        eprintln!("2k rebuild: {:?}", started.elapsed());
+
+        let started = std::time::Instant::now();
+        for _ in 0..20 {
+            let found = idx.link_candidates("doc-0.md", "关键", 20).unwrap();
+            assert!(!found.is_empty());
+        }
+        let avg = started.elapsed() / 20;
+        eprintln!("link_candidates 2k avg: {avg:?}");
+        assert!(
+            avg < std::time::Duration::from_millis(50),
+            "超出 50ms 预算: {avg:?}"
+        );
+    }
+
+    #[test]
     fn links_changed_includes_removed_old_targets() {
         let v = TempVault::new();
         v.write("a.md", "[B](b.md) [C](c.md)\n");

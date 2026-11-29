@@ -327,9 +327,9 @@ pub async fn index_errors(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
-/// 测试钩子总开关（仅测试构建使用；发布构建不会设置该环境变量）。
+/// 测试钩子总开关（仅 debug 构建；release 即使设置环境变量也不可写盘）。
 fn test_hook_enabled() -> bool {
-    std::env::var("IRIS_TEST_HOOK").ok().as_deref() == Some("1")
+    cfg!(debug_assertions) && std::env::var("IRIS_TEST_HOOK").ok().as_deref() == Some("1")
 }
 
 /// 测试配置：vault/doc 自动打开、是否启用性能 trace。
