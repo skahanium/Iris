@@ -66,11 +66,12 @@ S0 未过，不进入 S1。S5 可以与 S3/S4 的设计准备并行，但必须�
 
 - S0：**完成**。R1 全量仲裁成立（块级 Lezer 解析、transactionFilter、撤销/粘贴/跨行删除），`block_get` / `block_get_by_id` 就绪，`editor.toggleSource` 与源码模式落地；Setext ID 落点与 Enter/Backspace 块分隔已登记 spec v0.14 §2.3/§3.1。E1 证据见 [s0-r1-identity.md](s0-r1-identity.md) §7/§10，可复跑 `scripts/accept-s0.sh`。
 - S1：**完成**。链接/块引用/同文档引用/嵌入解析、resolver（相对路径/NFC/逃逸）、schema v3 links 表与悬空状态、`links_for_source`/`backlinks_for`、`links.changed` 已落地；E1 见 [s1-links-kernel.md](s1-links-kernel.md) §7/§10，可复跑 `scripts/accept-s1.sh`。
-- S2：**完成**。`link.insert`/`block.copyLink`、`block.freeze` 光标块 UI、`[[` 文档/块补全、链接显示两态、徽记点击复制已落地；`[[` 瞬态输入不进入保存协调器，磁盘无 wikilink。E1 见 [s2-link-commands.md](s2-link-commands.md) §7/§10，可复跑 `scripts/accept-s2.sh`。
+- S2：**完成**。`link.insert`/`block.copyLink`、`block.freeze` 光标块 UI、`[[` 文档/块补全、链接显示两态、徽记点击复制已落地；`[[` 瞬态经保存前内容过滤，磁盘无 wikilink。E1 见 [s2-link-commands.md](s2-link-commands.md) §7/§10，可复跑 `scripts/accept-s2.sh`。
 - S3：**完成**。右侧反链面板（分组/当前块朱砂线/悬空/空态/索引错误）、`⌘⇧B`、`links.changed` 120ms 防抖刷新、点击反链跨文档定位已落地；E1 21→22 条反链、122ms 刷新、目标编辑快照不变。证据见 [s3-backlinks.md](s3-backlinks.md) §7/§10，可复跑 `scripts/accept-m1a-s3.sh`。
+- Phase A 停线修复：**完成**。`[[` 瞬态改为保存前内容过滤（不再因光标位置丢字/落盘）；非文本 trailer 支持单换行且 math/HTML/脚注/表格统一识别；embed 判定剥离行尾 ID；`links.changed` 补旧目标。spec 升至 v0.15；E1 见 [m1a-phase-a.jsonl](evidence/m1a-phase-a.jsonl) 与 [m1a-phase-a-disk.txt](evidence/m1a-phase-a-disk.txt)，可复跑 `scripts/accept-phase-a.sh`。
 - S4：下一步；依赖 S3 的右栏容器与反链面板。
 - S5–S6：未开始。
-- 非文本块 trailer ID 在普通模式仍以原文显示；trailer 徽记不在 S2 范围，留后续编辑器打磨。
+- 非文本块 trailer ID 在普通模式仍以原文显示；trailer 徽记与语法显隐归 S6/M4 编辑器打磨。
 - 普通模式的 Markdown 语法标记显隐仍是 M0 现状；S0 只收口 ID 徽记/源码模式，屏 2 的语法显隐留后续编辑器打磨。
 - 文件清单是只读展示，不做附件预览或外部打开。
 - 设计稿是目标态，不是 M0 当前截图。

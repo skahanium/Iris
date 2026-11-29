@@ -1,0 +1,35 @@
+{"data":{"backlink_doc":null,"block":null,"doc":"note.md","hook":true,"input":false,"perf":false,"vault":"/var/folders/wn/0ntjkzw51m53h21122960vt00000gn/T/tmp.woe8byigtI/save-vault"},"elapsed_ms":442,"pid":6603,"step":"app_started"}
+{"data":{"errors":[],"ready":["index.progress","doc.changed","links.changed","index.error","docs.changed","index.ready"]},"elapsed_ms":444,"pid":6603,"step":"listeners_ready"}
+{"data":{"blocks":2,"docs":2},"elapsed_ms":451,"pid":6603,"step":"index_ready"}
+{"data":null,"elapsed_ms":452,"pid":6603,"step":"vault_opened"}
+{"data":null,"elapsed_ms":463,"pid":6603,"step":"editor_ready"}
+{"data":{"message":"目标不存在"},"elapsed_ms":466,"pid":6603,"step":"block_get_error"}
+{"data":{"candidates":[{"block_id":null,"doc":"other.md","kind":"doc","snapshot":"other","title":"other"}],"count":1,"doc":"note.md"},"elapsed_ms":471,"pid":6603,"step":"link_candidates"}
+{"data":{"doc":"note.md","links":[]},"elapsed_ms":473,"pid":6603,"step":"links_for_source"}
+{"data":{"chars":11},"elapsed_ms":1559,"pid":6603,"step":"input_accepted"}
+{"data":{"hash":"91d8603a0532a9c759eb0480759ac6001e61ebcae0e3d76570dddc80625a2a5f","path":"note.md"},"elapsed_ms":2075,"pid":6603,"step":"doc_saved"}
+{"data":{"backlink_doc":"b.md","block":"#0/¶1","doc":"p.md","hook":true,"input":false,"perf":false,"vault":"/var/folders/wn/0ntjkzw51m53h21122960vt00000gn/T/tmp.woe8byigtI/parser-vault"},"elapsed_ms":458,"pid":6647,"step":"app_started"}
+{"data":{"errors":[],"ready":["index.progress","index.ready","index.error","docs.changed","doc.changed","links.changed"]},"elapsed_ms":459,"pid":6647,"step":"listeners_ready"}
+{"data":{"blocks":3,"docs":2},"elapsed_ms":468,"pid":6647,"step":"index_ready"}
+{"data":null,"elapsed_ms":469,"pid":6647,"step":"vault_opened"}
+{"data":null,"elapsed_ms":482,"pid":6647,"step":"editor_ready"}
+{"data":{"address":"#0/¶1","block_id":"m4th5","kind":"math","same_by_id":true},"elapsed_ms":489,"pid":6647,"step":"block_get"}
+{"data":{"candidates":[{"block_id":null,"doc":"b.md","kind":"doc","snapshot":"b","title":"b"},{"block_id":"m4th5","doc":"p.md","kind":"block","snapshot":"E=mc^2","title":"p"},{"block_id":"e1e1e","doc":"p.md","kind":"block","snapshot":"[显式](b.md){.embed}","title":"p"}],"count":3,"doc":"p.md"},"elapsed_ms":491,"pid":6647,"step":"link_candidates"}
+{"data":{"doc":"p.md","links":[{"kind":"embed","raw":"[显式](b.md)","snapshot":"显式","source_block":"#0/¶2","source_doc":"p.md","source_text":"[显式](b.md){.embed} ^e1e1e","status":"ok","target_block":null,"target_doc":"b.md"}]},"elapsed_ms":493,"pid":6647,"step":"links_for_source"}
+{"data":{"backlinks":[{"kind":"embed","raw":"[显式](b.md)","snapshot":"显式","source_block":"#0/¶2","source_doc":"p.md","source_text":"[显式](b.md){.embed} ^e1e1e","status":"ok","target_block":null,"target_doc":"b.md"}],"doc":"b.md"},"elapsed_ms":494,"pid":6647,"step":"backlinks_for"}
+{"data":{"backlink_doc":"b.md","block":null,"doc":"a.md","hook":true,"input":false,"perf":false,"vault":"/var/folders/wn/0ntjkzw51m53h21122960vt00000gn/T/tmp.woe8byigtI/link-vault"},"elapsed_ms":445,"pid":6672,"step":"app_started"}
+{"data":{"errors":[],"ready":["index.progress","index.ready","index.error","doc.changed","docs.changed","links.changed"]},"elapsed_ms":446,"pid":6672,"step":"listeners_ready"}
+{"data":{"blocks":2,"docs":2},"elapsed_ms":454,"pid":6672,"step":"index_ready"}
+{"data":null,"elapsed_ms":455,"pid":6672,"step":"vault_opened"}
+{"data":{"message":"目标不存在"},"elapsed_ms":460,"pid":6672,"step":"block_get_error"}
+{"data":null,"elapsed_ms":467,"pid":6672,"step":"editor_ready"}
+{"data":{"candidates":[{"block_id":null,"doc":"b.md","kind":"doc","snapshot":"b","title":"b"}],"count":1,"doc":"a.md"},"elapsed_ms":474,"pid":6672,"step":"link_candidates"}
+{"data":{"doc":"a.md","links":[{"kind":"embed","raw":"[B](b.md)","snapshot":"B","source_block":"#0/¶1","source_doc":"a.md","source_text":"[B](b.md)","status":"ok","target_block":null,"target_doc":"b.md"}]},"elapsed_ms":475,"pid":6672,"step":"links_for_source"}
+{"data":{"backlinks":[{"kind":"embed","raw":"[B](b.md)","snapshot":"B","source_block":"#0/¶1","source_doc":"a.md","source_text":"[B](b.md)","status":"ok","target_block":null,"target_doc":"b.md"}],"doc":"b.md"},"elapsed_ms":477,"pid":6672,"step":"backlinks_for"}
+{"data":{"change":"modified","relPath":"a.md"},"elapsed_ms":872,"pid":6672,"step":"doc_changed"}
+{"data":{"relPath":"a.md"},"elapsed_ms":873,"pid":6672,"step":"links_changed"}
+{"data":{"relPath":"b.md"},"elapsed_ms":873,"pid":6672,"step":"links_changed"}
+{"data":{"hash":"d38a19b39b89663c71dc6525a3ea2e727fe0b02670dffae2cb59adc0301f90c2","path":"a.md"},"elapsed_ms":874,"pid":6672,"step":"doc_saved"}
+{"data":{"chars":5,"hash":"d38a19b39b89663c71dc6525a3ea2e727fe0b02670dffae2cb59adc0301f90c2","path":"a.md"},"elapsed_ms":875,"pid":6672,"step":"external_auto_reload"}
+{"data":{"links":[]},"elapsed_ms":875,"pid":6672,"step":"links_after_change"}
+{"data":{"links":[]},"elapsed_ms":875,"pid":6672,"step":"links_after_change"}

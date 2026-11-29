@@ -1,0 +1,10 @@
+Phase A / P0 修复磁盘校验（真实应用，E1）
+P0-1 save_note:
+起点。
+参考 术语
+P0-1 contains_wikilink=false
+P0-1 prefix_preserved=true
+P0-2 parser_block=math m4th5
+P0-3 embed_marker=kind:embed
+P0-4 links_changed_old_target=b.md
+ok=true
