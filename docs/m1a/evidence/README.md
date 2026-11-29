@@ -1,0 +1,30 @@
+# M1a 证据 manifest
+
+> 这里只登记证据的版本、来源与用途；具体断言与结论以 [../acceptance.md](../acceptance.md) 为准。
+> `v0.2.0/` 的旧证据不在本目录（它们仍在 `evidence/` 顶层，保持原样）。`v0.2.1/` 是补丁收口的重跑证据。
+
+## 版本与复跑
+
+- 版本：v0.2.1（最终 tag 的提交见仓库 `refs/tags/v0.2.1`）。
+- 构建：debug（E1 应用级）；release 仅在 `m1a-release-cold.txt` 记录，且当前为 PARTIAL。
+- 机器：Apple Silicon，macOS；中文输入法组合态只在 IME 脚本中要求。
+- 复跑：脚本见 `scripts/accept-s4.sh`、`accept-s5.sh`、`accept-s6-errors.sh`、`accept-s6-ime.sh`、`accept-s6-dogfood.sh`、`crash-app-e1.sh`、`disk-full-check.sh`、`perf-gui.sh`、`perf-release-blackbox.sh`。
+- 脚本只写 `docs/m1a/evidence/v0.2.1/`；不要用 v0.2.1 脚本覆盖 v0.2.0 顶层证据。
+
+## 文件分组
+
+| 组 | 文件 | 用途 |
+|---|---|---|
+| S4 | `m1a-s4-*.jsonl/png/txt` | 大纲、嵌入、悬停来源、缺失占位、零写入 |
+| S5 | `m1a-s5-*.jsonl/png/txt` | 双栏浏览器、附件、2k 清单、零写入 |
+| S6 错误 | `m1a-s6-errors.jsonl`、`m1a-s6-err-*.png`、`m1a-s6-errors.txt` | 八场景 marker + 截图 + 恢复路径 |
+| S6 IME | `m1a-s6-ime.jsonl/png/txt` | A1–A5 组合态与 `[[` 不误触 |
+| S6 demo | `m1a-s6-dogfood.jsonl`、`m1a-s6-*.png`、`m1a-s6-dogfood-disk.txt` | curated corpus 工作流（PARTIAL/demo） |
+| 崩溃/ENOSPC | `m1a-crash-*.jsonl/txt`、`m1a-disk-full.txt` | kill -9 完整性、ENOSPC |
+| 性能 | `m1a-perf-gui.txt`、`m1a-release-cold.txt` | debug 观察值；release 端到端（PARTIAL） |
+
+## 证据边界
+
+- `marker` 是 debug 测试钩子写入的一行 JSON，不是生产事件；release 不产生 marker。
+- `m1a-s6-dogfood*` 对应人工构造的 curated corpus，不是真实个人 dogfood；S6-1/2 因此是 PARTIAL。
+- `m1a-release-cold.txt` 若为 PARTIAL，不能用它宣称 release 冷启动达标；也不能用 debug 878ms 替代 release 结论。

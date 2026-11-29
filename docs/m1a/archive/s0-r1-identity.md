@@ -1,9 +1,12 @@
 # S0 · R1 身份收口
 
+> **归档说明（v0.2.1）**：本文是 M1a 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
+
 > 所属：M1a · 依赖：M0 S0–S5 · 规模：S（1–2 天） · 状态：完成（2026-11-28；R1 全量仲裁成立，未启用回退）
 >
-> 契约依据：[spec §2.3 / §3.1](../spec.md)、[commands](../commands.md)、[architecture §2 / §9](../architecture.md)
-> 设计依据：[2 · 编辑器](../design/mockups/2-editor.html)
+> 契约依据：[spec §2.3 / §3.1](../../spec.md)、[commands](../../commands.md)、[architecture §2 / §9](../../architecture.md)
+> 设计依据：[2 · 编辑器](../../design/mockups/2-editor.html)
 
 ## 1. 目标
 
@@ -163,7 +166,7 @@
 
 ## 8. 风险与回退
 
-- **R1 结论（2026-11-28）**：全量文本变化仲裁成立，**不启用** [architecture §9](../architecture.md) 的“段落级 ID 全域”回退；S1 可直接依赖块身份。判定依据：30 例无头事务语料、真实 CM6 事务测试（Enter/Backspace/撤销/重做/粘贴/跨行删除）、E1 拆分/合并/重开磁盘校验。
+- **R1 结论（2026-11-28）**：全量文本变化仲裁成立，**不启用** [architecture §9](../../architecture.md) 的“段落级 ID 全域”回退；S1 可直接依赖块身份。判定依据：30 例无头事务语料、真实 CM6 事务测试（Enter/Backspace/撤销/重做/粘贴/跨行删除）、E1 拆分/合并/重开磁盘校验。
 - **块分隔的交互决定**：Markdown 的单个换行是软换行，不构成块边界。为保证“Enter 拆分”与 spec §2.3 一致，普通段落/ATX 标题的 Enter 写入空行分隔，块首 Backspace 删除分隔；列表/引用/代码交给 Markdown 命令。该规则已登记 spec v0.14 §3.1，只影响编辑手感，不改变数据模型。
 - **已知边界**：
   - 引用段落内的 Enter 仍是软换行（要拆成两个引用段需空引用行）；S6 的 IME/结构硬化再评估是否接管。

@@ -1,9 +1,12 @@
 # S6 · 硬化与摘录验收
 
+> **归档说明（v0.2.1）**：本文是 M1a 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
+
 > 所属：M1a · 依赖：S5 · 规模：M（3–5 天） · 状态：完成（2026-11-29）
 >
-> 契约依据：[spec §4 / §3.4](../spec.md)、[roadmap M1a](../roadmap.md)、[platforms](../platforms.md)
-> 设计依据：[1 / 2 / 4 屏](../design/README.md)；屏 3 仅做 M0 回归；屏 5/6 不归 M1a
+> 契约依据：[spec §4 / §3.4](../../spec.md)、[roadmap M1a](../../roadmap.md)、[platforms](../../platforms.md)
+> 设计依据：[1 / 2 / 4 屏](../../design/README.md)；屏 3 仅做 M0 回归；屏 5/6 不归 M1a
 
 ## 1. 目标
 
@@ -97,11 +100,11 @@ S6 把 S0–S5 收成一个可日常使用的 M1a：真实文献块引用到自�
 
 | DoD | 证据 |
 |---|---|
-| 1 roadmap M1a 三条 DoD 满足 | [acceptance.md](acceptance.md) §1 全表；摘录工作流、≥20 条真实链接/反链、R1 语料全绿 |
+| 1 roadmap M1a 三条 DoD 满足 | [acceptance.md](../acceptance.md) §1 全表；摘录工作流、≥20 条真实链接/反链、R1 语料全绿 |
 | 2 ≥20 条真实链接/反链来自 dogfood | `dogfood/m1a` 摘录库 29→30 条（`m1a-s6-dogfood.jsonl`） |
 | 3 无数据丢失/半截写入 | crash-write 50/50、crash-app-e1 5/5、ENOSPC 显式通过、全部 E1 零写入校验 |
 | 4 错误矩阵有可见状态 | `accept-s6-errors.sh` 八场景（悬空/缺失附件/解析失败/索引不可用/只读/非法名/目标改名/路径逃逸）截图 `m1a-s6-err-*.png` |
-| 5 性能硬门槛全绿 | 冷启动 985ms（<1s）、30k 保存 p95 14.2ms、`.iris` 0.92×、内存 130MB；规模硬门槛 2 万篇/484MB 实测（索引 0.69×、查询微秒级）（[results.md](results.md) §1） |
+| 5 性能硬门槛全绿 | 冷启动 985ms（<1s）、30k 保存 p95 14.2ms、`.iris` 0.92×、内存 130MB；规模硬门槛 2 万篇/484MB 实测（索引 0.69×、查询微秒级）（[results.md](../results.md) §1） |
 | 6 验收矩阵每行有证据 | acceptance.md §1 证据列 44 行可追溯 |
 | 7 无临时钩子 | diff 审计 61 文件；测试钩子 debug-only；唯一 console 在 IRIS_PERF 测试内 |
 
@@ -124,4 +127,4 @@ S6 把 S0–S5 收成一个可日常使用的 M1a：真实文献块引用到自�
 
 ## 9. 已知问题与 M1b 输入
 
-见 [results.md](results.md) §6：错误文案重复前缀（M1b 修）、徽记跨文档复制形态（M1b 评估）等 6 项。
+见 [results.md](../results.md) §6：错误文案重复前缀（M1b 修）、徽记跨文档复制形态（M1b 评估）等 6 项。

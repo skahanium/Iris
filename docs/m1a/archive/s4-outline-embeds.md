@@ -1,9 +1,12 @@
 # S4 · 大纲、块引用与嵌入
 
+> **归档说明（v0.2.1）**：本文是 M1a 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
+
 > 所属：M1a · 依赖：S3 · 规模：M（2–3 天） · 状态：完成（2026-11-29）
 >
-> 契约依据：[spec §2.3 / §2.4 / §3.1 / §3.4](../spec.md)
-> 设计依据：[1 · 主壳](../design/mockups/1-shell.html)、[2 · 编辑器](../design/mockups/2-editor.html)
+> 契约依据：[spec §2.3 / §2.4 / §3.1 / §3.4](../../spec.md)
+> 设计依据：[1 · 主壳](../../design/mockups/1-shell.html)、[2 · 编辑器](../../design/mockups/2-editor.html)
 
 ## 1. 目标
 
