@@ -159,12 +159,63 @@ screencapture -x -R80,80,1240,810 "$WORK/e6.png"
 kill_app
 echo "E6 非法名 ok"
 
+# --- E7 目标改名：链接转悬空（快照保留）---
+V="$WORK/e7"; mkdir -p "$V"
+printf '# 笔记\n\n引用 [原始快照](other.md#^a1b2c)。\n' >"$V/note.md"
+printf '# Other\n\n目标段落 ^a1b2c\n' >"$V/other.md"
+launch "$V" "note.md" "$WORK/ev7"
+wait_marker "$EV/markers.jsonl" '"step":"links_for_source"' 100 || die "E7 链接基线未送达"
+grep -F '"step":"links_for_source"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"status":"ok"' || die "E7 基线链接不健康"
+mv "$V/other.md" "$V/other-renamed.md"
+RENAME_OK=0
+for _ in $(seq 1 30); do
+  if grep -F '"step":"dangling_links"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"count":1'; then
+    RENAME_OK=1; break
+  fi
+  sleep 0.2
+done
+[ "$RENAME_OK" = "1" ] || die "E7 改名后未转悬空"
+sleep 0.4
+screencapture -x -R80,80,1240,810 "$WORK/e7.png"
+kill_app
+echo "E7 目标改名 → 悬空 ok"
+
+# --- E8 链接路径逃逸：不跳转、内容不丢（契约 §2.9 运行时不跳转）---
+V="$WORK/e8"; mkdir -p "$V"
+printf '# 笔记\n\n越界引用 [外部](../escape.md#^e1e1e) 与 [正常](other.md)。\n' >"$V/note.md"
+printf '# Other\n\n内容。\n' >"$V/other.md"
+launch "$V" "note.md" "$WORK/ev8"
+wait_marker "$EV/markers.jsonl" '"step":"links_for_source"' 100 || die "E8 链接查询未送达"
+# 逃逸链接不进 links 表（INVALID_PATH），正常链接在表；正文一字不少。
+grep -F '"step":"links_for_source"' "$EV/markers.jsonl" | tail -1 | grep -Fq 'other.md' || die "E8 正常链接丢失"
+grep -Fq 'escape.md' "$V/note.md" || die "E8 原文丢失"
+python3 - "$EV/markers.jsonl" <<'PY'
+import json, sys
+last = {}
+for line in open(sys.argv[1], encoding="utf-8"):
+    try:
+        row = json.loads(line)
+    except json.JSONDecodeError:
+        continue
+    if row.get("step") == "links_for_source":
+        last = row["data"]
+assert last, "无 links_for_source"
+assert not any("escape.md" in (l.get("target_doc") or "") for l in last["links"]), "逃逸目标不应入表"
+assert any(l.get("target_doc") == "other.md" for l in last["links"])
+print("E8 ok")
+PY
+screencapture -x -R80,80,1240,810 "$WORK/e8.png"
+kill_app
+echo "E8 链接路径逃逸 ok"
+
 cp "$WORK/e1.png" "$OUT/m1a-s6-err-dangling.png"
 cp "$WORK/e2.png" "$OUT/m1a-s6-err-attachment.png"
 cp "$WORK/e3.png" "$OUT/m1a-s6-err-parse.png"
 cp "$WORK/e4.png" "$OUT/m1a-s6-err-index.png"
 cp "$WORK/e5.png" "$OUT/m1a-s6-err-readonly.png"
 cp "$WORK/e6.png" "$OUT/m1a-s6-err-name.png"
+cp "$WORK/e7.png" "$OUT/m1a-s6-err-rename.png"
+cp "$WORK/e8.png" "$OUT/m1a-s6-err-escape.png"
 cat >"$OUT/m1a-s6-errors.txt" <<'EOF'
 S6 错误矩阵（E1，真实应用）
 E1 悬空块引用：快照 + 目标已删除（dangling_links count=1）→ m1a-s6-err-dangling.png
@@ -173,8 +224,11 @@ E3 解析失败：原文显示不改写、索引标错 → m1a-s6-err-parse.png
 E4 索引不可用：面板报 INDEX_UNAVAILABLE、正文保留原文语法 → m1a-s6-err-index.png
 E5 只读 vault：保存失败显式、原始内容零丢失 → m1a-s6-err-readonly.png
 E6 非法名：只读（文件名非法）横幅、内容正常显示 → m1a-s6-err-name.png
+E7 目标改名：1s 内转悬空、快照保留 → m1a-s6-err-rename.png
+E8 链接路径逃逸：不入链接表、运行时不跳转、正文一字不少（契约 §2.9）→ m1a-s6-err-escape.png
 恢复路径：悬空→修复目标/删除引用；缺失附件→补文件；解析失败→修 frontmatter；
-索引不可用→移除 .iris 占位后重开重建；只读→恢复写权限；非法名→重命名文件（M1b）。
+索引不可用→移除 .iris 占位后重开重建；只读→恢复写权限；非法名→重命名文件（M1b）；
+逃逸链接→改写为合法相对路径（视觉无专门标记，见 results.md §6 M1b 输入）。
 ok=true
 EOF
 

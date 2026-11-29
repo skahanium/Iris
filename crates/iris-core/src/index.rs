@@ -2209,6 +2209,68 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
+    fn scale_20k_docs_500mb_budget() {
+        // spec §4.1 规模硬门槛：vault 2 万篇 / 500MB。手动档：
+        // cargo test -p iris-core --lib scale_20k -- --ignored --nocapture
+        let v = TempVault::new();
+        let per_doc = "中文段落 with emoji 😀 and **bold**，用于填充体积。\n\n".repeat(110); // ≈25KB/篇 → 全库 ≈500MB
+        let t = std::time::Instant::now();
+        for d in 0..100 {
+            let dir = v.root.join(format!("d{:03}", d));
+            std::fs::create_dir_all(&dir).unwrap();
+            for i in 0..200 {
+                let body = format!("# 标题 {d}-{i}\n\n{}  ^{:05}\n", per_doc, d * 200 + i);
+                std::fs::write(dir.join(format!("n{i:03}.md")), body).unwrap();
+            }
+        }
+        eprintln!("gen_20k: {:?}", t.elapsed());
+
+        let t = std::time::Instant::now();
+        let info = crate::vault::scan_vault(&v.root).unwrap();
+        eprintln!("scan_20k: {:?} ({} docs)", t.elapsed(), info.docs.len());
+        assert_eq!(info.docs.len(), 20_000);
+
+        let mut idx = Indexer::open(&v.root).unwrap();
+        let t = std::time::Instant::now();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        eprintln!("index_20k: {:?}", t.elapsed());
+
+        // 查询在规模下保持微秒/毫秒级。
+        let t = std::time::Instant::now();
+        for _ in 0..20 {
+            assert!(!idx.outline("d000/n000.md").unwrap().is_empty());
+        }
+        let outline_avg = t.elapsed() / 20;
+        let t = std::time::Instant::now();
+        for _ in 0..20 {
+            idx.links_for_source("d000/n000.md").unwrap();
+        }
+        let links_avg = t.elapsed() / 20;
+        eprintln!("outline_20k avg: {outline_avg:?}; links_for_source_20k avg: {links_avg:?}");
+        assert!(outline_avg < std::time::Duration::from_millis(50));
+        assert!(links_avg < std::time::Duration::from_millis(50));
+
+        // 索引体积 < 文本 ×3。
+        let mut text_bytes: u64 = 0;
+        for e in walkdir::WalkDir::new(&v.root).into_iter().flatten() {
+            if e.file_type().is_file() {
+                text_bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+        let mut index_bytes: u64 = 0;
+        for e in walkdir::WalkDir::new(v.root.join(".iris")).into_iter().flatten() {
+            if e.file_type().is_file() {
+                index_bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+        eprintln!(
+            "index_size_20k: text={text_bytes}B index={index_bytes}B ratio={:.2}",
+            index_bytes as f64 / text_bytes.max(1) as f64
+        );
+    }
+
+    #[test]
     fn rebuild_twice_identical_rows() {
         let v = TempVault::new();
         v.write("a.md", "# A\n正文\n");

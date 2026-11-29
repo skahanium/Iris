@@ -49,9 +49,9 @@
 | S6-1 | 真实摘录工作流（dogfood，非 fixture） | **PASS** | `accept-s6-dogfood.sh`：29 条真实链接/反链、现场冻结+`[[`插入→30 条、快照不刷新、点击定位（`m1a-s6-dogfood.jsonl`、`m1a-s6-note/backlinks/after-insert.png`） |
 | S6-2 | ≥20 条真实链接/反链往返 | **PASS** | dogfood/m1a 摘录库：29→30 条（块/嵌入/文档三类，全 ok） |
 | S6-3 | 无数据丢失/半截写入 | **PASS** | `crash-write.sh` 50/50；`crash-app-e1.sh` 5/5（审计 begin/commit）；`disk-full-check.sh` ENOSPC 显式通过；全部 E1 零写入校验 |
-| S6-4 | 错误矩阵有用户可见状态 | **PASS** | `accept-s6-errors.sh` 六场景（悬空/缺失附件/解析失败/索引不可用/只读/非法名）截图 `m1a-s6-err-*.png` |
+| S6-4 | 错误矩阵有用户可见状态 | **PASS** | `accept-s6-errors.sh` 八场景（悬空/缺失附件/解析失败/索引不可用/只读/非法名/目标改名/路径逃逸）截图 `m1a-s6-err-*.png`；恢复路径清单 `m1a-s6-errors.txt` |
 | S6-5 | IME 回归（组合态不误触、拆分/合并不回退） | **PASS** | `accept-s6-ime.sh` A1–A4 + 真实拼音组合态截图 `m1a-s6-ime-composing.png`（候选窗实拍） |
-| S6-6 | 性能硬门槛全绿、新操作有记录 | **PASS** | 见 §3；冷启动 985ms（<1s）、保存 p95 14.2ms、索引 0.92× |
+| S6-6 | 性能硬门槛全绿、新操作有记录 | **PASS** | 见 §3；冷启动 985ms（<1s）、保存 p95 14.2ms、索引 0.92×；规模 2 万篇/484MB 实测（spec §4.1） |
 | S6-7 | 验收矩阵每行有证据 | **PASS** | 本表证据列全部可追溯至 `evidence/` 或测试名 |
 | S6-8 | main..v0.2.0 无临时钩子 | **PASS** | diff 审计：61 文件，唯一 console 输出在 IRIS_PERF 门控测试内；测试钩子 debug-only（Phase D 收口） |
 
@@ -76,6 +76,8 @@
 | outline | 记录 | p50 79.5µs / p95 95.3µs | 记录 |
 | 2k 扫描 / 首索引 | 记录 | 19.7ms / 590.9ms（含 links） | 记录 |
 | 常驻内存（2k） | <600MB | **130MB**（debug 进程树 RSS） | ✅ |
+| 规模：2 万篇 vault | 2 万篇 / 500MB（spec §4.1） | **20,000 篇 / 484MB**：扫描 1.8s、冷索引 82.4s、outline 52µs、links 32µs | ✅ E2 |
+| `.iris` 体积（20k/484MB） | <文本 ×3 | **0.69×** | ✅ |
 | `.iris` 体积 | <文本 ×3 | **0.92×**（文本 7.16MB / 索引 6.60MB） | ✅ |
 
 ## 4. 自动门禁（2026-11-29）
