@@ -79,7 +79,7 @@
 实现：`idArbiter = EditorState.transactionFilter`。每次文档变化：
 
 1. 用 Lezer 解析 before/after 的文本块（段落、ATX/Setext 标题；排除脚注定义与表格/代码/HTML 内部）；
-2. 行级 diff（前缀/后缀 + 有上限的 LCS，平手时优先匹配靠前的旧行）建立旧块 → 新块的血缘；
+2. 行级 diff（前缀/后缀 + 有上限的 LCS；超限按区域内行号配对，平手时优先匹配靠前的旧行）建立旧块 → 新块的血缘；
 3. 旧块 ID 只在 token 仍存活时继承：拆分归第一段，合并保留最早的旧块 ID，粘贴带入的 ID 保留；
 4. 新块按文档顺序去重：原有块/有血缘的块先占位，粘贴副本删除后出现的那个；
 5. 把修正表达为**按行拆分的多个 change**（不是整段替换），与原始 `tr.changes` 合成一次提交；保留 `time / userEvent / addToHistory / remote / isolateHistory` 与 effects；
@@ -193,4 +193,4 @@
 | 源码模式 | `docs/m1a/evidence/m1a-s0-source.png`（E1，真实应用） |
 | marker | `docs/m1a/evidence/m1a-s0-r1.jsonl`（两次启动：编辑 + 重开） |
 | 磁盘校验 | `docs/m1a/evidence/m1a-s0-r1-disk.txt`（拆分/合并后的 od，重开后 #1/¶3 = d4e5f） |
-| 性能 | `docs/m1a/evidence/m1a-s0-r1-perf.txt`：30k 保存 p50 11.0ms / p95 14.4ms；GUI 击键 P95 18ms |
+| 性能 | `docs/m1a/evidence/m1a-s0-r1-perf.txt`：30k 保存 p50 10.1ms / p95 14.1ms；GUI 击键 P95 18ms |

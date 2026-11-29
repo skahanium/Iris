@@ -4,9 +4,10 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：设计阶段，文档体系 v0.8 已成型（2026-11-26）
+- 状态：M1a S0–S3 与 Phase A/B/C 修复完成（2026-11-29）；spec v0.16
 - 文档入口：[docs/README.md](docs/README.md)
 - M0 施工方案：[docs/m0/README.md](docs/m0/README.md)
+- M1a 分步方案：[docs/m1a/README.md](docs/m1a/README.md)
 - 协作须知：[AGENTS.md](AGENTS.md)
 
 ## 是什么

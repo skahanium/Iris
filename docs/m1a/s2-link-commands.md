@@ -41,7 +41,7 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 
 - 注册 `link.insert`、`block.copyLink`；参数：
   - `link.insert { sourceDoc, targetDoc, targetBlock?, text? }`；
-    `targetBlock` 可为 effective ID 或块地址 `#h/¶o`；地址走 `block.freeze`，首次引用写入 ID；
+    `targetBlock` 可为 effective ID、`^id`、`#^id` 或块地址 `#h/¶o`；地址走 `block.freeze`，首次引用写入 ID；
   - `block.copyLink { doc, blockId, sourceDoc? }` 返回标准链接字符串；`sourceDoc` 用于同文档/相对路径，缺省为 `doc`；
 - `block.freeze` UI 需要当前块地址：由 S0 的 block 查询或编辑器光标块提供；
 - 插入/复制只返回数据或意图，不直接写文件；写入仍由编辑器保存或 `block.freeze` 完成。
@@ -166,6 +166,7 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 - `linkCompletion`：`[[` 触发、代码区排除、IME compositionend 补触发；选中经 `link.insert` 落标准 Markdown；查询失败保留原文；
 - `blockIdExtension`：徽记 mousedown 复制；补全 active 时 Enter/Backspace 让路给 autocomplete；
 - 保存边界：编辑器缓冲保留未完成的 `[[查询`；保存前由 `sanitizeTransientWikilinks` 剥离（代码区除外）再进入 SaveCoordinator，因此前置正文仍会标脏/保存；代码区内的 `[[` 原样保存。
+- 悬空：`links_for_source` 的 dangling raw 经 facet 注入 `linkDisplay`，正文显示快照 + “目标已删除”；`links.changed` 后重查。
 
 ### 11.3 宿主
 
@@ -175,8 +176,8 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 
 ### 11.4 测试与证据
 
-- Rust：S2 完成时 160 lib；Phase A 后 166 lib（165 passed + 1 ignored）（新增 trailer/embed/旧目标事件回归），集成测试维持 9 app + 2/10/1/8；clippy `-D warnings` 通过；
-- 前端：S2 完成时 18 个文件 135 测试；Phase A 后 20 个文件 155 测试（新增 sanitizer、瞬态保存/导航回归）；
+- Rust：S2 完成时 160 lib；Phase B/C 后 167 passed + 2 ignored lib（新增 trailer/embed/旧目标/冲突冻结/freeze 语料），集成测试维持 9 app + 2/10/1/8；clippy `-D warnings` 通过；
+- 前端：S2 完成时 18 个文件 135 测试；Phase B/C 后 21 个文件 161 测试（新增 sanitizer、瞬态保存/导航、悬空正文、Enter 选区、IME 终态）；
 - E1：`scripts/accept-s2.sh` 在真实应用中以命令面板/`[[` 补全/真实鼠标点击徽记完成，磁盘与剪贴板校验见证据；Phase A 另以 `scripts/accept-phase-a.sh` 验证瞬态保存、math trailer 与 embed。
 
 ## 12. 已知边界
@@ -184,4 +185,5 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 - 普通模式目前只隐藏链接语法（路径/方括号），标题、强调、表格等标记仍可见；语法显隐与 trailer 徽记归 S6/M4 编辑器打磨。
 - 独占一段的块引用按 spec §2.4 视为隐式嵌入（索引 `kind=embed`）；这是链接语义，不是 wikilink。
 - `block_at` 对文末单个换行与块间空行回退前一块；文末连续多个空行时仍需把光标放进段落内。
+- 徽记复制按 S2 契约输出同文档 `[快照](#^id)`；跨文档粘贴需要目标上下文，后续“复制为…”菜单再提供。
 - 中文输入法可能把自动键入的 `[[` 转为全角并截获 Enter/Escape；这是输入法行为。手动使用请在英文输入源下键入，或走命令面板“插入链接”；E1 脚本用固定窗口 + CGEvent 点击以避开 IME。

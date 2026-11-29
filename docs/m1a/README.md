@@ -69,6 +69,7 @@ S0 未过，不进入 S1。S5 可以与 S3/S4 的设计准备并行，但必须�
 - S2：**完成**。`link.insert`/`block.copyLink`、`block.freeze` 光标块 UI、`[[` 文档/块补全、链接显示两态、徽记点击复制已落地；`[[` 瞬态经保存前内容过滤，磁盘无 wikilink。E1 见 [s2-link-commands.md](s2-link-commands.md) §7/§10，可复跑 `scripts/accept-s2.sh`。
 - S3：**完成**。右侧反链面板（分组/当前块朱砂线/悬空/空态/索引错误）、`⌘⇧B`、`links.changed` 120ms 防抖刷新、点击反链跨文档定位已落地；E1 21→22 条反链、122ms 刷新、目标编辑快照不变。证据见 [s3-backlinks.md](s3-backlinks.md) §7/§10，可复跑 `scripts/accept-m1a-s3.sh`。
 - Phase A 停线修复：**完成**。`[[` 瞬态改为保存前内容过滤（不再因光标位置丢字/落盘）；非文本 trailer 支持单换行且 math/HTML/脚注/表格统一识别；embed 判定剥离行尾 ID；`links.changed` 补旧目标。spec 升至 v0.15；E1 见 [m1a-phase-a.jsonl](evidence/m1a-phase-a.jsonl) 与 [m1a-phase-a-disk.txt](evidence/m1a-phase-a-disk.txt)，可复跑 `scripts/accept-phase-a.sh`。
+- Phase B/C 修复：**完成**。LCS 超限按索引配对保留 ID；正文悬空链接显示“目标已删除”；重复 ID 冻结重分配；Enter 选区/补全 pending 与 IME 终态收口；P2 项（`#^id`、角度转义、symlink 幽灵、debug-only 测试钩子、快照 token、2k 候选预算）落地。E1 见 [m1a-phase-bc.jsonl](evidence/m1a-phase-bc.jsonl)、[m1a-phase-bc-disk.txt](evidence/m1a-phase-bc-disk.txt)、[m1a-phase-bc-perf.txt](evidence/m1a-phase-bc-perf.txt)。
 - S4：下一步；依赖 S3 的右栏容器与反链面板。
 - S5–S6：未开始。
 - 非文本块 trailer ID 在普通模式仍以原文显示；trailer 徽记与语法显隐归 S6/M4 编辑器打磨。

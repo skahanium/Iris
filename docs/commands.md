@@ -75,7 +75,7 @@
 - `block.freeze` 已在 M1a 内核与命令层实现；块选择 UI 接线前由宿主面板过滤，避免无参执行。
 - `editor.toggleSource` 已在 S0 实现并出现在命令面板：内核返回 `{action:"toggleSource"}` 宿主意图，外壳切换装饰；切换不写盘、不触发保存。
 - `block_get` / `block_get_by_id` 是只读查询，不注册为命令（S0 §4.2）；索引不可用时返回 `INDEX_UNAVAILABLE`。
-- spec v0.14 §3.1 登记了 Enter/Backspace 的块分隔编辑规则；它是编辑器行为，不新增命令。S0 唯一新增的公共命令仍是 `editor.toggleSource`。
+- spec §3.1（v0.14 登记，v0.16 仍有效）登记了 Enter/Backspace 的块分隔编辑规则；它是编辑器行为，不新增命令。S0 唯一新增的公共命令仍是 `editor.toggleSource`。
 - S1 已实现 `links.changed`（载荷 `relPath`）与只读 `links_for_source` / `backlinks_for`；只读查询不注册为命令。schema v3 的 links 表只在索引层。
 - S2 已实现 `link.insert`、`block.copyLink` 与 `block.freeze` 宿主 UI；`[[` 补全经 `link.insert` 生成标准 Markdown。`link.insert` 的 `sourceDoc` 用于相对路径/同文档格式，`block.copyLink` 的 `sourceDoc` 缺省为 `doc`。
 - S2 新增只读查询 `block_at`（光标块）与 `link_candidates`（`[[` 候选），不注册为命令；`[[查询` 是编辑器瞬态，不进入保存协调器，磁盘不落 wikilink。

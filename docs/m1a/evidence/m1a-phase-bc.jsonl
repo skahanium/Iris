@@ -1,0 +1,21 @@
+{"data":{"backlink_doc":null,"block":null,"doc":"a.md","hook":true,"input":false,"perf":false,"vault":"/var/folders/wn/0ntjkzw51m53h21122960vt00000gn/T/tmp.BfNNjan2Ej/dangling-vault"},"elapsed_ms":398,"pid":16012,"step":"app_started"}
+{"data":{"errors":[],"ready":["index.progress","index.error","index.ready","docs.changed","links.changed","doc.changed"]},"elapsed_ms":402,"pid":16012,"step":"listeners_ready"}
+{"data":{"blocks":2,"docs":1},"elapsed_ms":411,"pid":16012,"step":"index_ready"}
+{"data":null,"elapsed_ms":412,"pid":16012,"step":"vault_opened"}
+{"data":null,"elapsed_ms":425,"pid":16012,"step":"editor_ready"}
+{"data":{"address":"#1/¶1","block_id":null,"kind":"heading","same_by_id":false},"elapsed_ms":429,"pid":16012,"step":"block_get"}
+{"data":{"count":1,"doc":"a.md","raws":["[历史快照](missing.md)"]},"elapsed_ms":432,"pid":16012,"step":"dangling_links"}
+{"data":{"candidates":[],"count":0,"doc":"a.md"},"elapsed_ms":436,"pid":16012,"step":"link_candidates"}
+{"data":{"doc":"a.md","links":[{"kind":"doc","raw":"[历史快照](missing.md)","snapshot":"历史快照","source_block":"#1/¶2","source_doc":"a.md","source_text":"见 [历史快照](missing.md)。","status":"dangling","target_block":null,"target_doc":"missing.md"}]},"elapsed_ms":437,"pid":16012,"step":"links_for_source"}
+{"data":{"backlink_doc":null,"block":null,"doc":"a.md","hook":true,"input":false,"perf":false,"vault":"/var/folders/wn/0ntjkzw51m53h21122960vt00000gn/T/tmp.BfNNjan2Ej/duplicate-vault"},"elapsed_ms":491,"pid":16038,"step":"app_started"}
+{"data":{"errors":[],"ready":["index.ready","index.progress","index.error","doc.changed","links.changed","docs.changed"]},"elapsed_ms":496,"pid":16038,"step":"listeners_ready"}
+{"data":{"blocks":4,"docs":2},"elapsed_ms":504,"pid":16038,"step":"index_ready"}
+{"data":null,"elapsed_ms":505,"pid":16038,"step":"vault_opened"}
+{"data":null,"elapsed_ms":517,"pid":16038,"step":"editor_ready"}
+{"data":{"address":"#1/¶1","block_id":null,"kind":"heading","same_by_id":false},"elapsed_ms":521,"pid":16038,"step":"block_get"}
+{"data":{"count":0,"doc":"a.md","raws":[]},"elapsed_ms":523,"pid":16038,"step":"dangling_links"}
+{"data":{"candidates":[{"block_id":null,"doc":"b.md","kind":"doc","snapshot":"b","title":"b"}],"count":1,"doc":"a.md"},"elapsed_ms":525,"pid":16038,"step":"link_candidates"}
+{"data":{"doc":"a.md","links":[]},"elapsed_ms":526,"pid":16038,"step":"links_for_source"}
+{"data":{"count":12,"has_doc":true,"selected":"a.md"},"elapsed_ms":2161,"pid":16038,"step":"palette_opened"}
+{"data":{"address":"#1/¶2","block_id":null,"doc":"a.md","offset":14},"elapsed_ms":5283,"pid":16038,"step":"cursor_block"}
+{"data":{"address":"#1/¶2","block_id":"r7w8u","doc":"a.md"},"elapsed_ms":5291,"pid":16038,"step":"block_freeze"}

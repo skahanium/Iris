@@ -137,10 +137,10 @@ CREATE INDEX idx_links_target ON links(target_doc, target_block);
 |---|---|
 | 1 | `indexes_five_link_kinds_and_queries_both_directions`；E1 启动 marker：5 条链接 / 4 条 b.md 反链 |
 | 2 | `resolver::absolute_and_escaping_paths_are_rejected`、`external_and_attachment_links_are_ignored_and_bad_link_isolated` |
-| 3 | `watcher::external_target_change_updates_links_within_one_second`（<1s）；E1 实测 241/246ms |
+| 3 | `watcher::external_target_change_updates_links_within_one_second`（<1s）；E1 实测 241/237ms |
 | 4 | `rebuild_links_are_stable_and_do_not_touch_files`；E1 删除 `.iris` 重建前后 a.md SHA256 一致 |
 | 5 | `external_and_attachment_links_are_ignored_and_bad_link_isolated` |
-| 6 | `m1a-s1-links-perf.txt`：2k 带链接首索引 664.5ms；查询 p95 ~12µs |
+| 6 | `m1a-s1-links-perf.txt`：2k 带链接首索引 555ms；查询 p95 ~12µs |
 
 **演示**：打开 `docs/m1a/evidence` fixture → 查看 links dump → 删除目标 → 悬空状态出现 → 重建索引后仍一致。
 
@@ -158,7 +158,7 @@ CREATE INDEX idx_links_target ON links(target_doc, target_block);
   - `doc.md#section` 记为文档链接（忽略标题锚点）；同文档 `#section` 不是笔记链接，忽略。
   - 外部 URL、图片/附件链接不进入 links 表。
   - links 行不保存链接在源块内的字符偏移；S3 跳转到来源块即可，精确到链接由 S2/S3 再解析。
-- **性能**：links 在单文件事务内写入；2k 带 2000 条链接首索引 664.5ms、查询 p95 ~12µs，均在预算内。
+- **性能**：links 在单文件事务内写入；2k 带 2000 条链接首索引 555ms、查询 p95 ~12µs，均在预算内。
 
 ## 9. 交付物
 
@@ -180,5 +180,5 @@ CREATE INDEX idx_links_target ON links(target_doc, target_block);
 | 语料 | `crates/iris-core/tests/links.rs` + `tests/fixtures/links/expected.json` golden（五类链接/反链）；parser/index/resolver 单测；`scripts/accept-s1.sh` 真实应用 fixture |
 | marker | `docs/m1a/evidence/m1a-s1-links.jsonl`（启动链接/反链、外部改目标、删除目标、重建） |
 | 磁盘校验 | `docs/m1a/evidence/m1a-s1-links-disk.txt`（SHA256、重建、悬空断言） |
-| 性能 | `docs/m1a/evidence/m1a-s1-links-perf.txt`：2k 带链接首索引 664.5ms；查询 p50/p95 |
+| 性能 | `docs/m1a/evidence/m1a-s1-links-perf.txt`：2k 带链接首索引 555ms；查询 p50/p95 |
 | 契约 | spec §2.4 快照/路径；schema v3 只改索引层 |
