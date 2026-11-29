@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
 
 const h = vi.hoisted(() => {
   type FakeStatus = {
@@ -65,22 +66,25 @@ const h = vi.hoisted(() => {
     dirty = false;
     status: FakeStatus = { kind: "saved", baselineHash: "h0" };
     latest = "";
+    savedText = "";
     disposed = false;
     private readonly opts: FakeCoordinatorOptions;
 
     constructor(text: string, _hash: string, opts: FakeCoordinatorOptions) {
       this.latest = text;
+      this.savedText = text;
       this.opts = opts;
       instances.push(this);
     }
 
     noteChange(text: string, _composing = false): void {
       this.latest = text;
-      this.dirty = true;
-      this.emit({ kind: "dirty", baselineHash: "h0" });
+      this.dirty = text !== this.savedText;
+      if (this.dirty) this.emit({ kind: "dirty", baselineHash: "h0" });
     }
 
     async requestSave(): Promise<void> {
+      this.savedText = this.latest;
       this.dirty = false;
       this.emit({ kind: "saved", baselineHash: "h1" });
     }
@@ -98,12 +102,13 @@ const h = vi.hoisted(() => {
     }
 
     setBaseline(hash: string): void {
-      this.dirty = true;
+      this.dirty = this.latest !== this.savedText;
       this.emit({ kind: "dirty", baselineHash: hash });
     }
 
     resolveConflict(text: string, hash: string): void {
       this.latest = text;
+      this.savedText = text;
       this.dirty = false;
       this.emit({ kind: "saved", baselineHash: hash });
     }
@@ -582,6 +587,41 @@ describe("App 导航守卫与关窗", () => {
     );
     expect(coordinator.isDirty()).toBe(false);
     await waitFor(() => expect(h.readDoc).toHaveBeenCalledTimes(2)); // 打开 + 冻结后重载
+  });
+
+  it("瞬态 [[ 不丢前置文本：可落盘缓冲保留并标脏", async () => {
+    const coordinator = await mountWithDoc();
+    const dom = document.querySelector(".cm-editor") as HTMLElement | null;
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    view!.dispatch({
+      changes: { from: 0, insert: "参考 [[术语" },
+      selection: { anchor: 7 },
+    });
+
+    await waitFor(() =>
+      expect(coordinator.getLatestText()).toBe("参考 术语hello"),
+    );
+    expect(coordinator.getLatestText()).not.toContain("[[");
+    expect(coordinator.isDirty()).toBe(true);
+  });
+
+  it("瞬态 [[ 下切换文档仍会冲刷前置正文", async () => {
+    const coordinator = await mountWithDoc();
+    const dom = document.querySelector(".cm-editor") as HTMLElement | null;
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    view!.dispatch({
+      changes: { from: 0, insert: "参考 [[术语" },
+      selection: { anchor: 7 },
+    });
+    await waitFor(() =>
+      expect(coordinator.getLatestText()).toBe("参考 术语hello"),
+    );
+    const save = vi.spyOn(coordinator, "requestSave");
+
+    fireEvent.click(screen.getByText("打开…"));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(coordinator.getLatestText()).toBe("参考 术语hello");
   });
 
   it("插入链接命令写 [[ 并打开补全，瞬态输入不进入保存缓冲", async () => {

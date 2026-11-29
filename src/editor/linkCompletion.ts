@@ -17,10 +17,51 @@ type SyntaxChainNode = { name: string; parent: SyntaxChainNode | null };
 
 const TRIGGER_RE = /\[\[([^[\]\n]*)$/;
 
-/** 光标前是否是尚未完成的 `[[查询`（补全触发中）。此状态不得进入保存路径。 */
-export function hasOpenLinkTrigger(text: string, pos: number): boolean {
-  if (pos < 2 || pos > text.length) return false;
-  return TRIGGER_RE.test(text.slice(Math.max(0, pos - 500), pos));
+/** 保存前的瞬态 wikilink 过滤：代码区外移除 `[[`；闭合的 `[[文字]]` 收敛为文字。
+ * 返回的是可落盘文本，不改变编辑器缓冲；禁止磁盘出现 wikilink。 */
+export function sanitizeTransientWikilinks(text: string): string {
+  if (!text.includes("[[")) return text;
+  const ranges: Array<[number, number]> = [];
+  const tree = markdownLanguage.parser.parse(text);
+  tree.iterate({
+    enter: (node) => {
+      if (
+        node.name === "FencedCode" ||
+        node.name === "CodeBlock" ||
+        node.name === "InlineCode"
+      ) {
+        ranges.push([node.from, node.to]);
+      }
+    },
+  });
+  const inCode = (pos: number) =>
+    ranges.some(([from, to]) => pos >= from && pos < to);
+
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const at = text.indexOf("[[", i);
+    if (at < 0) {
+      out += text.slice(i);
+      break;
+    }
+    if (inCode(at)) {
+      out += text.slice(i, at + 2);
+      i = at + 2;
+      continue;
+    }
+    out += text.slice(i, at);
+    const lineEnd = text.indexOf("\n", at);
+    const close = text.indexOf("]]", at + 2);
+    if (close >= 0 && (lineEnd < 0 || close < lineEnd)) {
+      out += text.slice(at + 2, close);
+      i = close + 2;
+    } else {
+      // 未闭合的查询只去掉触发符，保留查询文字，避免丢失用户已输入内容。
+      i = at + 2;
+    }
+  }
+  return out;
 }
 
 /** 光标是否位于代码块/行内代码中；补全与保存守卫共用同一判定。 */

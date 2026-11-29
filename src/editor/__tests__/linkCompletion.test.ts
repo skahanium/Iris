@@ -8,9 +8,9 @@ import { markdown } from "@codemirror/lang-markdown";
 import { waitFor } from "@testing-library/react";
 import { blockIdExtension } from "../blockIds";
 import {
-  hasOpenLinkTrigger,
   linkCompletion,
   posInsideCode,
+  sanitizeTransientWikilinks,
 } from "../linkCompletion";
 
 const h = vi.hoisted(() => ({
@@ -80,13 +80,24 @@ beforeEach(() => {
   h.executeCommand.mockReset();
 });
 
-describe("hasOpenLinkTrigger", () => {
-  it("识别未完成的 [[ 查询，不把已闭合或换行后的内容当触发", () => {
-    expect(hasOpenLinkTrigger("前文\n[[关键", 7)).toBe(true);
-    expect(hasOpenLinkTrigger("[[lit]]", 7)).toBe(false);
-    expect(hasOpenLinkTrigger("[[lit\n后文", 8)).toBe(false);
-    expect(hasOpenLinkTrigger("[[", 2)).toBe(true);
-    expect(hasOpenLinkTrigger("abc", 3)).toBe(false);
+describe("sanitizeTransientWikilinks", () => {
+  it("开放/闭合的 wikilink 都不落盘，但保留已有文字", () => {
+    expect(sanitizeTransientWikilinks("参考 [[术语")).toBe("参考 术语");
+    expect(sanitizeTransientWikilinks("参考 [[文献]] 后")).toBe("参考 文献 后");
+    expect(sanitizeTransientWikilinks("[[a]] 和 [[b")).toBe("a 和 b");
+  });
+
+  it("代码区内的 [[ 原样保留", () => {
+    const inline = "`[[code`";
+    const fence = "```\n[[code\n```\n";
+    expect(sanitizeTransientWikilinks(inline)).toBe(inline);
+    expect(sanitizeTransientWikilinks(fence)).toBe(fence);
+  });
+
+  it("没有 [[ 时原样返回，不触发解析", () => {
+    expect(sanitizeTransientWikilinks("普通 [单括号](x.md)")).toBe(
+      "普通 [单括号](x.md)",
+    );
   });
 });
 

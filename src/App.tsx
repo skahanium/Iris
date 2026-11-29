@@ -11,9 +11,8 @@ import {
 } from "./shell/BacklinksPanel";
 import { buildCommandContext } from "./shell/commandContext";
 import {
-  hasOpenLinkTrigger,
   openLinkCompletion,
-  posInsideCode,
+  sanitizeTransientWikilinks,
 } from "./editor/linkCompletion";
 import { FileTree } from "./shell/FileTree";
 import { ConflictDialog } from "./shell/ConflictDialog";
@@ -1104,30 +1103,17 @@ export default function App() {
       inputMarkedRef.current = true;
       void testMarker("input_accepted", { chars: text.length });
     }
-    // `[[查询` 是补全中的瞬态输入，不能进入保存协调器（禁止落盘 wikilink）。
-    const view = editorViewRef.current;
-    const pos = view?.state.selection.main.head ?? text.length;
-    // 代码区里的 `[[` 是普通文本，照常保存；只有补全触发中的 `[[` 是瞬态。
-    if (
-      hasOpenLinkTrigger(text, pos) &&
-      !(view && posInsideCode(view.state, pos))
-    ) {
-      return;
-    }
-    coordinatorRef.current?.noteChange(text, composing);
+    // 编辑器缓冲保留 `[[查询`，但保存管线只看可落盘文本：瞬态 wikilink
+    // 在序列化前剥离，前置/后续正文照常入队，避免切档或关窗丢字。
+    coordinatorRef.current?.noteChange(
+      sanitizeTransientWikilinks(text),
+      composing,
+    );
   }, []);
 
   const handleEditorBlur = useCallback(() => {
     if (navLockRef.current !== "idle") return;
-    const view = editorViewRef.current;
-    const text = view?.state.doc.toString() ?? "";
-    const pos = view?.state.selection.main.head ?? text.length;
-    if (
-      hasOpenLinkTrigger(text, pos) &&
-      !(view && posInsideCode(view.state, pos))
-    ) {
-      return;
-    }
+    // 失焦一律冲刷；`[[查询` 已在 noteChange 时从可落盘文本剥离。
     void coordinatorRef.current?.requestSave();
   }, []);
 

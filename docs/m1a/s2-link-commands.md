@@ -105,7 +105,7 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 **DoD（全部通过，2026-11-28）**：
 
 1. 文档链接/块引用落盘为标准 Markdown；E1 磁盘 `note.md` 为 `[lit](lit.md)` 与 `[关键段落](lit.md#^l1t1t)`；
-2. `[[` 不落盘 wikilink：瞬态输入不进入 SaveCoordinator，E1 全程磁盘无 `[[`；
+2. `[[` 不落盘 wikilink：瞬态输入先经内容过滤再进入 SaveCoordinator；前置正文照常标脏/保存，E1 磁盘无 `[[`；
 3. 首次引用块地址经 `block.freeze` 写入全库唯一 ID；E1 将 `未冻结段落` 冻结为 `^a7u98`（每次运行随机），`block.freeze` marker 与磁盘一致；
 4. `block.copyLink` 与徽记点击均复制标准块引用；E1 点击徽记后剪贴板为 `[未冻结段落](#^a7u98)`；
 5. 链接插入只产生当前编辑事务；跨文件写入仅 `block.freeze`；保存失败保留原文；
@@ -127,7 +127,7 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 - **补全与 IME 冲突**：组合态一律忽略快捷键；沿用 M0 的 IME 守卫。
 - **链接写入越界**：只允许当前编辑事务；跨块只走 freeze。
 - **路径转义**：链接目标必须经路径校验；失败不写盘。
-- **`[[` 落盘**：补全中的 `[[查询` 不进入 SaveCoordinator；保存器只接收完整标准 Markdown，E1 校验磁盘无 wikilink。
+- **`[[` 落盘**：补全中的 `[[查询` 在序列化前剥离；保存器只接收可落盘文本，前置正文不丢失，E1 校验磁盘无 wikilink。
 - **命令假入口**：未接 UI 的命令不注册；已注册命令必须有宿主处理。
 
 ## 9. 交付物
@@ -165,7 +165,7 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 - `linkDisplayExtension`：Lezer `Link` 节点；普通模式隐藏 `[` 与 `](path)`，文字保留 `.cm-link-text`；源码模式无装饰；隐藏区进入 atomicRanges；
 - `linkCompletion`：`[[` 触发、代码区排除、IME compositionend 补触发；选中经 `link.insert` 落标准 Markdown；查询失败保留原文；
 - `blockIdExtension`：徽记 mousedown 复制；补全 active 时 Enter/Backspace 让路给 autocomplete；
-- 保存边界：光标前未完成的 `[[查询` 视为瞬态，不进入 SaveCoordinator；代码区内的 `[[` 仍按普通文本保存。
+- 保存边界：编辑器缓冲保留未完成的 `[[查询`；保存前由 `sanitizeTransientWikilinks` 剥离（代码区除外）再进入 SaveCoordinator，因此前置正文仍会标脏/保存；代码区内的 `[[` 原样保存。
 
 ### 11.3 宿主
 
@@ -175,13 +175,13 @@ S2 结束时，用户可以在编辑器里插入标准链接/块引用、用 `[[
 
 ### 11.4 测试与证据
 
-- Rust：`cargo test --workspace` 160 lib + 9 app + 2/10/1/8 集成，全部通过；clippy `-D warnings` 通过；
-- 前端：18 个文件 135 测试通过，含 Enter 接受补全、徽记 mousedown、链接两态、代码区守卫、瞬态不落盘；
-- E1：`scripts/accept-s2.sh` 在真实应用中以命令面板/`[[` 补全/真实鼠标点击徽记完成，磁盘与剪贴板校验见证据。
+- Rust：S2 完成时 160 lib；Phase A 后 165 lib（新增 trailer/embed/旧目标事件回归），集成测试维持 9 app + 2/10/1/8；clippy `-D warnings` 通过；
+- 前端：S2 完成时 18 个文件 135 测试；Phase A 后 20 个文件 155 测试（新增 sanitizer、瞬态保存/导航回归）；
+- E1：`scripts/accept-s2.sh` 在真实应用中以命令面板/`[[` 补全/真实鼠标点击徽记完成，磁盘与剪贴板校验见证据；Phase A 另以 `scripts/accept-phase-a.sh` 验证瞬态保存、math trailer 与 embed。
 
 ## 12. 已知边界
 
-- 普通模式语法标记目前始终隐身，不随光标进入链接而回显；属后续编辑器打磨，不影响 S2 契约。
+- 普通模式目前只隐藏链接语法（路径/方括号），标题、强调、表格等标记仍可见；语法显隐与 trailer 徽记归 S6/M4 编辑器打磨。
 - 独占一段的块引用按 spec §2.4 视为隐式嵌入（索引 `kind=embed`）；这是链接语义，不是 wikilink。
 - `block_at` 对文末单个换行与块间空行回退前一块；文末连续多个空行时仍需把光标放进段落内。
 - 中文输入法可能把自动键入的 `[[` 转为全角并截获 Enter/Escape；这是输入法行为。手动使用请在英文输入源下键入，或走命令面板“插入链接”；E1 脚本用固定窗口 + CGEvent 点击以避开 IME。

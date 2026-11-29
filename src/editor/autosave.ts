@@ -28,6 +28,7 @@ function formatTime(d = new Date()): string {
 
 export class SaveCoordinator {
   private baselineHash: string;
+  private savedText: string;
   private latest: string;
   private dirty = false;
   private wantSave = false;
@@ -39,6 +40,7 @@ export class SaveCoordinator {
 
   constructor(initialText: string, baselineHash: string, opts: SaveCoordinatorOptions) {
     this.latest = initialText;
+    this.savedText = initialText;
     this.baselineHash = baselineHash;
     this.opts = opts;
     this.status = { kind: "saved", baselineHash };
@@ -56,8 +58,15 @@ export class SaveCoordinator {
   noteChange(text: string, composing = false): void {
     if (this.disposed) return;
     this.latest = text;
-    this.dirty = true;
+    // 瞬态剥离后可能回到磁盘基线（如只输入了 `[[`）：此时不应把文档标脏。
+    this.dirty = text !== this.savedText;
     if (this.status.kind !== "conflict") {
+      if (!this.dirty) {
+        this.clearTimer();
+        this.wantSave = false;
+        this.setStatus({ kind: "saved", baselineHash: this.baselineHash });
+        return;
+      }
       this.setStatus({ kind: "dirty" });
     }
     if (composing) {
@@ -105,6 +114,7 @@ export class SaveCoordinator {
   /** 冲突解决（重新载入/覆盖）后：以新基线复位。 */
   resolveConflict(newText: string, newBaselineHash: string): void {
     this.latest = newText;
+    this.savedText = newText;
     this.baselineHash = newBaselineHash;
     this.dirty = false;
     this.wantSave = false;
@@ -132,10 +142,15 @@ export class SaveCoordinator {
     try {
       const result = await this.opts.save(text, this.baselineHash);
       this.baselineHash = result.hash;
+      this.savedText = text;
       if (text === this.latest) {
         this.dirty = false;
+        this.setStatus({ kind: "saved", baselineHash: result.hash, savedAt: formatTime() });
+      } else {
+        // 保存期间又有输入：磁盘落后于缓冲，状态必须保持 dirty。
+        this.dirty = true;
+        this.setStatus({ kind: "dirty", baselineHash: result.hash });
       }
-      this.setStatus({ kind: "saved", baselineHash: result.hash, savedAt: formatTime() });
     } catch (e: unknown) {
       this.dirty = true;
       if (isConflict(e)) {

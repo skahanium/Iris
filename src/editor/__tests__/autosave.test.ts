@@ -126,6 +126,18 @@ describe("SaveCoordinator", () => {
     c.dispose();
   });
 
+  it("回到已保存文本清除 dirty，不再空写", async () => {
+    const { save } = makeApi();
+    const c = new SaveCoordinator("a", "h0", { save });
+    c.noteChange("b");
+    expect(c.isDirty()).toBe(true);
+    c.noteChange("a");
+    expect(c.isDirty()).toBe(false);
+    await c.requestSave();
+    expect(save).not.toHaveBeenCalled();
+    c.dispose();
+  });
+
   it("干净文档 requestSave 不产生空写", async () => {
     const { save } = makeApi();
     const c = new SaveCoordinator("", "h0", { save });
