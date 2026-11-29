@@ -8,13 +8,17 @@ describe("linkCardDom 悬停卡", () => {
       snapshot: "关键段落",
       targetDoc: "lit.md",
       targetBlock: "l1t1t",
+      sourceDoc: "note.md",
+      sourceBlock: "#1/¶2",
+      sourceTitle: "笔记",
       status: "ok",
     });
     expect(dom.className).toBe("cm-link-card");
     expect(dom.textContent).toContain("文献");
     expect(dom.textContent).toContain("lit.md ^l1t1t");
     expect(dom.textContent).toContain("关键段落");
-    expect(dom.textContent).toContain("见《文献》 ^l1t1t");
+    expect(dom.textContent).toContain("见《笔记》 #1/¶2");
+    expect(dom.textContent).not.toContain("见《文献》");
     expect(dom.querySelector(".cm-link-card-dangling")).toBeNull();
   });
 
@@ -24,16 +28,22 @@ describe("linkCardDom 悬停卡", () => {
       snapshot: "笔记",
       targetDoc: "note.md",
       targetBlock: null,
+      sourceDoc: "lit.md",
+      sourceBlock: "#1/¶1",
+      sourceTitle: "文献",
       status: "ok",
     });
     expect(docOnly.textContent).toContain("note.md");
-    expect(docOnly.textContent).toContain("见《笔记》");
+    expect(docOnly.textContent).toContain("见《文献》 #1/¶1");
 
     const dangling = linkCardDom({
       title: "文献",
       snapshot: "历史快照",
       targetDoc: "lit.md",
       targetBlock: "gone",
+      sourceDoc: "note.md",
+      sourceBlock: "#1/¶2",
+      sourceTitle: "笔记",
       status: "dangling",
     });
     expect(dangling.querySelector(".cm-link-card-dangling")?.textContent).toContain(

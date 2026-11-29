@@ -35,6 +35,14 @@ export const missingAssets = Facet.define<
   combine: (values) => values[values.length - 1] ?? new Map(),
 });
 
+/** 非法/逃逸 Markdown 链接（S6 E8）：raw → 原目标；显示占位，运行时不跳转。 */
+export const invalidLinks = Facet.define<
+  ReadonlyMap<string, string>,
+  ReadonlyMap<string, string>
+>({
+  combine: (values) => values[values.length - 1] ?? new Map(),
+});
+
 /** 索引不可用时保留原文（S4 §4.4）：停用一切链接/嵌入装饰，不隐藏内容。 */
 export const preserveRaw = Facet.define<boolean, boolean>({
   combine: (values) => values.some(Boolean),
@@ -52,6 +60,22 @@ class AssetPlaceholder extends WidgetType {
     span.className = "cm-asset-missing";
     span.title = "缺失附件（不跳转）";
     span.textContent = `〔缺失附件 · ${this.path}〕`;
+    return span;
+  }
+}
+
+class InvalidLinkPlaceholder extends WidgetType {
+  constructor(readonly path: string) {
+    super();
+  }
+  eq(other: InvalidLinkPlaceholder): boolean {
+    return other.path === this.path;
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = "cm-invalid-link";
+    span.title = "非法链接路径，不跳转";
+    span.textContent = `〔非法链接 · ${this.path}〕`;
     return span;
   }
 }
@@ -146,6 +170,7 @@ function build(state: EditorState): LinkDisplay {
   const dangling = state.facet(danglingLinks);
   const views = state.facet(linkViews);
   const missingMap = state.facet(missingAssets);
+  const invalidMap = state.facet(invalidLinks);
   const ranges: Array<{ from: number; to: number; deco: Decoration }> = [];
   const hiddenRanges: Array<{ from: number; to: number }> = [];
 
@@ -154,6 +179,18 @@ function build(state: EditorState): LinkDisplay {
       if (node.name !== "Link" && node.name !== "Image") return;
       const raw = text.slice(node.from, node.to);
       const missing = missingMap.get(raw);
+      const invalid = invalidMap.get(raw);
+
+      // 非法/逃逸链接：可见占位，保留原文于文档字节（S6 E8）。
+      if (invalid !== undefined) {
+        ranges.push({
+          from: node.from,
+          to: node.to,
+          deco: Decoration.replace({ widget: new InvalidLinkPlaceholder(invalid) }),
+        });
+        hiddenRanges.push({ from: node.from, to: node.to });
+        return false;
+      }
 
       // 缺失附件：整节点替换为占位框（S4 §4.4）；跳过子节点避免装饰重叠。
       if (missing !== undefined) {
@@ -258,7 +295,8 @@ const linkDisplayField = StateField.define<LinkDisplay>({
     tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw) ||
     tr.startState.facet(danglingLinks) !== tr.state.facet(danglingLinks) ||
     tr.startState.facet(linkViews) !== tr.state.facet(linkViews) ||
-    tr.startState.facet(missingAssets) !== tr.state.facet(missingAssets)
+    tr.startState.facet(missingAssets) !== tr.state.facet(missingAssets) ||
+    tr.startState.facet(invalidLinks) !== tr.state.facet(invalidLinks)
       ? build(tr.state)
       : value,
 });

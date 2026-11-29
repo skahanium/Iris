@@ -14,7 +14,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
-OUT="$ROOT/docs/m1a/evidence"
+OUT="$ROOT/docs/m1a/evidence/v0.2.1"
 mkdir -p "$OUT"
 
 osa() { osascript "$@" >/dev/null 2>&1 || true; }
@@ -133,6 +133,27 @@ frontmost
 wait_marker "$EV/markers.jsonl" '"step":"editor_ready"' 200 || die "editor_ready 超时"
 wait_marker "$EV/markers.jsonl" '"step":"embed_views"' 120 || die "embed_views 未送达"
 wait_marker "$EV/markers.jsonl" '"step":"outline_probe"' 100 || die "outline_probe 未送达"
+wait_marker "$EV/markers.jsonl" '"step":"links_for_source"' 100 || die "links_for_source 未送达"
+
+# 悬停卡来源字段的底层数据：来源必须是 note.md 的块地址，不是目标自身。
+python3 - "$EV/markers.jsonl" <<'PY'
+import json, sys
+rows = []
+for line in open(sys.argv[1], encoding="utf-8"):
+    try:
+        row = json.loads(line)
+    except json.JSONDecodeError:
+        continue
+    if row.get("step") == "links_for_source":
+        rows.append(row["data"])
+assert rows, "无 links_for_source"
+d = rows[-1]
+target = next((l for l in d["links"]
+               if l.get("target_doc") == "lit.md" and l.get("target_block") == "l1t1t"), None)
+assert target, d
+assert target["source_doc"] == "note.md", target
+assert target["source_block"].startswith("#"), target
+PY
 
 # 启动探针：大纲查询与文档标题树一致。
 python3 - "$EV/markers.jsonl" <<'PY'

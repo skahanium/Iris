@@ -11,9 +11,9 @@ use serde::Serialize;
 use crate::error::CoreError;
 use crate::event::{EventSink, KernelEvent, SelfWriteLog, null_sink};
 use crate::index::{BlockRecord, IndexStatus, Indexer, LinkCandidate, LinkRecord, OutlineItem};
-use crate::resolver::AssetRef;
 use crate::model::Actor;
 use crate::parser::{Block, BlockKind, is_valid_block_id, parse_doc};
+use crate::resolver::AssetRef;
 use crate::vault::{DocMeta, VaultInfo, VaultSession};
 use crate::watcher::WatcherHandle;
 use crate::write::WriteResult;
@@ -452,6 +452,23 @@ impl Session {
         Ok(out)
     }
 
+    /// 只读：非法/逃逸的 Markdown 链接（S6 E8）。不读索引，返回 raw + 原目标。
+    pub fn invalid_links(&self, rel_path: &str) -> Result<Vec<AssetRef>, CoreError> {
+        let vault = self.vault()?;
+        let doc = vault.read_doc(rel_path)?;
+        let parsed = parse_doc(&doc.text);
+        let mut out = Vec::new();
+        for link in parsed.links {
+            if crate::resolver::resolve_target(rel_path, &link.target, link.embed).is_err() {
+                out.push(AssetRef {
+                    raw: link.raw,
+                    path: link.target,
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// 只读：文件清单（S5 §4.1）。folder 缺省列全库（含子目录）；附件只列不算索引。
     pub fn file_list(&self, folder: Option<&str>) -> Result<crate::vault::FileList, CoreError> {
         crate::vault::list_files(self.vault()?.root(), folder)
@@ -845,6 +862,27 @@ mod tests {
     }
 
     #[test]
+    fn invalid_links_reports_escape_and_absolute_targets() {
+        let root = temp_vault();
+        fs::write(
+            root.join("a.md"),
+            "[逃逸](../out.md) 与 [绝对](/tmp/x.md) 与 [反斜杠](a\\b.md) 与 [正常](b.md) 与 [外链](https://e.com/x.md)。\n",
+        )
+        .unwrap();
+        fs::write(root.join("b.md"), "# B\n").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let invalid = session.invalid_links("a.md").unwrap();
+        let raws: Vec<&str> = invalid.iter().map(|a| a.raw.as_str()).collect();
+        assert!(raws.contains(&"[逃逸](../out.md)"), "{raws:?}");
+        assert!(raws.contains(&"[绝对](/tmp/x.md)"), "{raws:?}");
+        assert!(raws.contains(&"[反斜杠](a\\b.md)"), "{raws:?}");
+        assert!(!raws.contains(&"[正常](b.md)"), "合法链接不报");
+        assert!(!raws.iter().any(|r| r.contains("https")), "URL 不报");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn missing_assets_reports_absent_attachments_and_illegal_paths() {
         let root = temp_vault();
         fs::create_dir_all(root.join("assets")).unwrap();
@@ -859,15 +897,15 @@ mod tests {
 
         let missing = session.missing_assets("a.md").unwrap();
         let raws: Vec<&str> = missing.iter().map(|a| a.raw.as_str()).collect();
-        assert!(
-            raws.contains(&"![缺图](assets/missing.png)"),
-            "{raws:?}"
-        );
+        assert!(raws.contains(&"![缺图](assets/missing.png)"), "{raws:?}");
         assert!(raws.contains(&"[附件](files/x.pdf)"), "{raws:?}");
         assert!(raws.contains(&"[逃逸](../out.png)"), "非法路径也占位提示");
         assert!(!raws.iter().any(|r| r.contains("fig.png")), "存在附件不报");
         assert!(!raws.iter().any(|r| r.contains("https")), "URL 不报");
-        assert!(!raws.iter().any(|r| r.contains("b.md")), "md 目标走悬空，不进附件");
+        assert!(
+            !raws.iter().any(|r| r.contains("b.md")),
+            "md 目标走悬空，不进附件"
+        );
         let escape = missing.iter().find(|a| a.raw.contains("逃逸")).unwrap();
         assert_eq!(escape.path, "../out.png");
         assert_eq!(
@@ -880,7 +918,11 @@ mod tests {
     #[test]
     fn outline_reads_index_and_strips_heading_markers() {
         let root = temp_vault();
-        fs::write(root.join("a.md"), "# 一 ^a0a0a\n\n正文\n\n## 二\n\n无题段落\n").unwrap();
+        fs::write(
+            root.join("a.md"),
+            "# 一 ^a0a0a\n\n正文\n\n## 二\n\n无题段落\n",
+        )
+        .unwrap();
         fs::write(root.join("b.md"), "只有正文\n").unwrap();
         let mut session = Session::new();
         session.open_vault(root.to_str().unwrap()).unwrap();
@@ -894,10 +936,7 @@ mod tests {
         assert_eq!(items[1].text, "二");
         assert_eq!(items[1].address, "#2/¶1");
         assert!(session.outline("b.md").unwrap().is_empty(), "无标题返回空");
-        assert_eq!(
-            session.outline("nope.md").unwrap_err().code(),
-            "NOT_FOUND"
-        );
+        assert_eq!(session.outline("nope.md").unwrap_err().code(), "NOT_FOUND");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -1038,4 +1077,3 @@ mod tests {
         assert!(log.consume_if_match("a.md", "h"));
     }
 }
-

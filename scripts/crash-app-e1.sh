@@ -8,6 +8,8 @@ APP="$ROOT/target/debug/iris-app"
 ROUNDS="${ROUNDS:-10}"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
+OUT="$ROOT/docs/m1a/evidence/v0.2.1"
+mkdir -p "$OUT"
 # 测试隔离：同名进程（例如手工验收实例）会让 System Events 把按键发给错误窗口。
 pkill -9 -x iris-app 2>/dev/null || true
 mkdir -p "$VAULT"
@@ -125,3 +127,18 @@ done
 echo
 echo "E1 应用级崩溃 $ROUNDS 轮通过：自动打开、编辑、⌘S、再编辑、kill -9、审计/索引校验"
 echo "证据目录：$WORK"
+
+mkdir -p "$OUT"
+: >"$OUT/m1a-crash-markers.jsonl"
+for f in "$WORK"/evidence-*/markers.jsonl; do cat "$f" >>"$OUT/m1a-crash-markers.jsonl"; done
+: >"$OUT/m1a-crash-audit.jsonl"
+for f in "$WORK"/audit-*/audit.jsonl*; do cat "$f" >>"$OUT/m1a-crash-audit.jsonl"; done
+cat >"$OUT/m1a-crash.txt" <<EOF
+E1 应用级崩溃（debug 构建，真实文件 + kill -9）
+rounds=$ROUNDS
+markers=$(wc -l <"$OUT/m1a-crash-markers.jsonl" | tr -d ' ')
+audit_records=$(wc -l <"$OUT/m1a-crash-audit.jsonl" | tr -d ' ')
+每轮：文件只允许完整旧内容或完整新内容；UTF-8 可解码；审计含 begin/commit 且 hash 属于 seed/new；vault 内无审计文件；索引校验通过。
+ok=true
+EOF
+echo "归档：$OUT/m1a-crash-markers.jsonl / m1a-crash-audit.jsonl / m1a-crash.txt"

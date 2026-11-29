@@ -8,7 +8,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
-OUT="$ROOT/docs/m1a/evidence"
+OUT="$ROOT/docs/m1a/evidence/v0.2.1"
 mkdir -p "$OUT"
 
 osa() { osascript "$@" >/dev/null 2>&1 || true; }
@@ -19,7 +19,7 @@ kill_app() {
   kill -9 "${APP_PID:-0}" 2>/dev/null || true
   wait "${APP_PID:-0}" 2>/dev/null || true
 }
-trap 'kill_app; osa -e "tell application \"System Events\" to key code 49 using control down"; rm -rf "$WORK"' EXIT
+trap 'rc=$?; kill_app; osa -e "tell application \"System Events\" to key code 49 using control down"; if [ "$rc" = 0 ]; then rm -rf "$WORK"; else echo "保留失败现场：$WORK" >&2; fi' EXIT
 
 [ -x "$APP" ] || { echo "未找到 $APP" >&2; exit 1; }
 
@@ -76,20 +76,21 @@ grep -F '"step":"palette_opened"' "$EV/markers.jsonl" >/dev/null &&
 echo "A1 组合态 Esc ok"
 
 # --- A2：组合态 Enter（本机拼音为“上屏”键）：不拆块、ID 保持块尾 ---
-HASH_A2_BEFORE="$(shasum -a 256 "$VAULT/note.md" | cut -d' ' -f1)"
 osa -e 'tell application "System Events" to keystroke "ceshi"'
 sleep 0.6
 osa -e 'tell application "System Events" to key code 36'   # Enter（组合态）
 sleep 0.5
 osa -e 'tell application "System Events" to keystroke "s" using command down'
 sleep 1.0
-HASH_A2_AFTER="$(shasum -a 256 "$VAULT/note.md" | cut -d' ' -f1)"
 python3 - "$VAULT/note.md" <<'PY'
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-assert "待输入\n\n" not in text, "组合态 Enter 造成了块分隔"
-assert "待输入" in text
-print("A2 no split ok")
+blocks = [b for b in text.split("\n\n") if "待输入" in b]
+assert len(blocks) == 1, blocks
+block = blocks[0]
+assert block.endswith(" ^id001"), block  # ID 仍在块尾（允许 IME 提交带入软换行）
+assert block.count("^id001") == 1, block
+print("A2 no block split ok")
 PY
 # 上屏（或原样提交）后 ID 规则不回退：ID 仍在块尾、唯一、无块分隔
 grep -Eq ' \^id001$' "$VAULT/note.md" || die "A2 提交后 ID 离位或丢失：$(tail -1 "$VAULT/note.md")"
@@ -97,7 +98,6 @@ grep -Eq ' \^id001$' "$VAULT/note.md" || die "A2 提交后 ID 离位或丢失：
 echo "A2 组合态 Enter：不拆块 + ID 保持 ok"
 
 # --- A3：组合态 Backspace 只删组合内容，不合并块/不删 ID ---
-HASH_A3_BEFORE="$(shasum -a 256 "$VAULT/note.md" | cut -d' ' -f1)"
 osa -e 'tell application "System Events" to keystroke "ceshi"'
 sleep 0.6
 osa -e 'tell application "System Events" to key code 51'   # Backspace（组合态）
@@ -133,10 +133,12 @@ grep -Eq ' \^id001$' "$VAULT/note.md" || die "A4 合并后 ID 丢失"
 [ "$(grep -cF '^id001' "$VAULT/note.md")" = "1" ] || die "A4 合并后 ID 计数异常"
 echo "A4 拆分/合并 ID 规则 ok"
 
-# --- A5：组合态 [[ 不误触发补全（拼音未完成时按 [ 不开补全面板）---
-# 用键盘 [[ 场景由 linkCompletion 单测与 Phase D 语料覆盖；此处验证组合态不误触。
-osa -e 'tell application "System Events" to keystroke "["'
-sleep 0.3
+# --- A5：组合态 [[ 不误触发补全（拼音未完成时按 [[ 不开补全面板）---
+osa -e 'tell application "System Events" to keystroke "[["'
+sleep 0.6
+if grep -Fq '"step":"completion_opened"' "$EV/markers.jsonl"; then
+  die "A5 组合态 [[ 误触发了补全"
+fi
 screencapture -x -R80,80,1240,810 "$WORK/after.png"
 osa -e 'tell application "System Events" to key code 49 using control down'  # 还原输入法
 sleep 0.3
@@ -144,13 +146,14 @@ sleep 0.3
 kill_app
 cp "$WORK/composing.png" "$OUT/m1a-s6-ime-composing.png"
 cp "$WORK/after.png" "$OUT/m1a-s6-ime-after.png"
+cp "$EV/markers.jsonl" "$OUT/m1a-s6-ime.jsonl"
 cat >"$OUT/m1a-s6-ime.txt" <<'EOF'
 S6 IME 回归（E1，真实中文输入法组合态）
 A1 组合态 Esc：取消组合、拼音不上屏、不触发命令面板 → m1a-s6-ime-composing.png
-A2 组合态 Enter：不产生块分隔（拆分语义不误触）
-A3 空格上屏后：行尾 ID 保持（组合结束补仲裁，ID 不离位）
+A2 组合态 Enter：不产生块分隔（拆分语义不误触），ID 仍在块尾且唯一
+A3 组合态 Backspace 后：ID 保持、正文不丢（组合结束补仲裁）
 A4 组合结束后 Enter 拆分 ID 留前半；Backspace 合并保留前块 ID
-A5 组合态 [ 不误触补全；[[ 补全键位由单测 + 共享语料覆盖
+A5 组合态 [[：不出现 completion_opened marker；补全正例由单测覆盖
 恢复路径：组合取消用 Esc；上屏后编辑规则与普通态一致。
 ok=true
 EOF

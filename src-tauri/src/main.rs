@@ -50,6 +50,7 @@ fn main() {
             ipc::block_at,
             ipc::outline,
             ipc::missing_assets,
+            ipc::invalid_links,
             ipc::file_list,
             ipc::link_candidates,
             ipc::links_for_source,

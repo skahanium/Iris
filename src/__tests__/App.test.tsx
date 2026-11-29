@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
+import { linkViews } from "../editor/linkViews";
 
 const h = vi.hoisted(() => {
   type FakeStatus = {
@@ -32,6 +33,7 @@ const h = vi.hoisted(() => {
   const blockGetById = vi.fn();
   const outline = vi.fn();
   const missingAssets = vi.fn();
+  const invalidLinks = vi.fn();
   const fileList = vi.fn();
   const linkCandidates = vi.fn();
   const linksForSource = vi.fn();
@@ -167,6 +169,7 @@ const h = vi.hoisted(() => {
     blockGetById,
     outline,
     missingAssets,
+    invalidLinks,
     fileList,
     linkCandidates,
     linksForSource,
@@ -213,6 +216,7 @@ vi.mock("../ipc/commands", () => ({
   blockGetById: h.blockGetById,
   outline: h.outline,
   missingAssets: h.missingAssets,
+  invalidLinks: h.invalidLinks,
   fileList: h.fileList,
   linkCandidates: h.linkCandidates,
   linksForSource: h.linksForSource,
@@ -375,6 +379,8 @@ beforeEach(() => {
   h.outline.mockResolvedValue([]);
   h.missingAssets.mockReset();
   h.missingAssets.mockResolvedValue([]);
+  h.invalidLinks.mockReset();
+  h.invalidLinks.mockResolvedValue([]);
   h.fileList.mockReset();
   h.fileList.mockResolvedValue({
     entries: [
@@ -625,6 +631,25 @@ describe("App 导航守卫与关窗", () => {
     await waitFor(() => expect(h.readDoc).toHaveBeenCalledTimes(2)); // 打开 + 冻结后重载
   });
 
+  it("invalid_links 驱动正文非法链接占位", async () => {
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "见 [逃逸](../out.md) 后。",
+    });
+    h.invalidLinks.mockResolvedValue([
+      { raw: "[逃逸](../out.md)", path: "../out.md" },
+    ]);
+    await mountWithDoc();
+    await waitFor(() => {
+      expect(document.querySelector(".cm-invalid-link")?.textContent).toBe(
+        "〔非法链接 · ../out.md〕",
+      );
+    });
+    expect(document.querySelector(".cm-content")?.textContent).not.toContain(
+      "逃逸",
+    );
+  });
+
   it("links_for_source 的悬空状态驱动正文目标已删除标记", async () => {
     h.readDoc.mockResolvedValue({
       ...docContent,
@@ -652,6 +677,14 @@ describe("App 导航守卫与关窗", () => {
     expect(document.querySelector(".cm-content")?.textContent).toContain(
       "历史快照",
     );
+    const dom = document.querySelector(".cm-editor") as HTMLElement | null;
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    const info = view
+      ?.state.facet(linkViews)
+      .get("[历史快照](missing.md)");
+    expect(info?.sourceDoc).toBe("a.md");
+    expect(info?.sourceBlock).toBe("#0/¶1");
+    expect(info?.sourceTitle).toBe("a");
   });
 
   it("瞬态 [[ 不丢前置文本：可落盘缓冲保留并标脏", async () => {

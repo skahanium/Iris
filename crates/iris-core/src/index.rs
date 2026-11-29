@@ -1944,11 +1944,18 @@ mod tests {
             items.iter().map(|i| i.level).collect::<Vec<_>>(),
             vec![1, 2, 3, 1]
         );
-        assert_eq!(items[0].block_id.as_deref(), Some("a0a0a"), "effective ID 进大纲");
+        assert_eq!(
+            items[0].block_id.as_deref(),
+            Some("a0a0a"),
+            "effective ID 进大纲"
+        );
         assert_eq!(items[3].block_id.as_deref(), Some("h3h3h"));
         assert_eq!(items[0].address, "#1/¶1");
         assert_eq!(items[1].address, "#2/¶1");
-        assert_eq!(items[3].address, "#4/¶1", "Setext 标题的 heading_index 递增");
+        assert_eq!(
+            items[3].address, "#4/¶1",
+            "Setext 标题的 heading_index 递增"
+        );
         // 显示文本不含 ATX 前缀、Setext 下划线与行尾 ID
         for item in &items {
             assert!(!item.text.contains('#'), "{:?}", item.text);
@@ -1964,10 +1971,7 @@ mod tests {
         for i in 0..60 {
             src.push_str(&format!("## 章节 {i}\n\n"));
             for j in 0..10 {
-                src.push_str(&format!(
-                    "段落 {i}-{j}，{}。\n\n",
-                    "填充".repeat(30)
-                ));
+                src.push_str(&format!("段落 {i}-{j}，{}。\n\n", "填充".repeat(30)));
             }
         }
         assert!(src.encode_utf16().count() > 30_000);
@@ -2259,7 +2263,10 @@ mod tests {
             }
         }
         let mut index_bytes: u64 = 0;
-        for e in walkdir::WalkDir::new(v.root.join(".iris")).into_iter().flatten() {
+        for e in walkdir::WalkDir::new(v.root.join(".iris"))
+            .into_iter()
+            .flatten()
+        {
             if e.file_type().is_file() {
                 index_bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
             }
