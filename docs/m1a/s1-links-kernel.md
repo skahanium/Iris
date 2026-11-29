@@ -89,7 +89,7 @@ CREATE INDEX idx_links_target ON links(target_doc, target_block);
 - 目标文档/块变化、链接源变化、目录移动/need_rescan 后发出；
 - 事件只作失效信号，订阅者回查 links/反链，不携带完整数据。
 
-实现：`KernelEvent::LinksChanged { rel_path }`；`index_file`/`remove_file` 返回需失效的文档集合（来源、受影响目标、被删文档），Session 自写与 watcher 外部事件分别发出；目录移动/need_rescan 的全量对账与显式 `index.rebuild` 发出空 `relPath` 的全局失效，订阅者回查。
+实现：`KernelEvent::LinksChanged { rel_path }`；`index_file`/`remove_file` 返回需失效的文档集合（来源、受影响目标、被删文档），Session 自写与 watcher 外部事件分别发出；目录移动/need_rescan 的全量对账与显式 `index.rebuild` 发出空 `relPath` 的全局失效，订阅者回查。Phase A 补齐 `index_file` 在删除旧 links 前收集 `target_doc`，来源删除链接时旧目标也会收到失效事件。
 
 ## 5. 接口与数据
 

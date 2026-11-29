@@ -619,6 +619,20 @@ impl Indexer {
                 |r| r.get(0),
             )
             .unwrap_or(0);
+        // 旧目标也必须在删除前收集：否则 A→T 删除后 T 收不到失效事件。
+        let old_targets: HashSet<String> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT DISTINCT target_doc FROM links
+                     WHERE source_doc = ?1 AND target_doc IS NOT NULL",
+                )
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            let rows = stmt
+                .query_map(params![rel_path], |r| r.get::<_, String>(0))
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            rows.collect::<Result<HashSet<_>, _>>()
+                .map_err(|e| CoreError::Internal(e.to_string()))?
+        };
         tx.execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
@@ -675,6 +689,7 @@ impl Indexer {
         let mut links_changed: HashSet<String> = resolve_link_ids(&tx, affected_link_ids)?
             .into_iter()
             .collect();
+        links_changed.extend(old_targets);
         if old_link_count > 0 || new_link_count > 0 {
             links_changed.insert(rel_path.to_string());
         }
@@ -1494,6 +1509,33 @@ mod tests {
         assert!(outcome.skipped.is_some());
         assert!(!idx.contains("link.md"));
         assert_eq!(idx.doc_list().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn links_changed_includes_removed_old_targets() {
+        let v = TempVault::new();
+        v.write("a.md", "[B](b.md) [C](c.md)\n");
+        v.write("b.md", "# B\n");
+        v.write("c.md", "# C\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+
+        // 删除指向 c.md 的链接：c.md 必须收到失效事件。
+        v.write("a.md", "[B](b.md)\n");
+        let outcome = idx.index_file(&v.root.to_string_lossy(), "a.md").unwrap();
+        assert!(outcome.links_changed.contains(&"a.md".to_string()));
+        assert!(outcome.links_changed.contains(&"b.md".to_string()));
+        assert!(
+            outcome.links_changed.contains(&"c.md".to_string()),
+            "被移除链接的旧目标漏报: {:?}",
+            outcome.links_changed
+        );
+
+        // 再删除 b.md 链接：b.md 仍必须收到失效事件。
+        v.write("a.md", "没有链接\n");
+        let outcome = idx.index_file(&v.root.to_string_lossy(), "a.md").unwrap();
+        assert!(outcome.links_changed.contains(&"b.md".to_string()));
+        assert!(outcome.links_changed.contains(&"a.md".to_string()));
     }
 
     #[test]
