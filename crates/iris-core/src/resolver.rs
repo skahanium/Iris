@@ -36,6 +36,43 @@ pub struct ResolvedLink {
     pub kind: LinkKind,
 }
 
+/// 附件引用（S4 §4.4）：`raw` 为源文中的原始切片，`path` 为显示用路径
+/// （非法/逃逸时保留原文形态）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AssetRef {
+    pub raw: String,
+    pub path: String,
+}
+
+/// 解析附件目标（S4）：非 URL 的图片/附件链接目标。
+/// - 外部 URL / 协议 / 空锚点 → `Ok(None)`（不占位）；
+/// - 逃逸/绝对路径/反斜杠 → `Err(INVALID_PATH)`（非法，运行时不跳转，调用方占位提示）；
+/// - 其余返回 vault 相对 NFC 路径，存在性由调用方判定。
+pub fn resolve_asset_target(source_doc: &str, target: &str) -> Result<Option<String>, CoreError> {
+    let target = target.trim();
+    if target.is_empty() {
+        return Ok(None);
+    }
+    let target = target
+        .strip_prefix('<')
+        .and_then(|t| t.strip_suffix('>'))
+        .unwrap_or(target);
+    if looks_like_windows_drive(target) {
+        return Err(CoreError::InvalidPath);
+    }
+    if target.starts_with("//") || has_uri_scheme(target) {
+        return Ok(None);
+    }
+    let path = target.split_once('#').map(|(p, _)| p).unwrap_or(target);
+    if path.is_empty() {
+        return Ok(None);
+    }
+    if path.starts_with('/') || path.starts_with('\\') {
+        return Err(CoreError::InvalidPath);
+    }
+    resolve_relative_path(source_doc, path).map(Some)
+}
+
 /// 解析一条链接目标。
 ///
 /// - 外部 URL / 非 `.md` 附件 / 同文档非块引用 → `Ok(None)`（不是笔记链接）；
@@ -336,6 +373,39 @@ pub fn snapshot_prefix(text: &str, max_scalars: usize) -> String {
     out
 }
 
+/// 大纲显示文本（S4 §4.1）：去行尾 ID、Setext 下划线与 ATX `#` 前缀；
+/// 不截断、不折叠行内空白（标题通常单行）。
+pub fn heading_display_text(text: &str) -> String {
+    let lines: Vec<&str> = text.trim_end_matches([' ', '\t', '\r', '\n']).lines().collect();
+    let mut body: Vec<&str> = lines;
+    if body.len() >= 2 && is_setext_underline(body[body.len() - 1]) {
+        body.pop();
+    }
+    if let Some(last) = body.last_mut() {
+        let t = last.trim_end_matches([' ', '\t']);
+        *last = match t.rfind([' ', '\t']) {
+            Some(pos) => match t[pos + 1..].strip_prefix('^') {
+                Some(id) if is_valid_block_id(id) => &t[..pos],
+                _ => t,
+            },
+            None => match t.strip_prefix('^') {
+                Some(id) if is_valid_block_id(id) => "",
+                _ => t,
+            },
+        };
+    }
+    let joined = body
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    strip_atx_heading(joined.trim())
+        .unwrap_or(joined.trim())
+        .trim()
+        .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{LinkKind, LinkStatus, resolve_target, snapshot_prefix};
@@ -523,5 +593,15 @@ mod tests {
             serde_json::to_string(&LinkStatus::Dangling).unwrap(),
             "\"dangling\""
         );
+    }
+
+    #[test]
+    fn heading_display_text_strips_markers_id_and_underline() {
+        use super::heading_display_text;
+        assert_eq!(heading_display_text("## 1.1 结果\n"), "1.1 结果");
+        assert_eq!(heading_display_text("###  ^a1b2c\n"), "");
+        assert_eq!(heading_display_text("## 标题 ^a1b2c\n"), "标题");
+        assert_eq!(heading_display_text("标题 ^h3h3h\n=====\n"), "标题");
+        assert_eq!(heading_display_text("多行标题\n第二行\n------\n"), "多行标题 第二行");
     }
 }

@@ -71,6 +71,8 @@ struct RawLink {
     text: String,
     raw: String,
     start_byte: usize,
+    /// 图片节点（`![alt](x.png)`）：不进 links 表，供附件缺失判定（S4）。
+    is_image: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +83,9 @@ pub struct ParsedDoc {
     pub frontmatter_error: Option<String>,
     pub blocks: Vec<Block>,
     pub links: Vec<BlockLink>,
+    /// 图片/附件目标（`(raw, target)`，S4 §4.4）：Image 节点与非 `.md` 链接；
+    /// URL 与存在性由调用方裁决。
+    pub assets: Vec<(String, String)>,
 }
 
 /// 解析整篇文档（source 为磁盘文本，含 frontmatter；已去 BOM/归一行为 LF）。
@@ -109,13 +114,25 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
     ctx.walk_children(root);
     attach_block_ids(source, &mut blocks);
     let raw_links = collect_links(root, source, &line_starts, body_offset);
-    let links = attach_links(&blocks, raw_links);
+    let mut doc_links = Vec::new();
+    let mut assets = Vec::new();
+    for raw in raw_links {
+        let path = raw.target.split('#').next().unwrap_or("").to_string();
+        if raw.is_image || !crate::path::is_md(&path) {
+            assets.push((raw.raw.clone(), raw.target.clone()));
+        }
+        if !raw.is_image {
+            doc_links.push(raw);
+        }
+    }
+    let links = attach_links(&blocks, doc_links);
 
     ParsedDoc {
         body_offset,
         frontmatter_error,
         blocks,
         links,
+        assets,
     }
 }
 
@@ -141,7 +158,12 @@ fn collect_links_into<'n>(
 ) {
     for child in node.children() {
         let value = child.data.borrow().value.clone();
-        if let NodeValue::Link(link) = value {
+        let link_ref = match &value {
+            NodeValue::Link(link) => Some((link, false)),
+            NodeValue::Image(link) => Some((link, true)),
+            _ => None,
+        };
+        if let Some((link, is_image)) = link_ref {
             let pos = child.data.borrow().sourcepos;
             let start = to_byte_at(
                 source,
@@ -163,6 +185,7 @@ fn collect_links_into<'n>(
                 text: child.collect_text().trim().to_string(),
                 raw: source[start..end].to_string(),
                 start_byte: start,
+                is_image,
             });
         }
         collect_links_into(child, source, line_starts, body_offset, out);

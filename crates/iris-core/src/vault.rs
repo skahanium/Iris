@@ -271,6 +271,142 @@ fn rel_display(root: &Path, path: &Path) -> String {
         .to_string()
 }
 
+/// 文件清单条目（S5 §4.1）：md 与常见附件；附件不进 documents/blocks。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind {
+    Md,
+    Attachment,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct FileEntry {
+    pub rel_path: String,
+    pub kind: FileKind,
+    /// JSON 传输为 number
+    #[ts(type = "number")]
+    pub size: u64,
+}
+
+/// 只读文件清单（S5）：独立于 documents 表；附件只列不算索引。
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct FileList {
+    pub entries: Vec<FileEntry>,
+    pub warnings: Vec<ScanWarning>,
+}
+
+/// 常见附件扩展名白名单（spec §2.2「图片、PDF 等」，S5 §2）。
+pub fn is_attachment(rel_path: &str) -> bool {
+    let ext = rel_path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "pdf"
+    )
+}
+
+/// 扫描规则与 `scan_vault` 同口径：跳过 dot 目录/node_modules、不跟随符号链接；
+/// 非 UTF-8/非法名记警告但不中断列表。
+pub fn list_files(root: &Path, folder: Option<&str>) -> Result<FileList, CoreError> {
+    std::fs::read_dir(root).map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+        std::io::ErrorKind::NotFound => CoreError::VaultNotFound,
+        _ => CoreError::Io(e),
+    })?;
+    if let Some(folder) = folder {
+        // "" = 根层；其余按既有路径规范校验（含 `..`/绝对路径拒绝）。
+        if !folder.is_empty() {
+            crate::path::validate_rel_path(folder).map_err(|_| CoreError::InvalidPath)?;
+        }
+    }
+    let mut entries: Vec<FileEntry> = Vec::new();
+    let mut warnings: Vec<ScanWarning> = Vec::new();
+
+    let walker = WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() == 0
+                || !(e.file_type().is_dir()
+                    && is_skipped_dir_name(&e.file_name().to_string_lossy()))
+        });
+
+    for entry in walker {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(err) => {
+                warnings.push(ScanWarning {
+                    kind: ScanWarningKind::Unreadable,
+                    path: err
+                        .path()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                    message: format!("无法访问：{err}"),
+                });
+                continue;
+            }
+        };
+        if entry.file_type().is_symlink() {
+            continue;
+        }
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let rel = entry.path().strip_prefix(root).unwrap_or(entry.path());
+        let rel_str = match rel_path_string(rel) {
+            Some(s) => s,
+            None => {
+                warnings.push(ScanWarning {
+                    kind: ScanWarningKind::NonUtf8Path,
+                    path: rel.display().to_string(),
+                    message: "路径不是合法 UTF-8，已跳过".to_string(),
+                });
+                continue;
+            }
+        };
+        let kind = if is_md(&rel_str) {
+            FileKind::Md
+        } else if is_attachment(&rel_str) {
+            FileKind::Attachment
+        } else {
+            continue;
+        };
+        if validate_rel_path(&rel_str).is_err() {
+            warnings.push(ScanWarning {
+                kind: ScanWarningKind::InvalidName,
+                path: rel_str.clone(),
+                message: "文件名含非法字符或 Windows 保留名，Iris 不会改名".to_string(),
+            });
+        }
+        if let Some(folder) = folder {
+            let parent = rel_str.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+            if parent != folder {
+                continue;
+            }
+        }
+        let size = match entry.metadata() {
+            Ok(m) => m.len(),
+            Err(e) => {
+                warnings.push(ScanWarning {
+                    kind: ScanWarningKind::Unreadable,
+                    path: rel_str,
+                    message: format!("无法读取元数据：{e}"),
+                });
+                continue;
+            }
+        };
+        entries.push(FileEntry {
+            rel_path: rel_str,
+            kind,
+            size,
+        });
+    }
+
+    entries.sort_by(|a, b| {
+        normalize_nfc(&a.rel_path).cmp(&normalize_nfc(&b.rel_path))
+    });
+    Ok(FileList { entries, warnings })
+}
+
 /// 同目录冲突检测（纯函数）：NFC 归一后同名 → duplicate_nfc；
 /// 仅大小写不同 → case_conflict。
 pub fn detect_conflicts(docs: &[DocMeta]) -> Vec<ScanWarning> {
@@ -612,6 +748,103 @@ mod tests {
         );
     }
 
+    #[test]
+    fn file_list_includes_md_and_attachments_skips_hidden() {
+        let v = TempVault::new();
+        v.write("a.md", b"a");
+        v.write("assets/fig.png", b"png");
+        v.write("assets/paper.pdf", b"pdf");
+        v.write("assets/anim.webp", b"webp");
+        v.write("notes.txt", b"txt");
+        v.write(".hidden/x.md", b"x");
+        v.write("node_modules/y.md", b"y");
+        let list = list_files(Path::new(&v.path()), None).unwrap();
+        let paths: Vec<&str> = list.entries.iter().map(|e| e.rel_path.as_str()).collect();
+        assert!(paths.contains(&"a.md"), "{paths:?}");
+        assert!(paths.contains(&"assets/fig.png"), "{paths:?}");
+        assert!(paths.contains(&"assets/paper.pdf"), "{paths:?}");
+        assert!(paths.contains(&"assets/anim.webp"), "{paths:?}");
+        assert!(!paths.iter().any(|p| p.ends_with(".txt")), "非白名单不列");
+        assert!(!paths.iter().any(|p| p.contains("hidden")), "dot 目录跳过");
+        assert!(!paths.iter().any(|p| p.contains("node_modules")));
+        let png = list.entries.iter().find(|e| e.rel_path == "assets/fig.png").unwrap();
+        assert_eq!(png.kind, FileKind::Attachment);
+        assert_eq!(png.size, 3);
+        // folder 过滤：只列该目录直接文件
+        let assets = list_files(Path::new(&v.path()), Some("assets")).unwrap();
+        assert_eq!(assets.entries.len(), 3);
+        assert!(assets.entries.iter().all(|e| e.rel_path.starts_with("assets/")));
+        let root_level = list_files(Path::new(&v.path()), Some("")).unwrap();
+        assert_eq!(
+            root_level.entries.iter().map(|e| e.rel_path.as_str()).collect::<Vec<_>>(),
+            vec!["a.md"]
+        );
+    }
+
+    #[test]
+    fn attachments_do_not_enter_documents_or_blocks() {
+        let v = TempVault::new();
+        v.write("a.md", "# A\n\n正文\n".as_bytes());
+        v.write("assets/fig.png", b"png");
+        let info = scan_vault(Path::new(&v.path())).unwrap();
+        assert_eq!(info.docs.len(), 1, "附件不进 documents");
+        let list = list_files(Path::new(&v.path()), None).unwrap();
+        assert_eq!(list.entries.len(), 2);
+        let mut idx = crate::index::Indexer::open(Path::new(&v.path())).unwrap();
+        let outcome = idx.rebuild(Path::new(&v.path()), &mut |_, _| {}).unwrap();
+        assert_eq!(outcome.docs, 1);
+        assert_eq!(idx.doc_list().unwrap().len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_list_skips_symlinks_and_never_escalates() {
+        let v = TempVault::new();
+        v.write("a.md", b"a");
+        v.write("real.png", b"png");
+        std::os::unix::fs::symlink(v.root.join("real.png"), v.root.join("alias.png")).unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", v.root.join("evil.png")).unwrap();
+        let list = list_files(Path::new(&v.path()), None).unwrap();
+        let paths: Vec<&str> = list.entries.iter().map(|e| e.rel_path.as_str()).collect();
+        assert!(paths.contains(&"real.png"));
+        assert!(!paths.contains(&"alias.png"), "symlink 不列出");
+        assert!(!paths.contains(&"evil.png"), "vault 外 symlink 不列出/不越界");
+    }
+
+    #[test]
+    fn file_list_warns_on_illegal_names_but_continues() {
+        let v = TempVault::new();
+        v.write("ok.md", b"ok");
+        v.write("bad:name.png", b"png");
+        let list = list_files(Path::new(&v.path()), None).unwrap();
+        let paths: Vec<&str> = list.entries.iter().map(|e| e.rel_path.as_str()).collect();
+        assert!(paths.contains(&"ok.md"));
+        assert!(paths.contains(&"bad:name.png"), "非法名仍列出");
+        assert!(list
+            .warnings
+            .iter()
+            .any(|w| w.kind == ScanWarningKind::InvalidName && w.path == "bad:name.png"));
+        assert_eq!(
+            list_files(Path::new(&v.path()), Some("../x")).unwrap_err().code(),
+            "INVALID_PATH"
+        );
+    }
+
+    #[test]
+    fn file_list_reflects_directory_rename() {
+        let v = TempVault::new();
+        v.write("old/a.md", b"a");
+        v.write("old/fig.png", b"png");
+        let before = list_files(Path::new(&v.path()), None).unwrap();
+        assert_eq!(before.entries.len(), 2);
+        fs::rename(v.root.join("old"), v.root.join("new")).unwrap();
+        let after = list_files(Path::new(&v.path()), None).unwrap();
+        let paths: Vec<&str> = after.entries.iter().map(|e| e.rel_path.as_str()).collect();
+        assert!(paths.contains(&"new/a.md"), "{paths:?}");
+        assert!(paths.contains(&"new/fig.png"), "{paths:?}");
+        assert!(!paths.iter().any(|p| p.starts_with("old/")));
+    }
+
     #[cfg(unix)]
     #[test]
     fn unreadable_dir_warned_not_fatal() {
@@ -750,6 +983,9 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/ipc/bindings");
         std::fs::create_dir_all(&dir).unwrap();
         DocMeta::export_all_to(&dir).unwrap();
+        FileEntry::export_all_to(&dir).unwrap();
+        FileKind::export_all_to(&dir).unwrap();
+        FileList::export_all_to(&dir).unwrap();
         ScanWarningKind::export_all_to(&dir).unwrap();
         ScanWarning::export_all_to(&dir).unwrap();
         VaultInfo::export_all_to(&dir).unwrap();

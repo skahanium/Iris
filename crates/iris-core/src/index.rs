@@ -59,6 +59,17 @@ pub struct BlockRecord {
     pub text: String,
 }
 
+/// 大纲条目（S4 §4.1）。`text` 已去掉 ATX 前缀/Setext 下划线/行尾 ID；
+/// `start_utf16` 是标题块起点，供编辑器定位。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct OutlineItem {
+    pub level: u8,
+    pub text: String,
+    pub block_id: Option<String>,
+    pub address: String,
+    pub start_utf16: usize,
+}
+
 /// 只读链接查询结果（S1 §5）。`source_block` 是来源块地址，
 /// `source_text` 供 S3 反链面板做上下文摘录。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -903,6 +914,46 @@ impl Indexer {
             .optional()
             .map_err(|e| CoreError::Internal(e.to_string()))?
             .ok_or(CoreError::NotFound)
+    }
+
+    /// 文档大纲（S4 §4.1）：按文档顺序返回标题层级/文本/地址/起点。
+    /// 与块同源，不做第二份解析；无标题返回空列表。
+    pub fn outline(&self, rel_path: &str) -> Result<Vec<OutlineItem>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT b.level, b.text, b.block_id, b.heading_index, b.ordinal,
+                        b.start_utf16
+                 FROM blocks b JOIN documents d ON d.id = b.doc_id
+                 WHERE d.path = ?1 AND b.kind = 'heading'
+                 ORDER BY b.heading_index, b.ordinal",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![rel_path], |r| {
+                Ok((
+                    r.get::<_, Option<i64>>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, i64>(5)?,
+                ))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (level, text, block_id, heading_index, ordinal, start_utf16) =
+                row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            out.push(OutlineItem {
+                level: level.unwrap_or(1).clamp(1, 6) as u8,
+                text: crate::resolver::heading_display_text(&text),
+                block_id,
+                address: format_address(heading_index, ordinal),
+                start_utf16: start_utf16.max(0) as usize,
+            });
+        }
+        Ok(out)
     }
 
     /// 冻结 ID 分配前的全库候选检查：候选也算占用，避免新 ID 与手写冲突。
@@ -1878,6 +1929,64 @@ mod tests {
     }
 
     #[test]
+    fn outline_lists_headings_with_levels_and_addresses() {
+        let v = TempVault::new();
+        v.write(
+            "a.md",
+            "# 一 ^a0a0a\n\n正文\n\n## 1.1\n\n### 1.1.1\n\n标题 ^h3h3h\n=====\n\n尾段\n",
+        );
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let items = idx.outline("a.md").unwrap();
+        let texts: Vec<&str> = items.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, vec!["一", "1.1", "1.1.1", "标题"]);
+        assert_eq!(
+            items.iter().map(|i| i.level).collect::<Vec<_>>(),
+            vec![1, 2, 3, 1]
+        );
+        assert_eq!(items[0].block_id.as_deref(), Some("a0a0a"), "effective ID 进大纲");
+        assert_eq!(items[3].block_id.as_deref(), Some("h3h3h"));
+        assert_eq!(items[0].address, "#1/¶1");
+        assert_eq!(items[1].address, "#2/¶1");
+        assert_eq!(items[3].address, "#4/¶1", "Setext 标题的 heading_index 递增");
+        // 显示文本不含 ATX 前缀、Setext 下划线与行尾 ID
+        for item in &items {
+            assert!(!item.text.contains('#'), "{:?}", item.text);
+            assert!(!item.text.contains('^'), "{:?}", item.text);
+        }
+        assert!(idx.outline("nope.md").unwrap().is_empty());
+    }
+
+    #[test]
+    fn outline_offsets_are_exact_in_30k_doc() {
+        let v = TempVault::new();
+        let mut src = String::new();
+        for i in 0..60 {
+            src.push_str(&format!("## 章节 {i}\n\n"));
+            for j in 0..10 {
+                src.push_str(&format!(
+                    "段落 {i}-{j}，{}。\n\n",
+                    "填充".repeat(30)
+                ));
+            }
+        }
+        assert!(src.encode_utf16().count() > 30_000);
+        v.write("big.md", &src);
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let items = idx.outline("big.md").unwrap();
+        assert_eq!(items.len(), 60);
+        let utf16_of = |byte_pos: usize| src[..byte_pos].encode_utf16().count();
+        for (i, item) in items.iter().enumerate() {
+            let needle = format!("## 章节 {i}");
+            let byte_pos = src.find(&needle).expect("标题在源文中");
+            assert_eq!(item.start_utf16, utf16_of(byte_pos), "第 {i} 个标题偏移");
+            assert_eq!(item.text, format!("章节 {i}"));
+            assert_eq!(item.level, 2);
+        }
+    }
+
+    #[test]
     fn link_candidates_match_docs_and_effective_blocks() {
         let v = TempVault::new();
         v.write(
@@ -2060,10 +2169,43 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         IndexStatus::export_all_to(&dir).unwrap();
         BlockRecord::export_all_to(&dir).unwrap();
+        OutlineItem::export_all_to(&dir).unwrap();
+        crate::resolver::AssetRef::export_all_to(&dir).unwrap();
         LinkRecord::export_all_to(&dir).unwrap();
         LinkCandidate::export_all_to(&dir).unwrap();
         crate::resolver::LinkKind::export_all_to(&dir).unwrap();
         crate::resolver::LinkStatus::export_all_to(&dir).unwrap();
+    }
+
+    #[test]
+    #[ignore]
+    fn outline_30k_perf_budget() {
+        let v = TempVault::new();
+        let mut src = String::new();
+        for i in 0..60 {
+            src.push_str(&format!("## 章节 {i}\n\n"));
+            for _ in 0..10 {
+                src.push_str(&format!("段落，{}。\n\n", "填充".repeat(30)));
+            }
+        }
+        assert!(src.encode_utf16().count() > 30_000);
+        v.write("big.md", &src);
+        let mut idx = Indexer::open(&v.root).unwrap();
+        let started = std::time::Instant::now();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        eprintln!("30k rebuild: {:?}", started.elapsed());
+
+        let started = std::time::Instant::now();
+        for _ in 0..20 {
+            let items = idx.outline("big.md").unwrap();
+            assert_eq!(items.len(), 60);
+        }
+        let avg = started.elapsed() / 20;
+        eprintln!("outline 30k avg: {avg:?}");
+        assert!(
+            avg < std::time::Duration::from_millis(50),
+            "超出 50ms 查询预算: {avg:?}"
+        );
     }
 
     #[test]

@@ -171,6 +171,7 @@ fn process_batch(
     let mut sorted: Vec<&PathBuf> = paths.iter().collect();
     sorted.sort();
     let mut needs_reconcile = do_rescan;
+    let mut needs_docs_refresh = false;
 
     for path in sorted {
         let Ok(rel) = path.strip_prefix(root) else {
@@ -263,7 +264,10 @@ fn process_batch(
                 }
             }
             Ok(_) => {
-                // 非 .md 文件（assets 等）：索引无关。
+                // 非 .md 文件：附件集合变化只刷清单（docs.changed），不触发索引解析。
+                if crate::vault::is_attachment(&rel_str) {
+                    needs_docs_refresh = true;
+                }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if is_md(&rel_str) {
@@ -279,6 +283,9 @@ fn process_batch(
                     for changed in links_changed {
                         sink(KernelEvent::LinksChanged { rel_path: changed });
                     }
+                } else if crate::vault::is_attachment(&rel_str) {
+                    // 附件消失：清单集合变化，无需全量对账。
+                    needs_docs_refresh = true;
                 } else {
                     // 目录或未知路径消失：集合可能变了，做全量对账。
                     needs_reconcile = true;
@@ -293,6 +300,9 @@ fn process_batch(
         }
     }
 
+    if needs_docs_refresh && !needs_reconcile {
+        sink(KernelEvent::DocsChanged);
+    }
     if needs_reconcile {
         let result = {
             let mut idx = match index.lock() {
@@ -442,6 +452,47 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn watcher_attachment_changes_emit_docs_changed_without_index() {
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+
+        fs::write(env.root.join("fig.png"), b"png").unwrap();
+        assert!(
+            env.wait_for(|| {
+                env.events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| matches!(e, KernelEvent::DocsChanged))
+            }),
+            "附件新建未发 docs.changed"
+        );
+        assert_eq!(env.doc_count(), 0, "附件不入索引");
+        {
+            let events = env.events.lock().unwrap();
+            assert!(
+                !events.iter().any(|e| matches!(e, KernelEvent::DocChanged { .. })),
+                "附件变化不得触发 doc.changed/索引解析"
+            );
+        }
+
+        fs::remove_file(env.root.join("fig.png")).unwrap();
+        assert!(
+            env.wait_for(|| {
+                env.events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|e| matches!(e, KernelEvent::DocsChanged))
+                    .count()
+                    >= 2
+            }),
+            "附件删除未发 docs.changed"
+        );
+        assert_eq!(env.doc_count(), 0);
+    }
+
     #[test]
     fn watcher_symlink_replacement_removes_ghost_index_row() {
         let env = Env::new();

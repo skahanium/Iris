@@ -235,6 +235,51 @@ pub async fn block_at(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：文档大纲（S4 §4.1）。索引不可用返回 `INDEX_UNAVAILABLE`。
+#[tauri::command]
+pub async fn outline(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+) -> Result<Vec<iris_core::index::OutlineItem>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.outline(&doc)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：缺失附件（S4 §4.4）；不依赖索引，索引不可用时仍可用。
+#[tauri::command]
+pub async fn missing_assets(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+) -> Result<Vec<iris_core::resolver::AssetRef>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.missing_assets(&doc)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：文件清单（S5 §4.1）。`folder` 缺省列全库；附件只列不算索引。
+#[tauri::command]
+pub async fn file_list(
+    state: tauri::State<'_, AppState>,
+    folder: Option<String>,
+) -> Result<iris_core::vault::FileList, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.file_list(folder.as_deref())?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：`[[` 补全候选（S2）。
 #[tauri::command]
 pub async fn link_candidates(
