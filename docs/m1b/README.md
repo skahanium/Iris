@@ -1,7 +1,7 @@
 # M1b 入口：属性、搜索与改链（v0.3.0）
 
-> 状态：**未开工**。本文件只定义进入条件、契约门槛与证据政策；S0–Sn 施工计划在评审后再拆。
-> 前置：M1a v0.2.3 收口（[M1a acceptance](../m1a/acceptance.md)）；分支从 `main` 新建 `v0.3.0`。
+> 状态：**规划完成，待 S0 契约评审**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
+> 前置：M1a v0.2.6 收口（[M1a acceptance](../m1a/acceptance.md)）；分支已从 `main` 新建 `v0.3.0`，版本 0.3.0。
 > 契约：[spec.md](../spec.md) · [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M1b](../roadmap.md)
 
 ## 1. 范围
@@ -23,22 +23,13 @@
 
 ## 4. 设计屏与开放问题
 
-- 设计屏 5（属性面板）是目标态；实现前确认字段密度、类型选择、空值/非法值/窄屏降级。
-- 开放问题：属性写回 frontmatter 的格式稳定性（保留用户注释/顺序）；rename 冲突与大小写/NFC/NFD；FTS 索引损坏后的重建；`links.rewrite` 的预览与撤销粒度。
+- 设计屏 5（属性面板）是目标态；字段密度、类型控件、空值/非法值/窄屏降级在 S0 评审，S3 实现。
+- 原开放问题（frontmatter 注释/顺序、rename 大小写/NFC、FTS 重建、改链失败粒度）已在 [plan.md](plan.md) §2 形成决定；实现中若推翻，先改 plan/decision 再写代码。
 - 不在本阶段做完整视觉重设计；样式走「砚」token，不引入组件库默认皮肤。
 
-## 5. 步骤表（占位）
+## 5. 步骤入口
 
-| 步骤 | 目标 | 验收 |
-|---|---|---|
-| S0 | 契约与语料：frontmatter、属性、rename 语料 | spec/commands 登记；双端语料 |
-| S1 | 属性读取与类型注册表 | E2 + 只读 IPC |
-| S2 | `property.set` 与写回 | E1 磁盘 + 冲突/非法值 |
-| S3 | FTS5 与搜索面板 | 2k/20k 预算；E1 |
-| S4 | rename/move + `links.rewrite` | 20 次改名零断链；E1 |
-| S5 | 属性面板与收口 | E1 + 验收矩阵 |
-
-具体施工文档在计划评审后创建；不在入口文件里预写六份长文。
+步骤、依赖、退出条件以 [plan.md](plan.md) §3–§4 为准；施工记录在每步完成后归档到 `docs/m1b/archive/`，不预写六份长文。
 
 ## 6. 证据政策
 
@@ -46,4 +37,4 @@
 
 ## 7. 退出条件
 
-上表 S0–S5 验收通过；`v0.3.0` 合入 `main` 并打 annotated tag；更新 roadmap/README 的 M1b 状态；M1c/M2 入口从本文件接续。
+[plan.md](plan.md) 的 S0–S6 验收通过；`v0.3.0` 合入 `main` 并打 annotated tag；更新 roadmap/README 的 M1b 状态；M1c/M2 入口从本文件接续。
