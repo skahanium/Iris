@@ -35,6 +35,8 @@ export interface ShortcutBinding {
 export function bindShortcuts(bindings: ShortcutBinding[]): () => void {
   const listener = (event: KeyboardEvent) => {
     if (isImeComposing(event, composing, compositionEndedAt)) return;
+    // 模态打开时全局快捷键让位：焦点陷阱只管 Tab，不能阻止 window 级监听。
+    if (document.querySelector("[data-modal]")) return;
     for (const binding of bindings) {
       const keyMatch = event.key.toLowerCase() === binding.key.toLowerCase();
       const metaMatch = !!binding.meta === event.metaKey;

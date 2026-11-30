@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { linkViews } from "../editor/linkViews";
@@ -1131,17 +1132,17 @@ describe("App 导航守卫与关窗", () => {
     await mountWithDoc();
     fireEvent.click(screen.getByTitle("b.md"));
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "b.md" }).getAttribute("aria-selected")).toBe("true"),
+      expect(screen.getByRole("tab", { name: /b\.md/ }).getAttribute("aria-selected")).toBe("true"),
     );
     expect(screen.getAllByRole("tab")).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole("tab", { name: "a.md" }));
+    fireEvent.click(screen.getByRole("tab", { name: /a\.md/ }));
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "a.md" }).getAttribute("aria-selected")).toBe("true"),
+      expect(screen.getByRole("tab", { name: /a\.md/ }).getAttribute("aria-selected")).toBe("true"),
     );
     fireEvent.click(screen.getByRole("button", { name: "关闭 b.md" }));
-    await waitFor(() => expect(screen.queryByRole("tab", { name: "b.md" })).toBeNull());
-    expect(screen.getByRole("tab", { name: "a.md" }).getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /b\.md/ })).toBeNull());
+    expect(screen.getByRole("tab", { name: /a\.md/ }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("文件工具条新建文件夹调用 folder.create 并刷新清单", async () => {
@@ -1177,7 +1178,7 @@ describe("App 导航守卫与关窗", () => {
     await waitFor(() =>
       expect(screen.getByText("有未保存的更改，请先处理冲突或重试保存")).toBeTruthy(),
     );
-    expect(screen.getByRole("tab", { name: "a.md" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /a\.md/ })).toBeTruthy();
   });
 
   it("关闭最后一个标签回到未选择文档", async () => {
@@ -1189,8 +1190,9 @@ describe("App 导航守卫与关窗", () => {
 
   it("顶部 + 通过 doc.create 新建实际文档并打开标签", async () => {
     await mountWithDoc();
-    fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-    await waitFor(() => expect(screen.getByRole("tab", { name: "new.md" })).toBeTruthy());
+    const topbar = document.querySelector<HTMLElement>("[data-shell-topbar]")!;
+    fireEvent.click(within(topbar).getByRole("button", { name: "新建笔记" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /new\.md/ })).toBeTruthy());
   });
 
   it("文件浏览器列出 md 与附件；附件只显示路径不打开", async () => {
@@ -1199,7 +1201,7 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.click(await screen.findByText("assets"));
     expect(await screen.findByText("png")).toBeTruthy();
     fireEvent.click(screen.getByText("png"));
-    expect(screen.getByRole("status").textContent).toContain("assets/fig.png");
+    expect(screen.getByText(/只读附件 · assets\/fig\.png/)).toBeTruthy();
     // 文档区仍是 a.md（附件不抢焦点/不打开）
     expect(document.querySelector(".cm-content")).toBeTruthy();
   });

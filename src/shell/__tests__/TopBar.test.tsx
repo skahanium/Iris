@@ -32,8 +32,8 @@ describe("TopBar", () => {
   it("同一 tablist 显示打开文档，活动项用 aria-selected 标记", () => {
     renderBar();
     const list = screen.getByRole("tablist", { name: "打开的文档" });
-    const a = within(list).getByRole("tab", { name: "a.md" });
-    const b = within(list).getByRole("tab", { name: "sub/b.md" });
+    const a = within(list).getByRole("tab", { name: "笔记 A（a.md），未保存" });
+    const b = within(list).getByRole("tab", { name: "笔记 B（sub/b.md）" });
     expect(a.getAttribute("aria-selected")).toBe("true");
     expect(b.getAttribute("aria-selected")).toBe("false");
     expect(a.getAttribute("data-dirty")).toBe("true");
@@ -43,7 +43,7 @@ describe("TopBar", () => {
 
   it("点击 tab 只激活；关闭按钮是 tab 的兄弟且不激活", () => {
     const props = renderBar();
-    fireEvent.click(screen.getByRole("tab", { name: "sub/b.md" }));
+    fireEvent.click(screen.getByRole("tab", { name: "笔记 B（sub/b.md）" }));
     expect(props.onActivate).toHaveBeenCalledWith("sub/b.md");
     const close = screen.getByRole("button", { name: "关闭 sub/b.md" });
     expect(close.closest('[role="tab"]')).toBeNull();
@@ -54,7 +54,7 @@ describe("TopBar", () => {
 
   it("+、侧栏开关和面板开关走各自回调", () => {
     const props = renderBar();
-    fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+    fireEvent.click(screen.getByRole("button", { name: "新建笔记" }));
     expect(props.onCreate).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "收起侧栏" }));
     expect(props.onToggleSidebar).toHaveBeenCalledTimes(1);
@@ -64,15 +64,34 @@ describe("TopBar", () => {
 
   it("无 vault 禁用新建；侧栏收起后文案与 aria 状态同步", () => {
     renderBar({ hasVault: false, sidebarCollapsed: true, panelOpen: true });
-    expect(screen.getByRole("button", { name: "新建标签页" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "新建笔记" }).hasAttribute("disabled")).toBe(true);
     const expand = screen.getByRole("button", { name: "展开侧栏" });
     expect(expand.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByRole("button", { name: "收起面板" }).getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("窄屏面板不可用时保留按钮但禁用", () => {
+    renderBar({ panelAvailable: false, panelOpen: false });
+    const panel = screen.getByRole("button", { name: "面板" });
+    expect(panel.hasAttribute("disabled")).toBe(true);
+    expect(panel.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("方向键与 Home/End 切换标签", () => {
+    const props = renderBar();
+    const a = screen.getByRole("tab", { name: "笔记 A（a.md），未保存" });
+    a.focus();
+    fireEvent.keyDown(a, { key: "ArrowRight" });
+    expect(props.onActivate).toHaveBeenCalledWith("sub/b.md");
+    fireEvent.keyDown(a, { key: "End" });
+    expect(props.onActivate).toHaveBeenCalledWith("sub/b.md");
+    fireEvent.keyDown(a, { key: "Home" });
+    expect(props.onActivate).toHaveBeenCalledWith("a.md");
+  });
+
   it("空 tab 仍保留 tablist 与新建入口", () => {
     renderBar({ tabs: [], active: null, dirty: false });
     expect(screen.getByRole("tablist", { name: "打开的文档" }).children).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "新建标签页" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "新建笔记" })).toBeTruthy();
   });
 });

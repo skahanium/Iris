@@ -29,7 +29,8 @@ describe("StatusBar", () => {
         onOpenSettings={() => undefined}
       />,
     );
-    expect(screen.getByText(/论文 · 12 篇 · 40 块/)).toBeTruthy();
+    expect(screen.getByText(/12 篇/)).toBeTruthy();
+    expect(screen.getByText(/40 块/)).toBeTruthy();
   });
 
   it("索引中显示进度，就绪显示就绪", () => {
@@ -94,7 +95,7 @@ describe("StatusBar", () => {
         onOpenSettings={() => undefined}
       />,
     );
-    expect(screen.getByTestId("parse-errors").textContent).toBe("解析错误 1");
+    expect(screen.getByTestId("parse-errors").textContent).toBe("解析错误 1 条");
     fireEvent.click(screen.getByTestId("parse-errors"));
     expect(screen.getByText("bad.md")).toBeTruthy();
     expect(screen.getByText("frontmatter 未闭合")).toBeTruthy();
@@ -152,7 +153,7 @@ describe("StatusBar", () => {
         onOpenSettings={() => undefined}
       />,
     );
-    expect(screen.getByText("未打开 vault")).toBeTruthy();
+    expect(screen.getByText("未打开库")).toBeTruthy();
     expect(screen.getByTestId("index-state").textContent).toBe("—");
   });
 });

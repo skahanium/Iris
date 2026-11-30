@@ -19,6 +19,8 @@ import {
   sanitizeTransientWikilinks,
 } from "./editor/linkCompletion";
 import { FileTree } from "./shell/FileTree";
+import { Resizer } from "./shell/Resizer";
+import { useMediaQuery } from "./shell/useMediaQuery";
 import type { FileEntry } from "./ipc/bindings/FileEntry";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
@@ -79,6 +81,8 @@ export default function App() {
   const [commands, setCommands] = useState<CommandDescriptor[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [panelMounted, setPanelMounted] = useState(false);
+  const [panelClosing, setPanelClosing] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab>("backlinks");
   const [backlinkItems, setBacklinkItems] = useState<LinkRecord[]>([]);
   const [backlinkState, setBacklinkState] = useState<BacklinksState>({
@@ -107,14 +111,23 @@ export default function App() {
   const [fileFolders, setFileFolders] = useState<string[]>([]);
   const [fileWarnings, setFileWarnings] = useState<ScanWarning[]>([]);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
-    const saved = Number(localStorage.getItem("iris.sidebarWidth") ?? "240");
-    return Number.isFinite(saved) && saved >= 160 && saved <= 480 ? saved : 240;
+    const saved = Number(localStorage.getItem("iris.sidebarWidth") ?? "260");
+    return Number.isFinite(saved) && saved >= 160 && saved <= 480 ? saved : 260;
   });
+  const [panelWidth, setPanelWidth] = useState(() => {
+    const saved = Number(localStorage.getItem("iris.panelWidth") ?? "240");
+    return Number.isFinite(saved) && saved >= 200 && saved <= 420 ? saved : 240;
+  });
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const narrow = useMediaQuery("(max-width: 880px)");
+  const narrowRef = useRef(narrow);
+  narrowRef.current = narrow;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [openTabs, setOpenTabs] = useState<DocTab[]>([]);
   const openTabsRef = useRef<DocTab[]>([]);
   openTabsRef.current = openTabs;
   const [toast, setToast] = useState<string | null>(null);
+  const [toastLeaving, setToastLeaving] = useState(false);
   const [version, setVersion] = useState("—");
   const [vault, setVault] = useState<VaultInfo | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -1133,6 +1146,10 @@ export default function App() {
   );
 
   const toggleBacklinks = useCallback(async () => {
+    if (narrowRef.current) {
+      setToast("窗口过窄，右侧面板不可用。");
+      return;
+    }
     const path = selectedRef.current;
     if (!path) {
       setToast("先打开一篇文档");
@@ -1692,7 +1709,7 @@ export default function App() {
     try {
       const context = buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false);
       const value = await executeCommand(id, null, context);
-      setToast(describeResult(id, value));
+      setToast(describeResult(id, value, commands.find((command) => command.id === id)?.title));
     } catch (e: unknown) {
       setToast(errorText(e));
     }
@@ -1778,9 +1795,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 2500);
-    return () => clearTimeout(timer);
+    if (!toast) {
+      setToastLeaving(false);
+      return;
+    }
+    setToastLeaving(false);
+    const fade = setTimeout(() => setToastLeaving(true), 2380);
+    const clear = setTimeout(() => setToast(null), 2500);
+    return () => {
+      clearTimeout(fade);
+      clearTimeout(clear);
+    };
   }, [toast]);
 
   const docTitles = useMemo(() => {
@@ -1794,20 +1819,94 @@ export default function App() {
     localStorage.setItem("iris.sidebarWidth", String(sidebarWidth));
   }, [sidebarWidth]);
 
-  const onSidebarResize = (e: React.PointerEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = sidebarWidth;
-    const move = (ev: PointerEvent) => {
-      setSidebarWidth(Math.min(Math.max(startW + (ev.clientX - startX), 160), 480));
+  useEffect(() => {
+    localStorage.setItem("iris.panelWidth", String(panelWidth));
+  }, [panelWidth]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setViewportWidth(window.innerWidth);
+      setSidebarWidth((width) =>
+        Math.min(width, Math.max(160, window.innerWidth - 360)),
+      );
+      setPanelWidth((width) =>
+        Math.min(width, Math.max(200, window.innerWidth - 480)),
+      );
     };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // 三栏争宽：先保正文 360px，再依次夹取右栏与左栏，避免 881px 附近把正文压没。
+  useEffect(() => {
+    if (narrow) return;
+    const available = Math.max(360, viewportWidth - 360);
+    const maxPanel = Math.min(
+      420,
+      Math.max(200, available - (sidebarCollapsed ? 0 : sidebarWidth)),
+    );
+    const nextPanel = panelOpen ? Math.min(panelWidth, maxPanel) : panelWidth;
+    if (panelOpen && nextPanel !== panelWidth) setPanelWidth(nextPanel);
+    if (!panelOpen) return;
+    const maxSidebar = Math.min(480, Math.max(160, available - nextPanel));
+    if (sidebarWidth > maxSidebar) setSidebarWidth(maxSidebar);
+  }, [sidebarWidth, panelWidth, sidebarCollapsed, panelOpen, narrow, viewportWidth]);
+
+  useEffect(() => {
+    if (!narrow || !panelOpenRef.current) return;
+    panelOpenRef.current = false;
+    setPanelOpen(false);
+    if (testRef.current?.hook) {
+      void testMarker("panel_toggled", { open: false, reason: "narrow" });
+    }
+  }, [narrow]);
+
+  // 右栏退出 160ms：条件卸载会截断动画，因此保留挂载到动画结束。
+  useEffect(() => {
+    if (panelOpen) {
+      setPanelMounted(true);
+      setPanelClosing(false);
+      return;
+    }
+    if (!panelMounted) return;
+    setPanelClosing(true);
+    const timer = setTimeout(() => {
+      setPanelMounted(false);
+      setPanelClosing(false);
+    }, 160);
+    return () => clearTimeout(timer);
+  }, [panelOpen, panelMounted]);
+
+  useEffect(() => {
+    if (!testRef.current?.hook) return;
+    const measure = () => {
+      const rect = (selector: string) => {
+        const el = document.querySelector<HTMLElement>(selector);
+        if (!el) return null;
+        const box = el.getBoundingClientRect();
+        return { x: box.x, y: box.y, w: box.width, h: box.height };
+      };
+      void testMarker("chrome_geometry", {
+        dpr: window.devicePixelRatio,
+        bar: rect("[data-shell-topbar]"),
+        sidebarToggle: rect("[data-chrome-sidebar-toggle]"),
+        tablist: rect("[data-chrome-tablist]"),
+        tab: rect("[data-chrome-tab-shell]"),
+        tabButton: rect("[data-chrome-tab]"),
+        newNote: rect("[data-chrome-new]"),
+        panelButton: rect("[data-chrome-panel]"),
+        panel: rect("[data-right-panel]"),
+      });
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
+    const frame = requestAnimationFrame(measure);
+    const timer = setTimeout(measure, 700);
+    window.addEventListener("resize", measure);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      window.removeEventListener("resize", measure);
+    };
+  }, [openTabs.length, selected, sidebarCollapsed, panelOpen, narrow]);
 
   return (
     <div className={styles.app} data-nav-lock={navLock}>
@@ -1820,7 +1919,8 @@ export default function App() {
         dirty={!!docStatus && docStatus.kind !== "saved"}
         hasVault={vault !== null}
         sidebarCollapsed={sidebarCollapsed}
-        panelOpen={panelOpen}
+        panelOpen={panelOpen && !narrow}
+        panelAvailable={!narrow}
         onActivate={(relPath) => void selectDoc(relPath)}
         onClose={(relPath) => void closeTab(relPath)}
         onCreate={() => void createDoc()}
@@ -1877,12 +1977,20 @@ export default function App() {
           )}
         </aside>
         {!sidebarCollapsed && (
-          <div
+          <Resizer
+            orientation="vertical"
             className={styles.sideResizer}
-            role="separator"
-            aria-orientation="vertical"
-            onPointerDown={onSidebarResize}
-            title="拖动调整侧栏宽度"
+            value={sidebarWidth}
+            min={160}
+            max={Math.min(
+              480,
+              Math.max(
+                160,
+                viewportWidth - (panelOpen ? panelWidth : 0) - 360,
+              ),
+            )}
+            label="调整侧栏宽度"
+            onChange={setSidebarWidth}
           />
         )}
 
@@ -1890,7 +1998,7 @@ export default function App() {
           <div className={styles.contentBody}>
             {!vault && (
               <div className={styles.contentEmpty}>
-                <p className={styles.emptyTitle}>还没有 vault</p>
+                <p className={styles.emptyTitle}>还没有打开库</p>
                 <p className={styles.emptyHint}>
                   按 ⌘O 打开一个文件夹。编辑、自动保存与冲突处理已可用——⌘S 手动保存。
                 </p>
@@ -1899,7 +2007,7 @@ export default function App() {
             {vault && !selected && (
               <div className={styles.contentEmpty}>
                 <p className={styles.emptyTitle}>未选择文档</p>
-                <p className={styles.emptyHint}>从左侧选择一篇文档，或按 ⌘N 新建。</p>
+                <p className={styles.emptyHint}>从左侧选择一篇笔记，或按 ⌘N 新建。</p>
               </div>
             )}
             {selected && (
@@ -1975,7 +2083,26 @@ export default function App() {
           </div>
         </main>
 
-        {panelOpen && (
+        {panelOpen && !narrow && (
+          <Resizer
+            orientation="vertical"
+            className={styles.panelResizer}
+            value={panelWidth}
+            min={200}
+              max={Math.min(
+                420,
+                Math.max(
+                  200,
+                  viewportWidth -
+                    (sidebarCollapsed ? 0 : sidebarWidth) -
+                    360,
+                ),
+              )}
+            label="调整右侧面板宽度"
+            onChange={setPanelWidth}
+          />
+        )}
+        {(panelMounted || panelOpen) && !narrow && (
           <BacklinksPanel
             doc={selected}
             tab={panelTab}
@@ -1986,6 +2113,8 @@ export default function App() {
             outlineItems={outlineItems}
             outlineState={outlineState}
             currentOffset={currentOffset}
+            width={panelWidth}
+            closing={panelClosing}
             onTab={(tab) => {
               panelTabRef.current = tab;
               setPanelTab(tab);
@@ -2045,7 +2174,15 @@ export default function App() {
         />
       )}
 
-      {toast && <div className={styles.toast}>{toast}</div>}
+      {toast && (
+        <div
+          className={`${styles.toast} ${toastLeaving ? styles.toastLeaving : ""}`}
+          role="status"
+          aria-live="polite"
+        >
+          {toast}
+        </div>
+      )}
     </div>
   );
 }
@@ -2074,10 +2211,10 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-function describeResult(id: string, value: unknown): string {
+function describeResult(id: string, value: unknown, title?: string): string {
   if (id === "app.about" && value && typeof value === "object") {
     const info = value as { name?: string; version?: string };
     return `${info.name ?? "Iris"} ${info.version ?? ""}`.trim();
   }
-  return `已执行：${id}`;
+  return `已执行：${title ?? id}`;
 }

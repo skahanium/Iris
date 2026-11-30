@@ -64,21 +64,19 @@ function setup(
 describe("FileTree 双栏浏览器（S5）", () => {
   it("上格文件夹树（名称/计数），下格当前文件夹清单（md 去扩展名、附件徽标）", () => {
     setup();
-    // 根行 + sub
     expect(screen.getByRole("treeitem", { name: /vault/ })).toBeTruthy();
     expect(screen.getByText("sub")).toBeTruthy();
-    expect(screen.getByText("a")).toBeTruthy(); // 根层 md（去扩展名）
-    // 切到 sub：文件清单显示 x 与 png 徽标
+    expect(screen.getByText("a")).toBeTruthy();
     fireEvent.click(screen.getByText("sub"));
     expect(screen.getByText("x")).toBeTruthy();
     expect(screen.getByText("png")).toBeTruthy();
   });
 
   it("entries 刷新保留用户折叠状态，首次异步清单仍默认展开一级", () => {
-    const { rerender } = setup();
+    const { rerender } = setup({ folders: ["sub/child"] });
     const sub = screen.getByText("sub").closest('[role="treeitem"]')!;
     expect(sub.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "折叠" }));
+    fireEvent.click(sub.querySelector("[data-caret]")!);
     expect(sub.getAttribute("aria-expanded")).toBe("false");
 
     rerender({ entries: [...entries, { rel_path: "sub/new.md", kind: "md", size: 1, mtime_ms: 0 }] });
@@ -87,7 +85,7 @@ describe("FileTree 双栏浏览器（S5）", () => {
     );
 
     cleanup();
-    const first = setup({ entries: [] });
+    const first = setup({ entries: [], folders: ["sub/child"] });
     first.rerender({ entries });
     expect(screen.getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-expanded")).toBe(
       "true",
@@ -118,38 +116,47 @@ describe("FileTree 双栏浏览器（S5）", () => {
     fireEvent.click(screen.getByText("png"));
     expect(onOpen).not.toHaveBeenCalled();
     expect(screen.getByRole("status").textContent).toContain("sub/fig.png");
+    expect(
+      screen.getByText("png").closest('[role="option"]')?.getAttribute("aria-selected"),
+    ).toBe("true");
     fireEvent.click(screen.getByText("x"));
     expect(onOpen).toHaveBeenCalledWith(
       expect.objectContaining({ rel_path: "sub/x.md", kind: "md" }),
     );
   });
 
-  it("键盘 ↑↓ 移动、Enter 折叠文件夹或打开文档", () => {
-    const { onOpen } = setup();
+  it("树与文件清单各自支持方向键/Home/End/Enter", async () => {
+    const { onOpen } = setup({ folders: ["sub/child"] });
     const tree = screen.getByRole("tree");
-    // 行序：根(vault) → sub → a.md（根层文件）
-    fireEvent.keyDown(tree, { key: "ArrowDown" }); // → sub（并成为当前文件夹）
+    tree.focus();
+    fireEvent.keyDown(tree, { key: "ArrowDown" }); // root → sub
+    const sub = within(tree).getByText("sub").closest('[role="treeitem"]')!;
+    expect(sub.getAttribute("data-selected")).toBe("true");
+    fireEvent.keyDown(tree, { key: "Enter" }); // 打开 sub 并折叠
+    await waitFor(() =>
+      expect(
+        within(tree).getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-expanded"),
+      ).toBe("false"),
+    );
     expect(screen.getByText("x")).toBeTruthy();
-    fireEvent.keyDown(tree, { key: "ArrowDown" }); // → sub/x.md
-    fireEvent.keyDown(tree, { key: "Enter" });
+
+    const list = screen.getByRole("listbox");
+    list.focus();
+    fireEvent.keyDown(list, { key: "End" }); // 最后一个：fig.png
+    fireEvent.keyDown(list, { key: "ArrowUp" }); // x.md
+    fireEvent.keyDown(list, { key: "Enter" });
     expect(onOpen).toHaveBeenCalledWith(
       expect.objectContaining({ rel_path: "sub/x.md" }),
     );
-    // Enter 在文件夹上折叠/展开（树分支状态；文件格不受影响）
-    fireEvent.keyDown(tree, { key: "ArrowUp" });
-    const subItem = within(tree).getByText("sub").closest('[role="treeitem"]')!;
-    fireEvent.keyDown(tree, { key: "Enter" });
-    expect(subItem.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByText("x")).toBeTruthy();
   });
 
-  it("双击文件夹进入聚焦（只看该夹），再双击返回", () => {
+  it("双击文件夹进入聚焦（只看该夹），再返回", () => {
     setup();
-    const sub = screen.getByText("sub");
-    fireEvent.doubleClick(sub);
-    expect(screen.getByText("‹ 返回全部")).toBeTruthy();
-    fireEvent.click(screen.getByText("‹ 返回全部"));
-    expect(screen.queryByText("‹ 返回全部")).toBeNull();
+    fireEvent.doubleClick(screen.getByText("sub"));
+    const back = screen.getByRole("button", { name: "返回全部" });
+    expect(back).toBeTruthy();
+    fireEvent.click(back);
+    expect(screen.queryByRole("button", { name: "返回全部" })).toBeNull();
   });
 
   it("选中态：selected 的 md 高亮", () => {
@@ -174,22 +181,22 @@ describe("FileTree 双栏浏览器（S5）", () => {
   });
 
   it("全部折叠/展开与文件夹排序", () => {
-    setup();
+    setup({ folders: ["sub/child"] });
     const sub = screen.getByText("sub").closest('[role="treeitem"]')!;
     fireEvent.click(screen.getByRole("button", { name: "全部折叠" }));
     expect(sub.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "全部展开" }));
     expect(sub.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "文件夹排序" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "条目数优先" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "条目数 多→少" }));
     expect(screen.getByText("sub")).toBeTruthy();
   });
 
   it("文件搜索只过滤文件列表，不触发树折叠", () => {
-    setup();
+    setup({ folders: ["sub/child"] });
     fireEvent.click(screen.getByText("sub"));
     fireEvent.click(screen.getByRole("button", { name: "搜索文件" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "搜索文件" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索文件" }), {
       target: { value: "x" },
     });
     expect(screen.getByText("x")).toBeTruthy();
@@ -198,7 +205,7 @@ describe("FileTree 双栏浏览器（S5）", () => {
     expect(sub.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("眼睛递归包含子文件夹文件；关闭文件面板后可点文件夹重开", () => {
+  it("眼睛递归包含子文件夹文件；关闭文件面板后可显式重开", () => {
     setup({
       entries: [
         ...entries,
@@ -209,7 +216,8 @@ describe("FileTree 双栏浏览器（S5）", () => {
     expect(screen.queryByText("y")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "关闭文件面板" }));
     expect(screen.queryByRole("toolbar", { name: "文件工具" })).toBeNull();
-    fireEvent.click(within(screen.getByRole("tree")).getByText("sub"));
+    const reopen = screen.getByRole("button", { name: "显示文件清单" });
+    fireEvent.click(reopen);
     expect(screen.getByRole("toolbar", { name: "文件工具" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "显示子文件夹文件" }));
     expect(screen.getByText("y")).toBeTruthy();
@@ -228,11 +236,11 @@ describe("FileTree 双栏浏览器（S5）", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("扫描警告可展开查看", () => {
+  it("扫描警告可展开查看，并显示中文类别", () => {
     setup({ warnings });
     expect(screen.getByText("扫描警告（1）")).toBeTruthy();
     fireEvent.click(screen.getByText("扫描警告（1）"));
-    expect(screen.getByText("case_conflict")).toBeTruthy();
+    expect(screen.getByText("大小写冲突")).toBeTruthy();
     expect(screen.getByText("A.md")).toBeTruthy();
   });
 });

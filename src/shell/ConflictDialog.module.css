@@ -1,33 +1,16 @@
-.backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  display: flex;
-  justify-content: center;
-  padding-top: 24vh;
-  z-index: 150;
-  animation: fade var(--dur-fast) var(--ease);
-}
-
-.panel {
-  width: min(420px, 90vw);
-  background: var(--paper);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
-  padding: var(--sp-4);
-  animation: rise var(--dur-slow) var(--ease);
-}
-
 .title {
   margin: 0 0 var(--sp-2);
-  font-size: 14px;
-  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .message {
   margin: 0 0 var(--sp-4);
   color: var(--ink);
-  line-height: 1.8;
+  font-size: var(--fs-md);
+  line-height: 1.7;
   word-break: break-all;
 }
 
@@ -40,13 +23,17 @@
 .primary,
 .secondary,
 .danger {
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--radius);
+  height: 28px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-sm);
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
   border: 1px solid var(--hairline);
-  transition: opacity var(--dur-fast) var(--ease);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
 }
 
 .primary {
@@ -55,10 +42,18 @@
   border-color: var(--ink);
 }
 
+.primary:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
+}
+
 .danger {
   background: transparent;
   color: var(--accent);
   border-color: var(--accent);
+}
+
+.danger:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .secondary {
@@ -66,22 +61,6 @@
   color: var(--ink);
 }
 
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+.secondary:hover {
+  background: var(--state-hover);
 }

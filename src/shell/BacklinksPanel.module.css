@@ -1,5 +1,7 @@
 .panel {
   width: 240px;
+  min-width: 200px;
+  max-width: 420px;
   flex-shrink: 0;
   border-left: 1px solid var(--hairline);
   background: var(--shell);
@@ -10,7 +12,7 @@
 }
 
 .tabs {
-  height: var(--topbar-h);
+  height: var(--panel-tab-h);
   flex-shrink: 0;
   display: flex;
   align-items: stretch;
@@ -21,20 +23,24 @@
 
 .tab {
   flex: 1;
-  padding: var(--sp-2) 0;
+  padding: 0;
   border: none;
   border-bottom: 2px solid transparent;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: 11px;
-  letter-spacing: 0.06em;
+  font-size: var(--fs-sm);
   cursor: pointer;
-  transition: color var(--dur-fast) var(--ease);
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
 }
 
 .tab:hover {
   color: var(--ink);
+  background: var(--state-hover);
 }
 
 .tab[aria-selected="true"] {
@@ -55,14 +61,14 @@
   justify-content: space-between;
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
 }
 
 .countDangling {
   font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--muted);
+  font-size: var(--fs-2xs);
+  color: var(--text-secondary);
 }
 
 .group {
@@ -71,7 +77,7 @@
 
 .groupTitle {
   margin: 0 0 var(--sp-1);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   color: var(--ink);
   white-space: nowrap;
@@ -86,17 +92,20 @@
   padding: 3px 0 3px 10px;
   border: none;
   border-left: 2px solid var(--hairline);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: transparent;
   text-align: left;
   font: inherit;
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease);
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
 }
 
 .item:hover,
 .item:focus-visible {
   border-left-color: var(--accent);
-  outline: none;
+  background: var(--state-hover);
 }
 
 .item[data-current="true"] {
@@ -113,9 +122,9 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-family: var(--font-prose);
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.7;
-  color: var(--muted);
+  color: var(--text-secondary);
 }
 
 .ref {
@@ -123,47 +132,41 @@
 }
 
 .danglingNote {
-  color: var(--muted);
-}
-
-.dangling {
-  display: inline-block;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.06em;
+  color: var(--text-secondary);
 }
 
 .empty {
   margin: 0;
   padding: var(--sp-2) 0;
-  color: var(--muted);
-  font-size: 12px;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
   line-height: 1.7;
 }
 
 .outlineRow {
   display: flex;
   align-items: baseline;
-  gap: 2px;
+  gap: var(--sp-0-5);
 }
 
 .outlineToggle,
 .outlineToggleSpacer {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 16px;
+  height: 24px;
   border: none;
   background: transparent;
   color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: 10px;
-  line-height: 1;
-  padding: 4px 0;
+  padding: 0;
   text-align: center;
 }
 
 .outlineToggle {
   cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
 }
 
 .outlineToggle:hover {
@@ -175,22 +178,26 @@
   min-width: 0;
   padding: 3px 0;
   border: none;
+  border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
-  color: var(--muted);
+  color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
 }
 
 .outlineItem:hover,
 .outlineItem:focus-visible {
   color: var(--ink);
-  outline: none;
+  background: var(--state-hover);
 }
 
 .outlineItem[data-current="true"] {
@@ -202,14 +209,8 @@
   margin: 0;
   padding: var(--sp-2) 0;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.7;
-}
-
-@media (max-width: 900px) {
-  .panel {
-    display: none;
-  }
 }
 
 @keyframes slideIn {
@@ -220,5 +221,20 @@
   to {
     transform: translateX(0);
     opacity: 1;
+  }
+}
+
+.panel[data-closing="true"] {
+  animation: slideOut var(--dur-base) var(--ease) forwards;
+}
+
+@keyframes slideOut {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(8px);
+    opacity: 0;
   }
 }

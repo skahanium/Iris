@@ -9,6 +9,8 @@ import {
   isCurrentBlock,
   sourceTitle,
 } from "./backlinks";
+import { indexErrorText } from "./copy";
+import { ChevronDownIcon, ChevronRightIcon } from "./icons";
 import { currentOutlineIndex, outlineRows, toggleCollapsed } from "./outline";
 import styles from "./BacklinksPanel.module.css";
 
@@ -32,6 +34,10 @@ export interface BacklinksPanelProps {
   outlineState: BacklinksState;
   /** 光标 UTF-16 偏移；大纲据此高亮当前标题。 */
   currentOffset: number | null;
+  /** 右栏宽度由宿主拖拽/记忆。 */
+  width?: number;
+  /** 关闭动画期间为 true；宿主在 160ms 后卸载。 */
+  closing?: boolean;
   onTab: (tab: PanelTab) => void;
   onGoTo: (item: LinkRecord) => void;
   onGoToOutline: (item: OutlineItem) => void;
@@ -47,6 +53,8 @@ export function BacklinksPanel({
   outlineItems,
   outlineState,
   currentOffset,
+  width,
+  closing,
   onTab,
   onGoTo,
   onGoToOutline,
@@ -61,38 +69,76 @@ export function BacklinksPanel({
   const rows = outlineRows(outlineItems, collapsed);
   const currentIndex = currentOutlineIndex(outlineItems, currentOffset);
 
+  const moveTab = (from: PanelTab) => {
+    const next: PanelTab = from === "outline" ? "backlinks" : "outline";
+    onTab(next);
+    requestAnimationFrame(() => {
+      document.getElementById(`panel-tab-${next}`)?.focus();
+    });
+  };
+
   return (
-    <aside id="right-panel" className={styles.panel} aria-label="反链面板">
+    <aside
+      id="right-panel"
+      className={styles.panel}
+      style={width ? { width } : undefined}
+      aria-label="右侧面板"
+      data-right-panel
+      data-closing={closing ? "true" : undefined}
+    >
       <div className={styles.tabs} role="tablist" aria-label="右侧面板">
         <button
           type="button"
+          id="panel-tab-outline"
           role="tab"
           aria-selected={tab === "outline"}
+          aria-controls="panel-outline"
+          tabIndex={tab === "outline" ? 0 : -1}
           className={styles.tab}
           onClick={() => onTab("outline")}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              moveTab(tab);
+            }
+          }}
         >
           大纲
         </button>
         <button
           type="button"
+          id="panel-tab-backlinks"
           role="tab"
           aria-selected={tab === "backlinks"}
+          aria-controls="panel-backlinks"
+          tabIndex={tab === "backlinks" ? 0 : -1}
           className={styles.tab}
           onClick={() => onTab("backlinks")}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              moveTab(tab);
+            }
+          }}
         >
           反链
         </button>
       </div>
 
       {tab === "outline" ? (
-        <div className={styles.body} role="tabpanel" aria-label="大纲">
+        <div
+          className={styles.body}
+          id="panel-outline"
+          role="tabpanel"
+          aria-labelledby="panel-tab-outline"
+        >
           {!doc && <p className={styles.empty}>先打开一篇文档。</p>}
           {doc && outlineState.kind === "loading" && (
             <p className={styles.empty}>正在生成大纲…</p>
           )}
           {doc && outlineState.kind === "error" && (
             <p className={styles.error} role="alert">
-              索引不可用：{outlineState.message || "请稍后重试"}
+              {indexErrorText(outlineState.message)}
             </p>
           )}
           {doc && outlineState.kind === "ready" && rows.length === 0 && (
@@ -116,7 +162,11 @@ export function BacklinksPanel({
                       title={row.collapsed ? "展开" : "折叠"}
                       onClick={() => setCollapsed(toggleCollapsed(collapsed, row.item.address))}
                     >
-                      {row.collapsed ? "▸" : "▾"}
+                      {row.collapsed ? (
+                        <ChevronRightIcon size={12} />
+                      ) : (
+                        <ChevronDownIcon size={12} />
+                      )}
                     </button>
                   ) : (
                     <span className={styles.outlineToggleSpacer} />
@@ -136,13 +186,20 @@ export function BacklinksPanel({
             })}
         </div>
       ) : (
-        <div className={styles.body} role="tabpanel" aria-label="反链">
-          <div className={styles.count}>
-            反向链接 · {state.kind === "ready" ? items.length : "—"}
-            {state.kind === "ready" && dangling > 0 && (
-              <span className={styles.countDangling}>悬空 {dangling}</span>
-            )}
-          </div>
+        <div
+          className={styles.body}
+          id="panel-backlinks"
+          role="tabpanel"
+          aria-labelledby="panel-tab-backlinks"
+        >
+          {!(state.kind === "ready" && items.length === 0) && (
+            <div className={styles.count}>
+              反向链接 · {state.kind === "ready" ? items.length : "—"}
+              {state.kind === "ready" && dangling > 0 && (
+                <span className={styles.countDangling}>悬空 {dangling}</span>
+              )}
+            </div>
+          )}
 
           {!doc && <p className={styles.empty}>先打开一篇文档。</p>}
           {doc && state.kind === "loading" && (
@@ -150,7 +207,7 @@ export function BacklinksPanel({
           )}
           {doc && state.kind === "error" && (
             <p className={styles.error} role="alert">
-              索引不可用：{state.message || "请稍后重试"}
+              {indexErrorText(state.message)}
             </p>
           )}
           {doc && state.kind === "ready" && groups.length === 0 && (
@@ -179,7 +236,7 @@ export function BacklinksPanel({
                       data-dangling={hanging ? "true" : "false"}
                       key={`${group.sourceDoc}-${item.source_block}-${index}`}
                       title={`${group.sourceDoc} ${item.source_block}`}
-                      aria-label={`跳转到 ${sourceTitle(group.sourceDoc, titles)} ${item.source_block}`}
+                      aria-label={`跳转到 ${sourceTitle(group.sourceDoc, titles)} 的引用`}
                       onClick={() => onGoTo(item)}
                     >
                       <span className={styles.excerpt}>
@@ -192,7 +249,6 @@ export function BacklinksPanel({
                           </span>
                         )}
                       </span>
-                      {hanging && <span className={styles.dangling}>悬空</span>}
                     </button>
                   );
                 })}

@@ -65,7 +65,6 @@ describe("BacklinksPanel", () => {
     expect(screen.getByText("悬空源")).toBeTruthy();
     expect(screen.getByText("［历史快照］")).toBeTruthy();
     expect(screen.getByText(/目标已删除/)).toBeTruthy();
-    expect(screen.getByText("悬空")).toBeTruthy();
 
     const current = screen.getByRole("button", { name: /跳转到 文献/ });
     expect(current.getAttribute("data-current")).toBe("true");

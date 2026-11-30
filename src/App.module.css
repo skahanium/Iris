@@ -24,21 +24,26 @@
 }
 
 .sideResizer {
-  flex-shrink: 0;
-  width: 5px;
   margin-right: -3px;
-  cursor: col-resize;
-  background: transparent;
-  z-index: 2;
 }
 
-.sideResizer:hover {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+.sideResizer:hover,
+.sideResizer:focus-visible {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.panelResizer {
+  margin-right: -3px;
+}
+
+.panelResizer:hover,
+.panelResizer:focus-visible {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .sidebarEmpty {
   padding: var(--sp-3);
-  color: var(--muted);
+  color: var(--text-secondary);
 }
 
 .content {
@@ -73,7 +78,7 @@
 
 .emptyHint {
   margin: 0;
-  color: var(--muted);
+  color: var(--text-secondary);
   line-height: 1.8;
 }
 
@@ -82,13 +87,18 @@
   bottom: calc(var(--statusbar-h) + var(--sp-4));
   left: 50%;
   transform: translateX(-50%);
+  max-width: min(72ch, calc(100vw - 32px));
   padding: var(--sp-2) var(--sp-4);
   background: var(--ink);
   color: var(--paper);
-  border-radius: var(--radius);
-  font-size: 12px;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-ui);
+  text-align: center;
+  overflow-wrap: anywhere;
   animation: fade var(--dur-fast) var(--ease);
-  z-index: 200;
+  z-index: var(--z-toast);
 }
 
 @keyframes fade {
@@ -97,6 +107,19 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+.toastLeaving {
+  animation: fadeOut var(--dur-fast) var(--ease) forwards;
+}
+
+@keyframes fadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 

@@ -78,7 +78,7 @@ describe("CommandPalette", () => {
 
     fireEvent.change(input, { target: { value: "zzz" } });
     expect(screen.queryAllByRole("option")).toHaveLength(0);
-    expect(screen.queryByText("没有匹配的命令")).toBeTruthy();
+    expect(screen.queryByText("没有匹配的命令。")).toBeTruthy();
   });
 
   it("上下键移动选择，Enter 执行选中项", () => {

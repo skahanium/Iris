@@ -1,9 +1,9 @@
-# M1a macOS 验收档案（v0.2.3）
+# M1a macOS 验收档案（v0.2.4）
 
-> 日期：2026-11-30 · 结论：**M1a（macOS）技术验收通过；v0.2.3 主壳与文件树补丁通过；release 冷启动与真实 dogfood 明确为 PARTIAL**
-> 基线：`v0.2.0`–`v0.2.2` tag 不动；本档案对应 `v0.2.3` 补丁分支
+> 日期：2026-11-30 · 结论：**M1a（macOS）技术验收通过；v0.2.4 视觉与交互精修通过；release 冷启动与真实 dogfood 明确为 PARTIAL**
+> 基线：`v0.2.0`–`v0.2.3` tag 不动；本档案对应 `v0.2.4` 补丁分支
 > 机器：Apple Silicon（M 系，16GB）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟
-> 契约：[spec](../spec.md)（v0.19）· [commands](../commands.md) · [platforms](../platforms.md)
+> 契约：[spec](../spec.md)（v0.20）· [commands](../commands.md) · [platforms](../platforms.md)
 
 本表是 M1a **唯一**的 pass/fail/证据矩阵；性能数字、残余项与 M1b 输入只在 [results.md](results.md) 维护。Windows 实测后置 v1.1；真实个人 dogfood 后置 M4。
 
@@ -65,12 +65,12 @@ cargo test --workspace --locked   214 passed / 5 ignored（184 lib + 9 app + 21 
 cargo bench -p iris-core --bench m0                    全项输出（见 results §1）
 pnpm typecheck                    通过
 pnpm lint                         通过
-pnpm test                         25 文件 / 221 passed + 1 skipped
+pnpm test                         28 文件 / 233 passed + 1 skipped
 pnpm build                        通过
-check-version.sh                  0.2.3 三处同步
+check-version.sh                  0.2.4 三处同步
 check-boundaries.sh --self-test   通过
 
-S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.3 overlay 主壳下复跑通过（证据 `v0.2.3/m1a-s3-*`）。S0–S2 证据仍引用 v0.2.0 顶层文件，未被覆盖。
+S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.3 overlay 主壳下复跑通过（证据 `v0.2.3/m1a-s3-*`）；v0.2.4 主壳/文件树 E1 重跑通过（证据 `v0.2.4/`）。S0–S2 证据仍引用 v0.2.0 顶层文件，未被覆盖。
 ```
 
 ## 3. 处置过的问题
@@ -109,3 +109,23 @@ S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.3 overlay 主壳下复跑通过（
 | 窄屏 880×800 主壳可用 | PASS（截图） | `v0.2.3/m1a-tabs-narrow.png` |
 
 v0.2.3 前端门禁：25 文件 / **221 passed + 1 skipped**；Rust：**214 passed / 5 ignored**。S3/S4/S5/S6 错误矩阵、IME、demo corpus 与崩溃/ENOSPC 均在 overlay 主壳下重跑通过；v0.2.2 及更早证据不被覆盖。
+
+## 6. v0.2.4 视觉与交互精修验收
+
+| 项目 | 结果 | 证据 |
+|---|---|---|
+| 顶栏 38px、tab 168×30、按钮 24×24 | PASS | `v0.2.4/m1a-shell-tabs.jsonl` 的 `chrome_geometry`；`m1a-chrome-zoom.png` |
+| 红绿灯与栏中心对齐（误差 ≤1px） | PASS | 2x 特写实测中心 18.5 vs 栏中心 19；`m1a-chrome-zoom.png` |
+| 文件树去三层胶囊；工具条 32、行 28、标题 28 | PASS | `v0.2.4/m1a-tree-shell.png`；`file_tree_geometry` 断言 |
+| 文件面板关闭后“显示文件清单”可重开 | PASS | `m1a-tree-file-pane-closed.png`、`m1a-tree-file-pane-reopened.png` |
+| 文件树/文件清单键盘 tree/listbox 与独立 cursor | PASS | `FileTree.test.tsx`（方向键/Home/End/Enter、附件选中） |
+| 四类浮层统一焦点陷阱、`aria-modal`、Esc/焦点还原 | PASS | `Modal.test.tsx`、`ConflictDialog.test.tsx`、`CommandPalette.test.tsx`、`QuickOpen.test.tsx`；`m1a-tree-new-folder-dialog.png` |
+| 880px 右栏自动收起，状态与视觉一致 | PASS | `m1a-tabs-narrow-panel.png`；`panel_toggled reason=narrow` |
+| 左栏/右栏可调宽并记忆 | PASS | `Resizer` 单测；左右栏宽度 localStorage 持久化 |
+| 次要文本对比度 ≥4.5:1 | PASS | `--text-secondary` 实测 5.46:1 on shell、6.14:1 on paper |
+| 状态栏左右分组、错误 popover、齿轮 20px | PASS | `m1a-tree-shell.png`、`StatusBar.test.tsx` |
+| 文案：扫描警告中文、去重复索引前缀、术语统一 | PASS | `copy.test.ts`、`FileTree.test.tsx` |
+
+v0.2.4 前端门禁：28 文件 / **233 passed + 1 skipped**；Rust 未改，**214 passed / 5 ignored**。E1：`accept-shell-tabs.sh`、`accept-shell-tree.sh` 均通过，证据 `evidence/v0.2.4/`。
+
+已知取舍：条件卸载模态的退出动画保持即时关闭（避免 160ms 内焦点/惰性悬空）；编辑器标题排版、语法标记显隐、深色主题切换仍归 M4。

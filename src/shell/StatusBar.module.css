@@ -3,72 +3,157 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  padding: 0 var(--sp-3);
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-2);
   border-top: 1px solid var(--hairline);
   background: var(--shell);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
   position: relative;
+}
+
+.left,
+.right {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.left {
+  flex: 1;
+}
+
+.right {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.item {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.vault {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.vaultName {
+  min-width: 0;
+  max-width: 24vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gear {
   flex-shrink: 0;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 20px;
   height: 20px;
-  margin-left: calc(-1 * var(--sp-1));
   border: none;
   background: transparent;
-  color: var(--muted);
+  color: var(--text-secondary);
   padding: 0;
   cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
 }
 
 .gear:hover,
 .gear:focus-visible {
   color: var(--accent);
+  background: var(--state-hover);
+}
+
+.errorWrap {
+  position: relative;
+  flex-shrink: 0;
 }
 
 .errorButton {
   border: none;
   background: transparent;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
   cursor: pointer;
   padding: 0;
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.errorButton:hover:not(:disabled),
+.errorButton[aria-expanded="true"] {
+  color: var(--ink);
 }
 
 .errorButton[aria-expanded="true"] {
   color: var(--accent);
 }
 
+.errorButton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .errorList {
   position: absolute;
-  bottom: 100%;
+  bottom: calc(100% + var(--sp-1-5));
   left: 0;
-  right: 0;
+  width: min(520px, calc(100vw - 32px));
+  max-height: 200px;
   margin: 0;
   padding: var(--sp-2) var(--sp-3);
   list-style: none;
   background: var(--paper);
-  border-top: 1px solid var(--hairline);
-  max-height: 160px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-popover);
   overflow: auto;
-  z-index: 90;
+  z-index: var(--z-menu);
 }
 
 .errorList li {
   display: flex;
   gap: var(--sp-3);
-  padding: 2px 0;
+  padding: var(--sp-1) 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.errorList li:first-child {
+  border-top: none;
 }
 
 .errorPath {
+  flex-shrink: 0;
+  max-width: 45%;
   font-family: var(--font-mono);
   color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saveState {
+  white-space: nowrap;
+}
+
+@media (max-width: 880px) {
+  .blocks {
+    display: none;
+  }
+
+  .vaultName {
+    max-width: 18vw;
+  }
 }
