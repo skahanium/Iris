@@ -400,7 +400,9 @@ fn copy_macos_metadata(source: &Path, dest: &Path) -> std::io::Result<()> {
         .map_err(|_| std::io::Error::other("源路径包含 NUL"))?;
     let dst = CString::new(dest.as_os_str().as_bytes())
         .map_err(|_| std::io::Error::other("目标路径包含 NUL"))?;
-    let flags = libc::COPYFILE_ACL | libc::COPYFILE_XATTR | libc::COPYFILE_METADATA;
+    // 只复制 ACL/xattr；不得复制 stat/时间戳，否则同长度保存后 mtime 不变，
+    // 索引对账会误判为未修改。mode 已由 set_permissions 单独保留。
+    let flags = libc::COPYFILE_ACL | libc::COPYFILE_XATTR;
     let rc = unsafe {
         libc::copyfile(
             src.as_ptr(),
@@ -843,6 +845,32 @@ mod tests {
             fs::metadata(&target).unwrap().permissions().mode() & 0o777,
             0o600
         );
+    }
+
+    #[test]
+    fn write_advances_mtime_on_save() {
+        use std::time::{Duration, SystemTime};
+
+        let v = TempVault::new();
+        let target = v.root.join("stamp.md");
+        fs::write(&target, "v1").unwrap();
+        let old = SystemTime::now() - Duration::from_secs(7200);
+        fs::File::options()
+            .write(true)
+            .open(&target)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        let before = fs::metadata(&target).unwrap().modified().unwrap();
+        let hash = blake3::hash(b"v1").to_hex().to_string();
+
+        let result = write_doc(&v.path(), "stamp.md", "v2", Some(&hash), &Actor::Editor).unwrap();
+        let after = fs::metadata(&target).unwrap().modified().unwrap();
+        assert!(
+            after > before,
+            "保存必须推进 mtime，不能复制旧时间戳（before={before:?} after={after:?}）"
+        );
+        assert!(result.mtime_ms > 0);
     }
 
     #[test]

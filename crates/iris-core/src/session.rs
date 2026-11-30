@@ -684,6 +684,26 @@ mod tests {
     }
 
     #[test]
+    fn doc_exists_falls_back_to_nfc_when_index_unavailable() {
+        let root = temp_vault();
+        fs::write(root.join("e\u{301}.md"), "# NFD\n").unwrap();
+        let mut session = Session::new();
+        session.vault = Some(
+            crate::vault::VaultSession::open(root.to_str().unwrap())
+                .unwrap()
+                .0,
+        );
+        session.index = None;
+
+        assert!(
+            session.doc_exists("é.md").unwrap(),
+            "索引不可用时也必须按 NFC 找到 NFD 文件"
+        );
+        assert!(!session.doc_exists("missing.md").unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn freeze_block_is_idempotent_and_writes_valid_inline_id() {
         let root = temp_vault();
         fs::write(root.join("a.md"), "# A\n\n段落\n").unwrap();

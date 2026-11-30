@@ -1,8 +1,8 @@
-# M1a 结果档案（v0.2.5）
+# M1a 结果档案（v0.2.6）
 
 > 2026-11-30 · 性能、残余与 M1b 输入的唯一维护处 · 总验收见 [acceptance.md](acceptance.md)
 > 证据分级：**E1** 真实应用 + 真实 vault + 磁盘/审计；**E2** 内核/会话；**E3** bench/模拟；**S** 环境性 SKIP。
-> v0.2.0–v0.2.4 证据保持原样；v0.2.4 视觉精修证据在 `evidence/v0.2.4/`；v0.2.5 地基证据在 `evidence/v0.2.5/`。
+> v0.2.0–v0.2.5 证据保持原样；v0.2.4 视觉精修证据在 `evidence/v0.2.4/`；v0.2.5 地基证据在 `evidence/v0.2.5/`；v0.2.6 为自检补丁，不新增 E1，新增崩溃 E2 证据。
 
 ## 1. 性能基线（2026-11-30）
 
@@ -23,7 +23,7 @@
 | 13 | `.iris` 体积 | <文本 ×3 | 文本 7.16MB / 索引 6.60MB ≈ **0.92×** | E3 |
 | 14 | 规模：2 万篇 / 500MB | 可扫描/索引/查询 | **20,000 篇 / 513,727,000B 文本**，生成 1.9s、扫描 1.7s、索引 259.8s；`.iris` 1,168,409,016B = **2.27×**；测试总耗时 264.6s（v0.2.5 实测） | E2 |
 
-release 端到端见 `evidence/v0.2.3/m1a-release-cold.txt`：脚本已实现真实 ⌘O/⌘P + AX 计时，但本机 AX 探针未取得编辑器焦点，结论 **PARTIAL**。release 冷启动硬门槛不以 debug 数字代替；如需发布级结论，在具备辅助功能权限的基准机上重跑该脚本。
+v0.2.6 未改 UI 与性能热路径，上表沿用 v0.2.5 实测；20k/崩溃证据仍在 `evidence/v0.2.5/`。release 端到端见 `evidence/v0.2.3/m1a-release-cold.txt`：脚本已实现真实 ⌘O/⌘P + AX 计时，但本机 AX 探针未取得编辑器焦点，结论 **PARTIAL**。release 冷启动硬门槛不以 debug 数字代替；如需发布级结论，在具备辅助功能权限的基准机上重跑该脚本。
 
 ## 2. 完整性与崩溃
 
@@ -113,10 +113,20 @@ M1b：rename/move/改链、属性、FTS；M2：视图/设置；M3：导出/表�
 
 - **路径身份**：NFC 作为链接/索引键，磁盘原形用于 IO；NFD 文件可读可链。重复 NFC 不再 `LIMIT 1`，相关链接显式悬空并记录扫描警告。所有读写/扫描/索引/监听不跟随符号链接；`doc.create`/`folder.create` 拒绝内部 symlink 目录。
 - **链接往返**：路径段 `#`、`%` 编码为 `%23`、`%25`，解析侧在 fragment 切分后解码；`C#.md`、`a%b.md` 可往返。`link.insert` 在目标歧义或不存在时返回悬空，不报假成功。
-- **写入元数据**：原子替换保留 Unix mode（失败即保存失败）；macOS 用 `copyfile` 尽力复制 ACL/xattr，失败记录警告；其他平台不承诺 ACL/xattr。`doc.save`/`doc.create`/`block.freeze`/`doc.reload` 统一 `.md` 文档闸门。
+- **写入元数据**：原子替换保留 Unix mode（失败即保存失败）；macOS 用 `copyfile` 尽力复制 ACL/xattr，失败记录警告；其他平台不承诺 ACL/xattr。v0.2.6 修正为不复制旧 mtime（见 §12）。`doc.save`/`doc.create`/`block.freeze`/`doc.reload` 统一 `.md` 文档闸门。
 - **前端会话**：`useDocumentSession` 以单一原子 `{path, coordinator, epoch}` 管理文档作用域；外部修改读取返回后校验会话与 hash，旧读取丢弃；`usePanelQueries` 在切文档时清空旧 outline/backlinks，旧查询不能回填。
 - **偏好与恢复**：`prefs.ts` 逐字段校验 `iris.*`，坏数据回退；`seeded` 区分初始态与显式折叠全部；`AppErrorBoundary` 提供“清除界面偏好并重载”，不触碰 vault。
 - **门禁**：`perf-gui.sh --strict` 断言冷启动/内存/输入 P95（900ms / 128MB / 23ms）；20k 测试生成 513.7MB 文本并断言索引 2.27×；`crash-app.sh` 每轮等待真实写入，10 轮 19 次；E1 主壳/文件树在 v0.2.5 二进制上重跑。
 - **测试**：前端 31 文件 / 245 passed + 1 skipped；Rust 222 passed / 5 ignored。新增 oracle 覆盖外部干净重载、脏缓冲冲突、保存中冲突、并发事件、标签切换保存失败、面板切换、只读与焦点还原。
 - **明确未做**：插件 caller/capability（M1b 入口评审）、FileTree 整体拆分（M1b 多选/右键时再做）、release 冷启动（仍 PARTIAL）。
 - 证据：`evidence/v0.2.5/`（`m1a-perf-gui.txt`、`m1a-scale-20k.txt`、`m1a-crash-session.txt`、`m1a-shell-tabs.*`、`m1a-shell-tree.*`）。
+
+## 12. v0.2.6 自检补丁
+
+- **发现**：v0.2.5 的 macOS 元数据复制使用 `COPYFILE_METADATA`，会把旧文件 mtime 一起带到新文件。索引对账以 size + mtime 为快速判据；内容变化但字节长度相同时，重启/重建可能把文件误判为未修改，留下旧索引。
+- **修复**：只复制 `COPYFILE_ACL | COPYFILE_XATTR`；mode 继续由 `set_permissions` 保留；新文件 mtime 由本次写入自然产生。`write_advances_mtime_on_save` 在旧 flag 下失败（before == after），修复后通过。
+- **补测**：`doc_exists_falls_back_to_nfc_when_index_unavailable` 覆盖索引不可用时的 NFC 回退；`commands.test.ts` 增加真实 `SaveCoordinator` + 真实 `docSaveExecutor`、只 mock `invoke` 的保存链路测试。
+- **口径修正**：App 级标签切换测试使用受控 coordinator；真实协调器由 `autosave.test.ts` 与上述 `commands.test.ts` 集成覆盖，不再写成“真实/受控”含混表述。
+- **崩溃**：v0.2.6 重跑会话级注入 10 轮 / 17 次写入，文件完整、索引可重建；证据 `evidence/v0.2.6/m1a-crash-session.txt`。
+- **门禁**：前端 31 文件 / **246 passed + 1 skipped**；Rust **224 passed / 5 ignored**。v0.2.6 不改变 UI 与性能热路径，E1 与 strict 性能沿用 v0.2.5 证据。
+- 文档：spec v0.22 增补“写入时间戳”；ADR-0008 记录 mtime 修正；roadmap 增加 v0.2.6。

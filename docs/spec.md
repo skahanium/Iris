@@ -1,6 +1,6 @@
 # 设计规约：数据与交互契约
 
-> v0.21 · 2026-11-30 · 状态：冻结
+> v0.22 · 2026-11-30 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -217,6 +217,7 @@ columns: [title, authors, year, rating, status]
 - 磁盘中的链接一律使用 `/` 作为分隔符，不使用反斜杠。
 - 导入 vault 时扫描上述冲突与非法名，生成报告，不静默改名。
 - **写入元数据**：Unix 权限位必须在原子替换后保留；无法保留时保存失败，不得静默放宽。macOS 额外尽力复制 ACL/xattr，失败记录警告；其他平台只承诺权限位语义，不承诺 ACL/xattr。
+- **写入时间戳**：原子替换后的 mtime 必须是本次保存时间；不得从旧文件复制时间戳。索引对账以 size + mtime 为快速判据，旧时间戳会让同字节长度的保存被误判为未修改。
 - 链接不得逃出 vault：解析后位于 vault 外的路径视为非法，导入时报告，运行时不跳转。
 - 平台承诺与验收见 [platforms.md](platforms.md)。
 
@@ -350,3 +351,4 @@ columns: [title, authors, year, rating, status]
 | 2026-11-30 | v0.19 | v0.2.3 主壳修正：titlebar overlay 与红绿灯同层；移除侧栏 vault 头；文件树双工具条/文件夹标题/单线分隔；`folder.create`、`file_list.folders`、`FileEntry.mtime_ms`；文件面板关闭/重开与搜索排序口径 |
 | 2026-11-30 | v0.20 | v0.2.4 视觉/交互精修：顶栏 38px 与 168×30 标签、24px 命中区；文件树去胶囊/28px 行/键盘 tree-listbox；统一浮层焦点与 880px 窄屏；左栏/右栏可调宽并记忆；次要文本对比度 ≥4.5:1 |
 | 2026-11-30 | v0.21 | v0.2.5 地基收口：NFC 身份键/磁盘原形 IO、重复 NFC 链接悬空、symlink 全链路不跟随、链接路径 `#`/`%` 编码、写入保留 mode 与 macOS ACL/xattr 尽力复制、性能 strict 门禁与 20k/500MB 规模实测 |
+| 2026-11-30 | v0.22 | v0.2.6 自检补丁：原子写只复制 ACL/xattr，不复制旧 mtime；保存后 mtime 必须推进，避免同长度保存被索引对账误判；补 NFC 无索引回退测试 |
