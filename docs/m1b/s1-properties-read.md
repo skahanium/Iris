@@ -12,8 +12,8 @@
 ### 做
 
 - 新增内核属性模块，解析 YAML frontmatter 的严格子集与顶层键 span。
-- 读取 vault 根 `iris.yaml` 的类型注册表；未知键保留，malformed 告警。
-- schema v4：`properties` 规范化表 + 索引；重建/增量维护。
+- 读取 vault 根 `iris.yaml` 的类型注册表；支持 `key: text` 与 `{type,label?,options?}`；未知键保留，malformed 告警。
+- schema v4：`properties` 规范化表 + 索引；重建/增量维护；新键 ordinal 追加到末尾。
 - 只读 IPC `properties_get` / `types_get`；TS 绑定。
 - 八类值的归一化与坏数据隔离。
 
@@ -50,10 +50,10 @@
 
 - 读取 `vault/iris.yaml`：
   - `dialect`、`types`、`plugins.enabled`；未知键保留在内存快照；
-  - `types.<name>.properties.<key>` 为八类之一；select 必须有 `options`；
-  - 重复键/非法类型/缺失 options 产生扫描警告。
-- malformed `iris.yaml`：vault 仍打开；`types_get` 返回错误状态；S2 的类型化写入禁用。
-- 注册表变化：打开 vault 时读取；`iris.yaml` 变动经 watcher 重新加载（不写文件）。
+  - `types.<name>.properties.<key>` 为八类之一，或 `{type,label?,options?}`；select 必须有 `options`；
+  - `label` 可选，缺失时 UI 回退键名；重复键/非法类型/缺失 options 产生扫描警告。
+- malformed/缺失 `iris.yaml`：vault 仍打开；`types_get` 返回空注册表或错误状态；S2 的类型化写入禁用，面板提示配置 `iris.yaml`。
+- 注册表变化：打开 vault 时读取；`iris.yaml` 变动经 watcher 重新加载（不写文件）；既有属性行不迁移，读取时按新注册表重新校验并标未知/非法。
 
 ### 4.3 schema v4 与索引
 
@@ -67,8 +67,9 @@
 
 ### 4.4 只读 IPC
 
-- `properties_get(doc)` 返回：
-  - `doc`、`type`（笔记 `type` 属性）、`properties`（key/type/value/raw?）、`warnings`；
+- `properties_get(doc)` 固定返回：
+  - `doc`、`type`（笔记 `type` 属性，可为 null）、`properties:[{key,type,value}]`、`warnings`；
+  - 不含 `raw` 可选字段；原始 YAML 只在 S2 写回器内部使用。
   - 索引不可用返回 `INDEX_UNAVAILABLE`；坏 frontmatter 返回可展示错误。
 - `types_get()` 返回注册表快照或错误；不依赖索引。
 - 前端只在 `src/ipc/commands.ts` 封装；生成 TS 绑定。
@@ -77,7 +78,7 @@
 
 - 八类值各一条；注释/顺序读回；未知键；锚点/多行标记 unsupported。
 - 坏 YAML、未闭合 frontmatter、CRLF、NFD 文件名。
-- 2k 文档属性读取预算与索引体积记录。
+- 2k 单文档属性读取只记录观测值，对照 16ms 目标线；不引用不存在的硬门槛；索引体积记录。
 - 重建两次属性行一致；重建不修改 vault hash。
 
 ## 5. 验收
@@ -87,7 +88,7 @@
 | E2 | 八类解析、坏数据隔离、未知类型、malformed iris.yaml |
 | 索引 | schema v4 重建/增量一致；vault 零写入 |
 | IPC | `properties_get` / `types_get` 有 Rust/TS 绑定与错误码 |
-| 性能 | 2k 属性读取在预算内；索引体积仍 <文本 ×3 |
+| 性能 | 2k 单文档属性读取记录并对照 16ms 目标线；索引体积仍 <文本 ×3 |
 | 门禁 | fmt/clippy/test、typecheck（如动前端）、check-version/boundaries |
 
 ## 6. 风险与退出

@@ -1,6 +1,6 @@
 # M1b S5 · rename/move 与 links.rewrite
 
-> 所属：M1b · 依赖：S1/S4 · 规模：M（4–5 天） · 状态：未开工
+> 所属：M1b · 依赖：S1 · 规模：M（4–5 天） · 状态：未开工
 > 总纲：[plan.md](plan.md) · 契约：[spec §2.4/§2.9](../spec.md) · 命令：[commands.md](../commands.md)
 
 ## 1. 目标
@@ -26,9 +26,9 @@
 
 ## 3. 前置条件
 
-- S1 索引 links 行与路径身份稳定；S4 的索引更新路径可复用。
+- S1 索引 links 行与路径身份稳定；S5 不依赖 FTS。
 - v0.2.5 的路径校验、symlink 拒绝、NFC 键、写入闸门不改。
-- S0 已定稿 rename 冲突与改链失败语义。
+- S0 已定稿 rename 冲突、大小写-only 与改链失败语义。
 
 ## 4. 施工步骤
 
@@ -36,7 +36,8 @@
 
 - 校验：
   - 源必须是已存在 `.md`；目标是 vault 内路径；
-  - 拒绝非 `.md`、`.iris`/dot 目录、symlink 组件、大小写/NFC 重名、目标已存在；
+  - 拒绝非 `.md`、`.iris`/dot 目录、symlink 组件、目标已存在；
+  - NFC 重名拒绝；大小写-only 重命名排除源文件自身，必要时用临时名两步完成；
   - `newName` 只允许文件名，`newFolder` 只允许目录路径。
 - 使用 `std::fs::rename`（同 vault 同卷），保留 mode/xattr；失败返回具体错误。
 - 成功后：
@@ -55,14 +56,16 @@
   - 收集所有新内容与 expectedHash；逐文件 `write_doc`；
   - 任一失败返回 `PARTIAL_REWRITE { rewritten, failed }`，已成功的保留；
   - 重试幂等：再次运行只处理仍指向 oldPath 的链接。
-- 顺序：先 rename 文件，再 rewrite；崩溃时链接可能暂时悬空，索引可恢复，重试可收敛。
+- 顺序：先 rename 文件，再 rewrite；返回 `{path, partial, rewritten, failed}`（公共命令成功 + 部分报告），内部 `links.rewrite` 可返回 `PARTIAL_REWRITE`。
+- 崩溃残留：rename 与改链之间崩溃可能留下悬空链接；M1b 不引入 journal、不自动重放，M2 评估 repair。重试仅在进程内 `partial` 结果可用。
+- 活动文档：被改链波及的活动文档先 `ensureSaved`，写后 `readDoc` → `attachDoc` 重挂缓冲；其他打开标签只更新路径/从磁盘重读。
 - 索引：写后更新 links/backlinks；外部改名仍按悬空处理。
 
 ### 4.3 UI
 
 - 文件树文件行/命令面板提供“重命名”“移动”；弹窗输入名称/目录，复用现有浮层焦点/错误语言。
-- 打开标签：rename/move 后路径更新，内容与撤销栈不丢；保存使用新路径。
-- 失败：`PARTIAL_REWRITE` 显示已完成/失败数量与重试入口；不谎报成功。
+- 打开标签：被改名文档路径更新；活动文档重挂后保存使用新路径（CM6 撤销栈重置，需在 UI 说明）；其他标签切回时从磁盘读取。
+- 失败：`partial`/`PARTIAL_REWRITE` 显示已完成/失败数量与重试入口；不谎报成功。
 - 空名/非法名/冲突就地提示，不关闭弹窗。
 
 ### 4.4 测试
@@ -70,17 +73,19 @@
 - 20 次连续 rename：所有链接 `ok`、无反链丢失、磁盘 hash 符合预期。
 - 跨目录 move、相对路径、`#`/`%` 文件名、NFC/大小写冲突。
 - 同文档块引用/嵌入不变；目标块 fragment 保留。
-- 部分失败注入（只读/冲突/写入失败）：返回清单；重试后收敛。
+- 部分失败注入（只读/冲突/写入失败）：返回清单；进程内重试后收敛；进程崩溃残留写入 results。
 - 外部改名仍为悬空；不自动修。
+- 活动文档 B 含指向 A 的链接：重命名 A 后 B 缓冲/hash 同步，自动保存不回滚改链。
 
 ## 5. 验收
 
 | 项 | 通过条件 |
 |---|---|
-| E1 | 20 次改名零断链；打开标签/保存路径正确 |
-| 安全 | 冲突/非法名/symlink/非 md 拒绝；失败不覆盖 |
-| 部分失败 | `PARTIAL_REWRITE` 清单准确；重试幂等 |
+| E1 | 20 次改名零断链；打开标签/保存路径正确；被改链活动文档缓冲/hash 同步 |
+| 安全 | 冲突/非法名/symlink/非 md 拒绝；失败不覆盖；大小写-only 允许且不产生双文件 |
+| 部分失败 | `doc.rename` 返回 `{path,partial,rewritten,failed}`；`links.rewrite` 清单准确；进程内重试幂等 |
 | 链接语义 | 显示文本/快照/fragment/embed 不变；同文档 `#^id` 不动 |
+| 崩溃残留 | 进程在 rename/rewrite 之间崩溃时悬空可见，不自动重放；写入 results |
 | 测试 | Rust 改链/路径测试 + App 集成；`accept-m1b-rename.sh` |
 | 门禁 | fmt/clippy/test、typecheck/lint/build、check-version/boundaries |
 

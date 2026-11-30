@@ -11,9 +11,9 @@
 
 ### 做
 
-- 100 条文献属性语料与真实工作流（属性整理 + 搜索 + 连续改链）。
-- E1 脚本与证据：属性面板、搜索、rename 20 次、错误/冲突。
-- 性能：2k/20k FTS、属性读取、索引体积；strict 门禁沿用/扩展。
+- 100 条文献属性语料与真实工作流（S3 起用属性面板开始积累，S6 只验收；属性整理 + 搜索 + 连续改链）。
+- E1 脚本与证据：属性面板、搜索、rename 20 次、活动缓冲自写、错误/冲突。
+- 性能：2k/20k FTS、属性读取、索引体积；GUI strict + 独立 `perf-search.sh --strict`。
 - `docs/m1b/acceptance.md`、`results.md`、`evidence/README.md`；v0.3.0 证据目录。
 - roadmap/README/platforms/spec/decisions 同步；版本 0.3.0 三处校验。
 - 验收通过后合入 `main`，annotated tag `v0.3.0`。
@@ -35,15 +35,16 @@
 ### 4.1 DoD 语料
 
 - 目标：≥100 条真实文献带属性（type/title/authors/year/rating/status/tags 等）。
+- 归属：S3 属性面板可用后即开始用真实文献整理，S6 只验收；不把积累工作压到收口。
 - 真实语料由用户提供或使用真实积累；若只能使用人工构造语料，DoD 标 **PARTIAL / curated**，不写成真实 dogfood。
 - 验证：属性面板批量整理、按属性/标题搜索、连续 rename 20 次后反链仍完整。
 - 记录：`docs/m1b/evidence/v0.3.0/m1b-dod-*`。
 
 ### 4.2 E1 脚本与证据
 
-- `scripts/accept-m1b-properties.sh`：打开文档 → 改 text/select/multi_select → 磁盘 frontmatter 保留注释/顺序；非法值不落盘。
-- `scripts/accept-m1b-search.sh`：⌘⇧F 输入 → 结果数/路径/snippet → 打开并定位块；短查询提示。
-- `scripts/accept-m1b-rename.sh`：20 次 rename/move → 全库链接 `ok`；打开标签路径同步；部分失败注入。
+- `scripts/accept-m1b-properties.sh`：打开文档 → 改 text/select/multi_select → 磁盘 frontmatter 保留注释/顺序；非法值不落盘；活动缓冲/hash 同步，自动保存不回滚属性。
+- `scripts/accept-m1b-search.sh`：⌘⇧F 输入 → 结果数/路径/snippet → 打开并定位块；短查询提示；2k/20k 预算由 `perf-search.sh` 另证。
+- `scripts/accept-m1b-rename.sh`：20 次 rename/move → 全库链接 `ok`；打开标签路径同步；被改链活动文档缓冲同步；部分失败注入。
 - 证据写 `docs/m1b/evidence/v0.3.0/`；不覆盖 `docs/m1a/evidence/`。
 - 所有 marker 断言数据结果，不以“事件发生”代替“数据正确”。
 
@@ -51,8 +52,8 @@
 
 - 2k：属性读取、FTS 首次结果、保存/索引；2k 冷启动/内存沿用 M1a 口径。
 - 20k/500MB：FTS 查询、属性读取、索引体积 <文本 ×3；夜间显式运行。
-- `perf-gui.sh` 需支持 M1b 证据目录（参数或新脚本），禁止覆盖 v0.2.5 证据。
-- strict 不通过则阻断收口；短查询单独记录，不冒充 FTS 达标。
+- `perf-gui.sh --strict` 与 `perf-search.sh --strict` 都输出 M1b 证据目录，禁止覆盖 v0.2.5 证据。
+- GUI strict 断言冷启动/内存/输入；search strict 断言 ≥3 字符 2k/20k <50ms、短查询 2k <100ms。任一不通过则阻断收口。
 
 ### 4.4 文档与版本
 
@@ -72,8 +73,8 @@
 | 项 | 通过条件 |
 |---|---|
 | DoD | 100 条文献属性（或明确 PARTIAL）；20 次 rename 零断链；命令目录一致 |
-| E1 | 属性/搜索/rename/错误矩阵均有数据断言与证据 |
-| 性能 | 2k/20k FTS、属性、体积；strict 全过或明确降级 |
+| E1 | 属性/搜索/rename/活动缓冲/错误矩阵均有数据断言与证据 |
+| 性能 | GUI strict + `perf-search.sh --strict`；2k/20k FTS、短查询、属性、体积全过或明确降级 |
 | 文档 | acceptance/results/evidence/README/roadmap/spec 同步 |
 | 版本 | 0.3.0 三处同步；tag 在 main 合并提交 |
 | 门禁 | Rust/前端/版本/边界全绿 |
