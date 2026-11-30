@@ -1,0 +1,13 @@
+S6 错误矩阵（E1，真实应用）
+E1 悬空块引用：快照 + 目标已删除（dangling_links count=1）→ m1a-s6-err-dangling.png
+E2 缺失附件：〔缺失附件 · 路径〕占位框（missing_assets）→ m1a-s6-err-attachment.png
+E3 解析失败：原文显示不改写、index_status parse_errors=1 → m1a-s6-err-parse.png
+E4 索引不可用：面板报 INDEX_UNAVAILABLE、正文保留原文语法 → m1a-s6-err-index.png
+E5 只读目录：保存失败显式（doc_save_error、无 doc_saved）、文件 hash 不变 → m1a-s6-err-readonly.png
+E6 非法名：doc_readonly 与只读横幅、内容不改写 → m1a-s6-err-name.png
+E7 目标改名：1s 内转悬空、status/snapshot 保留 → m1a-s6-err-rename.png
+E8 链接路径逃逸：invalid_links 可见占位、不入链接表、运行时不跳转、正文一字不少（契约 §2.9）→ m1a-s6-err-escape.png
+恢复路径：悬空→修复目标/删除引用；缺失附件→补文件；解析失败→修 frontmatter；
+索引不可用→移除 .iris 占位后重开重建；只读→恢复写权限；非法名→重命名文件（M1b）；
+逃逸链接→改写为合法相对路径（占位样式见 m1a-s6-err-escape.png）。
+ok=true

@@ -4,7 +4,7 @@
 
 ## 约定
 
-- ID 形如 `namespace.verbNoun`；核心用功能域（app / doc / editor / view / export / search），插件命令必须以 `pluginId.` 为前缀。
+- ID 形如 `namespace.verbNoun`；核心用功能域（app / doc / folder / editor / view / export / search），插件命令必须以 `pluginId.` 为前缀。
 - 本表登记 ID、参数、作用、可见性与里程碑；返回、`when`、可取消性在实现时于代码中定义；M1a 起按阶段补入本表。
 - 只读查询不强制走命令；事件只作失效信号，订阅者必须回查（spec §3.2 与 S3）。
 - 命令表分公共与内部两栏；插件只能调用公共命令。**可见性只约束插件通道，不约束宿主 UI**：宿主可列出并执行全部命令。
@@ -16,6 +16,7 @@
 | `app.openVault` | path | 打开文件夹为 vault | 内部 | M0 |
 | `app.about` | — | 显示版本与构建信息 | 公共 | M0 |
 | `doc.create` | folder, name, content? | 新建文档 | 公共 | M0 |
+| `folder.create` | folder?, name | 在当前文件夹下新建单层文件夹；must-not-exist | 内部 | v0.2.3 |
 | `doc.openQuickly` | query? | 宿主 UI：请求打开快速打开面板，返回 `{action:"quickOpen",query?}`；候选来自 `doc_list` | 内部 | M0 |
 | `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
@@ -58,7 +59,7 @@
 | `outline` | doc | 文档大纲（标题层级/文本/地址/起点） | S4 |
 | `missing_assets` | doc | 缺失附件清单（图片/非 md 目标，raw + 路径） | S4 |
 | `invalid_links` | doc | 非法链接清单（路径逃逸/绝对路径等，raw + 路径） | v0.2.1 |
-| `file_list` | folder? | 文件清单（md + 常见附件，只列不算索引） | S5 |
+| `file_list` | folder? | 文件清单：entries（md + 常见附件，含 size/mtime）+ folders（含空目录）+ warnings | S5/v0.2.3 |
 | `link_candidates` | doc, query, limit? | `[[` 补全候选 | S2 |
 | `links_for_source` | doc | 来源文档链接清单（含悬空） | S1 |
 | `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空） | S1 |
@@ -109,3 +110,4 @@
 - S5 新增只读查询 `file_list`（文件清单，独立于 documents 表），不注册为命令；附件变化经 `docs.changed` 刷新清单，不触发索引解析。
 - v0.2.1 新增只读查询 `invalid_links`（非法链接，不依赖索引）；编辑器以 `〔非法链接 · 路径〕` 占位显示，源码模式保留原文。
 - M1b 计划命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）已登记但**未实现**；开工前先评审参数与写路径。
+- v0.2.3 文件树工具条（排序/折叠展开/搜索/eye/关闭文件面板/定位）是宿主 UI，不新增插件命令；`folder.create` 是内部写入命令。

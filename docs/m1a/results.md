@@ -1,37 +1,37 @@
-# M1a 结果档案（v0.2.2）
+# M1a 结果档案（v0.2.3）
 
 > 2026-11-30 · 性能、残余与 M1b 输入的唯一维护处 · 总验收见 [acceptance.md](acceptance.md)
 > 证据分级：**E1** 真实应用 + 真实 vault + 磁盘/审计；**E2** 内核/会话；**E3** bench/模拟；**S** 环境性 SKIP。
-> v0.2.0/v0.2.1 证据保持原样；v0.2.2 主壳证据在 `evidence/v0.2.2/`。
+> v0.2.0–v0.2.2 证据保持原样；v0.2.3 主壳/文件树证据在 `evidence/v0.2.3/`。
 
 ## 1. 性能基线（2026-11-30）
 
 | # | 项 | 预算/口径 | 实测 | 等级 |
 |---|---|---|---|---|
-| 1 | 2k 扫描 | 记录 | **19.3ms** | E3 |
-| 2 | 2k 首索引（含 links） | 记录 | **563.5ms** | E3 |
-| 3 | 2k 冷启动 → 可输入 | <1s（spec §4.1 硬门槛） | **886ms**（debug，E1 测试钩子）；release 端到端 **PARTIAL** | E1/部分 |
-| 4 | 30k 保存（写入+索引） | <100ms | **p50 13.8ms / p95 18.0ms**（10） | E3 |
-| 5 | 30k 保存（含 ID 仲裁） | 记录 | **p50 13.8ms / p95 14.4ms**（10） | E3 |
-| 6 | 30k 击键→下一帧 | <50ms 输入；16ms 帧 M4 | **p95 22ms**（debug 100 样本） | E1 |
-| 7 | freeze / link.insert 写路径 | 记录 | **p50 5.0ms / p95 6.1ms** | E3 |
-| 8 | links_for_source（2k） | 记录 | **p50 12.1µs / p95 14.4µs** | E3 |
-| 9 | backlinks_for（2k） | 记录 | **p50 9.8µs / p95 10.8µs** | E3 |
-| 10 | file_list（2k+100 附件） | 记录；1s 内可见 | 查询 **p50 15.2ms / p95 15.6ms**；E1 全链路 **273ms** | E3/E1 |
-| 11 | outline（2k） | 记录 | **p50 51.5µs / p95 59.3µs** | E3 |
+| 1 | 2k 扫描 | 记录 | **19.5ms** | E3 |
+| 2 | 2k 首索引（含 links） | 记录 | **564.9ms** | E3 |
+| 3 | 2k 冷启动 → 可输入 | <1s（spec §4.1 硬门槛） | **876ms**（debug，E1 测试钩子）；release 端到端 **PARTIAL** | E1/部分 |
+| 4 | 30k 保存（写入+索引） | <100ms | **p50 12.4ms / p95 17.1ms**（10） | E3 |
+| 5 | 30k 保存（含 ID 仲裁） | 记录 | **p50 12.8ms / p95 13.2ms**（10） | E3 |
+| 6 | 30k 击键→下一帧 | <50ms 输入；16ms 帧 M4 | **p95 21ms**（debug 100 样本） | E1 |
+| 7 | freeze / link.insert 写路径 | 记录 | **p50 7.0ms / p95 8.0ms** | E3 |
+| 8 | links_for_source（2k） | 记录 | **p50 11.7µs / p95 13.2µs** | E3 |
+| 9 | backlinks_for（2k） | 记录 | **p50 9.5µs / p95 10.3µs** | E3 |
+| 10 | file_list（2k+100 附件） | 记录；1s 内可见 | 查询 **p50 15.3ms / p95 15.6ms**；E1 全链路 **283ms** | E3/E1 |
+| 11 | outline（2k） | 记录 | **p50 51.9µs / p95 63.6µs** | E3 |
 | 12 | 常驻内存（2k） | <600MB | **132MB**（debug 进程树 RSS） | E1 |
 | 13 | `.iris` 体积 | <文本 ×3 | 文本 7.16MB / 索引 6.60MB ≈ **0.92×** | E3 |
-| 14 | 规模：2 万篇 / 500MB | 可扫描/索引/查询 | **20,000 篇 / 484MB**，扫描 1.8s、冷索引 82.4s、`.iris` 0.69×（v0.2.0 实测，v0.2.1 未重跑） | E2 |
+| 14 | 规模：2 万篇 / 500MB | 可扫描/索引/查询 | **20,000 篇 / 484MB**，扫描 1.8s、冷索引 82.4s、`.iris` 0.69×（v0.2.0 实测，v0.2.3 未重跑） | E2 |
 
-release 端到端见 `evidence/v0.2.2/m1a-release-cold.txt`：脚本已实现真实 ⌘O/⌘P + AX 计时，但本机 AX 探针未取得编辑器焦点，结论 **PARTIAL**。release 冷启动硬门槛不以 debug 数字代替；如需发布级结论，在具备辅助功能权限的基准机上重跑该脚本。
+release 端到端见 `evidence/v0.2.3/m1a-release-cold.txt`：脚本已实现真实 ⌘O/⌘P + AX 计时，但本机 AX 探针未取得编辑器焦点，结论 **PARTIAL**。release 冷启动硬门槛不以 debug 数字代替；如需发布级结论，在具备辅助功能权限的基准机上重跑该脚本。
 
 ## 2. 完整性与崩溃
 
 | 套件 | 结果 | 等级 |
 |---|---|---|
 | `crash-write.sh` ×50 | 50/50；真实写入 151 次；无半截文件；临时清理边界正确；索引可重建（v0.2.0 基线） | E2 |
-| `crash-app-e1.sh` ×5（v0.2.2） | 自动打开→编辑→⌘S→再编辑→kill -9；完整旧/新内容、审计 begin/commit、pid/hash、索引校验全过；归档 `m1a-crash-*.jsonl` | E1 |
-| `disk-full-check.sh`（v0.2.2） | 8MB HFS+ 小卷：1KB 成功、16MB 显式失败、原文件 hash 不变、临时文件清理 | E1 |
+| `crash-app-e1.sh` ×5（v0.2.3） | 自动打开→编辑→⌘S→再编辑→kill -9；完整旧/新内容、审计 begin/commit、pid/hash、索引校验全过；归档 `m1a-crash-*.jsonl` | E1 |
+| `disk-full-check.sh`（v0.2.3） | 8MB HFS+ 小卷：1KB 成功、16MB 显式失败、原文件 hash 不变、临时文件清理 | E1 |
 | S4/S5/S6 E1 | 验收期间 vault 零写入（预期冻结/插入除外），SHA256 前后一致 | E1 |
 
 ## 3. 错误与失效矩阵
@@ -46,7 +46,7 @@ release 端到端见 `evidence/v0.2.2/m1a-release-cold.txt`：脚本已实现真
 
 ## 4. IME 回归
 
-A1–A4 与真实中文输入法组合态通过；A5 真实键入 `[[`，断言无 `completion_opened`。证据：`v0.2.2/m1a-s6-ime.jsonl`、`m1a-s6-ime-composing.png`。
+A1–A4 与真实中文输入法组合态通过；A5 真实键入 `[[`，断言无 `completion_opened`。证据：`v0.2.3/m1a-s6-ime.jsonl`、`m1a-s6-ime-composing.png`。
 已知输入法行为：候选窗第一项为原文拼音时，Enter 可能上屏拼音文本；这是输入法行为，不记为产品缺陷。
 
 ## 5. Curated acceptance corpus（demo，非真实 dogfood）
@@ -78,7 +78,7 @@ A1–A4 与真实中文输入法组合态通过；A5 真实键入 `[[`，断言�
 
 M1b：rename/move/改链、属性、FTS；M2：视图/设置；M3：导出/表格组件/附件预览；M4：动效、深色、标记显隐、字体/强调色偏好、连续一周真实 dogfood。
 
-## 8. v0.2.2 主壳补丁
+## 8. v0.2.2 主壳补丁（已被 v0.2.3 取代）
 
 - 顶部 tab 栏统一文档标签、侧栏开关、面板开关；侧栏头只保留库名；右栏内部删除重复收起按钮。
 - 打开 vault 入口收进 `文件 > 打开文件夹…` 与 `⌘O`；`文件 > 关闭标签页` 走宿主 UI。
@@ -86,3 +86,13 @@ M1b：rename/move/改链、属性、FTS；M2：视图/设置；M3：导出/表�
 - 底部状态栏恢复设置齿轮；设置面板本体仍归 M2，当前只提示。
 - 性能口径不变（v0.2.2 未改变索引/保存/解析热路径）；主壳 E1 证据见 [evidence/v0.2.2/m1a-shell-tabs.txt](evidence/v0.2.2/m1a-shell-tabs.txt)。
 - 新增前端口径：25 文件 / 213 passed + 1 skipped；S3/S4/S5/S6 在新主壳下回归通过。
+
+## 9. v0.2.3 主壳与文件树补丁
+
+- 窗口使用 macOS titlebar overlay；红绿灯、侧栏开关、文档标签与面板开关同层；删除侧栏 vault header。
+- 文件树按 File Tree Alternative 结构：文件夹工具条 + 树 + 单线分隔 + 文件工具条 + 文件夹标题 + 文件清单；文件行 1px 分隔。
+- `folder.create`（内部，must-not-exist）与 `FileList.folders` 落地；空文件夹可见；`FileEntry.mtime_ms` 支持按修改时间排序。
+- 文件工具条：关闭文件面板、显示/隐藏子文件夹文件、名称搜索（含 `all:`）、文件排序、新建笔记（当前文件夹）；文件夹工具条：新建文件夹、排序、全部折叠/展开。
+- 工具条状态按 vault 持久化到 localStorage；侧栏折叠不丢 FileTree 展开状态。
+- 性能：bench 2k 索引 564.9ms、30k 保存 p95 17.1ms、2k 冷启动 debug 876ms、击键 p95 21ms、内存 132MB；S5 2k 文件清单 283ms。
+- E1：`accept-shell-tabs.sh`、`accept-shell-tree.sh`；证据 `evidence/v0.2.3/`。

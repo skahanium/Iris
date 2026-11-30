@@ -1,9 +1,9 @@
-# M1a macOS 验收档案（v0.2.2）
+# M1a macOS 验收档案（v0.2.3）
 
-> 日期：2026-11-30 · 结论：**M1a（macOS）技术验收通过；v0.2.2 主壳补丁通过；release 冷启动与真实 dogfood 明确为 PARTIAL**
-> 基线：`v0.2.0`/`v0.2.1` tag 不动；本档案对应 `v0.2.2` 补丁分支
+> 日期：2026-11-30 · 结论：**M1a（macOS）技术验收通过；v0.2.3 主壳与文件树补丁通过；release 冷启动与真实 dogfood 明确为 PARTIAL**
+> 基线：`v0.2.0`–`v0.2.2` tag 不动；本档案对应 `v0.2.3` 补丁分支
 > 机器：Apple Silicon（M 系，16GB）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟
-> 契约：[spec](../spec.md)（v0.18）· [commands](../commands.md) · [platforms](../platforms.md)
+> 契约：[spec](../spec.md)（v0.19）· [commands](../commands.md) · [platforms](../platforms.md)
 
 本表是 M1a **唯一**的 pass/fail/证据矩阵；性能数字、残余项与 M1b 输入只在 [results.md](results.md) 维护。Windows 实测后置 v1.1；真实个人 dogfood 后置 M4。
 
@@ -35,24 +35,24 @@
 | S3-4 | 悬空不丢快照、可找回 | PASS | `m1a-s3-dangling.png` + 状态转换断言 |
 | S3-5 | 面板 1s 内刷新不打断编辑 | PASS | `backlinks_loaded ms=122`（含 120ms 防抖） |
 | S3-6 | 设计屏 4 核心结构一致 | PASS | `m1a-s3-panel*.png`、窄屏 880px 收起 |
-| S4-1 | 大纲与标题树一致 | PASS | E1 `outline_probe` 3 标题；`v0.2.2/m1a-s4-outline-embeds.jsonl` |
+| S4-1 | 大纲与标题树一致 | PASS | E1 `outline_probe` 3 标题；`v0.2.3/m1a-s4-outline-embeds.jsonl` |
 | S4-2 | 30k 定位准确 | PASS | `outline_offsets_are_exact_in_30k_doc` + E1 `outline_located` |
-| S4-3 | 嵌入只读且不写入 | PASS | E1 SHA256 前后一致（`v0.2.2/m1a-s4-disk.txt`） |
-| S4-4 | 缺失目标/附件显示快照/占位 | PASS | `v0.2.2/m1a-s4-missing.png`、`m1a-s6-err-attachment.png` |
-| S4-5 | 悬停卡来源 = 来源文档/块，不是目标 | PASS | `linkHover.test.ts` + E1 `links_for_source` source 字段断言 + `v0.2.2/m1a-s4-hover.png` |
-| S4-6 | 设计屏 1/2 结构一致 | PASS | `v0.2.2/m1a-s4-*.png` |
-| S5-1 | 附件进浏览器不增 docs/blocks | PASS | 单测 + E1 对照（`v0.2.2/m1a-s5-disk.txt`） |
-| S5-2 | 2k 文档 + 附件可响应 | PASS | E1 `files_refreshed ms=273`（2000 md + 100 附件） |
+| S4-3 | 嵌入只读且不写入 | PASS | E1 SHA256 前后一致（`v0.2.3/m1a-s4-disk.txt`） |
+| S4-4 | 缺失目标/附件显示快照/占位 | PASS | `v0.2.3/m1a-s4-missing.png`、`m1a-s6-err-attachment.png` |
+| S4-5 | 悬停卡来源 = 来源文档/块，不是目标 | PASS | `linkHover.test.ts` + E1 `links_for_source` source 字段断言 + `v0.2.3/m1a-s4-hover.png` |
+| S4-6 | 设计屏 1/2 结构一致 | PASS | `v0.2.3/m1a-s4-*.png` |
+| S5-1 | 附件进浏览器不增 docs/blocks | PASS | 单测 + E1 对照（`v0.2.3/m1a-s5-disk.txt`） |
+| S5-2 | 2k 文档 + 附件可响应 | PASS | E1 `files_refreshed ms=283`（2000 md + 100 附件） |
 | S5-3 | 路径逃逸不列出 | PASS | `file_list_skips_symlinks_and_never_escalates` + E1 |
 | S5-4 | 外部变化 1s 内刷新 | PASS | E1 外部删除附件 1s 内 2→1 |
 | S5-5 | 文件浏览器状态保持（折叠/附件条/当前目录） | PASS | `FileTree.test.tsx` 10/10（首次异步清单、刷新不重置折叠、切换清除附件、坏目录回退） |
-| S5-6 | 设计屏 1 结构一致 | PASS | `v0.2.2/m1a-s5-*.png` |
-| S6-1 | 摘录工作流（curated corpus，demo） | **PARTIAL** | 29→30 条、快照不刷新、点击定位、现场冻结 + `[[` 插入均过；语料为人工构造，不是真实个人 dogfood（`v0.2.2/m1a-s6-dogfood.jsonl`） |
+| S5-6 | 设计屏 1 结构一致 | PASS | `v0.2.3/m1a-s5-*.png` |
+| S6-1 | 摘录工作流（curated corpus，demo） | **PARTIAL** | 29→30 条、快照不刷新、点击定位、现场冻结 + `[[` 插入均过；语料为人工构造，不是真实个人 dogfood（`v0.2.3/m1a-s6-dogfood.jsonl`） |
 | S6-2 | 29 条链接/反链往返（demo） | **PARTIAL** | 24 块 + 2 嵌入 + 3 文档，全 `ok`；计数与三类均由脚本精确断言 |
-| S6-3 | 无数据丢失/半截写入 | PASS | `crash-write.sh` 50/50、`crash-app-e1.sh` 5/5、`disk-full-check.sh`；E1 审计与 hash 校验；v0.2.2 归档见 `v0.2.2/m1a-crash-*`、`m1a-disk-full.txt` |
-| S6-4 | 错误矩阵有用户可见状态 | PASS | 八场景全部由 `accept-s6-errors.sh` 断言：`doc_save_error`、`doc_readonly`、`parse_errors=1`、`invalid_links` 占位；`v0.2.2/m1a-s6-err-*.png` |
-| S6-5 | IME 回归（组合态不误触、拆分/合并不回退） | PASS | A1–A4 + A5 真实键入 `[[` 断言无 `completion_opened`；`v0.2.2/m1a-s6-ime.jsonl` |
-| S6-6 | 性能硬门槛与新操作记录 | **PARTIAL** | bench 全绿、debug 2k 冷启动 886ms、击键 p95 22ms、保存 p95 18.0ms；release 端到端 AX 探针本机失败，release 冷启动不冒充达标 |
+| S6-3 | 无数据丢失/半截写入 | PASS | `crash-write.sh` 50/50、`crash-app-e1.sh` 5/5、`disk-full-check.sh`；E1 审计与 hash 校验；v0.2.3 归档见 `v0.2.3/m1a-crash-*`、`m1a-disk-full.txt` |
+| S6-4 | 错误矩阵有用户可见状态 | PASS | 八场景全部由 `accept-s6-errors.sh` 断言：`doc_save_error`、`doc_readonly`、`parse_errors=1`、`invalid_links` 占位；`v0.2.3/m1a-s6-err-*.png` |
+| S6-5 | IME 回归（组合态不误触、拆分/合并不回退） | PASS | A1–A4 + A5 真实键入 `[[` 断言无 `completion_opened`；`v0.2.3/m1a-s6-ime.jsonl` |
+| S6-6 | 性能硬门槛与新操作记录 | **PARTIAL** | bench 全绿、debug 2k 冷启动 876ms、击键 p95 21ms、保存 p95 17.1ms；release 端到端 AX 探针本机失败，release 冷启动不冒充达标 |
 | S6-7 | 验收矩阵每行有证据 | PASS | 本表证据列全部可追溯至 `evidence/` 或测试名 |
 | S6-8 | 分支无临时钩子/调试输出 | PASS | 测试钩子仅 `cfg!(debug_assertions)`；`check-boundaries` 通过；diff 审计无 console 业务输出 |
 
@@ -61,16 +61,16 @@
 ```text
 cargo fmt --check                 通过
 cargo clippy --workspace --all-targets -- -D warnings  零告警
-cargo test --workspace --locked   210 passed / 5 ignored（180 lib + 9 app + 21 集成）
+cargo test --workspace --locked   214 passed / 5 ignored（184 lib + 9 app + 21 集成）
 cargo bench -p iris-core --bench m0                    全项输出（见 results §1）
 pnpm typecheck                    通过
 pnpm lint                         通过
-pnpm test                         25 文件 / 213 passed + 1 skipped
+pnpm test                         25 文件 / 221 passed + 1 skipped
 pnpm build                        通过
-check-version.sh                  0.2.2 三处同步
+check-version.sh                  0.2.3 三处同步
 check-boundaries.sh --self-test   通过
 
-S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.2 新主壳下复跑通过（证据 `v0.2.2/m1a-s3-*`）。S0–S2 证据仍引用 v0.2.0 顶层文件，未被覆盖。
+S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.3 overlay 主壳下复跑通过（证据 `v0.2.3/m1a-s3-*`）。S0–S2 证据仍引用 v0.2.0 顶层文件，未被覆盖。
 ```
 
 ## 3. 处置过的问题
@@ -82,7 +82,8 @@ S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.2 新主壳下复跑通过（证�
 5. **E8 逃逸链接**：旧证据只证明不入表；现 `invalid_links` 只读查询 + `〔非法链接 · 路径〕` 可见占位，且原文保留。
 6. **IME A5**：旧脚本只按一个 `[`；现真实键入 `[[` 并用 `completion_opened` marker 断言不误触。
 7. **dogfood 口径**：`dogfood/m1a` 是 curated acceptance corpus，不是真实个人 dogfood；S6-1/2 标 PARTIAL，真实 dogfood 顺延 M4。
-8. **release 冷启动**：release 禁用测试钩子，AX 自动打开路径在本机未稳定取得编辑器焦点；不再用 debug 886ms 代表 release，S6-6 标 PARTIAL。
+8. **release 冷启动**：release 禁用测试钩子，AX 自动打开路径在本机未稳定取得编辑器焦点；不再用 debug 876ms 代表 release，S6-6 标 PARTIAL。
+9. **v0.2.2 主壳布局错误**：tab 栏在原生标题栏下方形成两层；侧栏保留 vault 头；分隔条用上下两条 border。v0.2.3 改为 titlebar overlay、删除 vault 头、单线分隔，并补齐 File Tree Alternative 双工具条与文件夹标题。
 
 ## 4. 降级口径
 
@@ -93,17 +94,18 @@ S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.2 新主壳下复跑通过（证�
 | 真实个人 dogfood | 顺延 M4；M1a 只证明 demo 语料上的功能/磁盘正确性 |
 | DevTools Timeline 逐帧 | 沿用 M0 限制；击键→rAF 采样互证，不伪造 Timeline JSON |
 
-## 5. v0.2.2 主壳补充验收
+## 5. v0.2.3 主壳与文件树补充验收
 
 | 项目 | 结果 | 证据 |
 |---|---|---|
-| 侧栏头只保留库名；打开 vault 在 `文件 > 打开文件夹…` 与 `⌘O` | PASS | `v0.2.2/m1a-tabs-default.png`、`m1a-shell-tabs.jsonl`；运行时菜单核对（文件菜单无重复） |
-| 正文顶部 tab 栏：打开 a/b 两篇文档出现两个标签，QuickOpen 切换 | PASS | `accept-shell-tabs.sh`：`tab_opened`/`tab_activated`；`v0.2.2/m1a-tabs-two.png` |
-| File > 关闭标签页关闭活动 tab，活动回邻接标签 | PASS | `tab_closed` path=b.md next=a.md；`m1a-tabs-closed.png` |
-| 关闭脏标签在保存失败时阻止关闭 | PASS | `App.test.tsx` “关闭脏标签在保存失败时阻止关闭”；无静默丢内容 |
-| 关闭最后 tab 回“未选择文档”空态 | PASS | `tab_closed` path=a.md；`v0.2.2/m1a-tabs-empty.png` |
-| 顶部栏同时承载侧栏开关与面板开关，右栏无独立收起按钮 | PASS | `sidebar_toggled`/`panel_toggled`；`m1a-tabs-sidebar-collapsed.png`、`m1a-tabs-panel.png` |
-| 底部状态栏最左设置齿轮 | PASS | `StatusBar.test.tsx` “最左侧齿轮可访问并触发设置入口”；`m1a-tabs-default.png` |
-| 窄屏 880×800 主壳可用 | PASS（截图） | `v0.2.2/m1a-tabs-narrow.png` |
+| 窗口顶栏与红绿灯同层；无第二条正文顶栏 | PASS | `v0.2.3/m1a-tree-chrome.png`、`m1a-tabs-default.png`；窗口拖拽移动通过（`m1a-tree-dragged.png`） |
+| 侧栏无独立 vault header；树根即库名 | PASS | `v0.2.3/m1a-tree-shell.png` |
+| 文件夹工具条：新建文件夹/排序/全部折叠/全部展开 | PASS | `folder_created path=资料`、`folders_bulk_toggled`；空目录磁盘可验证 |
+| 文件工具条：关闭/搜索/排序/eye/新建笔记 | PASS | `file_pane_toggled`、`file_search_changed`、`file_view_changed`、`doc_created` |
+| 文件夹标题、单线分隔、文件行 1px 分隔 | PASS | `m1a-tree-shell.png`、`m1a-tree-folder-created.png`；`file_tree_geometry.divider.h=7` |
+| `folder.create` 后端：单层 must-not-exist、非法名/父目录/重名 | PASS | `write::tests::create_folder_*`、`folder_create_command_creates_empty_folder` |
+| `file_list` 返回空目录与 mtime | PASS | `vault::tests::file_list_includes_md_and_attachments_skips_hidden` |
+| 文档标签/文件菜单/面板/设置齿轮回归 | PASS | `accept-shell-tabs.sh`、S3/S4/S5/S6 E1 重跑 |
+| 窄屏 880×800 主壳可用 | PASS（截图） | `v0.2.3/m1a-tabs-narrow.png` |
 
-v0.2.2 前端门禁：25 文件 / **213 passed + 1 skipped**；`pnpm typecheck`、`pnpm lint`、`pnpm build` 通过。S3/S4/S5/S6 错误矩阵/IME/demo corpus 均在新主壳下重跑通过；v0.2.1 及更早证据不被覆盖。
+v0.2.3 前端门禁：25 文件 / **221 passed + 1 skipped**；Rust：**214 passed / 5 ignored**。S3/S4/S5/S6 错误矩阵、IME、demo corpus 与崩溃/ENOSPC 均在 overlay 主壳下重跑通过；v0.2.2 及更早证据不被覆盖。
