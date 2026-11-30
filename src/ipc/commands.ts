@@ -10,6 +10,8 @@ import type { LinkRecord } from "./bindings/LinkRecord";
 import type { OutlineItem } from "./bindings/OutlineItem";
 import type { AssetRef } from "./bindings/AssetRef";
 import type { FileList } from "./bindings/FileList";
+import type { PropertiesSnapshot } from "./bindings/PropertiesSnapshot";
+import type { TypesSnapshot } from "./bindings/TypesSnapshot";
 
 // 唯一 invoke 入口：任何功能不得绕过此处直接 invoke（边界脚本强制）。
 // 只读查询直连；写操作一律走 command_execute（architecture S2）。
@@ -98,6 +100,16 @@ export async function backlinksFor(
   blockId?: string | null,
 ): Promise<LinkRecord[]> {
   return invoke<LinkRecord[]>("backlinks_for", { doc, blockId: blockId ?? null });
+}
+
+/** 只读：文档属性快照（M1b S1）。 */
+export async function propertiesGet(doc: string): Promise<PropertiesSnapshot> {
+  return invoke<PropertiesSnapshot>("properties_get", { doc });
+}
+
+/** 只读：类型注册表快照（M1b S1）；malformed 抛 `INVALID_REGISTRY`。 */
+export async function typesGet(): Promise<TypesSnapshot> {
+  return invoke<TypesSnapshot>("types_get");
 }
 
 /** 只读：索引状态（S3）。 */

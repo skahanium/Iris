@@ -13,7 +13,7 @@
     {
       "name": "text-numberlike",
       "declared": "text",
-      "value_text": "2017",
+      "value_text": "\"2017\"",
       "value": "2017",
       "canonical": "\"2017\"",
       "note": "数字样文本必须加引号，防读回成 number"
@@ -21,7 +21,7 @@
     {
       "name": "text-boolike",
       "declared": "text",
-      "value_text": "true",
+      "value_text": "\"true\"",
       "value": "true",
       "canonical": "\"true\"",
       "note": "布尔样文本必须加引号"
@@ -29,7 +29,7 @@
     {
       "name": "text-null-like",
       "declared": "text",
-      "value_text": "null",
+      "value_text": "\"null\"",
       "value": "null",
       "canonical": "\"null\"",
       "note": "null 字面量文本必须加引号，防读回成空值"

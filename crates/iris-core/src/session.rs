@@ -562,6 +562,54 @@ impl Session {
         idx.backlinks_for(rel_path, block_id)
     }
 
+    /// 只读：文档属性快照（M1b S1，commands 冬结）。
+    /// 索引不可用 `INDEX_UNAVAILABLE`；文档不存在 `DOC_NOT_FOUND`；
+    /// 坏 frontmatter 不伪装成功——`properties` 为空、`warnings` 携带可展示说明。
+    /// 读取时按当前 `iris.yaml` 注册表重解析类型并校验值。
+    pub fn properties_get(
+        &self,
+        rel_path: &str,
+    ) -> Result<crate::properties::PropertiesSnapshot, CoreError> {
+        if !self.doc_exists(rel_path)? {
+            return Err(CoreError::DocNotFound);
+        }
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        let props = idx.doc_properties(rel_path)?;
+        drop(idx);
+        let registry =
+            crate::properties::load_registry(&PathBuf::from(self.vault()?.root_string()));
+        let rows: Vec<(String, crate::properties::PropertyValue, bool)> = props
+            .rows
+            .iter()
+            .map(|r| {
+                let value = match serde_json::from_str::<serde_json::Value>(&r.value_json) {
+                    Ok(v) => crate::properties::PropertyValue::from_json(&v),
+                    Err(_) => crate::properties::PropertyValue::Null,
+                };
+                (r.key.clone(), value, r.unsupported)
+            })
+            .collect();
+        let mut snap = crate::properties::snapshot_from_rows(rel_path, &rows, &registry);
+        if let Some(err) = props.parse_error {
+            snap.warnings.insert(0, err);
+        }
+        Ok(snap)
+    }
+
+    /// 只读：类型注册表快照（M1b S1）。不依赖索引；
+    /// `iris.yaml` 缺失 = 空注册表；malformed → `INVALID_REGISTRY`。
+    pub fn types_get(&self) -> Result<crate::properties::TypesSnapshot, CoreError> {
+        let registry =
+            crate::properties::load_registry(&PathBuf::from(self.vault()?.root_string()));
+        if registry.malformed {
+            return Err(CoreError::InvalidRegistry);
+        }
+        Ok(registry.snapshot())
+    }
+
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {
         if self.index.is_none() {
             self.vault()?;

@@ -173,6 +173,6 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - S4 新增只读查询 `outline`（文档大纲）与 `missing_assets`（缺失附件），不注册为命令；本步无新命令。嵌入内容解析复用 `block_get_by_id` / `doc_read`，装饰层只读，不产生写入。
 - S5 新增只读查询 `file_list`（文件清单，独立于 documents 表），不注册为命令；附件变化经 `docs.changed` 刷新清单，不触发索引解析。
 - v0.2.1 新增只读查询 `invalid_links`（非法链接，不依赖索引）；编辑器以 `〔非法链接 · 路径〕` 占位显示，源码模式保留原文。
-- M1b 命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）与只读 IPC（`properties_get`、`types_get`、`search_full_text`）已于 S0（spec v0.23）冻结参数/返回/错误码，见上节；**未实现**，实现归 S1–S5，完成后代码注册表与本文件对账。
+- M1b 命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）与只读 IPC（`properties_get`、`types_get`、`search_full_text`）已于 S0（spec v0.23）冻结参数/返回/错误码，见上节。S1 已实现只读 IPC `properties_get` / `types_get`（`INVALID_REGISTRY` 已入 `error.rs`）；其余命令**未实现**（归 S2–S5），完成后代码注册表与本文件对账。
 - v0.2.3 文件树工具条（排序/折叠展开/搜索/eye/关闭文件面板/定位）是宿主 UI，不新增插件命令；`folder.create` 是内部写入命令。
 - v0.2.5 未新增命令：`doc.save` / `doc.create` / `block.freeze` / `doc.reload` 统一文档路径闸门；`link.insert` 在目标 NFC 键歧义或不存在时返回悬空，不报假成功。插件 caller/capability 尚未实现，当前只有宿主调用；契约在 M1b 入口评审，插件运行时落地。

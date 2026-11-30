@@ -17,6 +17,8 @@ pub enum CoreError {
     },
     InvalidName,
     DocExists,
+    /// `iris.yaml` malformed（spec §2.5）：类型化写入禁用，vault 照常打开
+    InvalidRegistry,
     // 通用
     InvalidPath,
     InvalidParams,
@@ -41,6 +43,7 @@ impl CoreError {
             CoreError::WriteConflict { .. } => "WRITE_CONFLICT",
             CoreError::InvalidName => "INVALID_NAME",
             CoreError::DocExists => "DOC_EXISTS",
+            CoreError::InvalidRegistry => "INVALID_REGISTRY",
             CoreError::InvalidPath => "INVALID_PATH",
             CoreError::InvalidParams => "INVALID_PARAMS",
             CoreError::NotFound => "NOT_FOUND",
@@ -85,6 +88,7 @@ impl fmt::Display for CoreError {
             }
             CoreError::InvalidName => write!(f, "名称非法"),
             CoreError::DocExists => write!(f, "目标已存在"),
+            CoreError::InvalidRegistry => write!(f, "iris.yaml 无法解析，类型化写入禁用"),
             CoreError::NotImplemented => write!(f, "命令尚未实现"),
             CoreError::Unavailable => write!(f, "命令当前不可用"),
             CoreError::InvalidCommand => write!(f, "未知命令"),
@@ -144,6 +148,7 @@ mod tests {
         );
         assert_eq!(CoreError::InvalidName.code(), "INVALID_NAME");
         assert_eq!(CoreError::DocExists.code(), "DOC_EXISTS");
+        assert_eq!(CoreError::InvalidRegistry.code(), "INVALID_REGISTRY");
         assert_eq!(CoreError::NotImplemented.code(), "NOT_IMPLEMENTED");
         assert_eq!(CoreError::Unavailable.code(), "UNAVAILABLE");
         assert_eq!(CoreError::InvalidCommand.code(), "INVALID_COMMAND");

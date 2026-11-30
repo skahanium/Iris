@@ -55,6 +55,8 @@ fn main() {
             ipc::link_candidates,
             ipc::links_for_source,
             ipc::backlinks_for,
+            ipc::properties_get,
+            ipc::types_get,
             ipc::index_status,
             ipc::doc_list,
             ipc::index_errors,

@@ -60,12 +60,13 @@ const KNOWN_TYPES: [&str; 9] = [
     "unknown",
 ];
 
-/// frontmatter 语料：定界用现有解析器断言；值/类型契约做形状与自洽检查。
+/// frontmatter 语料：S1 解析器落地后全量 golden 对拍（定界 + 键序/值/类型/警告）。
 #[test]
-fn frontmatter_corpus_delimit_matches_golden() {
+fn frontmatter_corpus_matches_golden() {
     let dir = fixtures_dir().join("frontmatter");
     let expected = read_json(&dir.join("expected.json"));
     let cases = expected["cases"].as_array().expect("cases 数组");
+    let registry = iris_core::properties::load_registry(&dir);
 
     assert!(!cases.is_empty(), "frontmatter 语料不能为空");
     for case in cases {
@@ -92,48 +93,74 @@ fn frontmatter_corpus_delimit_matches_golden() {
             "{file} frontmatter_error 不符"
         );
 
-        // 属性契约形状与自洽（S1 按同一 golden 断言解析输出）
+        let fm = iris_core::properties::parse(&text, parsed.body_offset);
         let props = case["properties"].as_array().unwrap();
         let properties_error = case["properties_error"].as_bool().unwrap();
+
         if properties_error {
-            assert!(props.is_empty(), "{file}：坏 YAML 时属性应置空");
+            assert!(fm.error.is_some(), "{file} 应报坏 YAML");
+            assert!(fm.entries.is_empty(), "{file} 坏 YAML 时属性应置空");
+            continue;
         }
-        let mut keys = std::collections::BTreeSet::new();
-        for p in props {
-            let key = p["key"].as_str().unwrap();
-            assert!(keys.insert(key), "{file}：键 {key} 重复");
-            let ty = p["type"].as_str().unwrap();
-            assert!(KNOWN_TYPES.contains(&ty), "{file}：未知类型 {ty}");
-            assert!(p["value_text"].is_string(), "{file}：{key} 缺 value_text");
-            assert!(
-                p["unsupported"].is_boolean(),
-                "{file}：{key} 缺 unsupported"
+        assert!(fm.error.is_none(), "{file} 不应报坏 YAML：{:?}", fm.error);
+        assert_eq!(
+            fm.entries.len(),
+            props.len(),
+            "{file} 条目数不符：{:?}",
+            fm.entries
+        );
+
+        // 键序、value_text、值、unsupported、类型、值级警告 全量对拍
+        let note_type = fm
+            .entries
+            .iter()
+            .find(|e| e.key == "type")
+            .and_then(|e| match &e.value {
+                iris_core::properties::PropertyValue::Text(s) => Some(s.clone()),
+                _ => None,
+            });
+        for (entry, want) in fm.entries.iter().zip(props.iter()) {
+            let key = want["key"].as_str().unwrap();
+            assert_eq!(entry.key, key, "{file} 键序不符");
+            assert_eq!(
+                entry.value_text,
+                want["value_text"].as_str().unwrap(),
+                "{file} {key} value_text 不符"
             );
-            if p["unsupported"].as_bool().unwrap() {
-                assert!(
-                    p["value"].is_null(),
-                    "{file}：{key} 为 unsupported 时 value 应为 null"
-                );
-            }
+            assert_eq!(
+                entry.value.json(),
+                want["value"],
+                "{file} {key} 归一化值不符"
+            );
+            assert_eq!(
+                entry.unsupported,
+                want["unsupported"].as_bool().unwrap(),
+                "{file} {key} unsupported 不符"
+            );
+            let type_ =
+                iris_core::properties::resolve_type(&registry, note_type.as_deref(), &entry.key);
+            assert_eq!(
+                type_,
+                want["type"].as_str().unwrap(),
+                "{file} {key} 类型不符"
+            );
+            let got_warnings = iris_core::properties::value_warnings(
+                &registry,
+                note_type.as_deref(),
+                &entry.key,
+                &type_,
+                &entry.value,
+            );
+            let want_warnings: Vec<String> = want["warnings"]
+                .as_array()
+                .map(|a| a.iter().map(|w| w.as_str().unwrap().to_string()).collect())
+                .unwrap_or_default();
+            assert_eq!(got_warnings, want_warnings, "{file} {key} 警告不符");
         }
-        // 键序按 golden 顺序 = 文件顺序（顶层键在行首）
-        let body_start = parsed.body_offset.min(text.len());
-        let frontmatter = &text[..body_start];
-        let mut seen: Vec<&str> = Vec::new();
-        for line in frontmatter.lines() {
-            for p in props {
-                let key = p["key"].as_str().unwrap();
-                if line.starts_with(&format!("{key}:")) {
-                    seen.push(key);
-                }
-            }
-        }
-        let order: Vec<&str> = props.iter().map(|p| p["key"].as_str().unwrap()).collect();
-        assert_eq!(seen, order, "{file}：键序与 golden 不符");
     }
 
-    // 类型注册表存在且覆盖八类 + rating
-    let registry = fs::read_to_string(dir.join("iris.yaml")).unwrap();
+    // 类型注册表存在且覆盖八类 + rating；malformed 反例可判
+    let registry_text = fs::read_to_string(dir.join("iris.yaml")).unwrap();
     for key in [
         "title",
         "year",
@@ -145,12 +172,12 @@ fn frontmatter_corpus_delimit_matches_golden() {
         "authors",
         "rating",
     ] {
-        assert!(registry.contains(key), "iris.yaml 缺属性 {key}");
+        assert!(registry_text.contains(key), "iris.yaml 缺属性 {key}");
     }
-    assert!(
-        fs::read_to_string(dir.join("iris-malformed.yaml")).is_ok(),
-        "缺 malformed 注册表反例"
+    let malformed = iris_core::properties::parse_registry(
+        &fs::read_to_string(dir.join("iris-malformed.yaml")).unwrap(),
     );
+    assert!(malformed.malformed, "iris-malformed.yaml 应判 malformed");
 }
 
 /// rename 语料：链接清单与 Indexer 对比；rename_cases 做引用完整性检查。

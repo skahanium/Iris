@@ -16,7 +16,8 @@ use crate::path::{mtime_ms, normalize_nfc, reject_symlink};
 use crate::resolver::{LinkKind, LinkStatus, block_snapshot, resolve_target};
 use crate::vault::DocMeta;
 
-pub const SCHEMA_VERSION: &str = "3";
+/// v4（M1b S1）：新增 `properties` 规范化表；索引可丢弃，版本不符删库重建。
+pub const SCHEMA_VERSION: &str = "4";
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IndexStatus {
@@ -99,6 +100,26 @@ pub struct Indexer {
     /// rebuild / reconcile 进度
     done: usize,
     total: usize,
+    /// 类型注册表缓存（`iris.yaml` mtime）：index_file 解析属性类型用；
+    /// mtime 变化即重载（watcher 触碰后的下一次读取/索引生效）。
+    registry_cache: Option<(i64, crate::properties::Registry)>,
+}
+
+/// 索引中的属性行（`properties_get` 读取源）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct PropertyRow {
+    pub key: String,
+    pub type_: String,
+    pub value_json: String,
+    pub ordinal: i64,
+    pub unsupported: bool,
+}
+
+/// 单文档属性查询结果。
+#[derive(Debug, Clone, PartialEq)]
+pub struct DocProperties {
+    pub parse_error: Option<String>,
+    pub rows: Vec<PropertyRow>,
 }
 
 /// 只重算受影响的候选 ID：全库唯一 → effective；否则降级为 NULL。
@@ -393,6 +414,7 @@ impl Indexer {
             conn,
             done: 0,
             total: 0,
+            registry_cache: None,
         };
         if me.ensure_schema().is_err() {
             // 损坏（含 WAL 残留）：删库重建，不触碰 vault
@@ -404,6 +426,7 @@ impl Indexer {
                 conn,
                 done: 0,
                 total: 0,
+                registry_cache: None,
             };
             me.ensure_schema()
                 .map_err(|e| CoreError::IndexUnavailable(format!("无法建立索引 schema：{e}")))?;
@@ -442,6 +465,7 @@ impl Indexer {
         tx.execute_batch(
             "DROP TABLE IF EXISTS links;
              DROP TABLE IF EXISTS blocks;
+             DROP TABLE IF EXISTS properties;
              DROP TABLE IF EXISTS documents;
              DROP TABLE IF EXISTS meta;",
         )
@@ -497,7 +521,18 @@ impl Indexer {
              );
              CREATE INDEX idx_links_source ON links(source_doc, source_block);
              CREATE INDEX idx_links_target ON links(target_doc_nfc, target_block);
-             CREATE INDEX idx_links_target_block ON links(target_block);",
+             CREATE INDEX idx_links_target_block ON links(target_block);
+             CREATE TABLE properties (
+               id          INTEGER PRIMARY KEY,
+               doc_id      INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+               key         TEXT NOT NULL,
+               type        TEXT NOT NULL,
+               value_json  TEXT NOT NULL,
+               ordinal     INTEGER NOT NULL,
+               unsupported INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE INDEX idx_properties_doc ON properties(doc_id, ordinal);
+             CREATE INDEX idx_properties_key ON properties(key);",
         )
         .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute(
@@ -590,12 +625,14 @@ impl Indexer {
         let parsed = parse_doc(&normalized);
         // frontmatter 未闭合：整篇按正文处理并标错（spec §2.5）；
         // 硬解析失败（上方编码错误）才清空 blocks（S3 §4.4 M0 策略）。
-        let parse_status = if parsed.frontmatter_error.is_some() {
-            "error"
-        } else {
-            "ok"
-        };
-        let parse_error = parsed.frontmatter_error.clone();
+        // 属性（S1）：严格子集解析；坏 YAML 属性置空并在索引标错，不阻断正文索引。
+        let fm = crate::properties::parse(&normalized, parsed.body_offset);
+        let parse_error = parsed
+            .frontmatter_error
+            .clone()
+            .or_else(|| fm.error.clone());
+        let parse_status = if parse_error.is_some() { "error" } else { "ok" };
+        let registry = self.registry_for(root);
 
         let tx = self
             .conn
@@ -659,6 +696,36 @@ impl Indexer {
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        tx.execute("DELETE FROM properties WHERE doc_id = ?1", params![doc_id])
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        {
+            // 属性行：type 按注册表解析（未知 → unknown）；unsupported 保留标记
+            let note_type =
+                fm.entries
+                    .iter()
+                    .find(|e| e.key == "type")
+                    .and_then(|e| match &e.value {
+                        crate::properties::PropertyValue::Text(s) => Some(s.clone()),
+                        _ => None,
+                    });
+            for (ordinal, e) in fm.entries.iter().enumerate() {
+                let type_ =
+                    crate::properties::resolve_type(&registry, note_type.as_deref(), &e.key);
+                tx.execute(
+                    "INSERT INTO properties (doc_id, key, type, value_json, ordinal, unsupported)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        doc_id,
+                        e.key,
+                        type_,
+                        e.value.json().to_string(),
+                        (ordinal + 1) as i64,
+                        e.unsupported as i64
+                    ],
+                )
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            }
+        }
         let mut new_ids = HashSet::new();
         let mut block_ids = Vec::with_capacity(parsed.blocks.len());
         for b in &parsed.blocks {
@@ -786,6 +853,8 @@ impl Indexer {
         tx.execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        tx.execute("DELETE FROM properties WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         let mut link_ids = HashSet::new();
         if let Ok(ids) = link_ids_for_target_doc(&tx, &nfc) {
@@ -1064,6 +1133,58 @@ impl Indexer {
         } else {
             None
         })
+    }
+
+    /// 类型注册表（带 `iris.yaml` mtime 缓存）。缺文件 = 空注册表。
+    fn registry_for(&mut self, root: &str) -> crate::properties::Registry {
+        let mtime = std::fs::metadata(Path::new(root).join("iris.yaml"))
+            .map(|m| mtime_ms(&m))
+            .unwrap_or(0);
+        if let Some((cached_at, reg)) = &self.registry_cache
+            && *cached_at == mtime
+        {
+            return reg.clone();
+        }
+        let reg = crate::properties::load_registry(Path::new(root));
+        self.registry_cache = Some((mtime, reg.clone()));
+        reg
+    }
+
+    /// 单文档属性行（`properties_get` 读取源）+ 解析错误。文档不存在 → `NOT_FOUND`。
+    pub fn doc_properties(&self, rel_path: &str) -> Result<DocProperties, CoreError> {
+        let path = self.doc_path_unique(rel_path)?.ok_or(CoreError::NotFound)?;
+        let parse_error: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT parse_error FROM documents WHERE path = ?1",
+                params![path],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+            .flatten();
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT key, type, value_json, ordinal, unsupported
+                 FROM properties WHERE doc_id = (SELECT id FROM documents WHERE path = ?1)
+                 ORDER BY ordinal",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![path], |r| {
+                Ok(PropertyRow {
+                    key: r.get(0)?,
+                    type_: r.get(1)?,
+                    value_json: r.get(2)?,
+                    ordinal: r.get(3)?,
+                    unsupported: r.get::<_, i64>(4)? != 0,
+                })
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        Ok(DocProperties { parse_error, rows })
     }
 
     /// `[[` 补全候选：文档标题/路径与 effective 块文本子串匹配。
