@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# v0.2.4 主壳 / 文档标签 E1（macOS）：真实应用 + 真实 vault + 键盘/菜单/点击。
+# v0.2.5 主壳 / 文档标签 E1（macOS）：真实应用 + 真实 vault + 键盘/菜单/点击。
 #
 # 覆盖：
 #  1. 打开两篇文档 → 顶部 tab；QuickOpen 切换 tab；
@@ -14,7 +14,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
-OUT="$ROOT/docs/m1a/evidence/v0.2.4"
+OUT="$ROOT/docs/m1a/evidence/v0.2.5"
 VAULT="$WORK/vault"
 EV="$WORK/ev"
 mkdir -p "$VAULT" "$EV" "$OUT"
@@ -183,7 +183,7 @@ for f in chrome-zoom.png tabs-default.png tabs-two.png tabs-closed.png tabs-new.
   cp "$EV/$f" "$OUT/m1a-$f"
 done
 cat >"$OUT/m1a-shell-tabs.txt" <<'EOF'
-v0.2.4 主壳 / 文档标签 E1
+v0.2.5 主壳 / 文档标签 E1
 - 打开 a、b 两篇文档：顶部 tablist 两个标签，QuickOpen 可切换；
 - File > 关闭标签页关闭活动 b，活动回到 a；
 - ⌘N 创建实际未命名.md 并打开新 tab；

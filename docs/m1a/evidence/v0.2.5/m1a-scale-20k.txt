@@ -1,0 +1,20 @@
+   Compiling onig_sys v69.9.3
+   Compiling libsqlite3-sys v0.40.0
+   Compiling onig v6.5.3
+   Compiling rusqlite v0.43.0
+   Compiling syntect v5.3.0
+   Compiling comrak v1.2.0
+   Compiling iris-core v0.2.5 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.05s
+     Running unittests src/lib.rs (target/debug/deps/iris_core-309c2d0eb7957b8a)
+
+running 1 test
+gen_20k: 1.894947s
+scan_20k: 1.73565575s (20000 docs)
+test index::tests::scale_20k_docs_500mb_budget has been running for over 60 seconds
+index_20k: 259.788203542s
+outline_20k avg: 94.825µs; links_for_source_20k avg: 27.37µs
+index_size_20k: text=513727000B index=1168409016B ratio=2.27
+test index::tests::scale_20k_docs_500mb_budget ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 195 filtered out; finished in 264.61s

@@ -14,7 +14,9 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 
 > M0 完成仅指 macOS；Windows 验收在 v1.1 真机执行，不以 macOS 证据替代。
 >
-> 交付状态（2026-11-30）：M0 与 M1a 均为 **macOS-only 验收**；M1a 以 v0.2.1 技术收口、v0.2.3 主壳与文件树补丁、v0.2.4 视觉与交互精修，Windows 未实测。平台承诺不因阶段验收自动扩大到 Windows。
+> 交付状态（2026-11-30）：M0 与 M1a 均为 **macOS-only 验收**；M1a 以 v0.2.1 技术收口、v0.2.3 主壳与文件树补丁、v0.2.4 视觉与交互精修、v0.2.5 地基收口，Windows 未实测。平台承诺不因阶段验收自动扩大到 Windows。
+>
+> 文件元数据承诺：Unix 权限位在保存时保留；macOS 额外尽力保留 ACL/xattr，失败记录警告；Windows 只承诺权限位语义，不承诺 ACL/xattr 复制（见 spec §2.9）。
 
 ## 2. 每平台验收清单
 

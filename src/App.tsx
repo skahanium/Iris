@@ -7,12 +7,8 @@ import { StatusBar } from "./shell/StatusBar";
 import { TopBar } from "./shell/TopBar";
 import { installAppMenu } from "./shell/appMenu";
 import { addTab, closeTab as closeTabState, tabTitle, type DocTab } from "./shell/tabs";
-import { imeGraceActive } from "./shell/ime";
-import {
-  BacklinksPanel,
-  type BacklinksState,
-  type PanelTab,
-} from "./shell/BacklinksPanel";
+import { imeGraceActive } from "./shared/ime";
+import { BacklinksPanel, type PanelTab } from "./shell/BacklinksPanel";
 import { buildCommandContext } from "./shell/commandContext";
 import {
   openLinkCompletion,
@@ -21,6 +17,9 @@ import {
 import { FileTree } from "./shell/FileTree";
 import { Resizer } from "./shell/Resizer";
 import { useMediaQuery } from "./shell/useMediaQuery";
+import { useDocSession } from "./shell/useDocumentSession";
+import { usePanelQueries } from "./shell/usePanelQueries";
+import { loadNumberPref, saveNumberPref } from "./shell/prefs";
 import type { FileEntry } from "./ipc/bindings/FileEntry";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
@@ -84,18 +83,9 @@ export default function App() {
   const [panelMounted, setPanelMounted] = useState(false);
   const [panelClosing, setPanelClosing] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab>("backlinks");
-  const [backlinkItems, setBacklinkItems] = useState<LinkRecord[]>([]);
-  const [backlinkState, setBacklinkState] = useState<BacklinksState>({
-    kind: "idle",
-  });
-  const [currentBlockId, setCurrentBlockId] = useState<string | null>(null);
   const [danglingRaws, setDanglingRaws] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [outlineItems, setOutlineItems] = useState<OutlineItem[]>([]);
-  const [outlineState, setOutlineState] = useState<BacklinksState>({
-    kind: "idle",
-  });
   const [linkViewMap, setLinkViewMap] = useState<ReadonlyMap<string, LinkView>>(
     () => new Map(),
   );
@@ -110,14 +100,12 @@ export default function App() {
   const [fileEntries, setFileEntries] = useState<FileEntry[]>([]);
   const [fileFolders, setFileFolders] = useState<string[]>([]);
   const [fileWarnings, setFileWarnings] = useState<ScanWarning[]>([]);
-  const [sidebarWidth, setSidebarWidth] = useState(() => {
-    const saved = Number(localStorage.getItem("iris.sidebarWidth") ?? "260");
-    return Number.isFinite(saved) && saved >= 160 && saved <= 480 ? saved : 260;
-  });
-  const [panelWidth, setPanelWidth] = useState(() => {
-    const saved = Number(localStorage.getItem("iris.panelWidth") ?? "240");
-    return Number.isFinite(saved) && saved >= 200 && saved <= 420 ? saved : 240;
-  });
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    loadNumberPref("sidebarWidth", 260, 160, 480),
+  );
+  const [panelWidth, setPanelWidth] = useState(() =>
+    loadNumberPref("panelWidth", 240, 200, 420),
+  );
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const narrow = useMediaQuery("(max-width: 880px)");
   const narrowRef = useRef(narrow);
@@ -143,12 +131,10 @@ export default function App() {
   const [missingPath, setMissingPath] = useState<string | null>(null);
   const [navLock, setNavLock] = useState<"idle" | "opening" | "selecting" | "reloading">("idle");
 
-  const coordinatorRef = useRef<SaveCoordinator | null>(null);
+  const docSession = useDocSession();
   const editorViewRef = useRef<EditorView | null>(null);
   const vaultRef = useRef<VaultInfo | null>(null);
   vaultRef.current = vault;
-  const selectedRef = useRef<string | null>(null);
-  selectedRef.current = selected;
   const navLockRef = useRef<"idle" | "opening" | "selecting" | "reloading">("idle");
   const navSeqRef = useRef(0);
   const panelOpenRef = useRef(panelOpen);
@@ -156,16 +142,11 @@ export default function App() {
   panelOpenRef.current = panelOpen;
   const panelTabRef = useRef<PanelTab>(panelTab);
   panelTabRef.current = panelTab;
-  const backlinkSeqRef = useRef(0);
-  const backlinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const backlinkStartedRef = useRef<number | null>(null);
-  const outlineSeqRef = useRef(0);
-  const outlineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const offsetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const currentBlockSeqRef = useRef(0);
   const currentBlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingLocateRef = useRef<{ doc: string; offset: number } | null>(null);
   const danglingSeqRef = useRef(0);
+  const externalModifiedSeqRef = useRef(0);
   const docTitlesRef = useRef<Record<string, string>>({});
   const epochRef = useRef(0);
   const closingRef = useRef(false);
@@ -175,6 +156,17 @@ export default function App() {
     closeTab: () => void;
   }>({ openVault: () => undefined, closeTab: () => undefined });
   const testRef = useRef<TestConfig | null>(null);
+  const panel = usePanelQueries({
+    doc: selected,
+    open: panelOpen,
+    tab: panelTab,
+    viewRef: editorViewRef,
+    onMarker: (step, data) => {
+      if (testRef.current?.hook) void testMarker(step, data);
+    },
+  });
+  const schedulePanelRefreshRef = useRef(panel.schedulePanelRefresh);
+  schedulePanelRefreshRef.current = panel.schedulePanelRefresh;
   const testStartedRef = useRef(false);
   const inputMarkedRef = useRef(false);
   const listenersReadyRef = useRef<Promise<void>>(Promise.resolve());
@@ -186,139 +178,6 @@ export default function App() {
     navLockRef.current = next;
     setNavLock(next);
   };
-
-  const refreshBacklinks = useCallback(async (reason: string) => {
-    const doc = selectedRef.current;
-    if (!panelOpenRef.current || panelTabRef.current !== "backlinks" || !doc) {
-      setBacklinkItems([]);
-      setBacklinkState({ kind: "idle" });
-      return;
-    }
-    const seq = ++backlinkSeqRef.current;
-    setBacklinkState((prev) =>
-      prev.kind === "ready" ? prev : { kind: "loading" },
-    );
-    const started = backlinkStartedRef.current ?? performance.now();
-    backlinkStartedRef.current = null;
-    try {
-      const items = await backlinksFor(doc);
-      if (seq !== backlinkSeqRef.current || selectedRef.current !== doc) return;
-      setBacklinkItems(items);
-      setBacklinkState({ kind: "ready" });
-      if (testRef.current?.hook) {
-        void testMarker("backlinks_loaded", {
-          doc,
-          reason,
-          count: items.length,
-          dangling: items.filter((item) => item.status === "dangling").length,
-          groups: new Set(items.map((item) => item.source_doc)).size,
-          ms: Math.round(performance.now() - started),
-          items: items.map((item) => ({
-            source_doc: item.source_doc,
-            source_block: item.source_block,
-            snapshot: item.snapshot,
-            status: item.status,
-            target_block: item.target_block,
-          })),
-        });
-      }
-    } catch (e: unknown) {
-      if (seq !== backlinkSeqRef.current || selectedRef.current !== doc) return;
-      setBacklinkItems([]);
-      setBacklinkState({ kind: "error", message: errorText(e) });
-      if (testRef.current?.hook) {
-        void testMarker("backlinks_error", {
-          doc,
-          reason,
-          message: errorText(e),
-        });
-      }
-    }
-  }, []);
-
-  const scheduleBacklinksRefresh = useCallback(
-    (reason: string) => {
-      if (!panelOpenRef.current || panelTabRef.current !== "backlinks") return;
-      backlinkStartedRef.current = performance.now();
-      if (backlinkTimerRef.current !== null) clearTimeout(backlinkTimerRef.current);
-      backlinkTimerRef.current = setTimeout(() => {
-        backlinkTimerRef.current = null;
-        void refreshBacklinks(reason);
-      }, 120);
-    },
-    [refreshBacklinks],
-  );
-  const scheduleBacklinksRefreshRef = useRef(scheduleBacklinksRefresh);
-  scheduleBacklinksRefreshRef.current = scheduleBacklinksRefresh;
-
-  const refreshOutline = useCallback(async (reason: string) => {
-    const doc = selectedRef.current;
-    if (!panelOpenRef.current || panelTabRef.current !== "outline" || !doc) {
-      setOutlineItems([]);
-      setOutlineState({ kind: "idle" });
-      return;
-    }
-    const seq = ++outlineSeqRef.current;
-    setOutlineState((prev) =>
-      prev.kind === "ready" ? prev : { kind: "loading" },
-    );
-    const started = performance.now();
-    try {
-      const items = await outline(doc);
-      if (seq !== outlineSeqRef.current || selectedRef.current !== doc) return;
-      setOutlineItems(items);
-      setOutlineState({ kind: "ready" });
-      if (testRef.current?.hook) {
-        void testMarker("outline_loaded", {
-          doc,
-          reason,
-          count: items.length,
-          ms: Math.round(performance.now() - started),
-          headings: items.map((item) => ({
-            level: item.level,
-            text: item.text,
-            address: item.address,
-            block_id: item.block_id,
-          })),
-        });
-      }
-    } catch (e: unknown) {
-      if (seq !== outlineSeqRef.current || selectedRef.current !== doc) return;
-      setOutlineItems([]);
-      setOutlineState({ kind: "error", message: errorText(e) });
-      if (testRef.current?.hook) {
-        void testMarker("outline_error", {
-          doc,
-          reason,
-          message: errorText(e),
-        });
-      }
-    }
-  }, []);
-  const refreshOutlineRef = useRef(refreshOutline);
-  refreshOutlineRef.current = refreshOutline;
-
-  const scheduleOutlineRefresh = useCallback(
-    (reason: string) => {
-      if (!panelOpenRef.current || panelTabRef.current !== "outline") return;
-      if (outlineTimerRef.current !== null) clearTimeout(outlineTimerRef.current);
-      outlineTimerRef.current = setTimeout(() => {
-        outlineTimerRef.current = null;
-        void refreshOutline(reason);
-      }, 120);
-    },
-    [refreshOutline],
-  );
-  const scheduleOutlineRefreshRef = useRef(scheduleOutlineRefresh);
-  scheduleOutlineRefreshRef.current = scheduleOutlineRefresh;
-
-  /** 侧栏（大纲/反链）统一失效信号：S4 起两 tab 并存，各自防抖。 */
-  const schedulePanelRefresh = useCallback((reason: string) => {
-    scheduleBacklinksRefreshRef.current(reason);
-    scheduleOutlineRefreshRef.current(reason);
-  }, []);
-  const schedulePanelRefreshRef = useRef(schedulePanelRefresh);
-  schedulePanelRefreshRef.current = schedulePanelRefresh;
 
   const refreshFiles = useCallback((): Promise<void> => {
     const epoch = epochRef.current;
@@ -345,7 +204,7 @@ export default function App() {
   refreshFilesRef.current = refreshFiles;
 
   const refreshDanglingLinks = useCallback(async () => {
-    const doc = selectedRef.current;
+    const doc = (docSession.ref.current?.path ?? null);
     if (!doc) {
       setDanglingRaws(new Set());
       setLinkViewMap(new Map());
@@ -357,12 +216,12 @@ export default function App() {
     const seq = ++danglingSeqRef.current;
     try {
       const links = await linksForSource(doc);
-      if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+      if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
       setPreserveRaw(false);
       // 缺失附件（S4 §4.4）：独立只读查询，不依赖索引。
       try {
         const assets = await missingAssets(doc);
-        if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+        if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
         setMissingAssetMap(new Map(assets.map((a) => [a.raw, a.path])));
         if (testRef.current?.hook) {
           void testMarker("missing_assets", {
@@ -376,7 +235,7 @@ export default function App() {
       }
       try {
         const invalid = await invalidLinks(doc);
-        if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+        if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
         setInvalidLinkMap(new Map(invalid.map((a) => [a.raw, a.path])));
         if (testRef.current?.hook) {
           void testMarker("invalid_links", {
@@ -430,7 +289,7 @@ export default function App() {
           const content = view.targetBlock
             ? (await blockGetById(view.targetBlock)).text
             : (await readDoc(view.targetDoc)).text;
-          if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+          if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
           view.content = truncateEmbed(content);
         } catch {
           // 目标解析失败按悬空呈现，保留快照。
@@ -438,7 +297,7 @@ export default function App() {
           raws.add(view.raw);
         }
       }
-      if (seq !== danglingSeqRef.current || selectedRef.current !== doc) return;
+      if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
       setDanglingRaws(new Set(raws));
       setLinkViewMap(views);
       if (testRef.current?.hook) {
@@ -462,6 +321,8 @@ export default function App() {
       // 索引不可用/查询失败：保留原文（S4 §4.4），不隐藏内容。
       if (seq === danglingSeqRef.current) {
         setDanglingRaws(new Set());
+        setLinkViewMap(new Map());
+        setMissingAssetMap(new Map());
         setInvalidLinkMap(new Map());
         setPreserveRaw(true);
       }
@@ -470,39 +331,13 @@ export default function App() {
   const refreshDanglingLinksRef = useRef(refreshDanglingLinks);
   refreshDanglingLinksRef.current = refreshDanglingLinks;
 
-  const syncCurrentBlock = useCallback(async (offset?: number) => {
-    const path = selectedRef.current;
-    const view = editorViewRef.current;
-    if (!path || !view) return;
-    const at = offset ?? view.state.selection.main.head;
-    const seq = ++currentBlockSeqRef.current;
-    try {
-      const block = await blockAt(path, at);
-      if (seq !== currentBlockSeqRef.current || selectedRef.current !== path) {
-        return;
-      }
-      setCurrentBlockId(block.block_id);
-      if (testRef.current?.hook) {
-        void testMarker("backlink_current_block", {
-          doc: path,
-          offset: at,
-          address: block.address,
-          block_id: block.block_id,
-        });
-      }
-    } catch {
-      if (seq !== currentBlockSeqRef.current) return;
-      setCurrentBlockId(null);
-    }
-  }, []);
-
   const locatePending = useCallback(() => {
     const pending = pendingLocateRef.current;
     const view = editorViewRef.current;
-    if (!pending || !view || selectedRef.current !== pending.doc) return;
+    if (!pending || !view || (docSession.ref.current?.path ?? null) !== pending.doc) return;
     pendingLocateRef.current = null;
     requestAnimationFrame(() => {
-      if (!view.dom.isConnected || selectedRef.current !== pending.doc) return;
+      if (!view.dom.isConnected || (docSession.ref.current?.path ?? null) !== pending.doc) return;
       const pos = Math.min(pending.offset, view.state.doc.length);
       view.dispatch({
         selection: { anchor: pos },
@@ -520,7 +355,7 @@ export default function App() {
 
   useEffect(
     () => () => {
-      if (backlinkTimerRef.current !== null) clearTimeout(backlinkTimerRef.current);
+      if (offsetTimerRef.current !== null) clearTimeout(offsetTimerRef.current);
       if (currentBlockTimerRef.current !== null) {
         clearTimeout(currentBlockTimerRef.current);
       }
@@ -614,7 +449,10 @@ export default function App() {
     };
     refreshIndexRef.current = refreshIndex;
     const markMissing = (path: string, coordinator: SaveCoordinator) => {
-      if (coordinatorRef.current === coordinator) coordinator.dispose();
+      const session = docSession.ref.current;
+      if (!session || session.path !== path || session.coordinator !== coordinator) return;
+      coordinator.dispose();
+      docSession.clear();
       setConflictPath(null);
       setMissingPath(path);
       setDocStatus({
@@ -636,8 +474,8 @@ export default function App() {
               paths: docs.map((d) => d.rel_path),
             });
           }
-          const path = selectedRef.current;
-          const coordinator = coordinatorRef.current;
+          const path = (docSession.ref.current?.path ?? null);
+          const coordinator = docSession.ref.current?.coordinator;
           if (path && coordinator && !docs.some((d) => d.rel_path === path)) {
             markMissing(path, coordinator);
           }
@@ -692,14 +530,17 @@ export default function App() {
         schedulePanelRefreshRef.current("doc.changed");
         refreshIndex();
         if (change === "modified") {
-          if (selectedRef.current !== relPath) return;
+          const session = docSession.ref.current;
+          if (!session || session.path !== relPath) return;
           const path = relPath;
-          const coordinator = coordinatorRef.current;
-          if (!coordinator) return;
+          const coordinator = session.coordinator;
+          const seq = ++externalModifiedSeqRef.current;
           void (async () => {
             try {
               const content = await readDoc(path);
-              if (selectedRef.current !== path || coordinatorRef.current !== coordinator) return;
+              if (!docSession.isCurrent(session) || seq !== externalModifiedSeqRef.current) {
+                return;
+              }
               if (coordinator.getStatus().baselineHash === content.hash) return; // touch/自写
               if (coordinator.isDirty() || coordinator.getStatus().kind === "saving") {
                 coordinator.markExternalConflict();
@@ -723,6 +564,9 @@ export default function App() {
                 });
               }
             } catch (err: unknown) {
+              if (!docSession.isCurrent(session) || seq !== externalModifiedSeqRef.current) {
+                return;
+              }
               if (
                 err &&
                 typeof err === "object" &&
@@ -739,8 +583,8 @@ export default function App() {
         }
         refreshDocs();
         refreshFilesRef.current();
-        if (change === "deleted" && selectedRef.current === relPath) {
-          const coordinator = coordinatorRef.current;
+        if (change === "deleted" && (docSession.ref.current?.path ?? null) === relPath) {
+          const coordinator = docSession.ref.current?.coordinator;
           if (coordinator) markMissing(relPath, coordinator);
         }
       }),
@@ -785,7 +629,7 @@ export default function App() {
   }, []);
 
   const ensureSaved = useCallback(async (): Promise<boolean> => {
-    const coordinator = coordinatorRef.current;
+    const coordinator = docSession.ref.current?.coordinator;
     if (!coordinator) return true;
     await coordinator.requestSave();
     if (coordinator.isDirty()) {
@@ -796,7 +640,7 @@ export default function App() {
   }, []);
 
   const currentBlock = useCallback(async () => {
-    const path = selectedRef.current;
+    const path = (docSession.ref.current?.path ?? null);
     const view = editorViewRef.current;
     if (!path || !view || !view.dom.isConnected) {
       setToast("先打开一篇文档");
@@ -834,7 +678,7 @@ export default function App() {
       try {
         if (flush) {
           const canProceed = await flushBeforeNavigate(
-            coordinatorRef.current,
+            docSession.ref.current?.coordinator ?? null,
             "confirm",
             confirmDiscard,
           );
@@ -843,8 +687,8 @@ export default function App() {
         const value = await executeCommand("app.openVault", { path: picked });
         const info = value as VaultInfo;
         epochRef.current += 1;
-        coordinatorRef.current?.dispose();
-        coordinatorRef.current = null;
+        docSession.ref.current?.coordinator?.dispose();
+        docSession.clear();
         setVault(info);
         setOpenTabs([]);
         openTabsRef.current = [];
@@ -882,6 +726,8 @@ export default function App() {
       const picked = await open({ directory: true });
       if (typeof picked !== "string") return;
       await openVaultPath(picked);
+    } catch (e: unknown) {
+      setToast(errorText(e));
     } finally {
       vaultPickerOpenRef.current = false;
     }
@@ -903,8 +749,7 @@ export default function App() {
       if (pendingLocateRef.current && pendingLocateRef.current.doc !== relPath) {
         pendingLocateRef.current = null;
       }
-      setCurrentBlockId(null);
-      coordinatorRef.current?.dispose();
+      docSession.ref.current?.coordinator?.dispose();
       const coordinator = new SaveCoordinator(text, hash, {
         // when=HasDoc 复核：执行器固定携带 hasDoc 上下文
         save: docSaveExecutor(relPath),
@@ -923,7 +768,7 @@ export default function App() {
           }
         },
       });
-      coordinatorRef.current = coordinator;
+      docSession.activate(relPath, coordinator);
       recentRef.current = [relPath, ...recentRef.current.filter((r) => r !== relPath)].slice(0, 20);
       const tabExisted = openTabsRef.current.some((tab) => tab.relPath === relPath);
       setOpenTabs((prev) => {
@@ -948,7 +793,7 @@ export default function App() {
   );
 
   const freezeCurrentBlock = useCallback(async () => {
-    const path = selectedRef.current;
+    const path = (docSession.ref.current?.path ?? null);
     if (!path) {
       setToast("先打开一篇文档");
       return;
@@ -980,7 +825,7 @@ export default function App() {
 
   const copyBlockLink = useCallback(
     async (blockId?: string) => {
-      const path = selectedRef.current;
+      const path = (docSession.ref.current?.path ?? null);
       if (!path) {
         setToast("先打开一篇文档");
         return;
@@ -1038,7 +883,7 @@ export default function App() {
   );
 
   const startLinkInsert = useCallback(() => {
-    const path = selectedRef.current;
+    const path = (docSession.ref.current?.path ?? null);
     const view = editorViewRef.current;
     if (!path || !view || !view.dom.isConnected) {
       setToast("先打开一篇文档");
@@ -1053,7 +898,7 @@ export default function App() {
   const selectDoc = useCallback(
     async (relPath: string, focus = false): Promise<boolean> => {
       if (navLockRef.current === "opening") return false;
-      if (relPath === selectedRef.current) {
+      if (relPath === (docSession.ref.current?.path ?? null)) {
         if (focus) {
           requestAnimationFrame(() => {
             document.querySelector<HTMLElement>(".cm-content")?.focus();
@@ -1061,13 +906,13 @@ export default function App() {
         }
         return true;
       }
-      const previous = selectedRef.current;
+      const previous = (docSession.ref.current?.path ?? null);
       const seq = ++navSeqRef.current;
       setNav("selecting");
       try {
         // 切换前冲刷未保存内容；失败/冲突则中止切换，不提供丢弃选项
         const canProceed = await flushBeforeNavigate(
-          coordinatorRef.current,
+          docSession.ref.current?.coordinator ?? null,
           "never",
           confirmDiscard,
         );
@@ -1119,13 +964,13 @@ export default function App() {
       }
       if (testRef.current?.hook) {
         void testMarker("backlink_navigated", {
-          target: selectedRef.current,
+          target: (docSession.ref.current?.path ?? null),
           source_doc: sourceDoc,
           source_block: item.source_block,
           offset,
         });
       }
-      if (selectedRef.current === sourceDoc) {
+      if ((docSession.ref.current?.path ?? null) === sourceDoc) {
         if (offset === null) {
           setToast("来源块已不存在");
           return;
@@ -1150,7 +995,7 @@ export default function App() {
       setToast("窗口过窄，右侧面板不可用。");
       return;
     }
-    const path = selectedRef.current;
+    const path = (docSession.ref.current?.path ?? null);
     if (!path) {
       setToast("先打开一篇文档");
       return;
@@ -1159,7 +1004,7 @@ export default function App() {
       await executeCommand(
         "panel.toggleBacklinks",
         null,
-        buildCommandContext(path, coordinatorRef.current?.isDirty() ?? false),
+        buildCommandContext(path, docSession.ref.current?.coordinator?.isDirty() ?? false),
       );
       const next = !panelOpenRef.current;
       panelOpenRef.current = next;
@@ -1189,10 +1034,10 @@ export default function App() {
       }
       currentBlockTimerRef.current = setTimeout(() => {
         currentBlockTimerRef.current = null;
-        void syncCurrentBlock(offset);
+        void panel.syncCurrentBlock(offset);
       }, 120);
     },
-    [syncCurrentBlock],
+    [panel.syncCurrentBlock],
   );
 
   /** 大纲点击：同文档 reveal 到标题块起点（S4 §4.2）。 */
@@ -1204,7 +1049,7 @@ export default function App() {
     view.focus();
     if (testRef.current?.hook) {
       void testMarker("outline_located", {
-        doc: selectedRef.current,
+        doc: (docSession.ref.current?.path ?? null),
         address: item.address,
         offset: pos,
       });
@@ -1304,8 +1149,18 @@ export default function App() {
 
   useEffect(() => {
     setDanglingRaws(new Set());
+    setLinkViewMap(new Map());
+    setMissingAssetMap(new Map());
+    setInvalidLinkMap(new Map());
+    setPreserveRaw(false);
     // 打开文档时光标在文首，大纲先有一个当前标题（S4）。
     setCurrentOffset(0);
+    externalModifiedSeqRef.current += 1;
+    for (const timer of [offsetTimerRef.current, currentBlockTimerRef.current]) {
+      if (timer !== null) clearTimeout(timer);
+    }
+    offsetTimerRef.current = null;
+    currentBlockTimerRef.current = null;
     void refreshDanglingLinks();
   }, [selected, refreshDanglingLinks]);
 
@@ -1314,37 +1169,9 @@ export default function App() {
     if (vault?.root) refreshFilesRef.current();
   }, [vault?.root]);
 
-  // 面板打开/文档切换：按 tab 查一次反链或大纲，并把当前光标块同步给面板。
-  useEffect(() => {
-    if (!panelOpen) {
-      setBacklinkItems([]);
-      setBacklinkState({ kind: "idle" });
-      setCurrentBlockId(null);
-      setOutlineItems([]);
-      setOutlineState({ kind: "idle" });
-      return;
-    }
-    if (panelTab === "outline") {
-      setBacklinkItems([]);
-      setBacklinkState({ kind: "idle" });
-      setCurrentBlockId(null);
-      void refreshOutline("open");
-      return;
-    }
-    setOutlineItems([]);
-    setOutlineState({ kind: "idle" });
-    void refreshBacklinks("open");
-    const raf = requestAnimationFrame(() => {
-      if (panelOpenRef.current && panelTabRef.current === "backlinks") {
-        void syncCurrentBlock();
-      }
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [panelOpen, panelTab, selected, refreshBacklinks, refreshOutline, syncCurrentBlock]);
-
   const closeDoc = useCallback(() => {
-    coordinatorRef.current?.dispose();
-    coordinatorRef.current = null;
+    docSession.ref.current?.coordinator?.dispose();
+    docSession.clear();
     editorViewRef.current = null;
     setSelected(null);
     setEditorText("");
@@ -1356,8 +1183,8 @@ export default function App() {
   const closeTab = useCallback(
     async (relPath: string) => {
       if (navLockRef.current !== "idle") return;
-      if (relPath !== selectedRef.current) {
-        const result = closeTabState(openTabsRef.current, relPath, selectedRef.current);
+      if (relPath !== (docSession.ref.current?.path ?? null)) {
+        const result = closeTabState(openTabsRef.current, relPath, (docSession.ref.current?.path ?? null));
         setOpenTabs(result.tabs);
         openTabsRef.current = result.tabs;
         if (testRef.current?.hook) {
@@ -1370,7 +1197,7 @@ export default function App() {
         missingPath === relPath
           ? true
           : await flushBeforeNavigate(
-              coordinatorRef.current,
+              docSession.ref.current?.coordinator ?? null,
               "never",
               confirmDiscard,
             );
@@ -1381,7 +1208,7 @@ export default function App() {
         }
         return;
       }
-      const result = closeTabState(openTabsRef.current, relPath, selectedRef.current);
+      const result = closeTabState(openTabsRef.current, relPath, (docSession.ref.current?.path ?? null));
       if (result.next) {
         const opened = await selectDoc(result.next);
         if (!opened) return;
@@ -1397,7 +1224,7 @@ export default function App() {
   );
 
   menuActionsRef.current.closeTab = () => {
-    const path = selectedRef.current;
+    const path = (docSession.ref.current?.path ?? null);
     if (path) void closeTab(path);
   };
 
@@ -1411,7 +1238,7 @@ export default function App() {
     setNav("selecting");
     try {
       const canProceed = await flushBeforeNavigate(
-        coordinatorRef.current,
+        docSession.ref.current?.coordinator ?? null,
         "confirm",
         confirmDiscard,
       );
@@ -1428,7 +1255,7 @@ export default function App() {
           created = (await executeCommand(
             "doc.create",
             { folder, name, content: "" },
-            buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false),
+            buildCommandContext(selected, docSession.ref.current?.coordinator?.isDirty() ?? false),
           )) as CreateResult;
         } catch (e: unknown) {
           if (e && typeof e === "object" && "code" in e && (e as { code: string }).code === "DOC_EXISTS") {
@@ -1468,16 +1295,16 @@ export default function App() {
 
   const reloadFromDisk = useCallback(
     async (cause: "userCommand" | "conflictChoice" = "userCommand") => {
-      const path = selectedRef.current;
+      const path = (docSession.ref.current?.path ?? null);
       if (!path) return;
       if (navLockRef.current === "opening") return;
-      const coordinator = coordinatorRef.current;
+      const coordinator = docSession.ref.current?.coordinator;
       const seq = ++navSeqRef.current;
       setNav("reloading");
       try {
         if (cause === "userCommand") {
           const canProceed = await flushBeforeNavigate(
-            coordinatorRef.current,
+            docSession.ref.current?.coordinator ?? null,
             "confirm",
             confirmDiscard,
           );
@@ -1487,12 +1314,12 @@ export default function App() {
         const content = (await executeCommand(
           "doc.reload",
           { path },
-          buildCommandContext(path, coordinatorRef.current?.isDirty() ?? false),
+          buildCommandContext(path, docSession.ref.current?.coordinator?.isDirty() ?? false),
         )) as DocContent;
         if (
           seq !== navSeqRef.current ||
-          selectedRef.current !== path ||
-          coordinatorRef.current !== coordinator
+          (docSession.ref.current?.path ?? null) !== path ||
+          docSession.ref.current?.coordinator !== coordinator
         ) {
           return;
         }
@@ -1527,8 +1354,8 @@ export default function App() {
   );
 
   const overwrite = useCallback(async () => {
-    if (!selected || !coordinatorRef.current) return;
-    const coordinator = coordinatorRef.current;
+    if (!selected || !docSession.ref.current?.coordinator) return;
+    const coordinator = docSession.ref.current?.coordinator;
     try {
       const content = await readDoc(selected); // 取当前 hash，覆盖变成合法条件写入
       coordinator.setBaseline(content.hash);
@@ -1554,9 +1381,9 @@ export default function App() {
   }, [selected]);
 
   const saveAsCopy = useCallback(async () => {
-    if (!selected || !coordinatorRef.current || !vault) return;
+    if (!selected || !docSession.ref.current?.coordinator || !vault) return;
     try {
-      const text = coordinatorRef.current.getLatestText();
+      const text = docSession.ref.current?.coordinator.getLatestText();
       const folder = selected.split("/").slice(0, -1).join("/") || "";
       const base = selected.split("/").pop()!.replace(/\.md$/, "");
       const stamp = new Date()
@@ -1601,7 +1428,7 @@ export default function App() {
     }
     // 编辑器缓冲保留 `[[查询`，但保存管线只看可落盘文本：瞬态 wikilink
     // 在序列化前剥离，前置/后续正文照常入队，避免切档或关窗丢字。
-    coordinatorRef.current?.noteChange(
+    docSession.ref.current?.coordinator?.noteChange(
       sanitizeTransientWikilinks(text),
       composing,
     );
@@ -1610,11 +1437,11 @@ export default function App() {
   const handleEditorBlur = useCallback(() => {
     if (navLockRef.current !== "idle") return;
     // 失焦一律冲刷；`[[查询` 已在 noteChange 时从可落盘文本剥离。
-    void coordinatorRef.current?.requestSave();
+    void docSession.ref.current?.coordinator?.requestSave();
   }, []);
 
   const focusEditor = useCallback(() => {
-    if (!selectedRef.current) return;
+    if (!(docSession.ref.current?.path ?? null)) return;
     requestAnimationFrame(() => {
       document.querySelector<HTMLElement>(".cm-content")?.focus();
     });
@@ -1624,8 +1451,8 @@ export default function App() {
   // 命令面板执行：需参数的命令由外壳供给参数源（对话框/快速打开），再走命令层
   const openPalette = useCallback(async () => {
     // 用 ref 取当前文档：快捷键监听可能比 React 状态晚一拍注册。
-    const path = selectedRef.current;
-    const context = buildCommandContext(path, coordinatorRef.current?.isDirty() ?? false);
+    const path = (docSession.ref.current?.path ?? null);
+    const context = buildCommandContext(path, docSession.ref.current?.coordinator?.isDirty() ?? false);
     try {
       const items = await listCommands(context);
       setCommands(items);
@@ -1654,7 +1481,7 @@ export default function App() {
       try {
         const context = buildCommandContext(
           selected,
-          coordinatorRef.current?.isDirty() ?? false,
+          docSession.ref.current?.coordinator?.isDirty() ?? false,
         );
         await executeCommand("doc.openQuickly", { query: null }, context);
         setQuickOpenOpen(true);
@@ -1665,7 +1492,7 @@ export default function App() {
     }
     if (id === "doc.create") return void createDoc();
     if (id === "doc.save") {
-      const coordinator = coordinatorRef.current;
+      const coordinator = docSession.ref.current?.coordinator;
       if (!coordinator) return;
       await coordinator.requestSave();
       if (coordinator.isDirty()) {
@@ -1682,7 +1509,7 @@ export default function App() {
       try {
         const context = buildCommandContext(
           selected,
-          coordinatorRef.current?.isDirty() ?? false,
+          docSession.ref.current?.coordinator?.isDirty() ?? false,
         );
         const value = await executeCommand(id, null, context);
         if (
@@ -1697,7 +1524,7 @@ export default function App() {
           if (testRef.current?.hook) {
             void testMarker("source_mode", {
               mode: next ? "source" : "normal",
-              doc: selectedRef.current,
+              doc: (docSession.ref.current?.path ?? null),
             });
           }
         }
@@ -1707,7 +1534,7 @@ export default function App() {
       return;
     }
     try {
-      const context = buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false);
+      const context = buildCommandContext(selected, docSession.ref.current?.coordinator?.isDirty() ?? false);
       const value = await executeCommand(id, null, context);
       setToast(describeResult(id, value, commands.find((command) => command.id === id)?.title));
     } catch (e: unknown) {
@@ -1739,7 +1566,7 @@ export default function App() {
         key: "s",
         meta: true,
         handler: () => {
-          void coordinatorRef.current?.requestSave();
+          void docSession.ref.current?.coordinator?.requestSave();
         },
       },
     ]);
@@ -1756,7 +1583,7 @@ export default function App() {
     const epoch = epochRef.current;
     const context = buildCommandContext(
       missingPath ? null : selected,
-      coordinatorRef.current?.isDirty() ?? false,
+      docSession.ref.current?.coordinator?.isDirty() ?? false,
     );
     listCommands(context)
       .then((next) => {
@@ -1769,7 +1596,7 @@ export default function App() {
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
       if (closingRef.current) return;
-      const coordinator = coordinatorRef.current;
+      const coordinator = docSession.ref.current?.coordinator;
       if (!coordinator) return;
       if (!coordinator.isDirty()) return; // 默认放行
       event.preventDefault();
@@ -1778,8 +1605,16 @@ export default function App() {
         await saveBeforeClose(
           coordinator,
           async (message) => {
-            const ok = await dialogConfirm(message, { title: "Iris", okLabel: "关闭", cancelLabel: "取消" });
-            return ok;
+            try {
+              return await dialogConfirm(message, {
+                title: "Iris",
+                okLabel: "关闭",
+                cancelLabel: "取消",
+              });
+            } catch {
+              // 对话框失败按取消处理，不能把关窗流程卡在未处理拒绝上。
+              return false;
+            }
           },
           () => {
             void getCurrentWindow().close();
@@ -1816,11 +1651,11 @@ export default function App() {
   docTitlesRef.current = docTitles;
 
   useEffect(() => {
-    localStorage.setItem("iris.sidebarWidth", String(sidebarWidth));
+    saveNumberPref("sidebarWidth", sidebarWidth);
   }, [sidebarWidth]);
 
   useEffect(() => {
-    localStorage.setItem("iris.panelWidth", String(panelWidth));
+    saveNumberPref("panelWidth", panelWidth);
   }, [panelWidth]);
 
   useEffect(() => {
@@ -1955,7 +1790,7 @@ export default function App() {
                 const result = (await executeCommand(
                   "folder.create",
                   { folder, name },
-                  buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false),
+                  buildCommandContext(selected, docSession.ref.current?.coordinator?.isDirty() ?? false),
                 )) as { rel_path: string };
                 await refreshFilesRef.current();
                 if (testRef.current?.hook) {
@@ -2106,12 +1941,12 @@ export default function App() {
           <BacklinksPanel
             doc={selected}
             tab={panelTab}
-            items={backlinkItems}
-            state={backlinkState}
-            currentBlockId={currentBlockId}
+            items={panel.backlinkItems}
+            state={panel.backlinkState}
+            currentBlockId={panel.currentBlockId}
             titles={docTitles}
-            outlineItems={outlineItems}
-            outlineState={outlineState}
+            outlineItems={panel.outlineItems}
+            outlineState={panel.outlineState}
             currentOffset={currentOffset}
             width={panelWidth}
             closing={panelClosing}

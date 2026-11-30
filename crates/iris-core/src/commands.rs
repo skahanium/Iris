@@ -327,7 +327,7 @@ pub fn execute(
         "doc.create" => {
             let folder = str_param(&params, "folder")?;
             let name = str_param(&params, "name")?;
-            let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
+            let content = optional_str(&params, "content")?.unwrap_or("");
             let (rel_path, result) = session.create_doc(folder, name, content)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
@@ -336,13 +336,13 @@ pub fn execute(
             }))
         }
         "folder.create" => {
-            let folder = params.get("folder").and_then(|v| v.as_str()).unwrap_or("");
+            let folder = optional_str(&params, "folder")?.unwrap_or("");
             let name = str_param(&params, "name")?;
             let rel_path = session.create_folder(folder, name)?;
             Ok(serde_json::json!({ "rel_path": rel_path }))
         }
         "doc.openQuickly" => {
-            let query = params.get("query").and_then(|v| v.as_str());
+            let query = optional_str(&params, "query")?;
             Ok(serde_json::json!({ "action": "quickOpen", "query": query }))
         }
         // 内核无 UI：返回宿主意图，由外壳切换装饰；不触碰文档与保存。
@@ -353,8 +353,8 @@ pub fn execute(
             let target = str_param(&params, "targetDoc")?;
             validate_md_path(source)?;
             validate_md_path(target)?;
-            let target_block = optional_str(&params, "targetBlock");
-            let text = optional_str(&params, "text");
+            let target_block = optional_str(&params, "targetBlock")?;
+            let text = optional_str(&params, "text")?;
 
             if let Some(block_ref) = target_block {
                 // 兼容 `#^id`、`^id` 与纯 id；`#h/¶o` 才是块地址。
@@ -423,8 +423,9 @@ pub fn execute(
                 }
             }
 
-            let exists = session.doc_exists(target)?;
-            let title = doc_title(session, target)?;
+            let resolved = session.doc_path_unique(target)?;
+            let exists = resolved.is_some();
+            let title = doc_title(session, resolved.as_deref().unwrap_or(target))?;
             let snapshot = text.map(|s| s.to_string()).unwrap_or(title);
             let markdown = format_doc_link(source, target, &snapshot);
             Ok(serde_json::json!({
@@ -439,7 +440,7 @@ pub fn execute(
         }
         "block.copyLink" => {
             let doc = str_param(&params, "doc")?;
-            let source = optional_str(&params, "sourceDoc").unwrap_or(doc);
+            let source = optional_str(&params, "sourceDoc")?.unwrap_or(doc);
             validate_md_path(doc)?;
             validate_md_path(source)?;
             let id_param = str_param(&params, "blockId")?;
@@ -463,6 +464,7 @@ pub fn execute(
         }
         "block.freeze" => {
             let doc = str_param(&params, "doc")?;
+            validate_md_path(doc)?;
             let address = str_param(&params, "address")?;
             let result = session.freeze_block(doc, address)?;
             serde_json::to_value(&result).map_err(|e| CoreError::Internal(e.to_string()))
@@ -473,6 +475,7 @@ pub fn execute(
         }
         "doc.reload" => {
             let path = str_param(&params, "path")?;
+            validate_md_path(path)?;
             let doc = session.vault()?.read_doc(path)?;
             serde_json::to_value(&doc).map_err(|e| CoreError::Internal(e.to_string()))
         }
@@ -487,8 +490,11 @@ fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, CoreError> {
         .ok_or(CoreError::InvalidParams)
 }
 
-fn optional_str<'a>(params: &'a Value, key: &str) -> Option<&'a str> {
-    params.get(key).and_then(|v| v.as_str())
+fn optional_str<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, CoreError> {
+    match params.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value.as_str().map(Some).ok_or(CoreError::InvalidParams),
+    }
 }
 
 fn validate_md_path(path: &str) -> Result<(), CoreError> {
@@ -621,6 +627,44 @@ mod tests {
         .unwrap();
         assert_eq!(value["rel_path"], "资料");
         assert!(root.join("资料").is_dir());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn link_insert_escapes_hash_in_filename() {
+        let (root, mut session) = linked_session(&[("a.md", "# A\n"), ("C#.md", "# C\n")]);
+        let value = run_link(
+            &mut session,
+            "link.insert",
+            serde_json::json!({ "sourceDoc": "a.md", "targetDoc": "C#.md" }),
+        );
+        assert_eq!(value["markdown"], "[C#](C%23.md)");
+        assert_eq!(value["status"], "ok");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn optional_params_wrong_type_are_invalid() {
+        let (root, mut session) = linked_session(&[("a.md", "# A\n"), ("b.md", "# B\n")]);
+
+        let err = execute(
+            &mut session,
+            "folder.create",
+            serde_json::json!({ "folder": 3, "name": "x" }),
+            &serde_json::json!({ "hasVault": true }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
+
+        let err = execute(
+            &mut session,
+            "link.insert",
+            serde_json::json!({ "sourceDoc": "a.md", "targetDoc": "b.md", "targetBlock": 3 }),
+            &serde_json::json!({ "hasVault": true, "hasDoc": true }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
+
         let _ = std::fs::remove_dir_all(&root);
     }
 

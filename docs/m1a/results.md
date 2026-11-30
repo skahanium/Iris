@@ -1,8 +1,8 @@
-# M1a 结果档案（v0.2.4）
+# M1a 结果档案（v0.2.5）
 
 > 2026-11-30 · 性能、残余与 M1b 输入的唯一维护处 · 总验收见 [acceptance.md](acceptance.md)
 > 证据分级：**E1** 真实应用 + 真实 vault + 磁盘/审计；**E2** 内核/会话；**E3** bench/模拟；**S** 环境性 SKIP。
-> v0.2.0–v0.2.3 证据保持原样；v0.2.4 视觉精修证据在 `evidence/v0.2.4/`。
+> v0.2.0–v0.2.4 证据保持原样；v0.2.4 视觉精修证据在 `evidence/v0.2.4/`；v0.2.5 地基证据在 `evidence/v0.2.5/`。
 
 ## 1. 性能基线（2026-11-30）
 
@@ -10,18 +10,18 @@
 |---|---|---|---|---|
 | 1 | 2k 扫描 | 记录 | **19.5ms** | E3 |
 | 2 | 2k 首索引（含 links） | 记录 | **564.9ms** | E3 |
-| 3 | 2k 冷启动 → 可输入 | <1s（spec §4.1 硬门槛） | **876ms**（debug，E1 测试钩子）；release 端到端 **PARTIAL** | E1/部分 |
+| 3 | 2k 冷启动 → 可输入 | <1s（spec §4.1 硬门槛） | **900ms**（v0.2.5 debug strict；v0.2.4 为 876ms）；release 端到端 **PARTIAL** | E1/部分 |
 | 4 | 30k 保存（写入+索引） | <100ms | **p50 12.4ms / p95 17.1ms**（10） | E3 |
 | 5 | 30k 保存（含 ID 仲裁） | 记录 | **p50 12.8ms / p95 13.2ms**（10） | E3 |
-| 6 | 30k 击键→下一帧 | <50ms 输入；16ms 帧 M4 | **p95 21ms**（debug 100 样本） | E1 |
+| 6 | 30k 击键→下一帧 | <50ms 输入；16ms 帧 M4 | **p95 23ms**（debug 100 样本） | E1 |
 | 7 | freeze / link.insert 写路径 | 记录 | **p50 7.0ms / p95 8.0ms** | E3 |
 | 8 | links_for_source（2k） | 记录 | **p50 11.7µs / p95 13.2µs** | E3 |
 | 9 | backlinks_for（2k） | 记录 | **p50 9.5µs / p95 10.3µs** | E3 |
 | 10 | file_list（2k+100 附件） | 记录；1s 内可见 | 查询 **p50 15.3ms / p95 15.6ms**；E1 全链路 **283ms** | E3/E1 |
 | 11 | outline（2k） | 记录 | **p50 51.9µs / p95 63.6µs** | E3 |
-| 12 | 常驻内存（2k） | <600MB | **132MB**（debug 进程树 RSS） | E1 |
+| 12 | 常驻内存（2k） | <600MB | **128MB**（131,488KB，v0.2.5 debug strict 进程树 RSS） | E1 |
 | 13 | `.iris` 体积 | <文本 ×3 | 文本 7.16MB / 索引 6.60MB ≈ **0.92×** | E3 |
-| 14 | 规模：2 万篇 / 500MB | 可扫描/索引/查询 | **20,000 篇 / 484MB**，扫描 1.8s、冷索引 82.4s、`.iris` 0.69×（v0.2.0 实测，v0.2.3 未重跑） | E2 |
+| 14 | 规模：2 万篇 / 500MB | 可扫描/索引/查询 | **20,000 篇 / 513,727,000B 文本**，生成 1.9s、扫描 1.7s、索引 259.8s；`.iris` 1,168,409,016B = **2.27×**；测试总耗时 264.6s（v0.2.5 实测） | E2 |
 
 release 端到端见 `evidence/v0.2.3/m1a-release-cold.txt`：脚本已实现真实 ⌘O/⌘P + AX 计时，但本机 AX 探针未取得编辑器焦点，结论 **PARTIAL**。release 冷启动硬门槛不以 debug 数字代替；如需发布级结论，在具备辅助功能权限的基准机上重跑该脚本。
 
@@ -108,3 +108,15 @@ M1b：rename/move/改链、属性、FTS；M2：视图/设置；M3：导出/表�
 - 门禁：前端 28 文件 / 233 passed + 1 skipped；Rust 未改，214 passed / 5 ignored。
 - 证据：`evidence/v0.2.4/m1a-shell-tabs.*`、`m1a-shell-tree.*`、`m1a-chrome-zoom.png`、`m1a-tree-*.png`。
 - 已知取舍：条件卸载模态退出即时关闭；编辑器标题排版、语法标记显隐、深色主题仍归 M4。
+
+## 11. v0.2.5 地基收口
+
+- **路径身份**：NFC 作为链接/索引键，磁盘原形用于 IO；NFD 文件可读可链。重复 NFC 不再 `LIMIT 1`，相关链接显式悬空并记录扫描警告。所有读写/扫描/索引/监听不跟随符号链接；`doc.create`/`folder.create` 拒绝内部 symlink 目录。
+- **链接往返**：路径段 `#`、`%` 编码为 `%23`、`%25`，解析侧在 fragment 切分后解码；`C#.md`、`a%b.md` 可往返。`link.insert` 在目标歧义或不存在时返回悬空，不报假成功。
+- **写入元数据**：原子替换保留 Unix mode（失败即保存失败）；macOS 用 `copyfile` 尽力复制 ACL/xattr，失败记录警告；其他平台不承诺 ACL/xattr。`doc.save`/`doc.create`/`block.freeze`/`doc.reload` 统一 `.md` 文档闸门。
+- **前端会话**：`useDocumentSession` 以单一原子 `{path, coordinator, epoch}` 管理文档作用域；外部修改读取返回后校验会话与 hash，旧读取丢弃；`usePanelQueries` 在切文档时清空旧 outline/backlinks，旧查询不能回填。
+- **偏好与恢复**：`prefs.ts` 逐字段校验 `iris.*`，坏数据回退；`seeded` 区分初始态与显式折叠全部；`AppErrorBoundary` 提供“清除界面偏好并重载”，不触碰 vault。
+- **门禁**：`perf-gui.sh --strict` 断言冷启动/内存/输入 P95（900ms / 128MB / 23ms）；20k 测试生成 513.7MB 文本并断言索引 2.27×；`crash-app.sh` 每轮等待真实写入，10 轮 19 次；E1 主壳/文件树在 v0.2.5 二进制上重跑。
+- **测试**：前端 31 文件 / 245 passed + 1 skipped；Rust 222 passed / 5 ignored。新增 oracle 覆盖外部干净重载、脏缓冲冲突、保存中冲突、并发事件、标签切换保存失败、面板切换、只读与焦点还原。
+- **明确未做**：插件 caller/capability（M1b 入口评审）、FileTree 整体拆分（M1b 多选/右键时再做）、release 冷启动（仍 PARTIAL）。
+- 证据：`evidence/v0.2.5/`（`m1a-perf-gui.txt`、`m1a-scale-20k.txt`、`m1a-crash-session.txt`、`m1a-shell-tabs.*`、`m1a-shell-tree.*`）。

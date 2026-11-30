@@ -91,6 +91,8 @@ impl Session {
     /// 不阻止 vault 打开。vault 扫描/目录错误仍是致命错误。
     fn open_vault_impl(&mut self, root: &str) -> Result<VaultInfo, CoreError> {
         crate::vault::validate_root(root)?;
+        // 崩溃恢复：由 session 统一清理 .iris/tmp/；索引不可用时也要执行。
+        crate::write::cleanup_temp_files(root);
         let sink = self.sink();
         let root_path = PathBuf::from(root);
         let self_writes = SelfWriteLog::new();
@@ -448,7 +450,10 @@ impl Session {
             match crate::resolver::resolve_asset_target(rel_path, &target) {
                 Ok(None) => continue,
                 Ok(Some(path)) => {
-                    if !vault.root().join(&path).exists() {
+                    if !matches!(
+                        crate::path::resolve_existing_nfc(&vault.root_string(), &path),
+                        Ok(Some(_))
+                    ) {
                         out.push(AssetRef { raw, path });
                     }
                 }
@@ -485,16 +490,40 @@ impl Session {
 
     pub fn doc_exists(&self, rel_path: &str) -> Result<bool, CoreError> {
         if self.index.is_none() {
+            let wanted = crate::path::normalize_nfc(rel_path);
             return Ok(crate::vault::scan_vault(self.vault()?.root())?
                 .docs
                 .iter()
-                .any(|d| d.rel_path == rel_path));
+                .any(|d| crate::path::normalize_nfc(&d.rel_path) == wanted));
         }
         let index = self.index()?;
         let idx = index
             .lock()
             .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
         idx.doc_exists(rel_path)
+    }
+
+    /// 链接插入用：只有目标键唯一命中时才返回 raw path；NFC 重名视为歧义。
+    pub fn doc_path_unique(&self, rel_path: &str) -> Result<Option<String>, CoreError> {
+        if self.index.is_none() {
+            let wanted = crate::path::normalize_nfc(rel_path);
+            let matches: Vec<String> = crate::vault::scan_vault(self.vault()?.root())?
+                .docs
+                .into_iter()
+                .filter(|d| crate::path::normalize_nfc(&d.rel_path) == wanted)
+                .map(|d| d.rel_path)
+                .collect();
+            return Ok(if matches.len() == 1 {
+                matches.into_iter().next()
+            } else {
+                None
+            });
+        }
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.doc_path_unique(rel_path)
     }
 
     /// 只读：`[[` 补全候选（S2）。

@@ -26,6 +26,8 @@ trap 'pkill -f "session-loop" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 VAULT="$WORK/vault"
 mkdir -p "$VAULT"
 NOTES="$VAULT/笔记.md"
+TRACE="$WORK/write-trace.jsonl"
+: >"$TRACE"
 printf '基准内容\n' >"$NOTES"
 
 LOG_DIR="$HOME/Library/Logs/app.iris.desktop"
@@ -91,9 +93,15 @@ for i in $(seq 1 "$ROUNDS"); do
     osascript -e 'tell application "System Events" to keystroke "v" using command down' || true
     sleep 1.2
   else
-    # 会话级：完整内核栈循环保存 1MB 内容
-    "$WRITE_LOOP" --session-loop "$VAULT" "笔记.md" >/dev/null 2>&1 &
+    # 会话级：完整内核栈循环保存 1MB 内容；先确认至少发生一次真实写入再杀。
+    BEFORE=$(wc -l <"$TRACE" | tr -d " ")
+    IRIS_WRITE_TRACE="$TRACE" "$WRITE_LOOP" --session-loop "$VAULT" "笔记.md" >/dev/null 2>&1 &
     APP_PID=$!
+    for _ in $(seq 1 100); do
+      NOW=$(wc -l <"$TRACE" | tr -d " ")
+      [ "$NOW" -gt "$BEFORE" ] && break
+      sleep 0.02
+    done
   fi
 
   sleep "$DELAY"
@@ -120,6 +128,13 @@ for i in $(seq 1 "$ROUNDS"); do
   printf '.'
 done
 echo
+
+WRITES=$(wc -l <"$TRACE" | tr -d " ")
+[ "$WRITES" -ge "$ROUNDS" ] || {
+  echo "崩溃注入没有覆盖每轮真实写入：trace=$WRITES rounds=$ROUNDS" >&2
+  exit 1
+}
+echo "write_trace=$WRITES"
 
 # 校验 3：审计日志逐行可解析（仅模式 A 要求；模式 B 不产生应用审计）
 if [ "$UI_MODE" = 1 ]; then

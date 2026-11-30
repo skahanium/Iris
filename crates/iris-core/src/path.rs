@@ -3,7 +3,8 @@
 //! IO 使用原始字符串（可能是 NFD）；显示与冲突检测使用 NFC。
 //! `validate_rel_path` 为严格校验（创建/写入用）；`resolve_rel` 只做安全校验（读取既有文件用）。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -12,6 +13,93 @@ use crate::error::CoreError;
 /// NFC 归一化（显示与冲突检测用）。
 pub fn normalize_nfc(s: &str) -> String {
     s.nfc().collect()
+}
+
+/// 文件 mtime（毫秒）；读/写/索引共用同一口径。
+pub(crate) fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// 应用缓存/临时路径不得是符号链接（防止临时文件写出 vault）。
+pub(crate) fn reject_symlink(path: &Path) -> Result<(), CoreError> {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(CoreError::InvalidPath);
+    }
+    Ok(())
+}
+
+/// 写路径的中间组件与目标都不得是符号链接。
+pub(crate) fn reject_symlink_components(root: &str, rel: &str) -> Result<(), CoreError> {
+    check_io_safety(rel)?;
+    let mut current = PathBuf::from(root);
+    for comp in rel.split('/') {
+        current.push(comp);
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err(CoreError::InvalidPath),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(map_lookup_error(e)),
+        }
+    }
+    Ok(())
+}
+
+/// 按 NFC 键解析磁盘上已存在的文件。
+///
+/// 先按原始相对路径探测（macOS 常见）；失败时逐组件比较目录项的 NFC 形态，
+/// 以支持 NFD 文件名。多匹配视为歧义，返回 `InvalidPath`，不静默选第一个。
+pub(crate) fn resolve_existing_nfc(
+    root: &str,
+    rel_key: &str,
+) -> Result<Option<PathBuf>, CoreError> {
+    if let Some(path) = resolve_read_target(root, rel_key)? {
+        return Ok(Some(path));
+    }
+    let root_canon = canonical_root(root)?;
+    let mut current = PathBuf::from(root);
+    for comp in rel_key.split('/') {
+        let wanted = normalize_nfc(comp);
+        let entries = match std::fs::read_dir(&current) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(map_lookup_error(e)),
+        };
+        let mut matches = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(map_lookup_error)?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            if normalize_nfc(&name) == wanted {
+                matches.push(entry.path());
+            }
+        }
+        match matches.len() {
+            0 => return Ok(None),
+            1 => current = matches.remove(0),
+            _ => return Err(CoreError::InvalidPath),
+        }
+        if std::fs::symlink_metadata(&current)
+            .map_err(map_lookup_error)?
+            .file_type()
+            .is_symlink()
+        {
+            return Err(CoreError::InvalidPath);
+        }
+    }
+    let meta = std::fs::symlink_metadata(&current).map_err(map_lookup_error)?;
+    if !meta.is_file() {
+        return Err(CoreError::InvalidPath);
+    }
+    let real = current.canonicalize().map_err(map_lookup_error)?;
+    if !real.starts_with(&root_canon) {
+        return Err(CoreError::InvalidPath);
+    }
+    Ok(Some(real))
 }
 
 /// 把 OS 路径（相对 vault）转成 `/` 分隔的 vault 相对路径。
@@ -177,6 +265,7 @@ fn map_lookup_error(e: std::io::Error) -> CoreError {
 /// 写入用的目录解析：目录必须真实存在，且 canonicalize 后仍在 vault 内。
 pub fn resolve_dir_in_root(root: &str, rel: &str) -> Result<PathBuf, CoreError> {
     validate_rel_path(rel)?;
+    reject_symlink_components(root, rel)?;
     let dir = resolve_rel(root, rel)?;
     let root_canon = canonical_root(root)?;
     let dir_canon = dir.canonicalize().map_err(map_lookup_error)?;
@@ -190,6 +279,7 @@ pub fn resolve_dir_in_root(root: &str, rel: &str) -> Result<PathBuf, CoreError> 
 /// 与 `read_doc` 的 canonicalize + starts_with 防线对齐，避免写路径绕过路径边界。
 pub fn resolve_write_target(root: &str, rel: &str) -> Result<PathBuf, CoreError> {
     validate_rel_path(rel)?;
+    reject_symlink_components(root, rel)?;
     let target = resolve_rel(root, rel)?;
     let root_canon = canonical_root(root)?;
     let parent = target.parent().ok_or(CoreError::InvalidPath)?;
@@ -208,7 +298,7 @@ pub fn resolve_write_target(root: &str, rel: &str) -> Result<PathBuf, CoreError>
 
 #[cfg(test)]
 mod tests {
-    use super::{is_md, normalize_nfc, resolve_rel, validate_rel_path};
+    use super::{is_md, normalize_nfc, resolve_existing_nfc, resolve_rel, validate_rel_path};
     use crate::error::CoreError;
 
     #[test]
@@ -282,5 +372,25 @@ mod tests {
             resolve_rel("/vault", "/x.md"),
             Err(CoreError::InvalidPath)
         ));
+    }
+
+    #[test]
+    fn resolve_existing_nfc_finds_disk_form() {
+        let root = std::env::temp_dir().join(format!(
+            "iris-path-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let name = "cafe\u{301}.md";
+        std::fs::write(root.join(name), b"x").unwrap();
+        let found = resolve_existing_nfc(root.to_str().unwrap(), "café.md")
+            .unwrap()
+            .expect("NFD 文件应按 NFC 键解析");
+        assert!(found.ends_with(name) || found.ends_with("café.md"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

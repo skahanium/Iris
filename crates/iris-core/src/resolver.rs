@@ -67,10 +67,14 @@ pub fn resolve_asset_target(source_doc: &str, target: &str) -> Result<Option<Str
     if path.is_empty() {
         return Ok(None);
     }
+    let path = decode_destination_path(path);
+    if path.is_empty() {
+        return Ok(None);
+    }
     if path.starts_with('/') || path.starts_with('\\') {
         return Err(CoreError::InvalidPath);
     }
-    resolve_relative_path(source_doc, path).map(Some)
+    resolve_relative_path(source_doc, &path).map(Some)
 }
 
 /// 解析一条链接目标。
@@ -131,7 +135,8 @@ pub fn resolve_target(
         }));
     }
 
-    let target_doc_nfc = resolve_relative_path(source_doc, path)?;
+    let path = decode_destination_path(path);
+    let target_doc_nfc = resolve_relative_path(source_doc, &path)?;
     if !is_md(&target_doc_nfc) {
         return Ok(None);
     }
@@ -232,14 +237,60 @@ fn escape_link_text(text: &str) -> String {
 }
 
 fn link_destination(path: &str) -> String {
-    if path
+    let encoded = encode_destination_path(path);
+    if encoded
         .chars()
         .any(|c| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>'))
     {
-        format!("<{}>", path.replace('<', "%3C").replace('>', "%3E"))
+        format!("<{}>", encoded.replace('<', "%3C").replace('>', "%3E"))
     } else {
-        path.to_string()
+        encoded
     }
+}
+
+/// Markdown destination 的 path 段只转义会改变解析语义的 `#` 与 `%`。
+/// 其余字符交给 `<...>` 包裹或原样保留，避免把普通文件名过度编码。
+fn encode_destination_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for ch in path.chars() {
+        match ch {
+            '#' => out.push_str("%23"),
+            '%' => out.push_str("%25"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// 只解码 `%23`/`%25`；不解码 `%2F` 等可能引入路径分隔符的序列。
+fn decode_destination_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut chars = path.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch != '%' {
+            out.push(ch);
+            continue;
+        }
+        let Some(a) = chars.next() else {
+            out.push('%');
+            break;
+        };
+        let Some(b) = chars.next() else {
+            out.push('%');
+            out.push(a);
+            break;
+        };
+        match format!("{a}{b}").to_ascii_uppercase().as_str() {
+            "23" => out.push('#'),
+            "25" => out.push('%'),
+            _ => {
+                out.push('%');
+                out.push(a);
+                out.push(b);
+            }
+        }
+    }
+    out
 }
 
 /// 标准文档链接 `[text](relative/path.md)`。
@@ -575,6 +626,32 @@ mod tests {
             super::format_doc_link("a.md", "a<b>.md", "尖括号"),
             "[尖括号](<a%3Cb%3E.md>)"
         );
+    }
+
+    #[test]
+    fn link_destinations_escape_hash_and_percent_roundtrip() {
+        assert_eq!(
+            super::format_doc_link("a.md", "C#.md", "井号"),
+            "[井号](C%23.md)"
+        );
+        assert_eq!(
+            super::format_doc_link("a.md", "a%b.md", "百分号"),
+            "[百分号](a%25b.md)"
+        );
+        assert_eq!(
+            super::format_block_link("a.md", "C#.md", "a1b2c", "快照"),
+            "[快照](C%23.md#^a1b2c)"
+        );
+
+        let doc = super::resolve_target("a.md", "C%23.md", false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(doc.target_doc_nfc, "C#.md");
+        assert_eq!(doc.target_block, None);
+        let doc = super::resolve_target("a.md", "a%25b.md", false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(doc.target_doc_nfc, "a%b.md");
     }
 
     #[test]

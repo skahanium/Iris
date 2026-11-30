@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DocMeta } from "../ipc/bindings/DocMeta";
 import { fuzzyFilter } from "./fuzzy";
-import { isImeComposing } from "./ime";
+import { isImeComposing } from "../shared/ime";
 import { Modal } from "./Modal";
 import styles from "./QuickOpen.module.css";
 
