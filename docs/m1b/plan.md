@@ -22,7 +22,7 @@ M1b 把 vault 从“可链接的 Markdown”推进到“可查询、可整理的
 | 活动缓冲自写 | `property.set` / `links.rewrite` 改到活动文档时：先 `ensureSaved` → 写 → `readDoc` → `attachDoc` 重挂缓冲与协调器 hash；CM6 撤销栈重置，属性提供单步撤销，改链只提供部分失败重试 | 复用 `block.freeze` 的既有模式；禁止旧缓冲回滚新字节 |
 | 类型注册表 | M1b **只读** `iris.yaml`；属性定义支持 `key: text` 简写或 `{type,label?,options?}`；未知键保留；malformed 只告警并禁用类型化写入 | 注册表编辑 UI 归 M2；`label` 是中文显示标签的唯一来源，缺失时回退键名 |
 | 未知类型 | 笔记 `type` 不在注册表时属性只读展示 + 警告；`property.set` 拒绝类型化写入；`type` 键本身豁免“已声明属性”检查，值必须是注册表类型（注册表为空时只读提示） | 避免用错误 schema 写坏文件；同时允许从零选择类型 |
-| 属性类型 | `text/number/date/checkbox/select/multi_select/note_ref/note_refs`；date 为 `YYYY-MM-DD`；text 拒绝换行；note_ref 只校验路径安全，允许暂时缺失 | 与 spec §2.5 对齐；单行输入不产生多行 YAML |
+| 属性类型 | `text/number/date/checkbox/select/multi_select/note_ref/note_refs`；date 为 `YYYY-MM-DD`；text 拒绝换行；note_ref 为 vault 内安全路径（NFC 归一、不带 `%` 编码），允许暂时缺失 | 与 spec §2.5 对齐；单行输入不产生多行 YAML |
 | 属性面板 | 右侧栏 tab 顺序 `大纲 / 反链 / 属性`；无类型时先选类型；注册表字段以空行占位，支持“添加字段”和显式“删除字段”；空输入提交 `""`，删除提交 `null`；rating 用 number 输入，星级控件留 M4 评估 | 与现状/屏 5 对齐；从零整理笔记必须有入口 |
 | FTS 范围 | 同一 `.iris` SQLite 内建 FTS5 trigram；**按块一行**（doc/address/block_id/text）；标题匹配走 `documents.title`，不重复进 FTS | 返回可按块定位；避免标题重复导致索引膨胀 |
 | 短查询 | ≥3 个 Unicode 标量走 FTS5；1–2 个字符走 `LIKE` 回退并标“短查询”；2k 短查询硬门槛 <100ms，20k 只记录不判缺陷 | trigram 对 <3 字符无索引；把排除写进 spec §4.1，避免字面 FAIL |

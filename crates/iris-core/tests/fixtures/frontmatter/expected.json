@@ -31,7 +31,7 @@
         {
           "key": "authors",
           "value_text": "[Vaswani 等, 未知]",
-          "type": "unknown",
+          "type": "note_refs",
           "value": [
             "Vaswani 等",
             "未知"
@@ -41,7 +41,7 @@
         {
           "key": "year",
           "value_text": "2017",
-          "type": "unknown",
+          "type": "number",
           "value": 2017,
           "unsupported": false
         },
@@ -80,7 +80,7 @@
           "expect": "insert-before-close"
         }
       ],
-      "note": "注释、顺序、未知键在写回后逐字节保留（除目标值）；authors/year 未在 source 注册表声明（声明的是 note_refs/number 见 eight-types）"
+      "note": "注释、顺序、未知键在写回后逐字节保留（除目标值）；类型按 fixtures/frontmatter/iris.yaml 的 source 注册表解析，my_plugin_note 未声明 → unknown"
     },
     {
       "file": "anchors.md",
@@ -108,7 +108,7 @@
         {
           "key": "subtitle",
           "value_text": "*t",
-          "type": "text",
+          "type": "unknown",
           "value": null,
           "unsupported": true
         },
@@ -122,7 +122,7 @@
         {
           "key": "published",
           "value_text": "!!timestamp 2017-05-01",
-          "type": "text",
+          "type": "date",
           "value": null,
           "unsupported": true
         },
@@ -136,7 +136,7 @@
           "unsupported": false
         }
       ],
-      "note": "锚点/别名/自定义 tag/嵌套 mapping：value 置 null、value_text 保留原文、unsupported=true，写回拒绝（INVALID_FRONTMATTER）"
+      "note": "锚点/别名/自定义 tag/嵌套 mapping：value 置 null、value_text 保留原文、unsupported=true，写回拒绝（INVALID_FRONTMATTER）；类型按注册表解析"
     },
     {
       "file": "multiline.md",
@@ -157,14 +157,14 @@
         {
           "key": "abstract",
           "value_text": "|\n  摘要第一行。\n  摘要第二行。",
-          "type": "text",
+          "type": "unknown",
           "value": null,
           "unsupported": true
         },
         {
           "key": "summary",
           "value_text": ">\n  折叠标量第一行。\n  折叠标量第二行。",
-          "type": "text",
+          "type": "unknown",
           "value": null,
           "unsupported": true
         },
@@ -178,7 +178,7 @@
           "unsupported": false
         }
       ],
-      "note": "块标量/折叠标量 unsupported；value_text 保留原文"
+      "note": "块标量/折叠标量 unsupported；abstract/summary 未在注册表声明 → unknown；value_text 保留原文"
     },
     {
       "file": "bad-yaml.md",

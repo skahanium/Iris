@@ -5,7 +5,7 @@ import type { ScanWarning } from "./ScanWarning";
 /**
  * 只读文件清单（S5）：独立于 documents 表；附件只列不算索引。
  */
-export type FileList = { entries: Array<FileEntry>,
+export type FileList = { entries: Array<FileEntry>, 
 /**
  * vault 相对目录（含空目录）；不含根、dot 目录、node_modules、symlink。
  */

@@ -108,9 +108,9 @@
 
 ### 2.5 属性与类型注册表
 
-- 属性存于 YAML frontmatter。类型：`text, number, date, checkbox, select, multi_select, note_ref, note_refs`。date 为 `YYYY-MM-DD`；text 为单行，含换行的值拒绝写入；note_ref/note_refs 为 vault 内安全路径，允许暂时缺失。
+- 属性存于 YAML frontmatter。类型：`text, number, date, checkbox, select, multi_select, note_ref, note_refs`。date 为 `YYYY-MM-DD`；text 为单行，含换行的值拒绝写入；note_ref/note_refs 为 vault 内安全路径（NFC 归一、不带 §2.9 的 `%` 编码），允许暂时缺失。
 - frontmatter 定界：文件首行必须是 `---`，到下一个 `---` 或 `...` 结束；此后的 `---` 是分隔线。无闭合时整篇按正文处理并在索引标错。
-- frontmatter 严格子集：顶层 mapping、字符串键；值为标量、字符串列表或单层 flow/block 列表。锚点/别名/自定义 tag/多行块读取时保留原文并标记 `unsupported`，写回时拒绝（`INVALID_FRONTMATTER`）。
+- frontmatter 严格子集：顶层 mapping、字符串键；值为标量或字符串元素的列表（单层 flow/block）。锚点/别名/自定义 tag/多行块读取时保留原文并标记 `unsupported`，写回时拒绝（`INVALID_FRONTMATTER`）。
 - `type` 是普通属性（`view` 为保留值）。
 - 核心保留键：`type / name / layout / folder`；插件自有数据必须置于顶层键 `ext.<pluginId>` 下；`iris.yaml` 的 `types` 与 `dialect` 为核心命名空间。
 - 属性编辑器负责写入、校验、补全；用户无需手敲 YAML。
@@ -134,7 +134,7 @@ plugins:
 - `iris.yaml` 核心键：`dialect / types / plugins.enabled`；未知键保留不删。M1b 只读注册表：不提供编辑 UI、不写 `iris.yaml`；malformed 时 vault 照常打开，类型化写入禁用并告警。
 - 坏 YAML frontmatter：文档仍入库、正文仍索引，属性置空并在索引标错；不阻断其他文档。
 - 未知类型：笔记 `type` 不在注册表时属性只读展示 + 警告，`property.set` 拒绝类型化写入；`type` 键本身豁免“已声明属性”检查，值必须是注册表中的类型名（注册表为空时 `type` 亦只读）。
-- **写回边界（单键安全写回）**：只替换被编辑顶层键的值 span，或在闭合 `---` / `...` 前插入缺失键（新键排末尾）；未编辑键、注释、空行、顺序与未知键按原字节保留；行尾 CRLF/LF 按原文写回。
+- **写回边界（单键安全写回）**：只替换被编辑顶层键的值 span，或在闭合 `---` / `...` 前插入缺失键（新键排末尾）；未编辑键、注释、空行、顺序与未知键按原字节保留；行尾 CRLF/LF 按原文写回。canonical 序列化：字符串可能被读成数字/布尔/null/date 或含 `#`、前导空白等歧义时加双引号；列表用 flow 形态 `[a, b]`；细则以 `tests/corpus/m1b-properties.json` 为黄金契约。
 - **空值语义**：`value: null` 删除该顶层键；空字符串、空列表保留为空值，不删键。
 - **偏好与 schema 分界**：`types` / `dialect` / `plugins.enabled` 是 vault 的数据 schema，随文件迁移（P1），不属偏好；**一切偏好（主题、字体、语言、编辑器行为、启动）为跨 vault 的应用级偏好**，由设置面板管理，不写入 vault。vault 级偏好不存在（`settings` 键已废除）。
 - v1 不做公式属性与 rollup。

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "M1b S0 rename 语料。links 为链接清单（S0 经 Indexer 断言）；target_doc 为目标存在时的磁盘原路径（身份匹配键为 NFC，S5 改链按 NFC 匹配）；rename_cases 为 S5 改链测试向量（S0 只做引用完整性检查）。",
+  "note": "M1b S0 rename 语料。links 为链接清单（S0 经 Indexer 断言）；target_doc 为目标存在时的磁盘原路径（身份匹配键为 NFC，S5 改链按 NFC 匹配）；café 文件名冻结为 NFD 形态（e+U+0301），git 可能归一为 NFC，测试运行时显式重建；rename_cases 为 S5 改链测试向量（S0 只做引用完整性检查）。",
   "links": [
     {
       "source_doc": "alpha.md",

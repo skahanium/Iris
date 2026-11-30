@@ -103,7 +103,7 @@
 
 - 参数：`doc: string`、`key: string`、`value: string|number|boolean|string[]|null`、`expectedHash: string`（必填）。
 - 值语义：`null` 删除该顶层键；空字符串/空列表保留为空值，不删键；text 值含换行拒绝。
-- 校验：`key` 须为 `type` 或笔记所属注册表类型已声明的属性；`type` 键豁免“已声明属性”检查，但值必须是注册表中的类型名（注册表为空时 `type` 亦只读）；select 值须在 `options`；note_ref(s) 路径安全 + NFC，允许暂时缺失。
+- 校验：`key` 须为 `type` 或笔记所属注册表类型已声明的属性；`type` 键豁免“已声明属性”检查，但值必须是注册表中的类型名（注册表为空时 `type` 亦只读）；select 值须在 `options`；note_ref(s) 为 vault 内安全路径（NFC 归一、不带 `%` 编码），允许暂时缺失。
 - 返回：`{hash: string, key: string, value: string|number|boolean|string[]|null}`（写后全文 hash 与归一化值）。
 - 错误：`WRITE_CONFLICT`（expectedHash 不符）、`INVALID_PROPERTY`（非法值/未声明属性/未知类型类型化写/text 换行）、`INVALID_FRONTMATTER`（坏 frontmatter 或目标键为锚点/别名/多行块/自定义 tag）、`INVALID_PARAMS`、`DOC_NOT_FOUND`、`PERMISSION_DENIED` / `IO`（只读或写失败，原文件不变）。
 - 写后：同步索引与 `properties_get`；不广播 `doc.changed`（自写过滤），面板用返回值刷新；活动文档按 spec §3.1 重挂缓冲。

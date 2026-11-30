@@ -143,7 +143,11 @@
       "value_text": "待读",
       "value": "待读",
       "canonical": "待读",
-      "options": ["待读", "在读", "已读"]
+      "options": [
+        "待读",
+        "在读",
+        "已读"
+      ]
     },
     {
       "name": "select-reject",
@@ -151,14 +155,21 @@
       "value": "已发布",
       "write": "reject",
       "error": "INVALID_PROPERTY",
-      "options": ["待读", "在读", "已读"],
+      "options": [
+        "待读",
+        "在读",
+        "已读"
+      ],
       "note": "值不在 options 内拒绝"
     },
     {
       "name": "multi-select",
       "declared": "multi_select",
       "value_text": "[注意力, 架构]",
-      "value": ["注意力", "架构"],
+      "value": [
+        "注意力",
+        "架构"
+      ],
       "canonical": "[注意力, 架构]"
     },
     {
@@ -182,7 +193,7 @@
       "value_text": "\"notes/we#ird%name.md\"",
       "value": "notes/we#ird%name.md",
       "canonical": "\"notes/we#ird%name.md\"",
-      "note": "note_ref 值为磁盘原样路径（不带 % 编码）；YAML 引号按 canonical 规则"
+      "note": "note_ref 值为 vault 相对路径（NFC 归一、不带 % 编码）；路径段含 # 的字面形态按 YAML canonical 规则加引号"
     },
     {
       "name": "note-ref-missing-target",
@@ -204,7 +215,10 @@
       "name": "note-refs",
       "declared": "note_refs",
       "value_text": "[a.md, b.md]",
-      "value": ["a.md", "b.md"],
+      "value": [
+        "a.md",
+        "b.md"
+      ],
       "canonical": "[a.md, b.md]"
     },
     {

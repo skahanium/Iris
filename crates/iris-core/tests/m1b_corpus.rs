@@ -161,6 +161,7 @@ fn rename_corpus_links_match_golden() {
 
     let root = temp_dir("rename");
     copy_dir(&fixtures, &root);
+    ensure_nfd_fixture_name(&root);
     let before = snapshot(&root);
 
     let mut index = Indexer::open(&root).unwrap();
@@ -321,6 +322,34 @@ fn m1b_properties_normalization_contract_is_well_formed() {
             );
         }
     }
+}
+
+/// git 的 `core.precomposeunicode` 会把 NFD 文件名归一为 NFC 入库，checkout 后
+/// 磁盘形态不保证；macOS 文件系统又对归一名不敏感（`exists()` 分不出形态）。
+/// 因此拷贝后显式重建 NFD 文件名（e + U+0301），保证 golden 的 `target_doc`
+/// （目标存在时的磁盘原路径）在任何 checkout 上一致。
+fn ensure_nfd_fixture_name(root: &Path) {
+    const NFD: &str = "cafe\u{301}.md";
+    const NFC: &str = "caf\u{e9}.md";
+    const CONTENT: &str = "# Caf\u{e9} NFD\n\n正文一段。\n";
+    for entry in fs::read_dir(root).unwrap() {
+        let name = entry.unwrap().file_name();
+        let text = name.to_string_lossy().into_owned();
+        if text == NFD || text == NFC {
+            fs::remove_file(root.join(&name)).unwrap();
+        }
+    }
+    fs::write(root.join(NFD), CONTENT).unwrap();
+    let on_disk = fs::read_dir(root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .find(|n| n.to_string_lossy() == NFD)
+        .expect("café 语料文件未落盘");
+    assert_eq!(
+        on_disk.as_encoded_bytes(),
+        NFD.as_bytes(),
+        "café 语料文件名应为 NFD 形态（e + U+0301）"
+    );
 }
 
 fn copy_dir(src: &Path, dst: &Path) {

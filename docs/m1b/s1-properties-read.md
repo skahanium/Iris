@@ -41,7 +41,7 @@
   - `null` 视为“键存在但无值”，读取时归一为 `null`；删除语义在 S2。
 - 严格子集：
   - 顶层 mapping；键为字符串；
-  - 标量、字符串列表、单层 flow/block 列表；
+  - 标量或字符串元素的列表（单层 flow/block）；
   - 锚点/别名/自定义 tag/多行块保留原文但标记 `unsupported`，S2 拒绝写回；
   - 坏 YAML 返回 `frontmatter_error`，不阻断正文索引（沿用 M1a 行为）。
 - 顶层键 span 只记录字节范围，不依赖 YAML 库的序列化输出。

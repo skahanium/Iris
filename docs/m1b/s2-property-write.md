@@ -45,15 +45,15 @@
 
 ### 4.2 值与类型校验
 
-- 八类值到 YAML 的 canonical 形态：
-  - text/date/select/note_ref：字符串；
+- 八类值到 YAML 的 canonical 形态（细则以 `tests/corpus/m1b-properties.json` 为黄金契约）：
+  - text/date/select/note_ref：字符串；可能被读成数字/布尔/null/date 或含 `#`、前导空白等歧义时加双引号；
   - number：JSON number；
   - checkbox：boolean；
-  - multi_select/note_refs：字符串列表。
+  - multi_select/note_refs：字符串列表（flow 形态 `[a, b]`）。
 - 按 `iris.yaml` 类型注册表校验：
   - 属性必须在类型定义中；select 值必须在 options；
   - `type` 键豁免“已声明属性”检查，值必须是注册表类型；这是无类型笔记进入注册表的唯一入口；注册表为空/缺失时 `type` 写入同样拒绝并提示配置 `iris.yaml`；
-  - note_ref 路径必须安全、NFC 归一；允许目标暂不存在；
+  - note_ref 路径必须安全、NFC 归一、不带 `%` 编码；允许目标暂不存在；
   - 未知类型/未知属性/非法值返回 `INVALID_PROPERTY`。
 - `expectedHash` 必填；冲突返回 `WRITE_CONFLICT`，不覆盖。
 
