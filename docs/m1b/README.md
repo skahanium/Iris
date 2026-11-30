@@ -1,6 +1,6 @@
 # M1b 入口：属性、搜索与改链（v0.3.0）
 
-> 状态：**规划完成，待 S0 契约评审**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
+> 状态：**S0 交付完成，待契约评审确认**（spec v0.23 / commands 冻结 / ADR-0009–0011 / 语料入库）。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
 > 前置：M1a v0.2.6 收口（[M1a acceptance](../m1a/acceptance.md)）；分支已从 `main` 新建 `v0.3.0`，版本 0.3.0。
 > 契约：[spec.md](../spec.md) · [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M1b](../roadmap.md)
 

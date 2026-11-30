@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "comment": "M1b 属性值归一化与 canonical 写回形态。S1（读取归一）与 S2（写回序列化）共享；declared 来自 iris.yaml 类型定义。",
+  "canonical_note": "canonical 为写回时 value_span 替换的 YAML 文本；null 的写回语义是删除键（op: delete-key），无 canonical。date 以裸标量写回。",
+  "cases": [
+    {
+      "name": "text-plain",
+      "declared": "text",
+      "value_text": "Vaswani 等",
+      "value": "Vaswani 等",
+      "canonical": "Vaswani 等"
+    },
+    {
+      "name": "text-numberlike",
+      "declared": "text",
+      "value_text": "2017",
+      "value": "2017",
+      "canonical": "\"2017\"",
+      "note": "数字样文本必须加引号，防读回成 number"
+    },
+    {
+      "name": "text-boolike",
+      "declared": "text",
+      "value_text": "true",
+      "value": "true",
+      "canonical": "\"true\"",
+      "note": "布尔样文本必须加引号"
+    },
+    {
+      "name": "text-null-like",
+      "declared": "text",
+      "value_text": "null",
+      "value": "null",
+      "canonical": "\"null\"",
+      "note": "null 字面量文本必须加引号，防读回成空值"
+    },
+    {
+      "name": "text-date-like",
+      "declared": "text",
+      "value_text": "2017-05-01",
+      "value": "2017-05-01",
+      "canonical": "\"2017-05-01\"",
+      "note": "date 样文本声明为 text 时必须加引号"
+    },
+    {
+      "name": "text-colon",
+      "declared": "text",
+      "value_text": "\"a: b\"",
+      "value": "a: b",
+      "canonical": "\"a: b\""
+    },
+    {
+      "name": "text-hash",
+      "declared": "text",
+      "value_text": "\"C# 入门\"",
+      "value": "C# 入门",
+      "canonical": "\"C# 入门\"",
+      "note": "含 # 的文本保守加引号"
+    },
+    {
+      "name": "text-empty",
+      "declared": "text",
+      "value_text": "\"\"",
+      "value": "",
+      "canonical": "\"\"",
+      "note": "空串保留为空值，不删键"
+    },
+    {
+      "name": "text-leading-space",
+      "declared": "text",
+      "value_text": "\" x\"",
+      "value": " x",
+      "canonical": "\" x\""
+    },
+    {
+      "name": "text-newline-reject",
+      "declared": "text",
+      "value": "a\nb",
+      "write": "reject",
+      "error": "INVALID_PROPERTY",
+      "note": "text 为单行；含换行拒绝写入"
+    },
+    {
+      "name": "number-int",
+      "declared": "number",
+      "value_text": "2017",
+      "value": 2017,
+      "canonical": "2017"
+    },
+    {
+      "name": "number-float",
+      "declared": "number",
+      "value_text": "4.5",
+      "value": 4.5,
+      "canonical": "4.5"
+    },
+    {
+      "name": "number-negative",
+      "declared": "number",
+      "value_text": "-3",
+      "value": -3,
+      "canonical": "-3"
+    },
+    {
+      "name": "number-reject",
+      "declared": "number",
+      "value": "not-a-number",
+      "write": "reject",
+      "error": "INVALID_PROPERTY"
+    },
+    {
+      "name": "checkbox-true",
+      "declared": "checkbox",
+      "value_text": "true",
+      "value": true,
+      "canonical": "true"
+    },
+    {
+      "name": "checkbox-false",
+      "declared": "checkbox",
+      "value_text": "false",
+      "value": false,
+      "canonical": "false"
+    },
+    {
+      "name": "date",
+      "declared": "date",
+      "value_text": "2017-05-01",
+      "value": "2017-05-01",
+      "canonical": "2017-05-01",
+      "note": "date 以 YYYY-MM-DD 裸标量写回"
+    },
+    {
+      "name": "date-reject",
+      "declared": "date",
+      "value": "2017/05/01",
+      "write": "reject",
+      "error": "INVALID_PROPERTY"
+    },
+    {
+      "name": "select",
+      "declared": "select",
+      "value_text": "待读",
+      "value": "待读",
+      "canonical": "待读",
+      "options": ["待读", "在读", "已读"]
+    },
+    {
+      "name": "select-reject",
+      "declared": "select",
+      "value": "已发布",
+      "write": "reject",
+      "error": "INVALID_PROPERTY",
+      "options": ["待读", "在读", "已读"],
+      "note": "值不在 options 内拒绝"
+    },
+    {
+      "name": "multi-select",
+      "declared": "multi_select",
+      "value_text": "[注意力, 架构]",
+      "value": ["注意力", "架构"],
+      "canonical": "[注意力, 架构]"
+    },
+    {
+      "name": "multi-select-empty",
+      "declared": "multi_select",
+      "value_text": "[]",
+      "value": [],
+      "canonical": "[]",
+      "note": "空列表保留为空值，不删键"
+    },
+    {
+      "name": "note-ref",
+      "declared": "note_ref",
+      "value_text": "mentor.md",
+      "value": "mentor.md",
+      "canonical": "mentor.md"
+    },
+    {
+      "name": "note-ref-special",
+      "declared": "note_ref",
+      "value_text": "\"notes/we#ird%name.md\"",
+      "value": "notes/we#ird%name.md",
+      "canonical": "\"notes/we#ird%name.md\"",
+      "note": "note_ref 值为磁盘原样路径（不带 % 编码）；YAML 引号按 canonical 规则"
+    },
+    {
+      "name": "note-ref-missing-target",
+      "declared": "note_ref",
+      "value_text": "ghost.md",
+      "value": "ghost.md",
+      "canonical": "ghost.md",
+      "note": "目标暂不存在允许（先写引用后建笔记）"
+    },
+    {
+      "name": "note-ref-escape-reject",
+      "declared": "note_ref",
+      "value": "../evil.md",
+      "write": "reject",
+      "error": "INVALID_PROPERTY",
+      "note": "路径逃逸拒绝"
+    },
+    {
+      "name": "note-refs",
+      "declared": "note_refs",
+      "value_text": "[a.md, b.md]",
+      "value": ["a.md", "b.md"],
+      "canonical": "[a.md, b.md]"
+    },
+    {
+      "name": "null-delete",
+      "declared": "text",
+      "value": null,
+      "write": "delete-key",
+      "note": "value=null 删除该顶层键及其独占行"
+    },
+    {
+      "name": "type-bootstrap",
+      "declared": null,
+      "key": "type",
+      "value_text": "source",
+      "value": "source",
+      "canonical": "source",
+      "note": "type 键豁免已声明属性检查；值须为注册表类型名"
+    }
+  ]
+}

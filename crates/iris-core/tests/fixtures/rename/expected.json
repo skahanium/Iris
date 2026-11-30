@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "note": "M1b S0 rename 语料。links 为链接清单（S0 经 Indexer 断言）；target_doc 为目标存在时的磁盘原路径（身份匹配键为 NFC，S5 改链按 NFC 匹配）；rename_cases 为 S5 改链测试向量（S0 只做引用完整性检查）。",
+  "links": [
+    {
+      "source_doc": "alpha.md",
+      "source_block": "#1/¶2",
+      "raw": "[Beta](beta.md)",
+      "kind": "doc",
+      "target_doc": "beta.md",
+      "target_block": null
+    },
+    {
+      "source_doc": "alpha.md",
+      "source_block": "#1/¶3",
+      "raw": "[Gamma](notes/gamma.md)",
+      "kind": "doc",
+      "target_doc": "notes/gamma.md",
+      "target_block": null
+    },
+    {
+      "source_doc": "alpha.md",
+      "source_block": "#1/¶4",
+      "raw": "[Beta 块](beta.md#^b1b1b)",
+      "kind": "block",
+      "target_doc": "beta.md",
+      "target_block": "b1b1b"
+    },
+    {
+      "source_doc": "alpha.md",
+      "source_block": "#1/¶5",
+      "raw": "[本块](#^a1a1a)",
+      "kind": "block",
+      "target_doc": "alpha.md",
+      "target_block": "a1a1a"
+    },
+    {
+      "source_doc": "alpha.md",
+      "source_block": "#1/¶6",
+      "raw": "[W](notes/we%23ird%25name.md)",
+      "kind": "doc",
+      "target_doc": "notes/we#ird%name.md",
+      "target_block": null
+    },
+    {
+      "source_doc": "alpha.md",
+      "source_block": "#1/¶7",
+      "raw": "[Café](café.md)",
+      "kind": "doc",
+      "target_doc": "cafe\u0301.md",
+      "target_block": null
+    },
+    {
+      "source_doc": "alpha.md",
+      "source_block": "#1/¶9",
+      "raw": "[Beta 嵌入](beta.md)",
+      "kind": "embed",
+      "target_doc": "beta.md",
+      "target_block": null
+    },
+    {
+      "source_doc": "beta.md",
+      "source_block": "#1/¶3",
+      "raw": "[Alpha](alpha.md)",
+      "kind": "doc",
+      "target_doc": "alpha.md",
+      "target_block": null
+    },
+    {
+      "source_doc": "notes/gamma.md",
+      "source_block": "#1/¶2",
+      "raw": "[Alpha](../alpha.md)",
+      "kind": "doc",
+      "target_doc": "alpha.md",
+      "target_block": null
+    },
+    {
+      "source_doc": "notes/gamma.md",
+      "source_block": "#1/¶3",
+      "raw": "[Beta](../beta.md)",
+      "kind": "doc",
+      "target_doc": "beta.md",
+      "target_block": null
+    }
+  ],
+  "rename_cases": [
+    {
+      "name": "rename-same-dir",
+      "op": "rename",
+      "oldPath": "beta.md",
+      "newName": "beta2.md",
+      "expect": "ok",
+      "rewrites": [
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta](beta.md)",
+          "after": "[Beta](beta2.md)"
+        },
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta 块](beta.md#^b1b1b)",
+          "after": "[Beta 块](beta2.md#^b1b1b)"
+        },
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta 嵌入](beta.md)",
+          "after": "[Beta 嵌入](beta2.md)"
+        },
+        {
+          "source_doc": "notes/gamma.md",
+          "before": "[Beta](../beta.md)",
+          "after": "[Beta](../beta2.md)"
+        }
+      ],
+      "unchanged": [
+        {
+          "source_doc": "alpha.md",
+          "raw": "[本块](#^a1a1a)"
+        },
+        {
+          "source_doc": "beta.md",
+          "raw": "[Alpha](alpha.md)"
+        }
+      ]
+    },
+    {
+      "name": "rename-case-only-self",
+      "op": "rename",
+      "oldPath": "beta.md",
+      "newName": "BETA.md",
+      "expect": "ok",
+      "note": "大小写-only 允许（冲突判定排除源自身），必要时经临时名两步",
+      "rewrites": [
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta](beta.md)",
+          "after": "[Beta](BETA.md)"
+        },
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta 块](beta.md#^b1b1b)",
+          "after": "[Beta 块](BETA.md#^b1b1b)"
+        },
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta 嵌入](beta.md)",
+          "after": "[Beta 嵌入](BETA.md)"
+        }
+      ],
+      "unchanged": []
+    },
+    {
+      "name": "rename-case-collision",
+      "op": "rename",
+      "oldPath": "alpha.md",
+      "newName": "BETA.md",
+      "expect": "DOC_EXISTS",
+      "note": "与现有 beta.md 仅大小写不同 → 拒绝"
+    },
+    {
+      "name": "rename-nfc-collision",
+      "op": "rename",
+      "oldPath": "notes/gamma.md",
+      "newName": "café.md",
+      "expect": "DOC_EXISTS",
+      "note": "与现有 café.md（NFD 落盘）NFC 身份键相同 → 拒绝"
+    },
+    {
+      "name": "move-cross-dir-up",
+      "op": "move",
+      "oldPath": "notes/gamma.md",
+      "newFolder": "",
+      "expect": "ok",
+      "rewrites": [
+        {
+          "source_doc": "alpha.md",
+          "before": "[Gamma](notes/gamma.md)",
+          "after": "[Gamma](gamma.md)"
+        },
+        {
+          "source_doc": "notes/gamma.md",
+          "before": "[Alpha](../alpha.md)",
+          "after": "[Alpha](alpha.md)"
+        },
+        {
+          "source_doc": "notes/gamma.md",
+          "before": "[Beta](../beta.md)",
+          "after": "[Beta](beta.md)"
+        },
+        {
+          "source_doc": "notes/gamma.md",
+          "before": "![图](assets/g.png)",
+          "after": "![图](notes/assets/g.png)"
+        }
+      ],
+      "unchanged": [],
+      "note": "入链改指向 + 被移文档出链（含图片/附件目标）重定基"
+    },
+    {
+      "name": "move-into-subdir",
+      "op": "move",
+      "oldPath": "beta.md",
+      "newFolder": "notes",
+      "expect": "ok",
+      "rewrites": [
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta](beta.md)",
+          "after": "[Beta](notes/beta.md)"
+        },
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta 块](beta.md#^b1b1b)",
+          "after": "[Beta 块](notes/beta.md#^b1b1b)"
+        },
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta 嵌入](beta.md)",
+          "after": "[Beta 嵌入](notes/beta.md)"
+        },
+        {
+          "source_doc": "notes/gamma.md",
+          "before": "[Beta](../beta.md)",
+          "after": "[Beta](beta.md)"
+        },
+        {
+          "source_doc": "beta.md",
+          "before": "[Alpha](alpha.md)",
+          "after": "[Alpha](../alpha.md)"
+        }
+      ],
+      "unchanged": []
+    },
+    {
+      "name": "rename-weird-to-plain",
+      "op": "rename",
+      "oldPath": "notes/we#ird%name.md",
+      "newName": "plain.md",
+      "expect": "ok",
+      "rewrites": [
+        {
+          "source_doc": "alpha.md",
+          "before": "[W](notes/we%23ird%25name.md)",
+          "after": "[W](notes/plain.md)"
+        }
+      ],
+      "unchanged": []
+    },
+    {
+      "name": "rename-plain-to-weird",
+      "op": "rename",
+      "oldPath": "beta.md",
+      "newName": "be#ta%.md",
+      "expect": "ok",
+      "rewrites": [
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta](beta.md)",
+          "after": "[Beta](be%23ta%25.md)"
+        },
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta 块](beta.md#^b1b1b)",
+          "after": "[Beta 块](be%23ta%25.md#^b1b1b)"
+        },
+        {
+          "source_doc": "alpha.md",
+          "before": "[Beta 嵌入](beta.md)",
+          "after": "[Beta 嵌入](be%23ta%25.md)"
+        },
+        {
+          "source_doc": "notes/gamma.md",
+          "before": "[Beta](../beta.md)",
+          "after": "[Beta](../be%23ta%25.md)"
+        }
+      ],
+      "unchanged": [],
+      "note": "destination 写回时按 §2.9 编码 #/%"
+    },
+    {
+      "name": "repeat-20",
+      "op": "rename",
+      "oldPath": "beta.md",
+      "count": 20,
+      "expect": "ok",
+      "note": "同一文件连续改名 20 次零断链（DoD）"
+    },
+    {
+      "name": "reject-non-md",
+      "op": "rename",
+      "oldPath": "alpha.md",
+      "newName": "x.txt",
+      "expect": "INVALID_NAME"
+    },
+    {
+      "name": "reject-subpath-name",
+      "op": "rename",
+      "oldPath": "alpha.md",
+      "newName": "sub/x.md",
+      "expect": "INVALID_NAME",
+      "note": "newName 只允许文件名"
+    },
+    {
+      "name": "reject-folder-escape",
+      "op": "move",
+      "oldPath": "alpha.md",
+      "newFolder": "../outside",
+      "expect": "INVALID_PATH",
+      "note": "newFolder 必须是 vault 内目录"
+    }
+  ]
+}

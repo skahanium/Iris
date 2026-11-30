@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "note": "M1b S0 搜索语料：查询向量、短查询口径与命中文件/匹配文本。块级 address/ranges/score 归 S4 断言。",
+  "cases": [
+    {
+      "name": "en-token",
+      "query": "Transformer",
+      "short_query": false,
+      "hits": [{ "path": "mixed.md", "matches": ["Transformer"] }]
+    },
+    {
+      "name": "cjk-4",
+      "query": "深度学习",
+      "short_query": false,
+      "hits": [{ "path": "mixed.md", "matches": ["深度学习"] }]
+    },
+    {
+      "name": "cjk-3",
+      "query": "机器学",
+      "short_query": false,
+      "hits": [{ "path": "mixed.md", "matches": ["机器学"] }]
+    },
+    {
+      "name": "cjk-2-short",
+      "query": "架构",
+      "short_query": true,
+      "hits": [{ "path": "mixed.md", "matches": ["架构"] }]
+    },
+    {
+      "name": "cjk-1-short",
+      "query": "言",
+      "short_query": true,
+      "hits": [{ "path": "mixed.md", "matches": ["言"] }]
+    },
+    {
+      "name": "en-2-short",
+      "query": "is",
+      "short_query": true,
+      "hits": [{ "path": "mixed.md", "matches": ["is"] }]
+    },
+    {
+      "name": "title-4",
+      "query": "量子计算",
+      "short_query": false,
+      "hit_kind": "title",
+      "hits": [{ "path": "量子计算简介.md", "matches": ["量子计算"] }]
+    },
+    {
+      "name": "title-2-short",
+      "query": "量子",
+      "short_query": true,
+      "hit_kind": "title",
+      "hits": [{ "path": "量子计算简介.md", "matches": ["量子"] }]
+    },
+    {
+      "name": "code-content",
+      "query": "uniquecodetoken",
+      "short_query": false,
+      "hits": [{ "path": "code.md", "matches": ["uniquecodetoken", "uniquecodetoken"] }],
+      "note": "代码内容入索引：段落 + 代码块各一次命中"
+    },
+    {
+      "name": "fence-not-indexed",
+      "query": "rust",
+      "short_query": false,
+      "hits": [],
+      "note": "```rust 围栏标记不入索引"
+    },
+    {
+      "name": "poem-1-short",
+      "query": "欲",
+      "short_query": true,
+      "hits": [{ "path": "short.md", "matches": ["欲"] }]
+    },
+    {
+      "name": "poem-3",
+      "query": "千里目",
+      "short_query": false,
+      "hits": [{ "path": "short.md", "matches": ["千里目"] }]
+    },
+    {
+      "name": "poem-3-bidi",
+      "query": "烟雨入",
+      "short_query": false,
+      "hits": [{ "path": "short.md", "matches": ["烟雨入"] }]
+    }
+  ]
+}

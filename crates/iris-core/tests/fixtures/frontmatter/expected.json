@@ -1,0 +1,511 @@
+{
+  "version": 1,
+  "span_note": "S0 不冻结字节 span（span 归 S1 解析器）；此处冻结定界、键序、value_text、值、类型与 unsupported。",
+  "value_note": "supported 条目 value 为归一化 JSON 值；unsupported 条目 value=null、value_text 为原文。",
+  "registry": "iris.yaml",
+  "registry_malformed": "iris-malformed.yaml",
+  "cases": [
+    {
+      "file": "comments-order.md",
+      "line_ending": "lf",
+      "delimit": {
+        "body_offset": 196,
+        "frontmatter_error": false
+      },
+      "properties_error": false,
+      "properties": [
+        {
+          "key": "type",
+          "value_text": "source",
+          "type": "text",
+          "value": "source",
+          "unsupported": false
+        },
+        {
+          "key": "title",
+          "value_text": "注意力机制综述",
+          "type": "text",
+          "value": "注意力机制综述",
+          "unsupported": false
+        },
+        {
+          "key": "authors",
+          "value_text": "[Vaswani 等, 未知]",
+          "type": "unknown",
+          "value": [
+            "Vaswani 等",
+            "未知"
+          ],
+          "unsupported": false
+        },
+        {
+          "key": "year",
+          "value_text": "2017",
+          "type": "unknown",
+          "value": 2017,
+          "unsupported": false
+        },
+        {
+          "key": "my_plugin_note",
+          "value_text": "保留我",
+          "type": "unknown",
+          "value": "保留我",
+          "unsupported": false
+        },
+        {
+          "key": "rating",
+          "value_text": "5",
+          "type": "number",
+          "value": 5,
+          "unsupported": false
+        }
+      ],
+      "write_cases": [
+        {
+          "op": "set",
+          "key": "rating",
+          "value": 4,
+          "expect": "value-span-only"
+        },
+        {
+          "op": "set",
+          "key": "my_plugin_note",
+          "value": null,
+          "expect": "delete-key"
+        },
+        {
+          "op": "set",
+          "key": "note",
+          "value": "新增",
+          "expect": "insert-before-close"
+        }
+      ],
+      "note": "注释、顺序、未知键在写回后逐字节保留（除目标值）；authors/year 未在 source 注册表声明（声明的是 note_refs/number 见 eight-types）"
+    },
+    {
+      "file": "anchors.md",
+      "line_ending": "lf",
+      "delimit": {
+        "body_offset": 153,
+        "frontmatter_error": false
+      },
+      "properties_error": false,
+      "properties": [
+        {
+          "key": "type",
+          "value_text": "source",
+          "type": "text",
+          "value": "source",
+          "unsupported": false
+        },
+        {
+          "key": "title",
+          "value_text": "&t 注意力机制综述",
+          "type": "text",
+          "value": null,
+          "unsupported": true
+        },
+        {
+          "key": "subtitle",
+          "value_text": "*t",
+          "type": "text",
+          "value": null,
+          "unsupported": true
+        },
+        {
+          "key": "defaults",
+          "value_text": "&d\n  status: 待读",
+          "type": "unknown",
+          "value": null,
+          "unsupported": true
+        },
+        {
+          "key": "published",
+          "value_text": "!!timestamp 2017-05-01",
+          "type": "text",
+          "value": null,
+          "unsupported": true
+        },
+        {
+          "key": "authors",
+          "value_text": "[Vaswani 等]",
+          "type": "note_refs",
+          "value": [
+            "Vaswani 等"
+          ],
+          "unsupported": false
+        }
+      ],
+      "note": "锚点/别名/自定义 tag/嵌套 mapping：value 置 null、value_text 保留原文、unsupported=true，写回拒绝（INVALID_FRONTMATTER）"
+    },
+    {
+      "file": "multiline.md",
+      "line_ending": "lf",
+      "delimit": {
+        "body_offset": 163,
+        "frontmatter_error": false
+      },
+      "properties_error": false,
+      "properties": [
+        {
+          "key": "type",
+          "value_text": "source",
+          "type": "text",
+          "value": "source",
+          "unsupported": false
+        },
+        {
+          "key": "abstract",
+          "value_text": "|\n  摘要第一行。\n  摘要第二行。",
+          "type": "text",
+          "value": null,
+          "unsupported": true
+        },
+        {
+          "key": "summary",
+          "value_text": ">\n  折叠标量第一行。\n  折叠标量第二行。",
+          "type": "text",
+          "value": null,
+          "unsupported": true
+        },
+        {
+          "key": "authors",
+          "value_text": "[Vaswani 等]",
+          "type": "note_refs",
+          "value": [
+            "Vaswani 等"
+          ],
+          "unsupported": false
+        }
+      ],
+      "note": "块标量/折叠标量 unsupported；value_text 保留原文"
+    },
+    {
+      "file": "bad-yaml.md",
+      "line_ending": "lf",
+      "delimit": {
+        "body_offset": 61,
+        "frontmatter_error": false
+      },
+      "properties_error": true,
+      "properties": [],
+      "note": "定界正常但 YAML 损坏：属性置空、索引标错、正文照常索引"
+    },
+    {
+      "file": "unclosed.md",
+      "line_ending": "lf",
+      "delimit": {
+        "body_offset": 0,
+        "frontmatter_error": true
+      },
+      "properties_error": false,
+      "properties": [],
+      "note": "无闭合定界符：整篇按正文，frontmatter_error 置位"
+    },
+    {
+      "file": "dots-close.md",
+      "line_ending": "lf",
+      "delimit": {
+        "body_offset": 55,
+        "frontmatter_error": false
+      },
+      "properties_error": false,
+      "properties": [
+        {
+          "key": "type",
+          "value_text": "source",
+          "type": "text",
+          "value": "source",
+          "unsupported": false
+        },
+        {
+          "key": "title",
+          "value_text": "省略号闭合",
+          "type": "text",
+          "value": "省略号闭合",
+          "unsupported": false
+        },
+        {
+          "key": "year",
+          "value_text": "2017",
+          "type": "number",
+          "value": 2017,
+          "unsupported": false
+        }
+      ],
+      "write_cases": [
+        {
+          "op": "set",
+          "key": "rating",
+          "value": 3,
+          "expect": "insert-before-close"
+        }
+      ],
+      "note": "`...` 闭合：插入新键在 `...` 前"
+    },
+    {
+      "file": "crlf.md",
+      "line_ending": "crlf",
+      "delimit": {
+        "body_offset": 50,
+        "frontmatter_error": false
+      },
+      "properties_error": false,
+      "properties": [
+        {
+          "key": "type",
+          "value_text": "source",
+          "type": "text",
+          "value": "source",
+          "unsupported": false
+        },
+        {
+          "key": "title",
+          "value_text": "CRLF 行尾",
+          "type": "text",
+          "value": "CRLF 行尾",
+          "unsupported": false
+        },
+        {
+          "key": "rating",
+          "value_text": "5",
+          "type": "number",
+          "value": 5,
+          "unsupported": false
+        }
+      ],
+      "write_cases": [
+        {
+          "op": "set",
+          "key": "rating",
+          "value": 3,
+          "expect": "value-span-only-crlf-preserved"
+        }
+      ],
+      "note": "delimit.body_offset 以 LF 归一后的字节计；写回保留 CRLF"
+    },
+    {
+      "file": "eight-types.md",
+      "line_ending": "lf",
+      "delimit": {
+        "body_offset": 179,
+        "frontmatter_error": false
+      },
+      "properties_error": false,
+      "properties": [
+        {
+          "key": "type",
+          "value_text": "source",
+          "type": "text",
+          "value": "source",
+          "unsupported": false
+        },
+        {
+          "key": "title",
+          "value_text": "八类值样例",
+          "type": "text",
+          "value": "八类值样例",
+          "unsupported": false
+        },
+        {
+          "key": "year",
+          "value_text": "2017",
+          "type": "number",
+          "value": 2017,
+          "unsupported": false
+        },
+        {
+          "key": "published",
+          "value_text": "2017-05-01",
+          "type": "date",
+          "value": "2017-05-01",
+          "unsupported": false
+        },
+        {
+          "key": "read",
+          "value_text": "true",
+          "type": "checkbox",
+          "value": true,
+          "unsupported": false
+        },
+        {
+          "key": "status",
+          "value_text": "待读",
+          "type": "select",
+          "value": "待读",
+          "unsupported": false
+        },
+        {
+          "key": "tags",
+          "value_text": "[注意力, 架构]",
+          "type": "multi_select",
+          "value": [
+            "注意力",
+            "架构"
+          ],
+          "unsupported": false
+        },
+        {
+          "key": "advisor",
+          "value_text": "mentor.md",
+          "type": "note_ref",
+          "value": "mentor.md",
+          "unsupported": false
+        },
+        {
+          "key": "authors",
+          "value_text": "[Vaswani 等, 未知]",
+          "type": "note_refs",
+          "value": [
+            "Vaswani 等",
+            "未知"
+          ],
+          "unsupported": false
+        }
+      ],
+      "write_cases": [
+        {
+          "op": "set",
+          "key": "status",
+          "value": "在读",
+          "expect": "value-span-only"
+        },
+        {
+          "op": "set",
+          "key": "read",
+          "value": false,
+          "expect": "value-span-only"
+        }
+      ],
+      "note": "八类值各一；类型来自 fixtures/frontmatter/iris.yaml 的 source 注册表"
+    },
+    {
+      "file": "null-empty.md",
+      "line_ending": "lf",
+      "delimit": {
+        "body_offset": 71,
+        "frontmatter_error": false
+      },
+      "properties_error": false,
+      "properties": [
+        {
+          "key": "type",
+          "value_text": "source",
+          "type": "text",
+          "value": "source",
+          "unsupported": false
+        },
+        {
+          "key": "note",
+          "value_text": "",
+          "type": "unknown",
+          "value": null,
+          "unsupported": false
+        },
+        {
+          "key": "empty_str",
+          "value_text": "\"\"",
+          "type": "unknown",
+          "value": "",
+          "unsupported": false
+        },
+        {
+          "key": "empty_list",
+          "value_text": "[]",
+          "type": "unknown",
+          "value": [],
+          "unsupported": false
+        },
+        {
+          "key": "tags",
+          "value_text": "[待读]",
+          "type": "multi_select",
+          "value": [
+            "待读"
+          ],
+          "unsupported": false
+        }
+      ],
+      "write_cases": [
+        {
+          "op": "set",
+          "key": "note",
+          "value": "x",
+          "expect": "value-span-only"
+        },
+        {
+          "op": "set",
+          "key": "empty_str",
+          "value": null,
+          "expect": "delete-key"
+        }
+      ],
+      "note": "key: null 读为 null（value_text 为空）；空串/空列表保留；写 null 删除键"
+    },
+    {
+      "file": "mismatch.md",
+      "line_ending": "lf",
+      "delimit": {
+        "body_offset": 58,
+        "frontmatter_error": false
+      },
+      "properties_error": false,
+      "properties": [
+        {
+          "key": "type",
+          "value_text": "source",
+          "type": "text",
+          "value": "source",
+          "unsupported": false
+        },
+        {
+          "key": "year",
+          "value_text": "not-a-number",
+          "type": "number",
+          "value": "not-a-number",
+          "unsupported": false,
+          "warnings": [
+            "值与声明类型不符"
+          ]
+        },
+        {
+          "key": "status",
+          "value_text": "已发布",
+          "type": "select",
+          "value": "已发布",
+          "unsupported": false,
+          "warnings": [
+            "值不在 options 内"
+          ]
+        }
+      ],
+      "note": "值与声明类型不符：value 保留原内容（字符串）+ 警告，面板标红；写回该键拒绝"
+    },
+    {
+      "file": "unknown-type.md",
+      "line_ending": "lf",
+      "delimit": {
+        "body_offset": 49,
+        "frontmatter_error": false
+      },
+      "properties_error": false,
+      "properties": [
+        {
+          "key": "type",
+          "value_text": "diary",
+          "type": "text",
+          "value": "diary",
+          "unsupported": false
+        },
+        {
+          "key": "title",
+          "value_text": "类型不在注册表",
+          "type": "unknown",
+          "value": "类型不在注册表",
+          "unsupported": false
+        }
+      ],
+      "note": "笔记 type 不在注册表：属性只读展示 + 警告；property.set 拒绝类型化写入；type 键本身仍可写（豁免已声明检查）"
+    }
+  ]
+}

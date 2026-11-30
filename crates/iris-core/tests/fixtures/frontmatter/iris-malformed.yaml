@@ -1,0 +1,7 @@
+dialect: 1
+types:
+  source:
+    properties:
+      title: [未闭合
+plugins:
+  enabled: []
