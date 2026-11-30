@@ -1,15 +1,15 @@
 # M1a 证据 manifest
 
 > 这里只登记证据的版本、来源与用途；具体断言与结论以 [../acceptance.md](../acceptance.md) 为准。
-> `v0.2.0/` 的旧证据不在本目录（它们仍在 `evidence/` 顶层，保持原样）。`v0.2.1/` 是补丁收口的重跑证据；`v0.2.2/` 是主壳/tab 补丁证据；`v0.2.3/` 是 overlay 主壳与 File Tree Alternative 文件树证据。
+> `v0.2.0/` 的旧证据不在本目录（它们仍在 `evidence/` 顶层，保持原样）。`v0.2.1/` 是补丁收口的重跑证据；`v0.2.2/` 是主壳/tab 补丁证据；`v0.2.3/` 是 overlay 主壳与 File Tree Alternative 文件树证据；`v0.2.4/` 是顶栏/文件树/浮层视觉精修证据。
 
 ## 版本与复跑
 
-- 版本：v0.2.3（最终 tag 的提交见仓库 `refs/tags/v0.2.3`）。
+- 版本：v0.2.4（最终 tag 的提交见仓库 `refs/tags/v0.2.4`）。
 - 构建：debug（E1 应用级）；release 仅在 `m1a-release-cold.txt` 记录，且当前为 PARTIAL。
 - 机器：Apple Silicon，macOS；中文输入法组合态只在 IME 脚本中要求。
 - 复跑：脚本见 `scripts/accept-s4.sh`、`accept-s5.sh`、`accept-s6-errors.sh`、`accept-s6-ime.sh`、`accept-s6-dogfood.sh`、`accept-shell-tabs.sh`、`accept-shell-tree.sh`、`crash-app-e1.sh`、`disk-full-check.sh`、`perf-gui.sh`、`perf-release-blackbox.sh`。
-- 脚本只写 `docs/m1a/evidence/v0.2.3/`；不要用 v0.2.3 脚本覆盖 v0.2.0–v0.2.2 证据。
+- `accept-shell-tabs.sh` / `accept-shell-tree.sh` 写 `docs/m1a/evidence/v0.2.4/`；其他阶段脚本仍写各自版本。不要用新脚本覆盖 v0.2.0–v0.2.3 证据。
 
 ## 文件分组
 
@@ -24,6 +24,7 @@
 | 性能 | `m1a-perf-gui.txt`、`m1a-release-cold.txt` | debug 观察值；release 端到端（PARTIAL） |
 | v0.2.2 主壳（历史） | `m1a-shell-tabs.jsonl/txt`、`m1a-tabs-*.png` | 已被 v0.2.3 取代 |
 | v0.2.3 主壳/文件树 | `m1a-shell-tabs*`、`m1a-shell-tree*`、`m1a-tree-*`、`m1a-s3-*`/`m1a-s4-*`/`m1a-s5-*`/`m1a-s6-*` | overlay、双工具条、folder.create、空目录、搜索/排序/eye/拖拽与回归 |
+| v0.2.4 视觉精修 | `m1a-chrome-zoom.png`、`m1a-tabs-*`、`m1a-tree-*`、`m1a-shell-tabs*`、`m1a-shell-tree*` | 顶栏几何/红绿灯、文件树 28px 行、显式重开、880px 窄屏 |
 
 ## 证据边界
 
