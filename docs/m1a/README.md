@@ -1,7 +1,7 @@
-# M1a 收口入口（v0.2.5）
+# M1a 收口入口（v0.2.6）
 
-> 状态：**M1a（macOS）技术验收通过，v0.2.5 地基收口**。
-> 基线：`v0.2.0`–`v0.2.4` tag 保持不动；v0.2.1 做缺陷/证据/文档收口，v0.2.2 主壳被 v0.2.3 取代，v0.2.3 修正 titlebar/文件树，v0.2.4 精修顶栏/文件树/浮层/窄屏，v0.2.5 收口路径身份/写入元数据/会话竞态/严格门禁。
+> 状态：**M1a（macOS）技术验收通过，v0.2.6 自检补丁**。
+> 基线：`v0.2.0`–`v0.2.5` tag 保持不动；v0.2.1 做缺陷/证据/文档收口，v0.2.2 主壳被 v0.2.3 取代，v0.2.3 修正 titlebar/文件树，v0.2.4 精修顶栏/文件树/浮层/窄屏，v0.2.5 收口路径身份/写入元数据/会话竞态/严格门禁，v0.2.6 修复 mtime 对账风险并补回归测试。
 > 验收：[acceptance.md](acceptance.md)（唯一 pass/fail/证据矩阵）· 性能与残余：[results.md](results.md)
 > 契约：[spec.md](../spec.md) · 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 
@@ -19,7 +19,7 @@
 
 施工文档已归档为历史记录，**不作为当前契约**；任何冲突以 [spec.md](../spec.md) 为准。
 
-## 2. v0.2.1–v0.2.5 修了什么
+## 2. v0.2.1–v0.2.6 修了什么
 
 - 悬停卡“来源”改用真实 `source_doc/source_block`，不再把目标当来源。
 - 文件树首次异步清单展开、刷新不重置折叠、附件路径条随选择清除、无效当前目录回退。
@@ -31,19 +31,20 @@
 - **v0.2.3 主壳/文件树**：titlebar overlay 与红绿灯同层；侧栏无 vault header；文件夹/文件双工具条、文件夹标题、单线分隔；`folder.create` 与空目录可见；见 [acceptance §5](acceptance.md#5-v023-主壳与文件树补充验收)。
 - **v0.2.4 视觉/交互精修**：顶栏 38px 与 168×30 标签、红绿灯居中；文件树去胶囊/28px 行/键盘 tree-listbox；浮层统一焦点陷阱与 `aria-modal`；880px 右栏自动收起；左右栏可调宽；见 [acceptance §6](acceptance.md#6-v024-视觉与交互精修验收)。
 - **v0.2.5 地基收口**：NFC 身份键/磁盘原形 IO、重复 NFC 悬空、symlink 全链路不跟随、`#`/`%` 链接往返、写入保留 mode 与 macOS ACL/xattr；文档会话 epoch 与面板查询隔离；偏好校验与 ErrorBoundary；`perf-gui.sh --strict` 与 20k/500MB 实测；见 [acceptance §7](acceptance.md#7-v025-地基收口验收)。
+- **v0.2.6 自检补丁**：macOS 原子写不再复制旧 mtime（只复制 ACL/xattr），避免同字节长度保存被索引对账误判；补 `doc_exists` 无索引 NFC 回退测试；见 [acceptance §8](acceptance.md#8-v026-自检补丁验收)。
 - dogfood 如实降级为 **curated acceptance corpus / demo**；真实个人 dogfood 顺延 M4。
 
 ## 3. 结论口径
 
 - **功能与错误处理**：PASS（S0–S6，见 acceptance）。
-- **性能**：v0.2.5 `perf-gui.sh --strict` 三项通过（冷启动 900ms、内存 128MB、输入 P95 23ms）；20k/500MB 规模门禁通过。release 端到端脚本已提供，但本机 AX 探针未能稳定取得编辑器焦点，**release 冷启动硬门槛标 PARTIAL**，不以 debug 数字冒充。
+- **性能**：v0.2.5 `perf-gui.sh --strict` 三项通过（冷启动 900ms、内存 128MB、输入 P95 23ms）；20k/500MB 规模门禁通过；v0.2.6 未改变热路径，沿用该基线。release 端到端脚本已提供，但本机 AX 探针未能稳定取得编辑器焦点，**release 冷启动硬门槛标 PARTIAL**，不以 debug 数字冒充。
 - **dogfood**：S6-1/S6-2 为 **PARTIAL / demo**（人工构造语料，真实验证了应用与磁盘行为，不证明长期真实写作）。
 - 已知摩擦与 M1b 输入见 [results.md](results.md) §6。
 
 ## 4. 证据
 
 - 证据目录：[evidence/](evidence/)；manifest 与版本约定见 [evidence/README.md](evidence/README.md)。
-- v0.2.0–v0.2.4 证据保持原样；v0.2.3 主壳/文件树证据在 `evidence/v0.2.3/`，v0.2.4 视觉精修证据在 `evidence/v0.2.4/`，v0.2.5 地基收口证据在 `evidence/v0.2.5/`。
+- v0.2.0–v0.2.5 证据保持原样；v0.2.3 主壳/文件树证据在 `evidence/v0.2.3/`，v0.2.4 视觉精修证据在 `evidence/v0.2.4/`，v0.2.5 地基收口证据在 `evidence/v0.2.5/`；v0.2.6 为自检补丁，不新增 E1，新增崩溃 E2 证据 `evidence/v0.2.6/m1a-crash-session.txt`。
 - 可复跑脚本：`scripts/accept-s4.sh`、`accept-s5.sh`、`accept-s6-errors.sh`、`accept-s6-ime.sh`、`accept-s6-dogfood.sh`、`accept-shell-tabs.sh`、`accept-shell-tree.sh`、`crash-app.sh`、`disk-full-check.sh`、`perf-gui.sh`、`perf-release-blackbox.sh`。
 
 ## 5. 下一步

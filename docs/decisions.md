@@ -81,7 +81,8 @@
   - A. 只保证内容原子性，不承诺元数据
   - B. Unix mode 必须保留；macOS ACL/xattr 尽力复制；其他平台只承诺 mode
   - C. 所有平台完整复制全部元数据
-- 决定：B。写入前记录目标 mode，临时文件设置相同 mode，失败则保存失败；macOS 用 `copyfile(COPYFILE_ACL | COPYFILE_XATTR | COPYFILE_METADATA)` 尽力复制 ACL/xattr，失败记录警告但不阻断保存；非 Unix 平台不承诺 ACL/xattr。
+- 决定：B。写入前记录目标 mode，临时文件设置相同 mode，失败则保存失败；macOS 用 `copyfile` 尽力复制 ACL/xattr，失败记录警告但不阻断保存；非 Unix 平台不承诺 ACL/xattr。
+- 后续修正：v0.2.6 的 ADR-0008 明确只复制 `COPYFILE_ACL | COPYFILE_XATTR`，不复制 `COPYFILE_METADATA`，以免旧 mtime 被带到新文件。
 - 后果：
   - 正面：私有笔记不会因保存被放宽权限；macOS 常见扩展属性可保留；失败可见。
   - 负面：ACL/xattr 不是硬保证；跨平台行为仍有差异。
@@ -103,3 +104,19 @@
   - 负面：插件通道启用前必须补齐 caller/capability；委托写入在插件通道启用前仍记 `Actor::User`。
   - 可逆性：命令表已预留可见性分栏与插件前缀，鉴权可在网关层增量加入。
 - 重估触发：插件运行时开工、多窗口/多 vault 开放、或出现非宿主调用者。
+
+## ADR-0008 · 原子写不复制旧文件时间戳
+
+- 日期：2026-11-30
+- 状态：接受
+- 背景：v0.2.5 为保留 macOS ACL/xattr 使用 `COPYFILE_ACL | COPYFILE_XATTR | COPYFILE_METADATA`。`COPYFILE_METADATA` 同时复制了旧文件的 mtime；保存后新文件仍带旧时间戳。索引对账以 size + mtime 为快速判据，因此“内容变了但字节长度相同”的保存会在重启/重建时被误判为未修改，留下旧索引。
+- 选项：
+  - A. 保留完整元数据复制，另在 rename 后强制刷新 mtime
+  - B. 只复制 ACL/xattr，不复制 stat/时间戳；mode 已单独保留
+  - C. 放弃 ACL/xattr，只保留 mode
+- 决定：B。`copy_macos_metadata` 只传 `COPYFILE_ACL | COPYFILE_XATTR`；Unix mode 继续通过 `set_permissions` 保留；新文件 mtime 由本次写入自然产生。回归测试 `write_advances_mtime_on_save` 断言保存后 mtime 前进。
+- 后果：
+  - 正面：保存时间戳语义正确；索引对账不会因同长度保存而漏检；ACL/xattr 能力不变。
+  - 负面：不再复制旧文件的创建时间等 stat 元数据；这些本来也不是写入契约的一部分。
+  - 可逆性：`copy_macos_metadata` 是单一入口，未来若需保留额外 stat 字段，必须显式排除 mtime。
+- 重估触发：出现必须保留旧时间戳的真实需求；或索引对账改为内容 hash 全量校验。

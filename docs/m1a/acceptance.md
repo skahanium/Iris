@@ -1,9 +1,9 @@
-# M1a macOS 验收档案（v0.2.5）
+# M1a macOS 验收档案（v0.2.6）
 
-> 日期：2026-11-30 · 结论：**M1a（macOS）技术验收通过；v0.2.5 地基收口通过；release 冷启动与真实 dogfood 明确为 PARTIAL**
-> 基线：`v0.2.0`–`v0.2.4` tag 不动；本档案对应 `v0.2.5` 补丁分支
+> 日期：2026-11-30 · 结论：**M1a（macOS）技术验收通过；v0.2.6 自检补丁通过；release 冷启动与真实 dogfood 明确为 PARTIAL**
+> 基线：`v0.2.0`–`v0.2.5` tag 不动；本档案对应 `v0.2.6` 补丁分支
 > 机器：Apple Silicon（M 系，16GB）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟
-> 契约：[spec](../spec.md)（v0.21）· [commands](../commands.md) · [platforms](../platforms.md)
+> 契约：[spec](../spec.md)（v0.22）· [commands](../commands.md) · [platforms](../platforms.md)
 
 本表是 M1a **唯一**的 pass/fail/证据矩阵；性能数字、残余项与 M1b 输入只在 [results.md](results.md) 维护。Windows 实测后置 v1.1；真实个人 dogfood 后置 M4。
 
@@ -61,16 +61,16 @@
 ```text
 cargo fmt --check                 通过
 cargo clippy --workspace --all-targets -- -D warnings  零告警
-cargo test --workspace --locked   222 passed / 5 ignored（192 lib + 9 app + 21 集成）
+cargo test --workspace --locked   224 passed / 5 ignored（194 lib + 9 app + 21 集成）
 cargo bench -p iris-core --bench m0                    全项输出（见 results §1）
 pnpm typecheck                    通过
 pnpm lint                         通过
-pnpm test                         31 文件 / 245 passed + 1 skipped
+pnpm test                         31 文件 / 246 passed + 1 skipped
 pnpm build                        通过
-check-version.sh                  0.2.5 三处同步
+check-version.sh                  0.2.6 三处同步
 check-boundaries.sh --self-test   通过（含 R4 平台 API 白名单）
 
-S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.3 overlay 主壳下复跑通过（证据 `v0.2.3/m1a-s3-*`）；v0.2.4 主壳/文件树 E1 重跑通过（证据 `v0.2.4/`）；v0.2.5 主壳/文件树 E1 重跑通过（证据 `v0.2.5/`）。S0–S2 证据仍引用 v0.2.0 顶层文件，未被覆盖。
+S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.3 overlay 主壳下复跑通过（证据 `v0.2.3/m1a-s3-*`）；v0.2.4 主壳/文件树 E1 重跑通过（证据 `v0.2.4/`）；v0.2.5 主壳/文件树 E1 重跑通过（证据 `v0.2.5/`）；v0.2.6 无 UI 变更，沿用 v0.2.5 E1。S0–S2 证据仍引用 v0.2.0 顶层文件，未被覆盖。
 ```
 
 ## 3. 处置过的问题
@@ -141,7 +141,7 @@ v0.2.4 前端门禁：28 文件 / **233 passed + 1 skipped**；Rust 未改，**2
 | 写入保留 mode；macOS ACL/xattr 尽力复制 | PASS | `write::tests::write_preserves_existing_mode`、`write_preserves_macos_xattr`、`write_rejects_non_markdown_and_iris_cache` |
 | 可选参数类型严格校验 | PASS | `commands::tests::optional_params_wrong_type_are_invalid` |
 | 外部修改数据 oracle：干净自动重载、脏缓冲冲突、保存中冲突、并发事件只取最新 | PASS | `App.test.tsx` 对应五条集成测试；断言编辑器/coordinator 内容与 `doc.save` 调用 |
-| 标签切换先保存，保存失败不切换且保留缓冲 | PASS | `App.test.tsx` 标签切换用例（真实/受控 `SaveCoordinator`） |
+| 标签切换先保存，保存失败不切换且保留缓冲 | PASS | `App.test.tsx` 标签切换用例（受控 coordinator）；真实 `SaveCoordinator` 由 `autosave.test.ts` 与 `commands.test.ts` 集成覆盖 |
 | 切换文档后旧 outline/backlinks 不可返回 | PASS | `panelQueries.test.tsx`；面板查询按 doc/open/tab 失效 |
 | 偏好坏数据不崩溃；折叠全部可跨重启；ErrorBoundary 可恢复 | PASS | `FileTree.test.tsx`、`AppErrorBoundary.test.tsx`、`prefs.ts` |
 | 浮层焦点/冲突不可关闭/只读状态 | PASS | `Modal.test.tsx`、`ConflictDialog.test.tsx`、`DocEditor.test.tsx` |
@@ -152,3 +152,16 @@ v0.2.4 前端门禁：28 文件 / **233 passed + 1 skipped**；Rust 未改，**2
 | 版本与边界 | PASS | `check-version.sh 0.2.5` 三处同步；`check-boundaries.sh --self-test` 与实跑通过（含 R4 平台 API 白名单） |
 
 v0.2.5 前端门禁：31 文件 / **245 passed + 1 skipped**；Rust：**222 passed / 5 ignored**。视觉无变更，v0.2.4 的视觉基线继续有效。插件 caller/capability、FileTree 整体拆分与 release 冷启动仍明确留待后续。
+
+## 8. v0.2.6 自检补丁验收
+
+| 项目 | 结果 | 证据 |
+|---|---|---|
+| 原子写不得把旧 mtime 复制到新文件 | PASS | `write::tests::write_advances_mtime_on_save`；旧 `COPYFILE_METADATA` 下该测试失败（before == after），改为只复制 ACL/xattr 后通过 |
+| 同字节长度保存不会被索引对账误判 | PASS | 索引对账使用 size + mtime；mtime 推进由上一行测试保证；spec §2.9 增补“写入时间戳” |
+| 索引不可用时 `doc_exists` 按 NFC 回退 | PASS | `session::tests::doc_exists_falls_back_to_nfc_when_index_unavailable` |
+| 真实 `SaveCoordinator` + 真实 `docSaveExecutor`，只 mock IPC 传输 | PASS | `commands.test.ts` “真实 SaveCoordinator 经 docSaveExecutor 只 mock 传输层即可落盘” |
+| 写入路径崩溃安全不因 mtime 修正回退 | PASS | `v0.2.6/m1a-crash-session.txt`（10 轮 / 17 次写入，文件完整、索引可重建） |
+| 文档与版本同步 | PASS | spec v0.22、ADR-0008、roadmap v0.2.6；`check-version.sh 0.2.6` 三处同步 |
+
+v0.2.6 无 UI/视觉变更，E1 与 strict 性能沿用 v0.2.5 证据（`evidence/v0.2.5/`）。前端门禁：31 文件 / **246 passed + 1 skipped**；Rust：**224 passed / 5 ignored**。

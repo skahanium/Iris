@@ -8,7 +8,7 @@
 |---|---|---|
 | [vision.md](vision.md) | 为什么做、给谁、什么算成功 | 作者、贡献者 |
 | [platforms.md](platforms.md) | 支持哪些平台、如何验收 | 作者、贡献者 |
-| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.21） | 实现者、AI |
+| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.22） | 实现者、AI |
 | [architecture.md](architecture.md) | 内核边界、选型与缺口 | 实现者、评审者 |
 | [roadmap.md](roadmap.md) | 里程碑、版本、发布标准 | 作者、贡献者 |
 | [commands.md](commands.md) | 命令/事件目录、可见性 | 实现者、插件作者 |

@@ -13,6 +13,7 @@ import {
   linksForSource,
   listCommands,
 } from "../commands";
+import { SaveCoordinator } from "../../editor/autosave";
 
 afterEach(() => {
   invoke.mockReset();
@@ -35,6 +36,28 @@ describe("docSaveExecutor", () => {
       expectedHash: "h0",
     });
     expect(args.request.context).toEqual({ hasDoc: true, isDirty: true });
+  });
+
+  it("真实 SaveCoordinator 经 docSaveExecutor 只 mock 传输层即可落盘", async () => {
+    invoke.mockResolvedValueOnce({ ok: true, value: { hash: "h1", mtime_ms: 1 } });
+    const coordinator = new SaveCoordinator("", "h0", {
+      save: docSaveExecutor("论文/main.md"),
+    });
+    coordinator.noteChange("真实保存内容");
+    await coordinator.requestSave();
+
+    expect(coordinator.isDirty()).toBe(false);
+    expect(coordinator.getStatus().kind).toBe("saved");
+    expect(invoke).toHaveBeenCalledTimes(1);
+    const [name, args] = invoke.mock.calls[0];
+    expect(name).toBe("command_execute");
+    expect(args.request.id).toBe("doc.save");
+    expect(args.request.params).toEqual({
+      path: "论文/main.md",
+      content: "真实保存内容",
+      expectedHash: "h0",
+    });
+    coordinator.dispose();
   });
 });
 
