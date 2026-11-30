@@ -415,6 +415,7 @@ beforeEach(() => {
     if (id === "doc.reload") return docContent;
     if (id === "doc.create")
       return { rel_path: "new.md", hash: "h-new", mtime_ms: 0 };
+    if (id === "folder.create") return { rel_path: "新夹" };
     if (id === "doc.save") return { hash: "h-save", mtime_ms: 0 };
     if (id === "editor.toggleSource") return { action: "toggleSource" };
     if (id === "panel.toggleBacklinks") return { action: "toggleBacklinks" };
@@ -1141,6 +1142,25 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭 b.md" }));
     await waitFor(() => expect(screen.queryByRole("tab", { name: "b.md" })).toBeNull());
     expect(screen.getByRole("tab", { name: "a.md" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("文件工具条新建文件夹调用 folder.create 并刷新清单", async () => {
+    await mountWithDoc();
+    fireEvent.click(screen.getByRole("button", { name: "新建文件夹" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "文件夹名称" }), {
+      target: { value: "新夹" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建" }));
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(
+          ([id, params]) =>
+            id === "folder.create" &&
+            params?.folder === "" &&
+            params?.name === "新夹",
+        ),
+      ).toBe(true),
+    );
   });
 
   it("底部设置齿轮触发 M2 占位提示", async () => {

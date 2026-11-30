@@ -8,7 +8,7 @@ APP="$ROOT/target/debug/iris-app"
 ROUNDS="${ROUNDS:-10}"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
-OUT="$ROOT/docs/m1a/evidence/v0.2.2"
+OUT="$ROOT/docs/m1a/evidence/v0.2.3"
 mkdir -p "$OUT"
 # 测试隔离：同名进程（例如手工验收实例）会让 System Events 把按键发给错误窗口。
 pkill -9 -x iris-app 2>/dev/null || true

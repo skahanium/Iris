@@ -18,7 +18,7 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m1a/evidence/v0.2.2"
+OUT="$ROOT/docs/m1a/evidence/v0.2.3"
 mkdir -p "$VAULT" "$EV" "$OUT"
 
 TARGET="$VAULT/target.md"

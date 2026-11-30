@@ -32,7 +32,12 @@ export function TopBar({
   onTogglePanel,
 }: TopBarProps) {
   return (
-    <div className={styles.bar} data-shell-topbar>
+    <div
+      className={styles.bar}
+      data-shell-topbar
+      data-window-chrome
+      data-tauri-drag-region="deep"
+    >
       <button
         type="button"
         className={styles.iconButton}

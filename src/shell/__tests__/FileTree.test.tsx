@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { FileTree } from "../FileTree";
 import type { FileEntry } from "../../ipc/bindings/FileEntry";
 import type { ScanWarning } from "../../ipc/bindings/ScanWarning";
 
 const entries: FileEntry[] = [
-  { rel_path: "a.md", kind: "md", size: 1 },
-  { rel_path: "sub/x.md", kind: "md", size: 1 },
-  { rel_path: "sub/fig.png", kind: "attachment", size: 3 },
+  { rel_path: "a.md", kind: "md", size: 1, mtime_ms: 0 },
+  { rel_path: "sub/x.md", kind: "md", size: 1, mtime_ms: 0 },
+  { rel_path: "sub/fig.png", kind: "attachment", size: 3, mtime_ms: 0 },
 ];
 
 const warnings: ScanWarning[] = [
@@ -20,14 +20,26 @@ const warnings: ScanWarning[] = [
 
 afterEach(cleanup);
 
-function setup(over?: Partial<{ entries: FileEntry[]; warnings: ScanWarning[]; selected: string | null }>) {
+function setup(
+  over?: Partial<{
+    entries: FileEntry[];
+    folders: string[];
+    warnings: ScanWarning[];
+    selected: string | null;
+  }>,
+) {
   const onOpen = vi.fn();
+  const onCreateDoc = vi.fn();
+  const onCreateFolder = vi.fn(async () => "new");
   const props = {
     entries: over?.entries ?? entries,
+    folders: over?.folders ?? [],
     warnings: over?.warnings ?? [],
     rootName: "vault",
     selected: over?.selected ?? null,
     onOpen,
+    onCreateDoc,
+    onCreateFolder,
   };
   const view = render(<FileTree {...props} />);
   const rerender = (
@@ -46,7 +58,7 @@ function setup(over?: Partial<{ entries: FileEntry[]; warnings: ScanWarning[]; s
       />,
     );
   };
-  return { onOpen, rerender };
+  return { onOpen, onCreateDoc, onCreateFolder, rerender };
 }
 
 describe("FileTree 双栏浏览器（S5）", () => {
@@ -69,7 +81,7 @@ describe("FileTree 双栏浏览器（S5）", () => {
     fireEvent.click(screen.getByRole("button", { name: "折叠" }));
     expect(sub.getAttribute("aria-expanded")).toBe("false");
 
-    rerender({ entries: [...entries, { rel_path: "sub/new.md", kind: "md", size: 1 }] });
+    rerender({ entries: [...entries, { rel_path: "sub/new.md", kind: "md", size: 1, mtime_ms: 0 }] });
     expect(screen.getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-expanded")).toBe(
       "false",
     );
@@ -150,6 +162,70 @@ describe("FileTree 双栏浏览器（S5）", () => {
   it("空清单显示空态", () => {
     setup({ entries: [] });
     expect(screen.getByText("这个文件夹里还没有文件。")).toBeTruthy();
+  });
+
+  it("两条工具条、文件夹标题与单线分隔结构", () => {
+    setup({ folders: ["empty"] });
+    expect(screen.getByRole("toolbar", { name: "文件夹工具" })).toBeTruthy();
+    expect(screen.getByRole("toolbar", { name: "文件工具" })).toBeTruthy();
+    expect(screen.getByText("empty")).toBeTruthy();
+    expect(screen.getByText("vault", { selector: "[data-folder-title]" })).toBeTruthy();
+    expect(document.querySelector('[role="separator"]')).toBeTruthy();
+  });
+
+  it("全部折叠/展开与文件夹排序", () => {
+    setup();
+    const sub = screen.getByText("sub").closest('[role="treeitem"]')!;
+    fireEvent.click(screen.getByRole("button", { name: "全部折叠" }));
+    expect(sub.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "全部展开" }));
+    expect(sub.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "文件夹排序" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "条目数优先" }));
+    expect(screen.getByText("sub")).toBeTruthy();
+  });
+
+  it("文件搜索只过滤文件列表，不触发树折叠", () => {
+    setup();
+    fireEvent.click(screen.getByText("sub"));
+    fireEvent.click(screen.getByRole("button", { name: "搜索文件" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "搜索文件" }), {
+      target: { value: "x" },
+    });
+    expect(screen.getByText("x")).toBeTruthy();
+    expect(screen.queryByText("fig.png")).toBeNull();
+    const sub = within(screen.getByRole("tree")).getByText("sub").closest('[role="treeitem"]')!;
+    expect(sub.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("眼睛递归包含子文件夹文件；关闭文件面板后可点文件夹重开", () => {
+    setup({
+      entries: [
+        ...entries,
+        { rel_path: "sub/deep/y.md", kind: "md", size: 1, mtime_ms: 0 },
+      ],
+    });
+    fireEvent.click(screen.getByText("sub"));
+    expect(screen.queryByText("y")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "关闭文件面板" }));
+    expect(screen.queryByRole("toolbar", { name: "文件工具" })).toBeNull();
+    fireEvent.click(within(screen.getByRole("tree")).getByText("sub"));
+    expect(screen.getByRole("toolbar", { name: "文件工具" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "显示子文件夹文件" }));
+    expect(screen.getByText("y")).toBeTruthy();
+  });
+
+  it("新建笔记使用当前文件夹；新建文件夹走回调", async () => {
+    const { onCreateDoc, onCreateFolder } = setup();
+    fireEvent.click(screen.getByText("sub"));
+    fireEvent.click(screen.getByRole("button", { name: "新建笔记" }));
+    expect(onCreateDoc).toHaveBeenCalledWith("sub");
+    fireEvent.click(screen.getByRole("button", { name: "新建文件夹" }));
+    const input = screen.getByRole("textbox", { name: "文件夹名称" });
+    fireEvent.change(input, { target: { value: "新夹" } });
+    fireEvent.click(screen.getByRole("button", { name: "创建" }));
+    await waitFor(() => expect(onCreateFolder).toHaveBeenCalledWith("sub", "新夹"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("扫描警告可展开查看", () => {

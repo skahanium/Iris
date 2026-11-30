@@ -1,7 +1,7 @@
-# M1a 收口入口（v0.2.2）
+# M1a 收口入口（v0.2.3）
 
-> 状态：**M1a（macOS）技术验收通过，v0.2.2 主壳补丁收口**。
-> 基线：`v0.2.0`/`v0.2.1` tag 保持不动；v0.2.1 做缺陷/证据/文档收口，v0.2.2 修正主壳布局与文档标签。
+> 状态：**M1a（macOS）技术验收通过，v0.2.3 主壳与文件树补丁收口**。
+> 基线：`v0.2.0`–`v0.2.2` tag 保持不动；v0.2.1 做缺陷/证据/文档收口，v0.2.2 主壳被 v0.2.3 取代，v0.2.3 修正 titlebar/文件树。
 > 验收：[acceptance.md](acceptance.md)（唯一 pass/fail/证据矩阵）· 性能与残余：[results.md](results.md)
 > 契约：[spec.md](../spec.md) · 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 
@@ -19,7 +19,7 @@
 
 施工文档已归档为历史记录，**不作为当前契约**；任何冲突以 [spec.md](../spec.md) 为准。
 
-## 2. v0.2.1 / v0.2.2 修了什么
+## 2. v0.2.1–v0.2.3 修了什么
 
 - 悬停卡“来源”改用真实 `source_doc/source_block`，不再把目标当来源。
 - 文件树首次异步清单展开、刷新不重置折叠、附件路径条随选择清除、无效当前目录回退。
@@ -27,21 +27,22 @@
 - 只读目录保存失败、非法名只读、目标改名快照保留、路径逃逸可见占位，均有 E1 证据。
 - `[[` 补全在组合态不误触发（A5 真实键入 `[[` 并断言无 `completion_opened`）。
 - 2k 索引状态竞态修复：打开 vault 后主动刷新索引状态，E3 解析错误可观测。
-- **v0.2.2 主壳**：顶部 tab 栏统一侧栏/面板开关与文档标签；侧栏头只留库名；打开 vault 收进文件菜单/⌘O；底部状态栏恢复设置齿轮；见 [acceptance §5](acceptance.md#5-v022-主壳补充验收)。
+- **v0.2.2 主壳（已被取代）**：文档标签与文件菜单入口保留；布局在 v0.2.3 重做。
+- **v0.2.3 主壳/文件树**：titlebar overlay 与红绿灯同层；侧栏无 vault header；文件夹/文件双工具条、文件夹标题、单线分隔；`folder.create` 与空目录可见；见 [acceptance §5](acceptance.md#5-v023-主壳与文件树补充验收)。
 - dogfood 如实降级为 **curated acceptance corpus / demo**；真实个人 dogfood 顺延 M4。
 
 ## 3. 结论口径
 
 - **功能与错误处理**：PASS（S0–S6，见 acceptance）。
-- **性能**：E2/bench 与 debug E1 达标；release 端到端脚本已提供，但本机 AX 探针未能稳定取得编辑器焦点，**release 冷启动硬门槛标 PARTIAL**，不以 debug 886ms 冒充。
+- **性能**：E2/bench 与 debug E1 达标；release 端到端脚本已提供，但本机 AX 探针未能稳定取得编辑器焦点，**release 冷启动硬门槛标 PARTIAL**，不以 debug 876ms 冒充。
 - **dogfood**：S6-1/S6-2 为 **PARTIAL / demo**（人工构造语料，真实验证了应用与磁盘行为，不证明长期真实写作）。
 - 已知摩擦与 M1b 输入见 [results.md](results.md) §6。
 
 ## 4. 证据
 
 - 证据目录：[evidence/](evidence/)；manifest 与版本约定见 [evidence/README.md](evidence/README.md)。
-- v0.2.0/v0.2.1 证据保持原样；v0.2.2 主壳证据在 `evidence/v0.2.2/`。
-- 可复跑脚本：`scripts/accept-s4.sh`、`accept-s5.sh`、`accept-s6-errors.sh`、`accept-s6-ime.sh`、`accept-s6-dogfood.sh`、`accept-shell-tabs.sh`、`crash-app-e1.sh`、`disk-full-check.sh`、`perf-release-blackbox.sh`。
+- v0.2.0–v0.2.2 证据保持原样；v0.2.3 主壳/文件树证据在 `evidence/v0.2.3/`。
+- 可复跑脚本：`scripts/accept-s4.sh`、`accept-s5.sh`、`accept-s6-errors.sh`、`accept-s6-ime.sh`、`accept-s6-dogfood.sh`、`accept-shell-tabs.sh`、`accept-shell-tree.sh`、`crash-app-e1.sh`、`disk-full-check.sh`、`perf-release-blackbox.sh`。
 
 ## 5. 下一步
 

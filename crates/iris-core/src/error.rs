@@ -84,7 +84,7 @@ impl fmt::Display for CoreError {
                 }
             }
             CoreError::InvalidName => write!(f, "名称非法"),
-            CoreError::DocExists => write!(f, "文档已存在"),
+            CoreError::DocExists => write!(f, "目标已存在"),
             CoreError::NotImplemented => write!(f, "命令尚未实现"),
             CoreError::Unavailable => write!(f, "命令当前不可用"),
             CoreError::InvalidCommand => write!(f, "未知命令"),

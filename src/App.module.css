@@ -23,24 +23,6 @@
   flex-direction: column;
 }
 
-.sidebarHeader {
-  height: var(--topbar-h);
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 var(--sp-3);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  border-bottom: 1px solid var(--hairline);
-}
-
-.vaultName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .sideResizer {
   flex-shrink: 0;
   width: 5px;

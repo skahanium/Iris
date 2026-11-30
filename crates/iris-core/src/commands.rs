@@ -151,6 +151,20 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "folder.create".into(),
+            title: "新建文件夹".into(),
+            description: "在当前文件夹下新建文件夹（单层）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M1a".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("folder", "string", false),
+                param("name", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "doc.openQuickly".into(),
             title: "快速打开".into(),
             description: "宿主 UI：请求打开快速打开面板".into(),
@@ -320,6 +334,12 @@ pub fn execute(
                 "hash": result.hash,
                 "mtime_ms": result.mtime_ms,
             }))
+        }
+        "folder.create" => {
+            let folder = params.get("folder").and_then(|v| v.as_str()).unwrap_or("");
+            let name = str_param(&params, "name")?;
+            let rel_path = session.create_folder(folder, name)?;
+            Ok(serde_json::json!({ "rel_path": rel_path }))
         }
         "doc.openQuickly" => {
             let query = params.get("query").and_then(|v| v.as_str());
@@ -577,6 +597,31 @@ mod tests {
         .unwrap();
         assert_eq!(value["name"], "Iris");
         assert!(value["version"].is_string());
+    }
+
+    #[test]
+    fn folder_create_command_creates_empty_folder() {
+        let root = std::env::temp_dir().join(format!(
+            "iris-folder-create-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let value = execute(
+            &mut session,
+            "folder.create",
+            serde_json::json!({ "folder": "", "name": "资料" }),
+            &Value::Null,
+        )
+        .unwrap();
+        assert_eq!(value["rel_path"], "资料");
+        assert!(root.join("资料").is_dir());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

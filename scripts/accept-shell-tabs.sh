@@ -14,7 +14,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
-OUT="$ROOT/docs/m1a/evidence/v0.2.2"
+OUT="$ROOT/docs/m1a/evidence/v0.2.3"
 VAULT="$WORK/vault"
 EV="$WORK/ev"
 mkdir -p "$VAULT" "$EV" "$OUT"
@@ -123,10 +123,10 @@ wait_marker "$EV/markers.jsonl" '"path":"未命名.md"' 100 || { echo "未命名
 screencapture -x -R80,80,1240,810 "$EV/tabs-new.png"
 
 # 4) 侧栏顶部开关：收起后再展开。
-"$CLICK" 366 123
+"$CLICK" 197 99
 wait_marker "$EV/markers.jsonl" '"step":"sidebar_toggled"' 60 || { echo "侧栏收起未触发" >&2; exit 1; }
 screencapture -x -R80,80,1240,810 "$EV/tabs-sidebar-collapsed.png"
-"$CLICK" 126 123
+"$CLICK" 197 99
 sleep 0.4
 grep -F '"step":"sidebar_toggled"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"open":true' ||
   { echo "侧栏未展开" >&2; exit 1; }

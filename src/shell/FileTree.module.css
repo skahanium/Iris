@@ -12,11 +12,107 @@
   min-height: 0;
 }
 
-/* 上格：文件夹树（子层引导竖线 + 开/关两态图标 + 笔记数） */
+/* 上格：文件夹工具条 + 文件夹树 */
 .folderPane {
+  display: flex;
+  flex-direction: column;
+  min-height: 80px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.folderPaneFull {
+  flex: 1;
+}
+
+.folderToolbar,
+.fileToolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--pane-toolbar-h);
+  margin: 4px 6px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--hairline) 70%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper) 58%, var(--shell));
+  position: relative;
+}
+
+.folderToolbar {
+  justify-content: center;
+}
+
+.fileToolbar {
+  justify-content: flex-start;
+}
+
+.toolbarGrow {
+  flex: 1;
+  min-width: 4px;
+}
+
+.toolButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.toolButton:hover,
+.toolButton:focus-visible,
+.toolButton[aria-expanded="true"] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 6px;
+  z-index: 30;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--ink) 14%, transparent);
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.menu button:hover,
+.menu button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.treeScroll {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: var(--sp-1) 0 var(--sp-2);
-  flex-shrink: 0;
 }
 
 .folder,
@@ -24,7 +120,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   cursor: pointer;
   color: var(--ink);
   user-select: none;
@@ -39,7 +135,8 @@
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
-.folder[data-selected="true"] {
+.folder[data-selected="true"],
+.cursorFolder[data-selected="true"] {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
@@ -76,10 +173,15 @@
 
 .count {
   margin-left: auto;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 400;
   color: var(--muted);
+  text-align: center;
 }
 
 .focusBack {
@@ -95,22 +197,32 @@
   cursor: pointer;
 }
 
-/* 分隔条：可拖（⌟ 手柄） */
+/* 分隔条：一条发丝线 + 透明拖拽热区 */
 .divider {
   flex-shrink: 0;
-  height: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-top: 1px solid var(--hairline);
-  border-bottom: 1px solid var(--hairline);
-  color: var(--muted);
-  font-size: 9px;
+  height: 7px;
+  margin: 0 var(--sp-2);
+  position: relative;
   cursor: row-resize;
   user-select: none;
 }
 
-/* 下格：文件清单 */
+.divider::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--hairline);
+}
+
+.divider:hover::before,
+.divider:active::before {
+  background: color-mix(in srgb, var(--accent) 55%, var(--hairline));
+}
+
+/* 下格：文件工具条 + 文件夹标题 + 文件清单 */
 .filePane {
   display: flex;
   flex-direction: column;
@@ -118,10 +230,45 @@
   min-height: 0;
 }
 
+.searchInput {
+  flex-shrink: 0;
+  height: 28px;
+  margin: 0 8px 4px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.searchInput:focus {
+  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: -1px;
+}
+
+.folderTitle {
+  flex-shrink: 0;
+  align-self: center;
+  max-width: calc(100% - 20px);
+  margin: 2px 10px 4px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper) 72%, var(--shell));
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .fileList {
   flex: 1;
   overflow: auto;
-  padding: var(--sp-1) 0;
+  padding: 0 var(--sp-1) var(--sp-2);
 }
 
 .doc,
@@ -130,7 +277,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--hairline);
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -139,6 +287,11 @@
 .doc,
 .cursorDoc {
   color: var(--muted);
+}
+
+.doc:hover,
+.cursorDoc:hover {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 
 .cursorDoc {
@@ -150,6 +303,7 @@
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   box-shadow: inset 2px 0 0 var(--accent);
   color: var(--ink);
+  font-weight: 600;
 }
 
 .fileName {
@@ -233,4 +387,80 @@
 
 .warnMsg {
   word-break: break-all;
+}
+
+.dialogBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--overlay);
+}
+
+.dialog {
+  width: min(360px, calc(100vw - 32px));
+  padding: var(--sp-4);
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--ink) 18%, transparent);
+}
+
+.dialogTitle {
+  margin: 0 0 var(--sp-2);
+  font-family: var(--font-prose);
+  font-size: 16px;
+}
+
+.dialogHint {
+  margin: 0 0 var(--sp-2);
+  color: var(--muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialogInput {
+  width: 100%;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--shell);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.dialogError {
+  margin: var(--sp-2) 0 0;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+}
+
+.dialogActions button {
+  padding: 4px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dialogActions button:last-child {
+  border-color: var(--accent);
+  color: var(--accent);
 }
