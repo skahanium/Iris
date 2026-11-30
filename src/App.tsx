@@ -104,6 +104,7 @@ export default function App() {
   );
   const [preserveRaw, setPreserveRaw] = useState(false);
   const [fileEntries, setFileEntries] = useState<FileEntry[]>([]);
+  const [fileFolders, setFileFolders] = useState<string[]>([]);
   const [fileWarnings, setFileWarnings] = useState<ScanWarning[]>([]);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const saved = Number(localStorage.getItem("iris.sidebarWidth") ?? "240");
@@ -306,17 +307,19 @@ export default function App() {
   const schedulePanelRefreshRef = useRef(schedulePanelRefresh);
   schedulePanelRefreshRef.current = schedulePanelRefresh;
 
-  const refreshFiles = useCallback(() => {
+  const refreshFiles = useCallback((): Promise<void> => {
     const epoch = epochRef.current;
     const started = performance.now();
-    void fileList()
+    return fileList()
       .then((list) => {
         if (epochRef.current !== epoch) return;
         setFileEntries(list.entries);
+        setFileFolders(list.folders ?? []);
         setFileWarnings(list.warnings);
         if (testRef.current?.hook) {
           void testMarker("files_refreshed", {
             count: list.entries.length,
+            folders: (list.folders ?? []).length,
             md: list.entries.filter((e) => e.kind === "md").length,
             attachments: list.entries.filter((e) => e.kind === "attachment").length,
             ms: Math.round(performance.now() - started),
@@ -832,6 +835,9 @@ export default function App() {
         setVault(info);
         setOpenTabs([]);
         openTabsRef.current = [];
+        setFileEntries([]);
+        setFileFolders([]);
+        setFileWarnings([]);
         setSelected(null);
         setEditorText("");
         setDocStatus(null);
@@ -1378,7 +1384,7 @@ export default function App() {
     if (path) void closeTab(path);
   };
 
-  const createDoc = useCallback(async () => {
+  const createDoc = useCallback(async (folderOverride?: string) => {
     if (!vault) {
       setToast("先打开一个文件夹");
       return;
@@ -1394,7 +1400,9 @@ export default function App() {
       );
       if (seq !== navSeqRef.current) return;
       if (!canProceed) return;
-      const folder = selected ? (selected.split("/").slice(0, -1).join("/") || "") : "";
+      const folder =
+        folderOverride ??
+        (selected ? selected.split("/").slice(0, -1).join("/") || "" : "");
       type CreateResult = { rel_path: string; hash: string; mtime_ms: number };
       let created: CreateResult | null = null;
       for (let n = 1; n <= 100 && !created; n += 1) {
@@ -1429,6 +1437,10 @@ export default function App() {
         v ? { ...v, docs: [...v.docs, meta].sort((a, b) => (a.rel_path < b.rel_path ? -1 : 1)) } : v,
       );
       attachDoc(created.rel_path, "", created.hash, true);
+      void refreshFilesRef.current();
+      if (testRef.current?.hook) {
+        void testMarker("doc_created", { path: created.rel_path, folder });
+      }
       setToast(`已创建 ${created.rel_path}`);
     } catch (e: unknown) {
       setToast(errorText(e));
@@ -1799,6 +1811,28 @@ export default function App() {
 
   return (
     <div className={styles.app} data-nav-lock={navLock}>
+      <TopBar
+        tabs={openTabs.map((tab) => ({
+          relPath: tab.relPath,
+          title: docTitles[tab.relPath] ?? tab.title,
+        }))}
+        active={selected}
+        dirty={!!docStatus && docStatus.kind !== "saved"}
+        hasVault={vault !== null}
+        sidebarCollapsed={sidebarCollapsed}
+        panelOpen={panelOpen}
+        onActivate={(relPath) => void selectDoc(relPath)}
+        onClose={(relPath) => void closeTab(relPath)}
+        onCreate={() => void createDoc()}
+        onToggleSidebar={() => {
+          const next = !sidebarCollapsed;
+          setSidebarCollapsed(next);
+          if (testRef.current?.hook) {
+            void testMarker("sidebar_toggled", { open: !next });
+          }
+        }}
+        onTogglePanel={() => void toggleBacklinks()}
+      />
       <div className={styles.main}>
         <aside
           id="file-sidebar"
@@ -1806,21 +1840,36 @@ export default function App() {
           hidden={sidebarCollapsed}
           style={{ width: sidebarWidth }}
         >
-          <div className={styles.sidebarHeader} title={vault?.name ?? "未打开 vault"}>
-            <span className={styles.vaultName}>{vault?.name ?? "未打开 vault"}</span>
-          </div>
           {vault ? (
             <FileTree
               key={vault.root}
               entries={fileEntries}
+              folders={fileFolders}
               warnings={[...vault.warnings, ...fileWarnings]}
               rootName={vault.name}
+              vaultRoot={vault.root}
               selected={selected}
               onOpen={(entry) => void selectDoc(entry.rel_path)}
+              onCreateDoc={(folder) => void createDoc(folder)}
+              onCreateFolder={async (folder, name) => {
+                const result = (await executeCommand(
+                  "folder.create",
+                  { folder, name },
+                  buildCommandContext(selected, coordinatorRef.current?.isDirty() ?? false),
+                )) as { rel_path: string };
+                await refreshFilesRef.current();
+                if (testRef.current?.hook) {
+                  void testMarker("folder_created", { path: result.rel_path });
+                }
+                return result.rel_path;
+              }}
               onSelectAttachment={(relPath) => {
                 if (testRef.current?.hook) {
                   void testMarker("asset_selected", { rel: relPath });
                 }
+              }}
+              onTestMarker={(step, data) => {
+                if (testRef.current?.hook) void testMarker(step, data);
               }}
             />
           ) : (
@@ -1838,29 +1887,6 @@ export default function App() {
         )}
 
         <main className={styles.content}>
-          <TopBar
-            tabs={openTabs.map((tab) => ({
-              relPath: tab.relPath,
-              title: docTitles[tab.relPath] ?? tab.title,
-            }))}
-            active={selected}
-            dirty={!!docStatus && docStatus.kind !== "saved"}
-            hasVault={vault !== null}
-            sidebarCollapsed={sidebarCollapsed}
-            panelOpen={panelOpen}
-            onActivate={(relPath) => void selectDoc(relPath)}
-            onClose={(relPath) => void closeTab(relPath)}
-            onCreate={() => void createDoc()}
-            onToggleSidebar={() => {
-              const next = !sidebarCollapsed;
-              setSidebarCollapsed(next);
-              if (testRef.current?.hook) {
-                void testMarker("sidebar_toggled", { open: !next });
-              }
-            }}
-            onTogglePanel={() => void toggleBacklinks()}
-          />
-
           <div className={styles.contentBody}>
             {!vault && (
               <div className={styles.contentEmpty}>

@@ -159,6 +159,66 @@ pub fn create_doc(
     Ok((rel_path, result))
 }
 
+/// 新建文件夹：单层 must-not-exist；父目录必须存在且在 vault 内。
+/// 文件夹没有内容 hash，因此没有 expectedHash 语义。
+pub fn create_folder(
+    root: &str,
+    parent: &str,
+    name: &str,
+    actor: &Actor,
+) -> Result<String, CoreError> {
+    let folder_name = validate_new_folder_name(name)?;
+    let parent = parent.trim_end_matches('/');
+    if !parent.is_empty() {
+        validate_rel_path(parent)?;
+        let dir = resolve_dir_in_root(root, parent)?;
+        if !dir.is_dir() {
+            return Err(CoreError::NotFound);
+        }
+    }
+    let rel_path = if parent.is_empty() {
+        folder_name.clone()
+    } else {
+        format!("{parent}/{folder_name}")
+    };
+    check_no_case_duplicate(root, parent, &folder_name)?;
+    let target = if parent.is_empty() {
+        PathBuf::from(root).join(&folder_name)
+    } else {
+        resolve_rel(root, &rel_path)?
+    };
+    if std::fs::symlink_metadata(&target).is_ok() {
+        return Err(CoreError::DocExists);
+    }
+    std::fs::create_dir(&target)?;
+    tracing::debug!(
+        actor = %actor.label(),
+        vault = %root,
+        path = %rel_path,
+        pid = std::process::id(),
+        op = "mkdir",
+        "folder create"
+    );
+    Ok(rel_path)
+}
+
+/// 新建文件夹名称规则：单段、非隐藏、非 node_modules、NFC、严格路径校验。
+fn validate_new_folder_name(name: &str) -> Result<String, CoreError> {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.starts_with('.')
+        || name == "node_modules"
+        || name.contains('/')
+        || name.contains('\\')
+    {
+        return Err(CoreError::InvalidName);
+    }
+    let normalized = normalize_nfc(name);
+    validate_rel_path(&normalized).map_err(|_| CoreError::InvalidName)?;
+    Ok(normalized)
+}
+
 /// 新建名称规则（spec §2.9 + 不以 `.` 开头、自动补 `.md`）。
 fn validate_new_name(name: &str) -> Result<String, CoreError> {
     if name.is_empty() {
@@ -682,6 +742,72 @@ mod tests {
         let (rel, _) = create_doc(&v.path(), "alias", "x", "").unwrap();
         assert_eq!(rel, "alias/x.md");
         assert!(v.root.join("real/x.md").exists());
+    }
+
+    #[test]
+    fn create_folder_is_single_level_and_must_not_exist() {
+        let v = TempVault::new();
+        let rel = create_folder(&v.path(), "", "资料", &Actor::User).unwrap();
+        assert_eq!(rel, "资料");
+        assert!(v.root.join("资料").is_dir());
+        assert_eq!(
+            create_folder(&v.path(), "", "资料", &Actor::User)
+                .unwrap_err()
+                .code(),
+            "DOC_EXISTS"
+        );
+        let nested = create_folder(&v.path(), "资料", "子目录", &Actor::User).unwrap();
+        assert_eq!(nested, "资料/子目录");
+        assert_eq!(
+            create_folder(&v.path(), "资料", "子目录", &Actor::User)
+                .unwrap_err()
+                .code(),
+            "DOC_EXISTS"
+        );
+    }
+
+    #[test]
+    fn create_folder_rejects_invalid_and_missing_parent() {
+        let v = TempVault::new();
+        for bad in [
+            "",
+            ".",
+            "..",
+            ".hidden",
+            "node_modules",
+            "a/b",
+            "a\\b",
+            "CON",
+        ] {
+            assert_eq!(
+                create_folder(&v.path(), "", bad, &Actor::User)
+                    .unwrap_err()
+                    .code(),
+                "INVALID_NAME",
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            create_folder(&v.path(), "不存在", "x", &Actor::User)
+                .unwrap_err()
+                .code(),
+            "NOT_FOUND"
+        );
+    }
+
+    #[test]
+    fn create_folder_case_and_nfc_duplicate_rejected() {
+        let v = TempVault::new();
+        create_folder(&v.path(), "", "Café", &Actor::User).unwrap();
+        for bad in ["café", "Cafe\u{301}"] {
+            assert_eq!(
+                create_folder(&v.path(), "", bad, &Actor::User)
+                    .unwrap_err()
+                    .code(),
+                "DOC_EXISTS",
+                "{bad}"
+            );
+        }
     }
 
     #[test]

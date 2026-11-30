@@ -282,6 +282,15 @@ impl Session {
         Ok((rel_path, result))
     }
 
+    /// 新建文件夹：显式写入命令；成功后发 DocsChanged，避免索引降级时前端无事件。
+    pub fn create_folder(&self, parent: &str, name: &str) -> Result<String, CoreError> {
+        let root = self.vault()?.root_string();
+        let rel_path = crate::write::create_folder(&root, parent, name, &Actor::User)?;
+        let sink = self.sink();
+        sink(KernelEvent::DocsChanged);
+        Ok(rel_path)
+    }
+
     fn after_write(&self, rel_path: &str, hash: &str) {
         let self_writes = self.self_writes();
         self_writes.note(rel_path, hash);

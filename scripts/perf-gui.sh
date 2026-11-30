@@ -134,10 +134,10 @@ PY
 )"
 echo "$P95_LINE"
 
-OUT="$ROOT/docs/m1a/evidence/v0.2.2"
+OUT="$ROOT/docs/m1a/evidence/v0.2.3"
 mkdir -p "$OUT"
 cat >"$OUT/m1a-perf-gui.txt" <<EOF
-GUI 性能（debug，测试钩子；v0.2.2）
+GUI 性能（debug，测试钩子；v0.2.3）
 profile=$PROFILE
 cold_start_input_ms=$COLD_MS
 memory_rss_kb=$MEM_KB

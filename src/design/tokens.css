@@ -34,6 +34,9 @@
 
   --radius: 6px;
   --sidebar-w: 260px;
+  --window-chrome-h: 38px;
+  --traffic-lights-w: 78px;
+  --pane-toolbar-h: 32px;
   --topbar-h: 32px;
   --statusbar-h: 28px;
 }

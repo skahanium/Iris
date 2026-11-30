@@ -6,13 +6,13 @@
 # 对话框/快速打开的操作时间，不是纯 kernel 冷启动硬门槛；硬门禁用 bench/E2
 # 与 debug E1 口径，release 这里记录端到端黑盒观测值。
 #
-# 输出：docs/m1a/evidence/v0.2.2/m1a-release-cold.json / .txt
+# 输出：docs/m1a/evidence/v0.2.3/m1a-release-cold.json / .txt
 # 用法：bash scripts/perf-release-blackbox.sh
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/release/iris-app"
-OUT="$ROOT/docs/m1a/evidence/v0.2.2"
+OUT="$ROOT/docs/m1a/evidence/v0.2.3"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 mkdir -p "$OUT"

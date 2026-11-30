@@ -1,13 +1,14 @@
 .bar {
-  height: var(--topbar-h);
+  height: var(--window-chrome-h);
   flex-shrink: 0;
   display: flex;
   align-items: stretch;
   gap: var(--sp-1);
-  padding: 0 var(--sp-2);
+  padding: 0 var(--sp-2) 0 var(--traffic-lights-w);
   border-bottom: 1px solid var(--hairline);
   background: var(--shell);
   min-width: 0;
+  user-select: none;
 }
 
 .iconButton {

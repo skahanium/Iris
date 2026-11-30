@@ -286,12 +286,16 @@ pub struct FileEntry {
     /// JSON 传输为 number
     #[ts(type = "number")]
     pub size: u64,
+    #[ts(type = "number")]
+    pub mtime_ms: i64,
 }
 
 /// 只读文件清单（S5）：独立于 documents 表；附件只列不算索引。
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct FileList {
     pub entries: Vec<FileEntry>,
+    /// vault 相对目录（含空目录）；不含根、dot 目录、node_modules、symlink。
+    pub folders: Vec<String>,
     pub warnings: Vec<ScanWarning>,
 }
 
@@ -323,6 +327,7 @@ pub fn list_files(root: &Path, folder: Option<&str>) -> Result<FileList, CoreErr
         }
     }
     let mut entries: Vec<FileEntry> = Vec::new();
+    let mut folders: Vec<String> = Vec::new();
     let mut warnings: Vec<ScanWarning> = Vec::new();
 
     let walker = WalkDir::new(root)
@@ -350,6 +355,16 @@ pub fn list_files(root: &Path, folder: Option<&str>) -> Result<FileList, CoreErr
             }
         };
         if entry.file_type().is_symlink() {
+            continue;
+        }
+        if entry.file_type().is_dir() {
+            if entry.depth() == 0 {
+                continue;
+            }
+            let rel = entry.path().strip_prefix(root).unwrap_or(entry.path());
+            if let Some(rel_str) = rel_path_string(rel) {
+                folders.push(rel_str);
+            }
             continue;
         }
         if !entry.file_type().is_file() {
@@ -387,8 +402,8 @@ pub fn list_files(root: &Path, folder: Option<&str>) -> Result<FileList, CoreErr
                 continue;
             }
         }
-        let size = match entry.metadata() {
-            Ok(m) => m.len(),
+        let meta = match entry.metadata() {
+            Ok(m) => m,
             Err(e) => {
                 warnings.push(ScanWarning {
                     kind: ScanWarningKind::Unreadable,
@@ -401,12 +416,19 @@ pub fn list_files(root: &Path, folder: Option<&str>) -> Result<FileList, CoreErr
         entries.push(FileEntry {
             rel_path: rel_str,
             kind,
-            size,
+            size: meta.len(),
+            mtime_ms: mtime_ms(&meta),
         });
     }
 
     entries.sort_by(|a, b| normalize_nfc(&a.rel_path).cmp(&normalize_nfc(&b.rel_path)));
-    Ok(FileList { entries, warnings })
+    folders.sort_by_key(|a| normalize_nfc(a));
+    folders.dedup();
+    Ok(FileList {
+        entries,
+        folders,
+        warnings,
+    })
 }
 
 /// 同目录冲突检测（纯函数）：NFC 归一后同名 → duplicate_nfc；
@@ -760,6 +782,7 @@ mod tests {
         v.write("notes.txt", b"txt");
         v.write(".hidden/x.md", b"x");
         v.write("node_modules/y.md", b"y");
+        std::fs::create_dir_all(v.root.join("empty")).unwrap();
         let list = list_files(Path::new(&v.path()), None).unwrap();
         let paths: Vec<&str> = list.entries.iter().map(|e| e.rel_path.as_str()).collect();
         assert!(paths.contains(&"a.md"), "{paths:?}");
@@ -776,6 +799,15 @@ mod tests {
             .unwrap();
         assert_eq!(png.kind, FileKind::Attachment);
         assert_eq!(png.size, 3);
+        assert!(png.mtime_ms > 0, "文件 mtime 应可排序");
+        assert!(
+            list.folders.contains(&"assets".to_string()),
+            "{:?}",
+            list.folders
+        );
+        assert!(list.folders.contains(&"empty".to_string()), "空目录可见");
+        assert!(!list.folders.iter().any(|p| p.contains("hidden")));
+        assert!(!list.folders.iter().any(|p| p.contains("node_modules")));
         // folder 过滤：只列该目录直接文件
         let assets = list_files(Path::new(&v.path()), Some("assets")).unwrap();
         assert_eq!(assets.entries.len(), 3);

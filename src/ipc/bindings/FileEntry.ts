@@ -5,4 +5,4 @@ export type FileEntry = { rel_path: string, kind: FileKind,
 /**
  * JSON 传输为 number
  */
-size: number, };
+size: number, mtime_ms: number, };

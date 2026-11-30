@@ -8,8 +8,13 @@ import {
 } from "../tree";
 import type { FileEntry } from "../../ipc/bindings/FileEntry";
 
-function entry(rel_path: string, kind: FileEntry["kind"] = "md", size = 1): FileEntry {
-  return { rel_path, kind, size };
+function entry(
+  rel_path: string,
+  kind: FileEntry["kind"] = "md",
+  size = 1,
+  mtime_ms = 0,
+): FileEntry {
+  return { rel_path, kind, size, mtime_ms };
 }
 
 const entries: FileEntry[] = [
@@ -51,6 +56,48 @@ describe("file_list 纯逻辑（S5）", () => {
     const open = flattenFolders(root, new Set(["notes"]));
     expect(open.map((r) => r.node.name)).toEqual(["notes", "assets"]);
     expect(open[1].depth).toBe(1);
+  });
+
+  it("空目录由 folders 补出；按条目数排序/反向", () => {
+    const root = buildFolderTree(
+      [entry("big/1.md"), entry("big/2.md"), entry("small/1.md")],
+      ["empty"],
+      { folderSort: "count" },
+    );
+    expect(root.children.map((c) => c.name)).toEqual(["big", "small", "empty"]);
+    expect(root.children.find((c) => c.name === "empty")?.mdCount).toBe(0);
+    const reversed = buildFolderTree(
+      [entry("big/1.md"), entry("big/2.md"), entry("small/1.md")],
+      ["empty"],
+      { folderSort: "count", folderReverse: true },
+    );
+    expect(reversed.children.map((c) => c.name)).toEqual(["empty", "small", "big"]);
+  });
+
+  it("递归/眼睛、搜索、all: 与修改时间排序", () => {
+    const scoped = filesInFolder(entries, "notes", { recursive: true });
+    expect(scoped.map((f) => f.rel_path)).toEqual([
+      "notes/b.md",
+      "notes/assets/fig.png",
+      "notes/paper.pdf",
+    ]);
+    expect(filesInFolder(entries, "", { query: "a" }).map((f) => f.rel_path)).toEqual([
+      "a.md",
+    ]);
+    expect(
+      filesInFolder(entries, "notes", { query: "all: fig" }).map((f) => f.rel_path),
+    ).toEqual(["notes/assets/fig.png"]);
+    const timed = [
+      entry("old.md", "md", 1, 100),
+      entry("new.md", "md", 1, 300),
+    ];
+    expect(filesInFolder(timed, "", { sort: "mtime" }).map((f) => f.rel_path)).toEqual([
+      "old.md",
+      "new.md",
+    ]);
+    expect(
+      filesInFolder(timed, "", { sort: "mtime", reverse: true }).map((f) => f.rel_path),
+    ).toEqual(["new.md", "old.md"]);
   });
 
   it("显示名与格式徽标", () => {
