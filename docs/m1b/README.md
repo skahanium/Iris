@@ -1,7 +1,7 @@
 # M1b 入口：属性、搜索与改链（v0.3.0）
 
 > 状态：**未开工**。本文件只定义进入条件、契约门槛与证据政策；S0–Sn 施工计划在评审后再拆。
-> 前置：M1a v0.2.1 收口（[M1a acceptance](../m1a/acceptance.md)）；分支从 `main` 新建 `v0.3.0`。
+> 前置：M1a v0.2.2 收口（[M1a acceptance](../m1a/acceptance.md)）；分支从 `main` 新建 `v0.3.0`。
 > 契约：[spec.md](../spec.md) · [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M1b](../roadmap.md)
 
 ## 1. 范围
