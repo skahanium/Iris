@@ -769,6 +769,11 @@ describe("App 导航守卫与关窗", () => {
 
     await waitFor(() => expect(h.readDoc).toHaveBeenCalledWith("a.md"));
     await waitFor(() => expect(screen.queryByText("写入冲突")).toBeNull());
+    expect(coordinator.getLatestText()).toBe("disk");
+    expect(document.querySelector(".cm-content")?.textContent).toContain("disk");
+    expect(
+      h.executeCommand.mock.calls.some(([id]) => id === "doc.save"),
+    ).toBe(false);
   });
 
   it("外部修改脏文档：进入冲突三选一，不自动覆盖", async () => {
@@ -781,6 +786,56 @@ describe("App 导航守卫与关窗", () => {
     });
 
     expect(await screen.findByText("写入冲突")).toBeTruthy();
+    expect(coordinator.getLatestText()).not.toBe("disk");
+    expect(
+      h.executeCommand.mock.calls.some(([id]) => id === "doc.save"),
+    ).toBe(false);
+  });
+
+  it("保存中收到外部修改：进入冲突而不是自动重载", async () => {
+    const coordinator = await mountWithDoc();
+    coordinator.dirty = true;
+    coordinator.status = { kind: "saving", baselineHash: "h0" };
+    h.readDoc.mockResolvedValue({ ...docContent, text: "disk", hash: "h-disk" });
+
+    await act(async () => {
+      await h.emit("doc.changed", { relPath: "a.md", change: "modified" });
+    });
+
+    expect(await screen.findByText("写入冲突")).toBeTruthy();
+    expect(coordinator.getLatestText()).not.toBe("disk");
+  });
+
+
+  it("并发外部修改只让最新一次读取落地", async () => {
+    const coordinator = await mountWithDoc();
+    coordinator.dirty = false;
+    h.readDoc.mockClear();
+    let resolveOld: (v: typeof docContent) => void = () => undefined;
+    let resolveNew: (v: typeof docContent) => void = () => undefined;
+    let calls = 0;
+    h.readDoc.mockImplementation(() => {
+      calls += 1;
+      return new Promise((resolve) => {
+        if (calls === 1) resolveOld = resolve;
+        else resolveNew = resolve;
+      });
+    });
+
+    await act(async () => {
+      await h.emit("doc.changed", { relPath: "a.md", change: "modified" });
+      await h.emit("doc.changed", { relPath: "a.md", change: "modified" });
+    });
+    await waitFor(() => expect(h.readDoc).toHaveBeenCalledTimes(2));
+
+    await act(async () => resolveNew({ ...docContent, text: "latest", hash: "h2" }));
+    await waitFor(() =>
+      expect(document.querySelector(".cm-content")?.textContent).toContain("latest"),
+    );
+
+    await act(async () => resolveOld({ ...docContent, text: "stale", hash: "h1" }));
+    expect(document.querySelector(".cm-content")?.textContent).toContain("latest");
+    expect(coordinator.getLatestText()).toBe("latest");
   });
 
   it("外部新建或文档集合变化：树刷新", async () => {
@@ -1143,6 +1198,52 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭 b.md" }));
     await waitFor(() => expect(screen.queryByRole("tab", { name: /b\.md/ })).toBeNull());
     expect(screen.getByRole("tab", { name: /a\.md/ }).getAttribute("aria-selected")).toBe("true");
+  });
+
+
+  it("切换脏文档前先保存，保存成功才切换", async () => {
+    h.fileList.mockResolvedValue({
+      entries: [
+        { rel_path: "a.md", kind: "md", size: 5 },
+        { rel_path: "b.md", kind: "md", size: 5 },
+      ],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "b.md"
+        ? { rel_path: "b.md", text: "beta", hash: "hb", mtime_ms: 0, original_line_ending: "lf" }
+        : docContent,
+    );
+    const coordinator = await mountWithDoc();
+    coordinator.dirty = true;
+    const save = vi.spyOn(coordinator, "requestSave");
+    fireEvent.click(screen.getByTitle("b.md"));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /b\.md/ }).getAttribute("aria-selected")).toBe("true"),
+    );
+    await waitFor(() =>
+      expect(document.querySelector(".cm-content")?.textContent).toContain("beta"),
+    );
+  });
+
+  it("切换脏文档保存失败时阻止切换", async () => {
+    h.fileList.mockResolvedValue({
+      entries: [
+        { rel_path: "a.md", kind: "md", size: 5 },
+        { rel_path: "b.md", kind: "md", size: 5 },
+      ],
+      warnings: [],
+    });
+    const coordinator = await mountWithDoc();
+    coordinator.dirty = true;
+    coordinator.requestSave = vi.fn(async () => {});
+    fireEvent.click(screen.getByTitle("b.md"));
+    await waitFor(() =>
+      expect(screen.getByText("有未保存的更改，请先处理冲突或重试保存")).toBeTruthy(),
+    );
+    expect(screen.getByRole("tab", { name: /a\.md/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("tab", { name: /b\.md/ })).toBeNull();
   });
 
   it("文件工具条新建文件夹调用 folder.create 并刷新清单", async () => {

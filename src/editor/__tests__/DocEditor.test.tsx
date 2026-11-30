@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { undo } from "@codemirror/commands";
+import { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { DocEditor } from "../DocEditor";
 
@@ -146,12 +147,33 @@ describe("DocEditor", () => {
     expect(onChange).toHaveBeenCalledWith("alpha X ^a1b2c", false);
   });
 
-  it("只读切换生效", () => {
+  it("只读切换真正进入 EditorState.readOnly", async () => {
+    let view: EditorView | null = null;
     const { rerender } = render(
-      <DocEditor text="内容" onChange={vi.fn()} readOnly={false} />,
+      <DocEditor
+        text="内容"
+        onChange={vi.fn()}
+        readOnly={false}
+        onReady={(v) => {
+          view = v;
+        }}
+      />,
     );
-    rerender(<DocEditor text="内容" onChange={vi.fn()} readOnly />);
-    expect(document.querySelector(".cm-content")).toBeTruthy();
-    expect(screen).toBeTruthy();
+    await waitFor(() => expect(view).not.toBeNull());
+    expect(view!.state.facet(EditorState.readOnly)).toBe(false);
+
+    rerender(
+      <DocEditor
+        text="内容"
+        onChange={vi.fn()}
+        readOnly
+        onReady={(v) => {
+          view = v;
+        }}
+      />,
+    );
+    await waitFor(() =>
+      expect(view!.state.facet(EditorState.readOnly)).toBe(true),
+    );
   });
 });

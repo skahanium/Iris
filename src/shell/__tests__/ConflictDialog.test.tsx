@@ -25,6 +25,22 @@ describe("ConflictDialog", () => {
     expect(onSaveAs).toHaveBeenCalled();
   });
 
+
+  it("冲突必须显式选择：Esc 与背景点击都不关闭", () => {
+    render(
+      <ConflictDialog
+        relPath="论文.md"
+        onReload={vi.fn()}
+        onOverwrite={vi.fn()}
+        onSaveAs={vi.fn()}
+      />,
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("alertdialog", { name: "写入冲突" })).toBeTruthy();
+    fireEvent.mouseDown(screen.getByTestId("conflict-backdrop"));
+    expect(screen.getByRole("alertdialog", { name: "写入冲突" })).toBeTruthy();
+  });
+
   it("展示冲突路径", () => {
     render(
       <ConflictDialog

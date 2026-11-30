@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imeGraceActive } from "../ime";
+import { imeGraceActive } from "../../shared/ime";
 
 describe("imeGraceActive", () => {
   it("组合中与 compositionend 宽限期内为 true", async () => {

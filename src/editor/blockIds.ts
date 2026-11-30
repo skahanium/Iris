@@ -27,7 +27,7 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
-import { imeGraceActive } from "../shell/ime";
+import { imeGraceActive } from "../shared/ime";
 import { completionStatus } from "@codemirror/autocomplete";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";

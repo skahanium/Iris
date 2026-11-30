@@ -57,6 +57,19 @@ check_dir() {
     fi
   done < <(find_all "$dir")
 
+  # R4 平台 API 只允许在明确的装配/菜单入口导入；新增入口必须先登记。
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    case "$f" in
+      "$dir/App.tsx"|"$dir/shell/appMenu.ts") continue ;;
+    esac
+    hits=$(grep -n -E "from [\"']@tauri-apps/(api/(window|menu)|plugin-dialog)" "${f}" || true)
+    if [ -n "$hits" ]; then
+      report "R4 Tauri 平台 API 未登记：${f}" "$hits"
+      violations=$((violations + 1))
+    fi
+  done < <(find_all "$dir")
+
   if [ "$violations" -gt 0 ]; then
     echo "边界检查失败：${violations} 处违规（${dir}）" >&2
     return 1
@@ -111,6 +124,10 @@ self_test() {
 
   echo 'new WebSocket("ws://x")' >"$tmp/r3/a.ts"
   expect_fail "R3 WebSocket" "$tmp/r3"
+
+  mkdir -p "$tmp/r4/shell"
+  echo 'import { getCurrentWindow } from "@tauri-apps/api/window"' >"$tmp/r4/shell/x.ts"
+  expect_fail "R4 平台 API 未登记" "$tmp/r4"
 
   mkdir -p "$tmp/clean"
   echo 'export const a = 1' >"$tmp/clean/a.ts"

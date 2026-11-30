@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# v0.2.4 文件树结构/能力 E1（macOS）：真实应用 + 全库 file_list + 工具条。
+# v0.2.5 文件树结构/能力 E1（macOS）：真实应用 + 全库 file_list + 工具条。
 #
 # 覆盖：
 #  1. 窗口顶栏与红绿灯同层、侧栏无 vault header、双工具条；
@@ -14,7 +14,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
-OUT="$ROOT/docs/m1a/evidence/v0.2.4"
+OUT="$ROOT/docs/m1a/evidence/v0.2.5"
 VAULT="$WORK/vault"
 EV="$WORK/ev"
 mkdir -p "$VAULT/docs/deep" "$VAULT/empty" "$EV" "$OUT"
@@ -175,7 +175,23 @@ click_action search
 sleep 0.3
 printf 'a' | pbcopy
 osa -e 'tell application "System Events" to keystroke "v" using command down'
-wait_marker "$EV/markers.jsonl" '"step":"file_search_changed"' 60 || { echo "搜索未触发" >&2; exit 1; }
+wait_marker "$EV/markers.jsonl" '"query":"a"' 60 || { echo "搜索未触发" >&2; exit 1; }
+python3 - "$EV/markers.jsonl" <<'PY'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+hits = [
+    r for r in rows
+    if r.get("step") == "file_search_changed"
+    and isinstance(r.get("data"), dict)
+    and r["data"].get("query") == "a"
+]
+assert hits, "没有 query=a 的搜索 marker"
+data = hits[-1]["data"]
+assert data["count"] >= 1, data
+paths = data.get("paths") or []
+assert "docs/a.md" in paths, data
+assert "docs/b.md" not in paths, data
+PY
 screencapture -x -R80,80,1240,810 "$EV/search.png"
 osa -e 'tell application "System Events" to key code 53'
 
@@ -203,7 +219,7 @@ for f in shell.png chrome.png dragged.png new-folder-dialog.png folder-created.p
   cp "$EV/$f" "$OUT/m1a-tree-$f"
 done
 cat >"$OUT/m1a-shell-tree.txt" <<'EOF'
-v0.2.4 文件树结构/能力 E1
+v0.2.5 文件树结构/能力 E1
 - 窗口顶栏与红绿灯同层（chrome.png）；顶栏空白拖动可移动窗口（dragged.png）；侧栏无 vault header；文件夹/文件双工具条；
 - folder.create：新建空文件夹“资料”，磁盘可验证，树中可见；新建文件夹对话框截图；
 - 全部折叠/展开、eye 子文件夹文件、搜索均触发对应 marker；

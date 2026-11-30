@@ -14,9 +14,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::error::CoreError;
 use crate::model::Actor;
 use crate::path::{
-    normalize_nfc, resolve_dir_in_root, resolve_rel, resolve_write_target, validate_rel_path,
+    is_md, mtime_ms, normalize_nfc, reject_symlink, resolve_dir_in_root, resolve_rel,
+    resolve_write_target, validate_rel_path,
 };
-use crate::vault::mtime_ms;
 
 /// 临时文件保留上限：超过即在 open_vault 时清理。
 const TEMP_MAX_AGE: Duration = Duration::from_secs(3600);
@@ -80,8 +80,9 @@ pub fn write_doc(
     {
         std::thread::sleep(Duration::from_millis(ms));
     }
-    validate_rel_path(rel_path)?;
+    validate_doc_rel(rel_path)?;
     let target = resolve_write_target(root, rel_path)?;
+    let target_meta = std::fs::metadata(&target).ok();
 
     // 1. 条件校验
     let current_raw = match std::fs::read(&target) {
@@ -111,7 +112,7 @@ pub fn write_doc(
     let bytes = encode_content(content, current_raw.as_deref());
 
     // 3. 临时文件 + fsync；提交前再次校验外部修改；rename
-    let hash = write_bytes_atomic(root, &target, &bytes, expected_hash)?;
+    let hash = write_bytes_atomic(root, &target, &bytes, expected_hash, target_meta.as_ref())?;
     let mtime_ms = std::fs::metadata(&target)
         .map(|m| mtime_ms(&m))
         .map_err(|e| match e.kind() {
@@ -132,7 +133,37 @@ pub fn write_doc(
     Ok(result)
 }
 
-/// 新建文档：名称校验 + must-not-exist 语义。返回 (rel_path, WriteResult)。
+/// 文档写入范围：只允许 `.md`，且中间目录不得是 dot 缓存或 node_modules。
+/// 附件/未来 `iris.yaml` 需要独立 API，不能复用文档闸门。
+fn validate_doc_rel(rel: &str) -> Result<(), CoreError> {
+    validate_rel_path(rel)?;
+    if !is_md(rel) {
+        return Err(CoreError::InvalidPath);
+    }
+    let parts: Vec<&str> = rel.split('/').collect();
+    for comp in &parts[..parts.len().saturating_sub(1)] {
+        if comp.starts_with('.') || *comp == "node_modules" {
+            return Err(CoreError::InvalidPath);
+        }
+    }
+    Ok(())
+}
+
+fn validate_writable_parent(rel: &str) -> Result<(), CoreError> {
+    if rel.is_empty() {
+        return Ok(());
+    }
+    validate_rel_path(rel)?;
+    if rel
+        .split('/')
+        .any(|comp| comp.starts_with('.') || comp == "node_modules")
+    {
+        return Err(CoreError::InvalidPath);
+    }
+    Ok(())
+}
+
+/// 新建文档：名称校验 + must-not-exist 语义。返回 (rel_path, WriteResult).
 pub fn create_doc(
     root: &str,
     folder: &str,
@@ -142,7 +173,7 @@ pub fn create_doc(
     let file_name = validate_new_name(name)?;
     let folder = folder.trim_end_matches('/');
     if !folder.is_empty() {
-        validate_rel_path(folder)?;
+        validate_writable_parent(folder)?;
         // 目录 canonicalize 后仍在 vault 内；拒绝经符号链接目录写出 vault
         let dir = resolve_dir_in_root(root, folder)?;
         if !dir.is_dir() {
@@ -170,7 +201,7 @@ pub fn create_folder(
     let folder_name = validate_new_folder_name(name)?;
     let parent = parent.trim_end_matches('/');
     if !parent.is_empty() {
-        validate_rel_path(parent)?;
+        validate_writable_parent(parent)?;
         let dir = resolve_dir_in_root(root, parent)?;
         if !dir.is_dir() {
             return Err(CoreError::NotFound);
@@ -284,6 +315,7 @@ fn write_bytes_atomic(
     target: &Path,
     bytes: &[u8],
     expected_hash: Option<&str>,
+    target_meta: Option<&std::fs::Metadata>,
 ) -> Result<String, CoreError> {
     let hash = blake3::hash(bytes).to_hex().to_string();
     let iris_dir = Path::new(root).join(".iris");
@@ -296,6 +328,10 @@ fn write_bytes_atomic(
     reject_symlink(&tmp_dir)?;
 
     let tmp = create_temp_file(&tmp_dir, "", bytes)?;
+    if let Err(e) = apply_metadata(&tmp, target, target_meta) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     // 提交前再校验一次：缩小“检查 → rename”之间的外部修改窗口
     if let Err(e) = check_expected(target, expected_hash) {
         let _ = std::fs::remove_file(&tmp);
@@ -309,6 +345,10 @@ fn write_bytes_atomic(
                 tracing::warn!(path = ?target, "跨卷，回退同目录临时文件");
                 let parent = target.parent().ok_or(CoreError::InvalidPath)?;
                 let fallback = create_temp_file(parent, ".iris-tmp-", bytes)?;
+                if let Err(e) = apply_metadata(&fallback, target, target_meta) {
+                    let _ = std::fs::remove_file(&fallback);
+                    return Err(e);
+                }
                 if let Err(e2) = check_expected(target, expected_hash) {
                     let _ = std::fs::remove_file(&fallback);
                     return Err(e2);
@@ -323,14 +363,57 @@ fn write_bytes_atomic(
     }
 }
 
-/// 应用缓存目录不得是符号链接（防止临时文件写出 vault）。
-pub(crate) fn reject_symlink(path: &Path) -> Result<(), CoreError> {
-    if let Ok(meta) = std::fs::symlink_metadata(path)
-        && meta.file_type().is_symlink()
+/// 保留既有目标文件的权限与 macOS 元数据；mode 复制失败必须中止保存。
+fn apply_metadata(
+    temp: &Path,
+    target: &Path,
+    meta: Option<&std::fs::Metadata>,
+) -> Result<(), CoreError> {
+    let Some(meta) = meta else {
+        return Ok(());
+    };
+    #[cfg(unix)]
     {
-        return Err(CoreError::InvalidPath);
+        std::fs::set_permissions(temp, meta.permissions()).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::PermissionDenied {
+                CoreError::PermissionDenied
+            } else {
+                CoreError::Io(e)
+            }
+        })?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Err(e) = copy_macos_metadata(target, temp) {
+            tracing::warn!(path = ?target, error = %e, "ACL/xattr 复制失败，正文仍已保存");
+        }
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn copy_macos_metadata(source: &Path, dest: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let src = CString::new(source.as_os_str().as_bytes())
+        .map_err(|_| std::io::Error::other("源路径包含 NUL"))?;
+    let dst = CString::new(dest.as_os_str().as_bytes())
+        .map_err(|_| std::io::Error::other("目标路径包含 NUL"))?;
+    let flags = libc::COPYFILE_ACL | libc::COPYFILE_XATTR | libc::COPYFILE_METADATA;
+    let rc = unsafe {
+        libc::copyfile(
+            src.as_ptr(),
+            dst.as_ptr(),
+            std::ptr::null_mut(),
+            flags as libc::copyfile_flags_t,
+        )
+    };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
 /// 条件校验：`Some(h)` 必须匹配当前内容；`None` 必须不存在。目标不得是符号链接。
@@ -734,14 +817,76 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn create_allows_internal_symlink_dir() {
+    fn create_rejects_internal_symlink_dir() {
         let v = TempVault::new();
         fs::create_dir_all(v.root.join("real")).unwrap();
         std::os::unix::fs::symlink("real", v.root.join("alias")).unwrap();
 
-        let (rel, _) = create_doc(&v.path(), "alias", "x", "").unwrap();
-        assert_eq!(rel, "alias/x.md");
-        assert!(v.root.join("real/x.md").exists());
+        let err = create_doc(&v.path(), "alias", "x", "").unwrap_err();
+        assert_eq!(err.code(), "INVALID_PATH");
+        assert!(!v.root.join("real/x.md").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_preserves_existing_mode() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let v = TempVault::new();
+        let target = v.root.join("private.md");
+        fs::write(&target, "v1").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        let hash = blake3::hash(b"v1").to_hex().to_string();
+
+        write_doc(&v.path(), "private.md", "v2", Some(&hash), &Actor::Editor).unwrap();
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    #[test]
+    fn write_rejects_non_markdown_and_iris_cache() {
+        let v = TempVault::new();
+        assert_eq!(
+            write_doc(&v.path(), "note.txt", "x", None, &Actor::Editor)
+                .unwrap_err()
+                .code(),
+            "INVALID_PATH"
+        );
+        fs::create_dir_all(v.root.join(".iris")).unwrap();
+        assert_eq!(
+            write_doc(&v.path(), ".iris/x.md", "x", None, &Actor::Editor)
+                .unwrap_err()
+                .code(),
+            "INVALID_PATH"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn write_preserves_macos_xattr() {
+        use std::process::Command;
+
+        let v = TempVault::new();
+        let target = v.root.join("tagged.md");
+        fs::write(&target, "v1").unwrap();
+        let ok = Command::new("xattr")
+            .args(["-w", "user.iris-test", "kept", target.to_str().unwrap()])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            eprintln!("SKIP：xattr CLI 不可用");
+            return;
+        }
+        let hash = blake3::hash(b"v1").to_hex().to_string();
+        write_doc(&v.path(), "tagged.md", "v2", Some(&hash), &Actor::Editor).unwrap();
+        let out = Command::new("xattr")
+            .args(["-p", "user.iris-test", target.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "kept");
     }
 
     #[test]

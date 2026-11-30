@@ -1,9 +1,9 @@
-# M1a macOS 验收档案（v0.2.4）
+# M1a macOS 验收档案（v0.2.5）
 
-> 日期：2026-11-30 · 结论：**M1a（macOS）技术验收通过；v0.2.4 视觉与交互精修通过；release 冷启动与真实 dogfood 明确为 PARTIAL**
-> 基线：`v0.2.0`–`v0.2.3` tag 不动；本档案对应 `v0.2.4` 补丁分支
+> 日期：2026-11-30 · 结论：**M1a（macOS）技术验收通过；v0.2.5 地基收口通过；release 冷启动与真实 dogfood 明确为 PARTIAL**
+> 基线：`v0.2.0`–`v0.2.4` tag 不动；本档案对应 `v0.2.5` 补丁分支
 > 机器：Apple Silicon（M 系，16GB）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟
-> 契约：[spec](../spec.md)（v0.20）· [commands](../commands.md) · [platforms](../platforms.md)
+> 契约：[spec](../spec.md)（v0.21）· [commands](../commands.md) · [platforms](../platforms.md)
 
 本表是 M1a **唯一**的 pass/fail/证据矩阵；性能数字、残余项与 M1b 输入只在 [results.md](results.md) 维护。Windows 实测后置 v1.1；真实个人 dogfood 后置 M4。
 
@@ -52,7 +52,7 @@
 | S6-3 | 无数据丢失/半截写入 | PASS | `crash-write.sh` 50/50、`crash-app-e1.sh` 5/5、`disk-full-check.sh`；E1 审计与 hash 校验；v0.2.3 归档见 `v0.2.3/m1a-crash-*`、`m1a-disk-full.txt` |
 | S6-4 | 错误矩阵有用户可见状态 | PASS | 八场景全部由 `accept-s6-errors.sh` 断言：`doc_save_error`、`doc_readonly`、`parse_errors=1`、`invalid_links` 占位；`v0.2.3/m1a-s6-err-*.png` |
 | S6-5 | IME 回归（组合态不误触、拆分/合并不回退） | PASS | A1–A4 + A5 真实键入 `[[` 断言无 `completion_opened`；`v0.2.3/m1a-s6-ime.jsonl` |
-| S6-6 | 性能硬门槛与新操作记录 | **PARTIAL** | bench 全绿、debug 2k 冷启动 876ms、击键 p95 21ms、保存 p95 17.1ms；release 端到端 AX 探针本机失败，release 冷启动不冒充达标 |
+| S6-6 | 性能硬门槛与新操作记录 | **PARTIAL** | v0.2.5 `perf-gui.sh --strict`：debug 2k 冷启动 900ms、内存 128MB、击键 p95 23ms；bench 保存 p95 17.1ms；20k/500MB 规模通过。release 端到端 AX 探针本机失败，release 冷启动不冒充达标 |
 | S6-7 | 验收矩阵每行有证据 | PASS | 本表证据列全部可追溯至 `evidence/` 或测试名 |
 | S6-8 | 分支无临时钩子/调试输出 | PASS | 测试钩子仅 `cfg!(debug_assertions)`；`check-boundaries` 通过；diff 审计无 console 业务输出 |
 
@@ -61,16 +61,16 @@
 ```text
 cargo fmt --check                 通过
 cargo clippy --workspace --all-targets -- -D warnings  零告警
-cargo test --workspace --locked   214 passed / 5 ignored（184 lib + 9 app + 21 集成）
+cargo test --workspace --locked   222 passed / 5 ignored（192 lib + 9 app + 21 集成）
 cargo bench -p iris-core --bench m0                    全项输出（见 results §1）
 pnpm typecheck                    通过
 pnpm lint                         通过
-pnpm test                         28 文件 / 233 passed + 1 skipped
+pnpm test                         31 文件 / 245 passed + 1 skipped
 pnpm build                        通过
-check-version.sh                  0.2.4 三处同步
-check-boundaries.sh --self-test   通过
+check-version.sh                  0.2.5 三处同步
+check-boundaries.sh --self-test   通过（含 R4 平台 API 白名单）
 
-S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.3 overlay 主壳下复跑通过（证据 `v0.2.3/m1a-s3-*`）；v0.2.4 主壳/文件树 E1 重跑通过（证据 `v0.2.4/`）。S0–S2 证据仍引用 v0.2.0 顶层文件，未被覆盖。
+S0–S2 在 v0.2.1 复跑通过；S3 在 v0.2.3 overlay 主壳下复跑通过（证据 `v0.2.3/m1a-s3-*`）；v0.2.4 主壳/文件树 E1 重跑通过（证据 `v0.2.4/`）；v0.2.5 主壳/文件树 E1 重跑通过（证据 `v0.2.5/`）。S0–S2 证据仍引用 v0.2.0 顶层文件，未被覆盖。
 ```
 
 ## 3. 处置过的问题
@@ -129,3 +129,26 @@ v0.2.3 前端门禁：25 文件 / **221 passed + 1 skipped**；Rust：**214 pass
 v0.2.4 前端门禁：28 文件 / **233 passed + 1 skipped**；Rust 未改，**214 passed / 5 ignored**。E1：`accept-shell-tabs.sh`、`accept-shell-tree.sh` 均通过，证据 `evidence/v0.2.4/`。
 
 已知取舍：条件卸载模态的退出动画保持即时关闭（避免 160ms 内焦点/惰性悬空）；编辑器标题排版、语法标记显隐、深色主题切换仍归 M4。
+
+## 7. v0.2.5 地基收口验收
+
+| 项目 | 结果 | 证据 |
+|---|---|---|
+| NFC 身份键/磁盘原形 IO：NFD 文件可解析、可链接 | PASS | `path::tests::resolve_existing_nfc_finds_disk_form`、`index::tests::nfc_link_finds_nfd_target_file` |
+| 重复 NFC 键不静默取第一行；链接悬空并告警 | PASS | `index::tests::duplicate_nfc_key_is_ambiguous_not_first_row`、`link.insert` 歧义返回悬空 |
+| 符号链接全链路不跟随；`doc.create`/`folder.create` 拒绝内部 symlink 目录 | PASS | `write::tests::create_rejects_internal_symlink_dir`、`file_list_skips_symlinks_and_never_escalates`、路径解析测试 |
+| 链接路径 `#`/`%` 编码与解析往返 | PASS | `resolver::tests::link_destinations_escape_hash_and_percent_roundtrip`、`commands::tests::link_insert_escapes_hash_in_filename` |
+| 写入保留 mode；macOS ACL/xattr 尽力复制 | PASS | `write::tests::write_preserves_existing_mode`、`write_preserves_macos_xattr`、`write_rejects_non_markdown_and_iris_cache` |
+| 可选参数类型严格校验 | PASS | `commands::tests::optional_params_wrong_type_are_invalid` |
+| 外部修改数据 oracle：干净自动重载、脏缓冲冲突、保存中冲突、并发事件只取最新 | PASS | `App.test.tsx` 对应五条集成测试；断言编辑器/coordinator 内容与 `doc.save` 调用 |
+| 标签切换先保存，保存失败不切换且保留缓冲 | PASS | `App.test.tsx` 标签切换用例（真实/受控 `SaveCoordinator`） |
+| 切换文档后旧 outline/backlinks 不可返回 | PASS | `panelQueries.test.tsx`；面板查询按 doc/open/tab 失效 |
+| 偏好坏数据不崩溃；折叠全部可跨重启；ErrorBoundary 可恢复 | PASS | `FileTree.test.tsx`、`AppErrorBoundary.test.tsx`、`prefs.ts` |
+| 浮层焦点/冲突不可关闭/只读状态 | PASS | `Modal.test.tsx`、`ConflictDialog.test.tsx`、`DocEditor.test.tsx` |
+| 性能 strict 门禁：冷启动 <1s、内存 <600MB、输入 P95 <50ms | PASS | `v0.2.5/m1a-perf-gui.txt`（900ms / 131488KB / 23ms，`ok=strict`） |
+| 规模：20k 文档 / 约 500MB 文本，索引 < 文本 ×3 | PASS | `v0.2.5/m1a-scale-20k.txt`（513,727,000B 文本，索引 2.27×，生成 1.9s / 扫描 1.7s / 索引 259.8s） |
+| 崩溃注入每轮覆盖真实写入，文件完整、索引可重建 | PASS | `v0.2.5/m1a-crash-session.txt`（10 轮 / 19 次写入） |
+| E1 主壳/文件树回归 | PASS | `v0.2.5/m1a-shell-tabs.*`、`m1a-shell-tree.*` |
+| 版本与边界 | PASS | `check-version.sh 0.2.5` 三处同步；`check-boundaries.sh --self-test` 与实跑通过（含 R4 平台 API 白名单） |
+
+v0.2.5 前端门禁：31 文件 / **245 passed + 1 skipped**；Rust：**222 passed / 5 ignored**。视觉无变更，v0.2.4 的视觉基线继续有效。插件 caller/capability、FileTree 整体拆分与 release 冷启动仍明确留待后续。

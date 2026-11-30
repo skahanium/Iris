@@ -1,7 +1,7 @@
 // 集中快捷键注册：所有全局快捷键只在此声明。
 // 组合输入期间（含 compositionend 后的短宽限）一律忽略，避免中文组合态误触发。
 
-import { isImeComposing } from "./ime";
+import { isImeComposing } from "../shared/ime";
 
 let composing = false;
 let compositionEndedAt = Number.NEGATIVE_INFINITY;

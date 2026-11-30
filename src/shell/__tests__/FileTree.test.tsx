@@ -18,7 +18,10 @@ const warnings: ScanWarning[] = [
   },
 ];
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 function setup(
   over?: Partial<{
@@ -26,6 +29,7 @@ function setup(
     folders: string[];
     warnings: ScanWarning[];
     selected: string | null;
+    vaultRoot: string;
   }>,
 ) {
   const onOpen = vi.fn();
@@ -36,6 +40,7 @@ function setup(
     folders: over?.folders ?? [],
     warnings: over?.warnings ?? [],
     rootName: "vault",
+    vaultRoot: over?.vaultRoot,
     selected: over?.selected ?? null,
     onOpen,
     onCreateDoc,
@@ -234,6 +239,44 @@ describe("FileTree 双栏浏览器（S5）", () => {
     fireEvent.click(screen.getByRole("button", { name: "创建" }));
     await waitFor(() => expect(onCreateFolder).toHaveBeenCalledWith("sub", "新夹"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+
+  it("显式折叠全部后重启不再自动展开一级", () => {
+    localStorage.setItem(
+      "iris.fileTree.v",
+      JSON.stringify({
+        schema: 2,
+        expanded: [],
+        seeded: true,
+        currentFolder: "",
+        focusRoot: null,
+        split: 180,
+        filePaneOpen: true,
+        folderSort: "name",
+        folderReverse: false,
+        fileSort: "kind",
+        fileReverse: false,
+        recursive: false,
+      }),
+    );
+    setup({ vaultRoot: "v", folders: ["sub/child"] });
+    expect(
+      screen.getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-expanded"),
+    ).toBe("false");
+  });
+
+  it("旧版空 expanded 也视为已初始化；坏类型不崩溃", () => {
+    localStorage.setItem("iris.fileTree.v1", JSON.stringify({ expanded: [] }));
+    setup({ vaultRoot: "v1", folders: ["sub/child"] });
+    expect(
+      screen.getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-expanded"),
+    ).toBe("false");
+
+    cleanup();
+    localStorage.setItem("iris.fileTree.v2", JSON.stringify({ schema: 2, expanded: 42 }));
+    setup({ vaultRoot: "v2", folders: ["sub/child"] });
+    expect(screen.getByText("sub")).toBeTruthy();
   });
 
   it("扫描警告可展开查看，并显示中文类别", () => {

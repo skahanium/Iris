@@ -36,6 +36,7 @@ import {
   SearchIcon,
   SortIcon,
 } from "./icons";
+import { loadTreePrefs, saveTreePrefs, type TreePrefs } from "./prefs";
 import { Modal } from "./Modal";
 import { Resizer } from "./Resizer";
 import styles from "./FileTree.module.css";
@@ -59,28 +60,6 @@ export interface FileTreeProps {
   onTestMarker?: (step: string, data?: Record<string, unknown>) => void;
 }
 
-interface TreePrefs {
-  expanded: string[];
-  currentFolder: string;
-  focusRoot: string | null;
-  split: number;
-  filePaneOpen: boolean;
-  folderSort: FolderSort;
-  folderReverse: boolean;
-  fileSort: FileSort;
-  fileReverse: boolean;
-  recursive: boolean;
-}
-
-function loadPrefs(vaultRoot?: string): Partial<TreePrefs> {
-  if (!vaultRoot) return {};
-  try {
-    return JSON.parse(localStorage.getItem(`iris.fileTree.${vaultRoot}`) ?? "{}") as Partial<TreePrefs>;
-  } catch {
-    return {};
-  }
-}
-
 function messageOf(error: unknown): string {
   if (error && typeof error === "object" && "message" in error) {
     return String((error as { message: unknown }).message);
@@ -102,7 +81,7 @@ export function FileTree({
   onSelectAttachment,
   onTestMarker,
 }: FileTreeProps) {
-  const prefs = useMemo(() => loadPrefs(vaultRoot), [vaultRoot]);
+  const { prefs, seeded } = useMemo(() => loadTreePrefs(vaultRoot), [vaultRoot]);
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(prefs.expanded ?? []),
   );
@@ -126,7 +105,7 @@ export function FileTree({
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [newFolderError, setNewFolderError] = useState<string | null>(null);
-  const seededRef = useRef((prefs.expanded?.length ?? 0) > 0);
+  const seededRef = useRef(seeded);
   const wrapRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const fileListRef = useRef<HTMLDivElement>(null);
@@ -184,7 +163,7 @@ export function FileTree({
 
   useEffect(() => {
     if (!vaultRoot) return;
-    const prefsOut: TreePrefs = {
+    const prefsOut: Omit<TreePrefs, "schema"> = {
       expanded: [...expanded],
       currentFolder,
       focusRoot,
@@ -195,9 +174,10 @@ export function FileTree({
       fileSort,
       fileReverse,
       recursive,
+      seeded: seededRef.current,
     };
     const timer = setTimeout(() => {
-      localStorage.setItem(`iris.fileTree.${vaultRoot}`, JSON.stringify(prefsOut));
+      saveTreePrefs(vaultRoot, prefsOut);
     }, 150);
     return () => clearTimeout(timer);
   }, [
@@ -290,6 +270,7 @@ export function FileTree({
         count: files.length,
         recursive,
         all: query.trim().toLowerCase().startsWith("all:"),
+        paths: files.map((file) => file.rel_path).slice(0, 20),
       });
     }
   }, [searchOpen, query, files.length, recursive]);
@@ -910,8 +891,8 @@ export function FileTree({
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
-                    event.stopPropagation();
                     if (event.key === "Escape") {
+                      event.stopPropagation();
                       setQuery("");
                       setSearchOpen(false);
                       focusFileList();

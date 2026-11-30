@@ -37,15 +37,20 @@
 
 | 模块 | 职责 | 不做什么 |
 |---|---|---|
-| `fs` | 监听、原子写、路径安全、外部修改检测 | 不解析内容 |
+| `path` | 路径身份唯一底层：NFC 键/磁盘原形、符号链接拒绝、`mtime` | 不解析内容、不写文件 |
+| `write` | 文档写入闸门、原子替换、mode/ACL/xattr 元数据 | 不扫描、不建索引 |
+| `vault` | 扫描、文件清单、外部修改检测、监听 | 不解析内容、不清理临时文件 |
+| `index` | SQLite schema、增量更新、全量重建 | 不做语义决策、不清理临时文件 |
+| `session` | 打开/关闭 vault、写入协调、临时文件清理 | 不做 UI |
 | `parser` | Markdown → 块树（类型、位置、方言扩展） | 不读文件系统 |
 | `identity` | 地址计算、ID 冻结/拆分/合并、唯一性 | 不索引、不渲染 |
-| `index` | SQLite schema、增量更新、全量重建 | 不做语义决策 |
 | `resolver` | 链接 → 目标、反链、悬空判定 | 不执行查询 |
 | `query` | DSL 解析与执行 | 不关心布局 |
 | `search` | 全文索引与排序 | 不做语义/向量检索 |
 | `export` | Pandoc 管线与过滤器 | 不写真相层 |
 | `commands` | IPC 契约、事件广播 | 不含业务逻辑 |
+
+**文件系统职责**：`path` 是身份与路径安全的单一入口；`write` 只接受文档路径并负责元数据，不负责扫描；`vault` / `index` 只读文件系统，不调用写入层，也不清理临时文件。`.iris/` 临时文件的清理只在 `Session::open_vault_impl` 触发一次，且清理对象必须可丢弃。
 
 **为什么内核必须是核心**：
 
@@ -78,7 +83,8 @@ sequenceDiagram
   participant K as 内核
   participant F as vault
   W->>K: openVault(path)
-  K->>F: 扫描 *.md 与 iris.yaml
+  K->>F: 清理 .iris 可丢弃临时文件（一次）
+  K->>F: 扫描 *.md 与 iris.yaml（不跟随符号链接）
   K->>K: 解析 → 块/链接/属性 → 建索引
   K-->>W: 进度事件
   K-->>W: ready + 文档树

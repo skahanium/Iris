@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # GUI 性能/冷启动/内存（macOS）：测试钩子自动打开 vault/doc；release/debug 构建均可。
-# 用法：bash scripts/perf-gui.sh
+# 用法：bash scripts/perf-gui.sh [--strict]
+# --strict：按 spec §4.1 断言冷启动/内存/输入 P95，失败 exit 1；默认只记录观察值。
 set -eu
+
+STRICT=0
+if [ "${1:-}" = "--strict" ]; then STRICT=1; fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROFILE="${IRIS_PERF_PROFILE:-debug}"
-if [ "$PROFILE" = "release" ]; then
-  APP="$ROOT/target/release/iris-app"
-  BUILD_ARGS="--no-bundle"
-else
-  APP="$ROOT/target/debug/iris-app"
-  BUILD_ARGS="--debug --no-bundle"
+if [ "$PROFILE" != "debug" ]; then
+  echo "perf-gui 依赖 debug 测试钩子，仅支持 debug；release 端到端用 scripts/perf-release-blackbox.sh（当前 PARTIAL）" >&2
+  exit 2
 fi
+APP="$ROOT/target/debug/iris-app"
+BUILD_ARGS="--debug --no-bundle"
 WORK="$(mktemp -d)"
 COLD="$WORK/cold-vault"
 PERF="$WORK/perf-vault"
@@ -26,13 +29,7 @@ PY
 node "$ROOT/scripts/gen-vault.mjs" "$COLD" >/dev/null
 
 echo "构建应用（${PROFILE}）…"
-if [ "$PROFILE" = "release" ]; then
-  # Tauri CLI 的 release feature 集在本机曾触发 proc-macro 解析问题；
-  # 直接用 cargo release + custom-protocol 构建，frontendDist 由 build.rs 嵌入。
-  (cd "$ROOT" && pnpm build >/dev/null && cargo build --release -p iris-app --features tauri/custom-protocol >/dev/null)
-else
-  (cd "$ROOT" && pnpm tauri build $BUILD_ARGS >/dev/null)
-fi
+(cd "$ROOT" && pnpm tauri build $BUILD_ARGS >/dev/null)
 
 kill_app() { kill -9 "$1" 2>/dev/null || true; wait "$1" 2>/dev/null || true; }
 wait_marker() { # file, step, count, timeout-tenths
@@ -134,15 +131,31 @@ PY
 )"
 echo "$P95_LINE"
 
-OUT="$ROOT/docs/m1a/evidence/v0.2.3"
+P95="${P95_LINE#keystroke_p95_ms=}"
+P95="${P95%% *}"
+OUT="$ROOT/docs/m1a/evidence/v0.2.5"
 mkdir -p "$OUT"
+if [ "$STRICT" = 1 ]; then
+  python3 - "$COLD_MS" "$MEM_KB" "$P95" <<'PY'
+import sys
+cold, mem, p95 = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
+assert cold < 1000, f"冷启动超出预算：{cold}ms"
+assert mem < 600 * 1024, f"常驻内存超出预算：{mem}KB"
+assert p95 < 50, f"输入 P95 超出预算：{p95}ms"
+print(f"strict ok：cold={cold}ms mem={mem}KB p95={p95}ms")
+PY
+  OK_LINE="ok=strict"
+else
+  OK_LINE="ok=observed"
+fi
+
 cat >"$OUT/m1a-perf-gui.txt" <<EOF
-GUI 性能（debug，测试钩子；v0.2.3）
+GUI 性能（${PROFILE}，测试钩子；v0.2.5）
 profile=$PROFILE
 cold_start_input_ms=$COLD_MS
 memory_rss_kb=$MEM_KB
 $P95_LINE
 date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-说明：debug 只是观察值；release 端到端见 m1a-release-cold.txt（PARTIAL 时不以 debug 冒充）。
-ok=true
+说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 端到端见 m1a-release-cold.txt（PARTIAL 时不以 debug 冒充）。
+$OK_LINE
 EOF

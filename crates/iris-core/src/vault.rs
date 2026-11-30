@@ -5,14 +5,15 @@
 //! 文本内容另做归一：去 BOM、CRLF→LF（混合行尾归一为 LF）。
 
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use walkdir::WalkDir;
 
 use crate::error::CoreError;
-use crate::path::{is_md, normalize_nfc, rel_path_string, resolve_read_target, validate_rel_path};
+use crate::path::{
+    is_md, mtime_ms, normalize_nfc, rel_path_string, resolve_read_target, validate_rel_path,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct DocMeta {
@@ -120,22 +121,11 @@ pub fn validate_root(root: &str) -> Result<(), CoreError> {
 pub fn open_vault(root: &str) -> Result<VaultInfo, CoreError> {
     validate_root(root)?;
     let root_path = Path::new(root);
-    let info = scan_vault(root_path)?;
-    // 崩溃恢复：清理 .iris/tmp/ 中过期临时文件（不触碰任何 .md）
-    crate::write::cleanup_temp_files(root);
-    Ok(info)
+    scan_vault(root_path)
 }
 
 fn is_skipped_dir_name(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules"
-}
-
-pub(crate) fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 /// 扫描 vault：只收小写 `.md`，跳过 dot 目录与 node_modules，不跟随符号链接。

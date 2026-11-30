@@ -12,10 +12,9 @@ use ts_rs::TS;
 
 use crate::error::CoreError;
 use crate::parser::{BlockKind, is_valid_block_id, parse_doc};
-use crate::path::normalize_nfc;
+use crate::path::{mtime_ms, normalize_nfc, reject_symlink};
 use crate::resolver::{LinkKind, LinkStatus, block_snapshot, resolve_target};
-use crate::vault::{DocMeta, mtime_ms};
-use crate::write::cleanup_temp_files;
+use crate::vault::DocMeta;
 
 pub const SCHEMA_VERSION: &str = "3";
 
@@ -145,13 +144,23 @@ fn document_candidate_ids(conn: &Connection, doc_id: i64) -> Result<Vec<String>,
 }
 
 fn doc_path_by_nfc(conn: &Connection, nfc: &str) -> Result<Option<String>, CoreError> {
-    conn.query_row(
-        "SELECT path FROM documents WHERE path_nfc = ?1 LIMIT 1",
-        params![nfc],
-        |r| r.get(0),
-    )
-    .optional()
-    .map_err(|e| CoreError::Internal(e.to_string()))
+    let row: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT path, (SELECT COUNT(*) FROM documents WHERE path_nfc = ?1)
+             FROM documents WHERE path_nfc = ?1 LIMIT 1",
+            params![nfc],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+        )
+        .optional()
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    match row {
+        Some((path, 1)) => Ok(Some(path)),
+        Some(_) => {
+            tracing::warn!(key = %nfc, "NFC 键命中多个文档，链接按悬空处理");
+            Ok(None)
+        }
+        None => Ok(None),
+    }
 }
 
 fn link_status_for(
@@ -159,11 +168,14 @@ fn link_status_for(
     target_doc_nfc: &str,
     target_block: Option<&str>,
 ) -> Result<LinkStatus, CoreError> {
+    let Some(target_doc) = doc_path_by_nfc(conn, target_doc_nfc)? else {
+        return Ok(LinkStatus::Dangling);
+    };
     let exists: i64 = match target_block {
         None => conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM documents WHERE path_nfc = ?1)",
-                params![target_doc_nfc],
+                "SELECT EXISTS(SELECT 1 FROM documents WHERE path = ?1)",
+                params![target_doc],
                 |r| r.get(0),
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?,
@@ -171,9 +183,9 @@ fn link_status_for(
             .query_row(
                 "SELECT EXISTS(
                    SELECT 1 FROM blocks b JOIN documents d ON d.id = b.doc_id
-                   WHERE d.path_nfc = ?1 AND b.block_id = ?2
+                   WHERE d.path = ?1 AND b.block_id = ?2
                  )",
-                params![target_doc_nfc, id],
+                params![target_doc, id],
                 |r| r.get(0),
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?,
@@ -349,7 +361,7 @@ impl Indexer {
     /// 建 `.iris/`、开库、校验 schema、清理过期临时文件。损坏则删库重建。
     pub fn open(root: &Path) -> Result<Self, CoreError> {
         let iris_dir = root.join(".iris");
-        if crate::write::reject_symlink(&iris_dir).is_err() {
+        if reject_symlink(&iris_dir).is_err() {
             return Err(CoreError::IndexUnavailable(
                 ".iris 是符号链接，拒绝写入索引".into(),
             ));
@@ -357,12 +369,11 @@ impl Indexer {
         std::fs::create_dir_all(&iris_dir).map_err(|e| {
             CoreError::IndexUnavailable(format!("无法创建 .iris（只读 vault？）：{e}"))
         })?;
-        cleanup_temp_files(&root.to_string_lossy());
         let db_path = iris_dir.join("index.sqlite3");
         for suffix in ["", "-wal", "-shm"] {
             let mut p = db_path.as_os_str().to_owned();
             p.push(suffix);
-            if crate::write::reject_symlink(std::path::Path::new(&p)).is_err() {
+            if reject_symlink(std::path::Path::new(&p)).is_err() {
                 return Err(CoreError::IndexUnavailable(
                     "索引数据库文件是符号链接，拒绝使用".into(),
                 ));
@@ -1029,6 +1040,30 @@ impl Indexer {
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         Ok(exists != 0)
+    }
+
+    /// 只有 raw 或 NFC 键唯一命中时才返回 raw path；重复 NFC 视为歧义。
+    pub fn doc_path_unique(&self, rel_path: &str) -> Result<Option<String>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT path FROM documents
+                 WHERE path = ?1 OR path_nfc = ?2
+                 ORDER BY path LIMIT 2",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![rel_path, normalize_nfc(rel_path)], |r| {
+                r.get::<_, String>(0)
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        Ok(if rows.len() == 1 {
+            rows.into_iter().next()
+        } else {
+            None
+        })
     }
 
     /// `[[` 补全候选：文档标题/路径与 effective 块文本子串匹配。
@@ -2035,6 +2070,27 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_nfc_key_is_ambiguous_not_first_row() {
+        let v = TempVault::new();
+        let idx = Indexer::open(&v.root).unwrap();
+        for (path, nfc) in [("e\u{301}.md", "é.md"), ("é.md", "é.md")] {
+            idx.conn
+                .execute(
+                    "INSERT INTO documents
+                     (path, path_nfc, title, size, mtime_ms, hash, indexed_at_ms, parse_status, parse_error)
+                     VALUES (?1, ?2, ?3, 1, 0, 'h', 0, 'ok', NULL)",
+                    params![path, nfc, path],
+                )
+                .unwrap();
+        }
+        assert!(
+            doc_path_by_nfc(&idx.conn, "é.md").unwrap().is_none(),
+            "重复 NFC 键不得静默选择第一行"
+        );
+        assert!(idx.doc_path_unique("e\u{301}.md").unwrap().is_none());
+    }
+
+    #[test]
     fn block_get_by_address_and_id_agree() {
         let v = TempVault::new();
         v.write("a.md", "# A\n\n段落 ^abc12\n\n```\nx\n```\n\n^c0de5\n");
@@ -2213,12 +2269,14 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "20k/500MB 规模测试运行数分钟；在夜间/发布门显式运行"]
     fn scale_20k_docs_500mb_budget() {
         // spec §4.1 规模硬门槛：vault 2 万篇 / 500MB。手动档：
         // cargo test -p iris-core --lib scale_20k -- --ignored --nocapture
         let v = TempVault::new();
-        let per_doc = "中文段落 with emoji 😀 and **bold**，用于填充体积。\n\n".repeat(110); // ≈25KB/篇 → 全库 ≈500MB
+        let paragraph = "中文段落 with emoji 😀 and **bold**，用于填充体积。\n\n";
+        let repeats = (25 * 1024_usize).div_ceil(paragraph.len());
+        let per_doc = paragraph.repeat(repeats); // ≈25KB/篇 → 全库 ≈500MB
         let t = std::time::Instant::now();
         for d in 0..100 {
             let dir = v.root.join(format!("d{:03}", d));
@@ -2255,13 +2313,20 @@ mod tests {
         assert!(outline_avg < std::time::Duration::from_millis(50));
         assert!(links_avg < std::time::Duration::from_millis(50));
 
-        // 索引体积 < 文本 ×3。
+        // 索引体积 < 文本 ×3。文本体积不含 `.iris` 派生数据。
         let mut text_bytes: u64 = 0;
         for e in walkdir::WalkDir::new(&v.root).into_iter().flatten() {
+            if e.path().starts_with(v.root.join(".iris")) {
+                continue;
+            }
             if e.file_type().is_file() {
                 text_bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
             }
         }
+        assert!(
+            text_bytes > 450 * 1024 * 1024 && text_bytes < 550 * 1024 * 1024,
+            "20k 测试应生成约 500MB 文本，实际 {text_bytes}B"
+        );
         let mut index_bytes: u64 = 0;
         for e in walkdir::WalkDir::new(v.root.join(".iris"))
             .into_iter()
@@ -2274,6 +2339,10 @@ mod tests {
         eprintln!(
             "index_size_20k: text={text_bytes}B index={index_bytes}B ratio={:.2}",
             index_bytes as f64 / text_bytes.max(1) as f64
+        );
+        assert!(
+            index_bytes < text_bytes.saturating_mul(3),
+            "索引体积超出文本 ×3：text={text_bytes}B index={index_bytes}B"
         );
     }
 

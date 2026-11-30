@@ -27,6 +27,9 @@ jobs:
       - name: 全量测试
         run: cargo test --workspace --locked
 
+      - name: 20k/500MB 规模门
+        run: cargo test -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture
+
       - name: 崩溃注入 50 轮
         run: bash scripts/crash-write.sh
 
@@ -63,5 +66,5 @@ jobs:
       - name: S3 接受脚本
         run: bash scripts/accept-s3.sh
 
-      - name: GUI 性能 / 冷启动 / 内存
-        run: bash scripts/perf-gui.sh
+      - name: GUI 性能 / 冷启动 / 内存（strict）
+        run: bash scripts/perf-gui.sh --strict
