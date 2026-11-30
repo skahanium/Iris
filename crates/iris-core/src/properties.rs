@@ -246,11 +246,12 @@ fn parse_entry(
     rest: &str,
     cont: &[(usize, &str)],
 ) -> Result<PropertyEntry, String> {
-    let key_line_end = key_start + key.len() + 1 + rest.len();
     let value_region_start = key_start + after_colon;
     let (commentless, _comment) = split_trailing_comment(rest);
     let inline = commentless.trim_end();
     let inline_t = inline.trim();
+    // 行内值末（不含行尾注释与尾白）；续行场景由 entry_end_with_cont 接管
+    let inline_end = value_region_start + inline.len();
 
     let has_cont = cont.iter().any(|(_, l)| {
         let t = l.trim_end_matches('\n').trim_end_matches('\r');
@@ -268,8 +269,8 @@ fn parse_entry(
         }
     };
 
-    // 值区末（含续行原文）：unsupported/多行场景用
-    let raw_end = entry_end_with_cont(key_line_end, cont);
+    // 值区末（含续行原文）：unsupported/多行场景用；行尾注释不进 span
+    let raw_end = entry_end_with_cont(inline_end, cont);
 
     // 块标量 / 锚点 / 别名 / 自定义 tag / flow 映射：unsupported
     if inline_t
@@ -1302,6 +1303,23 @@ mod tests {
         }
         assert_eq!(f.entries[0].value_text, "&t x");
         assert_eq!(f.entries[2].value_text, "|\n  a\n  b");
+    }
+
+    /// 行尾注释不得进 value_text/span（与 supported 路径同口径）。
+    #[test]
+    fn unsupported_entry_excludes_trailing_comment() {
+        let src = "---\ntitle: &t x   # 保留我\nk: v\n---\n";
+        let f = fm(src);
+        assert!(f.error.is_none(), "{:?}", f.error);
+        assert_eq!(f.entries[0].value_text, "&t x");
+        assert_eq!(
+            &src[f.entries[0].entry_span.0..f.entries[0].entry_span.1],
+            "title: &t x"
+        );
+        assert_eq!(
+            &src[f.entries[0].value_span.0..f.entries[0].value_span.1],
+            " &t x"
+        );
     }
 
     #[test]
