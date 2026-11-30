@@ -1,0 +1,6 @@
+E1 应用级崩溃（debug 构建，真实文件 + kill -9）
+rounds=5
+markers=96
+audit_records=14
+每轮：文件只允许完整旧内容或完整新内容；UTF-8 可解码；审计含 begin/commit 且 hash 属于 seed/new；vault 内无审计文件；索引校验通过。
+ok=true

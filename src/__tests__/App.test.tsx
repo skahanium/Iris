@@ -206,6 +206,10 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: h.listen,
 }));
 
+vi.mock("../shell/appMenu", () => ({
+  installAppMenu: vi.fn(async () => undefined),
+}));
+
 vi.mock("../ipc/commands", () => ({
   listCommands: h.listCommands,
   executeCommand: h.executeCommand,
@@ -423,7 +427,7 @@ beforeEach(() => {
 async function mountWithDoc() {
   render(<App />);
   await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
-  fireEvent.click(screen.getByText("打开…"));
+  fireEvent.keyDown(window, { key: "o", metaKey: true });
   await screen.findByTitle("a.md");
   fireEvent.click(screen.getByTitle("a.md"));
   await waitFor(() => expect(h.instances).toHaveLength(1));
@@ -463,7 +467,7 @@ describe("App 导航守卫与关窗", () => {
     h.open.mockResolvedValue("/vault2");
     h.confirm.mockResolvedValue(false);
 
-    fireEvent.click(screen.getByText("打开…"));
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
 
     await waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1));
     expect(
@@ -717,7 +721,7 @@ describe("App 导航守卫与关窗", () => {
     );
     const save = vi.spyOn(coordinator, "requestSave");
 
-    fireEvent.click(screen.getByText("打开…"));
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(coordinator.getLatestText()).toBe("参考 术语hello");
   });
@@ -1108,6 +1112,65 @@ describe("App 导航守卫与关窗", () => {
     const brackets = document.querySelectorAll(".cm-link-ref-bracket");
     expect(brackets.length).toBe(2);
     expect(brackets[0].textContent).toBe("［引：");
+  });
+
+  it("打开第二篇文档新增标签，可切换并关闭", async () => {
+    h.fileList.mockResolvedValue({
+      entries: [
+        { rel_path: "a.md", kind: "md", size: 5 },
+        { rel_path: "b.md", kind: "md", size: 5 },
+      ],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "b.md"
+        ? { rel_path: "b.md", text: "beta", hash: "hb", mtime_ms: 0, original_line_ending: "lf" }
+        : docContent,
+    );
+    await mountWithDoc();
+    fireEvent.click(screen.getByTitle("b.md"));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "b.md" }).getAttribute("aria-selected")).toBe("true"),
+    );
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("tab", { name: "a.md" }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "a.md" }).getAttribute("aria-selected")).toBe("true"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "关闭 b.md" }));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "b.md" })).toBeNull());
+    expect(screen.getByRole("tab", { name: "a.md" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("底部设置齿轮触发 M2 占位提示", async () => {
+    await mountWithDoc();
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    expect(screen.getByText("设置面板将在 M2 提供")).toBeTruthy();
+  });
+
+  it("关闭脏标签在保存失败时阻止关闭", async () => {
+    const coordinator = await mountWithDoc();
+    coordinator.dirty = true;
+    coordinator.requestSave = vi.fn(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "关闭 a.md" }));
+    await waitFor(() =>
+      expect(screen.getByText("有未保存的更改，请先处理冲突或重试保存")).toBeTruthy(),
+    );
+    expect(screen.getByRole("tab", { name: "a.md" })).toBeTruthy();
+  });
+
+  it("关闭最后一个标签回到未选择文档", async () => {
+    await mountWithDoc();
+    fireEvent.click(screen.getByRole("button", { name: "关闭 a.md" }));
+    await waitFor(() => expect(screen.getByText("未选择文档")).toBeTruthy());
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+  });
+
+  it("顶部 + 通过 doc.create 新建实际文档并打开标签", async () => {
+    await mountWithDoc();
+    fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "new.md" })).toBeTruthy());
   });
 
   it("文件浏览器列出 md 与附件；附件只显示路径不打开", async () => {

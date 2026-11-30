@@ -6,7 +6,7 @@ set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="$ROOT/target/debug/examples/write_loop"
-OUT="$ROOT/docs/m1a/evidence/v0.2.1"
+OUT="$ROOT/docs/m1a/evidence/v0.2.2"
 mkdir -p "$OUT"
 REQUIRE=0
 [ "${1:-}" = "--require-disk-full" ] && REQUIRE=1

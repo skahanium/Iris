@@ -33,7 +33,6 @@ export interface BacklinksPanelProps {
   /** 光标 UTF-16 偏移；大纲据此高亮当前标题。 */
   currentOffset: number | null;
   onTab: (tab: PanelTab) => void;
-  onClose: () => void;
   onGoTo: (item: LinkRecord) => void;
   onGoToOutline: (item: OutlineItem) => void;
 }
@@ -49,7 +48,6 @@ export function BacklinksPanel({
   outlineState,
   currentOffset,
   onTab,
-  onClose,
   onGoTo,
   onGoToOutline,
 }: BacklinksPanelProps) {
@@ -64,7 +62,7 @@ export function BacklinksPanel({
   const currentIndex = currentOutlineIndex(outlineItems, currentOffset);
 
   return (
-    <aside className={styles.panel} aria-label="反链面板">
+    <aside id="right-panel" className={styles.panel} aria-label="反链面板">
       <div className={styles.tabs} role="tablist" aria-label="右侧面板">
         <button
           type="button"
@@ -83,15 +81,6 @@ export function BacklinksPanel({
           onClick={() => onTab("backlinks")}
         >
           反链
-        </button>
-        <button
-          type="button"
-          className={styles.collapse}
-          onClick={onClose}
-          aria-label="收起面板"
-          title="收起面板"
-        >
-          »
         </button>
       </div>
 

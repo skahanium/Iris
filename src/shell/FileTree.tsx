@@ -338,12 +338,11 @@ export function FileTree({
 
         {/* 下格：当前文件夹文件清单 */}
         <div className={styles.filePane}>
-          <div className={styles.fileToolbar}>
-            <span className={styles.folderName}>
-              {currentFolder === "" ? rootName : currentFolder}
-            </span>
-          </div>
-          <div className={styles.fileList} role="listbox" aria-label="文件清单">
+          <div
+            className={styles.fileList}
+            role="listbox"
+            aria-label={`文件清单：${currentFolder || rootName}`}
+          >
             {files.length === 0 ? (
               <p className={styles.empty}>这个文件夹里还没有文件。</p>
             ) : (
