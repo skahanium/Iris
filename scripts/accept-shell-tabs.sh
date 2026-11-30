@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# v0.2.2 主壳 / 文档标签 E1（macOS）：真实应用 + 真实 vault + 键盘/菜单/点击。
+# v0.2.4 主壳 / 文档标签 E1（macOS）：真实应用 + 真实 vault + 键盘/菜单/点击。
 #
 # 覆盖：
 #  1. 打开两篇文档 → 顶部 tab；QuickOpen 切换 tab；
@@ -14,7 +14,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
-OUT="$ROOT/docs/m1a/evidence/v0.2.3"
+OUT="$ROOT/docs/m1a/evidence/v0.2.4"
 VAULT="$WORK/vault"
 EV="$WORK/ev"
 mkdir -p "$VAULT" "$EV" "$OUT"
@@ -97,7 +97,23 @@ wait_marker "$EV/markers.jsonl" '"step":"editor_ready"' 200 || { echo "editor_re
 wait_marker "$EV/markers.jsonl" '"step":"tab_opened"' 80 || { echo "初始 tab 未登记" >&2; exit 1; }
 frontmost
 fix_window
+wait_marker "$EV/markers.jsonl" '"step":"chrome_geometry"' 100 || { echo "chrome_geometry 超时" >&2; exit 1; }
 screencapture -x -R80,80,1240,810 "$EV/tabs-default.png"
+screencapture -x -R100,80,360,48 "$EV/chrome-zoom.png"
+python3 - "$EV/markers.jsonl" <<'PY'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+geos = [r["data"] for r in rows if r.get("step") == "chrome_geometry" and r.get("data", {}).get("tab")]
+assert geos, "没有带 tab 的 chrome_geometry"
+g = geos[-1]
+assert abs(g["bar"]["h"] - 38) < 0.5, g
+assert abs(g["tab"]["w"] - 168) < 0.5, g
+assert abs(g["tab"]["h"] - 30) < 0.5, g
+assert abs(g["sidebarToggle"]["w"] - 24) < 0.5, g
+assert abs(g["newNote"]["w"] - 24) < 0.5, g
+assert abs(g["panelButton"]["h"] - 24) < 0.5, g
+assert abs((g["tab"]["y"] + g["tab"]["h"] / 2) - g["bar"]["h"] / 2) < 1.5, g
+PY
 
 # 1) 打开 b → 两个标签。
 quick_open "b"
@@ -136,6 +152,13 @@ screencapture -x -R80,80,1240,810 "$EV/tabs-sidebar.png"
 osa -e 'tell application "System Events" to keystroke "b" using {command down, shift down}'
 wait_marker "$EV/markers.jsonl" '"step":"panel_toggled"' 60 || { echo "面板未打开" >&2; exit 1; }
 screencapture -x -R80,80,1240,810 "$EV/tabs-panel.png"
+# 5b) 窄屏：右栏必须自动收起，不能“状态打开、视觉隐藏”。
+osa -e "tell application \"System Events\" to tell (first process whose unix id is ${APP_PID}) to set size of window 1 to {880, 800}"
+sleep 0.5
+wait_marker "$EV/markers.jsonl" '"reason":"narrow"' 80 || { echo "窄屏右栏未自动收起" >&2; exit 1; }
+screencapture -x -R80,80,940,810 "$EV/tabs-narrow-panel.png"
+osa -e "tell application \"System Events\" to tell (first process whose unix id is ${APP_PID}) to set size of window 1 to {1200, 800}"
+sleep 0.4
 osa -e 'tell application "System Events" to keystroke "b" using {command down, shift down}'
 sleep 0.4
 
@@ -156,17 +179,18 @@ sleep 0.5
 screencapture -x -R80,80,940,810 "$EV/tabs-narrow.png"
 
 cp "$EV/markers.jsonl" "$OUT/m1a-shell-tabs.jsonl"
-for f in tabs-default.png tabs-two.png tabs-closed.png tabs-new.png tabs-sidebar.png tabs-sidebar-collapsed.png tabs-panel.png tabs-empty.png tabs-narrow.png; do
+for f in chrome-zoom.png tabs-default.png tabs-two.png tabs-closed.png tabs-new.png tabs-sidebar.png tabs-sidebar-collapsed.png tabs-panel.png tabs-narrow-panel.png tabs-empty.png tabs-narrow.png; do
   cp "$EV/$f" "$OUT/m1a-$f"
 done
 cat >"$OUT/m1a-shell-tabs.txt" <<'EOF'
-v0.2.2 主壳 / 文档标签 E1
+v0.2.4 主壳 / 文档标签 E1
 - 打开 a、b 两篇文档：顶部 tablist 两个标签，QuickOpen 可切换；
 - File > 关闭标签页关闭活动 b，活动回到 a；
 - ⌘N 创建实际未命名.md 并打开新 tab；
 - 顶部栏侧栏开关收起/展开；⌘⇧B 面板开关；
 - 关闭最后 tab 回“未选择文档”空态；
-- 880×800 截图；
+- 顶栏 38px、tab 168×30、按钮 24px 几何断言；红绿灯特写；
+- 880×800 右栏自动收起，再恢复 1200×800；
 - 底部状态栏最左齿轮可见（设置面板本体仍归 M2）。
 ok=true
 EOF

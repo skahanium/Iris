@@ -50,6 +50,17 @@ describe("bindShortcuts", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it("模态打开时全局快捷键让位", () => {
+    const handler = vi.fn();
+    const modal = document.createElement("div");
+    modal.setAttribute("data-modal", "");
+    document.body.append(modal);
+    unbind = bindShortcuts([{ key: "k", meta: true, handler }]);
+    fire({ key: "k", metaKey: true });
+    expect(handler).not.toHaveBeenCalled();
+    modal.remove();
+  });
+
   it("解绑后不再触发", () => {
     const handler = vi.fn();
     const stop = bindShortcuts([{ key: "k", meta: true, handler }]);

@@ -741,12 +741,20 @@ class BlockIdBadge extends WidgetType {
     span.textContent = `^${this.id}`;
     span.title = `块身份 ^${this.id} · 点击复制同文档块链接`;
     span.setAttribute("role", "button");
+    span.setAttribute("tabindex", "0");
     span.setAttribute("aria-label", `复制同文档块链接 ^${this.id}`);
+    const copy = () => this.onCopyLink?.(this.id);
     span.addEventListener("mousedown", (event) => {
       // 只复制，不移动光标。
       event.preventDefault();
       event.stopPropagation();
-      this.onCopyLink?.(this.id);
+      copy();
+    });
+    span.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      copy();
     });
     return span;
   }

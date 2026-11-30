@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CommandDescriptor } from "../ipc/bindings/CommandDescriptor";
 import { isSubsequence } from "./fuzzy";
 import { isImeComposing } from "./ime";
+import { Modal } from "./Modal";
 import styles from "./CommandPalette.module.css";
 
 export interface CommandPaletteProps {
@@ -35,10 +36,6 @@ export function CommandPalette({
   useEffect(() => {
     setSelectedIndex(0);
   }, [query, commands]);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (
@@ -74,54 +71,56 @@ export function CommandPalette({
   };
 
   return (
-    <div
-      className={styles.backdrop}
-      data-testid="palette-backdrop"
-      onMouseDown={onClose}
+    <Modal
+      open
+      onClose={onClose}
+      variant="palette"
+      labelledBy="command-palette-title"
+      dismissOnEsc={false}
+      initialFocusRef={inputRef}
+      testId="palette-backdrop"
     >
-      <div
-        className={styles.panel}
-        role="dialog"
-        aria-label="命令面板"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <input
-          ref={inputRef}
-          className={styles.input}
-          value={query}
-          placeholder="输入命令…"
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-            compositionEndedAt.current = performance.now();
-          }}
-          aria-label="命令过滤"
-        />
-        <ul className={styles.list} role="listbox">
-          {filtered.map((command, i) => (
-            <li
-              key={command.id}
-              role="option"
-              aria-selected={i === selectedIndex}
-              data-command-id={command.id}
-              data-selected={i === selectedIndex}
-              className={i === selectedIndex ? styles.selected : styles.item}
-              onMouseEnter={() => setSelectedIndex(i)}
-              onClick={() => onExecute(command.id)}
-            >
-              <span className={styles.title}>{command.title}</span>
-              <span className={styles.id}>{command.id}</span>
-            </li>
-          ))}
-          {filtered.length === 0 && (
-            <li className={styles.empty}>没有匹配的命令</li>
-          )}
-        </ul>
-      </div>
-    </div>
+      <h2 id="command-palette-title" className={styles.srTitle}>
+        命令面板
+      </h2>
+      <input
+        ref={inputRef}
+        className={styles.input}
+        value={query}
+        placeholder="输入命令…"
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={handleKeyDown}
+        onCompositionStart={() => {
+          composingRef.current = true;
+        }}
+        onCompositionEnd={() => {
+          composingRef.current = false;
+          compositionEndedAt.current = performance.now();
+        }}
+        aria-label="命令过滤"
+      />
+      <ul className={styles.list} role="listbox" aria-label="命令列表">
+        {filtered.map((command, i) => (
+          <li
+            key={command.id}
+            role="option"
+            aria-selected={i === selectedIndex}
+            data-command-id={command.id}
+            data-selected={i === selectedIndex}
+            className={i === selectedIndex ? styles.selected : styles.item}
+            onMouseEnter={() => setSelectedIndex(i)}
+            onClick={() => onExecute(command.id)}
+          >
+            <span className={styles.title}>{command.title}</span>
+            {command.description && (
+              <span className={styles.description}>{command.description}</span>
+            )}
+          </li>
+        ))}
+        {filtered.length === 0 && (
+          <li className={styles.empty}>没有匹配的命令。</li>
+        )}
+      </ul>
+    </Modal>
   );
 }

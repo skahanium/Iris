@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# v0.2.3 文件树结构/能力 E1（macOS）：真实应用 + 全库 file_list + 工具条。
+# v0.2.4 文件树结构/能力 E1（macOS）：真实应用 + 全库 file_list + 工具条。
 #
 # 覆盖：
 #  1. 窗口顶栏与红绿灯同层、侧栏无 vault header、双工具条；
@@ -14,7 +14,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
-OUT="$ROOT/docs/m1a/evidence/v0.2.3"
+OUT="$ROOT/docs/m1a/evidence/v0.2.4"
 VAULT="$WORK/vault"
 EV="$WORK/ev"
 mkdir -p "$VAULT/docs/deep" "$VAULT/empty" "$EV" "$OUT"
@@ -117,9 +117,23 @@ IRIS_EVIDENCE_DIR="$EV" IRIS_AUDIT_DIR="$WORK/audit" \
 APP_PID=$!
 wait_marker "$EV/markers.jsonl" '"step":"editor_ready"' 200 || { echo "editor_ready 超时" >&2; exit 1; }
 wait_marker "$EV/markers.jsonl" '"step":"files_refreshed"' 100 || { echo "files_refreshed 超时" >&2; exit 1; }
+wait_marker "$EV/markers.jsonl" '"step":"file_tree_geometry"' 100 || { echo "file_tree_geometry 超时" >&2; exit 1; }
 frontmost
 fix_window
 screencapture -x -R80,80,1240,810 "$EV/shell.png"
+python3 - "$EV/markers.jsonl" <<'PY'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+geos = [r["data"] for r in rows if r.get("step") == "file_tree_geometry" and r.get("data", {}).get("fileRow")]
+assert geos, "没有带文件行的 file_tree_geometry"
+g = geos[-1]
+assert abs(g["folderToolbar"]["h"] - 32) < 0.5, g
+assert abs(g["fileToolbar"]["h"] - 32) < 0.5, g
+assert abs(g["folderRow"]["h"] - 28) < 0.5, g
+assert abs(g["fileRow"]["h"] - 28) < 0.5, g
+assert abs(g["title"]["h"] - 28) < 0.5, g
+assert abs(g["divider"]["h"] - 7) < 0.5, g
+PY
 screencapture -x -R80,80,1240,90 "$EV/chrome.png"
 
 # 窗口拖拽：顶栏空白区（非 tab/按钮）拖动后窗口位置必须变化。
@@ -134,6 +148,7 @@ sleep 0.5
 # 1) 新建空文件夹：顶部文件夹工具条 folder-plus（post 坐标已按 1200×800 校准）。
 click_action folderNew
 sleep 0.5
+screencapture -x -R80,80,1240,810 "$EV/new-folder-dialog.png"
 printf '资料' | pbcopy
 osa -e 'tell application "System Events" to keystroke "v" using command down'
 sleep 0.3
@@ -168,9 +183,15 @@ osa -e 'tell application "System Events" to key code 53'
 click_action closePane
 wait_marker "$EV/markers.jsonl" '"step":"file_pane_toggled"' 50 || { echo "关闭文件面板未触发" >&2; exit 1; }
 screencapture -x -R80,80,1240,810 "$EV/file-pane-closed.png"
+wait_marker "$EV/markers.jsonl" '"openFilePane":{"h":24' 60 || { echo "显示文件清单入口缺失" >&2; exit 1; }
+click_action openFilePane
+wait_marker "$EV/markers.jsonl" '"step":"file_pane_toggled"' 50 || { echo "显示文件清单未触发" >&2; exit 1; }
+screencapture -x -R80,80,1240,810 "$EV/file-pane-reopened.png"
+click_action closePane
+wait_marker "$EV/markers.jsonl" '"step":"file_pane_toggled"' 50 || { echo "再次关闭文件面板未触发" >&2; exit 1; }
 click_root
 grep -F '"step":"file_pane_toggled"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"open":true' ||
-  { echo "文件面板未重开" >&2; exit 1; }
+  { echo "点文件夹未重开文件面板" >&2; exit 1; }
 
 # 5) 文件工具条新建笔记。
 click_action newNote
@@ -178,16 +199,18 @@ wait_marker "$EV/markers.jsonl" '"step":"doc_created"' 100 || { echo "新建笔�
 screencapture -x -R80,80,1240,810 "$EV/new-note.png"
 
 cp "$EV/markers.jsonl" "$OUT/m1a-shell-tree.jsonl"
-for f in shell.png chrome.png dragged.png folder-created.png search.png file-pane-closed.png new-note.png; do
+for f in shell.png chrome.png dragged.png new-folder-dialog.png folder-created.png search.png file-pane-closed.png file-pane-reopened.png new-note.png; do
   cp "$EV/$f" "$OUT/m1a-tree-$f"
 done
 cat >"$OUT/m1a-shell-tree.txt" <<'EOF'
-v0.2.3 文件树结构/能力 E1
+v0.2.4 文件树结构/能力 E1
 - 窗口顶栏与红绿灯同层（chrome.png）；顶栏空白拖动可移动窗口（dragged.png）；侧栏无 vault header；文件夹/文件双工具条；
-- folder.create：新建空文件夹“资料”，磁盘可验证，树中可见；
+- folder.create：新建空文件夹“资料”，磁盘可验证，树中可见；新建文件夹对话框截图；
 - 全部折叠/展开、eye 子文件夹文件、搜索均触发对应 marker；
 - 关闭文件面板后点文件夹重开；
 - 文件工具条新建笔记触发 doc_created；
+- 工具条 32px、文件夹/文件行 28px、文件夹标题 28px 几何断言；
+- 关闭文件面板后“显示文件清单”按钮可重开；点文件夹仍可重开；
 - 分隔条为单线（视觉截图），文件行 1px 分隔。
 ok=true
 EOF

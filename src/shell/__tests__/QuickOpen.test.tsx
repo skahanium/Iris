@@ -64,7 +64,7 @@ describe("QuickOpen", () => {
   it("空结果 Enter 不选择；点击背景关闭", () => {
     const { input, onPick, onClose } = setup();
     fireEvent.change(input, { target: { value: "zzz" } });
-    expect(screen.getByText("没有匹配的文档")).toBeTruthy();
+    expect(screen.getByText("没有匹配的文档。")).toBeTruthy();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onPick).not.toHaveBeenCalled();
     fireEvent.mouseDown(screen.getByTestId("quickopen-backdrop"));

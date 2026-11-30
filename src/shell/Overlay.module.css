@@ -1,0 +1,62 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  background: var(--overlay);
+  z-index: var(--z-overlay);
+  animation: fade var(--dur-base) var(--ease);
+}
+
+.dialogBackdrop {
+  align-items: center;
+  padding: var(--sp-4);
+}
+
+.paletteBackdrop {
+  align-items: flex-start;
+  padding: 18vh var(--sp-4) var(--sp-4);
+}
+
+.panel {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(50vh, 560px);
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  animation: rise var(--dur-base) var(--ease);
+}
+
+.dialogPanel {
+  width: min(420px, calc(100vw - 32px));
+  padding: var(--sp-4);
+  max-height: none;
+}
+
+.palettePanel {
+  width: min(560px, calc(100vw - 32px));
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

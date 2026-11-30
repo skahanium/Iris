@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { IndexStatus } from "../ipc/bindings/IndexStatus";
+import { GearIcon } from "./icons";
 import styles from "./StatusBar.module.css";
 
 export interface ParseErrorItem {
@@ -19,7 +20,7 @@ export interface StatusBarProps {
   onOpenSettings: () => void;
 }
 
-/** 状态栏（S3）：vault、文档/块数、索引状态、解析错误计数（可展开）。 */
+/** 状态栏（S3）：库、文档/块数、索引状态、解析错误计数（可展开）。 */
 export function StatusBar({
   version,
   vaultName,
@@ -32,6 +33,9 @@ export function StatusBar({
   onOpenSettings,
 }: StatusBarProps) {
   const [errorsOpen, setErrorsOpen] = useState(false);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const parseCount = index?.parse_errors ?? parseErrors.length;
+  const canShowErrors = parseErrors.length > 0;
   const indexText = !index
     ? "—"
     : index.state === "indexing"
@@ -40,56 +44,86 @@ export function StatusBar({
         ? "索引不可用"
         : "就绪";
 
+  useEffect(() => {
+    if (!errorsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!errorRef.current?.contains(event.target as Node)) {
+        setErrorsOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setErrorsOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [errorsOpen]);
+
   return (
     <footer className={styles.bar}>
-      <button
-        type="button"
-        className={styles.gear}
-        onClick={onOpenSettings}
-        aria-label="设置"
-        title="设置"
-      >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
+      <div className={styles.left}>
+        <button
+          type="button"
+          className={styles.gear}
+          onClick={onOpenSettings}
+          aria-label="设置"
+          title="设置（M2 提供）"
         >
-          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-          <circle cx="12" cy="12" r="3" />
-        </svg>
-      </button>
-      <span>Iris {version}</span>
-      <span>
-        {vaultName ? `${vaultName} · ${docCount} 篇 · ${blockCount} 块` : "未打开 vault"}
-      </span>
-      <span data-testid="index-state">{indexText}</span>
-      <button
-        type="button"
-        className={styles.errorButton}
-        data-testid="parse-errors"
-        aria-expanded={errorsOpen}
-        onClick={() => setErrorsOpen((o) => !o)}
-      >
-        {index?.parse_errors ? `解析错误 ${index.parse_errors}` : "解析错误 0"}
-      </button>
-      <span data-testid="save-state">{saveState}</span>
-      <span>{commandCount} 条命令</span>
-      {errorsOpen && parseErrors.length > 0 && (
-        <ul className={styles.errorList}>
-          {parseErrors.map((e) => (
-            <li key={e.path}>
-              <span className={styles.errorPath}>{e.path}</span>
-              <span>{e.message}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+          <GearIcon size={20} />
+        </button>
+        <span className={styles.item}>Iris {version}</span>
+        <span className={`${styles.item} ${styles.vault}`}>
+          {vaultName ? (
+            <>
+              <span className={styles.vaultName} title={vaultName}>
+                {vaultName}
+              </span>
+              <span> · {docCount} 篇</span>
+              <span className={styles.blocks}> · {blockCount} 块</span>
+            </>
+          ) : (
+            "未打开库"
+          )}
+        </span>
+        <span className={styles.item} data-testid="index-state">
+          {indexText}
+        </span>
+        <div className={styles.errorWrap} ref={errorRef}>
+          <button
+            type="button"
+            className={styles.errorButton}
+            data-testid="parse-errors"
+            aria-expanded={errorsOpen}
+            disabled={!canShowErrors}
+            title={canShowErrors ? "查看解析错误" : "没有解析错误"}
+            onClick={() => setErrorsOpen((open) => !open)}
+          >
+            解析错误 {parseCount} 条
+          </button>
+          {errorsOpen && canShowErrors && (
+            <ul className={styles.errorList} aria-label="解析错误列表">
+              {parseErrors.map((error) => (
+                <li key={error.path}>
+                  <span className={styles.errorPath}>{error.path}</span>
+                  <span>{error.message}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      <div className={styles.right}>
+        {saveState && (
+          <span className={styles.saveState} aria-live="polite" data-testid="save-state">
+            {saveState}
+          </span>
+        )}
+        <span className={styles.item}>{commandCount} 条命令</span>
+      </div>
     </footer>
   );
 }

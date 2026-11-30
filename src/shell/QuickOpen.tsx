@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { DocMeta } from "../ipc/bindings/DocMeta";
 import { fuzzyFilter } from "./fuzzy";
 import { isImeComposing } from "./ime";
+import { Modal } from "./Modal";
 import styles from "./QuickOpen.module.css";
 
 export interface QuickOpenProps {
@@ -54,7 +55,6 @@ export function QuickOpen({
   }, [trimmed, docs, recent]);
 
   useEffect(() => setSelectedIndex(0), [query, docs]);
-  useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
     if (!onMeasured || measureStart.current === 0) return;
     const ms = performance.now() - measureStart.current;
@@ -96,49 +96,53 @@ export function QuickOpen({
   };
 
   return (
-    <div className={styles.backdrop} data-testid="quickopen-backdrop" onMouseDown={onClose}>
-      <div
-        className={styles.panel}
-        role="dialog"
-        aria-label="快速打开"
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <input
-          ref={inputRef}
-          className={styles.input}
-          value={query}
-          placeholder="输入文档名…"
-          aria-label="快速打开过滤"
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-            compositionEndedAt.current = performance.now();
-          }}
-        />
-        <ul ref={listRef} className={styles.list} role="listbox">
-          {results.map((r, i) => (
-            <li
-              key={r.item.rel_path}
-              role="option"
-              aria-selected={i === selectedIndex}
-              data-selected={i === selectedIndex}
-              className={i === selectedIndex ? styles.selected : styles.item}
-              onMouseEnter={() => setSelectedIndex(i)}
-              onClick={() => onPick(r.item.rel_path)}
-            >
-              <span className={styles.title}>
-                {renderHighlight(r.item.rel_path.replace(/\.md$/, ""), r.indices)}
-              </span>
-            </li>
-          ))}
-          {results.length === 0 && <li className={styles.empty}>没有匹配的文档</li>}
-        </ul>
-      </div>
-    </div>
+    <Modal
+      open
+      onClose={onClose}
+      variant="palette"
+      labelledBy="quick-open-title"
+      dismissOnEsc={false}
+      initialFocusRef={inputRef}
+      testId="quickopen-backdrop"
+    >
+      <h2 id="quick-open-title" className={styles.srTitle}>
+        快速打开
+      </h2>
+      <input
+        ref={inputRef}
+        className={styles.input}
+        value={query}
+        placeholder="输入文档名…"
+        aria-label="快速打开过滤"
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={handleKeyDown}
+        onCompositionStart={() => {
+          composingRef.current = true;
+        }}
+        onCompositionEnd={() => {
+          composingRef.current = false;
+          compositionEndedAt.current = performance.now();
+        }}
+      />
+      <ul ref={listRef} className={styles.list} role="listbox" aria-label="文档列表">
+        {results.map((r, i) => (
+          <li
+            key={r.item.rel_path}
+            role="option"
+            aria-selected={i === selectedIndex}
+            data-selected={i === selectedIndex}
+            className={i === selectedIndex ? styles.selected : styles.item}
+            onMouseEnter={() => setSelectedIndex(i)}
+            onClick={() => onPick(r.item.rel_path)}
+          >
+            <span className={styles.title}>
+              {renderHighlight(r.item.rel_path.replace(/\.md$/, ""), r.indices)}
+            </span>
+          </li>
+        ))}
+        {results.length === 0 && <li className={styles.empty}>没有匹配的文档。</li>}
+      </ul>
+    </Modal>
   );
 }
 

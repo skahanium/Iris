@@ -1,0 +1,20 @@
+.resizer {
+  flex-shrink: 0;
+  position: relative;
+  z-index: var(--z-resizer);
+  touch-action: none;
+}
+
+.resizer:focus-visible {
+  outline-offset: -2px;
+}
+
+.vertical {
+  width: 5px;
+  cursor: col-resize;
+}
+
+.horizontal {
+  height: 7px;
+  cursor: row-resize;
+}

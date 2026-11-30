@@ -181,11 +181,24 @@ export function DocEditor({
             backgroundColor: "var(--paper)",
             color: "var(--ink)",
             fontSize: "17px",
+            caretColor: "var(--accent)",
           },
           "&.cm-focused": { outline: "none" },
           ".cm-scroller": {
             fontFamily: "var(--font-prose)",
             lineHeight: "1.8",
+          },
+          ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
+            backgroundColor:
+              "color-mix(in srgb, var(--accent) 18%, transparent)",
+          },
+          ".cm-cursor, .cm-dropCursor": {
+            borderLeftColor: "var(--accent)",
+          },
+          ".cm-tooltip": {
+            border: "none",
+            background: "transparent",
+            boxShadow: "none",
           },
           ".cm-block-id": {
             fontFamily: "var(--font-mono)",
@@ -439,5 +452,11 @@ export function DocEditor({
     });
   }, [missingAssets, invalidLinks, preserveRaw]);
 
-  return <div className={styles.editor} ref={host} />;
+  return (
+    <div
+      className={styles.editor}
+      ref={host}
+      data-readonly={readOnly ? "true" : undefined}
+    />
+  );
 }
