@@ -11,7 +11,7 @@ M1b 把 vault 从“可链接的 Markdown”推进到“可查询、可整理的
 - **属性**：frontmatter 可读、可校验、可安全写回；类型注册表来自 `iris.yaml`。
 - **搜索**：SQLite FTS5 全文检索，⌘⇧F 搜索面板；首次结果 <50ms。
 - **改链**：文件重命名/移动后全库链接存活；失败显式、可重试。
-- **DoD**：≥100 条真实文献带属性；同一文件重命名 20 次无断链；`property.set` 与命令目录一致；搜索与属性均有 E1 磁盘/界面证据。
+- **DoD**：≥100 条真实文献带属性（若只有人工构造语料，标 PARTIAL/curated，不冒充真实 dogfood）；同一文件重命名 20 次无断链；`property.set` 与命令目录一致；搜索与属性均有 E1 磁盘/界面证据。
 
 ## 2. 已定决策
 
@@ -22,7 +22,7 @@ M1b 把 vault 从“可链接的 Markdown”推进到“可查询、可整理的
 | 类型注册表 | M1b **只读** `iris.yaml`；未知键保留；malformed 只告警并禁用类型化写入 | 注册表编辑 UI 归 M2；M1b 先保证读取与校验可靠 |
 | 未知类型 | 笔记 `type` 不在注册表时属性只读展示 + 警告；`property.set` 拒绝类型化写入 | 避免用错误 schema 写坏文件 |
 | 属性类型 | `text/number/date/checkbox/select/multi_select/note_ref/note_refs`；date 为 `YYYY-MM-DD`；note_ref 只校验路径安全，允许暂时缺失 | 与 spec §2.5 对齐；允许先写引用后建笔记 |
-| FTS 范围 | 同一 `.iris` SQLite 内建 FTS5 trigram；索引块文本 + 文档标题，不索引 frontmatter/代码围栏外语法标记 | 中文可查、零外部依赖；属性查询留给 M2 的视图 |
+| FTS 范围 | 同一 `.iris` SQLite 内建 FTS5 trigram；索引块文本 + 文档标题；frontmatter 与 Markdown 语法标记不入索引，代码内容仍入索引 | 中文可查、零外部依赖；属性查询留给 M2 的视图 |
 | 短查询 | ≥3 个 Unicode 标量走 FTS5；1–2 个字符走 `LIKE` 回退并在结果上标注“短查询” | trigram 对 <3 字符无索引；不假装 1 字符也满足硬预算 |
 | 搜索结果 | 返回 `path/title/address/snippet/ranges`，snippet 为纯文本 + 匹配区间；不返回 HTML | 避免 innerHTML 注入；UI 用 React 渲染 `<mark>` |
 | 搜索面板 | ⌘⇧F 复用浮层语言（与 ⌘P 同一焦点/遮罩/键盘规则），结果点击打开文档并定位块 | 搜索是瞬态任务，不占右栏常驻 tab |
@@ -30,25 +30,25 @@ M1b 把 vault 从“可链接的 Markdown”推进到“可查询、可整理的
 | 改链顺序 | 先 `rename` 文件，再按文件逐个重写链接；中途失败返回 `PARTIAL_REWRITE` + 已完成/失败清单，操作幂等可重试 | 文件系统无跨文件事务；显式部分失败优于静默半成功 |
 | 冲突 | rename/move 拒绝大小写/NFC 重名、目标已存在、非 `.md`、symlink 目录；不覆盖 | 复用 v0.2.5 路径身份与写入闸门 |
 | 插件授权 | S0 只冻结 caller/capability 契约，不实现插件运行时；M1b 命令仍只由宿主调用 | v0.2.5 已决定不造半套鉴权 |
-| 索引 schema | 升 v4：`properties` 规范化表 + FTS5 虚拟表；索引仍是可丢弃缓存 | 为 M2 视图查询留稳定形状，避免 M1b 后再改一次 |
+| 索引 schema | S1 升 v4：`properties` 规范化表；S4 升 v5：FTS5 虚拟表；索引仍是可丢弃缓存 | 两步各自可回滚；为 M2 视图查询留稳定形状 |
 
 ## 3. 步骤总表
 
-| 步骤 | 目标 | 退出条件 | 依赖 |
-|---|---|---|---|
-| S0 | 契约与语料 | spec/commands/ADR/设计屏 5 评审通过；语料文件入库 | M1a v0.2.6 |
-| S1 | 属性读取与类型注册表 | frontmatter/类型解析、schema v4、只读 IPC 与 E2 测试 | S0 |
-| S2 | `property.set` 写回 | 单键 span 写回、冲突/非法值、注释保留测试 | S1 |
-| S3 | 属性面板 | 屏 5 可用；类型化编辑/空值/非法值/窄屏；E1 磁盘 | S1/S2 |
-| S4 | FTS5 与搜索面板 | 2k/20k 查询预算；⌘⇧F、结果定位；E1 | S1 |
-| S5 | rename/move 与改链 | 20 次改名零断链；部分失败可重试；E1 | S1/S4 |
-| S6 | 收口与验收 | DoD 全过；M1b acceptance/results/evidence；tag v0.3.0 | S0–S5 |
+| 步骤 | 施工文档 | 目标 | 退出条件 | 依赖 |
+|---|---|---|---|---|
+| S0 | [s0-contract.md](s0-contract.md) | 契约与语料 | spec/commands/ADR/设计屏 5 评审通过；语料文件入库 | M1a v0.2.6 |
+| S1 | [s1-properties-read.md](s1-properties-read.md) | 属性读取与类型注册表 | frontmatter/类型解析、schema v4、只读 IPC 与 E2 测试 | S0 |
+| S2 | [s2-property-write.md](s2-property-write.md) | `property.set` 写回 | 单键 span 写回、冲突/非法值、注释保留测试 | S1 |
+| S3 | [s3-properties-panel.md](s3-properties-panel.md) | 属性面板 | 屏 5 可用；类型化编辑/空值/非法值/窄屏；E1 磁盘 | S1/S2 |
+| S4 | [s4-search-fts.md](s4-search-fts.md) | FTS5 与搜索面板 | 2k/20k 查询预算；⌘⇧F、结果定位；E1 | S1 |
+| S5 | [s5-rename-rewrite.md](s5-rename-rewrite.md) | rename/move 与改链 | 20 次改名零断链；部分失败可重试；E1 | S1/S4 |
+| S6 | [s6-closeout.md](s6-closeout.md) | 收口与验收 | DoD 全过；M1b acceptance/results/evidence；tag v0.3.0 | S0–S5 |
 
 S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 可在 S3 前并行做内核，但 UI 接线按表推进。发现缺陷开 `v0.3.x` 补丁分支，不混入 M1c/M2。
 
 ## 4. 分步详情
 
-### S0 · 契约与语料
+### [S0 · 契约与语料](s0-contract.md)
 
 **交付**
 
@@ -60,7 +60,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 可在 S3 前并
 
 **退出条件**：spec/commands/ADR 评审通过；语料文件与 golden JSON 入库；不写功能实现。
 
-### S1 · 属性读取与类型注册表
+### [S1 · 属性读取与类型注册表](s1-properties-read.md)
 
 **交付**
 
@@ -72,7 +72,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 可在 S3 前并
 
 **退出条件**：E2 全绿；只读 IPC 有 Rust/TS 绑定；不改任何 vault 文件。
 
-### S2 · `property.set` 写回
+### [S2 · `property.set` 写回](s2-property-write.md)
 
 **交付**
 
@@ -83,7 +83,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 可在 S3 前并
 
 **退出条件**：E2 + 写盘 hash/mode 测试；任何失败不产生半截 frontmatter。
 
-### S3 · 属性面板
+### [S3 · 属性面板](s3-properties-panel.md)
 
 **交付**
 
@@ -95,11 +95,11 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 可在 S3 前并
 
 **退出条件**：屏 5 E1 截图与磁盘证据；`property.set` 命令目录/面板一致。
 
-### S4 · FTS5 与搜索面板
+### [S4 · FTS5 与搜索面板](s4-search-fts.md)
 
 **交付**
 
-- schema v4 FTS5 trigram：块文本 + 文档标题；保存/监听/重建时增量维护；损坏可从 vault 重建。
+- schema v5 FTS5 trigram：块文本 + 文档标题；保存/监听/重建时增量维护；损坏可从 vault 重建。
 - `search_full_text(query, limit?)` 只读 IPC + `search.fullText` 公共命令；返回 `path/title/address/snippet/ranges/score`。
 - 查询：≥3 标量用 FTS5；1–2 标量 `LIKE` 回退并标注；特殊字符转义；标题加权；结果去重/排序。
 - ⌘⇧F 浮层：输入、结果列表、键盘上下/Enter、空态/错误态；点击打开文档并定位块。
@@ -107,7 +107,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 可在 S3 前并
 
 **退出条件**：E3 预算 + E1 搜索/定位证据；FTS 重建不修改 vault。
 
-### S5 · rename/move 与 `links.rewrite`
+### [S5 · rename/move 与 `links.rewrite`](s5-rename-rewrite.md)
 
 **交付**
 
@@ -119,7 +119,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 可在 S3 前并
 
 **退出条件**：20 次改名 E1；失败注入不产生坏链接；路径身份规则复用 v0.2.5。
 
-### S6 · 收口与验收
+### [S6 · 收口与验收](s6-closeout.md)
 
 **交付**
 

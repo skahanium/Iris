@@ -29,7 +29,17 @@
 
 ## 5. 步骤入口
 
-步骤、依赖、退出条件以 [plan.md](plan.md) §3–§4 为准；施工记录在每步完成后归档到 `docs/m1b/archive/`，不预写六份长文。
+总纲见 [plan.md](plan.md)；每步有独立施工文档，完成后归档到 `docs/m1b/archive/`。
+
+| 步骤 | 施工文档 | 一句话 |
+|---|---|---|
+| S0 | [s0-contract.md](s0-contract.md) | 契约、命令、ADR、语料、设计屏 5 |
+| S1 | [s1-properties-read.md](s1-properties-read.md) | frontmatter/类型注册表/属性只读索引 |
+| S2 | [s2-property-write.md](s2-property-write.md) | `property.set` 单键安全写回 |
+| S3 | [s3-properties-panel.md](s3-properties-panel.md) | 属性面板（屏 5） |
+| S4 | [s4-search-fts.md](s4-search-fts.md) | FTS5 与 ⌘⇧F 搜索 |
+| S5 | [s5-rename-rewrite.md](s5-rename-rewrite.md) | rename/move 与全库改链 |
+| S6 | [s6-closeout.md](s6-closeout.md) | DoD、E1/性能、验收、tag |
 
 ## 6. 证据政策
 
