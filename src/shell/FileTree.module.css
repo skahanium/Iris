@@ -118,21 +118,6 @@
   min-height: 0;
 }
 
-.fileToolbar {
-  flex-shrink: 0;
-  padding: 4px var(--sp-3);
-  border-bottom: 1px solid var(--hairline);
-}
-
-.folderName {
-  font-family: var(--font-ui);
-  font-size: 11px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .fileList {
   flex: 1;
   overflow: auto;

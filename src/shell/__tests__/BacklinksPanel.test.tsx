@@ -49,7 +49,6 @@ function renderPanel(overrides: Partial<Parameters<typeof BacklinksPanel>[0]> = 
       outlineState={ready}
       currentOffset={null}
       onTab={vi.fn()}
-      onClose={vi.fn()}
       onGoTo={vi.fn()}
       onGoToOutline={vi.fn()}
       {...overrides}
@@ -87,16 +86,12 @@ describe("BacklinksPanel", () => {
     expect(onGoTo.mock.calls[0][0].source_block).toBe("#1/¶2");
   });
 
-  it("空态、索引错误态与收起源路径", () => {
-    const onClose = vi.fn();
+  it("空态与索引错误态", () => {
     const { rerender } = renderPanel({
       items: [],
       state: { kind: "ready" },
-      onClose,
     });
     expect(screen.getByText("还没有反向链接。")).toBeTruthy();
-    fireEvent.click(screen.getByLabelText("收起面板"));
-    expect(onClose).toHaveBeenCalled();
 
     rerender(
       <BacklinksPanel
@@ -110,7 +105,6 @@ describe("BacklinksPanel", () => {
         outlineState={ready}
         currentOffset={null}
         onTab={vi.fn()}
-        onClose={vi.fn()}
         onGoTo={vi.fn()}
         onGoToOutline={vi.fn()}
       />,
@@ -198,7 +192,6 @@ describe("BacklinksPanel", () => {
         outlineState={ready}
         currentOffset={null}
         onTab={vi.fn()}
-        onClose={vi.fn()}
         onGoTo={vi.fn()}
         onGoToOutline={vi.fn()}
       />,
@@ -222,7 +215,6 @@ describe("BacklinksPanel", () => {
         outlineState={{ kind: "error", message: "INDEX_UNAVAILABLE" }}
         currentOffset={null}
         onTab={vi.fn()}
-        onClose={vi.fn()}
         onGoTo={vi.fn()}
         onGoToOutline={vi.fn()}
       />,

@@ -1,0 +1,151 @@
+.bar {
+  height: var(--topbar-h);
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-2);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--shell);
+  min-width: 0;
+}
+
+.iconButton {
+  align-self: center;
+  flex-shrink: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 7px;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.iconButton:hover:not(:disabled),
+.iconButton:focus-visible {
+  color: var(--accent);
+}
+
+.iconButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.tabs {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tabShell {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 240px;
+  min-width: 0;
+  border-right: 1px solid var(--hairline);
+}
+
+.tabShell[data-active="true"] {
+  background: var(--paper);
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  max-width: 210px;
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab[aria-selected="true"] {
+  color: var(--ink);
+}
+
+.tabTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dirtyDot {
+  display: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.tab[data-dirty="true"] .dirtyDot {
+  display: block;
+}
+
+.close {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1;
+  padding: 3px 6px;
+  margin-right: 2px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.close:hover,
+.close:focus-visible {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  opacity: 1;
+}
+
+.spacer {
+  flex: 1;
+  min-width: var(--sp-2);
+}
+
+.panelButton {
+  align-self: center;
+  flex-shrink: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  padding: 3px 9px;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.panelButton:hover,
+.panelButton:focus-visible {
+  color: var(--accent);
+}

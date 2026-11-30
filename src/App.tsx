@@ -4,6 +4,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
 import { QuickOpen } from "./shell/QuickOpen";
 import { StatusBar } from "./shell/StatusBar";
+import { TopBar } from "./shell/TopBar";
+import { installAppMenu } from "./shell/appMenu";
+import { addTab, closeTab as closeTabState, tabTitle, type DocTab } from "./shell/tabs";
+import { imeGraceActive } from "./shell/ime";
 import {
   BacklinksPanel,
   type BacklinksState,
@@ -106,6 +110,9 @@ export default function App() {
     return Number.isFinite(saved) && saved >= 160 && saved <= 480 ? saved : 240;
   });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [openTabs, setOpenTabs] = useState<DocTab[]>([]);
+  const openTabsRef = useRef<DocTab[]>([]);
+  openTabsRef.current = openTabs;
   const [toast, setToast] = useState<string | null>(null);
   const [version, setVersion] = useState("—");
   const [vault, setVault] = useState<VaultInfo | null>(null);
@@ -148,6 +155,11 @@ export default function App() {
   const docTitlesRef = useRef<Record<string, string>>({});
   const epochRef = useRef(0);
   const closingRef = useRef(false);
+  const vaultPickerOpenRef = useRef(false);
+  const menuActionsRef = useRef<{
+    openVault: () => void;
+    closeTab: () => void;
+  }>({ openVault: () => undefined, closeTab: () => undefined });
   const testRef = useRef<TestConfig | null>(null);
   const testStartedRef = useRef(false);
   const inputMarkedRef = useRef(false);
@@ -500,25 +512,30 @@ export default function App() {
     [],
   );
 
-  const saveStateText = docStatus
-    ? docStatus.kind === "saving"
-      ? "保存中"
-      : docStatus.kind === "conflict"
-        ? "冲突"
-        : docStatus.kind === "error"
-          ? "保存失败"
-          : docStatus.kind === "dirty"
-            ? "未保存"
-            : docStatus.savedAt
-              ? `已保存 ${docStatus.savedAt}`
-              : "已保存"
-    : "";
-
   const readOnlyPaths = useMemo(
     () => invalidNamePaths(vault?.warnings ?? []),
     [vault],
   );
   const selectedReadOnly = selected ? readOnlyPaths.has(selected) : false;
+
+  // 顶部文档头已移除：文档状态统一在底部状态栏展示。
+  const saveStateText = missingPath
+    ? "文件已删除或移动"
+    : selectedReadOnly
+      ? "只读（文件名非法）"
+      : docStatus
+        ? docStatus.kind === "saving"
+          ? "保存中"
+          : docStatus.kind === "conflict"
+            ? "冲突"
+            : docStatus.kind === "error"
+              ? "保存失败"
+              : docStatus.kind === "dirty"
+                ? "未保存"
+                : docStatus.savedAt
+                  ? `已保存 ${docStatus.savedAt}`
+                  : "已保存"
+        : "";
 
   useEffect(() => {
     if (selected && selectedReadOnly && testRef.current?.hook) {
@@ -813,6 +830,8 @@ export default function App() {
         coordinatorRef.current?.dispose();
         coordinatorRef.current = null;
         setVault(info);
+        setOpenTabs([]);
+        openTabsRef.current = [];
         setSelected(null);
         setEditorText("");
         setDocStatus(null);
@@ -838,11 +857,27 @@ export default function App() {
   );
 
   const openVault = useCallback(async () => {
-    if (navLockRef.current !== "idle") return;
-    const picked = await open({ directory: true });
-    if (typeof picked !== "string") return;
-    await openVaultPath(picked);
+    if (navLockRef.current !== "idle" || vaultPickerOpenRef.current) return;
+    vaultPickerOpenRef.current = true;
+    try {
+      const picked = await open({ directory: true });
+      if (typeof picked !== "string") return;
+      await openVaultPath(picked);
+    } finally {
+      vaultPickerOpenRef.current = false;
+    }
   }, [openVaultPath]);
+
+  menuActionsRef.current.openVault = () => {
+    if (imeGraceActive() || navLockRef.current !== "idle") return;
+    setPaletteOpen(false);
+    setQuickOpenOpen(false);
+    void openVault();
+  };
+
+  useEffect(() => {
+    void installAppMenu(menuActionsRef).catch(() => undefined);
+  }, []);
 
   const attachDoc = useCallback(
     (relPath: string, text: string, hash: string, focus = false) => {
@@ -871,6 +906,18 @@ export default function App() {
       });
       coordinatorRef.current = coordinator;
       recentRef.current = [relPath, ...recentRef.current.filter((r) => r !== relPath)].slice(0, 20);
+      const tabExisted = openTabsRef.current.some((tab) => tab.relPath === relPath);
+      setOpenTabs((prev) => {
+        const next = addTab(prev, {
+          relPath,
+          title: tabTitle(relPath, docTitlesRef.current),
+        });
+        openTabsRef.current = next;
+        return next;
+      });
+      if (!tabExisted && testRef.current?.hook) {
+        void testMarker("tab_opened", { path: relPath });
+      }
       setSelected(relPath);
       setEditorText(text);
       setEditorFocus(focus);
@@ -987,6 +1034,15 @@ export default function App() {
   const selectDoc = useCallback(
     async (relPath: string, focus = false): Promise<boolean> => {
       if (navLockRef.current === "opening") return false;
+      if (relPath === selectedRef.current) {
+        if (focus) {
+          requestAnimationFrame(() => {
+            document.querySelector<HTMLElement>(".cm-content")?.focus();
+          });
+        }
+        return true;
+      }
+      const previous = selectedRef.current;
       const seq = ++navSeqRef.current;
       setNav("selecting");
       try {
@@ -1012,6 +1068,9 @@ export default function App() {
         const content = await readDoc(relPath);
         if (seq !== navSeqRef.current) return false;
         attachDoc(relPath, content.text, content.hash, focus);
+        if (testRef.current?.hook) {
+          void testMarker("tab_activated", { path: relPath, previous });
+        }
         return true;
       } catch (e: unknown) {
         setToast(errorText(e));
@@ -1086,6 +1145,7 @@ export default function App() {
       setPanelOpen(next);
       if (testRef.current?.hook) {
         void testMarker("backlinks_toggled", { open: next, doc: path });
+        void testMarker("panel_toggled", { open: next, tab: "backlinks" });
       }
     } catch (e: unknown) {
       setToast(errorText(e));
@@ -1269,6 +1329,54 @@ export default function App() {
     setConflictPath(null);
     setMissingPath(null);
   }, []);
+
+  const closeTab = useCallback(
+    async (relPath: string) => {
+      if (navLockRef.current !== "idle") return;
+      if (relPath !== selectedRef.current) {
+        const result = closeTabState(openTabsRef.current, relPath, selectedRef.current);
+        setOpenTabs(result.tabs);
+        openTabsRef.current = result.tabs;
+        if (testRef.current?.hook) {
+          void testMarker("tab_closed", { path: relPath, next: result.next });
+        }
+        return;
+      }
+      // 文件已在外部删除/移动时缓冲区只是本机副本，允许直接关闭（横幅另有另存副本）。
+      const canProceed =
+        missingPath === relPath
+          ? true
+          : await flushBeforeNavigate(
+              coordinatorRef.current,
+              "never",
+              confirmDiscard,
+            );
+      if (!canProceed) {
+        setToast("有未保存的更改，请先处理冲突或重试保存");
+        if (testRef.current?.hook) {
+          void testMarker("tab_close_blocked", { path: relPath, reason: "dirty" });
+        }
+        return;
+      }
+      const result = closeTabState(openTabsRef.current, relPath, selectedRef.current);
+      if (result.next) {
+        const opened = await selectDoc(result.next);
+        if (!opened) return;
+      }
+      setOpenTabs(result.tabs);
+      openTabsRef.current = result.tabs;
+      if (testRef.current?.hook) {
+        void testMarker("tab_closed", { path: relPath, next: result.next });
+      }
+      if (!result.next) closeDoc();
+    },
+    [closeDoc, confirmDiscard, missingPath, selectDoc],
+  );
+
+  menuActionsRef.current.closeTab = () => {
+    const path = selectedRef.current;
+    if (path) void closeTab(path);
+  };
 
   const createDoc = useCallback(async () => {
     if (!vault) {
@@ -1692,187 +1800,155 @@ export default function App() {
   return (
     <div className={styles.app} data-nav-lock={navLock}>
       <div className={styles.main}>
-        {sidebarCollapsed ? (
-          <button
-            type="button"
-            className={styles.sidebarExpand}
-            onClick={() => setSidebarCollapsed(false)}
-            aria-label="展开侧栏"
-            title="展开侧栏"
-          >
-            »
-          </button>
-        ) : (
-          <>
-            <aside className={styles.sidebar} style={{ width: sidebarWidth }}>
-              <div className={styles.sidebarHeader}>
-                <span>文件树</span>
-                <span className={styles.sidebarActions}>
-                  <button
-                    type="button"
-                    className={styles.collapseBtn}
-                    onClick={() => setSidebarCollapsed(true)}
-                    aria-label="收起侧栏"
-                    title="收起侧栏"
-                  >
-                    «
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.openBtn}
-                    onClick={() => void openVault()}
-                  >
-                    打开…
-                  </button>
-                </span>
-              </div>
-              {vault ? (
-                <FileTree
-                  key={vault.root}
-                  entries={fileEntries}
-                  warnings={[...vault.warnings, ...fileWarnings]}
-                  rootName={vault.name}
-                  selected={selected}
-                  onOpen={(entry) => void selectDoc(entry.rel_path)}
-                  onSelectAttachment={(relPath) => {
-                    if (testRef.current?.hook) {
-                      void testMarker("asset_selected", { rel: relPath });
-                    }
-                  }}
-                />
-              ) : (
-                <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
-              )}
-            </aside>
-            <div
-              className={styles.sideResizer}
-              role="separator"
-              aria-orientation="vertical"
-              onPointerDown={onSidebarResize}
-              title="拖动调整侧栏宽度"
+        <aside
+          id="file-sidebar"
+          className={styles.sidebar}
+          hidden={sidebarCollapsed}
+          style={{ width: sidebarWidth }}
+        >
+          <div className={styles.sidebarHeader} title={vault?.name ?? "未打开 vault"}>
+            <span className={styles.vaultName}>{vault?.name ?? "未打开 vault"}</span>
+          </div>
+          {vault ? (
+            <FileTree
+              key={vault.root}
+              entries={fileEntries}
+              warnings={[...vault.warnings, ...fileWarnings]}
+              rootName={vault.name}
+              selected={selected}
+              onOpen={(entry) => void selectDoc(entry.rel_path)}
+              onSelectAttachment={(relPath) => {
+                if (testRef.current?.hook) {
+                  void testMarker("asset_selected", { rel: relPath });
+                }
+              }}
             />
-          </>
+          ) : (
+            <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
+          )}
+        </aside>
+        {!sidebarCollapsed && (
+          <div
+            className={styles.sideResizer}
+            role="separator"
+            aria-orientation="vertical"
+            onPointerDown={onSidebarResize}
+            title="拖动调整侧栏宽度"
+          />
         )}
 
         <main className={styles.content}>
-          {!vault && (
-            <div className={styles.contentEmpty}>
-              <p className={styles.emptyTitle}>还没有 vault</p>
-              <p className={styles.emptyHint}>
-                按 ⌘O 打开一个文件夹。编辑、自动保存与冲突处理已可用——⌘S 手动保存。
-              </p>
-            </div>
-          )}
-          {vault && !selected && (
-            <div className={styles.contentEmpty}>
-              <p className={styles.emptyTitle}>未选择文档</p>
-              <p className={styles.emptyHint}>从左侧选择一篇文档，或按 ⌘N 新建。</p>
-            </div>
-          )}
-          {selected && (
-            <div className={styles.docWrap}>
-              <div className={styles.docHeader}>
-                <span className={styles.docPath}>{selected}</span>
-                <span className={styles.docBadge}>
-                  {navLock === "opening"
-                    ? "正在打开…"
-                    : missingPath
-                      ? "文件已删除或移动"
-                      : docStatus?.kind === "conflict"
-                        ? "冲突"
-                        : selectedReadOnly
-                          ? "只读（文件名非法）"
-                          : docStatus?.kind === "saving"
-                            ? "保存中"
-                            : docStatus?.kind === "error"
-                              ? "保存失败"
-                              : docStatus?.kind === "dirty"
-                                ? "未保存"
-                                : docStatus?.savedAt
-                                  ? `已保存 ${docStatus.savedAt}`
-                                  : docStatus
-                                    ? "已保存"
-                                    : ""}
-                </span>
+          <TopBar
+            tabs={openTabs.map((tab) => ({
+              relPath: tab.relPath,
+              title: docTitles[tab.relPath] ?? tab.title,
+            }))}
+            active={selected}
+            dirty={!!docStatus && docStatus.kind !== "saved"}
+            hasVault={vault !== null}
+            sidebarCollapsed={sidebarCollapsed}
+            panelOpen={panelOpen}
+            onActivate={(relPath) => void selectDoc(relPath)}
+            onClose={(relPath) => void closeTab(relPath)}
+            onCreate={() => void createDoc()}
+            onToggleSidebar={() => {
+              const next = !sidebarCollapsed;
+              setSidebarCollapsed(next);
+              if (testRef.current?.hook) {
+                void testMarker("sidebar_toggled", { open: !next });
+              }
+            }}
+            onTogglePanel={() => void toggleBacklinks()}
+          />
+
+          <div className={styles.contentBody}>
+            {!vault && (
+              <div className={styles.contentEmpty}>
+                <p className={styles.emptyTitle}>还没有 vault</p>
+                <p className={styles.emptyHint}>
+                  按 ⌘O 打开一个文件夹。编辑、自动保存与冲突处理已可用——⌘S 手动保存。
+                </p>
               </div>
-              {missingPath && (
-                <div className={styles.externalBar} role="status">
-                  <span>「{missingPath}」已在外部删除或移动，缓冲仅为本机副本</span>
-                  <button
-                    type="button"
-                    onClick={() => void reloadFromDisk("conflictChoice")}
-                  >
-                    重新载入
-                  </button>
-                  <button type="button" onClick={() => void saveAsCopy()}>
-                    另存副本
-                  </button>
-                  <button type="button" onClick={closeDoc}>
-                    关闭文档
-                  </button>
-                </div>
-              )}
-              {navLock === "opening" && (
-                <div className={styles.externalBar} role="status">
-                  正在打开文件夹并建立索引…
-                </div>
-              )}
-              <DocEditor
-                key={selected}
-                text={editorText}
-                readOnly={
-                  docStatus?.kind === "conflict" ||
-                  selectedReadOnly ||
-                  missingPath !== null ||
-                  navLock !== "idle"
-                }
-                autoFocus={editorFocus}
-                sourceMode={sourceMode}
-                danglingLinks={danglingRaws}
-                linkViews={linkViewMap}
-                missingAssets={missingAssetMap}
-                onCompletionOpen={() => {
-                  if (testRef.current?.hook) void testMarker("completion_opened");
-                }}
-                invalidLinks={invalidLinkMap}
-                preserveRaw={preserveRaw}
-                docPath={selected}
-                onSelectionChange={handleSelectionChange}
-                onCopyBlockLink={(id) => void copyBlockLink(id)}
-                onChange={handleEditorChange}
-                onBlur={handleEditorBlur}
-                onReady={(view) => {
-                  editorViewRef.current = view;
-                  locatePending();
-                  if (!testRef.current?.hook) return;
-                  void testMarker("editor_ready");
-                  if (testRef.current.input) {
-                    // selectDoc 的 navLock 在 onReady 之后才归 idle，延后一拍再输入。
-                    setTimeout(() => {
-                      if (view.dom.isConnected) {
-                        view.dispatch({ changes: { from: 0, insert: "x" } });
-                      }
-                    }, 50);
+            )}
+            {vault && !selected && (
+              <div className={styles.contentEmpty}>
+                <p className={styles.emptyTitle}>未选择文档</p>
+                <p className={styles.emptyHint}>从左侧选择一篇文档，或按 ⌘N 新建。</p>
+              </div>
+            )}
+            {selected && (
+              <div className={styles.docWrap}>
+                {missingPath && (
+                  <div className={styles.externalBar} role="status">
+                    <span>「{missingPath}」已在外部删除或移动，缓冲仅为本机副本</span>
+                    <button
+                      type="button"
+                      onClick={() => void reloadFromDisk("conflictChoice")}
+                    >
+                      重新载入
+                    </button>
+                    <button type="button" onClick={() => void saveAsCopy()}>
+                      另存副本
+                    </button>
+                    <button type="button" onClick={() => void closeTab(selected)}>
+                      关闭文档
+                    </button>
+                  </div>
+                )}
+                {navLock === "opening" && (
+                  <div className={styles.externalBar} role="status">
+                    正在打开文件夹并建立索引…
+                  </div>
+                )}
+                <DocEditor
+                  key={selected}
+                  text={editorText}
+                  readOnly={
+                    docStatus?.kind === "conflict" ||
+                    selectedReadOnly ||
+                    missingPath !== null ||
+                    navLock !== "idle"
                   }
-                }}
-                onPerf={
-                  testRef.current?.perf
-                    ? (ms) => void testMarker("perf", { ms })
-                    : undefined
-                }
-              />
-            </div>
-          )}
+                  autoFocus={editorFocus}
+                  sourceMode={sourceMode}
+                  danglingLinks={danglingRaws}
+                  linkViews={linkViewMap}
+                  missingAssets={missingAssetMap}
+                  onCompletionOpen={() => {
+                    if (testRef.current?.hook) void testMarker("completion_opened");
+                  }}
+                  invalidLinks={invalidLinkMap}
+                  preserveRaw={preserveRaw}
+                  docPath={selected}
+                  onSelectionChange={handleSelectionChange}
+                  onCopyBlockLink={(id) => void copyBlockLink(id)}
+                  onChange={handleEditorChange}
+                  onBlur={handleEditorBlur}
+                  onReady={(view) => {
+                    editorViewRef.current = view;
+                    locatePending();
+                    if (!testRef.current?.hook) return;
+                    void testMarker("editor_ready");
+                    if (testRef.current.input) {
+                      // selectDoc 的 navLock 在 onReady 之后才归 idle，延后一拍再输入。
+                      setTimeout(() => {
+                        if (view.dom.isConnected) {
+                          view.dispatch({ changes: { from: 0, insert: "x" } });
+                        }
+                      }, 50);
+                    }
+                  }}
+                  onPerf={
+                    testRef.current?.perf
+                      ? (ms) => void testMarker("perf", { ms })
+                      : undefined
+                  }
+                />
+              </div>
+            )}
+          </div>
         </main>
 
-        <button
-          type="button"
-          className={styles.panelToggle}
-          onClick={() => void toggleBacklinks()}
-          aria-expanded={panelOpen}
-        >
-          {panelOpen ? "收起面板" : "面板"}
-        </button>
         {panelOpen && (
           <BacklinksPanel
             doc={selected}
@@ -1887,10 +1963,6 @@ export default function App() {
             onTab={(tab) => {
               panelTabRef.current = tab;
               setPanelTab(tab);
-            }}
-            onClose={() => {
-              panelOpenRef.current = false;
-              setPanelOpen(false);
             }}
             onGoTo={(item) => void openBacklink(item)}
             onGoToOutline={goToOutline}
@@ -1907,6 +1979,7 @@ export default function App() {
         parseErrors={parseErrors}
         saveState={saveStateText}
         commandCount={commands.length}
+        onOpenSettings={() => setToast("设置面板将在 M2 提供")}
       />
 
       {paletteOpen && (

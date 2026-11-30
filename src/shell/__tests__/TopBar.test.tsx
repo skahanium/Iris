@@ -1,0 +1,78 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TopBar, type TopBarProps } from "../TopBar";
+
+const tabs = [
+  { relPath: "a.md", title: "笔记 A" },
+  { relPath: "sub/b.md", title: "笔记 B" },
+];
+
+function renderBar(overrides: Partial<TopBarProps> = {}) {
+  const props: TopBarProps = {
+    tabs,
+    active: "a.md",
+    dirty: true,
+    hasVault: true,
+    sidebarCollapsed: false,
+    panelOpen: false,
+    onActivate: vi.fn(),
+    onClose: vi.fn(),
+    onCreate: vi.fn(),
+    onToggleSidebar: vi.fn(),
+    onTogglePanel: vi.fn(),
+    ...overrides,
+  };
+  render(<TopBar {...props} />);
+  return props;
+}
+
+afterEach(cleanup);
+
+describe("TopBar", () => {
+  it("同一 tablist 显示打开文档，活动项用 aria-selected 标记", () => {
+    renderBar();
+    const list = screen.getByRole("tablist", { name: "打开的文档" });
+    const a = within(list).getByRole("tab", { name: "a.md" });
+    const b = within(list).getByRole("tab", { name: "sub/b.md" });
+    expect(a.getAttribute("aria-selected")).toBe("true");
+    expect(b.getAttribute("aria-selected")).toBe("false");
+    expect(a.getAttribute("data-dirty")).toBe("true");
+    expect(b.getAttribute("data-dirty")).toBeNull();
+    expect(within(list).getAllByRole("tab")).toHaveLength(2);
+  });
+
+  it("点击 tab 只激活；关闭按钮是 tab 的兄弟且不激活", () => {
+    const props = renderBar();
+    fireEvent.click(screen.getByRole("tab", { name: "sub/b.md" }));
+    expect(props.onActivate).toHaveBeenCalledWith("sub/b.md");
+    const close = screen.getByRole("button", { name: "关闭 sub/b.md" });
+    expect(close.closest('[role="tab"]')).toBeNull();
+    fireEvent.click(close);
+    expect(props.onClose).toHaveBeenCalledWith("sub/b.md");
+    expect(props.onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it("+、侧栏开关和面板开关走各自回调", () => {
+    const props = renderBar();
+    fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+    expect(props.onCreate).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "收起侧栏" }));
+    expect(props.onToggleSidebar).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "面板" }));
+    expect(props.onTogglePanel).toHaveBeenCalledTimes(1);
+  });
+
+  it("无 vault 禁用新建；侧栏收起后文案与 aria 状态同步", () => {
+    renderBar({ hasVault: false, sidebarCollapsed: true, panelOpen: true });
+    expect(screen.getByRole("button", { name: "新建标签页" }).hasAttribute("disabled")).toBe(true);
+    const expand = screen.getByRole("button", { name: "展开侧栏" });
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "收起面板" }).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("空 tab 仍保留 tablist 与新建入口", () => {
+    renderBar({ tabs: [], active: null, dirty: false });
+    expect(screen.getByRole("tablist", { name: "打开的文档" }).children).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "新建标签页" })).toBeTruthy();
+  });
+});

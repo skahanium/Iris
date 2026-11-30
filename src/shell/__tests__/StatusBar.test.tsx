@@ -26,6 +26,7 @@ describe("StatusBar", () => {
         parseErrors={[]}
         saveState="已保存 12:00:00"
         commandCount={7}
+        onOpenSettings={() => undefined}
       />,
     );
     expect(screen.getByText(/论文 · 12 篇 · 40 块/)).toBeTruthy();
@@ -42,6 +43,7 @@ describe("StatusBar", () => {
         parseErrors={[]}
         saveState="已保存 12:00:00"
         commandCount={7}
+        onOpenSettings={() => undefined}
       />,
     );
     expect(screen.getByTestId("index-state").textContent).toBe("索引中 30/100");
@@ -55,6 +57,7 @@ describe("StatusBar", () => {
         parseErrors={[]}
         saveState="已保存 12:00:00"
         commandCount={7}
+        onOpenSettings={() => undefined}
       />,
     );
     expect(screen.getByTestId("index-state").textContent).toBe("就绪");
@@ -71,6 +74,7 @@ describe("StatusBar", () => {
         parseErrors={[]}
         saveState=""
         commandCount={5}
+        onOpenSettings={() => undefined}
       />,
     );
     expect(screen.getByTestId("index-state").textContent).toBe("索引不可用");
@@ -87,6 +91,7 @@ describe("StatusBar", () => {
         parseErrors={[{ path: "bad.md", message: "frontmatter 未闭合" }]}
         saveState="未保存"
         commandCount={7}
+        onOpenSettings={() => undefined}
       />,
     );
     expect(screen.getByTestId("parse-errors").textContent).toBe("解析错误 1");
@@ -106,9 +111,31 @@ describe("StatusBar", () => {
         parseErrors={[]}
         saveState="已保存 09:30:00"
         commandCount={7}
+        onOpenSettings={() => undefined}
       />,
     );
     expect(screen.getByTestId("save-state").textContent).toBe("已保存 09:30:00");
+  });
+
+  it("最左侧齿轮可访问并触发设置入口", () => {
+    let opened = 0;
+    render(
+      <StatusBar
+        version="0.1.0"
+        vaultName="v"
+        docCount={1}
+        blockCount={2}
+        index={base}
+        parseErrors={[]}
+        saveState="已保存"
+        commandCount={7}
+        onOpenSettings={() => { opened += 1; }}
+      />,
+    );
+    const gear = screen.getByRole("button", { name: "设置" });
+    expect(gear.parentElement?.firstElementChild).toBe(gear);
+    fireEvent.click(gear);
+    expect(opened).toBe(1);
   });
 
   it("无 vault 时显示未打开", () => {
@@ -122,6 +149,7 @@ describe("StatusBar", () => {
         parseErrors={[]}
         saveState="已保存 12:00:00"
         commandCount={7}
+        onOpenSettings={() => undefined}
       />,
     );
     expect(screen.getByText("未打开 vault")).toBeTruthy();
