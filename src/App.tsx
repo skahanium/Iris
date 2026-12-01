@@ -981,6 +981,15 @@ export default function App() {
         setRelocateDialog(null);
         return true;
       } catch (e: unknown) {
+        if (testRef.current?.hook) {
+          void testMarker("relocate_error", {
+            mode: dialog.mode,
+            path: dialog.path,
+            value,
+            code: (e as { code?: string })?.code ?? "",
+            message: errorText(e),
+          });
+        }
         setRelocateDialog((prev) =>
           prev ? { ...prev, error: errorText(e) } : prev,
         );

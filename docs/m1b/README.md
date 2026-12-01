@@ -1,6 +1,6 @@
 # M1b 入口：属性、搜索与改链（v0.3.0）
 
-> 状态：**S0–S5 实现与 E1 完成，待评审确认；S6 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
+> 状态：**S0–S6 完成，M1b（macOS）技术验收通过；DoD 真实文献为 PARTIAL/curated**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
 > 前置：M1a v0.2.6 收口（[M1a acceptance](../m1a/acceptance.md)）；分支已从 `main` 新建 `v0.3.0`，版本 0.3.0。
 > 契约：[spec.md](../spec.md) · [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M1b](../roadmap.md)
 
@@ -33,17 +33,17 @@
 
 | 步骤 | 施工文档 | 一句话 |
 |---|---|---|
-| S0 | [s0-contract.md](s0-contract.md) | 契约、命令、ADR、语料、设计屏 5 |
-| S1 | [s1-properties-read.md](s1-properties-read.md) | frontmatter/类型注册表/属性只读索引 |
-| S2 | [s2-property-write.md](s2-property-write.md) | `property.set` 单键安全写回 |
-| S3 | [s3-properties-panel.md](s3-properties-panel.md) | 属性面板（屏 5） |
-| S4 | [s4-search-fts.md](s4-search-fts.md) | FTS5 与 ⌘⇧F 搜索 |
-| S5 | [s5-rename-rewrite.md](s5-rename-rewrite.md) | rename/move 与全库改链 |
-| S6 | [s6-closeout.md](s6-closeout.md) | DoD、E1/性能、验收、tag |
+| S0 | [s0-contract.md](archive/s0-contract.md) | 契约、命令、ADR、语料、设计屏 5 |
+| S1 | [s1-properties-read.md](archive/s1-properties-read.md) | frontmatter/类型注册表/属性只读索引 |
+| S2 | [s2-property-write.md](archive/s2-property-write.md) | `property.set` 单键安全写回 |
+| S3 | [s3-properties-panel.md](archive/s3-properties-panel.md) | 属性面板（屏 5） |
+| S4 | [s4-search-fts.md](archive/s4-search-fts.md) | FTS5 与 ⌘⇧F 搜索 |
+| S5 | [s5-rename-rewrite.md](archive/s5-rename-rewrite.md) | rename/move 与全库改链 |
+| S6 | [s6-closeout.md](archive/s6-closeout.md) | DoD、E1/性能、验收、tag |
 
 ## 6. 证据政策
 
-沿用 M1a：E1 真实应用 + 真实 vault + 磁盘/审计；E2 内核/会话；E3 bench/模拟；S 环境性 SKIP。每个 DoD 必须有 E1 或明确降级理由；release 与 dogfood 不冒充。当前 S3 证据见 [evidence/README.md](evidence/README.md)。
+沿用 M1a：E1 真实应用 + 真实 vault + 磁盘/审计；E2 内核/会话；E3 bench/模拟；S 环境性 SKIP。每个 DoD 必须有 E1 或明确降级理由；release 与 dogfood 不冒充。验收见 [acceptance.md](acceptance.md)，结果见 [results.md](results.md)，证据见 [evidence/README.md](evidence/README.md)。
 
 ## 7. 退出条件
 

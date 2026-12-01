@@ -1,5 +1,5 @@
 M1b S4 搜索预算（v0.3.0）
-date=2026-12-01T14:07:21Z
+date=2026-12-01T14:54:23Z
    Compiling iris-core v0.3.0 (/Users/skahanium/Iris/crates/iris-core)
 warning: failed to parse serde attribute
   | 
@@ -11,11 +11,11 @@ warning: failed to parse serde attribute
   | #[serde(skip_serializing_if = "Option::is_none")]
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
-    Finished `release` profile [optimized] target(s) in 4.23s
+    Finished `release` profile [optimized] target(s) in 4.43s
      Running tests/search.rs (target/release/deps/search-b9bceb5ed1efd128)
 
 running 1 test
-search_2k p50_long=678.834µs p95_long=777.5µs; p50_short=586.542µs p95_short=667.166µs; p50_mixed=884.958µs p95_mixed=1.004834ms
+search_2k p50_long=728.625µs p95_long=741.375µs; p50_short=630.291µs p95_short=641.042µs; p50_mixed=946.667µs p95_mixed=974.75µs
 test search_2k_p95_budget ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.77s
@@ -31,19 +31,20 @@ warning: failed to parse serde attribute
   | #[serde(skip_serializing_if = "Option::is_none")]
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
-    Finished `release` profile [optimized] target(s) in 6.05s
+    Finished `release` profile [optimized] target(s) in 7.20s
      Running unittests src/lib.rs (target/release/deps/iris_core-8e57a1be41f43811)
 
 running 1 test
-gen_20k: 1.493919875s
-scan_20k: 185.413625ms (20000 docs)
+gen_20k: 1.556788916s
+scan_20k: 205.283792ms (20000 docs)
 test index::tests::scale_20k_docs_500mb_budget has been running for over 60 seconds
-index_20k: 88.942536125s
-outline_20k avg: 29.835µs; links_for_source_20k avg: 10.175µs
-search_20k p50_long=2.707208ms p95_long=3.032334ms; p50_mixed=2.80325ms p95_mixed=2.915209ms; short=918.196084ms
-index_size_20k: text=513727000B index=1381703040B ratio=2.69
+index_20k: 93.515430667s
+outline_20k avg: 30.516µs; links_for_source_20k avg: 9.972µs
+properties_20k avg: 17.606µs
+search_20k p50_long=2.743334ms p95_long=2.799875ms; p50_mixed=2.881ms p95_mixed=2.911458ms; short=872.279792ms
+index_size_20k: text=515894000B index=1392360912B ratio=2.70
 test index::tests::scale_20k_docs_500mb_budget ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 223 filtered out; finished in 92.67s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 231 filtered out; finished in 97.29s
 
 ok=strict

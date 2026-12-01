@@ -2616,7 +2616,15 @@ mod tests {
             let dir = v.root.join(format!("d{:03}", d));
             std::fs::create_dir_all(&dir).unwrap();
             for i in 0..200 {
-                let body = format!("# 标题 {d}-{i}\n\n{}  ^{:05}\n", per_doc, d * 200 + i);
+                // 每条带 8 个属性，覆盖 20k 属性读取/索引体积。
+                let frontmatter = format!(
+                    "---\ntype: source\ntitle: 文献 {d}-{i}\nauthors: [A, B]\nyear: 2020\nrating: 4\nstatus: 待读\ntags: [t1, t2]\n---\n"
+                );
+                let body = format!(
+                    "{frontmatter}# 标题 {d}-{i}\n\n{}  ^{:05}\n",
+                    per_doc,
+                    d * 200 + i
+                );
                 std::fs::write(dir.join(format!("n{i:03}.md")), body).unwrap();
             }
         }
@@ -2654,6 +2662,18 @@ mod tests {
             assert!(!hits.is_empty());
             search_times.push(started.elapsed());
         }
+        let t = std::time::Instant::now();
+        for _ in 0..20 {
+            let props = idx.doc_properties("d000/n000.md").unwrap();
+            assert!(!props.rows.is_empty());
+        }
+        let props_avg = t.elapsed() / 20;
+        eprintln!("properties_20k avg: {props_avg:?}");
+        assert!(
+            props_avg < std::time::Duration::from_millis(250),
+            "20k 属性读取超防退化上界：{props_avg:?}"
+        );
+
         search_times.sort();
         let search_p50 = search_times[(search_times.len() - 1) * 50 / 100];
         let search_p95 = search_times[(search_times.len() - 1) * 95 / 100];

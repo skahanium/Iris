@@ -72,6 +72,10 @@ export function PathDialog({
         onKeyDown={(event) => {
           event.stopPropagation();
           if (event.key === "Enter") void submit();
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onClose();
+          }
         }}
       />
       {error && <p className={styles.error}>{error}</p>}

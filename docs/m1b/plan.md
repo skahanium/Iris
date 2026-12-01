@@ -1,6 +1,6 @@
 # M1b 分步建设计划：属性、搜索与改链（v0.3.0）
 
-> 状态：**S0–S5 实现与 E1 完成，待评审确认；S6 未开工**。本文件是 M1b 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
+> 状态：**S0–S6 完成，M1b（macOS）技术验收通过；DoD 真实文献为 PARTIAL/curated**。本文件是 M1b 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
 > 分支：`v0.3.0`（从 `main` 新建）· 版本：0.3.0 · 契约：[spec.md](../spec.md) · 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M1a 已收口到 v0.2.6；v0.2.0–v0.2.6 tag 不动。
 
@@ -41,19 +41,19 @@ M1b 把 vault 从“可链接的 Markdown”推进到“可查询、可整理的
 
 | 步骤 | 施工文档 | 目标 | 退出条件 | 依赖 |
 |---|---|---|---|---|
-| S0 | [s0-contract.md](s0-contract.md) | 契约与语料 | spec/commands/ADR/设计屏 5 评审通过；语料文件入库 | M1a v0.2.6 |
-| S1 | [s1-properties-read.md](s1-properties-read.md) | 属性读取与类型注册表 | frontmatter/类型解析、schema v4、只读 IPC 与 E2 测试 | S0 |
-| S2 | [s2-property-write.md](s2-property-write.md) | `property.set` 写回 | 单键 span 写回、冲突/非法值、注释保留测试 | S1 |
-| S3 | [s3-properties-panel.md](s3-properties-panel.md) | 属性面板 | 屏 5 可用；类型化编辑/空值/非法值/窄屏；E1 磁盘 | S1/S2 |
-| S4 | [s4-search-fts.md](s4-search-fts.md) | FTS5 与搜索面板 | 2k/20k 查询预算；⌘⇧F、结果定位；E1 | S1 |
-| S5 | [s5-rename-rewrite.md](s5-rename-rewrite.md) | rename/move 与改链 | 20 次改名零断链；部分失败可重试；E1 | S1 |
-| S6 | [s6-closeout.md](s6-closeout.md) | 收口与验收 | DoD 全过；M1b acceptance/results/evidence；tag v0.3.0 | S0–S5 |
+| S0 | [s0-contract.md](archive/s0-contract.md) | 契约与语料 | spec/commands/ADR/设计屏 5 评审通过；语料文件入库 | M1a v0.2.6 |
+| S1 | [s1-properties-read.md](archive/s1-properties-read.md) | 属性读取与类型注册表 | frontmatter/类型解析、schema v4、只读 IPC 与 E2 测试 | S0 |
+| S2 | [s2-property-write.md](archive/s2-property-write.md) | `property.set` 写回 | 单键 span 写回、冲突/非法值、注释保留测试 | S1 |
+| S3 | [s3-properties-panel.md](archive/s3-properties-panel.md) | 属性面板 | 屏 5 可用；类型化编辑/空值/非法值/窄屏；E1 磁盘 | S1/S2 |
+| S4 | [s4-search-fts.md](archive/s4-search-fts.md) | FTS5 与搜索面板 | 2k/20k 查询预算；⌘⇧F、结果定位；E1 | S1 |
+| S5 | [s5-rename-rewrite.md](archive/s5-rename-rewrite.md) | rename/move 与改链 | 20 次改名零断链；部分失败可重试；E1 | S1 |
+| S6 | [s6-closeout.md](archive/s6-closeout.md) | 收口与验收 | DoD 全过；M1b acceptance/results/evidence；tag v0.3.0 | S0–S5 |
 
 S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 互不依赖，可在 S3 前并行做内核，但 UI 接线按表推进。发现缺陷开 `v0.3.x` 补丁分支，不混入 M1c/M2。
 
 ## 4. 分步详情
 
-### [S0 · 契约与语料](s0-contract.md)
+### [S0 · 契约与语料](archive/s0-contract.md)
 
 **交付**
 
@@ -65,7 +65,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 互不依赖，�
 
 **退出条件**：spec/commands/ADR 评审通过；语料文件与 golden JSON 入库；不写功能实现。
 
-### [S1 · 属性读取与类型注册表](s1-properties-read.md)
+### [S1 · 属性读取与类型注册表](archive/s1-properties-read.md)
 
 **交付**
 
@@ -77,7 +77,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 互不依赖，�
 
 **退出条件**：E2 全绿；只读 IPC 有 Rust/TS 绑定；不改任何 vault 文件。
 
-### [S2 · `property.set` 写回](s2-property-write.md)
+### [S2 · `property.set` 写回](archive/s2-property-write.md)
 
 **交付**
 
@@ -89,7 +89,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 互不依赖，�
 
 **退出条件**：E2 + 写盘 hash/mode 测试；任何失败不产生半截 frontmatter。
 
-### [S3 · 属性面板](s3-properties-panel.md)
+### [S3 · 属性面板](archive/s3-properties-panel.md)
 
 **交付**
 
@@ -103,7 +103,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 互不依赖，�
 
 **退出条件**：屏 5 E1 截图与磁盘证据；`property.set` 命令目录/面板一致。
 
-### [S4 · FTS5 与搜索面板](s4-search-fts.md)
+### [S4 · FTS5 与搜索面板](archive/s4-search-fts.md)
 
 **交付**
 
@@ -115,7 +115,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 互不依赖，�
 
 **退出条件**：E3 预算 + E1 搜索/定位证据；FTS 重建不修改 vault。
 
-### [S5 · rename/move 与 `links.rewrite`](s5-rename-rewrite.md)
+### [S5 · rename/move 与 `links.rewrite`](archive/s5-rename-rewrite.md)
 
 **交付**
 
@@ -129,7 +129,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 互不依赖，�
 
 **退出条件**：20 次改名 E1；失败注入不产生坏链接；路径身份规则复用 v0.2.5。
 
-### [S6 · 收口与验收](s6-closeout.md)
+### [S6 · 收口与验收](archive/s6-closeout.md)
 
 **交付**
 

@@ -262,21 +262,24 @@ fn perf_2k_single_doc_property_read() {
 
     let mut session = Session::new();
     session.open_vault(root.to_str().unwrap()).unwrap();
-    // 单文档属性读取 × 50 取观测
-    let started = std::time::Instant::now();
+    // 单文档属性读取 × 50 取 P50/P95 观测。
+    let mut times = Vec::with_capacity(50);
     let mut count = 0u32;
     for i in 0..50 {
+        let started = std::time::Instant::now();
         let snap = session.properties_get(&format!("doc{i:04}.md")).unwrap();
+        times.push(started.elapsed());
         count += snap.properties.len() as u32;
     }
-    let per = started.elapsed() / 50;
+    times.sort();
+    let p50 = times[(times.len() - 1) * 50 / 100];
+    let p95 = times[(times.len() - 1) * 95 / 100];
     eprintln!(
-        "s1-perf 单文档属性读取（2k vault）：{:?}/次（{} 属性行）",
-        per,
+        "s1-perf 单文档属性读取（2k vault）：p50={p50:?} p95={p95:?}（{} 属性行）",
         count / 50
     );
     // 目标线 16ms 不判缺陷；宽松上界 250ms 仅防退化
-    assert!(per < std::time::Duration::from_millis(250), "{per:?}");
+    assert!(p95 < std::time::Duration::from_millis(250), "{p95:?}");
 
     // 索引体积记录（含 properties 表）
     let db = root.join(".iris/index.sqlite3");

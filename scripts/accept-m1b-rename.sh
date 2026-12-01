@@ -281,11 +281,39 @@ grep -Fq '[Beta](beta-r20.md)' "$VAULT/gamma.md" || die "gamma 到 beta 的出�
 grep -Fq '![图](notes/assets/g.png)' "$VAULT/gamma.md" || die "图片出链未重定基"
 grep -Fq '"step":"doc_reattached"' "$EV/markers.jsonl" || die "移动后活动文档未重挂"
 
+# 4) 冲突错误矩阵：目标已存在 → 就地报错、文件与链接不动。
+GAMMA_HASH="$(shasum -a 256 "$VAULT/gamma.md" | awk '{print $1}')"
+keystroke k "command down"
+sleep 0.3
+printf '%s' "重命名" | pbcopy
+osa -e 'tell application "System Events" to keystroke "v" using command down'
+sleep 0.4
+key 36
+sleep 0.3
+ERR_BEFORE="$(marker_count '"step":"relocate_error"')"
+type_value "beta-r20.md"
+key 36
+wait_new '"step":"relocate_error"' "$ERR_BEFORE" 80 || die "冲突未上报"
+python3 - "$EV/markers.jsonl" <<'PY'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+hits = [r for r in rows if r.get("step") == "relocate_error"]
+assert hits, "没有 relocate_error"
+data = hits[-1]["data"]
+assert data["code"] == "DOC_EXISTS", data
+assert data["path"] == "gamma.md", data
+print("冲突错误断言通过:", data["code"])
+PY
+[ "$(shasum -a 256 "$VAULT/gamma.md" | awk '{print $1}')" = "$GAMMA_HASH" ] || die "冲突时文件被改动"
+screencapture -x -R80,80,1240,810 "$EV/rename-error.png"
+key 53 # 关闭弹窗
+sleep 0.2
+
 cp "$EV/markers.jsonl" "$OUT/m1b-rename-markers.jsonl"
-for shot in rename-dialog rename-20 move-dialog; do
+for shot in rename-dialog rename-20 move-dialog rename-error; do
   [ -f "$EV/$shot.png" ] && cp "$EV/$shot.png" "$OUT/m1b-rename-$shot.png"
 done
 cp "$VAULT/alpha.md" "$OUT/m1b-rename-alpha.md"
 cp "$VAULT/gamma.md" "$OUT/m1b-rename-gamma.md"
 
-echo "通过：改链 E1（20 次改名零断链/活动缓冲重挂/跨目录 move 出链 rebase）"
+echo "通过：改链 E1（20 次改名零断链/活动缓冲重挂/跨目录 move 出链 rebase/冲突不落盘）"

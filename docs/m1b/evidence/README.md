@@ -1,7 +1,7 @@
 # M1b 证据 manifest
 
-> 版本：v0.3.0（M1b S0–S5；S6 未完成）· 证据目录 `v0.3.0/`
-> 具体 pass/fail 与验收口径以 [../s3-properties-panel.md](../s3-properties-panel.md)、[../s4-search-fts.md](../s4-search-fts.md)、[../s5-rename-rewrite.md](../s5-rename-rewrite.md) 与后续 acceptance 为准；本文件只登记证据来源与边界。
+> 版本：v0.3.0（M1b S0–S6）· 证据目录 `v0.3.0/`
+> 具体 pass/fail 与验收口径以 [../archive/s3-properties-panel.md](../archive/s3-properties-panel.md)、[../archive/s4-search-fts.md](../archive/s4-search-fts.md)、[../archive/s5-rename-rewrite.md](../archive/s5-rename-rewrite.md) 与 [../acceptance.md](../acceptance.md) 为准；本文件只登记证据来源与边界。
 
 ## 本轮证据
 
@@ -26,13 +26,21 @@
 | `m1b-rename-rename-dialog.png` | 同上 | 文件行 ⋯ → 重命名弹窗 |
 | `m1b-rename-rename-20.png` | 同上 | 20 次改名后的文件清单 |
 | `m1b-rename-move-dialog.png` | 同上 | 移动弹窗 |
+| `m1b-rename-rename-error.png` | 同上 | 目标已存在：弹窗就地报错、文件未动 |
 | `m1b-rename-alpha.md` | 同上 | 20 次改名后的入链/块引用/嵌入磁盘结果 |
 | `m1b-rename-gamma.md` | 同上 | move 后出链与图片重定基结果 |
+| `m1b-perf-gui.txt` | `bash scripts/perf-gui.sh --strict` | 2k debug 冷启动/内存/击键 P95 |
+| `m1b-properties-perf.txt` | `bash scripts/perf-properties.sh` | 2k 属性读取 P50/P95 与属性索引体积 |
+| `m1b-dod-summary.txt` | `bash scripts/accept-m1b-dod.sh` | 120 条 curated 文献/属性/搜索规模摘要 |
+| `m1b-dod-markers.jsonl` | 同上 | DoD E1 marker（index/properties/search） |
+| `m1b-dod-corpus.png` | 同上 | 120 条语料的属性面板 |
+| `m1b-dod-search.png` | 同上 | 全库搜索 limit=50 |
 
 ## 边界
 
 - E1 使用 debug 测试钩子；marker 不是生产事件。
 - `property_buffer_synced` 只证明写后活动编辑器协调器文本已重挂，不替代磁盘断言；磁盘由脚本中的 Python 断言另证。
-- 本轮未重跑 M1a 的 S3–S6 E1、M1a 的 20k/500MB GUI 测试与 release 冷启动；M1b S6 的收口证据尚未产生。S4 的 20k 搜索预算见 `m1b-search-perf.txt`，S5 的 20 次改名/移动见 `m1b-rename-markers.jsonl`。
+- 本轮未重跑 M1a 的 S3–S6 E1、M1a 的 20k/500MB GUI 测试与 release 冷启动；M1b 的 20k 搜索/属性预算见 `m1b-search-perf.txt`，2k GUI/属性见 `m1b-perf-gui.txt`/`m1b-properties-perf.txt`。
 - `m1b-search-perf.txt` 为 release 口径：2k 与 20k 均断言 ≥3 标量 P95 <50ms；1–2 标量 2k <100ms、20k 记录；索引体积 <文本 ×3。debug 数值不作为预算证据。
+- DoD 语料是人工构造的 `dogfood/m1b/`（120 条），**不是真实个人 dogfood**；真实文献 DoD 标 PARTIAL/curated。
 - E1 在 `v0.3.0` 分支上生成，不覆盖 `docs/m1a/evidence/`。
