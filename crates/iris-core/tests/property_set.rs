@@ -304,6 +304,13 @@ fn readonly_dir_fails_and_keeps_original() {
         before,
         "失败不得改文件"
     );
+    // 写失败不留临时半文件（s2 §4.4）
+    let mut names: Vec<String> = fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, vec![".iris", "a.md", "iris.yaml"], "不得残留临时文件");
     let _ = fs::remove_dir_all(&root);
 }
 
