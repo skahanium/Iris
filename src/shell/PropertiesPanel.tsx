@@ -92,7 +92,7 @@ export function PropertiesPanel({
       return;
     }
     const value = textToValue(row.type, text);
-    if (value === null) {
+    if (value === undefined) {
       setDraft(row.key, { text, dirty: true, error: "非法值" });
       return;
     }

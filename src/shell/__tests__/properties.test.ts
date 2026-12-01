@@ -97,10 +97,13 @@ describe("面板级只读与读取失败", () => {
     expect(g.hint).toContain("iris.yaml");
   });
 
-  it("未知类型笔记只读", () => {
+  it("未知类型笔记只读（快照含 type 键时仍生效）", () => {
     const s = snap({
       type: "diary",
-      properties: [{ key: "title", type: "unknown", value: "x" }],
+      properties: [
+        { key: "type", type: "text", value: "diary" },
+        { key: "title", type: "unknown", value: "x" },
+      ],
       warnings: ["笔记类型 `diary` 不在注册表，属性只读"],
     });
     const g = panelReadonly(s, typesView(types(), false));
@@ -121,11 +124,20 @@ describe("值文本化与校验", () => {
     expect(valueToText(null)).toBe("");
     expect(valueToText(["a", "b"])).toBe("a, b");
     expect(textToValue("number", " 4.5 ")).toBe(4.5);
-    expect(textToValue("number", "abc")).toBeNull();
+    expect(textToValue("number", "abc")).toBeUndefined();
     expect(textToValue("date", "2017-05-01")).toBe("2017-05-01");
-    expect(textToValue("date", "2017/5/1")).toBeNull();
+    expect(textToValue("date", "2017/5/1")).toBeUndefined();
     expect(textToValue("multi_select", "a, b ,")).toEqual(["a", "b"]);
     expect(textToValue("text", " x ")).toBe(" x ");
+  });
+
+  it("空值语义：text/列表保留；其余类型清空即删除", () => {
+    expect(textToValue("text", "")).toBe("");
+    expect(textToValue("multi_select", "")).toEqual([]);
+    expect(textToValue("number", "")).toBeNull();
+    expect(textToValue("date", "")).toBeNull();
+    expect(textToValue("select", "")).toBeNull();
+    expect(textToValue("note_ref", "")).toBeNull();
   });
 
   it("validateText 就地提示", () => {
@@ -136,10 +148,12 @@ describe("值文本化与校验", () => {
   });
 
   it("isDirtyValue 区分空值与删除", () => {
-    expect(isDirtyValue(null, "")).toBe(true); // 空输入提交 ""
+    expect(isDirtyValue(null, "")).toBe(true); // text 空输入提交 ""（写入空值）
     expect(isDirtyValue("", "")).toBe(false);
-    expect(isDirtyValue(null, null)).toBe(false);
+    expect(isDirtyValue(null, null)).toBe(false); // 未赋值 + 删除 = no-op
+    expect(isDirtyValue("x", null)).toBe(true); // 已赋值 + 删除 = 变更
     expect(isDirtyValue(["a"], ["a"])).toBe(false);
     expect(isDirtyValue(["a"], ["a", "b"])).toBe(true);
+    expect(isDirtyValue(1, undefined)).toBe(false); // 无效不提交
   });
 });

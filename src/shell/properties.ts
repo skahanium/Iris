@@ -87,13 +87,9 @@ export function buildRows(
     if (seen.has(prop.key)) continue;
     seen.add(prop.key);
     const def = propDef(types, noteType, prop.key);
-    rows.push(makeRow(keyOf(prop.key), def, prop, snapshot, true));
+    rows.push(makeRow(prop.key, def, prop, snapshot, true));
   }
   return rows;
-}
-
-function keyOf(key: string): string {
-  return key;
 }
 
 function makeRow(
@@ -136,11 +132,8 @@ export function panelReadonly(
   if (snapshot.type !== null && types.empty) {
     return { readonly: true, hint: "类型注册表为空：请在 vault 根编辑 iris.yaml 后重试。" };
   }
-  if (
-    snapshot.type !== null &&
-    snapshot.properties.every((p) => p.type === "unknown") &&
-    snapshot.warnings.some((w) => w.includes("不在注册表"))
-  ) {
+  // 未知类型：直接查注册表（type 键自身固定 text，不能按字段类型推断）
+  if (snapshot.type !== null && !types.names.includes(snapshot.type)) {
     return { readonly: true, hint: "笔记类型不在注册表，属性只读。" };
   }
   return { readonly: false, hint: null };
@@ -162,26 +155,34 @@ export function valueToText(value: PropValue): string {
   return String(value);
 }
 
-/** 文本 → 值（按类型）。返回 null 表示客户端校验失败。 */
-export function textToValue(type: string, text: string): PropValue | null {
+/**
+ * 文本 → 值（按类型）。`undefined` = 客户端校验失败；`null` = 删除键。
+ *
+ * 空值语义（spec §2.5）：text 空串与列表空数组保留为键；其余类型
+ * （number/date/select/note_ref）没有有意义的空值，清空即删除。
+ */
+export function textToValue(type: string, text: string): PropValue | undefined {
   const t = text.trim();
   switch (type) {
     case "number": {
-      if (t === "") return "";
+      if (t === "") return null; // 清空 = 删除
       const n = Number(t);
-      if (!Number.isFinite(n)) return null;
-      return n;
+      return Number.isFinite(n) ? n : undefined;
     }
     case "date":
-      if (t === "") return "";
-      return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : null;
+      if (t === "") return null;
+      return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : undefined;
     case "checkbox":
       return t === "true";
+    case "select":
+      return t === "" ? null : t;
+    case "note_ref":
+      return t === "" ? null : t;
     case "multi_select":
     case "note_refs":
       return t === "" ? [] : t.split(",").map((s) => s.trim()).filter((s) => s !== "");
     default:
-      // text / select / note_ref / unknown
+      // text / unknown：空串保留为键（与删除语义不同）
       return text;
   }
 }
@@ -201,11 +202,12 @@ export function validateText(type: string, text: string): string {
   return "";
 }
 
-/** 草稿是否需要提交（与当前值比较）。 */
-export function isDirtyValue(current: PropValue, draft: PropValue | null): boolean {
-  if (draft === null) return false;
-  if (Array.isArray(current) && Array.isArray(draft)) {
-    return current.length !== draft.length || current.some((v, i) => v !== draft[i]);
+/** 草稿是否需要提交（与当前值比较）；`undefined`（无效）不提交。 */
+export function isDirtyValue(current: PropValue, next: PropValue | undefined): boolean {
+  if (next === undefined) return false;
+  if (next === null) return current !== null; // 删除仅在已赋值时是变更
+  if (Array.isArray(current) && Array.isArray(next)) {
+    return current.length !== next.length || current.some((v, i) => v !== next[i]);
   }
-  return current !== draft;
+  return current !== next;
 }
