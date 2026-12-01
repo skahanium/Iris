@@ -76,13 +76,40 @@ export function buildRows(
 
   // 注册表字段（按注册表顺序）：已赋值/空行占位
   const declared = noteType ? (types?.types[noteType]?.properties ?? {}) : {};
-  for (const key of Object.keys(declared)) {
+  const declaredOrder = noteType
+    ? (types?.types[noteType]?.property_order ?? Object.keys(declared))
+    : [];
+  const orderedKeys = [
+    ...declaredOrder.filter((key) => key in declared),
+    ...Object.keys(declared).filter((key) => !declaredOrder.includes(key)),
+  ];
+  for (const key of orderedKeys) {
+    if (key === "type") continue; // type 是身份选择器，单独一行
     seen.add(key);
     const def = propDef(types, noteType, key);
     const prop = assigned.get(key);
     rows.push(makeRow(key, def, prop ?? null, snapshot, false));
   }
-  // 文件中的其余键（未知属性只读；type 键不在注册表声明时也只读展示）
+  // type 是普通属性但语义特殊：用注册表类型名做下拉，允许更换类型。
+  if (noteType !== null) {
+    seen.add("type");
+    const typeProp = assigned.get("type");
+    const names = types ? Object.keys(types.types) : [];
+    const current = typeof typeProp?.value === "string" ? typeProp.value : null;
+    const options = current && !names.includes(current) ? [current, ...names] : names;
+    rows.push({
+      key: "type",
+      label: "类型",
+      keyName: "type",
+      type: "select",
+      options,
+      value: typeProp?.value ?? null,
+      assigned: typeProp !== undefined,
+      readonly: false,
+      invalid: false,
+    });
+  }
+  // 文件中的其余键（未知属性只读）
   for (const prop of snapshot.properties) {
     if (seen.has(prop.key)) continue;
     seen.add(prop.key);

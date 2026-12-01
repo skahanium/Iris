@@ -1,6 +1,6 @@
 # 设计规约：数据与交互契约
 
-> v0.23 · 2026-11-30 · 状态：冻结
+> v0.24 · 2026-12-01 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -130,7 +130,7 @@ plugins:
   enabled: []        # 插件 ID 启停，可审计
 ```
 
-- 属性定义两种形态：`key: <type>` 简写，或 `key: {type, label?, options?}`。`label` 是界面显示名的唯一来源，缺失时回退键名；`select` 必须有 `options`。
+- 属性定义两种形态：`key: <type>` 简写，或 `key: {type, label?, options?}`。`label` 是界面显示名的唯一来源，缺失时回退键名；`select` 必须有 `options`。声明顺序是属性面板/视图字段的默认展示顺序；注册表快照同时返回 `property_order`，缺失顺序时按查找表顺序回退。
 - `iris.yaml` 核心键：`dialect / types / plugins.enabled`；未知键保留不删。M1b 只读注册表：不提供编辑 UI、不写 `iris.yaml`；malformed 时 vault 照常打开，类型化写入禁用并告警。
 - 坏 YAML frontmatter：文档仍入库、正文仍索引，属性置空并在索引标错；不阻断其他文档。
 - 未知类型：笔记 `type` 不在注册表时属性只读展示 + 警告，`property.set` 拒绝类型化写入；`type` 键本身豁免“已声明属性”检查，值必须是注册表中的类型名（注册表为空时 `type` 亦只读）。
@@ -369,3 +369,4 @@ columns: [title, authors, year, rating, status]
 | 2026-11-30 | v0.21 | v0.2.5 地基收口：NFC 身份键/磁盘原形 IO、重复 NFC 链接悬空、symlink 全链路不跟随、链接路径 `#`/`%` 编码、写入保留 mode 与 macOS ACL/xattr 尽力复制、性能 strict 门禁与 20k/500MB 规模实测 |
 | 2026-11-30 | v0.22 | v0.2.6 自检补丁：原子写只复制 ACL/xattr，不复制旧 mtime；保存后 mtime 必须推进，避免同长度保存被索引对账误判；补 NFC 无索引回退测试 |
 | 2026-11-30 | v0.23 | M1b S0 契约：改链语义（部分失败/幂等/大小写-only/crash 残留）与 `doc.rename`/`doc.move` 成功+`partial` 返回；frontmatter 严格子集、label/注册表形态、`null` 删键与空值/换行语义、`type` 引导写、`---`/`...` 写回边界；活动缓冲自写协议（`ensureSaved → readDoc/attachDoc`）；`tag:` 移 M2；FTS 块行与标题口径、≥3 标量 2k/20k <50ms、短查询 2k <100ms/20k 记录；单文档属性读取目标线 |
+| 2026-12-01 | v0.24 | M1b S3 自检：`types_get` 增加 `property_order`（`iris.yaml` 声明顺序，缺失回退查找表顺序）；属性面板按声明顺序展示，`type` 为可更换的类型选择器；只读行不得删除 |

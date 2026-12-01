@@ -685,6 +685,9 @@ pub struct PropDef {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct TypeDef {
     pub properties: BTreeMap<String, PropDef>,
+    /// `iris.yaml` 中的声明顺序（面板/视图展示用；`properties` 仍是查找表）。
+    #[serde(default)]
+    pub property_order: Vec<String>,
 }
 
 /// 注册表快照（`types_get` 返回形状，commands 冻结）。
@@ -829,8 +832,15 @@ fn parse_registry_rows(lines: &[&str], reg: &mut Registry) -> Result<(), String>
                 i = parse_level_block(&rows, i + 1, *indent, reg, parse_plugin_level)?;
             }
             other => {
+                // 未知顶层键是数据，不是错误：跳过它的整个缩进块（子配置
+                // 对 M1b 不透明），继续解析后面的核心键；否则任何带嵌套的
+                // 未知配置都会把整份注册表误判为 malformed。
                 reg.raw_keys.push(other.to_string());
-                i += 1;
+                let mut j = i + 1;
+                while j < rows.len() && rows[j].1 > *indent {
+                    j += 1;
+                }
+                i = j;
             }
         }
     }
@@ -887,6 +897,7 @@ fn parse_type_level(
     }
     let mut tdef = TypeDef {
         properties: BTreeMap::new(),
+        property_order: Vec::new(),
     };
     // grand 中只认 `properties:`；未知键保留
     let mut i = 0usize;
@@ -924,6 +935,9 @@ fn parse_type_level(
                         options: None,
                     }
                 };
+                if !tdef.properties.contains_key(&pkey) {
+                    tdef.property_order.push(pkey.clone());
+                }
                 tdef.properties.insert(pkey, def);
             }
             i = j;
@@ -1707,7 +1721,10 @@ mod tests {
                 options: None,
             },
         );
-        let t = TypeDef { properties: props };
+        let t = TypeDef {
+            properties: props,
+            property_order: vec!["authors".into()],
+        };
         let v = serde_json::to_value(&t).unwrap();
         let def = &v["properties"]["authors"];
         assert_eq!(def["type"], "text");
@@ -1872,7 +1889,12 @@ mod tests {
             \x20     status: { type: select, options: [待读, 在读] }\n\
             plugins:\n\
             \x20 enabled: []\n\
-            unknown_top: keep\n";
+            unknown_top: keep\n\
+            unknown_nested:\n\
+            \x20 child: leave me\n\
+            \x20 deeper:\n\
+            \x20   x: 1\n\
+            tail: after\n";
         let reg = parse_registry(yaml);
         assert!(!reg.malformed, "{:?}", reg.warnings);
         assert_eq!(reg.dialect, Some(1));
@@ -1880,7 +1902,18 @@ mod tests {
         assert_eq!(src.properties["authors"].type_, "text");
         assert_eq!(src.properties["rating"].label.as_deref(), Some("评分"));
         assert_eq!(src.properties["status"].options.as_ref().unwrap().len(), 2);
+        assert_eq!(
+            src.property_order,
+            vec![
+                "authors".to_string(),
+                "rating".to_string(),
+                "status".to_string()
+            ]
+        );
         assert!(reg.raw_keys.contains(&"unknown_top".to_string()));
+        assert!(reg.raw_keys.contains(&"unknown_nested".to_string()));
+        assert!(reg.raw_keys.contains(&"tail".to_string()));
+        assert_eq!(reg.dialect, Some(1), "未知嵌套键后的核心键仍须解析");
     }
 
     #[test]

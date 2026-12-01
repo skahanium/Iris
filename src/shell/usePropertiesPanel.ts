@@ -71,6 +71,35 @@ export function usePropertiesPanel({
   markerRef.current = onMarker;
   syncWriteRef.current = syncWrite;
 
+  // E1 仅：输出字段/类型按钮的视口矩形，避免验收脚本依赖 Tab 顺序。
+  const emitGeometry = useCallback((path: string) => {
+    let tries = 0;
+    const measure = () => {
+      const rect = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width, h: r.height };
+      };
+      const fields = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-property-input]"),
+      ).map((el) => ({
+        key: el.dataset.propertyInput ?? "",
+        ...rect(el),
+      }));
+      // React 提交与 rAF 有先后抖动；字段还没挂上时再等一帧，避免 E1
+      // 读到空几何后点到旧坐标。
+      if (fields.length === 0 && tries < 10) {
+        tries += 1;
+        requestAnimationFrame(measure);
+        return;
+      }
+      const buttons = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-marker="property_type_confirm"]'),
+      ).map((el) => ({ key: "type_confirm", ...rect(el) }));
+      void markerRef.current?.("properties_geometry", { doc: path, fields, buttons });
+    };
+    requestAnimationFrame(measure);
+  }, []);
+
   const refresh = useCallback(
     (reason: string) => {
       const active = () =>
@@ -106,6 +135,7 @@ export function usePropertiesPanel({
               reason,
               count: snap.properties.length,
             });
+            emitGeometry(doc);
           }
         } catch (e: unknown) {
           if (seq !== seqRef.current || !active()) return;
@@ -122,7 +152,7 @@ export function usePropertiesPanel({
         }
       })();
     },
-    [doc, open, tab],
+    [doc, open, tab, emitGeometry],
   );
 
   // 文档切换/开合/换 tab 时加载或失效

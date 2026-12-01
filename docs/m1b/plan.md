@@ -1,6 +1,6 @@
 # M1b 分步建设计划：属性、搜索与改链（v0.3.0）
 
-> 状态：**S3 交付完成，待评审确认**。本文件是 M1b 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
+> 状态：**S0–S3 实现与 E1 完成，待评审确认；S4–S6 未开工**。本文件是 M1b 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
 > 分支：`v0.3.0`（从 `main` 新建）· 版本：0.3.0 · 契约：[spec.md](../spec.md) · 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M1a 已收口到 v0.2.6；v0.2.0–v0.2.6 tag 不动。
 
@@ -23,7 +23,7 @@ M1b 把 vault 从“可链接的 Markdown”推进到“可查询、可整理的
 | 类型注册表 | M1b **只读** `iris.yaml`；属性定义支持 `key: text` 简写或 `{type,label?,options?}`；未知键保留；malformed 只告警并禁用类型化写入 | 注册表编辑 UI 归 M2；`label` 是中文显示标签的唯一来源，缺失时回退键名 |
 | 未知类型 | 笔记 `type` 不在注册表时属性只读展示 + 警告；`property.set` 拒绝类型化写入；`type` 键本身豁免“已声明属性”检查，值必须是注册表类型（注册表为空时只读提示） | 避免用错误 schema 写坏文件；同时允许从零选择类型 |
 | 属性类型 | `text/number/date/checkbox/select/multi_select/note_ref/note_refs`；date 为 `YYYY-MM-DD`；text 拒绝换行；note_ref 为 vault 内安全路径（NFC 归一、不带 `%` 编码），允许暂时缺失 | 与 spec §2.5 对齐；单行输入不产生多行 YAML |
-| 属性面板 | 右侧栏 tab 顺序 `大纲 / 反链 / 属性`；无类型时先选类型；注册表字段以空行占位，支持“添加字段”和显式“删除字段”；空输入提交 `""`，删除提交 `null`；rating 用 number 输入，星级控件留 M4 评估 | 与现状/屏 5 对齐；从零整理笔记必须有入口 |
+| 属性面板 | 右侧栏 tab 顺序 `大纲 / 反链 / 属性`；无类型时先选类型，已类型笔记也可更换类型；注册表字段按 `property_order` 展示并以空行占位，支持“添加字段”和显式“删除字段”；空输入提交 `""`，删除提交 `null`；rating 用 number 输入，星级控件留 M4 评估 | 与现状/屏 5 对齐；从零整理笔记必须有入口 |
 | FTS 范围 | 同一 `.iris` SQLite 内建 FTS5 trigram；**按块一行**（doc/address/block_id/text）；标题匹配走 `documents.title`，不重复进 FTS | 返回可按块定位；避免标题重复导致索引膨胀 |
 | 短查询 | ≥3 个 Unicode 标量走 FTS5；1–2 个字符走 `LIKE` 回退并标“短查询”；2k 短查询硬门槛 <100ms，20k 只记录不判缺陷 | trigram 对 <3 字符无索引；把排除写进 spec §4.1，避免字面 FAIL |
 | 搜索结果 | 固定 `{path,title,address:string|null,snippet,ranges,score,short_query}`；`ranges` 为 UTF-16 半开区间 `[start,end)`，相对 `snippet`；snippet 纯文本，不返回 HTML | 与项目偏移口径一致；UI 用 React 渲染 `<mark>` |
@@ -93,7 +93,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 互不依赖，�
 
 **交付**
 
-- 右栏 tab 顺序 `大纲/反链/属性`；无类型笔记先选注册表类型，再显示字段。
+- 右栏 tab 顺序 `大纲/反链/属性`；无类型笔记先选注册表类型，已类型笔记通过类型选择器更换；注册表字段按 `property_order` 展示。
 - 注册表字段以空行占位，支持“添加字段”和显式“删除字段”；label 来自 `iris.yaml`，缺失回退键名。
 - 八类控件：text/number/date/checkbox/select/multi_select/note_ref(s)；rating 用 number 输入，星级控件留 M4。
 - 空输入提交 `""`，删除字段提交 `null`；非法值就地提示；未知类型/坏注册表只读 + 警告；空态“这篇笔记还没有信息字段，点此添加”。

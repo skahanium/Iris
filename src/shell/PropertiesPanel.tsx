@@ -114,7 +114,7 @@ export function PropertiesPanel({
   };
 
   const commitDelete = async (row: FieldRow) => {
-    if (readonly || busy || !row.assigned) return;
+    if (readonly || busy || !row.assigned || row.readonly || row.key === "type") return;
     const ok = await onCommit(row.key, null);
     if (ok) {
       setDrafts((prev) => {
@@ -176,6 +176,7 @@ export function PropertiesPanel({
               value={typePick}
               disabled={busy}
               onChange={(e) => setTypePick(e.target.value)}
+              data-property-input="type"
               data-marker="property_type_pick"
             >
               <option value="">选择类型…</option>
@@ -230,7 +231,7 @@ export function PropertiesPanel({
                   {row.label}
                 </span>
                 <span className={styles.keyName}>{row.keyName}</span>
-                {row.assigned && !readonly && !busy && (
+                {row.assigned && !readonly && !row.readonly && !busy && row.key !== "type" && (
                   <button
                     type="button"
                     className={styles.delete}

@@ -1,6 +1,6 @@
 # M1b S3 · 属性面板
 
-> 所属：M1b · 依赖：S1/S2 · 规模：M（3–4 天） · 状态：**S3 交付完成，待评审确认**
+> 所属：M1b · 依赖：S1/S2 · 规模：M（3–4 天） · 状态：**S3 实现与 E1 完成，待评审确认**
 > 总纲：[plan.md](plan.md) · 设计：[屏 5](../design/mockups/5-properties.html)、[design README](../design/README.md)
 
 ## 1. 目标
@@ -12,7 +12,7 @@
 ### 做
 
 - 右侧栏“属性”tab（屏 5）；空态、加载、错误、只读状态。
-- 无类型笔记先选注册表类型；注册表字段以空行占位，支持添加/删除字段。
+- 无类型笔记先选注册表类型；已类型笔记通过类型选择器更换类型；注册表字段按 `property_order` 展示，支持空行占位、添加/删除字段。
 - 八类控件：text/number/date/checkbox/select/multi_select/note_ref(s)；rating 用 number 输入。
 - `properties_get` 读取；`property.set` 单键写回；写后单步撤销提示。
 - 窄屏右栏自动收起（不做堆叠）；键盘可达；样式走「砚」token。
@@ -75,6 +75,7 @@
 | 撤销 | 单步撤销成功写回旧值；失败可见 |
 | 键盘/窄屏 | 焦点可达；880px 右栏收起；无横向滚动 |
 | 测试 | 组件测试 + App 集成；E1 脚本 `accept-m1b-properties.sh` |
+| 证据 | `docs/m1b/evidence/v0.3.0/`：markers、面板/编辑/非法值/类型引导/窄屏截图、最终磁盘 frontmatter |
 | 门禁 | fmt/clippy/test、typecheck/lint/build、check-version/boundaries |
 
 ## 6. 风险与退出

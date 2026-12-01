@@ -1,6 +1,6 @@
 # M1b 入口：属性、搜索与改链（v0.3.0）
 
-> 状态：**S3 交付完成，待评审确认**（S0–S2 已落地；S3 属性面板可用）。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
+> 状态：**S0–S3 实现与 E1 完成，待评审确认；S4–S6 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
 > 前置：M1a v0.2.6 收口（[M1a acceptance](../m1a/acceptance.md)）；分支已从 `main` 新建 `v0.3.0`，版本 0.3.0。
 > 契约：[spec.md](../spec.md) · [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M1b](../roadmap.md)
 
@@ -43,7 +43,7 @@
 
 ## 6. 证据政策
 
-沿用 M1a：E1 真实应用 + 真实 vault + 磁盘/审计；E2 内核/会话；E3 bench/模拟；S 环境性 SKIP。每个 DoD 必须有 E1 或明确降级理由；release 与 dogfood 不冒充。
+沿用 M1a：E1 真实应用 + 真实 vault + 磁盘/审计；E2 内核/会话；E3 bench/模拟；S 环境性 SKIP。每个 DoD 必须有 E1 或明确降级理由；release 与 dogfood 不冒充。当前 S3 证据见 [evidence/README.md](evidence/README.md)。
 
 ## 7. 退出条件
 

@@ -16,6 +16,7 @@ function types(): TypesSnapshot {
           status: { type: "select", options: ["待读", "在读"] },
           tags: { type: "multi_select" },
         },
+        property_order: ["title", "year", "read", "status", "tags"],
       },
     },
     warnings: [],
@@ -69,6 +70,28 @@ describe("PropertiesPanel", () => {
     expect(year.value).toBe("2017");
     // 注册表 status 未赋值 → 空行占位
     expect(screen.getByLabelText("status")).toBeTruthy();
+  });
+
+  it("type 行是类型选择器；只读行不提供删除入口", () => {
+    const { onCommit } = renderPanel({
+      snapshot: snap({
+        properties: [
+          { key: "type", type: "text", value: "source" },
+          { key: "title", type: "text", value: "样例" },
+          { key: "my_note", type: "unknown", value: "x" },
+        ],
+      }),
+    });
+    const typeSelect = screen.getByLabelText("类型") as HTMLSelectElement;
+    expect(typeSelect.value).toBe("source");
+    expect(screen.getByLabelText("删除字段 标题")).toBeTruthy();
+    expect(screen.queryByLabelText("删除字段 类型")).toBeNull();
+    expect(screen.queryByLabelText("删除字段 my_note")).toBeNull();
+
+    fireEvent.change(typeSelect, { target: { value: "source" } });
+    fireEvent.blur(typeSelect);
+    // 同值不提交
+    expect(onCommit).not.toHaveBeenCalled();
   });
 
   it("无类型笔记显示类型引导；设置后写 type", async () => {

@@ -24,6 +24,7 @@ function types(overrides: Partial<TypesSnapshot> = {}): TypesSnapshot {
           tags: { type: "multi_select" },
           advisor: { type: "note_ref" },
         },
+        property_order: ["title", "year", "status", "tags", "advisor"],
       },
     },
     warnings: [],
@@ -60,12 +61,17 @@ describe("buildRows", () => {
       "status",
       "tags",
       "title",
+      "type",
       "year",
     ]);
     expect(byKey.title.label).toBe("标题"); // iris.yaml label
     expect(byKey.year.label).toBe("year"); // 回退键名
     expect(byKey.year.assigned).toBe(false);
     expect(byKey.year.value).toBeNull();
+    // type 是类型选择器，不按未知属性只读
+    expect(byKey.type.type).toBe("select");
+    expect(byKey.type.readonly).toBe(false);
+    expect(byKey.type.options).toEqual(["source"]);
     // 未知属性只读
     expect(byKey.my_note.readonly).toBe(true);
     expect(byKey.title.readonly).toBe(false);

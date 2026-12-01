@@ -93,7 +93,7 @@
 | `export.progress` | phase, pct | 导出进度（M3） |
 | `export.done` | path, format | 导出完成（M3） |
 
-## M1b S0 契约冻结（spec v0.23 · 未实现）
+## M1b S0 契约冻结（spec v0.23；S3 增补 property_order 至 v0.24）
 
 > 状态：参数、返回、错误码已冻结（S0 评审）；实现归 M1b S1–S5，不在本步写功能代码。
 > UI 调用只读 IPC，插件调用公共命令，二者共享同一实现，禁止两套语义。
@@ -103,7 +103,7 @@
 
 - 参数：`doc: string`、`key: string`、`value: string|number|boolean|string[]|null`、`expectedHash: string`（必填）。
 - 值语义：`null` 删除该顶层键；空字符串/空列表保留为空值，不删键；text 值含换行拒绝。
-- 校验：非 `null` 值写入时 `key` 须为 `type` 或笔记所属注册表类型已声明的属性；删除（`value: null`）对任意现有键可用，不要求已声明。`type` 键豁免“已声明属性”检查，但值必须是注册表中的类型名（注册表为空时 `type` 亦只读）；select 值须在 `options`；note_ref(s) 为 vault 内安全路径（NFC 归一、不带 `%` 编码），允许暂时缺失。
+- 校验：非 `null` 值写入时 `key` 须为 `type` 或笔记所属注册表类型已声明的属性；删除（`value: null`）可作用于可安全写回的现有键（不要求已声明；unsupported 结构仍拒绝 `INVALID_FRONTMATTER`）。`type` 键豁免“已声明属性”检查，但值必须是注册表中的类型名（注册表为空时 `type` 亦只读）；select 值须在 `options`；note_ref(s) 为 vault 内安全路径（NFC 归一、不带 `%` 编码），允许暂时缺失。
 - 返回：`{hash: string, key: string, value: string|number|boolean|string[]|null}`（写后全文 hash 与归一化值）。
 - 错误：`WRITE_CONFLICT`（expectedHash 不符）、`INVALID_PROPERTY`（非法值/未声明属性/未知类型类型化写/text 换行）、`INVALID_FRONTMATTER`（坏 frontmatter 或目标键为锚点/别名/多行块/自定义 tag）、`INVALID_PARAMS`、`DOC_NOT_FOUND`、`PERMISSION_DENIED` / `IO`（只读或写失败，原文件不变）。
 - 写后：同步索引与 `properties_get`；不广播 `doc.changed`（自写过滤），面板用返回值刷新；活动文档按 spec §3.1 重挂缓冲。
@@ -144,7 +144,7 @@
 ### `types_get`（只读 IPC · M1b S1）
 
 - 参数：无。不依赖索引。
-- 返回：`{dialect: number|null, types: Record<string, {properties: Record<string, {type: string, label?: string, options?: string[]}>}>, warnings: string[]}`。
+- 返回：`{dialect: number|null, types: Record<string, {properties: Record<string, {type: string, label?: string, options?: string[]}>, property_order: string[]}>, warnings: string[]}`；`property_order` 是 `iris.yaml` 声明顺序，UI 按此展示。
   - `iris.yaml` 不存在：返回空注册表（`types: {}`），不是错误。
   - 属性定义支持 `key: <type>` 简写与 `{type,label?,options?}`；`label` 缺失回退键名。
 - 错误：`INVALID_REGISTRY`（malformed：类型化写入禁用，vault 照常打开）。
@@ -173,6 +173,6 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - S4 新增只读查询 `outline`（文档大纲）与 `missing_assets`（缺失附件），不注册为命令；本步无新命令。嵌入内容解析复用 `block_get_by_id` / `doc_read`，装饰层只读，不产生写入。
 - S5 新增只读查询 `file_list`（文件清单，独立于 documents 表），不注册为命令；附件变化经 `docs.changed` 刷新清单，不触发索引解析。
 - v0.2.1 新增只读查询 `invalid_links`（非法链接，不依赖索引）；编辑器以 `〔非法链接 · 路径〕` 占位显示，源码模式保留原文。
-- M1b 命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）与只读 IPC（`properties_get`、`types_get`、`search_full_text`）已于 S0（spec v0.23）冻结参数/返回/错误码，见上节。S1 已实现只读 IPC `properties_get` / `types_get`；S2 已实现内部命令 `property.set`（`INVALID_PROPERTY` / `INVALID_FRONTMATTER` 已入 `error.rs`；删除（null）任意现有键可用，非 null 值写入限 `type`/已声明属性）；其余命令**未实现**（归 S4–S5），完成后代码注册表与本文件对账。
+- M1b 命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）与只读 IPC（`properties_get`、`types_get`、`search_full_text`）已于 S0（spec v0.23；S3 增补 property_order 至 v0.24）冻结参数/返回/错误码，见上节。S1 已实现只读 IPC `properties_get` / `types_get`；S2 已实现内部命令 `property.set`（`INVALID_PROPERTY` / `INVALID_FRONTMATTER` 已入 `error.rs`；删除（null）可作用于可安全写回的现有键，非 null 值写入限 `type`/已声明属性）；其余命令**未实现**（归 S4–S5），完成后代码注册表与本文件对账。
 - v0.2.3 文件树工具条（排序/折叠展开/搜索/eye/关闭文件面板/定位）是宿主 UI，不新增插件命令；`folder.create` 是内部写入命令。
 - v0.2.5 未新增命令：`doc.save` / `doc.create` / `block.freeze` / `doc.reload` 统一文档路径闸门；`link.insert` 在目标 NFC 键歧义或不存在时返回悬空，不报假成功。插件 caller/capability 尚未实现，当前只有宿主调用；契约在 M1b 入口评审，插件运行时落地。

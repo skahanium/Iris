@@ -135,6 +135,9 @@ export default function App() {
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
   const [missingPath, setMissingPath] = useState<string | null>(null);
   const [navLock, setNavLock] = useState<"idle" | "opening" | "selecting" | "reloading">("idle");
+  // 属性写回期间锁编辑器：写前 ensureSaved、写后 attachDoc；若异步窗口内继续
+  // 输入，attachDoc 会覆盖未保存字节（spec §3.1 活动缓冲自写）。
+  const [propertyWriting, setPropertyWriting] = useState(false);
 
   const docSession = useDocSession();
   const editorViewRef = useRef<EditorView | null>(null);
@@ -831,8 +834,9 @@ export default function App() {
   // 属性写回（spec §3.1 自写协议）：冲刷 → 写 → 重挂缓冲；错误 toast 不吞
   const syncPropertyWrite = useCallback(
     async (doc: string, key: string, value: PropValue | null) => {
+      setPropertyWriting(true);
       try {
-        return await setPropertyAndSync({
+        const result = await setPropertyAndSync({
           doc,
           key,
           value,
@@ -840,10 +844,22 @@ export default function App() {
           readDoc,
           attachDoc: (path, text, hash) => attachDoc(path, text, hash, false),
         });
+        if (result && testRef.current?.hook) {
+          const latest = docSession.ref.current?.coordinator?.getLatestText() ?? "";
+          void testMarker("property_buffer_synced", {
+            doc,
+            key,
+            hash: result.hash,
+            text: latest,
+          });
+        }
+        return result;
       } catch (e: unknown) {
         setToast(errorText(e));
         setToastAction(null);
         throw e;
+      } finally {
+        setPropertyWriting(false);
       }
     },
     [attachDoc, ensureSaved],
@@ -1935,6 +1951,7 @@ export default function App() {
                     docStatus?.kind === "conflict" ||
                     selectedReadOnly ||
                     missingPath !== null ||
+                    propertyWriting ||
                     navLock !== "idle"
                   }
                   autoFocus={editorFocus}

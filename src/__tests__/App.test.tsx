@@ -89,6 +89,7 @@ const h = vi.hoisted(() => {
           title: { type: "text", label: "标题" },
           year: { type: "number" },
         },
+        property_order: ["title", "year"],
       },
     },
     warnings: [],
@@ -1460,6 +1461,34 @@ describe("属性面板（M1b S3 集成）", () => {
       key: "title",
       value: "样例",
     });
+  });
+
+  it("属性写回在途时锁定编辑器，写完后解锁", async () => {
+    let release!: (value: { hash: string; key: string; value: unknown }) => void;
+    h.setPropertyAndSync.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    await mountWithDoc();
+    fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+    await screen.findByRole("tab", { name: "属性" });
+    fireEvent.click(screen.getByRole("tab", { name: "属性" }));
+    const title = await screen.findByLabelText("标题");
+    fireEvent.change(title, { target: { value: "新标题" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalled());
+
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    expect(view!.state.readOnly).toBe(true);
+
+    await act(async () => {
+      release({ hash: "h1", key: "title", value: "新标题" });
+    });
+    await waitFor(() => expect(view!.state.readOnly).toBe(false));
   });
 
   it("写回失败显示错误 toast，面板不关闭", async () => {

@@ -70,6 +70,76 @@ marker_count() { # fixed string
   fi
 }
 
+geometry_xy() { # kind(field|button), key
+  python3 - "$EV/markers.jsonl" "$1" "$2" <<'PY'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+geos = [r for r in rows if r.get("step") == "properties_geometry"]
+assert geos, "没有 properties_geometry"
+for geo in reversed(geos):
+    data = geo["data"]
+    items = data["fields"] if sys.argv[2] == "field" else data["buttons"]
+    for item in items:
+        if item.get("key") == sys.argv[3]:
+            print(round(100 + item["x"] + item["w"] / 2), round(80 + item["y"] + item["h"] / 2))
+            raise SystemExit(0)
+raise SystemExit(f"没有 {sys.argv[2]} {sys.argv[3]}")
+PY
+}
+
+click_field() { # key
+  # shellcheck disable=SC2046
+  "$CLICK" $(geometry_xy field "$1")
+  sleep 0.2
+}
+
+click_button() { # key
+  # shellcheck disable=SC2046
+  "$CLICK" $(geometry_xy button "$1")
+  sleep 0.3
+}
+
+click_below_field() { # key, dy
+  local xy x y
+  xy="$(geometry_xy field "$1")"
+  x="${xy%% *}"
+  y="${xy##* }"
+  "$CLICK" "$x" "$((y + $2))"
+  sleep 0.3
+}
+
+wait_geometry_doc() { # doc
+  for _ in $(seq 1 40); do
+    if [ -f "$EV/markers.jsonl" ] && \
+      grep -F '"step":"properties_geometry"' "$EV/markers.jsonl" | tail -1 | grep -Fq "\"doc\":\"$1\""; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  return 1
+}
+
+wait_property_set() { # key, before_count
+  local key=$1 before=$2
+  for _ in $(seq 1 40); do
+    if [ "$(marker_count '"step":"property_set"')" -gt "$before" ]; then
+      grep -F '"step":"property_set"' "$EV/markers.jsonl" | tail -1 | grep -Fq "\"key\":\"$key\"" && return 0
+    fi
+    sleep 0.1
+  done
+  return 1
+}
+
+assert_buffer() { # key, needle
+  python3 - "$EV/markers.jsonl" "$1" "$2" <<'PY'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+hits = [r for r in rows if r.get("step") == "property_buffer_synced" and r.get("data", {}).get("key") == sys.argv[2]]
+assert hits, f"没有 {sys.argv[2]} 的活动缓冲同步 marker"
+assert sys.argv[3] in hits[-1]["data"].get("text", ""), hits[-1]["data"].get("text", "")
+PY
+}
+
 osa() { osascript "$@" >/dev/null 2>&1 || true; }
 key() { osa -e "tell application \"System Events\" to key code $1"; }
 key_cmd() { osa -e "tell application \"System Events\" to key code $1 using command down"; }
@@ -153,20 +223,21 @@ done
 [ "$TAB_CLICKED" = "1" ] || die "点击属性 tab 未载入字段"
 grep -F '"step":"properties_loaded"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"count":3' ||
   die "属性数应为 3（type/title/my_plugin_note）"
+wait_geometry_doc a.md || die "属性字段几何未输出"
 screencapture -x -R80,80,1240,810 "$EV/panel.png"
 
-# 2) text 字段：Tab×2 到标题输入 → 改值 → Enter 提交
-#    焦点序：属性 tab → 删除按钮 → 标题输入（未赋值行无删除按钮）
-key 48 && sleep 0.1 && key 48 && sleep 0.1
+# 2) text 字段：点击标题输入 → 改值 → Enter 提交
+click_field title
 key_cmd 0 && key 51 && sleep 0.1
 osa -e 'tell application "System Events" to keystroke "NewTitle"'
 key 36
-wait_marker '"step":"property_set"' 40 || die "title 未提交"
+wait_property_set title 0 || die "title 未提交"
 grep -F '"step":"property_set"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"key":"title"' ||
   die "property_set 键不是 title"
+assert_buffer title "title: NewTitle" || die "title 写后活动缓冲未同步"
 
-# 3) 非法值：Tab×1 到年份 → 输入 abc → Enter → 不落盘
-key 48 && sleep 0.1
+# 3) 非法值：年份输入 abc → Enter → 不落盘
+click_field year
 SET_BEFORE="$(marker_count '"step":"property_set"')"
 osa -e 'tell application "System Events" to keystroke "abc"'
 key 36
@@ -179,25 +250,31 @@ screencapture -x -R1060,80,240,800 "$EV/invalid.png"
 key_cmd 0 && key 51 && sleep 0.1
 osa -e 'tell application "System Events" to keystroke "2018"'
 key 36
-wait_marker '"step":"property_set"' 40 || die "year 未提交"
+wait_property_set year "$SET_BEFORE" || die "year 未提交"
 grep -F '"step":"property_set"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"key":"year"' ||
   die "property_set 键不是 year"
+assert_buffer year "year: 2018" || die "year 写后活动缓冲未同步"
 
-# 5) select 字段：Tab×1 → 下拉下一项 → Enter
-key 48 && sleep 0.1
-key 125 && sleep 0.1
-key 36
-wait_marker '"step":"property_set"' 40 || die "status 未提交"
+# 5) select 字段：点击下拉 → 下一项 → Enter
+SET_BEFORE="$(marker_count '"step":"property_set"')"
+# 原生 select：点击打开菜单 → 点第二项（+24px）→ 点标题失焦提交
+click_field status
+click_below_field status 24
+click_field title
+wait_property_set status "$SET_BEFORE" || die "status 未提交"
 grep -F '"step":"property_set"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"key":"status"' ||
   die "property_set 键不是 status"
+assert_buffer status "status: 待读" || die "status 写后活动缓冲未同步"
 
-# 6) multi_select：Tab×1 → 输入标签 → Enter 追加
-key 48 && sleep 0.1
+# 6) multi_select：点击标签输入 → 输入 → Enter 追加
+SET_BEFORE="$(marker_count '"step":"property_set"')"
+click_field tags
 osa -e 'tell application "System Events" to keystroke "focus"'
 key 36
-wait_marker '"step":"property_set"' 40 || die "tags 未提交"
+wait_property_set tags "$SET_BEFORE" || die "tags 未提交"
 grep -F '"step":"property_set"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"key":"tags"' ||
   die "property_set 键不是 tags"
+assert_buffer tags "tags: [focus]" || die "tags 写后活动缓冲未同步"
 
 # 磁盘断言：注释/顺序/未知键保留，四键已写入
 python3 - "$VAULT/a.md" <<'PY'
@@ -234,35 +311,59 @@ fi
 [ "$UNDO_OK" = "1" ] || die "单步撤销未生效"
 grep -F '"step":"property_undo"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"key":"tags"' ||
   die "撤销目标不是最近一次写入（tags）"
+python3 - "$VAULT/a.md" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+assert "tags:" not in text, text
+assert "title: NewTitle" in text and "year: 2018" in text and "status: 待读" in text, text
+PY
 
-# 8) 类型引导：⌘P 打开 b.md（无 frontmatter）→ 选类型 → 设置
-key_cmd 35 && sleep 0.3
-osa -e 'tell application "System Events" to keystroke "b"'
-sleep 0.3
-key 36
-wait_marker '"step":"tab_activated"' 40 || die "b.md 未打开"
-sleep 0.3
-LOADED_BEFORE="$(marker_count '"step":"properties_loaded"')"
+# 8) 类型引导：点击文件树第二行 b.md（无 frontmatter）→ 选类型 → 设置
+BFILE_XY="$(python3 - "$EV/markers.jsonl" <<'PY'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+geo = [r for r in rows if r.get("step") == "file_tree_geometry" and r.get("data", {}).get("fileRow")][-1]["data"]
+r = geo["fileRow"]
+print(round(100 + r["x"] + r["w"] / 2), round(80 + r["y"] + r["h"] + r["h"] / 2))
+PY
+)"
+# shellcheck disable=SC2086
+"$CLICK" $BFILE_XY
+TAB_OK=0
+for _ in $(seq 1 40); do
+  if grep -F '"step":"tab_activated"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"path":"b.md"'; then
+    TAB_OK=1
+    break
+  fi
+  sleep 0.1
+done
+[ "$TAB_OK" = "1" ] || die "b.md 未打开"
+# 属性 tab 通常保持选中；若焦点/布局漂移，点一次 tab 但不要用计数判断
 for x in 1250 1256 1240 1262; do
   "$CLICK" "$x" 124
   for _ in $(seq 1 12); do
-    [ "$(marker_count '"step":"properties_loaded"')" -gt "$LOADED_BEFORE" ] && break 2
+    if grep -F '"step":"properties_loaded"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"doc":"b.md"'; then
+      break 2
+    fi
     sleep 0.1
   done
 done
-[ "$(marker_count '"step":"properties_loaded"')" -gt "$LOADED_BEFORE" ] || die "b.md 属性未载入"
 grep -F '"step":"properties_loaded"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"doc":"b.md"' ||
-  die "载入的不是 b.md 属性"
-key 48 && sleep 0.1
-key 125 && sleep 0.1
-ax_click "设置" || {
-  "$CLICK" 1180 300
-  sleep 0.2
-}
+  die "b.md 属性未载入"
+wait_geometry_doc b.md || die "b.md 属性字段几何未输出"
+click_field type
+click_below_field type 24
+click_button type_confirm
 wait_marker '"step":"property_type_chosen"' 40 || die "类型引导未写入 type"
 screencapture -x -R80,80,1240,810 "$EV/type-bootstrap.png"
 grep -F '"step":"property_type_chosen"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"type":"source"' ||
   die "写入的类型不是 source"
+python3 - "$VAULT/b.md" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+assert text.startswith("---\ntype: source\n---\n"), text
+assert "正文。" in text, text
+PY
 
 # 9) 窄屏：≤880px 右栏收起
 osa -e "tell application \"System Events\" to tell (first process whose unix id is ${APP_PID}) to set size of window 1 to {880, 800}"

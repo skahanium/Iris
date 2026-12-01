@@ -51,7 +51,7 @@
 - 读取 `vault/iris.yaml`：
   - `dialect`、`types`、`plugins.enabled`；未知键保留在内存快照；
   - `types.<name>.properties.<key>` 为八类之一，或 `{type,label?,options?}`；select 必须有 `options`；
-  - `label` 可选，缺失时 UI 回退键名；重复键/非法类型/缺失 options 产生扫描警告。
+  - `label` 可选，缺失时 UI 回退键名；声明顺序记录到 `property_order`，供面板/视图展示；重复键/非法类型/缺失 options 产生扫描警告。
 - malformed/缺失 `iris.yaml`：vault 仍打开；`types_get` 返回空注册表或错误状态；S2 的类型化写入禁用，面板提示配置 `iris.yaml`。
 - 注册表变化：打开 vault 时读取；`iris.yaml` 变动经 watcher 重新加载（不写文件）；既有属性行不迁移，读取时按新注册表重新校验并标未知/非法。
 

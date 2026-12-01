@@ -8,7 +8,7 @@
 |---|---|---|
 | [vision.md](vision.md) | 为什么做、给谁、什么算成功 | 作者、贡献者 |
 | [platforms.md](platforms.md) | 支持哪些平台、如何验收 | 作者、贡献者 |
-| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.22） | 实现者、AI |
+| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.24） | 实现者、AI |
 | [architecture.md](architecture.md) | 内核边界、选型与缺口 | 实现者、评审者 |
 | [roadmap.md](roadmap.md) | 里程碑、版本、发布标准 | 作者、贡献者 |
 | [commands.md](commands.md) | 命令/事件目录、可见性 | 实现者、插件作者 |
@@ -21,7 +21,7 @@
 |---|---|---|---|
 | M0 | [m0/README.md](m0/README.md) | [m0/acceptance.md](m0/acceptance.md)、[m0/results.md](m0/results.md) | M0 施工文档保留原位，**历史记录，非当前契约** |
 | M1a | [m1a/README.md](m1a/README.md) | [m1a/acceptance.md](m1a/acceptance.md)、[m1a/results.md](m1a/results.md)、[证据 manifest](m1a/evidence/README.md) | [m1a/archive/](m1a/archive/)（S0–S6 施工记录） |
-| M1b | [m1b/README.md](m1b/README.md) · [分步计划](m1b/plan.md) | 规划完成，待 S0 契约评审；验收未开始 | — |
+| M1b | [m1b/README.md](m1b/README.md) · [分步计划](m1b/plan.md) | S0–S3 实现与 E1 完成，待评审；S4–S6 未开工 | 步骤文档在 `m1b/`，S6 后归档 |
 
 ## 推荐阅读顺序
 
