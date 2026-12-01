@@ -374,6 +374,22 @@ pub async fn types_get(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：全文检索（M1b S4）。索引不可用 `INDEX_UNAVAILABLE`。
+#[tauri::command]
+pub async fn search_full_text(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    limit: Option<u64>,
+) -> Result<Vec<iris_core::search::SearchHit>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.search(&query, limit.unwrap_or(50) as usize)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：索引状态（S3）。
 #[tauri::command]
 pub async fn index_status(state: tauri::State<'_, AppState>) -> Result<IndexStatus, IpcError> {

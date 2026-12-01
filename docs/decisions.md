@@ -148,6 +148,7 @@
   - B. 按块一行（`doc_id`/`address`/`block_id`/`text`），标题走 `documents.title` 单独匹配，不重复入 FTS
   - C. 外部搜索引擎（Tantivy + jieba）
 - 决定：B（tokenizer 沿用 architecture §5 的 FTS5 trigram 选型）。frontmatter 与 Markdown 语法标记不入索引，代码内容入索引；标题命中 `address` 为 `null`；索引可丢弃、损坏从 vault 重建、重建不写任何文件。短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并在结果标 `short_query`：2k 笔记 vault <100ms 为硬门槛，20k 只记录不判缺陷（spec §4.1）。
+- 实现修订（2026-12-01，S4）：B 的物理形态收敛为 external-content 单列 `text`（rowid=`blocks.id`），doc/address 通过 `blocks` 关联，不重复存储；`detail=none` 不存位置，换取 20k/500MB 索引体积。代价是 FTS5 不支持 phrase，且 `bm25()` 每次查询扫描 docsize 表（20k 实测 >200ms），因此查询改用 trigram 表上的 `LIKE` 下推 + `instr` 精确复核（`ESCAPE` 会关闭 LIKE 索引优化，故不转义通配符），排序改为有限候选窗口内命中密度；标题仍单独匹配并置顶。
 - 后果：
   - 正面：结果天然按块返回（`address`/`ranges` 直出，无需二次扫描）；标题不重复膨胀索引；中文可查、零新增依赖；换形态 = 删库重建，不触碰 vault。
   - 负面：行数约等于块数，索引体积偏大，受 `.iris/` < 文本 ×3 约束（含属性表），20k 实测兜底；短查询退化为全表扫描，性能按独立预算记录，不冒充 FTS 达标。

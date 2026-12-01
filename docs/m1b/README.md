@@ -1,6 +1,6 @@
 # M1b 入口：属性、搜索与改链（v0.3.0）
 
-> 状态：**S0–S3 实现与 E1 完成，待评审确认；S4–S6 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
+> 状态：**S0–S4 实现与 E1 完成，待评审确认；S5–S6 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
 > 前置：M1a v0.2.6 收口（[M1a acceptance](../m1a/acceptance.md)）；分支已从 `main` 新建 `v0.3.0`，版本 0.3.0。
 > 契约：[spec.md](../spec.md) · [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M1b](../roadmap.md)
 

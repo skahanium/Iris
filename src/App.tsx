@@ -3,6 +3,7 @@ import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
 import { QuickOpen } from "./shell/QuickOpen";
+import { SearchPanel } from "./shell/SearchPanel";
 import { StatusBar } from "./shell/StatusBar";
 import { TopBar } from "./shell/TopBar";
 import { installAppMenu } from "./shell/appMenu";
@@ -65,6 +66,7 @@ import type { LinkRecord } from "./ipc/bindings/LinkRecord";
 import type { OutlineItem } from "./ipc/bindings/OutlineItem";
 import type { VaultInfo } from "./ipc/bindings/VaultInfo";
 import type { ScanWarning } from "./ipc/bindings/ScanWarning";
+import type { SearchHit } from "./ipc/bindings/SearchHit";
 import type { LinkView } from "./editor/linkViews";
 import { EditorView } from "@codemirror/view";
 import styles from "./App.module.css";
@@ -130,6 +132,7 @@ export default function App() {
   const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
   const [conflictPath, setConflictPath] = useState<string | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const recentRef = useRef<string[]>([]);
   const [indexInfo, setIndexInfo] = useState<IndexStatus | null>(null);
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
@@ -152,7 +155,11 @@ export default function App() {
   panelTabRef.current = panelTab;
   const offsetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentBlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingLocateRef = useRef<{ doc: string; offset: number } | null>(null);
+  const pendingLocateRef = useRef<{
+    doc: string;
+    offset: number;
+    step?: "search_located";
+  } | null>(null);
   const danglingSeqRef = useRef(0);
   const externalModifiedSeqRef = useRef(0);
   const docTitlesRef = useRef<Record<string, string>>({});
@@ -353,7 +360,7 @@ export default function App() {
       });
       view.focus();
       if (testRef.current?.hook) {
-        void testMarker("backlink_located", {
+        void testMarker(pending.step ?? "backlink_located", {
           doc: pending.doc,
           offset: pos,
         });
@@ -1059,6 +1066,56 @@ export default function App() {
     [locatePending, selectDoc],
   );
 
+  const openSearchHit = useCallback(
+    async (hit: SearchHit) => {
+      setSearchOpen(false);
+      let offset: number | null = null;
+      if (hit.address) {
+        try {
+          offset = (await blockGet(hit.path, hit.address)).start_utf16;
+        } catch {
+          offset = null;
+        }
+      }
+      const current = docSession.ref.current?.path ?? null;
+      if (current === hit.path) {
+        if (offset !== null) {
+          pendingLocateRef.current = { doc: hit.path, offset, step: "search_located" };
+          locatePending();
+        } else {
+          requestAnimationFrame(() => {
+            document.querySelector<HTMLElement>(".cm-content")?.focus();
+          });
+          if (hit.address) setToast("结果块已不存在，已打开文档");
+        }
+        if (testRef.current?.hook) {
+          void testMarker("search_navigated", {
+            path: hit.path,
+            address: hit.address,
+            offset,
+          });
+        }
+        return;
+      }
+      pendingLocateRef.current =
+        offset === null ? null : { doc: hit.path, offset, step: "search_located" };
+      const opened = await selectDoc(hit.path, true);
+      if (!opened && pendingLocateRef.current?.doc === hit.path) {
+        pendingLocateRef.current = null;
+      }
+      if (offset === null && hit.address) setToast("结果块已不存在，已打开文档");
+      if (testRef.current?.hook) {
+        void testMarker("search_navigated", {
+          path: hit.path,
+          address: hit.address,
+          offset,
+          opened,
+        });
+      }
+    },
+    [locatePending, selectDoc],
+  );
+
   const toggleBacklinks = useCallback(async () => {
     if (narrowRef.current) {
       setToast("窗口过窄，右侧面板不可用。");
@@ -1516,6 +1573,22 @@ export default function App() {
     });
   }, []);
 
+  const openSearch = useCallback(() => {
+    if (!vaultRef.current) {
+      setToast("先打开一个 vault");
+      return;
+    }
+    setPaletteOpen(false);
+    setQuickOpenOpen(false);
+    setSearchOpen(true);
+    if (testRef.current?.hook) void testMarker("search_opened");
+  }, []);
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    focusEditor();
+  }, [focusEditor]);
+
   // 命令面板执行：需参数的命令由外壳供给参数源，再走命令层
   // 命令面板执行：需参数的命令由外壳供给参数源（对话框/快速打开），再走命令层
   const openPalette = useCallback(async () => {
@@ -1560,6 +1633,7 @@ export default function App() {
       }
       return;
     }
+    if (id === "search.fullText") return openSearch();
     if (id === "doc.create") return void createDoc();
     if (id === "doc.save") {
       const coordinator = docSession.ref.current?.coordinator;
@@ -1617,13 +1691,15 @@ export default function App() {
     missingPath !== null ||
     conflictPath !== null ||
     paletteOpen ||
-    quickOpenOpen;
+    quickOpenOpen ||
+    searchOpen;
 
   useEffect(() => {
     if (shortcutsPaused) return;
     return bindShortcuts([
       { key: "k", meta: true, handler: () => void openPalette() },
       { key: "p", meta: true, handler: () => void runCommand("doc.openQuickly") },
+      { key: "f", meta: true, shift: true, handler: () => openSearch() },
       { key: "o", meta: true, handler: () => void openVault() },
       { key: "n", meta: true, handler: () => void createDoc() },
       {
@@ -1640,12 +1716,13 @@ export default function App() {
         },
       },
     ]);
-  }, [openVault, createDoc, openPalette, shortcutsPaused, toggleBacklinks, vault]);
+  }, [openVault, createDoc, openPalette, openSearch, shortcutsPaused, toggleBacklinks, vault]);
 
   useEffect(() => {
     if (navLock !== "idle" || missingPath || conflictPath) {
       setPaletteOpen(false);
       setQuickOpenOpen(false);
+      setSearchOpen(false);
     }
   }, [navLock, missingPath, conflictPath]);
 
@@ -2087,6 +2164,16 @@ export default function App() {
               ? (ms, count) => void testMarker("quickopen_measured", { ms, count })
               : undefined
           }
+        />
+      )}
+
+      {searchOpen && (
+        <SearchPanel
+          onPick={(hit) => void openSearchHit(hit)}
+          onClose={closeSearch}
+          onMarker={(step, data) => {
+            if (testRef.current?.hook) void testMarker(step, data);
+          }}
         />
       )}
 

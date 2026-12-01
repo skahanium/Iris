@@ -606,6 +606,19 @@ impl Session {
         Ok(snap)
     }
 
+    /// 只读：全文检索（M1b S4）。索引不可用 → `INDEX_UNAVAILABLE`。
+    pub fn search(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::search::SearchHit>, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.search(query, limit)
+    }
+
     /// 只读：类型注册表快照（M1b S1）。不依赖索引；
     /// `iris.yaml` 缺失 = 空注册表；malformed → `INVALID_REGISTRY`。
     pub fn types_get(&self) -> Result<crate::properties::TypesSnapshot, CoreError> {

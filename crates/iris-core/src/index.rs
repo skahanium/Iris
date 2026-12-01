@@ -14,10 +14,13 @@ use crate::error::CoreError;
 use crate::parser::{BlockKind, is_valid_block_id, parse_doc};
 use crate::path::{mtime_ms, normalize_nfc, reject_symlink};
 use crate::resolver::{LinkKind, LinkStatus, block_snapshot, resolve_target};
+use crate::search::{
+    SearchHit, is_short_query, like_literal_pattern, like_pattern, relevance_score, text_snippet,
+};
 use crate::vault::DocMeta;
 
-/// v4（M1b S1）：新增 `properties` 规范化表；索引可丢弃，版本不符删库重建。
-pub const SCHEMA_VERSION: &str = "4";
+/// v5（M1b S4）：新增块级 FTS5 trigram 表；索引可丢弃，版本不符删库重建。
+pub const SCHEMA_VERSION: &str = "5";
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IndexStatus {
@@ -463,7 +466,8 @@ impl Indexer {
             .transaction()
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute_batch(
-            "DROP TABLE IF EXISTS links;
+            "DROP TABLE IF EXISTS search_fts;
+             DROP TABLE IF EXISTS links;
              DROP TABLE IF EXISTS blocks;
              DROP TABLE IF EXISTS properties;
              DROP TABLE IF EXISTS documents;
@@ -505,8 +509,9 @@ impl Indexer {
                id_end_utf16  INTEGER
              );
              CREATE INDEX idx_blocks_doc ON blocks(doc_id, heading_index, ordinal);
-             CREATE INDEX idx_blocks_block_id ON blocks(block_id);
-             CREATE INDEX idx_blocks_id_candidate ON blocks(id_candidate);
+             -- 块 ID 稀疏：部分索引避免为无 ID 块存 NULL 条目（20k 体积门禁）。
+             CREATE INDEX idx_blocks_block_id ON blocks(block_id) WHERE block_id IS NOT NULL;
+             CREATE INDEX idx_blocks_id_candidate ON blocks(id_candidate) WHERE id_candidate IS NOT NULL;
              CREATE TABLE links (
                id            INTEGER PRIMARY KEY,
                source_doc    TEXT NOT NULL,
@@ -532,7 +537,14 @@ impl Indexer {
                unsupported INTEGER NOT NULL DEFAULT 0
              );
              CREATE INDEX idx_properties_doc ON properties(doc_id, ordinal);
-             CREATE INDEX idx_properties_key ON properties(key);",
+             CREATE INDEX idx_properties_key ON properties(key);
+             CREATE VIRTUAL TABLE search_fts USING fts5(
+               text,
+               content='blocks',
+               content_rowid='id',
+               tokenize='trigram',
+               detail=none
+             );",
         )
         .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute(
@@ -694,6 +706,12 @@ impl Indexer {
         };
         tx.execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        // FTS5 external-content 行必须在 blocks 删除前按 rowid 删除。
+        tx.execute(
+            "DELETE FROM search_fts WHERE rowid IN (SELECT id FROM blocks WHERE doc_id = ?1)",
+            params![doc_id],
+        )
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM properties WHERE doc_id = ?1", params![doc_id])
@@ -757,7 +775,15 @@ impl Indexer {
                 ],
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-            block_ids.push(tx.last_insert_rowid());
+            let block_row_id = tx.last_insert_rowid();
+            block_ids.push(block_row_id);
+            if !b.text.trim().is_empty() {
+                tx.execute(
+                    "INSERT INTO search_fts (rowid, text) VALUES (?1, ?2)",
+                    params![block_row_id, b.text],
+                )
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            }
         }
         // 只有本文件旧/新候选 ID 的唯一性会变；逐 ID 增量重算。
         let mut affected: HashSet<String> = old_ids.into_iter().collect();
@@ -852,6 +878,11 @@ impl Indexer {
         }
         tx.execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        tx.execute(
+            "DELETE FROM search_fts WHERE rowid IN (SELECT id FROM blocks WHERE doc_id = ?1)",
+            params![doc_id],
+        )
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM properties WHERE doc_id = ?1", params![doc_id])
@@ -911,6 +942,12 @@ impl Indexer {
         let _ = self
             .conn
             .execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path]);
+        if let Some(id) = doc_id {
+            let _ = self.conn.execute(
+                "DELETE FROM search_fts WHERE rowid IN (SELECT id FROM blocks WHERE doc_id = ?1)",
+                params![id],
+            );
+        }
         let _ = self
             .conn
             .execute("DELETE FROM documents WHERE path = ?1", params![rel_path]);
@@ -1097,6 +1134,154 @@ impl Indexer {
             .optional()
             .map_err(|e| CoreError::Internal(e.to_string()))?
             .ok_or(CoreError::NotFound)
+    }
+
+    /// 全文检索（M1b S4）：块级 FTS5 + 文档标题。返回结果按 score 降序。
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, CoreError> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let limit = limit.clamp(1, 50);
+        let short = is_short_query(query);
+        let needle = query.to_lowercase();
+        let mut hits: Vec<SearchHit> = Vec::new();
+        let mut seen: HashSet<(String, Option<String>)> = HashSet::new();
+
+        if short {
+            let pattern = like_literal_pattern(query);
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT d.path, d.title, b.text, b.heading_index, b.ordinal
+                     FROM blocks b JOIN documents d ON d.id = b.doc_id
+                     WHERE b.text LIKE ?1 ESCAPE '\\'
+                     ORDER BY d.path, b.start_utf16 LIMIT ?2",
+                )
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            let rows = stmt
+                .query_map(params![pattern, limit as i64], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                })
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            for row in rows {
+                let (path, title, text, heading, ordinal) =
+                    row.map_err(|e| CoreError::Internal(e.to_string()))?;
+                let address = format_address(heading, ordinal);
+                if !seen.insert((path.clone(), Some(address.clone()))) {
+                    continue;
+                }
+                let (snippet, ranges) = text_snippet(&text, query);
+                hits.push(SearchHit {
+                    path,
+                    title,
+                    address: Some(address),
+                    snippet,
+                    ranges,
+                    score: relevance_score(&text, &needle),
+                    short_query: short,
+                });
+            }
+        } else {
+            // 宽泛词（如“中文段落”）可能命中数十万块；先取一个有限候选窗口，
+            // 再在 Rust 中按命中密度排序，避免在 500MB/20k 规模上对全命中集排序。
+            // trigram 表对含 ≥3 连续字面字符的 LIKE 模式走索引；LIKE 不转义
+            // `%`/`_`（ESCAPE 会关闭索引优化），由 instr + Rust 复核精确字面。
+            let pattern = like_pattern(query);
+            let candidate_limit = limit.saturating_mul(4).max(limit);
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT d.path, d.title, b.heading_index, b.ordinal, b.text
+                     FROM search_fts
+                     JOIN blocks b ON b.id = search_fts.rowid
+                     JOIN documents d ON d.id = b.doc_id
+                     WHERE search_fts.text LIKE ?1
+                       AND instr(lower(b.text), lower(?2)) > 0
+                     LIMIT ?3",
+                )
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            let rows = stmt
+                .query_map(params![pattern, query, candidate_limit as i64], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, String>(4)?,
+                    ))
+                })
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            for row in rows {
+                let (path, title, heading, ordinal, text) =
+                    row.map_err(|e| CoreError::Internal(e.to_string()))?;
+                let address = format_address(heading, ordinal);
+                if !seen.insert((path.clone(), Some(address.clone()))) {
+                    continue;
+                }
+                // LIKE 已按精确子串过滤；保留 Rust 复核，防 LIKE 大小写口径漂移。
+                if !text.to_lowercase().contains(&needle) {
+                    continue;
+                }
+                let (snippet, ranges) = text_snippet(&text, query);
+                hits.push(SearchHit {
+                    path,
+                    title,
+                    address: Some(address),
+                    snippet,
+                    ranges,
+                    score: relevance_score(&text, &needle),
+                    short_query: false,
+                });
+            }
+        }
+
+        // 标题命中不重复进 FTS：单独查询并给高权重；address 为 null。
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT path, title FROM documents
+                 WHERE instr(lower(title), lower(?1)) > 0
+                 ORDER BY title, path LIMIT ?2",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![query, limit as i64], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        for row in rows {
+            let (path, title) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            if !seen.insert((path.clone(), None)) {
+                continue;
+            }
+            let (snippet, ranges) = text_snippet(&title, query);
+            hits.push(SearchHit {
+                path,
+                title,
+                address: None,
+                snippet,
+                ranges,
+                score: 1_000_000.0,
+                short_query: short,
+            });
+        }
+
+        hits.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.path.cmp(&b.path))
+                .then_with(|| a.address.cmp(&b.address))
+        });
+        hits.truncate(limit);
+        Ok(hits)
     }
 
     pub fn doc_exists(&self, rel_path: &str) -> Result<bool, CoreError> {
@@ -1351,6 +1536,14 @@ impl Indexer {
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<IndexStatus, CoreError> {
         let info = crate::vault::scan_vault(root)?;
+        // 外部内容 FTS 索引不随 blocks 删除自动清空；先 delete-all，
+        // 再由 index_file 按新 rowid 逐块写入，避免全量 replay 二次分词。
+        self.conn
+            .execute(
+                "INSERT INTO search_fts(search_fts) VALUES('delete-all')",
+                [],
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
         self.conn
             .execute("DELETE FROM links", [])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
@@ -2356,6 +2549,8 @@ mod tests {
         LinkCandidate::export_all_to(&dir).unwrap();
         crate::resolver::LinkKind::export_all_to(&dir).unwrap();
         crate::resolver::LinkStatus::export_all_to(&dir).unwrap();
+        crate::search::SearchHit::export_all_to(&dir).unwrap();
+        crate::search::SearchRange::export_all_to(&dir).unwrap();
     }
 
     #[test]
@@ -2433,6 +2628,42 @@ mod tests {
         eprintln!("outline_20k avg: {outline_avg:?}; links_for_source_20k avg: {links_avg:?}");
         assert!(outline_avg < std::time::Duration::from_millis(50));
         assert!(links_avg < std::time::Duration::from_millis(50));
+
+        let mut search_times = Vec::new();
+        for _ in 0..20 {
+            let started = std::time::Instant::now();
+            let hits = idx.search("中文段落", 50).unwrap();
+            assert!(!hits.is_empty());
+            search_times.push(started.elapsed());
+        }
+        search_times.sort();
+        let search_p50 = search_times[(search_times.len() - 1) * 50 / 100];
+        let search_p95 = search_times[(search_times.len() - 1) * 95 / 100];
+        let mut mixed_times = Vec::new();
+        for _ in 0..20 {
+            let started = std::time::Instant::now();
+            let hits = idx.search("中文段落 with", 50).unwrap();
+            assert!(!hits.is_empty());
+            mixed_times.push(started.elapsed());
+        }
+        mixed_times.sort();
+        let mixed_p50 = mixed_times[(mixed_times.len() - 1) * 50 / 100];
+        let mixed_p95 = mixed_times[(mixed_times.len() - 1) * 95 / 100];
+        let short_started = std::time::Instant::now();
+        assert!(!idx.search("中文", 50).unwrap().is_empty());
+        eprintln!(
+            "search_20k p50_long={search_p50:?} p95_long={search_p95:?}; \
+             p50_mixed={mixed_p50:?} p95_mixed={mixed_p95:?}; short={:?}",
+            short_started.elapsed()
+        );
+        assert!(
+            search_p95 < std::time::Duration::from_millis(50),
+            "20k FTS P95 超预算：{search_p95:?}"
+        );
+        assert!(
+            mixed_p95 < std::time::Duration::from_millis(50),
+            "20k 多段查询 P95 超预算：{mixed_p95:?}"
+        );
 
         // 索引体积 < 文本 ×3。文本体积不含 `.iris` 派生数据。
         let mut text_bytes: u64 = 0;

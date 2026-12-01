@@ -11,6 +11,7 @@ import type { OutlineItem } from "./bindings/OutlineItem";
 import type { AssetRef } from "./bindings/AssetRef";
 import type { FileList } from "./bindings/FileList";
 import type { PropertiesSnapshot } from "./bindings/PropertiesSnapshot";
+import type { SearchHit } from "./bindings/SearchHit";
 import type { TypesSnapshot } from "./bindings/TypesSnapshot";
 
 // 唯一 invoke 入口：任何功能不得绕过此处直接 invoke（边界脚本强制）。
@@ -110,6 +111,11 @@ export async function propertiesGet(doc: string): Promise<PropertiesSnapshot> {
 /** 只读：类型注册表快照（M1b S1）；malformed 抛 `INVALID_REGISTRY`。 */
 export async function typesGet(): Promise<TypesSnapshot> {
   return invoke<TypesSnapshot>("types_get");
+}
+
+/** 只读：全文检索（M1b S4）；与公共命令 search.fullText 共享内核实现。 */
+export async function searchFullText(query: string, limit = 50): Promise<SearchHit[]> {
+  return invoke<SearchHit[]>("search_full_text", { query, limit });
 }
 
 /**

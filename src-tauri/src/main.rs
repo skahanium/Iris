@@ -57,6 +57,7 @@ fn main() {
             ipc::backlinks_for,
             ipc::properties_get,
             ipc::types_get,
+            ipc::search_full_text,
             ipc::index_status,
             ipc::doc_list,
             ipc::index_errors,

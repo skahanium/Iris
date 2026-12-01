@@ -127,11 +127,11 @@
 ### `search.fullText`（公共） / `search_full_text`（只读 IPC · M1b S4）
 
 - 参数：`query: string`、`limit?: number`（默认 50）。空查询返回空列表。
-- 查询：去首尾空白；≥3 个 Unicode 标量走 FTS5 `MATCH`（标题加权、bm25 排序）；1–2 个标量走 `LIKE` 回退并标 `short_query`；特殊字符按字面处理，不得注入 FTS 语法。
+- 查询：去首尾空白；≥3 个 Unicode 标量用 FTS5 trigram 索引的 `LIKE` 下推（`%query%`；`%`/`_` 不转义）作为候选，再由 SQL `instr` 精确复核字面（空格/标点按字面），标题在 `documents` 单独匹配并置顶（`address=null`）；正文在有限候选窗口内按命中密度排序。1–2 个标量走 `LIKE` 扫描（转义 `%`/`_`）并标 `short_query`。不得注入 FTS 语法。
 - 返回：结果项数组，形状固定为 `{path: string, title: string, address: string|null, snippet: string, ranges: [{start: number, end: number}], score: number, short_query: boolean}`。
   - `address` 为块地址（标题命中为 `null`）；`snippet` 为纯文本，不返回 HTML；`ranges` 为相对 `snippet` 的 UTF-16 半开区间 `[start, end)`。
   - 同一文档多块命中按块返回，同块去重；结果数受 `limit` 约束。
-- 错误：`INVALID_PARAMS`、`INDEX_UNAVAILABLE`。
+- 错误：`INVALID_PARAMS`、`INDEX_UNAVAILABLE`、`UNAVAILABLE`（无 vault）。
 
 ### `properties_get`（只读 IPC · M1b S1）
 
@@ -173,6 +173,6 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - S4 新增只读查询 `outline`（文档大纲）与 `missing_assets`（缺失附件），不注册为命令；本步无新命令。嵌入内容解析复用 `block_get_by_id` / `doc_read`，装饰层只读，不产生写入。
 - S5 新增只读查询 `file_list`（文件清单，独立于 documents 表），不注册为命令；附件变化经 `docs.changed` 刷新清单，不触发索引解析。
 - v0.2.1 新增只读查询 `invalid_links`（非法链接，不依赖索引）；编辑器以 `〔非法链接 · 路径〕` 占位显示，源码模式保留原文。
-- M1b 命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）与只读 IPC（`properties_get`、`types_get`、`search_full_text`）已于 S0（spec v0.23；S3 增补 property_order 至 v0.24）冻结参数/返回/错误码，见上节。S1 已实现只读 IPC `properties_get` / `types_get`；S2 已实现内部命令 `property.set`（`INVALID_PROPERTY` / `INVALID_FRONTMATTER` 已入 `error.rs`；删除（null）可作用于可安全写回的现有键，非 null 值写入限 `type`/已声明属性）；其余命令**未实现**（归 S4–S5），完成后代码注册表与本文件对账。
+- M1b 命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）与只读 IPC（`properties_get`、`types_get`、`search_full_text`）已于 S0（spec v0.23；S3 增补 property_order 至 v0.24）冻结参数/返回/错误码，见上节。S1 已实现只读 IPC `properties_get` / `types_get`；S2 已实现内部命令 `property.set`（`INVALID_PROPERTY` / `INVALID_FRONTMATTER` 已入 `error.rs`；删除（null）可作用于可安全写回的现有键，非 null 值写入限 `type`/已声明属性）；S4 已实现公共命令 `search.fullText` 与只读 IPC `search_full_text`（共享 session/index 实现，schema v5）；`doc.rename` / `doc.move` / `links.rewrite` 仍未实现（归 S5）。
 - v0.2.3 文件树工具条（排序/折叠展开/搜索/eye/关闭文件面板/定位）是宿主 UI，不新增插件命令；`folder.create` 是内部写入命令。
 - v0.2.5 未新增命令：`doc.save` / `doc.create` / `block.freeze` / `doc.reload` 统一文档路径闸门；`link.insert` 在目标 NFC 键歧义或不存在时返回悬空，不报假成功。插件 caller/capability 尚未实现，当前只有宿主调用；契约在 M1b 入口评审，插件运行时落地。

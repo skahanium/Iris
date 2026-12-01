@@ -41,6 +41,7 @@ const h = vi.hoisted(() => {
   const backlinksFor = vi.fn();
   const propertiesGet = vi.fn();
   const typesGet = vi.fn();
+  const searchFullText = vi.fn();
   const setPropertyAndSync = vi.fn();
   const close = vi.fn();
   let closeHandler: CloseHandler | null = null;
@@ -204,6 +205,7 @@ const h = vi.hoisted(() => {
     backlinksFor,
     propertiesGet,
     typesGet,
+    searchFullText,
     setPropertyAndSync,
     close,
     onCloseRequested,
@@ -258,6 +260,7 @@ vi.mock("../ipc/commands", () => ({
   backlinksFor: h.backlinksFor,
   propertiesGet: h.propertiesGet,
   typesGet: h.typesGet,
+  searchFullText: h.searchFullText,
   setPropertyAndSync: h.setPropertyAndSync,
   indexStatus: async () => ({
     state: "ready",
@@ -386,6 +389,8 @@ beforeEach(() => {
   h.readDoc.mockReset();
   h.docList.mockReset();
   h.docList.mockResolvedValue([]);
+  h.searchFullText.mockReset();
+  h.searchFullText.mockResolvedValue([]);
   h.blockAt.mockReset();
   h.blockGet.mockReset();
   h.blockGet.mockResolvedValue({
@@ -1431,6 +1436,36 @@ describe("App 导航守卫与关窗", () => {
 
     await mountWithDoc();
     expect(await screen.findByText("只读（文件名非法）")).toBeTruthy();
+  });
+});
+
+describe("搜索面板（M1b S4 集成）", () => {
+  it("⌘⇧F 搜索、Enter 打开结果并定位块", async () => {
+    h.searchFullText.mockResolvedValue([
+      {
+        path: "a.md",
+        title: "a",
+        address: "#1/¶1",
+        snippet: "hello",
+        ranges: [{ start: 0, end: 5 }],
+        score: 1,
+        short_query: false,
+      },
+    ]);
+    await mountWithDoc();
+    fireEvent.keyDown(window, { key: "f", metaKey: true, shiftKey: true });
+    const input = await screen.findByLabelText("全文搜索");
+    fireEvent.change(input, { target: { value: "hello" } });
+    await waitFor(() =>
+      expect(document.querySelector("[data-search-result]")).toBeTruthy(),
+    );
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(h.blockGet).toHaveBeenCalledWith("a.md", "#1/¶1"));
+    await waitFor(() => {
+      const dom = document.querySelector<HTMLElement>(".cm-editor");
+      const view = dom ? EditorView.findFromDOM(dom) : null;
+      expect(view?.state.selection.main.head).toBe(5);
+    });
   });
 });
 

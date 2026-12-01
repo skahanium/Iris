@@ -176,6 +176,21 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "search.fullText".into(),
+            title: "全文检索".into(),
+            description: "全库块级全文检索（标题单独加权）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M1b".into(),
+            shortcut: Some("Cmd+Shift+F".into()),
+            // 有 vault 即可调用；索引不可用时由 session 返回 INDEX_UNAVAILABLE。
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("query", "string", true),
+                param("limit", "number", false),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "doc.save".into(),
             title: "保存".into(),
             description: "保存当前文档（hash 必填）".into(),
@@ -361,6 +376,12 @@ pub fn execute(
             let query = optional_str(&params, "query")?;
             Ok(serde_json::json!({ "action": "quickOpen", "query": query }))
         }
+        "search.fullText" => {
+            let query = str_param(&params, "query")?;
+            let limit = optional_limit(&params)?;
+            serde_json::to_value(session.search(query, limit)?)
+                .map_err(|e| CoreError::Internal(e.to_string()))
+        }
         // 内核无 UI：返回宿主意图，由外壳切换装饰；不触碰文档与保存。
         "editor.toggleSource" => Ok(serde_json::json!({ "action": "toggleSource" })),
         "panel.toggleBacklinks" => Ok(serde_json::json!({ "action": "toggleBacklinks" })),
@@ -527,6 +548,16 @@ fn optional_str<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, Cor
     }
 }
 
+fn optional_limit(params: &Value) -> Result<usize, CoreError> {
+    match params.get("limit") {
+        None | Some(Value::Null) => Ok(50),
+        Some(value) => value
+            .as_u64()
+            .map(|n| n as usize)
+            .ok_or(CoreError::InvalidParams),
+    }
+}
+
 fn validate_md_path(path: &str) -> Result<(), CoreError> {
     if !is_md(path) {
         return Err(CoreError::InvalidParams);
@@ -670,6 +701,45 @@ mod tests {
         );
         assert_eq!(value["markdown"], "[C#](C%23.md)");
         assert_eq!(value["status"], "ok");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn search_command_returns_hits_and_validates_limit() {
+        let (root, mut session) = linked_session(&[
+            ("a.md", "# A\n\n中文段落包含注意力机制。\n"),
+            ("b.md", "# B\n\n其他内容。\n"),
+        ]);
+        let value = execute(
+            &mut session,
+            "search.fullText",
+            serde_json::json!({ "query": "注意力机制" }),
+            &serde_json::json!({ "hasVault": true, "hasDoc": true }),
+        )
+        .unwrap();
+        let rows = value.as_array().unwrap();
+        assert!(!rows.is_empty(), "{value}");
+        assert_eq!(rows[0]["path"], "a.md");
+        assert_eq!(rows[0]["short_query"], false);
+        assert!(rows[0]["address"].is_string());
+
+        let empty = execute(
+            &mut session,
+            "search.fullText",
+            serde_json::json!({ "query": "" }),
+            &serde_json::json!({ "hasVault": true, "hasDoc": true }),
+        )
+        .unwrap();
+        assert_eq!(empty, serde_json::json!([]));
+
+        let err = execute(
+            &mut session,
+            "search.fullText",
+            serde_json::json!({ "query": "x", "limit": "bad" }),
+            &serde_json::json!({ "hasVault": true, "hasDoc": true }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
         let _ = std::fs::remove_dir_all(&root);
     }
 

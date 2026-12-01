@@ -12,6 +12,7 @@ pub mod parser;
 pub mod path;
 pub mod properties;
 pub mod resolver;
+pub mod search;
 pub mod session;
 pub mod vault;
 pub mod watcher;

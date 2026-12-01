@@ -1,6 +1,6 @@
 # M1b 分步建设计划：属性、搜索与改链（v0.3.0）
 
-> 状态：**S0–S3 实现与 E1 完成，待评审确认；S4–S6 未开工**。本文件是 M1b 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
+> 状态：**S0–S4 实现与 E1 完成，待评审确认；S5–S6 未开工**。本文件是 M1b 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
 > 分支：`v0.3.0`（从 `main` 新建）· 版本：0.3.0 · 契约：[spec.md](../spec.md) · 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M1a 已收口到 v0.2.6；v0.2.0–v0.2.6 tag 不动。
 
@@ -107,7 +107,7 @@ S0–S5 在同一 `v0.3.0` 分支内按顺序提交；S4 与 S5 互不依赖，�
 
 **交付**
 
-- schema v5 FTS5 trigram：**按块一行**（doc/address/block_id/text）；标题匹配走 `documents.title`，不重复进 FTS；保存/监听/重建增量维护。
+- schema v5 FTS5 trigram：**按块一行**（external-content 仅 `text`，rowid=`blocks.id`；doc/address 由 `blocks` 关联）；标题匹配走 `documents.title`，不重复进 FTS；保存/监听/重建增量维护。
 - `search_full_text(query, limit?)` 只读 IPC + `search.fullText` 公共命令，共享同一实现；固定返回 `{path,title,address,snippet,ranges,score,short_query}`，ranges 为相对 snippet 的 UTF-16 半开区间。
 - 查询：≥3 标量用 FTS5；1–2 标量 `LIKE` 回退并标注；特殊字符转义；标题加权；结果去重/排序。
 - ⌘⇧F 浮层：输入、结果列表、键盘上下/Enter、空态/错误态；点击打开文档并定位块。
