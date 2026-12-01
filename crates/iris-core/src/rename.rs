@@ -1,0 +1,321 @@
+//! S5 rename/move 的纯规划层：名称/目录校验与链接 destination 改写。
+//!
+//! 本模块不读写文件、不查询索引；文件操作与索引编排在 `write` / `session`。
+//! 改链只替换 destination 的 path 段，保留显示文本、快照、fragment、标题与
+//! `{.embed}` 等其余字节。
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::error::CoreError;
+use crate::parser::parse_doc;
+use crate::path::{is_md, normalize_nfc, validate_rel_path};
+use crate::resolver::{
+    encode_destination_path, relative_link_path, resolve_asset_target, resolve_target,
+};
+
+/// `doc.rename` / `doc.move` 的冻结返回形状。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct RenameResult {
+    /// 新路径（vault 相对）
+    pub path: String,
+    /// 文件已改名；改链有失败文件时为 true
+    pub partial: bool,
+    pub rewritten: Vec<String>,
+    pub failed: Vec<String>,
+}
+
+/// `links.rewrite` 的返回/`PARTIAL_REWRITE` 载荷。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct RewriteResult {
+    pub rewritten: Vec<String>,
+    pub failed: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RewriteMode {
+    /// 指向旧路径的入链：old → new。
+    Incoming,
+    /// 被移动文档自身的全部相对出链：按新目录重定基。
+    MoveOutgoing,
+    /// 被重命名文档自身的路径自引用：old → new（出链其余不动）。
+    RenameSelf,
+}
+
+/// 新文件名：单段、小写 `.md`、NFC、严格路径合法；`#`/`%` 允许（写链接时编码）。
+pub fn validate_new_name(name: &str) -> Result<String, CoreError> {
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+    {
+        return Err(CoreError::InvalidName);
+    }
+    let normalized = normalize_nfc(name);
+    if !is_md(&normalized) {
+        return Err(CoreError::InvalidName);
+    }
+    validate_rel_path(&normalized).map_err(|_| CoreError::InvalidName)?;
+    Ok(normalized)
+}
+
+/// 新目录：空串表示 vault 根；不得绝对/逃逸/进入 dot 缓存目录。
+pub fn validate_new_folder(folder: &str) -> Result<String, CoreError> {
+    if folder.starts_with('/') || folder.starts_with('\\') || folder.contains('\0') {
+        return Err(CoreError::InvalidPath);
+    }
+    let folder = folder.trim_end_matches('/');
+    if folder.is_empty() {
+        return Ok(String::new());
+    }
+    let normalized = normalize_nfc(folder);
+    validate_rel_path(&normalized)?;
+    for comp in normalized.split('/') {
+        if comp.starts_with('.') || comp == "node_modules" {
+            return Err(CoreError::InvalidPath);
+        }
+    }
+    Ok(normalized)
+}
+
+/// 同一目录内仅大小写/归一化形式不同的路径（允许覆盖源自身，禁止产生双文件）。
+pub(crate) fn is_same_identity(old_path: &str, new_path: &str) -> bool {
+    let (old_dir, old_name) = split_path(old_path);
+    let (new_dir, new_name) = split_path(new_path);
+    normalize_nfc(old_dir) == normalize_nfc(new_dir)
+        && normalize_nfc(old_name).to_lowercase() == normalize_nfc(new_name).to_lowercase()
+}
+
+pub(crate) fn split_path(path: &str) -> (&str, &str) {
+    match path.rsplit_once('/') {
+        Some((dir, name)) => (dir, name),
+        None => ("", path),
+    }
+}
+
+/// 按模式改写一篇文档的链接；无变化返回 None。
+pub(crate) fn rewrite_document(
+    text: &str,
+    source: &str,
+    new_source: &str,
+    old_path: &str,
+    new_path: &str,
+    mode: RewriteMode,
+) -> Option<String> {
+    let doc = parse_doc(text);
+    let old_nfc = normalize_nfc(old_path);
+    let new_nfc = normalize_nfc(new_path);
+    let mut replacements: Vec<(usize, usize, String)> = Vec::new();
+
+    for link in &doc.links {
+        let (Some(start), Some(end)) = (link.path_start_byte, link.path_end_byte) else {
+            continue;
+        };
+        if start >= end || end > text.len() {
+            continue; // 同文档 #^id / 空路径
+        }
+        let Ok(Some(resolved)) = resolve_target(source, &link.target, link.embed) else {
+            continue;
+        };
+        let target = match mode {
+            RewriteMode::Incoming => {
+                if resolved.target_doc_nfc != old_nfc {
+                    continue;
+                }
+                new_nfc.clone()
+            }
+            RewriteMode::RenameSelf => {
+                if resolved.target_doc_nfc != old_nfc {
+                    continue;
+                }
+                new_nfc.clone()
+            }
+            RewriteMode::MoveOutgoing => {
+                if resolved.target_doc_nfc == old_nfc {
+                    new_nfc.clone()
+                } else {
+                    resolved.target_doc_nfc
+                }
+            }
+        };
+        let relative = match mode {
+            RewriteMode::Incoming => relative_link_path(source, &target),
+            RewriteMode::RenameSelf | RewriteMode::MoveOutgoing => {
+                relative_link_path(new_source, &target)
+            }
+        };
+        replacements.push((start, end, replacement_text(text, start, end, &relative)));
+    }
+
+    // 图片/非 md 附件（含 `![x](a.md)`）：move 全部重定基；入链只改指向旧路径者。
+    for asset in &doc.assets {
+        let (Some(start), Some(end)) = (asset.path_start_byte, asset.path_end_byte) else {
+            continue;
+        };
+        if start >= end || end > text.len() {
+            continue;
+        }
+        let Ok(Some(path)) = resolve_asset_target(source, &asset.target) else {
+            continue;
+        };
+        let target = match mode {
+            RewriteMode::Incoming | RewriteMode::RenameSelf => {
+                if normalize_nfc(&path) != old_nfc {
+                    continue;
+                }
+                new_nfc.clone()
+            }
+            RewriteMode::MoveOutgoing => {
+                if normalize_nfc(&path) == old_nfc {
+                    new_nfc.clone()
+                } else {
+                    path
+                }
+            }
+        };
+        let relative = match mode {
+            RewriteMode::Incoming => relative_link_path(source, &target),
+            RewriteMode::RenameSelf | RewriteMode::MoveOutgoing => {
+                relative_link_path(new_source, &target)
+            }
+        };
+        replacements.push((start, end, replacement_text(text, start, end, &relative)));
+    }
+
+    apply_replacements(text, replacements)
+}
+
+/// 生成 path 段替换文本：保留原有 `<...>` 包裹；新增空格/括号时补包裹。
+fn replacement_text(text: &str, start: usize, end: usize, relative: &str) -> String {
+    let bytes = text.as_bytes();
+    let wrapped = start > 0 && bytes[start - 1] == b'<' && bytes.get(end) == Some(&b'>');
+    let encoded = encode_destination_path(relative);
+    if wrapped {
+        return encoded.replace('<', "%3C").replace('>', "%3E");
+    }
+    if encoded
+        .chars()
+        .any(|c| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>'))
+    {
+        format!("<{}>", encoded.replace('<', "%3C").replace('>', "%3E"))
+    } else {
+        encoded
+    }
+}
+
+fn apply_replacements(text: &str, mut replacements: Vec<(usize, usize, String)>) -> Option<String> {
+    if replacements.is_empty() {
+        return None;
+    }
+    replacements.sort_by_key(|(start, end, _)| (*start, *end));
+    let mut out = String::with_capacity(text.len());
+    let mut pos = 0usize;
+    for (start, end, replacement) in replacements {
+        if start < pos || end > text.len() || start >= end {
+            return None; // span 重叠/越界：宁可不动，交由调用方报告失败
+        }
+        out.push_str(&text[pos..start]);
+        out.push_str(&replacement);
+        pos = end;
+    }
+    out.push_str(&text[pos..]);
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        RewriteMode, is_same_identity, rewrite_document, validate_new_folder, validate_new_name,
+    };
+
+    #[test]
+    fn name_and_folder_validation() {
+        assert_eq!(validate_new_name("beta.md").unwrap(), "beta.md");
+        assert_eq!(validate_new_name("be#ta%.md").unwrap(), "be#ta%.md");
+        assert_eq!(validate_new_name("cafe\u{301}.md").unwrap(), "café.md");
+        assert!(validate_new_name("x.txt").is_err());
+        assert!(validate_new_name("sub/x.md").is_err());
+        assert!(validate_new_name(".hidden.md").is_err());
+        assert_eq!(validate_new_folder("").unwrap(), "");
+        assert_eq!(validate_new_folder("notes/").unwrap(), "notes");
+        assert!(validate_new_folder("../outside").is_err());
+        assert!(validate_new_folder("/abs").is_err());
+        assert!(validate_new_folder(".iris").is_err());
+    }
+
+    #[test]
+    fn same_identity_is_case_and_nfc_insensitive() {
+        assert!(is_same_identity("beta.md", "BETA.md"));
+        assert!(is_same_identity("cafe\u{301}.md", "café.md"));
+        assert!(!is_same_identity("beta.md", "notes/BETA.md"));
+        assert!(!is_same_identity("beta.md", "gamma.md"));
+    }
+
+    #[test]
+    fn incoming_rewrite_preserves_text_fragment_embed_and_self_anchor() {
+        let src = "[Beta](beta.md) [块](beta.md#^b1) [嵌](beta.md){.embed} [自](#^a1)\n";
+        let out = rewrite_document(
+            src,
+            "alpha.md",
+            "alpha.md",
+            "beta.md",
+            "beta2.md",
+            RewriteMode::Incoming,
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            "[Beta](beta2.md) [块](beta2.md#^b1) [嵌](beta2.md){.embed} [自](#^a1)\n"
+        );
+    }
+
+    #[test]
+    fn move_rebases_outgoing_links_and_assets() {
+        let src = "[Alpha](../alpha.md)\n\n![图](assets/g.png)\n\n[自](#^a1)\n";
+        let out = rewrite_document(
+            src,
+            "notes/gamma.md",
+            "gamma.md",
+            "notes/gamma.md",
+            "gamma.md",
+            RewriteMode::MoveOutgoing,
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            "[Alpha](alpha.md)\n\n![图](notes/assets/g.png)\n\n[自](#^a1)\n"
+        );
+    }
+
+    #[test]
+    fn rewrite_encodes_hash_and_percent_and_keeps_angle_wrapper() {
+        let src = "[W](notes/we%23ird%25name.md) [S](<old name.md>#^b1)\n";
+        let out = rewrite_document(
+            src,
+            "alpha.md",
+            "alpha.md",
+            "notes/we#ird%name.md",
+            "be#ta%.md",
+            RewriteMode::Incoming,
+        )
+        .unwrap();
+        assert_eq!(out, "[W](be%23ta%25.md) [S](<old name.md>#^b1)\n");
+    }
+
+    #[test]
+    fn unaffected_links_return_none() {
+        let src = "[Alpha](alpha.md)\n";
+        assert!(
+            rewrite_document(
+                src,
+                "notes/gamma.md",
+                "notes/gamma.md",
+                "beta.md",
+                "beta2.md",
+                RewriteMode::Incoming,
+            )
+            .is_none()
+        );
+    }
+}

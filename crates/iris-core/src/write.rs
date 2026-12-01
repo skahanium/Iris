@@ -14,8 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::error::CoreError;
 use crate::model::Actor;
 use crate::path::{
-    is_md, mtime_ms, normalize_nfc, reject_symlink, resolve_dir_in_root, resolve_rel,
-    resolve_write_target, validate_rel_path,
+    is_md, mtime_ms, normalize_nfc, reject_symlink, resolve_dir_in_root, resolve_read_target,
+    resolve_rel, resolve_write_target, validate_rel_path,
 };
 
 /// 临时文件保留上限：超过即在 open_vault 时清理。
@@ -131,6 +131,93 @@ pub fn write_doc(
         "write commit"
     );
     Ok(result)
+}
+
+/// 重命名/移动文档路径（S5）。文件已改名即成功；调用方负责随后改链。
+///
+/// - 源必须存在且是普通 `.md`；目标父目录必须已存在且在 vault 内；
+/// - 目标已存在且不是源自身（大小写/归一化别名）→ `DOC_EXISTS`；
+/// - 大小写/归一化-only 改名在平台拒绝覆盖时用隐藏非 md 临时名两步完成；
+/// - `fs::rename` 保留 mode/xattr；不做内容写入。
+pub fn rename_doc_path(root: &str, old_rel: &str, new_rel: &str) -> Result<(), CoreError> {
+    validate_doc_rel(old_rel)?;
+    validate_doc_rel(new_rel)?;
+    if old_rel == new_rel {
+        return Ok(());
+    }
+    let old_real = resolve_read_target(root, old_rel)?.ok_or(CoreError::DocNotFound)?;
+    let target = resolve_write_target(root, new_rel)?;
+    let same_file = match std::fs::symlink_metadata(&target) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(CoreError::InvalidPath);
+        }
+        Ok(_) => std::fs::canonicalize(&target)
+            .map(|p| p == old_real)
+            .unwrap_or(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(map_rename_error(e)),
+    };
+    if !same_file && std::fs::symlink_metadata(&target).is_ok() {
+        return Err(CoreError::DocExists);
+    }
+
+    let first = std::fs::rename(&old_real, &target);
+    if let Err(e) = first {
+        if !crate::rename::is_same_identity(old_rel, new_rel) {
+            return Err(map_rename_error(e));
+        }
+        two_step_rename(&old_real, &target)?;
+    }
+    if let Some(parent) = target.parent() {
+        sync_dir(parent);
+    }
+    if let Some(parent) = old_real.parent()
+        && Some(parent) != target.parent()
+    {
+        sync_dir(parent);
+    }
+    tracing::debug!(
+        vault = %root,
+        from = %old_rel,
+        to = %new_rel,
+        pid = std::process::id(),
+        op = "rename",
+        "doc path rename"
+    );
+    Ok(())
+}
+
+/// 平台不支持直接改大小写时：old → 隐藏 .tmp（非 md，扫描/监听忽略）→ target。
+/// 第二步失败会尝试撤回原名；若撤回也失败，文件仍在同目录隐藏临时名，不丢字节。
+fn two_step_rename(old: &Path, target: &Path) -> Result<(), CoreError> {
+    let parent = target.parent().ok_or(CoreError::InvalidPath)?;
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let temp = parent.join(format!(".iris-rename-{}-{nonce}.tmp", std::process::id()));
+    std::fs::rename(old, &temp).map_err(map_rename_error)?;
+    if let Err(e) = std::fs::rename(&temp, target) {
+        let _ = std::fs::rename(&temp, old);
+        return Err(map_rename_error(e));
+    }
+    Ok(())
+}
+
+fn map_rename_error(e: std::io::Error) -> CoreError {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => CoreError::DocNotFound,
+        std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+        std::io::ErrorKind::AlreadyExists => CoreError::DocExists,
+        _ => CoreError::Io(e),
+    }
+}
+
+fn sync_dir(dir: &Path) {
+    #[cfg(unix)]
+    if let Ok(file) = std::fs::File::open(dir) {
+        let _ = file.sync_all();
+    }
 }
 
 /// 文档写入范围：只允许 `.md`，且中间目录不得是 dot 缓存或 node_modules。

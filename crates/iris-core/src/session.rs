@@ -3,7 +3,7 @@
 //! 内核保持无 UI 依赖；会话只持有 `VaultSession` + 派生索引 + 监听器，
 //! 事件经 `EventSink` 汇出（外壳桥接到 Tauri 事件）。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -13,10 +13,21 @@ use crate::event::{EventSink, KernelEvent, SelfWriteLog, null_sink};
 use crate::index::{BlockRecord, IndexStatus, Indexer, LinkCandidate, LinkRecord, OutlineItem};
 use crate::model::Actor;
 use crate::parser::{Block, BlockKind, is_valid_block_id, parse_doc};
+use crate::rename::{
+    RenameResult, RewriteMode, RewriteResult, rewrite_document, split_path, validate_new_folder,
+    validate_new_name,
+};
 use crate::resolver::AssetRef;
 use crate::vault::{DocMeta, VaultInfo, VaultSession};
 use crate::watcher::WatcherHandle;
 use crate::write::WriteResult;
+
+/// `property.set` 写回结果（commands 冻结返回 `{hash, key, value}` 的内核形态）。
+#[derive(Debug, Clone, Serialize)]
+pub struct PropertySetResult {
+    pub hash: String,
+    pub value: crate::properties::PropertyValue,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FreezeResult {
@@ -293,6 +304,309 @@ impl Session {
         Ok(rel_path)
     }
 
+    /// S5：重命名文件并重写入链；文件已改名即成功，改链失败进 `partial/failed`。
+    pub fn rename_doc(&self, path: &str, new_name: &str) -> Result<RenameResult, CoreError> {
+        let name = validate_new_name(new_name)?;
+        let (dir, _) = split_path(path);
+        let new_path = if dir.is_empty() {
+            name
+        } else {
+            format!("{dir}/{name}")
+        };
+        self.relocate_doc(path, &new_path, false)
+    }
+
+    /// S5：移动文件并重写入链 + 被移文档出链重定基。
+    pub fn move_doc(&self, path: &str, new_folder: &str) -> Result<RenameResult, CoreError> {
+        let folder = validate_new_folder(new_folder)?;
+        let (_, name) = split_path(path);
+        let new_path = if folder.is_empty() {
+            name.to_string()
+        } else {
+            format!("{folder}/{name}")
+        };
+        self.relocate_doc(path, &new_path, true)
+    }
+
+    fn relocate_doc(
+        &self,
+        path: &str,
+        new_path: &str,
+        moved: bool,
+    ) -> Result<RenameResult, CoreError> {
+        if !crate::path::is_md(path) {
+            return Err(CoreError::InvalidParams);
+        }
+        crate::path::validate_link_rel(path)?;
+        let vault = self.vault()?;
+        let root = vault.root_string();
+        let source = vault.read_doc(path)?;
+        if new_path == path {
+            return Ok(RenameResult {
+                path: new_path.to_string(),
+                partial: false,
+                rewritten: Vec::new(),
+                failed: Vec::new(),
+            });
+        }
+        self.check_relocate_target(&root, path, new_path)?;
+
+        let old_nfc = crate::path::normalize_nfc(path);
+        let mut sources = self.link_source_docs(&old_nfc)?;
+        // 被移动文档自身由 MoveOutgoing/RenameSelf 单独处理；按 NFC 排除，
+        // 避免用户传入 NFD/NFC 别名时把旧路径当作入链来源重复写回。
+        sources.retain(|source| crate::path::normalize_nfc(source) != old_nfc);
+        sources.sort();
+        sources.dedup();
+
+        let mut failed: Vec<String> = Vec::new();
+        // (写入目标路径, 新文本, 期望 hash)
+        let mut planned: Vec<(String, String, String)> = Vec::new();
+        for source_path in sources {
+            match vault.read_doc(&source_path) {
+                Ok(doc) => {
+                    if let Some(new_text) = rewrite_document(
+                        &doc.text,
+                        &source_path,
+                        &source_path,
+                        path,
+                        new_path,
+                        RewriteMode::Incoming,
+                    ) {
+                        planned.push((source_path, new_text, doc.hash));
+                    }
+                }
+                Err(_) => failed.push(source_path),
+            }
+        }
+        let mode = if moved {
+            RewriteMode::MoveOutgoing
+        } else {
+            RewriteMode::RenameSelf
+        };
+        if let Some(new_text) = rewrite_document(&source.text, path, new_path, path, new_path, mode)
+        {
+            planned.push((new_path.to_string(), new_text, source.hash.clone()));
+        }
+
+        crate::write::rename_doc_path(&root, path, new_path)?;
+
+        // 旧路径索引行先移除：让仍指向旧路径的失败文件立刻显示悬空。
+        if let Some(index) = self.index.clone()
+            && let Ok(mut idx) = index.lock()
+        {
+            let changed = idx.remove_file(path);
+            drop(idx);
+            for rel in changed {
+                self.sink()(KernelEvent::LinksChanged { rel_path: rel });
+            }
+        }
+
+        let mut rewritten: Vec<String> = Vec::new();
+        for (dest, text, hash) in planned {
+            match crate::write::write_doc(&root, &dest, &text, Some(&hash), &Actor::User) {
+                Ok(result) => {
+                    self.after_write(&dest, &result.hash);
+                    rewritten.push(dest);
+                }
+                Err(_) => failed.push(dest),
+            }
+        }
+
+        // 无论被移文档是否改写，都要把新路径本身入索引；同时刷新指向新路径的链接。
+        if let Some(index) = self.index.clone()
+            && let Ok(mut idx) = index.lock()
+        {
+            match idx.index_file(&root, new_path) {
+                Ok(outcome) => {
+                    if let Some(message) = outcome.parse_error {
+                        self.sink()(KernelEvent::IndexError {
+                            rel_path: new_path.to_string(),
+                            message,
+                        });
+                    }
+                    for rel in outcome.links_changed {
+                        self.sink()(KernelEvent::LinksChanged { rel_path: rel });
+                    }
+                }
+                Err(e) => self.sink()(KernelEvent::IndexError {
+                    rel_path: new_path.to_string(),
+                    message: format!("重命名已落盘，但索引更新失败：{e}"),
+                }),
+            }
+        }
+
+        rewritten.sort();
+        rewritten.dedup();
+        failed.sort();
+        failed.dedup();
+        self.sink()(KernelEvent::DocsChanged);
+        self.sink()(KernelEvent::LinksChanged {
+            rel_path: String::new(),
+        });
+        Ok(RenameResult {
+            path: new_path.to_string(),
+            partial: !failed.is_empty(),
+            rewritten,
+            failed,
+        })
+    }
+
+    /// S5：按已解析目标匹配重写全库入链（幂等；不要求 oldPath 仍存在）。
+    pub fn rewrite_links(
+        &self,
+        old_path: &str,
+        new_path: &str,
+    ) -> Result<RewriteResult, CoreError> {
+        for path in [old_path, new_path] {
+            if !crate::path::is_md(path) {
+                return Err(CoreError::InvalidParams);
+            }
+            crate::path::validate_link_rel(path)?;
+        }
+        if old_path == new_path {
+            return Ok(RewriteResult {
+                rewritten: Vec::new(),
+                failed: Vec::new(),
+            });
+        }
+        let vault = self.vault()?;
+        let root = vault.root_string();
+        let old_nfc = crate::path::normalize_nfc(old_path);
+        let mut sources = self.link_source_docs(&old_nfc)?;
+        sources.sort();
+        sources.dedup();
+        let mut rewritten: Vec<String> = Vec::new();
+        let mut failed: Vec<String> = Vec::new();
+        for source_path in sources {
+            match vault.read_doc(&source_path) {
+                Ok(doc) => {
+                    let Some(new_text) = rewrite_document(
+                        &doc.text,
+                        &source_path,
+                        &source_path,
+                        old_path,
+                        new_path,
+                        RewriteMode::Incoming,
+                    ) else {
+                        continue;
+                    };
+                    match crate::write::write_doc(
+                        &root,
+                        &source_path,
+                        &new_text,
+                        Some(&doc.hash),
+                        &Actor::User,
+                    ) {
+                        Ok(result) => {
+                            self.after_write(&source_path, &result.hash);
+                            rewritten.push(source_path);
+                        }
+                        Err(_) => failed.push(source_path),
+                    }
+                }
+                Err(_) => failed.push(source_path),
+            }
+        }
+        rewritten.sort();
+        rewritten.dedup();
+        failed.sort();
+        failed.dedup();
+        if failed.is_empty() {
+            Ok(RewriteResult { rewritten, failed })
+        } else {
+            Err(CoreError::PartialRewrite { rewritten, failed })
+        }
+    }
+
+    fn link_source_docs(&self, target_nfc: &str) -> Result<Vec<String>, CoreError> {
+        if let Some(index) = self.index.clone()
+            && let Ok(idx) = index.lock()
+            && let Ok(paths) = idx.source_docs_linking_to(target_nfc)
+        {
+            return Ok(paths);
+        }
+        // 索引不可用/查询失败：退回文件真相，逐篇解析判定。
+        let vault = self.vault()?;
+        let info = crate::vault::scan_vault(vault.root())?;
+        let mut out = Vec::new();
+        for doc in info.docs {
+            let Ok(content) = vault.read_doc(&doc.rel_path) else {
+                continue;
+            };
+            let parsed = parse_doc(&content.text);
+            let hit = parsed.links.iter().any(|link| {
+                matches!(
+                    crate::resolver::resolve_target(&doc.rel_path, &link.target, link.embed),
+                    Ok(Some(resolved)) if resolved.target_doc_nfc == target_nfc
+                )
+            });
+            if hit {
+                out.push(doc.rel_path);
+            }
+        }
+        Ok(out)
+    }
+
+    /// 目标冲突与大小写/归一化别名检查；允许源文件自身（大小写-only 改名）。
+    fn check_relocate_target(
+        &self,
+        root: &str,
+        old_path: &str,
+        new_path: &str,
+    ) -> Result<(), CoreError> {
+        let (dir, name) = split_path(new_path);
+        if dir.is_empty() {
+            if !Path::new(root).is_dir() {
+                return Err(CoreError::InvalidPath);
+            }
+        } else {
+            crate::path::resolve_dir_in_root(root, dir).map_err(|e| match e {
+                CoreError::NotFound => CoreError::InvalidPath,
+                other => other,
+            })?;
+        }
+        let old_real =
+            crate::path::resolve_read_target(root, old_path)?.ok_or(CoreError::DocNotFound)?;
+        let target = crate::path::resolve_write_target(root, new_path)?;
+        let parent = if dir.is_empty() {
+            PathBuf::from(root)
+        } else {
+            crate::path::resolve_rel(root, dir)?
+        };
+        let wanted = crate::path::normalize_nfc(name).to_lowercase();
+        for entry in std::fs::read_dir(&parent)? {
+            let entry = entry?;
+            let existing = entry.file_name().to_string_lossy().to_string();
+            if crate::path::normalize_nfc(&existing).to_lowercase() != wanted {
+                continue;
+            }
+            let same = entry
+                .path()
+                .canonicalize()
+                .map(|p| p == old_real)
+                .unwrap_or(false);
+            if !same {
+                return Err(CoreError::DocExists);
+            }
+        }
+        match std::fs::symlink_metadata(&target) {
+            Ok(meta) if meta.file_type().is_symlink() => Err(CoreError::InvalidPath),
+            Ok(_) => {
+                let same = std::fs::canonicalize(&target)
+                    .map(|p| p == old_real)
+                    .unwrap_or(false);
+                if same {
+                    Ok(())
+                } else {
+                    Err(CoreError::DocExists)
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     fn after_write(&self, rel_path: &str, hash: &str) {
         let self_writes = self.self_writes();
         self_writes.note(rel_path, hash);
@@ -446,20 +760,23 @@ impl Session {
         let doc = vault.read_doc(rel_path)?;
         let parsed = parse_doc(&doc.text);
         let mut out = Vec::new();
-        for (raw, target) in parsed.assets {
-            match crate::resolver::resolve_asset_target(rel_path, &target) {
+        for asset in parsed.assets {
+            match crate::resolver::resolve_asset_target(rel_path, &asset.target) {
                 Ok(None) => continue,
                 Ok(Some(path)) => {
                     if !matches!(
                         crate::path::resolve_existing_nfc(&vault.root_string(), &path),
                         Ok(Some(_))
                     ) {
-                        out.push(AssetRef { raw, path });
+                        out.push(AssetRef {
+                            raw: asset.raw,
+                            path,
+                        });
                     }
                 }
                 Err(_) => out.push(AssetRef {
-                    raw,
-                    path: target.clone(),
+                    raw: asset.raw,
+                    path: asset.target.clone(),
                 }),
             }
         }
@@ -560,6 +877,144 @@ impl Session {
             .lock()
             .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
         idx.backlinks_for(rel_path, block_id)
+    }
+
+    /// 只读：文档属性快照（M1b S1，commands 冬结）。
+    /// 索引不可用 `INDEX_UNAVAILABLE`；文档不存在 `DOC_NOT_FOUND`；
+    /// 坏 frontmatter 不伪装成功——`properties` 为空、`warnings` 携带可展示说明。
+    /// 读取时按当前 `iris.yaml` 注册表重解析类型并校验值。
+    pub fn properties_get(
+        &self,
+        rel_path: &str,
+    ) -> Result<crate::properties::PropertiesSnapshot, CoreError> {
+        if !self.doc_exists(rel_path)? {
+            return Err(CoreError::DocNotFound);
+        }
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        let props = idx.doc_properties(rel_path)?;
+        drop(idx);
+        let registry =
+            crate::properties::load_registry(&PathBuf::from(self.vault()?.root_string()));
+        let rows: Vec<(String, crate::properties::PropertyValue, bool)> = props
+            .rows
+            .iter()
+            .map(|r| {
+                let value = match serde_json::from_str::<serde_json::Value>(&r.value_json) {
+                    Ok(v) => crate::properties::PropertyValue::from_json(&v),
+                    Err(_) => crate::properties::PropertyValue::Null,
+                };
+                (r.key.clone(), value, r.unsupported)
+            })
+            .collect();
+        let mut snap = crate::properties::snapshot_from_rows(rel_path, &rows, &registry);
+        if let Some(err) = props.parse_error {
+            snap.warnings.insert(0, err);
+        }
+        Ok(snap)
+    }
+
+    /// 只读：全文检索（M1b S4）。索引不可用 → `INDEX_UNAVAILABLE`。
+    pub fn search(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::search::SearchHit>, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.search(query, limit)
+    }
+
+    /// 只读：类型注册表快照（M1b S1）。不依赖索引；
+    /// `iris.yaml` 缺失 = 空注册表；malformed → `INVALID_REGISTRY`。
+    pub fn types_get(&self) -> Result<crate::properties::TypesSnapshot, CoreError> {
+        let registry =
+            crate::properties::load_registry(&PathBuf::from(self.vault()?.root_string()));
+        if registry.malformed {
+            return Err(CoreError::InvalidRegistry);
+        }
+        Ok(registry.snapshot())
+    }
+
+    /// `property.set` 单键安全写回（M1b S2，commands 冻结）。
+    ///
+    /// 只改目标键值区/独占行；`value` 为 null 删除该键；缺失键插入（无 frontmatter
+    /// 时文首建块）。冲突 `WRITE_CONFLICT`；非法值/未声明属性 `INVALID_PROPERTY`；
+    /// 坏 frontmatter/unsupported 目标键 `INVALID_FRONTMATTER`。
+    /// 写经 `write_doc`（mode/mtime/原子写），写后自写登记并立即索引。
+    pub fn set_property(
+        &self,
+        rel_path: &str,
+        key: &str,
+        value: &crate::properties::PropertyValue,
+        expected_hash: &str,
+    ) -> Result<PropertySetResult, CoreError> {
+        crate::properties::validate_property_key(key)?;
+        let root = self.vault()?.root_string();
+        let doc = self.vault()?.read_doc(rel_path)?;
+        if doc.hash != expected_hash {
+            return Err(CoreError::WriteConflict {
+                current: Some(doc.hash),
+            });
+        }
+        let parsed = crate::parser::parse_doc(&doc.text);
+        if parsed.frontmatter_error.is_some() {
+            return Err(CoreError::InvalidFrontmatter);
+        }
+        let fm = crate::properties::parse(&doc.text, parsed.body_offset);
+        if fm.error.is_some() {
+            return Err(CoreError::InvalidFrontmatter);
+        }
+        if fm.entries.iter().any(|e| e.key == key && e.unsupported) {
+            return Err(CoreError::InvalidFrontmatter);
+        }
+        let note_type = fm
+            .entries
+            .iter()
+            .find(|e| e.key == "type")
+            .and_then(|e| match &e.value {
+                crate::properties::PropertyValue::Text(s) => Some(s.clone()),
+                _ => None,
+            });
+        let registry = crate::properties::load_registry(Path::new(&root));
+        let (canonical, echo) = match value {
+            crate::properties::PropertyValue::Null => {
+                (None, crate::properties::PropertyValue::Null)
+            }
+            v => {
+                let (text, normalized) = crate::properties::canonical_for_write(
+                    &registry,
+                    note_type.as_deref(),
+                    key,
+                    v,
+                )?;
+                (Some(text), normalized)
+            }
+        };
+        let new_text = crate::properties::apply_property(&doc.text, key, canonical.as_deref())?;
+        if new_text == doc.text {
+            // 幂等：目标已是该值（或删除缺失键）→ 不重写磁盘
+            return Ok(PropertySetResult {
+                hash: doc.hash,
+                value: echo,
+            });
+        }
+        let result = crate::write::write_doc(
+            &root,
+            rel_path,
+            &new_text,
+            Some(expected_hash),
+            &crate::model::Actor::Editor,
+        )?;
+        self.after_write(rel_path, &result.hash);
+        Ok(PropertySetResult {
+            hash: result.hash,
+            value: echo,
+        })
     }
 
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {

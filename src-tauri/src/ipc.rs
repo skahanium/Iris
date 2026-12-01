@@ -99,6 +99,9 @@ impl From<CoreError> for IpcError {
             CoreError::WriteConflict { current } => {
                 Some(serde_json::json!({ "currentHash": current }))
             }
+            CoreError::PartialRewrite { rewritten, failed } => {
+                Some(serde_json::json!({ "rewritten": rewritten, "failed": failed }))
+            }
             _ => None,
         };
         IpcError {
@@ -338,6 +341,53 @@ pub async fn backlinks_for(
     tauri::async_runtime::spawn_blocking(move || {
         let session = state.session.lock().map_err(|_| lock_error())?;
         Ok(session.backlinks_for(&doc, block_id.as_deref())?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：文档属性快照（M1b S1）。索引不可用 `INDEX_UNAVAILABLE`；
+/// 文档不存在 `DOC_NOT_FOUND`；坏 frontmatter 经 `warnings` 返回可展示说明。
+#[tauri::command]
+pub async fn properties_get(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+) -> Result<iris_core::properties::PropertiesSnapshot, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.properties_get(&doc)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：类型注册表快照（M1b S1）。不依赖索引；
+/// `iris.yaml` 缺失为空注册表；malformed 返回 `INVALID_REGISTRY`。
+#[tauri::command]
+pub async fn types_get(
+    state: tauri::State<'_, AppState>,
+) -> Result<iris_core::properties::TypesSnapshot, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.types_get()?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：全文检索（M1b S4）。索引不可用 `INDEX_UNAVAILABLE`。
+#[tauri::command]
+pub async fn search_full_text(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    limit: Option<u64>,
+) -> Result<Vec<iris_core::search::SearchHit>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.search(&query, limit.unwrap_or(50) as usize)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?

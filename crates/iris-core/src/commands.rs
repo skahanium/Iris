@@ -176,6 +176,63 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "search.fullText".into(),
+            title: "全文检索".into(),
+            description: "全库块级全文检索（标题单独加权）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M1b".into(),
+            shortcut: Some("Cmd+Shift+F".into()),
+            // 有 vault 即可调用；索引不可用时由 session 返回 INDEX_UNAVAILABLE。
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("query", "string", true),
+                param("limit", "number", false),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "doc.rename".into(),
+            title: "重命名".into(),
+            description: "重命名文档并重写全库链接".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M1b".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("path", "string", true),
+                param("newName", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "doc.move".into(),
+            title: "移动".into(),
+            description: "移动文档并重写全库链接".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M1b".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("path", "string", true),
+                param("newFolder", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "links.rewrite".into(),
+            title: "重写链接".into(),
+            description: "内部：按解析目标重写指向旧路径的链接".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M1b".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("oldPath", "string", true),
+                param("newPath", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "doc.save".into(),
             title: "保存".into(),
             description: "保存当前文档（hash 必填）".into(),
@@ -269,6 +326,22 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "property.set".into(),
+            title: "写入属性".into(),
+            description: "单键安全写回 frontmatter 属性（null 删除键）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M1b".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("doc", "string", true),
+                param("key", "string", true),
+                param("value", "string|number|boolean|string[]|null", true),
+                param("expectedHash", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "index.rebuild".into(),
             title: "重建索引".into(),
             description: "全量重建索引".into(),
@@ -335,6 +408,28 @@ pub fn execute(
                 "mtime_ms": result.mtime_ms,
             }))
         }
+        "doc.rename" => {
+            let path = str_param(&params, "path")?;
+            validate_md_path(path)?;
+            let new_name = str_param(&params, "newName")?;
+            let result = session.rename_doc(path, new_name)?;
+            serde_json::to_value(result).map_err(|e| CoreError::Internal(e.to_string()))
+        }
+        "doc.move" => {
+            let path = str_param(&params, "path")?;
+            validate_md_path(path)?;
+            let new_folder = str_param(&params, "newFolder")?;
+            let result = session.move_doc(path, new_folder)?;
+            serde_json::to_value(result).map_err(|e| CoreError::Internal(e.to_string()))
+        }
+        "links.rewrite" => {
+            let old_path = str_param(&params, "oldPath")?;
+            let new_path = str_param(&params, "newPath")?;
+            validate_md_path(old_path)?;
+            validate_md_path(new_path)?;
+            let result = session.rewrite_links(old_path, new_path)?;
+            serde_json::to_value(result).map_err(|e| CoreError::Internal(e.to_string()))
+        }
         "folder.create" => {
             let folder = optional_str(&params, "folder")?.unwrap_or("");
             let name = str_param(&params, "name")?;
@@ -344,6 +439,12 @@ pub fn execute(
         "doc.openQuickly" => {
             let query = optional_str(&params, "query")?;
             Ok(serde_json::json!({ "action": "quickOpen", "query": query }))
+        }
+        "search.fullText" => {
+            let query = str_param(&params, "query")?;
+            let limit = optional_limit(&params)?;
+            serde_json::to_value(session.search(query, limit)?)
+                .map_err(|e| CoreError::Internal(e.to_string()))
         }
         // 内核无 UI：返回宿主意图，由外壳切换装饰；不触碰文档与保存。
         "editor.toggleSource" => Ok(serde_json::json!({ "action": "toggleSource" })),
@@ -469,6 +570,20 @@ pub fn execute(
             let result = session.freeze_block(doc, address)?;
             serde_json::to_value(&result).map_err(|e| CoreError::Internal(e.to_string()))
         }
+        "property.set" => {
+            let doc = str_param(&params, "doc")?;
+            validate_md_path(doc)?;
+            let key = str_param(&params, "key")?;
+            let value_raw = params.get("value").ok_or(CoreError::InvalidParams)?;
+            let value = crate::properties::property_value_from_json(value_raw)?;
+            let expected = str_param(&params, "expectedHash")?;
+            let result = session.set_property(doc, key, &value, expected)?;
+            Ok(serde_json::json!({
+                "hash": result.hash,
+                "key": key,
+                "value": result.value.json(),
+            }))
+        }
         "index.rebuild" => {
             let status = session.rebuild_index()?;
             serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))
@@ -494,6 +609,16 @@ fn optional_str<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, Cor
     match params.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value.as_str().map(Some).ok_or(CoreError::InvalidParams),
+    }
+}
+
+fn optional_limit(params: &Value) -> Result<usize, CoreError> {
+    match params.get("limit") {
+        None | Some(Value::Null) => Ok(50),
+        Some(value) => value
+            .as_u64()
+            .map(|n| n as usize)
+            .ok_or(CoreError::InvalidParams),
     }
 }
 
@@ -640,6 +765,45 @@ mod tests {
         );
         assert_eq!(value["markdown"], "[C#](C%23.md)");
         assert_eq!(value["status"], "ok");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn search_command_returns_hits_and_validates_limit() {
+        let (root, mut session) = linked_session(&[
+            ("a.md", "# A\n\n中文段落包含注意力机制。\n"),
+            ("b.md", "# B\n\n其他内容。\n"),
+        ]);
+        let value = execute(
+            &mut session,
+            "search.fullText",
+            serde_json::json!({ "query": "注意力机制" }),
+            &serde_json::json!({ "hasVault": true, "hasDoc": true }),
+        )
+        .unwrap();
+        let rows = value.as_array().unwrap();
+        assert!(!rows.is_empty(), "{value}");
+        assert_eq!(rows[0]["path"], "a.md");
+        assert_eq!(rows[0]["short_query"], false);
+        assert!(rows[0]["address"].is_string());
+
+        let empty = execute(
+            &mut session,
+            "search.fullText",
+            serde_json::json!({ "query": "" }),
+            &serde_json::json!({ "hasVault": true, "hasDoc": true }),
+        )
+        .unwrap();
+        assert_eq!(empty, serde_json::json!([]));
+
+        let err = execute(
+            &mut session,
+            "search.fullText",
+            serde_json::json!({ "query": "x", "limit": "bad" }),
+            &serde_json::json!({ "hasVault": true, "hasDoc": true }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1100,6 +1264,76 @@ mod tests {
         assert_eq!(panel.shortcut.as_deref(), Some("Cmd+Shift+B"));
         assert_eq!(panel.when, Some(WhenPredicate::HasDoc));
         assert!(panel.params.is_empty());
+    }
+
+    #[test]
+    fn rename_move_and_rewrite_commands_are_registered_and_execute() {
+        let registry = registry();
+        for (id, params) in [
+            ("doc.rename", vec!["path", "newName"]),
+            ("doc.move", vec!["path", "newFolder"]),
+            ("links.rewrite", vec!["oldPath", "newPath"]),
+        ] {
+            let desc = registry.iter().find(|d| d.id == id).expect(id);
+            assert_eq!(
+                desc.visibility,
+                if id == "links.rewrite" {
+                    CommandVisibility::Internal
+                } else {
+                    CommandVisibility::Public
+                }
+            );
+            assert_eq!(desc.milestone, "M1b");
+            assert_eq!(
+                desc.when,
+                Some(if id == "links.rewrite" {
+                    WhenPredicate::HasVault
+                } else {
+                    WhenPredicate::HasDoc
+                })
+            );
+            let names: Vec<&str> = desc.params.iter().map(|p| p.name.as_str()).collect();
+            assert_eq!(names, params);
+            assert!(desc.params.iter().all(|p| p.required));
+        }
+
+        let (root, mut session) = linked_session(&[
+            ("a.md", "# A\n\n见 [B](b.md)。\n"),
+            ("b.md", "# B\n\n正文。\n"),
+        ]);
+        let value = execute(
+            &mut session,
+            "doc.rename",
+            serde_json::json!({ "path": "b.md", "newName": "b2.md" }),
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap();
+        assert_eq!(value["path"], "b2.md");
+        assert_eq!(value["partial"], false);
+        assert_eq!(value["rewritten"], serde_json::json!(["a.md"]));
+        assert!(root.join("b2.md").exists());
+        assert!(
+            std::fs::read_to_string(root.join("a.md"))
+                .unwrap()
+                .contains("[B](b2.md)")
+        );
+
+        // links.rewrite 不要求 oldPath 存在；按解析目标重写。
+        let value = execute(
+            &mut session,
+            "links.rewrite",
+            serde_json::json!({ "oldPath": "b2.md", "newPath": "b3.md" }),
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap();
+        assert_eq!(value["rewritten"], serde_json::json!(["a.md"]));
+        assert_eq!(value["failed"], serde_json::json!([]));
+        assert!(
+            std::fs::read_to_string(root.join("a.md"))
+                .unwrap()
+                .contains("[B](b3.md)")
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

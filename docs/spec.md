@@ -1,6 +1,6 @@
 # 设计规约：数据与交互契约
 
-> v0.22 · 2026-11-30 · 状态：冻结
+> v0.24 · 2026-12-01 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -97,13 +97,20 @@
 - 输入 `[[` 触发搜索补全，转换为上述标准链接；显示层隐藏路径只显示文字。
 - 链接文字保存目标快照：创建时截取目标块前 40 个 Unicode 标量；组合序列作为一个整体不拆分，因此整簇边界可能略超 40 个标量。此后不随目标编辑刷新；目标存在时实时渲染，失效时显示该快照 + 标记。
 - 行尾 ID 是徽记，不参与“独占段落的单一链接”判定：带 `^id` 的显式/隐式嵌入仍按嵌入解析。解析容忍 `{ .embed }` 空白变体，写回时仍用 canonical `{.embed}`。
-- Iris 内重命名/移动文件时重写全库相关链接；外部改名由索引检测并列出待修复项。
+- **Iris 内重命名/移动（`doc.rename` / `doc.move`）**：先原子 rename/move 文件，再逐文件重写全库链接（`links.rewrite`）。
+  - 入链（指向旧路径的链接）：只替换 destination 的 path span；显示文本、快照、fragment、`{.embed}` 与同文档 `#^id`（无路径 fragment）一律不动；destination 保持原相对路径风格（同目录 / `../`）与 §2.9 的 `%23`/`%25` 编码。
+  - 出链（被移文档自身的相对链接）：`doc.move` 跨目录时，把该文档内相对 destination（含图片/附件目标）重定基到新目录，目标不变；`doc.rename` 不换目录，出链不动。
+  - 按解析后的目标（NFC 身份键）匹配，目标等于旧路径才改。大小写-only 重命名允许（冲突判定排除源文件自身，必要时经临时名两步完成），但不得产生两个仅大小写或仅归一化形式不同的文件（§2.9）。
+  - 返回：`doc.rename` / `doc.move` 一律返回 `{path, partial, rewritten, failed}`；文件已改名即命令成功，改链部分失败只体现在 `partial/rewritten/failed`，不伪装成改名失败。
+  - 部分失败与崩溃：改链逐文件写入、幂等可重试（再次运行只处理仍指向旧路径的链接）；进程在 rename 与改链之间崩溃可能留下悬空链接，索引可见，不自动重放。
+- 外部改名仍按悬空处理：索引检测并列出待修复项，不自动修复。
 - 反链是链接的逆向查询，一等公民（面板 + 查询字段）。
 
 ### 2.5 属性与类型注册表
 
-- 属性存于 YAML frontmatter。类型：`text, number, date, checkbox, select, multi_select, note_ref, note_refs`。
+- 属性存于 YAML frontmatter。类型：`text, number, date, checkbox, select, multi_select, note_ref, note_refs`。date 为 `YYYY-MM-DD`；text 为单行，含换行的值拒绝写入；note_ref/note_refs 为 vault 内安全路径（NFC 归一、不带 §2.9 的 `%` 编码），允许暂时缺失。
 - frontmatter 定界：文件首行必须是 `---`，到下一个 `---` 或 `...` 结束；此后的 `---` 是分隔线。无闭合时整篇按正文处理并在索引标错。
+- frontmatter 严格子集：顶层 mapping、字符串键；值为标量或字符串元素的列表（单层 flow/block）。锚点/别名/自定义 tag/多行块读取时保留原文并标记 `unsupported`，写回时拒绝（`INVALID_FRONTMATTER`）。
 - `type` 是普通属性（`view` 为保留值）。
 - 核心保留键：`type / name / layout / folder`；插件自有数据必须置于顶层键 `ext.<pluginId>` 下；`iris.yaml` 的 `types` 与 `dialect` 为核心命名空间。
 - 属性编辑器负责写入、校验、补全；用户无需手敲 YAML。
@@ -123,7 +130,12 @@ plugins:
   enabled: []        # 插件 ID 启停，可审计
 ```
 
-- `iris.yaml` 核心键：`dialect / types / plugins.enabled`；未知键保留不删。
+- 属性定义两种形态：`key: <type>` 简写，或 `key: {type, label?, options?}`。`label` 是界面显示名的唯一来源，缺失时回退键名；`select` 必须有 `options`。声明顺序是属性面板/视图字段的默认展示顺序；注册表快照同时返回 `property_order`，缺失顺序时按查找表顺序回退。
+- `iris.yaml` 核心键：`dialect / types / plugins.enabled`；未知键保留不删。M1b 只读注册表：不提供编辑 UI、不写 `iris.yaml`；malformed 时 vault 照常打开，类型化写入禁用并告警。
+- 坏 YAML frontmatter：文档仍入库、正文仍索引，属性置空并在索引标错；不阻断其他文档。
+- 未知类型：笔记 `type` 不在注册表时属性只读展示 + 警告，`property.set` 拒绝类型化写入；`type` 键本身豁免“已声明属性”检查，值必须是注册表中的类型名（注册表为空时 `type` 亦只读）。
+- **写回边界（单键安全写回）**：只替换被编辑顶层键的值 span，或在闭合 `---` / `...` 前插入缺失键（新键排末尾）；未编辑键、注释、空行、顺序与未知键按原字节保留；行尾 CRLF/LF 按原文写回。canonical 序列化：字符串可能被读成数字/布尔/null/date 或含 `#`、前导空白等歧义时加双引号；列表用 flow 形态 `[a, b]`；细则以 `tests/corpus/m1b-properties.json` 为黄金契约。
+- **空值语义**：`value: null` 删除该顶层键；空字符串、空列表保留为空值，不删键。
 - **偏好与 schema 分界**：`types` / `dialect` / `plugins.enabled` 是 vault 的数据 schema，随文件迁移（P1），不属偏好；**一切偏好（主题、字体、语言、编辑器行为、启动）为跨 vault 的应用级偏好**，由设置面板管理，不写入 vault。vault 级偏好不存在（`settings` 键已废除）。
 - v1 不做公式属性与 rollup。
 
@@ -233,6 +245,7 @@ columns: [title, authors, year, rating, status]
 - **行尾与编码**：文件为 UTF-8（无 BOM）；读取时记录 LF / CRLF，保存时写回原行尾；混合行尾归一为 LF；新建文件为 LF。
 - **粘贴**：纯文本默认；富文本转 Markdown；图片存入文档同级的 `assets/`（vault 根文档则为 `vault/assets/`），文件名 `<时间戳>-<随机>.<ext>`，插入标准链接。
 - **撤销**：编辑器内由 CM6 历史承载；跨文件操作（重命名改链、冻结 ID）与视图/属性编辑不在 CM6 历史内（属性编辑写入后提供单步撤销提示）。
+- **活动缓冲与内核自写**：任何改到当前活动文档字节的内核自写（`block.freeze`、`property.set`、波及活动文档的 `links.rewrite`）必须先 `ensureSaved`，写后 `readDoc` → `attachDoc` 重挂缓冲与保存协调器 hash，禁止旧缓冲在下次自动保存时回滚新字节；CM6 撤销栈随重挂重置，属性编辑用单步撤销提示补偿，改链不提供编辑器撤销。非活动标签不保留缓冲，激活时从磁盘重读；rename/move 对非活动标签只同步路径。
 - **拆分 / 合并**：遵循 §2.3 的 ID 规则，不弹确认框。普通段落与 ATX 标题的 Enter 写入块分隔（空行），有选区时以块分隔替换选区；块首 Backspace 删除块分隔并合并；列表、引用、代码沿用 Markdown 编辑语义。单个换行是块内软换行，不构成块边界。
 - **输入法**：macOS 与 Windows 使用系统输入法；组合输入不得破坏块结构，撤销以组合串为单位；组合事务期间不重写文档，组合结束后补一次 ID 仲裁；组合刚结束的宽限窗口内按键不触发块分隔。M1 起纳入常规验收。
 
@@ -250,7 +263,7 @@ columns: [title, authors, year, rating, status]
 - **新建**：`+` 复用 `doc.create`，创建实际文件后打开为新标签；不产生未落盘的空白标签。
 - **打开 vault**：入口在 `文件` 菜单的“打开文件夹…”并保留 `⌘O`；侧栏头不再放打开按钮。侧栏与右侧面板的开关都在窗口顶栏。
 - **文件树**：双栏浏览器。上格为文件夹工具条（新建文件夹/排序/全部折叠/全部展开）+ 文件夹树；下格为文件工具条（关闭文件面板/显示隐藏子文件夹文件/搜索/排序/新建笔记）+ 文件夹标题 + 文件清单。两格之间只有一条可拖拽细线；文件行以 1px 分隔。
-- **文件树工具条**：搜索按文件名过滤（支持 `all:` 全库）；排序支持文件夹名称/条目数与文件名称/大小/修改时间；关闭文件面板后点击文件夹或 Enter 重开。`tag:`/全文搜索属于 M1b。
+- **文件树工具条**：搜索按文件名过滤（支持 `all:` 全库）；排序支持文件夹名称/条目数与文件名称/大小/修改时间；关闭文件面板后点击文件夹或 Enter 重开。全文搜索（⌘⇧F）属于 M1b；`tag:` 过滤属于 M2（视图/属性查询）。
 
 示例命令 ID：`doc.openQuickly`、`editor.toggleSource`、`block.copyLink`、`view.create`、`export.docx`。
 
@@ -295,7 +308,8 @@ columns: [title, authors, year, rating, status]
 | 类别 | 项 | 预算 |
 |---|---|---|
 | 体验类（全平台一致） | 单篇文档输入 | 输入延迟 P95 < 50ms（3 万字、含公式表格） |
-| 体验类（全平台一致） | 搜索 | 首次结果 < 50ms（M1b 起全文检索兑现；此前以 ⌘P 代理并注明口径） |
+| 体验类（全平台一致） | 搜索 | 首次结果 < 50ms：M1b 起全文检索（≥3 个 Unicode 标量）在 2k 与 20k 笔记 vault 兑现；此前以 ⌘P 代理并注明口径 |
+| 体验类（全平台一致） | 搜索（1–2 标量短查询） | 2k 笔记 vault 首次结果 < 100ms（硬门槛）；20k 只记录不判缺陷（`LIKE` 回退，结果标 `short_query`） |
 | 吞吐类（基准机实测） | 保存 | 单文档修改 < 100ms 落盘 |
 | 吞吐类（基准机实测） | 冷启动 | 2k 笔记 vault < 1s 到可输入 |
 | 吞吐类（基准机实测） | 导出 | 3 万字 + 20 图：PDF < 10s，docx < 5s（M3 起） |
@@ -308,6 +322,7 @@ columns: [title, authors, year, rating, status]
 | 项 | 目标 |
 |---|---|
 | 帧预算 | 击键到绘制 P95 < 16ms（3 万字、含公式表格） |
+| 单文档属性读取 | P95 < 16ms（2k 笔记 vault；M1b 起记录，不判缺陷） |
 
 - 输入延迟口径：keydown 到下一帧（requestAnimationFrame）；与 16ms 帧预算分开测量，不能互相替代。
 - 基准机：macOS（M1 级）与 Windows（v1.1 前指定），见 [platforms.md](platforms.md) §5。
@@ -315,7 +330,8 @@ columns: [title, authors, year, rating, status]
 - 口径：
   - **冷启动（2k 笔记 <1s 到可输入）**：从应用进程入口到编辑器已挂载、获得焦点且首个输入事务被接受；不是“窗口出现”。
   - **单文档修改 <100ms 落盘**：从保存协调器发出保存请求到 `doc.save` 返回（含写入与本次索引），不是单纯的 `write_doc` 耗时。
-  - **`.iris/` 索引体积**：文本与索引均按文件逻辑字节求和；不得把 `du` 的分配块体积当作文本体积。
+  - **`.iris/` 索引体积**：文本与索引均按文件逻辑字节求和；不得把 `du` 的分配块体积当作文本体积。含 FTS 表与属性表。
+  - **搜索（M1b FTS）**：全文索引按块一行（块文本）；文档标题走 `documents.title` 单独匹配、不重复入 FTS；frontmatter 与 Markdown 语法标记不入索引，代码内容入索引。短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并在结果标 `short_query`，不冒充 FTS 达标。
 - 回归规则：**硬门槛项**回归 >10% 阻断发布并使夜间检查红；**目标线项**只记录趋势，不阻断。
 - **执行门禁**：`scripts/perf-gui.sh --strict` 对冷启动、常驻内存与输入 P95 做断言（debug 测试钩子；release 结论仍以 `perf-release-blackbox.sh` 为准）。规模项由夜间 `scale_20k_docs_500mb_budget` 生成约 500MB 文本并断言 `.iris/` < 文本 ×3。默认运行只记录观察值，不冒充达标。
 
@@ -352,3 +368,5 @@ columns: [title, authors, year, rating, status]
 | 2026-11-30 | v0.20 | v0.2.4 视觉/交互精修：顶栏 38px 与 168×30 标签、24px 命中区；文件树去胶囊/28px 行/键盘 tree-listbox；统一浮层焦点与 880px 窄屏；左栏/右栏可调宽并记忆；次要文本对比度 ≥4.5:1 |
 | 2026-11-30 | v0.21 | v0.2.5 地基收口：NFC 身份键/磁盘原形 IO、重复 NFC 链接悬空、symlink 全链路不跟随、链接路径 `#`/`%` 编码、写入保留 mode 与 macOS ACL/xattr 尽力复制、性能 strict 门禁与 20k/500MB 规模实测 |
 | 2026-11-30 | v0.22 | v0.2.6 自检补丁：原子写只复制 ACL/xattr，不复制旧 mtime；保存后 mtime 必须推进，避免同长度保存被索引对账误判；补 NFC 无索引回退测试 |
+| 2026-11-30 | v0.23 | M1b S0 契约：改链语义（部分失败/幂等/大小写-only/crash 残留）与 `doc.rename`/`doc.move` 成功+`partial` 返回；frontmatter 严格子集、label/注册表形态、`null` 删键与空值/换行语义、`type` 引导写、`---`/`...` 写回边界；活动缓冲自写协议（`ensureSaved → readDoc/attachDoc`）；`tag:` 移 M2；FTS 块行与标题口径、≥3 标量 2k/20k <50ms、短查询 2k <100ms/20k 记录；单文档属性读取目标线 |
+| 2026-12-01 | v0.24 | M1b S3 自检：`types_get` 增加 `property_order`（`iris.yaml` 声明顺序，缺失回退查找表顺序）；属性面板按声明顺序展示，`type` 为可更换的类型选择器；只读行不得删除 |

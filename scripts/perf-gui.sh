@@ -133,7 +133,7 @@ echo "$P95_LINE"
 
 P95="${P95_LINE#keystroke_p95_ms=}"
 P95="${P95%% *}"
-OUT="$ROOT/docs/m1a/evidence/v0.2.5"
+OUT="$ROOT/docs/m1b/evidence/v0.3.0"
 mkdir -p "$OUT"
 if [ "$STRICT" = 1 ]; then
   python3 - "$COLD_MS" "$MEM_KB" "$P95" <<'PY'
@@ -149,8 +149,8 @@ else
   OK_LINE="ok=observed"
 fi
 
-cat >"$OUT/m1a-perf-gui.txt" <<EOF
-GUI 性能（${PROFILE}，测试钩子；v0.2.5）
+cat >"$OUT/m1b-perf-gui.txt" <<EOF
+GUI 性能（${PROFILE}，测试钩子；M1b v0.3.0）
 profile=$PROFILE
 cold_start_input_ms=$COLD_MS
 memory_rss_kb=$MEM_KB

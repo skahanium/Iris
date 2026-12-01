@@ -10,6 +10,11 @@ import type { LinkRecord } from "./bindings/LinkRecord";
 import type { OutlineItem } from "./bindings/OutlineItem";
 import type { AssetRef } from "./bindings/AssetRef";
 import type { FileList } from "./bindings/FileList";
+import type { PropertiesSnapshot } from "./bindings/PropertiesSnapshot";
+import type { RenameResult } from "./bindings/RenameResult";
+import type { RewriteResult } from "./bindings/RewriteResult";
+import type { SearchHit } from "./bindings/SearchHit";
+import type { TypesSnapshot } from "./bindings/TypesSnapshot";
 
 // 唯一 invoke 入口：任何功能不得绕过此处直接 invoke（边界脚本强制）。
 // 只读查询直连；写操作一律走 command_execute（architecture S2）。
@@ -100,6 +105,51 @@ export async function backlinksFor(
   return invoke<LinkRecord[]>("backlinks_for", { doc, blockId: blockId ?? null });
 }
 
+/** 只读：文档属性快照（M1b S1）。 */
+export async function propertiesGet(doc: string): Promise<PropertiesSnapshot> {
+  return invoke<PropertiesSnapshot>("properties_get", { doc });
+}
+
+/** 只读：类型注册表快照（M1b S1）；malformed 抛 `INVALID_REGISTRY`。 */
+export async function typesGet(): Promise<TypesSnapshot> {
+  return invoke<TypesSnapshot>("types_get");
+}
+
+/** 只读：全文检索（M1b S4）；与公共命令 search.fullText 共享内核实现。 */
+export async function searchFullText(query: string, limit = 50): Promise<SearchHit[]> {
+  return invoke<SearchHit[]>("search_full_text", { query, limit });
+}
+
+/**
+ * `property.set` 写回 + 活动缓冲重挂（spec §3.1 自写协议，M1b S2）。
+ *
+ * 写前 `ensureSaved` 冲刷脏缓冲；`expectedHash` 取写前读到的全文 hash；
+ * 写后 `readDoc` → `attachDoc` 重挂缓冲与保存协调器 hash，禁止旧缓冲在下次
+ * 自动保存时回滚属性（CM6 撤销栈随重挂重置，面板用单步撤销提示补偿）。
+ * `attachDoc` 传空回调可只写不挂（非活动文档无缓冲）。
+ */
+export async function setPropertyAndSync(args: {
+  doc: string;
+  key: string;
+  value: string | number | boolean | string[] | null;
+  ensureSaved: () => Promise<boolean>;
+  readDoc: (path: string) => Promise<DocContent>;
+  attachDoc: (path: string, text: string, hash: string) => void;
+}): Promise<{ hash: string; key: string; value: unknown } | null> {
+  const { doc, key, value, ensureSaved, readDoc, attachDoc } = args;
+  if (!(await ensureSaved())) return null;
+  const current = await readDoc(doc);
+  const result = await executeCommand("property.set", {
+    doc,
+    key,
+    value,
+    expectedHash: current.hash,
+  }, { hasDoc: true, isDirty: false }) as { hash: string; key: string; value: unknown };
+  const content = await readDoc(doc);
+  attachDoc(doc, content.text, content.hash);
+  return result;
+}
+
 /** 只读：索引状态（S3）。 */
 export async function indexStatus(): Promise<IndexStatus> {
   return invoke<IndexStatus>("index_status");
@@ -127,4 +177,34 @@ export function docSaveExecutor(
     )) as { hash: string };
     return { hash: result.hash };
   };
+}
+
+/** S5：重命名文档并重写全库链接（公共命令）。 */
+export async function renameDoc(path: string, newName: string): Promise<RenameResult> {
+  return (await executeCommand(
+    "doc.rename",
+    { path, newName },
+    { hasDoc: true, isDirty: false },
+  )) as RenameResult;
+}
+
+/** S5：移动文档并重写全库链接（公共命令）。 */
+export async function moveDoc(path: string, newFolder: string): Promise<RenameResult> {
+  return (await executeCommand(
+    "doc.move",
+    { path, newFolder },
+    { hasDoc: true, isDirty: false },
+  )) as RenameResult;
+}
+
+/** S5：部分失败后的幂等改链重试（内部命令）。 */
+export async function rewriteLinks(
+  oldPath: string,
+  newPath: string,
+): Promise<RewriteResult> {
+  return (await executeCommand(
+    "links.rewrite",
+    { oldPath, newPath },
+    { hasDoc: true, isDirty: false },
+  )) as RewriteResult;
 }

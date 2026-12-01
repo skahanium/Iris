@@ -39,3 +39,16 @@ export function closeTab(
 export function tabTitle(relPath: string, titles: Record<string, string>): string {
   return titles[relPath] ?? relPath.replace(/\.md$/, "").split("/").pop() ?? relPath;
 }
+
+/** S5：文件改名/移动后同步标签路径与标题（保持原顺序）。 */
+export function remapTab(
+  tabs: DocTab[],
+  oldPath: string,
+  newPath: string,
+  title: string,
+): DocTab[] {
+  if (!tabs.some((tab) => tab.relPath === oldPath)) return tabs;
+  return tabs.map((tab) =>
+    tab.relPath === oldPath ? { relPath: newPath, title } : tab,
+  );
+}

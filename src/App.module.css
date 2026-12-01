@@ -101,6 +101,22 @@
   z-index: var(--z-toast);
 }
 
+.toastAction {
+  margin-left: var(--sp-3);
+  padding: 2px var(--sp-2);
+  border: 1px solid color-mix(in srgb, var(--paper) 55%, transparent);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--paper);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.toastAction:hover {
+  border-color: var(--paper);
+}
+
 @keyframes fade {
   from {
     opacity: 0;

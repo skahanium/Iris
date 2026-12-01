@@ -32,8 +32,8 @@
 
 - **内核**：frontmatter 与类型注册表、属性读写与校验（`property.set` 归此）、FTS5 全文检索、rename/move + 全库改链。
 - **外壳**：属性面板、⌘⇧F 搜索面板、重命名/移动命令；附件清单继续只读展示，不参与正文索引。
-- **DoD**：文献库开始可用（≥100 条真实文献带属性）；同一文件重命名 20 次无断链；`property.set` 与命令目录一致。
-- **状态**：未开工；入口与契约门槛见 [docs/m1b/README.md](m1b/README.md)。
+- **DoD**：文献库开始可用（≥100 条真实文献带属性；若只有 curated 语料则标 PARTIAL，不冒充真实 dogfood）；同一文件重命名 20 次无断链；`property.set` 与命令目录一致。
+- **状态（2026-12-01）**：S0–S6 完成，M1b（macOS）技术验收通过；DoD 真实文献为 PARTIAL/curated，release 冷启动 PARTIAL；`v0.3.0` 合入 `main` 并打 annotated tag。验收见 [acceptance](m1b/acceptance.md)，结果见 [results](m1b/results.md)。
 - **演示**：文献属性批量整理；改文件名后链接全部存活。
 
 ### M2 · 视图（规模 M · v0.4.0）——先薄表格，后看板

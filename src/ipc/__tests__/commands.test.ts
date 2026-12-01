@@ -12,6 +12,7 @@ import {
   executeCommand,
   linksForSource,
   listCommands,
+  setPropertyAndSync,
 } from "../commands";
 import { SaveCoordinator } from "../../editor/autosave";
 
@@ -129,5 +130,78 @@ describe("块只读查询（S0）", () => {
     });
     await blockGetById("a1b2c");
     expect(invoke).toHaveBeenCalledWith("block_get_by_id", { id: "a1b2c" });
+  });
+});
+
+describe("setPropertyAndSync（spec §3.1 自写协议）", () => {
+  const docContent = (text: string, hash: string) => ({
+    rel_path: "a.md",
+    text,
+    hash,
+    mtime_ms: 1,
+    original_line_ending: "lf" as const,
+  });
+
+  it("写前 ensureSaved、expectedHash 取写前 hash、写后重挂缓冲", async () => {
+    const calls: string[] = [];
+    const ensureSaved = vi.fn(async () => {
+      calls.push("ensureSaved");
+      return true;
+    });
+    const readDoc = vi.fn(async (path: string) => {
+      calls.push(`readDoc:${path}`);
+      return calls.filter((c) => c.startsWith("readDoc")).length === 1
+        ? docContent("---\nk: 旧\n---\n", "h0")
+        : docContent("---\nk: 新\n---\n", "h1");
+    });
+    const attachDoc = vi.fn((path: string, _text: string, hash: string) => {
+      calls.push(`attachDoc:${path}:${hash}`);
+    });
+    invoke.mockResolvedValueOnce({
+      ok: true,
+      value: { hash: "h1", key: "k", value: "新" },
+    });
+
+    const result = await setPropertyAndSync({
+      doc: "a.md",
+      key: "k",
+      value: "新",
+      ensureSaved,
+      readDoc,
+      attachDoc,
+    });
+
+    expect(result).toEqual({ hash: "h1", key: "k", value: "新" });
+    // 协议顺序：冲刷 → 读 hash → 写 → 读新文 → 重挂
+    expect(calls).toEqual([
+      "ensureSaved",
+      "readDoc:a.md",
+      "readDoc:a.md",
+      "attachDoc:a.md:h1",
+    ]);
+    const [name, args] = invoke.mock.calls[0];
+    expect(name).toBe("command_execute");
+    expect(args.request.id).toBe("property.set");
+    expect(args.request.params.expectedHash).toBe("h0");
+    // 重挂的是写后内容（旧缓冲不得回滚属性）
+    expect(attachDoc.mock.calls[0][1]).toBe("---\nk: 新\n---\n");
+  });
+
+  it("ensureSaved 失败则不写不挂", async () => {
+    const ensureSaved = vi.fn(async () => false);
+    const readDoc = vi.fn();
+    const attachDoc = vi.fn();
+    const result = await setPropertyAndSync({
+      doc: "a.md",
+      key: "k",
+      value: "x",
+      ensureSaved,
+      readDoc,
+      attachDoc,
+    });
+    expect(result).toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(readDoc).not.toHaveBeenCalled();
+    expect(attachDoc).not.toHaveBeenCalled();
   });
 });

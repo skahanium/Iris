@@ -25,7 +25,7 @@
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；M2 薄壳） | 内部 | M2 |
 | `editor.toggleSource` | — | 源码模式切换 | 公共 | M1a |
 | `editor.focusMode` | on? | 专注模式 | 公共 | M4 |
-| `search.fullText` | query | 全库检索 | 公共 | M1b |
+| `search.fullText` | query, limit? | 全库检索 | 公共 | M1b |
 | `link.insert` | sourceDoc, targetDoc, targetBlock?, text? | 插入标准文档链接 / 块引用；块地址首次引用经 block.freeze | 公共 | M1a |
 | `block.freeze` | doc, address | 冻结块 ID | 内部 | M1a |
 | `block.copyLink` | doc, blockId, sourceDoc? | 复制标准块链接（同文档 `#^id` / 跨文档相对路径） | 公共 | M1a |
@@ -64,6 +64,9 @@
 | `link_candidates` | doc, query, limit? | `[[` 补全候选 | S2 |
 | `links_for_source` | doc | 来源文档链接清单（含悬空） | S1 |
 | `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空） | S1 |
+| `properties_get` | doc | 文档属性快照 `{doc,type,properties:[{key,type,value}],warnings}` | M1b S1 |
+| `types_get` | — | 类型注册表快照（`iris.yaml`）；malformed 返回 `INVALID_REGISTRY` | M1b S1 |
+| `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
 
 ## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
@@ -90,6 +93,66 @@
 | `export.progress` | phase, pct | 导出进度（M3） |
 | `export.done` | path, format | 导出完成（M3） |
 
+## M1b S0 契约冻结（spec v0.23；S3 增补 property_order 至 v0.24）
+
+> 状态：参数、返回、错误码已冻结（S0 评审）；实现归 M1b S1–S5，不在本步写功能代码。
+> UI 调用只读 IPC，插件调用公共命令，二者共享同一实现，禁止两套语义。
+> 错误码以 `crates/iris-core/src/error.rs` 的 `code()` 为唯一来源；新增码（`INVALID_PROPERTY` / `INVALID_FRONTMATTER` / `INVALID_REGISTRY` / `PARTIAL_REWRITE`）随 S1/S2 实现补入该枚举，不得在 IPC 层手写。
+
+### `property.set`（内部 · M1b S2）
+
+- 参数：`doc: string`、`key: string`、`value: string|number|boolean|string[]|null`、`expectedHash: string`（必填）。
+- 值语义：`null` 删除该顶层键；空字符串/空列表保留为空值，不删键；text 值含换行拒绝。
+- 校验：非 `null` 值写入时 `key` 须为 `type` 或笔记所属注册表类型已声明的属性；删除（`value: null`）可作用于可安全写回的现有键（不要求已声明；unsupported 结构仍拒绝 `INVALID_FRONTMATTER`）。`type` 键豁免“已声明属性”检查，但值必须是注册表中的类型名（注册表为空时 `type` 亦只读）；select 值须在 `options`；note_ref(s) 为 vault 内安全路径（NFC 归一、不带 `%` 编码），允许暂时缺失。
+- 返回：`{hash: string, key: string, value: string|number|boolean|string[]|null}`（写后全文 hash 与归一化值）。
+- 错误：`WRITE_CONFLICT`（expectedHash 不符）、`INVALID_PROPERTY`（非法值/未声明属性/未知类型类型化写/text 换行）、`INVALID_FRONTMATTER`（坏 frontmatter 或目标键为锚点/别名/多行块/自定义 tag）、`INVALID_PARAMS`、`DOC_NOT_FOUND`、`PERMISSION_DENIED` / `IO`（只读或写失败，原文件不变）。
+- 写后：同步索引与 `properties_get`；不广播 `doc.changed`（自写过滤），面板用返回值刷新；活动文档按 spec §3.1 重挂缓冲。
+
+### `doc.rename` / `doc.move`（公共 · M1b S5）
+
+- 参数：`doc.rename(path, newName)`——`newName` 仅文件名；`doc.move(path, newFolder)`——`newFolder` 仅目录路径。
+- 校验：源为已存在 `.md`；目标在 vault 内；拒绝非 `.md`、`.iris`/dot 目录、symlink 组件、NFC 重名、目标已存在；大小写-only 重命名允许（冲突判定排除源文件自身，必要时经临时名两步），不产生仅大小写/仅归一化不同的一对文件。
+- 改链两向：入链按解析目标（NFC）匹配旧路径改 destination span；`doc.move` 跨目录另把被移文档自身相对出链（含图片/附件目标）重定基到新目录（目标不变）；`doc.rename` 不换目录，出链不动。显示文本、快照、fragment、`{.embed}`、同文档 `#^id` 不动。
+- 返回：`{path: string, partial: boolean, rewritten: string[], failed: string[]}`——`path` 为新路径；`rewritten`/`failed` 为改链的来源文档相对路径清单。文件已改名即成功，改链部分失败只体现为 `partial: true`，不报成改名失败。
+- 错误：`INVALID_PARAMS`、`INVALID_NAME`、`INVALID_PATH`、`DOC_NOT_FOUND`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。改链逐文件的失败进入 `failed` 清单，不冒泡为命令错误。
+- 写后：更新打开标签路径与索引；活动文档按 spec §3.1 重挂缓冲；rename 与改链之间崩溃可能留下悬空链接（不自动重放，M2 评估 repair）。
+
+### `links.rewrite`（内部 · M1b S5）
+
+- 参数：`oldPath: string`、`newPath: string`。不要求 `oldPath` 仍存在于磁盘（rename 后重试是正常路径）。
+- 语义：按解析后的目标（NFC 身份键）匹配，目标等于 `oldPath` 才改；只替换 destination 的 path span；显示文本、快照、fragment、`{.embed}`、同文档 `#^id` 不动；保持原相对路径风格与 `%23`/`%25` 编码。幂等：再次运行只处理仍指向 `oldPath` 的链接。
+- 返回：`{rewritten: string[], failed: string[]}`。
+- 错误：`PARTIAL_REWRITE`（携带同一形状 `rewritten`/`failed` 清单）、`INVALID_PARAMS`、`INVALID_PATH`、`INDEX_UNAVAILABLE`。
+
+### `search.fullText`（公共） / `search_full_text`（只读 IPC · M1b S4）
+
+- 参数：`query: string`、`limit?: number`（默认 50）。空查询返回空列表。
+- 查询：去首尾空白；≥3 个 Unicode 标量用 FTS5 trigram 索引的 `LIKE` 下推（`%query%`；`%`/`_` 不转义）作为候选，再由 SQL `instr` 精确复核字面（空格/标点按字面），标题在 `documents` 单独匹配并置顶（`address=null`）；正文在有限候选窗口内按命中密度排序。1–2 个标量走 `LIKE` 扫描（转义 `%`/`_`）并标 `short_query`。不得注入 FTS 语法。
+- 返回：结果项数组，形状固定为 `{path: string, title: string, address: string|null, snippet: string, ranges: [{start: number, end: number}], score: number, short_query: boolean}`。
+  - `address` 为块地址（标题命中为 `null`）；`snippet` 为纯文本，不返回 HTML；`ranges` 为相对 `snippet` 的 UTF-16 半开区间 `[start, end)`。
+  - 同一文档多块命中按块返回，同块去重；结果数受 `limit` 约束。
+- 错误：`INVALID_PARAMS`、`INDEX_UNAVAILABLE`、`UNAVAILABLE`（无 vault）。
+
+### `properties_get`（只读 IPC · M1b S1）
+
+- 参数：`doc: string`。
+- 返回：`{doc: string, type: string|null, properties: [{key: string, type: string, value: string|number|boolean|string[]|null}], warnings: string[]}`（不含 raw）。
+  - `type` 为笔记 `type` 属性值；`properties[i].type` 为八类之一或 `"unknown"`。
+  - 坏 frontmatter：不伪装成功——`properties` 为空、`warnings` 携带可展示说明；未闭合 frontmatter 沿用 `frontmatter_error` 口径。
+- 错误：`DOC_NOT_FOUND`、`INDEX_UNAVAILABLE`。
+
+### `types_get`（只读 IPC · M1b S1）
+
+- 参数：无。不依赖索引。
+- 返回：`{dialect: number|null, types: Record<string, {properties: Record<string, {type: string, label?: string, options?: string[]}>, property_order: string[]}>, warnings: string[]}`；`property_order` 是 `iris.yaml` 声明顺序，UI 按此展示。
+  - `iris.yaml` 不存在：返回空注册表（`types: {}`），不是错误。
+  - 属性定义支持 `key: <type>` 简写与 `{type,label?,options?}`；`label` 缺失回退键名。
+- 错误：`INVALID_REGISTRY`（malformed：类型化写入禁用，vault 照常打开）。
+
+### 事件
+
+M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回值刷新；链接/文档集合变化沿用 `doc.changed` / `docs.changed` / `links.changed`。如需属性事件，先在 spec 说明再登记。
+
 ## 维护
 
 - 新命令先登记再实现；删除或改名视为破坏性变更。
@@ -110,6 +173,6 @@
 - S4 新增只读查询 `outline`（文档大纲）与 `missing_assets`（缺失附件），不注册为命令；本步无新命令。嵌入内容解析复用 `block_get_by_id` / `doc_read`，装饰层只读，不产生写入。
 - S5 新增只读查询 `file_list`（文件清单，独立于 documents 表），不注册为命令；附件变化经 `docs.changed` 刷新清单，不触发索引解析。
 - v0.2.1 新增只读查询 `invalid_links`（非法链接，不依赖索引）；编辑器以 `〔非法链接 · 路径〕` 占位显示，源码模式保留原文。
-- M1b 计划命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）已登记但**未实现**；开工前先评审参数与写路径。
+- M1b 命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）与只读 IPC（`properties_get`、`types_get`、`search_full_text`）已于 S0（spec v0.23；S3 增补 property_order 至 v0.24）冻结参数/返回/错误码，见上节。S1 已实现只读 IPC `properties_get` / `types_get`；S2 已实现内部命令 `property.set`（`INVALID_PROPERTY` / `INVALID_FRONTMATTER` 已入 `error.rs`；删除（null）可作用于可安全写回的现有键，非 null 值写入限 `type`/已声明属性）；S4 已实现公共命令 `search.fullText` 与只读 IPC `search_full_text`（共享 session/index 实现，schema v5）；S5 已实现 `doc.rename` / `doc.move` / `links.rewrite`（解析器保留 destination path span；文件改名后逐篇改链，部分失败回 `partial` / `PARTIAL_REWRITE`，活动文档由宿主重挂）。
 - v0.2.3 文件树工具条（排序/折叠展开/搜索/eye/关闭文件面板/定位）是宿主 UI，不新增插件命令；`folder.create` 是内部写入命令。
 - v0.2.5 未新增命令：`doc.save` / `doc.create` / `block.freeze` / `doc.reload` 统一文档路径闸门；`link.insert` 在目标 NFC 键歧义或不存在时返回悬空，不报假成功。插件 caller/capability 尚未实现，当前只有宿主调用；契约在 M1b 入口评审，插件运行时落地。

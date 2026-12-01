@@ -3,12 +3,23 @@ import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
 import { QuickOpen } from "./shell/QuickOpen";
+import { SearchPanel } from "./shell/SearchPanel";
+import { PathDialog } from "./shell/PathDialog";
 import { StatusBar } from "./shell/StatusBar";
 import { TopBar } from "./shell/TopBar";
 import { installAppMenu } from "./shell/appMenu";
-import { addTab, closeTab as closeTabState, tabTitle, type DocTab } from "./shell/tabs";
+import {
+  addTab,
+  closeTab as closeTabState,
+  remapTab,
+  tabTitle,
+  type DocTab,
+} from "./shell/tabs";
 import { imeGraceActive } from "./shared/ime";
 import { BacklinksPanel, type PanelTab } from "./shell/BacklinksPanel";
+import { PropertiesPanel } from "./shell/PropertiesPanel";
+import { usePropertiesPanel } from "./shell/usePropertiesPanel";
+import type { PropValue } from "./shell/properties";
 import { buildCommandContext } from "./shell/commandContext";
 import {
   openLinkCompletion,
@@ -48,8 +59,12 @@ import {
   invalidLinks,
   listCommands,
   missingAssets,
+  moveDoc,
   outline,
   readDoc,
+  renameDoc,
+  rewriteLinks,
+  setPropertyAndSync,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
 import { listenKernel } from "./ipc/events";
@@ -61,6 +76,8 @@ import type { LinkRecord } from "./ipc/bindings/LinkRecord";
 import type { OutlineItem } from "./ipc/bindings/OutlineItem";
 import type { VaultInfo } from "./ipc/bindings/VaultInfo";
 import type { ScanWarning } from "./ipc/bindings/ScanWarning";
+import type { SearchHit } from "./ipc/bindings/SearchHit";
+import type { RenameResult } from "./ipc/bindings/RenameResult";
 import type { LinkView } from "./editor/linkViews";
 import { EditorView } from "@codemirror/view";
 import styles from "./App.module.css";
@@ -116,6 +133,7 @@ export default function App() {
   openTabsRef.current = openTabs;
   const [toast, setToast] = useState<string | null>(null);
   const [toastLeaving, setToastLeaving] = useState(false);
+  const [toastAction, setToastAction] = useState<{ label: string; onAct: () => void } | null>(null);
   const [version, setVersion] = useState("—");
   const [vault, setVault] = useState<VaultInfo | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -125,11 +143,20 @@ export default function App() {
   const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
   const [conflictPath, setConflictPath] = useState<string | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const recentRef = useRef<string[]>([]);
   const [indexInfo, setIndexInfo] = useState<IndexStatus | null>(null);
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
   const [missingPath, setMissingPath] = useState<string | null>(null);
   const [navLock, setNavLock] = useState<"idle" | "opening" | "selecting" | "reloading">("idle");
+  // 属性写回期间锁编辑器：写前 ensureSaved、写后 attachDoc；若异步窗口内继续
+  // 输入，attachDoc 会覆盖未保存字节（spec §3.1 活动缓冲自写）。
+  const [propertyWriting, setPropertyWriting] = useState(false);
+  const [relocateDialog, setRelocateDialog] = useState<{
+    mode: "rename" | "move";
+    path: string;
+    error: string | null;
+  } | null>(null);
 
   const docSession = useDocSession();
   const editorViewRef = useRef<EditorView | null>(null);
@@ -144,7 +171,11 @@ export default function App() {
   panelTabRef.current = panelTab;
   const offsetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentBlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingLocateRef = useRef<{ doc: string; offset: number } | null>(null);
+  const pendingLocateRef = useRef<{
+    doc: string;
+    offset: number;
+    step?: "search_located";
+  } | null>(null);
   const danglingSeqRef = useRef(0);
   const externalModifiedSeqRef = useRef(0);
   const docTitlesRef = useRef<Record<string, string>>({});
@@ -345,7 +376,7 @@ export default function App() {
       });
       view.focus();
       if (testRef.current?.hook) {
-        void testMarker("backlink_located", {
+        void testMarker(pending.step ?? "backlink_located", {
           doc: pending.doc,
           offset: pos,
         });
@@ -792,6 +823,182 @@ export default function App() {
     [],
   );
 
+  const remapOpenPath = useCallback((oldPath: string, newPath: string) => {
+    const title = tabTitle(newPath, docTitlesRef.current);
+    setOpenTabs((prev) => {
+      const next = remapTab(prev, oldPath, newPath, title);
+      openTabsRef.current = next;
+      return next;
+    });
+    recentRef.current = recentRef.current.map((p) => (p === oldPath ? newPath : p));
+  }, []);
+
+  const refreshAfterRelocate = useCallback(() => {
+    void refreshFilesRef.current();
+    void docList()
+      .then((docs) => setVault((v) => (v ? { ...v, docs } : v)))
+      .catch(() => undefined);
+    refreshIndexRef.current();
+    void indexErrors().then(setParseErrors).catch(() => undefined);
+  }, []);
+
+  /** 活动文档被移动或改链后：readDoc → attachDoc 重挂（spec §3.1）。 */
+  const reattachIfNeeded = useCallback(
+    async (
+      oldPath: string,
+      newPath: string,
+      rewritten: string[],
+      kind: "rename" | "move",
+    ) => {
+      const active = docSession.ref.current?.path ?? null;
+      let target: string | null = null;
+      if (active === oldPath) target = newPath;
+      else if (active && rewritten.includes(active)) target = active;
+      if (!target) return;
+      try {
+        const content = await readDoc(target);
+        attachDoc(target, content.text, content.hash, true);
+        if (testRef.current?.hook) {
+          void testMarker("doc_reattached", {
+            from: oldPath,
+            path: target,
+            hash: content.hash,
+            kind,
+          });
+        }
+      } catch (e: unknown) {
+        setToast(errorText(e));
+      }
+    },
+    [attachDoc],
+  );
+
+  const retryRewriteRef = useRef<(oldPath: string, newPath: string) => Promise<void>>(
+    async () => undefined,
+  );
+  const retryRewrite = useCallback(
+    async (oldPath: string, newPath: string) => {
+      setToastAction(null);
+      try {
+        const result = await rewriteLinks(oldPath, newPath);
+        await reattachIfNeeded(oldPath, newPath, result.rewritten, "rename");
+        refreshAfterRelocate();
+        if (testRef.current?.hook) {
+          void testMarker("link_rewrite_retried", {
+            oldPath,
+            newPath,
+            rewritten: result.rewritten,
+            failed: result.failed,
+          });
+        }
+        if (result.failed.length > 0) {
+          setToast(
+            `改链仍有 ${result.failed.length} 篇失败（成功 ${result.rewritten.length} 篇）`,
+          );
+          setToastAction({
+            label: "重试改链",
+            onAct: () => void retryRewriteRef.current(oldPath, newPath),
+          });
+        } else {
+          setToast(`改链完成：${result.rewritten.length} 篇`);
+        }
+      } catch (e: unknown) {
+        const details = (e as { details?: { rewritten?: string[]; failed?: string[] } })
+          .details;
+        if (details?.failed?.length) {
+          await reattachIfNeeded(oldPath, newPath, details.rewritten ?? [], "rename");
+          refreshAfterRelocate();
+          setToast(
+            `改链仍有 ${details.failed.length} 篇失败（成功 ${
+              details.rewritten?.length ?? 0
+            } 篇）`,
+          );
+          setToastAction({
+            label: "重试改链",
+            onAct: () => void retryRewriteRef.current(oldPath, newPath),
+          });
+        } else {
+          setToast(errorText(e));
+        }
+      }
+    },
+    [reattachIfNeeded, refreshAfterRelocate],
+  );
+  retryRewriteRef.current = retryRewrite;
+
+  const applyRelocate = useCallback(
+    async (mode: "rename" | "move", oldPath: string, result: RenameResult) => {
+      remapOpenPath(oldPath, result.path);
+      await reattachIfNeeded(oldPath, result.path, result.rewritten, mode);
+      refreshAfterRelocate();
+      if (testRef.current?.hook) {
+        void testMarker(mode === "rename" ? "doc_renamed" : "doc_moved", {
+          oldPath,
+          newPath: result.path,
+          partial: result.partial,
+          rewritten: result.rewritten,
+          failed: result.failed,
+        });
+      }
+      const verb = mode === "rename" ? "重命名" : "移动";
+      if (result.partial) {
+        setToast(
+          `已${verb}为 ${result.path}；改链成功 ${result.rewritten.length} 篇，失败 ${result.failed.length} 篇`,
+        );
+        setToastAction({
+          label: "重试改链",
+          onAct: () => void retryRewrite(oldPath, result.path),
+        });
+      } else {
+        setToast(`已${verb}为 ${result.path}（改链 ${result.rewritten.length} 篇）`);
+      }
+    },
+    [remapOpenPath, reattachIfNeeded, refreshAfterRelocate, retryRewrite],
+  );
+
+  const openRelocateDialog = useCallback(
+    (mode: "rename" | "move", path: string | null) => {
+      if (!path) {
+        setToast("先打开一篇文档");
+        return;
+      }
+      setRelocateDialog({ mode, path, error: null });
+    },
+    [],
+  );
+
+  const submitRelocate = useCallback(
+    async (value: string): Promise<boolean> => {
+      const dialog = relocateDialog;
+      if (!dialog) return false;
+      if (!(await ensureSaved())) return false;
+      try {
+        const result =
+          dialog.mode === "rename"
+            ? await renameDoc(dialog.path, value)
+            : await moveDoc(dialog.path, value);
+        await applyRelocate(dialog.mode, dialog.path, result);
+        setRelocateDialog(null);
+        return true;
+      } catch (e: unknown) {
+        if (testRef.current?.hook) {
+          void testMarker("relocate_error", {
+            mode: dialog.mode,
+            path: dialog.path,
+            value,
+            code: (e as { code?: string })?.code ?? "",
+            message: errorText(e),
+          });
+        }
+        setRelocateDialog((prev) =>
+          prev ? { ...prev, error: errorText(e) } : prev,
+        );
+        return false;
+      }
+    },
+    [applyRelocate, ensureSaved, relocateDialog],
+  );
+
   const freezeCurrentBlock = useCallback(async () => {
     const path = (docSession.ref.current?.path ?? null);
     if (!path) {
@@ -822,6 +1029,67 @@ export default function App() {
       setToast(errorText(e));
     }
   }, [attachDoc, currentBlock, ensureSaved]);
+
+  // 属性写回（spec §3.1 自写协议）：冲刷 → 写 → 重挂缓冲；错误 toast 不吞
+  const syncPropertyWrite = useCallback(
+    async (doc: string, key: string, value: PropValue | null) => {
+      setPropertyWriting(true);
+      try {
+        const result = await setPropertyAndSync({
+          doc,
+          key,
+          value,
+          ensureSaved,
+          readDoc,
+          attachDoc: (path, text, hash) => attachDoc(path, text, hash, false),
+        });
+        if (result && testRef.current?.hook) {
+          const latest = docSession.ref.current?.coordinator?.getLatestText() ?? "";
+          void testMarker("property_buffer_synced", {
+            doc,
+            key,
+            hash: result.hash,
+            text: latest,
+          });
+        }
+        return result;
+      } catch (e: unknown) {
+        setToast(errorText(e));
+        setToastAction(null);
+        throw e;
+      } finally {
+        setPropertyWriting(false);
+      }
+    },
+    [attachDoc, ensureSaved],
+  );
+  const properties = usePropertiesPanel({
+    doc: selected,
+    open: panelOpen,
+    tab: panelTab,
+    syncWrite: syncPropertyWrite,
+    onMarker: (step, data) => {
+      if (testRef.current?.hook) void testMarker(step, data);
+    },
+  });
+  const propertiesRef = useRef(properties);
+  propertiesRef.current = properties;
+
+  // 单步撤销：toast「已写入属性 · 撤销」（s3 §4.3）
+  useEffect(() => {
+    const slot = properties.undo;
+    if (!slot) return;
+    setToast("已写入属性");
+    setToastAction({
+      label: "撤销",
+      onAct: () => {
+        setToast(null);
+        setToastAction(null);
+        void propertiesRef.current.undoLast();
+      },
+    });
+  }, [properties.undo]);
+
 
   const copyBlockLink = useCallback(
     async (blockId?: string) => {
@@ -986,6 +1254,56 @@ export default function App() {
         pendingLocateRef.current = null;
       }
       if (offset === null) setToast("来源块已不存在，已打开来源文档");
+    },
+    [locatePending, selectDoc],
+  );
+
+  const openSearchHit = useCallback(
+    async (hit: SearchHit) => {
+      setSearchOpen(false);
+      let offset: number | null = null;
+      if (hit.address) {
+        try {
+          offset = (await blockGet(hit.path, hit.address)).start_utf16;
+        } catch {
+          offset = null;
+        }
+      }
+      const current = docSession.ref.current?.path ?? null;
+      if (current === hit.path) {
+        if (offset !== null) {
+          pendingLocateRef.current = { doc: hit.path, offset, step: "search_located" };
+          locatePending();
+        } else {
+          requestAnimationFrame(() => {
+            document.querySelector<HTMLElement>(".cm-content")?.focus();
+          });
+          if (hit.address) setToast("结果块已不存在，已打开文档");
+        }
+        if (testRef.current?.hook) {
+          void testMarker("search_navigated", {
+            path: hit.path,
+            address: hit.address,
+            offset,
+          });
+        }
+        return;
+      }
+      pendingLocateRef.current =
+        offset === null ? null : { doc: hit.path, offset, step: "search_located" };
+      const opened = await selectDoc(hit.path, true);
+      if (!opened && pendingLocateRef.current?.doc === hit.path) {
+        pendingLocateRef.current = null;
+      }
+      if (offset === null && hit.address) setToast("结果块已不存在，已打开文档");
+      if (testRef.current?.hook) {
+        void testMarker("search_navigated", {
+          path: hit.path,
+          address: hit.address,
+          offset,
+          opened,
+        });
+      }
     },
     [locatePending, selectDoc],
   );
@@ -1447,6 +1765,22 @@ export default function App() {
     });
   }, []);
 
+  const openSearch = useCallback(() => {
+    if (!vaultRef.current) {
+      setToast("先打开一个 vault");
+      return;
+    }
+    setPaletteOpen(false);
+    setQuickOpenOpen(false);
+    setSearchOpen(true);
+    if (testRef.current?.hook) void testMarker("search_opened");
+  }, []);
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    focusEditor();
+  }, [focusEditor]);
+
   // 命令面板执行：需参数的命令由外壳供给参数源，再走命令层
   // 命令面板执行：需参数的命令由外壳供给参数源（对话框/快速打开），再走命令层
   const openPalette = useCallback(async () => {
@@ -1455,7 +1789,8 @@ export default function App() {
     const context = buildCommandContext(path, docSession.ref.current?.coordinator?.isDirty() ?? false);
     try {
       const items = await listCommands(context);
-      setCommands(items);
+      // `property.set` 需属性面板供参（M1b S3 接线前过滤，避免无参执行）。
+      setCommands(items.filter((c) => c.id !== "property.set"));
       if (testRef.current?.hook) {
         void testMarker("palette_opened", {
           selected: path,
@@ -1490,6 +1825,9 @@ export default function App() {
       }
       return;
     }
+    if (id === "search.fullText") return openSearch();
+    if (id === "doc.rename") return openRelocateDialog("rename", selected);
+    if (id === "doc.move") return openRelocateDialog("move", selected);
     if (id === "doc.create") return void createDoc();
     if (id === "doc.save") {
       const coordinator = docSession.ref.current?.coordinator;
@@ -1547,13 +1885,15 @@ export default function App() {
     missingPath !== null ||
     conflictPath !== null ||
     paletteOpen ||
-    quickOpenOpen;
+    quickOpenOpen ||
+    searchOpen;
 
   useEffect(() => {
     if (shortcutsPaused) return;
     return bindShortcuts([
       { key: "k", meta: true, handler: () => void openPalette() },
       { key: "p", meta: true, handler: () => void runCommand("doc.openQuickly") },
+      { key: "f", meta: true, shift: true, handler: () => openSearch() },
       { key: "o", meta: true, handler: () => void openVault() },
       { key: "n", meta: true, handler: () => void createDoc() },
       {
@@ -1570,12 +1910,13 @@ export default function App() {
         },
       },
     ]);
-  }, [openVault, createDoc, openPalette, shortcutsPaused, toggleBacklinks, vault]);
+  }, [openVault, createDoc, openPalette, openSearch, shortcutsPaused, toggleBacklinks, vault]);
 
   useEffect(() => {
     if (navLock !== "idle" || missingPath || conflictPath) {
       setPaletteOpen(false);
       setQuickOpenOpen(false);
+      setSearchOpen(false);
     }
   }, [navLock, missingPath, conflictPath]);
 
@@ -1632,16 +1973,21 @@ export default function App() {
   useEffect(() => {
     if (!toast) {
       setToastLeaving(false);
+      setToastAction(null);
       return;
     }
     setToastLeaving(false);
-    const fade = setTimeout(() => setToastLeaving(true), 2380);
-    const clear = setTimeout(() => setToast(null), 2500);
+    const hold = toastAction ? 6500 : 2500;
+    const fade = setTimeout(() => setToastLeaving(true), hold - 120);
+    const clear = setTimeout(() => {
+      setToast(null);
+      setToastAction(null);
+    }, hold);
     return () => {
       clearTimeout(fade);
       clearTimeout(clear);
     };
-  }, [toast]);
+  }, [toast, toastAction]);
 
   const docTitles = useMemo(() => {
     const map: Record<string, string> = {};
@@ -1803,6 +2149,8 @@ export default function App() {
                   void testMarker("asset_selected", { rel: relPath });
                 }
               }}
+              onRequestRename={(relPath) => openRelocateDialog("rename", relPath)}
+              onRequestMove={(relPath) => openRelocateDialog("move", relPath)}
               onTestMarker={(step, data) => {
                 if (testRef.current?.hook) void testMarker(step, data);
               }}
@@ -1876,6 +2224,7 @@ export default function App() {
                     docStatus?.kind === "conflict" ||
                     selectedReadOnly ||
                     missingPath !== null ||
+                    propertyWriting ||
                     navLock !== "idle"
                   }
                   autoFocus={editorFocus}
@@ -1948,6 +2297,20 @@ export default function App() {
             outlineItems={panel.outlineItems}
             outlineState={panel.outlineState}
             currentOffset={currentOffset}
+            propertiesBody={
+              <PropertiesPanel
+                doc={properties.doc}
+                snapshot={properties.snapshot}
+                types={properties.types}
+                typesMalformed={properties.typesMalformed}
+                state={properties.state}
+                loadError={properties.loadError}
+                busy={properties.busy}
+                docPaths={(vault?.docs ?? []).map((d) => d.rel_path)}
+                onCommit={(key, value) => properties.commit(key, value)}
+                onChooseType={(type) => properties.chooseType(type)}
+              />
+            }
             width={panelWidth}
             closing={panelClosing}
             onTab={(tab) => {
@@ -2000,6 +2363,36 @@ export default function App() {
         />
       )}
 
+      {searchOpen && (
+        <SearchPanel
+          onPick={(hit) => void openSearchHit(hit)}
+          onClose={closeSearch}
+          onMarker={(step, data) => {
+            if (testRef.current?.hook) void testMarker(step, data);
+          }}
+        />
+      )}
+
+      {relocateDialog && (
+        <PathDialog
+          open
+          title={relocateDialog.mode === "rename" ? "重命名" : "移动"}
+          hint={relocateDialog.path}
+          label={relocateDialog.mode === "rename" ? "新文件名" : "目标文件夹"}
+          initialValue={
+            relocateDialog.mode === "rename"
+              ? (relocateDialog.path.split("/").pop() ?? "")
+              : (relocateDialog.path.includes("/")
+                  ? relocateDialog.path.slice(0, relocateDialog.path.lastIndexOf("/"))
+                  : "")
+          }
+          submitLabel={relocateDialog.mode === "rename" ? "重命名" : "移动"}
+          error={relocateDialog.error}
+          onSubmit={submitRelocate}
+          onClose={() => setRelocateDialog(null)}
+        />
+      )}
+
       {conflictPath && (
         <ConflictDialog
           relPath={conflictPath}
@@ -2016,6 +2409,16 @@ export default function App() {
           aria-live="polite"
         >
           {toast}
+          {toastAction && (
+            <button
+              type="button"
+              className={styles.toastAction}
+              onClick={() => toastAction.onAct()}
+              data-marker="toast_action"
+            >
+              {toastAction.label}
+            </button>
+          )}
         </div>
       )}
     </div>

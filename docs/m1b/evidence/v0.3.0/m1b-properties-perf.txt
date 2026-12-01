@@ -1,0 +1,31 @@
+M1b 属性读取（v0.3.0）
+date=2026-12-01T14:58:39Z
+   Compiling onig v6.5.3
+   Compiling rusqlite v0.43.0
+   Compiling syntect v5.3.0
+   Compiling comrak v1.2.0
+   Compiling iris-core v0.3.0 (/Users/skahanium/Iris/crates/iris-core)
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.60s
+     Running tests/properties.rs (target/debug/deps/properties-04c8d2e305180243)
+
+running 1 test
+s1-perf 2k rebuild: 1.438357458s
+s1-perf 单文档属性读取（2k vault）：p50=116.333µs p95=124.5µs（5 属性行）
+s1-perf 索引体积：5218304 字节 / 文本 3246670 字节（×1.61）
+test perf_2k_single_doc_property_read ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 2.36s
+
+说明：target=16ms 为 spec §4.2 目标线，不判缺陷；测试内 250ms 仅防退化。
+20k 属性读取见 perf-search.sh --full 的 properties_20k 行。
+ok=observed

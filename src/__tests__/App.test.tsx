@@ -39,6 +39,13 @@ const h = vi.hoisted(() => {
   const linkCandidates = vi.fn();
   const linksForSource = vi.fn();
   const backlinksFor = vi.fn();
+  const propertiesGet = vi.fn();
+  const typesGet = vi.fn();
+  const searchFullText = vi.fn();
+  const renameDoc = vi.fn();
+  const moveDoc = vi.fn();
+  const rewriteLinks = vi.fn();
+  const setPropertyAndSync = vi.fn();
   const close = vi.fn();
   let closeHandler: CloseHandler | null = null;
   const onCloseRequested = vi.fn(async (handler: CloseHandler) => {
@@ -68,6 +75,30 @@ const h = vi.hoisted(() => {
   };
 
   const instances: FakeSaveCoordinator[] = [];
+  // 属性面板 mock 由各用例自行设定返回值
+  propertiesGet.mockResolvedValue({
+    doc: "a.md",
+    type: "source",
+    properties: [
+      { key: "type", type: "text", value: "source" },
+      { key: "title", type: "text", value: "样例" },
+    ],
+    warnings: [],
+  });
+  typesGet.mockResolvedValue({
+    dialect: 1,
+    types: {
+      source: {
+        properties: {
+          title: { type: "text", label: "标题" },
+          year: { type: "number" },
+        },
+        property_order: ["title", "year"],
+      },
+    },
+    warnings: [],
+  });
+  setPropertyAndSync.mockResolvedValue({ hash: "h1", key: "title", value: "新标题" });
 
   class FakeSaveCoordinator {
     dirty = false;
@@ -175,6 +206,13 @@ const h = vi.hoisted(() => {
     linkCandidates,
     linksForSource,
     backlinksFor,
+    propertiesGet,
+    typesGet,
+    searchFullText,
+    renameDoc,
+    moveDoc,
+    rewriteLinks,
+    setPropertyAndSync,
     close,
     onCloseRequested,
     listen,
@@ -226,6 +264,13 @@ vi.mock("../ipc/commands", () => ({
   linkCandidates: h.linkCandidates,
   linksForSource: h.linksForSource,
   backlinksFor: h.backlinksFor,
+  propertiesGet: h.propertiesGet,
+  typesGet: h.typesGet,
+  searchFullText: h.searchFullText,
+  renameDoc: h.renameDoc,
+  moveDoc: h.moveDoc,
+  rewriteLinks: h.rewriteLinks,
+  setPropertyAndSync: h.setPropertyAndSync,
   indexStatus: async () => ({
     state: "ready",
     done: 0,
@@ -302,6 +347,22 @@ const commands = [
     shortcut: null,
   },
   {
+    id: "doc.rename",
+    title: "重命名",
+    description: "",
+    visibility: "public",
+    milestone: "M1b",
+    shortcut: null,
+  },
+  {
+    id: "doc.move",
+    title: "移动",
+    description: "",
+    visibility: "public",
+    milestone: "M1b",
+    shortcut: null,
+  },
+  {
     id: "editor.toggleSource",
     title: "切换源码模式",
     description: "",
@@ -353,6 +414,12 @@ beforeEach(() => {
   h.readDoc.mockReset();
   h.docList.mockReset();
   h.docList.mockResolvedValue([]);
+  h.searchFullText.mockReset();
+  h.searchFullText.mockResolvedValue([]);
+  h.renameDoc.mockReset();
+  h.moveDoc.mockReset();
+  h.rewriteLinks.mockReset();
+  h.rewriteLinks.mockResolvedValue({ rewritten: [], failed: [] });
   h.blockAt.mockReset();
   h.blockGet.mockReset();
   h.blockGet.mockResolvedValue({
@@ -1398,5 +1465,159 @@ describe("App 导航守卫与关窗", () => {
 
     await mountWithDoc();
     expect(await screen.findByText("只读（文件名非法）")).toBeTruthy();
+  });
+});
+
+describe("搜索面板（M1b S4 集成）", () => {
+  it("⌘⇧F 搜索、Enter 打开结果并定位块", async () => {
+    h.searchFullText.mockResolvedValue([
+      {
+        path: "a.md",
+        title: "a",
+        address: "#1/¶1",
+        snippet: "hello",
+        ranges: [{ start: 0, end: 5 }],
+        score: 1,
+        short_query: false,
+      },
+    ]);
+    await mountWithDoc();
+    fireEvent.keyDown(window, { key: "f", metaKey: true, shiftKey: true });
+    const input = await screen.findByLabelText("全文搜索");
+    fireEvent.change(input, { target: { value: "hello" } });
+    await waitFor(() =>
+      expect(document.querySelector("[data-search-result]")).toBeTruthy(),
+    );
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(h.blockGet).toHaveBeenCalledWith("a.md", "#1/¶1"));
+    await waitFor(() => {
+      const dom = document.querySelector<HTMLElement>(".cm-editor");
+      const view = dom ? EditorView.findFromDOM(dom) : null;
+      expect(view?.state.selection.main.head).toBe(5);
+    });
+  });
+});
+
+describe("属性面板（M1b S3 集成）", () => {
+  it("切到属性 tab 载入字段；写回后单步撤销写回旧值", async () => {
+    await mountWithDoc();
+    // ⌘⇧B 打开右栏
+    fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+    await screen.findByRole("tab", { name: "属性" });
+    fireEvent.click(screen.getByRole("tab", { name: "属性" }));
+
+    await waitFor(() => expect(h.propertiesGet).toHaveBeenCalledWith("a.md"));
+    const title = await screen.findByLabelText("标题");
+    fireEvent.change(title, { target: { value: "新标题" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalledTimes(1));
+    expect(h.setPropertyAndSync.mock.calls[0][0]).toMatchObject({
+      doc: "a.md",
+      key: "title",
+      value: "新标题",
+    });
+
+    // 单步撤销：toast 动作写回旧值
+    const undo = await screen.findByText("撤销");
+    fireEvent.click(undo);
+    await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalledTimes(2));
+    expect(h.setPropertyAndSync.mock.calls[1][0]).toMatchObject({
+      key: "title",
+      value: "样例",
+    });
+  });
+
+  it("属性写回在途时锁定编辑器，写完后解锁", async () => {
+    let release!: (value: { hash: string; key: string; value: unknown }) => void;
+    h.setPropertyAndSync.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    await mountWithDoc();
+    fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+    await screen.findByRole("tab", { name: "属性" });
+    fireEvent.click(screen.getByRole("tab", { name: "属性" }));
+    const title = await screen.findByLabelText("标题");
+    fireEvent.change(title, { target: { value: "新标题" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalled());
+
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    expect(view!.state.readOnly).toBe(true);
+
+    await act(async () => {
+      release({ hash: "h1", key: "title", value: "新标题" });
+    });
+    await waitFor(() => expect(view!.state.readOnly).toBe(false));
+  });
+
+  it("写回失败显示错误 toast，面板不关闭", async () => {
+    h.setPropertyAndSync.mockRejectedValueOnce({ code: "WRITE_CONFLICT", message: "写入冲突" });
+    await mountWithDoc();
+    fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+    await screen.findByRole("tab", { name: "属性" });
+    fireEvent.click(screen.getByRole("tab", { name: "属性" }));
+    const title = await screen.findByLabelText("标题");
+    fireEvent.change(title, { target: { value: "新" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalled());
+    // 面板仍在（tab 可见），错误 toast 出现
+    expect(screen.getByRole("tab", { name: "属性" })).toBeTruthy();
+    expect(await screen.findByText(/写入冲突/)).toBeTruthy();
+  });
+});
+
+describe("S5 rename/move", () => {
+  it("命令面板重命名活动文档：标签路径更新、缓冲重挂", async () => {
+    h.renameDoc.mockResolvedValue({
+      path: "a2.md",
+      partial: false,
+      rewritten: ["a.md"],
+      failed: [],
+    });
+    const coordinator = await mountWithDoc();
+    const input = await openPalette();
+    fireEvent.change(input, { target: { value: "重命名" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const dialog = await screen.findByLabelText("新文件名");
+    expect((dialog as HTMLInputElement).value).toBe("a.md");
+    fireEvent.change(dialog, { target: { value: "a2.md" } });
+    fireEvent.keyDown(dialog, { key: "Enter" });
+
+    await waitFor(() => expect(h.renameDoc).toHaveBeenCalledWith("a.md", "a2.md"));
+    await screen.findByTitle("标签页：a2.md");
+    expect(screen.queryByTitle("标签页：a.md")).toBeNull();
+    await waitFor(() => expect(h.readDoc).toHaveBeenCalledWith("a2.md"));
+    expect(coordinator.disposed).toBe(true);
+    expect(h.instances.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("部分失败显示计数与重试入口，重试成功后收敛", async () => {
+    h.renameDoc.mockResolvedValue({
+      path: "a2.md",
+      partial: true,
+      rewritten: [],
+      failed: ["a2.md"],
+    });
+    h.rewriteLinks.mockResolvedValue({ rewritten: ["a2.md"], failed: [] });
+    await mountWithDoc();
+    const input = await openPalette();
+    fireEvent.change(input, { target: { value: "重命名" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const dialog = await screen.findByLabelText("新文件名");
+    fireEvent.change(dialog, { target: { value: "a2.md" } });
+    fireEvent.keyDown(dialog, { key: "Enter" });
+
+    expect(await screen.findByText(/改链成功 0 篇，失败 1 篇/)).toBeTruthy();
+    const retry = await screen.findByText("重试改链");
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(h.rewriteLinks).toHaveBeenCalledWith("a.md", "a2.md"),
+    );
+    expect(await screen.findByText(/改链完成/)).toBeTruthy();
   });
 });
