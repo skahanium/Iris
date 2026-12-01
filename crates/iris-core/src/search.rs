@@ -2,6 +2,10 @@
 //!
 //! FTS 表维护在 `index.rs`；本模块只做与存储无关的查询准备/Snippet 归一化，
 //! 保证 IPC 返回的 `ranges` 是相对 snippet 的 UTF-16 半开区间。
+//!
+//! 匹配口径（spec §4.1）：**ASCII 大小写不敏感**（与 SQLite `lower()`/`LIKE`
+//! 同口径），Unicode 等价形不折叠；定位一律在字符序列上做，不按
+//! `to_lowercase()` 的字节坐标切原文（长度可能变化），避免错位与越界 panic。
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -64,7 +68,8 @@ pub fn relevance_score(text: &str, needle_lower: &str) -> f64 {
     if needle_lower.is_empty() {
         return 0.0;
     }
-    let lower = text.to_lowercase();
+    // needle_lower 应已是 ASCII 折叠形态（与 SQL lower() 同口径）
+    let lower = text.to_ascii_lowercase();
     let occurrences = lower.matches(needle_lower).count() as f64;
     if occurrences == 0.0 {
         return 0.0;
@@ -73,22 +78,43 @@ pub fn relevance_score(text: &str, needle_lower: &str) -> f64 {
     occurrences * 10_000.0 / chars
 }
 
-/// 短查询/标题命中的 snippet：窗口截取 + 原文大小写不敏感定位。
+/// 字符级 ASCII 折叠匹配：返回所有非重叠命中的 `(char_start, char_len)`。
+///
+/// 不用 `to_lowercase()` 字节坐标切片（大小写映射可改变字节数，极端查询下
+/// 会落在字符边界内）；逐字符折叠后在 `Vec<char>` 上比较，无字节边界问题。
+pub fn find_matches(text: &str, query: &str) -> Vec<(usize, usize)> {
+    let chars: Vec<char> = text.chars().collect();
+    let needle: Vec<char> = query.chars().map(|c| c.to_ascii_lowercase()).collect();
+    if needle.is_empty() || needle.len() > chars.len() {
+        return Vec::new();
+    }
+    let folded: Vec<char> = chars.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i + needle.len() <= folded.len() {
+        if folded[i..i + needle.len()] == needle[..] {
+            out.push((i, needle.len()));
+            i += needle.len(); // 非重叠
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// snippet：以首处命中为中心截取窗口，并标记窗口内的**全部**命中区间。
+/// `ranges` 为相对 snippet 的 UTF-16 半开区间。
 pub fn text_snippet(text: &str, query: &str) -> (String, Vec<SearchRange>) {
     if query.is_empty() {
         return (truncate_chars(text, 120), Vec::new());
     }
-    let lower = text.to_lowercase();
-    let wanted = query.to_lowercase();
-    let Some(pos) = lower.find(&wanted) else {
+    let chars: Vec<char> = text.chars().collect();
+    let matches = find_matches(text, query);
+    let Some(&(first, first_len)) = matches.first() else {
         return (truncate_chars(text, 120), Vec::new());
     };
-    // `pos` 在 lower 的字节坐标；ASCII/CJK 的 lower 长度一致，取原文字符窗口。
-    let chars: Vec<char> = text.chars().collect();
-    let match_start_char = text[..pos.min(text.len())].chars().count();
-    let query_chars = query.chars().count();
-    let start = match_start_char.saturating_sub(40);
-    let end = (match_start_char + query_chars + 80).min(chars.len());
+    let start = first.saturating_sub(40);
+    let end = (first + first_len + 80).min(chars.len());
     let prefix = if start > 0 { "…" } else { "" };
     let suffix = if end < chars.len() { "…" } else { "" };
     let mut snippet = String::new();
@@ -98,20 +124,21 @@ pub fn text_snippet(text: &str, query: &str) -> (String, Vec<SearchRange>) {
     }
     snippet.push_str(suffix);
     let prefix_utf16 = prefix.encode_utf16().count();
-    let before_match: String = chars[start..match_start_char].iter().collect();
-    let match_text: String = chars
-        [match_start_char..(match_start_char + query_chars).min(chars.len())]
-        .iter()
-        .collect();
-    let start_utf16 = prefix_utf16 + before_match.encode_utf16().count();
-    let end_utf16 = start_utf16 + match_text.encode_utf16().count();
-    (
-        snippet,
-        vec![SearchRange {
+    // 窗口内每处命中一段；UTF-16 偏移按窗口内逐字符累计
+    let mut ranges = Vec::new();
+    for &(m_start, m_len) in &matches {
+        if m_start < start || m_start + m_len > end {
+            continue;
+        }
+        let before: String = chars[start..m_start].iter().collect();
+        let hit: String = chars[m_start..m_start + m_len].iter().collect();
+        let start_utf16 = prefix_utf16 + before.encode_utf16().count();
+        ranges.push(SearchRange {
             start: start_utf16,
-            end: end_utf16,
-        }],
-    )
+            end: start_utf16 + hit.encode_utf16().count(),
+        });
+    }
+    (snippet, ranges)
 }
 
 fn truncate_chars(text: &str, max: usize) -> String {
@@ -124,7 +151,7 @@ fn truncate_chars(text: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_short_query, like_literal_pattern, like_pattern, text_snippet};
+    use super::{find_matches, is_short_query, like_literal_pattern, like_pattern, text_snippet};
 
     #[test]
     fn short_query_counts_unicode_scalars() {
@@ -155,5 +182,38 @@ mod tests {
         let units: Vec<u16> = snippet.encode_utf16().collect();
         let hit = String::from_utf16(&units[ranges[0].start..ranges[0].end]).unwrap();
         assert_eq!(hit, "中文");
+    }
+
+    /// 大小写映射改变字节数的字符（İ）不得造成越界/错位（原实现按
+    /// `to_lowercase()` 字节坐标切原文）。
+    #[test]
+    fn text_snippet_survives_case_mapping_length_changes() {
+        // İ（U+0130）小写展开为 i + U+0307：字节数变化
+        let (snippet, ranges) = text_snippet("İstanbul", "tan");
+        assert!(snippet.contains("tan"));
+        let units: Vec<u16> = snippet.encode_utf16().collect();
+        let hit = String::from_utf16(&units[ranges[0].start..ranges[0].end]).unwrap();
+        assert_eq!(hit.to_ascii_lowercase(), "tan");
+        // 组合符号查询不得 panic
+        let _ = text_snippet("İstanbul", "\u{307}");
+    }
+
+    #[test]
+    fn text_snippet_marks_all_hits_in_window() {
+        let (snippet, ranges) = text_snippet("abc abc abc", "abc");
+        assert_eq!(ranges.len(), 3, "{snippet:?} {ranges:?}");
+        let units: Vec<u16> = snippet.encode_utf16().collect();
+        for r in &ranges {
+            assert_eq!(String::from_utf16(&units[r.start..r.end]).unwrap(), "abc");
+        }
+    }
+
+    /// 匹配口径 = ASCII 大小写不敏感（与 SQL lower()/LIKE 一致），非 ASCII 等价形不折叠。
+    #[test]
+    fn matching_is_ascii_case_insensitive_only() {
+        assert_eq!(find_matches("Hello World", "hello").len(), 1);
+        assert_eq!(find_matches("CAFÉ", "café").len(), 0);
+        assert_eq!(find_matches("café", "CAFÉ").len(), 0);
+        assert_eq!(find_matches("İ", "i").len(), 0);
     }
 }

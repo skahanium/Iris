@@ -47,7 +47,7 @@
       "source_block": "#1/¶7",
       "raw": "[Café](café.md)",
       "kind": "doc",
-      "target_doc": "cafe\u0301.md",
+      "target_doc": "café.md",
       "target_block": null
     },
     {
@@ -160,10 +160,10 @@
     {
       "name": "rename-nfc-collision",
       "op": "rename",
-      "oldPath": "notes/gamma.md",
+      "oldPath": "beta.md",
       "newName": "café.md",
       "expect": "DOC_EXISTS",
-      "note": "与现有 café.md（NFD 落盘）NFC 身份键相同 → 拒绝"
+      "note": "与根目录现有 café.md（NFD 落盘）NFC 身份键相同 → 拒绝；rename 的 newName 为同目录语义"
     },
     {
       "name": "move-cross-dir-up",

@@ -317,6 +317,34 @@ pub fn block_snapshot(text: &str) -> String {
     block_snapshot_impl(text, true)
 }
 
+/// 全文索引/匹配用的纯文本（spec §4.1「Markdown 语法标记不入索引」）。
+///
+/// 剥离 fence/`$$` 行、ATX/列表/引用前缀与 Setext 下划线；保留行尾 `^id`
+/// 徽记（块 ID 是用户会检索的内容标识）。与 `block_snapshot` 的差别：
+/// 不截断、不去 ID。snippet/命中判定一律基于此文本，保证「搜到的即所见的
+/// 内容」且 fence 等语法字面不产生假命中。
+pub fn indexable_text(text: &str) -> String {
+    let trimmed = text.trim();
+    let lines: Vec<&str> = trimmed.lines().collect();
+    let first = lines.first().map(|l| l.trim()).unwrap_or("");
+    let last = lines.last().map(|l| l.trim()).unwrap_or("");
+    let fence = first.starts_with("```") || first.starts_with("~~~");
+    let math = first == "$$";
+    let mut body: &[&str] = &lines;
+    if lines.len() >= 2
+        && ((fence && (last.starts_with("```") || last.starts_with("~~~")))
+            || (math && last == "$$"))
+    {
+        body = &lines[1..lines.len() - 1];
+    } else if body.len() >= 2 && is_setext_underline(body[body.len() - 1]) {
+        body = &body[..body.len() - 1];
+    }
+    body.iter()
+        .map(|line| strip_block_marker(line))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// 冲突/非法 ID 的块：行尾 token 是普通正文，不剥离。
 pub fn block_snapshot_keep_id(text: &str) -> String {
     block_snapshot_impl(text, false)
