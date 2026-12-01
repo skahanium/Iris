@@ -21,7 +21,7 @@
 |---|---|---|---|
 | M0 | [m0/README.md](m0/README.md) | [m0/acceptance.md](m0/acceptance.md)、[m0/results.md](m0/results.md) | M0 施工文档保留原位，**历史记录，非当前契约** |
 | M1a | [m1a/README.md](m1a/README.md) | [m1a/acceptance.md](m1a/acceptance.md)、[m1a/results.md](m1a/results.md)、[证据 manifest](m1a/evidence/README.md) | [m1a/archive/](m1a/archive/)（S0–S6 施工记录） |
-| M1b | [m1b/README.md](m1b/README.md) · [分步计划](m1b/plan.md) | S0–S4 实现与 E1 完成，待评审；S5–S6 未开工 | 步骤文档在 `m1b/`，S6 后归档 |
+| M1b | [m1b/README.md](m1b/README.md) · [分步计划](m1b/plan.md) | S0–S5 实现与 E1 完成，待评审；S6 未开工 | 步骤文档在 `m1b/`，S6 后归档 |
 
 ## 推荐阅读顺序
 

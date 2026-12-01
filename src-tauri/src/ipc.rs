@@ -99,6 +99,9 @@ impl From<CoreError> for IpcError {
             CoreError::WriteConflict { current } => {
                 Some(serde_json::json!({ "currentHash": current }))
             }
+            CoreError::PartialRewrite { rewritten, failed } => {
+                Some(serde_json::json!({ "rewritten": rewritten, "failed": failed }))
+            }
             _ => None,
         };
         IpcError {

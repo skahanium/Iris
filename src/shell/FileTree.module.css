@@ -560,3 +560,64 @@
   border-color: var(--accent);
   color: var(--accent);
 }
+
+.contextMenu {
+  position: fixed;
+  z-index: var(--z-menu);
+  min-width: 168px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-popover);
+}
+
+.contextMenu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--sp-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.contextMenu button:hover {
+  background: var(--state-hover);
+}
+
+.rowAction {
+  flex-shrink: 0;
+  width: 22px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.doc:hover .rowAction,
+.selectedDoc:hover .rowAction,
+.cursorDoc:hover .rowAction,
+.rowAction:focus-visible {
+  opacity: 1;
+}
+
+.rowAction:hover {
+  color: var(--ink);
+  background: var(--state-hover);
+}

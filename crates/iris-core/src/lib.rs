@@ -11,6 +11,7 @@ pub mod model;
 pub mod parser;
 pub mod path;
 pub mod properties;
+pub mod rename;
 pub mod resolver;
 pub mod search;
 pub mod session;

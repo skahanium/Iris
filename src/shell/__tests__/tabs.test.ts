@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addTab, closeTab, tabTitle, type DocTab } from "../tabs";
+import { addTab, closeTab, remapTab, tabTitle, type DocTab } from "../tabs";
 
 const tabs: DocTab[] = [
   { relPath: "a.md", title: "a" },
@@ -48,5 +48,14 @@ describe("tabs", () => {
   it("标题回退到路径末段，且不同目录同名可区分", () => {
     expect(tabTitle("dir/a.md", {})).toBe("a");
     expect(tabTitle("x/a.md", { "x/a.md": "X" })).toBe("X");
+  });
+
+  it("改名/移动后保持标签顺序并更新路径标题", () => {
+    expect(remapTab(tabs, "b.md", "dir/b2.md", "B2")).toEqual([
+      { relPath: "a.md", title: "a" },
+      { relPath: "dir/b2.md", title: "B2" },
+      { relPath: "c.md", title: "c" },
+    ]);
+    expect(remapTab(tabs, "x.md", "y.md", "Y")).toBe(tabs);
   });
 });

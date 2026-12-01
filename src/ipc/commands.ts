@@ -11,6 +11,8 @@ import type { OutlineItem } from "./bindings/OutlineItem";
 import type { AssetRef } from "./bindings/AssetRef";
 import type { FileList } from "./bindings/FileList";
 import type { PropertiesSnapshot } from "./bindings/PropertiesSnapshot";
+import type { RenameResult } from "./bindings/RenameResult";
+import type { RewriteResult } from "./bindings/RewriteResult";
 import type { SearchHit } from "./bindings/SearchHit";
 import type { TypesSnapshot } from "./bindings/TypesSnapshot";
 
@@ -175,4 +177,34 @@ export function docSaveExecutor(
     )) as { hash: string };
     return { hash: result.hash };
   };
+}
+
+/** S5：重命名文档并重写全库链接（公共命令）。 */
+export async function renameDoc(path: string, newName: string): Promise<RenameResult> {
+  return (await executeCommand(
+    "doc.rename",
+    { path, newName },
+    { hasDoc: true, isDirty: false },
+  )) as RenameResult;
+}
+
+/** S5：移动文档并重写全库链接（公共命令）。 */
+export async function moveDoc(path: string, newFolder: string): Promise<RenameResult> {
+  return (await executeCommand(
+    "doc.move",
+    { path, newFolder },
+    { hasDoc: true, isDirty: false },
+  )) as RenameResult;
+}
+
+/** S5：部分失败后的幂等改链重试（内部命令）。 */
+export async function rewriteLinks(
+  oldPath: string,
+  newPath: string,
+): Promise<RewriteResult> {
+  return (await executeCommand(
+    "links.rewrite",
+    { oldPath, newPath },
+    { hasDoc: true, isDirty: false },
+  )) as RewriteResult;
 }

@@ -61,8 +61,21 @@ pub struct BlockLink {
     pub text: String,
     /// 源文件中的原始切片 `[text](target)`
     pub raw: String,
+    /// destination 中 path 段的绝对字节区间（不含 fragment；同文档 `#^id` 为空区间）。
+    /// 引用式链接/自动链接无此信息，为 None。
+    pub path_start_byte: Option<usize>,
+    pub path_end_byte: Option<usize>,
     /// 独占段落的单一链接
     pub embed: bool,
+}
+
+/// 图片/附件目标（S4 §4.4 + S5 move rebase）：保留 raw、目标与 path span。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssetLink {
+    pub raw: String,
+    pub target: String,
+    pub path_start_byte: Option<usize>,
+    pub path_end_byte: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,7 +84,9 @@ struct RawLink {
     text: String,
     raw: String,
     start_byte: usize,
-    /// 图片节点（`![alt](x.png)`）：不进 links 表，供附件缺失判定（S4）。
+    path_start_byte: Option<usize>,
+    path_end_byte: Option<usize>,
+    /// 图片节点（`![alt](x.png)`）：不进 links 表，供附件缺失判定（S5 rebase）。
     is_image: bool,
 }
 
@@ -83,9 +98,8 @@ pub struct ParsedDoc {
     pub frontmatter_error: Option<String>,
     pub blocks: Vec<Block>,
     pub links: Vec<BlockLink>,
-    /// 图片/附件目标（`(raw, target)`，S4 §4.4）：Image 节点与非 `.md` 链接；
-    /// URL 与存在性由调用方裁决。
-    pub assets: Vec<(String, String)>,
+    /// 图片/附件目标（Image 节点与非 `.md` 链接）：URL 与存在性由调用方裁决。
+    pub assets: Vec<AssetLink>,
 }
 
 /// 解析整篇文档（source 为磁盘文本，含 frontmatter；已去 BOM/归一行为 LF）。
@@ -119,7 +133,12 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
     for raw in raw_links {
         let path = raw.target.split('#').next().unwrap_or("").to_string();
         if raw.is_image || !crate::path::is_md(&path) {
-            assets.push((raw.raw.clone(), raw.target.clone()));
+            assets.push(AssetLink {
+                raw: raw.raw.clone(),
+                target: raw.target.clone(),
+                path_start_byte: raw.path_start_byte,
+                path_end_byte: raw.path_end_byte,
+            });
         }
         if !raw.is_image {
             doc_links.push(raw);
@@ -180,11 +199,15 @@ fn collect_links_into<'n>(
                 pos.end.column,
             ) + 1)
                 .min(source.len());
+            let raw = &source[start..end];
+            let path_span = inline_path_span(raw, start);
             out.push(RawLink {
                 target: link.url.clone(),
                 text: child.collect_text().trim().to_string(),
-                raw: source[start..end].to_string(),
+                raw: raw.to_string(),
                 start_byte: start,
+                path_start_byte: path_span.map(|s| s.0),
+                path_end_byte: path_span.map(|s| s.1),
                 is_image,
             });
         }
@@ -204,6 +227,100 @@ fn to_byte_at(
     }
     let start = line_starts.get(line - 1).copied().unwrap_or(source.len());
     (start + column.saturating_sub(1) + body_offset).min(source.len())
+}
+
+/// 定位行内链接 destination 的 path 段（不含 fragment），返回绝对字节区间。
+///
+/// 只处理 `[text](dest)` / `![alt](dest)`（含 `<...>` 与平衡括号）；
+/// 引用式/自动链接返回 None。字节扫描只找 ASCII 分隔符，UTF-8 续字节不会误命中。
+fn inline_path_span(raw: &str, abs_start: usize) -> Option<(usize, usize)> {
+    let b = raw.as_bytes();
+    let mut i = 0usize;
+    if b.first() == Some(&b'!') {
+        i = 1;
+    }
+    if b.get(i) != Some(&b'[') {
+        return None;
+    }
+    i += 1;
+    let mut depth = 1i32;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i = (i + 2).min(b.len()),
+            b'[' => {
+                depth += 1;
+                i += 1;
+            }
+            b']' => {
+                depth -= 1;
+                i += 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    if depth != 0 || b.get(i) != Some(&b'(') {
+        return None;
+    }
+    i += 1;
+    while i < b.len() && b[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let (dest_start, dest_end) = if b.get(i) == Some(&b'<') {
+        i += 1;
+        let start = i;
+        while i < b.len() && b[i] != b'>' {
+            i = if b[i] == b'\\' {
+                (i + 2).min(b.len())
+            } else {
+                i + 1
+            };
+        }
+        if i >= b.len() {
+            return None;
+        }
+        (start, i)
+    } else {
+        let start = i;
+        let mut parens = 0i32;
+        while i < b.len() {
+            match b[i] {
+                b'\\' => i = (i + 2).min(b.len()),
+                b'(' => {
+                    parens += 1;
+                    i += 1;
+                }
+                b')' => {
+                    if parens == 0 {
+                        break;
+                    }
+                    parens -= 1;
+                    i += 1;
+                }
+                c if c.is_ascii_whitespace() && parens == 0 => break,
+                _ => i += 1,
+            }
+        }
+        (start, i)
+    };
+    if dest_end < dest_start {
+        return None;
+    }
+    let mut path_end = dest_end;
+    let mut j = dest_start;
+    while j < dest_end {
+        match b[j] {
+            b'\\' => j = (j + 2).min(b.len()),
+            b'#' => {
+                path_end = j;
+                break;
+            }
+            _ => j += 1,
+        }
+    }
+    Some((abs_start + dest_start, abs_start + path_end))
 }
 
 /// 把链接节点归到块，并识别“独占段落的单一链接”为嵌入（spec §2.4）。
@@ -250,6 +367,8 @@ fn attach_links(blocks: &[Block], raw_links: Vec<RawLink>) -> Vec<BlockLink> {
                 target: raw.target,
                 text: raw.text,
                 raw: raw.raw,
+                path_start_byte: raw.path_start_byte,
+                path_end_byte: raw.path_end_byte,
                 embed,
             });
         }
@@ -1206,6 +1325,47 @@ mod tests {
                 "raw 应落在所属块内：{link:?}"
             );
         }
+    }
+
+    #[test]
+    fn link_destination_path_spans_cover_plain_angle_fragment_and_assets() {
+        let src = "[普通](dir/a.md)\n\n[块](b.md#^abc12)\n\n[标题](c.md \"提示\")\n\n[角](<dir/with space.md>)\n\n[自](#^abc12)\n\n![图](assets/x.png)\n\n[引用][r]\n\n[r]: d.md\n";
+        let doc = parse_doc(src);
+        let spans: Vec<(&str, Option<&str>)> = doc
+            .links
+            .iter()
+            .map(|l| {
+                (
+                    l.raw.as_str(),
+                    l.path_start_byte
+                        .zip(l.path_end_byte)
+                        .map(|(s, e)| &src[s..e]),
+                )
+            })
+            .collect();
+        assert_eq!(spans[0].1, Some("dir/a.md"));
+        assert_eq!(spans[1].1, Some("b.md"), "fragment 不属 path span");
+        assert_eq!(spans[2].1, Some("c.md"), "title 不属 path span");
+        assert_eq!(spans[3].1, Some("dir/with space.md"));
+        assert_eq!(spans[4].1, Some(""), "同文档 #^id 的 path 为空");
+        assert_eq!(spans[5].1, None, "引用式链接不提供 span");
+        assert_eq!(
+            doc.assets.len(),
+            2,
+            "同文档锚点也进 assets（missing_assets 过滤空路径）"
+        );
+        let asset = doc
+            .assets
+            .iter()
+            .find(|a| a.target == "assets/x.png")
+            .expect("图片 asset");
+        assert_eq!(
+            asset
+                .path_start_byte
+                .zip(asset.path_end_byte)
+                .map(|(s, e)| &src[s..e]),
+            Some("assets/x.png")
+        );
     }
 
     #[test]

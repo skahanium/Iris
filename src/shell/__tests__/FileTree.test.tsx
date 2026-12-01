@@ -287,3 +287,53 @@ describe("FileTree 双栏浏览器（S5）", () => {
     expect(screen.getByText("A.md")).toBeTruthy();
   });
 });
+
+describe("FileTree S5 文件操作菜单", () => {
+  it("右键文件行提供重命名/移动，回调携带路径", () => {
+    const onRequestRename = vi.fn();
+    const onRequestMove = vi.fn();
+    const { container } = render(
+      <FileTree
+        entries={entries}
+        warnings={[]}
+        rootName="vault"
+        selected={null}
+        onOpen={() => undefined}
+        onRequestRename={onRequestRename}
+        onRequestMove={onRequestMove}
+      />,
+    );
+    const row = container.querySelector<HTMLElement>('[data-file-path="a.md"]');
+    expect(row).toBeTruthy();
+    fireEvent.contextMenu(row!, { clientX: 20, clientY: 30 });
+    fireEvent.click(screen.getByText("重命名…"));
+    expect(onRequestRename).toHaveBeenCalledWith("a.md");
+
+    fireEvent.contextMenu(row!, { clientX: 20, clientY: 30 });
+    fireEvent.click(screen.getByText("移动…"));
+    expect(onRequestMove).toHaveBeenCalledWith("a.md");
+  });
+});
+
+describe("FileTree S5 行内操作按钮", () => {
+  it("点击 ⋯ 打开菜单且不打开文件", () => {
+    const onOpen = vi.fn();
+    const onRequestRename = vi.fn();
+    const { container } = render(
+      <FileTree
+        entries={entries}
+        warnings={[]}
+        rootName="vault"
+        selected={null}
+        onOpen={onOpen}
+        onRequestRename={onRequestRename}
+      />,
+    );
+    const btn = container.querySelector<HTMLElement>('[data-file-action="a.md"]');
+    expect(btn).toBeTruthy();
+    fireEvent.click(btn!);
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("重命名…"));
+    expect(onRequestRename).toHaveBeenCalledWith("a.md");
+  });
+});

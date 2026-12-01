@@ -1296,6 +1296,22 @@ impl Indexer {
         Ok(exists != 0)
     }
 
+    /// S5 改链候选：解析目标（NFC）等于给定路径的来源文档。
+    pub fn source_docs_linking_to(&self, target_nfc: &str) -> Result<Vec<String>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT DISTINCT source_doc FROM links
+                 WHERE target_doc_nfc = ?1 ORDER BY source_doc",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![target_nfc], |r| r.get::<_, String>(0))
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Internal(e.to_string()))
+    }
+
     /// 只有 raw 或 NFC 键唯一命中时才返回 raw path；重复 NFC 视为歧义。
     pub fn doc_path_unique(&self, rel_path: &str) -> Result<Option<String>, CoreError> {
         let mut stmt = self
@@ -2551,6 +2567,8 @@ mod tests {
         crate::resolver::LinkStatus::export_all_to(&dir).unwrap();
         crate::search::SearchHit::export_all_to(&dir).unwrap();
         crate::search::SearchRange::export_all_to(&dir).unwrap();
+        crate::rename::RenameResult::export_all_to(&dir).unwrap();
+        crate::rename::RewriteResult::export_all_to(&dir).unwrap();
     }
 
     #[test]

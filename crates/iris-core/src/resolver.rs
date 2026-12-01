@@ -210,6 +210,8 @@ fn has_uri_scheme(target: &str) -> bool {
 
 /// 从源文档到目标文档的相对链接路径（NFC、`/` 分隔）。
 pub fn relative_link_path(source_doc: &str, target_doc: &str) -> String {
+    let source_doc = normalize_nfc(source_doc);
+    let target_doc = normalize_nfc(target_doc);
     let source_dir: Vec<&str> = source_doc.split('/').collect();
     let source_dir = &source_dir[..source_dir.len().saturating_sub(1)];
     let target: Vec<&str> = target_doc.split('/').collect();
@@ -250,7 +252,7 @@ fn link_destination(path: &str) -> String {
 
 /// Markdown destination 的 path 段只转义会改变解析语义的 `#` 与 `%`。
 /// 其余字符交给 `<...>` 包裹或原样保留，避免把普通文件名过度编码。
-fn encode_destination_path(path: &str) -> String {
+pub(crate) fn encode_destination_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for ch in path.chars() {
         match ch {

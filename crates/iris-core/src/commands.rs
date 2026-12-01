@@ -191,6 +191,48 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "doc.rename".into(),
+            title: "重命名".into(),
+            description: "重命名文档并重写全库链接".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M1b".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("path", "string", true),
+                param("newName", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "doc.move".into(),
+            title: "移动".into(),
+            description: "移动文档并重写全库链接".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M1b".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("path", "string", true),
+                param("newFolder", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "links.rewrite".into(),
+            title: "重写链接".into(),
+            description: "内部：按解析目标重写指向旧路径的链接".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M1b".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("oldPath", "string", true),
+                param("newPath", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "doc.save".into(),
             title: "保存".into(),
             description: "保存当前文档（hash 必填）".into(),
@@ -365,6 +407,28 @@ pub fn execute(
                 "hash": result.hash,
                 "mtime_ms": result.mtime_ms,
             }))
+        }
+        "doc.rename" => {
+            let path = str_param(&params, "path")?;
+            validate_md_path(path)?;
+            let new_name = str_param(&params, "newName")?;
+            let result = session.rename_doc(path, new_name)?;
+            serde_json::to_value(result).map_err(|e| CoreError::Internal(e.to_string()))
+        }
+        "doc.move" => {
+            let path = str_param(&params, "path")?;
+            validate_md_path(path)?;
+            let new_folder = str_param(&params, "newFolder")?;
+            let result = session.move_doc(path, new_folder)?;
+            serde_json::to_value(result).map_err(|e| CoreError::Internal(e.to_string()))
+        }
+        "links.rewrite" => {
+            let old_path = str_param(&params, "oldPath")?;
+            let new_path = str_param(&params, "newPath")?;
+            validate_md_path(old_path)?;
+            validate_md_path(new_path)?;
+            let result = session.rewrite_links(old_path, new_path)?;
+            serde_json::to_value(result).map_err(|e| CoreError::Internal(e.to_string()))
         }
         "folder.create" => {
             let folder = optional_str(&params, "folder")?.unwrap_or("");
@@ -1200,6 +1264,76 @@ mod tests {
         assert_eq!(panel.shortcut.as_deref(), Some("Cmd+Shift+B"));
         assert_eq!(panel.when, Some(WhenPredicate::HasDoc));
         assert!(panel.params.is_empty());
+    }
+
+    #[test]
+    fn rename_move_and_rewrite_commands_are_registered_and_execute() {
+        let registry = registry();
+        for (id, params) in [
+            ("doc.rename", vec!["path", "newName"]),
+            ("doc.move", vec!["path", "newFolder"]),
+            ("links.rewrite", vec!["oldPath", "newPath"]),
+        ] {
+            let desc = registry.iter().find(|d| d.id == id).expect(id);
+            assert_eq!(
+                desc.visibility,
+                if id == "links.rewrite" {
+                    CommandVisibility::Internal
+                } else {
+                    CommandVisibility::Public
+                }
+            );
+            assert_eq!(desc.milestone, "M1b");
+            assert_eq!(
+                desc.when,
+                Some(if id == "links.rewrite" {
+                    WhenPredicate::HasVault
+                } else {
+                    WhenPredicate::HasDoc
+                })
+            );
+            let names: Vec<&str> = desc.params.iter().map(|p| p.name.as_str()).collect();
+            assert_eq!(names, params);
+            assert!(desc.params.iter().all(|p| p.required));
+        }
+
+        let (root, mut session) = linked_session(&[
+            ("a.md", "# A\n\n见 [B](b.md)。\n"),
+            ("b.md", "# B\n\n正文。\n"),
+        ]);
+        let value = execute(
+            &mut session,
+            "doc.rename",
+            serde_json::json!({ "path": "b.md", "newName": "b2.md" }),
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap();
+        assert_eq!(value["path"], "b2.md");
+        assert_eq!(value["partial"], false);
+        assert_eq!(value["rewritten"], serde_json::json!(["a.md"]));
+        assert!(root.join("b2.md").exists());
+        assert!(
+            std::fs::read_to_string(root.join("a.md"))
+                .unwrap()
+                .contains("[B](b2.md)")
+        );
+
+        // links.rewrite 不要求 oldPath 存在；按解析目标重写。
+        let value = execute(
+            &mut session,
+            "links.rewrite",
+            serde_json::json!({ "oldPath": "b2.md", "newPath": "b3.md" }),
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap();
+        assert_eq!(value["rewritten"], serde_json::json!(["a.md"]));
+        assert_eq!(value["failed"], serde_json::json!([]));
+        assert!(
+            std::fs::read_to_string(root.join("a.md"))
+                .unwrap()
+                .contains("[B](b3.md)")
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

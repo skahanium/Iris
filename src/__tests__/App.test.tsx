@@ -42,6 +42,9 @@ const h = vi.hoisted(() => {
   const propertiesGet = vi.fn();
   const typesGet = vi.fn();
   const searchFullText = vi.fn();
+  const renameDoc = vi.fn();
+  const moveDoc = vi.fn();
+  const rewriteLinks = vi.fn();
   const setPropertyAndSync = vi.fn();
   const close = vi.fn();
   let closeHandler: CloseHandler | null = null;
@@ -206,6 +209,9 @@ const h = vi.hoisted(() => {
     propertiesGet,
     typesGet,
     searchFullText,
+    renameDoc,
+    moveDoc,
+    rewriteLinks,
     setPropertyAndSync,
     close,
     onCloseRequested,
@@ -261,6 +267,9 @@ vi.mock("../ipc/commands", () => ({
   propertiesGet: h.propertiesGet,
   typesGet: h.typesGet,
   searchFullText: h.searchFullText,
+  renameDoc: h.renameDoc,
+  moveDoc: h.moveDoc,
+  rewriteLinks: h.rewriteLinks,
   setPropertyAndSync: h.setPropertyAndSync,
   indexStatus: async () => ({
     state: "ready",
@@ -338,6 +347,22 @@ const commands = [
     shortcut: null,
   },
   {
+    id: "doc.rename",
+    title: "重命名",
+    description: "",
+    visibility: "public",
+    milestone: "M1b",
+    shortcut: null,
+  },
+  {
+    id: "doc.move",
+    title: "移动",
+    description: "",
+    visibility: "public",
+    milestone: "M1b",
+    shortcut: null,
+  },
+  {
     id: "editor.toggleSource",
     title: "切换源码模式",
     description: "",
@@ -391,6 +416,10 @@ beforeEach(() => {
   h.docList.mockResolvedValue([]);
   h.searchFullText.mockReset();
   h.searchFullText.mockResolvedValue([]);
+  h.renameDoc.mockReset();
+  h.moveDoc.mockReset();
+  h.rewriteLinks.mockReset();
+  h.rewriteLinks.mockResolvedValue({ rewritten: [], failed: [] });
   h.blockAt.mockReset();
   h.blockGet.mockReset();
   h.blockGet.mockResolvedValue({
@@ -1539,5 +1568,56 @@ describe("属性面板（M1b S3 集成）", () => {
     // 面板仍在（tab 可见），错误 toast 出现
     expect(screen.getByRole("tab", { name: "属性" })).toBeTruthy();
     expect(await screen.findByText(/写入冲突/)).toBeTruthy();
+  });
+});
+
+describe("S5 rename/move", () => {
+  it("命令面板重命名活动文档：标签路径更新、缓冲重挂", async () => {
+    h.renameDoc.mockResolvedValue({
+      path: "a2.md",
+      partial: false,
+      rewritten: ["a.md"],
+      failed: [],
+    });
+    const coordinator = await mountWithDoc();
+    const input = await openPalette();
+    fireEvent.change(input, { target: { value: "重命名" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const dialog = await screen.findByLabelText("新文件名");
+    expect((dialog as HTMLInputElement).value).toBe("a.md");
+    fireEvent.change(dialog, { target: { value: "a2.md" } });
+    fireEvent.keyDown(dialog, { key: "Enter" });
+
+    await waitFor(() => expect(h.renameDoc).toHaveBeenCalledWith("a.md", "a2.md"));
+    await screen.findByTitle("标签页：a2.md");
+    expect(screen.queryByTitle("标签页：a.md")).toBeNull();
+    await waitFor(() => expect(h.readDoc).toHaveBeenCalledWith("a2.md"));
+    expect(coordinator.disposed).toBe(true);
+    expect(h.instances.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("部分失败显示计数与重试入口，重试成功后收敛", async () => {
+    h.renameDoc.mockResolvedValue({
+      path: "a2.md",
+      partial: true,
+      rewritten: [],
+      failed: ["a2.md"],
+    });
+    h.rewriteLinks.mockResolvedValue({ rewritten: ["a2.md"], failed: [] });
+    await mountWithDoc();
+    const input = await openPalette();
+    fireEvent.change(input, { target: { value: "重命名" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const dialog = await screen.findByLabelText("新文件名");
+    fireEvent.change(dialog, { target: { value: "a2.md" } });
+    fireEvent.keyDown(dialog, { key: "Enter" });
+
+    expect(await screen.findByText(/改链成功 0 篇，失败 1 篇/)).toBeTruthy();
+    const retry = await screen.findByText("重试改链");
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(h.rewriteLinks).toHaveBeenCalledWith("a.md", "a2.md"),
+    );
+    expect(await screen.findByText(/改链完成/)).toBeTruthy();
   });
 });

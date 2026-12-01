@@ -23,6 +23,11 @@ pub enum CoreError {
     InvalidProperty,
     /// frontmatter 坏 YAML/未闭合/目标键为 unsupported 结构（S2，commands 冻结）
     InvalidFrontmatter,
+    /// 改链部分失败（S5 `links.rewrite`）：文件已逐篇写入，failed 可幂等重试
+    PartialRewrite {
+        rewritten: Vec<String>,
+        failed: Vec<String>,
+    },
     // 通用
     InvalidPath,
     InvalidParams,
@@ -50,6 +55,7 @@ impl CoreError {
             CoreError::InvalidRegistry => "INVALID_REGISTRY",
             CoreError::InvalidProperty => "INVALID_PROPERTY",
             CoreError::InvalidFrontmatter => "INVALID_FRONTMATTER",
+            CoreError::PartialRewrite { .. } => "PARTIAL_REWRITE",
             CoreError::InvalidPath => "INVALID_PATH",
             CoreError::InvalidParams => "INVALID_PARAMS",
             CoreError::NotFound => "NOT_FOUND",
@@ -97,6 +103,12 @@ impl fmt::Display for CoreError {
             CoreError::InvalidRegistry => write!(f, "iris.yaml 无法解析，类型化写入禁用"),
             CoreError::InvalidProperty => write!(f, "属性值非法或属性未声明"),
             CoreError::InvalidFrontmatter => write!(f, "frontmatter 不可安全写回"),
+            CoreError::PartialRewrite { rewritten, failed } => write!(
+                f,
+                "改链部分失败：已改写 {} 篇，失败 {} 篇",
+                rewritten.len(),
+                failed.len()
+            ),
             CoreError::NotImplemented => write!(f, "命令尚未实现"),
             CoreError::Unavailable => write!(f, "命令当前不可用"),
             CoreError::InvalidCommand => write!(f, "未知命令"),
@@ -159,6 +171,14 @@ mod tests {
         assert_eq!(CoreError::InvalidRegistry.code(), "INVALID_REGISTRY");
         assert_eq!(CoreError::InvalidProperty.code(), "INVALID_PROPERTY");
         assert_eq!(CoreError::InvalidFrontmatter.code(), "INVALID_FRONTMATTER");
+        assert_eq!(
+            CoreError::PartialRewrite {
+                rewritten: vec![],
+                failed: vec!["a.md".into()]
+            }
+            .code(),
+            "PARTIAL_REWRITE"
+        );
         assert_eq!(CoreError::NotImplemented.code(), "NOT_IMPLEMENTED");
         assert_eq!(CoreError::Unavailable.code(), "UNAVAILABLE");
         assert_eq!(CoreError::InvalidCommand.code(), "INVALID_COMMAND");

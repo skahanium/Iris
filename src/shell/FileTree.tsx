@@ -56,6 +56,9 @@ export interface FileTreeProps {
   onCreateFolder?: (folder: string, name: string) => Promise<string>;
   /** 选中附件（只读，不打开内容）；宿主用于状态/证据。 */
   onSelectAttachment?: (relPath: string) => void;
+  /** S5：请求重命名/移动指定文件（宿主弹窗并执行命令）。 */
+  onRequestRename?: (relPath: string) => void;
+  onRequestMove?: (relPath: string) => void;
   /** 测试 hook 的可断言状态；生产为 undefined。 */
   onTestMarker?: (step: string, data?: Record<string, unknown>) => void;
 }
@@ -79,6 +82,8 @@ export function FileTree({
   onCreateDoc,
   onCreateFolder,
   onSelectAttachment,
+  onRequestRename,
+  onRequestMove,
   onTestMarker,
 }: FileTreeProps) {
   const { prefs, seeded } = useMemo(() => loadTreePrefs(vaultRoot), [vaultRoot]);
@@ -98,6 +103,11 @@ export function FileTree({
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [menu, setMenu] = useState<"folder" | "file" | null>(null);
+  const [fileAction, setFileAction] = useState<{
+    path: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const [warningsOpen, setWarningsOpen] = useState(false);
   const [treeCursor, setTreeCursor] = useState<string | null>(null);
   const [fileCursor, setFileCursor] = useState<string | null>(null);
@@ -224,6 +234,21 @@ export function FileTree({
         divider: rect("[data-tree-divider]"),
         fileList: rect("[data-file-list]"),
         fileRow: rect("[data-file-path]"),
+        fileRows: [...(wrapRef.current?.querySelectorAll<HTMLElement>("[data-file-path]") ?? [])].map(
+          (el) => {
+            const b = el.getBoundingClientRect();
+            const action = el.querySelector<HTMLElement>("[data-file-action]");
+            const ab = action?.getBoundingClientRect();
+            return {
+              path: el.dataset.filePath ?? "",
+              x: b.x,
+              y: b.y,
+              w: b.width,
+              h: b.height,
+              action: ab ? { x: ab.x, y: ab.y, w: ab.width, h: ab.height } : null,
+            };
+          },
+        ),
         title: rect("[data-folder-title]"),
       });
     };
@@ -235,7 +260,7 @@ export function FileTree({
       clearTimeout(timer);
       window.removeEventListener("resize", measure);
     };
-  }, [filePaneOpen, currentFolder, entries.length, folders.length, selected, recursive]);
+  }, [filePaneOpen, currentFolder, entries, folders, selected, recursive]);
 
   const treeRoot: FolderNode = focusRoot === null ? root : (findNode(root, focusRoot) ?? root);
   const folderRows = useMemo(
@@ -315,6 +340,30 @@ export function FileTree({
       document.removeEventListener("pointerdown", onPointerDown);
     };
   }, [menu]);
+
+  useEffect(() => {
+    if (!fileAction) return;
+    const frame = requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>("[data-file-action-menu] button")
+        ?.focus();
+    });
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest?.("[data-file-action-menu]")) return;
+      setFileAction(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFileAction(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [fileAction]);
 
   const maxSplit = Math.max(80, (wrapHeight || 600) - 160);
 
@@ -950,6 +999,19 @@ export function FileTree({
                           activateFile(entry);
                           requestAnimationFrame(() => fileListRef.current?.focus());
                         }}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          setFileCursor(entry.rel_path);
+                          setFileAction({
+                            path: entry.rel_path,
+                            x: Math.min(event.clientX, window.innerWidth - 190),
+                            y: Math.min(event.clientY, window.innerHeight - 90),
+                          });
+                          mark("file_action_opened", {
+                            path: entry.rel_path,
+                            source: "context",
+                          });
+                        }}
                       >
                         {badge ? (
                           <span className={styles.ext}>{badge}</span>
@@ -957,6 +1019,29 @@ export function FileTree({
                           <FileTextIcon />
                         )}
                         <span className={styles.fileName}>{fileTitle(entry.rel_path)}</span>
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          className={styles.rowAction}
+                          aria-label={`文件操作：${entry.rel_path}`}
+                          data-file-action={entry.rel_path}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setFileCursor(entry.rel_path);
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            setFileAction({
+                              path: entry.rel_path,
+                              x: Math.max(8, Math.min(rect.right - 180, window.innerWidth - 190)),
+                              y: Math.min(rect.bottom + 4, window.innerHeight - 90),
+                            });
+                            mark("file_action_opened", {
+                              path: entry.rel_path,
+                              source: "button",
+                            });
+                          }}
+                        >
+                          ⋯
+                        </button>
                       </div>
                     );
                   })}
@@ -971,6 +1056,39 @@ export function FileTree({
           </>
         )}
       </div>
+
+      {fileAction && (
+        <div
+          className={styles.contextMenu}
+          style={{ left: fileAction.x, top: fileAction.y }}
+          role="menu"
+          aria-label="文件操作"
+          data-file-action-menu
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const path = fileAction.path;
+              setFileAction(null);
+              onRequestRename?.(path);
+            }}
+          >
+            重命名…
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const path = fileAction.path;
+              setFileAction(null);
+              onRequestMove?.(path);
+            }}
+          >
+            移动…
+          </button>
+        </div>
+      )}
 
       <Modal
         open={newFolderOpen}
