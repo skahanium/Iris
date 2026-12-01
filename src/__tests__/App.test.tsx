@@ -39,6 +39,9 @@ const h = vi.hoisted(() => {
   const linkCandidates = vi.fn();
   const linksForSource = vi.fn();
   const backlinksFor = vi.fn();
+  const propertiesGet = vi.fn();
+  const typesGet = vi.fn();
+  const setPropertyAndSync = vi.fn();
   const close = vi.fn();
   let closeHandler: CloseHandler | null = null;
   const onCloseRequested = vi.fn(async (handler: CloseHandler) => {
@@ -68,6 +71,29 @@ const h = vi.hoisted(() => {
   };
 
   const instances: FakeSaveCoordinator[] = [];
+  // 属性面板 mock 由各用例自行设定返回值
+  propertiesGet.mockResolvedValue({
+    doc: "a.md",
+    type: "source",
+    properties: [
+      { key: "type", type: "text", value: "source" },
+      { key: "title", type: "text", value: "样例" },
+    ],
+    warnings: [],
+  });
+  typesGet.mockResolvedValue({
+    dialect: 1,
+    types: {
+      source: {
+        properties: {
+          title: { type: "text", label: "标题" },
+          year: { type: "number" },
+        },
+      },
+    },
+    warnings: [],
+  });
+  setPropertyAndSync.mockResolvedValue({ hash: "h1", key: "title", value: "新标题" });
 
   class FakeSaveCoordinator {
     dirty = false;
@@ -175,6 +201,9 @@ const h = vi.hoisted(() => {
     linkCandidates,
     linksForSource,
     backlinksFor,
+    propertiesGet,
+    typesGet,
+    setPropertyAndSync,
     close,
     onCloseRequested,
     listen,
@@ -226,6 +255,9 @@ vi.mock("../ipc/commands", () => ({
   linkCandidates: h.linkCandidates,
   linksForSource: h.linksForSource,
   backlinksFor: h.backlinksFor,
+  propertiesGet: h.propertiesGet,
+  typesGet: h.typesGet,
+  setPropertyAndSync: h.setPropertyAndSync,
   indexStatus: async () => ({
     state: "ready",
     done: 0,
@@ -1398,5 +1430,50 @@ describe("App 导航守卫与关窗", () => {
 
     await mountWithDoc();
     expect(await screen.findByText("只读（文件名非法）")).toBeTruthy();
+  });
+});
+
+describe("属性面板（M1b S3 集成）", () => {
+  it("切到属性 tab 载入字段；写回后单步撤销写回旧值", async () => {
+    await mountWithDoc();
+    // ⌘⇧B 打开右栏
+    fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+    await screen.findByRole("tab", { name: "属性" });
+    fireEvent.click(screen.getByRole("tab", { name: "属性" }));
+
+    await waitFor(() => expect(h.propertiesGet).toHaveBeenCalledWith("a.md"));
+    const title = await screen.findByLabelText("标题");
+    fireEvent.change(title, { target: { value: "新标题" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalledTimes(1));
+    expect(h.setPropertyAndSync.mock.calls[0][0]).toMatchObject({
+      doc: "a.md",
+      key: "title",
+      value: "新标题",
+    });
+
+    // 单步撤销：toast 动作写回旧值
+    const undo = await screen.findByText("撤销");
+    fireEvent.click(undo);
+    await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalledTimes(2));
+    expect(h.setPropertyAndSync.mock.calls[1][0]).toMatchObject({
+      key: "title",
+      value: "样例",
+    });
+  });
+
+  it("写回失败显示错误 toast，面板不关闭", async () => {
+    h.setPropertyAndSync.mockRejectedValueOnce({ code: "WRITE_CONFLICT", message: "写入冲突" });
+    await mountWithDoc();
+    fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+    await screen.findByRole("tab", { name: "属性" });
+    fireEvent.click(screen.getByRole("tab", { name: "属性" }));
+    const title = await screen.findByLabelText("标题");
+    fireEvent.change(title, { target: { value: "新" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalled());
+    // 面板仍在（tab 可见），错误 toast 出现
+    expect(screen.getByRole("tab", { name: "属性" })).toBeTruthy();
+    expect(await screen.findByText(/写入冲突/)).toBeTruthy();
   });
 });

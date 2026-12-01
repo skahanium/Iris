@@ -690,6 +690,8 @@ pub struct TypeDef {
 /// 注册表快照（`types_get` 返回形状，commands 冻结）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct TypesSnapshot {
+    /// JSON 传输为 number（commands 冻结：`dialect: number|null`）
+    #[ts(type = "number | null")]
     pub dialect: Option<i64>,
     pub types: BTreeMap<String, TypeDef>,
     pub warnings: Vec<String>,

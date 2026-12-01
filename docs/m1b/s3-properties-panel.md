@@ -1,6 +1,6 @@
 # M1b S3 · 属性面板
 
-> 所属：M1b · 依赖：S1/S2 · 规模：M（3–4 天） · 状态：未开工
+> 所属：M1b · 依赖：S1/S2 · 规模：M（3–4 天） · 状态：**S3 交付完成，待评审确认**
 > 总纲：[plan.md](plan.md) · 设计：[屏 5](../design/mockups/5-properties.html)、[design README](../design/README.md)
 
 ## 1. 目标

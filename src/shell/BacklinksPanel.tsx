@@ -14,7 +14,7 @@ import { ChevronDownIcon, ChevronRightIcon } from "./icons";
 import { currentOutlineIndex, outlineRows, toggleCollapsed } from "./outline";
 import styles from "./BacklinksPanel.module.css";
 
-export type PanelTab = "outline" | "backlinks";
+export type PanelTab = "outline" | "backlinks" | "properties";
 
 export interface BacklinksState {
   kind: "idle" | "loading" | "ready" | "error";
@@ -34,6 +34,8 @@ export interface BacklinksPanelProps {
   outlineState: BacklinksState;
   /** 光标 UTF-16 偏移；大纲据此高亮当前标题。 */
   currentOffset: number | null;
+  /** 属性面板内容（M1b S3）：tab=properties 时渲染。 */
+  propertiesBody?: React.ReactNode;
   /** 右栏宽度由宿主拖拽/记忆。 */
   width?: number;
   /** 关闭动画期间为 true；宿主在 160ms 后卸载。 */
@@ -53,6 +55,7 @@ export function BacklinksPanel({
   outlineItems,
   outlineState,
   currentOffset,
+  propertiesBody,
   width,
   closing,
   onTab,
@@ -69,8 +72,10 @@ export function BacklinksPanel({
   const rows = outlineRows(outlineItems, collapsed);
   const currentIndex = currentOutlineIndex(outlineItems, currentOffset);
 
-  const moveTab = (from: PanelTab) => {
-    const next: PanelTab = from === "outline" ? "backlinks" : "outline";
+  const tabOrder: PanelTab[] = ["outline", "backlinks", "properties"];
+  const moveTab = (from: PanelTab, step: number) => {
+    const index = tabOrder.indexOf(from);
+    const next = tabOrder[(index + step + tabOrder.length) % tabOrder.length];
     onTab(next);
     requestAnimationFrame(() => {
       document.getElementById(`panel-tab-${next}`)?.focus();
@@ -99,7 +104,7 @@ export function BacklinksPanel({
           onKeyDown={(event) => {
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
               event.preventDefault();
-              moveTab(tab);
+              moveTab(tab, event.key === "ArrowRight" ? 1 : -1);
             }
           }}
         >
@@ -117,15 +122,42 @@ export function BacklinksPanel({
           onKeyDown={(event) => {
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
               event.preventDefault();
-              moveTab(tab);
+              moveTab(tab, event.key === "ArrowRight" ? 1 : -1);
             }
           }}
         >
           反链
         </button>
+        <button
+          type="button"
+          id="panel-tab-properties"
+          role="tab"
+          aria-selected={tab === "properties"}
+          aria-controls="panel-properties"
+          tabIndex={tab === "properties" ? 0 : -1}
+          className={styles.tab}
+          onClick={() => onTab("properties")}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              moveTab(tab, event.key === "ArrowRight" ? 1 : -1);
+            }
+          }}
+        >
+          属性
+        </button>
       </div>
 
-      {tab === "outline" ? (
+      {tab === "properties" ? (
+        <div
+          className={styles.body}
+          id="panel-properties"
+          role="tabpanel"
+          aria-labelledby="panel-tab-properties"
+        >
+          {propertiesBody}
+        </div>
+      ) : tab === "outline" ? (
         <div
           className={styles.body}
           id="panel-outline"

@@ -9,6 +9,9 @@ import { installAppMenu } from "./shell/appMenu";
 import { addTab, closeTab as closeTabState, tabTitle, type DocTab } from "./shell/tabs";
 import { imeGraceActive } from "./shared/ime";
 import { BacklinksPanel, type PanelTab } from "./shell/BacklinksPanel";
+import { PropertiesPanel } from "./shell/PropertiesPanel";
+import { usePropertiesPanel } from "./shell/usePropertiesPanel";
+import type { PropValue } from "./shell/properties";
 import { buildCommandContext } from "./shell/commandContext";
 import {
   openLinkCompletion,
@@ -50,6 +53,7 @@ import {
   missingAssets,
   outline,
   readDoc,
+  setPropertyAndSync,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
 import { listenKernel } from "./ipc/events";
@@ -116,6 +120,7 @@ export default function App() {
   openTabsRef.current = openTabs;
   const [toast, setToast] = useState<string | null>(null);
   const [toastLeaving, setToastLeaving] = useState(false);
+  const [toastAction, setToastAction] = useState<{ label: string; onAct: () => void } | null>(null);
   const [version, setVersion] = useState("—");
   const [vault, setVault] = useState<VaultInfo | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -822,6 +827,54 @@ export default function App() {
       setToast(errorText(e));
     }
   }, [attachDoc, currentBlock, ensureSaved]);
+
+  // 属性写回（spec §3.1 自写协议）：冲刷 → 写 → 重挂缓冲；错误 toast 不吞
+  const syncPropertyWrite = useCallback(
+    async (doc: string, key: string, value: PropValue | null) => {
+      try {
+        return await setPropertyAndSync({
+          doc,
+          key,
+          value,
+          ensureSaved,
+          readDoc,
+          attachDoc: (path, text, hash) => attachDoc(path, text, hash, false),
+        });
+      } catch (e: unknown) {
+        setToast(errorText(e));
+        setToastAction(null);
+        throw e;
+      }
+    },
+    [attachDoc, ensureSaved],
+  );
+  const properties = usePropertiesPanel({
+    doc: selected,
+    open: panelOpen,
+    tab: panelTab,
+    syncWrite: syncPropertyWrite,
+    onMarker: (step, data) => {
+      if (testRef.current?.hook) void testMarker(step, data);
+    },
+  });
+  const propertiesRef = useRef(properties);
+  propertiesRef.current = properties;
+
+  // 单步撤销：toast「已写入属性 · 撤销」（s3 §4.3）
+  useEffect(() => {
+    const slot = properties.undo;
+    if (!slot) return;
+    setToast("已写入属性");
+    setToastAction({
+      label: "撤销",
+      onAct: () => {
+        setToast(null);
+        setToastAction(null);
+        void propertiesRef.current.undoLast();
+      },
+    });
+  }, [properties.undo]);
+
 
   const copyBlockLink = useCallback(
     async (blockId?: string) => {
@@ -1633,16 +1686,21 @@ export default function App() {
   useEffect(() => {
     if (!toast) {
       setToastLeaving(false);
+      setToastAction(null);
       return;
     }
     setToastLeaving(false);
-    const fade = setTimeout(() => setToastLeaving(true), 2380);
-    const clear = setTimeout(() => setToast(null), 2500);
+    const hold = toastAction ? 6500 : 2500;
+    const fade = setTimeout(() => setToastLeaving(true), hold - 120);
+    const clear = setTimeout(() => {
+      setToast(null);
+      setToastAction(null);
+    }, hold);
     return () => {
       clearTimeout(fade);
       clearTimeout(clear);
     };
-  }, [toast]);
+  }, [toast, toastAction]);
 
   const docTitles = useMemo(() => {
     const map: Record<string, string> = {};
@@ -1949,6 +2007,20 @@ export default function App() {
             outlineItems={panel.outlineItems}
             outlineState={panel.outlineState}
             currentOffset={currentOffset}
+            propertiesBody={
+              <PropertiesPanel
+                doc={properties.doc}
+                snapshot={properties.snapshot}
+                types={properties.types}
+                typesMalformed={properties.typesMalformed}
+                state={properties.state}
+                loadError={properties.loadError}
+                busy={properties.busy}
+                docPaths={(vault?.docs ?? []).map((d) => d.rel_path)}
+                onCommit={(key, value) => properties.commit(key, value)}
+                onChooseType={(type) => properties.chooseType(type)}
+              />
+            }
             width={panelWidth}
             closing={panelClosing}
             onTab={(tab) => {
@@ -2017,6 +2089,16 @@ export default function App() {
           aria-live="polite"
         >
           {toast}
+          {toastAction && (
+            <button
+              type="button"
+              className={styles.toastAction}
+              onClick={() => toastAction.onAct()}
+              data-marker="toast_action"
+            >
+              {toastAction.label}
+            </button>
+          )}
         </div>
       )}
     </div>

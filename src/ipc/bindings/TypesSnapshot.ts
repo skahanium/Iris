@@ -4,4 +4,8 @@ import type { TypeDef } from "./TypeDef";
 /**
  * 注册表快照（`types_get` 返回形状，commands 冻结）。
  */
-export type TypesSnapshot = { dialect: bigint | null, types: { [key in string]?: TypeDef }, warnings: Array<string>, };
+export type TypesSnapshot = { 
+/**
+ * JSON 传输为 number（commands 冻结：`dialect: number|null`）
+ */
+dialect: number | null, types: { [key in string]?: TypeDef }, warnings: Array<string>, };
