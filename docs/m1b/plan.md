@@ -1,6 +1,6 @@
 # M1b 分步建设计划：属性、搜索与改链（v0.3.0）
 
-> 状态：**S1 交付完成，待评审确认**。本文件是 M1b 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
+> 状态：**S2 交付完成，待评审确认**。本文件是 M1b 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
 > 分支：`v0.3.0`（从 `main` 新建）· 版本：0.3.0 · 契约：[spec.md](../spec.md) · 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M1a 已收口到 v0.2.6；v0.2.0–v0.2.6 tag 不动。
 

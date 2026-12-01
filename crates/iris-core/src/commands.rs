@@ -269,6 +269,22 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "property.set".into(),
+            title: "写入属性".into(),
+            description: "单键安全写回 frontmatter 属性（null 删除键）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M1b".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("doc", "string", true),
+                param("key", "string", true),
+                param("value", "string|number|boolean|string[]|null", true),
+                param("expectedHash", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "index.rebuild".into(),
             title: "重建索引".into(),
             description: "全量重建索引".into(),
@@ -468,6 +484,20 @@ pub fn execute(
             let address = str_param(&params, "address")?;
             let result = session.freeze_block(doc, address)?;
             serde_json::to_value(&result).map_err(|e| CoreError::Internal(e.to_string()))
+        }
+        "property.set" => {
+            let doc = str_param(&params, "doc")?;
+            validate_md_path(doc)?;
+            let key = str_param(&params, "key")?;
+            let value_raw = params.get("value").ok_or(CoreError::InvalidParams)?;
+            let value = crate::properties::property_value_from_json(value_raw)?;
+            let expected = str_param(&params, "expectedHash")?;
+            let result = session.set_property(doc, key, &value, expected)?;
+            Ok(serde_json::json!({
+                "hash": result.hash,
+                "key": key,
+                "value": result.value.json(),
+            }))
         }
         "index.rebuild" => {
             let status = session.rebuild_index()?;

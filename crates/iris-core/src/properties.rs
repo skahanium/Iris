@@ -20,6 +20,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::error::CoreError;
+
 /// 属性值：与 IPC 契约一致（commands 冻结：`string|number|boolean|string[]|null`）。
 /// serde 采用无标签 JSON 形态（null/bool/number/string/string[]）。
 #[derive(Debug, Clone, PartialEq, TS)]
@@ -1147,6 +1149,300 @@ pub fn snapshot_from_rows(
     }
 }
 
+// ---------------------------------------------------------------------------
+// 写回（M1b S2）：canonical 序列化 + 单键 span 写回器
+// ---------------------------------------------------------------------------
+
+/// YAML 双引号字符串转义。
+fn escape_double(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// 裸标量是否会改变读回语义（数字/布尔/null/date 样、`#`、前导空白、`: ` 等）。
+pub fn needs_yaml_quotes(s: &str) -> bool {
+    if s.is_empty() {
+        return true;
+    }
+    if s.starts_with(' ') || s.starts_with('\t') || s.ends_with(' ') || s.ends_with('\t') {
+        return true;
+    }
+    if s.contains("#") || s.contains(": ") || s.contains("\n") || s.contains("\r") {
+        return true;
+    }
+    if s.starts_with(['&', '*', '!', '|', '>', '{', '[', '\'', '"']) {
+        return true;
+    }
+    matches!(
+        s,
+        "null" | "~" | "true" | "false" | "True" | "False" | "TRUE" | "FALSE"
+    ) || s.parse::<serde_json::Number>().is_ok()
+        || is_date_like(s)
+}
+
+/// `YYYY-MM-DD` 形态（spec §2.5 date）。
+pub fn is_date_like(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[..4].iter().all(|b| b.is_ascii_digit())
+        && bytes[5..7].iter().all(|b| b.is_ascii_digit())
+        && bytes[8..].iter().all(|b| b.is_ascii_digit())
+}
+
+/// 字符串的 canonical YAML 形态（裸或双引号）。
+pub fn canonical_scalar_string(s: &str) -> String {
+    if needs_yaml_quotes(s) {
+        escape_double(s)
+    } else {
+        s.to_string()
+    }
+}
+
+/// note_ref 路径：vault 内安全 + NFC 归一（spec §2.5 / §2.9）。
+/// 路径不安全按“非法值”报 `INVALID_PROPERTY`（commands 冻结）。
+pub fn validate_note_ref(path: &str) -> Result<String, CoreError> {
+    crate::path::validate_link_rel(path).map_err(|_| CoreError::InvalidProperty)?;
+    Ok(crate::path::normalize_nfc(path))
+}
+
+/// 校验值并生成 canonical 写回文本（commands 冻结的类型规则）。
+/// 返回 `(canonical YAML 文本, 归一化 echo 值)`——note_ref 路径按 NFC 归一。
+///
+/// `value` 为 null 的删除语义不经此处（走 `apply_property(.., None)`）。
+pub fn canonical_for_write(
+    registry: &Registry,
+    note_type: Option<&str>,
+    key: &str,
+    value: &PropertyValue,
+) -> Result<(String, PropertyValue), CoreError> {
+    if matches!(value, PropertyValue::Null) {
+        return Err(CoreError::InvalidParams);
+    }
+    if key == "type" {
+        // type 引导：值必须是注册表类型；注册表为空时 type 亦不可写
+        let PropertyValue::Text(name) = value else {
+            return Err(CoreError::InvalidProperty);
+        };
+        if registry.is_empty() || !registry.types.contains_key(name) {
+            return Err(CoreError::InvalidProperty);
+        }
+        return Ok((canonical_scalar_string(name), value.clone()));
+    }
+    let Some(def) = registry.prop_def(note_type, key) else {
+        // 未知属性 / 未知类型的类型化写入
+        return Err(CoreError::InvalidProperty);
+    };
+    let type_ = def.type_.as_str();
+    match type_ {
+        "text" => {
+            let PropertyValue::Text(s) = value else {
+                return Err(CoreError::InvalidProperty);
+            };
+            if s.contains('\n') || s.contains('\r') {
+                return Err(CoreError::InvalidProperty);
+            }
+            Ok((canonical_scalar_string(s), value.clone()))
+        }
+        "number" => {
+            let PropertyValue::Number(n) = value else {
+                return Err(CoreError::InvalidProperty);
+            };
+            Ok((n.to_string(), value.clone()))
+        }
+        "checkbox" => {
+            let PropertyValue::Bool(b) = value else {
+                return Err(CoreError::InvalidProperty);
+            };
+            Ok((b.to_string(), value.clone()))
+        }
+        "date" => {
+            let PropertyValue::Text(s) = value else {
+                return Err(CoreError::InvalidProperty);
+            };
+            if !is_date_like(s) {
+                return Err(CoreError::InvalidProperty);
+            }
+            Ok((s.clone(), value.clone()))
+        }
+        "select" => {
+            let PropertyValue::Text(s) = value else {
+                return Err(CoreError::InvalidProperty);
+            };
+            if let Some(options) = &def.options
+                && !options.iter().any(|o| o == s)
+            {
+                return Err(CoreError::InvalidProperty);
+            }
+            Ok((canonical_scalar_string(s), value.clone()))
+        }
+        "multi_select" => {
+            let PropertyValue::List(items) = value else {
+                return Err(CoreError::InvalidProperty);
+            };
+            Ok((canonical_flow_list(items), value.clone()))
+        }
+        "note_ref" => {
+            let PropertyValue::Text(s) = value else {
+                return Err(CoreError::InvalidProperty);
+            };
+            let norm = validate_note_ref(s)?;
+            Ok((canonical_scalar_string(&norm), PropertyValue::Text(norm)))
+        }
+        "note_refs" => {
+            let PropertyValue::List(items) = value else {
+                return Err(CoreError::InvalidProperty);
+            };
+            let mut norm = Vec::with_capacity(items.len());
+            for item in items {
+                norm.push(validate_note_ref(item)?);
+            }
+            Ok((canonical_flow_list(&norm), PropertyValue::List(norm)))
+        }
+        _ => Err(CoreError::InvalidProperty),
+    }
+}
+
+/// flow 列表 canonical 形态：`[a, b]`（元素按字符串引号规则）。
+pub fn canonical_flow_list(items: &[String]) -> String {
+    if items.is_empty() {
+        return "[]".to_string();
+    }
+    let inner: Vec<String> = items.iter().map(|s| canonical_scalar_string(s)).collect();
+    format!("[{}]", inner.join(", "))
+}
+
+/// 单键写回（S1 span 的消费者）：`Some(canonical)` 设置/插入，`None` 删除。
+///
+/// 输入为 LF 归一文本（`read_doc` 同口径）；CRLF 由 `write_doc` 写回时恢复。
+/// 只改目标键的值区/独占行，其余字节原样保留；无 frontmatter 且需插入时在文首建块。
+pub fn apply_property(
+    source: &str,
+    key: &str,
+    new_value: Option<&str>,
+) -> Result<String, CoreError> {
+    let parsed = crate::parser::parse_doc(source);
+    if parsed.frontmatter_error.is_some() {
+        return Err(CoreError::InvalidFrontmatter);
+    }
+    if parsed.body_offset == 0 {
+        // 无 frontmatter：建块插入；删除无 frontmatter 等价于键不存在（no-op）
+        return Ok(match new_value {
+            Some(canonical) => format!("---\n{key}: {canonical}\n---\n{source}"),
+            None => source.to_string(),
+        });
+    }
+    let fm = parse(source, parsed.body_offset);
+    if fm.error.is_some() {
+        return Err(CoreError::InvalidFrontmatter);
+    }
+    let Some(entry) = fm.entries.iter().find(|e| e.key == key) else {
+        // 键不存在：插入到闭合 `---` / `...` 前（新键排末尾）；删除为 no-op
+        return Ok(match new_value {
+            Some(canonical) => {
+                let closer_start = closer_line_start(source, parsed.body_offset);
+                format!(
+                    "{}{key}: {canonical}\n{}",
+                    &source[..closer_start],
+                    &source[closer_start..]
+                )
+            }
+            None => source.to_string(),
+        });
+    };
+    if entry.unsupported {
+        return Err(CoreError::InvalidFrontmatter);
+    }
+    match new_value {
+        Some(canonical) => {
+            // 只替换值区（含键后空白/续行）；行尾注释与值后留白保留
+            Ok(format!(
+                "{} {}{}",
+                &source[..entry.value_span.0]
+                    .trim_end_matches(' ')
+                    .trim_end_matches('\t'),
+                canonical,
+                &source[entry.value_span.1..]
+            ))
+        }
+        None => {
+            // 删除该键的独占行（含行尾注释/续行）与行尾换行
+            let start = entry.entry_span.0;
+            let mut end = entry.entry_span.1;
+            // 扩到行尾（含行尾注释）
+            end = source[end..]
+                .find('\n')
+                .map(|i| end + i + 1)
+                .unwrap_or(source.len());
+            // 续行（块值）已在 entry_span.1 覆盖到最后内容字节，再吃掉其后同条目行
+            // entry_span.1 是最后值字节；上面已把该行吃完。若条目带续行，
+            // entry_span.1 已是最后续行的内容末 → 上面扩展只吃最后一行的换行，
+            // 但 key 行到续行之间的行要一并删除：用行首定位 start 即可整段删除。
+            Ok(format!("{}{}", &source[..start], &source[end..]))
+        }
+    }
+}
+
+/// 命令边界严格反序列化（commands 冻结：`string|number|boolean|string[]|null`）。
+pub fn property_value_from_json(v: &serde_json::Value) -> Result<PropertyValue, CoreError> {
+    Ok(match v {
+        serde_json::Value::Null => PropertyValue::Null,
+        serde_json::Value::Bool(b) => PropertyValue::Bool(*b),
+        serde_json::Value::Number(n) => PropertyValue::Number(n.clone()),
+        serde_json::Value::String(s) => PropertyValue::Text(s.clone()),
+        serde_json::Value::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                match item.as_str() {
+                    Some(s) => out.push(s.to_string()),
+                    None => return Err(CoreError::InvalidParams),
+                }
+            }
+            PropertyValue::List(out)
+        }
+        _ => return Err(CoreError::InvalidParams),
+    })
+}
+
+/// 属性键合法性（写回序列化安全：不得含 `:`/`#`/换行、不得有边缘空白）。
+pub fn validate_property_key(key: &str) -> Result<(), CoreError> {
+    if key.is_empty()
+        || key.trim() != key
+        || key.contains(':')
+        || key.contains('#')
+        || key.contains('\n')
+        || key.contains('\r')
+    {
+        return Err(CoreError::InvalidParams);
+    }
+    Ok(())
+}
+
+/// 闭合定界行（`---` / `...`）的行首偏移。
+fn closer_line_start(source: &str, body_offset: usize) -> usize {
+    let region = &source[..body_offset];
+    let mut pos = 0usize;
+    let mut last_start = 0usize;
+    for line in region.split_inclusive('\n') {
+        last_start = pos;
+        pos += line.len();
+    }
+    last_start
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1164,6 +1460,220 @@ mod tests {
         PropDef::export_all_to(&dir).unwrap();
         TypeDef::export_all_to(&dir).unwrap();
         TypesSnapshot::export_all_to(&dir).unwrap();
+    }
+
+    // ---------- S2 写回 ----------
+
+    fn mini_registry() -> Registry {
+        parse_registry(
+            "types:\n  source:\n    properties:\n      title: text\n      year: number\n      read: checkbox\n      published: date\n      status: { type: select, options: [待读, 在读, 已读] }\n      tags: multi_select\n      advisor: note_ref\n      authors: note_refs\n",
+        )
+    }
+
+    /// canonical 写回形态对拍（tests/corpus/m1b-properties.json 写方向）。
+    #[test]
+    fn canonical_write_matches_golden() {
+        let text = std::fs::read_to_string(corpus_path().join("m1b-properties.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let declared = case["declared"].as_str().unwrap_or("text");
+            let key = case.get("key").and_then(|k| k.as_str()).unwrap_or("title");
+            let options: Option<Vec<String>> = case["options"]
+                .as_array()
+                .map(|a| a.iter().map(|s| s.as_str().unwrap().to_string()).collect());
+            // 用与 golden declared 匹配的属性名分派
+            let (reg, key) = match declared {
+                "number" => (number_registry(), "year"),
+                "checkbox" => (mini_registry(), "read"),
+                "date" => (mini_registry(), "published"),
+                "select" => (select_registry(options.as_deref()), "status"),
+                "multi_select" => (mini_registry(), "tags"),
+                "note_ref" => (mini_registry(), "advisor"),
+                "note_refs" => (mini_registry(), "authors"),
+                _ if key == "type" => (mini_registry(), "type"),
+                _ => (text_registry(), "title"),
+            };
+            let value = PropertyValue::from_json(&case["value"]);
+            let write = case.get("write").and_then(|w| w.as_str());
+            let note_type = Some("source");
+            match write {
+                Some("delete-key") => continue,
+                Some("reject") => {
+                    assert!(
+                        canonical_for_write(&reg, note_type, key, &value).is_err(),
+                        "{name} 应拒绝"
+                    );
+                }
+                _ => {
+                    let want = case["canonical"].as_str().unwrap();
+                    let (got, _echo) = canonical_for_write(&reg, note_type, key, &value).unwrap();
+                    assert_eq!(got, want, "{name} canonical 不符");
+                }
+            }
+        }
+    }
+
+    fn text_registry() -> Registry {
+        parse_registry("types:\n  source:\n    properties:\n      title: text\n")
+    }
+    fn number_registry() -> Registry {
+        parse_registry("types:\n  source:\n    properties:\n      year: number\n")
+    }
+    fn select_registry(options: Option<&[String]>) -> Registry {
+        let opts = options
+            .map(|o| {
+                let inner: Vec<String> = o.iter().map(|s| format!("\"{s}\"")).collect();
+                format!("[{}]", inner.join(", "))
+            })
+            .unwrap_or_else(|| "[待读, 在读, 已读]".into());
+        parse_registry(&format!(
+            "types:\n  source:\n    properties:\n      status: {{ type: select, options: {opts} }}\n"
+        ))
+    }
+
+    #[test]
+    fn apply_property_replaces_span_only() {
+        let src = "---\ntype: source        # c\nrating: 5\n---\n正文\n";
+        let out = apply_property(src, "rating", Some("4")).unwrap();
+        assert_eq!(out, "---\ntype: source        # c\nrating: 4\n---\n正文\n");
+        // 值替换不动行尾注释
+        let out = apply_property(src, "type", Some("diary")).unwrap();
+        assert_eq!(out, "---\ntype: diary        # c\nrating: 5\n---\n正文\n");
+    }
+
+    #[test]
+    fn apply_property_insert_before_both_closers() {
+        let src = "---\nk: v\n---\n正文\n";
+        let out = apply_property(src, "note", Some("x")).unwrap();
+        assert_eq!(out, "---\nk: v\nnote: x\n---\n正文\n");
+        let src = "---\nk: v\n...\n正文\n";
+        let out = apply_property(src, "note", Some("x")).unwrap();
+        assert_eq!(out, "---\nk: v\nnote: x\n...\n正文\n");
+    }
+
+    #[test]
+    fn apply_property_deletes_line_including_comment() {
+        let src = "---\na: 1\nb: 2   # 删我\nc: 3\n---\n";
+        let out = apply_property(src, "b", None).unwrap();
+        assert_eq!(out, "---\na: 1\nc: 3\n---\n");
+        // 删除缺失键为 no-op
+        assert_eq!(apply_property(src, "zz", None).unwrap(), src);
+    }
+
+    #[test]
+    fn apply_property_deletes_block_value_lines() {
+        let src = "---\ntags:\n  - a\n  - b\nk: v\n---\n";
+        let out = apply_property(src, "tags", None).unwrap();
+        assert_eq!(out, "---\nk: v\n---\n");
+    }
+
+    #[test]
+    fn apply_property_block_value_replace_is_inline() {
+        let src = "---\ntags:\n  - a\n  - b\nk: v\n---\n";
+        let out = apply_property(src, "tags", Some("[a, b]")).unwrap();
+        assert_eq!(out, "---\ntags: [a, b]\nk: v\n---\n");
+    }
+
+    #[test]
+    fn apply_property_creates_frontmatter_block() {
+        let src = "正文。\n";
+        let out = apply_property(src, "type", Some("source")).unwrap();
+        assert_eq!(out, "---\ntype: source\n---\n正文。\n");
+    }
+
+    #[test]
+    fn apply_property_rejects_unsupported_and_broken() {
+        let src = "---\ntitle: &t x\n---\n";
+        assert_eq!(
+            apply_property(src, "title", Some("y")).unwrap_err().code(),
+            "INVALID_FRONTMATTER"
+        );
+        let src = "---\nk: [a\n---\n";
+        assert_eq!(
+            apply_property(src, "k", Some("y")).unwrap_err().code(),
+            "INVALID_FRONTMATTER"
+        );
+        let src = "---\nk: v\n"; // 未闭合
+        assert_eq!(
+            apply_property(src, "k", Some("y")).unwrap_err().code(),
+            "INVALID_FRONTMATTER"
+        );
+    }
+
+    #[test]
+    fn type_bootstrap_and_strict_params() {
+        let reg = mini_registry();
+        // type 引导：注册表类型名 OK
+        let (got, _) = canonical_for_write(
+            &reg,
+            Some("source"),
+            "type",
+            &PropertyValue::Text("source".into()),
+        )
+        .unwrap();
+        assert_eq!(got, "source");
+        // 非注册表类型名拒绝
+        assert_eq!(
+            canonical_for_write(&reg, None, "type", &PropertyValue::Text("diary".into()))
+                .unwrap_err()
+                .code(),
+            "INVALID_PROPERTY"
+        );
+        // 空注册表 type 拒绝
+        let empty = Registry::default();
+        assert_eq!(
+            canonical_for_write(&empty, None, "type", &PropertyValue::Text("source".into()))
+                .unwrap_err()
+                .code(),
+            "INVALID_PROPERTY"
+        );
+        // 未声明属性拒绝
+        assert_eq!(
+            canonical_for_write(
+                &reg,
+                Some("source"),
+                "mine",
+                &PropertyValue::Text("x".into())
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_PROPERTY"
+        );
+        // text 换行拒绝
+        assert_eq!(
+            canonical_for_write(
+                &reg,
+                Some("source"),
+                "title",
+                &PropertyValue::Text("a\nb".into())
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_PROPERTY"
+        );
+        // 键合法性
+        assert_eq!(
+            validate_property_key("a:b").unwrap_err().code(),
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            validate_property_key(" ").unwrap_err().code(),
+            "INVALID_PARAMS"
+        );
+        // 严格反序列化：对象/数组内非字符串拒绝
+        assert_eq!(
+            property_value_from_json(&serde_json::json!({"a": 1}))
+                .unwrap_err()
+                .code(),
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            property_value_from_json(&serde_json::json!([1, 2]))
+                .unwrap_err()
+                .code(),
+            "INVALID_PARAMS"
+        );
     }
 
     /// IPC JSON 字段名契约：`type`（不是 `type_`）、`dialect: number|null`、

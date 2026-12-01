@@ -112,6 +112,36 @@ export async function typesGet(): Promise<TypesSnapshot> {
   return invoke<TypesSnapshot>("types_get");
 }
 
+/**
+ * `property.set` 写回 + 活动缓冲重挂（spec §3.1 自写协议，M1b S2）。
+ *
+ * 写前 `ensureSaved` 冲刷脏缓冲；`expectedHash` 取写前读到的全文 hash；
+ * 写后 `readDoc` → `attachDoc` 重挂缓冲与保存协调器 hash，禁止旧缓冲在下次
+ * 自动保存时回滚属性（CM6 撤销栈随重挂重置，面板用单步撤销提示补偿）。
+ * `attachDoc` 传空回调可只写不挂（非活动文档无缓冲）。
+ */
+export async function setPropertyAndSync(args: {
+  doc: string;
+  key: string;
+  value: string | number | boolean | string[] | null;
+  ensureSaved: () => Promise<boolean>;
+  readDoc: (path: string) => Promise<DocContent>;
+  attachDoc: (path: string, text: string, hash: string) => void;
+}): Promise<{ hash: string; key: string; value: unknown } | null> {
+  const { doc, key, value, ensureSaved, readDoc, attachDoc } = args;
+  if (!(await ensureSaved())) return null;
+  const current = await readDoc(doc);
+  const result = await executeCommand("property.set", {
+    doc,
+    key,
+    value,
+    expectedHash: current.hash,
+  }, { hasDoc: true, isDirty: false }) as { hash: string; key: string; value: unknown };
+  const content = await readDoc(doc);
+  attachDoc(doc, content.text, content.hash);
+  return result;
+}
+
 /** 只读：索引状态（S3）。 */
 export async function indexStatus(): Promise<IndexStatus> {
   return invoke<IndexStatus>("index_status");

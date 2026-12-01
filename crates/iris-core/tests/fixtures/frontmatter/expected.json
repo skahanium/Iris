@@ -75,12 +75,12 @@
         },
         {
           "op": "set",
-          "key": "note",
-          "value": "新增",
+          "key": "advisor",
+          "value": "mentor.md",
           "expect": "insert-before-close"
         }
       ],
-      "note": "注释、顺序、未知键在写回后逐字节保留（除目标值）；类型按 fixtures/frontmatter/iris.yaml 的 source 注册表解析，my_plugin_note 未声明 → unknown"
+      "note": "注释、顺序、未知键在写回后逐字节保留（除目标值）；类型按 fixtures/frontmatter/iris.yaml 的 source 注册表解析，my_plugin_note 未声明 → unknown；值写入仅限 type/已声明属性，删除（null）任意现有键"
     },
     {
       "file": "anchors.md",
@@ -383,7 +383,7 @@
       "file": "null-empty.md",
       "line_ending": "lf",
       "delimit": {
-        "body_offset": 71,
+        "body_offset": 80,
         "frontmatter_error": false
       },
       "properties_error": false,
@@ -424,13 +424,20 @@
             "待读"
           ],
           "unsupported": false
+        },
+        {
+          "key": "advisor",
+          "value_text": "",
+          "type": "note_ref",
+          "value": null,
+          "unsupported": false
         }
       ],
       "write_cases": [
         {
           "op": "set",
-          "key": "note",
-          "value": "x",
+          "key": "advisor",
+          "value": "mentor.md",
           "expect": "value-span-only"
         },
         {

@@ -1455,7 +1455,8 @@ export default function App() {
     const context = buildCommandContext(path, docSession.ref.current?.coordinator?.isDirty() ?? false);
     try {
       const items = await listCommands(context);
-      setCommands(items);
+      // `property.set` 需属性面板供参（M1b S3 接线前过滤，避免无参执行）。
+      setCommands(items.filter((c) => c.id !== "property.set"));
       if (testRef.current?.hook) {
         void testMarker("palette_opened", {
           selected: path,

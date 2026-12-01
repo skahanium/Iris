@@ -1,6 +1,6 @@
 # M1b S2 · property.set 写回
 
-> 所属：M1b · 依赖：S1 · 规模：M（3–4 天） · 状态：未开工
+> 所属：M1b · 依赖：S1 · 规模：M（3–4 天） · 状态：**S2 交付完成，待评审确认**
 > 总纲：[plan.md](plan.md) · 契约：[spec §2.5](../spec.md) · 命令：[commands.md](../commands.md)
 
 ## 1. 目标

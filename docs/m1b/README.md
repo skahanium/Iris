@@ -1,6 +1,6 @@
 # M1b 入口：属性、搜索与改链（v0.3.0）
 
-> 状态：**S1 交付完成，待评审确认**（S0 契约冻结已入库；S1 属性读取/类型注册表/schema v4/只读 IPC 已落地）。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
+> 状态：**S2 交付完成，待评审确认**（S0 契约、S1 属性读取/注册表/schema v4、S2 `property.set` 单键写回已落地）。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
 > 前置：M1a v0.2.6 收口（[M1a acceptance](../m1a/acceptance.md)）；分支已从 `main` 新建 `v0.3.0`，版本 0.3.0。
 > 契约：[spec.md](../spec.md) · [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M1b](../roadmap.md)
 

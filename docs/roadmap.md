@@ -33,7 +33,7 @@
 - **内核**：frontmatter 与类型注册表、属性读写与校验（`property.set` 归此）、FTS5 全文检索、rename/move + 全库改链。
 - **外壳**：属性面板、⌘⇧F 搜索面板、重命名/移动命令；附件清单继续只读展示，不参与正文索引。
 - **DoD**：文献库开始可用（≥100 条真实文献带属性；若只有 curated 语料则标 PARTIAL，不冒充真实 dogfood）；同一文件重命名 20 次无断链；`property.set` 与命令目录一致。
-- **状态**：S1 交付完成，待评审确认；分步计划见 [docs/m1b/plan.md](m1b/plan.md)，入口见 [docs/m1b/README.md](m1b/README.md)。分支 `v0.3.0` 已建，版本 0.3.0。
+- **状态**：S2 交付完成，待评审确认；分步计划见 [docs/m1b/plan.md](m1b/plan.md)，入口见 [docs/m1b/README.md](m1b/README.md)。分支 `v0.3.0` 已建，版本 0.3.0。
 - **演示**：文献属性批量整理；改文件名后链接全部存活。
 
 ### M2 · 视图（规模 M · v0.4.0）——先薄表格，后看板

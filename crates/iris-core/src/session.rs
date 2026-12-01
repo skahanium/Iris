@@ -3,7 +3,7 @@
 //! 内核保持无 UI 依赖；会话只持有 `VaultSession` + 派生索引 + 监听器，
 //! 事件经 `EventSink` 汇出（外壳桥接到 Tauri 事件）。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -17,6 +17,13 @@ use crate::resolver::AssetRef;
 use crate::vault::{DocMeta, VaultInfo, VaultSession};
 use crate::watcher::WatcherHandle;
 use crate::write::WriteResult;
+
+/// `property.set` 写回结果（commands 冻结返回 `{hash, key, value}` 的内核形态）。
+#[derive(Debug, Clone, Serialize)]
+pub struct PropertySetResult {
+    pub hash: String,
+    pub value: crate::properties::PropertyValue,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FreezeResult {
@@ -608,6 +615,83 @@ impl Session {
             return Err(CoreError::InvalidRegistry);
         }
         Ok(registry.snapshot())
+    }
+
+    /// `property.set` 单键安全写回（M1b S2，commands 冻结）。
+    ///
+    /// 只改目标键值区/独占行；`value` 为 null 删除该键；缺失键插入（无 frontmatter
+    /// 时文首建块）。冲突 `WRITE_CONFLICT`；非法值/未声明属性 `INVALID_PROPERTY`；
+    /// 坏 frontmatter/unsupported 目标键 `INVALID_FRONTMATTER`。
+    /// 写经 `write_doc`（mode/mtime/原子写），写后自写登记并立即索引。
+    pub fn set_property(
+        &self,
+        rel_path: &str,
+        key: &str,
+        value: &crate::properties::PropertyValue,
+        expected_hash: &str,
+    ) -> Result<PropertySetResult, CoreError> {
+        crate::properties::validate_property_key(key)?;
+        let root = self.vault()?.root_string();
+        let doc = self.vault()?.read_doc(rel_path)?;
+        if doc.hash != expected_hash {
+            return Err(CoreError::WriteConflict {
+                current: Some(doc.hash),
+            });
+        }
+        let parsed = crate::parser::parse_doc(&doc.text);
+        if parsed.frontmatter_error.is_some() {
+            return Err(CoreError::InvalidFrontmatter);
+        }
+        let fm = crate::properties::parse(&doc.text, parsed.body_offset);
+        if fm.error.is_some() {
+            return Err(CoreError::InvalidFrontmatter);
+        }
+        if fm.entries.iter().any(|e| e.key == key && e.unsupported) {
+            return Err(CoreError::InvalidFrontmatter);
+        }
+        let note_type = fm
+            .entries
+            .iter()
+            .find(|e| e.key == "type")
+            .and_then(|e| match &e.value {
+                crate::properties::PropertyValue::Text(s) => Some(s.clone()),
+                _ => None,
+            });
+        let registry = crate::properties::load_registry(Path::new(&root));
+        let (canonical, echo) = match value {
+            crate::properties::PropertyValue::Null => {
+                (None, crate::properties::PropertyValue::Null)
+            }
+            v => {
+                let (text, normalized) = crate::properties::canonical_for_write(
+                    &registry,
+                    note_type.as_deref(),
+                    key,
+                    v,
+                )?;
+                (Some(text), normalized)
+            }
+        };
+        let new_text = crate::properties::apply_property(&doc.text, key, canonical.as_deref())?;
+        if new_text == doc.text {
+            // 幂等：目标已是该值（或删除缺失键）→ 不重写磁盘
+            return Ok(PropertySetResult {
+                hash: doc.hash,
+                value: echo,
+            });
+        }
+        let result = crate::write::write_doc(
+            &root,
+            rel_path,
+            &new_text,
+            Some(expected_hash),
+            &crate::model::Actor::Editor,
+        )?;
+        self.after_write(rel_path, &result.hash);
+        Ok(PropertySetResult {
+            hash: result.hash,
+            value: echo,
+        })
     }
 
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {
