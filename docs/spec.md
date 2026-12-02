@@ -178,9 +178,9 @@ columns: [title, authors, year, rating, status]
   - `title` = 文件名（不含扩展名）；`path` = vault 相对路径；`created / modified` = 文件系统时间，不读 frontmatter；view 的 `name` 是普通属性，与 `title` 无关。
   - 多字段排序：`sort: year desc, title asc`，按顺序比较。
   - 语义：缺失字段取值为空；比较区分大小写（字符串按 UTF-8 字节序 = 码点序）；类型不符的条目在视图内标错而非丢弃。
-  - 默认排序：无 `sort` 子句时按 `path` 升序。
+  - 默认排序：无 `sort` 子句时按 `path` 升序；看板组内按同一排序规则。
   - 查询块：正文恰好一个 `iris` 块；缺失或多个 → 结构化查询错误（视图顶部就地显示，不丢笔记）。
-- 视图行 = 带属性的笔记（`type != view`），允许正文为空。
+- 视图行 = 带 frontmatter 的非 `view` 笔记（字段缺失取空值），允许正文为空；无 frontmatter 的纯正文笔记不入行集。
 - 视图本地状态：列宽/排序/折叠为本地状态，落 `.iris/view_state.json`（可丢弃、删 `.iris/` 回默认），不写 vault、不写视图笔记（ADR-0014）。
 
 ### 2.7 扩展方言（dialect 1）

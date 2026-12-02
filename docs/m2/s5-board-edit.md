@@ -42,7 +42,7 @@
 
 ### 4.3 看板
 
-- `layout: board` + `group`（select/multi_select 字段）；列 = 选项值（含「未分组」列语义 S0 定）；卡片 = 行摘要（S0 基线）。
+- `layout: board` + `group`（select/multi_select 字段）；列序 = `group` options 声明序，未分组值进尾部「未分组」列（commands 冻结）；组内行序 = 同一排序规则（默认 `path` 升序）；卡片 = 行摘要（屏 8 基线）。
 - 拖拽换列 = 写回 `group` 属性（`property.set`）+ 单步撤销；键盘等价操作（移动到列）。
 - 窄屏横向滚动/列折叠按基线。
 

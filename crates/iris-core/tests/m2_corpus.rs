@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use iris_core::parser::parse_doc;
 use iris_core::properties::{load_registry, parse_doc_frontmatter};
 
 fn fixtures_dir() -> PathBuf {
@@ -234,7 +235,7 @@ fn query_golden_referential_integrity() {
 fn query_golden_self_consistency() {
     let dir = fixtures_dir();
     let golden = read_json(&corpus_dir().join("m2-queries.json"));
-    // 行集 = 非视图笔记
+    // 行集 = 带 frontmatter 的非 view 笔记（spec §2.6；纯正文笔记不入行集）
     let mut notes: Vec<(String, BTreeMap<String, serde_json::Value>)> = Vec::new();
     for entry in fs::read_dir(&dir).unwrap() {
         let entry = entry.unwrap();
@@ -243,6 +244,9 @@ fn query_golden_self_consistency() {
             continue;
         }
         let text = fs::read_to_string(entry.path()).unwrap();
+        if parse_doc(&text).body_offset == 0 {
+            continue;
+        }
         let fm = parse_doc_frontmatter(&text);
         if fm.entries.iter().any(|e| {
             e.key == "type"

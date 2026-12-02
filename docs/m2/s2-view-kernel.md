@@ -39,8 +39,8 @@
 
 ### 4.2 查询内核
 
-- 行集：`type != view` 的笔记（视图行 = 带属性的笔记，允许正文为空）。
-- 字段取值：frontmatter 键（S1 归一化值）；`title`（文件名去扩展名）、`path`（vault 相对路径）、`created/modified`（文件系统时间，不读 frontmatter）。
+- 行集：带 frontmatter 的非 `view` 笔记（spec §2.6；纯正文笔记不入行集，允许正文为空）。
+- 字段取值：frontmatter 键（S1 归一化值）；`title`（文件名去扩展名）、`path`（vault 相对路径）、`created/modified`（文件系统时间，不读 frontmatter）、`backlinks`（来源路径列表，links 索引）、`backlinks_count`（数量）——ADR-0012。
 - 过滤/排序语义（spec §2.6）：缺失字段取空值；比较区分大小写；类型不符的条目标错保留；多字段排序按顺序比较。
 - 输出形状固定（S0 冻结）：`{name, layout, columns, rows, errors, truncated?}`；行内字段值 + 行路径（供跳转）。
 

@@ -167,7 +167,7 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 
 ### `view.create`（公共 · M2 S5）
 
-- 参数：`folder: string`（vault 内目录）、`name: string`（视图名，写 `name` 属性）。
+- 参数：`folder: string`（视图笔记落盘目录；同值写入 frontmatter `folder` 作为行创建落点，可手改）、`name: string`（视图名，写 `name` 属性）。
 - 返回：`{rel_path: string, hash: string}`（新建 `type: view` 笔记：最小 frontmatter `type/name/layout: table/folder` + 空 `iris` 查询块）。
 - 错误：`INVALID_PARAMS`、`INVALID_NAME`、`INVALID_PATH`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。
 
@@ -187,7 +187,8 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 
 - 参数：`viewPath: string`。
 - 返回：`{name: string, layout: "table"|"board", group: string|null, columns: string[], rows: [{path: string, fields: Record<string, value>, error?: string}], errors: string[], truncated: boolean}`。
-  - `fields` 值形态 = 属性值形态（`string|number|boolean|string[]|null`；`backlinks` 为 `string[]`、`backlinks_count` 为 number）。
+  - `fields` 值形态 = 属性值形态（`string|number|boolean|string[]|null`；`backlinks` 为 `string[]`、`backlinks_count` 为 number）；键集至少含 `columns` ∪ where/sort 涉及字段，缺失字段以 `null` 出现（列渲染可取值）。
+  - 看板（`layout: board`）行序 = 组内按同一排序规则（无 `sort` 时 `path` 升序）；组序 = `group` 字段 options 声明序，未分组值进尾部「未分组」列。
   - `errors`：查询语法错误/缺查询块/多查询块等结构化说明（供视图顶部就地显示，不抛崩）；行级类型不符进 `rows[i].error`，行保留。
   - `truncated`：结果被 `limit` 截断时为 true。
   - 无 `sort` 子句按 `path` 升序；字符串比较 UTF-8 字节序。
