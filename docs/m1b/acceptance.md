@@ -1,6 +1,6 @@
 # M1b macOS 验收档案（v0.3.0）
 
-> 日期：2026-12-01 · 结论：**M1b（macOS）技术验收通过**；DoD 的“100 条真实文献”为 **PARTIAL / curated**（120 条人工语料）；release 端到端冷启动为 **PARTIAL**；真实个人 dogfood 顺延 M4；Windows 未实测。
+> 日期：2026-12-01 · 结论：**M1b（macOS）技术验收通过**；DoD 的“100 条真实文献”为 **PARTIAL / curated**（120 条人工语料）；release 端到端冷启动为 **PARTIAL**；真实个人 dogfood 顺延 M4；Windows 未实测。验收后自检修复走 **v0.3.1** 补丁分支（见 §5.7–9），不动 v0.3.0 tag。
 > 机器：Apple Silicon（M 系，16GB）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟
 > 基线：`v0.3.0` 版本分支（S0–S6）· 契约：[spec](../spec.md)（v0.24）· [commands](../commands.md) · [platforms](../platforms.md)
 
@@ -84,3 +84,6 @@ accept-m1b-rename.sh（20 次 rename + move + DOC_EXISTS）、accept-m1b-dod.sh
 4. **短查询路径**：1–2 标量统一 LIKE 转义扫描，保持 `short_query` 口径。
 5. **rename 引用式链接**：明确不做，写入 S5 边界，不伪装全量改链。
 6. **GUI strict 冷启动波动**：本机并发负载下 921–1319ms；保留观测与基准机复跑要求，不把单次 debug 数字冒充 release。
+7. **S0 金样向量空转**：`fixtures/rename` 的 12 条 rename_cases 与 `fixtures/search` 的 13 条查询向量此前只做引用完整性、未被任何测试执行。已在 `m1b_corpus.rs` 增加金样执行对拍（真实 rename/move/search，逐条断言改写字节、错误码与命中）；并修正 `rename-nfc-collision` 向量——`newName` 是同目录语义，原向量把 notes/ 下的文件改名到根目录名不会冲突。
+8. **snippet 定位 panic 隐患**：`text_snippet` 曾按 `to_lowercase()` 字节坐标切原文（case 映射可改变字节数，极端查询下越界 panic）。改为字符级 ASCII 折叠定位（与 SQLite `lower()`/`LIKE` 同口径），窗口内**全部**命中都产出 ranges；大小写口径写入 spec §4.1/commands（ASCII 不敏感，Unicode 等价形不折叠），`limit` 上限 50 一并写死。
+9. **语法标记产生假命中**：代码块 fence（` ```rust `）等 Markdown 语法标记曾能命中检索（违反 spec §4.1 意图），金样负例 `fence-not-indexed` 抓出。抽出 `resolver::indexable_text`（剥离 fence/`$$`/ATX/列表/引用前缀与 Setext 下划线，保留 `^id` 徽记）作为命中判定/snippet/评分的同源文本；物理索引保持与 `blocks.text` 原文同源（FTS5 external-content 删除一致性，且不增体积——曾试过 `search_text` 双列，20k 体积约 +1× 文本、冲破 ×3 门禁，弃用）。契约口径精确化为「语法标记不产生命中」。

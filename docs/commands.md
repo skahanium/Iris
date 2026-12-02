@@ -93,7 +93,7 @@
 | `export.progress` | phase, pct | 导出进度（M3） |
 | `export.done` | path, format | 导出完成（M3） |
 
-## M1b S0 契约冻结（spec v0.23；S3 增补 property_order 至 v0.24）
+## M1b S0 契约冻结（spec v0.23；S3 增补 property_order 至 v0.24；S4 查询法与 S5 删除语义措辞演进；S7 口径补白至 v0.25）
 
 > 状态：参数、返回、错误码已冻结（S0 评审）；实现归 M1b S1–S5，不在本步写功能代码。
 > UI 调用只读 IPC，插件调用公共命令，二者共享同一实现，禁止两套语义。
@@ -126,8 +126,8 @@
 
 ### `search.fullText`（公共） / `search_full_text`（只读 IPC · M1b S4）
 
-- 参数：`query: string`、`limit?: number`（默认 50）。空查询返回空列表。
-- 查询：去首尾空白；≥3 个 Unicode 标量用 FTS5 trigram 索引的 `LIKE` 下推（`%query%`；`%`/`_` 不转义）作为候选，再由 SQL `instr` 精确复核字面（空格/标点按字面），标题在 `documents` 单独匹配并置顶（`address=null`）；正文在有限候选窗口内按命中密度排序。1–2 个标量走 `LIKE` 扫描（转义 `%`/`_`）并标 `short_query`。不得注入 FTS 语法。
+- 参数：`query: string`、`limit?: number`（默认 50，上限 50——超出静默截断）。空查询返回空列表。
+- 查询：去首尾空白；≥3 个 Unicode 标量用 FTS5 trigram 索引的 `LIKE` 下推（`%query%`；`%`/`_` 不转义）作为候选，再由 SQL `instr` 精确复核字面（空格/标点按字面），标题在 `documents` 单独匹配并置顶（`address=null`）；正文在有限候选窗口内按命中密度排序。候选可含原文语法标记，命中判定与 snippet 以剥离标记后的纯文本为准（语法标记不产生命中）。1–2 个标量走 `LIKE` 扫描（转义 `%`/`_`）并标 `short_query`。匹配按 **ASCII 大小写不敏感**（与 SQLite `lower()`/`LIKE` 同口径），Unicode 等价形不折叠。不得注入 FTS 语法。
 - 返回：结果项数组，形状固定为 `{path: string, title: string, address: string|null, snippet: string, ranges: [{start: number, end: number}], score: number, short_query: boolean}`。
   - `address` 为块地址（标题命中为 `null`）；`snippet` 为纯文本，不返回 HTML；`ranges` 为相对 `snippet` 的 UTF-16 半开区间 `[start, end)`。
   - 同一文档多块命中按块返回，同块去重；结果数受 `limit` 约束。

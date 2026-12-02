@@ -3,9 +3,10 @@
 //! 覆盖三类语料与一份共享归一化契约：
 //! - `fixtures/frontmatter/`：定界（body_offset / frontmatter_error）以现有解析器断言；
 //!   键序、value_text、值、类型、unsupported 为 S1 断言契约，此处做形状与自洽检查。
-//! - `fixtures/rename/`：链接清单经 Indexer 与 golden 对比；rename_cases 为 S5 向量，
-//!   此处做引用完整性（before 出现在源文件、路径存在）。
-//! - `fixtures/search/`：查询向量、短查询口径与命中文件/匹配文本的引用完整性。
+//! - `fixtures/rename/`：链接清单经 Indexer 与 golden 对比；rename_cases 由本文件
+//!   **真实执行**（Session 的 doc.rename/doc.move，断言逐条改写字节与错误码）。
+//! - `fixtures/search/`：查询向量由本文件**真实执行**（search 返回命中/短查询标志），
+//!   并保持引用完整性检查。
 //! - `tests/corpus/m1b-properties.json`：八类值归一化与 canonical 写回形态（S1/S2 共享）。
 //!
 //! S0 不写功能实现：字节 span、FTS 结果行、改链执行的断言分别归 S1/S4/S5，
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use iris_core::index::Indexer;
 use iris_core::parser::parse_doc;
+use iris_core::session::Session;
 use serde_json::{Value, json};
 
 fn fixtures_dir() -> PathBuf {
@@ -227,7 +229,7 @@ fn rename_corpus_links_match_golden() {
     // 索引不得修改语料文件
     assert_eq!(snapshot(&root), before, "索引/重建不得修改 fixture 文件");
 
-    // rename_cases 引用完整性（S5 执行这些向量）
+    // rename_cases 引用完整性（执行对拍见 rename_cases_execute_golden_vectors）
     for case in expected["rename_cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let old = case["oldPath"].as_str().unwrap();
@@ -377,6 +379,204 @@ fn ensure_nfd_fixture_name(root: &Path) {
         NFD.as_bytes(),
         "café 语料文件名应为 NFD 形态（e + U+0301）"
     );
+}
+
+/// rename_cases 金样执行：每条向量在干净 vault 上跑真实 rename/move，
+/// 断言错误码与逐条改写字节（before → after），unchanged 原样保留。
+#[test]
+fn rename_cases_execute_golden_vectors() {
+    let fixtures = fixtures_dir().join("rename");
+    let expected = read_json(&fixtures.join("expected.json"));
+    let cases = expected["rename_cases"].as_array().unwrap().clone();
+    assert!(!cases.is_empty());
+
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let old_path = case["oldPath"].as_str().unwrap();
+        let expect = case["expect"].as_str().unwrap();
+        let root = temp_dir(&format!("rg-{name}"));
+        copy_dir(&fixtures, &root);
+        ensure_nfd_fixture_name(&root);
+
+        // 金样执行前的字节快照（拒绝类用例要求零改动）
+        let before_snapshot = snapshot(&root);
+
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+
+        // 连续改名（DoD）单独驱动：golden 不给 newName
+        if case.get("count").is_some() {
+            let count = case["count"].as_u64().unwrap();
+            assert_eq!(count, 20, "{name}：golden 只支持 20 次连改");
+            let mut current = old_path.to_string();
+            for i in 0..count {
+                let next = format!("beta-{}.md", i + 1);
+                session
+                    .rename_doc(current.as_str(), &next)
+                    .unwrap_or_else(|e| panic!("{name} 第 {i} 次改名失败：{e}"));
+                current = next;
+            }
+            let links = session.links_for_source("alpha.md").unwrap();
+            assert!(!links.is_empty(), "{name}：alpha 应仍有链接");
+            for l in &links {
+                assert_eq!(
+                    serde_json::to_value(l).unwrap()["status"],
+                    "ok",
+                    "{name}：20 次改名后仍有断链"
+                );
+            }
+            let _ = fs::remove_dir_all(&root);
+            continue;
+        }
+
+        let exec_result = match case["op"].as_str().unwrap() {
+            "rename" => session.rename_doc(old_path, case["newName"].as_str().unwrap()),
+            "move" => session.move_doc(
+                old_path,
+                case.get("newFolder").and_then(|v| v.as_str()).unwrap_or(""),
+            ),
+            other => panic!("{name}：未知 op {other}"),
+        };
+
+        if expect != "ok" {
+            let err = exec_result
+                .map(|_| ())
+                .expect_err(&format!("{name}：应拒绝（{expect}）"));
+            assert_eq!(err.code(), expect, "{name} 错误码不符");
+            assert_eq!(snapshot(&root), before_snapshot, "{name}：拒绝时不得改字节");
+            let _ = fs::remove_dir_all(&root);
+            continue;
+        }
+
+        let result = exec_result.unwrap_or_else(|e| panic!("{name}：应成功：{e}"));
+        assert!(
+            !result.partial,
+            "{name}：fixture 内改链应全部成功（partial=false）"
+        );
+        assert!(
+            result.failed.is_empty(),
+            "{name}：{failed:?}",
+            failed = result.failed
+        );
+        if !case["rewrites"].as_array().unwrap().is_empty() {
+            assert!(!result.rewritten.is_empty(), "{name}：应有改写记录");
+        }
+
+        // 逐条改写字节：源文档路径在 move/自改名后跟随 new path
+        for rewrite in case["rewrites"].as_array().unwrap() {
+            let src_doc = rewrite["source_doc"].as_str().unwrap();
+            let disk_path = if src_doc == old_path {
+                result.path.clone()
+            } else {
+                src_doc.to_string()
+            };
+            let content = fs::read_to_string(root.join(&disk_path))
+                .unwrap_or_else(|e| panic!("{name}：读不到改写后的 {disk_path}：{e}"));
+            let before_raw = rewrite["before"].as_str().unwrap();
+            let after_raw = rewrite["after"].as_str().unwrap();
+            assert!(
+                content.contains(after_raw),
+                "{name}：{disk_path} 应含改写后文本 {after_raw}\n{content}"
+            );
+            assert!(
+                !content.contains(before_raw),
+                "{name}：{disk_path} 不应残留 {before_raw}\n{content}"
+            );
+        }
+        for keep in case["unchanged"].as_array().unwrap() {
+            let src_doc = keep["source_doc"].as_str().unwrap();
+            let disk_path = if src_doc == old_path {
+                result.path.clone()
+            } else {
+                src_doc.to_string()
+            };
+            let content = fs::read_to_string(root.join(&disk_path)).unwrap();
+            assert!(
+                content.contains(keep["raw"].as_str().unwrap()),
+                "{name}：{disk_path} 应保留 {raw}\n{content}",
+                raw = keep["raw"].as_str().unwrap()
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+/// search 查询向量金样执行：每条向量跑真实 search，断言命中可检索、
+/// 短查询标志一致、零命中负例成立。
+#[test]
+fn search_cases_execute_golden_vectors() {
+    let fixtures = fixtures_dir().join("search");
+    let expected = read_json(&fixtures.join("expected.json"));
+    let cases = expected["cases"].as_array().unwrap().clone();
+    assert!(!cases.is_empty());
+
+    // 同一 vault 语料跑全部向量
+    let root = temp_dir("sg");
+    for entry in fs::read_dir(&fixtures).unwrap() {
+        let entry = entry.unwrap();
+        if entry.path().extension().is_some_and(|x| x == "md") {
+            fs::copy(entry.path(), root.join(entry.file_name())).unwrap();
+        }
+    }
+    let mut index = Indexer::open(&root).unwrap();
+    index.rebuild(&root, &mut |_, _| {}).unwrap();
+
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let query = case["query"].as_str().unwrap();
+        let hit_kind = case["hit_kind"].as_str().unwrap_or("block");
+        let want_short = case["short_query"].as_bool().unwrap();
+        let hits = case["hits"].as_array().unwrap().clone();
+        let results = index.search(query, 50).unwrap();
+
+        if hits.is_empty() {
+            assert!(
+                results.is_empty(),
+                "{name}：{query} 应零命中，got {results:?}"
+            );
+            continue;
+        }
+        assert!(!results.is_empty(), "{name}：{query} 应有命中");
+        for r in &results {
+            assert_eq!(r.short_query, want_short, "{name}：short_query 标志不符");
+        }
+
+        for hit in &hits {
+            let path = hit["path"].as_str().unwrap();
+            let matches: Vec<&str> = hit["matches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m.as_str().unwrap())
+                .collect();
+            let for_path: Vec<_> = results.iter().filter(|r| r.path == path).collect();
+            assert!(!for_path.is_empty(), "{name}：{path} 未出现在结果中");
+
+            if hit_kind == "title" {
+                // 标题命中：address 为 null，标题/片段含匹配文本
+                for m in &matches {
+                    let found = for_path.iter().any(|r| {
+                        r.address.is_none() && (r.title.contains(m) || r.snippet.contains(m))
+                    });
+                    assert!(found, "{name}：标题命中 {m} 未覆盖（{for_path:?}）");
+                }
+            } else {
+                // 块命中：每个匹配文本都能在该文档的片段中检索到
+                for m in &matches {
+                    let found = for_path.iter().any(|r| r.snippet.contains(m));
+                    assert!(found, "{name}：块命中 {m} 不在片段中（{for_path:?}）");
+                }
+                // 逐次出现按块返回（golden 的 matches 记出现次数）
+                let block_hits = for_path.iter().filter(|r| r.address.is_some()).count();
+                assert!(
+                    block_hits >= matches.len(),
+                    "{name}：{path} 应 ≥{} 个块命中，got {block_hits}",
+                    matches.len()
+                );
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&root);
 }
 
 fn copy_dir(src: &Path, dst: &Path) {

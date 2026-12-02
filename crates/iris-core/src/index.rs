@@ -13,7 +13,7 @@ use ts_rs::TS;
 use crate::error::CoreError;
 use crate::parser::{BlockKind, is_valid_block_id, parse_doc};
 use crate::path::{mtime_ms, normalize_nfc, reject_symlink};
-use crate::resolver::{LinkKind, LinkStatus, block_snapshot, resolve_target};
+use crate::resolver::{LinkKind, LinkStatus, block_snapshot, indexable_text, resolve_target};
 use crate::search::{
     SearchHit, is_short_query, like_literal_pattern, like_pattern, relevance_score, text_snippet,
 };
@@ -777,6 +777,8 @@ impl Indexer {
             .map_err(|e| CoreError::Internal(e.to_string()))?;
             let block_row_id = tx.last_insert_rowid();
             block_ids.push(block_row_id);
+            // FTS external-content 必须与 content 列（原文）同源，否则删除/
+            // 重建不一致；语法标记的假命中在查询层用 indexable_text 拦截。
             if !b.text.trim().is_empty() {
                 tx.execute(
                     "INSERT INTO search_fts (rowid, text) VALUES (?1, ?2)",
@@ -1144,7 +1146,7 @@ impl Indexer {
         }
         let limit = limit.clamp(1, 50);
         let short = is_short_query(query);
-        let needle = query.to_lowercase();
+        let needle = query.to_ascii_lowercase();
         let mut hits: Vec<SearchHit> = Vec::new();
         let mut seen: HashSet<(String, Option<String>)> = HashSet::new();
 
@@ -1173,6 +1175,12 @@ impl Indexer {
             for row in rows {
                 let (path, title, text, heading, ordinal) =
                     row.map_err(|e| CoreError::Internal(e.to_string()))?;
+                // SQL 扫的是原文（可能含 fence 等标记）；命中判定/片段/评分
+                // 一律用剥离后的纯文本，语法标记不产生命中（spec §4.1）。
+                let text = indexable_text(&text);
+                if !text.to_ascii_lowercase().contains(&needle) {
+                    continue;
+                }
                 let address = format_address(heading, ordinal);
                 if !seen.insert((path.clone(), Some(address.clone()))) {
                     continue;
@@ -1225,8 +1233,10 @@ impl Indexer {
                 if !seen.insert((path.clone(), Some(address.clone()))) {
                     continue;
                 }
-                // LIKE 已按精确子串过滤；保留 Rust 复核，防 LIKE 大小写口径漂移。
-                if !text.to_lowercase().contains(&needle) {
+                // 候选来自 trigram 索引（原文，可含标记）；命中判定/片段
+                // 用剥离文本拦截语法假命中（ASCII 折叠，与 SQL 同口径）。
+                let text = indexable_text(&text);
+                if !text.to_ascii_lowercase().contains(&needle) {
                     continue;
                 }
                 let (snippet, ranges) = text_snippet(&text, query);

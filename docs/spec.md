@@ -331,7 +331,7 @@ columns: [title, authors, year, rating, status]
   - **冷启动（2k 笔记 <1s 到可输入）**：从应用进程入口到编辑器已挂载、获得焦点且首个输入事务被接受；不是“窗口出现”。
   - **单文档修改 <100ms 落盘**：从保存协调器发出保存请求到 `doc.save` 返回（含写入与本次索引），不是单纯的 `write_doc` 耗时。
   - **`.iris/` 索引体积**：文本与索引均按文件逻辑字节求和；不得把 `du` 的分配块体积当作文本体积。含 FTS 表与属性表。
-  - **搜索（M1b FTS）**：全文索引按块一行（块文本）；文档标题走 `documents.title` 单独匹配、不重复入 FTS；frontmatter 与 Markdown 语法标记不入索引，代码内容入索引。短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并在结果标 `short_query`，不冒充 FTS 达标。
+  - **搜索（M1b FTS）**：全文索引按块一行（块文本，与原文同源）；文档标题走 `documents.title` 单独匹配、不重复入 FTS。frontmatter 不入索引；Markdown 语法标记（fence/`$$`/ATX/列表/引用前缀等）**不产生检索命中**——候选可含原文标记，命中判定与 snippet 一律以剥离标记后的纯文本为准，代码内容可检索。短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并在结果标 `short_query`，不冒充 FTS 达标。匹配按 ASCII 大小写不敏感（与 SQLite `lower()`/`LIKE` 同口径），Unicode 等价形不折叠；结果数上限 50。
 - 回归规则：**硬门槛项**回归 >10% 阻断发布并使夜间检查红；**目标线项**只记录趋势，不阻断。
 - **执行门禁**：`scripts/perf-gui.sh --strict` 对冷启动、常驻内存与输入 P95 做断言（debug 测试钩子；release 结论仍以 `perf-release-blackbox.sh` 为准）。规模项由夜间 `scale_20k_docs_500mb_budget` 生成约 500MB 文本并断言 `.iris/` < 文本 ×3。默认运行只记录观察值，不冒充达标。
 
@@ -370,3 +370,4 @@ columns: [title, authors, year, rating, status]
 | 2026-11-30 | v0.22 | v0.2.6 自检补丁：原子写只复制 ACL/xattr，不复制旧 mtime；保存后 mtime 必须推进，避免同长度保存被索引对账误判；补 NFC 无索引回退测试 |
 | 2026-11-30 | v0.23 | M1b S0 契约：改链语义（部分失败/幂等/大小写-only/crash 残留）与 `doc.rename`/`doc.move` 成功+`partial` 返回；frontmatter 严格子集、label/注册表形态、`null` 删键与空值/换行语义、`type` 引导写、`---`/`...` 写回边界；活动缓冲自写协议（`ensureSaved → readDoc/attachDoc`）；`tag:` 移 M2；FTS 块行与标题口径、≥3 标量 2k/20k <50ms、短查询 2k <100ms/20k 记录；单文档属性读取目标线 |
 | 2026-12-01 | v0.24 | M1b S3 自检：`types_get` 增加 `property_order`（`iris.yaml` 声明顺序，缺失回退查找表顺序）；属性面板按声明顺序展示，`type` 为可更换的类型选择器；只读行不得删除 |
+| 2026-12-01 | v0.25 | M1b 收口自检（v0.3.1）：搜索匹配口径写死为 ASCII 大小写不敏感（与 SQLite `lower()`/`LIKE` 一致），`limit` 上限 50；snippet 以字符序列定位并标记窗口内全部命中；语法标记的口径精确化为「不产生检索命中」（候选可含原文，命中判定/片段用剥离文本），消除 case 映射改变字节数时的错位/越界 |
