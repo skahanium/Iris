@@ -9,7 +9,7 @@
 //! S0 不写功能实现：查询执行对拍归 S2（最小集）/S4（全量）；此处保证
 //! 语料自身可执行、无悬空引用。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -224,6 +224,317 @@ fn query_golden_referential_integrity() {
             }
         }
     }
+}
+
+/// 金样自洽：期望行满足 where 谓词、非期望行至少一条不满足、行序符合 sort。
+///
+/// 这不是 S2/S4 的实现（那要做完整 DSL），而是防「人手算错期望行」的
+/// 金样体检——用既有 properties 解析器读语料值，按金样自身的查询语句核对。
+#[test]
+fn query_golden_self_consistency() {
+    let dir = fixtures_dir();
+    let golden = read_json(&corpus_dir().join("m2-queries.json"));
+    // 行集 = 非视图笔记
+    let mut notes: Vec<(String, BTreeMap<String, serde_json::Value>)> = Vec::new();
+    for entry in fs::read_dir(&dir).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".md") {
+            continue;
+        }
+        let text = fs::read_to_string(entry.path()).unwrap();
+        let fm = parse_doc_frontmatter(&text);
+        if fm.entries.iter().any(|e| {
+            e.key == "type"
+                && matches!(&e.value, iris_core::properties::PropertyValue::Text(t) if t == "view")
+        }) {
+            continue;
+        }
+        let mut fields = BTreeMap::new();
+        for e in &fm.entries {
+            fields.insert(e.key.clone(), e.value.json());
+        }
+        fields.insert("path".into(), serde_json::Value::String(name.clone()));
+        notes.push((name, fields));
+    }
+
+    // 反链图：扫 `](target.md)`（语料为平铺 vault）
+    let mut backlinks: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (name, _) in notes.iter() {
+        let text = fs::read_to_string(dir.join(name)).unwrap();
+        for chunk in text.split("](").skip(1) {
+            let target = chunk.split(')').next().unwrap_or("");
+            let target = target.split('#').next().unwrap_or("");
+            if target.ends_with(".md") && target != name {
+                backlinks
+                    .entry(target.to_string())
+                    .or_default()
+                    .push(name.clone());
+            }
+        }
+    }
+
+    for case in golden["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let iris = case["iris"].as_str().unwrap();
+        let where_src = iris
+            .lines()
+            .find_map(|l| l.strip_prefix("where: "))
+            .unwrap_or("");
+        let sort_src = iris.lines().find_map(|l| l.strip_prefix("sort: "));
+        let conjuncts = split_conjuncts(where_src);
+
+        // 1) 期望行全部满足 where
+        let rows: Vec<String> = match case["expect_rows"].as_array() {
+            Some(rows) => rows
+                .iter()
+                .map(|r| r.as_str().unwrap().to_string())
+                .collect(),
+            None => case["expect_groups"]
+                .as_object()
+                .unwrap()
+                .values()
+                .flat_map(|v| {
+                    v.as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|r| r.as_str().unwrap().to_string())
+                })
+                .collect(),
+        };
+        for row in &rows {
+            let fields = &notes.iter().find(|(n, _)| n == row).unwrap().1;
+            let env = row_env(fields, &backlinks, row);
+            for c in &conjuncts {
+                assert!(
+                    eval_conjunct(c, &env),
+                    "{name}：期望行 {row} 不满足 `{c}`（{env:?}）"
+                );
+            }
+        }
+        // 2) 非期望行至少一条谓词不满足（仅对有 expect_rows 的过滤查询）
+        if case.get("expect_rows").is_some() {
+            for (n, fields) in notes.iter() {
+                if rows.contains(n) {
+                    continue;
+                }
+                let env = row_env(fields, &backlinks, n);
+                assert!(
+                    !conjuncts.iter().all(|c| eval_conjunct(c, &env)),
+                    "{name}：{n} 满足全部谓词却不在期望行（{env:?}）"
+                );
+            }
+        }
+        // 3) 行序符合 sort（无 sort = path 升序）
+        if let Some(rows) = case["expect_rows"].as_array() {
+            let expected: Vec<String> = rows
+                .iter()
+                .map(|r| r.as_str().unwrap().to_string())
+                .collect();
+            let mut sorted = expected.clone();
+            match sort_src {
+                None => sorted.sort(),
+                Some(spec) => {
+                    let keys = parse_sort(spec);
+                    sorted.sort_by(|a, b| {
+                        let ea = row_env(
+                            &notes.iter().find(|(n, _)| n == a).unwrap().1,
+                            &backlinks,
+                            a,
+                        );
+                        let eb = row_env(
+                            &notes.iter().find(|(n, _)| n == b).unwrap().1,
+                            &backlinks,
+                            b,
+                        );
+                        for (field, desc) in &keys {
+                            let va = ea.get(field).cloned().unwrap_or(serde_json::Value::Null);
+                            let vb = eb.get(field).cloned().unwrap_or(serde_json::Value::Null);
+                            let ord = cmp_value(&va, &vb);
+                            let ord = if *desc { ord.reverse() } else { ord };
+                            if ord != std::cmp::Ordering::Equal {
+                                return ord;
+                            }
+                        }
+                        a.cmp(b) // 全并列按 path 升序
+                    });
+                }
+            }
+            assert_eq!(expected, sorted, "{name}：期望行序不符 sort");
+        }
+    }
+}
+
+type RowEnv = BTreeMap<String, serde_json::Value>;
+
+fn row_env(
+    fields: &BTreeMap<String, serde_json::Value>,
+    backlinks: &BTreeMap<String, Vec<String>>,
+    path: &str,
+) -> RowEnv {
+    let mut env = fields.clone();
+    let bl: Vec<serde_json::Value> = backlinks
+        .get(path)
+        .map(|v: &Vec<String>| {
+            let mut v = v.clone();
+            v.sort();
+            v.into_iter()
+                .map(|s: String| serde_json::Value::String(s))
+                .collect::<Vec<serde_json::Value>>()
+        })
+        .unwrap_or_default();
+    env.insert("backlinks_count".into(), serde_json::Value::from(bl.len()));
+    env.insert("backlinks".into(), serde_json::Value::Array(bl));
+    env
+}
+
+fn split_conjuncts(where_src: &str) -> Vec<String> {
+    where_src
+        .split(" and ")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn parse_sort(spec: &str) -> Vec<(String, bool)> {
+    spec.split(',')
+        .map(|part| {
+            let p = part.trim();
+            let (f, desc) = if let Some(f) = p.strip_suffix(" desc") {
+                (f.trim(), true)
+            } else if let Some(f) = p.strip_suffix(" asc") {
+                (f.trim(), false)
+            } else {
+                (p, false)
+            };
+            (f.to_string(), desc)
+        })
+        .collect()
+}
+
+/// 比较：数字按数值；字符串按 UTF-8 字节序；其余按 JSON 字符串序；null 最小。
+fn cmp_value(a: &serde_json::Value, b: &serde_json::Value) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a, b) {
+        (serde_json::Value::Null, serde_json::Value::Null) => Ordering::Equal,
+        (serde_json::Value::Null, _) => Ordering::Less,
+        (_, serde_json::Value::Null) => Ordering::Greater,
+        (serde_json::Value::Number(x), serde_json::Value::Number(y)) => x
+            .as_f64()
+            .partial_cmp(&y.as_f64())
+            .unwrap_or(Ordering::Equal),
+        (x, y) => {
+            let sx = scalar_str(x);
+            let sy = scalar_str(y);
+            sx.cmp(&sy)
+        }
+    }
+}
+
+fn scalar_str(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Bool(b) => b.to_string(),
+        serde_json::Value::Number(n) => n.to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// 单谓词求值：`field op literal` / `field in [...]` / `field contains "x"` / `field is_empty`。
+fn eval_conjunct(c: &str, env: &RowEnv) -> bool {
+    let c = c.trim();
+    if let Some(field) = c.strip_suffix(" is_empty") {
+        return is_empty(env.get(field.trim()));
+    }
+    if let Some(field) = c.strip_suffix(" is_not_empty") {
+        return !is_empty(env.get(field.trim()));
+    }
+    if let Some(rest) = c.split_once(" contains ") {
+        let (field, lit) = (rest.0.trim(), rest.1.trim());
+        let want = unquote(lit);
+        return match env.get(field) {
+            Some(serde_json::Value::Array(items)) => items.iter().any(|i| scalar_str(i) == want),
+            Some(serde_json::Value::String(s)) => s.contains(&want),
+            _ => false,
+        };
+    }
+    if let Some(rest) = c.split_once(" in ") {
+        let (field, list) = (rest.0.trim(), rest.1.trim());
+        let items = parse_list(list);
+        let cur = env.get(field).cloned().unwrap_or(serde_json::Value::Null);
+        return items
+            .iter()
+            .any(|i| cmp_value(&cur, i) == std::cmp::Ordering::Equal);
+    }
+    for op in [">=", "<=", "!=", "=", ">", "<"] {
+        if let Some(rest) = c.split_once(&format!(" {op} ")) {
+            let (field, lit) = (rest.0.trim(), rest.1.trim());
+            let cur = env.get(field).cloned().unwrap_or(serde_json::Value::Null);
+            let want = literal(lit);
+            return match op {
+                "=" => cmp_value(&cur, &want) == std::cmp::Ordering::Equal,
+                "!=" => cmp_value(&cur, &want) != std::cmp::Ordering::Equal,
+                ">" => cmp_value(&cur, &want) == std::cmp::Ordering::Greater,
+                "<" => cmp_value(&cur, &want) == std::cmp::Ordering::Less,
+                ">=" => matches!(
+                    cmp_value(&cur, &want),
+                    std::cmp::Ordering::Greater | std::cmp::Ordering::Equal
+                ),
+                _ => matches!(
+                    cmp_value(&cur, &want),
+                    std::cmp::Ordering::Less | std::cmp::Ordering::Equal
+                ),
+            };
+        }
+    }
+    panic!("金样含未支持谓词形态：{c}")
+}
+
+fn is_empty(v: Option<&serde_json::Value>) -> bool {
+    match v {
+        None | Some(serde_json::Value::Null) => true,
+        Some(serde_json::Value::String(s)) => s.is_empty(),
+        Some(serde_json::Value::Array(a)) => a.is_empty(),
+        _ => false,
+    }
+}
+
+fn unquote(s: &str) -> String {
+    let t = s.trim();
+    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        t[1..t.len() - 1].to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+fn literal(s: &str) -> serde_json::Value {
+    let t = s.trim();
+    match t {
+        "true" => serde_json::Value::Bool(true),
+        "false" => serde_json::Value::Bool(false),
+        "null" => serde_json::Value::Null,
+        _ => {
+            if let Ok(n) = t.parse::<f64>() {
+                serde_json::Value::from(n)
+            } else {
+                serde_json::Value::String(unquote(t))
+            }
+        }
+    }
+}
+
+fn parse_list(s: &str) -> Vec<serde_json::Value> {
+    let inner = s
+        .trim()
+        .strip_prefix('[')
+        .and_then(|x| x.strip_suffix(']'))
+        .unwrap_or("");
+    inner
+        .split(',')
+        .filter(|x| !x.trim().is_empty())
+        .map(|x| literal(x.trim()))
+        .collect()
 }
 
 #[test]
