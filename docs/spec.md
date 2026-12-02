@@ -165,7 +165,9 @@ columns: [title, authors, year, rating, status]
 - `folder`：新建行的默认落盘位置（必填才允许新建行）。
 - 布局：`table`、`board`。看板的分组字段写在 `iris` 块的 `group` 子句，不写在 frontmatter；示例：`layout: board` + `group: status`。
 - DSL v0.5：
-  - 字段：任意 frontmatter 键 + `title / path / created / modified`。
+  - 字段：任意 frontmatter 键 + `title / path / created / modified / backlinks / backlinks_count`。
+    - `backlinks`：引用本笔记的来源路径列表（vault 相对、NFC 键；数据源 = links 索引反链，去重）；`contains/in/is_empty` 适用。
+    - `backlinks_count`：来源数量（number），可排序（「高被引」）。
   - 运算符：`= != > < >= <= contains starts_with is_empty is_not_empty in`。
   - 逻辑：`and or not` 与括号；优先级 `not` > `and` > `or`。
   - 值：字符串 `"..."`、数字、ISO 日期、布尔；列表写作 `["a", "b"]`，用于 `in`。
@@ -175,8 +177,11 @@ columns: [title, authors, year, rating, status]
   - `note_ref` / `note_refs` 的值是 vault 相对路径，按字符串比较。
   - `title` = 文件名（不含扩展名）；`path` = vault 相对路径；`created / modified` = 文件系统时间，不读 frontmatter；view 的 `name` 是普通属性，与 `title` 无关。
   - 多字段排序：`sort: year desc, title asc`，按顺序比较。
-  - 语义：缺失字段取值为空；比较区分大小写；类型不符的条目在视图内标错而非丢弃。
-- 视图行 = 带属性的笔记，允许正文为空。
+  - 语义：缺失字段取值为空；比较区分大小写（字符串按 UTF-8 字节序 = 码点序）；类型不符的条目在视图内标错而非丢弃。
+  - 默认排序：无 `sort` 子句时按 `path` 升序。
+  - 查询块：正文恰好一个 `iris` 块；缺失或多个 → 结构化查询错误（视图顶部就地显示，不丢笔记）。
+- 视图行 = 带属性的笔记（`type != view`），允许正文为空。
+- 视图本地状态：列宽/排序/折叠为本地状态，落 `.iris/view_state.json`（可丢弃、删 `.iris/` 回默认），不写 vault、不写视图笔记（ADR-0014）。
 
 ### 2.7 扩展方言（dialect 1）
 
@@ -263,7 +268,7 @@ columns: [title, authors, year, rating, status]
 - **新建**：`+` 复用 `doc.create`，创建实际文件后打开为新标签；不产生未落盘的空白标签。
 - **打开 vault**：入口在 `文件` 菜单的“打开文件夹…”并保留 `⌘O`；侧栏头不再放打开按钮。侧栏与右侧面板的开关都在窗口顶栏。
 - **文件树**：双栏浏览器。上格为文件夹工具条（新建文件夹/排序/全部折叠/全部展开）+ 文件夹树；下格为文件工具条（关闭文件面板/显示隐藏子文件夹文件/搜索/排序/新建笔记）+ 文件夹标题 + 文件清单。两格之间只有一条可拖拽细线；文件行以 1px 分隔。
-- **文件树工具条**：搜索按文件名过滤（支持 `all:` 全库）；排序支持文件夹名称/条目数与文件名称/大小/修改时间；关闭文件面板后点击文件夹或 Enter 重开。全文搜索（⌘⇧F）属于 M1b；`tag:` 过滤属于 M2（视图/属性查询）。
+- **文件树工具条**：搜索按文件名过滤（支持 `all:` 全库）；排序支持文件夹名称/条目数与文件名称/大小/修改时间；关闭文件面板后点击文件夹或 Enter 重开。全文搜索（⌘⇧F）属于 M1b。`tag:<值>` 过滤属 M2（S4 交付）：匹配 `tags`（multi_select）成员（精确成员判断，区分大小写）；`tag:` 段提取后，其余查询仍按文件名过滤，`all:` 语义不变。
 
 示例命令 ID：`doc.openQuickly`、`editor.toggleSource`、`block.copyLink`、`view.create`、`export.docx`。
 
@@ -296,6 +301,7 @@ columns: [title, authors, year, rating, status]
 - **动效**：120–200ms ease-out；面板滑入、命令面板 0.98→1 浮现；不做弹跳与装饰动画；尊重"减少动态效果"。
 - **深浅**：同一语言的正反两面；深色为石墨纸 + 暖白，不是纯黑底。
 - **主题化**：默认强调色为朱砂；用户可切换深浅主题与强调色，字体/字号/栏宽/段首缩进属于应用级偏好。M2 只交付深浅主题、字号、栏宽；字体、强调色、段首缩进在 M4 交付。主题只覆盖 token，不写入 vault。
+- **设置面板（M2 薄壳）**：入口 = 齿轮 + `app.openSettings`（应用级，无 vault 亦可开）。仅四项：主题深浅（浅/深，默认浅）、正文字号（15–21px，默认 17px）、正文栏宽（48–96ch，默认 68ch）、关于（版本/构建，只读）。偏好为应用级（跨 vault）；读失败回退默认、写失败提示不崩溃、取值越界钳制；全程不写 vault。
 - **CJK**：中西文自动间距、全角标点挤压、可选段首缩进（默认关）。
 - **反模式**：卡片阴影堆叠、玻璃拟态、彩色标签云、视差与粒子。
 
@@ -371,3 +377,4 @@ columns: [title, authors, year, rating, status]
 | 2026-11-30 | v0.23 | M1b S0 契约：改链语义（部分失败/幂等/大小写-only/crash 残留）与 `doc.rename`/`doc.move` 成功+`partial` 返回；frontmatter 严格子集、label/注册表形态、`null` 删键与空值/换行语义、`type` 引导写、`---`/`...` 写回边界；活动缓冲自写协议（`ensureSaved → readDoc/attachDoc`）；`tag:` 移 M2；FTS 块行与标题口径、≥3 标量 2k/20k <50ms、短查询 2k <100ms/20k 记录；单文档属性读取目标线 |
 | 2026-12-01 | v0.24 | M1b S3 自检：`types_get` 增加 `property_order`（`iris.yaml` 声明顺序，缺失回退查找表顺序）；属性面板按声明顺序展示，`type` 为可更换的类型选择器；只读行不得删除 |
 | 2026-12-01 | v0.25 | M1b 收口自检（v0.3.1）：搜索匹配口径写死为 ASCII 大小写不敏感（与 SQLite `lower()`/`LIKE` 一致），`limit` 上限 50；snippet 以字符序列定位并标记窗口内全部命中；语法标记的口径精确化为「不产生检索命中」（候选可含原文，命中判定/片段用剥离文本），消除 case 映射改变字节数时的错位/越界 |
+| 2026-12-01 | v0.26 | M2 S0 契约：DSL 保留字段增补 `backlinks`/`backlinks_count`（ADR-0012，反链关联查询）；无 `sort` 默认 `path` 升序、字符串按 UTF-8 字节序、查询块恰好一个；视图本地状态落 `.iris/view_state.json`（ADR-0014）；`tag:` 过滤口径（`tags` 成员精确匹配）；设置面板薄壳四项与 prefs 错误回退契约（ADR-0013：注册表编辑 UI 后移 M3） |

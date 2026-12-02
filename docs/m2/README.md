@@ -1,6 +1,6 @@
 # M2 入口：视图与设置（v0.4.0）
 
-> 状态：**规划完成，待分步施工文档评审**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。**评审通过前不得开工实现。**
+> 状态：**S0 交付完成，待评审确认**（spec v0.26 / commands 冻结 / ADR-0012–0014 / 10 查询语料 / 屏 7-8 设计基线已入库）。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
 > 前置：M1b v0.3.1 收口（[M1b acceptance](../m1b/acceptance.md)）；分支已从 `main` 新建 `v0.4.0`，版本 0.4.0。
 > 契约：[spec.md](../spec.md)（v0.25）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M2](../roadmap.md)
 

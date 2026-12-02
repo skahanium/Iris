@@ -1,0 +1,16 @@
+dialect: 1
+types:
+  source:
+    properties:
+      title: { type: text, label: 标题 }
+      authors: { type: note_refs, label: 作者 }
+      year: { type: number, label: 年份 }
+      rating: { type: number, label: 评分 }
+      status: { type: select, label: 状态, options: [待读, 在读, 已读] }
+      tags: { type: multi_select, label: 标签 }
+      advisor: { type: note_ref, label: 导师 }
+  note:
+    properties:
+      title: { type: text, label: 标题 }
+plugins:
+  enabled: []

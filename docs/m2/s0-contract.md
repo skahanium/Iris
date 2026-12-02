@@ -1,6 +1,6 @@
 # M2 S0 · 契约与设计
 
-> 所属：M2 · 依赖：M1b v0.3.1 · 规模：S（2–3 天） · 状态：规划，待评审
+> 所属：M2 · 依赖：M1b v0.3.1 · 规模：S（2–3 天） · 状态：**S0 交付完成，待评审确认**
 > 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) · 命令：[commands.md](../commands.md)
 > 设计依据：[设计屏 6](../design/mockups/6-settings.html)、[design README](../design/README.md)
 

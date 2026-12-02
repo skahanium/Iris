@@ -153,13 +153,62 @@
 
 M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回值刷新；链接/文档集合变化沿用 `doc.changed` / `docs.changed` / `links.changed`。如需属性事件，先在 spec 说明再登记。
 
+## M2 S0 契约冻结（spec v0.26 · 未实现）
+
+> 状态：参数、返回、错误码已冻结（S0 评审）；实现归 M2 S1–S5，不在本步写功能代码。
+> UI 调用只读 IPC，插件调用公共命令，二者共享同一实现，禁止两套语义。
+> 错误码以 `crates/iris-core/src/error.rs` 的 `code()` 为唯一来源；新增码随实现补入该枚举，不得在 IPC 层手写。
+
+### `app.openSettings`（内部 · M2 S1）
+
+- 参数：无。`when`：无（应用级，无 vault 亦可开）。
+- 返回：`{action: "openSettings"}`（宿主意图；外壳渲染设置浮层，内部字段为四项：主题深浅/正文字号/正文栏宽/关于）。
+- 错误：无（除 `INTERNAL`）。偏好读写失败在设置面板内提示并回退默认，不作为命令失败。
+
+### `view.create`（公共 · M2 S5）
+
+- 参数：`folder: string`（vault 内目录）、`name: string`（视图名，写 `name` 属性）。
+- 返回：`{rel_path: string, hash: string}`（新建 `type: view` 笔记：最小 frontmatter `type/name/layout: table/folder` + 空 `iris` 查询块）。
+- 错误：`INVALID_PARAMS`、`INVALID_NAME`、`INVALID_PATH`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。
+
+### `view.addRow`（公共 · M2 S5）
+
+- 参数：`viewPath: string`（`type: view` 笔记路径）。
+- 返回：`{rel_path: string, hash: string}`（按视图 `folder` 新建的行笔记；自动名 `未命名-YYYYMMDD-HHmmss`，创建后可走 `doc.rename` 改名）。
+- 错误：`NOT_FOUND`（视图不存在）、`INVALID_PARAMS`（视图未声明 `folder`，不允许新建行）、`INVALID_PATH`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。
+
+### `views_list`（只读 IPC · M2 S2）
+
+- 参数：无。不依赖视图解析，只列 `type: view` 笔记。
+- 返回：`[{path: string, name: string, layout: "table"|"board"}]`；`name` 缺省回退文件名（去扩展名）。
+- 错误：`INDEX_UNAVAILABLE`。
+
+### `view_query`（只读 IPC · M2 S2）
+
+- 参数：`viewPath: string`。
+- 返回：`{name: string, layout: "table"|"board", group: string|null, columns: string[], rows: [{path: string, fields: Record<string, value>, error?: string}], errors: string[], truncated: boolean}`。
+  - `fields` 值形态 = 属性值形态（`string|number|boolean|string[]|null`；`backlinks` 为 `string[]`、`backlinks_count` 为 number）。
+  - `errors`：查询语法错误/缺查询块/多查询块等结构化说明（供视图顶部就地显示，不抛崩）；行级类型不符进 `rows[i].error`，行保留。
+  - `truncated`：结果被 `limit` 截断时为 true。
+  - 无 `sort` 子句按 `path` 升序；字符串比较 UTF-8 字节序。
+- 错误：`NOT_FOUND`、`INDEX_UNAVAILABLE`、`INVALID_PARAMS`。
+- 查询语法错误**不是** IPC 失败：`errors` 非空 + 空行集返回。
+
+### `tag:` 文件树过滤（宿主能力 · M2 S4）
+
+- 非命令：文件树搜索框前缀能力（口径见 spec §3.2）；与文件名过滤/`all:` 共存，`tag:` 段提取后其余查询仍按文件名过滤。
+
+### 事件
+
+M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格在文档切换、`doc.changed`、编辑写回后由宿主重查 `view_query`。如需 `view.changed` 先在 spec 说明再登记。
+
 ## 维护
 
 - 新命令先登记再实现；删除或改名视为破坏性变更。
 - 插件命令以 `pluginId.` 为前缀，权限在 manifest 声明（architecture §7.1 S4 / S10）。
 - 本目录是契约与评审视图；代码注册表必须与这里同步，不以代码生成替代评审。
 - 里程碑列与 roadmap 的 M1a/M1b 拆分对齐；`property.set` 属 M1b（属性读写），不提前到 M1a。
-- `app.openSettings` 于 M2 薄壳落地（v0.4.0）；M0 未注册，S0 方案中的 stub 未进入实现。
+- `app.openSettings` 于 M2 薄壳落地（v0.4.0）；M0 未注册，S0 方案中的 stub 未进入实现。M2 S0 已冻结其返回形状（见上节），实现归 S1。
 - M1a 分步：`editor.toggleSource` 归 S0，`block.freeze` UI 归 S2，`link.insert`/`block.copyLink` 归 S2，`panel.toggleBacklinks` 归 S3；施工记录归档见 [m1a/archive/](m1a/archive/)，当前入口见 [m1a/README.md](m1a/README.md)。
 - `block.freeze` 已在 M1a 内核与命令层实现；块选择 UI 接线前由宿主面板过滤，避免无参执行。
 - `editor.toggleSource` 已在 S0 实现并出现在命令面板：内核返回 `{action:"toggleSource"}` 宿主意图，外壳切换装饰；切换不写盘、不触发保存。
@@ -176,3 +225,5 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - M1b 命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）与只读 IPC（`properties_get`、`types_get`、`search_full_text`）已于 S0（spec v0.23；S3 增补 property_order 至 v0.24）冻结参数/返回/错误码，见上节。S1 已实现只读 IPC `properties_get` / `types_get`；S2 已实现内部命令 `property.set`（`INVALID_PROPERTY` / `INVALID_FRONTMATTER` 已入 `error.rs`；删除（null）可作用于可安全写回的现有键，非 null 值写入限 `type`/已声明属性）；S4 已实现公共命令 `search.fullText` 与只读 IPC `search_full_text`（共享 session/index 实现，schema v5）；S5 已实现 `doc.rename` / `doc.move` / `links.rewrite`（解析器保留 destination path span；文件改名后逐篇改链，部分失败回 `partial` / `PARTIAL_REWRITE`，活动文档由宿主重挂）。
 - v0.2.3 文件树工具条（排序/折叠展开/搜索/eye/关闭文件面板/定位）是宿主 UI，不新增插件命令；`folder.create` 是内部写入命令。
 - v0.2.5 未新增命令：`doc.save` / `doc.create` / `block.freeze` / `doc.reload` 统一文档路径闸门；`link.insert` 在目标 NFC 键歧义或不存在时返回悬空，不报假成功。插件 caller/capability 尚未实现，当前只有宿主调用；契约在 M1b 入口评审，插件运行时落地。
+
+- M2 命令（`app.openSettings`、`view.create`、`view.addRow`）与只读 IPC（`views_list`、`view_query`）已于 S0（spec v0.26）冻结参数/返回/错误码，见「M2 S0 契约冻结」节；**未实现**，实现归 S1–S5，完成后代码注册表与本文件对账。
