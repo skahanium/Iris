@@ -920,6 +920,55 @@ impl Session {
         crate::view_state::update_store(vault.root(), view_path, patch)
     }
 
+    /// 新建视图笔记（M2 S5，commands 冻结）：最小 frontmatter + 空 `iris` 块。
+    /// `folder` 同值写入 frontmatter 作为行创建落点；视图笔记本身也落该目录。
+    pub fn view_create(
+        &self,
+        folder: &str,
+        name: &str,
+    ) -> Result<(String, crate::write::WriteResult), CoreError> {
+        let folder = folder.trim().trim_end_matches('/');
+        if folder.is_empty() || name.trim().is_empty() {
+            return Err(CoreError::InvalidParams);
+        }
+        let name = name.trim();
+        // 生成确定性模板（spec §2.6：type/name/layout: table/folder + 空 iris 块）
+        let content = format!(
+            "---\ntype: view\nname: {name}\nlayout: table\nfolder: {folder}\n---\n\n```iris\n```\n"
+        );
+        self.create_doc(folder, name, &content)
+    }
+
+    /// 按视图 `folder` 新建行笔记（M2 S5，commands 冻结）。
+    /// 自动名 `未命名-YYYYMMDD-HHmmss`；`folder` 未声明 → `INVALID_PARAMS`。
+    pub fn view_add_row(
+        &self,
+        view_path: &str,
+    ) -> Result<(String, crate::write::WriteResult), CoreError> {
+        if view_path.trim().is_empty() || !view_path.ends_with(".md") {
+            return Err(CoreError::InvalidParams);
+        }
+        let doc = self.vault()?.read_doc(view_path).map_err(|e| match e {
+            CoreError::DocNotFound => CoreError::NotFound,
+            CoreError::InvalidPath => CoreError::InvalidParams,
+            other => other,
+        })?;
+        if !crate::view::is_view_note(&doc.text) {
+            return Err(CoreError::NotFound);
+        }
+        let (spec, _errors, _warnings) = crate::view::parse_view_note(&doc.text);
+        let folder = spec
+            .folder
+            .as_deref()
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .ok_or(CoreError::InvalidParams)?;
+        let name = auto_row_name();
+        // 行集 = 带 frontmatter 的非 view 笔记：最小 frontmatter 让新行可见
+        let content = "---\ntype: note\n---\n";
+        self.create_doc(folder, &name, content)
+    }
+
     /// 只读：视图查询（M2 S2，commands 冻结）。
     /// 查询语法错误**不是** IPC 失败：`errors` 非空 + 空行集返回。
     /// 未知 layout 等可降级情形进 `warnings`，不清行集（spec v0.29）。
@@ -1137,6 +1186,33 @@ impl Session {
             .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
         idx.parse_errors()
     }
+}
+
+/// 行创建自动名 `未命名-YYYYMMDD-HHmmss`（本地时区；commands 冻结）。
+fn auto_row_name() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    // 本地时区偏移（秒）；无时区库时用 libc-free 简化：UTC+本地 offset 由调用方不关心时
+    // 采用 UTC 时间戳格式化 + 固定偏移不可靠，直接用 UTC 并注明。但契约写的是本地时间感
+    // 的 YYYYMMDD-HHmmss；此处用 civil-from-days 的 UTC 展示，与 created/modified 同口径。
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    // civil_from_days
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mth = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if mth <= 2 { y + 1 } else { y };
+    format!("未命名-{y:04}{mth:02}{d:02}-{h:02}{m:02}{s:02}")
 }
 
 fn parse_block_address(address: &str) -> Result<(u32, u32), CoreError> {

@@ -370,6 +370,31 @@ pub fn registry() -> Vec<CommandDescriptor> {
             cancelable: false,
         },
         CommandDescriptor {
+            id: "view.create".into(),
+            title: "新建视图".into(),
+            description: "在 folder 新建 type: view 笔记（行创建落点同 folder）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M2 S5".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("folder", "string", true),
+                param("name", "string", true),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "view.addRow".into(),
+            title: "新建行".into(),
+            description: "按视图 folder 新建行笔记（自动名，可 doc.rename）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M2 S5".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![param("viewPath", "string", true)],
+            cancelable: false,
+        },
+        CommandDescriptor {
             id: "index.rebuild".into(),
             title: "重建索引".into(),
             description: "全量重建索引".into(),
@@ -662,6 +687,24 @@ pub fn execute(
                 },
             )?;
             serde_json::to_value(store).map_err(|e| CoreError::Internal(e.to_string()))
+        }
+        "view.create" => {
+            let folder = str_param(&params, "folder")?;
+            let name = str_param(&params, "name")?;
+            let (rel_path, result) = session.view_create(folder, name)?;
+            Ok(serde_json::json!({
+                "rel_path": rel_path,
+                "hash": result.hash,
+            }))
+        }
+        "view.addRow" => {
+            let view_path = str_param(&params, "viewPath")?;
+            validate_md_path(view_path)?;
+            let (rel_path, result) = session.view_add_row(view_path)?;
+            Ok(serde_json::json!({
+                "rel_path": rel_path,
+                "hash": result.hash,
+            }))
         }
         "index.rebuild" => {
             let status = session.rebuild_index()?;
@@ -1126,6 +1169,110 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code(), "INVALID_PATH");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn view_create_and_add_row_commands() {
+        let root = std::env::temp_dir().join(format!(
+            "iris-view-create-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(root.join("library")).unwrap();
+        std::fs::write(root.join("iris.yaml"), "dialect: 1\ntypes:\n  note:\n    properties:\n      title: text\nplugins:\n  enabled: []\n").unwrap();
+
+        let mut session = Session::new();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+
+        // view.create：最小 frontmatter + 空 iris 块
+        let value = execute(
+            &mut session,
+            "view.create",
+            serde_json::json!({ "folder": "library", "name": "文献库" }),
+            &Value::Null,
+        )
+        .unwrap();
+        assert_eq!(value["rel_path"], "library/文献库.md");
+        assert!(value["hash"].as_str().unwrap().len() == 64);
+        let text = std::fs::read_to_string(root.join("library/文献库.md")).unwrap();
+        assert!(text.contains("type: view"));
+        assert!(text.contains("name: 文献库"));
+        assert!(text.contains("layout: table"));
+        assert!(text.contains("folder: library"));
+        assert!(text.contains("```iris"));
+
+        // 重名 → DOC_EXISTS
+        let err = execute(
+            &mut session,
+            "view.create",
+            serde_json::json!({ "folder": "library", "name": "文献库" }),
+            &Value::Null,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "DOC_EXISTS");
+
+        // 空 folder/name → INVALID_PARAMS
+        let err = execute(
+            &mut session,
+            "view.create",
+            serde_json::json!({ "folder": "", "name": "x" }),
+            &Value::Null,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
+
+        // view.addRow：按 folder 新建行（自动名 + 带 frontmatter）
+        let value = execute(
+            &mut session,
+            "view.addRow",
+            serde_json::json!({ "viewPath": "library/文献库.md" }),
+            &Value::Null,
+        )
+        .unwrap();
+        let row_path = value["rel_path"].as_str().unwrap().to_string();
+        assert!(
+            row_path.starts_with("library/未命名-") && row_path.ends_with(".md"),
+            "{row_path}"
+        );
+        let row_text = std::fs::read_to_string(root.join(&row_path)).unwrap();
+        assert!(row_text.contains("type: note"), "行须带 frontmatter 入行集");
+
+        // 无 folder 的视图 → INVALID_PARAMS
+        std::fs::write(
+            root.join("无夹.md"),
+            "---\ntype: view\nname: 无夹\nlayout: table\n---\n```iris\n```\n",
+        )
+        .unwrap();
+        let err = execute(
+            &mut session,
+            "view.addRow",
+            serde_json::json!({ "viewPath": "无夹.md" }),
+            &Value::Null,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
+
+        // 非视图笔记 → NOT_FOUND
+        std::fs::write(root.join("a.md"), "---\ntype: note\n---\nhi\n").unwrap();
+        let err = execute(
+            &mut session,
+            "view.addRow",
+            serde_json::json!({ "viewPath": "a.md" }),
+            &Value::Null,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "NOT_FOUND");
+
         let _ = std::fs::remove_dir_all(&root);
     }
 

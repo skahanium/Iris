@@ -84,7 +84,11 @@ const TYPES = {
       properties: {
         title: { type: "text", label: "标题" },
         rating: { type: "number", label: "评分" },
-        status: { type: "select", label: "状态" },
+        status: {
+          type: "select",
+          label: "状态",
+          options: ["待读", "在读", "已读"],
+        },
       },
       property_order: ["title", "rating", "status"],
     },
@@ -334,11 +338,93 @@ describe("ViewPane", () => {
     expect(h.viewQuery).toHaveBeenCalledTimes(2);
   });
 
-  it("看板布局在 S3 以表格降级并提示", async () => {
-    h.viewQuery.mockResolvedValue(result({ layout: "board" }));
-    renderPane();
+  it("看板有 group 时渲染 BoardPane；无 group 回退表格", async () => {
+    // 无 group：回退表格（不渲染看板）
+    h.viewQuery.mockResolvedValue(result({ layout: "board", group: null }));
+    const first = renderPane();
     await screen.findByRole("table");
-    expect(screen.getByText(/看板布局将在 M2 S5 提供/)).toBeTruthy();
+    expect(screen.queryByTestId("view-board")).toBeNull();
+    cleanup();
+
+    // 有 group：渲染看板列
+    h.viewQuery.mockResolvedValue(
+      result({
+        layout: "board",
+        group: "status",
+        columns: ["title", "status"],
+      }),
+    );
+    renderPane();
+    await screen.findByTestId("view-board");
+    expect(screen.getByText("已读")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    void first;
+  });
+
+  it("单元格点击进编辑并走 property.set；首列点击打开笔记", async () => {
+    const onCommitProperty = vi.fn(async () => true);
+    const props = renderPane({ onCommitProperty });
+    await screen.findByRole("table");
+    // 首列（title）点击 → 打开，不进编辑
+    fireEvent.click(screen.getByText("注意力机制"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(props.onOpenDoc).toHaveBeenCalledWith("lit-000.md");
+    // rating 列点击 → 进编辑
+    fireEvent.click(screen.getByText("5"));
+    const input = await screen.findByRole("spinbutton");
+    fireEvent.change(input, { target: { value: "3" } });
+    fireEvent.blur(input);
+    await waitFor(() =>
+      expect(onCommitProperty).toHaveBeenCalledWith("lit-000.md", "rating", 3),
+    );
+  });
+
+  it("单元格编辑 Esc 还原、写失败保留草稿", async () => {
+    const onCommitProperty = vi.fn(async () => false);
+    renderPane({ onCommitProperty });
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByText("5"));
+    const input = await screen.findByRole("spinbutton");
+    fireEvent.change(input, { target: { value: "2" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    // Esc 取消：不再调用 commit
+    await waitFor(() => expect(screen.queryByRole("spinbutton")).toBeNull());
+    expect(onCommitProperty).not.toHaveBeenCalled();
+  });
+
+  it("新建行按钮调用 onAddRow", async () => {
+    const onAddRow = vi.fn(async () => {});
+    renderPane({ onAddRow });
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: /新建行/ }));
+    await waitFor(() => expect(onAddRow).toHaveBeenCalled());
+  });
+
+  it("看板拖拽换列调用 onMoveRow 写回 group 属性", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({
+        layout: "board",
+        group: "status",
+        columns: ["title", "status"],
+        rows: [
+          { path: "lit-000.md", fields: { title: "注意力机制", status: "已读" } },
+        ],
+      }),
+    );
+    const onCommitProperty = vi.fn(async () => true);
+    renderPane({ onCommitProperty });
+    const board = await screen.findByTestId("view-board");
+    expect(within(board).getByText("已读")).toBeTruthy();
+    // 键盘 ←/→ 换列（拖拽的键盘等价）：已读（末列）← 移到 在读
+    const card = within(board).getByRole("button", { name: /注意力机制/ });
+    fireEvent.keyDown(card, { key: "ArrowLeft" });
+    await waitFor(() =>
+      expect(onCommitProperty).toHaveBeenCalledWith(
+        "lit-000.md",
+        "status",
+        "在读",
+      ),
+    );
   });
 
   it("行级类型错误保留行并标警", async () => {

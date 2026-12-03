@@ -163,6 +163,9 @@ export default function App() {
   const [viewPaths, setViewPaths] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [viewItems, setViewItems] = useState<
+    { path: string; name: string; layout: "table" | "board" }[]
+  >([]);
   const [viewRefresh, setViewRefresh] = useState(0);
   const [editorText, setEditorText] = useState("");
   const [editorFocus, setEditorFocus] = useState(false);
@@ -278,10 +281,19 @@ export default function App() {
   const refreshFilesRef = useRef(refreshFiles);
   refreshFilesRef.current = refreshFiles;
 
-  // 视图清单（M2 S3）：type: view 文档在文档区渲染表格；索引就绪/文档变化后刷新。
+  // 视图清单（M2 S3/S5）：type: view 文档渲染表格/看板；侧栏数据库分区收纳。
   const refreshViews = useCallback((): Promise<void> => {
     return viewsList()
-      .then((list) => setViewPaths(new Set(list.map((view) => view.path))))
+      .then((list) => {
+        setViewPaths(new Set(list.map((view) => view.path)));
+        setViewItems(
+          list.map((view) => ({
+            path: view.path,
+            name: view.name,
+            layout: view.layout,
+          })),
+        );
+      })
       .catch(() => undefined);
   }, []);
   const refreshViewsRef = useRef(refreshViews);
@@ -1179,6 +1191,50 @@ export default function App() {
     });
   }, [properties.undo]);
 
+  // S5 单元格写回：同一 property.set 活动缓冲协议（syncPropertyWrite）。
+  const commitViewCell = useCallback(
+    async (doc: string, key: string, value: PropValue | null): Promise<boolean> => {
+      try {
+        const result = await syncPropertyWrite(doc, key, value);
+        if (result) {
+          bumpViewRefresh();
+          return true;
+        }
+        return false;
+      } catch {
+        return false; // 错误 toast 已由 syncPropertyWrite 弹出
+      }
+    },
+    [syncPropertyWrite, bumpViewRefresh],
+  );
+
+  // S5 行创建：view.addRow → 刷新行集与文件清单。
+  const addViewRow = useCallback(async () => {
+    if (!selected) return;
+    try {
+      const value = await executeCommand("view.addRow", { viewPath: selected });
+      const rel = (value as { rel_path?: string })?.rel_path;
+      setToast(rel ? `已新建行 ${rel}` : "已新建行");
+      setToastAction(null);
+      bumpViewRefresh();
+      void refreshFilesRef.current();
+      if (testRef.current?.hook) {
+        void testMarker("view_row_added", { view: selected, rel_path: rel });
+      }
+    } catch (e: unknown) {
+      setToast(errorText(e));
+      setToastAction(null);
+    }
+  }, [selected, bumpViewRefresh]);
+
+  const viewDocPaths = useMemo(
+    () =>
+      fileEntries
+        .filter((e) => e.kind === "md" && e.rel_path.endsWith(".md"))
+        .map((e) => e.rel_path),
+    [fileEntries],
+  );
+
 
   const copyBlockLink = useCallback(
     async (blockId?: string) => {
@@ -1623,6 +1679,43 @@ export default function App() {
           });
         } catch (e: unknown) {
           await testMarker("s4_tag_filter_error", { message: errorText(e) });
+        }
+      }
+      // M2 S5 无窗口 E1 抽样：真实 IPC 行创建 + 属性写回。
+      if (cfg.edit_drive && !cancelled) {
+        const [viewPath, assignment] = cfg.edit_drive.split("|");
+        const eq = assignment?.indexOf("=") ?? -1;
+        const field = eq > 0 ? assignment.slice(0, eq) : "title";
+        const raw = eq > 0 ? assignment.slice(eq + 1) : "";
+        try {
+          const created = (await executeCommand("view.addRow", {
+            viewPath,
+          })) as { rel_path?: string };
+          const rel = created.rel_path ?? null;
+          await testMarker("s5_row_added", { view: viewPath, rel_path: rel });
+          if (rel && field) {
+            const num = Number(raw);
+            const value: PropValue | null =
+              raw === "" ? null : Number.isFinite(num) && raw.trim() !== "" && !Number.isNaN(num) && /^-?\d+(\.\d+)?$/.test(raw)
+                ? num
+                : raw;
+            const result = await setPropertyAndSync({
+              doc: rel,
+              key: field,
+              value,
+              ensureSaved: async () => true,
+              readDoc,
+              attachDoc: async () => {},
+            });
+            await testMarker("s5_cell_committed", {
+              doc: rel,
+              field,
+              value: result ? value : null,
+              hash: result?.hash ?? null,
+            });
+          }
+        } catch (e: unknown) {
+          await testMarker("s5_edit_error", { message: errorText(e) });
         }
       }
     })();
@@ -2332,7 +2425,7 @@ export default function App() {
           {vault ? (
             <FileTree
               key={vault.root}
-              entries={fileEntries}
+              entries={fileEntries.filter((e) => !viewPaths.has(e.rel_path))}
               folders={fileFolders}
               warnings={[...vault.warnings, ...fileWarnings]}
               rootName={vault.name}
@@ -2340,6 +2433,30 @@ export default function App() {
               selected={selected}
               onOpen={(entry) => void selectDoc(entry.rel_path)}
               onCreateDoc={(folder) => void createDoc(folder)}
+              views={viewItems}
+              onCreateView={async () => {
+                // 默认落当前根 library/；folder 可在创建后手改 frontmatter
+                const name = `视图-${new Date().toISOString().slice(0, 10)}`;
+                try {
+                  const value = await executeCommand(
+                    "view.create",
+                    { folder: "library", name },
+                    buildCommandContext(
+                      selected,
+                      docSession.ref.current?.coordinator?.isDirty() ?? false,
+                    ),
+                  );
+                  const rel = (value as { rel_path?: string })?.rel_path ?? null;
+                  await refreshViewsRef.current();
+                  await refreshFilesRef.current();
+                  if (rel) void selectDoc(rel, true);
+                  return rel;
+                } catch (e: unknown) {
+                  setToast(errorText(e));
+                  setToastAction(null);
+                  return null;
+                }
+              }}
               onCreateFolder={async (folder, name) => {
                 const result = (await executeCommand(
                   "folder.create",
@@ -2441,6 +2558,9 @@ export default function App() {
                     refreshKey={viewRefresh}
                     onOpenDoc={(relPath) => void selectDoc(relPath, true)}
                     onEditSource={editViewSource}
+                    onCommitProperty={commitViewCell}
+                    onAddRow={addViewRow}
+                    docPaths={viewDocPaths}
                     onMarker={(step, data) => {
                       if (testRef.current?.hook) void testMarker(step, data);
                     }}

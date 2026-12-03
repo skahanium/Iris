@@ -173,16 +173,18 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - 错误：无（除 `INTERNAL`）。偏好读写失败在设置面板内提示并回退默认，不作为命令失败。
 - 关于数据：面板复用 `app.about` 的 `{name, version, build, platform}`；`build` 为 `IRIS_BUILD_ID` 或 debug/release 标识（只读，不含机器信息）。
 
-### `view.create`（公共 · M2 S5）
+### `view.create`（公共 · M2 S5 · 已实现）
 
+- 状态：M2 S5 已实现（`session.view_create` + 侧栏数据库分区「＋」/命令面板）。
 - 参数：`folder: string`（视图笔记落盘目录；同值写入 frontmatter `folder` 作为行创建落点，可手改）、`name: string`（视图名，写 `name` 属性）。
 - 返回：`{rel_path: string, hash: string}`（新建 `type: view` 笔记：最小 frontmatter `type/name/layout: table/folder` + 空 `iris` 查询块）。
 - 错误：`INVALID_PARAMS`、`INVALID_NAME`、`INVALID_PATH`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。
 
-### `view.addRow`（公共 · M2 S5）
+### `view.addRow`（公共 · M2 S5 · 已实现）
 
+- 状态：M2 S5 已实现（`session.view_add_row` + ViewPane「＋新建行」）。
 - 参数：`viewPath: string`（`type: view` 笔记路径）。
-- 返回：`{rel_path: string, hash: string}`（按视图 `folder` 新建的行笔记；自动名 `未命名-YYYYMMDD-HHmmss`，创建后可走 `doc.rename` 改名）。
+- 返回：`{rel_path: string, hash: string}`（按视图 `folder` 新建的行笔记；自动名 `未命名-YYYYMMDD-HHmmss`，创建后可走 `doc.rename` 改名；内容为最小 frontmatter `type: note` 以入行集）。
 - 错误：`NOT_FOUND`（视图不存在）、`INVALID_PARAMS`（视图未声明 `folder`，不允许新建行）、`INVALID_PATH`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。
 
 ### `views_list`（只读 IPC · M2 S2 · 已实现）

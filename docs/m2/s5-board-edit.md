@@ -1,6 +1,6 @@
 # M2 S5 · 编辑、看板与视图管理
 
-> 所属：M2 · 依赖：S3/S4 · 规模：M（4–5 天，roadmap 再扩展） · 状态：未开工
+> 所属：M2 · 依赖：S3/S4 · 规模：M（4–5 天，roadmap 再扩展） · 状态：**完成（2026-12-03）**；单元格编辑/行创建/看板/数据库分区落地，E1 抽样通过
 > 总纲：[plan.md](plan.md) · 契约：[spec §2.6/§3.3](../spec.md) · 设计：看板屏（S0 评审产出）
 
 ## 1. 目标
@@ -74,3 +74,26 @@
 - **风险**：单元格编辑与 CM6/视图撤销纠缠；看板拖拽写回竞态。
 - **缓解**：一律走 `property.set` 协议（活动缓冲重挂）；拖拽写回用 `expectedHash` 冲突提示。
 - **退出**：演示脚本可跑；S6 只收口不再改交互。
+
+## 7. 实施记录（2026-12-03）
+
+**代码**
+
+- **命令与内核**：`session.view_create`（最小 frontmatter `type/name/layout: table/folder` + 空 `iris` 块）与 `session.view_add_row`（`folder` 必填、自动名 `未命名-YYYYMMDD-HHmmss`、内容 `type: note` 入行集）；`commands.rs` 注册 `view.create`/`view.addRow`（Public，when=HasVault）并冻结返回 `{rel_path, hash}`。
+- **单元格编辑**：`CellEditor.tsx`（八类最小控件，复用 `properties.ts` 的 `textToValue/validateText/isDirtyValue`）；ViewPane 首列（身份列）点击打开笔记、其余可编辑列点击进编辑；Enter/失焦提交、Esc 还原；写回走 `syncPropertyWrite`（property.set 活动缓冲协议）+ 单步撤销 toast；写失败保留草稿。
+- **看板**：`BoardPane.tsx`——列序 = `group` options 声明序 + 尾部「未分组」（空列显示「拖到此处」）；卡片 = 标题 + 元信息（屏 8 密度）；拖拽/键盘 ←/→ 换列 = 写回 `group` 属性；220px 固定列宽、≤880px 横向滚动。
+- **视图管理**：FileTree「数据库」分区（视图清单 + ＋ 新建视图）；普通笔记列表隐藏 `type: view`；`view.create` 默认落 `library/`、创建后打开并可手改 frontmatter。
+
+**测试与证据**
+
+- Rust：`view_create_and_add_row_commands`（模板/重名/空参/无 folder/非视图）全过；workspace 356 全绿。
+- 前端：ViewPane 新增单元格编辑（首列打开/编辑提交/Esc）、新建行、看板键盘换列 4 项；App 集成测试改走数据库分区；332 全绿。
+- E1 抽样（`scripts/accept-m2-edit.sh`，真实应用进程 + 真实 IPC/磁盘）：`view.addRow` → `library/未命名-*`，`property.set title=新建文献` 磁盘 frontmatter 已写入。证据 `docs/m2/evidence/v0.4.0/m2-s5-e1-sample.txt`、`m2-s5-markers.jsonl`（降级 E1：无键鼠/拖拽截图，与 S1/S4 headless 同口径；组件交互由 vitest 覆盖）。
+- 门禁：fmt/clippy -D warnings、typecheck/lint/test/build、check-version/boundaries 全过。
+
+**交互裁定**
+
+- 首列（身份列，通常 title）点击 = 打开笔记（保留 S3「行点击跳转」与设计基线）；其余注册表属性列点击 = 进编辑。title 的直接编辑走属性面板。
+- 新建行内容为 `type: note` 最小 frontmatter（保证入行集）；字段值由单元格编辑/属性面板补全。
+- 看板拖拽的键盘等价 = 卡片聚焦后 ←/→ 换列（屏 8 基线）。
+- **演示脚本覆盖**（roadmap 演示语）：评分过滤/状态分组 = 金样 q2/q6（S4 全量对拍）；拖拽换列 = 看板键盘换列测试（onMoveRow 写回 group）；新建行 = `accept-m2-edit.sh`（E1）。四条演示语均有可执行证据。

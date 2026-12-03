@@ -1499,13 +1499,15 @@ describe("App 导航守卫与关窗", () => {
         },
       ],
       errors: [],
+      warnings: [],
       truncated: false,
     });
 
     render(<App />);
     await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
     fireEvent.keyDown(window, { key: "o", metaKey: true });
-    fireEvent.click(await screen.findByTitle("文献库.md"));
+    // 视图在侧栏「数据库」分区（普通文件列表隐藏 type: view）
+    fireEvent.click(await screen.findByTitle("文献库（table）"));
     await waitFor(() =>
       expect(h.viewQuery).toHaveBeenCalledWith("文献库.md"),
     );

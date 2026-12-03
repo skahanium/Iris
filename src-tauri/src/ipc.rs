@@ -503,6 +503,8 @@ pub fn test_config() -> Result<Value, IpcError> {
         "settings_drive": std::env::var("IRIS_TEST_SETTINGS_DRIVE").ok(),
         // M2 S4：无窗口 E1 抽样——视图查询 + tag: 过滤（`viewPath` 或 `viewPath|tag:<值>`）。
         "query_drive": std::env::var("IRIS_TEST_QUERY_DRIVE").ok(),
+        // M2 S5：无窗口 E1 抽样——行创建 + 属性写回（`viewPath|field=value`）。
+        "edit_drive": std::env::var("IRIS_TEST_EDIT_DRIVE").ok(),
     }))
 }
 

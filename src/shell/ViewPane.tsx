@@ -1,5 +1,6 @@
-// 只读薄表格（M2 S3）：视图=笔记；表格 + 说明文字 + iris 查询摘要。
-// 列宽/排序是视图本地状态（`.iris/view_state.json`，ADR-0014），不改视图文件。
+// 视图表格（M2 S3 只读 / S5 单元格编辑与行创建）：视图=笔记。
+// 列宽/排序/折叠是视图本地状态（`.iris/view_state.json`，ADR-0014），不改视图文件。
+// 单元格编辑走 property.set（活动缓冲协议），不进 CM6 撤销。
 
 import {
   useCallback,
@@ -19,10 +20,14 @@ import {
   viewQuery,
   viewStateGet,
 } from "../ipc/commands";
+import type { PropDef } from "../ipc/bindings/PropDef";
 import type { RowOut } from "../ipc/bindings/RowOut";
 import type { TypesSnapshot } from "../ipc/bindings/TypesSnapshot";
 import type { ViewQueryResult } from "../ipc/bindings/ViewQueryResult";
 import type { ViewSort } from "../ipc/bindings/ViewSort";
+import { CellEditor } from "./CellEditor";
+import { BoardPane } from "./BoardPane";
+import type { PropValue } from "./properties";
 import { parseViewNote, sortRows } from "./viewNote";
 import styles from "./ViewPane.module.css";
 
@@ -35,6 +40,16 @@ export interface ViewPaneProps {
   onOpenDoc: (relPath: string) => void;
   /** 视图源码编辑入口（复用文档编辑器；S3 不做 DSL 编辑 UI）。 */
   onEditSource?: () => void;
+  /** 单元格写回（property.set 活动缓冲协议）；返回是否成功。 */
+  onCommitProperty?: (
+    doc: string,
+    key: string,
+    value: PropValue | null,
+  ) => Promise<boolean>;
+  /** 新建行（view.addRow）；成功后由上层刷新。 */
+  onAddRow?: () => Promise<void>;
+  /** note_ref 候选路径。 */
+  docPaths?: string[];
   onMarker?: (step: string, data?: unknown) => void;
 }
 
@@ -92,6 +107,18 @@ function labelsFromTypes(snapshot: TypesSnapshot): Record<string, string> {
   return out;
 }
 
+/** 字段 → PropDef（单元格控件用；跨类型同名取先声明者）。 */
+function defsFromTypes(snapshot: TypesSnapshot): Record<string, PropDef> {
+  const out: Record<string, PropDef> = {};
+  for (const def of Object.values(snapshot.types)) {
+    if (!def) continue;
+    for (const [key, prop] of Object.entries(def.properties)) {
+      if (prop && !out[key]) out[key] = prop;
+    }
+  }
+  return out;
+}
+
 function formatCell(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (Array.isArray(value)) {
@@ -113,6 +140,9 @@ export function ViewPane({
   refreshKey,
   onOpenDoc,
   onEditSource,
+  onCommitProperty,
+  onAddRow,
+  docPaths,
   onMarker,
 }: ViewPaneProps) {
   const [result, setResult] = useState<ViewQueryResult | null>(null);
@@ -121,10 +151,16 @@ export function ViewPane({
   const [retry, setRetry] = useState(0);
   const [stateReady, setStateReady] = useState(false);
   const [labels, setLabels] = useState<Record<string, string>>({});
+  const [defs, setDefs] = useState<Record<string, PropDef>>({});
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [localSort, setLocalSort] = useState<ViewSort | null>(null);
   /** 查询摘要折叠态（`.iris` 本地状态，spec v0.29）；默认折叠。 */
   const [queryCollapsed, setQueryCollapsed] = useState(true);
+  /** 正在编辑的单元格（S5）；null = 无编辑。 */
+  const [editing, setEditing] = useState<{ path: string; field: string } | null>(
+    null,
+  );
+  const [addingRow, setAddingRow] = useState(false);
   const [resizing, setResizing] = useState<{
     field: string;
     startX: number;
@@ -230,7 +266,9 @@ export function ViewPane({
     let cancelled = false;
     void typesGet()
       .then((snapshot) => {
-        if (!cancelled) setLabels(labelsFromTypes(snapshot));
+        if (cancelled) return;
+        setLabels(labelsFromTypes(snapshot));
+        setDefs(defsFromTypes(snapshot));
       })
       .catch(() => {
         if (!cancelled) setLabels({ ...VIRTUAL_LABELS });
@@ -309,6 +347,31 @@ export function ViewPane({
       }
     },
     [docPath],
+  );
+
+  /** 单元格写回（property.set 活动缓冲协议）；成功后关闭编辑器并重查。 */
+  const commitCell = useCallback(
+    async (path: string, field: string, value: PropValue | null): Promise<boolean> => {
+      if (!onCommitProperty) return false;
+      try {
+        const ok = await onCommitProperty(path, field, value);
+        if (ok) {
+          setEditing(null);
+          markerRef.current?.("view_cell_committed", { path, field, value });
+          // 写后行集字段变化：触发上层 refreshKey 或本地重查
+          setRetry((n) => n + 1);
+        }
+        return ok;
+      } catch (error: unknown) {
+        markerRef.current?.("view_cell_error", {
+          path,
+          field,
+          message: errorText(error),
+        });
+        return false;
+      }
+    },
+    [onCommitProperty],
   );
 
   const persistWidth = useCallback(
@@ -555,8 +618,13 @@ export function ViewPane({
         <button
           type="button"
           className={styles.newRow}
-          disabled
-          title="单元格编辑与新建行在 M2 S5 提供"
+          disabled={!onAddRow || addingRow}
+          title={onAddRow ? "按视图 folder 新建行" : "视图未声明 folder"}
+          onClick={() => {
+            if (!onAddRow || addingRow) return;
+            setAddingRow(true);
+            void onAddRow().finally(() => setAddingRow(false));
+          }}
         >
           ＋ 新建行
         </button>
@@ -590,10 +658,25 @@ export function ViewPane({
         </div>
       )}
 
-      {result?.layout === "board" && (
-        <div className={styles.notice} role="status">
-          看板布局将在 M2 S5 提供；当前以表格显示。
-        </div>
+      {result?.layout === "board" && result.group && rows.length > 0 && (
+        <BoardPane
+          rows={rows}
+          groupField={result.group}
+          groupDef={defs[result.group]}
+          titleField={columns.includes("title") ? "title" : (columns[0] ?? "title")}
+          metaFields={columns}
+          onMoveRow={async (path, value) => {
+            if (!onCommitProperty) return false;
+            const ok = await onCommitProperty(path, result.group!, value);
+            if (ok) setRetry((n) => n + 1);
+            return ok;
+          }}
+          onOpenDoc={(path) => {
+            markerRef.current?.("view_row_open", { path });
+            onOpenDoc(path);
+          }}
+          onMarker={onMarker}
+        />
       )}
 
       {!loadError && queryErrors.length === 0 && loading && !result && (
@@ -611,7 +694,11 @@ export function ViewPane({
           </div>
         )}
 
-      {!loadError && queryErrors.length === 0 && rows.length > 0 && (
+      {/* 看板有 group 时渲染 BoardPane；其余（table / 看板缺 group）走表格 */}
+      {!loadError &&
+        queryErrors.length === 0 &&
+        rows.length > 0 &&
+        !(result?.layout === "board" && result.group) && (
         <div className={styles.tableWrap} ref={containerRef}>
           <table
             className={styles.table}
@@ -699,7 +786,24 @@ export function ViewPane({
                   data-error={row.error ? "true" : undefined}
                   tabIndex={0}
                   aria-label={`打开 ${formatCell(row.fields.title) === "—" ? row.path : formatCell(row.fields.title)}`}
-                  onClick={() => {
+                  onClick={(event) => {
+                    const cell = (event.target as HTMLElement).closest("td");
+                    const field = cell?.getAttribute("data-field") ?? "";
+                    // 首列（身份列）点击 = 打开笔记；其余可编辑列 = 进编辑（spec §3.3）
+                    const isIdentity = field === columns[0];
+                    const editable =
+                      !isIdentity &&
+                      Boolean(onCommitProperty) &&
+                      Boolean(defs[field]);
+                    if (editable && cell) {
+                      event.stopPropagation();
+                      setEditing({ path: row.path, field });
+                      markerRef.current?.("view_cell_edit", {
+                        path: row.path,
+                        field,
+                      });
+                      return;
+                    }
                     markerRef.current?.("view_row_open", { path: row.path });
                     onOpenDoc(row.path);
                   }}
@@ -711,25 +815,59 @@ export function ViewPane({
                     }
                   }}
                 >
-                  {columns.map((field, index) => (
-                    <td
-                      key={field}
-                      className={
-                        numericColumns.has(field) ? styles.numeric : undefined
-                      }
-                    >
-                      {formatCell(row.fields[field])}
-                      {index === 0 && row.error && (
-                        <span
-                          className={styles.rowError}
-                          title={row.error}
-                          aria-label={row.error}
-                        >
-                          ⚠
-                        </span>
-                      )}
-                    </td>
-                  ))}
+                  {columns.map((field, index) => {
+                    const isEditing =
+                      editing?.path === row.path && editing.field === field;
+                    const isIdentity = index === 0;
+                    const editable =
+                      !isIdentity &&
+                      Boolean(onCommitProperty) &&
+                      Boolean(defs[field]);
+                    return (
+                      <td
+                        key={field}
+                        data-field={field}
+                        data-editable={editable ? "true" : undefined}
+                        className={
+                          numericColumns.has(field) ? styles.numeric : undefined
+                        }
+                        onClick={
+                          editable
+                            ? (e) => {
+                                e.stopPropagation();
+                                setEditing({ path: row.path, field });
+                              }
+                            : undefined
+                        }
+                      >
+                        {isEditing && editable ? (
+                          <CellEditor
+                            value={(row.fields[field] ?? null) as PropValue}
+                            def={defs[field]}
+                            readOnly={false}
+                            docPaths={docPaths ?? []}
+                            onCommit={(value) =>
+                              commitCell(row.path, field, value)
+                            }
+                            onCancel={() => setEditing(null)}
+                          />
+                        ) : (
+                          <>
+                            {formatCell(row.fields[field])}
+                            {index === 0 && row.error && (
+                              <span
+                                className={styles.rowError}
+                                title={row.error}
+                                aria-label={row.error}
+                              >
+                                ⚠
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
