@@ -4,11 +4,11 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：**M1a、M1b（macOS）技术验收通过**；M1b 的 100 条真实文献 DoD 与 release 冷启动为 PARTIAL/curated（`v0.3.0`；v0.2.0–v0.2.6 tag 不动，2026-12-01）；spec v0.24
+- 状态：**M1a、M1b（macOS）技术验收通过**（v0.3.0 + v0.3.1 自检补丁）；**M2 S0 交付完成，待评审确认**（`v0.4.0`）；spec v0.26
 - 文档入口：[docs/README.md](docs/README.md)
 - M0 施工方案：[docs/m0/README.md](docs/m0/README.md)
 - M1a 收口入口：[docs/m1a/README.md](docs/m1a/README.md)（施工记录已归档）
-- 下一阶段入口：[docs/m1b/README.md](docs/m1b/README.md)
+- 下一阶段入口：[docs/m2/README.md](docs/m2/README.md)（分步计划 [plan](docs/m2/plan.md)）
 - 协作须知：[AGENTS.md](AGENTS.md)
 
 ## 是什么

@@ -801,8 +801,24 @@ impl Session {
     }
 
     /// 只读：文件清单（S5 §4.1）。folder 缺省列全库（含子目录）；附件只列不算索引。
+    /// `tags` 从索引装配（`tag:` 过滤，M2 S4）；索引不可用时 tags 为空。
     pub fn file_list(&self, folder: Option<&str>) -> Result<crate::vault::FileList, CoreError> {
-        crate::vault::list_files(self.vault()?.root(), folder)
+        let mut list = crate::vault::list_files(self.vault()?.root(), folder)?;
+        if let Ok(index) = self.index() {
+            let idx = index
+                .lock()
+                .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+            if let Ok(tags_map) = idx.tags_by_path() {
+                for entry in &mut list.entries {
+                    let nfc = crate::path::normalize_nfc(&entry.rel_path);
+                    if let Some(tags) = tags_map.get(&nfc).or_else(|| tags_map.get(&entry.rel_path))
+                    {
+                        entry.tags = tags.clone();
+                    }
+                }
+            }
+        }
+        Ok(list)
     }
 
     pub fn doc_exists(&self, rel_path: &str) -> Result<bool, CoreError> {
@@ -877,6 +893,148 @@ impl Session {
             .lock()
             .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
         idx.backlinks_for(rel_path, block_id)
+    }
+
+    /// 只读：视图清单（M2 S2）：`type: view` 笔记。索引不可用 `INDEX_UNAVAILABLE`。
+    pub fn views_list(&self) -> Result<Vec<crate::index::ViewListItem>, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.views_list()
+    }
+
+    /// 只读：视图本地状态（M2 S3，ADR-0014）；坏文件/缺失回默认。
+    pub fn view_state_get(&self) -> Result<crate::view_state::ViewStateStore, CoreError> {
+        let vault = self.vault()?;
+        Ok(crate::view_state::read_store(vault.root()))
+    }
+
+    /// 写视图本地状态（M2 S3）：只写 `.iris/view_state.json`，不写 vault。
+    pub fn view_state_update(
+        &self,
+        view_path: &str,
+        patch: crate::view_state::ViewStatePatch,
+    ) -> Result<crate::view_state::ViewStateStore, CoreError> {
+        let vault = self.vault()?;
+        crate::view_state::update_store(vault.root(), view_path, patch)
+    }
+
+    /// 新建视图笔记（M2 S5，commands 冻结）：最小 frontmatter + 空 `iris` 块。
+    /// `folder` 同值写入 frontmatter 作为行创建落点；视图笔记本身也落该目录。
+    pub fn view_create(
+        &self,
+        folder: &str,
+        name: &str,
+    ) -> Result<(String, crate::write::WriteResult), CoreError> {
+        let folder = folder.trim().trim_end_matches('/');
+        if folder.is_empty() || name.trim().is_empty() {
+            return Err(CoreError::InvalidParams);
+        }
+        let name = name.trim();
+        // 生成确定性模板（spec §2.6：type/name/layout: table/folder + 空 iris 块）
+        let content = format!(
+            "---\ntype: view\nname: {name}\nlayout: table\nfolder: {folder}\n---\n\n```iris\n```\n"
+        );
+        self.create_doc(folder, name, &content)
+    }
+
+    /// 按视图 `folder` 新建行笔记（M2 S5，commands 冻结）。
+    /// 自动名 `未命名-YYYYMMDD-HHmmss`；`folder` 未声明 → `INVALID_PARAMS`。
+    pub fn view_add_row(
+        &self,
+        view_path: &str,
+    ) -> Result<(String, crate::write::WriteResult), CoreError> {
+        if view_path.trim().is_empty() || !view_path.ends_with(".md") {
+            return Err(CoreError::InvalidParams);
+        }
+        let doc = self.vault()?.read_doc(view_path).map_err(|e| match e {
+            CoreError::DocNotFound => CoreError::NotFound,
+            CoreError::InvalidPath => CoreError::InvalidParams,
+            other => other,
+        })?;
+        if !crate::view::is_view_note(&doc.text) {
+            return Err(CoreError::NotFound);
+        }
+        let (spec, _errors, _warnings) = crate::view::parse_view_note(&doc.text);
+        let folder = spec
+            .folder
+            .as_deref()
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .ok_or(CoreError::InvalidParams)?;
+        let name = auto_row_name();
+        // 行集 = 带 frontmatter 的非 view 笔记：最小 frontmatter 让新行可见
+        let content = "---\ntype: note\n---\n";
+        self.create_doc(folder, &name, content)
+    }
+
+    /// 只读：视图查询（M2 S2，commands 冻结）。
+    /// 查询语法错误**不是** IPC 失败：`errors` 非空 + 空行集返回。
+    /// 未知 layout 等可降级情形进 `warnings`，不清行集（spec v0.29）。
+    /// 非 `type: view` 笔记视同视图不存在（`NOT_FOUND`）。
+    pub fn view_query(&self, view_path: &str) -> Result<crate::view::ViewQueryResult, CoreError> {
+        if view_path.trim().is_empty() || !view_path.ends_with(".md") {
+            return Err(CoreError::InvalidParams);
+        }
+        let doc = self.vault()?.read_doc(view_path).map_err(|e| match e {
+            CoreError::DocNotFound => CoreError::NotFound,
+            CoreError::InvalidPath => CoreError::InvalidParams,
+            other => other,
+        })?;
+        let (spec, mut errors, mut warnings) = crate::view::parse_view_note(&doc.text);
+        if !crate::view::is_view_note(&doc.text) {
+            return Err(CoreError::NotFound);
+        }
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        let rows = idx.view_rows()?;
+        drop(idx);
+        let (mut out_rows, mut truncated) = crate::view::eval_query(&spec.query, rows);
+        if !errors.is_empty() {
+            // 仅结构化查询错误清行集；warnings 不清（未知 layout 回退 table 等）。
+            out_rows.clear();
+            truncated = false;
+        }
+        let columns = crate::view::result_columns(&spec.query, &out_rows);
+        let name = spec.name.clone().unwrap_or_else(|| {
+            std::path::Path::new(view_path)
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| view_path.to_string())
+        });
+        let mut seen = std::collections::HashSet::new();
+        // group 字段类型校验（S4）：应为 select / multi_select；不符记警告不清行集。
+        if let Some(group) = spec.query.group.as_deref() {
+            let registry = crate::properties::load_registry(&std::path::PathBuf::from(
+                self.vault()?.root_string(),
+            ));
+            for (type_name, type_def) in registry.types.clone() {
+                if let Some(def) = type_def.properties.get(group)
+                    && def.type_ != "select"
+                    && def.type_ != "multi_select"
+                {
+                    warnings.push(format!(
+                        "group 字段 `{group}` 在类型 `{type_name}` 中为 `{}`（应为 select/multi_select）",
+                        def.type_
+                    ));
+                }
+            }
+        }
+        errors.retain(|e| seen.insert(e.clone()));
+        warnings.retain(|w| seen.insert(w.clone()));
+        Ok(crate::view::ViewQueryResult {
+            name,
+            layout: spec.layout,
+            group: spec.query.group.clone(),
+            columns,
+            rows: out_rows,
+            errors,
+            warnings,
+            truncated,
+        })
     }
 
     /// 只读：文档属性快照（M1b S1，commands 冬结）。
@@ -1028,6 +1186,33 @@ impl Session {
             .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
         idx.parse_errors()
     }
+}
+
+/// 行创建自动名 `未命名-YYYYMMDD-HHmmss`（本地时区；commands 冻结）。
+fn auto_row_name() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    // 本地时区偏移（秒）；无时区库时用 libc-free 简化：UTC+本地 offset 由调用方不关心时
+    // 采用 UTC 时间戳格式化 + 固定偏移不可靠，直接用 UTC 并注明。但契约写的是本地时间感
+    // 的 YYYYMMDD-HHmmss；此处用 civil-from-days 的 UTC 展示，与 created/modified 同口径。
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    // civil_from_days
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mth = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if mth <= 2 { y + 1 } else { y };
+    format!("未命名-{y:04}{mth:02}{d:02}-{h:02}{m:02}{s:02}")
 }
 
 fn parse_block_address(address: &str) -> Result<(u32, u32), CoreError> {

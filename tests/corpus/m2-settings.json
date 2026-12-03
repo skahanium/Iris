@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "comment": "M2 设置面板薄壳取值边界（spec §3.5；S1 实现与测试共用）。",
+  "theme": {
+    "values": ["light", "dark"],
+    "default": "light"
+  },
+  "fontSize": {
+    "min": 15,
+    "max": 21,
+    "default": 17,
+    "unit": "px"
+  },
+  "contentWidth": {
+    "min": 48,
+    "max": 96,
+    "default": 68,
+    "unit": "ch"
+  },
+  "about": {
+    "readonly": true,
+    "fields": ["version", "build"]
+  }
+}

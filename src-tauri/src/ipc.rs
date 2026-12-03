@@ -346,6 +346,49 @@ pub async fn backlinks_for(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：视图清单（M2 S2）。
+#[tauri::command]
+pub async fn views_list(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<iris_core::index::ViewListItem>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.views_list()?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：视图查询（M2 S2）。查询语法错误经 `errors` 返回，不是 IPC 失败。
+#[tauri::command]
+pub async fn view_query(
+    state: tauri::State<'_, AppState>,
+    view_path: String,
+) -> Result<iris_core::view::ViewQueryResult, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.view_query(&view_path)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：视图本地状态（M2 S3）。坏文件/缺失回默认。
+#[tauri::command]
+pub async fn view_state_get(
+    state: tauri::State<'_, AppState>,
+) -> Result<iris_core::view_state::ViewStateStore, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        Ok(session.view_state_get()?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：文档属性快照（M1b S1）。索引不可用 `INDEX_UNAVAILABLE`；
 /// 文档不存在 `DOC_NOT_FOUND`；坏 frontmatter 经 `warnings` 返回可展示说明。
 #[tauri::command]
@@ -456,6 +499,12 @@ pub fn test_config() -> Result<Value, IpcError> {
         "backlink_doc": std::env::var("IRIS_TEST_BACKLINK_DOC").ok(),
         "perf": std::env::var("IRIS_TEST_PERF").ok().as_deref() == Some("1"),
         "input": std::env::var("IRIS_TEST_INPUT").ok().as_deref() == Some("1"),
+        // M2 S1：无窗口环境下的降级 E1 驱动（同一 updateAppearance 路径）。
+        "settings_drive": std::env::var("IRIS_TEST_SETTINGS_DRIVE").ok(),
+        // M2 S4：无窗口 E1 抽样——视图查询 + tag: 过滤（`viewPath` 或 `viewPath|tag:<值>`）。
+        "query_drive": std::env::var("IRIS_TEST_QUERY_DRIVE").ok(),
+        // M2 S5：无窗口 E1 抽样——行创建 + 属性写回（`viewPath|field=value`）。
+        "edit_drive": std::env::var("IRIS_TEST_EDIT_DRIVE").ok(),
     }))
 }
 
@@ -579,13 +628,15 @@ mod tests {
         let ok = execute_request(
             &state,
             CommandRequest {
-                id: "app.about".into(),
+                id: "app.openSettings".into(),
                 params: serde_json::Value::Null,
                 context: None,
             },
         )
         .unwrap();
         assert!(ok.ok);
+        let value = ok.value.unwrap();
+        assert_eq!(value["action"], "openSettings");
 
         let err = execute_request(
             &state,
@@ -611,12 +662,18 @@ mod tests {
 
         let none = ids(false, false, None);
         assert!(none.contains(&"app.about".to_string()));
+        // 应用级设置命令无 vault 亦可执行（M2 S1）。
+        assert!(none.contains(&"app.openSettings".to_string()));
         assert!(!none.contains(&"doc.create".to_string()));
         assert!(!none.contains(&"index.rebuild".to_string()));
 
         let vault = ids(true, false, None);
         assert!(vault.contains(&"doc.create".to_string()));
         assert!(vault.contains(&"doc.openQuickly".to_string()));
+        assert!(
+            vault.contains(&"view.state".to_string()),
+            "S3 视图本地状态需要 vault"
+        );
         assert!(!vault.contains(&"index.rebuild".to_string()));
 
         let index = ids(

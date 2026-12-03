@@ -18,9 +18,12 @@ use crate::search::{
     SearchHit, is_short_query, like_literal_pattern, like_pattern, relevance_score, text_snippet,
 };
 use crate::vault::DocMeta;
+use crate::view::{self, Layout};
 
-/// v5（M1b S4）：新增块级 FTS5 trigram 表；索引可丢弃，版本不符删库重建。
-pub const SCHEMA_VERSION: &str = "5";
+/// v6（M2 S2）：documents 增 `created_ms` / `has_frontmatter`，供视图行集与
+/// `created/modified` 虚字段；索引可丢弃，版本不符删库重建。
+/// （v5 = M1b S4 块级 FTS5 trigram 表。）
+pub const SCHEMA_VERSION: &str = "6";
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IndexStatus {
@@ -123,6 +126,14 @@ pub struct PropertyRow {
 pub struct DocProperties {
     pub parse_error: Option<String>,
     pub rows: Vec<PropertyRow>,
+}
+
+/// 视图清单项（`views_list`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct ViewListItem {
+    pub path: String,
+    pub name: String,
+    pub layout: Layout,
 }
 
 /// 只重算受影响的候选 ID：全库唯一 → effective；否则降级为 NULL。
@@ -483,6 +494,8 @@ impl Indexer {
                title         TEXT NOT NULL,
                size          INTEGER NOT NULL,
                mtime_ms      INTEGER NOT NULL,
+               created_ms    INTEGER NOT NULL DEFAULT 0,
+               has_frontmatter INTEGER NOT NULL DEFAULT 0,
                hash          TEXT NOT NULL,
                indexed_at_ms INTEGER NOT NULL,
                parse_status  TEXT NOT NULL DEFAULT 'ok',
@@ -611,7 +624,18 @@ impl Indexer {
             }
         };
         let size = bytes.len();
-        let mtime = std::fs::metadata(&path).map(|m| mtime_ms(&m)).unwrap_or(0);
+        let (mtime, created) = std::fs::metadata(&path)
+            .map(|m| {
+                let modified = mtime_ms(&m);
+                let created = m
+                    .created()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(modified);
+                (modified, created)
+            })
+            .unwrap_or((0, 0));
         let hash = blake3::hash(&bytes).to_hex().to_string();
         let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
         let title = crate::path::normalize_nfc(name.strip_suffix(".md").unwrap_or(name));
@@ -655,11 +679,12 @@ impl Indexer {
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
         tx.execute(
-            "INSERT INTO documents (path, path_nfc, title, size, mtime_ms, hash, indexed_at_ms, parse_status, parse_error)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO documents (path, path_nfc, title, size, mtime_ms, created_ms, has_frontmatter, hash, indexed_at_ms, parse_status, parse_error)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(path) DO UPDATE SET
                path_nfc = excluded.path_nfc,
                title = excluded.title, size = excluded.size, mtime_ms = excluded.mtime_ms,
+               created_ms = excluded.created_ms, has_frontmatter = excluded.has_frontmatter,
                hash = excluded.hash, indexed_at_ms = excluded.indexed_at_ms,
                parse_status = excluded.parse_status, parse_error = excluded.parse_error",
             params![
@@ -668,6 +693,8 @@ impl Indexer {
                 title,
                 size as i64,
                 mtime,
+                created,
+                (parsed.body_offset > 0) as i64,
                 hash,
                 now,
                 parse_status,
@@ -840,11 +867,12 @@ impl Indexer {
             .transaction()
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute(
-            "INSERT INTO documents (path, path_nfc, title, size, mtime_ms, hash, indexed_at_ms, parse_status, parse_error)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'error', ?8)
+            "INSERT INTO documents (path, path_nfc, title, size, mtime_ms, created_ms, has_frontmatter, hash, indexed_at_ms, parse_status, parse_error)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'error', ?10)
              ON CONFLICT(path) DO UPDATE SET
                path_nfc = excluded.path_nfc,
                title = excluded.title, size = excluded.size, mtime_ms = excluded.mtime_ms,
+               created_ms = excluded.created_ms, has_frontmatter = excluded.has_frontmatter,
                hash = excluded.hash, indexed_at_ms = excluded.indexed_at_ms,
                parse_status = 'error', parse_error = excluded.parse_error",
             params![
@@ -853,6 +881,8 @@ impl Indexer {
                 title,
                 size as i64,
                 mtime,
+                mtime,
+                0,
                 hash,
                 now,
                 message
@@ -1396,6 +1426,212 @@ impl Indexer {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         Ok(DocProperties { parse_error, rows })
+    }
+
+    /// 视图清单（`views_list`）：`type: view` 笔记。
+    pub fn views_list(&self) -> Result<Vec<ViewListItem>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT d.path, d.title, p.value_json
+                 FROM documents d
+                 JOIN properties p ON p.doc_id = d.id
+                 WHERE p.key = 'type' AND p.value_json = '\"view\"'
+                 ORDER BY d.path",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (path, title, _layout_json) =
+                row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            // name/layout 从视图 frontmatter 读（views_list 只做清单；
+            // 详细形状由 view_query 解析），此处 name 先回退文件名。
+            let name = self
+                .view_frontmatter_string(&path, "name")?
+                .unwrap_or(title);
+            let layout = match self.view_frontmatter_string(&path, "layout")?.as_deref() {
+                Some("board") => Layout::Board,
+                _ => Layout::Table,
+            };
+            out.push(ViewListItem { path, name, layout });
+        }
+        Ok(out)
+    }
+
+    /// `tag:` 过滤用（M2 S4）：path → `tags`（multi_select）成员列表。
+    /// 值形态为 JSON 数组（字符串元素）；缺失/坏值为空列表。
+    pub fn tags_by_path(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, Vec<String>>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT d.path, p.value_json
+                 FROM documents d
+                 JOIN properties p ON p.doc_id = d.id
+                 WHERE p.key = 'tags'
+                 ORDER BY d.path",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut out = std::collections::BTreeMap::new();
+        for row in rows {
+            let (path, json) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            let tags: Vec<String> = serde_json::from_str::<serde_json::Value>(&json)
+                .ok()
+                .and_then(|v| v.as_array().cloned())
+                .map(|arr| {
+                    arr.into_iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            out.insert(path, tags);
+        }
+        Ok(out)
+    }
+    fn view_frontmatter_string(
+        &self,
+        rel_path: &str,
+        key: &str,
+    ) -> Result<Option<String>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT value_json FROM properties
+                 WHERE doc_id = (SELECT id FROM documents WHERE path = ?1) AND key = ?2",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let val: Option<String> = stmt
+            .query_row(params![rel_path, key], |r| r.get(0))
+            .optional()
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+            .flatten();
+        Ok(val.and_then(|json| {
+            serde_json::from_str::<serde_json::Value>(&json)
+                .ok()
+                .and_then(|v| v.as_str().map(|s| s.to_string()))
+        }))
+    }
+
+    /// 查询行装配（`view_query` 用）：带 frontmatter 的非 view 笔记 →
+    /// `RowIn`（frontmatter 键 + 虚字段 title/path/created/modified/
+    /// backlinks/backlinks_count）。
+    pub fn view_rows(&self) -> Result<Vec<view::RowIn>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT id, path, title, mtime_ms, created_ms FROM documents
+                 WHERE has_frontmatter = 1 ORDER BY path",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let docs: Vec<(i64, String, String, i64, i64)> = stmt
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?
+            .collect::<Result<_, _>>()
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+
+        // 属性行一次取回
+        let mut props: std::collections::HashMap<i64, Vec<(String, serde_json::Value)>> =
+            std::collections::HashMap::new();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT doc_id, key, value_json FROM properties")
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        for row in rows {
+            let (doc_id, key, json) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            let value =
+                serde_json::from_str::<serde_json::Value>(&json).unwrap_or(serde_json::Value::Null);
+            props.entry(doc_id).or_default().push((key, value));
+        }
+
+        // 反链来源（NFC 目标键 → 去重来源）
+        let mut backlinks: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT target_doc_nfc, source_doc FROM links WHERE target_doc_nfc IS NOT NULL",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        for row in rows {
+            let (target, source) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            let list = backlinks.entry(target).or_default();
+            if !list.contains(&source) {
+                list.push(source);
+            }
+        }
+
+        let mut out = Vec::new();
+        for (id, path, title, mtime_ms, created_ms) in docs {
+            let entries = props.get(&id).cloned().unwrap_or_default();
+            // 行集 = 带 frontmatter 的非 view 笔记（spec §2.6）
+            let is_view = entries
+                .iter()
+                .any(|(k, v)| k == "type" && v.as_str() == Some("view"));
+            if is_view {
+                continue;
+            }
+            let mut fields: std::collections::BTreeMap<String, serde_json::Value> =
+                std::collections::BTreeMap::new();
+            for (k, v) in entries {
+                fields.insert(k, v);
+            }
+            let nfc = normalize_nfc(&path);
+            let mut bl = backlinks.get(&nfc).cloned().unwrap_or_default();
+            bl.sort();
+            bl.dedup();
+            fields.insert("path".into(), serde_json::Value::String(path.clone()));
+            // frontmatter `title` 优先（注册表可把 title 声明为普通 text 属性）；
+            // 虚字段只补齐缺失，避免覆盖用户字段。
+            fields
+                .entry("title".into())
+                .or_insert(serde_json::Value::String(title));
+            fields.insert(
+                "modified".into(),
+                serde_json::Value::String(view::epoch_ms_to_date(mtime_ms)),
+            );
+            fields.insert(
+                "created".into(),
+                serde_json::Value::String(view::epoch_ms_to_date(created_ms)),
+            );
+            fields.insert("backlinks_count".into(), serde_json::Value::from(bl.len()));
+            fields.insert(
+                "backlinks".into(),
+                serde_json::Value::Array(
+                    bl.into_iter()
+                        .map(serde_json::Value::String)
+                        .collect::<Vec<_>>(),
+                ),
+            );
+            out.push(view::RowIn { path, fields });
+        }
+        Ok(out)
     }
 
     /// `[[` 补全候选：文档标题/路径与 effective 块文本子串匹配。
@@ -2579,6 +2815,7 @@ mod tests {
         crate::search::SearchRange::export_all_to(&dir).unwrap();
         crate::rename::RenameResult::export_all_to(&dir).unwrap();
         crate::rename::RewriteResult::export_all_to(&dir).unwrap();
+        ViewListItem::export_all_to(&dir).unwrap();
     }
 
     #[test]

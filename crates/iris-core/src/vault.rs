@@ -278,6 +278,8 @@ pub struct FileEntry {
     pub size: u64,
     #[ts(type = "number")]
     pub mtime_ms: i64,
+    /// `tags`（multi_select）成员；附件/无 frontmatter 为空。供 `tag:` 过滤（M2 S4）。
+    pub tags: Vec<String>,
 }
 
 /// 只读文件清单（S5）：独立于 documents 表；附件只列不算索引。
@@ -408,6 +410,7 @@ pub fn list_files(root: &Path, folder: Option<&str>) -> Result<FileList, CoreErr
             kind,
             size: meta.len(),
             mtime_ms: mtime_ms(&meta),
+            tags: Vec::new(),
         });
     }
 

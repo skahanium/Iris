@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "note": "视图笔记解析契约（S2 执行对拍；S0 只做引用完整性）。",
+  "views": [
+    {
+      "file": "文献库.md",
+      "name": "文献库",
+      "layout": "table",
+      "folder": "library/",
+      "where": "type = \"source\" and rating >= 4",
+      "sort": "rating desc, title asc",
+      "columns": [
+        "title",
+        "authors",
+        "year",
+        "rating",
+        "status"
+      ],
+      "group": null,
+      "error": false
+    },
+    {
+      "file": "状态看板.md",
+      "name": "状态看板",
+      "layout": "board",
+      "folder": "library/",
+      "where": "type = \"source\"",
+      "sort": null,
+      "columns": [
+        "title",
+        "rating"
+      ],
+      "group": "status",
+      "error": false
+    },
+    {
+      "file": "坏语法.md",
+      "layout": "table",
+      "error": true,
+      "error_kind": "query_syntax"
+    },
+    {
+      "file": "无块.md",
+      "layout": "table",
+      "error": true,
+      "error_kind": "missing_iris"
+    }
+  ]
+}

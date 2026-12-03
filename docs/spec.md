@@ -1,6 +1,6 @@
 # 设计规约：数据与交互契约
 
-> v0.24 · 2026-12-01 · 状态：冻结
+> v0.30 · 2026-12-03 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -165,18 +165,26 @@ columns: [title, authors, year, rating, status]
 - `folder`：新建行的默认落盘位置（必填才允许新建行）。
 - 布局：`table`、`board`。看板的分组字段写在 `iris` 块的 `group` 子句，不写在 frontmatter；示例：`layout: board` + `group: status`。
 - DSL v0.5：
-  - 字段：任意 frontmatter 键 + `title / path / created / modified`。
+  - 字段：任意 frontmatter 键 + `title / path / created / modified / backlinks / backlinks_count`。同名时 frontmatter 键优先（例如注册表声明的 `title` 属性就是行值）；`path / created / modified / backlinks / backlinks_count` 为保留虚字段，frontmatter 同名键不覆盖。
+    - 字段名语法：首字符为 Unicode 字母或 `_`，其余为 Unicode 字母/数字/`_`/`.`（允许 CJK 等非 ASCII 键，与属性键 `validate_property_key` 同宽；`.` 用于嵌套路径展示）；空名、含空白/引号/比较符/括号的键不是合法字段名。运算符 `= != > < >= <=` 可与字段/字面量紧邻（`评分>=4`、`title="x"` 合法）；`and or not` 为 ASCII 关键字，须以空白或子句边界分隔。
+    - `backlinks`：引用本笔记的来源路径列表（vault 相对、NFC 键；数据源 = links 索引反链，去重）；`contains/in/is_empty` 适用。
+    - `backlinks_count`：来源数量（number），可排序（「高被引」）。
   - 运算符：`= != > < >= <= contains starts_with is_empty is_not_empty in`。
   - 逻辑：`and or not` 与括号；优先级 `not` > `and` > `or`。
-  - 值：字符串 `"..."`、数字、ISO 日期、布尔；列表写作 `["a", "b"]`，用于 `in`。
+  - 值：字符串 `"..."`、数字、ISO 日期、布尔；列表写作 `["a", "b"]`，**仅用于 `in`**（`contains`/`starts_with`/比较算子的右值须为标量；列表项不得嵌套）。
   - 子句：`where / sort / limit / columns / group`。
+  - 交付分层：M2 S2 最小集 = `where`（`= != > < >= <=` 与 `and`）、`sort`、`columns`、`limit`、`group`（仅解析/返回，表/看板渲染归 S3/S5）；S4 补齐 `not`、括号、`contains / starts_with / is_empty / is_not_empty / in`。最小集遇到未支持算子返回结构化错误，不静默降级。
   - `group`：看板必填，指定一个 select / multi_select 字段；表格可省略。
   - `contains`：text 为子串匹配；multi_select / note_refs 为成员判断。
   - `note_ref` / `note_refs` 的值是 vault 相对路径，按字符串比较。
-  - `title` = 文件名（不含扩展名）；`path` = vault 相对路径；`created / modified` = 文件系统时间，不读 frontmatter；view 的 `name` 是普通属性，与 `title` 无关。
+  - `title` = frontmatter `title`（若存在），否则文件名（不含扩展名）；`path` = vault 相对路径；`created / modified` = 文件系统时间，不读 frontmatter；view 的 `name` 是普通属性，与 `title` 无关。
   - 多字段排序：`sort: year desc, title asc`，按顺序比较。
-  - 语义：缺失字段取值为空；比较区分大小写；类型不符的条目在视图内标错而非丢弃。
-- 视图行 = 带属性的笔记，允许正文为空。
+  - 语义：缺失字段取值为空（`null`，与空字符串 `""` 不相等；`is_empty` 对缺失与空串均为真；有序比较与 `= ""` 对缺失为假并丢弃，`!=` 为真）；比较区分大小写（字符串按 UTF-8 字节序 = 码点序）；类型不符的条目在视图内标错而非丢弃（含 `in` 列表无类型相容候选时）。
+  - 默认排序：无 `sort` 子句时按 `path` 升序；看板组内按同一排序规则。
+  - 查询块：正文恰好一个 `iris` 块；缺失或多个 → 结构化查询错误（视图顶部就地显示，不丢笔记）。
+  - 错误与警告分级：查询语法错误、缺查询块、多查询块、frontmatter 无法解析 → `errors`（返回空行集，`truncated` 清零）；未知 `layout` 回退 `table`、未知子句以外的可降级情形 → `warnings`（行集照常返回，不因警告清空）。行级类型不符进 `rows[i].error`，行保留。结构化错误文案中的行号为**视图笔记全文的 1-based 绝对行号**（非 `iris` 块内相对行号）。
+- 视图行 = 带 frontmatter 的非 `view` 笔记（字段缺失取空值），允许正文为空；无 frontmatter 的纯正文笔记不入行集。
+- 视图本地状态：列宽/排序/折叠为本地状态，落 `.iris/view_state.json`（可丢弃、删 `.iris/` 回默认），不写 vault、不写视图笔记（ADR-0014）。文件格式 `{version:1, views:{<viewPath>:{columns:{<field>:<px>}, sort:{field, dir:"asc"|"desc"}|null, collapse:{query:boolean}}}}`；`collapse.query` 为查询摘要折叠态（默认 `true` = 折叠为一行摘要，与屏 7 基线一致）；列宽 60–800px 钳制（越界钳制，不报错）；字段名非法在写入命令报 `INVALID_PARAMS`，读盘时对坏文件做清理（丢非法键、钳制宽度）或整文件回默认；坏文件/缺失/版本不符回默认。
 
 ### 2.7 扩展方言（dialect 1）
 
@@ -263,7 +271,7 @@ columns: [title, authors, year, rating, status]
 - **新建**：`+` 复用 `doc.create`，创建实际文件后打开为新标签；不产生未落盘的空白标签。
 - **打开 vault**：入口在 `文件` 菜单的“打开文件夹…”并保留 `⌘O`；侧栏头不再放打开按钮。侧栏与右侧面板的开关都在窗口顶栏。
 - **文件树**：双栏浏览器。上格为文件夹工具条（新建文件夹/排序/全部折叠/全部展开）+ 文件夹树；下格为文件工具条（关闭文件面板/显示隐藏子文件夹文件/搜索/排序/新建笔记）+ 文件夹标题 + 文件清单。两格之间只有一条可拖拽细线；文件行以 1px 分隔。
-- **文件树工具条**：搜索按文件名过滤（支持 `all:` 全库）；排序支持文件夹名称/条目数与文件名称/大小/修改时间；关闭文件面板后点击文件夹或 Enter 重开。全文搜索（⌘⇧F）属于 M1b；`tag:` 过滤属于 M2（视图/属性查询）。
+- **文件树工具条**：搜索按文件名过滤（支持 `all:` 全库）；排序支持文件夹名称/条目数与文件名称/大小/修改时间；关闭文件面板后点击文件夹或 Enter 重开。全文搜索（⌘⇧F）属于 M1b。`tag:<值>` 过滤属 M2（S4 交付）：匹配 `tags`（multi_select）成员（精确成员判断，区分大小写）；`tag:` 段提取后，其余查询仍按文件名过滤，`all:` 语义不变。
 
 示例命令 ID：`doc.openQuickly`、`editor.toggleSource`、`block.copyLink`、`view.create`、`export.docx`。
 
@@ -296,6 +304,7 @@ columns: [title, authors, year, rating, status]
 - **动效**：120–200ms ease-out；面板滑入、命令面板 0.98→1 浮现；不做弹跳与装饰动画；尊重"减少动态效果"。
 - **深浅**：同一语言的正反两面；深色为石墨纸 + 暖白，不是纯黑底。
 - **主题化**：默认强调色为朱砂；用户可切换深浅主题与强调色，字体/字号/栏宽/段首缩进属于应用级偏好。M2 只交付深浅主题、字号、栏宽；字体、强调色、段首缩进在 M4 交付。主题只覆盖 token，不写入 vault。
+- **设置面板（M2 薄壳）**：入口 = 齿轮 + `app.openSettings`（应用级，无 vault 亦可开）。仅四项：主题深浅（浅/深，默认浅）、正文字号（15–21px，默认 17px）、正文栏宽（48–96ch，默认 68ch）、关于（版本/构建，只读）。偏好为应用级（跨 vault）；读失败回退默认、写失败提示不崩溃、取值越界钳制；全程不写 vault。
 - **CJK**：中西文自动间距、全角标点挤压、可选段首缩进（默认关）。
 - **反模式**：卡片阴影堆叠、玻璃拟态、彩色标签云、视差与粒子。
 
@@ -371,3 +380,8 @@ columns: [title, authors, year, rating, status]
 | 2026-11-30 | v0.23 | M1b S0 契约：改链语义（部分失败/幂等/大小写-only/crash 残留）与 `doc.rename`/`doc.move` 成功+`partial` 返回；frontmatter 严格子集、label/注册表形态、`null` 删键与空值/换行语义、`type` 引导写、`---`/`...` 写回边界；活动缓冲自写协议（`ensureSaved → readDoc/attachDoc`）；`tag:` 移 M2；FTS 块行与标题口径、≥3 标量 2k/20k <50ms、短查询 2k <100ms/20k 记录；单文档属性读取目标线 |
 | 2026-12-01 | v0.24 | M1b S3 自检：`types_get` 增加 `property_order`（`iris.yaml` 声明顺序，缺失回退查找表顺序）；属性面板按声明顺序展示，`type` 为可更换的类型选择器；只读行不得删除 |
 | 2026-12-01 | v0.25 | M1b 收口自检（v0.3.1）：搜索匹配口径写死为 ASCII 大小写不敏感（与 SQLite `lower()`/`LIKE` 一致），`limit` 上限 50；snippet 以字符序列定位并标记窗口内全部命中；语法标记的口径精确化为「不产生检索命中」（候选可含原文，命中判定/片段用剥离文本），消除 case 映射改变字节数时的错位/越界 |
+| 2026-12-01 | v0.26 | M2 S0 契约：DSL 保留字段增补 `backlinks`/`backlinks_count`（ADR-0012，反链关联查询）；无 `sort` 默认 `path` 升序、字符串按 UTF-8 字节序、查询块恰好一个；视图本地状态落 `.iris/view_state.json`（ADR-0014）；`tag:` 过滤口径（`tags` 成员精确匹配）；设置面板薄壳四项与 prefs 错误回退契约（ADR-0013：注册表编辑 UI 后移 M3） |
+| 2026-12-02 | v0.27 | M2 S2 实现口径：DSL 最小集/全量分层写入正文（S2 最小集遇未支持算子结构化报错）；`title` 取值明确为 frontmatter 优先、缺省回退文件名，`path/created/modified/backlinks/backlinks_count` 为不可覆盖的保留虚字段（与 10 查询金样一致） |
+| 2026-12-03 | v0.28 | M2 S3 实现口径：`.iris/view_state.json` schema（version 1 / columns / sort）、列宽 60–800 钳制、坏文件回默认；表格行高 32px、数值列右对齐、≤880px 横向滚动；`view.state`/`view_state_get` 冻结参数/返回/错误 |
+| 2026-12-03 | v0.29 | M2 S0–S3 自检修复：字段名语法放宽为 Unicode 字母/数字/`_`/`.`（CJK 键可用，运算符可紧邻）；缺失字段与空串语义冻结（`null` ≠ `""`）；查询错误/警告分级（未知 layout 等警告不清行集）+ 错误行号为全文绝对行号；`view_state.json` 增补 `collapse.query`（查询摘要折叠）；`view.state` 非法列名写入报 `INVALID_PARAMS`（宽度越界钳制不报错）、读盘清理坏键；`views_list`/`view_query` 无 vault 时 `VAULT_NOT_FOUND` 入册 |
+| 2026-12-03 | v0.30 | M2 S4 交付：DSL v0.5 全量落地（`and or not` 优先级 `not`>`and`>`or`、括号、`contains/starts_with/is_empty/is_not_empty/in`、列表字面量）；`contains` 双语义（text 子串 / multi_select·note_refs 成员）；`in` 标量等于列表任一项、数组任一元素命中、**列表无类型相容候选 → 标错不丢行**；`is_empty` 对缺失/`""`/`[]` 为真；缺失字段有序比较为假并丢弃；列表字面量仅用于 `in`（右值须标量/列表项不嵌套）；谓词嵌套深度上限 64（超出结构化报错）；`group` 字段类型校验（select/multi_select，不符记警告）；`FileEntry.tags` 装配供 `tag:` 过滤（tags 精确成员、区分大小写、与文件名/`all:` 共存；`-tag:x` 非标签语法） |

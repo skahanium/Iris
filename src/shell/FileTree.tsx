@@ -59,6 +59,10 @@ export interface FileTreeProps {
   /** S5：请求重命名/移动指定文件（宿主弹窗并执行命令）。 */
   onRequestRename?: (relPath: string) => void;
   onRequestMove?: (relPath: string) => void;
+  /** S5 数据库分区：视图清单（views_list）。 */
+  views?: { path: string; name: string; layout: "table" | "board" }[];
+  /** 新建视图（view.create）；返回新视图路径。 */
+  onCreateView?: () => Promise<string | null>;
   /** 测试 hook 的可断言状态；生产为 undefined。 */
   onTestMarker?: (step: string, data?: Record<string, unknown>) => void;
 }
@@ -84,6 +88,8 @@ export function FileTree({
   onSelectAttachment,
   onRequestRename,
   onRequestMove,
+  views = [],
+  onCreateView,
   onTestMarker,
 }: FileTreeProps) {
   const { prefs, seeded } = useMemo(() => loadTreePrefs(vaultRoot), [vaultRoot]);
@@ -295,6 +301,10 @@ export function FileTree({
         count: files.length,
         recursive,
         all: query.trim().toLowerCase().startsWith("all:"),
+        tags: query
+          .split(/\s+/)
+          .filter((t) => t.startsWith("tag:") && t.length > 4)
+          .map((t) => t.slice(4)),
         paths: files.map((file) => file.rel_path).slice(0, 20),
       });
     }
@@ -608,6 +618,63 @@ export function FileTree({
           )}
         </div>
       )}
+
+      {views.length > 0 || onCreateView ? (
+        <div className={styles.dbSection} data-db-section>
+          <div
+            className={styles.dbHeader}
+            role="toolbar"
+            aria-label="数据库"
+          >
+            <span className={styles.dbTitle}>数据库</span>
+            {onCreateView && (
+              <button
+                type="button"
+                className={styles.toolButton}
+                aria-label="新建视图"
+                data-action="new-view"
+                title="新建视图"
+                onClick={() => {
+                  void onCreateView().then((path) => {
+                    if (path) {
+                      onTestMarker?.("view_created", { path });
+                    }
+                  });
+                }}
+              >
+                ＋
+              </button>
+            )}
+          </div>
+          {views.length === 0 ? (
+            <div className={styles.dbEmpty}>暂无视图</div>
+          ) : (
+            <ul className={styles.dbList} data-db-list>
+              {views.map((view) => (
+                <li key={view.path}>
+                  <button
+                    type="button"
+                    className={
+                      selected === view.path
+                        ? `${styles.dbItem} ${styles.dbItemSelected}`
+                        : styles.dbItem
+                    }
+                    data-db-view={view.path}
+                    aria-current={selected === view.path ? "true" : undefined}
+                    onClick={() => onOpen({ rel_path: view.path, kind: "md", size: 0, mtime_ms: 0, tags: [] })}
+                    title={`${view.name}（${view.layout}）`}
+                  >
+                    <span className={styles.dbIcon}>
+                      {view.layout === "board" ? "▦" : "▦"}
+                    </span>
+                    <span className={styles.dbName}>{view.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
 
       <div className={styles.explorer}>
         <div
@@ -935,7 +1002,7 @@ export function FileTree({
                   className={styles.searchInput}
                   type="search"
                   aria-label="搜索文件"
-                  placeholder="搜索文件名（all: 搜索全库）"
+                  placeholder="搜索文件名（all: 全库 · tag:标签）"
                   autoFocus
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}

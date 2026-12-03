@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>8 · 看板视图</title>
+<link rel="stylesheet" href="../../../src/design/tokens.css">
+<link rel="stylesheet" href="shared.css"></head>
+<body>
+<div class="frame">
+  <div class="main">
+    <aside class="sidebar" style="position:relative">
+      <div class="side-head"><span>文件树</span>
+        <span style="display:flex;gap:4px"><button class="collapse-btn">«</button><button>打开…</button></span>
+      </div>
+      <div class="explorer">
+        <div class="folder-pane">
+          <div class="f-root"><span class="ic">▾</span>文献库<span class="count">12</span></div>
+        </div>
+        <div class="divider"></div>
+        <div class="file-pane">
+          <div class="file-toolbar"><span>文献库</span><span class="grow"><span>⌕</span><span>＋</span></span></div>
+          <div class="file-list">
+            <div class="file-row"><span class="ic">▣</span>文献库</div>
+            <div class="file-row sel"><span class="ic">▣</span>状态看板</div>
+          </div>
+        </div>
+      </div>
+      <div class="resizer" style="position:absolute;right:-2px;top:0;bottom:28px"></div>
+    </aside>
+    <main class="content" style="display:flex;flex-direction:column">
+      <div class="doc-head"><span class="doc-path">文献库/状态看板.md</span><span class="badge">视图</span><button class="panel-toggle" title="面板">面板</button></div>
+      <div style="padding:10px 28px 0;font-size:11px;color:var(--muted);display:flex;gap:10px;align-items:center">
+        <span>状态看板 · 按状态分组</span>
+        <span style="font-family:var(--font-mono);font-size:9px;opacity:.75">group: status · where: type = "source"</span>
+        <button style="margin-left:auto;font-size:11px">＋ 新建行</button>
+      </div>
+      <!-- 看板：列 = group 选项序（status options 顺序）；卡片 = 行摘要；拖拽换列写回分组属性 -->
+      <div style="flex:1;display:flex;gap:12px;overflow-x:auto;padding:12px 28px 16px;align-items:flex-start">
+        <section style="flex:0 0 220px;display:flex;flex-direction:column;gap:8px">
+          <div style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px">待读 <span style="color:var(--muted);font-weight:400">2</span></div>
+          <div style="border:1px solid var(--hairline);border-radius:var(--radius-md);padding:10px 12px;background:var(--paper)">
+            <div style="font-size:12.5px">图神经网络</div>
+            <div style="margin-top:6px;font-size:11px;color:var(--muted)">评分 3 · 2020</div>
+          </div>
+          <div style="border:1px solid var(--hairline);border-radius:var(--radius-md);padding:10px 12px;background:var(--paper);border-color:var(--accent)">
+            <div style="font-size:12.5px">知识图谱</div>
+            <div style="margin-top:6px;font-size:11px;color:var(--muted)">评分 4.5 · 2019</div>
+          </div>
+        </section>
+        <section style="flex:0 0 220px;display:flex;flex-direction:column;gap:8px">
+          <div style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px">在读 <span style="color:var(--muted);font-weight:400">2</span></div>
+          <div style="border:1px solid var(--hairline);border-radius:var(--radius-md);padding:10px 12px;background:var(--paper);outline:2px dashed color-mix(in srgb, var(--accent) 45%, transparent);outline-offset:1px">
+            <div style="font-size:12.5px">强化学习基础</div>
+            <div style="margin-top:6px;font-size:11px;color:var(--muted)">评分 4 · 2015</div>
+          </div>
+          <div style="border:1px solid var(--hairline);border-radius:var(--radius-md);padding:10px 12px;background:var(--paper)">
+            <div style="font-size:12.5px">深度学习综述</div>
+            <div style="margin-top:6px;font-size:11px;color:var(--muted)">评分 4 · 2018</div>
+          </div>
+        </section>
+        <section style="flex:0 0 220px;display:flex;flex-direction:column;gap:8px">
+          <div style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px">已读 <span style="color:var(--muted);font-weight:400">2</span></div>
+          <div style="border:1px solid var(--hairline);border-radius:var(--radius-md);padding:10px 12px;background:var(--paper)">
+            <div style="font-size:12.5px">Attention Is All You Need</div>
+            <div style="margin-top:6px;font-size:11px;color:var(--muted)">评分 5 · 2017</div>
+          </div>
+          <div style="border:1px solid var(--hairline);border-radius:var(--radius-md);padding:10px 12px;background:var(--paper)">
+            <div style="font-size:12.5px">生成对抗网络</div>
+            <div style="margin-top:6px;font-size:11px;color:var(--muted)">评分 2 · 2016</div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <aside class="panel" style="display:flex;flex-direction:column;position:relative">
+      <div class="resizer" style="position:absolute;left:-2px;top:0;bottom:0"></div>
+      <div class="side-head"><span>大纲</span><span style="display:flex;gap:10px">反链<button class="collapse-btn" title="收起">»</button></span></div>
+      <div style="padding:10px 12px;color:var(--muted);font-size:12.5px">视图不占右栏。</div>
+    </aside>
+  </div>
+</div>
+<div class="notes"><b>8 · 看板视图</b>（M2 S5）——<code>layout: board</code> + <code>group</code>（select/multi_select 字段）；<b>列序 = 选项声明序</b>（status options 顺序：待读/在读/已读），未分组值进「未分组」列（尾列）。<b>卡片</b> = 行摘要（标题 + 元信息行 评分/年份，11px muted）；卡片边框发丝线，圆角 radius-md；<b>拖拽换列</b> = 写回分组属性（<code>property.set</code> + 单步撤销）；拖拽中卡片加朱砂虚线描边（图中「强化学习基础」），目标列可加淡背景。列头含计数（12px）；<b>列宽 220px 固定</b>（可后续调，不进本地状态 v1）；窄屏 ≤880px 横向滚动，列不塌陷。键盘等价：聚焦卡片后 ←/→ 移动到相邻列（等效拖拽）。空列显示列头与淡空位「拖到此处」。看板不改文件 <code>group</code> 子句；拖拽只写分组属性。</div>
+</body></html>

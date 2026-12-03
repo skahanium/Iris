@@ -50,6 +50,8 @@ textarea {
   --fs-prose: 17px;
   --lh-ui: 1.45;
   --lh-prose: 1.8;
+  /* 正文栏宽（应用级偏好可覆盖，M2 设置：48–96ch） */
+  --content-width: 68ch;
 
   /* 间距 */
   --sp-0-5: 2px;

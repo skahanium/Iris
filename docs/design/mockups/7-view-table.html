@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>7 · 表格视图</title>
+<link rel="stylesheet" href="../../../src/design/tokens.css">
+<link rel="stylesheet" href="shared.css"></head>
+<body>
+<div class="frame">
+  <div class="main">
+    <aside class="sidebar" style="position:relative">
+      <div class="side-head"><span>文件树</span>
+        <span style="display:flex;gap:4px"><button class="collapse-btn">«</button><button>打开…</button></span>
+      </div>
+      <div class="explorer">
+        <div class="folder-pane">
+          <div class="f-root"><span class="ic">▾</span>文献库<span class="count">12</span></div>
+          <div class="kids"><div class="f-row"><span class="ic">▾</span>library<span class="count">8</span></div></div>
+        </div>
+        <div class="divider"></div>
+        <div class="file-pane">
+          <div class="file-toolbar"><span>文献库</span><span class="grow"><span>⌕</span><span>＋</span></span></div>
+          <div class="file-list">
+            <div class="file-row sel"><span class="ic">▣</span>文献库</div>
+            <div class="file-row"><span class="ic">▣</span>状态看板</div>
+            <div class="file-row"><span class="ic">▤</span>Attention Is All You Need</div>
+            <div class="file-row"><span class="ic">▤</span>Scaling Laws</div>
+          </div>
+        </div>
+      </div>
+      <div class="resizer" style="position:absolute;right:-2px;top:0;bottom:28px"></div>
+    </aside>
+    <main class="content" style="display:flex;flex-direction:column">
+      <div class="doc-head"><span class="doc-path">文献库/文献库.md</span><span class="badge">视图</span><button class="panel-toggle" title="面板">面板</button></div>
+      <!-- 视图区：视图=笔记；iris 块源码折叠为一行摘要，说明文字可展开 -->
+      <div style="padding:10px 28px 0;font-size:11px;color:var(--muted);display:flex;gap:10px;align-items:center">
+        <span>文献库 · 4 行</span>
+        <span style="font-family:var(--font-mono);font-size:9px;opacity:.75">where: type = "source" and rating >= 4 · sort: rating desc, title asc</span>
+        <button style="margin-left:auto;font-size:11px">＋ 新建行</button>
+      </div>
+      <!-- 表格：行高 32px（与字段行/树行同密度带）；列宽可拖拽并记忆 -->
+      <div style="flex:1;overflow:auto;padding:8px 28px 16px">
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <thead>
+            <tr style="height:32px">
+              <th style="text-align:left;font-weight:600;border-bottom:1px solid var(--hairline);width:220px;padding-right:12px">标题 <span style="color:var(--accent)">▲</span></th>
+              <th style="text-align:left;font-weight:600;border-bottom:1px solid var(--hairline);width:150px;padding-right:12px">作者</th>
+              <th style="text-align:left;font-weight:600;border-bottom:1px solid var(--hairline);width:72px;padding-right:12px">年份</th>
+              <th style="text-align:left;font-weight:600;border-bottom:1px solid var(--hairline);width:72px;padding-right:12px">评分 <span style="color:var(--accent)">▼</span></th>
+              <th style="text-align:left;font-weight:600;border-bottom:1px solid var(--hairline);width:88px">状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style="height:32px"><td style="border-bottom:1px solid var(--hairline)">Attention Is All You Need</td><td style="border-bottom:1px solid var(--hairline)">Vaswani 等</td><td style="border-bottom:1px solid var(--hairline)">2017</td><td style="border-bottom:1px solid var(--hairline);color:var(--accent)">5</td><td style="border-bottom:1px solid var(--hairline)">已读</td></tr>
+            <tr style="height:32px;background:var(--state-hover)"><td style="border-bottom:1px solid var(--hairline)">知识图谱</td><td style="border-bottom:1px solid var(--hairline)">—</td><td style="border-bottom:1px solid var(--hairline)">2019</td><td style="border-bottom:1px solid var(--hairline);color:var(--accent)">4.5</td><td style="border-bottom:1px solid var(--hairline)">待读</td></tr>
+            <tr style="height:32px"><td style="border-bottom:1px solid var(--hairline)">强化学习基础</td><td style="border-bottom:1px solid var(--hairline)">—</td><td style="border-bottom:1px solid var(--hairline)">2015</td><td style="border-bottom:1px solid var(--hairline)">4</td><td style="border-bottom:1px solid var(--hairline)">在读</td></tr>
+            <tr style="height:32px"><td style="border-bottom:1px solid var(--hairline)">深度学习综述</td><td style="border-bottom:1px solid var(--hairline)">—</td><td style="border-bottom:1px solid var(--hairline)">2018</td><td style="border-bottom:1px solid var(--hairline)">4</td><td style="border-bottom:1px solid var(--hairline)">在读</td></tr>
+          </tbody>
+        </table>
+        <div style="margin-top:14px;font-size:12px;color:var(--text-secondary);line-height:1.7">
+          评分 ≥4 的文献。<span style="color:var(--muted)">（说明文字在表格下方，随视图笔记正文；iris 查询源折叠为顶部一行摘要，可展开查看。）</span>
+        </div>
+      </div>
+    </main>
+    <aside class="panel" style="display:flex;flex-direction:column;position:relative">
+      <div class="resizer" style="position:absolute;left:-2px;top:0;bottom:0"></div>
+      <div class="side-head"><span>大纲</span><span style="display:flex;gap:10px">反链<button class="collapse-btn" title="收起">»</button></span></div>
+      <div style="padding:10px 12px;color:var(--text-secondary);font-size:12.5px;line-height:1.8">
+        <div style="color:var(--muted)">视图笔记无标题层级时大纲为空态。</div>
+        <div style="margin-top:8px;color:var(--muted)">右栏保持 大纲/反链/属性 三 tab；视图不占右栏。</div>
+      </div>
+    </aside>
+  </div>
+</div>
+<div class="notes"><b>7 · 表格视图</b>（M2 S3）——打开 <code>type: view</code> 笔记即渲染表格：列 = <code>columns</code>，行 = 笔记。<b>行高 32px</b>（与属性字段行同密度带 28–32px）；<b>列宽可拖拽并记忆</b>（落 <code>.iris/view_state.json</code>）；<b>排序指示</b>在表头（▼ 升/降切换，视图本地状态，不改文件 <code>sort</code> 子句）。字段标签复用 label/键名规则（缺失回退键名）。数值列（评分/年份）右对齐可选，S3 定；状态列不加彩色标签云，发丝描边或纯文本。<b>行点击</b>跳转笔记；<b>＋ 新建行</b>在工具行右侧（S5 兑现，S3 可禁用）。空态「没有符合条件的笔记」；查询错误在工具行下方就地显示（红色），不影响其他视图；<b>iris 源码折叠为一行摘要</b>（等宽小字），展开显示完整查询块。窄屏 ≤880px 表格横向滚动，列宽记忆生效。键盘：表头/单元格焦点顺序、Enter 跳转、Esc 取消拖拽排序。</div>
+</body></html>

@@ -621,3 +621,76 @@
   color: var(--ink);
   background: var(--state-hover);
 }
+
+/* 数据库分区（M2 S5）：视图清单 */
+.dbSection {
+  border-bottom: 1px solid var(--hairline);
+  flex: 0 0 auto;
+}
+
+.dbHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 8px;
+}
+
+.dbTitle {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  text-transform: none;
+}
+
+.dbList {
+  list-style: none;
+  margin: 0;
+  padding: 0 4px 4px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.dbItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.dbItem:hover,
+.dbItem:focus-visible {
+  background: var(--state-hover);
+}
+
+.dbItemSelected {
+  background: var(--state-selected, rgba(194, 51, 51, 0.12));
+}
+
+.dbIcon {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.dbName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dbEmpty {
+  padding: 4px 10px 8px;
+  font-size: 11px;
+  color: var(--muted);
+}

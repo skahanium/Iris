@@ -5,4 +5,8 @@ export type FileEntry = { rel_path: string, kind: FileKind,
 /**
  * JSON 传输为 number
  */
-size: number, mtime_ms: number, };
+size: number, mtime_ms: number, 
+/**
+ * `tags`（multi_select）成员；附件/无 frontmatter 为空。供 `tag:` 过滤（M2 S4）。
+ */
+tags: Array<string>, };

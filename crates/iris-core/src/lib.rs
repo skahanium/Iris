@@ -16,5 +16,7 @@ pub mod resolver;
 pub mod search;
 pub mod session;
 pub mod vault;
+pub mod view;
+pub mod view_state;
 pub mod watcher;
 pub mod write;
