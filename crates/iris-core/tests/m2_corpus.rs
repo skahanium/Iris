@@ -497,6 +497,13 @@ fn row_env(
 }
 
 fn split_conjuncts(where_src: &str) -> Vec<String> {
+    // 自洽校验的迷你求值器只支持 and 链；or/not/括号须升级后再入金样
+    for kw in [" or ", " not ", "(", ")"] {
+        assert!(
+            !where_src.contains(kw),
+            "金样自洽校验未支持 `{kw}`，请升级 eval_conjunct：{where_src}"
+        );
+    }
     where_src
         .split(" and ")
         .map(|s| s.trim().to_string())

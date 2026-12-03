@@ -5,9 +5,9 @@ import type { FileEntry } from "../../ipc/bindings/FileEntry";
 import type { ScanWarning } from "../../ipc/bindings/ScanWarning";
 
 const entries: FileEntry[] = [
-  { rel_path: "a.md", kind: "md", size: 1, mtime_ms: 0 },
-  { rel_path: "sub/x.md", kind: "md", size: 1, mtime_ms: 0 },
-  { rel_path: "sub/fig.png", kind: "attachment", size: 3, mtime_ms: 0 },
+  { rel_path: "a.md", kind: "md", size: 1, mtime_ms: 0, tags: [] },
+  { rel_path: "sub/x.md", kind: "md", size: 1, mtime_ms: 0, tags: [] },
+  { rel_path: "sub/fig.png", kind: "attachment", size: 3, mtime_ms: 0, tags: [] },
 ];
 
 const warnings: ScanWarning[] = [
@@ -84,7 +84,7 @@ describe("FileTree 双栏浏览器（S5）", () => {
     fireEvent.click(sub.querySelector("[data-caret]")!);
     expect(sub.getAttribute("aria-expanded")).toBe("false");
 
-    rerender({ entries: [...entries, { rel_path: "sub/new.md", kind: "md", size: 1, mtime_ms: 0 }] });
+    rerender({ entries: [...entries, { rel_path: "sub/new.md", kind: "md", size: 1, mtime_ms: 0, tags: [] }] });
     expect(screen.getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-expanded")).toBe(
       "false",
     );
@@ -214,7 +214,7 @@ describe("FileTree 双栏浏览器（S5）", () => {
     setup({
       entries: [
         ...entries,
-        { rel_path: "sub/deep/y.md", kind: "md", size: 1, mtime_ms: 0 },
+        { rel_path: "sub/deep/y.md", kind: "md", size: 1, mtime_ms: 0, tags: [] },
       ],
     });
     fireEvent.click(screen.getByText("sub"));

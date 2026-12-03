@@ -22,9 +22,11 @@ done
 mkdir -p "$OUT"
 
 {
-  echo "M2 S2 视图查询 E3（v0.4.0）"
+  echo "M2 S2/S4 视图查询与 tag: 过滤 E3（v0.4.0）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   cargo test --release -p iris-core --test view_perf view_query_2k_p50_p95 -- --ignored --nocapture
+  cargo test --release -p iris-core --test view_perf tag_filter_2k_p50_p95 -- --ignored --nocapture
+  cargo test --release -p iris-core --test view_perf view_query_full_dsl_2k_p50_p95 -- --ignored --nocapture
   if [ "$FULL" = "1" ]; then
     cargo test --release -p iris-core --test view_perf view_query_20k_p50_p95 -- --ignored --nocapture
   else

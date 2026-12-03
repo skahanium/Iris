@@ -221,9 +221,11 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - 返回：同 `view.state` 的 store 形状；文件缺失/坏 JSON 回默认空状态，不报错。
 - 错误：`VAULT_NOT_FOUND`。
 
-### `tag:` 文件树过滤（宿主能力 · M2 S4）
+### `tag:` 文件树过滤（宿主能力 · M2 S4 · 已实现）
 
 - 非命令：文件树搜索框前缀能力（口径见 spec §3.2）；与文件名过滤/`all:` 共存，`tag:` 段提取后其余查询仍按文件名过滤。
+- 状态：M2 S4 已实现（`FileEntry.tags` 由索引 `tags`（multi_select）成员装配；`tree.ts::parseSearchQuery`/`filesInFolder` 客户端过滤）。
+- 口径：`tag:<值>` 精确成员判断、区分大小写；多个 `tag:` 为 AND；空值 `tag:` 忽略；`all:` 语义不变（全库）；`-词` 文件名取反不受影响；`-tag:x` 不是标签语法，按取反文件名词处理。
 
 ### 事件
 

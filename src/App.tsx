@@ -75,6 +75,7 @@ import {
   renameDoc,
   rewriteLinks,
   setPropertyAndSync,
+  viewQuery,
   viewsList,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
@@ -1578,6 +1579,50 @@ export default function App() {
           } catch (e: unknown) {
             await testMarker("backlinks_for_error", { message: errorText(e) });
           }
+        }
+      }
+      // M2 S4 无窗口 E1 抽样：真实 IPC 跑视图查询 + tag: 过滤（索引就绪后）。
+      if (cfg.query_drive && !cancelled) {
+        const [viewPath, tagExpr] = cfg.query_drive.split("|");
+        let lastErr: unknown = null;
+        for (let i = 0; i < 30; i += 1) {
+          if (cancelled) return;
+          try {
+            const result = await viewQuery(viewPath);
+            await testMarker("s4_view_query", {
+              path: viewPath,
+              name: result.name,
+              layout: result.layout,
+              rows: result.rows.map((r) => r.path),
+              row_count: result.rows.length,
+              errors: result.errors,
+              warnings: result.warnings,
+              truncated: result.truncated,
+            });
+            lastErr = null;
+            break;
+          } catch (e: unknown) {
+            lastErr = e;
+            await new Promise((r) => setTimeout(r, 100));
+          }
+        }
+        if (lastErr) {
+          await testMarker("s4_view_query_error", { message: errorText(lastErr) });
+        }
+        try {
+          const list = await fileList();
+          const tag = tagExpr?.startsWith("tag:") ? tagExpr.slice(4) : null;
+          const tagged = tag
+            ? list.entries.filter((e) => e.tags.includes(tag))
+            : [];
+          await testMarker("s4_tag_filter", {
+            query: tagExpr ?? null,
+            total: list.entries.length,
+            matched: tagged.map((e) => e.rel_path),
+            matched_count: tagged.length,
+          });
+        } catch (e: unknown) {
+          await testMarker("s4_tag_filter_error", { message: errorText(e) });
         }
       }
     })();

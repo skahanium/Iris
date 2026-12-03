@@ -1,6 +1,6 @@
 # 设计规约：数据与交互契约
 
-> v0.29 · 2026-12-03 · 状态：冻结
+> v0.30 · 2026-12-03 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -171,7 +171,7 @@ columns: [title, authors, year, rating, status]
     - `backlinks_count`：来源数量（number），可排序（「高被引」）。
   - 运算符：`= != > < >= <= contains starts_with is_empty is_not_empty in`。
   - 逻辑：`and or not` 与括号；优先级 `not` > `and` > `or`。
-  - 值：字符串 `"..."`、数字、ISO 日期、布尔；列表写作 `["a", "b"]`，用于 `in`。
+  - 值：字符串 `"..."`、数字、ISO 日期、布尔；列表写作 `["a", "b"]`，**仅用于 `in`**（`contains`/`starts_with`/比较算子的右值须为标量；列表项不得嵌套）。
   - 子句：`where / sort / limit / columns / group`。
   - 交付分层：M2 S2 最小集 = `where`（`= != > < >= <=` 与 `and`）、`sort`、`columns`、`limit`、`group`（仅解析/返回，表/看板渲染归 S3/S5）；S4 补齐 `not`、括号、`contains / starts_with / is_empty / is_not_empty / in`。最小集遇到未支持算子返回结构化错误，不静默降级。
   - `group`：看板必填，指定一个 select / multi_select 字段；表格可省略。
@@ -179,7 +179,7 @@ columns: [title, authors, year, rating, status]
   - `note_ref` / `note_refs` 的值是 vault 相对路径，按字符串比较。
   - `title` = frontmatter `title`（若存在），否则文件名（不含扩展名）；`path` = vault 相对路径；`created / modified` = 文件系统时间，不读 frontmatter；view 的 `name` 是普通属性，与 `title` 无关。
   - 多字段排序：`sort: year desc, title asc`，按顺序比较。
-  - 语义：缺失字段取值为空（`null`，与空字符串 `""` 不相等；`is_empty` 对缺失与空串均为真）；比较区分大小写（字符串按 UTF-8 字节序 = 码点序）；类型不符的条目在视图内标错而非丢弃。
+  - 语义：缺失字段取值为空（`null`，与空字符串 `""` 不相等；`is_empty` 对缺失与空串均为真；有序比较与 `= ""` 对缺失为假并丢弃，`!=` 为真）；比较区分大小写（字符串按 UTF-8 字节序 = 码点序）；类型不符的条目在视图内标错而非丢弃（含 `in` 列表无类型相容候选时）。
   - 默认排序：无 `sort` 子句时按 `path` 升序；看板组内按同一排序规则。
   - 查询块：正文恰好一个 `iris` 块；缺失或多个 → 结构化查询错误（视图顶部就地显示，不丢笔记）。
   - 错误与警告分级：查询语法错误、缺查询块、多查询块、frontmatter 无法解析 → `errors`（返回空行集，`truncated` 清零）；未知 `layout` 回退 `table`、未知子句以外的可降级情形 → `warnings`（行集照常返回，不因警告清空）。行级类型不符进 `rows[i].error`，行保留。结构化错误文案中的行号为**视图笔记全文的 1-based 绝对行号**（非 `iris` 块内相对行号）。
@@ -384,3 +384,4 @@ columns: [title, authors, year, rating, status]
 | 2026-12-02 | v0.27 | M2 S2 实现口径：DSL 最小集/全量分层写入正文（S2 最小集遇未支持算子结构化报错）；`title` 取值明确为 frontmatter 优先、缺省回退文件名，`path/created/modified/backlinks/backlinks_count` 为不可覆盖的保留虚字段（与 10 查询金样一致） |
 | 2026-12-03 | v0.28 | M2 S3 实现口径：`.iris/view_state.json` schema（version 1 / columns / sort）、列宽 60–800 钳制、坏文件回默认；表格行高 32px、数值列右对齐、≤880px 横向滚动；`view.state`/`view_state_get` 冻结参数/返回/错误 |
 | 2026-12-03 | v0.29 | M2 S0–S3 自检修复：字段名语法放宽为 Unicode 字母/数字/`_`/`.`（CJK 键可用，运算符可紧邻）；缺失字段与空串语义冻结（`null` ≠ `""`）；查询错误/警告分级（未知 layout 等警告不清行集）+ 错误行号为全文绝对行号；`view_state.json` 增补 `collapse.query`（查询摘要折叠）；`view.state` 非法列名写入报 `INVALID_PARAMS`（宽度越界钳制不报错）、读盘清理坏键；`views_list`/`view_query` 无 vault 时 `VAULT_NOT_FOUND` 入册 |
+| 2026-12-03 | v0.30 | M2 S4 交付：DSL v0.5 全量落地（`and or not` 优先级 `not`>`and`>`or`、括号、`contains/starts_with/is_empty/is_not_empty/in`、列表字面量）；`contains` 双语义（text 子串 / multi_select·note_refs 成员）；`in` 标量等于列表任一项、数组任一元素命中、**列表无类型相容候选 → 标错不丢行**；`is_empty` 对缺失/`""`/`[]` 为真；缺失字段有序比较为假并丢弃；列表字面量仅用于 `in`（右值须标量/列表项不嵌套）；谓词嵌套深度上限 64（超出结构化报错）；`group` 字段类型校验（select/multi_select，不符记警告）；`FileEntry.tags` 装配供 `tag:` 过滤（tags 精确成员、区分大小写、与文件名/`all:` 共存；`-tag:x` 非标签语法） |

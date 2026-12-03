@@ -1,16 +1,16 @@
-//! 视图解析与查询（M2 S2，spec §2.6）。
+//! 视图解析与查询（M2 S2/S4，spec §2.6）。
 //!
 //! `type: view` 笔记 = frontmatter（`name/layout/folder`）+ 正文 `iris` 查询块。
 //! 本模块只做纯解析/求值：行集与字段值由索引层装配（`index.rs`），
 //! 本模块不碰磁盘/SQLite，便于金样对拍与单测。
 //!
-//! DSL v0.5 分层：S2 最小集 = `where`（`= != > < >= <=` + `and`）、`sort`、
-//! `columns`、`limit`、`group`（解析收下，渲染归 S5）；`not`/括号/
-//! `contains/starts_with/is_empty/is_not_empty/in` 归 S4，遇到报
-//! 「未支持的算子」结构化错误。
+//! DSL v0.5 全量（S4）：`where`（`= != > < >= <= contains starts_with
+//! is_empty is_not_empty in`、`and or not`、括号）、`sort`、`columns`、
+//! `limit`、`group`（解析收下，渲染归 S5）。
 //!
-//! 求值语义（spec §2.6）：缺失字段取空值；比较区分大小写（UTF-8 字节序）；
-//! 类型不符的条目标错而非丢弃（三值逻辑：假→丢弃，未知→保留+`error`）。
+//! 求值语义（spec §2.6）：缺失字段取空值（`null` ≠ `""`）；比较区分大小写
+//! （UTF-8 字节序）；类型不符的条目标错而非丢弃（三值逻辑：假→丢弃，
+//! 未知→保留+`error`）。
 
 use std::collections::BTreeMap;
 
@@ -25,6 +25,7 @@ pub enum Layout {
     Board,
 }
 
+/// 比较/集合算子（DSL v0.5 全量）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CmpOp {
     Eq,
@@ -33,21 +34,34 @@ pub enum CmpOp {
     Lt,
     Ge,
     Le,
+    /// text 子串 / multi_select、note_refs 成员（spec §2.6）
+    Contains,
+    /// text 前缀
+    StartsWith,
+    /// 缺失/空串/空数组
+    IsEmpty,
+    IsNotEmpty,
+    /// 标量等于列表任一项；数组时任一元素命中
+    In,
 }
 
-/// 比较字面量（spec §2.6：字符串/数字/ISO 日期/布尔）。
+/// 比较字面量（spec §2.6：字符串/数字/ISO 日期/布尔/列表）。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Lit {
     Str(String),
     Num(f64),
     Bool(bool),
+    /// `["a", "b"]` / `[1, 2]`，用于 `in`
+    List(Vec<Lit>),
 }
 
-/// S2 谓词：比较与 `and` 链（`or`/`not`/括号归 S4）。
+/// 谓词：比较、`and`/`or` 链、`not`、括号由递归下降消解。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pred {
     Cmp { field: String, op: CmpOp, lit: Lit },
     And(Vec<Pred>),
+    Or(Vec<Pred>),
+    Not(Box<Pred>),
 }
 
 /// `iris` 查询块解析结果。
@@ -179,42 +193,86 @@ pub fn parse_query(iris: &str, line_base: usize) -> Result<Query, String> {
     })
 }
 
-/// where 谓词：`term (and term)*`（S2 最小集）。
+/// 递归下降最大深度（防 `not`/括号炸弹栈溢出；结构化报错）。
+const MAX_PRED_DEPTH: u32 = 64;
+
+/// where 谓词递归下降：`or` → `and` → `not` → 括号/比较（DSL v0.5）。
+/// 优先级 `not` > `and` > `or`；括号可分组（spec §2.6）。
 fn parse_pred(src: &str) -> Result<Pred, String> {
-    for name in ["or", "not"] {
-        if find_keyword_outside_quotes(src, name).is_some() {
-            return Err(format!("逻辑算子 `{name}` 归 M2 S4，S2 最小集仅支持 `and`"));
-        }
-    }
-    if find_outside_quotes(src, "(").is_some() || find_outside_quotes(src, ")").is_some() {
-        return Err("括号归 M2 S4，S2 最小集仅支持 `and` 链".into());
-    }
-    let mut terms = Vec::new();
-    for part in split_and(src)? {
-        terms.push(parse_term(&part)?);
-    }
-    if terms.is_empty() {
+    let s = src.trim();
+    if s.is_empty() {
         return Err("空谓词".into());
     }
-    if terms.len() == 1 {
-        Ok(terms.pop().unwrap())
-    } else {
-        Ok(Pred::And(terms))
+    parse_or(s, 0)
+}
+
+/// `and_expr ( "or" and_expr )*`
+fn parse_or(src: &str, depth: u32) -> Result<Pred, String> {
+    if depth >= MAX_PRED_DEPTH {
+        return Err(format!("谓词嵌套过深（上限 {MAX_PRED_DEPTH}）"));
     }
+    let parts = split_keyword(src, "or")?;
+    if parts.len() == 1 {
+        return parse_and(&parts[0], depth);
+    }
+    let mut terms = Vec::with_capacity(parts.len());
+    for p in parts {
+        terms.push(parse_and(&p, depth + 1)?);
+    }
+    Ok(Pred::Or(terms))
 }
 
-/// 是否标识符字符（Unicode 字母/数字/`_`/`.`，与 `parse_field` 同宽）。
-fn is_ident_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || c == '.'
+/// `not_expr ( "and" not_expr )*`
+fn parse_and(src: &str, depth: u32) -> Result<Pred, String> {
+    if depth >= MAX_PRED_DEPTH {
+        return Err(format!("谓词嵌套过深（上限 {MAX_PRED_DEPTH}）"));
+    }
+    let parts = split_keyword(src, "and")?;
+    if parts.len() == 1 {
+        return parse_not(&parts[0], depth);
+    }
+    let mut terms = Vec::with_capacity(parts.len());
+    for p in parts {
+        terms.push(parse_not(&p, depth + 1)?);
+    }
+    Ok(Pred::And(terms))
 }
 
-/// 在引号外按**词边界**查找 ASCII 关键字（`or`/`not`/`and` 等）。
-/// 词边界 = 字符串首尾，或两侧均非标识符字符——句首 `not x = 1` 也能命中。
-fn find_keyword_outside_quotes(hay: &str, kw: &str) -> Option<usize> {
+/// `"not" not_expr | primary`
+fn parse_not(src: &str, depth: u32) -> Result<Pred, String> {
+    if depth >= MAX_PRED_DEPTH {
+        return Err(format!("谓词嵌套过深（上限 {MAX_PRED_DEPTH}）"));
+    }
+    let s = src.trim();
+    if let Some(rest) = strip_leading_keyword(s, "not") {
+        let inner = parse_not(rest, depth + 1)?;
+        return Ok(Pred::Not(Box::new(inner)));
+    }
+    parse_primary(s, depth)
+}
+
+/// `( or_expr ) | comparison`
+fn parse_primary(src: &str, depth: u32) -> Result<Pred, String> {
+    if depth >= MAX_PRED_DEPTH {
+        return Err(format!("谓词嵌套过深（上限 {MAX_PRED_DEPTH}）"));
+    }
+    let s = src.trim();
+    if let Some(inner) = strip_outer_parens(s) {
+        return parse_or(inner, depth + 1);
+    }
+    parse_term(s)
+}
+
+/// 整串被一对配对括号包裹时剥掉；`(a) and (b)` 不剥。
+fn strip_outer_parens(s: &str) -> Option<&str> {
+    let b = s.as_bytes();
+    if b.first() != Some(&b'(') {
+        return None;
+    }
+    let mut depth = 0i32;
     let mut in_quote = false;
     let mut escaped = false;
-    let bytes = hay.as_bytes();
-    for (i, c) in hay.char_indices() {
+    for (i, c) in s.char_indices() {
         if in_quote && escaped {
             escaped = false;
             continue;
@@ -227,74 +285,118 @@ fn find_keyword_outside_quotes(hay: &str, kw: &str) -> Option<usize> {
             in_quote = !in_quote;
             continue;
         }
-        if in_quote || !hay[i..].starts_with(kw) {
+        if in_quote {
             continue;
         }
-        let before_ok = i == 0 || !hay[..i].chars().next_back().is_some_and(is_ident_char);
-        let after = i + kw.len();
-        let after_ok =
-            after >= hay.len() || !hay[after..].chars().next().is_some_and(is_ident_char);
-        let _ = bytes;
-        if before_ok && after_ok {
-            return Some(i);
+        if c == '(' {
+            depth += 1;
+        } else if c == ')' {
+            depth -= 1;
+            if depth == 0 {
+                return if i == s.len() - 1 {
+                    Some(s[1..i].trim())
+                } else {
+                    None
+                };
+            }
         }
     }
     None
 }
 
-/// 按 ` and ` 切分（S2 无括号/`or`，引号内不切）。
-fn split_and(src: &str) -> Result<Vec<String>, String> {
+/// 剥掉前导关键字（词边界）；返回剩余源码。
+fn strip_leading_keyword<'a>(s: &'a str, kw: &str) -> Option<&'a str> {
+    if s.len() < kw.len() || !s.starts_with(kw) {
+        return None;
+    }
+    let after = &s[kw.len()..];
+    if after
+        .chars()
+        .next()
+        .is_some_and(|c| c == '(' || is_ident_char(c))
+    {
+        // `notx` / `not(`  — `not(` 允许（无空格括号），`notx` 不是关键字
+        if after.starts_with('(') {
+            return Some(after.trim_start());
+        }
+        return None;
+    }
+    Some(after.trim_start())
+}
+
+/// 按词边界关键字切分（括号/引号内不切）；`a or (b or c)` → [`a`, `(b or c)`]。
+fn split_keyword(src: &str, kw: &str) -> Result<Vec<String>, String> {
     let mut parts = Vec::new();
     let mut cur = String::new();
     let mut in_quote = false;
     let mut escaped = false;
-    let mut chars = src.chars().peekable();
-    while let Some(c) = chars.next() {
+    let mut depth = 0i32;
+    let chars: Vec<char> = src.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
         if in_quote && escaped {
             escaped = false;
             cur.push(c);
+            i += 1;
             continue;
         }
         if in_quote && c == '\\' {
             escaped = true;
             cur.push(c);
+            i += 1;
             continue;
         }
         if c == '"' {
             in_quote = !in_quote;
             cur.push(c);
+            i += 1;
             continue;
         }
-        if !in_quote && c == ' ' {
-            // 候选 and
-            let rest: String = chars.clone().take(3).collect();
-            if rest.starts_with("and ") || rest == "and" {
-                for _ in 0..3 {
-                    chars.next();
-                }
-                if chars.peek() == Some(&' ') {
-                    chars.next();
-                }
+        if !in_quote && c == '(' {
+            depth += 1;
+            cur.push(c);
+            i += 1;
+            continue;
+        }
+        if !in_quote && c == ')' {
+            depth -= 1;
+            if depth < 0 {
+                return Err("括号不配对".into());
+            }
+            cur.push(c);
+            i += 1;
+            continue;
+        }
+        if !in_quote && depth == 0 {
+            let rest: String = chars[i..].iter().collect();
+            if let Some(after) = strip_leading_keyword(&rest, kw) {
                 let trimmed = cur.trim().to_string();
                 if trimmed.is_empty() {
-                    return Err("and 连接了空谓词".into());
+                    return Err(format!("`{kw}` 连接了空谓词"));
                 }
                 parts.push(trimmed);
                 cur = String::new();
+                // 按**字符数**推进（rest/after 是字节长度；全角空白等多字节字符会错位）
+                let consumed = rest.chars().count() - after.chars().count();
+                i += consumed;
                 continue;
             }
         }
         cur.push(c);
+        i += 1;
     }
     if in_quote {
         return Err("引号未闭合".into());
     }
+    if depth != 0 {
+        return Err("括号不配对".into());
+    }
     let trimmed = cur.trim().to_string();
     if !trimmed.is_empty() {
         parts.push(trimmed);
-    } else if src.trim_end().ends_with("and") {
-        // `a = 1 and`：and 后缺项
-        return Err("and 连接了空谓词".into());
+    } else if !parts.is_empty() {
+        return Err(format!("`{kw}` 连接了空谓词"));
     }
     if parts.is_empty() {
         return Err("空谓词".into());
@@ -302,8 +404,47 @@ fn split_and(src: &str) -> Result<Vec<String>, String> {
     Ok(parts)
 }
 
+/// 是否标识符字符（Unicode 字母/数字/`_`/`.`，与 `parse_field` 同宽）。
+fn is_ident_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '.'
+}
+
+/// 单个比较项：`field op literal`、`field is_empty`、`field is_not_empty`、
+/// `field contains/starts_with literal`、`field in [list]`。
 fn parse_term(src: &str) -> Result<Pred, String> {
     let s = src.trim();
+    if s.is_empty() {
+        return Err("空谓词".into());
+    }
+    // 判定顺序：中缀算子 → 比较符 → 后缀空值（防 `f = is_empty` 被后缀劫持）。
+    for (kw, op) in [
+        ("contains", CmpOp::Contains),
+        ("starts_with", CmpOp::StartsWith),
+        ("in", CmpOp::In),
+    ] {
+        if let Some((field_src, lit_src)) = split_infix_keyword(s, kw) {
+            let field = parse_field(field_src.trim())?;
+            let lit_raw = lit_src.trim();
+            if lit_raw.is_empty() {
+                return Err(format!("`{field}` 的 `{kw}` 缺少右操作数"));
+            }
+            let lit = parse_lit(lit_raw)?;
+            match op {
+                CmpOp::In => {
+                    if !matches!(lit, Lit::List(_)) {
+                        return Err("`in` 的右值须为列表 `[...]`".into());
+                    }
+                }
+                _ => {
+                    if matches!(lit, Lit::List(_)) {
+                        return Err(format!("`{kw}` 的右值须为标量，不是列表"));
+                    }
+                }
+            }
+            return Ok(Pred::Cmp { field, op, lit });
+        }
+    }
+    // 比较算子（最左最长，允许紧邻）
     if let Some((pos, op)) = find_first_cmp_op(s) {
         let field = parse_field(s[..pos].trim())?;
         let lit_raw = s[pos + op.len()..].trim();
@@ -311,6 +452,9 @@ fn parse_term(src: &str) -> Result<Pred, String> {
             return Err(format!("`{field}` 比较缺少右操作数"));
         }
         let lit = parse_lit(lit_raw)?;
+        if matches!(lit, Lit::List(_)) {
+            return Err("比较算子的右值须为标量，不是列表".into());
+        }
         let op = match op {
             "=" => CmpOp::Eq,
             "!=" => CmpOp::Ne,
@@ -321,20 +465,47 @@ fn parse_term(src: &str) -> Result<Pred, String> {
         };
         return Ok(Pred::Cmp { field, op, lit });
     }
-    for unsupported in ["contains", "starts_with", "is_empty", "is_not_empty", "in"] {
-        if find_keyword_outside_quotes(s, unsupported).is_some() {
-            return Err(format!(
-                "算子 `{unsupported}` 归 M2 S4，S2 最小集仅支持 = != > < >= <= 与 and"
-            ));
+    // 后缀空值算子：`field is_empty` / `field is_not_empty`（无右操作数）
+    for (kw, op) in [
+        ("is_not_empty", CmpOp::IsNotEmpty),
+        ("is_empty", CmpOp::IsEmpty),
+    ] {
+        if let Some(field_src) = strip_trailing_keyword(s, kw) {
+            let field = parse_field(field_src)?;
+            return Ok(Pred::Cmp {
+                field,
+                op,
+                lit: Lit::List(Vec::new()),
+            });
         }
     }
     Err(format!("无法解析谓词 `{s}`"))
 }
 
-fn find_outside_quotes(hay: &str, needle: &str) -> Option<usize> {
+/// `field is_empty` 形态：剥掉尾部关键字，返回字段部分；词边界判定防 `xis_empty` 误判。
+fn strip_trailing_keyword<'a>(s: &'a str, kw: &str) -> Option<&'a str> {
+    let s = s.trim_end();
+    if !s.ends_with(kw) {
+        return None;
+    }
+    let before = &s[..s.len() - kw.len()];
+    // kw 前须是词边界（空白或行首）；`xis_empty` 不算
+    if before.chars().next_back().is_some_and(is_ident_char) {
+        return None;
+    }
+    let head = before.trim();
+    if head.is_empty() {
+        return None;
+    }
+    Some(head)
+}
+
+/// 在引号外、括号外按词边界找 `kw`，切成 (左, 右)；找不到返回 None。
+fn split_infix_keyword<'a>(s: &'a str, kw: &str) -> Option<(&'a str, &'a str)> {
     let mut in_quote = false;
     let mut escaped = false;
-    for (i, c) in hay.char_indices() {
+    let mut depth = 0i32;
+    for (i, c) in s.char_indices() {
         if in_quote && escaped {
             escaped = false;
             continue;
@@ -347,8 +518,25 @@ fn find_outside_quotes(hay: &str, needle: &str) -> Option<usize> {
             in_quote = !in_quote;
             continue;
         }
-        if !in_quote && hay[i..].starts_with(needle) {
-            return Some(i);
+        if in_quote {
+            continue;
+        }
+        if c == '(' {
+            depth += 1;
+            continue;
+        }
+        if c == ')' {
+            depth -= 1;
+            continue;
+        }
+        if depth != 0 || !s[i..].starts_with(kw) {
+            continue;
+        }
+        let before_ok = i == 0 || !s[..i].chars().next_back().is_some_and(is_ident_char);
+        let after = i + kw.len();
+        let after_ok = after >= s.len() || !s[after..].chars().next().is_some_and(is_ident_char);
+        if before_ok && after_ok {
+            return Some((&s[..i], &s[after..]));
         }
     }
     None
@@ -411,6 +599,18 @@ fn parse_lit(src: &str) -> Result<Lit, String> {
     if s == "false" {
         return Ok(Lit::Bool(false));
     }
+    if let Some(inner) = s.strip_prefix('[').and_then(|x| x.strip_suffix(']')) {
+        // 列表字面量 `["a", "b"]` / `[1, 2]`，用于 `in`（spec §2.6）；不允许多级嵌套
+        let mut items = Vec::new();
+        for part in split_list_items(inner)? {
+            let item = parse_lit(&part)?;
+            if matches!(item, Lit::List(_)) {
+                return Err("列表项不能是嵌套列表".into());
+            }
+            items.push(item);
+        }
+        return Ok(Lit::List(items));
+    }
     if s.starts_with('"') {
         let body = s
             .strip_prefix('"')
@@ -428,6 +628,54 @@ fn parse_lit(src: &str) -> Result<Lit, String> {
         return Ok(Lit::Str(s.to_string()));
     }
     Err(format!("无法解析字面量 `{s}`"))
+}
+
+/// 按顶层逗号切分列表项（引号内不切）。
+fn split_list_items(inner: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_quote = false;
+    let mut escaped = false;
+    for c in inner.chars() {
+        if in_quote && escaped {
+            escaped = false;
+            cur.push(c);
+            continue;
+        }
+        if in_quote && c == '\\' {
+            escaped = true;
+            cur.push(c);
+            continue;
+        }
+        if c == '"' {
+            in_quote = !in_quote;
+            cur.push(c);
+            continue;
+        }
+        if c == ',' && !in_quote {
+            let t = cur.trim().to_string();
+            if t.is_empty() {
+                return Err("列表存在空项".into());
+            }
+            out.push(t);
+            cur = String::new();
+            continue;
+        }
+        cur.push(c);
+    }
+    if in_quote {
+        return Err("引号未闭合".into());
+    }
+    let t = cur.trim().to_string();
+    if !t.is_empty() {
+        out.push(t);
+    } else if !out.is_empty() {
+        return Err("列表存在空项".into());
+    }
+    if out.is_empty() {
+        return Err("列表不能为空".into());
+    }
+    Ok(out)
 }
 
 fn unescape(body: &str) -> Result<String, String> {
@@ -633,6 +881,23 @@ fn eval_pred(pred: &Pred, fields: &BTreeMap<String, serde_json::Value>) -> Tri {
             }
             if unknown { Tri::Unknown } else { Tri::True }
         }
+        Pred::Or(terms) => {
+            // 优先级：True > Unknown > False（Kleene or）
+            let mut unknown = false;
+            for t in terms {
+                match eval_pred(t, fields) {
+                    Tri::True => return Tri::True,
+                    Tri::Unknown => unknown = true,
+                    Tri::False => {}
+                }
+            }
+            if unknown { Tri::Unknown } else { Tri::False }
+        }
+        Pred::Not(inner) => match eval_pred(inner, fields) {
+            Tri::True => Tri::False,
+            Tri::False => Tri::True,
+            Tri::Unknown => Tri::Unknown,
+        },
         Pred::Cmp { field, op, lit } => {
             let val = fields.get(field);
             cmp_tri(val, *op, lit)
@@ -641,20 +906,37 @@ fn eval_pred(pred: &Pred, fields: &BTreeMap<String, serde_json::Value>) -> Tri {
 }
 
 fn cmp_tri(val: Option<&serde_json::Value>, op: CmpOp, lit: &Lit) -> Tri {
-    // 缺失字段 = 空值（null）：= 假、!= 真、有序比较假
-    let Some(v) = val else {
+    // 缺失字段 = 空值（null）；`null` ≠ `""`（spec v0.29）
+    let empty = val.is_none_or(|v| v.is_null());
+    if empty {
         return match op {
-            CmpOp::Eq => Tri::False,
             CmpOp::Ne => Tri::True,
+            CmpOp::IsEmpty => Tri::True,
+            CmpOp::IsNotEmpty => Tri::False,
+            // =/ordered/contains/starts_with/in 对空值一律假
             _ => Tri::False,
         };
-    };
-    if v.is_null() {
-        return match op {
-            CmpOp::Eq => Tri::False,
-            CmpOp::Ne => Tri::True,
-            _ => Tri::False,
-        };
+    }
+    let v = val.unwrap();
+    match op {
+        CmpOp::IsEmpty => {
+            return if is_empty_value(v) {
+                Tri::True
+            } else {
+                Tri::False
+            };
+        }
+        CmpOp::IsNotEmpty => {
+            return if is_empty_value(v) {
+                Tri::False
+            } else {
+                Tri::True
+            };
+        }
+        CmpOp::Contains => return contains_tri(v, lit),
+        CmpOp::StartsWith => return starts_with_tri(v, lit),
+        CmpOp::In => return in_tri(v, lit),
+        _ => {}
     }
     // 数字/布尔同型比较；字符串（含 ISO 日期）按 UTF-8 字节序
     match (v, lit) {
@@ -670,6 +952,120 @@ fn cmp_tri(val: Option<&serde_json::Value>, op: CmpOp, lit: &Lit) -> Tri {
     }
 }
 
+/// 空值判定：`""` 与 `[]` 为真；数字/布尔非空（spec v0.29）。
+fn is_empty_value(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Null => true,
+        serde_json::Value::String(s) => s.is_empty(),
+        serde_json::Value::Array(a) => a.is_empty(),
+        _ => false,
+    }
+}
+
+/// `contains`：text 子串；multi_select/note_refs（数组）成员（spec §2.6）。
+fn contains_tri(v: &serde_json::Value, lit: &Lit) -> Tri {
+    match (v, lit) {
+        (serde_json::Value::String(s), Lit::Str(m)) => {
+            if s.contains(m.as_str()) {
+                Tri::True
+            } else {
+                Tri::False
+            }
+        }
+        (serde_json::Value::Array(items), Lit::Str(m)) => {
+            let hit = items.iter().any(|x| x.as_str() == Some(m.as_str()));
+            if hit { Tri::True } else { Tri::False }
+        }
+        (serde_json::Value::Array(items), Lit::Num(m)) => {
+            let hit = items.iter().any(|x| {
+                x.as_f64()
+                    .is_some_and(|n| n.partial_cmp(m) == Some(std::cmp::Ordering::Equal))
+            });
+            if hit { Tri::True } else { Tri::False }
+        }
+        (serde_json::Value::Array(items), Lit::Bool(m)) => {
+            let hit = items.iter().any(|x| x.as_bool() == Some(*m));
+            if hit { Tri::True } else { Tri::False }
+        }
+        _ => Tri::Unknown,
+    }
+}
+
+/// `starts_with`：text 前缀。
+fn starts_with_tri(v: &serde_json::Value, lit: &Lit) -> Tri {
+    match (v, lit) {
+        (serde_json::Value::String(s), Lit::Str(m)) => {
+            if s.starts_with(m.as_str()) {
+                Tri::True
+            } else {
+                Tri::False
+            }
+        }
+        _ => Tri::Unknown,
+    }
+}
+
+/// `in`：标量等于列表任一项；数组时任一元素命中。
+/// 三值（spec §2.6）：命中真；有类型相容候选但不中假；**无任何类型相容候选 → Unknown**（标错不丢行）。
+fn in_tri(v: &serde_json::Value, lit: &Lit) -> Tri {
+    let items = match lit {
+        Lit::List(items) => items,
+        _ => return Tri::Unknown,
+    };
+    // 0 = 类型不符，1 = 类型相容且相等，2 = 类型相容但不等
+    let probe = |x: &serde_json::Value, l: &Lit| -> u8 {
+        match (x, l) {
+            (serde_json::Value::String(s), Lit::Str(m)) => {
+                if s == m {
+                    1
+                } else {
+                    2
+                }
+            }
+            (serde_json::Value::Number(n), Lit::Num(m)) => {
+                match n.as_f64().and_then(|n| n.partial_cmp(m)) {
+                    Some(std::cmp::Ordering::Equal) => 1,
+                    Some(_) => 2,
+                    None => 0,
+                }
+            }
+            (serde_json::Value::Bool(b), Lit::Bool(m)) => {
+                if b == m {
+                    1
+                } else {
+                    2
+                }
+            }
+            _ => 0,
+        }
+    };
+    let mut any_compatible = false;
+    let mut hit = false;
+    let mut consider = |x: &serde_json::Value| {
+        for l in items {
+            match probe(x, l) {
+                1 => {
+                    hit = true;
+                    return;
+                }
+                2 => any_compatible = true,
+                _ => {}
+            }
+        }
+    };
+    match v {
+        serde_json::Value::Array(arr) => arr.iter().for_each(&mut consider),
+        other => consider(other),
+    }
+    if hit {
+        Tri::True
+    } else if any_compatible {
+        Tri::False
+    } else {
+        Tri::Unknown // 列表无类型相容候选：标错而非丢弃
+    }
+}
+
 fn tri_cmp(ord: Option<std::cmp::Ordering>, op: CmpOp) -> Tri {
     let Some(ord) = ord else {
         return Tri::Unknown; // NaN 等不可比
@@ -682,6 +1078,7 @@ fn tri_cmp(ord: Option<std::cmp::Ordering>, op: CmpOp) -> Tri {
         CmpOp::Lt => ord == Less,
         CmpOp::Ge => ord != Less,
         CmpOp::Le => ord != Greater,
+        _ => return Tri::Unknown,
     };
     if b { Tri::True } else { Tri::False }
 }
@@ -833,11 +1230,12 @@ pub fn eval_query(query: &Query, rows: Vec<RowIn>) -> (Vec<RowOut>, bool) {
 
 fn collect_pred_fields(pred: &Pred, out: &mut Vec<String>) {
     match pred {
-        Pred::And(terms) => {
+        Pred::And(terms) | Pred::Or(terms) => {
             for t in terms {
                 collect_pred_fields(t, out);
             }
         }
+        Pred::Not(inner) => collect_pred_fields(inner, out),
         Pred::Cmp { field, .. } => {
             if !out.contains(field) {
                 out.push(field.clone());
@@ -1026,12 +1424,53 @@ mod tests {
     }
 
     #[test]
-    fn parse_query_rejects_s4_operators_and_bad_syntax() {
-        assert!(
-            parse_query("where: tags contains \"x\"", 1)
-                .unwrap_err()
-                .contains("S4")
+    fn parse_query_v05_operators_and_bad_syntax() {
+        // DSL v0.5 全量：contains/starts_with/is_empty/is_not_empty/in、not/or/括号
+        let q = parse_query("where: tags contains \"x\"", 1).unwrap();
+        assert_eq!(
+            q.pred,
+            Some(Pred::Cmp {
+                field: "tags".into(),
+                op: CmpOp::Contains,
+                lit: Lit::Str("x".into()),
+            })
         );
+        let q = parse_query("where: title starts_with \"前\"", 1).unwrap();
+        assert_eq!(
+            q.pred,
+            Some(Pred::Cmp {
+                field: "title".into(),
+                op: CmpOp::StartsWith,
+                lit: Lit::Str("前".into()),
+            })
+        );
+        let q = parse_query("where: 备注 is_empty", 1).unwrap();
+        assert_eq!(
+            q.pred,
+            Some(Pred::Cmp {
+                field: "备注".into(),
+                op: CmpOp::IsEmpty,
+                lit: Lit::List(Vec::new()),
+            })
+        );
+        let q = parse_query("where: 备注 is_not_empty", 1).unwrap();
+        assert!(matches!(
+            q.pred,
+            Some(Pred::Cmp {
+                op: CmpOp::IsNotEmpty,
+                ..
+            })
+        ));
+        let q = parse_query("where: status in [\"待读\", \"在读\"]", 1).unwrap();
+        assert_eq!(
+            q.pred,
+            Some(Pred::Cmp {
+                field: "status".into(),
+                op: CmpOp::In,
+                lit: Lit::List(vec![Lit::Str("待读".into()), Lit::Str("在读".into())]),
+            })
+        );
+        // 坏语法仍结构化报错
         assert!(
             parse_query("where: rating >=", 1)
                 .unwrap_err()
@@ -1046,6 +1485,11 @@ mod tests {
             parse_query("bogus: 1", 1)
                 .unwrap_err()
                 .contains("未支持的子句")
+        );
+        assert!(
+            parse_query("where: status in \"x\"", 1)
+                .unwrap_err()
+                .contains("列表")
         );
     }
 
@@ -1076,12 +1520,251 @@ mod tests {
     }
 
     #[test]
-    fn parse_query_rejects_leading_not_with_s4_message() {
-        // 句首 `not` 也必须命中 S4 守卫，不能退化成「非法字段名」（spec v0.29）。
-        let err = parse_query("where: not type = \"a\"", 1).unwrap_err();
-        assert!(err.contains("not") && err.contains("S4"), "{err}");
-        let err = parse_query("where: not x = 1 and y = 2", 1).unwrap_err();
-        assert!(err.contains("S4"), "{err}");
+    fn parse_query_not_or_parens_precedence() {
+        // not > and > or；括号可分组
+        let q = parse_query("where: not a = 1 and b = 2", 1).unwrap();
+        assert_eq!(
+            q.pred,
+            Some(Pred::And(vec![
+                Pred::Not(Box::new(Pred::Cmp {
+                    field: "a".into(),
+                    op: CmpOp::Eq,
+                    lit: Lit::Num(1.0),
+                })),
+                Pred::Cmp {
+                    field: "b".into(),
+                    op: CmpOp::Eq,
+                    lit: Lit::Num(2.0),
+                },
+            ]))
+        );
+        let q = parse_query("where: a = 1 or b = 2 and c = 3", 1).unwrap();
+        // a = 1 or (b = 2 and c = 3)
+        assert_eq!(
+            q.pred,
+            Some(Pred::Or(vec![
+                Pred::Cmp {
+                    field: "a".into(),
+                    op: CmpOp::Eq,
+                    lit: Lit::Num(1.0),
+                },
+                Pred::And(vec![
+                    Pred::Cmp {
+                        field: "b".into(),
+                        op: CmpOp::Eq,
+                        lit: Lit::Num(2.0),
+                    },
+                    Pred::Cmp {
+                        field: "c".into(),
+                        op: CmpOp::Eq,
+                        lit: Lit::Num(3.0),
+                    },
+                ]),
+            ]))
+        );
+        let q = parse_query("where: (a = 1 or b = 2) and c = 3", 1).unwrap();
+        assert_eq!(
+            q.pred,
+            Some(Pred::And(vec![
+                Pred::Or(vec![
+                    Pred::Cmp {
+                        field: "a".into(),
+                        op: CmpOp::Eq,
+                        lit: Lit::Num(1.0),
+                    },
+                    Pred::Cmp {
+                        field: "b".into(),
+                        op: CmpOp::Eq,
+                        lit: Lit::Num(2.0),
+                    },
+                ]),
+                Pred::Cmp {
+                    field: "c".into(),
+                    op: CmpOp::Eq,
+                    lit: Lit::Num(3.0),
+                },
+            ]))
+        );
+        // 句首 not + 括号
+        let q = parse_query("where: not (a = 1 or b = 2)", 1).unwrap();
+        assert!(matches!(q.pred, Some(Pred::Not(_))));
+    }
+
+    #[test]
+    fn parse_query_edge_cases() {
+        // 全角空格（U+3000）分隔的 and/or 不得错位跳词
+        let q = parse_query("where: a = 1 and\u{3000}b = 2", 1).unwrap();
+        let Some(Pred::And(terms)) = q.pred else {
+            panic!("应是 and 链：{q:?}");
+        };
+        assert_eq!(terms.len(), 2);
+        let q = parse_query("where: a = 1 or\u{3000}b = 2", 1).unwrap();
+        assert!(matches!(q.pred, Some(Pred::Or(_))));
+        // 双重否定
+        let q = parse_query("where: not not a = 1", 1).unwrap();
+        assert!(matches!(q.pred, Some(Pred::Not(_))));
+        // not 紧邻括号
+        let q = parse_query("where: not(a = 1)", 1).unwrap();
+        assert!(matches!(q.pred, Some(Pred::Not(_))));
+        // 括号不配对
+        assert!(
+            parse_query("where: (a = 1", 1)
+                .unwrap_err()
+                .contains("括号")
+        );
+        assert!(
+            parse_query("where: a = 1)", 1)
+                .unwrap_err()
+                .contains("括号")
+        );
+        // in 数字列表
+        let q = parse_query("where: year in [2019, 2020]", 1).unwrap();
+        assert_eq!(
+            q.pred,
+            Some(Pred::Cmp {
+                field: "year".into(),
+                op: CmpOp::In,
+                lit: Lit::List(vec![Lit::Num(2019.0), Lit::Num(2020.0)]),
+            })
+        );
+        // 列表项内引号含逗号不切分
+        let q = parse_query("where: title in [\"a, b\", \"c\"]", 1).unwrap();
+        assert_eq!(
+            q.pred,
+            Some(Pred::Cmp {
+                field: "title".into(),
+                op: CmpOp::In,
+                lit: Lit::List(vec![Lit::Str("a, b".into()), Lit::Str("c".into())]),
+            })
+        );
+        // in 右值非列表
+        assert!(
+            parse_query("where: a in 1", 1)
+                .unwrap_err()
+                .contains("列表")
+        );
+        // 空列表
+        assert!(parse_query("where: a in []", 1).is_err());
+        // `xis_empty` 不是 is_empty
+        assert!(parse_query("where: xis_empty", 1).is_err());
+        // `f = is_empty` 是字面量比较，不被后缀劫持
+        let q = parse_query("where: f = is_empty", 1).unwrap();
+        assert_eq!(
+            q.pred,
+            Some(Pred::Cmp {
+                field: "f".into(),
+                op: CmpOp::Eq,
+                lit: Lit::Str("is_empty".into()),
+            })
+        );
+        // 列表右值只允许 `in`；contains/比较符拒绝列表；禁止嵌套列表
+        assert!(
+            parse_query("where: tags contains [\"a\"]", 1)
+                .unwrap_err()
+                .contains("标量")
+        );
+        assert!(
+            parse_query("where: a = [1]", 1)
+                .unwrap_err()
+                .contains("标量")
+        );
+        assert!(
+            parse_query("where: a in [[1]]", 1)
+                .unwrap_err()
+                .contains("嵌套")
+        );
+    }
+
+    #[test]
+    fn parse_query_depth_limit_and_in_type_mismatch() {
+        // 递归深度上限：结构化报错，不栈溢出
+        let deep = format!("where: {}a = 1", "not ".repeat(200));
+        assert!(
+            parse_query(&deep, 1).unwrap_err().contains("嵌套过深"),
+            "not 链应报嵌套过深"
+        );
+        let deep = format!("where: {}a = 1{}", "(".repeat(200), ")".repeat(200));
+        assert!(
+            parse_query(&deep, 1).unwrap_err().contains("嵌套过深"),
+            "括号链应报嵌套过深"
+        );
+        // `in` 类型不符 → Unknown 保留标错，不丢行（spec §2.6）
+        let rows = vec![RowIn {
+            path: "a.md".into(),
+            fields: fields(&[("status", "待读".into())]),
+        }];
+        let q = Query {
+            pred: Some(Pred::Cmp {
+                field: "status".into(),
+                op: CmpOp::In,
+                lit: Lit::List(vec![Lit::Num(1.0), Lit::Num(2.0)]),
+            }),
+            sort: Vec::new(),
+            columns: None,
+            limit: None,
+            group: None,
+        };
+        let (out, _) = eval_query(&q, rows);
+        assert_eq!(out.len(), 1, "类型不符不得丢行");
+        assert_eq!(out[0].error.as_deref(), Some("字段类型不符"));
+    }
+
+    #[test]
+    fn eval_dates_and_contains_missing() {
+        // created/modified 为 YYYY-MM-DD 字符串，字节序即日期序
+        let rows = vec![
+            RowIn {
+                path: "new.md".into(),
+                fields: fields(&[("created", "2024-06-01".into())]),
+            },
+            RowIn {
+                path: "old.md".into(),
+                fields: fields(&[("created", "2019-01-02".into())]),
+            },
+        ];
+        let q = Query {
+            pred: Some(Pred::Cmp {
+                field: "created".into(),
+                op: CmpOp::Ge,
+                lit: Lit::Str("2020-01-01".into()),
+            }),
+            sort: Vec::new(),
+            columns: None,
+            limit: None,
+            group: None,
+        };
+        let (out, _) = eval_query(&q, rows.clone());
+        assert_eq!(
+            out.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+            vec!["new.md"]
+        );
+        // contains 对缺失字段为假；is_empty 对缺失为真
+        let q = Query {
+            pred: Some(Pred::Cmp {
+                field: "tags".into(),
+                op: CmpOp::Contains,
+                lit: Lit::Str("x".into()),
+            }),
+            sort: Vec::new(),
+            columns: None,
+            limit: None,
+            group: None,
+        };
+        let (out, _) = eval_query(&q, rows.clone());
+        assert!(out.is_empty());
+        let q = Query {
+            pred: Some(Pred::Cmp {
+                field: "tags".into(),
+                op: CmpOp::IsEmpty,
+                lit: Lit::List(Vec::new()),
+            }),
+            sort: Vec::new(),
+            columns: None,
+            limit: None,
+            group: None,
+        };
+        let (out, _) = eval_query(&q, rows);
+        assert_eq!(out.len(), 2);
     }
 
     #[test]
@@ -1172,6 +1855,165 @@ mod tests {
         let ok = out.iter().find(|r| r.path == "ok.md").unwrap();
         assert_eq!(bad.error.as_deref(), Some("字段类型不符"));
         assert!(ok.error.is_none());
+    }
+
+    #[test]
+    fn eval_contains_starts_with_empty_in() {
+        let rows = vec![
+            RowIn {
+                path: "a.md".into(),
+                fields: fields(&[
+                    ("title", "深度学习综述".into()),
+                    ("tags", serde_json::json!(["综述", "注意力"])),
+                    ("advisor", "mentor.md".into()),
+                ]),
+            },
+            RowIn {
+                path: "b.md".into(),
+                fields: fields(&[
+                    ("title", "图神经网络".into()),
+                    ("tags", serde_json::json!(["图"])),
+                ]),
+            },
+            RowIn {
+                path: "c.md".into(),
+                fields: BTreeMap::new(),
+            },
+        ];
+        let run = |pred: Pred| {
+            let q = Query {
+                pred: Some(pred),
+                sort: Vec::new(),
+                columns: None,
+                limit: None,
+                group: None,
+            };
+            let (out, _) = eval_query(&q, rows.clone());
+            out.iter().map(|r| r.path.clone()).collect::<Vec<_>>()
+        };
+        // contains：text 子串
+        assert_eq!(
+            run(Pred::Cmp {
+                field: "title".into(),
+                op: CmpOp::Contains,
+                lit: Lit::Str("学习".into()),
+            }),
+            vec!["a.md"]
+        );
+        // contains：multi_select 成员
+        assert_eq!(
+            run(Pred::Cmp {
+                field: "tags".into(),
+                op: CmpOp::Contains,
+                lit: Lit::Str("注意力".into()),
+            }),
+            vec!["a.md"]
+        );
+        // starts_with：前缀
+        assert_eq!(
+            run(Pred::Cmp {
+                field: "title".into(),
+                op: CmpOp::StartsWith,
+                lit: Lit::Str("图".into()),
+            }),
+            vec!["b.md"]
+        );
+        // is_empty / is_not_empty（缺失为空）
+        assert_eq!(
+            run(Pred::Cmp {
+                field: "advisor".into(),
+                op: CmpOp::IsEmpty,
+                lit: Lit::List(Vec::new()),
+            }),
+            vec!["b.md", "c.md"]
+        );
+        assert_eq!(
+            run(Pred::Cmp {
+                field: "advisor".into(),
+                op: CmpOp::IsNotEmpty,
+                lit: Lit::List(Vec::new()),
+            }),
+            vec!["a.md"]
+        );
+        // in：标量列表
+        assert_eq!(
+            run(Pred::Cmp {
+                field: "title".into(),
+                op: CmpOp::In,
+                lit: Lit::List(vec![Lit::Str("图神经网络".into()), Lit::Str("无".into())]),
+            }),
+            vec!["b.md"]
+        );
+        // in：数组字段任一元素命中
+        assert_eq!(
+            run(Pred::Cmp {
+                field: "tags".into(),
+                op: CmpOp::In,
+                lit: Lit::List(vec![Lit::Str("注意力".into())]),
+            }),
+            vec!["a.md"]
+        );
+    }
+
+    #[test]
+    fn eval_or_not_three_valued() {
+        let rows = vec![
+            RowIn {
+                path: "num.md".into(),
+                fields: fields(&[("rating", serde_json::Value::from(5.0))]),
+            },
+            RowIn {
+                path: "str.md".into(),
+                fields: fields(&[("rating", serde_json::Value::from("x"))]),
+            },
+            RowIn {
+                path: "miss.md".into(),
+                fields: BTreeMap::new(),
+            },
+        ];
+        let q = Query {
+            // rating = 5 or rating = 2 → num 真；str 未知 or 假 = 未知；miss 假 or 假 = 假
+            pred: Some(Pred::Or(vec![
+                Pred::Cmp {
+                    field: "rating".into(),
+                    op: CmpOp::Eq,
+                    lit: Lit::Num(5.0),
+                },
+                Pred::Cmp {
+                    field: "rating".into(),
+                    op: CmpOp::Eq,
+                    lit: Lit::Num(2.0),
+                },
+            ])),
+            sort: Vec::new(),
+            columns: None,
+            limit: None,
+            group: None,
+        };
+        let (out, _) = eval_query(&q, rows.clone());
+        let paths: Vec<&str> = out.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(paths, vec!["num.md", "str.md"]);
+        assert_eq!(
+            out.iter().find(|r| r.path == "str.md").unwrap().error,
+            Some("字段类型不符".into())
+        );
+
+        // not：真/假翻转，未知保持
+        let q = Query {
+            pred: Some(Pred::Not(Box::new(Pred::Cmp {
+                field: "rating".into(),
+                op: CmpOp::Eq,
+                lit: Lit::Num(5.0),
+            }))),
+            sort: Vec::new(),
+            columns: None,
+            limit: None,
+            group: None,
+        };
+        let (out, _) = eval_query(&q, rows);
+        let paths: Vec<&str> = out.iter().map(|r| r.path.as_str()).collect();
+        // not True=False 丢弃 num；not Unknown=Unknown 保留 str；not False=True 保留 miss
+        assert_eq!(paths, vec!["miss.md", "str.md"]);
     }
 
     #[test]

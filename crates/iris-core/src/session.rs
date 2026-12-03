@@ -801,8 +801,24 @@ impl Session {
     }
 
     /// 只读：文件清单（S5 §4.1）。folder 缺省列全库（含子目录）；附件只列不算索引。
+    /// `tags` 从索引装配（`tag:` 过滤，M2 S4）；索引不可用时 tags 为空。
     pub fn file_list(&self, folder: Option<&str>) -> Result<crate::vault::FileList, CoreError> {
-        crate::vault::list_files(self.vault()?.root(), folder)
+        let mut list = crate::vault::list_files(self.vault()?.root(), folder)?;
+        if let Ok(index) = self.index() {
+            let idx = index
+                .lock()
+                .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+            if let Ok(tags_map) = idx.tags_by_path() {
+                for entry in &mut list.entries {
+                    let nfc = crate::path::normalize_nfc(&entry.rel_path);
+                    if let Some(tags) = tags_map.get(&nfc).or_else(|| tags_map.get(&entry.rel_path))
+                    {
+                        entry.tags = tags.clone();
+                    }
+                }
+            }
+        }
+        Ok(list)
     }
 
     pub fn doc_exists(&self, rel_path: &str) -> Result<bool, CoreError> {
@@ -941,6 +957,23 @@ impl Session {
                 .unwrap_or_else(|| view_path.to_string())
         });
         let mut seen = std::collections::HashSet::new();
+        // group 字段类型校验（S4）：应为 select / multi_select；不符记警告不清行集。
+        if let Some(group) = spec.query.group.as_deref() {
+            let registry = crate::properties::load_registry(&std::path::PathBuf::from(
+                self.vault()?.root_string(),
+            ));
+            for (type_name, type_def) in registry.types.clone() {
+                if let Some(def) = type_def.properties.get(group)
+                    && def.type_ != "select"
+                    && def.type_ != "multi_select"
+                {
+                    warnings.push(format!(
+                        "group 字段 `{group}` 在类型 `{type_name}` 中为 `{}`（应为 select/multi_select）",
+                        def.type_
+                    ));
+                }
+            }
+        }
         errors.retain(|e| seen.insert(e.clone()));
         warnings.retain(|w| seen.insert(w.clone()));
         Ok(crate::view::ViewQueryResult {

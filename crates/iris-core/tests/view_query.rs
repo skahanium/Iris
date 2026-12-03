@@ -44,16 +44,16 @@ fn write_view(root: &Path, name: &str, iris: &str) {
     fs::write(root.join(name), body).unwrap();
 }
 
-/// S2 最小集可执行的向量：能被最小集解析器完整收下（含 `group`）。
-/// 不用子串启发式，避免字面量里的 `" in "` 等误判（spec v0.29 自检）。
+/// DSL v0.5 全量（S4）：金样全部向量均可执行对拍。
 fn is_minimal(iris: &str) -> bool {
     iris_core::view::parse_query(iris, 1).is_ok()
 }
 
 use std::path::Path;
 
+/// 金样执行对拍（S4 全量）：行序/行数/字段值与 `m2-queries.json` 一致。
 #[test]
-fn minimal_query_golden_executes() {
+fn query_golden_executes() {
     let golden_path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/m2-queries.json");
     let golden: serde_json::Value =
@@ -63,7 +63,7 @@ fn minimal_query_golden_executes() {
         let name = case["name"].as_str().unwrap();
         let iris = case["iris"].as_str().unwrap();
         if !is_minimal(iris) {
-            continue; // S4 执行
+            panic!("{name}：金样必须可解析");
         }
         let (root, session) = corpus_vault(&format!("q-{name}"));
         let view = format!("{name}.md");
@@ -114,7 +114,8 @@ fn minimal_query_golden_executes() {
         ran += 1;
         let _ = fs::remove_dir_all(&root);
     }
-    assert!(ran >= 6, "S2 最小集应执行 ≥6 条向量，实际 {ran}");
+    // S4 全量：DoD 十条 + 补强向量全部执行对拍
+    assert!(ran >= 11, "DSL v0.5 应执行全部金样向量，实际 {ran}");
 }
 
 #[test]
@@ -331,5 +332,29 @@ fn rebuild_twice_identical_and_vault_untouched() {
     assert_eq!(first.rows.len(), 4, "文献库 rating>=4 应 4 行");
     let after = snapshots(&root);
     assert_eq!(before, after, "重建/查询不得修改 vault");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn view_query_or_not_parens_end_to_end() {
+    // or/not/括号端到端（金样自洽校验仅覆盖 and 链，此处补执行对拍）。
+    let (root, session) = corpus_vault("or-not");
+    fs::write(
+        root.join("或非.md"),
+        "---\ntype: view\nname: 或非\nlayout: table\n---\n```iris\nwhere: (rating >= 4 or year >= 2019) and not status = \"已读\"\nsort: title asc\ncolumns: [title, rating, year, status]\n```\n",
+    )
+    .unwrap();
+    session.rebuild_index().unwrap();
+    let result = session.view_query("或非.md").unwrap();
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    // rating>=4 且非已读：lit-001(4,在读), lit-003(4,在读), lit-005(4.5,待读)
+    // year>=2019 且非已读：lit-002(2020,待读), lit-005(2019,待读)
+    // 并集按 title asc：图神经网络 / 强化学习基础 / 深度学习综述 / 知识图谱
+    let got: Vec<&str> = result.rows.iter().map(|r| r.path.as_str()).collect();
+    assert_eq!(
+        got,
+        vec!["lit-002.md", "lit-003.md", "lit-001.md", "lit-005.md"],
+        "{got:?}"
+    );
     let _ = fs::remove_dir_all(&root);
 }

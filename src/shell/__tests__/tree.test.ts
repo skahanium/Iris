@@ -5,6 +5,7 @@ import {
   filesInFolder,
   fileTitle,
   flattenFolders,
+  parseSearchQuery,
 } from "../tree";
 import type { FileEntry } from "../../ipc/bindings/FileEntry";
 
@@ -13,8 +14,9 @@ function entry(
   kind: FileEntry["kind"] = "md",
   size = 1,
   mtime_ms = 0,
+  tags: string[] = [],
 ): FileEntry {
-  return { rel_path, kind, size, mtime_ms };
+  return { rel_path, kind, size, mtime_ms, tags };
 }
 
 const entries: FileEntry[] = [
@@ -105,5 +107,78 @@ describe("file_list 纯逻辑（S5）", () => {
     expect(fileTitle("notes/paper.pdf")).toBe("paper.pdf");
     expect(fileBadge(entry("x.PNG", "attachment"))).toBe("png");
     expect(fileBadge(entry("x.md"))).toBe("");
+  });
+});
+
+describe("tag: 过滤（M2 S4）", () => {
+  const tagged: FileEntry[] = [
+    entry("lit-000.md", "md", 1, 0, ["注意力", "架构"]),
+    entry("lit-001.md", "md", 1, 0, ["综述", "注意力"]),
+    entry("lit-002.md", "md", 1, 0, ["图"]),
+    entry("plain.md"),
+    entry("notes/lit-003.md", "md", 1, 0, ["注意力"]),
+  ];
+
+  it("parseSearchQuery 拆 all:/tag:/文件名词", () => {
+    expect(parseSearchQuery("all: tag:注意力 lit")).toEqual({
+      all: true,
+      tags: ["注意力"],
+      terms: [{ neg: false, raw: "lit" }],
+    });
+    // 空值 `tag:` 忽略；`-草稿` 是取反文件名词
+    expect(parseSearchQuery("tag:图 -草稿")).toEqual({
+      all: false,
+      tags: ["图"],
+      terms: [{ neg: true, raw: "草稿" }],
+    });
+    expect(parseSearchQuery("tag:")).toEqual({
+      all: false,
+      tags: [],
+      terms: [],
+    });
+    // `-tag:x` 不是标签语法：按取反文件名词处理（spec 只定义正向 `tag:`）
+    expect(parseSearchQuery("-tag:x")).toEqual({
+      all: false,
+      tags: [],
+      terms: [{ neg: true, raw: "tag:x" }],
+    });
+  });
+
+  it("tag: 精确成员判断，区分大小写", () => {
+    expect(
+      filesInFolder(tagged, "", { query: "tag:注意力" }).map((f) => f.rel_path),
+    ).toEqual(["lit-000.md", "lit-001.md"]);
+    // 精确成员：子串「注意」不命中；空值 tag: 忽略（仅根层 4 条）
+    expect(filesInFolder(tagged, "", { query: "tag:注意" })).toEqual([]);
+    expect(filesInFolder(tagged, "", { query: "tag:" }).map((f) => f.rel_path)).toEqual([
+      "lit-000.md",
+      "lit-001.md",
+      "lit-002.md",
+      "plain.md",
+    ]);
+    // 大小写敏感（ASCII 标签）
+    const ascii = [entry("x.md", "md", 1, 0, ["Focus"]), entry("y.md", "md", 1, 0, ["focus"])];
+    expect(
+      filesInFolder(ascii, "", { query: "tag:Focus" }).map((f) => f.rel_path),
+    ).toEqual(["x.md"]);
+    expect(
+      filesInFolder(ascii, "", { query: "tag:focus" }).map((f) => f.rel_path),
+    ).toEqual(["y.md"]);
+  });
+
+  it("多个 tag: 为 AND；与文件名过滤共存；all: 全库", () => {
+    expect(
+      filesInFolder(tagged, "", { query: "tag:注意力 tag:架构" }).map((f) => f.rel_path),
+    ).toEqual(["lit-000.md"]);
+    expect(
+      filesInFolder(tagged, "", { query: "tag:注意力 lit-00" }).map((f) => f.rel_path),
+    ).toEqual(["lit-000.md", "lit-001.md"]);
+    // 当前文件夹 notes/ 只见 notes/lit-003；all: 见全部命中
+    expect(
+      filesInFolder(tagged, "notes", { query: "tag:注意力" }).map((f) => f.rel_path),
+    ).toEqual(["notes/lit-003.md"]);
+    expect(
+      filesInFolder(tagged, "notes", { query: "all: tag:注意力" }).map((f) => f.rel_path),
+    ).toEqual(["lit-000.md", "lit-001.md", "notes/lit-003.md"]);
   });
 });

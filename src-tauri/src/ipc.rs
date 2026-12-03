@@ -501,6 +501,8 @@ pub fn test_config() -> Result<Value, IpcError> {
         "input": std::env::var("IRIS_TEST_INPUT").ok().as_deref() == Some("1"),
         // M2 S1：无窗口环境下的降级 E1 驱动（同一 updateAppearance 路径）。
         "settings_drive": std::env::var("IRIS_TEST_SETTINGS_DRIVE").ok(),
+        // M2 S4：无窗口 E1 抽样——视图查询 + tag: 过滤（`viewPath` 或 `viewPath|tag:<值>`）。
+        "query_drive": std::env::var("IRIS_TEST_QUERY_DRIVE").ok(),
     }))
 }
 

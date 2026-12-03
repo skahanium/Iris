@@ -142,7 +142,11 @@
       ],
       "expect_fields": {
         "lit-000.md": {
-          "backlinks_count": 2
+          "backlinks_count": 2,
+          "backlinks": [
+            "综述.md",
+            "读书笔记.md"
+          ]
         }
       }
     },

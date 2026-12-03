@@ -1467,7 +1467,40 @@ impl Indexer {
         Ok(out)
     }
 
-    /// 读视图 frontmatter 的字符串字段（views_list 辅助；读属性行，不碰磁盘）。
+    /// `tag:` 过滤用（M2 S4）：path → `tags`（multi_select）成员列表。
+    /// 值形态为 JSON 数组（字符串元素）；缺失/坏值为空列表。
+    pub fn tags_by_path(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, Vec<String>>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT d.path, p.value_json
+                 FROM documents d
+                 JOIN properties p ON p.doc_id = d.id
+                 WHERE p.key = 'tags'
+                 ORDER BY d.path",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut out = std::collections::BTreeMap::new();
+        for row in rows {
+            let (path, json) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            let tags: Vec<String> = serde_json::from_str::<serde_json::Value>(&json)
+                .ok()
+                .and_then(|v| v.as_array().cloned())
+                .map(|arr| {
+                    arr.into_iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            out.insert(path, tags);
+        }
+        Ok(out)
+    }
     fn view_frontmatter_string(
         &self,
         rel_path: &str,

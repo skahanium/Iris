@@ -295,6 +295,10 @@ export function FileTree({
         count: files.length,
         recursive,
         all: query.trim().toLowerCase().startsWith("all:"),
+        tags: query
+          .split(/\s+/)
+          .filter((t) => t.startsWith("tag:") && t.length > 4)
+          .map((t) => t.slice(4)),
         paths: files.map((file) => file.rel_path).slice(0, 20),
       });
     }
@@ -935,7 +939,7 @@ export function FileTree({
                   className={styles.searchInput}
                   type="search"
                   aria-label="搜索文件"
-                  placeholder="搜索文件名（all: 搜索全库）"
+                  placeholder="搜索文件名（all: 全库 · tag:标签）"
                   autoFocus
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}

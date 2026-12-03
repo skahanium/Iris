@@ -135,22 +135,48 @@ function parentOf(relPath: string): string {
   return idx < 0 ? "" : relPath.slice(0, idx);
 }
 
-/** 当前文件夹（可选递归）的文件清单；搜索按 basename/路径，`all:` 搜全库。 */
+/**
+ * 拆分文件树搜索词（M2 S4，spec §3.2）：
+ * - `all:` 前缀 → 全库；
+ * - `tag:<值>` 段 → `tags`（multi_select）精确成员判断（区分大小写）；
+ *   多个 `tag:` 为 AND。空值 `tag:` 忽略。
+ * - 其余按文件名/路径过滤（大小写不敏感；`~` 子序列；`-` 取反）。
+ */
+export function parseSearchQuery(rawQuery: string): {
+  all: boolean;
+  tags: string[];
+  terms: { neg: boolean; raw: string }[];
+} {
+  let rest = (rawQuery ?? "").trim();
+  let all = false;
+  if (rest.toLowerCase().startsWith("all:")) {
+    all = true;
+    rest = rest.slice(4).trim();
+  }
+  const tags: string[] = [];
+  const terms: { neg: boolean; raw: string }[] = [];
+  for (const t of rest.split(/\s+/).filter(Boolean)) {
+    // 仅正向 `tag:<值>` 提取（spec §3.2）；`-tag:x` 不是标签语法，按取反文件名词处理
+    if (t.startsWith("tag:")) {
+      const value = t.slice(4);
+      if (value.length > 0) tags.push(value);
+      continue;
+    }
+    const neg = t.startsWith("-") && t.length > 1;
+    const body = neg ? t.slice(1) : t;
+    if (body.length > 0) terms.push({ neg, raw: body });
+  }
+  return { all, tags, terms };
+}
+
+/** 当前文件夹（可选递归）的文件清单；搜索按 basename/路径，`all:` 搜全库。
+ *  `tag:<值>` 精确匹配 `tags` 成员（区分大小写），与文件名过滤 AND。 */
 export function filesInFolder(
   entries: FileEntry[],
   folder: string,
   options: FileListOptions = {},
 ): FileEntry[] {
-  let rawQuery = (options.query ?? "").trim();
-  let all = false;
-  if (rawQuery.toLowerCase().startsWith("all:")) {
-    all = true;
-    rawQuery = rawQuery.slice(4).trim();
-  }
-  const terms = rawQuery
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((t) => ({ neg: t.startsWith("-") && t.length > 1, raw: t.replace(/^-/, "") }));
+  const { all, tags, terms } = parseSearchQuery(options.query ?? "");
 
   const matchTerm = (entry: FileEntry, term: string): boolean => {
     const hay = `${fileTitle(entry.rel_path)} ${entry.rel_path}`
@@ -173,6 +199,10 @@ export function filesInFolder(
           : parent === folder || parent.startsWith(`${folder}/`)
         : parent === folder;
     if (!inScope) return false;
+    // `tag:` 段：精确成员判断，区分大小写（spec §3.2）
+    for (const tag of tags) {
+      if (!(entry.tags ?? []).includes(tag)) return false;
+    }
     for (const term of terms) {
       if (term.neg) {
         if (matchTerm(entry, term.raw)) return false;

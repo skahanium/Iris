@@ -107,3 +107,73 @@ fn view_query_20k_p50_p95() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+/// `tag:` 过滤装配（file_list + tags_by_path）2k 观测（M2 S4）。
+#[test]
+#[ignore = "2k tag: 过滤观测；由 scripts/perf-views.sh 显式运行"]
+fn tag_filter_2k_p50_p95() {
+    let root = temp_dir("tag-2k");
+    build_vault(&root, 2_000);
+    let started = Instant::now();
+    let mut session = Session::new();
+    session.open_vault(root.to_str().unwrap()).unwrap();
+    let index_ms = started.elapsed();
+    let mut times = Vec::with_capacity(20);
+    for _ in 0..20 {
+        let started = Instant::now();
+        let list = session.file_list(None).unwrap();
+        times.push(started.elapsed());
+        // 语义：行的 tags 已从索引装配；成员可被精确过滤（tree.ts 的 tag: 逻辑）
+        let hit = list
+            .entries
+            .iter()
+            .filter(|e| e.tags.iter().any(|t| t == "t3"))
+            .count();
+        assert!(hit > 0, "tag:t3 应有命中");
+        let tagged = list.entries.iter().filter(|e| !e.tags.is_empty()).count();
+        assert!(tagged > 100, "装配 tags 的行过少：{tagged}");
+    }
+    times.sort();
+    let p50 = times[(times.len() - 1) * 50 / 100];
+    let p95 = times[(times.len() - 1) * 95 / 100];
+    eprintln!("tag_filter_2k index={index_ms:?} p50={p50:?} p95={p95:?}");
+    assert!(
+        p95 < Duration::from_millis(1_000),
+        "2k tag: 防退化上界：{p95:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// DSL 全量算子（contains/in/or/not）2k 观测（M2 S4）。
+#[test]
+#[ignore = "2k DSL 全量观测；由 scripts/perf-views.sh 显式运行"]
+fn view_query_full_dsl_2k_p50_p95() {
+    let root = temp_dir("dsl-2k");
+    build_vault(&root, 2_000);
+    fs::write(
+        root.join("全量.md"),
+        "---\ntype: view\nname: 全量\nlayout: table\nfolder: library/\n---\n```iris\nwhere: (tags contains \"t3\" or rating >= 4) and not status = \"已读\"\nsort: rating desc, title asc\ncolumns: [title, rating, status, tags]\nlimit: 200\n```\n",
+    )
+    .unwrap();
+    let started = Instant::now();
+    let mut session = Session::new();
+    session.open_vault(root.to_str().unwrap()).unwrap();
+    let index_ms = started.elapsed();
+    let mut times = Vec::with_capacity(20);
+    for _ in 0..20 {
+        let started = Instant::now();
+        let result = session.view_query("全量.md").unwrap();
+        times.push(started.elapsed());
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        assert!(!result.rows.is_empty());
+    }
+    times.sort();
+    let p50 = times[(times.len() - 1) * 50 / 100];
+    let p95 = times[(times.len() - 1) * 95 / 100];
+    eprintln!("view_query_full_dsl_2k index={index_ms:?} p50={p50:?} p95={p95:?}");
+    assert!(
+        p95 < Duration::from_millis(1_000),
+        "2k DSL 防退化上界：{p95:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
