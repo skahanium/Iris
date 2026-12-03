@@ -201,6 +201,7 @@ sequenceDiagram
 | i18n / 无障碍 | 文案集中、语义化组件 | 开源用户增多 | 抽取字符串、键盘全覆盖 | S–M |
 | 写入协调（单写者 / 原子交换） | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 插件写入、多窗口/多 vault、共享 vault 或真实竞态报告 | 单实例锁 → 跨进程 advisory lock / 平台原子交换；**不把文档真相迁入数据库** | M–L |
 | 持久化审计 | `Actor::label` + `tracing` 的 write 事件（stderr） | 需要事后追查或插件 actor 归因 | 滚动 JSONL 到 app 日志目录（非 vault），保留期可配；后续升级为结构化 AuditEvent | S–M |
+| 编辑器 ↔ 内核块边界对拍（铁律 6 缺口） | 共享 R1 事务语料 `tests/corpus/block-id-transactions.json` 已含 trailer 类用例（v0.4.1，35 例两侧全绿） | M3/M4 编辑器装饰收口时 | `textBlocks()` 跳过「前一个兄弟是非文本块且本段仅含 `^id`」的 Paragraph，与内核 trailer 归属对齐；需先确认徽记装饰不依赖 textBlocks | S–M |
 | 协作 | **明确不做** | 永不（除非另立产品） | 需重审数据模型 | XL |
 
 > “事务型存储”在本项目中只允许指**写入协调或恢复日志**（且必须可丢弃）；把文档正文迁入数据库会违反公理 2 与 spec I1–I3，已由 [decisions.md](decisions.md) ADR-0003 排除。

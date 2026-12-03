@@ -6,91 +6,118 @@
       "before": "alpha beta ^a1b2c",
       "after": "alpha\n\nbeta ^a1b2c",
       "expected": "alpha ^a1b2c\n\nbeta",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "enter-soft-break-keeps-id-at-block-end",
       "before": "alpha beta ^a1b2c",
       "after": "alpha\nbeta ^a1b2c",
       "expected": "alpha\nbeta ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "enter-split-at-start",
       "before": "alpha ^a1b2c",
       "after": "\n\nalpha ^a1b2c",
       "expected": "\n\nalpha ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "backspace-merge",
       "before": "alpha ^a1b2c\n\nbeta ^d4e5f",
       "after": "alpha ^a1b2cbeta ^d4e5f",
       "expected": "alpha beta ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "delete-forward-merge",
       "before": "alpha ^a1b2c\n\nbeta",
       "after": "alpha ^a1b2cbeta",
       "expected": "alpha beta ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "type-at-line-end-after-id",
       "before": "alpha ^a1b2c",
       "after": "alpha ^a1b2cX",
       "expected": "alpha X ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "paste-soft-multiline-at-end-after-id",
       "before": "alpha ^a1b2c",
       "after": "alpha ^a1b2cX\nY",
       "expected": "alpha X\nY ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "paste-soft-multiline-mid-block",
       "before": "alpha beta ^a1b2c",
       "after": "alpha X\nY beta ^a1b2c",
       "expected": "alpha X\nY beta ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "paste-block-split-with-new-id",
       "before": "alpha ^a1b2c",
       "after": "alpha ^a1b2c\n\nY ^d4e5f",
       "expected": "alpha ^a1b2c\n\nY ^d4e5f",
-      "expected_ids": ["a1b2c", "d4e5f"]
+      "expected_ids": [
+        "a1b2c",
+        "d4e5f"
+      ]
     },
     {
       "name": "paste-block-split-inserted-before-id",
       "before": "alpha beta ^a1b2c",
       "after": "alpha X\n\nY beta ^a1b2c",
       "expected": "alpha X ^a1b2c\n\nY beta",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "delete-newline-after-first-id-deleted",
       "before": "alpha ^a1b2c\n\nbeta ^d4e5f",
       "after": "alpha beta ^d4e5f",
       "expected": "alpha beta ^d4e5f",
-      "expected_ids": ["d4e5f"]
+      "expected_ids": [
+        "d4e5f"
+      ]
     },
     {
       "name": "merge-puts-id-at-merged-block-end",
       "before": "a ^a1b2c\n\nb\nc",
       "after": "a ^a1b2cb\nc",
       "expected": "a b\nc ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "delete-newline-first-line-had-no-id",
       "before": "alpha\n\nbeta ^d4e5f",
       "after": "alphabeta ^d4e5f",
       "expected": "alphabeta ^d4e5f",
-      "expected_ids": ["d4e5f"]
+      "expected_ids": [
+        "d4e5f"
+      ]
     },
     {
       "name": "replace-merged-lines-with-unrelated-text",
@@ -104,49 +131,65 @@
       "before": "a ^aaaaa\n\nb ^bbbbb\n\nc ^ccccc",
       "after": "A ^aaaaa\n\nB ^bbbbb",
       "expected": "A ^aaaaa\n\nB ^bbbbb",
-      "expected_ids": ["aaaaa", "bbbbb"]
+      "expected_ids": [
+        "aaaaa",
+        "bbbbb"
+      ]
     },
     {
       "name": "multiline-replace-moves-nonterminal-ids-to-block-end",
       "before": "a ^aaaaa\n\nb ^bbbbb",
       "after": "a x ^aaaaa y\n\nb z ^bbbbb w",
       "expected": "a x y ^aaaaa\n\nb z w ^bbbbb",
-      "expected_ids": ["aaaaa", "bbbbb"]
+      "expected_ids": [
+        "aaaaa",
+        "bbbbb"
+      ]
     },
     {
       "name": "paste-duplicate-ids-into-idless-document",
       "before": "alpha",
       "after": "a ^abc12\n\nb ^abc12",
       "expected": "a ^abc12\n\nb",
-      "expected_ids": ["abc12"]
+      "expected_ids": [
+        "abc12"
+      ]
     },
     {
       "name": "paste-duplicate-id-after-original",
       "before": "alpha ^a1b2c",
       "after": "alpha ^a1b2c\n\nbeta ^a1b2c",
       "expected": "alpha ^a1b2c\n\nbeta",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "paste-duplicate-id-before-original",
       "before": "alpha ^a1b2c",
       "after": "beta ^a1b2c\n\nalpha ^a1b2c",
       "expected": "beta\n\nalpha ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "undo-after-enter",
       "before": "alpha ^a1b2c\n\nbeta",
       "after": "alpha beta ^a1b2c",
       "expected": "alpha beta ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "redo-after-enter",
       "before": "alpha beta ^a1b2c",
       "after": "alpha ^a1b2c\n\nbeta",
       "expected": "alpha ^a1b2c\n\nbeta",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "uppercase-id-is-plain-text",
@@ -188,28 +231,83 @@
       "before": "alpha ^aaaaa\n\nbeta ^bbbbb",
       "after": "alpha ^aaaaabeta ^bbbbb",
       "expected": "alpha beta ^aaaaa",
-      "expected_ids": ["aaaaa"]
+      "expected_ids": [
+        "aaaaa"
+      ]
     },
     {
       "name": "replace-keeps-terminal-ids",
       "before": "x ^aaaaa\n\ny ^bbbbb",
       "after": "X ^aaaaa\n\nY ^bbbbb",
       "expected": "X ^aaaaa\n\nY ^bbbbb",
-      "expected_ids": ["aaaaa", "bbbbb"]
+      "expected_ids": [
+        "aaaaa",
+        "bbbbb"
+      ]
     },
     {
       "name": "backspace-content-before-id",
       "before": "alpha ^a1b2c",
       "after": "alph ^a1b2c",
       "expected": "alph ^a1b2c",
-      "expected_ids": ["a1b2c"]
+      "expected_ids": [
+        "a1b2c"
+      ]
     },
     {
       "name": "new-paragraph-with-id-is-kept",
       "before": "",
       "after": "para ^abc12",
       "expected": "para ^abc12",
-      "expected_ids": ["abc12"]
+      "expected_ids": [
+        "abc12"
+      ]
+    },
+    {
+      "name": "fence-trailer-id-preserved",
+      "before": "```rust\nlet a = 1;\n```\n\n^a1b2c",
+      "after": "```rust\nlet a = 2;\n```\n\n^a1b2c",
+      "expected": "```rust\nlet a = 2;\n```\n\n^a1b2c",
+      "expected_ids": [
+        "a1b2c"
+      ]
+    },
+    {
+      "name": "math-trailer-id-preserved",
+      "before": "$$\nE = mc^2\n$$\n\n^b2c3d",
+      "after": "$$\nE = mc^2 + 1\n$$\n\n^b2c3d",
+      "expected": "$$\nE = mc^2 + 1\n$$\n\n^b2c3d",
+      "expected_ids": [
+        "b2c3d"
+      ]
+    },
+    {
+      "name": "table-trailer-id-preserved",
+      "before": "| a | b |\n|---|---|\n| 1 | 2 |\n\n^c3d4e",
+      "after": "| a | b |\n|---|---|\n| 1 | 3 |\n\n^c3d4e",
+      "expected": "| a | b |\n|---|---|\n| 1 | 3 |\n\n^c3d4e",
+      "expected_ids": [
+        "c3d4e"
+      ]
+    },
+    {
+      "name": "html-trailer-id-preserved",
+      "before": "<div>\n  <p>x</p>\n</div>\n\n^d4e5f",
+      "after": "<div>\n  <p>y</p>\n</div>\n\n^d4e5f",
+      "expected": "<div>\n  <p>y</p>\n</div>\n\n^d4e5f",
+      "expected_ids": [
+        "d4e5f"
+      ]
+    },
+    {
+      "name": "footnote-def-trailer-id-preserved",
+      "before": "正文[^1]\n\n[^1]: 注\n\n^e5f6a",
+      "after": "正文改[^1]\n\n[^1]: 注\n\n^e5f6a",
+      "expected": "正文改[^1]\n\n[^1]: 注\n\n^e5f6a",
+      "expected_ids": [
+        "e5f6a"
+      ]
     }
-  ]
+  ],
+  "comment": "R1 无头事务语料（Rust parser 与编辑器 blockIds 共享）。v0.4.1 增补 trailer 类用例：围栏代码 / 公式 / 表格 / HTML / 脚注定义块后的独立 `^id` 行——此前 30 例全是纯段落，trailer 语义零覆盖（AGENTS 铁律 6）。"
 }

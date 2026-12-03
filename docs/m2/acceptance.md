@@ -67,3 +67,22 @@ E1 证据清单（`docs/m2/evidence/v0.4.0/`，脚本实际位于 `scripts/`）�
 | E1 键鼠/截图（设置/表格）已做；S4/S5 抽样为 headless 降级 | 记录 | 组件测试 + 命令级 E2 覆盖交互；窗口级抽查可后补 |
 | 20k 视图查询 p50≈66ms | 记录 | S0 无数值预算；S6 已记录，M3/M4 若体感慢再定预算 |
 | `fuzzy` 微基准偶发超时 | 已修（取 5 次最小） | — |
+
+## 4. v0.4.1 收口补丁验收（2026-12-04）
+
+> 本节记录 v0.4.1 对 v0.4.0 验收结论的修正与补充。**门禁原始输出见
+> [evidence/v0.4.1/gates.txt](evidence/v0.4.1/gates.txt)**，不再手抄数字
+> （v0.4.0 §2 的手抄记录与实测不符，见该节复核标注）。
+
+| 项目 | v0.4.0 结论 | v0.4.1 复核与处置 | 证据 |
+|---|---|---|---|
+| 门禁 | §2 记「fmt 通过 / clippy 零告警 / 358 passed」 | **实测 fmt 退出 1（6 处 diff）、clippy 退出 101（`dod_sample.rs` 未使用参数）、357 passed**；已修，`gates.sh` 全绿并落盘原始输出 | `evidence/v0.4.1/gates.txt` |
+| S5-2 单元格编辑 | PASS | **PARTIAL → 已修**：真实路径下提交会 `attachDoc` 跳走到行笔记；视图路径未接单步撤销。两者均已修，并新增不 mock IPC 的 App 级集成测试（还原修复即失败） | `src/__tests__/AppViewCommit.test.tsx` |
+| S5-3 看板 | PASS | **FAIL → 已修**：`group` 未进投影，整列塌成「未分组」，拖回「未分组」写 `null` 删键；`multi_select` 换列会静默丢其它成员。均已修（spec v0.31 / ADR-0015） | `view_query.rs` 看板投影用例、ViewPane multi_select 用例 |
+| S6-1 DoD | PASS（`rows > 0`） | 改为**精确行数断言**；金样逐条 `GOLDEN …` 自证 | `evidence/v0.4.1/m2-dod-report.txt` |
+| S6-2 git 版本化 | PASS（自造 fixture + 恒真 MERGE） | 改为真实 `dogfood/m1b` 副本 + `git merge` 退出码判定 + 原始 git 输出落盘 | `evidence/v0.4.1/m2-dod-git.txt` |
+| S6-5 文档同步 | PASS | **FAIL → 已修**：入口文档自 S0 未同步、archive 18 处断链、缺归档 banner；新增 `check-doc-links.sh` / `check-doc-sync.sh` 进 CI | 两个脚本的自检与实跑 |
+| 视图查询性能 | 无预算，阈值宽 60 倍 | spec §4.1 新增预算（2k p95 < 50ms / 20k p95 < 200ms）；下推 + 缓存 + 锁外求值后实测 2k 5.50→1.04ms、20k 65.91→13.66ms | `crates/iris-core/tests/view_perf.rs`、`scripts/perf-views.sh` |
+| E1 窗口级 | 设置/表格有窗口级 E1 | **本次未复跑**（当前环境无 GUI 会话）；行创建/写回语义变更由 E2 与前端真实 IPC 集成测试覆盖 | `evidence/v0.4.1/README.md` |
+
+未修复并已登记的缺口见 [architecture.md](../architecture.md) §7.2（编辑器 `textBlocks()` 与内核对 trailer 的块边界归属不一致）与 [results.md](results.md) §3。

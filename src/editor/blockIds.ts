@@ -167,7 +167,18 @@ const NON_TEXT_ANCESTORS = new Set([
   "HTMLBlock",
 ]);
 
-/** 文本块 = 段落 / ATX 标题 / Setext 标题；块末行上的行尾 ID 才是有效 ID。 */
+/**
+ * 文本块 = 段落 / ATX 标题 / Setext 标题；块末行上的行尾 ID 才是有效 ID。
+ *
+ * **已知缺口（v0.4.1 记录，AGENTS 铁律 6）**：内核（comrak）把围栏代码 / 公式 / 表格 /
+ * HTML / 脚注定义块之后独立成行的 `^id` 视为**前一块的 trailer**，并把该 Paragraph
+ * 从 blocks 中移除；本函数的 Lezer 树里该行是**兄弟 Paragraph 节点**
+ * （实测 `FencedCode@0-22` + `Paragraph@24-30`），因此这里会把它当成一个带行尾 ID 的
+ * 独立文本块。共享语料 `tests/corpus/block-id-transactions.json` 已覆盖 trailer 的
+ * R1 事务（35 例，两侧全绿），但**块边界归属仍不一致**，待 M3/M4 收敛
+ * （修法：识别「前一个兄弟是非文本块且本段仅含 `^id`」的 Paragraph 并跳过，
+ * 需同时确认徽记装饰不依赖 textBlocks）。见 architecture.md §7.2 缺口表。
+ */
 function textBlocks(text: string): TextBlock[] {
   const lines = text.split("\n");
   const starts = lineStarts(text);

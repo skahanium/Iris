@@ -52,55 +52,74 @@ fn dod_ten_queries_on_real_library() {
 
     // 在 dogfood 库中放临时视图（不提交；脚本负责清理）
     let views = [
-        ("dod-q1.md", "where: type = \"literature\"\n", "类型过滤"),
+        (
+            "dod-q1.md",
+            "where: type = \"literature\"\n",
+            "类型过滤",
+            120,
+        ),
         (
             "dod-q2.md",
             "where: type = \"literature\" and rating >= 4\nsort: rating desc, title asc\n",
             "评分过滤",
+            40,
         ),
-        ("dod-q3.md", "where: status = \"在读\"\n", "状态过滤"),
+        ("dod-q3.md", "where: status = \"在读\"\n", "状态过滤", 40),
         (
             "dod-q4.md",
             "where: type = \"literature\"\nsort: year desc, rating asc\n",
             "多字段排序",
+            120,
         ),
         (
             "dod-q5.md",
             "where: year >= 2017 and status != \"已读\"\n",
             "复合过滤",
+            16,
         ),
         (
             "dod-q6.md",
             "where: type = \"literature\"\ngroup: status\n",
             "状态分组",
+            120,
         ),
         (
             "dod-q7.md",
             "where: backlinks_count > 0\nsort: backlinks_count desc, title asc\n",
             "反链关联",
+            10,
         ),
-        ("dod-q8.md", "where: tags contains \"主题1\"\n", "标签成员"),
+        (
+            "dod-q8.md",
+            "where: tags contains \"主题1\"\n",
+            "标签成员",
+            10,
+        ),
         (
             "dod-q9.md",
             "where: status in [\"待读\", \"在读\"]\n",
             "枚举 in",
+            80,
         ),
         (
             "dod-q10.md",
             "where: type = \"literature\"\nsort: title asc\nlimit: 200\n",
             "全量标题序",
+            120,
         ),
     ];
 
-    for (name, iris, desc) in views {
+    for (name, iris, desc, expect_rows) in views {
         let rel = temp_view(&vault, name, iris);
         session.rebuild_index().unwrap();
         let rows = run(&session, &rel);
-        assert!(rows > 0, "{desc}（{name}）不应零行");
+        // v0.4.1：DoD 从「非空 smoke」升级为精确行数门禁——此前 `rows > 0` 下
+        // 行集退化成 1 行仍然 PASS。
+        assert_eq!(rows, expect_rows, "{desc}（{name}）行数不符");
     }
 
-    // 清理临时视图
-    for (name, _, _) in views {
+    // 清理临时视图（失败路径也要清：断言 panic 时不能留下 dod-q*.md 污染仓库）
+    for (name, _, _, _) in views {
         let _ = fs::remove_file(vault.join(name));
     }
 }
