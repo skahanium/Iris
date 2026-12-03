@@ -10,6 +10,8 @@ const base: IndexStatus = {
   docs: 12,
   blocks: 40,
   parse_errors: 0,
+  verified_docs: 0,
+  verify_partial: false,
 };
 
 afterEach(cleanup);

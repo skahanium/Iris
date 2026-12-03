@@ -282,9 +282,12 @@ export default function App() {
   refreshFilesRef.current = refreshFiles;
 
   // 视图清单（M2 S3/S5）：type: view 文档渲染表格/看板；侧栏数据库分区收纳。
+  // v0.4.1：补 epoch 守卫——切库后旧响应不得覆盖新库的视图清单（此前无守卫）。
   const refreshViews = useCallback((): Promise<void> => {
+    const epoch = epochRef.current;
     return viewsList()
       .then((list) => {
+        if (epochRef.current !== epoch) return;
         setViewPaths(new Set(list.map((view) => view.path)));
         setViewItems(
           list.map((view) => ({
@@ -301,6 +304,43 @@ export default function App() {
   const bumpViewRefresh = useCallback(() => {
     setViewRefresh((n) => n + 1);
   }, []);
+
+  // 批量事件合并（v0.4.1）：内核在批量变更时仍逐文件发 doc.changed（外壳的外部修改
+  // 检测依赖 relPath），但重查询必须合并——否则 N 个文件会打出约 5N 次 IPC，其中含
+  // 全库 file_list 遍历与全量视图查询，在 20k vault 上足以卡死界面。
+  const COALESCE_MS = 150;
+  const pendingRefreshRef = useRef<{
+    views?: boolean;
+    viewRefresh?: boolean;
+    index?: boolean;
+    docs?: boolean;
+    files?: boolean;
+  }>({});
+  const coalesceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshDocsRef = useRef<() => void>(() => {});
+  const scheduleRefresh = useCallback(
+    (flags: {
+      views?: boolean;
+      viewRefresh?: boolean;
+      index?: boolean;
+      docs?: boolean;
+      files?: boolean;
+    }) => {
+      pendingRefreshRef.current = { ...pendingRefreshRef.current, ...flags };
+      if (coalesceTimerRef.current !== null) return;
+      coalesceTimerRef.current = setTimeout(() => {
+        coalesceTimerRef.current = null;
+        const f = pendingRefreshRef.current;
+        pendingRefreshRef.current = {};
+        if (f.views) void refreshViewsRef.current();
+        if (f.viewRefresh) bumpViewRefresh();
+        if (f.index) refreshIndexRef.current();
+        if (f.docs) refreshDocsRef.current();
+        if (f.files) void refreshFilesRef.current();
+      }, COALESCE_MS);
+    },
+    [bumpViewRefresh],
+  );
 
   const refreshDanglingLinks = useCallback(async () => {
     const doc = (docSession.ref.current?.path ?? null);
@@ -586,6 +626,7 @@ export default function App() {
         })
         .catch(() => undefined);
     };
+    refreshDocsRef.current = refreshDocs;
 
     track(
       "index.progress",
@@ -598,6 +639,8 @@ export default function App() {
           blocks: prev?.blocks ?? 0,
           parse_errors: prev?.parse_errors ?? 0,
           reason: prev?.reason,
+          verified_docs: prev?.verified_docs ?? 0,
+          verify_partial: prev?.verify_partial ?? false,
         }));
       }),
     );
@@ -610,11 +653,13 @@ export default function App() {
             blocks: payload.blocks,
           });
         }
-        refreshIndex();
-        refreshDocs();
-        refreshFilesRef.current();
-        void refreshViewsRef.current();
-        bumpViewRefresh();
+        scheduleRefresh({
+          index: true,
+          docs: true,
+          files: true,
+          views: true,
+          viewRefresh: true,
+        });
         void refreshDanglingLinksRef.current();
         schedulePanelRefreshRef.current("index.ready");
       }),
@@ -633,10 +678,9 @@ export default function App() {
         if (testRef.current?.hook) {
           void testMarker("doc_changed", { relPath, change });
         }
-        void refreshViewsRef.current();
-        bumpViewRefresh();
+        // 重查询走合并（v0.4.1）：批量变更时逐文件事件会打出 5N 次 IPC。
+        scheduleRefresh({ views: true, viewRefresh: true, index: true });
         schedulePanelRefreshRef.current("doc.changed");
-        refreshIndex();
         if (change === "modified") {
           const session = docSession.ref.current;
           if (!session || session.path !== relPath) return;
@@ -689,8 +733,7 @@ export default function App() {
           })();
           return;
         }
-        refreshDocs();
-        refreshFilesRef.current();
+        scheduleRefresh({ docs: true, files: true });
         if (change === "deleted" && (docSession.ref.current?.path ?? null) === relPath) {
           const coordinator = docSession.ref.current?.coordinator;
           if (coordinator) markMissing(relPath, coordinator);
@@ -700,11 +743,14 @@ export default function App() {
     track(
       "docs.changed",
       listenKernel("docs.changed", () => {
-        refreshIndex();
-        refreshDocs();
-        refreshFilesRef.current();
-        void refreshViewsRef.current();
-        bumpViewRefresh();
+        // 批量变更信号：一次合并刷新（v0.4.1）。
+        scheduleRefresh({
+          index: true,
+          docs: true,
+          files: true,
+          views: true,
+          viewRefresh: true,
+        });
         schedulePanelRefreshRef.current("docs.changed");
       }),
     );
@@ -712,7 +758,7 @@ export default function App() {
       "links.changed",
       listenKernel<{ relPath: string }>("links.changed", (payload) => {
         void refreshDanglingLinksRef.current();
-        bumpViewRefresh();
+        scheduleRefresh({ viewRefresh: true });
         schedulePanelRefreshRef.current("links.changed");
         if (!testRef.current?.hook) return;
         void testMarker("links_changed", payload);
@@ -1136,13 +1182,20 @@ export default function App() {
     async (doc: string, key: string, value: PropValue | null) => {
       setPropertyWriting(true);
       try {
+        // 只有目标就是活动文档时才重挂缓冲。视图单元格 / 看板拖拽写的是**行笔记**，
+        // 而活动文档是视图笔记本身；无条件 attachDoc 会 setSelected(行笔记)、开新标签，
+        // 把视图整个切走（v0.4.1）。setPropertyAndSync 的注释本就要求
+        // 「非活动文档无缓冲时传空回调」。
+        const isActiveDoc = docSession.ref.current?.path === doc;
         const result = await setPropertyAndSync({
           doc,
           key,
           value,
           ensureSaved,
           readDoc,
-          attachDoc: (path, text, hash) => attachDoc(path, text, hash, false),
+          attachDoc: isActiveDoc
+            ? (path, text, hash) => attachDoc(path, text, hash, false)
+            : () => {},
         });
         if (result && testRef.current?.hook) {
           const latest = docSession.ref.current?.coordinator?.getLatestText() ?? "";
@@ -1191,13 +1244,26 @@ export default function App() {
     });
   }, [properties.undo]);
 
-  // S5 单元格写回：同一 property.set 活动缓冲协议（syncPropertyWrite）。
+  // 视图写回的单步撤销槽位（spec §3.3：单元格与看板拖拽写后必须提供撤销提示）。
+  const [viewUndo, setViewUndo] = useState<{
+    doc: string;
+    key: string;
+    previous: PropValue | null;
+  } | null>(null);
+
+  // S5 单元格/看板写回：同一 property.set 活动缓冲协议（syncPropertyWrite）。
   const commitViewCell = useCallback(
-    async (doc: string, key: string, value: PropValue | null): Promise<boolean> => {
+    async (
+      doc: string,
+      key: string,
+      value: PropValue | null,
+      previous?: PropValue | null,
+    ): Promise<boolean> => {
       try {
         const result = await syncPropertyWrite(doc, key, value);
         if (result) {
           bumpViewRefresh();
+          setViewUndo({ doc, key, previous: previous ?? null });
           return true;
         }
         return false;
@@ -1207,6 +1273,24 @@ export default function App() {
     },
     [syncPropertyWrite, bumpViewRefresh],
   );
+
+  // 视图单步撤销 toast（与属性面板同一语言）。
+  useEffect(() => {
+    const slot = viewUndo;
+    if (!slot) return;
+    setToast("已写入属性");
+    setToastAction({
+      label: "撤销",
+      onAct: () => {
+        setToast(null);
+        setToastAction(null);
+        setViewUndo(null);
+        void syncPropertyWrite(slot.doc, slot.key, slot.previous).then((ok) => {
+          if (ok) bumpViewRefresh();
+        });
+      },
+    });
+  }, [viewUndo, syncPropertyWrite, bumpViewRefresh]);
 
   // S5 行创建：view.addRow → 刷新行集与文件清单。
   const addViewRow = useCallback(async () => {

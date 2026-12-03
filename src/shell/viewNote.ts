@@ -38,7 +38,9 @@ export function parseQuerySort(queryLines: string[]): ViewSort[] {
   for (const raw of value.split(",")) {
     const part = raw.trim();
     if (!part) continue;
-    const match = /^([A-Za-z_][A-Za-z0-9_.]*)(?:\s+(asc|desc))?$/.exec(part);
+    // 字段名语法与内核 DSL 同宽（spec v0.29/v0.30：Unicode 字母/数字/`_`/`.`）；
+    // 此前仅 ASCII，`sort: 评分 desc` 的表头指示会静默丢失。
+    const match = /^([\p{L}_][\p{L}\p{N}_.]*)(?:\s+(asc|desc))?$/u.exec(part);
     if (!match) continue;
     out.push({
       field: match[1],
@@ -111,6 +113,23 @@ function rank(value: unknown): number {
   return 5;
 }
 
+/**
+ * 按码点比较字符串。内核按 UTF-8 字节序（= 码点序）比较，JS 的 `<` 按 UTF-16 码元，
+ * 星平面字符（emoji / CJK Ext-B）顺序会与内核不一致（v0.4.1；铁律 6 语义对齐）。
+ */
+function compareCodePoints(a: string, b: string): number {
+  if (a === b) return 0;
+  const ai = Array.from(a);
+  const bi = Array.from(b);
+  const len = Math.min(ai.length, bi.length);
+  for (let i = 0; i < len; i += 1) {
+    const x = ai[i].codePointAt(0) ?? 0;
+    const y = bi[i].codePointAt(0) ?? 0;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return ai.length - bi.length;
+}
+
 /** 视图列排序比较：null 最小；bool < number < string < array；数组按字典序。 */
 export function compareFieldValues(a: unknown, b: unknown): number {
   const ra = rank(a);
@@ -124,7 +143,7 @@ export function compareFieldValues(a: unknown, b: unknown): number {
     return a === b ? 0 : a < b ? -1 : 1;
   }
   if (typeof a === "string" && typeof b === "string") {
-    return a === b ? 0 : a < b ? -1 : 1;
+    return compareCodePoints(a, b);
   }
   if (Array.isArray(a) && Array.isArray(b)) {
     const len = Math.min(a.length, b.length);

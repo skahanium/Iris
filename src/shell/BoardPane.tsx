@@ -54,6 +54,8 @@ export function BoardPane({
   const [dragPath, setDragPath] = useState<string | null>(null);
   const [overColumn, setOverColumn] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  // 写回失败必须有用户可见反馈（spec §3.3）；此前只落 onMarker，界面毫无反应。
+  const [moveError, setMoveError] = useState<string | null>(null);
   const dragPathRef = useRef<string | null>(null);
   dragPathRef.current = dragPath;
 
@@ -82,14 +84,35 @@ export function BoardPane({
     return ordered;
   }, [rows, groupField, groupDef]);
 
-  const moveTo = async (path: string, columnKey: string) => {
+  /**
+   * 换列写回值（spec §3.3 / v0.31）：
+   * - `select`：写目标值；「未分组」写 `null`（删键）。
+   * - `multi_select`：**只移除把卡片放进当前列的那个成员**再加入目标值；
+   *   「未分组」只移除该成员——绝不写 `null` 把整个列表删掉（静默丢数据）。
+   */
+  const nextValue = (row: RowOut, columnKey: string): PropValue | null => {
+    const current = row.fields[groupField];
+    if (!Array.isArray(current)) {
+      return columnKey === UNGROUPED ? null : columnKey;
+    }
+    const from = groupKeyOf(row, groupField);
+    const rest = current.filter(
+      (v) => !(from !== UNGROUPED && String(v) === from),
+    );
+    if (columnKey === UNGROUPED) return rest as PropValue;
+    if (rest.some((v) => String(v) === columnKey)) return rest as PropValue;
+    return [...rest, columnKey] as PropValue;
+  };
+
+  const moveTo = async (row: RowOut, columnKey: string) => {
+    const path = row.path;
     if (busyPath) return;
     setBusyPath(path);
     try {
-      const value: PropValue | null =
-        columnKey === UNGROUPED ? null : columnKey;
+      const value = nextValue(row, columnKey);
       const ok = await onMoveRow(path, value);
       onMarker?.("board_move", { path, column: columnKey, ok });
+      setMoveError(ok ? null : "换列写入失败，卡片未移动");
     } finally {
       setBusyPath(null);
       setDragPath(null);
@@ -106,11 +129,16 @@ export function BoardPane({
     event.preventDefault();
     const next = colIndex + (event.key === "ArrowRight" ? 1 : -1);
     if (next < 0 || next >= columns.length) return;
-    void moveTo(row.path, columns[next].key);
+    void moveTo(row, columns[next].key);
   };
 
   return (
     <div data-view-board={groupField} data-testid="view-board">
+      {moveError ? (
+        <div role="alert" style={{ padding: "4px 8px", color: "var(--danger, #b33)" }}>
+          {moveError}
+        </div>
+      ) : null}
       <div
         style={{
           display: "flex",
@@ -151,7 +179,8 @@ export function BoardPane({
             onDrop={(e: DragEvent) => {
               e.preventDefault();
               const path = dragPathRef.current;
-              if (path) void moveTo(path, col.key);
+              const row = path ? rows.find((r) => r.path === path) : undefined;
+              if (row) void moveTo(row, col.key);
             }}
           >
             <div
@@ -231,7 +260,7 @@ export function BoardPane({
                   }}
                 >
                   {metaFields
-                    .filter((f) => f !== groupField)
+                    .filter((f) => f !== groupField && f !== titleField)
                     .map((f) => (
                       <span key={f}>{cellText(row.fields[f])}</span>
                     ))}
