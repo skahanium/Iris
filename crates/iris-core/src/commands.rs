@@ -664,14 +664,30 @@ pub fn execute(
         "view.state" => {
             let view_path = str_param(&params, "viewPath")?;
             validate_md_path(view_path)?;
+            // 列宽：数值一律钳制 60–800，不报错（commands.md / spec §2.6）；
+            // 只有「非数值」才 INVALID_PARAMS。此前按 u32 反序列化，小数 / 负数
+            // 都会报错，与「宽度越界钳制不报错」矛盾（v0.4.1）。
             let columns = match params.get("columns") {
                 None | Some(Value::Null) => None,
-                Some(value) => Some(
-                    serde_json::from_value::<std::collections::BTreeMap<String, u32>>(
-                        value.clone(),
-                    )
-                    .map_err(|_| CoreError::InvalidParams)?,
-                ),
+                Some(value) => {
+                    let obj = value.as_object().ok_or(CoreError::InvalidParams)?;
+                    let mut out: std::collections::BTreeMap<String, u32> =
+                        std::collections::BTreeMap::new();
+                    for (field, width) in obj {
+                        let n = width.as_f64().ok_or(CoreError::InvalidParams)?;
+                        if !n.is_finite() {
+                            return Err(CoreError::InvalidParams);
+                        }
+                        // 钳制在 view_state::clamp_width 里做；这里只做类型与有限性校验，
+                        // 负数/小数/越界都交给钳制（负数先取绝对值再钳制，避免 u32 溢出）。
+                        let clamped = if n < 0.0 { n.abs() } else { n };
+                        out.insert(
+                            field.clone(),
+                            clamped.round().clamp(0.0, u32::MAX as f64) as u32,
+                        );
+                    }
+                    Some(out)
+                }
             };
             let sort = match params.get("sort") {
                 None | Some(Value::Null) => None,
@@ -1074,6 +1090,78 @@ mod tests {
         .unwrap();
         assert_eq!(value["action"], "openSettings");
         assert_eq!(std::fs::read(root.join("a.md")).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// v0.4.1：列宽对数值一律钳制，不报错；非数值才 INVALID_PARAMS
+    /// （commands.md / spec §2.6；此前按 u32 反序列化，小数与负数都会报错）。
+    #[test]
+    fn view_state_columns_clamp_numeric_and_reject_non_numeric() {
+        let root = std::env::temp_dir().join(format!(
+            "iris-view-state-clamp-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("文献库.md"),
+            "---\ntype: view\nname: 文献库\nlayout: table\n---\n```iris\n```\n",
+        )
+        .unwrap();
+        let mut session = Session::new();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+
+        // 小数 / 负数 / 越界 → 钳制，不报错
+        let value = execute(
+            &mut session,
+            "view.state",
+            serde_json::json!({
+                "viewPath": "文献库.md",
+                "columns": { "title": 123.6, "rating": -20, "year": 9000 },
+            }),
+            &Value::Null,
+        )
+        .unwrap();
+        let cols = &value["views"]["文献库.md"]["columns"];
+        assert_eq!(cols["title"], 124, "小数四舍五入后钳制：{cols}");
+        assert_eq!(cols["rating"], 60, "负数取绝对值后钳到下界：{cols}");
+        assert_eq!(cols["year"], 800, "越界钳到上界：{cols}");
+
+        // 非数值 → INVALID_PARAMS
+        let err = execute(
+            &mut session,
+            "view.state",
+            serde_json::json!({
+                "viewPath": "文献库.md",
+                "columns": { "title": "宽" },
+            }),
+            &Value::Null,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS", "{err}");
+
+        // 非法列名仍必须报错（不静默丢弃）
+        let err = execute(
+            &mut session,
+            "view.state",
+            serde_json::json!({
+                "viewPath": "文献库.md",
+                "columns": { "bad field": 100 },
+            }),
+            &Value::Null,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS", "{err}");
+
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -1,0 +1,40 @@
+{
+  "blocks": [
+    {
+      "heading_index": 1,
+      "ordinal": 1,
+      "kind": "heading",
+      "level": 1,
+      "start_byte": 0,
+      "end_byte": 34,
+      "start_utf16": 0,
+      "end_utf16": 16,
+      "text": "# 标题 👨‍👩‍👧‍👦",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 2,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 36,
+      "end_byte": 71,
+      "start_utf16": 18,
+      "end_utf16": 34,
+      "text": "组合序列 é 与 😀 混排。",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 3,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 73,
+      "end_byte": 90,
+      "start_utf16": 36,
+      "end_utf16": 43,
+      "text": "第二段 🚀。",
+      "block_id": null
+    }
+  ]
+}

@@ -396,12 +396,34 @@ describe("ViewPane", () => {
     expect(onCommitProperty).not.toHaveBeenCalled();
   });
 
-  it("新建行按钮调用 onAddRow", async () => {
+  it("新建行按钮调用 onAddRow（folder 与 row_type 齐备时）", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({ folder: "library/", row_type: "source" }),
+    );
     const onAddRow = vi.fn(async () => {});
     renderPane({ onAddRow });
     await screen.findByRole("table");
     fireEvent.click(screen.getByRole("button", { name: /新建行/ }));
     await waitFor(() => expect(onAddRow).toHaveBeenCalled());
+  });
+
+  it("缺 folder 或 row_type 时禁用「新建行」并说明原因（ADR-0015）", async () => {
+    h.viewQuery.mockResolvedValue(result({ folder: null, row_type: "source" }));
+    const onAddRow = vi.fn(async () => {});
+    renderPane({ onAddRow });
+    await screen.findByRole("table");
+    const btn = screen.getByRole("button", { name: /新建行/ });
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+    expect(btn.getAttribute("title")).toContain("folder");
+    fireEvent.click(btn);
+    expect(onAddRow).not.toHaveBeenCalled();
+
+    h.viewQuery.mockResolvedValue(result({ folder: "library/", row_type: null }));
+    renderPane({ onAddRow });
+    await screen.findAllByRole("table");
+    const btn2 = screen.getAllByRole("button", { name: /新建行/ }).at(-1)!;
+    expect((btn2 as HTMLButtonElement).disabled).toBe(true);
+    expect(btn2.getAttribute("title")).toContain("行类型");
   });
 
   it("看板拖拽换列调用 onMoveRow 写回 group 属性", async () => {

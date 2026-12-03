@@ -86,3 +86,19 @@ E1 证据清单（`docs/m2/evidence/v0.4.0/`，脚本实际位于 `scripts/`）�
 | E1 窗口级 | 设置/表格有窗口级 E1 | **本次未复跑**（当前环境无 GUI 会话）；行创建/写回语义变更由 E2 与前端真实 IPC 集成测试覆盖 | `evidence/v0.4.1/README.md` |
 
 未修复并已登记的缺口见 [architecture.md](../architecture.md) §7.2（编辑器 `textBlocks()` 与内核对 trailer 的块边界归属不一致）与 [results.md](results.md) §3。
+
+## 5. v0.4.2 自检补丁验收（2026-12-04）
+
+> v0.4.1 合入后对照计划与契约自检，发现三处「契约已写、实现未改」的不一致（违反铁律 3）
+> 与两处 UI 未消费新契约、一项计划内语料补强未做。门禁原始输出见
+> [evidence/v0.4.2/gates.txt](evidence/v0.4.2/gates.txt)（14 项全 PASS）。
+
+| 项目 | v0.4.1 状态 | v0.4.2 处置 | 证据 |
+|---|---|---|---|
+| spec v0.31「排序缺失值恒在尾部」 | 未实现（null 仍最小） | 已实现；金样自洽求值器拆出排序专用比较器 | `view.rs` `missing_values_sort_last_in_both_directions` |
+| spec v0.31「`created/modified` 本地时区」 | 未实现（仍 UTC） | 已实现（`localtime_r`，回退 UTC）；`auto_row_name` 同口径 | `view.rs` `epoch_ms_to_date_uses_local_timezone` |
+| commands.md「列宽数值钳制不报错」 | 未实现（按 u32 反序列化） | 已实现；非数值与非法列名仍报错 | `commands.rs` `view_state_columns_clamp_numeric_and_reject_non_numeric` |
+| spec v0.31「`row_type` 缺失时禁用新建行」 | 未消费 | ViewPane 按 `folder` + `row_type` 禁用并给出准确 tooltip | `ViewPane.test.tsx` 禁用用例 |
+| spec v0.31「`visible=false` 提示 + 打开入口」 | 未消费 | toast 说明 + 「打开」动作 | `App.tsx` `addViewRow` |
+| 计划 G4-7 语料边界用例 | 未做 | 6 个边界语料 + 期望文件 + `corpus.rs` 存在性自检（下限提到 10） | `tests/corpus/`、`corpus.rs` `corpus_covers_boundary_cases` |
+| 计划「明确不做」登记 §7.2 | 只登记 trailer | 补登 9 项 | `architecture.md` §7.2 |
