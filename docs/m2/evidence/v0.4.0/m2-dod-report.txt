@@ -1,0 +1,25 @@
+M2 S6 DoD 证据（v0.4.0）
+date=2026-12-03T16:36:49Z
+
+== 金样执行 ==
+test query_golden_executes ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.26s
+
+== 真实库抽样（dogfood/m1b 120 条） ==
+DOD dod-q1.md rows=120 sample=["文献/lit-000.md", "文献/lit-001.md", "文献/lit-002.md"]
+DOD dod-q2.md rows=40 sample=["文献/lit-005.md", "文献/lit-011.md", "文献/lit-017.md"]
+DOD dod-q3.md rows=40 sample=["文献/lit-001.md", "文献/lit-004.md", "文献/lit-007.md"]
+DOD dod-q4.md rows=120 sample=["文献/lit-104.md", "文献/lit-069.md", "文献/lit-034.md"]
+DOD dod-q5.md rows=16 sample=["文献/lit-027.md", "文献/lit-028.md", "文献/lit-030.md"]
+DOD dod-q6.md rows=120 sample=["文献/lit-000.md", "文献/lit-001.md", "文献/lit-002.md"]
+DOD dod-q7.md rows=10 sample=["文献/lit-001.md", "文献/lit-002.md", "文献/lit-003.md"]
+DOD dod-q8.md rows=10 sample=["文献/lit-001.md", "文献/lit-013.md", "文献/lit-025.md"]
+DOD dod-q9.md rows=80 sample=["文献/lit-000.md", "文献/lit-001.md", "文献/lit-003.md"]
+DOD dod-q10.md rows=120 sample=["文献/lit-000.md", "文献/lit-001.md", "文献/lit-002.md"]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+== 视图 git 版本化 ==
+git_versioning_ok=true
+diff=13 行（含 -rating >= 4 / +rating >= 3）
+
+ok=dod

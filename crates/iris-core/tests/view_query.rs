@@ -358,3 +358,46 @@ fn view_query_or_not_parens_end_to_end() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+/// M2 S6 错误矩阵：失败注入（plan §4.2）。
+/// 命令层真实 session 失败路径：无 folder 行创建、非视图、冲突写回、非法路径。
+#[test]
+fn m2_error_matrix_failure_injection() {
+    let (root, session) = corpus_vault("err-matrix");
+    // 视图缺 folder
+    fs::write(
+        root.join("无夹.md"),
+        "---\ntype: view\nname: 无夹\nlayout: table\n---\n```iris\n```\n",
+    )
+    .unwrap();
+    session.rebuild_index().unwrap();
+    let err = session.view_add_row("无夹.md").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PARAMS", "view.addRow 无 folder 必须拒绝");
+
+    // 非视图笔记
+    fs::write(root.join("a.md"), "---\ntype: note\n---\nhi\n").unwrap();
+    session.rebuild_index().unwrap();
+    let err = session.view_add_row("a.md").unwrap_err();
+    assert_eq!(err.code(), "NOT_FOUND");
+
+    // property.set 冲突：错误 expectedHash → 冲突失败，文件不变
+    fs::write(root.join("b.md"), "---\ntype: note\ntitle: 旧\n---\n正文\n").unwrap();
+    session.rebuild_index().unwrap();
+    let before = fs::read(root.join("b.md")).unwrap();
+    let value = iris_core::properties::PropertyValue::Text("新".into());
+    let err = session
+        .set_property("b.md", "title", &value, "wrong-hash")
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(err.code(), "WRITE_CONFLICT", "错误 hash 必须冲突失败");
+    assert_eq!(fs::read(root.join("b.md")).unwrap(), before, "冲突不得写入");
+
+    // 逃逸路径
+    let err = session.view_add_row("../逃逸.md").unwrap_err();
+    assert!(
+        err.code() == "INVALID_PARAMS" || err.code() == "INVALID_PATH",
+        "{}",
+        err.code()
+    );
+    let _ = fs::remove_dir_all(&root);
+}

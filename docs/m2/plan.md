@@ -1,6 +1,6 @@
 # M2 分步建设计划：视图与设置（v0.4.0）
 
-> 状态：**S0–S5 完成（2026-12-03）**。S1 窗口级 E1；S2 E2/E3；S3 真实键鼠 E1；S4 金样 11/11 + `tag:` + E3/E1 抽样；S5 单元格编辑/行创建/看板/数据库分区 + E1 抽样。**S0–S3 自检（spec v0.29）与 S4 自检（v0.30）已入册**。待 S6 收口。本文件是 M2 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
+> 状态：**S0–S6 完成（2026-12-03）**。DoD 10/10 + git 版本化、E1 成功路径 + 失败注入、性能观测、acceptance/results/evidence 齐备；合入 `main` + tag 见 [results.md](results.md) §4。本文件是 M2 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
 > 分支：`v0.4.0`（从 `main` 新建）· 版本：0.4.0 · 契约：[spec.md](../spec.md)（v0.30）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M1b 已收口（v0.3.0 主验收 + v0.3.1 自检补丁）；`v0.3.x` tag 不动。
 
@@ -34,19 +34,19 @@ M2 把「文件即数据库」从属性推进到**视图**：以 Markdown 笔记
 
 | 步骤 | 施工文档 | 目标 | 退出条件 | 依赖 |
 |---|---|---|---|---|
-| S0 | [s0-contract.md](s0-contract.md) | 契约与设计 | spec/commands/ADR/10 查询语料/视图设计评审通过 | M1b v0.3.1 |
-| S1 | [s1-settings.md](s1-settings.md) | 设置面板薄壳 | 四项可用、持久化、命令登记；不写 vault | S0 |
-| S2 | [s2-view-kernel.md](s2-view-kernel.md) | 视图解析与最小查询 | 最小集与 golden 对拍；只读 IPC | S0 |
-| S3 | [s3-table-view.md](s3-table-view.md) | 只读薄表格 | 表格可看可排序；E1 截图/磁盘证据 | S2 |
-| S4 | [s4-query-tag.md](s4-query-tag.md) | DSL 全量 + `tag:` | 10 查询全量复现；`tag:` 过滤可用 | S2 |
-| S5 | [s5-board-edit.md](s5-board-edit.md) | 编辑/看板/视图管理 | 单元格编辑+行创建+看板拖拽+数据库分区；演示可跑 | S3/S4 |
+| S0 | [s0-contract.md](archive/s0-contract.md) | 契约与设计 | spec/commands/ADR/10 查询语料/视图设计评审通过 | M1b v0.3.1 |
+| S1 | [s1-settings.md](archive/s1-settings.md) | 设置面板薄壳 | 四项可用、持久化、命令登记；不写 vault | S0 |
+| S2 | [s2-view-kernel.md](archive/s2-view-kernel.md) | 视图解析与最小查询 | 最小集与 golden 对拍；只读 IPC | S0 |
+| S3 | [s3-table-view.md](archive/s3-table-view.md) | 只读薄表格 | 表格可看可排序；E1 截图/磁盘证据 | S2 |
+| S4 | [s4-query-tag.md](archive/s4-query-tag.md) | DSL 全量 + `tag:` | 10 查询全量复现；`tag:` 过滤可用 | S2 |
+| S5 | [s5-board-edit.md](archive/s5-board-edit.md) | 编辑/看板/视图管理 | 单元格编辑+行创建+看板拖拽+数据库分区；演示可跑 | S3/S4 |
 | S6 | [s6-closeout.md](s6-closeout.md) | 收口与验收 | DoD 全过；acceptance/results/evidence；tag v0.4.0 | S0–S5 |
 
 S0–S5 在同一 `v0.4.0` 分支内按顺序提交；S1 与 S2 无相互依赖、可并行；S4 与 S5 的内核部分可并行，UI 接线按表推进。发现缺陷开 `v0.4.x` 补丁分支，不混入 M3。
 
 ## 4. 分步详情
 
-### [S0 · 契约与设计](s0-contract.md)
+### [S0 · 契约与设计](archive/s0-contract.md)
 
 **交付**
 
@@ -58,7 +58,7 @@ S0–S5 在同一 `v0.4.0` 分支内按顺序提交；S1 与 S2 无相互依赖�
 
 **退出条件**：契约/语料/设计评审通过；不写功能实现。
 
-### [S1 · 设置面板薄壳](s1-settings.md)
+### [S1 · 设置面板薄壳](archive/s1-settings.md)
 
 **交付**
 
@@ -68,7 +68,7 @@ S0–S5 在同一 `v0.4.0` 分支内按顺序提交；S1 与 S2 无相互依赖�
 
 **退出条件**：四项可用且重启保持；E1 证据（截图 + vault 零写入对账）。
 
-### [S2 · 视图内核](s2-view-kernel.md)
+### [S2 · 视图内核](archive/s2-view-kernel.md)
 
 **交付**
 
@@ -78,7 +78,7 @@ S0–S5 在同一 `v0.4.0` 分支内按顺序提交；S1 与 S2 无相互依赖�
 
 **退出条件**：最小集与 golden 对拍通过；E2 全绿；不碰 UI。
 
-### [S3 · 只读薄表格](s3-table-view.md)
+### [S3 · 只读薄表格](archive/s3-table-view.md)
 
 **交付**
 
@@ -88,7 +88,7 @@ S0–S5 在同一 `v0.4.0` 分支内按顺序提交；S1 与 S2 无相互依赖�
 
 **退出条件**：E1 真实应用打开文献库视图、排序/列宽生效；磁盘/`.iris` 证据。
 
-### [S4 · 查询补全与 `tag:`](s4-query-tag.md)
+### [S4 · 查询补全与 `tag:`](archive/s4-query-tag.md)
 
 **交付**
 
@@ -98,7 +98,7 @@ S0–S5 在同一 `v0.4.0` 分支内按顺序提交；S1 与 S2 无相互依赖�
 
 **退出条件**：10/10 查询对拍；E3 观测记录（数值预算 S6 复核）+ E1 抽样。
 
-### [S5 · 编辑、看板与视图管理](s5-board-edit.md)
+### [S5 · 编辑、看板与视图管理](archive/s5-board-edit.md)
 
 **交付**
 

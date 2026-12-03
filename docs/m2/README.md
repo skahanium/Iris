@@ -1,6 +1,6 @@
 # M2 入口：视图与设置（v0.4.0）
 
-> 状态：**S0–S5 完成（2026-12-03）**。S1 窗口级 E1；S2 E2/E3；S3 真实键鼠 E1；S4 金样 11/11 + `tag:`；S5 单元格编辑/行创建/看板/数据库分区 + E1 抽样。待 S6 收口。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
+> 状态：**S0–S6 完成（2026-12-03）**。DoD 10/10 + git 版本化、E1 成功路径 + 失败注入、性能观测、acceptance/results/evidence 齐备。合入 `main` + tag 见 [results.md](results.md) §4；M3 入口从本文件接续。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
 > 前置：M1b v0.3.1 收口（[M1b acceptance](../m1b/acceptance.md)）；分支已从 `main` 新建 `v0.4.0`，版本 0.4.0。
 > 契约：[spec.md](../spec.md)（v0.30）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M2](../roadmap.md)
 
@@ -36,13 +36,13 @@
 
 | 步骤 | 施工文档 | 一句话 |
 |---|---|---|
-| S0 | [s0-contract.md](s0-contract.md) | 契约、命令、ADR、10 查询语料、视图/设置设计评审 |
-| S1 | [s1-settings.md](s1-settings.md) | 设置面板薄壳（深浅/字号/栏宽/关于） |
-| S2 | [s2-view-kernel.md](s2-view-kernel.md) | 视图解析与最小 where/sort 查询 |
-| S3 | [s3-table-view.md](s3-table-view.md) | 只读薄表格（列宽/排序/空态）——**完成 2026-12-03** |
-| S4 | [s4-query-tag.md](s4-query-tag.md) | DSL v0.5 全量、`tag:` 过滤、10 查询复现——**完成 2026-12-03** |
-| S5 | [s5-board-edit.md](s5-board-edit.md) | 单元格编辑、行创建、看板、视图管理——**完成 2026-12-03** |
-| S6 | [s6-closeout.md](s6-closeout.md) | DoD、E1/性能、验收、tag |
+| S0 | [s0-contract.md](archive/s0-contract.md) | 契约、命令、ADR、10 查询语料、视图/设置设计评审 |
+| S1 | [s1-settings.md](archive/s1-settings.md) | 设置面板薄壳（深浅/字号/栏宽/关于） |
+| S2 | [s2-view-kernel.md](archive/s2-view-kernel.md) | 视图解析与最小 where/sort 查询 |
+| S3 | [s3-table-view.md](archive/s3-table-view.md) | 只读薄表格（列宽/排序/空态）——**完成 2026-12-03** |
+| S4 | [s4-query-tag.md](archive/s4-query-tag.md) | DSL v0.5 全量、`tag:` 过滤、10 查询复现——**完成 2026-12-03** |
+| S5 | [s5-board-edit.md](archive/s5-board-edit.md) | 单元格编辑、行创建、看板、视图管理——**完成 2026-12-03** |
+| S6 | [s6-closeout.md](s6-closeout.md) | DoD、E1/性能、验收、tag——**完成 2026-12-03** |
 
 ## 6. 证据政策
 
