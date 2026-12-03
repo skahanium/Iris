@@ -1,6 +1,6 @@
 # M2 S1 · 设置面板薄壳
 
-> 所属：M2 · 依赖：S0 · 规模：S（≤3 天，roadmap 第零步） · 状态：未开工
+> 所属：M2 · 依赖：S0 · 规模：S（≤3 天，roadmap 第零步） · 状态：**完成（2026-12-03）**：窗口级 E1 通过（真实键鼠/截图/重启/vault 零写入），无窗口降级 E1 与浏览器渲染 E3 亦通过
 > 总纲：[plan.md](plan.md) · 设计：[屏 6](../design/mockups/6-settings.html)、[design README](../design/README.md)
 
 ## 1. 目标
@@ -69,3 +69,21 @@
 - **风险**：范围蔓延（加字体/颜色）；主题切换破坏「砚」对比度。
 - **缓解**：四项锁死；深浅切换只换 token 预设，对比度 ≥4.5:1 沿用 M1a 基线复核。
 - **退出**：四项可用且持久；S2–S5 不再碰设置。
+
+## 7. 实施记录（2026-12-02）
+
+**代码**
+
+- `crates/iris-core/src/commands.rs`：登记并实现 `app.openSettings`（内部、无 `when`、无参数，返回 `{action:"openSettings"}`）；`app.about` 增补 `build`/`platform` 供「关于」只读展示。
+- `src/App.tsx`：齿轮/命令面板共用 `openSettings()`（执行命令后渲染浮层）；外观状态加载、即时应用、写失败回退默认并提示；测试钩子输出 `appearance_loaded/effective`、`settings_opened/changed/closed`。
+- `src/shell/appearance.ts`：应用级偏好 `iris.appearance`（schema 1）；范围 15–21px / 48–96ch；读失败/坏数据回退默认并返回提示；写失败返回提示；只写 localStorage，不写 vault。
+- `src/shell/SettingsPanel.tsx` + `.module.css`：屏 6 浮层（外观/关于两栏），四项锁死；共享 `Modal` 的遮罩/焦点陷阱/Esc；≤720px 收窄左列、内容滚动。
+- `src/design/tokens.css`、`src/editor/DocEditor.tsx`、`src/App.module.css`：新增 `--content-width`，正文改为消费 `--fs-prose` / `--content-width`；深浅只换 token 预设。
+
+**测试**
+
+- Rust：`app.openSettings` 注册/执行/无 vault 可用/`app.about` 字段；IPC `filter_available` 与命令分发。
+- 前端：`appearance.test.ts` 7 项（默认/钳制/坏数据/读失败/写失败/补丁/apply）；`SettingsPanel.test.tsx` 6 项（四项、补丁、边界禁用、关于、错误 alert、Esc）；`App.test.tsx` 3 项（齿轮打开+三项即时生效+持久化、关于、写失败回退默认）。
+- E1（无窗口降级，已通过）：`scripts/accept-m2-settings-headless.sh` 用真实应用进程 + 真实 WebView，走同一 `updateAppearance` 路径驱动 `dark/19/70`，验证 `settings_changed` → `settings_effective`、杀进程重启后 `appearance_loaded` 仍为 `dark/19/70`、vault md/`iris.yaml` sha256 前后一致。证据 `docs/m2/evidence/v0.4.0/m2-settings-headless-*`；键鼠点击/截图/窄屏布局仍属窗口级 E1，未冒充。
+- E1（窗口级，已通过，2026-12-03）：`scripts/accept-m2-settings.sh` 在解锁的 Aqua 会话中执行。初始 `light/21/72` → 真实键鼠改为 `dark/19/74`；Esc 关闭；杀进程重启后 `appearance_loaded` 仍为 `dark/19/74`；800×560 窗口 `settings_geometry` 的 panel/8 个控件全部在视口内；vault `a.md`/`b.md`/`iris.yaml` sha256 前后一致；截图非纯色（320KB / 198KB）。证据：`docs/m2/evidence/v0.4.0/m2-settings-window.png`、`m2-settings-narrow.png`、`m2-settings-markers.jsonl`、`m2-settings-summary.txt`、`m2-settings-vault-{before,after}.sha256`。
+- E3（浏览器渲染，非 E1）：真实 Chrome 引擎 + 模拟 Tauri IPC，真实 DOM 点击四项；1200×784 面板 `820×560`，800×560 面板 `768×528` 且全部控件在视口内、无纵向滚动，Esc 关闭、刷新保持 `dark/19/70`。截图与说明见 `docs/m2/evidence/v0.4.0/browser-settings-1200x784.png`、`browser-settings-800x560.jpg`、`browser-render-notes.md`。该证据不替代窗口级 E1。

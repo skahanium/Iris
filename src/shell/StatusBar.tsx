@@ -70,7 +70,8 @@ export function StatusBar({
           className={styles.gear}
           onClick={onOpenSettings}
           aria-label="设置"
-          title="设置（M2 提供）"
+          title="设置"
+          data-chrome-settings
         >
           <GearIcon size={20} />
         </button>

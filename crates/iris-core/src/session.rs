@@ -879,6 +879,78 @@ impl Session {
         idx.backlinks_for(rel_path, block_id)
     }
 
+    /// 只读：视图清单（M2 S2）：`type: view` 笔记。索引不可用 `INDEX_UNAVAILABLE`。
+    pub fn views_list(&self) -> Result<Vec<crate::index::ViewListItem>, CoreError> {
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.views_list()
+    }
+
+    /// 只读：视图本地状态（M2 S3，ADR-0014）；坏文件/缺失回默认。
+    pub fn view_state_get(&self) -> Result<crate::view_state::ViewStateStore, CoreError> {
+        let vault = self.vault()?;
+        Ok(crate::view_state::read_store(vault.root()))
+    }
+
+    /// 写视图本地状态（M2 S3）：只写 `.iris/view_state.json`，不写 vault。
+    pub fn view_state_update(
+        &self,
+        view_path: &str,
+        patch: crate::view_state::ViewStatePatch,
+    ) -> Result<crate::view_state::ViewStateStore, CoreError> {
+        let vault = self.vault()?;
+        crate::view_state::update_store(vault.root(), view_path, patch)
+    }
+
+    /// 只读：视图查询（M2 S2，commands 冻结）。
+    /// 查询语法错误**不是** IPC 失败：`errors` 非空 + 空行集返回。
+    /// 非 `type: view` 笔记视同视图不存在（`NOT_FOUND`）。
+    pub fn view_query(&self, view_path: &str) -> Result<crate::view::ViewQueryResult, CoreError> {
+        if view_path.trim().is_empty() || !view_path.ends_with(".md") {
+            return Err(CoreError::InvalidParams);
+        }
+        let doc = self.vault()?.read_doc(view_path).map_err(|e| match e {
+            CoreError::DocNotFound => CoreError::NotFound,
+            CoreError::InvalidPath => CoreError::InvalidParams,
+            other => other,
+        })?;
+        let (spec, mut errors) = crate::view::parse_view_note(&doc.text);
+        if !crate::view::is_view_note(&doc.text) {
+            return Err(CoreError::NotFound);
+        }
+        let index = self.index()?;
+        let idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        let rows = idx.view_rows()?;
+        drop(idx);
+        let (mut out_rows, mut truncated) = crate::view::eval_query(&spec.query, rows);
+        if !errors.is_empty() {
+            out_rows.clear();
+            truncated = false;
+        }
+        let columns = crate::view::result_columns(&spec.query, &out_rows);
+        let name = spec.name.clone().unwrap_or_else(|| {
+            std::path::Path::new(view_path)
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| view_path.to_string())
+        });
+        let mut seen = std::collections::HashSet::new();
+        errors.retain(|e| seen.insert(e.clone()));
+        Ok(crate::view::ViewQueryResult {
+            name,
+            layout: spec.layout,
+            group: spec.query.group.clone(),
+            columns,
+            rows: out_rows,
+            errors,
+            truncated,
+        })
+    }
+
     /// 只读：文档属性快照（M1b S1，commands 冬结）。
     /// 索引不可用 `INDEX_UNAVAILABLE`；文档不存在 `DOC_NOT_FOUND`；
     /// 坏 frontmatter 不伪装成功——`properties` 为空、`warnings` 携带可展示说明。

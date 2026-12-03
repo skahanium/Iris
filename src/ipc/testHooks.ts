@@ -10,6 +10,8 @@ export interface TestConfig {
   backlink_doc?: string | null;
   perf?: boolean;
   input?: boolean;
+  /** 可选：无窗口 E1 驱动设置，格式 `light|dark:fontSize:contentWidth`。 */
+  settings_drive?: string | null;
 }
 
 /** 测试构建专用；未启用 IRIS_TEST_HOOK=1 时返回 null。 */

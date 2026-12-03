@@ -1,6 +1,6 @@
 # M2 S2 · 视图内核：解析与最小查询
 
-> 所属：M2 · 依赖：S0 · 规模：M（3–4 天） · 状态：未开工
+> 所属：M2 · 依赖：S0 · 规模：M（3–4 天） · 状态：**实现完成（2026-12-02）；E2 全绿，E3 已记录**
 > 总纲：[plan.md](plan.md) · 契约：[spec §2.6](../spec.md) · 命令：[commands.md](../commands.md)
 
 ## 1. 目标
@@ -72,3 +72,18 @@
 - **风险**：DSL 最小集边界不清（S4 扩展时返工）；查询全表扫描慢。
 - **缓解**：最小集按 golden 10 查询反推；查询走索引字段（properties/documents），E3 预算先行。
 - **退出**：只读查询稳定，S3 可渲染、S4 可扩算子而不动行集语义。
+
+## 7. 实施记录（2026-12-02）
+
+**代码**
+
+- `crates/iris-core/src/view.rs`：`iris` 块抽取（恰好一个）、frontmatter 解析（`name/layout/folder`）、最小集解析（`where` 比较 + `and`、`sort`、`columns`、`limit`、`group`）；三值求值（假丢弃、未知保留并标错）、多字段排序 + `path` 兜底、`limit` 截断；`is_view_note` 供 `NOT_FOUND` 判定；错误带行号。
+- `crates/iris-core/src/index.rs`：schema v6 增 `documents.created_ms/has_frontmatter`；`views_list()`（`type: view` 清单）与 `view_rows()`（带 frontmatter 的非 view 行集：frontmatter 键 + `title/path/created/modified/backlinks/backlinks_count`）。`title` 按 spec v0.27 由 frontmatter 优先、缺省回退文件名；`path/created/modified/backlinks*` 为保留虚字段。
+- `crates/iris-core/src/session.rs`：`views_list`/`view_query` 只读入口；视图不存在或非 `type: view` → `NOT_FOUND`；语法错误 → `errors` + 空行集（非 IPC 失败）；`truncated` 在错误时清零。
+- `src-tauri/src/ipc.rs` + `main.rs` + `src/ipc/commands.ts`：只读 IPC 命令与 TS 封装；`src/ipc/bindings/` 生成 `Layout/RowOut/ViewQueryResult/ViewListItem`。
+
+**测试与证据**
+
+- E2：`cargo test --workspace` 全绿（含 `view_query` 7 项：金样最小集、坏语法、清单/虚字段、非视图/缺失、多块+未知布局、增量一致性、重建零写入）；`view.rs` 单测覆盖大小写、空值、类型不符、投影、稳定排序/截断、解析边界。
+- E3：`scripts/perf-views.sh --full` → `docs/m2/evidence/v0.4.0/m2-views-perf.txt`。release 观测：2k `p50=5.97ms/p95=6.21ms`，20k `p50=69.13ms/p95=70.53ms`（`limit: 200`；索引构建另计）。S0 未给数值预算，S6 复核；测试内仅有防退化宽松上界。
+- 门禁：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`pnpm typecheck/lint/test/build`、`check-version.sh 0.4.0`、`check-boundaries.sh` 全过。

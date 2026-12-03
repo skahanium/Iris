@@ -180,7 +180,7 @@ export function DocEditor({
             height: "100%",
             backgroundColor: "var(--paper)",
             color: "var(--ink)",
-            fontSize: "17px",
+            fontSize: "var(--fs-prose)",
             caretColor: "var(--accent)",
           },
           "&.cm-focused": { outline: "none" },
@@ -354,7 +354,7 @@ export function DocEditor({
             marginLeft: "10px",
           },
           ".cm-content": {
-            maxWidth: "68ch",
+            maxWidth: "var(--content-width)",
             margin: "0 auto",
             padding: "24px 16px 40vh",
           },

@@ -1,0 +1,720 @@
+// 只读薄表格（M2 S3）：视图=笔记；表格 + 说明文字 + iris 查询摘要。
+// 列宽/排序是视图本地状态（`.iris/view_state.json`，ADR-0014），不改视图文件。
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react";
+import { errorText } from "../editor/autosave";
+import {
+  setViewState,
+  typesGet,
+  viewQuery,
+  viewStateGet,
+} from "../ipc/commands";
+import type { RowOut } from "../ipc/bindings/RowOut";
+import type { TypesSnapshot } from "../ipc/bindings/TypesSnapshot";
+import type { ViewQueryResult } from "../ipc/bindings/ViewQueryResult";
+import type { ViewSort } from "../ipc/bindings/ViewSort";
+import { parseViewNote, sortRows } from "./viewNote";
+import styles from "./ViewPane.module.css";
+
+export interface ViewPaneProps {
+  docPath: string;
+  /** 视图笔记原文（App 已读盘）；说明文字与 iris 摘要从这里解析。 */
+  text: string;
+  /** 文档/索引/链接变化时递增，触发行集重查。 */
+  refreshKey: number;
+  onOpenDoc: (relPath: string) => void;
+  /** 视图源码编辑入口（复用文档编辑器；S3 不做 DSL 编辑 UI）。 */
+  onEditSource?: () => void;
+  onMarker?: (step: string, data?: unknown) => void;
+}
+
+const COLUMN_MIN = 60;
+const COLUMN_MAX = 800;
+const VIRTUAL_LABELS: Record<string, string> = {
+  title: "标题",
+  path: "路径",
+  created: "创建",
+  modified: "修改",
+  backlinks: "反向链接",
+  backlinks_count: "反链数",
+};
+
+function clampWidth(width: number): number {
+  return Math.min(Math.max(Math.round(width), COLUMN_MIN), COLUMN_MAX);
+}
+
+function defaultWidth(field: string): number {
+  switch (field) {
+    case "title":
+      return 220;
+    case "authors":
+      return 150;
+    case "year":
+    case "rating":
+      return 72;
+    case "status":
+      return 88;
+    case "tags":
+      return 160;
+    default:
+      return 140;
+  }
+}
+
+function labelsFromTypes(snapshot: TypesSnapshot): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const def of Object.values(snapshot.types)) {
+    if (!def) continue;
+    const keys = [
+      ...def.property_order,
+      ...Object.keys(def.properties).filter(
+        (key) => !def.property_order.includes(key),
+      ),
+    ];
+    for (const key of keys) {
+      const label = def.properties[key]?.label;
+      if (label && !out[key]) out[key] = label;
+    }
+  }
+  for (const [key, label] of Object.entries(VIRTUAL_LABELS)) {
+    out[key] ??= label;
+  }
+  return out;
+}
+
+function formatCell(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (Array.isArray(value)) {
+    return value.length === 0 ? "—" : value.join("、");
+  }
+  if (typeof value === "boolean") return value ? "是" : "否";
+  return String(value);
+}
+
+function rectOf(el: Element | null) {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.x, y: r.y, w: r.width, h: r.height };
+}
+
+export function ViewPane({
+  docPath,
+  text,
+  refreshKey,
+  onOpenDoc,
+  onEditSource,
+  onMarker,
+}: ViewPaneProps) {
+  const [result, setResult] = useState<ViewQueryResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [stateReady, setStateReady] = useState(false);
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const [localSort, setLocalSort] = useState<ViewSort | null>(null);
+  const [resizing, setResizing] = useState<{
+    field: string;
+    startX: number;
+    startWidth: number;
+    pointerId: number;
+  } | null>(null);
+
+  const widthsRef = useRef(widths);
+  widthsRef.current = widths;
+  const markerRef = useRef(onMarker);
+  markerRef.current = onMarker;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const seqRef = useRef(0);
+  const resizeRef = useRef<{
+    field: string;
+    startX: number;
+    startWidth: number;
+    pointerId: number;
+  } | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const parsed = useMemo(() => parseViewNote(text), [text]);
+  const columns = result?.columns ?? [];
+
+  // 查询：docPath/原文/外部失效信号变化时重查。查询语法错误由 result.errors 展示。
+  useEffect(() => {
+    const seq = ++seqRef.current;
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
+    const started = performance.now();
+    void viewQuery(docPath)
+      .then((value) => {
+        if (cancelled || seq !== seqRef.current) return;
+        setResult(value);
+        setLoading(false);
+        markerRef.current?.("view_loaded", {
+          path: docPath,
+          name: value.name,
+          layout: value.layout,
+          columns: value.columns,
+          rows: value.rows.length,
+          errors: value.errors.length,
+          truncated: value.truncated,
+          ms: Math.round(performance.now() - started),
+        });
+      })
+      .catch((error: unknown) => {
+        if (cancelled || seq !== seqRef.current) return;
+        setLoadError(errorText(error));
+        setLoading(false);
+        markerRef.current?.("view_load_error", {
+          path: docPath,
+          message: errorText(error),
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [docPath, text, refreshKey, retry]);
+
+  // 本地状态与字段标签：视图路径变化时载入一次；查询刷新不重读。
+  useEffect(() => {
+    let cancelled = false;
+    setStateReady(false);
+    void viewStateGet()
+      .then((store) => {
+        if (cancelled) return;
+        const entry = store.views[docPath];
+        const saved: Record<string, number> = {};
+        for (const [field, width] of Object.entries(entry?.columns ?? {})) {
+          if (typeof width === "number" && Number.isFinite(width)) {
+            saved[field] = width;
+          }
+        }
+        setWidths(saved);
+        widthsRef.current = saved;
+        setLocalSort(entry?.sort ?? null);
+        setStateReady(true);
+        markerRef.current?.("view_state_loaded", {
+          path: docPath,
+          columns: saved,
+          sort: entry?.sort ?? null,
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setWidths({});
+        widthsRef.current = {};
+        setLocalSort(null);
+        setStateReady(true);
+        markerRef.current?.("view_state_load_failed", { path: docPath });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [docPath]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void typesGet()
+      .then((snapshot) => {
+        if (!cancelled) setLabels(labelsFromTypes(snapshot));
+      })
+      .catch(() => {
+        if (!cancelled) setLabels({ ...VIRTUAL_LABELS });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    },
+    [],
+  );
+
+  const labelOf = useCallback(
+    (field: string) => labels[field] ?? field,
+    [labels],
+  );
+  const widthOf = useCallback(
+    (field: string) => clampWidth(widths[field] ?? defaultWidth(field)),
+    [widths],
+  );
+
+  const effectiveSort =
+    localSort && columns.includes(localSort.field) ? localSort : null;
+  const rows = useMemo(
+    () => sortRows(result?.rows ?? [], effectiveSort),
+    [result, effectiveSort],
+  );
+  const numericColumns = useMemo(() => {
+    const set = new Set<string>();
+    for (const column of columns) {
+      let hasNumber = false;
+      let allNumeric = true;
+      for (const row of result?.rows ?? []) {
+        const value = row.fields[column];
+        if (value === null || value === undefined) continue;
+        if (typeof value === "number") hasNumber = true;
+        else allNumeric = false;
+      }
+      if (hasNumber && allNumeric) set.add(column);
+    }
+    return set;
+  }, [columns, result]);
+
+  const displaySort = useMemo(() => {
+    const map = new Map<string, "asc" | "desc">();
+    if (effectiveSort) map.set(effectiveSort.field, effectiveSort.dir);
+    else for (const sort of parsed.fileSort) map.set(sort.field, sort.dir);
+    return map;
+  }, [effectiveSort, parsed.fileSort]);
+
+  const saveState = useCallback(
+    async (patch: {
+      columns?: Record<string, number>;
+      sort?: ViewSort | null;
+      clearSort?: boolean;
+    }) => {
+      try {
+        await setViewState(docPath, patch);
+        markerRef.current?.("view_state_saved", {
+          path: docPath,
+          columns: patch.columns ?? null,
+          sort: patch.sort ?? null,
+          clearSort: patch.clearSort ?? false,
+        });
+      } catch (error: unknown) {
+        markerRef.current?.("view_state_save_error", {
+          path: docPath,
+          message: errorText(error),
+        });
+      }
+    },
+    [docPath],
+  );
+
+  const persistWidth = useCallback(
+    (field: string, width: number) => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const next = { ...widthsRef.current, [field]: clampWidth(width) };
+      widthsRef.current = next;
+      setWidths(next);
+      void saveState({ columns: { [field]: next[field] } });
+    },
+    [saveState],
+  );
+
+  const changeWidth = useCallback(
+    (field: string, width: number) => {
+      const next = { ...widthsRef.current, [field]: clampWidth(width) };
+      widthsRef.current = next;
+      setWidths(next);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null;
+        void saveState({ columns: { [field]: next[field] } });
+      }, 250);
+    },
+    [saveState],
+  );
+
+  const beginResize = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    field: string,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const start = {
+      field,
+      startX: event.clientX,
+      startWidth: widthOf(field),
+      pointerId: event.pointerId,
+    };
+    resizeRef.current = start;
+    setResizing(start);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    markerRef.current?.("view_resize_start", {
+      path: docPath,
+      field,
+      width: start.startWidth,
+    });
+  };
+
+  const moveResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const active = resizeRef.current;
+    if (!active) return;
+    const width = clampWidth(
+      active.startWidth + (event.clientX - active.startX),
+    );
+    const next = { ...widthsRef.current, [active.field]: width };
+    widthsRef.current = next;
+    setWidths(next);
+  };
+
+  const finishResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const active = resizeRef.current;
+    if (!active) return;
+    resizeRef.current = null;
+    setResizing(null);
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // 指针捕获已释放时忽略。
+    }
+    const width = widthsRef.current[active.field] ?? active.startWidth;
+    markerRef.current?.("view_resize_end", {
+      path: docPath,
+      field: active.field,
+      width,
+    });
+    void saveState({ columns: { [active.field]: width } });
+  };
+
+  const cancelResize = () => {
+    const active = resizeRef.current;
+    if (active) {
+      const next = { ...widthsRef.current };
+      delete next[active.field];
+      if (active.startWidth !== defaultWidth(active.field)) {
+        next[active.field] = active.startWidth;
+      }
+      widthsRef.current = next;
+      setWidths(next);
+      resizeRef.current = null;
+    }
+    setResizing(null);
+  };
+
+  useEffect(() => {
+    if (!resizing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancelResize();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [resizing]);
+
+  const onResizerKey = (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    field: string,
+  ) => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      changeWidth(field, widthOf(field) + (event.key === "ArrowRight" ? 8 : -8));
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      persistWidth(field, defaultWidth(field));
+    }
+  };
+
+  const cycleSort = (field: string) => {
+    const current = effectiveSort?.field === field ? effectiveSort.dir : null;
+    let next: ViewSort | null;
+    if (current === null) next = { field, dir: "asc" };
+    else if (current === "asc") next = { field, dir: "desc" };
+    else next = null;
+    setLocalSort(next);
+    markerRef.current?.("view_sorted", {
+      path: docPath,
+      field,
+      dir: next?.dir ?? null,
+    });
+    void saveState({
+      sort: next,
+      clearSort: next === null,
+    });
+  };
+
+  const headerRefs = useRef(new Map<string, HTMLTableCellElement>());
+  const resizerRefs = useRef(new Map<string, HTMLDivElement>());
+  const rowRefs = useRef(new Map<string, HTMLTableRowElement>());
+
+  // E1：输出表头/行/列宽几何；窗口尺寸变化时重测。
+  useEffect(() => {
+    if (!result || loading) return;
+    const emit = () => {
+      const headers = columns.map((field) => {
+        const th = headerRefs.current.get(field) ?? null;
+        return {
+          field,
+          header: rectOf(th),
+          sort: rectOf(th?.querySelector("button") ?? null),
+          resizer: rectOf(resizerRefs.current.get(field) ?? null),
+        };
+      });
+      const rowItems = Array.from(rowRefs.current.entries())
+        .slice(0, 5)
+        .map(([path, el]) => ({ path, ...rectOf(el) }));
+      markerRef.current?.("view_geometry", {
+        path: docPath,
+        viewport: { w: window.innerWidth, h: window.innerHeight },
+        table: rectOf(containerRef.current),
+        scroll: containerRef.current
+          ? {
+              clientWidth: containerRef.current.clientWidth,
+              scrollWidth: containerRef.current.scrollWidth,
+              clientHeight: containerRef.current.clientHeight,
+              scrollHeight: containerRef.current.scrollHeight,
+            }
+          : null,
+        headers,
+        rows: rowItems,
+        rowCount: rows.length,
+        columns,
+        widths: Object.fromEntries(
+          columns.map((field) => [field, widthOf(field)]),
+        ),
+        sort: effectiveSort,
+      });
+    };
+    const frame = requestAnimationFrame(emit);
+    const onResize = () => requestAnimationFrame(emit);
+    window.addEventListener("resize", onResize);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [result, loading, resizing, rows, columns, effectiveSort, docPath, widthOf]);
+
+  const name =
+    result?.name ??
+    docPath.split("/").pop()?.replace(/\.md$/, "") ??
+    docPath;
+  const queryErrors = result?.errors ?? [];
+  const totalWidth = columns.reduce((sum, field) => sum + widthOf(field), 0);
+
+  return (
+    <div
+      className={styles.view}
+      data-view-pane={docPath}
+      data-resizing={resizing ? "true" : undefined}
+      aria-busy={loading || !stateReady}
+    >
+      <div className={styles.toolbar}>
+        <span className={styles.meta} data-testid="view-meta">
+          {name} · {rows.length} 行
+          {result?.truncated ? "（已截断）" : ""}
+        </span>
+        {parsed.summary ? (
+          <details className={styles.query}>
+            <summary className={styles.querySummary} title={parsed.summary}>
+              {parsed.summary}
+            </summary>
+            {parsed.query !== null && (
+              <pre className={styles.querySource}>{parsed.query}</pre>
+            )}
+          </details>
+        ) : (
+          <span className={styles.querySummary}>缺少 iris 查询块</span>
+        )}
+        {onEditSource && (
+          <button
+            type="button"
+            className={styles.sourceButton}
+            onClick={onEditSource}
+            data-view-edit-source
+          >
+            编辑源码
+          </button>
+        )}
+        <button
+          type="button"
+          className={styles.newRow}
+          disabled
+          title="单元格编辑与新建行在 M2 S5 提供"
+        >
+          ＋ 新建行
+        </button>
+      </div>
+
+      {loadError && (
+        <div className={styles.error} role="alert">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            className={styles.retry}
+            onClick={() => setRetry((n) => n + 1)}
+          >
+            重试
+          </button>
+        </div>
+      )}
+      {!loadError && queryErrors.length > 0 && (
+        <div className={styles.error} role="alert">
+          <div className={styles.errorTitle}>查询错误</div>
+          {queryErrors.map((error) => (
+            <div key={error}>{error}</div>
+          ))}
+        </div>
+      )}
+
+      {result?.layout === "board" && (
+        <div className={styles.notice} role="status">
+          看板布局将在 M2 S5 提供；当前以表格显示。
+        </div>
+      )}
+
+      {!loadError && queryErrors.length === 0 && loading && !result && (
+        <div className={styles.status} role="status">
+          正在查询视图…
+        </div>
+      )}
+
+      {!loadError &&
+        queryErrors.length === 0 &&
+        result &&
+        rows.length === 0 && (
+          <div className={styles.status} role="status">
+            没有符合条件的笔记
+          </div>
+        )}
+
+      {!loadError && queryErrors.length === 0 && rows.length > 0 && (
+        <div className={styles.tableWrap} ref={containerRef}>
+          <table
+            className={styles.table}
+            style={{ minWidth: totalWidth > 0 ? totalWidth : undefined }}
+          >
+            <colgroup>
+              {columns.map((field) => (
+                <col key={field} style={{ width: widthOf(field) }} />
+              ))}
+            </colgroup>
+            <thead>
+              <tr>
+                {columns.map((field) => {
+                  const dir = displaySort.get(field);
+                  const label = labelOf(field);
+                  return (
+                    <th
+                      key={field}
+                      ref={(el) => {
+                        if (el) headerRefs.current.set(field, el);
+                        else headerRefs.current.delete(field);
+                      }}
+                      className={styles.headerCell}
+                      data-view-header={field}
+                      aria-sort={
+                        dir === "asc"
+                          ? "ascending"
+                          : dir === "desc"
+                            ? "descending"
+                            : "none"
+                      }
+                    >
+                      <button
+                        type="button"
+                        className={styles.sortButton}
+                        onClick={() => cycleSort(field)}
+                        aria-label={`按「${label}」排序`}
+                        title={`按「${label}」排序：升序 → 降序 → 文件顺序`}
+                      >
+                        <span>{label}</span>
+                        {dir && (
+                          <span className={styles.sortArrow} aria-hidden>
+                            {dir === "asc" ? "▲" : "▼"}
+                          </span>
+                        )}
+                      </button>
+                      <div
+                        ref={(el) => {
+                          if (el) resizerRefs.current.set(field, el);
+                          else resizerRefs.current.delete(field);
+                        }}
+                        className={styles.resizer}
+                        role="separator"
+                        tabIndex={0}
+                        aria-orientation="vertical"
+                        aria-label={`调整「${label}」列宽`}
+                        aria-valuemin={COLUMN_MIN}
+                        aria-valuemax={COLUMN_MAX}
+                        aria-valuenow={widthOf(field)}
+                        data-view-resizer={field}
+                        onPointerDown={(event) => beginResize(event, field)}
+                        onPointerMove={moveResize}
+                        onPointerUp={finishResize}
+                        onPointerCancel={finishResize}
+                        onDoubleClick={() =>
+                          persistWidth(field, defaultWidth(field))
+                        }
+                        onKeyDown={(event) => onResizerKey(event, field)}
+                      />
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row: RowOut) => (
+                <tr
+                  key={row.path}
+                  ref={(el) => {
+                    if (el) rowRefs.current.set(row.path, el);
+                    else rowRefs.current.delete(row.path);
+                  }}
+                  className={styles.row}
+                  data-view-row={row.path}
+                  data-error={row.error ? "true" : undefined}
+                  tabIndex={0}
+                  aria-label={`打开 ${formatCell(row.fields.title) === "—" ? row.path : formatCell(row.fields.title)}`}
+                  onClick={() => {
+                    markerRef.current?.("view_row_open", { path: row.path });
+                    onOpenDoc(row.path);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      markerRef.current?.("view_row_open", { path: row.path });
+                      onOpenDoc(row.path);
+                    }
+                  }}
+                >
+                  {columns.map((field, index) => (
+                    <td
+                      key={field}
+                      className={
+                        numericColumns.has(field) ? styles.numeric : undefined
+                      }
+                    >
+                      {formatCell(row.fields[field])}
+                      {index === 0 && row.error && (
+                        <span
+                          className={styles.rowError}
+                          title={row.error}
+                          aria-label={row.error}
+                        >
+                          ⚠
+                        </span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {parsed.explanation && (
+        <div className={styles.explanation}>{parsed.explanation}</div>
+      )}
+    </div>
+  );
+}

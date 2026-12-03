@@ -1,0 +1,323 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { ViewPane } from "../ViewPane";
+import type { ViewQueryResult } from "../../ipc/bindings/ViewQueryResult";
+
+const h = vi.hoisted(() => ({
+  viewQuery: vi.fn(),
+  viewStateGet: vi.fn(),
+  setViewState: vi.fn(),
+  typesGet: vi.fn(),
+}));
+
+vi.mock("../../ipc/commands", () => ({
+  viewQuery: h.viewQuery,
+  viewStateGet: h.viewStateGet,
+  setViewState: h.setViewState,
+  typesGet: h.typesGet,
+}));
+
+const TEXT = `---
+type: view
+name: 文献库
+layout: table
+---
+# 文献库
+
+\`\`\`iris
+where: type = "source" and rating >= 4
+sort: rating desc, title asc
+columns: [title, rating, status, tags]
+\`\`\`
+
+评分 ≥4 的文献。
+`;
+
+function result(overrides: Partial<ViewQueryResult> = {}): ViewQueryResult {
+  return {
+    name: "文献库",
+    layout: "table",
+    group: null,
+    columns: ["title", "rating", "status", "tags"],
+    rows: [
+      {
+        path: "lit-000.md",
+        fields: {
+          title: "注意力机制",
+          rating: 5,
+          status: "已读",
+          tags: ["注意力", "架构"],
+        },
+      },
+      {
+        path: "lit-003.md",
+        fields: {
+          title: "强化学习基础",
+          rating: 4,
+          status: "在读",
+          tags: [],
+        },
+      },
+      {
+        path: "lit-005.md",
+        fields: { title: "知识图谱", rating: 4.5, status: null },
+      },
+    ],
+    errors: [],
+    truncated: false,
+    ...overrides,
+  };
+}
+
+const TYPES = {
+  dialect: 1,
+  types: {
+    source: {
+      properties: {
+        title: { type: "text", label: "标题" },
+        rating: { type: "number", label: "评分" },
+        status: { type: "select", label: "状态" },
+      },
+      property_order: ["title", "rating", "status"],
+    },
+  },
+  warnings: [],
+};
+
+function renderPane(overrides: Partial<Parameters<typeof ViewPane>[0]> = {}) {
+  const props = {
+    docPath: "文献库.md",
+    text: TEXT,
+    refreshKey: 0,
+    onOpenDoc: vi.fn(),
+    onMarker: vi.fn(),
+    ...overrides,
+  };
+  render(<ViewPane {...props} />);
+  return props;
+}
+
+beforeEach(() => {
+  h.viewQuery.mockReset();
+  h.viewStateGet.mockReset();
+  h.setViewState.mockReset();
+  h.typesGet.mockReset();
+  h.viewQuery.mockResolvedValue(result());
+  h.viewStateGet.mockResolvedValue({ version: 1, views: {} });
+  h.setViewState.mockResolvedValue({ version: 1, views: {} });
+  h.typesGet.mockResolvedValue(TYPES);
+});
+
+afterEach(cleanup);
+
+describe("ViewPane", () => {
+  it("渲染列/行、注册表 label、数组与空值，并展示说明文字", async () => {
+    renderPane();
+    await screen.findByRole("table");
+    expect(screen.getByText("标题")).toBeTruthy();
+    expect(screen.getByText("评分")).toBeTruthy();
+    expect(screen.getByText("注意力机制")).toBeTruthy();
+    expect(screen.getByText("注意力、架构")).toBeTruthy();
+    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+    expect(screen.getByText("评分 ≥4 的文献。")).toBeTruthy();
+    expect(screen.getByTestId("view-meta").textContent).toContain("3 行");
+    expect(screen.getByText("＋ 新建行")).toBeTruthy();
+    expect((screen.getByText("＋ 新建行") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it("行点击/Enter 跳转笔记", async () => {
+    const props = renderPane();
+    await screen.findByRole("table");
+    const row = screen.getByText("注意力机制").closest("tr")!;
+    fireEvent.click(row);
+    expect(props.onOpenDoc).toHaveBeenCalledWith("lit-000.md");
+    const row2 = screen.getByText("强化学习基础").closest("tr")!;
+    fireEvent.keyDown(row2, { key: "Enter" });
+    expect(props.onOpenDoc).toHaveBeenLastCalledWith("lit-003.md");
+    expect(props.onMarker).toHaveBeenCalledWith("view_row_open", {
+      path: "lit-003.md",
+    });
+  });
+
+  it("表头排序 asc → desc → 清除，并写本地状态", async () => {
+    const props = renderPane();
+    await screen.findByRole("table");
+    const button = screen.getByRole("button", { name: "按「评分」排序" });
+    expect(screen.getByText("评分")).toBeTruthy();
+    // 文件 sort=rating desc，初始指示在评分列。
+    expect(
+      screen.getByText("评分").closest("th")?.getAttribute("aria-sort"),
+    ).toBe("descending");
+
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(h.setViewState).toHaveBeenCalledWith("文献库.md", {
+        sort: { field: "rating", dir: "asc" },
+        clearSort: false,
+      }),
+    );
+    expect(props.onMarker).toHaveBeenCalledWith("view_sorted", {
+      path: "文献库.md",
+      field: "rating",
+      dir: "asc",
+    });
+    expect(
+      screen.getByText("评分").closest("th")?.getAttribute("aria-sort"),
+    ).toBe("ascending");
+
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(h.setViewState).toHaveBeenLastCalledWith("文献库.md", {
+        sort: { field: "rating", dir: "desc" },
+        clearSort: false,
+      }),
+    );
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(h.setViewState).toHaveBeenLastCalledWith("文献库.md", {
+        sort: null,
+        clearSort: true,
+      }),
+    );
+  });
+
+  it("键盘调整列宽并写 .iris 状态", async () => {
+    const props = renderPane();
+    await screen.findByRole("table");
+    const resizer = screen.getByRole("separator", {
+      name: "调整「标题」列宽",
+    });
+    expect(resizer.getAttribute("aria-valuenow")).toBe("220");
+    fireEvent.keyDown(resizer, { key: "ArrowRight" });
+    expect(resizer.getAttribute("aria-valuenow")).toBe("228");
+    await waitFor(
+      () =>
+        expect(h.setViewState).toHaveBeenCalledWith("文献库.md", {
+          columns: { title: 228 },
+        }),
+      { timeout: 1200 },
+    );
+    await waitFor(() =>
+      expect(props.onMarker).toHaveBeenCalledWith("view_state_saved", {
+        path: "文献库.md",
+        columns: { title: 228 },
+        sort: null,
+        clearSort: false,
+      }),
+    );
+  });
+
+  it("拖拽列宽并可用 Esc 取消（不写本地状态）", async () => {
+    const proto = HTMLElement.prototype as unknown as {
+      setPointerCapture?: (id: number) => void;
+      releasePointerCapture?: (id: number) => void;
+    };
+    const prevSet = proto.setPointerCapture;
+    const prevRelease = proto.releasePointerCapture;
+    proto.setPointerCapture = vi.fn();
+    proto.releasePointerCapture = vi.fn();
+    try {
+      renderPane();
+      await screen.findByRole("table");
+      const resizer = screen.getByRole("separator", {
+        name: "调整「标题」列宽",
+      });
+      fireEvent.pointerDown(resizer, { pointerId: 1, clientX: 100 });
+      fireEvent.pointerMove(resizer, { pointerId: 1, clientX: 140 });
+      expect(resizer.getAttribute("aria-valuenow")).toBe("260");
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(resizer.getAttribute("aria-valuenow")).toBe("220");
+      expect(h.setViewState).not.toHaveBeenCalled();
+    } finally {
+      proto.setPointerCapture = prevSet;
+      proto.releasePointerCapture = prevRelease;
+    }
+  });
+
+  it("载入已保存的列宽与排序", async () => {
+    h.viewStateGet.mockResolvedValue({
+      version: 1,
+      views: {
+        "文献库.md": {
+          columns: { title: 300 },
+          sort: { field: "rating", dir: "desc" },
+        },
+      },
+    });
+    renderPane();
+    await screen.findByRole("table");
+    expect(
+      screen.getByRole("separator", { name: "调整「标题」列宽" }).getAttribute(
+        "aria-valuenow",
+      ),
+    ).toBe("300");
+    expect(
+      screen.getByText("评分").closest("th")?.getAttribute("aria-sort"),
+    ).toBe("descending");
+  });
+
+  it("空态与截断提示", async () => {
+    h.viewQuery.mockResolvedValue(result({ rows: [], truncated: true }));
+    renderPane();
+    expect(await screen.findByText("没有符合条件的笔记")).toBeTruthy();
+    expect(screen.getByTestId("view-meta").textContent).toContain("已截断");
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("查询语法错误就地显示，不渲染表格", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({ rows: [], errors: ["第 1 行 where：缺少右操作数"] }),
+    );
+    renderPane();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("第 1 行 where");
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("IPC 失败显示错误与重试", async () => {
+    h.viewQuery
+      .mockRejectedValueOnce({ code: "INDEX_UNAVAILABLE", message: "索引不可用" })
+      .mockResolvedValueOnce(result());
+    renderPane();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("索引不可用");
+    fireEvent.click(within(alert).getByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(h.viewQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("看板布局在 S3 以表格降级并提示", async () => {
+    h.viewQuery.mockResolvedValue(result({ layout: "board" }));
+    renderPane();
+    await screen.findByRole("table");
+    expect(screen.getByText(/看板布局将在 M2 S5 提供/)).toBeTruthy();
+  });
+
+  it("行级类型错误保留行并标警", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({
+        rows: [
+          {
+            path: "bad.md",
+            fields: { title: "坏值", rating: "abc" },
+            error: "字段类型不符",
+          },
+        ],
+      }),
+    );
+    renderPane();
+    await screen.findByRole("table");
+    const row = screen.getByText("坏值").closest("tr")!;
+    expect(row.getAttribute("data-error")).toBe("true");
+    expect(within(row).getByLabelText("字段类型不符")).toBeTruthy();
+  });
+});

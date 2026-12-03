@@ -15,6 +15,10 @@ import type { RenameResult } from "./bindings/RenameResult";
 import type { RewriteResult } from "./bindings/RewriteResult";
 import type { SearchHit } from "./bindings/SearchHit";
 import type { TypesSnapshot } from "./bindings/TypesSnapshot";
+import type { ViewListItem } from "./bindings/ViewListItem";
+import type { ViewQueryResult } from "./bindings/ViewQueryResult";
+import type { ViewStateStore } from "./bindings/ViewStateStore";
+import type { ViewSort } from "./bindings/ViewSort";
 
 // 唯一 invoke 入口：任何功能不得绕过此处直接 invoke（边界脚本强制）。
 // 只读查询直连；写操作一律走 command_execute（architecture S2）。
@@ -207,4 +211,36 @@ export async function rewriteLinks(
     { oldPath, newPath },
     { hasDoc: true, isDirty: false },
   )) as RewriteResult;
+}
+
+/** 只读：视图清单（M2 S2）：`type: view` 笔记。 */
+export async function viewsList(): Promise<ViewListItem[]> {
+  return invoke<ViewListItem[]>("views_list");
+}
+
+/** 只读：视图查询（M2 S2）；查询语法错误经 `errors` 返回，不抛错。 */
+export async function viewQuery(viewPath: string): Promise<ViewQueryResult> {
+  return invoke<ViewQueryResult>("view_query", { viewPath });
+}
+
+/** 只读：视图本地状态（M2 S3）；坏文件/缺失回默认。 */
+export async function viewStateGet(): Promise<ViewStateStore> {
+  return invoke<ViewStateStore>("view_state_get");
+}
+
+/** 写视图本地状态（M2 S3）：只写 `.iris/view_state.json`，不写 vault。 */
+export async function setViewState(
+  viewPath: string,
+  patch: {
+    columns?: Record<string, number>;
+    sort?: ViewSort | null;
+    clearSort?: boolean;
+  },
+): Promise<ViewStateStore> {
+  return (await executeCommand("view.state", {
+    viewPath,
+    columns: patch.columns ?? null,
+    sort: patch.sort ?? null,
+    clearSort: patch.clearSort ?? false,
+  })) as ViewStateStore;
 }

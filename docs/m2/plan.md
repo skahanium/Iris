@@ -1,7 +1,7 @@
 # M2 分步建设计划：视图与设置（v0.4.0）
 
-> 状态：**S0 交付完成，待评审确认**。本文件是 M2 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
-> 分支：`v0.4.0`（从 `main` 新建）· 版本：0.4.0 · 契约：[spec.md](../spec.md)（v0.25）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
+> 状态：**S0 交付完成；S1 设置薄壳、S2 视图内核与 S3 只读薄表格完成（2026-12-03）**。S1 窗口级 E1 通过；S2 E2 全绿、E3 已记录；S3 真实键鼠 E1 通过（排序/列宽 `.iris` 持久化、重启保持、窄屏横向滚动、vault 零写入）。本文件是 M2 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
+> 分支：`v0.4.0`（从 `main` 新建）· 版本：0.4.0 · 契约：[spec.md](../spec.md)（v0.28）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M1b 已收口（v0.3.0 主验收 + v0.3.1 自检补丁）；`v0.3.x` tag 不动。
 
 ## 1. 目标与 DoD

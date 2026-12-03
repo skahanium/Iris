@@ -1,6 +1,6 @@
 # M2 S3 · 只读薄表格
 
-> 所属：M2 · 依赖：S2 · 规模：M（3–4 天，roadmap 第一步） · 状态：未开工
+> 所属：M2 · 依赖：S2 · 规模：M（3–4 天，roadmap 第一步） · 状态：**完成（2026-12-03）**；窗口级 E1 通过（真实键鼠/截图/.iris/重启/窄屏）
 > 总纲：[plan.md](plan.md) · 设计：视图屏（S0 评审产出）、[design README](../design/README.md)
 
 ## 1. 目标
@@ -69,3 +69,28 @@
 - **风险**：表格视觉与设计基线偏差；列多/行多时拥挤。
 - **缓解**：S3 只消费 S0 评审结论；列多时列宽记忆 + 横向滚动（基线定）。
 - **退出**：只读表格可用，S5 在其上加编辑/看板不改查询形状。
+
+## 7. 实施记录（2026-12-03）
+
+**代码**
+
+- `crates/iris-core/src/view_state.rs`：`.iris/view_state.json` 读写/合并；schema v1、列宽 60–800 钳制；缺失/坏 JSON/版本不符回默认；`.iris` 或状态文件为符号链接时拒绝写/不读；临时文件 + rename 原子写；单测覆盖合并/清除排序/坏文件/非法路径/符号链接。
+- `crates/iris-core/src/commands.rs` + `session.rs`：内部命令 `view.state`（`viewPath/columns?/sort?/clearSort?`）与只读 `view_state_get`；列宽按列合并，`clearSort` 回到文件 `sort` 顺序；vault 文档零写入。
+- `src-tauri` + `src/ipc/commands.ts`：`view_state_get` 命令、TS 封装 `viewStateGet`/`setViewState`、`ViewStateStore/ViewLocalState/ViewSort/SortDir` 绑定。
+- `src/shell/viewNote.ts`：视图笔记展示解析（frontmatter/iris 摘要/说明文字/文件 sort）与稳定本地排序比较器。
+- `src/shell/ViewPane.tsx` + `.module.css`：视图=笔记的表格页；列 = `columns`、行 = 查询行；注册表 label（缺失回退键名）；数值列右对齐；行高 32px；行点击/Enter 跳转；表头排序三态（asc → desc → 文件顺序）；列宽拖拽 + 键盘 ←/→ + Home 重置 + Esc 取消；空态/查询错态/IPC 错态/截断/看板 S3 降级提示；≤880px 表格横向滚动；`iris` 查询摘要折叠可展开；说明文字在表格下方；「编辑源码」复用文档编辑器（保存后返回表格）。
+- `src/App.tsx`：`views_list` 识别 `type: view`；`index.ready`/`doc.changed`/`docs.changed`/`links.changed` 刷新清单并触发重查；行跳转复用 `selectDoc`。
+
+**设计裁定**
+
+- 数值列（全列非空值均为 number）右对齐；数组 `、` 连接、布尔「是/否」、空值「—」。
+- 看板视图在 S3 以表格降级并显示 S5 提示；不做卡片/分组。
+- 行级类型错误保留行，首列 `⚠` 标记并带 `aria-label`。
+- 视图笔记可「编辑源码」：复用 CM6 文档编辑器，返回表格前 `ensureSaved`；不改变“视图=笔记”的真相层。
+
+**测试与证据**
+
+- Rust：`cargo test --workspace` 全绿；`view_state` 8 项 + `view.state` 命令往返/校验 + IPC filter。
+- 前端：`viewNote.test.ts` 7 项、`ViewPane.test.tsx` 11 项、App 集成（打开视图→表格→编辑源码→返回→行跳转）。
+- E1：`scripts/accept-m2-table.sh` 在解锁 Aqua 中执行：初始 `rating desc` 文件排序 → 表头点击到本地 `rating asc → desc`；真实拖拽标题列宽 220→300；`.iris/view_state.json` 写入 `title:300` + `rating/desc`；重启后保持；800×560 横向滚动 `558/1014`；行点击打开 `lit-000.md`；vault sha256 不变。证据 `docs/m2/evidence/v0.4.0/m2-table-*`（含 `m2-table-view.png` 初始、`m2-table-sorted.png` 排序+列宽后、`m2-table-narrow.png` 窄屏）。
+- 门禁：fmt/clippy/test、typecheck/lint/test/build、check-version/boundaries、diff check 全过。

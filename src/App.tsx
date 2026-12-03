@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
 import { QuickOpen } from "./shell/QuickOpen";
 import { SearchPanel } from "./shell/SearchPanel";
+import { SettingsPanel } from "./shell/SettingsPanel";
+import { ViewPane } from "./shell/ViewPane";
+import {
+  applyAppearance,
+  DEFAULT_APPEARANCE,
+  loadAppearance,
+  saveAppearance,
+  withAppearancePatch,
+  type Appearance,
+} from "./shell/appearance";
 import { PathDialog } from "./shell/PathDialog";
 import { StatusBar } from "./shell/StatusBar";
 import { TopBar } from "./shell/TopBar";
@@ -65,6 +75,7 @@ import {
   renameDoc,
   rewriteLinks,
   setPropertyAndSync,
+  viewsList,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
 import { listenKernel } from "./ipc/events";
@@ -135,8 +146,23 @@ export default function App() {
   const [toastLeaving, setToastLeaving] = useState(false);
   const [toastAction, setToastAction] = useState<{ label: string; onAct: () => void } | null>(null);
   const [version, setVersion] = useState("—");
+  const [buildInfo, setBuildInfo] = useState({ build: "", platform: "" });
+  // 应用级外观偏好（M2 S1）：跨 vault、只落 localStorage，不写 vault。
+  const [appearance, setAppearance] = useState<Appearance>(
+    () => loadAppearance().prefs,
+  );
+  const [appearanceError, setAppearanceError] = useState<string | null>(
+    () => loadAppearance().error,
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const appearanceRef = useRef(appearance);
+  appearanceRef.current = appearance;
   const [vault, setVault] = useState<VaultInfo | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [viewPaths, setViewPaths] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [viewRefresh, setViewRefresh] = useState(0);
   const [editorText, setEditorText] = useState("");
   const [editorFocus, setEditorFocus] = useState(false);
   const [sourceMode, setSourceMode] = useState(false);
@@ -200,6 +226,23 @@ export default function App() {
   schedulePanelRefreshRef.current = panel.schedulePanelRefresh;
   const testStartedRef = useRef(false);
   const inputMarkedRef = useRef(false);
+
+  // 主题/字号/栏宽即时生效：只改根元素 token 覆盖，组件无需重挂。
+  useLayoutEffect(() => {
+    applyAppearance(appearance);
+  }, [appearance]);
+
+  useEffect(() => {
+    if (!testRef.current?.hook) return;
+    void testMarker("settings_effective", {
+      ...appearance,
+      theme_attr: document.documentElement.dataset.theme,
+      fs_prose: document.documentElement.style.getPropertyValue("--fs-prose"),
+      content_width:
+        document.documentElement.style.getPropertyValue("--content-width"),
+    });
+  }, [appearance]);
+
   const listenersReadyRef = useRef<Promise<void>>(Promise.resolve());
   const listenerStatusRef = useRef<{ ready: string[]; errors: string[] }>({
     ready: [],
@@ -233,6 +276,18 @@ export default function App() {
   }, []);
   const refreshFilesRef = useRef(refreshFiles);
   refreshFilesRef.current = refreshFiles;
+
+  // 视图清单（M2 S3）：type: view 文档在文档区渲染表格；索引就绪/文档变化后刷新。
+  const refreshViews = useCallback((): Promise<void> => {
+    return viewsList()
+      .then((list) => setViewPaths(new Set(list.map((view) => view.path))))
+      .catch(() => undefined);
+  }, []);
+  const refreshViewsRef = useRef(refreshViews);
+  refreshViewsRef.current = refreshViews;
+  const bumpViewRefresh = useCallback(() => {
+    setViewRefresh((n) => n + 1);
+  }, []);
 
   const refreshDanglingLinks = useCallback(async () => {
     const doc = (docSession.ref.current?.path ?? null);
@@ -399,6 +454,11 @@ export default function App() {
     [vault],
   );
   const selectedReadOnly = selected ? readOnlyPaths.has(selected) : false;
+  const selectedIsView = selected !== null && viewPaths.has(selected);
+  const [viewSourceMode, setViewSourceMode] = useState(false);
+  useEffect(() => {
+    setViewSourceMode(false);
+  }, [selected]);
 
   // 顶部文档头已移除：文档状态统一在底部状态栏展示。
   const saveStateText = missingPath
@@ -540,6 +600,8 @@ export default function App() {
         refreshIndex();
         refreshDocs();
         refreshFilesRef.current();
+        void refreshViewsRef.current();
+        bumpViewRefresh();
         void refreshDanglingLinksRef.current();
         schedulePanelRefreshRef.current("index.ready");
       }),
@@ -558,6 +620,8 @@ export default function App() {
         if (testRef.current?.hook) {
           void testMarker("doc_changed", { relPath, change });
         }
+        void refreshViewsRef.current();
+        bumpViewRefresh();
         schedulePanelRefreshRef.current("doc.changed");
         refreshIndex();
         if (change === "modified") {
@@ -626,6 +690,8 @@ export default function App() {
         refreshIndex();
         refreshDocs();
         refreshFilesRef.current();
+        void refreshViewsRef.current();
+        bumpViewRefresh();
         schedulePanelRefreshRef.current("docs.changed");
       }),
     );
@@ -633,6 +699,7 @@ export default function App() {
       "links.changed",
       listenKernel<{ relPath: string }>("links.changed", (payload) => {
         void refreshDanglingLinksRef.current();
+        bumpViewRefresh();
         schedulePanelRefreshRef.current("links.changed");
         if (!testRef.current?.hook) return;
         void testMarker("links_changed", payload);
@@ -650,8 +717,14 @@ export default function App() {
       .catch((e: unknown) => setToast(errorText(e)));
     executeCommand("app.about")
       .then((value) => {
-        const info = value as { version?: string } | null;
+        const info = value as
+          | { version?: string; build?: string; platform?: string }
+          | null;
         if (info?.version) setVersion(info.version);
+        setBuildInfo({
+          build: info?.build ?? "",
+          platform: info?.platform ?? "",
+        });
       })
       .catch(() => undefined);
     return () => {
@@ -669,6 +742,18 @@ export default function App() {
     }
     return true;
   }, []);
+
+  const editViewSource = useCallback(() => {
+    setViewSourceMode(true);
+    setEditorFocus(true);
+    if (testRef.current?.hook) void testMarker("view_source_mode", { mode: "edit" });
+  }, []);
+
+  const returnToView = useCallback(async () => {
+    if (!(await ensureSaved())) return;
+    setViewSourceMode(false);
+    if (testRef.current?.hook) void testMarker("view_source_mode", { mode: "view" });
+  }, [ensureSaved]);
 
   const currentBlock = useCallback(async () => {
     const path = (docSession.ref.current?.path ?? null);
@@ -721,6 +806,8 @@ export default function App() {
         docSession.ref.current?.coordinator?.dispose();
         docSession.clear();
         setVault(info);
+        setViewPaths(new Set());
+        void refreshViewsRef.current();
         setOpenTabs([]);
         openTabsRef.current = [];
         setFileEntries([]);
@@ -814,6 +901,7 @@ export default function App() {
         void testMarker("tab_opened", { path: relPath });
       }
       setSelected(relPath);
+      setViewSourceMode(false);
       setEditorText(text);
       setEditorFocus(focus);
       setDocStatus(coordinator.getStatus());
@@ -1383,6 +1471,39 @@ export default function App() {
       testStartedRef.current = true;
       testRef.current = cfg;
       await testMarker("app_started", cfg);
+      await testMarker("appearance_loaded", appearanceRef.current);
+      await testMarker("appearance_effective", {
+        ...appearanceRef.current,
+        theme_attr: document.documentElement.dataset.theme,
+        fs_prose: document.documentElement.style.getPropertyValue("--fs-prose"),
+        content_width:
+          document.documentElement.style.getPropertyValue("--content-width"),
+      });
+      // M2 S1 无窗口降级 E1：走同一 updateAppearance（写 prefs + 即时生效），
+      // 不模拟 DOM 点击；键鼠/截图仍由窗口级脚本在真实桌面执行。
+      const drive = cfg.settings_drive?.split(":");
+      if (drive && drive.length === 3) {
+        const theme = drive[0] === "light" || drive[0] === "dark" ? drive[0] : null;
+        const fontSize = Number(drive[1]);
+        const contentWidth = Number(drive[2]);
+        if (
+          theme &&
+          Number.isFinite(fontSize) &&
+          Number.isFinite(contentWidth)
+        ) {
+          const target = withAppearancePatch(DEFAULT_APPEARANCE, {
+            theme,
+            fontSize,
+            contentWidth,
+          });
+          updateAppearance(target);
+          await testMarker("settings_driven", target);
+        } else {
+          await testMarker("settings_drive_invalid", {
+            raw: cfg.settings_drive,
+          });
+        }
+      }
       // 监听注册必须先完成，否则首轮 index.ready / 后续 doc.changed 会丢。
       await Promise.race([
         listenersReadyRef.current,
@@ -1805,8 +1926,48 @@ export default function App() {
     setPaletteOpen(true);
   }, []);
 
+  // app.openSettings 是宿主 UI 意图；设置面板由外壳渲染（无 vault 亦可开）。
+  const openSettings = useCallback(async () => {
+    try {
+      const context = buildCommandContext(
+        selected,
+        docSession.ref.current?.coordinator?.isDirty() ?? false,
+      );
+      const value = await executeCommand("app.openSettings", null, context);
+      if (
+        value &&
+        typeof value === "object" &&
+        (value as { action?: string }).action === "openSettings"
+      ) {
+        setSettingsOpen(true);
+        if (testRef.current?.hook) void testMarker("settings_opened", {});
+      }
+    } catch (e: unknown) {
+      setToast(errorText(e));
+    }
+  }, [selected]);
+
+  // 改一项即写 prefs + 即时生效；写失败提示并回退默认（spec §3.5）。
+  const updateAppearance = useCallback((patch: Partial<Appearance>) => {
+    const next = withAppearancePatch(appearanceRef.current, patch);
+    const error = saveAppearance(next);
+    if (error) {
+      setAppearance({ ...DEFAULT_APPEARANCE });
+      setAppearanceError(error);
+      setToast(error);
+      if (testRef.current?.hook) {
+        void testMarker("settings_save_failed", { message: error });
+      }
+      return;
+    }
+    setAppearance(next);
+    setAppearanceError(null);
+    if (testRef.current?.hook) void testMarker("settings_changed", next);
+  }, []);
+
   const runCommand = async (id: string) => {
     setPaletteOpen(false);
+    if (id === "app.openSettings") return void openSettings();
     if (id === "app.openVault") return void openVault();
     if (id === "doc.openQuickly") {
       if (!vault) {
@@ -1886,7 +2047,8 @@ export default function App() {
     conflictPath !== null ||
     paletteOpen ||
     quickOpenOpen ||
-    searchOpen;
+    searchOpen ||
+    settingsOpen;
 
   useEffect(() => {
     if (shortcutsPaused) return;
@@ -2076,6 +2238,7 @@ export default function App() {
         tabButton: rect("[data-chrome-tab]"),
         newNote: rect("[data-chrome-new]"),
         panelButton: rect("[data-chrome-panel]"),
+        settings: rect("[data-chrome-settings]"),
         panel: rect("[data-right-panel]"),
       });
     };
@@ -2217,6 +2380,27 @@ export default function App() {
                     正在打开文件夹并建立索引…
                   </div>
                 )}
+                {selectedIsView && viewSourceMode && (
+                  <div className={styles.viewSourceBar} role="status">
+                    <span>正在编辑视图源码（frontmatter 与 iris 块）</span>
+                    <button type="button" onClick={() => void returnToView()}>
+                      返回表格
+                    </button>
+                  </div>
+                )}
+                {selectedIsView && !viewSourceMode ? (
+                  <ViewPane
+                    key={selected}
+                    docPath={selected}
+                    text={editorText}
+                    refreshKey={viewRefresh}
+                    onOpenDoc={(relPath) => void selectDoc(relPath, true)}
+                    onEditSource={editViewSource}
+                    onMarker={(step, data) => {
+                      if (testRef.current?.hook) void testMarker(step, data);
+                    }}
+                  />
+                ) : (
                 <DocEditor
                   key={selected}
                   text={editorText}
@@ -2262,6 +2446,7 @@ export default function App() {
                       : undefined
                   }
                 />
+                )}
               </div>
             )}
           </div>
@@ -2332,7 +2517,24 @@ export default function App() {
         parseErrors={parseErrors}
         saveState={saveStateText}
         commandCount={commands.length}
-        onOpenSettings={() => setToast("设置面板将在 M2 提供")}
+        onOpenSettings={() => void openSettings()}
+      />
+
+      <SettingsPanel
+        open={settingsOpen}
+        prefs={appearance}
+        version={version === "—" ? "" : version}
+        build={buildInfo.build}
+        platform={buildInfo.platform}
+        error={appearanceError}
+        onChange={updateAppearance}
+        onClose={() => {
+          setSettingsOpen(false);
+          if (testRef.current?.hook) void testMarker("settings_closed", {});
+        }}
+        onMarker={(step, data) => {
+          if (testRef.current?.hook) void testMarker(step, data);
+        }}
       />
 
       {paletteOpen && (

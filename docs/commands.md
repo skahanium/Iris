@@ -35,6 +35,7 @@
 | `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1b |
 | `view.create` | folder, name | 新建视图 | 公共 | M2 |
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 |
+| `view.state` | viewPath, columns?, sort?, clearSort? | 写视图本地状态（列宽/排序，落 `.iris/view_state.json`） | 内部 | M2 S3 |
 | `property.set` | doc, key, value, expectedHash | 写回属性 | 内部 | M1b |
 | `export.docx` | doc, dest | 导出 docx | 公共 | M3 |
 | `export.pdf` | doc, dest | 导出 PDF | 公共 | M3 |
@@ -67,6 +68,9 @@
 | `properties_get` | doc | 文档属性快照 `{doc,type,properties:[{key,type,value}],warnings}` | M1b S1 |
 | `types_get` | — | 类型注册表快照（`iris.yaml`）；malformed 返回 `INVALID_REGISTRY` | M1b S1 |
 | `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
+| `views_list` | — | `type: view` 笔记清单（path/name/layout） | M2 S2 |
+| `view_query` | viewPath | 单视图查询（行/列/结构化错误）；非视图 `NOT_FOUND` | M2 S2 |
+| `view_state_get` | — | 视图本地状态（`.iris/view_state.json`；坏文件回默认） | M2 S3 |
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
 
 ## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
@@ -153,17 +157,21 @@
 
 M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回值刷新；链接/文档集合变化沿用 `doc.changed` / `docs.changed` / `links.changed`。如需属性事件，先在 spec 说明再登记。
 
-## M2 S0 契约冻结（spec v0.26 · 未实现）
+## M2 S0 契约冻结（spec v0.28 · S1/S2/S3 已实现，S5 待实现）
 
-> 状态：参数、返回、错误码已冻结（S0 评审）；实现归 M2 S1–S5，不在本步写功能代码。
+> 状态：参数、返回、错误码已冻结（S0 评审）。`app.openSettings`（S1）、
+> `views_list` / `view_query`（S2）与 `view.state` / `view_state_get`（S3）
+> 已实现并与代码注册表对账；`view.create` / `view.addRow` 归 S5。
 > UI 调用只读 IPC，插件调用公共命令，二者共享同一实现，禁止两套语义。
 > 错误码以 `crates/iris-core/src/error.rs` 的 `code()` 为唯一来源；新增码随实现补入该枚举，不得在 IPC 层手写。
 
-### `app.openSettings`（内部 · M2 S1）
+### `app.openSettings`（内部 · M2 S1 · 已实现）
 
+- 状态：M2 S1 已登记进命令注册表（无 vault 亦可执行）；齿轮与命令面板共用。
 - 参数：无。`when`：无（应用级，无 vault 亦可开）。
 - 返回：`{action: "openSettings"}`（宿主意图；外壳渲染设置浮层，内部字段为四项：主题深浅/正文字号/正文栏宽/关于）。
 - 错误：无（除 `INTERNAL`）。偏好读写失败在设置面板内提示并回退默认，不作为命令失败。
+- 关于数据：面板复用 `app.about` 的 `{name, version, build, platform}`；`build` 为 `IRIS_BUILD_ID` 或 debug/release 标识（只读，不含机器信息）。
 
 ### `view.create`（公共 · M2 S5）
 
@@ -177,14 +185,16 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - 返回：`{rel_path: string, hash: string}`（按视图 `folder` 新建的行笔记；自动名 `未命名-YYYYMMDD-HHmmss`，创建后可走 `doc.rename` 改名）。
 - 错误：`NOT_FOUND`（视图不存在）、`INVALID_PARAMS`（视图未声明 `folder`，不允许新建行）、`INVALID_PATH`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。
 
-### `views_list`（只读 IPC · M2 S2）
+### `views_list`（只读 IPC · M2 S2 · 已实现）
 
+- 状态：M2 S2 已实现（`src-tauri` 命令 + `src/ipc/commands.ts` 封装 + TS 绑定）。
 - 参数：无。不依赖视图解析，只列 `type: view` 笔记。
 - 返回：`[{path: string, name: string, layout: "table"|"board"}]`；`name` 缺省回退文件名（去扩展名）。
 - 错误：`INDEX_UNAVAILABLE`。
 
-### `view_query`（只读 IPC · M2 S2）
+### `view_query`（只读 IPC · M2 S2 · 已实现）
 
+- 状态：M2 S2 已实现；非 `type: view` 笔记与不存在的路径返回 `NOT_FOUND`，空路径/非 `.md` 返回 `INVALID_PARAMS`。
 - 参数：`viewPath: string`。
 - 返回：`{name: string, layout: "table"|"board", group: string|null, columns: string[], rows: [{path: string, fields: Record<string, value>, error?: string}], errors: string[], truncated: boolean}`。
   - `fields` 值形态 = 属性值形态（`string|number|boolean|string[]|null`；`backlinks` 为 `string[]`、`backlinks_count` 为 number）；键集至少含 `columns` ∪ where/sort 涉及字段，缺失字段以 `null` 出现（列渲染可取值）。
@@ -194,6 +204,20 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
   - 无 `sort` 子句按 `path` 升序；字符串比较 UTF-8 字节序。
 - 错误：`NOT_FOUND`、`INDEX_UNAVAILABLE`、`INVALID_PARAMS`。
 - 查询语法错误**不是** IPC 失败：`errors` 非空 + 空行集返回。
+
+### `view.state`（内部 · M2 S3 · 已实现）
+
+- 参数：`viewPath: string`（vault 相对 `.md`）；`columns?: Record<string, number>`（列宽 px，60–800 钳制）；`sort?: {field: string, dir: "asc"|"desc"}`；`clearSort?: boolean`（清除本地排序，回到文件 `sort` 顺序）。
+- 语义：只写 `<vault>/.iris/view_state.json`；`columns` 按列合并；`sort` 设置本地排序；`clearSort` 清除；不写 vault 文档、不写视图笔记（ADR-0014）。
+- 返回：`{version: 1, views: {[viewPath]: {columns: Record<string, number>, sort: {field, dir} | null}}}`。
+- 错误：`INVALID_PARAMS`（参数类型/列名/宽度非法）、`INVALID_PATH`（非 `.md`/逃逸路径）、`VAULT_NOT_FOUND`、`PERMISSION_DENIED` / `IO`（`.iris` 不可写）。
+- 文件缺失/坏 JSON：读为默认空状态（可丢弃）；下一次写入重建为合法 JSON。
+
+### `view_state_get`（只读 IPC · M2 S3 · 已实现）
+
+- 参数：无。
+- 返回：同 `view.state` 的 store 形状；文件缺失/坏 JSON 回默认空状态，不报错。
+- 错误：`VAULT_NOT_FOUND`。
 
 ### `tag:` 文件树过滤（宿主能力 · M2 S4）
 
@@ -227,4 +251,4 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - v0.2.3 文件树工具条（排序/折叠展开/搜索/eye/关闭文件面板/定位）是宿主 UI，不新增插件命令；`folder.create` 是内部写入命令。
 - v0.2.5 未新增命令：`doc.save` / `doc.create` / `block.freeze` / `doc.reload` 统一文档路径闸门；`link.insert` 在目标 NFC 键歧义或不存在时返回悬空，不报假成功。插件 caller/capability 尚未实现，当前只有宿主调用；契约在 M1b 入口评审，插件运行时落地。
 
-- M2 命令（`app.openSettings`、`view.create`、`view.addRow`）与只读 IPC（`views_list`、`view_query`）已于 S0（spec v0.26）冻结参数/返回/错误码，见「M2 S0 契约冻结」节；**未实现**，实现归 S1–S5，完成后代码注册表与本文件对账。
+- M2 命令（`app.openSettings`、`view.create`、`view.addRow`）与只读 IPC（`views_list`、`view_query`）已于 S0（spec v0.26）冻结参数/返回/错误码，见「M2 S0 契约冻结」节；`app.openSettings`（S1）、只读 IPC（S2）与 `view.state`/`view_state_get`（S3）**已实现**，`view.create` / `view.addRow` 待 S5；完成后代码注册表与本文件对账。

@@ -42,6 +42,10 @@ const h = vi.hoisted(() => {
   const propertiesGet = vi.fn();
   const typesGet = vi.fn();
   const searchFullText = vi.fn();
+  const viewsList = vi.fn();
+  const viewQuery = vi.fn();
+  const viewStateGet = vi.fn();
+  const setViewState = vi.fn();
   const renameDoc = vi.fn();
   const moveDoc = vi.fn();
   const rewriteLinks = vi.fn();
@@ -209,6 +213,10 @@ const h = vi.hoisted(() => {
     propertiesGet,
     typesGet,
     searchFullText,
+    viewsList,
+    viewQuery,
+    viewStateGet,
+    setViewState,
     renameDoc,
     moveDoc,
     rewriteLinks,
@@ -267,6 +275,10 @@ vi.mock("../ipc/commands", () => ({
   propertiesGet: h.propertiesGet,
   typesGet: h.typesGet,
   searchFullText: h.searchFullText,
+  viewsList: h.viewsList,
+  viewQuery: h.viewQuery,
+  viewStateGet: h.viewStateGet,
+  setViewState: h.setViewState,
   renameDoc: h.renameDoc,
   moveDoc: h.moveDoc,
   rewriteLinks: h.rewriteLinks,
@@ -416,6 +428,13 @@ beforeEach(() => {
   h.docList.mockResolvedValue([]);
   h.searchFullText.mockReset();
   h.searchFullText.mockResolvedValue([]);
+  h.viewsList.mockReset();
+  h.viewsList.mockResolvedValue([]);
+  h.viewQuery.mockReset();
+  h.viewStateGet.mockReset();
+  h.viewStateGet.mockResolvedValue({ version: 1, views: {} });
+  h.setViewState.mockReset();
+  h.setViewState.mockResolvedValue({ version: 1, views: {} });
   h.renameDoc.mockReset();
   h.moveDoc.mockReset();
   h.rewriteLinks.mockReset();
@@ -472,13 +491,23 @@ beforeEach(() => {
   h.saveBeforeClose.mockClear();
   h.instances.length = 0;
   h.setCloseHandler(null);
+  localStorage.clear();
+  document.documentElement.removeAttribute("data-theme");
+  document.documentElement.removeAttribute("style");
 
   h.open.mockResolvedValue("/vault");
   h.confirm.mockResolvedValue(false);
   h.listCommands.mockResolvedValue(commands);
   h.readDoc.mockResolvedValue(docContent);
   h.executeCommand.mockImplementation(async (id: string) => {
-    if (id === "app.about") return { name: "Iris", version: "0.1.0" };
+    if (id === "app.about")
+      return {
+        name: "Iris",
+        version: "0.1.0",
+        build: "debug",
+        platform: "macos-aarch64",
+      };
+    if (id === "app.openSettings") return { action: "openSettings" };
     if (id === "app.openVault") return vaultInfo;
     if (id === "doc.reload") return docContent;
     if (id === "doc.create")
@@ -1332,10 +1361,167 @@ describe("App 导航守卫与关窗", () => {
     );
   });
 
-  it("底部设置齿轮触发 M2 占位提示", async () => {
+  it("底部设置齿轮打开设置面板，主题/字号/栏宽即时生效并持久化", async () => {
     await mountWithDoc();
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
-    expect(screen.getByText("设置面板将在 M2 提供")).toBeTruthy();
+    const dialog = await screen.findByTestId("settings-panel");
+    await waitFor(() =>
+      expect(h.executeCommand).toHaveBeenCalledWith(
+        "app.openSettings",
+        null,
+        expect.anything(),
+      ),
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "深色" }));
+    await waitFor(() =>
+      expect(document.documentElement.dataset.theme).toBe("dark"),
+    );
+    expect(
+      JSON.parse(localStorage.getItem("iris.appearance") ?? "{}"),
+    ).toMatchObject({ theme: "dark", fontSize: 17, contentWidth: 68 });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "增大正文字号" }),
+    );
+    await waitFor(() =>
+      expect(
+        document.documentElement.style.getPropertyValue("--fs-prose"),
+      ).toBe("18px"),
+    );
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "增大正文栏宽" }),
+    );
+    await waitFor(() =>
+      expect(
+        document.documentElement.style.getPropertyValue("--content-width"),
+      ).toBe("69ch"),
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByTestId("settings-panel")).toBeNull(),
+    );
+
+    // 设置只落应用偏好：不触发任何 vault 写入 IPC。
+    const commandIds = h.executeCommand.mock.calls.map(([id]) => id);
+    expect(commandIds).not.toContain("doc.save");
+    expect(commandIds).not.toContain("property.set");
+    expect(h.setPropertyAndSync).not.toHaveBeenCalled();
+  });
+
+  it("无 vault 也能打开设置面板（应用级命令）", async () => {
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    expect(await screen.findByTestId("settings-panel")).toBeTruthy();
+    expect(screen.queryByText("先打开一个文件夹")).toBeNull();
+  });
+
+  it("设置「关于」显示版本、构建与平台", async () => {
+    await mountWithDoc();
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "关于" }));
+    await waitFor(() =>
+      expect(within(dialog).getByTestId("about-version").textContent).toBe(
+        "0.1.0",
+      ),
+    );
+    expect(within(dialog).getByTestId("about-build").textContent).toContain(
+      "debug",
+    );
+    expect(within(dialog).getByTestId("about-build").textContent).toContain(
+      "macos-aarch64",
+    );
+  });
+
+  it("偏好写入失败时提示并回退默认", async () => {
+    await mountWithDoc();
+    const original = Storage.prototype.setItem;
+    const spy = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("quota");
+      });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "设置" }));
+      const dialog = await screen.findByTestId("settings-panel");
+      fireEvent.click(within(dialog).getByRole("button", { name: "深色" }));
+      await waitFor(() =>
+        expect(
+          within(dialog).getByRole("alert").textContent,
+        ).toContain("设置未能保存"),
+      );
+      expect(document.documentElement.dataset.theme).toBe("light");
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "浅色" })
+          .getAttribute("aria-pressed"),
+      ).toBe("true");
+    } finally {
+      spy.mockRestore();
+      expect(original).toBe(Storage.prototype.setItem);
+    }
+  });
+
+  it("打开 type:view 笔记渲染只读表格，行点击跳转笔记", async () => {
+    const viewText =
+      '---\ntype: view\nname: 文献库\nlayout: table\n---\n# 文献库\n\n```iris\nwhere: type = "source"\nsort: rating desc\ncolumns: [title, rating]\n```\n\n评分 ≥4 的文献。\n';
+    h.fileList.mockResolvedValue({
+      entries: [{ rel_path: "文献库.md", kind: "md", size: 10 }],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "文献库.md"
+        ? {
+            rel_path: "文献库.md",
+            text: viewText,
+            hash: "hv",
+            mtime_ms: 0,
+            original_line_ending: "lf",
+          }
+        : { ...docContent, rel_path: path },
+    );
+    h.viewsList.mockResolvedValue([
+      { path: "文献库.md", name: "文献库", layout: "table" },
+    ]);
+    h.viewQuery.mockResolvedValue({
+      name: "文献库",
+      layout: "table",
+      group: null,
+      columns: ["title", "rating"],
+      rows: [
+        {
+          path: "lit-000.md",
+          fields: { title: "注意力机制", rating: 5 },
+        },
+      ],
+      errors: [],
+      truncated: false,
+    });
+
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    fireEvent.click(await screen.findByTitle("文献库.md"));
+    await waitFor(() =>
+      expect(h.viewQuery).toHaveBeenCalledWith("文献库.md"),
+    );
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("注意力机制")).toBeTruthy();
+    expect(screen.getByText("评分 ≥4 的文献。")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑源码" }));
+    expect(screen.getByText(/正在编辑视图源码/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "返回表格" }));
+    const tableAgain = await screen.findByRole("table");
+
+    fireEvent.click(within(tableAgain).getByText("注意力机制"));
+    await waitFor(() =>
+      expect(h.readDoc).toHaveBeenCalledWith("lit-000.md"),
+    );
   });
 
   it("关闭脏标签在保存失败时阻止关闭", async () => {

@@ -1,0 +1,52 @@
+M2 S2 视图查询 E3（v0.4.0）
+date=2026-12-02T16:01:57Z
+   Compiling iris-core v0.4.0 (/Users/skahanium/Iris/crates/iris-core)
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+    Finished `release` profile [optimized] target(s) in 4.38s
+     Running tests/view_perf.rs (target/release/deps/view_perf-bd8dc5203f7cff32)
+
+running 1 test
+view_query_2k index=536.99975ms p50=5.974667ms p95=6.213916ms rows=200
+test view_query_2k_p50_p95 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.94s
+
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+    Finished `release` profile [optimized] target(s) in 0.08s
+     Running tests/view_perf.rs (target/release/deps/view_perf-bd8dc5203f7cff32)
+
+running 1 test
+view_query_20k index=5.566098916s p50=69.13375ms p95=70.525708ms rows=200
+test view_query_20k_p50_p95 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 9.14s
+
+ok=observed
