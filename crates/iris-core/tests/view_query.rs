@@ -44,13 +44,10 @@ fn write_view(root: &Path, name: &str, iris: &str) {
     fs::write(root.join(name), body).unwrap();
 }
 
-/// S2 最小集可执行的向量（不含 contains/in/starts_with/is_empty/is_not_empty）。
+/// S2 最小集可执行的向量：能被最小集解析器完整收下（含 `group`）。
+/// 不用子串启发式，避免字面量里的 `" in "` 等误判（spec v0.29 自检）。
 fn is_minimal(iris: &str) -> bool {
-    !iris.contains(" contains ")
-        && !iris.contains(" in ")
-        && !iris.contains(" starts_with ")
-        && !iris.contains(" is_empty")
-        && !iris.contains(" is_not_empty")
+    iris_core::view::parse_query(iris, 1).is_ok()
 }
 
 use std::path::Path;
@@ -98,6 +95,20 @@ fn minimal_query_golden_executes() {
                     Some("status"),
                     "{name}：group 应解析返回"
                 );
+            }
+        }
+        // 字段值对拍（spec v0.29 自检补缺：行序/行数/字段值）
+        if let Some(expect_fields) = case["expect_fields"].as_object() {
+            for (path, want) in expect_fields {
+                let row = result
+                    .rows
+                    .iter()
+                    .find(|r| r.path == *path)
+                    .unwrap_or_else(|| panic!("{name}：缺行 {path}"));
+                for (k, v) in want.as_object().unwrap() {
+                    let got = row.fields.get(k).unwrap_or(&serde_json::Value::Null);
+                    assert_eq!(got, v, "{name}：{path} 字段 {k} 值不符");
+                }
             }
         }
         ran += 1;
@@ -193,11 +204,11 @@ fn view_query_rejects_non_view_and_missing_paths() {
 }
 
 #[test]
-fn view_query_reports_multiple_iris_blocks_and_wrong_layout() {
+fn view_query_reports_multiple_iris_blocks_as_error() {
     let (root, session) = corpus_vault("multi");
     fs::write(
         root.join("多块.md"),
-        "---\ntype: view\nname: 多块\nlayout: diagram\n---\n```iris\nwhere: type = \"source\"\n```\n```iris\nwhere: type = \"note\"\n```\n",
+        "---\ntype: view\nname: 多块\n---\n```iris\nwhere: type = \"source\"\n```\n```iris\nwhere: type = \"note\"\n```\n",
     )
     .unwrap();
     session.rebuild_index().unwrap();
@@ -208,12 +219,34 @@ fn view_query_reports_multiple_iris_blocks_and_wrong_layout() {
         "{:?}",
         result.errors
     );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn view_query_unknown_layout_warns_but_keeps_rows() {
+    // 未知布局回退 table：进 warnings、不清行集（spec v0.29）。
+    let (root, session) = corpus_vault("bad-layout");
+    write_view(&root, "坏布局.md", "where: type = \"source\"\n");
+    // 直接写带未知 layout 的视图笔记
+    fs::write(
+        root.join("坏布局.md"),
+        "---\ntype: view\nname: 坏布局\nlayout: diagram\n---\n```iris\nwhere: type = \"source\"\n```\n",
+    )
+    .unwrap();
+    session.rebuild_index().unwrap();
+    let result = session.view_query("坏布局.md").unwrap();
     assert!(
-        result.errors.iter().any(|e| e.contains("未知布局")),
-        "{:?}",
+        result.errors.is_empty(),
+        "未知布局不应进 errors：{:?}",
         result.errors
     );
+    assert!(
+        result.warnings.iter().any(|w| w.contains("未知布局")),
+        "{:?}",
+        result.warnings
+    );
     assert_eq!(result.layout, iris_core::view::Layout::Table);
+    assert!(!result.rows.is_empty(), "警告不得清空行集");
     let _ = fs::remove_dir_all(&root);
 }
 

@@ -235,6 +235,7 @@ export async function setViewState(
     columns?: Record<string, number>;
     sort?: ViewSort | null;
     clearSort?: boolean;
+    collapse?: { query: boolean };
   },
 ): Promise<ViewStateStore> {
   return (await executeCommand("view.state", {
@@ -242,5 +243,6 @@ export async function setViewState(
     columns: patch.columns ?? null,
     sort: patch.sort ?? null,
     clearSort: patch.clearSort ?? false,
+    collapse: patch.collapse ?? null,
   })) as ViewStateStore;
 }

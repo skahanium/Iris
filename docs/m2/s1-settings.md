@@ -84,6 +84,12 @@
 
 - Rust：`app.openSettings` 注册/执行/无 vault 可用/`app.about` 字段；IPC `filter_available` 与命令分发。
 - 前端：`appearance.test.ts` 7 项（默认/钳制/坏数据/读失败/写失败/补丁/apply）；`SettingsPanel.test.tsx` 6 项（四项、补丁、边界禁用、关于、错误 alert、Esc）；`App.test.tsx` 3 项（齿轮打开+三项即时生效+持久化、关于、写失败回退默认）。
-- E1（无窗口降级，已通过）：`scripts/accept-m2-settings-headless.sh` 用真实应用进程 + 真实 WebView，走同一 `updateAppearance` 路径驱动 `dark/19/70`，验证 `settings_changed` → `settings_effective`、杀进程重启后 `appearance_loaded` 仍为 `dark/19/70`、vault md/`iris.yaml` sha256 前后一致。证据 `docs/m2/evidence/v0.4.0/m2-settings-headless-*`；键鼠点击/截图/窄屏布局仍属窗口级 E1，未冒充。
+- S（无窗口降级，**不计入 E1**；证据分级已自检修正）：`scripts/accept-m2-settings-headless.sh` 用真实应用进程 + 真实 WebView，走同一 `updateAppearance` 路径驱动 `dark/19/70`，验证 `settings_changed` → `settings_effective`、杀进程重启后 `appearance_loaded` 仍为 `dark/19/70`、vault md/`iris.yaml` sha256 前后一致。证据 `docs/m2/evidence/v0.4.0/m2-settings-headless-*`；plan §5 规定环境性 SKIP 记 S 且不得计入通过，窗口级 E1 以下一条为准。
 - E1（窗口级，已通过，2026-12-03）：`scripts/accept-m2-settings.sh` 在解锁的 Aqua 会话中执行。初始 `light/21/72` → 真实键鼠改为 `dark/19/74`；Esc 关闭；杀进程重启后 `appearance_loaded` 仍为 `dark/19/74`；800×560 窗口 `settings_geometry` 的 panel/8 个控件全部在视口内；vault `a.md`/`b.md`/`iris.yaml` sha256 前后一致；截图非纯色（320KB / 198KB）。证据：`docs/m2/evidence/v0.4.0/m2-settings-window.png`、`m2-settings-narrow.png`、`m2-settings-markers.jsonl`、`m2-settings-summary.txt`、`m2-settings-vault-{before,after}.sha256`。
 - E3（浏览器渲染，非 E1）：真实 Chrome 引擎 + 模拟 Tauri IPC，真实 DOM 点击四项；1200×784 面板 `820×560`，800×560 面板 `768×528` 且全部控件在视口内、无纵向滚动，Esc 关闭、刷新保持 `dark/19/70`。截图与说明见 `docs/m2/evidence/v0.4.0/browser-settings-1200x784.png`、`browser-settings-800x560.jpg`、`browser-render-notes.md`。该证据不替代窗口级 E1。
+
+## 8. 自检修复（2026-12-03 · spec v0.29）
+
+- **schema 写而必验**：`loadAppearance` 校验 `schema` 字段——未来版本回退默认并提示「偏好版本过新」，非法 schema 按损坏处理；缺省（旧数据）按已知字段归一化。
+- **语料共享**：`appearance.test.ts` 与 Rust `m2_corpus.rs` 共读 `tests/corpus/m2-settings.json`，断言字号/栏宽/主题/默认值与实现常量一致，消除边界漂移（补 s0 §3.4「Rust/TS 共享同一语料」缺口）。
+- **证据分级**：headless 摘要 `ok=E1-degraded` 改记 `ok=S`（plan §5：环境性 SKIP 不得计入通过）；窗口级 E1 不受影响。

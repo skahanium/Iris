@@ -151,6 +151,92 @@ fn view_expected_clauses_match_fixture_text() {
     }
 }
 
+/// 执行对拍：`parse_view_note` 的结构化输出必须与 `expected.json` 一致
+/// （补 v0.29 自检缺口——此前只做文本包含检查，契约未执行）。
+#[test]
+fn view_expected_parse_executes() {
+    let dir = fixtures_dir();
+    let expected = read_json(&dir.join("expected.json"));
+    for view in expected["views"].as_array().unwrap() {
+        let file = view["file"].as_str().unwrap();
+        let text = fs::read_to_string(dir.join(file))
+            .unwrap_or_else(|e| panic!("{file}：读不到视图笔记：{e}"));
+        let (spec, errors, _warnings) = iris_core::view::parse_view_note(&text);
+        if view["error"].as_bool().unwrap() {
+            assert!(!errors.is_empty(), "{file}：应有结构化错误");
+            let kind = view["error_kind"].as_str().unwrap();
+            match kind {
+                "query_syntax" => {
+                    assert!(
+                        errors
+                            .iter()
+                            .any(|e| e.contains("行") || e.contains("谓词")),
+                        "{file}：query_syntax 错误应带定位：{errors:?}"
+                    );
+                }
+                "missing_iris" => {
+                    assert!(
+                        errors.iter().any(|e| e.contains("缺少 iris")),
+                        "{file}：{errors:?}"
+                    );
+                }
+                other => panic!("{file}：未知 error_kind {other}"),
+            }
+            continue;
+        }
+        assert!(errors.is_empty(), "{file}：好语法不应报错：{errors:?}");
+        assert_eq!(spec.name.as_deref(), view["name"].as_str(), "{file}：name");
+        assert_eq!(
+            spec.layout,
+            if view["layout"] == "board" {
+                iris_core::view::Layout::Board
+            } else {
+                iris_core::view::Layout::Table
+            },
+            "{file}：layout"
+        );
+        assert_eq!(
+            spec.folder.as_deref(),
+            view["folder"].as_str(),
+            "{file}：folder"
+        );
+        assert_eq!(
+            spec.query.group.as_deref(),
+            view["group"].as_str(),
+            "{file}：group"
+        );
+        if let Some(cols) = view["columns"].as_array() {
+            let expect: Vec<String> = cols
+                .iter()
+                .map(|c| c.as_str().unwrap().to_string())
+                .collect();
+            assert_eq!(
+                spec.query.columns.as_deref(),
+                Some(expect.as_slice()),
+                "{file}：columns"
+            );
+        }
+        if let Some(sort_src) = view["sort"].as_str() {
+            let expect: Vec<(String, bool)> = sort_src
+                .split(',')
+                .map(|p| {
+                    let p = p.trim();
+                    if let Some(f) = p.strip_suffix(" desc") {
+                        (f.trim().to_string(), true)
+                    } else if let Some(f) = p.strip_suffix(" asc") {
+                        (f.trim().to_string(), false)
+                    } else {
+                        (p.to_string(), false)
+                    }
+                })
+                .collect();
+            assert_eq!(spec.query.sort, expect, "{file}：sort");
+        }
+        // where 必须能解析成谓词（结构化执行，非文本包含）
+        assert!(spec.query.pred.is_some(), "{file}：where 应解析为谓词");
+    }
+}
+
 #[test]
 fn query_golden_referential_integrity() {
     let dir = fixtures_dir();
@@ -178,7 +264,25 @@ fn query_golden_referential_integrity() {
         .unwrap_or_default();
 
     let cases = golden["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 10, "金样应含十个代表性查询");
+    // 十个代表性查询（DoD）必须在；允许附加补强向量（如 q11 CJK 字段）。
+    assert!(cases.len() >= 10, "金样应含至少十个代表性查询");
+    for dod in [
+        "q1-type-filter",
+        "q2-rating-filter",
+        "q3-status-filter",
+        "q4-multi-sort",
+        "q5-compound-filter",
+        "q6-status-board",
+        "q7-backlinks-contains",
+        "q8-tags-contains",
+        "q9-status-in",
+        "q10-backlinks-count-sort",
+    ] {
+        assert!(
+            cases.iter().any(|c| c["name"] == dod),
+            "金样缺 DoD 查询 {dod}"
+        );
+    }
 
     for case in cases {
         let name = case["name"].as_str().unwrap();

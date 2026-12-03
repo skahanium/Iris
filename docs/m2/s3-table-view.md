@@ -94,3 +94,12 @@
 - 前端：`viewNote.test.ts` 7 项、`ViewPane.test.tsx` 11 项、App 集成（打开视图→表格→编辑源码→返回→行跳转）。
 - E1：`scripts/accept-m2-table.sh` 在解锁 Aqua 中执行：初始 `rating desc` 文件排序 → 表头点击到本地 `rating asc → desc`；真实拖拽标题列宽 220→300；`.iris/view_state.json` 写入 `title:300` + `rating/desc`；重启后保持；800×560 横向滚动 `558/1014`；行点击打开 `lit-000.md`；vault sha256 不变。证据 `docs/m2/evidence/v0.4.0/m2-table-*`（含 `m2-table-view.png` 初始、`m2-table-sorted.png` 排序+列宽后、`m2-table-narrow.png` 窄屏）。
 - 门禁：fmt/clippy/test、typecheck/lint/test/build、check-version/boundaries、diff check 全过。
+
+## 8. 自检修复（2026-12-03 · spec v0.29）
+
+- **`collapse.query` 入 schema**：补 S0 三处承诺「折叠落 `.iris`」但格式漏字段的契约漏洞。`view.state`/`view_state_get` 增 `collapse`；ViewPane 查询摘要 `<details>` 折叠态持久化（默认折叠，屏 7 基线）。
+- **非法列名报错**：`update_store` 对非法列名返回 `INVALID_PARAMS`（不再静默过滤，对齐 commands 冻结）；读盘路径仍清理坏键/钳制宽度。字段名校验放宽为 Unicode（与 DSL 同宽）。
+- **警告展示**：ViewPane 渲染 `result.warnings`（状态提示），与 `errors`（alert）分离；未知布局等警告保留表格。
+- **`.iris` 整目录删除可重建**：补 `deleted_iris_dir_rebuilds_from_default` 单测（含 vault 文档零变化断言）。
+- **读盘清理测试**：`read_store_sanitizes_bad_keys_and_clamps_widths` 覆盖坏键丢弃/越界钳制/缺 collapse 回默认。
+- **flaky 修复**：`fuzzy.test.ts` 2k 评分改预热 + 5 次取最小值；`audit_records_write_actor_hash` 读审计前 `drop(guard)` 触发 non_blocking flush，消除竞态。

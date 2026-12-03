@@ -1,6 +1,6 @@
 # M2 S0 · 契约与设计
 
-> 所属：M2 · 依赖：M1b v0.3.1 · 规模：S（2–3 天） · 状态：**S0 交付完成，待评审确认**
+> 所属：M2 · 依赖：M1b v0.3.1 · 规模：S（2–3 天） · 状态：**完成（2026-12-02）**；S0–S3 自检后契约修订见 spec v0.29（字段名 Unicode / 警告分级 / `collapse.query` / 错误码入册）
 > 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) · 命令：[commands.md](../commands.md)
 > 设计依据：[设计屏 6](../design/mockups/6-settings.html)、[design README](../design/README.md)
 
@@ -27,7 +27,7 @@
 
 ### 3.1 spec
 
-- §2.6：标注 DSL 最小集（S2）与全量（S4）的交付分层；`group` 解析归属 S5；反链关联查询的字段/表达（按 3.3 裁决登记）。
+- §2.6：标注 DSL 最小集（S2）与全量（S4）的交付分层；`group` 解析归 S2（仅解析/返回，渲染归 S5）；反链关联查询的字段/表达（按 3.3 裁决登记）。
 - `tag:` 口径：与 `tags`（multi_select）字段的关系、是否匹配任意 multi_select 键、大小写/子串语义。
 - §3.5/偏好：设置四项的读写语义、prefs 失败回退默认、关于面板内容（版本/构建）。
 - 视图本地状态：列宽/排序/折叠落 `.iris`，删除可重建；不写 vault。

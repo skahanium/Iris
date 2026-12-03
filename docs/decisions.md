@@ -219,3 +219,4 @@
   - 负面：`.iris/` 多一个文件；多窗口同 vault 的状态写入需简单互斥/后写覆盖。
   - 可逆性：文件是纯 JSON 布局状态，随时可迁到 prefs；删除即默认。
 - 重估触发：出现跨 vault 共享视图状态的真实需求（迁 prefs）。
+- 补记（2026-12-03 · spec v0.29）：S0 时正文承诺「折叠」但冻结格式漏了字段，自检补齐。schema 为 `{version:1, views:{<viewPath>:{columns, sort, collapse:{query:boolean}}}}`；`collapse.query` 持久化查询摘要折叠态（默认折叠，屏 7 基线）。

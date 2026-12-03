@@ -95,6 +95,21 @@ export function loadAppearance(): LoadedAppearance {
       error: "偏好数据损坏，已恢复默认设置",
     };
   }
+  // schema 写而必验（spec v0.29 自检）：未来版本的偏好不猜测，回退默认。
+  const schema = parsed.schema;
+  if (typeof schema === "number" && Number.isFinite(schema)) {
+    if (schema > APPEARANCE_SCHEMA) {
+      return {
+        prefs: { ...DEFAULT_APPEARANCE },
+        error: "偏好版本过新，已恢复默认设置",
+      };
+    }
+  } else if (schema !== undefined) {
+    return {
+      prefs: { ...DEFAULT_APPEARANCE },
+      error: "偏好数据损坏，已恢复默认设置",
+    };
+  }
   return { prefs: normalizeAppearance(parsed), error: null };
 }
 

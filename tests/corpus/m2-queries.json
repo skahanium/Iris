@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "comment": "M2 十个代表性查询金样（S4 全量执行对拍；S2 复现最小集）。vault = crates/iris-core/tests/fixtures/views。默认排序 path 升序；字符串比较 UTF-8 字节序。reserved_fields = spec §2.5 核心保留键 + 查询虚字段（backlinks/backlinks_count 见 ADR-0012）。",
+  "comment": "M2 十个代表性查询金样（S4 全量执行对拍；S2 复现最小集）+ q11 CJK 字段补强。vault = crates/iris-core/tests/fixtures/views。默认排序 path 升序；字符串比较 UTF-8 字节序。reserved_fields = spec §2.5 核心保留键 + 查询虚字段（backlinks/backlinks_count 见 ADR-0012）。expect_fields 按路径抽样断言字段值（S2/S4 对拍字段值，补 v0.29 自检缺口）。",
   "vault": "crates/iris-core/tests/fixtures/views",
   "default_sort": "path asc",
   "string_order": "utf8-bytes",
@@ -28,7 +28,14 @@
         "lit-003.md",
         "lit-004.md",
         "lit-005.md"
-      ]
+      ],
+      "expect_fields": {
+        "lit-000.md": {
+          "type": "source",
+          "title": "注意力机制",
+          "作者": "张三"
+        }
+      }
     },
     {
       "name": "q2-rating-filter",
@@ -39,7 +46,13 @@
         "lit-005.md",
         "lit-003.md",
         "lit-001.md"
-      ]
+      ],
+      "expect_fields": {
+        "lit-000.md": {
+          "rating": 5,
+          "title": "注意力机制"
+        }
+      }
     },
     {
       "name": "q3-status-filter",
@@ -48,7 +61,13 @@
       "expect_rows": [
         "lit-001.md",
         "lit-003.md"
-      ]
+      ],
+      "expect_fields": {
+        "lit-001.md": {
+          "status": "在读",
+          "rating": 4
+        }
+      }
     },
     {
       "name": "q4-multi-sort",
@@ -61,7 +80,13 @@
         "lit-000.md",
         "lit-004.md",
         "lit-003.md"
-      ]
+      ],
+      "expect_fields": {
+        "lit-002.md": {
+          "year": 2020,
+          "rating": 3
+        }
+      }
     },
     {
       "name": "q5-compound-filter",
@@ -71,7 +96,14 @@
         "lit-001.md",
         "lit-002.md",
         "lit-005.md"
-      ]
+      ],
+      "expect_fields": {
+        "lit-005.md": {
+          "year": 2019,
+          "status": "待读",
+          "rating": 4.5
+        }
+      }
     },
     {
       "name": "q6-status-board",
@@ -91,6 +123,12 @@
           "lit-000.md",
           "lit-004.md"
         ]
+      },
+      "expect_fields": {
+        "lit-000.md": {
+          "status": "已读",
+          "type": "source"
+        }
       }
     },
     {
@@ -101,7 +139,12 @@
         "lit-000.md",
         "lit-001.md",
         "lit-003.md"
-      ]
+      ],
+      "expect_fields": {
+        "lit-000.md": {
+          "backlinks_count": 2
+        }
+      }
     },
     {
       "name": "q8-tags-contains",
@@ -110,7 +153,15 @@
       "expect_rows": [
         "lit-000.md",
         "lit-001.md"
-      ]
+      ],
+      "expect_fields": {
+        "lit-001.md": {
+          "tags": [
+            "综述",
+            "注意力"
+          ]
+        }
+      }
     },
     {
       "name": "q9-status-in",
@@ -121,7 +172,12 @@
         "lit-002.md",
         "lit-003.md",
         "lit-005.md"
-      ]
+      ],
+      "expect_fields": {
+        "lit-002.md": {
+          "status": "待读"
+        }
+      }
     },
     {
       "name": "q10-backlinks-count-sort",
@@ -135,7 +191,26 @@
         "lit-002.md",
         "lit-004.md"
       ],
-      "backlinks_note": "lit-000 被综述/读书笔记引用（2）；lit-001/003 被综述引用（1）；lit-005 被读书笔记引用（1）；lit-002/004 无（0）。并列按标题 UTF-8 字节序：强化学习基础 < 深度学习综述 < 知识图谱；图神经网络 < 生成对抗网络。"
+      "backlinks_note": "lit-000 被综述/读书笔记引用（2）；lit-001/003 被综述引用（1）；lit-005 被读书笔记引用（1）；lit-002/004 无（0）。并列按标题 UTF-8 字节序：强化学习基础 < 深度学习综述 < 知识图谱；图神经网络 < 生成对抗网络。",
+      "expect_fields": {
+        "lit-000.md": {
+          "backlinks_count": 2
+        }
+      }
+    },
+    {
+      "name": "q11-cjk-field",
+      "desc": "CJK 字段名：作者 = \"张三\"（spec v0.29 字段名语法）",
+      "iris": "where: 作者 = \"张三\"\n",
+      "expect_rows": [
+        "lit-000.md"
+      ],
+      "expect_fields": {
+        "lit-000.md": {
+          "作者": "张三",
+          "title": "注意力机制"
+        }
+      }
     }
   ],
   "row_set": "带 frontmatter 的非 view 笔记（spec §2.6；纯正文笔记不入行集）"

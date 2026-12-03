@@ -71,6 +71,7 @@ function result(overrides: Partial<ViewQueryResult> = {}): ViewQueryResult {
       },
     ],
     errors: [],
+    warnings: [],
     truncated: false,
     ...overrides,
   };
@@ -212,6 +213,7 @@ describe("ViewPane", () => {
         columns: { title: 228 },
         sort: null,
         clearSort: false,
+        collapse: null,
       }),
     );
   });
@@ -281,6 +283,43 @@ describe("ViewPane", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("第 1 行 where");
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("警告不清行集：显示提示并保留表格", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({ warnings: ["未知布局 `diagram`，按 table 处理"] }),
+    );
+    renderPane();
+    await screen.findByRole("table");
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("未知布局");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("查询摘要折叠态读写 .iris（默认折叠，展开后持久化）", async () => {
+    h.viewStateGet.mockResolvedValue({
+      version: 1,
+      views: {
+        "文献库.md": {
+          columns: {},
+          sort: null,
+          collapse: { query: false },
+        },
+      },
+    });
+    renderPane();
+    await screen.findByRole("table");
+    const details = screen.getByTestId("view-query-details");
+    expect(details.hasAttribute("open")).toBe(true);
+    // 收起 → 写 collapse.query=true
+    const summary = details.querySelector("summary");
+    expect(summary).toBeTruthy();
+    fireEvent.click(summary!);
+    await waitFor(() =>
+      expect(h.setViewState).toHaveBeenCalledWith("文献库.md", {
+        collapse: { query: true },
+      }),
+    );
   });
 
   it("IPC 失败显示错误与重试", async () => {

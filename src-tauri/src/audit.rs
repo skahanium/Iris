@@ -122,13 +122,16 @@ mod tests {
     #[test]
     fn audit_records_write_actor_hash_and_keeps_vault_clean() {
         let log_dir = temp_log_dir();
-        let _guard = init_tracing(&log_dir).expect("测试进程不应已有全局 tracing 订阅");
+        let guard = init_tracing(&log_dir).expect("测试进程不应已有全局 tracing 订阅");
 
         // 一次真实保存
         let vault = temp_log_dir();
         let root = vault.to_string_lossy().to_string();
         let result =
             iris_core::write::write_doc(&root, "笔记.md", "内容", None, &Actor::Editor).unwrap();
+
+        // non_blocking writer：drop guard 触发 flush，再读审计文件（消除竞态 flaky）。
+        drop(guard);
 
         // 审计文件中能查到 actor / hash / path / op
         let mut found = false;

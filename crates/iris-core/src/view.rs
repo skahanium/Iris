@@ -98,6 +98,8 @@ pub struct ViewQueryResult {
     pub columns: Vec<String>,
     pub rows: Vec<RowOut>,
     pub errors: Vec<String>,
+    /// 可降级说明（如未知 layout 回退 table）；非空**不**清行集（spec v0.29）。
+    pub warnings: Vec<String>,
     pub truncated: bool,
 }
 
@@ -106,7 +108,8 @@ pub struct ViewQueryResult {
 // ---------------------------------------------------------------------------
 
 /// 解析 `iris` 查询块源码（最小集；未知子句/算子报错）。
-pub fn parse_query(iris: &str) -> Result<Query, String> {
+/// `line_base` 为块内首行的全文 1-based 行号（块内相对传 1），报错行号 = `line_base + 行序`。
+pub fn parse_query(iris: &str, line_base: usize) -> Result<Query, String> {
     let mut pred = None;
     let mut sort: Option<Vec<(String, bool)>> = None;
     let mut columns: Option<Vec<String>> = None;
@@ -114,56 +117,57 @@ pub fn parse_query(iris: &str) -> Result<Query, String> {
     let mut group: Option<String> = None;
 
     for (i, raw) in iris.lines().enumerate() {
+        let line_no = line_base + i;
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let Some(colon) = line.find(':') else {
-            return Err(format!("第 {} 行不是 `子句: 值` 形态", i + 1));
+            return Err(format!("第 {line_no} 行不是 `子句: 值` 形态"));
         };
         let clause = line[..colon].trim();
         let value = line[colon + 1..].trim();
         match clause {
             "where" => {
                 if pred.is_some() {
-                    return Err(format!("第 {} 行：重复的 where 子句", i + 1));
+                    return Err(format!("第 {line_no} 行：重复的 where 子句"));
                 }
-                pred = Some(parse_pred(value).map_err(|e| format!("第 {} 行 where：{e}", i + 1))?);
+                pred = Some(parse_pred(value).map_err(|e| format!("第 {line_no} 行 where：{e}"))?);
             }
             "sort" => {
                 if sort.is_some() {
-                    return Err(format!("第 {} 行：重复的 sort 子句", i + 1));
+                    return Err(format!("第 {line_no} 行：重复的 sort 子句"));
                 }
-                sort = Some(parse_sort(value).map_err(|e| format!("第 {} 行 sort：{e}", i + 1))?);
+                sort = Some(parse_sort(value).map_err(|e| format!("第 {line_no} 行 sort：{e}"))?);
             }
             "columns" => {
                 if columns.is_some() {
-                    return Err(format!("第 {} 行：重复的 columns 子句", i + 1));
+                    return Err(format!("第 {line_no} 行：重复的 columns 子句"));
                 }
                 columns = Some(
-                    parse_columns(value).map_err(|e| format!("第 {} 行 columns：{e}", i + 1))?,
+                    parse_columns(value).map_err(|e| format!("第 {line_no} 行 columns：{e}"))?,
                 );
             }
             "limit" => {
                 if limit.is_some() {
-                    return Err(format!("第 {} 行：重复的 limit 子句", i + 1));
+                    return Err(format!("第 {line_no} 行：重复的 limit 子句"));
                 }
                 let n: usize = value
                     .parse()
-                    .map_err(|_| format!("第 {} 行 limit：须为正整数", i + 1))?;
+                    .map_err(|_| format!("第 {line_no} 行 limit：须为正整数"))?;
                 if n == 0 {
-                    return Err(format!("第 {} 行 limit：须为正整数", i + 1));
+                    return Err(format!("第 {line_no} 行 limit：须为正整数"));
                 }
                 limit = Some(n);
             }
             "group" => {
                 if group.is_some() {
-                    return Err(format!("第 {} 行：重复的 group 子句", i + 1));
+                    return Err(format!("第 {line_no} 行：重复的 group 子句"));
                 }
-                let f = parse_field(value).map_err(|e| format!("第 {} 行 group：{e}", i + 1))?;
+                let f = parse_field(value).map_err(|e| format!("第 {line_no} 行 group：{e}"))?;
                 group = Some(f);
             }
-            other => return Err(format!("第 {} 行：未支持的子句 `{other}`", i + 1)),
+            other => return Err(format!("第 {line_no} 行：未支持的子句 `{other}`")),
         }
     }
     Ok(Query {
@@ -177,8 +181,8 @@ pub fn parse_query(iris: &str) -> Result<Query, String> {
 
 /// where 谓词：`term (and term)*`（S2 最小集）。
 fn parse_pred(src: &str) -> Result<Pred, String> {
-    for (needle, name) in [(" or ", "or"), (" not ", "not")] {
-        if find_outside_quotes(src, needle).is_some() {
+    for name in ["or", "not"] {
+        if find_keyword_outside_quotes(src, name).is_some() {
             return Err(format!("逻辑算子 `{name}` 归 M2 S4，S2 最小集仅支持 `and`"));
         }
     }
@@ -197,6 +201,45 @@ fn parse_pred(src: &str) -> Result<Pred, String> {
     } else {
         Ok(Pred::And(terms))
     }
+}
+
+/// 是否标识符字符（Unicode 字母/数字/`_`/`.`，与 `parse_field` 同宽）。
+fn is_ident_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '.'
+}
+
+/// 在引号外按**词边界**查找 ASCII 关键字（`or`/`not`/`and` 等）。
+/// 词边界 = 字符串首尾，或两侧均非标识符字符——句首 `not x = 1` 也能命中。
+fn find_keyword_outside_quotes(hay: &str, kw: &str) -> Option<usize> {
+    let mut in_quote = false;
+    let mut escaped = false;
+    let bytes = hay.as_bytes();
+    for (i, c) in hay.char_indices() {
+        if in_quote && escaped {
+            escaped = false;
+            continue;
+        }
+        if in_quote && c == '\\' {
+            escaped = true;
+            continue;
+        }
+        if c == '"' {
+            in_quote = !in_quote;
+            continue;
+        }
+        if in_quote || !hay[i..].starts_with(kw) {
+            continue;
+        }
+        let before_ok = i == 0 || !hay[..i].chars().next_back().is_some_and(is_ident_char);
+        let after = i + kw.len();
+        let after_ok =
+            after >= hay.len() || !hay[after..].chars().next().is_some_and(is_ident_char);
+        let _ = bytes;
+        if before_ok && after_ok {
+            return Some(i);
+        }
+    }
+    None
 }
 
 /// 按 ` and ` 切分（S2 无括号/`or`，引号内不切）。
@@ -261,37 +304,27 @@ fn split_and(src: &str) -> Result<Vec<String>, String> {
 
 fn parse_term(src: &str) -> Result<Pred, String> {
     let s = src.trim();
-    for op in [">=", "<=", "!=", "=", ">", "<"] {
-        // `field op literal`：算子前后为空白；算子后允许行尾（报缺右操作数）
-        if let Some(pos) = find_op_outside_quotes(s, op) {
-            let field = parse_field(s[..pos].trim())?;
-            let lit_raw = s[pos + op.len()..].trim();
-            if lit_raw.is_empty() {
-                return Err(format!("`{field}` 比较缺少右操作数"));
-            }
-            let lit = parse_lit(lit_raw)?;
-            let op = match op {
-                "=" => CmpOp::Eq,
-                "!=" => CmpOp::Ne,
-                ">" => CmpOp::Gt,
-                "<" => CmpOp::Lt,
-                ">=" => CmpOp::Ge,
-                _ => CmpOp::Le,
-            };
-            return Ok(Pred::Cmp { field, op, lit });
+    if let Some((pos, op)) = find_first_cmp_op(s) {
+        let field = parse_field(s[..pos].trim())?;
+        let lit_raw = s[pos + op.len()..].trim();
+        if lit_raw.is_empty() {
+            return Err(format!("`{field}` 比较缺少右操作数"));
         }
+        let lit = parse_lit(lit_raw)?;
+        let op = match op {
+            "=" => CmpOp::Eq,
+            "!=" => CmpOp::Ne,
+            ">" => CmpOp::Gt,
+            "<" => CmpOp::Lt,
+            ">=" => CmpOp::Ge,
+            _ => CmpOp::Le,
+        };
+        return Ok(Pred::Cmp { field, op, lit });
     }
-    for unsupported in [
-        " contains ",
-        " starts_with ",
-        " is_empty",
-        " is_not_empty",
-        " in ",
-    ] {
-        if find_outside_quotes(s, unsupported).is_some() {
+    for unsupported in ["contains", "starts_with", "is_empty", "is_not_empty", "in"] {
+        if find_keyword_outside_quotes(s, unsupported).is_some() {
             return Err(format!(
-                "算子 `{}` 归 M2 S4，S2 最小集仅支持 = != > < >= <= 与 and",
-                unsupported.trim()
+                "算子 `{unsupported}` 归 M2 S4，S2 最小集仅支持 = != > < >= <= 与 and"
             ));
         }
     }
@@ -321,9 +354,9 @@ fn find_outside_quotes(hay: &str, needle: &str) -> Option<usize> {
     None
 }
 
-/// 找比较算子位置：算子前为空白或行首，算子后为空白或行尾。
-fn find_op_outside_quotes(s: &str, op: &str) -> Option<usize> {
-    let bytes = s.as_bytes();
+/// 找比较算子位置：引号外**最左最长**命中（`>=` 优先于 `>`），允许与字段/字面量紧邻。
+/// 返回 `(字节位置, 算子)`；`a = 1>=2` 取第一个 `=`（右值非法另行报错），`评分>=4` 取 `>=`。
+fn find_first_cmp_op(s: &str) -> Option<(usize, &'static str)> {
     let mut in_quote = false;
     let mut escaped = false;
     for (i, c) in s.char_indices() {
@@ -339,19 +372,21 @@ fn find_op_outside_quotes(s: &str, op: &str) -> Option<usize> {
             in_quote = !in_quote;
             continue;
         }
-        if in_quote || !s[i..].starts_with(op) {
+        if in_quote {
             continue;
         }
-        let before_ok = i == 0 || bytes[i - 1] == b' ' || bytes[i - 1] == b'\t';
-        let after = i + op.len();
-        let after_ok = after >= s.len() || bytes[after] == b' ' || bytes[after] == b'\t';
-        if before_ok && after_ok {
-            return Some(i);
+        let rest = &s[i..];
+        for op in [">=", "<=", "!=", "=", ">", "<"] {
+            if rest.starts_with(op) {
+                return Some((i, op));
+            }
         }
     }
     None
 }
 
+/// 字段名：首字符为 Unicode 字母或 `_`，其余为 Unicode 字母/数字/`_`/`.`。
+/// 允许 CJK 等非 ASCII 键（spec v0.29，与属性键同宽）。
 fn parse_field(src: &str) -> Result<String, String> {
     let s = src.trim();
     if s.is_empty() {
@@ -359,10 +394,10 @@ fn parse_field(src: &str) -> Result<String, String> {
     }
     let mut chars = s.chars();
     let first = chars.next().unwrap();
-    if !(first.is_ascii_alphabetic() || first == '_') {
+    if !(first.is_alphabetic() || first == '_') {
         return Err(format!("非法字段名 `{s}`"));
     }
-    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') {
+    if !chars.all(is_ident_char) {
         return Err(format!("非法字段名 `{s}`"));
     }
     Ok(s.to_string())
@@ -458,36 +493,40 @@ fn parse_columns(src: &str) -> Result<Vec<String>, String> {
 }
 
 /// 从视图笔记全文抽取 `iris` 查询块（恰好一个）。
-/// 返回 (块源码, 结构化错误列表)；errors 非空时块源码为空串。
-pub fn extract_iris_block(text: &str) -> (String, Vec<String>) {
-    let mut blocks: Vec<String> = Vec::new();
-    let mut cur: Option<Vec<&str>> = None;
-    for line in text.lines() {
+/// 返回 (块源码, 结构化错误列表, 块内容起始的 1-based 全文行号)；errors 非空时块源码为空串。
+pub fn extract_iris_block(text: &str) -> (String, Vec<String>, usize) {
+    let mut blocks: Vec<(String, usize)> = Vec::new();
+    let mut cur: Option<(Vec<&str>, usize)> = None;
+    for (idx, line) in text.lines().enumerate() {
+        let line_no = idx + 1;
         let t = line.trim();
         if t == "```iris" {
             if cur.is_some() {
-                return (String::new(), vec!["存在多个 iris 查询块".into()]);
+                return (String::new(), vec!["存在多个 iris 查询块".into()], 0);
             }
-            cur = Some(Vec::new());
+            cur = Some((Vec::new(), line_no + 1));
             continue;
         }
         if t == "```" {
-            if let Some(lines) = cur.take() {
-                blocks.push(lines.join("\n"));
+            if let Some((lines, start)) = cur.take() {
+                blocks.push((lines.join("\n"), start));
             }
             continue;
         }
-        if let Some(lines) = cur.as_mut() {
+        if let Some((lines, _)) = cur.as_mut() {
             lines.push(line);
         }
     }
     if cur.is_some() {
-        return (String::new(), vec!["iris 查询块未闭合".into()]);
+        return (String::new(), vec!["iris 查询块未闭合".into()], 0);
     }
     match blocks.len() {
-        0 => (String::new(), vec!["缺少 iris 查询块".into()]),
-        1 => (blocks.pop().unwrap(), Vec::new()),
-        _ => (String::new(), vec!["存在多个 iris 查询块".into()]),
+        0 => (String::new(), vec!["缺少 iris 查询块".into()], 0),
+        1 => {
+            let (src, start) = blocks.pop().unwrap();
+            (src, Vec::new(), start)
+        }
+        _ => (String::new(), vec!["存在多个 iris 查询块".into()], 0),
     }
 }
 
@@ -500,10 +539,12 @@ pub fn is_view_note(text: &str) -> bool {
     })
 }
 
-/// 解析视图笔记全文（frontmatter + iris 块）。errors 为结构化查询错误。
-pub fn parse_view_note(text: &str) -> (ViewSpec, Vec<String>) {
+/// 解析视图笔记全文（frontmatter + iris 块）。
+/// `errors` 为结构化查询错误（非空时行集应清空）；`warnings` 为可降级说明（不清行集）。
+pub fn parse_view_note(text: &str) -> (ViewSpec, Vec<String>, Vec<String>) {
     let fm = crate::properties::parse_doc_frontmatter(text);
     let mut errors = Vec::new();
+    let mut warnings = Vec::new();
     if fm.error.is_some() {
         errors.push("frontmatter 无法解析".to_string());
     }
@@ -522,12 +563,13 @@ pub fn parse_view_note(text: &str) -> (ViewSpec, Vec<String>) {
         Some("board") => Layout::Board,
         Some("table") | None => Layout::Table,
         Some(other) => {
-            errors.push(format!("未知布局 `{other}`，按 table 处理"));
+            // 未知布局可降级为 table：警告，不清行集（spec v0.29）。
+            warnings.push(format!("未知布局 `{other}`，按 table 处理"));
             Layout::Table
         }
     };
 
-    let (iris, mut block_errors) = extract_iris_block(text);
+    let (iris, mut block_errors, line_base) = extract_iris_block(text);
     errors.append(&mut block_errors);
     let query = if iris.is_empty() {
         Query {
@@ -538,7 +580,7 @@ pub fn parse_view_note(text: &str) -> (ViewSpec, Vec<String>) {
             group: None,
         }
     } else {
-        match parse_query(&iris) {
+        match parse_query(&iris, line_base) {
             Ok(q) => q,
             Err(e) => {
                 errors.push(e);
@@ -563,6 +605,7 @@ pub fn parse_view_note(text: &str) -> (ViewSpec, Vec<String>) {
             query,
         },
         errors,
+        warnings,
     )
 }
 
@@ -952,6 +995,7 @@ mod tests {
     fn parse_query_minimal_set() {
         let q = parse_query(
             "where: type = \"source\" and rating >= 4\nsort: rating desc, title asc\ncolumns: [title, year]\nlimit: 50\ngroup: status\n",
+        1,
         )
         .unwrap();
         assert!(matches!(q.pred, Some(Pred::And(_))));
@@ -966,7 +1010,7 @@ mod tests {
 
     #[test]
     fn parse_query_handles_escaped_quotes_inside_literals() {
-        let q = parse_query("where: title = \"a\\\" and b\" and rating = 3\n").unwrap();
+        let q = parse_query("where: title = \"a\\\" and b\" and rating = 3\n", 1).unwrap();
         let Some(Pred::And(terms)) = q.pred else {
             panic!("应是 and 链：{q:?}");
         };
@@ -984,25 +1028,109 @@ mod tests {
     #[test]
     fn parse_query_rejects_s4_operators_and_bad_syntax() {
         assert!(
-            parse_query("where: tags contains \"x\"")
+            parse_query("where: tags contains \"x\"", 1)
                 .unwrap_err()
                 .contains("S4")
         );
         assert!(
-            parse_query("where: rating >=")
+            parse_query("where: rating >=", 1)
                 .unwrap_err()
                 .contains("右操作数")
         );
         assert!(
-            parse_query("where: a = 1 and")
+            parse_query("where: a = 1 and", 1)
                 .unwrap_err()
                 .contains("空谓词")
         );
         assert!(
-            parse_query("bogus: 1")
+            parse_query("bogus: 1", 1)
                 .unwrap_err()
                 .contains("未支持的子句")
         );
+    }
+
+    #[test]
+    fn parse_query_supports_cjk_fields_and_adjacent_ops() {
+        let q = parse_query("where: 评分>=4 and 作者=\"张三\"\nsort: 评分 desc\n", 1).unwrap();
+        let Some(Pred::And(terms)) = q.pred else {
+            panic!("应是 and 链：{q:?}");
+        };
+        assert_eq!(terms.len(), 2);
+        assert_eq!(
+            terms[0],
+            Pred::Cmp {
+                field: "评分".into(),
+                op: CmpOp::Ge,
+                lit: Lit::Num(4.0),
+            }
+        );
+        assert_eq!(
+            terms[1],
+            Pred::Cmp {
+                field: "作者".into(),
+                op: CmpOp::Eq,
+                lit: Lit::Str("张三".into()),
+            }
+        );
+        assert_eq!(q.sort, vec![("评分".into(), true)]);
+    }
+
+    #[test]
+    fn parse_query_rejects_leading_not_with_s4_message() {
+        // 句首 `not` 也必须命中 S4 守卫，不能退化成「非法字段名」（spec v0.29）。
+        let err = parse_query("where: not type = \"a\"", 1).unwrap_err();
+        assert!(err.contains("not") && err.contains("S4"), "{err}");
+        let err = parse_query("where: not x = 1 and y = 2", 1).unwrap_err();
+        assert!(err.contains("S4"), "{err}");
+    }
+
+    #[test]
+    fn parse_query_line_numbers_use_line_base() {
+        // line_base = 块首行全文行号；报错行号 = line_base + 行序（0-based）。
+        let err = parse_query("where: a = 1\nbogus: 2\n", 10).unwrap_err();
+        assert!(err.contains("第 11 行"), "{err}");
+        let err = parse_query("bogus: 2\n", 1).unwrap_err();
+        assert!(err.contains("第 1 行"), "{err}");
+    }
+
+    #[test]
+    fn missing_field_is_not_empty_string() {
+        // 缺失字段为 null，`=` 空串为假；`!=` 空串为真（spec v0.29）。
+        let q = Query {
+            pred: Some(Pred::Cmp {
+                field: "title".into(),
+                op: CmpOp::Eq,
+                lit: Lit::Str(String::new()),
+            }),
+            sort: Vec::new(),
+            columns: None,
+            limit: None,
+            group: None,
+        };
+        let rows = vec![RowIn {
+            path: "a.md".into(),
+            fields: BTreeMap::new(),
+        }];
+        let (out, _) = eval_query(&q, rows);
+        assert!(out.is_empty(), "缺失字段不应等于空串：{out:?}");
+
+        let q = Query {
+            pred: Some(Pred::Cmp {
+                field: "title".into(),
+                op: CmpOp::Ne,
+                lit: Lit::Str(String::new()),
+            }),
+            sort: Vec::new(),
+            columns: None,
+            limit: None,
+            group: None,
+        };
+        let rows = vec![RowIn {
+            path: "a.md".into(),
+            fields: BTreeMap::new(),
+        }];
+        let (out, _) = eval_query(&q, rows);
+        assert_eq!(out.len(), 1);
     }
 
     #[test]
@@ -1089,23 +1217,45 @@ mod tests {
 
     #[test]
     fn extract_iris_block_count_rules() {
-        let (iris, errs) = extract_iris_block("正文\n\n```iris\nwhere: a = 1\n```\n");
+        let (iris, errs, _start) = extract_iris_block("正文\n\n```iris\nwhere: a = 1\n```\n");
         assert!(errs.is_empty());
         assert_eq!(iris, "where: a = 1");
-        let (_, errs) = extract_iris_block("没有块");
+        let (_, errs, _start) = extract_iris_block("没有块");
         assert_eq!(errs.len(), 1);
-        let (_, errs) = extract_iris_block("```iris\na = 1\n```\n```iris\nb = 2\n```");
+        let (_, errs, _start) = extract_iris_block("```iris\na = 1\n```\n```iris\nb = 2\n```");
         assert_eq!(errs[0], "存在多个 iris 查询块");
     }
 
     #[test]
     fn parse_view_note_reads_frontmatter_and_board_needs_group() {
         let text = "---\ntype: view\nname: 文献库\nlayout: board\nfolder: library/\n---\n```iris\nwhere: a = 1\n```\n";
-        let (spec, errors) = parse_view_note(text);
+        let (spec, errors, warnings) = parse_view_note(text);
         assert!(errors.iter().any(|e| e.contains("group")), "{errors:?}");
+        assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(spec.name.as_deref(), Some("文献库"));
         assert_eq!(spec.layout, Layout::Board);
         assert_eq!(spec.folder.as_deref(), Some("library/"));
+    }
+
+    #[test]
+    fn parse_view_note_unknown_layout_is_warning_not_error() {
+        // 未知布局回退 table：警告不清行集（spec v0.29）。
+        let text = "---\ntype: view\nname: x\nlayout: diagram\n---\n```iris\nwhere: a = 1\n```\n";
+        let (spec, errors, warnings) = parse_view_note(text);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(
+            warnings.iter().any(|w| w.contains("未知布局")),
+            "{warnings:?}"
+        );
+        assert_eq!(spec.layout, Layout::Table);
+    }
+
+    #[test]
+    fn parse_view_note_error_lines_are_document_absolute() {
+        // 全文第 5 行进 iris 块，第 6 行坏语法 → 报「第 6 行」（非块内第 1 行）。
+        let text = "---\ntype: view\nname: x\nlayout: table\n---\n```iris\nbogus: 1\n```\n";
+        let (_spec, errors, _warnings) = parse_view_note(text);
+        assert!(errors.iter().any(|e| e.contains("第 7 行")), "{errors:?}");
     }
 
     #[test]

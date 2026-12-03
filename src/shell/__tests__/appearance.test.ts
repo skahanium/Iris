@@ -1,13 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import corpusRaw from "../../../tests/corpus/m2-settings.json?raw";
 import {
   APPEARANCE_KEY,
+  APPEARANCE_SCHEMA,
   applyAppearance,
+  CONTENT_WIDTH_MAX,
+  CONTENT_WIDTH_MIN,
   DEFAULT_APPEARANCE,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
   loadAppearance,
   normalizeAppearance,
   saveAppearance,
   withAppearancePatch,
 } from "../appearance";
+
+/** M2 设置语料（Rust `m2_corpus.rs` 与本文件共读，防止边界漂移）。 */
+const corpus = JSON.parse(corpusRaw) as {
+  version: number;
+  theme: { values: string[]; default: string };
+  fontSize: { min: number; max: number; default: number };
+  contentWidth: { min: number; max: number; default: number };
+  about: { readonly: boolean; fields: string[] };
+};
 
 beforeEach(() => {
   localStorage.clear();
@@ -88,5 +103,61 @@ describe("appearance prefs", () => {
     expect(
       document.documentElement.style.getPropertyValue("--content-width"),
     ).toBe("80ch");
+  });
+});
+
+describe("m2-settings.json 语料共享（Rust/TS 同源）", () => {
+  it("实现边界与金样一致，防止漂移", () => {
+    expect(corpus.version).toBe(1);
+    expect(FONT_SIZE_MIN).toBe(corpus.fontSize.min);
+    expect(FONT_SIZE_MAX).toBe(corpus.fontSize.max);
+    expect(CONTENT_WIDTH_MIN).toBe(corpus.contentWidth.min);
+    expect(CONTENT_WIDTH_MAX).toBe(corpus.contentWidth.max);
+    expect(DEFAULT_APPEARANCE.theme).toBe(
+      corpus.theme.default as typeof DEFAULT_APPEARANCE.theme,
+    );
+    expect(DEFAULT_APPEARANCE.fontSize).toBe(corpus.fontSize.default);
+    expect(DEFAULT_APPEARANCE.contentWidth).toBe(corpus.contentWidth.default);
+    expect(corpus.theme.values).toEqual(["light", "dark"]);
+  });
+
+  it("schema 写而必验：未来版本回退默认并提示", () => {
+    localStorage.setItem(
+      APPEARANCE_KEY,
+      JSON.stringify({
+        schema: APPEARANCE_SCHEMA + 1,
+        theme: "dark",
+        fontSize: 19,
+        contentWidth: 70,
+      }),
+    );
+    expect(loadAppearance()).toEqual({
+      prefs: DEFAULT_APPEARANCE,
+      error: expect.stringContaining("版本过新"),
+    });
+
+    localStorage.setItem(
+      APPEARANCE_KEY,
+      JSON.stringify({ schema: "bad", theme: "dark", fontSize: 19 }),
+    );
+    expect(loadAppearance()).toEqual({
+      prefs: DEFAULT_APPEARANCE,
+      error: expect.stringContaining("损坏"),
+    });
+
+    // 当前 schema 正常读取
+    localStorage.setItem(
+      APPEARANCE_KEY,
+      JSON.stringify({
+        schema: APPEARANCE_SCHEMA,
+        theme: "dark",
+        fontSize: 19,
+        contentWidth: 70,
+      }),
+    );
+    expect(loadAppearance()).toEqual({
+      prefs: { theme: "dark", fontSize: 19, contentWidth: 70 },
+      error: null,
+    });
   });
 });

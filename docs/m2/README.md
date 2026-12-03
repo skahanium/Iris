@@ -1,8 +1,8 @@
 # M2 入口：视图与设置（v0.4.0）
 
-> 状态：**S0 交付完成；S1 设置薄壳、S2 视图内核与 S3 只读薄表格完成（2026-12-03）**。S1 窗口级 E1 通过；S2 E2 全绿、E3 已记录；S3 真实键鼠 E1 通过（排序/列宽 `.iris` 持久化、重启保持、窄屏横向滚动、vault 零写入）。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
+> 状态：**S0 交付完成；S1 设置薄壳、S2 视图内核与 S3 只读薄表格完成（2026-12-03）**。S1 窗口级 E1 通过；S2 E2 全绿、E3 已记录；S3 真实键鼠 E1 通过（排序/列宽 `.iris` 持久化、重启保持、窄屏横向滚动、vault 零写入）。**S0–S3 自检修复已入册（spec v0.29）**：字段名 Unicode、警告/错误分级、`collapse.query`、金样字段值对拍、证据分级修正。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
 > 前置：M1b v0.3.1 收口（[M1b acceptance](../m1b/acceptance.md)）；分支已从 `main` 新建 `v0.4.0`，版本 0.4.0。
-> 契约：[spec.md](../spec.md)（v0.28）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M2](../roadmap.md)
+> 契约：[spec.md](../spec.md)（v0.29）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M2](../roadmap.md)
 
 ## 1. 范围
 

@@ -355,7 +355,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "view.state".into(),
             title: "写入视图本地状态".into(),
-            description: "列宽/排序落 .iris/view_state.json（不写 vault）".into(),
+            description: "列宽/排序/折叠落 .iris/view_state.json（不写 vault）".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M2 S3".into(),
             shortcut: None,
@@ -365,6 +365,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
                 param("columns", "object", false),
                 param("sort", "object", false),
                 param("clearSort", "boolean", false),
+                param("collapse", "object", false),
             ],
             cancelable: false,
         },
@@ -644,12 +645,20 @@ pub fn execute(
                 None | Some(Value::Null) => false,
                 Some(value) => value.as_bool().ok_or(CoreError::InvalidParams)?,
             };
+            let collapse = match params.get("collapse") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(
+                    serde_json::from_value::<crate::view_state::ViewCollapse>(value.clone())
+                        .map_err(|_| CoreError::InvalidParams)?,
+                ),
+            };
             let store = session.view_state_update(
                 view_path,
                 crate::view_state::ViewStatePatch {
                     columns,
                     sort,
                     clear_sort,
+                    collapse,
                 },
             )?;
             serde_json::to_value(store).map_err(|e| CoreError::Internal(e.to_string()))

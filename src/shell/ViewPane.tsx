@@ -123,6 +123,8 @@ export function ViewPane({
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [localSort, setLocalSort] = useState<ViewSort | null>(null);
+  /** 查询摘要折叠态（`.iris` 本地状态，spec v0.29）；默认折叠。 */
+  const [queryCollapsed, setQueryCollapsed] = useState(true);
   const [resizing, setResizing] = useState<{
     field: string;
     startX: number;
@@ -201,11 +203,13 @@ export function ViewPane({
         setWidths(saved);
         widthsRef.current = saved;
         setLocalSort(entry?.sort ?? null);
+        setQueryCollapsed(entry?.collapse?.query ?? true);
         setStateReady(true);
         markerRef.current?.("view_state_loaded", {
           path: docPath,
           columns: saved,
           sort: entry?.sort ?? null,
+          collapse: entry?.collapse ?? null,
         });
       })
       .catch(() => {
@@ -213,6 +217,7 @@ export function ViewPane({
         setWidths({});
         widthsRef.current = {};
         setLocalSort(null);
+        setQueryCollapsed(true);
         setStateReady(true);
         markerRef.current?.("view_state_load_failed", { path: docPath });
       });
@@ -285,6 +290,7 @@ export function ViewPane({
       columns?: Record<string, number>;
       sort?: ViewSort | null;
       clearSort?: boolean;
+      collapse?: { query: boolean };
     }) => {
       try {
         await setViewState(docPath, patch);
@@ -293,6 +299,7 @@ export function ViewPane({
           columns: patch.columns ?? null,
           sort: patch.sort ?? null,
           clearSort: patch.clearSort ?? false,
+          collapse: patch.collapse ?? null,
         });
       } catch (error: unknown) {
         markerRef.current?.("view_state_save_error", {
@@ -498,6 +505,7 @@ export function ViewPane({
     docPath.split("/").pop()?.replace(/\.md$/, "") ??
     docPath;
   const queryErrors = result?.errors ?? [];
+  const queryWarnings = result?.warnings ?? [];
   const totalWidth = columns.reduce((sum, field) => sum + widthOf(field), 0);
 
   return (
@@ -513,7 +521,17 @@ export function ViewPane({
           {result?.truncated ? "（已截断）" : ""}
         </span>
         {parsed.summary ? (
-          <details className={styles.query}>
+          <details
+            className={styles.query}
+            open={!queryCollapsed}
+            onToggle={(event) => {
+              const open = (event.target as HTMLDetailsElement).open;
+              if (open === !queryCollapsed) return;
+              setQueryCollapsed(!open);
+              void saveState({ collapse: { query: !open } });
+            }}
+            data-testid="view-query-details"
+          >
             <summary className={styles.querySummary} title={parsed.summary}>
               {parsed.summary}
             </summary>
@@ -561,6 +579,13 @@ export function ViewPane({
           <div className={styles.errorTitle}>查询错误</div>
           {queryErrors.map((error) => (
             <div key={error}>{error}</div>
+          ))}
+        </div>
+      )}
+      {!loadError && queryErrors.length === 0 && queryWarnings.length > 0 && (
+        <div className={styles.notice} role="status">
+          {queryWarnings.map((warning) => (
+            <div key={warning}>{warning}</div>
           ))}
         </div>
       )}

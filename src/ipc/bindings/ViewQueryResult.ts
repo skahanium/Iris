@@ -5,4 +5,8 @@ import type { RowOut } from "./RowOut";
 /**
  * `view_query` 返回（commands 冻结形状）。
  */
-export type ViewQueryResult = { name: string, layout: Layout, group: string | null, columns: Array<string>, rows: Array<RowOut>, errors: Array<string>, truncated: boolean, };
+export type ViewQueryResult = { name: string, layout: Layout, group: string | null, columns: Array<string>, rows: Array<RowOut>, errors: Array<string>, 
+/**
+ * 可降级说明（如未知 layout 回退 table）；非空**不**清行集（spec v0.29）。
+ */
+warnings: Array<string>, truncated: boolean, };

@@ -906,6 +906,7 @@ impl Session {
 
     /// 只读：视图查询（M2 S2，commands 冻结）。
     /// 查询语法错误**不是** IPC 失败：`errors` 非空 + 空行集返回。
+    /// 未知 layout 等可降级情形进 `warnings`，不清行集（spec v0.29）。
     /// 非 `type: view` 笔记视同视图不存在（`NOT_FOUND`）。
     pub fn view_query(&self, view_path: &str) -> Result<crate::view::ViewQueryResult, CoreError> {
         if view_path.trim().is_empty() || !view_path.ends_with(".md") {
@@ -916,7 +917,7 @@ impl Session {
             CoreError::InvalidPath => CoreError::InvalidParams,
             other => other,
         })?;
-        let (spec, mut errors) = crate::view::parse_view_note(&doc.text);
+        let (spec, mut errors, mut warnings) = crate::view::parse_view_note(&doc.text);
         if !crate::view::is_view_note(&doc.text) {
             return Err(CoreError::NotFound);
         }
@@ -928,6 +929,7 @@ impl Session {
         drop(idx);
         let (mut out_rows, mut truncated) = crate::view::eval_query(&spec.query, rows);
         if !errors.is_empty() {
+            // 仅结构化查询错误清行集；warnings 不清（未知 layout 回退 table 等）。
             out_rows.clear();
             truncated = false;
         }
@@ -940,6 +942,7 @@ impl Session {
         });
         let mut seen = std::collections::HashSet::new();
         errors.retain(|e| seen.insert(e.clone()));
+        warnings.retain(|w| seen.insert(w.clone()));
         Ok(crate::view::ViewQueryResult {
             name,
             layout: spec.layout,
@@ -947,6 +950,7 @@ impl Session {
             columns,
             rows: out_rows,
             errors,
+            warnings,
             truncated,
         })
     }

@@ -35,7 +35,7 @@
 | `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1b |
 | `view.create` | folder, name | 新建视图 | 公共 | M2 |
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 |
-| `view.state` | viewPath, columns?, sort?, clearSort? | 写视图本地状态（列宽/排序，落 `.iris/view_state.json`） | 内部 | M2 S3 |
+| `view.state` | viewPath, columns?, sort?, clearSort?, collapse? | 写视图本地状态（列宽/排序/折叠，落 `.iris/view_state.json`） | 内部 | M2 S3 |
 | `property.set` | doc, key, value, expectedHash | 写回属性 | 内部 | M1b |
 | `export.docx` | doc, dest | 导出 docx | 公共 | M3 |
 | `export.pdf` | doc, dest | 导出 PDF | 公共 | M3 |
@@ -69,7 +69,7 @@
 | `types_get` | — | 类型注册表快照（`iris.yaml`）；malformed 返回 `INVALID_REGISTRY` | M1b S1 |
 | `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
 | `views_list` | — | `type: view` 笔记清单（path/name/layout） | M2 S2 |
-| `view_query` | viewPath | 单视图查询（行/列/结构化错误）；非视图 `NOT_FOUND` | M2 S2 |
+| `view_query` | viewPath | 单视图查询（行/列/结构化错误与警告）；非视图 `NOT_FOUND` | M2 S2 |
 | `view_state_get` | — | 视图本地状态（`.iris/view_state.json`；坏文件回默认） | M2 S3 |
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
 
@@ -157,7 +157,7 @@
 
 M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回值刷新；链接/文档集合变化沿用 `doc.changed` / `docs.changed` / `links.changed`。如需属性事件，先在 spec 说明再登记。
 
-## M2 S0 契约冻结（spec v0.28 · S1/S2/S3 已实现，S5 待实现）
+## M2 S0 契约冻结（spec v0.29 · S1/S2/S3 已实现，S5 待实现）
 
 > 状态：参数、返回、错误码已冻结（S0 评审）。`app.openSettings`（S1）、
 > `views_list` / `view_query`（S2）与 `view.state` / `view_state_get`（S3）
@@ -190,28 +190,30 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - 状态：M2 S2 已实现（`src-tauri` 命令 + `src/ipc/commands.ts` 封装 + TS 绑定）。
 - 参数：无。不依赖视图解析，只列 `type: view` 笔记。
 - 返回：`[{path: string, name: string, layout: "table"|"board"}]`；`name` 缺省回退文件名（去扩展名）。
-- 错误：`INDEX_UNAVAILABLE`。
+- 错误：`INDEX_UNAVAILABLE`、`VAULT_NOT_FOUND`（无 vault）。
 
 ### `view_query`（只读 IPC · M2 S2 · 已实现）
 
 - 状态：M2 S2 已实现；非 `type: view` 笔记与不存在的路径返回 `NOT_FOUND`，空路径/非 `.md` 返回 `INVALID_PARAMS`。
 - 参数：`viewPath: string`。
-- 返回：`{name: string, layout: "table"|"board", group: string|null, columns: string[], rows: [{path: string, fields: Record<string, value>, error?: string}], errors: string[], truncated: boolean}`。
-  - `fields` 值形态 = 属性值形态（`string|number|boolean|string[]|null`；`backlinks` 为 `string[]`、`backlinks_count` 为 number）；键集至少含 `columns` ∪ where/sort 涉及字段，缺失字段以 `null` 出现（列渲染可取值）。
+- 返回：`{name: string, layout: "table"|"board", group: string|null, columns: string[], rows: [{path: string, fields: Record<string, value>, error?: string}], errors: string[], warnings: string[], truncated: boolean}`。
+  - `fields` 值形态 = 属性值形态（`string|number|boolean|string[]|null`；`backlinks` 为 `string[]`、`backlinks_count` 为 number）；键集至少含 `columns` ∪ where/sort 涉及字段，缺失字段以 `null` 出现（列渲染可取值）。字段名允许 Unicode（CJK 键合法）。
   - 看板（`layout: board`）行序 = 组内按同一排序规则（无 `sort` 时 `path` 升序）；组序 = `group` 字段 options 声明序，未分组值进尾部「未分组」列。
-  - `errors`：查询语法错误/缺查询块/多查询块等结构化说明（供视图顶部就地显示，不抛崩）；行级类型不符进 `rows[i].error`，行保留。
+  - `errors`：查询语法错误/缺查询块/多查询块/frontmatter 无法解析等结构化说明（供视图顶部就地显示，不抛崩）；**`errors` 非空时行集为 `[]`、`truncated` 为 false**。行级类型不符进 `rows[i].error`，行保留。
+  - `warnings`：可降级情形（如未知 `layout` 回退 `table`）；**`warnings` 非空不清行集**，行照常返回。
+  - 错误文案中的行号为视图笔记全文 1-based 绝对行号。
   - `truncated`：结果被 `limit` 截断时为 true。
-  - 无 `sort` 子句按 `path` 升序；字符串比较 UTF-8 字节序。
-- 错误：`NOT_FOUND`、`INDEX_UNAVAILABLE`、`INVALID_PARAMS`。
+  - 无 `sort` 子句按 `path` 升序；字符串比较 UTF-8 字节序；缺失字段为 `null`，与空字符串 `""` 不相等。
+- 错误：`NOT_FOUND`、`INDEX_UNAVAILABLE`、`INVALID_PARAMS`、`VAULT_NOT_FOUND`（无 vault）。
 - 查询语法错误**不是** IPC 失败：`errors` 非空 + 空行集返回。
 
 ### `view.state`（内部 · M2 S3 · 已实现）
 
-- 参数：`viewPath: string`（vault 相对 `.md`）；`columns?: Record<string, number>`（列宽 px，60–800 钳制）；`sort?: {field: string, dir: "asc"|"desc"}`；`clearSort?: boolean`（清除本地排序，回到文件 `sort` 顺序）。
-- 语义：只写 `<vault>/.iris/view_state.json`；`columns` 按列合并；`sort` 设置本地排序；`clearSort` 清除；不写 vault 文档、不写视图笔记（ADR-0014）。
-- 返回：`{version: 1, views: {[viewPath]: {columns: Record<string, number>, sort: {field, dir} | null}}}`。
-- 错误：`INVALID_PARAMS`（参数类型/列名/宽度非法）、`INVALID_PATH`（非 `.md`/逃逸路径）、`VAULT_NOT_FOUND`、`PERMISSION_DENIED` / `IO`（`.iris` 不可写）。
-- 文件缺失/坏 JSON：读为默认空状态（可丢弃）；下一次写入重建为合法 JSON。
+- 参数：`viewPath: string`（vault 相对 `.md`）；`columns?: Record<string, number>`（列宽 px，60–800 钳制）；`sort?: {field: string, dir: "asc"|"desc"}`；`clearSort?: boolean`（清除本地排序，回到文件 `sort` 顺序）；`collapse?: {query: boolean}`（查询摘要折叠态）。
+- 语义：只写 `<vault>/.iris/view_state.json`；`columns` 按列合并；`sort` 设置本地排序；`clearSort` 清除；`collapse` 整对象替换；不写 vault 文档、不写视图笔记（ADR-0014）。字段名语法同 DSL（Unicode 字母/数字/`_`/`.`）。
+- 返回：`{version: 1, views: {[viewPath]: {columns: Record<string, number>, sort: {field, dir} | null, collapse: {query: boolean}}}}`。
+- 错误：`INVALID_PARAMS`（参数类型/列名非法——列名非法**必须报错**，不静默丢弃；宽度越界则钳制 60–800，不报错）、`INVALID_PATH`（非 `.md`/逃逸路径）、`VAULT_NOT_FOUND`、`PERMISSION_DENIED` / `IO`（`.iris` 不可写）。
+- 文件缺失/坏 JSON：读为默认空状态（可丢弃）；下一次写入重建为合法 JSON。读盘时对坏键/越界宽度做清理（丢非法键、钳制宽度）不报错。
 
 ### `view_state_get`（只读 IPC · M2 S3 · 已实现）
 
@@ -252,3 +254,4 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - v0.2.5 未新增命令：`doc.save` / `doc.create` / `block.freeze` / `doc.reload` 统一文档路径闸门；`link.insert` 在目标 NFC 键歧义或不存在时返回悬空，不报假成功。插件 caller/capability 尚未实现，当前只有宿主调用；契约在 M1b 入口评审，插件运行时落地。
 
 - M2 命令（`app.openSettings`、`view.create`、`view.addRow`）与只读 IPC（`views_list`、`view_query`）已于 S0（spec v0.26）冻结参数/返回/错误码，见「M2 S0 契约冻结」节；`app.openSettings`（S1）、只读 IPC（S2）与 `view.state`/`view_state_get`（S3）**已实现**，`view.create` / `view.addRow` 待 S5；完成后代码注册表与本文件对账。
+- M2 S0–S3 自检（spec v0.29）：`view_query` 返回增补 `warnings`（未知 layout 等警告不清行集）；字段名放宽为 Unicode；`view.state` 增补 `collapse?` 且非法列名必须 `INVALID_PARAMS`；`views_list`/`view_query` 入册 `VAULT_NOT_FOUND`。

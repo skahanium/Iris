@@ -1,6 +1,6 @@
 # 设计规约：数据与交互契约
 
-> v0.24 · 2026-12-01 · 状态：冻结
+> v0.29 · 2026-12-03 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -166,6 +166,7 @@ columns: [title, authors, year, rating, status]
 - 布局：`table`、`board`。看板的分组字段写在 `iris` 块的 `group` 子句，不写在 frontmatter；示例：`layout: board` + `group: status`。
 - DSL v0.5：
   - 字段：任意 frontmatter 键 + `title / path / created / modified / backlinks / backlinks_count`。同名时 frontmatter 键优先（例如注册表声明的 `title` 属性就是行值）；`path / created / modified / backlinks / backlinks_count` 为保留虚字段，frontmatter 同名键不覆盖。
+    - 字段名语法：首字符为 Unicode 字母或 `_`，其余为 Unicode 字母/数字/`_`/`.`（允许 CJK 等非 ASCII 键，与属性键 `validate_property_key` 同宽；`.` 用于嵌套路径展示）；空名、含空白/引号/比较符/括号的键不是合法字段名。运算符 `= != > < >= <=` 可与字段/字面量紧邻（`评分>=4`、`title="x"` 合法）；`and or not` 为 ASCII 关键字，须以空白或子句边界分隔。
     - `backlinks`：引用本笔记的来源路径列表（vault 相对、NFC 键；数据源 = links 索引反链，去重）；`contains/in/is_empty` 适用。
     - `backlinks_count`：来源数量（number），可排序（「高被引」）。
   - 运算符：`= != > < >= <= contains starts_with is_empty is_not_empty in`。
@@ -178,11 +179,12 @@ columns: [title, authors, year, rating, status]
   - `note_ref` / `note_refs` 的值是 vault 相对路径，按字符串比较。
   - `title` = frontmatter `title`（若存在），否则文件名（不含扩展名）；`path` = vault 相对路径；`created / modified` = 文件系统时间，不读 frontmatter；view 的 `name` 是普通属性，与 `title` 无关。
   - 多字段排序：`sort: year desc, title asc`，按顺序比较。
-  - 语义：缺失字段取值为空；比较区分大小写（字符串按 UTF-8 字节序 = 码点序）；类型不符的条目在视图内标错而非丢弃。
+  - 语义：缺失字段取值为空（`null`，与空字符串 `""` 不相等；`is_empty` 对缺失与空串均为真）；比较区分大小写（字符串按 UTF-8 字节序 = 码点序）；类型不符的条目在视图内标错而非丢弃。
   - 默认排序：无 `sort` 子句时按 `path` 升序；看板组内按同一排序规则。
   - 查询块：正文恰好一个 `iris` 块；缺失或多个 → 结构化查询错误（视图顶部就地显示，不丢笔记）。
+  - 错误与警告分级：查询语法错误、缺查询块、多查询块、frontmatter 无法解析 → `errors`（返回空行集，`truncated` 清零）；未知 `layout` 回退 `table`、未知子句以外的可降级情形 → `warnings`（行集照常返回，不因警告清空）。行级类型不符进 `rows[i].error`，行保留。结构化错误文案中的行号为**视图笔记全文的 1-based 绝对行号**（非 `iris` 块内相对行号）。
 - 视图行 = 带 frontmatter 的非 `view` 笔记（字段缺失取空值），允许正文为空；无 frontmatter 的纯正文笔记不入行集。
-- 视图本地状态：列宽/排序/折叠为本地状态，落 `.iris/view_state.json`（可丢弃、删 `.iris/` 回默认），不写 vault、不写视图笔记（ADR-0014）。文件格式 `{version:1, views:{<viewPath>:{columns:{<field>:<px>}, sort:{field, dir:"asc"|"desc"}|null}}}`；列宽 60–800px 钳制，坏文件/缺失回默认。
+- 视图本地状态：列宽/排序/折叠为本地状态，落 `.iris/view_state.json`（可丢弃、删 `.iris/` 回默认），不写 vault、不写视图笔记（ADR-0014）。文件格式 `{version:1, views:{<viewPath>:{columns:{<field>:<px>}, sort:{field, dir:"asc"|"desc"}|null, collapse:{query:boolean}}}}`；`collapse.query` 为查询摘要折叠态（默认 `true` = 折叠为一行摘要，与屏 7 基线一致）；列宽 60–800px 钳制（越界钳制，不报错）；字段名非法在写入命令报 `INVALID_PARAMS`，读盘时对坏文件做清理（丢非法键、钳制宽度）或整文件回默认；坏文件/缺失/版本不符回默认。
 
 ### 2.7 扩展方言（dialect 1）
 
@@ -381,3 +383,4 @@ columns: [title, authors, year, rating, status]
 | 2026-12-01 | v0.26 | M2 S0 契约：DSL 保留字段增补 `backlinks`/`backlinks_count`（ADR-0012，反链关联查询）；无 `sort` 默认 `path` 升序、字符串按 UTF-8 字节序、查询块恰好一个；视图本地状态落 `.iris/view_state.json`（ADR-0014）；`tag:` 过滤口径（`tags` 成员精确匹配）；设置面板薄壳四项与 prefs 错误回退契约（ADR-0013：注册表编辑 UI 后移 M3） |
 | 2026-12-02 | v0.27 | M2 S2 实现口径：DSL 最小集/全量分层写入正文（S2 最小集遇未支持算子结构化报错）；`title` 取值明确为 frontmatter 优先、缺省回退文件名，`path/created/modified/backlinks/backlinks_count` 为不可覆盖的保留虚字段（与 10 查询金样一致） |
 | 2026-12-03 | v0.28 | M2 S3 实现口径：`.iris/view_state.json` schema（version 1 / columns / sort）、列宽 60–800 钳制、坏文件回默认；表格行高 32px、数值列右对齐、≤880px 横向滚动；`view.state`/`view_state_get` 冻结参数/返回/错误 |
+| 2026-12-03 | v0.29 | M2 S0–S3 自检修复：字段名语法放宽为 Unicode 字母/数字/`_`/`.`（CJK 键可用，运算符可紧邻）；缺失字段与空串语义冻结（`null` ≠ `""`）；查询错误/警告分级（未知 layout 等警告不清行集）+ 错误行号为全文绝对行号；`view_state.json` 增补 `collapse.query`（查询摘要折叠）；`view.state` 非法列名写入报 `INVALID_PARAMS`（宽度越界钳制不报错）、读盘清理坏键；`views_list`/`view_query` 无 vault 时 `VAULT_NOT_FOUND` 入册 |

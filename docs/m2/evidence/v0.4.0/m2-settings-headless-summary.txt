@@ -1,8 +1,9 @@
-M2 S1 无窗口降级 E1（v0.4.0）
+M2 S1 无窗口降级检查（v0.4.0）
 date=2026-12-02T16:09:34Z
 app=/Users/skahanium/Iris/target/debug/iris-app
 windowed_e1=SKIP（当前会话无 WindowServer 窗口；键鼠/截图需解锁桌面）
 settings_drive=dark/19/70
 restart_persisted=true
 vault_sha256_unchanged=true
-ok=E1-degraded
+ok=S
+note=环境性降级，按 plan §5 记 S、不得计入 E1 通过；窗口级 E1 后续以 m2-settings-summary.txt（ok=E1）为准。本文件仅证明无窗口路径的持久化/零写入自检。

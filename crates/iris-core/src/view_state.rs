@@ -32,12 +32,27 @@ pub struct ViewSort {
     pub dir: SortDir,
 }
 
+/// 折叠态（spec v0.29）：查询摘要折叠。`query: true` = 折叠（屏 7 默认）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ViewCollapse {
+    pub query: bool,
+}
+
+impl Default for ViewCollapse {
+    fn default() -> Self {
+        Self { query: true }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
 pub struct ViewLocalState {
     /// 列名 → 宽度（px）。
     pub columns: BTreeMap<String, u32>,
     /// 本地排序；`null` = 回到文件 `sort` 子句顺序。
     pub sort: Option<ViewSort>,
+    /// 查询摘要折叠态；缺省 = 默认（折叠）。
+    #[serde(default)]
+    pub collapse: ViewCollapse,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -62,6 +77,8 @@ pub struct ViewStatePatch {
     /// 清除本地排序（回到文件 sort）；与 `sort` 同时出现时 clear 优先，视为非法
     /// 由命令层拒绝。
     pub clear_sort: bool,
+    /// 查询摘要折叠态（整对象替换）。
+    pub collapse: Option<ViewCollapse>,
 }
 
 fn valid_field(field: &str) -> bool {
@@ -69,9 +86,10 @@ fn valid_field(field: &str) -> bool {
     let Some(first) = chars.next() else {
         return false;
     };
-    field.len() <= 128
-        && (first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+    // 与 DSL `parse_field` 同宽：Unicode 字母/`_` 开头，其余 Unicode 字母/数字/`_`/`.`（spec v0.29）
+    field.chars().count() <= 128
+        && (first.is_alphabetic() || first == '_')
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '.')
 }
 
 fn valid_view_path(path: &str) -> bool {
@@ -96,9 +114,11 @@ fn sanitize(mut store: ViewStateStore) -> ViewStateStore {
             state.sort = None;
         }
     }
-    store
-        .views
-        .retain(|_, state| !state.columns.is_empty() || state.sort.is_some());
+    store.views.retain(|_, state| {
+        !state.columns.is_empty()
+            || state.sort.is_some()
+            || state.collapse != ViewCollapse::default()
+    });
     store
 }
 
@@ -206,9 +226,11 @@ pub fn update_store(
     let entry = store.views.entry(view_path.to_string()).or_default();
     if let Some(columns) = patch.columns {
         for (field, width) in columns {
-            if valid_field(&field) {
-                entry.columns.insert(field, clamp_width(width));
+            // 列名非法必须报错，不静默丢弃（commands 冻结 / spec v0.29）。
+            if !valid_field(&field) {
+                return Err(CoreError::InvalidParams);
             }
+            entry.columns.insert(field, clamp_width(width));
         }
     }
     if patch.clear_sort {
@@ -219,7 +241,13 @@ pub fn update_store(
         }
         entry.sort = Some(sort);
     }
-    if entry.columns.is_empty() && entry.sort.is_none() {
+    if let Some(collapse) = patch.collapse {
+        entry.collapse = collapse;
+    }
+    let is_default = entry.columns.is_empty()
+        && entry.sort.is_none()
+        && entry.collapse == ViewCollapse::default();
+    if is_default {
         store.views.remove(view_path);
     }
     store.version = STATE_VERSION;
@@ -282,6 +310,7 @@ mod tests {
                 columns: Some(columns),
                 sort: Some(sort("rating", SortDir::Desc)),
                 clear_sort: false,
+                collapse: None,
             },
         )
         .unwrap();
@@ -300,6 +329,7 @@ mod tests {
                 columns: Some(columns),
                 sort: None,
                 clear_sort: false,
+                collapse: None,
             },
         )
         .unwrap();
@@ -317,6 +347,7 @@ mod tests {
                 columns: None,
                 sort: None,
                 clear_sort: true,
+                collapse: None,
             },
         )
         .unwrap();
@@ -348,9 +379,30 @@ mod tests {
             "INVALID_PATH"
         );
 
+        // 列名非法必须报错，不静默丢弃（spec v0.29 / commands 冻结）。
         let mut columns = BTreeMap::new();
         columns.insert("bad field".to_string(), 100);
         columns.insert("title".to_string(), 10);
+        assert_eq!(
+            update_store(
+                &root,
+                "a.md",
+                ViewStatePatch {
+                    columns: Some(columns),
+                    sort: None,
+                    clear_sort: false,
+                    collapse: None,
+                },
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_PARAMS"
+        );
+
+        // 合法列名 + 越界宽度：钳制到区间（读盘清理口径）。
+        let mut columns = BTreeMap::new();
+        columns.insert("title".to_string(), 10);
+        columns.insert("作者".to_string(), 2000);
         let store = update_store(
             &root,
             "a.md",
@@ -358,11 +410,12 @@ mod tests {
                 columns: Some(columns),
                 sort: None,
                 clear_sort: false,
+                collapse: None,
             },
         )
         .unwrap();
-        assert!(!store.views["a.md"].columns.contains_key("bad field"));
         assert_eq!(store.views["a.md"].columns["title"], COLUMN_MIN);
+        assert_eq!(store.views["a.md"].columns["作者"], COLUMN_MAX);
 
         assert_eq!(
             update_store(
@@ -372,6 +425,7 @@ mod tests {
                     columns: None,
                     sort: Some(sort("bad field", SortDir::Asc)),
                     clear_sort: false,
+                    collapse: None,
                 },
             )
             .unwrap_err()
@@ -386,6 +440,7 @@ mod tests {
                     columns: None,
                     sort: Some(sort("title", SortDir::Asc)),
                     clear_sort: true,
+                    collapse: None,
                 },
             )
             .unwrap_err()
@@ -405,6 +460,7 @@ mod tests {
                 columns: None,
                 sort: Some(sort("title", SortDir::Asc)),
                 clear_sort: false,
+                collapse: None,
             },
         )
         .unwrap();
@@ -416,6 +472,7 @@ mod tests {
                 columns: None,
                 sort: None,
                 clear_sort: true,
+                collapse: None,
             },
         )
         .unwrap();
@@ -437,6 +494,7 @@ mod tests {
                 columns: None,
                 sort: Some(sort("title", SortDir::Asc)),
                 clear_sort: false,
+                collapse: None,
             },
         )
         .unwrap_err();
@@ -457,6 +515,7 @@ mod tests {
                 columns: Some(columns),
                 sort: None,
                 clear_sort: false,
+                collapse: None,
             },
         )
         .unwrap();
@@ -471,11 +530,102 @@ mod tests {
                 columns: Some(columns),
                 sort: None,
                 clear_sort: false,
+                collapse: None,
             },
         )
         .unwrap();
         assert_eq!(read_store(&root), store);
         assert_eq!(store.views["a.md"].columns["title"], 260);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn deleted_iris_dir_rebuilds_from_default() {
+        // 铁律 1：删整个 `.iris/` 后本地状态可重建，vault 文档零变化。
+        let root = temp_root("iris-dir");
+        fs::write(root.join("a.md"), "---\ntype: note\n---\nhi\n").unwrap();
+        let before = fs::read(root.join("a.md")).unwrap();
+        let mut columns = BTreeMap::new();
+        columns.insert("作者".to_string(), 300);
+        update_store(
+            &root,
+            "a.md",
+            ViewStatePatch {
+                columns: Some(columns),
+                sort: None,
+                clear_sort: false,
+                collapse: Some(ViewCollapse { query: false }),
+            },
+        )
+        .unwrap();
+        assert!(root.join(".iris/view_state.json").exists());
+        fs::remove_dir_all(root.join(".iris")).unwrap();
+        assert_eq!(read_store(&root), ViewStateStore::default());
+        let store = update_store(
+            &root,
+            "a.md",
+            ViewStatePatch {
+                columns: Some(BTreeMap::from([("title".to_string(), 200)])),
+                sort: None,
+                clear_sort: false,
+                collapse: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(store.views["a.md"].columns["title"], 200);
+        assert_eq!(fs::read(root.join("a.md")).unwrap(), before);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn collapse_persists_and_reset_entry_removed() {
+        let root = temp_root("collapse");
+        // 展开查询摘要（query=false）应持久化为非默认状态。
+        let store = update_store(
+            &root,
+            "a.md",
+            ViewStatePatch {
+                columns: None,
+                sort: None,
+                clear_sort: false,
+                collapse: Some(ViewCollapse { query: false }),
+            },
+        )
+        .unwrap();
+        assert!(!store.views["a.md"].collapse.query);
+        assert!(!read_store(&root).views["a.md"].collapse.query);
+        // 改回默认折叠且无列宽/排序 → 条目移除。
+        let store = update_store(
+            &root,
+            "a.md",
+            ViewStatePatch {
+                columns: None,
+                sort: None,
+                clear_sort: false,
+                collapse: Some(ViewCollapse { query: true }),
+            },
+        )
+        .unwrap();
+        assert!(store.views.is_empty(), "{store:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_store_sanitizes_bad_keys_and_clamps_widths() {
+        // 读盘清理：坏键丢弃、越界钳制、缺 collapse 回默认（不报错）。
+        let root = temp_root("sanitize");
+        fs::create_dir_all(root.join(".iris")).unwrap();
+        fs::write(
+            root.join(".iris/view_state.json"),
+            r#"{"version":1,"views":{"a.md":{"columns":{"bad field":100,"title":10,"作者":9000},"sort":{"field":"title","dir":"asc"}}}}"#,
+        )
+        .unwrap();
+        let store = read_store(&root);
+        let st = &store.views["a.md"];
+        assert!(!st.columns.contains_key("bad field"));
+        assert_eq!(st.columns["title"], COLUMN_MIN);
+        assert_eq!(st.columns["作者"], COLUMN_MAX);
+        assert_eq!(st.collapse, ViewCollapse::default());
         let _ = fs::remove_dir_all(&root);
     }
 
