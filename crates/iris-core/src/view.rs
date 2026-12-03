@@ -1359,9 +1359,33 @@ fn cmp_sort(a: &serde_json::Value, b: &serde_json::Value) -> std::cmp::Ordering 
 
 /// 纪元毫秒 → `YYYY-MM-DD`（**UTC 日期**；与 date 属性同形态，可与 ISO
 /// 日期字面量比较。不引入时区库，跨时区边界可能与本地日差一天，M2 已知口径）。
-pub fn epoch_ms_to_date(ms: i64) -> String {
+/// epoch 毫秒 → **本地时区**的 `(年, 月, 日, 时, 分, 秒)`（spec v0.31）。
+///
+/// 此前按 UTC 折算：东八区用户在本地 00:00–08:00 保存的笔记，`modified` 会显示
+/// 前一天，`where: modified >= "今天"` 在当天早晨漏掉刚改的文件。
+/// Unix 用 `localtime_r`；失败或非 Unix 时回退 UTC。
+pub fn epoch_ms_to_local(ms: i64) -> (i64, u32, u32, u32, u32, u32) {
+    #[cfg(unix)]
+    {
+        let secs = ms.div_euclid(1000);
+        // SAFETY: localtime_r 只写我们提供的 tm，且 secs 是合法 time_t。
+        unsafe {
+            let t: libc::time_t = secs as libc::time_t;
+            let mut tm: libc::tm = std::mem::zeroed();
+            if !libc::localtime_r(&t, &mut tm).is_null() {
+                return (
+                    tm.tm_year as i64 + 1900,
+                    tm.tm_mon as u32 + 1,
+                    tm.tm_mday as u32,
+                    tm.tm_hour as u32,
+                    tm.tm_min as u32,
+                    tm.tm_sec as u32,
+                );
+            }
+        }
+    }
+    // 回退：UTC（Howard Hinnant civil_from_days）
     let days = ms.div_euclid(86_400_000);
-    // 民用日历算法（Howard Hinnant civil_from_days）
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -1372,6 +1396,20 @@ pub fn epoch_ms_to_date(ms: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
+    let rem = ms.rem_euclid(86_400_000) / 1000;
+    (
+        y,
+        m as u32,
+        d as u32,
+        (rem / 3600) as u32,
+        ((rem % 3600) / 60) as u32,
+        (rem % 60) as u32,
+    )
+}
+
+/// epoch 毫秒 → 本地时区的 `YYYY-MM-DD`（spec §2.6 `created` / `modified`）。
+pub fn epoch_ms_to_date(ms: i64) -> String {
+    let (y, m, d, _, _, _) = epoch_ms_to_local(ms);
     format!("{y:04}-{m:02}-{d:02}")
 }
 
@@ -1409,8 +1447,17 @@ pub fn eval_query(query: &Query, rows: &[RowIn]) -> (Vec<RowOut>, bool) {
                         .get(field)
                         .cloned()
                         .unwrap_or(serde_json::Value::Null);
-                let ord = cmp_sort(&va, &vb);
-                let ord = if *desc { ord.reverse() } else { ord };
+                let ord = match (va.is_null(), vb.is_null()) {
+                    (true, true) => std::cmp::Ordering::Equal,
+                    // 缺失值恒在尾部，不随 asc/desc 翻转（spec v0.31）：
+                    // `sort: rating asc` 不应把没有 rating 的笔记顶到表头。
+                    (true, false) => std::cmp::Ordering::Greater,
+                    (false, true) => std::cmp::Ordering::Less,
+                    (false, false) => {
+                        let o = cmp_sort(&va, &vb);
+                        if *desc { o.reverse() } else { o }
+                    }
+                };
                 if ord != std::cmp::Ordering::Equal {
                     return ord;
                 }
@@ -2468,6 +2515,68 @@ mod tests {
             started.elapsed()
         );
         assert!(matches!(q.pred.as_ref().unwrap(), Pred::Or(_)));
+    }
+
+    /// v0.4.1：排序缺失值恒在尾部，不随 asc/desc 翻转（spec v0.31）。
+    #[test]
+    fn missing_values_sort_last_in_both_directions() {
+        fn row(path: &str, rating: Option<f64>) -> RowIn {
+            let mut fields = BTreeMap::new();
+            if let Some(r) = rating {
+                fields.insert("rating".to_string(), serde_json::json!(r));
+            }
+            RowIn {
+                path: path.to_string(),
+                fields,
+            }
+        }
+        let rows = vec![
+            row("a.md", None),
+            row("b.md", Some(3.0)),
+            row("c.md", Some(5.0)),
+        ];
+        for (src, expect) in [
+            (
+                "where: rating > 0\nsort: rating asc\n",
+                vec!["b.md", "c.md", "a.md"],
+            ),
+            (
+                "where: rating > 0\nsort: rating desc\n",
+                vec!["c.md", "b.md", "a.md"],
+            ),
+        ] {
+            let q = parse_query(src, 1).unwrap();
+            // where 会把 a.md（rating 缺失）丢掉，这里直接测排序：改用无 where 的查询
+            let q = if q.pred.is_some() {
+                parse_query(src.replace("where: rating > 0\n", "").as_str(), 1).unwrap()
+            } else {
+                q
+            };
+            let (out, _) = eval_query(&q, &rows);
+            let got: Vec<&str> = out.iter().map(|r| r.path.as_str()).collect();
+            assert_eq!(got, expect, "{src}");
+        }
+    }
+
+    /// v0.4.1：`created` / `modified` 按本地时区折算（spec v0.31），不再是 UTC。
+    ///
+    /// 本地偏移依运行环境而定（CI 可能是 UTC），因此这里断言「格式正确 + 与
+    /// `epoch_ms_to_local` 一致 + UTC 折算在跨日边界上确实可能不同」，
+    /// 而不硬编码某个时区的具体日期。
+    #[test]
+    fn epoch_ms_to_date_uses_local_timezone() {
+        for ms in [0i64, 1_793_851_800_000, 1_793_913_600_000] {
+            let s = epoch_ms_to_date(ms);
+            assert_eq!(s.len(), 10, "{s}");
+            assert_eq!(&s[4..5], "-", "{s}");
+            assert_eq!(&s[7..8], "-", "{s}");
+            let (y, m, d, _, _, _) = epoch_ms_to_local(ms);
+            assert_eq!(s, format!("{y:04}-{m:02}-{d:02}"));
+        }
+        // 跨日边界：UTC 00:30 与 UTC 23:30 在非零偏移下至少有一个会跨日。
+        let a = epoch_ms_to_date(1_793_851_800_000);
+        let b = epoch_ms_to_date(1_793_851_800_000 + 23 * 3600 * 1000);
+        assert_ne!(a, b, "相隔 23 小时必然跨日：{a} vs {b}");
     }
 
     #[test]

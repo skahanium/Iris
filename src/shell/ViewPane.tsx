@@ -187,6 +187,9 @@ export function ViewPane({
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const parsed = useMemo(() => parseViewNote(text), [text]);
+  // 新建行需要 folder（落点）与 row_type（行类型，commands.md / ADR-0015）；
+  // 两者任一缺失时内核会返回 INVALID_PARAMS，界面必须提前禁用并说明原因。
+  const canAddRow = Boolean(onAddRow) && Boolean(result?.folder) && Boolean(result?.row_type);
   // 包一层 useMemo：`result?.columns ?? []` 每次渲染都产生新数组身份，会让下游
   // useMemo / useEffect 的依赖每次都失效（v0.4.1）。
   const columns = useMemo(() => result?.columns ?? [], [result]);
@@ -626,12 +629,18 @@ export function ViewPane({
         <button
           type="button"
           className={styles.newRow}
-          disabled={!onAddRow || addingRow}
-          title={onAddRow ? "按视图 folder 新建行" : "视图未声明 folder"}
+          disabled={!canAddRow || addingRow}
+          title={
+            canAddRow
+              ? "按视图 folder 新建行"
+              : !result?.folder
+                ? "视图未声明 folder，无法新建行"
+                : "视图未声明行类型（row_type 或 where 的 type =），无法新建行"
+          }
           onClick={() => {
-            if (!onAddRow || addingRow) return;
+            if (!canAddRow || addingRow) return;
             setAddingRow(true);
-            void onAddRow().finally(() => setAddingRow(false));
+            void onAddRow?.().finally(() => setAddingRow(false));
           }}
         >
           ＋ 新建行

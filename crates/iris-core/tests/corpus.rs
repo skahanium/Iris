@@ -127,6 +127,32 @@ fn block_id_transaction_corpus_is_parser_consistent() {
     }
 }
 
+/// 边界语料自检（v0.4.1）：BOM / CRLF / 空文档 / emoji+ZWJ / NFD 正文 / 坏 frontmatter
+/// 必须各至少一例。
+///
+/// 这些是编辑器↔内核坐标对齐（body_offset / start_byte / start_utf16）与行尾处理的关键
+/// 边界；此前语料只有 4 个 .md（共 567 字节）且零覆盖——BOM 残留会让全部偏移错 1，
+/// CRLF 与代理对会让 UTF-16 坐标与字节坐标分叉。
+#[test]
+fn corpus_covers_boundary_cases() {
+    let dir = corpus_dir();
+    for name in [
+        "bom.md",
+        "crlf.md",
+        "empty.md",
+        "emoji-zwj.md",
+        "nfd-body.md",
+        "malformed-frontmatter.md",
+    ] {
+        let path = dir.join(name);
+        assert!(path.exists(), "缺少边界语料 {name}");
+        assert!(
+            path.with_extension("expected.json").exists(),
+            "缺少 {name} 的期望文件（IRIS_UPDATE_CORPUS=1 生成）"
+        );
+    }
+}
+
 #[test]
 fn corpus_matches_expected_json() {
     let dir = corpus_dir();
@@ -205,5 +231,8 @@ fn corpus_matches_expected_json() {
             );
         }
     }
-    assert!(cases >= 2, "语料至少 2 个用例");
+    assert!(
+        cases >= 10,
+        "语料至少 10 个 .md 用例（含 v0.4.1 边界用例），实际 {cases}"
+    );
 }

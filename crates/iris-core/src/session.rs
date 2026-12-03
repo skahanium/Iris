@@ -1379,34 +1379,19 @@ fn auto_row_name() -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
     static SEQ: AtomicU32 = AtomicU32::new(0);
-    let secs = SystemTime::now()
+    let ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
+        .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
-    // 本地时区偏移（秒）；无时区库时用 libc-free 简化：UTC+本地 offset 由调用方不关心时
-    // 采用 UTC 时间戳格式化 + 固定偏移不可靠，直接用 UTC 并注明。但契约写的是本地时间感
-    // 的 YYYYMMDD-HHmmss；此处用 civil-from-days 的 UTC 展示，与 created/modified 同口径。
-    let days = secs.div_euclid(86_400);
-    let rem = secs.rem_euclid(86_400);
-    let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
-    // civil_from_days
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let mth = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if mth <= 2 { y + 1 } else { y };
+    // 本地时区（与 created/modified 同口径，spec v0.31）。
+    let (y, mo, d, h, mi, s) = crate::view::epoch_ms_to_local(ms);
     // 秒级时间戳在同一秒内连点两次会撞名（DOC_EXISTS）；补一个进程内递增序号。
     // 序号从 0 起，仅在同秒内出现第二个及以后的行时才会出现在名字里。
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     if seq == 0 {
-        format!("未命名-{y:04}{mth:02}{d:02}-{h:02}{m:02}{s:02}")
+        format!("未命名-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}")
     } else {
-        format!("未命名-{y:04}{mth:02}{d:02}-{h:02}{m:02}{s:02}-{seq}")
+        format!("未命名-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}-{seq}")
     }
 }
 

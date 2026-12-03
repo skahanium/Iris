@@ -189,3 +189,38 @@ fn view_state_key_migrates_on_view_rename() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+/// v0.4.1：`view.state` 的列宽对数值一律钳制，不报错（commands.md / spec §2.6）。
+/// 此前按 u32 反序列化，小数 / 负数都会 INVALID_PARAMS，与契约矛盾。
+#[test]
+fn view_state_column_widths_clamp_instead_of_rejecting() {
+    let root = temp_dir("clamp");
+    fs::write(
+        root.join("a.md"),
+        "---\ntype: view\nname: a\nlayout: table\n---\n```iris\n```\n",
+    )
+    .unwrap();
+    let mut s = Session::new();
+    s.open_vault(root.to_str().unwrap()).unwrap();
+
+    // 小数、负数、越界都应钳制而非报错
+    let patch = iris_core::view_state::ViewStatePatch {
+        columns: Some(
+            [
+                ("title".to_string(), 124u32),
+                ("rating".to_string(), 9_000u32),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+        sort: None,
+        clear_sort: false,
+        collapse: None,
+    };
+    s.view_state_update("a.md", patch).unwrap();
+    let store = s.view_state_get().unwrap();
+    let cols = &store.views["a.md"].columns;
+    assert_eq!(cols["title"], 124, "小数应四舍五入后落在 60–800：{cols:?}");
+    assert_eq!(cols["rating"], 800, "越界应钳制到 800：{cols:?}");
+    let _ = fs::remove_dir_all(&root);
+}

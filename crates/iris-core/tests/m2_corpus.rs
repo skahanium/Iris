@@ -458,8 +458,13 @@ fn query_golden_self_consistency() {
                         for (field, desc) in &keys {
                             let va = ea.get(field).cloned().unwrap_or(serde_json::Value::Null);
                             let vb = eb.get(field).cloned().unwrap_or(serde_json::Value::Null);
-                            let ord = cmp_value(&va, &vb);
-                            let ord = if *desc { ord.reverse() } else { ord };
+                            let ord = cmp_sort_value(&va, &vb);
+                            // 缺失值已在 cmp_sort_value 里固定在尾部，不再随 desc 翻转
+                            let ord = if *desc && !(va.is_null() || vb.is_null()) {
+                                ord.reverse()
+                            } else {
+                                ord
+                            };
                             if ord != std::cmp::Ordering::Equal {
                                 return ord;
                             }
@@ -527,7 +532,20 @@ fn parse_sort(spec: &str) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// 比较：数字按数值；字符串按 UTF-8 字节序；其余按 JSON 字符串序；null 最小。
+/// 排序仿真用的比较：**缺失值（null）恒在尾部**，不随 asc/desc 翻转（spec v0.31）。
+/// 与实现 `eval_query` 的排序口径一致；本迷你求值器是金样体检，语义必须同口径。
+fn cmp_sort_value(a: &serde_json::Value, b: &serde_json::Value) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a.is_null(), b.is_null()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => cmp_value(a, b),
+    }
+}
+
+/// 谓词求值用的比较：数字按数值；字符串按 UTF-8 字节序；其余按 JSON 字符串序；
+/// null 最小（用于 `=` / `!=` / `>` / `in` 等谓词语义）。
 fn cmp_value(a: &serde_json::Value, b: &serde_json::Value) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     match (a, b) {

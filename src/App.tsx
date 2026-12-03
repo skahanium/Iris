@@ -1293,23 +1293,6 @@ export default function App() {
   }, [viewUndo, syncPropertyWrite, bumpViewRefresh]);
 
   // S5 行创建：view.addRow → 刷新行集与文件清单。
-  const addViewRow = useCallback(async () => {
-    if (!selected) return;
-    try {
-      const value = await executeCommand("view.addRow", { viewPath: selected });
-      const rel = (value as { rel_path?: string })?.rel_path;
-      setToast(rel ? `已新建行 ${rel}` : "已新建行");
-      setToastAction(null);
-      bumpViewRefresh();
-      void refreshFilesRef.current();
-      if (testRef.current?.hook) {
-        void testMarker("view_row_added", { view: selected, rel_path: rel });
-      }
-    } catch (e: unknown) {
-      setToast(errorText(e));
-      setToastAction(null);
-    }
-  }, [selected, bumpViewRefresh]);
 
   const viewDocPaths = useMemo(
     () =>
@@ -1566,6 +1549,39 @@ export default function App() {
       setToast(errorText(e));
     }
   }, []);
+
+  const addViewRow = useCallback(async () => {
+    if (!selected) return;
+    try {
+      const value = await executeCommand("view.addRow", { viewPath: selected });
+      const rel = (value as { rel_path?: string })?.rel_path;
+      const visible = (value as { visible?: boolean })?.visible;
+      // 新建行不保证满足 where 的范围条件（如 rating >= 4）：visible=false 时必须
+      // 提示并提供打开入口，否则用户会以为「点了没反应」（spec §3.3 / v0.31）。
+      if (visible === false && rel) {
+        setToast(`已新建 ${rel}，但当前查询条件未包含它`);
+        setToastAction({
+          label: "打开",
+          onAct: () => {
+            setToast(null);
+            setToastAction(null);
+            void selectDoc(rel, true);
+          },
+        });
+      } else {
+        setToast(rel ? `已新建行 ${rel}` : "已新建行");
+        setToastAction(null);
+      }
+      bumpViewRefresh();
+      void refreshFilesRef.current();
+      if (testRef.current?.hook) {
+        void testMarker("view_row_added", { view: selected, rel_path: rel, visible });
+      }
+    } catch (e: unknown) {
+      setToast(errorText(e));
+      setToastAction(null);
+    }
+  }, [selected, bumpViewRefresh, selectDoc]);
 
   const handleSelectionChange = useCallback(
     (offset: number) => {
