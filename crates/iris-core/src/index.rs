@@ -25,6 +25,11 @@ use crate::view::{self, Layout};
 /// （v5 = M1b S4 块级 FTS5 trigram 表。）
 pub const SCHEMA_VERSION: &str = "6";
 
+/// 对账时内容 hash 校验的时间预算。预算内逐篇校验，耗尽后停止并置 `verify_partial`
+/// ——既堵住「保留 mtime 的同长度改写」导致的索引永久偏离，又不让 20k/500MB vault
+/// 的打开时间失控（v0.4.1）。
+const VERIFY_BUDGET: Option<std::time::Duration> = Some(std::time::Duration::from_millis(200));
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IndexStatus {
     pub state: String,
@@ -36,6 +41,10 @@ pub struct IndexStatus {
     /// 索引不可用原因（state == "unavailable" 时）
     #[ts(optional)]
     pub reason: Option<String>,
+    /// 本次对账中做了内容 hash 校验的文档数（v0.4.1）。
+    pub verified_docs: usize,
+    /// hash 校验因时间预算耗尽而未覆盖全部文档（v0.4.1）。
+    pub verify_partial: bool,
 }
 
 /// 只读块查询结果（S0 §4.2 / §5）。`block_id` 只返回 effective ID；
@@ -1532,8 +1541,10 @@ impl Indexer {
         let mut stmt = self
             .conn
             .prepare(
+                // parse_status = 'ok'：frontmatter 无法解析的笔记不进行集（spec v0.31）。
+                // 否则它的 properties 行为空、is_view 判定为 false，会成为每张视图的幽灵行。
                 "SELECT id, path, title, mtime_ms, created_ms FROM documents
-                 WHERE has_frontmatter = 1 ORDER BY path",
+                 WHERE has_frontmatter = 1 AND parse_status = 'ok' ORDER BY path",
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         let docs: Vec<(i64, String, String, i64, i64)> = stmt
@@ -1581,10 +1592,14 @@ impl Indexer {
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         for row in rows {
             let (target, source) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
-            let list = backlinks.entry(target).or_default();
-            if !list.contains(&source) {
-                list.push(source);
-            }
+            // backlinks 必须是 NFC 键（spec §2.6）：links.source_doc 存的是磁盘原形
+            // （可能是 NFD），直接用会让 `backlinks contains "Café.md"`（NFC）对 NFD
+            // 文件名失效（v0.4.1）。去重交给后面的 sort + dedup，这里的
+            // `!list.contains()` 是 O(k²) 且完全冗余。
+            backlinks
+                .entry(target)
+                .or_default()
+                .push(normalize_nfc(&source));
         }
 
         let mut out = Vec::new();
@@ -1840,33 +1855,75 @@ impl Indexer {
         self.reconcile(root, &info.docs, progress)
     }
 
-    /// 打开时对账：新增/变更（size/mtime）重索引，消失的行删除。
+    /// 打开时对账：新增/变更（size/mtime + 有预算的 hash 校验）重索引，消失的行删除。
+    ///
+    /// size+mtime 相同**不等于**内容相同：`rsync -t` / `cp -p` / `tar -x` 等保留时间戳的
+    /// 工具改写同长度文件时，纯 size+mtime 判据会假阴性，索引永久偏离文件真相且无人知晓
+    /// （v0.4.1）。因此对「size+mtime 命中」的行再做一次 blake3 校验，受时间预算约束
+    /// （默认 200ms），预算耗尽后停止校验并把结果记入 `IndexStatus.verify_partial`；
+    /// 全量校验走 `verify_hashes`（`index.verify` 命令 / nightly）。
     pub fn reconcile(
         &mut self,
         root: &Path,
         docs: &[DocMeta],
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<IndexStatus, CoreError> {
+        self.reconcile_with_budget(root, docs, progress, VERIFY_BUDGET)
+    }
+
+    /// 带 hash 校验预算的对账（`budget` 为 `None` 时不校验）。
+    pub fn reconcile_with_budget(
+        &mut self,
+        root: &Path,
+        docs: &[DocMeta],
+        progress: &mut dyn FnMut(usize, usize),
+        budget: Option<std::time::Duration>,
+    ) -> Result<IndexStatus, CoreError> {
         let total = docs.len();
         self.total = total;
         self.done = 0;
         let root_str = root.to_string_lossy().to_string();
+        let started = std::time::Instant::now();
+        let mut verify_partial = false;
+        let mut verified = 0usize;
 
         let mut seen = std::collections::HashSet::new();
         for (i, doc) in docs.iter().enumerate() {
             seen.insert(doc.rel_path.clone());
-            let stale: Option<(i64, i64)> = self
+            let stale: Option<(i64, i64, String)> = self
                 .conn
                 .query_row(
-                    "SELECT size, mtime_ms FROM documents WHERE path = ?1",
+                    "SELECT size, mtime_ms, hash FROM documents WHERE path = ?1",
                     params![doc.rel_path],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .optional()
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
             let changed = match stale {
                 None => true,
-                Some((size, mtime)) => size != doc.size as i64 || mtime != doc.mtime_ms,
+                Some((size, mtime, hash)) => {
+                    if size != doc.size as i64 || mtime != doc.mtime_ms {
+                        true
+                    } else {
+                        // size+mtime 命中：做内容校验，捕捉保留时间戳的外部改写。
+                        // `budget = None` 表示不限时（`verify_hashes` / `index.verify`）。
+                        let within_budget = match budget {
+                            None => true,
+                            Some(b) => started.elapsed() < b,
+                        };
+                        if !within_budget {
+                            verify_partial = true;
+                            false
+                        } else {
+                            verified += 1;
+                            match std::fs::read(root.join(&doc.rel_path)) {
+                                Ok(bytes) => blake3::hash(&bytes).to_hex().to_string() != hash,
+                                // 读不到内容：保守按「已变更」重索引。
+                                Err(_) => true,
+                            }
+                        }
+                    }
+                }
             };
             if changed {
                 self.index_file(&root_str, &doc.rel_path)?;
@@ -1893,7 +1950,21 @@ impl Indexer {
             let _ = self.remove_file(&p);
         }
         self.resolve_all_links()?;
-        Ok(self.status())
+        let mut status = self.status();
+        status.verified_docs = verified;
+        status.verify_partial = verify_partial;
+        Ok(status)
+    }
+
+    /// 全量 hash 校验：不受预算限制，逐篇读内容比对 `documents.hash`，
+    /// 不一致即重索引。供 `index.verify` 命令与 nightly 使用。
+    pub fn verify_hashes(
+        &mut self,
+        root: &Path,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<IndexStatus, CoreError> {
+        let docs = crate::vault::scan_vault(root)?.docs;
+        self.reconcile_with_budget(root, &docs, progress, None)
     }
 
     /// 全库链接终态校正：rebuild/reconcile 收尾，保证跨文件状态一致。
@@ -1941,6 +2012,8 @@ impl Indexer {
             blocks: blocks as usize,
             parse_errors: parse_errors as usize,
             reason: None,
+            verified_docs: 0,
+            verify_partial: false,
         }
     }
 

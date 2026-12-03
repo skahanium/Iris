@@ -122,6 +122,16 @@ fn sanitize(mut store: ViewStateStore) -> ViewStateStore {
     store
 }
 
+/// 临时文件名序号（配合 pid + 纳秒时间戳保证同进程内唯一）。
+static THREAD_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 读-改-写互斥：`update_store` 是「读整份 → 改一项 → 写整份」，无锁时并发写会丢更新
+/// （v0.4.1）。`.iris/view_state.json` 是可丢弃缓存，进程内互斥足够。
+fn store_lock() -> &'static std::sync::Mutex<()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+}
+
 fn state_path(root: &Path) -> PathBuf {
     root.join(".iris").join("view_state.json")
 }
@@ -182,7 +192,17 @@ pub fn write_store(root: &Path, store: &ViewStateStore) -> Result<(), CoreError>
     let mut json =
         serde_json::to_vec_pretty(&clean).map_err(|e| CoreError::Internal(e.to_string()))?;
     json.push(b'\n');
-    let tmp = dir.join(format!("view_state.json.tmp.{}", std::process::id()));
+    // 临时文件名必须唯一：仅用 pid 时，同进程内两个线程（两个视图面板拖列宽 /
+    // 两个窗口）会争同一路径，可能互相覆盖或 rename 出半截文件（v0.4.1）。
+    let tmp = dir.join(format!(
+        "view_state.json.tmp.{}-{}-{}",
+        std::process::id(),
+        THREAD_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
     let write = || -> std::io::Result<()> {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(&json)?;
@@ -216,13 +236,43 @@ pub fn update_store(
     view_path: &str,
     patch: ViewStatePatch,
 ) -> Result<ViewStateStore, CoreError> {
+    update_store_inner(root, view_path, patch, None)
+}
+
+/// 同 `update_store`，但顺带剪掉不在 `known_views` 里的孤儿键。
+///
+/// 视图笔记被重命名/移动后旧键不再有效，`sanitize` 只校验路径合法性、不校验存在性，
+/// 孤儿键会永久累积（v0.4.1）。剪枝只发生在已经要写盘的路径上，不给只读路径加写操作。
+pub fn update_store_pruned(
+    root: &Path,
+    view_path: &str,
+    patch: ViewStatePatch,
+    known_views: &[String],
+) -> Result<ViewStateStore, CoreError> {
+    update_store_inner(root, view_path, patch, Some(known_views))
+}
+
+fn update_store_inner(
+    root: &Path,
+    view_path: &str,
+    patch: ViewStatePatch,
+    known_views: Option<&[String]>,
+) -> Result<ViewStateStore, CoreError> {
     if !valid_view_path(view_path) {
         return Err(CoreError::InvalidPath);
     }
     if patch.clear_sort && patch.sort.is_some() {
         return Err(CoreError::InvalidParams);
     }
+    let _guard = store_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut store = read_store(root);
+    if let Some(known) = known_views {
+        store
+            .views
+            .retain(|path, _| known.iter().any(|k| k == path));
+    }
     let entry = store.views.entry(view_path.to_string()).or_default();
     if let Some(columns) = patch.columns {
         for (field, width) in columns {
@@ -253,6 +303,24 @@ pub fn update_store(
     store.version = STATE_VERSION;
     write_store(root, &store)?;
     Ok(store)
+}
+
+/// 视图笔记重命名/移动后迁移本地状态键（v0.4.1）。
+/// 旧键若不迁移，列宽/排序/折叠会静默丢失，并在文件里留下永久孤儿。
+pub fn rename_key(root: &Path, old_path: &str, new_path: &str) -> Result<(), CoreError> {
+    if !valid_view_path(new_path) {
+        return Err(CoreError::InvalidPath);
+    }
+    let _guard = store_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut store = read_store(root);
+    let Some(state) = store.views.remove(old_path) else {
+        return Ok(());
+    };
+    store.views.insert(new_path.to_string(), state);
+    store.version = STATE_VERSION;
+    write_store(root, &store)
 }
 
 #[cfg(test)]

@@ -19,6 +19,10 @@ use crate::index::Indexer;
 use crate::path::is_md;
 
 const DEBOUNCE: Duration = Duration::from_millis(200);
+/// 首批相关事件到达后最多等待 MAX_AGE 就必须 flush。
+/// 纯滑窗防抖在外部持续写入（间隔 < DEBOUNCE，如 Syncthing / git / 另一编辑器持续打字）
+/// 下会让 deadline 无限后推，索引永不更新（v0.4.1）。
+const MAX_AGE: Duration = Duration::from_millis(2_000);
 
 pub struct WatcherHandle {
     stop: Arc<AtomicBool>,
@@ -80,6 +84,7 @@ fn run_loop(
 ) {
     let mut pending: HashMap<PathBuf, ()> = HashMap::new();
     let mut deadline: Option<Instant> = None;
+    let mut first_touched: Option<Instant> = None;
     let mut rescan = false;
 
     loop {
@@ -97,7 +102,9 @@ fn run_loop(
                 if event.need_rescan() {
                     // 队列溢出/后端丢事件：必须全量对账，不能只依赖 paths。
                     rescan = true;
-                    deadline = Some(Instant::now() + DEBOUNCE);
+                    let now = Instant::now();
+                    let first = *first_touched.get_or_insert(now);
+                    deadline = Some((first + MAX_AGE).min(now + DEBOUNCE));
                     continue;
                 }
                 if matches!(event.kind, EventKind::Access(_)) {
@@ -111,13 +118,19 @@ fn run_loop(
                     }
                 }
                 // 只让“相关路径”推进防抖；.iris SQLite WAL 等事件不能饿死 .md。
+                // 但滑窗必须有上限：外部持续写入（间隔 < DEBOUNCE）会让 deadline 无限
+                // 后推，索引永不更新（v0.4.1）。首批事件后最多等 MAX_AGE 必须 flush。
                 if touched {
-                    deadline = Some(Instant::now() + DEBOUNCE);
+                    let now = Instant::now();
+                    let first = *first_touched.get_or_insert(now);
+                    deadline = Some((first + MAX_AGE).min(now + DEBOUNCE));
                 }
             }
             Ok(Err(e)) => {
                 rescan = true;
-                deadline = Some(Instant::now() + DEBOUNCE);
+                let now = Instant::now();
+                let first = *first_touched.get_or_insert(now);
+                deadline = Some((first + MAX_AGE).min(now + DEBOUNCE));
                 tracing::warn!(error = %e, "watcher 后端错误，触发全量对账");
             }
             Err(RecvTimeoutError::Timeout) => {
@@ -125,6 +138,7 @@ fn run_loop(
                     let batch: Vec<PathBuf> = pending.keys().cloned().collect();
                     pending.clear();
                     deadline = None;
+                    first_touched = None;
                     let do_rescan = rescan;
                     rescan = false;
                     process_batch(&root, &batch, do_rescan, &index, &self_writes, &sink);
@@ -172,6 +186,10 @@ fn process_batch(
     sorted.sort();
     let mut needs_reconcile = do_rescan;
     let mut needs_docs_refresh = false;
+    // 批次级聚合（v0.4.1）：doc.changed 仍逐文件发（外壳的外部修改/冲突检测依赖
+    // relPath），但 links.changed 合并为一次、≥2 个 md 变更时追加一次 docs.changed。
+    let mut pending_links: Vec<String> = Vec::new();
+    let mut md_changes = 0usize;
 
     for path in sorted {
         let Ok(rel) = path.strip_prefix(root) else {
@@ -200,9 +218,8 @@ fn process_batch(
                         rel_path: rel_str,
                         change: ChangeKind::Deleted,
                     });
-                    for changed in links_changed {
-                        sink(KernelEvent::LinksChanged { rel_path: changed });
-                    }
+                    md_changes += 1;
+                    pending_links.extend(links_changed);
                 } else {
                     needs_reconcile = true;
                 }
@@ -259,9 +276,8 @@ fn process_batch(
                     rel_path: rel_str,
                     change,
                 });
-                for changed in links_changed {
-                    sink(KernelEvent::LinksChanged { rel_path: changed });
-                }
+                md_changes += 1;
+                pending_links.extend(links_changed);
             }
             Ok(_) => {
                 // 非 .md 文件：附件集合变化只刷清单（docs.changed），不触发索引解析。
@@ -280,9 +296,8 @@ fn process_batch(
                         rel_path: rel_str,
                         change: ChangeKind::Deleted,
                     });
-                    for changed in links_changed {
-                        sink(KernelEvent::LinksChanged { rel_path: changed });
-                    }
+                    md_changes += 1;
+                    pending_links.extend(links_changed);
                 } else if crate::vault::is_attachment(&rel_str) {
                     // 附件消失：清单集合变化，无需全量对账。
                     needs_docs_refresh = true;
@@ -300,6 +315,20 @@ fn process_batch(
         }
     }
 
+    // links.changed 合并：≥2 个来源时只发一次全库失效（relPath 空串）。
+    if pending_links.len() >= 2 {
+        sink(KernelEvent::LinksChanged {
+            rel_path: String::new(),
+        });
+    } else {
+        for changed in pending_links {
+            sink(KernelEvent::LinksChanged { rel_path: changed });
+        }
+    }
+    // ≥2 个 md 变更：追加一次 docs.changed，供外壳做一次批量刷新。
+    if md_changes >= 2 {
+        sink(KernelEvent::DocsChanged);
+    }
     if needs_docs_refresh && !needs_reconcile {
         sink(KernelEvent::DocsChanged);
     }
@@ -448,6 +477,86 @@ mod tests {
                 idx.contains("b.md") && !idx.contains("a.md")
             }),
             "rename 后索引不一致"
+        );
+    }
+
+    /// v0.4.1：持续外部写入（间隔 < DEBOUNCE）不得饿死索引。
+    /// 纯滑窗防抖下 deadline 被无限后推，**写入持续期间**一次都不会 flush。
+    /// 因此必须在「写入仍在进行」时断言：MAX_AGE 到点后至少 flush 过一次。
+    #[test]
+    fn continuous_external_writes_do_not_starve_index() {
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+        let path = env.root.join("busy.md");
+        fs::write(&path, "v0\n").unwrap();
+        assert!(env.wait_for(|| env.doc_count() == 1), "初始写入未入库");
+        // 清空事件，只看本轮持续写入期间产生的 flush。
+        env.events.lock().unwrap().clear();
+
+        // 后台线程持续写 4s（间隔 50ms < DEBOUNCE），远超 MAX_AGE=2s。
+        let writer_path = path.clone();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let writer = std::thread::spawn(move || {
+            let mut i = 1u32;
+            while !stop2.load(std::sync::atomic::Ordering::SeqCst) {
+                let _ = fs::write(&writer_path, format!("v{i}\n"));
+                i += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+
+        // 写入仍在进行：MAX_AGE（2s）到点后必须已 flush 过。
+        // 等待窗口取 6s（> MAX_AGE + 余量），避免与 MAX_AGE 本身竞态。
+        let deadline = Instant::now() + Duration::from_secs(6);
+        let mut flushed = false;
+        while Instant::now() < deadline {
+            if env.events.lock().unwrap().iter().any(|e| {
+                matches!(
+                    e,
+                    KernelEvent::DocChanged {
+                        change: ChangeKind::Modified,
+                        rel_path,
+                        ..
+                    } if rel_path == "busy.md"
+                )
+            }) {
+                flushed = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = writer.join();
+        assert!(flushed, "持续写入期间索引一次都没更新（防抖饿死）");
+    }
+
+    /// v0.4.1：批次内 links.changed 合并为一次全库失效，doc.changed 仍逐文件发。
+    #[test]
+    fn batch_coalesces_links_changed_but_keeps_per_file_doc_changed() {
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(env.root.join("t.md"), "# t\n").unwrap();
+        assert!(env.wait_for(|| env.doc_count() == 1));
+
+        // 两个来源同时改 → 同一批次
+        fs::write(env.root.join("s1.md"), "[t](t.md)\n").unwrap();
+        fs::write(env.root.join("s2.md"), "[t](t.md)\n").unwrap();
+        assert!(env.wait_for(|| env.doc_count() == 3), "两个来源未入库");
+        std::thread::sleep(Duration::from_millis(400));
+        let events = env.events.lock().unwrap();
+        let doc_changed = events
+            .iter()
+            .filter(|e| matches!(e, KernelEvent::DocChanged { .. }))
+            .count();
+        assert!(doc_changed >= 2, "doc.changed 必须逐文件发：{doc_changed}");
+        let empty_links = events
+            .iter()
+            .filter(|e| matches!(e, KernelEvent::LinksChanged { rel_path } if rel_path.is_empty()))
+            .count();
+        assert!(
+            empty_links <= 1,
+            "同批次 links.changed 应合并为一次全库失效，实际 {empty_links}"
         );
     }
 

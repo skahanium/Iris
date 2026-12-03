@@ -22,6 +22,7 @@
 | `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
 | `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
+| `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制） | 内部 | v0.4.1 |
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；M2 薄壳） | 内部 | M2 |
 | `editor.toggleSource` | — | 源码模式切换 | 公共 | M1a |
 | `editor.focusMode` | on? | 专注模式 | 公共 | M4 |
@@ -90,10 +91,10 @@
 |---|---|---|
 | `index.ready` | docs, blocks | 索引可用（首建 / 重建 / 全量对账完成） |
 | `index.progress` | done, total | 索引进度 |
-| `doc.changed` | relPath, change | change = modified / created / deleted。**单文件变更才逐条发**；同一批次 ≥2 个文件时内核只发一次 `docs.changed` + 一次 `links.changed{relPath:""}`（v0.4.1，防事件风暴） |
-| `docs.changed` | — | 文档集合可能变化（目录移动/删除、need_rescan、**批量变更合并**）；订阅者回查 `doc_list` |
+| `doc.changed` | relPath, change | change = modified / created / deleted。**始终逐文件发**——外壳的外部修改/冲突检测依赖 `relPath`，合并会漏掉对活动文档的检测 |
+| `docs.changed` | — | 文档集合可能变化（目录移动/删除、need_rescan、**批量变更**）；订阅者回查 `doc_list`。同一批次 ≥2 个文件变更时内核在批次末尾**追加一次**，供外壳做一次批量刷新 |
 | `index.error` | relPath, message | 单文件解析/索引失败；relPath 可为空表示全局索引不可用 |
-| `links.changed` | relPath | 链接 / 反链失效（M1a）；空字符串表示全库失效（目录移动 / need_rescan / 重建） |
+| `links.changed` | relPath | 链接 / 反链失效（M1a）；空字符串表示全库失效（目录移动 / need_rescan / 重建）。**同一批次内合并为一次**：≥2 个来源时只发一次 `relPath: ""`（v0.4.1，防事件风暴） |
 | `export.progress` | phase, pct | 导出进度（M3） |
 | `export.done` | path, format | 导出完成（M3） |
 
@@ -201,7 +202,7 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - 状态：M2 S2 已实现；非 `type: view` 笔记与不存在的路径返回 `NOT_FOUND`，空路径/非 `.md` 返回 `INVALID_PARAMS`。**frontmatter 无法解析但正文含 `iris` 块的疑似视图返回结构化 `errors`（行集为空），不返回 `NOT_FOUND`**（v0.4.1）。
 - 参数：`viewPath: string`。
 - 返回：`{name: string, layout: "table"|"board", group: string|null, folder: string|null, row_type: string|null, columns: string[], rows: [{path: string, fields: Record<string, value>, error?: string}], errors: string[], warnings: string[], truncated: boolean}`。
-  - `folder` / `row_type` 供界面判断「新建行」是否可用（v0.4.1 增补；缺失时为 `null`）。
+  - `folder` / `row_type` 供界面判断「新建行」是否可用（v0.4.1 增补）。`row_type` 是 **`view.addRow` 将实际使用的类型**：视图 frontmatter 的 `row_type` 优先，否则 `where` 的 `type =` 唯一候选；两者都不可得时为 `null`，界面**必须禁用**「新建行」（ADR-0015）。
   - `fields` 值形态 = 属性值形态（`string|number|boolean|string[]|null`；`backlinks` 为 `string[]`、`backlinks_count` 为 number）；键集至少含 `columns` ∪ where 涉及字段 ∪ sort 涉及字段 ∪ **`group` 字段**，缺失字段以 `null` 出现（列渲染可取值）。字段名允许 Unicode（CJK 键合法）。**`group` 必须进投影**，否则看板无法分组（ADR-0015）。
   - 看板（`layout: board`）行序 = 组内按同一排序规则（无 `sort` 时 `path` 升序）；组序 = `group` 字段 options 声明序，未分组值进尾部「未分组」列。
   - `errors`：查询语法错误/缺查询块/多查询块/frontmatter 无法解析等结构化说明（供视图顶部就地显示，不抛崩）；**`errors` 非空时行集为 `[]`、`truncated` 为 false**。行级类型不符进 `rows[i].error`，行保留。
@@ -262,4 +263,4 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 
 - M2 命令（`app.openSettings`、`view.create`、`view.addRow`）与只读 IPC（`views_list`、`view_query`）已于 S0（spec v0.26）冻结参数/返回/错误码，见「M2 S0 契约冻结」节；`app.openSettings`（S1）、只读 IPC（S2）、`view.state`/`view_state_get`（S3）与 `view.create` / `view.addRow`（S5）**全部已实现**，代码注册表与本文件已完成对账。
 - M2 S0–S3 自检（spec v0.29）：`view_query` 返回增补 `warnings`（未知 layout 等警告不清行集）；字段名放宽为 Unicode；`view.state` 增补 `collapse?` 且非法列名必须 `INVALID_PARAMS`；`views_list`/`view_query` 入册 `VAULT_NOT_FOUND`。
-- v0.4.1 补丁修订（spec v0.31 / ADR-0015）：`view_query` 返回增补 `folder` / `row_type`，`fields` 键集补 `group`，无 `limit` 时 5000 行服务端上限，疑似视图返回结构化 `errors` 而非 `NOT_FOUND`；`view.addRow` 改为按 `row_type` 建行并返回 `visible`，不再写死 `type: note`；`view.create` 模板带最小 `columns` 且 `name`/`folder` 走 canonical YAML；`view.state` 的 `columns` 数值钳制不报错；事件表补批次合并口径。
+- v0.4.1 补丁修订（spec v0.31 / ADR-0015）：`view_query` 返回增补 `folder` / `row_type`（后者为 `view.addRow` 的实际行类型），`fields` 键集补 `group`，无 `limit` 时 5000 行服务端上限，疑似视图返回结构化 `errors` 而非 `NOT_FOUND`；`view.addRow` 改为按 `row_type` 建行并返回 `visible`，不再写死 `type: note`；`view.create` 新增可选 `row_type` 参数、模板带最小 `columns` 且 `name`/`folder`/`row_type` 走 canonical YAML；`view.state` 的 `columns` 数值钳制不报错；新增内部命令 `index.verify`（全量 hash 校验）；对账增加带时间预算的内容 hash 校验（`IndexStatus.verified_docs` / `verify_partial`）；事件表补批次合并口径。

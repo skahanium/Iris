@@ -289,6 +289,10 @@ pub fn resolve_write_target(root: &str, rel: &str) -> Result<PathBuf, CoreError>
     }
     match std::fs::symlink_metadata(&target) {
         Ok(meta) if meta.file_type().is_symlink() => return Err(CoreError::InvalidPath),
+        // 目标必须是普通文件：FIFO / socket / 设备文件会让 `write_doc` 读当前内容时
+        // 永久阻塞，而它持有进程级 session 锁 → 整个应用所有命令死锁（v0.4.1）。
+        // 与 `resolve_read_target` 的 `!meta.is_file()` 判定对齐。
+        Ok(meta) if !meta.is_file() => return Err(CoreError::InvalidPath),
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),

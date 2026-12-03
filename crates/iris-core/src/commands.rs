@@ -372,7 +372,9 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "view.create".into(),
             title: "新建视图".into(),
-            description: "在 folder 新建 type: view 笔记（行创建落点同 folder）".into(),
+            description:
+                "在 folder 新建 type: view 笔记（行创建落点同 folder）；row_type 声明新建行的类型"
+                    .into(),
             visibility: CommandVisibility::Public,
             milestone: "M2 S5".into(),
             shortcut: None,
@@ -380,6 +382,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
             params: vec![
                 param("folder", "string", true),
                 param("name", "string", true),
+                param("row_type", "string", false),
             ],
             cancelable: false,
         },
@@ -400,6 +403,17 @@ pub fn registry() -> Vec<CommandDescriptor> {
             description: "全量重建索引".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasIndex),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "index.verify".into(),
+            title: "校验索引与文件一致".into(),
+            description: "全量内容 hash 校验；不一致即重索引（不受对账时间预算限制）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "v0.4.1".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasIndex),
             params: vec![],
@@ -691,7 +705,8 @@ pub fn execute(
         "view.create" => {
             let folder = str_param(&params, "folder")?;
             let name = str_param(&params, "name")?;
-            let (rel_path, result) = session.view_create(folder, name)?;
+            let row_type = optional_str(&params, "row_type")?;
+            let (rel_path, result) = session.view_create(folder, name, row_type)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
                 "hash": result.hash,
@@ -700,14 +715,19 @@ pub fn execute(
         "view.addRow" => {
             let view_path = str_param(&params, "viewPath")?;
             validate_md_path(view_path)?;
-            let (rel_path, result) = session.view_add_row(view_path)?;
+            let (rel_path, result, visible) = session.view_add_row(view_path)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
                 "hash": result.hash,
+                "visible": visible,
             }))
         }
         "index.rebuild" => {
             let status = session.rebuild_index()?;
+            serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))
+        }
+        "index.verify" => {
+            let status = session.verify_index()?;
             serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))
         }
         "doc.reload" => {
@@ -1194,7 +1214,7 @@ mod tests {
         )
         .unwrap();
 
-        // view.create：最小 frontmatter + 空 iris 块
+        // view.create（无 row_type）：最小 frontmatter + 带 columns 的最小 iris 块
         let value = execute(
             &mut session,
             "view.create",
@@ -1209,7 +1229,14 @@ mod tests {
         assert!(text.contains("name: 文献库"));
         assert!(text.contains("layout: table"));
         assert!(text.contains("folder: library"));
-        assert!(text.contains("```iris"));
+        assert!(
+            text.contains("columns: [title]"),
+            "模板须给最小 columns：{text}"
+        );
+        assert!(
+            !text.contains("row_type"),
+            "未传 row_type 时不写该键：{text}"
+        );
 
         // 重名 → DOC_EXISTS
         let err = execute(
@@ -1231,11 +1258,38 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code(), "INVALID_PARAMS");
 
-        // view.addRow：按 folder 新建行（自动名 + 带 frontmatter）
-        let value = execute(
+        // row_type 未在注册表声明 → INVALID_PARAMS（不得建出不可编辑的行）
+        let err = execute(
+            &mut session,
+            "view.create",
+            serde_json::json!({ "folder": "library", "name": "未知类型视图", "row_type": "不存在" }),
+            &Value::Null,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
+
+        // 未声明行类型且 where 无 type 等值 → view.addRow 显式失败（ADR-0015）
+        let err = execute(
             &mut session,
             "view.addRow",
             serde_json::json!({ "viewPath": "library/文献库.md" }),
+            &Value::Null,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS", "{err}");
+
+        // 带 row_type 的视图：新建行开箱可用
+        execute(
+            &mut session,
+            "view.create",
+            serde_json::json!({ "folder": "library", "name": "笔记库", "row_type": "note" }),
+            &Value::Null,
+        )
+        .unwrap();
+        let value = execute(
+            &mut session,
+            "view.addRow",
+            serde_json::json!({ "viewPath": "library/笔记库.md" }),
             &Value::Null,
         )
         .unwrap();
@@ -1244,8 +1298,16 @@ mod tests {
             row_path.starts_with("library/未命名-") && row_path.ends_with(".md"),
             "{row_path}"
         );
+        assert_eq!(
+            value["visible"],
+            serde_json::json!(true),
+            "类型等值视图的新行应可见"
+        );
         let row_text = std::fs::read_to_string(root.join(&row_path)).unwrap();
-        assert!(row_text.contains("type: note"), "行须带 frontmatter 入行集");
+        assert!(
+            row_text.contains("type: note"),
+            "行须带推导出的行类型：{row_text}"
+        );
 
         // 无 folder 的视图 → INVALID_PARAMS
         std::fs::write(
