@@ -23,7 +23,7 @@ use crate::view::{self, Layout};
 /// v6（M2 S2）：documents 增 `created_ms` / `has_frontmatter`，供视图行集与
 /// `created/modified` 虚字段；索引可丢弃，版本不符删库重建。
 /// （v5 = M1b S4 块级 FTS5 trigram 表。）
-pub const SCHEMA_VERSION: &str = "6";
+pub const SCHEMA_VERSION: &str = "7";
 
 /// 对账时内容 hash 校验的时间预算。预算内逐篇校验，耗尽后停止并置 `verify_partial`
 /// ——既堵住「保留 mtime 的同长度改写」导致的索引永久偏离，又不让 20k/500MB vault
@@ -118,6 +118,21 @@ pub struct Indexer {
     /// 类型注册表缓存（`iris.yaml` mtime）：index_file 解析属性类型用；
     /// mtime 变化即重载（watcher 触碰后的下一次读取/索引生效）。
     registry_cache: Option<(i64, crate::properties::Registry)>,
+    /// 索引代数：任何写操作自增，用于视图行集缓存失效（v0.4.1）。
+    generation: u64,
+    /// 全量行集缓存：`(代数, 是否含 backlinks)` → 行集。收窄查询不走缓存（本就便宜）。
+    view_rows_cache: Option<ViewRowsCache>,
+}
+
+/// 视图行集缓存项：键 =（索引代数, 是否含 backlinks），值 = 共享行集。
+type ViewRowsCache = ((u64, bool), std::sync::Arc<Vec<view::RowIn>>);
+
+impl Indexer {
+    /// 索引内容变化后调用：自增代数并丢弃行集缓存。
+    fn invalidate_view_rows(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.view_rows_cache = None;
+    }
 }
 
 /// 索引中的属性行（`properties_get` 读取源）。
@@ -438,6 +453,8 @@ impl Indexer {
             done: 0,
             total: 0,
             registry_cache: None,
+            generation: 0,
+            view_rows_cache: None,
         };
         if me.ensure_schema().is_err() {
             // 损坏（含 WAL 残留）：删库重建，不触碰 vault
@@ -450,6 +467,8 @@ impl Indexer {
                 done: 0,
                 total: 0,
                 registry_cache: None,
+                generation: 0,
+                view_rows_cache: None,
             };
             me.ensure_schema()
                 .map_err(|e| CoreError::IndexUnavailable(format!("无法建立索引 schema：{e}")))?;
@@ -511,6 +530,8 @@ impl Indexer {
                parse_error   TEXT
              );
              CREATE INDEX idx_documents_path_nfc ON documents(path_nfc);
+             CREATE INDEX idx_documents_view_rows ON documents(id)
+               WHERE has_frontmatter = 1 AND parse_status = 'ok';
              CREATE TABLE blocks (
                id            INTEGER PRIMARY KEY,
                doc_id        INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -579,6 +600,7 @@ impl Indexer {
 
     /// 单文件事务：upsert document、删旧 blocks、插新 blocks。
     pub fn index_file(&mut self, root: &str, rel_path: &str) -> Result<IndexOutcome, CoreError> {
+        self.invalidate_view_rows();
         let path = match crate::path::resolve_read_target(root, rel_path) {
             Ok(Some(path)) => path,
             Ok(None) => {
@@ -950,6 +972,7 @@ impl Indexer {
 
     /// 删除文件索引；返回需要发 `links.changed` 的文档。
     pub fn remove_file(&mut self, rel_path: &str) -> Vec<String> {
+        self.invalidate_view_rows();
         let doc_id: Option<i64> = self
             .conn
             .query_row(
@@ -1537,74 +1560,267 @@ impl Indexer {
     /// 查询行装配（`view_query` 用）：带 frontmatter 的非 view 笔记 →
     /// `RowIn`（frontmatter 键 + 虚字段 title/path/created/modified/
     /// backlinks/backlinks_count）。
-    pub fn view_rows(&self) -> Result<Vec<view::RowIn>, CoreError> {
-        let mut stmt = self
-            .conn
-            .prepare(
-                // parse_status = 'ok'：frontmatter 无法解析的笔记不进行集（spec v0.31）。
-                // 否则它的 properties 行为空、is_view 判定为 false，会成为每张视图的幽灵行。
-                "SELECT id, path, title, mtime_ms, created_ms FROM documents
-                 WHERE has_frontmatter = 1 AND parse_status = 'ok' ORDER BY path",
-            )
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        let docs: Vec<(i64, String, String, i64, i64)> = stmt
-            .query_map([], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-            })
-            .map_err(|e| CoreError::Internal(e.to_string()))?
-            .collect::<Result<_, _>>()
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
+    /// 视图行集（全量装配；`view_rows_for` 的无收窄回退路径）。
+    pub fn view_rows(&mut self) -> Result<std::sync::Arc<Vec<view::RowIn>>, CoreError> {
+        self.view_rows_for(&view::RowNarrowing::default())
+    }
 
-        // 属性行一次取回
+    /// 按查询的必要条件收窄装配行集（v0.4.1 下推）。
+    ///
+    /// - 收窄只减少装配量，不改语义：`eval_query` 仍对候选集跑完整谓词。
+    /// - `properties` 只按候选 doc_id 装载（不再全表），`links` 仅在查询引用
+    ///   `backlinks` / `backlinks_count` 时装载。
+    /// - 候选集按「文本值命中 ∪ 非文本值」保留：非文本值在求值时是 `Unknown`
+    ///   （行保留并标错），收窄不得把它们丢掉。
+    pub fn view_rows_for(
+        &mut self,
+        narrowing: &view::RowNarrowing,
+    ) -> Result<std::sync::Arc<Vec<view::RowIn>>, CoreError> {
+        // 先决定「有效收窄」：低选择性字段（覆盖过半行）收窄反而更慢，直接放弃。
+        // 有效收窄为空时走全量路径并使用缓存。
+        let total_docs: i64 = if narrowing.constraints.is_empty() {
+            0
+        } else {
+            self.conn
+                .query_row(
+                    "SELECT COUNT(*) FROM documents
+                     WHERE has_frontmatter = 1 AND parse_status = 'ok'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0)
+        };
+        let effective: Vec<&(String, Vec<String>)> = narrowing
+            .constraints
+            .iter()
+            .filter(|(field, _)| {
+                if total_docs == 0 {
+                    return true;
+                }
+                let key_count: i64 = self
+                    .conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM properties WHERE key = ?1",
+                        params![field],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+                key_count * 2 < total_docs
+            })
+            .collect();
+        let use_cache = effective.is_empty();
+        let cache_key = (self.generation, narrowing.needs_backlinks);
+        if use_cache
+            && let Some((key, cached)) = &self.view_rows_cache
+            && *key == cache_key
+        {
+            // 命中：只克隆 Arc 引用，不深拷贝行集。
+            return Ok(std::sync::Arc::clone(cached));
+        }
+        let candidate_ids: Option<Vec<i64>> = if effective.is_empty() {
+            None
+        } else {
+            let mut acc: Option<std::collections::BTreeSet<i64>> = None;
+            for (field, values) in effective.iter() {
+                let mut set = std::collections::BTreeSet::new();
+                // 文本值命中：`value_json` 是 `"…"` 形态的 JSON 字符串。
+                // 非文本值（数字/布尔/数组/非法 JSON）一律保留，交由求值标错。
+                let (sql, params): (String, Vec<String>) = if values.is_empty() {
+                    (
+                        "SELECT doc_id FROM properties WHERE key = ?1".to_string(),
+                        vec![(*field).clone()],
+                    )
+                } else {
+                    let placeholders = values
+                        .iter()
+                        .enumerate()
+                        .map(|(i, _)| format!("?{}", i + 2))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    (
+                        format!(
+                            "SELECT doc_id FROM properties WHERE key = ?1 \
+                             AND (value_json IN ({placeholders}) OR value_json NOT LIKE '\"%')"
+                        ),
+                        std::iter::once((*field).clone())
+                            .chain(
+                                values
+                                    .iter()
+                                    .map(|v| serde_json::Value::String(v.clone()).to_string()),
+                            )
+                            .collect(),
+                    )
+                };
+                let mut stmt = self
+                    .conn
+                    .prepare(&sql)
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
+                let rows = stmt
+                    .query_map(rusqlite::params_from_iter(params.iter()), |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
+                for id in rows {
+                    set.insert(id.map_err(|e| CoreError::Internal(e.to_string()))?);
+                }
+                acc = Some(match acc {
+                    Some(prev) => prev.intersection(&set).copied().collect(),
+                    None => set,
+                });
+                if acc.as_ref().is_some_and(|s| s.is_empty()) {
+                    return Ok(std::sync::Arc::new(Vec::new()));
+                }
+            }
+            // 所有约束都因低选择性被跳过时 acc 为 None → 等价于无收窄（可命中缓存）。
+            acc.map(|s| s.into_iter().collect())
+        };
+
+        // 文档行
+        let docs: Vec<(i64, String, String, i64, i64)> = match &candidate_ids {
+            None => {
+                let mut stmt = self
+                    .conn
+                    .prepare(
+                        // parse_status = 'ok'：frontmatter 无法解析的笔记不进行集（spec v0.31）。
+                        // 否则它的 properties 行为空、is_view 判定为 false，会成为每张视图的幽灵行。
+                        "SELECT id, path, title, mtime_ms, created_ms FROM documents
+                         WHERE has_frontmatter = 1 AND parse_status = 'ok' ORDER BY path",
+                    )
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
+                let rows = stmt
+                    .query_map([], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                    })
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
+                rows.collect::<Result<_, _>>()
+                    .map_err(|e| CoreError::Internal(e.to_string()))?
+            }
+            Some(ids) => {
+                let mut out: Vec<(i64, String, String, i64, i64)> = Vec::new();
+                for chunk in ids.chunks(500) {
+                    let placeholders = chunk
+                        .iter()
+                        .enumerate()
+                        .map(|(i, _)| format!("?{}", i + 1))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let sql = format!(
+                        "SELECT id, path, title, mtime_ms, created_ms FROM documents
+                         WHERE has_frontmatter = 1 AND parse_status = 'ok' AND id IN ({placeholders})
+                         ORDER BY path"
+                    );
+                    let mut stmt = self
+                        .conn
+                        .prepare(&sql)
+                        .map_err(|e| CoreError::Internal(e.to_string()))?;
+                    let rows = stmt
+                        .query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+                            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                        })
+                        .map_err(|e| CoreError::Internal(e.to_string()))?;
+                    for row in rows {
+                        out.push(row.map_err(|e| CoreError::Internal(e.to_string()))?);
+                    }
+                }
+                out.sort_by(|a, b| a.1.cmp(&b.1));
+                out
+            }
+        };
+        if docs.is_empty() {
+            return Ok(std::sync::Arc::new(Vec::new()));
+        }
+
+        // 属性行：只装载候选文档（不再全表）
         let mut props: std::collections::HashMap<i64, Vec<(String, serde_json::Value)>> =
             std::collections::HashMap::new();
-        let mut stmt = self
-            .conn
-            .prepare("SELECT doc_id, key, value_json FROM properties")
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        for row in rows {
-            let (doc_id, key, json) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
-            let value =
-                serde_json::from_str::<serde_json::Value>(&json).unwrap_or(serde_json::Value::Null);
-            props.entry(doc_id).or_default().push((key, value));
+        match &candidate_ids {
+            None => {
+                let mut stmt = self
+                    .conn
+                    .prepare("SELECT doc_id, key, value_json FROM properties")
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
+                let rows = stmt
+                    .query_map([], |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                        ))
+                    })
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
+                for row in rows {
+                    let (doc_id, key, json) =
+                        row.map_err(|e| CoreError::Internal(e.to_string()))?;
+                    let value = serde_json::from_str::<serde_json::Value>(&json)
+                        .unwrap_or(serde_json::Value::Null);
+                    props.entry(doc_id).or_default().push((key, value));
+                }
+            }
+            Some(ids) => {
+                for chunk in ids.chunks(500) {
+                    let placeholders = chunk
+                        .iter()
+                        .enumerate()
+                        .map(|(i, _)| format!("?{}", i + 1))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let sql = format!(
+                        "SELECT doc_id, key, value_json FROM properties
+                         WHERE doc_id IN ({placeholders})"
+                    );
+                    let mut stmt = self
+                        .conn
+                        .prepare(&sql)
+                        .map_err(|e| CoreError::Internal(e.to_string()))?;
+                    let rows = stmt
+                        .query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
+                            Ok((
+                                r.get::<_, i64>(0)?,
+                                r.get::<_, String>(1)?,
+                                r.get::<_, String>(2)?,
+                            ))
+                        })
+                        .map_err(|e| CoreError::Internal(e.to_string()))?;
+                    for row in rows {
+                        let (doc_id, key, json) =
+                            row.map_err(|e| CoreError::Internal(e.to_string()))?;
+                        let value = serde_json::from_str::<serde_json::Value>(&json)
+                            .unwrap_or(serde_json::Value::Null);
+                        props.entry(doc_id).or_default().push((key, value));
+                    }
+                }
+            }
         }
 
-        // 反链来源（NFC 目标键 → 去重来源）
+        // 反链来源（NFC 目标键 → 去重来源）；仅在查询引用 backlinks 时装载。
         let mut backlinks: std::collections::HashMap<String, Vec<String>> =
             std::collections::HashMap::new();
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT target_doc_nfc, source_doc FROM links WHERE target_doc_nfc IS NOT NULL",
-            )
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        let rows = stmt
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        for row in rows {
-            let (target, source) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
-            // backlinks 必须是 NFC 键（spec §2.6）：links.source_doc 存的是磁盘原形
-            // （可能是 NFD），直接用会让 `backlinks contains "Café.md"`（NFC）对 NFD
-            // 文件名失效（v0.4.1）。去重交给后面的 sort + dedup，这里的
-            // `!list.contains()` 是 O(k²) 且完全冗余。
-            backlinks
-                .entry(target)
-                .or_default()
-                .push(normalize_nfc(&source));
+        if narrowing.needs_backlinks {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT target_doc_nfc, source_doc FROM links WHERE target_doc_nfc IS NOT NULL",
+                )
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            for row in rows {
+                let (target, source) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
+                // backlinks 必须是 NFC 键（spec §2.6）：links.source_doc 存的是磁盘原形
+                // （可能是 NFD），直接用会让 `backlinks contains "Café.md"`（NFC）对 NFD
+                // 文件名失效（v0.4.1）。去重交给后面的 sort + dedup。
+                backlinks
+                    .entry(target)
+                    .or_default()
+                    .push(normalize_nfc(&source));
+            }
         }
 
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(docs.len());
         for (id, path, title, mtime_ms, created_ms) in docs {
-            let entries = props.get(&id).cloned().unwrap_or_default();
+            // 取走而非克隆：此前每行深拷贝整个属性 Vec。
+            let entries = props.remove(&id).unwrap_or_default();
             // 行集 = 带 frontmatter 的非 view 笔记（spec §2.6）
             let is_view = entries
                 .iter()
@@ -1645,6 +1861,10 @@ impl Indexer {
                 ),
             );
             out.push(view::RowIn { path, fields });
+        }
+        let out = std::sync::Arc::new(out);
+        if use_cache {
+            self.view_rows_cache = Some((cache_key, std::sync::Arc::clone(&out)));
         }
         Ok(out)
     }
@@ -1841,6 +2061,7 @@ impl Indexer {
                 progress(self.done, total);
             }
         }
+        self.invalidate_view_rows();
         self.resolve_all_links()?;
         Ok(self.status())
     }

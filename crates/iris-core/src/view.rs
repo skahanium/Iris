@@ -126,6 +126,92 @@ pub struct ViewQueryResult {
     pub truncated: bool,
 }
 
+/// 行集收窄的「必要条件」（v0.4.1 下推）。
+///
+/// 只取**顶层 `and` 链**上的字符串等值 / `in` 谓词：它们是行必须满足的条件，
+/// 可以安全地把候选集收窄；`or` / `not` 分支下的条件不是必要条件，不参与收窄。
+/// 收窄只减少装配量，**不改变语义**——`eval_query` 仍对候选集跑完整谓词。
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RowNarrowing {
+    /// `(字段, 允许的字符串值)`；值列表为空表示「该字段必须存在」。
+    pub constraints: Vec<(String, Vec<String>)>,
+    /// 查询是否引用 `backlinks` / `backlinks_count`（决定是否装载 links 表）。
+    pub needs_backlinks: bool,
+}
+
+/// 虚字段：不是可写 frontmatter 键，不参与收窄。
+const VIRTUAL_FIELDS: [&str; 6] = [
+    "path",
+    "created",
+    "modified",
+    "backlinks",
+    "backlinks_count",
+    "title",
+];
+
+pub fn derive_row_narrowing(query: &Query) -> RowNarrowing {
+    let mut out = RowNarrowing::default();
+    let mut stack: Vec<&Pred> = Vec::new();
+    if let Some(pred) = &query.pred {
+        stack.push(pred);
+    }
+    while let Some(pred) = stack.pop() {
+        match pred {
+            Pred::And(terms) => {
+                for term in terms.iter().rev() {
+                    stack.push(term);
+                }
+            }
+            Pred::Cmp { field, op, lit } => {
+                if VIRTUAL_FIELDS.contains(&field.as_str()) {
+                    continue;
+                }
+                let values: Vec<String> = match (op, lit) {
+                    (CmpOp::Eq, Lit::Str(s)) => vec![s.clone()],
+                    (CmpOp::In, Lit::List(items)) => {
+                        let all_str = items.iter().all(|i| matches!(i, Lit::Str(_)));
+                        if !all_str {
+                            continue;
+                        }
+                        items
+                            .iter()
+                            .filter_map(|i| match i {
+                                Lit::Str(s) => Some(s.clone()),
+                                _ => None,
+                            })
+                            .collect()
+                    }
+                    // 数字/布尔/其它算子不收窄：值侧 JSON 形态不唯一，收窄有误判风险。
+                    _ => continue,
+                };
+                if !out.constraints.iter().any(|(f, _)| f == field) {
+                    out.constraints.push((field.clone(), values));
+                }
+            }
+            // `or` / `not` 下的条件不是必要条件。
+            Pred::Or(_) | Pred::Not(_) => {}
+        }
+    }
+    // backlinks 是否被引用（谓词 / 排序 / 列 / 分组任一处）。
+    let mut referenced: Vec<String> = Vec::new();
+    if let Some(pred) = &query.pred {
+        collect_pred_fields(pred, &mut referenced);
+    }
+    for (f, _) in &query.sort {
+        referenced.push(f.clone());
+    }
+    if let Some(cols) = &query.columns {
+        referenced.extend(cols.iter().cloned());
+    }
+    if let Some(g) = &query.group {
+        referenced.push(g.clone());
+    }
+    out.needs_backlinks = referenced
+        .iter()
+        .any(|f| f == "backlinks" || f == "backlinks_count");
+    out
+}
+
 /// 新建行的类型与可预填等值条件（spec v0.31 / ADR-0015）。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct RowPrefill {
@@ -1291,9 +1377,10 @@ pub fn epoch_ms_to_date(ms: i64) -> String {
 
 /// 执行查询：过滤（三值）→ 排序 → 字段投影 → limit。
 /// 返回 (行集, truncated)。
-pub fn eval_query(query: &Query, rows: Vec<RowIn>) -> (Vec<RowOut>, bool) {
-    // 谓词过滤：真/未知保留，未知标 error；假丢弃
-    let mut kept: Vec<(RowIn, Option<String>)> = Vec::new();
+pub fn eval_query(query: &Query, rows: &[RowIn]) -> (Vec<RowOut>, bool) {
+    // 谓词过滤：真/未知保留，未知标 error；假丢弃。
+    // 接受切片而非 Vec：行集以 Arc 缓存（v0.4.1），按值传入会迫使整份深拷贝。
+    let mut kept: Vec<(&RowIn, Option<String>)> = Vec::new();
     for row in rows {
         match query.pred.as_ref() {
             None => kept.push((row, None)),
@@ -1366,25 +1453,29 @@ pub fn eval_query(query: &Query, rows: Vec<RowIn>) -> (Vec<RowOut>, bool) {
     let rows: Vec<RowOut> = kept
         .into_iter()
         .map(|(row, error)| {
-            let mut fields = row.fields;
-            if query.columns.is_none() {
+            // 有 columns 时直接按 wanted 投影，不先整表克隆（行集可能是 Arc 缓存的共享数据）。
+            let mut fields = if query.columns.is_none() {
                 // 缺省 columns：保留全部行字段（列由 UI 并集）
+                row.fields.clone()
             } else {
                 let mut projected = BTreeMap::new();
                 for f in &wanted {
                     projected.insert(
                         f.clone(),
-                        fields.get(f).cloned().unwrap_or(serde_json::Value::Null),
+                        row.fields
+                            .get(f)
+                            .cloned()
+                            .unwrap_or(serde_json::Value::Null),
                     );
                 }
-                fields = projected;
-            }
-            // 确保 where/sort 字段即使无 columns 也可见（冻结形状要求）
+                projected
+            };
+            // 确保 where/sort/group 字段即使无 columns 也可见（冻结形状要求）
             for f in &wanted {
                 fields.entry(f.clone()).or_insert(serde_json::Value::Null);
             }
             RowOut {
-                path: row.path,
+                path: row.path.clone(),
                 fields,
                 error,
             }
@@ -1463,7 +1554,7 @@ mod tests {
                 fields: fields(&[("status", serde_json::Value::from(""))]),
             },
         ];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(
             out.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
             vec!["exact.md"]
@@ -1495,7 +1586,7 @@ mod tests {
                 fields: fields(&[("status", serde_json::Value::from("source"))]),
             },
         ];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(
             out.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
             vec!["empty.md", "missing.md"]
@@ -1522,7 +1613,7 @@ mod tests {
                 ("status", serde_json::Value::from("在读")),
             ]),
         }];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(out[0].fields.get("title").unwrap(), "乙");
         assert!(out[0].fields.contains_key("status"));
         assert_eq!(out[0].fields.get("year"), Some(&serde_json::Value::Null));
@@ -1548,7 +1639,7 @@ mod tests {
                 fields: fields(&[("rating", serde_json::Value::from(4.0))]),
             },
         ];
-        let (out, truncated) = eval_query(&q, rows);
+        let (out, truncated) = eval_query(&q, &rows);
         assert!(truncated);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].path, "a.md");
@@ -1869,7 +1960,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(out.len(), 1, "类型不符不得丢行");
         assert_eq!(out[0].error.as_deref(), Some("字段类型不符"));
     }
@@ -1898,7 +1989,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows.clone());
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(
             out.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
             vec!["new.md"]
@@ -1915,7 +2006,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows.clone());
+        let (out, _) = eval_query(&q, &rows);
         assert!(out.is_empty());
         let q = Query {
             pred: Some(Pred::Cmp {
@@ -1928,7 +2019,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(out.len(), 2);
     }
 
@@ -1959,7 +2050,7 @@ mod tests {
             path: "a.md".into(),
             fields: BTreeMap::new(),
         }];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert!(out.is_empty(), "缺失字段不应等于空串：{out:?}");
 
         let q = Query {
@@ -1977,7 +2068,7 @@ mod tests {
             path: "a.md".into(),
             fields: BTreeMap::new(),
         }];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(out.len(), 1);
     }
 
@@ -2012,7 +2103,7 @@ mod tests {
                 fields: BTreeMap::new(),
             },
         ];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         let paths: Vec<&str> = out.iter().map(|r| r.path.as_str()).collect();
         // 真 + 未知保留（默认 path 升序），假/缺失丢弃（缺失有序比较为假）
         assert_eq!(paths, vec!["bad.md", "ok.md"]);
@@ -2053,7 +2144,7 @@ mod tests {
                 limit: None,
                 group: None,
             };
-            let (out, _) = eval_query(&q, rows.clone());
+            let (out, _) = eval_query(&q, &rows);
             out.iter().map(|r| r.path.clone()).collect::<Vec<_>>()
         };
         // contains：text 子串
@@ -2155,7 +2246,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows.clone());
+        let (out, _) = eval_query(&q, &rows);
         let paths: Vec<&str> = out.iter().map(|r| r.path.as_str()).collect();
         assert_eq!(paths, vec!["num.md", "str.md"]);
         assert_eq!(
@@ -2175,7 +2266,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         let paths: Vec<&str> = out.iter().map(|r| r.path.as_str()).collect();
         // not True=False 丢弃 num；not Unknown=Unknown 保留 str；not False=True 保留 miss
         assert_eq!(paths, vec!["miss.md", "str.md"]);
@@ -2210,7 +2301,7 @@ mod tests {
                 fields: fields(&[("rating", serde_json::Value::from(5.0))]),
             },
         ];
-        let (out, truncated) = eval_query(&q, rows);
+        let (out, truncated) = eval_query(&q, &rows);
         assert!(truncated);
         // 并列按 title UTF-8 字节序：乙(U+4E59) < 甲(U+7532) → b.md 先
         assert_eq!(

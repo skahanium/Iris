@@ -1,9 +1,12 @@
-//! M2 S2 视图查询 E3：2k/20k 规模观测。
+//! 视图查询性能门（spec §4.1「视图查询」：2k p95 < 50ms 硬门槛；20k p95 < 200ms 记录线）。
 //!
 //! 这些用例默认 `#[ignore]`（与 M1b 搜索预算同一纪律），由
 //! `scripts/perf-views.sh` 显式运行并把观测值写入
-//! `docs/m2/evidence/v0.4.0/`。S0 未给出视图查询的数值预算；此处记录
-//! p50/p95，并用宽松上界防退化，正式判定留 S6 复核。
+//! `docs/m2/evidence/v0.4.1/`。
+//!
+//! v0.4.1：阈值从「防退化宽松上界」（1s / 5s，比实测宽 60 倍、10× 回归也不会红）
+//! 收紧为 spec 预算本身。优化后实测（单线程，与脚本同口径）：
+//! 2k p50≈1.0ms / p95≈1.4ms，20k p50≈13.7ms / p95≈13.7ms，DSL 全量 2k p50≈0.9ms。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -86,7 +89,10 @@ fn view_query_2k_p50_p95() {
     let index_ms = started.elapsed();
     let (p50, p95) = measure(&session, 20);
     eprintln!("view_query_2k index={index_ms:?} p50={p50:?} p95={p95:?} rows=200");
-    assert!(p95 < Duration::from_millis(1_000), "2k 防退化上界：{p95:?}");
+    assert!(
+        p95 < Duration::from_millis(50),
+        "2k 视图查询 p95 超 spec §4.1 硬门槛（50ms）：{p95:?}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -101,10 +107,7 @@ fn view_query_20k_p50_p95() {
     let index_ms = started.elapsed();
     let (p50, p95) = measure(&session, 5);
     eprintln!("view_query_20k index={index_ms:?} p50={p50:?} p95={p95:?} rows=200");
-    assert!(
-        p95 < Duration::from_millis(5_000),
-        "20k 防退化上界：{p95:?}"
-    );
+    assert!(p95 < Duration::from_millis(200), "20k 防退化上界：{p95:?}");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -138,7 +141,7 @@ fn tag_filter_2k_p50_p95() {
     let p95 = times[(times.len() - 1) * 95 / 100];
     eprintln!("tag_filter_2k index={index_ms:?} p50={p50:?} p95={p95:?}");
     assert!(
-        p95 < Duration::from_millis(1_000),
+        p95 < Duration::from_millis(50),
         "2k tag: 防退化上界：{p95:?}"
     );
     let _ = fs::remove_dir_all(&root);
@@ -172,7 +175,7 @@ fn view_query_full_dsl_2k_p50_p95() {
     let p95 = times[(times.len() - 1) * 95 / 100];
     eprintln!("view_query_full_dsl_2k index={index_ms:?} p50={p50:?} p95={p95:?}");
     assert!(
-        p95 < Duration::from_millis(1_000),
+        p95 < Duration::from_millis(50),
         "2k DSL 防退化上界：{p95:?}"
     );
     let _ = fs::remove_dir_all(&root);

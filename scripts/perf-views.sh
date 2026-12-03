@@ -2,13 +2,14 @@
 # M2 S2 视图查询 E3（headless，release/基准机可复跑）。
 # 用法：bash scripts/perf-views.sh [--full]
 #   --full  追加 20k 视图查询（release，约 1–3 分钟）
+# 口径（v0.4.1）：阈值即 spec §4.1 预算本身；单线程运行（并行会互相抢 CPU 造成假回归）。
 # 口径：release；debug 下 SQLite 未优化，不代表用户构建。
-# S0 未给视图查询数值预算；本脚本记录 2k/20k 的 p50/p95 与索引耗时，
-# 用测试内宽松上界防退化，正式预算判定留 S6。
+# v0.4.1 起 spec §4.1 已有「视图查询」预算，测试内阈值即预算本身
+# （2k p95 < 50ms 硬门槛 / 20k p95 < 200ms 记录线）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$ROOT/docs/m2/evidence/v0.4.0"
+OUT="$ROOT/docs/m2/evidence/v0.4.1"
 FULL=0
 for arg in "$@"; do
   case "$arg" in
@@ -22,13 +23,13 @@ done
 mkdir -p "$OUT"
 
 {
-  echo "M2 S2/S4 视图查询与 tag: 过滤 E3（v0.4.0）"
+  echo "视图查询与 tag: 过滤性能门（v0.4.1 · spec §4.1：2k p95<50ms / 20k p95<200ms）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  cargo test --release -p iris-core --test view_perf view_query_2k_p50_p95 -- --ignored --nocapture
-  cargo test --release -p iris-core --test view_perf tag_filter_2k_p50_p95 -- --ignored --nocapture
-  cargo test --release -p iris-core --test view_perf view_query_full_dsl_2k_p50_p95 -- --ignored --nocapture
+  cargo test --release -p iris-core --test view_perf view_query_2k_p50_p95 -- --ignored --nocapture --test-threads=1
+  cargo test --release -p iris-core --test view_perf tag_filter_2k_p50_p95 -- --ignored --nocapture --test-threads=1
+  cargo test --release -p iris-core --test view_perf view_query_full_dsl_2k_p50_p95 -- --ignored --nocapture --test-threads=1
   if [ "$FULL" = "1" ]; then
-    cargo test --release -p iris-core --test view_perf view_query_20k_p50_p95 -- --ignored --nocapture
+    cargo test --release -p iris-core --test view_perf view_query_20k_p50_p95 -- --ignored --nocapture --test-threads=1
   else
     echo "20k: 未运行（加 --full 运行规模观测）"
   fi

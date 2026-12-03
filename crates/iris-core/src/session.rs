@@ -1092,112 +1092,20 @@ impl Session {
     /// 查询语法错误**不是** IPC 失败：`errors` 非空 + 空行集返回。
     /// 未知 layout 等可降级情形进 `warnings`，不清行集（spec v0.29）。
     /// 非 `type: view` 笔记视同视图不存在（`NOT_FOUND`）。
+    ///
+    /// v0.4.1：外壳可先取 `view_query_parts` 再调 `view_query_with`，把重活放在
+    /// session 锁之外——此前整段查询（读视图笔记 + 全量行集装配 + 求值）都持全局
+    /// session 锁，会阻塞 `doc.save` 等全部 IPC，威胁 §4.1「保存 <100ms」。
     pub fn view_query(&self, view_path: &str) -> Result<crate::view::ViewQueryResult, CoreError> {
-        if view_path.trim().is_empty() || !view_path.ends_with(".md") {
-            return Err(CoreError::InvalidParams);
-        }
-        let doc = self.vault()?.read_doc(view_path).map_err(|e| match e {
-            CoreError::DocNotFound => CoreError::NotFound,
-            CoreError::InvalidPath => CoreError::InvalidParams,
-            other => other,
-        })?;
-        let (spec, mut errors, mut warnings) = crate::view::parse_view_note(&doc.text);
-        if !crate::view::is_view_note(&doc.text) {
-            // 疑似视图（spec v0.31）：frontmatter 无法解析但正文含 `iris` 块时，返回结构化
-            // `errors`（行集为空）而不是 `NOT_FOUND`——否则用户只会看到「视图不存在」，
-            // 无从得知是 frontmatter 坏了。
-            let parsed = crate::parser::parse_doc(&doc.text);
-            let fm = crate::properties::parse_doc_frontmatter(&doc.text);
-            let fm_broken = parsed.frontmatter_error.is_some() || fm.error.is_some();
-            let (iris_src, block_errors, _line) = crate::view::extract_iris_block(&doc.text);
-            let has_iris = !iris_src.is_empty() || !block_errors.is_empty();
-            if !(fm_broken && has_iris) {
-                return Err(CoreError::NotFound);
-            }
-            if errors.is_empty() {
-                errors.push("frontmatter 无法解析，无法确认 `type: view`".to_string());
-            }
-        }
+        let (index, root) = self.view_query_parts()?;
+        view_query_with(&index, &root, view_path)
+    }
+
+    /// 视图查询所需的最小状态：索引句柄与 vault 根（v0.4.1 锁外求值）。
+    pub fn view_query_parts(&self) -> Result<(Arc<Mutex<Indexer>>, String), CoreError> {
         let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        let rows = idx.view_rows()?;
-        drop(idx);
-        let (mut out_rows, mut truncated) = crate::view::eval_query(&spec.query, rows);
-        if !errors.is_empty() {
-            // 仅结构化查询错误清行集；warnings 不清（未知 layout 回退 table 等）。
-            out_rows.clear();
-            truncated = false;
-        }
-        // 服务端行数上限（spec §4.1）：无 `limit` 子句时也不得超过 MAX_VIEW_ROWS，
-        // 避免 20k vault 一次把全部行序列化过 IPC。
-        if errors.is_empty()
-            && spec.query.limit.is_none()
-            && out_rows.len() > crate::view::MAX_VIEW_ROWS
-        {
-            out_rows.truncate(crate::view::MAX_VIEW_ROWS);
-            truncated = true;
-        }
-        let columns = crate::view::result_columns(&spec.query, &out_rows);
-        let name = spec.name.clone().unwrap_or_else(|| {
-            std::path::Path::new(view_path)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| view_path.to_string())
-        });
-        // group 字段类型校验（S4）：应为 select / multi_select；不符记警告不清行集。
-        // 只对行集里实际出现的类型告警，避免注册表里无关类型刷屏。
-        if let Some(group) = spec.query.group.as_deref() {
-            let registry = crate::properties::load_registry(&std::path::PathBuf::from(
-                self.vault()?.root_string(),
-            ));
-            let mut present_types: Vec<String> = Vec::new();
-            for row in &out_rows {
-                if let Some(serde_json::Value::String(t)) = row.fields.get("type")
-                    && !present_types.contains(t)
-                {
-                    present_types.push(t.clone());
-                }
-            }
-            for type_name in present_types {
-                let Some(type_def) = registry.types.get(&type_name) else {
-                    continue;
-                };
-                if let Some(def) = type_def.properties.get(group)
-                    && def.type_ != "select"
-                    && def.type_ != "multi_select"
-                {
-                    warnings.push(format!(
-                        "group 字段 `{group}` 在类型 `{type_name}` 中为 `{}`（应为 select/multi_select）",
-                        def.type_
-                    ));
-                }
-            }
-        }
-        // errors / warnings 各自去重（不能共用一个集合，否则同文案 warning 会被吞掉）。
-        let mut seen_errors = std::collections::HashSet::new();
-        let mut seen_warnings = std::collections::HashSet::new();
-        errors.retain(|e| seen_errors.insert(e.clone()));
-        warnings.retain(|w| seen_warnings.insert(w.clone()));
-        // row_type 返回「view.addRow 将实际使用的类型」：声明值优先，否则 where 推导值。
-        // 两者都不可得时为 null，界面必须禁用「新建行」（commands.md / ADR-0015）。
-        let effective_row_type = spec
-            .row_type
-            .clone()
-            .or_else(|| crate::view::derive_row_prefill(&spec.query).row_type);
-        Ok(crate::view::ViewQueryResult {
-            name,
-            layout: spec.layout,
-            group: spec.query.group.clone(),
-            folder: spec.folder.clone(),
-            row_type: effective_row_type,
-            columns,
-            rows: out_rows,
-            errors,
-            warnings,
-            truncated,
-        })
+        let root = self.vault()?.root_string();
+        Ok((index, root))
     }
 
     /// 只读：文档属性快照（M1b S1，commands 冬结）。
@@ -1352,6 +1260,121 @@ impl Session {
 }
 
 /// 行创建自动名 `未命名-YYYYMMDD-HHmmss`（本地时区；commands 冻结）。
+/// 视图查询（v0.4.1：可在 session 锁外调用）。
+///
+/// 只依赖索引句柄与 vault 根：读视图笔记走 `vault::read_doc`（自由函数），
+/// 注册表按 root 重新装载，行集按查询的必要条件收窄装配。
+pub fn view_query_with(
+    index: &Arc<Mutex<Indexer>>,
+    root: &str,
+    view_path: &str,
+) -> Result<crate::view::ViewQueryResult, CoreError> {
+    if view_path.trim().is_empty() || !view_path.ends_with(".md") {
+        return Err(CoreError::InvalidParams);
+    }
+    let doc = crate::vault::read_doc(root, view_path).map_err(|e| match e {
+        CoreError::DocNotFound => CoreError::NotFound,
+        CoreError::InvalidPath => CoreError::InvalidParams,
+        other => other,
+    })?;
+    let (spec, mut errors, mut warnings) = crate::view::parse_view_note(&doc.text);
+    if !crate::view::is_view_note(&doc.text) {
+        // 疑似视图（spec v0.31）：frontmatter 无法解析但正文含 `iris` 块时，返回结构化
+        // `errors`（行集为空）而不是 `NOT_FOUND`——否则用户只会看到「视图不存在」，
+        // 无从得知是 frontmatter 坏了。
+        let parsed = crate::parser::parse_doc(&doc.text);
+        let fm = crate::properties::parse_doc_frontmatter(&doc.text);
+        let fm_broken = parsed.frontmatter_error.is_some() || fm.error.is_some();
+        let (iris_src, block_errors, _line) = crate::view::extract_iris_block(&doc.text);
+        let has_iris = !iris_src.is_empty() || !block_errors.is_empty();
+        if !(fm_broken && has_iris) {
+            return Err(CoreError::NotFound);
+        }
+        if errors.is_empty() {
+            errors.push("frontmatter 无法解析，无法确认 `type: view`".to_string());
+        }
+    }
+    let narrowing = crate::view::derive_row_narrowing(&spec.query);
+    let rows = {
+        let mut idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.view_rows_for(&narrowing)?
+    };
+    let (mut out_rows, mut truncated) = crate::view::eval_query(&spec.query, &rows);
+    if !errors.is_empty() {
+        // 仅结构化查询错误清行集；warnings 不清（未知 layout 回退 table 等）。
+        out_rows.clear();
+        truncated = false;
+    }
+    // 服务端行数上限（spec §4.1）：无 `limit` 子句时也不得超过 MAX_VIEW_ROWS，
+    // 避免 20k vault 一次把全部行序列化过 IPC。
+    if errors.is_empty()
+        && spec.query.limit.is_none()
+        && out_rows.len() > crate::view::MAX_VIEW_ROWS
+    {
+        out_rows.truncate(crate::view::MAX_VIEW_ROWS);
+        truncated = true;
+    }
+    let columns = crate::view::result_columns(&spec.query, &out_rows);
+    let name = spec.name.clone().unwrap_or_else(|| {
+        std::path::Path::new(view_path)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| view_path.to_string())
+    });
+    // group 字段类型校验（S4）：应为 select / multi_select；不符记警告不清行集。
+    // 只对行集里实际出现的类型告警，避免注册表里无关类型刷屏。
+    if let Some(group) = spec.query.group.as_deref() {
+        let registry = crate::properties::load_registry(std::path::Path::new(root));
+        let mut present_types: Vec<String> = Vec::new();
+        for row in &out_rows {
+            if let Some(serde_json::Value::String(t)) = row.fields.get("type")
+                && !present_types.contains(t)
+            {
+                present_types.push(t.clone());
+            }
+        }
+        for type_name in present_types {
+            let Some(type_def) = registry.types.get(&type_name) else {
+                continue;
+            };
+            if let Some(def) = type_def.properties.get(group)
+                && def.type_ != "select"
+                && def.type_ != "multi_select"
+            {
+                warnings.push(format!(
+                    "group 字段 `{group}` 在类型 `{type_name}` 中为 `{}`（应为 select/multi_select）",
+                    def.type_
+                ));
+            }
+        }
+    }
+    // errors / warnings 各自去重（不能共用一个集合，否则同文案 warning 会被吞掉）。
+    let mut seen_errors = std::collections::HashSet::new();
+    let mut seen_warnings = std::collections::HashSet::new();
+    errors.retain(|e| seen_errors.insert(e.clone()));
+    warnings.retain(|w| seen_warnings.insert(w.clone()));
+    // row_type 返回「view.addRow 将实际使用的类型」：声明值优先，否则 where 推导值。
+    // 两者都不可得时为 null，界面必须禁用「新建行」（commands.md / ADR-0015）。
+    let effective_row_type = spec
+        .row_type
+        .clone()
+        .or_else(|| crate::view::derive_row_prefill(&spec.query).row_type);
+    Ok(crate::view::ViewQueryResult {
+        name,
+        layout: spec.layout,
+        group: spec.query.group.clone(),
+        folder: spec.folder.clone(),
+        row_type: effective_row_type,
+        columns,
+        rows: out_rows,
+        errors,
+        warnings,
+        truncated,
+    })
+}
+
 fn auto_row_name() -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
