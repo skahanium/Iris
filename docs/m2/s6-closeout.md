@@ -1,6 +1,6 @@
 # M2 S6 · 收口与验收
 
-> 所属：M2 · 依赖：S0–S5 · 规模：M（3–5 天） · 状态：**完成（2026-12-03）**；DoD/E1/性能/文档/版本全过，合入 main + tag 见 results §4
+> 所属：M2 · 依赖：S0–S5 · 规模：M（3–5 天） · 状态：**完成（2026-12-03）**；DoD/E1/性能/文档/版本全过，合入 main + tag 见 results §5
 > 总纲：[plan.md](plan.md) · 验收：[acceptance.md](acceptance.md) · 结果：[results.md](results.md)
 
 ## 1. 目标

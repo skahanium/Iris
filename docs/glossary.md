@@ -5,14 +5,14 @@
 | 术语 | 定义 |
 |---|---|
 | vault | 一个普通文件夹；打开它即打开全部数据 |
-| M1a / M1b | 里程碑拆分：M1a = 身份与链接（v0.2.0，补丁 v0.2.1–v0.2.3）；M1b = 属性、搜索与改链（v0.3.0） |
+| M1a / M1b / M2 | 里程碑拆分：M1a = 身份与链接（v0.2.0，补丁 v0.2.1–v0.2.6）；M1b = 属性、搜索与改链（v0.3.0，补丁 v0.3.1）；M2 = 视图与设置（v0.4.0，收口补丁 v0.4.1） |
 | closeout / 收口 | 阶段末的缺陷修复、证据重跑、文档收敛与版本合入；不是新功能阶段 |
 | handoff / 交接 | 上一阶段交给下一阶段的入口、契约门槛、残余项与证据位置 |
 | E1 | 真实应用进程 + 真实 vault + 磁盘/审计证据；应用级 DoD 必需 |
 | E2 | 内核或会话级测试/集成；不替代 E1 |
 | E3 | bench、代理或模拟；只能证明局部性能/逻辑，不能冒充 E1 |
 | S | 环境性 SKIP（如无可挂载小卷）；不计入通过数，发布门需显式通过 |
-| curated acceptance corpus | 仓库内人工构造的验收语料（`dogfood/m1a`）；不是真实个人 dogfood |
+| curated acceptance corpus | 仓库内人工构造的验收语料（`dogfood/m0`、`dogfood/m1a`、`dogfood/m1b`）；不是真实个人 dogfood，DoD 引用它时必须标 PARTIAL/curated |
 
 | 文档 / document | 一个 `.md` 文件；标题 = 文件名 |
 | 块 / block | 可寻址单元：段落、标题、列表项、引用段落、代码块、公式块、表格、HTML 块、脚注定义 |
@@ -32,7 +32,12 @@
 | 视图 / view | 一篇 `type: view` 的笔记，含查询与布局 |
 | 查询 / query | `iris` 代码块中的 `where / sort / limit / columns / group` |
 | 布局 / layout | `table` 或 `board` |
-| 文本内核 / kernel | 由文件推导结构的无头逻辑：fs、parser、identity、index、resolver、query、search、export、commands |
+| 行集 / row set | 视图查询返回的笔记行；= 带 frontmatter 的非 `view` 笔记，frontmatter 无法解析的笔记不进行集 |
+| 行类型 / row_type | 视图 frontmatter 的可选键，声明 `view.addRow` 新建行的类型；缺省从 `where` 的 `type =` 唯一候选推导（ADR-0015） |
+| 分组 / group | 看板的分组字段，写在 `iris` 块的 `group` 子句；必须是 `select` / `multi_select`，且**必须进入行字段投影** |
+| 视图本地状态 | 列宽/排序/折叠，落 `.iris/view_state.json`，可丢弃、不进真相层（ADR-0014） |
+| 单步撤销 | 属性写回后的「已写入 · 撤销」提示；不进 CM6 撤销栈（spec §3.1/§3.3） |
+| 文本内核 / kernel | 由文件推导结构的无头逻辑；模块清单以 `crates/iris-core/src/lib.rs` 的 `pub mod` 与 [architecture.md](architecture.md) §2 表为准（`path / write / vault / watcher / index / session / parser / resolver / rename / properties / view / view_state / search / model / error / event / commands`） |
 | 外壳 / shell | Tauri WebView 中的界面与编辑器，只消费内核 |
 | 三形态 | 每个语法扩展必须具备：CommonMark 退化、Iris 渲染、导出映射（Typst / docx） |
 | 退化 | 在非 Iris 渲染器中可读、无害的呈现 |

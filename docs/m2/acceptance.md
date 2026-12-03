@@ -1,8 +1,8 @@
 # M2 macOS 验收档案（v0.4.0）
 
-> 日期：2026-12-03 · 结论：**M2（macOS）技术验收通过**；10 查询 DoD **PASS**（金样 11/11 + 真实库 120 条抽样）；视图文件 git 版本化 **PASS**；真实个人 dogfood 顺延 M4；Windows 未实测（platforms 承诺 v1.1）。S0–S3/S4 自检修复分别入册 spec v0.29/v0.30，未另开补丁分支（均在 v0.4.0 分支合入前完成）。
+> 日期：2026-12-03（2026-12-04 复核）· 结论：**M2（macOS）技术验收通过，但 v0.4.0 的验收记录与实测存在偏差，由 v0.4.1 收口**；10 查询 DoD **PASS（金样 11/11 + `dogfood/m1b` 120 条 curated 语料全量执行，非真实个人 dogfood）**；视图文件 git 版本化 **PASS（证据为脚本自造 fixture，见 results §2）**；真实个人 dogfood 顺延 M4；Windows 未实测（platforms 承诺 v1.1）。S0–S3/S4 自检修复分别入册 spec v0.29/v0.30；v0.4.1 的契约修订入册 spec v0.31 / ADR-0015。
 > 机器：Apple Silicon（M 系）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟
-> 基线：`v0.4.0` 版本分支（S0–S6）· 契约：[spec](../spec.md)（v0.30）· [commands](../commands.md) · [platforms](../platforms.md)
+> 基线：`v0.4.0` 版本分支（S0–S6）· 契约：[spec](../spec.md)（v0.30 → v0.31）· [commands](../commands.md) · [platforms](../platforms.md)
 
 本表是 M2 **唯一**的 pass/fail/证据矩阵；性能数字、残余项与 M3 输入只在 [results.md](results.md) 维护。步骤施工文档已归档到 [archive/](archive/)。
 
@@ -28,23 +28,23 @@
 | S4-3 | `tag:` 文件树过滤（精确成员/大小写/多 tag AND/与 all: 共存） | PASS | `tree.test.ts` 5 项；`accept-m2-s4.sh`（`tag:注意力` matched=lit-000/lit-001） |
 | S4-4 | DSL 全量/`tag:` E3 观测 | PASS | `m2-views-perf.txt`：DSL 全量 2k p50=5.4ms、`tag:` 装配 2k p50=13.9ms |
 | S5-1 | `view.create`/`view.addRow` 命令（参数/返回/错误与 commands.md 一致） | PASS | `view_create_and_add_row_commands`（模板/重名/空参/无 folder/非视图） |
-| S5-2 | 单元格编辑：八类控件 + property.set + 单步撤销 + 失败保留草稿 | PASS | ViewPane 组件测试 4 项；`accept-m2-edit.sh`（`title=新建文献` 磁盘写入） |
-| S5-3 | 看板：group 列序/拖拽换列/键盘等价/空列「拖到此处」 | PASS | BoardPane + ViewPane 看板换列测试（onMoveRow 写回 group） |
+| S5-2 | 单元格编辑：八类控件 + property.set + 单步撤销 + 失败保留草稿 | **PARTIAL（v0.4.1 修）** | 组件测试 4 项 + `accept-m2-edit.sh` 只覆盖命令级写盘。**复核发现：真实路径下单元格提交会 `attachDoc` 跳走到行笔记（视图消失），且视图路径未接单步撤销；`accept-m2-edit.sh` 的 fixture 专门注册了 `note` 类型才使写回成功** |
+| S5-3 | 看板：group 列序/拖拽换列/键盘等价/空列「拖到此处」 | **FAIL（v0.4.1 修）** | 组件测试用 mock 行数据（fields 含 status），**未覆盖 `group` + `columns` 组合**。复核实测：仓库自带 `状态看板.md` 的 `group` 字段未进投影，全部卡片落入「未分组」，拖回「未分组」写 `null` 删键（spec v0.31 / ADR-0015 已修） |
 | S5-4 | 视图管理：数据库分区 + 普通列表隐藏 view + view.create 入口 | PASS | FileTree 数据库分区；App 集成测试改走分区 |
-| S6-1 | DoD：10 查询复现 | PASS | `m2-dod-report.txt`：金样 11/11 + dogfood 120 条 10/10（120/40/40/120/16/120/10/10/80/120 行） |
-| S6-2 | 视图文件 git 版本化（提交/diff/合并） | PASS | `m2-dod-git.txt`、`m2-dod-view.diff`（13 行，含 `-rating>=4/+rating>=3`） |
+| S6-1 | DoD：10 查询复现 | PASS（判据偏弱） | `m2-dod-report.txt`：金样 11/11 + `dogfood/m1b` 120 条 10/10（120/40/40/120/16/120/10/10/80/120 行）。**`dod_sample.rs` 只断言 `rows > 0`，行集退化成 1 行仍 PASS；v0.4.1 改为精确行数断言** |
+| S6-2 | 视图文件 git 版本化（提交/diff/合并） | PASS（证据强度低） | `m2-dod-git.txt`（仅一行 `git_versioning_ok=true`）、`m2-dod-view.diff`（13 行）。**取证在临时仓库用脚本自造文件，未触及真实 vault；`MERGE=ok` 在成功/失败两分支都赋值。v0.4.1 改为真实 vault 副本 + 原始 git 输出落盘** |
 | S6-3 | E1 成功路径 + 失败注入（prefs 写失败/property.set 冲突/view.addRow 无 folder/逃逸路径） | PASS | 三个 `accept-m2-*.sh` + `m2_error_matrix_failure_injection`（WRITE_CONFLICT 不落盘） |
 | S6-4 | 性能：2k/20k 视图查询、`tag:`、DSL 全量、设置即时生效 | PASS | `m2-views-perf.txt`；设置即时生效见 `m2-settings-markers.jsonl`（`settings_effective`） |
-| S6-5 | 文档同步：acceptance/results/evidence/roadmap/spec/README/归档 | PASS | 本档案 + [results](results.md) + [evidence](evidence/README.md) + `archive/` |
-| S6-6 | 版本/门禁：0.4.0 三处同步；fmt/clippy/test、typecheck/lint/test/build | PASS | `check-version.sh 0.4.0`、`check-boundaries.sh`；见 §2 |
-| S6-7 | 合入 `main` 并打 annotated tag `v0.4.0` | PASS | 合并提交与 tag（见 results §4） |
+| S6-5 | 文档同步：acceptance/results/evidence/roadmap/spec/README/归档 | **FAIL（v0.4.1 修）** | 复核发现：`README.md` / `docs/README.md` / `docs/platforms.md` 自 S0 起未同步（仍写 spec v0.26、M2 待评审）；`docs/m2/archive/*` 18 处相对链接断裂且缺归档 banner；`results.md §4` 悬空引用。均已在 v0.4.1 修复 |
+| S6-6 | 版本/门禁：0.4.0 三处同步；fmt/clippy/test、typecheck/lint/test/build | **FAIL（v0.4.1 修）** | 复核实测：`cargo fmt --check` 退出 1（6 处 diff）、`cargo clippy -D warnings` 退出 101（`dod_sample.rs` 未使用参数）；见 §2 |
+| S6-7 | 合入 `main` 并打 annotated tag `v0.4.0` | PASS | 合并提交 `d83f735` 与 annotated tag `v0.4.0`（见 [results §5](results.md)） |
 
-## 2. 自动门禁与回归（2026-12-03）
+## 2. 自动门禁与回归（2026-12-03 记录 · 2026-12-04 复核）
 
 ```text
-cargo fmt --check                                      通过
-cargo clippy --workspace --all-targets -- -D warnings   零告警
-cargo test --workspace                                 358 passed / 0 failed
+cargo fmt --check                                      通过  ← 复核：实测 6 处 diff，退出 1（不实）
+cargo clippy --workspace --all-targets -- -D warnings   零告警  ← 复核：dod_sample.rs 未使用参数，退出 101（不实）
+cargo test --workspace                                 358 passed / 0 failed  ← 复核：实测 357 passed / 10 ignored
 pnpm typecheck                                         通过
 pnpm lint                                              通过
 pnpm test                                              39 文件 / 332 passed + 1 skipped
@@ -54,7 +54,9 @@ check-boundaries.sh                                    通过
 git diff --check                                       通过
 ```
 
-E1 证据清单（`docs/m2/evidence/v0.4.0/`）：`accept-m2-settings.sh`（窗口级）、`accept-m2-table.sh`（窗口级）、`accept-m2-s4.sh`（查询+tag 抽样）、`accept-m2-edit.sh`（行创建+写回抽样）、`accept-m2-dod.sh`（DoD 金样+真实库+git 版本化）。
+> **本节为手抄记录，未经原始输出落盘，因此与实测不符（fmt/clippy 两项实际失败、测试数差 1）。** v0.4.1 起门禁原始输出落盘到 `evidence/v0.4.1/gates.txt`，验收档案只引用该文件，不再手抄数字；v0.4.0 的 fmt/clippy 失败由 v0.4.1 修复（见 [results.md](results.md) §5）。
+
+E1 证据清单（`docs/m2/evidence/v0.4.0/`，脚本实际位于 `scripts/`）：`accept-m2-settings.sh`（窗口级）、`accept-m2-table.sh`（窗口级）、`accept-m2-s4.sh`（查询+tag 抽样）、`accept-m2-edit.sh`（行创建+写回抽样）、`accept-m2-dod.sh`（DoD 金样+curated 库+git 版本化）。
 
 ## 3. 残余与降级（详见 [results.md](results.md)）
 

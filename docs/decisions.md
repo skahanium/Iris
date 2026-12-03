@@ -220,3 +220,19 @@
   - 可逆性：文件是纯 JSON 布局状态，随时可迁到 prefs；删除即默认。
 - 重估触发：出现跨 vault 共享视图状态的真实需求（迁 prefs）。
 - 补记（2026-12-03 · spec v0.29）：S0 时正文承诺「折叠」但冻结格式漏了字段，自检补齐。schema 为 `{version:1, views:{<viewPath>:{columns, sort, collapse:{query:boolean}}}}`；`collapse.query` 持久化查询摘要折叠态（默认折叠，屏 7 基线）。
+
+## ADR-0015 · 视图行字段投影含 `group`，行创建引入 `row_type`
+
+- 日期：2026-12-04
+- 状态：接受
+- 背景：v0.4.0 验收后复审发现两处 M2 主功能在真实路径不可用，且根因都在冻结契约而非实现细节。其一，`commands.md` 把 `view_query` 的 `fields` 键集冻结为「`columns` ∪ where/sort 涉及字段」，漏了 `group`；实现忠实执行后，仓库自带 fixture `状态看板.md`（`group: status` + `columns: [title, rating]`）返回的行不含 `status`，看板把所有卡片归入「未分组」，把卡片拖回「未分组」又写 `null` 删键，静默丢数据。其二，`view.addRow` 冻结为写入 `type: note`：带 `type` 过滤的视图（spec §2.6 自己的示例就是 `where: type = "source" and …`）里新行**根本不出现在行集**，且 `note` 通常不在 `iris.yaml` 注册表内，按 §2.5「未知类型拒绝类型化写入」导致该行每个单元格编辑都返回 `INVALID_PROPERTY`。验收之所以全绿，是因为 `accept-m2-edit.sh` 在 fixture 里专门注册了 `note` 类型并把 where 写成 `type = "note" or type = "source"`，而唯一看板金样 `q6-status-board` 无 `columns` 子句、走「保留全部字段」分支侥幸通过。
+- 选项：
+  - A. 只改实现：投影里补 `group`；`view.addRow` 继续写 `type: note`，另加提示让用户手动改类型。
+  - B. 放宽 §2.5：允许对未注册类型做类型化写入，使 `type: note` 的新行可编辑。
+  - C. 修订契约：投影键集含 `group`；新增视图键 `row_type`（缺省从 where 的 `type =` 唯一候选推导），推导不出则 `INVALID_PARAMS`；`view.addRow` 预填可确定的等值条件并返回 `visible`。
+- 决定：C。`fields` 键集 = `columns` ∪ where ∪ sort ∪ **`group`**（`group` 是看板分组的必要输入，不是可选展示列）。行类型由视图显式声明（`row_type`）或从 where 推导，**绝不创建类型未注册、因而不可编辑的行**；无法确定时显式失败。`view.addRow` 返回 `visible`，界面在 `false` 时提示并提供打开入口——`where` 的范围条件（`rating >= 4`）无法自动满足，隐藏这个事实只会让用户以为功能坏了。
+- 后果：
+  - 正面：看板分组与单元格编辑在真实路径可用；`view_query` 返回 `folder`/`row_type` 后前端能正确禁用「新建行」（消除 `ViewPane` 里的死代码）；`visible` 把「新建行不一定可见」变成显式契约而非意外。
+  - 负面：`row_type` 是新增视图键，既有手写视图缺省走 where 推导，推导失败时 `view.addRow` 由「成功但不可用」变为「显式报错」——这是有意的行为变更，需要在迁移说明里写清；`fields` 键集扩大使无 `columns` 的视图响应体略增。
+  - 可逆性：投影键集是查询层投影，`row_type` 是可选键，删除只影响新建行与看板分组；不改真相层格式。
+- 重估触发：出现「一个视图混合多种行类型」的真实需求（那时 `row_type` 应升级为映射或按 where 分支）；或看板需要按多个字段分组。

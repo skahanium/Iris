@@ -39,17 +39,23 @@
 |---|---|---|
 | `path` | 路径身份唯一底层：NFC 键/磁盘原形、符号链接拒绝、`mtime` | 不解析内容、不写文件 |
 | `write` | 文档写入闸门、原子替换、重命名路径操作、mode/ACL/xattr 元数据 | 不扫描、不建索引 |
-| `vault` | 扫描、文件清单、外部修改检测、监听 | 不解析内容、不清理临时文件 |
-| `index` | SQLite schema、增量更新、全量重建 | 不做语义决策、不清理临时文件 |
-| `session` | 打开/关闭 vault、写入协调、临时文件清理 | 不做 UI |
-| `parser` | Markdown → 块树（类型、位置、方言扩展） | 不读文件系统 |
-| `identity` | 地址计算、ID 冻结/拆分/合并、唯一性 | 不索引、不渲染 |
+| `vault` | 扫描、文件清单、外部修改检测 | 不解析内容、不清理临时文件 |
+| `watcher` | 文件监听、批次分类、事件发射、全量对账触发 | 不做语义决策、不写文件 |
+| `index` | SQLite schema、增量更新、全量重建、视图行集装配 | 不做语义决策、不清理临时文件 |
+| `session` | 打开/关闭 vault、写入协调、命令分发、临时文件清理 | 不做 UI |
+| `parser` | Markdown → 块树（类型、位置、方言扩展）、块地址与 ID 落点 | 不读文件系统 |
 | `resolver` | 链接 → 目标、反链、悬空判定 | 不执行查询 |
-| `rename` | S5 改链规划：名称/目录校验、destination path span 替换、move 出链重定基 | 不读写文件、不查索引 |
-| `query` | DSL 解析与执行 | 不关心布局 |
+| `rename` | 改链规划：名称/目录校验、destination path span 替换、move 出链重定基 | 不读写文件、不查索引 |
+| `properties` | frontmatter 严格子集解析/单键安全写回、类型注册表、八类值校验 | 不写文件、不建索引 |
+| `view` | 视图笔记解析、DSL 解析与三值求值、排序、投影 | 不关心布局、不读文件系统 |
+| `view_state` | `.iris/view_state.json` 本地布局状态读写与清洗 | 不写 vault、不进真相层 |
 | `search` | 全文索引与排序 | 不做语义/向量检索 |
-| `export` | Pandoc 管线与过滤器 | 不写真相层 |
-| `commands` | IPC 契约、事件广播 | 不含业务逻辑 |
+| `model` | 跨模块共享的轻量数据形态 | 不含业务逻辑 |
+| `error` | `CoreError` 与错误码唯一来源（`code()`） | 不含业务逻辑 |
+| `event` | 内核事件定义、事件汇、`SelfWriteLog` 自写登记 | 不含业务逻辑 |
+| `commands` | 命令注册表、`when` 校验、命令分发 | 不含业务逻辑 |
+
+> 表与 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单一一对应（17 个模块）。历史表中的 `identity` / `query` / `export` 三个模块名**在代码中不存在**：块身份逻辑落在 `parser`（地址/ID 落点）与 `index`（唯一性），DSL 落在 `view`，导出管线（M3）尚未实现。v0.4.1 修订本表以消除「按表找模块」的误导。
 
 **文件系统职责**：`path` 是身份与路径安全的单一入口；`write` 只接受文档路径并负责元数据，不负责扫描；`vault` / `index` 只读文件系统，不调用写入层，也不清理临时文件。`.iris/` 临时文件的清理只在 `Session::open_vault_impl` 触发一次，且清理对象必须可丢弃。
 
@@ -143,7 +149,7 @@ sequenceDiagram
 
 ## 6. 复杂度预算（单人可维护）
 
-1. 内核模块 ≤ 10；新增模块须先合并或删除一个。
+1. 内核模块数以 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单为准，当前 17 个；新增模块须先在 §2 表登记并说明为何不能并入既有模块（历史条款「≤ 10」在写下时即已被违反，v0.4.1 改为可执行判据：新增模块必须登记 + 给出不可合并的理由）。
 2. 不引入 DI 框架、事件框架、状态框架带来的大抽象。
 3. 派生数据只做"重建"，不做迁移。
 4. 两种语言之间只有一个契约（IPC schema）。
@@ -206,7 +212,8 @@ sequenceDiagram
   - 外壳：Playwright 冒烟（打开/编辑/保存/引用/视图）+ 关键界面截图基线。
   - 导出：固定文档 → docx/pdf 快照对比（人工抽检 + 文本层 diff）。
 - **性能**：`benches/` 固定脚本；每次发布记录全部预算数值；回归 >10% 阻断。
-- **构建**：GitHub Actions；macOS arm64（v1 门槛）与 windows-latest x64（v1.1 门槛）双矩阵；Linux 不承诺。
+- **构建**：GitHub Actions；**当前只有 `macos-latest`（arm64）单矩阵**（`ci.yml` / `nightly.yml`），windows-latest x64 矩阵随 v1.1 真机验收加入；Linux 不承诺。
+- **门禁输出**：门禁原始输出必须落盘为证据文件（`docs/<阶段>/evidence/<版本>/gates.txt`），验收档案只引用该文件，不手抄数字（v0.4.0 的 fmt/clippy 记录与实测不符即由此产生）。
 - **签名**：macOS 签名与公证；Windows 暂不签名，安装说明标注 SmartScreen 提示。
 - **更新**：无自动更新（离线原则）；手动下载覆盖。
 - **依赖**：Pandoc 随包分发；Pandoc 与 Typst crate 均锁定版本；字体随包（思源子集，OFL）；供应链最小化。

@@ -14,9 +14,7 @@ use iris_core::session::Session;
 fn dod_vault() -> PathBuf {
     std::env::var("IRIS_DOD_VAULT")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dogfood/m1b")
-        })
+        .unwrap_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dogfood/m1b"))
 }
 
 fn temp_view(root: &Path, name: &str, iris: &str) -> String {
@@ -28,13 +26,9 @@ fn temp_view(root: &Path, name: &str, iris: &str) -> String {
     name.to_string()
 }
 
-fn run(session: &Session, name: &str, iris: &str) -> usize {
+fn run(session: &Session, name: &str) -> usize {
     let result = session.view_query(name).unwrap();
-    assert!(
-        result.errors.is_empty(),
-        "{name}：{:?}",
-        result.errors
-    );
+    assert!(result.errors.is_empty(), "{name}：{:?}", result.errors);
     let rows = result.rows.len();
     println!(
         "DOD {name} rows={rows} sample={:?}",
@@ -58,21 +52,13 @@ fn dod_ten_queries_on_real_library() {
 
     // 在 dogfood 库中放临时视图（不提交；脚本负责清理）
     let views = [
-        (
-            "dod-q1.md",
-            "where: type = \"literature\"\n",
-            "类型过滤",
-        ),
+        ("dod-q1.md", "where: type = \"literature\"\n", "类型过滤"),
         (
             "dod-q2.md",
             "where: type = \"literature\" and rating >= 4\nsort: rating desc, title asc\n",
             "评分过滤",
         ),
-        (
-            "dod-q3.md",
-            "where: status = \"在读\"\n",
-            "状态过滤",
-        ),
+        ("dod-q3.md", "where: status = \"在读\"\n", "状态过滤"),
         (
             "dod-q4.md",
             "where: type = \"literature\"\nsort: year desc, rating asc\n",
@@ -93,11 +79,7 @@ fn dod_ten_queries_on_real_library() {
             "where: backlinks_count > 0\nsort: backlinks_count desc, title asc\n",
             "反链关联",
         ),
-        (
-            "dod-q8.md",
-            "where: tags contains \"主题1\"\n",
-            "标签成员",
-        ),
+        ("dod-q8.md", "where: tags contains \"主题1\"\n", "标签成员"),
         (
             "dod-q9.md",
             "where: status in [\"待读\", \"在读\"]\n",
@@ -113,7 +95,7 @@ fn dod_ten_queries_on_real_library() {
     for (name, iris, desc) in views {
         let rel = temp_view(&vault, name, iris);
         session.rebuild_index().unwrap();
-        let rows = run(&session, &rel, iris);
+        let rows = run(&session, &rel);
         assert!(rows > 0, "{desc}（{name}）不应零行");
     }
 

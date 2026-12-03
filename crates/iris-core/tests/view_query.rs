@@ -372,7 +372,11 @@ fn m2_error_matrix_failure_injection() {
     .unwrap();
     session.rebuild_index().unwrap();
     let err = session.view_add_row("无夹.md").unwrap_err();
-    assert_eq!(err.code(), "INVALID_PARAMS", "view.addRow 无 folder 必须拒绝");
+    assert_eq!(
+        err.code(),
+        "INVALID_PARAMS",
+        "view.addRow 无 folder 必须拒绝"
+    );
 
     // 非视图笔记
     fs::write(root.join("a.md"), "---\ntype: note\n---\nhi\n").unwrap();

@@ -1,6 +1,6 @@
 # 设计规约：数据与交互契约
 
-> v0.30 · 2026-12-03 · 状态：冻结
+> v0.31 · 2026-12-04 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -163,12 +163,14 @@ columns: [title, authors, year, rating, status]
 ````
 
 - `folder`：新建行的默认落盘位置（必填才允许新建行）。
+- `row_type`：新建行的类型（可选）。缺省时从 `where` 的 `type =` 唯一候选推导；两者都不可得时 `view.addRow` 返回 `INVALID_PARAMS`，**不得**创建一个类型未注册、因而不可编辑的行（ADR-0015）。
 - 布局：`table`、`board`。看板的分组字段写在 `iris` 块的 `group` 子句，不写在 frontmatter；示例：`layout: board` + `group: status`。
 - DSL v0.5：
   - 字段：任意 frontmatter 键 + `title / path / created / modified / backlinks / backlinks_count`。同名时 frontmatter 键优先（例如注册表声明的 `title` 属性就是行值）；`path / created / modified / backlinks / backlinks_count` 为保留虚字段，frontmatter 同名键不覆盖。
     - 字段名语法：首字符为 Unicode 字母或 `_`，其余为 Unicode 字母/数字/`_`/`.`（允许 CJK 等非 ASCII 键，与属性键 `validate_property_key` 同宽；`.` 用于嵌套路径展示）；空名、含空白/引号/比较符/括号的键不是合法字段名。运算符 `= != > < >= <=` 可与字段/字面量紧邻（`评分>=4`、`title="x"` 合法）；`and or not` 为 ASCII 关键字，须以空白或子句边界分隔。
     - `backlinks`：引用本笔记的来源路径列表（vault 相对、NFC 键；数据源 = links 索引反链，去重）；`contains/in/is_empty` 适用。
     - `backlinks_count`：来源数量（number），可排序（「高被引」）。
+    - 行字段投影：`rows[i].fields` 的键集 = `columns` ∪ `where` 涉及字段 ∪ `sort` 涉及字段 ∪ **`group` 字段**；缺失字段以 `null` 出现。`group` 必须进投影，否则看板无法分组（ADR-0015）。
   - 运算符：`= != > < >= <= contains starts_with is_empty is_not_empty in`。
   - 逻辑：`and or not` 与括号；优先级 `not` > `and` > `or`。
   - 值：字符串 `"..."`、数字、ISO 日期、布尔；列表写作 `["a", "b"]`，**仅用于 `in`**（`contains`/`starts_with`/比较算子的右值须为标量；列表项不得嵌套）。
@@ -177,12 +179,13 @@ columns: [title, authors, year, rating, status]
   - `group`：看板必填，指定一个 select / multi_select 字段；表格可省略。
   - `contains`：text 为子串匹配；multi_select / note_refs 为成员判断。
   - `note_ref` / `note_refs` 的值是 vault 相对路径，按字符串比较。
-  - `title` = frontmatter `title`（若存在），否则文件名（不含扩展名）；`path` = vault 相对路径；`created / modified` = 文件系统时间，不读 frontmatter；view 的 `name` 是普通属性，与 `title` 无关。
+  - `title` = frontmatter `title`（若存在），否则文件名（不含扩展名）；`path` = vault 相对路径；`created / modified` = 文件系统时间，不读 frontmatter，**按本地时区折算为 `YYYY-MM-DD`**（UTC 折算会让东八区用户在本地 00:00–08:00 看到前一天）；view 的 `name` 是普通属性，与 `title` 无关。
   - 多字段排序：`sort: year desc, title asc`，按顺序比较。
-  - 语义：缺失字段取值为空（`null`，与空字符串 `""` 不相等；`is_empty` 对缺失与空串均为真；有序比较与 `= ""` 对缺失为假并丢弃，`!=` 为真）；比较区分大小写（字符串按 UTF-8 字节序 = 码点序）；类型不符的条目在视图内标错而非丢弃（含 `in` 列表无类型相容候选时）。
-  - 默认排序：无 `sort` 子句时按 `path` 升序；看板组内按同一排序规则。
-  - 查询块：正文恰好一个 `iris` 块；缺失或多个 → 结构化查询错误（视图顶部就地显示，不丢笔记）。
+  - 语义：缺失字段取值为空（`null`，与空字符串 `""` 不相等；`is_empty` 对缺失与空串均为真；有序比较与 `= ""` 对缺失为假并丢弃，`!=` 为真）；比较区分大小写（字符串按 UTF-8 字节序 = 码点序）；类型不符的条目在视图内标错而非丢弃（含 `in` 列表无类型相容候选时）。**`in` 对空数组（`[]`）判为不命中（丢弃），不标类型错**——空数组是合法值，不是类型不符。
+  - 默认排序：无 `sort` 子句时按 `path` 升序；看板组内按同一排序规则。**排序时缺失值（`null`）恒在尾部**，不随 `asc`/`desc` 翻转。
+  - 查询块：正文恰好一个 `iris` 块；缺失或多个 → 结构化查询错误（视图顶部就地显示，不丢笔记）。**空 `iris` 块合法**，等价于无 `where / sort / columns / limit / group`，即列出 vault 内全部非 `view` 的带 frontmatter 笔记。
   - 错误与警告分级：查询语法错误、缺查询块、多查询块、frontmatter 无法解析 → `errors`（返回空行集，`truncated` 清零）；未知 `layout` 回退 `table`、未知子句以外的可降级情形 → `warnings`（行集照常返回，不因警告清空）。行级类型不符进 `rows[i].error`，行保留。结构化错误文案中的行号为**视图笔记全文的 1-based 绝对行号**（非 `iris` 块内相对行号）。
+  - **frontmatter 无法解析的笔记不进行集**（含视图笔记自身）：它既不作为行出现，也不进入 `views_list`；`view_query` 对疑似视图（正文含 `iris` 块）返回结构化 `errors` 而非 `NOT_FOUND`。
 - 视图行 = 带 frontmatter 的非 `view` 笔记（字段缺失取空值），允许正文为空；无 frontmatter 的纯正文笔记不入行集。
 - 视图本地状态：列宽/排序/折叠为本地状态，落 `.iris/view_state.json`（可丢弃、删 `.iris/` 回默认），不写 vault、不写视图笔记（ADR-0014）。文件格式 `{version:1, views:{<viewPath>:{columns:{<field>:<px>}, sort:{field, dir:"asc"|"desc"}|null, collapse:{query:boolean}}}}`；`collapse.query` 为查询摘要折叠态（默认 `true` = 折叠为一行摘要，与屏 7 基线一致）；列宽 60–800px 钳制（越界钳制，不报错）；字段名非法在写入命令报 `INVALID_PARAMS`，读盘时对坏文件做清理（丢非法键、钳制宽度）或整文件回默认；坏文件/缺失/版本不符回默认。
 
@@ -278,8 +281,8 @@ columns: [title, authors, year, rating, status]
 ### 3.3 视图交互
 
 - 表格：点单元格编辑属性（写回 frontmatter）；列宽记忆；排序为视图本地状态。
-- 看板：拖拽换列 = 写回 `group` 指定的分组属性；属性编辑即时写盘，不进入 CM6 撤销，写入后提供单步撤销提示。
-- 新建行 = 按 `folder` 新建笔记，名字可改。
+- 看板：拖拽换列 = 写回 `group` 指定的分组属性；属性编辑即时写盘，不进入 CM6 撤销，**写入后必须提供单步撤销提示**（表格单元格与看板拖拽同此口径）。`group` 为 `select` 时换列 = 写目标值，「未分组」= `null` 删键；`group` 为 `multi_select` 时换列 = **从成员列表移除旧值并加入新值，保留其它成员**，「未分组」= 仅移除该成员（不得写 `null` 删掉整个列表）。写回失败必须有用户可见反馈，不得静默无反应。
+- 新建行 = 按 `folder` 新建笔记，类型取 `row_type`（缺省按 `where` 的 `type =` 唯一候选推导），并预填 `where` 中可确定的等值条件；名字可改。**新建行不保证出现在当前行集**（`where` 的范围条件如 `rating >= 4` 无法自动满足），命令返回 `visible` 标记该行是否入集，界面在 `visible=false` 时必须提示并提供打开该笔记的入口。
 - 查询错误就地显示在视图顶部，不影响其他视图。
 
 ### 3.4 失效与错误状态
@@ -322,6 +325,7 @@ columns: [title, authors, year, rating, status]
 | 吞吐类（基准机实测） | 保存 | 单文档修改 < 100ms 落盘 |
 | 吞吐类（基准机实测） | 冷启动 | 2k 笔记 vault < 1s 到可输入 |
 | 吞吐类（基准机实测） | 导出 | 3 万字 + 20 图：PDF < 10s，docx < 5s（M3 起） |
+| 吞吐类（基准机实测） | 视图查询 | 2k 笔记 vault 单次 `view_query` p95 < 50ms（硬门槛）；20k 记录线 p95 < 200ms（M4 转硬门槛）。无 `limit` 子句时服务端行数上限 5000，超出置 `truncated=true` |
 | 规模 | vault | 2 万篇 / 500MB |
 | 资源 | 常驻内存（2k 笔记） | < 600MB |
 | 资源 | `.iris/` 索引体积 | < 文本体积 × 3 |
@@ -341,8 +345,9 @@ columns: [title, authors, year, rating, status]
   - **单文档修改 <100ms 落盘**：从保存协调器发出保存请求到 `doc.save` 返回（含写入与本次索引），不是单纯的 `write_doc` 耗时。
   - **`.iris/` 索引体积**：文本与索引均按文件逻辑字节求和；不得把 `du` 的分配块体积当作文本体积。含 FTS 表与属性表。
   - **搜索（M1b FTS）**：全文索引按块一行（块文本，与原文同源）；文档标题走 `documents.title` 单独匹配、不重复入 FTS。frontmatter 不入索引；Markdown 语法标记（fence/`$$`/ATX/列表/引用前缀等）**不产生检索命中**——候选可含原文标记，命中判定与 snippet 一律以剥离标记后的纯文本为准，代码内容可检索。短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并在结果标 `short_query`，不冒充 FTS 达标。匹配按 ASCII 大小写不敏感（与 SQLite `lower()`/`LIKE` 同口径），Unicode 等价形不折叠；结果数上限 50。
+  - **视图查询**：从 `view_query` 进入到返回（含行集装配、谓词求值、排序与序列化），不含索引首次构建；`limit: 200` 与无 `limit` 两种形态分别记录，后者受 5000 行服务端上限约束。测量脚本为 `scripts/perf-views.sh --full`（release，`view_perf.rs` 断言阈值即预算本身，不再使用防退化宽松上界）。
 - 回归规则：**硬门槛项**回归 >10% 阻断发布并使夜间检查红；**目标线项**只记录趋势，不阻断。
-- **执行门禁**：`scripts/perf-gui.sh --strict` 对冷启动、常驻内存与输入 P95 做断言（debug 测试钩子；release 结论仍以 `perf-release-blackbox.sh` 为准）。规模项由夜间 `scale_20k_docs_500mb_budget` 生成约 500MB 文本并断言 `.iris/` < 文本 ×3。默认运行只记录观察值，不冒充达标。
+- **执行门禁**：`scripts/perf-gui.sh --strict` 对冷启动、常驻内存与输入 P95 做断言（debug 测试钩子；release 结论仍以 `perf-release-blackbox.sh` 为准）。规模项由夜间 `scale_20k_docs_500mb_budget` 生成约 500MB 文本并断言 `.iris/` < 文本 ×3。视图查询由夜间 `scripts/perf-views.sh --full` 断言。默认运行只记录观察值，不冒充达标。
 
 ## 5. 兼容性与迁移
 
@@ -385,3 +390,4 @@ columns: [title, authors, year, rating, status]
 | 2026-12-03 | v0.28 | M2 S3 实现口径：`.iris/view_state.json` schema（version 1 / columns / sort）、列宽 60–800 钳制、坏文件回默认；表格行高 32px、数值列右对齐、≤880px 横向滚动；`view.state`/`view_state_get` 冻结参数/返回/错误 |
 | 2026-12-03 | v0.29 | M2 S0–S3 自检修复：字段名语法放宽为 Unicode 字母/数字/`_`/`.`（CJK 键可用，运算符可紧邻）；缺失字段与空串语义冻结（`null` ≠ `""`）；查询错误/警告分级（未知 layout 等警告不清行集）+ 错误行号为全文绝对行号；`view_state.json` 增补 `collapse.query`（查询摘要折叠）；`view.state` 非法列名写入报 `INVALID_PARAMS`（宽度越界钳制不报错）、读盘清理坏键；`views_list`/`view_query` 无 vault 时 `VAULT_NOT_FOUND` 入册 |
 | 2026-12-03 | v0.30 | M2 S4 交付：DSL v0.5 全量落地（`and or not` 优先级 `not`>`and`>`or`、括号、`contains/starts_with/is_empty/is_not_empty/in`、列表字面量）；`contains` 双语义（text 子串 / multi_select·note_refs 成员）；`in` 标量等于列表任一项、数组任一元素命中、**列表无类型相容候选 → 标错不丢行**；`is_empty` 对缺失/`""`/`[]` 为真；缺失字段有序比较为假并丢弃；列表字面量仅用于 `in`（右值须标量/列表项不嵌套）；谓词嵌套深度上限 64（超出结构化报错）；`group` 字段类型校验（select/multi_select，不符记警告）；`FileEntry.tags` 装配供 `tag:` 过滤（tags 精确成员、区分大小写、与文件名/`all:` 共存；`-tag:x` 非标签语法） |
+| 2026-12-04 | v0.31 | v0.4.1 补丁契约修订（ADR-0015）：行字段投影键集补 `group`（看板分组依赖）；新增视图键 `row_type` 与 `view.addRow` 行类型语义（不得创建类型未注册、不可编辑的行；预填可确定的等值条件；返回 `visible`）；`in` 对空数组判不命中而非类型错；排序缺失值恒在尾部；`created/modified` 按本地时区折算；空 `iris` 块语义写死；frontmatter 无法解析的笔记不进行集、`view_query` 对疑似视图返回结构化 `errors`；看板 `multi_select` 拖拽换列保留其它成员、「未分组」不删整列；单元格/看板写回的单步撤销与失败反馈为必做；§4.1 新增「视图查询」硬门槛（2k p95 < 50ms）与 20k 记录线（p95 < 200ms）及无 `limit` 时 5000 行服务端上限 |
