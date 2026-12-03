@@ -54,3 +54,4 @@
 - `v0.4.0` 分支自 `main`（`8342b5e`）新建，S0–S6 提交后以 `--no-ff` 合入 `main`，合并提交 `d83f735`（双亲 `8342b5e` + `70d862b`），并在该合并提交上打 annotated tag `v0.4.0`（tagger 日期 2026-12-04 00:43 +0800；文档日期用 2026-12-03 UTC，存在时区错位）。
 - 遗留问题：`refs/heads/v0.4.0` 合入后未删除，与同名 tag 造成 `refname 'v0.4.0' is ambiguous`；**v0.4.1 起删除该分支**，并在本节记录合入信息以免再次出现「results §4」式的悬空引用。
 - v0.4.0 的发布树**跑不过自身声明通过的门禁**（`cargo fmt --check` 6 处 diff、`cargo clippy -D warnings` 因 `dod_sample.rs` 未使用参数失败），由 v0.4.1 修复；门禁原始输出见 `evidence/v0.4.1/gates.txt`。
+- **v0.4.1**：分支自 `main`（`d83f735`）新建，按 G0–G4 五组提交（`432306d` / `f52c570` / `f243abe` / `c95ed2e` / `d5c394a` / `b5976c9`），以 `--no-ff` 合入 `main`（合并提交 `8b23281`）并打 annotated tag `v0.4.1`；合入后删除同名分支以避免 refname 歧义（AGENTS.md 版本纪律）。验收见 [acceptance.md](acceptance.md) §4，证据见 [evidence/v0.4.1/](evidence/v0.4.1/README.md)。
