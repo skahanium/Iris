@@ -390,6 +390,11 @@ impl Session {
         }
 
         crate::write::rename_doc_path(&root, path, new_path)?;
+        // 视图本地状态以视图路径为键：改名/移动后必须迁移，否则列宽/排序/折叠静默丢失
+        // （v0.4.1）。失败不影响改名结果（本地状态是可丢弃缓存）。
+        if crate::view::is_view_note(&source.text) {
+            let _ = crate::view_state::rename_key(std::path::Path::new(&root), path, new_path);
+        }
 
         // 旧路径索引行先移除：让仍指向旧路径的失败文件立刻显示悬空。
         if let Some(index) = self.index.clone()
@@ -519,17 +524,16 @@ impl Session {
         }
     }
 
+    /// 找出所有链向 `target_nfc` 的来源文档。
+    ///
+    /// **始终以磁盘为准**（v0.4.1）：索引可能因 size+mtime 对账假阴性而永久偏离，
+    /// 也可能因 watcher 防抖滞后；改链若信任索引，会漏改新入链并返回 `partial: false`
+    /// ——用户看到「成功」而链接已悬空。改链是低频操作，全库解析的代价可接受。
+    /// 索引结果仅作为并集补充（覆盖磁盘扫描读不到的文件）。
     fn link_source_docs(&self, target_nfc: &str) -> Result<Vec<String>, CoreError> {
-        if let Some(index) = self.index.clone()
-            && let Ok(idx) = index.lock()
-            && let Ok(paths) = idx.source_docs_linking_to(target_nfc)
-        {
-            return Ok(paths);
-        }
-        // 索引不可用/查询失败：退回文件真相，逐篇解析判定。
         let vault = self.vault()?;
         let info = crate::vault::scan_vault(vault.root())?;
-        let mut out = Vec::new();
+        let mut out: Vec<String> = Vec::new();
         for doc in info.docs {
             let Ok(content) = vault.read_doc(&doc.rel_path) else {
                 continue;
@@ -545,6 +549,18 @@ impl Session {
                 out.push(doc.rel_path);
             }
         }
+        if let Some(index) = self.index.clone()
+            && let Ok(idx) = index.lock()
+            && let Ok(paths) = idx.source_docs_linking_to(target_nfc)
+        {
+            for p in paths {
+                if !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
         Ok(out)
     }
 
@@ -652,6 +668,32 @@ impl Session {
     }
 
     /// 全量重建（index.rebuild）：进度事件 + 完成事件。
+    /// 全量内容 hash 校验（v0.4.1）：不受对账时间预算限制，逐篇读内容比对
+    /// `documents.hash`，不一致即重索引。用于「怀疑索引与文件真相分叉」时的一次性校正，
+    /// 以及 nightly 规模门。
+    pub fn verify_index(&self) -> Result<IndexStatus, CoreError> {
+        let root = PathBuf::from(self.vault()?.root_string());
+        let index = self.index()?;
+        let sink = self.sink();
+        let mut progress = |done: usize, total: usize| {
+            sink(KernelEvent::IndexProgress { done, total });
+        };
+        let status = {
+            let mut idx = index
+                .lock()
+                .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+            idx.verify_hashes(&root, &mut progress)?
+        };
+        sink(KernelEvent::IndexReady {
+            docs: status.docs,
+            blocks: status.blocks,
+        });
+        sink(KernelEvent::LinksChanged {
+            rel_path: String::new(),
+        });
+        Ok(status)
+    }
+
     pub fn rebuild_index(&self) -> Result<IndexStatus, CoreError> {
         let root = PathBuf::from(self.vault()?.root_string());
         let index = self.index()?;
@@ -687,6 +729,8 @@ impl Session {
                 blocks: 0,
                 parse_errors: 0,
                 reason: self.index_unavailable_reason.clone(),
+                verified_docs: 0,
+                verify_partial: false,
             });
         }
         let index = self.index()?;
@@ -917,34 +961,76 @@ impl Session {
         patch: crate::view_state::ViewStatePatch,
     ) -> Result<crate::view_state::ViewStateStore, CoreError> {
         let vault = self.vault()?;
-        crate::view_state::update_store(vault.root(), view_path, patch)
+        // 顺带剪掉孤儿键：索引可用时以 views_list 为准（v0.4.1）。
+        let known: Option<Vec<String>> = match self.index.clone() {
+            Some(i) => match i.lock() {
+                Ok(idx) => idx
+                    .views_list()
+                    .ok()
+                    .map(|views| views.into_iter().map(|v| v.path).collect()),
+                Err(_) => None,
+            },
+            None => None,
+        };
+        match known {
+            Some(known) => {
+                crate::view_state::update_store_pruned(vault.root(), view_path, patch, &known)
+            }
+            None => crate::view_state::update_store(vault.root(), view_path, patch),
+        }
     }
 
-    /// 新建视图笔记（M2 S5，commands 冻结）：最小 frontmatter + 空 `iris` 块。
-    /// `folder` 同值写入 frontmatter 作为行创建落点；视图笔记本身也落该目录。
+    /// 新建视图笔记（M2 S5；v0.4.1 起支持可选 `row_type`）。
+    ///
+    /// `name` / `folder` / `row_type` 走 §2.5 的 canonical YAML 序列化，避免 `#` 等字符
+    /// 被当成注释而让值静默变 null。给了 `row_type` 时模板同时写 `row_type` 与
+    /// `where: type = "<row_type>"`，使新建行开箱可用；不给时视图不声明行类型，
+    /// `view.addRow` 会显式失败（ADR-0015），界面据此禁用「新建行」。
     pub fn view_create(
         &self,
         folder: &str,
         name: &str,
+        row_type: Option<&str>,
     ) -> Result<(String, crate::write::WriteResult), CoreError> {
         let folder = folder.trim().trim_end_matches('/');
         if folder.is_empty() || name.trim().is_empty() {
             return Err(CoreError::InvalidParams);
         }
         let name = name.trim();
-        // 生成确定性模板（spec §2.6：type/name/layout: table/folder + 空 iris 块）
-        let content = format!(
-            "---\ntype: view\nname: {name}\nlayout: table\nfolder: {folder}\n---\n\n```iris\n```\n"
-        );
+        let row_type = row_type.map(str::trim).filter(|t| !t.is_empty());
+        if let Some(t) = row_type {
+            let registry =
+                crate::properties::load_registry(std::path::Path::new(self.vault()?.root()));
+            if !registry.is_empty() && !registry.types.contains_key(t) {
+                return Err(CoreError::InvalidParams);
+            }
+        }
+        let yaml_name = crate::properties::canonical_scalar_string(name);
+        let yaml_folder = crate::properties::canonical_scalar_string(folder);
+        let mut fm =
+            format!("---\ntype: view\nname: {yaml_name}\nlayout: table\nfolder: {yaml_folder}\n");
+        let mut iris = String::from("columns: [title]\n");
+        if let Some(t) = row_type {
+            let yaml_type = crate::properties::canonical_scalar_string(t);
+            fm.push_str(&format!("row_type: {yaml_type}\n"));
+            // where 与 row_type 保持一致：视图只看该类型，新行也落在该类型。
+            iris = format!("where: type = {yaml_type}\ncolumns: [title]\n");
+        }
+        fm.push_str("---\n\n```iris\n");
+        let content = format!("{fm}{iris}```\n");
         self.create_doc(folder, name, &content)
     }
 
-    /// 按视图 `folder` 新建行笔记（M2 S5，commands 冻结）。
-    /// 自动名 `未命名-YYYYMMDD-HHmmss`；`folder` 未声明 → `INVALID_PARAMS`。
+    /// 按视图 `folder` 新建行笔记（M2 S5；v0.4.1 起按 ADR-0015 定行类型）。
+    ///
+    /// 行类型取视图 `row_type`，缺省从 `where` 的 `type =` 唯一候选推导；两者都不可得
+    /// （或类型未在注册表声明）时返回 `INVALID_PARAMS`——**绝不创建类型未注册、
+    /// 因而属性不可编辑的行**。同时预填顶层 `and` 链上的等值条件。
+    /// 返回 `(rel_path, write_result, visible)`：`visible` 表示新行是否进入当前行集。
     pub fn view_add_row(
         &self,
         view_path: &str,
-    ) -> Result<(String, crate::write::WriteResult), CoreError> {
+    ) -> Result<(String, crate::write::WriteResult, bool), CoreError> {
         if view_path.trim().is_empty() || !view_path.ends_with(".md") {
             return Err(CoreError::InvalidParams);
         }
@@ -963,78 +1049,63 @@ impl Session {
             .map(str::trim)
             .filter(|f| !f.is_empty())
             .ok_or(CoreError::InvalidParams)?;
+
+        let prefill = crate::view::derive_row_prefill(&spec.query);
+        let row_type = spec.row_type.clone().or(prefill.row_type.clone());
+        let Some(row_type) = row_type else {
+            // 无法确定行类型：显式失败，而不是造一个不可编辑的行（ADR-0015）。
+            return Err(CoreError::InvalidParams);
+        };
+        // 注册表声明了类型却不含该类型 → 拒绝（注册表为空时放行：此时全部笔记都不可类型化写）。
+        let registry = crate::properties::load_registry(std::path::Path::new(self.vault()?.root()));
+        if !registry.is_empty() && !registry.types.contains_key(&row_type) {
+            return Err(CoreError::InvalidParams);
+        }
+
+        let mut content = String::from("---\n");
+        content.push_str(&format!(
+            "type: {}\n",
+            crate::properties::canonical_scalar_string(&row_type)
+        ));
+        for (field, lit) in &prefill.equalities {
+            let value = match lit {
+                crate::view::Lit::Str(s) => crate::properties::canonical_scalar_string(s),
+                crate::view::Lit::Num(n) => n.to_string(),
+                crate::view::Lit::Bool(b) => b.to_string(),
+                crate::view::Lit::List(_) => continue,
+            };
+            content.push_str(&format!("{field}: {value}\n"));
+        }
+        content.push_str("---\n");
+
         let name = auto_row_name();
-        // 行集 = 带 frontmatter 的非 view 笔记：最小 frontmatter 让新行可见
-        let content = "---\ntype: note\n---\n";
-        self.create_doc(folder, &name, content)
+        let (rel, write) = self.create_doc(folder, &name, &content)?;
+        // visible：新建行不保证满足 where 的范围条件（如 rating >= 4），如实回报。
+        let visible = self
+            .view_query(view_path)
+            .map(|r| r.rows.iter().any(|row| row.path == rel))
+            .unwrap_or(false);
+        Ok((rel, write, visible))
     }
 
     /// 只读：视图查询（M2 S2，commands 冻结）。
     /// 查询语法错误**不是** IPC 失败：`errors` 非空 + 空行集返回。
     /// 未知 layout 等可降级情形进 `warnings`，不清行集（spec v0.29）。
     /// 非 `type: view` 笔记视同视图不存在（`NOT_FOUND`）。
+    ///
+    /// v0.4.1：外壳可先取 `view_query_parts` 再调 `view_query_with`，把重活放在
+    /// session 锁之外——此前整段查询（读视图笔记 + 全量行集装配 + 求值）都持全局
+    /// session 锁，会阻塞 `doc.save` 等全部 IPC，威胁 §4.1「保存 <100ms」。
     pub fn view_query(&self, view_path: &str) -> Result<crate::view::ViewQueryResult, CoreError> {
-        if view_path.trim().is_empty() || !view_path.ends_with(".md") {
-            return Err(CoreError::InvalidParams);
-        }
-        let doc = self.vault()?.read_doc(view_path).map_err(|e| match e {
-            CoreError::DocNotFound => CoreError::NotFound,
-            CoreError::InvalidPath => CoreError::InvalidParams,
-            other => other,
-        })?;
-        let (spec, mut errors, mut warnings) = crate::view::parse_view_note(&doc.text);
-        if !crate::view::is_view_note(&doc.text) {
-            return Err(CoreError::NotFound);
-        }
+        let (index, root) = self.view_query_parts()?;
+        view_query_with(&index, &root, view_path)
+    }
+
+    /// 视图查询所需的最小状态：索引句柄与 vault 根（v0.4.1 锁外求值）。
+    pub fn view_query_parts(&self) -> Result<(Arc<Mutex<Indexer>>, String), CoreError> {
         let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        let rows = idx.view_rows()?;
-        drop(idx);
-        let (mut out_rows, mut truncated) = crate::view::eval_query(&spec.query, rows);
-        if !errors.is_empty() {
-            // 仅结构化查询错误清行集；warnings 不清（未知 layout 回退 table 等）。
-            out_rows.clear();
-            truncated = false;
-        }
-        let columns = crate::view::result_columns(&spec.query, &out_rows);
-        let name = spec.name.clone().unwrap_or_else(|| {
-            std::path::Path::new(view_path)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| view_path.to_string())
-        });
-        let mut seen = std::collections::HashSet::new();
-        // group 字段类型校验（S4）：应为 select / multi_select；不符记警告不清行集。
-        if let Some(group) = spec.query.group.as_deref() {
-            let registry = crate::properties::load_registry(&std::path::PathBuf::from(
-                self.vault()?.root_string(),
-            ));
-            for (type_name, type_def) in registry.types.clone() {
-                if let Some(def) = type_def.properties.get(group)
-                    && def.type_ != "select"
-                    && def.type_ != "multi_select"
-                {
-                    warnings.push(format!(
-                        "group 字段 `{group}` 在类型 `{type_name}` 中为 `{}`（应为 select/multi_select）",
-                        def.type_
-                    ));
-                }
-            }
-        }
-        errors.retain(|e| seen.insert(e.clone()));
-        warnings.retain(|w| seen.insert(w.clone()));
-        Ok(crate::view::ViewQueryResult {
-            name,
-            layout: spec.layout,
-            group: spec.query.group.clone(),
-            columns,
-            rows: out_rows,
-            errors,
-            warnings,
-            truncated,
-        })
+        let root = self.vault()?.root_string();
+        Ok((index, root))
     }
 
     /// 只读：文档属性快照（M1b S1，commands 冬结）。
@@ -1189,8 +1260,125 @@ impl Session {
 }
 
 /// 行创建自动名 `未命名-YYYYMMDD-HHmmss`（本地时区；commands 冻结）。
+/// 视图查询（v0.4.1：可在 session 锁外调用）。
+///
+/// 只依赖索引句柄与 vault 根：读视图笔记走 `vault::read_doc`（自由函数），
+/// 注册表按 root 重新装载，行集按查询的必要条件收窄装配。
+pub fn view_query_with(
+    index: &Arc<Mutex<Indexer>>,
+    root: &str,
+    view_path: &str,
+) -> Result<crate::view::ViewQueryResult, CoreError> {
+    if view_path.trim().is_empty() || !view_path.ends_with(".md") {
+        return Err(CoreError::InvalidParams);
+    }
+    let doc = crate::vault::read_doc(root, view_path).map_err(|e| match e {
+        CoreError::DocNotFound => CoreError::NotFound,
+        CoreError::InvalidPath => CoreError::InvalidParams,
+        other => other,
+    })?;
+    let (spec, mut errors, mut warnings) = crate::view::parse_view_note(&doc.text);
+    if !crate::view::is_view_note(&doc.text) {
+        // 疑似视图（spec v0.31）：frontmatter 无法解析但正文含 `iris` 块时，返回结构化
+        // `errors`（行集为空）而不是 `NOT_FOUND`——否则用户只会看到「视图不存在」，
+        // 无从得知是 frontmatter 坏了。
+        let parsed = crate::parser::parse_doc(&doc.text);
+        let fm = crate::properties::parse_doc_frontmatter(&doc.text);
+        let fm_broken = parsed.frontmatter_error.is_some() || fm.error.is_some();
+        let (iris_src, block_errors, _line) = crate::view::extract_iris_block(&doc.text);
+        let has_iris = !iris_src.is_empty() || !block_errors.is_empty();
+        if !(fm_broken && has_iris) {
+            return Err(CoreError::NotFound);
+        }
+        if errors.is_empty() {
+            errors.push("frontmatter 无法解析，无法确认 `type: view`".to_string());
+        }
+    }
+    let narrowing = crate::view::derive_row_narrowing(&spec.query);
+    let rows = {
+        let mut idx = index
+            .lock()
+            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
+        idx.view_rows_for(&narrowing)?
+    };
+    let (mut out_rows, mut truncated) = crate::view::eval_query(&spec.query, &rows);
+    if !errors.is_empty() {
+        // 仅结构化查询错误清行集；warnings 不清（未知 layout 回退 table 等）。
+        out_rows.clear();
+        truncated = false;
+    }
+    // 服务端行数上限（spec §4.1）：无 `limit` 子句时也不得超过 MAX_VIEW_ROWS，
+    // 避免 20k vault 一次把全部行序列化过 IPC。
+    if errors.is_empty()
+        && spec.query.limit.is_none()
+        && out_rows.len() > crate::view::MAX_VIEW_ROWS
+    {
+        out_rows.truncate(crate::view::MAX_VIEW_ROWS);
+        truncated = true;
+    }
+    let columns = crate::view::result_columns(&spec.query, &out_rows);
+    let name = spec.name.clone().unwrap_or_else(|| {
+        std::path::Path::new(view_path)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| view_path.to_string())
+    });
+    // group 字段类型校验（S4）：应为 select / multi_select；不符记警告不清行集。
+    // 只对行集里实际出现的类型告警，避免注册表里无关类型刷屏。
+    if let Some(group) = spec.query.group.as_deref() {
+        let registry = crate::properties::load_registry(std::path::Path::new(root));
+        let mut present_types: Vec<String> = Vec::new();
+        for row in &out_rows {
+            if let Some(serde_json::Value::String(t)) = row.fields.get("type")
+                && !present_types.contains(t)
+            {
+                present_types.push(t.clone());
+            }
+        }
+        for type_name in present_types {
+            let Some(type_def) = registry.types.get(&type_name) else {
+                continue;
+            };
+            if let Some(def) = type_def.properties.get(group)
+                && def.type_ != "select"
+                && def.type_ != "multi_select"
+            {
+                warnings.push(format!(
+                    "group 字段 `{group}` 在类型 `{type_name}` 中为 `{}`（应为 select/multi_select）",
+                    def.type_
+                ));
+            }
+        }
+    }
+    // errors / warnings 各自去重（不能共用一个集合，否则同文案 warning 会被吞掉）。
+    let mut seen_errors = std::collections::HashSet::new();
+    let mut seen_warnings = std::collections::HashSet::new();
+    errors.retain(|e| seen_errors.insert(e.clone()));
+    warnings.retain(|w| seen_warnings.insert(w.clone()));
+    // row_type 返回「view.addRow 将实际使用的类型」：声明值优先，否则 where 推导值。
+    // 两者都不可得时为 null，界面必须禁用「新建行」（commands.md / ADR-0015）。
+    let effective_row_type = spec
+        .row_type
+        .clone()
+        .or_else(|| crate::view::derive_row_prefill(&spec.query).row_type);
+    Ok(crate::view::ViewQueryResult {
+        name,
+        layout: spec.layout,
+        group: spec.query.group.clone(),
+        folder: spec.folder.clone(),
+        row_type: effective_row_type,
+        columns,
+        rows: out_rows,
+        errors,
+        warnings,
+        truncated,
+    })
+}
+
 fn auto_row_name() -> String {
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+    static SEQ: AtomicU32 = AtomicU32::new(0);
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -1212,7 +1400,14 @@ fn auto_row_name() -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let mth = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if mth <= 2 { y + 1 } else { y };
-    format!("未命名-{y:04}{mth:02}{d:02}-{h:02}{m:02}{s:02}")
+    // 秒级时间戳在同一秒内连点两次会撞名（DOC_EXISTS）；补一个进程内递增序号。
+    // 序号从 0 起，仅在同秒内出现第二个及以后的行时才会出现在名字里。
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    if seq == 0 {
+        format!("未命名-{y:04}{mth:02}{d:02}-{h:02}{m:02}{s:02}")
+    } else {
+        format!("未命名-{y:04}{mth:02}{d:02}-{h:02}{m:02}{s:02}-{seq}")
+    }
 }
 
 fn parse_block_address(address: &str) -> Result<(u32, u32), CoreError> {

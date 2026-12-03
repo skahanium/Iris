@@ -1,7 +1,9 @@
 # M2 S2 · 视图内核：解析与最小查询
 
+> **归档说明（v0.4.0）**：本文是 M2 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
 > 所属：M2 · 依赖：S0 · 规模：M（3–4 天） · 状态：**实现完成（2026-12-02）；E2 全绿，E3 已记录**
-> 总纲：[plan.md](plan.md) · 契约：[spec §2.6](../spec.md) · 命令：[commands.md](../commands.md)
+> 总纲：[plan.md](../plan.md) · 契约：[spec §2.6](../../spec.md) · 命令：[commands.md](../../commands.md)
 
 ## 1. 目标
 

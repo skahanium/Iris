@@ -56,6 +56,13 @@ export interface DocEditorProps {
 const EMPTY_MAP: ReadonlyMap<string, never> = new Map<string, never>();
 
 const editableComp = new Compartment();
+/**
+ * 历史（撤销栈）单独放 Compartment：spec §3.1 要求「CM6 撤销栈随重挂重置」。
+ * 同路径重挂（属性写回 / 冻结 ID / 改链）走的是「外部换文」effect，此前只给替换事务
+ * 加了 `addToHistory(false)`，history() 扩展本身从不重建——旧 change 的逆操作会被映射到
+ * 新文档偏移上，⌘Z 可能破坏 frontmatter 并被自动保存落盘（v0.4.1）。
+ */
+const historyComp = new Compartment();
 const sourceComp = new Compartment();
 const linkStatusComp = new Compartment();
 const linkViewsComp = new Compartment();
@@ -108,7 +115,7 @@ export function DocEditor({
       doc: text,
       extensions: [
         editableComp.of(EditorState.readOnly.of(readOnly)),
-        history(),
+        historyComp.of(history()),
         blockIdExtension({
           onCopyLink: (id) => onCopyBlockLinkRef.current?.(id),
         }),
@@ -382,6 +389,9 @@ export function DocEditor({
         changes: { from: 0, to: view.state.doc.length, insert: text },
         // 程序化换文不进入撤销栈、不参与 ID 仲裁；文档切换由父层 key 重建状态
         annotations: [programmaticEdit.of(true), Transaction.addToHistory.of(false)],
+        // 重挂即重置撤销栈（spec §3.1）：旧栈的逆操作会映射到新文档偏移上，
+        // ⌘Z 可能破坏 frontmatter。属性编辑用单步撤销提示补偿。
+        effects: historyComp.reconfigure(history()),
       });
       programmatic.current = false;
     }

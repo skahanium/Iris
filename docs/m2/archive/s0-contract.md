@@ -1,8 +1,10 @@
 # M2 S0 · 契约与设计
 
+> **归档说明（v0.4.0）**：本文是 M2 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
 > 所属：M2 · 依赖：M1b v0.3.1 · 规模：S（2–3 天） · 状态：**完成（2026-12-02）**；S0–S3 自检后契约修订见 spec v0.29（字段名 Unicode / 警告分级 / `collapse.query` / 错误码入册）
-> 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) · 命令：[commands.md](../commands.md)
-> 设计依据：[设计屏 6](../design/mockups/6-settings.html)、[design README](../design/README.md)
+> 总纲：[plan.md](../plan.md) · 契约：[spec.md](../../spec.md) · 命令：[commands.md](../../commands.md)
+> 设计依据：[设计屏 6](../../design/mockups/6-settings.html)、[design README](../../design/README.md)
 
 ## 1. 目标
 
@@ -58,7 +60,7 @@
 - **表格视图**：行高、列宽/拖拽、排序指示、字段标签层级（复用 label/键名规则）、单元格态、空态/错态、窄屏、键盘。
 - **看板**：列/卡片密度、拖拽反馈、分组列头、窄屏横向滚动。
 - **屏 6 设置**：四项密度、错误态、浮层语言（半透明墨色遮罩）。
-- 结论回写 [design/README.md](../design/README.md)；视图屏并入 mockups（新增或修订屏 1/2）；不在 S0 写组件。
+- 结论回写 [design/README.md](../../design/README.md)；视图屏并入 mockups（新增或修订屏 1/2）；不在 S0 写组件。
 
 ## 4. 验收
 

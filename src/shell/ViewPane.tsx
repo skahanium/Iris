@@ -40,11 +40,15 @@ export interface ViewPaneProps {
   onOpenDoc: (relPath: string) => void;
   /** 视图源码编辑入口（复用文档编辑器；S3 不做 DSL 编辑 UI）。 */
   onEditSource?: () => void;
-  /** 单元格写回（property.set 活动缓冲协议）；返回是否成功。 */
+  /**
+   * 单元格/看板写回（property.set 活动缓冲协议）；返回是否成功。
+   * `previous` 是写前的值，供上层提供单步撤销（spec §3.3）。
+   */
   onCommitProperty?: (
     doc: string,
     key: string,
     value: PropValue | null,
+    previous?: PropValue | null,
   ) => Promise<boolean>;
   /** 新建行（view.addRow）；成功后由上层刷新。 */
   onAddRow?: () => Promise<void>;
@@ -183,7 +187,9 @@ export function ViewPane({
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const parsed = useMemo(() => parseViewNote(text), [text]);
-  const columns = result?.columns ?? [];
+  // 包一层 useMemo：`result?.columns ?? []` 每次渲染都产生新数组身份，会让下游
+  // useMemo / useEffect 的依赖每次都失效（v0.4.1）。
+  const columns = useMemo(() => result?.columns ?? [], [result]);
 
   // 查询：docPath/原文/外部失效信号变化时重查。查询语法错误由 result.errors 展示。
   useEffect(() => {
@@ -354,7 +360,9 @@ export function ViewPane({
     async (path: string, field: string, value: PropValue | null): Promise<boolean> => {
       if (!onCommitProperty) return false;
       try {
-        const ok = await onCommitProperty(path, field, value);
+        const previous =
+          result?.rows.find((r) => r.path === path)?.fields[field] ?? null;
+        const ok = await onCommitProperty(path, field, value, previous);
         if (ok) {
           setEditing(null);
           markerRef.current?.("view_cell_committed", { path, field, value });
@@ -371,7 +379,7 @@ export function ViewPane({
         return false;
       }
     },
-    [onCommitProperty],
+    [onCommitProperty, result],
   );
 
   const persistWidth = useCallback(
@@ -667,7 +675,9 @@ export function ViewPane({
           metaFields={columns}
           onMoveRow={async (path, value) => {
             if (!onCommitProperty) return false;
-            const ok = await onCommitProperty(path, result.group!, value);
+            const previous =
+              rows.find((r) => r.path === path)?.fields[result.group!] ?? null;
+            const ok = await onCommitProperty(path, result.group!, value, previous);
             if (ok) setRetry((n) => n + 1);
             return ok;
           }}

@@ -1,5 +1,7 @@
 # M1b S3 · 属性面板
 
+> **归档说明（v0.3.1）**：本文是 M1b 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
 > 所属：M1b · 依赖：S1/S2 · 规模：M（3–4 天） · 状态：**S3 实现与 E1 完成，待评审确认**
 > 总纲：[plan.md](../plan.md) · 设计：[屏 5](../../design/mockups/5-properties.html)、[design README](../../design/README.md)
 

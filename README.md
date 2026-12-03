@@ -4,11 +4,12 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：**M1a、M1b（macOS）技术验收通过**（v0.3.0 + v0.3.1 自检补丁）；**M2 S0 交付完成，待评审确认**（`v0.4.0`）；spec v0.26
+- 状态：**M1a、M1b、M2（macOS）技术验收通过**（v0.2.0–v0.2.6 / v0.3.0–v0.3.1 / v0.4.0）；**v0.4.1 为 M2 收口补丁**（门禁修复 + 看板分组/行创建/单元格写回的真实路径修复 + 视图查询预算与下推）；spec v0.31
 - 文档入口：[docs/README.md](docs/README.md)
 - M0 施工方案：[docs/m0/README.md](docs/m0/README.md)
 - M1a 收口入口：[docs/m1a/README.md](docs/m1a/README.md)（施工记录已归档）
-- 下一阶段入口：[docs/m2/README.md](docs/m2/README.md)（分步计划 [plan](docs/m2/plan.md)）
+- M2 入口：[docs/m2/README.md](docs/m2/README.md)（分步计划 [plan](docs/m2/plan.md)、验收 [acceptance](docs/m2/acceptance.md)）
+- 下一阶段入口：M3（长文与导出，v0.5.0）——待 v0.4.1 收口后从 [docs/roadmap.md](docs/roadmap.md) §M3 起
 - 协作须知：[AGENTS.md](AGENTS.md)
 
 ## 是什么

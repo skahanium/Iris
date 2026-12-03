@@ -1,0 +1,83 @@
+M2 DoD 证据（v0.4.1）
+date=2026-12-03T18:08:12Z
+
+== 金样执行 ==
+GOLDEN q1-type-filter ok layout=table rows=6
+GOLDEN q2-rating-filter ok layout=table rows=4
+GOLDEN q3-status-filter ok layout=table rows=2
+GOLDEN q4-multi-sort ok layout=table rows=6
+GOLDEN q5-compound-filter ok layout=table rows=3
+GOLDEN q6-status-board ok layout=board rows=6
+GOLDEN q7-backlinks-contains ok layout=table rows=3
+GOLDEN q8-tags-contains ok layout=table rows=2
+GOLDEN q9-status-in ok layout=table rows=4
+GOLDEN q10-backlinks-count-sort ok layout=table rows=6
+GOLDEN q11-cjk-field ok layout=table rows=1
+test query_golden_executes ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.29s
+
+== 真实库抽样（dogfood/m1b 120 条） ==
+DOD dod-q1.md rows=120 sample=["文献/lit-000.md", "文献/lit-001.md", "文献/lit-002.md"]
+DOD dod-q2.md rows=40 sample=["文献/lit-005.md", "文献/lit-011.md", "文献/lit-017.md"]
+DOD dod-q3.md rows=40 sample=["文献/lit-001.md", "文献/lit-004.md", "文献/lit-007.md"]
+DOD dod-q4.md rows=120 sample=["文献/lit-104.md", "文献/lit-069.md", "文献/lit-034.md"]
+DOD dod-q5.md rows=16 sample=["文献/lit-027.md", "文献/lit-028.md", "文献/lit-030.md"]
+DOD dod-q6.md rows=120 sample=["文献/lit-000.md", "文献/lit-001.md", "文献/lit-002.md"]
+DOD dod-q7.md rows=10 sample=["文献/lit-001.md", "文献/lit-002.md", "文献/lit-003.md"]
+DOD dod-q8.md rows=10 sample=["文献/lit-001.md", "文献/lit-013.md", "文献/lit-025.md"]
+DOD dod-q9.md rows=80 sample=["文献/lit-000.md", "文献/lit-001.md", "文献/lit-003.md"]
+DOD dod-q10.md rows=120 sample=["文献/lit-000.md", "文献/lit-001.md", "文献/lit-002.md"]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+== 视图 git 版本化 ==
+# 视图文件 git 版本化（v0.4.1 · 真实 vault 副本）
+date=2026-12-03T18:08:12Z
+base=f01dd475d70d9af96b204ee4a3155732e7f60201
+view_file=文献库.md
+merge=ok
+
+## git log --oneline
+d8ddbbe merge: limit
+e3b962d merge: name
+2dc69f4 view: 加 limit
+310c8e5 view: 调整评分阈值
+475b6aa view: 改名
+f01dd47 view: 新建视图（基线）
+ff38e5b baseline: dogfood/m1b 真实语料
+
+## git diff（改查询条件）
+diff --git "a/\346\226\207\347\214\256\345\272\223.md" "b/\346\226\207\347\214\256\345\272\223.md"
+index 173a9a5..7d5ac19 100644
+--- "a/\346\226\207\347\214\256\345\272\223.md"
++++ "b/\346\226\207\347\214\256\345\272\223.md"
+@@ -6,7 +6,7 @@ folder: 文献/
+ row_type: literature
+ ---
+ ```iris
+-where: type = "literature" and rating >= 4
++where: type = "literature" and rating >= 3
+ sort: rating desc, title asc
+ columns: [title, year, rating, status]
+ ```
+
+## 合并后视图文件
+---
+type: view
+name: 文献总库
+layout: table
+folder: 文献/
+row_type: literature
+---
+```iris
+where: type = "literature" and rating >= 3
+sort: rating desc, title asc
+limit: 50
+columns: [title, year, rating, status]
+```
+
+评分 ≥4 的文献。
+
+git_versioning_ok=true
+diff=13 行（含 -rating >= 4 / +rating >= 3）
+
+ok=dod

@@ -368,8 +368,16 @@ pub async fn view_query(
 ) -> Result<iris_core::view::ViewQueryResult, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.view_query(&view_path)?)
+        // v0.4.1：只在 session 锁内取索引句柄与 vault 根，重活（读视图笔记 + 行集
+        // 装配 + 求值）在锁外做——此前整段持锁会阻塞 doc.save 等全部 IPC，
+        // 威胁 spec §4.1「单文档修改 <100ms 落盘」。
+        let (index, root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.view_query_parts()?
+        };
+        Ok(iris_core::session::view_query_with(
+            &index, &root, &view_path,
+        )?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?

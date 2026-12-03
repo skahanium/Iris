@@ -13,7 +13,12 @@ tracing = "0.1"
 unicode-normalization = "0.1"
 unicode-segmentation = "1"
 walkdir = "2"
-comrak = "1.2.0"
+# 关默认特性：comrak 默认带 cli（clap/shell-words/xdg/fmt2io/shortcodes/emojis/
+# phoenix_heex/attributes/grid_table）与 syntect-onig（syntect + onig C 库 + bincode），
+# 内核一个都不用。`bon` 保留（Options 的 Builder 派生）。解析口径不变：parser 只开
+# table/strikethrough/autolink/tasklist/superscript/footnotes + sourcepos，这些不受特性影响
+# （v0.4.1；金样语料全绿即证）。
+comrak = { version = "1.2.0", default-features = false, features = ["bon"] }
 notify = "9.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 libc = "0.2"

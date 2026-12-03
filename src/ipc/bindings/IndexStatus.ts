@@ -4,4 +4,12 @@ export type IndexStatus = { state: string, done: number, total: number, docs: nu
 /**
  * 索引不可用原因（state == "unavailable" 时）
  */
-reason?: string, };
+reason?: string, 
+/**
+ * 本次对账中做了内容 hash 校验的文档数（v0.4.1）。
+ */
+verified_docs: number, 
+/**
+ * hash 校验因时间预算耗尽而未覆盖全部文档（v0.4.1）。
+ */
+verify_partial: boolean, };

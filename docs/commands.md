@@ -22,6 +22,7 @@
 | `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
 | `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
+| `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制） | 内部 | v0.4.1 |
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；M2 薄壳） | 内部 | M2 |
 | `editor.toggleSource` | — | 源码模式切换 | 公共 | M1a |
 | `editor.focusMode` | on? | 专注模式 | 公共 | M4 |
@@ -90,10 +91,10 @@
 |---|---|---|
 | `index.ready` | docs, blocks | 索引可用（首建 / 重建 / 全量对账完成） |
 | `index.progress` | done, total | 索引进度 |
-| `doc.changed` | relPath, change | change = modified / created / deleted |
-| `docs.changed` | — | 文档集合可能变化（目录移动/删除、need_rescan）；订阅者回查 `doc_list` |
+| `doc.changed` | relPath, change | change = modified / created / deleted。**始终逐文件发**——外壳的外部修改/冲突检测依赖 `relPath`，合并会漏掉对活动文档的检测 |
+| `docs.changed` | — | 文档集合可能变化（目录移动/删除、need_rescan、**批量变更**）；订阅者回查 `doc_list`。同一批次 ≥2 个文件变更时内核在批次末尾**追加一次**，供外壳做一次批量刷新 |
 | `index.error` | relPath, message | 单文件解析/索引失败；relPath 可为空表示全局索引不可用 |
-| `links.changed` | relPath | 链接 / 反链失效（M1a）；空字符串表示全库失效（目录移动 / need_rescan / 重建） |
+| `links.changed` | relPath | 链接 / 反链失效（M1a）；空字符串表示全库失效（目录移动 / need_rescan / 重建）。**同一批次内合并为一次**：≥2 个来源时只发一次 `relPath: ""`（v0.4.1，防事件风暴） |
 | `export.progress` | phase, pct | 导出进度（M3） |
 | `export.done` | path, format | 导出完成（M3） |
 
@@ -157,11 +158,11 @@
 
 M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回值刷新；链接/文档集合变化沿用 `doc.changed` / `docs.changed` / `links.changed`。如需属性事件，先在 spec 说明再登记。
 
-## M2 S0 契约冻结（spec v0.29 · S1/S2/S3 已实现，S5 待实现）
+## M2 S0 契约冻结（spec v0.31 · S1–S5 全部已实现并对账；v0.4.1 补丁修订见各条目）
 
 > 状态：参数、返回、错误码已冻结（S0 评审）。`app.openSettings`（S1）、
-> `views_list` / `view_query`（S2）与 `view.state` / `view_state_get`（S3）
-> 已实现并与代码注册表对账；`view.create` / `view.addRow` 归 S5。
+> `views_list` / `view_query`（S2）、`view.state` / `view_state_get`（S3）
+> 与 `view.create` / `view.addRow`（S5）**全部已实现并与代码注册表对账**。
 > UI 调用只读 IPC，插件调用公共命令，二者共享同一实现，禁止两套语义。
 > 错误码以 `crates/iris-core/src/error.rs` 的 `code()` 为唯一来源；新增码随实现补入该枚举，不得在 IPC 层手写。
 
@@ -175,17 +176,19 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 
 ### `view.create`（公共 · M2 S5 · 已实现）
 
-- 状态：M2 S5 已实现（`session.view_create` + 侧栏数据库分区「＋」/命令面板）。
+- 状态：M2 S5 已实现（`session.view_create` + 侧栏数据库分区「＋」/命令面板）；v0.4.1 修订模板与 YAML 安全。
 - 参数：`folder: string`（视图笔记落盘目录；同值写入 frontmatter `folder` 作为行创建落点，可手改）、`name: string`（视图名，写 `name` 属性）。
-- 返回：`{rel_path: string, hash: string}`（新建 `type: view` 笔记：最小 frontmatter `type/name/layout: table/folder` + 空 `iris` 查询块）。
-- 错误：`INVALID_PARAMS`、`INVALID_NAME`、`INVALID_PATH`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。
+- 返回：`{rel_path: string, hash: string}`（新建 `type: view` 笔记：最小 frontmatter `type/name/layout: table/folder` + **带 `columns: [title]` 的最小 `iris` 查询块**）。
+- 语义：`name` / `folder` 按 §2.5 的 canonical YAML 序列化写入（歧义值加双引号），**不得裸插值**——否则 `#` 等字符会被 YAML 当注释，导致 `name`/`folder` 静默变 null。空 `iris` 块合法（等价于列出全部非 `view` 的带 frontmatter 笔记），但模板默认给最小 `columns` 以避免新建即全库。
+- 错误：`INVALID_PARAMS`、`INVALID_NAME`、`INVALID_PATH`、`DOC_EXISTS`、`NOT_FOUND`（落盘目录不存在）、`PERMISSION_DENIED` / `IO`。
 
 ### `view.addRow`（公共 · M2 S5 · 已实现）
 
-- 状态：M2 S5 已实现（`session.view_add_row` + ViewPane「＋新建行」）。
+- 状态：M2 S5 已实现（`session.view_add_row` + ViewPane「＋新建行」）；v0.4.1 修订行类型语义（ADR-0015）。
 - 参数：`viewPath: string`（`type: view` 笔记路径）。
-- 返回：`{rel_path: string, hash: string}`（按视图 `folder` 新建的行笔记；自动名 `未命名-YYYYMMDD-HHmmss`，创建后可走 `doc.rename` 改名；内容为最小 frontmatter `type: note` 以入行集）。
-- 错误：`NOT_FOUND`（视图不存在）、`INVALID_PARAMS`（视图未声明 `folder`，不允许新建行）、`INVALID_PATH`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。
+- 返回：`{rel_path: string, hash: string, visible: boolean}`（按视图 `folder` 新建的行笔记；自动名 `未命名-YYYYMMDD-HHmmss`，创建后可走 `doc.rename` 改名）。`visible` 表示该行是否进入当前视图行集——`where` 的范围条件（如 `rating >= 4`）无法自动满足，**新建行不保证可见**；界面在 `visible=false` 时必须提示并提供打开该笔记的入口。
+- 语义：行类型取视图 frontmatter 的 `row_type`；缺省时从 `where` 的 `type =` 唯一候选推导。两者都不可得时返回 `INVALID_PARAMS`——**不得**创建类型未注册、因而属性不可编辑的行。同时预填 `where` 中可确定的等值条件（`type`、`select` 等值），使新行在多数视图里立即可见且可编辑。
+- 错误：`NOT_FOUND`（视图不存在）、`INVALID_PARAMS`（视图未声明 `folder`，或无法确定行类型）、`INVALID_PATH`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。
 
 ### `views_list`（只读 IPC · M2 S2 · 已实现）
 
@@ -196,22 +199,23 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 
 ### `view_query`（只读 IPC · M2 S2 · 已实现）
 
-- 状态：M2 S2 已实现；非 `type: view` 笔记与不存在的路径返回 `NOT_FOUND`，空路径/非 `.md` 返回 `INVALID_PARAMS`。
+- 状态：M2 S2 已实现；非 `type: view` 笔记与不存在的路径返回 `NOT_FOUND`，空路径/非 `.md` 返回 `INVALID_PARAMS`。**frontmatter 无法解析但正文含 `iris` 块的疑似视图返回结构化 `errors`（行集为空），不返回 `NOT_FOUND`**（v0.4.1）。
 - 参数：`viewPath: string`。
-- 返回：`{name: string, layout: "table"|"board", group: string|null, columns: string[], rows: [{path: string, fields: Record<string, value>, error?: string}], errors: string[], warnings: string[], truncated: boolean}`。
-  - `fields` 值形态 = 属性值形态（`string|number|boolean|string[]|null`；`backlinks` 为 `string[]`、`backlinks_count` 为 number）；键集至少含 `columns` ∪ where/sort 涉及字段，缺失字段以 `null` 出现（列渲染可取值）。字段名允许 Unicode（CJK 键合法）。
+- 返回：`{name: string, layout: "table"|"board", group: string|null, folder: string|null, row_type: string|null, columns: string[], rows: [{path: string, fields: Record<string, value>, error?: string}], errors: string[], warnings: string[], truncated: boolean}`。
+  - `folder` / `row_type` 供界面判断「新建行」是否可用（v0.4.1 增补）。`row_type` 是 **`view.addRow` 将实际使用的类型**：视图 frontmatter 的 `row_type` 优先，否则 `where` 的 `type =` 唯一候选；两者都不可得时为 `null`，界面**必须禁用**「新建行」（ADR-0015）。
+  - `fields` 值形态 = 属性值形态（`string|number|boolean|string[]|null`；`backlinks` 为 `string[]`、`backlinks_count` 为 number）；键集至少含 `columns` ∪ where 涉及字段 ∪ sort 涉及字段 ∪ **`group` 字段**，缺失字段以 `null` 出现（列渲染可取值）。字段名允许 Unicode（CJK 键合法）。**`group` 必须进投影**，否则看板无法分组（ADR-0015）。
   - 看板（`layout: board`）行序 = 组内按同一排序规则（无 `sort` 时 `path` 升序）；组序 = `group` 字段 options 声明序，未分组值进尾部「未分组」列。
   - `errors`：查询语法错误/缺查询块/多查询块/frontmatter 无法解析等结构化说明（供视图顶部就地显示，不抛崩）；**`errors` 非空时行集为 `[]`、`truncated` 为 false**。行级类型不符进 `rows[i].error`，行保留。
   - `warnings`：可降级情形（如未知 `layout` 回退 `table`）；**`warnings` 非空不清行集**，行照常返回。
   - 错误文案中的行号为视图笔记全文 1-based 绝对行号。
-  - `truncated`：结果被 `limit` 截断时为 true。
-  - 无 `sort` 子句按 `path` 升序；字符串比较 UTF-8 字节序；缺失字段为 `null`，与空字符串 `""` 不相等。
+  - `truncated`：结果被 `limit` 截断时为 true；**无 `limit` 子句时服务端上限 5000 行，超出同样置 `truncated=true`**（spec §4.1）。
+  - 无 `sort` 子句按 `path` 升序；字符串比较 UTF-8 字节序；缺失字段为 `null`，与空字符串 `""` 不相等；排序时缺失值恒在尾部。
 - 错误：`NOT_FOUND`、`INDEX_UNAVAILABLE`、`INVALID_PARAMS`、`VAULT_NOT_FOUND`（无 vault）。
 - 查询语法错误**不是** IPC 失败：`errors` 非空 + 空行集返回。
 
 ### `view.state`（内部 · M2 S3 · 已实现）
 
-- 参数：`viewPath: string`（vault 相对 `.md`）；`columns?: Record<string, number>`（列宽 px，60–800 钳制）；`sort?: {field: string, dir: "asc"|"desc"}`；`clearSort?: boolean`（清除本地排序，回到文件 `sort` 顺序）；`collapse?: {query: boolean}`（查询摘要折叠态）。
+- 参数：`viewPath: string`（vault 相对 `.md`）；`columns?: Record<string, number>`（列宽 px，60–800 钳制；**数值型，小数/负数/越界一律钳制不报错**，非数值才 `INVALID_PARAMS`）；`sort?: {field: string, dir: "asc"|"desc"}`；`clearSort?: boolean`（清除本地排序，回到文件 `sort` 顺序）；`collapse?: {query: boolean}`（查询摘要折叠态）。
 - 语义：只写 `<vault>/.iris/view_state.json`；`columns` 按列合并；`sort` 设置本地排序；`clearSort` 清除；`collapse` 整对象替换；不写 vault 文档、不写视图笔记（ADR-0014）。字段名语法同 DSL（Unicode 字母/数字/`_`/`.`）。
 - 返回：`{version: 1, views: {[viewPath]: {columns: Record<string, number>, sort: {field, dir} | null, collapse: {query: boolean}}}}`。
 - 错误：`INVALID_PARAMS`（参数类型/列名非法——列名非法**必须报错**，不静默丢弃；宽度越界则钳制 60–800，不报错）、`INVALID_PATH`（非 `.md`/逃逸路径）、`VAULT_NOT_FOUND`、`PERMISSION_DENIED` / `IO`（`.iris` 不可写）。
@@ -257,5 +261,6 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - v0.2.3 文件树工具条（排序/折叠展开/搜索/eye/关闭文件面板/定位）是宿主 UI，不新增插件命令；`folder.create` 是内部写入命令。
 - v0.2.5 未新增命令：`doc.save` / `doc.create` / `block.freeze` / `doc.reload` 统一文档路径闸门；`link.insert` 在目标 NFC 键歧义或不存在时返回悬空，不报假成功。插件 caller/capability 尚未实现，当前只有宿主调用；契约在 M1b 入口评审，插件运行时落地。
 
-- M2 命令（`app.openSettings`、`view.create`、`view.addRow`）与只读 IPC（`views_list`、`view_query`）已于 S0（spec v0.26）冻结参数/返回/错误码，见「M2 S0 契约冻结」节；`app.openSettings`（S1）、只读 IPC（S2）与 `view.state`/`view_state_get`（S3）**已实现**，`view.create` / `view.addRow` 待 S5；完成后代码注册表与本文件对账。
+- M2 命令（`app.openSettings`、`view.create`、`view.addRow`）与只读 IPC（`views_list`、`view_query`）已于 S0（spec v0.26）冻结参数/返回/错误码，见「M2 S0 契约冻结」节；`app.openSettings`（S1）、只读 IPC（S2）、`view.state`/`view_state_get`（S3）与 `view.create` / `view.addRow`（S5）**全部已实现**，代码注册表与本文件已完成对账。
 - M2 S0–S3 自检（spec v0.29）：`view_query` 返回增补 `warnings`（未知 layout 等警告不清行集）；字段名放宽为 Unicode；`view.state` 增补 `collapse?` 且非法列名必须 `INVALID_PARAMS`；`views_list`/`view_query` 入册 `VAULT_NOT_FOUND`。
+- v0.4.1 补丁修订（spec v0.31 / ADR-0015）：`view_query` 返回增补 `folder` / `row_type`（后者为 `view.addRow` 的实际行类型），`fields` 键集补 `group`，无 `limit` 时 5000 行服务端上限，疑似视图返回结构化 `errors` 而非 `NOT_FOUND`；`view.addRow` 改为按 `row_type` 建行并返回 `visible`，不再写死 `type: note`；`view.create` 新增可选 `row_type` 参数、模板带最小 `columns` 且 `name`/`folder`/`row_type` 走 canonical YAML；`view.state` 的 `columns` 数值钳制不报错；新增内部命令 `index.verify`（全量 hash 校验）；对账增加带时间预算的内容 hash 校验（`IndexStatus.verified_docs` / `verify_partial`）；事件表补批次合并口径。

@@ -1,5 +1,7 @@
 # M1b S4 · FTS5 与搜索面板
 
+> **归档说明（v0.3.1）**：本文是 M1b 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
 > 所属：M1b · 依赖：S1 · 规模：M（4–5 天） · 状态：**S4 实现、E1 与 2k/20k 性能门禁通过，待评审确认**
 > 总纲：[plan.md](../plan.md) · 契约：[spec §4.1](../../spec.md) · 命令：[commands.md](../../commands.md)
 

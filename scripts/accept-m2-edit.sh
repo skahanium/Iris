@@ -15,7 +15,7 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m2/evidence/v0.4.0"
+OUT="$ROOT/docs/m2/evidence/v0.4.1"
 mkdir -p "$VAULT/library" "$EV" "$OUT"
 
 cat >"$VAULT/iris.yaml" <<'YAML'
@@ -27,9 +27,6 @@ types:
       rating: { type: number, label: 评分 }
       status: { type: select, label: 状态, options: [待读, 在读, 已读] }
       tags: { type: multi_select, label: 标签 }
-  note:
-    properties:
-      title: { type: text, label: 标题 }
 plugins:
   enabled: []
 YAML
@@ -50,9 +47,10 @@ type: view
 name: 文献库
 layout: table
 folder: library
+row_type: source
 ---
 ```iris
-where: type = "note" or type = "source"
+where: type = "source"
 sort: title asc
 columns: [title, rating, status]
 ```
@@ -114,7 +112,7 @@ assert rel and rel.startswith("library/未命名-"), added
 row_path = vault / rel
 assert row_path.exists(), f"行文件不存在：{row_path}"
 text = row_path.read_text(encoding="utf-8")
-assert text.startswith("---\ntype: note\n"), text
+assert text.startswith("---\ntype: source\n"), text
 print(f"s5_row_added_ok=true rel={rel}")
 
 committed = [r["data"] for r in rows if r.get("step") == "s5_cell_committed"][-1]
@@ -127,7 +125,7 @@ print(f"s5_cell_committed_ok=true title=新建文献 hash={committed['hash'][:12
 PY
 
 {
-  echo "M2 S5 编辑/行创建 E1 抽样（v0.4.0）"
+  echo "M2 S5 编辑/行创建 E1 抽样（v0.4.1）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "app=$APP"
   echo "view_add_row=library/文献库.md → library/未命名-*"

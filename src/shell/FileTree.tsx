@@ -2,7 +2,7 @@
 // 上格：文件夹工具条 + 文件夹树；下格：文件工具条 + 文件夹标题 + 文件清单。
 // 数据来自全库 file_list；文件夹工具条/文件工具条能力在此层收口。
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { FileEntry } from "../ipc/bindings/FileEntry";
 import type { ScanWarning } from "../ipc/bindings/ScanWarning";
@@ -291,8 +291,10 @@ export function FileTree({
     [treeRoot, folderRows],
   );
 
-  const mark = (step: string, data?: Record<string, unknown>) =>
-    onTestMarker?.(step, data);
+  const mark = useCallback(
+    (step: string, data?: Record<string, unknown>) => onTestMarker?.(step, data),
+    [onTestMarker],
+  );
 
   useEffect(() => {
     if (searchOpen) {
@@ -308,7 +310,7 @@ export function FileTree({
         paths: files.map((file) => file.rel_path).slice(0, 20),
       });
     }
-  }, [searchOpen, query, files.length, recursive]);
+  }, [searchOpen, query, files, recursive, mark]);
 
   useEffect(() => {
     const paths = new Set(treeRows.map((row) => row.node.path));

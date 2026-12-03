@@ -46,6 +46,14 @@ jobs:
       - name: 边界检查（含自检）
         run: bash scripts/check-boundaries.sh --self-test && bash scripts/check-boundaries.sh
 
+      - name: 文档链接与同步（含自检）
+        run: |
+          bash scripts/check-doc-links.sh --self-test && bash scripts/check-doc-links.sh
+          bash scripts/check-doc-sync.sh --self-test && bash scripts/check-doc-sync.sh
+
+      - name: 门禁原始输出落盘（供验收档案引用，不手抄数字）
+        run: bash scripts/gates.sh docs/m2/evidence/ci-gates.txt || true
+
       - name: 内核崩溃烟测（至少一次真实写入）
         run: ROUNDS=10 bash scripts/crash-write.sh
 

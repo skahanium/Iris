@@ -8,7 +8,7 @@
 |---|---|---|
 | [vision.md](vision.md) | 为什么做、给谁、什么算成功 | 作者、贡献者 |
 | [platforms.md](platforms.md) | 支持哪些平台、如何验收 | 作者、贡献者 |
-| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.26） | 实现者、AI |
+| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.31） | 实现者、AI |
 | [architecture.md](architecture.md) | 内核边界、选型与缺口 | 实现者、评审者 |
 | [roadmap.md](roadmap.md) | 里程碑、版本、发布标准 | 作者、贡献者 |
 | [commands.md](commands.md) | 命令/事件目录、可见性 | 实现者、插件作者 |
@@ -22,7 +22,7 @@
 | M0 | [m0/README.md](m0/README.md) | [m0/acceptance.md](m0/acceptance.md)、[m0/results.md](m0/results.md) | M0 施工文档保留原位，**历史记录，非当前契约** |
 | M1a | [m1a/README.md](m1a/README.md) | [m1a/acceptance.md](m1a/acceptance.md)、[m1a/results.md](m1a/results.md)、[证据 manifest](m1a/evidence/README.md) | [m1a/archive/](m1a/archive/)（S0–S6 施工记录） |
 | M1b | [m1b/README.md](m1b/README.md) · [分步计划](m1b/plan.md) · [验收](m1b/acceptance.md) | S0–S6 完成，技术验收通过；DoD 真实文献 PARTIAL/curated | 步骤文档已归档到 [m1b/archive/](m1b/archive/) |
-| M2 | [m2/README.md](m2/README.md) · [分步计划](m2/plan.md) | S0 交付完成，待评审确认（v0.4.0） | — |
+| M2 | [m2/README.md](m2/README.md) · [分步计划](m2/plan.md) · [验收](m2/acceptance.md) | S0–S6 完成，技术验收通过（v0.4.0）；**v0.4.1 收口补丁进行中**（门禁/契约/看板分组/行创建/单元格写回/视图查询预算）；DoD 为 curated 语料，真实个人 dogfood 顺延 M4 | 步骤文档已归档到 [m2/archive/](m2/archive/) |
 
 ## 推荐阅读顺序
 
@@ -31,7 +31,7 @@
 3. **spec**：不可妥协的契约。
 4. **architecture**：内核与选型。
 5. **roadmap**：节奏与版本。
-6. **当前阶段入口**：M1a 收口看 [m1a/README.md](m1a/README.md)；新工作从 [m1b/README.md](m1b/README.md) 开始。
+6. **当前阶段入口**：M2 已收口，看 [m2/README.md](m2/README.md) 与 [m2/acceptance.md](m2/acceptance.md)；当前工作在 `v0.4.1` 补丁分支；M3 从 [roadmap.md](roadmap.md) §M3 起。
 7. **decisions / glossary**：历史与术语。
 
 ## 维护规则

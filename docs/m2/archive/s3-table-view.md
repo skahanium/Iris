@@ -1,7 +1,9 @@
 # M2 S3 · 只读薄表格
 
+> **归档说明（v0.4.0）**：本文是 M2 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
 > 所属：M2 · 依赖：S2 · 规模：M（3–4 天，roadmap 第一步） · 状态：**完成（2026-12-03）**；窗口级 E1 通过（真实键鼠/截图/.iris/重启/窄屏）
-> 总纲：[plan.md](plan.md) · 设计：视图屏（S0 评审产出）、[design README](../design/README.md)
+> 总纲：[plan.md](../plan.md) · 设计：视图屏（S0 评审产出）、[design README](../../design/README.md)
 
 ## 1. 目标
 

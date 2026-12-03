@@ -40,7 +40,15 @@ fn corpus_vault(tag: &str) -> (PathBuf, Session) {
 }
 
 fn write_view(root: &Path, name: &str, iris: &str) {
-    let body = format!("---\ntype: view\nname: {name}\nlayout: table\n---\n```iris\n{iris}```\n");
+    write_view_with_layout(root, name, iris, "table");
+}
+
+/// 写视图笔记；`layout` 由金样 `case["layout"]` 决定（v0.4.1）。
+/// 此前硬编码 `table`，使唯一看板金样 `q6-status-board` 走 `columns=None` 分支侥幸通过，
+/// 掩盖了「group 字段未进投影」这一 P0（spec v0.31 / ADR-0015）。
+fn write_view_with_layout(root: &Path, name: &str, iris: &str, layout: &str) {
+    let body =
+        format!("---\ntype: view\nname: {name}\nlayout: {layout}\n---\n```iris\n{iris}```\n");
     fs::write(root.join(name), body).unwrap();
 }
 
@@ -67,11 +75,16 @@ fn query_golden_executes() {
         }
         let (root, session) = corpus_vault(&format!("q-{name}"));
         let view = format!("{name}.md");
-        write_view(&root, &view, iris);
+        let layout = case["layout"].as_str().unwrap_or("table");
+        write_view_with_layout(&root, &view, iris, layout);
         // 视图笔记写入后重建索引（含新视图与行集）
         session.rebuild_index().unwrap();
         let result = session.view_query(&view).unwrap();
         assert!(result.errors.is_empty(), "{name}：{:?}", result.errors);
+        println!(
+            "GOLDEN {name} ok layout={layout} rows={}",
+            result.rows.len()
+        );
 
         match case["expect_rows"].as_array() {
             Some(rows) => {
@@ -372,7 +385,11 @@ fn m2_error_matrix_failure_injection() {
     .unwrap();
     session.rebuild_index().unwrap();
     let err = session.view_add_row("无夹.md").unwrap_err();
-    assert_eq!(err.code(), "INVALID_PARAMS", "view.addRow 无 folder 必须拒绝");
+    assert_eq!(
+        err.code(),
+        "INVALID_PARAMS",
+        "view.addRow 无 folder 必须拒绝"
+    );
 
     // 非视图笔记
     fs::write(root.join("a.md"), "---\ntype: note\n---\nhi\n").unwrap();
@@ -399,5 +416,183 @@ fn m2_error_matrix_failure_injection() {
         "{}",
         err.code()
     );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// v0.4.1 P0-1：看板 `group` 字段必须进行字段投影（spec v0.31 / ADR-0015）。
+/// 用仓库自带 fixture `状态看板.md`（`group: status` + `columns: [title, rating]`）——
+/// 这正是 v0.4.0 塌成单列「未分组」的形状。
+#[test]
+fn board_group_field_is_projected() {
+    let (root, session) = corpus_vault("board-group");
+    session.rebuild_index().unwrap();
+    let result = session.view_query("状态看板.md").unwrap();
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert_eq!(result.layout, iris_core::view::Layout::Board);
+    assert_eq!(result.group.as_deref(), Some("status"));
+    assert!(!result.rows.is_empty(), "看板应有行");
+    for row in &result.rows {
+        let status = row.fields.get("status");
+        assert!(
+            status.is_some_and(|v| !v.is_null()),
+            "{} 缺 group 字段 status（fields={:?}）",
+            row.path,
+            row.fields.keys().collect::<Vec<_>>()
+        );
+    }
+    // 分组值必须真的来自 status，而不是全部落进「未分组」。
+    let statuses: std::collections::BTreeSet<String> = result
+        .rows
+        .iter()
+        .filter_map(|r| {
+            r.fields
+                .get("status")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .collect();
+    assert!(statuses.len() >= 2, "看板应至少分出两组，实际 {statuses:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// v0.4.1 P0-2：`view.addRow` 按 `row_type`/where 推导行类型，新行可见且可编辑。
+#[test]
+fn add_row_derives_row_type_and_stays_editable() {
+    let (root, session) = corpus_vault("add-row");
+    fs::create_dir_all(root.join("library")).unwrap();
+    session.rebuild_index().unwrap();
+
+    // 状态看板：where 只有 type 等值 → 新行 type=source，应可见。
+    let (rel, _write, visible) = session.view_add_row("状态看板.md").unwrap();
+    assert!(rel.starts_with("library/"), "{rel}");
+    assert!(visible, "type 等值视图的新行应可见");
+    let text = fs::read_to_string(root.join(&rel)).unwrap();
+    assert!(
+        text.contains("type: source"),
+        "新行应写入推导出的行类型：{text}"
+    );
+
+    // 可编辑：source.status 是注册表声明的 select。
+    let doc = session.vault().unwrap().read_doc(&rel).unwrap();
+    let value = iris_core::properties::PropertyValue::Text("在读".into());
+    session
+        .set_property(&rel, "status", &value, &doc.hash)
+        .expect("新行必须可编辑（类型已注册）");
+
+    // 文献库：where 含 rating >= 4 → 新行不满足范围条件，visible 必须为 false。
+    let (rel2, _w2, visible2) = session.view_add_row("文献库.md").unwrap();
+    assert!(!visible2, "范围条件无法自动满足时 visible 必须为 false");
+    assert!(root.join(&rel2).exists());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// v0.4.1 P0-2：无法确定行类型时显式失败，不得创建不可编辑的行。
+#[test]
+fn add_row_rejects_unresolvable_or_unregistered_row_type() {
+    let (root, session) = corpus_vault("add-row-bad");
+    fs::create_dir_all(root.join("library")).unwrap();
+    // 无 row_type、where 也无 type 等值 → INVALID_PARAMS
+    fs::write(
+        root.join("无类型.md"),
+        "---\ntype: view\nname: 无类型\nlayout: table\nfolder: library/\n---\n```iris\nwhere: rating >= 4\n```\n",
+    )
+    .unwrap();
+    // row_type 未在注册表声明 → INVALID_PARAMS
+    fs::write(
+        root.join("未注册.md"),
+        "---\ntype: view\nname: 未注册\nlayout: table\nfolder: library/\nrow_type: 未注册类型\n---\n```iris\nwhere: rating >= 4\n```\n",
+    )
+    .unwrap();
+    session.rebuild_index().unwrap();
+
+    let err = session.view_add_row("无类型.md").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PARAMS", "{err}");
+    let err = session.view_add_row("未注册.md").unwrap_err();
+    assert_eq!(err.code(), "INVALID_PARAMS", "{err}");
+    // 不得留下半成品文件
+    let leftovers: Vec<_> = fs::read_dir(root.join("library"))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with("未命名-"))
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "失败路径不得创建行文件：{leftovers:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// v0.4.1：frontmatter 损坏但正文含 `iris` 块的疑似视图返回结构化 `errors`，而非 `NOT_FOUND`。
+#[test]
+fn suspected_view_with_broken_frontmatter_returns_errors() {
+    let (root, session) = corpus_vault("suspect-view");
+    // 重复键 → parse_entries 报错
+    fs::write(
+        root.join("坏视图.md"),
+        "---\ntype: view\ntype: view\n---\n```iris\nwhere: type = \"source\"\n```\n",
+    )
+    .unwrap();
+    session.rebuild_index().unwrap();
+
+    let result = session
+        .view_query("坏视图.md")
+        .expect("疑似视图不得返回 NOT_FOUND");
+    assert!(!result.errors.is_empty(), "应带结构化 errors");
+    assert!(result.rows.is_empty(), "errors 非空时行集必须为空");
+    assert!(!result.truncated, "errors 非空时 truncated 必须为 false");
+
+    // 普通非视图笔记仍返回 NOT_FOUND。
+    let err = session.view_query("综述.md").unwrap_err();
+    assert_eq!(err.code(), "NOT_FOUND");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// v0.4.1：`view_query` 返回 `folder` / `row_type`（界面据此禁用「新建行」）。
+#[test]
+fn view_query_returns_folder_and_row_type() {
+    let (root, session) = corpus_vault("folder-rowtype");
+    fs::write(
+        root.join("带行类型.md"),
+        "---\ntype: view\nname: 带行类型\nlayout: table\nfolder: library/\nrow_type: source\n---\n```iris\ncolumns: [title]\n```\n",
+    )
+    .unwrap();
+    session.rebuild_index().unwrap();
+
+    let r = session.view_query("带行类型.md").unwrap();
+    assert_eq!(r.folder.as_deref(), Some("library/"));
+    assert_eq!(r.row_type.as_deref(), Some("source"));
+
+    // 未声明 row_type 时返回 where 推导出的实际行类型（界面据此判断「新建行」可用）。
+    let r2 = session.view_query("状态看板.md").unwrap();
+    assert_eq!(r2.folder.as_deref(), Some("library/"));
+    assert_eq!(
+        r2.row_type.as_deref(),
+        Some("source"),
+        "应返回 where 的 type = 唯一候选"
+    );
+    // 既无 row_type 也无 type 等值 → null，界面必须禁用「新建行」。
+    write_view(
+        &root,
+        "无行类型.md",
+        "where: rating >= 4\ncolumns: [title]\n",
+    );
+    session.rebuild_index().unwrap();
+    let r3 = session.view_query("无行类型.md").unwrap();
+    assert_eq!(r3.row_type, None, "无法推导行类型时必须为 None");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// v0.4.1：`columns` 重复项去重（`columns: [a, a, b]` 曾渲染两个同名列）。
+#[test]
+fn duplicate_columns_are_deduped() {
+    let (root, session) = corpus_vault("dup-cols");
+    write_view(
+        &root,
+        "重复列.md",
+        "where: type = \"source\"\ncolumns: [title, title, rating]\n",
+    );
+    session.rebuild_index().unwrap();
+    let r = session.view_query("重复列.md").unwrap();
+    assert_eq!(r.columns, vec!["title".to_string(), "rating".to_string()]);
     let _ = fs::remove_dir_all(&root);
 }

@@ -39,6 +39,17 @@ jobs:
       - name: 错误矩阵（含磁盘满 opt-in）
         run: cargo test -p iris-core --test error_matrix -- --include-ignored
 
+      - name: 搜索 2k 硬门槛（spec §4.1，此前无任何门禁）
+        run: cargo test --release -p iris-core --test search search_2k_p95_budget -- --ignored --nocapture
+
+      - name: 视图查询性能门（spec §4.1：2k p95<50ms / 20k p95<200ms）
+        run: bash scripts/perf-views.sh --full
+
+      - name: M2 DoD 与编辑 E1（此前零 CI 覆盖）
+        run: |
+          bash scripts/accept-m2-dod.sh
+          bash scripts/accept-m2-edit.sh
+
       - name: 内核基准（release 口径记录）
         run: cargo bench -p iris-core --bench m0
 

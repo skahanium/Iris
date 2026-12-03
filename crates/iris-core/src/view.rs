@@ -75,12 +75,17 @@ pub struct Query {
     pub group: Option<String>,
 }
 
+/// 无 `limit` 子句时的服务端行数上限（spec §4.1）。
+pub const MAX_VIEW_ROWS: usize = 5000;
+
 /// 视图笔记解析结果。
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewSpec {
     pub name: Option<String>,
     pub layout: Layout,
     pub folder: Option<String>,
+    /// 新建行的类型（可选）；缺省从 `where` 的 `type =` 唯一候选推导（ADR-0015）。
+    pub row_type: Option<String>,
     pub query: Query,
 }
 
@@ -109,12 +114,174 @@ pub struct ViewQueryResult {
     pub name: String,
     pub layout: Layout,
     pub group: Option<String>,
+    /// 视图 frontmatter 的 `folder`（新建行落点）；缺失为 `null`，界面据此禁用「新建行」。
+    pub folder: Option<String>,
+    /// 视图 frontmatter 的 `row_type`；缺失为 `null`（此时由 `where` 推导）。
+    pub row_type: Option<String>,
     pub columns: Vec<String>,
     pub rows: Vec<RowOut>,
     pub errors: Vec<String>,
     /// 可降级说明（如未知 layout 回退 table）；非空**不**清行集（spec v0.29）。
     pub warnings: Vec<String>,
     pub truncated: bool,
+}
+
+/// 行集收窄的「必要条件」（v0.4.1 下推）。
+///
+/// 只取**顶层 `and` 链**上的字符串等值 / `in` 谓词：它们是行必须满足的条件，
+/// 可以安全地把候选集收窄；`or` / `not` 分支下的条件不是必要条件，不参与收窄。
+/// 收窄只减少装配量，**不改变语义**——`eval_query` 仍对候选集跑完整谓词。
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RowNarrowing {
+    /// `(字段, 允许的字符串值)`；值列表为空表示「该字段必须存在」。
+    pub constraints: Vec<(String, Vec<String>)>,
+    /// 查询是否引用 `backlinks` / `backlinks_count`（决定是否装载 links 表）。
+    pub needs_backlinks: bool,
+}
+
+/// 虚字段：不是可写 frontmatter 键，不参与收窄。
+const VIRTUAL_FIELDS: [&str; 6] = [
+    "path",
+    "created",
+    "modified",
+    "backlinks",
+    "backlinks_count",
+    "title",
+];
+
+pub fn derive_row_narrowing(query: &Query) -> RowNarrowing {
+    let mut out = RowNarrowing::default();
+    let mut stack: Vec<&Pred> = Vec::new();
+    if let Some(pred) = &query.pred {
+        stack.push(pred);
+    }
+    while let Some(pred) = stack.pop() {
+        match pred {
+            Pred::And(terms) => {
+                for term in terms.iter().rev() {
+                    stack.push(term);
+                }
+            }
+            Pred::Cmp { field, op, lit } => {
+                if VIRTUAL_FIELDS.contains(&field.as_str()) {
+                    continue;
+                }
+                let values: Vec<String> = match (op, lit) {
+                    (CmpOp::Eq, Lit::Str(s)) => vec![s.clone()],
+                    (CmpOp::In, Lit::List(items)) => {
+                        let all_str = items.iter().all(|i| matches!(i, Lit::Str(_)));
+                        if !all_str {
+                            continue;
+                        }
+                        items
+                            .iter()
+                            .filter_map(|i| match i {
+                                Lit::Str(s) => Some(s.clone()),
+                                _ => None,
+                            })
+                            .collect()
+                    }
+                    // 数字/布尔/其它算子不收窄：值侧 JSON 形态不唯一，收窄有误判风险。
+                    _ => continue,
+                };
+                if !out.constraints.iter().any(|(f, _)| f == field) {
+                    out.constraints.push((field.clone(), values));
+                }
+            }
+            // `or` / `not` 下的条件不是必要条件。
+            Pred::Or(_) | Pred::Not(_) => {}
+        }
+    }
+    // backlinks 是否被引用（谓词 / 排序 / 列 / 分组任一处）。
+    let mut referenced: Vec<String> = Vec::new();
+    if let Some(pred) = &query.pred {
+        collect_pred_fields(pred, &mut referenced);
+    }
+    for (f, _) in &query.sort {
+        referenced.push(f.clone());
+    }
+    if let Some(cols) = &query.columns {
+        referenced.extend(cols.iter().cloned());
+    }
+    if let Some(g) = &query.group {
+        referenced.push(g.clone());
+    }
+    out.needs_backlinks = referenced
+        .iter()
+        .any(|f| f == "backlinks" || f == "backlinks_count");
+    out
+}
+
+/// 新建行的类型与可预填等值条件（spec v0.31 / ADR-0015）。
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RowPrefill {
+    /// `row_type` 键，或 `where` 中 `type = "X"` 的唯一候选。
+    pub row_type: Option<String>,
+    /// 顶层 `and` 链上的 `=` 谓词（不含 `type` 与虚字段），按出现序。
+    pub equalities: Vec<(String, Lit)>,
+}
+
+/// 从查询推导新建行的类型与等值预填。
+///
+/// 只在**顶层 `and` 链**上收集 `=` 谓词：`or` / `not` 分支下的条件与「行必须满足」
+/// 不是同一回事，预填会让新行语义失真。虚字段（`path` / `created` / `modified` /
+/// `backlinks*`）与 `title` 不预填——它们不是可写 frontmatter 键。
+pub fn derive_row_prefill(query: &Query) -> RowPrefill {
+    const VIRTUAL: [&str; 6] = [
+        "path",
+        "created",
+        "modified",
+        "backlinks",
+        "backlinks_count",
+        "title",
+    ];
+    let mut out = RowPrefill::default();
+    let mut type_candidates: Vec<String> = Vec::new();
+    let mut stack: Vec<&Pred> = Vec::new();
+    if let Some(pred) = &query.pred {
+        stack.push(pred);
+    }
+    while let Some(pred) = stack.pop() {
+        match pred {
+            Pred::And(terms) => {
+                // 保持声明序：逆序压栈。
+                for term in terms.iter().rev() {
+                    stack.push(term);
+                }
+            }
+            Pred::Cmp { field, op, lit } => {
+                if *op != CmpOp::Eq {
+                    continue;
+                }
+                if field == "type" {
+                    if let Lit::Str(s) = lit
+                        && !type_candidates.contains(s)
+                    {
+                        type_candidates.push(s.clone());
+                    }
+                    continue;
+                }
+                if VIRTUAL.contains(&field.as_str()) {
+                    continue;
+                }
+                match lit {
+                    Lit::Str(_) | Lit::Num(_) | Lit::Bool(_) => {
+                        if !out.equalities.iter().any(|(f, _)| f == field) {
+                            out.equalities.push((field.clone(), lit.clone()));
+                        }
+                    }
+                    // 列表字面量只用于 `in`，`=` 右值须为标量。
+                    Lit::List(_) => {}
+                }
+            }
+            // `or` / `not` 下的条件不预填。
+            Pred::Or(_) | Pred::Not(_) => {}
+        }
+    }
+    if type_candidates.len() == 1 {
+        out.row_type = type_candidates.into_iter().next();
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -124,6 +291,13 @@ pub struct ViewQueryResult {
 /// 解析 `iris` 查询块源码（最小集；未知子句/算子报错）。
 /// `line_base` 为块内首行的全文 1-based 行号（块内相对传 1），报错行号 = `line_base + 行序`。
 pub fn parse_query(iris: &str, line_base: usize) -> Result<Query, String> {
+    if iris.len() > MAX_QUERY_BYTES {
+        return Err(format!(
+            "第 {line_base} 行：查询块超过 {} 字节上限（实际 {} 字节）",
+            MAX_QUERY_BYTES,
+            iris.len()
+        ));
+    }
     let mut pred = None;
     let mut sort: Option<Vec<(String, bool)>> = None;
     let mut columns: Option<Vec<String>> = None;
@@ -195,6 +369,11 @@ pub fn parse_query(iris: &str, line_base: usize) -> Result<Query, String> {
 
 /// 递归下降最大深度（防 `not`/括号炸弹栈溢出；结构化报错）。
 const MAX_PRED_DEPTH: u32 = 64;
+/// 查询块源码硬上限（字节）。深度上限只防嵌套，扁平长链（2000 项 `and`）不受保护；
+/// 12KB 谓词实测 138ms、31KB 1.03s，足以卡死同步 IPC（v0.4.1）。
+const MAX_QUERY_BYTES: usize = 64 * 1024;
+/// 单个 `and` / `or` 链的项数上限。
+const MAX_PRED_TERMS: usize = 512;
 
 /// where 谓词递归下降：`or` → `and` → `not` → 括号/比较（DSL v0.5）。
 /// 优先级 `not` > `and` > `or`；括号可分组（spec §2.6）。
@@ -325,38 +504,42 @@ fn strip_leading_keyword<'a>(s: &'a str, kw: &str) -> Option<&'a str> {
 }
 
 /// 按词边界关键字切分（括号/引号内不切）；`a or (b or c)` → [`a`, `(b or c)`]。
+///
+/// 单次线性扫描：只在**当前字节位置**用 `src[i..]` 判断关键字，不再像旧实现那样
+/// 每个字符位置重建剩余全文（那会让 12KB 谓词退化到百毫秒、31KB 到秒级）。
 fn split_keyword(src: &str, kw: &str) -> Result<Vec<String>, String> {
     let mut parts = Vec::new();
-    let mut cur = String::new();
+    let mut seg_start = 0usize;
     let mut in_quote = false;
     let mut escaped = false;
     let mut depth = 0i32;
-    let chars: Vec<char> = src.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        // 多字节字符整体跳过（只在 ASCII 特殊字符与关键字边界处做判断）。
+        let c = match src[i..].chars().next() {
+            Some(c) => c,
+            None => break,
+        };
+        let clen = c.len_utf8();
         if in_quote && escaped {
             escaped = false;
-            cur.push(c);
-            i += 1;
+            i += clen;
             continue;
         }
         if in_quote && c == '\\' {
             escaped = true;
-            cur.push(c);
-            i += 1;
+            i += clen;
             continue;
         }
         if c == '"' {
             in_quote = !in_quote;
-            cur.push(c);
-            i += 1;
+            i += clen;
             continue;
         }
         if !in_quote && c == '(' {
             depth += 1;
-            cur.push(c);
-            i += 1;
+            i += clen;
             continue;
         }
         if !in_quote && c == ')' {
@@ -364,27 +547,26 @@ fn split_keyword(src: &str, kw: &str) -> Result<Vec<String>, String> {
             if depth < 0 {
                 return Err("括号不配对".into());
             }
-            cur.push(c);
-            i += 1;
+            i += clen;
             continue;
         }
-        if !in_quote && depth == 0 {
-            let rest: String = chars[i..].iter().collect();
-            if let Some(after) = strip_leading_keyword(&rest, kw) {
-                let trimmed = cur.trim().to_string();
-                if trimmed.is_empty() {
-                    return Err(format!("`{kw}` 连接了空谓词"));
-                }
-                parts.push(trimmed);
-                cur = String::new();
-                // 按**字符数**推进（rest/after 是字节长度；全角空白等多字节字符会错位）
-                let consumed = rest.chars().count() - after.chars().count();
-                i += consumed;
-                continue;
+        if !in_quote
+            && depth == 0
+            && let Some(after) = strip_leading_keyword(&src[i..], kw)
+        {
+            let trimmed = src[seg_start..i].trim();
+            if trimmed.is_empty() {
+                return Err(format!("`{kw}` 连接了空谓词"));
             }
+            parts.push(trimmed.to_string());
+            // after 是 src 的子切片：它相对 src 起点的偏移 = src.len() - after.len()，
+            // 减去当前 i 才是在本段内消耗的字节数（不重建字符串）。
+            let consumed = src.len() - after.len() - i;
+            i += consumed;
+            seg_start = i;
+            continue;
         }
-        cur.push(c);
-        i += 1;
+        i += clen;
     }
     if in_quote {
         return Err("引号未闭合".into());
@@ -392,14 +574,20 @@ fn split_keyword(src: &str, kw: &str) -> Result<Vec<String>, String> {
     if depth != 0 {
         return Err("括号不配对".into());
     }
-    let trimmed = cur.trim().to_string();
+    let trimmed = src[seg_start..].trim();
     if !trimmed.is_empty() {
-        parts.push(trimmed);
+        parts.push(trimmed.to_string());
     } else if !parts.is_empty() {
         return Err(format!("`{kw}` 连接了空谓词"));
     }
     if parts.is_empty() {
         return Err("空谓词".into());
+    }
+    if parts.len() > MAX_PRED_TERMS {
+        return Err(format!(
+            "`{kw}` 链超过 {MAX_PRED_TERMS} 项上限（实际 {} 项）",
+            parts.len()
+        ));
     }
     Ok(parts)
 }
@@ -423,6 +611,12 @@ fn parse_term(src: &str) -> Result<Pred, String> {
         ("in", CmpOp::In),
     ] {
         if let Some((field_src, lit_src)) = split_infix_keyword(s, kw) {
+            // 字段名与算子同名时（`contains` / `in` / `starts_with` 都是合法属性键），
+            // 中缀切分会切出空字段侧并误报「空字段名」。字段侧为空时回退到比较算子分支
+            // （v0.4.1）。
+            if field_src.trim().is_empty() {
+                continue;
+            }
             let field = parse_field(field_src.trim())?;
             let lit_raw = lit_src.trim();
             if lit_raw.is_empty() {
@@ -618,7 +812,15 @@ fn parse_lit(src: &str) -> Result<Lit, String> {
             .ok_or_else(|| "字符串字面量未闭合".to_string())?;
         return Ok(Lit::Str(unescape(body)?));
     }
-    if let Ok(n) = s.parse::<f64>() {
+    // Rust 的 f64::from_str 接受 inf / -inf / infinity / NaN，会让 `where: title = infinity`
+    // 静默变成数值比较、整表被标「字段类型不符」。这些不是 DSL 的数字字面量，
+    // 交给下面的无引号文本分支（v0.4.1）。
+    let numeric_candidate = {
+        let lower = s.to_ascii_lowercase();
+        let stripped = lower.strip_prefix(['-', '+']).unwrap_or(&lower);
+        !matches!(stripped, "inf" | "infinity" | "nan")
+    };
+    if numeric_candidate && let Ok(n) = s.parse::<f64>() {
         return Ok(Lit::Num(n));
     }
     // 无引号的日期/文本字面量（ISO 日期等）
@@ -726,13 +928,17 @@ fn parse_columns(src: &str) -> Result<Vec<String>, String> {
         .strip_prefix('[')
         .and_then(|x| x.strip_suffix(']'))
         .ok_or("columns 须为 `[...]` 列表")?;
-    let mut out = Vec::new();
+    let mut out: Vec<String> = Vec::new();
     for item in inner.split(',') {
         let t = item.trim();
         if t.is_empty() {
             continue;
         }
-        out.push(parse_field(t)?);
+        let field = parse_field(t)?;
+        // 重复列去重（保留首次出现序）：`columns: [a, a, b]` 会渲染出两个同名列。
+        if !out.contains(&field) {
+            out.push(field);
+        }
     }
     if out.is_empty() {
         return Err("columns 不能为空列表".into());
@@ -850,6 +1056,7 @@ pub fn parse_view_note(text: &str) -> (ViewSpec, Vec<String>, Vec<String>) {
             name,
             layout,
             folder,
+            row_type: get("row_type"),
             query,
         },
         errors,
@@ -940,16 +1147,38 @@ fn cmp_tri(val: Option<&serde_json::Value>, op: CmpOp, lit: &Lit) -> Tri {
     }
     // 数字/布尔同型比较；字符串（含 ISO 日期）按 UTF-8 字节序
     match (v, lit) {
-        (serde_json::Value::Number(n), Lit::Num(m)) => {
-            let x = n.as_f64();
-            tri_cmp(x.and_then(|x| x.partial_cmp(m)), op)
-        }
+        (serde_json::Value::Number(n), Lit::Num(m)) => tri_cmp(cmp_number(n, *m), op),
         (serde_json::Value::Bool(b), Lit::Bool(m)) => tri_cmp(Some(b.cmp(m)), op),
         (serde_json::Value::String(s), Lit::Str(m)) => {
             tri_cmp(Some(s.as_str().cmp(m.as_str())), op)
         }
         _ => Tri::Unknown, // 类型不符：标错而非丢弃
     }
+}
+
+/// 数值比较：值侧是整数时走精确路径。
+///
+/// `serde_json::Number` 保留 i64/u64 原值，但字面量侧是 f64；直接两边 `as_f64()` 会让
+/// `9007199254740993` 与 `9007199254740992` 被判相等（> 2^53 丢精度）。值侧为整数且
+/// 字面量是整数值的 f64 时按整数精确比较（v0.4.1）。
+///
+/// 残留限制：字面量本身 > 2^53 时在 `parse_lit` 就已丢精度，无法在比较层恢复。
+fn cmp_number(n: &serde_json::Number, lit: f64) -> Option<std::cmp::Ordering> {
+    if lit.is_finite() && lit.fract() == 0.0 {
+        if let Some(i) = n.as_i64()
+            && lit >= -(2f64.powi(63))
+            && lit < 2f64.powi(63)
+        {
+            return Some(i.cmp(&(lit as i64)));
+        }
+        if let Some(u) = n.as_u64()
+            && lit >= 0.0
+            && lit < 2f64.powi(64)
+        {
+            return Some(u.cmp(&(lit as u64)));
+        }
+    }
+    n.as_f64().and_then(|x| x.partial_cmp(&lit))
 }
 
 /// 空值判定：`""` 与 `[]` 为真；数字/布尔非空（spec v0.29）。
@@ -978,8 +1207,8 @@ fn contains_tri(v: &serde_json::Value, lit: &Lit) -> Tri {
         }
         (serde_json::Value::Array(items), Lit::Num(m)) => {
             let hit = items.iter().any(|x| {
-                x.as_f64()
-                    .is_some_and(|n| n.partial_cmp(m) == Some(std::cmp::Ordering::Equal))
+                x.as_number()
+                    .is_some_and(|n| cmp_number(n, *m) == Some(std::cmp::Ordering::Equal))
             });
             if hit { Tri::True } else { Tri::False }
         }
@@ -1022,13 +1251,11 @@ fn in_tri(v: &serde_json::Value, lit: &Lit) -> Tri {
                     2
                 }
             }
-            (serde_json::Value::Number(n), Lit::Num(m)) => {
-                match n.as_f64().and_then(|n| n.partial_cmp(m)) {
-                    Some(std::cmp::Ordering::Equal) => 1,
-                    Some(_) => 2,
-                    None => 0,
-                }
-            }
+            (serde_json::Value::Number(n), Lit::Num(m)) => match cmp_number(n, *m) {
+                Some(std::cmp::Ordering::Equal) => 1,
+                Some(_) => 2,
+                None => 0,
+            },
             (serde_json::Value::Bool(b), Lit::Bool(m)) => {
                 if b == m {
                     1
@@ -1054,6 +1281,10 @@ fn in_tri(v: &serde_json::Value, lit: &Lit) -> Tri {
         }
     };
     match v {
+        // 空数组是合法值（该行确实没有该成员），不是「类型不符」：判不命中并丢弃。
+        // 此前会落到 Unknown → 行被标「字段类型不符」保留，与 contains 的 False 不一致
+        // （spec v0.31）。
+        serde_json::Value::Array(arr) if arr.is_empty() => return Tri::False,
         serde_json::Value::Array(arr) => arr.iter().for_each(&mut consider),
         other => consider(other),
     }
@@ -1098,10 +1329,19 @@ fn cmp_sort(a: &serde_json::Value, b: &serde_json::Value) -> std::cmp::Ordering 
     }
     match (a, b) {
         (serde_json::Value::Null, serde_json::Value::Null) => Ordering::Equal,
-        (serde_json::Value::Number(x), serde_json::Value::Number(y)) => x
-            .as_f64()
-            .partial_cmp(&y.as_f64())
-            .unwrap_or(Ordering::Equal),
+        // 整数走精确比较，避免 > 2^53 的值经 f64 丢精度后被判并列（v0.4.1）。
+        (serde_json::Value::Number(x), serde_json::Value::Number(y)) => {
+            match (x.as_i64(), y.as_i64()) {
+                (Some(a), Some(b)) => a.cmp(&b),
+                _ => match (x.as_u64(), y.as_u64()) {
+                    (Some(a), Some(b)) => a.cmp(&b),
+                    _ => x
+                        .as_f64()
+                        .partial_cmp(&y.as_f64())
+                        .unwrap_or(Ordering::Equal),
+                },
+            }
+        }
         (serde_json::Value::Bool(x), serde_json::Value::Bool(y)) => x.cmp(y),
         (serde_json::Value::String(x), serde_json::Value::String(y)) => x.cmp(y),
         (serde_json::Value::Array(x), serde_json::Value::Array(y)) => {
@@ -1137,9 +1377,10 @@ pub fn epoch_ms_to_date(ms: i64) -> String {
 
 /// 执行查询：过滤（三值）→ 排序 → 字段投影 → limit。
 /// 返回 (行集, truncated)。
-pub fn eval_query(query: &Query, rows: Vec<RowIn>) -> (Vec<RowOut>, bool) {
-    // 谓词过滤：真/未知保留，未知标 error；假丢弃
-    let mut kept: Vec<(RowIn, Option<String>)> = Vec::new();
+pub fn eval_query(query: &Query, rows: &[RowIn]) -> (Vec<RowOut>, bool) {
+    // 谓词过滤：真/未知保留，未知标 error；假丢弃。
+    // 接受切片而非 Vec：行集以 Arc 缓存（v0.4.1），按值传入会迫使整份深拷贝。
+    let mut kept: Vec<(&RowIn, Option<String>)> = Vec::new();
     for row in rows {
         match query.pred.as_ref() {
             None => kept.push((row, None)),
@@ -1178,10 +1419,16 @@ pub fn eval_query(query: &Query, rows: Vec<RowIn>) -> (Vec<RowOut>, bool) {
         });
     }
 
-    // 投影：columns ∪ where/sort 涉及字段（缺失以 null 出现）
+    // 投影：columns ∪ where ∪ sort ∪ group 涉及字段（缺失以 null 出现）
+    // group 必须进投影：看板靠 rows[i].fields[group] 分组，漏掉会让整列塌成「未分组」
+    // （spec v0.31 / ADR-0015）。
     let mut wanted: Vec<String> = Vec::new();
     if let Some(cols) = &query.columns {
-        wanted.extend(cols.iter().cloned());
+        for c in cols {
+            if !wanted.contains(c) {
+                wanted.push(c.clone());
+            }
+        }
     }
     if let Some(pred) = &query.pred {
         collect_pred_fields(pred, &mut wanted);
@@ -1190,6 +1437,11 @@ pub fn eval_query(query: &Query, rows: Vec<RowIn>) -> (Vec<RowOut>, bool) {
         if !wanted.contains(f) {
             wanted.push(f.clone());
         }
+    }
+    if let Some(g) = &query.group
+        && !wanted.contains(g)
+    {
+        wanted.push(g.clone());
     }
     let mut truncated = false;
     if let Some(limit) = query.limit
@@ -1201,25 +1453,29 @@ pub fn eval_query(query: &Query, rows: Vec<RowIn>) -> (Vec<RowOut>, bool) {
     let rows: Vec<RowOut> = kept
         .into_iter()
         .map(|(row, error)| {
-            let mut fields = row.fields;
-            if query.columns.is_none() {
+            // 有 columns 时直接按 wanted 投影，不先整表克隆（行集可能是 Arc 缓存的共享数据）。
+            let mut fields = if query.columns.is_none() {
                 // 缺省 columns：保留全部行字段（列由 UI 并集）
+                row.fields.clone()
             } else {
                 let mut projected = BTreeMap::new();
                 for f in &wanted {
                     projected.insert(
                         f.clone(),
-                        fields.get(f).cloned().unwrap_or(serde_json::Value::Null),
+                        row.fields
+                            .get(f)
+                            .cloned()
+                            .unwrap_or(serde_json::Value::Null),
                     );
                 }
-                fields = projected;
-            }
-            // 确保 where/sort 字段即使无 columns 也可见（冻结形状要求）
+                projected
+            };
+            // 确保 where/sort/group 字段即使无 columns 也可见（冻结形状要求）
             for f in &wanted {
                 fields.entry(f.clone()).or_insert(serde_json::Value::Null);
             }
             RowOut {
-                path: row.path,
+                path: row.path.clone(),
                 fields,
                 error,
             }
@@ -1298,7 +1554,7 @@ mod tests {
                 fields: fields(&[("status", serde_json::Value::from(""))]),
             },
         ];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(
             out.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
             vec!["exact.md"]
@@ -1330,7 +1586,7 @@ mod tests {
                 fields: fields(&[("status", serde_json::Value::from("source"))]),
             },
         ];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(
             out.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
             vec!["empty.md", "missing.md"]
@@ -1357,7 +1613,7 @@ mod tests {
                 ("status", serde_json::Value::from("在读")),
             ]),
         }];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(out[0].fields.get("title").unwrap(), "乙");
         assert!(out[0].fields.contains_key("status"));
         assert_eq!(out[0].fields.get("year"), Some(&serde_json::Value::Null));
@@ -1383,7 +1639,7 @@ mod tests {
                 fields: fields(&[("rating", serde_json::Value::from(4.0))]),
             },
         ];
-        let (out, truncated) = eval_query(&q, rows);
+        let (out, truncated) = eval_query(&q, &rows);
         assert!(truncated);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].path, "a.md");
@@ -1704,7 +1960,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(out.len(), 1, "类型不符不得丢行");
         assert_eq!(out[0].error.as_deref(), Some("字段类型不符"));
     }
@@ -1733,7 +1989,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows.clone());
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(
             out.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
             vec!["new.md"]
@@ -1750,7 +2006,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows.clone());
+        let (out, _) = eval_query(&q, &rows);
         assert!(out.is_empty());
         let q = Query {
             pred: Some(Pred::Cmp {
@@ -1763,7 +2019,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(out.len(), 2);
     }
 
@@ -1794,7 +2050,7 @@ mod tests {
             path: "a.md".into(),
             fields: BTreeMap::new(),
         }];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert!(out.is_empty(), "缺失字段不应等于空串：{out:?}");
 
         let q = Query {
@@ -1812,7 +2068,7 @@ mod tests {
             path: "a.md".into(),
             fields: BTreeMap::new(),
         }];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         assert_eq!(out.len(), 1);
     }
 
@@ -1847,7 +2103,7 @@ mod tests {
                 fields: BTreeMap::new(),
             },
         ];
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         let paths: Vec<&str> = out.iter().map(|r| r.path.as_str()).collect();
         // 真 + 未知保留（默认 path 升序），假/缺失丢弃（缺失有序比较为假）
         assert_eq!(paths, vec!["bad.md", "ok.md"]);
@@ -1888,7 +2144,7 @@ mod tests {
                 limit: None,
                 group: None,
             };
-            let (out, _) = eval_query(&q, rows.clone());
+            let (out, _) = eval_query(&q, &rows);
             out.iter().map(|r| r.path.clone()).collect::<Vec<_>>()
         };
         // contains：text 子串
@@ -1990,7 +2246,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows.clone());
+        let (out, _) = eval_query(&q, &rows);
         let paths: Vec<&str> = out.iter().map(|r| r.path.as_str()).collect();
         assert_eq!(paths, vec!["num.md", "str.md"]);
         assert_eq!(
@@ -2010,7 +2266,7 @@ mod tests {
             limit: None,
             group: None,
         };
-        let (out, _) = eval_query(&q, rows);
+        let (out, _) = eval_query(&q, &rows);
         let paths: Vec<&str> = out.iter().map(|r| r.path.as_str()).collect();
         // not True=False 丢弃 num；not Unknown=Unknown 保留 str；not False=True 保留 miss
         assert_eq!(paths, vec!["miss.md", "str.md"]);
@@ -2045,7 +2301,7 @@ mod tests {
                 fields: fields(&[("rating", serde_json::Value::from(5.0))]),
             },
         ];
-        let (out, truncated) = eval_query(&q, rows);
+        let (out, truncated) = eval_query(&q, &rows);
         assert!(truncated);
         // 并列按 title UTF-8 字节序：乙(U+4E59) < 甲(U+7532) → b.md 先
         assert_eq!(
@@ -2098,6 +2354,120 @@ mod tests {
         let text = "---\ntype: view\nname: x\nlayout: table\n---\n```iris\nbogus: 1\n```\n";
         let (_spec, errors, _warnings) = parse_view_note(text);
         assert!(errors.iter().any(|e| e.contains("第 7 行")), "{errors:?}");
+    }
+
+    /// v0.4.1：`in` 对空数组判不命中（False），不再标「字段类型不符」。
+    #[test]
+    fn in_on_empty_array_is_false_not_unknown() {
+        let q = parse_query("where: tags in [\"x\"]\n", 1).unwrap();
+        let mut row = BTreeMap::new();
+        row.insert("tags".to_string(), serde_json::json!([]));
+        assert_eq!(eval_pred(q.pred.as_ref().unwrap(), &row), Tri::False);
+        // contains 口径一致
+        let q2 = parse_query("where: tags contains \"x\"\n", 1).unwrap();
+        assert_eq!(eval_pred(q2.pred.as_ref().unwrap(), &row), Tri::False);
+        // 非空数组仍按成员判断
+        let mut row2 = BTreeMap::new();
+        row2.insert("tags".to_string(), serde_json::json!(["x", "y"]));
+        assert_eq!(eval_pred(q.pred.as_ref().unwrap(), &row2), Tri::True);
+    }
+
+    /// v0.4.1：字段名与算子同名时仍可查询（`contains` / `in` / `starts_with` 是合法属性键）。
+    #[test]
+    fn field_named_like_operator_is_queryable() {
+        for (src, field) in [
+            ("where: contains = \"x\"\n", "contains"),
+            ("where: in = \"x\"\n", "in"),
+            ("where: starts_with = \"x\"\n", "starts_with"),
+        ] {
+            let q = parse_query(src, 1).unwrap_or_else(|e| panic!("{src} 应可解析：{e}"));
+            match q.pred.as_ref().unwrap() {
+                Pred::Cmp { field: f, op, .. } => {
+                    assert_eq!(f, field, "{src}");
+                    assert_eq!(*op, CmpOp::Eq, "{src}");
+                }
+                other => panic!("{src} 应为比较谓词，实际 {other:?}"),
+            }
+        }
+    }
+
+    /// v0.4.1：`inf` / `nan` / `infinity` 不是数字字面量，按无引号文本处理。
+    #[test]
+    fn inf_and_nan_are_not_numeric_literals() {
+        for src in [
+            "where: rating > inf\n",
+            "where: title = nan\n",
+            "where: title = infinity\n",
+            "where: title = NaN\n",
+        ] {
+            let q = parse_query(src, 1).unwrap_or_else(|e| panic!("{src} 应可解析：{e}"));
+            match q.pred.as_ref().unwrap() {
+                Pred::Cmp { lit, .. } => {
+                    assert!(
+                        matches!(lit, Lit::Str(_)),
+                        "{src} 应为字符串字面量，实际 {lit:?}"
+                    )
+                }
+                other => panic!("{src}：{other:?}"),
+            }
+        }
+        // 真正的数字仍解析为 Num
+        let q = parse_query("where: rating > 4\n", 1).unwrap();
+        assert!(matches!(
+            q.pred.as_ref().unwrap(),
+            Pred::Cmp {
+                lit: Lit::Num(_),
+                ..
+            }
+        ));
+    }
+
+    /// v0.4.1：值侧整数走精确比较，> 2^53 不再被判相等。
+    #[test]
+    fn large_integers_compare_exactly() {
+        let q = parse_query("where: id = 9007199254740992\n", 1).unwrap();
+        let mut row = BTreeMap::new();
+        row.insert("id".to_string(), serde_json::json!(9007199254740993i64));
+        assert_eq!(
+            eval_pred(q.pred.as_ref().unwrap(), &row),
+            Tri::False,
+            "9007199254740993 不应等于 9007199254740992"
+        );
+        let mut row2 = BTreeMap::new();
+        row2.insert("id".to_string(), serde_json::json!(9007199254740992i64));
+        assert_eq!(eval_pred(q.pred.as_ref().unwrap(), &row2), Tri::True);
+    }
+
+    /// v0.4.1：查询块与 `and`/`or` 链有硬上限，长谓词不再能打爆同步 IPC。
+    #[test]
+    fn oversized_query_is_rejected() {
+        let big = "x".repeat(MAX_QUERY_BYTES + 1);
+        let err = parse_query(&format!("where: a = \"{big}\"\n"), 1).unwrap_err();
+        assert!(err.contains("上限"), "{err}");
+
+        let terms = (0..MAX_PRED_TERMS + 1)
+            .map(|i| format!("f{i} = 1"))
+            .collect::<Vec<_>>()
+            .join(" and ");
+        let err = parse_query(&format!("where: {terms}\n"), 1).unwrap_err();
+        assert!(err.contains("上限"), "{err}");
+    }
+
+    /// v0.4.1：`split_keyword` 线性扫描后，长 `or` 链不再退化（回归护栏）。
+    #[test]
+    fn long_or_chain_parses_quickly() {
+        let terms = (0..400)
+            .map(|i| format!("f{i} = {i}"))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        let started = std::time::Instant::now();
+        let q = parse_query(&format!("where: {terms}\n"), 1).unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(500),
+            "400 项 or 链解析耗时 {:?}",
+            started.elapsed()
+        );
+        assert!(matches!(q.pred.as_ref().unwrap(), Pred::Or(_)));
     }
 
     #[test]

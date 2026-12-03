@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { ViewPane } from "../ViewPane";
 import type { ViewQueryResult } from "../../ipc/bindings/ViewQueryResult";
+import type { PropValue } from "../properties";
 
 const h = vi.hoisted(() => ({
   viewQuery: vi.fn(),
@@ -45,6 +46,8 @@ function result(overrides: Partial<ViewQueryResult> = {}): ViewQueryResult {
     name: "文献库",
     layout: "table",
     group: null,
+    folder: null,
+    row_type: null,
     columns: ["title", "rating", "status", "tags"],
     rows: [
       {
@@ -374,8 +377,9 @@ describe("ViewPane", () => {
     const input = await screen.findByRole("spinbutton");
     fireEvent.change(input, { target: { value: "3" } });
     fireEvent.blur(input);
+    // 第 4 个参数是写前值，供上层提供单步撤销（spec §3.3）。
     await waitFor(() =>
-      expect(onCommitProperty).toHaveBeenCalledWith("lit-000.md", "rating", 3),
+      expect(onCommitProperty).toHaveBeenCalledWith("lit-000.md", "rating", 3, 5),
     );
   });
 
@@ -423,8 +427,46 @@ describe("ViewPane", () => {
         "lit-000.md",
         "status",
         "在读",
+        "已读",
       ),
     );
+  });
+
+  it("看板 multi_select 换列只移除当前成员，保留其它成员（不写 null 删整列）", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({
+        layout: "board",
+        group: "tags",
+        columns: ["title", "tags"],
+        rows: [
+          {
+            path: "lit-000.md",
+            fields: { title: "注意力机制", tags: ["注意力", "架构"] },
+          },
+        ],
+      }),
+    );
+    const onCommitProperty = vi.fn(
+      async (
+        _doc: string,
+        _key: string,
+        _value: PropValue | null,
+        _previous?: PropValue | null,
+      ) => true,
+    );
+    renderPane({ onCommitProperty });
+    const board = await screen.findByTestId("view-board");
+    const card = within(board).getByRole("button", { name: /注意力机制/ });
+    // 「注意力」列 → 键盘右移到下一列
+    fireEvent.keyDown(card, { key: "ArrowRight" });
+    await waitFor(() => expect(onCommitProperty).toHaveBeenCalled());
+    const [, key, value] = onCommitProperty.mock.calls[0];
+    expect(key).toBe("tags");
+    // 保留「架构」，只把「注意力」换成目标列；不得是 null（那会删掉整个列表）
+    expect(value).not.toBeNull();
+    expect(Array.isArray(value)).toBe(true);
+    expect(value).toContain("架构");
+    expect(value).not.toContain("注意力");
   });
 
   it("行级类型错误保留行并标警", async () => {

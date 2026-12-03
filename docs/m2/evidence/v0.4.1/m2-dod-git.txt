@@ -1,0 +1,48 @@
+# 视图文件 git 版本化（v0.4.1 · 真实 vault 副本）
+date=2026-12-03T18:08:12Z
+base=f01dd475d70d9af96b204ee4a3155732e7f60201
+view_file=文献库.md
+merge=ok
+
+## git log --oneline
+d8ddbbe merge: limit
+e3b962d merge: name
+2dc69f4 view: 加 limit
+310c8e5 view: 调整评分阈值
+475b6aa view: 改名
+f01dd47 view: 新建视图（基线）
+ff38e5b baseline: dogfood/m1b 真实语料
+
+## git diff（改查询条件）
+diff --git "a/\346\226\207\347\214\256\345\272\223.md" "b/\346\226\207\347\214\256\345\272\223.md"
+index 173a9a5..7d5ac19 100644
+--- "a/\346\226\207\347\214\256\345\272\223.md"
++++ "b/\346\226\207\347\214\256\345\272\223.md"
+@@ -6,7 +6,7 @@ folder: 文献/
+ row_type: literature
+ ---
+ ```iris
+-where: type = "literature" and rating >= 4
++where: type = "literature" and rating >= 3
+ sort: rating desc, title asc
+ columns: [title, year, rating, status]
+ ```
+
+## 合并后视图文件
+---
+type: view
+name: 文献总库
+layout: table
+folder: 文献/
+row_type: literature
+---
+```iris
+where: type = "literature" and rating >= 3
+sort: rating desc, title asc
+limit: 50
+columns: [title, year, rating, status]
+```
+
+评分 ≥4 的文献。
+
+git_versioning_ok=true
