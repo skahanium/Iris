@@ -32,7 +32,7 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 | 视图/看板导出 | 退化形态：`iris` 块导出为代码块 + 说明文字；行集静态表不进 v0.5.0，记 [architecture](../architecture.md) 缺口表 | M2 [results §4](../m2/results.md) 待定项裁定；导出 DoD 是报告不是数据库 |
 | 注册表编辑 UI | **S0 已裁定后移 M4+**（ADR-0019）：真实长文 dogfood 中 `iris.yaml` 一次写定后未再改，无真实阻塞痛点；维持手编 + `INVALID_REGISTRY` 校验提示工作流 | ADR-0013 重估点已消费；不为想象需求设计 |
 | dialect 只读模式 | S1 落地：`Session` 持 `SUPPORTED_DIALECT`，`dialect >` 支持时只读打开并在 `VaultInfo` 告警；全部写命令入口加 `ensure_writable` | architecture 缺口表指定「M3 导出/方言落地前」 |
-| note_ref 改链 | S1 收口：rename/move 重写 frontmatter `note_ref`/`note_refs` 值（复用单键 span 写回）；spec §2.4 补「frontmatter note_ref 视为入链」 | architecture 缺口表指定「M3 属性与链接收口」 |
+| note_ref 改链 | S1 收口：rename/move 重写 frontmatter `note_ref`/`note_refs` 值（复用单键 span 写回），并计入反链（面板与 `backlinks`/`backlinks_count`）；spec §2.4 已补「frontmatter note_ref 视为入链」 | architecture 缺口表指定 M3 属性与链接收口 |
 | 导出输入与失败 | 导出输入永远是磁盘文本；导出前活动文档 `ensureSaved`；进度走 `export.progress` / `export.done`；版本不符、编译失败给可执行修复指引，不静默降级 | spec §2.8 既定 |
 | DoD 口径 | 真实材料报告（非 curated）含图表公式，docx + PDF 无需手工修补；保真判据 = 黄金样例对拍 + 文本层 diff + 人工抽检 | roadmap §M3 DoD；M1b/M2「curated 不冒充」的教训 |
 | S0 范围裁定 | 主线七项（方言五扩展/KaTeX/Mermaid/表格/导出）全部被痛点 P-01…P-11 支撑，维持不动；图片宽度/对齐控制记缺口表（M4+ 评估）；多行公式对齐（align）不扩范围，S2 黄金样例观察 | [痛点清单](evidence/v0.5.0/s0-dogfood-painlog.md)；范围收敛机制既定 |
@@ -62,7 +62,7 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 - spec 升 v0.32：§2.7 五扩展细化（callout 类型清单；图/表/章计数与重排、`{-}` 规则；表格升格/降格规则；脚注细则复核）；§2.8 过滤器清单细化、mermaid SVG 资源通道、视图导出退化口径；§2.4 补「frontmatter note_ref 视为入链」；变更记录登记。
 - commands 冻结：`export.docx` / `export.pdf` / `export.typst`（doc/dest + mermaid SVG 资源通道形态定案）与事件 `export.progress` / `export.done` 载荷；先登记再实现（铁律 9）。
 - ADR：导出过滤器机制（内核预处理 + 自有过滤器）；表格组件保底触发口径；视图/看板导出呈现；注册表编辑 UI 评估结论（ADR-0013 重估）。
-- 语料先行：方言三形态 golden（M3 全部方言项：五扩展 + 表格合并 + 公式/绘图导出映射，磁盘/退化/导出期望 JSON）；导出黄金样例 fixture（基准文档：3 万字 + 图/表/公式/脚注/callout/mermaid）与目录口径冻结。
+- 语料先行：方言三形态 golden（M3 全部方言项：五扩展 + 表格合并 + 公式/绘图导出映射，磁盘/退化/导出期望 JSON）；导出黄金样例 fixture（feature-complete 特性全覆盖基准，自包含资产）与目录口径冻结（3 万字 + 20 图为性能基准文档，S2 bench 从 fixture 扩展生成，不入库）。
 - 设计评审：屏 9（长文组件：callout/题注/页边脚注/公式/mermaid/表格）与屏 10（导出浮层/进度/失败态），或并入屏 2 细化；结论回写 [design README](../design/README.md)。
 
 **退出条件**：dogfood 痛点清单 + 范围裁定入册；spec/commands/ADR/语料/设计评审通过；不写功能实现。

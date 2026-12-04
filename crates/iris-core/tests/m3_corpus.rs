@@ -150,3 +150,24 @@ fn export_fixture_is_valid_report_frontmatter() {
     let doc = parse_doc(&fixture);
     assert!(!doc.blocks.is_empty(), "fixture 必须解析出块");
 }
+
+#[test]
+fn export_fixture_links_are_self_contained() {
+    // 黄金样例必须自包含：相对链接（含图片/嵌入目标）在目录内可达，禁止跨目录引用 dogfood。
+    let base = repo_file("tests/golden/m3-export");
+    let fixture = fs::read_to_string(base.join("fixture.md")).unwrap();
+    for (idx, _) in fixture.match_indices("](") {
+        let rest = &fixture[idx + 2..];
+        let Some(end) = rest.find(')') else { continue };
+        let href = &rest[..end];
+        if href.starts_with('#') || href.starts_with("http") {
+            continue;
+        }
+        let path = href.split('#').next().unwrap();
+        assert!(
+            !path.contains(".."),
+            "fixture 链接不得逃出黄金样例目录: {href}"
+        );
+        assert!(base.join(path).exists(), "fixture 相对链接必须可达: {href}");
+    }
+}

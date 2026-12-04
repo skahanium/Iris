@@ -62,7 +62,7 @@
 ### 4.5 语料先行
 
 - 方言三形态 golden：M3 全部方言项（图/表题注、章节编号、交叉引用、callout、脚注、表格合并、公式/绘图导出映射）的磁盘/退化/导出期望 JSON，Rust/TS 共享。
-- 导出黄金样例 fixture：基准文档（3 万字 + 图/表/公式/脚注/callout/mermaid）；三件套（docx / typst 源 / PDF）目录与对拍口径冻结（基线可为空壳，S2 填充）。
+- 导出黄金样例 fixture：**feature-complete 特性全覆盖基准**（图/表/公式/脚注/callout/mermaid/表格合并/块锚点，自包含资产）；三件套（docx / typst 源 / PDF）目录与对拍口径冻结（基线可为空壳，S2 填充）。spec §4.1 的「3 万字 + 20 图」为**性能基准文档**，不入库，由 S2 bench 从 fixture 扩展生成。
 - 语料先于实现入库；每条标三形态归属（退化/渲染/导出），缺一不进（I6）。
 
 ### 4.6 设计评审
@@ -95,7 +95,7 @@ S0 不产生 E1 证据；它产生后续步骤的契约与测试输入。
 
 **dogfood 与范围裁定（4.1）**
 
-- `dogfood/m3/`：真实材料长文《注意力机制研究进展综述》10,018 字（Word 式计数：CJK 8,455 + 标点 879 + 西文词 653）。含 frontmatter 属性、12+ 内链、1 处块引用（目标笔记手写冻结 ID `^k7f2a`）、2 图、3 表、5 公式、2 脚注、mermaid 代码块、`type: view` 视图笔记、`iris.yaml` 三类型注册表；`assets/gen-figures.py` 可再生配图（Pillow，image_gen 不可用）。
+- `dogfood/m3/`：真实材料长文《注意力机制研究进展综述》10,018 字（Word 式计数：CJK 8,482 + 标点 882 + 西文词 654）。含 frontmatter 属性、25 处链接/引用（含 1 处块引用——目标笔记手写冻结 ID `^k7f2a`）、2 图、3 表、7 处块级公式 + 多处行内公式、2 脚注、mermaid 代码块、`type: view` 视图笔记、`iris.yaml` 三类型注册表；`assets/gen-figures.py` 可再生配图（Pillow，image_gen 不可用）。
 - 痛点清单 P-01…P-12（四分类）：`docs/m3/evidence/v0.5.0/s0-dogfood-painlog.md`。**证据边界如实标注**：文件层真实材料写作练习，未走 GUI 交互链路——「数据丢失/输入延迟」类标记未覆盖，不冒充（M4 才是第一次真实个人 dogfood）。
 - 范围裁定：主线七项全部被痛点支撑，维持不动；图片宽度/对齐控制记缺口表（M4+）；多行公式对齐（align）进 S2 黄金样例观察、不扩范围；注册表编辑 UI 未命中痛点判据 → 后移 M4+（ADR-0019）。
 
@@ -110,7 +110,7 @@ S0 不产生 E1 证据；它产生后续步骤的契约与测试输入。
 
 **语料与设计（4.5–4.6）**
 
-- `tests/corpus/m3-dialect.json`：18 例 × 四形态（退化/渲染/Typst/docx），方言九项全覆盖；`tests/golden/m3-export/`：fixture（feature-complete）+ README 口径 + `expected/` 占位（S2 填三件套）。
+- `tests/corpus/m3-dialect.json`：18 例 × 四形态（退化/渲染/Typst/docx），方言九项全覆盖；`tests/golden/m3-export/`：fixture（feature-complete、自包含）+ README 口径 + `expected/` 占位（S2 填三件套）。**口径澄清**：黄金样例 fixture 为紧凑的特性全覆盖基准；spec §4.1 的「3 万字 + 20 图」性能基准文档不入库，由 S2 bench 从 fixture 扩展生成（README 已写死）。
 - `crates/iris-core/tests/m3_corpus.rs` 4/4 绿（清单成对、callout 冻结一致、源码解析无损、fixture 覆盖）。
 - 设计屏 9（长文组件）/屏 10（导出浮层）入库 `docs/design/mockups/`；design README 十屏表 + M3 对齐节 + 状态矩阵回写。
 

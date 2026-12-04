@@ -14,7 +14,7 @@
 - parser/index：五扩展识别与块边界；块 ID trailer、拆分/合并规则不受影响。
 - 一致性语料（铁律 6）：Rust 与 CM6 共享用例补齐五扩展；三形态逐项测试（I6）。
 - dialect 只读模式：`SUPPORTED_DIALECT`、只读打开、`ensure_writable`、`VaultInfo` 告警。
-- note_ref/note_refs 随 rename/move 改链（复用 properties 单键 span 写回）。
+- note_ref/note_refs 视为入链：随 rename/move 改链（复用 properties 单键 span 写回），并计入反链（面板与 `backlinks`/`backlinks_count`）。
 
 ### 不做
 
@@ -50,11 +50,12 @@
 - 全部写命令入口统一 `ensure_writable`（含 `doc.save` / `property.set` / `links.rewrite` / `block.freeze` / `view.create` 等）；只读态下返回显式错误，不静默丢弃。
 - `dialect <` 支持：提示迁移，不自动改写（spec §2.7）。
 
-### 4.4 note_ref 随 rename/move 改链
+### 4.4 note_ref 视为入链（改链 + 反链）
 
 - `rename` 模块在改链阶段识别 frontmatter `note_ref`（标量）与 `note_refs`（列表）值；按解析目标（NFC）匹配旧路径才改；复用 `properties` 单键 span 写回，注释/顺序/未知键保留不变。
 - 与正文改链同一返回口径（`partial` / `rewritten` / `failed`）；幂等可重试；活动文档按 spec §3.1 重挂缓冲。
-- 测试：同目录/跨目录、部分失败、与正文改链混合、`note_refs` 列表部分命中。
+- 反链口径（spec v0.32）：`note_ref`/`note_refs` 计入反链——面板与 `backlinks`/`backlinks_count` 字段把它们与正文链接同列（来源 = 持有该属性的笔记）；缺失目标按悬空展示。
+- 测试：同目录/跨目录、部分失败、与正文改链混合、`note_refs` 列表部分命中；反链计数含属性来源。
 
 ## 5. 验收
 
@@ -63,7 +64,7 @@
 | 解析 | 五扩展识别正确；块 ID/拆分/合并语料全绿（含 R1 事务用例） |
 | 一致性 | Rust/CM6 共享语料对拍全绿；I6 三形态逐项有归属 |
 | dialect | 只读模式 E2：高 dialect 只读打开、写命令拒绝、低 dialect 提示迁移 |
-| note_ref | rename/move 后 frontmatter 引用存活；部分失败显式、可重试 |
+| note_ref | rename/move 后 frontmatter 引用存活；部分失败显式、可重试；反链含属性来源 |
 | 门禁 | fmt/clippy/test、typecheck/lint/test、check-version/boundaries |
 
 ## 6. 风险与退出

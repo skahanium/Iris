@@ -6,7 +6,9 @@
 
 ```
 tests/golden/m3-export/
-  fixture.md            # 基准文档（feature-complete；本文件同目录）
+  fixture.md            # 基准文档（feature-complete、自包含；本文件同目录）
+  assets/               # fixture 引用的图片资产（自包含，不跨目录引用 dogfood）
+  notes/mha.md          # 跨文档嵌入目标（导出展开用）
   expected/
     fixture.docx        # S2 填充（docx 产物；文本层 diff）
     fixture.typst       # S2 填充（Typst 源；逐行 diff）
