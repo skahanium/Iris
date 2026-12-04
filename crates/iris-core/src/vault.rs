@@ -37,6 +37,8 @@ pub enum ScanWarningKind {
     NonUtf8Path,
     Unreadable,
     SymlinkOutside,
+    /// `iris.yaml` 的 dialect 与应用支持不一致（只读模式 / 建议迁移，spec §2.7）
+    Dialect,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

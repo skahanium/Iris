@@ -241,7 +241,7 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 ## M3 S0 契约冻结（spec v0.32 · 实现归 M3 S2/S3/S6，本步不写功能代码）
 
 > 状态：参数、返回、错误码已冻结（S0 评审）。UI 调用只读 IPC，插件调用公共命令，二者共享同一实现，禁止两套语义。
-> 错误码以 `crates/iris-core/src/error.rs` 的 `code()` 为唯一来源；`EXPORT_FAILED` / `EXPORT_DEPENDENCY` 随 S2 实现入枚举，不得在 IPC 层手写。
+> 错误码以 `crates/iris-core/src/error.rs` 的 `code()` 为唯一来源；`EXPORT_FAILED` / `EXPORT_DEPENDENCY` 随 S2 实现入枚举，不得在 IPC 层手写。`READ_ONLY` 已随 S1 入枚举（dialect 只读模式，spec §2.7：`dialect >` 支持时 vault 写命令一律显式拒绝）。
 
 ### `export.docx` / `export.pdf` / `export.typst`（公共 / 公共 / 内部 · M3 S2 实现）
 

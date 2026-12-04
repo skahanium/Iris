@@ -171,3 +171,72 @@ fn export_fixture_links_are_self_contained() {
         assert!(base.join(path).exists(), "fixture 相对链接必须可达: {href}");
     }
 }
+
+/// 语义形状（与 src/editor/dialect.ts 的 analyzeDialect 对拍；不含字节坐标）。
+fn dialect_shape(src: &str) -> serde_json::Value {
+    use iris_core::parser::{CrossrefKind, heading_plain_text, parse_doc};
+    let doc = parse_doc(src);
+    let d = &doc.dialect;
+    let kind_str = |k: CrossrefKind| match k {
+        CrossrefKind::Fig => "fig",
+        CrossrefKind::Tbl => "tbl",
+        CrossrefKind::Sec => "sec",
+    };
+    let mut footnotes: Vec<_> = d
+        .footnotes
+        .iter()
+        .map(|f| serde_json::json!({ "label": f.label, "number": f.number }))
+        .collect();
+    footnotes.sort_by_key(|v| v["label"].as_str().unwrap_or("").to_string());
+    serde_json::json!({
+        "headings": d.headings.iter().map(|h| serde_json::json!({
+            "text": heading_plain_text(&doc.blocks[h.block_index].text),
+            "level": doc.blocks[h.block_index].level,
+            "sec_id": h.sec_id,
+            "unnumbered": h.unnumbered,
+            "number": h.number,
+        })).collect::<Vec<_>>(),
+        "figures": d.figures.iter().map(|f| serde_json::json!({
+            "fig_id": f.fig_id, "caption": f.caption, "number": f.number,
+        })).collect::<Vec<_>>(),
+        "tables": d.tables.iter().map(|t| serde_json::json!({
+            "tbl_id": t.tbl_id, "caption": t.caption, "number": t.number,
+        })).collect::<Vec<_>>(),
+        "callouts": d.callouts.iter().map(|c| serde_json::json!({
+            "type": c.callout_type, "title": c.title, "known": c.known,
+        })).collect::<Vec<_>>(),
+        "footnotes": footnotes,
+        "crossrefs": d.crossrefs.iter().map(|r| serde_json::json!({
+            "kind": kind_str(r.kind), "target_id": r.target_id,
+            "number_label": r.number_label, "dangling": r.dangling,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// 方言结构语义语料（铁律 6）：Rust 侧期望与 `src/editor/dialect.ts` 镜像对拍同一 JSON。
+/// 更新期望：`IRIS_UPDATE_CORPUS=1 cargo test -p iris-core --test m3_corpus`。
+#[test]
+fn m3_dialect_structure_corpus_matches() {
+    let path = repo_file("tests/corpus/m3-dialect-structure.json");
+    let mut raw: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let update = std::env::var("IRIS_UPDATE_CORPUS").is_ok();
+    let cases = raw["cases"].as_array_mut().unwrap();
+    assert!(cases.len() >= 8, "结构语料至少 8 例");
+    for case in cases.iter_mut() {
+        let name = case["name"].as_str().unwrap().to_string();
+        let source = case["source"].as_str().unwrap().to_string();
+        let shape = dialect_shape(&source);
+        if update {
+            case["expect"] = shape;
+        } else {
+            assert_eq!(
+                case["expect"], shape,
+                "{name}：方言语义不符（IRIS_UPDATE_CORPUS=1 再生成后人工复核）"
+            );
+        }
+    }
+    if update {
+        fs::write(&path, serde_json::to_string_pretty(&raw).unwrap()).unwrap();
+    }
+}

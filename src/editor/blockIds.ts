@@ -50,7 +50,11 @@ export type TerminalId = {
 
 /** 返回行尾 ID；没有前置空白或不是 5 位 base36 时返回 null。 */
 export function findTerminalId(line: string): TerminalId | null {
-  const m = ID_RE.exec(line);
+  // spec v0.33：行尾属性块（`… {#sec:id}`）对行尾 ID 判定透明——
+  // `标题 {#sec:id} ^id` 与 `标题 ^id {#sec:id}` 双向容忍，
+  // 与内核 `parser.rs::split_trailing_attrs` + `find_inline_id` 同语义。
+  const stripped = line.replace(/[ \t]*\{[^{}\n]*\}[ \t]*$/, "");
+  const m = ID_RE.exec(stripped);
   if (!m) return null;
   const start = m.index + m[0].indexOf("^");
   return { id: m[1].slice(1), start, end: start + 6 };

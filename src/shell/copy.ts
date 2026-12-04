@@ -9,6 +9,7 @@ const WARNING_LABELS: Record<ScanWarningKind, string> = {
   non_utf8_path: "非 UTF-8 路径",
   unreadable: "不可读",
   symlink_outside: "符号链接越界",
+  dialect: "方言版本",
 };
 
 export function scanWarningLabel(kind: ScanWarningKind): string {

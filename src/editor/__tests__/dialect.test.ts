@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { analyzeDialect, type DialectStructure } from "../dialect";
+
+import corpusRaw from "../../../tests/corpus/m3-dialect-structure.json?raw";
+
+type CorpusCase = {
+  name: string;
+  source: string;
+  expect: unknown;
+};
+
+const corpus = JSON.parse(corpusRaw) as { version: number; cases: CorpusCase[] };
+
+/** TS 语义形状 → 与 Rust `dialect_shape` 相同的 snake_case JSON（对拍用）。 */
+function toShape(d: DialectStructure): unknown {
+  return {
+    headings: d.headings.map((h) => ({
+      text: h.text,
+      level: h.level,
+      sec_id: h.secId,
+      unnumbered: h.unnumbered,
+      number: h.number,
+    })),
+    figures: d.figures.map((f) => ({
+      fig_id: f.figId,
+      caption: f.caption,
+      number: f.number,
+    })),
+    tables: d.tables.map((t) => ({
+      tbl_id: t.tblId,
+      caption: t.caption,
+      number: t.number,
+    })),
+    callouts: d.callouts.map((c) => ({
+      type: c.type,
+      title: c.title,
+      known: c.known,
+    })),
+    footnotes: d.footnotes.map((f) => ({ label: f.label, number: f.number })),
+    crossrefs: d.crossrefs.map((r) => ({
+      kind: r.kind,
+      target_id: r.targetId,
+      number_label: r.numberLabel,
+      dangling: r.dangling,
+    })),
+  };
+}
+
+describe("dialect 语义镜像（铁律 6，与内核对拍 m3-dialect-structure.json）", () => {
+  it("语料版本与规模", () => {
+    expect(corpus.version).toBe(1);
+    expect(corpus.cases.length).toBeGreaterThanOrEqual(8);
+  });
+
+  for (const c of corpus.cases) {
+    it(c.name, () => {
+      expect(toShape(analyzeDialect(c.source))).toEqual(c.expect);
+    });
+  }
+});

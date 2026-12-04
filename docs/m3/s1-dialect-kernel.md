@@ -1,7 +1,7 @@
 # M3 S1 · 方言内核与链接收口
 
-> 所属：M3 · 依赖：S0 · 规模：M（5–8 天） · 状态：**未开工**
-> 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md)（v0.32） · 架构：[architecture.md](../architecture.md) §7.2
+> 所属：M3 · 依赖：S0 · 规模：M（5–8 天） · 状态：**完成（2026-12-04）**；解析/语料/只读/note_ref 入链全绿（实施记录见 §7）
+> 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md)（v0.33） · 架构：[architecture.md](../architecture.md) §7.2
 
 ## 1. 目标
 
@@ -72,3 +72,34 @@
 - **风险**：题注/脚注与块 ID trailer 抢位导致身份错乱；note_ref span 写回遇到 unsupported YAML 结构。
 - **缓解**：trailer 规则不变（spec §2.3），语料补事务用例；unsupported 结构沿 `INVALID_FRONTMATTER` 口径拒绝，不猜用户 YAML。
 - **退出**：验收全过；S2 过滤器与 S3/S4 渲染可只消费解析结果与语料开工。
+
+## 7. 实施记录（2026-12-04）
+
+**契约澄清先行（spec v0.33）**：S0 的 v0.32 有一处内部矛盾（「仅带 `{#sec:id}` 的对象进入计数」与 §2.7 既有「默认对 H1–H3 自动编号」冲突），按「先补契约再写实现」修正：章 = H1–H3 默认全部计数、`{#sec:id}` 仅为锚点；图/表计数前提写死；标题行尾 canonical `标题 {#sec:id} ^id`（属性块与块 ID 顺序互换容忍）；章编号省略前导零分量（自 H2 起笔首节为 1）。
+
+**4.1 五扩展解析（parser.rs 内新增方言层，未新增内核模块）**
+
+- `DialectDoc`（headings/figures/tables/callouts/footnotes/footnote_refs/crossrefs）挂 `ParsedDoc.dialect`；`Block.text` 原文不变量未动，现有 283+ 测试全绿。
+- 计数：章（H1–H3 分层 1/1.1/1.1.1，`{-}` 不占序）、图（带 `{#fig:id}` 图片）、表（`Table: … {#tbl:id}` 行）；交叉引用解析（`[@fig/tbl/sec:id]`，悬空/`{-}` 目标口径）；callout 六类型判定；脚注编号按首次引用顺序、重复同号。
+- 边界修复两处：① comrak 整段丢弃未引用脚注定义 → 按源文本行补扫（`footnote_def_labels`）；② 未引用定义并入前一定义的惰性续行 → 逐行扫 label。
+- 行尾属性块对 ID 判定透明：`attach_block_ids` 全文本块先剥属性块；编辑器 `blockIds.ts::findTerminalId` 同规则（顺序互换两侧一致，R1 仲裁把 ID 规范化到属性块之后）。
+
+**4.2 一致性语料（铁律 6）**
+
+- `tests/corpus/m3-dialect-structure.json`：8 例语义结构对拍（编号/锚点/callout/脚注/交叉引用，不含字节坐标）；Rust `m3_corpus` 6/6（含 S0 四形态语料）与 TS `src/editor/dialect.ts` 镜像 9/9 同 JSON 对拍；TS 为纯函数模块，S3/S4 装饰层直接消费。
+- R1 事务语料 `block-id-transactions.json` 补 4 例（标题属性×块 ID 双向、图题注行、callout 行）；39 例双侧全绿（Rust corpus 3/3 + TS blockIds 24/24）。
+- 边界声明：TS 行级镜像只覆盖 ATX 标题（语料同此边界）；Setext 归 Rust 支持面。
+
+**4.3 dialect 只读模式**
+
+- `SUPPORTED_DIALECT = 1`（session.rs）；`open_vault` 读 `iris.yaml`：`dialect >` 支持 → 只读 + `VaultInfo` 告警（`ScanWarningKind::Dialect`）；`<` 支持 → 提示迁移不改写。
+- `ensure_writable` 收口 10 个 vault 写入口（save/create/folder/rename/move/rewrite_links/freeze/set_property/view_create/view_add_row）；`.iris` 本地状态（view.state）与索引不受限。新错误码 `READ_ONLY` 入 `error.rs`。
+- E2：`tests/dialect_readonly.rs` 4/4（高 dialect 只读 + 文件零写入、低 dialect 可写、无键正常、常量/错误码）。
+
+**4.4 note_ref 入链（改链 + 反链）**
+
+- 改链：`rewrite_document` 增 registry 参数，frontmatter `note_ref`（标量）/`note_refs`（列表逐项）按 NFC 匹配改写值 span（canonical 写回，形态与 `apply_property` 一致）；`MoveOutgoing` 不重定基；未声明键/未知类型不动。改链候选磁盘扫描补 `frontmatter_references`。
+- 反链：`LinkKind::NoteRef` 新变体（`note_ref`）；`note_ref_links`/`note_ref_sources` 并入三处取数——`backlinks_for`（文档级记录，`source_block` 空串，宿主降级打开文档）、视图 `backlinks`/`backlinks_count` 虚字段、`source_docs_linking_to`。
+- E2：`tests/note_ref_links.rs` 3/3（rename 标量+列表+正文同改且非 note_ref 键不动、move 不重定基但出链 rebase、反链含属性来源与正文来源）。
+
+**门禁**：fmt/clippy（-D warnings）/cargo test 全绿；pnpm typecheck/lint/build/test（345 passed）全绿；check-version 0.5.0 / boundaries / doc-links / doc-sync 全绿。

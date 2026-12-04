@@ -261,6 +261,7 @@ fn link_kind_str(kind: LinkKind) -> &'static str {
         LinkKind::Doc => "doc",
         LinkKind::Block => "block",
         LinkKind::Embed => "embed",
+        LinkKind::NoteRef => "note_ref",
     }
 }
 
@@ -276,6 +277,7 @@ fn parse_kind(value: &str) -> Result<LinkKind, CoreError> {
         "doc" => Ok(LinkKind::Doc),
         "block" => Ok(LinkKind::Block),
         "embed" => Ok(LinkKind::Embed),
+        "note_ref" => Ok(LinkKind::NoteRef),
         other => Err(CoreError::Internal(format!("未知链接类型：{other}"))),
     }
 }
@@ -1380,8 +1382,74 @@ impl Indexer {
         let rows = stmt
             .query_map(params![target_nfc], |r| r.get::<_, String>(0))
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Internal(e.to_string()))
+        let mut out = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        // frontmatter note_ref/note_refs 视为入链（spec §2.4，M3 S1）
+        for (path, _) in self.note_ref_sources(target_nfc)? {
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+        out.sort();
+        out.dedup();
+        Ok(out)
+    }
+
+    /// frontmatter `note_ref`/`note_refs` 命中目标（NFC）的来源：(来源文档, 属性值展示文本)。
+    ///
+    /// 反链与改链候选共用（spec §2.4：note_ref 视为入链）。值按 NFC 比较；
+    /// `note_refs` 列表任一元素命中即算。
+    pub fn note_ref_sources(&self, target_nfc: &str) -> Result<Vec<(String, String)>, CoreError> {
+        Ok(self
+            .note_ref_links()?
+            .into_iter()
+            .filter(|(target, _, _)| target == target_nfc)
+            .map(|(_, source, display)| (source, display))
+            .collect())
+    }
+
+    /// 全量 note_ref 入链：(目标 NFC, 来源文档, 属性值展示文本)。
+    pub fn note_ref_links(&self) -> Result<Vec<(String, String, String)>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT d.path, p.key, p.value_json FROM properties p
+                 JOIN documents d ON d.id = p.doc_id
+                 WHERE p.type IN ('note_ref','note_refs') AND p.unsupported = 0
+                 ORDER BY d.path, p.ordinal",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (path, key, value_json) = row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            let value: serde_json::Value =
+                serde_json::from_str(&value_json).unwrap_or(serde_json::Value::Null);
+            let display = format!("{key} = {value_json}");
+            match &value {
+                serde_json::Value::String(s) => {
+                    out.push((normalize_nfc(s), path.clone(), display));
+                }
+                serde_json::Value::Array(items) => {
+                    for it in items {
+                        if let Some(s) = it.as_str() {
+                            out.push((normalize_nfc(s), path.clone(), display.clone()));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(out)
     }
 
     /// 只有 raw 或 NFC 键唯一命中时才返回 raw path；重复 NFC 视为歧义。
@@ -1815,6 +1883,13 @@ impl Indexer {
                     .or_default()
                     .push(normalize_nfc(&source));
             }
+            // frontmatter note_ref/note_refs 视为入链（spec §2.4 / M3 S1）
+            for (target, source, _) in self.note_ref_links()? {
+                backlinks
+                    .entry(target)
+                    .or_default()
+                    .push(normalize_nfc(&source));
+            }
         }
 
         let mut out = Vec::with_capacity(docs.len());
@@ -2005,6 +2080,23 @@ impl Indexer {
             out.push(link_record_from_row(
                 row.map_err(|e| CoreError::Internal(e.to_string()))?,
             )?);
+        }
+        // frontmatter note_ref/note_refs 视为入链（spec §2.4 / M3 S1）：
+        // 文档级来源、无块坐标（source_block 空串，宿主降级为打开文档）。
+        if block_id.is_none() {
+            for (source, display) in self.note_ref_sources(&nfc)? {
+                out.push(LinkRecord {
+                    source_doc: source,
+                    source_block: String::new(),
+                    source_text: display.clone(),
+                    target_doc: Some(rel_path.to_string()),
+                    target_block: None,
+                    kind: LinkKind::NoteRef,
+                    raw: display.clone(),
+                    snapshot: display,
+                    status: LinkStatus::Ok,
+                });
+            }
         }
         Ok(out)
     }

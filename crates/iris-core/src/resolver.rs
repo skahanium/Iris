@@ -18,6 +18,10 @@ pub enum LinkKind {
     Doc,
     Block,
     Embed,
+    /// frontmatter `note_ref`/`note_refs` 值的入链（spec §2.4，M3 S1）：
+    /// 无来源块坐标（`LinkRecord.source_block` 为空串，宿主降级为打开文档）
+    #[serde(rename = "note_ref")]
+    NoteRef,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

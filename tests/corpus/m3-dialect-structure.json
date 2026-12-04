@@ -1,0 +1,274 @@
+{
+  "cases": [
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 1,
+            "number": "1",
+            "sec_id": null,
+            "text": "一",
+            "unnumbered": false
+          },
+          {
+            "level": 2,
+            "number": "1.1",
+            "sec_id": "b",
+            "text": "二",
+            "unnumbered": false
+          },
+          {
+            "level": 3,
+            "number": "1.1.1",
+            "sec_id": null,
+            "text": "三",
+            "unnumbered": false
+          },
+          {
+            "level": 2,
+            "number": null,
+            "sec_id": "abs",
+            "text": "摘要",
+            "unnumbered": true
+          },
+          {
+            "level": 2,
+            "number": "1.2",
+            "sec_id": null,
+            "text": "四",
+            "unnumbered": false
+          },
+          {
+            "level": 4,
+            "number": null,
+            "sec_id": null,
+            "text": "四级",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-numbering",
+      "source": "# 一\n\n## 二 {#sec:b}\n\n### 三\n\n## 摘要 {-#sec:abs}\n\n## 四\n\n#### 四级\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "a",
+            "text": "标题",
+            "unnumbered": false
+          },
+          {
+            "level": 2,
+            "number": "2",
+            "sec_id": "b",
+            "text": "另一",
+            "unnumbered": false
+          },
+          {
+            "level": 2,
+            "number": "3",
+            "sec_id": null,
+            "text": "无锚点",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-attrs-both-orders",
+      "source": "## 标题 {#sec:a} ^abc12\n\n## 另一 ^def34 {#sec:b}\n\n## 无锚点\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "a"
+          },
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 2",
+            "target_id": "b"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "甲图",
+            "fig_id": "a",
+            "number": 1
+          },
+          {
+            "caption": "乙图",
+            "fig_id": "b",
+            "number": 2
+          }
+        ],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "figure-captions",
+      "source": "![甲图](a.png){#fig:a}\n\n正文见 [@fig:a] 与 [@fig:b]。\n\n![乙图](b.png){#fig:b}\n\n普通图无 ID 不计数 ![丙](c.png)。\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "tbl",
+            "number_label": "表 1",
+            "target_id": "t"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": [
+          {
+            "caption": "甲表",
+            "number": 1,
+            "tbl_id": "t"
+          }
+        ]
+      },
+      "name": "table-caption",
+      "source": "Table: 甲表 {#tbl:t}\n\n| x |\n|---|\n| 1 |\n\n见 [@tbl:t]。\n"
+    },
+    {
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "注意",
+            "type": "warning"
+          },
+          {
+            "known": false,
+            "title": null,
+            "type": "danger"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "callout-known-unknown",
+      "source": "> [!warning] 注意\n> 内容。\n\n> [!danger]\n> 未知。\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 2
+          },
+          {
+            "label": "b",
+            "number": 1
+          },
+          {
+            "label": "c",
+            "number": null
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-order",
+      "source": "先[^b]后[^a]再[^b]。\n\n[^a]: 甲。\n[^b]: 乙。\n[^c]: 未引用。\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "sec",
+            "number_label": null,
+            "target_id": "abs"
+          },
+          {
+            "dangling": true,
+            "kind": "sec",
+            "number_label": null,
+            "target_id": "none"
+          },
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "x"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "图",
+            "fig_id": "x",
+            "number": 1
+          }
+        ],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": null,
+            "sec_id": "abs",
+            "text": "摘要",
+            "unnumbered": true
+          }
+        ],
+        "tables": []
+      },
+      "name": "crossref-dangling-and-unnumbered",
+      "source": "## 摘要 {-#sec:abs}\n\n见 [@sec:abs] [@sec:none] [@fig:x]。\n\n![图](x.png){#fig:x}\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "c"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "图",
+            "fig_id": "c",
+            "number": 1
+          }
+        ],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "code-spans-not-parsed",
+      "source": "正文 `[@fig:a]` 与行内 `[^a]`。\n\n```\n[@fig:b]\n[^b]\n```\n\n真引用 [@fig:c]。\n\n![图](c.png){#fig:c}\n"
+    }
+  ],
+  "comment": "M3 方言结构语义语料（铁律 6：Rust parser 与编辑器 TS 镜像共享同一期望）。语义字段不含字节坐标；两侧各自实现识别与计数（spec §2.7 / v0.33），此处对拍编号/锚点/callout/脚注/交叉引用的语义。更新期望：IRIS_UPDATE_CORPUS=1 cargo test -p iris-core --test m3_corpus。语料只用 ATX 标题（TS 镜像的行级实现不覆盖 Setext，见 src/editor/dialect.ts 头注）。",
+  "version": 1
+}

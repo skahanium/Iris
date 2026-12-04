@@ -10,6 +10,7 @@ use ts_rs::TS;
 use crate::error::CoreError;
 use crate::parser::parse_doc;
 use crate::path::{is_md, normalize_nfc, validate_rel_path};
+use crate::properties::{self, PropertyValue, Registry};
 use crate::resolver::{
     encode_destination_path, relative_link_path, resolve_asset_target, resolve_target,
 };
@@ -95,6 +96,9 @@ pub(crate) fn split_path(path: &str) -> (&str, &str) {
 }
 
 /// 按模式改写一篇文档的链接；无变化返回 None。
+///
+/// `registry` 提供类型注册表时，frontmatter `note_ref`/`note_refs` 值一并改写
+/// （spec §2.4：视为入链）；无注册表只改正文链接。
 pub(crate) fn rewrite_document(
     text: &str,
     source: &str,
@@ -102,6 +106,7 @@ pub(crate) fn rewrite_document(
     old_path: &str,
     new_path: &str,
     mode: RewriteMode,
+    registry: Option<&Registry>,
 ) -> Option<String> {
     let doc = parse_doc(text);
     let old_nfc = normalize_nfc(old_path);
@@ -183,7 +188,116 @@ pub(crate) fn rewrite_document(
         replacements.push((start, end, replacement_text(text, start, end, &relative)));
     }
 
+    // frontmatter note_ref/note_refs 视为入链（spec §2.4 / v0.32，M3 S1）：
+    // 值是 vault 相对安全路径（NFC 比较）；Incoming/RenameSelf 改 old→new，
+    // MoveOutgoing 不重定基（值不随源文档移动）。按注册表声明类型判定键；
+    // 未知类型/未声明键不动（与「未知类型不写」同一口径）。
+    if !matches!(mode, RewriteMode::MoveOutgoing)
+        && let Some(registry) = registry
+    {
+        let fm = properties::parse(text, doc.body_offset);
+        if fm.error.is_none() {
+            let note_type =
+                fm.entries
+                    .iter()
+                    .find(|e| e.key == "type")
+                    .and_then(|e| match &e.value {
+                        PropertyValue::Text(t) => Some(t.as_str()),
+                        _ => None,
+                    });
+            for entry in &fm.entries {
+                if entry.unsupported || entry.key == "type" {
+                    continue;
+                }
+                let Some(def) = registry.prop_def(note_type, &entry.key) else {
+                    continue;
+                };
+                let new_value = match def.type_.as_str() {
+                    "note_ref" => match &entry.value {
+                        PropertyValue::Text(p) if normalize_nfc(p) == old_nfc => {
+                            Some(PropertyValue::Text(new_nfc.clone()))
+                        }
+                        _ => None,
+                    },
+                    "note_refs" => match &entry.value {
+                        PropertyValue::List(items) => {
+                            let mut changed = false;
+                            let new_items: Vec<String> = items
+                                .iter()
+                                .map(|it| {
+                                    if normalize_nfc(it) == old_nfc {
+                                        changed = true;
+                                        new_nfc.clone()
+                                    } else {
+                                        it.clone()
+                                    }
+                                })
+                                .collect();
+                            if changed {
+                                Some(PropertyValue::List(new_items))
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(value) = new_value
+                    && let Ok((canonical, _)) =
+                        properties::canonical_for_write(registry, note_type, &entry.key, &value)
+                {
+                    // value_span 含键后空白（properties §14）：替换形态与
+                    // `apply_property` 一致（单空格分隔 + canonical）
+                    replacements.push((
+                        entry.value_span.0,
+                        entry.value_span.1,
+                        format!(" {canonical}"),
+                    ));
+                }
+            }
+        }
+    }
+
     apply_replacements(text, replacements)
+}
+
+/// frontmatter `note_ref`/`note_refs` 是否指向 `target_nfc`（改链候选磁盘扫描用，
+/// 与 `rewrite_document` 同一注册表口径：只认声明类型，未知类型不算入链）。
+pub(crate) fn frontmatter_references(text: &str, registry: &Registry, target_nfc: &str) -> bool {
+    let doc = parse_doc(text);
+    let fm = properties::parse(text, doc.body_offset);
+    if fm.error.is_some() {
+        return false;
+    }
+    let note_type = fm
+        .entries
+        .iter()
+        .find(|e| e.key == "type")
+        .and_then(|e| match &e.value {
+            PropertyValue::Text(t) => Some(t.as_str()),
+            _ => None,
+        });
+    fm.entries.iter().any(|entry| {
+        if entry.unsupported || entry.key == "type" {
+            return false;
+        }
+        let Some(def) = registry.prop_def(note_type, &entry.key) else {
+            return false;
+        };
+        match def.type_.as_str() {
+            "note_ref" => {
+                matches!(&entry.value, PropertyValue::Text(p) if normalize_nfc(p) == target_nfc)
+            }
+            "note_refs" => match &entry.value {
+                PropertyValue::List(items) => {
+                    items.iter().any(|it| normalize_nfc(it) == target_nfc)
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    })
 }
 
 /// 生成 path 段替换文本：保留原有 `<...>` 包裹；新增空格/括号时补包裹。
@@ -262,6 +376,7 @@ mod tests {
             "beta.md",
             "beta2.md",
             RewriteMode::Incoming,
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -280,6 +395,7 @@ mod tests {
             "notes/gamma.md",
             "gamma.md",
             RewriteMode::MoveOutgoing,
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -298,6 +414,7 @@ mod tests {
             "notes/we#ird%name.md",
             "be#ta%.md",
             RewriteMode::Incoming,
+            None,
         )
         .unwrap();
         assert_eq!(out, "[W](be%23ta%25.md) [S](<old name.md>#^b1)\n");
@@ -314,6 +431,7 @@ mod tests {
                 "beta.md",
                 "beta2.md",
                 RewriteMode::Incoming,
+                None,
             )
             .is_none()
         );

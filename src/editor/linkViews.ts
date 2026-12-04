@@ -5,7 +5,7 @@ import { Facet } from "@codemirror/state";
 
 export interface LinkView {
   raw: string;
-  kind: "doc" | "block" | "embed";
+  kind: "doc" | "block" | "embed" | "note_ref";
   status: "ok" | "dangling";
   /** 创建时快照（= 链接文字）。 */
   snapshot: string;
