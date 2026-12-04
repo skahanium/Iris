@@ -1449,6 +1449,8 @@ impl Indexer {
                 _ => {}
             }
         }
+        out.sort();
+        out.dedup();
         Ok(out)
     }
 

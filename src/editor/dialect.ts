@@ -64,8 +64,8 @@ const TBL_ID = /^#tbl:([A-Za-z0-9_-]+)$/;
 function splitTrailingAttrs(s: string): { before: string; inner: string | null } {
   const trimmed = s.replace(/[\s]+$/, "");
   const open = trimmed.lastIndexOf("{");
-  if (!trimmed.endsWith("}") || open <= 0) return { before: trimmed, inner: null };
-  if (!/[\s\n]/.test(trimmed[open - 1])) return { before: trimmed, inner: null };
+  if (!trimmed.endsWith("}") || open < 0) return { before: trimmed, inner: null };
+  if (open > 0 && !/[\s\n]/.test(trimmed[open - 1])) return { before: trimmed, inner: null };
   const inner = trimmed.slice(open + 1, -1);
   if (/[{}\n]/.test(inner)) return { before: trimmed, inner: null };
   return { before: trimmed.slice(0, open).replace(/[\s]+$/, ""), inner };
@@ -98,9 +98,11 @@ function parseSecAttrs(inner: string): { unnumbered: boolean; secId: string | nu
 }
 
 function headingPlainText(content: string): string {
+  // content 已不含 `#` 级别前缀（ATX 正则切出）；只剥块 ID 与属性块
+  // （双向顺序），不得再剥 `#`——标题本身以 `#` 开头时必须保留。
   const noId = stripTrailingBlockId(content);
   const { before } = splitTrailingAttrs(noId);
-  return stripTrailingBlockId(before).replace(/^#{1,6}\s*/, "").trim();
+  return stripTrailingBlockId(before).trim();
 }
 
 function stripInlineCode(line: string): string {
@@ -157,12 +159,11 @@ export function analyzeDialect(source: string): DialectStructure {
     }
     if (inFence) continue;
 
-    // 脚注定义行：不计引用
-    const def = rawLine.match(/^\[\^([^\]]+)\]:/);
-    if (def) {
-      defLabels.add(def[1]);
-      continue;
-    }
+    // 脚注定义行：记 label；定义内的脚注引用不计号（脚注套脚注不做，
+    // 与内核同口径），但定义行上的图题注/交叉引用照常识别。
+    const def = rawLine.match(/^\s*\[\^([^\]]+)\]:/);
+    const isDef = def !== null;
+    if (def) defLabels.add(def[1]);
 
     const line = stripInlineCode(rawLine);
 
@@ -213,8 +214,8 @@ export function analyzeDialect(source: string): DialectStructure {
       }
     }
 
-    // callout：`> [!type] 标题`（引用块首行）
-    const co = line.match(/^\s*>\s?\[!([a-z0-9]+)\]([^\n]*)$/);
+    // callout：`> [!type] 标题`（引用块首行；`>` 后任意空白）
+    const co = line.match(/^\s*>\s*\[!([a-z0-9]+)\]([^\n]*)$/);
     if (co) {
       const title = co[2].trim();
       callouts.push({
@@ -242,10 +243,12 @@ export function analyzeDialect(source: string): DialectStructure {
       });
     }
 
-    // 脚注引用（排除定义行已在前处理）
-    const fnRe = /\[\^([^\]]+)\](?!:)/g;
-    while ((m = fnRe.exec(line)) !== null) {
-      refLabels.push(m[1]);
+    // 脚注引用（定义行不计号——脚注套脚注不做，与内核同口径）
+    if (!isDef) {
+      const fnRe = /\[\^([^\]]+)\](?!:)/g;
+      while ((m = fnRe.exec(line)) !== null) {
+        refLabels.push(m[1]);
+      }
     }
   }
 
@@ -261,10 +264,13 @@ export function analyzeDialect(source: string): DialectStructure {
     .sort()
     .map((label) => ({ label, number: labelNumbers.get(label) ?? null }));
 
-  // 交叉引用解析
-  const figMap = new Map(figures.map((f) => [f.figId, f]));
-  const tblMap = new Map(tables.map((t) => [t.tblId, t]));
-  const secMap = new Map(headings.filter((h) => h.secId).map((h) => [h.secId as string, h]));
+  // 交叉引用解析（重复 ID 取首个——与内核 or_insert 同口径）
+  const figMap = new Map<string, FigureDialect>();
+  for (const f of figures) if (!figMap.has(f.figId)) figMap.set(f.figId, f);
+  const tblMap = new Map<string, TableDialect>();
+  for (const t of tables) if (!tblMap.has(t.tblId)) tblMap.set(t.tblId, t);
+  const secMap = new Map<string, HeadingDialect>();
+  for (const h of headings) if (h.secId && !secMap.has(h.secId)) secMap.set(h.secId, h);
   for (const r of crossrefs) {
     const hit =
       r.kind === "fig" ? figMap.get(r.targetId) : r.kind === "tbl" ? tblMap.get(r.targetId) : secMap.get(r.targetId);

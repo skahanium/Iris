@@ -1340,17 +1340,33 @@ fn collect_dialect<'n>(
 
     // 未被引用的脚注定义会被 comrak 从 AST 丢弃（无块覆盖），按源文本行补扫
     // （与 TS 镜像的行级口径一致；def_block_index 为 None 表示无归属块）。
-    for (ln, line) in source[body_offset.min(source.len())..].lines().enumerate() {
-        for label in footnote_def_labels(line) {
-            if !footnote_defs.iter().any(|(l, _)| *l == label) {
-                let line_start = body_offset
-                    + source[body_offset.min(source.len())..]
-                        .lines()
-                        .take(ln)
-                        .map(|l| l.len() + 1)
-                        .sum::<usize>();
-                footnote_defs.push((label, block_index_at(blocks, line_start)));
+    // 围栏代码内的 `[^label]:` 是假定义，跳过（TS 镜像同口径）。
+    {
+        let body = &source[body_offset.min(source.len())..];
+        let mut in_fence = false;
+        let mut fence_mark = "";
+        let mut offset = body_offset;
+        for line in body.lines() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                let mark = &trimmed[..3];
+                if !in_fence {
+                    in_fence = true;
+                    fence_mark = mark;
+                } else if mark == fence_mark {
+                    in_fence = false;
+                }
+                offset += line.len() + 1;
+                continue;
             }
+            if !in_fence {
+                for label in footnote_def_labels(line) {
+                    if !footnote_defs.iter().any(|(l, _)| *l == label) {
+                        footnote_defs.push((label, block_index_at(blocks, offset)));
+                    }
+                }
+            }
+            offset += line.len() + 1;
         }
     }
 
@@ -1399,12 +1415,18 @@ fn collect_dialect<'n>(
         t.number_label = format!("表 {tbl_n}");
     }
 
-    // —— 脚注编号：首次引用顺序，重复 label 同号 ——
+    // —— 脚注编号：首次引用顺序，重复 label 同号。
+    // 脚注定义内部的引用不计号（spec §2.7：脚注套脚注不做；TS 镜像同口径）。
+    let def_blocks: std::collections::HashSet<usize> =
+        footnote_defs.iter().filter_map(|(_, i)| *i).collect();
     let mut footnote_refs = Vec::new();
     let mut label_numbers: std::collections::BTreeMap<String, u32> =
         std::collections::BTreeMap::new();
     let mut next_fn = 1u32;
     for (start, end, label) in &inline.footnote_refs {
+        if block_index_at(blocks, *start).is_some_and(|bi| def_blocks.contains(&bi)) {
+            continue;
+        }
         let number = *label_numbers.entry(label.clone()).or_insert_with(|| {
             let n = next_fn;
             next_fn += 1;

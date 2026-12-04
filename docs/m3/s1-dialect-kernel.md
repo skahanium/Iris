@@ -103,3 +103,5 @@
 - E2：`tests/note_ref_links.rs` 3/3（rename 标量+列表+正文同改且非 note_ref 键不动、move 不重定基但出链 rebase、反链含属性来源与正文来源）。
 
 **门禁**：fmt/clippy（-D warnings）/cargo test 全绿；pnpm typecheck/lint/build/test（345 passed）全绿；check-version 0.5.0 / boundaries / doc-links / doc-sync 全绿。
+
+**自检修复（2026-12-04 二轮）**：探针暴露 6 处两侧镜像边界并修复锁死（`m3-dialect-structure.json` 14 例，双侧 6/6 + 15/15）：① 标题以 `#` 开头时 TS 误剥标题字符（不再二次剥 `#` 前缀）；② 空标题 `## {#sec:x}` 的属性块 TS 拒收（位置 0 边界对齐）；③ callout `>` 后多空格 TS 漏识别（`\s*` 对齐）；④ **脚注定义内的引用被计号**（spec 不做脚注套脚注——两侧改为定义内引用不计号，定义行上的图题注/交叉引用照常）；⑤ **围栏代码里的 `[^label]:` 假定义误识别**（Rust 行扫补围栏感知）；⑥ 重复 `fig/tbl/sec` id 解析首/末不一致（统一取首个）。另 `note_ref_links` 输出去重（列表重复项不再产生重复反链）。全量回归：cargo test 全绿、前端 351 passed、fmt/clippy/lint（新文件零告警）全绿。

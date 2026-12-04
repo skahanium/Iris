@@ -267,6 +267,132 @@
       },
       "name": "code-spans-not-parsed",
       "source": "正文 `[@fig:a]` 与行内 `[^a]`。\n\n```\n[@fig:b]\n[^b]\n```\n\n真引用 [@fig:c]。\n\n![图](c.png){#fig:c}\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "t",
+            "text": "#tag 标题",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-hash-title",
+      "source": "## #tag 标题 {#sec:t}\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "empty",
+            "text": "",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-empty-title-attrs",
+      "source": "## {#sec:empty}\n"
+    },
+    {
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "标题",
+            "type": "note"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "callout-two-spaces",
+      "source": ">  [!note] 标题\n> 内容。\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 1
+          },
+          {
+            "label": "b",
+            "number": null
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-nested-ref-ignored",
+      "source": "正文[^a]。\n\n[^a]: 定义里引用[^b]。\n\n[^b]: 乙。\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "real",
+            "number": 1
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "code-fence-fake-def",
+      "source": "```\n[^fake]: 假定义\n```\n\n正文[^real]。\n\n[^real]: 真定义。\n"
+    },
+    {
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "x"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "甲",
+            "fig_id": "x",
+            "number": 1
+          },
+          {
+            "caption": "乙",
+            "fig_id": "x",
+            "number": 2
+          }
+        ],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "duplicate-fig-id-first-wins",
+      "source": "![甲](a.png){#fig:x}\n\n![乙](b.png){#fig:x}\n\n见 [@fig:x]。\n"
     }
   ],
   "comment": "M3 方言结构语义语料（铁律 6：Rust parser 与编辑器 TS 镜像共享同一期望）。语义字段不含字节坐标；两侧各自实现识别与计数（spec §2.7 / v0.33），此处对拍编号/锚点/callout/脚注/交叉引用的语义。更新期望：IRIS_UPDATE_CORPUS=1 cargo test -p iris-core --test m3_corpus。语料只用 ATX 标题（TS 镜像的行级实现不覆盖 Setext，见 src/editor/dialect.ts 头注）。",
