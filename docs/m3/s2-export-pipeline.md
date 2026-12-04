@@ -1,7 +1,7 @@
 # M3 S2 · 导出管线内核
 
-> 所属：M3 · 依赖：S0/S1 · 规模：M（5–8 天） · 状态：**未开工**
-> 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) §2.8（导出契约） · 架构：[architecture.md](../architecture.md) §5/§8
+> 所属：M3 · 依赖：S0/S1 · 规模：M（5–8 天） · 状态：**完成（2026-12-04）**；管线/过滤器/黄金样例/预算/失败注入全绿（实施记录见 §7）
+> 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) §2.8（v0.34） · 架构：[architecture.md](../architecture.md) §5/§8
 
 ## 1. 目标
 
@@ -81,3 +81,35 @@
 - **风险**：R5 模板漂移与 Typst 0.x 边缘缺口（CJK 标点挤压）；过滤器语义漂移；导出预算不达标。
 - **缓解**：版本 pin + 黄金样例三件套（铁律 8）；过滤器语料先行；预算 bench 先行，超预算先测后改。
 - **退出**：验收全过；S3 只需把 mermaid 资源接进既定嵌入点，S6 只做 UI 接线。
+
+## 7. 实施记录（2026-12-04）
+
+**4.1 版本 pin 与随包校验**
+
+- `scripts/export-pins.json`（唯一版本真相）+ `scripts/fetch-export-deps.sh`（幂等获取 + SHA 校验，GitHub 官方失败自动走镜像前缀）；`deps/` gitignore。**实测环境吻合 spec 锁定**：Pandoc 3.14（arm64-macOS）与 typst/typst-pdf/typst-assets/typst-layout **0.15.1** 全部真实可用；字体 = Noto Sans CJK SC Regular（= 思源黑体同源，OFL）。
+- `export::resolve_pandoc`：`IRIS_PANDOC` → 随包位置（exe 旁 / macOS Resources）→ 开发环境 `deps/` → PATH；`check_pandoc` 校验 `pandoc 3.14` 首行，缺失/版本不符 → `EXPORT_DEPENDENCY` + 可执行修复指引。`resolve_font_dirs` 同策略。
+
+**4.2 过滤器（`export/filter.rs`，两阶段）**
+
+- 编译期 `expand_embeds`：递归展开（深度 4、环防护），悬空 `〔缺失嵌入：path〕`（§3.4）。
+- 渲染期 span 改写（编号全部取 S1 解析层计数——v0.32/v0.34 同源原则）：块 ID 被引用→锚点（`::: {#id}` 包块，typst label/docx 书签同机制）、未引用→剥离（trailer 整行删）；同文档 `#^id`→`#id`；跨文档块引用/文档链接→快照+出处括注（悬空→目标已删除）；交叉引用 docx=**REF 域**（自设书签 `rf_fig_x`，不依赖 pandoc 哈希书签）/ typst=内链；题注编号写入（docx 还写自设书签）；callout 已知类型→fenced div、未知保持引用块；mermaid→SVG 资源图（缺资源/非法 SVG 显式失败）。
+- **实证发现并绕开两个 pandoc 陷阱**：① HTML 合并表被 pandoc 拆成裸块、两侧都丢结构 → 过滤器自转换（typst `table.cell(colspan/rowspan)` / docx OOXML `gridSpan/vMerge`，`parse_html_table` 最小子集）；② 行内/块级数学必须经 pandoc 的 TeX→Typst math 转换（fixture 过度转义的 `\\sqrt` 曾致假失败，已修）。
+- callout 区域 span 按整行扩张（QuoteParagraph sourcepos 不含行首 `> `，否则残留孤立前缀）。
+
+**4.3 `export.*` 内核实现**
+
+- `export.docx/pdf/typst`（session `export_doc` + commands 三臂，参数 `doc/dest/assets?` 与冻结一致）+ 只读 IPC `export_assets_get`（mermaid 清单，key=块地址）。
+- 管线：过滤 → Pandoc（stdin→stdout/`-o`，`--resource-path` = vault+临时目录）→ docx/Typst 源；PDF = Typst 源 + `include_str!` 模板 → `typst::compile`（内存 World + typst-assets 拉丁字体 + deps/fonts CJK）→ `typst_pdf::pdf` 进程内出 PDF。
+- 事件 `export.progress`（单调 phase/pct）/`export.done`；失败不发 done；vault 零写入（mermaid SVG 落导出临时目录并清理）。
+
+**4.4 黄金样例骨架（三件套已入库）**
+
+- `tests/golden/m3-export/expected/`：`fixture.typst`（逐行对拍）/ `fixture.docx` + `fixture.docx.txt`（文本层）/ `fixture.pdf` + `fixture.pdf.txt`（pypdf 抽取）。`IRIS_UPDATE_GOLDEN=1` 再生成；`scripts/accept-m3-export.sh` 对拍可重复运行。自包含资产（assets/notes/ 迁入，S0 自检教训）。
+- 文本层人工复核：编号同源（1/1.1/图 1/表 1/1.1 节）、悬空降级、`{-}` 标题文字、数学字形、合并表、callout、脚注全部正确。
+
+**4.5 E3 预算与失败注入**
+
+- `scripts/perf-export.sh`（release）：3 万字 + 20 图实测 **docx 446ms（预算 5000）/ PDF 183ms（预算 10000）**，大幅达标。
+- 失败注入全过：Pandoc 缺失/版本不符→`EXPORT_DEPENDENCY`（指引含 fetch 脚本）、mermaid 缺资源/非法 SVG→`EXPORT_FAILED`、dest 为目录→`INVALID_PARAMS`、目标只读→显式失败且无半截产物。
+
+**测试与门禁**：`export_filter` 7/7、`export_pipeline` 3/3（+perf ignore）、`typst_pdf` 3/3；全量 cargo test 23 套件全绿、前端 351 passed；fmt/clippy（-D warnings）/typecheck/lint/build、check-version 0.5.0 / boundaries / doc-links / doc-sync 全绿。契约登记：spec v0.34（§2.7 导出映射落地口径）、architecture §2 增 `export` 模块（18 个）。

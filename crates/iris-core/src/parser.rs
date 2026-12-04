@@ -61,6 +61,9 @@ pub struct BlockLink {
     pub text: String,
     /// 源文件中的原始切片 `[text](target)`
     pub raw: String,
+    /// `raw` 的绝对字节区间（导出过滤器改写用）
+    pub start_byte: usize,
+    pub end_byte: usize,
     /// destination 中 path 段的绝对字节区间（不含 fragment；同文档 `#^id` 为空区间）。
     /// 引用式链接/自动链接无此信息，为 None。
     pub path_start_byte: Option<usize>,
@@ -370,7 +373,9 @@ fn attach_links(blocks: &[Block], raw_links: Vec<RawLink>) -> Vec<BlockLink> {
                 block_index: index,
                 target: raw.target,
                 text: raw.text,
-                raw: raw.raw,
+                raw: raw.raw.clone(),
+                start_byte: raw.start_byte,
+                end_byte: raw.start_byte + raw.raw.len(),
                 path_start_byte: raw.path_start_byte,
                 path_end_byte: raw.path_end_byte,
                 embed,
@@ -890,6 +895,9 @@ pub struct FigureDialect {
     pub caption: String,
     pub number: u32,
     pub number_label: String,
+    /// 图片节点 + 尾随属性块的绝对字节区间（导出过滤器改写用）
+    pub start_byte: usize,
+    pub end_byte: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1139,9 +1147,9 @@ fn block_index_at(blocks: &[Block], byte: usize) -> Option<usize> {
 
 /// 行内方言收集中间态（绝对字节坐标）。
 struct InlineDialectRaw {
-    figures: Vec<(usize, String, String)>, // (img_start, fig_id, caption)
+    figures: Vec<(usize, usize, String, String)>, // (img_start, img_end_incl_attrs, fig_id, caption)
     crossrefs: Vec<(usize, usize, CrossrefKind, String)>, // (start, end, kind, id)
-    footnote_refs: Vec<(usize, usize, String)>, // (start, end, label)
+    footnote_refs: Vec<(usize, usize, String)>,   // (start, end, label)
 }
 
 fn collect_dialect_inlines<'n>(
@@ -1171,9 +1179,11 @@ fn collect_dialect_inlines<'n>(
                     pos.end.column,
                 ) + 1)
                     .min(source.len());
-                if let Some((fig_id, _)) = parse_image_attrs(&source[end.min(source.len())..]) {
+                if let Some((fig_id, consumed)) =
+                    parse_image_attrs(&source[end.min(source.len())..])
+                {
                     let caption = child.collect_text().trim().to_string();
-                    out.figures.push((start, fig_id, caption));
+                    out.figures.push((start, end + consumed, fig_id, caption));
                 }
             }
             NodeValue::FootnoteReference(fr) => {
@@ -1395,7 +1405,7 @@ fn collect_dialect<'n>(
 
     // —— 图/表计数：带 ID 的图题注 / Table: 行（spec v0.33） ——
     let mut figures: Vec<FigureDialect> = Vec::new();
-    for (start, fig_id, caption) in &inline.figures {
+    for (start, end, fig_id, caption) in &inline.figures {
         let number = (figures.len() as u32) + 1;
         figures.push(FigureDialect {
             block_index: block_index_at(blocks, *start).unwrap_or(0),
@@ -1403,6 +1413,8 @@ fn collect_dialect<'n>(
             caption: caption.clone(),
             number,
             number_label: format!("图 {number}"),
+            start_byte: *start,
+            end_byte: *end,
         });
     }
     let mut seen_tbl = std::collections::HashSet::new();

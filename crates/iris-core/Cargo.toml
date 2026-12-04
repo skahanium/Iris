@@ -22,6 +22,11 @@ comrak = { version = "1.2.0", default-features = false, features = ["bon"] }
 notify = "9.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 libc = "0.2"
+# 导出（M3 S2，ADR-0016）：PDF 进程内编译；版本由 scripts/export-pins.json 同源锁定
+typst = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-assets = { version = "=0.15.1", features = ["fonts"] }
+typst-layout = "=0.15.1"
 
 [[bench]]
 name = "m0"

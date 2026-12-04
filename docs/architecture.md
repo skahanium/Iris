@@ -50,12 +50,13 @@
 | `view` | 视图笔记解析、DSL 解析与三值求值、排序、投影 | 不关心布局、不读文件系统 |
 | `view_state` | `.iris/view_state.json` 本地布局状态读写与清洗 | 不写 vault、不进真相层 |
 | `search` | 全文索引与排序 | 不做语义/向量检索 |
+| `export` | 导出管线（M3 S2）：嵌入展开/过滤器（编号同源写入、锚点、callout/题注/mermaid 映射）、Pandoc 编排（docx/Typst 源）、Typst 进程内 PDF | 不做 UI、不做 mermaid 渲染（外壳供 SVG）、不写 vault |
 | `model` | 跨模块共享的轻量数据形态 | 不含业务逻辑 |
 | `error` | `CoreError` 与错误码唯一来源（`code()`） | 不含业务逻辑 |
 | `event` | 内核事件定义、事件汇、`SelfWriteLog` 自写登记 | 不含业务逻辑 |
 | `commands` | 命令注册表、`when` 校验、命令分发 | 不含业务逻辑 |
 
-> 表与 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单一一对应（17 个模块）。历史表中的 `identity` / `query` / `export` 三个模块名**在代码中不存在**：块身份逻辑落在 `parser`（地址/ID 落点）与 `index`（唯一性），DSL 落在 `view`，导出管线（M3）尚未实现。v0.4.1 修订本表以消除「按表找模块」的误导。
+> 表与 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单一一对应（18 个模块，M3 S2 增 `export`）。历史表中的 `identity` / `query` 两个模块名**在代码中不存在**：块身份逻辑落在 `parser`（地址/ID 落点）与 `index`（唯一性），DSL 落在 `view`。v0.4.1 修订本表以消除「按表找模块」的误导；`export` 为 M3 S2 新增（此前注记的「导出管线尚未实现」已兑现）。
 
 **文件系统职责**：`path` 是身份与路径安全的单一入口；`write` 只接受文档路径并负责元数据，不负责扫描；`vault` / `index` 只读文件系统，不调用写入层，也不清理临时文件。`.iris/` 临时文件的清理只在 `Session::open_vault_impl` 触发一次，且清理对象必须可丢弃。
 

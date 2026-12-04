@@ -227,6 +227,129 @@ impl Session {
         }
     }
 
+    // ==================== M3 S2 导出（spec §2.8） ====================
+
+    /// 只读 IPC：mermaid 围栏清单（key = 块地址，source = 围栏源码）。
+    pub fn export_assets_get(&self, rel_path: &str) -> Result<Vec<(String, String)>, CoreError> {
+        let vault = self.vault()?;
+        let doc = vault.read_doc(rel_path)?;
+        Ok(crate::export::mermaid_sources(&doc.text))
+    }
+
+    /// `export.docx` / `export.pdf` / `export.typst`（commands M3 冻结）。
+    /// 导出输入是磁盘文本；vault 零写入（mermaid SVG 落临时目录）；
+    /// 成功发 `export.progress`（单调）与 `export.done`，失败不发 done。
+    pub fn export_doc(
+        &self,
+        rel_path: &str,
+        dest: &str,
+        format: &str,
+        assets: Vec<crate::export::ExportAsset>,
+    ) -> Result<(String, String), CoreError> {
+        let vault = self.vault()?;
+        let root = vault.root_string();
+        let doc = vault.read_doc(rel_path)?;
+        if dest.trim().is_empty() || Path::new(dest).is_dir() {
+            return Err(CoreError::InvalidParams);
+        }
+        let sink = self.sink();
+        let res_dir = std::env::temp_dir().join(format!(
+            "iris-export-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&res_dir).map_err(CoreError::Io)?;
+        // 随包 Pandoc 版本校验（spec §2.8：失败显式 + 可执行修复指引）
+        let pandoc = crate::export::resolve_pandoc()?;
+        crate::export::check_pandoc(&pandoc)?;
+        sink(KernelEvent::ExportProgress {
+            phase: "prepare".into(),
+            pct: 10,
+        });
+        let result = (|| -> Result<(), CoreError> {
+            let root_path = Path::new(&root);
+            match format {
+                "docx" => {
+                    sink(KernelEvent::ExportProgress {
+                        phase: "filter".into(),
+                        pct: 30,
+                    });
+                    crate::export::export_docx_to(
+                        &pandoc,
+                        root_path,
+                        rel_path,
+                        &doc.text,
+                        Path::new(dest),
+                        &assets,
+                        &res_dir,
+                    )?;
+                    sink(KernelEvent::ExportProgress {
+                        phase: "pandoc".into(),
+                        pct: 80,
+                    });
+                }
+                "pdf" => {
+                    sink(KernelEvent::ExportProgress {
+                        phase: "filter".into(),
+                        pct: 30,
+                    });
+                    sink(KernelEvent::ExportProgress {
+                        phase: "pandoc".into(),
+                        pct: 55,
+                    });
+                    crate::export::export_pdf_to(
+                        &pandoc,
+                        root_path,
+                        rel_path,
+                        &doc.text,
+                        Path::new(dest),
+                        &assets,
+                        &res_dir,
+                    )?;
+                    sink(KernelEvent::ExportProgress {
+                        phase: "typst".into(),
+                        pct: 85,
+                    });
+                }
+                "typst" => {
+                    sink(KernelEvent::ExportProgress {
+                        phase: "filter".into(),
+                        pct: 30,
+                    });
+                    crate::export::export_typst_to(
+                        &pandoc,
+                        root_path,
+                        rel_path,
+                        &doc.text,
+                        Path::new(dest),
+                        &assets,
+                        &res_dir,
+                    )?;
+                    sink(KernelEvent::ExportProgress {
+                        phase: "pandoc".into(),
+                        pct: 80,
+                    });
+                }
+                _ => return Err(CoreError::InvalidParams),
+            }
+            Ok(())
+        })();
+        let _ = std::fs::remove_dir_all(&res_dir);
+        result?;
+        sink(KernelEvent::ExportProgress {
+            phase: "write".into(),
+            pct: 100,
+        });
+        sink(KernelEvent::ExportDone {
+            path: dest.to_string(),
+            format: format.to_string(),
+        });
+        Ok((dest.to_string(), format.to_string()))
+    }
+
     fn index(&self) -> Result<Arc<Mutex<Indexer>>, CoreError> {
         if self.vault.is_none() {
             return Err(CoreError::VaultNotFound);

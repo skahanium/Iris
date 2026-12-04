@@ -1,6 +1,6 @@
 # M3 入口：长文与导出（v0.5.0）
 
-> 状态：**S0–S1 完成（2026-12-04），S2 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。S0 见 [s0-scope-contract.md](s0-scope-contract.md) §7；S1 见 [s1-dialect-kernel.md](s1-dialect-kernel.md) §7。
+> 状态：**S0–S2 完成（2026-12-04），S3 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。S0 见 [s0-scope-contract.md](s0-scope-contract.md) §7；S1 见 [s1-dialect-kernel.md](s1-dialect-kernel.md) §7；S2 见 [s2-export-pipeline.md](s2-export-pipeline.md) §7。
 > 前置：M2 v0.4.2 收口（[M2 acceptance](../m2/acceptance.md)）；分支待从 `main` 新建 `v0.5.0`，版本 0.5.0。
 > 契约：[spec.md](../spec.md)（v0.31）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3](../roadmap.md)
 

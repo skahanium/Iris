@@ -1,0 +1,82 @@
+= 1 导出黄金样例 fixture
+<导出黄金样例-fixture>
+#heading(level: 2, numbering: none)[摘要]
+<sec:abstract>
+本文档是 M3 导出黄金样例的#strong[基准文档]（feature-complete
+fixture）：逐项覆盖 spec §2.7 的方言条目与 §2.8 的过滤器语义，供 docx /
+typst 源 / PDF 三件套对拍（口径见本目录 README）。内容刻意紧凑------3
+万字性能基准文档由 S2 bench 从本 fixture 扩展生成，不入库。
+
+== 1.1 计数与引用
+<sec:counting>
+图、表、章三线独立计数，编号由解析层给出、不落盘。本节引用自身：见
+#link(<sec:counting>)[1.1 节]（自动编号）；引用未编号标题：见
+摘要（渲染标题文字）。
+
+#figure(image("assets/fig-attention-flow.png", alt: "图 1 · 缩放点积注意力的计算流程"),
+  caption: [
+    图 1 · 缩放点积注意力的计算流程
+  ]
+)
+<fig:flow>
+
+题注文本取 alt。交叉引用三种：如 #link(<fig:flow>)[图 1] 所示、见
+#link(<tbl:mha>)[表 1]、#link(<sec:counting>)[1.1 节]；悬空一例
+missing（目标已删除） 不生成死链。
+
+#figure(
+  align(center)[#table(
+    columns: 3,
+    align: (auto,auto,auto,),
+    table.header([设计], [每头 K/V], [复杂度],),
+    table.hline(),
+    [MHA], [各头独立], [$O\(n^2 d\)$],
+    [MQA], [全部共享], [$O\(n^2 d\)$],
+    [GQA], [组内共享], [$O\(n^2 d\)$],
+  )]
+  , caption: [表 1 · 三类注意力设计对比]
+  , kind: table
+  )
+<tbl:mha>
+
+== 1.2 Callout 与脚注
+<sec:callout-footnote>
+#block[
+#strong[合并不丢]
+
+表格升格/降格不得丢失合并单元格。
+
+]
+#quote(block: true)[
+\[!danger\] 未知类型 退化为引用块并标注，内容保留。
+]
+
+正文带脚注#footnote[乙------重复引用同号，PDF
+页底不重复内容。]与重复引用#footnote[甲------首次引用在正文后部，编号仍按首次出现顺序。]，再引#footnote[乙------重复引用同号，PDF
+页底不重复内容。]。编号按首次引用顺序：1=乙、2=甲#footnote[甲------首次引用在正文后部，编号仍按首次出现顺序。]。
+
+== 1.3 公式与绘图
+<sec:math-mermaid>
+行内公式 $sqrt(d_k)$ 与块级公式：
+
+$ upright(A t t e n t i o n)\(Q\,K\,V\)= upright(s o f t m a x) (frac(Q K^T, sqrt(d_k))) V $
+
+#box(image("mermaid-5-4.svg"))
+
+mermaid 围栏在导出时由外壳预渲染 SVG 经 `assets`
+通道提交；缺失资源时导出显式失败，不落空图。
+
+== 1.4 表格合并与块引用
+<sec:merge-block>
+#table(
+  columns: 2,
+  table.cell(colspan: 2)[#strong[合并表头（升格形态）]],
+  [MHA],
+  [O(n^2 d)],
+  table.cell(colspan: 2)[横跨行保持合并],
+)
+#block[
+被引用块的 ID 在导出时转锚点，未引用的剥离。
+
+] <k7f2a>
+参见#link(<k7f2a>)[块引用]与跨文档嵌入（见《mha》）（导出展开）。

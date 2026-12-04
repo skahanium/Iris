@@ -15,11 +15,11 @@ tags: [黄金样例, 导出]
 
 ## 计数与引用 {#sec:counting}
 
-图、表、章三线独立计数，编号由解析层给出、不落盘。本节引用自身：见 2 节（自动编号）；引用未编号标题：见摘要（渲染标题文字）。
+图、表、章三线独立计数，编号由解析层给出、不落盘。本节引用自身：见 [@sec:counting]（自动编号）；引用未编号标题：见 [@sec:abstract]（渲染标题文字）。
 
 ![缩放点积注意力的计算流程](assets/fig-attention-flow.png){#fig:flow}
 
-图 1 的题注文本取 alt。交叉引用三种：如图 1 所示、见表 1、2 节；悬空一例 [@fig:missing] 不生成死链。
+题注文本取 alt。交叉引用三种：如 [@fig:flow] 所示、见 [@tbl:mha]、[@sec:counting]；悬空一例 [@fig:missing] 不生成死链。
 
 Table: 三类注意力设计对比 {#tbl:mha}
 
@@ -41,10 +41,10 @@ Table: 三类注意力设计对比 {#tbl:mha}
 
 ## 公式与绘图 {#sec:math-mermaid}
 
-行内公式 $\\sqrt{d_k}$ 与块级公式：
+行内公式 $\sqrt{d_k}$ 与块级公式：
 
 $$
-\\mathrm{Attention}(Q,K,V)=\\mathrm{softmax}\\left(\\frac{QK^{T}}{\\sqrt{d_k}}\\right)V
+\mathrm{Attention}(Q,K,V)=\mathrm{softmax}\left(\frac{QK^{T}}{\sqrt{d_k}}\right)V
 $$
 
 ```mermaid

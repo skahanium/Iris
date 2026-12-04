@@ -1,0 +1,24 @@
+{
+  "comment": "M3 导出依赖 pin（铁律 8：引入即锁定；升级必须过黄金样例三件套）。deps/ 为随包物（gitignore），本文件是唯一版本真相。下载优先 GitHub 官方，网络受阻时走镜像前缀（fetch 脚本内置）。",
+  "pandoc": {
+    "version": "3.14",
+    "asset": "pandoc-3.14-arm64-macOS.zip",
+    "url": "https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-arm64-macOS.zip",
+    "sha256": "58d6593884fec9d4424b641b92503c316d9c36decb2891ff8d73ae74dd3b6304",
+    "exe": "deps/pandoc/pandoc-3.14-arm64/bin/pandoc",
+    "note": "zip 顶层目录为 pandoc-3.14-arm64/；内核校验 `pandoc --version` 首行 = pandoc 3.14"
+  },
+  "typst": {
+    "crate": "0.15.1",
+    "typst_pdf": "0.15.1",
+    "note": "进程内 crate，版本由 Cargo.toml/Cargo.lock 锁定；与 Pandoc 3.14 同属黄金样例升级门槛"
+  },
+  "fonts": {
+    "NotoSansCJKsc-Regular.otf": {
+      "url": "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
+      "sha256": "1d87f6fe55b765f8767295ba2a7fb82e6552038fcbe5e1b64872057b1ff84ee9",
+      "license": "OFL-1.1",
+      "note": "思源黑体（Noto Sans CJK = Source Han Sans）SC Regular 单重子集；渲染与导出共用"
+    }
+  }
+}

@@ -419,6 +419,51 @@ pub fn registry() -> Vec<CommandDescriptor> {
             params: vec![],
             cancelable: false,
         },
+        CommandDescriptor {
+            id: "export.docx".into(),
+            title: "导出 docx".into(),
+            description: "导出 docx（assets 为 mermaid SVG 资源；spec §2.8）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3 S2".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("doc", "string", true),
+                param("dest", "string", true),
+                param("assets", "array", false),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "export.pdf".into(),
+            title: "导出 PDF".into(),
+            description: "导出 PDF（Pandoc→Typst 源→进程内编译；spec §2.8）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3 S2".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("doc", "string", true),
+                param("dest", "string", true),
+                param("assets", "array", false),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "export.typst".into(),
+            title: "导出 Typst 源".into(),
+            description: "导出 Typst 源（调试与黄金样例；spec §2.8）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M3 S2".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("doc", "string", true),
+                param("dest", "string", true),
+                param("assets", "array", false),
+            ],
+            cancelable: false,
+        },
     ]
 }
 
@@ -752,6 +797,16 @@ pub fn execute(
             let doc = session.vault()?.read_doc(path)?;
             serde_json::to_value(&doc).map_err(|e| CoreError::Internal(e.to_string()))
         }
+        // M3 S2 导出（commands.md M3 冻结）：assets 为 mermaid SVG 资源（可选）。
+        "export.docx" | "export.pdf" | "export.typst" => {
+            let doc = str_param(&params, "doc")?;
+            validate_md_path(doc)?;
+            let dest = str_param(&params, "dest")?;
+            let assets = parse_export_assets(&params)?;
+            let format = id.rsplit('.').next().unwrap_or_default();
+            let (path, format) = session.export_doc(doc, dest, format, assets)?;
+            Ok(serde_json::json!({ "path": path, "format": format }))
+        }
         _ => Err(CoreError::NotImplemented),
     }
 }
@@ -767,6 +822,32 @@ fn optional_str<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, Cor
     match params.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value.as_str().map(Some).ok_or(CoreError::InvalidParams),
+    }
+}
+
+/// `assets?: [{key, svg}]`（commands.md M3 冻结）：缺省空；类型错 `INVALID_PARAMS`。
+fn parse_export_assets(params: &Value) -> Result<Vec<crate::export::ExportAsset>, CoreError> {
+    match params.get("assets") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => {
+            let mut out = Vec::new();
+            for item in items {
+                let key = item
+                    .get("key")
+                    .and_then(|v| v.as_str())
+                    .ok_or(CoreError::InvalidParams)?;
+                let svg = item
+                    .get("svg")
+                    .and_then(|v| v.as_str())
+                    .ok_or(CoreError::InvalidParams)?;
+                out.push(crate::export::ExportAsset {
+                    key: key.to_string(),
+                    svg: svg.to_string(),
+                });
+            }
+            Ok(out)
+        }
+        Some(_) => Err(CoreError::InvalidParams),
     }
 }
 

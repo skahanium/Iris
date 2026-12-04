@@ -7,3 +7,6 @@ dist/
 *.log
 
 .playwright-mcp/
+
+# M3 导出随包依赖（版本真相 = scripts/export-pins.json，由 scripts/fetch-export-deps.sh 获取）
+deps/
