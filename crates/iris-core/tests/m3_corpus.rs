@@ -1,0 +1,152 @@
+//! M3 S0 方言三形态语料自洽（AGENTS 铁律 4/6，I6 逐项）。
+//!
+//! - `tests/corpus/m3-dialect.json`：M3 方言项全集的四形态期望（退化/渲染/
+//!   Typst 导出/docx 导出）；语义对拍归 S1（解析/渲染）与 S2（过滤器），此处
+//!   只保证三形态逐项成对、callout 清单冻结、源码可被解析器无损吃下。
+//! - `tests/golden/m3-export/fixture.md`：导出黄金样例基准文档；三件套基线
+//!   由 S2 填充，此处校验 feature 覆盖与目录口径在位。
+//!
+//! S0 不写功能实现：任何「期望渲染/导出结果」的断言都留给对应步骤的对拍。
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use iris_core::parser::parse_doc;
+
+fn repo_file(rel: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(rel)
+}
+
+fn read_json(path: &Path) -> serde_json::Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// spec §2.7 冻结的 callout 封闭清单（S0 v0.32）。
+const CALLOUT_TYPES: [&str; 6] = ["note", "tip", "important", "warning", "caution", "quote"];
+const CALLOUT_LABELS: [&str; 6] = ["提示", "技巧", "重要", "警告", "注意", "引言"];
+
+/// M3 方言项全集（I6 逐项测试不得缺项）。
+const DIALECT_ITEMS: [&str; 9] = [
+    "图题注",
+    "表题注",
+    "章节编号",
+    "交叉引用",
+    "Callout",
+    "脚注",
+    "表格合并",
+    "公式",
+    "绘图",
+];
+
+#[test]
+fn m3_dialect_corpus_covers_checklist_with_all_forms() {
+    let raw = read_json(&repo_file("tests/corpus/m3-dialect.json"));
+    assert_eq!(raw["version"], 1, "语料版本");
+    assert_eq!(
+        raw["callout_types"],
+        serde_json::json!(CALLOUT_TYPES),
+        "callout 封闭清单与 spec §2.7 一致"
+    );
+    assert_eq!(
+        raw["callout_labels"],
+        serde_json::json!(CALLOUT_LABELS),
+        "callout 界面标签"
+    );
+
+    let cases = raw["cases"].as_array().unwrap();
+    assert!(cases.len() >= 15, "至少 15 条用例，实际 {}", cases.len());
+
+    let mut covered = std::collections::BTreeSet::new();
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let dialect = case["dialect"].as_str().unwrap();
+        assert!(
+            !case["source"].as_str().unwrap().is_empty(),
+            "{name}: source 不得为空"
+        );
+        assert!(
+            !case["desc"].as_str().unwrap().is_empty(),
+            "{name}: desc 不得为空"
+        );
+        covered.insert(dialect.to_string());
+
+        let forms = case["forms"]
+            .as_object()
+            .unwrap_or_else(|| panic!("{name}: 缺 forms"));
+        for key in ["degrade", "render", "export_typst", "export_docx"] {
+            assert!(
+                forms
+                    .get(key)
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| !s.is_empty()),
+                "{name}: 三形态缺项 {key}（I6 缺一不进）"
+            );
+        }
+    }
+
+    for item in DIALECT_ITEMS {
+        assert!(covered.contains(item), "方言项缺用例: {item}");
+    }
+}
+
+#[test]
+fn m3_dialect_sources_parse_without_panic() {
+    // 新语法未实现时按普通文本/块吃下即可；S0 只要求解析器无损、不崩溃。
+    let raw = read_json(&repo_file("tests/corpus/m3-dialect.json"));
+    for case in raw["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let source = case["source"].as_str().unwrap();
+        let doc = parse_doc(source);
+        assert!(
+            doc.frontmatter_error.is_none(),
+            "{name}: 语料源不得携带 frontmatter 解析错误"
+        );
+    }
+}
+
+#[test]
+fn export_fixture_covers_dialect_features() {
+    let fixture = fs::read_to_string(repo_file("tests/golden/m3-export/fixture.md")).unwrap();
+
+    // feature 覆盖标记（与 fixture.md 的章节一一对应）
+    for marker in [
+        "{#fig:",       // 图题注
+        "Table:",       // 表题注
+        "{#sec:",       // 章节编号
+        "{-",           // 不编号标题
+        "[@fig:",       // 交叉引用
+        "> [!warning]", // callout（已知）
+        "> [!danger]",  // callout（未知类型）
+        "[^a]",         // 脚注（含重复引用）
+        "$$",           // 块级公式
+        "```mermaid",   // 绘图
+        "<table>",      // 表格合并（HTML 升格态）
+        "colspan",      // 合并单元格
+        "^k7f2a",       // 块 ID（锚点/剥离）
+    ] {
+        assert!(
+            fixture.contains(marker),
+            "fixture 缺 feature 标记: {marker}"
+        );
+    }
+
+    // 目录口径：README 在位且声明三件套；expected/ 占位（S2 填充）
+    let readme = fs::read_to_string(repo_file("tests/golden/m3-export/README.md")).unwrap();
+    for marker in ["fixture.docx", "fixture.typst", "fixture.pdf", "文本层"] {
+        assert!(readme.contains(marker), "黄金样例 README 缺口径: {marker}");
+    }
+    assert!(
+        repo_file("tests/golden/m3-export/expected").is_dir(),
+        "expected/ 目录占位必须在位（S2 填基线）"
+    );
+}
+
+#[test]
+fn export_fixture_is_valid_report_frontmatter() {
+    let fixture = fs::read_to_string(repo_file("tests/golden/m3-export/fixture.md")).unwrap();
+    assert!(fixture.starts_with("---\n"), "fixture 必须带 frontmatter");
+    let doc = parse_doc(&fixture);
+    assert!(!doc.blocks.is_empty(), "fixture 必须解析出块");
+}

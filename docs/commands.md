@@ -38,9 +38,9 @@
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 |
 | `view.state` | viewPath, columns?, sort?, clearSort?, collapse? | 写视图本地状态（列宽/排序/折叠，落 `.iris/view_state.json`） | 内部 | M2 S3 |
 | `property.set` | doc, key, value, expectedHash | 写回属性 | 内部 | M1b |
-| `export.docx` | doc, dest | 导出 docx | 公共 | M3 |
-| `export.pdf` | doc, dest | 导出 PDF | 公共 | M3 |
-| `export.typst` | doc, dest | 导出 Typst 源（调试） | 内部 | M3 |
+| `export.docx` | doc, dest, assets? | 导出 docx（assets 为 mermaid SVG 资源，见 M3 S0 冻结） | 公共 | M3 |
+| `export.pdf` | doc, dest, assets? | 导出 PDF（同上） | 公共 | M3 |
+| `export.typst` | doc, dest, assets? | 导出 Typst 源（调试与黄金样例） | 内部 | M3 |
 
 说明：`app.openSettings` 在 M0 不注册；M2 薄壳实现时登记并出现在命令面板，避免提前出现“看似可用但执行报错”。
 
@@ -70,6 +70,7 @@
 | `types_get` | — | 类型注册表快照（`iris.yaml`）；malformed 返回 `INVALID_REGISTRY` | M1b S1 |
 | `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
 | `views_list` | — | `type: view` 笔记清单（path/name/layout） | M2 S2 |
+| `export_assets_get` | doc | 导出待预渲染资源清单（mermaid 围栏：key + 源码） | M3 S0 |
 | `view_query` | viewPath | 单视图查询（行/列/结构化错误与警告）；非视图 `NOT_FOUND` | M2 S2 |
 | `view_state_get` | — | 视图本地状态（`.iris/view_state.json`；坏文件回默认） | M2 S3 |
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
@@ -237,6 +238,32 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 
 M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格在文档切换、`doc.changed`、编辑写回后由宿主重查 `view_query`。如需 `view.changed` 先在 spec 说明再登记。
 
+## M3 S0 契约冻结（spec v0.32 · 实现归 M3 S2/S3/S6，本步不写功能代码）
+
+> 状态：参数、返回、错误码已冻结（S0 评审）。UI 调用只读 IPC，插件调用公共命令，二者共享同一实现，禁止两套语义。
+> 错误码以 `crates/iris-core/src/error.rs` 的 `code()` 为唯一来源；`EXPORT_FAILED` / `EXPORT_DEPENDENCY` 随 S2 实现入枚举，不得在 IPC 层手写。
+
+### `export.docx` / `export.pdf` / `export.typst`（公共 / 公共 / 内部 · M3 S2 实现）
+
+- 参数：`doc: string`（vault 相对 `.md`）、`dest: string`（目标文件路径，vault 外允许——导出物不是 vault 数据）、`assets?: {key: string, svg: string}[]`（mermaid 预渲染资源；无 mermaid 文档可省略）。
+- 语义：导出输入永远是磁盘文本——调用方须先 `ensureSaved`（活动文档按 spec §3.1 处理）；管线与产物见 spec §2.8（docx = Pandoc；PDF = Pandoc→Typst 源→typst crate；`export.typst` 只产 Typst 源）。vault 与源文档零写入。
+- `assets` 口径：`key` 必须来自 `export_assets_get` 的返回（同一请求内配对）；`svg` 必须以 `<svg` 根元素开头，否则 `INVALID_PARAMS`。含 mermaid 围栏但缺对应资源、或 svg 非法 → **`EXPORT_FAILED` 显式失败**，不落空图、不静默降级为代码块（spec §2.8）。
+- 返回：`{path: string, format: "docx"|"pdf"|"typst"}`（`path` = 落盘绝对/规范化路径）。
+- 错误：`INVALID_PARAMS`、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失/版本不符、typst 编译依赖异常；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器/编译/资源渲染失败；携带结构化 detail）、`PERMISSION_DENIED` / `IO`（目标只读/写失败）。失败不产生半截产物（临时文件 + rename）。
+- 进度与事件：执行中发射 `export.progress`；成功发射 `export.done`。取消语义：导出为同步长任务，v0.5.0 不承诺中途取消（`when` 不设可取消）；浮层可关闭但任务继续，结果以 `export.done` 为准。
+
+### `export_assets_get`（只读 IPC · M3 S0 冻结 / S2 实现）
+
+- 参数：`doc: string`。
+- 返回：`[{key: string, source: string}]`——`doc` 内全部 mermaid 围栏（info string 为 `mermaid`）；`key` 为块地址（索引内部瞬时地址，如 `#3/¶2`，同一请求内稳定），`source` 为围栏源码。无 mermaid 时返回空数组。
+- 错误：`DOC_NOT_FOUND`、`INDEX_UNAVAILABLE`、`VAULT_NOT_FOUND`。
+- 口径：只列待渲染资源，不渲染；未知围栏不列入（按代码块退化，spec §2.7）。
+
+### 事件载荷（M3 S0 冻结）
+
+- `export.progress`：`{phase: "prepare"|"filter"|"render"|"pandoc"|"typst"|"write", pct: number}`（pct 0–100 单调；phase 语义随实现可缺省阶段，不得回退）。
+- `export.done`：`{path: string, format: "docx"|"pdf"|"typst"}`。失败不发 `export.done`，以命令错误返回为准。
+
 ## 维护
 
 - 新命令先登记再实现；删除或改名视为破坏性变更。
@@ -264,3 +291,4 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - M2 命令（`app.openSettings`、`view.create`、`view.addRow`）与只读 IPC（`views_list`、`view_query`）已于 S0（spec v0.26）冻结参数/返回/错误码，见「M2 S0 契约冻结」节；`app.openSettings`（S1）、只读 IPC（S2）、`view.state`/`view_state_get`（S3）与 `view.create` / `view.addRow`（S5）**全部已实现**，代码注册表与本文件已完成对账。
 - M2 S0–S3 自检（spec v0.29）：`view_query` 返回增补 `warnings`（未知 layout 等警告不清行集）；字段名放宽为 Unicode；`view.state` 增补 `collapse?` 且非法列名必须 `INVALID_PARAMS`；`views_list`/`view_query` 入册 `VAULT_NOT_FOUND`。
 - v0.4.1 补丁修订（spec v0.31 / ADR-0015）：`view_query` 返回增补 `folder` / `row_type`（后者为 `view.addRow` 的实际行类型），`fields` 键集补 `group`，无 `limit` 时 5000 行服务端上限，疑似视图返回结构化 `errors` 而非 `NOT_FOUND`；`view.addRow` 改为按 `row_type` 建行并返回 `visible`，不再写死 `type: note`；`view.create` 新增可选 `row_type` 参数、模板带最小 `columns` 且 `name`/`folder`/`row_type` 走 canonical YAML；`view.state` 的 `columns` 数值钳制不报错；新增内部命令 `index.verify`（全量 hash 校验）；对账增加带时间预算的内容 hash 校验（`IndexStatus.verified_docs` / `verify_partial`）；事件表补批次合并口径。
+- M3 命令（`export.docx` / `export.pdf` / `export.typst`，参数增补 `assets?`）与只读 IPC `export_assets_get`、事件 `export.progress` / `export.done` 已于 S0（spec v0.32）冻结参数/返回/错误码，见「M3 S0 契约冻结」节；实现归 S2（内核）/ S6（UI 接线），完成后与本文件对账。

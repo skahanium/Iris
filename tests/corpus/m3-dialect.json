@@ -1,0 +1,237 @@
+{
+  "version": 1,
+  "comment": "M3 方言三形态 golden（S0 先于实现；AGENTS 铁律 4/6，I6 逐项）。每条给同一源码的四形态期望：degrade=CommonMark 退化、render=Iris 渲染、export_typst/export_docx=导出映射（spec §2.7）。语义对拍归 S1（解析/渲染）与 S2（过滤器），此处保证三形态逐项成对、无缺项。表题注/图题注/章节编号/交叉引用/callout/脚注/表格合并/公式/绘图为 M3 方言项全集。",
+  "dialect": 1,
+  "callout_types": ["note", "tip", "important", "warning", "caution", "quote"],
+  "callout_labels": ["提示", "技巧", "重要", "警告", "注意", "引言"],
+  "cases": [
+    {
+      "name": "fig-caption",
+      "dialect": "图题注",
+      "desc": "图题注带 ID，进入图计数",
+      "source": "![缩放点积注意力的计算流程](assets/fig-attention-flow.png){#fig:flow}\n",
+      "forms": {
+        "degrade": "普通 Markdown 图片；alt 文本保留（{#fig:flow} 不可见或按字面，不破坏图片语法）",
+        "render": "插图 + 题注样式「图 1 · …」（计数=解析层图线 1）；光标外题注标记显隐",
+        "export_typst": "Typst figure + label <fig:flow>，caption 取 alt/题注文本",
+        "export_docx": "Pandoc 图片 + docx 题注域，编号取解析层计数"
+      }
+    },
+    {
+      "name": "fig-caption-no-id",
+      "dialect": "图题注",
+      "desc": "无 ID 的题注文本不进入计数",
+      "source": "![仅示意](assets/fig-param-compare.png)\n",
+      "forms": {
+        "degrade": "普通 Markdown 图片",
+        "render": "图片 + 无编号题注（若 alt 仅作说明）；不占「图 N」序号",
+        "export_typst": "figure 不带 label、不带自动编号",
+        "export_docx": "图片无题注编号"
+      }
+    },
+    {
+      "name": "tbl-caption",
+      "dialect": "表题注",
+      "desc": "表题注行 + GFM 表格，进入表计数",
+      "source": "Table: 三类注意力设计的复杂度对比 {#tbl:mha}\n\n| 设计 | 复杂度 |\n|---|---|\n| MHA | O(n^2 d) |\n",
+      "forms": {
+        "degrade": "字面文本「Table: …」+ 原生 GFM 表格",
+        "render": "题注样式「表 1 · …」置于表格上方；计数=表线 1",
+        "export_typst": "table(caption: …) + label <tbl:mha>",
+        "export_docx": "docx 表题注域 + 书签"
+      }
+    },
+    {
+      "name": "sec-numbering",
+      "dialect": "章节编号",
+      "desc": "标题带 {#sec:id}，H1–H3 自动编号（1 / 1.1 / 1.1.1）",
+      "source": "## 早期注意力机制 {#sec:early}\n\n### 加性注意力 {#sec:additive}\n",
+      "forms": {
+        "degrade": "普通标题（{#sec:…} 退化为字面或剥离后保留标题文字）",
+        "render": "标题前缀自动编号「2」「2.1」（按文档顺序、章线计数）；编号不落盘",
+        "export_typst": "heading numbering + label <sec:early>",
+        "export_docx": "多级标题编号 + 书签"
+      }
+    },
+    {
+      "name": "sec-unnumbered",
+      "dialect": "章节编号",
+      "desc": "{-} 标题不编号、不占序号",
+      "source": "## 摘要 {-#sec:abstract}\n\n## 引言 {#sec:intro}\n",
+      "forms": {
+        "degrade": "普通标题两枚",
+        "render": "「摘要」无编号；「1 引言」占第 1 号（摘要不占序）",
+        "export_typst": "unnumbered heading + numbered heading（序号连续）",
+        "export_docx": "同左"
+      }
+    },
+    {
+      "name": "crossref-fig-tbl-sec",
+      "dialect": "交叉引用",
+      "desc": "图/表/章交叉引用；渲染形态取解析层计数",
+      "source": "如图 1 所示，见表 1 与 2.3 节。另见 [@fig:flow] [@tbl:mha] [@sec:early]。\n",
+      "forms": {
+        "degrade": "字面文本「[@fig:flow]」等（不解析、不破坏段落）",
+        "render": "「图 1」「表 1」「2.3 节」朱砂链接色；点击跳转目标块",
+        "export_typst": "@fig:flow / @tbl:mha / @sec:early（Typst label 引用）",
+        "export_docx": "docx 交叉引用域（编号取解析层计数）"
+      }
+    },
+    {
+      "name": "crossref-dangling",
+      "dialect": "交叉引用",
+      "desc": "目标缺失按悬空口径，不丢内容、不报死链",
+      "source": "参见 [@fig:missing]。\n",
+      "forms": {
+        "degrade": "字面文本",
+        "render": "悬空标记 + 目标名快照（spec §3.4）",
+        "export_typst": "文本降级（快照/目标名）+ 括注，不生成死 label",
+        "export_docx": "同左"
+      }
+    },
+    {
+      "name": "callout-note",
+      "dialect": "Callout",
+      "desc": "callout note 带标题",
+      "source": "> [!note] 计数规则\n> 图、表、章三线独立计数。\n",
+      "forms": {
+        "degrade": "引用块（内容原样，[!note] 可见）",
+        "render": "callout 卡片（类型=提示）+ 标题行",
+        "export_typst": "fenced div → Typst 区块",
+        "export_docx": "fenced div → docx 引用样式"
+      }
+    },
+    {
+      "name": "callout-quote-no-title",
+      "dialect": "Callout",
+      "desc": "callout quote 无标题",
+      "source": "> [!quote]\n> 注意力权重是路由痕迹而非解释。\n",
+      "forms": {
+        "degrade": "引用块",
+        "render": "callout 卡片（类型=引言），无标题行",
+        "export_typst": "fenced div（无 title）",
+        "export_docx": "引用样式（无标题）"
+      }
+    },
+    {
+      "name": "callout-unknown",
+      "dialect": "Callout",
+      "desc": "未知类型退化为引用块并标注，不丢内容",
+      "source": "> [!danger] 未知类型\n> 内容保留。\n",
+      "forms": {
+        "degrade": "引用块",
+        "render": "引用块 + 「未知 callout 类型」标注",
+        "export_typst": "引用块（不映射为 callout 区块）",
+        "export_docx": "引用样式（不映射 callout）"
+      }
+    },
+    {
+      "name": "footnote-first-ref-order",
+      "dialect": "脚注",
+      "desc": "编号按首次引用顺序；重复 label 同号",
+      "source": "先引[^b]后引[^a]，再引[^b]。\n\n[^a]: 甲。\n[^b]: 乙。\n",
+      "forms": {
+        "degrade": "GFM 脚注原文（comrak 原生或字面）",
+        "render": "上标 1=乙（[^b] 首现）、2=甲；第三次引用显示同号 1；页边注 + 悬停",
+        "export_typst": "footnote()，编号按首次引用顺序，重复引用同号不重复内容",
+        "export_docx": "docx 脚注，同上编号口径"
+      }
+    },
+    {
+      "name": "table-gfm",
+      "dialect": "表格",
+      "desc": "默认 GFM 表格（无合并）",
+      "source": "| 设计 | 复杂度 |\n|---|---|\n| MHA | O(n^2 d) |\n",
+      "forms": {
+        "degrade": "原生 GFM 表格",
+        "render": "表格组件（GFM 态）：视口渲染、可编辑、可升格",
+        "export_typst": "table()",
+        "export_docx": "docx 表格"
+      }
+    },
+    {
+      "name": "table-html-merge",
+      "dialect": "表格合并",
+      "desc": "HTML table 块含 colspan（升格形态）",
+      "source": "<table>\n<tr><th colspan=\"2\">注意力设计</th></tr>\n<tr><td>MHA</td><td>O(n^2 d)</td></tr>\n</table>\n",
+      "forms": {
+        "degrade": "原生 HTML（CommonMark 直通）",
+        "render": "表格组件（HTML 态）：合并单元格组件内管理；拆完合并可降格 GFM",
+        "export_typst": "table.cell(colspan: 2)",
+        "export_docx": "docx 合并单元格"
+      }
+    },
+    {
+      "name": "table-downgrade-refuse",
+      "dialect": "表格合并",
+      "desc": "仍有合并时禁止降格（合并不丢）",
+      "source": "<table>\n<tr><td colspan=\"2\">仍合并</td></tr>\n</table>\n",
+      "forms": {
+        "degrade": "原生 HTML",
+        "render": "组件保持 HTML 态；降格操作拒绝执行并提示「合并不丢」",
+        "export_typst": "table.cell(colspan: 2)",
+        "export_docx": "docx 合并单元格"
+      }
+    },
+    {
+      "name": "formula-inline",
+      "dialect": "公式",
+      "desc": "行内公式（渲染补课；文本不预渲染）",
+      "source": "缩放因子 $\\sqrt{d_k}$ 抑制方差。\n",
+      "forms": {
+        "degrade": "原文（$…$ 可见）",
+        "render": "KaTeX 行内渲染；光标进入显示源码",
+        "export_typst": "$sqrt(d_k)$（Typst math）",
+        "export_docx": "OMML（Pandoc math）"
+      }
+    },
+    {
+      "name": "formula-block",
+      "dialect": "公式",
+      "desc": "块级公式",
+      "source": "$$\n\\mathrm{Attention}(Q,K,V)=\\mathrm{softmax}\\left(\\frac{QK^{T}}{\\sqrt{d_k}}\\right)V\n$$\n",
+      "forms": {
+        "degrade": "原文（$$…$$ 可见）",
+        "render": "KaTeX 块级居中渲染",
+        "export_typst": "块级 Typst math",
+        "export_docx": "块级 OMML"
+      }
+    },
+    {
+      "name": "mermaid-fence",
+      "dialect": "绘图",
+      "desc": "mermaid 围栏：渲染 + 导出预渲染 SVG（资源通道）",
+      "source": "```mermaid\nflowchart LR\n  A[输入] --> B[输出]\n```\n",
+      "forms": {
+        "degrade": "代码块",
+        "render": "本地 mermaid 实时渲染为 SVG widget；失败显示源码 + 提示",
+        "export_typst": "image(svg)（外壳预渲染 SVG 经 assets 提交后嵌入）",
+        "export_docx": "嵌入 SVG 图片；资源缺失/渲染失败显式失败（spec §2.8）"
+      }
+    },
+    {
+      "name": "block-id-anchor",
+      "dialect": "块 ID",
+      "desc": "被引用块 ID → 导出锚点；未引用 ID 剥离",
+      "source": "对齐权重是凸组合。 ^k7f2a\n\n参见[块引用](notes.md#^k7f2a)。\n",
+      "forms": {
+        "degrade": "行尾 ID 可见尾标 + 普通链接",
+        "render": "徽记 + 块引用（悬停卡）",
+        "export_typst": "被引用 → label/锚点链接；未引用 → 剥离",
+        "export_docx": "书签 + 内部链接；未引用 → 剥离"
+      }
+    },
+    {
+      "name": "embed-cross-doc",
+      "dialect": "嵌入",
+      "desc": "跨文档嵌入导出展开",
+      "source": "[术语卡](terms/mha.md)\n",
+      "forms": {
+        "degrade": "普通链接",
+        "render": "目标内容嵌入",
+        "export_typst": "解析目标并展开",
+        "export_docx": "解析目标并展开（悬空按 §3.4 占位）"
+      }
+    }
+  ]
+}

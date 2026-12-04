@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>10 · 导出浮层</title>
+<link rel="stylesheet" href="../../../src/design/tokens.css">
+<link rel="stylesheet" href="shared.css"></head>
+<body>
+<div class="frame" style="position:relative">
+  <div class="main">
+    <aside class="sidebar" style="position:relative">
+      <div class="side-head"><span>文件树</span>
+        <span style="display:flex;gap:4px"><button class="collapse-btn">«</button><button>打开…</button></span>
+      </div>
+      <div class="explorer">
+        <div class="folder-pane">
+          <div class="f-root"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></span>论文-适配<span class="count">21</span></div>
+          <div class="kids">
+            <div class="f-row"><span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>摘录<span class="count">9</span></div>
+            <div class="f-row"><span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>文献库<span class="count">12</span></div>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="file-pane">
+          <div class="file-toolbar"><span>论文-适配</span><span class="grow"><span>⌕</span><span>＋</span></span></div>
+          <div class="file-list">
+            <div class="file-row sel"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>注意力机制综述</div>
+            <div class="file-row"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>main</div>
+            <div class="file-row"><span class="ic"><span class="ext">png</span></span>fig-attention.png</div>
+          </div>
+        </div>
+      </div>
+      <div class="resizer" style="position:absolute;right:-2px;top:0;bottom:28px"></div>
+    </aside>
+    <main class="content">
+      <div class="doc-head"><span class="doc-path">论文-适配/注意力机制综述.md</span><span class="badge">已保存</span><button class="panel-toggle" title="面板">面板</button></div>
+      <div class="prose"><p class="dimmed">主页面（被遮罩压暗）</p></div>
+    </main>
+  </div>
+  <!-- 浮层：半透明墨色遮罩（--overlay，无模糊）+ 纸白浮层（发丝描边、无阴影），与 ⌘K/⌘P/设置同一语言 -->
+  <div class="overlay" style="align-items:center">
+    <div class="modal" style="width:560px;display:flex;flex-direction:column">
+
+      <!-- 常规态 -->
+      <div style="padding:18px 22px 16px;border-bottom:1px solid var(--hairline)">
+        <div style="font-family:var(--font-mono);font-size:10px;color:var(--muted);letter-spacing:.08em">常规态</div>
+        <div style="font-size:14px;font-weight:600;margin:6px 0 14px">导出</div>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+          <span style="width:56px;font-size:12px;color:var(--text-secondary)">格式</span>
+          <!-- 选中 = 朱砂侧线 + 淡朱砂底（与树/列表/分类同一语言） -->
+          <span style="padding:5px 18px;border:1px solid var(--hairline);border-radius:6px;font-family:var(--font-mono);font-size:12px;color:var(--muted)">docx</span>
+          <span style="padding:5px 18px;border:1px solid var(--hairline);border-radius:6px;font-family:var(--font-mono);font-size:12px;background:var(--state-selected);box-shadow:inset 2px 0 0 var(--accent);color:var(--ink)">PDF</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <span style="width:56px;font-size:12px;color:var(--text-secondary)">目标</span>
+          <input value="论文-适配/注意力机制综述.pdf" readonly style="flex:1;min-width:0;border:1px solid var(--hairline);border-radius:6px;padding:6px 10px;font-family:var(--font-mono);font-size:12px;background:var(--paper);color:var(--ink)">
+          <button style="padding:6px 12px;border:1px solid var(--hairline);border-radius:6px;background:transparent;color:var(--text-secondary);font:inherit;font-size:12px">选取…</button>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+          <!-- 「导出」示焦点环：2px 朱砂 45%（--focus-outline，token 既定） -->
+          <button style="padding:6px 16px;border:1px solid var(--accent);border-radius:6px;background:var(--state-selected);color:var(--accent);font:inherit;font-size:12px;font-weight:600;outline:var(--focus-outline);outline-offset:var(--focus-offset)">导出</button>
+          <button style="padding:6px 16px;border:1px solid var(--hairline);border-radius:6px;background:transparent;color:var(--text-secondary);font:inherit;font-size:12px">取消</button>
+        </div>
+      </div>
+
+      <!-- 进度态 -->
+      <div style="padding:18px 22px 16px;border-bottom:1px solid var(--hairline)">
+        <div style="font-family:var(--font-mono);font-size:10px;color:var(--muted);letter-spacing:.08em">进度态</div>
+        <div style="font-size:14px;font-weight:600;margin:6px 0 14px">导出</div>
+        <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px">
+          <span style="font-size:12.5px;color:var(--text-secondary)">编译 PDF · Typst</span>
+          <span style="margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--muted)">62%</span>
+        </div>
+        <!-- 细线进度示意 -->
+        <div style="height:3px;background:var(--hairline);border-radius:2px;overflow:hidden">
+          <div style="width:62%;height:100%;background:var(--accent);border-radius:2px"></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+          <button style="padding:6px 16px;border:1px solid var(--hairline);border-radius:6px;background:transparent;color:var(--text-secondary);font:inherit;font-size:12px">取消</button>
+        </div>
+      </div>
+
+      <!-- 失败态 -->
+      <div style="padding:18px 22px 16px">
+        <div style="font-family:var(--font-mono);font-size:10px;color:var(--muted);letter-spacing:.08em">失败态</div>
+        <div style="font-size:14px;font-weight:600;margin:6px 0 10px;color:var(--accent)">Pandoc 版本不符</div>
+        <!-- 失败态必须给可执行修复指引 -->
+        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.75">需要 Pandoc 3.14，当前未找到。请重新安装 Iris 或从设置页恢复随包组件。</div>
+        <div style="margin-top:10px;font-family:var(--font-ui);font-size:11px;color:var(--muted);line-height:1.7">mermaid 渲染失败同样显式报错，不落空图。</div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+          <button style="padding:6px 16px;border:1px solid var(--accent);border-radius:6px;background:var(--state-selected);color:var(--accent);font:inherit;font-size:12px;font-weight:600">重试</button>
+          <button style="padding:6px 16px;border:1px solid var(--hairline);border-radius:6px;background:transparent;color:var(--text-secondary);font:inherit;font-size:12px">关闭</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  <footer class="statusbar">
+    <button class="gear" title="设置"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <span>Iris 0.6.0</span><span>论文-适配 · 24 篇</span><span>就绪</span>
+    <span class="right"><span>已保存</span><span>32 条命令</span></span>
+  </footer>
+</div>
+<div class="notes"><b>10 · 导出浮层</b>（M3 S0 目标态评审稿，实现归 S3–S6）——半透明墨色遮罩（<code>--overlay</code>，无模糊）+ 纸白浮层（发丝描边、6px 圆角、无阴影），与 ⌘K / ⌘P / 设置面板同一浮层语言。浮层内三段为同一对话框的三个状态示意：<b>常规态</b>——标题「导出」；格式 docx / PDF 两枚单选（选中 = 朱砂侧线 + 淡朱砂底，与树/列表/分类同一语言）；目标路径输入框 +「选取…」次要按钮；底部「导出」/「取消」。<b>进度态</b>——阶段文案（如「编译 PDF · Typst」）+ 细线进度（pct 等宽）+「取消」，取消即时生效。<b>失败态</b>——错误标题 + <b>可执行修复指引</b>（必须告诉用户下一步做什么，不能只报错）；「重试」「关闭」；mermaid 渲染失败同样显式报错，不落空图。<b>键盘可达性</b>：焦点环统一 2px 朱砂 45%（<code>--focus-outline</code>，token 既定），「导出」按钮示焦点态。</div>
+</body></html>

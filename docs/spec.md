@@ -1,6 +1,6 @@
 # 设计规约：数据与交互契约
 
-> v0.31 · 2026-12-04 · 状态：冻结
+> v0.32 · 2026-12-04 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -105,6 +105,7 @@
   - 部分失败与崩溃：改链逐文件写入、幂等可重试（再次运行只处理仍指向旧路径的链接）；进程在 rename 与改链之间崩溃可能留下悬空链接，索引可见，不自动重放。
 - 外部改名仍按悬空处理：索引检测并列出待修复项，不自动修复。
 - 反链是链接的逆向查询，一等公民（面板 + 查询字段）。
+- **frontmatter `note_ref` / `note_refs` 视为入链**：值（vault 内安全路径，§2.5）参与 `doc.rename` / `doc.move` 改链（按解析目标 NFC 匹配旧路径，复用单键 span 写回改写值；`note_refs` 逐项改写，部分失败按既有 `partial/rewritten/failed` 口径）；自 M3 S1 起计入反链（面板与 `backlinks` / `backlinks_count`）。值允许暂时缺失，缺失目标按悬空口径展示，不阻断改链。
 
 ### 2.5 属性与类型注册表
 
@@ -212,7 +213,10 @@ columns: [title, authors, year, rating, status]
 - 题注与交叉引用采用 Pandoc + pandoc-crossref 记法；导出时由自有过滤器映射为 Typst 标签与引用，docx 由 Pandoc 处理。
 - 块引用导出：同文档生成内部锚点链接（Typst label / docx 书签）；跨文档不生成死链，导出为快照文本并括注「见《文档名》§标题」。嵌入在导出时解析目标并展开，跨文档同样展开。
 - 章节编号：默认对 H1–H3 自动编号（1 / 1.1 / 1.1.1）；标题加 `{-}` 不编号也不占序号（摘要、参考文献等）；`[@sec:id]` 渲染为「2.3 节」。编号样式 v1 固定。
-- 脚注范围冻结为最小实现：GFM 语法、自动编号、编辑器页边注与悬停预览、PDF 页底；不做自定义编号、多流、尾注切换、脚注套脚注。
+- 脚注范围冻结为最小实现：GFM 语法、自动编号、编辑器页边注与悬停预览、PDF 页底；不做自定义编号、多流、尾注切换、脚注套脚注。编号按**首次引用出现顺序**自动分配（1 起）；同一 `[^label]` 多次引用显示同一编号，PDF 页底不重复内容。
+- **Callout 类型封闭清单**：`note / tip / important / warning / caution / quote`（界面标签：提示 / 技巧 / 重要 / 警告 / 注意 / 引言）；磁盘形态唯一（`> [!type] 标题`，标题可省）。未知类型不丢内容：退化为引用块并在渲染层标注。
+- **编号与交叉引用**：图、表、章三线**独立计数**，按文档顺序自 1 起；仅带 `{#fig:id}` / `{#tbl:id}` / `{#sec:id}` 的对象进入计数；`{-}` 标题不编号、不占序号。编号由解析层计算、编辑器渲染与导出共享同一计数结果，**编号不落盘**。交叉引用渲染为「图 N」「表 N」「N.N 节」；指向 `{-}` 标题渲染为标题文字；目标缺失按悬空口径（快照/目标名 + 标记）。
+- **表格升格/降格**：组件内产生合并单元格（或粘贴含 rowspan/colspan 的表格）时，表格改写为 HTML table 块并由组件管理（升格）；全部合并拆除、且不含 GFM 无法表达的属性时，可转回 GFM 表格（降格）。**合并不丢**：任何会丢失合并或表结构的转换必须拒绝执行并保持原形态。
 - 方言版本记录在 `iris.yaml` 的 `dialect` 字段；破坏性变更须提供迁移命令。
 - `dialect` 高于应用支持：以只读模式打开并提示升级，不写回；低于支持：提示迁移，不自动改写。
 - 插件不得新增语法；只能在围栏渲染器注册表中按 info string 注册渲染，未知围栏一律退化为代码块。
@@ -222,8 +226,9 @@ columns: [title, authors, year, rating, status]
 - 两条导出路径：**docx 走 Pandoc**；**PDF 走 Typst**（PDF 编译在进程内完成；Markdown→Typst 转换仍由随包 Pandoc 执行；无 TeX 依赖）。
 - 保证：标题层级、编号题注与交叉引用、脚注、代码、公式、表格（含合并）、图片嵌入。
 - PDF 管线：Markdown → Pandoc（随包、锁定）→ Typst 源 → typst crate → PDF；模板随包。
-- 过滤器：将文档内被引用的块 ID 转为导出锚点、其余块 ID 剥离、展开嵌入、callout → fenced div、mermaid 预渲染、交叉引用映射。
-- mermaid 预渲染由外壳完成：编辑器 WebView 用本地打包的 mermaid 渲染为 SVG（无网络），内核接收资源并嵌入；v1 不引入第二套 JS 引擎。
+- 过滤器：将文档内被引用的块 ID 转为导出锚点、其余块 ID 剥离、展开嵌入、callout → fenced div、mermaid 预渲染、交叉引用映射（题注/编号取解析层计数，与编辑器一致；同文档块引用 → 内部锚点，跨文档 → 快照 + 出处括注）。
+- mermaid 预渲染由外壳完成：编辑器 WebView 用本地打包的 mermaid 渲染为 SVG（无网络），内核接收资源并嵌入；v1 不引入第二套 JS 引擎。**资源通道**：只读 IPC `export_assets_get(doc)` 列出待渲染围栏（key + 源码），外壳渲染 SVG 后随 `export.docx` / `export.pdf` / `export.typst` 的 `assets` 参数提交；缺失资源或渲染失败时导出**显式失败**，不落空图、不静默降级为代码块。
+- 视图笔记导出：`type: view` 的 `iris` 查询块导出为**代码块**，说明文字照常；行集不做静态渲染（缺口表：多文件/视图静态导出）。
 - 分发：Pandoc 随安装包捆绑并由内核校验版本，不要求用户自装；缺失视为安装损坏。
 - 当前锁定：Pandoc 3.14、typst crate 0.15.x；升级必须通过黄金样例（docx / typst 源 / PDF）后才能进入发布。
 - PDF/A 与 PDF/UA 不作为 v1 保证；作为 v1.1 的可选导出目标评估。
@@ -391,3 +396,4 @@ columns: [title, authors, year, rating, status]
 | 2026-12-03 | v0.29 | M2 S0–S3 自检修复：字段名语法放宽为 Unicode 字母/数字/`_`/`.`（CJK 键可用，运算符可紧邻）；缺失字段与空串语义冻结（`null` ≠ `""`）；查询错误/警告分级（未知 layout 等警告不清行集）+ 错误行号为全文绝对行号；`view_state.json` 增补 `collapse.query`（查询摘要折叠）；`view.state` 非法列名写入报 `INVALID_PARAMS`（宽度越界钳制不报错）、读盘清理坏键；`views_list`/`view_query` 无 vault 时 `VAULT_NOT_FOUND` 入册 |
 | 2026-12-03 | v0.30 | M2 S4 交付：DSL v0.5 全量落地（`and or not` 优先级 `not`>`and`>`or`、括号、`contains/starts_with/is_empty/is_not_empty/in`、列表字面量）；`contains` 双语义（text 子串 / multi_select·note_refs 成员）；`in` 标量等于列表任一项、数组任一元素命中、**列表无类型相容候选 → 标错不丢行**；`is_empty` 对缺失/`""`/`[]` 为真；缺失字段有序比较为假并丢弃；列表字面量仅用于 `in`（右值须标量/列表项不嵌套）；谓词嵌套深度上限 64（超出结构化报错）；`group` 字段类型校验（select/multi_select，不符记警告）；`FileEntry.tags` 装配供 `tag:` 过滤（tags 精确成员、区分大小写、与文件名/`all:` 共存；`-tag:x` 非标签语法） |
 | 2026-12-04 | v0.31 | v0.4.1 补丁契约修订（ADR-0015）：行字段投影键集补 `group`（看板分组依赖）；新增视图键 `row_type` 与 `view.addRow` 行类型语义（不得创建类型未注册、不可编辑的行；预填可确定的等值条件；返回 `visible`）；`in` 对空数组判不命中而非类型错；排序缺失值恒在尾部；`created/modified` 按本地时区折算；空 `iris` 块语义写死；frontmatter 无法解析的笔记不进行集、`view_query` 对疑似视图返回结构化 `errors`；看板 `multi_select` 拖拽换列保留其它成员、「未分组」不删整列；单元格/看板写回的单步撤销与失败反馈为必做；§4.1 新增「视图查询」硬门槛（2k p95 < 50ms）与 20k 记录线（p95 < 200ms）及无 `limit` 时 5000 行服务端上限 |
+| 2026-12-04 | v0.32 | M3 S0 契约：§2.4 frontmatter `note_ref`/`note_refs` 视为入链（改链 + 反链）；§2.7 callout 封闭类型清单（note/tip/important/warning/caution/quote）、图/表/章三线独立计数与 `{-}` 不占序、编号不落盘且渲染/导出同源、表格升格/降格与「合并不丢」、脚注编号按首次引用顺序且重复引用同号；§2.8 过滤器映射细化（题注/编号取解析层计数、块引用锚点/括注）、mermaid 资源通道（`export_assets_get` + `assets` 提交、失败显式）、视图笔记导出退化（`iris` 块=代码块） |
