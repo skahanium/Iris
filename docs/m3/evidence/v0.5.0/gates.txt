@@ -1,7 +1,7 @@
 Iris 门禁原始输出（v0.5.0）
-date=2026-12-05T03:46:20Z
+date=2026-12-05T08:42:09Z
 branch=v0.5.0
-head=3b8f28a
+head=ea24095
 rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
 node=v26.9.0
 pnpm=12.4.1
@@ -31,51 +31,51 @@ $ cargo clippy --locked --all-targets -- -D warnings
     Checking objc2-foundation v0.3.2
     Checking notify v9.0.0
     Checking iris-core v0.5.0 (/Users/skahanium/Iris/crates/iris-core)
-warning: failed to parse serde attribute
-  | 
-  | #[serde(skip_serializing_if = "Option::is_none")]
-  | 
-  = note: ts-rs failed to parse this attribute. It will be ignored.
-warning: failed to parse serde attribute
-  | 
-  | #[serde(skip_serializing_if = "Option::is_none")]
-  | 
-  = note: ts-rs failed to parse this attribute. It will be ignored.
-warning: failed to parse serde attribute
-  | 
-  | #[serde(skip_serializing_if = "Option::is_none")]
-  | 
-  = note: ts-rs failed to parse this attribute. It will be ignored.
-warning: failed to parse serde attribute
-  | 
-  | #[serde(skip_serializing_if = "Option::is_none")]
-  | 
-  = note: ts-rs failed to parse this attribute. It will be ignored.
-warning: failed to parse serde attribute
-  | 
-  | #[serde(skip_serializing_if = "Option::is_none")]
-  | 
-  = note: ts-rs failed to parse this attribute. It will be ignored.
-warning: failed to parse serde attribute
-  | 
-  | #[serde(skip_serializing_if = "Option::is_none")]
-  | 
-  = note: ts-rs failed to parse this attribute. It will be ignored.
     Checking objc2-quartz-core v0.3.2
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
     Checking objc2-app-kit v0.3.2
     Checking objc2-web-kit v0.3.2
     Checking tao v0.37.3
-    Checking window-vibrancy v0.8.1
     Checking muda v0.20.0
+    Checking window-vibrancy v0.8.1
     Checking rfd v0.17.2
-    Checking tauri-runtime v2.12.4
     Checking wry v0.57.4
+    Checking tauri-runtime v2.12.4
     Checking tauri-runtime-wry v2.12.5
     Checking tauri v2.12.7
     Checking tauri-plugin-fs v2.7.1
     Checking tauri-plugin-dialog v2.8.4
     Checking iris-app v0.5.0 (/Users/skahanium/Iris/src-tauri)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.24s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.93s
 --- cargo clippy: PASS
 
 === cargo test ===
@@ -110,17 +110,17 @@ warning: failed to parse serde attribute
   | #[serde(skip_serializing_if = "Option::is_none")]
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
-warning: failed to parse serde attribute
-  | 
-  | #[serde(skip_serializing_if = "Option::is_none")]
-  | 
-  = note: ts-rs failed to parse this attribute. It will be ignored.
-warning: failed to parse serde attribute
-  | 
-  | #[serde(skip_serializing_if = "Option::is_none")]
-  | 
-  = note: ts-rs failed to parse this attribute. It will be ignored.
    Compiling objc2-quartz-core v0.3.2
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+warning: failed to parse serde attribute
+  | 
+  | #[serde(skip_serializing_if = "Option::is_none")]
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
 warning: failed to parse serde attribute
   | 
   | #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,8 +129,8 @@ warning: failed to parse serde attribute
    Compiling objc2-app-kit v0.3.2
    Compiling objc2-web-kit v0.3.2
    Compiling tao v0.37.3
-   Compiling window-vibrancy v0.8.1
    Compiling muda v0.20.0
+   Compiling window-vibrancy v0.8.1
    Compiling rfd v0.17.2
    Compiling tauri-runtime v2.12.4
    Compiling tauri-runtime-wry v2.12.5
@@ -138,21 +138,21 @@ warning: failed to parse serde attribute
    Compiling tauri-plugin-fs v2.7.1
    Compiling tauri-plugin-dialog v2.8.4
    Compiling iris-app v0.5.0 (/Users/skahanium/Iris/src-tauri)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 32.20s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.90s
      Running unittests src/main.rs (target/debug/deps/iris_app-c52b41c4366cefaf)
 
 running 9 tests
 test ipc::tests::ipc_error_code_comes_from_core_error ... ok
-test ipc::tests::capabilities_grant_close_and_confirm ... ok
-test ipc::tests::command_execute_dispatches ... ok
 test ipc::tests::filter_available_respects_vault_and_index_when ... ok
+test ipc::tests::command_execute_dispatches ... ok
+test ipc::tests::capabilities_grant_close_and_confirm ... ok
 test ipc::tests::ipc_envelope_shapes_match_contract ... ok
 test audit::tests::cleanup_expired_removes_only_old_audit_files ... ok
 test ipc::tests::export_ts_bindings ... ok
 test audit::tests::audit_records_write_actor_hash_and_keeps_vault_clean ... ok
 test ipc::tests::state_holds_session_between_commands ... ok
 
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.86s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.72s
 
      Running unittests src/lib.rs (target/debug/deps/iris_core-d93b44d281e3c0ec)
 
@@ -160,26 +160,26 @@ running 291 tests
 test commands::tests::command_id_rule_rejects_bad_forms ... ok
 test commands::tests::execute_unknown_command_fails ... ok
 test commands::tests::execute_app_about_returns_version ... ok
-test commands::tests::execute_when_unsatisfied_returns_unavailable ... ok
 test commands::tests::execute_open_vault_dispatches ... ok
+test commands::tests::execute_when_unsatisfied_returns_unavailable ... ok
 test commands::tests::link_commands_are_registered_with_public_contract ... ok
 test commands::tests::export_ts_bindings ... ok
-test commands::tests::block_copy_link_cross_doc_and_validation ... ok
 test commands::tests::link_commands_reject_invalid_paths_and_missing_block_text ... ok
 test commands::tests::execute_block_freeze_returns_id ... ok
-test commands::tests::execute_uses_session_vault ... ok
-test commands::tests::link_insert_and_copy_support_same_doc_block_refs ... ok
-test commands::tests::folder_create_command_creates_empty_folder ... ok
 test commands::tests::execute_doc_save_requires_expected_hash ... ok
+test commands::tests::execute_uses_session_vault ... ok
+test commands::tests::backlink_panel_command_returns_host_intent ... ok
+test commands::tests::folder_create_command_creates_empty_folder ... ok
+test commands::tests::block_copy_link_cross_doc_and_validation ... ok
 test commands::tests::registry_ids_are_unique ... ok
 test commands::tests::registry_ids_match_format_rule ... ok
 test commands::tests::registry_metadata_is_valid ... ok
-test commands::tests::backlink_panel_command_returns_host_intent ... ok
-test commands::tests::link_insert_formats_doc_links_with_relative_paths ... ok
-test commands::tests::link_insert_escapes_hash_in_filename ... ok
-test commands::tests::open_settings_is_side_effect_free ... ok
-test commands::tests::link_insert_freezes_first_block_reference_then_reuses_id ... ok
+test commands::tests::link_insert_and_copy_support_same_doc_block_refs ... ok
 test commands::tests::optional_params_wrong_type_are_invalid ... ok
+test commands::tests::open_quickly_is_host_intent_and_settings_command_is_registered ... ok
+test commands::tests::open_settings_is_side_effect_free ... ok
+test commands::tests::link_insert_escapes_hash_in_filename ... ok
+test commands::tests::link_insert_formats_doc_links_with_relative_paths ... ok
 test commands::tests::when_predicates_evaluate ... ok
 test error::tests::error_codes_are_stable ... ok
 test error::tests::io_error_kind_maps_to_permission_denied ... ok
@@ -200,7 +200,7 @@ test index::tests::external_and_attachment_links_are_ignored_and_bad_link_isolat
 test index::tests::external_id_removal_is_not_repaired ... ok
 test index::tests::external_rename_leaves_old_link_dangling ... ok
 test index::tests::frontmatter_error_marks_but_keeps_blocks ... ok
-test commands::tests::open_quickly_is_host_intent_and_settings_command_is_registered ... ok
+test commands::tests::link_insert_freezes_first_block_reference_then_reuses_id ... ok
 test index::tests::incremental_updates_only_changed_doc ... ok
 test index::tests::index_skips_symlink_outside_vault ... ok
 test index::tests::index_title_strips_only_one_suffix ... ok
@@ -213,8 +213,8 @@ test index::tests::nfc_link_finds_nfd_target_file ... ok
 test index::tests::note_ref_rows_follow_frontmatter_edits ... ok
 test index::tests::old_schema_db_rebuilds_with_note_ref_table ... ok
 test index::tests::outline_30k_perf_budget ... ignored
-test index::tests::outline_lists_headings_with_levels_and_addresses ... ok
 test index::tests::id_uniqueness_refresh_is_incremental_at_scale ... ok
+test index::tests::outline_lists_headings_with_levels_and_addresses ... ok
 test index::tests::parse_failure_marks_error_and_clears_blocks ... ok
 test index::tests::outline_offsets_are_exact_in_30k_doc ... ok
 test index::tests::rebuild_does_not_write_vault_files ... ok
@@ -327,19 +327,19 @@ test commands::tests::rename_move_and_rewrite_commands_are_registered_and_execut
 test session::tests::doc_exists_falls_back_to_nfc_when_index_unavailable ... ok
 test commands::tests::view_state_columns_clamp_numeric_and_reject_non_numeric ... ok
 test index::tests::perf_2k_first_index_and_30k_parse ... ok
-test commands::tests::view_state_command_roundtrip_merge_and_validation ... ok
-test commands::tests::toggle_source_is_registered_public_and_returns_host_intent ... ok
 test commands::tests::view_create_and_add_row_commands ... ok
+test commands::tests::view_state_command_roundtrip_merge_and_validation ... ok
 test commands::tests::search_command_returns_hits_and_validates_limit ... ok
-test session::tests::block_queries_read_index_and_validate_addressing ... ok
-test session::tests::freeze_duplicate_id_is_reallocated_as_plain_text ... ok
+test commands::tests::toggle_source_is_registered_public_and_returns_host_intent ... ok
 test session::tests::freeze_allocates_globally_unique_ids ... ok
+test session::tests::freeze_duplicate_id_is_reallocated_as_plain_text ... ok
+test session::tests::block_queries_read_index_and_validate_addressing ... ok
 test session::tests::no_vault_is_reported ... ok
-test session::tests::freeze_non_text_block_uses_trailer_line ... ok
-test session::tests::freeze_non_text_conflict_trailer_reallocates_and_keeps_old_line ... ok
 test session::tests::freeze_block_is_idempotent_and_writes_valid_inline_id ... ok
-test session::tests::freeze_setext_heading_inserts_before_underline ... ok
+test session::tests::freeze_non_text_conflict_trailer_reallocates_and_keeps_old_line ... ok
+test session::tests::freeze_non_text_block_uses_trailer_line ... ok
 test session::tests::link_queries_and_links_changed_on_save ... ok
+test session::tests::invalid_links_reports_escape_and_absolute_targets ... ok
 test session::tests::self_write_log_shared_semantics ... ok
 test vault::tests::attachments_do_not_enter_documents_or_blocks ... ok
 test vault::tests::detect_conflicts_nfc_and_case ... ok
@@ -406,50 +406,50 @@ test view_state::tests::symlinked_iris_dir_is_rejected ... ok
 test view_state::tests::ts_bindings_export ... ok
 test view_state::tests::update_merges_columns_and_sort_then_clear ... ok
 test session::tests::open_indexes_and_lists ... ok
-test session::tests::invalid_links_reports_escape_and_absolute_targets ... ok
-test session::tests::missing_assets_reports_absent_attachments_and_illegal_paths ... ok
+test session::tests::freeze_setext_heading_inserts_before_underline ... ok
 test session::tests::open_replaces_vault_and_reads ... ok
-test watcher::tests::batch_coalesces_links_changed_but_keeps_per_file_doc_changed ... ok
+test session::tests::missing_assets_reports_absent_attachments_and_illegal_paths ... ok
 test watcher::tests::dot_file_md_is_watched_like_scan ... ok
 test session::tests::save_30k_document_under_100ms ... ok
 test session::tests::save_indexes_immediately_and_filters_self_write ... ok
 test session::tests::outline_reads_index_and_strips_heading_markers ... ok
-test watcher::tests::external_change_within_window_not_silently_dropped ... ok
 test watcher::tests::continuous_external_writes_do_not_starve_index ... ok
-test watcher::tests::self_write_events_filtered ... ok
+test watcher::tests::batch_coalesces_links_changed_but_keeps_per_file_doc_changed ... ok
 test watcher::tests::external_target_change_updates_links_within_one_second ... ok
-test write::tests::case_insensitive_duplicate_rejected ... ok
+test watcher::tests::session_save_does_not_emit_doc_changed ... ok
+test watcher::tests::watcher_attachment_changes_emit_docs_changed_without_index ... ok
+test watcher::tests::external_change_within_window_not_silently_dropped ... ok
 test write::tests::check_expected_detects_change_after_first_check ... ok
 test write::tests::create_folder_case_and_nfc_duplicate_rejected ... ok
 test write::tests::create_folder_is_single_level_and_must_not_exist ... ok
 test write::tests::create_folder_rejects_invalid_and_missing_parent ... ok
 test write::tests::create_folder_trailing_slash_tolerated ... ok
 test write::tests::create_rejects_internal_symlink_dir ... ok
+test write::tests::case_insensitive_duplicate_rejected ... ok
 test write::tests::create_rejects_symlink_dir_escape ... ok
 test write::tests::create_semantics_none_and_exists ... ok
 test write::tests::create_then_conditional_overwrite ... ok
-test write::tests::line_endings_preserved ... ok
 test write::tests::name_validation_rules ... ok
-test write::tests::rename_failure_cleans_temp_keeps_original ... ok
+test write::tests::line_endings_preserved ... ok
 test write::tests::temp_cleanup_age_based ... ok
-test watcher::tests::watcher_attachment_changes_emit_docs_changed_without_index ... ok
-test watcher::tests::session_save_does_not_emit_doc_changed ... ok
-test write::tests::write_failure_cleans_temp_keeps_original ... ok
+test write::tests::rename_failure_cleans_temp_keeps_original ... ok
 test write::tests::write_advances_mtime_on_save ... ok
+test write::tests::write_failure_cleans_temp_keeps_original ... ok
 test write::tests::write_preserves_existing_mode ... ok
+test write::tests::write_preserves_macos_xattr ... ok
 test write::tests::write_rejects_non_markdown_and_iris_cache ... ok
 test write::tests::write_rejects_symlink_target ... ok
 test write::tests::write_rejects_symlinked_iris_dir ... ok
-test write::tests::write_preserves_macos_xattr ... ok
 test write::tests::write_then_read_hash_matches ... ok
+test watcher::tests::self_write_events_filtered ... ok
 test watcher::tests::watcher_create_reflects_within_one_second ... ok
-test watcher::tests::watcher_tracks_create_modify_delete_rename ... ok
 test watcher::tests::watcher_symlink_replacement_removes_ghost_index_row ... ok
-test watcher::tests::watcher_directory_rename_reconciles_set ... ok
 test watcher::tests::watcher_delete_removes_from_index ... ok
+test watcher::tests::watcher_directory_rename_reconciles_set ... ok
+test watcher::tests::watcher_tracks_create_modify_delete_rename ... ok
 test write::tests::write_1mb_x100_no_corruption ... ok
 
-test result: ok. 287 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 37.07s
+test result: ok. 287 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 38.01s
 
      Running tests/corpus.rs (target/debug/deps/corpus-f87e6d61330a95aa)
 
@@ -465,13 +465,13 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 7 tests
 test supported_dialect_constant_is_1 ... ok
 test malformed_registry_without_dialect_key_stays_writable ... ok
-test higher_dialect_opens_read_only_and_rejects_writes ... ok
 test no_dialect_key_is_fully_writable ... ok
-test malformed_registry_with_dialect_key_is_read_only ... ok
 test lower_dialect_warns_migration_but_stays_writable ... ok
+test higher_dialect_opens_read_only_and_rejects_writes ... ok
+test malformed_registry_with_dialect_key_is_read_only ... ok
 test unparsable_dialect_fails_closed_to_read_only ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.90s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.28s
 
      Running tests/dod_sample.rs (target/debug/deps/dod_sample-309b16628769d804)
 
@@ -490,12 +490,12 @@ test self_write_log_is_atomic_per_entry ... ok
 test matrix_non_utf8_doc_isolated ... ok
 test matrix_parse_failure_flagged_others_ok ... ok
 test matrix_20mb_doc_does_not_block_others ... ok
-test matrix_corrupt_index_rebuilds_without_touching_files ... ok
-test matrix_external_rename_invalidates_open_doc ... ok
 test matrix_posix_odd_name_does_not_break_open ... ok
 test matrix_readonly_vault_save_fails_clearly ... ok
+test matrix_external_rename_invalidates_open_doc ... ok
+test matrix_corrupt_index_rebuilds_without_touching_files ... ok
 
-test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 5.93s
+test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 6.00s
 
      Running tests/export_filter.rs (target/debug/deps/export_filter-340d60225f994db2)
 
@@ -503,18 +503,18 @@ running 17 tests
 test block_ids_strip_and_anchor ... ok
 test callout_known_to_div_unknown_stays_quote ... ok
 test embeds_expand_recursively_and_dangling_placeholder ... ok
-test embeds_respect_vault_boundary_and_block_fragment ... ok
-test mermaid_corpus_matches_shared_fixture ... ok
 test bookmarks_unique_for_duplicate_ids ... ok
-test cross_doc_links_degrade_to_annotation ... ok
 test html_table_bad_structure_fails_explicitly ... ok
+test embeds_respect_vault_boundary_and_block_fragment ... ok
 test footnote_repeats_share_number ... ok
-test html_table_merge_rowspan_quotes_entities_and_escaping ... ok
-test mermaid_sources_in_covers_embedded_docs ... ok
-test unnumbered_and_dangling_crossrefs_degrade ... ok
-test pdf_title_block_from_frontmatter ... ok
 test callout_with_inner_crossref_and_image_does_not_fail ... ok
+test cross_doc_links_degrade_to_annotation ... ok
+test html_table_merge_rowspan_quotes_entities_and_escaping ... ok
+test mermaid_corpus_matches_shared_fixture ... ok
+test mermaid_sources_in_covers_embedded_docs ... ok
 test mermaid_keys_are_content_hashes_with_bare_source ... ok
+test pdf_title_block_from_frontmatter ... ok
+test unnumbered_and_dangling_crossrefs_degrade ... ok
 test images_materialized_and_boundary_enforced ... ok
 test numbering_baked_and_crossrefs_target_specific ... ok
 
@@ -528,7 +528,7 @@ test docx_and_typst_pipeline_smoke ... ok
 test golden_fixture_three_outputs ... ok
 test failure_injection_explicit ... ok
 
-test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.64s
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.77s
 
      Running tests/index_integrity.rs (target/debug/deps/index_integrity-9a5a60be48ea7b85)
 
@@ -537,10 +537,10 @@ test fifo_write_target_is_rejected_without_blocking ... ok
 test view_state_column_widths_clamp_instead_of_rejecting ... ok
 test view_state_key_migrates_on_view_rename ... ok
 test stale_index_does_not_hide_incoming_link_on_rename ... ok
-test index_verify_repairs_divergence ... ok
 test reconcile_detects_same_size_same_mtime_rewrite ... ok
+test index_verify_repairs_divergence ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.76s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.46s
 
      Running tests/links.rs (target/debug/deps/links-f2514c8ddbf2d7ab)
 
@@ -559,14 +559,14 @@ test search_cases_execute_golden_vectors ... ok
 test rename_corpus_links_match_golden ... ok
 test rename_cases_execute_golden_vectors ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.74s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.86s
 
      Running tests/m1b_dod.rs (target/debug/deps/m1b_dod-1dc1dc52e99303ee)
 
 running 1 test
 test curated_100_docs_properties_search_and_rename ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.44s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.72s
 
      Running tests/m2_corpus.rs (target/debug/deps/m2_corpus-43d3d46291cbc0c5)
 
@@ -578,13 +578,13 @@ test query_golden_referential_integrity ... ok
 test view_fixtures_parse_and_registry_covers_fields ... ok
 test query_golden_self_consistency ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running tests/m3_corpus.rs (target/debug/deps/m3_corpus-ac6a38cd2c8f976e)
 
 running 6 tests
-test export_fixture_covers_dialect_features ... ok
 test export_fixture_links_are_self_contained ... ok
+test export_fixture_covers_dialect_features ... ok
 test m3_dialect_corpus_covers_checklist_with_all_forms ... ok
 test m3_dialect_sources_parse_without_panic ... ok
 test export_fixture_is_valid_report_frontmatter ... ok
@@ -595,27 +595,27 @@ test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running tests/note_ref_links.rs (target/debug/deps/note_ref_links-fab0cd71f845bd93)
 
 running 8 tests
+test note_ref_target_creation_emits_links_changed ... ok
+test links_for_source_lists_existing_note_ref_as_ok ... ok
 test backlinks_include_note_ref_sources ... ok
 test rename_rewrites_note_ref_and_list_items ... ok
-test links_for_source_lists_existing_note_ref_as_ok ... ok
-test backlinks_for_never_exposes_dangling_note_ref_from_source_side ... ok
-test note_ref_target_creation_emits_links_changed ... ok
 test move_keeps_note_ref_targets_but_content_links_rebase ... ok
 test links_for_source_marks_dangling_note_ref ... ok
 test note_refs_list_partial_hit_splits_ok_and_dangling ... ok
+test backlinks_for_never_exposes_dangling_note_ref_from_source_side ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.64s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.82s
 
      Running tests/paths.rs (target/debug/deps/paths-f2aa8a9fcdefed16)
 
 running 8 tests
 test item6_link_paths_normalize_nfc_both_ways ... ok
-test item3_reserved_names_rejected ... ok
 test item4_illegal_chars_rejected ... ok
+test item3_reserved_names_rejected ... ok
 test item7_non_utf8_filename_skipped_with_warning ... ok
-test item8_invalid_name_reported_and_create_rejected ... ok
-test item5_escape_and_symlink_refused ... ok
 test item1_nfc_nfd_conflict_warned_and_create_rejected ... ok
+test item5_escape_and_symlink_refused ... ok
+test item8_invalid_name_reported_and_create_rejected ... ok
 test item2_case_conflict_warned_and_create_rejected ... ok
 
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
@@ -624,8 +624,8 @@ test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 11 tests
 test properties_get_loudly_when_index_unavailable ... ok
-test schema_v4_property_rows_resolved_by_registry ... ok
 test bad_yaml_props_empty_and_parse_error_keeps_body ... ok
+test schema_v4_property_rows_resolved_by_registry ... ok
 test nfd_filename_properties_readable ... ok
 test incremental_index_matches_rebuild ... ok
 test rebuild_twice_identical_rows_and_vault_untouched ... ok
@@ -635,48 +635,48 @@ test registry_change_revalidates_on_read ... ok
 test perf_2k_single_doc_property_read ... ok
 test types_get_missing_and_malformed_registry ... ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.96s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.41s
 
      Running tests/property_set.rs (target/debug/deps/property_set-be77a0e416026388)
 
 running 11 tests
-test command_layer_property_set_contract ... ok
+test crlf_preserved_on_disk ... ok
 test eight_types_write_read_roundtrip ... ok
 test null_deletes_key_and_empty_values_keep ... ok
-test crlf_preserved_on_disk ... ok
+test command_layer_property_set_contract ... ok
 test comments_order_and_unknown_keys_preserved ... ok
 test mode_preserved_and_mtime_advances ... ok
-test readonly_dir_fails_and_keeps_original ... ok
 test dots_close_insert_and_create_block ... ok
+test readonly_dir_fails_and_keeps_original ... ok
 test write_conflict_on_external_change_and_stale_save ... ok
 test rejects_unsupported_bad_frontmatter_newline_and_types ... ok
 test golden_write_cases_from_corpus ... ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.20s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.09s
 
      Running tests/rename.rs (target/debug/deps/rename-83e1a31c1e9ecef7)
 
 running 8 tests
-test weird_names_roundtrip_with_percent_encoding ... ok
-test invalid_names_paths_and_missing_sources_are_rejected ... ok
-test rename_rewrites_incoming_links_and_preserves_link_semantics ... ok
-test twenty_consecutive_renames_keep_links_alive ... ok
 test move_rebases_outgoing_assets_and_rewrites_incoming_links ... ok
+test invalid_names_paths_and_missing_sources_are_rejected ... ok
+test twenty_consecutive_renames_keep_links_alive ... ok
+test rename_rewrites_incoming_links_and_preserves_link_semantics ... ok
+test weird_names_roundtrip_with_percent_encoding ... ok
+test links_rewrite_partial_returns_structured_error ... ok
 test partial_rewrite_reports_failed_docs_and_retry_converges ... ok
 test case_only_and_nfc_only_renames_are_allowed_without_duplicates ... ok
-test links_rewrite_partial_returns_structured_error ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.51s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.82s
 
      Running tests/search.rs (target/debug/deps/search-8e6a27f28adb2c41)
 
 running 9 tests
 test search_2k_p95_budget ... ignored, 2k 搜索预算；发布门/夜间显式运行
-test search_limit_is_clamped_and_dedupes_blocks ... ok
 test search_short_query_falls_back_and_marks_flag ... ok
+test search_limit_is_clamped_and_dedupes_blocks ... ok
 test search_title_hit_has_null_address_and_wins_order ... ok
-test search_fts_body_returns_block_address_snippet_and_ranges ... ok
 test search_special_chars_are_literal_and_empty_is_empty ... ok
+test search_fts_body_returns_block_address_snippet_and_ranges ... ok
 test search_clears_rows_when_doc_becomes_unreadable ... ok
 test search_multi_segment_query_uses_fts_and_requires_exact_substring ... ok
 test search_rebuild_and_incremental_are_consistent ... ok
@@ -710,24 +710,24 @@ test result: ok. 0 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; fini
      Running tests/view_query.rs (target/debug/deps/view_query-02617983a8e1df94)
 
 running 16 tests
-test board_group_field_is_projected ... ok
 test m2_error_matrix_failure_injection ... ok
-test incremental_index_updates_view_rows ... ok
-test add_row_derives_row_type_and_stays_editable ... ok
+test board_group_field_is_projected ... ok
 test bad_syntax_views_report_errors_not_rows ... ok
-test add_row_rejects_unresolvable_or_unregistered_row_type ... ok
 test duplicate_columns_are_deduped ... ok
-test rebuild_twice_identical_and_vault_untouched ... ok
+test add_row_derives_row_type_and_stays_editable ... ok
+test incremental_index_updates_view_rows ... ok
+test add_row_rejects_unresolvable_or_unregistered_row_type ... ok
 test view_query_reports_multiple_iris_blocks_as_error ... ok
+test rebuild_twice_identical_and_vault_untouched ... ok
 test suspected_view_with_broken_frontmatter_returns_errors ... ok
-test view_query_returns_folder_and_row_type ... ok
 test view_query_or_not_parens_end_to_end ... ok
 test view_query_rejects_non_view_and_missing_paths ... ok
-test view_query_unknown_layout_warns_but_keeps_rows ... ok
 test views_list_and_virtual_fields ... ok
+test view_query_unknown_layout_warns_but_keeps_rows ... ok
+test view_query_returns_folder_and_row_type ... ok
 test query_golden_executes ... ok
 
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.43s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.72s
 
    Doc-tests iris_core
 warning: failed to parse serde attribute
@@ -758,9 +758,9 @@ $ git -C /Users/skahanium/Iris diff --exit-code -- src/ipc/bindings
 
 === pnpm install ===
 $ pnpm install --frozen-lockfile
-✓ Lockfile passes supply-chain policies (verified 3h ago)
+✓ Lockfile passes supply-chain policies (verified 8h ago)
 Lockfile is up to date, resolution step is skipped
-Done in 52ms using pnpm v12.4.1
+Done in 53ms using pnpm v12.4.1
 --- pnpm install: PASS
 
 === check-version ===
@@ -778,44 +778,54 @@ $ pnpm lint
 $ eslint .
 
 /Users/skahanium/Iris/src/App.tsx
-   469:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-   493:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-   792:6  warning  React Hook useEffect has missing dependencies: 'docSession' and 'scheduleRefresh'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
-   803:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-   847:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-   896:5  warning  React Hook useCallback has missing dependencies: 'docSession' and 'setNav'. Either include them or remove the dependency array         react-hooks/exhaustive-deps
-   970:5  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                        react-hooks/exhaustive-deps
-  1020:5  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1178:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1218:5  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1362:5  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1376:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1426:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setNav'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
-  1470:5  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1520:5  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1551:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1603:5  warning  React Hook useCallback has a missing dependency: 'panel'. Either include it or remove the dependency array                             react-hooks/exhaustive-deps
-  1620:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1825:6  warning  React Hook useEffect has a missing dependency: 'updateAppearance'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1858:6  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                        react-hooks/exhaustive-deps
-  1900:5  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  1971:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setNav'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
-  2030:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setNav'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
-  2058:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  2098:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  2112:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  2118:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  2125:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  2165:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  2186:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                    react-hooks/exhaustive-deps
-  2313:6  warning  React Hook useEffect has missing dependencies: 'docSession.ref' and 'runCommand'. Either include them or remove the dependency array   react-hooks/exhaustive-deps
-  2334:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                      react-hooks/exhaustive-deps
-  2371:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                      react-hooks/exhaustive-deps
+   495:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+   519:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+   818:6  warning  React Hook useEffect has missing dependencies: 'docSession', 'scheduleRefresh', and 'setToast'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+   829:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+   873:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+   922:5  warning  React Hook useCallback has missing dependencies: 'docSession', 'setNav', and 'setToast'. Either include them or remove the dependency array         react-hooks/exhaustive-deps
+   937:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+   996:5  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
+  1046:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1098:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1129:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1140:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1204:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1244:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1271:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+  1319:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+  1388:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1402:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1459:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  1503:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1553:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1584:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1617:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1636:5  warning  React Hook useCallback has a missing dependency: 'panel'. Either include it or remove the dependency array                                          react-hooks/exhaustive-deps
+  1653:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  1858:6  warning  React Hook useEffect has a missing dependency: 'updateAppearance'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  1891:6  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
+  1933:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2004:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2063:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2091:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2131:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2145:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2151:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2158:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2169:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  2198:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2219:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2237:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  2346:6  warning  React Hook useEffect has missing dependencies: 'docSession.ref' and 'runCommand'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2367:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
+  2404:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
+  2423:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
 
 /Users/skahanium/Iris/src/editor/DocEditor.tsx
-  418:6  warning  React Hook useEffect has missing dependencies: 'danglingLinks', 'docPath', 'invalidLinks', 'linkViews', 'missingAssets', 'preserveRaw', 'readOnly', 'sourceMode', and 'text'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+  527:6  warning  React Hook useEffect has missing dependencies: 'danglingLinks', 'docPath', 'invalidLinks', 'linkViews', 'missingAssets', 'preserveRaw', 'readOnly', 'sourceMode', and 'text'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
 
-✖ 34 problems (0 errors, 34 warnings)
+✖ 44 problems (0 errors, 44 warnings)
 
 --- pnpm lint: PASS
 
@@ -825,70 +835,69 @@ $ vitest run
 
 [1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90m/Users/skahanium/Iris[39m
 
- [32m✓[39m src/shell/__tests__/FileTree.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 318[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/renderMermaid.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 419[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/FileTree.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[32m 283[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/renderMermaid.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 402[2mms[22m[39m
    [32m✓[39m mermaid 渲染封装（M3 S3） [2m(7)[22m
-     [33m[2m✓[22m[39m 真实渲染：flowchart → SVG[33m 376[2mms[22m[39m
- [32m✓[39m src/__tests__/AppViewCommit.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 256[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/ViewPane.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 691[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/SettingsPanel.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[32m 135[2mms[22m[39m
+     [33m[2m✓[22m[39m 真实渲染：flowchart → SVG[33m 364[2mms[22m[39m
+ [32m✓[39m src/__tests__/AppViewCommit.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 244[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/ViewPane.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 596[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longformViews.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 151[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/DocEditor.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[32m 122[2mms[22m[39m
 [90mstdout[2m | src/shell/__tests__/fuzzy.test.ts[2m > [22m[2mfuzzyFilter[2m > [22m[2m2k 路径全量评分 < 50ms（取 5 次最小值，压掉测试机噪声）
-[22m[39m2k 路径 ⌘P 全量评分 5 次最小耗时：18.26ms
+[22m[39m2k 路径 ⌘P 全量评分 5 次最小耗时：16.99ms
 
- [32m✓[39m src/shell/__tests__/SearchPanel.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 1035[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/fuzzy.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 162[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/SearchPanel.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 1013[2mms[22m[39m
    [32m✓[39m SearchPanel [2m(5)[22m
-     [33m[2m✓[22m[39m 查询变化后清除上一轮结果，防抖期间 Enter 不打开旧命中[33m 317[2mms[22m[39m
-     [33m[2m✓[22m[39m 空结果与错误状态[33m 319[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/fuzzy.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 168[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/DocEditor.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[32m 209[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/linkCompletion.test.ts [2m([22m[2m15 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 1066[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longformDecor.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 171[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/CommandPalette.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[32m 80[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/blockIds.test.ts [2m([22m[2m24 tests[22m[2m)[22m[32m 151[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/QuickOpen.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[32m 63[2mms[22m[39m
+     [33m[2m✓[22m[39m 查询变化后保留上一轮结果但标记过期，防抖期间 Enter 不打开旧命中[33m 319[2mms[22m[39m
+     [33m[2m✓[22m[39m 空结果与错误状态[33m 317[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/linkCompletion.test.ts [2m([22m[2m15 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 1042[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/SettingsPanel.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[32m 151[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/ime.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 125[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/PathDialog.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 68[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/Modal.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[32m 90[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/linkDisplay.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 69[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/PropertiesPanel.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[32m 180[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/StatusBar.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 101[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/AppErrorBoundary.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 77[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/BacklinksPanel.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 127[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/TopBar.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 134[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/ConflictDialog.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 64[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/Resizer.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 67[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longformDecorPerf.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 74[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/panelQueries.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 58[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/appearance.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 21[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/tree.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 16[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/autosave.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 14[2mms[22m[39m
- [32m✓[39m src/ipc/__tests__/commands.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 11[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/dialect.test.ts [2m([22m[2m95 tests[22m[2m)[22m[32m 25[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/keymap.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 16[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/linkHover.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longform.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 9[2mms[22m[39m
- [32m✓[39m src/ipc/__tests__/exportAssets.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/renderMermaidCache.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/outline.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/BacklinksPanel.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 89[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longformDecor.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 135[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/blockIds.test.ts [2m([22m[2m24 tests[22m[2m)[22m[32m 125[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/PropertiesPanel.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[32m 99[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/CommandPalette.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[32m 107[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/Modal.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[32m 77[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/QuickOpen.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[32m 93[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/PathDialog.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 82[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/TopBar.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 86[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/Resizer.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 51[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/StatusBar.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 87[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/linkDisplay.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 50[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/ConflictDialog.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 45[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/panelQueries.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 38[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longformDecorPerf.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 58[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/AppErrorBoundary.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 43[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/renderMermaidCache.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/tree.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/autosave.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/dialect.test.ts [2m([22m[2m95 tests[22m[2m)[22m[32m 41[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longform.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/linkHover.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/appearance.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+ [32m✓[39m src/__tests__/App.test.tsx [2m([22m[2m55 tests[22m[2m)[22m[33m 3793[2mms[22m[39m
+ [32m✓[39m src/ipc/__tests__/commands.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/properties.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/keymap.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/backlinks.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/tabs.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/ipc/__tests__/exportAssets.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 7[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/viewNote.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 7[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/commandContext.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/navigation.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 9[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/properties.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/backlinks.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/prefs.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/tabs.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/navigation.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/commandContext.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/outline.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/readonly.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/prefs.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/copy.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 2[2mms[22m[39m
- [32m✓[39m src/__tests__/App.test.tsx [2m([22m[2m55 tests[22m[2m)[22m[33m 5462[2mms[22m[39m
-   [32m✓[39m 搜索面板（M1b S4 集成） [2m(1)[22m
-     [33m[2m✓[22m[39m ⌘⇧F 搜索、Enter 打开结果并定位块[33m 311[2mms[22m[39m
 
-[2m Test Files [22m [1m[32m47 passed[39m[22m[90m (47)[39m
-[2m      Tests [22m [1m[32m468 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (469)[39m
-[2m   Start at [22m 11:50:51
-[2m   Duration [22m 6.38s[2m (environment 53%, tests 37%, import 8%, transform 1%, setup 1%, worker 1%)[22m
+[2m Test Files [22m [1m[32m48 passed[39m[22m[90m (48)[39m
+[2m      Tests [22m [1m[32m485 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (486)[39m
+[2m   Start at [22m 16:46:50
+[2m   Duration [22m 5.39s[2m (environment 55%, tests 34%, import 9%, transform 1%, setup 1%, worker 1%)[22m
 
-[2mEnvironment [22m [33mjsdom was created 47 times[39m[2m · 16.79s total, 53% of tracked time[22m
+[2mEnvironment [22m [33mjsdom was created 48 times[39m[2m · 15.58s total, 55% of tracked time[22m
 [2m            [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it across files)[22m
 [2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
 
@@ -899,7 +908,7 @@ $ pnpm build
 $ tsc --noEmit && vite build
 vite v8.3.8 building client environment for production...
 transforming...
-✓ 1953 modules transformed.
+✓ 1960 modules transformed.
 rendering chunks...
 computing gzip size...
 dist/index.html                                         0.41 kB │ gzip:   0.27 kB
@@ -923,81 +932,81 @@ dist/assets/KaTeX_Main-Bold-Cx986IdX.woff2             25.32 kB
 dist/assets/KaTeX_Main-Regular-B22Nviop.woff2          26.27 kB
 dist/assets/KaTeX_AMS-Regular-BQhdFMY1.woff2           28.07 kB
 dist/assets/katex-B1SBT6DP.css                         25.85 kB │ gzip:   7.43 kB
-dist/assets/index-D55DMo8T.css                         49.06 kB │ gzip:   8.68 kB
-dist/assets/clone-Ba5MfTkg.js                           0.09 kB │ gzip:   0.10 kB
-dist/assets/pie-7BOR55EZ-CXjCfRkP.js                    0.10 kB │ gzip:   0.12 kB
-dist/assets/info-NVLQJR56-CTqGMNIp.js                   0.10 kB │ gzip:   0.12 kB
-dist/assets/radar-NHE76QYJ-BnTxXoWQ.js                  0.10 kB │ gzip:   0.12 kB
-dist/assets/packet-BFZMPI3H-C17ZGLAD.js                 0.11 kB │ gzip:   0.12 kB
-dist/assets/treemap-KMMF4GRG-BYAg1_PI.js                0.11 kB │ gzip:   0.12 kB
-dist/assets/gitGraph-F6HP7TQM-BrCA73zL.js               0.11 kB │ gzip:   0.12 kB
-dist/assets/channel-9zdiGnoK.js                         0.11 kB │ gzip:   0.12 kB
-dist/assets/architecture-U656AL7Q-BONW22jM.js           0.11 kB │ gzip:   0.12 kB
-dist/assets/chunk-QZHKN3VN-CBlKWZTo.js                  0.18 kB │ gzip:   0.15 kB
-dist/assets/chunk-4BX2VUAB-CZD7LSo-.js                  0.22 kB │ gzip:   0.16 kB
-dist/assets/chunk-55IACEB6-DiNVhYLc.js                  0.22 kB │ gzip:   0.19 kB
-dist/assets/chunk-CVBHYZKI-CgpZMQxo.js                  0.27 kB │ gzip:   0.18 kB
-dist/assets/chunk-FMBD7UC4-6qT06oZM.js                  0.36 kB │ gzip:   0.26 kB
-dist/assets/chunk-QN33PNHL-CzZdng9g.js                  0.54 kB │ gzip:   0.38 kB
-dist/assets/flatten-e83M4zji.js                         0.57 kB │ gzip:   0.35 kB
-dist/assets/infoDiagram-F6ZHWCRC-CIbnYNk9.js            0.62 kB │ gzip:   0.40 kB
-dist/assets/stateDiagram-v2-4FDKWEC3-DDQOahCj.js        0.68 kB │ gzip:   0.41 kB
-dist/assets/classDiagram-2ON5EDUG-qF0lFRap.js           0.72 kB │ gzip:   0.42 kB
-dist/assets/classDiagram-v2-WZHVMYZB-qF0lFRap.js        0.72 kB │ gzip:   0.42 kB
-dist/assets/chunk-TZMSLE5B-AWBkQbpu.js                  1.49 kB │ gzip:   0.68 kB
-dist/assets/chunk-ATLVNIR6-adX4QuAb.js                  1.84 kB │ gzip:   0.90 kB
-dist/assets/dist-BL_ryTbK.js                            1.86 kB │ gzip:   0.81 kB
-dist/assets/chunk-HN2XXSSU-YxTdnBVd.js                  1.89 kB │ gzip:   0.72 kB
-dist/assets/pieDiagram-ADFJNKIX-BUnI3GPw.js             3.89 kB │ gzip:   1.73 kB
-dist/assets/diagram-S2PKOQOG-D7ufyI-C.js                4.24 kB │ gzip:   1.83 kB
-dist/assets/diagram-QEK2KX5R-BghgGOqA.js                5.78 kB │ gzip:   2.38 kB
-dist/assets/mermaid-parser.core-85LK-cr0.js             7.51 kB │ gzip:   2.33 kB
+dist/assets/index-C-rIBYdE.css                         61.20 kB │ gzip:  10.34 kB
+dist/assets/clone-D7kEYFb_.js                           0.09 kB │ gzip:   0.10 kB
+dist/assets/pie-7BOR55EZ-ySiWd7s6.js                    0.10 kB │ gzip:   0.12 kB
+dist/assets/info-NVLQJR56-BQFvBzhn.js                   0.10 kB │ gzip:   0.12 kB
+dist/assets/radar-NHE76QYJ-CdB8rLit.js                  0.10 kB │ gzip:   0.12 kB
+dist/assets/packet-BFZMPI3H-m13v8SKf.js                 0.11 kB │ gzip:   0.12 kB
+dist/assets/treemap-KMMF4GRG-DLMLMNkt.js                0.11 kB │ gzip:   0.12 kB
+dist/assets/gitGraph-F6HP7TQM-BcInAGUb.js               0.11 kB │ gzip:   0.12 kB
+dist/assets/channel-H-ESq8lc.js                         0.11 kB │ gzip:   0.12 kB
+dist/assets/architecture-U656AL7Q-yuTywGu1.js           0.11 kB │ gzip:   0.12 kB
+dist/assets/chunk-QZHKN3VN-C08y9Y2l.js                  0.18 kB │ gzip:   0.15 kB
+dist/assets/chunk-4BX2VUAB-YRKDYStY.js                  0.22 kB │ gzip:   0.16 kB
+dist/assets/chunk-55IACEB6-C1JEW8Q1.js                  0.22 kB │ gzip:   0.20 kB
+dist/assets/chunk-CVBHYZKI-BcVnhLmf.js                  0.27 kB │ gzip:   0.18 kB
+dist/assets/chunk-FMBD7UC4-Cs3O6pFp.js                  0.36 kB │ gzip:   0.26 kB
+dist/assets/chunk-QN33PNHL-chOOjzmt.js                  0.54 kB │ gzip:   0.38 kB
+dist/assets/flatten-B1UPxOOc.js                         0.57 kB │ gzip:   0.35 kB
+dist/assets/infoDiagram-F6ZHWCRC-B_GOfBej.js            0.62 kB │ gzip:   0.40 kB
+dist/assets/stateDiagram-v2-4FDKWEC3-63h8g4Mn.js        0.68 kB │ gzip:   0.41 kB
+dist/assets/classDiagram-2ON5EDUG-DcDXb4E-.js           0.72 kB │ gzip:   0.42 kB
+dist/assets/classDiagram-v2-WZHVMYZB-DcDXb4E-.js        0.72 kB │ gzip:   0.42 kB
+dist/assets/chunk-TZMSLE5B-DvKBx1PO.js                  1.49 kB │ gzip:   0.68 kB
+dist/assets/chunk-ATLVNIR6-DxiC3dHS.js                  1.84 kB │ gzip:   0.90 kB
+dist/assets/dist-CGdOKyCx.js                            1.86 kB │ gzip:   0.81 kB
+dist/assets/chunk-HN2XXSSU-DAGfHLo3.js                  1.89 kB │ gzip:   0.72 kB
+dist/assets/pieDiagram-ADFJNKIX-N5FXyl4y.js             3.89 kB │ gzip:   1.73 kB
+dist/assets/diagram-S2PKOQOG-C9MDYnYT.js                4.24 kB │ gzip:   1.83 kB
+dist/assets/diagram-QEK2KX5R-CasZ50-a.js                5.78 kB │ gzip:   2.38 kB
+dist/assets/mermaid-parser.core-BeIKEOTv.js             7.51 kB │ gzip:   2.32 kB
 dist/assets/_baseFor-D6HAxaEF.js                        7.52 kB │ gzip:   2.83 kB
-dist/assets/reduce-DQznIEHY.js                          8.59 kB │ gzip:   3.57 kB
-dist/assets/graphlib-CofGpRiW.js                        9.36 kB │ gzip:   3.17 kB
-dist/assets/stateDiagram-FKZM4ZOC-DVQQnbZr.js          10.50 kB │ gzip:   3.66 kB
-dist/assets/dagre-6UL2VRFP-TU_GOs3Y.js                 11.10 kB │ gzip:   4.11 kB
-dist/assets/chunk-S3R3BYOJ-ByOTUvRq.js                 13.11 kB │ gzip:   5.79 kB
-dist/assets/diagram-PSM6KHXK-AkPVMoaY.js               15.88 kB │ gzip:   5.52 kB
-dist/assets/kanban-definition-3W4ZIXB7-C-lFfMGy.js     20.05 kB │ gzip:   7.07 kB
-dist/assets/d3-selection-BdtMstP1.js                   21.03 kB │ gzip:   7.41 kB
-dist/assets/mindmap-definition-VGOIOE7T-T6aTcDB7.js    21.09 kB │ gzip:   7.39 kB
-dist/assets/chunk-QXUST7PY-BQ05UgCd.js                 21.48 kB │ gzip:   5.92 kB
-dist/assets/journeyDiagram-XKPGCS4Q-BputgfE7.js        23.10 kB │ gzip:   8.13 kB
-dist/assets/timeline-definition-IT6M3QCI-BTD2Nj60.js   23.16 kB │ gzip:   7.99 kB
-dist/assets/gitGraphDiagram-NY62KEGX-BByFuEoU.js       23.65 kB │ gzip:   7.18 kB
+dist/assets/reduce-M9WxMVXV.js                          8.59 kB │ gzip:   3.56 kB
+dist/assets/graphlib-KeXWncWS.js                        9.36 kB │ gzip:   3.17 kB
+dist/assets/stateDiagram-FKZM4ZOC-DXGRZ6US.js          10.50 kB │ gzip:   3.66 kB
+dist/assets/dagre-6UL2VRFP-AnEIFviC.js                 11.10 kB │ gzip:   4.11 kB
+dist/assets/chunk-S3R3BYOJ-DQgt0F2w.js                 13.11 kB │ gzip:   5.78 kB
+dist/assets/diagram-PSM6KHXK-BvU9F36A.js               15.88 kB │ gzip:   5.52 kB
+dist/assets/kanban-definition-3W4ZIXB7-Cb-NV3fZ.js     20.05 kB │ gzip:   7.07 kB
+dist/assets/d3-selection-BrWyOpDT.js                   21.03 kB │ gzip:   7.41 kB
+dist/assets/mindmap-definition-VGOIOE7T-COLCyvxx.js    21.09 kB │ gzip:   7.39 kB
+dist/assets/chunk-QXUST7PY-Ba6RxFJ9.js                 21.48 kB │ gzip:   5.92 kB
+dist/assets/journeyDiagram-XKPGCS4Q-VWQJS6yf.js        23.10 kB │ gzip:   8.12 kB
+dist/assets/timeline-definition-IT6M3QCI-CjQgsRYa.js   23.16 kB │ gzip:   8.00 kB
+dist/assets/gitGraphDiagram-NY62KEGX-Cr-8DDCZ.js       23.65 kB │ gzip:   7.18 kB
 dist/assets/d3-shape-Cjytl68A.js                       23.75 kB │ gzip:   5.66 kB
-dist/assets/erDiagram-Q2GNP2WA-Ck2q90Kd.js             25.21 kB │ gzip:   8.84 kB
-dist/assets/requirementDiagram-UZGBJVZJ-BASJswRT.js    30.03 kB │ gzip:   9.44 kB
-dist/assets/dagre-CrqcuSFP.js                          30.24 kB │ gzip:  10.94 kB
-dist/assets/quadrantDiagram-AYHSOK5B-_qTMtZjq.js       33.31 kB │ gzip:   9.70 kB
-dist/assets/chunk-DI55MBZ5-D0uRtbBP.js                 35.89 kB │ gzip:  11.59 kB
-dist/assets/sankeyDiagram-TZEHDZUN-BHLMCebX.js         37.69 kB │ gzip:  14.19 kB
-dist/assets/xychartDiagram-PRI3JC2R-DKuONvCq.js        38.51 kB │ gzip:  10.64 kB
+dist/assets/erDiagram-Q2GNP2WA-CUPh_cT9.js             25.21 kB │ gzip:   8.84 kB
+dist/assets/requirementDiagram-UZGBJVZJ-CMWj6P1i.js    30.03 kB │ gzip:   9.44 kB
+dist/assets/dagre-Dqms-yAO.js                          30.24 kB │ gzip:  10.95 kB
+dist/assets/quadrantDiagram-AYHSOK5B-DY6A8Wa0.js       33.31 kB │ gzip:   9.70 kB
+dist/assets/chunk-DI55MBZ5-C2ZjWOv_.js                 35.89 kB │ gzip:  11.59 kB
+dist/assets/sankeyDiagram-TZEHDZUN-NtqTe5SL.js         37.69 kB │ gzip:  14.19 kB
+dist/assets/xychartDiagram-PRI3JC2R-D67H-mkt.js        38.51 kB │ gzip:  10.65 kB
 dist/assets/d3-scale-CElPUUud.js                       40.67 kB │ gzip:  14.78 kB
-dist/assets/chunk-B4BG7PRW-CNjggmir.js                 44.91 kB │ gzip:  14.72 kB
-dist/assets/ganttDiagram-LVOFAZNH-hLW0joZS.js          45.35 kB │ gzip:  15.20 kB
-dist/assets/chunk-JA3XYJ7Z-D4gM311w.js                 51.15 kB │ gzip:  16.87 kB
-dist/assets/flowDiagram-NV44I4VS-BmIe8MyJ.js           60.09 kB │ gzip:  19.55 kB
-dist/assets/c4Diagram-YG6GDRKO-DcG-LO4c.js             69.32 kB │ gzip:  19.43 kB
-dist/assets/blockDiagram-VD42YOAC-CNeLTS_P.js          70.73 kB │ gzip:  19.81 kB
-dist/assets/mermaid.core-D5m9C-3d.js                   77.64 kB │ gzip:  27.47 kB
-dist/assets/cose-bilkent-S5V4N54A-BnpZkMPk.js          81.18 kB │ gzip:  21.49 kB
-dist/assets/sequenceDiagram-WL72ISMW-D5laxY-s.js       96.62 kB │ gzip:  26.52 kB
-dist/assets/chunk-JZLCHNYA-FwSpszIM.js                120.22 kB │ gzip:  30.41 kB
-dist/assets/chunk-ABZYJK2D-JIYrBS2X.js                133.70 kB │ gzip:  31.18 kB
-dist/assets/architectureDiagram-VXUJARFQ-DfrNEBkC.js  145.63 kB │ gzip:  40.05 kB
-dist/assets/katex-ClCK1VAX.js                         263.72 kB │ gzip:  77.60 kB
-dist/assets/chunk-FPAJGGOC-qwElC2Av.js                341.36 kB │ gzip:  83.92 kB
+dist/assets/chunk-B4BG7PRW-BR2HQS4F.js                 44.91 kB │ gzip:  14.72 kB
+dist/assets/ganttDiagram-LVOFAZNH-H-1HHK-T.js          45.35 kB │ gzip:  15.20 kB
+dist/assets/chunk-JA3XYJ7Z-CWZ-X0a7.js                 51.15 kB │ gzip:  16.87 kB
+dist/assets/flowDiagram-NV44I4VS-YE3kYqce.js           60.09 kB │ gzip:  19.55 kB
+dist/assets/c4Diagram-YG6GDRKO-E6DvrHtk.js             69.32 kB │ gzip:  19.43 kB
+dist/assets/blockDiagram-VD42YOAC-Cc-fT4PM.js          70.73 kB │ gzip:  19.81 kB
+dist/assets/mermaid.core-BKOKBkcM.js                   77.64 kB │ gzip:  27.48 kB
+dist/assets/cose-bilkent-S5V4N54A-CXmJeNIX.js          81.18 kB │ gzip:  21.49 kB
+dist/assets/sequenceDiagram-WL72ISMW-BASGSX5e.js       96.62 kB │ gzip:  26.52 kB
+dist/assets/chunk-JZLCHNYA-DhdtGJ_f.js                120.22 kB │ gzip:  30.41 kB
+dist/assets/chunk-ABZYJK2D-B_eZ62Sk.js                133.70 kB │ gzip:  31.18 kB
+dist/assets/architectureDiagram-VXUJARFQ-xoMLe9_c.js  145.63 kB │ gzip:  40.05 kB
+dist/assets/katex-dJRkdrtA.js                         263.72 kB │ gzip:  77.59 kB
+dist/assets/chunk-FPAJGGOC-DV2rHbl3.js                341.36 kB │ gzip:  83.92 kB
 dist/assets/cytoscape.esm-nTrd5EVq.js                 441.71 kB │ gzip: 139.68 kB
-dist/assets/index-CfwCbfPl.js                         966.81 kB │ gzip: 318.76 kB
+dist/assets/index-0ouYbm6-.js                         998.96 kB │ gzip: 328.67 kB
 
+✓ built in 401ms
 [plugin builtin:vite-reporter] 
 (!) Some chunks are larger than 500 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 399ms
 --- pnpm build: PASS
 
 === Tauri 构建（debug --no-bundle） ===
@@ -1011,7 +1020,7 @@ pandoc 3.14 已就位（完整性标记 + exe SHA + 首行版本校验通过）
 $ tsc --noEmit && vite build
 vite v8.3.8 building client environment for production...
 transforming...
-✓ 1953 modules transformed.
+✓ 1960 modules transformed.
 rendering chunks...
 computing gzip size...
 dist/index.html                                         0.41 kB │ gzip:   0.27 kB
@@ -1035,81 +1044,81 @@ dist/assets/KaTeX_Main-Bold-Cx986IdX.woff2             25.32 kB
 dist/assets/KaTeX_Main-Regular-B22Nviop.woff2          26.27 kB
 dist/assets/KaTeX_AMS-Regular-BQhdFMY1.woff2           28.07 kB
 dist/assets/katex-B1SBT6DP.css                         25.85 kB │ gzip:   7.43 kB
-dist/assets/index-D55DMo8T.css                         49.06 kB │ gzip:   8.68 kB
-dist/assets/clone-Ba5MfTkg.js                           0.09 kB │ gzip:   0.10 kB
-dist/assets/pie-7BOR55EZ-CXjCfRkP.js                    0.10 kB │ gzip:   0.12 kB
-dist/assets/info-NVLQJR56-CTqGMNIp.js                   0.10 kB │ gzip:   0.12 kB
-dist/assets/radar-NHE76QYJ-BnTxXoWQ.js                  0.10 kB │ gzip:   0.12 kB
-dist/assets/packet-BFZMPI3H-C17ZGLAD.js                 0.11 kB │ gzip:   0.12 kB
-dist/assets/treemap-KMMF4GRG-BYAg1_PI.js                0.11 kB │ gzip:   0.12 kB
-dist/assets/gitGraph-F6HP7TQM-BrCA73zL.js               0.11 kB │ gzip:   0.12 kB
-dist/assets/channel-9zdiGnoK.js                         0.11 kB │ gzip:   0.12 kB
-dist/assets/architecture-U656AL7Q-BONW22jM.js           0.11 kB │ gzip:   0.12 kB
-dist/assets/chunk-QZHKN3VN-CBlKWZTo.js                  0.18 kB │ gzip:   0.15 kB
-dist/assets/chunk-4BX2VUAB-CZD7LSo-.js                  0.22 kB │ gzip:   0.16 kB
-dist/assets/chunk-55IACEB6-DiNVhYLc.js                  0.22 kB │ gzip:   0.19 kB
-dist/assets/chunk-CVBHYZKI-CgpZMQxo.js                  0.27 kB │ gzip:   0.18 kB
-dist/assets/chunk-FMBD7UC4-6qT06oZM.js                  0.36 kB │ gzip:   0.26 kB
-dist/assets/chunk-QN33PNHL-CzZdng9g.js                  0.54 kB │ gzip:   0.38 kB
-dist/assets/flatten-e83M4zji.js                         0.57 kB │ gzip:   0.35 kB
-dist/assets/infoDiagram-F6ZHWCRC-CIbnYNk9.js            0.62 kB │ gzip:   0.40 kB
-dist/assets/stateDiagram-v2-4FDKWEC3-DDQOahCj.js        0.68 kB │ gzip:   0.41 kB
-dist/assets/classDiagram-2ON5EDUG-qF0lFRap.js           0.72 kB │ gzip:   0.42 kB
-dist/assets/classDiagram-v2-WZHVMYZB-qF0lFRap.js        0.72 kB │ gzip:   0.42 kB
-dist/assets/chunk-TZMSLE5B-AWBkQbpu.js                  1.49 kB │ gzip:   0.68 kB
-dist/assets/chunk-ATLVNIR6-adX4QuAb.js                  1.84 kB │ gzip:   0.90 kB
-dist/assets/dist-BL_ryTbK.js                            1.86 kB │ gzip:   0.81 kB
-dist/assets/chunk-HN2XXSSU-YxTdnBVd.js                  1.89 kB │ gzip:   0.72 kB
-dist/assets/pieDiagram-ADFJNKIX-BUnI3GPw.js             3.89 kB │ gzip:   1.73 kB
-dist/assets/diagram-S2PKOQOG-D7ufyI-C.js                4.24 kB │ gzip:   1.83 kB
-dist/assets/diagram-QEK2KX5R-BghgGOqA.js                5.78 kB │ gzip:   2.38 kB
-dist/assets/mermaid-parser.core-85LK-cr0.js             7.51 kB │ gzip:   2.33 kB
+dist/assets/index-C-rIBYdE.css                         61.20 kB │ gzip:  10.34 kB
+dist/assets/clone-D7kEYFb_.js                           0.09 kB │ gzip:   0.10 kB
+dist/assets/pie-7BOR55EZ-ySiWd7s6.js                    0.10 kB │ gzip:   0.12 kB
+dist/assets/info-NVLQJR56-BQFvBzhn.js                   0.10 kB │ gzip:   0.12 kB
+dist/assets/radar-NHE76QYJ-CdB8rLit.js                  0.10 kB │ gzip:   0.12 kB
+dist/assets/packet-BFZMPI3H-m13v8SKf.js                 0.11 kB │ gzip:   0.12 kB
+dist/assets/treemap-KMMF4GRG-DLMLMNkt.js                0.11 kB │ gzip:   0.12 kB
+dist/assets/gitGraph-F6HP7TQM-BcInAGUb.js               0.11 kB │ gzip:   0.12 kB
+dist/assets/channel-H-ESq8lc.js                         0.11 kB │ gzip:   0.12 kB
+dist/assets/architecture-U656AL7Q-yuTywGu1.js           0.11 kB │ gzip:   0.12 kB
+dist/assets/chunk-QZHKN3VN-C08y9Y2l.js                  0.18 kB │ gzip:   0.15 kB
+dist/assets/chunk-4BX2VUAB-YRKDYStY.js                  0.22 kB │ gzip:   0.16 kB
+dist/assets/chunk-55IACEB6-C1JEW8Q1.js                  0.22 kB │ gzip:   0.20 kB
+dist/assets/chunk-CVBHYZKI-BcVnhLmf.js                  0.27 kB │ gzip:   0.18 kB
+dist/assets/chunk-FMBD7UC4-Cs3O6pFp.js                  0.36 kB │ gzip:   0.26 kB
+dist/assets/chunk-QN33PNHL-chOOjzmt.js                  0.54 kB │ gzip:   0.38 kB
+dist/assets/flatten-B1UPxOOc.js                         0.57 kB │ gzip:   0.35 kB
+dist/assets/infoDiagram-F6ZHWCRC-B_GOfBej.js            0.62 kB │ gzip:   0.40 kB
+dist/assets/stateDiagram-v2-4FDKWEC3-63h8g4Mn.js        0.68 kB │ gzip:   0.41 kB
+dist/assets/classDiagram-2ON5EDUG-DcDXb4E-.js           0.72 kB │ gzip:   0.42 kB
+dist/assets/classDiagram-v2-WZHVMYZB-DcDXb4E-.js        0.72 kB │ gzip:   0.42 kB
+dist/assets/chunk-TZMSLE5B-DvKBx1PO.js                  1.49 kB │ gzip:   0.68 kB
+dist/assets/chunk-ATLVNIR6-DxiC3dHS.js                  1.84 kB │ gzip:   0.90 kB
+dist/assets/dist-CGdOKyCx.js                            1.86 kB │ gzip:   0.81 kB
+dist/assets/chunk-HN2XXSSU-DAGfHLo3.js                  1.89 kB │ gzip:   0.72 kB
+dist/assets/pieDiagram-ADFJNKIX-N5FXyl4y.js             3.89 kB │ gzip:   1.73 kB
+dist/assets/diagram-S2PKOQOG-C9MDYnYT.js                4.24 kB │ gzip:   1.83 kB
+dist/assets/diagram-QEK2KX5R-CasZ50-a.js                5.78 kB │ gzip:   2.38 kB
+dist/assets/mermaid-parser.core-BeIKEOTv.js             7.51 kB │ gzip:   2.32 kB
 dist/assets/_baseFor-D6HAxaEF.js                        7.52 kB │ gzip:   2.83 kB
-dist/assets/reduce-DQznIEHY.js                          8.59 kB │ gzip:   3.57 kB
-dist/assets/graphlib-CofGpRiW.js                        9.36 kB │ gzip:   3.17 kB
-dist/assets/stateDiagram-FKZM4ZOC-DVQQnbZr.js          10.50 kB │ gzip:   3.66 kB
-dist/assets/dagre-6UL2VRFP-TU_GOs3Y.js                 11.10 kB │ gzip:   4.11 kB
-dist/assets/chunk-S3R3BYOJ-ByOTUvRq.js                 13.11 kB │ gzip:   5.79 kB
-dist/assets/diagram-PSM6KHXK-AkPVMoaY.js               15.88 kB │ gzip:   5.52 kB
-dist/assets/kanban-definition-3W4ZIXB7-C-lFfMGy.js     20.05 kB │ gzip:   7.07 kB
-dist/assets/d3-selection-BdtMstP1.js                   21.03 kB │ gzip:   7.41 kB
-dist/assets/mindmap-definition-VGOIOE7T-T6aTcDB7.js    21.09 kB │ gzip:   7.39 kB
-dist/assets/chunk-QXUST7PY-BQ05UgCd.js                 21.48 kB │ gzip:   5.92 kB
-dist/assets/journeyDiagram-XKPGCS4Q-BputgfE7.js        23.10 kB │ gzip:   8.13 kB
-dist/assets/timeline-definition-IT6M3QCI-BTD2Nj60.js   23.16 kB │ gzip:   7.99 kB
-dist/assets/gitGraphDiagram-NY62KEGX-BByFuEoU.js       23.65 kB │ gzip:   7.18 kB
+dist/assets/reduce-M9WxMVXV.js                          8.59 kB │ gzip:   3.56 kB
+dist/assets/graphlib-KeXWncWS.js                        9.36 kB │ gzip:   3.17 kB
+dist/assets/stateDiagram-FKZM4ZOC-DXGRZ6US.js          10.50 kB │ gzip:   3.66 kB
+dist/assets/dagre-6UL2VRFP-AnEIFviC.js                 11.10 kB │ gzip:   4.11 kB
+dist/assets/chunk-S3R3BYOJ-DQgt0F2w.js                 13.11 kB │ gzip:   5.78 kB
+dist/assets/diagram-PSM6KHXK-BvU9F36A.js               15.88 kB │ gzip:   5.52 kB
+dist/assets/kanban-definition-3W4ZIXB7-Cb-NV3fZ.js     20.05 kB │ gzip:   7.07 kB
+dist/assets/d3-selection-BrWyOpDT.js                   21.03 kB │ gzip:   7.41 kB
+dist/assets/mindmap-definition-VGOIOE7T-COLCyvxx.js    21.09 kB │ gzip:   7.39 kB
+dist/assets/chunk-QXUST7PY-Ba6RxFJ9.js                 21.48 kB │ gzip:   5.92 kB
+dist/assets/journeyDiagram-XKPGCS4Q-VWQJS6yf.js        23.10 kB │ gzip:   8.12 kB
+dist/assets/timeline-definition-IT6M3QCI-CjQgsRYa.js   23.16 kB │ gzip:   8.00 kB
+dist/assets/gitGraphDiagram-NY62KEGX-Cr-8DDCZ.js       23.65 kB │ gzip:   7.18 kB
 dist/assets/d3-shape-Cjytl68A.js                       23.75 kB │ gzip:   5.66 kB
-dist/assets/erDiagram-Q2GNP2WA-Ck2q90Kd.js             25.21 kB │ gzip:   8.84 kB
-dist/assets/requirementDiagram-UZGBJVZJ-BASJswRT.js    30.03 kB │ gzip:   9.44 kB
-dist/assets/dagre-CrqcuSFP.js                          30.24 kB │ gzip:  10.94 kB
-dist/assets/quadrantDiagram-AYHSOK5B-_qTMtZjq.js       33.31 kB │ gzip:   9.70 kB
-dist/assets/chunk-DI55MBZ5-D0uRtbBP.js                 35.89 kB │ gzip:  11.59 kB
-dist/assets/sankeyDiagram-TZEHDZUN-BHLMCebX.js         37.69 kB │ gzip:  14.19 kB
-dist/assets/xychartDiagram-PRI3JC2R-DKuONvCq.js        38.51 kB │ gzip:  10.64 kB
+dist/assets/erDiagram-Q2GNP2WA-CUPh_cT9.js             25.21 kB │ gzip:   8.84 kB
+dist/assets/requirementDiagram-UZGBJVZJ-CMWj6P1i.js    30.03 kB │ gzip:   9.44 kB
+dist/assets/dagre-Dqms-yAO.js                          30.24 kB │ gzip:  10.95 kB
+dist/assets/quadrantDiagram-AYHSOK5B-DY6A8Wa0.js       33.31 kB │ gzip:   9.70 kB
+dist/assets/chunk-DI55MBZ5-C2ZjWOv_.js                 35.89 kB │ gzip:  11.59 kB
+dist/assets/sankeyDiagram-TZEHDZUN-NtqTe5SL.js         37.69 kB │ gzip:  14.19 kB
+dist/assets/xychartDiagram-PRI3JC2R-D67H-mkt.js        38.51 kB │ gzip:  10.65 kB
 dist/assets/d3-scale-CElPUUud.js                       40.67 kB │ gzip:  14.78 kB
-dist/assets/chunk-B4BG7PRW-CNjggmir.js                 44.91 kB │ gzip:  14.72 kB
-dist/assets/ganttDiagram-LVOFAZNH-hLW0joZS.js          45.35 kB │ gzip:  15.20 kB
-dist/assets/chunk-JA3XYJ7Z-D4gM311w.js                 51.15 kB │ gzip:  16.87 kB
-dist/assets/flowDiagram-NV44I4VS-BmIe8MyJ.js           60.09 kB │ gzip:  19.55 kB
-dist/assets/c4Diagram-YG6GDRKO-DcG-LO4c.js             69.32 kB │ gzip:  19.43 kB
-dist/assets/blockDiagram-VD42YOAC-CNeLTS_P.js          70.73 kB │ gzip:  19.81 kB
-dist/assets/mermaid.core-D5m9C-3d.js                   77.64 kB │ gzip:  27.47 kB
-dist/assets/cose-bilkent-S5V4N54A-BnpZkMPk.js          81.18 kB │ gzip:  21.49 kB
-dist/assets/sequenceDiagram-WL72ISMW-D5laxY-s.js       96.62 kB │ gzip:  26.52 kB
-dist/assets/chunk-JZLCHNYA-FwSpszIM.js                120.22 kB │ gzip:  30.41 kB
-dist/assets/chunk-ABZYJK2D-JIYrBS2X.js                133.70 kB │ gzip:  31.18 kB
-dist/assets/architectureDiagram-VXUJARFQ-DfrNEBkC.js  145.63 kB │ gzip:  40.05 kB
-dist/assets/katex-ClCK1VAX.js                         263.72 kB │ gzip:  77.60 kB
-dist/assets/chunk-FPAJGGOC-qwElC2Av.js                341.36 kB │ gzip:  83.92 kB
+dist/assets/chunk-B4BG7PRW-BR2HQS4F.js                 44.91 kB │ gzip:  14.72 kB
+dist/assets/ganttDiagram-LVOFAZNH-H-1HHK-T.js          45.35 kB │ gzip:  15.20 kB
+dist/assets/chunk-JA3XYJ7Z-CWZ-X0a7.js                 51.15 kB │ gzip:  16.87 kB
+dist/assets/flowDiagram-NV44I4VS-YE3kYqce.js           60.09 kB │ gzip:  19.55 kB
+dist/assets/c4Diagram-YG6GDRKO-E6DvrHtk.js             69.32 kB │ gzip:  19.43 kB
+dist/assets/blockDiagram-VD42YOAC-Cc-fT4PM.js          70.73 kB │ gzip:  19.81 kB
+dist/assets/mermaid.core-BKOKBkcM.js                   77.64 kB │ gzip:  27.48 kB
+dist/assets/cose-bilkent-S5V4N54A-CXmJeNIX.js          81.18 kB │ gzip:  21.49 kB
+dist/assets/sequenceDiagram-WL72ISMW-BASGSX5e.js       96.62 kB │ gzip:  26.52 kB
+dist/assets/chunk-JZLCHNYA-DhdtGJ_f.js                120.22 kB │ gzip:  30.41 kB
+dist/assets/chunk-ABZYJK2D-B_eZ62Sk.js                133.70 kB │ gzip:  31.18 kB
+dist/assets/architectureDiagram-VXUJARFQ-xoMLe9_c.js  145.63 kB │ gzip:  40.05 kB
+dist/assets/katex-dJRkdrtA.js                         263.72 kB │ gzip:  77.59 kB
+dist/assets/chunk-FPAJGGOC-DV2rHbl3.js                341.36 kB │ gzip:  83.92 kB
 dist/assets/cytoscape.esm-nTrd5EVq.js                 441.71 kB │ gzip: 139.68 kB
-dist/assets/index-CfwCbfPl.js                         966.81 kB │ gzip: 318.76 kB
+dist/assets/index-0ouYbm6-.js                         998.96 kB │ gzip: 328.67 kB
 
 [plugin builtin:vite-reporter] 
 (!) Some chunks are larger than 500 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 371ms
+✓ built in 364ms
    Compiling objc2-exception-helper v0.1.1
    Compiling objc2 v0.6.5
    Compiling psm v0.1.32
@@ -1120,8 +1129,8 @@ dist/assets/index-CfwCbfPl.js                         966.81 kB │ gzip: 318.76
    Compiling wry v0.57.4
    Compiling objc2-core-foundation v0.3.2
    Compiling block2 v0.6.2
-   Compiling typst v0.15.1
    Compiling rusqlite v0.43.0
+   Compiling typst v0.15.1
    Compiling dispatch2 v0.3.1
    Compiling objc2-core-services v0.3.2
    Compiling notify v9.0.0
@@ -1154,7 +1163,7 @@ warning: failed to parse serde attribute
    Compiling tauri-plugin-fs v2.7.1
    Compiling tauri-plugin-dialog v2.8.4
    Compiling iris-app v0.5.0 (/Users/skahanium/Iris/src-tauri)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.73s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.68s
        Built application at: /Users/skahanium/Iris/target/debug/iris-app
 --- Tauri 构建（debug --no-bundle）: PASS
 
@@ -1225,8 +1234,23 @@ $ bash /Users/skahanium/Iris/scripts/check-doc-sync.sh --self-test
 
 === check-doc-sync ===
 $ bash /Users/skahanium/Iris/scripts/check-doc-sync.sh
-文档同步检查通过（spec v0.36）
+文档同步检查通过（spec v0.37）
 --- check-doc-sync: PASS
+
+=== 设计一致性检查 自检 ===
+$ bash /Users/skahanium/Iris/scripts/check-design-consistency.sh --self-test
+== 设计一致性检查自检
+  ✓ 自检夹具就绪（正向用例由主体逻辑覆盖）
+设计一致性检查自检通过
+--- 设计一致性检查 自检: PASS
+
+=== 设计一致性检查 ===
+$ bash /Users/skahanium/Iris/scripts/check-design-consistency.sh
+== 设计一致性检查
+  mermaid 兜底表：6 项已对拍
+  断点：880px × 3 文件、520px × 3 文件；已扫描 22 个 CSS
+设计一致性检查通过
+--- 设计一致性检查: PASS
 
 === 黄金样例对拍（accept-m3-export.sh） ===
 $ bash scripts/accept-m3-export.sh
@@ -1252,21 +1276,21 @@ warning: failed to parse serde attribute
   | #[serde(skip_serializing_if = "Option::is_none")]
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.15s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.49s
      Running tests/export_pipeline.rs (target/debug/deps/export_pipeline-1d079cb571b6d5d1)
 
 running 1 test
 GOLDEN_OUT_DIR=/Users/skahanium/Iris/crates/iris-core/../../target/m3-golden
 test golden_fixture_three_outputs ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.51s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.52s
 
 现场 PDF：/Users/skahanium/Iris/crates/iris-core/../../target/m3-golden/fixture.pdf（本次生成，mtime 新鲜）
-== PDF 文本层对拍（现场 PDF vs 入库基线）
-现场 PDF 文本 1626 字符 / 基线 1626 字符（归一空白后）
-PDF 文本层 diff 通过（现场 /Users/skahanium/Iris/crates/iris-core/../../target/m3-golden/fixture.pdf vs 基线 /Users/skahanium/Iris/tests/golden/m3-export/expected/fixture.pdf.txt）
+== PDF 文本层对拍（现场 PDF vs 入库基线 PDF，同一 pypdf 现场抽取）
+现场 PDF 文本 1626 字符 / 基线 PDF 文本 1626 字符（归一空白后）
+PDF 文本层 diff 通过（现场 /Users/skahanium/Iris/crates/iris-core/../../target/m3-golden/fixture.pdf vs 基线 /Users/skahanium/Iris/tests/golden/m3-export/expected/fixture.pdf）
 == 文档级回归（报告用）
--rw-r--r--@ 1 skahanium  staff  115477 Dec  5 11:51 /Users/skahanium/Iris/crates/iris-core/../../target/m3-golden/fixture.pdf
+-rw-r--r--@ 1 skahanium  staff  115477 Dec  5 16:47 /Users/skahanium/Iris/crates/iris-core/../../target/m3-golden/fixture.pdf
 -rw-r--r--@ 1 skahanium  staff   54431 Dec  5 11:13 /Users/skahanium/Iris/tests/golden/m3-export/expected/fixture.docx
 -rw-r--r--@ 1 skahanium  staff  115477 Dec  5 11:13 /Users/skahanium/Iris/tests/golden/m3-export/expected/fixture.pdf
 -rw-r--r--@ 1 skahanium  staff    3373 Dec  5 11:13 /Users/skahanium/Iris/tests/golden/m3-export/expected/fixture.typst
@@ -1292,11 +1316,12 @@ warning: failed to parse serde attribute
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
 ..........
-崩溃注入 10 轮全部通过：真实写入 38 次、无半截文件、生产清理边界正确、索引每轮可重建
+崩溃注入 10 轮全部通过：真实写入 34 次、无半截文件、生产清理边界正确、索引每轮可重建
 --- 内核崩溃烟测: PASS
 
 === 基准可编译 ===
 $ cargo bench -p iris-core --bench m0 --no-run
+   Compiling iris-core v0.5.0 (/Users/skahanium/Iris/crates/iris-core)
 warning: failed to parse serde attribute
   | 
   | #[serde(skip_serializing_if = "Option::is_none")]
@@ -1312,7 +1337,7 @@ warning: failed to parse serde attribute
   | #[serde(skip_serializing_if = "Option::is_none")]
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
-    Finished `bench` profile [optimized] target(s) in 0.27s
+    Finished `bench` profile [optimized] target(s) in 8.48s
   Executable benches/m0.rs (target/release/deps/m0-3bbbedab5985531c)
 --- 基准可编译: PASS
 

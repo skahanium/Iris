@@ -265,6 +265,14 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - 错误：`INVALID_PARAMS`（含 `dest` 校验失败）、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失/版本不符、typst 编译依赖异常、**本构建未启用 `export-pdf` 特性时的 `export.pdf`**；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器/编译/资源渲染失败；携带结构化 detail）、`IO`（目标只读/写失败；docx 路径经 Pandoc 失败时可能表现为 `EXPORT_FAILED`）。失败不产生半截产物（同目录临时文件 + rename）。
 - 进度与事件：执行中发射 `export.progress`（在真实阶段边界）；成功发射 `export.done`。取消语义：导出为同步长任务，v0.5.0 不承诺中途取消（`when` 不设可取消）；浮层可关闭但任务继续，结果以 `export.done` 为准。
 
+### `asset_url`（只读 IPC · M3 S4）
+
+- 参数：`rel: string`（vault 相对附件路径，如 `assets/fig.png`）。
+- 返回：`string | null`——附件的绝对路径（前端经 `convertFileSrc` 转 asset URL 显示插图）；路径越界 / 符号链接 / 不存在 / 非普通文件 → `null`。
+- 用途：S4 图题注渲染（`![题注](img){#fig:id}` 的插图显示）。**不注册为命令**（只读查询）。
+- 错误：`VAULT_NOT_FOUND`；单个附件解析失败返回 `null` 而非报错（缺失附件按 spec §3.4 走占位框）。
+- 边界：走 `path::resolve_read_target`（spec §2.9：不跟随符号链接、不得越出 vault）。
+
 ### `export_assets_get`（只读 IPC · M3 S0 冻结 / S2 实现）
 
 - 参数：`doc: string`。

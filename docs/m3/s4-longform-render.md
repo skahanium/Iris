@@ -1,6 +1,6 @@
 # M3 S4 · 题注、Callout 与脚注渲染
 
-> 所属：M3 · 依赖：S1 · 规模：M（4–6 天） · 状态：**未开工**
+> 所属：M3 · 依赖：S1 · 规模：M（4–6 天） · 状态：**完成（2026-12-05）**；渲染/测试/证据齐备（实施记录见 §7）
 > 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) §2.7/§3.1/§3.5 · 设计：屏 9（长文组件）
 
 ## 1. 目标
@@ -66,3 +66,65 @@
 - **风险**：编号显示与导出漂移；页边脚注在窄屏/长文下挤压正文。
 - **缓解**：编号单一来源（S1 计数）；窄屏退文末（契约既定）；E1 截图对照屏 9 基线。
 - **退出**：验收全过；长文在编辑器内「所见」完整，S6 导出彩排的「所得」有对照。
+
+## 7. 实施记录（2026-12-05）
+
+**架构（`src/editor/longformViews.ts` + `dialect.ts` 补 span）**
+
+- 渲染层与 `longformDecor`（公式/mermaid）同构：光标进入结构即显源码、离开即渲染；装饰只读不改字节。
+- `dialect.ts` 扩展为带 span 的语义层（标题/图片/表题注/callout 区域/脚注定义与引用/交叉引用各有字符区间），新增 `images`（含无 `{#fig:id}` 的普通图片）与 `footnoteRefs`；`m3-dialect-structure.json` 94 例双侧对拍不受影响（`toShape` 只比语义字段）。
+- **callout 用行装饰画卡片**（不是块替换）：与嵌套的公式/mermaid 块替换零冲突，光标在卡内编辑时卡片结构不跳变；`> ` 前缀与 `[!type]` 标记随光标显隐（spec §3.1）。未知类型退化引用块 + 「未知：type」标注。
+- **图题注用行内 widget**（不用 block 替换：CM6 要求块替换整行对齐，图可能嵌在句中）；独占整行时行装饰居中。插图经只读 IPC `asset_url` 解析绝对路径 → `convertFileSrc` 显示；解析失败退「〔插图不可用〕」。无 `{#fig:id}` 的普通图片渲染图 + 无编号题注（语料 `fig-caption-no-id` 的 render 形态）。
+- 交叉引用渲染「图 N」「表 N」「N.N 节」；`{-}` 目标渲染标题文字；悬空渲染 `id（目标已删除）`（与导出侧同口径）；点击/Enter 跳转目标（键盘可达）。
+- 脚注：上标标记（重复引用同号）；定义块样式化并把 `[^label]:` 换成「注 N」徽记；**页边注层**（右窄槽 116px、11px 次要色、编号朱砂）+ 悬停预览（`hoverTooltip`）；≤880px 或页边槽宽度不足 → 文末脚注列表（双向跳转）。页边注层内容与定位分离：内容在构造/update 渲染（不读布局），定位只在 `measure()`（CM6 禁止在 update 阶段读布局）。
+- 页边注层内容渲染在构造期与 update 直接执行、位置只在 `measure()` 算——CM6 禁止在 update 阶段读布局（插件会被判 crash）。
+- 标题自动编号（`1` / `1.1`）：解析层计数，非语法标记恒显。
+
+**IPC（铁律 9）**：新增只读 IPC `asset_url`（`docs/commands.md` 已登记）：vault 相对附件路径 → 绝对路径，走 `path::resolve_read_target`（§2.9 边界）。
+
+**Marker**：`longform_views_rendered`（10 项：callout / callout_unknown / figure / table_caption / heading_number / crossref / crossref_dangling / footnote_marker / margin_note / footnote_end），DOM 侧走 `data-longform` + `data-longform-state="rendered"`（与 S3 同约定）。
+
+**测试**：`longformViews.test.ts` 16 项（编号与题注、交叉引用与跳转、脚注标记与文末列表、callout 卡片与标记显隐、源码模式、语料渲染一致性 5 例）；全量前端 48 文件 484 passed。
+
+**E1（`scripts/accept-m3-s4.sh`，真实应用）**：宽屏段 `longform_views_rendered` 十项断言全过
+（callout 2 / callout_unknown 1 / figure 1 / table_caption 1 / heading_number 1 /
+crossref 5 / crossref_dangling 1 / footnote_marker 3 / margin_note 2 / footnote_end 0）；
+窄屏段（窗口 800×560）断言 `margin_note=0 / footnote_end≥1`（matchMedia 断点切换生效）。
+两段均为窗口级截图（CGWindowID）+ M2 三件套（markers / summary / vault 前后 sha256），
+证据 `docs/m3/evidence/v0.5.0/m3-s4-{wide,narrow}.png` 等。人工核对（对照屏 9）：
+callout 卡片（发丝描边 + 左色条 + 类型标签 + 标题行）、图注「图 1 · …」、表注「表 1 · …」、
+交叉引用朱砂链接色与悬空「gone（目标已删除）」、脚注上标与右页边槽「注 N · 内容」、
+窄屏文末脚注列表——均符合。
+
+**视觉回归**：状态 `23-s4-longform-views`（宽屏，含页边注）/ `24-s4-footnotes-narrow`
+（窄屏，文末列表）；因 S4 渲染改变了既有编辑器状态观感（callout 卡片、脚注标记），
+基线已全量重建（34 项 × 2 视口）并对拍验证 0.000% 变化。
+
+**实现中修掉的三个真缺陷**（E1 截图人工核对暴露）：
+1. **页边注堆在编辑器左上角**：CM6 6.43 的 ViewPlugin **没有 `measure()` 方法**（写了不会被调），
+   布局读取必须走 `view.requestMeasure({read, write})`；已改为 MeasureRequest 模式，
+   并在构造期补一次 rAF 重测、监听滚动重定位。
+2. **窗口跨断点不切换模式**：`modeChanged` 从未被触发——已加 matchMedia change 监听
+   → dispatch → 装饰重建（窄屏文末列表 / 宽屏页边注切换）。
+3. **重复引用的页边注重复内容**：改为「一注一条」锚定首次引用（屏 9 / 与导出
+   「页底不重复内容」同口径）。
+
+**测试钩子**：新增 `IRIS_TEST_SCROLL_TO`（渲染稳定后把目标滚入视口，E1 截图把脚注行
+与页边注带入画面）；`test_config` / `TestConfig` / `App.onReady` 三处接线。
+
+**E1 期间顺手修的 runner 缺陷**（`scripts/visual-regression.mjs`）：CDP 错误信息带方法名；
+`{ wait }` 等无 `js` 动作不再被 `evaluate(undefined)` 拒绝；mock-ipc 的模板字符串
+双反斜杠约定（`\n` 才能在生成源码里保留转义）。
+
+**已知残余**（记 architecture §7.2）：
+
+- 页边注不做碰撞以外的排版（长脚注换行后可能越出 116px 槽宽）；悬停预览为文本级。
+- 标题 `#` 与 `{#sec:id}` 等语法标记的显隐不在 S4 范围（§3.1 的其余标记，S4 只做
+  题注/callout）；frontmatter 在正文区可见为既有行为。
+- 图片 title 含未转义 `)`、跨行代码片段等 4 条镜像边界见 architecture §7.2。
+
+**已知残余**（记 architecture §7.2）：
+
+- 页边注不做碰撞重排以外的排版（长脚注内容会越出槽宽换行）；悬停预览为文本级（不含富文本/公式）。
+- 图片 title 含未转义 `)`、跨行代码片段等 4 条镜像边界仍见 architecture §7.2（与本步渲染无关）。
+- `{-}` 标题的交叉引用渲染标题文字时未剥 Setext 下划线（与导出同一 `headingPlainText` 口径，仅在引用块内 Setext 场景有显示瑕疵）。
