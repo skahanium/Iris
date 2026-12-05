@@ -57,6 +57,12 @@ const OPEN_DOC_S4 = {
   ready: `.cm-content`,
 };
 
+/** 打开「文献」下的「S5 表格」（GFM 表 / 合并 HTML 表 / 坏表）。 */
+const OPEN_DOC_S5 = {
+  js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("S5")))`,
+  ready: `.cm-content`,
+};
+
 /** 打开「文献」下的「注意力机制」。 */
 const OPEN_DOC = {
   js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("注意力机制")))`,
@@ -187,7 +193,7 @@ export const STATES = [
     ],
   },
   {
-    // S4 脚注悬停预览（hoverTooltip）
+    // S4 脚注悬停预览（自持实现：closest('.cm-fn-marker') + MeasureRequest 定位）
     name: "25-s4-fn-preview",
     viewports: ["wide"],
     ready: `#root > div`,
@@ -215,6 +221,21 @@ export const STATES = [
         })()`,
         wait: 300,
       },
+    ],
+  },
+  {
+    // S5 表格组件：GFM 表 widget + 合并 HTML 表 + 坏表标错（fail-closed 显原文）
+    name: "26-s5-table-widget",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC_S5,
+      { js: `0`, ready: `[data-longform="table"][data-longform-state="rendered"]` },
+      { js: `0`, ready: `[data-longform="table-broken"]` },
+      // 合并表与坏表一起入镜：以坏表徽记为锚（合并表在其上方）
+      settleScroll(".cm-table-error"),
     ],
   },
   {

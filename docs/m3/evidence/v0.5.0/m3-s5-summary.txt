@@ -1,0 +1,11 @@
+M3 S5 表格组件验收（v0.5.0）
+date=2026-12-05T14:22:44Z
+head=c122b4a
+branch=v0.5.0
+app=/Users/skahanium/Iris/target/debug/iris-app
+table_counts={"found": true, "table_widget": 2, "table_broken": 1}
+table_ops_roundtrip=merge-upgrade+split-downgrade ok
+disk_reconciled=only render.md changed; gfm downgraded; hand-written merged html + bad html preserved
+screenshot_dims=2624x1824
+screenshot_gzip_bytes=452952
+ok=E1
