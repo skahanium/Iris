@@ -253,7 +253,7 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 ## M3 S0 契约冻结（spec v0.32 · 实现归 M3 S2/S3/S6，本步不写功能代码）
 
 > 状态：参数、返回、错误码已冻结（S0 评审）。UI 调用只读 IPC，插件调用公共命令，二者共享同一实现，禁止两套语义。
-> 错误码以 `crates/iris-core/src/error.rs` 的 `code()` 为唯一来源；`EXPORT_FAILED` / `EXPORT_DEPENDENCY` 随 S2 实现入枚举，不得在 IPC 层手写。`READ_ONLY` 已随 S1 入枚举（dialect 只读模式，spec §2.7：`dialect >` 支持时 vault 写命令一律显式拒绝）。
+> 错误码以 `crates/iris-core/src/error.rs` 的 `code()` 为唯一来源；`EXPORT_FAILED` / `EXPORT_DEPENDENCY` 随 S2 实现入枚举，不得在 IPC 层手写。`READ_ONLY` 已随 S1 入枚举（dialect 只读模式，spec §2.7：`dialect >` 支持时 vault 写命令一律显式拒绝；**v0.36 起 `dialect` 键存在但无法解析为整数时同样 fail-closed 只读 + `ScanWarningKind::Dialect` 告警**）。
 
 ### `export.docx` / `export.pdf` / `export.typst`（公共 / 公共 / 内部 · M3 S2 实现）
 
@@ -262,7 +262,7 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - 语义：导出输入永远是磁盘文本——调用方须先 `ensureSaved`（活动文档按 spec §3.1 处理）；管线与产物见 spec §2.8（docx = Pandoc；PDF = Pandoc→Typst 源→typst crate；`export.typst` 只产 Typst 源）。vault 与源文档零写入；图片与 mermaid SVG 全部物化到导出临时目录（Drop 清理），Pandoc 的 `--resource-path` 只指向该目录。
 - `assets` 口径：`key` 必须来自 `export_assets_get` 的返回（同一请求内配对）；`svg` 非 `<svg` 开头、含 mermaid 围栏但缺对应资源、或 SVG 无法被 typst/Pandoc 消费 → 一律 **`EXPORT_FAILED` 显式失败**，不落空图、不静默降级为代码块（spec §2.8）。
 - 返回：`{path: string, format: "docx"|"pdf"|"typst"}`（`path` = 规范化绝对路径）。
-- 错误：`INVALID_PARAMS`（含 `dest` 校验失败）、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失/版本不符、typst 编译依赖异常；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器/编译/资源渲染失败；携带结构化 detail）、`IO`（目标只读/写失败；docx 路径经 Pandoc 失败时可能表现为 `EXPORT_FAILED`）。失败不产生半截产物（同目录临时文件 + rename）。
+- 错误：`INVALID_PARAMS`（含 `dest` 校验失败）、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失/版本不符、typst 编译依赖异常、**本构建未启用 `export-pdf` 特性时的 `export.pdf`**；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器/编译/资源渲染失败；携带结构化 detail）、`IO`（目标只读/写失败；docx 路径经 Pandoc 失败时可能表现为 `EXPORT_FAILED`）。失败不产生半截产物（同目录临时文件 + rename）。
 - 进度与事件：执行中发射 `export.progress`（在真实阶段边界）；成功发射 `export.done`。取消语义：导出为同步长任务，v0.5.0 不承诺中途取消（`when` 不设可取消）；浮层可关闭但任务继续，结果以 `export.done` 为准。
 
 ### `export_assets_get`（只读 IPC · M3 S0 冻结 / S2 实现）
@@ -272,6 +272,7 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - 口径：key 用内容哈希而非块地址——块地址是位置型瞬时地址，嵌入展开会改变它，外壳与过滤器必须对同一批围栏算出同一组 key（v0.35）。
 - 错误：`DOC_NOT_FOUND`、`INDEX_UNAVAILABLE`、`VAULT_NOT_FOUND`。
 - 口径：只列待渲染资源，不渲染；未知围栏不列入（按代码块退化，spec §2.7）。
+- `export.pdf` 依赖 `iris-core` 的 `export-pdf` 特性（ADR-0020，默认开）：未启用时返回 `EXPORT_DEPENDENCY`，docx / typst 源导出不受影响。
 
 ### 事件载荷（M3 S0 冻结）
 

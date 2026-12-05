@@ -8,7 +8,7 @@
 |---|---|---|
 | [vision.md](vision.md) | 为什么做、给谁、什么算成功 | 作者、贡献者 |
 | [platforms.md](platforms.md) | 支持哪些平台、如何验收 | 作者、贡献者 |
-| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.35） | 实现者、AI |
+| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.36） | 实现者、AI |
 | [architecture.md](architecture.md) | 内核边界、选型与缺口 | 实现者、评审者 |
 | [roadmap.md](roadmap.md) | 里程碑、版本、发布标准 | 作者、贡献者 |
 | [commands.md](commands.md) | 命令/事件目录、可见性 | 实现者、插件作者 |
@@ -44,4 +44,4 @@
 5. **文档中文，标识符英文**；不引入 UI 组件库默认皮肤。
 6. **阶段文档不覆盖契约**：与 spec 冲突时以 spec 为准，先修 spec 再修阶段文档。
 7. **版本隔离**：每次开发从 `main` 新建 `vMAJOR.MINOR.PATCH` 分支；版本号三处同步，规则见 [AGENTS.md](../AGENTS.md)。
-8. **历史不重写**：验收后的施工文档移到 `archive/` 并加 banner；证据按版本目录保留，不用新脚本覆盖旧证据。
+8. **历史不重写**：验收后的施工文档移到 `archive/` 并加 banner；证据按版本目录保留，不用新脚本覆盖旧证据。脚本侧由 `scripts/lib/evidence-out.sh` 守卫（缺省写临时目录；显式指向历史里程碑 `docs/m1a|m1b|m2/evidence` 或已入库证据目录时拒绝执行），并由 `scripts/check-evidence-writes.sh` 门禁禁止任何脚本写死历史证据路径（已入 `gates.sh` 与 CI）。

@@ -1,6 +1,6 @@
 # 设计规约：数据与交互契约
 
-> v0.35 · 2026-12-05 · 状态：冻结
+> v0.36 · 2026-12-05 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -105,7 +105,7 @@
   - 部分失败与崩溃：改链逐文件写入、幂等可重试（再次运行只处理仍指向旧路径的链接）；进程在 rename 与改链之间崩溃可能留下悬空链接，索引可见，不自动重放。
 - 外部改名仍按悬空处理：索引检测并列出待修复项，不自动修复。
 - 反链是链接的逆向查询，一等公民（面板 + 查询字段）。
-- **frontmatter `note_ref` / `note_refs` 视为入链**：值（vault 内安全路径，§2.5）参与 `doc.rename` / `doc.move` 改链（按解析目标 NFC 匹配旧路径，复用单键 span 写回改写值；`note_refs` 逐项改写，部分失败按既有 `partial/rewritten/failed` 口径）；自 M3 S1 起计入反链（面板与 `backlinks` / `backlinks_count`）。值允许暂时缺失，缺失目标按悬空口径展示，不阻断改链。**前提（v0.35）**：入链判定以「笔记 `type` 已在 `iris.yaml` 注册、且该键声明为 `note_ref`/`note_refs`」为前提——未注册类型或未声明键的 frontmatter 路径值既不改链也不计反链（与「未知类型不写」同一口径）。**改写失败必须显式（v0.35）**：canonical 化失败（如列表含非法项）时退化为逐项定点替换；若候选文档仍无法改写，必须计入 `failed`，不得静默漏改。**悬空出口（v0.35）**：`links_for_source` 追加 note_ref 出链并按目标存在性置 `ok`/`dangling`；`backlinks_for` 的 note_ref 记录同样按目标存在性置状态。
+- **frontmatter `note_ref` / `note_refs` 视为入链**：值（vault 内安全路径，§2.5）参与 `doc.rename` / `doc.move` 改链（按解析目标 NFC 匹配旧路径，复用单键 span 写回改写值；`note_refs` 逐项改写，部分失败按既有 `partial/rewritten/failed` 口径）；自 M3 S1 起计入反链（面板与 `backlinks` / `backlinks_count`）。值允许暂时缺失，缺失目标按悬空口径展示，不阻断改链。**前提（v0.35）**：入链判定以「笔记 `type` 已在 `iris.yaml` 注册、且该键声明为 `note_ref`/`note_refs`」为前提——未注册类型或未声明键的 frontmatter 路径值既不改链也不计反链（与「未知类型不写」同一口径）。**改写失败必须显式（v0.35）**：canonical 化失败（如列表含非法项）时退化为逐项定点替换；若候选文档仍无法改写，必须计入 `failed`，不得静默漏改。**悬空出口（v0.35）**：`links_for_source` 追加 note_ref 出链并按目标存在性置 `ok`/`dangling`；`backlinks_for` 的 note_ref 记录同样按目标存在性置状态。**状态变更通知（v0.36）**：目标文档创建 / 删除 / 改链导致 note_ref 状态翻转时，来源文档与目标文档都会收到 `links.changed`（note_ref 不在 `links` 表，由派生表显式补集）。
 
 ### 2.5 属性与类型注册表
 
@@ -221,6 +221,8 @@ columns: [title, authors, year, rating, status]
 - `dialect` 高于应用支持：以只读模式打开并提示升级，不写回；低于支持：提示迁移，不自动改写。
 - 插件不得新增语法；只能在围栏渲染器注册表中按 info string 注册渲染，未知围栏一律退化为代码块。
 
+- **dialect 无法解析时 fail-closed（v0.36）**：`iris.yaml` 存在 `dialect` 键但无法解析为整数（坏 YAML / 非整数 / 带引号）时按**未知方言版本**处理——只读打开 + `ScanWarningKind::Dialect` 告警，全部 vault 写命令返回 `READ_ONLY`；无 `dialect` 键或注册表其它部分损坏**不**触发只读。
+
 ### 2.8 导出契约
 
 - 两条导出路径：**docx 走 Pandoc**；**PDF 走 Typst**（PDF 编译在进程内完成；Markdown→Typst 转换仍由随包 Pandoc 执行；无 TeX 依赖）。
@@ -235,12 +237,12 @@ columns: [title, authors, year, rating, status]
 - 失败必须显式：Pandoc/Typst 版本不符或校验失败时给出可执行的修复指引，不静默降级。**typst 告警一律按失败处理**（缺 CJK 字形、未知字体族、未解析 label 等都不允许产出「看起来成功但内容坏了」的 PDF）。
 - 导出输入永远是磁盘文本，不是编辑器截图。
 - **读取边界（v0.35）**：导出过程中一切按文档内容读盘的路径（嵌入展开、跨文档链接降级、图片）都走 §2.9 的 vault 边界——不跟随符号链接、不得越出 vault；绝对路径 / `..` 逃逸 / 符号链接 / 远程 URL 一律不读盘。
-- **图片预物化（v0.35）**：图片先物化到导出临时目录并以 bare 文件名引用，Pandoc 的 `--resource-path` 只指向该目录——因此导出永不读取 vault 路径、也永不下载远程图片（铁律 2）。无法解析的图片（远程 / 越界 / 符号链接 / 缺失）降级为可见占位 `〔图片未导出：target〕`；引用式图片（`![alt][ref]`）无法安全改写，导出显式失败。
+- **图片预物化（v0.35）**：图片先物化到导出临时目录并以 bare 文件名引用，Pandoc 的 `--resource-path` 只指向该目录——因此导出永不读取 vault 路径、也永不下载远程图片（铁律 2）。无法解析的图片（远程 / 越界 / 符号链接 / 缺失）降级为可见占位 `〔图片未导出：target〕`；引用式图片（`![alt][ref]`）通过改写单行链接引用定义的 dest 物化，定义缺失或非单行时导出显式失败。
 - **脚注重复引用（v0.35）**：同一 `[^label]` 的后续引用只写**同号上标标记**，不新建脚注——页底内容不重复、编号与解析层一致（docx 用 `FootnoteReference` 样式的同号上标，typst 用同号上标文本）。
 - **导出目标（v0.35）**：`dest` 必须在 vault 外、扩展名与格式一致、父目录存在；落盘一律「同目录临时文件 + rename」，失败不留半截产物。
 - **mermaid 资源通道（v0.35 细化）**：`export_assets_get` 基于**展开嵌入后**的文本列出围栏（跨文档嵌入的 mermaid 也要预渲染），`source` 为**剥掉围栏的裸源码**，`key` 为裸源码的内容哈希 `mm-<fnv1a64>`（同源码第 n 次出现带 `-n`）——位置型块地址在嵌入展开后会漂移，不能作为通道 key。
 - **嵌入展开的编号口径（v0.35）**：编号按**展开后的编译稿**计算，被嵌入文档的标题会参与章计数；块级嵌入（`note.md#^id`）只内联该块。
-- **元数据现状（v0.35）**：docx 由 Pandoc 依据 frontmatter 生成 Title 段（与正文 H1 并存）；PDF 模板不渲染标题页（仅正文），元数据不进入 PDF 文档属性——标题页与 PDF 元数据留 S6 模板收口。
+- **标题块与文档元数据（v0.36）**：frontmatter 的 `title` / `authors`（或 `author`）/ `date` 进入导出产物——PDF 在正文前渲染标题块并写 `#set document(title/author/date)`（`date` 仅接受 `YYYY-MM-DD`，否则只渲染不写元数据）；docx 由 Pandoc 生成 Title/Author 段（过滤器把 `authors` 键改名为 `author` 以对齐 Pandoc 口径）。标题块与正文 H1 并存（正文 H1 仍是第一章）。
 
 ### 2.9 跨平台路径与文件名规范
 
@@ -407,3 +409,4 @@ columns: [title, authors, year, rating, status]
 | 2026-12-04 | v0.33 | M3 S1 契约澄清（消除 v0.32 内部矛盾）：章计数前提改为 **H1–H3 默认全部计数**（`{#sec:id}` 仅为可引用锚点，不再要求「带 ID 才进计数」，与 §2.7 既有「默认对 H1–H3 自动编号」一致）；图/表计数前提写死（带 `{#fig:id}` 的图片 / `Table: … {#tbl:id}` 行）；标题行尾 canonical 为 `标题 {#sec:id} ^id`（属性块与块 ID 顺序互换容忍）；章编号省略前导零分量（自 H2 起笔首节为 1） |
 | 2026-12-04 | v0.34 | M3 S2 导出映射落地口径：显示编号由解析层计数**写入产物**，锚点由 label（Typst）/导出自设书签（docx）承载，引用为内链/REF 域——不依赖导出后端自动计数，编辑器/解析/导出三方同号（§2.7 编号与交叉引用项内联登记；与既有「Typst `@label` / docx 交叉引用域」映射列的机制示意一致） |
 | 2026-12-05 | v0.35 | M3 自检修复（导出契约与边界）：§2.8 补「读取边界（全部走 §2.9）」「图片预物化（Pandoc 只看导出临时目录，永不读 vault / 不下载远程；无法解析的图片降级为可见占位；引用式图片显式失败）」「脚注重复引用同号且页底不重复」「导出目标必须在 vault 外 + 扩展名一致 + 原子写」「mermaid 通道 key 改为裸源码内容哈希、source 为裸源码、清单基于展开稿」「嵌入展开后按编译稿计数、块级嵌入只内联该块」「typst 告警按失败处理」「随包 Pandoc/字体由 bundle.resources 打包」「元数据现状」；§2.4 note_ref 入链补「以注册表声明为前提」「改写失败必须显式」与悬空出口（见该条）；§2.7 收窄章计数为「文档顶层 H1–H3」（引用块/列表项内标题不计数、不给锚点）、三线按源文本顺序、重复 ID 不去重编号（交叉引用取首个）、脚注细则（定义块内引用 / 无定义引用不计号、未引用定义块不产生行内方言）、表题注必须紧邻真表格 |
+| 2026-12-05 | v0.36 | M3 自检修复二轮：§2.8 标题块与文档元数据（PDF 标题块 + `#set document`，docx `authors`→`author` 对齐 Pandoc）、引用式图片经链接引用定义物化；§2.7 `dialect` 无法解析时 fail-closed 只读 + 告警；§2.4 note_ref 状态翻转发 `links.changed`；导出引擎 typst 依赖由 `export-pdf` 特性门控（ADR-0020，默认开，未启用时 `export.pdf` 显式 `EXPORT_DEPENDENCY`） |

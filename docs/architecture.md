@@ -203,7 +203,7 @@ sequenceDiagram
 | 写入协调（单写者 / 原子交换） | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 插件写入、多窗口/多 vault、共享 vault 或真实竞态报告 | 单实例锁 → 跨进程 advisory lock / 平台原子交换；**不把文档真相迁入数据库** | M–L |
 | 持久化审计 | `Actor::label` + `tracing` 的 write 事件（stderr） | 需要事后追查或插件 actor 归因 | 滚动 JSONL 到 app 日志目录（非 vault），保留期可配；后续升级为结构化 AuditEvent | S–M |
 | 编辑器 ↔ 内核块边界对拍（铁律 6 缺口） | 共享 R1 事务语料 `tests/corpus/block-id-transactions.json` 已含 trailer 类用例（v0.4.1 起 35 例，M3 S1 补至 39 例两侧全绿） | M3/M4 编辑器装饰收口时 | `textBlocks()` 跳过「前一个兄弟是非文本块且本段仅含 `^id`」的 Paragraph，与内核 trailer 归属对齐；需先确认徽记装饰不依赖 textBlocks | S–M |
-| `dialect` 只读模式（spec §2.7 已知偏差） | **M3 S1 已关闭**：`SUPPORTED_DIALECT` + `open_vault` 只读 + `VaultInfo` 告警 + 10 个写入口 `ensure_writable`（`tests/dialect_readonly.rs`） | dialect 值非法时当前 fail-open 为可写（应改为保守只读 + 告警） | 解析失败按「未知版本」只读处理并告警 | S |
+| `dialect` 只读模式（spec §2.7 已知偏差） | **M3 S1 关闭，自检修复二轮补 fail-closed**：`dialect` 键存在但无法解析为整数时按未知方言只读 + 告警（`tests/dialect_readonly.rs` 7 例） | — | — | 已关闭 |
 | frontmatter `note_ref` 随 rename 改链（spec §2.4 契约缺口） | **M3 S1 已关闭**：`rename.rs` 改写 `note_ref`/`note_refs`（canonical 化失败时退化为逐项定点替换）+ 反链三处取数；自检修复补「候选无法改写时显式记 failed」 | 悬空 note_ref 的展示出口 | `links_for_source` 并入 note_ref 出链并按目标存在性置 `Dangling` | S |
 | BOM 保留策略（spec §3.1 未定） | 读取时剥离 BOM，写回不恢复 | 出现带 BOM 的 vault（Windows 记事本 / Excel 导出） | `DocContent` 增 `had_bom`，写回时前置；spec §3.1 明确「保留」或「首次保存提示剥离」 | S |
 | 落盘保证（macOS `fsync` ≠ `F_FULLFSYNC`） | `sync_all` + 父目录 `sync_all`；`kill -9` 无半截文件已验证 | 断电级数据安全诉求 | `cfg(target_os="macos")` 下用 `fcntl(fd, F_FULLFSYNC)`；watcher 的 `with_follow_symlinks(false)` 在 macOS 后端不生效，需在 `process_batch` 的 `symlink_metadata` 分支补测试 | S–M |
@@ -215,9 +215,10 @@ sequenceDiagram
 | 视图行集静态导出 | `iris` 块导出为代码块 + 说明文字（spec §2.8 / ADR-0018） | 用户要「把视图当表格交出去」 | 导出时按 `view_query` 渲染静态表 | M |
 | 图片宽度 / 对齐控制 | Markdown 无标准写法，导出按原尺寸 | 真实排版需求出现（dogfood P-01 邻近） | 扩展属性块（需三形态） | S–M |
 | 无头 / CLI 导出 | v1 仅应用内导出（R9：mermaid 依赖 WebView） | 需要脚本化批量导出 | 自带 mermaid 渲染器或预渲染通道 | M |
-| 两侧镜像未覆盖边界（M3 自检后残余） | `m3-dialect-structure.json` 64 例双侧对拍；未锁：HTML 块内行内方言、多反引号行内代码、图片 src 含未转义 `)`、引用块内嵌套列表续行、引用块内 Setext、BOM 输入 | 上述任一边界在真实文档里出现分叉 | 逐条补语料并对齐（TS 需块级 HTML 掩码 / 列表栈精确化） | S–M |
-| note_ref 状态变更通知 | note_ref 派生表 + 查询时计算状态（不会陈旧） | 反链面板需要自动刷新 | `links.changed` 增补 note_ref 目标变更（目标创建/删除时通知来源文档） | S |
-| PDF 标题页与文档元数据 | 模板不渲染标题页；docx 由 Pandoc 生成 Title 段 | 投稿版 PDF 需要标题页/作者 | 模板补 `#set document` 与标题页 | S |
+| 两侧镜像未覆盖边界（M3 自检二轮后残余） | 语料 **94 例**双侧对拍；HTML 块（类型 1–7）/ 多反引号行内代码 / 引用块内列表续行 / 图片 src 括号 / 引用块内 Setext / BOM 契约均已收口。**仍未对齐**：跨行代码片段（TS 按行掩码，会多识别）、图片 title 内的 `)`、脚注定义标记后的 HTML 块、引用深度变深时类型 7 的段落判定 | 上述边界在真实文档里出现编号漂移 | 段落感知的文档级掩码 + destination 扫描器重写（风险高于收益，先观察） | S–M |
+| 长文装饰层区间重扫（R4 趋势） | 区间识别缓存进 StateField，仅 doc 变更重算；但 doc 变更仍是全文档重扫 | 公式内编辑口径 widget 开销 16.7%（超 R4 的 10% 回归线；硬门槛 50ms 仍 PASS，实测 p95 21ms） | 3 万字以上文档的公式内编辑成为瓶颈 | 按 `tr.changes` 做区间增量重算（只重扫受影响行区间） | M |
+| note_ref 状态变更通知 | **自检修复二轮已关闭**：`index_file` / `remove_file` 显式补集 note_ref 来源与目标文档并入 `links.changed`（`note_ref_links.rs` 8 例） | — | — | 已关闭 |
+| PDF 标题页与文档元数据 | **自检修复二轮已关闭**：PDF 标题块 + `#set document(title/author/date)`；docx 侧 `authors`→`author` 对齐 Pandoc 的 Title/Author 段 | 需要更完整的封面（机构/摘要页） | 模板扩封面样式 | S |
 | 协作 | **明确不做** | 永不（除非另立产品） | 需重审数据模型 | XL |
 
 > “事务型存储”在本项目中只允许指**写入协调或恢复日志**（且必须可丢弃）；把文档正文迁入数据库会违反公理 2 与 spec I1–I3，已由 [decisions.md](decisions.md) ADR-0003 排除。

@@ -128,3 +128,9 @@
 - **黄金对拍**：PDF 文本层改为**现场生成 PDF vs 入库基线**（此前是入库 PDF 与入库文本互比，永远通过）；基线缺失即失败；pypdf 缺失以 77 结束（SKIP）；`--update` 重算 PDF 文本基线；docx 文本层纳入 `word/footnotes.xml` 并补结构断言（REF 域 / 书签唯一 / gridSpan / vMerge / 脚注条数）；fixture 补齐独占段嵌入、callout 内交叉引用、纵向合并与真实 mermaid SVG 夹具（此前入库的 `mermaid-5-4.svg` 是空壳且无代码引用）。
 - **门禁与 CI**：CI/nightly 增 `fetch-export-deps.sh`（带缓存）——此前 CI 无 deps 时导出测试 `assert!` 必红；`gates.sh` 默认输出改 M3 证据目录并拒绝写入 M1a/M1b/M2 证据；CI 门禁落盘去掉 `|| true`、改 artifact 上传；`gates.sh` 修掉汇总退出码被 `tee` 吞掉的 bug。
 - 已知残余（记 architecture §7.2）：PDF 无标题页与文档元数据（模板未渲染）、docx 由 Pandoc 生成 Title 段与正文 H1 并存；嵌入展开后被嵌入文档的标题参与章计数。
+
+**自检修复二轮（2026-12-05，spec v0.36）**：
+
+- **标题块与文档元数据**：frontmatter `title` / `authors`(`author`) / `date` 进入产物——PDF 在正文前渲染标题块并写 `#set document(title/author/date)`（`date` 仅接受 `YYYY-MM-DD`，否则只渲染不写元数据，避免 typst 类型错误）；docx 侧把 `authors` 键改名为 `author` 以对齐 Pandoc 的 Title/Author 段。三件套已重建，标题块在三端一致。
+- **引用式图片**：`![alt][ref]` 通过改写单行链接引用定义的 dest 物化（此前显式失败）；定义缺失或非单行时仍显式失败，收尾校验按解析后的目标判断。
+- **导出引擎依赖门控**（ADR-0020）：typst 全家改为 `export-pdf` 特性（默认开）；`--no-default-features` 得到不含排版引擎与 ~19MB 内嵌字体的纯文本内核（285 单测全绿），未启用特性时 `export.pdf` 返回显式 `EXPORT_DEPENDENCY`。

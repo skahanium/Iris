@@ -99,3 +99,11 @@
 - **`\$` 转义与围栏定界串**：补反斜杠转义判定；围栏闭合改为「同字符且不短于开栏」（CommonMark / comrak 口径，与内核一致）。
 - **体积**：mermaid 与 KaTeX 改动态 `import()` + 空闲预加载，KaTeX 字体只保留 woff2——主 chunk gzip 420KB → 313KB，`index.html` 的 modulepreload 12 → 0，字体 1.1MB → 292KB。**冷启动（spec §4.1 <1s）未复测**，缺真实壳 + 2k vault 的端到端实测。
 - **E1 证据**：`accept-m3-render.sh` 改为窗口级截图 + `longform_rendered` marker 五项计数（`DocEditor` 新增上报）+ M2 三件套口径，默认拒绝覆盖已有证据。
+
+**自检修复二轮（2026-12-05）**：
+
+- **E1 渲染证据重跑**：`accept-m3-render.sh --force` 通过——`longform_rendered` 五项机器断言（行内公式 2 / 块级公式 1 / mermaid SVG 1 / 公式失败态 1 / mermaid 失败态 1）、窗口级截图（CGWindowID）、vault 前后 sha256 一致。
+- **输入延迟对照重跑**：等长同构（各 30,000 字符 / 260 块 / 均含表格）、5 轮交替、n=500–545/条件；正文插入口径 p95 中位数 21–22ms（widget 开销 0–5%）、公式内编辑 21ms（开销 16.7%，超 R4 的 10% 回归线，硬门槛 50ms PASS）、光标移动口径 400 样本；**debug 构建**（release 本机受阻，偏差已写入证据）。
+- **冷启动实测**：`perf-gui.sh --strict` 通过——886ms（<1s）/ 135MB（<600MB）/ 击键 P95 23ms；重建后首次冷缓存启动 1144ms 亦记录在案。
+- **光标移动采样**：DocEditor 改用捕获阶段 keydown + `selectionSet` 采样（此前挂在 `domEventHandlers` 的 keydown 晚于 CM6 keymap 的同步 dispatch，采不到样本）。
+- **镜像边界二轮**：HTML 块（类型 1–7，与 comrak `scanners.re` 逐条对齐）、多反引号行内代码（含反斜杠转义）、引用块内列表续行、图片 src 括号、引用块内 Setext、BOM 契约全部收口，语料 64 → 94 例；仍余 4 条边界记 architecture §7.2。

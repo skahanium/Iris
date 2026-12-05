@@ -113,3 +113,8 @@
 - **note_refs 逐项改写**：canonical 化失败（列表含非法项）时退化为逐项定点替换，不再整列表静默丢弃；候选文档仍无法改写时**显式记 `failed`**（`relocate_doc` / `links.rewrite` 两处），满足 spec §2.4「部分失败显式、可重试」。
 - **反链性能与悬空出口**：`properties` 无 `type` 索引且值为 JSON → 新增派生表 `note_ref_links`（NFC 目标列 + 目标/文档索引），`SCHEMA_VERSION` 7 → 8（旧库自动重建）；`view_perf.rs` 补 `backlinks` 冷启动 + p50/p95 用例（2k p95 2.80ms / 20k 35.5ms）；`links_for_source` 追加 note_ref 出链并按目标存在性置 `ok`/`dangling`（契约增量已登记 commands.md）。
 - 已知残余（记 architecture §7.2）：HTML 块内行内方言、多反引号行内代码、图片 src 含未转义 `)`、引用块内嵌套列表续行、引用块内 Setext、BOM 输入未锁语料；`links.changed` 不覆盖 note_ref 状态翻转。
+
+**自检修复二轮（2026-12-05，spec v0.36）**：
+
+- **dialect fail-closed**：`iris.yaml` 存在 `dialect` 键但无法解析为整数（坏 YAML / 非整数 / 带引号）时按未知方言**只读 + 告警**（此前 fail-open 为可写且无告警）；无 `dialect` 键或仅类型区损坏不触发只读。`tests/dialect_readonly.rs` 7 例。
+- **note_ref 状态变更通知**：目标创建 / 删除 / 改链导致 note_ref 状态翻转时，来源与目标文档都会收到 `links.changed`（note_ref 不在 `links` 表，由派生表显式补集）；`note_ref_links.rs` 8 例。

@@ -300,3 +300,19 @@
   - 负面：用户改类型仍需手编 YAML（有校验提示兜底）。
   - 可逆性：UI 可随时补；只读契约不变。
 - 重估触发：真实使用中手编 `iris.yaml` 出现阻塞痛点（改类型/加字段频率高、malformed 难修复），或 M4 dogfood 提出。
+
+## ADR-0020 · 导出引擎留在 iris-core，typst 依赖由 `export-pdf` 特性门控（完整拆 crate 后移）
+
+- 日期：2026-12-05
+- 状态：接受（自检修复）
+- 背景：M3 S2 把 typst/typst-pdf/typst-assets/typst-layout（`=0.15.1`）直接加进 `iris-core`，传递引入 typst-html/svg/realize、hayro-syntax 等未用组件，`typst-assets` 还把约 19MB 字体 `include_bytes` 进二进制。评审指出这与「文本内核」的定位冲突（编译时间、二进制体积、依赖面）。
+- 选项：
+  - A. 立即拆出 `iris-export` crate（内核不含排版引擎）
+  - B. 维持现状，只记缺口
+  - C. typst 依赖由 cargo 特性门控（默认开），完整拆 crate 后移
+- 决定：C。理由：拆 crate 需要把 `session.export_doc` / `export_assets_get` 与 `commands.rs` 的导出臂一并搬出内核（session 依赖 export，export 依赖 parser/path/error，直接搬会成环），属于跨模块重构，应在 S6/S7 或 M4 作为独立步骤做；特性门控是零风险、可验证的中间态：`cargo build --no-default-features` 得到不含排版引擎的纯文本内核（285 单测全绿），默认构建行为不变。
+- 后果：
+  - 正面：内核可选「无排版引擎」形态；`export.pdf` 在未启用特性时返回显式 `EXPORT_DEPENDENCY`（不静默降级）；PDF 相关测试按特性门控。
+  - 负面：仍是同一 crate，模块边界没有物理隔离；`export` 模块仍可访问 parser/path（这是它能安全读盘的前提）。
+  - 可逆性：拆 crate 时特性门控可直接删除。
+- 重估触发：内核编译时间/体积成为开发或发布瓶颈；或需要独立发布「无导出版」内核（CLI/移动端）；届时按 `iris-export` 拆出并把 session 的导出编排上移到外壳或独立 facade。
