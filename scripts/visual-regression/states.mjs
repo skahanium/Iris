@@ -85,6 +85,8 @@ const settleScroll = (selector, wait = 300) => ({
       stable = pending === 0 ? stable + 1 : 0;
       await new Promise((r) => setTimeout(r, 150));
     }
+    // pending 超时必须失败：静默放行会把「未落定」的坏状态截进基线
+    if (stable < 3) throw new Error("视觉回归：长文组件超时未落定（pending 未清零）");
     const el = document.querySelector(${JSON.stringify(selector)});
     if (!el) throw new Error("视觉回归：滚动目标不存在：" + ${JSON.stringify(selector)});
     let last = -1, stableTop = 0;

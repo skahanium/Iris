@@ -1,7 +1,7 @@
 Iris 门禁原始输出（v0.5.0）
-date=2026-12-05T09:56:12Z
+date=2026-12-05T10:12:44Z
 branch=v0.5.0
-head=f176651
+head=dff2c80
 rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
 node=v26.9.0
 pnpm=12.4.1
@@ -21,11 +21,11 @@ $ cargo fmt --check
 === cargo clippy ===
 $ cargo clippy --locked --all-targets -- -D warnings
    Compiling objc2-exception-helper v0.1.1
-   Compiling libsqlite3-sys v0.40.0
+    Checking libsqlite3-sys v0.40.0
    Compiling objc2 v0.6.5
+    Checking rusqlite v0.43.0
     Checking objc2-core-foundation v0.3.2
     Checking block2 v0.6.2
-    Checking rusqlite v0.43.0
     Checking dispatch2 v0.3.1
     Checking objc2-core-services v0.3.2
     Checking objc2-foundation v0.3.2
@@ -65,8 +65,8 @@ warning: failed to parse serde attribute
     Checking objc2-app-kit v0.3.2
     Checking objc2-web-kit v0.3.2
     Checking tao v0.37.3
-    Checking muda v0.20.0
     Checking window-vibrancy v0.8.1
+    Checking muda v0.20.0
     Checking rfd v0.17.2
     Checking wry v0.57.4
     Checking tauri-runtime v2.12.4
@@ -75,16 +75,15 @@ warning: failed to parse serde attribute
     Checking tauri-plugin-fs v2.7.1
     Checking tauri-plugin-dialog v2.8.4
     Checking iris-app v0.5.0 (/Users/skahanium/Iris/src-tauri)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.91s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.46s
 --- cargo clippy: PASS
 
 === cargo test ===
 $ cargo test --workspace --locked
    Compiling objc2-exception-helper v0.1.1
    Compiling psm v0.1.32
-   Compiling libsqlite3-sys v0.40.0
-   Compiling objc2 v0.6.5
    Compiling rusqlite v0.43.0
+   Compiling objc2 v0.6.5
    Compiling stacker v0.1.25
    Compiling objc2-foundation v0.3.2
    Compiling typst-eval v0.15.1
@@ -130,8 +129,8 @@ warning: failed to parse serde attribute
    Compiling objc2-app-kit v0.3.2
    Compiling objc2-web-kit v0.3.2
    Compiling tao v0.37.3
-   Compiling window-vibrancy v0.8.1
    Compiling muda v0.20.0
+   Compiling window-vibrancy v0.8.1
    Compiling rfd v0.17.2
    Compiling tauri-runtime v2.12.4
    Compiling tauri-runtime-wry v2.12.5
@@ -139,21 +138,21 @@ warning: failed to parse serde attribute
    Compiling tauri-plugin-fs v2.7.1
    Compiling tauri-plugin-dialog v2.8.4
    Compiling iris-app v0.5.0 (/Users/skahanium/Iris/src-tauri)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 32.23s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 32.32s
      Running unittests src/main.rs (target/debug/deps/iris_app-c52b41c4366cefaf)
 
 running 9 tests
 test ipc::tests::ipc_error_code_comes_from_core_error ... ok
-test ipc::tests::filter_available_respects_vault_and_index_when ... ok
 test ipc::tests::command_execute_dispatches ... ok
 test ipc::tests::capabilities_grant_close_and_confirm ... ok
+test ipc::tests::filter_available_respects_vault_and_index_when ... ok
 test ipc::tests::ipc_envelope_shapes_match_contract ... ok
 test audit::tests::cleanup_expired_removes_only_old_audit_files ... ok
 test ipc::tests::export_ts_bindings ... ok
 test audit::tests::audit_records_write_actor_hash_and_keeps_vault_clean ... ok
 test ipc::tests::state_holds_session_between_commands ... ok
 
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.18s
 
      Running unittests src/lib.rs (target/debug/deps/iris_core-d93b44d281e3c0ec)
 
@@ -161,26 +160,26 @@ running 291 tests
 test commands::tests::command_id_rule_rejects_bad_forms ... ok
 test commands::tests::execute_unknown_command_fails ... ok
 test commands::tests::execute_app_about_returns_version ... ok
-test commands::tests::execute_open_vault_dispatches ... ok
 test commands::tests::execute_when_unsatisfied_returns_unavailable ... ok
+test commands::tests::execute_open_vault_dispatches ... ok
 test commands::tests::link_commands_are_registered_with_public_contract ... ok
 test commands::tests::export_ts_bindings ... ok
-test commands::tests::execute_block_freeze_returns_id ... ok
 test commands::tests::link_commands_reject_invalid_paths_and_missing_block_text ... ok
-test commands::tests::folder_create_command_creates_empty_folder ... ok
 test commands::tests::execute_doc_save_requires_expected_hash ... ok
 test commands::tests::execute_uses_session_vault ... ok
-test commands::tests::backlink_panel_command_returns_host_intent ... ok
 test commands::tests::block_copy_link_cross_doc_and_validation ... ok
+test commands::tests::backlink_panel_command_returns_host_intent ... ok
+test commands::tests::folder_create_command_creates_empty_folder ... ok
+test commands::tests::execute_block_freeze_returns_id ... ok
 test commands::tests::registry_ids_are_unique ... ok
 test commands::tests::registry_ids_match_format_rule ... ok
 test commands::tests::registry_metadata_is_valid ... ok
-test commands::tests::link_insert_and_copy_support_same_doc_block_refs ... ok
 test commands::tests::link_insert_escapes_hash_in_filename ... ok
-test commands::tests::optional_params_wrong_type_are_invalid ... ok
-test commands::tests::link_insert_freezes_first_block_reference_then_reuses_id ... ok
-test commands::tests::open_settings_is_side_effect_free ... ok
+test commands::tests::open_quickly_is_host_intent_and_settings_command_is_registered ... ok
 test commands::tests::link_insert_formats_doc_links_with_relative_paths ... ok
+test commands::tests::link_insert_and_copy_support_same_doc_block_refs ... ok
+test commands::tests::open_settings_is_side_effect_free ... ok
+test commands::tests::link_insert_freezes_first_block_reference_then_reuses_id ... ok
 test commands::tests::when_predicates_evaluate ... ok
 test error::tests::error_codes_are_stable ... ok
 test error::tests::io_error_kind_maps_to_permission_denied ... ok
@@ -201,16 +200,16 @@ test index::tests::external_and_attachment_links_are_ignored_and_bad_link_isolat
 test index::tests::external_id_removal_is_not_repaired ... ok
 test index::tests::external_rename_leaves_old_link_dangling ... ok
 test index::tests::frontmatter_error_marks_but_keeps_blocks ... ok
-test commands::tests::open_quickly_is_host_intent_and_settings_command_is_registered ... ok
+test commands::tests::rename_move_and_rewrite_commands_are_registered_and_execute ... ok
 test index::tests::incremental_updates_only_changed_doc ... ok
 test index::tests::index_skips_symlink_outside_vault ... ok
 test index::tests::index_title_strips_only_one_suffix ... ok
 test index::tests::indexes_five_link_kinds_and_queries_both_directions ... ok
 test index::tests::link_candidates_2k_perf_budget ... ignored
 test index::tests::link_candidates_match_docs_and_effective_blocks ... ok
-test index::tests::id_uniqueness_refresh_is_incremental_at_scale ... ok
 test index::tests::link_status_reacts_to_target_doc_block_changes ... ok
 test index::tests::links_changed_includes_removed_old_targets ... ok
+test index::tests::id_uniqueness_refresh_is_incremental_at_scale ... ok
 test index::tests::nfc_link_finds_nfd_target_file ... ok
 test index::tests::note_ref_rows_follow_frontmatter_edits ... ok
 test index::tests::outline_30k_perf_budget ... ignored
@@ -324,23 +323,23 @@ test search::tests::text_snippet_keeps_utf16_offsets ... ok
 test search::tests::text_snippet_marks_all_hits_in_window ... ok
 test search::tests::text_snippet_survives_case_mapping_length_changes ... ok
 test session::tests::block_queries_fail_loudly_when_index_unavailable ... ok
-test commands::tests::rename_move_and_rewrite_commands_are_registered_and_execute ... ok
+test commands::tests::optional_params_wrong_type_are_invalid ... ok
 test session::tests::doc_exists_falls_back_to_nfc_when_index_unavailable ... ok
 test index::tests::perf_2k_first_index_and_30k_parse ... ok
+test commands::tests::view_create_and_add_row_commands ... ok
 test commands::tests::view_state_columns_clamp_numeric_and_reject_non_numeric ... ok
 test commands::tests::toggle_source_is_registered_public_and_returns_host_intent ... ok
-test commands::tests::view_state_command_roundtrip_merge_and_validation ... ok
 test commands::tests::search_command_returns_hits_and_validates_limit ... ok
-test commands::tests::view_create_and_add_row_commands ... ok
-test session::tests::freeze_allocates_globally_unique_ids ... ok
+test commands::tests::view_state_command_roundtrip_merge_and_validation ... ok
 test session::tests::block_queries_read_index_and_validate_addressing ... ok
-test session::tests::freeze_block_is_idempotent_and_writes_valid_inline_id ... ok
-test session::tests::no_vault_is_reported ... ok
+test session::tests::freeze_allocates_globally_unique_ids ... ok
 test session::tests::freeze_duplicate_id_is_reallocated_as_plain_text ... ok
-test session::tests::freeze_non_text_conflict_trailer_reallocates_and_keeps_old_line ... ok
+test session::tests::no_vault_is_reported ... ok
+test session::tests::freeze_block_is_idempotent_and_writes_valid_inline_id ... ok
 test session::tests::freeze_non_text_block_uses_trailer_line ... ok
-test session::tests::invalid_links_reports_escape_and_absolute_targets ... ok
-test session::tests::open_indexes_and_lists ... ok
+test session::tests::freeze_setext_heading_inserts_before_underline ... ok
+test session::tests::freeze_non_text_conflict_trailer_reallocates_and_keeps_old_line ... ok
+test session::tests::link_queries_and_links_changed_on_save ... ok
 test session::tests::self_write_log_shared_semantics ... ok
 test vault::tests::attachments_do_not_enter_documents_or_blocks ... ok
 test vault::tests::detect_conflicts_nfc_and_case ... ok
@@ -406,51 +405,51 @@ test view_state::tests::read_store_sanitizes_bad_keys_and_clamps_widths ... ok
 test view_state::tests::symlinked_iris_dir_is_rejected ... ok
 test view_state::tests::ts_bindings_export ... ok
 test view_state::tests::update_merges_columns_and_sort_then_clear ... ok
-test session::tests::open_replaces_vault_and_reads ... ok
 test session::tests::missing_assets_reports_absent_attachments_and_illegal_paths ... ok
-test session::tests::freeze_setext_heading_inserts_before_underline ... ok
-test session::tests::link_queries_and_links_changed_on_save ... ok
+test session::tests::open_indexes_and_lists ... ok
+test session::tests::invalid_links_reports_escape_and_absolute_targets ... ok
 test session::tests::outline_reads_index_and_strips_heading_markers ... ok
-test session::tests::save_indexes_immediately_and_filters_self_write ... ok
-test watcher::tests::batch_coalesces_links_changed_but_keeps_per_file_doc_changed ... ok
-test watcher::tests::dot_file_md_is_watched_like_scan ... ok
+test session::tests::open_replaces_vault_and_reads ... ok
 test session::tests::save_30k_document_under_100ms ... ok
-test watcher::tests::self_write_events_filtered ... ok
-test watcher::tests::external_change_within_window_not_silently_dropped ... ok
+test session::tests::save_indexes_immediately_and_filters_self_write ... ok
 test watcher::tests::continuous_external_writes_do_not_starve_index ... ok
+test watcher::tests::batch_coalesces_links_changed_but_keeps_per_file_doc_changed ... ok
+test watcher::tests::self_write_events_filtered ... ok
+test watcher::tests::session_save_does_not_emit_doc_changed ... ok
+test watcher::tests::dot_file_md_is_watched_like_scan ... ok
 test watcher::tests::external_target_change_updates_links_within_one_second ... ok
-test write::tests::case_insensitive_duplicate_rejected ... ok
+test watcher::tests::external_change_within_window_not_silently_dropped ... ok
 test write::tests::check_expected_detects_change_after_first_check ... ok
 test write::tests::create_folder_case_and_nfc_duplicate_rejected ... ok
 test write::tests::create_folder_is_single_level_and_must_not_exist ... ok
 test write::tests::create_folder_rejects_invalid_and_missing_parent ... ok
 test write::tests::create_folder_trailing_slash_tolerated ... ok
+test write::tests::case_insensitive_duplicate_rejected ... ok
 test write::tests::create_rejects_internal_symlink_dir ... ok
 test write::tests::create_rejects_symlink_dir_escape ... ok
 test write::tests::create_semantics_none_and_exists ... ok
 test write::tests::create_then_conditional_overwrite ... ok
-test write::tests::line_endings_preserved ... ok
 test write::tests::name_validation_rules ... ok
-test write::tests::rename_failure_cleans_temp_keeps_original ... ok
+test write::tests::line_endings_preserved ... ok
 test write::tests::temp_cleanup_age_based ... ok
-test watcher::tests::session_save_does_not_emit_doc_changed ... ok
-test watcher::tests::watcher_create_reflects_within_one_second ... ok
-test write::tests::write_failure_cleans_temp_keeps_original ... ok
+test write::tests::rename_failure_cleans_temp_keeps_original ... ok
 test write::tests::write_advances_mtime_on_save ... ok
+test write::tests::write_failure_cleans_temp_keeps_original ... ok
 test write::tests::write_preserves_existing_mode ... ok
+test write::tests::write_preserves_macos_xattr ... ok
 test write::tests::write_rejects_non_markdown_and_iris_cache ... ok
 test write::tests::write_rejects_symlink_target ... ok
 test write::tests::write_rejects_symlinked_iris_dir ... ok
-test write::tests::write_preserves_macos_xattr ... ok
 test write::tests::write_then_read_hash_matches ... ok
 test watcher::tests::watcher_attachment_changes_emit_docs_changed_without_index ... ok
-test watcher::tests::watcher_symlink_replacement_removes_ghost_index_row ... ok
+test watcher::tests::watcher_create_reflects_within_one_second ... ok
 test watcher::tests::watcher_directory_rename_reconciles_set ... ok
 test watcher::tests::watcher_tracks_create_modify_delete_rename ... ok
 test watcher::tests::watcher_delete_removes_from_index ... ok
+test watcher::tests::watcher_symlink_replacement_removes_ghost_index_row ... ok
 test write::tests::write_1mb_x100_no_corruption ... ok
 
-test result: ok. 287 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 43.75s
+test result: ok. 287 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 38.72s
 
      Running tests/corpus.rs (target/debug/deps/corpus-f87e6d61330a95aa)
 
@@ -472,7 +471,7 @@ test malformed_registry_without_dialect_key_stays_writable ... ok
 test malformed_registry_with_dialect_key_is_read_only ... ok
 test unparsable_dialect_fails_closed_to_read_only ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.11s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.91s
 
      Running tests/dod_sample.rs (target/debug/deps/dod_sample-309b16628769d804)
 
@@ -491,33 +490,33 @@ test self_write_log_is_atomic_per_entry ... ok
 test matrix_non_utf8_doc_isolated ... ok
 test matrix_parse_failure_flagged_others_ok ... ok
 test matrix_20mb_doc_does_not_block_others ... ok
-test matrix_posix_odd_name_does_not_break_open ... ok
+test matrix_readonly_vault_save_fails_clearly ... ok
 test matrix_corrupt_index_rebuilds_without_touching_files ... ok
 test matrix_external_rename_invalidates_open_doc ... ok
-test matrix_readonly_vault_save_fails_clearly ... ok
+test matrix_posix_odd_name_does_not_break_open ... ok
 
-test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 6.12s
+test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 6.04s
 
      Running tests/export_filter.rs (target/debug/deps/export_filter-340d60225f994db2)
 
 running 17 tests
 test block_ids_strip_and_anchor ... ok
+test embeds_expand_recursively_and_dangling_placeholder ... ok
 test callout_known_to_div_unknown_stays_quote ... ok
 test embeds_respect_vault_boundary_and_block_fragment ... ok
-test embeds_expand_recursively_and_dangling_placeholder ... ok
-test html_table_bad_structure_fails_explicitly ... ok
-test bookmarks_unique_for_duplicate_ids ... ok
-test mermaid_corpus_matches_shared_fixture ... ok
 test cross_doc_links_degrade_to_annotation ... ok
+test html_table_bad_structure_fails_explicitly ... ok
+test mermaid_corpus_matches_shared_fixture ... ok
 test footnote_repeats_share_number ... ok
-test html_table_merge_rowspan_quotes_entities_and_escaping ... ok
 test callout_with_inner_crossref_and_image_does_not_fail ... ok
 test mermaid_sources_in_covers_embedded_docs ... ok
-test unnumbered_and_dangling_crossrefs_degrade ... ok
-test pdf_title_block_from_frontmatter ... ok
+test bookmarks_unique_for_duplicate_ids ... ok
+test html_table_merge_rowspan_quotes_entities_and_escaping ... ok
 test mermaid_keys_are_content_hashes_with_bare_source ... ok
-test images_materialized_and_boundary_enforced ... ok
+test pdf_title_block_from_frontmatter ... ok
+test unnumbered_and_dangling_crossrefs_degrade ... ok
 test numbering_baked_and_crossrefs_target_specific ... ok
+test images_materialized_and_boundary_enforced ... ok
 
 test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
@@ -530,26 +529,26 @@ test golden_fixture_three_outputs ... ok
 test asset_url_resolves_within_vault_only ... ok
 test failure_injection_explicit ... ok
 
-test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 9.96s
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 5.57s
 
      Running tests/index_integrity.rs (target/debug/deps/index_integrity-9a5a60be48ea7b85)
 
 running 6 tests
 test fifo_write_target_is_rejected_without_blocking ... ok
+test stale_index_does_not_hide_incoming_link_on_rename ... ok
 test view_state_key_migrates_on_view_rename ... ok
 test view_state_column_widths_clamp_instead_of_rejecting ... ok
-test stale_index_does_not_hide_incoming_link_on_rename ... ok
 test index_verify_repairs_divergence ... ok
 test reconcile_detects_same_size_same_mtime_rewrite ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.89s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.94s
 
      Running tests/links.rs (target/debug/deps/links-f2514c8ddbf2d7ab)
 
 running 1 test
 test links_fixture_matches_golden ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 
      Running tests/m1b_corpus.rs (target/debug/deps/m1b_corpus-346c10f0b725046a)
 
@@ -561,14 +560,14 @@ test search_cases_execute_golden_vectors ... ok
 test rename_corpus_links_match_golden ... ok
 test rename_cases_execute_golden_vectors ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.45s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.07s
 
      Running tests/m1b_dod.rs (target/debug/deps/m1b_dod-1dc1dc52e99303ee)
 
 running 1 test
 test curated_100_docs_properties_search_and_rename ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.82s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.07s
 
      Running tests/m2_corpus.rs (target/debug/deps/m2_corpus-43d3d46291cbc0c5)
 
@@ -580,7 +579,7 @@ test query_golden_referential_integrity ... ok
 test view_fixtures_parse_and_registry_covers_fields ... ok
 test query_golden_self_consistency ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running tests/m3_corpus.rs (target/debug/deps/m3_corpus-ac6a38cd2c8f976e)
 
@@ -597,26 +596,26 @@ test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running tests/note_ref_links.rs (target/debug/deps/note_ref_links-fab0cd71f845bd93)
 
 running 8 tests
-test move_keeps_note_ref_targets_but_content_links_rebase ... ok
-test links_for_source_marks_dangling_note_ref ... ok
-test note_ref_target_creation_emits_links_changed ... ok
-test links_for_source_lists_existing_note_ref_as_ok ... ok
-test backlinks_include_note_ref_sources ... ok
-test note_refs_list_partial_hit_splits_ok_and_dangling ... ok
-test backlinks_for_never_exposes_dangling_note_ref_from_source_side ... ok
 test rename_rewrites_note_ref_and_list_items ... ok
+test note_refs_list_partial_hit_splits_ok_and_dangling ... ok
+test links_for_source_marks_dangling_note_ref ... ok
+test links_for_source_lists_existing_note_ref_as_ok ... ok
+test move_keeps_note_ref_targets_but_content_links_rebase ... ok
+test note_ref_target_creation_emits_links_changed ... ok
+test backlinks_for_never_exposes_dangling_note_ref_from_source_side ... ok
+test backlinks_include_note_ref_sources ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.54s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.08s
 
      Running tests/paths.rs (target/debug/deps/paths-f2aa8a9fcdefed16)
 
 running 8 tests
 test item6_link_paths_normalize_nfc_both_ways ... ok
 test item4_illegal_chars_rejected ... ok
-test item7_non_utf8_filename_skipped_with_warning ... ok
-test item3_reserved_names_rejected ... ok
 test item1_nfc_nfd_conflict_warned_and_create_rejected ... ok
+test item3_reserved_names_rejected ... ok
 test item8_invalid_name_reported_and_create_rejected ... ok
+test item7_non_utf8_filename_skipped_with_warning ... ok
 test item5_escape_and_symlink_refused ... ok
 test item2_case_conflict_warned_and_create_rejected ... ok
 
@@ -629,24 +628,24 @@ test properties_get_loudly_when_index_unavailable ... ok
 test bad_yaml_props_empty_and_parse_error_keeps_body ... ok
 test schema_v4_property_rows_resolved_by_registry ... ok
 test nfd_filename_properties_readable ... ok
-test incremental_index_matches_rebuild ... ok
 test rebuild_twice_identical_rows_and_vault_untouched ... ok
+test incremental_index_matches_rebuild ... ok
 test unknown_type_and_unsupported_rows ... ok
-test session_properties_get_snapshot_and_errors ... ok
 test registry_change_revalidates_on_read ... ok
+test session_properties_get_snapshot_and_errors ... ok
 test perf_2k_single_doc_property_read ... ok
 test types_get_missing_and_malformed_registry ... ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.44s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.94s
 
      Running tests/property_set.rs (target/debug/deps/property_set-be77a0e416026388)
 
 running 11 tests
+test command_layer_property_set_contract ... ok
+test crlf_preserved_on_disk ... ok
 test eight_types_write_read_roundtrip ... ok
 test comments_order_and_unknown_keys_preserved ... ok
-test command_layer_property_set_contract ... ok
 test null_deletes_key_and_empty_values_keep ... ok
-test crlf_preserved_on_disk ... ok
 test mode_preserved_and_mtime_advances ... ok
 test readonly_dir_fails_and_keeps_original ... ok
 test dots_close_insert_and_create_block ... ok
@@ -654,31 +653,31 @@ test write_conflict_on_external_change_and_stale_save ... ok
 test rejects_unsupported_bad_frontmatter_newline_and_types ... ok
 test golden_write_cases_from_corpus ... ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.22s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.14s
 
      Running tests/rename.rs (target/debug/deps/rename-83e1a31c1e9ecef7)
 
 running 8 tests
 test weird_names_roundtrip_with_percent_encoding ... ok
-test invalid_names_paths_and_missing_sources_are_rejected ... ok
-test rename_rewrites_incoming_links_and_preserves_link_semantics ... ok
 test move_rebases_outgoing_assets_and_rewrites_incoming_links ... ok
+test invalid_names_paths_and_missing_sources_are_rejected ... ok
 test twenty_consecutive_renames_keep_links_alive ... ok
-test links_rewrite_partial_returns_structured_error ... ok
+test rename_rewrites_incoming_links_and_preserves_link_semantics ... ok
 test partial_rewrite_reports_failed_docs_and_retry_converges ... ok
 test case_only_and_nfc_only_renames_are_allowed_without_duplicates ... ok
+test links_rewrite_partial_returns_structured_error ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.83s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.90s
 
      Running tests/search.rs (target/debug/deps/search-8e6a27f28adb2c41)
 
 running 9 tests
 test search_2k_p95_budget ... ignored, 2k 搜索预算；发布门/夜间显式运行
-test search_title_hit_has_null_address_and_wins_order ... ok
-test search_short_query_falls_back_and_marks_flag ... ok
 test search_limit_is_clamped_and_dedupes_blocks ... ok
-test search_special_chars_are_literal_and_empty_is_empty ... ok
+test search_short_query_falls_back_and_marks_flag ... ok
 test search_fts_body_returns_block_address_snippet_and_ranges ... ok
+test search_special_chars_are_literal_and_empty_is_empty ... ok
+test search_title_hit_has_null_address_and_wins_order ... ok
 test search_clears_rows_when_doc_becomes_unreadable ... ok
 test search_multi_segment_query_uses_fts_and_requires_exact_substring ... ok
 test search_rebuild_and_incremental_are_consistent ... ok
@@ -688,8 +687,8 @@ test result: ok. 8 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; fini
      Running tests/typst_pdf.rs (target/debug/deps/typst_pdf-ac42f5f478f9d6db)
 
 running 6 tests
-test empty_fragment_still_compiles ... ok
 test illegal_source_returns_err_with_location ... ok
+test empty_fragment_still_compiles ... ok
 test warnings_are_errors ... ok
 test footnote_repeat_marker_compiles ... ok
 test missing_cjk_font_fails_instead_of_tofu ... ok
@@ -712,24 +711,24 @@ test result: ok. 0 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; fini
      Running tests/view_query.rs (target/debug/deps/view_query-02617983a8e1df94)
 
 running 16 tests
+test incremental_index_updates_view_rows ... ok
+test add_row_derives_row_type_and_stays_editable ... ok
 test duplicate_columns_are_deduped ... ok
 test m2_error_matrix_failure_injection ... ok
-test add_row_rejects_unresolvable_or_unregistered_row_type ... ok
-test incremental_index_updates_view_rows ... ok
 test bad_syntax_views_report_errors_not_rows ... ok
-test add_row_derives_row_type_and_stays_editable ... ok
 test board_group_field_is_projected ... ok
-test view_query_reports_multiple_iris_blocks_as_error ... ok
-test view_query_rejects_non_view_and_missing_paths ... ok
+test add_row_rejects_unresolvable_or_unregistered_row_type ... ok
 test rebuild_twice_identical_and_vault_untouched ... ok
 test suspected_view_with_broken_frontmatter_returns_errors ... ok
 test view_query_or_not_parens_end_to_end ... ok
+test view_query_rejects_non_view_and_missing_paths ... ok
 test view_query_returns_folder_and_row_type ... ok
-test view_query_unknown_layout_warns_but_keeps_rows ... ok
+test view_query_reports_multiple_iris_blocks_as_error ... ok
 test views_list_and_virtual_fields ... ok
+test view_query_unknown_layout_warns_but_keeps_rows ... ok
 test query_golden_executes ... ok
 
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.73s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.79s
 
    Doc-tests iris_core
 warning: failed to parse serde attribute
@@ -762,7 +761,7 @@ $ git -C /Users/skahanium/Iris diff --exit-code -- src/ipc/bindings
 $ pnpm install --frozen-lockfile
 ✓ Lockfile passes supply-chain policies (verified 9h ago)
 Lockfile is up to date, resolution step is skipped
-Done in 27ms using pnpm v12.4.1
+Done in 52ms using pnpm v12.4.1
 --- pnpm install: PASS
 
 === check-version ===
@@ -837,69 +836,69 @@ $ vitest run
 
 [1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90m/Users/skahanium/Iris[39m
 
- [32m✓[39m src/shell/__tests__/FileTree.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 322[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/renderMermaid.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 430[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/FileTree.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[32m 267[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/renderMermaid.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 424[2mms[22m[39m
    [32m✓[39m mermaid 渲染封装（M3 S3） [2m(7)[22m
-     [33m[2m✓[22m[39m 真实渲染：flowchart → SVG[33m 392[2mms[22m[39m
- [32m✓[39m src/__tests__/AppViewCommit.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 286[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/ViewPane.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 620[2mms[22m[39m
+     [33m[2m✓[22m[39m 真实渲染：flowchart → SVG[33m 389[2mms[22m[39m
+ [32m✓[39m src/__tests__/AppViewCommit.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 237[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/ViewPane.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 584[2mms[22m[39m
 [90mstdout[2m | src/shell/__tests__/fuzzy.test.ts[2m > [22m[2mfuzzyFilter[2m > [22m[2m2k 路径全量评分 < 50ms（取 5 次最小值，压掉测试机噪声）
-[22m[39m2k 路径 ⌘P 全量评分 5 次最小耗时：17.04ms
+[22m[39m2k 路径 ⌘P 全量评分 5 次最小耗时：17.70ms
 
- [32m✓[39m src/shell/__tests__/fuzzy.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 148[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longformViews.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 181[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/SearchPanel.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 1015[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/fuzzy.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 150[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longformViews.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 178[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/SettingsPanel.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[32m 134[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/SearchPanel.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 1001[2mms[22m[39m
    [32m✓[39m SearchPanel [2m(5)[22m
-     [33m[2m✓[22m[39m 查询变化后保留上一轮结果但标记过期，防抖期间 Enter 不打开旧命中[33m 322[2mms[22m[39m
-     [33m[2m✓[22m[39m 空结果与错误状态[33m 314[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/SettingsPanel.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[32m 115[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/linkCompletion.test.ts [2m([22m[2m15 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 1038[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longformDecor.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 109[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/ime.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 125[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/BacklinksPanel.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 73[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/PropertiesPanel.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[32m 143[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/QuickOpen.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[32m 106[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/DocEditor.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[32m 193[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/Modal.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[32m 92[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/blockIds.test.ts [2m([22m[2m24 tests[22m[2m)[22m[32m 122[2mms[22m[39m
+     [33m[2m✓[22m[39m 查询变化后保留上一轮结果但标记过期，防抖期间 Enter 不打开旧命中[33m 312[2mms[22m[39m
+     [33m[2m✓[22m[39m 空结果与错误状态[33m 315[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/linkCompletion.test.ts [2m([22m[2m15 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 1026[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/ime.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 124[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/StatusBar.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 54[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longformDecor.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 130[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/PropertiesPanel.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[32m 120[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/DocEditor.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[32m 168[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/Modal.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[32m 76[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/blockIds.test.ts [2m([22m[2m24 tests[22m[2m)[22m[32m 131[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/PathDialog.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 69[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/BacklinksPanel.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 102[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/QuickOpen.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[32m 81[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/TopBar.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 94[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/ConflictDialog.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 61[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/CommandPalette.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[32m 95[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/TopBar.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 80[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/PathDialog.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 77[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/ConflictDialog.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 76[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/StatusBar.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 103[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/linkDisplay.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 60[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longformDecorPerf.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 34[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/AppErrorBoundary.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 41[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/Resizer.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 33[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/panelQueries.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 41[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/renderMermaidCache.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 24[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/tree.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 18[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/appearance.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 12[2mms[22m[39m
- [32m✓[39m src/ipc/__tests__/commands.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/dialect.test.ts [2m([22m[2m95 tests[22m[2m)[22m[32m 12[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/autosave.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 13[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longform.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/__tests__/App.test.tsx [2m([22m[2m55 tests[22m[2m)[22m[33m 3635[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/viewNote.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/backlinks.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/properties.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/linkDisplay.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 55[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/AppErrorBoundary.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 61[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/Resizer.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longformDecorPerf.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 57[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/renderMermaidCache.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/panelQueries.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/appearance.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/autosave.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/dialect.test.ts [2m([22m[2m95 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/tree.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/__tests__/App.test.tsx [2m([22m[2m55 tests[22m[2m)[22m[33m 3474[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/linkHover.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 16[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/keymap.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 18[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/outline.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/linkHover.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 10[2mms[22m[39m
- [32m✓[39m src/ipc/__tests__/exportAssets.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 12[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/navigation.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 9[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/copy.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/tabs.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/outline.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/properties.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/navigation.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/ipc/__tests__/commands.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/viewNote.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longform.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/prefs.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/backlinks.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/ipc/__tests__/exportAssets.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/copy.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 2[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/readonly.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/prefs.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/tabs.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 2[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/commandContext.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m48 passed[39m[22m[90m (48)[39m
 [2m      Tests [22m [1m[32m486 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (487)[39m
-[2m   Start at [22m 18:01:26
-[2m   Duration [22m 5.40s[2m (environment 54%, tests 35%, import 9%, transform 1%, setup 1%)[22m
+[2m   Start at [22m 18:17:31
+[2m   Duration [22m 5.37s[2m (environment 56%, tests 33%, import 8%, transform 1%, setup 1%)[22m
 
-[2mEnvironment [22m [33mjsdom was created 48 times[39m[2m · 14.78s total, 54% of tracked time[22m
+[2mEnvironment [22m [33mjsdom was created 48 times[39m[2m · 15.82s total, 56% of tracked time[22m
 [2m            [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it across files)[22m
 [2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
 
@@ -1008,7 +1007,7 @@ dist/assets/index-CWgHXNj5.js                         1,000.51 kB │ gzip: 329.
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 389ms
+✓ built in 413ms
 --- pnpm build: PASS
 
 === Tauri 构建（debug --no-bundle） ===
@@ -1120,7 +1119,7 @@ dist/assets/index-CWgHXNj5.js                         1,000.51 kB │ gzip: 329.
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 374ms
+✓ built in 362ms
    Compiling objc2-exception-helper v0.1.1
    Compiling objc2 v0.6.5
    Compiling psm v0.1.32
@@ -1132,8 +1131,8 @@ dist/assets/index-CWgHXNj5.js                         1,000.51 kB │ gzip: 329.
    Compiling objc2-core-foundation v0.3.2
    Compiling block2 v0.6.2
    Compiling rusqlite v0.43.0
-   Compiling typst v0.15.1
    Compiling dispatch2 v0.3.1
+   Compiling typst v0.15.1
    Compiling objc2-core-services v0.3.2
    Compiling notify v9.0.0
    Compiling iris-core v0.5.0 (/Users/skahanium/Iris/crates/iris-core)
@@ -1156,8 +1155,8 @@ warning: failed to parse serde attribute
    Compiling objc2-app-kit v0.3.2
    Compiling objc2-web-kit v0.3.2
    Compiling tao v0.37.3
-   Compiling muda v0.20.0
    Compiling window-vibrancy v0.8.1
+   Compiling muda v0.20.0
    Compiling rfd v0.17.2
    Compiling tauri-runtime v2.12.4
    Compiling tauri-runtime-wry v2.12.5
@@ -1165,7 +1164,7 @@ warning: failed to parse serde attribute
    Compiling tauri-plugin-fs v2.7.1
    Compiling tauri-plugin-dialog v2.8.4
    Compiling iris-app v0.5.0 (/Users/skahanium/Iris/src-tauri)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.16s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.77s
        Built application at: /Users/skahanium/Iris/target/debug/iris-app
 --- Tauri 构建（debug --no-bundle）: PASS
 
@@ -1278,7 +1277,7 @@ warning: failed to parse serde attribute
   | #[serde(skip_serializing_if = "Option::is_none")]
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.39s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.45s
      Running tests/export_pipeline.rs (target/debug/deps/export_pipeline-1d079cb571b6d5d1)
 
 running 1 test
@@ -1292,7 +1291,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; fini
 现场 PDF 文本 1626 字符 / 基线 PDF 文本 1626 字符（归一空白后）
 PDF 文本层 diff 通过（现场 /Users/skahanium/Iris/crates/iris-core/../../target/m3-golden/fixture.pdf vs 基线 /Users/skahanium/Iris/tests/golden/m3-export/expected/fixture.pdf）
 == 文档级回归（报告用）
--rw-r--r--@ 1 skahanium  staff  115477 Dec  5 18:02 /Users/skahanium/Iris/crates/iris-core/../../target/m3-golden/fixture.pdf
+-rw-r--r--@ 1 skahanium  staff  115477 Dec  5 18:18 /Users/skahanium/Iris/crates/iris-core/../../target/m3-golden/fixture.pdf
 -rw-r--r--@ 1 skahanium  staff   54431 Dec  5 11:13 /Users/skahanium/Iris/tests/golden/m3-export/expected/fixture.docx
 -rw-r--r--@ 1 skahanium  staff  115477 Dec  5 11:13 /Users/skahanium/Iris/tests/golden/m3-export/expected/fixture.pdf
 -rw-r--r--@ 1 skahanium  staff    3373 Dec  5 11:13 /Users/skahanium/Iris/tests/golden/m3-export/expected/fixture.typst
@@ -1318,12 +1317,11 @@ warning: failed to parse serde attribute
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
 ..........
-崩溃注入 10 轮全部通过：真实写入 39 次、无半截文件、生产清理边界正确、索引每轮可重建
+崩溃注入 10 轮全部通过：真实写入 36 次、无半截文件、生产清理边界正确、索引每轮可重建
 --- 内核崩溃烟测: PASS
 
 === 基准可编译 ===
 $ cargo bench -p iris-core --bench m0 --no-run
-   Compiling iris-core v0.5.0 (/Users/skahanium/Iris/crates/iris-core)
 warning: failed to parse serde attribute
   | 
   | #[serde(skip_serializing_if = "Option::is_none")]
@@ -1339,7 +1337,7 @@ warning: failed to parse serde attribute
   | #[serde(skip_serializing_if = "Option::is_none")]
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
-    Finished `bench` profile [optimized] target(s) in 8.43s
+    Finished `bench` profile [optimized] target(s) in 0.29s
   Executable benches/m0.rs (target/release/deps/m0-3bbbedab5985531c)
 --- 基准可编译: PASS
 
