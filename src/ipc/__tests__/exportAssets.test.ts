@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { collectExportAssets } from "../exportAssets";
+import corpusRaw from "../../../tests/corpus/m3-mermaid.json?raw";
+
+// 内核 `export_assets_get` 的真实载荷形态由语料固定（剥掉围栏的裸 mermaid
+// 源码 + 内容哈希 key）：这里用真实 expect 形态驱动外壳通道，验证 source 逐字
+// 传给渲染器、key 原样保留——不 mock 掉这条接缝。
+
+type CorpusCase = {
+  name: string;
+  markdown: string;
+  expect: Array<{ key: string; source: string }>;
+};
+const corpus = JSON.parse(corpusRaw) as { version: number; cases: CorpusCase[] };
 
 describe("导出 SVG 预渲染通道（M3 S3，spec §2.8）", () => {
   const sources = [
@@ -51,5 +63,46 @@ describe("导出 SVG 预渲染通道（M3 S3，spec §2.8）", () => {
     const r = await collectExportAssets("doc.md", render, emptyList);
     expect(r).toEqual({ ok: true, assets: [] });
     expect(render).not.toHaveBeenCalled();
+  });
+
+  it("清单读取失败显式中断（不抛错、不产出缺图导出）", async () => {
+    const failing = vi.fn(async () => {
+      throw new Error("索引不可用");
+    });
+    const render = vi.fn();
+    const r = await collectExportAssets("doc.md", render, failing);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.message).toContain("读取导出资源清单失败");
+      expect(r.message).toContain("索引不可用");
+    }
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it("语料驱动：内核清单的裸源码逐字传给渲染器，key 原样保留", async () => {
+    expect(corpus.version).toBe(1);
+    expect(corpus.cases.length).toBeGreaterThan(0);
+    for (const c of corpus.cases) {
+      const seen: string[] = [];
+      const render = vi.fn(async (source: string) => {
+        seen.push(source);
+        return {
+          ok: true as const,
+          svg: "<svg xmlns='http://www.w3.org/2000/svg'></svg>",
+        };
+      });
+      const corpusList = vi.fn(async () => c.expect);
+      const r = await collectExportAssets(c.name, render, corpusList);
+      expect(r.ok).toBe(true);
+      if (!r.ok) continue;
+      // 逐字相等：外壳不得再剥围栏、trim 或改写源码
+      expect(seen).toEqual(c.expect.map((e) => e.source));
+      expect(r.assets.map((a) => a.key)).toEqual(c.expect.map((e) => e.key));
+      for (const e of c.expect) {
+        expect(e.source).not.toContain("```");
+        // key = mm-<fnv1a64(裸源码)>；同源码第 n 次出现带 -n
+        expect(e.key).toMatch(/^mm-[0-9a-f]{16}(-\d+)?$/);
+      }
+    }
   });
 });

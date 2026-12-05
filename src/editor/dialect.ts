@@ -3,9 +3,18 @@
 // callout/脚注/交叉引用语义）。本模块是纯函数，不依赖 CM6；S3/S4 的装饰层
 // 消费这里的识别结果。
 //
-// 边界（语料同此边界）：行级实现只覆盖 ATX 标题；Setext 标题不参与本模块的
-// 编号与锚点识别（Rust 侧支持，语料不测；装饰层若需覆盖再扩展）。
-// 围栏代码整段跳过；行内代码先剥离再扫引用/脚注/图题注。
+// 与内核逐条对齐的口径（分歧一律以语料为准）：
+// - 标题：顶层 ATX（≤3 空格前导、`#` 独占行）与顶层 Setext（段落 + `=`/`-` 下划线）
+//   参与编号与 `{#sec:id}` 锚点；引用块与列表项内的标题两侧都不计（内核跳过引用块内
+//   Heading 块，列表项内的标题本就不产块）。
+// - 代码：围栏（按开栏完整定界串比较）与缩进代码（相对列表内容缩进 ≥4，且不能打断
+//   段落）整段跳过；行内代码按等长空格掩码后再扫引用/脚注/图题注。
+// - 脚注：只有存在定义的引用才计号（comrak 不为无定义引用建节点）；定义块内的引用
+//   不计号；未被引用的定义块整体不产生行内方言（comrak 丢弃该块）。
+// - 图题注：alt 取源码原文（不解码实体/转义）；属性块内允许其它 token。
+// - 表题注：题注行 + 下一非空行必须是真 GFM 表（表头含 `|` 且分隔行单元格数一致）
+//   或 `<table` 开头的 HTML 块，且不在引用块/列表项内。
+// - callout：引用块（任意嵌套深度）段落首行的 `[!type]`；列表项内的引用不算。
 
 export interface HeadingDialect {
   text: string;
@@ -57,25 +66,38 @@ export interface DialectStructure {
 /** spec §2.7 callout 封闭类型清单（v0.32）。 */
 export const CALLOUT_TYPES = ["note", "tip", "important", "warning", "caution", "quote"] as const;
 
-const ID_TOKEN = /\^[a-z0-9]{5}$/;
+const ID_TOKEN = /^\^[a-z0-9]{5}$/;
 const SEC_ID = /^#sec:([A-Za-z0-9_-]+)$/;
 const TBL_ID = /^#tbl:([A-Za-z0-9_-]+)$/;
+const FIG_ID = /^#fig:([A-Za-z0-9_-]+)$/;
+const DEF_LINE = /^\[\^([^[\]]+)\]:/;
+const CALLOUT_LINE = /^\[!([a-z0-9]+)\]([\s\S]*)$/;
+const XREF = /\[@(fig|tbl|sec):([A-Za-z0-9_-]+)\]/g;
+const FN_REF = /\[\^([^[\]]+)\]/g;
 
+/** 与内核 `split_trailing_attrs` 同语义：行尾 `{…}`，且 `{` 前必须是行首/空白。 */
 function splitTrailingAttrs(s: string): { before: string; inner: string | null } {
-  const trimmed = s.replace(/[\s]+$/, "");
+  const trimmed = s.replace(/\s+$/, "");
   const open = trimmed.lastIndexOf("{");
   if (!trimmed.endsWith("}") || open < 0) return { before: trimmed, inner: null };
-  if (open > 0 && !/[\s\n]/.test(trimmed[open - 1])) return { before: trimmed, inner: null };
+  if (open > 0 && !/[ \t\n]/.test(trimmed[open - 1])) return { before: trimmed, inner: null };
   const inner = trimmed.slice(open + 1, -1);
   if (/[{}\n]/.test(inner)) return { before: trimmed, inner: null };
-  return { before: trimmed.slice(0, open).replace(/[\s]+$/, ""), inner };
+  return { before: trimmed.slice(0, open).replace(/[ \t\n]+$/, ""), inner };
 }
 
+/** 与内核 `strip_trailing_block_id` 同语义：行尾 ` ^id`（5 位 base36）。 */
 function stripTrailingBlockId(s: string): string {
-  const trimmed = s.replace(/[\s]+$/, "");
-  const idm = trimmed.match(/^(.*\s)(\^[a-z0-9]{5})$/);
-  if (idm && ID_TOKEN.test(idm[2])) return idm[1].replace(/[\s]+$/, "");
-  return trimmed;
+  const trimmed = s.replace(/[ \t\r\n]+$/, "");
+  let cut = -1;
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    if (trimmed[i] === " " || trimmed[i] === "\t") {
+      cut = i;
+      break;
+    }
+  }
+  if (cut < 0 || !ID_TOKEN.test(trimmed.slice(cut + 1))) return trimmed;
+  return trimmed.slice(0, cut).replace(/[ \t]+$/, "");
 }
 
 function parseSecAttrs(inner: string): { unnumbered: boolean; secId: string | null } {
@@ -97,16 +119,16 @@ function parseSecAttrs(inner: string): { unnumbered: boolean; secId: string | nu
   return { unnumbered, secId };
 }
 
+/** 标题显示文本：只剥行尾块 ID 与属性块（双向顺序），不剥 `#`（ATX 前缀已由调用方切出）。 */
 function headingPlainText(content: string): string {
-  // content 已不含 `#` 级别前缀（ATX 正则切出）；只剥块 ID 与属性块
-  // （双向顺序），不得再剥 `#`——标题本身以 `#` 开头时必须保留。
   const noId = stripTrailingBlockId(content);
   const { before } = splitTrailingAttrs(noId);
   return stripTrailingBlockId(before).trim();
 }
 
-function stripInlineCode(line: string): string {
-  return line.replace(/`[^`]*`/g, " ");
+/** 行内代码掩码：等长空格替换，保留偏移以便回到原文取 alt/题注。 */
+function maskInlineCode(line: string): string {
+  return line.replace(/`[^`]*`/g, (m) => " ".repeat(m.length));
 }
 
 /** 省略前导零分量（spec v0.33）：自 H2/H3 起笔首节为 1 而非 0.1。 */
@@ -116,8 +138,385 @@ function formatNumber(counters: number[], level: number): string {
   return slice.slice(start < 0 ? 0 : start).join(".");
 }
 
+function indentColumns(s: string): number {
+  let n = 0;
+  for (const ch of s) {
+    if (ch === " ") n += 1;
+    else if (ch === "\t") n += 4 - (n % 4);
+    else break;
+  }
+  return n;
+}
+
+function leadingBlankLength(s: string): number {
+  let i = 0;
+  while (i < s.length && (s[i] === " " || s[i] === "\t")) i += 1;
+  return i;
+}
+
+const QUOTE_MARK = /^[ \t]{0,3}>[ \t]?/;
+
+/** 剥引用块前缀：`> > x` → depth 2。返回消耗的列数（供列表缩进换算）。 */
+function stripQuote(line: string): { depth: number; rest: string; cols: number } {
+  let rest = line;
+  let depth = 0;
+  let cols = 0;
+  for (;;) {
+    const m = QUOTE_MARK.exec(rest);
+    if (!m) break;
+    const marker = m[0].indexOf(">");
+    cols += indentColumns(m[0].slice(0, marker)) + 1 + (m[0].length - marker - 1);
+    depth += 1;
+    rest = rest.slice(m[0].length);
+  }
+  return { depth, rest, cols };
+}
+
+/** ATX 标题：1–6 个 `#` + 空白或行尾；`#foo` / 七个 `#` 都不是标题。 */
+function matchAtx(content: string): { level: number; body: string } | null {
+  const m = /^(#{1,6})/.exec(content);
+  if (!m) return null;
+  const rest = content.slice(m[1].length);
+  if (rest.length > 0 && rest[0] !== " " && rest[0] !== "\t") return null;
+  return { level: m[1].length, body: rest.replace(/^[ \t]+/, "") };
+}
+
+function fenceMarkOf(content: string): string | null {
+  const m = /^(`{3,}|~{3,})/.exec(content);
+  return m ? m[1] : null;
+}
+
+function isFenceClose(content: string, mark: string): boolean {
+  const m = /^(`{3,}|~{3,})[ \t]*$/.exec(content);
+  if (!m) return false;
+  return m[1][0] === mark[0] && m[1].length >= mark.length;
+}
+
+function isThematicBreak(content: string): boolean {
+  return /^([-*_])([ \t]*\1){2,}[ \t]*$/.test(content);
+}
+
+function isSetextUnderline(content: string): 1 | 2 | null {
+  if (/^=+[ \t]*$/.test(content)) return 1;
+  if (/^-+[ \t]*$/.test(content)) return 2;
+  return null;
+}
+
+/** 列表项标记：返回标记长度与其后空白列数（无内容时按 1 列计）。 */
+function matchListMarker(content: string): { len: number; spaces: number; rest: string } | null {
+  const m = /^([-*+]|\d{1,9}[.)])([ \t]+|$)/.exec(content);
+  if (!m) return null;
+  const spaces = m[2].length === 0 ? 1 : m[2].length;
+  return { len: m[1].length, spaces, rest: content.slice(m[0].length) };
+}
+
+function splitRowCells(row: string): string[] | null {
+  let s = row.trim();
+  if (!s.includes("|")) return null;
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  const cells: string[] = [];
+  let cur = "";
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "\\") {
+      cur += ch + (s[i + 1] ?? "");
+      i += 1;
+      continue;
+    }
+    if (ch === "|") {
+      cells.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  cells.push(cur);
+  return cells;
+}
+
+/** GFM 真表格：表头行含 `|` 且分隔行单元格数一致、每格都是 `-+`（可带对齐冒号）。 */
+function isTableStart(header: string, delimiter: string): boolean {
+  const h = splitRowCells(header);
+  const d = splitRowCells(delimiter);
+  if (!h || !d || h.length !== d.length) return false;
+  return d.every((c) => /^:?-+:?$/.test(c.trim()));
+}
+
+/** 扫 `![alt](src){#fig:id}`：alt/属性块取源码原文，属性块内允许其它 token。 */
+function scanFigures(masked: string, raw: string): { figId: string; caption: string }[] {
+  const out: { figId: string; caption: string }[] = [];
+  let i = 0;
+  while (i < masked.length) {
+    const start = masked.indexOf("![", i);
+    if (start < 0) break;
+    let altEnd = -1;
+    let depth = 0;
+    for (let j = start + 2; j < masked.length; j++) {
+      const ch = masked[j];
+      if (ch === "\\") {
+        j += 1;
+        continue;
+      }
+      if (ch === "[") depth += 1;
+      else if (ch === "]") {
+        if (depth === 0) {
+          altEnd = j;
+          break;
+        }
+        depth -= 1;
+      }
+    }
+    if (altEnd < 0 || masked[altEnd + 1] !== "(") {
+      i = start + 2;
+      continue;
+    }
+    let srcEnd = -1;
+    let pdepth = 0;
+    for (let j = altEnd + 2; j < masked.length; j++) {
+      const ch = masked[j];
+      if (ch === "\\") {
+        j += 1;
+        continue;
+      }
+      if (ch === "(") pdepth += 1;
+      else if (ch === ")") {
+        if (pdepth === 0) {
+          srcEnd = j;
+          break;
+        }
+        pdepth -= 1;
+      }
+    }
+    if (srcEnd < 0) {
+      i = altEnd + 1;
+      continue;
+    }
+    let p = srcEnd + 1;
+    while (p < masked.length && (masked[p] === " " || masked[p] === "\t")) p += 1;
+    const close = masked[p] === "{" ? masked.indexOf("}", p + 1) : -1;
+    if (close < 0) {
+      i = srcEnd + 1;
+      continue;
+    }
+    let figId: string | null = null;
+    for (const tok of masked.slice(p + 1, close).split(/\s+/)) {
+      const m = tok.match(FIG_ID);
+      if (m) figId = m[1];
+    }
+    if (figId) out.push({ figId, caption: raw.slice(start + 2, altEnd).trim() });
+    i = close + 1;
+  }
+  return out;
+}
+
+/** 与 Rust `String` 的字节序一致（UTF-8 字节序 = 码点序）。 */
+function compareLabels(a: string, b: string): number {
+  const ca = Array.from(a);
+  const cb = Array.from(b);
+  for (let i = 0; i < Math.min(ca.length, cb.length); i++) {
+    const x = ca[i].codePointAt(0) ?? 0;
+    const y = cb[i].codePointAt(0) ?? 0;
+    if (x !== y) return x - y;
+  }
+  return ca.length - cb.length;
+}
+
+interface LineInfo {
+  skip: boolean;
+  raw: string;
+  quoteDepth: number;
+  rest: string;
+  content: string;
+  blank: boolean;
+  code: boolean;
+  inList: boolean;
+  /** 所属脚注定义块 id（null = 不在定义块内） */
+  defId: number | null;
+  defLabel: string | null;
+  quoteParaStart: boolean;
+  atx: { level: number; body: string } | null;
+  setext: { level: number; text: string } | null;
+  /** 该行是 Setext 标题的内容行（不参与表题注/callout 判定） */
+  inSetext: boolean;
+}
+
+const SKIP_LINE: LineInfo = {
+  skip: true,
+  raw: "",
+  quoteDepth: 0,
+  rest: "",
+  content: "",
+  blank: true,
+  code: true,
+  inList: false,
+  defId: null,
+  defLabel: null,
+  quoteParaStart: false,
+  atx: null,
+  setext: null,
+  inSetext: false,
+};
+
+/** 第一遍：块级分类（围栏/缩进代码/引用/列表/脚注定义块/段落续行/Setext）。 */
+function classifyLines(lines: string[], begin: number): LineInfo[] {
+  const infos: LineInfo[] = new Array(lines.length);
+  const listStack: { raw: number; rel: number }[] = [];
+  let fence: { mark: string; quoteDepth: number } | null = null;
+  let paraOpen = false;
+  let paraLines: number[] = [];
+  let prevQuoteDepth = 0;
+  let defBlock: { id: number; indent: number; quoteDepth: number; inList: boolean; blankPending: boolean } | null =
+    null;
+  let defSeq = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    if (i < begin) {
+      infos[i] = SKIP_LINE;
+      continue;
+    }
+    const raw = lines[i];
+    const { depth: quoteDepth, rest, cols: quoteCols } = stripQuote(raw);
+    const rawIndent = indentColumns(raw);
+    const contentIndent = indentColumns(rest);
+    const content = rest.slice(leadingBlankLength(rest));
+    const blank = content === "";
+
+    if (quoteDepth !== prevQuoteDepth) {
+      paraOpen = false;
+      paraLines = [];
+      if (defBlock && quoteDepth !== defBlock.quoteDepth) defBlock = null;
+      prevQuoteDepth = quoteDepth;
+    }
+    const paraOpenBefore = paraOpen;
+
+    while (listStack.length > 0 && !blank && rawIndent < listStack[listStack.length - 1].raw) {
+      listStack.pop();
+    }
+    const listTop = listStack.length > 0 ? listStack[listStack.length - 1] : null;
+    const relIndent = contentIndent - (listTop ? listTop.rel : 0);
+    const inList = listTop !== null;
+
+    // —— 围栏代码（按开栏完整定界串比较）——
+    let code = false;
+    if (fence) {
+      if (quoteDepth < fence.quoteDepth) {
+        fence = null;
+      } else if (isFenceClose(content, fence.mark)) {
+        fence = null;
+        code = true;
+      } else {
+        code = true;
+      }
+    }
+
+    const atxCand = !code && !blank ? matchAtx(content) : null;
+    const fenceCand = !code && !blank ? fenceMarkOf(content) : null;
+    const thematic = !code && !blank && isThematicBreak(content);
+    const listMarker = !code && !blank ? matchListMarker(content) : null;
+    const defMatch = !code && !blank ? DEF_LINE.exec(content) : null;
+
+    // —— 脚注定义块：定义行 + 续行（空行后需 ≥4 缩进）——
+    // 容器（引用深度 / 列表上下文）一变，定义块即结束。
+    let defId: number | null = null;
+    if (!code && defBlock && (inList !== defBlock.inList || quoteDepth !== defBlock.quoteDepth)) {
+      defBlock = null;
+    }
+    if (!code && defBlock) {
+      if (blank) {
+        defBlock.blankPending = true;
+        defId = defBlock.id;
+      } else if (defBlock.blankPending) {
+        if (contentIndent - defBlock.indent >= 4) {
+          defBlock.blankPending = false;
+          defId = defBlock.id;
+        } else {
+          defBlock = null;
+        }
+      } else if (
+        contentIndent - defBlock.indent >= 4 ||
+        !(atxCand || fenceCand || thematic || listMarker || defMatch)
+      ) {
+        defId = defBlock.id;
+      } else {
+        defBlock = null;
+      }
+    }
+
+    // —— 缩进代码块（相对列表内容缩进 ≥4，且不能打断段落）——
+    if (!code && !blank && defId === null && relIndent >= 4 && !paraOpenBefore) code = true;
+    if (!code && !blank && fenceCand && relIndent < 4) {
+      fence = { mark: fenceCand, quoteDepth };
+      code = true;
+    }
+
+    // —— Setext：上一段落 + `=`/`-` 下划线 ——
+    let setext: { level: number; text: string } | null = null;
+    const underline = !code && !blank && !inList && defId === null ? isSetextUnderline(content) : null;
+    if (underline !== null && quoteDepth === 0 && paraOpenBefore && paraLines.length > 0) {
+      setext = { level: underline, text: paraLines.map((k) => infos[k].rest).join("\n") };
+      for (const k of paraLines) infos[k].inSetext = true;
+    }
+
+    const atx =
+      !code && !blank && quoteDepth === 0 && !inList && defId === null && !setext ? atxCand : null;
+    const quoteParaStart =
+      !code && !blank && quoteDepth >= 1 && !inList && defId === null && !paraOpenBefore;
+
+    // —— 定义行：开新定义块（定义块内的缩进定义行仍归属父块）——
+    let defLabel: string | null = null;
+    if (defMatch && !code && (quoteDepth === 0 || quoteParaStart)) {
+      defLabel = defMatch[1];
+      if (defId === null) {
+        defSeq += 1;
+        defBlock = { id: defSeq, indent: contentIndent, quoteDepth, inList, blankPending: false };
+        defId = defSeq;
+      }
+    }
+
+    // —— 段落续行状态 ——
+    // ATX 候选行即使不产标题（引用块/列表项/定义块内）也会打断段落，与 CommonMark 一致。
+    if (code || blank || setext || atx || atxCand || thematic) {
+      paraOpen = false;
+      paraLines = [];
+    } else if (listMarker) {
+      if (listMarker.rest.trim() === "") {
+        paraOpen = false;
+        paraLines = [];
+      } else {
+        paraOpen = true;
+        paraLines = [i];
+      }
+      const rel = contentIndent + listMarker.len + listMarker.spaces;
+      listStack.push({ raw: quoteCols + rel, rel });
+    } else {
+      paraOpen = true;
+      paraLines.push(i);
+    }
+
+    infos[i] = {
+      skip: false,
+      raw,
+      quoteDepth,
+      rest,
+      content,
+      blank,
+      code,
+      inList,
+      defId,
+      defLabel,
+      quoteParaStart,
+      atx,
+      setext,
+      inSetext: false,
+    };
+  }
+  return infos;
+}
+
 export function analyzeDialect(source: string): DialectStructure {
-  const lines = source.split("\n");
+  const text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
+  const lines = text.split("\n");
   // 剥 frontmatter（spec §2.5 定界；无闭合则整篇按正文——与内核一致）
   let begin = 0;
   if (lines[0]?.trimEnd() === "---") {
@@ -128,52 +527,45 @@ export function analyzeDialect(source: string): DialectStructure {
         break;
       }
     }
-    if (begin === 1 && !lines.slice(1).some((l) => ["---", "..."].includes(l.trimEnd()))) {
-      begin = 0; // 未闭合：整篇按正文
-    }
   }
 
+  const infos = classifyLines(lines, begin);
+
   const headings: HeadingDialect[] = [];
-  const figures: FigureDialect[] = [];
   const tables: TableDialect[] = [];
   const callouts: CalloutDialect[] = [];
-  const crossrefs: CrossrefDialect[] = [];
-  const refLabels: string[] = [];
-  const defLabels = new Set<string>();
+  const figItems: { figId: string; caption: string; defId: number | null }[] = [];
+  const xrefItems: { kind: "fig" | "tbl" | "sec"; targetId: string; defId: number | null }[] = [];
+  const refItems: { label: string; defId: number | null }[] = [];
+  const defItems: { label: string; defId: number; topLevel: boolean }[] = [];
 
   const counters = [0, 0, 0];
-  let inFence = false;
-  let fenceMark = "";
+
+  const nextIsTable = (i: number): boolean => {
+    let j = i + 1;
+    while (j < lines.length && infos[j].blank) j += 1;
+    if (j >= lines.length) return false;
+    const head = infos[j];
+    if (head.skip || head.code || head.quoteDepth !== 0 || head.inList || head.defId !== null) {
+      return false;
+    }
+    if (/^<table/i.test(head.content)) return true;
+    const delim = infos[j + 1];
+    if (!delim || delim.skip || delim.code || delim.quoteDepth !== 0 || delim.inList) return false;
+    if (delim.defId !== null) return false;
+    return isTableStart(head.content, delim.content);
+  };
 
   for (let i = begin; i < lines.length; i++) {
-    const rawLine = lines[i];
-    const fence = rawLine.match(/^\s*(```|~~~)/);
-    if (fence) {
-      if (!inFence) {
-        inFence = true;
-        fenceMark = fence[1];
-      } else if (fence[1] === fenceMark) {
-        inFence = false;
-      }
-      continue;
-    }
-    if (inFence) continue;
+    const info = infos[i];
+    if (info.skip || info.code) continue;
 
-    // 脚注定义行：记 label；定义内的脚注引用不计号（脚注套脚注不做，
-    // 与内核同口径），但定义行上的图题注/交叉引用照常识别。
-    const def = rawLine.match(/^\s*\[\^([^\]]+)\]:/);
-    const isDef = def !== null;
-    if (def) defLabels.add(def[1]);
-
-    const line = stripInlineCode(rawLine);
-
-    // ATX 标题
-    const h = line.match(/^(#{1,6})[ \t]+(.*?)[ \t]*$/);
-    if (h) {
-      const level = h[1].length;
-      const content = h[2];
-      const noId = stripTrailingBlockId(content);
-      const { before, inner } = splitTrailingAttrs(noId);
+    // —— 标题（ATX / Setext）——
+    if (info.atx || info.setext) {
+      const level = info.atx ? info.atx.level : (info.setext?.level ?? 1);
+      const body = info.atx ? info.atx.body : (info.setext?.text ?? "");
+      const noId = stripTrailingBlockId(body);
+      const { inner } = splitTrailingAttrs(noId);
       const { unnumbered, secId } = inner ? parseSecAttrs(inner) : { unnumbered: false, secId: null };
       let number: string | null = null;
       if (!unnumbered && level <= 3) {
@@ -181,21 +573,21 @@ export function analyzeDialect(source: string): DialectStructure {
         for (let k = level; k < 3; k++) counters[k] = 0;
         number = formatNumber(counters, level);
       }
-      headings.push({
-        text: headingPlainText(content),
-        level,
-        secId,
-        unnumbered,
-        number,
-      });
-      void before;
-      continue;
+      headings.push({ text: headingPlainText(body), level, secId, unnumbered, number });
     }
 
-    // 表题注：`Table: … {#tbl:id}` 且下一非空行为表格
-    const tc = line.trim().match(/^Table:(.*)$/);
-    if (tc) {
-      const { before, inner } = splitTrailingAttrs(tc[1]);
+    // —— 表题注：`Table: … {#tbl:id}` 且下一非空行是真表格 ——
+    if (
+      !info.atx &&
+      !info.setext &&
+      !info.inSetext &&
+      info.quoteDepth === 0 &&
+      !info.inList &&
+      info.defId === null &&
+      !info.blank &&
+      info.content.startsWith("Table:")
+    ) {
+      const { before, inner } = splitTrailingAttrs(info.content.slice("Table:".length));
       let tblId: string | null = null;
       if (inner) {
         for (const tok of inner.split(/\s+/)) {
@@ -204,87 +596,110 @@ export function analyzeDialect(source: string): DialectStructure {
         }
       }
       const caption = before.trim();
-      let j = i + 1;
-      while (j < lines.length && lines[j].trim() === "") j++;
-      const next = lines[j] ?? "";
-      const nextIsTable =
-        next.trimStart().startsWith("|") || /^\s*<table/i.test(next);
-      if (tblId && caption && nextIsTable) {
+      if (tblId && caption && nextIsTable(i)) {
         tables.push({ tblId, caption, number: tables.length + 1 });
       }
     }
 
-    // callout：`> [!type] 标题`（引用块首行；`>` 后任意空白）
-    const co = line.match(/^\s*>\s*\[!([a-z0-9]+)\]([^\n]*)$/);
-    if (co) {
-      const title = co[2].trim();
-      callouts.push({
-        type: co[1],
-        title: title === "" ? null : title,
-        known: (CALLOUT_TYPES as readonly string[]).includes(co[1]),
+    // —— callout：引用块段落首行 ——
+    if (info.quoteParaStart) {
+      const m = CALLOUT_LINE.exec(info.content);
+      if (m) {
+        const title = m[2].trim();
+        callouts.push({
+          type: m[1],
+          title: title === "" ? null : title,
+          known: (CALLOUT_TYPES as readonly string[]).includes(m[1]),
+        });
+      }
+    }
+
+    // —— 行内：图题注 / 交叉引用 / 脚注引用（行内代码已掩码）——
+    const masked = maskInlineCode(info.rest);
+    for (const f of scanFigures(masked, info.rest)) {
+      figItems.push({ figId: f.figId, caption: f.caption, defId: info.defId });
+    }
+    for (const m of masked.matchAll(XREF)) {
+      xrefItems.push({ kind: m[1] as "fig" | "tbl" | "sec", targetId: m[2], defId: info.defId });
+    }
+    for (const m of masked.matchAll(FN_REF)) {
+      refItems.push({ label: m[1], defId: info.defId });
+    }
+    if (info.defLabel !== null && info.defId !== null) {
+      defItems.push({
+        label: info.defLabel,
+        defId: info.defId,
+        topLevel: info.quoteDepth === 0 && !info.inList,
       });
     }
+  }
 
-    // 图题注：`![alt](src){#fig:id}`
-    const imgRe = /!\[([^\]]*)\]\(([^)]*)\)\s*\{#fig:([A-Za-z0-9_-]+)\}/g;
-    let m: RegExpExecArray | null;
-    while ((m = imgRe.exec(line)) !== null) {
-      figures.push({ figId: m[3], caption: m[1].trim(), number: figures.length + 1 });
-    }
-
-    // 交叉引用
-    const xrRe = /\[@(fig|tbl|sec):([A-Za-z0-9_-]+)\]/g;
-    while ((m = xrRe.exec(line)) !== null) {
-      crossrefs.push({
-        kind: m[1] as "fig" | "tbl" | "sec",
-        targetId: m[2],
-        numberLabel: null,
-        dangling: false,
-      });
-    }
-
-    // 脚注引用（定义行不计号——脚注套脚注不做，与内核同口径）
-    if (!isDef) {
-      const fnRe = /\[\^([^\]]+)\](?!:)/g;
-      while ((m = fnRe.exec(line)) !== null) {
-        refLabels.push(m[1]);
+  // —— 脚注定义块活性：comrak 只为「被引用」的定义的块建 AST ——
+  const defLabels = new Set<string>(defItems.map((d) => d.label));
+  const liveIds = new Set<number>();
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const r of refItems) {
+      if (r.defId !== null && !liveIds.has(r.defId)) continue;
+      for (const d of defItems) {
+        if (d.label === r.label && !liveIds.has(d.defId)) {
+          liveIds.add(d.defId);
+          changed = true;
+        }
       }
     }
   }
 
-  // 脚注编号：首次引用顺序，重复同号
+  const live = (defId: number | null): boolean => defId === null || liveIds.has(defId);
+
+  const figures: FigureDialect[] = figItems
+    .filter((f) => live(f.defId))
+    .map((f, idx) => ({ figId: f.figId, caption: f.caption, number: idx + 1 }));
+
+  // —— 脚注编号：首次引用顺序（定义块内的引用不计号）——
   const labelNumbers = new Map<string, number>();
   let nextFn = 1;
-  for (const label of refLabels) {
-    if (!labelNumbers.has(label)) labelNumbers.set(label, nextFn++);
+  for (const r of refItems) {
+    if (r.defId !== null) continue;
+    if (!defLabels.has(r.label)) continue;
+    if (!labelNumbers.has(r.label)) labelNumbers.set(r.label, nextFn++);
   }
-  const footnotes: FootnoteDialect[] = [
-    ...new Set([...defLabels, ...labelNumbers.keys()]),
-  ]
-    .sort()
+  // 清单只收「内核能看见的定义」：顶层定义行（未被引用也在），或引用块/列表项内已被
+  // 引用（comrak 才建 FootnoteDefinition 块）的定义。
+  const countedLabels = new Set<string>();
+  for (const d of defItems) {
+    if (d.topLevel || liveIds.has(d.defId)) countedLabels.add(d.label);
+  }
+  const footnotes: FootnoteDialect[] = [...countedLabels]
+    .sort(compareLabels)
     .map((label) => ({ label, number: labelNumbers.get(label) ?? null }));
 
-  // 交叉引用解析（重复 ID 取首个——与内核 or_insert 同口径）
+  // —— 交叉引用解析（重复 ID 取首个——与内核 or_insert 同口径）——
   const figMap = new Map<string, FigureDialect>();
   for (const f of figures) if (!figMap.has(f.figId)) figMap.set(f.figId, f);
   const tblMap = new Map<string, TableDialect>();
   for (const t of tables) if (!tblMap.has(t.tblId)) tblMap.set(t.tblId, t);
   const secMap = new Map<string, HeadingDialect>();
   for (const h of headings) if (h.secId && !secMap.has(h.secId)) secMap.set(h.secId, h);
-  for (const r of crossrefs) {
-    const hit =
-      r.kind === "fig" ? figMap.get(r.targetId) : r.kind === "tbl" ? tblMap.get(r.targetId) : secMap.get(r.targetId);
-    if (!hit) {
-      r.dangling = true;
-      r.numberLabel = null;
-    } else if (r.kind === "fig") {
-      r.numberLabel = `图 ${(hit as FigureDialect).number}`;
-    } else if (r.kind === "tbl") {
-      r.numberLabel = `表 ${(hit as TableDialect).number}`;
-    } else {
-      r.numberLabel = (hit as HeadingDialect).number; // `{-}` 目标为 null、非悬空
-    }
-  }
+
+  const crossrefs: CrossrefDialect[] = xrefItems
+    .filter((x) => live(x.defId))
+    .map((r) => {
+      const hit =
+        r.kind === "fig"
+          ? figMap.get(r.targetId)
+          : r.kind === "tbl"
+            ? tblMap.get(r.targetId)
+            : secMap.get(r.targetId);
+      if (!hit) return { kind: r.kind, targetId: r.targetId, numberLabel: null, dangling: true };
+      const numberLabel =
+        r.kind === "fig"
+          ? `图 ${(hit as FigureDialect).number}`
+          : r.kind === "tbl"
+            ? `表 ${(hit as TableDialect).number}`
+            : (hit as HeadingDialect).number; // `{-}` 目标为 null、非悬空
+      return { kind: r.kind, targetId: r.targetId, numberLabel, dangling: false };
+    });
 
   return { headings, figures, tables, callouts, footnotes, crossrefs };
 }

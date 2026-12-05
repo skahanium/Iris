@@ -53,6 +53,17 @@ export interface DocEditorProps {
   onReady?: (view: EditorView) => void;
   /** 测试构建专用：keydown → 下一帧的耗时样本。 */
   onPerf?: (ms: number) => void;
+  /** 测试构建专用：长文组件渲染稳定后的计数（E1 渲染证据的机器断言来源）。 */
+  onLongformRendered?: (counts: LongformRenderCounts) => void;
+}
+
+/** 长文组件渲染计数（`.cm-math-*` / `.cm-mermaid` 的实际 DOM 结果）。 */
+export interface LongformRenderCounts {
+  math_inline: number;
+  math_block: number;
+  mermaid_svg: number;
+  math_error: number;
+  mermaid_error: number;
 }
 
 const EMPTY_MAP: ReadonlyMap<string, never> = new Map<string, never>();
@@ -89,6 +100,7 @@ export function DocEditor({
   onBlur,
   onReady,
   onPerf,
+  onLongformRendered,
 }: DocEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -107,6 +119,8 @@ export function DocEditor({
   onBlurRef.current = onBlur;
   onReadyRef.current = onReady;
   onPerfRef.current = onPerf;
+  const onLongformRef = useRef(onLongformRendered);
+  onLongformRef.current = onLongformRendered;
   onCopyBlockLinkRef.current = onCopyBlockLink;
   onSelectionChangeRef.current = onSelectionChange;
   onCompletionOpenRef.current = onCompletionOpen;
@@ -152,6 +166,15 @@ export function DocEditor({
               requestAnimationFrame(() => sample(performance.now() - keyAt));
             }
           }
+          if (!u.docChanged && u.selectionSet) {
+            // 光标移动口径（方向键等只改选区不改正文）：同样采样 keydown → 下一帧
+            const moveKeyAt = keyAtRef.current;
+            keyAtRef.current = null;
+            if (moveKeyAt !== null && onPerfRef.current) {
+              const sample = onPerfRef.current;
+              requestAnimationFrame(() => sample(performance.now() - moveKeyAt));
+            }
+          }
           if (u.docChanged || u.selectionSet) {
             onSelectionChangeRef.current?.(u.state.selection.main.head);
           }
@@ -161,6 +184,11 @@ export function DocEditor({
         }),
         // 组合结束补一次非组合态变更：不依赖 CM6 是否额外补发 docChanged
         EditorView.domEventHandlers({
+          mousedown: () => {
+            // 鼠标点击不计入击键延迟采样
+            keyAtRef.current = null;
+            return false;
+          },
           keydown: (event) => {
             if (!event.isComposing) keyAtRef.current = performance.now();
             return false;
@@ -379,6 +407,36 @@ export function DocEditor({
       viewRef.current = null;
     };
     // 仅创建一次；text 的外部更新由下方 effect 处理
+  }, []);
+
+  // 测试构建专用：长文组件渲染稳定（计数连续两次不变）后上报一次，供 E1 渲染证据断言
+  useEffect(() => {
+    if (!onLongformRef.current) return;
+    let last = "";
+    let stable = 0;
+    const timer = window.setInterval(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      const root = view.dom;
+      const counts: LongformRenderCounts = {
+        math_inline: root.querySelectorAll(".cm-math-inline .katex").length,
+        math_block: root.querySelectorAll(".cm-math-block .katex").length,
+        mermaid_svg: root.querySelectorAll(".cm-mermaid svg").length,
+        math_error: root.querySelectorAll(
+          ".cm-math-inline.cm-longform-error, .cm-math-block.cm-longform-error",
+        ).length,
+        mermaid_error: root.querySelectorAll(".cm-mermaid.cm-longform-error").length,
+      };
+      const sig = JSON.stringify(counts);
+      if (sig === last) {
+        stable += 1;
+        if (stable === 2) onLongformRef.current?.(counts);
+      } else {
+        last = sig;
+        stable = 0;
+      }
+    }, 300);
+    return () => window.clearInterval(timer);
   }, []);
 
   // 外部换文（重新载入 / 打开文档）：整体替换，保留视图实例

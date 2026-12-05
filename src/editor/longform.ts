@@ -3,7 +3,9 @@
 // 与内核语义同口径（spec §2.7）：围栏代码整体跳过（mermaid 围栏除外——
 // 它本身就是要渲染的对象，但其内部对数学扫描不可见）；行内代码内的
 // `$…$` 不解析（等长掩码保偏移）。行内数学定界规则：`$` 后不得为空白、
-// `$` 前不得为空白、内容非空、不跨行（`$5 与 $10` 不会误判）。
+// `$` 前不得为空白、内容非空、不跨行（`$5 与 $10` 不会误判）；被未转义
+// 反斜杠转义的 `\$` 是字面量。围栏闭合要求定界串完全相同（开 ``` 不被
+// ```` 闭合）。
 //
 // 文件是真相：这里只做识别，不改任何文档字节。
 
@@ -18,6 +20,13 @@ function maskRange(chars: string[], start: number, end: number): void {
   for (let i = start; i < end && i < chars.length; i++) {
     if (chars[i] !== "\n") chars[i] = " ";
   }
+}
+
+/** 该位置是否被未转义的反斜杠转义（前面连续反斜杠个数为奇数）。 */
+function isEscaped(text: string, index: number): boolean {
+  let backslashes = 0;
+  for (let i = index - 1; i >= 0 && text[i] === "\\"; i--) backslashes += 1;
+  return backslashes % 2 === 1;
 }
 
 /** 行内代码 `…` 掩码（支持多反引号定界）。 */
@@ -45,10 +54,10 @@ export function findLongformRanges(text: string): LongformRange[] {
       null;
     for (const line of lines) {
       const trimmed = line.trimStart();
-      const isFence = trimmed.startsWith("```") || trimmed.startsWith("~~~");
-      if (isFence) {
-        const mark = trimmed.slice(0, 3);
-        const info = trimmed.slice(3).trim().toLowerCase();
+      const fenceMark = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0];
+      if (fenceMark) {
+        const mark = fenceMark;
+        const info = trimmed.slice(mark.length).trim().toLowerCase();
         if (!fence) {
           fence = {
             mark,
@@ -56,7 +65,11 @@ export function findLongformRanges(text: string): LongformRange[] {
             contentFrom: lineStart + line.length + 1,
             mermaid: info.startsWith("mermaid"),
           };
-        } else if (mark === fence.mark) {
+        } else if (
+          mark[0] === fence.mark[0] &&
+          mark.length >= fence.mark.length &&
+          info === ""
+        ) {
           const to = lineStart + line.length;
           if (fence.mermaid) {
             out.push({
@@ -141,11 +154,14 @@ export function findLongformRanges(text: string): LongformRange[] {
   const masked = chars.join("");
   for (let i = 0; i < masked.length - 1; i++) {
     if (masked[i] !== "$") continue;
+    // `\$` 是字面量货币符号，不是定界符
+    if (isEscaped(masked, i)) continue;
     if (masked[i + 1] === "$") {
       // 同行展示式 `$$…$$`（整行形态已在第二遍消费并掩码，不会走到这里）
       const close = masked.indexOf("$$", i + 2);
       if (
         close > i + 2 &&
+        !isEscaped(masked, close) &&
         !masked.slice(i, close + 2).includes("\n") &&
         !/\s/.test(masked[i + 2]) &&
         !/\s/.test(masked[close - 1])
@@ -165,6 +181,7 @@ export function findLongformRanges(text: string): LongformRange[] {
     for (let j = i + 2; j < masked.length; j++) {
       if (masked[j] === "\n") break;
       if (masked[j] !== "$") continue;
+      if (isEscaped(masked, j)) continue;
       if (masked[j + 1] === "$") continue;
       if (/\s/.test(masked[j - 1])) continue;
       out.push({

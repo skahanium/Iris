@@ -47,4 +47,26 @@ describe("longform 区间识别（M3 S3）", () => {
     const rs = findLongformRanges("$$\nnever closed\n");
     expect(rs.filter((r) => r.kind === "math-block")).toHaveLength(0);
   });
+
+  it("转义 `\\$` 是字面量货币符号，不判为公式", () => {
+    expect(findLongformRanges("价格 \\$5 与 \\$10 之间。")).toEqual([]);
+    expect(findLongformRanges("\\$x\\$")).toEqual([]);
+    // 反斜杠自身被转义时，后面的 `$` 仍是定界符
+    const rs = findLongformRanges("a\\\\$x$");
+    expect(rs).toHaveLength(1);
+    expect(rs[0]).toMatchObject({ kind: "math-inline", tex: "x" });
+  });
+
+  it("围栏闭合要求同字符且不短于开栏（CommonMark / comrak 口径）", () => {
+    // 开 ``` 被 ```` 闭合（闭合围栏不短于开栏）→ 围栏内不解析，围栏后照常解析
+    const closed = findLongformRanges("```\n$x$\n````\n\n后 $y$。\n");
+    expect(closed).toHaveLength(1);
+    expect(closed[0]).toMatchObject({ kind: "math-inline", tex: "y" });
+    // 开 ```` 不被 ``` 闭合 → 围栏一路开到文末
+    expect(findLongformRanges("````\n$x$\n```\n\n后 $y$。\n")).toEqual([]);
+    // 四反引号围栏自成一对
+    const four = findLongformRanges("````mermaid\nflowchart LR\n  A --> B\n````\n");
+    expect(four).toHaveLength(1);
+    expect(four[0]).toMatchObject({ kind: "mermaid", source: "flowchart LR\n  A --> B" });
+  });
 });

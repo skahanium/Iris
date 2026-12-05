@@ -21,7 +21,14 @@ export async function collectExportAssets(
   render: MermaidRenderer = renderMermaidSvg,
   list: (doc: string) => Promise<Array<{ key: string; source: string }>> = exportAssetsGet,
 ): Promise<CollectAssetsResult> {
-  const sources = await list(relPath);
+  let sources: Array<{ key: string; source: string }>;
+  try {
+    sources = await list(relPath);
+  } catch (e) {
+    // 清单读取失败同样显式中断（不静默产出缺图导出）
+    const detail = e instanceof Error ? e.message : String(e);
+    return { ok: false, message: `读取导出资源清单失败：${detail}` };
+  }
   const assets: ExportAsset[] = [];
   for (const { key, source } of sources) {
     const r = await render(source);

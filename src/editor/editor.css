@@ -15,7 +15,7 @@
   display: block;
   margin: 0.6em 0;
   padding: 10px 12px;
-  border: 1px solid var(--hairline, #d8d5cf);
+  border: 1px solid var(--hairline);
   border-radius: 4px;
   overflow-x: auto;
   background: transparent;
@@ -28,22 +28,22 @@
 }
 
 .cm-longform-error {
-  border-left: 2px solid var(--accent, #b03a2e);
+  border-left: 2px solid var(--accent);
   padding-left: 8px;
 }
 
 .cm-longform-error-note {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--accent, #b03a2e);
+  color: var(--accent);
   margin-bottom: 4px;
   white-space: pre-wrap;
 }
 
 .cm-mermaid pre {
   margin: 0;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-secondary, #6b6b6b);
+  color: var(--text-secondary);
   white-space: pre-wrap;
 }

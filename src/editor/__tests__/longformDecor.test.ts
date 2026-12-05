@@ -11,7 +11,9 @@ vi.mock("../renderMermaid", () => ({
       ? { ok: false as const, message: "mock 解析失败" }
       : { ok: true as const, svg: "<svg xmlns='http://www.w3.org/2000/svg'></svg>" },
   ),
-  validateMermaid: vi.fn(async () => ({ ok: true as const, svg: "" })),
+  clearMermaidCache: vi.fn(),
+  currentMermaidTheme: vi.fn(() => (document.documentElement.dataset.theme === "dark" ? "dark" : "default")),
+  preloadMermaidRenderer: vi.fn(async () => undefined),
 }));
 
 function makeView(doc: string, rawMode = false, anchor?: number) {
@@ -28,30 +30,35 @@ function makeView(doc: string, rawMode = false, anchor?: number) {
   });
 }
 
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
 describe("longform 装饰层（M3 S3）", () => {
-  it("公式 widget 渲染（行内 KaTeX / 块级），失败显示原文", () => {
+  it("公式 widget 渲染（行内 KaTeX / 块级），失败显示原文", async () => {
     const view = makeView("前 $x^2$ 后\n\n$$\\sqrt{y}$$\n\n坏 $\\frac{$ 一个。\n");
-    const inline = view.dom.querySelector(".cm-math-inline");
-    const block = view.dom.querySelector(".cm-math-block");
-    expect(inline?.innerHTML).toContain("katex");
-    expect(block?.innerHTML).toContain("katex");
+    // KaTeX 走动态 import：等渲染器到位后再断言
+    await vi.waitFor(() => {
+      expect(view.dom.querySelector(".cm-math-inline")?.innerHTML).toContain("katex");
+      expect(view.dom.querySelector(".cm-math-block")?.innerHTML).toContain("katex");
+    });
     // 解析失败：原文 + 轻提示，不吞内容
-    const failed = view.dom.querySelector(".cm-longform-error");
-    expect(failed?.textContent).toContain("$");
-    expect(failed?.getAttribute("title")).toContain("公式解析失败");
+    await vi.waitFor(() => {
+      const failed = view.dom.querySelector(".cm-longform-error");
+      expect(failed?.textContent).toContain("$");
+      expect(failed?.getAttribute("title")).toContain("公式解析失败");
+    });
     view.destroy();
   });
 
   it("mermaid widget：成功注入 SVG；失败显示源码 + 提示", async () => {
     // jsdom 视口只渲染文档前几行——成功/失败分开短文档验证
     const ok = makeView("```mermaid\nflowchart LR\n  A --> B\n```\n");
-    await new Promise((r) => setTimeout(r, 0));
+    await tick();
     const okBox = ok.dom.querySelector(".cm-mermaid");
     expect(okBox?.querySelector("svg")).toBeTruthy();
     ok.destroy();
 
     const bad = makeView("```mermaid\nflowchart LR\n  BROKEN -->\n```\n");
-    await new Promise((r) => setTimeout(r, 0));
+    await tick();
     const badBox = bad.dom.querySelector(".cm-mermaid");
     expect(badBox?.classList.contains("cm-longform-error")).toBe(true);
     expect(badBox?.textContent).toContain("mermaid 渲染失败");
@@ -69,6 +76,76 @@ describe("longform 装饰层（M3 S3）", () => {
     // 离开恢复
     view.dispatch({ selection: { anchor: 1 } });
     expect(view.dom.querySelector(".cm-math-inline")).toBeTruthy();
+    view.destroy();
+  });
+
+  it("严格重叠：光标紧贴区间边界不塌陷（方向键经过不再重建）", () => {
+    const doc = "前 $x^2$ 后";
+    const view = makeView(doc);
+    for (const anchor of [2, 7]) {
+      view.dispatch({ selection: { anchor } });
+      expect(view.dom.querySelector(".cm-math-inline")).toBeTruthy();
+    }
+    // 严格内部才显示源码
+    view.dispatch({ selection: { anchor: 3 } });
+    expect(view.dom.querySelector(".cm-math-inline")).toBeNull();
+    view.destroy();
+  });
+
+  it("行内公式提供 atomicRanges（方向键整体跨过）", () => {
+    const doc = "前 $x^2$ 后";
+    const view = makeView(doc);
+    const atoms = view.state
+      .facet(EditorView.atomicRanges)
+      .map((f) => f(view));
+    const found: Array<[number, number]> = [];
+    for (const set of atoms) {
+      set.between(0, doc.length, (from, to) => {
+        found.push([from, to]);
+      });
+    }
+    expect(found).toContainEqual([2, 7]);
+    view.destroy();
+  });
+
+  it("点按 widget → 光标进入区间，显示源码", () => {
+    const doc = "前 $x^2$ 后";
+    const view = makeView(doc);
+    const widget = view.dom.querySelector(".cm-math-inline");
+    expect(widget).toBeTruthy();
+    widget?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(view.state.selection.main.head).toBeGreaterThan(2);
+    expect(view.state.selection.main.head).toBeLessThan(7);
+    expect(view.dom.querySelector(".cm-math-inline")).toBeNull();
+    view.destroy();
+  });
+
+  it("点按块级 widget（mermaid）同样进入源码", async () => {
+    const doc = "```mermaid\nflowchart LR\n  A --> B\n```\n";
+    const view = makeView(doc);
+    await tick();
+    const box = view.dom.querySelector(".cm-mermaid");
+    expect(box).toBeTruthy();
+    box?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(view.dom.querySelector(".cm-mermaid")).toBeNull();
+    expect(view.state.selection.main.head).toBeGreaterThan(0);
+    expect(view.state.selection.main.head).toBeLessThan(doc.length);
+    view.destroy();
+  });
+
+  it("主题切换：清缓存并重建 mermaid widget", async () => {
+    document.documentElement.dataset.theme = "light";
+    const view = makeView("```mermaid\nflowchart LR\n  A --> B\n```\n");
+    await tick();
+    const before = view.dom.querySelector(".cm-mermaid");
+    expect(before).toBeTruthy();
+    document.documentElement.dataset.theme = "dark";
+    await tick();
+    const after = view.dom.querySelector(".cm-mermaid");
+    expect(after).toBeTruthy();
+    expect(after).not.toBe(before);
+    document.documentElement.dataset.theme = "light";
+    await tick();
     view.destroy();
   });
 

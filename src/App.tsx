@@ -2710,6 +2710,11 @@ export default function App() {
                       ? (ms) => void testMarker("perf", { ms })
                       : undefined
                   }
+                  onLongformRendered={
+                    testRef.current?.hook
+                      ? (counts) => void testMarker("longform_rendered", counts)
+                      : undefined
+                  }
                 />
                 )}
               </div>
