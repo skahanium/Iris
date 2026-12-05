@@ -157,9 +157,9 @@ class Cdp {
     this.ws.addEventListener("message", (ev) => {
       const msg = JSON.parse(typeof ev.data === "string" ? ev.data : Buffer.from(ev.data).toString());
       if (msg.id !== undefined && this.pending.has(msg.id)) {
-        const { resolve: ok, reject: fail } = this.pending.get(msg.id);
+        const { resolve: ok, reject: fail, method: failedMethod } = this.pending.get(msg.id);
         this.pending.delete(msg.id);
-        if (msg.error) fail(new Error(`${msg.error.message}（${msg.error.code}）`));
+        if (msg.error) fail(new Error(`${msg.error.message}（${msg.error.code}）@ ${failedMethod ?? "?"}`));
         else ok(msg.result);
         return;
       }
@@ -176,7 +176,7 @@ class Cdp {
     const payload = { id, method, params };
     if (sessionId) payload.sessionId = sessionId;
     return new Promise((ok, fail) => {
-      this.pending.set(id, { resolve: ok, reject: fail });
+      this.pending.set(id, { resolve: ok, reject: fail, method });
       this.ws.send(JSON.stringify(payload));
     });
   }
@@ -246,7 +246,9 @@ async function captureState(cdp, state, viewport) {
     await waitFor(cdp, sessionId, state.ready);
 
     for (const action of state.actions) {
-      await evaluate(cdp, sessionId, action.js);
+      // js 可缺省：`{ wait }` / `{ ready }` 形态（否则 evaluate(undefined) 会被
+      // CDP 以 Invalid parameters 拒绝）
+      if (action.js !== undefined) await evaluate(cdp, sessionId, action.js);
       // input 走真实输入通道（CDP Input.insertText），比合成事件更贴近 CM6 的
       // beforeinput/input 观察路径；用于触发补全弹窗等依赖真实输入的状态。
       if (action.input) {

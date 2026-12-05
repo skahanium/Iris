@@ -21,6 +21,7 @@ export function mockIpcSource() {
   const now = Date.now();
   const DOCS = [
     { rel_path: "文献/注意力机制.md", title: "注意力机制", size: 2048, mtime_ms: now },
+    { rel_path: "文献/S4渲染.md", title: "S4 渲染", size: 3072, mtime_ms: now },
     { rel_path: "文献/知识图谱.md", title: "知识图谱", size: 4096, mtime_ms: now },
     { rel_path: "文献/强化学习基础.md", title: "强化学习基础", size: 1024, mtime_ms: now },
     { rel_path: "我的笔记/长上下文方法综述.md", title: "长上下文方法综述", size: 8192, mtime_ms: now },
@@ -28,6 +29,7 @@ export function mockIpcSource() {
   ];
   const TEXT = {
     "文献/注意力机制.md": "---\\ntype: source\\ntitle: 注意力机制\\nyear: 2017\\nrating: 5\\nstatus: 已读\\ntags: [注意力, 架构]\\n---\\n\\n# 注意力机制\\n\\nTransformer 用注意力替代循环与卷积。[[知识图谱]] 与 [[强化学习基础]] 都引用了它。\\n\\n## 缩放点积\\n\\n行内公式 $e = mc^2$ 与 $\\\\sqrt{d_k}$ 正常渲染。\\n\\n$$Attention(Q,K,V) = softmax\\\\left(\\\\frac{QK^T}{\\\\sqrt{d_k}}\\\\right)V$$\\n\\n\`\`\`mermaid\\nflowchart LR\\n  A[源码] --> B[SVG]\\n\`\`\`\\n\\n> [!note] 提示\\n> 这是一个 callout 块。\\n\\n| 模型 | 年份 | 评分 |\\n| --- | --- | --- |\\n| Transformer | 2017 | 5 |\\n| BERT | 2018 | 4 |\\n\\n脚注引用[^1]。\\n\\n[^1]: 这是脚注内容。\\n",
+    "文献/S4渲染.md": "---\\ntype: report\\ntitle: S4 渲染\\n---\\n\\n# 第一章 {#sec:one}\\n\\n## 未编号摘要 {-#sec:abs}\\n\\n> [!note] 提示标题\\n> note 卡片正文。\\n\\n> [!warning] 显存\\n> 警告正文：如 [@fig:flow] 所示。\\n\\n> [!weird] 未知类型\\n> 未知类型退化为引用块并标注。\\n\\n![流程示意](assets/fig-attention-flow.png){#fig:flow}\\n\\n图引用 [@fig:flow]、表引用 [@tbl:cmp]、节引用 [@sec:one] 与未编号 [@sec:abs]、悬空 [@fig:gone]。\\n\\nTable: 参数量对比 {#tbl:cmp}\\n\\n| 模型 | 参数量 |\\n|---|---|\\n| A | 7B |\\n\\n正文脚注[^a]与重复[^a]、[^b]。\\n\\n[^a]: 甲——第一条脚注。\\n[^b]: 乙——第二条脚注。\\n",
     "文献/知识图谱.md": "---\\ntype: source\\ntitle: 知识图谱\\nyear: 2019\\nrating: 4.5\\nstatus: 待读\\ntags: [图, 知识]\\n---\\n\\n# 知识图谱\\n\\n图结构知识表示。参见 [[注意力机制]]。\\n",
     "文献/强化学习基础.md": "---\\ntype: source\\ntitle: 强化学习基础\\nyear: 2015\\nrating: 4\\nstatus: 在读\\ntags: [强化]\\n---\\n\\n# 强化学习基础\\n\\nMDP 与策略梯度。\\n",
     "我的笔记/长上下文方法综述.md": "# 长上下文方法综述\\n\\n这是一篇较长的笔记。\\n\\n## 背景\\n\\n上下文窗口的扩展方法。\\n",
@@ -212,6 +214,11 @@ export function mockIpcSource() {
     backlinks_for: (a) => backlinks(a.doc),
     links_for_source: (a) => linksFor(a.doc),
     missing_assets: () => [],
+    // 图题注：返回可被 headless 浏览器加载的 URL（dev server 提供仓库内图片）
+    asset_url: (a) =>
+      a.rel === "assets/fig-attention-flow.png"
+        ? "http://localhost:5173/tests/golden/m3-export/assets/fig-attention-flow.png"
+        : null,
     invalid_links: () => [],
     link_candidates: () =>
       DOCS.slice(0, 3).map((d) => ({

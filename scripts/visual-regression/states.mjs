@@ -51,6 +51,12 @@ const OPEN_FOLDER = {
   wait: 300,
 };
 
+/** 打开「文献」下的「S4 渲染」（题注/callout/交叉引用/脚注）。 */
+const OPEN_DOC_S4 = {
+  js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("S4")))`,
+  ready: `.cm-content`,
+};
+
 /** 打开「文献」下的「注意力机制」。 */
 const OPEN_DOC = {
   js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("注意力机制")))`,
@@ -109,6 +115,52 @@ export const STATES = [
           await wait();
         })()`,
         wait: 600,
+      },
+    ],
+  },
+  {
+    // S4 长文组件：callout 卡片 / 题注编号 / 交叉引用 / 页边脚注（宽屏）
+    name: "23-s4-longform-views",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC_S4,
+      { js: `0`, ready: `[data-longform="callout"][data-longform-state="rendered"]` },
+      { js: `0`, ready: `[data-longform="fn-margin"][data-longform-state="rendered"]` },
+      // 页边注只显示视口内引用的：把脚注行滚入视口（与 E1 口径一致）
+      {
+        js: `(async () => {
+          const wait = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const el = document.querySelector('[data-longform="fn-marker"]');
+          if (!el) throw new Error("视觉回归：脚注标记不存在");
+          el.scrollIntoView({ block: "center" });
+          await wait();
+        })()`,
+        wait: 400,
+      },
+    ],
+  },
+  {
+    // S4 窄屏退化：≤880px 页边脚注退化为文末脚注列表
+    name: "24-s4-footnotes-narrow",
+    viewports: ["narrow"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC_S4,
+      { js: `0`, ready: `[data-longform="fn-end"][data-longform-state="rendered"]` },
+      {
+        js: `(async () => {
+          const wait = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const el = document.querySelector(".cm-fn-end");
+          if (!el) throw new Error("视觉回归：文末脚注列表不存在");
+          el.scrollIntoView({ block: "center" });
+          await wait();
+        })()`,
+        wait: 400,
       },
     ],
   },
