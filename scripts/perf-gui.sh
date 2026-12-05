@@ -1,11 +1,45 @@
 #!/usr/bin/env bash
-# GUI 性能/冷启动/内存（macOS）：测试钩子自动打开 vault/doc；release/debug 构建均可。
-# 用法：bash scripts/perf-gui.sh [--strict]
+# GUI 性能/冷启动/内存（macOS）：测试钩子自动打开 vault/doc；debug 构建（钩子仅 debug 可用）。
+# 用法：bash scripts/perf-gui.sh [--strict] [--out <目录>] [--help]
 # --strict：按 spec §4.1 断言冷启动/内存/输入 P95，失败 exit 1；默认只记录观察值。
+# --out <目录>：把证据写入该目录（perf-gui.txt）；不给 --out 时只打印、不落盘。
+#   v0.5.0 起不再缺省写 docs/m1b/evidence/v0.3.0/：那是已提交的 M1b 历史证据，
+#   每次手动触发都会覆盖它（docs/README 维护规则 8）。要证据请显式给 --out。
 set -eu
 
 STRICT=0
-if [ "${1:-}" = "--strict" ]; then STRICT=1; fi
+OUT=""
+usage() {
+  cat <<'EOF'
+用法：bash scripts/perf-gui.sh [--strict] [--out <目录>] [--help]
+  --strict      按 spec §4.1 断言冷启动/内存/输入 P95（失败 exit 1）；缺省只记录观察值
+  --out <目录>  把证据写入该目录（perf-gui.txt）；不给则只打印，不覆盖任何已入库证据
+  --help        显示本帮助
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --strict) STRICT=1 ;;
+    --out)
+      OUT="${2:-}"
+      [ -n "$OUT" ] || {
+        echo "--out 需要目录参数" >&2
+        exit 2
+      }
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "用法：bash scripts/perf-gui.sh [--strict] [--out <目录>]" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROFILE="${IRIS_PERF_PROFILE:-debug}"
@@ -133,8 +167,6 @@ echo "$P95_LINE"
 
 P95="${P95_LINE#keystroke_p95_ms=}"
 P95="${P95%% *}"
-OUT="$ROOT/docs/m1b/evidence/v0.3.0"
-mkdir -p "$OUT"
 if [ "$STRICT" = 1 ]; then
   python3 - "$COLD_MS" "$MEM_KB" "$P95" <<'PY'
 import sys
@@ -149,13 +181,24 @@ else
   OK_LINE="ok=observed"
 fi
 
-cat >"$OUT/m1b-perf-gui.txt" <<EOF
-GUI 性能（${PROFILE}，测试钩子；M1b v0.3.0）
+if [ -z "$OUT" ]; then
+  echo "未给 --out：不写证据文件（避免覆盖已入库的 M1b 历史证据）"
+  echo "cold_start_input_ms=${COLD_MS} memory_rss_kb=${MEM_KB} ${P95_LINE} ${OK_LINE}"
+  exit 0
+fi
+
+mkdir -p "$OUT"
+cat >"$OUT/perf-gui.txt" <<EOF
+GUI 性能（${PROFILE}，测试钩子）
+date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
+head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+machine=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown) / $(sw_vers -productVersion 2>/dev/null || echo unknown)
 profile=$PROFILE
 cold_start_input_ms=$COLD_MS
 memory_rss_kb=$MEM_KB
 $P95_LINE
-date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 端到端见 m1a-release-cold.txt（PARTIAL 时不以 debug 冒充）。
+说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 端到端见 perf-release-blackbox.sh（PARTIAL 时不以 debug 冒充）。
 $OK_LINE
 EOF
+echo "证据：${OUT}/perf-gui.txt"

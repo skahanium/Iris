@@ -1,48 +1,118 @@
 #!/usr/bin/env bash
-# 文档同步门禁（v0.4.1）。
+# 文档同步门禁（v0.5.0）。
 #
 # v0.4.0 收口时 README.md / docs/README.md / docs/platforms.md 三份入口文档
 # 自 S0 起从未同步（仍写 spec v0.26、「M2 S0 待评审确认」），而验收矩阵 S6-5
 # 「文档同步」标 PASS。本脚本把「入口文档必须与 spec/阶段状态一致」变成门禁：
 #
-# 1. spec.md 头部版本号必须出现在 docs/README.md 与根 README.md 中
-# 2. 入口文档不得停留在已完成的里程碑状态（"待评审确认" / "规划完成" 等）
+# 1. spec.md 头部版本号必须出现在入口文档与当前里程碑入口/计划文档中
+#    （README.md、docs/README.md、docs/m3/README.md、docs/m3/plan.md）；
+#    且 m3 两份文档的「契约行」必须指向当前 spec 版本（1b）
+# 2. 入口与当前里程碑文档不得停留在已完成的里程碑状态
+#    （"S0 施工中" / "分支待从 main 新建" / "待评审确认" 等过期措辞）
 # 3. docs/m2/results.md 必须有「合入与 tag」章节（曾有三处指向不存在的 §4）
-# 4. 归档文档必须带归档 banner（docs/README.md 维护规则 8）
+# 4. 归档文档必须带归档 banner（docs/README.md 维护规则 8；含 docs/m3/archive）
 #
-# 用法：bash scripts/check-doc-sync.sh [--self-test]
+# 用法：bash scripts/check-doc-sync.sh [--self-test | --help]
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAILED=0
+
+usage() {
+  cat <<'EOF'
+用法：bash scripts/check-doc-sync.sh [--self-test | --help]
+  --self-test  在临时假仓库上验证每条规则都能拦截对应的坏状态
+  --help       显示本帮助
+规则：1) spec 版本号一致性  2) 过期阶段措辞  3) m2 results 合入章节  4) 归档 banner
+EOF
+}
 
 fail() {
   echo "文档同步检查失败：$1" >&2
   FAILED=1
 }
 
+# 已收口阶段的过期措辞：命中即说明文档停在旧状态。
+# 新里程碑开工时按需增删（每条都必须在 --self-test 里有对应拦截用例）。
+STALE_PATTERNS=(
+  '待评审确认'
+  '规划完成，待分步施工文档评审'
+  'S0 施工中'
+  '分支待从'
+)
+
+stale_regex() {
+  local IFS='|'
+  printf '%s' "${STALE_PATTERNS[*]}"
+}
+
 check() {
   local root="$1"
+  FAILED=0   # 每次调用独立计数（自检会连续跑多轮）
   local spec="$root/docs/spec.md"
-  [ -f "$spec" ] || { echo "缺少 $spec" >&2; return 1; }
+  [ -f "$spec" ] || {
+    echo "缺少 $spec" >&2
+    return 1
+  }
 
   local spec_version
   spec_version="$(sed -n '3s/^> *\(v[0-9.]*\).*/\1/p' "$spec")"
-  [ -n "$spec_version" ] || { echo "无法从 spec.md 第 3 行解析版本号" >&2; return 1; }
+  [ -n "$spec_version" ] || {
+    echo "无法从 spec.md 第 3 行解析版本号" >&2
+    return 1
+  }
 
-  # 1) spec 版本号必须出现在两份入口文档里
-  for entry in "$root/docs/README.md" "$root/README.md"; do
+  # spec 版本号一致性：入口文档 + 当前里程碑入口/计划文档
+  # （缺失则跳过；历史里程碑与归档文档不在此列）
+  local -a spec_docs=(
+    "$root/docs/README.md"
+    "$root/README.md"
+    "$root/docs/m3/README.md"
+    "$root/docs/m3/plan.md"
+  )
+  # 过期阶段措辞：入口文档（含 platforms）+ 当前里程碑入口/计划文档
+  local -a stale_docs=(
+    "$root/README.md"
+    "$root/docs/README.md"
+    "$root/docs/platforms.md"
+    "$root/docs/m3/README.md"
+    "$root/docs/m3/plan.md"
+  )
+
+  # 1) spec 版本号必须出现在上述文档里
+  local entry
+  for entry in "${spec_docs[@]}"; do
     [ -f "$entry" ] || continue
     if ! grep -qF "$spec_version" "$entry"; then
       fail "$entry 未提及 spec 版本 ${spec_version}（spec.md 头部为 ${spec_version}）"
     fi
   done
 
-  # 2) 入口文档不得停留在已完成里程碑的中间状态
-  for entry in "$root/README.md" "$root/docs/README.md" "$root/docs/platforms.md"; do
+  # 1b) 当前里程碑文档的「契约行」必须指向当前 spec 版本。
+  # 只看「文中出现过当前版本」会漏掉 plan.md 这类：别处提到 v0.34、契约行仍写 v0.31。
+  local line
+  for entry in "$root/docs/m3/README.md" "$root/docs/m3/plan.md"; do
     [ -f "$entry" ] || continue
-    if grep -nE 'S0 交付完成，待评审确认|规划完成，待分步施工文档评审' "$entry" >/dev/null; then
-      fail "$entry 仍写着已过期的阶段状态：$(grep -nE 'S0 交付完成，待评审确认|规划完成，待分步施工文档评审' "$entry" | head -1)"
+    while IFS= read -r line; do
+      case "$line" in
+        *spec.md*v[0-9]*)
+          if ! printf '%s' "$line" | grep -qF "$spec_version"; then
+            fail "$entry 的契约行未指向当前 spec 版本 ${spec_version}：$line"
+          fi
+          ;;
+      esac
+    done < <(grep -n 'spec\.md' "$entry" || true)
+  done
+
+  # 2) 不得停留在已完成里程碑的中间状态
+  local regex hit
+  regex="$(stale_regex)"
+  for entry in "${stale_docs[@]}"; do
+    [ -f "$entry" ] || continue
+    hit="$(grep -nE "$regex" "$entry" | head -1 || true)"
+    if [ -n "$hit" ]; then
+      fail "$entry 仍写着已过期的阶段状态：$hit"
     fi
   done
 
@@ -51,8 +121,9 @@ check() {
     fail "docs/m2/results.md 缺少「## 5. 合入与 tag」章节"
   fi
 
-  # 4) 归档文档必须带归档 banner（规则 8）
-  for dir in "$root/docs/m1a/archive" "$root/docs/m1b/archive" "$root/docs/m2/archive"; do
+  # 4) 归档文档必须带归档 banner（规则 8）；目录不存在则跳过
+  local dir f
+  for dir in "$root/docs/m1a/archive" "$root/docs/m1b/archive" "$root/docs/m2/archive" "$root/docs/m3/archive"; do
     [ -d "$dir" ] || continue
     while IFS= read -r f; do
       [ -z "$f" ] && continue
@@ -68,41 +139,102 @@ check() {
   return "$FAILED"
 }
 
+# 写一份「一致状态」的假仓库；每条规则各改一处再断言被拦截。
+reset_tree() { # reset_tree <根>
+  local tmp="$1"
+  rm -rf "$tmp/docs"
+  mkdir -p "$tmp/docs/m2/archive" "$tmp/docs/m1a/archive" "$tmp/docs/m1b/archive" "$tmp/docs/m3"
+  # 与真实 spec.md 同构：第 1 行标题、第 2 行空行、第 3 行版本行
+  printf '# 设计规约\n\n> v9.99 · 2026-12-04 · 状态：冻结\n' >"$tmp/docs/spec.md"
+  printf '# docs\n\n| [spec.md](spec.md) | 契约（v9.99） |\n' >"$tmp/docs/README.md"
+  printf '# root\n\n- spec v9.99\n- 当前阶段入口：M3（v0.5.0）S0–S3 完成\n' >"$tmp/README.md"
+  printf '# platforms\n\n> 交付状态：v0.5.0 施工中\n' >"$tmp/docs/platforms.md"
+  printf '# results\n\n## 5. 合入与 tag\n' >"$tmp/docs/m2/results.md"
+  printf '# m3 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
+  printf '# m3 计划\n\n> 契约：[spec.md](../spec.md)（v9.99）· 分支：`v0.5.0`\n' >"$tmp/docs/m3/plan.md"
+  printf '# a\n\n> **归档说明（v0.4.0）**：历史记录\n' >"$tmp/docs/m2/archive/a.md"
+  printf '# b\n\n> **归档说明（v0.2.1）**：历史记录\n' >"$tmp/docs/m1a/archive/b.md"
+  printf '# c\n\n> **归档说明（v0.3.1）**：历史记录\n' >"$tmp/docs/m1b/archive/c.md"
+}
+
 self_test() {
   local tmp
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
-  mkdir -p "$tmp/docs/m2/archive" "$tmp/docs/m1a/archive" "$tmp/docs/m1b/archive"
-  # 与真实 spec.md 同构：第 1 行标题、第 2 行空行、第 3 行版本行
-  printf '# 设计规约\n\n> v9.99 · 2026-12-04 · 状态：冻结\n' >"$tmp/docs/spec.md"
-  printf '# docs\n\n| [spec.md](spec.md) | 契约（v9.99） |\n' >"$tmp/docs/README.md"
-  printf '# root\n\n- spec v9.99\n' >"$tmp/README.md"
-  printf '# platforms\n\n> 交付状态：v0.4.0 已合入\n' >"$tmp/docs/platforms.md"
-  printf '# results\n\n## 5. 合入与 tag\n' >"$tmp/docs/m2/results.md"
-  printf '# a\n\n> **归档说明（v0.4.0）**：历史记录\n' >"$tmp/docs/m2/archive/a.md"
-  printf '# b\n\n> **归档说明（v0.2.1）**：历史记录\n' >"$tmp/docs/m1a/archive/b.md"
-  printf '# c\n\n> **归档说明（v0.3.1）**：历史记录\n' >"$tmp/docs/m1b/archive/c.md"
+  reset_tree "$tmp"
 
-  if check "$tmp" >/dev/null 2>&1; then
-    echo "自检通过：一致状态放行"
-  else
-    echo "自检失败：一致状态被拦截" >&2
-    exit 1
-  fi
+  expect() { # expect <说明> <pass|fail>
+    local label="$1" want="$2" got
+    if check "$tmp" >/dev/null 2>&1; then got=pass; else got=fail; fi
+    if [ "$got" = "$want" ]; then
+      echo "自检通过：${label}（${got}）"
+    else
+      echo "自检失败：${label}（期望 ${want}，实际 ${got}）" >&2
+      exit 1
+    fi
+  }
 
+  # 基线：一致状态放行（docs/m3/archive 不存在应跳过）
+  expect "一致状态放行" pass
+
+  # 规则 1：spec 版本号
   printf '# docs\n\n| [spec.md](spec.md) | 契约（v0.26） |\n' >"$tmp/docs/README.md"
-  if check "$tmp" >/dev/null 2>&1; then
-    echo "自检失败：spec 版本号过期被放行" >&2
-    exit 1
-  else
-    echo "自检通过：spec 版本号过期被拦截"
-  fi
+  expect "入口文档 spec 版本号过期被拦截" fail
+  reset_tree "$tmp"
+  printf '# m3 入口\n\n> 契约：[spec.md](../spec.md)（v0.31）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
+  expect "docs/m3/README.md spec 版本号过期被拦截" fail
+  reset_tree "$tmp"
+  printf '# m3 计划\n\n> 契约：[spec.md](../spec.md)（v0.31 起）· 分支：`v0.5.0`\n' >"$tmp/docs/m3/plan.md"
+  expect "docs/m3/plan.md spec 版本号过期被拦截" fail
+
+  reset_tree "$tmp"
+  printf '# m3 计划\n\n> 契约：[spec.md](../spec.md)（v0.31 起）· 分支：`v0.5.0`\n> S2 见 s2 实施记录 §7（spec v9.99）\n' >"$tmp/docs/m3/plan.md"
+  expect "docs/m3/plan.md 契约行 spec 版本过期被拦截" fail
+
+  # 规则 2：过期阶段措辞
+  reset_tree "$tmp"
+  printf '# root\n\n- spec v9.99\n- 当前阶段入口：M3（v0.5.0）S0 施工中\n' >"$tmp/README.md"
+  expect "根 README「S0 施工中」被拦截" fail
+  reset_tree "$tmp"
+  printf '# m3 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支待从 `main` 新建 `v0.5.0`\n' >"$tmp/docs/m3/README.md"
+  expect "docs/m3/README.md「分支待从 main 新建」被拦截" fail
+  reset_tree "$tmp"
+  printf '# m3 计划\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> S3 交付完成，待评审确认\n' >"$tmp/docs/m3/plan.md"
+  expect "docs/m3/plan.md「待评审确认」被拦截" fail
+  reset_tree "$tmp"
+  printf '# platforms\n\n> 交付状态：规划完成，待分步施工文档评审\n' >"$tmp/docs/platforms.md"
+  expect "docs/platforms.md「规划完成，待分步施工文档评审」被拦截" fail
+
+  # 规则 3：results 合入章节
+  reset_tree "$tmp"
+  printf '# results\n\n## 4. 其它\n' >"$tmp/docs/m2/results.md"
+  expect "results.md 缺合入与 tag 章节被拦截" fail
+
+  # 规则 4：归档 banner（含 docs/m3/archive）
+  reset_tree "$tmp"
+  mkdir -p "$tmp/docs/m3/archive"
+  printf '# s0\n\n> 所属：M3\n' >"$tmp/docs/m3/archive/s0.md"
+  expect "docs/m3/archive 缺归档 banner 被拦截" fail
+  reset_tree "$tmp"
+  mkdir -p "$tmp/docs/m3/archive"
+  printf '# s0\n\n> **归档说明（v0.5.0）**：历史记录\n' >"$tmp/docs/m3/archive/s0.md"
+  expect "docs/m3/archive 带归档 banner 放行" pass
+
   trap - EXIT
+  rm -rf "$tmp"
   echo "文档同步脚本自检全部通过"
 }
 
-if [ "${1:-}" = "--self-test" ]; then
-  self_test
-else
-  check "$ROOT"
-fi
+case "${1:-}" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  --self-test) self_test ;;
+  "") check "$ROOT" ;;
+  *)
+    echo "未知参数：$1" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

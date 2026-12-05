@@ -19,6 +19,25 @@ jobs:
           node-version: 26
           cache: pnpm
 
+      # export_pipeline 的 require_deps() 对缺 deps/pandoc 或 deps/fonts 是 assert 硬失败，
+      # 所以必须在 cargo test 之前就位；缓存键随 pins 变化，脚本对「已就位」产物仍校验 SHA。
+      - name: 缓存导出依赖（deps/ 随包物）
+        uses: actions/cache@v4
+        with:
+          path: deps
+          key: ${{ runner.os }}-iris-export-deps-${{ hashFiles('scripts/export-pins.json') }}
+          restore-keys: ${{ runner.os }}-iris-export-deps-
+
+      - name: 获取导出依赖（Pandoc 3.14 + OFL 字体）
+        run: bash scripts/fetch-export-deps.sh
+
+      # PDF 文本层对拍需要 pypdf；装进独立 venv，不污染 runner 的系统 Python。
+      - name: PDF 文本层依赖（pypdf）
+        run: |
+          python3 -m venv "$RUNNER_TEMP/iris-py"
+          "$RUNNER_TEMP/iris-py/bin/pip" install --quiet pypdf
+          echo "MIMO_PYTHON=$RUNNER_TEMP/iris-py/bin/python" >> "$GITHUB_ENV"
+
       - name: cargo fmt
         run: cargo fmt --check
 
@@ -34,8 +53,9 @@ jobs:
       - name: pnpm install
         run: pnpm install --frozen-lockfile
 
+      # 期望版本取自版本分支 vX.Y.Z；非版本分支（main / tag）回退 Cargo 版本。
       - name: 版本号一致性
-        run: bash scripts/check-version.sh
+        run: bash scripts/check-version.sh --from-branch
 
       - name: typecheck / lint / test / build
         run: pnpm typecheck && pnpm lint && pnpm test && pnpm build
@@ -51,8 +71,34 @@ jobs:
           bash scripts/check-doc-links.sh --self-test && bash scripts/check-doc-links.sh
           bash scripts/check-doc-sync.sh --self-test && bash scripts/check-doc-sync.sh
 
+      # 现场 PDF vs 入库基线的真对拍。pypdf 不可用时脚本以 77 结束：
+      # 这里记为 SKIP（warning + summary），不算通过——后面 gates.sh 复跑同一脚本时
+      # 会把 SKIP 判成 exit 3，整 job 仍会红，不会静默放行。
+      - name: 黄金样例对拍（现场 PDF vs 入库基线；77 = SKIP）
+        run: |
+          set +e
+          bash scripts/accept-m3-export.sh
+          code=$?
+          set -e
+          if [ "$code" -eq 77 ]; then
+            echo "::warning::pypdf 不可用，PDF 文本层未对拍（SKIP，不计入通过）"
+            echo "SKIP：黄金样例 PDF 文本层未对拍（pypdf 不可用）" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$code"
+
+      # 不再 `|| true`：门禁失败必须让 job 变红；输出写临时目录，不进仓库。
       - name: 门禁原始输出落盘（供验收档案引用，不手抄数字）
-        run: bash scripts/gates.sh docs/m2/evidence/ci-gates.txt || true
+        run: bash scripts/gates.sh --out "$RUNNER_TEMP/iris-ci-gates.txt"
+
+      - name: 上传门禁原始输出（保留 30 天）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-gates-${{ github.run_id }}
+          path: ${{ runner.temp }}/iris-ci-gates.txt
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: 内核崩溃烟测（至少一次真实写入）
         run: ROUNDS=10 bash scripts/crash-write.sh
