@@ -451,6 +451,8 @@ function cloneGrid(grid: Grid): Grid {
 /**
  * 合并矩形区域：区域扩张到不拆分任何单元格。文本合并不丢
  * （区域内各锚点非空文本按行序拼接，重复文本不去重）。
+ * 扩张必须到**不动点**：一趟扫描会漏掉被拉进来的新行/列里越界跨度的相邻格
+ * （漏检会把它劈开——合并不丢的反例）。
  */
 export function mergeCells(grid: Grid, r0: number, c0: number, r1: number, c1: number): Grid {
   const g = cloneGrid(grid);
@@ -458,14 +460,23 @@ export function mergeCells(grid: Grid, r0: number, c0: number, r1: number, c1: n
   let bottom = Math.max(r0, r1);
   let left = Math.min(c0, c1);
   let right = Math.max(c0, c1);
-  for (let r = top; r <= bottom; r++) {
-    for (let c = left; c <= right; c++) {
-      const a = g.slot[r][c].anchor;
-      const [ar, ac] = originRC(g, r, c);
-      top = Math.min(top, ar);
-      left = Math.min(left, ac);
-      bottom = Math.max(bottom, ar + a.rowspan - 1);
-      right = Math.max(right, ac + a.colspan - 1);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let r = top; r <= bottom; r++) {
+      for (let c = left; c <= right; c++) {
+        const a = g.slot[r][c].anchor;
+        const [ar, ac] = originRC(g, r, c);
+        const nr = ar + a.rowspan - 1;
+        const nc = ac + a.colspan - 1;
+        if (ar < top || ac < left || nr > bottom || nc > right) {
+          top = Math.min(top, ar);
+          left = Math.min(left, ac);
+          bottom = Math.max(bottom, nr);
+          right = Math.max(right, nc);
+          changed = true;
+        }
+      }
     }
   }
   top = Math.max(0, top);

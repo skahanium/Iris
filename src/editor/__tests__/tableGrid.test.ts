@@ -90,11 +90,37 @@ describe("表格网格：GFM/HTML 解析与序列化", () => {
 });
 
 describe("表格网格：合并/拆分（ADR-0017④：合并不丢）", () => {
+  it("合并区域扩张到不动点：不劈开相邻跨度（反例回归）", () => {
+    // 行0：X(rowspan2) V(colspan2)；行1：D F。
+    // 合并 (1,0)-(1,1) 被 X 拉上一行后，新行里的 V 跨到第 2 列——必须一并纳入，
+    // 否则 V 被劈半（一趟扫描的漏检反例）。
+    const html =
+      '<table><tr><td rowspan="2">X</td><td colspan="2">V</td></tr><tr><td>D</td><td>F</td></tr></table>';
+    const m = mergeCells(parseHtml(html), 1, 0, 1, 1);
+    expect(m.rows).toBe(2);
+    expect(m.cols).toBe(3);
+    expect(m.slot[0][0].anchor).toBe(m.slot[1][2].anchor);
+    expect(m.slot[0][0].anchor.rowspan).toBe(2);
+    expect(m.slot[0][0].anchor.colspan).toBe(3);
+    expect(m.slot[0][0].anchor.text).toBe("X V D F");
+  });
+
   it("合并区域文本合并不丢（非空按行序拼接）", () => {
     const g = parseGfm(GFM);
     const m = mergeCells(g, 1, 0, 2, 0);
     expect(m.slot[1][0].anchor.text).toBe("A B");
     expect(m.slot[1][0].anchor.rowspan).toBe(2);
+  });
+
+  it("插到表头之上换班、删表头行晋升（GFM 表头不变量）", () => {
+    const g = parseGfm(GFM);
+    const ins = insertRow(g, 0);
+    expect(ins.slot[0].every((s) => s.anchor.header)).toBe(true);
+    expect(ins.slot[1].every((s) => !s.anchor.header)).toBe(true);
+    expect(canDowngrade(ins)).toBe(true);
+    const del = deleteRow(ins, 0);
+    expect(del.slot[0].every((s) => s.anchor.header)).toBe(true);
+    expect(canDowngrade(del)).toBe(true);
   });
 
   it("拆分后文本留左上角、其余为空", () => {

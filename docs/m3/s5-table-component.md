@@ -89,7 +89,7 @@
 - **内核语义修复**（对齐 fail-closed，两侧同口径）：空 `<tr>` 行保留（全被 rowspan 覆盖的行——丢弃会让 docx 续格行消失、组件往返丢行）；单元格标签残缺显式报「HTML 表格结构损坏」（不猜）。
 - 升格/降格口径：组件内产生合并 → HTML table 块；拆掉最后一个合并且可由 GFM 表达 → 回 GFM；手写无合并 HTML 不自动降格；表头跨行合并后拆分继承表头属性、不可降格（spec §2.7「可转回」保持 HTML）。
 
-**测试**：`tableGrid.test.ts` 21 项（往返/合并拆分/行列/20 次随机往返/坏表容错/语料形态）、`tableViews.test.ts` 14 项（渲染双态/坏表 fail-closed/命令事务与撤销/组合输入/列宽不写盘）、`tableCorpus.test.ts` 双侧语料 8 例；内核 `m3_table_corpus` 同期望。全量前端 52 文件 523 passed。
+**测试**：`tableGrid.test.ts` 23 项（往返/合并拆分/行列/20 次随机往返/坏表容错/语料形态）、`tableViews.test.ts` 14 项（渲染双态/坏表 fail-closed/命令事务与撤销/组合输入/列宽不写盘）、`tableCorpus.test.ts` 双侧语料 8 例；内核 `m3_table_corpus` 同期望。全量前端 51 文件 524 passed。
 
 **E1（`scripts/accept-m3-s5.sh`，真实应用）**：渲染段 `table_widget=2 / table_broken=1`；编辑段合并升格（marker 含 `<table` + `rowspan="2"` + 文本「1 3」）→ 拆分降格（marker 含 GFM 形态）；磁盘对账：仅 `render.md` 变更、GFM 回落、手写合并 HTML 表与坏表原文保留；窗口级截图 `m3-s5-wide.png` + markers/summary/vault 前后 sha256 三件套，证据 `docs/m3/evidence/v0.5.0/`。
 
