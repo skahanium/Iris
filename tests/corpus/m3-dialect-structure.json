@@ -1,6 +1,7 @@
 {
   "cases": [
     {
+      "comment": "基线：H1–H3 全部计数、`{-}` 不占序、H4 不计数（spec v0.33）。",
       "expect": {
         "callouts": [],
         "crossrefs": [],
@@ -56,6 +57,7 @@
       "source": "# 一\n\n## 二 {#sec:b}\n\n### 三\n\n## 摘要 {-#sec:abs}\n\n## 四\n\n#### 四级\n"
     },
     {
+      "comment": "基线：属性块与块 ID 双向顺序。",
       "expect": {
         "callouts": [],
         "crossrefs": [],
@@ -90,6 +92,7 @@
       "source": "## 标题 {#sec:a} ^abc12\n\n## 另一 ^def34 {#sec:b}\n\n## 无锚点\n"
     },
     {
+      "comment": "基线：图题注计数与交叉引用解析。",
       "expect": {
         "callouts": [],
         "crossrefs": [
@@ -126,6 +129,7 @@
       "source": "![甲图](a.png){#fig:a}\n\n正文见 [@fig:a] 与 [@fig:b]。\n\n![乙图](b.png){#fig:b}\n\n普通图无 ID 不计数 ![丙](c.png)。\n"
     },
     {
+      "comment": "基线：表题注 + GFM 表格。",
       "expect": {
         "callouts": [],
         "crossrefs": [
@@ -151,6 +155,7 @@
       "source": "Table: 甲表 {#tbl:t}\n\n| x |\n|---|\n| 1 |\n\n见 [@tbl:t]。\n"
     },
     {
+      "comment": "基线：callout 已知/未知类型。",
       "expect": {
         "callouts": [
           {
@@ -174,6 +179,7 @@
       "source": "> [!warning] 注意\n> 内容。\n\n> [!danger]\n> 未知。\n"
     },
     {
+      "comment": "基线：脚注按首次引用顺序编号、重复引用同号；顺序纳入比对。",
       "expect": {
         "callouts": [],
         "crossrefs": [],
@@ -199,6 +205,7 @@
       "source": "先[^b]后[^a]再[^b]。\n\n[^a]: 甲。\n[^b]: 乙。\n[^c]: 未引用。\n"
     },
     {
+      "comment": "基线：悬空引用与 `{-}` 目标。",
       "expect": {
         "callouts": [],
         "crossrefs": [
@@ -244,6 +251,7 @@
       "source": "## 摘要 {-#sec:abs}\n\n见 [@sec:abs] [@sec:none] [@fig:x]。\n\n![图](x.png){#fig:x}\n"
     },
     {
+      "comment": "基线：行内代码与围栏代码内的引用不识别。",
       "expect": {
         "callouts": [],
         "crossrefs": [
@@ -269,6 +277,7 @@
       "source": "正文 `[@fig:a]` 与行内 `[^a]`。\n\n```\n[@fig:b]\n[^b]\n```\n\n真引用 [@fig:c]。\n\n![图](c.png){#fig:c}\n"
     },
     {
+      "comment": "基线：标题内容以 `#` 开头只剥级别前缀。",
       "expect": {
         "callouts": [],
         "crossrefs": [],
@@ -289,6 +298,7 @@
       "source": "## #tag 标题 {#sec:t}\n"
     },
     {
+      "comment": "基线：标题只有属性块时文本为空。",
       "expect": {
         "callouts": [],
         "crossrefs": [],
@@ -309,6 +319,7 @@
       "source": "## {#sec:empty}\n"
     },
     {
+      "comment": "基线：`>` 后多个空格仍算引用块首行。",
       "expect": {
         "callouts": [
           {
@@ -327,6 +338,7 @@
       "source": ">  [!note] 标题\n> 内容。\n"
     },
     {
+      "comment": "基线：定义块内的引用不计号。",
       "expect": {
         "callouts": [],
         "crossrefs": [],
@@ -348,6 +360,7 @@
       "source": "正文[^a]。\n\n[^a]: 定义里引用[^b]。\n\n[^b]: 乙。\n"
     },
     {
+      "comment": "基线：围栏内的假定义不产生脚注。",
       "expect": {
         "callouts": [],
         "crossrefs": [],
@@ -365,6 +378,7 @@
       "source": "```\n[^fake]: 假定义\n```\n\n正文[^real]。\n\n[^real]: 真定义。\n"
     },
     {
+      "comment": "基线：重复 fig_id 各自编号，交叉引用取首个。",
       "expect": {
         "callouts": [],
         "crossrefs": [
@@ -393,8 +407,1162 @@
       },
       "name": "duplicate-fig-id-first-wins",
       "source": "![甲](a.png){#fig:x}\n\n![乙](b.png){#fig:x}\n\n见 [@fig:x]。\n"
+    },
+    {
+      "comment": "分叉 1：标题行不再 continue——标题内的图题注/交叉引用/脚注引用照常识别（内核遍历整棵 AST）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "h"
+          },
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "missing"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "甲",
+            "fig_id": "h",
+            "number": 1
+          }
+        ],
+        "footnotes": [
+          {
+            "label": "n",
+            "number": 1
+          }
+        ],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": null,
+            "text": "标题 ![甲](a.png){#fig:h} [@fig:h] [@fig:missing] [^n]",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-line-inline-dialect",
+      "source": "## 标题 ![甲](a.png){#fig:h} [@fig:h] [@fig:missing] [^n]\n\n[^n]: 注。\n"
+    },
+    {
+      "comment": "分叉 2：标题文本取原始行，行内代码反引号保留（掩码只用于防误识别）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "c",
+            "text": "`useEffect` 钩子",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-inline-code-text",
+      "source": "## `useEffect` 钩子 {#sec:c}\n"
+    },
+    {
+      "comment": "分叉 2：callout 标题同样取原文，不做行内代码剥离。",
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "用 `npm` 安装",
+            "type": "note"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "callout-title-inline-code",
+      "source": "> [!note] 用 `npm` 安装\n> 内容。\n"
+    },
+    {
+      "comment": "分叉 2：图 alt 取源码原文（掩码等长替换后按偏移回原文取）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [
+          {
+            "caption": "`code` 图",
+            "fig_id": "a",
+            "number": 1
+          }
+        ],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "figure-alt-inline-code",
+      "source": "![`code` 图](a.png){#fig:a}\n"
+    },
+    {
+      "comment": "分叉 3a：≤3 空格前导的 ATX 仍编号（CommonMark 合法），两侧同口径。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "i",
+            "text": "缩进三空格",
+            "unnumbered": false
+          },
+          {
+            "level": 2,
+            "number": "2",
+            "sec_id": null,
+            "text": "正常",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-indent-3-spaces",
+      "source": "   ## 缩进三空格 {#sec:i}\n\n## 正常\n"
+    },
+    {
+      "comment": "分叉 3a/4：4 空格是缩进代码，不编号也不产生锚点。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "n",
+            "text": "正常",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-indent-4-spaces-is-code",
+      "source": "    ## 四空格是代码\n\n## 正常 {#sec:n}\n"
+    },
+    {
+      "comment": "分叉 3b：引用块内的标题不进章计数、不提供锚点（`[@sec:q]` 两侧同为悬空）；行内交叉引用仍识别。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "sec",
+            "number_label": null,
+            "target_id": "q"
+          },
+          {
+            "dangling": false,
+            "kind": "sec",
+            "number_label": "1",
+            "target_id": "n"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "n",
+            "text": "正常",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-in-quote-excluded",
+      "source": "> ## 引用内标题 {#sec:q}\n> 内容\n\n## 正常 {#sec:n}\n\n见 [@sec:q] 与 [@sec:n]。\n"
+    },
+    {
+      "comment": "分叉 3c：列表项内的标题两侧都不计（内核本就不产 Heading 块），行内引用照常识别。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": null,
+            "text": "正常",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-in-list-excluded",
+      "source": "- ## 列表内标题 {#sec:l} [@fig:a]\n\n## 正常\n"
+    },
+    {
+      "comment": "分叉 3a/11：`#` 独占行是空标题；闭合序列 `##` 不剥（两侧都按源码原文）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 1,
+            "number": "1",
+            "sec_id": null,
+            "text": "",
+            "unnumbered": false
+          },
+          {
+            "level": 2,
+            "number": "1.1",
+            "sec_id": null,
+            "text": "x ##",
+            "unnumbered": false
+          },
+          {
+            "level": 3,
+            "number": "1.1.1",
+            "sec_id": null,
+            "text": "y #",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-bare-hash-and-closing-hash",
+      "source": "#\n\n## x ##\n\n### y #\n"
+    },
+    {
+      "comment": "分叉 4：缩进代码块内的图题注/脚注引用/callout/表题注全部不识别（假图题注会让后续图号错位）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "b"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "乙",
+            "fig_id": "b",
+            "number": 1
+          }
+        ],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": null
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "indented-code-masks-dialect",
+      "source": "正文\n\n    [@fig:a] ![甲](a.png){#fig:a} [^a]\n    > [!note] 假 callout\n    Table: 假表 {#tbl:t}\n\n真 [@fig:b]\n\n![乙](b.png){#fig:b}\n\n[^a]: 注。\n"
+    },
+    {
+      "comment": "分叉 4：列表项内按内容缩进 +4 判缩进代码，列表续行照常识别。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          },
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "c"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "indented-code-in-list-item",
+      "source": "- 项目 [@fig:a]\n\n      [@fig:b] 列表内缩进代码\n\n真 [@fig:c]\n"
+    },
+    {
+      "comment": "分叉 4：缩进代码不能打断段落，续行照常识别。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "indented-code-cannot-interrupt-paragraph",
+      "source": "段落续行\n    [@fig:a] 不是代码\n"
+    },
+    {
+      "comment": "分叉 5：定义块 = 定义行 + 缩进续行，续行内的引用不计号。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 1
+          },
+          {
+            "label": "b",
+            "number": null
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-def-block-continuation",
+      "source": "正文[^a]。\n\n[^a]: 定义首行\n    续行引用[^b]。\n\n[^b]: 乙。\n"
+    },
+    {
+      "comment": "分叉 5 边界：空行后不足 4 空格缩进的行不再属于定义块，引用照常计号。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 1
+          },
+          {
+            "label": "b",
+            "number": 2
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-def-blank-continuation",
+      "source": "正文[^a]。\n\n[^a]: 定义首行\n\n  续行引用[^b]。\n\n[^b]: 乙。\n"
+    },
+    {
+      "comment": "新口径：comrak 不为无定义的引用建节点——无定义引用不计号、不进 footnotes。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 1
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-ref-without-def",
+      "source": "正文[^zz] 无定义引用。\n\n[^a]: 有定义。\n\n正文[^a]。\n"
+    },
+    {
+      "comment": "新口径：未被引用的定义块被 comrak 整体丢弃，其行内图题注/交叉引用不识别。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "y"
+          }
+        ],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "c",
+            "number": null
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-unreferenced-def-no-inlines",
+      "source": "[^c]: 定义里 [@fig:x] ![甲](a.png){#fig:a}\n\n正文 [@fig:y]\n"
+    },
+    {
+      "comment": "分叉 5：无缩进的惰性续行仍属定义块，引用不计号。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 1
+          },
+          {
+            "label": "b",
+            "number": null
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-def-lazy-continuation",
+      "source": "正文[^a]。\n\n[^a]: 定义首行\n续行引用[^b]。\n\n[^b]: 乙。\n"
+    },
+    {
+      "comment": "分叉 11：重复定义 label 去重，清单按 label 字典序（顺序纳入语料比对）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 2
+          },
+          {
+            "label": "b",
+            "number": 1
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnotes-sorted-dedup",
+      "source": "正文[^b][^a]。\n\n[^a]: 甲\n[^a]: 甲重复\n[^b]: 乙\n"
+    },
+    {
+      "comment": "分叉 6：重复 tbl_id 不去重编号（与图同口径），交叉引用仍取首个。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "tbl",
+            "number_label": "表 1",
+            "target_id": "t"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": [
+          {
+            "caption": "甲",
+            "number": 1,
+            "tbl_id": "t"
+          },
+          {
+            "caption": "乙",
+            "number": 2,
+            "tbl_id": "t"
+          }
+        ]
+      },
+      "name": "duplicate-tbl-id-numbered",
+      "source": "Table: 甲 {#tbl:t}\n\n| x |\n|---|\n\nTable: 乙 {#tbl:t}\n\n| y |\n|---|\n\n见 [@tbl:t]。\n"
+    },
+    {
+      "comment": "分叉 7：只有引用块段落首行的 `[!type]` 算 callout。",
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "真 callout",
+            "type": "tip"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "callout-quote-second-line",
+      "source": "> 第一行\n> [!note] 第二行\n\n> [!tip] 真 callout\n"
+    },
+    {
+      "comment": "分叉 7：嵌套引用块首行同样算 callout（两侧一致）。",
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "嵌套",
+            "type": "note"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "callout-nested-quote",
+      "source": "> > [!note] 嵌套\n> > 内容\n"
+    },
+    {
+      "comment": "分叉 7：列表项内的引用块不产块，不算 callout。",
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "顶层",
+            "type": "tip"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "callout-in-list-item-excluded",
+      "source": "- 项目\n\n  > [!note] 列表内引用\n\n> [!tip] 顶层\n"
+    },
+    {
+      "comment": "分叉 4/7：缩进代码里的 `> [!type]` 不算 callout。",
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "真",
+            "type": "tip"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "callout-in-indented-code",
+      "source": "正文\n\n    > [!note] 假 callout\n\n> [!tip] 真\n"
+    },
+    {
+      "comment": "分叉 7：引用块内空行后的段落首行算 callout。",
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "第二段",
+            "type": "note"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "callout-quote-blank-then-callout",
+      "source": "> 第一段\n>\n> [!note] 第二段\n"
+    },
+    {
+      "comment": "分叉 7：引用块内标题之后的行是新段落首行，算 callout。",
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "第三块",
+            "type": "note"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "callout-heading-then-callout",
+      "source": "> 第一段\n> ## 标题\n> [!note] 第三块\n"
+    },
+    {
+      "comment": "分叉 8：下一行以 `|` 开头但无分隔行 → 不是真 GFM 表，不计数。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "tbl",
+            "number_label": null,
+            "target_id": "t"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "table-caption-fake-table",
+      "source": "Table: 甲 {#tbl:t}\n\n| x |\n| 1 |\n\n见 [@tbl:t]。\n"
+    },
+    {
+      "comment": "分叉 8：分隔行单元格数与表头不一致 → 不计数（交叉引用悬空）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "tbl",
+            "number_label": null,
+            "target_id": "t"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "table-caption-delimiter-mismatch",
+      "source": "Table: 甲 {#tbl:t}\n\n| x | y |\n|---|\n\n见 [@tbl:t]。\n"
+    },
+    {
+      "comment": "分叉 8：题注紧贴表格（无空行）仍计数。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": [
+          {
+            "caption": "甲",
+            "number": 1,
+            "tbl_id": "t"
+          }
+        ]
+      },
+      "name": "table-caption-no-blank-line",
+      "source": "Table: 甲 {#tbl:t}\n| x |\n|---|\n| 1 |\n"
+    },
+    {
+      "comment": "分叉 8：下一块是 `<table` 开头的 HTML 块 → 计数。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "tbl",
+            "number_label": "表 1",
+            "target_id": "t"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": [
+          {
+            "caption": "甲",
+            "number": 1,
+            "tbl_id": "t"
+          }
+        ]
+      },
+      "name": "table-caption-html",
+      "source": "Table: 甲 {#tbl:t}\n\n<table><tr><td>1</td></tr></table>\n\n见 [@tbl:t]。\n"
+    },
+    {
+      "comment": "分叉 8：题注与表格之间隔了脚注定义 → 不计数（内核按源序取下一块）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 1
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "table-caption-not-adjacent",
+      "source": "Table: 甲 {#tbl:t}\n\n[^a]: 注\n\n| x |\n|---|\n\n正文[^a]。\n"
+    },
+    {
+      "comment": "分叉 9：属性块内允许其它 token。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": [
+          {
+            "caption": "甲",
+            "number": 1,
+            "tbl_id": "t"
+          }
+        ]
+      },
+      "name": "table-caption-other-tokens",
+      "source": "Table: 甲 {#foo #tbl:t}\n\n| x |\n|---|\n"
+    },
+    {
+      "comment": "分叉 9：属性块容忍其它 token；alt 取源码原文（不解码实体与反斜杠转义）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "a"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "a\\*b &amp; c",
+            "fig_id": "a",
+            "number": 1
+          }
+        ],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "figure-attrs-extra-tokens",
+      "source": "![a\\*b &amp; c](a.png) {#foo #fig:a}\n\n见 [@fig:a]。\n"
+    },
+    {
+      "comment": "分叉 9 边界：属性块必须与图片同行（只容忍空格/制表符）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "figure-attrs-next-line",
+      "source": "![甲](a.png)\n{#fig:a}\n\n见 [@fig:a]。\n"
+    },
+    {
+      "comment": "分叉 10：Setext 标题参与编号与锚点（编辑器侧原先完全不识别）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "sec",
+            "number_label": "1",
+            "target_id": "s"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 1,
+            "number": "1",
+            "sec_id": "s",
+            "text": "标题",
+            "unnumbered": false
+          },
+          {
+            "level": 2,
+            "number": "1.1",
+            "sec_id": null,
+            "text": "二级",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "setext-heading",
+      "source": "标题 {#sec:s}\n=====\n\n正文\n\n二级\n---\n\n见 [@sec:s]。\n"
+    },
+    {
+      "comment": "分叉 10：多行 Setext 文本按内容行原文拼接。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 1,
+            "number": "1",
+            "sec_id": "m",
+            "text": "第一行\n第二行",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "setext-multiline",
+      "source": "第一行\n第二行 {#sec:m}\n===\n\n正文\n"
+    },
+    {
+      "comment": "分叉 10 边界：ATX 之后与空行之后的 `---` 是分隔线，不是 Setext。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 1,
+            "number": "1",
+            "sec_id": null,
+            "text": "标题",
+            "unnumbered": false
+          },
+          {
+            "level": 2,
+            "number": "1.1",
+            "sec_id": "b",
+            "text": "后",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "setext-not-after-atx-or-blank",
+      "source": "# 标题\n---\n\n正文\n\n---\n\n## 后 {#sec:b}\n"
+    },
+    {
+      "comment": "分叉 11：Setext 内容以 `#` 开头不剥（原先 `trim_start_matches('#')` 会剥成 `tag`）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 1,
+            "number": "1",
+            "sec_id": null,
+            "text": "#tag",
+            "unnumbered": false
+          },
+          {
+            "level": 2,
+            "number": "1.1",
+            "sec_id": null,
+            "text": "正常",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-plain-text-setext-hash",
+      "source": "#tag\n=====\n\n## 正常\n"
+    },
+    {
+      "comment": "分叉 11：围栏按开栏完整定界串比较，4 反引号围栏内的 3 反引号行不提前闭合。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "fence-length-full",
+      "source": "````\n```\n[@fig:a]\n```\n````\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "分叉 4：引用块内的围栏代码整段跳过。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "fence-in-quote",
+      "source": "> ```\n> [@fig:a]\n> ```\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "分叉 11：闭合 frontmatter 整段跳过。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "sec",
+            "number_label": "1",
+            "target_id": "t"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "t",
+            "text": "标题",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "frontmatter-closed-skipped",
+      "source": "---\ntitle: x\n---\n\n## 标题 {#sec:t}\n\n正文 [@sec:t]。\n"
+    },
+    {
+      "comment": "分叉 11：未闭合 frontmatter 整篇按正文（两侧一致）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "t",
+            "text": "标题",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "frontmatter-unclosed-is-body",
+      "source": "---\ntitle: x\n## 标题 {#sec:t}\n"
+    },
+    {
+      "comment": "属性块内允许其它 token（与图/表题注同口径）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "sec",
+            "number_label": "1",
+            "target_id": "a"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "a",
+            "text": "标题",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "heading-attrs-other-tokens",
+      "source": "## 标题 {#foo #sec:a}\n\n见 [@sec:a]。\n"
+    },
+    {
+      "comment": "交叉引用 ID 字符集边界：含空格或为空 → 不识别（两侧同口径）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [
+          {
+            "caption": "甲",
+            "fig_id": "a",
+            "number": 1
+          }
+        ],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "xref-invalid-id",
+      "source": "[@fig:a b] 与 [@fig:]\n\n![甲](a.png){#fig:a}\n"
+    },
+    {
+      "comment": "引用块内的脚注定义仍被识别（comrak 在引用块内建 FootnoteDefinition）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 1
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-def-inside-quote",
+      "source": "> [^a]: 引用内定义\n\n正文[^a]。\n"
+    },
+    {
+      "comment": "分叉 4：列表项内的 `[^a]:` 不是定义（内核兜底行扫跳过被列表项覆盖的行）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 1
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-def-inside-list",
+      "source": "- 项目\n\n  [^a]: 列表内定义\n\n正文[^a]。\n"
+    },
+    {
+      "comment": "分叉 8：列表项内的表题注不计数（内核只认 Paragraph 块）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "tbl",
+            "number_label": null,
+            "target_id": "t"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "table-caption-in-list",
+      "source": "- Table: 甲 {#tbl:t}\n\n  | x |\n  |---|\n\n见 [@tbl:t]。\n"
+    },
+    {
+      "comment": "引用块内的图题注与交叉引用照常识别（内核遍历整棵 AST）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "a"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "甲",
+            "fig_id": "a",
+            "number": 1
+          }
+        ],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "img-in-quote",
+      "source": "> ![甲](a.png){#fig:a}\n\n> 见 [@fig:a]。\n"
+    },
+    {
+      "comment": "分叉 5：列表项内的定义块被引用后建块，块内引用不计号（内核按字节区间判定，块区间重叠时按下标会漏判）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 1
+          },
+          {
+            "label": "b",
+            "number": null
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-def-in-list-ref-inside",
+      "source": "- 项目\n\n  [^a]: 定义里[^b]\n\n[^b]: 乙\n\n正文[^a]。\n"
+    },
+    {
+      "comment": "分叉 4/5：未被引用的列表项内定义不建块、不进清单（内核兜底行扫只补无块覆盖的行）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "footnote-def-in-list-unreferenced",
+      "source": "- 项目\n\n  [^a]: 列表内定义\n"
+    },
+    {
+      "comment": "分叉 4：缩进代码里的 `[^label]:` 是假定义（内核兜底行扫跳过被代码块覆盖的行）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "real",
+            "number": 1
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "indented-code-fake-def",
+      "source": "    [^fake]: 缩进代码里的假定义\n\n正文[^real]。\n\n[^real]: 真定义。\n"
     }
   ],
-  "comment": "M3 方言结构语义语料（铁律 6：Rust parser 与编辑器 TS 镜像共享同一期望）。语义字段不含字节坐标；两侧各自实现识别与计数（spec §2.7 / v0.33），此处对拍编号/锚点/callout/脚注/交叉引用的语义。更新期望：IRIS_UPDATE_CORPUS=1 cargo test -p iris-core --test m3_corpus。语料只用 ATX 标题（TS 镜像的行级实现不覆盖 Setext，见 src/editor/dialect.ts 头注）。",
+  "comment": "M3 方言结构语义语料（铁律 6：Rust parser 与编辑器 TS 镜像共享同一期望）。语义字段不含字节坐标；两侧各自实现识别与计数（spec §2.7 / v0.33），此处对拍编号/锚点/callout/脚注/交叉引用的语义。更新期望：IRIS_UPDATE_CORPUS=1 cargo test -p iris-core --test m3_corpus。覆盖范围：顶层 ATX（≤3 空格前导、`#` 独占行、闭合序列不剥）与顶层 Setext 标题（引用块/列表项内的标题两侧都不计）；围栏（完整定界串）与缩进代码整段跳过；脚注定义块粒度、无定义引用不计号、未引用定义块丢弃行内方言、清单去重 + 按 label 字典序；图题注 alt 取源码原文与属性块容忍；表题注要求紧邻真 GFM 表或 `<table` HTML 块；callout 只认引用块段落首行（任意嵌套深度，列表项内不算）。",
   "version": 1
 }

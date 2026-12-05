@@ -212,9 +212,12 @@ pub(crate) fn rewrite_document(
                 let Some(def) = registry.prop_def(note_type, &entry.key) else {
                     continue;
                 };
+                // 命中的原始值（列表逐项），供 canonical 化失败时的定点替换使用
+                let mut matched_raw: Vec<String> = Vec::new();
                 let new_value = match def.type_.as_str() {
                     "note_ref" => match &entry.value {
                         PropertyValue::Text(p) if normalize_nfc(p) == old_nfc => {
+                            matched_raw.push(p.clone());
                             Some(PropertyValue::Text(new_nfc.clone()))
                         }
                         _ => None,
@@ -227,6 +230,7 @@ pub(crate) fn rewrite_document(
                                 .map(|it| {
                                     if normalize_nfc(it) == old_nfc {
                                         changed = true;
+                                        matched_raw.push(it.clone());
                                         new_nfc.clone()
                                     } else {
                                         it.clone()
@@ -243,23 +247,74 @@ pub(crate) fn rewrite_document(
                     },
                     _ => None,
                 };
-                if let Some(value) = new_value
-                    && let Ok((canonical, _)) =
-                        properties::canonical_for_write(registry, note_type, &entry.key, &value)
-                {
-                    // value_span 含键后空白（properties §14）：替换形态与
-                    // `apply_property` 一致（单空格分隔 + canonical）
-                    replacements.push((
-                        entry.value_span.0,
-                        entry.value_span.1,
-                        format!(" {canonical}"),
-                    ));
+                let Some(value) = new_value else {
+                    continue;
+                };
+                match properties::canonical_for_write(registry, note_type, &entry.key, &value) {
+                    Ok((canonical, _)) => {
+                        // value_span 含键后空白（properties §14）：替换形态与
+                        // `apply_property` 一致（单空格分隔 + canonical）
+                        replacements.push((
+                            entry.value_span.0,
+                            entry.value_span.1,
+                            format!(" {canonical}"),
+                        ));
+                    }
+                    Err(_) => {
+                        // 列表里存在非法项（空串 / `.` / `..` / URL 等）时整列表 canonical
+                        // 化会失败：退化为只替换命中的那一项原始字节，其余项与注释原样
+                        // 保留——不得因为无关的非法项而静默漏改（spec §2.4）。
+                        let span_text = &text[entry.value_span.0..entry.value_span.1];
+                        let mut patched = span_text.to_string();
+                        let mut any = false;
+                        for raw in &matched_raw {
+                            if let Some(next) = replace_token(&patched, raw, &new_nfc) {
+                                patched = next;
+                                any = true;
+                            }
+                        }
+                        if any {
+                            replacements.push((entry.value_span.0, entry.value_span.1, patched));
+                        }
+                    }
                 }
             }
         }
     }
 
     apply_replacements(text, replacements)
+}
+
+fn is_path_char(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '/' | '.' | '-' | '_' | '%')
+}
+
+/// 在 `hay` 中把「作为完整路径项出现」的 `needle` 替换为 `with`（前后不得是路径
+/// 字符，避免 `a/old.md` 误伤 `a/old.md.bak`）。无命中返回 None。
+fn replace_token(hay: &str, needle: &str, with: &str) -> Option<String> {
+    if needle.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(hay.len());
+    let mut idx = 0usize;
+    let mut changed = false;
+    while let Some(pos) = hay[idx..].find(needle) {
+        let abs = idx + pos;
+        let before_ok = abs == 0 || !is_path_char(hay[..abs].chars().next_back().unwrap_or(' '));
+        let after = abs + needle.len();
+        let after_ok =
+            after >= hay.len() || !is_path_char(hay[after..].chars().next().unwrap_or(' '));
+        out.push_str(&hay[idx..abs]);
+        if before_ok && after_ok {
+            out.push_str(with);
+            changed = true;
+        } else {
+            out.push_str(needle);
+        }
+        idx = after;
+    }
+    out.push_str(&hay[idx..]);
+    changed.then_some(out)
 }
 
 /// frontmatter `note_ref`/`note_refs` 是否指向 `target_nfc`（改链候选磁盘扫描用，

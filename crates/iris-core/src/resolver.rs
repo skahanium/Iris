@@ -269,7 +269,7 @@ pub(crate) fn encode_destination_path(path: &str) -> String {
 }
 
 /// 只解码 `%23`/`%25`；不解码 `%2F` 等可能引入路径分隔符的序列。
-fn decode_destination_path(path: &str) -> String {
+pub(crate) fn decode_destination_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     let mut chars = path.chars().peekable();
     while let Some(ch) = chars.next() {

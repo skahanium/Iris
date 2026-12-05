@@ -37,6 +37,9 @@ Table: 三类注意力设计对比 {#tbl:mha}
 > [!danger] 未知类型
 > 退化为引用块并标注，内容保留。
 
+> [!tip] 嵌套改写
+> callout 内含交叉引用：如 [@fig:flow] 所示。
+
 正文带脚注[^b]与重复引用[^a]，再引[^b]。编号按首次引用顺序：1=乙、2=甲[^a]。
 
 ## 公式与绘图 {#sec:math-mermaid}
@@ -58,13 +61,16 @@ mermaid 围栏在导出时由外壳预渲染 SVG 经 `assets` 通道提交；缺
 
 <table>
   <tr><th colspan="2">合并表头（升格形态）</th></tr>
-  <tr><td>MHA</td><td>O(n^2 d)</td></tr>
+  <tr><td rowspan="2">纵向合并</td><td>MHA</td></tr>
+  <tr><td>O(n^2 d)</td></tr>
   <tr><td colspan="2">横跨行保持合并</td></tr>
 </table>
 
 被引用块的 ID 在导出时转锚点，未引用的剥离。 ^k7f2a
 
-参见[块引用](#^k7f2a)与[跨文档嵌入](notes/mha.md)（导出展开）。
+参见[块引用](#^k7f2a)。
+
+[跨文档嵌入](notes/mha.md){.embed}
 
 [^a]: 甲——首次引用在正文后部，编号仍按首次出现顺序。
 [^b]: 乙——重复引用同号，PDF 页底不重复内容。

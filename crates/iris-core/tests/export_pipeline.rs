@@ -3,6 +3,8 @@
 //! 依赖随包物：`bash scripts/fetch-export-deps.sh`（Pandoc 3.14 + OFL 字体）。
 //! 黄金三件套再生成：`IRIS_UPDATE_GOLDEN=1 cargo test -p iris-core --test export_pipeline`
 //! （生成后人工复核再提交；升级 Pandoc/typst 必须重跑，铁律 8）。
+//! 现场产物同时写到 `<repo>/target/m3-golden/`（`scripts/accept-m3-export.sh` 用它做
+//! 「现场 PDF vs 入库文本基线」的真对拍）。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -53,18 +55,30 @@ fn temp_dir(tag: &str) -> PathBuf {
     root
 }
 
-fn svg_asset(key: &str) -> ExportAsset {
-    ExportAsset {
-        key: key.to_string(),
-        svg: r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>"#.to_string(),
-    }
+/// 黄金样例的 mermaid 资源：CI 无 WebView，用入库的真实 SVG 夹具（res/mermaid.svg）。
+fn golden_assets(fixture: &str) -> Vec<ExportAsset> {
+    let svg = fs::read_to_string(repo_root().join("tests/golden/m3-export/res/mermaid.svg"))
+        .expect("mermaid SVG 夹具");
+    iris_core::export::mermaid_sources(fixture)
+        .into_iter()
+        .map(|(key, source)| {
+            assert!(
+                !source.contains("```"),
+                "mermaid 清单必须是裸源码（外壳直接交给 mermaid）：{source}"
+            );
+            ExportAsset {
+                key,
+                svg: svg.clone(),
+            }
+        })
+        .collect()
 }
 
 #[test]
 fn docx_and_typst_pipeline_smoke() {
     require_deps();
     let root = temp_dir("smoke");
-    fs::write(root.join("a.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+    fs::write(root.join("a.png"), tiny_png()).unwrap();
     let src = "# 标题\n\n![图](a.png){#fig:a}\n\n见 [@fig:a]。\n";
     fs::write(root.join("main.md"), src).unwrap();
     let before = fs::read(root.join("main.md")).unwrap();
@@ -98,6 +112,9 @@ fn docx_and_typst_pipeline_smoke() {
     let typst = fs::read_to_string(&dest).unwrap();
     assert!(typst.contains("图 1"), "{typst}");
     assert!(typst.contains("<fig:a>"), "{typst}");
+    // 图片已物化：产物里只有临时目录的 bare 名
+    assert!(typst.contains("asset-"), "{typst}");
+    assert!(!typst.contains("a.png\""), "{typst}");
 
     // vault 零写入
     assert_eq!(before, fs::read(root.join("main.md")).unwrap());
@@ -112,16 +129,14 @@ fn golden_fixture_three_outputs() {
     let res = temp_dir("golden").join("res");
     let update = std::env::var("IRIS_UPDATE_GOLDEN").is_ok();
     let expected = golden.join("expected");
+    let assets = golden_assets(&fixture);
+    assert!(!assets.is_empty(), "fixture 必须含 mermaid 围栏");
 
-    // mermaid 资源：CI 无 WebView，用预生成 SVG 夹具（README 口径）；
-    // key 从 fixture 实测取（块地址随结构变化，不猜）。
-    let assets: Vec<ExportAsset> = iris_core::export::mermaid_sources(&fixture)
-        .into_iter()
-        .map(|(key, _)| svg_asset(&key))
-        .collect();
-    let svg_fixtures = golden.join("fixtures");
+    // 现场产物落稳定目录（accept 脚本据此做「现场 PDF vs 入库基线」真对拍）
+    let out_dir = repo_root().join("target/m3-golden");
+    fs::create_dir_all(&out_dir).unwrap();
+    println!("GOLDEN_OUT_DIR={}", out_dir.display());
 
-    let out_dir = temp_dir("golden-out");
     export_typst_to(
         &pandoc(),
         &root,
@@ -152,18 +167,17 @@ fn golden_fixture_three_outputs() {
         &res,
     )
     .unwrap();
-    let _ = svg_fixtures;
 
     if update {
         fs::create_dir_all(&expected).unwrap();
-        for f in ["fixture.typst", "fixture.docx", "fixture.pdf"] {
+        for f in ["fixture.typst", "fixture.docx"] {
             fs::copy(out_dir.join(f), expected.join(f)).unwrap();
         }
-        // 文本层基线（docx：document.xml 去标签；pdf：pypdf 抽取由 accept 脚本做，此处存 docx 层）
+        // 文本层基线：docx 由本测试重算；PDF 文本层由 accept 脚本 --update 重算
         let docx_text = docx_text_layer(&out_dir.join("fixture.docx"));
         fs::write(expected.join("fixture.docx.txt"), docx_text).unwrap();
         eprintln!(
-            "黄金三件套已更新：{}（人工复核后再提交）",
+            "黄金三件套已更新：{}（PDF 文本层请跑 `bash scripts/accept-m3-export.sh --update`；人工复核后再提交）",
             expected.display()
         );
         return;
@@ -182,68 +196,122 @@ fn golden_fixture_three_outputs() {
         .replace("\r\n", "\n");
     assert_eq!(want, got, "Typst 源与黄金样例不一致");
 
-    // docx 文本层 diff
+    // docx 文本层 diff（含 word/footnotes.xml：脚注正文与页底内容必须纳入对拍）
     let want_txt = fs::read_to_string(expected.join("fixture.docx.txt")).unwrap();
     let got_txt = docx_text_layer(&out_dir.join("fixture.docx"));
     assert_eq!(want_txt, got_txt, "docx 文本层与黄金样例不一致");
 
-    // pdf 存在且 %PDF 头（文本层 diff 由 accept-m3-export.sh 用 pypdf 做）
+    // docx 结构断言：文本层看不见的东西（REF 域 / 书签唯一 / 合并单元格 / 脚注条数）
+    let docx_xml = unzip_entry(&out_dir.join("fixture.docx"), "word/document.xml");
+    let footnotes_xml = unzip_entry(&out_dir.join("fixture.docx"), "word/footnotes.xml");
+    assert!(
+        docx_xml.matches("w:fldSimple").count() >= 3,
+        "交叉引用必须是 REF 域"
+    );
+    let mut names: Vec<&str> = docx_xml
+        .match_indices("w:name=\"")
+        .map(|(i, _)| {
+            let rest = &docx_xml[i + 8..];
+            &rest[..rest.find('"').unwrap_or(0)]
+        })
+        .collect();
+    let total = names.len();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(total, names.len(), "书签名必须唯一：{names:?}");
+    assert!(
+        docx_xml.contains("w:gridSpan"),
+        "合并单元格 gridSpan 必须在"
+    );
+    assert!(
+        docx_xml.contains("w:vMerge w:val=\"restart\"") && docx_xml.contains("<w:vMerge/>"),
+        "纵向合并必须有 restart + 续格"
+    );
+    // 脚注：两个定义各一条（重复引用只写同号上标，不再重复生成脚注）
+    let real_footnotes = footnotes_xml
+        .match_indices("<w:footnote ")
+        .filter(|(i, _)| {
+            let rest = &footnotes_xml[*i..];
+            let id = rest
+                .split("w:id=\"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .unwrap_or("");
+            id.parse::<i32>().is_ok_and(|v| v > 0)
+        })
+        .count();
+    assert_eq!(
+        real_footnotes, 2,
+        "重复引用不得生成额外脚注：{real_footnotes}"
+    );
+
+    // pdf 存在且 %PDF 头（文本层 diff 由 accept-m3-export.sh 用现场 PDF 做）
     let pdf = fs::read(out_dir.join("fixture.pdf")).unwrap();
     assert_eq!(&pdf[..4], b"%PDF");
+    assert!(pdf.len() > 20_000, "PDF 过小：{}", pdf.len());
 }
 
-/// docx 文本层：document.xml 去标签 + 实体还原（与 accept 脚本同口径）。
-fn docx_text_layer(docx: &Path) -> String {
+fn unzip_entry(docx: &Path, entry: &str) -> String {
     let out = Command::new("unzip")
         .arg("-p")
         .arg(docx)
-        .arg("word/document.xml")
+        .arg(entry)
         .output()
         .expect("unzip -p");
-    let xml = String::from_utf8_lossy(&out.stdout).to_string();
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+/// docx 文本层：`word/document.xml` + `word/footnotes.xml` 去标签 + 实体还原。
+fn docx_text_layer(docx: &Path) -> String {
     let mut text = String::new();
-    for piece in xml.split("</w:p>") {
-        let mut s = piece.to_string();
-        for (a, b) in [
-            ("<w:br/>", "\n"),
-            ("&lt;", "<"),
-            ("&gt;", ">"),
-            ("&amp;", "&"),
-            ("&quot;", "\""),
-            ("&apos;", "'"),
-        ] {
-            s = s.replace(a, b);
-        }
-        let mut plain = String::new();
-        let mut inside = false;
-        let mut tag = String::new();
-        for c in s.chars() {
-            match c {
-                '<' => {
-                    inside = true;
-                    tag.clear();
-                }
-                '>' => {
-                    inside = false;
-                    if tag.starts_with("w:tab") {
-                        plain.push('\t');
-                    }
-                }
-                _ if inside => tag.push(c),
-                _ => plain.push(c),
+    for entry in ["word/document.xml", "word/footnotes.xml"] {
+        let xml = unzip_entry(docx, entry);
+        for piece in xml.split("</w:p>") {
+            let mut s = piece.to_string();
+            for (a, b) in [
+                ("<w:br/>", "\n"),
+                ("&lt;", "<"),
+                ("&gt;", ">"),
+                ("&amp;", "&"),
+                ("&quot;", "\""),
+                ("&apos;", "'"),
+            ] {
+                s = s.replace(a, b);
             }
+            let mut plain = String::new();
+            let mut inside = false;
+            let mut tag = String::new();
+            for c in s.chars() {
+                match c {
+                    '<' => {
+                        inside = true;
+                        tag.clear();
+                    }
+                    '>' => {
+                        inside = false;
+                        if tag.starts_with("w:tab") {
+                            plain.push('\t');
+                        }
+                    }
+                    _ if inside => tag.push(c),
+                    _ => plain.push(c),
+                }
+            }
+            text.push_str(plain.trim());
+            text.push('\n');
         }
-        text.push_str(plain.trim());
-        text.push('\n');
     }
     text.trim().to_string()
 }
 
 #[test]
 fn failure_injection_explicit() {
+    require_deps();
     let root = temp_dir("fail");
+    let out_dir = temp_dir("fail-out"); // 导出目标必须在 vault 外
     let src = "# 标题\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
     fs::write(root.join("main.md"), src).unwrap();
+    let res = root.join("res");
 
     // 缺 mermaid 资源 → EXPORT_FAILED
     let err = export_docx_to(
@@ -251,12 +319,48 @@ fn failure_injection_explicit() {
         &root,
         "main.md",
         src,
-        &root.join("out.docx"),
+        &out_dir.join("out.docx"),
         &[],
-        &root.join("res"),
+        &res,
     )
     .unwrap_err();
     assert_eq!(err.code(), "EXPORT_FAILED");
+
+    // 非法 SVG → EXPORT_FAILED
+    let key = iris_core::export::mermaid_sources(src)[0].0.clone();
+    let bad = vec![ExportAsset {
+        key: key.clone(),
+        svg: "not svg".into(),
+    }];
+    let err = export_docx_to(
+        &pandoc(),
+        &root,
+        "main.md",
+        src,
+        &out_dir.join("out.docx"),
+        &bad,
+        &res,
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "EXPORT_FAILED");
+
+    // 坏 SVG（以 <svg 开头但 XML 损坏）→ typst 编译失败必须显式报错，不落空图
+    let broken = vec![ExportAsset {
+        key: key.clone(),
+        svg: "<svg".into(),
+    }];
+    let err = export_pdf_to(
+        &pandoc(),
+        &root,
+        "main.md",
+        src,
+        &out_dir.join("out.pdf"),
+        &broken,
+        &res,
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "EXPORT_FAILED");
+    assert!(!out_dir.join("out.pdf").exists(), "不得落半截产物");
 
     // Pandoc 缺失/版本不符 → EXPORT_DEPENDENCY + 可执行指引
     let fake = root.join("fake-pandoc");
@@ -272,17 +376,43 @@ fn failure_injection_explicit() {
     let missing = check_pandoc(&root.join("no-such-pandoc")).unwrap_err();
     assert_eq!(missing.code(), "EXPORT_DEPENDENCY");
 
-    // 目标为目录 → INVALID_PARAMS（session 层）；目标只读 → IO
+    // session 层目标校验
     let mut session = Session::new();
     fs::write(root.join("doc.md"), "# 文档\n").unwrap();
     fs::write(root.join("iris.yaml"), "dialect: 1\n").unwrap();
     session.open_vault(&root.to_string_lossy()).unwrap();
+
+    // dest 为目录 → INVALID_PARAMS
     let err = session
-        .export_doc("doc.md", &root.display().to_string(), "docx", vec![])
+        .export_doc("doc.md", &out_dir.display().to_string(), "docx", vec![])
         .unwrap_err();
     assert_eq!(err.code(), "INVALID_PARAMS", "dest 为目录应拒绝");
 
-    let ro_dir = root.join("readonly");
+    // dest 落在 vault 内 → INVALID_PARAMS（vault 零写入）
+    let err = session
+        .export_doc(
+            "doc.md",
+            &root.join("inside.docx").display().to_string(),
+            "docx",
+            vec![],
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "INVALID_PARAMS", "dest 不得落在 vault 内");
+    assert!(!root.join("inside.docx").exists());
+
+    // 扩展名与格式不符 → INVALID_PARAMS（防覆盖源文档）
+    let err = session
+        .export_doc(
+            "doc.md",
+            &out_dir.join("out.md").display().to_string(),
+            "docx",
+            vec![],
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "INVALID_PARAMS");
+
+    // 目标只读（vault 外）→ 显式失败且无半截产物
+    let ro_dir = out_dir.join("readonly");
     fs::create_dir(&ro_dir).unwrap();
     #[cfg(unix)]
     {
@@ -314,12 +444,15 @@ fn failure_injection_explicit() {
 #[test]
 #[ignore = "perf：显式运行（scripts/perf-export.sh）"]
 fn perf_export_budget() {
+    require_deps();
     let root = temp_dir("perf");
-    // 20 张微型 PNG（1×1）
-    let png = tiny_png();
+    // 20 张真实尺寸图片（取黄金样例资产，代表真实图文报告的图片载荷）
+    let sample = repo_root().join("tests/golden/m3-export/assets/fig-attention-flow.png");
     for i in 0..20 {
-        fs::write(root.join(format!("fig{i}.png")), &png).unwrap();
+        fs::copy(&sample, root.join(format!("fig{i}.png"))).unwrap();
     }
+    let svg =
+        fs::read_to_string(repo_root().join("tests/golden/m3-export/res/mermaid.svg")).unwrap();
     let mut src = String::from("---\ntype: report\ntitle: 性能基准\n---\n\n# 性能基准\n\n");
     let para = "这是一段用于导出性能基准的中文正文，包含若干公式 $e=mc^2$ 与引用。";
     let mut i = 0;
@@ -328,9 +461,26 @@ fn perf_export_budget() {
         if i < 20 {
             src.push_str(&format!("![图](fig{i}.png){{#fig:f{i}}}\n\n"));
         }
+        // 昂贵分支也要进计时：callout、交叉引用、脚注、mermaid、HTML 合并表
+        if i % 25 == 0 {
+            src.push_str("> [!note] 提示\n> 如 [@fig:f0] 所示。\n\n");
+            src.push_str("正文带脚注[^n] 与重复引用[^n]。\n\n");
+            src.push_str("```mermaid\nflowchart LR\n  A --> B\n```\n\n");
+            src.push_str(
+                "<table>\n  <tr><th colspan=\"2\">合并</th></tr>\n  <tr><td rowspan=\"2\">纵</td><td>甲</td></tr>\n  <tr><td>乙</td></tr>\n</table>\n\n",
+            );
+        }
         i += 1;
     }
+    src.push_str("[^n]: 脚注内容。\n");
     fs::write(root.join("perf.md"), &src).unwrap();
+    let assets: Vec<ExportAsset> = iris_core::export::mermaid_sources(&src)
+        .into_iter()
+        .map(|(key, _)| ExportAsset {
+            key,
+            svg: svg.clone(),
+        })
+        .collect();
 
     let docx_dest = root.join("perf.docx");
     let t = Instant::now();
@@ -340,7 +490,7 @@ fn perf_export_budget() {
         "perf.md",
         &src,
         &docx_dest,
-        &[],
+        &assets,
         &root.join("res"),
     )
     .unwrap();
@@ -353,18 +503,26 @@ fn perf_export_budget() {
         "perf.md",
         &src,
         &pdf_dest,
-        &[],
+        &assets,
         &root.join("res"),
     )
     .unwrap();
     let pdf_ms = t.elapsed().as_millis();
     eprintln!("导出预算：docx {docx_ms}ms（预算 5000）/ pdf {pdf_ms}ms（预算 10000）");
+    // 产物必须真的含图与正文（防止「空壳导出也达标」）
+    assert!(
+        fs::metadata(&pdf_dest).unwrap().len() > 200_000,
+        "PDF 过小，疑似未嵌入图片"
+    );
+    assert!(
+        fs::metadata(&docx_dest).unwrap().len() > 200_000,
+        "docx 过小，疑似未嵌入图片"
+    );
     assert!(docx_ms < 5000, "docx 超预算：{docx_ms}ms");
     assert!(pdf_ms < 10_000, "pdf 超预算：{pdf_ms}ms");
 }
 
 fn tiny_png() -> Vec<u8> {
-    // 1×1 透明 PNG
     vec![
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
         0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,

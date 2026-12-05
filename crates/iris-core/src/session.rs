@@ -229,15 +229,54 @@ impl Session {
 
     // ==================== M3 S2 导出（spec §2.8） ====================
 
-    /// 只读 IPC：mermaid 围栏清单（key = 块地址，source = 围栏源码）。
+    /// 只读 IPC：mermaid 围栏清单（key=裸源码内容哈希，source=**裸源码**，不含围栏）。
+    /// 与过滤器同口径：先展开嵌入，跨文档嵌入的 mermaid 也要预渲染。
     pub fn export_assets_get(&self, rel_path: &str) -> Result<Vec<(String, String)>, CoreError> {
         let vault = self.vault()?;
+        let root = vault.root_string();
         let doc = vault.read_doc(rel_path)?;
-        Ok(crate::export::mermaid_sources(&doc.text))
+        crate::export::mermaid_sources_in(Path::new(&root), rel_path, &doc.text)
+    }
+
+    /// 导出目标校验（spec §2.8）：非空、非目录、父目录存在、扩展名与格式一致、
+    /// **不得落在 vault 内**（vault 零写入）、不得覆盖源文档。返回规范化绝对路径。
+    fn validate_export_dest(root: &Path, dest: &str, format: &str) -> Result<PathBuf, CoreError> {
+        if dest.trim().is_empty() {
+            return Err(CoreError::InvalidParams);
+        }
+        let dest_path = Path::new(dest);
+        if dest_path.is_dir() {
+            return Err(CoreError::InvalidParams);
+        }
+        let ext = dest_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if ext != format {
+            return Err(CoreError::InvalidParams);
+        }
+        let parent = dest_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .ok_or(CoreError::InvalidParams)?;
+        if !parent.is_dir() {
+            return Err(CoreError::InvalidParams);
+        }
+        let parent_canon = parent
+            .canonicalize()
+            .map_err(|_| CoreError::InvalidParams)?;
+        let root_canon = root.canonicalize().map_err(|_| CoreError::InvalidParams)?;
+        let full = parent_canon.join(dest_path.file_name().ok_or(CoreError::InvalidParams)?);
+        if full.starts_with(&root_canon) {
+            // 导出不得写入 vault（会触发 watcher/索引，并破坏「vault 零写入」）
+            return Err(CoreError::InvalidParams);
+        }
+        Ok(full)
     }
 
     /// `export.docx` / `export.pdf` / `export.typst`（commands M3 冻结）。
-    /// 导出输入是磁盘文本；vault 零写入（mermaid SVG 落临时目录）；
+    /// 导出输入是磁盘文本；vault 零写入（图片与 SVG 落临时目录，Drop 清理）；
     /// 成功发 `export.progress`（单调）与 `export.done`，失败不发 done。
     pub fn export_doc(
         &self,
@@ -246,108 +285,63 @@ impl Session {
         format: &str,
         assets: Vec<crate::export::ExportAsset>,
     ) -> Result<(String, String), CoreError> {
-        let vault = self.vault()?;
-        let root = vault.root_string();
-        let doc = vault.read_doc(rel_path)?;
-        if dest.trim().is_empty() || Path::new(dest).is_dir() {
+        if !matches!(format, "docx" | "pdf" | "typst") {
             return Err(CoreError::InvalidParams);
         }
+        let vault = self.vault()?;
+        let root = vault.root_string();
+        let root_path = Path::new(&root);
+        let dest_path = Self::validate_export_dest(root_path, dest, format)?;
+        let doc = vault.read_doc(rel_path)?;
         let sink = self.sink();
-        let res_dir = std::env::temp_dir().join(format!(
-            "iris-export-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(&res_dir).map_err(CoreError::Io)?;
+        // 临时目录守卫：任何返回路径都清理（含 Pandoc 校验失败）
+        let res_dir = crate::export::ExportTempDir::new("iris-export")?;
         // 随包 Pandoc 版本校验（spec §2.8：失败显式 + 可执行修复指引）
         let pandoc = crate::export::resolve_pandoc()?;
         crate::export::check_pandoc(&pandoc)?;
+        // 资源 key 必须覆盖展开稿的全部 mermaid 围栏（与 export_assets_get 同口径）
+        for (key, _) in crate::export::mermaid_sources_in(root_path, rel_path, &doc.text)? {
+            if !assets.iter().any(|a| a.key == key) {
+                return Err(CoreError::ExportFailed(format!(
+                    "mermaid 资源缺失：{key}（先经 export_assets_get 渲染并随 assets 提交）"
+                )));
+            }
+        }
         sink(KernelEvent::ExportProgress {
             phase: "prepare".into(),
             pct: 10,
         });
-        let result = (|| -> Result<(), CoreError> {
-            let root_path = Path::new(&root);
-            match format {
-                "docx" => {
-                    sink(KernelEvent::ExportProgress {
-                        phase: "filter".into(),
-                        pct: 30,
-                    });
-                    crate::export::export_docx_to(
-                        &pandoc,
-                        root_path,
-                        rel_path,
-                        &doc.text,
-                        Path::new(dest),
-                        &assets,
-                        &res_dir,
-                    )?;
-                    sink(KernelEvent::ExportProgress {
-                        phase: "pandoc".into(),
-                        pct: 80,
-                    });
-                }
-                "pdf" => {
-                    sink(KernelEvent::ExportProgress {
-                        phase: "filter".into(),
-                        pct: 30,
-                    });
-                    sink(KernelEvent::ExportProgress {
-                        phase: "pandoc".into(),
-                        pct: 55,
-                    });
-                    crate::export::export_pdf_to(
-                        &pandoc,
-                        root_path,
-                        rel_path,
-                        &doc.text,
-                        Path::new(dest),
-                        &assets,
-                        &res_dir,
-                    )?;
-                    sink(KernelEvent::ExportProgress {
-                        phase: "typst".into(),
-                        pct: 85,
-                    });
-                }
-                "typst" => {
-                    sink(KernelEvent::ExportProgress {
-                        phase: "filter".into(),
-                        pct: 30,
-                    });
-                    crate::export::export_typst_to(
-                        &pandoc,
-                        root_path,
-                        rel_path,
-                        &doc.text,
-                        Path::new(dest),
-                        &assets,
-                        &res_dir,
-                    )?;
-                    sink(KernelEvent::ExportProgress {
-                        phase: "pandoc".into(),
-                        pct: 80,
-                    });
-                }
-                _ => return Err(CoreError::InvalidParams),
-            }
-            Ok(())
-        })();
-        let _ = std::fs::remove_dir_all(&res_dir);
+        let mut progress = |phase: &str, pct: u8| {
+            sink(KernelEvent::ExportProgress {
+                phase: phase.to_string(),
+                pct,
+            });
+        };
+        let job = crate::export::ExportJob {
+            pandoc: &pandoc,
+            root: root_path,
+            doc_path: rel_path,
+            text: &doc.text,
+            dest: &dest_path,
+            assets: &assets,
+            resource_dir: res_dir.path(),
+        };
+        let result = match format {
+            "docx" => crate::export::export_docx(job, &mut progress),
+            "pdf" => crate::export::export_pdf(job, &mut progress),
+            _ => crate::export::export_typst(job, &mut progress),
+        };
         result?;
         sink(KernelEvent::ExportProgress {
             phase: "write".into(),
             pct: 100,
         });
+        let path = dest_path.to_string_lossy().to_string();
         sink(KernelEvent::ExportDone {
-            path: dest.to_string(),
+            path: path.clone(),
             format: format.to_string(),
         });
-        Ok((dest.to_string(), format.to_string()))
+        Ok((path, format.to_string()))
     }
 
     fn index(&self) -> Result<Arc<Mutex<Indexer>>, CoreError> {
@@ -536,7 +530,7 @@ impl Session {
         for source_path in sources {
             match vault.read_doc(&source_path) {
                 Ok(doc) => {
-                    if let Some(new_text) = rewrite_document(
+                    match rewrite_document(
                         &doc.text,
                         &source_path,
                         &source_path,
@@ -545,7 +539,15 @@ impl Session {
                         RewriteMode::Incoming,
                         Some(&registry),
                     ) {
-                        planned.push((source_path, new_text, doc.hash));
+                        Some(new_text) => planned.push((source_path, new_text, doc.hash)),
+                        None => {
+                            // 候选来自 frontmatter note_ref 却没能改写（值形态无法定位）：
+                            // 显式记失败，不静默漏改（spec §2.4「部分失败显式、可重试」）。
+                            if crate::rename::frontmatter_references(&doc.text, &registry, &old_nfc)
+                            {
+                                failed.push(source_path);
+                            }
+                        }
                     }
                 }
                 Err(_) => failed.push(source_path),
@@ -667,7 +669,7 @@ impl Session {
         for source_path in sources {
             match vault.read_doc(&source_path) {
                 Ok(doc) => {
-                    let Some(new_text) = rewrite_document(
+                    let new_text = rewrite_document(
                         &doc.text,
                         &source_path,
                         &source_path,
@@ -675,7 +677,12 @@ impl Session {
                         new_path,
                         RewriteMode::Incoming,
                         Some(&registry),
-                    ) else {
+                    );
+                    let Some(new_text) = new_text else {
+                        // 候选来自 frontmatter note_ref 却没能改写：显式记失败，不静默漏改
+                        if crate::rename::frontmatter_references(&doc.text, &registry, &old_nfc) {
+                            failed.push(source_path);
+                        }
                         continue;
                     };
                     match crate::write::write_doc(

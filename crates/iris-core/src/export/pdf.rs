@@ -41,6 +41,15 @@ pub fn compile_pdf(
         Ok(doc) => doc,
         Err(diags) => return Err(format_diagnostics(&diags, &world)),
     };
+    // typst 告警一律按失败处理（spec §2.8「失败必须显式」）：缺 CJK 字形、未知字体族、
+    // 未解析 label 等都会让产物「看起来成功但内容坏了」，必须让导出显式失败而不是
+    // 悄悄落一份豆腐块 PDF。
+    if !warned.warnings.is_empty() {
+        return Err(format!(
+            "Typst 编译告警（按失败处理）：\n{}",
+            format_diagnostics(&warned.warnings, &world)
+        ));
+    }
 
     typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
         .map_err(|diags| format_diagnostics(&diags, &world))

@@ -6,28 +6,55 @@
 //!
 //! 版本锁定：Pandoc 3.14 / typst 0.15.x（`scripts/export-pins.json` 同源）；
 //! 缺失或版本不符 → `EXPORT_DEPENDENCY`，携带可执行修复指引（spec §2.8）。
-//! 导出输入永远是磁盘文本；vault 零写入（mermaid SVG 落导出临时目录）。
+//! 导出输入永远是磁盘文本；vault 零写入（图片与 mermaid SVG 全部物化到导出
+//! 临时目录，Pandoc 的 `--resource-path` 只指向该目录）。
+//!
+//! 落盘一律「同目录临时文件 + rename」：失败不留半截产物（spec §2.8）。
 
 pub mod filter;
 pub mod pdf;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::error::CoreError;
 
-pub use filter::{ExportAsset, ExportTarget, filter_document, mermaid_sources};
+pub use filter::{ExportAsset, ExportTarget, filter_document, mermaid_sources, mermaid_sources_in};
 
 /// Pandoc 版本 pin（spec §2.8；与 scripts/export-pins.json 同源）。
 pub const PANDOC_VERSION_PIN: &str = "3.14";
 
+/// 导出进度回调（phase, pct）：只在真实阶段边界发射，供 `export.progress` 用。
+pub type Progress<'a> = &'a mut dyn FnMut(&str, u8);
+
+/// 一次导出的全部输入（避免 8 参数签名；`session.export_doc` 与测试共用）。
+pub struct ExportJob<'a> {
+    pub pandoc: &'a Path,
+    pub root: &'a Path,
+    pub doc_path: &'a str,
+    pub text: &'a str,
+    pub dest: &'a Path,
+    pub assets: &'a [ExportAsset],
+    pub resource_dir: &'a Path,
+}
+
 fn repair_hint(detail: &str) -> String {
     format!(
-        "{detail}。需要 Pandoc {PANDOC_VERSION_PIN}：请重新安装 Iris 恢复随包组件，或在开发环境运行 `bash scripts/fetch-export-deps.sh`。"
+        "{detail}。需要 Pandoc {PANDOC_VERSION_PIN}（随安装包捆绑）：请重新安装 Iris 恢复随包组件；开发环境可运行 `bash scripts/fetch-export-deps.sh`。"
     )
 }
 
-/// 解析 Pandoc 可执行文件：`IRIS_PANDOC` → 随包位置（exe 旁 / macOS Resources）→ PATH。
+/// 当前可执行文件是否位于 macOS `.app` 包内（打包形态不得回退到构建机路径）。
+fn in_app_bundle() -> bool {
+    std::env::current_exe()
+        .ok()
+        .map(|p| p.to_string_lossy().contains(".app/Contents/MacOS"))
+        .unwrap_or(false)
+}
+
+/// 解析 Pandoc 可执行文件：`IRIS_PANDOC` → 随包位置（exe 旁 / macOS Resources）
+/// → 开发环境 `deps/` → PATH。
 pub fn resolve_pandoc() -> Result<PathBuf, CoreError> {
     if let Ok(p) = std::env::var("IRIS_PANDOC") {
         return Ok(PathBuf::from(p));
@@ -46,29 +73,35 @@ pub fn resolve_pandoc() -> Result<PathBuf, CoreError> {
             }
         }
     }
-    // 开发/测试：manifest 相对 deps（打包后该路径不存在，is_file 过滤无害）
-    let dev = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../deps/pandoc/pandoc-3.14-arm64/bin/pandoc");
-    if dev.is_file() {
-        return Ok(dev);
+    // 开发/测试：manifest 相对 deps（打包形态下该路径不存在，且不得回退到构建机）
+    if !in_app_bundle() {
+        let dev = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../deps/pandoc/pandoc-3.14-arm64/bin/pandoc");
+        if dev.is_file() {
+            return Ok(dev);
+        }
     }
     Ok(PathBuf::from("pandoc"))
 }
 
-/// 校验随包 Pandoc 版本（`pandoc --version` 首行必须是 `pandoc 3.14`）。
+/// 校验随包 Pandoc 版本（`pandoc --version` 首行必须精确等于 `pandoc 3.14`）。
 pub fn check_pandoc(pandoc: &Path) -> Result<(), CoreError> {
     let out = Command::new(pandoc)
         .arg("--version")
         .output()
-        .map_err(|e| {
-            CoreError::ExportDependency(repair_hint(&format!("Pandoc 不可用（{}）", e)))
-        })?;
+        .map_err(|e| CoreError::ExportDependency(repair_hint(&format!("Pandoc 不可用（{e}）"))))?;
+    if !out.status.success() {
+        return Err(CoreError::ExportDependency(repair_hint(
+            "Pandoc --version 异常退出",
+        )));
+    }
     let first = String::from_utf8_lossy(&out.stdout)
         .lines()
         .next()
         .unwrap_or("")
+        .trim()
         .to_string();
-    if !first.starts_with(&format!("pandoc {PANDOC_VERSION_PIN}")) {
+    if first != format!("pandoc {PANDOC_VERSION_PIN}") {
         return Err(CoreError::ExportDependency(repair_hint(&format!(
             "Pandoc 版本不符（期望 {PANDOC_VERSION_PIN}，实际「{first}」）"
         ))));
@@ -89,7 +122,12 @@ fn run_pandoc(pandoc: &Path, args: &[String], input: &str) -> Result<Vec<u8>, Co
         })?;
     {
         let mut stdin = child.stdin.take().expect("stdin");
-        stdin.write_all(input.as_bytes()).map_err(CoreError::Io)?;
+        if let Err(e) = stdin.write_all(input.as_bytes()) {
+            // 写入失败必须回收子进程，避免僵尸
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CoreError::Io(e));
+        }
     }
     let out = child.wait_with_output().map_err(CoreError::Io)?;
     if !out.status.success() {
@@ -101,6 +139,60 @@ fn run_pandoc(pandoc: &Path, args: &[String], input: &str) -> Result<Vec<u8>, Co
     Ok(out.stdout)
 }
 
+/// Pandoc 只允许在导出临时目录里找资源（图片与 SVG 已全部物化到那里），
+/// 因此它永远看不到 vault 路径，也不会去下载远程图片。
+fn resource_path_arg(resource_dir: &Path) -> String {
+    resource_dir.display().to_string()
+}
+
+fn typst_args(resource_dir: &Path) -> Vec<String> {
+    vec![
+        "-f".into(),
+        "markdown".into(),
+        "-t".into(),
+        "typst".into(),
+        "--resource-path".into(),
+        resource_path_arg(resource_dir),
+    ]
+}
+
+fn docx_args(resource_dir: &Path, out: &Path) -> Vec<String> {
+    vec![
+        "-f".into(),
+        "markdown".into(),
+        "-t".into(),
+        "docx".into(),
+        "--resource-path".into(),
+        resource_path_arg(resource_dir),
+        "-o".into(),
+        out.display().to_string(),
+        "-".into(),
+    ]
+}
+
+/// 过滤 + Pandoc 生成 Typst 源；返回（Typst 源, 过滤稿）。
+fn typst_source(
+    pandoc: &Path,
+    root: &Path,
+    doc_path: &str,
+    text: &str,
+    assets: &[ExportAsset],
+    resource_dir: &Path,
+) -> Result<(String, String), CoreError> {
+    let filtered = filter_document(
+        root,
+        doc_path,
+        text,
+        ExportTarget::Typst,
+        assets,
+        resource_dir,
+    )?;
+    let out = run_pandoc(pandoc, &typst_args(resource_dir), &filtered)?;
+    let source =
+        String::from_utf8(out).map_err(|_| CoreError::ExportFailed("Typst 源非 UTF-8".into()))?;
+    Ok((source, filtered))
+}
+
 /// 过滤 + Pandoc 生成 Typst 源（`export.typst` 与 PDF 管线共用）。
 pub fn export_typst_source(
     pandoc: &Path,
@@ -110,39 +202,41 @@ pub fn export_typst_source(
     assets: &[ExportAsset],
     resource_dir: &Path,
 ) -> Result<String, CoreError> {
-    let filtered = filter_document(
-        root,
-        doc_path,
-        text,
-        ExportTarget::Typst,
-        assets,
-        resource_dir,
-    )?;
-    let out = run_pandoc(pandoc, &typst_args(root, resource_dir), &filtered)?;
-    String::from_utf8(out).map_err(|_| CoreError::ExportFailed("Typst 源非 UTF-8".into()))
+    typst_source(pandoc, root, doc_path, text, assets, resource_dir).map(|(s, _)| s)
 }
 
-fn resource_path_arg(root: &Path, resource_dir: &Path) -> String {
-    format!(
-        "{}{}{}",
-        root.display(),
-        if cfg!(windows) { ";" } else { ":" },
-        resource_dir.display()
-    )
+/// dest 的同目录临时文件（原子落盘用）。
+fn temp_sibling(dest: &Path) -> Result<PathBuf, CoreError> {
+    let dir = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or(CoreError::InvalidParams)?;
+    let name = dest.file_name().ok_or(CoreError::InvalidParams)?;
+    Ok(dir.join(format!(
+        ".{}.iris-tmp-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    )))
 }
 
-fn typst_args(root: &Path, resource_dir: &Path) -> Vec<String> {
-    vec![
-        "-f".into(),
-        "markdown".into(),
-        "-t".into(),
-        "typst".into(),
-        "--resource-path".into(),
-        resource_path_arg(root, resource_dir),
-    ]
+fn commit_tmp(tmp: &Path, dest: &Path) -> Result<(), CoreError> {
+    if let Err(e) = std::fs::rename(tmp, dest) {
+        let _ = std::fs::remove_file(tmp);
+        return Err(CoreError::Io(e));
+    }
+    Ok(())
 }
 
-/// `export.docx`：过滤后 Markdown → Pandoc → docx（写 `dest`）。
+fn atomic_write(dest: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+    let tmp = temp_sibling(dest)?;
+    std::fs::write(&tmp, bytes).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        CoreError::Io(e)
+    })?;
+    commit_tmp(&tmp, dest)
+}
+
+/// `export.docx`：过滤后 Markdown → Pandoc → docx（原子写 `dest`）。
 pub fn export_docx_to(
     pandoc: &Path,
     root: &Path,
@@ -152,37 +246,49 @@ pub fn export_docx_to(
     assets: &[ExportAsset],
     resource_dir: &Path,
 ) -> Result<(), CoreError> {
-    let filtered = filter_document(
-        root,
-        doc_path,
-        text,
-        ExportTarget::Docx,
-        assets,
-        resource_dir,
-    )?;
-    let out = run_pandoc(
-        pandoc,
-        &[
-            "-f".into(),
-            "markdown".into(),
-            "-t".into(),
-            "docx".into(),
-            "--resource-path".into(),
-            resource_path_arg(root, resource_dir),
-            "-o".into(),
-            dest.display().to_string(),
-            "-".into(),
-        ],
-        &filtered,
-    )?;
-    let _ = out;
-    if !dest.is_file() {
-        return Err(CoreError::ExportFailed("docx 未落盘".into()));
-    }
-    Ok(())
+    export_docx(
+        ExportJob {
+            pandoc,
+            root,
+            doc_path,
+            text,
+            dest,
+            assets,
+            resource_dir,
+        },
+        &mut |_, _| {},
+    )
 }
 
-/// `export.typst`：产 Typst 源写 `dest`。
+pub fn export_docx(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), CoreError> {
+    progress("filter", 20);
+    let filtered = filter_document(
+        job.root,
+        job.doc_path,
+        job.text,
+        ExportTarget::Docx,
+        job.assets,
+        job.resource_dir,
+    )?;
+    progress("pandoc", 60);
+    let tmp = temp_sibling(job.dest)?;
+    let out = run_pandoc(job.pandoc, &docx_args(job.resource_dir, &tmp), &filtered);
+    let out = match out {
+        Ok(o) => o,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    };
+    let _ = out;
+    if !tmp.is_file() {
+        return Err(CoreError::ExportFailed("docx 未落盘".into()));
+    }
+    progress("write", 90);
+    commit_tmp(&tmp, job.dest)
+}
+
+/// `export.typst`：产 Typst 源写 `dest`（原子写）。
 pub fn export_typst_to(
     pandoc: &Path,
     root: &Path,
@@ -192,9 +298,32 @@ pub fn export_typst_to(
     assets: &[ExportAsset],
     resource_dir: &Path,
 ) -> Result<(), CoreError> {
-    let source = export_typst_source(pandoc, root, doc_path, text, assets, resource_dir)?;
-    std::fs::write(dest, source).map_err(CoreError::Io)?;
-    Ok(())
+    export_typst(
+        ExportJob {
+            pandoc,
+            root,
+            doc_path,
+            text,
+            dest,
+            assets,
+            resource_dir,
+        },
+        &mut |_, _| {},
+    )
+}
+
+pub fn export_typst(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), CoreError> {
+    progress("filter", 20);
+    let source = export_typst_source(
+        job.pandoc,
+        job.root,
+        job.doc_path,
+        job.text,
+        job.assets,
+        job.resource_dir,
+    )?;
+    progress("pandoc", 70);
+    atomic_write(job.dest, source.as_bytes())
 }
 
 /// 解析随包字体目录：`IRIS_FONTS` → exe 旁 / macOS Resources → 开发环境 `deps/fonts`。
@@ -217,15 +346,32 @@ pub fn resolve_font_dirs() -> Vec<PathBuf> {
             }
         }
     }
-    // 开发/测试：manifest 相对 deps/fonts（打包后该路径不存在，is_dir 过滤无害）
-    let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deps/fonts");
-    if dev.is_dir() {
-        out.push(dev);
+    if !in_app_bundle() {
+        let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deps/fonts");
+        if dev.is_dir() {
+            out.push(dev);
+        }
     }
     out
 }
 
-/// `export.pdf`：Typst 源 + 模板 → 进程内编译 PDF（写 `dest`）。
+/// typst 资源表：过滤稿引用的图片（已全部物化为 bare 名）逐个从临时目录装载。
+fn collect_resources(filtered: &str, resource_dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut resources = BTreeMap::new();
+    let parsed = crate::parser::parse_doc(filtered);
+    for asset in &parsed.assets {
+        let p = asset.target.split('#').next().unwrap_or("");
+        if p.is_empty() || p.contains('/') || p.contains(':') {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(resource_dir.join(p)) {
+            resources.insert(p.to_string(), bytes);
+        }
+    }
+    resources
+}
+
+/// `export.pdf`：Typst 源 + 模板 → 进程内编译 PDF（原子写 `dest`）。
 pub fn export_pdf_to(
     pandoc: &Path,
     root: &Path,
@@ -235,32 +381,62 @@ pub fn export_pdf_to(
     assets: &[ExportAsset],
     resource_dir: &Path,
 ) -> Result<(), CoreError> {
-    let source = export_typst_source(pandoc, root, doc_path, text, assets, resource_dir)?;
-    // typst 资源表：过滤稿引用的图片（vault 相对 + mermaid bare 名）逐个装载
-    let mut resources: std::collections::BTreeMap<String, Vec<u8>> =
-        std::collections::BTreeMap::new();
-    let filtered_probe = filter_document(
-        root,
-        doc_path,
-        text,
-        ExportTarget::Typst,
-        assets,
-        resource_dir,
+    export_pdf(
+        ExportJob {
+            pandoc,
+            root,
+            doc_path,
+            text,
+            dest,
+            assets,
+            resource_dir,
+        },
+        &mut |_, _| {},
+    )
+}
+
+pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), CoreError> {
+    progress("filter", 20);
+    let (source, filtered) = typst_source(
+        job.pandoc,
+        job.root,
+        job.doc_path,
+        job.text,
+        job.assets,
+        job.resource_dir,
     )?;
-    let parsed = crate::parser::parse_doc(&filtered_probe);
-    for asset in &parsed.assets {
-        let p = asset.target.split('#').next().unwrap_or("").to_string();
-        if p.is_empty() {
-            continue;
-        }
-        if let Ok(bytes) = std::fs::read(root.join(&p)) {
-            resources.insert(p, bytes);
-        } else if let Ok(bytes) = std::fs::read(resource_dir.join(&p)) {
-            resources.insert(p, bytes);
-        }
-    }
+    progress("pandoc", 50);
+    let resources = collect_resources(&filtered, job.resource_dir);
+    progress("typst", 70);
     let bytes = pdf::compile_pdf(&source, &resources, &resolve_font_dirs())
         .map_err(CoreError::ExportFailed)?;
-    std::fs::write(dest, bytes).map_err(CoreError::Io)?;
-    Ok(())
+    progress("write", 90);
+    atomic_write(job.dest, &bytes)
+}
+
+/// 导出临时目录：Drop 时清理（含失败路径），物化资源只落在这里（vault 零写入）。
+pub struct ExportTempDir {
+    path: PathBuf,
+}
+
+impl ExportTempDir {
+    pub fn new(tag: &str) -> Result<Self, CoreError> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&path).map_err(CoreError::Io)?;
+        Ok(Self { path })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for ExportTempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
 }

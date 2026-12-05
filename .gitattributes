@@ -1,0 +1,8 @@
+# 导出黄金样例与随包产物是二进制：禁止按文本做 diff / 空白检查
+*.pdf binary
+*.docx binary
+*.otf binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.png binary

@@ -5,18 +5,26 @@
 //! 2. **渲染期** `filter_markdown`：对编译稿重解析（全局计数）后按 span 改写——
 //!    块 ID 锚点/剥离、同文档链接改 `#id`、跨文档块引用/文档链接降级括注、
 //!    交叉引用（docx=REF 域 + 自设书签；typst=内链 + label）、题注编号写入、
-//!    callout → fenced div、mermaid → SVG 资源图。
+//!    脚注重复引用归并（同号、页底不重复）、图片预物化、callout → fenced div、
+//!    mermaid → SVG 资源图、HTML 合并表自转换。
 //!
 //! 编号（「图 N」「表 N」「N.N」）直接写入产物文本，编辑器/导出/解析层
 //! 共享同一计数结果；锚点用 label（typst）/自设书签（docx）承载，不依赖
 //! pandoc 的哈希书签。悬空引用按 §3.4：目标名 + 「目标已删除」，不生成死链。
+//!
+//! **边界（spec §2.9 / 铁律 2）**：一切按文档内容读盘的路径都走
+//! `path::resolve_existing_nfc`（不跟随符号链接、不得越出 vault）；图片目标
+//! 先物化到导出临时目录再以 bare 名引用，因此 Pandoc 永远看不到 vault 路径、
+//! 也永远不会去下载远程图片（`--resource-path` 只指向临时目录）。
+//! 无法解析的图片（远程 / 越界 / 缺失）降级为可见占位 `〔图片未导出：target〕`。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::error::CoreError;
 use crate::parser::{BlockKind, CrossrefKind, heading_plain_text, is_valid_block_id, parse_doc};
-use crate::path::{is_md, normalize_nfc};
+use crate::path::{is_md, normalize_nfc, resolve_existing_nfc};
+use crate::resolver::decode_destination_path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportTarget {
@@ -24,7 +32,10 @@ pub enum ExportTarget {
     Typst,
 }
 
-/// mermaid 预渲染资源（key = 块地址 `#<heading>/¶<ordinal>`；value = `<svg>` 文本）。
+/// mermaid 预渲染资源（key = 围栏源码的内容哈希 `mm-<fnv1a64>`；value = `<svg>` 文本）。
+///
+/// key 用内容哈希而非块地址：块地址是位置型瞬时地址，嵌入展开会改变它，
+/// 而外壳（`export_assets_get`）与过滤器必须对同一批围栏算出同一组 key。
 #[derive(Debug, Clone)]
 pub struct ExportAsset {
     pub key: String,
@@ -36,7 +47,7 @@ pub struct FilterCtx<'a> {
     pub root: &'a Path,
     pub target: ExportTarget,
     pub assets: &'a [ExportAsset],
-    /// mermaid SVG 落盘目录（导出临时目录，非 vault）
+    /// 物化资源（图片 / mermaid SVG）落盘目录（导出临时目录，非 vault）
     pub resource_dir: &'a Path,
 }
 
@@ -59,6 +70,283 @@ fn apply_replacements(
     }
     out.push_str(&text[cursor.min(text.len())..]);
     Ok(out)
+}
+
+/// 在 `text`（对应原文 `[base, base+len)`）内应用一组替换：用于「容器区域内先
+/// 应用子替换、再整体包壳」（callout 内含交叉引用/图片/脚注等）。
+fn apply_replacements_in(
+    region: &str,
+    base: usize,
+    repls: &[(usize, usize, String)],
+) -> Result<String, CoreError> {
+    let shifted: Vec<(usize, usize, String)> = repls
+        .iter()
+        .filter(|(s, e, _)| *s >= base && *e <= base + region.len())
+        .map(|(s, e, t)| (s - base, e - base, t.clone()))
+        .collect();
+    apply_replacements(region, shifted)
+}
+
+/// FNV-1a 64：mermaid key 与物化文件名的稳定哈希（无外部依赖）。
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// 读取 vault 内文本（spec §2.9：不跟随符号链接、不得越出 vault；仅 `.md`）。
+/// 绝对路径、`..` 逃逸、符号链接、非 `.md` 一律视为不可读（返回 None）。
+fn read_vault_text(root: &Path, rel: &str) -> Option<String> {
+    let decoded = decode_destination_path(rel);
+    if !is_md(&decoded) {
+        return None;
+    }
+    read_vault_bytes(root, &decoded).and_then(|b| String::from_utf8(b).ok())
+}
+
+/// 读取 vault 内二进制（图片物化用）；路径口径同上。
+fn read_vault_bytes(root: &Path, rel: &str) -> Option<Vec<u8>> {
+    let root_str = root.to_str()?;
+    let abs = resolve_existing_nfc(root_str, rel).ok()??;
+    std::fs::read(abs).ok()
+}
+
+/// 取 mermaid 围栏的**裸源码**（剥掉开栏 ` ```mermaid ` 与闭合围栏）。
+/// 外壳与过滤器共用：外壳把裸源码交给 mermaid，过滤器按裸源码算 key。
+fn mermaid_body(block_text: &str) -> Option<String> {
+    let first_nl = block_text.find('\n')?;
+    let open = block_text[..first_nl].trim_start();
+    let ch = if open.starts_with("```") {
+        '`'
+    } else if open.starts_with("~~~") {
+        '~'
+    } else {
+        return None;
+    };
+    let open_len = open.chars().take_while(|c| *c == ch).count();
+    if open_len < 3
+        || !open[open_len..]
+            .trim_start()
+            .to_lowercase()
+            .starts_with("mermaid")
+    {
+        return None;
+    }
+    let rest = &block_text[first_nl + 1..];
+    let trimmed = rest.trim_end_matches(['\n', '\r']);
+    // 闭合围栏：同字符、长度不短于开栏、且其后无内容（与 CommonMark / comrak 同口径，
+    // 也与编辑器 longform.ts 的围栏判定一致）。
+    match trimmed.rfind('\n') {
+        Some(i) => {
+            let close = trimmed[i + 1..].trim();
+            let close_len = close.chars().take_while(|c| *c == ch).count();
+            if close_len >= open_len && close[close_len..].trim().is_empty() {
+                Some(trimmed[..i].trim().to_string())
+            } else {
+                Some(trimmed.trim().to_string())
+            }
+        }
+        None => Some(trimmed.trim().to_string()),
+    }
+}
+
+/// mermaid 资源 key：裸源码的 FNV-1a 64（16 位十六进制）；同源码第 n 次出现带 `-n`。
+fn mermaid_key(body: &str, occurrence: usize) -> String {
+    let h = fnv1a64(body.as_bytes());
+    if occurrence <= 1 {
+        format!("mm-{h:016x}")
+    } else {
+        format!("mm-{h:016x}-{occurrence}")
+    }
+}
+
+/// 只读 IPC 数据源：mermaid 围栏清单（key=内容哈希，source=**裸源码**，不含围栏）。
+pub fn mermaid_sources(text: &str) -> Vec<(String, String)> {
+    let parsed = parse_doc(text);
+    let mut out = Vec::new();
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    for b in &parsed.blocks {
+        if b.kind != BlockKind::Code {
+            continue;
+        }
+        let Some(body) = mermaid_body(&b.text) else {
+            continue;
+        };
+        let n = seen.entry(body.clone()).or_insert(0);
+        *n += 1;
+        out.push((mermaid_key(&body, *n), body));
+    }
+    out
+}
+
+/// 与过滤器同口径的清单：先展开嵌入（跨文档嵌入的 mermaid 也要预渲染）。
+pub fn mermaid_sources_in(
+    root: &Path,
+    doc_path: &str,
+    text: &str,
+) -> Result<Vec<(String, String)>, CoreError> {
+    let compiled = expand_embeds(root, doc_path, text)?;
+    Ok(mermaid_sources(&compiled))
+}
+
+/// ASCII 大小写不敏感的子串查找；返回**原串**字节偏移（不改变字节长度，
+/// 因此可安全用于切原串——`to_lowercase()` 对 `İ`/`ẞ` 等字符会改变字节长度）。
+fn find_ci(haystack: &str, needle_lower: &str) -> Option<usize> {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    if n.is_empty() || h.len() < n.len() {
+        return None;
+    }
+    (0..=h.len() - n.len()).find(|&i| {
+        h[i..i + n.len()]
+            .iter()
+            .zip(n)
+            .all(|(a, b)| a.to_ascii_lowercase() == *b)
+    })
+}
+
+fn find_ci_last(haystack: &str, needle_lower: &str) -> Option<usize> {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    if n.is_empty() || h.len() < n.len() {
+        return None;
+    }
+    (0..=h.len() - n.len()).rev().find(|&i| {
+        h[i..i + n.len()]
+            .iter()
+            .zip(n)
+            .all(|(a, b)| a.to_ascii_lowercase() == *b)
+    })
+}
+
+/// 解析 HTML 属性值（支持 `name="v"` / `name='v'` / `name=v`；要求属性名前是空白，
+/// 避免 `data-colspan="2"` 误匹配 `colspan`）。
+fn attr_usize(tag: &str, name: &str) -> Option<usize> {
+    let lower = tag.to_ascii_lowercase();
+    let mut from = 0usize;
+    while let Some(i) = lower[from..].find(name) {
+        let abs = from + i;
+        let before_ok = abs == 0 || lower.as_bytes()[abs - 1].is_ascii_whitespace();
+        let after = lower[abs + name.len()..].trim_start();
+        if before_ok && after.starts_with('=') {
+            let v = after[1..].trim_start();
+            let val = if let Some(r) = v.strip_prefix('"') {
+                r.split('"').next()?
+            } else if let Some(r) = v.strip_prefix('\'') {
+                r.split('\'').next()?
+            } else {
+                v.split(|c: char| c.is_ascii_whitespace() || c == '>')
+                    .next()
+                    .unwrap_or("")
+            };
+            return val.trim().parse::<usize>().ok();
+        }
+        from = abs + name.len();
+    }
+    None
+}
+
+/// 去 HTML 标签（属性值内的 `>` 不算标签结束）。
+fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut inside = false;
+    let mut quote: Option<char> = None;
+    for c in s.chars() {
+        if inside {
+            match quote {
+                Some(q) if c == q => quote = None,
+                Some(_) => {}
+                None if c == '"' || c == '\'' => quote = Some(c),
+                None if c == '>' => inside = false,
+                None => {}
+            }
+        } else if c == '<' {
+            inside = true;
+            quote = None;
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// 最小 HTML 实体解码（表格单元格文本用；避免导出侧二次转义）。
+fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'&'
+            && let Some(semi) = s[i..].find(';').map(|k| i + k)
+        {
+            let name = &s[i + 1..semi];
+            let decoded = match name {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" | "#39" => Some('\''),
+                "nbsp" => Some(' '),
+                _ => name
+                    .strip_prefix("#x")
+                    .or_else(|| name.strip_prefix("#X"))
+                    .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                    .or_else(|| name.strip_prefix('#').and_then(|d| d.parse::<u32>().ok()))
+                    .and_then(char::from_u32),
+            };
+            if let Some(c) = decoded {
+                out.push(c);
+                i = semi + 1;
+                continue;
+            }
+        }
+        let ch_len = s[i..].chars().next().map(char::len_utf8).unwrap_or(1);
+        out.push_str(&s[i..i + ch_len]);
+        i += ch_len;
+    }
+    out
+}
+
+/// Typst 标记转义（内容块内 `#`/`*`/`_`/`` ` ``/`$`/`<`/`@`/`[`/`]`/`~`/`\` 均有语义）。
+fn escape_typst(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for (idx, line) in s.split('\n').enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        let first = line.chars().next();
+        if matches!(first, Some('-') | Some('+') | Some('=') | Some('/')) {
+            out.push('\\');
+        }
+        for c in line.chars() {
+            match c {
+                '\\' | '#' | '*' | '_' | '`' | '$' | '<' | '>' | '@' | '[' | ']' | '~' => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                _ => out.push(c),
+            }
+        }
+    }
+    out
+}
+
+/// XML 文本转义（docx 单元格）。
+fn escape_xml(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// 由图片 path span 反推 `![alt](target)` 的整体 span（标准图片语法）。
+fn image_raw_span(text: &str, path_start: usize, path_end: usize) -> Option<(usize, usize)> {
+    let head = text[..path_start].rfind("](")?;
+    let start = text[..head].rfind("![")?;
+    let tail = text[path_end..].find(')')?;
+    Some((start, path_end + tail + 1))
 }
 
 // ==================== 编译期：嵌入展开 ====================
@@ -85,6 +373,11 @@ fn expand_embeds_inner(
             continue;
         }
         let path = link.target.split('#').next().unwrap_or("").to_string();
+        let frag = link
+            .target
+            .split_once('#')
+            .map(|(_, f)| f.to_string())
+            .unwrap_or_default();
         let block = parsed
             .blocks
             .get(link.block_index)
@@ -94,24 +387,39 @@ fn expand_embeds_inner(
             repls.push((start, end, format!("〔嵌入过深：{path}〕")));
             continue;
         }
-        let nfc = normalize_nfc(&path);
+        let decoded = decode_destination_path(&path);
+        let nfc = normalize_nfc(&decoded);
         if visited.contains(&nfc) {
             repls.push((start, end, format!("〔循环嵌入：{path}〕")));
             continue;
         }
-        let abs = root.join(&path);
-        let Ok(target_text) = std::fs::read_to_string(&abs) else {
+        // spec §2.9：读取不得越出 vault、不跟随符号链接；不可读一律占位。
+        let Some(target_text) = read_vault_text(root, &path) else {
             repls.push((start, end, format!("〔缺失嵌入：{path}〕")));
             continue;
         };
-        visited.insert(nfc);
+        visited.insert(nfc.clone());
         let sub = expand_embeds_inner(root, &target_text, visited, depth + 1)?;
-        visited.remove(&normalize_nfc(&path));
+        visited.remove(&nfc);
         let sub_parsed = parse_doc(&sub);
-        let body = sub[sub_parsed.body_offset.min(sub.len())..]
-            .trim()
-            .to_string();
-        repls.push((start, end, body));
+        // 块级嵌入（`note.md#^id`）只内联该块；整篇嵌入内联正文（去 frontmatter）。
+        let body = match frag.strip_prefix('^').filter(|id| is_valid_block_id(id)) {
+            Some(id) => sub_parsed
+                .blocks
+                .iter()
+                .find(|b| b.block_id.as_ref().is_some_and(|s| s.id == id))
+                .map(|b| sub[b.start_byte.min(sub.len())..b.end_byte.min(sub.len())].trim())
+                .map(str::to_string),
+            None => Some(
+                sub[sub_parsed.body_offset.min(sub.len())..]
+                    .trim()
+                    .to_string(),
+            ),
+        };
+        match body {
+            Some(body) if !body.is_empty() => repls.push((start, end, body)),
+            _ => repls.push((start, end, format!("〔缺失嵌入：{path}〕"))),
+        }
     }
     apply_replacements(text, repls)
 }
@@ -153,20 +461,6 @@ fn fld_ref(name: &str, cached: &str) -> String {
     ))
 }
 
-/// mermaid 围栏判定：代码块首行 ```mermaid / ~~~mermaid。
-fn mermaid_fence(text: &str) -> bool {
-    let first = text.lines().next().unwrap_or("").trim_start();
-    (first.starts_with("```") || first.starts_with("~~~"))
-        && first[3..]
-            .trim_start()
-            .to_lowercase()
-            .starts_with("mermaid")
-}
-
-fn block_address(heading_index: u32, ordinal: u32) -> String {
-    format!("#{heading_index}/¶{ordinal}")
-}
-
 /// 渲染期过滤：对编译稿做 span 改写，产出目标格式的 Pandoc Markdown。
 pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreError> {
     let parsed = parse_doc(text);
@@ -188,7 +482,19 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
     }
 
     let mut repls: Vec<(usize, usize, String)> = Vec::new();
-    let mut openxml_id: u32 = 100;
+    // docx 书签 id 从高位起，避开 Pandoc 自增的小整数 id；书签名去重（重复 id
+    // 只让首个生效，与交叉引用「取首个」同口径）。
+    let mut openxml_id: u32 = 1_000_000;
+    let mut used_bookmarks: BTreeSet<String> = BTreeSet::new();
+
+    // —— (0) 图片预物化：把 vault 内图片拷进导出临时目录并改写为 bare 名，
+    //    使 Pandoc 永远看不到 vault 路径、也不会去下载远程图片（铁律 2 / §2.9）。
+    let figure_spans: Vec<(usize, usize)> = dialect
+        .figures
+        .iter()
+        .map(|f| (f.start_byte, f.end_byte))
+        .collect();
+    let materialized = materialize_images(ctx, &parsed, text, &figure_spans, &mut repls)?;
 
     // —— (1) 块 ID：独立 trailer 行整行删；被引用块包锚点 ——
     for b in &parsed.blocks {
@@ -288,22 +594,30 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
 
     // —— (5) 图题注：编号写入（图 span = 图片 + 尾随属性） ——
     for f in &dialect.figures {
-        let raw = &text[f.start_byte..f.end_byte];
-        let src = image_src(raw)
-            .ok_or_else(|| CoreError::ExportFailed(format!("图 span 无法解析：{raw}")))?;
+        let asset = parsed.assets.iter().find(|a| {
+            a.path_start_byte.is_some_and(|ps| ps >= f.start_byte)
+                && a.path_end_byte.is_some_and(|pe| pe <= f.end_byte)
+        });
+        let mat = asset.and_then(|a| {
+            let key = (a.path_start_byte?, a.path_end_byte?);
+            materialized.get(&key)
+        });
         let numbered = format!("{} · {}", f.number_label, f.caption);
-        let replacement = match ctx.target {
-            ExportTarget::Typst => format!("![{numbered}]({src}){{#fig:{}}}", f.fig_id),
-            ExportTarget::Docx => {
-                openxml_id += 1;
-                let name = ref_bookmark("fig", &f.fig_id);
+        let replacement = match (mat.and_then(|m| m.name.as_deref()), ctx.target) {
+            (Some(src), ExportTarget::Typst) => {
+                format!("![{numbered}]({src}){{#fig:{}}}", f.fig_id)
+            }
+            (Some(src), ExportTarget::Docx) => {
+                let (bs, be) =
+                    next_bookmark(&mut openxml_id, &mut used_bookmarks, "fig", &f.fig_id);
                 format!(
-                    "![]({src})\n\n::: {{custom-style=\"ImageCaption\"}}\n{}{}{} · {}\n:::",
-                    bm_start(openxml_id, &name),
-                    f.number_label,
-                    bm_end(openxml_id),
-                    f.caption
+                    "![]({src})\n\n::: {{custom-style=\"ImageCaption\"}}\n{bs}{}{be} · {}\n:::",
+                    f.number_label, f.caption
                 )
+            }
+            (None, _) => {
+                let target = mat.map(|m| m.target.as_str()).unwrap_or("?");
+                format!("〔图片未导出：{target}〕\n\n{numbered}")
             }
         };
         repls.push((f.start_byte, f.end_byte, replacement));
@@ -318,14 +632,11 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
                 t.number_label, t.caption, t.tbl_id
             ),
             ExportTarget::Docx => {
-                openxml_id += 1;
-                let name = ref_bookmark("tbl", &t.tbl_id);
+                let (bs, be) =
+                    next_bookmark(&mut openxml_id, &mut used_bookmarks, "tbl", &t.tbl_id);
                 format!(
-                    "::: {{custom-style=\"ImageCaption\"}}\n{}{}{} · {}\n:::",
-                    bm_start(openxml_id, &name),
-                    t.number_label,
-                    bm_end(openxml_id),
-                    t.caption
+                    "::: {{custom-style=\"ImageCaption\"}}\n{bs}{}{be} · {}\n:::",
+                    t.number_label, t.caption
                 )
             }
         };
@@ -343,23 +654,87 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
             .unwrap_or(b.start_byte);
         let insertion = match ctx.target {
             ExportTarget::Typst => format!("{number} "),
-            ExportTarget::Docx => {
-                openxml_id += 1;
-                let name = ref_bookmark("sec", h.sec_id.as_deref().unwrap_or("h"));
-                format!(
-                    "{}{}{} ",
-                    bm_start(openxml_id, &name),
-                    number,
-                    bm_end(openxml_id)
-                )
-            }
+            ExportTarget::Docx => match &h.sec_id {
+                // 无 `{#sec:id}` 的标题不可被 `[@sec:id]` 引用：不写书签，
+                // 否则每个无锚点标题都会产出同名书签 `rf_sec_h`（OOXML 要求唯一）。
+                None => format!("{number} "),
+                Some(id) => {
+                    let (bs, be) = next_bookmark(&mut openxml_id, &mut used_bookmarks, "sec", id);
+                    format!("{bs}{number}{be} ")
+                }
+            },
         };
         repls.push((content_start, content_start, insertion));
     }
 
-    // —— (8) callout：已知类型 → fenced div；未知类型保持引用块（退化） ——
-    // QuoteParagraph 的 sourcepos 从内容列起（不含行首 `> `）；区域必须按整行
-    // 扩张，否则替换后残留孤立 `> ` 前缀与漏出的围栏。
+    // —— (8) 脚注：重复引用改为同号标记（spec §2.7：重复引用同号、页底不重复） ——
+    // 首次引用保留原样由 Pandoc 生成唯一脚注；后续引用只写同号上标标记，
+    // 因此页底只有一条内容、编号与解析层一致。
+    let mut seen_footnotes: BTreeSet<&str> = BTreeSet::new();
+    for r in &dialect.footnote_refs {
+        let Some(n) = r.number else {
+            continue;
+        };
+        if seen_footnotes.insert(r.label.as_str()) {
+            continue;
+        }
+        let marker = match ctx.target {
+            ExportTarget::Typst => typst_footnote_marker(n),
+            ExportTarget::Docx => docx_footnote_marker(n),
+        };
+        repls.push((r.start_byte, r.end_byte, marker));
+    }
+
+    // —— (9) mermaid 围栏 → SVG 资源图（key = 裸源码内容哈希，与外壳同口径） ——
+    {
+        let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+        for b in &parsed.blocks {
+            if b.kind != BlockKind::Code {
+                continue;
+            }
+            let Some(body) = mermaid_body(&b.text) else {
+                continue;
+            };
+            let n = seen.entry(body.clone()).or_insert(0);
+            *n += 1;
+            let key = mermaid_key(&body, *n);
+            let asset = ctx.assets.iter().find(|a| a.key == key).ok_or_else(|| {
+                CoreError::ExportFailed(format!(
+                    "mermaid 资源缺失：{key}（先经 export_assets_get 渲染并随 assets 提交）"
+                ))
+            })?;
+            if !asset.svg.trim_start().starts_with("<svg") {
+                return Err(CoreError::ExportFailed(format!(
+                    "mermaid 资源非法（非 <svg>）：{key}"
+                )));
+            }
+            std::fs::create_dir_all(ctx.resource_dir).map_err(CoreError::Io)?;
+            let file_name = format!("{key}.svg");
+            std::fs::write(ctx.resource_dir.join(&file_name), &asset.svg).map_err(CoreError::Io)?;
+            // 引用 bare 文件名：pandoc 经 --resource-path 找；typst 经 resources map 找
+            repls.push((b.start_byte, b.end_byte, format!("![]({file_name})")));
+        }
+    }
+
+    // —— (10) HTML 合并表：pandoc 会把裸 HTML 表拆行丢结构（实证）；
+    //    按 spec §2.7「表格合并」映射自行转换——
+    //    typst → `table.cell(colspan/rowspan)`；docx → OOXML gridSpan/vMerge（含纵向续格）。
+    for b in &parsed.blocks {
+        if b.kind != BlockKind::Html {
+            continue;
+        }
+        let html = b.text.trim();
+        if !html.to_lowercase().starts_with("<table") {
+            continue;
+        }
+        let replacement = convert_html_table(html, ctx.target)?;
+        repls.push((b.start_byte, b.end_byte, replacement));
+    }
+
+    // —— (11) callout：已知类型 → fenced div；未知类型保持引用块（退化） ——
+    // 放最后处理：区域按整行扩张会吞掉内部的交叉引用/图片/脚注/块 ID/mermaid/
+    // HTML 表等改写，因此先在区域内应用子替换，再整体包 fenced div（避免区间重叠
+    // 导致整篇导出失败）。
     let mut i = 0;
     while i < parsed.blocks.len() {
         let Some(c) = dialect.callouts.iter().find(|c| c.block_index == i) else {
@@ -385,9 +760,15 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
             .find('\n')
             .map(|k| end + k)
             .unwrap_or(text.len());
-        let region = &text[start..end];
+        let inner: Vec<(usize, usize, String)> = repls
+            .iter()
+            .filter(|(s, e, _)| *s >= start && *e <= end)
+            .cloned()
+            .collect();
+        let rewritten = apply_replacements_in(&text[start..end], start, &inner)?;
+        repls.retain(|(s, e, _)| !(*s >= start && *e <= end));
         let mut body_lines: Vec<String> = Vec::new();
-        for (idx, line) in region.lines().enumerate() {
+        for (idx, line) in rewritten.lines().enumerate() {
             let stripped = line
                 .strip_prefix('>')
                 .map(|s| s.trim_start())
@@ -414,46 +795,144 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
         i = j;
     }
 
-    // —— (9) mermaid 围栏 → SVG 资源图 ——
-    for b in &parsed.blocks {
-        if b.kind != BlockKind::Code || !mermaid_fence(&b.text) {
+    let out = apply_replacements(text, repls)?;
+    // —— (12) 收尾校验：产物里不得残留未物化的图片目标（Pandoc 只看临时目录）——
+    verify_images_materialized(&out, ctx.resource_dir)?;
+    Ok(out)
+}
+
+/// 分配唯一书签：书签名重复时返回空串（重复 id 只让首个生效，与交叉引用
+/// 「取首个」同口径）；id 从高位起避开 Pandoc 自增的小整数书签 id。
+fn next_bookmark(
+    openxml_id: &mut u32,
+    used: &mut BTreeSet<String>,
+    kind: &str,
+    id: &str,
+) -> (String, String) {
+    let name = ref_bookmark(kind, id);
+    if !used.insert(name.clone()) {
+        return (String::new(), String::new());
+    }
+    *openxml_id += 1;
+    (bm_start(*openxml_id, &name), bm_end(*openxml_id))
+}
+
+/// typst 侧重复脚注引用：同号上标（不新建脚注，页底不重复内容）。
+fn typst_footnote_marker(n: u32) -> String {
+    format!("`#text(size: 0.7em, baseline: -0.35em)[{n}]`{{=typst}}")
+}
+
+/// docx 侧重复脚注引用：与 Pandoc 脚注引用同一样式的同号上标。
+fn docx_footnote_marker(n: u32) -> String {
+    raw_openxml(&format!(
+        "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t>{n}</w:t></w:r>"
+    ))
+}
+
+/// 物化结果：bare 文件名（None = 无法解析，调用方写可见占位）与原始 target。
+struct MaterializedAsset {
+    name: Option<String>,
+    target: String,
+}
+
+fn has_scheme(target: &str) -> bool {
+    if target.starts_with("//") {
+        return true;
+    }
+    match target.find(':') {
+        Some(i) => i > 0 && !target[..i].contains('/'),
+        None => false,
+    }
+}
+
+/// 把 vault 内图片物化到导出临时目录；远程 / 越界 / 符号链接 / 缺失一律不读盘。
+fn materialize_one(ctx: &FilterCtx, target: &str) -> Result<Option<String>, CoreError> {
+    if target.is_empty() || has_scheme(target) {
+        return Ok(None);
+    }
+    let decoded = decode_destination_path(target);
+    let Some(bytes) = read_vault_bytes(ctx.root, &decoded) else {
+        return Ok(None);
+    };
+    let ext = Path::new(&decoded)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| "bin".to_string());
+    let name = format!("asset-{:016x}.{ext}", fnv1a64(decoded.as_bytes()));
+    std::fs::create_dir_all(ctx.resource_dir).map_err(CoreError::Io)?;
+    std::fs::write(ctx.resource_dir.join(&name), &bytes).map_err(CoreError::Io)?;
+    Ok(Some(name))
+}
+
+/// 物化全部图片资源：图题注 span 内的图片只登记（由图题注步骤整体重建），
+/// 其余直接改写为目标 bare 名或可见占位。
+fn materialize_images(
+    ctx: &FilterCtx,
+    parsed: &crate::parser::ParsedDoc,
+    text: &str,
+    figure_spans: &[(usize, usize)],
+    repls: &mut Vec<(usize, usize, String)>,
+) -> Result<BTreeMap<(usize, usize), MaterializedAsset>, CoreError> {
+    let mut map = BTreeMap::new();
+    for a in &parsed.assets {
+        if !a.raw.trim_start().starts_with("![") {
             continue;
         }
-        let key = block_address(b.heading_index, b.ordinal);
-        let asset = ctx
-            .assets
-            .iter()
-            .find(|a| a.key == key)
-            .ok_or_else(|| CoreError::ExportFailed(format!("mermaid 资源缺失：{key}")))?;
-        if !asset.svg.trim_start().starts_with("<svg") {
+        let target = a.target.split('#').next().unwrap_or("").to_string();
+        let (Some(ps), Some(pe)) = (a.path_start_byte, a.path_end_byte) else {
+            continue; // 引用式图片：收尾校验显式失败
+        };
+        let name = materialize_one(ctx, &target)?;
+        let in_figure = figure_spans.iter().any(|(s, e)| ps >= *s && pe <= *e);
+        map.insert(
+            (ps, pe),
+            MaterializedAsset {
+                name: name.clone(),
+                target: target.clone(),
+            },
+        );
+        if in_figure {
+            continue;
+        }
+        match name {
+            Some(n) => repls.push((ps, pe, n)),
+            None => {
+                let placeholder = format!("〔图片未导出：{target}〕");
+                match image_raw_span(text, ps, pe) {
+                    Some((rs, re)) => repls.push((rs, re, placeholder)),
+                    None => repls.push((ps, pe, placeholder)),
+                }
+            }
+        }
+    }
+    Ok(map)
+}
+
+/// 收尾校验：产物中的图片目标必须是已物化的 bare 文件名（存在于临时目录）。
+/// 引用式图片无法安全改写，显式失败而非放行。
+fn verify_images_materialized(md: &str, resource_dir: &Path) -> Result<(), CoreError> {
+    let parsed = parse_doc(md);
+    for a in &parsed.assets {
+        if !a.raw.trim_start().starts_with("![") {
+            continue;
+        }
+        if a.path_start_byte.is_none() {
             return Err(CoreError::ExportFailed(format!(
-                "mermaid 资源非法（非 <svg>）：{key}"
+                "导出暂不支持引用式图片（`{}`）：请改为内联 `![alt](path)` 语法",
+                a.raw.trim()
             )));
         }
-        std::fs::create_dir_all(ctx.resource_dir).map_err(CoreError::Io)?;
-        let file_name = format!("mermaid-{}-{}.svg", b.heading_index, b.ordinal);
-        let abs = ctx.resource_dir.join(&file_name);
-        std::fs::write(&abs, &asset.svg).map_err(CoreError::Io)?;
-        // 引用 bare 文件名：pandoc 经 --resource-path 找；typst 经 resources map 找
-        repls.push((b.start_byte, b.end_byte, format!("![]({file_name})")));
-    }
-
-    // —— (10) HTML 合并表：pandoc 会把裸 HTML 表拆行丢结构（实证）；
-    //    按 spec §2.7「表格合并」映射自行转换——
-    //    typst → `table.cell(colspan/rowspan)`；docx → OOXML gridSpan/vMerge。
-    for b in &parsed.blocks {
-        if b.kind != BlockKind::Html {
-            continue;
+        let target = a.target.split('#').next().unwrap_or("");
+        let bare = !target.is_empty() && !target.contains('/') && !target.contains(':');
+        if !bare || !resource_dir.join(target).is_file() {
+            return Err(CoreError::ExportFailed(format!(
+                "图片目标未物化，导出中止：{target}"
+            )));
         }
-        let html = b.text.trim();
-        if !html.to_lowercase().starts_with("<table") {
-            continue;
-        }
-        let replacement = convert_html_table(html, ctx.target)?;
-        repls.push((b.start_byte, b.end_byte, replacement));
     }
-
-    apply_replacements(text, repls)
+    Ok(())
 }
 
 fn line_start_of(text: &str, at: usize) -> usize {
@@ -476,22 +955,15 @@ fn heading_content_start(text: &str) -> Option<usize> {
     Some(0)
 }
 
-/// 从 `![alt](src){…}` 切片中取 src。
-fn image_src(raw: &str) -> Option<String> {
-    let open = raw.find("](")?;
-    let close = raw[open + 2..].find(')')?;
-    Some(raw[open + 2..open + 2 + close].to_string())
-}
-
 /// 跨文档链接降级（spec §2.7）：快照 + 出处括注；悬空给「目标已删除」。
+/// 读取走 vault 边界（§2.9）：越界 / 符号链接 / 非 `.md` 一律按悬空处理，不读盘。
 fn resolve_doc_link(
     root: &Path,
     path_nfc: &str,
     frag: &str,
     text: &str,
 ) -> Result<String, CoreError> {
-    let abs = root.join(path_nfc);
-    let Ok(target) = std::fs::read_to_string(&abs) else {
+    let Some(target) = read_vault_text(root, path_nfc) else {
         return Ok(format!("{text}（目标已删除）"));
     };
     let parsed = parse_doc(&target);
@@ -543,18 +1015,6 @@ pub fn filter_document(
     filter_markdown(&compiled, &ctx)
 }
 
-/// 只读 IPC 数据源：mermaid 围栏清单（key=块地址，source=围栏源码）。
-pub fn mermaid_sources(text: &str) -> Vec<(String, String)> {
-    let parsed = parse_doc(text);
-    let mut out = Vec::new();
-    for b in &parsed.blocks {
-        if b.kind == BlockKind::Code && mermaid_fence(&b.text) {
-            out.push((block_address(b.heading_index, b.ordinal), b.text.clone()));
-        }
-    }
-    out
-}
-
 // ==================== HTML 合并表转换（spec §2.7 表格合并） ====================
 
 #[derive(Debug, Clone)]
@@ -566,55 +1026,58 @@ struct HCell {
 }
 
 /// 解析最小 HTML table 子集：`<tr>` / `<td|th colspan rowspan>` / 纯文本单元格。
+/// 查找一律走 `find_ci`（ASCII 大小写不敏感、字节偏移不变），避免 `to_lowercase()`
+/// 改变字节长度后切错原串（`İ`/`ẞ` 等字符会 panic 或错位）。
 fn parse_html_table(html: &str) -> Result<Vec<Vec<HCell>>, CoreError> {
-    let lower = html.to_lowercase();
-    let body_start = lower
-        .find("<table")
-        .and_then(|i| lower[i..].find('>').map(|j| i + j + 1))
+    let body_start = find_ci(html, "<table")
+        .and_then(|i| html[i..].find('>').map(|j| i + j + 1))
         .unwrap_or(0);
-    let body_end = lower.rfind("</table>").unwrap_or(html.len());
+    let body_end = find_ci_last(html, "</table>").unwrap_or(html.len());
+    if body_end < body_start {
+        return Err(CoreError::ExportFailed("HTML 表格结构损坏".into()));
+    }
     let body = &html[body_start..body_end];
     let mut rows = Vec::new();
     let mut rest = body;
-    while let Some(tr) = rest.to_lowercase().find("<tr") {
+    while let Some(tr) = find_ci(rest, "<tr") {
         let after = &rest[tr..];
-        let Some(close) = after.to_lowercase().find("</tr>") else {
+        let Some(close) = find_ci(after, "</tr>") else {
             break;
         };
         let row_html = &after[..close];
         let mut cells = Vec::new();
         let mut cr = row_html;
         loop {
-            let lower = cr.to_lowercase();
-            let Some(open) = lower.find("<td").or_else(|| lower.find("<th")) else {
-                break;
+            let td = find_ci(cr, "<td");
+            let th = find_ci(cr, "<th");
+            let (open, header) = match (td, th) {
+                (Some(a), Some(b)) => {
+                    if a <= b {
+                        (a, false)
+                    } else {
+                        (b, true)
+                    }
+                }
+                (Some(a), None) => (a, false),
+                (None, Some(b)) => (b, true),
+                (None, None) => break,
             };
-            let header = lower[open..].starts_with("<th");
             let Some(tag_end) = cr[open..].find('>') else {
                 break;
             };
             let tag = &cr[open..open + tag_end + 1];
-            let attr = |name: &str| -> usize {
-                tag.to_lowercase()
-                    .find(&format!("{name}=\""))
-                    .and_then(|i| {
-                        let s = &tag[i + name.len() + 2..];
-                        s.find('"').map(|j| s[..j].parse().unwrap_or(1))
-                    })
-                    .unwrap_or(1)
-            };
-            let colspan = attr("colspan").max(1);
-            let rowspan = attr("rowspan").max(1);
+            let colspan = attr_usize(tag, "colspan").unwrap_or(1).max(1);
+            let rowspan = attr_usize(tag, "rowspan").unwrap_or(1).max(1);
             let cell_start = open + tag_end + 1;
-            let Some(cell_close) = cr[cell_start..]
-                .to_lowercase()
-                .find("</td")
-                .or_else(|| cr[cell_start..].to_lowercase().find("</th"))
-            else {
-                break;
+            let tail = &cr[cell_start..];
+            let cell_close = match (find_ci(tail, "</td"), find_ci(tail, "</th")) {
+                (Some(a), Some(b)) => a.min(b),
+                (Some(a), None) => a,
+                (None, Some(b)) => b,
+                (None, None) => break,
             };
             let raw_text = &cr[cell_start..cell_start + cell_close];
-            let text = strip_tags(raw_text).trim().to_string();
+            let text = decode_entities(&strip_tags(raw_text)).trim().to_string();
             cells.push(HCell {
                 text,
                 colspan,
@@ -630,7 +1093,7 @@ fn parse_html_table(html: &str) -> Result<Vec<Vec<HCell>>, CoreError> {
         if !cells.is_empty() {
             rows.push(cells);
         }
-        rest = &after[close + 5..];
+        rest = &after[(close + "</tr>".len()).min(after.len())..];
     }
     if rows.is_empty() {
         return Err(CoreError::ExportFailed("HTML 表格无可解析行".into()));
@@ -638,34 +1101,82 @@ fn parse_html_table(html: &str) -> Result<Vec<Vec<HCell>>, CoreError> {
     Ok(rows)
 }
 
-fn strip_tags(s: &str) -> String {
-    let mut out = String::new();
-    let mut inside = false;
-    for c in s.chars() {
-        match c {
-            '<' => inside = true,
-            '>' => inside = false,
-            _ if !inside => out.push(c),
-            _ => {}
-        }
-    }
-    out
+/// 网格单元：真实单元格，或被上方 rowspan 覆盖的续格（docx 侧必须补 `<w:vMerge/>`）。
+enum GridCell<'a> {
+    Cell(&'a HCell),
+    Continue(usize),
 }
 
+fn push_continuations(
+    col: &mut usize,
+    line: &mut Vec<GridCell<'_>>,
+    covered: &[(usize, usize, bool)],
+) {
+    while *col < covered.len() && covered[*col].0 > 0 {
+        let span = covered[*col].1;
+        line.push(GridCell::Continue(span));
+        *col += span;
+    }
+}
+
+/// 按 rowspan 推演网格：返回总列数与每行的网格单元序列。
+///
+/// 覆盖计数：单元格 rowspan=R 在**本行之后**还要覆盖 R-1 行；本行新设的覆盖不在
+/// 本行末递减（否则 rowspan=2 会少覆盖一行）。
+fn layout_grid(rows: &[Vec<HCell>]) -> (usize, Vec<Vec<GridCell<'_>>>) {
+    // (剩余行数, colspan, 本行新设)
+    let mut covered: Vec<(usize, usize, bool)> = Vec::new();
+    let mut out = Vec::with_capacity(rows.len());
+    let mut columns = 0usize;
+    for row in rows {
+        let mut col = 0usize;
+        let mut line: Vec<GridCell> = Vec::new();
+        for cell in row {
+            push_continuations(&mut col, &mut line, &covered);
+            line.push(GridCell::Cell(cell));
+            if cell.rowspan > 1 {
+                let end = col + cell.colspan;
+                if covered.len() < end {
+                    covered.resize(end, (0, 1, false));
+                }
+                for (c, slot) in covered.iter_mut().enumerate().take(end).skip(col) {
+                    *slot = (
+                        cell.rowspan - 1,
+                        if c == col { cell.colspan } else { 1 },
+                        true,
+                    );
+                }
+            }
+            col += cell.colspan;
+        }
+        push_continuations(&mut col, &mut line, &covered);
+        columns = columns.max(col);
+        for slot in covered.iter_mut() {
+            if slot.0 == 0 {
+                continue;
+            }
+            if slot.2 {
+                slot.2 = false;
+            } else {
+                slot.0 -= 1;
+            }
+        }
+        out.push(line);
+    }
+    (columns.max(1), out)
+}
+
+/// HTML 合并表 → 目标格式（spec §2.7「表格合并」：升格形态导出不得丢合并）。
 fn convert_html_table(html: &str, target: ExportTarget) -> Result<String, CoreError> {
     let rows = parse_html_table(html)?;
-    let columns = rows
-        .iter()
-        .map(|r| r.iter().map(|c| c.colspan).sum::<usize>())
-        .max()
-        .unwrap_or(1);
+    let (grid, row_cells) = layout_grid(&rows);
     match target {
         ExportTarget::Typst => {
             let mut out = String::from("```{=typst}\n#table(\n");
-            out.push_str(&format!("  columns: {columns},\n"));
+            out.push_str(&format!("  columns: {grid},\n"));
             for row in &rows {
                 for cell in row {
-                    let text = cell.text.replace('[', "\\[").replace(']', "\\]");
+                    let text = escape_typst(&cell.text);
                     let content = if cell.header {
                         format!("[#strong[{text}]]")
                     } else {
@@ -691,30 +1202,39 @@ fn convert_html_table(html: &str, target: ExportTarget) -> Result<String, CoreEr
             let mut out = String::from(
                 "```{=openxml}\n<w:tbl><w:tblPr><w:tblStyle w:val=\"Table\"/><w:tblW w:type=\"auto\" w:w=\"0\"/></w:tblPr><w:tblGrid>",
             );
-            for _ in 0..columns {
+            for _ in 0..grid {
                 out.push_str("<w:gridCol w:w=\"2000\"/>");
             }
             out.push_str("</w:tblGrid>");
-            for row in &rows {
+            for line in &row_cells {
                 out.push_str("<w:tr>");
-                for cell in row {
-                    out.push_str("<w:tc><w:tcPr>");
-                    if cell.colspan > 1 {
-                        out.push_str(&format!("<w:gridSpan w:val=\"{}\"/>", cell.colspan));
+                for gc in line {
+                    match gc {
+                        GridCell::Continue(span) => {
+                            out.push_str("<w:tc><w:tcPr>");
+                            if *span > 1 {
+                                out.push_str(&format!("<w:gridSpan w:val=\"{span}\"/>"));
+                            }
+                            out.push_str("<w:vMerge/></w:tcPr><w:p/></w:tc>");
+                        }
+                        GridCell::Cell(cell) => {
+                            out.push_str("<w:tc><w:tcPr>");
+                            if cell.colspan > 1 {
+                                out.push_str(&format!("<w:gridSpan w:val=\"{}\"/>", cell.colspan));
+                            }
+                            if cell.rowspan > 1 {
+                                out.push_str("<w:vMerge w:val=\"restart\"/>");
+                            }
+                            out.push_str("</w:tcPr><w:p><w:r><w:rPr>");
+                            if cell.header {
+                                out.push_str("<w:b/>");
+                            }
+                            let text = escape_xml(&cell.text);
+                            out.push_str(&format!(
+                                "</w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p></w:tc>"
+                            ));
+                        }
                     }
-                    if cell.rowspan > 1 {
-                        out.push_str("<w:vMerge w:val=\"restart\"/>");
-                    }
-                    out.push_str("</w:tcPr><w:p><w:r><w:rPr>");
-                    if cell.header {
-                        out.push_str("<w:b/>");
-                    }
-                    let text = cell
-                        .text
-                        .replace('&', "&amp;")
-                        .replace('<', "&lt;")
-                        .replace('>', "&gt;");
-                    out.push_str(&format!("</w:rPr><w:t>{text}</w:t></w:r></w:p></w:tc>"));
                 }
                 out.push_str("</w:tr>");
             }

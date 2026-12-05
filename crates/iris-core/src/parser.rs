@@ -108,6 +108,10 @@ pub struct ParsedDoc {
 }
 
 /// 解析整篇文档（source 为磁盘文本，含 frontmatter；已去 BOM/归一行为 LF）。
+///
+/// 坐标永远是**原文**字节坐标：`tests/corpus/crlf.expected.json` 直接用原始 CRLF 文本
+/// 对拍偏移，因此这里既不做 CRLF→LF 归一（会改坐标），也不加断言（会拦下该语料）；
+/// 依赖 LF 的只有行扫推进偏移一处，已按 `split_inclusive` 逐字节推进，CRLF 下同样精确。
 pub fn parse_doc(source: &str) -> ParsedDoc {
     let (body_offset, frontmatter_error) = split_frontmatter(source);
     let body = &source[body_offset.min(source.len())..];
@@ -1012,15 +1016,32 @@ fn strip_trailing_block_id(text: &str) -> &str {
     trimmed
 }
 
-/// 标题显示文本：剥 `#` 前缀、行尾属性块与块 ID（双向顺序）；`Block.text` 原文不变。
+/// 标题显示文本：剥 ATX 级别前缀、行尾属性块与块 ID（双向顺序）；`Block.text` 原文不变。
+///
+/// Setext 标题的内容行按原样保留（`#tag\n=====` 的显示文本就是 `#tag`）；只有确认是
+/// ATX 时才剥 `#{1,6}` 级别前缀，且只剥一级（`## ### x` → `### x`）。
 pub fn heading_plain_text(text: &str) -> String {
-    let content_end = setext_content_end(text).unwrap_or(text.len());
-    let content = &text[..content_end];
+    let content = match setext_content_end(text) {
+        Some(end) => &text[..end],
+        None => strip_atx_prefix(text),
+    };
     let no_id = strip_trailing_block_id(content);
     let (before, _) = split_trailing_attrs(no_id);
-    let before = strip_trailing_block_id(before);
-    let t = before.trim().trim_start_matches('#').trim_start();
-    t.trim_end().to_string()
+    strip_trailing_block_id(before).trim().to_string()
+}
+
+/// 剥 ATX 标题的级别前缀（1–6 个 `#` + 空白，或独占一行的 `#`）；非 ATX 形态原样返回。
+fn strip_atx_prefix(text: &str) -> &str {
+    let hashes = text.bytes().take_while(|b| *b == b'#').count();
+    if !(1..=6).contains(&hashes) {
+        return text;
+    }
+    let rest = &text[hashes..];
+    if rest.is_empty() || rest.starts_with([' ', '\t']) {
+        rest.trim_start_matches([' ', '\t'])
+    } else {
+        text
+    }
 }
 
 /// 解析标题属性块内文：`-`（不编号）与 `#sec:<id>`（锚点）；容忍粘连形态 `{#-sec:x}`/`{-#sec:x}`。
@@ -1098,9 +1119,12 @@ fn parse_callout_head(text: &str) -> Option<(String, Option<String>, bool)> {
     ))
 }
 
-/// `Table: 题注 {#tbl:id}` 题注行（单行形态）。
+/// `Table: 题注 {#tbl:id}` 题注行（单行形态；多行段落不认——编辑器镜像按行判定）。
 fn parse_table_caption(text: &str) -> Option<(String, String)> {
     let line = text.trim();
+    if line.contains('\n') {
+        return None;
+    }
     let rest = line.strip_prefix("Table:")?;
     let (caption_part, attrs) = split_trailing_attrs(rest);
     let inner = attrs?;
@@ -1135,6 +1159,29 @@ fn parse_image_attrs(rest: &str) -> Option<(String, usize)> {
     }
     let consumed = rest.len() - trimmed.len() + close + 2;
     Some((fig_id?, consumed))
+}
+
+/// 图片 alt 的源码原文（`![alt](src)` 的 `alt` 段，支持嵌套方括号与转义）。
+fn image_alt_raw(raw: &str) -> Option<&str> {
+    let rest = raw.strip_prefix("![")?;
+    let mut depth = 0usize;
+    let mut chars = rest.char_indices();
+    while let Some((i, ch)) = chars.next() {
+        match ch {
+            '\\' => {
+                chars.next();
+            }
+            '[' => depth += 1,
+            ']' => {
+                if depth == 0 {
+                    return Some(&rest[..i]);
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn block_index_at(blocks: &[Block], byte: usize) -> Option<usize> {
@@ -1182,7 +1229,10 @@ fn collect_dialect_inlines<'n>(
                 if let Some((fig_id, consumed)) =
                     parse_image_attrs(&source[end.min(source.len())..])
                 {
-                    let caption = child.collect_text().trim().to_string();
+                    // 题注取源码原文（不解码实体/反斜杠转义、不剥强调标记）——与编辑器
+                    // 镜像的行级正则同口径；`collect_text()` 会解码，两者不可对拍。
+                    let raw = &source[start.min(source.len())..end.min(source.len())];
+                    let caption = image_alt_raw(raw).unwrap_or("").trim().to_string();
                     out.figures.push((start, end + consumed, fig_id, caption));
                 }
             }
@@ -1260,6 +1310,36 @@ fn scan_crossrefs(text: &str, abs_start: usize, out: &mut InlineDialectRaw) {
     }
 }
 
+/// 收集位于引用块/列表项内部的标题起始字节（这些标题不进入章计数与 `{#sec:id}` 锚点）。
+fn collect_nested_headings<'n>(
+    node: &'n AstNode<'n>,
+    source: &str,
+    line_starts: &[usize],
+    body_offset: usize,
+    nested: bool,
+    out: &mut std::collections::HashSet<usize>,
+) {
+    for child in node.children() {
+        let value = child.data.borrow().value.clone();
+        let child_nested = nested
+            || matches!(
+                value,
+                NodeValue::BlockQuote | NodeValue::Item(_) | NodeValue::List(_)
+            );
+        if nested && matches!(value, NodeValue::Heading(_)) {
+            let pos = child.data.borrow().sourcepos;
+            out.insert(to_byte_at(
+                source,
+                line_starts,
+                body_offset,
+                pos.start.line,
+                pos.start.column,
+            ));
+        }
+        collect_nested_headings(child, source, line_starts, body_offset, child_nested, out);
+    }
+}
+
 fn collect_dialect<'n>(
     source: &str,
     body_offset: usize,
@@ -1274,6 +1354,23 @@ fn collect_dialect<'n>(
         footnote_refs: vec![],
     };
     collect_dialect_inlines(root, source, line_starts, body_offset, &mut inline);
+    // comrak 把脚注定义挪到文档末尾，AST 顺序 ≠ 源文本顺序；统一按源字节起点排序，
+    // 与编辑器镜像的行序对拍（spec §2.7「按文档顺序」）。
+    inline.figures.sort_by_key(|(start, ..)| *start);
+    inline.crossrefs.sort_by_key(|(start, ..)| *start);
+    inline.footnote_refs.sort_by_key(|(start, ..)| *start);
+
+    // 引用块/列表项内的标题不进入章计数，也不提供 `{#sec:id}` 锚点（编辑器行级镜像
+    // 同样只认行首 ATX / 顶层 Setext）；列表项内的标题本就不产块，这里只需排掉引用块。
+    let mut nested_headings = std::collections::HashSet::new();
+    collect_nested_headings(
+        root,
+        source,
+        line_starts,
+        body_offset,
+        false,
+        &mut nested_headings,
+    );
 
     // —— 块级：标题属性 / 表题注 / callout / 脚注定义 ——
     let mut headings = Vec::new();
@@ -1284,6 +1381,9 @@ fn collect_dialect<'n>(
     for (i, b) in blocks.iter().enumerate() {
         match b.kind {
             BlockKind::Heading => {
+                if nested_headings.contains(&b.start_byte) {
+                    continue;
+                }
                 let content_end = setext_content_end(&b.text).unwrap_or(b.text.len());
                 let content = &b.text[..content_end];
                 // 双向顺序（spec v0.33）：先剥行尾块 ID，再剥行尾属性块
@@ -1321,16 +1421,34 @@ fn collect_dialect<'n>(
                     footnote_defs.push((label, Some(i)));
                 }
                 if let Some((caption, tbl_id)) = parse_table_caption(&b.text) {
-                    let next = blocks.get(i + 1);
-                    let next_ok = next.is_some_and(|n| {
-                        n.kind == BlockKind::Table
-                            || (n.kind == BlockKind::Html
-                                && n.text.trim_start().to_lowercase().starts_with("<table"))
+                    // 题注必须紧邻表格：下一**源序**块（comrak 会把脚注定义挪到文末，
+                    // 不能按 blocks 下标取）且两者之间只有空白；表格起始行行首必须是
+                    // 空白（引用块/列表项内的表格不算——编辑器镜像同口径）。
+                    let next = blocks
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, n)| n.start_byte >= b.end_byte)
+                        .min_by_key(|(_, n)| n.start_byte);
+                    let adjacent = next.is_some_and(|(_, n)| {
+                        let between =
+                            &source[b.end_byte.min(source.len())..n.start_byte.min(source.len())];
+                        let line_start = source[..n.start_byte.min(source.len())]
+                            .rfind('\n')
+                            .map(|k| k + 1)
+                            .unwrap_or(0);
+                        let prefix_blank = source[line_start..n.start_byte.min(source.len())]
+                            .trim()
+                            .is_empty();
+                        between.chars().all(char::is_whitespace)
+                            && prefix_blank
+                            && (n.kind == BlockKind::Table
+                                || (n.kind == BlockKind::Html
+                                    && n.text.trim_start().to_lowercase().starts_with("<table")))
                     });
-                    if next_ok {
+                    if let Some((table_block_index, _)) = next.filter(|_| adjacent) {
                         tables.push(TableDialect {
                             caption_block_index: i,
-                            table_block_index: i + 1,
+                            table_block_index,
                             tbl_id,
                             caption,
                             number: 0,
@@ -1350,33 +1468,25 @@ fn collect_dialect<'n>(
 
     // 未被引用的脚注定义会被 comrak 从 AST 丢弃（无块覆盖），按源文本行补扫
     // （与 TS 镜像的行级口径一致；def_block_index 为 None 表示无归属块）。
-    // 围栏代码内的 `[^label]:` 是假定义，跳过（TS 镜像同口径）。
+    // 只补**没有任何块覆盖**的行：代码块（含缩进代码与围栏）、列表项、引用段、表格、
+    // HTML 块覆盖的行一律跳过——缩进代码里的 `[^label]:` 不是定义。
     {
         let body = &source[body_offset.min(source.len())..];
-        let mut in_fence = false;
-        let mut fence_mark = "";
         let mut offset = body_offset;
-        for line in body.lines() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-                let mark = &trimmed[..3];
-                if !in_fence {
-                    in_fence = true;
-                    fence_mark = mark;
-                } else if mark == fence_mark {
-                    in_fence = false;
-                }
-                offset += line.len() + 1;
-                continue;
-            }
-            if !in_fence {
-                for label in footnote_def_labels(line) {
+        for part in body.split_inclusive('\n') {
+            // 覆盖判定按整行区间重叠（缩进代码块的块起点在行内缩进之后，只比行首会漏）。
+            let line_end = offset + part.len();
+            let covered = blocks
+                .iter()
+                .any(|b| b.start_byte < line_end && b.end_byte > offset);
+            if !covered {
+                for label in footnote_def_labels(part) {
                     if !footnote_defs.iter().any(|(l, _)| *l == label) {
-                        footnote_defs.push((label, block_index_at(blocks, offset)));
+                        footnote_defs.push((label, None));
                     }
                 }
             }
-            offset += line.len() + 1;
+            offset = line_end;
         }
     }
 
@@ -1417,26 +1527,27 @@ fn collect_dialect<'n>(
             end_byte: *end,
         });
     }
-    let mut seen_tbl = std::collections::HashSet::new();
-    let mut tbl_n = 0u32;
-    for t in tables.iter_mut() {
-        if seen_tbl.insert(t.tbl_id.clone()) {
-            tbl_n += 1;
-        }
-        t.number = tbl_n;
-        t.number_label = format!("表 {tbl_n}");
+    // 表计数与图同口径：按文档顺序自 1 起，重复 ID 不去重（交叉引用解析仍取首个）。
+    for (n, t) in tables.iter_mut().enumerate() {
+        let number = n as u32 + 1;
+        t.number = number;
+        t.number_label = format!("表 {number}");
     }
 
     // —— 脚注编号：首次引用顺序，重复 label 同号。
     // 脚注定义内部的引用不计号（spec §2.7：脚注套脚注不做；TS 镜像同口径）。
-    let def_blocks: std::collections::HashSet<usize> =
-        footnote_defs.iter().filter_map(|(_, i)| *i).collect();
+    // 按字节区间判定而非块下标：引用块/列表项里的定义会与外层块区间重叠，按下标会漏判。
+    let def_ranges: Vec<(usize, usize)> = footnote_defs
+        .iter()
+        .filter_map(|(_, i)| *i)
+        .map(|i| (blocks[i].start_byte, blocks[i].end_byte))
+        .collect();
     let mut footnote_refs = Vec::new();
     let mut label_numbers: std::collections::BTreeMap<String, u32> =
         std::collections::BTreeMap::new();
     let mut next_fn = 1u32;
     for (start, end, label) in &inline.footnote_refs {
-        if block_index_at(blocks, *start).is_some_and(|bi| def_blocks.contains(&bi)) {
+        if def_ranges.iter().any(|(s, e)| *start >= *s && *start < *e) {
             continue;
         }
         let number = *label_numbers.entry(label.clone()).or_insert_with(|| {
@@ -1452,25 +1563,23 @@ fn collect_dialect<'n>(
             end_byte: *end,
         });
     }
-    let mut footnotes: Vec<FootnoteDialect> = Vec::new();
-    let mut seen_labels: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    // 脚注清单：去重 + 按 label 字典序（与编辑器镜像同口径；顺序纳入语料比对）。
+    // comrak 只为「有定义」的引用建节点，故 label_numbers 的键必是某条定义的 label。
+    let mut def_block_of: std::collections::BTreeMap<String, Option<usize>> =
+        std::collections::BTreeMap::new();
     for (label, block_index) in &footnote_defs {
-        seen_labels.insert(label.clone());
-        footnotes.push(FootnoteDialect {
-            label: label.clone(),
-            number: label_numbers.get(label).copied(),
-            def_block_index: *block_index,
-        });
+        def_block_of.entry(label.clone()).or_insert(*block_index);
     }
-    for (label, number) in &label_numbers {
-        if seen_labels.insert(label.clone()) {
-            footnotes.push(FootnoteDialect {
-                label: label.clone(),
-                number: Some(*number),
-                def_block_index: None,
-            });
-        }
-    }
+    let mut all_labels: std::collections::BTreeSet<String> = def_block_of.keys().cloned().collect();
+    all_labels.extend(label_numbers.keys().cloned());
+    let footnotes: Vec<FootnoteDialect> = all_labels
+        .into_iter()
+        .map(|label| FootnoteDialect {
+            number: label_numbers.get(&label).copied(),
+            def_block_index: def_block_of.get(&label).copied().flatten(),
+            label,
+        })
+        .collect();
 
     // —— 交叉引用解析：fig/tbl 按 ID，sec 按锚点（`{-}` 标题有号外语义） ——
     let mut fig_map: std::collections::BTreeMap<&str, &FigureDialect> =

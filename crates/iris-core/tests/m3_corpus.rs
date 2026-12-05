@@ -56,7 +56,7 @@ fn m3_dialect_corpus_covers_checklist_with_all_forms() {
     );
 
     let cases = raw["cases"].as_array().unwrap();
-    assert!(cases.len() >= 15, "至少 15 条用例，实际 {}", cases.len());
+    assert_eq!(cases.len(), 19, "三形态语料例数（缩水必须被拦）");
 
     let mut covered = std::collections::BTreeSet::new();
     for case in cases {
@@ -182,12 +182,12 @@ fn dialect_shape(src: &str) -> serde_json::Value {
         CrossrefKind::Tbl => "tbl",
         CrossrefKind::Sec => "sec",
     };
-    let mut footnotes: Vec<_> = d
+    // 脚注清单顺序是对拍字段（内核与镜像统一为去重 + 按 label 字典序），此处不再排序掩盖差异。
+    let footnotes: Vec<_> = d
         .footnotes
         .iter()
         .map(|f| serde_json::json!({ "label": f.label, "number": f.number }))
         .collect();
-    footnotes.sort_by_key(|v| v["label"].as_str().unwrap_or("").to_string());
     serde_json::json!({
         "headings": d.headings.iter().map(|h| serde_json::json!({
             "text": heading_plain_text(&doc.blocks[h.block_index].text),
@@ -222,10 +222,14 @@ fn m3_dialect_structure_corpus_matches() {
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     let update = std::env::var("IRIS_UPDATE_CORPUS").is_ok();
     let cases = raw["cases"].as_array_mut().unwrap();
-    assert!(cases.len() >= 8, "结构语料至少 8 例");
+    assert_eq!(cases.len(), 64, "结构语料例数（缩水必须被拦）");
     for case in cases.iter_mut() {
         let name = case["name"].as_str().unwrap().to_string();
         let source = case["source"].as_str().unwrap().to_string();
+        assert!(
+            case["comment"].as_str().is_some_and(|c| !c.is_empty()),
+            "{name}：每条用例必须用 comment 写清它锁的是哪条分叉"
+        );
         let shape = dialect_shape(&source);
         if update {
             case["expect"] = shape;
