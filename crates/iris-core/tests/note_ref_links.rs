@@ -234,3 +234,55 @@ fn backlinks_for_never_exposes_dangling_note_ref_from_source_side() {
         "悬空目标不得标 Ok：{record:?}"
     );
 }
+
+/// note_ref 状态翻转必须发 `links.changed`（目标创建后来源侧出链从悬空转 ok）。
+#[test]
+fn note_ref_target_creation_emits_links_changed() {
+    let root = temp_dir("links-changed");
+    fs::write(
+        root.join("iris.yaml"),
+        "dialect: 1\ntypes:\n  source:\n    properties:\n      title: text\n      related: note_ref\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("holder.md"),
+        "---\ntype: source\ntitle: 持有者\nrelated: 文献/late.md\n---\n\n# 持有者\n",
+    )
+    .unwrap();
+    let mut session = Session::new();
+    let events: std::sync::Arc<std::sync::Mutex<Vec<iris_core::event::KernelEvent>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = events.clone();
+    session.attach_sink(std::sync::Arc::new(
+        move |e: iris_core::event::KernelEvent| {
+            sink.lock().unwrap().push(e);
+        },
+    ));
+    session.open_vault(&root.to_string_lossy()).unwrap();
+    // 目标尚不存在：出链悬空
+    let out = session.links_for_source("holder.md").unwrap();
+    assert!(
+        out.iter()
+            .any(|l| l.kind == LinkKind::NoteRef && l.status == LinkStatus::Dangling),
+        "{out:?}"
+    );
+    events.lock().unwrap().clear();
+    // 目标创建 → 来源文档必须收到 links.changed（note_ref 不在 links 表，需显式通知）
+    session
+        .create_doc("文献", "late.md", "# 迟到\n\n正文。\n")
+        .unwrap();
+    let got = events.lock().unwrap().clone();
+    assert!(
+        got.iter().any(|e| matches!(
+            e,
+            iris_core::event::KernelEvent::LinksChanged { rel_path } if rel_path == "holder.md"
+        )),
+        "目标创建后 holder.md 应收到 links.changed：{got:?}"
+    );
+    let out = session.links_for_source("holder.md").unwrap();
+    assert!(
+        out.iter()
+            .any(|l| l.kind == LinkKind::NoteRef && l.status == LinkStatus::Ok),
+        "{out:?}"
+    );
+}

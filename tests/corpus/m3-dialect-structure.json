@@ -1561,8 +1561,736 @@
       },
       "name": "indented-code-fake-def",
       "source": "    [^fake]: 缩进代码里的假定义\n\n正文[^real]。\n\n[^real]: 真定义。\n"
+    },
+    {
+      "comment": "HTML 块边界：类型 6（块级标签起、到空行止）整块掩码——块内的图题注/交叉引用/脚注引用编辑器不得识别（内核 HtmlBlock 内容不是 inline 节点），否则后续编号整体错位。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": null
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-type6-div",
+      "source": "<div>\n[@fig:a] ![甲](a.png){#fig:a} [^a]\n</div>\n\n真 [@fig:b]\n\n[^a]: 注。\n"
+    },
+    {
+      "comment": "HTML 块边界：类型 1（`<pre>` 到 `</pre>`）跨行掩码。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-type1-pre",
+      "source": "<pre>\n[@fig:a]\n</pre>\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：类型 1 的结束条件是闭合标签而非空行——空行不结束块，块一直吞到文末。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-type1-no-close",
+      "source": "<pre>\n[@fig:a]\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：类型 2（`<!--` 到 `-->`）同行闭合也整行掩码。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-type2-comment",
+      "source": "<!-- [@fig:a] -->\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：类型 3（`<?` 到 `?>`）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-type3-pi",
+      "source": "<?php [@fig:a] ?>\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：类型 4（`<!` + 字母到 `>`）在起始行就闭合——下一行的引用照常识别（不能整块吞到空行）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          },
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-type4-doctype",
+      "source": "<!DOCTYPE html>\n[@fig:a]\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：类型 5（`<![CDATA[` 到 `]]>`）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-type5-cdata",
+      "source": "<![CDATA[ [@fig:a] ]]>\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：类型 7（完整标签独占一行到空行）掩码。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-type7-tag",
+      "source": "<a href=\"x\">\n[@fig:a]\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：类型 7 不能打断段落——段落续行里的 `<a href=\"x\">` 不开块，两条引用都识别。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          },
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-type7-no-interrupt",
+      "source": "段落\n<a href=\"x\">\n[@fig:a]\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：块内的 ATX 标题与 callout 同样不识别（内核不产 Heading/QuoteParagraph 块），块外的照常。",
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "真 callout",
+            "type": "tip"
+          }
+        ],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "sec",
+            "number_label": null,
+            "target_id": "h"
+          },
+          {
+            "dangling": false,
+            "kind": "sec",
+            "number_label": "1",
+            "target_id": "t"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "t",
+            "text": "真",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "html-block-masks-block-dialect",
+      "source": "<div>\n## 标题 {#sec:h}\n> [!note] 假 callout\n</div>\n\n## 真 {#sec:t}\n\n> [!tip] 真 callout\n\n见 [@sec:h] 与 [@sec:t]。\n"
+    },
+    {
+      "comment": "HTML 块边界：块内的 `[^a]:` 不是定义、`Table:` 不是表题注（内核兜底行扫跳过被 HTML 块覆盖的行）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "tbl",
+            "number_label": null,
+            "target_id": "t"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-masks-def-and-caption",
+      "source": "<div>\n[^a]: 假定义\nTable: 甲 {#tbl:t}\n</div>\n\n| x |\n|---|\n\n正文[^a]。\n\n见 [@tbl:t]。\n"
+    },
+    {
+      "comment": "HTML 块边界：引用块内的 HTML 块整块掩码（续行带 `>` 前缀）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-in-quote",
+      "source": "> <div>\n> [@fig:a]\n> </div>\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：续行掉 `>` 前缀即结束引用块与 HTML 块——该行回到顶层段落，引用照常识别（`</div>` 另起一个 HTML 块）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          },
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-quote-break",
+      "source": "> <div>\n[@fig:a]\n</div>\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：列表标记行起头的 HTML 块（`- <div>`）整块掩码。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-in-list",
+      "source": "- <div>\n  [@fig:a]\n  </div>\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：续行缩进不足即离开列表项与 HTML 块——该行是顶层段落，引用照常识别。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          },
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-list-leave",
+      "source": "- <div>\n[@fig:a]\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：块内的 ``` 不开围栏（HTML 块优先于块级起始条件）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-fence-inside",
+      "source": "<div>\n```\n[@fig:a]\n```\n</div>\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "HTML 块边界：脚注定义块内的 HTML 块整块掩码（定义块本身仍计数）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": 1
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "html-block-in-def",
+      "source": "[^a]: 定义\n    <div>\n    [@fig:a]\n    </div>\n\n正文[^a]。\n"
+    },
+    {
+      "comment": "行内代码边界：N 个反引号开启、恰好 N 个反引号闭合——``a ` b`` 内的引用不识别，片段外的照常。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          },
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "c"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "code-span-multi-backtick",
+      "source": "正文 ``a ` b`` 内的 [@fig:a] 与 `[@fig:b]`。\n\n真 [@fig:c]。\n"
+    },
+    {
+      "comment": "行内代码边界：长度不等的反引号串不是闭合串——未闭合的开启串按字面量，两条引用都识别。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "x"
+          },
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "y"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "code-span-run-mismatch",
+      "source": "正文 ```a`` [@fig:x] 尾 [@fig:y]。\n"
+    },
+    {
+      "comment": "行内代码边界：反斜杠转义的反引号不开启代码片段，引用照常识别。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "code-span-escaped-backtick",
+      "source": "正文 \\`[@fig:a]\\` 不成代码。\n"
+    },
+    {
+      "comment": "行内代码边界：标题内的多反引号片段只掩码片段本身，片段后的引用照常识别；标题文本保留源码原文。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "a"
+          },
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "a"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "甲",
+            "fig_id": "a",
+            "number": 1
+          }
+        ],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": null,
+            "text": "标题 ``a ` b`` [@fig:a]",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "code-span-in-heading",
+      "source": "## 标题 ``a ` b`` [@fig:a]\n\n![甲](a.png){#fig:a}\n\n见 [@fig:a]。\n"
+    },
+    {
+      "comment": "引用块内列表续行：先剥引用前缀再算缩进——续行仍属列表项，标题不计数、表题注不计数（`inList` 不精确会让两侧分叉）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "sec",
+            "number_label": null,
+            "target_id": "q"
+          },
+          {
+            "dangling": false,
+            "kind": "sec",
+            "number_label": "1",
+            "target_id": "n"
+          },
+          {
+            "dangling": true,
+            "kind": "tbl",
+            "number_label": null,
+            "target_id": "t"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "n",
+            "text": "正常",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "quote-list-continuation-blocks",
+      "source": "> - a\n>   ## 续行标题 {#sec:q}\n>   Table: 甲 {#tbl:t}\n\n## 正常 {#sec:n}\n\n见 [@sec:q] [@sec:n] [@tbl:t]。\n"
+    },
+    {
+      "comment": "引用块内列表续行：列表项内的引用块不产块，续行上的 `[!note]` 不算 callout；顶层 callout 照常。",
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "真",
+            "type": "tip"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "quote-list-continuation-callout",
+      "source": "> - a\n>\n>   > [!note] 假 callout\n\n> [!tip] 真\n"
+    },
+    {
+      "comment": "引用块内列表续行：续行上的图题注与交叉引用照常识别（内核遍历整棵 AST）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "a"
+          },
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "甲",
+            "fig_id": "a",
+            "number": 1
+          }
+        ],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "quote-list-continuation-inline",
+      "source": "> - a\n>   续行 [@fig:a] ![甲](a.png){#fig:a}\n\n真 [@fig:b]\n"
+    },
+    {
+      "comment": "引用块内嵌套列表：栈按「引用深度 + 缩进」维护，嵌套项续行不提前弹出。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "quote-nested-list-continuation",
+      "source": "> - a\n>   - b\n>     续行 [@fig:a]\n"
+    },
+    {
+      "comment": "引用块内列表续行：引用深度变深但行首缩进不足时必须弹出列表项——顶层 callout 照常识别。",
+      "expect": {
+        "callouts": [
+          {
+            "known": true,
+            "title": "真",
+            "type": "tip"
+          }
+        ],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "quote-list-leave-callout",
+      "source": "> - a\n\n> [!tip] 真\n"
+    },
+    {
+      "comment": "图片 src 含未转义 `)`：平衡括号扫描（src 内的 `(1)` 不结束 destination）。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "a"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "甲",
+            "fig_id": "a",
+            "number": 1
+          }
+        ],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "figure-src-balanced-parens",
+      "source": "![甲](a(1).png){#fig:a}\n\n见 [@fig:a]。\n"
+    },
+    {
+      "comment": "图片 src 含未转义 `)`：反斜杠转义的括号不参与平衡计数。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": false,
+            "kind": "fig",
+            "number_label": "图 1",
+            "target_id": "a"
+          }
+        ],
+        "figures": [
+          {
+            "caption": "甲",
+            "fig_id": "a",
+            "number": 1
+          }
+        ],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "figure-src-escaped-parens",
+      "source": "![甲](a\\(1\\).png){#fig:a}\n\n见 [@fig:a]。\n"
+    },
+    {
+      "comment": "图片 src 含未转义 `)`：不平衡的 `)` 提前结束 destination，属性块不再紧跟图片 → 不计数、交叉引用悬空。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "a"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "figure-src-unbalanced-paren",
+      "source": "![甲](a).png){#fig:a}\n\n见 [@fig:a]。\n"
+    },
+    {
+      "comment": "引用块内 Setext：标题块文本带 `> ===` 前缀，但引用块内标题不进 dialect.headings（两侧同为悬空），不需要改 `setext_content_end`。",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "sec",
+            "number_label": null,
+            "target_id": "q"
+          },
+          {
+            "dangling": false,
+            "kind": "sec",
+            "number_label": "1",
+            "target_id": "n"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [
+          {
+            "level": 2,
+            "number": "1",
+            "sec_id": "n",
+            "text": "正常",
+            "unnumbered": false
+          }
+        ],
+        "tables": []
+      },
+      "name": "quote-setext-not-in-headings",
+      "source": "> 标题 {#sec:q}\n> ===\n\n## 正常 {#sec:n}\n\n见 [@sec:q] 与 [@sec:n]。\n"
     }
   ],
-  "comment": "M3 方言结构语义语料（铁律 6：Rust parser 与编辑器 TS 镜像共享同一期望）。语义字段不含字节坐标；两侧各自实现识别与计数（spec §2.7 / v0.33），此处对拍编号/锚点/callout/脚注/交叉引用的语义。更新期望：IRIS_UPDATE_CORPUS=1 cargo test -p iris-core --test m3_corpus。覆盖范围：顶层 ATX（≤3 空格前导、`#` 独占行、闭合序列不剥）与顶层 Setext 标题（引用块/列表项内的标题两侧都不计）；围栏（完整定界串）与缩进代码整段跳过；脚注定义块粒度、无定义引用不计号、未引用定义块丢弃行内方言、清单去重 + 按 label 字典序；图题注 alt 取源码原文与属性块容忍；表题注要求紧邻真 GFM 表或 `<table` HTML 块；callout 只认引用块段落首行（任意嵌套深度，列表项内不算）。",
+  "comment": "M3 方言结构语义语料（铁律 6：Rust parser 与编辑器 TS 镜像共享同一期望）。语义字段不含字节坐标；两侧各自实现识别与计数（spec §2.7 / v0.33），此处对拍编号/锚点/callout/脚注/交叉引用的语义。更新期望：IRIS_UPDATE_CORPUS=1 cargo test -p iris-core --test m3_corpus。覆盖范围：顶层 ATX（≤3 空格前导、`#` 独占行、闭合序列不剥）与顶层 Setext 标题（引用块/列表项内的标题两侧都不计）；围栏（完整定界串）与缩进代码整段跳过；HTML 块（CommonMark 类型 1–7 的起始/结束条件）整块跳过；行内代码按 N 反引号开启/恰好 N 反引号闭合掩码（转义反引号不开片段）；引用块内列表续行按「引用深度 + 缩进」维护列表栈；图片 src 的平衡/转义/不平衡括号；脚注定义块粒度、无定义引用不计号、未引用定义块丢弃行内方言、清单去重 + 按 label 字典序；图题注 alt 取源码原文与属性块容忍；表题注要求紧邻真 GFM 表或 `<table` HTML 块；callout 只认引用块段落首行（任意嵌套深度，列表项内不算）。",
   "version": 1
 }

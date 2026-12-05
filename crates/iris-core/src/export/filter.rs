@@ -24,6 +24,7 @@ use std::path::Path;
 use crate::error::CoreError;
 use crate::parser::{BlockKind, CrossrefKind, heading_plain_text, is_valid_block_id, parse_doc};
 use crate::path::{is_md, normalize_nfc, resolve_existing_nfc};
+use crate::properties::PropertyValue;
 use crate::resolver::decode_destination_path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -487,6 +488,33 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
     let mut openxml_id: u32 = 1_000_000;
     let mut used_bookmarks: BTreeSet<String> = BTreeSet::new();
 
+    // —— (0a) 标题块与文档元数据（frontmatter title/authors/date）——
+    if ctx.target == ExportTarget::Typst
+        && let Some(meta) = frontmatter_title_meta(text, parsed.body_offset)
+    {
+        repls.push((
+            parsed.body_offset,
+            parsed.body_offset,
+            typst_title_block(&meta),
+        ));
+    }
+    if ctx.target == ExportTarget::Docx {
+        // Pandoc 只认 `author`：把 `authors` 键改名，让 docx 标题块与 PDF 对齐。
+        let fm = crate::properties::parse(text, parsed.body_offset);
+        if fm.error.is_none()
+            && let Some(entry) = fm
+                .entries
+                .iter()
+                .find(|e| e.key == "authors" && !e.unsupported)
+            && !fm.entries.iter().any(|e| e.key == "author")
+        {
+            let key_end = entry.entry_span.0 + entry.key.len();
+            if text[entry.entry_span.0..key_end] == *entry.key {
+                repls.push((entry.entry_span.0, key_end, "author".to_string()));
+            }
+        }
+    }
+
     // —— (0) 图片预物化：把 vault 内图片拷进导出临时目录并改写为 bare 名，
     //    使 Pandoc 永远看不到 vault 路径、也不会去下载远程图片（铁律 2 / §2.9）。
     let figure_spans: Vec<(usize, usize)> = dialect
@@ -829,6 +857,163 @@ fn docx_footnote_marker(n: u32) -> String {
     ))
 }
 
+/// frontmatter 的标题元数据（PDF 标题块与文档属性）。
+struct TitleMeta {
+    title: String,
+    authors: Vec<String>,
+    date: Option<String>,
+}
+
+fn frontmatter_title_meta(text: &str, body_offset: usize) -> Option<TitleMeta> {
+    let fm = crate::properties::parse(text, body_offset);
+    if fm.error.is_some() {
+        return None;
+    }
+    let get = |k: &str| {
+        fm.entries
+            .iter()
+            .find(|e| e.key == k && !e.unsupported)
+            .map(|e| &e.value)
+    };
+    let title = match get("title") {
+        Some(PropertyValue::Text(t)) if !t.trim().is_empty() => t.trim().to_string(),
+        _ => return None,
+    };
+    let mut authors = Vec::new();
+    for key in ["authors", "author"] {
+        match get(key) {
+            Some(PropertyValue::Text(t)) if !t.trim().is_empty() => {
+                authors.push(t.trim().to_string())
+            }
+            Some(PropertyValue::List(items)) => authors.extend(
+                items
+                    .iter()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.trim().to_string()),
+            ),
+            _ => {}
+        }
+    }
+    let date = match get("date") {
+        Some(PropertyValue::Text(t)) if !t.trim().is_empty() => Some(t.trim().to_string()),
+        _ => None,
+    };
+    Some(TitleMeta {
+        title,
+        authors,
+        date,
+    })
+}
+
+fn escape_typst_string(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// `YYYY-MM-DD` → `#datetime(...)`；不可解析则不写 date 元数据（typst 的
+/// `document.date` 只接受 datetime / auto / none，字符串会报错）。
+fn typst_datetime(s: &str) -> Option<String> {
+    let mut it = s.split('-');
+    let y: i32 = it.next()?.parse().ok()?;
+    let m: u8 = it.next()?.parse().ok()?;
+    let d: u8 = it.next()?.parse().ok()?;
+    if it.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    Some(format!("#datetime(year: {y}, month: {m}, day: {d})"))
+}
+
+/// PDF 标题块 + 文档属性（与 docx 侧 Pandoc 的 Title 段对齐）。
+fn typst_title_block(meta: &TitleMeta) -> String {
+    let mut out = String::from("```{=typst}\n");
+    out.push_str(&format!(
+        "#set document(title: \"{}\"",
+        escape_typst_string(&meta.title)
+    ));
+    if !meta.authors.is_empty() {
+        let list = meta
+            .authors
+            .iter()
+            .map(|a| format!("\"{}\"", escape_typst_string(a)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!(", author: ({list},)"));
+    }
+    if let Some(d) = meta.date.as_deref().and_then(typst_datetime) {
+        out.push_str(&format!(", date: {d}"));
+    }
+    out.push_str(")\n");
+    out.push_str("#block(breakable: false, width: 100%)[\n");
+    out.push_str(&format!(
+        "  #text(size: 20pt, weight: \"bold\")[{}]\n",
+        escape_typst(&meta.title)
+    ));
+    let mut meta_line: Vec<String> = Vec::new();
+    if !meta.authors.is_empty() {
+        meta_line.push(meta.authors.join("、"));
+    }
+    if let Some(d) = &meta.date {
+        meta_line.push(d.clone());
+    }
+    if !meta_line.is_empty() {
+        out.push_str("  #v(0.4em)\n");
+        out.push_str(&format!(
+            "  #text(size: 11pt, fill: rgb(\"#555555\"))[{}]\n",
+            escape_typst(&meta_line.join(" · "))
+        ));
+    }
+    out.push_str("]\n#v(1.2em)\n```\n");
+    out
+}
+
+/// 链接引用定义 `[label]: dest` 的 dest span（跳过代码块内的行）；引用式图片靠它改写。
+fn link_def_dest_spans(
+    text: &str,
+    parsed: &crate::parser::ParsedDoc,
+) -> Vec<(String, usize, usize)> {
+    let code_spans: Vec<(usize, usize)> = parsed
+        .blocks
+        .iter()
+        .filter(|b| b.kind == BlockKind::Code)
+        .map(|b| (b.start_byte, b.end_byte))
+        .collect();
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    for line in text.split_inclusive('\n') {
+        let line_start = pos;
+        pos += line.len();
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        if indent > 3 || !trimmed.starts_with('[') {
+            continue;
+        }
+        let Some(close) = trimmed.find("]:") else {
+            continue;
+        };
+        let rest = &trimmed[close + 2..];
+        let lead = rest.len() - rest.trim_start().len();
+        let dest_rel_start = close + 2 + lead;
+        let token = rest.trim_start();
+        let token_len = if token.starts_with('<') {
+            token.find('>').map(|i| i + 1).unwrap_or(0)
+        } else {
+            token.split_whitespace().next().map_or(0, str::len)
+        };
+        if token_len == 0 {
+            continue;
+        }
+        let abs_start = line_start + indent + dest_rel_start;
+        let abs_end = abs_start + token_len;
+        if code_spans
+            .iter()
+            .any(|(s, e)| abs_start >= *s && abs_start < *e)
+        {
+            continue;
+        }
+        out.push((text[abs_start..abs_end].to_string(), abs_start, abs_end));
+    }
+    out
+}
+
 /// 物化结果：bare 文件名（None = 无法解析，调用方写可见占位）与原始 target。
 struct MaterializedAsset {
     name: Option<String>,
@@ -876,15 +1061,27 @@ fn materialize_images(
     repls: &mut Vec<(usize, usize, String)>,
 ) -> Result<BTreeMap<(usize, usize), MaterializedAsset>, CoreError> {
     let mut map = BTreeMap::new();
+    let defs = link_def_dest_spans(text, parsed);
     for a in &parsed.assets {
         if !a.raw.trim_start().starts_with("![") {
             continue;
         }
         let target = a.target.split('#').next().unwrap_or("").to_string();
-        let (Some(ps), Some(pe)) = (a.path_start_byte, a.path_end_byte) else {
-            continue; // 引用式图片：收尾校验显式失败
-        };
         let name = materialize_one(ctx, &target)?;
+        let placeholder = format!("〔图片未导出：{target}〕");
+        let replacement_for = |n: &Option<String>| match n {
+            Some(n) => n.clone(),
+            None => placeholder.clone(),
+        };
+        let (Some(ps), Some(pe)) = (a.path_start_byte, a.path_end_byte) else {
+            // 引用式图片 `![alt][ref]`：改写链接引用定义的 dest（收尾校验兜底）
+            for (dest, ds, de) in &defs {
+                if dest.trim_matches(|c| c == '<' || c == '>') == a.target {
+                    repls.push((*ds, *de, replacement_for(&name)));
+                }
+            }
+            continue;
+        };
         let in_figure = figure_spans.iter().any(|(s, e)| ps >= *s && pe <= *e);
         map.insert(
             (ps, pe),
@@ -898,13 +1095,10 @@ fn materialize_images(
         }
         match name {
             Some(n) => repls.push((ps, pe, n)),
-            None => {
-                let placeholder = format!("〔图片未导出：{target}〕");
-                match image_raw_span(text, ps, pe) {
-                    Some((rs, re)) => repls.push((rs, re, placeholder)),
-                    None => repls.push((ps, pe, placeholder)),
-                }
-            }
+            None => match image_raw_span(text, ps, pe) {
+                Some((rs, re)) => repls.push((rs, re, placeholder)),
+                None => repls.push((ps, pe, placeholder)),
+            },
         }
     }
     Ok(map)
@@ -918,17 +1112,16 @@ fn verify_images_materialized(md: &str, resource_dir: &Path) -> Result<(), CoreE
         if !a.raw.trim_start().starts_with("![") {
             continue;
         }
-        if a.path_start_byte.is_none() {
-            return Err(CoreError::ExportFailed(format!(
-                "导出暂不支持引用式图片（`{}`）：请改为内联 `![alt](path)` 语法",
-                a.raw.trim()
-            )));
-        }
         let target = a.target.split('#').next().unwrap_or("");
         let bare = !target.is_empty() && !target.contains('/') && !target.contains(':');
         if !bare || !resource_dir.join(target).is_file() {
+            let hint = if a.path_start_byte.is_none() {
+                "（引用式图片需要单行 `[label]: dest` 定义）"
+            } else {
+                ""
+            };
             return Err(CoreError::ExportFailed(format!(
-                "图片目标未物化，导出中止：{target}"
+                "图片目标未物化，导出中止：{target}{hint}"
             )));
         }
     }
@@ -953,6 +1146,30 @@ fn heading_content_start(text: &str) -> Option<usize> {
         return Some(i);
     }
     Some(0)
+}
+
+/// 章节显示名：引用块内的 Setext 标题块文本带 `> ` 前缀与 `===` 下划线行
+/// （方言层不把这类标题计入 `dialect.headings`，但跨文档块引用的章节名走块扫描），
+/// 这里逐行剥引用前缀并丢弃下划线行，避免把 `> ===` 带进产物。
+fn section_display_name(block_text: &str) -> String {
+    let mut lines: Vec<String> = block_text
+        .lines()
+        .map(|line| {
+            let mut rest = line;
+            while let Some(stripped) = rest.strip_prefix('>') {
+                rest = stripped.trim_start();
+            }
+            rest.trim_end().to_string()
+        })
+        .collect();
+    if lines.len() > 1
+        && let Some(last) = lines.last()
+        && !last.is_empty()
+        && last.chars().all(|c| c == '=' || c == '-')
+    {
+        lines.pop();
+    }
+    heading_plain_text(&lines.join("\n"))
 }
 
 /// 跨文档链接降级（spec §2.7）：快照 + 出处括注；悬空给「目标已删除」。
@@ -988,7 +1205,7 @@ fn resolve_doc_link(
         .blocks
         .iter()
         .find(|b| b.kind == BlockKind::Heading && b.heading_index == block.heading_index)
-        .map(|b| heading_plain_text(&b.text))
+        .map(|b| section_display_name(&b.text))
         .filter(|s| !s.is_empty());
     Ok(match section {
         Some(sec) => format!("{text}（见《{title}》§{sec}）"),

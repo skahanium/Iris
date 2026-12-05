@@ -121,6 +121,7 @@ fn docx_and_typst_pipeline_smoke() {
 }
 
 #[test]
+#[cfg(feature = "export-pdf")]
 fn golden_fixture_three_outputs() {
     require_deps();
     let golden = repo_root().join("tests/golden/m3-export");
@@ -305,6 +306,7 @@ fn docx_text_layer(docx: &Path) -> String {
 }
 
 #[test]
+#[cfg(feature = "export-pdf")]
 fn failure_injection_explicit() {
     require_deps();
     let root = temp_dir("fail");
@@ -442,6 +444,7 @@ fn failure_injection_explicit() {
 /// E3 导出预算（spec §4.1：3 万字 + 20 图 PDF <10s、docx <5s）。
 /// 显式运行：`cargo test --release -p iris-core --test export_pipeline perf_export_budget -- --ignored`。
 #[test]
+#[cfg(feature = "export-pdf")]
 #[ignore = "perf：显式运行（scripts/perf-export.sh）"]
 fn perf_export_budget() {
     require_deps();

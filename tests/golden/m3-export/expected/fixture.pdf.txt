@@ -1,3 +1,5 @@
+导 出 黄 金 样 例  f i x t u r e
+柯 砚
 1  导 出 黄 金 样 例  f i x t u r e
 摘 要
 本 文 档 是  M 3  导 出 黄 金 样 例 的 基 准 文 档 （ f e a t u r e - c o m p l e t e  f i x ­

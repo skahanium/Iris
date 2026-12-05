@@ -402,7 +402,15 @@ export function DocEditor({
     const view = new EditorView({ state, parent: host.current });
     viewRef.current = view;
     onReadyRef.current?.(view);
+    // 捕获阶段记录击键时刻：CM6 的 keymap 在冒泡阶段同步 dispatch 选区变更，
+    // 晚于 domEventHandlers 的 keydown，会让「光标移动」口径采不到样本。
+    const hostEl = host.current;
+    const onKeyDownCapture = (event: KeyboardEvent) => {
+      if (!event.isComposing) keyAtRef.current = performance.now();
+    };
+    hostEl?.addEventListener("keydown", onKeyDownCapture, true);
     return () => {
+      hostEl?.removeEventListener("keydown", onKeyDownCapture, true);
       view.destroy();
       viewRef.current = null;
     };

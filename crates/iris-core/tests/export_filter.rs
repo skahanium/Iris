@@ -240,15 +240,45 @@ fn images_materialized_and_boundary_enforced() {
         assert!(out.contains("〔图片未导出：link.png〕"), "{out}");
     }
 
-    // 引用式图片无法安全改写 → 显式失败
-    let err = filter_with(
-        ExportTarget::Typst,
-        &root,
-        "![alt][ref]\n\n[ref]: a.png\n",
-        &[],
-    )
-    .unwrap_err();
-    assert_eq!(err.code(), "EXPORT_FAILED");
+    // 引用式图片：改写链接引用定义的 dest（单行定义）
+    let out = filter(ExportTarget::Typst, &root, "![alt][ref]\n\n[ref]: a.png\n");
+    assert!(out.contains("![alt][ref]"), "{out}");
+    assert!(out.contains("[ref]: asset-"), "{out}");
+
+    // 未定义的引用按 CommonMark 退化为字面文本（不是图片），不报错也不物化
+    let out = filter(ExportTarget::Typst, &root, "![alt][ref]\n");
+    assert_eq!(out.trim(), "![alt][ref]", "{out}");
+}
+
+#[test]
+fn pdf_title_block_from_frontmatter() {
+    let root = temp_dir("title");
+    let src = "---\ntitle: 注意力机制综述\nauthors: [柯砚, 张三]\ndate: 2026-12-05\n---\n\n# 第一章\n\n正文。\n";
+    let typst = filter(ExportTarget::Typst, &root, src);
+    assert!(
+        typst.contains("#set document(title: \"注意力机制综述\""),
+        "{typst}"
+    );
+    assert!(typst.contains("author: (\"柯砚\", \"张三\",)"), "{typst}");
+    assert!(
+        typst.contains("date: #datetime(year: 2026, month: 12, day: 5)"),
+        "{typst}"
+    );
+    assert!(
+        typst.contains("#text(size: 20pt, weight: \"bold\")[注意力机制综述]"),
+        "{typst}"
+    );
+    assert!(typst.contains("柯砚、张三 · 2026-12-05"), "{typst}");
+    // 标题块插在 frontmatter 之后（frontmatter 仍在文首，Pandoc 才能读到元数据）
+    assert!(typst.starts_with("---\n"), "{typst}");
+
+    // docx 侧不注入 typst 原始块（Pandoc 依元数据生成 Title 段）
+    let docx = filter(ExportTarget::Docx, &root, src);
+    assert!(!docx.contains("{=typst}"), "{docx}");
+
+    // 无 title → 不注入标题块
+    let plain = filter(ExportTarget::Typst, &root, "# 一\n\n正文。\n");
+    assert!(!plain.contains("#set document"), "{plain}");
 }
 
 #[test]

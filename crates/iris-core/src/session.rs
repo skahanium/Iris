@@ -164,7 +164,18 @@ impl Session {
         // 低于支持 → 提示迁移，不自动改写。
         self.read_only_reason = None;
         let registry = crate::properties::load_registry(&root_path);
-        if let Some(d) = registry.dialect {
+        if registry.dialect_unparsed {
+            // fail-closed：dialect 键存在但无法解析 → 未知方言，按只读打开并告警
+            let reason =
+                "iris.yaml 的 dialect 无法解析（未知方言版本）：只读模式，修正 iris.yaml 后再写入"
+                    .to_string();
+            info.warnings.push(crate::vault::ScanWarning {
+                kind: crate::vault::ScanWarningKind::Dialect,
+                path: "iris.yaml".to_string(),
+                message: reason.clone(),
+            });
+            self.read_only_reason = Some(reason);
+        } else if let Some(d) = registry.dialect {
             if d > SUPPORTED_DIALECT {
                 let reason = format!(
                     "vault dialect {d} 高于应用支持 {SUPPORTED_DIALECT}：只读模式，升级 Iris 后再写入"
@@ -328,7 +339,12 @@ impl Session {
         };
         let result = match format {
             "docx" => crate::export::export_docx(job, &mut progress),
+            #[cfg(feature = "export-pdf")]
             "pdf" => crate::export::export_pdf(job, &mut progress),
+            #[cfg(not(feature = "export-pdf"))]
+            "pdf" => Err(CoreError::ExportDependency(
+                "本构建未启用 export-pdf 特性：PDF 导出不可用（docx / typst 源仍可导出）".into(),
+            )),
             _ => crate::export::export_typst(job, &mut progress),
         };
         result?;

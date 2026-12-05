@@ -222,7 +222,7 @@ fn m3_dialect_structure_corpus_matches() {
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     let update = std::env::var("IRIS_UPDATE_CORPUS").is_ok();
     let cases = raw["cases"].as_array_mut().unwrap();
-    assert_eq!(cases.len(), 64, "结构语料例数（缩水必须被拦）");
+    assert_eq!(cases.len(), 94, "结构语料例数（缩水必须被拦）");
     for case in cases.iter_mut() {
         let name = case["name"].as_str().unwrap().to_string();
         let source = case["source"].as_str().unwrap().to_string();

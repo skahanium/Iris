@@ -12,8 +12,10 @@
 //! 落盘一律「同目录临时文件 + rename」：失败不留半截产物（spec §2.8）。
 
 pub mod filter;
+#[cfg(feature = "export-pdf")]
 pub mod pdf;
 
+#[cfg(feature = "export-pdf")]
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -327,6 +329,7 @@ pub fn export_typst(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Co
 }
 
 /// 解析随包字体目录：`IRIS_FONTS` → exe 旁 / macOS Resources → 开发环境 `deps/fonts`。
+#[cfg(feature = "export-pdf")]
 pub fn resolve_font_dirs() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(p) = std::env::var("IRIS_FONTS") {
@@ -356,6 +359,7 @@ pub fn resolve_font_dirs() -> Vec<PathBuf> {
 }
 
 /// typst 资源表：过滤稿引用的图片（已全部物化为 bare 名）逐个从临时目录装载。
+#[cfg(feature = "export-pdf")]
 fn collect_resources(filtered: &str, resource_dir: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut resources = BTreeMap::new();
     let parsed = crate::parser::parse_doc(filtered);
@@ -372,6 +376,7 @@ fn collect_resources(filtered: &str, resource_dir: &Path) -> BTreeMap<String, Ve
 }
 
 /// `export.pdf`：Typst 源 + 模板 → 进程内编译 PDF（原子写 `dest`）。
+#[cfg(feature = "export-pdf")]
 pub fn export_pdf_to(
     pandoc: &Path,
     root: &Path,
@@ -395,6 +400,7 @@ pub fn export_pdf_to(
     )
 }
 
+#[cfg(feature = "export-pdf")]
 pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), CoreError> {
     progress("filter", 20);
     let (source, filtered) = typst_source(

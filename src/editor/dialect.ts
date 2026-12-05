@@ -8,7 +8,10 @@
 //   参与编号与 `{#sec:id}` 锚点；引用块与列表项内的标题两侧都不计（内核跳过引用块内
 //   Heading 块，列表项内的标题本就不产块）。
 // - 代码：围栏（按开栏完整定界串比较）与缩进代码（相对列表内容缩进 ≥4，且不能打断
-//   段落）整段跳过；行内代码按等长空格掩码后再扫引用/脚注/图题注。
+//   段落）整段跳过；行内代码按等长空格掩码后再扫引用/脚注/图题注（掩码遵循 CommonMark：
+//   N 个反引号开启、恰好 N 个反引号闭合，反斜杠转义的反引号不开片段）。
+// - HTML 块：CommonMark 类型 1–7 的整块行不参与任何方言识别（comrak 的 HtmlBlock 内容
+//   不是 inline 节点，内核看不到其中的图题注/交叉引用/脚注引用/标题/callout/表题注）。
 // - 脚注：只有存在定义的引用才计号（comrak 不为无定义引用建节点）；定义块内的引用
 //   不计号；未被引用的定义块整体不产生行内方言（comrak 丢弃该块）。
 // - 图题注：alt 取源码原文（不解码实体/转义）；属性块内允许其它 token。
@@ -126,9 +129,123 @@ function headingPlainText(content: string): string {
   return stripTrailingBlockId(before).trim();
 }
 
-/** 行内代码掩码：等长空格替换，保留偏移以便回到原文取 alt/题注。 */
+/** ASCII 标点（CommonMark 反斜杠转义的作用域）。 */
+const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
+
+/**
+ * 行内代码掩码：等长空格替换，保留偏移以便回到原文取 alt/题注。
+ *
+ * 遵循 CommonMark：反斜杠转义的反引号不开启片段；N 个反引号开启、恰好 N 个反引号闭合
+ * （长度不同的反引号串不是闭合串）；片段内的反斜杠是字面量。未闭合的开启串按字面量保留。
+ */
 function maskInlineCode(line: string): string {
-  return line.replace(/`[^`]*`/g, (m) => " ".repeat(m.length));
+  const out = line.split("");
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === "\\") {
+      const next = line[i + 1];
+      i += next !== undefined && ASCII_PUNCT.test(next) ? 2 : 1;
+      continue;
+    }
+    if (ch !== "`") {
+      i += 1;
+      continue;
+    }
+    let open = 0;
+    while (i + open < line.length && line[i + open] === "`") open += 1;
+    let j = i + open;
+    let close = -1;
+    while (j < line.length) {
+      if (line[j] !== "`") {
+        j += 1;
+        continue;
+      }
+      let run = 0;
+      while (j + run < line.length && line[j + run] === "`") run += 1;
+      if (run === open) {
+        close = j + run;
+        break;
+      }
+      j += run;
+    }
+    if (close < 0) {
+      i += open;
+      continue;
+    }
+    for (let k = i; k < close; k++) out[k] = " ";
+    i = close;
+  }
+  return out.join("");
+}
+
+/** comrak `spacechar`（scanners.re）：含换行，行尾按 `\n` 或哨兵处理。 */
+const HTML_SPACECHAR = "[ \\t\\v\\f\\r\\n]";
+
+/** comrak `blocktagname`：类型 6 的块级标签清单（大小写不敏感）。 */
+const HTML_BLOCK_TAGS = [
+  "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center",
+  "col", "colgroup", "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset",
+  "figcaption", "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5",
+  "h6", "head", "header", "hr", "html", "iframe", "legend", "li", "link", "main", "menu",
+  "menuitem", "nav", "noframes", "ol", "optgroup", "option", "p", "param", "search", "section",
+  "title", "summary", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "track", "ul",
+];
+
+const HTML_TYPE1 = new RegExp(`^<(?:script|pre|textarea|style)(?:${HTML_SPACECHAR}|>)`, "i");
+const HTML_TYPE6 = new RegExp(
+  `^<\\/?(?:${HTML_BLOCK_TAGS.join("|")})(?:${HTML_SPACECHAR}|\\/?>)`,
+  "i",
+);
+
+/** comrak `opentag` / `closetag`（scanners.re），类型 7 要求其后只剩余空白。 */
+const HTML_TAG_NAME = "[A-Za-z][A-Za-z0-9-]*";
+const HTML_ATTR_NAME = "[a-zA-Z_:][a-zA-Z0-9:._-]*";
+const HTML_ATTR_VALUE =
+  `(?:[^ \\t\\r\\n\\v\\f"'=<>\\u0060\\u00ff]+|'[^'\\u00ff]*'|"[^"\\u00ff]*")`;
+const HTML_ATTR =
+  `(?:${HTML_SPACECHAR}+${HTML_ATTR_NAME}` +
+  `(?:${HTML_SPACECHAR}*=${HTML_SPACECHAR}*${HTML_ATTR_VALUE})?)*`;
+const HTML_OPEN_TAG = `${HTML_TAG_NAME}${HTML_ATTR}${HTML_SPACECHAR}*/?>`;
+const HTML_CLOSE_TAG = `/${HTML_TAG_NAME}${HTML_SPACECHAR}*>`;
+const HTML_TYPE7 = new RegExp(`^<(?:${HTML_OPEN_TAG}|${HTML_CLOSE_TAG})[\\t\\n\\f ]*$`);
+
+/**
+ * HTML 块起始类型（comrak `scanners::html_block_start` + `html_block_start_7`）。
+ *
+ * `s` 是剥容器前缀与前导空白后的行内容（不含换行）；`eol` 表示该行以换行结束
+ * （未以换行结束的末行按 comrak 的哨兵处理：类型 1/6 的尾随字符不匹配）。
+ * 类型 7 不能打断段落（`paraOpen`）。
+ */
+function htmlBlockStartType(s: string, eol: boolean, paraOpen: boolean): number | null {
+  if (s.charCodeAt(0) !== 0x3c) return null;
+  const tail = eol ? `${s}\n` : s;
+  if (HTML_TYPE1.test(tail)) return 1;
+  if (s.startsWith("<!--")) return 2;
+  if (s.startsWith("<?")) return 3;
+  if (/^<![A-Za-z]/.test(s)) return 4;
+  if (s.startsWith("<![CDATA[")) return 5;
+  if (HTML_TYPE6.test(tail)) return 6;
+  if (!paraOpen && HTML_TYPE7.test(s)) return 7;
+  return null;
+}
+
+/** HTML 块结束条件（类型 1–5 按行内「包含」判定；类型 6/7 由空行结束）。 */
+function htmlBlockEnds(type: number, s: string): boolean {
+  switch (type) {
+    case 1:
+      return /<\/(?:script|pre|textarea|style)>/i.test(s);
+    case 2:
+      return s.includes("-->");
+    case 3:
+      return s.includes("?>");
+    case 4:
+      return s.includes(">");
+    case 5:
+      return s.includes("]]>");
+    default:
+      return false;
+  }
 }
 
 /** 省略前导零分量（spec v0.33）：自 H2/H3 起笔首节为 1 而非 0.1。 */
@@ -156,20 +273,22 @@ function leadingBlankLength(s: string): number {
 
 const QUOTE_MARK = /^[ \t]{0,3}>[ \t]?/;
 
-/** 剥引用块前缀：`> > x` → depth 2。返回消耗的列数（供列表缩进换算）。 */
-function stripQuote(line: string): { depth: number; rest: string; cols: number } {
+/**
+ * 剥引用块前缀：`> > x` → depth 2。`indents[k]` 是剥掉前 k 层引用前缀后的行首缩进列数
+ * （列表栈按「引用深度 + 缩进」维护）。
+ */
+function stripQuote(line: string): { depth: number; rest: string; indents: number[] } {
+  const indents: number[] = [indentColumns(line)];
   let rest = line;
   let depth = 0;
-  let cols = 0;
   for (;;) {
     const m = QUOTE_MARK.exec(rest);
     if (!m) break;
-    const marker = m[0].indexOf(">");
-    cols += indentColumns(m[0].slice(0, marker)) + 1 + (m[0].length - marker - 1);
     depth += 1;
     rest = rest.slice(m[0].length);
+    indents.push(indentColumns(rest));
   }
-  return { depth, rest, cols };
+  return { depth, rest, indents };
 }
 
 /** ATX 标题：1–6 个 `#` + 空白或行尾；`#foo` / 七个 `#` 都不是标题。 */
@@ -330,6 +449,10 @@ interface LineInfo {
   content: string;
   blank: boolean;
   code: boolean;
+  /** 该行属于 HTML 块（块内不识别任何方言） */
+  html: boolean;
+  /** 该行是 HTML 块的起始行 */
+  htmlStart: boolean;
   inList: boolean;
   /** 所属脚注定义块 id（null = 不在定义块内） */
   defId: number | null;
@@ -349,6 +472,8 @@ const SKIP_LINE: LineInfo = {
   content: "",
   blank: true,
   code: true,
+  html: false,
+  htmlStart: false,
   inList: false,
   defId: null,
   defLabel: null,
@@ -358,11 +483,13 @@ const SKIP_LINE: LineInfo = {
   inSetext: false,
 };
 
-/** 第一遍：块级分类（围栏/缩进代码/引用/列表/脚注定义块/段落续行/Setext）。 */
+/** 第一遍：块级分类（围栏/缩进代码/HTML 块/引用/列表/脚注定义块/段落续行/Setext）。 */
 function classifyLines(lines: string[], begin: number): LineInfo[] {
   const infos: LineInfo[] = new Array(lines.length);
-  const listStack: { raw: number; rel: number }[] = [];
+  const listStack: { quoteDepth: number; rel: number }[] = [];
   let fence: { mark: string; quoteDepth: number } | null = null;
+  let htmlBlock: { type: number; quoteDepth: number; listDepth: number; defId: number | null } | null =
+    null;
   let paraOpen = false;
   let paraLines: number[] = [];
   let prevQuoteDepth = 0;
@@ -376,8 +503,7 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
       continue;
     }
     const raw = lines[i];
-    const { depth: quoteDepth, rest, cols: quoteCols } = stripQuote(raw);
-    const rawIndent = indentColumns(raw);
+    const { depth: quoteDepth, rest, indents } = stripQuote(raw);
     const contentIndent = indentColumns(rest);
     const content = rest.slice(leadingBlankLength(rest));
     const blank = content === "";
@@ -390,12 +516,35 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
     }
     const paraOpenBefore = paraOpen;
 
-    while (listStack.length > 0 && !blank && rawIndent < listStack[listStack.length - 1].raw) {
-      listStack.pop();
+    // 列表栈按「引用深度 + 剥引用前缀后的缩进」弹出：引用块内的列表续行不能被提前弹出。
+    while (listStack.length > 0 && !blank) {
+      const top = listStack[listStack.length - 1];
+      if (quoteDepth < top.quoteDepth || indents[top.quoteDepth] < top.rel) {
+        listStack.pop();
+        continue;
+      }
+      break;
     }
     const listTop = listStack.length > 0 ? listStack[listStack.length - 1] : null;
     const relIndent = contentIndent - (listTop ? listTop.rel : 0);
     const inList = listTop !== null;
+
+    // —— HTML 块续行（容器一变即结束，本行按新块重新判定）——
+    let html = false;
+    let htmlStart = false;
+    if (htmlBlock) {
+      const defStillOpen = htmlBlock.defId === null || (defBlock !== null && defBlock.id === htmlBlock.defId);
+      if (quoteDepth < htmlBlock.quoteDepth || listStack.length < htmlBlock.listDepth || !defStillOpen) {
+        htmlBlock = null;
+      } else {
+        html = true;
+        if (htmlBlock.type <= 5) {
+          if (htmlBlockEnds(htmlBlock.type, content)) htmlBlock = null;
+        } else if (blank) {
+          htmlBlock = null;
+        }
+      }
+    }
 
     // —— 围栏代码（按开栏完整定界串比较）——
     let code = false;
@@ -417,12 +566,13 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
     const defMatch = !code && !blank ? DEF_LINE.exec(content) : null;
 
     // —— 脚注定义块：定义行 + 续行（空行后需 ≥4 缩进）——
-    // 容器（引用深度 / 列表上下文）一变，定义块即结束。
+    // 容器（引用深度 / 列表上下文）一变，定义块即结束。HTML 块内的空行仍要推进定义块状态
+    // （否则块结束后的首行会被误判成定义块的惰性续行）。
     let defId: number | null = null;
-    if (!code && defBlock && (inList !== defBlock.inList || quoteDepth !== defBlock.quoteDepth)) {
+    if (!code && (!html || blank) && defBlock && (inList !== defBlock.inList || quoteDepth !== defBlock.quoteDepth)) {
       defBlock = null;
     }
-    if (!code && defBlock) {
+    if (!code && (!html || blank) && defBlock) {
       if (blank) {
         defBlock.blankPending = true;
         defId = defBlock.id;
@@ -444,28 +594,59 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
     }
 
     // —— 缩进代码块（相对列表内容缩进 ≥4，且不能打断段落）——
-    if (!code && !blank && defId === null && relIndent >= 4 && !paraOpenBefore) code = true;
-    if (!code && !blank && fenceCand && relIndent < 4) {
+    if (!code && !html && !blank && defId === null && relIndent >= 4 && !paraOpenBefore) code = true;
+    if (!code && !html && !blank && fenceCand && relIndent < 4) {
       fence = { mark: fenceCand, quoteDepth };
       code = true;
     }
 
+    // —— HTML 块起始（comrak：缩进 ≥4 不开块；类型 1–6 可打断段落，类型 7 不可）——
+    if (!code && !html && !blank) {
+      const containerRef = defId !== null && defBlock ? defBlock.indent + 4 : listTop ? listTop.rel : 0;
+      if (contentIndent - containerRef < 4) {
+        const eol = i < lines.length - 1;
+        const startText =
+          htmlBlockStartType(content, eol, paraOpenBefore) !== null
+            ? content
+            : listMarker
+              ? listMarker.rest.replace(/^[ \t]+/, "")
+              : null;
+        const type =
+          startText === null ? null : htmlBlockStartType(startText, eol, paraOpenBefore);
+        if (type !== null && startText !== null) {
+          htmlBlock = {
+            type,
+            quoteDepth,
+            listDepth: listStack.length + (listMarker ? 1 : 0),
+            defId,
+          };
+          html = true;
+          htmlStart = true;
+          // 起始行本身也可能满足结束条件（类型 1–5 同行闭合）。
+          if (type <= 5 && htmlBlockEnds(type, startText)) htmlBlock = null;
+        }
+      }
+    }
+
     // —— Setext：上一段落 + `=`/`-` 下划线 ——
     let setext: { level: number; text: string } | null = null;
-    const underline = !code && !blank && !inList && defId === null ? isSetextUnderline(content) : null;
+    const underline =
+      !code && !html && !blank && !inList && defId === null ? isSetextUnderline(content) : null;
     if (underline !== null && quoteDepth === 0 && paraOpenBefore && paraLines.length > 0) {
       setext = { level: underline, text: paraLines.map((k) => infos[k].rest).join("\n") };
       for (const k of paraLines) infos[k].inSetext = true;
     }
 
     const atx =
-      !code && !blank && quoteDepth === 0 && !inList && defId === null && !setext ? atxCand : null;
+      !code && !html && !blank && quoteDepth === 0 && !inList && defId === null && !setext
+        ? atxCand
+        : null;
     const quoteParaStart =
-      !code && !blank && quoteDepth >= 1 && !inList && defId === null && !paraOpenBefore;
+      !code && !html && !blank && quoteDepth >= 1 && !inList && defId === null && !paraOpenBefore;
 
     // —— 定义行：开新定义块（定义块内的缩进定义行仍归属父块）——
     let defLabel: string | null = null;
-    if (defMatch && !code && (quoteDepth === 0 || quoteParaStart)) {
+    if (defMatch && !code && !html && (quoteDepth === 0 || quoteParaStart)) {
       defLabel = defMatch[1];
       if (defId === null) {
         defSeq += 1;
@@ -476,7 +657,17 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
 
     // —— 段落续行状态 ——
     // ATX 候选行即使不产标题（引用块/列表项/定义块内）也会打断段落，与 CommonMark 一致。
-    if (code || blank || setext || atx || atxCand || thematic) {
+    if (html) {
+      paraOpen = false;
+      paraLines = [];
+      // HTML 块从列表标记行起头时仍要入栈，续行才不会脱离列表项。
+      if (htmlStart && listMarker) {
+        listStack.push({
+          quoteDepth,
+          rel: contentIndent + listMarker.len + listMarker.spaces,
+        });
+      }
+    } else if (code || blank || setext || atx || atxCand || thematic) {
       paraOpen = false;
       paraLines = [];
     } else if (listMarker) {
@@ -487,8 +678,10 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
         paraOpen = true;
         paraLines = [i];
       }
-      const rel = contentIndent + listMarker.len + listMarker.spaces;
-      listStack.push({ raw: quoteCols + rel, rel });
+      listStack.push({
+        quoteDepth,
+        rel: contentIndent + listMarker.len + listMarker.spaces,
+      });
     } else {
       paraOpen = true;
       paraLines.push(i);
@@ -502,6 +695,8 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
       content,
       blank,
       code,
+      html,
+      htmlStart,
       inList,
       defId,
       defLabel,
@@ -515,6 +710,8 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
 }
 
 export function analyzeDialect(source: string): DialectStructure {
+  // `parse_doc` 的契约是「调用方已去 BOM / 归一 LF」（坐标按原文对拍，见 parser.rs::parse_doc）。
+  // 编辑器缓冲可能带 BOM，这里做防御性剥离；语料不锁 BOM——那会与原文坐标契约冲突。
   const text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
   const lines = text.split("\n");
   // 剥 frontmatter（spec §2.5 定界；无闭合则整篇按正文——与内核一致）
@@ -549,16 +746,21 @@ export function analyzeDialect(source: string): DialectStructure {
     if (head.skip || head.code || head.quoteDepth !== 0 || head.inList || head.defId !== null) {
       return false;
     }
-    if (/^<table/i.test(head.content)) return true;
+    // 只有「起始行」以 `<table` 开头的 HTML 块才算（内核要求下一块是 Table 或 `<table` HTML 块）。
+    if (head.htmlStart) return /^<table/i.test(head.content);
+    if (head.html) return false;
     const delim = infos[j + 1];
-    if (!delim || delim.skip || delim.code || delim.quoteDepth !== 0 || delim.inList) return false;
+    if (!delim || delim.skip || delim.code || delim.html || delim.quoteDepth !== 0 || delim.inList) {
+      return false;
+    }
     if (delim.defId !== null) return false;
     return isTableStart(head.content, delim.content);
   };
 
   for (let i = begin; i < lines.length; i++) {
     const info = infos[i];
-    if (info.skip || info.code) continue;
+    // HTML 块内的行不参与任何方言识别（内核的 HtmlBlock 内容不是 inline 节点）。
+    if (info.skip || info.code || info.html) continue;
 
     // —— 标题（ATX / Setext）——
     if (info.atx || info.setext) {

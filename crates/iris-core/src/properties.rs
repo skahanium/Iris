@@ -710,6 +710,8 @@ pub struct Registry {
     pub warnings: Vec<String>,
     /// malformed：`types_get` 返回 `INVALID_REGISTRY`，类型化写入禁用
     pub malformed: bool,
+    /// 存在 `dialect` 键但无法解析为整数（未知方言版本）：调用方按只读处理
+    pub dialect_unparsed: bool,
 }
 
 impl Registry {
@@ -739,8 +741,28 @@ pub fn load_registry(root: &Path) -> Registry {
     }
 }
 
+/// 文本里是否存在顶层 `dialect` 键（用于「键存在但解析失败」的 fail-closed 判定）。
+fn has_dialect_key(text: &str) -> bool {
+    text.lines().any(|line| {
+        let t = line.trim_end();
+        !line.starts_with([' ', '\t']) && t.starts_with("dialect:")
+    })
+}
+
 /// 解析 `iris.yaml` 文本（缩进感知的严格子集）。
 pub fn parse_registry(text: &str) -> Registry {
+    let mut reg = parse_registry_inner(text);
+    // fail-closed：存在 `dialect` 键但没解析出整数（坏 YAML / 非整数 / 带引号）时
+    // 标记为「未知方言版本」，由调用方按只读处理（不得在未知方言上写入）。
+    if reg.dialect.is_none() && has_dialect_key(text) {
+        reg.dialect_unparsed = true;
+        reg.warnings
+            .push("iris.yaml 的 dialect 无法解析为整数（按未知方言只读处理）".to_string());
+    }
+    reg
+}
+
+fn parse_registry_inner(text: &str) -> Registry {
     let mut reg = Registry::default();
     match parse_registry_rows(&text.lines().collect::<Vec<_>>(), &mut reg) {
         Ok(()) => {

@@ -107,11 +107,14 @@ pub struct ParsedDoc {
     pub dialect: DialectDoc,
 }
 
-/// 解析整篇文档（source 为磁盘文本，含 frontmatter；已去 BOM/归一行为 LF）。
+/// 解析整篇文档（source 为磁盘文本，含 frontmatter；**调用方必须已去 BOM、归一行为 LF**）。
 ///
 /// 坐标永远是**原文**字节坐标：`tests/corpus/crlf.expected.json` 直接用原始 CRLF 文本
 /// 对拍偏移，因此这里既不做 CRLF→LF 归一（会改坐标），也不加断言（会拦下该语料）；
 /// 依赖 LF 的只有行扫推进偏移一处，已按 `split_inclusive` 逐字节推进，CRLF 下同样精确。
+/// BOM 同理：这里**不剥**（剥掉会平移全部坐标），`vault::read_doc` 与 `index` 的读盘
+/// 路径已各自剥 BOM / 归一 CRLF（见 `vault.rs::read_doc`、`index.rs` 的 normalized）；
+/// 语料也不锁 BOM——那会与原文坐标契约冲突。契约由下方单测固定。
 pub fn parse_doc(source: &str) -> ParsedDoc {
     let (body_offset, frontmatter_error) = split_frontmatter(source);
     let body = &source[body_offset.min(source.len())..];
@@ -484,6 +487,13 @@ fn utf16_of(source: &str, byte: usize) -> usize {
 
 /// Setext 标题的内容区末端（标题行/多行标题的最后一行，不含下划线行）。
 /// 返回相对 `text` 的字节长度；非 setext 标题返回 None。
+///
+/// 引用块内的 Setext 标题块文本形如 `标题\n> ===`（下划线行带 `>` 前缀），这里识别不了，
+/// `heading_plain_text` 会把 `> ===` 留在文本里。方言语义不受影响：引用块内的标题已被
+/// `collect_nested_headings` 排除在 `dialect.headings` 之外（语料
+/// `quote-setext-not-in-headings` 两侧对拍锁定）。注意 `export/filter.rs` 按
+/// `BlockKind::Heading` 找章节标题时会走到这类文本，输出仅是章节名带 `> ===` 的显示
+/// 瑕疵，不改语义；不为此改行为。
 pub(crate) fn setext_content_end(text: &str) -> Option<usize> {
     let last_newline = text.rfind('\n')?;
     let underline = text[last_newline + 1..].trim();
@@ -2308,5 +2318,36 @@ Table: 甲表 {#tbl:t}
             "行内代码与围栏代码内的 [@…] 不解析"
         );
         assert_eq!(doc.dialect.crossrefs[0].target_id, "c");
+    }
+
+    /// `parse_doc` 的输入契约：调用方已去 BOM / 归一 LF（见 `vault::read_doc`）。
+    /// 这里固定「不剥 BOM」的行为——剥掉会平移全部原文坐标。
+    #[test]
+    fn parse_doc_does_not_strip_bom() {
+        let doc = parse_doc("\u{FEFF}---\ntitle: x\n---\n\n# A\n");
+        assert_eq!(doc.body_offset, 0, "带 BOM 时首行不是 frontmatter 定界");
+        assert!(doc.frontmatter_error.is_none());
+        // 去掉 BOM 后同一份文本才能被识别为 frontmatter。
+        let stripped = parse_doc("---\ntitle: x\n---\n\n# A\n");
+        assert!(stripped.body_offset > 0, "已去 BOM 的文本才走 frontmatter");
+    }
+
+    /// 引用块内的 Setext 标题不进 `dialect.headings`（编辑器镜像同口径，见语料
+    /// `quote-setext-not-in-headings`）；`setext_content_end` 不识别 `>` 前缀这件事
+    /// 只影响 `heading_plain_text` 的显示文本，不改方言语义。
+    #[test]
+    fn quote_setext_heading_is_not_a_dialect_heading() {
+        let doc = parse_doc("> 标题 {#sec:q}\n> ===\n\n## 正常 {#sec:n}\n");
+        let ids: Vec<_> = doc
+            .dialect
+            .headings
+            .iter()
+            .map(|h| h.sec_id.clone())
+            .collect();
+        assert_eq!(ids, vec![Some("n".to_string())]);
+        assert!(
+            doc.dialect.crossrefs.iter().all(|r| r.target_id != "q"),
+            "引用块内标题不提供锚点"
+        );
     }
 }

@@ -1,3 +1,4 @@
+#![cfg(feature = "export-pdf")]
 //! M3 S2 Typst 进程内 PDF 编译单测（tests/typst_pdf.rs）。
 //!
 //! 锁：

@@ -807,6 +807,8 @@ impl Indexer {
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM properties WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        // note_ref 旧目标（改写前）：目标侧 backlinks 面板可能因本文件改链而变化
+        let old_note_ref_nfcs = Self::note_ref_target_nfcs(&tx, doc_id);
         tx.execute(
             "DELETE FROM note_ref_links WHERE doc_id = ?1",
             params![doc_id],
@@ -911,6 +913,7 @@ impl Indexer {
         for id in &affected {
             refresh_candidate(&tx, id)?;
         }
+        let new_note_ref_nfcs = Self::note_ref_target_nfcs(&tx, doc_id);
         let new_link_count = insert_links(&tx, rel_path, &parsed.links, &block_ids)?;
 
         // 链接状态：本文件来源 + 指向本文件的目标 + 受影响 ID 的引用。
@@ -926,6 +929,14 @@ impl Indexer {
             .collect();
         links_changed.extend(old_targets);
         if old_link_count > 0 || new_link_count > 0 {
+            links_changed.insert(rel_path.to_string());
+        }
+        // note_ref 不是 links 表行：来源侧出链状态与目标侧反链都要显式通知。
+        links_changed.extend(Self::note_ref_source_paths(&tx, &doc_nfc));
+        for nfc in old_note_ref_nfcs.iter().chain(new_note_ref_nfcs.iter()) {
+            links_changed.extend(Self::doc_paths_by_nfc(&tx, nfc));
+        }
+        if !old_note_ref_nfcs.is_empty() || !new_note_ref_nfcs.is_empty() {
             links_changed.insert(rel_path.to_string());
         }
         let mut links_changed: Vec<String> = links_changed.into_iter().collect();
@@ -1057,6 +1068,13 @@ impl Indexer {
             .into_iter()
             .collect();
         changed.insert(rel_path.to_string());
+        // note_ref：指向本文件的来源（出链转悬空）+ 本文件曾指向的目标（反链减少）
+        changed.extend(Self::note_ref_source_paths(&self.conn, &nfc));
+        if let Some(id) = doc_id {
+            for target_nfc in Self::note_ref_target_nfcs(&self.conn, id) {
+                changed.extend(Self::doc_paths_by_nfc(&self.conn, &target_nfc));
+            }
+        }
         // 本文件作为来源的链接消失：它们的目标面板也要刷新。
         if let Ok(mut stmt) = self
             .conn
@@ -1465,6 +1483,50 @@ impl Indexer {
     /// frontmatter `note_ref`/`note_refs` 命中目标（NFC）的来源：(来源文档, 属性值展示文本)。
     ///
     /// 反链与改链候选共用（spec §2.4：note_ref 视为入链）。值按 NFC 比较；
+    /// 指向 `target_nfc` 的 note_ref 来源文档路径（links.changed 补集用）。
+    fn note_ref_source_paths(conn: &Connection, target_nfc: &str) -> Vec<String> {
+        let mut stmt = match conn.prepare(
+            "SELECT DISTINCT d.path FROM note_ref_links n JOIN documents d ON d.id = n.doc_id
+             WHERE n.target_nfc = ?1",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = match stmt.query_map(params![target_nfc], |r| r.get::<_, String>(0)) {
+            Ok(r) => r,
+            Err(_) => return Vec::new(),
+        };
+        rows.flatten().collect()
+    }
+
+    /// 某文档当前 note_ref 行的目标 NFC 集合（改写前/后各取一次求并集）。
+    fn note_ref_target_nfcs(conn: &Connection, doc_id: i64) -> Vec<String> {
+        let mut stmt = match conn
+            .prepare("SELECT DISTINCT target_nfc FROM note_ref_links WHERE doc_id = ?1")
+        {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = match stmt.query_map(params![doc_id], |r| r.get::<_, String>(0)) {
+            Ok(r) => r,
+            Err(_) => return Vec::new(),
+        };
+        rows.flatten().collect()
+    }
+
+    /// NFC 键命中的既有文档路径（note_ref 目标侧的 backlinks 面板刷新用）。
+    fn doc_paths_by_nfc(conn: &Connection, nfc: &str) -> Vec<String> {
+        let mut stmt = match conn.prepare("SELECT path FROM documents WHERE path_nfc = ?1") {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = match stmt.query_map(params![nfc], |r| r.get::<_, String>(0)) {
+            Ok(r) => r,
+            Err(_) => return Vec::new(),
+        };
+        rows.flatten().collect()
+    }
+
     /// `note_refs` 列表任一元素命中即算。走 `idx_note_ref_links_target` 点查。
     pub fn note_ref_sources(&self, target_nfc: &str) -> Result<Vec<(String, String)>, CoreError> {
         let mut stmt = self

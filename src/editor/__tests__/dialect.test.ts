@@ -50,7 +50,7 @@ describe("dialect 语义镜像（铁律 6，与内核对拍 m3-dialect-structure
   it("语料版本与规模", () => {
     expect(corpus.version).toBe(1);
     // 例数精确锁定：语料缩水必须被拦（与 m3_corpus.rs 同值）
-    expect(corpus.cases.length).toBe(64);
+    expect(corpus.cases.length).toBe(94);
   });
 
   for (const c of corpus.cases) {

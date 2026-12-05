@@ -1,4 +1,5 @@
 导出黄金样例 fixture
+柯砚
 1 导出黄金样例 fixture
 摘要
 本文档是 M3 导出黄金样例的基准文档（feature-complete fixture）：逐项覆盖 spec §2.7 的方言条目与 §2.8 的过滤器语义，供 docx / typst 源 / PDF 三件套对拍（口径见本目录 README）。内容刻意紧凑——3 万字性能基准文档由 S2 bench 从本 fixture 扩展生成，不入库。

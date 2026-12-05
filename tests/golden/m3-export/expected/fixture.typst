@@ -1,3 +1,10 @@
+#set document(title: "导出黄金样例 fixture", author: ("柯砚",))
+#block(breakable: false, width: 100%)[
+  #text(size: 20pt, weight: "bold")[导出黄金样例 fixture]
+  #v(0.4em)
+  #text(size: 11pt, fill: rgb("#555555"))[柯砚]
+]
+#v(1.2em)
 = 1 导出黄金样例 fixture
 <导出黄金样例-fixture>
 #heading(level: 2, numbering: none)[摘要]
