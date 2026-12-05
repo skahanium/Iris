@@ -23,7 +23,7 @@
 | M1a | [m1a/README.md](m1a/README.md) | [m1a/acceptance.md](m1a/acceptance.md)、[m1a/results.md](m1a/results.md)、[证据 manifest](m1a/evidence/README.md) | [m1a/archive/](m1a/archive/)（S0–S6 施工记录） |
 | M1b | [m1b/README.md](m1b/README.md) · [分步计划](m1b/plan.md) · [验收](m1b/acceptance.md) | S0–S6 完成，技术验收通过；DoD 真实文献 PARTIAL/curated | 步骤文档已归档到 [m1b/archive/](m1b/archive/) |
 | M2 | [m2/README.md](m2/README.md) · [分步计划](m2/plan.md) · [验收](m2/acceptance.md) | S0–S6 完成，技术验收通过（v0.4.0）；v0.4.1 收口补丁 + v0.4.2 自检补丁已合入（tag 不动）；DoD 为 curated 语料，真实个人 dogfood 顺延 M4 | 步骤文档已归档到 [m2/archive/](m2/archive/) |
-| M3 | [m3/README.md](m3/README.md) · [分步计划](m3/plan.md) | **S0–S2 完成（2026-12-04）**：S0 dogfood/契约/语料/设计；S1 方言内核/只读模式/note_ref 入链；S2 导出管线（spec v0.34，黄金样例三件套）；S3 未开工 | 施工文档完成后归档 `m3/archive/` |
+| M3 | [m3/README.md](m3/README.md) · [分步计划](m3/plan.md) | **S0–S3 完成（2026-12-04）**：S0 dogfood/契约/语料/设计；S1 方言内核/只读/note_ref；S2 导出管线（黄金样例三件套）；S3 公式与绘图渲染 + SVG 预渲染通道（spec v0.34）；S4 未开工 | 施工文档完成后归档 `m3/archive/` |
 
 ## 推荐阅读顺序
 

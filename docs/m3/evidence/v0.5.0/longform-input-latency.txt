@@ -1,0 +1,3 @@
+输入延迟对照（3 万字，keydown→rAF P95，debug）：
+  baseline_p95_ms=24.00
+  longform_p95_ms=20.00

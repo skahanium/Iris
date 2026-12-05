@@ -45,6 +45,7 @@ fn main() {
             ipc::command_execute,
             ipc::command_list,
             ipc::doc_read,
+            ipc::export_assets_get,
             ipc::block_get,
             ipc::block_get_by_id,
             ipc::block_at,

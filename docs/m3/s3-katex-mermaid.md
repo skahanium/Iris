@@ -1,6 +1,6 @@
 # M3 S3 · 公式与绘图
 
-> 所属：M3 · 依赖：S0（可与 S1/S2 并行） · 规模：M（4–6 天） · 状态：**未开工**
+> 所属：M3 · 依赖：S0（可与 S1/S2 并行） · 规模：M（4–6 天） · 状态：**完成（2026-12-04）**；渲染/通道/对照全绿（实施记录见 §5）
 > 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) §2.7/§2.8 · 架构：[architecture.md](../architecture.md) §3/§5
 
 ## 1. 目标
@@ -68,3 +68,21 @@
 - **风险**：R4 widget 拖垮大文档；mermaid 渲染失败/慢；KaTeX 覆盖不足（少数宏）。
 - **缓解**：视口渲染 + 惰性实例化；失败显式 + 源码兜底；宏缺口记录留 M4/后续，不阻塞 DoD。
 - **退出**：验收全过；S2 嵌入点消费真实 SVG，S6 导出彩排可含公式与 mermaid。
+
+## 7. 实施记录（2026-12-04）
+
+**依赖（4.1/4.2 前置）**：`katex@0.16.22` / `mermaid@11.12.0` 精确锁定入 package.json（pnpm-lock，无 CDN；KaTeX CSS 由 Vite 处理本地字体）。
+
+**识别层 `src/editor/longform.ts`**：行内 `$…$`（定界规则：`$` 后/前不得空白、不跨行——`$5 与 $10` 不误判）、块级 `$$…$$`（整行块对齐）、行中展示式 `$$…$$`、mermaid 围栏。围栏与行内代码等长掩码后扫描（偏移不漂移；mermaid 体对数学不可见）。与内核 S1 语义同口径。
+
+**渲染与装饰**：`renderMath.ts`（KaTeX，失败返回原因）、`renderMermaid.ts`（本地 mermaid，同源缓存 + `validateMermaid`）；`longformDecor.ts` CM6 装饰——**CM6 规定 block 级替换装饰必须走 StateField**（ViewPlugin 会抛 `Block decorations may not be specified via plugins`，与 linkDisplay 同构）；视口懒渲染由 CM6 承担（toDOM 仅对可见区间）；标记显隐（光标/选区进入区间显示源码）；源码模式全原文；IME 靠 widget.eq() 保 DOM 稳定。失败态：公式原文 + title 轻提示；mermaid 红线提示 + 源码（屏 9 语言，`editor.css` 只消费 token）。
+
+**导出 SVG 预渲染通道（4.3）**：`src/ipc/exportAssets.ts::collectExportAssets`（内核 `export_assets_get` 列围栏 → 外壳渲染 SVG → `assets` 提交；渲染失败/非 SVG **显式中断**；key=块地址，不靠文本匹配）；IPC 封装 `exportAssetsGet`/`exportDoc` + Tauri `export_assets_get`（tuple→`{key,source}` 在胶水层对齐）；KernelEvent 新变体补进事件桥。
+
+**测试**：`longform.test` 6 项（定界/掩码/双围栏/展示式）、`longformDecor.test` 4 项（KaTeX/mermaid 成败、标记显隐、源码模式；mermaid 注入 mock——jsdom 无 getBBox）、`exportAssets.test` 4 项（通道组装/失败中断/非 SVG/零开销）；全量前端 365 passed、cargo 23 套件全绿。
+
+**E1 渲染证据**（`scripts/accept-m3-render.sh`，真实应用 + 窗口截图）：`docs/m3/evidence/v0.5.0/m3-render-window.png`——目检确认行内/块级公式（Attention 大型显示）、mermaid SVG 卡片、坏公式显原文、坏图 Parse error 显式提示，全部符合屏 9。
+
+**E3 输入延迟对照（4.4）**（`scripts/perf-longform-input.sh`，3 万字 keydown→rAF P95，debug）：基线 24.0ms / 含公式+mermaid **20.0ms**，widget 拖累 -16.7%（噪声级，无回归）；**硬门槛 50ms PASS**。证据 `longform-input-latency.txt`。
+
+**门禁**：fmt/clippy（workspace 含 src-tauri）/typecheck/lint/build、check-version 0.5.0 / boundaries / doc-links / doc-sync 全绿。

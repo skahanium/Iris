@@ -246,3 +246,30 @@ export async function setViewState(
     collapse: patch.collapse ?? null,
   })) as ViewStateStore;
 }
+
+// ==================== M3 S3 导出资源通道（spec §2.8） ====================
+
+/** mermaid 预渲染资源（key = 块地址，如 `#3/¶2`；svg = `<svg>` 文本）。 */
+export type ExportAsset = { key: string; svg: string };
+
+/** 只读：导出待预渲染资源清单（mermaid 围栏：key + 源码）。 */
+export async function exportAssetsGet(
+  doc: string,
+): Promise<Array<{ key: string; source: string }>> {
+  return invoke<Array<{ key: string; source: string }>>("export_assets_get", {
+    doc,
+  });
+}
+
+/** 导出（M3 S2 命令）：assets 为外壳渲染的 mermaid SVG 资源。 */
+export async function exportDoc(
+  id: "export.docx" | "export.pdf" | "export.typst",
+  doc: string,
+  dest: string,
+  assets: ExportAsset[] = [],
+): Promise<{ path: string; format: string }> {
+  return (await executeCommand(id, { doc, dest, assets })) as {
+    path: string;
+    format: string;
+  };
+}

@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { findLongformRanges } from "../longform";
+
+describe("longform 区间识别（M3 S3）", () => {
+  it("行内公式：定界规则与取词", () => {
+    const text = "缩放 $\\sqrt{d_k}$ 与 $e=mc^2$。";
+    const rs = findLongformRanges(text);
+    expect(rs.map((r) => r.kind)).toEqual(["math-inline", "math-inline"]);
+    expect(rs[0]).toMatchObject({ from: 3, tex: "\\sqrt{d_k}" });
+    expect(rs[1]).toMatchObject({ tex: "e=mc^2" });
+  });
+
+  it("货币写法不误判（$ 后/前为空白）", () => {
+    expect(findLongformRanges("价格 $5 与 $10 之间。")).toEqual([]);
+    expect(findLongformRanges("a $ b $ c")).toEqual([]);
+  });
+
+  it("块级公式：多行与行中展示式", () => {
+    const text = "前\n\n$$\nE = mc^2\n$$\n\n中 $$x^2$$ 后\n";
+    const rs = findLongformRanges(text);
+    const blocks = rs.filter((r) => r.kind === "math-block");
+    const displays = rs.filter((r) => r.kind === "math-display");
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({ tex: "E = mc^2" });
+    expect(displays).toHaveLength(1);
+    expect(displays[0]).toMatchObject({ tex: "x^2" });
+    // 块级区间按整行（块对齐）
+    expect(text.slice(blocks[0].from, blocks[0].to)).toBe("$$\nE = mc^2\n$$");
+  });
+
+  it("mermaid 围栏识别 + 内容对数学不可见", () => {
+    const text = "```mermaid\nflowchart LR\n  A --> B[$x$]\n```\n\n后 $y$。\n";
+    const rs = findLongformRanges(text);
+    expect(rs[0]).toMatchObject({ kind: "mermaid", source: "flowchart LR\n  A --> B[$x$]" });
+    expect(rs.filter((r) => r.kind === "math-inline")).toHaveLength(1); // 只有 y
+  });
+
+  it("普通围栏与行内代码内的公式不解析", () => {
+    const text = "```\n$$not math$$\n```\n\n行内 `$x$` 也不算。\n\n真 $z$。\n";
+    const rs = findLongformRanges(text);
+    expect(rs).toHaveLength(1);
+    expect(rs[0]).toMatchObject({ kind: "math-inline", tex: "z" });
+  });
+
+  it("行内公式不跨行；块级未闭合按源码", () => {
+    expect(findLongformRanges("$a\nb$")).toEqual([]);
+    const rs = findLongformRanges("$$\nnever closed\n");
+    expect(rs.filter((r) => r.kind === "math-block")).toHaveLength(0);
+  });
+});

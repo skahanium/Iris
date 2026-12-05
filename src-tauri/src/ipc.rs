@@ -190,6 +190,26 @@ pub async fn doc_read(
         .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：导出待预渲染资源清单（M3 S3，spec §2.8）——mermaid 围栏的
+/// `key`（块地址）+ `source`（围栏源码）；渲染由外壳完成后经 `assets` 通道提交。
+#[tauri::command]
+pub async fn export_assets_get(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+) -> Result<Vec<serde_json::Value>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        let items = session.export_assets_get(&doc)?;
+        Ok(items
+            .into_iter()
+            .map(|(key, source)| serde_json::json!({ "key": key, "source": source }))
+            .collect())
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：按 `(doc, address)` 查询块（S0 §4.2）；只查索引，
 /// 索引不可用返回 `INDEX_UNAVAILABLE`。
 #[tauri::command]
@@ -574,6 +594,14 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
                 ("links.changed", serde_json::json!({ "relPath": rel_path }))
             }
             KernelEvent::DocsChanged => ("docs.changed", serde_json::json!({})),
+            KernelEvent::ExportProgress { phase, pct } => (
+                "export.progress",
+                serde_json::json!({ "phase": phase, "pct": pct }),
+            ),
+            KernelEvent::ExportDone { path, format } => (
+                "export.done",
+                serde_json::json!({ "path": path, "format": format }),
+            ),
         };
         // Tauri 事件名不允许点号；传输层用单一合法事件，逻辑名保留在载荷内。
         let _ = app_handle.emit(

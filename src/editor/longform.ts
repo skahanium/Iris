@@ -1,0 +1,190 @@
+// M3 S3：长文组件（公式 / mermaid）的区间识别（编辑器装饰层共用）。
+//
+// 与内核语义同口径（spec §2.7）：围栏代码整体跳过（mermaid 围栏除外——
+// 它本身就是要渲染的对象，但其内部对数学扫描不可见）；行内代码内的
+// `$…$` 不解析（等长掩码保偏移）。行内数学定界规则：`$` 后不得为空白、
+// `$` 前不得为空白、内容非空、不跨行（`$5 与 $10` 不会误判）。
+//
+// 文件是真相：这里只做识别，不改任何文档字节。
+
+export type LongformRange =
+  | { kind: "math-inline"; from: number; to: number; tex: string }
+  | { kind: "math-display"; from: number; to: number; tex: string }
+  | { kind: "math-block"; from: number; to: number; tex: string }
+  | { kind: "mermaid"; from: number; to: number; source: string };
+
+/** 等长掩码：把 [start,end) 换成空格（保留换行），偏移不漂移。 */
+function maskRange(chars: string[], start: number, end: number): void {
+  for (let i = start; i < end && i < chars.length; i++) {
+    if (chars[i] !== "\n") chars[i] = " ";
+  }
+}
+
+/** 行内代码 `…` 掩码（支持多反引号定界）。 */
+function maskInlineCode(chars: string[], text: string): void {
+  const re = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    maskRange(chars, m.index, m.index + m[0].length);
+  }
+}
+
+/**
+ * 识别公式与 mermaid 区间（按文档顺序）。
+ * math-block / mermaid 的 from/to 为整行区间（块级 widget 需块对齐）。
+ */
+export function findLongformRanges(text: string): LongformRange[] {
+  const chars = text.split("");
+  const out: LongformRange[] = [];
+
+  // —— 第一遍：围栏。mermaid 收集区间并对内掩码；其余整段掩码 ——
+  {
+    const lines = text.split("\n");
+    let lineStart = 0;
+    let fence: { mark: string; from: number; contentFrom: number; mermaid: boolean } | null =
+      null;
+    for (const line of lines) {
+      const trimmed = line.trimStart();
+      const isFence = trimmed.startsWith("```") || trimmed.startsWith("~~~");
+      if (isFence) {
+        const mark = trimmed.slice(0, 3);
+        const info = trimmed.slice(3).trim().toLowerCase();
+        if (!fence) {
+          fence = {
+            mark,
+            from: lineStart,
+            contentFrom: lineStart + line.length + 1,
+            mermaid: info.startsWith("mermaid"),
+          };
+        } else if (mark === fence.mark) {
+          const to = lineStart + line.length;
+          if (fence.mermaid) {
+            out.push({
+              kind: "mermaid",
+              from: fence.from,
+              to,
+              source: text.slice(fence.contentFrom, lineStart).trim(),
+            });
+          }
+          // 围栏内一律对数学/行内代码扫描不可见
+          maskRange(chars, fence.from, to);
+          fence = null;
+        }
+        lineStart += line.length + 1;
+        continue;
+      }
+      lineStart += line.length + 1;
+    }
+    if (fence) {
+      // 未闭合围栏：按源码处理，内部不解析
+      maskRange(chars, fence.from, text.length);
+    }
+  }
+
+  maskInlineCode(chars, text);
+
+  // —— 第二遍：块级/行内展示公式（掩码文本上定位，回原文取 tex） ——
+  const masked1 = chars.join("");
+  {
+    const lines = masked1.split("\n");
+    let lineStart = 0;
+    let open: { from: number; contentFrom: number } | null = null;
+    for (const line of lines) {
+      const rawLine = text.slice(lineStart, lineStart + line.length);
+      const trimmed = line.trim();
+      if (open) {
+        if (trimmed.endsWith("$$")) {
+          const to = lineStart + line.length;
+          const contentTo = lineStart + line.lastIndexOf("$$");
+          out.push({
+            kind: "math-block",
+            from: open.from,
+            to,
+            tex: text.slice(open.contentFrom, contentTo).trim(),
+          });
+          maskRange(chars, open.from, to);
+          open = null;
+        }
+        lineStart += line.length + 1;
+        continue;
+      }
+      if (trimmed.startsWith("$$")) {
+        if (trimmed.length > 4 && trimmed.endsWith("$$")) {
+          // 单行展示式：整行为块级；行中则为行内展示（math-display）
+          const from = lineStart;
+          const to = lineStart + line.length;
+          const openAt = lineStart + line.indexOf("$$");
+          const closeAt = lineStart + line.lastIndexOf("$$") + 2;
+          out.push({
+            kind: trimmed === rawLine.trim() ? "math-block" : "math-display",
+            from: trimmed === rawLine.trim() ? from : openAt,
+            to: trimmed === rawLine.trim() ? to : closeAt,
+            tex: text.slice(openAt + 2, closeAt - 2).trim(),
+          });
+          maskRange(chars, trimmed === rawLine.trim() ? from : openAt, trimmed === rawLine.trim() ? to : closeAt);
+        } else {
+          open = {
+            from: lineStart,
+            contentFrom: lineStart + line.indexOf("$$") + 2,
+          };
+        }
+      }
+      lineStart += line.length + 1;
+    }
+    if (open) {
+      // 未闭合块级公式：按源码处理
+      maskRange(chars, open.from, text.length);
+    }
+  }
+
+  // —— 第三遍：行内公式（掩码文本上定位，回原文取 tex）；同行 `$$…$$` 为展示式 ——
+  const masked = chars.join("");
+  for (let i = 0; i < masked.length - 1; i++) {
+    if (masked[i] !== "$") continue;
+    if (masked[i + 1] === "$") {
+      // 同行展示式 `$$…$$`（整行形态已在第二遍消费并掩码，不会走到这里）
+      const close = masked.indexOf("$$", i + 2);
+      if (
+        close > i + 2 &&
+        !masked.slice(i, close + 2).includes("\n") &&
+        !/\s/.test(masked[i + 2]) &&
+        !/\s/.test(masked[close - 1])
+      ) {
+        out.push({
+          kind: "math-display",
+          from: i,
+          to: close + 2,
+          tex: text.slice(i + 2, close).trim(),
+        });
+        i = close + 1;
+      }
+      continue;
+    }
+    const next = masked[i + 1];
+    if (next === undefined || /\s/.test(next)) continue;
+    for (let j = i + 2; j < masked.length; j++) {
+      if (masked[j] === "\n") break;
+      if (masked[j] !== "$") continue;
+      if (masked[j + 1] === "$") continue;
+      if (/\s/.test(masked[j - 1])) continue;
+      out.push({
+        kind: "math-inline",
+        from: i,
+        to: j + 1,
+        tex: text.slice(i + 1, j),
+      });
+      i = j;
+      break;
+    }
+  }
+
+  out.sort((a, b) => a.from - b.from || a.to - b.to);
+  // 排除重叠（块级公式区间内的行内误报已被掩码链路排除；此处兜底）
+  const merged: LongformRange[] = [];
+  for (const r of out) {
+    const prev = merged[merged.length - 1];
+    if (prev && r.from < prev.to) continue;
+    merged.push(r);
+  }
+  return merged;
+}

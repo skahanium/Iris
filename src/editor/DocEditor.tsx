@@ -20,6 +20,8 @@ import { linkViews as linkViewsFacet, type LinkView } from "./linkViews";
 import { linkHoverExtension } from "./linkHover";
 import { linkCompletion } from "./linkCompletion";
 import styles from "./DocEditor.module.css";
+import "./editor.css";
+import { longformExtension } from "./longformDecor";
 
 export interface DocEditorProps {
   text: string;
@@ -120,6 +122,7 @@ export function DocEditor({
           onCopyLink: (id) => onCopyBlockLinkRef.current?.(id),
         }),
         linkDisplayExtension(),
+        longformExtension(),
         linkHoverExtension(),
         linkStatusComp.of(danglingLinksFacet.of(danglingLinks ?? new Set())),
         linkViewsComp.of(linkViewsFacet.of(linkViews ?? new Map())),
