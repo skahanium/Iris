@@ -238,6 +238,20 @@ impl Session {
         }
     }
 
+    /// 只读 IPC：把 vault 相对附件路径解析为绝对路径（图题注渲染用；前端经
+    /// `convertFileSrc` 转 asset URL）。解析失败 / 越界 / 符号链接 → None。
+    pub fn asset_url(&self, rel: &str) -> Result<Option<String>, CoreError> {
+        let vault = self.vault()?;
+        let root = vault.root_string();
+        match crate::path::resolve_read_target(&root, rel) {
+            Ok(opt) => Ok(opt.map(|p| p.to_string_lossy().to_string())),
+            // 越界 / 符号链接 / 非法路径按「无法解析的附件」返回 None（commands.md 口径），
+            // 不作为命令错误上抛
+            Err(crate::error::CoreError::InvalidPath) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     // ==================== M3 S2 导出（spec §2.8） ====================
 
     /// 只读 IPC：mermaid 围栏清单（key=裸源码内容哈希，source=**裸源码**，不含围栏）。

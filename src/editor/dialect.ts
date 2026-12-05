@@ -25,29 +25,49 @@ export interface HeadingDialect {
   secId: string | null;
   unnumbered: boolean;
   number: string | null;
+  /** 标题块字符区间（Setext 含下划线行） */
+  from: number;
+  to: number;
+  /** 自动编号插入点（`#` 前缀之后 / Setext 内容行首） */
+  numberAt: number;
 }
 
 export interface FigureDialect {
   figId: string;
   caption: string;
   number: number;
+  /** `![alt](src){#fig:id}` 整体字符区间 */
+  from: number;
+  to: number;
 }
 
 export interface TableDialect {
   tblId: string;
   caption: string;
   number: number;
+  /** `Table: … {#tbl:id}` 题注行字符区间 */
+  from: number;
+  to: number;
 }
 
 export interface CalloutDialect {
   type: string;
   title: string | null;
   known: boolean;
+  /** callout 区域字符区间（引用块段落首行起到连续非空引用行止） */
+  from: number;
+  to: number;
 }
 
 export interface FootnoteDialect {
   label: string;
   number: number | null;
+  /** 定义块字符区间（含续行） */
+  from: number;
+  to: number;
+  /** 正文区间（`[^label]: ` 之后；续行不含标记） */
+  bodyFrom: number;
+  bodyTo: number;
 }
 
 export interface CrossrefDialect {
@@ -55,14 +75,38 @@ export interface CrossrefDialect {
   targetId: string;
   numberLabel: string | null;
   dangling: boolean;
+  /** `[@fig:id]` 整体字符区间 */
+  from: number;
+  to: number;
+}
+
+/** 图片内联（含无 `{#fig:id}` 的普通图片；有 id 的是图题注）。
+ *  `src` 为原始目标文本（vault 相对路径 / URL）。 */
+export interface ImageDialect {
+  alt: string;
+  src: string;
+  figId: string | null;
+  from: number;
+  to: number;
+}
+
+/** 脚注引用（`[^label]` 出现处）；渲染层按此放上标标记。 */
+export interface FootnoteRefDialect {
+  label: string;
+  number: number | null;
+  from: number;
+  to: number;
 }
 
 export interface DialectStructure {
   headings: HeadingDialect[];
+  /** 全部图片内联（含普通图片）；`figures` 是其中带 `{#fig:id}` 的编号子集 */
+  images: ImageDialect[];
   figures: FigureDialect[];
   tables: TableDialect[];
   callouts: CalloutDialect[];
   footnotes: FootnoteDialect[];
+  footnoteRefs: FootnoteRefDialect[];
   crossrefs: CrossrefDialect[];
 }
 
@@ -363,8 +407,23 @@ function isTableStart(header: string, delimiter: string): boolean {
 }
 
 /** 扫 `![alt](src){#fig:id}`：alt/属性块取源码原文，属性块内允许其它 token。 */
-function scanFigures(masked: string, raw: string): { figId: string; caption: string }[] {
-  const out: { figId: string; caption: string }[] = [];
+function scanFigures(
+  masked: string,
+  raw: string,
+): {
+  figId: string | null;
+  caption: string;
+  src: string;
+  from: number;
+  to: number;
+}[] {
+  const out: {
+    figId: string | null;
+    caption: string;
+    src: string;
+    from: number;
+    to: number;
+  }[] = [];
   let i = 0;
   while (i < masked.length) {
     const start = masked.indexOf("![", i);
@@ -413,9 +472,18 @@ function scanFigures(masked: string, raw: string): { figId: string; caption: str
     }
     let p = srcEnd + 1;
     while (p < masked.length && (masked[p] === " " || masked[p] === "\t")) p += 1;
+    // 无 `{…}` 尾随属性块的普通图片：span 到 `)` 为止
     const close = masked[p] === "{" ? masked.indexOf("}", p + 1) : -1;
+    const end = close >= 0 ? close + 1 : srcEnd + 1;
     if (close < 0) {
-      i = srcEnd + 1;
+      out.push({
+        figId: null,
+        caption: raw.slice(start + 2, altEnd).trim(),
+        src: raw.slice(altEnd + 2, srcEnd),
+        from: start,
+        to: end,
+      });
+      i = end;
       continue;
     }
     let figId: string | null = null;
@@ -423,8 +491,15 @@ function scanFigures(masked: string, raw: string): { figId: string; caption: str
       const m = tok.match(FIG_ID);
       if (m) figId = m[1];
     }
-    if (figId) out.push({ figId, caption: raw.slice(start + 2, altEnd).trim() });
-    i = close + 1;
+    // 普通图片（无 `{#fig:id}`）也入 images（渲染层出图 + 无编号题注）
+    out.push({
+      figId,
+      caption: raw.slice(start + 2, altEnd).trim(),
+      src: raw.slice(altEnd + 2, srcEnd),
+      from: start,
+      to: close + 1,
+    });
+    i = end;
   }
   return out;
 }
@@ -447,6 +522,12 @@ interface LineInfo {
   quoteDepth: number;
   rest: string;
   content: string;
+  /** 行首在 text 中的字符偏移 */
+  offset: number;
+  /** `rest` 在 text 中的字符偏移（剥引用前缀后） */
+  restOffset: number;
+  /** `content` 在 text 中的字符偏移（再剥行首空白后） */
+  contentOffset: number;
   blank: boolean;
   code: boolean;
   /** 该行属于 HTML 块（块内不识别任何方言） */
@@ -470,6 +551,9 @@ const SKIP_LINE: LineInfo = {
   quoteDepth: 0,
   rest: "",
   content: "",
+  offset: 0,
+  restOffset: 0,
+  contentOffset: 0,
   blank: true,
   code: true,
   html: false,
@@ -486,6 +570,15 @@ const SKIP_LINE: LineInfo = {
 /** 第一遍：块级分类（围栏/缩进代码/HTML 块/引用/列表/脚注定义块/段落续行/Setext）。 */
 function classifyLines(lines: string[], begin: number): LineInfo[] {
   const infos: LineInfo[] = new Array(lines.length);
+  // 行首字符偏移（渲染层要拿 span；1:1 对应 CM6 的文档偏移）
+  const lineOffsets: number[] = new Array(lines.length);
+  {
+    let pos = 0;
+    for (let i = 0; i < lines.length; i++) {
+      lineOffsets[i] = pos;
+      pos += lines[i].length + 1;
+    }
+  }
   const listStack: { quoteDepth: number; rel: number }[] = [];
   let fence: { mark: string; quoteDepth: number } | null = null;
   let htmlBlock: { type: number; quoteDepth: number; listDepth: number; defId: number | null } | null =
@@ -505,8 +598,12 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
     const raw = lines[i];
     const { depth: quoteDepth, rest, indents } = stripQuote(raw);
     const contentIndent = indentColumns(rest);
-    const content = rest.slice(leadingBlankLength(rest));
+    const leadBlank = leadingBlankLength(rest);
+    const content = rest.slice(leadBlank);
     const blank = content === "";
+    const offset = lineOffsets[i];
+    const restOffset = offset + (raw.length - rest.length);
+    const contentOffset = restOffset + leadBlank;
 
     if (quoteDepth !== prevQuoteDepth) {
       paraOpen = false;
@@ -693,6 +790,9 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
       quoteDepth,
       rest,
       content,
+      offset,
+      restOffset,
+      contentOffset,
       blank,
       code,
       html,
@@ -731,10 +831,28 @@ export function analyzeDialect(source: string): DialectStructure {
   const headings: HeadingDialect[] = [];
   const tables: TableDialect[] = [];
   const callouts: CalloutDialect[] = [];
-  const figItems: { figId: string; caption: string; defId: number | null }[] = [];
-  const xrefItems: { kind: "fig" | "tbl" | "sec"; targetId: string; defId: number | null }[] = [];
-  const refItems: { label: string; defId: number | null }[] = [];
+  const figItems: {
+    figId: string | null;
+    caption: string;
+    src: string;
+    defId: number | null;
+    from: number;
+    to: number;
+  }[] = [];
+  const xrefItems: {
+    kind: "fig" | "tbl" | "sec";
+    targetId: string;
+    defId: number | null;
+    from: number;
+    to: number;
+  }[] = [];
+  const refItems: { label: string; defId: number | null; from: number; to: number }[] = [];
   const defItems: { label: string; defId: number; topLevel: boolean }[] = [];
+  // 脚注定义块 span（渲染层放页边注 / 文末列表 / 跳转目标用）
+  const defBlocks = new Map<
+    number,
+    { label: string; from: number; to: number; bodyFrom: number; bodyTo: number }
+  >();
 
   const counters = [0, 0, 0];
 
@@ -775,7 +893,22 @@ export function analyzeDialect(source: string): DialectStructure {
         for (let k = level; k < 3; k++) counters[k] = 0;
         number = formatNumber(counters, level);
       }
-      headings.push({ text: headingPlainText(body), level, secId, unnumbered, number });
+      // Setext 的块 span 含下划线行；编号插入点在内容行首（ATX 在 `#` 前缀后）
+      const isSetext = !info.atx;
+      const to = isSetext
+        ? Math.min(text.length, info.offset + info.raw.length + 1 + (lines[i + 1]?.length ?? 0))
+        : info.offset + info.raw.length;
+      const hashPrefix = info.atx ? info.content.match(/^(#{1,6})[ \t]*/)?.[0].length ?? 0 : 0;
+      headings.push({
+        text: headingPlainText(body),
+        level,
+        secId,
+        unnumbered,
+        number,
+        from: info.offset,
+        to,
+        numberAt: info.contentOffset + hashPrefix,
+      });
     }
 
     // —— 表题注：`Table: … {#tbl:id}` 且下一非空行是真表格 ——
@@ -799,7 +932,13 @@ export function analyzeDialect(source: string): DialectStructure {
       }
       const caption = before.trim();
       if (tblId && caption && nextIsTable(i)) {
-        tables.push({ tblId, caption, number: tables.length + 1 });
+        tables.push({
+          tblId,
+          caption,
+          number: tables.length + 1,
+          from: info.offset,
+          to: info.offset + info.raw.length,
+        });
       }
     }
 
@@ -808,10 +947,19 @@ export function analyzeDialect(source: string): DialectStructure {
       const m = CALLOUT_LINE.exec(info.content);
       if (m) {
         const title = m[2].trim();
+        // 区域 = 本行起到连续非空引用行止（与内核「QuoteParagraph 连续块合并」同口径）
+        let regionTo = info.offset + info.raw.length;
+        let k = i + 1;
+        while (k < lines.length && infos[k].quoteDepth > 0 && !infos[k].blank) {
+          regionTo = infos[k].offset + infos[k].raw.length;
+          k += 1;
+        }
         callouts.push({
           type: m[1],
           title: title === "" ? null : title,
           known: (CALLOUT_TYPES as readonly string[]).includes(m[1]),
+          from: info.offset,
+          to: regionTo,
         });
       }
     }
@@ -819,13 +967,28 @@ export function analyzeDialect(source: string): DialectStructure {
     // —— 行内：图题注 / 交叉引用 / 脚注引用（行内代码已掩码）——
     const masked = maskInlineCode(info.rest);
     for (const f of scanFigures(masked, info.rest)) {
-      figItems.push({ figId: f.figId, caption: f.caption, defId: info.defId });
+      figItems.push({
+        figId: f.figId,
+        caption: f.caption,
+        src: f.src,
+        defId: info.defId,
+        from: info.restOffset + f.from,
+        to: info.restOffset + f.to,
+      });
     }
     for (const m of masked.matchAll(XREF)) {
-      xrefItems.push({ kind: m[1] as "fig" | "tbl" | "sec", targetId: m[2], defId: info.defId });
+      const at = info.restOffset + (m.index ?? 0);
+      xrefItems.push({
+        kind: m[1] as "fig" | "tbl" | "sec",
+        targetId: m[2],
+        defId: info.defId,
+        from: at,
+        to: at + m[0].length,
+      });
     }
     for (const m of masked.matchAll(FN_REF)) {
-      refItems.push({ label: m[1], defId: info.defId });
+      const at = info.restOffset + (m.index ?? 0);
+      refItems.push({ label: m[1], defId: info.defId, from: at, to: at + m[0].length });
     }
     if (info.defLabel !== null && info.defId !== null) {
       defItems.push({
@@ -833,6 +996,29 @@ export function analyzeDialect(source: string): DialectStructure {
         defId: info.defId,
         topLevel: info.quoteDepth === 0 && !info.inList,
       });
+      // 定义块 span：首行记 bodyFrom（`[^label]: ` 之后），后续行持续延展 to
+      const marker = info.content.match(/^\[\^[^\]]+\]:[ \t]*/);
+      const bodyFrom = info.contentOffset + (marker ? marker[0].length : 0);
+      const prev = defBlocks.get(info.defId);
+      if (!prev) {
+        defBlocks.set(info.defId, {
+          label: info.defLabel,
+          from: info.offset,
+          to: info.offset + info.raw.length,
+          bodyFrom,
+          bodyTo: info.offset + info.raw.length,
+        });
+      } else {
+        prev.to = info.offset + info.raw.length;
+        prev.bodyTo = prev.to;
+      }
+    } else if (info.defId !== null) {
+      // 定义块续行：延展 span
+      const prev = defBlocks.get(info.defId);
+      if (prev) {
+        prev.to = info.offset + info.raw.length;
+        prev.bodyTo = prev.to;
+      }
     }
   }
 
@@ -854,9 +1040,25 @@ export function analyzeDialect(source: string): DialectStructure {
 
   const live = (defId: number | null): boolean => defId === null || liveIds.has(defId);
 
-  const figures: FigureDialect[] = figItems
+  const images: ImageDialect[] = figItems
     .filter((f) => live(f.defId))
-    .map((f, idx) => ({ figId: f.figId, caption: f.caption, number: idx + 1 }));
+    .map((f) => ({
+      alt: f.caption,
+      src: f.src,
+      figId: f.figId,
+      from: f.from,
+      to: f.to,
+    }));
+
+  const figures: FigureDialect[] = figItems
+    .filter((f) => live(f.defId) && f.figId !== null)
+    .map((f, idx) => ({
+      figId: f.figId as string,
+      caption: f.caption,
+      number: idx + 1,
+      from: f.from,
+      to: f.to,
+    }));
 
   // —— 脚注编号：首次引用顺序（定义块内的引用不计号）——
   const labelNumbers = new Map<string, number>();
@@ -874,7 +1076,27 @@ export function analyzeDialect(source: string): DialectStructure {
   }
   const footnotes: FootnoteDialect[] = [...countedLabels]
     .sort(compareLabels)
-    .map((label) => ({ label, number: labelNumbers.get(label) ?? null }));
+    .map((label) => {
+      const blk = [...defBlocks.values()].find((d) => d.label === label);
+      return {
+        label,
+        number: labelNumbers.get(label) ?? null,
+        from: blk?.from ?? 0,
+        to: blk?.to ?? 0,
+        bodyFrom: blk?.bodyFrom ?? 0,
+        bodyTo: blk?.bodyTo ?? 0,
+      };
+    });
+
+  // 脚注引用（渲染层放上标标记）：定义块内引用不计号、无定义的引用不识别（与内核同口径）
+  const footnoteRefs: FootnoteRefDialect[] = refItems
+    .filter((r) => r.defId === null && defLabels.has(r.label))
+    .map((r) => ({
+      label: r.label,
+      number: labelNumbers.get(r.label) ?? null,
+      from: r.from,
+      to: r.to,
+    }));
 
   // —— 交叉引用解析（重复 ID 取首个——与内核 or_insert 同口径）——
   const figMap = new Map<string, FigureDialect>();
@@ -893,15 +1115,39 @@ export function analyzeDialect(source: string): DialectStructure {
           : r.kind === "tbl"
             ? tblMap.get(r.targetId)
             : secMap.get(r.targetId);
-      if (!hit) return { kind: r.kind, targetId: r.targetId, numberLabel: null, dangling: true };
+      if (!hit)
+        return {
+          kind: r.kind,
+          targetId: r.targetId,
+          numberLabel: null,
+          dangling: true,
+          from: r.from,
+          to: r.to,
+        };
       const numberLabel =
         r.kind === "fig"
           ? `图 ${(hit as FigureDialect).number}`
           : r.kind === "tbl"
             ? `表 ${(hit as TableDialect).number}`
             : (hit as HeadingDialect).number; // `{-}` 目标为 null、非悬空
-      return { kind: r.kind, targetId: r.targetId, numberLabel, dangling: false };
+      return {
+        kind: r.kind,
+        targetId: r.targetId,
+        numberLabel,
+        dangling: false,
+        from: r.from,
+        to: r.to,
+      };
     });
 
-  return { headings, figures, tables, callouts, footnotes, crossrefs };
+  return {
+    headings,
+    images,
+    figures,
+    tables,
+    callouts,
+    footnotes,
+    footnoteRefs,
+    crossrefs,
+  };
 }

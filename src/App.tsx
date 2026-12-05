@@ -2754,6 +2754,15 @@ export default function App() {
                         }
                       }, 50);
                     }
+                    if (testRef.current.scroll_to) {
+                      // S4 E1：渲染稳定后把目标滚入视口（页边脚注入镜）
+                      const selector = testRef.current.scroll_to;
+                      setTimeout(() => {
+                        document
+                          .querySelector(selector)
+                          ?.scrollIntoView({ block: "center" });
+                      }, 800);
+                    }
                   }}
                   onPerf={
                     testRef.current?.perf
@@ -2763,6 +2772,11 @@ export default function App() {
                   onLongformRendered={
                     testRef.current?.hook
                       ? (counts) => void testMarker("longform_rendered", counts)
+                      : undefined
+                  }
+                  onLongformViewsRendered={
+                    testRef.current?.hook
+                      ? (counts) => void testMarker("longform_views_rendered", counts)
                       : undefined
                   }
                 />

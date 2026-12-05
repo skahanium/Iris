@@ -16,6 +16,8 @@ export interface TestConfig {
   query_drive?: string | null;
   /** 可选：无窗口 E1 抽样编辑，格式 `viewPath|field=value`（M2 S5）。 */
   edit_drive?: string | null;
+  /** 可选：渲染稳定后滚动到该 CSS 选择器（S4 E1：页边脚注入镜）。 */
+  scroll_to?: string | null;
 }
 
 /** 测试构建专用；未启用 IRIS_TEST_HOOK=1 时返回 null。 */

@@ -27,6 +27,7 @@ import { linkCompletion } from "./linkCompletion";
 import styles from "./DocEditor.module.css";
 import "./editor.css";
 import { longformExtension } from "./longformDecor";
+import { longformViewsExtension } from "./longformViews";
 
 export interface DocEditorProps {
   text: string;
@@ -60,6 +61,22 @@ export interface DocEditorProps {
   onPerf?: (ms: number) => void;
   /** 测试构建专用：长文组件渲染稳定后的计数（E1 渲染证据的机器断言来源）。 */
   onLongformRendered?: (counts: LongformRenderCounts) => void;
+  /** 测试构建专用：长文组件（S4）渲染稳定后的计数（E1 渲染证据的机器断言来源）。 */
+  onLongformViewsRendered?: (counts: LongformViewsRenderCounts) => void;
+}
+
+/** S4 长文组件渲染计数（callout / 题注 / 交叉引用 / 脚注）。 */
+export interface LongformViewsRenderCounts {
+  callout: number;
+  callout_unknown: number;
+  figure: number;
+  table_caption: number;
+  heading_number: number;
+  crossref: number;
+  crossref_dangling: number;
+  footnote_marker: number;
+  margin_note: number;
+  footnote_end: number;
 }
 
 /** 长文组件渲染计数（`.cm-math-*` / `.cm-mermaid` 的实际 DOM 结果）。 */
@@ -371,6 +388,7 @@ export function DocEditor({
   onReady,
   onPerf,
   onLongformRendered,
+  onLongformViewsRendered,
 }: DocEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -391,6 +409,8 @@ export function DocEditor({
   onPerfRef.current = onPerf;
   const onLongformRef = useRef(onLongformRendered);
   onLongformRef.current = onLongformRendered;
+  const onLongformViewsRef = useRef(onLongformViewsRendered);
+  onLongformViewsRef.current = onLongformViewsRendered;
   onCopyBlockLinkRef.current = onCopyBlockLink;
   onSelectionChangeRef.current = onSelectionChange;
   onCompletionOpenRef.current = onCompletionOpen;
@@ -407,6 +427,7 @@ export function DocEditor({
         }),
         linkDisplayExtension(),
         longformExtension(),
+        longformViewsExtension(),
         linkHoverExtension(),
         linkStatusComp.of(danglingLinksFacet.of(danglingLinks ?? new Set())),
         linkViewsComp.of(linkViewsFacet.of(linkViews ?? new Map())),
@@ -507,13 +528,28 @@ export function DocEditor({
 
   // 测试构建专用：长文组件渲染稳定（计数连续两次不变）后上报一次，供 E1 渲染证据断言
   useEffect(() => {
-    if (!onLongformRef.current) return;
+    if (!onLongformRef.current && !onLongformViewsRef.current) return;
     let last = "";
     let stable = 0;
     const timer = window.setInterval(() => {
       const view = viewRef.current;
       if (!view) return;
       const root = view.dom;
+      const q = (kind: string) =>
+        root.querySelectorAll(`[data-longform="${kind}"][data-longform-state="rendered"]`)
+          .length;
+      const viewCounts: LongformViewsRenderCounts = {
+        callout: q("callout"),
+        callout_unknown: q("callout-unknown"),
+        figure: q("figure"),
+        table_caption: q("table-caption"),
+        heading_number: q("heading-number"),
+        crossref: q("crossref"),
+        crossref_dangling: q("crossref-dangling"),
+        footnote_marker: q("fn-marker"),
+        margin_note: q("fn-margin"),
+        footnote_end: q("fn-end"),
+      };
       const counts: LongformRenderCounts = {
         math_inline: root.querySelectorAll(
           '[data-longform="math-inline"][data-longform-state="rendered"]',
@@ -531,10 +567,13 @@ export function DocEditor({
           '[data-longform="mermaid"][data-longform-state="error"]',
         ).length,
       };
-      const sig = JSON.stringify(counts);
+      const sig = JSON.stringify([counts, viewCounts]);
       if (sig === last) {
         stable += 1;
-        if (stable === 2) onLongformRef.current?.(counts);
+        if (stable === 2) {
+          onLongformRef.current?.(counts);
+          onLongformViewsRef.current?.(viewCounts);
+        }
       } else {
         last = sig;
         stable = 0;

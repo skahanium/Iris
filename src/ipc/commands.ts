@@ -253,6 +253,11 @@ export async function setViewState(
 export type ExportAsset = { key: string; svg: string };
 
 /** 只读：导出待预渲染资源清单（mermaid 围栏：key + 源码）。 */
+/** 只读 IPC：vault 相对附件路径 → 绝对路径（前端经 convertFileSrc 转 asset URL）。 */
+export async function assetUrl(rel: string): Promise<string | null> {
+  return invoke<string | null>("asset_url", { rel });
+}
+
 export async function exportAssetsGet(
   doc: string,
 ): Promise<Array<{ key: string; source: string }>> {

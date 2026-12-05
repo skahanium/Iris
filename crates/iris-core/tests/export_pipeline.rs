@@ -441,6 +441,43 @@ fn failure_injection_explicit() {
     assert!(!ro_dir.join("out.docx").exists(), "不得落半截产物");
 }
 
+/// `asset_url` 只读查询：vault 内解析为绝对路径；越界 / 符号链接 / 缺失 → None（§2.9）。
+#[test]
+fn asset_url_resolves_within_vault_only() {
+    let root = temp_dir("asset-url");
+    fs::write(root.join("a.png"), tiny_png()).unwrap();
+    let outside = temp_dir("asset-url-outside");
+    fs::write(outside.join("secret.png"), tiny_png()).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.join("secret.png"), root.join("link.png")).unwrap();
+
+    let mut session = Session::new();
+    fs::write(root.join("iris.yaml"), "dialect: 1\n").unwrap();
+    session.open_vault(&root.to_string_lossy()).unwrap();
+
+    let abs = session
+        .asset_url("a.png")
+        .unwrap()
+        .expect("vault 内附件可解析");
+    assert!(abs.ends_with("a.png"), "{abs}");
+    assert!(
+        session.asset_url("gone.png").unwrap().is_none(),
+        "缺失附件 → None"
+    );
+    assert!(
+        session
+            .asset_url("../asset-url-outside-x/secret.png")
+            .unwrap()
+            .is_none(),
+        "越界路径 → None"
+    );
+    #[cfg(unix)]
+    assert!(
+        session.asset_url("link.png").unwrap().is_none(),
+        "符号链接 → None"
+    );
+}
+
 /// E3 导出预算（spec §4.1：3 万字 + 20 图 PDF <10s、docx <5s）。
 /// 显式运行：`cargo test --release -p iris-core --test export_pipeline perf_export_budget -- --ignored`。
 #[test]

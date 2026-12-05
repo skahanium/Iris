@@ -1,0 +1,337 @@
+// S4 渲染层测试（longformViews）：callout / 题注与自动编号 / 交叉引用与跳转 /
+// 脚注标记与页边注、窄屏退文末、标记显隐（spec §3.1）、语料驱动的渲染一致性。
+
+import { describe, expect, it, afterEach } from "vitest";
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+
+import { sourceMode } from "../blockIds";
+import { analyzeDialect, type DialectStructure } from "../dialect";
+import { invalidLinks, missingAssets, preserveRaw } from "../linkDisplay";
+import { longformViewsExtension } from "../longformViews";
+
+const FIXTURE = `---
+type: report
+title: S4 长文组件
+---
+
+# 第一章 {#sec:one}
+
+## 未编号摘要 {-#sec:abs}
+
+> [!note] 提示标题
+> note 卡片正文。
+
+> [!warning] 显存
+> 警告正文：如 [@fig:flow] 所示。
+
+> [!weird] 未知类型
+> 未知类型退化为引用块并标注。
+
+![流程示意](assets/fig-attention-flow.png){#fig:flow}
+
+图引用 [@fig:flow]、表引用 [@tbl:cmp]、节引用 [@sec:one] 与未编号 [@sec:abs]、悬空 [@fig:gone]。
+
+Table: 参数量对比 {#tbl:cmp}
+
+| 模型 | 参数量 |
+|---|---|
+| A | 7B |
+
+正文脚注[^a]与重复[^a]、[^b]。
+
+[^a]: 甲——第一条脚注。
+[^b]: 乙——第二条脚注。
+`;
+
+const views: EditorView[] = [];
+
+function mount(
+  doc: string,
+  opts: { narrow?: boolean; source?: boolean } = {},
+): EditorView {
+  const orig = window.matchMedia;
+  if (opts.narrow) {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("880px"),
+      media: query,
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+  }
+  try {
+    const state = EditorState.create({
+      doc,
+      extensions: [
+        longformViewsExtension(),
+        sourceMode.of(opts.source ?? false),
+        missingAssets.of(new Map()),
+        invalidLinks.of(new Map()),
+        preserveRaw.of(false),
+        EditorView.editable.of(true),
+      ],
+    });
+    const view = new EditorView({ state, parent: document.body });
+    views.push(view);
+    return view;
+  } finally {
+    if (opts.narrow) window.matchMedia = orig;
+  }
+}
+
+afterEach(() => {
+  for (const v of views.splice(0)) v.destroy();
+  document.body.innerHTML = "";
+});
+
+function texts(view: EditorView): string {
+  return view.contentDOM.textContent ?? "";
+}
+
+function count(view: EditorView, kind: string): number {
+  return view.contentDOM.querySelectorAll(
+    `[data-longform="${kind}"][data-longform-state="rendered"]`,
+  ).length;
+}
+
+describe("S4 渲染：编号与题注", () => {
+  it("标题自动编号 / 图题注 / 表题注取解析层计数", () => {
+    const view = mount(FIXTURE);
+    const dom = view.contentDOM;
+    const headingNumbers = [...dom.querySelectorAll(".cm-heading-number")].map(
+      (el) => el.textContent,
+    );
+    // 未编号（`{-}`）不产生编号
+    const d = analyzeDialect(FIXTURE);
+    const numbered = d.headings.filter((h) => h.number).map((h) => h.number);
+    expect(numbered).toEqual(["1"]);
+    expect(headingNumbers).toEqual(["1"]);
+    expect(count(view, "heading-number")).toBe(1);
+    expect(count(view, "figure")).toBe(1);
+    expect(texts(view)).toContain("图 1 · 流程示意");
+    expect(count(view, "table-caption")).toBe(1);
+    expect(texts(view)).toContain("表 1 · 参数量对比");
+    // 标记显隐：题注语法不在渲染态文本里
+    expect(texts(view)).not.toContain("{#fig:flow}");
+    expect(texts(view)).not.toContain("Table:");
+  });
+});
+
+describe("S4 渲染：交叉引用", () => {
+  it("渲染「图 1」「表 1」「1 节」「摘要」与悬空标记", () => {
+    const view = mount(FIXTURE);
+    const dom = view.contentDOM;
+    const labels = [...dom.querySelectorAll(".cm-crossref, .cm-crossref-dangling")].map(
+      (el) => el.textContent,
+    );
+    // callout 正文里的交叉引用照常渲染（卡片是行装饰，不吞内容）
+    expect(labels).toEqual([
+      "图 1",
+      "图 1",
+      "表 1",
+      "1 节",
+      "未编号摘要",
+      "gone（目标已删除）",
+    ]);
+    expect(count(view, "crossref")).toBe(5);
+    expect(count(view, "crossref-dangling")).toBe(1);
+  });
+
+  it("点击交叉引用跳到目标（图 / 节）", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const dom = view.contentDOM;
+    const figRef = [...dom.querySelectorAll(".cm-crossref")].find(
+      (el) => el.textContent === "图 1",
+    ) as HTMLElement;
+    figRef.click();
+    const figPos = d.figures.find((f) => f.figId === "flow")!.from;
+    expect(view.state.selection.main.head).toBe(figPos);
+
+    const secRef = [...dom.querySelectorAll(".cm-crossref")].find(
+      (el) => el.textContent === "1 节",
+    ) as HTMLElement;
+    secRef.click();
+    const secPos = d.headings.find((h) => h.secId === "one")!.from;
+    expect(view.state.selection.main.head).toBe(secPos);
+  });
+});
+
+describe("S4 渲染：脚注", () => {
+  it("脚注标记按编号渲染；重复引用同号", () => {
+    const view = mount(FIXTURE);
+    const marks = [...view.contentDOM.querySelectorAll(".cm-fn-marker")].map(
+      (el) => el.textContent,
+    );
+    expect(marks).toEqual(["1", "1", "2"]);
+    expect(count(view, "fn-marker")).toBe(3);
+  });
+
+  it("宽屏：页边注层渲染脚注内容", async () => {
+    const view = mount(FIXTURE);
+    // 页边注在 ViewPlugin.measure 里定位：等两帧让 requestMeasure 跑完
+    await new Promise((r) => requestAnimationFrame(r));
+    await new Promise((r) => requestAnimationFrame(r));
+    const notes = view.dom.querySelectorAll(
+      '[data-longform="fn-margin"][data-longform-state="rendered"]',
+    );
+    // 一注一条（屏 9）：重复引用不重复内容，锚定首次引用
+    expect(notes.length).toBe(2);
+    expect(notes[0].textContent).toContain("甲");
+    expect(notes[1].textContent).toContain("乙");
+    expect(count(view, "fn-end")).toBe(0);
+  });
+
+  it("窄屏（≤880px）：退化为文末脚注列表，页边注不渲染", () => {
+    const view = mount(FIXTURE, { narrow: true });
+    expect(count(view, "fn-end")).toBe(1);
+    const end = view.contentDOM.querySelector(".cm-fn-end")!;
+    expect(end.textContent).toContain("甲");
+    expect(end.textContent).toContain("乙");
+    expect(
+      view.dom.querySelectorAll(
+        '[data-longform="fn-margin"][data-longform-state="rendered"]',
+      ).length,
+    ).toBe(0);
+  });
+
+  it("脚注定义块样式化并隐藏 `[^label]:` 标记", () => {
+    const view = mount(FIXTURE);
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def").length).toBe(2);
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def-badge").length).toBe(2);
+    expect(texts(view)).not.toContain("[^a]:");
+  });
+});
+
+describe("S4 渲染：callout 与标记显隐", () => {
+  it("callout 卡片：行装饰 + 类型标签；未知类型标注", () => {
+    const view = mount(FIXTURE);
+    expect(count(view, "callout")).toBe(2);
+    expect(count(view, "callout-unknown")).toBe(1);
+    const first = view.contentDOM.querySelector(".cm-callout-first")!;
+    expect(first.className).toContain("cm-callout-note");
+    const tags = [...view.contentDOM.querySelectorAll(".cm-callout-tag")].map(
+      (el) => el.textContent,
+    );
+    expect(tags).toEqual(["提示", "警告", "未知：weird"]);
+    // 渲染态：`> ` 前缀与 `[!type]` 标记不可见
+    expect(texts(view)).not.toContain("[!note]");
+    expect(texts(view)).not.toContain("> note 卡片正文。");
+    expect(texts(view)).toContain("note 卡片正文。");
+  });
+
+  it("光标进入 callout → 显示源码（标记显隐）", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const c = d.callouts[0];
+    view.dispatch({ selection: { anchor: c.from + 2 } });
+    expect(texts(view)).toContain("[!note]");
+    expect(texts(view)).toContain("> note 卡片正文。");
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(texts(view)).not.toContain("[!note]");
+  });
+
+  it("光标进入图题注 → 显示源码", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const img = d.images.find((x) => x.figId === "flow")!;
+    view.dispatch({ selection: { anchor: img.from + 2 } });
+    expect(texts(view)).toContain("![流程示意]");
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(texts(view)).not.toContain("![流程示意]");
+  });
+
+  it("源码模式下无渲染态组件", () => {
+    const view = mount(FIXTURE, { source: true });
+    expect(view.contentDOM.querySelectorAll("[data-longform]").length).toBe(0);
+  });
+});
+
+describe("S4 渲染：语料一致性（渲染侧）", () => {
+  // 渲染侧与解析层共享同一计数（编号同源）：逐例断言渲染出的编号/标签
+  // 与 analyzeDialect 的期望一致（解析层已与内核 94 例对拍）。
+  const cases: Array<{ name: string; source: string }> = [
+    {
+      name: "figure-numbering",
+      source:
+        "![甲](a.png){#fig:a}\n\n![乙](b.png){#fig:b}\n\n见 [@fig:a] [@fig:b]。\n",
+    },
+    {
+      name: "table-numbering",
+      source:
+        "Table: 甲 {#tbl:a}\n\n| x |\n|---|\n| 1 |\n\nTable: 乙 {#tbl:b}\n\n| y |\n|---|\n| 2 |\n\n见 [@tbl:a] [@tbl:b]。\n",
+    },
+    {
+      name: "section-numbering",
+      source: "# 一\n\n## 二 {#sec:b}\n\n见 [@sec:b]。\n",
+    },
+    {
+      name: "footnote-order",
+      source: "正文[^b] 与 [^a]，再引[^b]。\n\n[^a]: 甲。\n[^b]: 乙。\n",
+    },
+    {
+      name: "dangling-and-unnumbered",
+      source: "## 摘要 {-#sec:abs}\n\n见 [@sec:abs] [@fig:gone]。\n",
+    },
+  ];
+
+  // 全量结构语料（94 例，与内核双侧对拍过）逐例过渲染层：不得抛错，
+  // 且渲染出的编号/标签必须与解析层一致（编号同源）。
+  it("全量结构语料过渲染层（94 例）", async () => {
+    const raw = await import("../../../tests/corpus/m3-dialect-structure.json?raw");
+    const corpus = JSON.parse(raw.default as string) as {
+      cases: Array<{ name: string; source: string }>;
+    };
+    for (const c of corpus.cases) {
+      const d = analyzeDialect(c.source);
+      const view = mount(c.source);
+      const text = texts(view);
+      for (const f of d.figures) {
+        expect(text, `${c.name}: 图 ${f.number}`).toContain(`图 ${f.number}`);
+      }
+      for (const t of d.tables) {
+        expect(text, `${c.name}: 表 ${t.number}`).toContain(`表 ${t.number}`);
+      }
+      const marks = [...view.contentDOM.querySelectorAll(".cm-fn-marker")].map(
+        (el) => el.textContent,
+      );
+      expect(marks, `${c.name}: 脚注标记`).toEqual(
+        d.footnoteRefs.map((r) => String(r.number ?? "?")),
+      );
+      view.destroy();
+    }
+    expect(corpus.cases.length).toBe(94);
+  });
+
+  for (const c of cases) {
+    it(`渲染与解析层同源：${c.name}`, () => {
+      const d: DialectStructure = analyzeDialect(c.source);
+      const view = mount(c.source);
+      const text = texts(view);
+      for (const f of d.figures) {
+        expect(text).toContain(`图 ${f.number}`);
+      }
+      for (const t of d.tables) {
+        expect(text).toContain(`表 ${t.number}`);
+      }
+      for (const r of d.crossrefs) {
+        if (r.dangling) {
+          expect(text).toContain("（目标已删除）");
+          continue;
+        }
+        if (r.numberLabel) {
+          expect(text).toContain(r.kind === "sec" ? `${r.numberLabel} 节` : r.numberLabel);
+        }
+      }
+      const marks = [...view.contentDOM.querySelectorAll(".cm-fn-marker")].map(
+        (el) => el.textContent,
+      );
+      const expected = d.footnoteRefs.map((r) => String(r.number ?? "?"));
+      expect(marks).toEqual(expected);
+    });
+  }
+});

@@ -213,6 +213,15 @@ pub async fn export_assets_get(
 /// 只读接口：按 `(doc, address)` 查询块（S0 §4.2）；只查索引，
 /// 索引不可用返回 `INDEX_UNAVAILABLE`。
 #[tauri::command]
+pub async fn asset_url(
+    state: tauri::State<'_, AppState>,
+    rel: String,
+) -> Result<Option<String>, IpcError> {
+    let session = state.session.lock().map_err(|_| lock_error())?;
+    Ok(session.asset_url(&rel)?)
+}
+
+#[tauri::command]
 pub async fn block_get(
     state: tauri::State<'_, AppState>,
     doc: String,
@@ -527,6 +536,8 @@ pub fn test_config() -> Result<Value, IpcError> {
         "backlink_doc": std::env::var("IRIS_TEST_BACKLINK_DOC").ok(),
         "perf": std::env::var("IRIS_TEST_PERF").ok().as_deref() == Some("1"),
         "input": std::env::var("IRIS_TEST_INPUT").ok().as_deref() == Some("1"),
+        // S4 E1：渲染稳定后把目标元素滚入视口（页边脚注等需要入镜的内容）
+        "scroll_to": std::env::var("IRIS_TEST_SCROLL_TO").ok(),
         // M2 S1：无窗口环境下的降级 E1 驱动（同一 updateAppearance 路径）。
         "settings_drive": std::env::var("IRIS_TEST_SETTINGS_DRIVE").ok(),
         // M2 S4：无窗口 E1 抽样——视图查询 + tag: 过滤（`viewPath` 或 `viewPath|tag:<值>`）。

@@ -1,0 +1,839 @@
+// S4：长文组件渲染层 —— callout 卡片、图/表题注与自动编号、交叉引用、脚注标记与页边注。
+//
+// 契约：spec §2.7（编号取解析层计数，与导出同源）、§3.1（语法标记光标进出显隐）、
+// §3.5（页边槽承载脚注；窄屏退化为文末脚注）、设计屏 9。
+// 文件是真相：只加 replace / mark / line / widget 装饰与页边覆盖层，不改文档字节。
+//
+// 与 longformDecor（公式/mermaid）同构：光标进入结构即显示源码，离开即渲染；
+// callout 卡片用**行装饰**绘制（不是块替换），嵌套的公式/mermaid/链接不与其冲突。
+
+import {
+  EditorState,
+  StateEffect,
+  StateField,
+  type Extension,
+  type Range,
+} from "@codemirror/state";
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+  hoverTooltip,
+  type DecorationSet,
+  type ViewUpdate,
+} from "@codemirror/view";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { assetUrl } from "../ipc/commands";
+import { NARROW_MAX } from "../shell/breakpoints";
+import { sourceMode } from "./blockIds";
+import {
+  analyzeDialect,
+  CALLOUT_TYPES,
+  type DialectStructure,
+  type ImageDialect,
+} from "./dialect";
+import { invalidLinks, missingAssets, preserveRaw } from "./linkDisplay";
+
+/** 页边槽模式：rail = 右侧页边注；end = 窄屏退化为文末脚注列表。 */
+export type MarginMode = "rail" | "end";
+
+const modeChanged = StateEffect.define<null>();
+const modeField = StateField.define<MarginMode>({
+  create: () => (isNarrow() ? "end" : "rail"),
+  update: (value, tr) => {
+    for (const e of tr.effects) if (e.is(modeChanged)) return isNarrow() ? "end" : "rail";
+    return value;
+  },
+});
+
+function isNarrow(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia(`(max-width: ${NARROW_MAX}px)`).matches
+  );
+}
+
+// —— 解析层缓存（仅 doc 变更时重算；selection 变化只重排装饰）——
+const dialectField = StateField.define<DialectStructure>({
+  create: (state) => analyzeDialect(state.doc.toString()),
+  update: (value, tr) => (tr.docChanged ? analyzeDialect(tr.state.doc.toString()) : value),
+});
+
+function tagRendered(el: HTMLElement, kind: string): HTMLElement {
+  el.setAttribute("data-longform", kind);
+  el.setAttribute("data-longform-state", "rendered");
+  return el;
+}
+
+/** callout 类型 → 标签（S0 冻结清单；未知类型标注原类型）。 */
+const CALLOUT_LABELS: Record<string, string> = {
+  note: "提示",
+  tip: "技巧",
+  important: "重要",
+  warning: "警告",
+  caution: "注意",
+  quote: "引言",
+};
+
+function calloutLabel(type: string): string {
+  return CALLOUT_LABELS[type] ?? `未知：${type}`;
+}
+
+function isKnownCallout(type: string): boolean {
+  return (CALLOUT_TYPES as readonly string[]).includes(type);
+}
+
+// ==================== widgets ====================
+
+class HeadingNumberWidget extends WidgetType {
+  constructor(readonly number: string) {
+    super();
+  }
+  eq(other: HeadingNumberWidget): boolean {
+    return other.number === this.number;
+  }
+  toDOM(): HTMLElement {
+    const span = tagRendered(document.createElement("span"), "heading-number");
+    span.className = "cm-heading-number";
+    span.textContent = this.number;
+    return span;
+  }
+}
+
+class CrossrefWidget extends WidgetType {
+  constructor(
+    readonly label: string,
+    readonly dangling: boolean,
+    readonly jumpTo: number | null,
+  ) {
+    super();
+  }
+  eq(other: CrossrefWidget): boolean {
+    return other.label === this.label && other.dangling === this.dangling;
+  }
+  ignoreEvent(): boolean {
+    return false; // 点击跳转
+  }
+  toDOM(): HTMLElement {
+    const span = tagRendered(
+      document.createElement("span"),
+      this.dangling ? "crossref-dangling" : "crossref",
+    );
+    span.className = this.dangling ? "cm-crossref cm-crossref-dangling" : "cm-crossref";
+    span.textContent = this.label;
+    span.title = this.dangling ? "目标已删除" : "跳转到目标";
+    if (!this.dangling && this.jumpTo !== null) {
+      span.setAttribute("role", "link");
+      span.tabIndex = 0;
+      const go = () => jumpToPos(this.jumpTo);
+      span.addEventListener("click", go);
+      span.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          go();
+        }
+      });
+    }
+    return span;
+  }
+}
+
+class FootnoteMarkerWidget extends WidgetType {
+  constructor(
+    readonly number: number | null,
+    readonly jumpTo: number | null,
+  ) {
+    super();
+  }
+  eq(other: FootnoteMarkerWidget): boolean {
+    return other.number === this.number;
+  }
+  ignoreEvent(): boolean {
+    return false;
+  }
+  toDOM(): HTMLElement {
+    const span = tagRendered(document.createElement("span"), "fn-marker");
+    span.className = "cm-fn-marker";
+    span.textContent = String(this.number ?? "?");
+    span.title = "脚注（点击跳到定义）";
+    span.setAttribute("role", "doc-noteref");
+    span.tabIndex = 0;
+    const go = () => {
+      if (this.jumpTo !== null) jumpToPos(this.jumpTo);
+    };
+    span.addEventListener("click", go);
+    span.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        go();
+      }
+    });
+    return span;
+  }
+}
+
+class CalloutTagWidget extends WidgetType {
+  constructor(
+    readonly type: string,
+    readonly title: string | null,
+  ) {
+    super();
+  }
+  eq(other: CalloutTagWidget): boolean {
+    return other.type === this.type && other.title === this.title;
+  }
+  toDOM(): HTMLElement {
+    const wrap = document.createElement("span");
+    wrap.className = "cm-callout-tagwrap";
+    const known = isKnownCallout(this.type);
+    const tag = document.createElement("span");
+    tag.className = known ? "cm-callout-tag" : "cm-callout-tag cm-callout-tag-unknown";
+    tag.textContent = calloutLabel(this.type);
+    wrap.appendChild(tag);
+    return wrap;
+  }
+}
+
+class FootnoteDefBadgeWidget extends WidgetType {
+  constructor(readonly number: number | null) {
+    super();
+  }
+  eq(other: FootnoteDefBadgeWidget): boolean {
+    return other.number === this.number;
+  }
+  toDOM(): HTMLElement {
+    const span = tagRendered(document.createElement("span"), "fn-def-badge");
+    span.className = "cm-fn-def-badge";
+    span.textContent = `注 ${this.number ?? "?"}`;
+    return span;
+  }
+}
+
+class TableCaptionWidget extends WidgetType {
+  constructor(
+    readonly number: number,
+    readonly caption: string,
+    readonly from: number,
+  ) {
+    super();
+  }
+  eq(other: TableCaptionWidget): boolean {
+    return other.from === this.from && other.caption === this.caption;
+  }
+  ignoreEvent(event: Event): boolean {
+    return event.type !== "mousedown"; // 点击回到源码
+  }
+  toDOM(): HTMLElement {
+    const div = tagRendered(document.createElement("div"), "table-caption");
+    div.className = "cm-caption cm-caption-table";
+    div.textContent = `表 ${this.number} · ${this.caption}`;
+    return div;
+  }
+}
+
+class FigureWidget extends WidgetType {
+  constructor(
+    readonly image: ImageDialect,
+    readonly number: number | null,
+  ) {
+    super();
+  }
+  eq(other: FigureWidget): boolean {
+    return other.image.from === this.image.from && other.number === this.number;
+  }
+  ignoreEvent(event: Event): boolean {
+    return event.type !== "mousedown"; // 点击回到源码
+  }
+  toDOM(): HTMLElement {
+    // 行内 widget（不用 block 替换：CM6 要求块替换整行对齐，图可能嵌在句中）
+    const figure = tagRendered(document.createElement("span"), "figure");
+    figure.className = "cm-figure";
+    const frame = document.createElement("div");
+    frame.className = "cm-figure-frame";
+    const img = document.createElement("img");
+    img.className = "cm-figure-img";
+    img.alt = this.image.alt;
+    img.draggable = false;
+    frame.appendChild(img);
+    figure.appendChild(frame);
+    const cap = document.createElement("span");
+    cap.className = "cm-caption";
+    cap.textContent =
+      this.number !== null && this.image.alt
+        ? `图 ${this.number} · ${this.image.alt}`
+        : this.number !== null
+          ? `图 ${this.number}`
+          : this.image.alt;
+    figure.appendChild(cap);
+    void resolveAsset(this.image.src).then((url) => {
+      if (url) {
+        img.src = url;
+      } else {
+        frame.classList.add("cm-figure-missing");
+        frame.textContent = "〔插图不可用〕";
+      }
+    });
+    return figure;
+  }
+}
+
+class FootnoteEndListWidget extends WidgetType {
+  constructor(
+    readonly items: Array<{ number: number | null; label: string; body: string; backTo: number | null }>,
+  ) {
+    super();
+  }
+  eq(other: FootnoteEndListWidget): boolean {
+    return (
+      other.items.length === this.items.length &&
+      other.items.every((it, i) => it.label === this.items[i].label && it.number === this.items[i].number)
+    );
+  }
+  ignoreEvent(): boolean {
+    return false;
+  }
+  toDOM(): HTMLElement {
+    const box = tagRendered(document.createElement("div"), "fn-end");
+    box.className = "cm-fn-end";
+    const head = document.createElement("div");
+    head.className = "cm-fn-end-head";
+    head.textContent = "脚注";
+    box.appendChild(head);
+    for (const it of this.items) {
+      const row = document.createElement("div");
+      row.className = "cm-fn-end-item";
+      const num = document.createElement("span");
+      num.className = "cm-fn-end-num";
+      num.textContent = String(it.number ?? "?");
+      if (it.backTo !== null) {
+        num.tabIndex = 0;
+        num.setAttribute("role", "link");
+        num.title = "回到引用处";
+        const back = it.backTo;
+        const go = () => jumpToPos(back);
+        num.addEventListener("click", go);
+        num.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            go();
+          }
+        });
+      }
+      row.appendChild(num);
+      const body = document.createElement("span");
+      body.className = "cm-fn-end-body";
+      body.textContent = it.body;
+      row.appendChild(body);
+      box.appendChild(row);
+    }
+    return box;
+  }
+}
+
+// ==================== 资源解析（图题注用） ====================
+
+const assetCache = new Map<string, Promise<string | null>>();
+
+function resolveAsset(rel: string): Promise<string | null> {
+  let hit = assetCache.get(rel);
+  if (!hit) {
+    // 同步异常也要吞掉（测试 mock 缺导出、非 Tauri 环境等）：图题注渲染不能
+    // 因资源解析失败而抛进组件树
+    hit = (async () => {
+      try {
+        const abs = await assetUrl(rel);
+        if (!abs) return null;
+        // 已是 URL（视觉回归 mock 返回 dev server / data URL）则直通；
+        // 真实应用返回文件系统绝对路径，经 convertFileSrc 转 asset URL
+        return /^(?:https?:|data:|asset:)/.test(abs) ? abs : convertFileSrc(abs);
+      } catch {
+        return null;
+      }
+    })();
+    assetCache.set(rel, hit);
+  }
+  return hit;
+}
+
+// ==================== 跳转 ====================
+
+function jumpToPos(pos: number | null): void {
+  if (pos === null) return;
+  // 经 DOM 事件触发：最近一次 view 引用由装饰层记录
+  const view = lastView;
+  if (!view) return;
+  view.dispatch({
+    selection: { anchor: pos },
+    effects: EditorView.scrollIntoView(pos, { y: "center" }),
+  });
+}
+
+let lastView: EditorView | null = null;
+
+// ==================== 装饰 ====================
+
+interface ViewsResult {
+  deco: DecorationSet;
+}
+
+function overlaps(sel: { from: number; to: number }, from: number, to: number): boolean {
+  return sel.from < to && sel.to > from;
+}
+
+function coveredByLinkDisplay(
+  raw: string,
+  map: ReadonlyMap<string, string> | ReadonlySet<string>,
+): boolean {
+  const keys = map instanceof Map ? map.keys() : map;
+  for (const k of keys) {
+    if (raw === k || raw.startsWith(k)) return true;
+  }
+  return false;
+}
+
+function buildViews(state: EditorState): ViewsResult {
+  if (state.facet(sourceMode) || state.facet(preserveRaw)) return { deco: Decoration.none };
+  const mode = state.field(modeField);
+  const raw = state.doc.toString();
+  const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const d = state.field(dialectField);
+  const sel = state.selection.main;
+  const missing = state.facet(missingAssets);
+  const invalid = state.facet(invalidLinks);
+  const ranges: Array<{ from: number; to: number; deco: Range<Decoration> }> = [];
+  const at = (p: number) => p + bom;
+
+  // —— callout：行装饰恒在（卡片结构不随光标跳变），标记/前缀随光标显隐 ——
+  const lineAt = (pos: number) => state.doc.lineAt(pos);
+  for (const c of d.callouts) {
+    const first = lineAt(at(c.from));
+    const last = lineAt(Math.max(at(c.from), at(c.to) - 1));
+    for (let n = first.number; n <= last.number; n++) {
+      const line = state.doc.line(n);
+      const cls = ["cm-callout", `cm-callout-${isKnownCallout(c.type) ? c.type : "unknown"}`];
+      if (n === first.number) cls.push("cm-callout-first");
+      if (n === last.number) cls.push("cm-callout-last");
+      const attrs: Record<string, string> = {};
+      if (n === first.number) {
+        attrs["data-longform"] = isKnownCallout(c.type) ? "callout" : "callout-unknown";
+        attrs["data-longform-state"] = "rendered";
+      }
+      ranges.push({
+        from: line.from,
+        to: line.from,
+        deco: Decoration.line({ class: cls.join(" "), attributes: attrs }).range(line.from),
+      });
+    }
+    if (overlaps(sel, at(c.from), at(c.to))) continue; // 光标进入 → 显源码
+    for (let n = first.number; n <= last.number; n++) {
+      const line = state.doc.line(n);
+      const m = line.text.match(/^(\s*(?:>\s*)+)/);
+      if (m) {
+        ranges.push({
+          from: line.from,
+          to: line.from + m[1].length,
+          deco: Decoration.replace({}).range(line.from, line.from + m[1].length),
+        });
+      }
+    }
+    // `[!type]` 标记 → 类型标签；标题加粗
+    const firstText = first.text;
+    const marker = `[!${c.type}]`;
+    const mi = firstText.indexOf(marker);
+    if (mi >= 0) {
+      const markerFrom = first.from + mi;
+      const markerTo = markerFrom + marker.length;
+      ranges.push({
+        from: markerFrom,
+        to: markerTo,
+        deco: Decoration.replace({
+          widget: new CalloutTagWidget(c.type, c.title),
+        }).range(markerFrom, markerTo),
+      });
+      const titleStart = markerTo + (firstText.slice(markerTo).length - firstText.slice(markerTo).trimStart().length);
+      const titleEnd = first.to;
+      if (c.title && titleEnd > titleStart) {
+        ranges.push({
+          from: titleStart,
+          to: titleEnd,
+          deco: Decoration.mark({ class: "cm-callout-title" }).range(titleStart, titleEnd),
+        });
+      }
+    }
+  }
+
+  // —— 标题自动编号（解析层计数；非语法标记，恒显） ——
+  for (const h of d.headings) {
+    if (!h.number) continue;
+    ranges.push({
+      from: at(h.numberAt),
+      to: at(h.numberAt),
+      deco: Decoration.widget({
+        widget: new HeadingNumberWidget(h.number),
+        side: -1,
+      }).range(at(h.numberAt)),
+    });
+  }
+
+  // —— 图片/图题注：整段替换为图 + 题注（光标进入显源码） ——
+  const figNumbers = new Map(d.figures.map((f) => [f.from, f.number]));
+  for (const img of d.images) {
+    const from = at(img.from);
+    const to = at(img.to);
+    const imgRaw = raw.slice(from, to);
+    // linkDisplay 已接管缺失/非法附件
+    if (coveredByLinkDisplay(imgRaw, missing) || coveredByLinkDisplay(imgRaw, invalid)) continue;
+    if (overlaps(sel, from, to)) continue;
+    const number = figNumbers.get(img.from) ?? null;
+    ranges.push({
+      from,
+      to,
+      deco: Decoration.replace({
+        widget: new FigureWidget(img, number),
+      }).range(from, to),
+    });
+    // 独占整行时给行加居中样式（设计屏 9：插图居中）
+    const line = state.doc.lineAt(from);
+    const covered =
+      raw.slice(line.from, from).trim() === "" && raw.slice(to, line.to).trim() === "";
+    if (covered) {
+      ranges.push({
+        from: line.from,
+        to: line.from,
+        deco: Decoration.line({ class: "cm-figure-line" }).range(line.from),
+      });
+    }
+  }
+
+  // —— 表题注：整行替换为题注样式（光标进入显源码） ——
+  for (const t of d.tables) {
+    const from = at(t.from);
+    const to = at(t.to);
+    if (overlaps(sel, from, to)) continue;
+    ranges.push({
+      from,
+      to,
+      deco: Decoration.replace({
+        block: true,
+        widget: new TableCaptionWidget(t.number, t.caption, t.from),
+      }).range(from, to),
+    });
+  }
+
+  // —— 交叉引用与脚注标记（图内 alt 等嵌套处不重复改写） ——
+  const inFigure = (p: number) => d.images.some((img) => p >= img.from && p < img.to);
+  for (const r of d.crossrefs) {
+    const from = at(r.from);
+    const to = at(r.to);
+    if (inFigure(r.from)) continue;
+    if (overlaps(sel, from, to)) continue;
+    const jumpTarget = crossrefTargetPos(d, r.kind, r.targetId);
+    let label: string;
+    if (r.dangling) {
+      label = `${r.targetId}（目标已删除）`;
+    } else if (r.numberLabel) {
+      label = r.kind === "sec" ? `${r.numberLabel} 节` : r.numberLabel;
+    } else {
+      // `{-}` 目标：渲染标题文字（spec v0.33）
+      const h = d.headings.find((x) => x.secId === r.targetId);
+      label = h ? h.text : r.targetId;
+    }
+    ranges.push({
+      from,
+      to,
+      deco: Decoration.replace({
+        widget: new CrossrefWidget(label, r.dangling, jumpTarget),
+      }).range(from, to),
+    });
+  }
+  for (const r of d.footnoteRefs) {
+    const from = at(r.from);
+    const to = at(r.to);
+    if (inFigure(r.from)) continue;
+    if (overlaps(sel, from, to)) continue;
+    const def = d.footnotes.find((f) => f.label === r.label);
+    ranges.push({
+      from,
+      to,
+      deco: Decoration.replace({
+        widget: new FootnoteMarkerWidget(r.number, def ? at(def.bodyFrom) : null),
+      }).range(from, to),
+    });
+  }
+
+  // —— 脚注定义块：小号样式 + 标记显隐（`[^label]: ` 换成「注 N」徽记） ——
+  for (const f of d.footnotes) {
+    const from = at(f.from);
+    const to = at(f.to);
+    const firstLine = lineAt(from);
+    const lastLine = lineAt(Math.max(from, to - 1));
+    for (let n = firstLine.number; n <= lastLine.number; n++) {
+      const line = state.doc.line(n);
+      ranges.push({
+        from: line.from,
+        to: line.from,
+        deco: Decoration.line({ class: "cm-fn-def" }).range(line.from),
+      });
+    }
+    if (overlaps(sel, from, to)) continue;
+    const markerTo = at(f.bodyFrom);
+    if (markerTo > from) {
+      ranges.push({
+        from,
+        to: markerTo,
+        deco: Decoration.replace({
+          widget: new FootnoteDefBadgeWidget(f.number),
+        }).range(from, markerTo),
+      });
+    }
+  }
+
+  // —— 窄屏：文末脚注列表（页边注层在窄屏隐藏） ——
+  if (mode === "end" && d.footnotes.length > 0) {
+    const items = d.footnotes.map((f) => ({
+      number: f.number,
+      label: f.label,
+      body: raw.slice(at(f.bodyFrom), at(f.bodyTo)).trim(),
+      backTo: d.footnoteRefs.find((r) => r.label === f.label)
+        ? at(d.footnoteRefs.find((r) => r.label === f.label)!.from)
+        : null,
+    }));
+    ranges.push({
+      from: state.doc.length,
+      to: state.doc.length,
+      deco: Decoration.widget({
+        widget: new FootnoteEndListWidget(items),
+        block: true,
+        side: 1,
+      }).range(state.doc.length),
+    });
+  }
+
+  ranges.sort((a, b) => a.from - b.from || a.to - b.to);
+  return {
+    deco: Decoration.set(ranges.map((r) => r.deco), true),
+  };
+}
+
+function crossrefTargetPos(
+  d: DialectStructure,
+  kind: "fig" | "tbl" | "sec",
+  targetId: string,
+): number | null {
+  if (kind === "fig") return d.figures.find((f) => f.figId === targetId)?.from ?? null;
+  if (kind === "tbl") return d.tables.find((t) => t.tblId === targetId)?.from ?? null;
+  return d.headings.find((h) => h.secId === targetId)?.from ?? null;
+}
+
+const viewsField = StateField.define<ViewsResult>({
+  create: (state) => buildViews(state),
+  update: (value, tr) => {
+    const modeTouched = tr.effects.some((e) => e.is(modeChanged));
+    const facetTouched =
+      tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
+      tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw) ||
+      tr.startState.facet(missingAssets) !== tr.state.facet(missingAssets) ||
+      tr.startState.facet(invalidLinks) !== tr.state.facet(invalidLinks);
+    return tr.docChanged || tr.selection || modeTouched || facetTouched
+      ? buildViews(tr.state)
+      : value;
+  },
+});
+
+// ==================== 页边注层 ====================
+
+interface MarginNote {
+  label: string;
+  number: number | null;
+  pos: number;
+  body: string;
+}
+
+function collectMarginNotes(state: EditorState): MarginNote[] {
+  const raw = state.doc.toString();
+  const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const d = state.field(dialectField);
+  // 一条脚注一条页边注（屏 9），锚定在**首次引用**处；重复引用同号不重复内容
+  // （与导出侧「页底不重复内容」同口径）
+  const seen = new Set<string>();
+  const out: MarginNote[] = [];
+  for (const r of d.footnoteRefs) {
+    if (seen.has(r.label)) continue;
+    seen.add(r.label);
+    const def = d.footnotes.find((f) => f.label === r.label);
+    out.push({
+      label: r.label,
+      number: r.number,
+      pos: r.from + bom,
+      body: def ? raw.slice(def.bodyFrom + bom, def.bodyTo + bom).trim() : "",
+    });
+  }
+  return out;
+}
+
+const marginPlugin = ViewPlugin.fromClass(
+  class {
+    root: HTMLElement;
+    notes: MarginNote[] = [];
+    mediaCleanup: (() => void) | null = null;
+    onScroll: (() => void) | null = null;
+    constructor(readonly view: EditorView) {
+      lastView = view;
+      this.root = document.createElement("div");
+      this.root.className = "cm-margin-notes";
+      this.notes = collectMarginNotes(view.state);
+      view.dom.appendChild(this.root);
+      // 内容渲染不读布局（构造/update 阶段读布局会被 CM6 判定插件 crash）；
+      // 位置只在 requestMeasure 的 read/write 阶段算。
+      this.renderContent();
+      this.position();
+      // 构造期的 measure 请求可能被丢弃：补一次 rAF 后的重测，确保首帧后
+      // 页边注按 coordsAtPos 定位（否则绝对定位元素会堆在编辑器左上角）
+      requestAnimationFrame(() => {
+        this.position();
+      });
+      // 滚动会改变引用的视口坐标 → 重新定位
+      this.onScroll = () => this.position();
+      view.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
+      // 窗口跨断点（≤880px ↔ 宽屏）时切换 rail/end 模式（spec §3.5 窄屏退化）
+      if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+        const mq = window.matchMedia(`(max-width: ${NARROW_MAX}px)`);
+        const onChange = () => {
+          this.view.dispatch({ effects: modeChanged.of(null) });
+        };
+        mq.addEventListener?.("change", onChange);
+        this.mediaCleanup = () => mq.removeEventListener?.("change", onChange);
+      }
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged) this.notes = collectMarginNotes(u.state);
+      if (
+        u.docChanged ||
+        u.viewportChanged ||
+        u.geometryChanged ||
+        u.transactions.some((tr) => tr.effects.some((e) => e.is(modeChanged)))
+      ) {
+        this.renderContent();
+        this.position();
+      }
+    }
+    /** 只建元素、不读布局。 */
+    renderContent() {
+      this.root.replaceChildren();
+      if (this.notes.length === 0) return;
+      if (this.view.state.field(modeField) === "end") return; // 窄屏：文末列表接管
+      for (const note of this.notes) {
+        const el = tagRendered(document.createElement("div"), "fn-margin");
+        el.className = "cm-margin-note";
+        const num = document.createElement("span");
+        num.className = "cm-margin-note-num";
+        num.textContent = String(note.number ?? "?");
+        el.appendChild(num);
+        const body = document.createElement("span");
+        body.className = "cm-margin-note-body";
+        body.textContent = note.body;
+        el.appendChild(body);
+        this.root.appendChild(el);
+      }
+    }
+    /**
+     * 定位走 `requestMeasure({read, write})`：CM6 的 ViewPlugin 没有 `measure()`
+     * 方法（写了也不会被调），布局读取只允许发生在 measure 请求的 read/write 阶段。
+     */
+    position() {
+      const elements = Array.from(this.root.children) as HTMLElement[];
+      if (elements.length === 0) return;
+      this.view.requestMeasure({
+        read: () => {
+          const view = this.view;
+          const editorRect = view.dom.getBoundingClientRect();
+          const contentRect = view.contentDOM.getBoundingClientRect();
+          return this.notes.map((note) => {
+            const coords = view.coordsAtPos(note.pos);
+            // 引用不在可视区内（滚过 / 在折叠下方）→ 不显示该条页边注
+            if (!coords || coords.bottom < editorRect.top || coords.top > editorRect.bottom) {
+              return { show: false, top: 0, left: 0 };
+            }
+            return {
+              show: true,
+              top: coords.top - editorRect.top,
+              left: contentRect.right - editorRect.left + 12,
+            };
+          });
+        },
+        write: (layout) => {
+          let lastBottom = -Infinity;
+          for (let i = 0; i < elements.length; i++) {
+            const el = elements[i];
+            const l = layout[i];
+            if (!l) break;
+            if (!l.show) {
+              el.style.display = "none";
+              continue;
+            }
+            el.style.display = "";
+            let top = l.top;
+            if (top < lastBottom + 8) top = lastBottom + 8;
+            el.style.top = `${top}px`;
+            el.style.left = `${l.left}px`;
+            lastBottom = top + el.offsetHeight;
+          }
+        },
+      });
+    }
+    destroy() {
+      this.mediaCleanup?.();
+      if (this.onScroll) this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+      this.root.remove();
+    }
+  },
+);
+
+
+// ==================== 悬停预览 ====================
+
+const footnoteHover = hoverTooltip((view, pos) => {
+  const bom = view.state.doc.toString().charCodeAt(0) === 0xfeff ? 1 : 0;
+  const d = view.state.field(dialectField);
+  const hit = d.footnoteRefs.find((r) => pos >= r.from + bom && pos < r.to + bom);
+  if (!hit) return null;
+  const def = d.footnotes.find((f) => f.label === hit.label);
+  if (!def) return null;
+  return {
+    pos: hit.from + bom,
+    above: true,
+    create: () => {
+      const dom = document.createElement("div");
+      dom.className = "cm-fn-preview";
+      const num = document.createElement("span");
+      num.className = "cm-fn-preview-num";
+      num.textContent = String(hit.number ?? "?");
+      dom.appendChild(num);
+      const body = document.createElement("span");
+      body.textContent = view.state.doc
+        .sliceString(def.bodyFrom + bom, def.bodyTo + bom)
+        .trim();
+      dom.appendChild(body);
+      return { dom };
+    },
+  };
+});
+
+// ==================== 装配 ====================
+
+/** 长文组件渲染扩展（S4）：callout / 题注 / 交叉引用 / 脚注。 */
+export function longformViewsExtension(): Extension {
+  return [
+    modeField,
+    dialectField,
+    viewsField,
+    EditorView.decorations.from(viewsField, (v) => v.deco),
+    marginPlugin,
+    footnoteHover,
+    EditorView.updateListener.of((u) => {
+      lastView = u.view;
+    }),
+  ];
+}
