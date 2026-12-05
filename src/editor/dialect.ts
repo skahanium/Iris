@@ -50,6 +50,14 @@ export interface TableDialect {
   to: number;
 }
 
+/** 表格块（GFM 表或 `<table` HTML 块）：S5 组件替换与写入边界的锚。 */
+export interface TableBlockDialect {
+  kind: "gfm" | "html";
+  /** 块字符区间（首行起到末行内容止，不含尾随换行） */
+  from: number;
+  to: number;
+}
+
 export interface CalloutDialect {
   type: string;
   title: string | null;
@@ -104,6 +112,8 @@ export interface DialectStructure {
   images: ImageDialect[];
   figures: FigureDialect[];
   tables: TableDialect[];
+  /** 表格块（S5 组件；含无题注的表） */
+  tableBlocks: TableBlockDialect[];
   callouts: CalloutDialect[];
   footnotes: FootnoteDialect[];
   footnoteRefs: FootnoteRefDialect[];
@@ -1040,6 +1050,62 @@ export function analyzeDialect(source: string): DialectStructure {
 
   const live = (defId: number | null): boolean => defId === null || liveIds.has(defId);
 
+  // —— 表格块（S5）：GFM 表 = 表头+分隔行起的连续行样行；HTML 块 = `<table` 起的
+  // 连续 html 行。只取顶层（引用块/列表项内的表不进组件，与题注紧邻口径一致）。——
+  const tableBlocks: TableBlockDialect[] = [];
+  for (let i = begin; i < lines.length; i++) {
+    const info = infos[i];
+    if (info.skip || info.code) continue;
+    if (info.htmlStart && /^<table/i.test(info.content)) {
+      // 终止空行虽被分类器标 html（供脚注定义块推进状态用），但不属于表块区间——
+      // 否则块 to 吞掉一个换行，改写表块会吃掉其后的空行
+      let endLine = i;
+      while (
+        endLine + 1 < lines.length &&
+        infos[endLine + 1].html &&
+        !infos[endLine + 1].blank
+      ) {
+        endLine += 1;
+      }
+      tableBlocks.push({
+        kind: "html",
+        from: info.offset,
+        to: infos[endLine].offset + infos[endLine].raw.length,
+      });
+      i = endLine;
+      continue;
+    }
+    if (info.html || info.blank || info.quoteDepth > 0 || info.inList || info.defId !== null) {
+      continue;
+    }
+    const delim = infos[i + 1];
+    if (!delim || delim.skip || delim.code || delim.html || delim.quoteDepth !== 0 || delim.inList) {
+      continue;
+    }
+    if (delim.defId !== null || !isTableStart(info.content, delim.content)) continue;
+    // GFM 行样行：非空、非其它块起点（表在空行或块级结构开始处终止）
+    const rowish = (inf: LineInfo): boolean =>
+      !inf.blank &&
+      !inf.skip &&
+      !inf.code &&
+      !inf.html &&
+      inf.quoteDepth === 0 &&
+      !inf.inList &&
+      inf.defId === null &&
+      !inf.atx &&
+      !inf.setext &&
+      !inf.inSetext &&
+      !inf.htmlStart;
+    let endLine = i + 1;
+    while (endLine + 1 < lines.length && rowish(infos[endLine + 1])) endLine += 1;
+    tableBlocks.push({
+      kind: "gfm",
+      from: info.offset,
+      to: infos[endLine].offset + infos[endLine].raw.length,
+    });
+    i = endLine;
+  }
+
   const images: ImageDialect[] = figItems
     .filter((f) => live(f.defId))
     .map((f) => ({
@@ -1145,6 +1211,7 @@ export function analyzeDialect(source: string): DialectStructure {
     images,
     figures,
     tables,
+    tableBlocks,
     callouts,
     footnotes,
     footnoteRefs,

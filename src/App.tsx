@@ -55,6 +55,13 @@ import { loadNumberPref, saveNumberPref } from "./shell/prefs";
 import type { FileEntry } from "./ipc/bindings/FileEntry";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
+import { dialectField } from "./editor/longformViews";
+import {
+  runTableAction,
+  tableUiEffect,
+  TABLE_COMMAND_ACTIONS,
+  type TableAction,
+} from "./editor/tableViews";
 import {
   SaveCoordinator,
   errorText,
@@ -2275,6 +2282,27 @@ export default function App() {
     if (id === "block.copyLink") return void copyBlockLink();
     if (id === "link.insert") return startLinkInsert();
     if (id === "panel.toggleBacklinks") return void toggleBacklinks();
+    if (id.startsWith("table.")) {
+      // M3 S5 表格组件：内核返回宿主意图，表块重写由组件执行（commands.md M3）
+      try {
+        const context = buildCommandContext(
+          selected,
+          docSession.ref.current?.coordinator?.isDirty() ?? false,
+        );
+        await executeCommand(id, null, context);
+        const view = editorViewRef.current;
+        const action = TABLE_COMMAND_ACTIONS[id];
+        const ok = view && action ? runTableAction(view, action) : false;
+        if (!ok) {
+          setToast("不在可编辑表格中", "error");
+        } else {
+          focusEditor();
+        }
+      } catch (e: unknown) {
+        setToast(errorText(e), "error");
+      }
+      return;
+    }
     if (id === "editor.toggleSource") {
       try {
         const context = buildCommandContext(
@@ -2762,6 +2790,63 @@ export default function App() {
                           .querySelector(selector)
                           ?.scrollIntoView({ block: "center" });
                       }, 800);
+                    }
+                    if (testRef.current.table_ops) {
+                      // S5 E1：表格组件操作序列（合并/拆分往返）——渲染稳定后逐条执行，
+                      // 每条以单事务重写表块（与命令同路径），逐条上报产物文本供磁盘对账。
+                      const rawOps = testRef.current.table_ops;
+                      setTimeout(() => {
+                        void (async () => {
+                          const v = editorViewRef.current;
+                          if (!v) return;
+                          let spec: Array<{
+                            sel?: number[];
+                            cell?: number[];
+                            action: TableAction;
+                          }> = [];
+                          try {
+                            spec = JSON.parse(rawOps) as typeof spec;
+                          } catch {
+                            void testMarker("table_ops_done", { ok: false, error: "bad json" });
+                            return;
+                          }
+                          const results: boolean[] = [];
+                          for (let i = 0; i < spec.length; i++) {
+                            const op = spec[i];
+                            const blocks = v.state.field(dialectField).tableBlocks;
+                            const blockFrom = blocks[0]?.from ?? 0;
+                            const sel = op.sel
+                              ? {
+                                  r0: op.sel[0],
+                                  c0: op.sel[1],
+                                  r1: op.sel[2],
+                                  c1: op.sel[3],
+                                }
+                              : null;
+                            const active = op.cell
+                              ? { r: op.cell[0], c: op.cell[1] }
+                              : sel
+                                ? { r: sel.r0, c: sel.c0 }
+                                : null;
+                            v.dispatch({
+                              effects: tableUiEffect({ blockFrom, sel, active }),
+                            });
+                            const ok = runTableAction(v, op.action);
+                            results.push(ok);
+                            const b = v.state.field(dialectField).tableBlocks[0];
+                            void testMarker("table_op", {
+                              i,
+                              ok,
+                              action: op.action.type,
+                              block_text: b
+                                ? v.state.doc.sliceString(b.from, b.to)
+                                : null,
+                            });
+                          }
+                          await docSession.ref.current?.coordinator?.requestSave();
+                          void testMarker("table_ops_done", { ok: results.every(Boolean), results });
+                        })();
+                      }, 1200);
                     }
                   }}
                   onPerf={

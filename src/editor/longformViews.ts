@@ -54,8 +54,8 @@ function isNarrow(): boolean {
   );
 }
 
-// —— 解析层缓存（仅 doc 变更时重算；selection 变化只重排装饰）——
-const dialectField = StateField.define<DialectStructure>({
+// —— 解析层缓存（仅 doc 变更时重算；selection 变化只重排装饰）。S5 表格组件共享此缓存。——
+export const dialectField = StateField.define<DialectStructure>({
   create: (state) => analyzeDialect(state.doc.toString()),
   update: (value, tr) => (tr.docChanged ? analyzeDialect(tr.state.doc.toString()) : value),
 });

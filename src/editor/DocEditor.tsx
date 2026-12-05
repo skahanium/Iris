@@ -28,6 +28,7 @@ import styles from "./DocEditor.module.css";
 import "./editor.css";
 import { longformExtension } from "./longformDecor";
 import { longformViewsExtension } from "./longformViews";
+import { tableViewsExtension } from "./tableViews";
 
 export interface DocEditorProps {
   text: string;
@@ -65,7 +66,7 @@ export interface DocEditorProps {
   onLongformViewsRendered?: (counts: LongformViewsRenderCounts) => void;
 }
 
-/** S4 长文组件渲染计数（callout / 题注 / 交叉引用 / 脚注）。 */
+/** S4/S5 长文组件渲染计数（callout / 题注 / 交叉引用 / 脚注 / 表格组件）。 */
 export interface LongformViewsRenderCounts {
   callout: number;
   callout_unknown: number;
@@ -77,6 +78,8 @@ export interface LongformViewsRenderCounts {
   footnote_marker: number;
   margin_note: number;
   footnote_end: number;
+  table_widget: number;
+  table_broken: number;
 }
 
 /** 长文组件渲染计数（`.cm-math-*` / `.cm-mermaid` 的实际 DOM 结果）。 */
@@ -428,6 +431,7 @@ export function DocEditor({
         linkDisplayExtension(),
         longformExtension(),
         longformViewsExtension(),
+        tableViewsExtension(),
         linkHoverExtension(),
         linkStatusComp.of(danglingLinksFacet.of(danglingLinks ?? new Set())),
         linkViewsComp.of(linkViewsFacet.of(linkViews ?? new Map())),
@@ -549,6 +553,8 @@ export function DocEditor({
         footnote_marker: q("fn-marker"),
         margin_note: q("fn-margin"),
         footnote_end: q("fn-end"),
+        table_widget: q("table"),
+        table_broken: q("table-broken"),
       };
       const counts: LongformRenderCounts = {
         math_inline: root.querySelectorAll(

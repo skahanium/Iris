@@ -169,6 +169,58 @@
   margin: 1.3em 0 var(--sp-2);
 }
 
+/* —— 表格组件（屏 9：发丝线 + 32px 行高带 + font-ui）—— */
+.cm-table-wrap {
+  display: block;
+  margin: 1em 0;
+  overflow-x: auto;
+}
+
+.cm-table {
+  border-collapse: collapse;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-ui);
+  width: 100%;
+}
+
+.cm-table td,
+.cm-table th {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  text-align: left;
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+.cm-table th {
+  font-weight: 600;
+}
+
+.cm-table td.cm-table-sel,
+.cm-table th.cm-table-sel {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.cm-table td.cm-table-active,
+.cm-table th.cm-table-active {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* 坏表 fail-closed：原文保留 + 标错徽记 */
+.cm-table-error {
+  display: inline-block;
+  margin-right: var(--sp-2);
+  padding: 0 6px;
+  border: 1px solid var(--danger, var(--accent));
+  border-radius: var(--radius-sm);
+  color: var(--danger, var(--accent));
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+}
+
 /* —— 交叉引用：朱砂链接色，用量克制 —— */
 .cm-crossref {
   color: var(--accent);

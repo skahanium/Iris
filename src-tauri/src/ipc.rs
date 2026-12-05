@@ -538,6 +538,8 @@ pub fn test_config() -> Result<Value, IpcError> {
         "input": std::env::var("IRIS_TEST_INPUT").ok().as_deref() == Some("1"),
         // S4 E1：渲染稳定后把目标元素滚入视口（页边脚注等需要入镜的内容）
         "scroll_to": std::env::var("IRIS_TEST_SCROLL_TO").ok(),
+        // S5 E1：表格组件操作序列（JSON：[{sel?/cell?, action}]），渲染稳定后执行并逐条上报
+        "table_ops": std::env::var("IRIS_TEST_TABLE_OPS").ok(),
         // M2 S1：无窗口环境下的降级 E1 驱动（同一 updateAppearance 路径）。
         "settings_drive": std::env::var("IRIS_TEST_SETTINGS_DRIVE").ok(),
         // M2 S4：无窗口 E1 抽样——视图查询 + tag: 过滤（`viewPath` 或 `viewPath|tag:<值>`）。
