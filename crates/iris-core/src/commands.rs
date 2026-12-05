@@ -464,6 +464,97 @@ pub fn registry() -> Vec<CommandDescriptor> {
             ],
             cancelable: false,
         },
+        // M3 S5 表格组件（commands.md M3 登记）：内核无 UI，一律返回宿主意图，
+        // 由表格组件重写表块字节（spec §2.7 升格/降格，合并不丢）。
+        CommandDescriptor {
+            id: "table.mergeCells".into(),
+            title: "合并单元格".into(),
+            description: "合并表格组件中当前选中的连续单元格；产生合并时升格为 HTML table 块"
+                .into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.splitCell".into(),
+            title: "拆分单元格".into(),
+            description: "拆分当前单元格的合并；全部拆除后可降格回 GFM 表格".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.insertRowAbove".into(),
+            title: "在上方插入行".into(),
+            description: "在当前行上方插入空行".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.insertRowBelow".into(),
+            title: "在下方插入行".into(),
+            description: "在当前行下方插入空行".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.deleteRow".into(),
+            title: "删除行".into(),
+            description: "删除当前行".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.insertColLeft".into(),
+            title: "在左侧插入列".into(),
+            description: "在当前列左侧插入空列".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.insertColRight".into(),
+            title: "在右侧插入列".into(),
+            description: "在当前列右侧插入空列".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.deleteCol".into(),
+            title: "删除列".into(),
+            description: "删除当前列".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
     ]
 }
 
@@ -571,6 +662,15 @@ pub fn execute(
         // 内核无 UI：返回宿主意图，由外壳切换装饰；不触碰文档与保存。
         "editor.toggleSource" => Ok(serde_json::json!({ "action": "toggleSource" })),
         "panel.toggleBacklinks" => Ok(serde_json::json!({ "action": "toggleBacklinks" })),
+        // M3 S5 表格组件：意图对象，表块重写由前端组件执行（commands.md M3 登记）。
+        "table.mergeCells" => Ok(serde_json::json!({ "action": "table.mergeCells" })),
+        "table.splitCell" => Ok(serde_json::json!({ "action": "table.splitCell" })),
+        "table.insertRowAbove" => Ok(serde_json::json!({ "action": "table.insertRowAbove" })),
+        "table.insertRowBelow" => Ok(serde_json::json!({ "action": "table.insertRowBelow" })),
+        "table.deleteRow" => Ok(serde_json::json!({ "action": "table.deleteRow" })),
+        "table.insertColLeft" => Ok(serde_json::json!({ "action": "table.insertColLeft" })),
+        "table.insertColRight" => Ok(serde_json::json!({ "action": "table.insertColRight" })),
+        "table.deleteCol" => Ok(serde_json::json!({ "action": "table.deleteCol" })),
         "link.insert" => {
             let source = str_param(&params, "sourceDoc")?;
             let target = str_param(&params, "targetDoc")?;
@@ -1043,6 +1143,26 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code(), "INVALID_PARAMS");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn table_commands_return_host_intents() {
+        let (root, mut session) = linked_session(&[("a.md", "# A\n")]);
+        let ctx = serde_json::json!({ "hasVault": true, "hasDoc": true });
+        for id in [
+            "table.mergeCells",
+            "table.splitCell",
+            "table.insertRowAbove",
+            "table.insertRowBelow",
+            "table.deleteRow",
+            "table.insertColLeft",
+            "table.insertColRight",
+            "table.deleteCol",
+        ] {
+            let value = execute(&mut session, id, serde_json::Value::Null, &ctx).unwrap();
+            assert_eq!(value, serde_json::json!({ "action": id }), "{id}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

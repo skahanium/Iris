@@ -41,6 +41,14 @@
 | `export.docx` | doc, dest, assets? | 导出 docx（assets 为 mermaid SVG 资源，见 M3 S0 冻结） | 公共 | M3 |
 | `export.pdf` | doc, dest, assets? | 导出 PDF（同上） | 公共 | M3 |
 | `export.typst` | doc, dest, assets? | 导出 Typst 源（调试与黄金样例） | 内部 | M3 |
+| `table.mergeCells` | — | 合并表格组件中当前选中的连续单元格；产生合并时升格为 HTML table 块（spec §2.7，合并不丢） | 公共 | M3 |
+| `table.splitCell` | — | 拆分当前单元格的合并；全部合并拆除且可由 GFM 表达时降格回 GFM 表格 | 公共 | M3 |
+| `table.insertRowAbove` | — | 在当前行上方插入空行 | 公共 | M3 |
+| `table.insertRowBelow` | — | 在当前行下方插入空行 | 公共 | M3 |
+| `table.deleteRow` | — | 删除当前行 | 公共 | M3 |
+| `table.insertColLeft` | — | 在当前列左侧插入空列 | 公共 | M3 |
+| `table.insertColRight` | — | 在当前列右侧插入空列 | 公共 | M3 |
+| `table.deleteCol` | — | 删除当前列 | 公共 | M3 |
 
 说明：`app.openSettings` 在 M0 不注册；M2 薄壳实现时登记并出现在命令面板，避免提前出现“看似可用但执行报错”。
 

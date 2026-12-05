@@ -1280,7 +1280,8 @@ fn parse_html_table(html: &str) -> Result<Vec<Vec<HCell>>, CoreError> {
                 (None, None) => break,
             };
             let Some(tag_end) = cr[open..].find('>') else {
-                break;
+                // 有单元格标签但结构残缺 → 显式失败，不猜
+                return Err(CoreError::ExportFailed("HTML 表格结构损坏".into()));
             };
             let tag = &cr[open..open + tag_end + 1];
             let colspan = attr_usize(tag, "colspan").unwrap_or(1).max(1);
@@ -1291,7 +1292,7 @@ fn parse_html_table(html: &str) -> Result<Vec<Vec<HCell>>, CoreError> {
                 (Some(a), Some(b)) => a.min(b),
                 (Some(a), None) => a,
                 (None, Some(b)) => b,
-                (None, None) => break,
+                (None, None) => return Err(CoreError::ExportFailed("HTML 表格结构损坏".into())),
             };
             let raw_text = &cr[cell_start..cell_start + cell_close];
             let text = decode_entities(&strip_tags(raw_text)).trim().to_string();
@@ -1303,13 +1304,15 @@ fn parse_html_table(html: &str) -> Result<Vec<Vec<HCell>>, CoreError> {
             });
             let end = cr[cell_start + cell_close..]
                 .find('>')
-                .map(|j| cell_start + cell_close + j + 1)
-                .unwrap_or(cr.len());
+                .map(|j| cell_start + cell_close + j + 1);
+            let Some(end) = end else {
+                return Err(CoreError::ExportFailed("HTML 表格结构损坏".into()));
+            };
             cr = &cr[end..];
         }
-        if !cells.is_empty() {
-            rows.push(cells);
-        }
+        // 空 `<tr>` 行保留：全被上方 rowspan 覆盖的行没有自己的单元格，
+        // 丢弃会让行数与合并结构错位（docx 续格行消失）
+        rows.push(cells);
         rest = &after[(close + "</tr>".len()).min(after.len())..];
     }
     if rows.is_empty() {
@@ -1322,6 +1325,41 @@ fn parse_html_table(html: &str) -> Result<Vec<Vec<HCell>>, CoreError> {
 enum GridCell<'a> {
     Cell(&'a HCell),
     Continue(usize),
+}
+
+/// 公开网格形态（M3 S5 表格语料对拍，铁律 6）：压缩行——真实格 cell（含
+/// colspan/rowspan），被覆盖格 continue（整段一个条目，span=覆盖宽度）。
+/// 与前端 `tableGrid.toGridShape` 同形，期望值存
+/// `tests/corpus/m3-table-roundtrip.json`，Rust/TS 双侧共享。
+pub fn html_table_grid(html: &str) -> Result<serde_json::Value, CoreError> {
+    let rows = parse_html_table(html)?;
+    let (columns, row_cells) = layout_grid(&rows);
+    let out_rows: Vec<Vec<serde_json::Value>> = row_cells
+        .iter()
+        .map(|line| {
+            line.iter()
+                .map(|gc| match gc {
+                    GridCell::Cell(c) => serde_json::json!({
+                        "kind": "cell",
+                        "text": c.text,
+                        "colspan": c.colspan,
+                        "rowspan": c.rowspan,
+                        "header": c.header,
+                        "span": 0,
+                    }),
+                    GridCell::Continue(span) => serde_json::json!({
+                        "kind": "continue",
+                        "text": "",
+                        "colspan": 1,
+                        "rowspan": 1,
+                        "header": false,
+                        "span": span,
+                    }),
+                })
+                .collect()
+        })
+        .collect();
+    Ok(serde_json::json!({ "columns": columns, "rows": out_rows }))
 }
 
 fn push_continuations(
