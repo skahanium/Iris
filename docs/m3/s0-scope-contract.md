@@ -110,10 +110,12 @@ S0 不产生 E1 证据；它产生后续步骤的契约与测试输入。
 
 **语料与设计（4.5–4.6）**
 
-- `tests/corpus/m3-dialect.json`：18 例 × 四形态（退化/渲染/Typst/docx），方言九项全覆盖；`tests/golden/m3-export/`：fixture（feature-complete、自包含）+ README 口径 + `expected/` 占位（S2 填三件套）。**口径澄清**：黄金样例 fixture 为紧凑的特性全覆盖基准；spec §4.1 的「3 万字 + 20 图」性能基准文档不入库，由 S2 bench 从 fixture 扩展生成（README 已写死）。
+- `tests/corpus/m3-dialect.json`：19 例 × 四形态（退化/渲染/Typst/docx），方言九项全覆盖；`tests/golden/m3-export/`：fixture（feature-complete、自包含）+ README 口径 + `expected/` 占位（S2 填三件套）。**口径澄清**：黄金样例 fixture 为紧凑的特性全覆盖基准；spec §4.1 的「3 万字 + 20 图」性能基准文档不入库，由 S2 bench 从 fixture 扩展生成（README 已写死）。
 - `crates/iris-core/tests/m3_corpus.rs` 4/4 绿（清单成对、callout 冻结一致、源码解析无损、fixture 覆盖）。
 - 设计屏 9（长文组件）/屏 10（导出浮层）入库 `docs/design/mockups/`；design README 十屏表 + M3 对齐节 + 状态矩阵回写。
 
 **门禁**
 
-- `check-version.sh 0.5.0` 通过（版本 0.5.0 三处同步 + AGENTS.md）；`check-doc-links.sh` / `check-doc-sync.sh`（spec v0.32）通过；`m3_corpus` 4/4。
+- `check-version.sh 0.5.0` 通过（版本 0.5.0 三处同步；AGENTS.md 校验为自检修复后补入脚本）；`check-doc-links.sh` / `check-doc-sync.sh`（spec v0.32）通过；`m3_corpus` 4/4。
+
+**自检修复（2026-12-05）**：本步交付物在自检中暴露的问题与处置——语料例数口径更正（18→19，`m3_corpus.rs` 下限断言改为精确值）；`check-version.sh` 增 AGENTS.md 校验与期望版本参数；`check-doc-sync.sh` 覆盖面扩到 `docs/m3/`（此前 m3 入口文档的 spec 版本与过期状态全部逃过门禁）；证据目录补 `README.md` 与 `gates.txt`（M2「手抄门禁数字」的教训此前在本阶段回归）。

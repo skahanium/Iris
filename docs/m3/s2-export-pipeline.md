@@ -105,11 +105,26 @@
 **4.4 黄金样例骨架（三件套已入库）**
 
 - `tests/golden/m3-export/expected/`：`fixture.typst`（逐行对拍）/ `fixture.docx` + `fixture.docx.txt`（文本层）/ `fixture.pdf` + `fixture.pdf.txt`（pypdf 抽取）。`IRIS_UPDATE_GOLDEN=1` 再生成；`scripts/accept-m3-export.sh` 对拍可重复运行。自包含资产（assets/notes/ 迁入，S0 自检教训）。
-- 文本层人工复核：编号同源（1/1.1/图 1/表 1/1.1 节）、悬空降级、`{-}` 标题文字、数学字形、合并表、callout、脚注全部正确。
+- 文本层人工复核：编号同源（1/1.1/图 1/表 1/1.1 节）、悬空降级、`{-}` 标题文字、数学字形、合并表、callout 正确。**脚注在首版是错的**（重复引用各自生成脚注，页底 4 条），已在自检修复中改为同号标记并重建三件套。
 
 **4.5 E3 预算与失败注入**
 
-- `scripts/perf-export.sh`（release）：3 万字 + 20 图实测 **docx 446ms（预算 5000）/ PDF 183ms（预算 10000）**，大幅达标。
+- `scripts/perf-export.sh`（release）：首版 bench 用 20 张 1×1 PNG 且绕开所有昂贵分支，数字不可外推；自检修复后改为 20 张真实尺寸图 + callout/交叉引用/脚注/mermaid/HTML 表分支，5 轮中位数 **docx 174ms（预算 5000）/ PDF 181ms（预算 10000）**，证据 `docs/m3/evidence/v0.5.0/export-budget.txt`。
 - 失败注入全过：Pandoc 缺失/版本不符→`EXPORT_DEPENDENCY`（指引含 fetch 脚本）、mermaid 缺资源/非法 SVG→`EXPORT_FAILED`、dest 为目录→`INVALID_PARAMS`、目标只读→显式失败且无半截产物。
 
 **测试与门禁**：`export_filter` 7/7、`export_pipeline` 3/3（+perf ignore）、`typst_pdf` 3/3；全量 cargo test 23 套件全绿、前端 351 passed；fmt/clippy（-D warnings）/typecheck/lint/build、check-version 0.5.0 / boundaries / doc-links / doc-sync 全绿。契约登记：spec v0.34（§2.7 导出映射落地口径）、architecture §2 增 `export` 模块（18 个）。
+
+**自检修复（2026-12-05，spec v0.35）**：
+
+- **脚注重复引用同号**（P0）：过滤器此前完全没有脚注分支，重复 `[^label]` 各自生成脚注（页底重复、编号漂移，违反 spec §2.7 冻结契约，且违规产物被固化为黄金基线）。现按解析层编号把后续引用改写为**同号上标标记**（docx 用 `FootnoteReference` 样式的同号上标、typst 用同号上标），页底只有一条内容；三件套已重建，docx 结构断言锁「真实脚注条数 = 定义数」。
+- **vault 边界与零网络**（P0）：嵌入展开 / 跨文档链接 / 图片读取此前直接 `root.join()`，可读 vault 外任意文件并可被 Pandoc 嵌入产物，远程图片还会触发下载。现全部走 `path::resolve_existing_nfc`（不跟随符号链接、不得越出 vault），图片**预物化**到导出临时目录并以 bare 名引用，Pandoc `--resource-path` 只指向该目录；无法解析的图片降级为可见占位 `〔图片未导出：target〕`，引用式图片显式失败；导出收尾校验「产物中不得残留未物化图片目标」。
+- **随包**（P0）：`tauri.conf.json` 的 `bundle.resources` 打包 Pandoc 与 OFL 字体（`beforeBuildCommand` 先跑 `fetch-export-deps.sh`）；`resolve_pandoc`/`resolve_font_dirs` 在 `.app` 包内不再回退构建机路径；`check_pandoc` 改为首行精确匹配 + 校验退出码。
+- **typst 告警即失败**：此前丢弃 `warned.warnings`，缺 CJK 字体时静默产出豆腐块 PDF；现告警一律按失败处理，并补「缺字体必须失败」测试。
+- **callout 嵌套替换**：callout 内含交叉引用 / 图片 / 脚注 / 块 ID / mermaid / HTML 表时不再因区间重叠整篇失败（先在区域内应用子替换，再整体包 fenced div）。
+- **mermaid 资源通道**：key 由位置型块地址改为**裸源码内容哈希**（嵌入展开会让块地址漂移，必然「资源缺失」）；`export_assets_get` 返回**剥围栏的裸源码**且基于展开稿列举（跨文档嵌入的 mermaid 也要预渲染）；`export_doc` 校验 key 覆盖。
+- **docx 书签**：无 `{#sec:id}` 的标题不再写同名书签 `rf_sec_h`；书签 id 从高位起避开 Pandoc 自增 id；重复 ID 只让首个书签生效。
+- **HTML 合并表**：纵向合并补 `<w:vMerge/>` 续格（此前只写 restart，Word 里合并丢失）；属性解析支持单引号 / 无引号并要求属性名前为空白（此前 `colspan='2'` 静默按 1）；查找改为 ASCII 大小写不敏感且偏移不变（`to_lowercase()` 会让 `İ`/`ẞ` 改变字节长度导致切错或 panic）；单元格文本先解实体再按目标转义（此前二次转义、typst 侧只转义 `[]`）。
+- **导出目标与落盘**：`dest` 必须非空 / 非目录 / 父目录存在 / 扩展名与格式一致 / **不得落在 vault 内**（vault 零写入、防覆盖源文档）；落盘改「同目录临时文件 + rename」；临时目录改 Drop 守卫（此前 `check_pandoc` 早退会泄漏）；进度事件改在真实阶段边界发射；PDF 路径不再重复跑过滤器；块级嵌入只内联该块。
+- **黄金对拍**：PDF 文本层改为**现场生成 PDF vs 入库基线**（此前是入库 PDF 与入库文本互比，永远通过）；基线缺失即失败；pypdf 缺失以 77 结束（SKIP）；`--update` 重算 PDF 文本基线；docx 文本层纳入 `word/footnotes.xml` 并补结构断言（REF 域 / 书签唯一 / gridSpan / vMerge / 脚注条数）；fixture 补齐独占段嵌入、callout 内交叉引用、纵向合并与真实 mermaid SVG 夹具（此前入库的 `mermaid-5-4.svg` 是空壳且无代码引用）。
+- **门禁与 CI**：CI/nightly 增 `fetch-export-deps.sh`（带缓存）——此前 CI 无 deps 时导出测试 `assert!` 必红；`gates.sh` 默认输出改 M3 证据目录并拒绝写入 M1a/M1b/M2 证据；CI 门禁落盘去掉 `|| true`、改 artifact 上传；`gates.sh` 修掉汇总退出码被 `tee` 吞掉的 bug。
+- 已知残余（记 architecture §7.2）：PDF 无标题页与文档元数据（模板未渲染）、docx 由 Pandoc 生成 Title 段与正文 H1 并存；嵌入展开后被嵌入文档的标题参与章计数。

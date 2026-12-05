@@ -64,8 +64,8 @@
 | `invalid_links` | doc | 非法链接清单（路径逃逸/绝对路径等，raw + 路径） | v0.2.1 |
 | `file_list` | folder? | 文件清单：entries（md + 常见附件，含 size/mtime）+ folders（含空目录）+ warnings | S5/v0.2.3 |
 | `link_candidates` | doc, query, limit? | `[[` 补全候选 | S2 |
-| `links_for_source` | doc | 来源文档链接清单（含悬空） | S1 |
-| `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空） | S1 |
+| `links_for_source` | doc | 来源文档链接清单（含悬空；**v0.35 起追加 frontmatter `note_ref`/`note_refs` 出链**，见下） | S1 |
+| `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空；note_ref 记录的 `status` 按目标是否存在计算） | S1 |
 | `properties_get` | doc | 文档属性快照 `{doc,type,properties:[{key,type,value}],warnings}` | M1b S1 |
 | `types_get` | — | 类型注册表快照（`iris.yaml`）；malformed 返回 `INVALID_REGISTRY` | M1b S1 |
 | `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
@@ -234,6 +234,18 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - 状态：M2 S4 已实现（`FileEntry.tags` 由索引 `tags`（multi_select）成员装配；`tree.ts::parseSearchQuery`/`filesInFolder` 客户端过滤）。
 - 口径：`tag:<值>` 精确成员判断、区分大小写；多个 `tag:` 为 AND；空值 `tag:` 忽略；`all:` 语义不变（全库）；`-词` 文件名取反不受影响；`-tag:x` 不是标签语法，按取反文件名词处理。
 
+### `links_for_source` / `backlinks_for` 的 note_ref 口径（v0.35）
+
+- `links_for_source`：在正文链接之后**追加** frontmatter `note_ref` / `note_refs` 出链记录：
+  `kind = "note_ref"`（既有 `LinkKind::NoteRef` 变体）、`source_block = ""`（无块坐标，宿主降级为打开文档）、
+  `target_block = null`、`source_text = raw = snapshot = "<key> = <value_json>"`（与 `backlinks_for` 的 note_ref 记录同口径）、
+  `target_doc` = 目标磁盘路径（目标不存在时为 NFC 归一值）、`status` = `ok` / `dangling`（与正文链接同一判定，含 NFC 键歧义 → `dangling`）；
+  排序为正文链接在前、note_ref 记录按 frontmatter 声明序在后，同一 `(target, display)` 重复声明只出一条。
+  **不兼容点**：此前「只含正文链接」的隐含假设失效，宿主按 `kind` 过滤时需显式排除 `note_ref`。
+- `backlinks_for`：note_ref 记录的 `status` 由硬编码 `ok` 改为按目标是否存在计算（悬空目标路径查询返回 `dangling`，与正文链接口径一致）。
+- 索引：新增派生表 `note_ref_links`（NFC 目标列 + 目标/文档索引），`SCHEMA_VERSION` 7 → 8；旧库首次打开触发全量重建（索引可丢弃，铁律 1）。
+- 已知残余：note_ref 不进 `links` 表，目标创建/删除导致状态翻转时来源文档收不到 `links.changed`（状态查询时计算，不会陈旧）。
+
 ### 事件
 
 M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格在文档切换、`doc.changed`、编辑写回后由宿主重查 `view_query`。如需 `view.changed` 先在 spec 说明再登记。
@@ -245,23 +257,25 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 
 ### `export.docx` / `export.pdf` / `export.typst`（公共 / 公共 / 内部 · M3 S2 实现）
 
-- 参数：`doc: string`（vault 相对 `.md`）、`dest: string`（目标文件路径，vault 外允许——导出物不是 vault 数据）、`assets?: {key: string, svg: string}[]`（mermaid 预渲染资源；无 mermaid 文档可省略）。
-- 语义：导出输入永远是磁盘文本——调用方须先 `ensureSaved`（活动文档按 spec §3.1 处理）；管线与产物见 spec §2.8（docx = Pandoc；PDF = Pandoc→Typst 源→typst crate；`export.typst` 只产 Typst 源）。vault 与源文档零写入。
-- `assets` 口径：`key` 必须来自 `export_assets_get` 的返回（同一请求内配对）；`svg` 必须以 `<svg` 根元素开头，否则 `INVALID_PARAMS`。含 mermaid 围栏但缺对应资源、或 svg 非法 → **`EXPORT_FAILED` 显式失败**，不落空图、不静默降级为代码块（spec §2.8）。
-- 返回：`{path: string, format: "docx"|"pdf"|"typst"}`（`path` = 落盘绝对/规范化路径）。
-- 错误：`INVALID_PARAMS`、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失/版本不符、typst 编译依赖异常；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器/编译/资源渲染失败；携带结构化 detail）、`PERMISSION_DENIED` / `IO`（目标只读/写失败）。失败不产生半截产物（临时文件 + rename）。
-- 进度与事件：执行中发射 `export.progress`；成功发射 `export.done`。取消语义：导出为同步长任务，v0.5.0 不承诺中途取消（`when` 不设可取消）；浮层可关闭但任务继续，结果以 `export.done` 为准。
+- 参数：`doc: string`（vault 相对 `.md`）、`dest: string`（目标文件路径，**必须在 vault 外**——导出物不是 vault 数据）、`assets?: {key: string, svg: string}[]`（mermaid 预渲染资源；无 mermaid 文档可省略）。
+- `dest` 校验（v0.35）：非空、非目录、父目录必须存在、扩展名必须与 `format` 一致（`docx`/`pdf`/`typst`）、**不得落在 vault 内**（vault 零写入，且不得覆盖源文档）；任一不满足 → `INVALID_PARAMS`。
+- 语义：导出输入永远是磁盘文本——调用方须先 `ensureSaved`（活动文档按 spec §3.1 处理）；管线与产物见 spec §2.8（docx = Pandoc；PDF = Pandoc→Typst 源→typst crate；`export.typst` 只产 Typst 源）。vault 与源文档零写入；图片与 mermaid SVG 全部物化到导出临时目录（Drop 清理），Pandoc 的 `--resource-path` 只指向该目录。
+- `assets` 口径：`key` 必须来自 `export_assets_get` 的返回（同一请求内配对）；`svg` 非 `<svg` 开头、含 mermaid 围栏但缺对应资源、或 SVG 无法被 typst/Pandoc 消费 → 一律 **`EXPORT_FAILED` 显式失败**，不落空图、不静默降级为代码块（spec §2.8）。
+- 返回：`{path: string, format: "docx"|"pdf"|"typst"}`（`path` = 规范化绝对路径）。
+- 错误：`INVALID_PARAMS`（含 `dest` 校验失败）、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失/版本不符、typst 编译依赖异常；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器/编译/资源渲染失败；携带结构化 detail）、`IO`（目标只读/写失败；docx 路径经 Pandoc 失败时可能表现为 `EXPORT_FAILED`）。失败不产生半截产物（同目录临时文件 + rename）。
+- 进度与事件：执行中发射 `export.progress`（在真实阶段边界）；成功发射 `export.done`。取消语义：导出为同步长任务，v0.5.0 不承诺中途取消（`when` 不设可取消）；浮层可关闭但任务继续，结果以 `export.done` 为准。
 
 ### `export_assets_get`（只读 IPC · M3 S0 冻结 / S2 实现）
 
 - 参数：`doc: string`。
-- 返回：`[{key: string, source: string}]`——`doc` 内全部 mermaid 围栏（info string 为 `mermaid`）；`key` 为块地址（索引内部瞬时地址，如 `#3/¶2`，同一请求内稳定），`source` 为围栏源码。无 mermaid 时返回空数组。
+- 返回：`[{key: string, source: string}]`——`doc` **展开嵌入后**的全部 mermaid 围栏（info string 为 `mermaid`；跨文档嵌入的 mermaid 也列出）；`key` 为**裸源码的内容哈希** `mm-<fnv1a64 十六进制>`（同一源码第 n 次出现带 `-n`），`source` 为**剥掉围栏的裸源码**（外壳可直接交给 mermaid）。无 mermaid 时返回空数组。
+- 口径：key 用内容哈希而非块地址——块地址是位置型瞬时地址，嵌入展开会改变它，外壳与过滤器必须对同一批围栏算出同一组 key（v0.35）。
 - 错误：`DOC_NOT_FOUND`、`INDEX_UNAVAILABLE`、`VAULT_NOT_FOUND`。
 - 口径：只列待渲染资源，不渲染；未知围栏不列入（按代码块退化，spec §2.7）。
 
 ### 事件载荷（M3 S0 冻结）
 
-- `export.progress`：`{phase: "prepare"|"filter"|"render"|"pandoc"|"typst"|"write", pct: number}`（pct 0–100 单调；phase 语义随实现可缺省阶段，不得回退）。
+- `export.progress`：`{phase: "prepare"|"filter"|"pandoc"|"typst"|"write", pct: number}`（pct 0–100 单调；phase 语义随实现可缺省阶段，不得回退）。
 - `export.done`：`{path: string, format: "docx"|"pdf"|"typst"}`。失败不发 `export.done`，以命令错误返回为准。
 
 ## 维护

@@ -1,7 +1,7 @@
 # M3 分步建设计划：长文与导出（v0.5.0）
 
-> 状态：**S0–S3 完成（2026-12-04），S4 未开工**。本文件是 M3 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。S0 见 [s0 实施记录](s0-scope-contract.md) §7；S1 见 [s1 实施记录](s1-dialect-kernel.md) §7（spec v0.33）；S2 见 [s2 实施记录](s2-export-pipeline.md) §7（spec v0.34，黄金样例三件套入库）；S3 见 [s3 实施记录](s3-katex-mermaid.md) §7（E1 渲染证据 + E3 输入延迟对照）。
-> 分支：`v0.5.0`（S0 开工时从 `main` 新建）· 版本：0.5.0 · 契约：[spec.md](../spec.md)（v0.31 起，S0 升 v0.32）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
+> 状态：**S0–S3 完成（2026-12-04），自检修复（2026-12-05，spec v0.35），S4 未开工**。本文件是 M3 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。S0 见 [s0 实施记录](s0-scope-contract.md) §7；S1 见 [s1 实施记录](s1-dialect-kernel.md) §7（spec v0.33）；S2 见 [s2 实施记录](s2-export-pipeline.md) §7（spec v0.34，黄金样例三件套入库）；S3 见 [s3 实施记录](s3-katex-mermaid.md) §7（E1 渲染证据 + E3 输入延迟对照）。
+> 分支：`v0.5.0`（S0 开工时从 `main` 新建）· 版本：0.5.0 · 契约：[spec.md](../spec.md)（v0.35：S0 v0.32 → S1 v0.33 → S2 v0.34 → 自检修复 v0.35）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M2 已收口（v0.4.0 主验收 + v0.4.1 收口补丁 + v0.4.2 自检补丁，tag 不动）；**S0 先用真实材料写一篇长文（dogfood），据痛点清单收敛范围**（[roadmap §M3](../roadmap.md)）。
 
 ## 1. 目标与 DoD

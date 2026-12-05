@@ -86,7 +86,7 @@
 
 **4.2 一致性语料（铁律 6）**
 
-- `tests/corpus/m3-dialect-structure.json`：8 例语义结构对拍（编号/锚点/callout/脚注/交叉引用，不含字节坐标）；Rust `m3_corpus` 6/6（含 S0 四形态语料）与 TS `src/editor/dialect.ts` 镜像 9/9 同 JSON 对拍；TS 为纯函数模块，S3/S4 装饰层直接消费。
+- `tests/corpus/m3-dialect-structure.json`：8 例语义结构对拍（编号/锚点/callout/脚注/交叉引用，不含字节坐标）；Rust `m3_corpus` 6/6（含 S0 四形态语料）与 TS `src/editor/dialect.ts` 镜像同 JSON 对拍；TS 为纯函数模块，S3/S4 装饰层直接消费。
 - R1 事务语料 `block-id-transactions.json` 补 4 例（标题属性×块 ID 双向、图题注行、callout 行）；39 例双侧全绿（Rust corpus 3/3 + TS blockIds 24/24）。
 - 边界声明：TS 行级镜像只覆盖 ATX 标题（语料同此边界）；Setext 归 Rust 支持面。
 
@@ -104,4 +104,12 @@
 
 **门禁**：fmt/clippy（-D warnings）/cargo test 全绿；pnpm typecheck/lint/build/test（345 passed）全绿；check-version 0.5.0 / boundaries / doc-links / doc-sync 全绿。
 
-**自检修复（2026-12-04 二轮）**：探针暴露 6 处两侧镜像边界并修复锁死（`m3-dialect-structure.json` 14 例，双侧 6/6 + 15/15）：① 标题以 `#` 开头时 TS 误剥标题字符（不再二次剥 `#` 前缀）；② 空标题 `## {#sec:x}` 的属性块 TS 拒收（位置 0 边界对齐）；③ callout `>` 后多空格 TS 漏识别（`\s*` 对齐）；④ **脚注定义内的引用被计号**（spec 不做脚注套脚注——两侧改为定义内引用不计号，定义行上的图题注/交叉引用照常）；⑤ **围栏代码里的 `[^label]:` 假定义误识别**（Rust 行扫补围栏感知）；⑥ 重复 `fig/tbl/sec` id 解析首/末不一致（统一取首个）。另 `note_ref_links` 输出去重（列表重复项不再产生重复反链）。全量回归：cargo test 全绿、前端 351 passed、fmt/clippy/lint（新文件零告警）全绿。
+**自检修复（2026-12-04 二轮）**：探针暴露 6 处两侧镜像边界并修复锁死（`m3-dialect-structure.json` 14 例，双侧对拍全等）：① 标题以 `#` 开头时 TS 误剥标题字符（不再二次剥 `#` 前缀）；② 空标题 `## {#sec:x}` 的属性块 TS 拒收（位置 0 边界对齐）；③ callout `>` 后多空格 TS 漏识别（`\s*` 对齐）；④ **脚注定义内的引用被计号**（spec 不做脚注套脚注——两侧改为定义内引用不计号，定义行上的图题注/交叉引用照常）；⑤ **围栏代码里的 `[^label]:` 假定义误识别**（Rust 行扫补围栏感知）；⑥ 重复 `fig/tbl/sec` id 解析首/末不一致（统一取首个）。另 `note_ref_links` 输出去重（列表重复项不再产生重复反链）。全量回归：cargo test 全绿、前端 351 passed、fmt/clippy/lint（新文件零告警）全绿。
+
+**自检修复（2026-12-05，spec v0.35）**：
+
+- **两侧镜像 11 条分叉全部修复**（评审发现 + 探针补漏）：标题行内方言被 `continue` 跳过、标题/callout 标题/图 alt 丢行内代码、缩进 ATX（≤3 空格）漏识别、缩进代码块未掩码（假图题注会让后续图号整体错位）、脚注定义粒度（块 vs 行）、重复 `tbl_id` 编号、callout 识别范围、表题注「下一块是否真表格」、图题注属性容忍与 alt 解码、Setext 静默给错号、围栏定界串与 BOM 等。口径收窄：**引用块 / 列表项内的标题不计数、不给 `{#sec:id}` 锚点**（spec §2.7 已同步）；三线按源文本顺序、重复 ID 不去重编号（交叉引用取首个）。
+- 语料 `m3-dialect-structure.json` **14 → 64 例**（每条带中文 comment，Rust 侧强制），`m3_corpus.rs` 与 TS 侧下限断言改为精确值（语料缩水即红）。
+- **note_refs 逐项改写**：canonical 化失败（列表含非法项）时退化为逐项定点替换，不再整列表静默丢弃；候选文档仍无法改写时**显式记 `failed`**（`relocate_doc` / `links.rewrite` 两处），满足 spec §2.4「部分失败显式、可重试」。
+- **反链性能与悬空出口**：`properties` 无 `type` 索引且值为 JSON → 新增派生表 `note_ref_links`（NFC 目标列 + 目标/文档索引），`SCHEMA_VERSION` 7 → 8（旧库自动重建）；`view_perf.rs` 补 `backlinks` 冷启动 + p50/p95 用例（2k p95 2.80ms / 20k 35.5ms）；`links_for_source` 追加 note_ref 出链并按目标存在性置 `ok`/`dangling`（契约增量已登记 commands.md）。
+- 已知残余（记 architecture §7.2）：HTML 块内行内方言、多反引号行内代码、图片 src 含未转义 `)`、引用块内嵌套列表续行、引用块内 Setext、BOM 输入未锁语料；`links.changed` 不覆盖 note_ref 状态翻转。

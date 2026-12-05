@@ -202,16 +202,22 @@ sequenceDiagram
 | i18n / 无障碍 | 文案集中、语义化组件 | 开源用户增多 | 抽取字符串、键盘全覆盖 | S–M |
 | 写入协调（单写者 / 原子交换） | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 插件写入、多窗口/多 vault、共享 vault 或真实竞态报告 | 单实例锁 → 跨进程 advisory lock / 平台原子交换；**不把文档真相迁入数据库** | M–L |
 | 持久化审计 | `Actor::label` + `tracing` 的 write 事件（stderr） | 需要事后追查或插件 actor 归因 | 滚动 JSONL 到 app 日志目录（非 vault），保留期可配；后续升级为结构化 AuditEvent | S–M |
-| 编辑器 ↔ 内核块边界对拍（铁律 6 缺口） | 共享 R1 事务语料 `tests/corpus/block-id-transactions.json` 已含 trailer 类用例（v0.4.1，35 例两侧全绿） | M3/M4 编辑器装饰收口时 | `textBlocks()` 跳过「前一个兄弟是非文本块且本段仅含 `^id`」的 Paragraph，与内核 trailer 归属对齐；需先确认徽记装饰不依赖 textBlocks | S–M |
-| `dialect` 只读模式（spec §2.7 已知偏差） | `Registry.dialect` 已解析；写命令入口尚未统一 `ensure_writable` | M3 导出/方言落地前 | `Session` 持 `SUPPORTED_DIALECT`，`open_vault` 在 `dialect >` 支持时置只读并在 `VaultInfo` 告警；全部写命令入口加 `ensure_writable` | M |
-| frontmatter `note_ref` 随 rename 改链（spec §2.4 契约缺口） | `rename.rs` 只遍历 `doc.links` / `doc.assets` | M3 属性与链接收口 | 复用 `properties::parse` + `apply_property` 的 span 机制重写 `note_ref` / `note_refs` 值；spec §2.4 补「frontmatter note_ref 视为入链」 | M |
+| 编辑器 ↔ 内核块边界对拍（铁律 6 缺口） | 共享 R1 事务语料 `tests/corpus/block-id-transactions.json` 已含 trailer 类用例（v0.4.1 起 35 例，M3 S1 补至 39 例两侧全绿） | M3/M4 编辑器装饰收口时 | `textBlocks()` 跳过「前一个兄弟是非文本块且本段仅含 `^id`」的 Paragraph，与内核 trailer 归属对齐；需先确认徽记装饰不依赖 textBlocks | S–M |
+| `dialect` 只读模式（spec §2.7 已知偏差） | **M3 S1 已关闭**：`SUPPORTED_DIALECT` + `open_vault` 只读 + `VaultInfo` 告警 + 10 个写入口 `ensure_writable`（`tests/dialect_readonly.rs`） | dialect 值非法时当前 fail-open 为可写（应改为保守只读 + 告警） | 解析失败按「未知版本」只读处理并告警 | S |
+| frontmatter `note_ref` 随 rename 改链（spec §2.4 契约缺口） | **M3 S1 已关闭**：`rename.rs` 改写 `note_ref`/`note_refs`（canonical 化失败时退化为逐项定点替换）+ 反链三处取数；自检修复补「候选无法改写时显式记 failed」 | 悬空 note_ref 的展示出口 | `links_for_source` 并入 note_ref 出链并按目标存在性置 `Dangling` | S |
 | BOM 保留策略（spec §3.1 未定） | 读取时剥离 BOM，写回不恢复 | 出现带 BOM 的 vault（Windows 记事本 / Excel 导出） | `DocContent` 增 `had_bom`，写回时前置；spec §3.1 明确「保留」或「首次保存提示剥离」 | S |
 | 落盘保证（macOS `fsync` ≠ `F_FULLFSYNC`） | `sync_all` + 父目录 `sync_all`；`kill -9` 无半截文件已验证 | 断电级数据安全诉求 | `cfg(target_os="macos")` 下用 `fcntl(fd, F_FULLFSYNC)`；watcher 的 `with_follow_symlinks(false)` 在 macOS 后端不生效，需在 `process_batch` 的 `symlink_metadata` 分支补测试 | S–M |
 | 跨进程写锁 | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 多窗口 / 多 vault / 共享 vault 出现真实竞态 | 单实例锁 → 跨进程 advisory lock（不迁数据库真相） | M–L |
 | 大库渲染（FileTree / 表格无虚拟化） | 20k 文件下每次光标移动 O(n) 重建树 | M4 性能发布门 | 虚拟化 + `entries` 身份稳定化（`useMemo`） | M |
 | 前端每击键多次全文档解析 | `blockIds.ts` 每次 docChanged 都 `parser.parse(全文)` | 3 万字文档的 16ms 帧预算 | 改用 `syntaxTree(state)` 增量树 + `textBlocks` 按 doc 缓存 | M |
 | ⌘P 在 20k 候选下的 fuzzy 耗时 | 每次调用 `new Intl.Segmenter`（实测 20k 约 200ms/击键） | 大库 dogfood | 模块级 Segmenter + 防抖 + 候选截断 | S–M |
-| 导出管线（铁律 8 零基础设施） | spec §2.8 已冻结；无版本 pin、无黄金样例、无 CI | M3 开工 | Pandoc/Typst 版本 pin 文件 + 黄金样例（docx / typst 源 / PDF）+ CI job | M |
+| 导出管线（铁律 8 零基础设施） | **M3 S2 已落地**：pin 文件 + 黄金样例三件套 + `accept-m3-export.sh`；自检修复补 bundle 随包、vault 边界、图片预物化与告警即失败 | 黄金样例对拍入 CI（CI job 仍缺） | nightly 增加 `fetch-export-deps.sh` + `accept-m3-export.sh` | S |
+| 视图行集静态导出 | `iris` 块导出为代码块 + 说明文字（spec §2.8 / ADR-0018） | 用户要「把视图当表格交出去」 | 导出时按 `view_query` 渲染静态表 | M |
+| 图片宽度 / 对齐控制 | Markdown 无标准写法，导出按原尺寸 | 真实排版需求出现（dogfood P-01 邻近） | 扩展属性块（需三形态） | S–M |
+| 无头 / CLI 导出 | v1 仅应用内导出（R9：mermaid 依赖 WebView） | 需要脚本化批量导出 | 自带 mermaid 渲染器或预渲染通道 | M |
+| 两侧镜像未覆盖边界（M3 自检后残余） | `m3-dialect-structure.json` 64 例双侧对拍；未锁：HTML 块内行内方言、多反引号行内代码、图片 src 含未转义 `)`、引用块内嵌套列表续行、引用块内 Setext、BOM 输入 | 上述任一边界在真实文档里出现分叉 | 逐条补语料并对齐（TS 需块级 HTML 掩码 / 列表栈精确化） | S–M |
+| note_ref 状态变更通知 | note_ref 派生表 + 查询时计算状态（不会陈旧） | 反链面板需要自动刷新 | `links.changed` 增补 note_ref 目标变更（目标创建/删除时通知来源文档） | S |
+| PDF 标题页与文档元数据 | 模板不渲染标题页；docx 由 Pandoc 生成 Title 段 | 投稿版 PDF 需要标题页/作者 | 模板补 `#set document` 与标题页 | S |
 | 协作 | **明确不做** | 永不（除非另立产品） | 需重审数据模型 | XL |
 
 > “事务型存储”在本项目中只允许指**写入协调或恢复日志**（且必须可丢弃）；把文档正文迁入数据库会违反公理 2 与 spec I1–I3，已由 [decisions.md](decisions.md) ADR-0003 排除。
