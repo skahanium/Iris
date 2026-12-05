@@ -177,6 +177,8 @@ PY
   run "pnpm test" pnpm test
   run "pnpm build" pnpm build
   run "Tauri 构建（debug --no-bundle）" pnpm tauri build --debug --no-bundle
+  run "证据写入守卫 自检" bash "$ROOT/scripts/check-evidence-writes.sh" --self-test
+  run "证据写入守卫" bash "$ROOT/scripts/check-evidence-writes.sh"
   run "check-boundaries 自检" bash "$ROOT/scripts/check-boundaries.sh" --self-test
   run "check-boundaries" bash "$ROOT/scripts/check-boundaries.sh"
   run "check-doc-links 自检" bash "$ROOT/scripts/check-doc-links.sh" --self-test

@@ -50,8 +50,9 @@ jobs:
       - name: 崩溃注入 50 轮
         run: bash scripts/crash-write.sh
 
+      # 证据写临时目录：脚本不再缺省写已入库的 docs/m1a/evidence/v0.2.3（维护规则 8）。
       - name: 磁盘满（模拟小卷）
-        run: bash scripts/disk-full-check.sh --require-disk-full
+        run: bash scripts/disk-full-check.sh --require-disk-full --out "$RUNNER_TEMP/iris-disk-full"
 
       - name: 错误矩阵（含磁盘满 opt-in）
         run: cargo test -p iris-core --test error_matrix -- --include-ignored
@@ -63,10 +64,10 @@ jobs:
       - name: 视图查询性能门（spec §4.1：2k p95<50ms / 20k p95<200ms）
         run: bash scripts/perf-views.sh --full --out "$RUNNER_TEMP/iris-views-perf"
 
-      - name: M2 DoD 与编辑 E1（此前零 CI 覆盖）
+      # 证据写临时目录：脚本不再缺省写已入库的 docs/m2/evidence/v0.4.1（维护规则 8）。
+      - name: M2 DoD（headless；编辑 E1 需真实应用，已移到 gui-evidence）
         run: |
-          bash scripts/accept-m2-dod.sh
-          bash scripts/accept-m2-edit.sh
+          bash scripts/accept-m2-dod.sh --out "$RUNNER_TEMP/iris-m2-dod"
 
       # 现场 PDF vs 入库基线；77 = SKIP（warning + summary，不计入通过）。
       - name: 黄金样例对拍（M3 S2；77 = SKIP）
@@ -93,8 +94,9 @@ jobs:
           name: nightly-evidence-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/iris-views-perf/m2-views-perf.txt
-            docs/m1a/evidence/v0.2.3
-            docs/m2/evidence/v0.4.1
+            ${{ runner.temp }}/iris-disk-full
+            ${{ runner.temp }}/iris-m2-dod
+            ${{ runner.temp }}/iris-m2-edit
           retention-days: 30
           if-no-files-found: warn
 
@@ -116,11 +118,16 @@ jobs:
       - name: 构建
         run: cargo build --workspace --locked && pnpm install --frozen-lockfile
 
+      # 显式给 --out：脚本不再缺省写已入库的 docs/m1a/evidence/v0.2.3（维护规则 8）。
       - name: E1 真实应用崩溃证据
-        run: bash scripts/crash-app-e1.sh
+        run: bash scripts/crash-app-e1.sh --out "$RUNNER_TEMP/iris-crash-app-e1"
 
       - name: S3 接受脚本
         run: bash scripts/accept-s3.sh
+
+      # 需要真实应用窗口：hardening job 不构建 iris-app，放这里（workflow_dispatch）。
+      - name: M2 编辑 E1（真实应用）
+        run: bash scripts/accept-m2-edit.sh --out "$RUNNER_TEMP/iris-m2-edit"
 
       # 显式给 --out：脚本不再缺省写 docs/m1b/evidence/v0.3.0（那是已入库历史证据）。
       - name: GUI 性能 / 冷启动 / 内存（strict）
@@ -133,6 +140,6 @@ jobs:
           name: nightly-gui-evidence-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/iris-gui-perf/perf-gui.txt
-            docs/m1a/evidence/v0.2.3
+            ${{ runner.temp }}/iris-crash-app-e1
           retention-days: 30
           if-no-files-found: warn

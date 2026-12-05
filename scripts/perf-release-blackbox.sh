@@ -12,7 +12,8 @@ set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/release/iris-app"
-OUT="$ROOT/docs/m1a/evidence/v0.2.3"
+. "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_out perf-release-blackbox)"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 mkdir -p "$OUT"

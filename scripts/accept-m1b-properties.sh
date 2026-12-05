@@ -19,7 +19,8 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m1b/evidence/v0.3.0"
+. "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_out accept-m1b-properties)"
 mkdir -p "$VAULT" "$EV" "$OUT"
 
 # 语料：注释 + 未知键用于字节保留断言

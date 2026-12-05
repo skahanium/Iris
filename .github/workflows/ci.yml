@@ -63,6 +63,9 @@ jobs:
       - name: Tauri 构建（校验配置 / CSP / ACL）
         run: pnpm tauri build --debug --no-bundle
 
+      - name: 证据写入守卫（含自检）
+        run: bash scripts/check-evidence-writes.sh --self-test && bash scripts/check-evidence-writes.sh
+
       - name: 边界检查（含自检）
         run: bash scripts/check-boundaries.sh --self-test && bash scripts/check-boundaries.sh
 

@@ -7,7 +7,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$ROOT/docs/m1b/evidence/v0.3.0"
+. "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_out perf-search)"
 FULL=0
 for arg in "$@"; do
   case "$arg" in

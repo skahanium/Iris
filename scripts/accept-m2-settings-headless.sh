@@ -17,7 +17,8 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m2/evidence/v0.4.0"
+. "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_out accept-m2-settings-headless)"
 mkdir -p "$VAULT" "$EV" "$OUT"
 
 cat >"$VAULT/iris.yaml" <<'YAML'

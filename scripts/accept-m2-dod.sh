@@ -4,16 +4,107 @@
 # 1. 金样执行（tests/corpus/m2-queries.json 11/11 对拍）；
 # 2. curated 语料全量执行（dogfood/m1b 120 条文献，10 个代表性查询；精确行数断言）；
 # 3. 视图文件 git 版本化：真实 git 提交 / diff / 合并样例。
-# 证据写 docs/m2/evidence/v0.4.1/m2-dod-report.txt。
 #
-# 用法：bash scripts/accept-m2-dod.sh
+# 用法：bash scripts/accept-m2-dod.sh [--out <目录>] [--force] [--help]
+#   v0.5.0 起不再缺省写 docs/m2/evidence/v0.4.1/：那是已提交的 M2 历史证据，
+#   每次手动触发都会覆盖它（docs/README 维护规则 8）。缺省写入 ${TMPDIR} 下的临时目录。
+#   判定逻辑与退出码不变，只改证据落盘位置。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$ROOT/docs/m2/evidence/v0.4.1"
+
+usage() {
+  cat <<'EOF'
+用法：bash scripts/accept-m2-dod.sh [--out <目录>] [--force] [--help]
+  --out <目录>  证据输出目录（等价环境变量 IRIS_EVIDENCE_OUT）；
+                缺省写入 ${TMPDIR} 下的临时目录并打印路径，不碰任何已入库证据
+  --force       允许 --out 指向已入库证据目录（会覆盖历史证据，docs/README 维护规则 8）
+  --help        显示本帮助
+EOF
+}
+
+FORCE=0
+OUT="${IRIS_EVIDENCE_OUT:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out)
+      OUT="${2:-}"
+      [ -n "$OUT" ] || {
+        echo "--out 需要目录参数" >&2
+        exit 2
+      }
+      shift
+      ;;
+    --force) FORCE=1 ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "未知参数：$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+# 归一化为绝对路径（目录可能尚不存在）；本脚本会 cd 进临时 git 仓库，必须用绝对路径。
+resolve_out() {
+  local p="$1" dir base
+  base="$(basename "$p")"
+  dir="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P || true)"
+  if [ -n "$dir" ]; then
+    printf '%s\n' "${dir%/}/${base}"
+  else
+    case "$p" in
+      /*) printf '%s\n' "$p" ;;
+      *) printf '%s\n' "${PWD}/${p}" ;;
+    esac
+  fi
+}
+
+OUT_DEFAULT=0
+if [ -n "$OUT" ]; then
+  OUT="$(resolve_out "$OUT")"
+  if [ "$FORCE" != "1" ]; then
+    TRACKED_COUNT="$(git -C "$ROOT" ls-files -- "$OUT" 2>/dev/null | wc -l | tr -d ' ' || true)"
+    REASON=""
+    if [ "${TRACKED_COUNT:-0}" -gt 0 ]; then
+      REASON="目录内已有 ${TRACKED_COUNT} 个 git 已跟踪文件"
+    fi
+    case "$OUT" in
+      *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)
+        if [ -n "$REASON" ]; then
+          REASON="${REASON}；命中历史里程碑证据目录"
+        else
+          REASON="命中历史里程碑证据目录"
+        fi
+        ;;
+    esac
+    if [ -n "$REASON" ]; then
+      {
+        echo "拒绝执行：--out 指向历史或已入库证据目录，不覆盖历史证据（docs/README 维护规则 8）"
+        echo "  目录：${OUT}"
+        echo "  判定：${REASON}"
+        echo "可执行做法："
+        echo "  1) 不传 --out：证据写入 \${TMPDIR} 下的临时目录并打印路径（缺省行为）"
+        echo "  2) 写到别处：bash scripts/accept-m2-dod.sh --out \"\${TMPDIR:-/tmp}/iris-m2-dod\""
+        echo "  3) 确需重写该目录：追加 --force（会覆盖已提交证据，须在版本分支上并同步更新文档）"
+      } >&2
+      exit 2
+    fi
+  fi
+else
+  TMP_BASE="${TMPDIR:-/tmp}"
+  OUT="$(mktemp -d "${TMP_BASE%/}/iris-m2-dod.XXXXXX")"
+  OUT_DEFAULT=1
+  echo "证据输出目录（缺省临时目录，未写入任何已入库证据目录）：$OUT"
+fi
+mkdir -p "$OUT"
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$OUT"
 
 echo "== 1. 金样执行（m2-queries.json 全量对拍）=="
 GOLDEN_LOG="$WORK/golden.txt"
@@ -137,3 +228,6 @@ cd "$ROOT"
 } | tee "$OUT/m2-dod-report.txt"
 
 echo "DoD 证据已写入 $OUT/m2-dod-report.txt"
+if [ "$OUT_DEFAULT" = "1" ]; then
+  echo "（缺省临时目录，未写入任何已入库证据目录；要归档请显式给 --out）"
+fi
