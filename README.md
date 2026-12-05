@@ -30,7 +30,7 @@ Tauri 2 · Rust 索引器（SQLite / 全文检索）· TypeScript + React + Code
 
 ## 开发
 
-前置：macOS 13+、Xcode Command Line Tools、Rust 1.94（`rust-toolchain.toml` 自动固定）、Node 26、pnpm 12。
+前置：macOS 13+、Xcode Command Line Tools、Rust 1.94（`rust-toolchain.toml` 自动固定）、Node 26、pnpm ≥11。
 
 ```bash
 pnpm install        # 安装前端依赖
