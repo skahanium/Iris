@@ -19,7 +19,6 @@ import {
   EditorView,
   ViewPlugin,
   WidgetType,
-  hoverTooltip,
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view";
@@ -61,9 +60,9 @@ const dialectField = StateField.define<DialectStructure>({
   update: (value, tr) => (tr.docChanged ? analyzeDialect(tr.state.doc.toString()) : value),
 });
 
-function tagRendered(el: HTMLElement, kind: string): HTMLElement {
+function tagRendered(el: HTMLElement, kind: string, state: "rendered" | "pending" = "rendered"): HTMLElement {
   el.setAttribute("data-longform", kind);
-  el.setAttribute("data-longform-state", "rendered");
+  el.setAttribute("data-longform-state", state);
   return el;
 }
 
@@ -144,18 +143,21 @@ class FootnoteMarkerWidget extends WidgetType {
   constructor(
     readonly number: number | null,
     readonly jumpTo: number | null,
+    readonly label: string,
   ) {
     super();
   }
   eq(other: FootnoteMarkerWidget): boolean {
-    return other.number === this.number;
+    return other.number === this.number && other.label === this.label;
   }
-  ignoreEvent(): boolean {
-    return false;
+  ignoreEvent(event: Event): boolean {
+    // mousemove 放行给编辑器（hoverTooltip 靠它触发预览）；click 自己处理跳转
+    return event.type === "mousemove" || event.type === "mouseover";
   }
   toDOM(): HTMLElement {
     const span = tagRendered(document.createElement("span"), "fn-marker");
     span.className = "cm-fn-marker";
+    span.setAttribute("data-fn-label", this.label);
     span.textContent = String(this.number ?? "?");
     span.title = "脚注（点击跳到定义）";
     span.setAttribute("role", "doc-noteref");
@@ -248,7 +250,7 @@ class FigureWidget extends WidgetType {
   }
   toDOM(): HTMLElement {
     // 行内 widget（不用 block 替换：CM6 要求块替换整行对齐，图可能嵌在句中）
-    const figure = tagRendered(document.createElement("span"), "figure");
+    const figure = tagRendered(document.createElement("span"), "figure", "pending");
     figure.className = "cm-figure";
     const frame = document.createElement("div");
     frame.className = "cm-figure-frame";
@@ -267,12 +269,47 @@ class FigureWidget extends WidgetType {
           ? `图 ${this.number}`
           : this.image.alt;
     figure.appendChild(cap);
+    // 图片布局落定（load / error / 不可用）前保持 pending：img.complete 对**尚无
+    // src** 的元素返回 true，等待方按 complete 放行会在 resolveAsset 回来后被图片
+    // 加载的布局位移打个措手不及（滚动落点漂移、截图错位）
+    const settle = () => figure.setAttribute("data-longform-state", "rendered");
+    const markMissing = () => {
+      frame.classList.add("cm-figure-missing");
+      frame.textContent = "〔插图不可用〕";
+    };
     void resolveAsset(this.image.src).then((url) => {
       if (url) {
+        // 有固有尺寸记录时先按宽高预留占位（width/height 属性推导 aspect-ratio），
+        // 图片解码完成前布局不塌缩——widget 重建时不再跳动（CLS）
+        const dims = figureDimCache.get(url);
+        if (dims) {
+          img.width = dims.width;
+          img.height = dims.height;
+        }
+        img.addEventListener(
+          "load",
+          () => {
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              img.width = img.naturalWidth;
+              img.height = img.naturalHeight;
+              figureDimCache.set(url, { width: img.naturalWidth, height: img.naturalHeight });
+            }
+            settle();
+          },
+          { once: true },
+        );
+        img.addEventListener(
+          "error",
+          () => {
+            markMissing();
+            settle();
+          },
+          { once: true },
+        );
         img.src = url;
       } else {
-        frame.classList.add("cm-figure-missing");
-        frame.textContent = "〔插图不可用〕";
+        markMissing();
+        settle();
       }
     });
     return figure;
@@ -335,6 +372,8 @@ class FootnoteEndListWidget extends WidgetType {
 // ==================== 资源解析（图题注用） ====================
 
 const assetCache = new Map<string, Promise<string | null>>();
+// 图片固有尺寸缓存：toDOM 重建时先按固有宽高占位，避免异步加载完成后的布局跳动（CLS）
+const figureDimCache = new Map<string, { width: number; height: number }>();
 
 function resolveAsset(rel: string): Promise<string | null> {
   let hit = assetCache.get(rel);
@@ -558,7 +597,7 @@ function buildViews(state: EditorState): ViewsResult {
       from,
       to,
       deco: Decoration.replace({
-        widget: new FootnoteMarkerWidget(r.number, def ? at(def.bodyFrom) : null),
+        widget: new FootnoteMarkerWidget(r.number, def ? at(def.bodyFrom) : null, r.label),
       }).range(from, to),
     });
   }
@@ -676,15 +715,23 @@ function collectMarginNotes(state: EditorState): MarginNote[] {
 const marginPlugin = ViewPlugin.fromClass(
   class {
     root: HTMLElement;
+    preview: HTMLElement;
     notes: MarginNote[] = [];
     mediaCleanup: (() => void) | null = null;
     onScroll: (() => void) | null = null;
+    onMove: ((e: MouseEvent) => void) | null = null;
+    onLeave: (() => void) | null = null;
+    hoveredLabel: string | null = null;
     constructor(readonly view: EditorView) {
       lastView = view;
       this.root = document.createElement("div");
       this.root.className = "cm-margin-notes";
+      this.preview = document.createElement("div");
+      this.preview.className = "cm-fn-preview";
+      this.preview.style.display = "none";
       this.notes = collectMarginNotes(view.state);
       view.dom.appendChild(this.root);
+      view.dom.appendChild(this.preview);
       // 内容渲染不读布局（构造/update 阶段读布局会被 CM6 判定插件 crash）；
       // 位置只在 requestMeasure 的 read/write 阶段算。
       this.renderContent();
@@ -697,6 +744,22 @@ const marginPlugin = ViewPlugin.fromClass(
       // 滚动会改变引用的视口坐标 → 重新定位
       this.onScroll = () => this.position();
       view.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
+      // 悬停预览：target 命中（hoverTooltip 的 posAtCoords 边界判定对行内
+      // 替换 widget 不可靠——映射到区间端点后盒模型校验常失败）
+      this.onMove = (e: MouseEvent) => {
+        const el = e.target instanceof Element ? e.target.closest(".cm-fn-marker") : null;
+        const label = el?.getAttribute("data-fn-label") ?? null;
+        if (label === this.hoveredLabel) return;
+        this.hoveredLabel = label;
+        this.renderPreview();
+        this.position(); // 与页边注同一套 MeasureRequest 定位（事件里手算坐标不可靠）
+      };
+      this.onLeave = () => {
+        this.hoveredLabel = null;
+        this.preview.style.display = "none";
+      };
+      view.contentDOM.addEventListener("mousemove", this.onMove, { passive: true });
+      view.contentDOM.addEventListener("mouseleave", this.onLeave);
       // 窗口跨断点（≤880px ↔ 宽屏）时切换 rail/end 模式（spec §3.5 窄屏退化）
       if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
         const mq = window.matchMedia(`(max-width: ${NARROW_MAX}px)`);
@@ -719,6 +782,24 @@ const marginPlugin = ViewPlugin.fromClass(
         this.position();
       }
     }
+    /** 悬停预览内容（不读布局）。 */
+    renderPreview() {
+      const def = this.notes.find((n) => n.label === this.hoveredLabel);
+      this.preview.replaceChildren();
+      if (!def) {
+        this.preview.style.display = "none";
+        return;
+      }
+      const num = document.createElement("span");
+      num.className = "cm-fn-preview-num";
+      num.textContent = String(def.number ?? "?");
+      this.preview.appendChild(num);
+      const body = document.createElement("span");
+      body.textContent = def.body;
+      this.preview.appendChild(body);
+      this.preview.style.display = "";
+    }
+
     /** 只建元素、不读布局。 */
     renderContent() {
       this.root.replaceChildren();
@@ -750,7 +831,22 @@ const marginPlugin = ViewPlugin.fromClass(
           const view = this.view;
           const editorRect = view.dom.getBoundingClientRect();
           const contentRect = view.contentDOM.getBoundingClientRect();
-          return this.notes.map((note) => {
+          // 悬停预览：锚定被悬停脚注的首个引用位置
+          let preview = null;
+          if (this.hoveredLabel) {
+            const anchor = this.notes.find((n) => n.label === this.hoveredLabel);
+            const coords = anchor ? view.coordsAtPos(anchor.pos) : null;
+            if (coords) {
+              const h = this.preview.offsetHeight;
+              preview = {
+                top: coords.top - editorRect.top - h - 6,
+                left: Math.max(0, coords.left - editorRect.left),
+              };
+            }
+          }
+          return {
+            preview,
+            notes: this.notes.map((note) => {
             const coords = view.coordsAtPos(note.pos);
             // 引用不在可视区内（滚过 / 在折叠下方）→ 不显示该条页边注
             if (!coords || coords.bottom < editorRect.top || coords.top > editorRect.bottom) {
@@ -761,13 +857,21 @@ const marginPlugin = ViewPlugin.fromClass(
               top: coords.top - editorRect.top,
               left: contentRect.right - editorRect.left + 12,
             };
-          });
+            }),
+          };
         },
         write: (layout) => {
+          if (layout.preview) {
+            this.preview.style.top = `${layout.preview.top}px`;
+            this.preview.style.left = `${layout.preview.left}px`;
+          } else if (!this.hoveredLabel) {
+            this.preview.style.display = "none";
+          }
+          const noteLayout = layout.notes;
           let lastBottom = -Infinity;
           for (let i = 0; i < elements.length; i++) {
             const el = elements[i];
-            const l = layout[i];
+            const l = noteLayout[i];
             if (!l) break;
             if (!l.show) {
               el.style.display = "none";
@@ -786,40 +890,14 @@ const marginPlugin = ViewPlugin.fromClass(
     destroy() {
       this.mediaCleanup?.();
       if (this.onScroll) this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+      if (this.onMove) this.view.contentDOM.removeEventListener("mousemove", this.onMove);
+      if (this.onLeave) this.view.contentDOM.removeEventListener("mouseleave", this.onLeave);
       this.root.remove();
+      this.preview.remove();
     }
   },
 );
 
-
-// ==================== 悬停预览 ====================
-
-const footnoteHover = hoverTooltip((view, pos) => {
-  const bom = view.state.doc.toString().charCodeAt(0) === 0xfeff ? 1 : 0;
-  const d = view.state.field(dialectField);
-  const hit = d.footnoteRefs.find((r) => pos >= r.from + bom && pos < r.to + bom);
-  if (!hit) return null;
-  const def = d.footnotes.find((f) => f.label === hit.label);
-  if (!def) return null;
-  return {
-    pos: hit.from + bom,
-    above: true,
-    create: () => {
-      const dom = document.createElement("div");
-      dom.className = "cm-fn-preview";
-      const num = document.createElement("span");
-      num.className = "cm-fn-preview-num";
-      num.textContent = String(hit.number ?? "?");
-      dom.appendChild(num);
-      const body = document.createElement("span");
-      body.textContent = view.state.doc
-        .sliceString(def.bodyFrom + bom, def.bodyTo + bom)
-        .trim();
-      dom.appendChild(body);
-      return { dom };
-    },
-  };
-});
 
 // ==================== 装配 ====================
 
@@ -831,7 +909,6 @@ export function longformViewsExtension(): Extension {
     viewsField,
     EditorView.decorations.from(viewsField, (v) => v.deco),
     marginPlugin,
-    footnoteHover,
     EditorView.updateListener.of((u) => {
       lastView = u.view;
     }),

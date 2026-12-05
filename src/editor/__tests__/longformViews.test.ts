@@ -98,8 +98,13 @@ function count(view: EditorView, kind: string): number {
   ).length;
 }
 
+/** 让 resolveAsset 微任务链走完（jsdom 下 asset_url 不可用 → 图注走「不可用」落定）。 */
+function settleAsync(): Promise<void> {
+  return new Promise((r) => setTimeout(r, 0));
+}
+
 describe("S4 渲染：编号与题注", () => {
-  it("标题自动编号 / 图题注 / 表题注取解析层计数", () => {
+  it("标题自动编号 / 图题注 / 表题注取解析层计数", async () => {
     const view = mount(FIXTURE);
     const dom = view.contentDOM;
     const headingNumbers = [...dom.querySelectorAll(".cm-heading-number")].map(
@@ -111,13 +116,20 @@ describe("S4 渲染：编号与题注", () => {
     expect(numbered).toEqual(["1"]);
     expect(headingNumbers).toEqual(["1"]);
     expect(count(view, "heading-number")).toBe(1);
-    expect(count(view, "figure")).toBe(1);
+    // 图题注在图片落定前保持 pending（回归锁：img.complete 对尚无 src 的元素
+    // 返回 true，等待方按 complete 放行会被图片加载的布局位移打措手不及）
+    expect(
+      dom.querySelector('[data-longform="figure"]')?.getAttribute("data-longform-state"),
+    ).toBe("pending");
+    expect(count(view, "figure")).toBe(0);
     expect(texts(view)).toContain("图 1 · 流程示意");
     expect(count(view, "table-caption")).toBe(1);
     expect(texts(view)).toContain("表 1 · 参数量对比");
     // 标记显隐：题注语法不在渲染态文本里
     expect(texts(view)).not.toContain("{#fig:flow}");
     expect(texts(view)).not.toContain("Table:");
+    await settleAsync();
+    expect(count(view, "figure")).toBe(1);
   });
 });
 
@@ -197,6 +209,21 @@ describe("S4 渲染：脚注", () => {
         '[data-longform="fn-margin"][data-longform-state="rendered"]',
       ).length,
     ).toBe(0);
+  });
+
+  it("悬停脚注标记 → 悬停预览（target 命中）", () => {
+    const view = mount(FIXTURE);
+    const marker = view.contentDOM.querySelector(".cm-fn-marker") as HTMLElement;
+    expect(marker).toBeTruthy();
+    const preview = view.dom.querySelector(".cm-fn-preview") as HTMLElement;
+    expect(preview).toBeTruthy();
+    expect(preview.style.display).toBe("none");
+    marker.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    expect(preview.style.display).not.toBe("none");
+    expect(preview.textContent).toContain("甲");
+    // 移出标记 → 隐藏
+    view.contentDOM.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    expect(preview.style.display).toBe("none");
   });
 
   it("脚注定义块样式化并隐藏 `[^label]:` 标记", () => {

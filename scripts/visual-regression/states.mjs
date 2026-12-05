@@ -64,6 +64,44 @@ const OPEN_DOC = {
 };
 
 /**
+ * 布局稳定后自校准滚动：先等字体/图片/异步 widget 落位，再滚动并要求目标
+ * 落点**连续三次**不变才通过。字体换入、图片解码都会改变行高，滚动落点跟着
+ * 漂——实测整页位移 dy≥30px，同一状态两种截图（假阳性 diff）。一次性
+ * scrollIntoView 无法保证后续布局不再变，自校准可以。
+ */
+const settleScroll = (selector, wait = 300) => ({
+  js: `(async () => {
+    const wait = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    await Promise.all([...document.images].map((img) => img.complete ? Promise.resolve() : new Promise((r) => {
+      img.addEventListener("load", r, { once: true });
+      img.addEventListener("error", r, { once: true });
+      setTimeout(r, 3000);
+    })));
+    let stable = 0;
+    const pendingDeadline = Date.now() + 10000;
+    while (Date.now() < pendingDeadline && stable < 3) {
+      const pending = document.querySelectorAll('[data-longform-state="pending"]').length;
+      stable = pending === 0 ? stable + 1 : 0;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) throw new Error("视觉回归：滚动目标不存在：" + ${JSON.stringify(selector)});
+    let last = -1, stableTop = 0;
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline && stableTop < 3) {
+      el.scrollIntoView({ block: "center" });
+      await wait();
+      const top = Math.round(el.getBoundingClientRect().top);
+      stableTop = top === last ? stableTop + 1 : 0;
+      last = top;
+    }
+    if (stableTop < 3) throw new Error("视觉回归：滚动落点未稳定：" + ${JSON.stringify(selector)});
+  })()`,
+  wait,
+});
+
+/**
  * @typedef {{ name: string, mode?: string, viewports?: string[], keepToast?: boolean, ready: string, actions: Array<{ js: string, input?: string, hover?: string, wait?: number, ready?: string }> }} VrState
  */
 
@@ -130,16 +168,7 @@ export const STATES = [
       { js: `0`, ready: `[data-longform="callout"][data-longform-state="rendered"]` },
       { js: `0`, ready: `[data-longform="fn-margin"][data-longform-state="rendered"]` },
       // 页边注只显示视口内引用的：把脚注行滚入视口（与 E1 口径一致）
-      {
-        js: `(async () => {
-          const wait = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          const el = document.querySelector('[data-longform="fn-marker"]');
-          if (!el) throw new Error("视觉回归：脚注标记不存在");
-          el.scrollIntoView({ block: "center" });
-          await wait();
-        })()`,
-        wait: 400,
-      },
+      settleScroll('[data-longform="fn-marker"]'),
     ],
   },
   {
@@ -152,15 +181,37 @@ export const STATES = [
       OPEN_FOLDER,
       OPEN_DOC_S4,
       { js: `0`, ready: `[data-longform="fn-end"][data-longform-state="rendered"]` },
+      settleScroll(".cm-fn-end"),
+    ],
+  },
+  {
+    // S4 脚注悬停预览（hoverTooltip）
+    name: "25-s4-fn-preview",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC_S4,
+      { js: `0`, ready: `[data-longform="fn-marker"][data-longform-state="rendered"]` },
+      // 先把脚注标记滚入视口（悬停目标在视口外时 CDP 鼠标事件落空）
+      settleScroll('[data-longform="fn-marker"]'),
+      // 预览元素常驻（display:none）：悬停后再等它变为可见（不可见即失败）
+      { hover: `.cm-fn-marker`, wait: 600 },
       {
         js: `(async () => {
+          const deadline = Date.now() + 5000;
+          let visible = false;
+          while (Date.now() < deadline) {
+            const p = document.querySelector(".cm-fn-preview");
+            if (p && getComputedStyle(p).display !== "none") { visible = true; break; }
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          if (!visible) throw new Error("视觉回归：脚注悬停预览未出现");
           const wait = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          const el = document.querySelector(".cm-fn-end");
-          if (!el) throw new Error("视觉回归：文末脚注列表不存在");
-          el.scrollIntoView({ block: "center" });
           await wait();
         })()`,
-        wait: 400,
+        wait: 300,
       },
     ],
   },

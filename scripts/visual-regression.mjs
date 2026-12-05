@@ -295,6 +295,18 @@ async function captureState(cdp, state, viewport) {
       `(async () => {
         const raf2 = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         await new Promise((r) => setTimeout(r, 400));
+        // 图题注等异步加载的图片必须先落位：否则滚动定位后再布局位移 → 截图错位
+        await Promise.all(
+          [...document.images].map((img) =>
+            img.complete
+              ? Promise.resolve()
+              : new Promise((r) => {
+                  img.addEventListener("load", r, { once: true });
+                  img.addEventListener("error", r, { once: true });
+                  setTimeout(r, 3000);
+                }),
+          ),
+        );
         let stable = 0;
         const deadline = Date.now() + 10000;
         while (Date.now() < deadline && stable < 3) {

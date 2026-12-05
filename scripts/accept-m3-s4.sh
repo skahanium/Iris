@@ -234,6 +234,27 @@ print("断言通过：counts=" + json.dumps(c, ensure_ascii=False))
 PY
 }
 
+wait_counts() { # 期望表达式 超时秒 → stdout 为最终计数 json；失败返回 1
+  # 图注 pending→rendered 会补报第二条 marker，不能只读 wait_marker 后的那一次；
+  # 轮询到计数达标（或超时）再断言，去掉对 sleep 时序的依赖
+  local expect="$1" timeout="${2:-30}"
+  local deadline=$(( $(date +%s) + timeout ))
+  local json=""
+  while :; do
+    json="$(latest_counts)"
+    if assert_counts "$json" "$expect" >/dev/null 2>&1; then
+      echo "$json"
+      return 0
+    fi
+    [ "$(date +%s)" -lt "$deadline" ] || break
+    sleep 0.5
+  done
+  echo "$json"
+  echo "轮询 ${timeout}s 计数仍未达标" >&2
+  assert_counts "$json" "$expect" >&2 || true
+  return 1
+}
+
 shot_window() { # 输出文件
   local shot="$1"
   local winid_src="$WORK/winid.swift"
@@ -312,12 +333,12 @@ fi
 
 echo "== 宽屏段：等待 longform_views_rendered"
 wait_marker "longform_views_rendered" 200 || die "未收到 longform_views_rendered marker（截图字节数不能替代 DOM 断言）"
-sleep 1
-WIDE="$(latest_counts)"
-echo "wide_counts=${WIDE}"
-assert_counts "$WIDE" \
+# 图题注图片异步加载：等落位再截图（否则滚动/截图时机影响版面）
+sleep 2
+WIDE="$(wait_counts \
   "callout>=2 callout_unknown>=1 figure>=1 table_caption>=1 heading_number>=1 crossref>=5 crossref_dangling>=1 footnote_marker>=3 margin_note>=2 footnote_end=0" \
-  || die "宽屏段 marker 断言未通过"
+  30)" || die "宽屏段 marker 断言未通过"
+echo "wide_counts=${WIDE}"
 
 echo "== 宽屏截图"
 SHOT_WIDE="$EV/m3-s4-wide.png"
@@ -333,10 +354,8 @@ if ! osascript -e 'tell application "System Events" to tell process "iris-app" t
 fi
 sleep 0.5
 wait_marker_count "longform_views_rendered" 2 300 || die "窄屏段未收到新的 longform_views_rendered（模式切换后计数未刷新？）"
-sleep 1
-NARROW="$(latest_counts)"
+NARROW="$(wait_counts "footnote_end>=1 margin_note=0" 30)" || die "窄屏段 marker 断言未通过"
 echo "narrow_counts=${NARROW}"
-assert_counts "$NARROW" "footnote_end>=1 margin_note=0" || die "窄屏段 marker 断言未通过"
 
 echo "== 窄屏截图"
 SHOT_NARROW="$EV/m3-s4-narrow.png"

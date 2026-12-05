@@ -76,15 +76,14 @@
 - **callout 用行装饰画卡片**（不是块替换）：与嵌套的公式/mermaid 块替换零冲突，光标在卡内编辑时卡片结构不跳变；`> ` 前缀与 `[!type]` 标记随光标显隐（spec §3.1）。未知类型退化引用块 + 「未知：type」标注。
 - **图题注用行内 widget**（不用 block 替换：CM6 要求块替换整行对齐，图可能嵌在句中）；独占整行时行装饰居中。插图经只读 IPC `asset_url` 解析绝对路径 → `convertFileSrc` 显示；解析失败退「〔插图不可用〕」。无 `{#fig:id}` 的普通图片渲染图 + 无编号题注（语料 `fig-caption-no-id` 的 render 形态）。
 - 交叉引用渲染「图 N」「表 N」「N.N 节」；`{-}` 目标渲染标题文字；悬空渲染 `id（目标已删除）`（与导出侧同口径）；点击/Enter 跳转目标（键盘可达）。
-- 脚注：上标标记（重复引用同号）；定义块样式化并把 `[^label]:` 换成「注 N」徽记；**页边注层**（右窄槽 116px、11px 次要色、编号朱砂）+ 悬停预览（`hoverTooltip`）；≤880px 或页边槽宽度不足 → 文末脚注列表（双向跳转）。页边注层内容与定位分离：内容在构造/update 渲染（不读布局），定位只在 `measure()`（CM6 禁止在 update 阶段读布局）。
-- 页边注层内容渲染在构造期与 update 直接执行、位置只在 `measure()` 算——CM6 禁止在 update 阶段读布局（插件会被判 crash）。
+- 脚注：上标标记（重复引用同号）；定义块样式化并把 `[^label]:` 换成「注 N」徽记；**页边注层**（右窄槽 116px、11px 次要色、编号朱砂）+ 自持悬停预览；≤880px 或页边槽宽度不足 → 文末脚注列表（双向跳转）。页边注层内容与定位分离：内容在构造/update 渲染（不读布局），定位只在 `requestMeasure({read, write})` 里读（CM6 禁止在 update 阶段读布局）。
 - 标题自动编号（`1` / `1.1`）：解析层计数，非语法标记恒显。
 
 **IPC（铁律 9）**：新增只读 IPC `asset_url`（`docs/commands.md` 已登记）：vault 相对附件路径 → 绝对路径，走 `path::resolve_read_target`（§2.9 边界）。
 
 **Marker**：`longform_views_rendered`（10 项：callout / callout_unknown / figure / table_caption / heading_number / crossref / crossref_dangling / footnote_marker / margin_note / footnote_end），DOM 侧走 `data-longform` + `data-longform-state="rendered"`（与 S3 同约定）。
 
-**测试**：`longformViews.test.ts` 16 项（编号与题注、交叉引用与跳转、脚注标记与文末列表、callout 卡片与标记显隐、源码模式、语料渲染一致性 5 例）；全量前端 48 文件 484 passed。
+**测试**：`longformViews.test.ts` 18 项（编号与题注、交叉引用与跳转、脚注标记与文末列表、callout 卡片与标记显隐、悬停预览、源码模式、语料渲染一致性 5 例）；全量前端 48 文件 486 passed。
 
 **E1（`scripts/accept-m3-s4.sh`，真实应用）**：宽屏段 `longform_views_rendered` 十项断言全过
 （callout 2 / callout_unknown 1 / figure 1 / table_caption 1 / heading_number 1 /
@@ -97,10 +96,11 @@ callout 卡片（发丝描边 + 左色条 + 类型标签 + 标题行）、图注
 窄屏文末脚注列表——均符合。
 
 **视觉回归**：状态 `23-s4-longform-views`（宽屏，含页边注）/ `24-s4-footnotes-narrow`
-（窄屏，文末列表）；因 S4 渲染改变了既有编辑器状态观感（callout 卡片、脚注标记），
-基线已全量重建（34 项 × 2 视口）并对拍验证 0.000% 变化。
+（窄屏，文末列表）/ `25-s4-fn-preview`（宽屏，悬停预览）；因 S4 渲染改变了既有编辑器
+状态观感（callout 卡片、脚注标记），基线已全量重建（35 项 × 2 视口），
+连跑两遍全量对拍 0.000% 变化（确定性验证）。
 
-**实现中修掉的三个真缺陷**（E1 截图人工核对暴露）：
+**实现中修掉的五个真缺陷**（E1 截图人工核对暴露）：
 1. **页边注堆在编辑器左上角**：CM6 6.43 的 ViewPlugin **没有 `measure()` 方法**（写了不会被调），
    布局读取必须走 `view.requestMeasure({read, write})`；已改为 MeasureRequest 模式，
    并在构造期补一次 rAF 重测、监听滚动重定位。
@@ -108,6 +108,24 @@ callout 卡片（发丝描边 + 左色条 + 类型标签 + 标题行）、图注
    → dispatch → 装饰重建（窄屏文末列表 / 宽屏页边注切换）。
 3. **重复引用的页边注重复内容**：改为「一注一条」锚定首次引用（屏 9 / 与导出
    「页底不重复内容」同口径）。
+4. **悬停预览落不到标记旁**：`hoverTooltip` 的 `posAtCoords` 对行内替换 widget 的命中
+   判定不可靠 → 改自持实现（`closest('.cm-fn-marker')` + MeasureRequest 定位）。
+5. **预览元素掉到编辑器左下角**：`.cm-fn-preview` 漏 `position: absolute`，样式替换
+   静默失败后以 static 流落位 → 补定位属性（自持实现的一部分）。
+
+**视觉回归 flake 排查中修掉的真缺陷**（同一状态两种截图、0.9%–1.5% 假阳性 diff）：
+1. **图注图片加载在滚动之后改变布局**：`img.complete` 对**尚无 src** 的元素返回 true，
+   等待方按 complete 放行会在 `resolveAsset`（异步 IPC）回来后被图片加载的布局位移
+   打个措手不及（行剖面实测正文整体位移 82px）→ 图注在图片落定（load / error /
+   不可用）前保持 `data-longform-state="pending"`，settleScroll / 全局稳定化 /
+   DocEditor 计数同一口径等待；另加图片固有尺寸缓存（widget 重建按 width/height
+   属性预留占位，CLS）。
+2. **滚动落点在布局稳定前就定位**：字体换入、图片解码都会改变行高，一次性
+   `scrollIntoView` 的落点随后作废（状态 04 的注释早已写明，23/24/25 漏了同款等待）
+   → 动作统一为 `settleScroll`：字体/图片/pending 落定后自校准滚动（目标落点连续
+   三次不变才通过）。
+3. **E1 计数断言依赖 sleep 时序**：图注 pending→rendered 会补报第二条 marker，只读
+   wait_marker 后的那一次会误判 figure=0 → 断言改 `wait_counts` 轮询达标。
 
 **测试钩子**：新增 `IRIS_TEST_SCROLL_TO`（渲染稳定后把目标滚入视口，E1 截图把脚注行
 与页边注带入画面）；`test_config` / `TestConfig` / `App.onReady` 三处接线。
@@ -118,13 +136,9 @@ callout 卡片（发丝描边 + 左色条 + 类型标签 + 标题行）、图注
 
 **已知残余**（记 architecture §7.2）：
 
-- 页边注不做碰撞以外的排版（长脚注换行后可能越出 116px 槽宽）；悬停预览为文本级。
+- 页边注不做碰撞以外的排版（长脚注内容会越出槽宽换行）；悬停预览为文本级（不含富文本/公式）。
 - 标题 `#` 与 `{#sec:id}` 等语法标记的显隐不在 S4 范围（§3.1 的其余标记，S4 只做
   题注/callout）；frontmatter 在正文区可见为既有行为。
-- 图片 title 含未转义 `)`、跨行代码片段等 4 条镜像边界见 architecture §7.2。
-
-**已知残余**（记 architecture §7.2）：
-
-- 页边注不做碰撞重排以外的排版（长脚注内容会越出槽宽换行）；悬停预览为文本级（不含富文本/公式）。
-- 图片 title 含未转义 `)`、跨行代码片段等 4 条镜像边界仍见 architecture §7.2（与本步渲染无关）。
-- `{-}` 标题的交叉引用渲染标题文字时未剥 Setext 下划线（与导出同一 `headingPlainText` 口径，仅在引用块内 Setext 场景有显示瑕疵）。
+- `{-}` 标题的交叉引用渲染标题文字时未剥 Setext 下划线（与导出同一 `headingPlainText`
+  口径，仅在引用块内 Setext 场景有显示瑕疵）。
+- 图片 title 含未转义 `)`、跨行代码片段等 4 条镜像边界见 architecture §7.2（与本步渲染无关）。
