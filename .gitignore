@@ -10,3 +10,6 @@ dist/
 
 # M3 导出随包依赖（版本真相 = scripts/export-pins.json，由 scripts/fetch-export-deps.sh 获取）
 deps/
+
+# 视觉回归对拍失败时的现场图（调试用，不入库）
+docs/design/visual-baseline/*.actual.png

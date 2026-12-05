@@ -1,0 +1,141 @@
+/*
+ * 看板（屏 8）。此前 BoardPane.tsx 整个组件零 CSS module——275 行全靠 inline style
+ * 写完，结构上无法写 :hover / :focus-visible / :active / transition（inline style
+ * 写不了伪类），也用不了任何间距/字号/圆角 token，还带着 6 个死 fallback
+ * （var(--hairline, #ddd) / var(--shell, #fafafa) / var(--accent, #c23) /
+ * var(--muted, #777) 与 #888 / var(--paper, #fff)）和**不存在的** --danger。
+ * 结果：看板看起来像另一个产品。
+ *
+ * 迁移后行为契约全部保持：data-view-board / data-testid / data-board-column /
+ * data-board-card / role="alert" / 卡片 draggable + tabIndex + role="button" +
+ * aria-label / 列宽 220 固定 / 列序（options 声明序 → 未覆盖值 → 未分组）。
+ */
+
+.board {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 换列写入失败：常驻直到下次成功，此前是裸红字且无容器 */
+.moveError {
+  margin-bottom: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border-left: 2px solid var(--accent);
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-ui);
+}
+
+.columns {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  padding-bottom: var(--sp-2);
+  overflow-x: auto;
+}
+
+/*
+ * 列 = 底色轨道，不描边。此前列有 1px 边框、卡片又有 1px 边框，构成「盒套盒」，
+ * 视觉上像 2010 年代的 kanban 插件。列只留底色与圆角，卡片单独描边；
+ * 拖放目标由 data-over 的虚线描边与空列的虚线落区表达。
+ */
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  flex: 0 0 220px;
+  width: 220px;
+  min-width: 220px;
+  min-height: 120px;
+  padding: var(--sp-2);
+  border-radius: var(--radius-md);
+  background: var(--shell);
+}
+
+.column[data-over="true"] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.columnHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: var(--sp-0-5) var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+/* 列计数是信息不是装饰：--muted（3.19:1）不达 AA */
+.columnCount {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 空列落区：此前是一行裸灰字，看不出「可以拖进来」 */
+.emptyColumn {
+  padding: var(--sp-3) var(--sp-1);
+  border: 1px dashed var(--hairline);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.card {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  cursor: grab;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease);
+}
+
+.card:hover,
+.card:focus-visible {
+  border-color: var(--text-secondary);
+  background: var(--state-hover);
+}
+
+.card:active {
+  cursor: grabbing;
+  background: var(--state-active);
+}
+
+.card[data-dragging="true"] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  opacity: 0.6;
+}
+
+.card[data-busy="true"] {
+  opacity: 0.6;
+}
+
+.cardTitle {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+/*
+ * 卡片元信息：此前是裸 <span> 拼接（渲染成「2021 3 5」这样一串无意义数字，
+ * 用户不知道 3 是什么、5 是什么）。用分隔点明确字段边界。
+ */
+.cardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1-5);
+  margin-top: var(--sp-1);
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+}
+
+.cardMeta > span + span::before {
+  content: "·";
+  margin-right: var(--sp-1-5);
+  color: var(--hairline);
+}

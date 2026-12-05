@@ -1,7 +1,7 @@
 # 「砚」设计基线 · v1（评审稿）
 
-> 2026-11-27 评审 · 依据 [spec §3.5](../spec.md) 视觉契约 · 2026-12-04 状态：**设计基线 v1 + v0.2.4 视觉精修；屏 1/2/4/5/6/7/8 已实现（屏 7/8 为 M2 S0 补齐的视图基线）**
-> v0.2.5 为地基收口、v0.2.6 为自检补丁，均无视觉变更；视觉基线仍以 v0.2.4 为准。
+> 2026-11-27 评审 · 依据 [spec §3.5](../spec.md) 视觉契约（v0.37）· 2026-12-05 状态：**设计基线 v1 + v0.2.4 视觉精修 + v0.5.0 视觉缺陷修复；屏 1/2/4/5/6/7/8 已实现（屏 7/8 为 M2 S0 补齐的视图基线）**
+> v0.2.5 为地基收口、v0.2.6 为自检补丁，均无视觉变更；v0.5.0（M3 S3.5）只做「实现与已写契约冲突」与「明确 bug」的修复，**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**——需要改契约的部分见下方「v0.6.0 待办」。
 > 形态：HTML 静态稿（[mockups/](mockups/)），颜色/字体只经 `src/design/tokens.css`；版本号、命令数、文档数均为目标态示意，不是 M0 现状。
 
 ## 十屏与对应阶段
@@ -93,6 +93,7 @@
 - 屏 3 ⌘P：M0 已交付，M1a 只做回归，不重做视觉。
 - 屏 5 属性面板：M1b S3 已实现（验收见 [m1b/acceptance](../m1b/acceptance.md)）；屏 6 设置面板：M2 S1 已完成；屏 7 表格视图：M2 S3 已完成（E1 证据在 [m2/evidence/v0.4.0](../m2/evidence/v0.4.0/)）；屏 8 看板：M2 S5。
 - 深色主题切换、编辑器标题排版/语法标记显隐、trailer 徽记归 M4；v0.2.4 只补编辑器选区/光标与只读徽标。
+- **v0.5.0（M3 S3.5）**：视觉缺陷修复落地，见下方「v0.5.0 视觉缺陷修复」节与 [s3-5-visual-defects.md](../m3/s3-5-visual-defects.md)。视觉回归基线（`docs/design/visual-baseline/`，32 状态 × 2 视口）自此成为视觉验收依据之一。
 
 ## M1b 属性面板对齐（2026-11-30 · S0 评审）
 
@@ -136,6 +137,90 @@
 |---|---|---|---|
 | 长文组件 | —（随文档；无文档走编辑器空态） | 解析失败就地显示原文；mermaid/公式失败显式报错 | 页边脚注退化为文末脚注 |
 | 导出浮层 | — | 失败态给可执行修复指引；可重试 | 浮层不溢出，内容滚动 |
+
+## v0.5.0 视觉缺陷修复（2026-12-05 · M3 S3.5）
+
+> 施工文档：[m3/s3-5-visual-defects.md](../m3/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.37
+> 准入判据：只做「实现与已写契约冲突」或「明确 bug」；**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**。
+
+### 修正的明确 bug
+
+| # | 问题 | 修法 |
+|---|---|---|
+| 1 | `.dbItem:hover`（0,2,0）压过 `.dbItemSelected`（0,1,0）——鼠标一悬停选中的视图项就退回 hover 底色 | 选中态声明移到 hover 之后 + 补 2px 朱砂左线，与树/列表统一 |
+| 2 | 选中行 / cursor 行**完全没有 hover 反馈**：`FileTree.tsx` 三元只挂 `.selectedFolder`/`.selectedDoc`，DOM 上没有基础类，而 hover 规则只写在基础类上 | 补 `.cursorFolder:hover` / `.selectedFolder:hover` / `.cursorDoc:hover` / `.selectedDoc:hover`，hover 叠在选中之上（更浓）而不是顶掉 |
+| 3 | tab 激活指示线沿圆角弯成弧形：`inset 0 -2px 0 var(--accent)` 画在 `border-radius: 6px` 盒上，内阴影会沿圆角走 | 改独立伪元素，两端内缩一个圆角半径 |
+| 4 | `--danger` token **不存在**，`var(--danger, #b33)` 永远渲染 `#b33`（与 `--accent #b03a2e` 是两种红）+ 6 处死 fallback | 统一到 `--accent`，删全部死 fallback |
+| 5 | 深色下阴影变**白色光晕**：阴影色用 `color-mix(var(--ink) N%)`，而深色 `--ink` 是暖白 | 阴影固定用黑 rgba |
+| 6 | 表格 sticky 表头分隔线滚动时消失（`border-collapse: collapse` 不随 sticky 单元格绘边框） | 改 `separate` + `border-spacing: 0` |
+| 7 | 列宽拖拽手柄常驻 1px 竖线，与行底发丝线交叉成网格 | 常态透明，悬停表头时显现 |
+| 8 | 单元格左内边距为 0，第 N+1 列文字紧贴第 N 列右边界 | 左右对称 `var(--sp-3)` |
+| 9 | `data-editable` 写了但无任何 CSS 消费——用户无法预知哪些单元格可编辑 | `cursor: text` + 悬停内描边 |
+| 10 | 文件树分隔条 1px 线落在半像素（父盒 7px，`top: 50%` = 3.5px）→ 1x 屏渲染成 2px 灰雾 | `top: 3px` 落整数像素 |
+| 11 | 搜索面板每次按键 `setHits([])` → 列表反复「清空 → 150ms 空白 → 弹出」闪烁 | 保留上一轮结果 + `stale` 标记禁止打开旧命中（这才是当初清空的真实目的） |
+| 12 | `input[type=search]` 未重置外观 → WebKit 渲染系统原生圆角搜索框 + 原生蓝色清除按钮 | `appearance: none` + `::-webkit-search-cancel-button` 重置 |
+| 13 | 属性面板一个渲染错误会把**整个应用**（含正在编辑的文档）替换成全屏错误页 | 新增 `ScopedErrorBoundary`，文件栏 / 编辑区 / 右侧面板各自局部降级（含「重试」），应用级边界退为最后防线 |
+| 14 | 补全弹窗 CSS 特异度被击穿：`.cm-tooltip-autocomplete > ul`（0,2,1）输给 autocomplete base theme 的 `.cm-tooltip.cm-tooltip-autocomplete > ul`（0,3,1）——`fontFamily`/`maxHeight`/`padding` 三条覆盖全是死代码，弹窗退回等宽 17.6px 行 | 选择器补 `.cm-tooltip` 前缀 |
+| 15 | mermaid 用内置 `default`/`dark` 主题 → 淡紫 `#ECECFF` / 中紫 `#9370DB` / 纯黄 `#fff400`，是全应用唯一一处紫色，违反 spec §3.5「唯一强调色朱砂」 | `theme: "base"` + `themeVariables` 映射墨/纸/发丝；新增 `mermaidTheme.test.ts` 对拍 `tokens.css` 防漂移 |
+| 16 | `EditorView.theme` 写在 `useEffect` 里 → 每次切文档新建一份 StyleModule，`@codemirror/view` 无 `unmount`，旧模块永不卸载 | 提到模块级；建 light/dark 两份实例 + Compartment 按 `data-theme` 重配（同时修深色下 base theme 注入 light 值） |
+| 17 | Modal `inert` 无引用计数（两浮层叠加时关上面那个会立刻解冻背景）；keydown 走冒泡阶段被 PathDialog 的 `stopPropagation` 打穿 focus trap | `inert` 引用计数；keydown 改捕获阶段 + IME 守卫 |
+| 18 | ⌘K 无 `scrollIntoView`（面板约 12 行、命令 26+ → 选中行滚出可视区）；⌘P `scrollIntoView` 依赖 stale；palette `onMouseEnter` 劫持键盘选中；焦点离开输入框后 Esc 失效（键盘陷阱） | 补 `scrollIntoView` + 依赖含 `results`；鼠标位移阈值；Esc 交给 Modal 捕获阶段 |
+| 19 | 列表浮层缺 `aria-activedescendant` + option `id`；空态 `<li>` 在 `role="listbox"` 内无 `role`；`CommandDescriptor.shortcut` 存在却从不渲染；无 footer 提示条 | 逐项补齐 |
+| 20 | 文件行操作菜单键盘不可达（`⋯` 是 `tabIndex={-1}`，焦点由 listbox 以 `aria-activedescendant` 持有） | listbox 加 ContextMenu / Shift+F10 入口 |
+
+### 契约合规修正（spec §3.5 已写，实现未达标）
+
+| 项 | 契约 | 修前 | 修后 |
+|---|---|---|---|
+| 可交互图标按钮 24×24px | §3.5 界面尺度 | 14 处 <24px（齿轮 20×20、关闭 20×20、删除 20×20、chip 移除 14×14、折叠钮 16×24、caret 16×16、行操作 22×20） | 全部 24×24（视觉尺寸保持处用伪元素外扩命中区） |
+| 可读次要文本 ≥4.5:1 | §3.5 界面尺度 | 13 处 `--muted`（3.19:1）当正文用；深色 `--accent` 3.37–4.04:1 | 改 `--text-secondary`（5.46–7.83:1）；深色 `--accent` 调至 `#e8705f`（5.43/4.92/4.53:1） |
+| 字号下限 | token `--fs-2xs: 10px` | 3 处 9/9.5px（键名、查询摘要、排序箭头） | 全部回 token |
+| 焦点环统一 | §3.5 界面尺度 | 偏移三套（1px / -2px / 0）；`PropertiesPanel` 复制 token 字面值 | 收敛到 `--focus-offset` |
+| 紧凑档 | §3.5 v0.37 新增 | 无 520px 断点 → 左栏 160 + 正文 360 = 520px 以下必然横向溢出 | ≤520px 左栏自动收起；工具条换行；状态栏隐藏库名 |
+
+### 图标体系
+
+- **线宽统一**：`strokeWidth` 此前固定 1.7 写在 24 单位 viewBox 上，图标以 12/16/20px 渲染 → 实际线宽 0.85 / 1.13 / 1.42px。改为按尺寸反推，任何尺寸下渲染线宽恒为 **1.25px**。
+- **unicode 字符换真 SVG**：`▦`（且 `FileTree.tsx` 的三元两个分支返回同一个字符——死代码）/ `＋` / `⋯` / `×` / `▲▼` / `⚠`（macOS 上可能渲染成彩色 emoji）。
+- **补 6 个缺失图标**：`MoreIcon` / `AlertIcon` / `TableIcon` / `BoardIcon` / `ArrowUpIcon` / `ArrowDownIcon`。
+
+### 视觉回归
+
+- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，32 状态 × 2 视口（1200×800 / 800×560），逐像素对拍 `docs/design/visual-baseline/`。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。**不进 `gates.sh`**（需 Chrome；按 `perf-gui.sh` 先例作为按需工具）。
+- **发布门** `scripts/accept-visual-baseline.sh`：真实应用 + WKWebView，窗口级截图（`CGWindowListCopyWindowInfo` + `screencapture -l`）+ marker 机器断言，补 headless Chromium 与 WKWebView 的渲染差异（[architecture.md](../architecture.md) R8）。
+- 状态清单含此前从未被窗口级验证过的**看板**与**单元格编辑态**。
+
+### 状态与文案
+
+- 加载 / 空 / 错误三态拆分（此前加载态与空态共用同一 class，只换文案）。
+- 属性面板空态文案从「点此添加」（纯 `<p>` 不可点）改为指向真实入口。
+- 术语统一：概念统一叫「库」，「文件夹」只保留给选择器动作。
+- 删除设置面板的路线图文案（「将在 M4 提供」）与状态栏的调试指标（「N 条命令」）。
+- toast 语义变体：错误 = 朱砂左线 + 警告图标 + `role="alert"`（assertive 播报）；此前成功/信息/错误共用同一个深墨色 pill。
+
+## v0.6.0 待办（M3b · 需改 spec §3.5 契约）
+
+以下项**不在 v0.5.0 范围**（需要新增 token、动效语言或组件层，属契约变更）：
+
+- **语义色 token**（`--danger` / `--warning` / `--success` / `--info` + `-surface` / `-border`）——需改 §3.5「唯一强调色朱砂」的表述。
+- **elevation 层级**——需改 §3.5 反模式「无卡片阴影堆叠」的边界（浮层/菜单/拖拽抬起三级允许，卡片/面板禁止）。
+- **动效 token**（`--ease-in` / `--dur-enter` / `--dur-exit`）+ 浮层退场 + 左栏宽度过渡 + caret rotate + 列表增删 + 骨架屏/spinner/进度条——需改 §3.5「120–200ms ease-out；命令面板 0.98→1 浮现」。
+- **共享组件层**（`<Button>` / `<IconButton>` / `<Tooltip>` / `<Menu>`）——触达 architecture.md §UI 结构。
+- **排版契约兑现**：标题 1.5/1.3/1.15、段距 0.75em、代码块/引用/列表/分割线样式、语法高亮——需新增 `@codemirror/language` + `@lezer/highlight` 直接依赖（两者已在 pnpm store，但 `nodeLinker: isolated` 下未被提升，直接 import 会 TS2307）。
+- **KaTeX 对齐**：字号 1.21em → 对齐正文、`font-display` 预热字体、`MathWidget.estimatedHeight`（MermaidWidget 有，Math 没有 → 每次公式渲染都触发布局跳动）。
+- **光标平滑闪烁**（CM6 base 是 `steps(1) cm-blink 1.2s infinite` 硬闪）与当前行高亮。
+- **收敛硬编码**：51 处 `1px solid var(--hairline)` → `--border`；8 处 `inset 2px 0 0 var(--accent)` → `--selected-line`；14 处 `28px` → `--row-h`；15 处 `line-height` → `--lh-prose`；20 处 `font-weight` → `--fw-*`。
+- **统一「选中」语言**为「12% 底 + 2px 朱砂左线」（面板 tab、大纲当前项、反链、数据库项各有各的）。
+- **`prefers-color-scheme` 首启兜底**（改 `appearance.ts` 默认值逻辑）。
+- **字体**：`docs/platforms.md:49` 已承诺「正文与标题随包捆绑思源宋体/黑体子集」，但 `deps/fonts/` 当前只有 `NotoSansCJKsc-Regular.otf`（无衬线，导出用）——契约缺口，属 M4。
+
+### 已知残余（v0.5.0 未处理）
+
+- **顶栏 `data-tauri-drag-region="deep"`**：由 Tauri 原生侧处理，仓库内无法验证其语义；本轮用真实 CDP 指针事件驱动过顶栏按钮，响应正常，故不作为缺陷改。需真机 E1 复核。
+- **`select` 原生下拉箭头**：箭头粗细/位置与 4px 圆角输入框不完全匹配；选项列表是系统菜单，与「砚」浮层语言脱节。移除箭头需自绘（v0.6.0 组件层）。
+- **`MathWidget` pending 态是空元素**（MermaidWidget 有「渲染中…」占位）：真实使用中公式渲染是毫秒级，但极端慢机上会出现短暂空白。v0.6.0 随 `estimatedHeight` 一并处理。
+- **窄屏顶栏 tab 横向滚动无渐隐遮罩/箭头**：`mask-image` 在未溢出时会裁掉最后一个 tab 的右缘，无法纯 CSS 判定。
+- **编辑器无焦点环**：`&.cm-focused { outline: none }` 是有意的（焦点由光标表达）；光标平滑闪烁属 v0.6.0。
 
 ## 实现约定（M1a 起）
 

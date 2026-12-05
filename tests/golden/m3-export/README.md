@@ -15,7 +15,8 @@ tests/golden/m3-export/
     fixture.docx.txt    # docx 文本层基线（document.xml + footnotes.xml）
     fixture.typst       # Typst 源；逐行 diff
     fixture.pdf         # PDF 产物（参考；文本层基线见下）
-    fixture.pdf.txt     # PDF 文本层基线（由 accept 脚本用**现场 PDF** 生成/比对）
+    fixture.pdf.txt     # PDF 文本层**人工复核记录**（由 accept 脚本 --update 生成；
+                        #   抽取依赖 pypdf 版本，**不是门禁判据**）
   README.md             # 本文件
 ```
 
@@ -31,7 +32,7 @@ tests/golden/m3-export/
 | `fixture.typst` | 现场生成 vs 入库基线逐行 diff（规范化行尾） | 零 diff |
 | `fixture.docx` | 现场生成 vs 入库 `fixture.docx.txt`（`document.xml` + `footnotes.xml` 去标签） | 文本层零 diff |
 | `fixture.docx` 结构 | Rust 断言：REF 域数量、书签名唯一、`gridSpan`/`vMerge`（含续格）、真实脚注条数 | 全部通过 |
-| `fixture.pdf` | `scripts/accept-m3-export.sh` 用**现场生成**的 `target/m3-golden/fixture.pdf` 抽文本 vs 入库 `fixture.pdf.txt` | 归一空白后零 diff |
+| `fixture.pdf` | `scripts/accept-m3-export.sh` 用**现场生成**的 `target/m3-golden/fixture.pdf` 与入库 `fixture.pdf` **各自抽文本后比对**（同一 pypdf，排除工具版本差异） | 归一空白后零 diff |
 
 - 现场产物由 `golden_fixture_three_outputs` 写到 `<repo>/target/m3-golden/` 并打印 `GOLDEN_OUT_DIR=`；
   accept 脚本据此做真对拍（两侧必须有一侧是现场产物——**禁止**拿入库 PDF 与入库文本互相比对）。
@@ -41,4 +42,4 @@ tests/golden/m3-export/
   图片占位（无法解析时）。
 - 基线更新流程：`IRIS_UPDATE_GOLDEN=1 cargo test -p iris-core --test export_pipeline` 更新
   `fixture.typst` / `fixture.docx` / `fixture.docx.txt`；再跑 `bash scripts/accept-m3-export.sh --update`
-  用现场 PDF 重算 `fixture.pdf.txt`；**人工复核后**一并提交（禁止无记录覆盖基线）。
+  同步 `fixture.pdf` 并用现场 PDF 重算 `fixture.pdf.txt`；**人工复核后**一并提交（禁止无记录覆盖基线）。

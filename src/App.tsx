@@ -27,6 +27,17 @@ import {
 } from "./shell/tabs";
 import { imeGraceActive } from "./shared/ime";
 import { BacklinksPanel, type PanelTab } from "./shell/BacklinksPanel";
+import { ScopedErrorBoundary } from "./shell/ScopedErrorBoundary";
+import {
+  COMPACT_MAX,
+  CONTENT_MIN,
+  NARROW_MAX,
+  PANEL_MAX,
+  PANEL_MIN,
+  SIDEBAR_MAX,
+  SIDEBAR_MIN,
+} from "./shell/breakpoints";
+import { AlertIcon } from "./shell/icons";
 import { PropertiesPanel } from "./shell/PropertiesPanel";
 import { usePropertiesPanel } from "./shell/usePropertiesPanel";
 import type { PropValue } from "./shell/properties";
@@ -94,6 +105,8 @@ import type { LinkView } from "./editor/linkViews";
 import { EditorView } from "@codemirror/view";
 import styles from "./App.module.css";
 
+type ToastKind = "info" | "error";
+
 /** 嵌入只读预览的内容上限：超出截断并标注（S4 已知边界，完整内容回目标文档看）。 */
 function truncateEmbed(text: string, maxLines = 80, maxChars = 2000): string {
   // 行尾 ID 是徽记（spec §2.3），不进嵌入正文。
@@ -130,20 +143,23 @@ export default function App() {
   const [fileFolders, setFileFolders] = useState<string[]>([]);
   const [fileWarnings, setFileWarnings] = useState<ScanWarning[]>([]);
   const [sidebarWidth, setSidebarWidth] = useState(() =>
-    loadNumberPref("sidebarWidth", 260, 160, 480),
+    loadNumberPref("sidebarWidth", 260, SIDEBAR_MIN, SIDEBAR_MAX),
   );
   const [panelWidth, setPanelWidth] = useState(() =>
-    loadNumberPref("panelWidth", 240, 200, 420),
+    loadNumberPref("panelWidth", 240, PANEL_MIN, PANEL_MAX),
   );
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const narrow = useMediaQuery("(max-width: 880px)");
+  const narrow = useMediaQuery(`(max-width: ${NARROW_MAX}px)`);
+  /** ≤520px：侧栏自动收起（此前无此断点，侧栏 160 + 正文 360 = 520px 以下必横向溢出）。 */
+  const compact = useMediaQuery(`(max-width: ${COMPACT_MAX}px)`);
   const narrowRef = useRef(narrow);
   narrowRef.current = narrow;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [openTabs, setOpenTabs] = useState<DocTab[]>([]);
   const openTabsRef = useRef<DocTab[]>([]);
   openTabsRef.current = openTabs;
-  const [toast, setToast] = useState<string | null>(null);
+  const [toastText, setToastText] = useState<string | null>(null);
+  const [toastKind, setToastKind] = useState<ToastKind>("info");
   const [toastLeaving, setToastLeaving] = useState(false);
   const [toastAction, setToastAction] = useState<{ label: string; onAct: () => void } | null>(null);
   const [version, setVersion] = useState("—");
@@ -187,6 +203,16 @@ export default function App() {
     path: string;
     error: string | null;
   } | null>(null);
+
+  /**
+   * toast 语义：成功 / 信息 / 错误此前共用同一个深墨色 pill，无图标、无颜色区分，
+   * 错误提示（保存失败、改链失败…）与成功提示长得一样，且只停留 2.5s。
+   * 默认 kind=info 保持既有调用点签名不变；错误站点显式传 "error"。
+   */
+  const setToast = useCallback((text: string | null, kind: ToastKind = "info") => {
+    setToastText(text);
+    setToastKind(text === null ? "info" : kind);
+  }, []);
 
   const docSession = useDocSession();
   const editorViewRef = useRef<EditorView | null>(null);
@@ -727,7 +753,7 @@ export default function App() {
               ) {
                 markMissing(path, coordinator);
               } else {
-                setToast(errorText(err));
+                setToast(errorText(err), "error");
               }
             }
           })();
@@ -773,7 +799,7 @@ export default function App() {
     listenersReadyRef.current = Promise.all(tracks).then(() => undefined);
     listCommands(buildCommandContext(null, false))
       .then((items) => setCommands(items))
-      .catch((e: unknown) => setToast(errorText(e)));
+      .catch((e: unknown) => setToast(errorText(e), "error"));
     executeCommand("app.about")
       .then((value) => {
         const info = value as
@@ -834,7 +860,7 @@ export default function App() {
       }
       return block;
     } catch (e: unknown) {
-      setToast(errorText(e));
+      setToast(errorText(e), "error");
       if (testRef.current?.hook) {
         void testMarker("cursor_block_error", {
           doc: path,
@@ -885,7 +911,7 @@ export default function App() {
         return true;
       } catch (e: unknown) {
         // 失败保留当前 vault；把失败尝试写过的进度状态回查成旧 vault 真相。
-        setToast(errorText(e));
+        setToast(errorText(e), "error");
         void indexStatus().then(setIndexInfo).catch(() => undefined);
         void indexErrors().then(setParseErrors).catch(() => undefined);
         return false;
@@ -904,7 +930,7 @@ export default function App() {
       if (typeof picked !== "string") return;
       await openVaultPath(picked);
     } catch (e: unknown) {
-      setToast(errorText(e));
+      setToast(errorText(e), "error");
     } finally {
       vaultPickerOpenRef.current = false;
     }
@@ -1014,7 +1040,7 @@ export default function App() {
           });
         }
       } catch (e: unknown) {
-        setToast(errorText(e));
+        setToast(errorText(e), "error");
       }
     },
     [attachDoc],
@@ -1065,7 +1091,7 @@ export default function App() {
             onAct: () => void retryRewriteRef.current(oldPath, newPath),
           });
         } else {
-          setToast(errorText(e));
+          setToast(errorText(e), "error");
         }
       }
     },
@@ -1173,7 +1199,7 @@ export default function App() {
         });
       }
     } catch (e: unknown) {
-      setToast(errorText(e));
+      setToast(errorText(e), "error");
     }
   }, [attachDoc, currentBlock, ensureSaved]);
 
@@ -1208,7 +1234,7 @@ export default function App() {
         }
         return result;
       } catch (e: unknown) {
-        setToast(errorText(e));
+        setToast(errorText(e), "error");
         setToastAction(null);
         throw e;
       } finally {
@@ -1349,7 +1375,7 @@ export default function App() {
           });
         }
       } catch (e: unknown) {
-        setToast(errorText(e));
+        setToast(errorText(e), "error");
         if (testRef.current?.hook) {
           void testMarker("block_copy_link_error", {
             doc: path,
@@ -1417,13 +1443,20 @@ export default function App() {
         }
         return true;
       } catch (e: unknown) {
-        setToast(errorText(e));
+        setToast(errorText(e), "error");
         return false;
       } finally {
         if (seq === navSeqRef.current) setNav("idle");
       }
     },
-    [attachDoc, confirmDiscard, vault],
+    /*
+     * 依赖里**不能**有 `vault`：函数体读的是 `vaultRef.current`（每次渲染同步），
+     * `vault` 本身未被引用。此前把它列进依赖，导致 selectDoc 在 openVaultPath 的
+     * setVault 之后换身份 → test-hook effect（deps `[openVaultPath, selectDoc]`）
+     * 重跑 → cleanup 把 `cancelled` 置真，而新 run 被 testStartedRef 挡掉，
+     * 于是 `doc_opened` marker **永远不会发出**（S3.5 期间实测确认）。
+     */
+    [attachDoc, confirmDiscard],
   );
 
   const openBacklink = useCallback(
@@ -1546,7 +1579,7 @@ export default function App() {
         void testMarker("panel_toggled", { open: next, tab: "backlinks" });
       }
     } catch (e: unknown) {
-      setToast(errorText(e));
+      setToast(errorText(e), "error");
     }
   }, []);
 
@@ -1578,7 +1611,7 @@ export default function App() {
         void testMarker("view_row_added", { view: selected, rel_path: rel, visible });
       }
     } catch (e: unknown) {
-      setToast(errorText(e));
+      setToast(errorText(e), "error");
       setToastAction(null);
     }
   }, [selected, bumpViewRefresh, selectDoc]);
@@ -1964,7 +1997,7 @@ export default function App() {
       }
       setToast(`已创建 ${created.rel_path}`);
     } catch (e: unknown) {
-      setToast(errorText(e));
+      setToast(errorText(e), "error");
     } finally {
       if (seq === navSeqRef.current) setNav("idle");
     }
@@ -2021,7 +2054,7 @@ export default function App() {
           setMissingPath(path);
           setToast("文件已被删除或移动");
         } else {
-          setToast(errorText(e));
+          setToast(errorText(e), "error");
         }
       } finally {
         if (seq === navSeqRef.current) setNav("idle");
@@ -2051,7 +2084,7 @@ export default function App() {
       ) {
         setToast("文件已被删除，请选择“另存副本”");
       } else {
-        setToast(errorText(e));
+        setToast(errorText(e), "error");
       }
       // 保留冲突对话框，用户仍可选另存副本
     }
@@ -2093,7 +2126,7 @@ export default function App() {
       attachDoc(result.rel_path, text, result.hash);
       setToast(`已另存副本：${result.rel_path}`);
     } catch (e: unknown) {
-      setToast(errorText(e));
+      setToast(errorText(e), "error");
     }
   }, [selected, vault, attachDoc]);
 
@@ -2126,7 +2159,7 @@ export default function App() {
 
   const openSearch = useCallback(() => {
     if (!vaultRef.current) {
-      setToast("先打开一个 vault");
+      setToast("先打开一个库");
       return;
     }
     setPaletteOpen(false);
@@ -2158,7 +2191,7 @@ export default function App() {
         });
       }
     } catch (e: unknown) {
-      setToast(errorText(e));
+      setToast(errorText(e), "error");
     }
     setQuickOpenOpen(false);
     setPaletteOpen(true);
@@ -2181,7 +2214,7 @@ export default function App() {
         if (testRef.current?.hook) void testMarker("settings_opened", {});
       }
     } catch (e: unknown) {
-      setToast(errorText(e));
+      setToast(errorText(e), "error");
     }
   }, [selected]);
 
@@ -2220,7 +2253,7 @@ export default function App() {
         await executeCommand("doc.openQuickly", { query: null }, context);
         setQuickOpenOpen(true);
       } catch (e: unknown) {
-        setToast(errorText(e));
+        setToast(errorText(e), "error");
       }
       return;
     }
@@ -2266,7 +2299,7 @@ export default function App() {
           }
         }
       } catch (e: unknown) {
-        setToast(errorText(e));
+        setToast(errorText(e), "error");
       }
       return;
     }
@@ -2275,7 +2308,7 @@ export default function App() {
       const value = await executeCommand(id, null, context);
       setToast(describeResult(id, value, commands.find((command) => command.id === id)?.title));
     } catch (e: unknown) {
-      setToast(errorText(e));
+      setToast(errorText(e), "error");
     }
   };
 
@@ -2371,7 +2404,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!toast) {
+    if (!toastText) {
       setToastLeaving(false);
       setToastAction(null);
       return;
@@ -2387,7 +2420,7 @@ export default function App() {
       clearTimeout(fade);
       clearTimeout(clear);
     };
-  }, [toast, toastAction]);
+  }, [toastText, toastAction]);
 
   const docTitles = useMemo(() => {
     const map: Record<string, string> = {};
@@ -2408,10 +2441,10 @@ export default function App() {
     const onResize = () => {
       setViewportWidth(window.innerWidth);
       setSidebarWidth((width) =>
-        Math.min(width, Math.max(160, window.innerWidth - 360)),
+        Math.min(width, Math.max(SIDEBAR_MIN, window.innerWidth - CONTENT_MIN)),
       );
       setPanelWidth((width) =>
-        Math.min(width, Math.max(200, window.innerWidth - 480)),
+        Math.min(width, Math.max(PANEL_MIN, window.innerWidth - 480)),
       );
     };
     window.addEventListener("resize", onResize);
@@ -2421,15 +2454,18 @@ export default function App() {
   // 三栏争宽：先保正文 360px，再依次夹取右栏与左栏，避免 881px 附近把正文压没。
   useEffect(() => {
     if (narrow) return;
-    const available = Math.max(360, viewportWidth - 360);
+    const available = Math.max(CONTENT_MIN, viewportWidth - CONTENT_MIN);
     const maxPanel = Math.min(
-      420,
-      Math.max(200, available - (sidebarCollapsed ? 0 : sidebarWidth)),
+      PANEL_MAX,
+      Math.max(PANEL_MIN, available - (sidebarCollapsed ? 0 : sidebarWidth)),
     );
     const nextPanel = panelOpen ? Math.min(panelWidth, maxPanel) : panelWidth;
     if (panelOpen && nextPanel !== panelWidth) setPanelWidth(nextPanel);
     if (!panelOpen) return;
-    const maxSidebar = Math.min(480, Math.max(160, available - nextPanel));
+    const maxSidebar = Math.min(
+      SIDEBAR_MAX,
+      Math.max(SIDEBAR_MIN, available - nextPanel),
+    );
     if (sidebarWidth > maxSidebar) setSidebarWidth(maxSidebar);
   }, [sidebarWidth, panelWidth, sidebarCollapsed, panelOpen, narrow, viewportWidth]);
 
@@ -2441,6 +2477,17 @@ export default function App() {
       void testMarker("panel_toggled", { open: false, reason: "narrow" });
     }
   }, [narrow]);
+
+  // ≤520px：侧栏自动收起（此前只有右栏会，窄屏下用户必须手动收左栏）。
+  // 收起后仍可用顶栏按钮手动展开——这里只在进入紧凑档时收一次，不锁死。
+  useEffect(() => {
+    if (!compact || sidebarCollapsed) return;
+    setSidebarCollapsed(true);
+    if (testRef.current?.hook) {
+      void testMarker("sidebar_toggled", { open: false, reason: "compact" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compact]);
 
   // 右栏退出 160ms：条件卸载会截断动画，因此保留挂载到动画结束。
   useEffect(() => {
@@ -2522,6 +2569,7 @@ export default function App() {
           hidden={sidebarCollapsed}
           style={{ width: sidebarWidth }}
         >
+          <ScopedErrorBoundary label="文件栏">
           {vault ? (
             <FileTree
               key={vault.root}
@@ -2552,7 +2600,7 @@ export default function App() {
                   if (rel) void selectDoc(rel, true);
                   return rel;
                 } catch (e: unknown) {
-                  setToast(errorText(e));
+                  setToast(errorText(e), "error");
                   setToastAction(null);
                   return null;
                 }
@@ -2583,18 +2631,19 @@ export default function App() {
           ) : (
             <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
           )}
+          </ScopedErrorBoundary>
         </aside>
         {!sidebarCollapsed && (
           <Resizer
             orientation="vertical"
             className={styles.sideResizer}
             value={sidebarWidth}
-            min={160}
+            min={SIDEBAR_MIN}
             max={Math.min(
-              480,
+              SIDEBAR_MAX,
               Math.max(
-                160,
-                viewportWidth - (panelOpen ? panelWidth : 0) - 360,
+                SIDEBAR_MIN,
+                viewportWidth - (panelOpen ? panelWidth : 0) - CONTENT_MIN,
               ),
             )}
             label="调整侧栏宽度"
@@ -2603,6 +2652,7 @@ export default function App() {
         )}
 
         <main className={styles.content}>
+          <ScopedErrorBoundary label="编辑区">
           <div className={styles.contentBody}>
             {!vault && (
               <div className={styles.contentEmpty}>
@@ -2720,6 +2770,7 @@ export default function App() {
               </div>
             )}
           </div>
+          </ScopedErrorBoundary>
         </main>
 
         {panelOpen && !narrow && (
@@ -2727,14 +2778,14 @@ export default function App() {
             orientation="vertical"
             className={styles.panelResizer}
             value={panelWidth}
-            min={200}
+            min={PANEL_MIN}
               max={Math.min(
-                420,
+                PANEL_MAX,
                 Math.max(
-                  200,
+                  PANEL_MIN,
                   viewportWidth -
                     (sidebarCollapsed ? 0 : sidebarWidth) -
-                    360,
+                    CONTENT_MIN,
                 ),
               )}
             label="调整右侧面板宽度"
@@ -2742,6 +2793,7 @@ export default function App() {
           />
         )}
         {(panelMounted || panelOpen) && !narrow && (
+          <ScopedErrorBoundary label="右侧面板">
           <BacklinksPanel
             doc={selected}
             tab={panelTab}
@@ -2775,6 +2827,7 @@ export default function App() {
             onGoTo={(item) => void openBacklink(item)}
             onGoToOutline={goToOutline}
           />
+          </ScopedErrorBoundary>
         )}
       </div>
 
@@ -2786,7 +2839,6 @@ export default function App() {
         index={indexInfo}
         parseErrors={parseErrors}
         saveState={saveStateText}
-        commandCount={commands.length}
         onOpenSettings={() => void openSettings()}
       />
 
@@ -2874,13 +2926,20 @@ export default function App() {
         />
       )}
 
-      {toast && (
+      {toastText && (
         <div
-          className={`${styles.toast} ${toastLeaving ? styles.toastLeaving : ""}`}
-          role="status"
-          aria-live="polite"
+          className={`${styles.toast} ${
+            toastKind === "error" ? styles.toastError : ""
+          } ${toastLeaving ? styles.toastLeaving : ""}`}
+          // 错误用 alert + assertive：屏幕阅读器立即播报，不等礼貌队列
+          role={toastKind === "error" ? "alert" : "status"}
+          aria-live={toastKind === "error" ? "assertive" : "polite"}
+          data-toast
+          data-toast-kind={toastKind}
+          data-toast-leaving={toastLeaving ? "true" : undefined}
         >
-          {toast}
+          {toastKind === "error" && <AlertIcon size={14} />}
+          {toastText}
           {toastAction && (
             <button
               type="button"

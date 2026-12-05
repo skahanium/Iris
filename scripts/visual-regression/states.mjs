@@ -1,0 +1,348 @@
+// 视觉回归的状态清单：每个状态 = 视口 + 驱动动作 + 就绪判据。
+//
+// 动作以「在页面里执行的 JS 表达式」描述，由 runner 经 CDP Runtime.evaluate 注入。
+// 页面里先注入 window.__vr 驱动助手（见 DRIVER_SOURCE），动作只调用它，
+// 这样状态定义保持声明式、可读。
+//
+// 视口固定两档：1200×800（设计基线评审视口）与 800×560（窄屏降级验收视口）。
+
+/** 注入页面的驱动助手：键盘、点击、等待。 */
+export const DRIVER_SOURCE = `(() => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const key = (k, opts = {}) => {
+    window.dispatchEvent(new KeyboardEvent("keydown", {
+      key: k,
+      metaKey: !!opts.meta,
+      shiftKey: !!opts.shift,
+      bubbles: true,
+      cancelable: true,
+    }));
+  };
+  const byLabel = (label) =>
+    [...document.querySelectorAll("button")].find(
+      (b) => (b.getAttribute("aria-label") || "") === label,
+    );
+  const byLabelIncludes = (part) =>
+    [...document.querySelectorAll("button")].find((b) =>
+      (b.getAttribute("aria-label") || "").includes(part),
+    );
+  const byText = (text) =>
+    [...document.querySelectorAll("button,[role=tab]")].find((b) =>
+      (b.textContent || "").includes(text),
+    );
+  const click = (el) => {
+    if (!el) throw new Error("视觉回归：目标元素不存在");
+    el.click();
+  };
+  window.__vr = { sleep, key, byLabel, byLabelIncludes, byText, click };
+})();`;
+
+/** 打开库（⌘O → 对话框桩 → app.openVault）。 */
+const OPEN_VAULT = {
+  js: `__vr.key("o", { meta: true })`,
+  // 等**子层** treeitem（aria-level=2）而非树容器：容器在 file_list 解析前就出现，
+  // 只等它会让后续「打开文件行」找不到 option。
+  ready: `[role="treeitem"][aria-level="2"]`,
+};
+
+/** 选中侧栏树里的「文献」文件夹，让下格列出其文件。 */
+const OPEN_FOLDER = {
+  js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("文献")))`,
+  wait: 300,
+};
+
+/** 打开「文献」下的「注意力机制」。 */
+const OPEN_DOC = {
+  js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("注意力机制")))`,
+  ready: `.cm-content`,
+};
+
+/**
+ * @typedef {{ name: string, mode?: string, viewports?: string[], keepToast?: boolean, ready: string, actions: Array<{ js: string, input?: string, hover?: string, wait?: number, ready?: string }> }} VrState
+ */
+
+/** @type {VrState[]} */
+export const STATES = [
+  {
+    name: "01-empty",
+    ready: `#root > div`,
+    actions: [],
+  },
+  {
+    name: "02-vault",
+    ready: `#root > div`,
+    actions: [OPEN_VAULT],
+  },
+  {
+    name: "03-editor",
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+    ],
+  },
+  {
+    name: "04-editor-longform",
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      // 把 mermaid 图滚到视口中部：按元素定位而非固定 scrollTop，
+      // 否则外框高度一变（改 padding/圆角）落点就偏，图掉出截图。
+      // 第一步：用 runner 的 waitFor（100ms 轮询 / 15s 超时）等渲染真正完成。
+      // 不能在页面里用「N 次 rAF」自旋——headless 下 rAF 会被节流，循环提前退出时
+      // mermaid 还是 pending 态（占位高度），按占位高度 scrollIntoView 后渲染完成
+      // 高度变化，滚动落点就每次不同（假阳性 diff）。
+      { js: `0`, ready: `[data-longform="mermaid"][data-longform-state="rendered"]` },
+      // 第二步：等 KaTeX 字体就绪（公式先用回退字体渲染，字形换入后高度变化会
+      // 挪动 mermaid 的 offsetTop）+ 两帧布局稳定，再定位。
+      {
+        js: `(async () => {
+          const wait = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          if (document.fonts && document.fonts.ready) await document.fonts.ready;
+          await wait();
+          const el = document.querySelector('[data-longform="mermaid"]');
+          if (!el) throw new Error("视觉回归：mermaid widget 不存在");
+          el.scrollIntoView({ block: "center" });
+          await wait();
+        })()`,
+        wait: 600,
+      },
+    ],
+  },
+  {
+    name: "05-panel-outline",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.key("b", { meta: true, shift: true })`, ready: `#panel-tab-outline` },
+      { js: `__vr.click(document.querySelector("#panel-tab-outline"))`, wait: 400 },
+    ],
+  },
+  {
+    name: "06-panel-backlinks",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.key("b", { meta: true, shift: true })`, ready: `#panel-tab-backlinks` },
+      { js: `__vr.click(document.querySelector("#panel-tab-backlinks"))`, wait: 400 },
+    ],
+  },
+  {
+    name: "07-panel-properties",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.key("b", { meta: true, shift: true })`, ready: `#panel-tab-properties` },
+      { js: `__vr.click(document.querySelector("#panel-tab-properties"))`, ready: `#panel-properties` },
+    ],
+  },
+  {
+    name: "08-settings",
+    ready: `#root > div`,
+    actions: [OPEN_VAULT, { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-modal]` }],
+  },
+  {
+    name: "09-palette",
+    ready: `#root > div`,
+    actions: [OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
+  },
+  {
+    name: "10-quickopen",
+    ready: `#root > div`,
+    actions: [OPEN_VAULT, { js: `__vr.key("p", { meta: true })`, ready: `[data-modal]` }],
+  },
+  {
+    name: "11-search",
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.key("f", { meta: true, shift: true })`, ready: `[data-modal]` },
+      // 输入查询词，触发结果渲染
+      {
+        js: `(() => {
+          const input = document.querySelector("[data-modal] input");
+          if (!input) throw new Error("视觉回归：搜索输入框不存在");
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          setter.call(input, "注意力");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`,
+        ready: `[data-search-result]`,
+      },
+    ],
+  },
+  {
+    name: "12-view-table",
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      // 视图项按钮当前没有 aria-label（可访问名被 ▦ 字形污染，A2-13 修），按 data-db-view 定位
+      { js: `__vr.click(document.querySelector('[data-db-view="文献库.md"]'))`, ready: `table` },
+    ],
+  },
+  {
+    name: "13-view-board",
+    mode: "board",
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(document.querySelector('[data-db-view="文献库.md"]'))`, ready: `[data-view-board]` },
+    ],
+  },
+  {
+    name: "14-panel-error",
+    viewports: ["wide"],
+    mode: "error",
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.key("b", { meta: true, shift: true })`, ready: `#panel-tab-properties` },
+      { js: `__vr.click(document.querySelector("#panel-tab-properties"))`, wait: 900 },
+    ],
+  },
+  {
+    // 链接补全弹窗：P0 修复（CSS 特异度击穿）的回归覆盖。
+    name: "16-link-completion",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      {
+        js: `(() => {
+          const el = document.querySelector(".cm-content");
+          if (!el) throw new Error("视觉回归：编辑器内容区不存在");
+          el.focus();
+          // 光标放在**首个正文段落行尾**（避开 frontmatter，且弹窗在视口中部可见）。
+          // 放文末会让补全弹窗掉到视口外，截图里看不到。
+          const line = [...el.querySelectorAll(".cm-line")].find((n) =>
+            (n.textContent || "").includes("都引用了它"),
+          );
+          if (!line) throw new Error("视觉回归：找不到目标行");
+          const sel = window.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          range.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          // CM6 靠 selectionchange 把 DOM 选区同步回 EditorState；不派发它，
+          // 后续 Input.insertText 会落在旧位置（文档开头）。
+          document.dispatchEvent(new Event("selectionchange"));
+        })()`,
+        wait: 500,
+      },
+      { js: `0`, input: "[[", ready: `.cm-tooltip-autocomplete` },
+    ],
+  },
+  {
+    // 选中文件行悬停：此前 FileTree.tsx 三元只挂 .selectedDoc，DOM 上没有 .doc，
+    // 而 hover 规则只写在基础类上——选中行悬停零反馈（A2-2）。
+    name: "17-hover-selected-doc",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `0`, hover: `[role="option"][aria-selected="true"]`, wait: 500 },
+    ],
+  },
+  {
+    // 选中文件夹行悬停：同上（.selectedFolder）。
+    name: "18-hover-selected-folder",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      { js: `0`, hover: `[role="treeitem"][aria-selected="true"]`, wait: 500 },
+    ],
+  },
+  {
+    // 选中视图项悬停：此前 .dbItem:hover（0,2,0）压过 .dbItemSelected（0,1,0），
+    // 悬停时选中态「消失」（A2-1）。
+    name: "19-hover-selected-view",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(document.querySelector('[data-db-view="文献库.md"]'))`, ready: `table` },
+      { js: `0`, hover: `[data-db-view="文献库.md"]`, wait: 500 },
+    ],
+  },
+  {
+    // 面板**渲染期**抛错：验证 ScopedErrorBoundary 把异常限制在右栏内，
+    // 编辑器 / 文件栏 / 顶栏 / 状态栏全部保持可用（此前会整页替换）。
+    name: "21-panel-render-error",
+    mode: "render-error",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.key("b", { meta: true, shift: true })`, ready: `#panel-tab-properties` },
+      { js: `__vr.click(document.querySelector("#panel-tab-properties"))`, wait: 900 },
+    ],
+  },
+  {
+    // 单元格编辑态：此前 CellEditor 全靠 inline style——input / select 无边框无圆角
+    // 无底色无 focus 样式，chip 是无样式原生 button，是全应用最丑的元素（A2-18）。
+    name: "22-cell-editing",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(document.querySelector('[data-db-view="文献库.md"]'))`, ready: `table` },
+      {
+        js: `(() => {
+          const cells = [...document.querySelectorAll('td[data-editable="true"]')];
+          const target = cells.find((c) => (c.textContent || "").includes("已读")) ?? cells[0];
+          if (!target) throw new Error("视觉回归：找不到可编辑单元格");
+          target.click();
+        })()`,
+        ready: `[data-view-pane] input, [data-view-pane] select`,
+      },
+    ],
+  },
+  {
+    // toast：瞬态（2.5s 停留 + 120ms 淡出），默认状态都等它消失；这里显式保留。
+    name: "20-toast",
+    viewports: ["wide"],
+    keepToast: true,
+    ready: `#root > div`,
+    actions: [OPEN_VAULT],
+  },
+  {
+    name: "15-narrow-panel-blocked",
+    viewports: ["narrow"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      // ≤880px：spec §3.5 规定右栏自动收起且开关禁用，⌘⇧B 只给 toast
+      { js: `__vr.key("b", { meta: true, shift: true })`, wait: 700 },
+    ],
+  },
+];
+
+/** 视口档位：设计基线评审视口 + 窄屏降级验收视口。 */
+export const VIEWPORTS = [
+  { name: "wide", width: 1200, height: 800, deviceScaleFactor: 2 },
+  { name: "narrow", width: 800, height: 560, deviceScaleFactor: 2 },
+];

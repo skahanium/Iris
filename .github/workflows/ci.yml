@@ -32,10 +32,15 @@ jobs:
         run: bash scripts/fetch-export-deps.sh
 
       # PDF 文本层对拍需要 pypdf；装进独立 venv，不污染 runner 的系统 Python。
-      - name: PDF 文本层依赖（pypdf）
+      #
+      # 版本固定：门禁判据是「现场 PDF vs 基线 PDF，同一 pypdf 现场抽取」，与版本无关；
+      # 但 expected/fixture.pdf.txt 是**人工复核用**的可读记录，其抽取结果依赖 pypdf
+      # 版本——不固定会让 .txt 随 runner 上装到的版本漂移，复核时对不上。
+      # 升级 pypdf 后需重跑 `bash scripts/accept-m3-export.sh --update` 刷新 .txt。
+      - name: PDF 文本层依赖（pypdf，版本固定）
         run: |
           python3 -m venv "$RUNNER_TEMP/iris-py"
-          "$RUNNER_TEMP/iris-py/bin/pip" install --quiet pypdf
+          "$RUNNER_TEMP/iris-py/bin/pip" install --quiet "pypdf==7.2.0"
           echo "MIMO_PYTHON=$RUNNER_TEMP/iris-py/bin/python" >> "$GITHUB_ENV"
 
       - name: cargo fmt
@@ -73,6 +78,9 @@ jobs:
         run: |
           bash scripts/check-doc-links.sh --self-test && bash scripts/check-doc-links.sh
           bash scripts/check-doc-sync.sh --self-test && bash scripts/check-doc-sync.sh
+
+      - name: 设计一致性（含自检）
+        run: bash scripts/check-design-consistency.sh --self-test && bash scripts/check-design-consistency.sh
 
       # 现场 PDF vs 入库基线的真对拍。pypdf 不可用时脚本以 77 结束：
       # 这里记为 SKIP（warning + summary），不算通过——后面 gates.sh 复跑同一脚本时

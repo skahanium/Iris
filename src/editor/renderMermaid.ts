@@ -81,9 +81,89 @@ class LruCache<K, V> {
 
 const cache = new LruCache<string, Promise<MermaidRenderResult>>(CACHE_LIMIT);
 
-/** 应用主题 → mermaid 主题（深色下默认主题的深色字在暗底不可读）。 */
-export function currentMermaidTheme(): "dark" | "default" {
-  return document.documentElement.dataset.theme === "dark" ? "dark" : "default";
+/** 应用主题（缓存键与重初始化键；mermaid 侧恒用 base + themeVariables）。 */
+export function currentMermaidTheme(): "light" | "dark" {
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+}
+
+/**
+ * jsdom / 无样式环境的 token 兜底（必须与 tokens.css 浅色值一致）。
+ *
+ * 真实应用里 tokens.css 已加载，getComputedStyle 能解析自定义属性；jsdom 不解析
+ * 自定义属性，缺兜底会让 themeVariables 出现空串。`mermaidTheme.test.ts` 逐项对拍
+ * tokens.css，防止这张表与 token 漂移。
+ */
+export const MERMAID_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
+  "--paper": "#f7f4ee",
+  "--shell": "#eae7e0",
+  "--ink": "#2b2c2e",
+  "--text-secondary": "#5f5b55",
+  "--hairline": "rgba(43, 44, 46, 0.2)",
+  "--font-ui":
+    '-apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif',
+};
+
+function readToken(name: string): string {
+  if (typeof document === "undefined") return MERMAID_TOKEN_FALLBACK[name] ?? "";
+  const value = getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
+  return value !== "" ? value : (MERMAID_TOKEN_FALLBACK[name] ?? "");
+}
+
+/**
+ * mermaid themeVariables：把「砚」的墨/纸/发丝映射进去。
+ *
+ * 此前用 mermaid 内置 `default`/`dark` 主题，其调色板是淡紫 #ECECFF / 中紫 #9370DB /
+ * 纯黄 #fff400——全应用唯一一处紫色，违反 spec §3.5「唯一强调色朱砂」。改用 `base`
+ * 主题（完全由 themeVariables 驱动）后，图与正文同族：节点无填充（纸色）、描边用
+ * 可读次要色、连线同色，深浅主题自动跟随 token。
+ */
+export function mermaidThemeVariables(): Record<string, string> {
+  const paper = readToken("--paper");
+  const shell = readToken("--shell");
+  const ink = readToken("--ink");
+  const line = readToken("--text-secondary");
+  const hairline = readToken("--hairline");
+  return {
+    background: paper,
+    fontFamily: readToken("--font-ui"),
+    fontSize: "13px",
+    // 节点：无填充（纸色）+ 可读描边
+    primaryColor: paper,
+    primaryTextColor: ink,
+    primaryBorderColor: line,
+    secondaryColor: paper,
+    secondaryTextColor: ink,
+    secondaryBorderColor: line,
+    tertiaryColor: paper,
+    tertiaryTextColor: ink,
+    tertiaryBorderColor: line,
+    mainBkg: paper,
+    nodeBorder: line,
+    // 分组：凹底 + 发丝描边
+    clusterBkg: shell,
+    clusterBorder: hairline,
+    altBackground: shell,
+    // 连线与标签
+    lineColor: line,
+    defaultLinkColor: line,
+    textColor: ink,
+    titleColor: ink,
+    edgeLabelBackground: paper,
+    labelBackground: paper,
+    // 注释
+    noteBkgColor: shell,
+    noteBorderColor: line,
+    noteTextColor: ink,
+    // 时序图
+    actorBkg: paper,
+    actorBorder: line,
+    actorTextColor: ink,
+    actorLineColor: line,
+    signalColor: ink,
+    signalTextColor: ink,
+  };
 }
 
 function loadMermaid(): Promise<MermaidApi> {
@@ -91,7 +171,7 @@ function loadMermaid(): Promise<MermaidApi> {
   return mermaidModule;
 }
 
-function ensureInit(mermaid: MermaidApi, theme: "dark" | "default"): void {
+function ensureInit(mermaid: MermaidApi, theme: "light" | "dark"): void {
   if (initializedTheme === theme) return;
   mermaid.initialize({
     startOnLoad: false,
@@ -99,9 +179,9 @@ function ensureInit(mermaid: MermaidApi, theme: "dark" | "default"): void {
     // 纵深防御：即使指令绕过前置检查，mermaid 自身也会丢弃这些键
     secure: [...PROTECTED_DIRECTIVE_KEYS],
     maxTextSize: MERMAID_MAX_TEXT_SIZE,
-    theme,
-    // 本地打包字体族（回退系统字体）；不请求任何网络资源
-    fontFamily: '"Noto Sans CJK SC", "PingFang SC", sans-serif',
+    // base 主题完全由 themeVariables 驱动；深浅差异只体现在 token 值上
+    theme: "base",
+    themeVariables: mermaidThemeVariables(),
   });
   initializedTheme = theme;
 }

@@ -61,10 +61,12 @@ export function QuickOpen({
     measureStart.current = 0;
     onMeasured(ms, results.length);
   }, [results, onMeasured]);
+  // 依赖必须含 results：改查询词时 selectedIndex 从 0→0 不触发重渲染，滚动位置
+  // 停在旧处而当前选中项（第 0 项）可能完全在可视区之外。
   useEffect(() => {
     const el = listRef.current?.querySelector<HTMLElement>('[data-selected="true"]');
     el?.scrollIntoView?.({ block: "nearest" });
-  }, [selectedIndex]);
+  }, [selectedIndex, results]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(e.nativeEvent, composingRef.current, compositionEndedAt.current)) {
@@ -85,10 +87,6 @@ export function QuickOpen({
         if (hit) onPick(hit.item.rel_path);
         break;
       }
-      case "Escape":
-        e.preventDefault();
-        onClose();
-        break;
       case "Tab":
         e.preventDefault(); // Tab 无行为
         break;
@@ -101,7 +99,6 @@ export function QuickOpen({
       onClose={onClose}
       variant="palette"
       labelledBy="quick-open-title"
-      dismissOnEsc={false}
       initialFocusRef={inputRef}
       testId="quickopen-backdrop"
     >
@@ -114,6 +111,13 @@ export function QuickOpen({
         value={query}
         placeholder="输入文档名…"
         aria-label="快速打开过滤"
+        aria-controls="quick-open-list"
+        aria-activedescendant={
+          results[selectedIndex]
+            ? `quick-open-option-${results[selectedIndex].item.rel_path}`
+            : undefined
+        }
+        aria-autocomplete="list"
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={handleKeyDown}
         onCompositionStart={() => {
@@ -124,15 +128,26 @@ export function QuickOpen({
           compositionEndedAt.current = performance.now();
         }}
       />
-      <ul ref={listRef} className={styles.list} role="listbox" aria-label="文档列表">
+      <ul
+        ref={listRef}
+        id="quick-open-list"
+        className={styles.list}
+        role="listbox"
+        aria-label="文档列表"
+      >
         {results.map((r, i) => (
           <li
             key={r.item.rel_path}
+            id={`quick-open-option-${r.item.rel_path}`}
             role="option"
             aria-selected={i === selectedIndex}
             data-selected={i === selectedIndex}
             className={i === selectedIndex ? styles.selected : styles.item}
-            onMouseEnter={() => setSelectedIndex(i)}
+            onMouseMove={(event) => {
+              // 只有指针真的移动才接管选中（静止指针滑过新行会劫持键盘选中）
+              if (event.movementX === 0 && event.movementY === 0) return;
+              setSelectedIndex(i);
+            }}
             onClick={() => onPick(r.item.rel_path)}
           >
             <span className={styles.title}>
@@ -140,8 +155,17 @@ export function QuickOpen({
             </span>
           </li>
         ))}
-        {results.length === 0 && <li className={styles.empty}>没有匹配的文档。</li>}
+        {results.length === 0 && (
+          <li className={styles.empty} role="presentation">
+            没有匹配的文档。
+          </li>
+        )}
       </ul>
+      <div className={styles.footer} aria-hidden="true">
+        <span>↑↓ 选择</span>
+        <span>⏎ 打开</span>
+        <span>Esc 关闭</span>
+      </div>
     </Modal>
   );
 }

@@ -8,6 +8,7 @@ import type { DragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { PropDef } from "../ipc/bindings/PropDef";
 import type { RowOut } from "../ipc/bindings/RowOut";
 import type { PropValue } from "./properties";
+import styles from "./BoardPane.module.css";
 
 export interface BoardPaneProps {
   rows: RowOut[];
@@ -133,42 +134,19 @@ export function BoardPane({
   };
 
   return (
-    <div data-view-board={groupField} data-testid="view-board">
+    <div className={styles.board} data-view-board={groupField} data-testid="view-board">
       {moveError ? (
-        <div role="alert" style={{ padding: "4px 8px", color: "var(--danger, #b33)" }}>
+        <div className={styles.moveError} role="alert">
           {moveError}
         </div>
       ) : null}
-      <div
-        style={{
-          display: "flex",
-          gap: 12,
-          overflowX: "auto",
-          alignItems: "flex-start",
-          paddingBottom: 8,
-        }}
-      >
+      <div className={styles.columns}>
         {columns.map((col, colIndex) => (
           <div
             key={col.key}
+            className={styles.column}
             data-board-column={col.key}
-            style={{
-              width: 220,
-              minWidth: 220,
-              flex: "0 0 220px",
-              border: "1px solid var(--hairline, #ddd)",
-              borderRadius: "var(--radius-md, 6px)",
-              background: "var(--shell, #fafafa)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
-              padding: 8,
-              minHeight: 120,
-              outline:
-                overColumn === col.key
-                  ? "2px dashed var(--accent, #c23)"
-                  : undefined,
-            }}
+            data-over={overColumn === col.key ? "true" : undefined}
             onDragOver={(e: DragEvent) => {
               e.preventDefault();
               setOverColumn(col.key);
@@ -183,35 +161,20 @@ export function BoardPane({
               if (row) void moveTo(row, col.key);
             }}
           >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "baseline",
-                fontSize: 12,
-                fontWeight: 600,
-                padding: "2px 4px",
-              }}
-            >
+            <div className={styles.columnHead}>
               <span>{col.key}</span>
-              <span style={{ color: "var(--muted, #777)" }}>{col.rows.length}</span>
+              <span className={styles.columnCount}>{col.rows.length}</span>
             </div>
             {col.rows.length === 0 && (
-              <div
-                style={{
-                  color: "var(--muted, #888)",
-                  fontSize: 11,
-                  textAlign: "center",
-                  padding: "12px 4px",
-                }}
-              >
-                拖到此处
-              </div>
+              <div className={styles.emptyColumn}>拖到此处</div>
             )}
             {col.rows.map((row) => (
               <div
                 key={row.path}
+                className={styles.card}
                 data-board-card={row.path}
+                data-dragging={dragPath === row.path ? "true" : undefined}
+                data-busy={busyPath === row.path ? "true" : undefined}
                 draggable
                 tabIndex={0}
                 role="button"
@@ -233,32 +196,11 @@ export function BoardPane({
                     onColumnKeyDown(e, row, colIndex);
                   }
                 }}
-                style={{
-                  border: "1px solid var(--hairline, #ddd)",
-                  borderRadius: "var(--radius-md, 6px)",
-                  padding: "10px 12px",
-                  background: "var(--paper, #fff)",
-                  cursor: "grab",
-                  outline:
-                    dragPath === row.path
-                      ? "2px dashed var(--accent, #c23)"
-                      : undefined,
-                  opacity: busyPath === row.path ? 0.6 : 1,
-                }}
               >
-                <div style={{ fontSize: 12.5, fontWeight: 500 }}>
+                <div className={styles.cardTitle}>
                   {cellText(row.fields[titleField])}
                 </div>
-                <div
-                  style={{
-                    fontSize: 11,
-                    color: "var(--muted, #777)",
-                    marginTop: 4,
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: 6,
-                  }}
-                >
+                <div className={styles.cardMeta}>
                   {metaFields
                     .filter((f) => f !== groupField && f !== titleField)
                     .map((f) => (

@@ -31,6 +31,13 @@ export default tseslint.config(
         process: "readonly",
         console: "readonly",
         URL: "readonly",
+        // 视觉回归脚本经 CDP 驱动 headless Chrome：Node 22+ 的内置 WebSocket、
+        // fetch、Buffer 与定时器都是全局的，显式登记避免 no-undef 误报。
+        WebSocket: "readonly",
+        fetch: "readonly",
+        Buffer: "readonly",
+        setTimeout: "readonly",
+        clearTimeout: "readonly",
       },
     },
   },

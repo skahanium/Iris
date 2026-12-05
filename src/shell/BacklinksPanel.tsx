@@ -166,7 +166,9 @@ export function BacklinksPanel({
         >
           {!doc && <p className={styles.empty}>先打开一篇文档。</p>}
           {doc && outlineState.kind === "loading" && (
-            <p className={styles.empty}>正在生成大纲…</p>
+            <p className={styles.loading} role="status">
+              正在生成大纲…
+            </p>
           )}
           {doc && outlineState.kind === "error" && (
             <p className={styles.error} role="alert">
@@ -235,7 +237,9 @@ export function BacklinksPanel({
 
           {!doc && <p className={styles.empty}>先打开一篇文档。</p>}
           {doc && state.kind === "loading" && (
-            <p className={styles.empty}>正在查询反链…</p>
+            <p className={styles.loading} role="status">
+              正在查询反链…
+            </p>
           )}
           {doc && state.kind === "error" && (
             <p className={styles.error} role="alert">

@@ -60,14 +60,20 @@ class MathWidget extends WidgetType {
   toDOM(): HTMLElement {
     const el = document.createElement(this.display ? "div" : "span");
     el.className = this.display ? "cm-math-block" : "cm-math-inline";
+    // 渲染状态走 data-attribute：E1 渲染证据（DocEditor 的 onLongformRendered）
+    // 依赖它计数，避免把「类名」当契约——类名可随视觉基线调整而证据不失效。
+    el.dataset.longform = this.display ? "math-block" : "math-inline";
+    el.dataset.longformState = "pending";
     void renderMathTex(this.tex, this.display).then((r) => {
       if (!el.isConnected) return;
       if (r.ok) {
         el.innerHTML = r.html;
+        el.dataset.longformState = "rendered";
         return;
       }
       // 失败显式：原文 + 轻提示（spec §3.1）
       el.className += " cm-longform-error";
+      el.dataset.longformState = "error";
       el.textContent = this.display ? `$$${this.tex}$$` : `$${this.tex}$`;
       el.title = LONGFORM_COPY.mathError(r.message);
     });
@@ -94,15 +100,19 @@ class MermaidWidget extends WidgetType {
   toDOM(): HTMLElement {
     const box = document.createElement("div");
     box.className = "cm-mermaid";
+    box.dataset.longform = "mermaid";
+    box.dataset.longformState = "pending";
     box.textContent = LONGFORM_COPY.rendering;
     void renderMermaidSvg(this.source).then((r) => {
       if (!box.isConnected) return;
       if (r.ok) {
         box.innerHTML = r.svg;
+        box.dataset.longformState = "rendered";
         return;
       }
       // 失败显式：源码 + 轻提示（spec §3.1）
       box.className = "cm-mermaid cm-longform-error";
+      box.dataset.longformState = "error";
       const note = document.createElement("div");
       note.className = "cm-longform-error-note";
       note.textContent = LONGFORM_COPY.mermaidError(r.message);

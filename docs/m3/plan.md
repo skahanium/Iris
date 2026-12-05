@@ -1,7 +1,7 @@
 # M3 分步建设计划：长文与导出（v0.5.0）
 
-> 状态：**S0–S3 完成（2026-12-04），自检修复（2026-12-05，spec v0.36），S4 未开工**。本文件是 M3 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。S0 见 [s0 实施记录](s0-scope-contract.md) §7；S1 见 [s1 实施记录](s1-dialect-kernel.md) §7（spec v0.33）；S2 见 [s2 实施记录](s2-export-pipeline.md) §7（spec v0.34，黄金样例三件套入库）；S3 见 [s3 实施记录](s3-katex-mermaid.md) §7（E1 渲染证据 + E3 输入延迟对照）。
-> 分支：`v0.5.0`（S0 开工时从 `main` 新建）· 版本：0.5.0 · 契约：[spec.md](../spec.md)（v0.36：S0 v0.32 → S1 v0.33 → S2 v0.34 → 自检修复 v0.35 → 二轮 v0.36）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
+> 状态：**S0–S3 完成（2026-12-04），自检修复（2026-12-05，spec v0.36）、S3.5 视觉缺陷修复（spec v0.37），S4 未开工**。本文件是 M3 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。S0 见 [s0 实施记录](s0-scope-contract.md) §7；S1 见 [s1 实施记录](s1-dialect-kernel.md) §7（spec v0.33）；S2 见 [s2 实施记录](s2-export-pipeline.md) §7（spec v0.34，黄金样例三件套入库）；S3 见 [s3 实施记录](s3-katex-mermaid.md) §7（E1 渲染证据 + E3 输入延迟对照）。
+> 分支：`v0.5.0`（S0 开工时从 `main` 新建）· 版本：0.5.0 · 契约：[spec.md](../spec.md)（v0.37：S0 v0.32 → S1 v0.33 → S2 v0.34 → 自检修复 v0.35 → 二轮 v0.36 → S3.5 v0.37）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M2 已收口（v0.4.0 主验收 + v0.4.1 收口补丁 + v0.4.2 自检补丁，tag 不动）；**S0 先用真实材料写一篇长文（dogfood），据痛点清单收敛范围**（[roadmap §M3](../roadmap.md)）。
 
 ## 1. 目标与 DoD
@@ -35,6 +35,7 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 | note_ref 改链 | S1 收口：rename/move 重写 frontmatter `note_ref`/`note_refs` 值（复用单键 span 写回），并计入反链（面板与 `backlinks`/`backlinks_count`）；spec §2.4 已补「frontmatter note_ref 视为入链」 | architecture 缺口表指定 M3 属性与链接收口 |
 | 导出输入与失败 | 导出输入永远是磁盘文本；导出前活动文档 `ensureSaved`；进度走 `export.progress` / `export.done`；版本不符、编译失败给可执行修复指引，不静默降级 | spec §2.8 既定 |
 | DoD 口径 | 真实材料报告（非 curated）含图表公式，docx + PDF 无需手工修补；保真判据 = 黄金样例对拍 + 文本层 diff + 人工抽检 | roadmap §M3 DoD；M1b/M2「curated 不冒充」的教训 |
+| S3.5 视觉缺陷修复的准入判据 | 只做「实现与已写契约冲突」与「明确 bug」；不新增 token、不新增动效能力、不改 spec §3.5 既有条款。**唯一例外**：520px 紧凑档按 `docs/spec.md:11` 先补 spec v0.37 条款再实现（[ADR-0021](../decisions.md)） | 把需要改契约的工作集中到 v0.6.0 一次性评审；未覆盖情况仍须 spec-first |
 | S0 范围裁定 | 主线七项（方言五扩展/KaTeX/Mermaid/表格/导出）全部被痛点 P-01…P-11 支撑，维持不动；图片宽度/对齐控制记缺口表（M4+ 评估）；多行公式对齐（align）不扩范围，S2 黄金样例观察 | [痛点清单](evidence/v0.5.0/s0-dogfood-painlog.md)；范围收敛机制既定 |
 
 ## 3. 步骤总表
@@ -45,12 +46,13 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 | S1 | [s1-dialect-kernel.md](s1-dialect-kernel.md) | 方言内核与链接收口 | 五扩展识别/退化、dialect 只读、note_ref 改链；一致性语料全绿 | S0 |
 | S2 | [s2-export-pipeline.md](s2-export-pipeline.md) | 导出管线内核 | 版本 pin、过滤器、`export.*` 内核、黄金样例骨架；E2 + E3 导出预算记录 | S0/S1 |
 | S3 | [s3-katex-mermaid.md](s3-katex-mermaid.md) | 公式与绘图渲染 | KaTeX/Mermaid 编辑器渲染；SVG 预渲染通道打通 | S0（可与 S1/S2 并行） |
+| S3.5 | [s3-5-visual-defects.md](s3-5-visual-defects.md) | 视觉缺陷修复（不改契约） | 契约合规与明确 bug 清零；视觉回归基线 32/32 确定性；局部错误边界落地 | S3（S4/S5 的基线前置） |
 | S4 | [s4-longform-render.md](s4-longform-render.md) | 题注/callout/脚注渲染 | 组件渲染 + 页边脚注 + 交叉引用跳转；E1 | S1 |
 | S5 | [s5-table-component.md](s5-table-component.md) | 表格组件（R3） | spike 裁定 → 合并往返全量或保底；E1 | S0（可与 S3/S4 并行） |
 | S6 | [s6-export-ui.md](s6-export-ui.md) | 导出 UI 与全链路 | 导出命令/进度/失败态；黄金样例全量；全链路彩排 | S2/S3/S4/S5 |
 | S7 | [s7-closeout.md](s7-closeout.md) | 收口与验收 | DoD 真实报告导出；acceptance/results/evidence；tag v0.5.0 | S0–S6 |
 
-每步有独立施工文档（目标/做与不做/前置条件/施工步骤/验收/风险与退出），完成后归档到 `docs/m3/archive/`。S0–S7 在同一 `v0.5.0` 分支内按顺序提交；S3/S4/S5 互不依赖、可并行；S2 的过滤器骨架与版本 pin 可在 S1 期间先行，方言相关过滤语义等 S1 落地。发现缺陷开 `v0.5.x` 补丁分支，不混入 M4。
+每步有独立施工文档（目标/做与不做/前置条件/施工步骤/验收/风险与退出），完成后归档到 `docs/m3/archive/`。S0–S7 在同一 `v0.5.0` 分支内按顺序提交；S3/S4/S5 互不依赖、可并行；S2 的过滤器骨架与版本 pin 可在 S1 期间先行，方言相关过滤语义等 S1 落地。**S3.5 插在 S3 与 S4 之间**：S4/S5 都写明「样式走「砚」token」，不先修基线它们会在破基线上固化问题。S3.5 只做「实现与已写契约冲突」与「明确 bug」，不新增 token、不新增动效能力、不改 spec §3.5 既有条款——需要改契约的部分（语义色、elevation、动效 token、共享组件层、排版契约兑现）推到 v0.6.0（M3b）。发现缺陷开 `v0.5.x` 补丁分支，不混入 M4。
 
 ## 4. 分步详情
 
@@ -99,6 +101,18 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 - 导出 SVG 预渲染通道：外壳渲染 SVG → 导出命令资源通道 → 内核嵌入；mermaid 渲染失败显式报错（导出中断，不落空图）。
 
 **退出条件**：E1 公式/mermaid 渲染证据；SVG 通道与 S2 管线对接测试通过；3 万字含公式文档输入延迟不回归（E3 对照硬门槛）。
+
+### [S3.5 · 视觉缺陷修复（不改契约）](s3-5-visual-defects.md)
+
+**交付**
+
+- **A0 前置解阻**：`testSetup.ts` 补 `matchMedia` 桩（jsdom 完全没有）；`linkHover.test.ts` 的 `className` 严格相等放宽；`onLongformRendered` 的 5 个 `querySelectorAll` 改 data-attribute 驱动（marker 五项字段与语义不变）；视觉回归基线先建。
+- **A1 编辑器**：补全弹窗 CSS 特异度击穿（3 条覆盖此前全是死代码）；mermaid 换 `theme: "base"` + `themeVariables` 映射墨/纸/发丝（消除全应用唯一一处紫色，新增 `tokens.css` 对拍测试）；`EditorView.theme` 提到模块级 + 按主题声明 `dark`（修 StyleModule 泄漏与深色下 base theme 注入 light 值）；tooltip z-index、选区色、7 处 `--muted`、硬编码回 token、`aria-readonly`。
+- **A2 壳层**：明确 bug（`.dbItem` hover 覆盖 selected、选中行无 hover、tab 指示线沿圆角弯曲、`--danger` 死 token 与 6 处死 fallback、深色阴影发光、表格 sticky 表头线/列宽手柄/单元格内边距/`data-editable`/分隔条半像素、搜索面板闪烁、`input[type=search]` 原生外观、整页错误边界）；契约合规（`--hairline` alpha、深色 `--accent` 3.37→4.53:1、13 处 `--muted`、3 处 9px 字号、14 处 <24px 触摸目标、滚动条、`::placeholder`、`accent-color`）；图标（unicode 字符换真 SVG + 补 6 个 + 线宽统一 1.25px）；状态与文案（三态拆分、「点此添加」、术语统一、删路线图文案与调试指标、toast 语义变体）；响应式（520px 紧凑档 + 断点单一来源与对拍测试）；a11y 与交互（⌘K `scrollIntoView`、⌘P stale、鼠标位移阈值、Esc 键盘陷阱、Modal `inert` 引用计数 + 捕获阶段 keydown、`aria-activedescendant`、快捷键 chip、footer、文件操作菜单键盘入口）；BoardPane + CellEditor 迁 CSS Module。
+- **A3 视觉回归**：`scripts/visual-regression.mjs`（headless Chrome + mock IPC，32 状态 × 2 视口，零新增依赖）+ `scripts/accept-visual-baseline.sh`（真实应用 + WKWebView 窗口级截图 + marker 断言）。
+- **A4 文档**：spec v0.37（§3.5 补紧凑档——`docs/spec.md:11` 要求未覆盖情况先补本文）+ 四份契约文档同步 + 本步骤文档 + design README 追加 v0.5.0 节。
+
+**退出条件**：门禁全绿（typecheck / lint 0 error / test 49 文件 474 passed / build / 5 个 check 脚本）；视觉回归 32/32 且连续两轮全量确定性通过；S4/S5 在修正后的基线上开工。
 
 ### [S4 · 题注、Callout 与脚注渲染](s4-longform-render.md)
 

@@ -13,7 +13,9 @@ describe("linkCardDom 悬停卡", () => {
       sourceTitle: "笔记",
       status: "ok",
     });
-    expect(dom.className).toBe("cm-link-card");
+    // 只断言含基类，不做严格相等：后续给悬停卡加状态类（如 data-attribute 驱动的
+    // 悬空/加载态）不应让这条断言变红。
+    expect(dom.className).toContain("cm-link-card");
     expect(dom.textContent).toContain("文献");
     expect(dom.textContent).toContain("lit.md ^l1t1t");
     expect(dom.textContent).toContain("关键段落");

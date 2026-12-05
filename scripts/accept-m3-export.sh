@@ -2,12 +2,22 @@
 # M3 S2 黄金样例对拍（铁律 8 / spec §2.8）。
 #
 # 三件套：Typst 源逐行 diff、docx 文本层 diff（Rust 测试内断言）、
-# PDF 文本层 diff（本脚本：现场新生成的 PDF vs 入库基线 expected/fixture.pdf.txt）。
+# PDF 文本层 diff（本脚本：**现场新生成的 PDF vs 入库基线 PDF**，两者用同一个
+# pypdf 在本次运行内抽取文本后比对）。
 #
 # v0.5.0 自检发现的三处后门已封：
 #   - 旧实现比的是「入库 PDF vs 入库 PDF 文本基线」，从不读本次产物 → 永远通过；
 #   - 基线缺失时用被测产物自建基线并报成功；
 #   - --update 后不刷新 fixture.pdf.txt，下次对拍拿新 PDF 比旧基线误报。
+#
+# S3.5 修正（PDF 文本层对拍口径）：
+#   旧口径比的是「现场 PDF 文本 vs 预录的 expected/fixture.pdf.txt」。`.txt` 是
+#   用**某一版** pypdf 抽出来的，而 pypdf 的文本抽取随版本变化——S3.5 期间实测：
+#   现场 PDF 与基线 PDF **SHA-256 完全相同**，但用 pypdf 7.2.0 抽出的文本与旧版
+#   预录的 `.txt` 差 43 字符（数学字形 `𝑂(𝑛2𝑑)` vs `𝑂`），门禁误报失败。
+#   现口径改为「现场 PDF vs 基线 PDF，同一 pypdf 现场抽取」——工具版本无关，
+#   且断言更强（同时覆盖基线 PDF 自身）。`fixture.pdf.txt` 降级为**人工复核用**
+#   的可读记录，不再是门禁判据；其抽取结果依赖 pypdf 版本，ci.yml 已固定版本。
 #
 # 前置：bash scripts/fetch-export-deps.sh（Pandoc 3.14 + OFL 字体）；
 #       PDF 文本层抽取需要 pypdf（缺失 → 打印 SKIP 并以 77 退出）。
@@ -25,9 +35,10 @@ usage() {
   cat <<'EOF'
 用法：bash scripts/accept-m3-export.sh [--update | --help]
   （无参数）  跑黄金测试 + PDF 文本层对拍：现场 target/m3-golden/fixture.pdf vs
-              入库基线 expected/fixture.pdf.txt；基线缺失即失败
+              入库基线 expected/fixture.pdf（同一 pypdf 现场抽取后比对）；基线缺失即失败
   --update    先以 IRIS_UPDATE_GOLDEN=1 更新 typst/docx/docx.txt 基线，
-              再从现场 PDF 重新生成 expected/fixture.pdf.txt（人工复核后提交）
+              再同步 expected/fixture.pdf 并重新生成 expected/fixture.pdf.txt
+              （人工复核后提交）
   --help      显示本帮助
 退出码：0 通过；1 失败；77 SKIP（pypdf 不可用，PDF 文本层未对拍，不计入通过）
 EOF
@@ -152,9 +163,9 @@ if [ "$UPDATE" = "--update" ]; then
   exit 0
 fi
 
-echo "== PDF 文本层对拍（现场 PDF vs 入库基线）"
+echo "== PDF 文本层对拍（现场 PDF vs 入库基线 PDF，同一 pypdf 现场抽取）"
 set +e
-"$PY" - "$LIVE_PDF" "$EXPECTED/fixture.pdf.txt" <<'PY'
+"$PY" - "$LIVE_PDF" "$EXPECTED/fixture.pdf" <<'PY'
 import re, sys, pathlib
 
 try:
@@ -164,23 +175,29 @@ except ImportError:
     raise SystemExit(77)
 
 live_pdf = pathlib.Path(sys.argv[1])
-ref = pathlib.Path(sys.argv[2])
-if not ref.is_file():
-    print(f"缺基线：{ref}")
-    raise SystemExit(1)
+base_pdf = pathlib.Path(sys.argv[2])
+for p in (live_pdf, base_pdf):
+    if not p.is_file():
+        print(f"缺基线：{p}")
+        raise SystemExit(1)
 
-text = "\n".join((page.extract_text() or "") for page in PdfReader(str(live_pdf)).pages)
-want = ref.read_text(encoding="utf-8")
+
+def text_of(path: pathlib.Path) -> str:
+    """用**本次运行的同一个 pypdf** 抽取——两边同工具，版本差异不进入判据。"""
+    return "\n".join(
+        (page.extract_text() or "") for page in PdfReader(str(path)).pages
+    )
+
 
 # 归一空白后逐 token 对比（PDF 抽取的空白随字体布局微动）
 norm = lambda s: re.sub(r"\s+", " ", s).strip()
-got_n, want_n = norm(text), norm(want)
-print(f"现场 PDF 文本 {len(got_n)} 字符 / 基线 {len(want_n)} 字符（归一空白后）")
+got_n, want_n = norm(text_of(live_pdf)), norm(text_of(base_pdf))
+print(f"现场 PDF 文本 {len(got_n)} 字符 / 基线 PDF 文本 {len(want_n)} 字符（归一空白后）")
 if got_n == want_n:
-    print(f"PDF 文本层 diff 通过（现场 {live_pdf} vs 基线 {ref}）")
+    print(f"PDF 文本层 diff 通过（现场 {live_pdf} vs 基线 {base_pdf}）")
     raise SystemExit(0)
 
-print("PDF 文本层不一致（现场 PDF vs 入库基线）：")
+print("PDF 文本层不一致（现场 PDF vs 入库基线 PDF）：")
 got_tokens, want_tokens = got_n.split(), want_n.split()
 for i, (a, b) in enumerate(zip(got_tokens, want_tokens)):
     if a != b:

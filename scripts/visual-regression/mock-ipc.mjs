@@ -1,0 +1,289 @@
+// 视觉回归用的 Tauri IPC mock（注入到页面的 init script 源码）。
+//
+// 真实应用需要 Rust 内核与 OS 窗口；视觉回归只关心「给定 IPC 响应下前端渲染成什么」，
+// 所以注入 window.__TAURI_INTERNALS__ 把 21 个只读命令 + 事件 + 对话框桩掉。
+// 做法沿用 docs/m2/evidence/v0.4.0/browser-render-notes.md（当时是手工 DevTools，
+// 仓库未留脚本），此处固化为可复跑资产。
+//
+// 模式由 URL 查询参数 ?vr=<mode> 选择：
+//   （缺省）  库已打开、未选文档
+//   board     视图 query 返回看板布局
+//   error     properties_get 抛错（用于验证面板级错误边界）
+//
+// 刻意**不**桩 test_config / test_marker：App 依赖 testConfig() 返回 null 才不会
+// 自动驱动（App.tsx 的 IRIS_TEST_HOOK 分支）。未实现的命令一律抛错，由调用方
+// try/catch 消化——这与真实「命令不存在」的行为一致。
+
+/** @returns {string} 注入源码 */
+export function mockIpcSource() {
+  return `(() => {
+  const MODE = new URLSearchParams(location.search).get("vr") ?? "";
+  const now = Date.now();
+  const DOCS = [
+    { rel_path: "文献/注意力机制.md", title: "注意力机制", size: 2048, mtime_ms: now },
+    { rel_path: "文献/知识图谱.md", title: "知识图谱", size: 4096, mtime_ms: now },
+    { rel_path: "文献/强化学习基础.md", title: "强化学习基础", size: 1024, mtime_ms: now },
+    { rel_path: "我的笔记/长上下文方法综述.md", title: "长上下文方法综述", size: 8192, mtime_ms: now },
+    { rel_path: "文献库.md", title: "文献库", size: 512, mtime_ms: now },
+  ];
+  const TEXT = {
+    "文献/注意力机制.md": "---\\ntype: source\\ntitle: 注意力机制\\nyear: 2017\\nrating: 5\\nstatus: 已读\\ntags: [注意力, 架构]\\n---\\n\\n# 注意力机制\\n\\nTransformer 用注意力替代循环与卷积。[[知识图谱]] 与 [[强化学习基础]] 都引用了它。\\n\\n## 缩放点积\\n\\n行内公式 $e = mc^2$ 与 $\\\\sqrt{d_k}$ 正常渲染。\\n\\n$$Attention(Q,K,V) = softmax\\\\left(\\\\frac{QK^T}{\\\\sqrt{d_k}}\\\\right)V$$\\n\\n\`\`\`mermaid\\nflowchart LR\\n  A[源码] --> B[SVG]\\n\`\`\`\\n\\n> [!note] 提示\\n> 这是一个 callout 块。\\n\\n| 模型 | 年份 | 评分 |\\n| --- | --- | --- |\\n| Transformer | 2017 | 5 |\\n| BERT | 2018 | 4 |\\n\\n脚注引用[^1]。\\n\\n[^1]: 这是脚注内容。\\n",
+    "文献/知识图谱.md": "---\\ntype: source\\ntitle: 知识图谱\\nyear: 2019\\nrating: 4.5\\nstatus: 待读\\ntags: [图, 知识]\\n---\\n\\n# 知识图谱\\n\\n图结构知识表示。参见 [[注意力机制]]。\\n",
+    "文献/强化学习基础.md": "---\\ntype: source\\ntitle: 强化学习基础\\nyear: 2015\\nrating: 4\\nstatus: 在读\\ntags: [强化]\\n---\\n\\n# 强化学习基础\\n\\nMDP 与策略梯度。\\n",
+    "我的笔记/长上下文方法综述.md": "# 长上下文方法综述\\n\\n这是一篇较长的笔记。\\n\\n## 背景\\n\\n上下文窗口的扩展方法。\\n",
+    "文献库.md": "---\\ntype: view\\nlayout: table\\nfolder: 文献\\nrow_type: source\\nwhere: type = \\"source\\" and rating >= 4\\nsort: rating desc, title asc\\ncolumns: [title, authors, year, rating, status, tags]\\n---\\n\\n评分 ≥4 的文献。\\n",
+  };
+  const outline = (path) => {
+    const items = [];
+    let off = 0;
+    for (const line of (TEXT[path] || "").split("\\n")) {
+      const m = /^(#{1,6})\\s+(.*)$/.exec(line);
+      if (m) {
+        items.push({
+          level: m[1].length,
+          text: m[2],
+          block_id: null,
+          address: "#" + (items.length + 1),
+          start_utf16: off,
+        });
+      }
+      off += line.length + 1;
+    }
+    return items;
+  };
+  const linksFor = (path) => {
+    const out = [];
+    const re = /\\[\\[([^\\]]+)\\]\\]/g;
+    let m;
+    let i = 0;
+    while ((m = re.exec(TEXT[path] || ""))) {
+      const target = DOCS.find((d) => d.title === m[1]);
+      out.push({
+        source_doc: path,
+        source_block: "#1/¶" + (i + 1),
+        source_text: "Transformer 用注意力替代循环与卷积。",
+        target_doc: target ? target.rel_path : null,
+        target_block: null,
+        kind: "link",
+        raw: m[0],
+        snapshot: m[1],
+        status: target ? "ok" : "dangling",
+      });
+      i += 1;
+    }
+    return out;
+  };
+  const backlinks = (path) => {
+    const out = [];
+    for (const d of DOCS) {
+      if (d.rel_path === path) continue;
+      for (const l of linksFor(d.rel_path)) if (l.target_doc === path) out.push(l);
+    }
+    return out;
+  };
+  const entries = DOCS.map((d) => ({
+    rel_path: d.rel_path,
+    kind: "md",
+    size: d.size,
+    mtime_ms: d.mtime_ms,
+    tags: [],
+  }));
+  entries.push({ rel_path: "assets/fig-3.png", kind: "attachment", size: 20480, mtime_ms: now, tags: [] });
+  entries.push({ rel_path: "assets/参考文献.pdf", kind: "attachment", size: 102400, mtime_ms: now, tags: [] });
+
+  const props = (path) => {
+    const fm = /^---\\n([\\s\\S]*?)\\n---/.exec(TEXT[path] || "");
+    const out = [];
+    if (fm) {
+      for (const line of fm[1].split("\\n")) {
+        const i = line.indexOf(":");
+        if (i < 0) continue;
+        const k = line.slice(0, i).trim();
+        const v = line.slice(i + 1).trim();
+        let type = "text";
+        let value = v;
+        if (/^\\d+$/.test(v)) { type = "number"; value = Number(v); }
+        else if (/^\\[.*\\]$/.test(v)) {
+          type = "multi_select";
+          value = v.slice(1, -1).split(",").map((s) => s.trim());
+        }
+        out.push({ key: k, type, value });
+      }
+    }
+    return { doc: path, type: "source", properties: out, warnings: [] };
+  };
+
+  const ROWS = [
+    { path: "文献/注意力机制.md", fields: { title: "注意力机制", authors: null, year: 2017, rating: 5, status: "已读", tags: ["注意力", "架构"] } },
+    { path: "文献/知识图谱.md", fields: { title: "知识图谱", authors: null, year: 2019, rating: 4.5, status: "待读", tags: ["图", "知识"] } },
+    { path: "文献/强化学习基础.md", fields: { title: "强化学习基础", authors: null, year: 2015, rating: 4, status: "在读", tags: ["强化"] } },
+  ];
+
+  const COMMANDS = [
+    { id: "app.openVault", title: "打开文件夹…", description: "选择一个文件夹作为库", visibility: "public", milestone: "M0", shortcut: "⌘O", when: null, params: [], cancelable: false },
+    { id: "doc.save", title: "保存", description: "保存当前文档", visibility: "public", milestone: "M0", shortcut: "⌘S", when: { hasDoc: true }, params: [], cancelable: false },
+    { id: "panel.toggleBacklinks", title: "反向链接面板", description: "显示或收起反向链接面板", visibility: "public", milestone: "M1a", shortcut: "⌘⇧B", when: { hasDoc: true }, params: [], cancelable: false },
+    { id: "app.openSettings", title: "设置", description: "打开设置面板", visibility: "public", milestone: "M2", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "block.freeze", title: "冻结当前块 ID", description: "为当前块生成稳定 ID", visibility: "public", milestone: "M1a", shortcut: null, when: { hasDoc: true }, params: [], cancelable: false },
+  ];
+
+  const TYPES = {
+    dialect: null,
+    types: {
+      source: {
+        properties: {
+          title: { type: "text", label: "标题" },
+          year: { type: "number", label: "年份" },
+          rating: { type: "number", label: "评分" },
+          status: { type: "select", label: "状态", options: ["已读", "在读", "待读"] },
+          tags: { type: "multi_select", label: "标签" },
+        },
+        property_order: ["title", "year", "rating", "status", "tags"],
+      },
+    },
+    warnings: [],
+  };
+
+  const block = (doc) => ({
+    doc,
+    address: "#1/¶1",
+    block_id: null,
+    kind: "paragraph",
+    text: "块内容",
+    start_byte: 0,
+    end_byte: 12,
+    start_utf16: 0,
+    end_utf16: 4,
+  });
+
+  const handlers = {
+    command_list: () => COMMANDS,
+    command_execute: (args) => {
+      const id = args && args.request && args.request.id;
+      if (id === "app.about") {
+        return { ok: true, value: { name: "Iris", version: "0.5.0", build: "visual-regression", platform: "darwin" } };
+      }
+      if (id === "app.openVault") {
+        return { ok: true, value: { root: "/tmp/vault", name: "vault", docs: DOCS, warnings: [] } };
+      }
+      if (id === "app.openSettings") return { ok: true, value: { action: "openSettings" } };
+      // doc.save 返回 { hash }（docSaveExecutor 契约）；缺它会让状态栏常驻「保存失败」，
+      // 污染所有含编辑动作的状态截图。
+      if (id === "doc.save") {
+        return { ok: true, value: { hash: "vr-saved-" + now } };
+      }
+      return { ok: true, value: null };
+    },
+    doc_read: (a) => ({
+      rel_path: a.relPath,
+      text: TEXT[a.relPath] || "",
+      hash: "hash-" + a.relPath,
+      mtime_ms: now,
+      original_line_ending: "lf",
+    }),
+    doc_list: () => DOCS,
+    file_list: () => ({ entries, folders: ["文献", "我的笔记", "assets"], warnings: [] }),
+    index_status: () => ({
+      state: "ready",
+      done: 0,
+      total: 0,
+      docs: DOCS.length,
+      blocks: 42,
+      parse_errors: 0,
+      verified_docs: DOCS.length,
+      verify_partial: false,
+    }),
+    index_errors: () => [],
+    views_list: () => [{ path: "文献库.md", name: "文献库", layout: MODE === "board" ? "board" : "table" }],
+    view_query: () => ({
+      name: "文献库",
+      layout: MODE === "board" ? "board" : "table",
+      group: MODE === "board" ? "status" : null,
+      folder: "文献",
+      row_type: "source",
+      columns: ["title", "authors", "year", "rating", "status", "tags"],
+      rows: ROWS,
+      errors: [],
+      warnings: [],
+      truncated: false,
+    }),
+    view_state_get: () => ({ version: 1, views: {} }),
+    outline: (a) => outline(a.doc),
+    backlinks_for: (a) => backlinks(a.doc),
+    links_for_source: (a) => linksFor(a.doc),
+    missing_assets: () => [],
+    invalid_links: () => [],
+    link_candidates: () =>
+      DOCS.slice(0, 3).map((d) => ({
+        doc: d.rel_path,
+        title: d.title,
+        block_id: null,
+        snapshot: d.title,
+        kind: "link",
+      })),
+    properties_get: (a) => {
+      // error：IPC 抛错 → 面板自身的 loadError 路径（14-panel-error）
+      if (MODE === "error") throw { code: "MOCK_ERROR", message: "视觉回归注入的属性读取失败" };
+      // render-error：返回结构损坏的快照 → 面板**渲染期**抛错 → ScopedErrorBoundary
+      // （21-panel-render-error）。这两条路径必须分别覆盖：前者面板自己消化，
+      // 后者只有局部边界能救（否则整个应用被替换）。
+      if (MODE === "render-error") {
+        // properties 必须是数组（否则 usePropertiesPanel 的 snap.properties.length
+        // 先抛，被它自己的 catch 消化成 loadError——那就测不到局部边界了）。
+        // 数组里放 null：buildRows 的 properties.map((p) => [p.key, p]) 在
+        // PropertiesPanel 的 useMemo 里抛错 → 真正的渲染期异常。
+        return { doc: a.doc, type: "source", properties: [null], warnings: [] };
+      }
+      return props(a.doc);
+    },
+    types_get: () => TYPES,
+    block_get: (a) => block(a.doc),
+    block_get_by_id: () => block(""),
+    block_at: (a) => block(a.doc),
+    search_full_text: (a) => {
+      const q = ((a && a.query) || "").trim();
+      if (!q) return [];
+      return [
+        {
+          path: "文献/注意力机制.md",
+          title: "注意力机制",
+          address: "#1/¶1",
+          snippet: "Transformer 用" + q + "替代循环与卷积。",
+          ranges: [{ start: 11, end: 11 + q.length }],
+          score: 1,
+          short_query: false,
+        },
+      ];
+    },
+    "plugin:event|listen": () => 1,
+    "plugin:event|unlisten": () => null,
+    "plugin:dialog|open": () => "/tmp/vault",
+    "plugin:dialog|confirm": () => true,
+  };
+
+  let cbSeq = 1;
+  const callbacks = new Map();
+  // @tauri-apps/api 的 _unlisten 会读 window.__TAURI_EVENT_PLUGIN_INTERNALS__
+  // .unregisterListener（event.js:100）；缺它会在组件卸载时报 TypeError，
+  // 污染页面错误信号。
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+    unregisterListener: () => undefined,
+  };
+  window.__TAURI_INTERNALS__ = {
+    invoke: async (cmd, args) => {
+      const h = handlers[cmd];
+      if (!h) throw { code: "NOT_IMPLEMENTED", message: "visual-regression mock 未实现 " + cmd };
+      return h(args || {});
+    },
+    transformCallback: (cb) => {
+      const id = cbSeq++;
+      callbacks.set(id, cb);
+      return id;
+    },
+    metadata: {
+      currentWindow: { label: "main" },
+      currentWebview: { label: "main", windowLabel: "main" },
+    },
+  };
+})();`;
+}

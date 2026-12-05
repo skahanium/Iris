@@ -23,7 +23,7 @@ function renderPanel(overrides: Partial<Parameters<typeof SettingsPanel>[0]> = {
 }
 
 describe("SettingsPanel", () => {
-  it("外观四项可达：主题、字号、栏宽与 M4 边界说明", async () => {
+  it("外观四项可达：主题、字号、栏宽与未交付项说明", async () => {
     const props = renderPanel();
     const dialog = screen.getByTestId("settings-panel");
     expect(within(dialog).getByRole("heading", { name: "外观" })).toBeTruthy();
@@ -35,7 +35,9 @@ describe("SettingsPanel", () => {
     expect(within(dialog).getByTestId("content-width-value").textContent).toBe(
       "68 字",
     );
-    expect(within(dialog).getByText(/M4 提供/)).toBeTruthy();
+    // 路线图措辞（「将在 M4 提供」）此前直接发到用户界面；改为产品说明。
+    expect(within(dialog).getByText(/暂不可调/)).toBeTruthy();
+    expect(within(dialog).queryByText(/M4/)).toBeNull();
     await waitFor(() =>
       expect(props.onMarker).toHaveBeenCalledWith("settings_geometry", {
         tab: "appearance",

@@ -87,6 +87,10 @@
   bottom: calc(var(--statusbar-h) + var(--sp-4));
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
   max-width: min(72ch, calc(100vw - 32px));
   padding: var(--sp-2) var(--sp-4);
   background: var(--ink);
@@ -95,10 +99,25 @@
   box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
   line-height: var(--lh-ui);
-  text-align: center;
   overflow-wrap: anywhere;
   animation: fade var(--dur-fast) var(--ease);
   z-index: var(--z-toast);
+}
+
+/*
+ * 错误变体：此前成功 / 信息 / 错误共用同一个深墨色 pill——「保存失败」和
+ * 「已打开 vault」长得一样，错误只停留 2.5s 且无法与成功区分。
+ * 左侧朱砂线 + 警告图标 + role="alert"（assertive 播报）。
+ */
+.toastError {
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    var(--shadow-popover);
+}
+
+.toastError svg {
+  flex-shrink: 0;
+  color: var(--accent);
 }
 
 .toastAction {
@@ -189,4 +208,20 @@
   color: var(--ink);
   font-size: var(--fs-xs);
   cursor: pointer;
+}
+
+/*
+ * ≤520px 紧凑档（breakpoints.ts 的 COMPACT_MAX；侧栏此时由 JS 自动收起）：
+ * 提示条按钮换行、空态上边距收窄，避免正文区被挤到不可用。
+ */
+@media (max-width: 520px) {
+  .externalBar,
+  .viewSourceBar {
+    flex-wrap: wrap;
+  }
+
+  .contentEmpty {
+    margin-top: 12vh;
+    padding: 0 var(--sp-4);
+  }
 }

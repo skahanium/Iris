@@ -1,8 +1,8 @@
 # M3 入口：长文与导出（v0.5.0）
 
-> 状态：**S0–S3 完成（2026-12-04），自检修复（2026-12-05，spec v0.36），S4 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。S0 见 [s0-scope-contract.md](s0-scope-contract.md) §7；S1 见 [s1-dialect-kernel.md](s1-dialect-kernel.md) §7；S2 见 [s2-export-pipeline.md](s2-export-pipeline.md) §7；S3 见 [s3-katex-mermaid.md](s3-katex-mermaid.md) §7。
+> 状态：**S0–S3 完成（2026-12-04），自检修复（2026-12-05，spec v0.36）、S3.5 视觉缺陷修复（spec v0.37），S4 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。S0 见 [s0-scope-contract.md](s0-scope-contract.md) §7；S1 见 [s1-dialect-kernel.md](s1-dialect-kernel.md) §7；S2 见 [s2-export-pipeline.md](s2-export-pipeline.md) §7；S3 见 [s3-katex-mermaid.md](s3-katex-mermaid.md) §7。
 > 前置：M2 v0.4.2 收口（[M2 acceptance](../m2/acceptance.md)）；分支 `v0.5.0`（自 `main` 新建），版本 0.5.0。
-> 契约：[spec.md](../spec.md)（v0.36）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3](../roadmap.md)
+> 契约：[spec.md](../spec.md)（v0.37）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3](../roadmap.md)
 
 ## 1. 范围
 
@@ -40,6 +40,7 @@
 | S1 | [s1-dialect-kernel.md](s1-dialect-kernel.md) | 方言内核（五扩展）+ dialect 只读 + note_ref 改链收口 |
 | S2 | [s2-export-pipeline.md](s2-export-pipeline.md) | 导出管线内核：版本 pin、过滤器、`export.*`、黄金样例骨架 |
 | S3 | [s3-katex-mermaid.md](s3-katex-mermaid.md) | 公式 KaTeX、Mermaid 渲染与 SVG 预渲染通道 |
+| S3.5 | [s3-5-visual-defects.md](s3-5-visual-defects.md) | 视觉缺陷修复（不改契约）：契约合规 + 明确 bug + 视觉回归基建 |
 | S4 | [s4-longform-render.md](s4-longform-render.md) | 题注、callout、脚注与交叉引用渲染 |
 | S5 | [s5-table-component.md](s5-table-component.md) | 表格组件（R3 spike → 合并往返或保底） |
 | S6 | [s6-export-ui.md](s6-export-ui.md) | 导出命令 UI、黄金样例全量、全链路彩排 |

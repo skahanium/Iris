@@ -67,29 +67,36 @@
 }
 
 .label {
-  color: var(--muted);
+  /* 字段标签是这一行最重要的可读文本：--muted（3.19:1）不达 AA */
+  color: var(--text-secondary);
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
   line-height: var(--lh-ui);
 }
 
 .keyName {
-  color: var(--muted);
+  /*
+   * 键名附注：此前是 9px + --muted + opacity 0.7，等效对比度约 1.9:1、字号低于
+   * token 下限（--fs-2xs: 10px）——三重失败，实际不可读。
+   */
+  color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 9px;
-  opacity: 0.7;
+  font-size: var(--fs-2xs);
 }
 
 .delete {
   margin-left: auto;
-  width: 20px;
-  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* spec §3.5：可交互图标按钮 24×24px（此前 20×20） */
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: none;
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-secondary);
-  font-size: var(--fs-md);
-  line-height: 1;
   cursor: pointer;
 }
 
@@ -103,7 +110,8 @@
   width: 100%;
   min-height: 30px;
   padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--hairline);
+  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
+  border: 1px solid var(--text-secondary);
   border-radius: var(--radius-sm);
   background: var(--paper);
   color: var(--ink);
@@ -175,14 +183,32 @@
 }
 
 .chipRemove {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 14px;
   height: 14px;
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: var(--fs-2xs);
-  line-height: 1;
   cursor: pointer;
+}
+
+.chipRemove svg {
+  width: 10px;
+  height: 10px;
+}
+
+/*
+ * 命中区扩到 24×24（spec §3.5）：视觉尺寸保持 14px——直接在 chip 里放大按钮会
+ * 撑破 pill 的高度。用伪元素外扩是标准做法，不占布局空间。
+ */
+.chipRemove::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
 }
 
 .chipRemove:hover {

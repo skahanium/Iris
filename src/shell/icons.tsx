@@ -1,4 +1,4 @@
-// 「砚」线性图标：16px 网格、1.7 描边、无填充。
+// 「砚」线性图标：24 单位 viewBox、无填充。
 // 图标本身始终 aria-hidden；可访问名由按钮/控件提供。
 
 import type { ReactNode } from "react";
@@ -7,6 +7,17 @@ export interface IconProps {
   size?: number;
   className?: string;
 }
+
+/**
+ * 目标**渲染**线宽（CSS px），与图标尺寸无关。
+ *
+ * 此前 strokeWidth 固定 1.7 写在 24 单位 viewBox 上，图标却以 12 / 16 / 20 三种
+ * 尺寸渲染——实际线宽 = 1.7 × size/24，即 0.85 / 1.13 / 1.42px，同一套图标体系里
+ * 同时存在三种粗细，12px 的勾与箭头在 1x 屏上被抗锯齿成灰雾。这里按尺寸反推
+ * strokeWidth，让任何尺寸下的渲染线宽都恒为 RENDERED_STROKE。
+ */
+const RENDERED_STROKE = 1.25;
+const VIEWBOX = 24;
 
 function Icon({
   size = 16,
@@ -18,10 +29,10 @@ function Icon({
       className={className}
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`}
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth={(RENDERED_STROKE * VIEWBOX) / size}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -176,6 +187,66 @@ export function CheckIcon(props: IconProps) {
   return (
     <Icon {...props}>
       <path d="m5 12 4 4L19 6" />
+    </Icon>
+  );
+}
+
+/** 更多操作（⋯）。此前用 U+22EF 文本字形冒充图标。 */
+export function MoreIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 12h.01M12 12h.01M19 12h.01" />
+    </Icon>
+  );
+}
+
+/**
+ * 警告（⚠）。此前用 U+26A0 文本字形——macOS 上部分字体会渲染成**彩色 emoji**，
+ * 在全单色的「砚」体系里出现一个彩色符号。
+ */
+export function AlertIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="m10.29 3.86-8.17 14.14A2 2 0 0 0 3.85 21h16.3a2 2 0 0 0 1.73-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+      <path d="M12 9v4M12 17h.01" />
+    </Icon>
+  );
+}
+
+/** 表格视图。此前用 ▦（U+25A6），且 FileTree 的三元两个分支返回同一个字符（死代码）。 */
+export function TableIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 10h18M9 10v10" />
+    </Icon>
+  );
+}
+
+/** 看板视图。 */
+export function BoardIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16M15 4v16" />
+    </Icon>
+  );
+}
+
+/** 升序（▲）。此前用 9px 的 ▲ 字符，几乎不可辨且与表头文字不同轴。 */
+export function ArrowUpIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </Icon>
+  );
+}
+
+/** 降序（▼）。 */
+export function ArrowDownIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M12 5v14M5 12l7 7 7-7" />
     </Icon>
   );
 }

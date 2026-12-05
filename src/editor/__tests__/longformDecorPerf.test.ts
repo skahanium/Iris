@@ -19,7 +19,7 @@ vi.mock("../renderMermaid", () => ({
     svg: "<svg xmlns='http://www.w3.org/2000/svg'></svg>",
   })),
   clearMermaidCache: vi.fn(),
-  currentMermaidTheme: vi.fn(() => "default" as const),
+  currentMermaidTheme: vi.fn(() => "light" as const),
   preloadMermaidRenderer: vi.fn(async () => undefined),
 }));
 

@@ -4,8 +4,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PropDef } from "../ipc/bindings/PropDef";
+import { CloseIcon } from "./icons";
 import { isDirtyValue, textToValue, validateText } from "./properties";
 import type { PropValue } from "./properties";
+import styles from "./CellEditor.module.css";
 
 export interface CellEditorProps {
   /** 当前单元格值（属性值形态）。 */
@@ -95,7 +97,7 @@ export function CellEditor({
 
   if (type === "checkbox") {
     return (
-      <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <label className={styles.checkRow}>
         <input
           type="checkbox"
           checked={value === true}
@@ -117,7 +119,7 @@ export function CellEditor({
       <select
         {...shared}
         value={draft}
-        className={undefined}
+        className={styles.control}
         onChange={(e) => {
           setDraft(e.target.value);
           const next = textToValue(type, e.target.value);
@@ -126,7 +128,6 @@ export function CellEditor({
         onBlur={() => {
           if (!committedRef.current) void submit();
         }}
-        style={{ width: "100%", height: 28 }}
       >
         <option value="">—</option>
         {def.options.map((opt) => (
@@ -144,15 +145,13 @@ export function CellEditor({
       .map((s) => s.trim())
       .filter((s) => s !== "");
     return (
-      <div
-        onKeyDown={onKeyDown}
-        style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%" }}
-      >
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+      <div className={styles.multi} onKeyDown={onKeyDown}>
+        <div className={styles.chips}>
           {items.map((item) => (
             <button
               key={item}
               type="button"
+              className={styles.chip}
               onClick={() => {
                 const next = items.filter((x) => x !== item).join(", ");
                 setDraft(next);
@@ -160,7 +159,8 @@ export function CellEditor({
               }}
               title="移除"
             >
-              {item} ×
+              {item}
+              <CloseIcon size={12} />
             </button>
           ))}
         </div>
@@ -168,6 +168,7 @@ export function CellEditor({
           ref={(el) => {
             inputRef.current = el;
           }}
+          className={styles.control}
           value=""
           list={type === "note_refs" ? "view-cell-note-paths" : undefined}
           placeholder="输入后回车添加"
@@ -201,9 +202,10 @@ export function CellEditor({
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 2, width: "100%" }}>
+    <div className={styles.field}>
       <input
         {...shared}
+        className={styles.control}
         type={type === "number" ? "number" : type === "date" ? "date" : "text"}
         value={draft}
         inputMode={type === "number" ? "decimal" : undefined}
@@ -215,10 +217,9 @@ export function CellEditor({
         onBlur={() => {
           if (!committedRef.current) void submit();
         }}
-        style={{ width: "100%", height: 28 }}
       />
       {error ? (
-        <div role="alert" style={{ color: "var(--danger, #b33)", fontSize: 11 }}>
+        <div className={styles.error} role="alert">
           {error}
         </div>
       ) : null}

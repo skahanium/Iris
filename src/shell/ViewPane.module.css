@@ -38,7 +38,7 @@
   overflow: hidden;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: var(--fs-2xs);
   line-height: 1.8;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -83,13 +83,22 @@
 
 .newRow {
   flex-shrink: 0;
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 3px var(--sp-3);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--muted);
+  /* 按钮文字是可读文本：--muted（3.19:1）不达 AA */
+  color: var(--text-secondary);
   font-size: var(--fs-xs);
-  cursor: default;
+  cursor: pointer;
+}
+
+.newRow svg {
+  width: 12px;
+  height: 12px;
 }
 
 .tableWrap {
@@ -101,9 +110,15 @@
 
 .table {
   width: 100%;
-  border-collapse: collapse;
+  /*
+   * border-collapse: collapse 时浏览器不随 sticky 单元格绘制边框——滚动时表头
+   * 下方那条发丝线会消失，表头与滚上来的行失去分隔。改 separate + 间距 0：
+   * 视觉等价，但 sticky 单元格自带边框并跟随滚动。
+   */
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--ink);
 }
 
@@ -112,7 +127,8 @@
   top: 0;
   z-index: 1;
   height: 32px;
-  padding: 0 12px 0 0;
+  /* 左内边距此前为 0：第 N+1 列文字紧贴第 N 列右边界，视觉上串行 */
+  padding: 0 var(--sp-3);
   border-bottom: 1px solid var(--hairline);
   background: var(--paper);
   text-align: left;
@@ -142,8 +158,9 @@
 
 .sortArrow {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
   color: var(--accent);
-  font-size: 9px;
 }
 
 .resizer {
@@ -155,21 +172,28 @@
   cursor: col-resize;
 }
 
+/*
+ * 列宽拖拽手柄：常态透明，悬停表头时才显现。
+ * 此前常驻一条 1px 竖线，与行底发丝线交叉成网格状——看起来像多余的表格线，
+ * 而不是「这里可以拖」。悬停整个表头单元格即显现，不需要精确命中 7px 手柄。
+ */
 .resizer::after {
   content: "";
   position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: 4px;
-  width: 1px;
-  background: var(--hairline);
-}
-
-.resizer:hover::after,
-.resizer:focus-visible::after {
+  top: var(--sp-1-5);
+  bottom: var(--sp-1-5);
   left: 3px;
   width: 2px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.headerCell:hover .resizer::after,
+.resizer:hover::after,
+.resizer:focus-visible::after {
+  opacity: 1;
 }
 
 .row {
@@ -178,7 +202,7 @@
 }
 
 .row td {
-  padding: 0 12px 0 0;
+  padding: 0 var(--sp-3);
   border-bottom: 1px solid var(--hairline);
   overflow: hidden;
   white-space: nowrap;
@@ -187,6 +211,18 @@
 
 .row:hover td {
   background: var(--state-hover);
+}
+
+/*
+ * 可编辑单元格：ViewPane.tsx 已写 data-editable，但此前没有任何 CSS 消费它——
+ * 用户完全无法预知哪些单元格可双击编辑。用 text 光标 + 悬停内描边提示。
+ */
+.row td[data-editable="true"] {
+  cursor: text;
+}
+
+.row td[data-editable="true"]:hover {
+  box-shadow: inset 0 -1px 0 var(--text-secondary);
 }
 
 .row:focus-visible {
@@ -204,9 +240,11 @@
 }
 
 .rowError {
-  margin-left: 6px;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: var(--sp-1-5);
   color: var(--accent);
-  font-size: var(--fs-xs);
 }
 
 .status {
@@ -215,7 +253,7 @@
   align-items: center;
   justify-content: center;
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .error {
@@ -255,10 +293,10 @@
 }
 
 .explanation {
-  padding: 8px 28px 18px;
+  padding: var(--sp-2) 28px var(--sp-4);
   color: var(--text-secondary);
-  font-size: 12.5px;
-  line-height: 1.7;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-prose);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

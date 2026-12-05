@@ -1,11 +1,12 @@
 /* M3 S3 长文组件样式（屏 9 基线；只消费「砚」token，无阴影/玻璃拟态） */
 
 .cm-math-inline {
-  padding: 0 2px;
+  padding: 0 var(--sp-0-5);
 }
 
 .cm-math-block {
   display: block;
+  /* 段距按 em 随正文字号缩放：与 spec §3.5 的 0.75em 段距同族 */
   margin: 0.5em 0;
   text-align: center;
   overflow-x: auto;
@@ -14,9 +15,9 @@
 .cm-mermaid {
   display: block;
   margin: 0.6em 0;
-  padding: 10px 12px;
+  padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--hairline);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   overflow-x: auto;
   background: transparent;
 }
@@ -29,21 +30,21 @@
 
 .cm-longform-error {
   border-left: 2px solid var(--accent);
-  padding-left: 8px;
+  padding-left: var(--sp-2);
 }
 
 .cm-longform-error-note {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--accent);
-  margin-bottom: 4px;
+  margin-bottom: var(--sp-1);
   white-space: pre-wrap;
 }
 
 .cm-mermaid pre {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-secondary);
   white-space: pre-wrap;
 }

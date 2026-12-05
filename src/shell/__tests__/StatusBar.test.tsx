@@ -27,7 +27,6 @@ describe("StatusBar", () => {
         index={base}
         parseErrors={[]}
         saveState="已保存 12:00:00"
-        commandCount={7}
         onOpenSettings={() => undefined}
       />,
     );
@@ -45,7 +44,6 @@ describe("StatusBar", () => {
         index={{ ...base, state: "indexing", done: 30, total: 100 }}
         parseErrors={[]}
         saveState="已保存 12:00:00"
-        commandCount={7}
         onOpenSettings={() => undefined}
       />,
     );
@@ -59,7 +57,6 @@ describe("StatusBar", () => {
         index={base}
         parseErrors={[]}
         saveState="已保存 12:00:00"
-        commandCount={7}
         onOpenSettings={() => undefined}
       />,
     );
@@ -76,7 +73,6 @@ describe("StatusBar", () => {
         index={{ ...base, state: "unavailable", reason: "只读 vault" }}
         parseErrors={[]}
         saveState=""
-        commandCount={5}
         onOpenSettings={() => undefined}
       />,
     );
@@ -93,7 +89,6 @@ describe("StatusBar", () => {
         index={{ ...base, parse_errors: 1 }}
         parseErrors={[{ path: "bad.md", message: "frontmatter 未闭合" }]}
         saveState="未保存"
-        commandCount={7}
         onOpenSettings={() => undefined}
       />,
     );
@@ -113,7 +108,6 @@ describe("StatusBar", () => {
         index={base}
         parseErrors={[]}
         saveState="已保存 09:30:00"
-        commandCount={7}
         onOpenSettings={() => undefined}
       />,
     );
@@ -131,7 +125,6 @@ describe("StatusBar", () => {
         index={base}
         parseErrors={[]}
         saveState="已保存"
-        commandCount={7}
         onOpenSettings={() => { opened += 1; }}
       />,
     );
@@ -151,7 +144,6 @@ describe("StatusBar", () => {
         index={null}
         parseErrors={[]}
         saveState="已保存 12:00:00"
-        commandCount={7}
         onOpenSettings={() => undefined}
       />,
     );

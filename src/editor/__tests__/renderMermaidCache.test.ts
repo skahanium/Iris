@@ -80,14 +80,15 @@ describe("mermaid 缓存与初始化（M3 S3）", () => {
     expect(config.maxTextSize).toBe(MERMAID_MAX_TEXT_SIZE);
     expect(config.securityLevel).toBe("strict");
     expect(config.startOnLoad).toBe(false);
-    expect(config.theme).toBe("default");
+    expect(config.theme).toBe("base");
+    expect(config.themeVariables).toBeTruthy();
     expect(config.secure).toContain("securityLevel");
 
     document.documentElement.dataset.theme = "dark";
     await renderMermaidSvg("flowchart LR\n  A --> B");
     expect(mocks.initialize).toHaveBeenCalledTimes(2);
     const dark = mocks.initialize.mock.calls[1][0] as Record<string, unknown>;
-    expect(dark.theme).toBe("dark");
+    expect(dark.theme).toBe("base");
     // 主题进缓存键：深色不命中浅色条目
     expect(mocks.render).toHaveBeenCalledTimes(2);
   });

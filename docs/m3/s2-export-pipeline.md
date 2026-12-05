@@ -104,7 +104,7 @@
 
 **4.4 黄金样例骨架（三件套已入库）**
 
-- `tests/golden/m3-export/expected/`：`fixture.typst`（逐行对拍）/ `fixture.docx` + `fixture.docx.txt`（文本层）/ `fixture.pdf` + `fixture.pdf.txt`（pypdf 抽取）。`IRIS_UPDATE_GOLDEN=1` 再生成；`scripts/accept-m3-export.sh` 对拍可重复运行。自包含资产（assets/notes/ 迁入，S0 自检教训）。
+- `tests/golden/m3-export/expected/`：`fixture.typst`（逐行对拍）/ `fixture.docx` + `fixture.docx.txt`（文本层）/ `fixture.pdf`（对拍判据：现场 vs 基线各自抽文本）+ `fixture.pdf.txt`（人工复核记录，抽取依赖 pypdf 版本）。`IRIS_UPDATE_GOLDEN=1` 再生成；`scripts/accept-m3-export.sh` 对拍可重复运行。自包含资产（assets/notes/ 迁入，S0 自检教训）。
 - 文本层人工复核：编号同源（1/1.1/图 1/表 1/1.1 节）、悬空降级、`{-}` 标题文字、数学字形、合并表、callout 正确。**脚注在首版是错的**（重复引用各自生成脚注，页底 4 条），已在自检修复中改为同号标记并重建三件套。
 
 **4.5 E3 预算与失败注入**

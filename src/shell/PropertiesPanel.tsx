@@ -15,6 +15,7 @@ import {
   type FieldRow,
   type PropValue,
 } from "./properties";
+import { CloseIcon } from "./icons";
 import styles from "./PropertiesPanel.module.css";
 
 export type PropertiesLoadState = "idle" | "loading" | "ready" | "error";
@@ -160,7 +161,9 @@ export function PropertiesPanel({
   if (snapshot && snapshot.type === null) {
     return (
       <div className={styles.body}>
-        <p className={styles.empty}>这篇笔记还没有信息字段，点此添加</p>
+        <p className={styles.empty}>
+          这篇笔记还没有信息字段。先在下方选择类型，再添加字段。
+        </p>
         {view.malformed ? (
           <p className={styles.hint}>iris.yaml 无法解析：请修正注册表后设置类型。</p>
         ) : view.empty ? (
@@ -218,7 +221,11 @@ export function PropertiesPanel({
       </div>
 
       {rows.length === 0 && (
-        <p className={styles.empty}>这篇笔记还没有信息字段，点此添加</p>
+        // 此前文案写「点此添加」，但这里是纯 <p>，不可点击也不可聚焦——文案承诺了
+        // 一个不存在的交互。改为指向真实入口（列表下方的「添加字段」按钮）。
+        <p className={styles.empty}>
+          这篇笔记还没有信息字段。用下方的「添加字段」添加。
+        </p>
       )}
 
       <ul className={styles.list}>
@@ -240,7 +247,7 @@ export function PropertiesPanel({
                     onClick={() => void commitDelete(row)}
                     data-marker={`property_delete_${row.key}`}
                   >
-                    ×
+                    <CloseIcon />
                   </button>
                 )}
               </div>
@@ -416,7 +423,7 @@ function FieldControl({
                   void onCommitValue(items.filter((x) => x !== item))
                 }
               >
-                ×
+                <CloseIcon />
               </button>
             </li>
           ))}
@@ -460,7 +467,7 @@ function FieldControl({
         disabled={disabled}
         aria-label={row.label}
         placeholder={
-          row.type === "date" ? "YYYY-MM-DD" : isPath ? "vault 相对路径" : undefined
+          row.type === "date" ? "YYYY-MM-DD" : isPath ? "库内相对路径" : undefined
         }
         data-property-input={row.key}
         list={isPath ? "property-doc-paths" : undefined}

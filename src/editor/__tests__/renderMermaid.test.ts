@@ -72,8 +72,8 @@ describe("mermaid 渲染封装（M3 S3）", () => {
     expect(mermaidSourceRejection("%% 普通注释\nflowchart LR\n  A --> B")).toBeNull();
   });
 
-  it("主题：深色用 dark 主题，且与浅色结果不串缓存", async () => {
-    expect(currentMermaidTheme()).toBe("default");
+  it("主题：深浅走不同 token，且与浅色结果不串缓存", async () => {
+    expect(currentMermaidTheme()).toBe("light");
     const light = await renderMermaidSvg("flowchart LR\n  A --> B");
     document.documentElement.dataset.theme = "dark";
     expect(currentMermaidTheme()).toBe("dark");
