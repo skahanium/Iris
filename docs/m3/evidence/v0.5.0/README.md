@@ -30,3 +30,5 @@
 - 光标移动口径由 DocEditor 捕获阶段 keydown + `selectionSet` 采样提供（S7 实测 400 样本，`cursor_move_instrumented=true`）。
 - 黄金样例的 mermaid 资源用入库的 `res/mermaid.svg`（CI/无 WebView 的降级理由），非真实 mermaid 渲染产物；S7 DoD 的 mermaid 走真实应用渲染（`accept-m3-s7.sh` 截图/PDF）。
 - 冷启动已实测（见 `perf-gui.txt`）：S3 自检把 mermaid/KaTeX 移出首屏 chunk 与 modulepreload（主 chunk gzip 420KB → 313KB），热缓存 886ms。
+
+- 本地复跑黄金 PDF 文本层对拍需要 pypdf（CI 固定 7.2.0）：`python3 -m venv /tmp/iris-py && /tmp/iris-py/bin/pip install pypdf==7.2.0`，再 `MIMO_PYTHON=/tmp/iris-py/bin/python bash scripts/gates.sh`。pypdf 缺失时 `accept-m3-export.sh` 以 77 结束（SKIP），不计入通过。
