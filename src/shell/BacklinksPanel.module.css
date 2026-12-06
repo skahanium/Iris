@@ -91,7 +91,13 @@
   margin: 0 0 var(--sp-1);
   padding: var(--sp-1) 0 var(--sp-1) var(--sp-3);
   border: none;
-  border-left: 2px solid var(--hairline);
+  /*
+   * v0.6.0 S6：左边界从「2px 发丝线」改为「2px 透明占位」——选中态改用
+   * box-shadow: var(--selected-line)（inset 2px 0 0），若保留实线会与它叠成 4px。
+   * 透明占位保留 2px 布局宽度，避免内容左移；悬停不再画朱砂左线（悬停是
+   * 「可点」的提示，不是选中），只留 --state-hover 底。
+   */
+  border-left: 2px solid transparent;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: transparent;
   text-align: left;
@@ -104,12 +110,12 @@
 
 .item:hover,
 .item:focus-visible {
-  border-left-color: var(--accent);
   background: var(--state-hover);
 }
 
 .item[data-current="true"] {
-  border-left-color: var(--accent);
+  background: var(--state-selected);
+  box-shadow: var(--selected-line);
 }
 
 .item[data-dangling="true"] {
@@ -223,6 +229,7 @@
 
 .outlineItem[data-current="true"] {
   color: var(--ink);
+  background: var(--state-selected);
   box-shadow: var(--selected-line);
 }
 

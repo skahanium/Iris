@@ -250,8 +250,8 @@ BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
     ("src/shell/BacklinksPanel.module.css", ".tab", "border-bottom",
      "2px solid transparent", "tab 下边线；v0.6.0 S6 必改（当前用下边线表达选中）"),
     ("src/shell/BacklinksPanel.module.css", ".item", "border-left",
-     "2px solid var(--hairline)",
-     "布局占位；v0.6.0 S6 必改（改 box-shadow 会与本条叠成 4px，须一并处理）"),
+     "2px solid transparent",
+     "S6：左边界改透明占位（选中态走 --selected-line，实线会与它叠成 4px）；2px 宽度保留以免内容左移"),
     ("src/shell/BacklinksPanel.module.css", ".loading", "border-left",
      "2px solid var(--hairline)", "同上"),
     # —— 装饰 / 交互态：不属于「选中语言」，v0.6.0 S6 列为「不应统一」——

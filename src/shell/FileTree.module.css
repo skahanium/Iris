@@ -70,10 +70,19 @@
 
 .toolButton:hover,
 .toolButton:focus-visible,
-.toolButton[aria-expanded="true"],
-.toolButton[aria-pressed="true"] {
+.toolButton[aria-expanded="true"] {
   color: var(--ink);
   background: var(--state-hover);
+}
+
+/*
+ * v0.6.0 S6：aria-pressed 是**开关态**（递归显示子文件夹），此前与 hover 共用
+ * --state-hover——开着和悬停看起来一样。改为 --state-selected。
+ * 不加左线：24×24 的方形图标按钮上左线无意义（左线是列表行的行首标记）。
+ */
+.toolButton[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--state-selected);
 }
 
 .toolButton:active {
@@ -125,9 +134,14 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 
-.menu button:hover,
-.menu button[aria-checked="true"] {
+.menu button:hover {
   background: var(--state-hover);
+}
+
+/* v0.6.0 S6：菜单项的勾选态此前与 hover 共用 --state-hover；统一为底 + 左线。 */
+.menu button[aria-checked="true"] {
+  background: var(--state-selected);
+  box-shadow: var(--selected-line);
 }
 
 .menuMark {
