@@ -26,6 +26,11 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
+# shellcheck source=lib/evidence-out.sh
+# v0.6.0 S12 修：v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但本脚本的 lib source
+# 在**落盘处**（:330）——OUT 赋值时函数还不存在，`command not found` 后 set -e 退出。
+# 该脚本此前一直没被实跑，所以这个 bug 活了三个版本。lib 必须在首次使用前 source。
+. "$ROOT/scripts/lib/evidence-out.sh"
 # 专用子目录：gates.sh 缺省落 docs/m3/evidence/v<版本>/gates.txt，该目录一旦入库，
 # evidence-out.sh 守卫会拒绝写入；子目录是本脚本自己的落点。
 OUT="$(evidence_version_dir)/visual-baseline"
@@ -326,8 +331,8 @@ DIMS1="$(sips -g pixelWidth -g pixelHeight "$EV/vb-shell.png" 2>/dev/null | awk 
 DIMS2="$(sips -g pixelWidth -g pixelHeight "$EV/vb-panel.png" 2>/dev/null | awk '/pixelWidth/ {w=$2} /pixelHeight/ {h=$2} END {print w "x" h}' || true)"
 
 # ── 证据落盘（走守卫：拒绝写历史里程碑目录、拒绝覆盖已入库证据）
-# shellcheck source=lib/evidence-out.sh
-. "$ROOT/scripts/lib/evidence-out.sh"
+# lib 已在本文件开头 source（v0.6.0 S12 修：此前在这里 source，而 OUT 在 :31 就用了
+# evidence_version_dir——函数还不存在）。
 if [ "$FORCE" -eq 1 ]; then
   export IRIS_EVIDENCE_FORCE=1
 fi

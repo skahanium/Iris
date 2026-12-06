@@ -11,9 +11,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${MIMO_PYTHON:-python3}"
 PINS="$ROOT/scripts/export-pins.json"
 RUNS="${IRIS_PERF_EXPORT_RUNS:-5}"
-OUT="$(evidence_version_dir)/export-budget.txt"
+# v0.6.0 S12 修：lib 必须在首次使用 evidence_version_dir 之前 source
+# （v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但 source 在其后——
+#  函数还不存在，`command not found` 后 set -e 退出；脚本此前未实跑故未暴露）。
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_version_dir)/export-budget.txt"
 evidence_guard_clean_tree || exit 2
 
 usage() {
