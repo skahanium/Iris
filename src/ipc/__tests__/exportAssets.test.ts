@@ -127,6 +127,27 @@ describe("导出 SVG 改写（S6：foreignObject → 纯 text，Typst 拒收 for
     );
   });
 
+  it("真实 mermaid 的带尺寸 foreignObject：按 width/height 居中（S7 DoD 首验）", () => {
+    // 真实 mermaid 11 的节点标签组在 translate(-w/2,-h/2)，foreignObject 带尺寸；
+    // 只写 x=0 会让文字落在标签框左上角并溢出（S6 彩排 PDF 的观感缺陷）。
+    const real = [
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<g class="node" transform="translate(68, 20)">',
+      '<rect x="-30" y="-15" width="60" height="30"/>',
+      '<g class="label" transform="translate(-32.5, -9.75)">',
+      '<foreignObject width="65" height="19.5"><div xmlns="http://www.w3.org/1999/xhtml">',
+      '<span class="nodeLabel"><p>长文档输入</p></span>',
+      "</div></foreignObject></g></g></svg>",
+    ].join("");
+    const out = sanitizeMermaidSvgForExport(real);
+    expect(out).not.toContain("foreignObject");
+    expect(out).toContain(
+      '<text text-anchor="middle" font-size="13" fill="#2b2c2e" stroke="none">',
+    );
+    // x = 65/2；y = 19.5/2 + 13*0.35 = 9.75 + 4.55 = 14.3
+    expect(out).toContain('<tspan x="32.5" y="14.3">长文档输入</tspan>');
+  });
+
   it("collectExportAssets 提交的资源不含 foreignObject（防线：残留即显式失败）", async () => {
     const render = vi.fn(async () => ({ ok: true as const, svg: foSvg }));
     const list = vi.fn(async () => [{ key: "#1/¶1", source: "flowchart LR\n  A --> B" }]);

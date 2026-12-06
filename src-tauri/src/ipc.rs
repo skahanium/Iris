@@ -210,15 +210,27 @@ pub async fn export_assets_get(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
-/// 只读接口：按 `(doc, address)` 查询块（S0 §4.2）；只查索引，
-/// 索引不可用返回 `INDEX_UNAVAILABLE`。
+/// 只读接口：vault 相对附件路径 → 绝对路径（S4 插图；前端经 `convertFileSrc` 转
+/// asset URL）。asset 协议默认关闭且 scope 为空：这里在返回路径前只把该附件所在
+/// 目录加入 scope（路径已由 `resolve_read_target` 做过 vault 边界校验）。
 #[tauri::command]
 pub async fn asset_url(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     rel: String,
 ) -> Result<Option<String>, IpcError> {
-    let session = state.session.lock().map_err(|_| lock_error())?;
-    Ok(session.asset_url(&rel)?)
+    use tauri::Manager;
+    let path = {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        session.asset_url(&rel)?
+    };
+    if let Some(p) = &path
+        && let Some(parent) = std::path::Path::new(p).parent()
+    {
+        // 最小授权：只放行该附件所在目录；失败只影响插图加载，不升级为命令错误。
+        let _ = app.asset_protocol_scope().allow_directory(parent, true);
+    }
+    Ok(path)
 }
 
 #[tauri::command]

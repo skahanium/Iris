@@ -60,12 +60,16 @@ mermaid 围栏在导出时由外壳预渲染 SVG 经 `assets` 通道提交；缺
 
 ## 表格合并与块引用 {#sec:merge-block}
 
+Table: 合并单元格的注意力设计（升格形态） {#tbl:merge}
+
 <table>
   <tr><th colspan="2">合并表头（升格形态）</th></tr>
   <tr><td rowspan="2">纵向合并</td><td>MHA</td></tr>
   <tr><td>O(n^2 d)</td></tr>
   <tr><td colspan="2">横跨行保持合并</td></tr>
 </table>
+
+合并表的表题注与交叉引用必须与 GFM 表同口径：见 [@tbl:merge]。
 
 被引用块的 ID 在导出时转锚点，未引用的剥离。 ^k7f2a
 

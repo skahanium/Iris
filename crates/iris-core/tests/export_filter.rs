@@ -388,6 +388,30 @@ fn html_table_merge_rowspan_quotes_entities_and_escaping() {
 }
 
 #[test]
+fn html_table_with_caption_gets_figure_label() {
+    // S7 真实报告首验：表题注 + HTML 合并表（升格形态）此前在 Typst 侧丢 label，
+    // `[@tbl:…]` 会引用不存在的 label 导致 PDF 编译失败。题注必须包进
+    // `#figure(..., kind: table)` 并挂 `<tbl:id>`，与 GFM 表的 Pandoc 产物同形。
+    let root = temp_dir("html-caption");
+    let src = "Table: 合并表题 {#tbl:merged}\n\n<table>\n  <tr><th colspan=\"2\">合并表头</th></tr>\n  <tr><td>A</td><td>B</td></tr>\n</table>\n\n见 [@tbl:merged]。\n";
+    let typst = filter(ExportTarget::Typst, &root, src);
+    assert!(typst.contains("#figure("), "{typst}");
+    assert!(typst.contains("caption: [表 1 · 合并表题]"), "{typst}");
+    assert!(typst.contains("<tbl:merged>"), "{typst}");
+    assert!(typst.contains("[表 1](#tbl:merged)"), "{typst}");
+    assert!(
+        !typst.contains("Table: 合并表题"),
+        "题注行不得残留为孤立段落：{typst}"
+    );
+
+    let docx = filter(ExportTarget::Docx, &root, src);
+    assert!(docx.contains("rf_tbl_merged"), "{docx}");
+    assert!(docx.contains("REF rf_tbl_merged"), "{docx}");
+    assert!(docx.contains("表 1"), "{docx}");
+    assert!(docx.contains("· 合并表题"), "{docx}");
+}
+
+#[test]
 fn html_table_bad_structure_fails_explicitly() {
     let root = temp_dir("html-bad");
     let err = filter_with(ExportTarget::Typst, &root, "<table></table>\n", &[]).unwrap_err();

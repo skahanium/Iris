@@ -37,9 +37,9 @@ tests/golden/m3-export/
 - 现场产物由 `golden_fixture_three_outputs` 写到 `<repo>/target/m3-golden/` 并打印 `GOLDEN_OUT_DIR=`；
   accept 脚本据此做真对拍（两侧必须有一侧是现场产物——**禁止**拿入库 PDF 与入库文本互相比对）。
 - 基线缺失即失败（不自愈）；pypdf 缺失以退出码 77 结束（SKIP，不计入通过）。
-- 人工抽检清单（S6 全量回归）：图表题注与编号、交叉引用、callout（含内部交叉引用）、脚注页底与
-  重复引用同号、公式、合并单元格（含纵向合并）、mermaid SVG、块锚点/剥离、跨文档展开、悬空占位、
-  图片占位（无法解析时）。
+- 人工抽检清单（S6 全量回归 + S7 增补）：图表题注与编号、交叉引用、callout（含内部交叉引用）、脚注页底与
+  重复引用同号、公式、合并单元格（含纵向合并）、**合并表的 `Table:` 题注与 `<tbl:id>` label**、mermaid SVG、
+  块锚点/剥离、跨文档展开、悬空占位、图片占位（无法解析时）。
 - 基线更新流程：`IRIS_UPDATE_GOLDEN=1 cargo test -p iris-core --test export_pipeline` 更新
   `fixture.typst` / `fixture.docx` / `fixture.docx.txt`；再跑 `bash scripts/accept-m3-export.sh --update`
   同步 `fixture.pdf` 并用现场 PDF 重算 `fixture.pdf.txt`；**人工复核后**一并提交（禁止无记录覆盖基线）。

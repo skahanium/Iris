@@ -9,7 +9,9 @@ iris-core = { path = "../crates/iris-core" }
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
-tauri = { version = "2", features = [] }
+# protocol-asset：S4 插图经 asset:// 加载。默认关闭，且 scope 为空；
+# `asset_url` 命令在返回路径前只把该附件所在目录加入 scope（最小授权）。
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "registry"] }

@@ -39,7 +39,9 @@ def box(d, cx, cy, w, h, label, fnt, sub=None, accent=False):
 
 
 def fig_flow():
-    W, H = 1400, 760
+    # 图内不烘焙题注：题注由 Markdown `![题注](…){#fig:id}` 承担，导出时由解析层
+    # 统一编号（S7 报告首验发现图内旧题注与导出题注重影）。
+    W, H = 1400, 660
     im = Image.new("RGB", (W, H), PAPER)
     d = ImageDraw.Draw(im)
     f20, f16 = font(22), font(16)
@@ -62,12 +64,12 @@ def fig_flow():
     arrow(d, 345, 560, 738, 535)
     arrow(d, 920, 520, 1032, 520)
 
-    center_text(d, (W / 2, 706), "图 1 · 缩放点积注意力的计算流程（示意）", font(20), fill=MUTED)
     im.save("dogfood/m3/assets/fig-attention-flow.png")
 
 
 def fig_params():
-    W, H = 1200, 720
+    # 同上：题注不烘焙进图内，由 Markdown 题注承担。
+    W, H = 1200, 650
     im = Image.new("RGB", (W, H), PAPER)
     d = ImageDraw.Draw(im)
     f20, f16 = font(22), font(17)
@@ -98,7 +100,6 @@ def fig_params():
         center_text(d, (cx, y0 + plot_h + 28), name, f15 if False else font(15), fill=INK)
         center_text(d, (cx, y0 + plot_h - bh - 16), f"{v}", f16, fill=MUTED)
     center_text(d, (150, y0 + plot_h / 2), "百万参数", f16, fill=MUTED)
-    center_text(d, (W / 2, H - 32), "图 2 · 典型注意力模型参数量（单位：百万）", font(20), fill=MUTED)
     im.save("dogfood/m3/assets/fig-param-compare.png")
 
 

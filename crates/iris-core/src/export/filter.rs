@@ -22,7 +22,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::error::CoreError;
-use crate::parser::{BlockKind, CrossrefKind, heading_plain_text, is_valid_block_id, parse_doc};
+use crate::parser::{
+    BlockKind, CrossrefKind, TableDialect, heading_plain_text, is_valid_block_id, parse_doc,
+};
 use crate::path::{is_md, normalize_nfc, resolve_existing_nfc};
 use crate::properties::PropertyValue;
 use crate::resolver::decode_destination_path;
@@ -652,9 +654,15 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
     }
 
     // —— (6) 表题注：编号写入（caption 块 span） ——
+    // HTML 合并表（升格形态）在 Typst 侧没有 Pandoc 表格可供挂 caption/label：
+    // 题注必须由 (10) 直接包进 `#figure(..., kind: table)`，否则 `[@tbl:id]`
+    // 会生成不存在的 label（S7 真实报告首验）。此处只删题注行，编号与 label
+    // 交给 HTML 表转换。docx 侧仍用书签 + 题注段落（与 GFM 表同口径）。
     for t in &dialect.tables {
         let b = &parsed.blocks[t.caption_block_index];
+        let html_table = parsed.blocks[t.table_block_index].kind == BlockKind::Html;
         let replacement = match ctx.target {
+            ExportTarget::Typst if html_table => String::new(),
             ExportTarget::Typst => format!(
                 "Table: {} · {} {{#tbl:{}}}",
                 t.number_label, t.caption, t.tbl_id
@@ -747,7 +755,9 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
     // —— (10) HTML 合并表：pandoc 会把裸 HTML 表拆行丢结构（实证）；
     //    按 spec §2.7「表格合并」映射自行转换——
     //    typst → `table.cell(colspan/rowspan)`；docx → OOXML gridSpan/vMerge（含纵向续格）。
-    for b in &parsed.blocks {
+    //    Typst 侧若有表题注，则包成 `#figure(..., kind: table)` 并挂 label
+    //    （与 GFM 表的 Pandoc 产物同形），否则 `[@tbl:id]` 会引用不存在的 label。
+    for (index, b) in parsed.blocks.iter().enumerate() {
         if b.kind != BlockKind::Html {
             continue;
         }
@@ -755,7 +765,8 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
         if !html.to_lowercase().starts_with("<table") {
             continue;
         }
-        let replacement = convert_html_table(html, ctx.target)?;
+        let caption = dialect.tables.iter().find(|t| t.table_block_index == index);
+        let replacement = convert_html_table(html, ctx.target, caption)?;
         repls.push((b.start_byte, b.end_byte, replacement));
     }
 
@@ -1424,13 +1435,23 @@ fn layout_grid(rows: &[Vec<HCell>]) -> (usize, Vec<Vec<GridCell<'_>>>) {
 }
 
 /// HTML 合并表 → 目标格式（spec §2.7「表格合并」：升格形态导出不得丢合并）。
-fn convert_html_table(html: &str, target: ExportTarget) -> Result<String, CoreError> {
+///
+/// Typst 侧如有表题注（`caption_block_index` 与 `table_block_index` 已在解析层
+/// 配对），题注不能靠 Pandoc 的 `Table:` 语法挂在原始 HTML 表上——HTML 块会被
+/// 换成裸 `#table(...)`，caption 行会变成孤立段落且 `[@tbl:id]` 指向不存在的
+/// label。因此这里直接包 `#figure(..., kind: table)` 并挂 label，形态与 Pandoc
+/// 对 GFM 表的产物一致（编号取解析层计数，见 spec §2.7 v0.34 口径）。
+fn convert_html_table(
+    html: &str,
+    target: ExportTarget,
+    caption: Option<&TableDialect>,
+) -> Result<String, CoreError> {
     let rows = parse_html_table(html)?;
     let (grid, row_cells) = layout_grid(&rows);
     match target {
         ExportTarget::Typst => {
-            let mut out = String::from("```{=typst}\n#table(\n");
-            out.push_str(&format!("  columns: {grid},\n"));
+            let mut table = String::from("#table(\n");
+            table.push_str(&format!("  columns: {grid},\n"));
             for row in &rows {
                 for cell in row {
                     let text = escape_typst(&cell.text);
@@ -1446,14 +1467,21 @@ fn convert_html_table(html: &str, target: ExportTarget) -> Result<String, CoreEr
                         (c, r) => format!("colspan: {c}, rowspan: {r}"),
                     };
                     if attrs.is_empty() {
-                        out.push_str(&format!("  {content},\n"));
+                        table.push_str(&format!("  {content},\n"));
                     } else {
-                        out.push_str(&format!("  table.cell({attrs}){content},\n"));
+                        table.push_str(&format!("  table.cell({attrs}){content},\n"));
                     }
                 }
             }
-            out.push_str(")\n```\n");
-            Ok(out)
+            table.push_str(")\n");
+            let Some(t) = caption else {
+                return Ok(format!("```{{=typst}}\n{table}```\n"));
+            };
+            let cap = escape_typst(&format!("{} · {}", t.number_label, t.caption));
+            Ok(format!(
+                "```{{=typst}}\n#figure(\n  align(center)[{table}]\n  , caption: [{cap}]\n  , kind: table\n  )\n<tbl:{}>\n```\n",
+                t.tbl_id
+            ))
         }
         ExportTarget::Docx => {
             let mut out = String::from(

@@ -29,16 +29,20 @@ PROFILE="${IRIS_LONGFORM_PROFILE:-release}"
 WRITE_EVIDENCE=0
 REBUILD=0
 OUT="$ROOT/docs/m3/evidence/v0.5.0/longform-input-latency.txt"
+MARKERS_OUT=""
 
 usage() {
   cat <<'EOF'
 用法：bash scripts/perf-longform-input.sh [--rounds N] [--keys N] [--profile release|debug]
-                                        [--write-evidence] [--out <文件>] [--rebuild] [--help]
+                                        [--write-evidence] [--out <文件>] [--markers-dir <目录>]
+                                        [--rebuild] [--help]
   --rounds N        每个条件的轮数（缺省 5；baseline/longform 交替执行）
   --keys N          每轮击键数（缺省 100）
   --profile         release（缺省，spec §4.1 口径）或 debug（会标注偏差）
   --write-evidence  写证据文件（缺省不写，避免覆盖已入库证据）
   --out <文件>      证据文件路径（缺省 docs/m3/evidence/v0.5.0/longform-input-latency.txt）
+  --markers-dir <目录>  原始 markers 的落盘目录（缺省：默认 out 用 longform-input-markers，
+                    其它 out 用 <out 文件名去 .txt>-markers，避免覆盖历史证据）
   --rebuild         强制重新构建应用（缺省仅在二进制缺失时构建）
   --help            显示本帮助
 前置：辅助功能权限（System Events）；release 构建需 pnpm tauri build --no-bundle
@@ -61,6 +65,10 @@ while [ $# -gt 0 ]; do
       ;;
     --out)
       OUT="${2:-}"
+      shift
+      ;;
+    --markers-dir)
+      MARKERS_OUT="${2:-}"
       shift
       ;;
     --write-evidence) WRITE_EVIDENCE=1 ;;
@@ -97,6 +105,18 @@ case "$PROFILE" in
     exit 2
     ;;
 esac
+
+# markers 默认目录：默认证据文件沿用 longform-input-markers（S3 口径）；
+# 其它 --out（如 S7 的 *-s7.txt）用 `<文件名去 .txt>-markers`，避免覆盖历史证据。
+if [ -z "$MARKERS_OUT" ]; then
+  out_dir="$(dirname "$OUT")"
+  out_base="$(basename "$OUT" .txt)"
+  if [ "$out_base" = "longform-input-latency" ]; then
+    MARKERS_OUT="$out_dir/longform-input-markers"
+  else
+    MARKERS_OUT="$out_dir/${out_base}-markers"
+  fi
+fi
 
 WORK="$(mktemp -d -t iris-longform)"
 echo "工作目录（原始 markers 保留在此）：${WORK}"
@@ -410,10 +430,10 @@ measure 0 baseline cursor "$VA"
 measure 0 longform cursor "$VB"
 
 echo "== 汇总"
-"$PY" - "$RESULTS" "$WORK/gen-stats.json" "$OUT" "$WRITE_EVIDENCE" "$PROFILE_NOTE" "$ROOT" "$WORK" "$ROUNDS" "$KEYS" <<'PY'
+"$PY" - "$RESULTS" "$WORK/gen-stats.json" "$OUT" "$WRITE_EVIDENCE" "$PROFILE_NOTE" "$ROOT" "$WORK" "$ROUNDS" "$KEYS" "$MARKERS_OUT" <<'PY'
 import json, pathlib, statistics, subprocess, sys, datetime
 
-results_path, stats_path, out_path, write_flag, profile_note, root, work, rounds, keys = sys.argv[1:10]
+results_path, stats_path, out_path, write_flag, profile_note, root, work, rounds, keys, markers_out = sys.argv[1:11]
 rows = []
 for line in pathlib.Path(results_path).read_text(encoding="utf-8").splitlines()[1:]:
     if not line.strip():
@@ -508,8 +528,15 @@ lines.append(f"hard_gate_50ms_formula={'PASS' if gate_formula else 'FAIL'}")
 lines.append(f"hard_gate_50ms={verdict}（按各轮 p95 的最大值判定，对照 spec 预算 {SPEC_BUDGET_MS}ms）")
 cursor_n = (cursor_base["n_total"] if cursor_base else 0) + (cursor_long["n_total"] if cursor_long else 0)
 lines.append(f"cursor_move_samples={cursor_n} cursor_move_instrumented={'true' if cursor_n > 0 else 'false'}")
-lines.append("  说明：光标移动口径由 DocEditor 捕获阶段 keydown + selectionSet 采样提供；样本为 0 说明采样未生效")
-             "要测「光标移动」口径需在 DocEditor 里对 selectionSet 采样（接口点）")
+if cursor_n > 0:
+    lines.append(
+        f"  说明：光标移动口径由 DocEditor 捕获阶段 keydown + selectionSet 采样提供；本轮到 {cursor_n} 样本（采样已生效）"
+    )
+else:
+    lines.append(
+        "  说明：光标移动口径由 DocEditor 捕获阶段 keydown + selectionSet 采样提供；"
+        "样本为 0 说明采样未生效（要测「光标移动」口径需在 DocEditor 里对 selectionSet 采样，接口点）"
+    )
 lines.append(f"verdict={verdict}")
 lines.append(f"ok={'pass' if hard_gate else 'fail'}")
 lines.append(f"markers_dir={work}")
@@ -520,7 +547,7 @@ if write_flag == "1":
     out = pathlib.Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
-    marker_dir = out.parent / "longform-input-markers"
+    marker_dir = pathlib.Path(markers_out)
     marker_dir.mkdir(parents=True, exist_ok=True)
     for src in sorted(pathlib.Path(work).glob("markers-*.jsonl")):
         (marker_dir / src.name).write_bytes(src.read_bytes())

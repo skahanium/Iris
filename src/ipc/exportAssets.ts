@@ -20,23 +20,50 @@ type MermaidRenderer = (source: string) => Promise<MermaidRenderResult>;
  * 而 Typst 对含 foreignObject 的 SVG 出告警并按失败处理（spec §2.8）；且该
  * foreignObject 里的标签在 Typst 里根本不绘制——导出侧改写为纯 `<text>`。
  * 编辑器显示仍用原始 SVG，只影响随 `assets` 提交的导出资源。
+ *
+ * S7 DoD 首验：同一改写还要处理**居中**。mermaid 把标签组放在 `translate(-w/2,-h/2)`，
+ * 原实现只给 `<tspan x="0">`，文字会落到标签框左上角并溢出（S6 的彩排 PDF 已有此
+ * 观感缺陷，文本层对拍照常掩盖）。foreignObject 带正尺寸时，以 `width/2`、
+ * `height/2` 为锚点居中；无尺寸（旧夹具/边标签）保持原退化形态。
  */
 export function sanitizeMermaidSvgForExport(svg: string): string {
   return svg.replace(
     /<foreignObject[^>]*>([\s\S]*?)<\/foreignObject>/gi,
-    (_whole, inner: string) => {
+    (whole, inner: string) => {
       const paraTexts = [...inner.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)].map((m) =>
         decodeSvgEntities(stripSvgTags(m[1])).trim(),
       );
       const lines = paraTexts.filter((t) => t !== "");
       const texts =
         lines.length > 0 ? lines : [decodeSvgEntities(stripSvgTags(inner)).trim()];
+      const width = numberAttr(whole, "width");
+      const height = numberAttr(whole, "height");
+      if (width > 0 && height > 0) {
+        // 13px 是 mermaid 的标签字号；基线偏移取 0.35em 近似垂直居中。
+        const font = 13;
+        const lineHeight = font * 1.2;
+        const firstBaseline = height / 2 - ((texts.length - 1) * lineHeight) / 2 + font * 0.35;
+        const spans = texts
+          .map(
+            (t, i) =>
+              `<tspan x="${width / 2}" y="${firstBaseline + i * lineHeight}">${escapeSvgText(t)}</tspan>`,
+          )
+          .join("");
+        // 显式墨色 + 无描边：Typst 不消费 mermaid 的 CSS 类（`.label text { fill: … }`），
+        // 且会把祖先的 stroke 继承到 text；两者都会让纸色底上的文字偏淡。
+        return `<text text-anchor="middle" font-size="${font}" fill="#2b2c2e" stroke="none">${spans}</text>`;
+      }
       const spans = texts
         .map((t, i) => `<tspan x="0"${i === 0 ? "" : ' dy="1.2em"'}>${escapeSvgText(t)}</tspan>`)
         .join("");
       return `<text text-anchor="middle" y="0.35em">${spans}</text>`;
     },
   );
+}
+
+function numberAttr(tag: string, name: string): number {
+  const m = new RegExp(`\\b${name}\\s*=\\s*["']([0-9.]+)(?:px)?["']`, "i").exec(tag);
+  return m ? Number.parseFloat(m[1]) : 0;
 }
 
 function stripSvgTags(s: string): string {
