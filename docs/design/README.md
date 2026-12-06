@@ -186,7 +186,7 @@
 
 ### 视觉回归
 
-- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**26 个状态**（14 wide-only、2 narrow-only、10 双视口）× 2 视口（1200×800 / 800×560）= **36 张基线图**，逐像素对拍 `docs/design/visual-baseline/`。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。**不进 `gates.sh`**（需 Chrome；按 `perf-gui.sh` 先例作为按需工具）——v0.5.1 起改由门禁以 `CHROME_OK` 守卫接入，无 Chrome 时显式 SKIP。
+- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**29 个状态**（17 wide-only、2 narrow-only、10 双视口）× 2 视口（1200×800 / 800×560）= **39 张基线图**，逐像素对拍 `docs/design/visual-baseline/`。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。
 - **发布门** `scripts/accept-visual-baseline.sh`：真实应用 + WKWebView，窗口级截图（`CGWindowListCopyWindowInfo` + `screencapture -l`）+ marker 机器断言，补 headless Chromium 与 WKWebView 的渲染差异（[architecture.md](../architecture.md) R8）。
 - 状态清单含此前从未被窗口级验证过的**看板**与**单元格编辑态**。
 

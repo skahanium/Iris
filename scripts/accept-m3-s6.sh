@@ -214,11 +214,15 @@ launch_app "report-draft.md" "docx:$WORK/out/report-draft.docx" a1
 sleep 0.3
 shot_window "$EV/m3-s6-form.png"
 press_export
+# 进度态截图：截不到就显式记 SKIP，**不复制 form 图冒充**（此前 cp form.png
+# progress.png 是伪造证据）。docx 导出全程约 360ms，窗口内常截不到——PDF 段有
+# typst 阶段更慢，是更可靠的取证点。
 if wait_marker "export_ui_progress" 60; then
   shot_window "$EV/m3-s6-progress.png"
+  PROGRESS_CAPTURE="captured"
 else
-  echo "（导出过快未截到进度态；以 form/fail 三态为准）"
-  cp "$EV/m3-s6-form.png" "$EV/m3-s6-progress.png"
+  echo "（导出过快未截到进度态；记为 SKIP，不冒充）"
+  PROGRESS_CAPTURE="skipped"
 fi
 wait_marker "export_ui_done" 900 || die "export_ui_done 超时（docx）"
 kill -9 "$PID" 2>/dev/null || true
@@ -284,6 +288,13 @@ for line in open(sys.argv[1], encoding="utf-8"):
         if not title or len(guide) < 8:
             print("失败态缺可执行指引：", data, file=sys.stderr)
             raise SystemExit(1)
+        # 负向断言：指引必须是「下一步做什么」，不得是内核原始 stderr / GHC backtrace。
+        # 此前只查 len(guide) >= 8，一段 905 字符的 backtrace（含 HasCallStack 与
+        # libraries/ghc-internal）轻松通过，而用户看到的是 Haskell 调用栈。
+        for bad in ("HasCallStack", "ghc-internal", "libraries/ghc", "rsvg-convert"):
+            if bad in guide:
+                print(f"失败态指引含内核原始输出（{bad}）：", guide[:200], file=sys.stderr)
+                raise SystemExit(1)
         print("失败态指引：", title, "→", guide[:80])
         break
 else:
@@ -342,6 +353,7 @@ cp "$EV/m3-s6-golden.txt" "$OUT/m3-s6-golden.txt"
   echo "export_pdf=report-draft.pdf ok（投稿版演示）"
   echo "fail_io=readonly dest → export_ui_failed（可执行指引）"
   echo "fail_mermaid=broken-mmd.md → 显式中断，无产物"
+  echo "progress_capture=${PROGRESS_CAPTURE}（skipped = 导出过快未截到进度态，显式 SKIP，不冒充）"
   echo "golden=accept-m3-export.sh PASS（见 m3-s6-golden.txt）"
   echo "vault_sha256_unchanged=true"
   echo "ok=E1"

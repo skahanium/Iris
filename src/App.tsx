@@ -3040,6 +3040,9 @@ export default function App() {
           ensureSaved={ensureSaved}
           onClose={() => setExportOpen(null)}
           onDone={(path) => setToast(`已导出：${path}`)}
+          // 关闭浮层后组件已卸载，失败若只走 setFail 会完全静默（spec §2.8「失败必须
+          // 显式」）。经宿主弹 error toast，成功/失败两条路径对称。
+          onFail={(title, guidance) => setToast(`${title}：${guidance}`, "error")}
           onMarker={
             testRef.current?.hook
               ? (step, data) => void testMarker(step, data)

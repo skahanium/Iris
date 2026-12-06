@@ -29,7 +29,7 @@
 | S3-3 | 导出 SVG 预渲染通道 + 缺失/非法资源显式失败 | PASS | `exportAssets.test.ts` 9 项；S7 段 D（mermaid 失败无产物）；S7 自检修正标签居中/墨色 |
 | S3-4 | 3 万字输入延迟不回归（spec §4.1 P95 <50ms） | PASS（debug 口径；release 构建受本机 proc-macro dylib 阻塞，记录在案） | [longform-input-latency-s7.txt](evidence/v0.5.0/longform-input-latency-s7.txt)：body p95 max 24ms、formula 25ms |
 | S3.5-1 | A0 解阻 + A1/A2 契约合规与明确 bug 清零 | PASS | spec v0.37；`scripts/visual-regression.mjs`；[gates-s3-5.txt](evidence/v0.5.0/gates-s3-5.txt) |
-| S3.5-2 | 视觉回归基线，确定性两轮 | PASS（S4/S5 后为 **26 状态 / 36 张基线图**，连续两轮 0.000%） | [visual-baseline/vb-summary.txt](evidence/v0.5.0/visual-baseline/vb-summary.txt)；S4/S5 文档记录 |
+| S3.5-2 | 视觉回归基线，确定性两轮 | PASS（S4/S5 后 26 状态 / 36 张基线图；**v0.5.1 扩到 29 状态 / 39 张**，含导出浮层三态） | [visual-baseline/vb-summary.txt](evidence/v0.5.0/visual-baseline/vb-summary.txt)；S4/S5 文档记录 |
 | S3.5-3 | 局部错误边界、门禁全绿 | PASS | `AppErrorBoundary.test.tsx`；S3.5 门禁记录 |
 | S4-1 | callout/图题注/表题注/交叉引用/脚注渲染（宽屏） | PASS | [m3-s4-summary.txt](evidence/v0.5.0/m3-s4-summary.txt)：callout 2 / figure 1 / table_caption 1 / crossref 5 / footnote_marker 3 / margin_note 2 |
 | S4-2 | 窄屏（≤880px）退化为文末脚注 | PASS | [m3-s4-summary.txt](evidence/v0.5.0/m3-s4-summary.txt)：margin_note 0 / footnote_end 1；[m3-s4-narrow.png](evidence/v0.5.0/m3-s4-narrow.png) |

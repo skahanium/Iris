@@ -272,6 +272,8 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - 返回：`{path: string, format: "docx"|"pdf"|"typst"}`（`path` = 规范化绝对路径）。
 - 错误：`INVALID_PARAMS`（含 `dest` 校验失败）、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失/版本不符、typst 编译依赖异常、**本构建未启用 `export-pdf` 特性时的 `export.pdf`**；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器/编译/资源渲染失败；携带结构化 detail）、`IO`（目标只读/写失败；docx 路径经 Pandoc 失败时可能表现为 `EXPORT_FAILED`）。失败不产生半截产物（同目录临时文件 + rename）。
 - 进度与事件：执行中发射 `export.progress`（在真实阶段边界）；成功发射 `export.done`。取消语义：导出为同步长任务，v0.5.0 不承诺中途取消（`when` 不设可取消）；浮层可关闭但任务继续，结果以 `export.done` 为准。
+- **外壳消费口径（v0.39 澄清，不改契约）**：导出浮层经**命令返回值 + 宿主回调**（`onDone` / `onFail`）消费结果——两者都从 `runExport` 的闭包发出，浮层卸载后仍能调用，故「关闭浮层后结果仍然到达用户」成立；`export.done` 事件供其他消费者（插件）使用。**失败经 `onFail` 显式提示**（spec §2.8「失败必须显式」）：此前关闭浮层后导出失败完全静默（组件已卸载、`setFail` 无效）。
+- **`render` 阶段不发射**：mermaid 预渲染在外壳侧（`collectExportAssets`）完成，不产生内核进度事件；外壳在此期间显示「渲染插图」文案但**不伪造** `export.progress`（pct 不动）。
 
 ### `asset_url`（只读 IPC · M3 S4）
 
@@ -293,7 +295,7 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 
 ### 事件载荷（M3 S0 冻结）
 
-- `export.progress`：`{phase: "prepare"|"filter"|"pandoc"|"typst"|"write", pct: number}`（pct 0–100 单调；phase 语义随实现可缺省阶段，不得回退）。
+- `export.progress`：`{phase: "prepare"|"filter"|"pandoc"|"typst"|"write", pct: number}`（pct 0–100 单调；phase 语义随实现可缺省阶段，不得回退）。**`render` 不在内核发射**（mermaid 预渲染在外壳侧，见上文）。
 - `export.done`：`{path: string, format: "docx"|"pdf"|"typst"}`。失败不发 `export.done`，以命令错误返回为准。
 
 ## 维护

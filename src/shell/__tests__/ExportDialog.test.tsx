@@ -31,6 +31,7 @@ function setup(overrides: Partial<Parameters<typeof ExportDialog>[0]> = {}) {
   const ensureSaved = vi.fn(async () => true);
   const onClose = vi.fn();
   const onDone = vi.fn();
+  const onFail = vi.fn();
   const onMarker = vi.fn();
   render(
     <ExportDialog
@@ -40,11 +41,12 @@ function setup(overrides: Partial<Parameters<typeof ExportDialog>[0]> = {}) {
       ensureSaved={ensureSaved}
       onClose={onClose}
       onDone={onDone}
+      onFail={onFail}
       onMarker={onMarker}
       {...overrides}
     />,
   );
-  return { ensureSaved, onClose, onDone, onMarker };
+  return { ensureSaved, onClose, onDone, onFail, onMarker };
 }
 
 beforeEach(() => {
@@ -160,16 +162,102 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
     expect(exportMock).not.toHaveBeenCalled();
   });
 
-  it("保存失败中止导出并给出指引", async () => {
+  it("保存失败中止导出并给出指引（独立 code，不伪装成「无法写入目标」）", async () => {
     const ensureSaved = vi.fn(async () => false);
     setup({ ensureSaved });
     fireEvent.change(screen.getByPlaceholderText("选择导出目标（须在库外）"), {
       target: { value: "/tmp/out/综述.pdf" },
     });
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
-    await waitFor(() => expect(screen.getByText("无法写入目标")).toBeTruthy());
-    expect(screen.getByText(/保存未完成/)).toBeTruthy();
+    // 此前抛 code:"IO" 被归到「无法写入目标」（指引指向改路径/磁盘，与真实修复动作
+    // 无关）且被本测试锁死。
+    await waitFor(() => expect(screen.getByText("保存未完成")).toBeTruthy());
+    expect(screen.queryByText("无法写入目标")).toBeNull();
+    expect(screen.getByText(/先解决保存失败/)).toBeTruthy();
     expect(exportMock).not.toHaveBeenCalled();
+  });
+
+  it("失败态不把内核原始输出当指引：guidance 不含 backtrace，明细折叠", async () => {
+    exportMock.mockRejectedValueOnce({
+      code: "EXPORT_FAILED",
+      message:
+        "Pandoc 转换失败：[WARNING] ... HasCallStack backtrace: collectBacktraces, " +
+        "called at libraries/ghc-internal/src/GHC/Internal/Exception.hs:169:13",
+    });
+    setup();
+    fireEvent.change(screen.getByPlaceholderText("选择导出目标（须在库外）"), {
+      target: { value: "/tmp/out/综述.pdf" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    await waitFor(() => expect(screen.getByText("导出失败")).toBeTruthy());
+    const guidance = document.querySelector("[id='export-dialog-fail']");
+    expect(guidance?.textContent ?? "").not.toContain("HasCallStack");
+    expect(guidance?.textContent ?? "").not.toContain("ghc-internal");
+    // 原始明细在 <details> 里，默认收起
+    const details = document.querySelector("details");
+    expect(details).toBeTruthy();
+    expect(details?.hasAttribute("open")).toBe(false);
+    expect(details?.textContent ?? "").toContain("HasCallStack");
+  });
+
+  it("导出失败时宿主收到 onFail（关闭浮层后组件已卸载，setFail 无效）", async () => {
+    exportMock.mockRejectedValueOnce({ code: "IO", message: "disk full" });
+    const { onFail } = setup();
+    fireEvent.change(screen.getByPlaceholderText("选择导出目标（须在库外）"), {
+      target: { value: "/tmp/out/综述.pdf" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    await waitFor(() => expect(onFail).toHaveBeenCalled());
+    expect(onFail.mock.calls[0][0]).toBe("无法写入目标");
+    expect(onFail.mock.calls[0][1]).toContain("可写");
+  });
+
+  it("进度按 phase 去重上报全部阶段（此前只报首个）", async () => {
+    const { onMarker } = setup();
+    fireEvent.change(screen.getByPlaceholderText("选择导出目标（须在库外）"), {
+      target: { value: "/tmp/out/综述.docx" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    await waitFor(() => expect(exportMock).toHaveBeenCalled());
+    const handler = listenMock.mock.calls.at(-1)?.[1] as (p: {
+      phase: string;
+      pct: number;
+    }) => void;
+    for (const [phase, pct] of [
+      ["prepare", 10],
+      ["filter", 20],
+      ["pandoc", 60],
+      ["write", 90],
+      ["write", 100],
+    ] as const) {
+      handler({ phase, pct });
+    }
+    const phases = onMarker.mock.calls
+      .filter((c) => c[0] === "export_ui_progress")
+      .map((c) => (c[1] as { phase: string }).phase);
+    // 4 个不同阶段各报一次；同 phase 重复（write 90→100）不重复报
+    expect(phases).toEqual(["prepare", "filter", "pandoc", "write"]);
+  });
+
+  it("切换格式同步目标扩展名（否则先选 .docx 再切 PDF 必然 INVALID_PARAMS）", () => {
+    setup();
+    const input = screen.getByPlaceholderText("选择导出目标（须在库外）");
+    fireEvent.change(input, { target: { value: "/tmp/out/综述.docx" } });
+    fireEvent.click(screen.getByRole("radio", { name: "PDF" }));
+    expect((input as HTMLInputElement).value).toBe("/tmp/out/综述.pdf");
+  });
+
+  it("a11y：radiogroup / label / progressbar / alert", async () => {
+    setup();
+    expect(screen.getByRole("radiogroup")).toBeTruthy();
+    expect(screen.getByLabelText("目标")).toBeTruthy();
+    exportMock.mockRejectedValueOnce({ code: "IO", message: "disk full" });
+    fireEvent.change(screen.getByPlaceholderText("选择导出目标（须在库外）"), {
+      target: { value: "/tmp/out/综述.pdf" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 
   it("失败态可重试（重试再次执行导出）", async () => {

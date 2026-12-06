@@ -182,3 +182,39 @@
   color: var(--text-secondary);
   line-height: 1.75;
 }
+
+/* 目标路径的格式提示（aria-describedby 指向它） */
+.hint {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+/* 内核原始明细折叠展示：此前 guidance 直接透传 stderr / GHC backtrace（实测 905 字符、
+   含 HasCallStack 与 libraries/ghc-internal），整段铺满浮层且无滚动途径。 */
+.failDetail {
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+.failDetail summary {
+  cursor: pointer;
+  padding: var(--sp-1) 0;
+}
+
+.failDetail pre {
+  margin: var(--sp-1) 0 0;
+  max-height: 30vh;
+  overflow: auto;
+  padding: var(--sp-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--shell);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -454,6 +454,128 @@ export const STATES = [
     actions: [OPEN_VAULT],
   },
   {
+    // 导出浮层三态（屏 10）。此前 26 个状态无 export——浮层改动无回归保护。
+    name: "27-export-form",
+    ready: `#root > div`,
+    viewports: ["wide"],
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` },
+      {
+        js: `(() => {
+          const input = document.querySelector("[data-modal] input");
+          if (!input) throw new Error("视觉回归：命令面板输入框不存在");
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          setter.call(input, "导出");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`,
+        wait: 300,
+      },
+      {
+        js: `(() => {
+          const opts = [...document.querySelectorAll('[role="option"]')];
+          const el = opts.find((o) => (o.textContent || "").includes("导出 docx"));
+          if (!el) {
+            throw new Error("视觉回归：命令面板里找不到「导出 docx」；实际选项：" +
+              opts.map((o) => o.textContent).join(" | "));
+          }
+          el.click();
+        })()`,
+        ready: `#export-dialog-title`,
+      },
+      { js: `(() => {
+          const input = document.getElementById("export-dest");
+          if (!input) throw new Error("视觉回归：导出目标输入框不存在");
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          setter.call(input, "/tmp/out/综述.docx");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`, wait: 250 },
+    ],
+  },
+  {
+    name: "28-export-progress",
+    mode: "export-progress",
+    ready: `#root > div`,
+    viewports: ["wide"],
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` },
+      {
+        js: `(() => {
+          const input = document.querySelector("[data-modal] input");
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          setter.call(input, "导出");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`,
+        wait: 300,
+      },
+      {
+        js: `(() => {
+          const opts = [...document.querySelectorAll('[role="option"]')];
+          const el = opts.find((o) => (o.textContent || "").includes("导出 docx"));
+          if (!el) {
+            throw new Error("视觉回归：命令面板里找不到「导出 docx」；实际选项：" +
+              opts.map((o) => o.textContent).join(" | "));
+          }
+          el.click();
+        })()`,
+        ready: `#export-dialog-title`,
+      },
+      { js: `(() => {
+          const input = document.getElementById("export-dest");
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          setter.call(input, "/tmp/out/综述.docx");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`, wait: 250 },
+      { js: `__vr.click(__vr.byText("导出"))`, ready: `[role="progressbar"]` },
+    ],
+  },
+  {
+    name: "29-export-error",
+    mode: "export-error",
+    ready: `#root > div`,
+    viewports: ["wide"],
+    keepToast: true,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` },
+      {
+        js: `(() => {
+          const input = document.querySelector("[data-modal] input");
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          setter.call(input, "导出");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`,
+        wait: 300,
+      },
+      {
+        js: `(() => {
+          const opts = [...document.querySelectorAll('[role="option"]')];
+          const el = opts.find((o) => (o.textContent || "").includes("导出 docx"));
+          if (!el) {
+            throw new Error("视觉回归：命令面板里找不到「导出 docx」；实际选项：" +
+              opts.map((o) => o.textContent).join(" | "));
+          }
+          el.click();
+        })()`,
+        ready: `#export-dialog-title`,
+      },
+      { js: `(() => {
+          const input = document.getElementById("export-dest");
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+          setter.call(input, "/tmp/out/综述.docx");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`, wait: 250 },
+      { js: `__vr.click(__vr.byText("导出"))`, ready: `[role="alert"]` },
+    ],
+  },
+  {
     name: "15-narrow-panel-blocked",
     viewports: ["narrow"],
     ready: `#root > div`,
