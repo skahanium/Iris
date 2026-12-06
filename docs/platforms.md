@@ -46,7 +46,8 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 
 ## 4. 字体与排版
 
-- 正文与标题：随包捆绑思源宋体/黑体子集（SIL OFL），保证两平台排版一致。
+- 正文与标题：随包捆绑**思源黑体（Noto Sans SC VF）**子集（SIL OFL），保证两平台排版一致。
+  - v0.5.1 订正：此前写「思源宋体/黑体子集」，但 `scripts/export-pins.json` 的 `fonts` 只有 `NotoSansSC-VF.ttf`（黑体），**无宋体**——承诺与实现不符（铁律 7「平台承诺以 docs/platforms.md 为准」）。补宋体或维持本条，二选一后不回退。
 - 界面：系统字体栈。
 - 安装包内含 Pandoc 与 Typst（crate 内嵌），不依赖 TeX。
 - 字体加载失败时回退系统 CJK 字体，并在状态栏提示。

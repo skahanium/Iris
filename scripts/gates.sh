@@ -71,11 +71,36 @@ case "$OUT" in
     exit 2
     ;;
 esac
+# 脏树守卫：证据必须绑定到**已入库**的树。
+#
+# 此前 head= 在运行开始时记录，脏树跑完再提交必然指向被测代码入库之前的提交——
+# v0.5.0 的 12 份证据全部如此：gates.txt 记 head=04bb9c5，而该提交的金样 PDF 是
+# 137028 字节、HEAD 是 131570，在记录的 head 上重跑必然红。审计者按 head= 复现会得到
+# 相反结果，验收结论因此悬空。
+DIRTY="$(git -C "$ROOT" status --porcelain 2>/dev/null || true)"
+if [ -n "$DIRTY" ] && [ "${GATES_ALLOW_DIRTY:-0}" != "1" ]; then
+  echo "拒绝在脏树上跑门禁：证据无法绑定到已入库的树。" >&2
+  echo "先提交，或用 GATES_ALLOW_DIRTY=1 显式接受（输出会盖 dirty=yes）。" >&2
+  printf '%s\n' "$DIRTY" | head -20 >&2
+  exit 2
+fi
+
+# 默认输出走守卫：此前直接写 docs/m3/evidence/v<版本>/gates.txt（已入库），
+# 会静默覆盖历史证据；守卫只拒 m1a/m1b/m2，缺「已有 git 跟踪文件」这条。
+# shellcheck source=lib/evidence-out.sh
+. "$ROOT/scripts/lib/evidence-out.sh"
+if [ -z "${IRIS_EVIDENCE_OUT:-}" ] && [ "$OUT" = "$ROOT/docs/m3/evidence/v${VERSION}/gates.txt" ]; then
+  OUT="$(evidence_guard_dir "$ROOT/docs/m3/evidence/v${VERSION}")/gates.txt" || {
+    echo "证据输出目录被守卫拒绝（已有入库证据；用 --out 指定别处或 IRIS_EVIDENCE_FORCE=1）" >&2
+    exit 2
+  }
+fi
 mkdir -p "$(dirname "$OUT")"
 
 FAILED=0
 SKIPPED=0
 DEPS_OK=0
+CHROME_OK=0
 
 run() { # run <名称> <命令...>
   local name="$1"
@@ -110,6 +135,33 @@ run_export() { # run_export <名称> <命令...>
   fi
 }
 
+# 需要 headless Chrome 的门禁（视觉回归）：Chrome 不可用时显式 SKIP。
+# visual-regression.mjs 的 findChrome() 是 throw，直接 run 在无 Chrome 的机器上会是
+# FAIL 而非 SKIP——按 run_export 的先例加守卫。
+run_chrome() { # run_chrome <名称> <命令...>
+  local name="$1"
+  shift
+  if [ "$CHROME_OK" -eq 1 ]; then
+    run "$name" "$@"
+  else
+    skip "$name" "Chrome 不可用（visual-regression 需 headless Chrome）"
+  fi
+}
+
+detect_chrome() {
+  local c
+  for c in "${CHROME_PATH:-}" \
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+    "/Applications/Chromium.app/Contents/MacOS/Chromium" \
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" \
+    "/usr/bin/google-chrome" "/usr/bin/chromium"; do
+    if [ -n "$c" ] && [ -x "$c" ]; then
+      CHROME_OK=1
+      return
+    fi
+  done
+}
+
 # 黄金对拍：pypdf 缺失时 accept 脚本以 77 结束，计为 SKIP（不计入通过）。
 run_golden() {
   local name="黄金样例对拍（accept-m3-export.sh）"
@@ -140,6 +192,8 @@ main() {
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
   echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  echo "tree=$(git -C "$ROOT" rev-parse --short 'HEAD^{tree}' 2>/dev/null || echo unknown)"
+  echo "dirty=$([ -n "$DIRTY" ] && echo yes || echo no)"
   echo "rustc=$(rustc --version 2>/dev/null || echo unknown)"
   echo "node=$(node --version 2>/dev/null || echo unknown)"
   echo "pnpm=$(pnpm --version 2>/dev/null || echo unknown)"
@@ -171,6 +225,7 @@ PY
   run_export "cargo test" cargo test --workspace --locked
   run "bindings 漂移" git -C "$ROOT" diff --exit-code -- src/ipc/bindings
   run "pnpm install" pnpm install --frozen-lockfile
+  run "check-version 自检" bash "$ROOT/scripts/check-version.sh" --self-test
   run "check-version" bash "$ROOT/scripts/check-version.sh" "$VERSION"
   run "pnpm typecheck" pnpm typecheck
   run "pnpm lint" pnpm lint
@@ -187,6 +242,8 @@ PY
   run "check-doc-sync" bash "$ROOT/scripts/check-doc-sync.sh"
   run "设计一致性检查 自检" bash "$ROOT/scripts/check-design-consistency.sh" --self-test
   run "设计一致性检查" bash "$ROOT/scripts/check-design-consistency.sh"
+  detect_chrome
+  run_chrome "视觉回归（29 状态 × 2 视口 = 39 张基线）" node "$ROOT/scripts/visual-regression.mjs"
   run_golden
   run "内核崩溃烟测" env ROUNDS=10 bash "$ROOT/scripts/crash-write.sh"
   run "基准可编译" cargo bench -p iris-core --bench m0 --no-run

@@ -35,10 +35,12 @@ jobs:
       - name: 获取导出依赖（Pandoc 3.14 + OFL 字体）
         run: bash scripts/fetch-export-deps.sh
 
-      - name: PDF 文本层依赖（pypdf）
+      # 版本必须固定：expected/fixture.pdf.txt 是人工复核用的可读记录，其抽取结果依赖
+      # pypdf 版本。此前 nightly 不固定，与 ci.yml 的 pypdf==7.2.0 口径冲突。
+      - name: PDF 文本层依赖（pypdf，版本固定）
         run: |
           python3 -m venv "$RUNNER_TEMP/iris-py"
-          "$RUNNER_TEMP/iris-py/bin/pip" install --quiet pypdf
+          "$RUNNER_TEMP/iris-py/bin/pip" install --quiet "pypdf==7.2.0"
           echo "MIMO_PYTHON=$RUNNER_TEMP/iris-py/bin/python" >> "$GITHUB_ENV"
 
       - name: 全量测试
@@ -115,8 +117,15 @@ jobs:
           node-version: 26
           cache: pnpm
 
-      - name: 构建
-        run: cargo build --workspace --locked && pnpm install --frozen-lockfile
+      # 必须构建 iris-app：M3 的 E1 脚本（accept-m3-render/s4/s5/s6/s7、
+      # accept-visual-baseline）都硬编码 APP="$ROOT/target/debug/iris-app" 并在
+      # [ -x "$APP" ] || die 处失败。此前本 job 只做 cargo build --workspace，不产出
+      # iris-app——这是它们缺席的**技术**原因（头注释只提「需显示会话与辅助功能」）。
+      - name: 构建（含 iris-app）
+        run: |
+          cargo build --workspace --locked
+          pnpm install --frozen-lockfile
+          pnpm tauri build --debug --no-bundle
 
       # 显式给 --out：脚本不再缺省写已入库的 docs/m1a/evidence/v0.2.3（维护规则 8）。
       - name: E1 真实应用崩溃证据
@@ -132,6 +141,27 @@ jobs:
       # 显式给 --out：脚本不再缺省写 docs/m1b/evidence/v0.3.0（那是已入库历史证据）。
       - name: GUI 性能 / 冷启动 / 内存（strict）
         run: bash scripts/perf-gui.sh --strict --out "$RUNNER_TEMP/iris-gui-perf"
+
+      # M3 E1 证据链（v0.5.1 接入）。此前 M3 的 E1 脚本在两个 workflow 中零命中，
+      # 只有 accept-m3-export.sh（E2）进了 CI——E1/E2 自动化覆盖倒挂。
+      # 证据写临时目录，不覆盖已入库的 docs/m3/evidence/v0.5.0。
+      - name: M3 S3 渲染 E1
+        run: bash scripts/accept-m3-render.sh --out "$RUNNER_TEMP/iris-m3-render"
+
+      - name: M3 S4 长文渲染 E1
+        run: bash scripts/accept-m3-s4.sh --out "$RUNNER_TEMP/iris-m3-s4"
+
+      - name: M3 S5 表格组件 E1
+        run: bash scripts/accept-m3-s5.sh --out "$RUNNER_TEMP/iris-m3-s5"
+
+      - name: M3 S6 导出 UI E1
+        run: bash scripts/accept-m3-s6.sh --out "$RUNNER_TEMP/iris-m3-s6"
+
+      - name: M3 S7 DoD E1
+        run: bash scripts/accept-m3-s7.sh --out "$RUNNER_TEMP/iris-m3-s7"
+
+      - name: 视觉基线发布门（真实应用 + WKWebView）
+        run: bash scripts/accept-visual-baseline.sh --out "$RUNNER_TEMP/iris-vb"
 
       - name: 上传 GUI 证据（保留 30 天）
         if: always()

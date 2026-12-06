@@ -26,7 +26,7 @@ scan() {
       echo "$hits" | sed 's/^/    /'
       FAILED=1
     fi
-  done < <(find "$dir" -type f -name '*.sh' | sort)
+  done < <(find "$dir" -type f \( -name '*.sh' -o -name '*.mjs' \) | sort)
 }
 
 self_test() {

@@ -11,7 +11,7 @@
 
 | 步骤 | 项目 | 结果 | 证据 |
 |---|---|---|---|
-| S0-1 | 真实材料长文 dogfood（≥1 万字）与痛点清单 P-01…P-12 | PASS（真实材料写作练习；未走 GUI，边界如实标注） | [s0-dogfood-painlog.md](evidence/v0.5.0/s0-dogfood-painlog.md)；`dogfood/m3/注意力机制研究进展综述.md`（10,018 字） |
+| S0-1 | 真实材料长文 dogfood（≥1 万字）与痛点清单 P-01…P-12 | PASS（真实材料写作练习；未走 GUI，边界如实标注）。**字数口径待补**：原文称「10,018 字」，实测汉字 8508 / 汉字+标点 9350 / 汉字+标点+拉丁词 9997（最接近，仍 < 1 万）/ 非空白 12511 / 总字符 13509——无口径可复现，验收条件「≥1 万字」未写明计数方式 | [s0-dogfood-painlog.md](evidence/v0.5.0/s0-dogfood-painlog.md)；`dogfood/m3/注意力机制研究进展综述.md` |
 | S0-2 | 契约冻结：spec v0.32（§2.4 note_ref 入链 / §2.7 五扩展 / §2.8 导出）；commands `export.*` 与事件；ADR-0016–0019 | PASS | spec §6 v0.32；[commands](../commands.md) M3 冻结节；[decisions](../decisions.md) ADR-0016–0019 |
 | S0-3 | 方言三形态语料 + 导出 fixture + 设计屏 9/10 评审 | PASS | `tests/corpus/m3-dialect.json`（19 例 × 四形态）；`tests/golden/m3-export/`；`docs/design/mockups/9-*`、`10-*`；design README M3 节 |
 | S0-4 | fixture feature-complete、自包含资产、目录口径 | PASS | `tests/golden/m3-export/README.md`；`m3_corpus.rs` `export_fixture_*` |
@@ -68,19 +68,11 @@ E1 证据清单（`docs/m3/evidence/v0.5.0/`，脚本位于 `scripts/`）：
 | `accept-m3-export.sh` | 三件套对拍（typst/docx 文本层 + 现场 PDF vs 基线） | E2 |
 | `perf-export.sh` / `perf-longform-input.sh` / `perf-gui.sh` | 导出预算、长文输入延迟、2k 冷启动/内存/击键 | E3 |
 
-## 3. 残余与降级（详见 [results.md](results.md)）
+## 3. 残余与降级
 
-| 项 | 状态 | 去向 |
-|---|---|---|
-| 真实个人 dogfood | 未进行（S0/S7 为真实材料写作与导出取证，非连续个人 dogfood） | M4 连续一周 dogfood |
-| Windows 实测 | 未进行 | platforms 承诺 v1.1 |
-| 长文输入延迟 release 口径 | 本机 release 应用构建受 proc-macro dylib 装载问题阻塞；已用 debug 口径记录并标注 | 换机/修复工具链后补测；导出预算 release 已达标 |
-| 表格单元格内公式 | 编辑器表格组件按纯文本显示 `$…$` 源码（S5 明确「不做公式单元格」）；导出映射正确 | M4+ 评估公式单元格 |
-| mermaid 深色主题导出 | 导出 SVG 使用当前应用主题；浅色 PDF 下的深色主题对比度未验证 | M4 深色收口 |
-| 页边注长内容越出槽宽 / 悬停预览纯文本 | 记录 | M4 |
-| pypdf CJK 抽取字间空格 / VF BaseFont 命名 | 比对已归一；不影响渲染 | 工具升级时复核 |
-| 视图行集静态导出 / 无头 CLI 导出 / 图片宽度对齐 | 缺口表 | M4+ / v1.x |
-| 真实个人 dogfood 数据丢失 | 未观察到，但不作为无风险证据 | M4 保存链路 dogfood |
+**本节不重复定义。** 残余项与降级只在 [results.md](results.md) §3 维护（`docs/README.md` 维护规则 1「事实只定义一处；看到重复即缺陷」）。
+
+v0.5.1 删除本节原有的一张 9 行残余表：它与 `results.md:37-51` 的 10 行表重复且**不一致**——`results.md` 的「PDF 中 mermaid 标签字号偏小」在 acceptance 侧缺失，两表会各自漂移。相关缺口已按 `s7-closeout.md:54` 的承诺回写 [architecture.md](../architecture.md) §7.2 缺口表。
 
 ## 4. S7 DoD 取证（2026-12-06）
 

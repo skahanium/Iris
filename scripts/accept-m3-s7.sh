@@ -508,7 +508,9 @@ cp "$EV/m3-s7-golden.txt" "$OUT/m3-s7-golden.txt"
   echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
   echo "app=$APP"
   echo "doc=dogfood/m3/$DOC"
-  echo "render=callout=$callout figure=$figure table_caption=$table_caption heading_number=$heading_number crossref=$crossref footnote_marker=$footnote_marker table_widget=$table_widget math_inline=$math_inline math_block=$math_block mermaid_svg=$mermaid_svg errors=0"
+  # errors 此前是硬编码字面量 0；改为实测（变量已由下方断言算出）。
+  # margin_note / table_broken / math_error / mermaid_error 此前算出但从未落 summary。
+  echo "render=callout=$callout figure=$figure table_caption=$table_caption heading_number=$heading_number crossref=$crossref footnote_marker=$footnote_marker table_widget=$table_widget math_inline=$math_inline math_block=$math_block mermaid_svg=$mermaid_svg margin_note=$margin_note table_broken=$table_broken errors=$((math_error + mermaid_error))"
   echo "export_docx=report-final.docx ok（文本层含图 1/表 1/表 2/表 3；gridSpan/vMerge/脚注/REF 域）"
   echo "export_pdf=report-final.pdf ok（含题注/交叉引用/mermaid 中文标签；$PDF_PAGES 页）"
   echo "fail_io=readonly dest → export_ui_failed（可执行指引）"

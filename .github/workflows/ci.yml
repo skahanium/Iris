@@ -59,8 +59,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # 期望版本取自版本分支 vX.Y.Z；非版本分支（main / tag）回退 Cargo 版本。
-      - name: 版本号一致性
-        run: bash scripts/check-version.sh --from-branch
+      # 此前只跑正校验，脚本自带的 6 组自检从未被调用
+      - name: 版本号一致性（含自检）
+        run: bash scripts/check-version.sh --self-test && bash scripts/check-version.sh --from-branch
 
       - name: typecheck / lint / test / build
         run: pnpm typecheck && pnpm lint && pnpm test && pnpm build
@@ -81,6 +82,11 @@ jobs:
 
       - name: 设计一致性（含自检）
         run: bash scripts/check-design-consistency.sh --self-test && bash scripts/check-design-consistency.sh
+
+      # 视觉回归：macos-latest 镜像自带 Chrome。gates.sh 里也有这一步（CHROME_OK 守卫），
+      # 这里单独跑一遍便于失败定位。
+      - name: 视觉回归（29 状态 × 2 视口 = 39 张基线）
+        run: node scripts/visual-regression.mjs
 
       # 现场 PDF vs 入库基线的真对拍。pypdf 不可用时脚本以 77 结束：
       # 这里记为 SKIP（warning + summary），不算通过——后面 gates.sh 复跑同一脚本时
