@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
@@ -49,6 +50,7 @@ import {
 } from "./editor/linkCompletion";
 import { FileTree } from "./shell/FileTree";
 import { Resizer } from "./shell/Resizer";
+import { motionMs } from "./shell/motion";
 import { useMediaQuery } from "./shell/useMediaQuery";
 import { useDocSession } from "./shell/useDocumentSession";
 import { usePanelQueries } from "./shell/usePanelQueries";
@@ -2471,7 +2473,8 @@ export default function App() {
     }
     setToastLeaving(false);
     const hold = toastAction ? 6500 : 2500;
-    const fade = setTimeout(() => setToastLeaving(true), hold - 120);
+    // v0.6.0 S3：退场时长读 token，不再写死 120（CSS 的 .toastLeaving 用 --dur-exit）。
+    const fade = setTimeout(() => setToastLeaving(true), hold - motionMs("--dur-exit"));
     const clear = setTimeout(() => {
       setToast(null);
       setToastAction(null);
@@ -2561,7 +2564,7 @@ export default function App() {
     const timer = setTimeout(() => {
       setPanelMounted(false);
       setPanelClosing(false);
-    }, 160);
+    }, motionMs("--dur-exit")); // v0.6.0 S3：不再写死 160
     return () => clearTimeout(timer);
   }, [panelOpen, panelMounted]);
 
@@ -2626,8 +2629,9 @@ export default function App() {
         <aside
           id="file-sidebar"
           className={styles.sidebar}
-          hidden={sidebarCollapsed}
-          style={{ width: sidebarWidth }}
+          data-collapsed={sidebarCollapsed ? "true" : undefined}
+          inert={sidebarCollapsed}
+          style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}
         >
           <ScopedErrorBoundary label="文件栏">
           {vault ? (
@@ -2751,7 +2755,7 @@ export default function App() {
                   </div>
                 )}
                 {navLock === "opening" && (
-                  <div className={styles.externalBar} role="status">
+                  <div className={styles.indexingBar} role="status">
                     正在打开文件夹并建立索引…
                   </div>
                 )}
@@ -2835,6 +2839,9 @@ export default function App() {
                           const v = editorViewRef.current;
                           if (!v) return;
                           let spec: Array<{
+                            /** 目标表格在文档中的序号（缺省 0）。此前硬编码 blocks[0]——
+                             *  vault 有 2 个表时 E1 只操作第 0 个。 */
+                            table?: number;
                             sel?: number[];
                             cell?: number[];
                             action: TableAction;
@@ -2849,7 +2856,8 @@ export default function App() {
                           for (let i = 0; i < spec.length; i++) {
                             const op = spec[i];
                             const blocks = v.state.field(dialectField).tableBlocks;
-                            const blockFrom = blocks[0]?.from ?? 0;
+                            const tableIndex = op.table ?? 0;
+                            const blockFrom = blocks[tableIndex]?.from ?? 0;
                             const sel = op.sel
                               ? {
                                   r0: op.sel[0],
@@ -2868,10 +2876,11 @@ export default function App() {
                             });
                             const ok = runTableAction(v, op.action);
                             results.push(ok);
-                            const b = v.state.field(dialectField).tableBlocks[0];
+                            const b = v.state.field(dialectField).tableBlocks[tableIndex];
                             void testMarker("table_op", {
                               i,
                               ok,
+                              table: tableIndex,
                               action: op.action.type,
                               block_text: b
                                 ? v.state.doc.sliceString(b.from, b.to)

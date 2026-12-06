@@ -2,7 +2,7 @@
   margin: 0 0 var(--sp-2);
   font-family: var(--font-ui);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--ink);
 }
 
@@ -10,7 +10,7 @@
   margin: 0 0 var(--sp-4);
   color: var(--ink);
   font-size: var(--fs-md);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
   word-break: break-all;
 }
 
@@ -18,51 +18,4 @@
   display: flex;
   gap: var(--sp-2);
   justify-content: flex-end;
-}
-
-.primary,
-.secondary,
-.danger {
-  height: 28px;
-  padding: 0 var(--sp-3);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  /* v0.5.2 S7：与 PropertiesPanel .primary 同因——按钮文案折行会破版式。 */
-  white-space: nowrap;
-  border: 1px solid var(--hairline);
-  transition:
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
-}
-
-.primary {
-  background: var(--ink);
-  color: var(--paper);
-  border-color: var(--ink);
-}
-
-.primary:hover {
-  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
-}
-
-.danger {
-  background: transparent;
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.danger:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-
-.secondary {
-  background: transparent;
-  color: var(--ink);
-}
-
-.secondary:hover {
-  background: var(--state-hover);
 }

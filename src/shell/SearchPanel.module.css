@@ -23,7 +23,7 @@
   font-size: var(--fs-lg);
   color: var(--ink);
   background: transparent;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   font-family: var(--font-ui);
 }
 
@@ -37,11 +37,11 @@
   padding: var(--sp-2) var(--sp-4);
   color: var(--text-secondary);
   font-size: var(--fs-xs);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
 }
 
 .error {
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .list {
@@ -60,7 +60,7 @@
 .selected {
   padding: var(--sp-2) var(--sp-4);
   cursor: pointer;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   transition: background-color var(--dur-fast) var(--ease);
 }
 
@@ -70,7 +70,7 @@
 
 .selected {
   background: var(--state-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
 }
 
 .rowHead {
@@ -86,7 +86,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .path {
@@ -104,14 +104,14 @@
   margin: var(--sp-1) 0 0;
   color: var(--ink);
   font-size: var(--fs-sm);
-  line-height: 1.6;
+  line-height: var(--lh-normal);
   overflow-wrap: anywhere;
 }
 
 .mark {
   background: transparent;
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .empty {
@@ -125,7 +125,7 @@
   display: flex;
   gap: var(--sp-3);
   padding: var(--sp-1-5) var(--sp-4);
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
   color: var(--text-secondary);
   font-size: var(--fs-2xs);
 }

@@ -23,10 +23,14 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$ROOT/dogfood/m3"
 EV="$WORK/evidence"
-OUT="$(evidence_version_dir)"
+# v0.6.0 S12 修：lib 必须在首次使用 evidence_version_dir 之前 source
+# （v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但 source 在其后——
+#  函数还不存在，`command not found` 后 set -e 退出；脚本此前未实跑故未暴露）。
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_version_dir)"
 DOC="report-final.md"
+evidence_guard_clean_tree || exit 2
 FORCE=0
 SKIP_BUILD=0
 
@@ -219,11 +223,11 @@ launch_app() { # $1=doc $2=export_drive $3=tag $4=pandoc_override $5=scroll_to
   env "${envs[@]}" "$APP" >"$WORK/render-$tag.log" 2>&1 &
   PID=$!
   trap 'kill -9 "$PID" 2>/dev/null || true' EXIT
-  wait_marker "editor_ready" 150 || die "editor_ready 超时（$tag）"
+  wait_marker "editor_ready" 150 || die "editor_ready 超时（${tag}）"
   osascript -e 'tell application "System Events" to tell process "iris-app" to set frontmost to true' \
     2>/dev/null || die "无法把 iris-app 置前"
   if [ -n "$drive" ]; then
-    wait_marker "export_ui_open" 150 || die "export_ui_open 超时（$tag）"
+    wait_marker "export_ui_open" 150 || die "export_ui_open 超时（${tag}）"
   fi
 }
 
@@ -504,8 +508,7 @@ cp "$EV/m3-s7-golden.txt" "$OUT/m3-s7-golden.txt"
 {
   echo "M3 S7 DoD 验收（v0.5.1）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  evidence_meta_lines
   echo "app=$APP"
   echo "doc=dogfood/m3/$DOC"
   # errors 此前是硬编码字面量 0；改为实测（变量已由下方断言算出）。

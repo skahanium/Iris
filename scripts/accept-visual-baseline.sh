@@ -2,7 +2,8 @@
 # 视觉基线发布门（macOS，E1）：真实应用 + 真实 WKWebView + 窗口级截图 + marker 断言。
 #
 # 与 scripts/visual-regression.mjs 的分工：
-#   - visual-regression.mjs：headless Chrome + mock IPC，32 个状态 × 2 视口 = 42 张基线图，
+#   - visual-regression.mjs：headless Chrome + mock IPC，32 个状态 × 2 视口 = 42 张 light
+#     + 10 个状态额外跑 dark（13 张）= 55 张基线图，
 #     逐像素对拍 docs/design/visual-baseline/，是**内环**防回归手段（秒级、可本地跑）。
 #   - 本脚本：真实 Tauri 应用 + 真实 WKWebView，窗口级截图 + marker 机器断言，
 #     是**发布门**——补的是 headless Chromium 与 WKWebView 的渲染差异
@@ -25,9 +26,16 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
+# shellcheck source=lib/evidence-out.sh
+# v0.6.0 S12 修：v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但本脚本的 lib source
+# 在**落盘处**（:330）——OUT 赋值时函数还不存在，`command not found` 后 set -e 退出。
+# 该脚本此前一直没被实跑，所以这个 bug 活了三个版本。lib 必须在首次使用前 source。
+. "$ROOT/scripts/lib/evidence-out.sh"
 # 专用子目录：gates.sh 缺省落 docs/m3/evidence/v<版本>/gates.txt，该目录一旦入库，
 # evidence-out.sh 守卫会拒绝写入；子目录是本脚本自己的落点。
 OUT="$(evidence_version_dir)/visual-baseline"
+# v0.6.0 S11：脏树守卫（此前本脚本无守卫、无 head=）。
+evidence_guard_clean_tree || exit 2
 FORCE=0
 SKIP_BUILD=0
 APP_PID=""
@@ -173,7 +181,7 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
   echo "== 构建 debug 应用"
   (cd "$ROOT" && pnpm tauri build --debug --no-bundle) || die "pnpm tauri build 失败"
 fi
-[ -x "$APP" ] || die "找不到 $APP（先跑 pnpm tauri build --debug --no-bundle）"
+[ -x "$APP" ] || die "找不到 ${APP}（先跑 pnpm tauri build --debug --no-bundle）"
 
 # ── marker 轮询
 # 内核固定写 $IRIS_EVIDENCE_DIR/markers.jsonl（src-tauri/src/ipc.rs），不是 vb-markers.jsonl
@@ -257,7 +265,7 @@ capture() {
     winid="$("$WORK/winid" 2>/dev/null | head -1 || true)"
   fi
   if [ -n "$winid" ] && [ "$winid" != "0" ]; then
-    screencapture -x -l "$winid" "$shot" || die "窗口级截图失败（$name）"
+    screencapture -x -l "$winid" "$shot" || die "窗口级截图失败（${name}）"
   else
     method="window-bounds"
     local bounds
@@ -268,9 +276,9 @@ capture() {
     y="$(printf '%s' "$bounds" | awk -F', *' '{print $2}')"
     w="$(printf '%s' "$bounds" | awk -F', *' '{print $3}')"
     h="$(printf '%s' "$bounds" | awk -F', *' '{print $4}')"
-    screencapture -x -R"${x},${y},${w},${h}" "$shot" || die "按 bounds 截图失败（$name）"
+    screencapture -x -R"${x},${y},${w},${h}" "$shot" || die "按 bounds 截图失败（${name}）"
   fi
-  [ -s "$shot" ] || die "截图为空（$name）"
+  [ -s "$shot" ] || die "截图为空（${name}）"
   local gz
   gz="$(gzip -c "$shot" | wc -c | tr -d ' ')"
   [ "${gz:-0}" -gt 12000 ] || die "$name 疑似被屏幕录制权限拦截（gzip=${gz}）"
@@ -323,8 +331,8 @@ DIMS1="$(sips -g pixelWidth -g pixelHeight "$EV/vb-shell.png" 2>/dev/null | awk 
 DIMS2="$(sips -g pixelWidth -g pixelHeight "$EV/vb-panel.png" 2>/dev/null | awk '/pixelWidth/ {w=$2} /pixelHeight/ {h=$2} END {print w "x" h}' || true)"
 
 # ── 证据落盘（走守卫：拒绝写历史里程碑目录、拒绝覆盖已入库证据）
-# shellcheck source=lib/evidence-out.sh
-. "$ROOT/scripts/lib/evidence-out.sh"
+# lib 已在本文件开头 source（v0.6.0 S12 修：此前在这里 source，而 OUT 在 :31 就用了
+# evidence_version_dir——函数还不存在）。
 if [ "$FORCE" -eq 1 ]; then
   export IRIS_EVIDENCE_FORCE=1
 fi
@@ -336,6 +344,8 @@ echo "$HASH_AFTER" >"$DEST/vb-vault-after.sha256"
 {
   echo "视觉基线发布门（真实应用 + WKWebView）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  # v0.6.0 S11：本脚本此前**连 head= 都没有**——证据无法绑定到任何提交。
+  evidence_meta_lines
   echo "capture_method_shell=${M1}"
   echo "capture_method_panel=${M2}"
   echo "screenshot_dims_shell=${DIMS1}"
@@ -343,7 +353,7 @@ echo "$HASH_AFTER" >"$DEST/vb-vault-after.sha256"
   echo "theme_attr=${THEME}"
   echo "vault_unchanged=$([ "$HASH_BEFORE" = "$HASH_AFTER" ] && echo yes || echo no)"
   echo "machine_assertions=longform_rendered(5x>=1),appearance_effective.theme_attr,vault_sha256"
-  echo "note=headless 内环见 scripts/visual-regression.mjs（32 状态 × 2 视口 = 42 张基线图，逐像素对拍）"
+  echo "note=headless 内环见 scripts/visual-regression.mjs（32 状态 × 2 视口 = 42 张 light + 13 张 dark = 55 张基线图，逐像素对拍）"
 } >"$DEST/vb-summary.txt"
 
 echo "✓ 视觉基线发布门通过；证据：$DEST"

@@ -5,7 +5,13 @@ import {
   Transaction,
   type Extension,
 } from "@codemirror/state";
-import { EditorView, ViewPlugin, keymap } from "@codemirror/view";
+import {
+  EditorView,
+  ViewPlugin,
+  drawSelection,
+  highlightActiveLine,
+  keymap,
+} from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import {
@@ -27,6 +33,7 @@ import { linkCompletion } from "./linkCompletion";
 import styles from "./DocEditor.module.css";
 import "./editor.css";
 import { longformExtension } from "./longformDecor";
+import { inkHighlighting, typography } from "./typography";
 import { longformViewsExtension } from "./longformViews";
 import { tableViewsExtension } from "./tableViews";
 
@@ -150,7 +157,7 @@ const EDITOR_THEME_SPEC = {
     // 徽记是用户要读要复制的 ID，不是装饰：--muted（3.2:1）不达 AA，
     // tokens.css:32 明写 --muted 只留给图标与装饰。
     color: "var(--text-secondary)",
-    border: "1px solid var(--hairline)",
+    border: "var(--border)",
     borderRadius: "var(--radius-sm)",
     padding: "0 var(--sp-0-5)",
     // 行内徽标的光学对齐：没有对应 token，保留像素微调
@@ -177,9 +184,9 @@ const EDITOR_THEME_SPEC = {
   },
   ".cm-invalid-link": {
     padding: "0 var(--sp-1)",
-    border: "1px dashed var(--accent)",
+    border: "1px dashed var(--warning)",
     borderRadius: "var(--radius-sm)",
-    color: "var(--accent)",
+    color: "var(--warning)",
     fontFamily: "var(--font-ui)",
     fontSize: "var(--fs-xs)",
     verticalAlign: "1px",
@@ -187,7 +194,7 @@ const EDITOR_THEME_SPEC = {
   ".cm-link-dangling-note": {
     marginLeft: "var(--sp-1)",
     padding: "0 var(--sp-0-5)",
-    border: "1px solid var(--hairline)",
+    border: "var(--border)",
     borderRadius: "var(--radius-sm)",
     color: "var(--text-secondary)",
     fontFamily: "var(--font-ui)",
@@ -203,7 +210,7 @@ const EDITOR_THEME_SPEC = {
     display: "block",
     margin: "0.5em 0",
     padding: "var(--sp-2) var(--sp-3)",
-    border: "1px solid var(--hairline)",
+    border: "var(--border)",
     borderLeft: "2px solid var(--accent)",
     borderRadius: "var(--radius)",
     // 嵌入块是「凹进去的引文」：用 --shell 实底表达层级，
@@ -239,7 +246,7 @@ const EDITOR_THEME_SPEC = {
     // 悬停卡的宽度上限是布局约束：没有对应 token
     maxWidth: "320px",
     padding: "var(--sp-2) var(--sp-3)",
-    border: "1px solid var(--hairline)",
+    border: "var(--border)",
     borderRadius: "var(--radius)",
     background: "var(--paper)",
     // 卡片浮在 --paper 正文上，同色叠同色只靠 1px 发丝线分不开；
@@ -250,7 +257,7 @@ const EDITOR_THEME_SPEC = {
     lineHeight: "var(--lh-ui)",
   },
   ".cm-link-card-title": {
-    fontWeight: "500",
+    fontWeight: "var(--fw-medium)",
     color: "var(--ink)",
     marginBottom: "var(--sp-1)",
   },
@@ -282,10 +289,11 @@ const EDITOR_THEME_SPEC = {
     verticalAlign: "2px",
   },
   ".cm-tooltip.cm-tooltip-autocomplete": {
-    border: "1px solid var(--hairline)",
+    border: "var(--border)",
     borderRadius: "var(--radius)",
     background: "var(--paper)",
-    boxShadow: "var(--shadow-popover)",
+    // 补全弹窗是菜单类（v0.6.0 S2：三级阴影各自绑定用途）。
+    boxShadow: "var(--shadow-menu)",
     overflow: "hidden",
   },
   // 补全弹窗：选择器必须带 `.cm-tooltip` 前缀。@codemirror/autocomplete 的
@@ -307,7 +315,7 @@ const EDITOR_THEME_SPEC = {
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
     background: "var(--state-selected)",
-    boxShadow: "inset 2px 0 0 var(--accent)",
+    boxShadow: "var(--selected-line)",
     color: "var(--ink)",
   },
   ".cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail": {
@@ -448,6 +456,22 @@ export function DocEditor({
         sourceComp.of(sourceModeFacet.of(sourceMode)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         markdown(),
+        // v0.6.0 S8：正文排版契约（spec §3.5「正文」八类）。行装饰读语法树，
+        // 只装饰视口内行；inkHighlighting 把 Lezer tag 映射到「墨/次要/朱砂」三档。
+        typography,
+        inkHighlighting,
+        /*
+         * v0.6.0 S10：`drawSelection()` 此前**全仓零命中**——`.cm-cursor` /
+         * `.cm-cursorLayer` / `.cm-selectionBackground` 从不在 DOM 里，
+         * `EDITOR_THEME_SPEC` 里那两条规则是**死代码**；实际用的是浏览器原生 caret +
+         * `::selection`。装上后两条规则才生效，且光标闪烁可由 CSS 改成渐隐渐显。
+         * `cursorBlinkRate` 走 CM6 的 `setBlinkRate`（写**内联** animationDuration），
+         * 所以 CSS 只能覆盖 animation-name / timing-function，不能覆盖 duration。
+         */
+        drawSelection({ cursorBlinkRate: 1200 }),
+        // 当前行高亮：CM6 base 色是青蓝 #cceeff44，**违反「唯一强调色朱砂」**——
+        // 必须同时给 token 覆盖（见 editor.css 的 .cm-activeLine）。
+        highlightActiveLine(),
         EditorView.lineWrapping,
         EditorView.updateListener.of((u) => {
           if (u.docChanged) {

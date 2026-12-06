@@ -72,6 +72,10 @@
 ## 3. 外壳
 
 - **UI 结构**：shell（树、面板、⌘K、状态栏）/ editor（CM6 + 装饰层 + 组件）/ views（表格、看板）/ properties（属性编辑）。
+- **共享组件层（v0.6.0 新增，`src/shell/components/`）**：只收编**已有多处使用**的抽象，不做「第二套设计系统」——组件只收编 token 与语义，不新增视觉语言。
+  - 当前唯一候选是 `<Button>`：实测 **80 个 `<button>` 实例**、**30 个（文件, class）按钮样式组合 / 27 个去重 class 名**，其中 **16 个实例连 `className` 都没有**（靠 `.actions button` 之类父选择器）。组件须提供 `variant`（primary / secondary / danger / ghost）/ `size` / `icon`，样式走 CSS Modules + 「砚」token。
+  - **准入判据**（§6 复杂度预算第 6 条「每个抽象至少两处使用才允许引入」）：`<Tooltip>` 全仓**零**使用点 → 不引入；`<Menu>` 只有 **2 个文件**用 `role="menu"`、键盘支持成熟度差异大 → 留 M4。
+  - **边界**：CM6 装饰层内的按钮类（`.cm-fn-marker` / `.cm-fn-end-num` / `.cm-crossref`）**不在组件层范围**——它们由装饰层自己管，热区规则仍按 [ADR-0023](decisions.md) 的「已知图标按钮清单」判。
 - **状态**：界面状态用轻量 store；文档状态只在 CM6 内；不复制第二份文档真相。
 - **CM6 装饰层**（工作量集中地）：
   - 标记显隐：按语法节点计算 decoration range，光标进入时展开。

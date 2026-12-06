@@ -1,7 +1,7 @@
 {
   "name": "iris",
   "private": true,
-  "version": "0.5.3",
+  "version": "0.6.0",
   "engines": {
     "node": ">=26",
     "pnpm": ">=11"
@@ -20,6 +20,8 @@
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "6.13.1",
+    "@lezer/highlight": "1.2.5",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@tauri-apps/api": "^2.12.5",

@@ -160,7 +160,7 @@ kill_app() {
 trap 'kill_app; rm -rf "$WORK"' EXIT
 
 if [ ! -x "$APP" ]; then
-  echo "未找到 $APP；先运行 pnpm tauri build --debug --no-bundle" >&2
+  echo "未找到 ${APP}；先运行 pnpm tauri build --debug --no-bundle" >&2
   exit 1
 fi
 
@@ -207,7 +207,7 @@ for _ in $(seq 1 20); do
   [ "$POS" = "100, 80" ] && break
   sleep 0.1
 done
-[ "$POS" = "100, 80" ] || die "窗口未能定位到 100,80（实际 $POS）"
+[ "$POS" = "100, 80" ] || die "窗口未能定位到 100,80（实际 ${POS}）"
 sleep 0.3
 
 # 1) ⌘⇧B 打开右栏 → 点击「属性」tab → 字段载入
@@ -244,7 +244,7 @@ osa -e 'tell application "System Events" to keystroke "abc"'
 key 36
 sleep 0.5
 SET_AFTER="$(marker_count '"step":"property_set"')"
-[ "$SET_BEFORE" = "$SET_AFTER" ] || die "非法值触发了写入（$SET_BEFORE → $SET_AFTER）"
+[ "$SET_BEFORE" = "$SET_AFTER" ] || die "非法值触发了写入（$SET_BEFORE → ${SET_AFTER}）"
 screencapture -x -R1060,80,240,800 "$EV/invalid.png"
 
 # 4) number 字段：清空后输入 2018 → Enter

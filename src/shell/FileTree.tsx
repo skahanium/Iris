@@ -20,10 +20,10 @@ import {
   type FolderSort,
 } from "./tree";
 import { newFolderErrorText, scanWarningLabel } from "./copy";
+import { Button } from "./components/Button";
 import {
   BoardIcon,
   CheckIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
   ChevronsDownIcon,
   ChevronsUpIcon,
@@ -655,7 +655,7 @@ export function FileTree({
           >
             <span className={styles.dbTitle}>数据库</span>
             {onCreateView && (
-              <button
+              <Button size="icon"
                 type="button"
                 className={styles.toolButton}
                 aria-label="新建视图"
@@ -670,7 +670,7 @@ export function FileTree({
                 }}
               >
                 <PlusIcon />
-              </button>
+              </Button>
             )}
           </div>
           {views.length === 0 ? (
@@ -713,7 +713,7 @@ export function FileTree({
           style={filePaneOpen ? { height: split } : undefined}
         >
           <div className={styles.folderToolbar} data-folder-toolbar role="toolbar" aria-label="文件夹工具">
-            <button
+            <Button size="icon"
               type="button"
               className={styles.toolButton}
               aria-label="新建文件夹"
@@ -726,9 +726,9 @@ export function FileTree({
               }}
             >
               <FolderPlusIcon />
-            </button>
+            </Button>
             <div className={styles.menuAnchor}>
-              <button
+              <Button size="icon"
                 ref={folderSortRef}
                 type="button"
                 className={styles.toolButton}
@@ -741,7 +741,7 @@ export function FileTree({
                 onClick={() => setMenu(menu === "folder" ? null : "folder")}
               >
                 <SortIcon />
-              </button>
+              </Button>
               {menu === "folder" && (
                 <div
                   ref={menuRef}
@@ -787,7 +787,7 @@ export function FileTree({
                 </div>
               )}
             </div>
-            <button
+            <Button size="icon"
               type="button"
               className={styles.toolButton}
               aria-label="全部折叠"
@@ -796,8 +796,8 @@ export function FileTree({
               onClick={collapseAll}
             >
               <ChevronsUpIcon />
-            </button>
-            <button
+            </Button>
+            <Button size="icon"
               type="button"
               className={styles.toolButton}
               aria-label="全部展开"
@@ -806,9 +806,9 @@ export function FileTree({
               onClick={expandAll}
             >
               <ChevronsDownIcon />
-            </button>
+            </Button>
             {!filePaneOpen && (
-              <button
+              <Button size="icon"
                 type="button"
                 className={styles.toolButton}
                 aria-label="显示文件清单"
@@ -820,7 +820,7 @@ export function FileTree({
                 }}
               >
                 <PanelBottomOpenIcon />
-              </button>
+              </Button>
             )}
           </div>
 
@@ -917,7 +917,7 @@ export function FileTree({
             />
             <div className={styles.filePane}>
               <div className={styles.fileToolbar} data-file-toolbar role="toolbar" aria-label="文件工具">
-                <button
+                <Button size="icon"
                   type="button"
                   className={styles.toolButton}
                   aria-label="关闭文件面板"
@@ -926,9 +926,9 @@ export function FileTree({
                   onClick={() => setPaneOpen(false)}
                 >
                   <CloseIcon />
-                </button>
+                </Button>
                 <span className={styles.toolbarGrow} />
-                <button
+                <Button size="icon"
                   type="button"
                   className={styles.toolButton}
                   aria-label={recursive ? "隐藏子文件夹文件" : "显示子文件夹文件"}
@@ -942,8 +942,8 @@ export function FileTree({
                   }}
                 >
                   <EyeIcon off={!recursive} />
-                </button>
-                <button
+                </Button>
+                <Button size="icon"
                   type="button"
                   className={styles.toolButton}
                   aria-label="搜索文件"
@@ -956,9 +956,9 @@ export function FileTree({
                   }}
                 >
                   <SearchIcon />
-                </button>
+                </Button>
                 <div className={styles.menuAnchor}>
-                  <button
+                  <Button size="icon"
                     ref={fileSortRef}
                     type="button"
                     className={styles.toolButton}
@@ -971,7 +971,7 @@ export function FileTree({
                     onClick={() => setMenu(menu === "file" ? null : "file")}
                   >
                     <SortIcon />
-                  </button>
+                  </Button>
                   {menu === "file" && (
                     <div
                       ref={menuRef}
@@ -1017,7 +1017,7 @@ export function FileTree({
                     </div>
                   )}
                 </div>
-                <button
+                <Button size="icon"
                   type="button"
                   className={styles.toolButton}
                   aria-label="新建笔记"
@@ -1026,7 +1026,7 @@ export function FileTree({
                   onClick={() => onCreateDoc?.(currentFolder)}
                 >
                   <PlusIcon />
-                </button>
+                </Button>
               </div>
               {searchOpen && (
                 <input
@@ -1117,7 +1117,7 @@ export function FileTree({
                           <FileTextIcon />
                         )}
                         <span className={styles.fileName}>{fileTitle(entry.rel_path)}</span>
-                        <button
+                        <Button size="icon"
                           type="button"
                           tabIndex={-1}
                           className={styles.rowAction}
@@ -1139,7 +1139,7 @@ export function FileTree({
                           }}
                         >
                           <MoreIcon />
-                        </button>
+                        </Button>
                       </div>
                     );
                   })}
@@ -1229,12 +1229,12 @@ export function FileTree({
         />
         {newFolderError && <p className={styles.dialogError}>{newFolderError}</p>}
         <div className={styles.dialogActions}>
-          <button type="button" onClick={() => setNewFolderOpen(false)}>
+          <Button variant="secondary" onClick={() => setNewFolderOpen(false)}>
             取消
-          </button>
-          <button type="button" onClick={() => void submitNewFolder()}>
+          </Button>
+          <Button variant="primary" onClick={() => void submitNewFolder()}>
             创建
-          </button>
+          </Button>
         </div>
       </Modal>
     </div>
@@ -1330,7 +1330,13 @@ function FolderRow({
             onCaret?.();
           }}
         >
-          {open ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+          {/* v0.6.0 S3：此前是 ChevronDown / ChevronRight 二选一——展开/收起是硬切，
+              没有过渡。改为单图标 + CSS rotate（data-open 由 CSS 消费）。 */}
+          <ChevronRightIcon
+            size={12}
+            className={styles.caretIcon}
+            data-open={open ? "true" : undefined}
+          />
         </span>
       ) : (
         <span className={styles.caretSpacer} />

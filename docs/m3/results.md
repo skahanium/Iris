@@ -16,7 +16,7 @@
 | 6 | 2k vault 冷启动（debug 测试钩子，热缓存） | < 1s（spec §4.1） | **PARTIAL**：886ms（热缓存）；重建后首次冷缓存 **1144ms 超预算**，且全仓无该次测量的原始证据文件。spec §4.1 要求 release 构建且未授权热缓存口径，故不记 PASS（对齐 [M1b acceptance](../m1b/acceptance.md) 的「debug strict 不冒充 release」先例） | E3 |
 | 7 | 常驻内存 / 30k 击键 P95 | < 600MB / 记录 | 135MB / 23ms | E3 |
 | 8 | 导出黄金回归（三件套对拍） | 铁律 8 | 现场 PDF vs 基线归一空白后零 diff；typst/docx 文本层零 diff | E2 |
-| 9 | 视觉回归 | 确定性 | v0.5.0 时 **26 状态 / 36 张基线图**（14 wide-only、2 narrow-only、10 双视口）；**v0.5.1 扩到 29 状态 / 39 张**（增导出浮层三态）；**v0.5.2 扩到 32 状态 / 42 张**（增 3 个主按钮状态）并**冻结 mock 的 `Date`**——此前 `16-link-completion` 因状态栏 save-state 的墙钟时间在两次运行间抖动 0.042% / 0.031%，「连续两轮 0.000%」的声称不成立；现在 `--threshold 0` 零容差连跑两轮均 OK=42 | E1/E3 |
+| 9 | 视觉回归 | 确定性 | v0.5.0 时 **26 状态 / 36 张基线图**（14 wide-only、2 narrow-only、10 双视口）；**v0.5.1 扩到 29 状态 / 39 张**（增导出浮层三态）；**v0.5.2 扩到 32 状态 / 42 张**（增 3 个主按钮状态）；**v0.6.0 S7 扩到 55 张**（10 个状态额外跑 dark，13 张——深色此前从未被视觉验证）并**冻结 mock 的 `Date`**——此前 `16-link-completion` 因状态栏 save-state 的墙钟时间在两次运行间抖动 0.042% / 0.031%，「连续两轮 0.000%」的声称不成立；但**不是零容差可复现**（v0.6.0 S2 实测 4 轮零容差 3 清 1 抖 0.003%，见 §3 第 15 行） | E1/E3 |
 | 10 | DoD 报告导出（E1，真实应用，debug） | 无手工修补 | docx 50KB / PDF 169KB、3 页；人工抽检逐项通过 | E1 |
 
 说明：
@@ -49,11 +49,12 @@
 | 9 | 缺口 | 视图行集静态导出、无头/CLI 导出、图片宽度/对齐、表格公式单元格 | architecture §7.2；M4+ / v1.x |
 | 10 | 口径 | S0/S7 的 dogfood 为真实材料写作/导出取证，非 GUI 日常使用；数据丢失类未覆盖 | M4 GUI dogfood 补 |
 | 11 | 门禁 | `AppErrorBoundary .primary` 无视觉覆盖：顶层边界在 `main.tsx`，要触发需新 mock 模式让三个 `ScopedErrorBoundary` 之外的区域抛错，风险大于收益 | v0.6.0 S11 评估；该按钮由设计门禁 + `AppErrorBoundary.test.tsx` 覆盖 |
-| 12 | 证据 | 8 个 `accept-*.sh` / `perf-*.sh` 只记 `head=`、无脏树守卫（`gates.sh` 有）；`accept-visual-baseline.sh` 连 `head=` 都没有且自绕过证据守卫 | v0.6.0 S11 |
-| 13 | 证据 | `accept-m3-s5.sh` 仍走 `IRIS_TEST_TABLE_OPS` 钩子（`App.tsx` 直接 `dispatch(tableUiEffect)` + `runTableAction`，绕开 DOM）；S1-3 已修好真实拖选/键盘，前置就绪 | v0.6.0 S11 |
-| 14 | 门槛 | spec §4.1 的 **release 冷启动硬门槛**目前没有任何脚本能直接判定：`perf-gui.sh` 先 `write_loop --open-once` 预热索引（故是热缓存口径），`perf-release-blackbox.sh` 自述「不是纯 kernel 冷启动硬门槛」；本文件记的 1144ms 冷缓存无原始证据文件 | v0.6.0 S11 |
+| 12 | 证据 | 8 个 `accept-*.sh` / `perf-*.sh` 只记 `head=`、无脏树守卫（`gates.sh` 有）；`accept-visual-baseline.sh` 连 `head=` 都没有 | **v0.6.0 S11 已闭合**：`lib/evidence-out.sh` 新增 `evidence_meta_lines`（head/branch/tree/dirty 四行）与 `evidence_guard_clean_tree`（脏树 exit 2，`IRIS_ALLOW_DIRTY=1` 显式接受）；8 脚本全部接入。**订正计划里的一处误判**：`accept-visual-baseline.sh:329` 的 `export IRIS_EVIDENCE_FORCE=1` 不是自绕过——它在 `if [ "$FORCE" -eq 1 ]` 内，即用户显式传 `--force` 才生效 |
+| 13 | 证据 | `accept-m3-s5.sh` 仍走 `IRIS_TEST_TABLE_OPS` 钩子（`App.tsx` 直接 `dispatch(tableUiEffect)` + `runTableAction`，绕开 DOM） | **部分闭合**：S11 修掉 `blocks[0]` 硬编码（新增 `op.table` 序号，vault 有 2 个表时此前只操作第 0 个）。**改走真实 DOM 事件有意推迟**：真实拖选/键盘已由 `tableViews.test.ts`（19 项，含负向验证）覆盖，E1 的 `table_ops` 是**额外**的端到端路径；改它要重写 `table_op` marker 契约 + `accept-m3-s5.sh` 的断言，而 E1 是表格唯一的端到端证据——盲改会让它从「能跑但绕开 DOM」变成「可能跑不起来」，更糟 |
+| 14 | 门槛 | spec §4.1 的 **release 冷启动硬门槛**目前没有任何脚本能直接判定 | **部分闭合**：`perf-gui.sh` 新增 `--no-prewarm`（跳过 `write_loop --open-once` 索引预热）并在 summary 记 `prewarmed=yes|no`。**仍不闭合的部分**：这只去掉**索引**预热——OS 页缓存的冷热另算，真要冷盘缓存需先 `sudo purge`；且 `perf-release-blackbox.sh` 自述「不是纯 kernel 冷启动硬门槛」、输出路径仍写死 `docs/m1a/evidence/v0.2.3/`。本文件记的 1144ms 冷缓存仍无原始证据文件 |
 | 16 | 证据 | 32 个视觉状态里只有 1 个有 E1（真实应用 + WKWebView）覆盖：`accept-visual-baseline.sh` 是**单状态**脚本，只等 `editor_ready` / `longform_rendered` / `appearance_effective` 三个 marker，不枚举 `states.mjs`。v0.5.2 新增的 3 个主按钮状态（30/31/32）因此只有 headless 覆盖 | v0.6.0 S11 评估；headless 内环仍是逐像素对拍，E1 缺口是既有结构性的（多数状态都没有） |
-| 15 | 口径 | v0.5.1 声称的「视觉回归连续两轮 0.000%」不成立：`16-link-completion` 因状态栏 save-state 的墙钟时间在两次运行间抖动 0.042% / 0.031%。v0.5.2 冻结 mock 的 `Date` 后 `--threshold 0` 零容差连跑两轮均 OK=42 | 已闭合（v0.5.2） |
+| 17 | 证据 | v0.5.0 的 24 份 E1/E3 证据 `head=` 指向 7 个不同提交（04bb9c5×8 / 3b8f28a×6 / f176651×2 / cb1cdb8×2 / c122b4a×2 / bff851b×2 / 3eb7477×2），**都不是 v0.5.0 tag（e0cab35）**——审计者按 head= 复现会得到与验收结论不同的对象 | **未闭合**：在 tag `v0.5.0` 的 worktree 上重跑需 GUI + 辅助功能/录屏权限，且重跑得到的是「v0.5.0 时代的证据」（不含 v0.5.1–v0.6.0 的修复）。前向已由 S11 的脏树守卫 + `tree=`/`dirty=` 保证不再产生新债 |
+| 15 | 口径 | v0.5.1 声称的「视觉回归连续两轮 0.000%」不成立：`16-link-completion` 因状态栏 save-state 的墙钟时间在两次运行间抖动 0.042% / 0.031%。v0.5.2 冻结 mock 的 `Date` 后墙钟抖动消失，但 v0.5.2 / v0.5.3 声称的「零容差连跑两轮均 OK=42」是**基于两轮幸运样本的过度声称**。v0.6.0 S2 实测 4 轮零容差：3 轮全清、第 4 轮 `16-link-completion` 差 0.003%（96 像素，补全弹窗左缘亚像素位置）。加 `getAnimations().finish()` 收尾后模态浮层的偶发抖动（0.002–0.004%）消失，补全弹窗的亚像素抖动仍在。**v0.6.0 S6 再补一条**：基线对**捕获条件**敏感——dev server 冷启动后的首帧与后续帧有 0.002–0.05% 的**文字抗锯齿**差异（`07-panel-properties` 0.043% / `21-panel-render-error` 0.029%），裁图放大对比后**视觉上完全相同**。实测两次连续 `--update` 只差 1 张（`16-link-completion`），说明 `--update` 本身自洽、差异来自冷/热启动。**操作口径：`--update` 后必须零容差复验，不通过就再 `--update` 一次**（已实测收敛）。抖动量比默认阈值 0.1% 小 2.3–40 倍，门禁判定不受影响，但 `07-panel-properties` 的余量只有 2.3 倍 | **v0.6.0 S10 已闭合**：装 `drawSelection()` 后光标成为真 DOM 元素，CM6 的 tooltip 定位不再回退到不稳定的测量——**连续 3 轮零容差均 OK=55**，`16-link-completion` 的 0.003% 抖动消失。根因：原生 caret 没有可测量的 DOM 盒，CM6 定位补全弹窗时用的坐标在两次运行间有亚像素差。（冷/热启动的文字抗锯齿差异仍在，见本行前半段） |
 
 ## 4. M4 输入
 

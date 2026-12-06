@@ -2,7 +2,7 @@
   margin: 0 0 var(--sp-2);
   font-family: var(--font-ui);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .hint {
@@ -16,7 +16,7 @@
 
 .input {
   width: 100%;
-  height: 30px;
+  height: var(--control-h-lg);
   padding: 0 var(--sp-2);
   /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
   border: 1px solid var(--text-secondary);
@@ -34,7 +34,7 @@
 
 .error {
   margin: var(--sp-2) 0 0;
-  color: var(--accent);
+  color: var(--danger);
   font-size: var(--fs-xs);
 }
 
@@ -45,49 +45,4 @@
   margin-top: var(--sp-4);
 }
 
-.actions button {
-  height: 28px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  /* v0.5.2 补：此前无 cursor: pointer、无 transition——可点元素没有手型指针、
-     hover 底色瞬切，与其它浮层（ConflictDialog / ExportDialog / FileTree）不一致。 */
-  cursor: pointer;
-  /* v0.5.2 S7：与 PropertiesPanel .primary 同因——按钮文案折行会破版式。 */
-  white-space: nowrap;
-  transition:
-    color var(--dur-fast) var(--ease),
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
-}
 
-.actions button:hover {
-  color: var(--ink);
-  background: var(--state-hover);
-}
-
-/* 主按钮（末位）统一为实墨底反白，与 ConflictDialog .primary / ExportDialog
-   .primaryBtn 同口径。此前是透明底 + 朱砂字 + 朱砂边——三个浮层三套主按钮视觉。 */
-.actions button:last-child {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.actions button:last-child:hover {
-  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
-  color: var(--paper);
-}
-
-.actions button:last-child:active {
-  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
-}
-
-.actions button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}

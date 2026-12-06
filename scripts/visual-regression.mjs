@@ -216,7 +216,7 @@ async function waitFor(cdp, sessionId, selector, timeoutMs = 15000) {
 }
 
 /** 跑一个状态，返回 PNG Buffer。 */
-async function captureState(cdp, state, viewport) {
+async function captureState(cdp, state, viewport, theme = "light") {
   const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
   const pageErrors = [];
@@ -234,6 +234,17 @@ async function captureState(cdp, state, viewport) {
         deviceScaleFactor: viewport.deviceScaleFactor,
         mobile: false,
       },
+      sessionId,
+    );
+    /*
+     * v0.6.0 S7：主题维度。**不**用 localStorage 预置，而是直接仿真系统的
+     * `prefers-color-scheme`——这样连「system 跟随系统」这条路径本身也被验证
+     * （appearance.ts 的 resolveTheme + index.html 的首帧脚本），而不只是「存了深色」。
+     * 未预置 localStorage ⇒ loadAppearance 返回默认 theme="system" ⇒ 跟随仿真值。
+     */
+    await cdp.send(
+      "Emulation.setEmulatedMedia",
+      { features: [{ name: "prefers-color-scheme", value: theme }] },
       sessionId,
     );
     await cdp.send(
@@ -315,6 +326,11 @@ async function captureState(cdp, state, viewport) {
           await new Promise((r) => setTimeout(r, 150));
         }
         if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        // 收尾所有 CSS animation / transition：截图若落在动画中间相位，像素必然不可复现。
+        // infinite 迭代（如 caret blink）的 finish() 会抛 InvalidStateError，逐个 try/catch。
+        for (const a of document.getAnimations()) {
+          try { a.finish(); } catch { /* infinite / 未就绪：忽略 */ }
+        }
         await raf2();
       })()`,
     );
@@ -368,12 +384,16 @@ async function main() {
         // 状态可声明只跑特定视口（例：≤880px 右栏按 spec §3.5 自动收起，面板三 tab
         // 在窄屏不可达，由 15-narrow-panel-blocked 单独覆盖）。
         if (state.viewports && !state.viewports.includes(viewport.name)) continue;
-        const file = `${state.name}.${viewport.name}.png`;
-        const basePath = join(BASELINE_DIR, file);
-        const label = `${state.name} @ ${viewport.name}`;
+        // v0.6.0 S7：主题维度。缺省只跑 light（保持既有 42 张基线文件名不变）；
+        // 声明了 themes 的状态额外跑 dark——深色此前从未被视觉验证过。
+        for (const theme of state.themes ?? ["light"]) {
+          const suffix = theme === "light" ? "" : `.${theme}`;
+          const file = `${state.name}.${viewport.name}${suffix}.png`;
+          const basePath = join(BASELINE_DIR, file);
+          const label = `${state.name} @ ${viewport.name}${theme === "light" ? "" : `/${theme}`}`;
         let captured;
         try {
-          captured = await captureState(cdp, state, viewport);
+          captured = await captureState(cdp, state, viewport, theme);
         } catch (err) {
           failures.push(`${label}：捕获失败 —— ${err.message}`);
           summary.push({ label, status: "ERROR", detail: err.message });
@@ -411,7 +431,7 @@ async function main() {
         }
         const pct = (d.ratio * 100).toFixed(3);
         if (d.ratio > THRESHOLD) {
-          const diffPath = join(BASELINE_DIR, `${state.name}.${viewport.name}.actual.png`);
+          const diffPath = join(BASELINE_DIR, `${state.name}.${viewport.name}${suffix}.actual.png`);
           writeFileSync(diffPath, captured.png);
           failures.push(`${label}：${pct}% 像素变化（阈值 ${(THRESHOLD * 100).toFixed(3)}%），实际图已落 ${diffPath}`);
           summary.push({ label, status: "DIFF", detail: pct });
@@ -420,6 +440,7 @@ async function main() {
           summary.push({ label, status: "OK", detail: pct });
           console.log(`✓ ${label}：${pct}% 变化`);
         }
+        } // for theme
       }
     }
   } finally {

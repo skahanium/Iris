@@ -34,6 +34,18 @@ textarea {
    */
   --hairline: rgba(43, 44, 46, 0.2);
   --accent: #b03a2e;
+  /*
+   * 语义色（v0.6.0 S1）：只表达状态，不参与品牌表达；不得用于「当前项 / 选中 / 链接」。
+   * --danger 必须与朱砂可区分：同为红系但色相差约 20°（ΔRGB 54）。
+   * 三者都在 shell/paper/panel 上 ≥4.5:1（实测 danger 8.22/7.31/7.79、
+   * warning 6.30/5.60/5.97、info 6.92/6.15/6.56）。
+   * --success 本版本不定义：当前无任何成功态样式，定义了会被规则 8（死 token）拦下。
+   */
+  --danger: #8c1843;
+  --warning: #7a5200;
+  --info: #2f5680;
+  --danger-surface: color-mix(in srgb, var(--danger) 10%, var(--paper));
+  --info-surface: color-mix(in srgb, var(--info) 10%, var(--paper));
   --muted: rgba(43, 44, 46, 0.55);
   /* 可读次要文本：目标在 shell/paper 上 ≥4.5:1；muted 只留给图标与装饰 */
   --text-secondary: #5f5b55;
@@ -54,8 +66,22 @@ textarea {
   --fs-md: 13px;
   --fs-lg: 14px;
   --fs-prose: 17px;
+  /*
+   * 行高阶梯（v0.6.0 S5）：此前 22 处字面量、8 档。`0`（上标类标记，SUPERSCRIPT_RE
+   * 靠它识别）与 `1`（图标/徽标居中）**豁免**；其余 6 档各给一个 token，**值与原
+   * 字面量相同**（不吸附——吸附是未经批准的视觉改动）。
+   */
+  --lh-tight: 1.4;
   --lh-ui: 1.45;
+  --lh-snug: 1.5;
+  --lh-normal: 1.6;
+  --lh-relaxed: 1.7;
+  --lh-loose: 1.75;
   --lh-prose: 1.8;
+  /* 字重（v0.6.0 S5）：此前 31 处字面量（600×24 / 500×5 / 400×2）。 */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
   /* 正文栏宽（应用级偏好可覆盖，M2 设置：48–96ch） */
   --content-width: 68ch;
   /* 正文页左右留白（视图页 28px）；与 --row-h 同为布局常量，不是间距节奏步。 */
@@ -89,12 +115,23 @@ textarea {
   --state-cursor: color-mix(in srgb, var(--accent) 7%, transparent);
   --state-selected: color-mix(in srgb, var(--accent) 12%, transparent);
   --state-active: color-mix(in srgb, var(--accent) 16%, transparent);
+  /* 当前行高亮（v0.6.0 S10）：CM6 highlightActiveLine 的 base 是青蓝 #cceeff44，
+     直接违反「唯一强调色朱砂」；5% 是「够看得见、不抢正文」的量。 */
+  --state-active-line: color-mix(in srgb, var(--accent) 5%, transparent);
 
-  /* 动效：120–200ms ease-out，不做弹跳 */
+  /*
+   * 动效（spec §3.5 v0.41）：120–200ms，不做弹跳。
+   * --dur-enter / --dur-exit 把「进场」与「退场」拆开——退场比进场快是惯例，
+   * 此前两者混用 --dur-base / --dur-fast，JS 侧还写死 160 与 `hold - 120`。
+   * --ease（ease-out）用于进场，--ease-in 用于退场。
+   */
   --dur-fast: 120ms;
   --dur-base: 160ms;
   --dur-slow: 200ms;
+  --dur-enter: 160ms;
+  --dur-exit: 120ms;
   --ease: ease-out;
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 
   /* 焦点与阴影 */
   --focus-outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
@@ -104,8 +141,30 @@ textarea {
    * 派生出来的「阴影」会变成一圈白色光晕——所有浮层边缘发白雾。阴影必须始终
    * 比底色更暗，不能跟着前景色走。
    */
-  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14);
-  --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.2);
+  /*
+   * elevation（spec §3.5 v0.41，S2 订正）：**模态浮层无阴影**——⌘K / ⌘P / 对话框 /
+   * 设置面板靠 --overlay 遮罩 + 纸白底 + 发丝描边表达层级（屏 10 + design README
+   * 已定决策）。阴影只有三级、各自绑定用途；--shadow-modal 已删（此前 .panel 用它、
+   * .dialogPanel 用 none，同一浮层语言里两套）。
+   */
+  /*
+   * —— 边界与选中（v0.6.0 S5）——
+   * 此前 62 处 `border*: 1px solid var(--hairline)` 与 9 处 `inset 2px 0 0 var(--accent)`
+   * 各写一遍。token 值与原字面量**完全相同**（像素中性），只为收敛。
+   * `--border` 只覆盖 `1px solid var(--hairline)` 这一种形态；`2px solid` /
+   * `1px dashed` / 作 color·background·color-mix 的 --hairline 用法不在此列
+   * （它们用 --hairline 作**颜色**，那才是该 token 的本职）。
+   * `inset 0 0 0 1px` 是键盘 cursor 环，不是选中线，不归 --selected-line。
+   */
+  --border: 1px solid var(--hairline);
+  --selected-line: inset 2px 0 0 var(--accent);
+  --error-line: inset 3px 0 0 var(--danger);
+  /* 引用块左线：2px 发丝（比 1px 的 --border 粗一级，spec §3.5「正文」引用条）。 */
+  --quote-bar: 2px solid var(--hairline);
+
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14); /* 非模态悬浮：toast / 悬停预览卡 */
+  --shadow-menu: 0 4px 12px rgba(0, 0, 0, 0.12); /* 菜单：右键 / 下拉 / 错误列表 */
+  --shadow-drag: 0 12px 32px rgba(0, 0, 0, 0.18); /* 拖拽抬起 */
 
   /* 层级 */
   --z-resizer: 10;
@@ -126,6 +185,15 @@ textarea {
   --pane-toolbar-h: 32px;
   --row-h: 28px;
   --statusbar-h: 28px;
+  /*
+   * 控件高（v0.6.0 S5）：此前 15 处 `28px` / `30px` / `32px` / `36px` 字面量散落各
+   * module——其中 11 处是 height、3 处 min-height、1 处 line-height。**不合并到
+   * --row-h**：按钮高度绑到行高 token 会让「行高」与「控件高」互相牵连。
+   * 表格行（.headerCell / .row）归既有 --table-row-h。
+   */
+  --control-h: 28px;
+  --control-h-lg: 30px;
+  --view-toolbar-h: 36px;
 }
 
 [data-theme="dark"] {
@@ -140,6 +208,13 @@ textarea {
    * 危险按钮）全部低于 AA 4.5:1。#e8705f 实测 5.43 / 4.92 / 4.53:1。
    */
   --accent: #e8705f;
+  /* 语义色深色档：danger 6.27/6.93/5.78、warning 6.64/7.33/6.12、info 6.05/6.68/5.58
+     （paper/shell/panel），与 --accent 的 ΔRGB 67 / 92 / 128。 */
+  --danger: #f08a9c;
+  --warning: #d9a441;
+  --info: #7fa8d9;
+  --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--paper));
+  --info-surface: color-mix(in srgb, var(--info) 12%, var(--paper));
   --muted: rgba(232, 228, 220, 0.55);
   --text-secondary: #b8b2a8;
   --overlay: rgba(0, 0, 0, 0.45);
@@ -162,8 +237,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/*
+ * 原生选区（输入框 / 文本域 / CM6 未接管处）。v0.6.0 S10：此前是 20% 字面量 mix，
+ * 与 CM6 的 `.cm-selectionBackground`（--state-selected 的 12%）**不一致**——
+ * 同一个「选中」在两处不同色。统一到 --state-selected。
+ */
 ::selection {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  background: var(--state-selected);
 }
 
 /*

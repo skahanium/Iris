@@ -29,10 +29,14 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-OUT="$(evidence_version_dir)"
+# v0.6.0 S12 修：lib 必须在首次使用 evidence_version_dir 之前 source
+# （v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但 source 在其后——
+#  函数还不存在，`command not found` 后 set -e 退出；脚本此前未实跑故未暴露）。
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_version_dir)"
 FORCE=0
+evidence_guard_clean_tree || exit 2
 SKIP_BUILD=0
 
 usage() {
@@ -389,8 +393,7 @@ cp "$SHOT_NARROW" "$OUT/m3-s4-narrow.png"
 {
   echo "M3 S4 长文组件渲染验收（v0.5.1）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  evidence_meta_lines
   echo "app=$APP"
   echo "wide_counts=${WIDE}"
   echo "wide_screenshot_dims=${WIDE_DIMS}"

@@ -1,10 +1,11 @@
-// 共享模态外壳：portal、焦点陷阱、Esc、背景 inert、焦点还原。
-// 视觉语言（遮罩/圆角/阴影/层级）只在 Overlay.module.css 维护。
+// 共享模态外壳：portal、焦点陷阱、Esc、背景 inert、焦点还原、进退场。
+// 视觉语言（遮罩/圆角/阴影/层级/动画）只在 Overlay.module.css 维护。
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { imeGraceActive } from "../shared/ime";
+import { motionMs } from "./motion";
 import styles from "./Overlay.module.css";
 
 export interface ModalProps {
@@ -61,10 +62,41 @@ export function Modal({
   const initialRef = useRef(initialFocusRef);
   initialRef.current = initialFocusRef;
 
+  /*
+   * v0.6.0 S3：退场期间浮层必须留在 DOM 里（否则动画无处播放），而背景要**保持
+   * inert**、焦点**不能提前还原**——否则背景在浮层还在淡出时就可交互、焦点跳到
+   * 正在淡出的浮层后面。故把「inert / 焦点还原」从 effect cleanup 里挪到退场结束。
+   *
+   * `inertPushed` 引用计数防「退场中重开」：open false→true 时 effect 重跑会再
+   * pushInert，而上一次退场排的还原定时器被清掉——不设这个 guard 会让 inertDepth
+   * 永久停在 1，背景再也解不了冻。
+   */
+  const previousRef = useRef<HTMLElement | null>(null);
+  const inertPushed = useRef(false);
+  const restoreTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [exiting, setExiting] = useState(false);
+  const wasOpen = useRef(open);
+
+  const restoreFocusAndInert = () => {
+    if (inertPushed.current) {
+      popInert();
+      inertPushed.current = false;
+    }
+    previousRef.current?.focus?.();
+    previousRef.current = null;
+  };
+
   useEffect(() => {
     if (!open) return;
-    const previous = document.activeElement as HTMLElement | null;
-    pushInert();
+    if (restoreTimer.current) {
+      clearTimeout(restoreTimer.current);
+      restoreTimer.current = null;
+    }
+    if (!inertPushed.current) {
+      previousRef.current = document.activeElement as HTMLElement | null;
+      pushInert();
+      inertPushed.current = true;
+    }
 
     const panel = panelRef.current;
     const focusables = () =>
@@ -110,12 +142,45 @@ export function Modal({
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
-      popInert();
-      previous?.focus?.();
+      const ms = motionMs("--dur-exit");
+      if (ms <= 0) {
+        restoreFocusAndInert();
+        return;
+      }
+      restoreTimer.current = setTimeout(() => {
+        restoreTimer.current = null;
+        restoreFocusAndInert();
+      }, ms);
     };
   }, [open, dismissOnEsc]);
 
-  if (!open) return null;
+  // 退场：open 由 true→false 时多挂一个 --dur-exit，再卸载。
+  // `wasOpen` 挡住「从未打开过」的首次挂载，否则 closed 状态会闪一下浮层。
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      setExiting(false);
+      return;
+    }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    const ms = motionMs("--dur-exit");
+    if (ms <= 0) return; // 减少动态效果：等价于即时卸载
+    setExiting(true);
+    const timer = setTimeout(() => setExiting(false), ms);
+    return () => clearTimeout(timer);
+  }, [open]);
+
+  // 组件被销毁时兜底：不能留下 inert 或丢失的焦点。
+  useEffect(
+    () => () => {
+      if (restoreTimer.current) clearTimeout(restoreTimer.current);
+      restoreFocusAndInert();
+    },
+    [],
+  );
+
+  if (!open && !exiting) return null;
 
   return createPortal(
     <div
@@ -123,8 +188,10 @@ export function Modal({
         variant === "palette" ? styles.paletteBackdrop : styles.dialogBackdrop
       }`}
       data-modal-backdrop
+      data-exiting={exiting ? "true" : undefined}
       data-testid={testId}
       onMouseDown={(event) => {
+        if (exiting) return;
         if (dismissOnBackdrop && event.target === event.currentTarget) {
           closeRef.current?.();
         }

@@ -24,6 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 
 import { Modal } from "./Modal";
+import { Button } from "./components/Button";
 import { listenKernel } from "../ipc/events";
 import { collectExportAssets } from "../ipc/exportAssets";
 import { exportDoc } from "../ipc/commands";
@@ -345,31 +346,25 @@ export function ExportDialog({
               aria-invalid={dest !== "" && !/\.(docx|pdf)$/i.test(dest)}
               onChange={(e) => setDest(e.target.value)}
             />
-            <button
-              type="button"
-              ref={pickButtonRef}
-              className={styles.ghostBtn}
-              onClick={pickDest}
-            >
+            <Button ref={pickButtonRef} variant="ghost" onClick={pickDest}>
               选取…
-            </button>
+            </Button>
           </div>
           <p id="export-dest-hint" className={styles.hint}>
             目标须在库外，扩展名与格式一致。
           </p>
           <div className={styles.actions}>
-            <button
-              type="button"
+            <Button
               ref={exportButtonRef}
-              className={styles.primaryBtn}
+              variant="primary"
               disabled={dest === ""}
               onClick={() => void runExport()}
             >
               导出
-            </button>
-            <button type="button" className={styles.ghostBtn} onClick={onClose}>
+            </Button>
+            <Button variant="ghost" onClick={onClose}>
               取消
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -394,9 +389,9 @@ export function ExportDialog({
           </div>
           <div className={styles.actions}>
             {/* 取消 = 关闭浮层、任务继续（commands.md M3 冻结）；副文案说明任务不会中止 */}
-            <button type="button" className={styles.ghostBtn} onClick={onClose}>
+            <Button variant="ghost" onClick={onClose}>
               关闭（导出继续）
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -415,17 +410,16 @@ export function ExportDialog({
             </details>
           )}
           <div className={styles.actions}>
-            <button
-              type="button"
+            <Button
               ref={retryButtonRef}
-              className={styles.primaryBtn}
+              variant="primary"
               onClick={() => void runExport()}
             >
               重试
-            </button>
-            <button type="button" className={styles.ghostBtn} onClick={onClose}>
+            </Button>
+            <Button variant="ghost" onClick={onClose}>
               关闭
-            </button>
+            </Button>
           </div>
         </div>
       )}

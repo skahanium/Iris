@@ -11,9 +11,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${MIMO_PYTHON:-python3}"
 PINS="$ROOT/scripts/export-pins.json"
 RUNS="${IRIS_PERF_EXPORT_RUNS:-5}"
-OUT="$(evidence_version_dir)/export-budget.txt"
+# v0.6.0 S12 修：lib 必须在首次使用 evidence_version_dir 之前 source
+# （v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但 source 在其后——
+#  函数还不存在，`command not found` 后 set -e 退出；脚本此前未实跑故未暴露）。
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_version_dir)/export-budget.txt"
+evidence_guard_clean_tree || exit 2
 
 usage() {
   cat <<'EOF'
@@ -174,6 +178,10 @@ lines.append("M3 S2 导出预算（spec §4.1：3 万字 + 20 图；docx <5s、P
 lines.append(f"date={datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}")
 lines.append(f"head={git('rev-parse', '--short', 'HEAD')}")
 lines.append(f"branch={git('rev-parse', '--abbrev-ref', 'HEAD')}")
+# v0.6.0 S11：补 tree= / dirty=（此前只有 head=，脏树跑完再提交必然指向被测代码
+# 入库之前的提交——审计者按 head= 复现会得到相反结果）。
+lines.append(f"tree={git('rev-parse', '--short', 'HEAD^{tree}')}")
+lines.append("dirty=" + ("yes" if git("status", "--porcelain") else "no"))
 lines.append(f"machine={cmd('sysctl', '-n', 'machdep.cpu.brand_string')} / macOS {cmd('sw_vers', '-productVersion')}")
 lines.append(f"pandoc_version={pandoc_version}")
 lines.append(f"typst_crate_version={typst_version}")

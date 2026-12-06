@@ -3,7 +3,7 @@
 # 用法：bash scripts/perf-views.sh [--full] [--out <目录>] [--help]
 #   --full  追加 20k 视图查询（release，约 1–3 分钟）
 #   --out   证据输出目录（缺省临时目录；指向历史/已入库证据目录会被守卫拒绝，
-#           docs/README 维护规则 8；nightly 传 $RUNNER_TEMP）
+#           docs/README 维护规则 8；nightly 传 ${RUNNER_TEMP}）
 # 口径（v0.4.1）：阈值即 spec §4.1 预算本身；单线程运行（并行会互相抢 CPU 造成假回归）。
 # 口径：release；debug 下 SQLite 未优化，不代表用户构建。
 # v0.4.1 起 spec §4.1 已有「视图查询」预算，测试内阈值即预算本身

@@ -1,6 +1,6 @@
 # 「砚」设计基线 · v1（评审稿）
 
-> 2026-11-27 评审 · 依据 [spec §3.5](../spec.md) 视觉契约（v0.40）· 2026-12-05 状态：**设计基线 v1 + v0.2.4 视觉精修 + v0.5.0 视觉缺陷修复；屏 1/2/4/5/6/7/8 已实现（屏 7/8 为 M2 S0 补齐的视图基线）**
+> 2026-11-27 评审 · 依据 [spec §3.5](../spec.md) 视觉契约（v0.41）· 2026-12-05 状态：**设计基线 v1 + v0.2.4 视觉精修 + v0.5.0 视觉缺陷修复；屏 1/2/4/5/6/7/8 已实现（屏 7/8 为 M2 S0 补齐的视图基线）**
 > v0.2.5 为地基收口、v0.2.6 为自检补丁，均无视觉变更；v0.5.0（M3 S3.5）只做「实现与已写契约冲突」与「明确 bug」的修复，**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**——需要改契约的部分见下方「v0.6.0 待办」。
 > 形态：HTML 静态稿（[mockups/](mockups/)），颜色/字体只经 `src/design/tokens.css`；版本号、命令数、文档数均为目标态示意，不是 M0 现状。
 
@@ -81,7 +81,7 @@
 - **顶栏**：38px（border-box）；红绿灯视觉中心与栏中心对齐；文档标签固定 168×30、圆角 6、12px 字；左右按钮 24×24；面板按钮保留“面板/收起面板”文字。
 - **文件树**：去掉三层胶囊。文件夹/文件工具条 32px 平铺 + 底部发丝线；文件夹标题 28px 左对齐 13/600；根文件夹 13/600，子文件夹/文件 13；行高 28px；文件夹计数 11px mono 无胶囊；附件徽标固定 26×16。
 - **状态语言**：hover 4%；键盘 cursor 7% + 1px 内描边；selected 12% + 2px 朱砂左线。可读次要文本用 `--text-secondary`（实测 5.46:1 on shell / 6.14:1 on paper）；`--muted` 只用于图标、装饰线、禁用态。
-- **浮层**：portal + 焦点陷阱 + 背景 `inert`；统一 8px 圆角、`--shadow-modal`、标题 14/600、正文 13、按钮 12；命令面板/快速打开/冲突/新建文件夹同一语言。
+- **浮层**：portal + 焦点陷阱 + 背景 `inert`；统一 8px 圆角、**无阴影**（v0.6.0 S2：靠 `--overlay` 遮罩 + 纸白底 + 发丝描边表达层级；`--shadow-modal` 已删）、标题 14/600、正文 13、按钮 12；命令面板/快速打开/冲突/新建文件夹同一语言。
 - **窄屏与调宽**：窗口 ≤880px 右栏自动收起且开关禁用；左栏 160–480px、右栏 200–420px 可拖拽并记忆；文件树上下分隔条可键盘调整。
 - **动效**：hover/状态 120ms；浮层进入 160ms；右栏进入 200ms、退出 160ms；toast 退出 120ms；`prefers-reduced-motion` 全局生效。条件卸载模态保持即时关闭，避免关闭动画期间焦点/惰性悬空；此取舍是有意的。
 - 静态 mockup 1/2/4 不再逐像素维护；当前视觉真相是 `docs/m1a/evidence/v0.2.4/` 的 E1 截图。
@@ -140,7 +140,7 @@
 
 ## v0.5.0 视觉缺陷修复（2026-12-05 · M3 S3.5）
 
-> 施工文档：[m3/s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.40
+> 施工文档：[m3/s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.41
 > 准入判据：只做「实现与已写契约冲突」或「明确 bug」；**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**。
 
 ### 修正的明确 bug
@@ -195,8 +195,8 @@
 
 ### 视觉回归
 
-- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**32 个状态**（20 wide-only、2 narrow-only、10 双视口）× 2 视口（1200×800 / 800×560）= **42 张基线图**，逐像素对拍 `docs/design/visual-baseline/`。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.2 新增 3 个主按钮状态**（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）——S6 统一的 4 处主按钮此前不在任何状态里，「视觉回归全绿」对那次改动是零证据。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。
-- **确定性（v0.5.2 修）**：mock 注入脚本**冻结整个 `Date`**（固定 2026-01-01 09:30:00）。根因：状态栏保存态显示「已保存 HH:MM:SS」（`autosave.ts` 的 `formatTime()` 取 `new Date()`），而 `16-link-completion` 是唯一会输入文字（→ 脏 → 自动保存）的状态，墙钟让它的基线每次运行都不同——实测两次运行间抖动 0.042% / 0.031%，用 `--threshold 0` 逼出实际图后逐像素定位到状态栏右下角 153×22 的 save-state 文本（**不是**补全弹窗）。冻结是安全的：`src` 内**零** `Date.now()` 使用（防抖/节流走 `setTimeout` 与 `performance.now()`），`new Date()` 仅 3 处且都是显示/命名用途。**现在 `--threshold 0`（零容差）连跑两轮均 OK=42。**
+- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**32 个状态**（20 wide-only、2 narrow-only、10 双视口）× 2 视口（1200×800 / 800×560）= **42 张 light 基线**，另 **10 个状态额外跑 dark（13 张）= 共 55 张**，逐像素对拍 `docs/design/visual-baseline/`。**dark 维度是 v0.6.0 S7 新增**——深色主题此前从未被视觉验证过，而 S7 让首启跟随 `prefers-color-scheme`；把未验证的主题变成首启默认是不可接受的，故同版本内补上。dark 由 `Emulation.setEmulatedMedia` 仿真`prefers-color-scheme: dark`（**不**预置 localStorage），因此连「system 跟随系统」这条路径本身也被验证，而不只是「存了深色」。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.2 新增 3 个主按钮状态**（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）——S6 统一的 4 处主按钮此前不在任何状态里，「视觉回归全绿」对那次改动是零证据。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。
+- **确定性（v0.5.2 修）**：mock 注入脚本**冻结整个 `Date`**（固定 2026-01-01 09:30:00）。根因：状态栏保存态显示「已保存 HH:MM:SS」（`autosave.ts` 的 `formatTime()` 取 `new Date()`），而 `16-link-completion` 是唯一会输入文字（→ 脏 → 自动保存）的状态，墙钟让它的基线每次运行都不同——实测两次运行间抖动 0.042% / 0.031%，用 `--threshold 0` 逼出实际图后逐像素定位到状态栏右下角 153×22 的 save-state 文本（**不是**补全弹窗）。冻结是安全的：`src` 内**零** `Date.now()` 使用（防抖/节流走 `setTimeout` 与 `performance.now()`），`new Date()` 仅 3 处且都是显示/命名用途。**基线不是零容差可复现的**——见下。**操作口径：`--update` 后必须跑一次 `--threshold 0` 复验，不通过就再 `--update` 一次**（v0.6.0 S6 实测：dev server 冷启动后的首帧与后续帧有 0.002–0.05% 的文字抗锯齿差异，裁图放大对比视觉上完全相同；两次连续 `--update` 只差 `16-link-completion` 一张，说明 `--update` 本身自洽、差异来自冷/热启动）。
 - **mock 版本号用中性占位 `0.0.0-vr`**（v0.5.2 修）：`app.about` 此前写死 `version: "0.5.1"`，基线图状态栏显示「Iris 0.5.1」而树是 0.5.2，且视觉回归永远测不出版本漂移。写真实版本又会让每次版本号提升都强制重建全部基线，把像素对拍与发版流程耦在一起——版本一致性由 `scripts/check-version.sh` 管。
 - **发布门** `scripts/accept-visual-baseline.sh`：真实应用 + WKWebView，窗口级截图（`CGWindowListCopyWindowInfo` + `screencapture -l`）+ marker 机器断言，补 headless Chromium 与 WKWebView 的渲染差异（[architecture.md](../architecture.md) R8）。
 - 状态清单含此前从未被窗口级验证过的**看板**与**单元格编辑态**。
@@ -219,8 +219,13 @@
 - **共享组件层**（`<Button>` / `<IconButton>` / `<Tooltip>` / `<Menu>`）——触达 architecture.md §UI 结构。
 - **排版契约兑现**：标题 1.5/1.3/1.15、段距 0.75em、代码块/引用/列表/分割线样式、语法高亮——需新增 `@codemirror/language` + `@lezer/highlight` 直接依赖（两者已在 pnpm store，但 `nodeLinker: isolated` 下未被提升，直接 import 会 TS2307）。
 - **KaTeX 对齐**：字号 1.21em → 对齐正文、`font-display` 预热字体、`MathWidget.estimatedHeight`（MermaidWidget 有，Math 没有 → 每次公式渲染都触发布局跳动）。
-- **光标平滑闪烁**（CM6 base 是 `steps(1) cm-blink 1.2s infinite` 硬闪）与当前行高亮。
-- **收敛硬编码**：51 处 `1px solid var(--hairline)` → `--border`；8 处 `inset 2px 0 0 var(--accent)` → `--selected-line`；14 处 `28px` → `--row-h`；15 处 `line-height` → `--lh-prose`；20 处 `font-weight` → `--fw-*`。
+- **光标平滑闪烁与当前行高亮**（v0.6.0 S10 已做）：**此前 `drawSelection()` 全仓零命中**——`.cm-cursor` / `.cm-cursorLayer` / `.cm-selectionBackground` 从不在 DOM 里，`EDITOR_THEME_SPEC` 里那两条规则是**死代码**；实际用的是浏览器原生 caret + `::selection`。所以「CM6 base 是 `steps(1) cm-blink 1.2s infinite` 硬闪」这句**当时并不成立**（base 从未生效）。S10 装上 `drawSelection({cursorBlinkRate: 1200})` 后两条规则才生效，光标改渐隐渐显（CSS 只覆盖 `animation-name` / `timing-function`——`cursorBlinkRate` 经 `setBlinkRate` 写**内联** duration，CSS 写 duration 会被压过）；`highlightActiveLine` 的 base 青蓝 `#cceeff44` **违反「唯一强调色朱砂」**，覆盖为 `--state-active-line`（朱砂 5%）；`prefers-reduced-motion` 下停止闪烁。
+- **收敛硬编码**（v0.6.0 S0 复核实测，原数字全部偏低、且两条映射**语义是错的**）：
+  - `1px solid var(--hairline)` **71** 处（CSS 66 + `DocEditor.tsx` 5）→ `--border`。另有 11 处非 `1px solid` 形态（`1px dashed` ×2、`2px solid` ×2、作 `color`/`background`/`color-mix`）需显式豁免或另设 token。
+  - `inset 2px 0 0 var(--accent)` **11** 处（CSS 10 + `DocEditor.tsx` 1）+ `inset 3px 0 0` **1** 处（`.toastError`，**错误**语义不是选中，需独立决策）→ `--selected-line`。另有 2 处 `inset 0 0 0 1px` 是键盘 cursor 环，不归此 token。
+  - `28px` **18** 处，其中 **3 处是 token 定义本身**（`--content-gutter` / `--row-h` / `--statusbar-h`），组件侧 **15** 处：`height` 11 + `min-height` 3（**控件高** → `--control-h`）+ `line-height` 1（行高 → `--row-h`）。**原写的「14 处 → `--row-h`」会把按钮高度绑到行高 token**——必须拆成 `--control-h` 与 `--row-h` 两个。另有 7 处同族控件高（`30px`×4、`32px`×2、`36px`×1）一并收口。
+  - `line-height` 字面量 **22** 处、**八档**（`0`×1 / `1`×2 / `1.4` / `1.5` / `1.6`×4 / `1.7`×8 / `1.75` / `1.8`×4）→ 建阶梯 `--lh-tight:1.4` / `--lh-ui:1.45` / `--lh-snug:1.6` / `--lh-normal:1.7` / `--lh-prose:1.8`。**原写的「15 处 → `--lh-prose`」对 19 处是错的**；且**必须豁免 `0`**（`SUPERSCRIPT_RE` 靠 `editor.css` 的 `line-height: 0` 识别上标类标记）与 `1`（图标/徽标居中）。
+  - `font-weight` 字面量 **31** 处（600×24 / 500×5 / 400×2）→ `--fw-regular:400` / `--fw-medium:500` / `--fw-semibold:600`。这是唯一可机械替换的一类。
 - **统一「选中」语言**为「12% 底 + 2px 朱砂左线」（面板 tab、大纲当前项、反链、数据库项各有各的）。
 - **`prefers-color-scheme` 首启兜底**（改 `appearance.ts` 默认值逻辑）。
 - **字体**：`docs/platforms.md:49` 已承诺「正文与标题随包捆绑思源宋体/黑体子集」，但 `deps/fonts/` 当前只有 `NotoSansCJKsc-Regular.otf`（无衬线，导出用）——契约缺口，属 M4。
@@ -231,7 +236,7 @@
 - **`select` 原生下拉箭头**：箭头粗细/位置与 4px 圆角输入框不完全匹配；选项列表是系统菜单，与「砚」浮层语言脱节。移除箭头需自绘（v0.6.0 组件层）。
 - **`MathWidget` pending 态是空元素**（MermaidWidget 有「渲染中…」占位）：真实使用中公式渲染是毫秒级，但极端慢机上会出现短暂空白。v0.6.0 随 `estimatedHeight` 一并处理。
 - **窄屏顶栏 tab 横向滚动无渐隐遮罩/箭头**：`mask-image` 在未溢出时会裁掉最后一个 tab 的右缘，无法纯 CSS 判定。
-- **编辑器无焦点环**：`&.cm-focused { outline: none }` 是有意的（焦点由光标表达）；光标平滑闪烁属 v0.6.0。
+- **编辑器无焦点环**：`&.cm-focused { outline: none }` 是有意的（焦点由光标表达）。这与 spec §3.5「焦点环统一 2px 朱砂 45%」不冲突——后者约束的是**可聚焦控件**（按钮/输入/菜单项），编辑区的焦点由光标与当前行高亮表达（v0.6.0 S10 起还有 `--state-active-line`）。
 
 ## 实现约定（M1a 起）
 

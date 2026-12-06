@@ -4,6 +4,25 @@
   padding: 0 var(--sp-0-5);
 }
 
+/*
+ * v0.6.0 S9：KaTeX 的 `.katex { font: normal 1.21em … }` 全仓零覆盖——17px 正文下
+ * 公式实际 20.57px，比正文大 21%，行内公式会把所在行的行高撑开。1.21em 是 KaTeX 为
+ * 「让公式视觉上与周围文字等重」设的补偿，对 Iris 的 17px/1.8 正文不适用：对齐正文。
+ */
+.cm-math-inline .katex,
+.cm-math-block .katex {
+  font-size: 1em;
+}
+
+/* 块级公式的 pending 占位（v0.6.0 S9）：此前 pending 态是空元素，块级公式在 KaTeX
+   懒加载期间塌成 0 高，渲染完再撑开——正文整体跳动。行内公式不加占位：它渲染是
+   毫秒级，「渲染中…」会闪一下，反而更吵。 */
+.cm-math-block[data-longform-state="pending"] {
+  min-height: 1.8em;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+}
+
 .cm-math-block {
   display: block;
   /* 段距按 em 随正文字号缩放：与 spec §3.5 的 0.75em 段距同族 */
@@ -16,7 +35,7 @@
   display: block;
   margin: 0.6em 0;
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   overflow-x: auto;
   background: transparent;
@@ -29,14 +48,14 @@
 }
 
 .cm-longform-error {
-  border-left: 2px solid var(--accent);
+  border-left: 2px solid var(--danger);
   padding-left: var(--sp-2);
 }
 
 .cm-longform-error-note {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  color: var(--accent);
+  color: var(--danger);
   margin-bottom: var(--sp-1);
   white-space: pre-wrap;
 }
@@ -55,7 +74,7 @@
 .cm-heading-number {
   font-family: var(--font-ui);
   font-size: 0.92em;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text-secondary);
   margin-right: var(--sp-1-5);
 }
@@ -68,7 +87,7 @@
 .cm-callout {
   --callout-bar: var(--text-secondary);
   --callout-tag-ink: var(--text-secondary);
-  border-right: 1px solid var(--hairline);
+  border-right: var(--border);
   border-left: 3px solid var(--callout-bar);
   padding-right: var(--sp-3);
   padding-left: var(--sp-3);
@@ -79,11 +98,11 @@
   font-family: var(--font-ui);
   font-size: var(--fs-md);
   color: var(--text-secondary);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
 }
 
 .cm-callout-first {
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
   border-top-left-radius: var(--radius-md);
   border-top-right-radius: var(--radius-md);
   padding-top: var(--sp-2);
@@ -91,18 +110,33 @@
 }
 
 .cm-callout-last {
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   border-bottom-left-radius: var(--radius-md);
   border-bottom-right-radius: var(--radius-md);
   padding-bottom: var(--sp-2);
   margin-bottom: 1.2em;
 }
 
-.cm-callout-warning,
-.cm-callout-caution,
+/*
+ * v0.6.0 S1：三个类型各自取语义色，不再共用朱砂（此前一个多选择器块把三者都
+ * 指向 --accent，使「状态」与「品牌」不可区分）。映射按 GitHub callout 语义：
+ * warning（黄）→ --warning；caution（红，风险最高）→ --danger；
+ * important（紫，四色体系无对应）→ --info。note / tip 保持中性 --text-secondary，
+ * quote / unknown 保持 --muted 色条 + --text-secondary 标签。
+ */
+.cm-callout-warning {
+  --callout-bar: var(--warning);
+  --callout-tag-ink: var(--warning);
+}
+
+.cm-callout-caution {
+  --callout-bar: var(--danger);
+  --callout-tag-ink: var(--danger);
+}
+
 .cm-callout-important {
-  --callout-bar: var(--accent);
-  --callout-tag-ink: var(--accent);
+  --callout-bar: var(--info);
+  --callout-tag-ink: var(--info);
 }
 
 .cm-callout-quote,
@@ -125,7 +159,7 @@
   display: inline-block;
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--callout-tag-ink);
   border: 1px solid var(--callout-bar);
   border-radius: var(--radius-xs);
@@ -147,7 +181,7 @@
 .cm-callout-title {
   font-family: var(--font-ui);
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--ink);
 }
 
@@ -177,7 +211,7 @@
 }
 
 .cm-figure-missing {
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   padding: var(--sp-6) var(--sp-4);
   color: var(--text-secondary);
@@ -224,14 +258,14 @@
   padding: 0 var(--sp-3);
   /* 屏 9 批准样式只画 border-bottom（无竖线）。此前画四边全网格，与视图表格
      （横线 + sticky 表头底色）形成两套表格语言，表头仅靠 font-weight 区分。 */
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   text-align: left;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   vertical-align: middle;
 }
 
 .cm-table th {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .cm-table td.cm-table-sel,
@@ -250,9 +284,9 @@
   display: inline-block;
   margin-right: var(--sp-2);
   padding: 0 var(--sp-1-5);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--danger);
   border-radius: var(--radius-sm);
-  color: var(--accent);
+  color: var(--danger);
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
 }
@@ -313,7 +347,7 @@
   font-family: var(--font-ui);
   font-size: var(--fs-2xs);
   color: var(--text-secondary);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-xs);
   padding: 0 var(--sp-1);
   margin-right: var(--sp-2);
@@ -356,7 +390,7 @@
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
   color: var(--text-secondary);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
   pointer-events: auto;
   /* 屏 9 批准：页边槽左侧朱砂线 + 8px 内缩。此前无任何边框，长文里页边注与正文的
      关系变弱。 */
@@ -376,7 +410,7 @@
 
 /* —— 窄屏退化：文末脚注列表 —— */
 .cm-fn-end {
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
   margin-top: var(--sp-6);
   padding-top: var(--sp-3);
   font-family: var(--font-ui);
@@ -387,7 +421,7 @@
 
 .cm-fn-end-head {
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   margin-bottom: var(--sp-2);
 }
 
@@ -434,7 +468,7 @@
      popover 阴影。此前只有 position / z-index，预览是一行裸文本直接压在正文上，
      与文档正文无法区分。 */
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius);
   background: var(--paper);
   box-shadow: var(--shadow-popover);
@@ -443,4 +477,176 @@
 .cm-fn-preview-num {
   color: var(--accent);
   flex: none;
+}
+
+/* ── 正文排版契约（v0.6.0 S8，spec §3.5「正文」八类）──────────────────────
+ * 实现载体是 CM6 行装饰（src/editor/typography.ts）+ 语法树，不是给 `.cm-line`
+ * 加通用 margin——CM6 每行一个块，通用 margin 会把段内行距也拉开。
+ * 数值与 docs/design/mockups/shared.css 的 `.prose` 基线一致。 */
+.cm-ink-h1 {
+  font-size: 1.5em;
+  line-height: var(--lh-tight);
+  padding-bottom: 0.75em;
+}
+
+.cm-ink-h2 {
+  font-size: 1.3em;
+  line-height: var(--lh-tight);
+  padding-top: 1.2em;
+  padding-bottom: 0.75em;
+}
+
+.cm-ink-h3 {
+  font-size: 1.15em;
+  line-height: var(--lh-tight);
+  padding-top: 1em;
+  padding-bottom: 0.75em;
+}
+
+/* 段距 0.75em 落在段落末行（段内行之间不加） */
+.cm-ink-para-end {
+  padding-bottom: 0.75em;
+}
+
+/* 代码块：等宽 / 13px / 1.6 行高 / shell 底 / 发丝描边；圆角与内边距只给首末行 */
+.cm-ink-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
+  background: var(--shell);
+  border-left: var(--border);
+  border-right: var(--border);
+}
+
+.cm-ink-code-first {
+  padding-top: var(--sp-2);
+  border-top: var(--border);
+  border-top-left-radius: var(--radius-sm);
+  border-top-right-radius: var(--radius-sm);
+}
+
+.cm-ink-code-last {
+  padding-bottom: var(--sp-2);
+  border-bottom: var(--border);
+  border-bottom-left-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+}
+
+/* 行内代码 */
+.cm-ink-inline-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  padding: 0 var(--sp-0-5);
+  border-radius: var(--radius-xs);
+  background: var(--shell);
+}
+
+/* 引用：左 2px 发丝线 + 次要色 + 左内边距；不缩进、不加底色 */
+.cm-ink-quote {
+  padding-left: var(--sp-3);
+  border-left: var(--quote-bar);
+  color: var(--text-secondary);
+}
+
+/* 列表项：左内边距 1.5em、项间距 0.25em；标记沿用正文色 */
+.cm-ink-li {
+  padding-left: 1.5em;
+  padding-bottom: 0.25em;
+}
+
+/* 分割线 */
+.cm-ink-hr {
+  padding-top: 1.5em;
+  padding-bottom: 1.5em;
+  border-bottom: var(--border);
+}
+
+/* 行内标记 */
+.cm-ink-strong {
+  font-weight: var(--fw-semibold);
+}
+
+.cm-ink-em {
+  font-style: italic;
+}
+
+/* 语法高亮：只用墨 / 次要 / 朱砂三档 + 字重，不引入第四种色相 */
+.cm-ink-tok-comment {
+  color: var(--text-secondary);
+}
+
+.cm-ink-tok-keyword {
+  color: var(--accent);
+  font-weight: var(--fw-semibold);
+}
+
+.cm-ink-tok-string {
+  color: var(--ink);
+}
+
+.cm-ink-tok-number {
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}
+
+.cm-ink-tok-name {
+  color: var(--ink);
+  font-weight: var(--fw-semibold);
+}
+
+.cm-ink-tok-operator {
+  color: var(--text-secondary);
+}
+
+/* ── 光标与当前行（v0.6.0 S10，spec §3.5「光标与当前行」）────────────────
+ * `drawSelection()` 装上之前，`.cm-cursor` / `.cm-selectionBackground` 从不在 DOM 里，
+ * DocEditor 的 EDITOR_THEME_SPEC 里那两条规则是死代码；实际是浏览器原生 caret +
+ * `::selection`。现在它们生效了。
+ */
+
+/*
+ * 光标平滑闪烁：CM6 base 是 `cm-blink 1.2s infinite`（steps(1) 硬切）。
+ * **只覆盖 animation-name 与 timing-function**——`drawSelection` 的
+ * `cursorBlinkRate` 通过 `setBlinkRate` 写**内联** animation-duration，
+ * CSS 里写 duration 会被内联压过。
+ */
+.cm-cursor {
+  animation-name: iris-caret-fade;
+  animation-timing-function: ease-in-out;
+}
+
+@keyframes iris-caret-fade {
+  0%,
+  45% {
+    opacity: 1;
+  }
+
+  55%,
+  95% {
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 尊重「减少动态效果」：停止闪烁、保持常亮（spec §3.5） */
+@media (prefers-reduced-motion: reduce) {
+  .cm-cursor {
+    animation: none;
+  }
+}
+
+/*
+ * 当前行高亮：CM6 `highlightActiveLine` 的 base 是青蓝 #cceeff44 / #99eeff33——
+ * **直接违反「唯一强调色朱砂」**。覆盖为 --state-active-line（朱砂 5%）。
+ * 只作用于正文编辑区（.cm-editor 内），不外溢到外壳。
+ */
+.cm-editor .cm-activeLine {
+  background-color: var(--state-active-line);
+}
+
+.cm-editor .cm-activeLineGutter {
+  background-color: transparent;
 }

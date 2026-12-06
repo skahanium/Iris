@@ -1,0 +1,118 @@
+/*
+ * 共享动作按钮（v0.6.0 S4）。
+ *
+ * 收编 6 套主按钮 CSS（ConflictDialog / ExportDialog / AppErrorBoundary /
+ * PropertiesPanel / PathDialog / FileTree）为一处——v0.5.2 已把 6 套的**视觉**统一成
+ * 实墨底反白，但代码里仍是 6 套规则；本步统一**代码**。
+ *
+ * 契约：spec §3.5「界面尺度」的控件高与焦点环。焦点环由 tokens.css 的全局
+ * `:where(button, input, select, textarea, [tabindex]):focus-visible` 覆盖，
+ * 此处不重复。
+ *
+ * 形状：28px 高 / --sp-3 左右内边距 / --radius-sm / --fs-sm。**只收编形状与语义
+ * 都是「动作按钮」的调用点**——stepper（SettingsPanel .stepButton，24×24 mono）、
+ * 表头排序触发（ViewPane .sortButton，borderless + font: inherit）、
+ * 上下文色按钮（toast 深底上的 .toastAction、externalBar 的危险色小按钮）
+ * 都不迁：它们的形状或配色由上下文决定，套 variant 反而丢信息。
+ */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  height: var(--control-h);
+  padding: 0 var(--sp-3);
+  border: var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  /* 文案折行会破版式（v0.5.2 S7 在 PropertiesPanel .primary 上踩过）。 */
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* —— primary：实墨底反白（v0.5.2 统一的唯一主按钮形态）—— */
+.primary {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+
+.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
+}
+
+.primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
+}
+
+/* —— secondary：发丝描边 + 次要色，hover 抬起 —— */
+.secondary:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--state-hover);
+}
+
+.secondary:active:not(:disabled) {
+  background: var(--state-active);
+}
+
+/* —— danger：危险操作（语义色，v0.6.0 S1）—— */
+.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--danger-surface);
+}
+
+.danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+
+/* —— ghost：次要动作，hover/active 反馈 —— */
+.ghost {
+  color: var(--ink);
+}
+
+.ghost:hover:not(:disabled) {
+  background: var(--state-hover);
+}
+
+.ghost:active:not(:disabled) {
+  background: var(--state-active);
+}
+
+/*
+ * —— 图标按钮（size="icon"）——
+ * 不套 .button 基类（28px 高 / 内边距 / 发丝边框会与各站点的视觉尺寸冲突）。
+ * 组件只保证**命中区 ≥24×24**（spec §3.5「可交互图标按钮 24×24px」）：
+ * 视觉尺寸由调用点 className 决定（14px 的 chipRemove 与 24px 的 gear 共存），
+ * 命中区用居中伪元素外扩——不占布局空间，不会撑破 chip 的 pill 高度。
+ * aria-label 由 ButtonProps 的判别联合在**编译期**强制。
+ */
+.icon {
+  position: relative;
+}
+
+.icon::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+}

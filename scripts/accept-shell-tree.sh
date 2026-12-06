@@ -24,7 +24,7 @@ printf '# B\n\nB 正文。\n' >"$VAULT/docs/b.md"
 printf '# C\n\nC 正文。\n' >"$VAULT/docs/deep/c.md"
 printf '# D\n\nD 正文。\n' >"$VAULT/top.md"
 
-[ -x "$APP" ] || { echo "未找到 $APP；先 pnpm tauri build --debug --no-bundle" >&2; exit 1; }
+[ -x "$APP" ] || { echo "未找到 ${APP}；先 pnpm tauri build --debug --no-bundle" >&2; exit 1; }
 
 osa() { osascript "$@" >/dev/null 2>&1 || true; }
 frontmost() {

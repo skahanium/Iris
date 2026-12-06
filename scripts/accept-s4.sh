@@ -36,7 +36,7 @@ kill_app() {
 }
 trap 'kill_app; rm -rf "$WORK"' EXIT
 
-[ -x "$APP" ] || { echo "未找到 $APP；先运行 pnpm tauri build --debug --no-bundle" >&2; exit 1; }
+[ -x "$APP" ] || { echo "未找到 ${APP}；先运行 pnpm tauri build --debug --no-bundle" >&2; exit 1; }
 
 die() {
   echo "失败：$1" >&2
@@ -219,7 +219,7 @@ for _ in $(seq 1 20); do
   [ "$POS" = "100, 80" ] && break
   sleep 0.1
 done
-[ "$POS" = "100, 80" ] || die "窗口定位失败（实际 $POS）"
+[ "$POS" = "100, 80" ] || die "窗口定位失败（实际 ${POS}）"
 sleep 0.5
 
 # 编辑器全景：行内引用、嵌入卡片、悬空占位。

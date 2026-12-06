@@ -3,7 +3,7 @@
   min-width: 200px;
   max-width: 420px;
   flex-shrink: 0;
-  border-left: 1px solid var(--hairline);
+  border-left: var(--border);
   background: var(--shell);
   display: flex;
   flex-direction: column;
@@ -18,7 +18,7 @@
   align-items: stretch;
   gap: var(--sp-1);
   padding: 0 var(--sp-2);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
 }
 
 .tab {
@@ -78,7 +78,7 @@
 .groupTitle {
   margin: 0 0 var(--sp-1);
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -91,7 +91,13 @@
   margin: 0 0 var(--sp-1);
   padding: var(--sp-1) 0 var(--sp-1) var(--sp-3);
   border: none;
-  border-left: 2px solid var(--hairline);
+  /*
+   * v0.6.0 S6：左边界从「2px 发丝线」改为「2px 透明占位」——选中态改用
+   * box-shadow: var(--selected-line)（inset 2px 0 0），若保留实线会与它叠成 4px。
+   * 透明占位保留 2px 布局宽度，避免内容左移；悬停不再画朱砂左线（悬停是
+   * 「可点」的提示，不是选中），只留 --state-hover 底。
+   */
+  border-left: 2px solid transparent;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: transparent;
   text-align: left;
@@ -104,12 +110,12 @@
 
 .item:hover,
 .item:focus-visible {
-  border-left-color: var(--accent);
   background: var(--state-hover);
 }
 
 .item[data-current="true"] {
-  border-left-color: var(--accent);
+  background: var(--state-selected);
+  box-shadow: var(--selected-line);
 }
 
 .item[data-dangling="true"] {
@@ -123,7 +129,7 @@
   overflow: hidden;
   font-family: var(--font-prose);
   font-size: var(--fs-md);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
   color: var(--text-secondary);
 }
 
@@ -204,7 +210,7 @@
   text-align: left;
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
-  line-height: 1.6;
+  line-height: var(--lh-normal);
   color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
@@ -223,14 +229,15 @@
 
 .outlineItem[data-current="true"] {
   color: var(--ink);
-  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--state-selected);
+  box-shadow: var(--selected-line);
 }
 
 .error {
   margin: 0;
   padding: var(--sp-2) 0 var(--sp-2) var(--sp-2);
-  border-left: 2px solid var(--accent);
-  color: var(--accent);
+  border-left: 2px solid var(--danger);
+  color: var(--danger);
   font-size: var(--fs-sm);
   line-height: var(--lh-prose);
 }
@@ -247,7 +254,8 @@
 }
 
 .panel[data-closing="true"] {
-  animation: slideOut var(--dur-base) var(--ease) forwards;
+  /* v0.6.0 S3：退场统一走 --dur-exit / --ease-in（此前用 --dur-base / --ease）。 */
+  animation: slideOut var(--dur-exit) var(--ease-in) forwards;
 }
 
 @keyframes slideOut {

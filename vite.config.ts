@@ -4,16 +4,23 @@ import type { Plugin } from "vite";
 
 // KaTeX 字体三种格式共约 1.1MB，浏览器只需 woff2：CSS 里裁掉 woff/ttf 源，
 // 这些文件就不会进 dist（spec §4.1 冷启动预算）。
+//
+// v0.6.0 S9 追加 `font-display`：katex.min.css 里 **0 处** font-display，全走 UA
+// 默认 `auto`——各浏览器实现不同（多数等价 block，但也有 swap 的），行为不可预期。
+// 显式写 `block`：短不可见期 + 不闪回退字形；配合 index.html 的字体预热，
+// 常见公式在首屏就绪。不用 `swap`：回退字形会让公式先以错误字形闪一下。
 function katexWoff2Only(): Plugin {
   return {
     name: "iris-katex-woff2-only",
     enforce: "pre",
     transform(code, id) {
       if (!id.includes("katex") || !id.endsWith(".css")) return null;
-      return code.replace(/src:([^;}]+)/g, (decl, sources: string) => {
+      const cropped = code.replace(/src:([^;}]+)/g, (decl, sources: string) => {
         const woff2 = sources.split(",").find((s) => s.includes("woff2"));
         return woff2 ? `src:${woff2}` : decl;
       });
+      // 只给已裁成 woff2 的 @font-face 补 font-display（没裁掉的保持原样）
+      return cropped.replace(/(@font-face\{[^}]*?src:[^}]*?woff2[^}]*?)(\})/g, "$1;font-display:block$2");
     },
   };
 }

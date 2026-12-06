@@ -8,6 +8,7 @@
 import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import styles from "./ScopedErrorBoundary.module.css";
+import { Button } from "./components/Button";
 
 interface Props {
   /** 区域名，用于提示文案（如「右侧面板」）。 */
@@ -42,13 +43,9 @@ export class ScopedErrorBoundary extends Component<Props, State> {
           文档与数据未受影响，重试即可继续。
         </p>
         <pre className={styles.detail}>{this.state.error.message}</pre>
-        <button
-          type="button"
-          className={styles.retry}
-          onClick={() => this.setState({ error: null })}
-        >
+        <Button variant="secondary" onClick={() => this.setState({ error: null })}>
           重试
-        </button>
+        </Button>
       </div>
     );
   }

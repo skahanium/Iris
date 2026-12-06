@@ -155,10 +155,19 @@ export function SettingsPanel({
                 <div className={styles.copy}>
                   <div className={styles.label}>主题</div>
                   <div className={styles.hint}>
-                    浅色适合白天，深色适合夜里。两套配色出自同一套设计语言。
+                    跟随系统会按 macOS / Windows 的深浅设置切换；也可以固定为浅色或深色。
                   </div>
                 </div>
                 <div className={styles.segmented} role="group" aria-label="主题">
+                  <button
+                    type="button"
+                    className={styles.segment}
+                    aria-pressed={prefs.theme === "system"}
+                    data-settings-control="theme-system"
+                    onClick={() => setTheme("system")}
+                  >
+                    跟随系统
+                  </button>
                   <button
                     type="button"
                     className={styles.segment}

@@ -23,10 +23,14 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$ROOT/dogfood/m3"
 EV="$WORK/evidence"
-OUT="$(evidence_version_dir)"
+# v0.6.0 S12 修：lib 必须在首次使用 evidence_version_dir 之前 source
+# （v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但 source 在其后——
+#  函数还不存在，`command not found` 后 set -e 退出；脚本此前未实跑故未暴露）。
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_version_dir)"
 # 进度截图口径：skipped = 导出过快未截到进度态（显式 SKIP，不复制 form 图冒充）。
+evidence_guard_clean_tree || exit 2
 # 必须初始化：set -u 下若 A1 段未执行，summary 引用它会崩。
 PROGRESS_CAPTURE="not-run"
 FORCE=0
@@ -349,8 +353,7 @@ cp "$EV/m3-s6-golden.txt" "$OUT/m3-s6-golden.txt"
 {
   echo "M3 S6 导出 UI 验收（v0.5.1）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  evidence_meta_lines
   echo "app=$APP"
   echo "export_docx=report-draft.docx ok（文本层含摘要/图 1/表 1）"
   echo "export_pdf=report-draft.pdf ok（投稿版演示）"

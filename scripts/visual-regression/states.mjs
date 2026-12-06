@@ -122,11 +122,17 @@ export const STATES = [
   },
   {
     name: "02-vault",
+    // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
+    // 长文组件/表格/导出浮层/错误态）。
+    themes: ["light", "dark"],
     ready: `#root > div`,
     actions: [OPEN_VAULT],
   },
   {
     name: "03-editor",
+    // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
+    // 长文组件/表格/导出浮层/错误态）。
+    themes: ["light", "dark"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -136,6 +142,9 @@ export const STATES = [
   },
   {
     name: "04-editor-longform",
+    // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
+    // 长文组件/表格/导出浮层/错误态）。
+    themes: ["light", "dark"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -167,6 +176,9 @@ export const STATES = [
   {
     // S4 长文组件：callout 卡片 / 题注编号 / 交叉引用 / 页边脚注（宽屏）
     name: "23-s4-longform-views",
+    // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
+    // 长文组件/表格/导出浮层/错误态）。
+    themes: ["light", "dark"],
     viewports: ["wide"],
     ready: `#root > div`,
     actions: [
@@ -195,6 +207,9 @@ export const STATES = [
   {
     // S4 脚注悬停预览（自持实现：closest('.cm-fn-marker') + MeasureRequest 定位）
     name: "25-s4-fn-preview",
+    // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
+    // 长文组件/表格/导出浮层/错误态）。
+    themes: ["light", "dark"],
     viewports: ["wide"],
     ready: `#root > div`,
     actions: [
@@ -226,6 +241,9 @@ export const STATES = [
   {
     // S5 表格组件：GFM 表 widget + 合并 HTML 表 + 坏表标错（fail-closed 显原文）
     name: "26-s5-table-widget",
+    // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
+    // 长文组件/表格/导出浮层/错误态）。
+    themes: ["light", "dark"],
     viewports: ["wide"],
     ready: `#root > div`,
     actions: [
@@ -328,6 +346,9 @@ export const STATES = [
   },
   {
     name: "14-panel-error",
+    // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
+    // 长文组件/表格/导出浮层/错误态）。
+    themes: ["light", "dark"],
     viewports: ["wide"],
     mode: "error",
     ready: `#root > div`,
@@ -414,6 +435,9 @@ export const STATES = [
     // 面板**渲染期**抛错：验证 ScopedErrorBoundary 把异常限制在右栏内，
     // 编辑器 / 文件栏 / 顶栏 / 状态栏全部保持可用（此前会整页替换）。
     name: "21-panel-render-error",
+    // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
+    // 长文组件/表格/导出浮层/错误态）。
+    themes: ["light", "dark"],
     mode: "render-error",
     viewports: ["wide"],
     ready: `#root > div`,
@@ -456,6 +480,9 @@ export const STATES = [
   {
     // 导出浮层三态（屏 10）。此前 26 个状态无 export——浮层改动无回归保护。
     name: "27-export-form",
+    // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
+    // 长文组件/表格/导出浮层/错误态）。
+    themes: ["light", "dark"],
     ready: `#root > div`,
     viewports: ["wide"],
     actions: [
@@ -536,6 +563,9 @@ export const STATES = [
   },
   {
     name: "29-export-error",
+    // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
+    // 长文组件/表格/导出浮层/错误态）。
+    themes: ["light", "dark"],
     mode: "export-error",
     ready: `#root > div`,
     viewports: ["wide"],

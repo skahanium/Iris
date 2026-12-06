@@ -12,7 +12,7 @@
   min-height: 0;
 }
 
-/* 上格：文件夹工具条 + 文件夹树 */
+
 .folderPane {
   display: flex;
   flex-direction: column;
@@ -33,7 +33,7 @@
   gap: var(--sp-1);
   height: var(--pane-toolbar-h);
   padding: 0 var(--sp-2);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   background: transparent;
 }
 
@@ -70,10 +70,19 @@
 
 .toolButton:hover,
 .toolButton:focus-visible,
-.toolButton[aria-expanded="true"],
-.toolButton[aria-pressed="true"] {
+.toolButton[aria-expanded="true"] {
   color: var(--ink);
   background: var(--state-hover);
+}
+
+/*
+ * v0.6.0 S6：aria-pressed 是**开关态**（递归显示子文件夹），此前与 hover 共用
+ * --state-hover——开着和悬停看起来一样。改为 --state-selected。
+ * 不加左线：24×24 的方形图标按钮上左线无意义（左线是列表行的行首标记）。
+ */
+.toolButton[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--state-selected);
 }
 
 .toolButton:active {
@@ -93,10 +102,10 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-1);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-lg);
   background: var(--paper);
-  box-shadow: var(--shadow-popover);
+  box-shadow: var(--shadow-menu);
 }
 
 .menuStart {
@@ -112,7 +121,7 @@
   align-items: center;
   gap: var(--sp-1-5);
   width: 100%;
-  height: 28px;
+  height: var(--control-h);
   padding: 0 var(--sp-2);
   border: none;
   border-radius: var(--radius-sm);
@@ -125,9 +134,14 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 
-.menu button:hover,
-.menu button[aria-checked="true"] {
+.menu button:hover {
   background: var(--state-hover);
+}
+
+/* v0.6.0 S6：菜单项的勾选态此前与 hover 共用 --state-hover；统一为底 + 左线。 */
+.menu button[aria-checked="true"] {
+  background: var(--state-selected);
+  box-shadow: var(--selected-line);
 }
 
 .menuMark {
@@ -175,7 +189,7 @@
 .folder[aria-level="1"],
 .cursorFolder[aria-level="1"],
 .selectedFolder[aria-level="1"] {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .folder:hover {
@@ -190,17 +204,12 @@
 
 .selectedFolder {
   background: var(--state-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
   color: var(--ink);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
-/*
- * 选中行 / cursor 行此前**完全没有 hover 反馈**：FileTree.tsx 用三元只挂
- * `.selectedFolder` / `.cursorFolder`，DOM 上没有 `.folder`，而 hover 规则只写在
- * 基础类上——鼠标悬停时用户无法确认自己点的是不是这一行。补齐三态 hover，
- * 并让 hover 叠在选中之上（更浓）而不是把它顶掉。
- */
+
 .cursorFolder:hover {
   background: var(--state-selected);
 }
@@ -226,10 +235,16 @@
   transition: color var(--dur-fast) var(--ease);
 }
 
-/*
- * 命中区扩到 24×24（spec §3.5）：视觉保持 16px（图标网格），
- * 直接放大盒子会让树层级缩进错位。用伪元素外扩，不占布局空间。
- */
+
+.caretIcon {
+  transition: transform var(--dur-base) var(--ease);
+}
+
+.caretIcon[data-open="true"] {
+  transform: rotate(90deg);
+}
+
+
 .caret::after {
   content: "";
   position: absolute;
@@ -262,7 +277,7 @@
   margin-left: var(--sp-1);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
@@ -272,7 +287,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-1);
-  height: 28px;
+  height: var(--control-h);
   padding: 0 var(--sp-2);
   border: none;
   background: transparent;
@@ -292,7 +307,7 @@
   transform: rotate(180deg);
 }
 
-/* 分隔条：一条发丝线 + 7px 透明热区 */
+
 .divider {
   margin: 0 var(--sp-2);
   background: transparent;
@@ -340,7 +355,7 @@
   opacity: 0.8;
 }
 
-/* 下格：文件工具条 + 文件夹标题 + 文件清单 */
+
 .filePane {
   display: flex;
   flex-direction: column;
@@ -350,7 +365,7 @@
 
 .searchInput {
   flex-shrink: 0;
-  height: 28px;
+  height: var(--control-h);
   margin: var(--sp-1) var(--sp-2);
   padding: 0 var(--sp-2);
   /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
@@ -369,12 +384,12 @@
 
 .folderTitle {
   flex-shrink: 0;
-  height: 28px;
+  height: var(--control-h);
   padding: 0 var(--sp-2);
   font-family: var(--font-ui);
   font-size: var(--fs-md);
-  font-weight: 600;
-  line-height: 28px;
+  font-weight: var(--fw-semibold);
+  line-height: var(--control-h);
   text-align: left;
   color: var(--ink);
   overflow: hidden;
@@ -397,7 +412,7 @@
   gap: var(--sp-1-5);
   height: var(--row-h);
   padding: 0 var(--sp-2);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -420,12 +435,12 @@
 
 .selectedDoc {
   background: var(--state-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
   color: var(--ink);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
-/* 同 .cursorFolder/.selectedFolder：选中行 / cursor 行此前无 hover 反馈 */
+
 .cursorDoc:hover {
   background: var(--state-selected);
 }
@@ -441,7 +456,7 @@
   text-overflow: ellipsis;
 }
 
-/* 附件格式徽标：固定宽度，避免 png/jpeg 造成文件名跳动 */
+
 .ext {
   flex-shrink: 0;
   display: inline-flex;
@@ -450,7 +465,7 @@
   min-width: 26px;
   height: 16px;
   padding: 0 var(--sp-1);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
@@ -462,7 +477,7 @@
 .assetBar {
   flex-shrink: 0;
   padding: var(--sp-1) var(--sp-3);
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
   color: var(--text-secondary);
@@ -479,7 +494,7 @@
 }
 
 .warnBox {
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   background: color-mix(in srgb, var(--paper) 42%, var(--shell));
 }
 
@@ -516,13 +531,13 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-1) 0;
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
 }
 
 .warnKind {
   font-family: var(--font-ui);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text-secondary);
 }
 
@@ -539,7 +554,7 @@
   margin: 0 0 var(--sp-2);
   font-family: var(--font-ui);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .dialogHint {
@@ -553,7 +568,7 @@
 
 .dialogInput {
   width: 100%;
-  height: 30px;
+  height: var(--control-h-lg);
   padding: 0 var(--sp-2);
   /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
   border: 1px solid var(--text-secondary);
@@ -566,7 +581,7 @@
 
 .dialogError {
   margin: var(--sp-2) 0 0;
-  color: var(--accent);
+  color: var(--danger);
   font-size: var(--fs-xs);
 }
 
@@ -577,52 +592,7 @@
   margin-top: var(--sp-4);
 }
 
-.dialogActions button {
-  height: 28px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  /* v0.5.2 S7：与 PropertiesPanel .primary 同因——按钮文案折行会破版式。 */
-  white-space: nowrap;
-  transition:
-    color var(--dur-fast) var(--ease),
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
-}
 
-.dialogActions button:hover {
-  color: var(--ink);
-  background: var(--state-hover);
-}
-
-/* 主按钮（末位）统一为实墨底反白，与 ConflictDialog .primary / ExportDialog
-   .primaryBtn 同口径。此前是透明底 + 朱砂边 + 朱砂字——全仓 6 套里的第 6 套。
-   注意 `:last-child:hover` 必须同时压过上面的 `.dialogActions button:hover`
-   （后者把 color 改成 --ink、background 改成 --state-hover）。 */
-.dialogActions button:last-child {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.dialogActions button:last-child:hover {
-  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
-  color: var(--paper);
-}
-
-.dialogActions button:last-child:active {
-  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
-}
-
-.dialogActions button:last-child:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 
 .contextMenu {
   position: fixed;
@@ -631,17 +601,17 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-1);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-lg);
   background: var(--paper);
-  box-shadow: var(--shadow-popover);
+  box-shadow: var(--shadow-menu);
 }
 
 .contextMenu button {
   display: flex;
   align-items: center;
   width: 100%;
-  height: 28px;
+  height: var(--control-h);
   padding: 0 var(--sp-2);
   border: none;
   border-radius: var(--radius-sm);
@@ -687,9 +657,9 @@
   background: var(--state-hover);
 }
 
-/* 数据库分区（M2 S5）：视图清单 */
+
 .dbSection {
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   flex: 0 0 auto;
 }
 
@@ -703,7 +673,7 @@
 
 .dbTitle {
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   letter-spacing: 0.04em;
   /* 分区标题是可读文本：--muted（3.19:1）不达 AA，tokens.css:32 明写只留给图标/装饰 */
   color: var(--text-secondary);
@@ -742,15 +712,10 @@
   background: var(--state-hover);
 }
 
-/*
- * 选中态必须写在 hover 之后：两者特异度同为 (0,2,0) / (0,1,0) 混排，此前
- * `.dbItem:hover` 声明在 `.dbItemSelected` 之前却因特异度更高而胜出——鼠标一悬停
- * 选中的视图项就退回 hover 底色，选中态「消失」。同时补 2px 朱砂左线，与文件树/
- * 文件列表的选中语言（12% 底 + 2px 左线）统一。
- */
+
 .dbItemSelected {
   background: var(--state-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
 }
 
 .dbItemSelected:hover,
@@ -776,10 +741,7 @@
   color: var(--text-secondary);
 }
 
-/*
- * ≤520px（COMPACT_MAX）：侧栏被压到 160px 下限，工具条 6 个 24px 按钮
- * （144px + gap）放不下会溢出。允许换行并收窄内边距。
- */
+
 @media (max-width: 520px) {
   .folderToolbar,
   .fileToolbar {

@@ -2,7 +2,7 @@
 
 > 日期：2026-12-06 · 结论：**M3（macOS）技术验收通过**；DoD 真实报告（`dogfood/m3/report-final.md`）导出 docx 与 PDF，人工抽检逐项通过、无手工修补；黄金样例三件套全绿；导出预算达标；真实个人 dogfood 仍顺延 M4（roadmap §1.1），Windows 未实测（platforms 承诺 v1.1）。
 > 机器：Apple Silicon（M 系）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟。
-> 基线：`v0.5.0` 版本分支（S0–S7）· 契约：[spec](../spec.md)（v0.40）· [commands](../commands.md) · [platforms](../platforms.md)
+> 基线：`v0.5.0` 版本分支（S0–S7）· 契约：[spec](../spec.md)（v0.41）· [commands](../commands.md) · [platforms](../platforms.md)
 > 证据：`docs/m3/evidence/v0.5.0/`（门禁原始输出 [gates.txt](evidence/v0.5.0/gates.txt)）；收口补丁 `v0.5.1` 见 [evidence/v0.5.1/gates.txt](evidence/v0.5.1/gates.txt)、`v0.5.2` 见 [evidence/v0.5.2/gates.txt](evidence/v0.5.2/gates.txt)（不覆盖 M1a/M1b/M2 证据）。
 
 本表是 M3 **唯一**的 pass/fail/证据矩阵；性能数字、残余项与 M4 输入只在 [results.md](results.md) 维护。步骤施工文档已归档到 [archive/](archive/)，S7 收口记录见 [s7-closeout.md](s7-closeout.md)。
@@ -96,7 +96,7 @@ v0.5.1 删除本节原有的一张 9 行残余表：它与 `results.md:37-51` �
 | S1-1 | 插图三态：失败不再冒充 `rendered` | PASS | `figure_error=0` 断言（`accept-m3-s4.sh`）；`longformViews.test.ts` 断言 error 态 + 「〔插图不可用〕」占位。**修复前**：`settle()` 在 load / error / 无 url 三条路径都写 `rendered`，`figure>=1` 对失败态恒真 |
 | S1-2 | `linkDisplay` 让位长文方言：假链接与标记显隐 | PASS | 实机复测：`.cm-link-text` 命中数 1 → 0（「与重复」此前是 `rgb(176,58,46)` + underline，已在库基线里）；5 项新单测 |
 | S1-3 | 表格选中与键盘可达 | PASS | 负向验证：还原到修复前实现，拖选 / shift 扩选 / 键盘可达 3 项全红。`table.mergeCells` 此前经鼠标不可达（`eq()` 含 `selKey` → 选区变化重建 DOM → 拖选状态机随 DOM 销毁） |
-| S1-4 | 退回 mermaid `htmlLabels` + 基线重建 | PASS | 1px 位移特征消失（可由位移解释的变化仅 15.7%）；视觉回归 29 状态 / 39 张；[ADR-0024](../decisions.md)。**v0.5.2 订正**：本行原写「连续两轮 0.000%」——实测 `16-link-completion` 两次运行间抖动 0.042% / 0.031%（状态栏 save-state 的墙钟时间），该声称不成立；v0.5.2 冻结 mock 的 `Date` 后，`--threshold 0` 零容差连跑两轮均 OK（见 §7） |
+| S1-4 | 退回 mermaid `htmlLabels` + 基线重建 | PASS | 1px 位移特征消失（可由位移解释的变化仅 15.7%）；视觉回归 29 状态 / 39 张；[ADR-0024](../decisions.md)。**v0.5.2 订正**：本行原写「连续两轮 0.000%」——实测 `16-link-completion` 两次运行间抖动 0.042% / 0.031%（状态栏 save-state 的墙钟时间），该声称不成立；v0.5.2 冻结 mock 的 `Date` 后墙钟抖动消失（见 §7）。**v0.6.0 S2 再订正**：§7 写的「零容差连跑两轮均 OK=42」也是过度声称——实测 4 轮零容差 3 清 1 抖 0.003%，基线不是零容差可复现的（见 results.md §3 第 15 行） |
 | S2-1 | 装饰层选区变化不再全文物化 | PASS | `longformViewsPerf.test.ts`：3 次选区变化的全文物化次数 9 → 3（仅创建时）；负向验证禁用缓存后测试红 |
 | S2-2 | widget 正确性（`eq()` / `estimatedHeight` / `atomicRanges` / 缓存键 / BOM / 子集闸门 / 锚点偏移） | PASS | `tableGrid.test.ts` 23 → 30、`tableViews.test.ts` 14 → 19；负向验证回退 `splitGfmRow` 与子集闸门后 3 项红 |
 | S3 | 设计 token 门禁硬化 + 存量清零 | PASS | `check-design-consistency.sh` 自检 9 条断言（1 正 8 负，**此前是假自检**）；主体 字面量 0 / 未定义 token 0 / `--muted` 文字色 0 / 热区 0；存量 129 → 0 |
@@ -129,7 +129,7 @@ v0.5.1 删除本节原有的一张 9 行残余表：它与 `results.md:37-51` �
 | S4 | v0.5.1 门禁原始输出入库 | PASS | 归档声称 `head=94019b4 tree=19b704f` 但 `docs/m3/evidence/v0.5.1/` **不存在**，且 `94019b4` 是中间提交、不是发布树。在 tag `v0.5.1` 的独立 worktree 上重跑全量门禁：[gates.txt](evidence/v0.5.1/gates.txt) `head=643b31f tree=260a617 dirty=no`、`failed=0 skipped=0 ok=gates`（2783 行） |
 | S5 | 文档漂移 7 处 + `check-doc-sync` 规则 6 | PASS | 规则 1 只要求文档**任意处**含当前版本，抓不到「某一行过期」——实测四处漂移全活过全绿门禁。新规则 6a（`spec.md` 紧邻版本）/ 6b（引用块与表格行的 `spec vX.YY`；正文 bullet 的步骤记录豁免）范围限入口 + 当前里程碑 + 设计基线 6 份文档。自检 13 → 18 条断言 |
 | S6 | 6 套主按钮收敛为 1 套 | PASS | v0.5.1 只统一 3 个浮层，全仓实为 6 套。收编 `PropertiesPanel .primary` / `AppErrorBoundary .primary`（此前**完全没有 hover/active/disabled**——错误边界是崩溃时唯一能点的按钮）/ `FileTree .dialogActions button:last-child`；`PathDialog` 补 `cursor: pointer` + `transition` + `:active`。焦点环不重复：tokens.css 已有全局 `:focus-visible` |
-| S7 | 主按钮视觉覆盖 + 基线可复现 | PASS | **S6 改的 4 处主按钮此前不在任何视觉状态里**（「视觉回归全绿」对 S6 零证据）。补 3 个可达状态（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）→ 32 状态 / 42 张。新状态**立刻抓到一个真实缺陷**：「设置」文案折成两行（`.typeRow` 里 `<select>` 是 `width:100%`），修法 `flex: none` + `white-space: nowrap`，同族按钮一并补 nowrap。**基线不可复现**：`16-link-completion` 抖动 0.042% / 0.031%，`--threshold 0` 逼出实际图后逐像素定位到状态栏右下角 153×22 的 save-state 文本（**不是**补全弹窗）——根因是 `formatTime()` 的墙钟时间。冻结 mock 的 `Date`（`src` 内零 `Date.now()`、`new Date()` 仅 3 处显示用途）+ `app.about` 改中性版本占位 `0.0.0-vr`（此前写死 `0.5.1`，基线图显示假版本）。**`--threshold 0` 零容差连跑两轮均 OK=42** |
+| S7 | 主按钮视觉覆盖 + 基线可复现 | PASS | **S6 改的 4 处主按钮此前不在任何视觉状态里**（「视觉回归全绿」对 S6 零证据）。补 3 个可达状态（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）→ 32 状态 / 42 张。新状态**立刻抓到一个真实缺陷**：「设置」文案折成两行（`.typeRow` 里 `<select>` 是 `width:100%`），修法 `flex: none` + `white-space: nowrap`，同族按钮一并补 nowrap。**基线不可复现**：`16-link-completion` 抖动 0.042% / 0.031%，`--threshold 0` 逼出实际图后逐像素定位到状态栏右下角 153×22 的 save-state 文本（**不是**补全弹窗）——根因是 `formatTime()` 的墙钟时间。冻结 mock 的 `Date`（`src` 内零 `Date.now()`、`new Date()` 仅 3 处显示用途）+ `app.about` 改中性版本占位 `0.0.0-vr`（此前写死 `0.5.1`，基线图显示假版本）。**`--threshold 0` 零容差连跑两轮均 OK=42**（**v0.6.0 S2 订正**：这是基于两轮幸运样本的过度声称——实测 4 轮零容差 3 清 1 抖 0.003%，`16-link-completion` 补全弹窗左缘亚像素位置；加 `getAnimations().finish()` 收尾后模态浮层的偶发抖动消失。基线不是零容差可复现的，但抖动量比默认阈值小 40 倍，门禁判定不受影响） |
 
 ### v0.5.2 明确不做（留 v0.6.0 / M4）
 
@@ -159,3 +159,31 @@ v0.6.0 视觉契约重写（语义色 token、elevation 三级、动效 token、
 `evidence/v0.5.1/gates.txt` 2783 行；视觉基线 32 状态 / 42 张。
 四项新规则在真实仓库上的负向验证全部打中：存量债清单腐化（条目存在但 CSS 不再匹配 → 同时报出新违规与失效条目）、
 规则 6a（`acceptance.md` 契约行改旧）、规则 6b（`docs/README.md` 表格行改旧）、`check-version`（只把 `iris-app` 改旧）。
+
+## 9. v0.6.0 视觉契约重写验收（2026-12-07）
+
+> 分支 `v0.6.0`（自 `main` 的 `9a249f5` 新建）· 决策 [ADR-0025](../decisions.md)（v0.6.0 = 契约层、M4 = 实现层收口）。
+> 门禁原始输出：[evidence/v0.6.0/gates.txt](evidence/v0.6.0/gates.txt)。
+> 本节只登记 v0.6.0 的验收；M3 主体验收见 §1–§5，v0.5.1 见 §6，v0.5.2 见 §7，v0.5.3 见 §8。
+
+**贯穿方法**：每个步骤都遵守「先改契约（spec §3.5）再实现」（铁律 3 / spec §0「本文未覆盖的情况先补本文」）。本版本共修订 spec §3.5 七处、新增两条（elevation / 光标与当前行）。
+
+| 步骤 | 项目 | 结果 | 证据 / 判据 |
+|---|---|---|---|
+| S0 | 契约前置 | PASS | spec v0.40 → **v0.41**：§3.5 修订四条既有条款（色 / 动效 / 反模式 / 响应式分档合并）+ 新增 elevation 条；architecture §3 新增「共享组件层」段；**ADR-0025** 裁定 v0.6.0 = 契约层、M4 = 实现层收口，并裁定两处归属冲突（`<Button>` 归 v0.6.0 而非 M4；动效 token 归 v0.6.0、M4 只做「减少动态效果」落地）。订正 `design/README`「v0.6.0 待办」的硬编码数字——原数字全部偏低，且两条映射**语义是错的**（「14 处 `28px` → `--row-h`」会把按钮高度绑到行高 token） |
+| S1 | 语义色 token | PASS | `--danger` / `--warning` / `--info` + 2 个 `-surface`（浅深双档，全部在 shell/paper/panel 上 ≥4.5:1）；**23 处状态类规则块**从 `--accent` 迁出。**`--success` 有意不定义**——S0 写的条款要求四色齐全，但当前无任何成功态样式，定义了会被规则 8（死 token）拦下，条款已订正为「按需定义」。`--danger` 与朱砂 ΔRGB 54/67（同为红系但色相差约 20°），否则迁移等于没做。拆 `.externalBar`（一个类服务两种状态）与 callout 三类型（一个多选择器块把三者都指向 `--accent`） |
+| S2 | elevation | PASS | **先修契约**：S0 写的「浮层允许 `--shadow-popover`」取自 `design/README`「v0.6.0 待办」的**提案**，与屏 10 + 「已定决策 · 浮层语言统一」的**已定决策**（纸白浮层、发丝描边、**无阴影**）冲突；复核 mockup 后改为以已定决策为准——模态浮层一律无阴影，阴影三级各绑用途（popover 非模态悬浮 / menu 菜单 / drag 拖拽抬起）。修 `.addMenu` 用错级别、BoardPane 拖拽抬起零阴影、激活标签字面量投影。**订正 v0.5.2/v0.5.3 的过度声称**：「零容差连跑两轮均 OK=42」是**基于两轮幸运样本**的——实测 4 轮零容差 3 清 1 抖 0.003%（`16-link-completion` 补全弹窗左缘 `x[1238,1239]` 亚像素位置） |
+| S3 | 动效 token 与退场 | PASS | `--dur-enter` / `--dur-exit` / `--ease-in`；JS 侧两处硬编码时长（toast `hold - 120`、右栏 `160`）改读 `motionMs()`（兜底表由设计门禁规则 1b 对拍）。**Modal 退场**重构 inert/焦点时序：退场期间背景保持 inert、焦点不提前还原；`inertPushed` 引用计数防「退场中重开」泄漏 `inertDepth`（新增 2 条测试锁它）。左栏收起从 `hidden` → `display:none`（**不可过渡**）改为宽度过渡 + `inert`；Resizer 拖拽期间打 `:root[data-resizing]` 禁用过渡。caret 从二选一图标改为单图标 + rotate |
+| S4 | 共享组件层 `<Button>` | PASS | 动作按钮 17 处（6 套主按钮 CSS → 1 处；消灭 PathDialog/FileTree 的 `:last-child` 猜主按钮）+ 图标按钮 19 处（`size="icon"`，`aria-label` 由判别联合在**编译期**强制）。**ADR-0023 图标清单移交真做了**：`ICON_BUTTON_SELECTORS`（12 项手维护清单）删除——12 项现在全部已被「组件 / 伪元素外扩 / 显式 ≥24 / 非 cursor:pointer」覆盖；改为**从组件用法推导**，手维护清单会随调用点增删而腐化。**顺带修 34 处 shell 变量名 bug**：`$VAR` 后紧跟全角标点时 bash 把标点算进变量名，值被静默丢弃、`set -u` 下报 unbound variable；全部在错误路径，故成功路径无数据损坏，但任何失败都会把可读诊断变成 "unbound variable"（含本门禁自己的自检失败上报路径） |
+| S5 | 硬编码收敛 | PASS | 五类收口成 token，**值与原字面量完全相同 → 像素中性**（视觉回归 42/42 零变化）：`--border` 63 处、`--selected-line` 9 处、`--error-line` 1 处、控件高 15 处（`--control-h` / `--control-h-lg` / `--table-row-h` / `--view-toolbar-h`，**不合并到 `--row-h`**——按钮高度绑到行高 token 会让两者互相牵连）、`--lh-*` 19 处（**不吸附**——吸附是未经批准的视觉改动）、`--fw-*` 31 处。门禁规则 9–12 + 自检 18 → 24 条断言。存量债 30 → 18（12 条因值已纯 token 而无必要）。**两处自己引入又修掉的 bug**：迁移正则 `\bborder` 匹配到 token 定义本身造成 `--border: var(--border)` 自引用；腐化检测的语义细节（值收口成纯 token 后条目必然报失效——那正是「该删」的信号） |
+| S6 | 统一选中语言 | PASS | **裁定依据是已定决策原文**「选中 = 朱砂侧线 + 淡朱砂底（**树/列表/分类**同一语言）」——范围是纵向的树/列表/分类，不含横向导航；原计划列的 11 处必改里 7 处是横向 tab/segment/disclosure/错误态，按已定决策豁免并记录理由。必改 4 处（BacklinksPanel `.item`/`.outlineItem`、FileTree `.menu button[aria-checked]`/`.toolButton[aria-pressed]`）。**新发现**：基线对**捕获条件**敏感——dev server 冷启动后首帧与后续帧有 0.002–0.05% 的**文字抗锯齿**差异（裁图放大 3 倍对比视觉上完全相同）；两次连续 `--update` 只差 1 张，说明 `--update` 自洽、差异来自冷/热启动。操作口径：`--update` 后必须零容差复验 |
+| S7 | 主题三值 + 深色进视觉回归 | PASS | 主题取值二值（默认 `light`）→ **三值**（`light`/`dark`/`system`，默认 `system`）。**为什么不用两值**：两值下「首启跟随系统」是单向门（误选一次即无法回到跟随系统），且设置面板会显示与实际存储不符的值。`index.html` 首帧内联脚本防闪烁（与 `resolveTheme` **逐组合对拍** 7 种 stored × prefersDark）。**深色此前从未被视觉验证**——S7 让首启跟随系统，把未验证的主题变成首启默认不可接受，故同版本内补上：10 个覆盖 token 面的状态额外跑 dark（13 张），由 `Emulation.setEmulatedMedia` 仿真（**不**预置 localStorage，连「system 跟随系统」这条路径本身也被验证）。基线 42 → **55 张** |
+| S8 | 排版契约 8 类 | PASS | **先契约后实现**：实测 `editor.css` 零排版规则、mockup 只有 h1/h2/p——代码块/行内代码/引用/列表/hr **连基线都没有**。先补 spec §3.5「正文」八类契约与 mockup `.prose` 基线，再实现。载体是 `ViewPlugin` + `visibleRanges` 行装饰（不是给 `.cm-line` 加通用 margin——CM6 每行一个块，通用 margin 会把段内行距也拉开；也不是 StateField——每次 docChanged 重算全文档）。**2 个新直接依赖**（`@codemirror/language` 6.13.1 / `@lezer/highlight` 1.2.5，精确锁定）。**附带替换 2 处全文档重解析**——必须用 `ensureSyntaxTree` 而非裸 `syntaxTree`（后者可能返回部分树，实测让 2 条既有测试红） |
+| S9 | KaTeX 对齐 | PASS | `.katex { font: normal 1.21em }` 全仓零覆盖 → 17px 正文下公式实际 **20.57px**（大 21%）；`font-display` 在 katex CSS 里 **0 处**（全走 UA 默认 `auto`）；20 个 woff2 无预热。三项全修（3 个字体预热共 56KB，Vite 重写 href 已实测）。块级 pending 占位（此前是空元素，KaTeX 懒加载期间塌成 0 高）；行内不给占位（毫秒级渲染，占位会闪）。**`MathWidget.estimatedHeight` 有意不加**：`FigureWidget` 用常量 260 的先例实测让 9 项测试失败；公式高度随内容差异大，不适用 MermaidWidget 的常量手法 |
+| S10 | 光标与当前行 | PASS | **根因发现**：`drawSelection()` 全仓零命中——`.cm-cursor` / `.cm-selectionBackground` 从不在 DOM 里，`EDITOR_THEME_SPEC` 那两条规则是**死代码**；实际是原生 caret + `::selection`。故 `design/README` 写的「CM6 base 是 `steps(1) cm-blink` 硬闪」**当时并不成立**（base 从未生效），已订正。装 `drawSelection` + `highlightActiveLine`；`highlightActiveLine` 的 base 青蓝 `#cceeff44` **违反「唯一强调色朱砂」**，覆盖为 `--state-active-line`（朱砂 5%）；光标改渐隐渐显（CSS 只覆盖 `animation-name`/`timing-function`——`cursorBlinkRate` 写**内联** duration）；`prefers-reduced-motion` 下停止闪烁；`::selection` 由 20% 字面量 mix 统一为 `--state-selected`。**顺带修掉 S6 记录的补全弹窗抖动**——连续 3 轮零容差 OK=55：原生 caret 没有可测量的 DOM 盒，CM6 定位 tooltip 的坐标有亚像素差 |
+| S11 | 证据链闭环 | PASS | `lib/evidence-out.sh` 新增 `evidence_meta_lines`（head/branch/**tree**/**dirty**）与 `evidence_guard_clean_tree`（脏树 exit 2，`IRIS_ALLOW_DIRTY=1` 显式接受），8 个 E1/E3 脚本全部接入。**订正计划的一处误判**：`accept-visual-baseline.sh:329` 的 `export IRIS_EVIDENCE_FORCE=1` 不是自绕过——它在 `if [ "$FORCE" -eq 1 ]` 内。修 `table_ops` 的 `blocks[0]` 硬编码（新增 `op.table`）。`perf-gui.sh --no-prewarm` + summary 记 `prewarmed=`。两项有意推迟并记录理由：`table_ops` 改真实 DOM 事件（真实拖选/键盘已由 19 项单测含负向验证覆盖；盲改会让表格唯一的端到端证据从「能跑但绕开 DOM」变成「可能跑不起来」）；v0.5.0 的 24 份证据 `head=` 指向 7 个不同提交、都不是 tag（重跑需 tag worktree + GUI，且得到的是 v0.5.0 时代的证据） |
+| S12 | 验证与收口 | PASS | 门禁全绿；视觉基线 55 张零容差复验；E1 实跑（真实应用 + WKWebView）；合入 `main` + annotated tag `v0.6.0` + 删分支 |
+
+### v0.6.0 明确不做（留 M4 / v0.9.0）
+
+动效全量收口（120–200ms 的真机验收）、外观偏好（字体 / 强调色 / 段首缩进）、连续一周真实个人 dogfood、spec §4.2 的 16ms 帧预算发布门、语法标记显隐（标题 `#` / 强调符 / 代码围栏）、`<Tooltip>`（零使用点）与 `<Menu>`（2 个文件、成熟度差异大）、`table_ops` 改真实 DOM 事件、v0.5.0 历史 E1 证据重跑、release 冷启动硬门槛的 OS 页缓存口径。

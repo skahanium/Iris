@@ -121,7 +121,7 @@ kill_app() {
 trap 'kill_app; rm -rf "$WORK"' EXIT
 
 if [ ! -x "$APP" ]; then
-  echo "未找到 $APP；先运行 pnpm tauri build --debug --no-bundle" >&2
+  echo "未找到 ${APP}；先运行 pnpm tauri build --debug --no-bundle" >&2
   exit 1
 fi
 
@@ -172,7 +172,7 @@ for _ in $(seq 1 20); do
   [ "$POS" = "100, 80" ] && break
   sleep 0.1
 done
-[ "$POS" = "100, 80" ] || die "窗口未能定位到 100,80（实际 $POS）"
+[ "$POS" = "100, 80" ] || die "窗口未能定位到 100,80（实际 ${POS}）"
 sleep 0.3
 
 # 1) 光标到目标块 → ⌘⇧B → 21 条反链与当前块朱砂线。
@@ -201,7 +201,7 @@ screencapture -x -R80,80,940,810 "$EV/narrow.png"
 osa -e "tell application \"System Events\" to tell (first process whose unix id is ${APP_PID}) to set size of window 1 to {1200, 800}"
 sleep 0.5
 SIZE="$(osascript -e "tell application \"System Events\" to tell (first process whose unix id is ${APP_PID}) to get size of window 1" 2>/dev/null || true)"
-[ "$SIZE" = "1200, 800" ] || die "恢复窗口尺寸失败（实际 $SIZE）"
+[ "$SIZE" = "1200, 800" ] || die "恢复窗口尺寸失败（实际 ${SIZE}）"
 
 # 2) 点击第一条反链（00-block.md）→ 跨文档定位来源块；来源文档无入链 → 空态。
 CLICKED=0

@@ -94,7 +94,11 @@ if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
   };
   window.matchMedia = function matchMedia(query: string): MediaQueryList {
     const mql: LegacyMql = {
-      matches: false,
+      // v0.6.0 S7：prefers-color-scheme 由测试通过 window.__irisPrefersDark 控制
+      // （缺省 false = 浅色，与既有守卫路径一致）；其余查询恒不匹配。
+      matches: query.includes("prefers-color-scheme: dark")
+        ? (window as unknown as { __irisPrefersDark?: boolean }).__irisPrefersDark === true
+        : false,
       media: query,
       onchange: null,
       addEventListener: () => undefined,
