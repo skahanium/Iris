@@ -16,7 +16,7 @@
 #     另加一条方向键移动对照（当前前端只在 docChanged 时采样，光标移动预期 0 样本，如实记录）；
 #   - 默认 release 构建（测试钩子需 debug_assertions，故以 CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true
 #     打开；证据里记录 profile 与该偏差）；--profile debug 时显式标注与 spec 口径的偏差；
-#   - 默认不写证据文件；--write-evidence 才写 docs/m3/evidence/v0.5.1/longform-input-latency.txt。
+#   - 默认不写证据文件；--write-evidence 才写 docs/m3/evidence/v<版本>/longform-input-latency.txt。
 # 用法：bash scripts/perf-longform-input.sh [--rounds N] [--keys N] [--profile release|debug]
 #                                         [--write-evidence] [--out <文件>] [--rebuild] [--help]
 set -euo pipefail
@@ -28,7 +28,9 @@ KEYS="${IRIS_LONGFORM_KEYS:-100}"
 PROFILE="${IRIS_LONGFORM_PROFILE:-release}"
 WRITE_EVIDENCE=0
 REBUILD=0
-OUT="$ROOT/docs/m3/evidence/v0.5.1/longform-input-latency.txt"
+OUT="$(evidence_version_dir)/longform-input-latency.txt"
+# shellcheck source=lib/evidence-out.sh
+. "$ROOT/scripts/lib/evidence-out.sh"
 MARKERS_OUT=""
 
 usage() {
@@ -40,7 +42,7 @@ usage() {
   --keys N          每轮击键数（缺省 100）
   --profile         release（缺省，spec §4.1 口径）或 debug（会标注偏差）
   --write-evidence  写证据文件（缺省不写，避免覆盖已入库证据）
-  --out <文件>      证据文件路径（缺省 docs/m3/evidence/v0.5.1/longform-input-latency.txt）
+  --out <文件>      证据文件路径（缺省 docs/m3/evidence/v<版本>/longform-input-latency.txt）
   --markers-dir <目录>  原始 markers 的落盘目录（缺省：默认 out 用 longform-input-markers，
                     其它 out 用 <out 文件名去 .txt>-markers，避免覆盖历史证据）
   --rebuild         强制重新构建应用（缺省仅在二进制缺失时构建）
@@ -554,7 +556,7 @@ if write_flag == "1":
     print(f"证据：{out}")
     print(f"原始 markers：{marker_dir}")
 else:
-    print("未写证据文件（加 --write-evidence 才写 docs/m3/evidence/v0.5.1/longform-input-latency.txt）")
+    print("未写证据文件（加 --write-evidence 才写 docs/m3/evidence/v<版本>/longform-input-latency.txt）")
 
 raise SystemExit(0 if hard_gate else 1)
 PY

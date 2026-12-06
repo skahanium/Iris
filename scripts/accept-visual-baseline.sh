@@ -25,9 +25,9 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-# 专用子目录：gates.sh 缺省落 docs/m3/evidence/v0.5.1/gates.txt，该目录一旦入库，
+# 专用子目录：gates.sh 缺省落 docs/m3/evidence/v<版本>/gates.txt，该目录一旦入库，
 # evidence-out.sh 守卫会拒绝写入；子目录是本脚本自己的落点。
-OUT="$ROOT/docs/m3/evidence/v0.5.1/visual-baseline"
+OUT="$(evidence_version_dir)/visual-baseline"
 FORCE=0
 SKIP_BUILD=0
 APP_PID=""
@@ -36,7 +36,7 @@ usage() {
   cat <<'EOF'
 用法：bash scripts/accept-visual-baseline.sh [--force] [--out <目录>] [--skip-build] [--help]
   --force       覆盖已存在的证据文件（缺省拒绝覆盖）
-  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.1/visual-baseline）
+  --out <目录>  证据目录（缺省 docs/m3/evidence/v<版本>/visual-baseline）
   --skip-build  跳过 pnpm tauri build（调试用；正式证据请勿加）
   --help        显示本帮助
 证据：vb-markers.jsonl / vb-summary.txt / vb-vault-{before,after}.sha256

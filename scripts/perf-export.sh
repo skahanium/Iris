@@ -3,7 +3,7 @@
 #
 # 口径：连续跑 N 次（缺省 5）取中位数，同时记录 min/max 与每次实测值；
 # 预算值从测试打印的那一行解析，不在本脚本硬编码。
-# 证据：docs/m3/evidence/v0.5.1/export-budget.txt（含原始输出，不手抄数字）。
+# 证据：docs/m3/evidence/v<版本>/export-budget.txt（含原始输出，不手抄数字）。
 # 用法：bash scripts/perf-export.sh [--runs N] [--out <文件>] [--help]
 set -euo pipefail
 
@@ -11,13 +11,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${MIMO_PYTHON:-python3}"
 PINS="$ROOT/scripts/export-pins.json"
 RUNS="${IRIS_PERF_EXPORT_RUNS:-5}"
-OUT="$ROOT/docs/m3/evidence/v0.5.1/export-budget.txt"
+OUT="$(evidence_version_dir)/export-budget.txt"
+# shellcheck source=lib/evidence-out.sh
+. "$ROOT/scripts/lib/evidence-out.sh"
 
 usage() {
   cat <<'EOF'
 用法：bash scripts/perf-export.sh [--runs N] [--out <文件>] [--help]
   --runs N      连续测量次数（缺省 5，取中位数）
-  --out <文件>  证据文件（缺省 docs/m3/evidence/v0.5.1/export-budget.txt）
+  --out <文件>  证据文件（缺省 docs/m3/evidence/v<版本>/export-budget.txt）
   --help        显示本帮助
 前置：bash scripts/fetch-export-deps.sh（Pandoc 3.14 + OFL 字体）
 解析口径：测试打印的「导出预算：docx Nms（预算 B）/ pdf Nms（预算 B）」一行

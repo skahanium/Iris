@@ -12,6 +12,21 @@
 # IRIS_EVIDENCE_FORCE=1 可绕过（仅用于有意重跑并覆盖）。
 #
 # 当前里程碑（docs/m3/evidence）不在拒绝之列：那是本阶段要落的证据。
+#
+# v0.5.3 自查 D5：8 个脚本曾把缺省输出写死成 docs/m3/evidence/v0.5.1（v0.5.1 期间从
+# v0.5.0 改过来后没再跟版本走）。v0.5.2 的 S4 把 v0.5.1/gates.txt 入库后这个写死路径
+# 就成了「指向已入库历史证据」——跑起来被守卫拒，而脚本自己的提示还引导
+# `--force` 覆盖历史证据。**证据目录必须按版本推导，不得写死**（本文件末尾的
+# evidence_version_dir），并由 scripts/check-evidence-writes.sh 门禁拦截写死形态。
+
+evidence_version_dir() {
+  # 与 gates.sh 同口径：从版本分支名 vX.Y.Z 推导，非版本分支回退 Cargo 版本。
+  local root="${ROOT:-.}"
+  local ver
+  ver="$(bash "$root/scripts/check-version.sh" --print-expected 2>/dev/null || true)"
+  [ -n "$ver" ] || ver="unknown"
+  printf '%s\n' "$root/docs/m3/evidence/v${ver}"
+}
 
 evidence_guard_dir() {
   local dir="${1:-}"
