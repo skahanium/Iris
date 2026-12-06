@@ -243,7 +243,7 @@ PY
   run "设计一致性检查 自检" bash "$ROOT/scripts/check-design-consistency.sh" --self-test
   run "设计一致性检查" bash "$ROOT/scripts/check-design-consistency.sh"
   detect_chrome
-  run_chrome "视觉回归（29 状态 × 2 视口 = 39 张基线）" node "$ROOT/scripts/visual-regression.mjs"
+  run_chrome "视觉回归（32 状态 × 2 视口 = 42 张基线）" node "$ROOT/scripts/visual-regression.mjs"
   run_golden
   run "内核崩溃烟测" env ROUNDS=10 bash "$ROOT/scripts/crash-write.sh"
   run "基准可编译" cargo bench -p iris-core --bench m0 --no-run
