@@ -1,8 +1,8 @@
 # M3 入口：长文与导出（v0.5.0）
 
-> 状态：**S0–S7 完成（2026-12-06，spec v0.39），M3（macOS）技术验收通过**；DoD 真实报告导出 docx + PDF 无需手工修补。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。S0–S6 各见归档施工文档（实施记录与验收证据）（[s0](archive/s0-scope-contract.md) / [s1](archive/s1-dialect-kernel.md) / [s2](archive/s2-export-pipeline.md) / [s3](archive/s3-katex-mermaid.md) / [s3.5](archive/s3-5-visual-defects.md) / [s4](archive/s4-longform-render.md) / [s5](archive/s5-table-component.md) / [s6](archive/s6-export-ui.md)）；S7 收口记录见 [s7-closeout.md](s7-closeout.md)。验收矩阵见 [acceptance.md](acceptance.md)，性能/残余见 [results.md](results.md)。**v0.5.1 为 M3 收口补丁**（施工文档已归档 [archive/v0.5.1-closure.md](archive/v0.5.1-closure.md)）。
-> 前置：M2 v0.4.2 收口（[M2 acceptance](../m2/acceptance.md)）；M3 主体版本 v0.5.0 已合入 `main` 并打 annotated tag、同名分支已删除；本收口补丁分支 `v0.5.1`，版本 0.5.1。
-> 契约：[spec.md](../spec.md)（v0.39）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3](../roadmap.md)
+> 状态：**S0–S7 完成（2026-12-06，spec v0.40），M3（macOS）技术验收通过**；DoD 真实报告导出 docx + PDF 无需手工修补。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。S0–S6 各见归档施工文档（实施记录与验收证据）（[s0](archive/s0-scope-contract.md) / [s1](archive/s1-dialect-kernel.md) / [s2](archive/s2-export-pipeline.md) / [s3](archive/s3-katex-mermaid.md) / [s3.5](archive/s3-5-visual-defects.md) / [s4](archive/s4-longform-render.md) / [s5](archive/s5-table-component.md) / [s6](archive/s6-export-ui.md)）；S7 收口记录见 [s7-closeout.md](s7-closeout.md)。验收矩阵见 [acceptance.md](acceptance.md)，性能/残余见 [results.md](results.md)。**v0.5.1 为 M3 收口补丁**（施工文档已归档 [archive/v0.5.1-closure.md](archive/v0.5.1-closure.md)），**v0.5.2 为收口补丁二**（门禁死代码 / spec 缺条款 / 证据入库 / 文档漂移 / 主按钮统一）。
+> 前置：M2 v0.4.2 收口（[M2 acceptance](../m2/acceptance.md)）；M3 主体版本 v0.5.0 已合入 `main` 并打 annotated tag、同名分支已删除；v0.5.1 同样已合入并删分支；本收口补丁二分支 `v0.5.2`，版本 0.5.2。
+> 契约：[spec.md](../spec.md)（v0.40）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3](../roadmap.md)
 
 ## 1. 范围
 
