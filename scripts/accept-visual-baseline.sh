@@ -2,7 +2,7 @@
 # 视觉基线发布门（macOS，E1）：真实应用 + 真实 WKWebView + 窗口级截图 + marker 断言。
 #
 # 与 scripts/visual-regression.mjs 的分工：
-#   - visual-regression.mjs：headless Chrome + mock IPC，29 个状态 × 2 视口 = 39 张基线图，
+#   - visual-regression.mjs：headless Chrome + mock IPC，32 个状态 × 2 视口 = 42 张基线图，
 #     逐像素对拍 docs/design/visual-baseline/，是**内环**防回归手段（秒级、可本地跑）。
 #   - 本脚本：真实 Tauri 应用 + 真实 WKWebView，窗口级截图 + marker 机器断言，
 #     是**发布门**——补的是 headless Chromium 与 WKWebView 的渲染差异
@@ -25,9 +25,9 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-# 专用子目录：gates.sh 缺省落 docs/m3/evidence/v0.5.1/gates.txt，该目录一旦入库，
+# 专用子目录：gates.sh 缺省落 docs/m3/evidence/v<版本>/gates.txt，该目录一旦入库，
 # evidence-out.sh 守卫会拒绝写入；子目录是本脚本自己的落点。
-OUT="$ROOT/docs/m3/evidence/v0.5.1/visual-baseline"
+OUT="$(evidence_version_dir)/visual-baseline"
 FORCE=0
 SKIP_BUILD=0
 APP_PID=""
@@ -36,7 +36,7 @@ usage() {
   cat <<'EOF'
 用法：bash scripts/accept-visual-baseline.sh [--force] [--out <目录>] [--skip-build] [--help]
   --force       覆盖已存在的证据文件（缺省拒绝覆盖）
-  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.1/visual-baseline）
+  --out <目录>  证据目录（缺省 docs/m3/evidence/v<版本>/visual-baseline）
   --skip-build  跳过 pnpm tauri build（调试用；正式证据请勿加）
   --help        显示本帮助
 证据：vb-markers.jsonl / vb-summary.txt / vb-vault-{before,after}.sha256
@@ -343,7 +343,7 @@ echo "$HASH_AFTER" >"$DEST/vb-vault-after.sha256"
   echo "theme_attr=${THEME}"
   echo "vault_unchanged=$([ "$HASH_BEFORE" = "$HASH_AFTER" ] && echo yes || echo no)"
   echo "machine_assertions=longform_rendered(5x>=1),appearance_effective.theme_attr,vault_sha256"
-  echo "note=headless 内环见 scripts/visual-regression.mjs（29 状态 × 2 视口 = 39 张基线图，逐像素对拍）"
+  echo "note=headless 内环见 scripts/visual-regression.mjs（32 状态 × 2 视口 = 42 张基线图，逐像素对拍）"
 } >"$DEST/vb-summary.txt"
 
 echo "✓ 视觉基线发布门通过；证据：$DEST"

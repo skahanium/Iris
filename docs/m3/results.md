@@ -52,6 +52,7 @@
 | 12 | 证据 | 8 个 `accept-*.sh` / `perf-*.sh` 只记 `head=`、无脏树守卫（`gates.sh` 有）；`accept-visual-baseline.sh` 连 `head=` 都没有且自绕过证据守卫 | v0.6.0 S11 |
 | 13 | 证据 | `accept-m3-s5.sh` 仍走 `IRIS_TEST_TABLE_OPS` 钩子（`App.tsx` 直接 `dispatch(tableUiEffect)` + `runTableAction`，绕开 DOM）；S1-3 已修好真实拖选/键盘，前置就绪 | v0.6.0 S11 |
 | 14 | 门槛 | spec §4.1 的 **release 冷启动硬门槛**目前没有任何脚本能直接判定：`perf-gui.sh` 先 `write_loop --open-once` 预热索引（故是热缓存口径），`perf-release-blackbox.sh` 自述「不是纯 kernel 冷启动硬门槛」；本文件记的 1144ms 冷缓存无原始证据文件 | v0.6.0 S11 |
+| 16 | 证据 | 32 个视觉状态里只有 1 个有 E1（真实应用 + WKWebView）覆盖：`accept-visual-baseline.sh` 是**单状态**脚本，只等 `editor_ready` / `longform_rendered` / `appearance_effective` 三个 marker，不枚举 `states.mjs`。v0.5.2 新增的 3 个主按钮状态（30/31/32）因此只有 headless 覆盖 | v0.6.0 S11 评估；headless 内环仍是逐像素对拍，E1 缺口是既有结构性的（多数状态都没有） |
 | 15 | 口径 | v0.5.1 声称的「视觉回归连续两轮 0.000%」不成立：`16-link-completion` 因状态栏 save-state 的墙钟时间在两次运行间抖动 0.042% / 0.031%。v0.5.2 冻结 mock 的 `Date` 后 `--threshold 0` 零容差连跑两轮均 OK=42 | 已闭合（v0.5.2） |
 
 ## 4. M4 输入

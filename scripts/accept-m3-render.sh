@@ -35,7 +35,9 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m3/evidence/v0.5.1"
+OUT="$(evidence_version_dir)"
+# shellcheck source=lib/evidence-out.sh
+. "$ROOT/scripts/lib/evidence-out.sh"
 FORCE=0
 SKIP_BUILD=0
 
@@ -43,7 +45,7 @@ usage() {
   cat <<'EOF'
 用法：bash scripts/accept-m3-render.sh [--force] [--out <目录>] [--skip-build] [--help]
   --force       覆盖已存在的证据文件（缺省拒绝覆盖）
-  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.1）
+  --out <目录>  证据目录（缺省 docs/m3/evidence/v<版本>）
   --skip-build  跳过 pnpm tauri build（调试用；正式证据请勿加）
   --help        显示本帮助
 证据三件套：m3-render-markers.jsonl / m3-render-summary.txt /
@@ -72,6 +74,13 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# v0.5.3 自查 D5：本脚本原先既无历史目录守卫、也没 mkdir OUT（写 $OUT/$f 会直接失败）。
+# 改走 lib/evidence-out.sh 的守卫：拒历史里程碑目录 + 拒已有 git 跟踪文件的目录。
+OUT="$(IRIS_EVIDENCE_FORCE="$FORCE" evidence_guard_dir "$OUT")" || {
+  echo "  可执行做法：不指定 --out（写临时目录）/ --out <新目录> / 确需覆盖时追加 --force" >&2
+  exit 2
+}
 
 EVIDENCE_FILES=(
   m3-render-window.png

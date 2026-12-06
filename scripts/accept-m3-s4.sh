@@ -29,7 +29,9 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m3/evidence/v0.5.1"
+OUT="$(evidence_version_dir)"
+# shellcheck source=lib/evidence-out.sh
+. "$ROOT/scripts/lib/evidence-out.sh"
 FORCE=0
 SKIP_BUILD=0
 
@@ -37,7 +39,7 @@ usage() {
   cat <<'EOF'
 用法：bash scripts/accept-m3-s4.sh [--force] [--out <目录>] [--skip-build] [--help]
   --force       覆盖已存在的证据文件（缺省拒绝覆盖）
-  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.1）
+  --out <目录>  证据目录（缺省 docs/m3/evidence/v<版本>）
   --skip-build  跳过 pnpm tauri build（调试用；正式证据请勿加）
   --help        显示本帮助
 EOF
@@ -67,16 +69,14 @@ done
 # 证据输出守卫（维护规则 8）：--out 指向历史/已入库证据目录时拒绝
 # 历史里程碑证据目录（docs/m1a|m1b|m2/evidence）不得覆盖（维护规则 8）；
 # 当前里程碑目录只追加新证据，同名文件由下方 EVIDENCE_FILES 检查防覆盖。
-case "$OUT" in
-  *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)
-    if [ "$FORCE" -ne 1 ]; then
-      echo "拒绝执行：$OUT 是历史里程碑证据目录（docs/README 维护规则 8）" >&2
-      echo "  可执行做法：改用 --out docs/m3/evidence/v0.5.1/ / 追加 --force 确需覆盖" >&2
-      exit 2
-    fi
-    ;;
-esac
-OUT="$(mkdir -p "$OUT" && cd "$OUT" && pwd)"
+# v0.5.3 自查 D5：改走 lib/evidence-out.sh 的守卫。原内联 case 只拒
+# docs/(m1a|m1b|m2)/evidence，**不拒「目录内已有 git 已跟踪文件」**，且提示引导
+# `--force` 覆盖历史证据——v0.5.2 的 S4 把 v0.5.1/gates.txt 入库后，写死 v0.5.1 的
+# 缺省路径就成了「指向已入库历史证据」。
+OUT="$(IRIS_EVIDENCE_FORCE="$FORCE" evidence_guard_dir "$OUT")" || {
+  echo "  可执行做法：不指定 --out（写临时目录）/ --out <新目录> / 确需覆盖时追加 --force" >&2
+  exit 2
+}
 
 EVIDENCE_FILES=(
   m3-s4-wide.png
