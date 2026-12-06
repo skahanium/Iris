@@ -960,6 +960,10 @@ export function analyzeDialect(source: string): DialectStructure {
         // 区域 = 本行起到连续非空引用行止（与内核「QuoteParagraph 连续块合并」同口径）
         let regionTo = info.offset + info.raw.length;
         let k = i + 1;
+        // 注：相邻 callout 标记（无空行）**不会**产生两个 callout——quoteParaStart
+        // 要求 `!paraOpenBefore`（dialect.ts:751-752），同段落内的后续行不是段落起点，
+        // 第二行只是第一个 callout 的正文。不同段落由空行分隔，而空行已经会终止
+        // 这里的延伸。所以不存在「两个 callout 区域重叠」的情形。
         while (k < lines.length && infos[k].quoteDepth > 0 && !infos[k].blank) {
           regionTo = infos[k].offset + infos[k].raw.length;
           k += 1;

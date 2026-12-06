@@ -2,7 +2,7 @@
 // 脚注标记与页边注、窄屏退文末、标记显隐（spec §3.1）、语料驱动的渲染一致性。
 
 import { describe, expect, it, afterEach } from "vitest";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { sourceMode } from "../blockIds";
@@ -289,9 +289,90 @@ describe("S4 渲染：callout 与标记显隐", () => {
     expect(texts(view)).not.toContain("![流程示意]");
   });
 
-  it("源码模式下无渲染态组件", () => {
+  it("源码模式下无渲染态组件（含页边注层）", () => {
     const view = mount(FIXTURE, { source: true });
+    // 此前只查 contentDOM，而页边注挂在 view.dom（longformViews.ts 的 marginPlugin
+    // appendChild 到 view.dom）——断言恒真，源码模式下页边注层是否回退从未被验证。
+    // 修复前 renderContent 与 update 都不读 sourceMode / preserveRaw：切源码模式时
+    // 页边注保持旧内容不变，preserveRaw（索引不可用）下还可能显示过期内容。
     expect(view.contentDOM.querySelectorAll("[data-longform]").length).toBe(0);
+    expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(0);
+    expect(view.dom.querySelectorAll('[data-longform="fn-margin"]').length).toBe(0);
+  });
+
+  it("运行中切到源码模式 → 页边注层回退（facet 变化触发重建）", () => {
+    // sourceMode 是 Facet，动态切换要经 Compartment；mount() 是静态值。
+    const comp = new Compartment();
+    const state = EditorState.create({
+      doc: FIXTURE,
+      extensions: [
+        linkDisplayExtension(),
+        longformViewsExtension(),
+        comp.of(sourceMode.of(false)),
+        missingAssets.of(new Map()),
+        invalidLinks.of(new Map()),
+        preserveRaw.of(false),
+        EditorView.editable.of(true),
+      ],
+    });
+    const view = new EditorView({ state, parent: document.body });
+    views.push(view);
+    expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(2);
+    view.dispatch({ effects: comp.reconfigure(sourceMode.of(true)) });
+    // 修复前 update 的重建条件里没有 facet 变化项：页边注保持旧内容不变。
+    expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(0);
+  });
+});
+
+describe("S2-2c 点按进源码与相邻 callout", () => {
+  it("点按图题注 → 光标进入区间（CM6 posAtCoords 只落边界，严格重叠不算进入）", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const img = d.images.find((x) => x.figId === "flow")!;
+    const fig = view.contentDOM.querySelector(".cm-figure") as HTMLElement;
+    expect(fig).toBeTruthy();
+    fig.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    const sel = view.state.selection.main;
+    expect(sel.from).toBeGreaterThanOrEqual(img.from);
+    expect(sel.from).toBeLessThanOrEqual(img.to);
+  });
+
+  it("点按表题注 → 光标进入区间", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const t = d.tables[0];
+    const cap = view.contentDOM.querySelector(".cm-caption-table") as HTMLElement;
+    expect(cap).toBeTruthy();
+    cap.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    const sel = view.state.selection.main;
+    expect(sel.from).toBeGreaterThanOrEqual(t.from);
+    expect(sel.from).toBeLessThanOrEqual(t.to);
+  });
+
+  it("相邻 callout 标记（无空行）归同一段落，只产生一个 callout（与内核 QuoteParagraph 合并同口径）", () => {
+    // quoteParaStart 要求 `!paraOpenBefore`（dialect.ts:751-752）：同段落内的后续行
+    // 不是段落起点，第二行只是第一个 callout 的正文。不同段落由空行分隔，空行已经
+    // 会终止区域延伸——因此不存在「两个 callout 区域重叠、同一 .cm-line 同时拿到
+    // first 与 last」的情形。
+    const src = "> [!note] A\n> [!tip] B\n";
+    const d = analyzeDialect(src);
+    expect(d.callouts.length).toBe(1);
+    expect(d.callouts[0].type).toBe("note");
+    // 区域覆盖两行（连续非空引用行）
+    expect(d.callouts[0].to).toBe(src.trimEnd().length);
+
+    const view = mount(src);
+    for (const line of view.contentDOM.querySelectorAll(".cm-line")) {
+      const cls = line.className;
+      expect(cls.includes("cm-callout-first") && cls.includes("cm-callout-last")).toBe(false);
+    }
+  });
+
+  it("空行分隔的两个 callout 是两个独立区域", () => {
+    const src = "> [!note] A\n>\n> [!tip] B\n";
+    const d = analyzeDialect(src);
+    expect(d.callouts.length).toBe(2);
+    expect(d.callouts[0].to).toBeLessThanOrEqual(d.callouts[1].from);
   });
 });
 

@@ -501,6 +501,13 @@ interface ViewsResult {
    */
   atomic: DecorationSet;
   /**
+   * 可点按进源码的区间（插图 / 表题注）。CM6 对 widget 的 `posAtCoords` 只落区间
+   * **边界**，而 `overlaps` 是严格重叠（边界不算进入）——所以点了图注/表注不会显
+   * 源码，只能用方向键。S3 为此写了 `revealOnPointer`（longformDecor.ts:220-237），
+   * S4 未沿用。
+   */
+  reveal: Array<{ from: number; to: number }>;
+  /**
    * 文档文本与 BOM 偏移缓存。**仅 doc 变更时重算**——选区 / facet / mode 变化只重排
    * 装饰，复用这两个值。此前 `update` 用 `tr.selection`（语义是「事务显式设了选区」）
    * 触发整体重跑，而 `buildViews` 每次都 `state.doc.toString()`：3 万字文档每按一次
@@ -540,7 +547,7 @@ function buildViews(
   const raw = cached?.raw ?? state.doc.toString();
   const bom = cached?.bom ?? (raw.charCodeAt(0) === 0xfeff ? 1 : 0);
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
-    return { deco: Decoration.none, atomic: Decoration.none, raw, bom };
+    return { deco: Decoration.none, atomic: Decoration.none, reveal: [], raw, bom };
   }
   const mode = state.field(modeField);
   const d = state.field(dialectField);
@@ -549,6 +556,7 @@ function buildViews(
   const invalid = state.facet(invalidLinks);
   const ranges: Array<{ from: number; to: number; deco: Range<Decoration> }> = [];
   const atomic: Array<Range<Decoration>> = [];
+  const reveal: Array<{ from: number; to: number }> = [];
   const at = (p: number) => p + bom;
 
   // —— callout：行装饰恒在（卡片结构不随光标跳变），标记/前缀随光标显隐 ——
@@ -638,6 +646,7 @@ function buildViews(
     }).range(from, to);
     ranges.push({ from, to, deco: figDeco });
     atomic.push(figDeco);
+    reveal.push({ from, to });
     // 独占整行时给行加居中样式（设计屏 9：插图居中）
     const line = state.doc.lineAt(from);
     const covered =
@@ -664,6 +673,7 @@ function buildViews(
         widget: new TableCaptionWidget(t.number, t.caption, t.from),
       }).range(from, to),
     });
+    reveal.push({ from, to });
   }
 
   // —— 交叉引用与脚注标记（图内 alt 等嵌套处不重复改写） ——
@@ -758,6 +768,7 @@ function buildViews(
   return {
     deco: Decoration.set(ranges.map((r) => r.deco), true),
     atomic: Decoration.set(atomic, true),
+    reveal,
     raw,
     bom,
   };
@@ -892,8 +903,13 @@ const marginPlugin = ViewPlugin.fromClass(
     }
     update(u: ViewUpdate) {
       if (u.docChanged) this.notes = collectMarginNotes(u.state, viewsRawCache(u.state));
+      // facet 变化（源码模式 / preserveRaw）此前不在重建条件里：页边注保持旧内容。
+      const facetTouched =
+        u.startState.facet(sourceMode) !== u.state.facet(sourceMode) ||
+        u.startState.facet(preserveRaw) !== u.state.facet(preserveRaw);
       if (
         u.docChanged ||
+        facetTouched ||
         u.viewportChanged ||
         u.geometryChanged ||
         u.transactions.some((tr) => tr.effects.some((e) => e.is(modeChanged)))
@@ -923,8 +939,14 @@ const marginPlugin = ViewPlugin.fromClass(
     /** 只建元素、不读布局。 */
     renderContent() {
       this.root.replaceChildren();
+      // 源码模式 / 索引不可用：页边注层必须回退（spec §3.1「源码模式全部可见」）。
+      // 此前 renderContent 与 update 都不读这两个 facet——切源码模式时页边注保持旧
+      // 内容不变，preserveRaw（索引不可用）下还可能显示过期内容。装饰层
+      // （buildViews）有早退，页边注层没有，两侧不一致。
+      const st = this.view.state;
+      if (st.facet(sourceMode) || st.facet(preserveRaw)) return;
       if (this.notes.length === 0) return;
-      if (this.view.state.field(modeField) === "end") return; // 窄屏：文末列表接管
+      if (st.field(modeField) === "end") return; // 窄屏：文末列表接管
       for (const note of this.notes) {
         const el = tagRendered(document.createElement("div"), "fn-margin");
         el.className = "cm-margin-note";
@@ -1022,6 +1044,29 @@ const marginPlugin = ViewPlugin.fromClass(
 // ==================== 装配 ====================
 
 /** 长文组件渲染扩展（S4）：callout / 题注 / 交叉引用 / 脚注。 */
+/**
+ * 点按插图 / 表题注 → 光标进入区间（否则鼠标只能落在边界，源码不可编辑）。
+ * 范式照 `longformDecor.ts:220-237`。
+ */
+const revealOnPointer = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    const target = event.target;
+    if (!(target instanceof Element)) return false;
+    const host = target.closest(".cm-figure, .cm-caption-table");
+    if (!host) return false;
+    const pos = view.posAtDOM(host);
+    const range = view.state
+      .field(viewsField)
+      .reveal.find((r) => pos >= r.from && pos <= r.to);
+    if (!range) return false;
+    event.preventDefault();
+    view.dispatch({
+      selection: { anchor: Math.min(range.from + 1, range.to - 1) },
+    });
+    return true;
+  },
+});
+
 export function longformViewsExtension(): Extension {
   return [
     modeField,
@@ -1029,6 +1074,7 @@ export function longformViewsExtension(): Extension {
     viewsField,
     EditorView.decorations.from(viewsField, (v) => v.deco),
     EditorView.atomicRanges.of((view) => view.state.field(viewsField).atomic),
+    revealOnPointer,
     marginPlugin,
     EditorView.updateListener.of((u) => {
       lastView = u.view;
