@@ -236,7 +236,7 @@
 
 .cm-table td.cm-table-sel,
 .cm-table th.cm-table-sel {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--state-selected);
 }
 
 .cm-table td.cm-table-active,
