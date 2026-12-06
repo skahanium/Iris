@@ -21,8 +21,8 @@
 .moveError {
   margin-bottom: var(--sp-2);
   padding: var(--sp-1) var(--sp-2);
-  border-left: 2px solid var(--accent);
-  color: var(--accent);
+  border-left: 2px solid var(--danger);
+  color: var(--danger);
   font-size: var(--fs-sm);
   line-height: var(--lh-ui);
 }

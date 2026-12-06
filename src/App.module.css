@@ -111,13 +111,13 @@
  */
 .toastError {
   box-shadow:
-    inset 3px 0 0 var(--accent),
+    inset 3px 0 0 var(--danger),
     var(--shadow-popover);
 }
 
 .toastError svg {
   flex-shrink: 0;
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .toastAction {
@@ -166,23 +166,37 @@
   min-width: 0;
 }
 
-.externalBar {
+/*
+ * v0.6.0 S1：原先一个 .externalBar 服务两种状态——「文件已在外部删除或移动」（错误）
+ * 与「正在打开文件夹并建立索引」（提示）。共用 --accent 使两者视觉上不可区分，
+ * 也让「状态」与「品牌」混在一起。拆成两个类，各自取语义色。
+ */
+.externalBar,
+.indexingBar {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
-  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
   border-bottom: 1px solid var(--hairline);
   font-size: var(--fs-sm);
-  color: var(--accent);
+}
+
+.externalBar {
+  background: var(--danger-surface);
+  color: var(--danger);
+}
+
+.indexingBar {
+  background: var(--info-surface);
+  color: var(--info);
 }
 
 .externalBar button {
   padding: var(--sp-0-5) var(--sp-3);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--danger);
   border-radius: var(--radius);
   background: transparent;
-  color: var(--accent);
+  color: var(--danger);
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
   cursor: pointer;

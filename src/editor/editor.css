@@ -29,14 +29,14 @@
 }
 
 .cm-longform-error {
-  border-left: 2px solid var(--accent);
+  border-left: 2px solid var(--danger);
   padding-left: var(--sp-2);
 }
 
 .cm-longform-error-note {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  color: var(--accent);
+  color: var(--danger);
   margin-bottom: var(--sp-1);
   white-space: pre-wrap;
 }
@@ -98,11 +98,26 @@
   margin-bottom: 1.2em;
 }
 
-.cm-callout-warning,
-.cm-callout-caution,
+/*
+ * v0.6.0 S1：三个类型各自取语义色，不再共用朱砂（此前一个多选择器块把三者都
+ * 指向 --accent，使「状态」与「品牌」不可区分）。映射按 GitHub callout 语义：
+ * warning（黄）→ --warning；caution（红，风险最高）→ --danger；
+ * important（紫，四色体系无对应）→ --info。note / tip 保持中性 --text-secondary，
+ * quote / unknown 保持 --muted 色条 + --text-secondary 标签。
+ */
+.cm-callout-warning {
+  --callout-bar: var(--warning);
+  --callout-tag-ink: var(--warning);
+}
+
+.cm-callout-caution {
+  --callout-bar: var(--danger);
+  --callout-tag-ink: var(--danger);
+}
+
 .cm-callout-important {
-  --callout-bar: var(--accent);
-  --callout-tag-ink: var(--accent);
+  --callout-bar: var(--info);
+  --callout-tag-ink: var(--info);
 }
 
 .cm-callout-quote,
@@ -250,9 +265,9 @@
   display: inline-block;
   margin-right: var(--sp-2);
   padding: 0 var(--sp-1-5);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--danger);
   border-radius: var(--radius-sm);
-  color: var(--accent);
+  color: var(--danger);
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
 }

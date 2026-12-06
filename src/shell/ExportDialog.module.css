@@ -174,7 +174,7 @@
 .failTitle {
   font-size: var(--fs-lg);
   font-weight: 600;
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .failGuidance {

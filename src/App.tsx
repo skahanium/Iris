@@ -2751,7 +2751,7 @@ export default function App() {
                   </div>
                 )}
                 {navLock === "opening" && (
-                  <div className={styles.externalBar} role="status">
+                  <div className={styles.indexingBar} role="status">
                     正在打开文件夹并建立索引…
                   </div>
                 )}

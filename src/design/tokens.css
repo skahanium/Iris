@@ -34,6 +34,18 @@ textarea {
    */
   --hairline: rgba(43, 44, 46, 0.2);
   --accent: #b03a2e;
+  /*
+   * 语义色（v0.6.0 S1）：只表达状态，不参与品牌表达；不得用于「当前项 / 选中 / 链接」。
+   * --danger 必须与朱砂可区分：同为红系但色相差约 20°（ΔRGB 54）。
+   * 三者都在 shell/paper/panel 上 ≥4.5:1（实测 danger 8.22/7.31/7.79、
+   * warning 6.30/5.60/5.97、info 6.92/6.15/6.56）。
+   * --success 本版本不定义：当前无任何成功态样式，定义了会被规则 8（死 token）拦下。
+   */
+  --danger: #8c1843;
+  --warning: #7a5200;
+  --info: #2f5680;
+  --danger-surface: color-mix(in srgb, var(--danger) 10%, var(--paper));
+  --info-surface: color-mix(in srgb, var(--info) 10%, var(--paper));
   --muted: rgba(43, 44, 46, 0.55);
   /* 可读次要文本：目标在 shell/paper 上 ≥4.5:1；muted 只留给图标与装饰 */
   --text-secondary: #5f5b55;
@@ -140,6 +152,13 @@ textarea {
    * 危险按钮）全部低于 AA 4.5:1。#e8705f 实测 5.43 / 4.92 / 4.53:1。
    */
   --accent: #e8705f;
+  /* 语义色深色档：danger 6.27/6.93/5.78、warning 6.64/7.33/6.12、info 6.05/6.68/5.58
+     （paper/shell/panel），与 --accent 的 ΔRGB 67 / 92 / 128。 */
+  --danger: #f08a9c;
+  --warning: #d9a441;
+  --info: #7fa8d9;
+  --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--paper));
+  --info-surface: color-mix(in srgb, var(--info) 12%, var(--paper));
   --muted: rgba(232, 228, 220, 0.55);
   --text-secondary: #b8b2a8;
   --overlay: rgba(0, 0, 0, 0.45);

@@ -170,10 +170,10 @@
 .error {
   margin: 0 0 var(--sp-3);
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--danger);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
   font-size: var(--fs-sm);
   line-height: 1.7;
 }

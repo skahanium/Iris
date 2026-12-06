@@ -99,7 +99,7 @@
 }
 
 .errorButton[aria-expanded="true"] {
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .errorButton:disabled {
@@ -139,7 +139,7 @@
   flex-shrink: 0;
   max-width: 45%;
   font-family: var(--font-mono);
-  color: var(--accent);
+  color: var(--danger);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

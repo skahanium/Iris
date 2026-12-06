@@ -231,7 +231,7 @@
 }
 
 .row[data-error="true"] td:first-child {
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset 2px 0 0 var(--danger);
 }
 
 .numeric {
@@ -244,7 +244,7 @@
   align-items: center;
   vertical-align: middle;
   margin-left: var(--sp-1-5);
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .status {
@@ -262,10 +262,10 @@
   gap: var(--sp-1);
   margin: var(--sp-2) var(--content-gutter) 0;
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--danger);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  color: var(--danger);
   font-size: var(--fs-sm);
   line-height: 1.7;
 }

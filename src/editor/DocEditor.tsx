@@ -177,9 +177,9 @@ const EDITOR_THEME_SPEC = {
   },
   ".cm-invalid-link": {
     padding: "0 var(--sp-1)",
-    border: "1px dashed var(--accent)",
+    border: "1px dashed var(--warning)",
     borderRadius: "var(--radius-sm)",
-    color: "var(--accent)",
+    color: "var(--warning)",
     fontFamily: "var(--font-ui)",
     fontSize: "var(--fs-xs)",
     verticalAlign: "1px",

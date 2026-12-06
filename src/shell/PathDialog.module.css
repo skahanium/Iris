@@ -34,7 +34,7 @@
 
 .error {
   margin: var(--sp-2) 0 0;
-  color: var(--accent);
+  color: var(--danger);
   font-size: var(--fs-xs);
 }
 
