@@ -243,11 +243,55 @@ describe("S4 渲染：脚注", () => {
     expect(preview.style.display).toBe("none");
   });
 
-  it("脚注定义块样式化并隐藏 `[^label]:` 标记", () => {
+  it("脚注定义块折叠为徽记（页边注承载内容，正文不再重复同一段文本）", () => {
     const view = mount(FIXTURE);
-    expect(view.contentDOM.querySelectorAll(".cm-fn-def").length).toBe(2);
-    expect(view.contentDOM.querySelectorAll(".cm-fn-def-badge").length).toBe(2);
+    // 折叠态：整块替换为一行徽记，不再有 .cm-fn-def 行装饰
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def").length).toBe(0);
+    const collapsed = view.contentDOM.querySelectorAll(".cm-fn-def-collapsed");
+    expect(collapsed.length).toBe(2);
+    expect(collapsed[0].getAttribute("role")).toBe("button");
+    expect(collapsed[0].getAttribute("tabindex")).toBe("0");
     expect(texts(view)).not.toContain("[^a]:");
+    // 脚注正文只出现在页边注，正文流里不再重复（此前两种视口下各出现两次）
+    expect(texts(view)).not.toContain("甲——第一条脚注。");
+    expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(2);
+  });
+
+  it("光标进入定义块 → 展开源码", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const f = d.footnotes[0];
+    view.dispatch({ selection: { anchor: f.from + 2 } });
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def").length).toBeGreaterThan(0);
+    expect(texts(view)).toContain("甲——第一条脚注。");
+    // 光标离开 → 重新折叠
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def-collapsed").length).toBe(2);
+  });
+
+  it("点按折叠徽记 → 光标进入定义块（revealOnPointer）", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const f = d.footnotes[0];
+    const badge = view.contentDOM.querySelector(".cm-fn-def-collapsed") as HTMLElement;
+    expect(badge).toBeTruthy();
+    badge.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    const sel = view.state.selection.main;
+    expect(sel.from).toBeGreaterThanOrEqual(f.from);
+    expect(sel.from).toBeLessThanOrEqual(f.to);
+  });
+
+  it("折叠徽记键盘可达（Enter 展开）", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const f = d.footnotes[0];
+    const badge = view.contentDOM.querySelector(".cm-fn-def-collapsed") as HTMLElement;
+    badge.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    const sel = view.state.selection.main;
+    expect(sel.from).toBeGreaterThanOrEqual(f.from);
+    expect(sel.from).toBeLessThanOrEqual(f.to);
   });
 });
 
@@ -261,7 +305,13 @@ describe("S4 渲染：callout 与标记显隐", () => {
     const tags = [...view.contentDOM.querySelectorAll(".cm-callout-tag")].map(
       (el) => el.textContent,
     );
-    expect(tags).toEqual(["提示", "警告", "未知：weird"]);
+    // 屏 9 标签行 = 语义名（粗体）+ 原类型名（mono）。未知类型此前把原类型塞进标签
+    // 文字（「未知：weird」），与紧随其后的 mono `weird` 重复。
+    expect(tags).toEqual(["提示", "警告", "未知"]);
+    const types = [...view.contentDOM.querySelectorAll(".cm-callout-type")].map(
+      (el) => el.textContent,
+    );
+    expect(types).toEqual(["note", "warning", "weird"]);
     // 渲染态：`> ` 前缀与 `[!type]` 标记不可见
     expect(texts(view)).not.toContain("[!note]");
     expect(texts(view)).not.toContain("> note 卡片正文。");

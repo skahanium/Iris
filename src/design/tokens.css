@@ -60,6 +60,8 @@ textarea {
   --content-width: 68ch;
   /* 正文页左右留白（视图页 28px）；与 --row-h 同为布局常量，不是间距节奏步。 */
   --content-gutter: 28px;
+  /* 表格行高带（屏 9：32px）；与 --panel-tab-h 同值但语义不同，不复用。 */
+  --table-row-h: 32px;
 
   /* 间距 */
   --sp-0-5: 2px;

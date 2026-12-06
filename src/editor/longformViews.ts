@@ -83,7 +83,9 @@ const CALLOUT_LABELS: Record<string, string> = {
 };
 
 function calloutLabel(type: string): string {
-  return CALLOUT_LABELS[type] ?? `未知：${type}`;
+  // 未知类型只给语义名；原类型名由 `.cm-callout-type`（mono）承担，避免「未知：weird」
+  // 与紧随其后的 mono `weird` 重复。
+  return CALLOUT_LABELS[type] ?? "未知";
 }
 
 function isKnownCallout(type: string): boolean {
@@ -210,6 +212,12 @@ class CalloutTagWidget extends WidgetType {
     tag.className = known ? "cm-callout-tag" : "cm-callout-tag cm-callout-tag-unknown";
     tag.textContent = calloutLabel(this.type);
     wrap.appendChild(tag);
+    // 屏 9 标签行 = 粗体标签 + mono 原类型名。未知类型此前把原类型塞进标签文字
+    // （「未知：weird」），现在统一由这个 mono span 承担，标签只留语义名。
+    const type = document.createElement("span");
+    type.className = "cm-callout-type";
+    type.textContent = this.type;
+    wrap.appendChild(type);
     return wrap;
   }
 }
@@ -226,6 +234,71 @@ class FootnoteDefBadgeWidget extends WidgetType {
     span.className = "cm-fn-def-badge";
     span.textContent = `注 ${this.number ?? "?"}`;
     return span;
+  }
+}
+
+/**
+ * 折叠态的脚注定义块：页边注 / 文末注已承载内容，正文里只留一行可点按的徽记。
+ *
+ * 自带 mousedown / keydown 监听器而不是走 `revealOnPointer`：实测 block 替换 widget
+ * 的 mousedown 不进 CM6 的 `EditorView.domEventHandlers`（同文档里 `.cm-caption-table`
+ * 进、`.cm-fn-def-collapsed` 不进），所以直接在 toDOM(view) 里自持——与
+ * CrossrefWidget / FootnoteMarkerWidget 的 click/keydown 同一手法。
+ */
+class FootnoteDefCollapsedWidget extends WidgetType {
+  constructor(
+    readonly number: number | null,
+    readonly label: string,
+    readonly from: number,
+    readonly to: number,
+  ) {
+    super();
+  }
+  eq(other: FootnoteDefCollapsedWidget): boolean {
+    return (
+      other.number === this.number &&
+      other.label === this.label &&
+      other.from === this.from &&
+      other.to === this.to
+    );
+  }
+  ignoreEvent(): boolean {
+    return true; // 点按自持处理
+  }
+  get estimatedHeight(): number {
+    return 24;
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const div = tagRendered(document.createElement("div"), "fn-def-collapsed");
+    div.className = "cm-fn-def-collapsed";
+    div.setAttribute("role", "button");
+    div.tabIndex = 0;
+    div.setAttribute(
+      "aria-label",
+      `脚注 ${this.number ?? "?"} 的定义已折叠，内容在页边注；按 Enter 展开编辑`,
+    );
+    const badge = document.createElement("span");
+    badge.className = "cm-fn-def-badge";
+    badge.textContent = `注 ${this.number ?? "?"}`;
+    div.appendChild(badge);
+    const hint = document.createElement("span");
+    hint.className = "cm-fn-def-hint";
+    hint.textContent = "内容见页边注 · 点按展开";
+    div.appendChild(hint);
+    // 光标放进块内 → overlaps 成立 → 下次 buildViews 展开源码
+    const reveal = () => {
+      view.dispatch({ selection: { anchor: Math.min(this.from + 1, this.to - 1) } });
+    };
+    div.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      reveal();
+    });
+    div.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      reveal();
+    });
+    return div;
   }
 }
 
@@ -716,31 +789,50 @@ function buildViews(
     atomic.push(fnDeco);
   }
 
-  // —— 脚注定义块：小号样式 + 标记显隐（`[^label]: ` 换成「注 N」徽记） ——
+  // —— 脚注定义块 ——
+  //
+  // 页边注（宽屏）或文末注（窄屏）已承载脚注内容，定义块若继续留在正文流里，同一段
+  // 脚注文本会在屏幕上出现两次（屏 9 只呈现一次）。故：光标不在块内时整块折叠为一行
+  // 可点按的徽记；光标进入（或源码模式 / preserveRaw，buildViews 已早退）时展开源码。
+  // spec §3.5「页边槽」条款已按 ADR-0021 先例新增登记（只补未覆盖情况，不改既有条款）。
   for (const f of d.footnotes) {
     const from = at(f.from);
     const to = at(f.to);
     const firstLine = lineAt(from);
     const lastLine = lineAt(Math.max(from, to - 1));
-    for (let n = firstLine.number; n <= lastLine.number; n++) {
-      const line = state.doc.line(n);
-      ranges.push({
-        from: line.from,
-        to: line.from,
-        deco: Decoration.line({ class: "cm-fn-def" }).range(line.from),
-      });
+    if (overlaps(sel, from, to)) {
+      // 光标进入 → 显源码：行装饰 + `[^label]: ` 换成「注 N」徽记
+      for (let n = firstLine.number; n <= lastLine.number; n++) {
+        const line = state.doc.line(n);
+        ranges.push({
+          from: line.from,
+          to: line.from,
+          deco: Decoration.line({ class: "cm-fn-def" }).range(line.from),
+        });
+      }
+      const markerTo = at(f.bodyFrom);
+      if (markerTo > from) {
+        ranges.push({
+          from,
+          to: markerTo,
+          deco: Decoration.replace({
+            widget: new FootnoteDefBadgeWidget(f.number),
+          }).range(from, markerTo),
+        });
+      }
+      continue;
     }
-    if (overlaps(sel, from, to)) continue;
-    const markerTo = at(f.bodyFrom);
-    if (markerTo > from) {
-      ranges.push({
-        from,
-        to: markerTo,
-        deco: Decoration.replace({
-          widget: new FootnoteDefBadgeWidget(f.number),
-        }).range(from, markerTo),
-      });
-    }
+    // 折叠：整块替换为一行徽记（block 替换要求区间落在行首/行尾）
+    const collapsedFrom = firstLine.from;
+    const collapsedTo = lastLine.to;
+    ranges.push({
+      from: collapsedFrom,
+      to: collapsedTo,
+      deco: Decoration.replace({
+        block: true,
+        widget: new FootnoteDefCollapsedWidget(f.number, f.label, collapsedFrom, collapsedTo),
+      }).range(collapsedFrom, collapsedTo),
+    });
   }
 
   // —— 窄屏：文末脚注列表（页边注层在窄屏隐藏） ——
@@ -1048,21 +1140,37 @@ const marginPlugin = ViewPlugin.fromClass(
  * 点按插图 / 表题注 → 光标进入区间（否则鼠标只能落在边界，源码不可编辑）。
  * 范式照 `longformDecor.ts:220-237`。
  */
+const REVEAL_SELECTOR = ".cm-figure, .cm-caption-table";
+
+function revealInto(host: Element, view: EditorView): boolean {
+  const pos = view.posAtDOM(host);
+  const range = view.state
+    .field(viewsField)
+    .reveal.find((r) => pos >= r.from && pos <= r.to);
+  if (!range) return false;
+  view.dispatch({ selection: { anchor: Math.min(range.from + 1, range.to - 1) } });
+  return true;
+}
+
 const revealOnPointer = EditorView.domEventHandlers({
   mousedown(event, view) {
     const target = event.target;
     if (!(target instanceof Element)) return false;
-    const host = target.closest(".cm-figure, .cm-caption-table");
+    const host = target.closest(REVEAL_SELECTOR);
     if (!host) return false;
-    const pos = view.posAtDOM(host);
-    const range = view.state
-      .field(viewsField)
-      .reveal.find((r) => pos >= r.from && pos <= r.to);
-    if (!range) return false;
+    if (!revealInto(host, view)) return false;
     event.preventDefault();
-    view.dispatch({
-      selection: { anchor: Math.min(range.from + 1, range.to - 1) },
-    });
+    return true;
+  },
+  // 折叠态徽记是 role="button" + tabIndex=0，键盘必须等价可达
+  keydown(event, view) {
+    if (event.key !== "Enter" && event.key !== " ") return false;
+    const target = event.target;
+    if (!(target instanceof Element)) return false;
+    const host = target.closest(REVEAL_SELECTOR);
+    if (!host) return false;
+    if (!revealInto(host, view)) return false;
+    event.preventDefault();
     return true;
   },
 });

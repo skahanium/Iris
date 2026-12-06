@@ -120,17 +120,17 @@
         <!-- ⑤ Callout：note / warning；发丝描边 + 左侧色条 + 类型标签 + 标题行，无阴影 -->
         <div style="border:1px solid var(--hairline);border-left:3px solid var(--text-secondary);border-radius:6px;padding:10px 14px;margin:1.2em 0">
           <div style="display:flex;align-items:baseline;gap:8px;font-family:var(--font-ui);font-size:11px;color:var(--text-secondary)">
-            <span style="font-weight:600">提示</span><span style="font-family:var(--font-mono);color:var(--muted)">note</span>
+            <span style="font-weight:600">提示</span><span style="font-family:var(--font-mono);color:var(--text-secondary)">note</span>
           </div>
           <div style="font-family:var(--font-ui);font-size:13px;font-weight:600;margin:3px 0 5px">关于数值精度</div>
-          <div style="font-family:var(--font-ui);font-size:12.5px;color:var(--text-secondary);line-height:1.7">实现中建议在 float32 下计算 softmax，再将结果转回半精度，以降低溢出风险。</div>
+          <div style="font-family:var(--font-ui);font-size:13px;color:var(--text-secondary);line-height:1.7">实现中建议在 float32 下计算 softmax，再将结果转回半精度，以降低溢出风险。</div>
         </div>
         <div style="border:1px solid var(--hairline);border-left:3px solid var(--accent);border-radius:6px;padding:10px 14px;margin:1.2em 0">
           <div style="display:flex;align-items:baseline;gap:8px;font-family:var(--font-ui);font-size:11px;color:var(--accent)">
-            <span style="font-weight:600">警告</span><span style="font-family:var(--font-mono);color:var(--muted)">warning</span>
+            <span style="font-weight:600">警告</span><span style="font-family:var(--font-mono);color:var(--text-secondary)">warning</span>
           </div>
           <div style="font-family:var(--font-ui);font-size:13px;font-weight:600;margin:3px 0 5px">大矩阵注意显存</div>
-          <div style="font-family:var(--font-ui);font-size:12.5px;color:var(--text-secondary);line-height:1.7">注意力权重矩阵的显存占用与序列长度平方成正比。序列超过 4k 时应考虑分块或稀疏变体。</div>
+          <div style="font-family:var(--font-ui);font-size:13px;color:var(--text-secondary);line-height:1.7">注意力权重矩阵的显存占用与序列长度平方成正比。序列超过 4k 时应考虑分块或稀疏变体。</div>
         </div>
 
         <h3 style="font-size:1.15em;margin:1em 0 .6em">2.3.1 计算与实现</h3>
@@ -139,7 +139,7 @@
         <div style="margin:1.2em 0 0">
           <div style="text-align:center;font-family:var(--font-ui);font-size:11px;color:var(--text-secondary);margin-bottom:8px">表 1 · 各模型参数量对比</div>
           <!-- ④ 合并单元格表格：colspan 表头、细线、32px 行高 -->
-          <table style="width:100%;border-collapse:collapse;font-family:var(--font-ui);font-size:12.5px">
+          <table style="width:100%;border-collapse:collapse;font-family:var(--font-ui);font-size:13px">
             <thead>
               <tr style="height:32px">
                 <th rowspan="2" style="text-align:left;font-weight:600;border-bottom:1px solid var(--hairline);padding:0 12px 0 0">模型</th>
