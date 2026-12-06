@@ -412,9 +412,26 @@ class TableErrorWidget extends WidgetType {
   }
 }
 
-function buildTables(state: EditorState): DecorationSet {
-  if (state.facet(sourceMode) || state.facet(preserveRaw)) return Decoration.none;
-  const raw = state.doc.toString();
+interface TablesResult {
+  deco: DecorationSet;
+  /** 文档文本缓存：仅 doc 变更时重算。 */
+  raw: string;
+  /**
+   * 表块起点 → 解析结果（`null` = 坏表）。仅 doc 变更时重算——此前每次选区变化都
+   * 对**文档中每一张表**重跑 `parseBlock`，叠加 `state.doc.toString()`。
+   */
+  parsed: Map<number, Grid | null>;
+}
+
+function buildTables(
+  state: EditorState,
+  cached?: { raw: string; parsed: Map<number, Grid | null> },
+): TablesResult {
+  const raw = cached?.raw ?? state.doc.toString();
+  const parsed = cached?.parsed ?? new Map<number, Grid | null>();
+  if (state.facet(sourceMode) || state.facet(preserveRaw)) {
+    return { deco: Decoration.none, raw, parsed };
+  }
   const d = state.field(dialectField);
   const sel = state.selection.main;
   const ui = state.field(tableUiField);
@@ -422,10 +439,16 @@ function buildTables(state: EditorState): DecorationSet {
   for (const block of d.tableBlocks) {
     // 标记显隐：光标进入表块 → 显源码（严格重叠才算「进入」）
     if (sel.from < block.to && sel.to > block.from) continue;
-    let grid: Grid;
-    try {
-      grid = parseBlock(block, raw);
-    } catch {
+    let grid = parsed.get(block.from);
+    if (grid === undefined) {
+      try {
+        grid = parseBlock(block, raw);
+      } catch {
+        grid = null;
+      }
+      parsed.set(block.from, grid);
+    }
+    if (grid === null) {
       // 坏表：不替换（显示原文）+ 标错
       const line = state.doc.lineAt(block.from);
       ranges.push({
@@ -445,19 +468,27 @@ function buildTables(state: EditorState): DecorationSet {
     });
   }
   ranges.sort((a, b) => a.from - b.from || a.to - b.to);
-  return Decoration.set(ranges.map((r) => r.deco), true);
+  return { deco: Decoration.set(ranges.map((r) => r.deco), true), raw, parsed };
 }
 
-const tablesField = StateField.define<DecorationSet>({
+const tablesField = StateField.define<TablesResult>({
   create: (state) => buildTables(state),
   update: (value, tr) => {
+    // 三段式（照 longformDecor.ts:174-191）：doc 变更 → 全量重扫（含 raw 物化与
+    // 全部表块重解析）；选区 / ui / facet 变化 → 只重排装饰、复用缓存；其余原样返回。
+    //
+    // ⚠️ 原条件用 `tr.selection`（语义是「本事务**显式设置了**选区」）而非「选区变了」，
+    // 且无论如何都整体重跑 buildTables——`architecture.md:221` 对同类缺口的既定缓解是
+    // 「区间识别缓存进 StateField，仅 doc 变更重算」，这里把它违反了。
+    if (tr.docChanged) return buildTables(tr.state);
     const uiTouched = tr.effects.some((e) => e.is(setTableUi));
     const facetTouched =
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
-    return tr.docChanged || tr.selection || uiTouched || facetTouched
-      ? buildTables(tr.state)
-      : value;
+    if (uiTouched || facetTouched || !tr.startState.selection.eq(tr.state.selection)) {
+      return buildTables(tr.state, { raw: value.raw, parsed: value.parsed });
+    }
+    return value;
   },
 });
 
@@ -465,7 +496,7 @@ export function tableViewsExtension(): Extension {
   return [
     tableUiField,
     tablesField,
-    EditorView.decorations.from(tablesField, (v) => v),
+    EditorView.decorations.from(tablesField, (v) => v.deco),
   ];
 }
 

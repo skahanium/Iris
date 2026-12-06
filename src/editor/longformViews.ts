@@ -431,6 +431,22 @@ let lastView: EditorView | null = null;
 
 interface ViewsResult {
   deco: DecorationSet;
+  /**
+   * 文档文本与 BOM 偏移缓存。**仅 doc 变更时重算**——选区 / facet / mode 变化只重排
+   * 装饰，复用这两个值。此前 `update` 用 `tr.selection`（语义是「事务显式设了选区」）
+   * 触发整体重跑，而 `buildViews` 每次都 `state.doc.toString()`：3 万字文档每按一次
+   * 方向键都做一次 O(n) 字符串物化 + 全量装饰重建，`marginPlugin` 在 docChanged 时
+   * 再物化一次。`architecture.md:221` 对同类缺口的既定缓解是「区间识别缓存进
+   * StateField，仅 doc 变更重算」，`longformDecor.ts:174-191` 已是正确实现。
+   */
+  raw: string;
+  bom: number;
+}
+
+/** 供 marginPlugin 等旁路消费方复用 viewsField 的缓存（字段未装时返回 undefined）。 */
+function viewsRawCache(state: EditorState): { raw: string; bom: number } | undefined {
+  const v = state.field(viewsField, false);
+  return v ? { raw: v.raw, bom: v.bom } : undefined;
 }
 
 function overlaps(sel: { from: number; to: number }, from: number, to: number): boolean {
@@ -448,11 +464,16 @@ function coveredByLinkDisplay(
   return false;
 }
 
-function buildViews(state: EditorState): ViewsResult {
-  if (state.facet(sourceMode) || state.facet(preserveRaw)) return { deco: Decoration.none };
+function buildViews(
+  state: EditorState,
+  cached?: { raw: string; bom: number },
+): ViewsResult {
+  const raw = cached?.raw ?? state.doc.toString();
+  const bom = cached?.bom ?? (raw.charCodeAt(0) === 0xfeff ? 1 : 0);
+  if (state.facet(sourceMode) || state.facet(preserveRaw)) {
+    return { deco: Decoration.none, raw, bom };
+  }
   const mode = state.field(modeField);
-  const raw = state.doc.toString();
-  const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
   const d = state.field(dialectField);
   const sel = state.selection.main;
   const missing = state.facet(missingAssets);
@@ -669,6 +690,8 @@ function buildViews(state: EditorState): ViewsResult {
   ranges.sort((a, b) => a.from - b.from || a.to - b.to);
   return {
     deco: Decoration.set(ranges.map((r) => r.deco), true),
+    raw,
+    bom,
   };
 }
 
@@ -685,15 +708,23 @@ function crossrefTargetPos(
 const viewsField = StateField.define<ViewsResult>({
   create: (state) => buildViews(state),
   update: (value, tr) => {
+    // 三段式（照 longformDecor.ts:174-191）：doc 变更 → 全量重扫（含 raw 物化）；
+    // 选区 / facet / mode 变化 → 只重排装饰、复用缓存；其余原样返回。
+    //
+    // ⚠️ 原条件用的是 `tr.selection`（语义是「本事务**显式设置了**选区」），
+    // 不是「选区变了」——与 longformDecor 的 `!tr.startState.selection.eq(...)`
+    // 不等价，且无论如何都会触发全量 toString()。
+    if (tr.docChanged) return buildViews(tr.state);
     const modeTouched = tr.effects.some((e) => e.is(modeChanged));
     const facetTouched =
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw) ||
       tr.startState.facet(missingAssets) !== tr.state.facet(missingAssets) ||
       tr.startState.facet(invalidLinks) !== tr.state.facet(invalidLinks);
-    return tr.docChanged || tr.selection || modeTouched || facetTouched
-      ? buildViews(tr.state)
-      : value;
+    if (modeTouched || facetTouched || !tr.startState.selection.eq(tr.state.selection)) {
+      return buildViews(tr.state, { raw: value.raw, bom: value.bom });
+    }
+    return value;
   },
 });
 
@@ -706,9 +737,14 @@ interface MarginNote {
   body: string;
 }
 
-function collectMarginNotes(state: EditorState): MarginNote[] {
-  const raw = state.doc.toString();
-  const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
+function collectMarginNotes(
+  state: EditorState,
+  cached?: { raw: string; bom: number },
+): MarginNote[] {
+  // 复用 viewsField 的缓存：此前这里在 docChanged 时**再**做一次全文物化
+  // （viewsField 已经物化过一遍），一次击键两遍。
+  const raw = cached?.raw ?? state.doc.toString();
+  const bom = cached?.bom ?? (raw.charCodeAt(0) === 0xfeff ? 1 : 0);
   const d = state.field(dialectField);
   // 一条脚注一条页边注（屏 9），锚定在**首次引用**处；重复引用同号不重复内容
   // （与导出侧「页底不重复内容」同口径）
@@ -745,7 +781,7 @@ const marginPlugin = ViewPlugin.fromClass(
       this.preview = document.createElement("div");
       this.preview.className = "cm-fn-preview";
       this.preview.style.display = "none";
-      this.notes = collectMarginNotes(view.state);
+      this.notes = collectMarginNotes(view.state, viewsRawCache(view.state));
       view.dom.appendChild(this.root);
       view.dom.appendChild(this.preview);
       // 内容渲染不读布局（构造/update 阶段读布局会被 CM6 判定插件 crash）；
@@ -787,7 +823,7 @@ const marginPlugin = ViewPlugin.fromClass(
       }
     }
     update(u: ViewUpdate) {
-      if (u.docChanged) this.notes = collectMarginNotes(u.state);
+      if (u.docChanged) this.notes = collectMarginNotes(u.state, viewsRawCache(u.state));
       if (
         u.docChanged ||
         u.viewportChanged ||
