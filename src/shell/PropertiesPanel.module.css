@@ -235,6 +235,10 @@
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
   cursor: pointer;
+  /* v0.5.2 S7 补：`.typeRow` 里 <select class="control"> 是 width:100%，会把按钮挤到
+     折行（「设」/「置」两行）。新加的 30-property-type-confirm 视觉状态拍到了这个缺陷。 */
+  flex: none;
+  white-space: nowrap;
   transition:
     background-color var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease),
