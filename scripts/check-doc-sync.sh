@@ -128,18 +128,25 @@ check() {
   # main 新建）」就是过期状态——此前 STALE_PATTERNS 只有 4 条硬编码措辞，抓不到这类
   # 「分支已删但文档仍写分支存在」。判据：docs/m3/README.md 或 plan.md 的分支行若写
   # 「自 main 新建」/「从 main 新建」且该版本已在 roadmap §1.3 标为已合入，即失败。
-  local merged_ver
-  merged_ver="$(grep -oE '\| v[0-9]+\.[0-9]+\.[0-9]+ \|[^|]*\|[^|]*已合入' "$root/docs/roadmap.md" 2>/dev/null |
-    sed -E 's/^\| (v[0-9.]+) .*/\1/' | head -1 || true)"
-  if [ -n "$merged_ver" ]; then
-    local entry hit
-    for entry in "$root/docs/m3/README.md" "$root/docs/m3/plan.md"; do
-      [ -f "$entry" ] || continue
-      hit="$(grep -nE "分支 \`?${merged_ver}\`?[^。]*(自|从) \`?main\`? 新建" "$entry" | head -1 || true)"
-      if [ -n "$hit" ]; then
-        fail "$entry 把已合入并删除的分支 ${merged_ver} 写成活分支：$hit"
-      fi
-    done
+  #
+  # 必须遍历**全部**已合入版本：初版用 `head -1` 只取第一个（v0.4.0），于是对真实仓库里
+  # 的 v0.5.0 漏判——docs/m3/README.md:4 恰恰写着「M3 主体分支 `v0.5.0`（自 `main` 新建…）」，
+  # 正是该拦的形态。门禁存在但打不中，与假自检同类。
+  local merged_versions
+  merged_versions="$(grep -oE '\| v[0-9]+\.[0-9]+\.[0-9]+ \|[^|]*\|[^|]*已合入' "$root/docs/roadmap.md" 2>/dev/null |
+    sed -E 's/^\| (v[0-9.]+) .*/\1/' || true)"
+  if [ -n "$merged_versions" ]; then
+    local ver entry hit
+    while IFS= read -r ver; do
+      [ -z "$ver" ] && continue
+      for entry in "$root/docs/m3/README.md" "$root/docs/m3/plan.md"; do
+        [ -f "$entry" ] || continue
+        hit="$(grep -nE "分支 \`?${ver}\`?[^。]*(自|从) \`?main\`? 新建" "$entry" | head -1 || true)"
+        if [ -n "$hit" ]; then
+          fail "$entry 把已合入并删除的分支 ${ver} 写成活分支：$hit"
+        fi
+      done
+    done <<<"$merged_versions"
   fi
 
   # 4) 归档文档必须带归档 banner（规则 8）；目录不存在则跳过

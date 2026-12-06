@@ -24,6 +24,9 @@ WORK="$(mktemp -d)"
 VAULT="$ROOT/dogfood/m3"
 EV="$WORK/evidence"
 OUT="$ROOT/docs/m3/evidence/v0.5.1"
+# 进度截图口径：skipped = 导出过快未截到进度态（显式 SKIP，不复制 form 图冒充）。
+# 必须初始化：set -u 下若 A1 段未执行，summary 引用它会崩。
+PROGRESS_CAPTURE="not-run"
 FORCE=0
 SKIP_BUILD=0
 

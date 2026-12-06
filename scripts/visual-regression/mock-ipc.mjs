@@ -1,7 +1,7 @@
 // 视觉回归用的 Tauri IPC mock（注入到页面的 init script 源码）。
 //
 // 真实应用需要 Rust 内核与 OS 窗口；视觉回归只关心「给定 IPC 响应下前端渲染成什么」，
-// 所以注入 window.__TAURI_INTERNALS__ 把 21 个只读命令 + 事件 + 对话框桩掉。
+// 所以注入 window.__TAURI_INTERNALS__ 把 23 个命令 handler + 4 个 plugin 桩 + 事件 + 对话框桩掉。
 // 做法沿用 docs/m2/evidence/v0.4.0/browser-render-notes.md（当时是手工 DevTools，
 // 仓库未留脚本），此处固化为可复跑资产。
 //

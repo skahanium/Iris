@@ -20,7 +20,9 @@ scan() {
       */lib/evidence-out.sh) continue ;;      # 守卫自身
       */check-evidence-writes.sh) continue ;; # 本门禁的自检夹具必然含该字面量
     esac
-    hits="$(grep -nE '(^|[^*])docs/(m1a|m1b|m2)/evidence' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' || true)"
+    # 注释剔除必须同时认 shell 的 `#`、JS 的 `//` 与块注释续行 `*`——扩到 .mjs 后
+    # 只认 `#` 会把 mock-ipc.mjs 注释里的历史路径引用误判为写死路径。
+    hits="$(grep -nE '(^|[^*])docs/(m1a|m1b|m2)/evidence' "$f" | grep -vE '^[0-9]+:[[:space:]]*(#|//|/\*|\*)' || true)"
     if [ -n "$hits" ]; then
       echo "违规：$f 写死历史里程碑证据路径（改用 scripts/lib/evidence-out.sh）："
       echo "$hits" | sed 's/^/    /'
@@ -38,12 +40,16 @@ self_test() {
   printf '%s\n' '#!/usr/bin/env bash' 'echo x >"$ROOT/docs/m2/evidence/v0.4.1/f.txt"' >"$tmp/bad/b.sh"
   printf '%s\n' '#!/usr/bin/env bash' '. "$ROOT/scripts/lib/evidence-out.sh"' 'OUT="$(evidence_out x)"' >"$tmp/good/c.sh"
   printf '%s\n' '#!/usr/bin/env bash' '# 注释里的 docs/m1a/evidence 不算' 'OUT="$(evidence_out x)"' >"$tmp/good/d.sh"
+  # .mjs 侧：// 行注释与块注释续行都不算写死路径（扩到 .mjs 后的回归锁）
+  printf '%s\n' '// 沿用 docs/m2/evidence/v0.4.0/browser-render-notes.md 的做法' 'export const x = 1;' >"$tmp/good/f.mjs"
+  printf '%s\n' '/* 块注释：docs/m1b/evidence/v0.3.0' ' * 续行也算注释 */' 'export const y = 2;' >"$tmp/good/g.mjs"
+  printf '%s\n' 'export const bad = "docs/m1a/evidence/v0.2.3";' >"$tmp/bad/h.mjs"
   printf '%s\n' '#!/usr/bin/env bash' 'case "$abs" in' '  *docs/m1a/evidence* | *docs/m1b/evidence*) exit 2 ;;' 'esac' >"$tmp/guard/e.sh"
 
   FAILED=0
   scan "$tmp/bad" >/dev/null 2>&1 || true
   if [ "$FAILED" -eq 1 ]; then
-    echo "自检通过：写死历史证据路径被拦截"
+    echo "自检通过：写死历史证据路径被拦截（含 .mjs）"
   else
     echo "自检失败：写死历史证据路径未被拦截" >&2
     exit 1
