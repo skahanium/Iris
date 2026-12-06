@@ -12,7 +12,11 @@ import {
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { sourceMode } from "./blockIds";
+import { dialectField } from "./dialectField";
 import { linkViews, type LinkView } from "./linkViews";
+
+/** callout 标记 `[!type]`：与 `dialect.ts` 的 `CALLOUT_LINE` 同口径（仅小写）。 */
+const CALLOUT_MARKER = /^\[![a-z0-9]+\]$/;
 
 type LinkDisplay = {
   decorations: DecorationSet;
@@ -174,10 +178,43 @@ function build(state: EditorState): LinkDisplay {
   const ranges: Array<{ from: number; to: number; deco: Decoration }> = [];
   const hiddenRanges: Array<{ from: number; to: number }> = [];
 
+  // —— 让位给长文方言 ——
+  //
+  // Lezer 把 S4 的三种括号记法**全部**解析成 Link 节点（实测）：
+  //   `[^a]与重复[^a]`  → 一个 Link [0,11]，横跨两个脚注引用与中间正文
+  //                        （`[^a]:` 是合法链接引用定义，所有 `[^a]` 都成真链接）
+  //   `[@fig:flow]`     → Link [0,11]
+  //   `> [!note] 标题`   → Link [2,9]
+  // linkDisplay 对 Link 节点**无条件**隐藏 `[`、给 from+1..textEnd 打 cm-link-text、
+  // 隐藏 `]`。后果有二：① 两个脚注引用之间的普通正文被渲染成朱砂下划线**假链接**
+  // （实机取证 `与重复` = rgb(176,58,46) + underline，已在库基线里）；② 光标进入时
+  // longformViews 不加 replace，标记显隐（spec §3.1）对 callout / 交叉引用 / 脚注
+  // 三类全部失效——用户编辑时看不到自己在改的括号。
+  //
+  // 与 longformViews.ts:424-433 的 coveredByLinkDisplay 是同一类「让位」判据，
+  // 方向相反：那边是 longformViews 让给 linkDisplay，这边是 linkDisplay 让给方言。
+  const dialect = state.field(dialectField, false);
+  // dialect 区间是「已剥 BOM」坐标（dialect.ts:823-825），需补偿。
+  const bom = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const claimedByDialect = (from: number, to: number): boolean => {
+    if (!dialect) return false;
+    const a = from - bom;
+    const b = to - bom;
+    // 严格重叠（与 longformViews.ts:420-422 的 overlaps 同口径）
+    for (const r of dialect.footnoteRefs) if (a < r.to && b > r.from) return true;
+    for (const r of dialect.crossrefs) if (a < r.to && b > r.from) return true;
+    return false;
+  };
+
   tree.iterate({
     enter: (node) => {
       if (node.name !== "Link" && node.name !== "Image") return;
       const raw = text.slice(node.from, node.to);
+      // 方言已接管的 Link 整节点跳过（不下降子节点）：脚注引用 / 交叉引用由
+      // longformViews 的 widget 渲染，callout 标记由 CalloutTagWidget 渲染。
+      if (node.name === "Link" && (claimedByDialect(node.from, node.to) || CALLOUT_MARKER.test(raw))) {
+        return false;
+      }
       const missing = missingMap.get(raw);
       const invalid = invalidMap.get(raw);
 

@@ -26,13 +26,13 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { assetUrl } from "../ipc/commands";
 import { NARROW_MAX } from "../shell/breakpoints";
 import { sourceMode } from "./blockIds";
-import {
-  analyzeDialect,
-  CALLOUT_TYPES,
-  type DialectStructure,
-  type ImageDialect,
-} from "./dialect";
+import { CALLOUT_TYPES, type ImageDialect } from "./dialect";
+import { dialectField, type DialectStructure } from "./dialectField";
 import { invalidLinks, missingAssets, preserveRaw } from "./linkDisplay";
+
+// 解析层缓存的宿主是 ./dialectField（linkDisplay 也要读它，放这里会成环）。
+// 此处 re-export 以保持 App.tsx / tableViews.ts / 测试的既有 import 不变。
+export { dialectField };
 
 /** 页边槽模式：rail = 右侧页边注；end = 窄屏退化为文末脚注列表。 */
 export type MarginMode = "rail" | "end";
@@ -53,12 +53,6 @@ function isNarrow(): boolean {
     window.matchMedia(`(max-width: ${NARROW_MAX}px)`).matches
   );
 }
-
-// —— 解析层缓存（仅 doc 变更时重算；selection 变化只重排装饰）。S5 表格组件共享此缓存。——
-export const dialectField = StateField.define<DialectStructure>({
-  create: (state) => analyzeDialect(state.doc.toString()),
-  update: (value, tr) => (tr.docChanged ? analyzeDialect(tr.state.doc.toString()) : value),
-});
 
 /**
  * 打上 `data-longform` / `data-longform-state` 标记。

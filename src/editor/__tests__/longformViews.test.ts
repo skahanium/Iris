@@ -7,7 +7,12 @@ import { EditorView } from "@codemirror/view";
 
 import { sourceMode } from "../blockIds";
 import { analyzeDialect, type DialectStructure } from "../dialect";
-import { invalidLinks, missingAssets, preserveRaw } from "../linkDisplay";
+import {
+  invalidLinks,
+  linkDisplayExtension,
+  missingAssets,
+  preserveRaw,
+} from "../linkDisplay";
 import { longformViewsExtension } from "../longformViews";
 
 const FIXTURE = `---
@@ -67,6 +72,10 @@ function mount(
     const state = EditorState.create({
       doc,
       extensions: [
+        // 必须同时装 linkDisplayExtension：真实装配下两者共存，而 Lezer 把
+        // `[^a]与重复[^a]` / `[@fig:x]` / `[!note]` 都解析成 Link 节点——只装
+        // longformViewsExtension 时冲突在测试里根本不存在（曾因此全绿）。
+        linkDisplayExtension(),
         longformViewsExtension(),
         sourceMode.of(opts.source ?? false),
         missingAssets.of(new Map()),
@@ -369,4 +378,57 @@ describe("S4 渲染：语料一致性（渲染侧）", () => {
       expect(marks).toEqual(expected);
     });
   }
+});
+
+describe("S1-2 linkDisplay 与长文方言的让位", () => {
+  // Lezer 把 S4 的三种括号记法**全部**解析成 Link 节点（实测）：
+  //   `[^a]与重复[^a]` → 一个 Link，横跨两个脚注引用与中间正文
+  //                       （`[^a]:` 是合法链接引用定义，所有 `[^a]` 都成真链接）
+  //   `[@fig:flow]`    → Link
+  //   `> [!note] 标题`  → Link
+  // linkDisplay 对 Link 节点无条件隐藏 `[` / `]` 并给中间内容打 cm-link-text。
+  // 不让位时「与重复」被渲染成朱砂下划线假链接（实机取证 rgb(176,58,46) +
+  // underline，已在入库基线与 m3-s4-wide.png 里），且光标进入时括号消失。
+
+  it("相邻脚注引用之间的正文不被 linkDisplay 染成链接", () => {
+    const view = mount(FIXTURE);
+    const marks = [...view.contentDOM.querySelectorAll(".cm-link-text")].map(
+      (el) => el.textContent ?? "",
+    );
+    expect(marks.some((t) => t.includes("与重复"))).toBe(false);
+    // 渲染态下脚注标记由 widget 取代，正文里只剩「与重复」本身
+    expect(texts(view)).toContain("与重复");
+  });
+
+  it("交叉引用由 longformViews 渲染，linkDisplay 不重复接管", () => {
+    const view = mount(FIXTURE);
+    expect(texts(view)).not.toContain("[@fig:flow]");
+    expect(count(view, "crossref")).toBe(5);
+  });
+
+  it("光标进入交叉引用 → 源码里的 `[@fig:flow]` 括号完整可见", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const x = d.crossrefs[0];
+    view.dispatch({ selection: { anchor: x.from + 2 } });
+    // 标记显隐（spec §3.1）：光标所在结构内必须看到完整语法标记。
+    // 让位前 linkDisplay 无条件隐藏方括号，用户看到的是 `@fig:flow`。
+    expect(texts(view)).toContain("[@fig:flow]");
+  });
+
+  it("光标进入脚注引用 → 源码里的 `[^a]` 括号完整可见", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const r = d.footnoteRefs[0];
+    view.dispatch({ selection: { anchor: r.from + 2 } });
+    expect(texts(view)).toContain("[^a]");
+  });
+
+  it("callout 标记 `[!note]` 光标进入时括号完整可见", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const c = d.callouts[0];
+    view.dispatch({ selection: { anchor: c.from + 2 } });
+    expect(texts(view)).toContain("[!note]");
+  });
 });
