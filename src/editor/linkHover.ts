@@ -1,15 +1,23 @@
 // S4：块引用悬停卡 —— 悬停链接显示目标文档/块、快照与来源。只读，不改文档。
 
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
-import { markdownLanguage } from "@codemirror/lang-markdown";
 import type { Extension } from "@codemirror/state";
+import { ensureSyntaxTree } from "@codemirror/language";
+import { markdownLanguage } from "@codemirror/lang-markdown";
 import { linkViews } from "./linkViews";
 
 type SyntaxChainNode = { name: string; from: number; to: number; parent: SyntaxChainNode | null };
 
+/**
+ * v0.6.0 S8：优先用 CM6 的增量树（`ensureSyntaxTree`）——`pos` 是悬停点，
+ * 增量树通常已覆盖；`ensureSyntaxTree` 保证覆盖到 pos，超时回退全文档解析。
+ * 不用裸 `syntaxTree`：它可能返回部分树，pos 落在未解析区时拿不到 Link 节点。
+ */
 function linkRawAt(view: EditorView, pos: number): { raw: string; from: number; to: number } | null {
   const text = view.state.doc.toString();
-  const tree = markdownLanguage.parser.parse(text);
+  const tree =
+    ensureSyntaxTree(view.state, pos, 50) ??
+    markdownLanguage.parser.parse(text);
   let node = tree.resolveInner(pos, -1) as unknown as SyntaxChainNode | null;
   while (node) {
     if (node.name === "Link") {

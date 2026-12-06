@@ -10,6 +10,7 @@ import {
 import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import { markdownLanguage } from "@codemirror/lang-markdown";
+import { ensureSyntaxTree } from "@codemirror/language";
 import { executeCommand, linkCandidates } from "../ipc/commands";
 import type { LinkCandidate } from "../ipc/bindings/LinkCandidate";
 
@@ -68,9 +69,20 @@ export function sanitizeTransientWikilinks(text: string): string {
   return out.join("");
 }
 
-/** 光标是否位于代码块/行内代码中；补全与保存守卫共用同一判定。 */
+/**
+ * 光标是否位于代码块/行内代码中；补全与保存守卫共用同一判定。
+ *
+ * v0.6.0 S8：优先用 CM6 的增量树（`ensureSyntaxTree`）而非每次
+ * `markdownLanguage.parser.parse(state.doc.toString())` 全文档重解析。
+ * **必须用 `ensureSyntaxTree` 而不是 `syntaxTree`**：后者可能返回**部分树**
+ * （CM6 按视口增量解析），pos 落在未解析区时 `resolveInner` 只会拿到顶层节点，
+ * 「在代码里」会被误判为 false。`ensureSyntaxTree(state, pos, 50)` 保证覆盖到 pos；
+ * 超时（返回 null）或 state 没装语言扩展时回退全文档解析——**正确性优先于性能**。
+ */
 export function posInsideCode(state: EditorView["state"], pos: number): boolean {
-  const tree = markdownLanguage.parser.parse(state.doc.toString());
+  const tree =
+    ensureSyntaxTree(state, pos, 50) ??
+    markdownLanguage.parser.parse(state.doc.toString());
   let node = tree.resolveInner(
     Math.min(Math.max(pos, 0), state.doc.length),
     -1,

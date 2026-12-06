@@ -27,6 +27,7 @@ import { linkCompletion } from "./linkCompletion";
 import styles from "./DocEditor.module.css";
 import "./editor.css";
 import { longformExtension } from "./longformDecor";
+import { inkHighlighting, typography } from "./typography";
 import { longformViewsExtension } from "./longformViews";
 import { tableViewsExtension } from "./tableViews";
 
@@ -449,6 +450,10 @@ export function DocEditor({
         sourceComp.of(sourceModeFacet.of(sourceMode)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         markdown(),
+        // v0.6.0 S8：正文排版契约（spec §3.5「正文」八类）。行装饰读语法树，
+        // 只装饰视口内行；inkHighlighting 把 Lezer tag 映射到「墨/次要/朱砂」三档。
+        typography,
+        inkHighlighting,
         EditorView.lineWrapping,
         EditorView.updateListener.of((u) => {
           if (u.docChanged) {

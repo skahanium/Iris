@@ -156,6 +156,8 @@ textarea {
   --border: 1px solid var(--hairline);
   --selected-line: inset 2px 0 0 var(--accent);
   --error-line: inset 3px 0 0 var(--danger);
+  /* 引用块左线：2px 发丝（比 1px 的 --border 粗一级，spec §3.5「正文」引用条）。 */
+  --quote-bar: 2px solid var(--hairline);
 
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14); /* 非模态悬浮：toast / 悬停预览卡 */
   --shadow-menu: 0 4px 12px rgba(0, 0, 0, 0.12); /* 菜单：右键 / 下拉 / 错误列表 */

@@ -1176,10 +1176,12 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.click(screen.getByText("面板"));
     fireEvent.click(await screen.findByRole("tab", { name: "大纲" }));
     await waitFor(() => expect(h.outline).toHaveBeenCalledWith("a.md"));
-    expect(await screen.findByText("一")).toBeTruthy();
-    expect(screen.getByText("二")).toBeTruthy();
+    // v0.6.0 S8：排版契约给标题文本加了 span（cm-ink-h1-text），`getByText` 会同时
+    // 命中编辑器里的标题与大纲按钮——按大纲项的 aria-label 定位，语义也更准。
+    expect(await screen.findByRole("button", { name: "跳转到 一" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "跳转到 二" })).toBeTruthy();
 
-    fireEvent.click(screen.getByText("二"));
+    fireEvent.click(screen.getByRole("button", { name: "跳转到 二" }));
     await waitFor(() => {
       const dom = document.querySelector<HTMLElement>(".cm-editor");
       const view = dom ? EditorView.findFromDOM(dom) : null;

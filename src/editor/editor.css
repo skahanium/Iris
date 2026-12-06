@@ -459,3 +459,122 @@
   color: var(--accent);
   flex: none;
 }
+
+/* ── 正文排版契约（v0.6.0 S8，spec §3.5「正文」八类）──────────────────────
+ * 实现载体是 CM6 行装饰（src/editor/typography.ts）+ 语法树，不是给 `.cm-line`
+ * 加通用 margin——CM6 每行一个块，通用 margin 会把段内行距也拉开。
+ * 数值与 docs/design/mockups/shared.css 的 `.prose` 基线一致。 */
+.cm-ink-h1 {
+  font-size: 1.5em;
+  line-height: var(--lh-tight);
+  padding-bottom: 0.75em;
+}
+
+.cm-ink-h2 {
+  font-size: 1.3em;
+  line-height: var(--lh-tight);
+  padding-top: 1.2em;
+  padding-bottom: 0.75em;
+}
+
+.cm-ink-h3 {
+  font-size: 1.15em;
+  line-height: var(--lh-tight);
+  padding-top: 1em;
+  padding-bottom: 0.75em;
+}
+
+/* 段距 0.75em 落在段落末行（段内行之间不加） */
+.cm-ink-para-end {
+  padding-bottom: 0.75em;
+}
+
+/* 代码块：等宽 / 13px / 1.6 行高 / shell 底 / 发丝描边；圆角与内边距只给首末行 */
+.cm-ink-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
+  background: var(--shell);
+  border-left: var(--border);
+  border-right: var(--border);
+}
+
+.cm-ink-code-first {
+  padding-top: var(--sp-2);
+  border-top: var(--border);
+  border-top-left-radius: var(--radius-sm);
+  border-top-right-radius: var(--radius-sm);
+}
+
+.cm-ink-code-last {
+  padding-bottom: var(--sp-2);
+  border-bottom: var(--border);
+  border-bottom-left-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+}
+
+/* 行内代码 */
+.cm-ink-inline-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  padding: 0 var(--sp-0-5);
+  border-radius: var(--radius-xs);
+  background: var(--shell);
+}
+
+/* 引用：左 2px 发丝线 + 次要色 + 左内边距；不缩进、不加底色 */
+.cm-ink-quote {
+  padding-left: var(--sp-3);
+  border-left: var(--quote-bar);
+  color: var(--text-secondary);
+}
+
+/* 列表项：左内边距 1.5em、项间距 0.25em；标记沿用正文色 */
+.cm-ink-li {
+  padding-left: 1.5em;
+  padding-bottom: 0.25em;
+}
+
+/* 分割线 */
+.cm-ink-hr {
+  padding-top: 1.5em;
+  padding-bottom: 1.5em;
+  border-bottom: var(--border);
+}
+
+/* 行内标记 */
+.cm-ink-strong {
+  font-weight: var(--fw-semibold);
+}
+
+.cm-ink-em {
+  font-style: italic;
+}
+
+/* 语法高亮：只用墨 / 次要 / 朱砂三档 + 字重，不引入第四种色相 */
+.cm-ink-tok-comment {
+  color: var(--text-secondary);
+}
+
+.cm-ink-tok-keyword {
+  color: var(--accent);
+  font-weight: var(--fw-semibold);
+}
+
+.cm-ink-tok-string {
+  color: var(--ink);
+}
+
+.cm-ink-tok-number {
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}
+
+.cm-ink-tok-name {
+  color: var(--ink);
+  font-weight: var(--fw-semibold);
+}
+
+.cm-ink-tok-operator {
+  color: var(--text-secondary);
+}
