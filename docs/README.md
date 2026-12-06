@@ -23,7 +23,7 @@
 | M1a | [m1a/README.md](m1a/README.md) | [m1a/acceptance.md](m1a/acceptance.md)、[m1a/results.md](m1a/results.md)、[证据 manifest](m1a/evidence/README.md) | [m1a/archive/](m1a/archive/)（S0–S6 施工记录） |
 | M1b | [m1b/README.md](m1b/README.md) · [分步计划](m1b/plan.md) · [验收](m1b/acceptance.md) | S0–S6 完成，技术验收通过；DoD 真实文献 PARTIAL/curated | 步骤文档已归档到 [m1b/archive/](m1b/archive/) |
 | M2 | [m2/README.md](m2/README.md) · [分步计划](m2/plan.md) · [验收](m2/acceptance.md) | S0–S6 完成，技术验收通过（v0.4.0）；v0.4.1 收口补丁 + v0.4.2 自检补丁已合入（tag 不动）；DoD 为 curated 语料，真实个人 dogfood 顺延 M4 | 步骤文档已归档到 [m2/archive/](m2/archive/) |
-| M3 | [m3/README.md](m3/README.md) · [分步计划](m3/plan.md) · [验收](m3/acceptance.md) · [结果](m3/results.md) | **S0–S7 完成（2026-12-06，spec v0.38），M3（macOS）技术验收通过**：S0 dogfood/契约/语料/设计；S1 方言内核/只读/note_ref；S2 导出管线（黄金样例三件套）；S3 公式与绘图渲染 + SVG 预渲染通道；S3.5 视觉修复与视觉回归基建；S4 长文组件（callout/题注/交叉引用/脚注）；S5 表格组件（全量路径，R3 关闭）；S6 导出 UI（浮层三态/黄金回归/全链路彩排）；S7 DoD 真实报告导出 docx + PDF 无需手工修补、验收/证据/文档收口。真实个人 dogfood 顺延 M4 | S0–S6 步骤文档已归档到 [m3/archive/](m3/archive/)；S7 收口记录 [m3/s7-closeout.md](m3/s7-closeout.md) |
+| M3 | [m3/README.md](m3/README.md) · [分步计划](m3/plan.md) · [验收](m3/acceptance.md) · [结果](m3/results.md) | **S0–S7 完成（2026-12-06，spec v0.40），M3（macOS）技术验收通过**：S0 dogfood/契约/语料/设计；S1 方言内核/只读/note_ref；S2 导出管线（黄金样例三件套）；S3 公式与绘图渲染 + SVG 预渲染通道；S3.5 视觉修复与视觉回归基建；S4 长文组件（callout/题注/交叉引用/脚注）；S5 表格组件（全量路径，R3 关闭）；S6 导出 UI（浮层三态/黄金回归/全链路彩排）；S7 DoD 真实报告导出 docx + PDF 无需手工修补、验收/证据/文档收口。真实个人 dogfood 顺延 M4 | S0–S6 步骤文档已归档到 [m3/archive/](m3/archive/)；S7 收口记录 [m3/s7-closeout.md](m3/s7-closeout.md) |
 
 ## 推荐阅读顺序
 
@@ -43,5 +43,5 @@
 4. **可验证**：文档中的“必须”都要有测试、bench 或 E1 证据对应。
 5. **文档中文，标识符英文**；不引入 UI 组件库默认皮肤。
 6. **阶段文档不覆盖契约**：与 spec 冲突时以 spec 为准，先修 spec 再修阶段文档。
-7. **版本隔离**：每次开发从 `main` 新建 `vMAJOR.MINOR.PATCH` 分支；版本号三处同步，规则见 [AGENTS.md](../AGENTS.md)。
+7. **版本隔离**：每次开发从 `main` 新建 `vMAJOR.MINOR.PATCH` 分支；版本号五处同步（`Cargo.toml` / `package.json` / `src-tauri/tauri.conf.json` / `AGENTS.md` / `Cargo.lock` 的全部 workspace 成员），规则见 [AGENTS.md](../AGENTS.md)，由 `scripts/check-version.sh` 门禁校验。
 8. **历史不重写**：验收后的施工文档移到 `archive/` 并加 banner；证据按版本目录保留，不用新脚本覆盖旧证据。脚本侧由 `scripts/lib/evidence-out.sh` 守卫（缺省写临时目录；显式指向历史里程碑 `docs/m1a|m1b|m2/evidence` 或已入库证据目录时拒绝执行），并由 `scripts/check-evidence-writes.sh` 门禁禁止任何脚本写死历史证据路径（已入 `gates.sh` 与 CI）。
