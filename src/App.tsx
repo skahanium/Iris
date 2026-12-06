@@ -15,6 +15,7 @@ import {
   type Appearance,
 } from "./shell/appearance";
 import { PathDialog } from "./shell/PathDialog";
+import { ExportDialog } from "./shell/ExportDialog";
 import { StatusBar } from "./shell/StatusBar";
 import { TopBar } from "./shell/TopBar";
 import { installAppMenu } from "./shell/appMenu";
@@ -209,6 +210,11 @@ export default function App() {
     mode: "rename" | "move";
     path: string;
     error: string | null;
+  } | null>(null);
+  const [exportOpen, setExportOpen] = useState<{
+    doc: string;
+    format: "docx" | "pdf";
+    dest?: string;
   } | null>(null);
 
   /**
@@ -1776,6 +1782,21 @@ export default function App() {
             await testMarker("backlinks_for_error", { message: errorText(e) });
           }
         }
+        // S6 E1：导出浮层驱动（`docx:<dest>` / `pdf:<dest>`）——预置目标并打开
+        // 浮层，「导出」由脚本按 Return（初始焦点）触发，形态与真实键盘路径一致。
+        if (cfg.export_drive && !cancelled) {
+          const sep = cfg.export_drive.indexOf(":");
+          const fmt = cfg.export_drive.slice(0, sep);
+          const dest = cfg.export_drive.slice(sep + 1);
+          if ((fmt === "docx" || fmt === "pdf") && dest !== "") {
+            setExportOpen({ doc: cfg.doc, format: fmt, dest });
+            await testMarker("export_ui_open", { format: fmt, dest });
+          } else {
+            await testMarker("export_ui_open_error", {
+              drive: cfg.export_drive,
+            });
+          }
+        }
       }
       // M2 S4 无窗口 E1 抽样：真实 IPC 跑视图查询 + tag: 过滤（索引就绪后）。
       if (cfg.query_drive && !cancelled) {
@@ -2282,6 +2303,15 @@ export default function App() {
     if (id === "block.copyLink") return void copyBlockLink();
     if (id === "link.insert") return startLinkInsert();
     if (id === "panel.toggleBacklinks") return void toggleBacklinks();
+    if (id === "export.docx" || id === "export.pdf") {
+      // M3 S6：导出浮层（屏 10）——格式预置、目标/进度/失败态在浮层内收口
+      if (!selected) {
+        setToast("先打开一个文档");
+        return;
+      }
+      setExportOpen({ doc: selected, format: id === "export.pdf" ? "pdf" : "docx" });
+      return;
+    }
     if (id.startsWith("table.")) {
       // M3 S5 表格组件：内核返回宿主意图，表块重写由组件执行（commands.md M3）
       try {
@@ -2652,6 +2682,9 @@ export default function App() {
               }}
               onRequestRename={(relPath) => openRelocateDialog("rename", relPath)}
               onRequestMove={(relPath) => openRelocateDialog("move", relPath)}
+              onRequestExport={(relPath) =>
+                setExportOpen({ doc: relPath, format: "docx" })
+              }
               onTestMarker={(step, data) => {
                 if (testRef.current?.hook) void testMarker(step, data);
               }}
@@ -2993,6 +3026,23 @@ export default function App() {
           onMarker={(step, data) => {
             if (testRef.current?.hook) void testMarker(step, data);
           }}
+        />
+      )}
+
+      {exportOpen && (
+        <ExportDialog
+          open
+          docPath={exportOpen.doc}
+          initialFormat={exportOpen.format}
+          initialDest={exportOpen.dest}
+          ensureSaved={ensureSaved}
+          onClose={() => setExportOpen(null)}
+          onDone={(path) => setToast(`已导出：${path}`)}
+          onMarker={
+            testRef.current?.hook
+              ? (step, data) => void testMarker(step, data)
+              : undefined
+          }
         />
       )}
 

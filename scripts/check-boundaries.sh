@@ -3,6 +3,7 @@
 #   R1  src/ 内除 src/ipc/ 外不得出现 `invoke(`
 #   R2  src/ 内不得导入 @tauri-apps/plugin-fs、@tauri-apps/plugin-http、node:*
 #   R3  src/ 内不得出现 `fetch(`、`XMLHttpRequest`、`WebSocket`
+#   R4  @tauri-apps/api/window|menu、plugin-dialog 只允许在登记的装配/菜单入口导入
 # 用法：bash scripts/check-boundaries.sh [--self-test]
 set -eu
 
@@ -58,10 +59,14 @@ check_dir() {
   done < <(find_all "$dir")
 
   # R4 平台 API 只允许在明确的装配/菜单入口导入；新增入口必须先登记。
+  # 登记表（导入 @tauri-apps/api/window|menu、plugin-dialog 的文件白名单）：
+  #   App.tsx              —— 装配入口（open/confirm 等）
+  #   shell/appMenu.ts     —— 菜单入口
+  #   shell/ExportDialog.tsx —— 导出浮层「选取…」（save 对话框；S6 登记）
   while IFS= read -r f; do
     [ -z "$f" ] && continue
     case "$f" in
-      "$dir/App.tsx"|"$dir/shell/appMenu.ts") continue ;;
+      "$dir/App.tsx"|"$dir/shell/appMenu.ts"|"$dir/shell/ExportDialog.tsx") continue ;;
     esac
     hits=$(grep -n -E "from [\"']@tauri-apps/(api/(window|menu)|plugin-dialog)" "${f}" || true)
     if [ -n "$hits" ]; then

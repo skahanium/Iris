@@ -20,6 +20,8 @@ export interface TestConfig {
   scroll_to?: string | null;
   /** 可选：表格组件操作序列 JSON（S5 E1：合并/拆分往返，格式见 App onReady）。 */
   table_ops?: string | null;
+  /** 可选：导出浮层驱动（S6 E1），格式 `docx:<dest>` 或 `pdf:<dest>`。 */
+  export_drive?: string | null;
 }
 
 /** 测试构建专用；未启用 IRIS_TEST_HOOK=1 时返回 null。 */

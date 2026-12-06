@@ -540,6 +540,8 @@ pub fn test_config() -> Result<Value, IpcError> {
         "scroll_to": std::env::var("IRIS_TEST_SCROLL_TO").ok(),
         // S5 E1：表格组件操作序列（JSON：[{sel?/cell?, action}]），渲染稳定后执行并逐条上报
         "table_ops": std::env::var("IRIS_TEST_TABLE_OPS").ok(),
+        // S6 E1：导出浮层驱动（`docx:<dest>` / `pdf:<dest>`），编辑器就绪后打开浮层
+        "export_drive": std::env::var("IRIS_TEST_EXPORT_DRIVE").ok(),
         // M2 S1：无窗口环境下的降级 E1 驱动（同一 updateAppearance 路径）。
         "settings_drive": std::env::var("IRIS_TEST_SETTINGS_DRIVE").ok(),
         // M2 S4：无窗口 E1 抽样——视图查询 + tag: 过滤（`viewPath` 或 `viewPath|tag:<值>`）。

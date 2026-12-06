@@ -62,6 +62,8 @@ export interface FileTreeProps {
   /** S5：请求重命名/移动指定文件（宿主弹窗并执行命令）。 */
   onRequestRename?: (relPath: string) => void;
   onRequestMove?: (relPath: string) => void;
+  /** S6：请求导出指定文件（宿主导出浮层）。 */
+  onRequestExport?: (relPath: string) => void;
   /** S5 数据库分区：视图清单（views_list）。 */
   views?: { path: string; name: string; layout: "table" | "board" }[];
   /** 新建视图（view.create）；返回新视图路径。 */
@@ -91,6 +93,7 @@ export function FileTree({
   onSelectAttachment,
   onRequestRename,
   onRequestMove,
+  onRequestExport,
   views = [],
   onCreateView,
   onTestMarker,
@@ -1181,6 +1184,17 @@ export function FileTree({
             }}
           >
             移动…
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const path = fileAction.path;
+              setFileAction(null);
+              onRequestExport?.(path);
+            }}
+          >
+            导出…
           </button>
         </div>
       )}
