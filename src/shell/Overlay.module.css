@@ -32,9 +32,16 @@
 }
 
 .dialogPanel {
-  width: min(420px, calc(100vw - 32px));
+  /* 屏 10 批准：宽 560px、6px 圆角、无阴影（README:132 + 10-export.html:37-39）。
+     此前 420px / --radius-lg(8px) / --shadow-modal 三项都不符。 */
+  width: min(560px, calc(100vw - 32px));
   padding: var(--sp-4);
-  max-height: none;
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  /* 状态矩阵 README:139「窄屏：浮层不溢出，内容滚动」。此前 max-height: none +
+     overflow: hidden（继承 .panel）——长错误会把「重试 / 关闭」推出视口且无滚动途径。 */
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
 }
 
 .palettePanel {

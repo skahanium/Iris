@@ -221,6 +221,10 @@ sequenceDiagram
 | 长文装饰层区间重扫（R4 趋势） | 区间识别缓存进 StateField，仅 doc 变更重算；但 doc 变更仍是全文档重扫 | 公式内编辑口径 widget 开销 16.7%（超 R4 的 10% 回归线；硬门槛 50ms 仍 PASS，实测 p95 21ms） | 3 万字以上文档的公式内编辑成为瓶颈 | 按 `tr.changes` 做区间增量重算（只重扫受影响行区间） | M |
 | note_ref 状态变更通知 | **自检修复二轮已关闭**：`index_file` / `remove_file` 显式补集 note_ref 来源与目标文档并入 `links.changed`（`note_ref_links.rs` 8 例） | — | — | 已关闭 |
 | PDF 标题页与文档元数据 | **自检修复二轮已关闭**：PDF 标题块 + `#set document(title/author/date)`；docx 侧 `authors`→`author` 对齐 Pandoc 的 Title/Author 段 | 需要更完整的封面（机构/摘要页） | 模板扩封面样式 | S |
+| release 长文输入延迟待补测 | M3 的长文延迟证据是 **debug** 口径（`longform-input-latency-s7.txt` 自述「与 spec §4.1 的 release 口径存在偏差，数字仅作对照」），却仍记 `hard_gate_50ms=PASS` | release 构建可测（`perf-release-blackbox.sh`） | 补 release 实测后重判 | S |
+| PDF 中 mermaid 标签字号偏小 | 导出侧把 foreignObject 改写为 `text/tspan`（`sanitizeMermaidSvgForExport`，硬编码 `font = 13`），字号随整图缩放 | 真实报告里图内文字偏小 | 字号改走 token / 按图宽换算 | S |
+| 页边注长内容越出槽宽 | 页边注固定 116px 宽（屏 9），长脚注 / 长 URL 不换行会溢出；`isNarrow()` 只看窗口 ≤880px，**不检查编辑器右侧是否还有 116px 空间** | 窄窗口 + 侧栏打开时页边注被裁 | 加「槽宽不足 → 退化为文末注」判据（`s4-longform-render.md:82` 曾声称已做，实际未实现） | S |
+| pypdf CJK / Noto VF BaseFont | 黄金样例的 PDF 文本层抽取依赖 pypdf 版本（ci.yml 固定 7.2.0）；CJK 与可变字体的 BaseFont 抽取口径未冻结 | 升级 pypdf 后 `.txt` 基线漂移 | 冻结抽取口径或改用 PDF-vs-PDF 对拍（已改）+ 记录版本 | S |
 | 协作 | **明确不做** | 永不（除非另立产品） | 需重审数据模型 | XL |
 
 > “事务型存储”在本项目中只允许指**写入协调或恢复日志**（且必须可丢弃）；把文档正文迁入数据库会违反公理 2 与 spec I1–I3，已由 [decisions.md](decisions.md) ADR-0003 排除。

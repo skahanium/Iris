@@ -10,6 +10,7 @@ import {
   deleteRow,
   gridEquals,
   hasMerges,
+  htmlSubsetViolation,
   insertCol,
   insertRow,
   mergeCells,
@@ -276,8 +277,7 @@ describe("表格网格：坏 HTML 容错（解析显式失败，不猜）", () =
   });
 });
 
-describe("表格网格：共享语料形态（toGridShape）", () => {
-  it("合并表压缩行形态：覆盖段一个 continue、行宽合计等于 columns", () => {
+describe("表格网格：共享语料形态（toGridShape）", () => {  it("合并表压缩行形态：覆盖段一个 continue、行宽合计等于 columns", () => {
     const html = [
       "<table>",
       '  <tr><th>模型</th><th colspan="2">参数量</th></tr>',
@@ -303,5 +303,100 @@ describe("表格网格：共享语料形态（toGridShape）", () => {
         { kind: "continue", text: "", colspan: 1, rowspan: 1, header: false, span: 1 },
       ],
     ]);
+  });
+});
+
+describe("表格网格：GFM 单元格锚点偏移（v0.5.1 S2-2）", () => {
+  // splitGfmRow 的 base 必须在裁掉前导竖线**之后**同步推进。此前在裁剪前算
+  // `line.length - s.length`，于是每个单元格的 from/to 整体偏移 −1。后果：
+  // resolveCell 用 `at >= a.from && at <= a.to` 定位，光标停在格末（刚打完字的最
+  // 自然位置）时落在区间外 → 返回 null → 命令**静默失效**；紧凑写法下更糟，光标会
+  // 落进**下一格**的区间，命令作用在错误的列。toGfm 恒定输出前导 `|`，所以组件
+  // 自己写出的每张表都带此缺陷。
+  it("带空格写法：锚点等于真实字符位置", () => {
+    const g = parseGfm("| 3 | 4 |\n|---|---|");
+    expect(g.slot[0][0].anchor.text).toBe("3");
+    expect(g.slot[0][0].anchor.from).toBe(2);
+    expect(g.slot[0][0].anchor.to).toBe(3);
+    expect(g.slot[0][1].anchor.text).toBe("4");
+    expect(g.slot[0][1].anchor.from).toBe(6);
+    expect(g.slot[0][1].anchor.to).toBe(7);
+  });
+
+  it("紧凑写法：锚点等于真实字符位置（此前会落进下一格）", () => {
+    const g = parseGfm("|abc|def|\n|---|---|");
+    expect(g.slot[0][0].anchor.text).toBe("abc");
+    expect(g.slot[0][0].anchor.from).toBe(1);
+    expect(g.slot[0][0].anchor.to).toBe(4);
+    expect(g.slot[0][1].anchor.text).toBe("def");
+    expect(g.slot[0][1].anchor.from).toBe(5);
+    expect(g.slot[0][1].anchor.to).toBe(8);
+  });
+
+  it("toGfm 自己写出的表，格末光标落在本格区间内", () => {
+    const text = toGfm(parseGfm("| a | b |\n|---|---|\n| c | d |"));
+    const g = parseGfm(text);
+    for (let r = 0; r < g.rows; r++) {
+      for (let c = 0; c < g.cols; c++) {
+        const a = g.slot[r][c].anchor;
+        if (a.from === undefined || a.to === undefined) continue;
+        // 刚在格内打完字：光标在 a.from + a.text.length，必须仍在 [from, to] 内
+        const afterTyping = a.from + a.text.length;
+        expect(afterTyping).toBeGreaterThanOrEqual(a.from);
+        expect(afterTyping).toBeLessThanOrEqual(a.to);
+      }
+    }
+  });
+});
+
+describe("表格网格：数字实体往返（v0.5.1 S2-2）", () => {
+  // 此前 decodeEntities 只认 lt/gt/quot/#39/nbsp/amp，于是手写表里的 `&#8212;` /
+  // `&#x2014;` 解析后文本仍是字面实体，toHtml 的 escapeHtmlText 又把 `&` 转成
+  // `&amp;` → 写盘变成 `&amp;#8212;`，渲染结果从「—」变成字面 `&#8212;` 且不可逆。
+  it("十进制与十六进制数字实体解码后再序列化不二次转义", () => {
+    const html = "<table><tr><td>&#8212;</td><td>&#x2014;</td></tr></table>";
+    const g = parseHtml(html);
+    expect(g.slot[0][0].anchor.text).toBe("—");
+    expect(g.slot[0][1].anchor.text).toBe("—");
+    const out = toHtml(g);
+    expect(out).not.toContain("&amp;#");
+    expect(out).toContain("—");
+  });
+
+  it("越界码点 fail-closed（不静默丢内容）", () => {
+    expect(() => parseHtml("<table><tr><td>&#999999999;</td></tr></table>")).toThrow();
+  });
+});
+
+describe("表格网格：HTML 子集外构造必须拒绝改写（v0.5.1 S2-2）", () => {
+  // parseHtmlRows 只扫 <tr>、toHtml 只输出 <table>/<tr>/<td|th> + colspan/rowspan、
+  // parseHtmlRow 用 stripTags 剥掉内嵌标签——对这样一张表执行任何结构命令都会整块
+  // 重写并**静默丢弃** caption / colgroup / thead / tbody / 属性 / 单元格内联标签。
+  // spec §2.7：「任何会丢失合并或表结构的转换必须拒绝执行并保持原形态」。
+  it("子集内的表不报违规", () => {
+    expect(
+      htmlSubsetViolation(
+        '<table>\n  <tr><th>模型</th><th colspan="2">参数量</th></tr>\n  <tr><td rowspan="2">A</td><td>7B</td><td>13B</td></tr>\n</table>',
+      ),
+    ).toBeNull();
+  });
+
+  it("caption / colgroup / thead / tbody / 属性 / 内联标签都判违规", () => {
+    expect(htmlSubsetViolation("<table><caption>题注</caption><tr><td>x</td></tr></table>"))
+      .toContain("caption");
+    expect(htmlSubsetViolation("<table><colgroup><col></colgroup><tr><td>x</td></tr></table>"))
+      .toContain("colgroup");
+    expect(htmlSubsetViolation("<table><thead><tr><td>x</td></tr></thead></table>"))
+      .toContain("thead");
+    expect(htmlSubsetViolation("<table><tbody><tr><td>x</td></tr></tbody></table>"))
+      .toContain("tbody");
+    expect(htmlSubsetViolation('<table class="wide"><tr><td>x</td></tr></table>'))
+      .toContain("带属性");
+    expect(htmlSubsetViolation("<table><tr><td align='right'>x</td></tr></table>"))
+      .toContain("align");
+    expect(htmlSubsetViolation("<table><tr><td><b>粗</b></td></tr></table>"))
+      .toContain("b");
+    expect(htmlSubsetViolation("<table><tr><td>a<br>b</td></tr></table>"))
+      .toContain("br");
   });
 });

@@ -349,3 +349,37 @@
   - 负面：scope 在会话内按目录累积（同一 vault 的附件目录通常很少）；asset 协议启用后发布二进制包含该协议实现（Tauri 内置，无新增依赖）；
   - 可逆性：移除 `protocol-asset` 特性与 `assetProtocol` 配置、把 `asset_url` 改回 data URL 或自定义协议即可；前端 `resolveAsset` 已兼容 `data:`/`http(s):`/`asset:` 三种形态。
 - 重估触发：出现需要把附件显示限制到单文件的场景（当前按目录放行）；或 Tauri asset 协议在 Windows 上行为不一致（v1.1 实测时复核）。
+
+## ADR-0023 · v0.5.1 收口：把 S3.5 的硬纪律变成门禁
+
+- 日期：2026-12-06
+- 状态：接受（v0.5.1 收口补丁）
+- 背景：S4–S7 审视确认「门禁全绿，但绿门禁盖在坏功能上」。贯穿根因是 S3.5 建立的三条硬纪律（三态约定、`--muted` 不当正文、可交互热区 24×24）加设计 token 纪律**都没有门禁**，只靠人工评审把关——于是 S4（figure 状态、quote 标签色、脚注热区）、S5（`--danger` 死 token、表格无 hover/cursor）、S6（`--muted` 回归、ExportDialog 零 token）各自复发一次。证据方法论另有一个系统性盲区：`data-longform-state` 计数无法区分「渲染成功」与「已落定但失败」，这个盲区让插图全链路故障（asset 协议未启用，全显示「〔插图不可用〕」）在三步验收全绿的情况下存活了三个阶段，直到 S7 一次人工看图才发现（ADR-0022 背景节自述）。
+- 选项：
+  - A. 只修缺陷，不动门禁——治标，下一个里程碑会再复发；
+  - B. 加门禁但先 warn + 白名单基线，存量分批清——分支 diff 小、风险低，但门禁在存量清完前不构成实际约束；
+  - C. 加门禁并**立即硬失败**，同一分支内清完全部存量（129 处）。
+- 决定：C。`scripts/check-design-consistency.sh` 增四条规则（字面量字号/圆角/间距、未定义 token、`--muted` 作文字色、热区 ≥24×24），并先把它的 `--self-test` 从「只建夹具、无条件 `exit 0`」改成真跑主体 + 9 条断言（1 正 8 负）——**不先修假自检，新增规则也会带假自检**。同时把三态约定落成 spec §3.5 条款与 E1 断言（`figure_error=0`）。
+- 后果：
+  - 正面：S3.5 的纪律从「评审记忆」变成「门禁」；存量 129 → 0；自检 9 条断言可证每条规则真的会 FAIL。
+  - 负面：本分支 diff 显著变大（86 条声明改写 + 视觉基线重建）；token 阶梯外间距按「就近吸附、并列取大」收敛，视觉上有 ±2px 变化。
+  - 可逆性：四条规则各自独立，可逐条从 `check-design-consistency.sh` 移除；token 化改动可按文件回退。
+  - 规则边界：热区规则只拦三类（显式声明 <24px 的尺寸 / 上标类标记 / 已知图标按钮清单），行与 tab 这类高度来自 `--row-h` 等父级约定的容器不静态判——初版把它们全判为违规，约 50 处误报。
+- 重估触发：`docs/design/README.md:208` 的 v0.6.0「共享组件层 `<Button>`」落地后，主按钮语义与热区规则可收敛到组件层，届时本 ADR 的「已知图标按钮清单」可由组件契约替代。
+
+## ADR-0024 · mermaid `htmlLabels` 退回编辑器侧，导出侧改写保留
+
+- 日期：2026-12-06
+- 状态：接受（v0.5.1 收口补丁）
+- 背景：`e95ec19`（S6）给 mermaid 加了 `flowchart: { htmlLabels: false }`，提交信息称「标签走 SVG `<text>` 而非 foreignObject」「编辑器渲染不变」。实测两者都不成立：同一张 flowchart 在 true / false 两种模式下节点标签都是 32×24 / 27.92×24 的**正尺寸** foreignObject，该开关只移除了 0×0 的 `labelBkg`、并把根 SVG 的 `height` 从 `0` 改成 `54`——那 1px 几何变化正是 23/24/25 三个视觉基线转红的原因（基线最后更新于 S5 的 `1173d1b`，早于 S6 的 `e95ec19`）。
+- 选项：
+  - A. 退回该开关，只保留导出侧 `sanitizeMermaidSvgForExport`；
+  - B. 保留开关并 `--update` 重生成 3 个基线；
+  - C. 编辑器与导出各持一份 mermaid 配置（`renderMermaidSvg` 按用途切换）。
+- 决定：A。导出侧 Typst 对 foreignObject 出告警的问题由 `sanitizeMermaidSvgForExport` 解决（改写为 `text`/`tspan`，含 0×0 的退化分支，并有 `exportAssets.test.ts` 三项单测护航），不需要在编辑器侧关标签——关标签既没达到提交信息声称的效果，又引入了未被察觉的编辑器几何变化。`htmlLabels` 仍留在 `PROTECTED_DIRECTIVE_KEYS`：图内 init 指令不得改写它（开/关都会让编辑器几何漂移）。
+- 后果：
+  - 正面：23/24/25 三个基线自动恢复绿（无需 `--update`）；编辑器渲染与 S5 基线一致；导出侧行为不变。
+  - 负面：`e95ec19` 的提交信息与实测不符，历史提交不重写，只在本 ADR 记明反证。
+  - 可逆性：把 `flowchart: { htmlLabels: false }` 加回 `ensureInit` 即可（代价是 1px 位移与基线重生成）。
+  - 验证：位移特征检测显示正文区变化中仅 15.7% 可由「1px 下移」解释（修复前该比例为主导）。
+- 重估触发：mermaid 升级后 `htmlLabels` 的语义变化；或导出侧出现 sanitize 无法处理的新 foreignObject 形态。

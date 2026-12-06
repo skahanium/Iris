@@ -61,13 +61,25 @@
 }
 
 /* —— callout 卡片：发丝描边 + 左侧色条 + 类型标签 + 标题行，无阴影 —— */
+/* 色条（--callout-bar，装饰，可用 --muted）与标签文字（--callout-tag-ink，可读文本，
+   必须 ≥4.5:1）拆成两个变量：quote / unknown 的色条用 --muted，但标签文字必须是
+   --text-secondary——此前两者共用 --callout-bar，quote 的「引言」标签落在 --muted
+   （3.19:1）上不达 AA，是 S3.5 修掉的 13 处「--muted 当正文用」里唯一漏网的一处。 */
 .cm-callout {
   --callout-bar: var(--text-secondary);
+  --callout-tag-ink: var(--text-secondary);
   border-right: 1px solid var(--hairline);
   border-left: 3px solid var(--callout-bar);
   padding-right: var(--sp-3);
   padding-left: var(--sp-3);
   margin: 0;
+  /* 屏 9 批准：正文 12.5px 次要色 + 1.7 行高。此前继承 --fs-prose（17px）墨色，
+     卡片明显比基线重。12.5px 不在字号阶梯，按「阶梯是契约、阶梯外就近吸附」取
+     --fs-md（13px），并同步更新 mockup。 */
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  color: var(--text-secondary);
+  line-height: 1.7;
 }
 
 .cm-callout-first {
@@ -90,34 +102,53 @@
 .cm-callout-caution,
 .cm-callout-important {
   --callout-bar: var(--accent);
+  --callout-tag-ink: var(--accent);
 }
 
 .cm-callout-quote,
 .cm-callout-unknown {
   --callout-bar: var(--muted);
+  --callout-tag-ink: var(--text-secondary);
+}
+
+/* 屏 9 标签行：粗体标签 + mono 原类型名。`.cm-callout-tagwrap` 此前由 TS 设了
+   className 但 CSS 零规则（全仓仅此一处引用）。 */
+.cm-callout-tagwrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin-right: var(--sp-2);
+  vertical-align: 0.12em;
 }
 
 .cm-callout-tag {
   display: inline-block;
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
-  color: var(--callout-bar);
+  font-weight: 600;
+  color: var(--callout-tag-ink);
   border: 1px solid var(--callout-bar);
   border-radius: var(--radius-xs);
   padding: 0 var(--sp-1);
-  margin-right: var(--sp-2);
-  vertical-align: 0.12em;
+}
+
+/* 原类型名（mono）。mockup 用 --muted，但那是 3.19:1 的可读文本——按 tokens.css:38
+   「--muted 只留给图标与装饰」改 --text-secondary。 */
+.cm-callout-type {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
 }
 
 .cm-callout-tag-unknown {
-  color: var(--text-secondary);
   border-style: dashed;
 }
 
 .cm-callout-title {
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
+  color: var(--ink);
 }
 
 /* —— 图题注：插图居中，题注小号次要色（图注在插图下方） —— */
@@ -169,7 +200,7 @@
   margin: 1.3em 0 var(--sp-2);
 }
 
-/* —— 表格组件（屏 9：发丝线 + 32px 行高带 + font-ui）—— */
+/* —— 表格组件（屏 9：只画横向发丝线 + 32px 行高带 + font-ui）—— */
 .cm-table-wrap {
   display: block;
   margin: 1em 0;
@@ -177,18 +208,23 @@
 }
 
 .cm-table {
-  border-collapse: collapse;
+  /* separate + border-spacing:0：README v0.5.0 修正项 #6（collapse 不随 sticky 单元格
+     绘边框）。本组件暂无 sticky 表头，但与 ViewPane 保持同一口径。 */
+  border-collapse: separate;
+  border-spacing: 0;
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   line-height: var(--lh-ui);
   width: 100%;
 }
 
 .cm-table td,
 .cm-table th {
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--hairline);
+  height: var(--table-row-h);
+  padding: 0 var(--sp-3);
+  /* 屏 9 批准样式只画 border-bottom（无竖线）。此前画四边全网格，与视图表格
+     （横线 + sticky 表头底色）形成两套表格语言，表头仅靠 font-weight 区分。 */
+  border-bottom: 1px solid var(--hairline);
   text-align: left;
   font-weight: 400;
   vertical-align: middle;
@@ -213,10 +249,10 @@
 .cm-table-error {
   display: inline-block;
   margin-right: var(--sp-2);
-  padding: 0 6px;
-  border: 1px solid var(--danger, var(--accent));
+  padding: 0 var(--sp-1-5);
+  border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
-  color: var(--danger, var(--accent));
+  color: var(--accent);
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
 }
@@ -225,6 +261,15 @@
 .cm-crossref {
   color: var(--accent);
   cursor: pointer;
+  position: relative;
+}
+
+/* 命中区外扩到 ≥24×24：行内文字只有 11–12px 高，视觉尺寸不变。
+   契约：docs/design/README.md 契约合规修正表「可交互图标按钮 24×24px」。 */
+.cm-crossref::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
 }
 
 .cm-crossref:hover {
@@ -245,7 +290,15 @@
   vertical-align: super;
   line-height: 0;
   cursor: pointer;
-  padding: 0 1px;
+  padding: 0 var(--sp-px);
+  position: relative;
+}
+
+/* 上标标记高度塌到字号（约 8×11px），命中区必须外扩到 ≥24×24。 */
+.cm-fn-marker::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
 }
 
 .cm-fn-def {
@@ -267,6 +320,29 @@
   vertical-align: 0.12em;
 }
 
+/* 折叠态定义块：页边注 / 文末注已承载内容，正文只留一行可点按的徽记（决策：隐藏正文
+   定义行，避免同一段脚注文本在屏幕上出现两次）。 */
+.cm-fn-def-collapsed {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-1) 0;
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+  /* 命中区 ≥24×24（视觉尺寸不变） */
+  min-height: 24px;
+}
+
+.cm-fn-def-collapsed .cm-fn-def-badge {
+  margin-right: 0;
+}
+
+.cm-fn-def-hint {
+  color: var(--text-secondary);
+}
+
 /* —— 页边槽脚注（右窄槽；≤880px 退化为文末脚注） —— */
 .cm-margin-notes {
   position: absolute;
@@ -282,6 +358,15 @@
   color: var(--text-secondary);
   line-height: 1.7;
   pointer-events: auto;
+  /* 屏 9 批准：页边槽左侧朱砂线 + 8px 内缩。此前无任何边框，长文里页边注与正文的
+     关系变弱。 */
+  border-left: 2px solid var(--accent);
+  padding-left: var(--sp-2);
+}
+
+/* 此前 TS 设了 className 但 CSS 零规则：长 URL / 长串不换行会撑破 116px 槽宽。 */
+.cm-margin-note-body {
+  overflow-wrap: anywhere;
 }
 
 .cm-margin-note-num {
@@ -312,22 +397,47 @@
   margin-bottom: var(--sp-2);
 }
 
+/* 此前 TS 设了 className 但 CSS 零规则：flex 子项默认 min-width:auto，长脚注无法
+   换行会横向溢出。 */
+.cm-fn-end-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .cm-fn-end-num {
   color: var(--accent);
   cursor: pointer;
   flex: none;
+  position: relative;
+}
+
+/* 文末脚注编号命中区外扩到 ≥24×24。 */
+.cm-fn-end-num::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
 }
 
 /* —— 悬停预览 —— */
 .cm-fn-preview {
   position: absolute;
-  z-index: 6;
+  /* 此前是裸 z-index: 6，低于 --z-resizer(10)——预览会被 resizer 压住。 */
+  z-index: var(--z-menu);
   display: flex;
   gap: var(--sp-2);
   max-width: 320px;
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
   line-height: var(--lh-ui);
+  /* 浮层语言对齐 .cm-link-card（DocEditor.tsx:236-249）：纸白底 + 发丝描边 +
+     popover 阴影。此前只有 position / z-index，预览是一行裸文本直接压在正文上，
+     与文档正文无法区分。 */
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: var(--shadow-popover);
 }
 
 .cm-fn-preview-num {

@@ -1,14 +1,17 @@
 // 视觉回归用的 Tauri IPC mock（注入到页面的 init script 源码）。
 //
 // 真实应用需要 Rust 内核与 OS 窗口；视觉回归只关心「给定 IPC 响应下前端渲染成什么」，
-// 所以注入 window.__TAURI_INTERNALS__ 把 21 个只读命令 + 事件 + 对话框桩掉。
+// 所以注入 window.__TAURI_INTERNALS__ 把 23 个命令 handler + 4 个 plugin 桩 + 事件 + 对话框桩掉。
 // 做法沿用 docs/m2/evidence/v0.4.0/browser-render-notes.md（当时是手工 DevTools，
 // 仓库未留脚本），此处固化为可复跑资产。
 //
 // 模式由 URL 查询参数 ?vr=<mode> 选择：
-//   （缺省）  库已打开、未选文档
-//   board     视图 query 返回看板布局
-//   error     properties_get 抛错（用于验证面板级错误边界）
+//   （缺省）           库已打开、未选文档
+//   board              视图 query 返回看板布局
+//   error              properties_get 抛错（用于验证面板级错误边界）
+//   render-error       properties_get 返回含 null 的数组（触发局部渲染期异常）
+//   export-progress    export.docx 永不 resolve（浮层停在进度态，可确定性截图）
+//   export-error       export.docx 以 IO 拒绝（浮层失败态）
 //
 // 刻意**不**桩 test_config / test_marker：App 依赖 testConfig() 返回 null 才不会
 // 自动驱动（App.tsx 的 IRIS_TEST_HOOK 分支）。未实现的命令一律抛错，由调用方
@@ -129,6 +132,7 @@ export function mockIpcSource() {
     { id: "panel.toggleBacklinks", title: "反向链接面板", description: "显示或收起反向链接面板", visibility: "public", milestone: "M1a", shortcut: "⌘⇧B", when: { hasDoc: true }, params: [], cancelable: false },
     { id: "app.openSettings", title: "设置", description: "打开设置面板", visibility: "public", milestone: "M2", shortcut: null, when: null, params: [], cancelable: false },
     { id: "block.freeze", title: "冻结当前块 ID", description: "为当前块生成稳定 ID", visibility: "public", milestone: "M1a", shortcut: null, when: { hasDoc: true }, params: [], cancelable: false },
+    { id: "export.docx", title: "导出 docx", description: "导出当前文档为 Word", visibility: "public", milestone: "M3", shortcut: null, when: { hasDoc: true }, params: [], cancelable: false },
   ];
 
   const TYPES = {
@@ -161,11 +165,12 @@ export function mockIpcSource() {
   });
 
   const handlers = {
+    export_assets_get: () => [],
     command_list: () => COMMANDS,
     command_execute: (args) => {
       const id = args && args.request && args.request.id;
       if (id === "app.about") {
-        return { ok: true, value: { name: "Iris", version: "0.5.0", build: "visual-regression", platform: "darwin" } };
+        return { ok: true, value: { name: "Iris", version: "0.5.1", build: "visual-regression", platform: "darwin" } };
       }
       if (id === "app.openVault") {
         return { ok: true, value: { root: "/tmp/vault", name: "vault", docs: DOCS, warnings: [] } };
@@ -175,6 +180,20 @@ export function mockIpcSource() {
       // 污染所有含编辑动作的状态截图。
       if (id === "doc.save") {
         return { ok: true, value: { hash: "vr-saved-" + now } };
+      }
+      // 导出浮层三态：exportDoc 经 executeCommand → command_execute（不是独立命令）。
+      //   export-progress：永不 resolve → 浮层确定性停在进度态
+      //   export-error：   以 IO 拒绝 → 失败态（可执行指引 + 折叠明细）
+      if (id === "export.docx" || id === "export.pdf") {
+        if (MODE === "export-progress") return new Promise(() => {});
+        if (MODE === "export-error") {
+          return Promise.reject({
+            code: "IO",
+            message: "目标只读：/tmp/out/综述.docx（permission denied）",
+          });
+        }
+        const format = id === "export.docx" ? "docx" : "pdf";
+        return { ok: true, value: { path: "/tmp/out/综述." + format, format } };
       }
       return { ok: true, value: null };
     },

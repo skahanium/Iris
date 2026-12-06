@@ -2,8 +2,8 @@
    格式选中 = 朱砂侧线 + 淡朱砂底（--state-selected）；焦点环 --focus-outline。 */
 
 .title {
-  margin: 0 0 14px;
-  font-size: 14px;
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--ink);
 }
@@ -11,31 +11,45 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .rowLabel {
   width: 56px;
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
 }
 
 .formatChip {
-  padding: 5px 18px;
+  padding: var(--sp-1-5) var(--sp-4);
   border: 1px solid var(--hairline);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--muted);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
+  /* 此前三个 cursor:pointer 控件零 hover / active / focus-visible / transition */
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.formatChip:hover {
+  background: var(--state-hover);
+  border-color: var(--accent);
+}
+
+.formatChip:active {
+  background: var(--state-active);
 }
 
 .formatChipOn {
@@ -48,37 +62,67 @@
   flex: 1;
   min-width: 0;
   border: 1px solid var(--hairline);
-  border-radius: 6px;
-  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  padding: var(--sp-1-5) var(--sp-3);
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
+/* 次按钮 / 主按钮与 ConflictDialog 同口径（.secondary / .primary）：28px 高、
+   --radius-sm、同一套 transition 与 hover。三个浮层的主按钮此前有三套视觉
+   （ExportDialog 淡朱砂底+朱砂字、ConflictDialog 实墨底+纸白字、PathDialog 透明底+
+   朱砂字）——统一为实墨底反白：最强 affordance，且冲突对话框是安全关键路径。
+   完整 <Button> 共享组件层仍留 v0.6.0（design/README.md:208）。 */
 .ghostBtn {
   flex: none;
-  padding: 6px 16px;
+  height: 28px;
+  padding: 0 var(--sp-3);
   border: 1px solid var(--hairline);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
   cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.ghostBtn:hover {
+  background: var(--state-hover);
+}
+
+.ghostBtn:active {
+  background: var(--state-active);
 }
 
 .primaryBtn {
   flex: none;
-  padding: 6px 16px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: var(--state-selected);
-  color: var(--accent);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  height: 28px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
   cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.primaryBtn:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
+}
+
+.primaryBtn:active {
+  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
 }
 
 .primaryBtn:disabled {
@@ -89,43 +133,44 @@
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
+  gap: var(--sp-2);
+  /* mockup 10-export.html:59 的 margin-top: 16px（此前 4px） */
+  margin-top: var(--sp-4);
 }
 
 .progressHead {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--sp-3);
 }
 
 .progressPhase {
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   color: var(--text-secondary);
 }
 
 .progressPct {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--muted);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
 }
 
 .progressTrack {
   height: 3px;
   background: var(--hairline);
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
 }
 
 .progressFill {
   height: 100%;
   background: var(--accent);
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .failTitle {
-  font-size: 14px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--accent);
 }
@@ -133,7 +178,43 @@
 .failGuidance {
   margin: 0;
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   color: var(--text-secondary);
   line-height: 1.75;
+}
+
+/* 目标路径的格式提示（aria-describedby 指向它） */
+.hint {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+/* 内核原始明细折叠展示：此前 guidance 直接透传 stderr / GHC backtrace（实测 905 字符、
+   含 HasCallStack 与 libraries/ghc-internal），整段铺满浮层且无滚动途径。 */
+.failDetail {
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+.failDetail summary {
+  cursor: pointer;
+  padding: var(--sp-1) 0;
+}
+
+.failDetail pre {
+  margin: var(--sp-1) 0 0;
+  max-height: 30vh;
+  overflow: auto;
+  padding: var(--sp-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--shell);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

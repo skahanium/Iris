@@ -89,7 +89,7 @@
   display: block;
   width: 100%;
   margin: 0 0 var(--sp-1);
-  padding: 3px 0 3px 10px;
+  padding: var(--sp-1) 0 var(--sp-1) var(--sp-3);
   border: none;
   border-left: 2px solid var(--hairline);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
@@ -182,6 +182,12 @@
 .outlineToggle {
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease);
+  /* 图标按钮命中区 ≥24×24（视觉尺寸不变） */
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .outlineToggle:hover {
@@ -191,7 +197,7 @@
 .outlineItem {
   flex: 1;
   min-width: 0;
-  padding: 3px 0;
+  padding: var(--sp-1) 0;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;

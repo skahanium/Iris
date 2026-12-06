@@ -35,7 +35,7 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m3/evidence/v0.5.0"
+OUT="$ROOT/docs/m3/evidence/v0.5.1"
 FORCE=0
 SKIP_BUILD=0
 
@@ -43,7 +43,7 @@ usage() {
   cat <<'EOF'
 用法：bash scripts/accept-m3-render.sh [--force] [--out <目录>] [--skip-build] [--help]
   --force       覆盖已存在的证据文件（缺省拒绝覆盖）
-  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.0）
+  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.1）
   --skip-build  跳过 pnpm tauri build（调试用；正式证据请勿加）
   --help        显示本帮助
 证据三件套：m3-render-markers.jsonl / m3-render-summary.txt /
@@ -283,7 +283,7 @@ cp "$EV/vault-before.sha256" "$OUT/m3-render-vault-before.sha256"
 cp "$EV/vault-after.sha256" "$OUT/m3-render-vault-after.sha256"
 cp "$SHOT" "$OUT/m3-render-window.png"
 {
-  echo "M3 S3 长文组件渲染验收（v0.5.0）"
+  echo "M3 S3 长文组件渲染验收（v0.5.1）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"

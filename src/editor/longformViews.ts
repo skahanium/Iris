@@ -26,13 +26,13 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { assetUrl } from "../ipc/commands";
 import { NARROW_MAX } from "../shell/breakpoints";
 import { sourceMode } from "./blockIds";
-import {
-  analyzeDialect,
-  CALLOUT_TYPES,
-  type DialectStructure,
-  type ImageDialect,
-} from "./dialect";
+import { CALLOUT_TYPES, type ImageDialect } from "./dialect";
+import { dialectField, type DialectStructure } from "./dialectField";
 import { invalidLinks, missingAssets, preserveRaw } from "./linkDisplay";
+
+// 解析层缓存的宿主是 ./dialectField（linkDisplay 也要读它，放这里会成环）。
+// 此处 re-export 以保持 App.tsx / tableViews.ts / 测试的既有 import 不变。
+export { dialectField };
 
 /** 页边槽模式：rail = 右侧页边注；end = 窄屏退化为文末脚注列表。 */
 export type MarginMode = "rail" | "end";
@@ -54,13 +54,19 @@ function isNarrow(): boolean {
   );
 }
 
-// —— 解析层缓存（仅 doc 变更时重算；selection 变化只重排装饰）。S5 表格组件共享此缓存。——
-export const dialectField = StateField.define<DialectStructure>({
-  create: (state) => analyzeDialect(state.doc.toString()),
-  update: (value, tr) => (tr.docChanged ? analyzeDialect(tr.state.doc.toString()) : value),
-});
-
-function tagRendered(el: HTMLElement, kind: string, state: "rendered" | "pending" = "rendered"): HTMLElement {
+/**
+ * 打上 `data-longform` / `data-longform-state` 标记。
+ *
+ * 三态口径与 `longformDecor.ts` 的公式 / mermaid widget 一致：`pending`（渲染中）→
+ * `rendered`（成功落定）| `error`（失败落定）。**`error` 不可用 `rendered` 冒充**——
+ * E1 的渲染证据（`DocEditor.tsx` 的 `onLongformViewsRendered`）按 state 计数，
+ * 把失败标成 rendered 会让「插图不可用」在 `figure>=1` 断言下恒真（S4 的实际缺陷）。
+ */
+function tagRendered(
+  el: HTMLElement,
+  kind: string,
+  state: "rendered" | "pending" | "error" = "rendered",
+): HTMLElement {
   el.setAttribute("data-longform", kind);
   el.setAttribute("data-longform-state", state);
   return el;
@@ -77,7 +83,9 @@ const CALLOUT_LABELS: Record<string, string> = {
 };
 
 function calloutLabel(type: string): string {
-  return CALLOUT_LABELS[type] ?? `未知：${type}`;
+  // 未知类型只给语义名；原类型名由 `.cm-callout-type`（mono）承担，避免「未知：weird」
+  // 与紧随其后的 mono `weird` 重复。
+  return CALLOUT_LABELS[type] ?? "未知";
 }
 
 function isKnownCallout(type: string): boolean {
@@ -95,6 +103,8 @@ class HeadingNumberWidget extends WidgetType {
   }
   toDOM(): HTMLElement {
     const span = tagRendered(document.createElement("span"), "heading-number");
+    // 纯装饰：否则读屏会把「1」「2.1」当正文朗读
+    span.setAttribute("aria-hidden", "true");
     span.className = "cm-heading-number";
     span.textContent = this.number;
     return span;
@@ -110,7 +120,12 @@ class CrossrefWidget extends WidgetType {
     super();
   }
   eq(other: CrossrefWidget): boolean {
-    return other.label === this.label && other.dangling === this.dangling;
+    // jumpTo 必须参与身份：目标位置随文档编辑漂移，漏比会让点击跳到旧偏移。
+    return (
+      other.label === this.label &&
+      other.dangling === this.dangling &&
+      other.jumpTo === this.jumpTo
+    );
   }
   ignoreEvent(): boolean {
     return false; // 点击跳转
@@ -134,6 +149,13 @@ class CrossrefWidget extends WidgetType {
           go();
         }
       });
+    } else if (this.dangling) {
+      // 悬空引用此前不给 role / tabIndex：键盘不可达、读屏不播报。spec §2.7 要求
+      // 「目标缺失按悬空口径（快照 / 目标名 + 标记）」——「标记」此前只有 title。
+      span.setAttribute("role", "link");
+      span.setAttribute("aria-disabled", "true");
+      span.tabIndex = 0;
+      span.setAttribute("aria-label", `交叉引用目标已删除：${this.label}`);
     }
     return span;
   }
@@ -148,7 +170,12 @@ class FootnoteMarkerWidget extends WidgetType {
     super();
   }
   eq(other: FootnoteMarkerWidget): boolean {
-    return other.number === this.number && other.label === this.label;
+    // jumpTo 必须参与身份：定义块位置随编辑漂移，漏比会让点击跳到旧偏移。
+    return (
+      other.number === this.number &&
+      other.label === this.label &&
+      other.jumpTo === this.jumpTo
+    );
   }
   ignoreEvent(event: Event): boolean {
     // mousemove 放行给编辑器（hoverTooltip 靠它触发预览）；click 自己处理跳转
@@ -194,6 +221,12 @@ class CalloutTagWidget extends WidgetType {
     tag.className = known ? "cm-callout-tag" : "cm-callout-tag cm-callout-tag-unknown";
     tag.textContent = calloutLabel(this.type);
     wrap.appendChild(tag);
+    // 屏 9 标签行 = 粗体标签 + mono 原类型名。未知类型此前把原类型塞进标签文字
+    // （「未知：weird」），现在统一由这个 mono span 承担，标签只留语义名。
+    const type = document.createElement("span");
+    type.className = "cm-callout-type";
+    type.textContent = this.type;
+    wrap.appendChild(type);
     return wrap;
   }
 }
@@ -208,8 +241,75 @@ class FootnoteDefBadgeWidget extends WidgetType {
   toDOM(): HTMLElement {
     const span = tagRendered(document.createElement("span"), "fn-def-badge");
     span.className = "cm-fn-def-badge";
+    // 纯装饰：正文里已有脚注标记，读屏再念一遍「注 1」是冗余
+    span.setAttribute("aria-hidden", "true");
     span.textContent = `注 ${this.number ?? "?"}`;
     return span;
+  }
+}
+
+/**
+ * 折叠态的脚注定义块：页边注 / 文末注已承载内容，正文里只留一行可点按的徽记。
+ *
+ * 自带 mousedown / keydown 监听器而不是走 `revealOnPointer`：实测 block 替换 widget
+ * 的 mousedown 不进 CM6 的 `EditorView.domEventHandlers`（同文档里 `.cm-caption-table`
+ * 进、`.cm-fn-def-collapsed` 不进），所以直接在 toDOM(view) 里自持——与
+ * CrossrefWidget / FootnoteMarkerWidget 的 click/keydown 同一手法。
+ */
+class FootnoteDefCollapsedWidget extends WidgetType {
+  constructor(
+    readonly number: number | null,
+    readonly label: string,
+    readonly from: number,
+    readonly to: number,
+  ) {
+    super();
+  }
+  eq(other: FootnoteDefCollapsedWidget): boolean {
+    return (
+      other.number === this.number &&
+      other.label === this.label &&
+      other.from === this.from &&
+      other.to === this.to
+    );
+  }
+  ignoreEvent(): boolean {
+    return true; // 点按自持处理
+  }
+  get estimatedHeight(): number {
+    return 24;
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const div = tagRendered(document.createElement("div"), "fn-def-collapsed");
+    div.className = "cm-fn-def-collapsed";
+    div.setAttribute("role", "button");
+    div.tabIndex = 0;
+    div.setAttribute(
+      "aria-label",
+      `脚注 ${this.number ?? "?"} 的定义已折叠，内容在页边注；按 Enter 展开编辑`,
+    );
+    const badge = document.createElement("span");
+    badge.className = "cm-fn-def-badge";
+    badge.textContent = `注 ${this.number ?? "?"}`;
+    div.appendChild(badge);
+    const hint = document.createElement("span");
+    hint.className = "cm-fn-def-hint";
+    hint.textContent = "内容见页边注 · 点按展开";
+    div.appendChild(hint);
+    // 光标放进块内 → overlaps 成立 → 下次 buildViews 展开源码
+    const reveal = () => {
+      view.dispatch({ selection: { anchor: Math.min(this.from + 1, this.to - 1) } });
+    };
+    div.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      reveal();
+    });
+    div.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      reveal();
+    });
+    return div;
   }
 }
 
@@ -222,7 +322,18 @@ class TableCaptionWidget extends WidgetType {
     super();
   }
   eq(other: TableCaptionWidget): boolean {
-    return other.from === this.from && other.caption === this.caption;
+    // number 必须参与身份：编号由解析层计数（§2.7 与导出同源），漏比会让题注在
+    // 表增删后不刷新——渲染与解析层计数脱钩。
+    return (
+      other.from === this.from &&
+      other.caption === this.caption &&
+      other.number === this.number
+    );
+  }
+  get estimatedHeight(): number {
+    // 单行题注。缺 estimatedHeight 时 CM6 按一行行高估算离屏 block widget，
+    // 文档总高度被低估 → 滚动条位置错误、滚到底部时随渲染跳变。
+    return 24;
   }
   ignoreEvent(event: Event): boolean {
     return event.type !== "mousedown"; // 点击回到源码
@@ -243,14 +354,29 @@ class FigureWidget extends WidgetType {
     super();
   }
   eq(other: FigureWidget): boolean {
-    return other.image.from === this.image.from && other.number === this.number;
+    // src / alt / to 必须参与身份：原地换图或改 alt（长度不变时 from 不变）此前
+    // 不重建 widget，题注与图片都不刷新。
+    return (
+      other.image.from === this.image.from &&
+      other.image.to === this.image.to &&
+      other.image.src === this.image.src &&
+      other.image.alt === this.image.alt &&
+      other.number === this.number
+    );
   }
+  // 刻意不给 estimatedHeight：图片高度取决于自然尺寸，而 asset URL 是异步解析的
+  // （resolveAsset），getter 里拿不到。曾用常量 260 试过——猜测值会改变 CM6 的高度
+  // 估算与视口范围，实测让 9 项渲染测试失败（jsdom 下视口变小，离屏 widget 不再
+  // 实例化）。TableCaptionWidget / FootnoteEndListWidget / TableBlockWidget 的估值
+  // 都能从实际数据推导（行数 / 项数），故保留；插图没有可靠来源，就不猜。
   ignoreEvent(event: Event): boolean {
     return event.type !== "mousedown"; // 点击回到源码
   }
   toDOM(): HTMLElement {
     // 行内 widget（不用 block 替换：CM6 要求块替换整行对齐，图可能嵌在句中）
-    const figure = tagRendered(document.createElement("span"), "figure", "pending");
+    // <figure>/<figcaption> 而非 <span>：此前无 role="figure"，读屏对图题注结构无感知
+    // （linkDisplay.ts:128 的 EmbedCard 已有 role="figure" 先例）。
+    const figure = tagRendered(document.createElement("figure"), "figure", "pending");
     figure.className = "cm-figure";
     const frame = document.createElement("div");
     frame.className = "cm-figure-frame";
@@ -260,7 +386,7 @@ class FigureWidget extends WidgetType {
     img.draggable = false;
     frame.appendChild(img);
     figure.appendChild(frame);
-    const cap = document.createElement("span");
+    const cap = document.createElement("figcaption");
     cap.className = "cm-caption";
     cap.textContent =
       this.number !== null && this.image.alt
@@ -268,11 +394,20 @@ class FigureWidget extends WidgetType {
         : this.number !== null
           ? `图 ${this.number}`
           : this.image.alt;
+    // 题注与图片程序化关联：读屏读 alt 时能带上题注
+    const capId = `cm-fig-cap-${this.image.from}`;
+    cap.id = capId;
+    img.setAttribute("aria-describedby", capId);
     figure.appendChild(cap);
     // 图片布局落定（load / error / 不可用）前保持 pending：img.complete 对**尚无
     // src** 的元素返回 true，等待方按 complete 放行会在 resolveAsset 回来后被图片
-    // 加载的布局位移打个措手不及（滚动落点漂移、截图错位）
-    const settle = () => figure.setAttribute("data-longform-state", "rendered");
+    // 加载的布局位移打个措手不及（滚动落点漂移、截图错位）。
+    //
+    // 落定后必须区分成功与失败：S4 把三条路径都标 `rendered`，使 `figure>=1`
+    // 断言对「〔插图不可用〕」恒真——插图全链路故障因此在 S4/S5/S6 三步验收全绿的
+    // 情况下存活到 S7 才被人工看图发现。
+    const settleOk = () => figure.setAttribute("data-longform-state", "rendered");
+    const settleError = () => figure.setAttribute("data-longform-state", "error");
     const markMissing = () => {
       frame.classList.add("cm-figure-missing");
       frame.textContent = "〔插图不可用〕";
@@ -289,12 +424,18 @@ class FigureWidget extends WidgetType {
         img.addEventListener(
           "load",
           () => {
+            // 固有尺寸为 0 视为失败：解码成功但零尺寸的图在纸面上不可见，
+            // 与「加载成功」不可区分，E1 的 naturalWidth>0 断言会失去意义。
             if (img.naturalWidth > 0 && img.naturalHeight > 0) {
               img.width = img.naturalWidth;
               img.height = img.naturalHeight;
+              if (figureDimCache.size >= ASSET_CACHE_LIMIT) figureDimCache.clear();
               figureDimCache.set(url, { width: img.naturalWidth, height: img.naturalHeight });
+              settleOk();
+              return;
             }
-            settle();
+            markMissing();
+            settleError();
           },
           { once: true },
         );
@@ -302,14 +443,14 @@ class FigureWidget extends WidgetType {
           "error",
           () => {
             markMissing();
-            settle();
+            settleError();
           },
           { once: true },
         );
         img.src = url;
       } else {
         markMissing();
-        settle();
+        settleError();
       }
     });
     return figure;
@@ -323,10 +464,22 @@ class FootnoteEndListWidget extends WidgetType {
     super();
   }
   eq(other: FootnoteEndListWidget): boolean {
+    // body / backTo 必须参与身份：窄屏下改正文后文末列表此前保持旧文本，
+    // 回跳也指向旧偏移。
     return (
       other.items.length === this.items.length &&
-      other.items.every((it, i) => it.label === this.items[i].label && it.number === this.items[i].number)
+      other.items.every(
+        (it, i) =>
+          it.label === this.items[i].label &&
+          it.number === this.items[i].number &&
+          it.body === this.items[i].body &&
+          it.backTo === this.items[i].backTo,
+      )
     );
+  }
+  get estimatedHeight(): number {
+    // 头部一行 + 每条脚注一行
+    return 32 + this.items.length * 24;
   }
   ignoreEvent(): boolean {
     return false;
@@ -334,8 +487,12 @@ class FootnoteEndListWidget extends WidgetType {
   toDOM(): HTMLElement {
     const box = tagRendered(document.createElement("div"), "fn-end");
     box.className = "cm-fn-end";
+    box.setAttribute("role", "doc-endnotes");
+    box.setAttribute("aria-label", "脚注");
     const head = document.createElement("div");
     head.className = "cm-fn-end-head";
+    head.setAttribute("role", "heading");
+    head.setAttribute("aria-level", "2");
     head.textContent = "脚注";
     box.appendChild(head);
     for (const it of this.items) {
@@ -375,6 +532,20 @@ const assetCache = new Map<string, Promise<string | null>>();
 // 图片固有尺寸缓存：toDOM 重建时先按固有宽高占位，避免异步加载完成后的布局跳动（CLS）
 const figureDimCache = new Map<string, { width: number; height: number }>();
 
+/**
+ * 缓存上限。两个 Map 此前都是模块级、**无 clear / evict / 上限**，进程内单调增长；
+ * `resolveAsset` 失败（null）也会被永久缓存。对照 mermaid 有 clearMermaidCache()
+ * （renderMermaid.ts:254，由 longformDecor.ts:203 在主题切换时调用）——资源缓存缺一个
+ * 同类失效入口。
+ */
+const ASSET_CACHE_LIMIT = 256;
+
+/** 清空资源缓存（换文 / 需要重新解析 asset 路径时调用）。 */
+export function clearLongformAssetCaches(): void {
+  assetCache.clear();
+  figureDimCache.clear();
+}
+
 function resolveAsset(rel: string): Promise<string | null> {
   let hit = assetCache.get(rel);
   if (!hit) {
@@ -391,6 +562,7 @@ function resolveAsset(rel: string): Promise<string | null> {
         return null;
       }
     })();
+    if (assetCache.size >= ASSET_CACHE_LIMIT) assetCache.clear();
     assetCache.set(rel, hit);
   }
   return hit;
@@ -415,6 +587,36 @@ let lastView: EditorView | null = null;
 
 interface ViewsResult {
   deco: DecorationSet;
+  /**
+   * 行内 replace widget（插图 / 交叉引用 / 脚注标记）的原子区间：方向键整体跨过。
+   * S3 对行内公式用 atomicRanges 规避了同一问题（longformDecor.ts:156-161,258），
+   * S4 的三个行内 widget 此前未注册——方向键穿过脚注标记会逐字符进入并反复触发
+   * 源码/渲染切换。
+   */
+  atomic: DecorationSet;
+  /**
+   * 可点按进源码的区间（插图 / 表题注）。CM6 对 widget 的 `posAtCoords` 只落区间
+   * **边界**，而 `overlaps` 是严格重叠（边界不算进入）——所以点了图注/表注不会显
+   * 源码，只能用方向键。S3 为此写了 `revealOnPointer`（longformDecor.ts:220-237），
+   * S4 未沿用。
+   */
+  reveal: Array<{ from: number; to: number }>;
+  /**
+   * 文档文本与 BOM 偏移缓存。**仅 doc 变更时重算**——选区 / facet / mode 变化只重排
+   * 装饰，复用这两个值。此前 `update` 用 `tr.selection`（语义是「事务显式设了选区」）
+   * 触发整体重跑，而 `buildViews` 每次都 `state.doc.toString()`：3 万字文档每按一次
+   * 方向键都做一次 O(n) 字符串物化 + 全量装饰重建，`marginPlugin` 在 docChanged 时
+   * 再物化一次。`architecture.md:221` 对同类缺口的既定缓解是「区间识别缓存进
+   * StateField，仅 doc 变更重算」，`longformDecor.ts:174-191` 已是正确实现。
+   */
+  raw: string;
+  bom: number;
+}
+
+/** 供 marginPlugin 等旁路消费方复用 viewsField 的缓存（字段未装时返回 undefined）。 */
+function viewsRawCache(state: EditorState): { raw: string; bom: number } | undefined {
+  const v = state.field(viewsField, false);
+  return v ? { raw: v.raw, bom: v.bom } : undefined;
 }
 
 function overlaps(sel: { from: number; to: number }, from: number, to: number): boolean {
@@ -432,16 +634,23 @@ function coveredByLinkDisplay(
   return false;
 }
 
-function buildViews(state: EditorState): ViewsResult {
-  if (state.facet(sourceMode) || state.facet(preserveRaw)) return { deco: Decoration.none };
+function buildViews(
+  state: EditorState,
+  cached?: { raw: string; bom: number },
+): ViewsResult {
+  const raw = cached?.raw ?? state.doc.toString();
+  const bom = cached?.bom ?? (raw.charCodeAt(0) === 0xfeff ? 1 : 0);
+  if (state.facet(sourceMode) || state.facet(preserveRaw)) {
+    return { deco: Decoration.none, atomic: Decoration.none, reveal: [], raw, bom };
+  }
   const mode = state.field(modeField);
-  const raw = state.doc.toString();
-  const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
   const d = state.field(dialectField);
   const sel = state.selection.main;
   const missing = state.facet(missingAssets);
   const invalid = state.facet(invalidLinks);
   const ranges: Array<{ from: number; to: number; deco: Range<Decoration> }> = [];
+  const atomic: Array<Range<Decoration>> = [];
+  const reveal: Array<{ from: number; to: number }> = [];
   const at = (p: number) => p + bom;
 
   // —— callout：行装饰恒在（卡片结构不随光标跳变），标记/前缀随光标显隐 ——
@@ -458,6 +667,8 @@ function buildViews(state: EditorState): ViewsResult {
       if (n === first.number) {
         attrs["data-longform"] = isKnownCallout(c.type) ? "callout" : "callout-unknown";
         attrs["data-longform-state"] = "rendered";
+        attrs["role"] = "note";
+        attrs["aria-label"] = `${calloutLabel(c.type)}：${c.title ?? ""}`.trim();
       }
       ranges.push({
         from: line.from,
@@ -497,7 +708,10 @@ function buildViews(state: EditorState): ViewsResult {
         ranges.push({
           from: titleStart,
           to: titleEnd,
-          deco: Decoration.mark({ class: "cm-callout-title" }).range(titleStart, titleEnd),
+          deco: Decoration.mark({
+            class: "cm-callout-title",
+            attributes: { role: "heading", "aria-level": "3" },
+          }).range(titleStart, titleEnd),
         });
       }
     }
@@ -526,13 +740,12 @@ function buildViews(state: EditorState): ViewsResult {
     if (coveredByLinkDisplay(imgRaw, missing) || coveredByLinkDisplay(imgRaw, invalid)) continue;
     if (overlaps(sel, from, to)) continue;
     const number = figNumbers.get(img.from) ?? null;
-    ranges.push({
-      from,
-      to,
-      deco: Decoration.replace({
-        widget: new FigureWidget(img, number),
-      }).range(from, to),
-    });
+    const figDeco = Decoration.replace({
+      widget: new FigureWidget(img, number),
+    }).range(from, to);
+    ranges.push({ from, to, deco: figDeco });
+    atomic.push(figDeco);
+    reveal.push({ from, to });
     // 独占整行时给行加居中样式（设计屏 9：插图居中）
     const line = state.doc.lineAt(from);
     const covered =
@@ -559,6 +772,7 @@ function buildViews(state: EditorState): ViewsResult {
         widget: new TableCaptionWidget(t.number, t.caption, t.from),
       }).range(from, to),
     });
+    reveal.push({ from, to });
   }
 
   // —— 交叉引用与脚注标记（图内 alt 等嵌套处不重复改写） ——
@@ -568,7 +782,10 @@ function buildViews(state: EditorState): ViewsResult {
     const to = at(r.to);
     if (inFigure(r.from)) continue;
     if (overlaps(sel, from, to)) continue;
-    const jumpTarget = crossrefTargetPos(d, r.kind, r.targetId);
+    // crossrefTargetPos 返回 dialect（已剥 BOM）坐标，跳转目标是 doc 坐标，必须过 at()
+    // ——此前未补偿，BOM 文档下点击跳偏 1（对照 :600 的 at(def.bodyFrom) 已补偿）。
+    const rawTarget = crossrefTargetPos(d, r.kind, r.targetId);
+    const jumpTarget = rawTarget === null ? null : at(rawTarget);
     let label: string;
     if (r.dangling) {
       label = `${r.targetId}（目标已删除）`;
@@ -579,13 +796,11 @@ function buildViews(state: EditorState): ViewsResult {
       const h = d.headings.find((x) => x.secId === r.targetId);
       label = h ? h.text : r.targetId;
     }
-    ranges.push({
-      from,
-      to,
-      deco: Decoration.replace({
-        widget: new CrossrefWidget(label, r.dangling, jumpTarget),
-      }).range(from, to),
-    });
+    const xrefDeco = Decoration.replace({
+      widget: new CrossrefWidget(label, r.dangling, jumpTarget),
+    }).range(from, to);
+    ranges.push({ from, to, deco: xrefDeco });
+    atomic.push(xrefDeco);
   }
   for (const r of d.footnoteRefs) {
     const from = at(r.from);
@@ -593,40 +808,57 @@ function buildViews(state: EditorState): ViewsResult {
     if (inFigure(r.from)) continue;
     if (overlaps(sel, from, to)) continue;
     const def = d.footnotes.find((f) => f.label === r.label);
-    ranges.push({
-      from,
-      to,
-      deco: Decoration.replace({
-        widget: new FootnoteMarkerWidget(r.number, def ? at(def.bodyFrom) : null, r.label),
-      }).range(from, to),
-    });
+    const fnDeco = Decoration.replace({
+      widget: new FootnoteMarkerWidget(r.number, def ? at(def.bodyFrom) : null, r.label),
+    }).range(from, to);
+    ranges.push({ from, to, deco: fnDeco });
+    atomic.push(fnDeco);
   }
 
-  // —— 脚注定义块：小号样式 + 标记显隐（`[^label]: ` 换成「注 N」徽记） ——
+  // —— 脚注定义块 ——
+  //
+  // 页边注（宽屏）或文末注（窄屏）已承载脚注内容，定义块若继续留在正文流里，同一段
+  // 脚注文本会在屏幕上出现两次（屏 9 只呈现一次）。故：光标不在块内时整块折叠为一行
+  // 可点按的徽记；光标进入（或源码模式 / preserveRaw，buildViews 已早退）时展开源码。
+  // spec §3.5「页边槽」条款已按 ADR-0021 先例新增登记（只补未覆盖情况，不改既有条款）。
   for (const f of d.footnotes) {
     const from = at(f.from);
     const to = at(f.to);
     const firstLine = lineAt(from);
     const lastLine = lineAt(Math.max(from, to - 1));
-    for (let n = firstLine.number; n <= lastLine.number; n++) {
-      const line = state.doc.line(n);
-      ranges.push({
-        from: line.from,
-        to: line.from,
-        deco: Decoration.line({ class: "cm-fn-def" }).range(line.from),
-      });
+    if (overlaps(sel, from, to)) {
+      // 光标进入 → 显源码：行装饰 + `[^label]: ` 换成「注 N」徽记
+      for (let n = firstLine.number; n <= lastLine.number; n++) {
+        const line = state.doc.line(n);
+        ranges.push({
+          from: line.from,
+          to: line.from,
+          deco: Decoration.line({ class: "cm-fn-def" }).range(line.from),
+        });
+      }
+      const markerTo = at(f.bodyFrom);
+      if (markerTo > from) {
+        ranges.push({
+          from,
+          to: markerTo,
+          deco: Decoration.replace({
+            widget: new FootnoteDefBadgeWidget(f.number),
+          }).range(from, markerTo),
+        });
+      }
+      continue;
     }
-    if (overlaps(sel, from, to)) continue;
-    const markerTo = at(f.bodyFrom);
-    if (markerTo > from) {
-      ranges.push({
-        from,
-        to: markerTo,
-        deco: Decoration.replace({
-          widget: new FootnoteDefBadgeWidget(f.number),
-        }).range(from, markerTo),
-      });
-    }
+    // 折叠：整块替换为一行徽记（block 替换要求区间落在行首/行尾）
+    const collapsedFrom = firstLine.from;
+    const collapsedTo = lastLine.to;
+    ranges.push({
+      from: collapsedFrom,
+      to: collapsedTo,
+      deco: Decoration.replace({
+        block: true,
+        widget: new FootnoteDefCollapsedWidget(f.number, f.label, collapsedFrom, collapsedTo),
+      }).range(collapsedFrom, collapsedTo),
+    });
   }
 
   // —— 窄屏：文末脚注列表（页边注层在窄屏隐藏） ——
@@ -653,6 +885,10 @@ function buildViews(state: EditorState): ViewsResult {
   ranges.sort((a, b) => a.from - b.from || a.to - b.to);
   return {
     deco: Decoration.set(ranges.map((r) => r.deco), true),
+    atomic: Decoration.set(atomic, true),
+    reveal,
+    raw,
+    bom,
   };
 }
 
@@ -669,15 +905,23 @@ function crossrefTargetPos(
 const viewsField = StateField.define<ViewsResult>({
   create: (state) => buildViews(state),
   update: (value, tr) => {
+    // 三段式（照 longformDecor.ts:174-191）：doc 变更 → 全量重扫（含 raw 物化）；
+    // 选区 / facet / mode 变化 → 只重排装饰、复用缓存；其余原样返回。
+    //
+    // ⚠️ 原条件用的是 `tr.selection`（语义是「本事务**显式设置了**选区」），
+    // 不是「选区变了」——与 longformDecor 的 `!tr.startState.selection.eq(...)`
+    // 不等价，且无论如何都会触发全量 toString()。
+    if (tr.docChanged) return buildViews(tr.state);
     const modeTouched = tr.effects.some((e) => e.is(modeChanged));
     const facetTouched =
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw) ||
       tr.startState.facet(missingAssets) !== tr.state.facet(missingAssets) ||
       tr.startState.facet(invalidLinks) !== tr.state.facet(invalidLinks);
-    return tr.docChanged || tr.selection || modeTouched || facetTouched
-      ? buildViews(tr.state)
-      : value;
+    if (modeTouched || facetTouched || !tr.startState.selection.eq(tr.state.selection)) {
+      return buildViews(tr.state, { raw: value.raw, bom: value.bom });
+    }
+    return value;
   },
 });
 
@@ -690,9 +934,14 @@ interface MarginNote {
   body: string;
 }
 
-function collectMarginNotes(state: EditorState): MarginNote[] {
-  const raw = state.doc.toString();
-  const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
+function collectMarginNotes(
+  state: EditorState,
+  cached?: { raw: string; bom: number },
+): MarginNote[] {
+  // 复用 viewsField 的缓存：此前这里在 docChanged 时**再**做一次全文物化
+  // （viewsField 已经物化过一遍），一次击键两遍。
+  const raw = cached?.raw ?? state.doc.toString();
+  const bom = cached?.bom ?? (raw.charCodeAt(0) === 0xfeff ? 1 : 0);
   const d = state.field(dialectField);
   // 一条脚注一条页边注（屏 9），锚定在**首次引用**处；重复引用同号不重复内容
   // （与导出侧「页底不重复内容」同口径）
@@ -726,10 +975,12 @@ const marginPlugin = ViewPlugin.fromClass(
       lastView = view;
       this.root = document.createElement("div");
       this.root.className = "cm-margin-notes";
+      this.root.setAttribute("role", "complementary");
+      this.root.setAttribute("aria-label", "页边脚注");
       this.preview = document.createElement("div");
       this.preview.className = "cm-fn-preview";
       this.preview.style.display = "none";
-      this.notes = collectMarginNotes(view.state);
+      this.notes = collectMarginNotes(view.state, viewsRawCache(view.state));
       view.dom.appendChild(this.root);
       view.dom.appendChild(this.preview);
       // 内容渲染不读布局（构造/update 阶段读布局会被 CM6 判定插件 crash）；
@@ -771,9 +1022,14 @@ const marginPlugin = ViewPlugin.fromClass(
       }
     }
     update(u: ViewUpdate) {
-      if (u.docChanged) this.notes = collectMarginNotes(u.state);
+      if (u.docChanged) this.notes = collectMarginNotes(u.state, viewsRawCache(u.state));
+      // facet 变化（源码模式 / preserveRaw）此前不在重建条件里：页边注保持旧内容。
+      const facetTouched =
+        u.startState.facet(sourceMode) !== u.state.facet(sourceMode) ||
+        u.startState.facet(preserveRaw) !== u.state.facet(preserveRaw);
       if (
         u.docChanged ||
+        facetTouched ||
         u.viewportChanged ||
         u.geometryChanged ||
         u.transactions.some((tr) => tr.effects.some((e) => e.is(modeChanged)))
@@ -803,13 +1059,21 @@ const marginPlugin = ViewPlugin.fromClass(
     /** 只建元素、不读布局。 */
     renderContent() {
       this.root.replaceChildren();
+      // 源码模式 / 索引不可用：页边注层必须回退（spec §3.1「源码模式全部可见」）。
+      // 此前 renderContent 与 update 都不读这两个 facet——切源码模式时页边注保持旧
+      // 内容不变，preserveRaw（索引不可用）下还可能显示过期内容。装饰层
+      // （buildViews）有早退，页边注层没有，两侧不一致。
+      const st = this.view.state;
+      if (st.facet(sourceMode) || st.facet(preserveRaw)) return;
       if (this.notes.length === 0) return;
-      if (this.view.state.field(modeField) === "end") return; // 窄屏：文末列表接管
+      if (st.field(modeField) === "end") return; // 窄屏：文末列表接管
       for (const note of this.notes) {
         const el = tagRendered(document.createElement("div"), "fn-margin");
         el.className = "cm-margin-note";
         const num = document.createElement("span");
         num.className = "cm-margin-note-num";
+        // 编号在正文标记处已播报，页边注里再念一遍是冗余
+        num.setAttribute("aria-hidden", "true");
         num.textContent = String(note.number ?? "?");
         el.appendChild(num);
         const body = document.createElement("span");
@@ -902,12 +1166,53 @@ const marginPlugin = ViewPlugin.fromClass(
 // ==================== 装配 ====================
 
 /** 长文组件渲染扩展（S4）：callout / 题注 / 交叉引用 / 脚注。 */
+/**
+ * 点按插图 / 表题注 → 光标进入区间（否则鼠标只能落在边界，源码不可编辑）。
+ * 范式照 `longformDecor.ts:220-237`。
+ */
+const REVEAL_SELECTOR = ".cm-figure, .cm-caption-table";
+
+function revealInto(host: Element, view: EditorView): boolean {
+  const pos = view.posAtDOM(host);
+  const range = view.state
+    .field(viewsField)
+    .reveal.find((r) => pos >= r.from && pos <= r.to);
+  if (!range) return false;
+  view.dispatch({ selection: { anchor: Math.min(range.from + 1, range.to - 1) } });
+  return true;
+}
+
+const revealOnPointer = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    const target = event.target;
+    if (!(target instanceof Element)) return false;
+    const host = target.closest(REVEAL_SELECTOR);
+    if (!host) return false;
+    if (!revealInto(host, view)) return false;
+    event.preventDefault();
+    return true;
+  },
+  // 折叠态徽记是 role="button" + tabIndex=0，键盘必须等价可达
+  keydown(event, view) {
+    if (event.key !== "Enter" && event.key !== " ") return false;
+    const target = event.target;
+    if (!(target instanceof Element)) return false;
+    const host = target.closest(REVEAL_SELECTOR);
+    if (!host) return false;
+    if (!revealInto(host, view)) return false;
+    event.preventDefault();
+    return true;
+  },
+});
+
 export function longformViewsExtension(): Extension {
   return [
     modeField,
     dialectField,
     viewsField,
     EditorView.decorations.from(viewsField, (v) => v.deco),
+    EditorView.atomicRanges.of((view) => view.state.field(viewsField).atomic),
+    revealOnPointer,
     marginPlugin,
     EditorView.updateListener.of((u) => {
       lastView = u.view;

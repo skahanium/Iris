@@ -2,12 +2,17 @@
 // 脚注标记与页边注、窄屏退文末、标记显隐（spec §3.1）、语料驱动的渲染一致性。
 
 import { describe, expect, it, afterEach } from "vitest";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { sourceMode } from "../blockIds";
 import { analyzeDialect, type DialectStructure } from "../dialect";
-import { invalidLinks, missingAssets, preserveRaw } from "../linkDisplay";
+import {
+  invalidLinks,
+  linkDisplayExtension,
+  missingAssets,
+  preserveRaw,
+} from "../linkDisplay";
 import { longformViewsExtension } from "../longformViews";
 
 const FIXTURE = `---
@@ -67,6 +72,10 @@ function mount(
     const state = EditorState.create({
       doc,
       extensions: [
+        // 必须同时装 linkDisplayExtension：真实装配下两者共存，而 Lezer 把
+        // `[^a]与重复[^a]` / `[@fig:x]` / `[!note]` 都解析成 Link 节点——只装
+        // longformViewsExtension 时冲突在测试里根本不存在（曾因此全绿）。
+        linkDisplayExtension(),
         longformViewsExtension(),
         sourceMode.of(opts.source ?? false),
         missingAssets.of(new Map()),
@@ -129,7 +138,15 @@ describe("S4 渲染：编号与题注", () => {
     expect(texts(view)).not.toContain("{#fig:flow}");
     expect(texts(view)).not.toContain("Table:");
     await settleAsync();
-    expect(count(view, "figure")).toBe(1);
+    // jsdom 下 asset_url 不可用 → 插图必然落「不可用」。失败态必须是 error：
+    // S4 把 load / error / 无 url 三条路径都标 rendered，使 E1 的 figure>=1 断言
+    // 对「〔插图不可用〕」恒真——插图全链路故障因此在三步验收全绿的情况下存活到
+    // S7 才被人工看图发现。此处曾断言 count(view,"figure") === 1，锁的正是该缺陷。
+    expect(count(view, "figure")).toBe(0);
+    expect(
+      dom.querySelector('[data-longform="figure"]')?.getAttribute("data-longform-state"),
+    ).toBe("error");
+    expect(dom.querySelector(".cm-figure-missing")?.textContent).toBe("〔插图不可用〕");
   });
 });
 
@@ -226,11 +243,55 @@ describe("S4 渲染：脚注", () => {
     expect(preview.style.display).toBe("none");
   });
 
-  it("脚注定义块样式化并隐藏 `[^label]:` 标记", () => {
+  it("脚注定义块折叠为徽记（页边注承载内容，正文不再重复同一段文本）", () => {
     const view = mount(FIXTURE);
-    expect(view.contentDOM.querySelectorAll(".cm-fn-def").length).toBe(2);
-    expect(view.contentDOM.querySelectorAll(".cm-fn-def-badge").length).toBe(2);
+    // 折叠态：整块替换为一行徽记，不再有 .cm-fn-def 行装饰
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def").length).toBe(0);
+    const collapsed = view.contentDOM.querySelectorAll(".cm-fn-def-collapsed");
+    expect(collapsed.length).toBe(2);
+    expect(collapsed[0].getAttribute("role")).toBe("button");
+    expect(collapsed[0].getAttribute("tabindex")).toBe("0");
     expect(texts(view)).not.toContain("[^a]:");
+    // 脚注正文只出现在页边注，正文流里不再重复（此前两种视口下各出现两次）
+    expect(texts(view)).not.toContain("甲——第一条脚注。");
+    expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(2);
+  });
+
+  it("光标进入定义块 → 展开源码", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const f = d.footnotes[0];
+    view.dispatch({ selection: { anchor: f.from + 2 } });
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def").length).toBeGreaterThan(0);
+    expect(texts(view)).toContain("甲——第一条脚注。");
+    // 光标离开 → 重新折叠
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def-collapsed").length).toBe(2);
+  });
+
+  it("点按折叠徽记 → 光标进入定义块（revealOnPointer）", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const f = d.footnotes[0];
+    const badge = view.contentDOM.querySelector(".cm-fn-def-collapsed") as HTMLElement;
+    expect(badge).toBeTruthy();
+    badge.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    const sel = view.state.selection.main;
+    expect(sel.from).toBeGreaterThanOrEqual(f.from);
+    expect(sel.from).toBeLessThanOrEqual(f.to);
+  });
+
+  it("折叠徽记键盘可达（Enter 展开）", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const f = d.footnotes[0];
+    const badge = view.contentDOM.querySelector(".cm-fn-def-collapsed") as HTMLElement;
+    badge.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    const sel = view.state.selection.main;
+    expect(sel.from).toBeGreaterThanOrEqual(f.from);
+    expect(sel.from).toBeLessThanOrEqual(f.to);
   });
 });
 
@@ -244,7 +305,13 @@ describe("S4 渲染：callout 与标记显隐", () => {
     const tags = [...view.contentDOM.querySelectorAll(".cm-callout-tag")].map(
       (el) => el.textContent,
     );
-    expect(tags).toEqual(["提示", "警告", "未知：weird"]);
+    // 屏 9 标签行 = 语义名（粗体）+ 原类型名（mono）。未知类型此前把原类型塞进标签
+    // 文字（「未知：weird」），与紧随其后的 mono `weird` 重复。
+    expect(tags).toEqual(["提示", "警告", "未知"]);
+    const types = [...view.contentDOM.querySelectorAll(".cm-callout-type")].map(
+      (el) => el.textContent,
+    );
+    expect(types).toEqual(["note", "warning", "weird"]);
     // 渲染态：`> ` 前缀与 `[!type]` 标记不可见
     expect(texts(view)).not.toContain("[!note]");
     expect(texts(view)).not.toContain("> note 卡片正文。");
@@ -272,9 +339,90 @@ describe("S4 渲染：callout 与标记显隐", () => {
     expect(texts(view)).not.toContain("![流程示意]");
   });
 
-  it("源码模式下无渲染态组件", () => {
+  it("源码模式下无渲染态组件（含页边注层）", () => {
     const view = mount(FIXTURE, { source: true });
+    // 此前只查 contentDOM，而页边注挂在 view.dom（longformViews.ts 的 marginPlugin
+    // appendChild 到 view.dom）——断言恒真，源码模式下页边注层是否回退从未被验证。
+    // 修复前 renderContent 与 update 都不读 sourceMode / preserveRaw：切源码模式时
+    // 页边注保持旧内容不变，preserveRaw（索引不可用）下还可能显示过期内容。
     expect(view.contentDOM.querySelectorAll("[data-longform]").length).toBe(0);
+    expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(0);
+    expect(view.dom.querySelectorAll('[data-longform="fn-margin"]').length).toBe(0);
+  });
+
+  it("运行中切到源码模式 → 页边注层回退（facet 变化触发重建）", () => {
+    // sourceMode 是 Facet，动态切换要经 Compartment；mount() 是静态值。
+    const comp = new Compartment();
+    const state = EditorState.create({
+      doc: FIXTURE,
+      extensions: [
+        linkDisplayExtension(),
+        longformViewsExtension(),
+        comp.of(sourceMode.of(false)),
+        missingAssets.of(new Map()),
+        invalidLinks.of(new Map()),
+        preserveRaw.of(false),
+        EditorView.editable.of(true),
+      ],
+    });
+    const view = new EditorView({ state, parent: document.body });
+    views.push(view);
+    expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(2);
+    view.dispatch({ effects: comp.reconfigure(sourceMode.of(true)) });
+    // 修复前 update 的重建条件里没有 facet 变化项：页边注保持旧内容不变。
+    expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(0);
+  });
+});
+
+describe("S2-2c 点按进源码与相邻 callout", () => {
+  it("点按图题注 → 光标进入区间（CM6 posAtCoords 只落边界，严格重叠不算进入）", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const img = d.images.find((x) => x.figId === "flow")!;
+    const fig = view.contentDOM.querySelector(".cm-figure") as HTMLElement;
+    expect(fig).toBeTruthy();
+    fig.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    const sel = view.state.selection.main;
+    expect(sel.from).toBeGreaterThanOrEqual(img.from);
+    expect(sel.from).toBeLessThanOrEqual(img.to);
+  });
+
+  it("点按表题注 → 光标进入区间", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const t = d.tables[0];
+    const cap = view.contentDOM.querySelector(".cm-caption-table") as HTMLElement;
+    expect(cap).toBeTruthy();
+    cap.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    const sel = view.state.selection.main;
+    expect(sel.from).toBeGreaterThanOrEqual(t.from);
+    expect(sel.from).toBeLessThanOrEqual(t.to);
+  });
+
+  it("相邻 callout 标记（无空行）归同一段落，只产生一个 callout（与内核 QuoteParagraph 合并同口径）", () => {
+    // quoteParaStart 要求 `!paraOpenBefore`（dialect.ts:751-752）：同段落内的后续行
+    // 不是段落起点，第二行只是第一个 callout 的正文。不同段落由空行分隔，空行已经
+    // 会终止区域延伸——因此不存在「两个 callout 区域重叠、同一 .cm-line 同时拿到
+    // first 与 last」的情形。
+    const src = "> [!note] A\n> [!tip] B\n";
+    const d = analyzeDialect(src);
+    expect(d.callouts.length).toBe(1);
+    expect(d.callouts[0].type).toBe("note");
+    // 区域覆盖两行（连续非空引用行）
+    expect(d.callouts[0].to).toBe(src.trimEnd().length);
+
+    const view = mount(src);
+    for (const line of view.contentDOM.querySelectorAll(".cm-line")) {
+      const cls = line.className;
+      expect(cls.includes("cm-callout-first") && cls.includes("cm-callout-last")).toBe(false);
+    }
+  });
+
+  it("空行分隔的两个 callout 是两个独立区域", () => {
+    const src = "> [!note] A\n>\n> [!tip] B\n";
+    const d = analyzeDialect(src);
+    expect(d.callouts.length).toBe(2);
+    expect(d.callouts[0].to).toBeLessThanOrEqual(d.callouts[1].from);
   });
 });
 
@@ -361,4 +509,57 @@ describe("S4 渲染：语料一致性（渲染侧）", () => {
       expect(marks).toEqual(expected);
     });
   }
+});
+
+describe("S1-2 linkDisplay 与长文方言的让位", () => {
+  // Lezer 把 S4 的三种括号记法**全部**解析成 Link 节点（实测）：
+  //   `[^a]与重复[^a]` → 一个 Link，横跨两个脚注引用与中间正文
+  //                       （`[^a]:` 是合法链接引用定义，所有 `[^a]` 都成真链接）
+  //   `[@fig:flow]`    → Link
+  //   `> [!note] 标题`  → Link
+  // linkDisplay 对 Link 节点无条件隐藏 `[` / `]` 并给中间内容打 cm-link-text。
+  // 不让位时「与重复」被渲染成朱砂下划线假链接（实机取证 rgb(176,58,46) +
+  // underline，已在入库基线与 m3-s4-wide.png 里），且光标进入时括号消失。
+
+  it("相邻脚注引用之间的正文不被 linkDisplay 染成链接", () => {
+    const view = mount(FIXTURE);
+    const marks = [...view.contentDOM.querySelectorAll(".cm-link-text")].map(
+      (el) => el.textContent ?? "",
+    );
+    expect(marks.some((t) => t.includes("与重复"))).toBe(false);
+    // 渲染态下脚注标记由 widget 取代，正文里只剩「与重复」本身
+    expect(texts(view)).toContain("与重复");
+  });
+
+  it("交叉引用由 longformViews 渲染，linkDisplay 不重复接管", () => {
+    const view = mount(FIXTURE);
+    expect(texts(view)).not.toContain("[@fig:flow]");
+    expect(count(view, "crossref")).toBe(5);
+  });
+
+  it("光标进入交叉引用 → 源码里的 `[@fig:flow]` 括号完整可见", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const x = d.crossrefs[0];
+    view.dispatch({ selection: { anchor: x.from + 2 } });
+    // 标记显隐（spec §3.1）：光标所在结构内必须看到完整语法标记。
+    // 让位前 linkDisplay 无条件隐藏方括号，用户看到的是 `@fig:flow`。
+    expect(texts(view)).toContain("[@fig:flow]");
+  });
+
+  it("光标进入脚注引用 → 源码里的 `[^a]` 括号完整可见", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const r = d.footnoteRefs[0];
+    view.dispatch({ selection: { anchor: r.from + 2 } });
+    expect(texts(view)).toContain("[^a]");
+  });
+
+  it("callout 标记 `[!note]` 光标进入时括号完整可见", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const c = d.callouts[0];
+    view.dispatch({ selection: { anchor: c.from + 2 } });
+    expect(texts(view)).toContain("[!note]");
+  });
 });

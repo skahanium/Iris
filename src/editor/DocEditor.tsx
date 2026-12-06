@@ -71,6 +71,8 @@ export interface LongformViewsRenderCounts {
   callout: number;
   callout_unknown: number;
   figure: number;
+  /** 插图加载失败（`data-longform-state="error"`）。与 `figure` 互斥，E1 必须断言为 0。 */
+  figure_error: number;
   table_caption: number;
   heading_number: number;
   crossref: number;
@@ -546,6 +548,10 @@ export function DocEditor({
         callout: q("callout"),
         callout_unknown: q("callout-unknown"),
         figure: q("figure"),
+        // 不能走 q()：q() 只认 rendered，失败态要单独数（照 math_error 的写法）。
+        figure_error: root.querySelectorAll(
+          '[data-longform="figure"][data-longform-state="error"]',
+        ).length,
         table_caption: q("table-caption"),
         heading_number: q("heading-number"),
         crossref: q("crossref"),

@@ -11,7 +11,7 @@
   right: var(--sp-3);
   bottom: var(--sp-3);
   z-index: 2;
-  padding: 2px 6px;
+  padding: var(--sp-0-5) var(--sp-1-5);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: var(--paper);

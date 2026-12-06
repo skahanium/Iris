@@ -93,7 +93,7 @@
 - 屏 3 ⌘P：M0 已交付，M1a 只做回归，不重做视觉。
 - 屏 5 属性面板：M1b S3 已实现（验收见 [m1b/acceptance](../m1b/acceptance.md)）；屏 6 设置面板：M2 S1 已完成；屏 7 表格视图：M2 S3 已完成（E1 证据在 [m2/evidence/v0.4.0](../m2/evidence/v0.4.0/)）；屏 8 看板：M2 S5。
 - 深色主题切换、编辑器标题排版/语法标记显隐、trailer 徽记归 M4；v0.2.4 只补编辑器选区/光标与只读徽标。
-- **v0.5.0（M3 S3.5）**：视觉缺陷修复落地，见下方「v0.5.0 视觉缺陷修复」节与 [s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md)。视觉回归基线（`docs/design/visual-baseline/`，32 状态 × 2 视口）自此成为视觉验收依据之一。
+- **v0.5.0（M3 S3.5）**：视觉缺陷修复落地，见下方「v0.5.0 视觉缺陷修复」节与 [s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md)。视觉回归基线（`docs/design/visual-baseline/`，26 状态 / 32 张基线图）自此成为视觉验收依据之一。
 
 ## M1b 属性面板对齐（2026-11-30 · S0 评审）
 
@@ -170,13 +170,22 @@
 
 ### 契约合规修正（spec §3.5 已写，实现未达标）
 
+> **v0.5.1 回填**：下表三行此前标「已修」但实际未修——S4/S5/S6 各自复发了一次
+> （S4 figure 状态 + quote 标签色 + 脚注热区；S5 `--danger` 死 token + 表格无
+> hover/cursor；S6 `--muted` 回归 + ExportDialog 零 token）。根因是这三条**没有门禁**，
+> 只靠人工评审把关。v0.5.1 起由 `scripts/check-design-consistency.sh` 的四条规则
+> （字面量字号/圆角/间距、未定义 token、`--muted` 作文字色、热区 ≥24×24）硬失败拦截，
+> 存量 129 处已清零。
+
 | 项 | 契约 | 修前 | 修后 |
 |---|---|---|---|
-| 可交互图标按钮 24×24px | §3.5 界面尺度 | 14 处 <24px（齿轮 20×20、关闭 20×20、删除 20×20、chip 移除 14×14、折叠钮 16×24、caret 16×16、行操作 22×20） | 全部 24×24（视觉尺寸保持处用伪元素外扩命中区） |
-| 可读次要文本 ≥4.5:1 | §3.5 界面尺度 | 13 处 `--muted`（3.19:1）当正文用；深色 `--accent` 3.37–4.04:1 | 改 `--text-secondary`（5.46–7.83:1）；深色 `--accent` 调至 `#e8705f`（5.43/4.92/4.53:1） |
+| 可交互图标按钮 24×24px | §3.5 界面尺度 | 14 处 <24px（齿轮 20×20、关闭 20×20、删除 20×20、chip 移除 14×14、折叠钮 16×24、caret 16×16、行操作 22×20） | 全部 24×24（视觉尺寸保持处用伪元素外扩命中区）。**v0.5.1 补**：`.cm-fn-marker`（≈8×11）、`.cm-fn-end-num`（≈7×17）、`.cm-crossref` 用伪元素外扩；`.outlineToggle` / `.warnToggle` 补 min-width/min-height |
+| 可读次要文本 ≥4.5:1 | §3.5 界面尺度 | 13 处 `--muted`（3.19:1）当正文用；深色 `--accent` 3.37–4.04:1 | 改 `--text-secondary`（5.46–7.83:1）；深色 `--accent` 调至 `#e8705f`（5.43/4.92/4.53:1）。**v0.5.1 补**：ExportDialog `.formatChip` / `.progressPct`、callout quote 标签（后者把 `--callout-bar` 拆成色条与 `--callout-tag-ink` 两个变量） |
 | 字号下限 | token `--fs-2xs: 10px` | 3 处 9/9.5px（键名、查询摘要、排序箭头） | 全部回 token |
-| 焦点环统一 | §3.5 界面尺度 | 偏移三套（1px / -2px / 0）；`PropertiesPanel` 复制 token 字面值 | 收敛到 `--focus-offset` |
+| 焦点环统一 | §3.5 界面尺度 | 偏移三套（1px / -2px / 0）；`PropertiesPanel` 复制 token 字面值 | 收敛到 `--focus-offset`。**v0.5.1 补**：`PropertiesPanel.module.css:124-125` 此前仍是字面值（`accent 45%` + `outline-offset: 1px`），已改走 `--focus-outline` / `--focus-offset` |
 | 紧凑档 | §3.5 v0.37 新增 | 无 520px 断点 → 左栏 160 + 正文 360 = 520px 以下必然横向溢出 | ≤520px 左栏自动收起；工具条换行；状态栏隐藏库名 |
+| 装饰层渲染三态 | spec §3.5 v0.39 新增 | figure widget 把加载失败也标 `rendered` → E1 的 `figure>=1` 对「〔插图不可用〕」恒真 | `pending` / `rendered` / `error` 三态；E1 断言 `figure_error=0` |
+| 脚注定义块折叠 | spec §3.5 v0.39 新增 | 定义块恒在正文流内，同一段脚注文本在两种视口下各出现两次 | 页边注 / 文末注激活时折叠为一行可点按徽记，光标进入或源码模式展开 |
 
 ### 图标体系
 
@@ -186,7 +195,7 @@
 
 ### 视觉回归
 
-- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，32 状态 × 2 视口（1200×800 / 800×560），逐像素对拍 `docs/design/visual-baseline/`。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。**不进 `gates.sh`**（需 Chrome；按 `perf-gui.sh` 先例作为按需工具）。
+- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**29 个状态**（17 wide-only、2 narrow-only、10 双视口）× 2 视口（1200×800 / 800×560）= **39 张基线图**，逐像素对拍 `docs/design/visual-baseline/`。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。
 - **发布门** `scripts/accept-visual-baseline.sh`：真实应用 + WKWebView，窗口级截图（`CGWindowListCopyWindowInfo` + `screencapture -l`）+ marker 机器断言，补 headless Chromium 与 WKWebView 的渲染差异（[architecture.md](../architecture.md) R8）。
 - 状态清单含此前从未被窗口级验证过的**看板**与**单元格编辑态**。
 

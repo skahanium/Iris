@@ -16,8 +16,8 @@
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 28px 0;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--content-gutter) 0;
   min-height: 36px;
 }
 
@@ -50,8 +50,8 @@
 }
 
 .querySource {
-  margin: 6px 0 0;
-  padding: 8px 10px;
+  margin: var(--sp-1-5) 0 0;
+  padding: var(--sp-2) var(--sp-3);
   max-height: 180px;
   overflow: auto;
   border: 1px solid var(--hairline);
@@ -67,7 +67,7 @@
 .sourceButton {
   margin-left: auto;
   flex-shrink: 0;
-  padding: 3px 10px;
+  padding: var(--sp-1) var(--sp-3);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -86,7 +86,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  padding: 3px var(--sp-3);
+  padding: var(--sp-1) var(--sp-3);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -104,7 +104,7 @@
 .tableWrap {
   flex: 0 1 auto;
   min-height: 0;
-  padding: 8px 28px 16px;
+  padding: var(--sp-2) var(--content-gutter) var(--sp-4);
   overflow: auto;
 }
 
@@ -138,7 +138,7 @@
 .sortButton {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   max-width: calc(100% - 6px);
   padding: 0;
   border: 0;
@@ -259,9 +259,9 @@
 .error {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 8px 28px 0;
-  padding: 8px 12px;
+  gap: var(--sp-1);
+  margin: var(--sp-2) var(--content-gutter) 0;
+  padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--accent);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
@@ -276,8 +276,8 @@
 
 .retry {
   align-self: flex-start;
-  margin-top: 2px;
-  padding: 2px 8px;
+  margin-top: var(--sp-0-5);
+  padding: var(--sp-0-5) var(--sp-2);
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -287,13 +287,13 @@
 }
 
 .notice {
-  margin: 8px 28px 0;
+  margin: var(--sp-2) var(--content-gutter) 0;
   color: var(--text-secondary);
   font-size: var(--fs-xs);
 }
 
 .explanation {
-  padding: var(--sp-2) 28px var(--sp-4);
+  padding: var(--sp-2) var(--content-gutter) var(--sp-4);
   color: var(--text-secondary);
   font-size: var(--fs-sm);
   line-height: var(--lh-prose);
@@ -304,20 +304,20 @@
 @media (max-width: 880px) {
   .toolbar {
     flex-wrap: wrap;
-    padding: 8px 16px 0;
+    padding: var(--sp-2) var(--sp-4) 0;
   }
 
   .tableWrap {
-    padding: 6px 16px 12px;
+    padding: var(--sp-1-5) var(--sp-4) var(--sp-3);
   }
 
   .error,
   .notice {
-    margin-right: 16px;
-    margin-left: 16px;
+    margin-right: var(--sp-4);
+    margin-left: var(--sp-4);
   }
 
   .explanation {
-    padding: 6px 16px 14px;
+    padding: var(--sp-1-5) var(--sp-4) var(--sp-4);
   }
 }

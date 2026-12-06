@@ -485,6 +485,8 @@
 
 .warnToggle {
   width: 100%;
+  min-width: 24px;
+  min-height: 24px;
   padding: var(--sp-1-5) var(--sp-3);
   border: none;
   background: transparent;

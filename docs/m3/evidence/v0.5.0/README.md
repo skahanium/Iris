@@ -17,7 +17,7 @@
 | `m3-s7-report-final.docx/.pdf` + `m3-s7-rendered.png` + `m3-s7-markers.jsonl` | `bash scripts/accept-m3-s7.sh` | E1 | DoD 定稿导出 docx + PDF、渲染截图、失败注入、vault 零写入；人工抽检 `m3-s7-manual-check.md` |
 | `m3-s7-golden.txt` | `accept-m3-s7.sh` 段 G（调 `accept-m3-export.sh`） | E2 | S7 黄金样例终检输出 |
 | `perf-gui.txt` | `bash scripts/perf-gui.sh --strict --out docs/m3/evidence/v0.5.0/` | E3 | 2k vault 冷启动 / 常驻内存 / 30k 击键 P95（debug 测试钩子） |
-| `golden-diff.txt` | `bash scripts/accept-m3-export.sh` | E2 | 三件套对拍：typst 逐行、docx 文本层（含 footnotes.xml）+ 结构断言、**现场 PDF vs 入库文本基线** |
+| `m3-s7-golden.txt`（原写 `golden-diff.txt`，该文件不存在） | `bash scripts/accept-m3-export.sh` | E2 | 三件套对拍：typst 逐行、docx 文本层（含 footnotes.xml）+ 结构断言、**现场 PDF vs 入库基线 PDF**（同一 pypdf 现场抽取） |
 | `s0-dogfood-painlog.md` | 手写 | — | S0 真实材料写作练习的痛点清单（如实标注未走 GUI 链路） |
 | `m3-s7-manual-check.md` | 手写 | — | S7 DoD 逐页目检 + docx 结构 + 无手工修补判据 |
 

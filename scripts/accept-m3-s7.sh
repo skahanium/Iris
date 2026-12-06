@@ -23,7 +23,7 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$ROOT/dogfood/m3"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m3/evidence/v0.5.0"
+OUT="$ROOT/docs/m3/evidence/v0.5.1"
 DOC="report-final.md"
 FORCE=0
 SKIP_BUILD=0
@@ -32,7 +32,7 @@ usage() {
   cat <<'EOF'
 用法：bash scripts/accept-m3-s7.sh [--force] [--out <目录>] [--skip-build] [--help]
   --force       覆盖已存在的证据文件（缺省拒绝覆盖）
-  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.0）
+  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.1）
   --skip-build  跳过 pnpm tauri build（调试用；正式证据请勿加）
   --help        显示本帮助
 EOF
@@ -502,13 +502,15 @@ cp "$EV/m3-s7-report-final.docx" "$OUT/m3-s7-report-final.docx"
 cp "$EV/m3-s7-report-final.pdf" "$OUT/m3-s7-report-final.pdf"
 cp "$EV/m3-s7-golden.txt" "$OUT/m3-s7-golden.txt"
 {
-  echo "M3 S7 DoD 验收（v0.5.0）"
+  echo "M3 S7 DoD 验收（v0.5.1）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
   echo "app=$APP"
   echo "doc=dogfood/m3/$DOC"
-  echo "render=callout=$callout figure=$figure table_caption=$table_caption heading_number=$heading_number crossref=$crossref footnote_marker=$footnote_marker table_widget=$table_widget math_inline=$math_inline math_block=$math_block mermaid_svg=$mermaid_svg errors=0"
+  # errors 此前是硬编码字面量 0；改为实测（变量已由下方断言算出）。
+  # margin_note / table_broken / math_error / mermaid_error 此前算出但从未落 summary。
+  echo "render=callout=$callout figure=$figure table_caption=$table_caption heading_number=$heading_number crossref=$crossref footnote_marker=$footnote_marker table_widget=$table_widget math_inline=$math_inline math_block=$math_block mermaid_svg=$mermaid_svg margin_note=$margin_note table_broken=$table_broken errors=$((math_error + mermaid_error))"
   echo "export_docx=report-final.docx ok（文本层含图 1/表 1/表 2/表 3；gridSpan/vMerge/脚注/REF 域）"
   echo "export_pdf=report-final.pdf ok（含题注/交叉引用/mermaid 中文标签；$PDF_PAGES 页）"
   echo "fail_io=readonly dest → export_ui_failed（可执行指引）"

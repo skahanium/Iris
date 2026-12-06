@@ -24,7 +24,7 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m3/evidence/v0.5.0"
+OUT="$ROOT/docs/m3/evidence/v0.5.1"
 FORCE=0
 SKIP_BUILD=0
 
@@ -32,7 +32,7 @@ usage() {
   cat <<'EOF'
 用法：bash scripts/accept-m3-s5.sh [--force] [--out <目录>] [--skip-build] [--help]
   --force       覆盖已存在的证据文件（缺省拒绝覆盖）
-  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.0）
+  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.1）
   --skip-build  跳过 pnpm tauri build（调试用；正式证据请勿加）
   --help        显示本帮助
 EOF
@@ -63,7 +63,7 @@ case "$OUT" in
   *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)
     if [ "$FORCE" -ne 1 ]; then
       echo "拒绝执行：$OUT 是历史里程碑证据目录（docs/README 维护规则 8）" >&2
-      echo "  可执行做法：改用 --out docs/m3/evidence/v0.5.0/ / 追加 --force 确需覆盖" >&2
+      echo "  可执行做法：改用 --out docs/m3/evidence/v0.5.1/ / 追加 --force 确需覆盖" >&2
       exit 2
     fi
     ;;
@@ -363,7 +363,7 @@ cp "$EV/vault-before.sha256" "$OUT/m3-s5-vault-before.sha256"
 cp "$EV/vault-after.sha256" "$OUT/m3-s5-vault-after.sha256"
 cp "$SHOT_WIDE" "$OUT/m3-s5-wide.png"
 {
-  echo "M3 S5 表格组件验收（v0.5.0）"
+  echo "M3 S5 表格组件验收（v0.5.1）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"

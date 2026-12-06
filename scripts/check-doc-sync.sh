@@ -25,6 +25,7 @@ usage() {
   --self-test  在临时假仓库上验证每条规则都能拦截对应的坏状态
   --help       显示本帮助
 规则：1) spec 版本号一致性  2) 过期阶段措辞  3) m2 results 合入章节  4) 归档 banner
+      5) 已合入的版本分支不得写成活分支
 EOF
 }
 
@@ -121,6 +122,33 @@ check() {
     fail "docs/m2/results.md 缺少「## 5. 合入与 tag」章节"
   fi
 
+  # 5) 已合入的版本分支不得写成「活分支」
+  #
+  # AGENTS.md：「合入并打 tag 后删除同名版本分支」。分支删了而文档仍写「分支 vX.Y.Z（自
+  # main 新建）」就是过期状态——此前 STALE_PATTERNS 只有 4 条硬编码措辞，抓不到这类
+  # 「分支已删但文档仍写分支存在」。判据：docs/m3/README.md 或 plan.md 的分支行若写
+  # 「自 main 新建」/「从 main 新建」且该版本已在 roadmap §1.3 标为已合入，即失败。
+  #
+  # 必须遍历**全部**已合入版本：初版用 `head -1` 只取第一个（v0.4.0），于是对真实仓库里
+  # 的 v0.5.0 漏判——docs/m3/README.md:4 恰恰写着「M3 主体分支 `v0.5.0`（自 `main` 新建…）」，
+  # 正是该拦的形态。门禁存在但打不中，与假自检同类。
+  local merged_versions
+  merged_versions="$(grep -oE '\| v[0-9]+\.[0-9]+\.[0-9]+ \|[^|]*\|[^|]*已合入' "$root/docs/roadmap.md" 2>/dev/null |
+    sed -E 's/^\| (v[0-9.]+) .*/\1/' || true)"
+  if [ -n "$merged_versions" ]; then
+    local ver entry hit
+    while IFS= read -r ver; do
+      [ -z "$ver" ] && continue
+      for entry in "$root/docs/m3/README.md" "$root/docs/m3/plan.md"; do
+        [ -f "$entry" ] || continue
+        hit="$(grep -nE "分支 \`?${ver}\`?[^。]*(自|从) \`?main\`? 新建" "$entry" | head -1 || true)"
+        if [ -n "$hit" ]; then
+          fail "$entry 把已合入并删除的分支 ${ver} 写成活分支：$hit"
+        fi
+      done
+    done <<<"$merged_versions"
+  fi
+
   # 4) 归档文档必须带归档 banner（规则 8）；目录不存在则跳过
   local dir f
   for dir in "$root/docs/m1a/archive" "$root/docs/m1b/archive" "$root/docs/m2/archive" "$root/docs/m3/archive"; do
@@ -150,6 +178,7 @@ reset_tree() { # reset_tree <根>
   printf '# root\n\n- spec v9.99\n- 当前阶段入口：M3（v0.5.0）S0–S3 完成\n' >"$tmp/README.md"
   printf '# platforms\n\n> 交付状态：v0.5.0 施工中\n' >"$tmp/docs/platforms.md"
   printf '# results\n\n## 5. 合入与 tag\n' >"$tmp/docs/m2/results.md"
+  printf '# roadmap\n\n| v0.5.0 | M3 | `v0.5.0`（已合入，tag 保留） |\n' >"$tmp/docs/roadmap.md"
   printf '# m3 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
   printf '# m3 计划\n\n> 契约：[spec.md](../spec.md)（v9.99）· 分支：`v0.5.0`\n' >"$tmp/docs/m3/plan.md"
   printf '# a\n\n> **归档说明（v0.4.0）**：历史记录\n' >"$tmp/docs/m2/archive/a.md"
@@ -209,6 +238,11 @@ self_test() {
   reset_tree "$tmp"
   printf '# results\n\n## 4. 其它\n' >"$tmp/docs/m2/results.md"
   expect "results.md 缺合入与 tag 章节被拦截" fail
+
+  # 规则 5：已合入分支不得写成活分支
+  printf '# m3 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支 `v0.5.0`（自 `main` 新建），版本 0.5.0\n' >"$tmp/docs/m3/README.md"
+  expect "规则 5 已合入分支写成活分支" fail
+  reset_tree "$tmp"
 
   # 规则 4：归档 banner（含 docs/m3/archive）
   reset_tree "$tmp"

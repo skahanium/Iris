@@ -122,7 +122,7 @@
 
 .toastAction {
   margin-left: var(--sp-3);
-  padding: 2px var(--sp-2);
+  padding: var(--sp-0-5) var(--sp-2);
   border: 1px solid color-mix(in srgb, var(--paper) 55%, transparent);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -173,18 +173,18 @@
   padding: var(--sp-2) var(--sp-4);
   background: color-mix(in srgb, var(--accent) 10%, var(--paper));
   border-bottom: 1px solid var(--hairline);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--accent);
 }
 
 .externalBar button {
-  padding: 2px 10px;
+  padding: var(--sp-0-5) var(--sp-3);
   border: 1px solid var(--accent);
   border-radius: var(--radius);
   background: transparent;
   color: var(--accent);
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   cursor: pointer;
 }
 
@@ -192,7 +192,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: 6px var(--sp-4);
+  padding: var(--sp-1-5) var(--sp-4);
   border-bottom: 1px solid var(--hairline);
   background: var(--shell);
   color: var(--text-secondary);
@@ -201,7 +201,7 @@
 
 .viewSourceBar button {
   margin-left: auto;
-  padding: 2px 10px;
+  padding: var(--sp-0-5) var(--sp-3);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: transparent;

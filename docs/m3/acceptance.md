@@ -11,7 +11,7 @@
 
 | 步骤 | 项目 | 结果 | 证据 |
 |---|---|---|---|
-| S0-1 | 真实材料长文 dogfood（≥1 万字）与痛点清单 P-01…P-12 | PASS（真实材料写作练习；未走 GUI，边界如实标注） | [s0-dogfood-painlog.md](evidence/v0.5.0/s0-dogfood-painlog.md)；`dogfood/m3/注意力机制研究进展综述.md`（10,018 字） |
+| S0-1 | 真实材料长文 dogfood（≥1 万字）与痛点清单 P-01…P-12 | PASS（真实材料写作练习；未走 GUI，边界如实标注）。**字数口径待补**：原文称「10,018 字」，实测汉字 8508 / 汉字+标点 9350 / 汉字+标点+拉丁词 9997（最接近，仍 < 1 万）/ 非空白 12511 / 总字符 13509——无口径可复现，验收条件「≥1 万字」未写明计数方式 | [s0-dogfood-painlog.md](evidence/v0.5.0/s0-dogfood-painlog.md)；`dogfood/m3/注意力机制研究进展综述.md` |
 | S0-2 | 契约冻结：spec v0.32（§2.4 note_ref 入链 / §2.7 五扩展 / §2.8 导出）；commands `export.*` 与事件；ADR-0016–0019 | PASS | spec §6 v0.32；[commands](../commands.md) M3 冻结节；[decisions](../decisions.md) ADR-0016–0019 |
 | S0-3 | 方言三形态语料 + 导出 fixture + 设计屏 9/10 评审 | PASS | `tests/corpus/m3-dialect.json`（19 例 × 四形态）；`tests/golden/m3-export/`；`docs/design/mockups/9-*`、`10-*`；design README M3 节 |
 | S0-4 | fixture feature-complete、自包含资产、目录口径 | PASS | `tests/golden/m3-export/README.md`；`m3_corpus.rs` `export_fixture_*` |
@@ -29,7 +29,7 @@
 | S3-3 | 导出 SVG 预渲染通道 + 缺失/非法资源显式失败 | PASS | `exportAssets.test.ts` 9 项；S7 段 D（mermaid 失败无产物）；S7 自检修正标签居中/墨色 |
 | S3-4 | 3 万字输入延迟不回归（spec §4.1 P95 <50ms） | PASS（debug 口径；release 构建受本机 proc-macro dylib 阻塞，记录在案） | [longform-input-latency-s7.txt](evidence/v0.5.0/longform-input-latency-s7.txt)：body p95 max 24ms、formula 25ms |
 | S3.5-1 | A0 解阻 + A1/A2 契约合规与明确 bug 清零 | PASS | spec v0.37；`scripts/visual-regression.mjs`；[gates-s3-5.txt](evidence/v0.5.0/gates-s3-5.txt) |
-| S3.5-2 | 视觉回归基线 32/32，确定性两轮 | PASS（S4/S5 后扩到 36 状态，连续两轮 0.000%） | [visual-baseline/vb-summary.txt](evidence/v0.5.0/visual-baseline/vb-summary.txt)；S4/S5 文档记录 |
+| S3.5-2 | 视觉回归基线，确定性两轮 | PASS（S4/S5 后 26 状态 / 36 张基线图；**v0.5.1 扩到 29 状态 / 39 张**，含导出浮层三态） | [visual-baseline/vb-summary.txt](evidence/v0.5.0/visual-baseline/vb-summary.txt)；S4/S5 文档记录 |
 | S3.5-3 | 局部错误边界、门禁全绿 | PASS | `AppErrorBoundary.test.tsx`；S3.5 门禁记录 |
 | S4-1 | callout/图题注/表题注/交叉引用/脚注渲染（宽屏） | PASS | [m3-s4-summary.txt](evidence/v0.5.0/m3-s4-summary.txt)：callout 2 / figure 1 / table_caption 1 / crossref 5 / footnote_marker 3 / margin_note 2 |
 | S4-2 | 窄屏（≤880px）退化为文末脚注 | PASS | [m3-s4-summary.txt](evidence/v0.5.0/m3-s4-summary.txt)：margin_note 0 / footnote_end 1；[m3-s4-narrow.png](evidence/v0.5.0/m3-s4-narrow.png) |
@@ -68,19 +68,11 @@ E1 证据清单（`docs/m3/evidence/v0.5.0/`，脚本位于 `scripts/`）：
 | `accept-m3-export.sh` | 三件套对拍（typst/docx 文本层 + 现场 PDF vs 基线） | E2 |
 | `perf-export.sh` / `perf-longform-input.sh` / `perf-gui.sh` | 导出预算、长文输入延迟、2k 冷启动/内存/击键 | E3 |
 
-## 3. 残余与降级（详见 [results.md](results.md)）
+## 3. 残余与降级
 
-| 项 | 状态 | 去向 |
-|---|---|---|
-| 真实个人 dogfood | 未进行（S0/S7 为真实材料写作与导出取证，非连续个人 dogfood） | M4 连续一周 dogfood |
-| Windows 实测 | 未进行 | platforms 承诺 v1.1 |
-| 长文输入延迟 release 口径 | 本机 release 应用构建受 proc-macro dylib 装载问题阻塞；已用 debug 口径记录并标注 | 换机/修复工具链后补测；导出预算 release 已达标 |
-| 表格单元格内公式 | 编辑器表格组件按纯文本显示 `$…$` 源码（S5 明确「不做公式单元格」）；导出映射正确 | M4+ 评估公式单元格 |
-| mermaid 深色主题导出 | 导出 SVG 使用当前应用主题；浅色 PDF 下的深色主题对比度未验证 | M4 深色收口 |
-| 页边注长内容越出槽宽 / 悬停预览纯文本 | 记录 | M4 |
-| pypdf CJK 抽取字间空格 / VF BaseFont 命名 | 比对已归一；不影响渲染 | 工具升级时复核 |
-| 视图行集静态导出 / 无头 CLI 导出 / 图片宽度对齐 | 缺口表 | M4+ / v1.x |
-| 真实个人 dogfood 数据丢失 | 未观察到，但不作为无风险证据 | M4 保存链路 dogfood |
+**本节不重复定义。** 残余项与降级只在 [results.md](results.md) §3 维护（`docs/README.md` 维护规则 1「事实只定义一处；看到重复即缺陷」）。
+
+v0.5.1 删除本节原有的一张 9 行残余表：它与 `results.md:37-51` 的 10 行表重复且**不一致**——`results.md` 的「PDF 中 mermaid 标签字号偏小」在 acceptance 侧缺失，两表会各自漂移。相关缺口已按 `s7-closeout.md:54` 的承诺回写 [architecture.md](../architecture.md) §7.2 缺口表。
 
 ## 4. S7 DoD 取证（2026-12-06）
 
@@ -93,3 +85,25 @@ E1 证据清单（`docs/m3/evidence/v0.5.0/`，脚本位于 `scripts/`）：
 ## 5. 合入与 tag
 
 - `v0.5.0` 分支自 `main`（v0.4.2 收口后的提交）新建，S0–S7 提交后以 `--no-ff` 合入 `main`；合并提交打 annotated tag `v0.5.0`；合入后删除同名版本分支（避免 `refname is ambiguous`，AGENTS.md 版本纪律）。合并提交与 tag 的对象哈希记录在 [results.md](results.md) §5。
+
+## 6. v0.5.1 收口补丁验收（2026-12-06）
+
+> 分支 `v0.5.1`（自 `main` 的 `e5d243a` 新建）· 施工文档 [archive/v0.5.1-closure.md](archive/v0.5.1-closure.md) · 决策 [ADR-0023](../decisions.md) / [ADR-0024](../decisions.md)。
+> 本节只登记 v0.5.1 的验收；M3 主体验收见 §1–§5。
+
+| 步骤 | 项目 | 结果 | 证据 / 判据 |
+|---|---|---|---|
+| S1-1 | 插图三态：失败不再冒充 `rendered` | PASS | `figure_error=0` 断言（`accept-m3-s4.sh`）；`longformViews.test.ts` 断言 error 态 + 「〔插图不可用〕」占位。**修复前**：`settle()` 在 load / error / 无 url 三条路径都写 `rendered`，`figure>=1` 对失败态恒真 |
+| S1-2 | `linkDisplay` 让位长文方言：假链接与标记显隐 | PASS | 实机复测：`.cm-link-text` 命中数 1 → 0（「与重复」此前是 `rgb(176,58,46)` + underline，已在库基线里）；5 项新单测 |
+| S1-3 | 表格选中与键盘可达 | PASS | 负向验证：还原到修复前实现，拖选 / shift 扩选 / 键盘可达 3 项全红。`table.mergeCells` 此前经鼠标不可达（`eq()` 含 `selKey` → 选区变化重建 DOM → 拖选状态机随 DOM 销毁） |
+| S1-4 | 退回 mermaid `htmlLabels` + 基线重建 | PASS | 1px 位移特征消失（可由位移解释的变化仅 15.7%）；视觉回归 29 状态 / 39 张，连续两轮 0.000%；[ADR-0024](../decisions.md) |
+| S2-1 | 装饰层选区变化不再全文物化 | PASS | `longformViewsPerf.test.ts`：3 次选区变化的全文物化次数 9 → 3（仅创建时）；负向验证禁用缓存后测试红 |
+| S2-2 | widget 正确性（`eq()` / `estimatedHeight` / `atomicRanges` / 缓存键 / BOM / 子集闸门 / 锚点偏移） | PASS | `tableGrid.test.ts` 23 → 30、`tableViews.test.ts` 14 → 19；负向验证回退 `splitGfmRow` 与子集闸门后 3 项红 |
+| S3 | 设计 token 门禁硬化 + 存量清零 | PASS | `check-design-consistency.sh` 自检 9 条断言（1 正 8 负，**此前是假自检**）；主体 字面量 0 / 未定义 token 0 / `--muted` 文字色 0 / 热区 0；存量 129 → 0 |
+| S4 | 视觉对齐屏 9 / 屏 10 + 主按钮统一 + 可访问性 20 项 | PASS | 表格改横线 + `border-collapse: separate`；callout 正文降次要色；页边槽朱砂左线；脚注定义块折叠（spec §3.5 v0.39）；悬停预览对齐 `.cm-link-card`；主按钮统一为实墨底反白；3 个零规则类补齐 |
+| S5 | 导出浮层契约重写 | PASS | 失败态改「标题 + 可执行下一步 + `<details>` 折叠明细」（此前 guidance 是 905 字符的 GHC backtrace）；进度按 phase 去重上报全部阶段；`onFail` 让关闭浮层后的失败不再静默；`SAVE_FAILED` 独立错误码；初始焦点回退；导出三态进视觉回归 |
+| S6 | 证据链、门禁与 CI 治理 | PASS | 脏树守卫（`gates.sh` 拒绝脏树 + 记 `tree=`/`dirty=`）；视觉回归进 `gates.sh`（`CHROME_OK` 守卫）；nightly 补 `pnpm tauri build` 并接入 6 个 E1 脚本；`check-version --self-test` 补入；`check-doc-sync` 规则 5（已合入分支不得写成活分支，自检 13 条断言） |
+
+### v0.5.1 明确不做（留 M4 / v0.9.0）
+
+动效收口（120–200ms 全量）、外观偏好（字体 / 强调色 / 段首缩进）、连续一周真实个人 dogfood、spec §4.2 的 16ms 帧预算发布门、共享 `<Button>` 组件层。

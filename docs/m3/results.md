@@ -13,10 +13,10 @@
 | 3 | 3 万字正文插入 P95（debug，5 轮×100 击键） | < 50ms（硬门槛） | **p95 max 24ms**；widget 开销 0.0% | E3 |
 | 4 | 3 万字公式内编辑 P95（debug，5 轮×109 击键） | < 50ms；R4 回归线 10% | **p95 max 25ms**；开销 0.0%（三轮 16.7% → 10.0% → 0.0%，噪声级） | E3 |
 | 5 | 光标移动对照（debug，400 样本） | 记录 | p50 5ms / p95 6–7ms；采样已生效 | E3 |
-| 6 | 2k vault 冷启动（debug 测试钩子，热缓存） | < 1s（spec §4.1） | **886ms**（重建后首次冷缓存 1144ms，记录在案） | E3 |
+| 6 | 2k vault 冷启动（debug 测试钩子，热缓存） | < 1s（spec §4.1） | **PARTIAL**：886ms（热缓存）；重建后首次冷缓存 **1144ms 超预算**，且全仓无该次测量的原始证据文件。spec §4.1 要求 release 构建且未授权热缓存口径，故不记 PASS（对齐 [M1b acceptance](../m1b/acceptance.md) 的「debug strict 不冒充 release」先例） | E3 |
 | 7 | 常驻内存 / 30k 击键 P95 | < 600MB / 记录 | 135MB / 23ms | E3 |
 | 8 | 导出黄金回归（三件套对拍） | 铁律 8 | 现场 PDF vs 基线归一空白后零 diff；typst/docx 文本层零 diff | E2 |
-| 9 | 视觉回归 | 确定性 | 36 状态 × 2 视口，连续两轮 0.000%；S3.5 时 32/32 | E1/E3 |
+| 9 | 视觉回归 | 确定性 | v0.5.0 时 **26 状态 / 36 张基线图**（14 wide-only、2 narrow-only、10 双视口）；**v0.5.1 扩到 29 状态 / 39 张**（增导出浮层三态），连续两轮 0.000% | E1/E3 |
 | 10 | DoD 报告导出（E1，真实应用，debug） | 无手工修补 | docx 50KB / PDF 169KB、3 页；人工抽检逐项通过 | E1 |
 
 说明：
@@ -65,3 +65,17 @@
 - 合并提交：`cac0553eb9f4d962a7ded6e2ceb97e76c61b9881`（`merge v0.5.0：M3 长文与导出（S0–S7）`，双亲 `545c8a4` + `4a6549e`）；tag 对象：`e0cab3528bf590b0a0ecce880f4506d8f9668c30`。
 - 合入后删除 `refs/heads/v0.5.0`，消除 `refname 'v0.5.0' is ambiguous`；分支内容已在 `main` 与 tag 中。
 - 旧 tag（`v0.4.x` 及更早）不动。
+
+## 6. v0.5.1 收口补丁（2026-12-06）
+
+- **范围**：修 S4–S7 审视确认的全部缺陷（4 条 P0 + 装饰层性能与正确性 + 设计 token 门禁 + 视觉对齐 + 可访问性 + 导出 UI 契约 + 证据链与 CI 治理）。不做 M4（`v0.9.0`）的新增打磨。
+- **决策**：[ADR-0023](../decisions.md)（把 S3.5 的硬纪律变成门禁，立即硬失败 + 同分支清完存量）、[ADR-0024](../decisions.md)（mermaid `htmlLabels` 退回编辑器侧）。
+- **验收**：见 [acceptance.md](acceptance.md) §6；施工文档 [archive/v0.5.1-closure.md](archive/v0.5.1-closure.md)。
+- **两条审查结论经实测不成立，未做无谓改动**（已记入代码注释与测试）：
+  1. 未知 callout 大小写漂移——TS `CALLOUT_LINE = /^\[!([a-z0-9]+)\]/` 对 `[!NOTE]` 给 **0** 个 callout，Rust `parse_callout_head` 的 `is_ascii_lowercase() || is_ascii_digit()` 也返回 `None`，两侧口径一致；
+  2. 相邻 callout 区域互相吞并——`quoteParaStart` 要求 `!paraOpenBefore`，同段落内的后续行不是段落起点，第二行只是第一个 callout 的正文；不同段落由空行分隔，而空行已经会终止区域延伸。
+- **一处方案调整**：`FigureWidget` 刻意不给 `estimatedHeight`——图片高度取决于自然尺寸，而 asset URL 是异步解析的，getter 里拿不到；用常量 260 试过，猜测值会改变 CM6 的高度估算与视口范围，实测让 9 项渲染测试失败。题注 / 文末列表 / 表格块的估值能从实际数据推导（行数 / 项数），已保留。
+- **v0.5.1 期间的已知残余**：
+  - `main` 领先 `origin/main` 且 tag `v0.5.0` 未推送——发布前必须推。
+  - M3 的 E1 证据（`docs/m3/evidence/v0.5.0/`）的 `head=` 仍指向被测代码入库之前的提交；`gates.sh` 的脏树守卫只防未来，**历史证据需在 tag `v0.5.0` 上重跑才能绑定**。
+  - `accept-m3-s5.sh` 的 E1 仍走 `IRIS_TEST_TABLE_OPS` 钩子（`App.tsx` 直接 `dispatch(tableUiEffect)` + `runTableAction`，绕开 DOM）；S1-3 修好真实交互后，改为走真实 DOM 事件与多表定位。
