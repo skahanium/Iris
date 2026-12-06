@@ -26,7 +26,13 @@ textarea {
   --ink: #2b2c2e;
   --paper: #f7f4ee;
   --shell: #eae7e0;
-  --hairline: rgba(43, 44, 46, 0.14);
+  /*
+   * 发丝线只用于**分隔**（工具条底线、表格行分隔、面板边界）。分隔线不属于
+   * WCAG 1.4.11 的「传达状态或边界的非文本元素」，1.3:1 是有意的轻。
+   * **功能性边界**（输入框 / 下拉 / 复选框 / 单选）必须改用 --text-secondary
+   * （shell 5.46:1 / paper 6.14:1），否则控件在纸面上几乎无法辨认。
+   */
+  --hairline: rgba(43, 44, 46, 0.2);
   --accent: #b03a2e;
   --muted: rgba(43, 44, 46, 0.55);
   /* 可读次要文本：目标在 shell/paper 上 ≥4.5:1；muted 只留给图标与装饰 */
@@ -85,8 +91,13 @@ textarea {
   /* 焦点与阴影 */
   --focus-outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
   --focus-offset: 1px;
-  --shadow-popover: 0 8px 24px color-mix(in srgb, var(--ink) 14%, transparent);
-  --shadow-modal: 0 16px 48px color-mix(in srgb, var(--ink) 20%, transparent);
+  /*
+   * 阴影色固定用黑，不用 color-mix(--ink)：深色下 --ink 是暖白（#e8e4dc），
+   * 派生出来的「阴影」会变成一圈白色光晕——所有浮层边缘发白雾。阴影必须始终
+   * 比底色更暗，不能跟着前景色走。
+   */
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14);
+  --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.2);
 
   /* 层级 */
   --z-resizer: 10;
@@ -112,8 +123,13 @@ textarea {
   --ink: #e8e4dc;
   --paper: #26272a;
   --shell: #1e1f21;
-  --hairline: rgba(232, 228, 220, 0.16);
-  --accent: #d0574a;
+  --hairline: rgba(232, 228, 220, 0.24);
+  /*
+   * 朱砂在深色下必须比浅色更亮才能作为**文字**达标：#d0574a 在 shell/paper/panel
+   * 上只有 4.04 / 3.66 / 3.37:1，18 处 accent 文字（错误提示、链接、搜索高亮、
+   * 危险按钮）全部低于 AA 4.5:1。#e8705f 实测 5.43 / 4.92 / 4.53:1。
+   */
+  --accent: #e8705f;
   --muted: rgba(232, 228, 220, 0.55);
   --text-secondary: #b8b2a8;
   --overlay: rgba(0, 0, 0, 0.45);
@@ -138,6 +154,70 @@ body {
 
 ::selection {
   background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/*
+ * 占位符：全项目此前零 ::placeholder 规则，UA 默认色按 light color-scheme 计算
+ * （≈rgba(0,0,0,.54)），落在深色纸面 #26272a 上只有约 1.5:1——深色模式下
+ * 「输入命令…」「输入文档名…」「搜索正文…」三处占位文字基本消失。
+ */
+::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
+/*
+ * input[type=search] 未重置外观时，WebKit 会渲染**系统原生圆角搜索框 + 原生蓝色
+ * 清除「×」按钮**，与「砚」的 --radius-sm(4px) + 发丝描边语言直接冲突。
+ */
+input[type="search"] {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* 原生勾选控件默认是系统蓝，与唯一强调色朱砂直接撞色 */
+input[type="checkbox"],
+input[type="radio"],
+select {
+  accent-color: var(--accent);
+}
+
+/*
+ * 滚动条：全项目此前零 ::-webkit-scrollbar 规则（只有 TopBar 把 tab 条的藏掉），
+ * 文件树 / 搜索结果 / 大纲 / 反链 / 表格 / 属性面板 / 命令面板列表全是 OS 默认
+ * 滚动条——浅色纸面上是一根粗灰条，是「组件古旧」观感的重要来源。
+ *
+ * 同时给标准属性与 WebKit 伪元素：macOS 13（Safari 16.x）不认 scrollbar-width，
+ * 只认 ::-webkit-scrollbar；新 WebKit 两者都认时标准属性优先，观感一致。
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-secondary) 40%, transparent)
+    transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-secondary) 40%, transparent);
+  border-radius: var(--radius-pill);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
 }
 
 @media (prefers-reduced-motion: reduce) {

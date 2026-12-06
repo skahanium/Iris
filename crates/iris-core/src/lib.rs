@@ -6,6 +6,7 @@
 pub mod commands;
 pub mod error;
 pub mod event;
+pub mod export;
 pub mod index;
 pub mod model;
 pub mod parser;

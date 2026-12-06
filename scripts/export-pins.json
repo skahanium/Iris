@@ -1,0 +1,24 @@
+{
+  "comment": "M3 导出依赖 pin（铁律 8：引入即锁定；升级必须过黄金样例三件套）。deps/ 为随包物（gitignore），本文件是唯一版本真相。下载优先 GitHub 官方，网络受阻时走镜像前缀（fetch 脚本内置）。",
+  "pandoc": {
+    "version": "3.14",
+    "asset": "pandoc-3.14-arm64-macOS.zip",
+    "url": "https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-arm64-macOS.zip",
+    "sha256": "58d6593884fec9d4424b641b92503c316d9c36decb2891ff8d73ae74dd3b6304",
+    "exe": "deps/pandoc/pandoc-3.14-arm64/bin/pandoc",
+    "note": "zip 顶层目录为 pandoc-3.14-arm64/；内核校验 `pandoc --version` 首行 = pandoc 3.14"
+  },
+  "typst": {
+    "crate": "0.15.1",
+    "typst_pdf": "0.15.1",
+    "note": "进程内 crate，版本由 Cargo.toml/Cargo.lock 锁定；与 Pandoc 3.14 同属黄金样例升级门槛"
+  },
+  "fonts": {
+    "NotoSansSC-VF.ttf": {
+      "url": "https://github.com/notofonts/noto-cjk/raw/main/Sans/Variable/TTF/Subset/NotoSansSC-VF.ttf",
+      "sha256": "d68bafcb48a2707749396aa12bbbd833cb70401f3a9a689fd2902c7e0d295964",
+      "license": "OFL-1.1",
+      "note": "Noto Sans SC 可变字体（glyf 轮廓，wght 轴覆盖 Regular/Bold）；CFF CID 的 NotoSansCJKsc OTF 会被 typst-pdf 转成空轮廓 Type3（S6 彩排实证正文全白），改用 glyf VF；渲染与导出共用"
+    }
+  }
+}

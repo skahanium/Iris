@@ -136,8 +136,11 @@ describe("ViewPane", () => {
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
     expect(screen.getByText("评分 ≥4 的文献。")).toBeTruthy();
     expect(screen.getByTestId("view-meta").textContent).toContain("3 行");
-    expect(screen.getByText("＋ 新建行")).toBeTruthy();
-    expect((screen.getByText("＋ 新建行") as HTMLButtonElement).disabled).toBe(
+    // 图标已换成 PlusIcon（aria-hidden），可见文本只剩「新建行」。
+    expect(screen.getByRole("button", { name: /新建行/ })).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: /新建行/ }) as HTMLButtonElement).disabled,
+    ).toBe(
       true,
     );
   });

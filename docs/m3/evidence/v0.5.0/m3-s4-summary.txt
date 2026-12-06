@@ -1,0 +1,13 @@
+M3 S4 长文组件渲染验收（v0.5.0）
+date=2026-12-05T09:54:25Z
+head=f176651
+branch=v0.5.0
+app=/Users/skahanium/Iris/target/debug/iris-app
+wide_counts={"found": true, "callout": 2, "callout_unknown": 1, "figure": 1, "table_caption": 1, "heading_number": 1, "crossref": 5, "crossref_dangling": 1, "footnote_marker": 3, "margin_note": 2, "footnote_end": 0}
+wide_screenshot_dims=2624x1824
+wide_screenshot_gzip_bytes=483376
+narrow_counts={"found": true, "callout": 2, "callout_unknown": 1, "figure": 1, "table_caption": 1, "heading_number": 1, "crossref": 5, "crossref_dangling": 1, "footnote_marker": 3, "margin_note": 0, "footnote_end": 1}
+narrow_screenshot_dims=1824x1344
+narrow_screenshot_gzip_bytes=400694
+vault_sha256_unchanged=true
+ok=E1

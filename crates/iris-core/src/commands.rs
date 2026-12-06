@@ -419,6 +419,142 @@ pub fn registry() -> Vec<CommandDescriptor> {
             params: vec![],
             cancelable: false,
         },
+        CommandDescriptor {
+            id: "export.docx".into(),
+            title: "导出 docx".into(),
+            description: "导出 docx（assets 为 mermaid SVG 资源；spec §2.8）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3 S2".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("doc", "string", true),
+                param("dest", "string", true),
+                param("assets", "array", false),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "export.pdf".into(),
+            title: "导出 PDF".into(),
+            description: "导出 PDF（Pandoc→Typst 源→进程内编译；spec §2.8）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3 S2".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("doc", "string", true),
+                param("dest", "string", true),
+                param("assets", "array", false),
+            ],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "export.typst".into(),
+            title: "导出 Typst 源".into(),
+            description: "导出 Typst 源（调试与黄金样例；spec §2.8）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M3 S2".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("doc", "string", true),
+                param("dest", "string", true),
+                param("assets", "array", false),
+            ],
+            cancelable: false,
+        },
+        // M3 S5 表格组件（commands.md M3 登记）：内核无 UI，一律返回宿主意图，
+        // 由表格组件重写表块字节（spec §2.7 升格/降格，合并不丢）。
+        CommandDescriptor {
+            id: "table.mergeCells".into(),
+            title: "合并单元格".into(),
+            description: "合并表格组件中当前选中的连续单元格；产生合并时升格为 HTML table 块"
+                .into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.splitCell".into(),
+            title: "拆分单元格".into(),
+            description: "拆分当前单元格的合并；全部拆除后可降格回 GFM 表格".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.insertRowAbove".into(),
+            title: "在上方插入行".into(),
+            description: "在当前行上方插入空行".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.insertRowBelow".into(),
+            title: "在下方插入行".into(),
+            description: "在当前行下方插入空行".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.deleteRow".into(),
+            title: "删除行".into(),
+            description: "删除当前行".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.insertColLeft".into(),
+            title: "在左侧插入列".into(),
+            description: "在当前列左侧插入空列".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.insertColRight".into(),
+            title: "在右侧插入列".into(),
+            description: "在当前列右侧插入空列".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
+        CommandDescriptor {
+            id: "table.deleteCol".into(),
+            title: "删除列".into(),
+            description: "删除当前列".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M3".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
     ]
 }
 
@@ -526,6 +662,15 @@ pub fn execute(
         // 内核无 UI：返回宿主意图，由外壳切换装饰；不触碰文档与保存。
         "editor.toggleSource" => Ok(serde_json::json!({ "action": "toggleSource" })),
         "panel.toggleBacklinks" => Ok(serde_json::json!({ "action": "toggleBacklinks" })),
+        // M3 S5 表格组件：意图对象，表块重写由前端组件执行（commands.md M3 登记）。
+        "table.mergeCells" => Ok(serde_json::json!({ "action": "table.mergeCells" })),
+        "table.splitCell" => Ok(serde_json::json!({ "action": "table.splitCell" })),
+        "table.insertRowAbove" => Ok(serde_json::json!({ "action": "table.insertRowAbove" })),
+        "table.insertRowBelow" => Ok(serde_json::json!({ "action": "table.insertRowBelow" })),
+        "table.deleteRow" => Ok(serde_json::json!({ "action": "table.deleteRow" })),
+        "table.insertColLeft" => Ok(serde_json::json!({ "action": "table.insertColLeft" })),
+        "table.insertColRight" => Ok(serde_json::json!({ "action": "table.insertColRight" })),
+        "table.deleteCol" => Ok(serde_json::json!({ "action": "table.deleteCol" })),
         "link.insert" => {
             let source = str_param(&params, "sourceDoc")?;
             let target = str_param(&params, "targetDoc")?;
@@ -752,6 +897,16 @@ pub fn execute(
             let doc = session.vault()?.read_doc(path)?;
             serde_json::to_value(&doc).map_err(|e| CoreError::Internal(e.to_string()))
         }
+        // M3 S2 导出（commands.md M3 冻结）：assets 为 mermaid SVG 资源（可选）。
+        "export.docx" | "export.pdf" | "export.typst" => {
+            let doc = str_param(&params, "doc")?;
+            validate_md_path(doc)?;
+            let dest = str_param(&params, "dest")?;
+            let assets = parse_export_assets(&params)?;
+            let format = id.rsplit('.').next().unwrap_or_default();
+            let (path, format) = session.export_doc(doc, dest, format, assets)?;
+            Ok(serde_json::json!({ "path": path, "format": format }))
+        }
         _ => Err(CoreError::NotImplemented),
     }
 }
@@ -767,6 +922,32 @@ fn optional_str<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, Cor
     match params.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value.as_str().map(Some).ok_or(CoreError::InvalidParams),
+    }
+}
+
+/// `assets?: [{key, svg}]`（commands.md M3 冻结）：缺省空；类型错 `INVALID_PARAMS`。
+fn parse_export_assets(params: &Value) -> Result<Vec<crate::export::ExportAsset>, CoreError> {
+    match params.get("assets") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => {
+            let mut out = Vec::new();
+            for item in items {
+                let key = item
+                    .get("key")
+                    .and_then(|v| v.as_str())
+                    .ok_or(CoreError::InvalidParams)?;
+                let svg = item
+                    .get("svg")
+                    .and_then(|v| v.as_str())
+                    .ok_or(CoreError::InvalidParams)?;
+                out.push(crate::export::ExportAsset {
+                    key: key.to_string(),
+                    svg: svg.to_string(),
+                });
+            }
+            Ok(out)
+        }
+        Some(_) => Err(CoreError::InvalidParams),
     }
 }
 
@@ -962,6 +1143,26 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code(), "INVALID_PARAMS");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn table_commands_return_host_intents() {
+        let (root, mut session) = linked_session(&[("a.md", "# A\n")]);
+        let ctx = serde_json::json!({ "hasVault": true, "hasDoc": true });
+        for id in [
+            "table.mergeCells",
+            "table.splitCell",
+            "table.insertRowAbove",
+            "table.insertRowBelow",
+            "table.deleteRow",
+            "table.insertColLeft",
+            "table.insertColRight",
+            "table.deleteCol",
+        ] {
+            let value = execute(&mut session, id, serde_json::Value::Null, &ctx).unwrap();
+            assert_eq!(value, serde_json::json!({ "action": id }), "{id}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

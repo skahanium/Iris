@@ -73,3 +73,14 @@
   padding: var(--sp-3) var(--sp-4);
   color: var(--text-secondary);
 }
+
+/* footer 提示条：↑↓ / ⏎ / Esc 此前全靠用户猜。 */
+.footer {
+  flex-shrink: 0;
+  display: flex;
+  gap: var(--sp-3);
+  padding: var(--sp-1-5) var(--sp-4);
+  border-top: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  font-size: var(--fs-2xs);
+}

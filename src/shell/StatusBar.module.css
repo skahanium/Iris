@@ -56,8 +56,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  /* spec §3.5：可交互图标按钮 24×24px（此前 20×20，内部还塞 20px 图标零内边距） */
+  width: 24px;
+  height: 24px;
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -155,5 +156,15 @@
 
   .vaultName {
     max-width: 18vw;
+  }
+}
+
+/*
+ * ≤520px（COMPACT_MAX）：880px 已隐藏块数；这里再隐藏库名，只留版本、索引状态
+ * 与保存态，避免右组（保存态）被挤出视口。
+ */
+@media (max-width: 520px) {
+  .vault {
+    display: none;
   }
 }

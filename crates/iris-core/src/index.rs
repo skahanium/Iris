@@ -23,7 +23,9 @@ use crate::view::{self, Layout};
 /// v6（M2 S2）：documents 增 `created_ms` / `has_frontmatter`，供视图行集与
 /// `created/modified` 虚字段；索引可丢弃，版本不符删库重建。
 /// （v5 = M1b S4 块级 FTS5 trigram 表。）
-pub const SCHEMA_VERSION: &str = "7";
+/// v8（M3 S1 自检）：新增派生表 `note_ref_links`（NFC 归一化的 note_ref 目标），
+/// 让反链/改链候选从「全库物化 properties + 逐行 JSON 解析」变成按目标点查。
+pub const SCHEMA_VERSION: &str = "8";
 
 /// 对账时内容 hash 校验的时间预算。预算内逐篇校验，耗尽后停止并置 `verify_partial`
 /// ——既堵住「保留 mtime 的同长度改写」导致的索引永久偏离，又不让 20k/500MB vault
@@ -261,6 +263,7 @@ fn link_kind_str(kind: LinkKind) -> &'static str {
         LinkKind::Doc => "doc",
         LinkKind::Block => "block",
         LinkKind::Embed => "embed",
+        LinkKind::NoteRef => "note_ref",
     }
 }
 
@@ -276,6 +279,7 @@ fn parse_kind(value: &str) -> Result<LinkKind, CoreError> {
         "doc" => Ok(LinkKind::Doc),
         "block" => Ok(LinkKind::Block),
         "embed" => Ok(LinkKind::Embed),
+        "note_ref" => Ok(LinkKind::NoteRef),
         other => Err(CoreError::Internal(format!("未知链接类型：{other}"))),
     }
 }
@@ -285,6 +289,20 @@ fn parse_status(value: &str) -> Result<LinkStatus, CoreError> {
         "ok" => Ok(LinkStatus::Ok),
         "dangling" => Ok(LinkStatus::Dangling),
         other => Err(CoreError::Internal(format!("未知链接状态：{other}"))),
+    }
+}
+
+/// `note_ref`（标量）/ `note_refs`（列表逐项）的入链目标，按 NFC 归一。
+/// 非字符串值（数字/布尔/null/嵌套数组）不产生入链。
+fn note_ref_targets(value: &serde_json::Value) -> Vec<String> {
+    match value {
+        serde_json::Value::String(s) => vec![normalize_nfc(s)],
+        serde_json::Value::Array(items) => items
+            .iter()
+            .filter_map(|it| it.as_str())
+            .map(normalize_nfc)
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -506,6 +524,7 @@ impl Indexer {
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute_batch(
             "DROP TABLE IF EXISTS search_fts;
+             DROP TABLE IF EXISTS note_ref_links;
              DROP TABLE IF EXISTS links;
              DROP TABLE IF EXISTS blocks;
              DROP TABLE IF EXISTS properties;
@@ -581,6 +600,20 @@ impl Indexer {
              );
              CREATE INDEX idx_properties_doc ON properties(doc_id, ordinal);
              CREATE INDEX idx_properties_key ON properties(key);
+             -- frontmatter note_ref/note_refs 的派生入链（spec §2.4 / M3 S1）：
+             -- 目标按 NFC 归一后单列存储，反链与改链候选走 idx_note_ref_links_target
+             -- 点查，不再全表扫 properties 逐行解析 JSON。
+             CREATE TABLE note_ref_links (
+               id         INTEGER PRIMARY KEY,
+               doc_id     INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+               ordinal    INTEGER NOT NULL,
+               item       INTEGER NOT NULL,
+               key        TEXT NOT NULL,
+               target_nfc TEXT NOT NULL,
+               display    TEXT NOT NULL
+             );
+             CREATE INDEX idx_note_ref_links_target ON note_ref_links(target_nfc);
+             CREATE INDEX idx_note_ref_links_doc ON note_ref_links(doc_id);
              CREATE VIRTUAL TABLE search_fts USING fts5(
                text,
                content='blocks',
@@ -774,6 +807,13 @@ impl Indexer {
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM properties WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        // note_ref 旧目标（改写前）：目标侧 backlinks 面板可能因本文件改链而变化
+        let old_note_ref_nfcs = Self::note_ref_target_nfcs(&tx, doc_id);
+        tx.execute(
+            "DELETE FROM note_ref_links WHERE doc_id = ?1",
+            params![doc_id],
+        )
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
         {
             // 属性行：type 按注册表解析（未知 → unknown）；unsupported 保留标记
             let note_type =
@@ -787,6 +827,8 @@ impl Indexer {
             for (ordinal, e) in fm.entries.iter().enumerate() {
                 let type_ =
                     crate::properties::resolve_type(&registry, note_type.as_deref(), &e.key);
+                let value = e.value.json();
+                let value_json = value.to_string();
                 tx.execute(
                     "INSERT INTO properties (doc_id, key, type, value_json, ordinal, unsupported)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -794,12 +836,32 @@ impl Indexer {
                         doc_id,
                         e.key,
                         type_,
-                        e.value.json().to_string(),
+                        value_json,
                         (ordinal + 1) as i64,
                         e.unsupported as i64
                     ],
                 )
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
+                // frontmatter note_ref/note_refs 视为入链（spec §2.4 / M3 S1）：
+                // 目标 NFC 归一后落派生表，反链/改链候选按值点查。
+                if matches!(type_.as_str(), "note_ref" | "note_refs") && !e.unsupported {
+                    let display = format!("{} = {}", e.key, value_json);
+                    for (item, target_nfc) in note_ref_targets(&value).into_iter().enumerate() {
+                        tx.execute(
+                            "INSERT INTO note_ref_links (doc_id, ordinal, item, key, target_nfc, display)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                            params![
+                                doc_id,
+                                (ordinal + 1) as i64,
+                                item as i64,
+                                e.key,
+                                target_nfc,
+                                display
+                            ],
+                        )
+                        .map_err(|e| CoreError::Internal(e.to_string()))?;
+                    }
+                }
             }
         }
         let mut new_ids = HashSet::new();
@@ -851,6 +913,7 @@ impl Indexer {
         for id in &affected {
             refresh_candidate(&tx, id)?;
         }
+        let new_note_ref_nfcs = Self::note_ref_target_nfcs(&tx, doc_id);
         let new_link_count = insert_links(&tx, rel_path, &parsed.links, &block_ids)?;
 
         // 链接状态：本文件来源 + 指向本文件的目标 + 受影响 ID 的引用。
@@ -866,6 +929,14 @@ impl Indexer {
             .collect();
         links_changed.extend(old_targets);
         if old_link_count > 0 || new_link_count > 0 {
+            links_changed.insert(rel_path.to_string());
+        }
+        // note_ref 不是 links 表行：来源侧出链状态与目标侧反链都要显式通知。
+        links_changed.extend(Self::note_ref_source_paths(&tx, &doc_nfc));
+        for nfc in old_note_ref_nfcs.iter().chain(new_note_ref_nfcs.iter()) {
+            links_changed.extend(Self::doc_paths_by_nfc(&tx, nfc));
+        }
+        if !old_note_ref_nfcs.is_empty() || !new_note_ref_nfcs.is_empty() {
             links_changed.insert(rel_path.to_string());
         }
         let mut links_changed: Vec<String> = links_changed.into_iter().collect();
@@ -950,6 +1021,11 @@ impl Indexer {
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         tx.execute("DELETE FROM properties WHERE doc_id = ?1", params![doc_id])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        tx.execute(
+            "DELETE FROM note_ref_links WHERE doc_id = ?1",
+            params![doc_id],
+        )
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
         let mut link_ids = HashSet::new();
         if let Ok(ids) = link_ids_for_target_doc(&tx, &nfc) {
             link_ids.extend(ids);
@@ -992,6 +1068,13 @@ impl Indexer {
             .into_iter()
             .collect();
         changed.insert(rel_path.to_string());
+        // note_ref：指向本文件的来源（出链转悬空）+ 本文件曾指向的目标（反链减少）
+        changed.extend(Self::note_ref_source_paths(&self.conn, &nfc));
+        if let Some(id) = doc_id {
+            for target_nfc in Self::note_ref_target_nfcs(&self.conn, id) {
+                changed.extend(Self::doc_paths_by_nfc(&self.conn, &target_nfc));
+            }
+        }
         // 本文件作为来源的链接消失：它们的目标面板也要刷新。
         if let Ok(mut stmt) = self
             .conn
@@ -1011,6 +1094,9 @@ impl Indexer {
                 "DELETE FROM search_fts WHERE rowid IN (SELECT id FROM blocks WHERE doc_id = ?1)",
                 params![id],
             );
+            let _ = self
+                .conn
+                .execute("DELETE FROM note_ref_links WHERE doc_id = ?1", params![id]);
         }
         let _ = self
             .conn
@@ -1380,8 +1466,146 @@ impl Indexer {
         let rows = stmt
             .query_map(params![target_nfc], |r| r.get::<_, String>(0))
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Internal(e.to_string()))
+        let mut out = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        // frontmatter note_ref/note_refs 视为入链（spec §2.4，M3 S1）
+        for (path, _) in self.note_ref_sources(target_nfc)? {
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+        out.sort();
+        out.dedup();
+        Ok(out)
+    }
+
+    /// frontmatter `note_ref`/`note_refs` 命中目标（NFC）的来源：(来源文档, 属性值展示文本)。
+    ///
+    /// 反链与改链候选共用（spec §2.4：note_ref 视为入链）。值按 NFC 比较；
+    /// 指向 `target_nfc` 的 note_ref 来源文档路径（links.changed 补集用）。
+    fn note_ref_source_paths(conn: &Connection, target_nfc: &str) -> Vec<String> {
+        let mut stmt = match conn.prepare(
+            "SELECT DISTINCT d.path FROM note_ref_links n JOIN documents d ON d.id = n.doc_id
+             WHERE n.target_nfc = ?1",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = match stmt.query_map(params![target_nfc], |r| r.get::<_, String>(0)) {
+            Ok(r) => r,
+            Err(_) => return Vec::new(),
+        };
+        rows.flatten().collect()
+    }
+
+    /// 某文档当前 note_ref 行的目标 NFC 集合（改写前/后各取一次求并集）。
+    fn note_ref_target_nfcs(conn: &Connection, doc_id: i64) -> Vec<String> {
+        let mut stmt = match conn
+            .prepare("SELECT DISTINCT target_nfc FROM note_ref_links WHERE doc_id = ?1")
+        {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = match stmt.query_map(params![doc_id], |r| r.get::<_, String>(0)) {
+            Ok(r) => r,
+            Err(_) => return Vec::new(),
+        };
+        rows.flatten().collect()
+    }
+
+    /// NFC 键命中的既有文档路径（note_ref 目标侧的 backlinks 面板刷新用）。
+    fn doc_paths_by_nfc(conn: &Connection, nfc: &str) -> Vec<String> {
+        let mut stmt = match conn.prepare("SELECT path FROM documents WHERE path_nfc = ?1") {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = match stmt.query_map(params![nfc], |r| r.get::<_, String>(0)) {
+            Ok(r) => r,
+            Err(_) => return Vec::new(),
+        };
+        rows.flatten().collect()
+    }
+
+    /// `note_refs` 列表任一元素命中即算。走 `idx_note_ref_links_target` 点查。
+    pub fn note_ref_sources(&self, target_nfc: &str) -> Result<Vec<(String, String)>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT d.path, n.display
+                 FROM note_ref_links n JOIN documents d ON d.id = n.doc_id
+                 WHERE n.target_nfc = ?1
+                 ORDER BY d.path, n.display",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![target_nfc], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| CoreError::Internal(e.to_string()))?);
+        }
+        out.dedup();
+        Ok(out)
+    }
+
+    /// 全量 note_ref 入链：(目标 NFC, 来源文档, 属性值展示文本)。
+    ///
+    /// 只在视图查询引用 `backlinks` / `backlinks_count` 时调用。
+    pub fn note_ref_links(&self) -> Result<Vec<(String, String, String)>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT n.target_nfc, d.path, n.display
+                 FROM note_ref_links n JOIN documents d ON d.id = n.doc_id
+                 ORDER BY n.target_nfc, d.path, n.display",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| CoreError::Internal(e.to_string()))?);
+        }
+        out.dedup();
+        Ok(out)
+    }
+
+    /// 来源文档的 frontmatter note_ref/note_refs 出链：(目标 NFC, 属性值展示文本)。
+    ///
+    /// 按声明序（属性 ordinal、列表元素序号）返回并去重——同一目标重复声明只出一条。
+    fn note_ref_outgoing(&self, source: &str) -> Result<Vec<(String, String)>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT n.target_nfc, n.display
+                 FROM note_ref_links n JOIN documents d ON d.id = n.doc_id
+                 WHERE d.path = ?1
+                 ORDER BY n.ordinal, n.item",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![source], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut out: Vec<(String, String)> = Vec::new();
+        for row in rows {
+            let entry = row.map_err(|e| CoreError::Internal(e.to_string()))?;
+            if !out.contains(&entry) {
+                out.push(entry);
+            }
+        }
+        Ok(out)
     }
 
     /// 只有 raw 或 NFC 键唯一命中时才返回 raw path；重复 NFC 视为歧义。
@@ -1815,6 +2039,13 @@ impl Indexer {
                     .or_default()
                     .push(normalize_nfc(&source));
             }
+            // frontmatter note_ref/note_refs 视为入链（spec §2.4 / M3 S1）
+            for (target, source, _) in self.note_ref_links()? {
+                backlinks
+                    .entry(target)
+                    .or_default()
+                    .push(normalize_nfc(&source));
+            }
         }
 
         let mut out = Vec::with_capacity(docs.len());
@@ -1936,7 +2167,8 @@ impl Indexer {
         Ok(out)
     }
 
-    /// 来源文档的链接清单（S1 §5）。按来源块地址排序。
+    /// 来源文档的链接清单（S1 §5）。按来源块地址排序，末尾附 frontmatter
+    /// `note_ref`/`note_refs` 出链（文档级、无块坐标，spec §2.4 / M3 S1）。
     pub fn links_for_source(&self, rel_path: &str) -> Result<Vec<LinkRecord>, CoreError> {
         let source = self
             .doc_path_for(rel_path)?
@@ -1959,6 +2191,24 @@ impl Indexer {
             out.push(link_record_from_row(
                 row.map_err(|e| CoreError::Internal(e.to_string()))?,
             )?);
+        }
+        // frontmatter note_ref/note_refs 出链：目标缺失按悬空口径（spec §2.4
+        // 「值允许暂时缺失，缺失目标按悬空口径展示」），与正文链接同一判定。
+        for (target_nfc, display) in self.note_ref_outgoing(&source)? {
+            let target_doc =
+                doc_path_by_nfc(&self.conn, &target_nfc)?.unwrap_or_else(|| target_nfc.clone());
+            let status = link_status_for(&self.conn, &target_nfc, None)?;
+            out.push(LinkRecord {
+                source_doc: source.clone(),
+                source_block: String::new(),
+                source_text: display.clone(),
+                target_doc: Some(target_doc),
+                target_block: None,
+                kind: LinkKind::NoteRef,
+                raw: display.clone(),
+                snapshot: display,
+                status,
+            });
         }
         Ok(out)
     }
@@ -2006,6 +2256,24 @@ impl Indexer {
                 row.map_err(|e| CoreError::Internal(e.to_string()))?,
             )?);
         }
+        // frontmatter note_ref/note_refs 视为入链（spec §2.4 / M3 S1）：
+        // 文档级来源、无块坐标（source_block 空串，宿主降级为打开文档）。
+        if block_id.is_none() {
+            let status = link_status_for(&self.conn, &nfc, None)?;
+            for (source, display) in self.note_ref_sources(&nfc)? {
+                out.push(LinkRecord {
+                    source_doc: source,
+                    source_block: String::new(),
+                    source_text: display.clone(),
+                    target_doc: Some(rel_path.to_string()),
+                    target_block: None,
+                    kind: LinkKind::NoteRef,
+                    raw: display.clone(),
+                    snapshot: display,
+                    status,
+                });
+            }
+        }
         Ok(out)
     }
 
@@ -2043,6 +2311,9 @@ impl Indexer {
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         self.conn
             .execute("DELETE FROM links", [])
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        self.conn
+            .execute("DELETE FROM note_ref_links", [])
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         self.conn
             .execute("DELETE FROM documents", [])
@@ -3456,5 +3727,82 @@ mod tests {
         let parse_elapsed = t1.elapsed();
         println!("30k 字单文档解析+索引耗时：{parse_elapsed:?}");
         assert!(parse_elapsed < std::time::Duration::from_secs(2));
+    }
+
+    const NOTE_REF_REGISTRY: &str = "dialect: 1\ntypes:\n  source:\n    properties:\n      title: text\n      related: note_ref\n      refs: note_refs\n";
+
+    /// 已有 v7 库（无 note_ref_links 表）必须按版本不符清空重建，而不是读取失败。
+    #[test]
+    fn old_schema_db_rebuilds_with_note_ref_table() {
+        let v = TempVault::new();
+        v.write("iris.yaml", NOTE_REF_REGISTRY);
+        v.write("target.md", "# 目标\n");
+        v.write(
+            "holder.md",
+            "---\ntype: source\nrelated: target.md\n---\n\n# 持有者\n",
+        );
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        assert_eq!(idx.note_ref_sources("target.md").unwrap().len(), 1);
+        drop(idx);
+
+        // 退化成 v7 形态：删掉派生表并把 schema_version 写回 7
+        {
+            let conn = Connection::open(v.root.join(".iris").join("index.sqlite3")).unwrap();
+            conn.execute_batch("DROP TABLE note_ref_links;").unwrap();
+            conn.execute(
+                "UPDATE meta SET value = '7' WHERE key = 'schema_version'",
+                [],
+            )
+            .unwrap();
+        }
+
+        let mut idx2 = Indexer::open(&v.root).unwrap();
+        assert_eq!(idx2.status().docs, 0, "版本不符应清空重建而非读取失败");
+        idx2.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        assert_eq!(
+            idx2.note_ref_sources("target.md").unwrap(),
+            vec![(
+                "holder.md".to_string(),
+                "related = \"target.md\"".to_string()
+            )]
+        );
+    }
+
+    /// 派生表随 frontmatter 编辑增删，不留旧目标的僵尸行。
+    #[test]
+    fn note_ref_rows_follow_frontmatter_edits() {
+        let v = TempVault::new();
+        v.write("iris.yaml", NOTE_REF_REGISTRY);
+        v.write("a.md", "# A\n");
+        v.write("b.md", "# B\n");
+        v.write(
+            "holder.md",
+            "---\ntype: source\nrelated: a.md\nrefs: [\"a.md\", \"b.md\"]\n---\n\n# 持有者\n",
+        );
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        assert_eq!(
+            idx.note_ref_sources("a.md").unwrap().len(),
+            2,
+            "标量 + 列表"
+        );
+        assert_eq!(idx.note_ref_sources("b.md").unwrap().len(), 1);
+
+        v.write(
+            "holder.md",
+            "---\ntype: source\nrefs: [\"b.md\"]\n---\n\n# 持有者\n",
+        );
+        idx.index_file(&v.root.to_string_lossy(), "holder.md")
+            .unwrap();
+        assert!(
+            idx.note_ref_sources("a.md").unwrap().is_empty(),
+            "旧目标必须从派生表消失"
+        );
+        assert_eq!(idx.note_ref_sources("b.md").unwrap().len(), 1);
+
+        // 删除来源文档同样清空
+        idx.remove_file("holder.md");
+        assert!(idx.note_ref_sources("b.md").unwrap().is_empty());
     }
 }

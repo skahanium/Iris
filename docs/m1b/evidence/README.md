@@ -29,7 +29,7 @@
 | `m1b-rename-rename-error.png` | 同上 | 目标已存在：弹窗就地报错、文件未动 |
 | `m1b-rename-alpha.md` | 同上 | 20 次改名后的入链/块引用/嵌入磁盘结果 |
 | `m1b-rename-gamma.md` | 同上 | move 后出链与图片重定基结果 |
-| `m1b-perf-gui.txt` | `bash scripts/perf-gui.sh --strict` | 2k debug 冷启动/内存/击键 P95 |
+| `m1b-perf-gui.txt` | `bash scripts/perf-gui.sh --strict --out <目录>`（v0.5.0 起输出目录必须显式指定，不再缺省写本目录） | 2k debug 冷启动/内存/击键 P95 |
 | `m1b-properties-perf.txt` | `bash scripts/perf-properties.sh` | 2k 属性读取 P50/P95 与属性索引体积 |
 | `m1b-dod-summary.txt` | `bash scripts/accept-m1b-dod.sh` | 120 条 curated 文献/属性/搜索规模摘要 |
 | `m1b-dod-markers.jsonl` | 同上 | DoD E1 marker（index/properties/search） |

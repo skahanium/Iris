@@ -21,6 +21,7 @@ import {
 } from "./tree";
 import { newFolderErrorText, scanWarningLabel } from "./copy";
 import {
+  BoardIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -31,10 +32,12 @@ import {
   FileTextIcon,
   FolderIcon,
   FolderPlusIcon,
+  MoreIcon,
   PanelBottomOpenIcon,
   PlusIcon,
   SearchIcon,
   SortIcon,
+  TableIcon,
 } from "./icons";
 import { loadTreePrefs, saveTreePrefs, type TreePrefs } from "./prefs";
 import { Modal } from "./Modal";
@@ -59,6 +62,8 @@ export interface FileTreeProps {
   /** S5：请求重命名/移动指定文件（宿主弹窗并执行命令）。 */
   onRequestRename?: (relPath: string) => void;
   onRequestMove?: (relPath: string) => void;
+  /** S6：请求导出指定文件（宿主导出浮层）。 */
+  onRequestExport?: (relPath: string) => void;
   /** S5 数据库分区：视图清单（views_list）。 */
   views?: { path: string; name: string; layout: "table" | "board" }[];
   /** 新建视图（view.create）；返回新视图路径。 */
@@ -88,6 +93,7 @@ export function FileTree({
   onSelectAttachment,
   onRequestRename,
   onRequestMove,
+  onRequestExport,
   views = [],
   onCreateView,
   onTestMarker,
@@ -508,6 +514,25 @@ export function FileTree({
       event.preventDefault();
       const file = files.find((item) => item.rel_path === fileCursor);
       if (file) activateFile(file);
+    } else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+      /*
+       * 键盘打开文件操作菜单。行内「⋯」按钮是 tabIndex={-1}（焦点由 listbox 以
+       * aria-activedescendant 持有），此前键盘用户**完全无法**打开重命名/移动菜单
+       * ——只能靠鼠标右键或悬停出现的 ⋯。
+       */
+      event.preventDefault();
+      const file = files.find((item) => item.rel_path === fileCursor);
+      if (!file) return;
+      const row = document.getElementById(
+        `file-row-${files.indexOf(file)}`,
+      );
+      const rect = row?.getBoundingClientRect();
+      setFileAction({
+        path: file.rel_path,
+        x: Math.min((rect?.right ?? 0) - 180, window.innerWidth - 190),
+        y: Math.min((rect?.bottom ?? 0) + 4, window.innerHeight - 90),
+      });
+      mark("file_action_opened", { path: file.rel_path, source: "keyboard" });
     }
   };
 
@@ -644,7 +669,7 @@ export function FileTree({
                   });
                 }}
               >
-                ＋
+                <PlusIcon />
               </button>
             )}
           </div>
@@ -667,7 +692,11 @@ export function FileTree({
                     title={`${view.name}（${view.layout}）`}
                   >
                     <span className={styles.dbIcon}>
-                      {view.layout === "board" ? "▦" : "▦"}
+                      {view.layout === "board" ? (
+                        <BoardIcon />
+                      ) : (
+                        <TableIcon />
+                      )}
                     </span>
                     <span className={styles.dbName}>{view.name}</span>
                   </button>
@@ -1109,7 +1138,7 @@ export function FileTree({
                             });
                           }}
                         >
-                          ⋯
+                          <MoreIcon />
                         </button>
                       </div>
                     );
@@ -1155,6 +1184,17 @@ export function FileTree({
             }}
           >
             移动…
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const path = fileAction.path;
+              setFileAction(null);
+              onRequestExport?.(path);
+            }}
+          >
+            导出…
           </button>
         </div>
       )}

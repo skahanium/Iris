@@ -1,0 +1,11 @@
+# 导出黄金样例与随包产物是二进制：禁止按文本做 diff / 空白检查
+*.pdf binary
+*.docx binary
+*.otf binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.png binary
+
+# 里程碑证据的原始输出（gates/perf 等）不做空白检查：重定向与 diff 产出天然含行尾空格
+docs/**/evidence/** -whitespace

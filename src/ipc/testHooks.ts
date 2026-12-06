@@ -16,6 +16,12 @@ export interface TestConfig {
   query_drive?: string | null;
   /** 可选：无窗口 E1 抽样编辑，格式 `viewPath|field=value`（M2 S5）。 */
   edit_drive?: string | null;
+  /** 可选：渲染稳定后滚动到该 CSS 选择器（S4 E1：页边脚注入镜）。 */
+  scroll_to?: string | null;
+  /** 可选：表格组件操作序列 JSON（S5 E1：合并/拆分往返，格式见 App onReady）。 */
+  table_ops?: string | null;
+  /** 可选：导出浮层驱动（S6 E1），格式 `docx:<dest>` 或 `pdf:<dest>`。 */
+  export_drive?: string | null;
 }
 
 /** 测试构建专用；未启用 IRIS_TEST_HOOK=1 时返回 null。 */

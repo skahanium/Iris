@@ -265,7 +265,7 @@ export function SettingsPanel({
               </div>
 
               <p className={styles.note}>
-                字体、强调色、段首缩进将在 M4 提供。本阶段只交付主题深浅、字号与栏宽。
+                字体与段首缩进暂不可调。主题深浅、正文字号与正文栏宽会立即生效。
               </p>
             </>
           ) : (

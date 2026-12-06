@@ -1,0 +1,446 @@
+#!/usr/bin/env node
+// 视觉回归：headless Chrome + mock Tauri IPC，按状态清单截图并与基线逐像素对拍。
+//
+// 用法：
+//   node scripts/visual-regression.mjs --update          # 重写基线（改动视觉后执行）
+//   node scripts/visual-regression.mjs                   # 与基线对拍，超阈值即失败
+//   node scripts/visual-regression.mjs --only 03-editor  # 只跑一个状态
+//   node scripts/visual-regression.mjs --threshold 0.002 # 允许 0.2% 像素变化
+//
+// 零新增依赖：PNG 解码用 node:zlib，CDP 走 Node 内置 WebSocket。
+// 不进 gates.sh：需要 Chrome 与显示环境，按 perf-gui.sh 的先例作为按需/夜间工具。
+//
+// 基线落 docs/design/visual-baseline/（长期资产，不是里程碑证据目录）。
+
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { mockIpcSource } from "./visual-regression/mock-ipc.mjs";
+import { decodePng, diffPng } from "./visual-regression/png.mjs";
+import { DRIVER_SOURCE, STATES, VIEWPORTS } from "./visual-regression/states.mjs";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const BASELINE_DIR = join(ROOT, "docs/design/visual-baseline");
+const DEV_PORT = 5173;
+const DEV_URL = `http://localhost:${DEV_PORT}/`;
+
+const args = process.argv.slice(2);
+const flag = (name) => args.includes(name);
+const opt = (name, fallback) => {
+  const i = args.indexOf(name);
+  return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
+};
+
+const UPDATE = flag("--update");
+const ONLY = opt("--only", null);
+const THRESHOLD = Number(opt("--threshold", "0.001"));
+const KEEP = flag("--keep");
+
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+].filter(Boolean);
+
+function findChrome() {
+  for (const p of CHROME_CANDIDATES) if (existsSync(p)) return p;
+  throw new Error(
+    `找不到 Chrome/Chromium。设置 CHROME_PATH 或安装 Chrome。已尝试：\n  ${CHROME_CANDIDATES.join("\n  ")}`,
+  );
+}
+
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function portOpen(port) {
+  try {
+    const res = await fetch(`http://localhost:${port}/`, { method: "GET" });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** 起 vite dev（端口已占用则复用）。返回 stop 函数。 */
+async function startVite() {
+  if (await portOpen(DEV_PORT)) {
+    console.log(`[vr] 复用已在运行的 dev server：${DEV_URL}`);
+    return async () => {};
+  }
+  console.log("[vr] 启动 vite dev…");
+  const child = spawn("npx", ["vite", "--port", String(DEV_PORT), "--strictPort"], {
+    cwd: ROOT,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let log = "";
+  child.stdout.on("data", (d) => (log += d.toString()));
+  child.stderr.on("data", (d) => (log += d.toString()));
+  for (let i = 0; i < 100; i += 1) {
+    if (await portOpen(DEV_PORT)) {
+      console.log("[vr] vite 就绪");
+      return async () => {
+        child.kill("SIGTERM");
+        await delay(200);
+      };
+    }
+    if (child.exitCode !== null) throw new Error(`vite 退出：\n${log}`);
+    await delay(100);
+  }
+  child.kill("SIGTERM");
+  throw new Error(`vite 60s 内未就绪：\n${log}`);
+}
+
+/** 起 headless Chrome 并返回 CDP 浏览器 ws endpoint + stop 函数。 */
+async function startChrome() {
+  const bin = findChrome();
+  const profile = join(tmpdir(), `iris-vr-${Date.now()}`);
+  const child = spawn(
+    bin,
+    [
+      "--headless=new",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--hide-scrollbars",
+      "--disable-gpu",
+      "--force-color-profile=srgb",
+      "--disable-lcd-text",
+      "about:blank",
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  const wsUrl = await new Promise((resolvePromise, rejectPromise) => {
+    let buf = "";
+    const timer = setTimeout(() => rejectPromise(new Error("Chrome 15s 内未给出 DevTools 端点")), 15000);
+    const onData = (d) => {
+      buf += d.toString();
+      const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(buf);
+      if (m) {
+        clearTimeout(timer);
+        resolvePromise(m[1]);
+      }
+    };
+    child.stderr.on("data", onData);
+    child.stdout.on("data", onData);
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      rejectPromise(new Error(`Chrome 提前退出（${code}）：\n${buf}`));
+    });
+  });
+  return {
+    wsUrl,
+    stop: async () => {
+      child.kill("SIGTERM");
+      await delay(200);
+      if (!KEEP) rmSync(profile, { recursive: true, force: true });
+    },
+  };
+}
+
+/** 极简 CDP 客户端：只实现 send/on。 */
+class Cdp {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.seq = 0;
+    this.pending = new Map();
+    this.listeners = new Map();
+    this.ready = new Promise((resolvePromise, rejectPromise) => {
+      this.ws.addEventListener("open", () => resolvePromise());
+      this.ws.addEventListener("error", (e) => rejectPromise(new Error(`CDP 连接失败：${e.message ?? e}`)));
+    });
+    this.ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(typeof ev.data === "string" ? ev.data : Buffer.from(ev.data).toString());
+      if (msg.id !== undefined && this.pending.has(msg.id)) {
+        const { resolve: ok, reject: fail, method: failedMethod } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) fail(new Error(`${msg.error.message}（${msg.error.code}）@ ${failedMethod ?? "?"}`));
+        else ok(msg.result);
+        return;
+      }
+      if (msg.method) {
+        const key = msg.sessionId ? `${msg.sessionId}:${msg.method}` : msg.method;
+        for (const fn of this.listeners.get(key) ?? []) fn(msg.params);
+      }
+    });
+  }
+
+  async send(method, params = {}, sessionId) {
+    await this.ready;
+    const id = ++this.seq;
+    const payload = { id, method, params };
+    if (sessionId) payload.sessionId = sessionId;
+    return new Promise((ok, fail) => {
+      this.pending.set(id, { resolve: ok, reject: fail, method });
+      this.ws.send(JSON.stringify(payload));
+    });
+  }
+
+  on(sessionId, method, fn) {
+    const key = `${sessionId}:${method}`;
+    if (!this.listeners.has(key)) this.listeners.set(key, []);
+    this.listeners.get(key).push(fn);
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+async function evaluate(cdp, sessionId, expression) {
+  const res = await cdp.send(
+    "Runtime.evaluate",
+    { expression, returnByValue: true, awaitPromise: true },
+    sessionId,
+  );
+  if (res.exceptionDetails) {
+    const d = res.exceptionDetails;
+    throw new Error(`页面内求值失败：${d.exception?.description ?? d.text}`);
+  }
+  return res.result.value;
+}
+
+async function waitFor(cdp, sessionId, selector, timeoutMs = 15000) {
+  const expr = `document.querySelector(${JSON.stringify(selector)}) !== null`;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await evaluate(cdp, sessionId, expr)) return;
+    await delay(100);
+  }
+  throw new Error(`等待选择器超时（${timeoutMs}ms）：${selector}`);
+}
+
+/** 跑一个状态，返回 PNG Buffer。 */
+async function captureState(cdp, state, viewport) {
+  const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+  const pageErrors = [];
+  cdp.on(sessionId, "Runtime.exceptionThrown", (p) => {
+    pageErrors.push(p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text ?? "unknown");
+  });
+  try {
+    await cdp.send("Page.enable", {}, sessionId);
+    await cdp.send("Runtime.enable", {}, sessionId);
+    await cdp.send(
+      "Emulation.setDeviceMetricsOverride",
+      {
+        width: viewport.width,
+        height: viewport.height,
+        deviceScaleFactor: viewport.deviceScaleFactor,
+        mobile: false,
+      },
+      sessionId,
+    );
+    await cdp.send(
+      "Page.addScriptToEvaluateOnNewDocument",
+      { source: `${mockIpcSource()}\n${DRIVER_SOURCE}` },
+      sessionId,
+    );
+    const url = state.mode ? `${DEV_URL}?vr=${encodeURIComponent(state.mode)}` : DEV_URL;
+    await cdp.send("Page.navigate", { url }, sessionId);
+    await waitFor(cdp, sessionId, state.ready);
+
+    for (const action of state.actions) {
+      // js 可缺省：`{ wait }` / `{ ready }` 形态（否则 evaluate(undefined) 会被
+      // CDP 以 Invalid parameters 拒绝）
+      if (action.js !== undefined) await evaluate(cdp, sessionId, action.js);
+      // input 走真实输入通道（CDP Input.insertText），比合成事件更贴近 CM6 的
+      // beforeinput/input 观察路径；用于触发补全弹窗等依赖真实输入的状态。
+      if (action.input) {
+        await cdp.send("Input.insertText", { text: action.input }, sessionId);
+      }
+      // hover 走真实指针（CDP Input.dispatchMouseEvent）：CSS :hover 无法用合成
+      // 事件触发，而「选中行悬停反馈」「dbItem 悬停顶掉选中态」这类缺陷只有
+      // 真实 hover 才能在截图里复现。
+      if (action.hover) {
+        const rect = await evaluate(
+          cdp,
+          sessionId,
+          `(() => {
+            const el = document.querySelector(${JSON.stringify(action.hover)});
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+          })()`,
+        );
+        if (!rect) throw new Error(`hover 目标不存在：${action.hover}`);
+        await cdp.send(
+          "Input.dispatchMouseEvent",
+          { type: "mouseMoved", x: rect.x, y: rect.y, buttons: 0 },
+          sessionId,
+        );
+      }
+      if (action.ready) await waitFor(cdp, sessionId, action.ready);
+      else await delay(action.wait ?? 350);
+    }
+    /*
+     * 末态稳定（全局，不靠各状态自己写）：
+     * 1. 先等 400ms 让 CM6 把装饰建出来——MathWidget 的 toDOM **不设初始内容**，
+     *    pending 态是空元素，装饰未建时「pending 数为 0」是假阴性；
+     * 2. 要求 pending 数**连续三次**为 0（间隔 150ms）才算稳定，单次为 0 可能只是
+     *    装饰还没建出来；
+     * 3. 等字体就绪——KaTeX 字体未到位时公式先用回退字形渲染，字形换入后高度与
+     *    字形都变；
+     * 4. 再两帧。
+     * 缺这一步会让含公式的状态随机失败（实测 07-panel-properties 截到空白公式）。
+     */
+    await evaluate(
+      cdp,
+      sessionId,
+      `(async () => {
+        const raf2 = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        await new Promise((r) => setTimeout(r, 400));
+        // 图题注等异步加载的图片必须先落位：否则滚动定位后再布局位移 → 截图错位
+        await Promise.all(
+          [...document.images].map((img) =>
+            img.complete
+              ? Promise.resolve()
+              : new Promise((r) => {
+                  img.addEventListener("load", r, { once: true });
+                  img.addEventListener("error", r, { once: true });
+                  setTimeout(r, 3000);
+                }),
+          ),
+        );
+        let stable = 0;
+        const deadline = Date.now() + 10000;
+        while (Date.now() < deadline && stable < 3) {
+          const pending = document.querySelectorAll('[data-longform-state="pending"]').length;
+          stable = pending === 0 ? stable + 1 : 0;
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        await raf2();
+      })()`,
+    );
+    /*
+     * toast 是瞬态的（2.5s 停留 + 120ms 淡出）：截图落在淡出窗口里会截到半透明
+     * toast，落在停留期会截到全不透明——同一状态两种结果。稳态是「无 toast」，
+     * 所以默认等它消失；需要 toast 的状态声明 keepToast（见 20-toast）。
+     */
+    if (!state.keepToast) {
+      await evaluate(
+        cdp,
+        sessionId,
+        `(async () => {
+          const deadline = Date.now() + 6000;
+          while (Date.now() < deadline && document.querySelector("[data-toast]")) {
+            await new Promise((r) => setTimeout(r, 100));
+          }
+        })()`,
+      );
+    }
+    // 浮层进入动画 160ms + 末态落定
+    await delay(500);
+
+    const shot = await cdp.send(
+      "Page.captureScreenshot",
+      { format: "png", captureBeyondViewport: false },
+      sessionId,
+    );
+    return { png: Buffer.from(shot.data, "base64"), pageErrors };
+  } finally {
+    await cdp.send("Target.closeTarget", { targetId });
+  }
+}
+
+async function main() {
+  const states = ONLY ? STATES.filter((s) => s.name === ONLY) : STATES;
+  if (states.length === 0) {
+    throw new Error(`--only ${ONLY} 未匹配任何状态。可选：${STATES.map((s) => s.name).join(", ")}`);
+  }
+
+  mkdirSync(BASELINE_DIR, { recursive: true });
+  const stopVite = await startVite();
+  const chrome = await startChrome();
+  const cdp = new Cdp(chrome.wsUrl);
+  const failures = [];
+  const summary = [];
+
+  try {
+    for (const viewport of VIEWPORTS) {
+      for (const state of states) {
+        // 状态可声明只跑特定视口（例：≤880px 右栏按 spec §3.5 自动收起，面板三 tab
+        // 在窄屏不可达，由 15-narrow-panel-blocked 单独覆盖）。
+        if (state.viewports && !state.viewports.includes(viewport.name)) continue;
+        const file = `${state.name}.${viewport.name}.png`;
+        const basePath = join(BASELINE_DIR, file);
+        const label = `${state.name} @ ${viewport.name}`;
+        let captured;
+        try {
+          captured = await captureState(cdp, state, viewport);
+        } catch (err) {
+          failures.push(`${label}：捕获失败 —— ${err.message}`);
+          summary.push({ label, status: "ERROR", detail: err.message });
+          console.log(`✗ ${label}：${err.message}`);
+          continue;
+        }
+        if (captured.pageErrors.length > 0) {
+          console.log(`  [page error] ${label}：${captured.pageErrors.slice(0, 3).join(" | ")}`);
+        }
+
+        if (UPDATE) {
+          writeFileSync(basePath, captured.png);
+          summary.push({ label, status: "UPDATED" });
+          console.log(`✓ ${label} → 基线已写`);
+          continue;
+        }
+
+        if (!existsSync(basePath)) {
+          failures.push(`${label}：基线缺失（先跑 --update）`);
+          summary.push({ label, status: "MISSING" });
+          console.log(`✗ ${label}：基线缺失`);
+          continue;
+        }
+
+        const actual = decodePng(captured.png);
+        const expected = decodePng(readFileSync(basePath));
+        const d = diffPng(actual, expected);
+        if (!d.comparable) {
+          failures.push(
+            `${label}：尺寸不可比（基线 ${expected.width}×${expected.height}，实际 ${actual.width}×${actual.height}）`,
+          );
+          summary.push({ label, status: "SIZE" });
+          console.log(`✗ ${label}：尺寸不可比`);
+          continue;
+        }
+        const pct = (d.ratio * 100).toFixed(3);
+        if (d.ratio > THRESHOLD) {
+          const diffPath = join(BASELINE_DIR, `${state.name}.${viewport.name}.actual.png`);
+          writeFileSync(diffPath, captured.png);
+          failures.push(`${label}：${pct}% 像素变化（阈值 ${(THRESHOLD * 100).toFixed(3)}%），实际图已落 ${diffPath}`);
+          summary.push({ label, status: "DIFF", detail: pct });
+          console.log(`✗ ${label}：${pct}% 变化`);
+        } else {
+          summary.push({ label, status: "OK", detail: pct });
+          console.log(`✓ ${label}：${pct}% 变化`);
+        }
+      }
+    }
+  } finally {
+    cdp.close();
+    await chrome.stop();
+    await stopVite();
+  }
+
+  const counts = summary.reduce((acc, s) => {
+    acc[s.status] = (acc[s.status] ?? 0) + 1;
+    return acc;
+  }, {});
+  console.log(`\n[vr] 汇总：${Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(" ")}`);
+  if (failures.length > 0) {
+    console.error(`\n[vr] ${failures.length} 项失败：`);
+    for (const f of failures) console.error(`  - ${f}`);
+    process.exitCode = 1;
+  }
+}
+
+main().catch((err) => {
+  console.error(`[vr] ${err.message}`);
+  process.exitCode = 1;
+});

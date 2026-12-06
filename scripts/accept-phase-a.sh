@@ -14,7 +14,8 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
-OUT="$ROOT/docs/m1a/evidence"
+. "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_out accept-phase-a)"
 mkdir -p "$OUT"
 
 osa() { osascript "$@" >/dev/null 2>&1 || true; }

@@ -28,6 +28,13 @@ pub enum CoreError {
         rewritten: Vec<String>,
         failed: Vec<String>,
     },
+    /// dialect 只读模式（spec §2.7 / M3 S1）：vault 高于应用支持的 dialect，
+    /// 只读打开、全部 vault 写命令显式拒绝；`String` 为可展示原因
+    ReadOnly(String),
+    /// 导出失败（spec §2.8 / M3 S2）：过滤器/编译/资源渲染失败；`String` 为可展示原因
+    ExportFailed(String),
+    /// 导出依赖不可用（Pandoc 缺失/版本不符、typst 依赖异常）；`String` 为可执行修复指引
+    ExportDependency(String),
     // 通用
     InvalidPath,
     InvalidParams,
@@ -56,6 +63,9 @@ impl CoreError {
             CoreError::InvalidProperty => "INVALID_PROPERTY",
             CoreError::InvalidFrontmatter => "INVALID_FRONTMATTER",
             CoreError::PartialRewrite { .. } => "PARTIAL_REWRITE",
+            CoreError::ReadOnly(_) => "READ_ONLY",
+            CoreError::ExportFailed(_) => "EXPORT_FAILED",
+            CoreError::ExportDependency(_) => "EXPORT_DEPENDENCY",
             CoreError::InvalidPath => "INVALID_PATH",
             CoreError::InvalidParams => "INVALID_PARAMS",
             CoreError::NotFound => "NOT_FOUND",
@@ -103,6 +113,9 @@ impl fmt::Display for CoreError {
             CoreError::InvalidRegistry => write!(f, "iris.yaml 无法解析，类型化写入禁用"),
             CoreError::InvalidProperty => write!(f, "属性值非法或属性未声明"),
             CoreError::InvalidFrontmatter => write!(f, "frontmatter 不可安全写回"),
+            CoreError::ReadOnly(reason) => write!(f, "vault 只读：{reason}"),
+            CoreError::ExportFailed(reason) => write!(f, "导出失败：{reason}"),
+            CoreError::ExportDependency(reason) => write!(f, "导出依赖不可用：{reason}"),
             CoreError::PartialRewrite { rewritten, failed } => write!(
                 f,
                 "改链部分失败：已改写 {} 篇，失败 {} 篇",

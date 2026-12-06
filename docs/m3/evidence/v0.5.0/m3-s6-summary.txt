@@ -1,0 +1,12 @@
+M3 S6 导出 UI 验收（v0.5.0）
+date=2026-12-06T01:20:59Z
+head=3eb7477
+branch=v0.5.0
+app=/Users/skahanium/Iris/target/debug/iris-app
+export_docx=report-draft.docx ok（文本层含摘要/图 1/表 1）
+export_pdf=report-draft.pdf ok（投稿版演示）
+fail_io=readonly dest → export_ui_failed（可执行指引）
+fail_mermaid=broken-mmd.md → 显式中断，无产物
+golden=accept-m3-export.sh PASS（见 m3-s6-golden.txt）
+vault_sha256_unchanged=true
+ok=E1

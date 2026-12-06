@@ -307,6 +307,42 @@
       "expected_ids": [
         "e5f6a"
       ]
+    },
+    {
+      "name": "heading-attrs-then-id-type-in-title",
+      "before": "## 标题 {#sec:a} ^abc12",
+      "after": "## 标题X {#sec:a} ^abc12",
+      "expected": "## 标题X {#sec:a} ^abc12",
+      "expected_ids": [
+        "abc12"
+      ]
+    },
+    {
+      "name": "heading-id-then-attrs-type-in-title",
+      "before": "## 标题 ^abc12 {#sec:a}",
+      "after": "## 标题X ^abc12 {#sec:a}",
+      "expected": "## 标题X {#sec:a} ^abc12",
+      "expected_ids": [
+        "abc12"
+      ]
+    },
+    {
+      "name": "fig-caption-line-trailer-id",
+      "before": "![图](a.png){#fig:a} ^abc12",
+      "after": "![图甲](a.png){#fig:a} ^abc12",
+      "expected": "![图甲](a.png){#fig:a} ^abc12",
+      "expected_ids": [
+        "abc12"
+      ]
+    },
+    {
+      "name": "callout-quote-trailer-id",
+      "before": "> [!note] 标题\n> 内容 ^abc12",
+      "after": "> [!note] 标题改\n> 内容 ^abc12",
+      "expected": "> [!note] 标题改\n> 内容 ^abc12",
+      "expected_ids": [
+        "abc12"
+      ]
     }
   ],
   "comment": "R1 无头事务语料（Rust parser 与编辑器 blockIds 共享）。v0.4.1 增补 trailer 类用例：围栏代码 / 公式 / 表格 / HTML / 脚注定义块后的独立 `^id` 行——此前 30 例全是纯段落，trailer 语义零覆盖（AGENTS 铁律 6）。"

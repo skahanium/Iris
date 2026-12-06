@@ -16,7 +16,8 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m1b/evidence/v0.3.0"
+. "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_out accept-m1b-rename)"
 mkdir -p "$VAULT/notes" "$EV" "$OUT"
 
 cat >"$VAULT/alpha.md" <<'MD'

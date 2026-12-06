@@ -38,9 +38,17 @@
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 |
 | `view.state` | viewPath, columns?, sort?, clearSort?, collapse? | 写视图本地状态（列宽/排序/折叠，落 `.iris/view_state.json`） | 内部 | M2 S3 |
 | `property.set` | doc, key, value, expectedHash | 写回属性 | 内部 | M1b |
-| `export.docx` | doc, dest | 导出 docx | 公共 | M3 |
-| `export.pdf` | doc, dest | 导出 PDF | 公共 | M3 |
-| `export.typst` | doc, dest | 导出 Typst 源（调试） | 内部 | M3 |
+| `export.docx` | doc, dest, assets? | 导出 docx（assets 为 mermaid SVG 资源，见 M3 S0 冻结） | 公共 | M3 |
+| `export.pdf` | doc, dest, assets? | 导出 PDF（同上） | 公共 | M3 |
+| `export.typst` | doc, dest, assets? | 导出 Typst 源（调试与黄金样例） | 内部 | M3 |
+| `table.mergeCells` | — | 合并表格组件中当前选中的连续单元格；产生合并时升格为 HTML table 块（spec §2.7，合并不丢） | 公共 | M3 |
+| `table.splitCell` | — | 拆分当前单元格的合并；全部合并拆除且可由 GFM 表达时降格回 GFM 表格 | 公共 | M3 |
+| `table.insertRowAbove` | — | 在当前行上方插入空行 | 公共 | M3 |
+| `table.insertRowBelow` | — | 在当前行下方插入空行 | 公共 | M3 |
+| `table.deleteRow` | — | 删除当前行 | 公共 | M3 |
+| `table.insertColLeft` | — | 在当前列左侧插入空列 | 公共 | M3 |
+| `table.insertColRight` | — | 在当前列右侧插入空列 | 公共 | M3 |
+| `table.deleteCol` | — | 删除当前列 | 公共 | M3 |
 
 说明：`app.openSettings` 在 M0 不注册；M2 薄壳实现时登记并出现在命令面板，避免提前出现“看似可用但执行报错”。
 
@@ -64,12 +72,13 @@
 | `invalid_links` | doc | 非法链接清单（路径逃逸/绝对路径等，raw + 路径） | v0.2.1 |
 | `file_list` | folder? | 文件清单：entries（md + 常见附件，含 size/mtime）+ folders（含空目录）+ warnings | S5/v0.2.3 |
 | `link_candidates` | doc, query, limit? | `[[` 补全候选 | S2 |
-| `links_for_source` | doc | 来源文档链接清单（含悬空） | S1 |
-| `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空） | S1 |
+| `links_for_source` | doc | 来源文档链接清单（含悬空；**v0.35 起追加 frontmatter `note_ref`/`note_refs` 出链**，见下） | S1 |
+| `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空；note_ref 记录的 `status` 按目标是否存在计算） | S1 |
 | `properties_get` | doc | 文档属性快照 `{doc,type,properties:[{key,type,value}],warnings}` | M1b S1 |
 | `types_get` | — | 类型注册表快照（`iris.yaml`）；malformed 返回 `INVALID_REGISTRY` | M1b S1 |
 | `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
 | `views_list` | — | `type: view` 笔记清单（path/name/layout） | M2 S2 |
+| `export_assets_get` | doc | 导出待预渲染资源清单（mermaid 围栏：key + 源码） | M3 S0 |
 | `view_query` | viewPath | 单视图查询（行/列/结构化错误与警告）；非视图 `NOT_FOUND` | M2 S2 |
 | `view_state_get` | — | 视图本地状态（`.iris/view_state.json`；坏文件回默认） | M2 S3 |
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
@@ -233,9 +242,59 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - 状态：M2 S4 已实现（`FileEntry.tags` 由索引 `tags`（multi_select）成员装配；`tree.ts::parseSearchQuery`/`filesInFolder` 客户端过滤）。
 - 口径：`tag:<值>` 精确成员判断、区分大小写；多个 `tag:` 为 AND；空值 `tag:` 忽略；`all:` 语义不变（全库）；`-词` 文件名取反不受影响；`-tag:x` 不是标签语法，按取反文件名词处理。
 
+### `links_for_source` / `backlinks_for` 的 note_ref 口径（v0.35）
+
+- `links_for_source`：在正文链接之后**追加** frontmatter `note_ref` / `note_refs` 出链记录：
+  `kind = "note_ref"`（既有 `LinkKind::NoteRef` 变体）、`source_block = ""`（无块坐标，宿主降级为打开文档）、
+  `target_block = null`、`source_text = raw = snapshot = "<key> = <value_json>"`（与 `backlinks_for` 的 note_ref 记录同口径）、
+  `target_doc` = 目标磁盘路径（目标不存在时为 NFC 归一值）、`status` = `ok` / `dangling`（与正文链接同一判定，含 NFC 键歧义 → `dangling`）；
+  排序为正文链接在前、note_ref 记录按 frontmatter 声明序在后，同一 `(target, display)` 重复声明只出一条。
+  **不兼容点**：此前「只含正文链接」的隐含假设失效，宿主按 `kind` 过滤时需显式排除 `note_ref`。
+- `backlinks_for`：note_ref 记录的 `status` 由硬编码 `ok` 改为按目标是否存在计算（悬空目标路径查询返回 `dangling`，与正文链接口径一致）。
+- 索引：新增派生表 `note_ref_links`（NFC 目标列 + 目标/文档索引），`SCHEMA_VERSION` 7 → 8；旧库首次打开触发全量重建（索引可丢弃，铁律 1）。
+- 已知残余：note_ref 不进 `links` 表，目标创建/删除导致状态翻转时来源文档收不到 `links.changed`（状态查询时计算，不会陈旧）。
+
 ### 事件
 
 M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格在文档切换、`doc.changed`、编辑写回后由宿主重查 `view_query`。如需 `view.changed` 先在 spec 说明再登记。
+
+## M3 S0 契约冻结（spec v0.32 · 实现归 M3 S2/S3/S6，本步不写功能代码）
+
+> 状态：参数、返回、错误码已冻结（S0 评审）。UI 调用只读 IPC，插件调用公共命令，二者共享同一实现，禁止两套语义。
+> 错误码以 `crates/iris-core/src/error.rs` 的 `code()` 为唯一来源；`EXPORT_FAILED` / `EXPORT_DEPENDENCY` 随 S2 实现入枚举，不得在 IPC 层手写。`READ_ONLY` 已随 S1 入枚举（dialect 只读模式，spec §2.7：`dialect >` 支持时 vault 写命令一律显式拒绝；**v0.36 起 `dialect` 键存在但无法解析为整数时同样 fail-closed 只读 + `ScanWarningKind::Dialect` 告警**）。
+
+### `export.docx` / `export.pdf` / `export.typst`（公共 / 公共 / 内部 · M3 S2 实现）
+
+- 参数：`doc: string`（vault 相对 `.md`）、`dest: string`（目标文件路径，**必须在 vault 外**——导出物不是 vault 数据）、`assets?: {key: string, svg: string}[]`（mermaid 预渲染资源；无 mermaid 文档可省略）。
+- `dest` 校验（v0.35）：非空、非目录、父目录必须存在、扩展名必须与 `format` 一致（`docx`/`pdf`/`typst`）、**不得落在 vault 内**（vault 零写入，且不得覆盖源文档）；任一不满足 → `INVALID_PARAMS`。
+- 语义：导出输入永远是磁盘文本——调用方须先 `ensureSaved`（活动文档按 spec §3.1 处理）；管线与产物见 spec §2.8（docx = Pandoc；PDF = Pandoc→Typst 源→typst crate；`export.typst` 只产 Typst 源）。vault 与源文档零写入；图片与 mermaid SVG 全部物化到导出临时目录（Drop 清理），Pandoc 的 `--resource-path` 只指向该目录。
+- `assets` 口径：`key` 必须来自 `export_assets_get` 的返回（同一请求内配对）；`svg` 非 `<svg` 开头、含 mermaid 围栏但缺对应资源、或 SVG 无法被 typst/Pandoc 消费 → 一律 **`EXPORT_FAILED` 显式失败**，不落空图、不静默降级为代码块（spec §2.8）。
+- 返回：`{path: string, format: "docx"|"pdf"|"typst"}`（`path` = 规范化绝对路径）。
+- 错误：`INVALID_PARAMS`（含 `dest` 校验失败）、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失/版本不符、typst 编译依赖异常、**本构建未启用 `export-pdf` 特性时的 `export.pdf`**；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器/编译/资源渲染失败；携带结构化 detail）、`IO`（目标只读/写失败；docx 路径经 Pandoc 失败时可能表现为 `EXPORT_FAILED`）。失败不产生半截产物（同目录临时文件 + rename）。
+- 进度与事件：执行中发射 `export.progress`（在真实阶段边界）；成功发射 `export.done`。取消语义：导出为同步长任务，v0.5.0 不承诺中途取消（`when` 不设可取消）；浮层可关闭但任务继续，结果以 `export.done` 为准。
+
+### `asset_url`（只读 IPC · M3 S4）
+
+- 参数：`rel: string`（vault 相对附件路径，如 `assets/fig.png`）。
+- 返回：`string | null`——附件的绝对路径（前端经 `convertFileSrc` 转 asset URL 显示插图）；路径越界 / 符号链接 / 不存在 / 非普通文件 → `null`。
+- 用途：S4 图题注渲染（`![题注](img){#fig:id}` 的插图显示）。**不注册为命令**（只读查询）。
+- 错误：`VAULT_NOT_FOUND`；单个附件解析失败返回 `null` 而非报错（缺失附件按 spec §3.4 走占位框）。
+- 边界：走 `path::resolve_read_target`（spec §2.9：不跟随符号链接、不得越出 vault）。
+- asset 协议（S7 收口，ADR-0022）：返回路径前只把该附件所在目录加入运行时 asset scope（静态 scope 为空）；前端无需改动，`convertFileSrc` 生成的 `asset://` 请求仅对这些目录可达。
+
+### `export_assets_get`（只读 IPC · M3 S0 冻结 / S2 实现）
+
+- 参数：`doc: string`。
+- 返回：`[{key: string, source: string}]`——`doc` **展开嵌入后**的全部 mermaid 围栏（info string 为 `mermaid`；跨文档嵌入的 mermaid 也列出）；`key` 为**裸源码的内容哈希** `mm-<fnv1a64 十六进制>`（同一源码第 n 次出现带 `-n`），`source` 为**剥掉围栏的裸源码**（外壳可直接交给 mermaid）。无 mermaid 时返回空数组。
+- 口径：key 用内容哈希而非块地址——块地址是位置型瞬时地址，嵌入展开会改变它，外壳与过滤器必须对同一批围栏算出同一组 key（v0.35）。
+- 错误：`DOC_NOT_FOUND`、`INDEX_UNAVAILABLE`、`VAULT_NOT_FOUND`。
+- 口径：只列待渲染资源，不渲染；未知围栏不列入（按代码块退化，spec §2.7）。
+- `export.pdf` 依赖 `iris-core` 的 `export-pdf` 特性（ADR-0020，默认开）：未启用时返回 `EXPORT_DEPENDENCY`，docx / typst 源导出不受影响。
+
+### 事件载荷（M3 S0 冻结）
+
+- `export.progress`：`{phase: "prepare"|"filter"|"pandoc"|"typst"|"write", pct: number}`（pct 0–100 单调；phase 语义随实现可缺省阶段，不得回退）。
+- `export.done`：`{path: string, format: "docx"|"pdf"|"typst"}`。失败不发 `export.done`，以命令错误返回为准。
 
 ## 维护
 
@@ -264,3 +323,4 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - M2 命令（`app.openSettings`、`view.create`、`view.addRow`）与只读 IPC（`views_list`、`view_query`）已于 S0（spec v0.26）冻结参数/返回/错误码，见「M2 S0 契约冻结」节；`app.openSettings`（S1）、只读 IPC（S2）、`view.state`/`view_state_get`（S3）与 `view.create` / `view.addRow`（S5）**全部已实现**，代码注册表与本文件已完成对账。
 - M2 S0–S3 自检（spec v0.29）：`view_query` 返回增补 `warnings`（未知 layout 等警告不清行集）；字段名放宽为 Unicode；`view.state` 增补 `collapse?` 且非法列名必须 `INVALID_PARAMS`；`views_list`/`view_query` 入册 `VAULT_NOT_FOUND`。
 - v0.4.1 补丁修订（spec v0.31 / ADR-0015）：`view_query` 返回增补 `folder` / `row_type`（后者为 `view.addRow` 的实际行类型），`fields` 键集补 `group`，无 `limit` 时 5000 行服务端上限，疑似视图返回结构化 `errors` 而非 `NOT_FOUND`；`view.addRow` 改为按 `row_type` 建行并返回 `visible`，不再写死 `type: note`；`view.create` 新增可选 `row_type` 参数、模板带最小 `columns` 且 `name`/`folder`/`row_type` 走 canonical YAML；`view.state` 的 `columns` 数值钳制不报错；新增内部命令 `index.verify`（全量 hash 校验）；对账增加带时间预算的内容 hash 校验（`IndexStatus.verified_docs` / `verify_partial`）；事件表补批次合并口径。
+- M3 命令（`export.docx` / `export.pdf` / `export.typst`，参数增补 `assets?`）与只读 IPC `export_assets_get`、事件 `export.progress` / `export.done` 已于 S0（spec v0.32）冻结参数/返回/错误码，见「M3 S0 契约冻结」节；**S2 已实现内核侧并与本文件对账**（session `export_doc`/`export_assets_get`，`EXPORT_FAILED`/`EXPORT_DEPENDENCY` 已入 `error.rs`），UI 接线归 S6。

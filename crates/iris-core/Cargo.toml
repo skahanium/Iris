@@ -22,6 +22,17 @@ comrak = { version = "1.2.0", default-features = false, features = ["bon"] }
 notify = "9.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 libc = "0.2"
+# 导出（M3 S2，ADR-0016）：PDF 进程内编译；版本由 scripts/export-pins.json 同源锁定。
+# 由 `export-pdf` 特性门控（默认开，ADR-0020）：关掉后内核是纯文本内核，不含排版引擎
+# 与 ~19MB 内嵌字体，编译时间与体积都显著下降（docx / typst 源导出仍可用）。
+typst = { version = "=0.15.1", optional = true }
+typst-pdf = { version = "=0.15.1", optional = true }
+typst-assets = { version = "=0.15.1", features = ["fonts"], optional = true }
+typst-layout = { version = "=0.15.1", optional = true }
+
+[features]
+default = ["export-pdf"]
+export-pdf = ["dep:typst", "dep:typst-pdf", "dep:typst-assets", "dep:typst-layout"]
 
 [[bench]]
 name = "m0"

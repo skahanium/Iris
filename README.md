@@ -4,12 +4,12 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：**M1a、M1b、M2（macOS）技术验收通过**（v0.2.0–v0.2.6 / v0.3.0–v0.3.1 / v0.4.0）；**v0.4.1 为 M2 收口补丁**（门禁修复 + 看板分组/行创建/单元格写回的真实路径修复 + 视图查询预算与下推）；spec v0.31
+- 状态：**M1a、M1b、M2、M3（macOS）技术验收通过**（v0.2.0–v0.2.6 / v0.3.0–v0.3.1 / v0.4.0–v0.4.2 / v0.5.0）；spec v0.38
 - 文档入口：[docs/README.md](docs/README.md)
 - M0 施工方案：[docs/m0/README.md](docs/m0/README.md)
 - M1a 收口入口：[docs/m1a/README.md](docs/m1a/README.md)（施工记录已归档）
 - M2 入口：[docs/m2/README.md](docs/m2/README.md)（分步计划 [plan](docs/m2/plan.md)、验收 [acceptance](docs/m2/acceptance.md)）
-- 下一阶段入口：M3（长文与导出，v0.5.0）——待 v0.4.1 收口后从 [docs/roadmap.md](docs/roadmap.md) §M3 起
+- 当前阶段入口：**M3（长文与导出，v0.5.0）已收口**——[docs/m3/README.md](docs/m3/README.md)、分步计划 [docs/m3/plan.md](docs/m3/plan.md)、验收 [acceptance](docs/m3/acceptance.md)、结果 [results](docs/m3/results.md)
 - 协作须知：[AGENTS.md](AGENTS.md)
 
 ## 是什么
@@ -30,7 +30,7 @@ Tauri 2 · Rust 索引器（SQLite / 全文检索）· TypeScript + React + Code
 
 ## 开发
 
-前置：macOS 13+、Xcode Command Line Tools、Rust 1.94（`rust-toolchain.toml` 自动固定）、Node 26、pnpm 12。
+前置：macOS 13+、Xcode Command Line Tools、Rust 1.94（`rust-toolchain.toml` 自动固定）、Node 26、pnpm ≥11。
 
 ```bash
 pnpm install        # 安装前端依赖

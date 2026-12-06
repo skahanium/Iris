@@ -195,6 +195,20 @@
   font-weight: 500;
 }
 
+/*
+ * 选中行 / cursor 行此前**完全没有 hover 反馈**：FileTree.tsx 用三元只挂
+ * `.selectedFolder` / `.cursorFolder`，DOM 上没有 `.folder`，而 hover 规则只写在
+ * 基础类上——鼠标悬停时用户无法确认自己点的是不是这一行。补齐三态 hover，
+ * 并让 hover 叠在选中之上（更浓）而不是把它顶掉。
+ */
+.cursorFolder:hover {
+  background: var(--state-selected);
+}
+
+.selectedFolder:hover {
+  background: var(--state-active);
+}
+
 .caret,
 .caretSpacer {
   flex-shrink: 0;
@@ -207,8 +221,19 @@
 }
 
 .caret {
+  position: relative;
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease);
+}
+
+/*
+ * 命中区扩到 24×24（spec §3.5）：视觉保持 16px（图标网格），
+ * 直接放大盒子会让树层级缩进错位。用伪元素外扩，不占布局空间。
+ */
+.caret::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 
 .caret:hover {
@@ -278,7 +303,11 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 50%;
+  /*
+   * 父盒高 7px：`top: 50%` 落在 3.5px，1px 线跨 [3.5, 4.5] —— 1x 屏上被抗锯齿成
+   * 2px 灰雾，比其它所有 border-bottom（落整数像素）更粗更糊。取 3px 落整数像素。
+   */
+  top: 3px;
   height: 1px;
   background: var(--hairline);
   transition: background-color var(--dur-fast) var(--ease);
@@ -324,7 +353,8 @@
   height: 28px;
   margin: var(--sp-1) var(--sp-2);
   padding: 0 var(--sp-2);
-  border: 1px solid var(--hairline);
+  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
+  border: 1px solid var(--text-secondary);
   border-radius: var(--radius-sm);
   background: var(--paper);
   color: var(--ink);
@@ -393,6 +423,15 @@
   box-shadow: inset 2px 0 0 var(--accent);
   color: var(--ink);
   font-weight: 500;
+}
+
+/* 同 .cursorFolder/.selectedFolder：选中行 / cursor 行此前无 hover 反馈 */
+.cursorDoc:hover {
+  background: var(--state-selected);
+}
+
+.selectedDoc:hover {
+  background: var(--state-active);
 }
 
 .fileName {
@@ -514,7 +553,8 @@
   width: 100%;
   height: 30px;
   padding: 0 var(--sp-2);
-  border: 1px solid var(--hairline);
+  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
+  border: 1px solid var(--text-secondary);
   border-radius: var(--radius-sm);
   background: var(--shell);
   color: var(--ink);
@@ -596,16 +636,18 @@
 
 .rowAction {
   flex-shrink: 0;
-  width: 22px;
-  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* spec §3.5：可交互图标按钮 24×24px（此前 22×20） */
+  width: 24px;
+  height: 24px;
   margin-left: auto;
   padding: 0;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
-  font-size: var(--fs-sm);
-  line-height: 20px;
   opacity: 0;
   cursor: pointer;
 }
@@ -632,22 +674,22 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 28px;
-  padding: 0 8px;
+  height: var(--row-h);
+  padding: 0 var(--sp-2);
 }
 
 .dbTitle {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: var(--muted);
-  text-transform: none;
+  /* 分区标题是可读文本：--muted（3.19:1）不达 AA，tokens.css:32 明写只留给图标/装饰 */
+  color: var(--text-secondary);
 }
 
 .dbList {
   list-style: none;
   margin: 0;
-  padding: 0 4px 4px;
+  padding: 0 var(--sp-1) var(--sp-1);
   max-height: 120px;
   overflow-y: auto;
 }
@@ -655,18 +697,21 @@
 .dbItem {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-1-5);
   width: 100%;
-  height: 24px;
-  padding: 0 6px;
+  height: var(--row-h);
+  padding: 0 var(--sp-1-5);
   border: none;
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
 }
 
 .dbItem:hover,
@@ -674,13 +719,26 @@
   background: var(--state-hover);
 }
 
+/*
+ * 选中态必须写在 hover 之后：两者特异度同为 (0,2,0) / (0,1,0) 混排，此前
+ * `.dbItem:hover` 声明在 `.dbItemSelected` 之前却因特异度更高而胜出——鼠标一悬停
+ * 选中的视图项就退回 hover 底色，选中态「消失」。同时补 2px 朱砂左线，与文件树/
+ * 文件列表的选中语言（12% 底 + 2px 左线）统一。
+ */
 .dbItemSelected {
-  background: var(--state-selected, rgba(194, 51, 51, 0.12));
+  background: var(--state-selected);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.dbItemSelected:hover,
+.dbItemSelected:focus-visible {
+  background: var(--state-active);
 }
 
 .dbIcon {
-  color: var(--muted);
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-secondary);
 }
 
 .dbName {
@@ -690,7 +748,24 @@
 }
 
 .dbEmpty {
-  padding: 4px 10px 8px;
-  font-size: 11px;
-  color: var(--muted);
+  padding: var(--sp-1) var(--sp-3) var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+/*
+ * ≤520px（COMPACT_MAX）：侧栏被压到 160px 下限，工具条 6 个 24px 按钮
+ * （144px + gap）放不下会溢出。允许换行并收窄内边距。
+ */
+@media (max-width: 520px) {
+  .folderToolbar,
+  .fileToolbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: var(--sp-1) var(--sp-2);
+  }
+
+  .dbList {
+    max-height: 88px;
+  }
 }

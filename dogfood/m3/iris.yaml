@@ -1,0 +1,26 @@
+dialect: 1
+types:
+  report:
+    properties:
+      title: { type: text, label: 标题 }
+      authors: { type: multi_select, label: 作者 }
+      year: { type: number, label: 年份 }
+      rating: { type: number, label: 评分 }
+      status: { type: select, label: 状态, options: [草稿, 审阅中, 定稿] }
+      tags: { type: multi_select, label: 标签 }
+      related: { type: note_ref, label: 主要依据 }
+  source:
+    properties:
+      title: { type: text, label: 标题 }
+      authors: { type: multi_select, label: 作者 }
+      year: { type: number, label: 年份 }
+      rating: { type: number, label: 评分 }
+      status: { type: select, label: 状态, options: [待读, 在读, 已读] }
+      tags: { type: multi_select, label: 标签 }
+      related: { type: note_ref, label: 相关文献 }
+  term:
+    properties:
+      title: { type: text, label: 术语 }
+      tags: { type: multi_select, label: 标签 }
+plugins:
+  enabled: []

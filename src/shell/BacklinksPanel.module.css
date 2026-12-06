@@ -135,12 +135,26 @@
   color: var(--text-secondary);
 }
 
+/*
+ * 空白提示：此前加载态与空态**共用 .empty**（只换文案）——「正在查询反链…」和
+ * 「还没有反向链接。」长得一模一样，用户无法判断是在转圈还是真的空了。
+ * 三态拆开：加载态用次要色 + 左侧发丝线（进行中），空态保持纯文案，错误态用朱砂。
+ */
 .empty {
   margin: 0;
   padding: var(--sp-2) 0;
   color: var(--text-secondary);
   font-size: var(--fs-sm);
-  line-height: 1.7;
+  line-height: var(--lh-prose);
+}
+
+.loading {
+  margin: 0;
+  padding: var(--sp-2) 0 var(--sp-2) var(--sp-2);
+  border-left: 2px solid var(--hairline);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-prose);
 }
 
 .outlineRow {
@@ -155,7 +169,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
+  /* spec §3.5：可交互图标按钮 24×24px（此前 16×24，宽度不足） */
+  width: 24px;
   height: 24px;
   border: none;
   background: transparent;
@@ -207,10 +222,11 @@
 
 .error {
   margin: 0;
-  padding: var(--sp-2) 0;
+  padding: var(--sp-2) 0 var(--sp-2) var(--sp-2);
+  border-left: 2px solid var(--accent);
   color: var(--accent);
   font-size: var(--fs-sm);
-  line-height: 1.7;
+  line-height: var(--lh-prose);
 }
 
 @keyframes slideIn {

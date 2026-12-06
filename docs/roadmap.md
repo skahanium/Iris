@@ -54,6 +54,7 @@
 - **DoD**：一篇带图表公式的真实报告从 Iris 导出 docx 与 PDF，无需手工修补。
 - **风险**：R3（表格组件）——本阶段最大不确定项；保底方案见 [architecture.md](architecture.md) §9。
 - **演示**：写一节含表格图表的论文，导出投稿版 PDF。
+- **状态（2026-12-06）**：**S0–S7 完成，M3（macOS）技术验收通过（v0.5.0）**。DoD 真实报告 `dogfood/m3/report-final.md` 导出 docx + PDF，无手工修补（E1 + 人工抽检）；黄金样例三件套全绿；导出预算 release 194/198ms（预算 5000/10000ms）；表格组件走全量路径（R3 关闭）。真实个人 dogfood 仍顺延 M4；Windows 未实测（v1.1）。验收见 [M3 acceptance](m3/acceptance.md)，结果/残余见 [M3 results](m3/results.md)；S0–S6 施工文档归档 [m3/archive/](m3/archive/)，S7 收口记录 [m3/s7-closeout.md](m3/s7-closeout.md)。
 
 ### M4 · 打磨（规模 M · v0.9.0）——最后一轮，不是第一次设计
 

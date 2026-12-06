@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "comment": "M3 导出 SVG 通道跨侧语料（铁律 6）：内核 mermaid_sources（裸源码 + 内容哈希 key）与外壳 collectExportAssets 消费同一形态。key = mm-<fnv1a64(裸源码)>，同源码第 n 次出现带 -n。",
+  "cases": [
+    {
+      "name": "single-fence",
+      "markdown": "```mermaid\nflowchart LR\n  A --> B\n```\n",
+      "expect": [
+        {
+          "key": "mm-711fa0241b962a98",
+          "source": "flowchart LR\n  A --> B"
+        }
+      ]
+    },
+    {
+      "name": "duplicate-body",
+      "markdown": "```mermaid\nflowchart LR\n  A --> B\n```\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
+      "expect": [
+        {
+          "key": "mm-711fa0241b962a98",
+          "source": "flowchart LR\n  A --> B"
+        },
+        {
+          "key": "mm-711fa0241b962a98-2",
+          "source": "flowchart LR\n  A --> B"
+        }
+      ]
+    },
+    {
+      "name": "tilde-fence-with-attrs",
+      "markdown": "~~~mermaid {theme: dark}\ngraph TD\n  X --> Y\n~~~\n",
+      "expect": [
+        {
+          "key": "mm-d8429dcffeddcd00",
+          "source": "graph TD\n  X --> Y"
+        }
+      ]
+    }
+  ]
+}

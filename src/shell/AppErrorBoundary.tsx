@@ -35,7 +35,7 @@ export class AppErrorBoundary extends Component<Props, State> {
         <h1 className={styles.title}>界面暂时无法渲染</h1>
         <p className={styles.hint}>
           这通常是界面偏好的旧数据或一次渲染异常导致的。清除界面偏好不会修改你的
-          vault 或文档。
+          库或文档。
         </p>
         <pre className={styles.detail}>{this.state.error.message}</pre>
         <div className={styles.actions}>

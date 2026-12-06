@@ -14,6 +14,7 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 import { errorText } from "../editor/autosave";
+import { AlertIcon, ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./icons";
 import {
   setViewState,
   typesGet,
@@ -643,7 +644,8 @@ export function ViewPane({
             void onAddRow?.().finally(() => setAddingRow(false));
           }}
         >
-          ＋ 新建行
+          <PlusIcon />
+          新建行
         </button>
       </div>
 
@@ -760,7 +762,11 @@ export function ViewPane({
                         <span>{label}</span>
                         {dir && (
                           <span className={styles.sortArrow} aria-hidden>
-                            {dir === "asc" ? "▲" : "▼"}
+                            {dir === "asc" ? (
+                              <ArrowUpIcon size={12} />
+                            ) : (
+                              <ArrowDownIcon size={12} />
+                            )}
                           </span>
                         )}
                       </button>
@@ -879,7 +885,7 @@ export function ViewPane({
                                 title={row.error}
                                 aria-label={row.error}
                               >
-                                ⚠
+                                <AlertIcon size={12} />
                               </span>
                             )}
                           </>

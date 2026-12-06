@@ -190,8 +190,49 @@ pub async fn doc_read(
         .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
-/// 只读接口：按 `(doc, address)` 查询块（S0 §4.2）；只查索引，
-/// 索引不可用返回 `INDEX_UNAVAILABLE`。
+/// 只读接口：导出待预渲染资源清单（M3 S3，spec §2.8）——mermaid 围栏的
+/// `key`（块地址）+ `source`（围栏源码）；渲染由外壳完成后经 `assets` 通道提交。
+#[tauri::command]
+pub async fn export_assets_get(
+    state: tauri::State<'_, AppState>,
+    doc: String,
+) -> Result<Vec<serde_json::Value>, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        let items = session.export_assets_get(&doc)?;
+        Ok(items
+            .into_iter()
+            .map(|(key, source)| serde_json::json!({ "key": key, "source": source }))
+            .collect())
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 只读接口：vault 相对附件路径 → 绝对路径（S4 插图；前端经 `convertFileSrc` 转
+/// asset URL）。asset 协议默认关闭且 scope 为空：这里在返回路径前只把该附件所在
+/// 目录加入 scope（路径已由 `resolve_read_target` 做过 vault 边界校验）。
+#[tauri::command]
+pub async fn asset_url(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    rel: String,
+) -> Result<Option<String>, IpcError> {
+    use tauri::Manager;
+    let path = {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        session.asset_url(&rel)?
+    };
+    if let Some(p) = &path
+        && let Some(parent) = std::path::Path::new(p).parent()
+    {
+        // 最小授权：只放行该附件所在目录；失败只影响插图加载，不升级为命令错误。
+        let _ = app.asset_protocol_scope().allow_directory(parent, true);
+    }
+    Ok(path)
+}
+
 #[tauri::command]
 pub async fn block_get(
     state: tauri::State<'_, AppState>,
@@ -507,6 +548,12 @@ pub fn test_config() -> Result<Value, IpcError> {
         "backlink_doc": std::env::var("IRIS_TEST_BACKLINK_DOC").ok(),
         "perf": std::env::var("IRIS_TEST_PERF").ok().as_deref() == Some("1"),
         "input": std::env::var("IRIS_TEST_INPUT").ok().as_deref() == Some("1"),
+        // S4 E1：渲染稳定后把目标元素滚入视口（页边脚注等需要入镜的内容）
+        "scroll_to": std::env::var("IRIS_TEST_SCROLL_TO").ok(),
+        // S5 E1：表格组件操作序列（JSON：[{sel?/cell?, action}]），渲染稳定后执行并逐条上报
+        "table_ops": std::env::var("IRIS_TEST_TABLE_OPS").ok(),
+        // S6 E1：导出浮层驱动（`docx:<dest>` / `pdf:<dest>`），编辑器就绪后打开浮层
+        "export_drive": std::env::var("IRIS_TEST_EXPORT_DRIVE").ok(),
         // M2 S1：无窗口环境下的降级 E1 驱动（同一 updateAppearance 路径）。
         "settings_drive": std::env::var("IRIS_TEST_SETTINGS_DRIVE").ok(),
         // M2 S4：无窗口 E1 抽样——视图查询 + tag: 过滤（`viewPath` 或 `viewPath|tag:<值>`）。
@@ -574,6 +621,14 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
                 ("links.changed", serde_json::json!({ "relPath": rel_path }))
             }
             KernelEvent::DocsChanged => ("docs.changed", serde_json::json!({})),
+            KernelEvent::ExportProgress { phase, pct } => (
+                "export.progress",
+                serde_json::json!({ "phase": phase, "pct": pct }),
+            ),
+            KernelEvent::ExportDone { path, format } => (
+                "export.done",
+                serde_json::json!({ "path": path, "format": format }),
+            ),
         };
         // Tauri 事件名不允许点号；传输层用单一合法事件，逻辑名保留在载荷内。
         let _ = app_handle.emit(

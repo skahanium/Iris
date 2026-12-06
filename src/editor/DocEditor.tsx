@@ -1,6 +1,11 @@
 import { useEffect, useRef } from "react";
-import { Compartment, EditorState, Transaction } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import {
+  Compartment,
+  EditorState,
+  Transaction,
+  type Extension,
+} from "@codemirror/state";
+import { EditorView, ViewPlugin, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import {
@@ -20,6 +25,10 @@ import { linkViews as linkViewsFacet, type LinkView } from "./linkViews";
 import { linkHoverExtension } from "./linkHover";
 import { linkCompletion } from "./linkCompletion";
 import styles from "./DocEditor.module.css";
+import "./editor.css";
+import { longformExtension } from "./longformDecor";
+import { longformViewsExtension } from "./longformViews";
+import { tableViewsExtension } from "./tableViews";
 
 export interface DocEditorProps {
   text: string;
@@ -51,6 +60,35 @@ export interface DocEditorProps {
   onReady?: (view: EditorView) => void;
   /** 测试构建专用：keydown → 下一帧的耗时样本。 */
   onPerf?: (ms: number) => void;
+  /** 测试构建专用：长文组件渲染稳定后的计数（E1 渲染证据的机器断言来源）。 */
+  onLongformRendered?: (counts: LongformRenderCounts) => void;
+  /** 测试构建专用：长文组件（S4）渲染稳定后的计数（E1 渲染证据的机器断言来源）。 */
+  onLongformViewsRendered?: (counts: LongformViewsRenderCounts) => void;
+}
+
+/** S4/S5 长文组件渲染计数（callout / 题注 / 交叉引用 / 脚注 / 表格组件）。 */
+export interface LongformViewsRenderCounts {
+  callout: number;
+  callout_unknown: number;
+  figure: number;
+  table_caption: number;
+  heading_number: number;
+  crossref: number;
+  crossref_dangling: number;
+  footnote_marker: number;
+  margin_note: number;
+  footnote_end: number;
+  table_widget: number;
+  table_broken: number;
+}
+
+/** 长文组件渲染计数（`.cm-math-*` / `.cm-mermaid` 的实际 DOM 结果）。 */
+export interface LongformRenderCounts {
+  math_inline: number;
+  math_block: number;
+  mermaid_svg: number;
+  math_error: number;
+  mermaid_error: number;
 }
 
 const EMPTY_MAP: ReadonlyMap<string, never> = new Map<string, never>();
@@ -67,6 +105,271 @@ const sourceComp = new Compartment();
 const linkStatusComp = new Compartment();
 const linkViewsComp = new Compartment();
 const assetComp = new Compartment();
+
+/**
+ * 编辑器主题 spec（**模块级**）。
+ *
+ * 此前写在 useEffect 里：App.tsx 用 key={selected} 切文档会重挂 DocEditor，每次
+ * 挂载都新建一份 StyleModule，而 @codemirror/view 全文没有 unmount——旧模块永不
+ * 卸载，一个会话切 200 篇笔记就堆 200 份规则进 adoptedStyleSheets，既拖慢样式
+ * 重算，也让后续改主题出现幽灵规则。
+ */
+const EDITOR_THEME_SPEC = {
+  "&": {
+    height: "100%",
+    backgroundColor: "var(--paper)",
+    color: "var(--ink)",
+    fontSize: "var(--fs-prose)",
+    caretColor: "var(--accent)",
+  },
+  "&.cm-focused": { outline: "none" },
+  ".cm-scroller": {
+    fontFamily: "var(--font-prose)",
+    lineHeight: "var(--lh-prose)",
+  },
+  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
+    backgroundColor: "var(--state-selected)",
+  },
+  ".cm-cursor, .cm-dropCursor": {
+    borderLeftColor: "var(--accent)",
+  },
+  ".cm-tooltip": {
+    border: "none",
+    background: "transparent",
+    boxShadow: "none",
+    // CM6 base 的 .cm-tooltip 是 z-index:500，会画在模态浮层
+    // （--z-overlay:40 / --z-modal:50 / --z-toast:60）之上。补全弹窗与
+    // 链接悬停卡都必须留在编辑器层内。
+    zIndex: "var(--z-menu)",
+  },
+  ".cm-block-id": {
+    fontFamily: "var(--font-mono)",
+    fontSize: "var(--fs-xs)",
+    // 徽记是用户要读要复制的 ID，不是装饰：--muted（3.2:1）不达 AA，
+    // tokens.css:32 明写 --muted 只留给图标与装饰。
+    color: "var(--text-secondary)",
+    border: "1px solid var(--hairline)",
+    borderRadius: "var(--radius-sm)",
+    padding: "0 var(--sp-0-5)",
+    // 行内徽标的光学对齐：没有对应 token，保留像素微调
+    verticalAlign: "2px",
+    cursor: "copy",
+  },
+  ".cm-block-id-source": {
+    fontFamily: "var(--font-mono)",
+    fontSize: "var(--fs-sm)",
+    color: "var(--text-secondary)",
+    // --hairline 是边框 token（tokens.css:29），不能当底色用
+    backgroundColor: "var(--state-hover)",
+    borderRadius: "var(--radius-xs)",
+  },
+  ".cm-link-text": {
+    color: "var(--accent)",
+    textDecoration: "underline",
+    // 下划线的光学参数：没有对应 token
+    textUnderlineOffset: "2px",
+    textDecorationThickness: "1px",
+  },
+  ".cm-link-dangling": {
+    textDecorationStyle: "dotted",
+  },
+  ".cm-invalid-link": {
+    padding: "0 var(--sp-1)",
+    border: "1px dashed var(--accent)",
+    borderRadius: "var(--radius-sm)",
+    color: "var(--accent)",
+    fontFamily: "var(--font-ui)",
+    fontSize: "var(--fs-xs)",
+    verticalAlign: "1px",
+  },
+  ".cm-link-dangling-note": {
+    marginLeft: "var(--sp-1)",
+    padding: "0 var(--sp-0-5)",
+    border: "1px solid var(--hairline)",
+    borderRadius: "var(--radius-sm)",
+    color: "var(--text-secondary)",
+    fontFamily: "var(--font-ui)",
+    fontSize: "var(--fs-2xs)",
+    verticalAlign: "2px",
+  },
+  ".cm-link-ref-bracket": {
+    color: "var(--accent)",
+    fontFamily: "var(--font-ui)",
+    fontSize: "var(--fs-sm)",
+  },
+  ".cm-embed": {
+    display: "block",
+    margin: "0.5em 0",
+    padding: "var(--sp-2) var(--sp-3)",
+    border: "1px solid var(--hairline)",
+    borderLeft: "2px solid var(--accent)",
+    borderRadius: "var(--radius)",
+    // 嵌入块是「凹进去的引文」：用 --shell 实底表达层级，
+    // 不自造 color-mix(shell 40%) 这类 token 集里没有的半透明底。
+    background: "var(--shell)",
+    fontFamily: "var(--font-ui)",
+  },
+  ".cm-embed[data-dangling='true']": {
+    borderLeftStyle: "dashed",
+  },
+  ".cm-embed-head": {
+    display: "block",
+    fontSize: "var(--fs-xs)",
+    color: "var(--text-secondary)",
+    // 字间距是排版参数：没有对应 token
+    letterSpacing: "0.04em",
+    marginBottom: "var(--sp-1)",
+  },
+  ".cm-embed-where": {
+    marginLeft: "var(--sp-2)",
+    fontFamily: "var(--font-mono)",
+    fontSize: "var(--fs-2xs)",
+  },
+  ".cm-embed-body": {
+    display: "block",
+    fontFamily: "var(--font-prose)",
+    fontSize: "var(--fs-lg)",
+    lineHeight: "var(--lh-prose)",
+    color: "var(--ink)",
+    whiteSpace: "pre-wrap",
+  },
+  ".cm-link-card": {
+    // 悬停卡的宽度上限是布局约束：没有对应 token
+    maxWidth: "320px",
+    padding: "var(--sp-2) var(--sp-3)",
+    border: "1px solid var(--hairline)",
+    borderRadius: "var(--radius)",
+    background: "var(--paper)",
+    // 卡片浮在 --paper 正文上，同色叠同色只靠 1px 发丝线分不开；
+    // --shadow-popover 本就是为浮层准备的 token。
+    boxShadow: "var(--shadow-popover)",
+    fontFamily: "var(--font-ui)",
+    fontSize: "var(--fs-sm)",
+    lineHeight: "var(--lh-ui)",
+  },
+  ".cm-link-card-title": {
+    fontWeight: "500",
+    color: "var(--ink)",
+    marginBottom: "var(--sp-1)",
+  },
+  ".cm-link-card-row": {
+    display: "flex",
+    gap: "var(--sp-2)",
+  },
+  ".cm-link-card-label": {
+    flexShrink: 0,
+    color: "var(--text-secondary)",
+  },
+  ".cm-link-card-value": {
+    color: "var(--ink)",
+    overflowWrap: "anywhere",
+  },
+  ".cm-link-card-dangling": {
+    marginTop: "var(--sp-1)",
+    color: "var(--text-secondary)",
+    fontSize: "var(--fs-xs)",
+  },
+  ".cm-asset-missing": {
+    display: "inline-block",
+    padding: "var(--sp-0-5) var(--sp-2)",
+    border: "1px dashed var(--hairline)",
+    borderRadius: "var(--radius)",
+    color: "var(--text-secondary)",
+    fontFamily: "var(--font-ui)",
+    fontSize: "var(--fs-sm)",
+    verticalAlign: "2px",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete": {
+    border: "1px solid var(--hairline)",
+    borderRadius: "var(--radius)",
+    background: "var(--paper)",
+    boxShadow: "var(--shadow-popover)",
+    overflow: "hidden",
+  },
+  // 补全弹窗：选择器必须带 `.cm-tooltip` 前缀。@codemirror/autocomplete 的
+  // base theme 生成 `.cm-tooltip.cm-tooltip-autocomplete > ul`（特异度 0,3,1），
+  // 而 CM6 主题只提升样式表顺序、**不提升特异度**——写成
+  // `.cm-tooltip-autocomplete > ul`（0,2,1）会让下面三条全部是死代码，
+  // 弹窗退回 base 的 monospace / max-height:10em / 1px 3px padding。
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": {
+    fontFamily: "var(--font-ui)",
+    fontSize: "var(--fs-md)",
+    lineHeight: "var(--lh-ui)",
+    maxHeight: "260px",
+    // base 是 min(700px, 95vw)，会横向溢出 68ch 正文栏
+    maxWidth: "min(520px, 92vw)",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
+    padding: "var(--sp-1) var(--sp-2)",
+    color: "var(--ink)",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
+    background: "var(--state-selected)",
+    boxShadow: "inset 2px 0 0 var(--accent)",
+    color: "var(--ink)",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail": {
+    color: "var(--text-secondary)",
+    fontSize: "var(--fs-xs)",
+    fontStyle: "normal",
+    marginLeft: "var(--sp-2)",
+  },
+  ".cm-content": {
+    maxWidth: "var(--content-width)",
+    margin: "0 auto",
+    // 40vh 是「滚过末尾」的留白 hack，不是间距：刻意不进 token
+    padding: "var(--sp-6) var(--sp-4) 40vh",
+  },
+};
+
+/**
+ * CM6 的 `dark` 标记是**静态**的（themeClasses 据此选 baseLightID / baseDarkID），
+ * 而应用主题随 data-theme 动态切换。不声明 dark 时，深色下 base theme 的 `&light`
+ * 规则（caret 黑、selection #d9d9d9、tooltip #f5f5f5、button 灰白渐变）继续生效——
+ * 现在靠本 spec 逐条覆盖侥幸压住，但任何新增 CM 扩展（fold gutter / panel /
+ * snippet）都会在深色下漏出浅色值。故建两份实例 + Compartment 按主题重配。
+ */
+const EDITOR_THEME_LIGHT = EditorView.theme(EDITOR_THEME_SPEC);
+const EDITOR_THEME_DARK = EditorView.theme(EDITOR_THEME_SPEC, { dark: true });
+const themeComp = new Compartment();
+
+function currentEditorMode(): "light" | "dark" {
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+}
+
+function currentEditorTheme(): Extension {
+  return currentEditorMode() === "dark" ? EDITOR_THEME_DARK : EDITOR_THEME_LIGHT;
+}
+
+/** data-theme 变化时重配 themeComp（与 longformDecor 的 ThemeWatcher 同构）。 */
+const themeWatcher = ViewPlugin.fromClass(
+  class {
+    private mode: "light" | "dark";
+    private observer: MutationObserver | null = null;
+    constructor(private readonly view: EditorView) {
+      this.mode = currentEditorMode();
+      if (typeof MutationObserver === "undefined") return;
+      this.observer = new MutationObserver(() => {
+        const next = currentEditorMode();
+        if (next === this.mode) return;
+        this.mode = next;
+        this.view.dispatch({
+          effects: themeComp.reconfigure(
+            next === "dark" ? EDITOR_THEME_DARK : EDITOR_THEME_LIGHT,
+          ),
+        });
+      });
+      this.observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme"],
+      });
+    }
+    destroy(): void {
+      this.observer?.disconnect();
+    }
+  },
+);
+
 
 /** 文档编辑器（S2）：CM6 可编辑 + 历史 + 「砚」prose 主题。外部换文时重建内容。 */
 export function DocEditor({
@@ -87,6 +390,8 @@ export function DocEditor({
   onBlur,
   onReady,
   onPerf,
+  onLongformRendered,
+  onLongformViewsRendered,
 }: DocEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -105,6 +410,10 @@ export function DocEditor({
   onBlurRef.current = onBlur;
   onReadyRef.current = onReady;
   onPerfRef.current = onPerf;
+  const onLongformRef = useRef(onLongformRendered);
+  onLongformRef.current = onLongformRendered;
+  const onLongformViewsRef = useRef(onLongformViewsRendered);
+  onLongformViewsRef.current = onLongformViewsRendered;
   onCopyBlockLinkRef.current = onCopyBlockLink;
   onSelectionChangeRef.current = onSelectionChange;
   onCompletionOpenRef.current = onCompletionOpen;
@@ -120,6 +429,9 @@ export function DocEditor({
           onCopyLink: (id) => onCopyBlockLinkRef.current?.(id),
         }),
         linkDisplayExtension(),
+        longformExtension(),
+        longformViewsExtension(),
+        tableViewsExtension(),
         linkHoverExtension(),
         linkStatusComp.of(danglingLinksFacet.of(danglingLinks ?? new Set())),
         linkViewsComp.of(linkViewsFacet.of(linkViews ?? new Map())),
@@ -149,6 +461,15 @@ export function DocEditor({
               requestAnimationFrame(() => sample(performance.now() - keyAt));
             }
           }
+          if (!u.docChanged && u.selectionSet) {
+            // 光标移动口径（方向键等只改选区不改正文）：同样采样 keydown → 下一帧
+            const moveKeyAt = keyAtRef.current;
+            keyAtRef.current = null;
+            if (moveKeyAt !== null && onPerfRef.current) {
+              const sample = onPerfRef.current;
+              requestAnimationFrame(() => sample(performance.now() - moveKeyAt));
+            }
+          }
           if (u.docChanged || u.selectionSet) {
             onSelectionChangeRef.current?.(u.state.selection.main.head);
           }
@@ -158,6 +479,11 @@ export function DocEditor({
         }),
         // 组合结束补一次非组合态变更：不依赖 CM6 是否额外补发 docChanged
         EditorView.domEventHandlers({
+          mousedown: () => {
+            // 鼠标点击不计入击键延迟采样
+            keyAtRef.current = null;
+            return false;
+          },
           keydown: (event) => {
             if (!event.isComposing) keyAtRef.current = performance.now();
             return false;
@@ -182,200 +508,84 @@ export function DocEditor({
             return false;
           },
         }),
-        EditorView.theme({
-          "&": {
-            height: "100%",
-            backgroundColor: "var(--paper)",
-            color: "var(--ink)",
-            fontSize: "var(--fs-prose)",
-            caretColor: "var(--accent)",
-          },
-          "&.cm-focused": { outline: "none" },
-          ".cm-scroller": {
-            fontFamily: "var(--font-prose)",
-            lineHeight: "1.8",
-          },
-          ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
-            backgroundColor:
-              "color-mix(in srgb, var(--accent) 18%, transparent)",
-          },
-          ".cm-cursor, .cm-dropCursor": {
-            borderLeftColor: "var(--accent)",
-          },
-          ".cm-tooltip": {
-            border: "none",
-            background: "transparent",
-            boxShadow: "none",
-          },
-          ".cm-block-id": {
-            fontFamily: "var(--font-mono)",
-            fontSize: "11px",
-            color: "var(--muted)",
-            border: "1px solid var(--hairline)",
-            borderRadius: "4px",
-            padding: "0 3px",
-            verticalAlign: "2px",
-            cursor: "copy",
-          },
-          ".cm-block-id-source": {
-            fontFamily: "var(--font-mono)",
-            fontSize: "12px",
-            color: "var(--muted)",
-            backgroundColor: "var(--hairline)",
-            borderRadius: "2px",
-          },
-          ".cm-link-text": {
-            color: "var(--accent)",
-            textDecoration: "underline",
-            textUnderlineOffset: "2px",
-            textDecorationThickness: "1px",
-          },
-          ".cm-link-dangling": {
-            textDecorationStyle: "dotted",
-          },
-          ".cm-invalid-link": {
-            padding: "0 4px",
-            border: "1px dashed var(--accent)",
-            borderRadius: "4px",
-            color: "var(--accent)",
-            fontFamily: "var(--font-ui)",
-            fontSize: "11px",
-            verticalAlign: "1px",
-          },
-          ".cm-link-dangling-note": {
-            marginLeft: "4px",
-            padding: "0 3px",
-            border: "1px solid var(--hairline)",
-            borderRadius: "4px",
-            color: "var(--muted)",
-            fontFamily: "var(--font-ui)",
-            fontSize: "10px",
-            verticalAlign: "2px",
-          },
-          ".cm-link-ref-bracket": {
-            color: "var(--accent)",
-            fontFamily: "var(--font-ui)",
-            fontSize: "12px",
-          },
-          ".cm-embed": {
-            display: "block",
-            margin: "0.5em 0",
-            padding: "8px 12px",
-            border: "1px solid var(--hairline)",
-            borderLeft: "2px solid var(--accent)",
-            borderRadius: "var(--radius)",
-            background: "color-mix(in srgb, var(--shell) 40%, transparent)",
-            fontFamily: "var(--font-ui)",
-          },
-          ".cm-embed[data-dangling='true']": {
-            borderLeftStyle: "dashed",
-          },
-          ".cm-embed-head": {
-            display: "block",
-            fontSize: "11px",
-            color: "var(--muted)",
-            letterSpacing: "0.04em",
-            marginBottom: "4px",
-          },
-          ".cm-embed-where": {
-            marginLeft: "8px",
-            fontFamily: "var(--font-mono)",
-            fontSize: "10px",
-          },
-          ".cm-embed-body": {
-            display: "block",
-            fontFamily: "var(--font-prose)",
-            fontSize: "14px",
-            lineHeight: "1.7",
-            color: "var(--ink)",
-            whiteSpace: "pre-wrap",
-          },
-          ".cm-link-card": {
-            maxWidth: "320px",
-            padding: "8px 12px",
-            border: "1px solid var(--hairline)",
-            borderRadius: "var(--radius)",
-            background: "var(--paper)",
-            boxShadow: "none",
-            fontFamily: "var(--font-ui)",
-            fontSize: "12px",
-            lineHeight: "1.7",
-          },
-          ".cm-link-card-title": {
-            fontWeight: "500",
-            color: "var(--ink)",
-            marginBottom: "4px",
-          },
-          ".cm-link-card-row": {
-            display: "flex",
-            gap: "8px",
-          },
-          ".cm-link-card-label": {
-            flexShrink: 0,
-            color: "var(--muted)",
-          },
-          ".cm-link-card-value": {
-            color: "var(--ink)",
-            overflowWrap: "anywhere",
-          },
-          ".cm-link-card-dangling": {
-            marginTop: "4px",
-            color: "var(--muted)",
-            fontSize: "11px",
-          },
-          ".cm-asset-missing": {
-            display: "inline-block",
-            padding: "2px 8px",
-            border: "1px dashed var(--hairline)",
-            borderRadius: "var(--radius)",
-            color: "var(--muted)",
-            fontFamily: "var(--font-ui)",
-            fontSize: "12px",
-            verticalAlign: "2px",
-          },
-          ".cm-tooltip.cm-tooltip-autocomplete": {
-            border: "1px solid var(--hairline)",
-            borderRadius: "var(--radius)",
-            background: "var(--paper)",
-            boxShadow: "none",
-            overflow: "hidden",
-          },
-          ".cm-tooltip-autocomplete > ul": {
-            fontFamily: "var(--font-ui)",
-            fontSize: "13px",
-            maxHeight: "260px",
-          },
-          ".cm-tooltip-autocomplete > ul > li": {
-            padding: "4px 10px",
-            color: "var(--ink)",
-          },
-          ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
-            background: "color-mix(in srgb, var(--accent) 12%, transparent)",
-            boxShadow: "inset 2px 0 0 var(--accent)",
-            color: "var(--ink)",
-          },
-          ".cm-tooltip-autocomplete .cm-completionDetail": {
-            color: "var(--muted)",
-            fontSize: "11px",
-            fontStyle: "normal",
-            marginLeft: "10px",
-          },
-          ".cm-content": {
-            maxWidth: "var(--content-width)",
-            margin: "0 auto",
-            padding: "24px 16px 40vh",
-          },
-        }),
+        themeComp.of(currentEditorTheme()),
+        themeWatcher,
       ],
     });
     const view = new EditorView({ state, parent: host.current });
     viewRef.current = view;
     onReadyRef.current?.(view);
+    // 捕获阶段记录击键时刻：CM6 的 keymap 在冒泡阶段同步 dispatch 选区变更，
+    // 晚于 domEventHandlers 的 keydown，会让「光标移动」口径采不到样本。
+    const hostEl = host.current;
+    const onKeyDownCapture = (event: KeyboardEvent) => {
+      if (!event.isComposing) keyAtRef.current = performance.now();
+    };
+    hostEl?.addEventListener("keydown", onKeyDownCapture, true);
     return () => {
+      hostEl?.removeEventListener("keydown", onKeyDownCapture, true);
       view.destroy();
       viewRef.current = null;
     };
     // 仅创建一次；text 的外部更新由下方 effect 处理
+  }, []);
+
+  // 测试构建专用：长文组件渲染稳定（计数连续两次不变）后上报一次，供 E1 渲染证据断言
+  useEffect(() => {
+    if (!onLongformRef.current && !onLongformViewsRef.current) return;
+    let last = "";
+    let stable = 0;
+    const timer = window.setInterval(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      const root = view.dom;
+      const q = (kind: string) =>
+        root.querySelectorAll(`[data-longform="${kind}"][data-longform-state="rendered"]`)
+          .length;
+      const viewCounts: LongformViewsRenderCounts = {
+        callout: q("callout"),
+        callout_unknown: q("callout-unknown"),
+        figure: q("figure"),
+        table_caption: q("table-caption"),
+        heading_number: q("heading-number"),
+        crossref: q("crossref"),
+        crossref_dangling: q("crossref-dangling"),
+        footnote_marker: q("fn-marker"),
+        margin_note: q("fn-margin"),
+        footnote_end: q("fn-end"),
+        table_widget: q("table"),
+        table_broken: q("table-broken"),
+      };
+      const counts: LongformRenderCounts = {
+        math_inline: root.querySelectorAll(
+          '[data-longform="math-inline"][data-longform-state="rendered"]',
+        ).length,
+        math_block: root.querySelectorAll(
+          '[data-longform="math-block"][data-longform-state="rendered"]',
+        ).length,
+        mermaid_svg: root.querySelectorAll(
+          '[data-longform="mermaid"][data-longform-state="rendered"]',
+        ).length,
+        math_error: root.querySelectorAll(
+          '[data-longform="math-inline"][data-longform-state="error"], [data-longform="math-block"][data-longform-state="error"]',
+        ).length,
+        mermaid_error: root.querySelectorAll(
+          '[data-longform="mermaid"][data-longform-state="error"]',
+        ).length,
+      };
+      const sig = JSON.stringify([counts, viewCounts]);
+      if (sig === last) {
+        stable += 1;
+        if (stable === 2) {
+          onLongformRef.current?.(counts);
+          onLongformViewsRef.current?.(viewCounts);
+        }
+      } else {
+        last = sig;
+        stable = 0;
+      }
+    }, 300);
+    return () => window.clearInterval(timer);
   }, []);
 
   // 外部换文（重新载入 / 打开文档）：整体替换，保留视图实例
@@ -467,6 +677,9 @@ export function DocEditor({
       className={styles.editor}
       ref={host}
       data-readonly={readOnly ? "true" : undefined}
+      // data-readonly 只驱动视觉角标（DocEditor.module.css）；辅助技术此前无从
+      // 得知文档已只读（冲突/属性写回/导航锁期间）。
+      aria-readonly={readOnly ? "true" : undefined}
     />
   );
 }

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>9 · 长文组件</title>
+<link rel="stylesheet" href="../../../src/design/tokens.css">
+<link rel="stylesheet" href="shared.css"></head>
+<body>
+<div class="frame" style="height:auto">
+  <div class="main">
+    <aside class="sidebar" style="position:relative">
+      <div class="side-head"><span>论文-适配</span></div>
+      <div class="explorer">
+        <!-- 上格：文件夹树 -->
+        <div class="folder-pane">
+          <div class="f-root"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></span>论文-适配<span class="count">21</span></div>
+          <div class="kids">
+            <div class="f-row"><span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>摘录<span class="count">9</span></div>
+            <div class="f-row"><span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>文献库<span class="count">12</span></div>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <!-- 下格：选中文件夹的笔记 -->
+        <div class="file-pane">
+          <div class="file-list">
+            <div class="file-row sel"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>注意力机制综述</div>
+            <div class="file-row"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>main</div>
+            <div class="file-row"><span class="ic"><span class="ext">png</span></span>fig-attention.png</div>
+          </div>
+        </div>
+      </div>
+      <div class="resizer" style="position:absolute;right:-2px;top:0;bottom:28px"></div>
+    </aside>
+    <main class="content">
+      <div class="tabbar"><button class="tabbar-btn" aria-label="收起侧栏">«</button><div class="tab active"><span>注意力机制综述</span><span class="tab-close">×</span></div><button class="tab-new" aria-label="新建标签页">+</button><span class="grow"></span><button class="panel-btn">面板</button></div>
+      <!-- 正文：68ch 居中、17px/1.8；页边槽在正文右侧窄槽 -->
+      <div class="prose" style="position:relative">
+        <!-- 页边槽：脚注内容 + 编号；≤880px 退化为文末脚注 -->
+        <div class="margin-rail" style="position:absolute;right:-136px;top:24px;width:116px;font-family:var(--font-ui);font-size:11px;color:var(--text-secondary);line-height:1.7">
+          <div style="border-left:2px solid var(--accent);padding-left:8px">
+            <div><span style="color:var(--accent)">1</span> 训练细节与超参数见附录 B。</div>
+            <div style="margin-top:18px"><span style="color:var(--accent)">2</span> 实测吞吐在单卡 A100 上测得，批大小 64，序列长度 512。</div>
+          </div>
+          <div style="margin-top:14px;opacity:.75;line-height:1.6">悬停正文上标可在页边槽预览脚注；≤880px 退化为文末脚注。</div>
+        </div>
+
+        <!-- ① 自动编号标题：{-} 不编号、不占序 -->
+        <h1>摘要 <span style="font-family:var(--font-mono);font-size:10px;color:var(--muted);font-weight:400;vertical-align:3px">{-}</span></h1>
+        <p>本文梳理注意力机制的核心结构与常见变体，重点讨论缩放点积注意力的计算形式、数值稳定性与实现细节<sup style="color:var(--accent);font-family:var(--font-ui);font-size:10px">1</sup>，并给出主流模型的参数量对比。</p>
+
+        <!-- ① 自动编号标题：1 / 1.1 / 1.1.1 -->
+        <h1>1 引言</h1>
+        <p>近年来，注意力机制已成为序列建模的通用组件。本节先给出整体结构，再收敛到缩放点积这一具体形式。</p>
+
+        <h1>2 方法</h1>
+        <h2>2.1 整体结构</h2>
+        <p>多头注意力把输入投影为查询、键、值三组向量，经由注意力权重加权求和得到输出。完整的计算路径如<span style="color:var(--accent)">图 1</span>所示。</p>
+
+        <!-- ② 图 + 图题注：插图下方居中、小号次要色；交叉引用「图 1」为朱砂链接色 -->
+        <figure style="margin:1.2em 0">
+          <svg viewBox="0 0 480 320" style="width:100%;max-width:460px;display:block;margin:0 auto;color:var(--ink)" role="img" aria-label="缩放点积注意力结构示意图">
+            <!-- 输入 Q / K / V -->
+            <rect x="50" y="8" width="64" height="26" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="82" y="26" text-anchor="middle" font-size="13" fill="currentColor">Q</text>
+            <rect x="160" y="8" width="64" height="26" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="192" y="26" text-anchor="middle" font-size="13" fill="currentColor">K</text>
+            <rect x="380" y="8" width="64" height="26" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="412" y="26" text-anchor="middle" font-size="13" fill="currentColor">V</text>
+            <!-- QK 汇合 -->
+            <path d="M82,34 L82,52 L137,52" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <path d="M192,34 L192,52 L137,52" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <path d="M137,52 L137,64" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <text x="215" y="56" font-size="10" fill="var(--muted)">QK<text font-size="8" dy="-3">T</text></text>
+            <!-- MatMul -->
+            <rect x="69" y="64" width="136" height="28" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="137" y="83" text-anchor="middle" font-size="12" fill="currentColor">MatMul</text>
+            <path d="M137,92 L137,120" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <!-- Scale -->
+            <rect x="69" y="120" width="136" height="28" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="137" y="139" text-anchor="middle" font-size="12" fill="currentColor">Scale ÷√d<tspan font-size="9" dy="3">k</tspan></text>
+            <path d="M137,148 L137,176" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <!-- Softmax -->
+            <rect x="69" y="176" width="136" height="28" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="137" y="195" text-anchor="middle" font-size="12" fill="currentColor">Softmax</text>
+            <!-- Softmax → MatMul2 -->
+            <path d="M137,204 L137,246 L270,246" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <!-- V 旁路 → MatMul2 -->
+            <path d="M412,34 L412,246 L400,246" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <!-- MatMul2 -->
+            <rect x="270" y="232" width="130" height="28" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="335" y="251" text-anchor="middle" font-size="12" fill="currentColor">MatMul</text>
+            <path d="M335,260 L335,288" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <!-- Output -->
+            <rect x="300" y="288" width="70" height="26" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="335" y="306" text-anchor="middle" font-size="12" fill="currentColor">Output</text>
+            <defs>
+              <marker id="arr9" markerWidth="7" markerHeight="7" refX="5.5" refY="3" orient="auto">
+                <path d="M0,0.5 L5.5,3 L0,5.5" fill="none" stroke="var(--muted)" stroke-width="1.1"/>
+              </marker>
+            </defs>
+          </svg>
+          <figcaption style="margin-top:8px;text-align:center;font-family:var(--font-ui);font-size:11px;color:var(--text-secondary)">图 1 · 缩放点积注意力结构</figcaption>
+        </figure>
+
+        <h2>2.2 注意力变体</h2>
+        <p>除标准点积外，常见变体包括加性注意力、线性注意力与稀疏注意力。本节以标准形式为准。</p>
+
+        <!-- ① 二级标题「2.3 …」前缀编号 -->
+        <h2>2.3 缩放点积注意力</h2>
+        <!-- ⑥ 行内公式：渲染态（非源码） -->
+        <p>缩放点积注意力把查询与键的内积按维度平方根缩放后归一化，再对值加权求和，写作 <span style="font-family:Georgia,'Times New Roman',serif;font-size:1.06em">softmax(<i>QK</i><sup>T</sup>/√<i>d</i><sub>k</sub>)<i>V</i></span>。其中 <i>d</i><sub>k</sub> 为键向量维度。</p>
+        <!-- ⑥ 块级公式：居中显示态 -->
+        <div style="margin:1.3em 0;text-align:center;font-family:Georgia,'Times New Roman',serif;font-size:18px;line-height:1.6">
+          Attention(<i>Q</i>,&thinsp;<i>K</i>,&thinsp;<i>V</i>) = softmax
+          <span style="display:inline-flex;flex-direction:column;align-items:center;vertical-align:-0.55em;font-size:0.82em;line-height:1.3">
+            <span style="padding:0 6px"><i>QK</i><sup style="font-size:0.75em">T</sup></span>
+            <span style="border-top:1px solid currentColor;padding:1px 6px 0">√<span style="border-top:1px solid currentColor;padding:0 2px"><i>d</i><sub style="font-size:0.75em">k</sub></span></span>
+          </span>
+          <i>V</i>
+        </div>
+        <p>缩放项用于抑制内积方差随维度增长，避免 softmax 进入梯度饱和区。</p>
+
+        <!-- ⑤ Callout：note / warning；发丝描边 + 左侧色条 + 类型标签 + 标题行，无阴影 -->
+        <div style="border:1px solid var(--hairline);border-left:3px solid var(--text-secondary);border-radius:6px;padding:10px 14px;margin:1.2em 0">
+          <div style="display:flex;align-items:baseline;gap:8px;font-family:var(--font-ui);font-size:11px;color:var(--text-secondary)">
+            <span style="font-weight:600">提示</span><span style="font-family:var(--font-mono);color:var(--muted)">note</span>
+          </div>
+          <div style="font-family:var(--font-ui);font-size:13px;font-weight:600;margin:3px 0 5px">关于数值精度</div>
+          <div style="font-family:var(--font-ui);font-size:12.5px;color:var(--text-secondary);line-height:1.7">实现中建议在 float32 下计算 softmax，再将结果转回半精度，以降低溢出风险。</div>
+        </div>
+        <div style="border:1px solid var(--hairline);border-left:3px solid var(--accent);border-radius:6px;padding:10px 14px;margin:1.2em 0">
+          <div style="display:flex;align-items:baseline;gap:8px;font-family:var(--font-ui);font-size:11px;color:var(--accent)">
+            <span style="font-weight:600">警告</span><span style="font-family:var(--font-mono);color:var(--muted)">warning</span>
+          </div>
+          <div style="font-family:var(--font-ui);font-size:13px;font-weight:600;margin:3px 0 5px">大矩阵注意显存</div>
+          <div style="font-family:var(--font-ui);font-size:12.5px;color:var(--text-secondary);line-height:1.7">注意力权重矩阵的显存占用与序列长度平方成正比。序列超过 4k 时应考虑分块或稀疏变体。</div>
+        </div>
+
+        <h3 style="font-size:1.15em;margin:1em 0 .6em">2.3.1 计算与实现</h3>
+        <!-- ③ 表题注：表格上方；交叉引用「表 1」朱砂链接色 -->
+        <p>主流实现的吞吐差异主要来自内核融合程度而非算子选择<sup style="color:var(--accent);font-family:var(--font-ui);font-size:10px">2</sup>。各模型的参数量对比见<span style="color:var(--accent)">表 1</span>。</p>
+        <div style="margin:1.2em 0 0">
+          <div style="text-align:center;font-family:var(--font-ui);font-size:11px;color:var(--text-secondary);margin-bottom:8px">表 1 · 各模型参数量对比</div>
+          <!-- ④ 合并单元格表格：colspan 表头、细线、32px 行高 -->
+          <table style="width:100%;border-collapse:collapse;font-family:var(--font-ui);font-size:12.5px">
+            <thead>
+              <tr style="height:32px">
+                <th rowspan="2" style="text-align:left;font-weight:600;border-bottom:1px solid var(--hairline);padding:0 12px 0 0">模型</th>
+                <th colspan="2" style="text-align:center;font-weight:600;border-bottom:1px solid var(--hairline)">参数量</th>
+                <th rowspan="2" style="text-align:right;font-weight:600;border-bottom:1px solid var(--hairline);padding-left:12px">层数</th>
+              </tr>
+              <tr style="height:32px">
+                <th style="text-align:right;font-weight:400;border-bottom:1px solid var(--hairline);color:var(--text-secondary);width:88px">编码器</th>
+                <th style="text-align:right;font-weight:400;border-bottom:1px solid var(--hairline);color:var(--text-secondary);width:88px;padding-left:12px">解码器</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style="height:32px">
+                <td style="border-bottom:1px solid var(--hairline);padding-right:12px">Transformer-Base</td>
+                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">65M</td>
+                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono);padding-left:12px">65M</td>
+                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">6</td>
+              </tr>
+              <tr style="height:32px">
+                <td style="border-bottom:1px solid var(--hairline);padding-right:12px">Transformer-Big</td>
+                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">213M</td>
+                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono);padding-left:12px">213M</td>
+                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">6</td>
+              </tr>
+              <tr style="height:32px">
+                <td style="border-bottom:1px solid var(--hairline);padding-right:12px">Distilled-Base</td>
+                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">42M</td>
+                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono);padding-left:12px">—</td>
+                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">6</td>
+              </tr>
+            </tbody>
+          </table>
+          <div style="margin-top:6px;font-family:var(--font-ui);font-size:11px;color:var(--muted)">合并态：HTML table 块，组件内管理</div>
+        </div>
+
+        <!-- ⑦ Mermaid：渲染后流程图 SVG 态 -->
+        <div style="margin:1.3em 0 0">
+          <svg viewBox="0 0 520 64" style="width:100%;max-width:460px;display:block;margin:0 auto;color:var(--ink)" role="img" aria-label="Mermaid 流程图渲染态">
+            <rect x="12" y="15" width="100" height="32" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="62" y="36" text-anchor="middle" font-size="12" fill="currentColor">读取 .md</text>
+            <path d="M112,31 L148,31" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arrm9)"/>
+            <rect x="148" y="15" width="100" height="32" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="198" y="36" text-anchor="middle" font-size="12" fill="currentColor">解析块</text>
+            <path d="M248,31 L284,31" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arrm9)"/>
+            <rect x="284" y="15" width="100" height="32" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="334" y="36" text-anchor="middle" font-size="12" fill="currentColor">写入索引</text>
+            <path d="M384,31 L420,31" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arrm9)"/>
+            <rect x="420" y="15" width="88" height="32" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <text x="464" y="36" text-anchor="middle" font-size="12" fill="currentColor">服务查询</text>
+            <defs>
+              <marker id="arrm9" markerWidth="7" markerHeight="7" refX="5.5" refY="3" orient="auto">
+                <path d="M0,0.5 L5.5,3 L0,5.5" fill="none" stroke="var(--muted)" stroke-width="1.1"/>
+              </marker>
+            </defs>
+          </svg>
+          <div style="margin-top:6px;font-family:var(--font-ui);font-size:11px;color:var(--muted)">本地渲染，导出预渲染 SVG</div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <footer class="statusbar">
+    <button class="gear" title="设置"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <span>Iris 0.6.0</span><span>论文-适配 · 24 篇</span><span>就绪</span>
+    <span class="right"><span>已保存</span><span>32 条命令</span></span>
+  </footer>
+</div>
+<div class="notes"><b>9 · 长文组件</b>（M3 S0 目标态评审稿，实现归 S3–S6，S0 不写组件）——一份示例长文集中展示八类目标态组件。<b>① 自动编号标题</b>：编号样式 v1 固定（1 / 1.1 / 1.1.1），「图 N」「表 N」「N.N 节」由解析层统一计数；带 <code>{-}</code> 的标题（如「摘要」）不编号、不占序。<b>② 图题注</b>：插图下方居中、小号次要色；交叉引用「如图 1 所示」中「图 1」为朱砂链接色。<b>③ 表题注</b>：表格上方同一样式，交叉引用「见表 1」。<b>④ 合并单元格表格</b>：HTML table 块，含横向合并（colspan）表头，细线、32px 行高带；合并态组件内管理（R3 spike 后裁定全量或保底只读）。<b>⑤ Callout</b>：封闭类型清单 note / tip / important / warning / caution / quote → 提示 / 技巧 / 重要 / 警告 / 注意 / 引言；发丝描边 + 左侧色条 + 类型标签 + 标题行，无阴影；未知类型退化引用块并标注。<b>⑥ 公式</b>：行内与块级均为 KaTeX 渲染态（非源码），块级居中。<b>⑦ Mermaid</b>：本地渲染，导出预渲染 SVG；渲染失败显式报错，不落空图。<b>⑧ 脚注</b>：正文上标引用 + 右页边槽小号内容与编号，悬停预览；≤880px 退化为文末脚注。正文 17px / 1.8 / 68ch 居中；页边槽在正文右侧窄槽。组件密度高而安静，无阴影堆叠、无玻璃拟态、无装饰动画。</div>
+</body></html>

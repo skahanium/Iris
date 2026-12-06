@@ -1,0 +1,262 @@
+// M3 S3：长文组件 CM6 装饰层——KaTeX 公式与 mermaid 围栏的 widget 渲染。
+//
+// 契约（spec §3.1 / §3.5，屏 9 基线）：
+// - 标记显隐：光标/选区**严格重叠**区间时显示源码，离开即渲染（边界不算
+//   进入，方向键经过不塌陷）；行内公式另加 atomicRanges 兜底，方向键整体
+//   跨过；点按 widget 直接把光标放进区间（否则鼠标无法进入源码）。
+// - 源码模式（sourceMode）：一律原文；
+// - 渲染失败就地显示源码 + 轻提示，不改写、不隔离（文件是真相）；
+// - mermaid 懒渲染 + 同源缓存（renderMermaidSvg），与导出预渲染共用渲染器。
+//
+// 性能：区间识别（全文档多遍扫描）只在文档变化时重算并随装饰一起缓存；
+// 选择/主题变化只重排装饰，不重扫全文。
+//
+// 实现约束：CM6 规定 block 级替换装饰必须来自 StateField（不能来自
+// ViewPlugin）——与 linkDisplay 同构。视口懒渲染由 CM6 承担（widget 的
+// toDOM 仅对可见区间调用）；IME 组合期间靠 widget.eq() 保 DOM 稳定
+// （区间未变不重建节点），组合结束后 docChanged 自然重算。
+
+import {
+  Annotation,
+  EditorState,
+  StateField,
+  type Extension,
+  type Range,
+} from "@codemirror/state";
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+  type DecorationSet,
+} from "@codemirror/view";
+import { sourceMode } from "./blockIds";
+import { LONGFORM_COPY } from "./copy";
+import { findLongformRanges, type LongformRange } from "./longform";
+import { preloadMathRenderer, renderMathTex } from "./renderMath";
+import {
+  clearMermaidCache,
+  currentMermaidTheme,
+  preloadMermaidRenderer,
+  renderMermaidSvg,
+} from "./renderMermaid";
+
+/** mermaid 渲染完成前的占位高度（避免视口/滚动条跳动）。 */
+const MERMAID_ESTIMATED_HEIGHT = 240;
+
+class MathWidget extends WidgetType {
+  constructor(
+    readonly tex: string,
+    readonly display: boolean,
+  ) {
+    super();
+  }
+  eq(other: MathWidget): boolean {
+    return other.tex === this.tex && other.display === this.display;
+  }
+  ignoreEvent(event: Event): boolean {
+    return event.type !== "mousedown";
+  }
+  toDOM(): HTMLElement {
+    const el = document.createElement(this.display ? "div" : "span");
+    el.className = this.display ? "cm-math-block" : "cm-math-inline";
+    // 渲染状态走 data-attribute：E1 渲染证据（DocEditor 的 onLongformRendered）
+    // 依赖它计数，避免把「类名」当契约——类名可随视觉基线调整而证据不失效。
+    el.dataset.longform = this.display ? "math-block" : "math-inline";
+    el.dataset.longformState = "pending";
+    void renderMathTex(this.tex, this.display).then((r) => {
+      if (!el.isConnected) return;
+      if (r.ok) {
+        el.innerHTML = r.html;
+        el.dataset.longformState = "rendered";
+        return;
+      }
+      // 失败显式：原文 + 轻提示（spec §3.1）
+      el.className += " cm-longform-error";
+      el.dataset.longformState = "error";
+      el.textContent = this.display ? `$$${this.tex}$$` : `$${this.tex}$`;
+      el.title = LONGFORM_COPY.mathError(r.message);
+    });
+    return el;
+  }
+}
+
+class MermaidWidget extends WidgetType {
+  constructor(
+    readonly source: string,
+    readonly theme: string,
+  ) {
+    super();
+  }
+  eq(other: MermaidWidget): boolean {
+    return other.source === this.source && other.theme === this.theme;
+  }
+  get estimatedHeight(): number {
+    return MERMAID_ESTIMATED_HEIGHT;
+  }
+  ignoreEvent(event: Event): boolean {
+    return event.type !== "mousedown";
+  }
+  toDOM(): HTMLElement {
+    const box = document.createElement("div");
+    box.className = "cm-mermaid";
+    box.dataset.longform = "mermaid";
+    box.dataset.longformState = "pending";
+    box.textContent = LONGFORM_COPY.rendering;
+    void renderMermaidSvg(this.source).then((r) => {
+      if (!box.isConnected) return;
+      if (r.ok) {
+        box.innerHTML = r.svg;
+        box.dataset.longformState = "rendered";
+        return;
+      }
+      // 失败显式：源码 + 轻提示（spec §3.1）
+      box.className = "cm-mermaid cm-longform-error";
+      box.dataset.longformState = "error";
+      const note = document.createElement("div");
+      note.className = "cm-longform-error-note";
+      note.textContent = LONGFORM_COPY.mermaidError(r.message);
+      const pre = document.createElement("pre");
+      pre.textContent = this.source;
+      box.replaceChildren(note, pre);
+    });
+    return box;
+  }
+}
+
+function widgetFor(r: LongformRange, theme: string): WidgetType {
+  return r.kind === "mermaid"
+    ? new MermaidWidget(r.source, theme)
+    : new MathWidget(r.tex, r.kind !== "math-inline");
+}
+
+type LongformState = {
+  /** 区间识别结果（仅文档变化时重算）。 */
+  ranges: LongformRange[];
+  decos: DecorationSet;
+  /** 行内公式的原子区间（方向键整体跨过）。 */
+  atomic: DecorationSet;
+  theme: string;
+};
+
+function buildState(
+  state: EditorState,
+  ranges: LongformRange[],
+): LongformState {
+  const theme = currentMermaidTheme();
+  if (state.facet(sourceMode)) {
+    return { ranges, decos: Decoration.none, atomic: Decoration.none, theme };
+  }
+  const sel = state.selection.main;
+  const decos: Array<Range<Decoration>> = [];
+  const atomic: Array<Range<Decoration>> = [];
+  for (const r of ranges) {
+    // 标记显隐：严格重叠才算「进入」——光标紧贴区间边界不塌陷
+    if (sel.from < r.to && sel.to > r.from) continue;
+    const deco = Decoration.replace({
+      widget: widgetFor(r, theme),
+      block: r.kind === "math-block" || r.kind === "mermaid",
+    });
+    decos.push(deco.range(r.from, r.to));
+    if (r.kind === "math-inline") atomic.push(deco.range(r.from, r.to));
+  }
+  return {
+    ranges,
+    decos: Decoration.set(decos, true),
+    atomic: Decoration.set(atomic, true),
+    theme,
+  };
+}
+
+/** 主题变化标记（由 themeWatcher 派发；用于触发 widget 重建）。 */
+const themeChanged = Annotation.define<boolean>();
+
+const longformField = StateField.define<LongformState>({
+  create: (state) =>
+    buildState(state, findLongformRanges(state.doc.toString())),
+  update: (value, tr) => {
+    const sourceToggled =
+      tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode);
+    if (tr.docChanged || sourceToggled) {
+      return buildState(tr.state, findLongformRanges(tr.state.doc.toString()));
+    }
+    if (
+      tr.annotation(themeChanged) !== undefined ||
+      !tr.startState.selection.eq(tr.state.selection)
+    ) {
+      return buildState(tr.state, value.ranges);
+    }
+    return value;
+  },
+});
+
+/** 主题切换 → 清缓存 + 重建 widget（深色下默认主题不可读）。 */
+class ThemeWatcher {
+  private observer: MutationObserver | null = null;
+
+  constructor(private readonly view: EditorView) {
+    if (typeof MutationObserver === "undefined") return;
+    this.observer = new MutationObserver(() => {
+      if (currentMermaidTheme() === this.view.state.field(longformField).theme) {
+        return;
+      }
+      clearMermaidCache();
+      this.view.dispatch({ annotations: themeChanged.of(true) });
+    });
+    this.observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+  }
+
+  destroy(): void {
+    this.observer?.disconnect();
+  }
+}
+
+const themeWatcher = ViewPlugin.fromClass(ThemeWatcher);
+
+/** 点按 widget → 光标进入区间（否则鼠标只能落在边界，源码不可编辑）。 */
+const revealOnPointer = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    const target = event.target;
+    if (!(target instanceof Element)) return false;
+    const host = target.closest(".cm-math-inline, .cm-math-block, .cm-mermaid");
+    if (!host) return false;
+    const pos = view.posAtDOM(host);
+    const range = view.state
+      .field(longformField)
+      .ranges.find((r) => pos >= r.from && pos <= r.to);
+    if (!range) return false;
+    event.preventDefault();
+    view.dispatch({
+      selection: { anchor: Math.min(range.from + 1, range.to - 1) },
+    });
+    return true;
+  },
+});
+
+/** 首屏之后空闲预加载渲染器（mermaid 核心与 KaTeX 不进首屏 chunk）。 */
+function scheduleRendererPreload(): void {
+  const run = (): void => {
+    void preloadMathRenderer();
+    void preloadMermaidRenderer();
+  };
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(run, { timeout: 2000 });
+    return;
+  }
+  setTimeout(run, 200);
+}
+
+/** 长文组件装饰扩展（DocEditor 装配）。 */
+export function longformExtension(): Extension {
+  scheduleRendererPreload();
+  return [
+    longformField,
+    EditorView.decorations.from(longformField, (value) => value.decos),
+    EditorView.atomicRanges.of((view) => view.state.field(longformField).atomic),
+    themeWatcher,
+    revealOnPointer,
+  ];
+}

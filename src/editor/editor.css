@@ -1,0 +1,336 @@
+/* M3 S3 长文组件样式（屏 9 基线；只消费「砚」token，无阴影/玻璃拟态） */
+
+.cm-math-inline {
+  padding: 0 var(--sp-0-5);
+}
+
+.cm-math-block {
+  display: block;
+  /* 段距按 em 随正文字号缩放：与 spec §3.5 的 0.75em 段距同族 */
+  margin: 0.5em 0;
+  text-align: center;
+  overflow-x: auto;
+}
+
+.cm-mermaid {
+  display: block;
+  margin: 0.6em 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  background: transparent;
+}
+
+.cm-mermaid svg {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+}
+
+.cm-longform-error {
+  border-left: 2px solid var(--accent);
+  padding-left: var(--sp-2);
+}
+
+.cm-longform-error-note {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--accent);
+  margin-bottom: var(--sp-1);
+  white-space: pre-wrap;
+}
+
+.cm-mermaid pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+
+/* ===== M3 S4 长文组件（题注 / callout / 交叉引用 / 脚注；屏 9，只消费「砚」token） ===== */
+
+/* —— 标题自动编号（解析层计数；非语法标记，恒显） —— */
+.cm-heading-number {
+  font-family: var(--font-ui);
+  font-size: 0.92em;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-right: var(--sp-1-5);
+}
+
+/* —— callout 卡片：发丝描边 + 左侧色条 + 类型标签 + 标题行，无阴影 —— */
+.cm-callout {
+  --callout-bar: var(--text-secondary);
+  border-right: 1px solid var(--hairline);
+  border-left: 3px solid var(--callout-bar);
+  padding-right: var(--sp-3);
+  padding-left: var(--sp-3);
+  margin: 0;
+}
+
+.cm-callout-first {
+  border-top: 1px solid var(--hairline);
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-md);
+  padding-top: var(--sp-2);
+  margin-top: 1.2em;
+}
+
+.cm-callout-last {
+  border-bottom: 1px solid var(--hairline);
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+  padding-bottom: var(--sp-2);
+  margin-bottom: 1.2em;
+}
+
+.cm-callout-warning,
+.cm-callout-caution,
+.cm-callout-important {
+  --callout-bar: var(--accent);
+}
+
+.cm-callout-quote,
+.cm-callout-unknown {
+  --callout-bar: var(--muted);
+}
+
+.cm-callout-tag {
+  display: inline-block;
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  color: var(--callout-bar);
+  border: 1px solid var(--callout-bar);
+  border-radius: var(--radius-xs);
+  padding: 0 var(--sp-1);
+  margin-right: var(--sp-2);
+  vertical-align: 0.12em;
+}
+
+.cm-callout-tag-unknown {
+  color: var(--text-secondary);
+  border-style: dashed;
+}
+
+.cm-callout-title {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* —— 图题注：插图居中，题注小号次要色（图注在插图下方） —— */
+.cm-figure-line {
+  text-align: center;
+}
+
+.cm-figure {
+  display: inline-block;
+  text-align: center;
+  vertical-align: top;
+  margin: 1.2em 0;
+}
+
+.cm-figure-frame {
+  display: block;
+  margin: 0 auto;
+  max-width: 460px;
+}
+
+.cm-figure-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.cm-figure-missing {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  padding: var(--sp-6) var(--sp-4);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+}
+
+/* —— 题注（图注在下 / 表注在上；居中小号次要色） —— */
+.cm-caption {
+  display: block;
+  margin-top: var(--sp-2);
+  text-align: center;
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  line-height: var(--lh-ui);
+}
+
+.cm-caption-table {
+  margin: 1.3em 0 var(--sp-2);
+}
+
+/* —— 表格组件（屏 9：发丝线 + 32px 行高带 + font-ui）—— */
+.cm-table-wrap {
+  display: block;
+  margin: 1em 0;
+  overflow-x: auto;
+}
+
+.cm-table {
+  border-collapse: collapse;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-ui);
+  width: 100%;
+}
+
+.cm-table td,
+.cm-table th {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  text-align: left;
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+.cm-table th {
+  font-weight: 600;
+}
+
+.cm-table td.cm-table-sel,
+.cm-table th.cm-table-sel {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.cm-table td.cm-table-active,
+.cm-table th.cm-table-active {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* 坏表 fail-closed：原文保留 + 标错徽记 */
+.cm-table-error {
+  display: inline-block;
+  margin-right: var(--sp-2);
+  padding: 0 6px;
+  border: 1px solid var(--danger, var(--accent));
+  border-radius: var(--radius-sm);
+  color: var(--danger, var(--accent));
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+}
+
+/* —— 交叉引用：朱砂链接色，用量克制 —— */
+.cm-crossref {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.cm-crossref:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cm-crossref-dangling {
+  color: var(--text-secondary);
+  cursor: help;
+}
+
+/* —— 脚注标记（正文上标）与定义块 —— */
+.cm-fn-marker {
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  color: var(--accent);
+  vertical-align: super;
+  line-height: 0;
+  cursor: pointer;
+  padding: 0 1px;
+}
+
+.cm-fn-def {
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+  line-height: var(--lh-ui);
+  margin: var(--sp-1) 0;
+}
+
+.cm-fn-def-badge {
+  font-family: var(--font-ui);
+  font-size: var(--fs-2xs);
+  color: var(--text-secondary);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xs);
+  padding: 0 var(--sp-1);
+  margin-right: var(--sp-2);
+  vertical-align: 0.12em;
+}
+
+/* —— 页边槽脚注（右窄槽；≤880px 退化为文末脚注） —— */
+.cm-margin-notes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cm-margin-note {
+  position: absolute;
+  width: 116px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  line-height: 1.7;
+  pointer-events: auto;
+}
+
+.cm-margin-note-num {
+  color: var(--accent);
+  margin-right: var(--sp-1);
+}
+
+/* —— 窄屏退化：文末脚注列表 —— */
+.cm-fn-end {
+  border-top: 1px solid var(--hairline);
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+  line-height: var(--lh-ui);
+}
+
+.cm-fn-end-head {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  margin-bottom: var(--sp-2);
+}
+
+.cm-fn-end-item {
+  display: flex;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+
+.cm-fn-end-num {
+  color: var(--accent);
+  cursor: pointer;
+  flex: none;
+}
+
+/* —— 悬停预览 —— */
+.cm-fn-preview {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  gap: var(--sp-2);
+  max-width: 320px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-ui);
+}
+
+.cm-fn-preview-num {
+  color: var(--accent);
+  flex: none;
+}

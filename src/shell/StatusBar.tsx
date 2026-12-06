@@ -16,7 +16,6 @@ export interface StatusBarProps {
   index: IndexStatus | null;
   parseErrors: ParseErrorItem[];
   saveState: string | null;
-  commandCount: number;
   onOpenSettings: () => void;
 }
 
@@ -29,7 +28,6 @@ export function StatusBar({
   index,
   parseErrors,
   saveState,
-  commandCount,
   onOpenSettings,
 }: StatusBarProps) {
   const [errorsOpen, setErrorsOpen] = useState(false);
@@ -123,7 +121,6 @@ export function StatusBar({
             {saveState}
           </span>
         )}
-        <span className={styles.item}>{commandCount} 条命令</span>
       </div>
     </footer>
   );

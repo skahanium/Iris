@@ -1,0 +1,349 @@
+#!/usr/bin/env bash
+# 视觉基线发布门（macOS，E1）：真实应用 + 真实 WKWebView + 窗口级截图 + marker 断言。
+#
+# 与 scripts/visual-regression.mjs 的分工：
+#   - visual-regression.mjs：headless Chrome + mock IPC，32 个状态 × 2 视口，
+#     逐像素对拍 docs/design/visual-baseline/，是**内环**防回归手段（秒级、可本地跑）。
+#   - 本脚本：真实 Tauri 应用 + 真实 WKWebView，窗口级截图 + marker 机器断言，
+#     是**发布门**——补的是 headless Chromium 与 WKWebView 的渲染差异
+#     （architecture.md R8「跨平台 WebView 差异」的缓解手段之一）。
+#
+# 口径沿用 accept-m3-render.sh：
+#   - 窗口级截图：Swift 读 CGWindowList 取 iris-app 的 CGWindowID，screencapture -l <id>；
+#     取不到时退化为按窗口实际 bounds 截区域（不写死屏幕坐标），摘要记录方法；
+#   - 机器断言走 marker，不拿截图字节数冒充 DOM 断言；
+#   - vault 前后 sha256 必须一致（验收不得改动 vault）；
+#   - 默认拒绝覆盖已有证据，--force 才覆盖。
+#
+# 前置：pnpm tauri build --debug --no-bundle；辅助功能权限；屏幕录制权限；Aqua 未锁屏。
+# 用法：bash scripts/accept-visual-baseline.sh [--force] [--out <目录>] [--skip-build] [--help]
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PY="${MIMO_PYTHON:-python3}"
+APP="$ROOT/target/debug/iris-app"
+WORK="$(mktemp -d)"
+VAULT="$WORK/vault"
+EV="$WORK/evidence"
+# 专用子目录：docs/m3/evidence/v0.5.0 本身已有已入库证据（gates.txt 等），
+# evidence-out.sh 守卫会拒绝写入；子目录是本脚本自己的落点。
+OUT="$ROOT/docs/m3/evidence/v0.5.0/visual-baseline"
+FORCE=0
+SKIP_BUILD=0
+APP_PID=""
+
+usage() {
+  cat <<'EOF'
+用法：bash scripts/accept-visual-baseline.sh [--force] [--out <目录>] [--skip-build] [--help]
+  --force       覆盖已存在的证据文件（缺省拒绝覆盖）
+  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.0/visual-baseline）
+  --skip-build  跳过 pnpm tauri build（调试用；正式证据请勿加）
+  --help        显示本帮助
+证据：vb-markers.jsonl / vb-summary.txt / vb-vault-{before,after}.sha256
+      + vb-shell.png / vb-panel.png
+机器断言：
+  - longform_rendered 五项计数都 ≥1（缺 marker 即失败）
+  - appearance_effective 的 theme_attr 与驱动值一致
+  - vault 前后 sha256 一致
+EOF
+}
+
+die() {
+  echo "✗ $*" >&2
+  exit 1
+}
+
+cleanup() {
+  if [ -n "$APP_PID" ] && kill -0 "$APP_PID" 2>/dev/null; then
+    kill "$APP_PID" 2>/dev/null || true
+    wait "$APP_PID" 2>/dev/null || true
+  fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --force) FORCE=1 ;;
+    --out)
+      OUT="${2:-}"
+      shift
+      ;;
+    --skip-build) SKIP_BUILD=1 ;;
+    --help)
+      usage
+      exit 0
+      ;;
+    *) die "未知参数：$1（--help 看用法）" ;;
+  esac
+  shift
+done
+
+command -v swiftc >/dev/null 2>&1 || die "需要 Xcode 命令行工具（swiftc）"
+command -v osascript >/dev/null 2>&1 || die "需要 osascript"
+
+# 锁屏时 WindowServer 不可用：显式 SKIP，不冒充通过
+LOCKED="$(osascript -e 'tell application "System Events" to get value of attribute "AXScreenLocked" of attribute "AXSystemWide"' 2>/dev/null || true)"
+if [ "$LOCKED" = "true" ]; then
+  echo "SKIP：屏幕已锁定，WindowServer 不可用（环境性 SKIP，不计入通过）" >&2
+  exit 2
+fi
+
+mkdir -p "$EV" "$VAULT"
+
+# ── 构造 vault：与 scripts/visual-regression/mock-ipc.mjs 同一份内容，
+#    这样窗口级截图与 headless 基线可以直接对照。
+"$PY" - "$VAULT" <<'PYEOF'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+docs = {
+ "文献/注意力机制.md": """---
+type: source
+title: 注意力机制
+---
+
+# 注意力机制
+
+行内 $e=mc^2$，块级：
+
+$$E=mc^2$$
+
+```mermaid
+flowchart LR
+  A[源码] --> B[SVG]
+```
+
+坏公式 $\\frac($ 与坏图：
+
+```mermaid
+flowchart LR
+  this is -- not valid mermaid
+```
+""",
+ "文献/知识图谱.md": """---
+type: source
+title: 知识图谱
+---
+
+# 知识图谱
+
+图结构知识表示。
+""",
+ "文献库.md": """---
+type: view
+layout: table
+folder: 文献
+row_type: source
+where: type = "source"
+columns: [title, status]
+---
+
+文献库。
+""",
+}
+# 注意：文档必须**一屏放得下**——CM6 只对视口内的 widget 调 toDOM()，
+# 失败态样本若在文末（视口外），math_error / mermaid_error 的 DOM 计数恒为 0。
+for rel, text in docs.items():
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+(root / "iris.yaml").write_text(
+    "types:\n"
+    "  source:\n"
+    "    properties:\n"
+    "      title: { type: text, label: 标题 }\n"
+    "      year: { type: number, label: 年份 }\n"
+    "      rating: { type: number, label: 评分 }\n"
+    "      status: { type: select, label: 状态, options: [已读, 在读, 待读] }\n"
+    "      tags: { type: multi_select, label: 标签 }\n"
+    "    property_order: [title, year, rating, status, tags]\n",
+    encoding="utf-8",
+)
+PYEOF
+
+# 只对 md 与 iris.yaml 取哈希：`.iris/` 是可丢弃索引缓存（AGENTS.md 铁律 1），
+# 开库时必然被创建/更新，不属于「验收改动了 vault」。口径与 accept-m3-render.sh 一致。
+hash_vault() {
+  find "$VAULT" -type f \( -name '*.md' -o -name 'iris.yaml' \) -print0 |
+    sort -z | xargs -0 shasum -a 256
+}
+HASH_BEFORE="$(hash_vault)"
+
+if [ "$SKIP_BUILD" -eq 0 ]; then
+  echo "== 构建 debug 应用"
+  (cd "$ROOT" && pnpm tauri build --debug --no-bundle) || die "pnpm tauri build 失败"
+fi
+[ -x "$APP" ] || die "找不到 $APP（先跑 pnpm tauri build --debug --no-bundle）"
+
+# ── marker 轮询
+# 内核固定写 $IRIS_EVIDENCE_DIR/markers.jsonl（src-tauri/src/ipc.rs），不是 vb-markers.jsonl
+MARKERS="$EV/markers.jsonl"
+wait_marker() {
+  local step="$1" tries="${2:-150}"
+  local i
+  for i in $(seq 1 "$tries"); do
+    if [ -s "$MARKERS" ] && grep -q "\"step\":\"${step}\"" "$MARKERS"; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  return 1
+}
+
+echo "== 启动应用（IRIS_TEST_HOOK）"
+IRIS_TEST_HOOK=1 \
+IRIS_TEST_VAULT="$VAULT" \
+IRIS_TEST_DOC="文献/注意力机制.md" \
+IRIS_EVIDENCE_DIR="$EV" \
+IRIS_AUDIT_DIR="$WORK/audit" \
+  "$APP" >"$WORK/app.log" 2>&1 &
+APP_PID=$!
+
+# 等 editor_ready（DocEditor.onReady）：文档已挂载 + 编辑器就绪。
+# 截图需要的是「编辑器已渲染」，editor_ready 比 doc_opened（仅表示 selectDoc 返回）
+# 更贴近这个条件。
+#
+# 历史注记：S3.5 期间 `doc_opened` 曾**永远不发出**——selectDoc 的 useCallback
+# 依赖数组里有多余的 `vault`（函数体用的是 vaultRef.current），setVault 让它换
+# 身份 → test-hook effect 重跑 → cleanup 把 `cancelled` 置真，而新 run 被
+# testStartedRef 挡掉。该依赖已移除（App.tsx selectDoc deps），`doc_opened`
+# 现已正常发出；本脚本仍用 editor_ready，因为它才是截图所需的条件。
+wait_marker "editor_ready" 300 || {
+  echo "--- app.log ---" >&2
+  tail -40 "$WORK/app.log" >&2 || true
+  die "未收到 editor_ready marker"
+}
+sleep 2
+
+# ── 窗口定位 + 窗口级截图（复用 accept-m3-render.sh 的口径）
+position_window() {
+  osascript <<'OSA' >/dev/null 2>&1 || true
+tell application "System Events"
+  tell process "iris-app"
+    set frontmost to true
+    set position of window 1 to {100, 80}
+    set size of window 1 to {1200, 800}
+  end tell
+end tell
+OSA
+  sleep 1
+}
+
+WINID_SRC="$WORK/winid.swift"
+cat >"$WINID_SRC" <<'SWIFT'
+import CoreGraphics
+import Foundation
+
+let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+var best: (Int, Double) = (0, 0)
+for w in list {
+    let owner = (w[kCGWindowOwnerName as String] as? String ?? "").lowercased()
+    let layer = w[kCGWindowLayer as String] as? Int ?? -1
+    guard owner.contains("iris"), layer == 0 else { continue }
+    let num = w[kCGWindowNumber as String] as? Int ?? 0
+    let bounds = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+    let area = (bounds["Width"] as? Double ?? 0) * (bounds["Height"] as? Double ?? 0)
+    if area > best.1 { best = (num, area) }
+}
+print(best.0)
+SWIFT
+
+capture() {
+  local name="$1"
+  local shot="$EV/$name"
+  local method="window-id"
+  local winid=""
+  if swiftc -O -o "$WORK/winid" "$WINID_SRC" >"$WORK/swiftc.log" 2>&1; then
+    winid="$("$WORK/winid" 2>/dev/null | head -1 || true)"
+  fi
+  if [ -n "$winid" ] && [ "$winid" != "0" ]; then
+    screencapture -x -l "$winid" "$shot" || die "窗口级截图失败（$name）"
+  else
+    method="window-bounds"
+    local bounds
+    bounds="$(osascript -e 'tell application "System Events" to tell process "iris-app" to get {position, size} of window 1' 2>/dev/null || true)"
+    [ -n "$bounds" ] || die "取不到窗口 bounds（辅助功能权限？）"
+    local x y w h
+    x="$(printf '%s' "$bounds" | awk -F', *' '{print $1}')"
+    y="$(printf '%s' "$bounds" | awk -F', *' '{print $2}')"
+    w="$(printf '%s' "$bounds" | awk -F', *' '{print $3}')"
+    h="$(printf '%s' "$bounds" | awk -F', *' '{print $4}')"
+    screencapture -x -R"${x},${y},${w},${h}" "$shot" || die "按 bounds 截图失败（$name）"
+  fi
+  [ -s "$shot" ] || die "截图为空（$name）"
+  local gz
+  gz="$(gzip -c "$shot" | wc -c | tr -d ' ')"
+  [ "${gz:-0}" -gt 12000 ] || die "$name 疑似被屏幕录制权限拦截（gzip=${gz}）"
+  echo "$method"
+}
+
+echo "== 截图 1/2：主壳（文档已打开）"
+position_window
+M1="$(capture vb-shell.png)"
+
+echo "== 截图 2/2：右栏展开（⌘⇧B，真实键鼠）"
+osascript -e 'tell application "System Events" to keystroke "b" using {command down, shift down}' >/dev/null 2>&1 || true
+sleep 2
+M2="$(capture vb-panel.png)"
+
+# ── 机器断言（marker，不拿截图字节数冒充 DOM 断言）
+echo "== 机器断言"
+wait_marker "longform_rendered" 200 || die "未收到 longform_rendered marker：无法做 DOM 断言"
+LONGFORM="$(grep '"step":"longform_rendered"' "$MARKERS" | tail -1)"
+for key in math_inline math_block mermaid_svg math_error mermaid_error; do
+  n="$("$PY" - "$LONGFORM" "$key" <<'PYEOF'
+import json, sys
+line, key = sys.argv[1], sys.argv[2]
+try:
+    print(json.loads(line).get("data", {}).get(key, 0))
+except Exception:
+    print(0)
+PYEOF
+)"
+  [ "${n:-0}" -ge 1 ] || die "longform_rendered.${key} = ${n}（应 ≥1）"
+  echo "  ✓ longform_rendered.${key} = ${n}"
+done
+
+wait_marker "appearance_effective" 100 || die "未收到 appearance_effective marker"
+THEME="$("$PY" - "$(grep '"step":"appearance_effective"' "$MARKERS" | tail -1)" <<'PYEOF'
+import json, sys
+try:
+    print(json.loads(sys.argv[1]).get("data", {}).get("theme_attr", ""))
+except Exception:
+    print("")
+PYEOF
+)"
+[ -n "$THEME" ] || die "appearance_effective 缺 theme_attr"
+echo "  ✓ appearance_effective.theme_attr = ${THEME}"
+
+HASH_AFTER="$(hash_vault)"
+[ "$HASH_BEFORE" = "$HASH_AFTER" ] || die "视觉基线验收改动了 vault 文件"
+
+DIMS1="$(sips -g pixelWidth -g pixelHeight "$EV/vb-shell.png" 2>/dev/null | awk '/pixelWidth/ {w=$2} /pixelHeight/ {h=$2} END {print w "x" h}' || true)"
+DIMS2="$(sips -g pixelWidth -g pixelHeight "$EV/vb-panel.png" 2>/dev/null | awk '/pixelWidth/ {w=$2} /pixelHeight/ {h=$2} END {print w "x" h}' || true)"
+
+# ── 证据落盘（走守卫：拒绝写历史里程碑目录、拒绝覆盖已入库证据）
+# shellcheck source=lib/evidence-out.sh
+. "$ROOT/scripts/lib/evidence-out.sh"
+if [ "$FORCE" -eq 1 ]; then
+  export IRIS_EVIDENCE_FORCE=1
+fi
+DEST="$(evidence_guard_dir "$OUT")" || die "证据输出目录被守卫拒绝：$OUT"
+cp "$MARKERS" "$DEST/vb-markers.jsonl"
+cp "$EV/vb-shell.png" "$EV/vb-panel.png" "$DEST/"
+echo "$HASH_BEFORE" >"$DEST/vb-vault-before.sha256"
+echo "$HASH_AFTER" >"$DEST/vb-vault-after.sha256"
+{
+  echo "视觉基线发布门（真实应用 + WKWebView）"
+  echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "capture_method_shell=${M1}"
+  echo "capture_method_panel=${M2}"
+  echo "screenshot_dims_shell=${DIMS1}"
+  echo "screenshot_dims_panel=${DIMS2}"
+  echo "theme_attr=${THEME}"
+  echo "vault_unchanged=$([ "$HASH_BEFORE" = "$HASH_AFTER" ] && echo yes || echo no)"
+  echo "machine_assertions=longform_rendered(5x>=1),appearance_effective.theme_attr,vault_sha256"
+  echo "note=headless 内环见 scripts/visual-regression.mjs（32 状态 × 2 视口，逐像素对拍）"
+} >"$DEST/vb-summary.txt"
+
+echo "✓ 视觉基线发布门通过；证据：$DEST"
