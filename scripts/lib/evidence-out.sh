@@ -89,6 +89,12 @@ evidence_out() {
 evidence_guard_clean_tree() {
   local dirty
   dirty="$(git -C "${ROOT:-.}" status --porcelain 2>/dev/null || true)"
+  # 记下**开始时**的脏状态，供 evidence_meta_lines 用。
+  # v0.6.0 S12 修：meta_lines 在脚本写完证据之后才调用，那时脚本自己的输出
+  # （未跟踪的证据文件）已让树变脏——记出来的 dirty=yes 是**自己造成的**，
+  # 会让审计者误以为被测代码没入库。语义应是「被测代码的树是否已入库」。
+  IRIS_DIRTY_AT_START="$([ -n "$dirty" ] && echo yes || echo no)"
+  export IRIS_DIRTY_AT_START
   if [ -n "$dirty" ] && [ "${IRIS_ALLOW_DIRTY:-0}" != "1" ]; then
     echo "拒绝在脏树上跑证据：证据无法绑定到已入库的树。" >&2
     echo "先提交，或用 IRIS_ALLOW_DIRTY=1 显式接受（输出会盖 dirty=yes）。" >&2
@@ -98,12 +104,15 @@ evidence_guard_clean_tree() {
 }
 
 # 打印 head / branch / tree / dirty 四行（追加到证据摘要里）。
+# dirty 取**开始时**的状态（IRIS_DIRTY_AT_START）；未跑过守卫时现取。
 evidence_meta_lines() {
   local root="${ROOT:-.}"
-  local dirty
-  dirty="$(git -C "$root" status --porcelain 2>/dev/null || true)"
+  local dirty="${IRIS_DIRTY_AT_START:-}"
+  if [ -z "$dirty" ]; then
+    dirty="$([ -n "$(git -C "$root" status --porcelain 2>/dev/null || true)" ] && echo yes || echo no)"
+  fi
   echo "head=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "branch=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
   echo "tree=$(git -C "$root" rev-parse --short 'HEAD^{tree}' 2>/dev/null || echo unknown)"
-  echo "dirty=$([ -n "$dirty" ] && echo yes || echo no)"
+  echo "dirty=${dirty}"
 }
