@@ -61,6 +61,7 @@
 
 ## 5. 合入与 tag
 
-- `v0.5.0` 分支（自 `main` 新建）S0–S7 提交后以 `--no-ff` 合入 `main`，合并提交打 annotated tag `v0.5.0`；合入后删除同名分支（AGENTS.md 版本纪律）。
-- 合并提交：`（合入后回填）`；tag 对象：`（合入后回填）`。
+- `v0.5.0` 分支（自 `main` 的 `545c8a4` 新建）S0–S7 提交后以 `--no-ff` 合入 `main`，合并提交打 annotated tag `v0.5.0`；合入后删除同名分支（AGENTS.md 版本纪律）。
+- 合并提交：`cac0553eb9f4d962a7ded6e2ceb97e76c61b9881`（`merge v0.5.0：M3 长文与导出（S0–S7）`，双亲 `545c8a4` + `4a6549e`）；tag 对象：`e0cab3528bf590b0a0ecce880f4506d8f9668c30`。
+- 合入后删除 `refs/heads/v0.5.0`，消除 `refname 'v0.5.0' is ambiguous`；分支内容已在 `main` 与 tag 中。
 - 旧 tag（`v0.4.x` 及更早）不动。
