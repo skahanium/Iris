@@ -219,7 +219,7 @@
 - **共享组件层**（`<Button>` / `<IconButton>` / `<Tooltip>` / `<Menu>`）——触达 architecture.md §UI 结构。
 - **排版契约兑现**：标题 1.5/1.3/1.15、段距 0.75em、代码块/引用/列表/分割线样式、语法高亮——需新增 `@codemirror/language` + `@lezer/highlight` 直接依赖（两者已在 pnpm store，但 `nodeLinker: isolated` 下未被提升，直接 import 会 TS2307）。
 - **KaTeX 对齐**：字号 1.21em → 对齐正文、`font-display` 预热字体、`MathWidget.estimatedHeight`（MermaidWidget 有，Math 没有 → 每次公式渲染都触发布局跳动）。
-- **光标平滑闪烁**（CM6 base 是 `steps(1) cm-blink 1.2s infinite` 硬闪）与当前行高亮。
+- **光标平滑闪烁与当前行高亮**（v0.6.0 S10 已做）：**此前 `drawSelection()` 全仓零命中**——`.cm-cursor` / `.cm-cursorLayer` / `.cm-selectionBackground` 从不在 DOM 里，`EDITOR_THEME_SPEC` 里那两条规则是**死代码**；实际用的是浏览器原生 caret + `::selection`。所以「CM6 base 是 `steps(1) cm-blink 1.2s infinite` 硬闪」这句**当时并不成立**（base 从未生效）。S10 装上 `drawSelection({cursorBlinkRate: 1200})` 后两条规则才生效，光标改渐隐渐显（CSS 只覆盖 `animation-name` / `timing-function`——`cursorBlinkRate` 经 `setBlinkRate` 写**内联** duration，CSS 写 duration 会被压过）；`highlightActiveLine` 的 base 青蓝 `#cceeff44` **违反「唯一强调色朱砂」**，覆盖为 `--state-active-line`（朱砂 5%）；`prefers-reduced-motion` 下停止闪烁。
 - **收敛硬编码**（v0.6.0 S0 复核实测，原数字全部偏低、且两条映射**语义是错的**）：
   - `1px solid var(--hairline)` **71** 处（CSS 66 + `DocEditor.tsx` 5）→ `--border`。另有 11 处非 `1px solid` 形态（`1px dashed` ×2、`2px solid` ×2、作 `color`/`background`/`color-mix`）需显式豁免或另设 token。
   - `inset 2px 0 0 var(--accent)` **11** 处（CSS 10 + `DocEditor.tsx` 1）+ `inset 3px 0 0` **1** 处（`.toastError`，**错误**语义不是选中，需独立决策）→ `--selected-line`。另有 2 处 `inset 0 0 0 1px` 是键盘 cursor 环，不归此 token。
@@ -236,7 +236,7 @@
 - **`select` 原生下拉箭头**：箭头粗细/位置与 4px 圆角输入框不完全匹配；选项列表是系统菜单，与「砚」浮层语言脱节。移除箭头需自绘（v0.6.0 组件层）。
 - **`MathWidget` pending 态是空元素**（MermaidWidget 有「渲染中…」占位）：真实使用中公式渲染是毫秒级，但极端慢机上会出现短暂空白。v0.6.0 随 `estimatedHeight` 一并处理。
 - **窄屏顶栏 tab 横向滚动无渐隐遮罩/箭头**：`mask-image` 在未溢出时会裁掉最后一个 tab 的右缘，无法纯 CSS 判定。
-- **编辑器无焦点环**：`&.cm-focused { outline: none }` 是有意的（焦点由光标表达）；光标平滑闪烁属 v0.6.0。
+- **编辑器无焦点环**：`&.cm-focused { outline: none }` 是有意的（焦点由光标表达）。这与 spec §3.5「焦点环统一 2px 朱砂 45%」不冲突——后者约束的是**可聚焦控件**（按钮/输入/菜单项），编辑区的焦点由光标与当前行高亮表达（v0.6.0 S10 起还有 `--state-active-line`）。
 
 ## 实现约定（M1a 起）
 

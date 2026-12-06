@@ -115,6 +115,9 @@ textarea {
   --state-cursor: color-mix(in srgb, var(--accent) 7%, transparent);
   --state-selected: color-mix(in srgb, var(--accent) 12%, transparent);
   --state-active: color-mix(in srgb, var(--accent) 16%, transparent);
+  /* 当前行高亮（v0.6.0 S10）：CM6 highlightActiveLine 的 base 是青蓝 #cceeff44，
+     直接违反「唯一强调色朱砂」；5% 是「够看得见、不抢正文」的量。 */
+  --state-active-line: color-mix(in srgb, var(--accent) 5%, transparent);
 
   /*
    * 动效（spec §3.5 v0.41）：120–200ms，不做弹跳。
@@ -234,8 +237,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/*
+ * 原生选区（输入框 / 文本域 / CM6 未接管处）。v0.6.0 S10：此前是 20% 字面量 mix，
+ * 与 CM6 的 `.cm-selectionBackground`（--state-selected 的 12%）**不一致**——
+ * 同一个「选中」在两处不同色。统一到 --state-selected。
+ */
 ::selection {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  background: var(--state-selected);
 }
 
 /*

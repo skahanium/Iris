@@ -5,7 +5,13 @@ import {
   Transaction,
   type Extension,
 } from "@codemirror/state";
-import { EditorView, ViewPlugin, keymap } from "@codemirror/view";
+import {
+  EditorView,
+  ViewPlugin,
+  drawSelection,
+  highlightActiveLine,
+  keymap,
+} from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import {
@@ -454,6 +460,18 @@ export function DocEditor({
         // 只装饰视口内行；inkHighlighting 把 Lezer tag 映射到「墨/次要/朱砂」三档。
         typography,
         inkHighlighting,
+        /*
+         * v0.6.0 S10：`drawSelection()` 此前**全仓零命中**——`.cm-cursor` /
+         * `.cm-cursorLayer` / `.cm-selectionBackground` 从不在 DOM 里，
+         * `EDITOR_THEME_SPEC` 里那两条规则是**死代码**；实际用的是浏览器原生 caret +
+         * `::selection`。装上后两条规则才生效，且光标闪烁可由 CSS 改成渐隐渐显。
+         * `cursorBlinkRate` 走 CM6 的 `setBlinkRate`（写**内联** animationDuration），
+         * 所以 CSS 只能覆盖 animation-name / timing-function，不能覆盖 duration。
+         */
+        drawSelection({ cursorBlinkRate: 1200 }),
+        // 当前行高亮：CM6 base 色是青蓝 #cceeff44，**违反「唯一强调色朱砂」**——
+        // 必须同时给 token 覆盖（见 editor.css 的 .cm-activeLine）。
+        highlightActiveLine(),
         EditorView.lineWrapping,
         EditorView.updateListener.of((u) => {
           if (u.docChanged) {

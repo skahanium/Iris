@@ -597,3 +597,56 @@
 .cm-ink-tok-operator {
   color: var(--text-secondary);
 }
+
+/* ── 光标与当前行（v0.6.0 S10，spec §3.5「光标与当前行」）────────────────
+ * `drawSelection()` 装上之前，`.cm-cursor` / `.cm-selectionBackground` 从不在 DOM 里，
+ * DocEditor 的 EDITOR_THEME_SPEC 里那两条规则是死代码；实际是浏览器原生 caret +
+ * `::selection`。现在它们生效了。
+ */
+
+/*
+ * 光标平滑闪烁：CM6 base 是 `cm-blink 1.2s infinite`（steps(1) 硬切）。
+ * **只覆盖 animation-name 与 timing-function**——`drawSelection` 的
+ * `cursorBlinkRate` 通过 `setBlinkRate` 写**内联** animation-duration，
+ * CSS 里写 duration 会被内联压过。
+ */
+.cm-cursor {
+  animation-name: iris-caret-fade;
+  animation-timing-function: ease-in-out;
+}
+
+@keyframes iris-caret-fade {
+  0%,
+  45% {
+    opacity: 1;
+  }
+
+  55%,
+  95% {
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 尊重「减少动态效果」：停止闪烁、保持常亮（spec §3.5） */
+@media (prefers-reduced-motion: reduce) {
+  .cm-cursor {
+    animation: none;
+  }
+}
+
+/*
+ * 当前行高亮：CM6 `highlightActiveLine` 的 base 是青蓝 #cceeff44 / #99eeff33——
+ * **直接违反「唯一强调色朱砂」**。覆盖为 --state-active-line（朱砂 5%）。
+ * 只作用于正文编辑区（.cm-editor 内），不外溢到外壳。
+ */
+.cm-editor .cm-activeLine {
+  background-color: var(--state-active-line);
+}
+
+.cm-editor .cm-activeLineGutter {
+  background-color: transparent;
+}
