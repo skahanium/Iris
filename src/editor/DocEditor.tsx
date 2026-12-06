@@ -285,7 +285,8 @@ const EDITOR_THEME_SPEC = {
     border: "1px solid var(--hairline)",
     borderRadius: "var(--radius)",
     background: "var(--paper)",
-    boxShadow: "var(--shadow-popover)",
+    // 补全弹窗是菜单类（v0.6.0 S2：三级阴影各自绑定用途）。
+    boxShadow: "var(--shadow-menu)",
     overflow: "hidden",
   },
   // 补全弹窗：选择器必须带 `.cm-tooltip` 前缀。@codemirror/autocomplete 的

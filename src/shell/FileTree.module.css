@@ -96,7 +96,7 @@
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
   background: var(--paper);
-  box-shadow: var(--shadow-popover);
+  box-shadow: var(--shadow-menu);
 }
 
 .menuStart {
@@ -634,7 +634,7 @@
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
   background: var(--paper);
-  box-shadow: var(--shadow-popover);
+  box-shadow: var(--shadow-menu);
 }
 
 .contextMenu button {

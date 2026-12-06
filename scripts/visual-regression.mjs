@@ -315,6 +315,11 @@ async function captureState(cdp, state, viewport) {
           await new Promise((r) => setTimeout(r, 150));
         }
         if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        // 收尾所有 CSS animation / transition：截图若落在动画中间相位，像素必然不可复现。
+        // infinite 迭代（如 caret blink）的 finish() 会抛 InvalidStateError，逐个 try/catch。
+        for (const a of document.getAnimations()) {
+          try { a.finish(); } catch { /* infinite / 未就绪：忽略 */ }
+        }
         await raf2();
       })()`,
     );

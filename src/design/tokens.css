@@ -116,8 +116,15 @@ textarea {
    * 派生出来的「阴影」会变成一圈白色光晕——所有浮层边缘发白雾。阴影必须始终
    * 比底色更暗，不能跟着前景色走。
    */
-  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14);
-  --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.2);
+  /*
+   * elevation（spec §3.5 v0.41，S2 订正）：**模态浮层无阴影**——⌘K / ⌘P / 对话框 /
+   * 设置面板靠 --overlay 遮罩 + 纸白底 + 发丝描边表达层级（屏 10 + design README
+   * 已定决策）。阴影只有三级、各自绑定用途；--shadow-modal 已删（此前 .panel 用它、
+   * .dialogPanel 用 none，同一浮层语言里两套）。
+   */
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14); /* 非模态悬浮：toast / 悬停预览卡 */
+  --shadow-menu: 0 4px 12px rgba(0, 0, 0, 0.12); /* 菜单：右键 / 下拉 / 错误列表 */
+  --shadow-drag: 0 12px 32px rgba(0, 0, 0, 0.18); /* 拖拽抬起 */
 
   /* 层级 */
   --z-resizer: 10;

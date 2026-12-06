@@ -110,6 +110,8 @@
   outline: 2px dashed var(--accent);
   outline-offset: -2px;
   opacity: 0.6;
+  /* v0.6.0 S2：拖拽抬起此前零阴影，只有虚线环 + 半透明——「抬起」读不出来。 */
+  box-shadow: var(--shadow-drag);
 }
 
 .card[data-busy="true"] {

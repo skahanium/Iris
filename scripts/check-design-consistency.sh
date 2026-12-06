@@ -263,10 +263,6 @@ BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
      "2px dashed var(--accent)", "拖拽抬起虚线环；v0.6.0 S2/S6"),
     ("src/editor/DocEditor.tsx", ".cm-embed", "borderLeft",
      "2px solid var(--accent)", "嵌入块左线；v0.6.0 S5/S6"),
-    # —— 字面量投影 → v0.6.0 S2 elevation 三级裁定 ——
-    ("src/shell/TopBar.module.css", ".tabShell[data-active=\"true\"]", "box-shadow",
-     "inset 0 0 0 1px var(--hairline), 0 1px 2px rgba(0, 0, 0, 0.06)",
-     "全仓唯一字面量投影；v0.6.0 S2 裁定（卡片/面板禁止投影，建议改发丝描边）"),
 ]
 
 if legacy_override:

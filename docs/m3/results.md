@@ -16,7 +16,7 @@
 | 6 | 2k vault 冷启动（debug 测试钩子，热缓存） | < 1s（spec §4.1） | **PARTIAL**：886ms（热缓存）；重建后首次冷缓存 **1144ms 超预算**，且全仓无该次测量的原始证据文件。spec §4.1 要求 release 构建且未授权热缓存口径，故不记 PASS（对齐 [M1b acceptance](../m1b/acceptance.md) 的「debug strict 不冒充 release」先例） | E3 |
 | 7 | 常驻内存 / 30k 击键 P95 | < 600MB / 记录 | 135MB / 23ms | E3 |
 | 8 | 导出黄金回归（三件套对拍） | 铁律 8 | 现场 PDF vs 基线归一空白后零 diff；typst/docx 文本层零 diff | E2 |
-| 9 | 视觉回归 | 确定性 | v0.5.0 时 **26 状态 / 36 张基线图**（14 wide-only、2 narrow-only、10 双视口）；**v0.5.1 扩到 29 状态 / 39 张**（增导出浮层三态）；**v0.5.2 扩到 32 状态 / 42 张**（增 3 个主按钮状态）并**冻结 mock 的 `Date`**——此前 `16-link-completion` 因状态栏 save-state 的墙钟时间在两次运行间抖动 0.042% / 0.031%，「连续两轮 0.000%」的声称不成立；现在 `--threshold 0` 零容差连跑两轮均 OK=42 | E1/E3 |
+| 9 | 视觉回归 | 确定性 | v0.5.0 时 **26 状态 / 36 张基线图**（14 wide-only、2 narrow-only、10 双视口）；**v0.5.1 扩到 29 状态 / 39 张**（增导出浮层三态）；**v0.5.2 扩到 32 状态 / 42 张**（增 3 个主按钮状态）并**冻结 mock 的 `Date`**——此前 `16-link-completion` 因状态栏 save-state 的墙钟时间在两次运行间抖动 0.042% / 0.031%，「连续两轮 0.000%」的声称不成立；但**不是零容差可复现**（v0.6.0 S2 实测 4 轮零容差 3 清 1 抖 0.003%，见 §3 第 15 行） | E1/E3 |
 | 10 | DoD 报告导出（E1，真实应用，debug） | 无手工修补 | docx 50KB / PDF 169KB、3 页；人工抽检逐项通过 | E1 |
 
 说明：
@@ -53,7 +53,7 @@
 | 13 | 证据 | `accept-m3-s5.sh` 仍走 `IRIS_TEST_TABLE_OPS` 钩子（`App.tsx` 直接 `dispatch(tableUiEffect)` + `runTableAction`，绕开 DOM）；S1-3 已修好真实拖选/键盘，前置就绪 | v0.6.0 S11 |
 | 14 | 门槛 | spec §4.1 的 **release 冷启动硬门槛**目前没有任何脚本能直接判定：`perf-gui.sh` 先 `write_loop --open-once` 预热索引（故是热缓存口径），`perf-release-blackbox.sh` 自述「不是纯 kernel 冷启动硬门槛」；本文件记的 1144ms 冷缓存无原始证据文件 | v0.6.0 S11 |
 | 16 | 证据 | 32 个视觉状态里只有 1 个有 E1（真实应用 + WKWebView）覆盖：`accept-visual-baseline.sh` 是**单状态**脚本，只等 `editor_ready` / `longform_rendered` / `appearance_effective` 三个 marker，不枚举 `states.mjs`。v0.5.2 新增的 3 个主按钮状态（30/31/32）因此只有 headless 覆盖 | v0.6.0 S11 评估；headless 内环仍是逐像素对拍，E1 缺口是既有结构性的（多数状态都没有） |
-| 15 | 口径 | v0.5.1 声称的「视觉回归连续两轮 0.000%」不成立：`16-link-completion` 因状态栏 save-state 的墙钟时间在两次运行间抖动 0.042% / 0.031%。v0.5.2 冻结 mock 的 `Date` 后 `--threshold 0` 零容差连跑两轮均 OK=42 | 已闭合（v0.5.2） |
+| 15 | 口径 | v0.5.1 声称的「视觉回归连续两轮 0.000%」不成立：`16-link-completion` 因状态栏 save-state 的墙钟时间在两次运行间抖动 0.042% / 0.031%。v0.5.2 冻结 mock 的 `Date` 后墙钟抖动消失，但 v0.5.2 / v0.5.3 声称的「零容差连跑两轮均 OK=42」是**基于两轮幸运样本的过度声称**。v0.6.0 S2 实测 4 轮零容差：3 轮全清、第 4 轮 `16-link-completion` 差 0.003%（96 像素，补全弹窗左缘亚像素位置）。加 `getAnimations().finish()` 收尾后模态浮层的偶发抖动（0.002–0.004%）消失，补全弹窗的亚像素抖动仍在。抖动量比默认阈值 0.1% 小 40 倍，门禁判定不受影响 | **未闭合**：补全弹窗定位留 v0.6.0 S10（该步装 `drawSelection()`、改光标与选区渲染） |
 
 ## 4. M4 输入
 

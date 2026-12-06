@@ -306,7 +306,7 @@
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
   background: var(--shell);
-  box-shadow: var(--shadow-modal);
+  box-shadow: var(--shadow-menu);
   list-style: none;
 }
 
