@@ -89,6 +89,23 @@ export function StatusBar({
         </span>
         <span className={styles.item} data-testid="index-state">
           {indexText}
+          {index?.state === "indexing" && index.total > 0 && (
+            // v0.6.0 S3：索引进度此前只有「索引中 12/40」文本，读不出速率与剩余。
+            // 数据源（index.progress 事件）早已有 done/total，此前未消费。
+            <span
+              className={styles.indexTrack}
+              role="progressbar"
+              aria-label="索引进度"
+              aria-valuemin={0}
+              aria-valuemax={index.total}
+              aria-valuenow={index.done}
+            >
+              <span
+                className={styles.indexFill}
+                style={{ width: `${Math.round((index.done / index.total) * 100)}%` }}
+              />
+            </span>
+          )}
         </span>
         <div className={styles.errorWrap} ref={errorRef}>
           <button

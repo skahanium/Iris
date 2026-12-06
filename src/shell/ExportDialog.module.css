@@ -169,6 +169,8 @@
   height: 100%;
   background: var(--accent);
   border-radius: var(--radius-xs);
+  /* v0.6.0 S3：此前宽度跳变（阶段推进时 pct 直接换值），加过渡让推进可读。 */
+  transition: width var(--dur-base) var(--ease);
 }
 
 .failTitle {

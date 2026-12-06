@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Modal } from "../Modal";
 
 afterEach(() => {
@@ -73,7 +73,7 @@ describe("Modal", () => {
     expect(document.activeElement).toBe(second);
   });
 
-  it("关闭后焦点回到触发按钮，背景 inert 恢复", () => {
+  it("关闭后焦点回到触发按钮，背景 inert 恢复（退场期间保持 inert）", async () => {
     const root = document.createElement("div");
     root.id = "root";
     document.body.prepend(root);
@@ -84,18 +84,58 @@ describe("Modal", () => {
     expect(root.hasAttribute("inert")).toBe(true);
     expect(document.activeElement?.textContent).toBe("第一项");
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(root.hasAttribute("inert")).toBe(false);
+    // v0.6.0 S3：退场期间浮层仍在 DOM、背景仍 inert、焦点**未**还原——否则背景在
+    // 浮层还在淡出时就可交互、焦点跳到正在淡出的浮层后面。
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+    expect(root.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).not.toBe(trigger);
+    await waitFor(() => {
+      expect(root.hasAttribute("inert")).toBe(false);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("Esc 与背景点击关闭；关闭后焦点还原", () => {
+  it("退场中重开不会泄漏 inert（inertDepth 引用计数）", async () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    document.body.prepend(root);
+    render(<TriggerHarness />, { container: root });
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    expect(root.hasAttribute("inert")).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    // 退场定时器还没走完就重开：effect 重跑会清掉还原定时器，若同时再 pushInert
+    // 会让 inertDepth 永久停在 1，背景再也解不了冻。
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    expect(root.hasAttribute("inert")).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(root.hasAttribute("inert")).toBe(false);
+    });
+  });
+
+  it("Esc 与背景点击关闭；退场后卸载", async () => {
     const onClose = vi.fn();
     render(<Harness onClose={onClose} />);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // v0.6.0 S3：关闭不再即时卸载，退场 --dur-exit 后才卸载。
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
     fireEvent.click(screen.getByRole("button", { name: "重开" }));
     fireEvent.mouseDown(screen.getByTestId("modal-backdrop"));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("退场期间点背景不再重复触发 onClose", () => {
+    const onClose = vi.fn();
+    render(<Harness onClose={onClose} />);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // 退场中浮层 pointer-events: none（CSS），且 onMouseDown 里有 exiting 守卫。
+    fireEvent.mouseDown(screen.getByTestId("modal-backdrop"));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

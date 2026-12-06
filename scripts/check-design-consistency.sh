@@ -120,6 +120,32 @@ else:
             )
     print(f"  mermaid 兜底表：{len(fallbacks)} 项已对拍")
 
+# ── 1b) motion.ts 的 MOTION_TOKEN_FALLBACK vs tokens.css 浅色块 ──────────
+# JS 侧 setTimeout 读不到 CSS（jsdom 不加载 CSS Modules），故留兜底表；兜底值必须
+# 与 tokens.css 一致，否则真实应用里退场时长与 CSS 动画时长对不上（v0.6.0 S3）。
+motion_src = (root / "src/shell/motion.ts").read_text(encoding="utf-8")
+motion_table = re.search(
+    r"MOTION_TOKEN_FALLBACK[^=]*=\s*\{(.*?)\n\};", motion_src, re.S
+)
+if not motion_table:
+    failures.append("motion.ts 找不到 MOTION_TOKEN_FALLBACK 表")
+else:
+    motion_fallbacks = {
+        m.group(1): norm(m.group(2).strip().strip(",").strip("'\""))
+        for m in re.finditer(r'"(--[a-z0-9-]+)"\s*:\s*(.+?)\s*,?\s*$', motion_table.group(1), re.M)
+    }
+    if not motion_fallbacks:
+        failures.append("MOTION_TOKEN_FALLBACK 表解析为空（正则未匹配）")
+    for name, fallback in motion_fallbacks.items():
+        actual = declared.get(name)
+        if actual is None:
+            failures.append(f"tokens.css 浅色块缺少 {name}（motion 兜底表里有）")
+        elif actual != fallback:
+            failures.append(
+                f"{name} 兜底值与 tokens.css 不一致：兜底 {fallback!r} vs tokens {actual!r}"
+            )
+    print(f"  motion 兜底表：{len(motion_fallbacks)} 项已对拍")
+
 # ── 2) 断点：breakpoints.ts vs CSS @media ─────────────────────────────
 bp_src = (root / "src/shell/breakpoints.ts").read_text(encoding="utf-8")
 consts = {

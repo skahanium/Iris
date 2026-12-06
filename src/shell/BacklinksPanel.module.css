@@ -247,7 +247,8 @@
 }
 
 .panel[data-closing="true"] {
-  animation: slideOut var(--dur-base) var(--ease) forwards;
+  /* v0.6.0 S3：退场统一走 --dur-exit / --ease-in（此前用 --dur-base / --ease）。 */
+  animation: slideOut var(--dur-exit) var(--ease-in) forwards;
 }
 
 @keyframes slideOut {

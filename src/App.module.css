@@ -10,17 +10,34 @@
   min-height: 0;
 }
 
-.sidebar[hidden] {
-  display: none;
-}
-
+/*
+ * v0.6.0 S3：侧栏收起此前走 `hidden` → display:none，**不可过渡**（spec §3.5
+ * 「不可过渡的量不得用 display 切换」）。改为宽度过渡 + inert（inert 让收起后的
+ * 内容退出 a11y 树与焦点序，等价于 hidden 的可访问性效果）。
+ * 宽度由 App.tsx 以 inline `--sidebar-w` 注入（此前是 inline `width`，class 无法
+ * 覆盖 inline，所以收起的 `width: 0` 必须靠 CSS 变量）。
+ */
 .sidebar {
   width: var(--sidebar-w);
   flex-shrink: 0;
+  overflow: hidden;
   border-right: 1px solid var(--hairline);
   background: var(--shell);
   display: flex;
   flex-direction: column;
+  transition:
+    width var(--dur-base) var(--ease),
+    border-color var(--dur-base) var(--ease);
+}
+
+.sidebar[data-collapsed="true"] {
+  width: 0;
+  border-right-color: transparent;
+}
+
+/* 拖拽进行中禁用过渡（spec §3.5）：Resizer 在 pointerdown/up 期间给根打标记。 */
+:global(:root[data-resizing="true"]) .sidebar {
+  transition: none;
 }
 
 .sideResizer {

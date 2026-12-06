@@ -226,6 +226,15 @@
   transition: color var(--dur-fast) var(--ease);
 }
 
+/* v0.6.0 S3：caret 朝向过渡——单图标 rotate，展开为 90°。 */
+.caretIcon {
+  transition: transform var(--dur-base) var(--ease);
+}
+
+.caretIcon[data-open="true"] {
+  transform: rotate(90deg);
+}
+
 /*
  * 命中区扩到 24×24（spec §3.5）：视觉保持 16px（图标网格），
  * 直接放大盒子会让树层级缩进错位。用伪元素外扩，不占布局空间。

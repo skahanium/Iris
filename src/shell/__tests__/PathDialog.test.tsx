@@ -63,6 +63,11 @@ describe("PathDialog", () => {
         onClose={onClose}
       />,
     );
-    expect(screen.queryByLabelText("目标文件夹")).toBeNull();
+    // v0.6.0 S3：关闭不再即时卸载——退场 --dur-exit 期间浮层仍在（Modal 的 exiting
+    // 状态机），退场结束才卸载。
+    expect(screen.queryByLabelText("目标文件夹")).not.toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByLabelText("目标文件夹")).toBeNull();
+    });
   });
 });

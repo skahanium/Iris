@@ -5,7 +5,7 @@
   justify-content: center;
   background: var(--overlay);
   z-index: var(--z-overlay);
-  animation: fade var(--dur-base) var(--ease);
+  animation: fade var(--dur-enter) var(--ease);
 }
 
 .dialogBackdrop {
@@ -31,7 +31,7 @@
      用 none——同一语言里两套。 */
   box-shadow: none;
   overflow: hidden;
-  animation: rise var(--dur-base) var(--ease);
+  animation: rise var(--dur-enter) var(--ease);
 }
 
 .dialogPanel {
@@ -57,6 +57,38 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+/*
+ * v0.6.0 S3 退场：Modal 在 open→false 后多挂 --dur-exit（见 Modal.tsx 的 exiting
+ * 状态机），期间背景保持 inert、焦点不还原。退场期间浮层不可点（pointer-events）。
+ * 进场用 --ease（ease-out），退场用 --ease-in。
+ */
+.backdrop[data-exiting="true"] {
+  animation: fadeOut var(--dur-exit) var(--ease-in) forwards;
+  pointer-events: none;
+}
+
+.backdrop[data-exiting="true"] .panel {
+  animation: sink var(--dur-exit) var(--ease-in) forwards;
+}
+
+@keyframes fadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sink {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(0.98);
   }
 }
 

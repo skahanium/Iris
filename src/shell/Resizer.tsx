@@ -36,6 +36,9 @@ export function Resizer({
       start: orientation === "vertical" ? event.clientX : event.clientY,
       value,
     };
+    // v0.6.0 S3：拖拽期间禁用被拖元素的宽度过渡（spec §3.5）——否则每次 pointermove
+    // 都被 transition 拖慢，拖拽手感发黏。CSS 侧按 :root[data-resizing] 关闭过渡。
+    document.documentElement.dataset.resizing = "true";
     const move = (ev: globalThis.PointerEvent) => {
       const state = drag.current;
       if (!state) return;
@@ -44,6 +47,7 @@ export function Resizer({
     };
     const up = () => {
       drag.current = null;
+      delete document.documentElement.dataset.resizing;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
     };

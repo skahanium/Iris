@@ -102,11 +102,19 @@ textarea {
   --state-selected: color-mix(in srgb, var(--accent) 12%, transparent);
   --state-active: color-mix(in srgb, var(--accent) 16%, transparent);
 
-  /* 动效：120–200ms ease-out，不做弹跳 */
+  /*
+   * 动效（spec §3.5 v0.41）：120–200ms，不做弹跳。
+   * --dur-enter / --dur-exit 把「进场」与「退场」拆开——退场比进场快是惯例，
+   * 此前两者混用 --dur-base / --dur-fast，JS 侧还写死 160 与 `hold - 120`。
+   * --ease（ease-out）用于进场，--ease-in 用于退场。
+   */
   --dur-fast: 120ms;
   --dur-base: 160ms;
   --dur-slow: 200ms;
+  --dur-enter: 160ms;
+  --dur-exit: 120ms;
   --ease: ease-out;
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 
   /* 焦点与阴影 */
   --focus-outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);

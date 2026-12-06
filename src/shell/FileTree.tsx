@@ -23,7 +23,6 @@ import { newFolderErrorText, scanWarningLabel } from "./copy";
 import {
   BoardIcon,
   CheckIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
   ChevronsDownIcon,
   ChevronsUpIcon,
@@ -1330,7 +1329,13 @@ function FolderRow({
             onCaret?.();
           }}
         >
-          {open ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+          {/* v0.6.0 S3：此前是 ChevronDown / ChevronRight 二选一——展开/收起是硬切，
+              没有过渡。改为单图标 + CSS rotate（data-open 由 CSS 消费）。 */}
+          <ChevronRightIcon
+            size={12}
+            className={styles.caretIcon}
+            data-open={open ? "true" : undefined}
+          />
         </span>
       ) : (
         <span className={styles.caretSpacer} />

@@ -37,6 +37,25 @@
   white-space: nowrap;
 }
 
+/* v0.6.0 S3：索引进度条——2px 细线，与导出进度条同一语言（发丝轨道 + 朱砂填充）。 */
+.indexTrack {
+  display: inline-block;
+  width: 48px;
+  height: 2px;
+  margin-left: var(--sp-1);
+  vertical-align: middle;
+  border-radius: var(--radius-pill);
+  background: var(--hairline);
+  overflow: hidden;
+}
+
+.indexFill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--dur-base) var(--ease);
+}
+
 .vault {
   display: flex;
   min-width: 0;
