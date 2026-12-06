@@ -90,15 +90,31 @@ class TableBlockWidget extends WidgetType {
     super();
   }
   eq(other: TableBlockWidget): boolean {
-    return (
-      other.ctx.block.from === this.ctx.block.from &&
-      other.ctx.text === this.ctx.text &&
-      selKey(other.ui) === selKey(this.ui)
-    );
+    // 选区（ui）**不参与** widget 身份。
+    //
+    // 此前 eq() 含 selKey(other.ui)，于是每次选区变化都销毁并重建 widget DOM，而
+    // 拖选状态机（dragFrom / dragged / colDrag）是 bindEvents 的闭包变量，随 DOM
+    // 一起销毁：mousedown 置 dragFrom → 第一次 mousemove dispatch → DOM 重建 →
+    // 新闭包 dragFrom=null、dragged=false → 后续 mousemove 全部早退 → mouseup 命中
+    // 「单击」分支把光标跳进表块源码并 setTableUi.of(null) 清空选区。拖选与 shift
+    // 扩选因此都产不出可存活的选区，`table.mergeCells`（唯一需要 ui.sel 的命令）
+    // 经鼠标不可达——这正是 ADR-0017 主观判据所指的「选中」，而裁定记录写的是
+    // 「已交付为全量实现本体」。
+    //
+    // 选区样式改为原地更新（applySelection），不再经 toDOM 重绘。
+    return other.ctx.block.from === this.ctx.block.from && other.ctx.text === this.ctx.text;
   }
   ignoreEvent(): boolean {
     return true; // 选中/点击自持处理
   }
+
+  /** 拖选状态：必须跨 DOM 重建存活，故放实例字段而非 bindEvents 闭包。 */
+  private dragFrom: { r: number; c: number } | null = null;
+  private dragged = false;
+  private colDrag: { c: number; startX: number; widths: number[] } | null = null;
+  /** 键盘 shift+方向键的选区锚点（表格光标 active 是移动端，锚点另记）。 */
+  private kbAnchor: { r: number; c: number } | null = null;
+
   toDOM(view: EditorView): HTMLElement {
     const g = this.ctx.grid;
     const wrap = document.createElement("span");
@@ -107,41 +123,95 @@ class TableBlockWidget extends WidgetType {
     table.className = "cm-table";
     table.setAttribute("data-longform", "table");
     table.setAttribute("data-longform-state", "rendered");
-    const sel = this.ui?.blockFrom === this.ctx.block.from ? this.ui.sel : null;
-    const active = this.ui?.blockFrom === this.ctx.block.from ? this.ui.active : null;
+    // 键盘可达 + 读屏语义：此前零 role / 零 tabIndex / 零 aria-*（全仓唯一），
+    // 键盘与读屏用户完全无法使用表格组件。role="grid" 会覆盖原生 table 语义，
+    // 故 row / gridcell / columnheader 必须显式声明。
+    table.setAttribute("role", "grid");
+    table.setAttribute("aria-label", `表格，${g.rows} 行 ${g.cols} 列`);
+    table.tabIndex = 0;
     for (let r = 0; r < g.rows; r++) {
       const tr = document.createElement("tr");
+      tr.setAttribute("role", "row");
+      tr.setAttribute("aria-rowindex", String(r + 1));
       for (let c = 0; c < g.cols; c++) {
         const a = g.slot[r][c].anchor;
         const origin = anchorOrigin(g, r, c);
         if (origin[0] !== r || origin[1] !== c) continue; // 续格不输出
         const td = document.createElement(a.header ? "th" : "td");
         td.textContent = a.text;
+        td.setAttribute("role", a.header ? "columnheader" : "gridcell");
+        td.setAttribute("aria-colindex", String(c + 1));
+        if (a.header) td.setAttribute("scope", "col");
         if (a.colspan > 1) td.colSpan = a.colspan;
         if (a.rowspan > 1) td.rowSpan = a.rowspan;
         td.dataset.r = String(r);
         td.dataset.c = String(c);
-        if (inSel(sel, r, c, a)) td.classList.add("cm-table-sel");
-        if (active && active.r === r && active.c === c) td.classList.add("cm-table-active");
         tr.appendChild(td);
       }
       table.appendChild(tr);
     }
     wrap.appendChild(table);
+    applySelection(table, g, this.ui, this.ctx.block.from);
     this.bindEvents(wrap, view, g);
     return wrap;
   }
 
   private bindEvents(root: HTMLElement, view: EditorView, g: Grid): void {
     const table = root.querySelector("table") as HTMLTableElement;
-    const cellAt = (ev: MouseEvent): { r: number; c: number } | null => {
-      const el = (ev.target as HTMLElement | null)?.closest("td,th") as HTMLElement | null;
+    const blockFrom = this.ctx.block.from;
+    const cellAt = (target: EventTarget | null): { r: number; c: number } | null => {
+      // mouseup 挂 window 后 target 可能是 window 本身（无 closest），必须先判 Element。
+      if (!(target instanceof Element)) return null;
+      const el = target.closest("td,th") as HTMLElement | null;
       if (!el || !root.contains(el)) return null;
       return { r: Number(el.dataset.r), c: Number(el.dataset.c) };
     };
-    let dragFrom: { r: number; c: number } | null = null;
-    let dragged = false;
-    let colDrag: { c: number; startX: number; widths: number[] } | null = null;
+    const currentUi = () => view.state.field(tableUiField);
+    const sync = () => applySelection(table, g, currentUi(), blockFrom);
+    const setUi = (ui: TableUi | null) => {
+      view.dispatch({ effects: setTableUi.of(ui) });
+      sync();
+    };
+    const enterSource = (cell: { r: number; c: number }) => {
+      // 单击 / Enter：光标进单元格源码（选中态清空，编辑走文本）
+      const a = g.slot[cell.r][cell.c].anchor;
+      const pos = a.from !== undefined ? blockFrom + a.from : blockFrom;
+      view.dispatch({ selection: { anchor: pos }, effects: setTableUi.of(null) });
+      sync();
+    };
+
+    // mousemove / mouseup 挂 window：挂 root 时指针离开表格就收不到 mouseup，
+    // colDrag 永久保留 → 下次指针移回表格会继续改列宽（卡死态）。
+    const onMove = (ev: MouseEvent) => {
+      if (this.colDrag) {
+        ev.preventDefault();
+        const w = Math.max(32, this.colDrag.widths[this.colDrag.c] + (ev.clientX - this.colDrag.startX));
+        this.colDrag.widths[this.colDrag.c] = w;
+        applyWidths(table, g, this.colDrag.widths);
+        colWidthCache.set(String(blockFrom), [...this.colDrag.widths]);
+        return;
+      }
+      if (!this.dragFrom || ev.buttons === 0) return;
+      const cell = cellAt(ev.target);
+      if (!cell) return;
+      this.dragged = true;
+      setUi({ blockFrom, sel: normSel(this.dragFrom, cell), active: this.dragFrom });
+    };
+    const onUp = (ev: MouseEvent) => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      if (this.colDrag) {
+        this.colDrag = null;
+        return;
+      }
+      const cell = cellAt(ev.target) ?? this.dragFrom;
+      const wasDragged = this.dragged;
+      this.dragFrom = null;
+      this.dragged = false;
+      if (!cell || wasDragged) return;
+      enterSource(cell);
+    };
+
     root.addEventListener("mousedown", (ev) => {
       const el = (ev.target as HTMLElement | null)?.closest("td,th") as HTMLElement | null;
       if (!el) return;
@@ -153,70 +223,80 @@ class TableBlockWidget extends WidgetType {
         const widths = measureWidths(table, g);
         table.style.tableLayout = "fixed";
         applyWidths(table, g, widths);
-        colDrag = { c: Number(el.dataset.c), startX: ev.clientX, widths };
+        this.colDrag = { c: Number(el.dataset.c), startX: ev.clientX, widths };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
         return;
       }
-      const cell = cellAt(ev);
+      const cell = cellAt(ev.target);
       if (!cell) return;
       ev.preventDefault();
-      dragFrom = cell;
-      dragged = false;
+      this.dragFrom = cell;
+      this.dragged = false;
+      this.kbAnchor = null;
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
       if (ev.shiftKey) {
         // shift+点选：扩选区（不移光标）
-        const prev = this.ui?.blockFrom === this.ctx.block.from ? this.ui.active : null;
+        const ui = currentUi();
+        const prev = ui?.blockFrom === blockFrom ? ui.active : null;
         const from = prev ?? cell;
-        dragged = true;
-        view.dispatch({
-          effects: setTableUi.of({
-            blockFrom: this.ctx.block.from,
-            sel: normSel(from, cell),
-            active: from,
-          }),
-        });
+        this.dragged = true;
+        setUi({ blockFrom, sel: normSel(from, cell), active: from });
       }
     });
-    root.addEventListener("mousemove", (ev) => {
-      if (colDrag) {
-        ev.preventDefault();
-        const w = Math.max(32, colDrag.widths[colDrag.c] + (ev.clientX - colDrag.startX));
-        colDrag.widths[colDrag.c] = w;
-        applyWidths(table, g, colDrag.widths);
-        colWidthCache.set(String(this.ctx.block.from), [...colDrag.widths]);
-        return;
+
+    // 键盘导航：方向键移动 active（表格光标），shift+方向键从锚点扩选，
+    // Enter/Space 进源码，Escape 清选区。此前完全无键盘入口。
+    table.addEventListener("keydown", (ev) => {
+      const ui = currentUi();
+      const active = ui?.blockFrom === blockFrom ? ui.active : null;
+      const move = (dr: number, dc: number) => {
+        const base = active ?? { r: 0, c: 0 };
+        const next = {
+          r: Math.min(g.rows - 1, Math.max(0, base.r + dr)),
+          c: Math.min(g.cols - 1, Math.max(0, base.c + dc)),
+        };
+        if (ev.shiftKey) {
+          const anchor = this.kbAnchor ?? base;
+          this.kbAnchor = anchor;
+          setUi({ blockFrom, sel: normSel(anchor, next), active: next });
+        } else {
+          this.kbAnchor = next;
+          setUi({ blockFrom, sel: null, active: next });
+        }
+      };
+      switch (ev.key) {
+        case "ArrowUp":
+          move(-1, 0);
+          break;
+        case "ArrowDown":
+          move(1, 0);
+          break;
+        case "ArrowLeft":
+          move(0, -1);
+          break;
+        case "ArrowRight":
+          move(0, 1);
+          break;
+        case "Escape":
+          this.kbAnchor = null;
+          setUi(null);
+          break;
+        case "Enter":
+        case " ":
+          if (!active) return;
+          enterSource(active);
+          break;
+        default:
+          return;
       }
-      if (!dragFrom || ev.buttons === 0) return;
-      const cell = cellAt(ev);
-      if (!cell) return;
-      dragged = true;
-      view.dispatch({
-        effects: setTableUi.of({
-          blockFrom: this.ctx.block.from,
-          sel: normSel(dragFrom, cell),
-          active: dragFrom,
-        }),
-      });
+      ev.preventDefault();
+      ev.stopPropagation();
     });
-    root.addEventListener("mouseup", (ev) => {
-      if (colDrag) {
-        colDrag = null;
-        return;
-      }
-      const cell = cellAt(ev);
-      dragFrom = null;
-      if (!cell) return;
-      if (!dragged) {
-        // 单击：光标进单元格源码（选中态清空，编辑走文本）
-        const a = g.slot[cell.r][cell.c].anchor;
-        const at = this.ctx.block.from;
-        const pos = a.from !== undefined ? at + a.from : at;
-        view.dispatch({
-          selection: { anchor: pos },
-          effects: setTableUi.of(null),
-        });
-      }
-    });
+
     // 应用会话内缓存列宽（装饰重建后不丢）
-    const cached = colWidthCache.get(String(this.ctx.block.from));
+    const cached = colWidthCache.get(String(blockFrom));
     if (cached) {
       table.style.tableLayout = "fixed";
       applyWidths(table, g, cached);
@@ -224,9 +304,31 @@ class TableBlockWidget extends WidgetType {
   }
 }
 
-function selKey(ui: TableUi | null): string {
-  if (!ui) return "none";
-  return `${ui.blockFrom}:${ui.active?.r},${ui.active?.c}:${ui.sel ? `${ui.sel.r0},${ui.sel.c0},${ui.sel.r1},${ui.sel.c1}` : "-"}`;
+/**
+ * 选区样式原地更新（不重建 DOM）：`.cm-table-sel` / `.cm-table-active` 与
+ * `aria-selected`。widget 身份不含选区（见 eq()），故选区变化只能走这里。
+ */
+function applySelection(
+  table: HTMLTableElement,
+  g: Grid,
+  ui: TableUi | null,
+  blockFrom: number,
+): void {
+  const mine = ui?.blockFrom === blockFrom ? ui : null;
+  const sel = mine?.sel ?? null;
+  const active = mine?.active ?? null;
+  for (const el of table.querySelectorAll<HTMLElement>("td,th")) {
+    const r = Number(el.dataset.r);
+    const c = Number(el.dataset.c);
+    const a = g.slot[r]?.[c]?.anchor;
+    if (!a) continue;
+    const isSel = inSel(sel, r, c, a);
+    const isActive = !!active && active.r === r && active.c === c;
+    el.classList.toggle("cm-table-sel", isSel);
+    el.classList.toggle("cm-table-active", isActive);
+    if (isSel) el.setAttribute("aria-selected", "true");
+    else el.removeAttribute("aria-selected");
+  }
 }
 
 function normSel(

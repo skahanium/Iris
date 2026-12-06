@@ -265,19 +265,78 @@ describe("表格组件：组合输入不破坏表结构（ADR-0017②）", () =>
   it("列宽拖拽只改视图本地宽度，不写盘", () => {
     const view = mount(DOC);
     const before = view.state.doc.toString();
+    const table = view.contentDOM.querySelector(".cm-table") as HTMLTableElement;
     const td = view.contentDOM.querySelector(".cm-table td") as HTMLElement;
     td.getBoundingClientRect = () =>
       ({ left: 0, top: 0, right: 100, bottom: 32, width: 100, height: 32, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     td.dispatchEvent(
       new MouseEvent("mousedown", { bubbles: true, clientX: 99, buttons: 1 }),
     );
-    view.contentDOM.dispatchEvent(
+    td.dispatchEvent(
       new MouseEvent("mousemove", { bubbles: true, clientX: 129, buttons: 1 }),
     );
-    view.contentDOM.dispatchEvent(
-      new MouseEvent("mouseup", { bubbles: true, clientX: 129 }),
-    );
+    td.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 129 }));
+    // 此前 mousemove / mouseup 派发在祖先 contentDOM，而监听器挂在 root（后代）——
+    // 事件向上冒泡永远不经过 root，拖拽逻辑一行未执行，唯一断言「文档未变」恒真，
+    // acceptance 的「列宽 PASS」因此无依据。现监听器挂 window（祖先），从 td 冒泡
+    // 即可到达；tableLayout=fixed 只在 colDrag 分支设置，是「分支真的跑了」的信号。
+    expect(table.style.tableLayout).toBe("fixed");
     expect(view.state.doc.toString()).toBe(before);
+  });
+
+  it("拖选产出可存活的选区（eq() 含选区会重建 DOM 摧毁拖选状态机）", () => {
+    const view = mount(DOC);
+    const cells = [
+      ...view.contentDOM.querySelectorAll<HTMLElement>(".cm-table td, .cm-table th"),
+    ];
+    expect(cells.length).toBeGreaterThan(1);
+    const [a, b] = cells;
+    // jsdom 的 getBoundingClientRect() 全零 → 单元格右缘列宽拖拽带是 [right-4,
+    // right+2] = [-4, 2]，clientX 缺省 0 会落进带里被当成列宽拖拽。给 10 明确避开。
+    a.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, buttons: 1, clientX: 10 }));
+    b.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, buttons: 1, clientX: 10 }));
+    b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, buttons: 0, clientX: 10 }));
+    // 修复前：第一次 mousemove dispatch → eq() 因 selKey 变化判不等 → DOM 重建 →
+    // 新闭包 dragFrom=null / dragged=false → 后续 mousemove 早退 → mouseup 命中
+    // 「单击」分支把光标跳进源码并清空选区。拖选与 shift 扩选都产不出可存活选区，
+    // table.mergeCells（唯一需要 ui.sel 的命令）经鼠标不可达。
+    expect(view.contentDOM.querySelectorAll(".cm-table-sel").length).toBeGreaterThan(0);
+    expect(view.contentDOM.querySelector('[aria-selected="true"]')).not.toBeNull();
+  });
+
+  it("shift+点选扩选区（不移光标）", () => {
+    const view = mount(DOC);
+    const first = view.contentDOM.querySelector<HTMLElement>(".cm-table td, .cm-table th");
+    expect(first).not.toBeNull();
+    first!.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, buttons: 1, shiftKey: true, clientX: 10 }),
+    );
+    // mousedown 里的 shift 分支会 dispatch；旧实现因此重建 DOM，必须重新查询才能
+    // 拿到活节点——否则 mouseup 派发在被销毁的旧节点上，测试恒过（不构成保护）。
+    const second = view.contentDOM.querySelectorAll<HTMLElement>(
+      ".cm-table td, .cm-table th",
+    )[1];
+    expect(second).toBeDefined();
+    second.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, buttons: 0, clientX: 10 }));
+    expect(view.contentDOM.querySelectorAll(".cm-table-sel").length).toBeGreaterThan(0);
+  });
+
+  it("键盘可达：grid 语义 + 方向键移动 active + shift 扩选", () => {
+    const view = mount(DOC);
+    const table = view.contentDOM.querySelector(".cm-table") as HTMLTableElement;
+    // 此前零 role / 零 tabIndex / 零 aria-*（全仓唯一），键盘与读屏完全不可用。
+    expect(table.getAttribute("role")).toBe("grid");
+    expect(table.tabIndex).toBe(0);
+    expect(table.querySelectorAll('[role="row"]').length).toBeGreaterThan(0);
+    expect(
+      table.querySelectorAll('[role="gridcell"], [role="columnheader"]').length,
+    ).toBeGreaterThan(0);
+    table.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(view.contentDOM.querySelectorAll(".cm-table-active").length).toBe(1);
+    table.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true }),
+    );
+    expect(view.contentDOM.querySelectorAll(".cm-table-sel").length).toBeGreaterThan(0);
   });
 });
 
