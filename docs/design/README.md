@@ -1,6 +1,6 @@
 # 「砚」设计基线 · v1（评审稿）
 
-> 2026-11-27 评审 · 依据 [spec §3.5](../spec.md) 视觉契约（v0.40）· 2026-12-05 状态：**设计基线 v1 + v0.2.4 视觉精修 + v0.5.0 视觉缺陷修复；屏 1/2/4/5/6/7/8 已实现（屏 7/8 为 M2 S0 补齐的视图基线）**
+> 2026-11-27 评审 · 依据 [spec §3.5](../spec.md) 视觉契约（v0.41）· 2026-12-05 状态：**设计基线 v1 + v0.2.4 视觉精修 + v0.5.0 视觉缺陷修复；屏 1/2/4/5/6/7/8 已实现（屏 7/8 为 M2 S0 补齐的视图基线）**
 > v0.2.5 为地基收口、v0.2.6 为自检补丁，均无视觉变更；v0.5.0（M3 S3.5）只做「实现与已写契约冲突」与「明确 bug」的修复，**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**——需要改契约的部分见下方「v0.6.0 待办」。
 > 形态：HTML 静态稿（[mockups/](mockups/)），颜色/字体只经 `src/design/tokens.css`；版本号、命令数、文档数均为目标态示意，不是 M0 现状。
 
@@ -140,7 +140,7 @@
 
 ## v0.5.0 视觉缺陷修复（2026-12-05 · M3 S3.5）
 
-> 施工文档：[m3/s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.40
+> 施工文档：[m3/s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.41
 > 准入判据：只做「实现与已写契约冲突」或「明确 bug」；**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**。
 
 ### 修正的明确 bug
@@ -220,7 +220,12 @@
 - **排版契约兑现**：标题 1.5/1.3/1.15、段距 0.75em、代码块/引用/列表/分割线样式、语法高亮——需新增 `@codemirror/language` + `@lezer/highlight` 直接依赖（两者已在 pnpm store，但 `nodeLinker: isolated` 下未被提升，直接 import 会 TS2307）。
 - **KaTeX 对齐**：字号 1.21em → 对齐正文、`font-display` 预热字体、`MathWidget.estimatedHeight`（MermaidWidget 有，Math 没有 → 每次公式渲染都触发布局跳动）。
 - **光标平滑闪烁**（CM6 base 是 `steps(1) cm-blink 1.2s infinite` 硬闪）与当前行高亮。
-- **收敛硬编码**：51 处 `1px solid var(--hairline)` → `--border`；8 处 `inset 2px 0 0 var(--accent)` → `--selected-line`；14 处 `28px` → `--row-h`；15 处 `line-height` → `--lh-prose`；20 处 `font-weight` → `--fw-*`。
+- **收敛硬编码**（v0.6.0 S0 复核实测，原数字全部偏低、且两条映射**语义是错的**）：
+  - `1px solid var(--hairline)` **71** 处（CSS 66 + `DocEditor.tsx` 5）→ `--border`。另有 11 处非 `1px solid` 形态（`1px dashed` ×2、`2px solid` ×2、作 `color`/`background`/`color-mix`）需显式豁免或另设 token。
+  - `inset 2px 0 0 var(--accent)` **11** 处（CSS 10 + `DocEditor.tsx` 1）+ `inset 3px 0 0` **1** 处（`.toastError`，**错误**语义不是选中，需独立决策）→ `--selected-line`。另有 2 处 `inset 0 0 0 1px` 是键盘 cursor 环，不归此 token。
+  - `28px` **18** 处，其中 **3 处是 token 定义本身**（`--content-gutter` / `--row-h` / `--statusbar-h`），组件侧 **15** 处：`height` 11 + `min-height` 3（**控件高** → `--control-h`）+ `line-height` 1（行高 → `--row-h`）。**原写的「14 处 → `--row-h`」会把按钮高度绑到行高 token**——必须拆成 `--control-h` 与 `--row-h` 两个。另有 7 处同族控件高（`30px`×4、`32px`×2、`36px`×1）一并收口。
+  - `line-height` 字面量 **22** 处、**八档**（`0`×1 / `1`×2 / `1.4` / `1.5` / `1.6`×4 / `1.7`×8 / `1.75` / `1.8`×4）→ 建阶梯 `--lh-tight:1.4` / `--lh-ui:1.45` / `--lh-snug:1.6` / `--lh-normal:1.7` / `--lh-prose:1.8`。**原写的「15 处 → `--lh-prose`」对 19 处是错的**；且**必须豁免 `0`**（`SUPERSCRIPT_RE` 靠 `editor.css` 的 `line-height: 0` 识别上标类标记）与 `1`（图标/徽标居中）。
+  - `font-weight` 字面量 **31** 处（600×24 / 500×5 / 400×2）→ `--fw-regular:400` / `--fw-medium:500` / `--fw-semibold:600`。这是唯一可机械替换的一类。
 - **统一「选中」语言**为「12% 底 + 2px 朱砂左线」（面板 tab、大纲当前项、反链、数据库项各有各的）。
 - **`prefers-color-scheme` 首启兜底**（改 `appearance.ts` 默认值逻辑）。
 - **字体**：`docs/platforms.md:49` 已承诺「正文与标题随包捆绑思源宋体/黑体子集」，但 `deps/fonts/` 当前只有 `NotoSansCJKsc-Regular.otf`（无衬线，导出用）——契约缺口，属 M4。
