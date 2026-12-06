@@ -78,8 +78,18 @@ function isDelimiterRow(line: string): boolean {
 function splitGfmRow(line: string): Array<{ text: string; from: number; to: number }> {
   const out: Array<{ text: string; from: number; to: number }> = [];
   let s = line.trim();
-  const base = line.length - s.length;
-  if (s.startsWith("|")) s = s.slice(1);
+  // base 必须随裁剪同步推进：此前在裁掉前导竖线**之前**算 `line.length - s.length`，
+  // 于是每个单元格的 from/to 整体偏移 −1。实测 `"| 3 | 4 |"` 的 cell "3" 解析为
+  // [1,2]（真实起点 2）、`"|abc|def|"` 的 cell "abc" 解析为 [0,3]（真实起点 1）。
+  // 后果：resolveCell 用 `at >= a.from && at <= a.to` 定位，光标停在格末（刚打完字的
+  // 最自然位置）时落在区间外 → 返回 null → 命令**静默失效**；紧凑写法下更糟，光标会
+  // 落进**下一格**的区间，命令作用在错误的列。toGfm 恒定输出前导 `|`，所以组件自己
+  // 写出的每张表都带此缺陷。
+  let base = line.length - s.length;
+  if (s.startsWith("|")) {
+    s = s.slice(1);
+    base += 1;
+  }
   if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
   let segStart = 0;
   const pushSeg = (from: number, to: number) => {
@@ -214,13 +224,55 @@ function stripTags(s: string): string {
 }
 
 function decodeEntities(s: string): string {
+  // 数字实体必须先于命名实体处理。此前只认 lt/gt/quot/#39/nbsp/amp，于是手写表里的
+  // `&#8212;` / `&#x2014;` 解析后文本仍是字面实体，toHtml 的 escapeHtmlText 又把 `&`
+  // 转成 `&amp;` → 写盘变成 `&amp;#8212;`，渲染结果从「—」变成字面 `&#8212;` 且不可逆。
+  // fromCodePoint 对越界码点抛 RangeError → 冒泡到 parseBlock 的 catch → 坏表
+  // fail-closed（不猜、不静默丢内容）。
   return s
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h: string) => String.fromCodePoint(Number.parseInt(h, 16)))
+    .replace(/&#([0-9]+);/g, (_, d: string) => String.fromCodePoint(Number.parseInt(d, 10)))
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&");
+}
+
+/** 建模子集内的标签名（小写）。 */
+const HTML_SUBSET_TAGS = new Set(["table", "tr", "td", "th"]);
+/** 允许出现在 td / th 上的属性。 */
+const HTML_SUBSET_CELL_ATTRS = new Set(["colspan", "rowspan"]);
+
+/**
+ * 表块文本是否含**建模子集外**的构造；返回可读原因或 null。
+ *
+ * parseHtmlRows 只扫 `<tr>`、toHtml 只输出 `<table>`/`<tr>`/`<td|th>` + colspan/
+ * rowspan、parseHtmlRow 用 stripTags 剥掉内嵌标签——对这样一张表执行任何结构命令都会
+ * 整块重写并**静默丢弃** `<caption>`（整段题注）、`<colgroup>`、thead/tbody 分组、
+ * 全部属性、单元格内 `<b>`/`<em>`/`<code>`/`<a>`/`<br>`。spec §2.7 的拒绝规则是
+ * 「任何会丢失合并或表结构的转换必须拒绝执行并保持原形态」——丢 `<caption>` 就是丢表
+ * 结构，而此前 fail-closed 只覆盖「结构残缺」，不覆盖「结构合法但超出建模子集」。
+ */
+export function htmlSubsetViolation(text: string): string | null {
+  for (const m of text.matchAll(/<\s*(\/?)\s*([a-zA-Z][a-zA-Z0-9]*)/g)) {
+    const tag = m[2].toLowerCase();
+    if (!HTML_SUBSET_TAGS.has(tag)) {
+      return `含子集外标签 <${m[1] === "/" ? "/" : ""}${tag}>`;
+    }
+  }
+  for (const m of text.matchAll(/<\s*(table|tr)\b([^>]*)>/gi)) {
+    const attrs = m[2].trim();
+    if (attrs !== "") return `<${m[1].toLowerCase()}> 带属性（${attrs.slice(0, 40)}）`;
+  }
+  for (const m of text.matchAll(/<\s*(td|th)\b([^>]*)>/gi)) {
+    for (const a of m[2].matchAll(/([a-zA-Z-]+)\s*=/g)) {
+      if (!HTML_SUBSET_CELL_ATTRS.has(a[1].toLowerCase())) {
+        return `<${m[1].toLowerCase()}> 带子集外属性 ${a[1]}`;
+      }
+    }
+  }
+  return null;
 }
 
 function escapeHtmlText(s: string): string {

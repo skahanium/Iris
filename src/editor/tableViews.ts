@@ -29,6 +29,7 @@ import {
   deleteCol,
   deleteRow,
   hasMerges,
+  htmlSubsetViolation,
   insertCol,
   insertRow,
   mergeCells,
@@ -522,12 +523,21 @@ export const TABLE_COMMAND_ACTIONS: Record<string, TableAction> = {
   "table.deleteCol": { type: "deleteCol" },
 };
 
+/** 最近一次 runTableAction 的失败原因（供宿主给出可执行提示）；成功或无特定原因时为 null。 */
+let lastActionError: string | null = null;
+
+/** 最近一次表格命令的失败原因（子集闸门等需要区别于「不在可编辑表格中」的场景）。 */
+export function lastTableActionError(): string | null {
+  return lastActionError;
+}
+
 /**
  * 执行表格命令：以单条事务重写表块区间（写入边界）。
  * 当前单元格取 UI 选区/活动格，或光标所在的单元格（源码态）。
  * 无可操作目标返回 false（不发事务）。
  */
 export function runTableAction(view: EditorView, action: TableAction): boolean {
+  lastActionError = null;
   const state = view.state;
   const raw = state.doc.toString();
   const d = state.field(dialectField);
@@ -540,6 +550,16 @@ export function runTableAction(view: EditorView, action: TableAction): boolean {
         (sel.from <= b.to && sel.to >= b.from),
     ) ?? null;
   if (!block) return false;
+  // 子集闸门：结构合法但超出建模子集的 HTML 表，任何结构命令都会整块重写并静默丢弃
+  // caption / colgroup / thead / tbody / 属性 / 单元格内联标签——spec §2.7 要求「丢表
+  // 结构必须拒绝执行并保持原形态」。此前 fail-closed 只覆盖「结构残缺」。
+  if (block.kind === "html") {
+    const violation = htmlSubsetViolation(raw.slice(block.from, block.to));
+    if (violation) {
+      lastActionError = `表格含组件不支持的构造（${violation}），改写会丢失内容；请切源码模式手动编辑`;
+      return false;
+    }
+  }
   let grid: Grid;
   try {
     grid = parseBlock(block, raw);

@@ -12,6 +12,7 @@ import { missingAssets, invalidLinks, preserveRaw } from "../linkDisplay";
 import { dialectField } from "../longformViews";
 import { parseGfm, parseHtml, hasMerges, gridEquals } from "../tableGrid";
 import {
+  lastTableActionError,
   runTableAction,
   tableUiEffect,
   tableViewsExtension,
@@ -349,5 +350,50 @@ describe("表格组件：grid 语义与组件一致（防漂移）", () => {
     const tds = view.contentDOM.querySelectorAll(".cm-table td");
     expect(tds.length).toBe(3);
     expect(gridEquals(grid, parseHtml(html))).toBe(true);
+  });
+});
+
+describe("表格组件：子集外构造拒绝改写（v0.5.1 S2-2）", () => {
+  // 此前 fail-closed 只覆盖「结构残缺」，不覆盖「结构合法但超出建模子集」：
+  // 对含 caption / colgroup / thead / tbody / 属性 / 单元格内联标签的手写 HTML 表
+  // 执行任何结构命令都会整块重写并**静默丢弃**这些内容。spec §2.7 要求「任何会丢失
+  // 合并或表结构的转换必须拒绝执行并保持原形态」。
+  it("含 caption 的表：结构命令被拒绝，原文逐字节不变，并给出具体原因", () => {
+    const html = [
+      "<table>",
+      "  <caption>参数量对比</caption>",
+      "  <tr><th>模型</th><th>参数量</th></tr>",
+      "  <tr><td>A</td><td>7B</td></tr>",
+      "</table>",
+    ].join("\n");
+    const doc = `前。\n\n${html}\n\n后。`;
+    const view = mount(doc);
+    const before = view.state.doc.toString();
+    const block = blockOf(view);
+    view.dispatch({
+      effects: tableUiEffect({
+        blockFrom: block.from,
+        sel: null,
+        active: { r: 1, c: 0 },
+      }),
+    });
+    expect(runTableAction(view, { type: "insertRow", where: "below" })).toBe(false);
+    expect(lastTableActionError()).toContain("caption");
+    expect(view.state.doc.toString()).toBe(before);
+  });
+
+  it("子集内的表：结构命令正常执行", () => {
+    const html = "<table><tr><th>模型</th><th>参数量</th></tr><tr><td>A</td><td>7B</td></tr></table>";
+    const view = mount(`前。\n\n${html}\n\n后。`);
+    const block = blockOf(view);
+    view.dispatch({
+      effects: tableUiEffect({
+        blockFrom: block.from,
+        sel: null,
+        active: { r: 1, c: 0 },
+      }),
+    });
+    expect(runTableAction(view, { type: "insertRow", where: "below" })).toBe(true);
+    expect(lastTableActionError()).toBeNull();
   });
 });

@@ -58,6 +58,7 @@ import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
 import { dialectField } from "./editor/longformViews";
 import {
+  lastTableActionError,
   runTableAction,
   tableUiEffect,
   TABLE_COMMAND_ACTIONS,
@@ -2324,7 +2325,8 @@ export default function App() {
         const action = TABLE_COMMAND_ACTIONS[id];
         const ok = view && action ? runTableAction(view, action) : false;
         if (!ok) {
-          setToast("不在可编辑表格中", "error");
+          // 子集闸门等场景给出具体原因（改写会丢内容），否则用通用提示
+          setToast(lastTableActionError() ?? "不在可编辑表格中", "error");
         } else {
           focusEditor();
         }
