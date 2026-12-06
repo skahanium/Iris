@@ -85,3 +85,25 @@ v0.5.1 删除本节原有的一张 9 行残余表：它与 `results.md:37-51` �
 ## 5. 合入与 tag
 
 - `v0.5.0` 分支自 `main`（v0.4.2 收口后的提交）新建，S0–S7 提交后以 `--no-ff` 合入 `main`；合并提交打 annotated tag `v0.5.0`；合入后删除同名版本分支（避免 `refname is ambiguous`，AGENTS.md 版本纪律）。合并提交与 tag 的对象哈希记录在 [results.md](results.md) §5。
+
+## 6. v0.5.1 收口补丁验收（2026-12-06）
+
+> 分支 `v0.5.1`（自 `main` 的 `e5d243a` 新建）· 施工文档 [v0.5.1-closure.md](v0.5.1-closure.md) · 决策 [ADR-0023](../decisions.md) / [ADR-0024](../decisions.md)。
+> 本节只登记 v0.5.1 的验收；M3 主体验收见 §1–§5。
+
+| 步骤 | 项目 | 结果 | 证据 / 判据 |
+|---|---|---|---|
+| S1-1 | 插图三态：失败不再冒充 `rendered` | PASS | `figure_error=0` 断言（`accept-m3-s4.sh`）；`longformViews.test.ts` 断言 error 态 + 「〔插图不可用〕」占位。**修复前**：`settle()` 在 load / error / 无 url 三条路径都写 `rendered`，`figure>=1` 对失败态恒真 |
+| S1-2 | `linkDisplay` 让位长文方言：假链接与标记显隐 | PASS | 实机复测：`.cm-link-text` 命中数 1 → 0（「与重复」此前是 `rgb(176,58,46)` + underline，已在库基线里）；5 项新单测 |
+| S1-3 | 表格选中与键盘可达 | PASS | 负向验证：还原到修复前实现，拖选 / shift 扩选 / 键盘可达 3 项全红。`table.mergeCells` 此前经鼠标不可达（`eq()` 含 `selKey` → 选区变化重建 DOM → 拖选状态机随 DOM 销毁） |
+| S1-4 | 退回 mermaid `htmlLabels` + 基线重建 | PASS | 1px 位移特征消失（可由位移解释的变化仅 15.7%）；视觉回归 29 状态 / 39 张，连续两轮 0.000%；[ADR-0024](../decisions.md) |
+| S2-1 | 装饰层选区变化不再全文物化 | PASS | `longformViewsPerf.test.ts`：3 次选区变化的全文物化次数 9 → 3（仅创建时）；负向验证禁用缓存后测试红 |
+| S2-2 | widget 正确性（`eq()` / `estimatedHeight` / `atomicRanges` / 缓存键 / BOM / 子集闸门 / 锚点偏移） | PASS | `tableGrid.test.ts` 23 → 30、`tableViews.test.ts` 14 → 19；负向验证回退 `splitGfmRow` 与子集闸门后 3 项红 |
+| S3 | 设计 token 门禁硬化 + 存量清零 | PASS | `check-design-consistency.sh` 自检 9 条断言（1 正 8 负，**此前是假自检**）；主体 字面量 0 / 未定义 token 0 / `--muted` 文字色 0 / 热区 0；存量 129 → 0 |
+| S4 | 视觉对齐屏 9 / 屏 10 + 主按钮统一 + 可访问性 20 项 | PASS | 表格改横线 + `border-collapse: separate`；callout 正文降次要色；页边槽朱砂左线；脚注定义块折叠（spec §3.5 v0.39）；悬停预览对齐 `.cm-link-card`；主按钮统一为实墨底反白；3 个零规则类补齐 |
+| S5 | 导出浮层契约重写 | PASS | 失败态改「标题 + 可执行下一步 + `<details>` 折叠明细」（此前 guidance 是 905 字符的 GHC backtrace）；进度按 phase 去重上报全部阶段；`onFail` 让关闭浮层后的失败不再静默；`SAVE_FAILED` 独立错误码；初始焦点回退；导出三态进视觉回归 |
+| S6 | 证据链、门禁与 CI 治理 | PASS | 脏树守卫（`gates.sh` 拒绝脏树 + 记 `tree=`/`dirty=`）；视觉回归进 `gates.sh`（`CHROME_OK` 守卫）；nightly 补 `pnpm tauri build` 并接入 6 个 E1 脚本；`check-version --self-test` 补入；`check-doc-sync` 规则 5（已合入分支不得写成活分支，自检 13 条断言） |
+
+### v0.5.1 明确不做（留 M4 / v0.9.0）
+
+动效收口（120–200ms 全量）、外观偏好（字体 / 强调色 / 段首缩进）、连续一周真实个人 dogfood、spec §4.2 的 16ms 帧预算发布门、共享 `<Button>` 组件层。

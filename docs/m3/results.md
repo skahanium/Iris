@@ -65,3 +65,17 @@
 - 合并提交：`cac0553eb9f4d962a7ded6e2ceb97e76c61b9881`（`merge v0.5.0：M3 长文与导出（S0–S7）`，双亲 `545c8a4` + `4a6549e`）；tag 对象：`e0cab3528bf590b0a0ecce880f4506d8f9668c30`。
 - 合入后删除 `refs/heads/v0.5.0`，消除 `refname 'v0.5.0' is ambiguous`；分支内容已在 `main` 与 tag 中。
 - 旧 tag（`v0.4.x` 及更早）不动。
+
+## 6. v0.5.1 收口补丁（2026-12-06）
+
+- **范围**：修 S4–S7 审视确认的全部缺陷（4 条 P0 + 装饰层性能与正确性 + 设计 token 门禁 + 视觉对齐 + 可访问性 + 导出 UI 契约 + 证据链与 CI 治理）。不做 M4（`v0.9.0`）的新增打磨。
+- **决策**：[ADR-0023](../decisions.md)（把 S3.5 的硬纪律变成门禁，立即硬失败 + 同分支清完存量）、[ADR-0024](../decisions.md)（mermaid `htmlLabels` 退回编辑器侧）。
+- **验收**：见 [acceptance.md](acceptance.md) §6；施工文档 [v0.5.1-closure.md](v0.5.1-closure.md)。
+- **两条审查结论经实测不成立，未做无谓改动**（已记入代码注释与测试）：
+  1. 未知 callout 大小写漂移——TS `CALLOUT_LINE = /^\[!([a-z0-9]+)\]/` 对 `[!NOTE]` 给 **0** 个 callout，Rust `parse_callout_head` 的 `is_ascii_lowercase() || is_ascii_digit()` 也返回 `None`，两侧口径一致；
+  2. 相邻 callout 区域互相吞并——`quoteParaStart` 要求 `!paraOpenBefore`，同段落内的后续行不是段落起点，第二行只是第一个 callout 的正文；不同段落由空行分隔，而空行已经会终止区域延伸。
+- **一处方案调整**：`FigureWidget` 刻意不给 `estimatedHeight`——图片高度取决于自然尺寸，而 asset URL 是异步解析的，getter 里拿不到；用常量 260 试过，猜测值会改变 CM6 的高度估算与视口范围，实测让 9 项渲染测试失败。题注 / 文末列表 / 表格块的估值能从实际数据推导（行数 / 项数），已保留。
+- **v0.5.1 期间的已知残余**：
+  - `main` 领先 `origin/main` 且 tag `v0.5.0` 未推送——发布前必须推。
+  - M3 的 E1 证据（`docs/m3/evidence/v0.5.0/`）的 `head=` 仍指向被测代码入库之前的提交；`gates.sh` 的脏树守卫只防未来，**历史证据需在 tag `v0.5.0` 上重跑才能绑定**。
+  - `accept-m3-s5.sh` 的 E1 仍走 `IRIS_TEST_TABLE_OPS` 钩子（`App.tsx` 直接 `dispatch(tableUiEffect)` + `runTableAction`，绕开 DOM）；S1-3 修好真实交互后，改为走真实 DOM 事件与多表定位。
