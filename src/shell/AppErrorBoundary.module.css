@@ -45,14 +45,37 @@
   gap: var(--sp-2);
 }
 
+/* 主按钮统一为实墨底反白，与 ConflictDialog .primary / ExportDialog .primaryBtn 同口径。
+   此前是透明底 + 朱砂边 + 朱砂字，且**完全没有 hover / active / disabled**——
+   错误边界是用户遇到崩溃时唯一能点的按钮，静默无反馈是实打实的可用性缺陷。
+   焦点环由 tokens.css 的全局 :focus-visible 覆盖，无需在此重复。 */
 .primary {
   height: 28px;
   padding: 0 var(--sp-3);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ink);
   border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--accent);
+  background: var(--ink);
+  color: var(--paper);
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
   cursor: pointer;
+  /* v0.5.2 S7：与 PropertiesPanel .primary 同因——按钮文案折行会破版式。 */
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.primary:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
+}
+
+.primary:active {
+  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
+}
+
+.primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

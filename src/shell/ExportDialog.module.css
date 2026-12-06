@@ -111,6 +111,8 @@
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
   cursor: pointer;
+  /* v0.5.2 S7：与 PropertiesPanel .primary 同因——按钮文案折行会破版式。 */
+  white-space: nowrap;
   transition:
     background-color var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease),

@@ -54,6 +54,15 @@
   color: var(--text-secondary);
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
+  /* v0.5.2 补：此前无 cursor: pointer、无 transition——可点元素没有手型指针、
+     hover 底色瞬切，与其它浮层（ConflictDialog / ExportDialog / FileTree）不一致。 */
+  cursor: pointer;
+  /* v0.5.2 S7：与 PropertiesPanel .primary 同因——按钮文案折行会破版式。 */
+  white-space: nowrap;
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
 }
 
 .actions button:hover {
@@ -71,8 +80,14 @@
 
 .actions button:last-child:hover {
   background: color-mix(in srgb, var(--ink) 88%, var(--paper));
+  color: var(--paper);
+}
+
+.actions button:last-child:active {
+  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
 }
 
 .actions button:disabled {
   opacity: 0.5;
+  cursor: default;
 }

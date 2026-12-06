@@ -20,6 +20,25 @@
 /** @returns {string} 注入源码 */
 export function mockIpcSource() {
   return `(() => {
+  // ── 冻结墙钟：视觉回归必须可复现 ────────────────────────────────────────
+  // App 的保存态显示 \`已保存 HH:MM:SS\`（autosave.ts formatTime() 取 new Date()
+  // 的本地时分秒），冲突副本名也带时间戳。墙钟会让基线每次运行都不同——
+  // 16-link-completion 实测两次运行间抖动 0.042%，变化区域恰是状态栏右下角
+  // 153×22 的 save-state 文本（**不是**补全弹窗，一度被误判为弹窗定位抖动）。
+  // 冻结整个 Date 是安全的：src 内**零** Date.now() 使用（防抖/节流走 setTimeout
+  // 与 performance.now()，不受影响），new Date() 仅 3 处且都是显示/命名用途。
+  const FIXED_NOW = new Date(2026, 0, 1, 9, 30, 0).getTime();
+  const RealDate = Date;
+  const FrozenDate = function (...args) {
+    if (!new.target) return new RealDate(FIXED_NOW).toString();
+    return args.length === 0 ? new RealDate(FIXED_NOW) : new RealDate(...args);
+  };
+  FrozenDate.prototype = RealDate.prototype;
+  FrozenDate.now = () => FIXED_NOW;
+  FrozenDate.parse = RealDate.parse;
+  FrozenDate.UTC = RealDate.UTC;
+  window.Date = FrozenDate;
+
   const MODE = new URLSearchParams(location.search).get("vr") ?? "";
   const now = Date.now();
   const DOCS = [
@@ -170,7 +189,13 @@ export function mockIpcSource() {
     command_execute: (args) => {
       const id = args && args.request && args.request.id;
       if (id === "app.about") {
-        return { ok: true, value: { name: "Iris", version: "0.5.1", build: "visual-regression", platform: "darwin" } };
+        // 版本号用**中性占位**，不写真实版本：
+        //   - 写死旧版本（此前是 "0.5.1"）是虚假声称——v0.5.2 的基线图里状态栏
+        //     仍显示「Iris 0.5.1」，而视觉回归永远测不出版本漂移；
+        //   - 写真实版本又会让**每次版本号提升都强制重建全部基线**，把「像素/布局
+        //     对拍」和「发版流程」耦在一起。
+        // 视觉回归的职责是像素与布局，不是版本号；版本一致性由 check-version.sh 管。
+        return { ok: true, value: { name: "Iris", version: "0.0.0-vr", build: "visual-regression", platform: "darwin" } };
       }
       if (id === "app.openVault") {
         return { ok: true, value: { root: "/tmp/vault", name: "vault", docs: DOCS, warnings: [] } };
@@ -261,6 +286,12 @@ export function mockIpcSource() {
         // 数组里放 null：buildRows 的 properties.map((p) => [p.key, p]) 在
         // PropertiesPanel 的 useMemo 里抛错 → 真正的渲染期异常。
         return { doc: a.doc, type: "source", properties: [null], warnings: [] };
+      }
+      // type-null：笔记没有信息字段 → PropertiesPanel 走「类型引导」，渲染
+      // <select id="property-type-pick"> + 主按钮「设置」（.primary）。该按钮只在
+      // snapshot.type === null 时出现，常规状态拍不到（v0.5.2 S7 补覆盖）。
+      if (MODE === "type-null") {
+        return { doc: a.doc, type: null, properties: [], warnings: [] };
       }
       return props(a.doc);
     },

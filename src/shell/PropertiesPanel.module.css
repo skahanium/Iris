@@ -121,8 +121,8 @@
 }
 
 .control:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  outline-offset: 1px;
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
 }
 
 .control:disabled {
@@ -222,16 +222,35 @@
   margin: 0 var(--sp-3);
 }
 
+/* 主按钮统一为实墨底反白，与 ConflictDialog .primary / ExportDialog .primaryBtn /
+   PathDialog .actions button:last-child 同口径。此前是透明底 + 朱砂边 + 朱砂字——
+   全仓 6 套主按钮视觉里的第 4 套（v0.5.1 只统一了 3 个浮层）。 */
 .primary {
   min-height: 28px;
   padding: 0 var(--sp-3);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ink);
   border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--accent);
+  background: var(--ink);
+  color: var(--paper);
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
   cursor: pointer;
+  /* v0.5.2 S7 补：`.typeRow` 里 <select class="control"> 是 width:100%，会把按钮挤到
+     折行（「设」/「置」两行）。新加的 30-property-type-confirm 视觉状态拍到了这个缺陷。 */
+  flex: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.primary:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
+}
+
+.primary:active {
+  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
 }
 
 .primary:disabled {

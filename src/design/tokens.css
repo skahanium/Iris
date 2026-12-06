@@ -111,8 +111,10 @@ textarea {
   --z-resizer: 10;
   --z-menu: 30;
   --z-overlay: 40;
-  --z-modal: 50;
   --z-toast: 60;
+  /* v0.5.2 删掉 `--z-modal: 50`：它从未被任何 var() 消费——模态面板是遮罩
+   * （--z-overlay）的子元素，在同一层叠上下文里天然压在遮罩之上，不需要独立层级。
+   * check-design-consistency 规则 8 现在会拦「定义但零消费」的死 token。 */
 
   /* 尺度 */
   --sidebar-w: 260px;

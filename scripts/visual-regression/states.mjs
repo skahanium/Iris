@@ -587,6 +587,76 @@ export const STATES = [
       { js: `__vr.key("b", { meta: true, shift: true })`, wait: 700 },
     ],
   },
+  // ── v0.5.2 S6/S7：主按钮统一后的像素覆盖 ────────────────────────────────
+  //
+  // v0.5.1 把 3 个浮层的主按钮统一为实墨底反白，v0.5.2 S6 收编了剩余 3 套
+  // （PropertiesPanel .primary / AppErrorBoundary .primary /
+  //  FileTree .dialogActions button:last-child）并给 PathDialog 补了 cursor 与过渡。
+  // 但**这四个表面此前不在任何视觉状态里**——S6 改完像素后跑「视觉回归 39/39 全绿」
+  // 对 S6 是零证据，与本分支修的「门禁存在但打不中」同类。故补三个可达状态：
+  {
+    // PropertiesPanel .primary（「设置」）：只在 snapshot.type === null 的类型引导里出现，
+    // 故用 type-null 模式；再把 <select> 选上值让按钮脱离 disabled，否则拍到的是禁用态。
+    name: "30-property-type-confirm",
+    viewports: ["wide"],
+    mode: "type-null",
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.key("b", { meta: true, shift: true })`, ready: `#panel-tab-properties` },
+      { js: `__vr.click(document.querySelector("#panel-tab-properties"))`, ready: `#property-type-pick` },
+      {
+        js: `(() => {
+          const s = document.querySelector("#property-type-pick");
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value").set;
+          setter.call(s, "source");
+          s.dispatchEvent(new Event("change", { bubbles: true }));
+        })()`,
+        // 就绪判据必须是「按钮已可用」：否则拍到的是 disabled 态，覆盖不到主按钮本体。
+        ready: `[data-marker="property_type_confirm"]:not([disabled])`,
+      },
+    ],
+  },
+  {
+    // FileTree .dialogActions button:last-child（「创建」）：新建文件夹对话框。
+    name: "31-new-folder-dialog",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("新建文件夹"))`, ready: `[data-modal]` },
+    ],
+  },
+  {
+    // PathDialog .actions button:last-child（「重命名」）：经 FileTree 的**键盘**文件操作
+    // 菜单（ContextMenu 键）进入——这是 v0.5.0 补的键盘可达路径，不依赖右键。
+    name: "32-relocate-dialog",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      // 文件列表是第二个 listbox（第一个是文件夹树）；ArrowDown 建立 fileCursor。
+      {
+        js: `(() => {
+          const lb = [...document.querySelectorAll('[role="listbox"]')].pop();
+          lb.focus();
+          lb.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+        })()`,
+        wait: 250,
+      },
+      {
+        js: `(() => {
+          const lb = [...document.querySelectorAll('[role="listbox"]')].pop();
+          lb.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
+        })()`,
+        ready: `[role="menu"]`,
+      },
+      { js: `__vr.click(__vr.byText("重命名…"))`, ready: `[data-modal]` },
+    ],
+  },
 ];
 
 /** 视口档位：设计基线评审视口 + 窄屏降级验收视口。 */

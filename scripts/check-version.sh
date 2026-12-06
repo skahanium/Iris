@@ -2,7 +2,7 @@
 # 版本一致性门禁：根 Cargo workspace、package.json、Tauri 配置、AGENTS.md、Cargo.lock
 # 必须同版本（lock 缺失或版本漂移会让 `cargo --locked` 直接拒绝）。
 #
-# 期望版本来源（缺一不可，否则只校验「四处互等」、不校验「等于目标版本」）：
+# 期望版本来源（缺一不可，否则只校验「五处互等」、不校验「等于目标版本」）：
 #   1. 显式参数：bash scripts/check-version.sh 0.5.0
 #   2. 版本分支名：vX.Y.Z（--from-branch 或省略参数时自动推导；
 #      CI 下 PR 的 HEAD 是 detached merge commit，故另看 GITHUB_HEAD_REF / GITHUB_REF_NAME）
@@ -21,7 +21,7 @@ usage() {
   --self-test     在临时假仓库上验证「拦截坏状态」能力
   --help          显示本帮助
 校验对象：Cargo.toml [workspace.package].version、package.json、src-tauri/tauri.conf.json、
-          AGENTS.md「当前版本」行
+          AGENTS.md「当前版本」行、Cargo.lock（全部 workspace 成员：iris-core / iris-app）
 EOF
 }
 
@@ -37,8 +37,10 @@ self_test() {
     printf '{"name":"iris","version":"%s"}\n' "$3" >"$1/package.json"
     printf '{"productName":"Iris","version":"%s"}\n' "$4" >"$1/src-tauri/tauri.conf.json"
     printf '# AGENTS\n\n- 当前版本：**%s**。版本号唯一来源为根 `Cargo.toml`\n' "$5" >"$1/AGENTS.md"
-    # Cargo.lock 默认与 cargo 版本一致；漂移用例另行改写
-    printf '[[package]]\nname = "iris-core"\nversion = "%s"\n' "$2" >"$1/Cargo.lock"
+    # Cargo.lock 默认与 cargo 版本一致（workspace 两个成员都走 version.workspace = true）；
+    # 漂移用例另行改写
+    printf '[[package]]\nname = "iris-app"\nversion = "%s"\n\n[[package]]\nname = "iris-core"\nversion = "%s"\n' \
+      "$2" "$2" >"$1/Cargo.lock"
     cp "$self" "$1/scripts/check-version.sh"
   }
 
@@ -77,18 +79,27 @@ self_test() {
   printf '{"name":"iris","version":"0.5.0"}\n' >"$tmp/noagents/package.json"
   printf '{"productName":"Iris","version":"0.5.0"}\n' >"$tmp/noagents/src-tauri/tauri.conf.json"
   printf '# AGENTS\n\n- 版本号唯一来源为根 `Cargo.toml`\n' >"$tmp/noagents/AGENTS.md"
-  printf '[[package]]\nname = "iris-core"\nversion = "0.5.0"\n' >"$tmp/noagents/Cargo.lock"
+  printf '[[package]]\nname = "iris-app"\nversion = "0.5.0"\n\n[[package]]\nname = "iris-core"\nversion = "0.5.0"\n' >"$tmp/noagents/Cargo.lock"
   cp "$self" "$tmp/noagents/scripts/check-version.sh"
   expect "AGENTS.md 缺当前版本行" fail "$tmp/noagents" 0.5.0
   # 7) Cargo.lock 版本漂移 → 拦截（v0.5.1 收口自查：S0 升了 Cargo.toml 漏了 lock，
   #    首轮 gates 的 cargo clippy / cargo test 直接 FAIL——本脚本此前不校验 lock）
   make_repo "$tmp/lock" 0.5.0 0.5.0 0.5.0 0.5.0
-  printf '[[package]]\nname = "iris-core"\nversion = "0.4.9"\n' >"$tmp/lock/Cargo.lock"
-  expect "Cargo.lock 版本漂移" fail "$tmp/lock" 0.5.0
+  printf '[[package]]\nname = "iris-app"\nversion = "0.5.0"\n\n[[package]]\nname = "iris-core"\nversion = "0.4.9"\n' >"$tmp/lock/Cargo.lock"
+  expect "Cargo.lock iris-core 版本漂移" fail "$tmp/lock" 0.5.0
   # 8) Cargo.lock 缺失 iris-core → 拦截
   make_repo "$tmp/nolock" 0.5.0 0.5.0 0.5.0 0.5.0
   printf '[[package]]\nname = "serde"\nversion = "1.0.0"\n' >"$tmp/nolock/Cargo.lock"
   expect "Cargo.lock 缺 iris-core" fail "$tmp/nolock" 0.5.0
+  # 9) Cargo.lock 的 iris-app 漂移 → 拦截（v0.5.2：只校验 iris-core 时这类坏状态会放行，
+  #    而 `cargo --locked` 照样 FAIL——lock 校验必须覆盖全部 workspace 成员）
+  make_repo "$tmp/lockapp" 0.5.0 0.5.0 0.5.0 0.5.0
+  printf '[[package]]\nname = "iris-app"\nversion = "0.4.9"\n\n[[package]]\nname = "iris-core"\nversion = "0.5.0"\n' >"$tmp/lockapp/Cargo.lock"
+  expect "Cargo.lock iris-app 版本漂移" fail "$tmp/lockapp" 0.5.0
+  # 10) Cargo.lock 缺 iris-app（只留 iris-core）→ 拦截
+  make_repo "$tmp/nolockapp" 0.5.0 0.5.0 0.5.0 0.5.0
+  printf '[[package]]\nname = "iris-core"\nversion = "0.5.0"\n' >"$tmp/nolockapp/Cargo.lock"
+  expect "Cargo.lock 缺 iris-app" fail "$tmp/nolockapp" 0.5.0
 
   trap - EXIT
   rm -rf "$tmp"
@@ -113,15 +124,28 @@ AGENTS_VERSION="$(sed -n 's/.*当前版本：\*\*\([0-9][0-9.]*\)\*\*.*/\1/p' "$
 # lock，而此前本脚本只校验四处配置、**不含 lock**——v0.5.1 收口自查实测：S0 升了
 # Cargo.toml 但漏了 lock，首轮 gates 的 cargo clippy / cargo test 直接 FAIL（exit 101）。
 # 校验面必须与 `cargo --locked` 一致，否则「门禁全绿」与「cargo 能跑」会脱节。
-LOCK_VERSION="$(awk '
-  /^name = "iris-core"$/ { found = 1; next }
-  found && /^version = / {
-    gsub(/["[:space:]]/, "", $0);
-    sub(/^version=/, "", $0);
-    print;
-    exit
-  }
-' "$ROOT/Cargo.lock" 2>/dev/null)"
+#
+# v0.5.2 补：workspace 有**两个**成员（`iris-core` / `iris-app`）都走
+# `version.workspace = true`，只校验 `iris-core` 会让「`iris-app` 漏升」这类坏状态照样
+# 放行——`cargo --locked` 照样 FAIL。lock 校验必须覆盖全部成员，故改为逐个抽取。
+lock_version_of() { # lock_version_of <包名>
+  awk -v pkg="$1" '
+    $0 == "name = \"" pkg "\"" { found = 1; next }
+    found && /^version = / {
+      gsub(/["[:space:]]/, "", $0);
+      sub(/^version=/, "", $0);
+      print;
+      exit
+    }
+  ' "$ROOT/Cargo.lock" 2>/dev/null
+}
+LOCK_MEMBERS=(iris-core iris-app)
+LOCK_SUMMARY=""
+for member in "${LOCK_MEMBERS[@]}"; do
+  member_version="$(lock_version_of "$member")"
+  LOCK_SUMMARY="${LOCK_SUMMARY} ${member}=${member_version:-<缺失>}"
+done
+LOCK_VERSION="$(lock_version_of iris-core)"
 
 # 从版本分支名推导期望版本；非版本分支返回 1。
 # IRIS_BRANCH 显式给出时以它为准（不再看 CI 变量与本地 git），便于 CI 与自检定向。
@@ -192,10 +216,23 @@ if [ -z "$LOCK_VERSION" ]; then
   echo "版本检查失败：Cargo.lock 未找到 iris-core 的 version（lock 缺失或格式异常）" >&2
   exit 1
 fi
-if [ "$CARGO_VERSION" != "$EXPECTED" ] || [ "$NODE_VERSION" != "$EXPECTED" ] ||
-  [ "$TAURI_VERSION" != "$EXPECTED" ] || [ "$AGENTS_VERSION" != "$EXPECTED" ] ||
-  [ "$LOCK_VERSION" != "$EXPECTED" ]; then
-  echo "版本检查失败：expected=${EXPECTED}（来源：${SOURCE}） cargo=${CARGO_VERSION} package.json=${NODE_VERSION} tauri=${TAURI_VERSION} agents=${AGENTS_VERSION} lock=${LOCK_VERSION}" >&2
+# lock 逐成员校验：任一 workspace 成员缺失或漂移都拦下（与 `cargo --locked` 的判定面一致）。
+LOCK_BAD=""
+for member in "${LOCK_MEMBERS[@]}"; do
+  member_version="$(lock_version_of "$member")"
+  if [ -z "$member_version" ]; then
+    LOCK_BAD="${LOCK_BAD} ${member}=<缺失>"
+  elif [ "$member_version" != "$EXPECTED" ]; then
+    LOCK_BAD="${LOCK_BAD} ${member}=${member_version}"
+  fi
+done
+if [ -n "$LOCK_BAD" ]; then
+  echo "版本检查失败：Cargo.lock 成员与 expected=${EXPECTED}（来源：${SOURCE}）不符或缺失：${LOCK_BAD# }" >&2
   exit 1
 fi
-echo "版本一致：${EXPECTED}（期望来源：${SOURCE}；cargo/package.json/tauri.conf.json/AGENTS.md/Cargo.lock 五处同步）"
+if [ "$CARGO_VERSION" != "$EXPECTED" ] || [ "$NODE_VERSION" != "$EXPECTED" ] ||
+  [ "$TAURI_VERSION" != "$EXPECTED" ] || [ "$AGENTS_VERSION" != "$EXPECTED" ]; then
+  echo "版本检查失败：expected=${EXPECTED}（来源：${SOURCE}） cargo=${CARGO_VERSION} package.json=${NODE_VERSION} tauri=${TAURI_VERSION} agents=${AGENTS_VERSION} lock=${LOCK_SUMMARY# }" >&2
+  exit 1
+fi
+echo "版本一致：${EXPECTED}（期望来源：${SOURCE}；cargo/package.json/tauri.conf.json/AGENTS.md/Cargo.lock[${LOCK_MEMBERS[*]}] 全部同步）"
