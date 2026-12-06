@@ -12,12 +12,12 @@
   bottom: var(--sp-3);
   z-index: 2;
   padding: var(--sp-0-5) var(--sp-1-5);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   background: var(--paper);
   color: var(--text-secondary);
   font-family: var(--font-ui);
   font-size: var(--fs-2xs);
-  line-height: 1.4;
+  line-height: var(--lh-tight);
   pointer-events: none;
 }

@@ -6,7 +6,7 @@
   justify-content: space-between;
   gap: var(--sp-3);
   padding: 0 var(--sp-2);
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
   background: var(--shell);
   color: var(--text-secondary);
   font-family: var(--font-ui);
@@ -136,7 +136,7 @@
   padding: var(--sp-2) var(--sp-3);
   list-style: none;
   background: var(--paper);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-menu);
   overflow: auto;
@@ -147,7 +147,7 @@
   display: flex;
   gap: var(--sp-3);
   padding: var(--sp-1) 0;
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
 }
 
 .errorList li:first-child {

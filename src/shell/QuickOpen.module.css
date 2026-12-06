@@ -18,7 +18,7 @@
   font-size: var(--fs-lg);
   color: var(--ink);
   background: transparent;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   font-family: var(--font-ui);
 }
 
@@ -52,7 +52,7 @@
 
 .selected {
   background: var(--state-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
 }
 
 .title {
@@ -66,7 +66,7 @@
 .mark {
   background: transparent;
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .empty {
@@ -80,7 +80,7 @@
   display: flex;
   gap: var(--sp-3);
   padding: var(--sp-1-5) var(--sp-4);
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
   color: var(--text-secondary);
   font-size: var(--fs-2xs);
 }

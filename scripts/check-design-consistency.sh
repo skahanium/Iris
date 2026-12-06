@@ -234,27 +234,6 @@ BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
     ("src/shell/SearchPanel.module.css", ".srTitle", "margin", "-1px",
      "同上"),
     # —— 选中左线 `inset 2px 0 0 var(--accent)` → v0.6.0 S5/S6 收敛为 --selected-line ——
-    ("src/shell/BacklinksPanel.module.css", ".outlineItem[data-current=\"true\"]",
-     "box-shadow", "inset 2px 0 0 var(--accent)",
-     "选中左线；v0.6.0 S6 必改（当前缺 12% 底）"),
-    ("src/shell/CommandPalette.module.css", ".selected", "box-shadow",
-     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
-    ("src/shell/ExportDialog.module.css", ".formatChipOn", "box-shadow",
-     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
-    ("src/shell/FileTree.module.css", ".selectedFolder", "box-shadow",
-     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
-    ("src/shell/FileTree.module.css", ".selectedDoc", "box-shadow",
-     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
-    ("src/shell/FileTree.module.css", ".dbItemSelected", "box-shadow",
-     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
-    ("src/shell/QuickOpen.module.css", ".selected", "box-shadow",
-     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
-    ("src/shell/SearchPanel.module.css", ".selected", "box-shadow",
-     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
-    ("src/shell/SettingsPanel.module.css", ".navItem[aria-current=\"page\"]",
-     "box-shadow", "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
-    ("src/editor/DocEditor.tsx", ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]",
-     "boxShadow", "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
     # —— 错误 / 状态左线 → v0.6.0 S1 语义色 token（danger/warning）——
     ("src/editor/editor.css", ".cm-longform-error", "border-left",
      "2px solid var(--danger)", "错误左线；S1 已归 --danger，宽度 2px 待 S5/S6 收敛"),
@@ -264,9 +243,6 @@ BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
      "2px solid var(--danger)", "错误左线；S1 已归 --danger，宽度 2px 待 S5/S6 收敛"),
     ("src/shell/CellEditor.module.css", ".error", "border-left",
      "2px solid var(--danger)", "错误左线；S1 已归 --danger，宽度 2px 待 S5/S6 收敛"),
-    ("src/App.module.css", ".toastError", "box-shadow",
-     "inset 3px 0 0 var(--danger), var(--shadow-popover)",
-     "错误线 3px（比选中线粗一级）；S1 已归 --danger，宽度仍留 3px → v0.6.0 S6 裁定"),
     ("src/shell/ViewPane.module.css", ".row[data-error=\"true\"] td:first-child",
      "box-shadow", "inset 2px 0 0 var(--danger)",
      "错误标记非选中；S1 已归 --danger；v0.6.0 S6 列为「不应统一」"),
@@ -599,9 +575,83 @@ for path in css_paths:
             f"也无 ::after/::before 负 inset 外扩",
         )
 
+# ── 9–12) v0.6.0 S5 硬编码收敛 ────────────────────────────────────────
+# S5 把五类硬编码收口成 token（值与原字面量相同，像素中性）：--border（63 处
+# `border*: 1px solid var(--hairline)`）、--selected-line（9 处 `inset 2px 0 0
+# var(--accent)`）、--error-line（1 处 3px 错误线）、--control-h / --control-h-lg /
+# --view-toolbar-h / --table-row-h（15 处控件高）、--lh-* 阶梯（19 处）、
+# --fw-*（31 处）。规则只拦**已收口的那几种形态**，不做全量 px 拦截：
+#   - 规则 9 只拦 `1px solid var(--hairline)`；`2px solid` / `1px dashed` /
+#     --hairline 作 color·background·color-mix 的用法不在此列（那些用 --hairline
+#     作**颜色**，那才是该 token 的本职）
+#   - 规则 12 定向拦 {28,30,32,36}px，且只限 height / min-height / line-height——
+#     `24px` 热区契约、`16px` caret、`14px` chipRemove、`7px`/`5px` Resizer 都是有意的
+#     非 token 值
+#   - 规则 11 豁免 `0`（SUPERSCRIPT_RE 靠 editor.css 的 `line-height: 0` 识别上标类
+#     标记）与 `1`（图标 / 徽标居中）
+BORDER_LITERAL_RE = re.compile(
+    r"(?<![\w-])border(?:-(?:top|right|bottom|left))?\s*:\s*1px\s+solid\s+var\(\s*--hairline\s*\)"
+)
+BORDER_LITERAL_TS_RE = re.compile(
+    r"(?<![\w-])(?:border|borderTop|borderRight|borderBottom|borderLeft)\s*:\s*\"1px solid var\(--hairline\)\""
+)
+FW_LITERAL_RE = re.compile(r"(?<![\w-])font-weight\s*:\s*\d+")
+FW_LITERAL_TS_RE = re.compile(r"(?<![\w-])fontWeight\s*:\s*\"\d+\"")
+LH_LITERAL_RE = re.compile(r"(?<![\w-])line-height\s*:\s*([0-9.]+)\s*;")
+LH_LITERAL_TS_RE = re.compile(r"(?<![\w-])lineHeight\s*:\s*\"([0-9.]+)\"")
+CTRL_H_RE = re.compile(r"(?<![\w-])(height|min-height|line-height)\s*:\s*(28|30|32|36)px\b")
+CTRL_H_TS_RE = re.compile(r"(?<![\w-])(?:height|minHeight|lineHeight)\s*:\s*\"(?:28|30|32|36)px\"")
+LH_EXEMPT = {"0", "1"}
+
+converge_hits = 0
+for path in css_paths:
+    css = strip_comments(path.read_text(encoding="utf-8"))
+    rel = str(path.relative_to(root))
+    for rx, label in (
+        (BORDER_LITERAL_RE, "边框必须走 var(--border)"),
+        (FW_LITERAL_RE, "font-weight 必须走 var(--fw-*)"),
+        (CTRL_H_RE, "控件高必须走 var(--control-h) / --control-h-lg / --table-row-h / --view-toolbar-h"),
+    ):
+        for m in rx.finditer(css):
+            converge_hits += 1
+            report(rel, css[: m.start()].count("\n") + 1, f"{label}：{m.group(0).strip()}")
+    for m in LH_LITERAL_RE.finditer(css):
+        if m.group(1) in LH_EXEMPT:
+            continue
+        converge_hits += 1
+        report(
+            rel,
+            css[: m.start()].count("\n") + 1,
+            f"line-height 必须走 var(--lh-*)（豁免 0 / 1）：{m.group(0).strip()}",
+        )
+for path in ts_paths:
+    src = path.read_text(encoding="utf-8")
+    rel = str(path.relative_to(root))
+    for rx, label in (
+        (BORDER_LITERAL_TS_RE, "边框必须走 var(--border)"),
+        (FW_LITERAL_TS_RE, "fontWeight 必须走 var(--fw-*)"),
+        (CTRL_H_TS_RE, "控件高必须走 token"),
+    ):
+        for m in rx.finditer(src):
+            converge_hits += 1
+            report(rel, src[: m.start()].count("\n") + 1, f"{label}：{m.group(0).strip()}")
+    for m in LH_LITERAL_TS_RE.finditer(src):
+        if m.group(1) in LH_EXEMPT:
+            continue
+        converge_hits += 1
+        report(
+            rel,
+            src[: m.start()].count("\n") + 1,
+            f"lineHeight 必须走 var(--lh-*)（豁免 0 / 1）：{m.group(0).strip()}",
+        )
+
 print(
     f"  token 纪律：字面量 {literal_hits} 处、未定义 token {undefined_hits} 处、"
     f"--muted 文字色 {muted_hits} 处、热区不足 {hotzone_hits}/{interactive_checked} 个可交互选择器"
+)
+print(
+    f"  硬编码收敛：{converge_hits} 处（--border / --fw-* / --lh-* / 控件高；"
+    f"豁免 line-height 0 与 1）"
 )
 print(
     f"  图标按钮：<Button size=\"icon\"> 覆盖 {sum(len(v) for v in component_icon.values())} 个 class"
@@ -646,6 +696,10 @@ if [ "${1:-}" = "--self-test" ]; then
   --row-h: 28px;
   --dur-enter: 160ms;
   --dur-exit: 120ms;
+  --border: 1px solid var(--hairline);
+  --fw-semibold: 600;
+  --lh-relaxed: 1.7;
+  --control-h: 28px;
 }
 CSS
   cat >"$TMP/src/editor/renderMermaid.ts" <<'TS'
@@ -669,10 +723,14 @@ TS
   padding: var(--sp-2);
   font-size: var(--fs-sm);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   box-shadow: inset 0 -1px 0 var(--hairline);
   color: var(--text-secondary);
   cursor: pointer;
+  /* 新 token 必须有消费点，否则规则 8（死 token）会拦——夹具与真实仓库同一标准 */
+  height: var(--control-h);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-relaxed);
 }
 .btn svg {
   color: var(--muted);
@@ -782,8 +840,21 @@ TSX
   expect_fail "未用组件的 14×14 图标按钮（组件豁免只覆盖 size=\"icon\"）" \
     'sed -i "" "s/<Button size=\"icon\" className={styles.chipRemove} aria-label=\"移除\" \/>/<span className={styles.chipRemove} \/>/" "$TMP/src/shell/Icon.tsx"'
 
-  expect_pass "发丝线 1px / -1px 放行" \
-    'printf ".hair { border-top: 1px solid var(--hairline); box-shadow: inset 0 -1px 0 var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+  expect_fail "边框字面量 1px solid var(--hairline)（规则 9）" \
+    'printf ".b { border: 1px solid var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+  expect_fail "字面量 font-weight（规则 10）" \
+    'printf ".b { font-weight: 600; }\n" >>"$TMP/src/app/App.module.css"'
+  expect_fail "字面量 line-height（规则 11）" \
+    'printf ".b { line-height: 1.7; }\n" >>"$TMP/src/app/App.module.css"'
+  expect_fail "字面量控件高 28px（规则 12）" \
+    'printf ".b { height: 28px; }\n" >>"$TMP/src/app/App.module.css"'
+  expect_pass "line-height 0 / 1 豁免（规则 11）" \
+    'printf ".b { line-height: 0; } .c { line-height: 1; }\n" >>"$TMP/src/app/App.module.css"'
+  expect_pass "1px dashed 不在规则 9 范围（规则 9 只管 1px solid；1px 发丝线由规则 7 豁免）" \
+    'printf ".b { border: 1px dashed var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+
+  expect_pass "发丝线 1px / -1px 放行（边框走 --border，负向发丝线仍豁免）" \
+    'printf ".hair { border-top: var(--border); box-shadow: inset 0 -1px 0 var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
   expect_pass "存量债具名豁免放行" \
     'printf ".legacy { outline: 2px solid red; }\n" >>"$TMP/src/app/App.module.css"' \
     "$(printf '[["src/app/App.module.css",".legacy","outline","2px solid red","自检：具名豁免"]]' >"$TMP/legacy-ok.json"; printf '%s' "$TMP/legacy-ok.json")"

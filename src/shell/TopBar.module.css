@@ -5,7 +5,7 @@
   align-items: center;
   gap: 0;
   padding: 0 var(--sp-2) 0 var(--traffic-lights-w);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   background: var(--shell);
   min-width: 0;
   user-select: none;
@@ -130,7 +130,7 @@
 
 .tab[aria-selected="true"] {
   color: var(--ink);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .tab:focus-visible {
@@ -202,7 +202,7 @@
   height: 24px;
   margin-left: var(--sp-2);
   padding: 0 var(--sp-3);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);

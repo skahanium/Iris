@@ -2,7 +2,7 @@
   margin: 0 0 var(--sp-2);
   font-family: var(--font-ui);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--ink);
 }
 
@@ -10,7 +10,7 @@
   margin: 0 0 var(--sp-4);
   color: var(--ink);
   font-size: var(--fs-md);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
   word-break: break-all;
 }
 

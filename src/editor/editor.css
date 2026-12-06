@@ -16,7 +16,7 @@
   display: block;
   margin: 0.6em 0;
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   overflow-x: auto;
   background: transparent;
@@ -55,7 +55,7 @@
 .cm-heading-number {
   font-family: var(--font-ui);
   font-size: 0.92em;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text-secondary);
   margin-right: var(--sp-1-5);
 }
@@ -68,7 +68,7 @@
 .cm-callout {
   --callout-bar: var(--text-secondary);
   --callout-tag-ink: var(--text-secondary);
-  border-right: 1px solid var(--hairline);
+  border-right: var(--border);
   border-left: 3px solid var(--callout-bar);
   padding-right: var(--sp-3);
   padding-left: var(--sp-3);
@@ -79,11 +79,11 @@
   font-family: var(--font-ui);
   font-size: var(--fs-md);
   color: var(--text-secondary);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
 }
 
 .cm-callout-first {
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
   border-top-left-radius: var(--radius-md);
   border-top-right-radius: var(--radius-md);
   padding-top: var(--sp-2);
@@ -91,7 +91,7 @@
 }
 
 .cm-callout-last {
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   border-bottom-left-radius: var(--radius-md);
   border-bottom-right-radius: var(--radius-md);
   padding-bottom: var(--sp-2);
@@ -140,7 +140,7 @@
   display: inline-block;
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--callout-tag-ink);
   border: 1px solid var(--callout-bar);
   border-radius: var(--radius-xs);
@@ -162,7 +162,7 @@
 .cm-callout-title {
   font-family: var(--font-ui);
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--ink);
 }
 
@@ -192,7 +192,7 @@
 }
 
 .cm-figure-missing {
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   padding: var(--sp-6) var(--sp-4);
   color: var(--text-secondary);
@@ -239,14 +239,14 @@
   padding: 0 var(--sp-3);
   /* 屏 9 批准样式只画 border-bottom（无竖线）。此前画四边全网格，与视图表格
      （横线 + sticky 表头底色）形成两套表格语言，表头仅靠 font-weight 区分。 */
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   text-align: left;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   vertical-align: middle;
 }
 
 .cm-table th {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .cm-table td.cm-table-sel,
@@ -328,7 +328,7 @@
   font-family: var(--font-ui);
   font-size: var(--fs-2xs);
   color: var(--text-secondary);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-xs);
   padding: 0 var(--sp-1);
   margin-right: var(--sp-2);
@@ -371,7 +371,7 @@
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
   color: var(--text-secondary);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
   pointer-events: auto;
   /* 屏 9 批准：页边槽左侧朱砂线 + 8px 内缩。此前无任何边框，长文里页边注与正文的
      关系变弱。 */
@@ -391,7 +391,7 @@
 
 /* —— 窄屏退化：文末脚注列表 —— */
 .cm-fn-end {
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
   margin-top: var(--sp-6);
   padding-top: var(--sp-3);
   font-family: var(--font-ui);
@@ -402,7 +402,7 @@
 
 .cm-fn-end-head {
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   margin-bottom: var(--sp-2);
 }
 
@@ -449,7 +449,7 @@
      popover 阴影。此前只有 position / z-index，预览是一行裸文本直接压在正文上，
      与文档正文无法区分。 */
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius);
   background: var(--paper);
   box-shadow: var(--shadow-popover);

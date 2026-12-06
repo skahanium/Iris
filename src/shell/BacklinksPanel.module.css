@@ -3,7 +3,7 @@
   min-width: 200px;
   max-width: 420px;
   flex-shrink: 0;
-  border-left: 1px solid var(--hairline);
+  border-left: var(--border);
   background: var(--shell);
   display: flex;
   flex-direction: column;
@@ -18,7 +18,7 @@
   align-items: stretch;
   gap: var(--sp-1);
   padding: 0 var(--sp-2);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
 }
 
 .tab {
@@ -78,7 +78,7 @@
 .groupTitle {
   margin: 0 0 var(--sp-1);
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -123,7 +123,7 @@
   overflow: hidden;
   font-family: var(--font-prose);
   font-size: var(--fs-md);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
   color: var(--text-secondary);
 }
 
@@ -204,7 +204,7 @@
   text-align: left;
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
-  line-height: 1.6;
+  line-height: var(--lh-normal);
   color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
@@ -223,7 +223,7 @@
 
 .outlineItem[data-current="true"] {
   color: var(--ink);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
 }
 
 .error {

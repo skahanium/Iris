@@ -18,7 +18,7 @@
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-3) var(--content-gutter) 0;
-  min-height: 36px;
+  min-height: var(--view-toolbar-h);
 }
 
 .meta {
@@ -39,7 +39,7 @@
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
-  line-height: 1.8;
+  line-height: var(--lh-prose);
   white-space: nowrap;
   text-overflow: ellipsis;
   cursor: pointer;
@@ -54,13 +54,13 @@
   padding: var(--sp-2) var(--sp-3);
   max-height: 180px;
   overflow: auto;
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   background: var(--shell);
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  line-height: 1.6;
+  line-height: var(--lh-normal);
   white-space: pre-wrap;
 }
 
@@ -68,7 +68,7 @@
   margin-left: auto;
   flex-shrink: 0;
   padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
@@ -87,7 +87,7 @@
   align-items: center;
   gap: var(--sp-1);
   padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   background: transparent;
   /* 按钮文字是可读文本：--muted（3.19:1）不达 AA */
@@ -126,13 +126,13 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  height: 32px;
+  height: var(--table-row-h);
   /* 左内边距此前为 0：第 N+1 列文字紧贴第 N 列右边界，视觉上串行 */
   padding: 0 var(--sp-3);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   background: var(--paper);
   text-align: left;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .sortButton {
@@ -145,7 +145,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   text-align: left;
   cursor: pointer;
 }
@@ -197,13 +197,13 @@
 }
 
 .row {
-  height: 32px;
+  height: var(--table-row-h);
   cursor: pointer;
 }
 
 .row td {
   padding: 0 var(--sp-3);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -267,11 +267,11 @@
   background: color-mix(in srgb, var(--danger) 8%, transparent);
   color: var(--danger);
   font-size: var(--fs-sm);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
 }
 
 .errorTitle {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .retry {

@@ -66,8 +66,22 @@ textarea {
   --fs-md: 13px;
   --fs-lg: 14px;
   --fs-prose: 17px;
+  /*
+   * 行高阶梯（v0.6.0 S5）：此前 22 处字面量、8 档。`0`（上标类标记，SUPERSCRIPT_RE
+   * 靠它识别）与 `1`（图标/徽标居中）**豁免**；其余 6 档各给一个 token，**值与原
+   * 字面量相同**（不吸附——吸附是未经批准的视觉改动）。
+   */
+  --lh-tight: 1.4;
   --lh-ui: 1.45;
+  --lh-snug: 1.5;
+  --lh-normal: 1.6;
+  --lh-relaxed: 1.7;
+  --lh-loose: 1.75;
   --lh-prose: 1.8;
+  /* 字重（v0.6.0 S5）：此前 31 处字面量（600×24 / 500×5 / 400×2）。 */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
   /* 正文栏宽（应用级偏好可覆盖，M2 设置：48–96ch） */
   --content-width: 68ch;
   /* 正文页左右留白（视图页 28px）；与 --row-h 同为布局常量，不是间距节奏步。 */
@@ -130,6 +144,19 @@ textarea {
    * 已定决策）。阴影只有三级、各自绑定用途；--shadow-modal 已删（此前 .panel 用它、
    * .dialogPanel 用 none，同一浮层语言里两套）。
    */
+  /*
+   * —— 边界与选中（v0.6.0 S5）——
+   * 此前 62 处 `border*: 1px solid var(--hairline)` 与 9 处 `inset 2px 0 0 var(--accent)`
+   * 各写一遍。token 值与原字面量**完全相同**（像素中性），只为收敛。
+   * `--border` 只覆盖 `1px solid var(--hairline)` 这一种形态；`2px solid` /
+   * `1px dashed` / 作 color·background·color-mix 的 --hairline 用法不在此列
+   * （它们用 --hairline 作**颜色**，那才是该 token 的本职）。
+   * `inset 0 0 0 1px` 是键盘 cursor 环，不是选中线，不归 --selected-line。
+   */
+  --border: 1px solid var(--hairline);
+  --selected-line: inset 2px 0 0 var(--accent);
+  --error-line: inset 3px 0 0 var(--danger);
+
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14); /* 非模态悬浮：toast / 悬停预览卡 */
   --shadow-menu: 0 4px 12px rgba(0, 0, 0, 0.12); /* 菜单：右键 / 下拉 / 错误列表 */
   --shadow-drag: 0 12px 32px rgba(0, 0, 0, 0.18); /* 拖拽抬起 */
@@ -153,6 +180,15 @@ textarea {
   --pane-toolbar-h: 32px;
   --row-h: 28px;
   --statusbar-h: 28px;
+  /*
+   * 控件高（v0.6.0 S5）：此前 15 处 `28px` / `30px` / `32px` / `36px` 字面量散落各
+   * module——其中 11 处是 height、3 处 min-height、1 处 line-height。**不合并到
+   * --row-h**：按钮高度绑到行高 token 会让「行高」与「控件高」互相牵连。
+   * 表格行（.headerCell / .row）归既有 --table-row-h。
+   */
+  --control-h: 28px;
+  --control-h-lg: 30px;
+  --view-toolbar-h: 36px;
 }
 
 [data-theme="dark"] {

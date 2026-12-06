@@ -21,7 +21,7 @@
   width: var(--sidebar-w);
   flex-shrink: 0;
   overflow: hidden;
-  border-right: 1px solid var(--hairline);
+  border-right: var(--border);
   background: var(--shell);
   display: flex;
   flex-direction: column;
@@ -90,13 +90,13 @@
   margin: 0 0 var(--sp-2);
   font-family: var(--font-prose);
   font-size: var(--fs-prose);
-  line-height: 1.8;
+  line-height: var(--lh-prose);
 }
 
 .emptyHint {
   margin: 0;
   color: var(--text-secondary);
-  line-height: 1.8;
+  line-height: var(--lh-prose);
 }
 
 .toast {
@@ -128,7 +128,7 @@
  */
 .toastError {
   box-shadow:
-    inset 3px 0 0 var(--danger),
+    var(--error-line),
     var(--shadow-popover);
 }
 
@@ -194,7 +194,7 @@
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   font-size: var(--fs-sm);
 }
 
@@ -224,7 +224,7 @@
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-1-5) var(--sp-4);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   background: var(--shell);
   color: var(--text-secondary);
   font-size: var(--fs-sm);
@@ -233,7 +233,7 @@
 .viewSourceBar button {
   margin-left: auto;
   padding: var(--sp-0-5) var(--sp-3);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink);

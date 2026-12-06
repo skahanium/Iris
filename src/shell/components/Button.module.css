@@ -21,9 +21,9 @@
   align-items: center;
   justify-content: center;
   gap: var(--sp-1);
-  height: 28px;
+  height: var(--control-h);
   padding: 0 var(--sp-3);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);

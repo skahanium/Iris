@@ -64,7 +64,7 @@
   justify-content: space-between;
   padding: var(--sp-0-5) var(--sp-1);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 /* 列计数是信息不是装饰：--muted（3.19:1）不达 AA */
@@ -85,7 +85,7 @@
 
 .card {
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-md);
   background: var(--paper);
   cursor: grab;
@@ -120,7 +120,7 @@
 
 .cardTitle {
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 /*

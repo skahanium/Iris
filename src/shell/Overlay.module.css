@@ -24,7 +24,7 @@
   display: flex;
   flex-direction: column;
   background: var(--paper);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-lg);
   /* 屏 10 + design README 已定决策「浮层语言统一」：模态浮层无阴影，靠 --overlay
      遮罩 + 纸白底 + 发丝描边表达层级。此前 .panel 用 --shadow-modal 而 .dialogPanel

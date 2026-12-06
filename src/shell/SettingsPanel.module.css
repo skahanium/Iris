@@ -20,7 +20,7 @@
   flex-direction: column;
   gap: var(--sp-0-5);
   padding: var(--sp-4) 0;
-  border-right: 1px solid var(--hairline);
+  border-right: var(--border);
   background: var(--panel);
   min-height: 0;
   overflow-y: auto;
@@ -30,7 +30,7 @@
   margin: 0;
   padding: 0 var(--sp-4) var(--sp-3);
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--ink);
 }
 
@@ -51,7 +51,7 @@
 
 .navItem[aria-current="page"] {
   background: var(--state-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
   color: var(--ink);
 }
 
@@ -66,7 +66,7 @@
 .heading {
   margin: 0 0 var(--sp-4);
   font-size: var(--fs-prose);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--ink);
 }
 
@@ -76,7 +76,7 @@
   justify-content: space-between;
   gap: var(--sp-4);
   padding: var(--sp-3) 0;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
 }
 
 .copy {
@@ -92,7 +92,7 @@
 .hint {
   margin-top: var(--sp-1);
   font-size: var(--fs-xs);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
   color: var(--text-secondary);
 }
 
@@ -104,7 +104,7 @@
 
 .segment {
   padding: var(--sp-1) var(--sp-4);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
@@ -130,7 +130,7 @@
   width: 24px;
   height: 24px;
   padding: 0;
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink);
@@ -160,10 +160,10 @@
 .note {
   margin: var(--sp-4) 0 0;
   padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-md);
   font-size: var(--fs-xs);
-  line-height: 1.8;
+  line-height: var(--lh-prose);
   color: var(--text-secondary);
 }
 
@@ -175,7 +175,7 @@
   background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
   font-size: var(--fs-sm);
-  line-height: 1.7;
+  line-height: var(--lh-relaxed);
 }
 
 .about {
@@ -186,7 +186,7 @@
   display: flex;
   gap: var(--sp-4);
   padding: var(--sp-3) 0;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
 }
 
 .aboutRow dt {

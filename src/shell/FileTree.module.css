@@ -33,7 +33,7 @@
   gap: var(--sp-1);
   height: var(--pane-toolbar-h);
   padding: 0 var(--sp-2);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   background: transparent;
 }
 
@@ -93,7 +93,7 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-1);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-lg);
   background: var(--paper);
   box-shadow: var(--shadow-menu);
@@ -112,7 +112,7 @@
   align-items: center;
   gap: var(--sp-1-5);
   width: 100%;
-  height: 28px;
+  height: var(--control-h);
   padding: 0 var(--sp-2);
   border: none;
   border-radius: var(--radius-sm);
@@ -175,7 +175,7 @@
 .folder[aria-level="1"],
 .cursorFolder[aria-level="1"],
 .selectedFolder[aria-level="1"] {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .folder:hover {
@@ -190,9 +190,9 @@
 
 .selectedFolder {
   background: var(--state-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
   color: var(--ink);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 
@@ -263,7 +263,7 @@
   margin-left: var(--sp-1);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
@@ -273,7 +273,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-1);
-  height: 28px;
+  height: var(--control-h);
   padding: 0 var(--sp-2);
   border: none;
   background: transparent;
@@ -351,7 +351,7 @@
 
 .searchInput {
   flex-shrink: 0;
-  height: 28px;
+  height: var(--control-h);
   margin: var(--sp-1) var(--sp-2);
   padding: 0 var(--sp-2);
   /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
@@ -370,12 +370,12 @@
 
 .folderTitle {
   flex-shrink: 0;
-  height: 28px;
+  height: var(--control-h);
   padding: 0 var(--sp-2);
   font-family: var(--font-ui);
   font-size: var(--fs-md);
-  font-weight: 600;
-  line-height: 28px;
+  font-weight: var(--fw-semibold);
+  line-height: var(--control-h);
   text-align: left;
   color: var(--ink);
   overflow: hidden;
@@ -398,7 +398,7 @@
   gap: var(--sp-1-5);
   height: var(--row-h);
   padding: 0 var(--sp-2);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -421,9 +421,9 @@
 
 .selectedDoc {
   background: var(--state-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
   color: var(--ink);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 
@@ -451,7 +451,7 @@
   min-width: 26px;
   height: 16px;
   padding: 0 var(--sp-1);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
@@ -463,7 +463,7 @@
 .assetBar {
   flex-shrink: 0;
   padding: var(--sp-1) var(--sp-3);
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
   color: var(--text-secondary);
@@ -480,7 +480,7 @@
 }
 
 .warnBox {
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   background: color-mix(in srgb, var(--paper) 42%, var(--shell));
 }
 
@@ -517,13 +517,13 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-1) 0;
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
 }
 
 .warnKind {
   font-family: var(--font-ui);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text-secondary);
 }
 
@@ -540,7 +540,7 @@
   margin: 0 0 var(--sp-2);
   font-family: var(--font-ui);
   font-size: var(--fs-lg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .dialogHint {
@@ -554,7 +554,7 @@
 
 .dialogInput {
   width: 100%;
-  height: 30px;
+  height: var(--control-h-lg);
   padding: 0 var(--sp-2);
   /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
   border: 1px solid var(--text-secondary);
@@ -587,7 +587,7 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-1);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-lg);
   background: var(--paper);
   box-shadow: var(--shadow-menu);
@@ -597,7 +597,7 @@
   display: flex;
   align-items: center;
   width: 100%;
-  height: 28px;
+  height: var(--control-h);
   padding: 0 var(--sp-2);
   border: none;
   border-radius: var(--radius-sm);
@@ -645,7 +645,7 @@
 
 
 .dbSection {
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   flex: 0 0 auto;
 }
 
@@ -659,7 +659,7 @@
 
 .dbTitle {
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   letter-spacing: 0.04em;
   /* 分区标题是可读文本：--muted（3.19:1）不达 AA，tokens.css:32 明写只留给图标/装饰 */
   color: var(--text-secondary);
@@ -701,7 +701,7 @@
 
 .dbItemSelected {
   background: var(--state-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
 }
 
 .dbItemSelected:hover,

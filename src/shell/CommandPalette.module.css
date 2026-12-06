@@ -18,7 +18,7 @@
   font-size: var(--fs-lg);
   color: var(--ink);
   background: transparent;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: var(--border);
   font-family: var(--font-ui);
 }
 
@@ -50,7 +50,7 @@
 
 .selected {
   background: var(--state-selected);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: var(--selected-line);
 }
 
 .title {
@@ -82,12 +82,12 @@
   flex-shrink: 0;
   margin-left: auto;
   padding: 0 var(--sp-1-5);
-  border: 1px solid var(--hairline);
+  border: var(--border);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
-  line-height: 1.6;
+  line-height: var(--lh-normal);
 }
 
 /* footer 提示条：↑↓ / ⏎ / Esc 此前全靠用户猜。 */
@@ -96,7 +96,7 @@
   display: flex;
   gap: var(--sp-3);
   padding: var(--sp-1-5) var(--sp-4);
-  border-top: 1px solid var(--hairline);
+  border-top: var(--border);
   color: var(--text-secondary);
   font-size: var(--fs-2xs);
 }
