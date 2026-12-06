@@ -46,7 +46,7 @@ die() {
   [ -f "$EV/markers.jsonl" ] && tail -20 "$EV/markers.jsonl" >&2
   exit 1
 }
-[ -x "$APP" ] || { echo "未找到 $APP；先运行 pnpm tauri build --debug --no-bundle" >&2; exit 1; }
+[ -x "$APP" ] || { echo "未找到 ${APP}；先运行 pnpm tauri build --debug --no-bundle" >&2; exit 1; }
 
 DOC_COUNT="$(find "$VAULT/文献" -maxdepth 1 -name '*.md' | wc -l | tr -d ' ')"
 [ "$DOC_COUNT" = "120" ] || die "语料应为 120 条，实际 $DOC_COUNT"
@@ -64,7 +64,7 @@ for _ in $(seq 1 20); do
   [ "$POS" = "100, 80" ] && break
   sleep 0.1
 done
-[ "$POS" = "100, 80" ] || die "窗口未能定位到 100,80（实际 $POS）"
+[ "$POS" = "100, 80" ] || die "窗口未能定位到 100,80（实际 ${POS}）"
 sleep 0.4
 
 python3 - "$EV/markers.jsonl" <<'PY'

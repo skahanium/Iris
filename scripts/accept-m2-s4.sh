@@ -116,7 +116,7 @@ kill_app() {
 trap 'kill_app; rm -rf "$WORK"' EXIT
 
 if [ ! -x "$APP" ]; then
-  echo "未找到 $APP；先运行 pnpm tauri build --debug --no-bundle" >&2
+  echo "未找到 ${APP}；先运行 pnpm tauri build --debug --no-bundle" >&2
   exit 1
 fi
 

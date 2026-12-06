@@ -20,7 +20,7 @@ VAULT="$WORK/vault"
 EV="$WORK/ev"
 mkdir -p "$VAULT" "$EV" "$OUT"
 
-[ -x "$APP" ] || { echo "未找到 $APP；先 pnpm tauri build --debug --no-bundle" >&2; exit 1; }
+[ -x "$APP" ] || { echo "未找到 ${APP}；先 pnpm tauri build --debug --no-bundle" >&2; exit 1; }
 
 printf '# A\n\nA 正文。\n' >"$VAULT/a.md"
 printf '# B\n\nB 正文。\n' >"$VAULT/b.md"
@@ -168,7 +168,7 @@ file_menu_close
 sleep 0.5
 file_menu_close
 CLOSED=$(grep -Fc '"step":"tab_closed"' "$EV/markers.jsonl" 2>/dev/null || true)
-[ "$CLOSED" -ge 3 ] || { echo "最后 tab 未关闭（closed=$CLOSED）" >&2; exit 1; }
+[ "$CLOSED" -ge 3 ] || { echo "最后 tab 未关闭（closed=${CLOSED}）" >&2; exit 1; }
 grep -F '"step":"tab_closed"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"path":"a.md"' ||
   { echo "最后关闭的不是 a.md" >&2; exit 1; }
 sleep 0.4

@@ -519,27 +519,38 @@ for key in stale_legacy:
 # 里本就没有显式宽高，静态判它们是误报。故只拦两类：
 #   A. 显式声明了 width/height/min-* 且其中任一 < 24px（可静态判定，零误报）；
 #   B. 上标类标记（line-height: 0 或 vertical-align: super）——高度必然塌到字号，
-#      必须显式给命中区；
-#   C. 已知图标按钮选择器清单——必须显式给 ≥24×24 或伪元素外扩。
-# 伪元素外扩（SEL::after / ::before 带负 inset）一律豁免（视觉尺寸保持处用伪元素
-# 外扩命中区，是 S3.5 既有手法：FileTree .caret、PropertiesPanel .chipRemove）。
+#      必须显式给命中区。
+# 豁免三条：①伪元素外扩（SEL::after / ::before 带负 inset，既有手法：FileTree .caret、
+# CM6 的 .cm-fn-marker / .cm-fn-end-num / .cm-crossref）；②`<Button size="icon">`
+# 收编的 class（组件 .icon::after 保证居中 24×24，见 component_icon）；
+# ③规则体里显式给了 ≥24×24。
+# v0.6.0 S4 删掉了手维护的 ICON_BUTTON_SELECTORS：它原是**触发条件**（让「已知图标
+# 按钮」也进检查），但 12 项现在全部已被上述三条覆盖，手维护清单会随调用点增删而腐化。
 MIN_HIT = 24
 SIZE_RE = re.compile(r"\b(min-width|min-height|width|height)\s*:\s*(\d+(?:\.\d+)?)px")
 SUPERSCRIPT_RE = re.compile(r"line-height\s*:\s*0\b|vertical-align\s*:\s*super")
-ICON_BUTTON_SELECTORS = (
-    ".cm-fn-marker",
-    ".cm-fn-end-num",
-    ".cm-crossref",
-    ".gear",
-    ".close",
-    ".iconButton",
-    ".rowAction",
-    ".chipRemove",
-    ".caret",
-    ".outlineToggle",
-    ".warnToggle",
-    ".dirtyDot",
-)
+# v0.6.0 S4：图标按钮的命中区不再靠手维护清单，改由两条路保证——
+#   1. `<Button size="icon">`（组件 .icon::after 居中 24×24；从**组件用法**推导，
+#      见下方 component_icon）；
+#   2. 伪元素负 inset 外扩（既有手法：.caret / .cm-fn-marker / .cm-fn-end-num /
+#      .cm-crossref）。
+# 原 ICON_BUTTON_SELECTORS 的 12 项现在**全部**已由这两条路覆盖，或显式 ≥24、
+# 或根本不是 cursor:pointer（.dirtyDot 6×6 无 cursor）——手维护清单会随调用点
+# 增删而腐化，故删除。CM6 装饰层的三个类不在组件层范围（architecture §3），它们
+# 靠伪元素外扩，仍受本规则保护。
+component_icon: dict[str, set[str]] = {}
+for path in ts_paths:
+    src = path.read_text(encoding="utf-8")
+    if 'size="icon"' not in src:
+        continue
+    im = re.search(r'import styles from "\./(\w+)\.module\.css"', src)
+    if not im:
+        continue
+    css_rel = str((path.parent / f"{im.group(1)}.module.css").relative_to(root))
+    for m in re.finditer(r"<Button\b[^>]*\bsize=\"icon\"[^>]*>", src, re.S):
+        cm = re.search(r"className=\{?\s*styles\.(\w+)", m.group(0))
+        if cm:
+            component_icon.setdefault(css_rel, set()).add(cm.group(1))
 
 
 def has_size_guarantee(body: str) -> bool:
@@ -566,8 +577,12 @@ for path in css_paths:
             if float(m.group(2)) < MIN_HIT
         ]
         is_superscript = bool(SUPERSCRIPT_RE.search(body))
-        is_icon_button = any(sel.startswith(s) or f" {s}" in f" {sel}" for s in ICON_BUTTON_SELECTORS)
-        if not (explicit_small or is_superscript or is_icon_button):
+        # 组件收编的图标按钮：**豁免**（不是触发条件）——`<Button size="icon">` 的
+        # .icon::after 保证居中 24×24 命中区，视觉盒子可以小于 24（14px 的 chipRemove）。
+        base_cls = sel.split(",")[0].strip().lstrip(".")
+        if base_cls in component_icon.get(rel, set()):
+            continue
+        if not (explicit_small or is_superscript):
             continue
         if has_size_guarantee(body):
             continue
@@ -575,9 +590,7 @@ for path in css_paths:
         why = (
             f"显式声明了小于 {MIN_HIT}px 的尺寸（{', '.join(explicit_small)}）"
             if explicit_small
-            else ("上标类标记（line-height:0 / vertical-align:super）高度必然塌到字号"
-                  if is_superscript
-                  else "已知图标按钮")
+            else "上标类标记（line-height:0 / vertical-align:super）高度必然塌到字号"
         )
         report(
             rel,
@@ -589,6 +602,10 @@ for path in css_paths:
 print(
     f"  token 纪律：字面量 {literal_hits} 处、未定义 token {undefined_hits} 处、"
     f"--muted 文字色 {muted_hits} 处、热区不足 {hotzone_hits}/{interactive_checked} 个可交互选择器"
+)
+print(
+    f"  图标按钮：<Button size=\"icon\"> 覆盖 {sum(len(v) for v in component_icon.values())} 个 class"
+    f"（{len(component_icon)} 个 CSS module）；命中区由组件 .icon::after 保证 ≥24×24"
 )
 print(
     f"  发丝类属性：受检 {len(CHECKED_PROPS)} 个属性（含 border/outline/box-shadow）；"
@@ -627,6 +644,8 @@ if [ "${1:-}" = "--self-test" ]; then
   --sp-2: 8px;
   --radius-sm: 4px;
   --row-h: 28px;
+  --dur-enter: 160ms;
+  --dur-exit: 120ms;
 }
 CSS
   cat >"$TMP/src/editor/renderMermaid.ts" <<'TS'
@@ -662,6 +681,24 @@ CSS
   cat >"$TMP/src/shell/StatusBar.module.css" <<'CSS'
 @media (max-width: 880px) { .c { color: red; } }
 CSS
+  # 图标按钮豁免夹具：14×14 视觉盒 + <Button size="icon">（组件保证 24×24 命中区）
+  cat >"$TMP/src/shell/Icon.module.css" <<'CSS'
+.chipRemove {
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+CSS
+  cat >"$TMP/src/shell/motion.ts" <<'TS'
+export const MOTION_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
+  "--dur-enter": "160ms",
+  "--dur-exit": "120ms",
+};
+TS
+  cat >"$TMP/src/shell/Icon.tsx" <<'TSX'
+import styles from "./Icon.module.css";
+export const Icon = () => <Button size="icon" className={styles.chipRemove} aria-label="移除" />;
+TSX
   # 自检用存量债覆盖：空清单（真实清单的键指向仓库文件，在临时根上必然全部失效）
   printf '[]' >"$TMP/legacy-empty.json"
 
@@ -682,7 +719,7 @@ CSS
     cp -R "$TMP/src" "$snap"
     eval "$mutate"
     if run_main "$TMP" "$legacy" >/dev/null 2>&1; then
-      echo "  ✗ $name：应当失败却通过"
+      echo "  ✗ ${name}：应当失败却通过"
       fail=1
     else
       echo "  ✓ $name 被拦下"
@@ -733,7 +770,7 @@ CSS
     if run_main "$TMP" "$legacy" >/dev/null 2>&1; then
       echo "  ✓ $name 放行"
     else
-      echo "  ✗ $name：应当放行却失败"
+      echo "  ✗ ${name}：应当放行却失败"
       run_main "$TMP" "$legacy" || true
       fail=1
     fi
@@ -741,6 +778,9 @@ CSS
     cp -R "$snap" "$TMP/src"
     rm -rf "$snap"
   }
+
+  expect_fail "未用组件的 14×14 图标按钮（组件豁免只覆盖 size=\"icon\"）" \
+    'sed -i "" "s/<Button size=\"icon\" className={styles.chipRemove} aria-label=\"移除\" \/>/<span className={styles.chipRemove} \/>/" "$TMP/src/shell/Icon.tsx"'
 
   expect_pass "发丝线 1px / -1px 放行" \
     'printf ".hair { border-top: 1px solid var(--hairline); box-shadow: inset 0 -1px 0 var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'

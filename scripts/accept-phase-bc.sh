@@ -46,7 +46,7 @@ kill_app() {
 }
 trap 'kill_app; rm -rf "$WORK"' EXIT
 
-[ -x "$APP" ] || { echo "未找到 $APP；先构建 debug 应用" >&2; exit 1; }
+[ -x "$APP" ] || { echo "未找到 ${APP}；先构建 debug 应用" >&2; exit 1; }
 
 die() {
   echo "失败：$1" >&2

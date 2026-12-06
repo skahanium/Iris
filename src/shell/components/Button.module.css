@@ -94,3 +94,25 @@
 .ghost:active:not(:disabled) {
   background: var(--state-active);
 }
+
+/*
+ * —— 图标按钮（size="icon"）——
+ * 不套 .button 基类（28px 高 / 内边距 / 发丝边框会与各站点的视觉尺寸冲突）。
+ * 组件只保证**命中区 ≥24×24**（spec §3.5「可交互图标按钮 24×24px」）：
+ * 视觉尺寸由调用点 className 决定（14px 的 chipRemove 与 24px 的 gear 共存），
+ * 命中区用居中伪元素外扩——不占布局空间，不会撑破 chip 的 pill 高度。
+ * aria-label 由 ButtonProps 的判别联合在**编译期**强制。
+ */
+.icon {
+  position: relative;
+}
+
+.icon::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+}

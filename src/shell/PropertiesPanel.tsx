@@ -239,7 +239,7 @@ export function PropertiesPanel({
                 </span>
                 <span className={styles.keyName}>{row.keyName}</span>
                 {row.assigned && !readonly && !row.readonly && !busy && row.key !== "type" && (
-                  <button
+                  <Button size="icon"
                     type="button"
                     className={styles.delete}
                     aria-label={`删除字段 ${row.label}`}
@@ -248,7 +248,7 @@ export function PropertiesPanel({
                     data-marker={`property_delete_${row.key}`}
                   >
                     <CloseIcon />
-                  </button>
+                  </Button>
                 )}
               </div>
               <FieldControl
@@ -413,7 +413,7 @@ function FieldControl({
               {row.type === "note_refs" && !options.has(item) && (
                 <span className={styles.missing}>未找到</span>
               )}
-              <button
+              <Button size="icon"
                 type="button"
                 className={styles.chipRemove}
                 aria-label={`移除 ${item}`}
@@ -423,7 +423,7 @@ function FieldControl({
                 }
               >
                 <CloseIcon />
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

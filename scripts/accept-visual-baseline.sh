@@ -173,7 +173,7 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
   echo "== 构建 debug 应用"
   (cd "$ROOT" && pnpm tauri build --debug --no-bundle) || die "pnpm tauri build 失败"
 fi
-[ -x "$APP" ] || die "找不到 $APP（先跑 pnpm tauri build --debug --no-bundle）"
+[ -x "$APP" ] || die "找不到 ${APP}（先跑 pnpm tauri build --debug --no-bundle）"
 
 # ── marker 轮询
 # 内核固定写 $IRIS_EVIDENCE_DIR/markers.jsonl（src-tauri/src/ipc.rs），不是 vb-markers.jsonl
@@ -257,7 +257,7 @@ capture() {
     winid="$("$WORK/winid" 2>/dev/null | head -1 || true)"
   fi
   if [ -n "$winid" ] && [ "$winid" != "0" ]; then
-    screencapture -x -l "$winid" "$shot" || die "窗口级截图失败（$name）"
+    screencapture -x -l "$winid" "$shot" || die "窗口级截图失败（${name}）"
   else
     method="window-bounds"
     local bounds
@@ -268,9 +268,9 @@ capture() {
     y="$(printf '%s' "$bounds" | awk -F', *' '{print $2}')"
     w="$(printf '%s' "$bounds" | awk -F', *' '{print $3}')"
     h="$(printf '%s' "$bounds" | awk -F', *' '{print $4}')"
-    screencapture -x -R"${x},${y},${w},${h}" "$shot" || die "按 bounds 截图失败（$name）"
+    screencapture -x -R"${x},${y},${w},${h}" "$shot" || die "按 bounds 截图失败（${name}）"
   fi
-  [ -s "$shot" ] || die "截图为空（$name）"
+  [ -s "$shot" ] || die "截图为空（${name}）"
   local gz
   gz="$(gzip -c "$shot" | wc -c | tr -d ' ')"
   [ "${gz:-0}" -gt 12000 ] || die "$name 疑似被屏幕录制权限拦截（gzip=${gz}）"

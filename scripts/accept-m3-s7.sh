@@ -219,11 +219,11 @@ launch_app() { # $1=doc $2=export_drive $3=tag $4=pandoc_override $5=scroll_to
   env "${envs[@]}" "$APP" >"$WORK/render-$tag.log" 2>&1 &
   PID=$!
   trap 'kill -9 "$PID" 2>/dev/null || true' EXIT
-  wait_marker "editor_ready" 150 || die "editor_ready 超时（$tag）"
+  wait_marker "editor_ready" 150 || die "editor_ready 超时（${tag}）"
   osascript -e 'tell application "System Events" to tell process "iris-app" to set frontmost to true' \
     2>/dev/null || die "无法把 iris-app 置前"
   if [ -n "$drive" ]; then
-    wait_marker "export_ui_open" 150 || die "export_ui_open 超时（$tag）"
+    wait_marker "export_ui_open" 150 || die "export_ui_open 超时（${tag}）"
   fi
 }
 

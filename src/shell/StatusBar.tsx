@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { IndexStatus } from "../ipc/bindings/IndexStatus";
 import { GearIcon } from "./icons";
+import { Button } from "./components/Button";
 import styles from "./StatusBar.module.css";
 
 export interface ParseErrorItem {
@@ -63,7 +64,7 @@ export function StatusBar({
   return (
     <footer className={styles.bar}>
       <div className={styles.left}>
-        <button
+        <Button size="icon"
           type="button"
           className={styles.gear}
           onClick={onOpenSettings}
@@ -72,7 +73,7 @@ export function StatusBar({
           data-chrome-settings
         >
           <GearIcon size={20} />
-        </button>
+        </Button>
         <span className={styles.item}>Iris {version}</span>
         <span className={`${styles.item} ${styles.vault}`}>
           {vaultName ? (

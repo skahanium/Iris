@@ -72,7 +72,7 @@ kill_app() {
 trap 'kill_app; rm -rf "$WORK"' EXIT
 
 if [ ! -x "$APP" ]; then
-  echo "未找到 $APP；先运行 pnpm tauri build --debug --no-bundle" >&2
+  echo "未找到 ${APP}；先运行 pnpm tauri build --debug --no-bundle" >&2
   exit 1
 fi
 
@@ -133,7 +133,7 @@ for _ in $(seq 1 20); do
   [ "$POS" = "100, 80" ] && break
   sleep 0.1
 done
-[ "$POS" = "100, 80" ] || die "窗口未能定位到 100,80（实际 $POS）"
+[ "$POS" = "100, 80" ] || die "窗口未能定位到 100,80（实际 ${POS}）"
 sleep 0.3
 
 # 1) 文档链接：光标到文末 → 命令面板插入链接 → 补全默认选中文档 → Enter。

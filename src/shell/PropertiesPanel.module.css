@@ -202,12 +202,6 @@
 }
 
 
-.chipRemove::after {
-  content: "";
-  position: absolute;
-  inset: -5px;
-}
-
 .chipRemove:hover {
   color: var(--accent);
 }

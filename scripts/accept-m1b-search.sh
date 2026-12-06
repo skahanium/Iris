@@ -84,7 +84,7 @@ die() {
   exit 1
 }
 
-[ -x "$APP" ] || { echo "未找到 $APP；先运行 pnpm tauri build --debug --no-bundle" >&2; exit 1; }
+[ -x "$APP" ] || { echo "未找到 ${APP}；先运行 pnpm tauri build --debug --no-bundle" >&2; exit 1; }
 
 IRIS_TEST_HOOK=1 IRIS_TEST_VAULT="$VAULT" IRIS_TEST_DOC="a.md" \
 IRIS_EVIDENCE_DIR="$EV" IRIS_AUDIT_DIR="$WORK/audit" \
@@ -99,7 +99,7 @@ for _ in $(seq 1 20); do
   [ "$POS" = "100, 80" ] && break
   sleep 0.1
 done
-[ "$POS" = "100, 80" ] || die "窗口未能定位到 100,80（实际 $POS）"
+[ "$POS" = "100, 80" ] || die "窗口未能定位到 100,80（实际 ${POS}）"
 sleep 0.3
 
 open_search() {

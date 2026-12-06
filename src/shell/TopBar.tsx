@@ -3,6 +3,7 @@
 
 import { useEffect, useRef } from "react";
 import type { DocTab } from "./tabs";
+import { Button } from "./components/Button";
 import {
   CloseIcon,
   PanelLeftIcon,
@@ -77,7 +78,7 @@ export function TopBar({
       data-window-chrome
       data-tauri-drag-region="deep"
     >
-      <button
+      <Button size="icon"
         type="button"
         className={styles.iconButton}
         onClick={onToggleSidebar}
@@ -88,7 +89,7 @@ export function TopBar({
         data-chrome-sidebar-toggle
       >
         <PanelLeftIcon />
-      </button>
+      </Button>
 
       <div
         ref={listRef}
@@ -148,7 +149,7 @@ export function TopBar({
                   {tabDirty && <span className={styles.dirtyDot} />}
                 </span>
               </button>
-              <button
+              <Button size="icon"
                 type="button"
                 className={styles.close}
                 aria-label={`关闭 ${tab.relPath}`}
@@ -159,13 +160,13 @@ export function TopBar({
                 }}
               >
                 <CloseIcon size={12} />
-              </button>
+              </Button>
             </div>
           );
         })}
       </div>
 
-      <button
+      <Button size="icon"
         type="button"
         className={styles.iconButton}
         onClick={onCreate}
@@ -175,7 +176,7 @@ export function TopBar({
         data-chrome-new
       >
         <PlusIcon />
-      </button>
+      </Button>
 
       <span className={styles.spacer} />
 

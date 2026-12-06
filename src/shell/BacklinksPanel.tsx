@@ -10,6 +10,7 @@ import {
   sourceTitle,
 } from "./backlinks";
 import { indexErrorText } from "./copy";
+import { Button } from "./components/Button";
 import { ChevronDownIcon, ChevronRightIcon } from "./icons";
 import { currentOutlineIndex, outlineRows, toggleCollapsed } from "./outline";
 import styles from "./BacklinksPanel.module.css";
@@ -189,7 +190,7 @@ export function BacklinksPanel({
                   style={{ paddingLeft: `${row.depth * 12}px` }}
                 >
                   {row.hasChildren ? (
-                    <button
+                    <Button size="icon"
                       type="button"
                       className={styles.outlineToggle}
                       aria-label={row.collapsed ? "展开" : "折叠"}
@@ -201,7 +202,7 @@ export function BacklinksPanel({
                       ) : (
                         <ChevronDownIcon size={12} />
                       )}
-                    </button>
+                    </Button>
                   ) : (
                     <span className={styles.outlineToggleSpacer} />
                   )}
