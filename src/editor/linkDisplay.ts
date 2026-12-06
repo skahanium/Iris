@@ -120,10 +120,16 @@ class EmbedCard extends WidgetType {
     super();
   }
   eq(other: EmbedCard): boolean {
+    // title / targetDoc / targetBlock / snapshot 必须参与身份：漏比会让卡片标题与
+    // 出处框在目标改名或快照更新后不刷新。
     return (
       other.view.raw === this.view.raw &&
       other.view.status === this.view.status &&
-      other.view.content === this.view.content
+      other.view.content === this.view.content &&
+      other.view.title === this.view.title &&
+      other.view.targetDoc === this.view.targetDoc &&
+      other.view.targetBlock === this.view.targetBlock &&
+      other.view.snapshot === this.view.snapshot
     );
   }
   toDOM(): HTMLElement {

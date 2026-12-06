@@ -116,7 +116,12 @@ class CrossrefWidget extends WidgetType {
     super();
   }
   eq(other: CrossrefWidget): boolean {
-    return other.label === this.label && other.dangling === this.dangling;
+    // jumpTo 必须参与身份：目标位置随文档编辑漂移，漏比会让点击跳到旧偏移。
+    return (
+      other.label === this.label &&
+      other.dangling === this.dangling &&
+      other.jumpTo === this.jumpTo
+    );
   }
   ignoreEvent(): boolean {
     return false; // 点击跳转
@@ -154,7 +159,12 @@ class FootnoteMarkerWidget extends WidgetType {
     super();
   }
   eq(other: FootnoteMarkerWidget): boolean {
-    return other.number === this.number && other.label === this.label;
+    // jumpTo 必须参与身份：定义块位置随编辑漂移，漏比会让点击跳到旧偏移。
+    return (
+      other.number === this.number &&
+      other.label === this.label &&
+      other.jumpTo === this.jumpTo
+    );
   }
   ignoreEvent(event: Event): boolean {
     // mousemove 放行给编辑器（hoverTooltip 靠它触发预览）；click 自己处理跳转
@@ -228,7 +238,18 @@ class TableCaptionWidget extends WidgetType {
     super();
   }
   eq(other: TableCaptionWidget): boolean {
-    return other.from === this.from && other.caption === this.caption;
+    // number 必须参与身份：编号由解析层计数（§2.7 与导出同源），漏比会让题注在
+    // 表增删后不刷新——渲染与解析层计数脱钩。
+    return (
+      other.from === this.from &&
+      other.caption === this.caption &&
+      other.number === this.number
+    );
+  }
+  get estimatedHeight(): number {
+    // 单行题注。缺 estimatedHeight 时 CM6 按一行行高估算离屏 block widget，
+    // 文档总高度被低估 → 滚动条位置错误、滚到底部时随渲染跳变。
+    return 24;
   }
   ignoreEvent(event: Event): boolean {
     return event.type !== "mousedown"; // 点击回到源码
@@ -249,8 +270,21 @@ class FigureWidget extends WidgetType {
     super();
   }
   eq(other: FigureWidget): boolean {
-    return other.image.from === this.image.from && other.number === this.number;
+    // src / alt / to 必须参与身份：原地换图或改 alt（长度不变时 from 不变）此前
+    // 不重建 widget，题注与图片都不刷新。
+    return (
+      other.image.from === this.image.from &&
+      other.image.to === this.image.to &&
+      other.image.src === this.image.src &&
+      other.image.alt === this.image.alt &&
+      other.number === this.number
+    );
   }
+  // 刻意不给 estimatedHeight：图片高度取决于自然尺寸，而 asset URL 是异步解析的
+  // （resolveAsset），getter 里拿不到。曾用常量 260 试过——猜测值会改变 CM6 的高度
+  // 估算与视口范围，实测让 9 项渲染测试失败（jsdom 下视口变小，离屏 widget 不再
+  // 实例化）。TableCaptionWidget / FootnoteEndListWidget / TableBlockWidget 的估值
+  // 都能从实际数据推导（行数 / 项数），故保留；插图没有可靠来源，就不猜。
   ignoreEvent(event: Event): boolean {
     return event.type !== "mousedown"; // 点击回到源码
   }
@@ -305,6 +339,7 @@ class FigureWidget extends WidgetType {
             if (img.naturalWidth > 0 && img.naturalHeight > 0) {
               img.width = img.naturalWidth;
               img.height = img.naturalHeight;
+              if (figureDimCache.size >= ASSET_CACHE_LIMIT) figureDimCache.clear();
               figureDimCache.set(url, { width: img.naturalWidth, height: img.naturalHeight });
               settleOk();
               return;
@@ -339,10 +374,22 @@ class FootnoteEndListWidget extends WidgetType {
     super();
   }
   eq(other: FootnoteEndListWidget): boolean {
+    // body / backTo 必须参与身份：窄屏下改正文后文末列表此前保持旧文本，
+    // 回跳也指向旧偏移。
     return (
       other.items.length === this.items.length &&
-      other.items.every((it, i) => it.label === this.items[i].label && it.number === this.items[i].number)
+      other.items.every(
+        (it, i) =>
+          it.label === this.items[i].label &&
+          it.number === this.items[i].number &&
+          it.body === this.items[i].body &&
+          it.backTo === this.items[i].backTo,
+      )
     );
+  }
+  get estimatedHeight(): number {
+    // 头部一行 + 每条脚注一行
+    return 32 + this.items.length * 24;
   }
   ignoreEvent(): boolean {
     return false;
@@ -391,6 +438,20 @@ const assetCache = new Map<string, Promise<string | null>>();
 // 图片固有尺寸缓存：toDOM 重建时先按固有宽高占位，避免异步加载完成后的布局跳动（CLS）
 const figureDimCache = new Map<string, { width: number; height: number }>();
 
+/**
+ * 缓存上限。两个 Map 此前都是模块级、**无 clear / evict / 上限**，进程内单调增长；
+ * `resolveAsset` 失败（null）也会被永久缓存。对照 mermaid 有 clearMermaidCache()
+ * （renderMermaid.ts:254，由 longformDecor.ts:203 在主题切换时调用）——资源缓存缺一个
+ * 同类失效入口。
+ */
+const ASSET_CACHE_LIMIT = 256;
+
+/** 清空资源缓存（换文 / 需要重新解析 asset 路径时调用）。 */
+export function clearLongformAssetCaches(): void {
+  assetCache.clear();
+  figureDimCache.clear();
+}
+
 function resolveAsset(rel: string): Promise<string | null> {
   let hit = assetCache.get(rel);
   if (!hit) {
@@ -407,6 +468,7 @@ function resolveAsset(rel: string): Promise<string | null> {
         return null;
       }
     })();
+    if (assetCache.size >= ASSET_CACHE_LIMIT) assetCache.clear();
     assetCache.set(rel, hit);
   }
   return hit;
@@ -431,6 +493,13 @@ let lastView: EditorView | null = null;
 
 interface ViewsResult {
   deco: DecorationSet;
+  /**
+   * 行内 replace widget（插图 / 交叉引用 / 脚注标记）的原子区间：方向键整体跨过。
+   * S3 对行内公式用 atomicRanges 规避了同一问题（longformDecor.ts:156-161,258），
+   * S4 的三个行内 widget 此前未注册——方向键穿过脚注标记会逐字符进入并反复触发
+   * 源码/渲染切换。
+   */
+  atomic: DecorationSet;
   /**
    * 文档文本与 BOM 偏移缓存。**仅 doc 变更时重算**——选区 / facet / mode 变化只重排
    * 装饰，复用这两个值。此前 `update` 用 `tr.selection`（语义是「事务显式设了选区」）
@@ -471,7 +540,7 @@ function buildViews(
   const raw = cached?.raw ?? state.doc.toString();
   const bom = cached?.bom ?? (raw.charCodeAt(0) === 0xfeff ? 1 : 0);
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
-    return { deco: Decoration.none, raw, bom };
+    return { deco: Decoration.none, atomic: Decoration.none, raw, bom };
   }
   const mode = state.field(modeField);
   const d = state.field(dialectField);
@@ -479,6 +548,7 @@ function buildViews(
   const missing = state.facet(missingAssets);
   const invalid = state.facet(invalidLinks);
   const ranges: Array<{ from: number; to: number; deco: Range<Decoration> }> = [];
+  const atomic: Array<Range<Decoration>> = [];
   const at = (p: number) => p + bom;
 
   // —— callout：行装饰恒在（卡片结构不随光标跳变），标记/前缀随光标显隐 ——
@@ -563,13 +633,11 @@ function buildViews(
     if (coveredByLinkDisplay(imgRaw, missing) || coveredByLinkDisplay(imgRaw, invalid)) continue;
     if (overlaps(sel, from, to)) continue;
     const number = figNumbers.get(img.from) ?? null;
-    ranges.push({
-      from,
-      to,
-      deco: Decoration.replace({
-        widget: new FigureWidget(img, number),
-      }).range(from, to),
-    });
+    const figDeco = Decoration.replace({
+      widget: new FigureWidget(img, number),
+    }).range(from, to);
+    ranges.push({ from, to, deco: figDeco });
+    atomic.push(figDeco);
     // 独占整行时给行加居中样式（设计屏 9：插图居中）
     const line = state.doc.lineAt(from);
     const covered =
@@ -605,7 +673,10 @@ function buildViews(
     const to = at(r.to);
     if (inFigure(r.from)) continue;
     if (overlaps(sel, from, to)) continue;
-    const jumpTarget = crossrefTargetPos(d, r.kind, r.targetId);
+    // crossrefTargetPos 返回 dialect（已剥 BOM）坐标，跳转目标是 doc 坐标，必须过 at()
+    // ——此前未补偿，BOM 文档下点击跳偏 1（对照 :600 的 at(def.bodyFrom) 已补偿）。
+    const rawTarget = crossrefTargetPos(d, r.kind, r.targetId);
+    const jumpTarget = rawTarget === null ? null : at(rawTarget);
     let label: string;
     if (r.dangling) {
       label = `${r.targetId}（目标已删除）`;
@@ -616,13 +687,11 @@ function buildViews(
       const h = d.headings.find((x) => x.secId === r.targetId);
       label = h ? h.text : r.targetId;
     }
-    ranges.push({
-      from,
-      to,
-      deco: Decoration.replace({
-        widget: new CrossrefWidget(label, r.dangling, jumpTarget),
-      }).range(from, to),
-    });
+    const xrefDeco = Decoration.replace({
+      widget: new CrossrefWidget(label, r.dangling, jumpTarget),
+    }).range(from, to);
+    ranges.push({ from, to, deco: xrefDeco });
+    atomic.push(xrefDeco);
   }
   for (const r of d.footnoteRefs) {
     const from = at(r.from);
@@ -630,13 +699,11 @@ function buildViews(
     if (inFigure(r.from)) continue;
     if (overlaps(sel, from, to)) continue;
     const def = d.footnotes.find((f) => f.label === r.label);
-    ranges.push({
-      from,
-      to,
-      deco: Decoration.replace({
-        widget: new FootnoteMarkerWidget(r.number, def ? at(def.bodyFrom) : null, r.label),
-      }).range(from, to),
-    });
+    const fnDeco = Decoration.replace({
+      widget: new FootnoteMarkerWidget(r.number, def ? at(def.bodyFrom) : null, r.label),
+    }).range(from, to);
+    ranges.push({ from, to, deco: fnDeco });
+    atomic.push(fnDeco);
   }
 
   // —— 脚注定义块：小号样式 + 标记显隐（`[^label]: ` 换成「注 N」徽记） ——
@@ -690,6 +757,7 @@ function buildViews(
   ranges.sort((a, b) => a.from - b.from || a.to - b.to);
   return {
     deco: Decoration.set(ranges.map((r) => r.deco), true),
+    atomic: Decoration.set(atomic, true),
     raw,
     bom,
   };
@@ -960,6 +1028,7 @@ export function longformViewsExtension(): Extension {
     dialectField,
     viewsField,
     EditorView.decorations.from(viewsField, (v) => v.deco),
+    EditorView.atomicRanges.of((view) => view.state.field(viewsField).atomic),
     marginPlugin,
     EditorView.updateListener.of((u) => {
       lastView = u.view;

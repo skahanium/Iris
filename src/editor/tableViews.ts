@@ -70,16 +70,36 @@ const tableUiField = StateField.define<TableUi | null>({
 /** 列宽拖拽（渲染视图本地状态，不写盘）：会话内按表块缓存，装饰重建后复位不丢。 */
 const colWidthCache = new Map<string, number[]>();
 
+/**
+ * 列宽缓存键：表块文本的稳定哈希。
+ *
+ * 此前用 `String(block.from)`（doc 偏移）做键：在表格上方插入/删除任何字符都会让
+ * `block.from` 变化 → 缓存键失配、列宽静默丢失；而**另一个表若恰好落在该偏移，会
+ * 继承错误的列宽**。切换文档（同一 EditorView 复用）后同偏移同样串表。
+ */
+function colWidthKey(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return `${text.length}:${h}`;
+}
+
 /** 表块网格：解析文本 + 表块定位信息。 */
 interface TableContext {
   block: TableBlockDialect;
   grid: Grid;
   /** 表块文本（用于重写） */
   text: string;
+  /**
+   * BOM 偏移：dialect 区间是「已剥 BOM」坐标（dialect.ts:823-825），doc 含 BOM。
+   * 此前 tableViews 是唯一未做补偿的方言消费方（longformViews.ts:439/445 的 `at()`
+   * 与 :695/708/709 都补了），BOM 文档下 widget 替换区间与命令重写区间整体左移 1。
+   */
+  bom: number;
 }
 
-function parseBlock(block: TableBlockDialect, raw: string): Grid {
-  const text = raw.slice(block.from, block.to);
+function parseBlock(block: TableBlockDialect, raw: string, bom = 0): Grid {
+  // dialect 区间是「已剥 BOM」坐标（dialect.ts:823-825），raw 含 BOM，必须补偿。
+  const text = raw.slice(block.from + bom, block.to + bom);
   return block.kind === "gfm" ? parseGfm(text) : parseHtml(text);
 }
 
@@ -107,6 +127,12 @@ class TableBlockWidget extends WidgetType {
   }
   ignoreEvent(): boolean {
     return true; // 选中/点击自持处理
+  }
+  get estimatedHeight(): number {
+    // 表块离屏时按行数估算（32px 行高 + 上下边框）。缺 estimatedHeight 时 CM6 按
+    // 一行行高估算，N 行表格被当成 1 行 → 文档总高度低估、滚动条错位、滚到底部
+    // 随渲染跳变。范式见 longformDecor.ts:94-96。
+    return this.ctx.grid.rows * 32 + 2;
   }
 
   /** 拖选状态：必须跨 DOM 重建存活，故放实例字段而非 bindEvents 闭包。 */
@@ -176,7 +202,8 @@ class TableBlockWidget extends WidgetType {
     const enterSource = (cell: { r: number; c: number }) => {
       // 单击 / Enter：光标进单元格源码（选中态清空，编辑走文本）
       const a = g.slot[cell.r][cell.c].anchor;
-      const pos = a.from !== undefined ? blockFrom + a.from : blockFrom;
+      const base = blockFrom + this.ctx.bom;
+      const pos = a.from !== undefined ? base + a.from : base;
       view.dispatch({ selection: { anchor: pos }, effects: setTableUi.of(null) });
       sync();
     };
@@ -189,7 +216,7 @@ class TableBlockWidget extends WidgetType {
         const w = Math.max(32, this.colDrag.widths[this.colDrag.c] + (ev.clientX - this.colDrag.startX));
         this.colDrag.widths[this.colDrag.c] = w;
         applyWidths(table, g, this.colDrag.widths);
-        colWidthCache.set(String(blockFrom), [...this.colDrag.widths]);
+        colWidthCache.set(colWidthKey(this.ctx.text), [...this.colDrag.widths]);
         return;
       }
       if (!this.dragFrom || ev.buttons === 0) return;
@@ -297,7 +324,7 @@ class TableBlockWidget extends WidgetType {
     });
 
     // 应用会话内缓存列宽（装饰重建后不丢）
-    const cached = colWidthCache.get(String(blockFrom));
+    const cached = colWidthCache.get(colWidthKey(this.ctx.text));
     if (cached) {
       table.style.tableLayout = "fixed";
       applyWidths(table, g, cached);
@@ -436,14 +463,16 @@ function buildTables(
   const d = state.field(dialectField);
   const sel = state.selection.main;
   const ui = state.field(tableUiField);
+  const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const at = (p: number) => p + bom;
   const ranges: Array<{ from: number; to: number; deco: Range<Decoration> }> = [];
   for (const block of d.tableBlocks) {
     // 标记显隐：光标进入表块 → 显源码（严格重叠才算「进入」）
-    if (sel.from < block.to && sel.to > block.from) continue;
+    if (sel.from < at(block.to) && sel.to > at(block.from)) continue;
     let grid = parsed.get(block.from);
     if (grid === undefined) {
       try {
-        grid = parseBlock(block, raw);
+        grid = parseBlock(block, raw, bom);
       } catch {
         grid = null;
       }
@@ -451,7 +480,7 @@ function buildTables(
     }
     if (grid === null) {
       // 坏表：不替换（显示原文）+ 标错
-      const line = state.doc.lineAt(block.from);
+      const line = state.doc.lineAt(at(block.from));
       ranges.push({
         from: line.from,
         to: line.from,
@@ -460,12 +489,15 @@ function buildTables(
       continue;
     }
     ranges.push({
-      from: block.from,
-      to: block.to,
+      from: at(block.from),
+      to: at(block.to),
       deco: Decoration.replace({
         block: true,
-        widget: new TableBlockWidget({ block, grid, text: raw.slice(block.from, block.to) }, ui),
-      }).range(block.from, block.to),
+        widget: new TableBlockWidget(
+          { block, grid, text: raw.slice(at(block.from), at(block.to)), bom },
+          ui,
+        ),
+      }).range(at(block.from), at(block.to)),
     });
   }
   ranges.sort((a, b) => a.from - b.from || a.to - b.to);
@@ -540,6 +572,8 @@ export function runTableAction(view: EditorView, action: TableAction): boolean {
   lastActionError = null;
   const state = view.state;
   const raw = state.doc.toString();
+  const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const at = (p: number) => p + bom;
   const d = state.field(dialectField);
   const ui = state.field(tableUiField);
   const sel = state.selection.main;
@@ -547,14 +581,14 @@ export function runTableAction(view: EditorView, action: TableAction): boolean {
     d.tableBlocks.find(
       (b) =>
         ui?.blockFrom === b.from ||
-        (sel.from <= b.to && sel.to >= b.from),
+        (sel.from <= at(b.to) && sel.to >= at(b.from)),
     ) ?? null;
   if (!block) return false;
   // 子集闸门：结构合法但超出建模子集的 HTML 表，任何结构命令都会整块重写并静默丢弃
   // caption / colgroup / thead / tbody / 属性 / 单元格内联标签——spec §2.7 要求「丢表
   // 结构必须拒绝执行并保持原形态」。此前 fail-closed 只覆盖「结构残缺」。
   if (block.kind === "html") {
-    const violation = htmlSubsetViolation(raw.slice(block.from, block.to));
+    const violation = htmlSubsetViolation(raw.slice(at(block.from), at(block.to)));
     if (violation) {
       lastActionError = `表格含组件不支持的构造（${violation}），改写会丢失内容；请切源码模式手动编辑`;
       return false;
@@ -562,11 +596,11 @@ export function runTableAction(view: EditorView, action: TableAction): boolean {
   }
   let grid: Grid;
   try {
-    grid = parseBlock(block, raw);
+    grid = parseBlock(block, raw, bom);
   } catch {
     return false; // 坏表 fail-closed：不改写
   }
-  const target = resolveCell(grid, block, ui, sel.from);
+  const target = resolveCell(grid, block, ui, sel.from, bom);
   if (!target) return false;
 
   const before = grid;
@@ -603,10 +637,11 @@ export function runTableAction(view: EditorView, action: TableAction): boolean {
     return false;
   }
   view.dispatch({
-    changes: { from: block.from, to: block.to, insert: text },
+    changes: { from: at(block.from), to: at(block.to), insert: text },
     // 操作后光标留在表块内（可连续操作）；UI 选区清空
     selection: {
-      anchor: block.from + Math.max(0, Math.min(sel.from - block.from, text.length)),
+      anchor:
+        at(block.from) + Math.max(0, Math.min(sel.from - at(block.from), text.length)),
     },
     effects: setTableUi.of(null),
   });
@@ -628,12 +663,14 @@ function resolveCell(
   block: TableBlockDialect,
   ui: TableUi | null,
   cursor: number,
+  bom = 0,
 ): { r: number; c: number } | null {
   if (ui && ui.blockFrom === block.from) {
     if (ui.sel) return { r: ui.sel.r0, c: ui.sel.c0 };
     if (ui.active) return ui.active;
   }
-  const at = cursor - block.from;
+  // cursor 是 doc 坐标、block.from 是已剥 BOM 的 dialect 坐标，必须先对齐
+  const at = cursor - block.from - bom;
   for (let r = 0; r < grid.rows; r++) {
     for (let c = 0; c < grid.cols; c++) {
       const a = grid.slot[r][c].anchor;
