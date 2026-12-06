@@ -2,8 +2,8 @@
    格式选中 = 朱砂侧线 + 淡朱砂底（--state-selected）；焦点环 --focus-outline。 */
 
 .title {
-  margin: 0 0 14px;
-  font-size: 14px;
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--ink);
 }
@@ -11,30 +11,30 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .rowLabel {
   width: 56px;
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
 }
 
 .formatChip {
-  padding: 5px 18px;
+  padding: var(--sp-1-5) var(--sp-4);
   border: 1px solid var(--hairline);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--muted);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 
@@ -48,35 +48,35 @@
   flex: 1;
   min-width: 0;
   border: 1px solid var(--hairline);
-  border-radius: 6px;
-  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  padding: var(--sp-1-5) var(--sp-3);
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .ghostBtn {
   flex: none;
-  padding: 6px 16px;
+  padding: var(--sp-1-5) var(--sp-4);
   border: 1px solid var(--hairline);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 
 .primaryBtn {
   flex: none;
-  padding: 6px 16px;
+  padding: var(--sp-1-5) var(--sp-4);
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--state-selected);
   color: var(--accent);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
 }
@@ -89,43 +89,43 @@
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
 }
 
 .progressHead {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--sp-3);
 }
 
 .progressPhase {
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   color: var(--text-secondary);
 }
 
 .progressPct {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--muted);
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
 }
 
 .progressTrack {
   height: 3px;
   background: var(--hairline);
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
 }
 
 .progressFill {
   height: 100%;
   background: var(--accent);
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .failTitle {
-  font-size: 14px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--accent);
 }
@@ -133,7 +133,7 @@
 .failGuidance {
   margin: 0;
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   color: var(--text-secondary);
   line-height: 1.75;
 }

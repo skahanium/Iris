@@ -103,6 +103,7 @@ export const MERMAID_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
   "--ink": "#2b2c2e",
   "--text-secondary": "#5f5b55",
   "--hairline": "rgba(43, 44, 46, 0.2)",
+  "--fs-md": "13px",
   "--font-ui":
     '-apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif',
 };
@@ -132,7 +133,7 @@ export function mermaidThemeVariables(): Record<string, string> {
   return {
     background: paper,
     fontFamily: readToken("--font-ui"),
-    fontSize: "13px",
+    fontSize: readToken("--fs-md"),
     // 节点：无填充（纸色）+ 可读描边
     primaryColor: paper,
     primaryTextColor: ink,

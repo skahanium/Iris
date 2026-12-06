@@ -61,8 +61,13 @@
 }
 
 /* —— callout 卡片：发丝描边 + 左侧色条 + 类型标签 + 标题行，无阴影 —— */
+/* 色条（--callout-bar，装饰，可用 --muted）与标签文字（--callout-tag-ink，可读文本，
+   必须 ≥4.5:1）拆成两个变量：quote / unknown 的色条用 --muted，但标签文字必须是
+   --text-secondary——此前两者共用 --callout-bar，quote 的「引言」标签落在 --muted
+   （3.19:1）上不达 AA，是 S3.5 修掉的 13 处「--muted 当正文用」里唯一漏网的一处。 */
 .cm-callout {
   --callout-bar: var(--text-secondary);
+  --callout-tag-ink: var(--text-secondary);
   border-right: 1px solid var(--hairline);
   border-left: 3px solid var(--callout-bar);
   padding-right: var(--sp-3);
@@ -90,18 +95,20 @@
 .cm-callout-caution,
 .cm-callout-important {
   --callout-bar: var(--accent);
+  --callout-tag-ink: var(--accent);
 }
 
 .cm-callout-quote,
 .cm-callout-unknown {
   --callout-bar: var(--muted);
+  --callout-tag-ink: var(--text-secondary);
 }
 
 .cm-callout-tag {
   display: inline-block;
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
-  color: var(--callout-bar);
+  color: var(--callout-tag-ink);
   border: 1px solid var(--callout-bar);
   border-radius: var(--radius-xs);
   padding: 0 var(--sp-1);
@@ -110,13 +117,12 @@
 }
 
 .cm-callout-tag-unknown {
-  color: var(--text-secondary);
   border-style: dashed;
 }
 
 .cm-callout-title {
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 
@@ -187,7 +193,7 @@
 .cm-table td,
 .cm-table th {
   height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--sp-3);
   border: 1px solid var(--hairline);
   text-align: left;
   font-weight: 400;
@@ -213,10 +219,10 @@
 .cm-table-error {
   display: inline-block;
   margin-right: var(--sp-2);
-  padding: 0 6px;
-  border: 1px solid var(--danger, var(--accent));
+  padding: 0 var(--sp-1-5);
+  border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
-  color: var(--danger, var(--accent));
+  color: var(--accent);
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
 }
@@ -225,6 +231,15 @@
 .cm-crossref {
   color: var(--accent);
   cursor: pointer;
+  position: relative;
+}
+
+/* 命中区外扩到 ≥24×24：行内文字只有 11–12px 高，视觉尺寸不变。
+   契约：docs/design/README.md 契约合规修正表「可交互图标按钮 24×24px」。 */
+.cm-crossref::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
 }
 
 .cm-crossref:hover {
@@ -245,7 +260,15 @@
   vertical-align: super;
   line-height: 0;
   cursor: pointer;
-  padding: 0 1px;
+  padding: 0 var(--sp-px);
+  position: relative;
+}
+
+/* 上标标记高度塌到字号（约 8×11px），命中区必须外扩到 ≥24×24。 */
+.cm-fn-marker::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
 }
 
 .cm-fn-def {
@@ -316,6 +339,14 @@
   color: var(--accent);
   cursor: pointer;
   flex: none;
+  position: relative;
+}
+
+/* 文末脚注编号命中区外扩到 ≥24×24。 */
+.cm-fn-end-num::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
 }
 
 /* —— 悬停预览 —— */
