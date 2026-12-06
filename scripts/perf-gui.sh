@@ -42,6 +42,9 @@ while [ $# -gt 0 ]; do
 done
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/evidence-out.sh
+. "$ROOT/scripts/lib/evidence-out.sh"
+evidence_guard_clean_tree || exit 2
 PROFILE="${IRIS_PERF_PROFILE:-debug}"
 if [ "$PROFILE" != "debug" ]; then
   echo "perf-gui 依赖 debug 测试钩子，仅支持 debug；release 端到端用 scripts/perf-release-blackbox.sh（当前 PARTIAL）" >&2
@@ -80,7 +83,16 @@ wait_marker() { # file, step, count, timeout-tenths
 # ---- 冷启动 + 内存（2k vault，先热身生成现有索引） ----
 [ -x "$ROOT/target/debug/examples/write_loop" ] || \
   cargo build -q -p iris-core --example write_loop --manifest-path "$ROOT/Cargo.toml"
-"$ROOT/target/debug/examples/write_loop" --open-once "$COLD" >/dev/null
+# v0.6.0 S11：缺省仍预热索引（热缓存口径，与既有证据可比）；`--no-prewarm` 跳过预热，
+# 测「索引不存在」的冷启动。注意这只去掉**索引**预热——OS 页缓存的冷热另算，
+# 真要冷盘缓存需先 `sudo purge`（summary 的 os_page_cache 字段记录是否执行过）。
+PREWARM=1
+for arg in "$@"; do
+  case "$arg" in --no-prewarm) PREWARM=0 ;; esac
+done
+if [ "$PREWARM" -eq 1 ]; then
+  "$ROOT/target/debug/examples/write_loop" --open-once "$COLD" >/dev/null
+fi
 
 EV="$WORK/cold-evidence"; mkdir -p "$EV"
 IRIS_TEST_HOOK=1 IRIS_TEST_INPUT=1 IRIS_TEST_VAULT="$COLD" IRIS_TEST_DOC="长文/note-0000.md" \
@@ -191,10 +203,10 @@ mkdir -p "$OUT"
 cat >"$OUT/perf-gui.txt" <<EOF
 GUI 性能（${PROFILE}，测试钩子）
 date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
-head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+$(evidence_meta_lines)
 machine=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown) / $(sw_vers -productVersion 2>/dev/null || echo unknown)
 profile=$PROFILE
+prewarmed=$([ "$PREWARM" -eq 1 ] && echo yes || echo no)
 cold_start_input_ms=$COLD_MS
 memory_rss_kb=$MEM_KB
 $P95_LINE

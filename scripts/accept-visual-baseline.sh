@@ -29,6 +29,8 @@ EV="$WORK/evidence"
 # 专用子目录：gates.sh 缺省落 docs/m3/evidence/v<版本>/gates.txt，该目录一旦入库，
 # evidence-out.sh 守卫会拒绝写入；子目录是本脚本自己的落点。
 OUT="$(evidence_version_dir)/visual-baseline"
+# v0.6.0 S11：脏树守卫（此前本脚本无守卫、无 head=）。
+evidence_guard_clean_tree || exit 2
 FORCE=0
 SKIP_BUILD=0
 APP_PID=""
@@ -337,6 +339,8 @@ echo "$HASH_AFTER" >"$DEST/vb-vault-after.sha256"
 {
   echo "视觉基线发布门（真实应用 + WKWebView）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  # v0.6.0 S11：本脚本此前**连 head= 都没有**——证据无法绑定到任何提交。
+  evidence_meta_lines
   echo "capture_method_shell=${M1}"
   echo "capture_method_panel=${M2}"
   echo "screenshot_dims_shell=${DIMS1}"

@@ -33,6 +33,7 @@ OUT="$(evidence_version_dir)"
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
 FORCE=0
+evidence_guard_clean_tree || exit 2
 SKIP_BUILD=0
 
 usage() {
@@ -389,8 +390,7 @@ cp "$SHOT_NARROW" "$OUT/m3-s4-narrow.png"
 {
   echo "M3 S4 长文组件渲染验收（v0.5.1）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  evidence_meta_lines
   echo "app=$APP"
   echo "wide_counts=${WIDE}"
   echo "wide_screenshot_dims=${WIDE_DIMS}"

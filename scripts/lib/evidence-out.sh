@@ -73,3 +73,37 @@ evidence_out() {
     printf '%s\n' "$out"
   fi
 }
+
+# ── 证据元信息与脏树守卫（v0.6.0 S11）──────────────────────────────────
+#
+# 8 个 E1/E3 脚本（accept-m3-render/s4/s5/s6/s7、perf-gui、perf-export、
+# accept-visual-baseline）此前只记 `head=`、**无 `tree=`/`dirty=`、也无脏树守卫**——
+# 只有 gates.sh 有。后果与 gates.sh 注释里记的同一类：脏树跑完再提交，`head=` 必然
+# 指向被测代码入库之前的提交（v0.5.0 的 12 份证据全部如此），审计者按 head= 复现会
+# 得到相反结果。accept-visual-baseline.sh 此前连 head= 都没有。
+#
+# 用法（ROOT 定义并 source 本文件之后）：
+#   evidence_guard_clean_tree || exit 2      # 脏树守卫（IRIS_ALLOW_DIRTY=1 显式接受）
+#   { ...; evidence_meta_lines; ... } >"$SUMMARY"
+
+evidence_guard_clean_tree() {
+  local dirty
+  dirty="$(git -C "${ROOT:-.}" status --porcelain 2>/dev/null || true)"
+  if [ -n "$dirty" ] && [ "${IRIS_ALLOW_DIRTY:-0}" != "1" ]; then
+    echo "拒绝在脏树上跑证据：证据无法绑定到已入库的树。" >&2
+    echo "先提交，或用 IRIS_ALLOW_DIRTY=1 显式接受（输出会盖 dirty=yes）。" >&2
+    printf '%s\n' "$dirty" | head -20 >&2
+    return 2
+  fi
+}
+
+# 打印 head / branch / tree / dirty 四行（追加到证据摘要里）。
+evidence_meta_lines() {
+  local root="${ROOT:-.}"
+  local dirty
+  dirty="$(git -C "$root" status --porcelain 2>/dev/null || true)"
+  echo "head=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  echo "branch=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  echo "tree=$(git -C "$root" rev-parse --short 'HEAD^{tree}' 2>/dev/null || echo unknown)"
+  echo "dirty=$([ -n "$dirty" ] && echo yes || echo no)"
+}

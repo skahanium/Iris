@@ -27,6 +27,7 @@ OUT="$(evidence_version_dir)"
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
 DOC="report-final.md"
+evidence_guard_clean_tree || exit 2
 FORCE=0
 SKIP_BUILD=0
 
@@ -504,8 +505,7 @@ cp "$EV/m3-s7-golden.txt" "$OUT/m3-s7-golden.txt"
 {
   echo "M3 S7 DoD 验收（v0.5.1）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  evidence_meta_lines
   echo "app=$APP"
   echo "doc=dogfood/m3/$DOC"
   # errors 此前是硬编码字面量 0；改为实测（变量已由下方断言算出）。

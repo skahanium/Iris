@@ -2839,6 +2839,9 @@ export default function App() {
                           const v = editorViewRef.current;
                           if (!v) return;
                           let spec: Array<{
+                            /** 目标表格在文档中的序号（缺省 0）。此前硬编码 blocks[0]——
+                             *  vault 有 2 个表时 E1 只操作第 0 个。 */
+                            table?: number;
                             sel?: number[];
                             cell?: number[];
                             action: TableAction;
@@ -2853,7 +2856,8 @@ export default function App() {
                           for (let i = 0; i < spec.length; i++) {
                             const op = spec[i];
                             const blocks = v.state.field(dialectField).tableBlocks;
-                            const blockFrom = blocks[0]?.from ?? 0;
+                            const tableIndex = op.table ?? 0;
+                            const blockFrom = blocks[tableIndex]?.from ?? 0;
                             const sel = op.sel
                               ? {
                                   r0: op.sel[0],
@@ -2872,10 +2876,11 @@ export default function App() {
                             });
                             const ok = runTableAction(v, op.action);
                             results.push(ok);
-                            const b = v.state.field(dialectField).tableBlocks[0];
+                            const b = v.state.field(dialectField).tableBlocks[tableIndex];
                             void testMarker("table_op", {
                               i,
                               ok,
+                              table: tableIndex,
                               action: op.action.type,
                               block_text: b
                                 ? v.state.doc.sliceString(b.from, b.to)
