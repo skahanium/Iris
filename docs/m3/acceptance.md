@@ -134,3 +134,28 @@ v0.5.1 删除本节原有的一张 9 行残余表：它与 `results.md:37-51` �
 ### v0.5.2 明确不做（留 v0.6.0 / M4）
 
 v0.6.0 视觉契约重写（语义色 token、elevation 三级、动效 token、`<Button>` 组件层、硬编码收敛、选中语言统一、响应式分档、`prefers-color-scheme`、排版契约、KaTeX 对齐、光标/当前行）；证据链闭环的 8 脚本脏树守卫与 `accept-m3-s5` 真实 DOM；`AppErrorBoundary .primary` 的视觉覆盖（顶层边界在 `main.tsx`，需新 mock 模式让三个 `ScopedErrorBoundary` 之外的区域抛错，风险大于收益，该按钮由设计门禁 + `AppErrorBoundary.test.tsx` 覆盖）。
+
+## 8. v0.5.3 自查补丁验收（2026-12-06）
+
+> 分支 `v0.5.3`（自 `main` 的 `e235671` 新建）· v0.5.2 收口后按要求做的一轮自查。
+> 门禁原始输出：[evidence/v0.5.3/](evidence/v0.5.3/)（`gates.txt`）。
+
+**自查方法**：逐条核对 v0.5.2 提交信息里的每个数字声称（版本五处、自检断言数 11/18/17、
+存量债 30 条、受检属性 28 个、6 套主按钮、v0.5.1 证据 2783 行、视觉基线 32/42），
+并对每条新规则在**真实仓库**上做负向验证（不是只在 `--self-test` 夹具里）。
+
+| 步骤 | 项目 | 结果 | 证据 / 判据 |
+|---|---|---|---|
+| S0 | 版本五处升 0.5.3 + roadmap 行 | PASS | `check-version.sh`（期望来源：branch v0.5.3）· `cargo metadata --locked` 接受 |
+| S1 | D5：8 脚本证据目录改按版本推导 + 门禁规则 2 | PASS | **8 个脚本把缺省证据路径写死成 `docs/m3/evidence/v0.5.1`**（v0.5.1 期间从 v0.5.0 改过来后没再跟版本走）。v0.5.2 的 S4 把 `v0.5.1/gates.txt` 入库**激活**了碰撞：跑起来被守卫拒，而脚本提示引导 `--force` 覆盖历史证据。`check-evidence-writes.sh` 抓不到——它只拒 `docs/(m1a\|m1b\|m2)/evidence`。改法：`lib/evidence-out.sh` 新增 `evidence_version_dir()`；8 脚本改用之；5 个 `accept-m3-*.sh` 的内联弱守卫换成 `evidence_guard_dir`（原内联 case **不拒「已有 git 跟踪文件」**；`accept-m3-render.sh` 原先既无守卫也无 `mkdir OUT`）；门禁新增规则 2（写死 `docs/m3/evidence/vX.Y.Z` 即失败），自检 2 → 3 条。**真实仓库负向验证**：把 `perf-export.sh` 的 OUT 改回写死 → FAIL 并指出行号；还原 → PASS |
+| S2 | D1/D2 基线口径漂移 | PASS | D1：`design/README.md:96` v0.5.2 把它改成「以「视觉回归」节的 29 状态 / 39 张为准」，而该节在同一次提交里已是 32/42——**自相矛盾**。改为只指向该节、不复述数字（维护规则 1「事实只定义一处」）。D2：`accept-visual-baseline.sh:5,346` 仍写 29/39（v0.5.2 改了 `gates.sh` 步骤名却漏了这个脚本）→ 32/42 |
+| S2 | D3 证据复现说明 | PASS | 两份 `gates.txt` 都声称 `failed=0 skipped=0`，但**无 pypdf 复现不出来**（黄金对拍以 77 退出计 SKIP → `gates.sh` 返回 3）。`v0.5.0/README.md:34` 有这条说明、`v0.5.1`/`v0.5.2` 缺 → 各补 `README.md`（含 v0.5.2 三轮门禁各自的 tree 与 `IRIS_EVIDENCE_FORCE=1` 的说明） |
+| S2 | D4 E1 覆盖缺口 | PASS | 记入 `results.md` §3 第 16 行：32 个视觉状态里只有 1 个有 E1 覆盖——`accept-visual-baseline.sh` 是**单状态**脚本（只等 3 个 marker），不枚举 `states.mjs`。v0.5.2 新增的 3 个主按钮状态因此只有 headless 覆盖（既有结构性缺口，多数状态都没有，但 v0.5.2 新增时未记录） |
+
+### v0.5.2 的数字声称核对结果（全部为真）
+
+版本五处一致；`check-version` 自检 11 条、`check-doc-sync` 18 条、`check-design-consistency` 17 条；
+存量债 30 条全部命中无腐化；受检属性 28 个（SPACING 15 + HAIRLINE 13）；6 套主按钮全为实墨底反白；
+`evidence/v0.5.1/gates.txt` 2783 行；视觉基线 32 状态 / 42 张。
+四项新规则在真实仓库上的负向验证全部打中：存量债清单腐化（条目存在但 CSS 不再匹配 → 同时报出新违规与失效条目）、
+规则 6a（`acceptance.md` 契约行改旧）、规则 6b（`docs/README.md` 表格行改旧）、`check-version`（只把 `iris-app` 改旧）。
