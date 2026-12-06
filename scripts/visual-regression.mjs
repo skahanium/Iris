@@ -67,16 +67,71 @@ async function portOpen(port) {
 }
 
 /** 起 vite dev（端口已占用则复用）。返回 stop 函数。 */
+/*
+ * v0.6.1：进程泄漏的两条根因
+ *   a) `npx vite` 的包装进程：`child.kill()` 杀不到真正的 vite（见 startVite 注释）；
+ *   b) runner 被外部杀掉（超时 / Ctrl-C / 后台任务被杀）时 `finally` 不执行，
+ *      于是 dev server 与 headless Chrome 全部残留（实测发现一个存活 17 小时的 Chrome）。
+ * 对策：独立进程组 + 杀整组；并在 SIGINT/SIGTERM/exit 上跑清理。
+ */
+const cleanups = [];
+
+function registerCleanup(fn) {
+  cleanups.push(fn);
+}
+
+/** 杀整个进程组（detached 才有组）；已退出则忽略。 */
+function killGroup(child) {
+  if (!child || child.exitCode !== null) return;
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch {
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      /* 已退出 */
+    }
+  }
+}
+
+function runCleanups() {
+  while (cleanups.length > 0) {
+    try {
+      cleanups.pop()();
+    } catch {
+      /* 清理失败不阻断退出 */
+    }
+  }
+}
+
+process.on("SIGINT", () => {
+  runCleanups();
+  process.exit(130);
+});
+process.on("SIGTERM", () => {
+  runCleanups();
+  process.exit(143);
+});
+process.on("exit", runCleanups);
+
 async function startVite() {
   if (await portOpen(DEV_PORT)) {
     console.log(`[vr] 复用已在运行的 dev server：${DEV_URL}`);
     return async () => {};
   }
   console.log("[vr] 启动 vite dev…");
-  const child = spawn("npx", ["vite", "--port", String(DEV_PORT), "--strictPort"], {
-    cwd: ROOT,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  /*
+   * v0.6.1 修：**不能**用 `npx vite`——`child.kill()` 只杀 npx 包装进程，真正的
+   * `node vite.js` 孙子进程被 reparent 后存活，5173 一直被占（用户 `npx tauri dev`
+   * 因此报「Port 5173 is already in use」）。直接 spawn node + vite 的 bin，
+   * 并用 `detached` 独立进程组，停止时杀整组。
+   */
+  const child = spawn(
+    process.execPath,
+    [join(ROOT, "node_modules/vite/bin/vite.js"), "--port", String(DEV_PORT), "--strictPort"],
+    { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], detached: true },
+  );
+  registerCleanup(() => killGroup(child));
   let log = "";
   child.stdout.on("data", (d) => (log += d.toString()));
   child.stderr.on("data", (d) => (log += d.toString()));
@@ -84,7 +139,7 @@ async function startVite() {
     if (await portOpen(DEV_PORT)) {
       console.log("[vr] vite 就绪");
       return async () => {
-        child.kill("SIGTERM");
+        killGroup(child);
         await delay(200);
       };
     }
@@ -113,8 +168,10 @@ async function startChrome() {
       "--disable-lcd-text",
       "about:blank",
     ],
-    { stdio: ["ignore", "pipe", "pipe"] },
+    // v0.6.1：detached + 杀进程组——Chrome 的 renderer 子进程不会被 child.kill() 带走
+    { stdio: ["ignore", "pipe", "pipe"], detached: true },
   );
+  registerCleanup(() => killGroup(child));
   const wsUrl = await new Promise((resolvePromise, rejectPromise) => {
     let buf = "";
     const timer = setTimeout(() => rejectPromise(new Error("Chrome 15s 内未给出 DevTools 端点")), 15000);
@@ -136,7 +193,8 @@ async function startChrome() {
   return {
     wsUrl,
     stop: async () => {
-      child.kill("SIGTERM");
+      // v0.6.1：杀进程组——renderer 子进程不被 child.kill() 带走
+      killGroup(child);
       await delay(200);
       if (!KEEP) rmSync(profile, { recursive: true, force: true });
     },
