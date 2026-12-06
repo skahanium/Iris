@@ -1,6 +1,6 @@
 # M3 入口：长文与导出（v0.5.0）
 
-> 状态：**S0–S5 完成（2026-12-05，spec v0.38），S6 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。S0–S5 各见对应施工文档 §7 实施记录（[s0](s0-scope-contract.md) / [s1](s1-dialect-kernel.md) / [s2](s2-export-pipeline.md) / [s3](s3-katex-mermaid.md) / [s3.5](s3-5-visual-defects.md) / [s4](s4-longform-render.md) / [s5](s5-table-component.md)）。
+> 状态：**S0–S6 完成（2026-12-06，spec v0.38），S7 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。S0–S6 各见对应施工文档 §7 实施记录（[s0](s0-scope-contract.md) / [s1](s1-dialect-kernel.md) / [s2](s2-export-pipeline.md) / [s3](s3-katex-mermaid.md) / [s3.5](s3-5-visual-defects.md) / [s4](s4-longform-render.md) / [s5](s5-table-component.md) / [s6](s6-export-ui.md)）。
 > 前置：M2 v0.4.2 收口（[M2 acceptance](../m2/acceptance.md)）；分支 `v0.5.0`（自 `main` 新建），版本 0.5.0。
 > 契约：[spec.md](../spec.md)（v0.38）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3](../roadmap.md)
 

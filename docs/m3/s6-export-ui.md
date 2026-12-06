@@ -1,6 +1,6 @@
 # M3 S6 · 导出命令 UI 与全链路
 
-> 所属：M3 · 依赖：S2/S3/S4/S5 · 规模：M（4–6 天） · 状态：**未开工**
+> 所属：M3 · 依赖：S2/S3/S4/S5 · 规模：M（4–6 天） · 状态：**已完成**
 > 总纲：[plan.md](plan.md) · 命令：[commands.md](../commands.md) · 设计：屏 10（导出浮层）
 
 ## 1. 目标
@@ -76,3 +76,50 @@
 - **风险**：彩排暴露导出保真缺口（图表公式脚注）；进度/取消语义不清；注册表 UI 冲击主线。
 - **缓解**：彩排提前、三类问题优先修；契约按 S0 冻结实现；注册表 UI 严格按 S0 裁定（默认不做）。
 - **退出**：验收全过；S7 只做 DoD 取证与收口，不再有功能探索。
+
+## 7. 实施记录（2026-12-06）
+
+**导出命令 UI**（屏 10 三态，文本/键盘可达）：
+
+- `ExportDialog`（`src/shell/ExportDialog.tsx`）：常规态（格式单选 docx/PDF——选中
+  朱砂侧线 + 淡朱砂底；目标输入 +「选取…」；导出/取消）→ 进度态（`export.progress`
+  phase/pct + 细线进度；「取消」= 关闭浮层、任务继续，commands.md M3 冻结口径）→
+  失败态（错误标题 + **可执行修复指引** + 重试/关闭）。焦点环 --focus-outline，
+  初始焦点在「导出」（Return 可触发，E1 键盘路径）。
+- 入口：命令面板 `export.docx` / `export.pdf`（内核返回宿主意图 → 打开浮层并预置
+  格式）+ 文件操作菜单「导出…」。导出前 `ensureSaved`（保存失败显式中止并给指引）；
+  mermaid 资源经 S3 通道（`collectExportAssets`）提交，渲染失败显式中断不落空图。
+- 失败映射：EXPORT_DEPENDENCY / EXPORT_FAILED / IO / INVALID_PARAMS / DOC_NOT_FOUND
+  各给标题 + 指引（IO 附可执行检查清单）；单测覆盖注入矩阵（含 mermaid 失败、
+  保存失败、重试）。
+
+**E1（`accept-m3-s6.sh`，真实应用四段）**：A1 docx（彩排主体，文本层对账含
+「图 1/表 1」）+ A2 PDF（投稿版演示）+ B1 只读目标失败注入（失败态截图 + 指引断言）
++ B2 mermaid 失败注入（显式中断、无产物）+ C 黄金样例回归收编；dogfood 库零写入
+对账。证据 `docs/m3/evidence/v0.5.0/m3-s6-*`。
+
+**黄金样例全量回归**（铁律 8）：三件套对拍绿；fixture 补 `date` 字段（v0.36 标题块
+date 分支此前无覆盖）；人工抽检逐项记录见 `m3-s6-manual-check.md`。
+
+**全链路彩排**：真实报告半成稿 `dogfood/m3/report-draft.md`（标题块/摘要/编号节/
+图/表/callout/脚注/交叉引用/mermaid/公式）→ docx + 投稿版 PDF，逐页目检通过；
+演示脚本（写一节含表格图表的论文 → 导出投稿版 PDF）达成。
+
+**彩排暴露并已修复的保真缺口**（详见 m3-s6-manual-check.md §3）：
+
+1. **标题块 date 生成非法 Typst**（`#datetime(...)` 在 code 模式）——带 date 的 PDF
+   编译必炸；金样无 date 从未暴露。改发 `datetime(...)`，金样补 date 锁分支。
+2. **mermaid 标签 foreignObject**：Typst 告警拒收且内容不绘制——导出侧
+   `sanitizeMermaidSvgForExport` 改写为纯 `<text>/<tspan>`（编辑器渲染不受影响）；
+   渲染配置 `htmlLabels: false` + 受保护指令键补 `htmlLabels`。
+3. **CFF CID 字体空轮廓 Type3**：NotoSansCJKsc OTF 被 typst-pdf 转为空轮廓 Type3，
+   PDF 正文整体不可见且无告警（文本层对拍照常通过掩盖了它）——字体换 glyf 轮廓的
+   NotoSansSC-VF（wght 轴），金样 PDF 基线重生成并逐页目检。
+4. **导出浮层初始焦点 bug**：`dest` 初值为空串使「导出」disabled，Modal 初始焦点
+   落空（E1 Return 落空）——初值取 props。
+
+**注册表编辑 UI**：不做（ADR-0019 已裁定后移 M4+，评估结论已入册）。
+
+**已知残余**（记 m3-s6-manual-check.md §4）：pypdf CJK 抽取带字间空格（比对需归一）；
+docx 经 Pandoc 写失败表现为 EXPORT_FAILED（commands.md 既定口径，指引可读性一般）；
+VF BaseFont 命名怪癖（Thin）不影响渲染粗细。
