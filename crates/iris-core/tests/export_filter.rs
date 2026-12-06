@@ -261,9 +261,12 @@ fn pdf_title_block_from_frontmatter() {
     );
     assert!(typst.contains("author: (\"柯砚\", \"张三\",)"), "{typst}");
     assert!(
-        typst.contains("date: #datetime(year: 2026, month: 12, day: 5)"),
+        typst.contains("date: datetime(year: 2026, month: 12, day: 5)"),
         "{typst}"
     );
+    // code 模式回归锁：参数列表里出现 #datetime 会让 typst 编译必炸
+    // （v0.36 误发带 # 的形式，金样无 date 从未暴露；S6 彩排打中）
+    assert!(!typst.contains("#datetime"), "{typst}");
     assert!(
         typst.contains("#text(size: 20pt, weight: \"bold\")[注意力机制综述]"),
         "{typst}"

@@ -23,7 +23,7 @@ fn font_dir() -> PathBuf {
 fn require_fonts() -> PathBuf {
     let dir = font_dir();
     assert!(
-        dir.join("NotoSansCJKsc-Regular.otf").is_file(),
+        dir.join("NotoSansSC-VF.ttf").is_file(),
         "缺少随包字体（先运行 bash scripts/fetch-export-deps.sh）：{}",
         dir.display()
     );

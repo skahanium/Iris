@@ -2,6 +2,7 @@
 type: report
 title: 导出黄金样例 fixture
 authors: [柯砚]
+date: 2026-12-05
 year: 2026
 status: 草稿
 tags: [黄金样例, 导出]

@@ -100,10 +100,10 @@ PANDOC_URL="$(json pandoc/url)"
 PANDOC_SHA="$(json pandoc/sha256)"
 PANDOC_EXE_REL="$(json pandoc/exe)"
 PANDOC_EXE="$ROOT/$PANDOC_EXE_REL"
-FONT_KEY="fonts/NotoSansCJKsc-Regular.otf"
+FONT_KEY="fonts/NotoSansSC-VF.ttf"
 FONT_URL="$(json "$FONT_KEY/url")"
 FONT_SHA="$(json "$FONT_KEY/sha256")"
-FONT="$ROOT/deps/fonts/NotoSansCJKsc-Regular.otf"
+FONT="$ROOT/deps/fonts/NotoSansSC-VF.ttf"
 MARK="$ROOT/deps/pandoc/.iris-integrity"
 
 # 已就位判定：完整性标记 + exe SHA + 首行精确版本，三者全中才算就位。
@@ -192,7 +192,7 @@ if font_ready; then
   echo "字体已就位（SHA 校验通过）"
 else
   echo "获取字体 …"
-  FONT_CACHE="$ROOT/deps/.cache/NotoSansCJKsc-Regular.otf"
+  FONT_CACHE="$ROOT/deps/.cache/NotoSansSC-VF.ttf"
   ensure_cached "$FONT_URL" "$FONT_CACHE" "$FONT_SHA"
   mv -f "$FONT_CACHE" "$FONT"
   font_ready || {

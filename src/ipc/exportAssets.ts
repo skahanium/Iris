@@ -15,6 +15,50 @@ export type CollectAssetsResult =
 
 type MermaidRenderer = (source: string) => Promise<MermaidRenderResult>;
 
+/**
+ * 导出用 SVG 改写：mermaid 11 的标签是零尺寸 `foreignObject`（浏览器照常渲染），
+ * 而 Typst 对含 foreignObject 的 SVG 出告警并按失败处理（spec §2.8）；且该
+ * foreignObject 里的标签在 Typst 里根本不绘制——导出侧改写为纯 `<text>`。
+ * 编辑器显示仍用原始 SVG，只影响随 `assets` 提交的导出资源。
+ */
+export function sanitizeMermaidSvgForExport(svg: string): string {
+  return svg.replace(
+    /<foreignObject[^>]*>([\s\S]*?)<\/foreignObject>/gi,
+    (_whole, inner: string) => {
+      const paraTexts = [...inner.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)].map((m) =>
+        decodeSvgEntities(stripSvgTags(m[1])).trim(),
+      );
+      const lines = paraTexts.filter((t) => t !== "");
+      const texts =
+        lines.length > 0 ? lines : [decodeSvgEntities(stripSvgTags(inner)).trim()];
+      const spans = texts
+        .map((t, i) => `<tspan x="0"${i === 0 ? "" : ' dy="1.2em"'}>${escapeSvgText(t)}</tspan>`)
+        .join("");
+      return `<text text-anchor="middle" y="0.35em">${spans}</text>`;
+    },
+  );
+}
+
+function stripSvgTags(s: string): string {
+  return s.replace(/<[^>]*>/g, "");
+}
+
+function decodeSvgEntities(s: string): string {
+  return s
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+function escapeSvgText(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 /** 组装一次导出的 mermaid 资源（默认用真实渲染器；测试可注入 mock）。 */
 export async function collectExportAssets(
   relPath: string,
@@ -38,7 +82,12 @@ export async function collectExportAssets(
     if (!r.svg.trimStart().startsWith("<svg")) {
       return { ok: false, message: `mermaid 产出非 SVG（${key}）` };
     }
-    assets.push({ key, svg: r.svg });
+    const svg = sanitizeMermaidSvgForExport(r.svg);
+    if (svg.includes("foreignObject")) {
+      // 防线：改写后不得残留 foreignObject（Typst 会拒收）
+      return { ok: false, message: `mermaid SVG 含 foreignObject，无法导出（${key}）` };
+    }
+    assets.push({ key, svg });
   }
   return { ok: true, assets };
 }

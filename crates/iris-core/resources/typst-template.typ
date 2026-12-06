@@ -2,7 +2,7 @@
 // compile_pdf 将本文件拼接在 pandoc 产出的 typst 片段之前，构成完整文档。
 // 标题编号与图/表题注已由上游过滤器烘焙进文本，此处一律 numbering: none。
 
-#set text(font: ("Noto Sans CJK SC", "Libertinus Serif"), size: 10.5pt)
+#set text(font: ("Noto Sans SC", "Libertinus Serif"), size: 10.5pt)
 #set page(margin: 2.5cm)
 #set heading(numbering: none)
 #set figure(numbering: none)

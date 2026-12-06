@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { collectExportAssets } from "../exportAssets";
+import { collectExportAssets, sanitizeMermaidSvgForExport } from "../exportAssets";
 import corpusRaw from "../../../tests/corpus/m3-mermaid.json?raw";
 
 // 内核 `export_assets_get` 的真实载荷形态由语料固定（剥掉围栏的裸 mermaid
@@ -103,6 +103,38 @@ describe("导出 SVG 预渲染通道（M3 S3，spec §2.8）", () => {
         // key = mm-<fnv1a64(裸源码)>；同源码第 n 次出现带 -n
         expect(e.key).toMatch(/^mm-[0-9a-f]{16}(-\d+)?$/);
       }
+    }
+  });
+});
+
+describe("导出 SVG 改写（S6：foreignObject → 纯 text，Typst 拒收 foreignObject）", () => {
+  const foSvg = [
+    '<svg xmlns="http://www.w3.org/2000/svg">',
+    '<g class="label" transform="translate(68, 20)">',
+    '<foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml">',
+    '<span class="nodeLabel"><p>长文档输入</p><p>第二行</p></span>',
+    "</div></foreignObject></g></svg>",
+  ].join("");
+
+  it("foreignObject 标签改写为居中 <text>/<tspan>，实体解码", () => {
+    const out = sanitizeMermaidSvgForExport(foSvg);
+    expect(out).not.toContain("foreignObject");
+    expect(out).toContain('<text text-anchor="middle"');
+    expect(out).toContain('<tspan x="0">长文档输入</tspan>');
+    expect(out).toContain('<tspan x="0" dy="1.2em">第二行</tspan>');
+    expect(sanitizeMermaidSvgForExport(foSvg.replace("长文档输入", "a &amp; b"))).toContain(
+      "a &amp; b",
+    );
+  });
+
+  it("collectExportAssets 提交的资源不含 foreignObject（防线：残留即显式失败）", async () => {
+    const render = vi.fn(async () => ({ ok: true as const, svg: foSvg }));
+    const list = vi.fn(async () => [{ key: "#1/¶1", source: "flowchart LR\n  A --> B" }]);
+    const r = await collectExportAssets("doc.md", render, list);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.assets[0].svg).not.toContain("foreignObject");
+      expect(r.assets[0].svg).toContain("长文档输入");
     }
   });
 });

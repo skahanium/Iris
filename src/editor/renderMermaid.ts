@@ -36,6 +36,9 @@ const PROTECTED_DIRECTIVE_KEYS = [
   "maxTextSize",
   "suppressErrorRendering",
   "maxEdges",
+  // HTML 标签（foreignObject）会被 Typst 导出侧按告警失败拒收——渲染配置钉死，
+  // 图内 init 指令不得开回来
+  "htmlLabels",
 ] as const;
 
 const DIRECTIVE_BLOCK = /%%\{[\s\S]*?(?:\}%%|$)/g;
@@ -179,6 +182,9 @@ function ensureInit(mermaid: MermaidApi, theme: "light" | "dark"): void {
     // 纵深防御：即使指令绕过前置检查，mermaid 自身也会丢弃这些键
     secure: [...PROTECTED_DIRECTIVE_KEYS],
     maxTextSize: MERMAID_MAX_TEXT_SIZE,
+    // 标签走 SVG <text> 而非 foreignObject：导出侧 Typst 对含 foreignObject 的
+    // SVG 出告警并按失败处理（spec §2.8 失败显式）——S6 彩排实测打中
+    flowchart: { htmlLabels: false },
     // base 主题完全由 themeVariables 驱动；深浅差异只体现在 token 值上
     theme: "base",
     themeVariables: mermaidThemeVariables(),

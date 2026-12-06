@@ -909,8 +909,10 @@ fn escape_typst_string(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// `YYYY-MM-DD` → `#datetime(...)`；不可解析则不写 date 元数据（typst 的
-/// `document.date` 只接受 datetime / auto / none，字符串会报错）。
+/// `YYYY-MM-DD` → `datetime(...)`（`#set document(...)` 参数列表是 code 模式，
+/// 不得带 `#`——v0.36 曾误发 `#datetime(...)`，带 date 的文档 PDF 编译必炸）；
+/// 不可解析则不写 date 元数据（typst 的 `document.date` 只接受 datetime / auto /
+/// none，字符串会报错）。
 fn typst_datetime(s: &str) -> Option<String> {
     let mut it = s.split('-');
     let y: i32 = it.next()?.parse().ok()?;
@@ -919,7 +921,7 @@ fn typst_datetime(s: &str) -> Option<String> {
     if it.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return None;
     }
-    Some(format!("#datetime(year: {y}, month: {m}, day: {d})"))
+    Some(format!("datetime(year: {y}, month: {m}, day: {d})"))
 }
 
 /// PDF 标题块 + 文档属性（与 docx 侧 Pandoc 的 Title 段对齐）。

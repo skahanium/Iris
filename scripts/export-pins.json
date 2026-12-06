@@ -14,11 +14,11 @@
     "note": "进程内 crate，版本由 Cargo.toml/Cargo.lock 锁定；与 Pandoc 3.14 同属黄金样例升级门槛"
   },
   "fonts": {
-    "NotoSansCJKsc-Regular.otf": {
-      "url": "https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
-      "sha256": "1d87f6fe55b765f8767295ba2a7fb82e6552038fcbe5e1b64872057b1ff84ee9",
+    "NotoSansSC-VF.ttf": {
+      "url": "https://github.com/notofonts/noto-cjk/raw/main/Sans/Variable/TTF/Subset/NotoSansSC-VF.ttf",
+      "sha256": "d68bafcb48a2707749396aa12bbbd833cb70401f3a9a689fd2902c7e0d295964",
       "license": "OFL-1.1",
-      "note": "思源黑体（Noto Sans CJK = Source Han Sans）SC Regular 单重子集；渲染与导出共用"
+      "note": "Noto Sans SC 可变字体（glyf 轮廓，wght 轴覆盖 Regular/Bold）；CFF CID 的 NotoSansCJKsc OTF 会被 typst-pdf 转成空轮廓 Type3（S6 彩排实证正文全白），改用 glyf VF；渲染与导出共用"
     }
   }
 }

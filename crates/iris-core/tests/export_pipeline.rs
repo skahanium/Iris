@@ -36,9 +36,7 @@ fn require_deps() -> PathBuf {
     );
     check_pandoc(&p).expect("Pandoc 版本校验");
     assert!(
-        repo_root()
-            .join("deps/fonts/NotoSansCJKsc-Regular.otf")
-            .is_file(),
+        repo_root().join("deps/fonts/NotoSansSC-VF.ttf").is_file(),
         "缺少随包字体（先运行 bash scripts/fetch-export-deps.sh）"
     );
     p
