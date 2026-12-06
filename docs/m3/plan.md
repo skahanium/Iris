@@ -111,7 +111,7 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 - **A0 前置解阻**：`testSetup.ts` 补 `matchMedia` 桩（jsdom 完全没有）；`linkHover.test.ts` 的 `className` 严格相等放宽；`onLongformRendered` 的 5 个 `querySelectorAll` 改 data-attribute 驱动（marker 五项字段与语义不变）；视觉回归基线先建。
 - **A1 编辑器**：补全弹窗 CSS 特异度击穿（3 条覆盖此前全是死代码）；mermaid 换 `theme: "base"` + `themeVariables` 映射墨/纸/发丝（消除全应用唯一一处紫色，新增 `tokens.css` 对拍测试）；`EditorView.theme` 提到模块级 + 按主题声明 `dark`（修 StyleModule 泄漏与深色下 base theme 注入 light 值）；tooltip z-index、选区色、7 处 `--muted`、硬编码回 token、`aria-readonly`。
 - **A2 壳层**：明确 bug（`.dbItem` hover 覆盖 selected、选中行无 hover、tab 指示线沿圆角弯曲、`--danger` 死 token 与 6 处死 fallback、深色阴影发光、表格 sticky 表头线/列宽手柄/单元格内边距/`data-editable`/分隔条半像素、搜索面板闪烁、`input[type=search]` 原生外观、整页错误边界）；契约合规（`--hairline` alpha、深色 `--accent` 3.37→4.53:1、13 处 `--muted`、3 处 9px 字号、14 处 <24px 触摸目标、滚动条、`::placeholder`、`accent-color`）；图标（unicode 字符换真 SVG + 补 6 个 + 线宽统一 1.25px）；状态与文案（三态拆分、「点此添加」、术语统一、删路线图文案与调试指标、toast 语义变体）；响应式（520px 紧凑档 + 断点单一来源与对拍测试）；a11y 与交互（⌘K `scrollIntoView`、⌘P stale、鼠标位移阈值、Esc 键盘陷阱、Modal `inert` 引用计数 + 捕获阶段 keydown、`aria-activedescendant`、快捷键 chip、footer、文件操作菜单键盘入口）；BoardPane + CellEditor 迁 CSS Module。
-- **A3 视觉回归**：`scripts/visual-regression.mjs`（headless Chrome + mock IPC，32 状态 × 2 视口，零新增依赖）+ `scripts/accept-visual-baseline.sh`（真实应用 + WKWebView 窗口级截图 + marker 断言）。
+- **A3 视觉回归**：`scripts/visual-regression.mjs`（headless Chrome + mock IPC，26 状态 × 2 视口 = 36 张基线图，零新增依赖）+ `scripts/accept-visual-baseline.sh`（真实应用 + WKWebView 窗口级截图 + marker 断言）。
 - **A4 文档**：spec v0.37 补 §3.5 紧凑档（`docs/spec.md` 要求未覆盖情况先补本文）+ 四份契约文档同步 + 本步骤文档 + design README 追加对应小节。
 
 **退出条件**：门禁全绿（typecheck / lint 0 error / test 49 文件 474 passed / build / 5 个 check 脚本）；视觉回归 32/32 且连续两轮全量确定性通过；S4/S5 在修正后的基线上开工。

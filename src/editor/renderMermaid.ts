@@ -36,8 +36,9 @@ const PROTECTED_DIRECTIVE_KEYS = [
   "maxTextSize",
   "suppressErrorRendering",
   "maxEdges",
-  // HTML 标签（foreignObject）会被 Typst 导出侧按告警失败拒收——渲染配置钉死，
-  // 图内 init 指令不得开回来
+  // htmlLabels 交给 mermaid 默认值，图内 init 指令不得改写：实测关掉它会把根 SVG
+  // 的 height 从 0 改成 54（几何变化使 3 个视觉基线转红），开回来则与导出侧
+  // sanitizeMermaidSvgForExport 的前提不一致。两种漂移都从这里挡掉。
   "htmlLabels",
 ] as const;
 
@@ -182,9 +183,17 @@ function ensureInit(mermaid: MermaidApi, theme: "light" | "dark"): void {
     // 纵深防御：即使指令绕过前置检查，mermaid 自身也会丢弃这些键
     secure: [...PROTECTED_DIRECTIVE_KEYS],
     maxTextSize: MERMAID_MAX_TEXT_SIZE,
-    // 标签走 SVG <text> 而非 foreignObject：导出侧 Typst 对含 foreignObject 的
-    // SVG 出告警并按失败处理（spec §2.8 失败显式）——S6 彩排实测打中
-    flowchart: { htmlLabels: false },
+    // 不设 flowchart.htmlLabels。
+    //
+    // S6 曾设 `flowchart: { htmlLabels: false }`，提交信息称「标签走 SVG <text>
+    // 而非 foreignObject」「编辑器渲染不变」。实测两者都不成立：同一张 flowchart
+    // 在 true / false 两种模式下节点标签都是 32×24 / 27.92×24 的**正尺寸**
+    // foreignObject，该开关只移除了 0×0 的 labelBkg，并把根 SVG 的 height 从 `0`
+    // 改成 `54`——那 1px 几何变化正是 23/24/25 三个视觉基线转红的原因（基线最后
+    // 更新于 S5 的 1173d1b，早于 S6 的 e95ec19）。
+    //
+    // 导出侧 Typst 对 foreignObject 出告警的问题由 sanitizeMermaidSvgForExport
+    // 解决（改写为 text/tspan，含 0×0 的退化分支），不需要在编辑器侧关标签。
     // base 主题完全由 themeVariables 驱动；深浅差异只体现在 token 值上
     theme: "base",
     themeVariables: mermaidThemeVariables(),
