@@ -1,4 +1,5 @@
 import { Modal } from "./Modal";
+import { Button } from "./components/Button";
 import styles from "./ConflictDialog.module.css";
 
 export interface ConflictDialogProps {
@@ -32,15 +33,15 @@ export function ConflictDialog({
         「{relPath}」已在外部修改。请选择处理方式：
       </p>
       <div className={styles.actions}>
-        <button type="button" className={styles.primary} onClick={onReload}>
+        <Button variant="primary" onClick={onReload}>
           重新载入
-        </button>
-        <button type="button" className={styles.danger} onClick={onOverwrite}>
+        </Button>
+        <Button variant="danger" onClick={onOverwrite}>
           覆盖
-        </button>
-        <button type="button" className={styles.secondary} onClick={onSaveAs}>
+        </Button>
+        <Button variant="secondary" onClick={onSaveAs}>
           另存副本
-        </button>
+        </Button>
       </div>
     </Modal>
   );

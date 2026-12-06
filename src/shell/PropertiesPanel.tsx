@@ -16,6 +16,7 @@ import {
   type PropValue,
 } from "./properties";
 import { CloseIcon } from "./icons";
+import { Button } from "./components/Button";
 import styles from "./PropertiesPanel.module.css";
 
 export type PropertiesLoadState = "idle" | "loading" | "ready" | "error";
@@ -189,15 +190,14 @@ export function PropertiesPanel({
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              className={styles.primary}
+            <Button
+              variant="primary"
               disabled={busy || typePick === ""}
               onClick={() => void onChooseType(typePick)}
               data-marker="property_type_confirm"
             >
               设置
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -282,16 +282,15 @@ export function PropertiesPanel({
       {/* 添加字段：列出未赋值的注册表字段（空态同此入口） */}
       {!readonly && (
         <div className={styles.addWrap} ref={addMenuRef}>
-          <button
-            type="button"
-            className={styles.add}
+          <Button
+            variant="secondary"
             aria-expanded={addOpen}
             disabled={busy}
             onClick={() => setAddOpen((v) => !v)}
             data-marker="property_add_menu"
           >
             添加字段
-          </button>
+          </Button>
           {addOpen && (
             <ul className={styles.addMenu} role="menu">
               {unassigned.length === 0 && (

@@ -1,4 +1,4 @@
-/* 局部错误边界的降级态：占满所在栏，不接管整窗。 */
+
 
 .fallback {
   /* 在 flex 父容器（文件栏 / 编辑区 / 面板正文）里占满可用空间 */
@@ -38,25 +38,4 @@
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   overflow-wrap: anywhere;
-}
-
-.retry {
-  height: var(--row-h);
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--text-secondary);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  transition:
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
-}
-
-.retry:hover,
-.retry:focus-visible {
-  border-color: var(--accent);
-  background: var(--state-hover);
 }

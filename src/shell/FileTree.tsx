@@ -20,6 +20,7 @@ import {
   type FolderSort,
 } from "./tree";
 import { newFolderErrorText, scanWarningLabel } from "./copy";
+import { Button } from "./components/Button";
 import {
   BoardIcon,
   CheckIcon,
@@ -1228,12 +1229,12 @@ export function FileTree({
         />
         {newFolderError && <p className={styles.dialogError}>{newFolderError}</p>}
         <div className={styles.dialogActions}>
-          <button type="button" onClick={() => setNewFolderOpen(false)}>
+          <Button variant="secondary" onClick={() => setNewFolderOpen(false)}>
             取消
-          </button>
-          <button type="button" onClick={() => void submitNewFolder()}>
+          </Button>
+          <Button variant="primary" onClick={() => void submitNewFolder()}>
             创建
-          </button>
+          </Button>
         </div>
       </Modal>
     </div>

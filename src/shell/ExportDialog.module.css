@@ -1,5 +1,4 @@
-/* 导出浮层（屏 10）：纸白浮层语言沿 ⌘K/⌘P/设置（Overlay.module.css），
-   格式选中 = 朱砂侧线 + 淡朱砂底（--state-selected）；焦点环 --focus-outline。 */
+
 
 .title {
   margin: 0 0 var(--sp-4);
@@ -70,67 +69,7 @@
   font-size: var(--fs-sm);
 }
 
-/* 次按钮 / 主按钮与 ConflictDialog 同口径（.secondary / .primary）：28px 高、
-   --radius-sm、同一套 transition 与 hover。三个浮层的主按钮此前有三套视觉
-   （ExportDialog 淡朱砂底+朱砂字、ConflictDialog 实墨底+纸白字、PathDialog 透明底+
-   朱砂字）——统一为实墨底反白：最强 affordance，且冲突对话框是安全关键路径。
-   完整 <Button> 共享组件层仍留 v0.6.0（design/README.md:208）。 */
-.ghostBtn {
-  flex: none;
-  height: 28px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  transition:
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
-}
 
-.ghostBtn:hover {
-  background: var(--state-hover);
-}
-
-.ghostBtn:active {
-  background: var(--state-active);
-}
-
-.primaryBtn {
-  flex: none;
-  height: 28px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--ink);
-  border-radius: var(--radius-sm);
-  background: var(--ink);
-  color: var(--paper);
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  /* v0.5.2 S7：与 PropertiesPanel .primary 同因——按钮文案折行会破版式。 */
-  white-space: nowrap;
-  transition:
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
-}
-
-.primaryBtn:hover {
-  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
-}
-
-.primaryBtn:active {
-  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
-}
-
-.primaryBtn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 
 .actions {
   display: flex;
@@ -187,7 +126,7 @@
   line-height: 1.75;
 }
 
-/* 目标路径的格式提示（aria-describedby 指向它） */
+
 .hint {
   margin: 0;
   font-family: var(--font-ui);
@@ -195,8 +134,7 @@
   color: var(--text-secondary);
 }
 
-/* 内核原始明细折叠展示：此前 guidance 直接透传 stderr / GHC backtrace（实测 905 字符、
-   含 HasCallStack 与 libraries/ghc-internal），整段铺满浮层且无滚动途径。 */
+
 .failDetail {
   font-family: var(--font-ui);
   font-size: var(--fs-xs);

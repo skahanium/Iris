@@ -4,6 +4,7 @@
 import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { clearUiPrefs } from "./prefs";
+import { Button } from "./components/Button";
 import styles from "./AppErrorBoundary.module.css";
 
 interface Props {
@@ -39,16 +40,15 @@ export class AppErrorBoundary extends Component<Props, State> {
         </p>
         <pre className={styles.detail}>{this.state.error.message}</pre>
         <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.primary}
+          <Button
+            variant="primary"
             onClick={() => {
               clearUiPrefs();
               window.location.reload();
             }}
           >
             清除界面偏好并重载
-          </button>
+          </Button>
         </div>
       </div>
     );

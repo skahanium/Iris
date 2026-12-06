@@ -12,7 +12,7 @@
   min-height: 0;
 }
 
-/* 上格：文件夹工具条 + 文件夹树 */
+
 .folderPane {
   display: flex;
   flex-direction: column;
@@ -195,12 +195,7 @@
   font-weight: 500;
 }
 
-/*
- * 选中行 / cursor 行此前**完全没有 hover 反馈**：FileTree.tsx 用三元只挂
- * `.selectedFolder` / `.cursorFolder`，DOM 上没有 `.folder`，而 hover 规则只写在
- * 基础类上——鼠标悬停时用户无法确认自己点的是不是这一行。补齐三态 hover，
- * 并让 hover 叠在选中之上（更浓）而不是把它顶掉。
- */
+
 .cursorFolder:hover {
   background: var(--state-selected);
 }
@@ -226,7 +221,7 @@
   transition: color var(--dur-fast) var(--ease);
 }
 
-/* v0.6.0 S3：caret 朝向过渡——单图标 rotate，展开为 90°。 */
+
 .caretIcon {
   transition: transform var(--dur-base) var(--ease);
 }
@@ -235,10 +230,7 @@
   transform: rotate(90deg);
 }
 
-/*
- * 命中区扩到 24×24（spec §3.5）：视觉保持 16px（图标网格），
- * 直接放大盒子会让树层级缩进错位。用伪元素外扩，不占布局空间。
- */
+
 .caret::after {
   content: "";
   position: absolute;
@@ -301,7 +293,7 @@
   transform: rotate(180deg);
 }
 
-/* 分隔条：一条发丝线 + 7px 透明热区 */
+
 .divider {
   margin: 0 var(--sp-2);
   background: transparent;
@@ -349,7 +341,7 @@
   opacity: 0.8;
 }
 
-/* 下格：文件工具条 + 文件夹标题 + 文件清单 */
+
 .filePane {
   display: flex;
   flex-direction: column;
@@ -434,7 +426,7 @@
   font-weight: 500;
 }
 
-/* 同 .cursorFolder/.selectedFolder：选中行 / cursor 行此前无 hover 反馈 */
+
 .cursorDoc:hover {
   background: var(--state-selected);
 }
@@ -450,7 +442,7 @@
   text-overflow: ellipsis;
 }
 
-/* 附件格式徽标：固定宽度，避免 png/jpeg 造成文件名跳动 */
+
 .ext {
   flex-shrink: 0;
   display: inline-flex;
@@ -586,52 +578,7 @@
   margin-top: var(--sp-4);
 }
 
-.dialogActions button {
-  height: 28px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  /* v0.5.2 S7：与 PropertiesPanel .primary 同因——按钮文案折行会破版式。 */
-  white-space: nowrap;
-  transition:
-    color var(--dur-fast) var(--ease),
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
-}
 
-.dialogActions button:hover {
-  color: var(--ink);
-  background: var(--state-hover);
-}
-
-/* 主按钮（末位）统一为实墨底反白，与 ConflictDialog .primary / ExportDialog
-   .primaryBtn 同口径。此前是透明底 + 朱砂边 + 朱砂字——全仓 6 套里的第 6 套。
-   注意 `:last-child:hover` 必须同时压过上面的 `.dialogActions button:hover`
-   （后者把 color 改成 --ink、background 改成 --state-hover）。 */
-.dialogActions button:last-child {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.dialogActions button:last-child:hover {
-  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
-  color: var(--paper);
-}
-
-.dialogActions button:last-child:active {
-  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
-}
-
-.dialogActions button:last-child:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 
 .contextMenu {
   position: fixed;
@@ -696,7 +643,7 @@
   background: var(--state-hover);
 }
 
-/* 数据库分区（M2 S5）：视图清单 */
+
 .dbSection {
   border-bottom: 1px solid var(--hairline);
   flex: 0 0 auto;
@@ -751,12 +698,7 @@
   background: var(--state-hover);
 }
 
-/*
- * 选中态必须写在 hover 之后：两者特异度同为 (0,2,0) / (0,1,0) 混排，此前
- * `.dbItem:hover` 声明在 `.dbItemSelected` 之前却因特异度更高而胜出——鼠标一悬停
- * 选中的视图项就退回 hover 底色，选中态「消失」。同时补 2px 朱砂左线，与文件树/
- * 文件列表的选中语言（12% 底 + 2px 左线）统一。
- */
+
 .dbItemSelected {
   background: var(--state-selected);
   box-shadow: inset 2px 0 0 var(--accent);
@@ -785,10 +727,7 @@
   color: var(--text-secondary);
 }
 
-/*
- * ≤520px（COMPACT_MAX）：侧栏被压到 160px 下限，工具条 6 个 24px 按钮
- * （144px + gap）放不下会溢出。允许换行并收窄内边距。
- */
+
 @media (max-width: 520px) {
   .folderToolbar,
   .fileToolbar {

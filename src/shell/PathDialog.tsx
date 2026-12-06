@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "./Modal";
+import { Button } from "./components/Button";
 import styles from "./PathDialog.module.css";
 
 export interface PathDialogProps {
@@ -80,12 +81,12 @@ export function PathDialog({
       />
       {error && <p className={styles.error}>{error}</p>}
       <div className={styles.actions}>
-        <button type="button" onClick={onClose}>
+        <Button variant="secondary" onClick={onClose}>
           取消
-        </button>
-        <button type="button" disabled={busy} onClick={() => void submit()}>
+        </Button>
+        <Button variant="primary" disabled={busy} onClick={() => void submit()}>
           {submitLabel}
-        </button>
+        </Button>
       </div>
     </Modal>
   );

@@ -1,4 +1,4 @@
-/* M1b S3 属性面板（屏 5）：字段行 28–32px，发丝描边，「砚」token。 */
+
 
 .body {
   display: flex;
@@ -201,10 +201,7 @@
   height: 10px;
 }
 
-/*
- * 命中区扩到 24×24（spec §3.5）：视觉尺寸保持 14px——直接在 chip 里放大按钮会
- * 撑破 pill 的高度。用伪元素外扩是标准做法，不占布局空间。
- */
+
 .chipRemove::after {
   content: "";
   position: absolute;
@@ -222,41 +219,7 @@
   margin: 0 var(--sp-3);
 }
 
-/* 主按钮统一为实墨底反白，与 ConflictDialog .primary / ExportDialog .primaryBtn /
-   PathDialog .actions button:last-child 同口径。此前是透明底 + 朱砂边 + 朱砂字——
-   全仓 6 套主按钮视觉里的第 4 套（v0.5.1 只统一了 3 个浮层）。 */
-.primary {
-  min-height: 28px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--ink);
-  border-radius: var(--radius-sm);
-  background: var(--ink);
-  color: var(--paper);
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  /* v0.5.2 S7 补：`.typeRow` 里 <select class="control"> 是 width:100%，会把按钮挤到
-     折行（「设」/「置」两行）。新加的 30-property-type-confirm 视觉状态拍到了这个缺陷。 */
-  flex: none;
-  white-space: nowrap;
-  transition:
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
-}
 
-.primary:hover {
-  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
-}
-
-.primary:active {
-  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
-}
-
-.primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
 
 .error {
   margin: 0 var(--sp-3);
@@ -276,23 +239,6 @@
 
 .addWrap {
   position: relative;
-}
-
-.add {
-  min-height: 28px;
-  padding: 0 var(--sp-2);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-}
-
-.add:hover {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 .addMenu {
