@@ -88,7 +88,7 @@ v0.5.1 删除本节原有的一张 9 行残余表：它与 `results.md:37-51` �
 
 ## 6. v0.5.1 收口补丁验收（2026-12-06）
 
-> 分支 `v0.5.1`（自 `main` 的 `e5d243a` 新建）· 施工文档 [v0.5.1-closure.md](v0.5.1-closure.md) · 决策 [ADR-0023](../decisions.md) / [ADR-0024](../decisions.md)。
+> 分支 `v0.5.1`（自 `main` 的 `e5d243a` 新建）· 施工文档 [archive/v0.5.1-closure.md](archive/v0.5.1-closure.md) · 决策 [ADR-0023](../decisions.md) / [ADR-0024](../decisions.md)。
 > 本节只登记 v0.5.1 的验收；M3 主体验收见 §1–§5。
 
 | 步骤 | 项目 | 结果 | 证据 / 判据 |

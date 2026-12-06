@@ -70,7 +70,7 @@
 
 - **范围**：修 S4–S7 审视确认的全部缺陷（4 条 P0 + 装饰层性能与正确性 + 设计 token 门禁 + 视觉对齐 + 可访问性 + 导出 UI 契约 + 证据链与 CI 治理）。不做 M4（`v0.9.0`）的新增打磨。
 - **决策**：[ADR-0023](../decisions.md)（把 S3.5 的硬纪律变成门禁，立即硬失败 + 同分支清完存量）、[ADR-0024](../decisions.md)（mermaid `htmlLabels` 退回编辑器侧）。
-- **验收**：见 [acceptance.md](acceptance.md) §6；施工文档 [v0.5.1-closure.md](v0.5.1-closure.md)。
+- **验收**：见 [acceptance.md](acceptance.md) §6；施工文档 [archive/v0.5.1-closure.md](archive/v0.5.1-closure.md)。
 - **两条审查结论经实测不成立，未做无谓改动**（已记入代码注释与测试）：
   1. 未知 callout 大小写漂移——TS `CALLOUT_LINE = /^\[!([a-z0-9]+)\]/` 对 `[!NOTE]` 给 **0** 个 callout，Rust `parse_callout_head` 的 `is_ascii_lowercase() || is_ascii_digit()` 也返回 `None`，两侧口径一致；
   2. 相邻 callout 区域互相吞并——`quoteParaStart` 要求 `!paraOpenBefore`，同段落内的后续行不是段落起点，第二行只是第一个 callout 的正文；不同段落由空行分隔，而空行已经会终止区域延伸。
