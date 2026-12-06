@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Iris</title>
+    <!--
+      v0.6.0 S9：KaTeX 字体预热。katex.min.css 的 20 个 @font-face 此前既无 font-display
+      （已由 vite 插件注入 block）也无预热——首屏公式会等字体。预热 3 个最常用的
+      （正文字形 / 数学斜体 / 大运算符），共约 60KB；其余 17 个按需加载。
+      crossorigin 是字体预热的要求（字体请求走 CORS 模式，不带 credentials）。
+    -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/katex/dist/fonts/KaTeX_Main-Regular.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/katex/dist/fonts/KaTeX_Math-Italic.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/katex/dist/fonts/KaTeX_Size1-Regular.woff2" />
     <script>
       /*
        * v0.6.0 S7：首帧前定主题，防闪烁。

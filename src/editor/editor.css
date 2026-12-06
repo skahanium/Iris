@@ -4,6 +4,25 @@
   padding: 0 var(--sp-0-5);
 }
 
+/*
+ * v0.6.0 S9：KaTeX 的 `.katex { font: normal 1.21em … }` 全仓零覆盖——17px 正文下
+ * 公式实际 20.57px，比正文大 21%，行内公式会把所在行的行高撑开。1.21em 是 KaTeX 为
+ * 「让公式视觉上与周围文字等重」设的补偿，对 Iris 的 17px/1.8 正文不适用：对齐正文。
+ */
+.cm-math-inline .katex,
+.cm-math-block .katex {
+  font-size: 1em;
+}
+
+/* 块级公式的 pending 占位（v0.6.0 S9）：此前 pending 态是空元素，块级公式在 KaTeX
+   懒加载期间塌成 0 高，渲染完再撑开——正文整体跳动。行内公式不加占位：它渲染是
+   毫秒级，「渲染中…」会闪一下，反而更吵。 */
+.cm-math-block[data-longform-state="pending"] {
+  min-height: 1.8em;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+}
+
 .cm-math-block {
   display: block;
   /* 段距按 em 随正文字号缩放：与 spec §3.5 的 0.75em 段距同族 */

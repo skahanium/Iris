@@ -64,6 +64,10 @@ class MathWidget extends WidgetType {
     // 依赖它计数，避免把「类名」当契约——类名可随视觉基线调整而证据不失效。
     el.dataset.longform = this.display ? "math-block" : "math-inline";
     el.dataset.longformState = "pending";
+    // v0.6.0 S9：块级公式给「渲染中…」占位（与 MermaidWidget 一致）。此前 pending 态
+    // 是空元素，KaTeX 懒加载期间块级公式塌成 0 高、渲染完再撑开。行内公式不给占位：
+    // 它渲染是毫秒级，占位文字会闪一下，反而更吵。
+    if (this.display) el.textContent = LONGFORM_COPY.rendering;
     void renderMathTex(this.tex, this.display).then((r) => {
       if (!el.isConnected) return;
       if (r.ok) {
