@@ -3,7 +3,7 @@
 > 日期：2026-12-06 · 结论：**M3（macOS）技术验收通过**；DoD 真实报告（`dogfood/m3/report-final.md`）导出 docx 与 PDF，人工抽检逐项通过、无手工修补；黄金样例三件套全绿；导出预算达标；真实个人 dogfood 仍顺延 M4（roadmap §1.1），Windows 未实测（platforms 承诺 v1.1）。
 > 机器：Apple Silicon（M 系）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟。
 > 基线：`v0.5.0` 版本分支（S0–S7）· 契约：[spec](../spec.md)（v0.40）· [commands](../commands.md) · [platforms](../platforms.md)
-> 证据：`docs/m3/evidence/v0.5.0/`（门禁原始输出 [gates.txt](evidence/v0.5.0/gates.txt)）；收口补丁 `v0.5.1` 见 [evidence/v0.5.1/gates.txt](evidence/v0.5.1/gates.txt)、`v0.5.2` 见 [evidence/v0.5.2/gates.txt](evidence/v0.5.2/gates.txt)（不覆盖 M1a/M1b/M2 证据）。
+> 证据：`docs/m3/evidence/v0.5.0/`（门禁原始输出 [gates.txt](evidence/v0.5.0/gates.txt)）；收口补丁 `v0.5.1` 见 [evidence/v0.5.1/gates.txt](evidence/v0.5.1/gates.txt)（不覆盖 M1a/M1b/M2 证据）。
 
 本表是 M3 **唯一**的 pass/fail/证据矩阵；性能数字、残余项与 M4 输入只在 [results.md](results.md) 维护。步骤施工文档已归档到 [archive/](archive/)，S7 收口记录见 [s7-closeout.md](s7-closeout.md)。
 
@@ -112,7 +112,7 @@ v0.5.1 删除本节原有的一张 9 行残余表：它与 `results.md:37-51` �
 
 > 分支 `v0.5.2`（自 `main` 的 `643b31f` 新建）· 决策见 [ADR-0023](../decisions.md) / [ADR-0024](../decisions.md) 的重估触发段。
 > 本节只登记 v0.5.2 的验收；M3 主体验收见 §1–§5，v0.5.1 见 §6。
-> 门禁原始输出：[evidence/v0.5.2/gates.txt](evidence/v0.5.2/gates.txt)。
+> 门禁原始输出：`docs/m3/evidence/v0.5.2/gates.txt`（第一轮跑完后补链接、第二轮重跑覆盖，故最终证据绑定发布树）。
 
 **贯穿根因**：v0.5.1 的三处「提交信息声称做了但实际没做」活过了全绿门禁，根因是
 `check-design-consistency.sh` 的**三处死代码**——`HAIRLINE_PROPS`（`check_value()` 只在
