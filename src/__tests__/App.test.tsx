@@ -1454,12 +1454,20 @@ describe("App 导航守卫与关窗", () => {
           within(dialog).getByRole("alert").textContent,
         ).toContain("设置未能保存"),
       );
+      // v0.6.0 S7：默认 theme 是 system（解析后为 light——测试环境 matchMedia 桩
+      // 的 prefers-color-scheme: dark 不匹配），故 dataset.theme 仍是 light，
+      // 但设置面板里按下的是「跟随系统」而非「浅色」。
       expect(document.documentElement.dataset.theme).toBe("light");
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "跟随系统" })
+          .getAttribute("aria-pressed"),
+      ).toBe("true");
       expect(
         within(dialog)
           .getByRole("button", { name: "浅色" })
           .getAttribute("aria-pressed"),
-      ).toBe("true");
+      ).toBe("false");
     } finally {
       spy.mockRestore();
       expect(original).toBe(Storage.prototype.setItem);

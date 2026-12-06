@@ -6,7 +6,15 @@
 export const APPEARANCE_KEY = "iris.appearance";
 export const APPEARANCE_SCHEMA = 1;
 
-export type Theme = "light" | "dark";
+/**
+ * 主题取值三值（v0.6.0 S7，spec §3.5 v0.41）：
+ * `system` 跟随 `prefers-color-scheme`；系统偏好不可读时回退 `light`。
+ * 已存偏好一律优先于系统偏好。两值方案下「首启跟随系统」是单向门（误选一次即
+ * 无法回到跟随系统），且设置面板会显示与实际存储不符的值，故改为三值。
+ */
+export type Theme = "light" | "dark" | "system";
+/** 实际落到 token 上的主题（`system` 解析后的结果）。 */
+export type ResolvedTheme = "light" | "dark";
 
 export interface Appearance {
   theme: Theme;
@@ -22,7 +30,7 @@ export const CONTENT_WIDTH_MIN = 48;
 export const CONTENT_WIDTH_MAX = 96;
 
 export const DEFAULT_APPEARANCE: Appearance = {
-  theme: "light",
+  theme: "system",
   fontSize: 17,
   contentWidth: 68,
 };
@@ -42,7 +50,25 @@ export function clampNumber(value: number, min: number, max: number): number {
 }
 
 function validTheme(value: unknown): Theme | undefined {
-  return value === "light" || value === "dark" ? value : undefined;
+  return value === "light" || value === "dark" || value === "system"
+    ? value
+    : undefined;
+}
+
+/**
+ * 解析 `system`：读 `prefers-color-scheme`。
+ * `window.matchMedia` 不存在（jsdom 无该 API 的旧环境）或抛错时回退 `light`
+ * ——spec §3.5「系统偏好不可读时回退 light」。
+ */
+export function resolveTheme(theme: Theme): ResolvedTheme {
+  if (theme !== "system") return theme;
+  try {
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  } catch {
+    return "light";
+  }
 }
 
 function validNumber(
@@ -141,8 +167,9 @@ export function withAppearancePatch(
 export function applyAppearance(prefs: Appearance): void {
   const root = document.documentElement;
   const normalized = normalizeAppearance(prefs);
-  root.dataset.theme = normalized.theme;
-  root.style.colorScheme = normalized.theme;
+  const resolved = resolveTheme(normalized.theme);
+  root.dataset.theme = resolved;
+  root.style.colorScheme = resolved;
   root.style.setProperty("--fs-prose", `${normalized.fontSize}px`);
   root.style.setProperty("--content-width", `${normalized.contentWidth}ch`);
 }

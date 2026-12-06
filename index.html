@@ -4,6 +4,38 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Iris</title>
+    <script>
+      /*
+       * v0.6.0 S7：首帧前定主题，防闪烁。
+       * applyAppearance 要等 React 挂载才跑，此前 index.html 静态写死 light——
+       * 深色系统下首帧是浅色、随后跳成深色。逻辑必须与 appearance.ts 的
+       * resolveTheme 一致：已存偏好优先；`system`（或无存储）读
+       * prefers-color-scheme；读不到回退 light。appearance.test.ts 有对拍断言。
+       */
+      (() => {
+        try {
+          let theme = "system";
+          const raw = localStorage.getItem("iris.appearance");
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            const stored = parsed && parsed.theme;
+            if (stored === "light" || stored === "dark" || stored === "system") {
+              theme = stored;
+            }
+          }
+          const resolved =
+            theme === "system"
+              ? window.matchMedia?.("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light"
+              : theme;
+          document.documentElement.dataset.theme = resolved;
+          document.documentElement.style.colorScheme = resolved;
+        } catch {
+          /* 读不到就用静态的 data-theme="light" */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

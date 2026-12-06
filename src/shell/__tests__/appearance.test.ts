@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import corpusRaw from "../../../tests/corpus/m2-settings.json?raw";
+import indexHtml from "../../../index.html?raw";
 import {
   APPEARANCE_KEY,
   APPEARANCE_SCHEMA,
@@ -11,8 +12,10 @@ import {
   FONT_SIZE_MIN,
   loadAppearance,
   normalizeAppearance,
+  resolveTheme,
   saveAppearance,
   withAppearancePatch,
+  type Theme,
 } from "../appearance";
 
 /** M2 设置语料（Rust `m2_corpus.rs` 与本文件共读，防止边界漂移）。 */
@@ -28,6 +31,8 @@ beforeEach(() => {
   localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
   document.documentElement.removeAttribute("style");
+  // testSetup 的 matchMedia 桩读这个全局决定 prefers-color-scheme: dark 是否匹配
+  (window as unknown as { __irisPrefersDark?: boolean }).__irisPrefersDark = false;
 });
 
 afterEach(() => {
@@ -91,7 +96,7 @@ describe("appearance prefs", () => {
   it("补丁合并后钳制", () => {
     expect(
       withAppearancePatch(DEFAULT_APPEARANCE, { fontSize: 30, contentWidth: 20 }),
-    ).toEqual({ theme: "light", fontSize: 21, contentWidth: 48 });
+    ).toEqual({ theme: "system", fontSize: 21, contentWidth: 48 });
   });
 
   it("applyAppearance 只改根元素 token", () => {
@@ -103,6 +108,94 @@ describe("appearance prefs", () => {
     expect(
       document.documentElement.style.getPropertyValue("--content-width"),
     ).toBe("80ch");
+  });
+});
+
+/** v0.6.0 S7：三值主题与 system 解析（spec §3.5 v0.41）。 */
+describe("主题三值与 system 解析", () => {
+  it("light / dark 原样解析；system 读 prefers-color-scheme", () => {
+    expect(resolveTheme("light")).toBe("light");
+    expect(resolveTheme("dark")).toBe("dark");
+    expect(resolveTheme("system")).toBe("light");
+
+    (window as unknown as { __irisPrefersDark?: boolean }).__irisPrefersDark = true;
+    expect(resolveTheme("system")).toBe("dark");
+    // 已存偏好优先于系统偏好
+    expect(resolveTheme("light")).toBe("light");
+    expect(resolveTheme("dark")).toBe("dark");
+  });
+
+  it("matchMedia 抛错时 system 回退 light（系统偏好不可读）", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(() => {
+      throw new Error("unsupported");
+    });
+    expect(resolveTheme("system")).toBe("light");
+  });
+
+  it("applyAppearance 落的是解析后的值，不是 system", () => {
+    (window as unknown as { __irisPrefersDark?: boolean }).__irisPrefersDark = true;
+    applyAppearance({ theme: "system", fontSize: 17, contentWidth: 68 });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+  });
+
+  /**
+   * index.html 的首帧内联脚本与 resolveTheme 必须同逻辑——否则深色系统下首帧是浅色、
+   * React 挂载后跳成深色（闪烁）。这里把内联脚本抽出来在受控环境里跑，逐组合对拍。
+   * 用 ?raw 而非 node:fs（check-boundaries R2 禁 src 内 node:*，测试也不豁免）。
+   */
+  it("index.html 首帧脚本与 resolveTheme 逐组合对拍", () => {
+    const script = indexHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+    expect(script).toContain("prefers-color-scheme: dark");
+
+    const runInline = (stored: string | null, prefersDark: boolean): string => {
+      const root = {
+        dataset: {} as Record<string, string>,
+        style: { colorScheme: "" } as { colorScheme: string },
+      };
+      const fakeWindow = {
+        matchMedia: (q: string) => ({
+          matches: q.includes("prefers-color-scheme: dark") && prefersDark,
+        }),
+      };
+      const fakeLocalStorage = { getItem: () => stored };
+      const fakeDocument = { documentElement: root };
+      new Function("window", "document", "localStorage", script)(
+        fakeWindow,
+        fakeDocument,
+        fakeLocalStorage,
+      );
+      return root.dataset.theme;
+    };
+
+    const cases: Array<[string | null, boolean]> = [
+      [null, false],
+      [null, true],
+      [JSON.stringify({ schema: 1, theme: "system" }), false],
+      [JSON.stringify({ schema: 1, theme: "system" }), true],
+      [JSON.stringify({ schema: 1, theme: "light" }), true],
+      [JSON.stringify({ schema: 1, theme: "dark" }), false],
+      [JSON.stringify({ schema: 1, theme: "sepia" }), true], // 非法值回退 system
+    ];
+    for (const [stored, prefersDark] of cases) {
+      (window as unknown as { __irisPrefersDark?: boolean }).__irisPrefersDark =
+        prefersDark;
+      let storedTheme: Theme = "system";
+      if (stored) {
+        const parsed = JSON.parse(stored) as { theme?: string };
+        if (parsed.theme === "light" || parsed.theme === "dark" || parsed.theme === "system") {
+          storedTheme = parsed.theme;
+        }
+      }
+      const want = resolveTheme(storedTheme);
+      expect(runInline(stored, prefersDark)).toBe(want);
+    }
+  });
+
+  it("非法 theme 回退默认 system；语料三值与实现一致", () => {
+    expect(normalizeAppearance({ theme: "sepia" }).theme).toBe("system");
+    expect(corpus.theme.values).toEqual(["light", "dark", "system"]);
+    expect(corpus.theme.default).toBe("system");
   });
 });
 
@@ -118,7 +211,6 @@ describe("m2-settings.json 语料共享（Rust/TS 同源）", () => {
     );
     expect(DEFAULT_APPEARANCE.fontSize).toBe(corpus.fontSize.default);
     expect(DEFAULT_APPEARANCE.contentWidth).toBe(corpus.contentWidth.default);
-    expect(corpus.theme.values).toEqual(["light", "dark"]);
   });
 
   it("schema 写而必验：未来版本回退默认并提示", () => {
