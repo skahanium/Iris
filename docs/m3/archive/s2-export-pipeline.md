@@ -1,7 +1,10 @@
 # M3 S2 · 导出管线内核
 
+> **归档说明（v0.5.0）**：本文是 M3 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
+
 > 所属：M3 · 依赖：S0/S1 · 规模：M（5–8 天） · 状态：**完成（2026-12-04）**；管线/过滤器/黄金样例/预算/失败注入全绿（实施记录见 §7）
-> 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) §2.8（v0.34） · 架构：[architecture.md](../architecture.md) §5/§8
+> 总纲：[plan.md](../plan.md) · 契约：[spec.md](../../spec.md) §2.8（v0.34） · 架构：[architecture.md](../../architecture.md) §5/§8
 
 ## 1. 目标
 

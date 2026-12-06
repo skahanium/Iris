@@ -1,7 +1,10 @@
 # M3 S5 · 表格组件（R3）
 
+> **归档说明（v0.5.0）**：本文是 M3 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
+
 > 所属：M3 · 依赖：S0（可与 S3/S4 并行） · 规模：M（5–8 天，含 spike） · 状态：**已完成（全量路径，R3 关闭）**
-> 总纲：[plan.md](plan.md) · 风险：R3（[architecture.md](../architecture.md) §9）· 契约：[spec.md](../spec.md) §2.7（表格合并）
+> 总纲：[plan.md](../plan.md) · 风险：R3（[architecture.md](../../architecture.md) §9）· 契约：[spec.md](../../spec.md) §2.7（表格合并）
 
 ## 1. 目标
 

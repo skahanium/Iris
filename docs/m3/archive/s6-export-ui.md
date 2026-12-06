@@ -1,7 +1,10 @@
 # M3 S6 · 导出命令 UI 与全链路
 
+> **归档说明（v0.5.0）**：本文是 M3 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
+
 > 所属：M3 · 依赖：S2/S3/S4/S5 · 规模：M（4–6 天） · 状态：**已完成**
-> 总纲：[plan.md](plan.md) · 命令：[commands.md](../commands.md) · 设计：屏 10（导出浮层）
+> 总纲：[plan.md](../plan.md) · 命令：[commands.md](../../commands.md) · 设计：屏 10（导出浮层）
 
 ## 1. 目标
 

@@ -1,7 +1,10 @@
 # M3 S3 · 公式与绘图
 
+> **归档说明（v0.5.0）**：本文是 M3 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
+
 > 所属：M3 · 依赖：S0（可与 S1/S2 并行） · 规模：M（4–6 天） · 状态：**完成（2026-12-04）**；渲染/通道/对照全绿（实施记录见 §5）
-> 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) §2.7/§2.8 · 架构：[architecture.md](../architecture.md) §3/§5
+> 总纲：[plan.md](../plan.md) · 契约：[spec.md](../../spec.md) §2.7/§2.8 · 架构：[architecture.md](../../architecture.md) §3/§5
 
 ## 1. 目标
 

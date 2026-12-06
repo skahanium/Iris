@@ -1,6 +1,6 @@
 # M3 分步建设计划：长文与导出（v0.5.0）
 
-> 状态：**S0–S6 完成（2026-12-06，spec v0.38），S7 未开工**。本文件是 M3 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。S0–S6 实施记录见各施工文档 §7（S5 裁定：全量路径，R3 关闭；S6 彩排修复导出保真三缺口）。
+> 状态：**S0–S7 完成（2026-12-06，spec v0.38），M3（macOS）技术验收通过**。本文件是 M3 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)，验收见 [acceptance.md](acceptance.md)，性能/残余见 [results.md](results.md)。S0–S6 实施记录见归档施工文档 §7（S5 裁定：全量路径，R3 关闭；S6 彩排修复导出保真三缺口；S7 收口修复四类自检缺陷并完成 DoD 取证）。
 > 分支：`v0.5.0`（S0 开工时从 `main` 新建）· 版本：0.5.0 · 契约：[spec.md](../spec.md)（v0.38：S0 v0.32 → S1 v0.33 → S2 v0.34 → 自检修复 v0.35 → 二轮 v0.36 → S3.5 v0.37 → S5 v0.38）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M2 已收口（v0.4.0 主验收 + v0.4.1 收口补丁 + v0.4.2 自检补丁，tag 不动）；**S0 先用真实材料写一篇长文（dogfood），据痛点清单收敛范围**（[roadmap §M3](../roadmap.md)）。
 
@@ -37,27 +37,28 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 | DoD 口径 | 真实材料报告（非 curated）含图表公式，docx + PDF 无需手工修补；保真判据 = 黄金样例对拍 + 文本层 diff + 人工抽检 | roadmap §M3 DoD；M1b/M2「curated 不冒充」的教训 |
 | S3.5 视觉缺陷修复的准入判据 | 只做「实现与已写契约冲突」与「明确 bug」；不新增 token、不新增动效能力、不改 spec §3.5 既有条款。**唯一例外**：520px 紧凑档先补 spec 条款再实现（v0.37；`docs/spec.md` 紧凑档条与 [ADR-0021](../decisions.md)） | 把需要改契约的工作集中到下一个大版本一次性评审；未覆盖情况仍须 spec-first |
 | S0 范围裁定 | 主线七项（方言五扩展/KaTeX/Mermaid/表格/导出）全部被痛点 P-01…P-11 支撑，维持不动；图片宽度/对齐控制记缺口表（M4+ 评估）；多行公式对齐（align）不扩范围，S2 黄金样例观察 | [痛点清单](evidence/v0.5.0/s0-dogfood-painlog.md)；范围收敛机制既定 |
-| S5 spike 裁定 | ADR-0017 四条客观判据全过（20 次随机合并/拆分往返、IME 架构规避 + 结构测试、撤销单事务复原、升格/降格合并不丢）、主观判据不触发 → **全量路径**，保底不启用，R3 关闭 | 对照表见 [s5 §7](s5-table-component.md)；双侧语料 `m3-table-roundtrip.json` |
+| S5 spike 裁定 | ADR-0017 四条客观判据全过（20 次随机合并/拆分往返、IME 架构规避 + 结构测试、撤销单事务复原、升格/降格合并不丢）、主观判据不触发 → **全量路径**，保底不启用，R3 关闭 | 对照表见 [s5 §7](archive/s5-table-component.md)；双侧语料 `m3-table-roundtrip.json` |
+| S7 收口自检 | 真实报告首验暴露并修复四类缺陷：合并表题注在 Typst 侧丢 label（PDF 编译失败）、mermaid 标签偏移/偏淡、编辑器插图 asset 协议未启用、图内烘焙题注重影；另修长文延迟脚本缩进错误。修复均对齐既有契约（无 spec 变更），黄金 fixture 补「表题注 + HTML 合并表」锁回归 | [s7 §7](s7-closeout.md)；`export_filter`/`exportAssets` 测试；ADR-0022 |
 
 ## 3. 步骤总表
 
 | 步骤 | 施工文档 | 目标 | 退出条件 | 依赖 |
 |---|---|---|---|---|
-| S0 | [s0-scope-contract.md](s0-scope-contract.md) | 范围收敛与契约 | 真实长文 dogfood 痛点清单；spec/commands/ADR/语料/设计评审通过 | M2 v0.4.2 |
-| S1 | [s1-dialect-kernel.md](s1-dialect-kernel.md) | 方言内核与链接收口 | 五扩展识别/退化、dialect 只读、note_ref 改链；一致性语料全绿 | S0 |
-| S2 | [s2-export-pipeline.md](s2-export-pipeline.md) | 导出管线内核 | 版本 pin、过滤器、`export.*` 内核、黄金样例骨架；E2 + E3 导出预算记录 | S0/S1 |
-| S3 | [s3-katex-mermaid.md](s3-katex-mermaid.md) | 公式与绘图渲染 | KaTeX/Mermaid 编辑器渲染；SVG 预渲染通道打通 | S0（可与 S1/S2 并行） |
-| S3.5 | [s3-5-visual-defects.md](s3-5-visual-defects.md) | 视觉缺陷修复（不改契约） | 契约合规与明确 bug 清零；视觉回归基线 32/32 确定性；局部错误边界落地 | S3（S4/S5 的基线前置） |
-| S4 | [s4-longform-render.md](s4-longform-render.md) | 题注/callout/脚注渲染 | 组件渲染 + 页边脚注 + 交叉引用跳转；E1 | S1 |
-| S5 | [s5-table-component.md](s5-table-component.md) | 表格组件（R3） | spike 裁定 → 合并往返全量或保底；E1 | S0（可与 S3/S4 并行） |
-| S6 | [s6-export-ui.md](s6-export-ui.md) | 导出 UI 与全链路 | 导出命令/进度/失败态；黄金样例全量；全链路彩排 | S2/S3/S4/S5 |
-| S7 | [s7-closeout.md](s7-closeout.md) | 收口与验收 | DoD 真实报告导出；acceptance/results/evidence；tag v0.5.0 | S0–S6 |
+| S0 | [archive/s0-scope-contract.md](archive/s0-scope-contract.md) | 范围收敛与契约 | 真实长文 dogfood 痛点清单；spec/commands/ADR/语料/设计评审通过 | M2 v0.4.2 |
+| S1 | [archive/s1-dialect-kernel.md](archive/s1-dialect-kernel.md) | 方言内核与链接收口 | 五扩展识别/退化、dialect 只读、note_ref 改链；一致性语料全绿 | S0 |
+| S2 | [archive/s2-export-pipeline.md](archive/s2-export-pipeline.md) | 导出管线内核 | 版本 pin、过滤器、`export.*` 内核、黄金样例骨架；E2 + E3 导出预算记录 | S0/S1 |
+| S3 | [archive/s3-katex-mermaid.md](archive/s3-katex-mermaid.md) | 公式与绘图渲染 | KaTeX/Mermaid 编辑器渲染；SVG 预渲染通道打通 | S0（可与 S1/S2 并行） |
+| S3.5 | [archive/s3-5-visual-defects.md](archive/s3-5-visual-defects.md) | 视觉缺陷修复（不改契约） | 契约合规与明确 bug 清零；视觉回归基线 32/32 确定性；局部错误边界落地 | S3（S4/S5 的基线前置） |
+| S4 | [archive/s4-longform-render.md](archive/s4-longform-render.md) | 题注/callout/脚注渲染 | 组件渲染 + 页边脚注 + 交叉引用跳转；E1 | S1 |
+| S5 | [archive/s5-table-component.md](archive/s5-table-component.md) | 表格组件（R3） | spike 裁定 → 合并往返全量或保底；E1 | S0（可与 S3/S4 并行） |
+| S6 | [archive/s6-export-ui.md](archive/s6-export-ui.md) | 导出 UI 与全链路 | 导出命令/进度/失败态；黄金样例全量；全链路彩排 | S2/S3/S4/S5 |
+| S7 | [s7-closeout.md](s7-closeout.md) | 收口与验收 | DoD 真实报告导出；acceptance/results/evidence；tag v0.5.0（**完成**） | S0–S6 |
 
 每步有独立施工文档（目标/做与不做/前置条件/施工步骤/验收/风险与退出），完成后归档到 `docs/m3/archive/`。S0–S7 在同一 `v0.5.0` 分支内按顺序提交；S3/S4/S5 互不依赖、可并行；S2 的过滤器骨架与版本 pin 可在 S1 期间先行，方言相关过滤语义等 S1 落地。**S3.5 插在 S3 与 S4 之间**：S4/S5 都写明「样式走「砚」token」，不先修基线它们会在破基线上固化问题。S3.5 只做「实现与已写契约冲突」与「明确 bug」，不新增 token、不新增动效能力、不改 spec §3.5 既有条款——需要改契约的部分（语义色、elevation、动效 token、共享组件层、排版契约兑现）推到 v0.6.0（M3b）。发现缺陷开 `v0.5.x` 补丁分支，不混入 M4。
 
 ## 4. 分步详情
 
-### [S0 · 范围收敛、契约与设计](s0-scope-contract.md)
+### [S0 · 范围收敛、契约与设计](archive/s0-scope-contract.md)
 
 **交付**
 
@@ -70,7 +71,7 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 
 **退出条件**：dogfood 痛点清单 + 范围裁定入册；spec/commands/ADR/语料/设计评审通过；不写功能实现。
 
-### [S1 · 方言内核与链接收口](s1-dialect-kernel.md)
+### [S1 · 方言内核与链接收口](archive/s1-dialect-kernel.md)
 
 **交付**
 
@@ -81,7 +82,7 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 
 **退出条件**：语料全绿（两侧对拍）；dialect 只读 E2；note_ref 改链测试（同目录/跨目录/部分失败）通过；不碰导出与 UI 渲染。
 
-### [S2 · 导出管线内核](s2-export-pipeline.md)
+### [S2 · 导出管线内核](archive/s2-export-pipeline.md)
 
 **交付**
 
@@ -93,7 +94,7 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 
 **退出条件**：无 UI 全链路可跑（fixture → 三件套）；黄金样例骨架全绿；E2 + E3 记录落证据目录。
 
-### [S3 · 公式与绘图](s3-katex-mermaid.md)
+### [S3 · 公式与绘图](archive/s3-katex-mermaid.md)
 
 **交付**
 
@@ -103,7 +104,7 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 
 **退出条件**：E1 公式/mermaid 渲染证据；SVG 通道与 S2 管线对接测试通过；3 万字含公式文档输入延迟不回归（E3 对照硬门槛）。
 
-### [S3.5 · 视觉缺陷修复（不改契约）](s3-5-visual-defects.md)
+### [S3.5 · 视觉缺陷修复（不改契约）](archive/s3-5-visual-defects.md)
 
 **交付**
 
@@ -115,7 +116,7 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 
 **退出条件**：门禁全绿（typecheck / lint 0 error / test 49 文件 474 passed / build / 5 个 check 脚本）；视觉回归 32/32 且连续两轮全量确定性通过；S4/S5 在修正后的基线上开工。
 
-### [S4 · 题注、Callout 与脚注渲染](s4-longform-render.md)
+### [S4 · 题注、Callout 与脚注渲染](archive/s4-longform-render.md)
 
 **交付**
 
@@ -125,17 +126,17 @@ M3 把 Iris 从「可整理的知识库」推进到「能写长文、能交稿�
 
 **退出条件**：E1 截图/交互证据（含窄屏退化）；渲染侧一致性语料绿；不碰表格组件与导出 UI。
 
-### [S5 · 表格组件](s5-table-component.md)
+### [S5 · 表格组件](archive/s5-table-component.md)
 
 **交付**
 
-- **spike 先行**：HTML table 合并往返手感验证（合并/拆分/编辑/撤销）；按 S0 冻结触发口径裁定全量或保底，结论写入本文件与 decisions。**裁定（2026-12-05）：全量路径**（ADR-0017 四判据全过，对照见 [s5 §7](s5-table-component.md)）。
+- **spike 先行**：HTML table 合并往返手感验证（合并/拆分/编辑/撤销）；按 S0 冻结触发口径裁定全量或保底，结论写入本文件与 decisions。**裁定（2026-12-05）：全量路径**（ADR-0017 四判据全过，对照见 [s5 §7](archive/s5-table-component.md)）。
 - 全量路径：GFM 表格 widget（视口渲染）+ 合并单元格升格 HTML table 块、升格/降格往返不丢合并 + 编辑手感。**已交付**。
 - 保底路径：只读渲染 + 源码编辑（导出保真不受影响）；记录取舍，不硬凑手感。**未启用**。
 
 **退出条件**：E1 表格编辑/往返证据或保底记录 + 裁定入册；R3 关闭或降级为已知残余。
 
-### [S6 · 导出命令 UI 与全链路](s6-export-ui.md)
+### [S6 · 导出命令 UI 与全链路](archive/s6-export-ui.md)
 
 **交付**
 

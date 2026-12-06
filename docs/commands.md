@@ -280,6 +280,7 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - 用途：S4 图题注渲染（`![题注](img){#fig:id}` 的插图显示）。**不注册为命令**（只读查询）。
 - 错误：`VAULT_NOT_FOUND`；单个附件解析失败返回 `null` 而非报错（缺失附件按 spec §3.4 走占位框）。
 - 边界：走 `path::resolve_read_target`（spec §2.9：不跟随符号链接、不得越出 vault）。
+- asset 协议（S7 收口，ADR-0022）：返回路径前只把该附件所在目录加入运行时 asset scope（静态 scope 为空）；前端无需改动，`convertFileSrc` 生成的 `asset://` 请求仅对这些目录可达。
 
 ### `export_assets_get`（只读 IPC · M3 S0 冻结 / S2 实现）
 

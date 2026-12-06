@@ -1,7 +1,10 @@
 # M3 S3.5 · 视觉缺陷修复（不改契约）
 
+> **归档说明（v0.5.0）**：本文是 M3 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
+
 > 所属：M3 · 依赖：S3 · 规模：M · 状态：**已完成（2026-12-05）**
-> 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) §3.5（v0.37）· 设计：[design/README.md](../design/README.md)
+> 总纲：[plan.md](../plan.md) · 契约：[spec.md](../../spec.md) §3.5（v0.37）· 设计：[design/README.md](../../design/README.md)
 > 定位：插在 S3 与 S4 之间。S4/S5 都写明「样式走「砚」token」，若不先修基线，它们会在破基线上固化问题。
 
 ## 1. 目标
@@ -10,7 +13,7 @@
 
 **准入判据（严格）**：只做「实现与已写契约/已写文档冲突」或「明确 bug」。**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**。凡需要新增语义 token、elevation、动效语言、共享组件层的一律推到 v0.6.0（M3b）。
 
-**唯一例外**：A2-16 的 520px 紧凑档属 `docs/spec.md:11`「本文未覆盖的情况：先补本文，再写实现」——已在 spec v0.37 补条款后再实现。该偏离的取舍见 [ADR-0021](../decisions.md)（自定的收口规则让位于仓库既有规则，且只新增未覆盖条款、不改动 §3.5 任何既有条款）。
+**唯一例外**：A2-16 的 520px 紧凑档属 `docs/spec.md:11`「本文未覆盖的情况：先补本文，再写实现」——已在 spec v0.37 补条款后再实现。该偏离的取舍见 [ADR-0021](../../decisions.md)（自定的收口规则让位于仓库既有规则，且只新增未覆盖条款、不改动 §3.5 任何既有条款）。
 
 ## 2. 做与不做
 
@@ -99,4 +102,4 @@ spec v0.37（§3.5 补紧凑档 + §6 登记）→ 四份契约文档同步 → 
   **缓解**：runner 全局等 widget 连续三次脱离 pending + 字体就绪；实测 4/4 确定性。
 - **风险**：Modal 改捕获阶段后，palette 的 Esc 由 Modal 统一处理，可能与输入框原处理重复。
   **缓解**：palette 移除 `dismissOnEsc={false}` 与输入框 Escape 分支，Modal 侧加 IME 守卫（`event.isComposing || imeGraceActive()`）。
-- **退出**：验收全过；S4/S5 在修正后的基线上开工；v0.6.0（M3b）承接需要改契约的部分（见 [design/README.md](../design/README.md) 的 v0.6.0 待办节）。
+- **退出**：验收全过；S4/S5 在修正后的基线上开工；v0.6.0（M3b）承接需要改契约的部分（见 [design/README.md](../../design/README.md) 的 v0.6.0 待办节）。

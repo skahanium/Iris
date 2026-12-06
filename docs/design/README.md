@@ -93,7 +93,7 @@
 - 屏 3 ⌘P：M0 已交付，M1a 只做回归，不重做视觉。
 - 屏 5 属性面板：M1b S3 已实现（验收见 [m1b/acceptance](../m1b/acceptance.md)）；屏 6 设置面板：M2 S1 已完成；屏 7 表格视图：M2 S3 已完成（E1 证据在 [m2/evidence/v0.4.0](../m2/evidence/v0.4.0/)）；屏 8 看板：M2 S5。
 - 深色主题切换、编辑器标题排版/语法标记显隐、trailer 徽记归 M4；v0.2.4 只补编辑器选区/光标与只读徽标。
-- **v0.5.0（M3 S3.5）**：视觉缺陷修复落地，见下方「v0.5.0 视觉缺陷修复」节与 [s3-5-visual-defects.md](../m3/s3-5-visual-defects.md)。视觉回归基线（`docs/design/visual-baseline/`，32 状态 × 2 视口）自此成为视觉验收依据之一。
+- **v0.5.0（M3 S3.5）**：视觉缺陷修复落地，见下方「v0.5.0 视觉缺陷修复」节与 [s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md)。视觉回归基线（`docs/design/visual-baseline/`，32 状态 × 2 视口）自此成为视觉验收依据之一。
 
 ## M1b 属性面板对齐（2026-11-30 · S0 评审）
 
@@ -140,7 +140,7 @@
 
 ## v0.5.0 视觉缺陷修复（2026-12-05 · M3 S3.5）
 
-> 施工文档：[m3/s3-5-visual-defects.md](../m3/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.37
+> 施工文档：[m3/s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.37
 > 准入判据：只做「实现与已写契约冲突」或「明确 bug」；**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**。
 
 ### 修正的明确 bug

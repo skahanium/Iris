@@ -1,7 +1,7 @@
 # M3 S7 · 收口与验收
 
-> 所属：M3 · 依赖：S0–S6 · 规模：M（3–5 天） · 状态：**未开工**
-> 总纲：[plan.md](plan.md) · 验收：`acceptance.md`（S7 产出） · 结果：`results.md`（S7 产出）
+> 所属：M3 · 依赖：S0–S6 · 规模：M（3–5 天） · 状态：**完成（2026-12-06）**
+> 总纲：[plan.md](plan.md) · 验收：[acceptance.md](acceptance.md) · 结果：[results.md](results.md)
 
 ## 1. 目标
 
@@ -75,3 +75,33 @@
 - **风险**：真实报告导出仍有手工修补点；个别方言项只能 PARTIAL；E1 自动化抖动。
 - **缓解**：S6 彩排已提前暴露；PARTIAL 显式标注不冒充；E1 数据断言 + 重试，不伪造通过。
 - **退出**：M3 验收矩阵无未解释的 FAIL；残余项写入 results 并明确去向；tag `v0.5.0` 完成；M4 入口接续。
+
+## 7. 实施记录（2026-12-06）
+
+**DoD 定稿与 E1 取证**
+
+- `dogfood/m3/report-final.md` 定稿（`status: 定稿`）：标题块、摘要、6 个编号节、图 1、表 1–3（表 2 为 colspan/rowspan 合并表）、块公式、行内公式、脚注、callout、mermaid、交叉引用、同文档块引用 `#^c0ncl`、跨文档块嵌入（`文献/Bahdanau2015.md#^k7f2a`）。`report-draft.md` 保留为 S6 彩排件，不改写历史证据。
+- `scripts/accept-m3-s7.sh`（真实应用，E1）：段 0 渲染（滚动收集 `longform_views_rendered` / `longform_rendered` 计数，窗口截图 `m3-s7-rendered.png`）；段 A docx（文本层含图 1/表 1/表 2/表 3、`gridSpan`/`vMerge`/脚注/REF 域）；段 B PDF（3 页，含题注、交叉引用、mermaid 五节点中文标签，无源码残留）；段 C–F 失败注入（只读目标 → IO 指引；mermaid 坏图 → 显式中断无产物；Pandoc 缺失/版本不符 → `EXPORT_DEPENDENCY` 含修复指引）；段 G 黄金回归；dogfood 库前后 sha256 一致。
+- 证据：`docs/m3/evidence/v0.5.0/m3-s7-{report-final.docx,report-final.pdf,rendered.png,markers.jsonl,summary.txt,vault-*.sha256,golden.txt}`；人工抽检见 `m3-s7-manual-check.md`。
+
+**黄金样例终检**
+
+- 三件套对拍绿（现场 PDF vs 入库基线，归一空白后零 diff；typst/docx 文本层零 diff）。
+- S7 自检把「`Table:` 题注 + HTML 合并表」加入 fixture（`{#tbl:merge}` + 交叉引用），锁住此前缺失的 Typst `<tbl:…>` label 分支；fixture 配图重生成（图内不再烘焙题注），三件套基线同步更新。
+
+**性能与规模**
+
+- 导出预算 release 复测：docx 194ms / PDF 198ms（预算 5000/10000ms），见 `export-budget-s7.txt`。
+- 长文输入延迟 debug 复测：正文 P95 max 24ms、公式内编辑 25ms（硬门槛 50ms PASS；公式内编辑开销 0.0%，三轮 16.7% → 10.0% → 0.0% 为噪声级，R4 趋势项仍记录），2000 样本/条件；release 应用构建受本机 proc-macro dylib 装载问题阻塞，证据字段如实记 `profile=debug`，见 `longform-input-latency-s7.txt`。
+- 视觉回归 36 状态 × 2 视口确定性（S3.5 32/32 → S4/S5 扩到 36）；冷启动/内存/击键沿用 S3.5 `perf-gui.txt`。
+
+**S7 自检发现并修复的缺陷**
+
+1. **合并表题注在 Typst 侧丢 label（导出失败）**：`Table: … {#tbl:id}` 紧邻 HTML 合并表时，过滤器仍把题注行当 Pandoc 表题注，HTML 块又被换成裸 `#table(...)`——`[@tbl:id]` 指向不存在的 label，PDF 编译报 `label does not exist`（S7 真实报告首验）。修复：Typst 侧把题注编号与 label 直接包进 `#figure(..., kind: table)`，题注行删除；docx 侧保持书签 + 题注段落。新增 `html_table_with_caption_gets_figure_label`，并给黄金 fixture 补题注锁分支。
+2. **mermaid 标签位置错误（观感缺陷，S6 遗留）**：`foreignObject` 改写成 `<text>` 后只写 `x=0`，而 mermaid 的标签组在 `translate(-w/2,-h/2)`，文字落到标签框左上角并溢出。修复：按 `foreignObject width/height` 计算 `x=w/2`、`y=h/2+0.35em`，显式墨色 `#2b2c2e` + `stroke="none"`；`exportAssets.test.ts` 用带尺寸的真实结构锁回归。
+3. **编辑器插图不显示（数据/观感缺口）**：`convertFileSrc` 依赖 Tauri asset 协议，但从未启用 `protocol-asset` 且 scope 为空——S4 的插图在真实应用里落「〔插图不可用〕」。修复：启用 `protocol-asset` + `assetProtocol.enable`，`asset_url` 在返回路径前**只把该附件所在目录**加入 scope（最小授权）；S7 截图确认插图加载。
+4. **配图内烘焙题注与导出题注重影**：`assets/gen-figures.py` 把「图 1 · …」画进 PNG，导出又生成题注。修复：生成器不再烘焙题注，重生成两张图（同步 fixture 资产）。
+5. **真实 vault 的 YAML 解析错误**：`文献/Tay2022.md` 的 `title` 含 `: ` 未加引号，状态栏长期显示「解析错误 1 条」。修复：加引号；S7 E1 状态栏 0 错误。
+6. **长文延迟脚本汇总段 IndentationError**：`perf-longform-input.sh` 的 Python 汇总块有一处跨行字符串缩进错误，跑完 5 轮后汇总必崩（S3 证据由旧版脚本产出，未暴露）。修复后重跑并落 S7 证据。
+
+**残余**：真实个人 dogfood/Windows 顺延；release 长文延迟待补测；表格公式单元格、mermaid 深色主题导出、视图行集静态导出、无头导出等记 results §3 / architecture §7.2。

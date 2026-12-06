@@ -333,3 +333,19 @@
   - 负面：S3.5 的准入判据出现一处例外，后续步骤若照抄「v0.5.0 不改 spec」会漏掉这一条；spec 版本在 M3 中途多升一次（v0.36 → v0.37），`docs/m3/plan.md` 的契约行需同步。
   - 可逆性：条款与实现都是新增，可整体回退（删 §3.5 紧凑档条款 + 删 `@media (max-width: 520px)` 与 `compact` 逻辑）；回退后 <520px 恢复横向溢出，需同时记为已知缺陷。
 - 重估触发：v0.6.0（M3b）重写 §3.5 视觉契约时，把紧凑档与 ≤880px 窄屏档合并为一节「响应式分档」，并评估是否需要第三档（<400px）；或真实用户报告 <520px 仍有可用性问题。
+
+## ADR-0022 · 插图显示走 Tauri asset 协议，scope 按附件目录动态放行
+
+- 日期：2026-12-06
+- 状态：接受（S7 收口自检）
+- 背景：S4 的图题注渲染用 `asset_url` 返回绝对路径，前端再经 `convertFileSrc` 转 asset URL 显示插图。M3 收口前真实应用实测：所有插图都落「〔插图不可用〕」——Tauri 的 asset 协议默认未启用（`protocol-asset` 特性未开、`assetProtocol` 未配置），`convertFileSrc` 生成的 `asset://` 请求必然失败；S4 的 E1 截图没有一张落在插图上，因此该缺口直到 S7 的 DoD 报告截图才暴露。
+- 选项：
+  - A. `asset_url` 直接返回图片 data URL（内核读文件 + base64）：实现最小，但大图会放大 IPC/DOM 内存，且把二进制塞进路径语义里；
+  - B. 启用 asset 协议并给静态宽 scope（如 `**`）：实现简单，但 WebView 获得任意文件读取能力，违背最小授权；
+  - C. 启用 asset 协议，静态 scope 为空，`asset_url` 在返回路径前只把该附件所在目录加入运行时 scope
+- 决定：C。路径已由 `resolve_read_target` 做过 vault 边界/符号链接校验；`asset_url` 只放行该附件的父目录（递归），其他路径仍不可读。CSP 已允许 `asset:`，无需放宽脚本/连接来源。
+- 后果：
+  - 正面：真实应用插图正常显示（S7 E1 截图与人工抽检）；不需要 data URL 的内存放大；scope 最小化到实际被请求的附件目录；
+  - 负面：scope 在会话内按目录累积（同一 vault 的附件目录通常很少）；asset 协议启用后发布二进制包含该协议实现（Tauri 内置，无新增依赖）；
+  - 可逆性：移除 `protocol-asset` 特性与 `assetProtocol` 配置、把 `asset_url` 改回 data URL 或自定义协议即可；前端 `resolveAsset` 已兼容 `data:`/`http(s):`/`asset:` 三种形态。
+- 重估触发：出现需要把附件显示限制到单文件的场景（当前按目录放行）；或 Tauri asset 协议在 Windows 上行为不一致（v1.1 实测时复核）。

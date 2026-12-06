@@ -1,0 +1,16 @@
+M3 S7 DoD 验收（v0.5.0）
+date=2026-12-06T02:26:00Z
+head=04bb9c5
+branch=v0.5.0
+app=/Users/skahanium/Iris/target/debug/iris-app
+doc=dogfood/m3/report-final.md
+render=callout=1 figure=1 table_caption=2 heading_number=4 crossref=3 footnote_marker=1 table_widget=2 math_inline=4 math_block=1 mermaid_svg=1 errors=0
+export_docx=report-final.docx ok（文本层含图 1/表 1/表 2/表 3；gridSpan/vMerge/脚注/REF 域）
+export_pdf=report-final.pdf ok（含题注/交叉引用/mermaid 中文标签；3 页）
+fail_io=readonly dest → export_ui_failed（可执行指引）
+fail_mermaid=broken-mmd.md → 显式中断，无产物
+fail_pandoc_missing=no-such-pandoc → EXPORT_DEPENDENCY（修复指引含 fetch-export-deps.sh）
+fail_pandoc_version=fake pandoc 9.99 → EXPORT_DEPENDENCY（版本不符）
+golden=accept-m3-export.sh PASS（见 m3-s7-golden.txt）
+vault_sha256_unchanged=true
+ok=E1

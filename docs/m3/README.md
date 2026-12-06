@@ -1,6 +1,6 @@
 # M3 入口：长文与导出（v0.5.0）
 
-> 状态：**S0–S6 完成（2026-12-06，spec v0.38），S7 未开工**。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。S0–S6 各见对应施工文档 §7 实施记录（[s0](s0-scope-contract.md) / [s1](s1-dialect-kernel.md) / [s2](s2-export-pipeline.md) / [s3](s3-katex-mermaid.md) / [s3.5](s3-5-visual-defects.md) / [s4](s4-longform-render.md) / [s5](s5-table-component.md) / [s6](s6-export-ui.md)）。
+> 状态：**S0–S7 完成（2026-12-06，spec v0.38），M3（macOS）技术验收通过**；DoD 真实报告导出 docx + PDF 无需手工修补。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。S0–S6 各见归档施工文档 §7 实施记录（[s0](archive/s0-scope-contract.md) / [s1](archive/s1-dialect-kernel.md) / [s2](archive/s2-export-pipeline.md) / [s3](archive/s3-katex-mermaid.md) / [s3.5](archive/s3-5-visual-defects.md) / [s4](archive/s4-longform-render.md) / [s5](archive/s5-table-component.md) / [s6](archive/s6-export-ui.md)）；S7 收口记录见 [s7-closeout.md](s7-closeout.md)。验收矩阵见 [acceptance.md](acceptance.md)，性能/残余见 [results.md](results.md)。
 > 前置：M2 v0.4.2 收口（[M2 acceptance](../m2/acceptance.md)）；分支 `v0.5.0`（自 `main` 新建），版本 0.5.0。
 > 契约：[spec.md](../spec.md)（v0.38）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3](../roadmap.md)
 
@@ -36,15 +36,15 @@
 
 | 步骤 | 施工文档 | 一句话 |
 |---|---|---|
-| S0 | [s0-scope-contract.md](s0-scope-contract.md) | 真实长文 dogfood 范围收敛 + 契约/语料/ADR/设计评审 |
-| S1 | [s1-dialect-kernel.md](s1-dialect-kernel.md) | 方言内核（五扩展）+ dialect 只读 + note_ref 改链收口 |
-| S2 | [s2-export-pipeline.md](s2-export-pipeline.md) | 导出管线内核：版本 pin、过滤器、`export.*`、黄金样例骨架 |
-| S3 | [s3-katex-mermaid.md](s3-katex-mermaid.md) | 公式 KaTeX、Mermaid 渲染与 SVG 预渲染通道 |
-| S3.5 | [s3-5-visual-defects.md](s3-5-visual-defects.md) | 视觉缺陷修复（不改契约）：契约合规 + 明确 bug + 视觉回归基建 |
-| S4 | [s4-longform-render.md](s4-longform-render.md) | 题注、callout、脚注与交叉引用渲染 |
-| S5 | [s5-table-component.md](s5-table-component.md) | 表格组件（R3 spike → 合并往返或保底） |
-| S6 | [s6-export-ui.md](s6-export-ui.md) | 导出命令 UI、黄金样例全量、全链路彩排 |
-| S7 | [s7-closeout.md](s7-closeout.md) | DoD 真实报告、验收与 tag v0.5.0 |
+| S0 | [archive/s0-scope-contract.md](archive/s0-scope-contract.md) | 真实长文 dogfood 范围收敛 + 契约/语料/ADR/设计评审 |
+| S1 | [archive/s1-dialect-kernel.md](archive/s1-dialect-kernel.md) | 方言内核（五扩展）+ dialect 只读 + note_ref 改链收口 |
+| S2 | [archive/s2-export-pipeline.md](archive/s2-export-pipeline.md) | 导出管线内核：版本 pin、过滤器、`export.*`、黄金样例骨架 |
+| S3 | [archive/s3-katex-mermaid.md](archive/s3-katex-mermaid.md) | 公式 KaTeX、Mermaid 渲染与 SVG 预渲染通道 |
+| S3.5 | [archive/s3-5-visual-defects.md](archive/s3-5-visual-defects.md) | 视觉缺陷修复（不改契约）：契约合规 + 明确 bug + 视觉回归基建 |
+| S4 | [archive/s4-longform-render.md](archive/s4-longform-render.md) | 题注、callout、脚注与交叉引用渲染 |
+| S5 | [archive/s5-table-component.md](archive/s5-table-component.md) | 表格组件（R3 spike → 合并往返或保底） |
+| S6 | [archive/s6-export-ui.md](archive/s6-export-ui.md) | 导出命令 UI、黄金样例全量、全链路彩排 |
+| S7 | [s7-closeout.md](s7-closeout.md) | DoD 真实报告、验收与 tag v0.5.0（**完成**） |
 
 ## 6. 证据政策
 

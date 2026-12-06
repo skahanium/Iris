@@ -1,7 +1,10 @@
 # M3 S0 · 范围收敛、契约与设计
 
+> **归档说明（v0.5.0）**：本文是 M3 的历史施工记录，保留当时的步骤、契约解释与证据路径，**不作为当前契约**。当前入口见 [../README.md](../README.md)；验收结论见 [../acceptance.md](../acceptance.md)，性能与残余见 [../results.md](../results.md)。
+
+
 > 所属：M3 · 依赖：M2 v0.4.2 · 规模：M（5–8 天，含真实长文 dogfood） · 状态：**完成（2026-12-04）**；产出齐备、门禁全绿（实施记录见 §7）；契约/设计的作者评审确认为退出最后一环
-> 总纲：[plan.md](plan.md) · 契约：[spec.md](../spec.md) · 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
+> 总纲：[plan.md](../plan.md) · 契约：[spec.md](../../spec.md) · 命令：[commands.md](../../commands.md) · 平台：[platforms.md](../../platforms.md)
 
 ## 1. 目标
 
@@ -36,7 +39,7 @@
 
 - 用 v0.4.2 现有能力写长文（≥1 万字）：frontmatter 属性、链接/反链、表格、图片、公式文本、视图引用都按真实需要使用；材料归 `dogfood/m3/`。
 - 记录痛点清单，按「数据丢失 / 慢 / 导出坏 / 写不下去」分类，每条给复现与影响；清单是 M3 范围唯一加码来源。
-- 范围裁定：无痛点支撑的特性不加；已有计划项若被痛点证明不需要，可降级并记录。裁定回写 [plan.md](plan.md) §2。
+- 范围裁定：无痛点支撑的特性不加；已有计划项若被痛点证明不需要，可降级并记录。裁定回写 [plan.md](../plan.md) §2。
 - 注册表编辑 UI 评估（ADR-0013 重估点）：仅当手编 `iris.yaml` 出现真实阻塞痛点才排期薄壳，否则后移 M4+ 并记录结论。
 
 ### 4.2 spec 修订（v0.32）
@@ -50,7 +53,7 @@
 
 - `export.docx(doc, dest)` / `export.pdf(doc, dest)` / `export.typst(doc, dest)`（内部，调试与黄金样例）：参数、返回、错误码（`EXPORT_FAILED` 等以 `error.rs` 为准，S2 实现时入枚举）。
 - mermaid SVG 资源通道形态定案（导出命令携带资源，或等价两段式）；失败语义（渲染失败显式报错）。
-- 事件 `export.progress`（phase, pct）/ `export.done`（path, format）载荷冻结；先登记 [commands.md](../commands.md) 再实现（铁律 9）。
+- 事件 `export.progress`（phase, pct）/ `export.done`（path, format）载荷冻结；先登记 [commands.md](../../commands.md) 再实现（铁律 9）。
 
 ### 4.4 ADR
 
@@ -69,7 +72,7 @@
 
 - 屏 9 长文组件：callout 卡片、图/表题注与编号、页边脚注/悬停、公式、mermaid、表格组件（含合并态）；密度、空态/错态、窄屏退化。
 - 屏 10 导出浮层：目标路径/格式选择、进度、失败态（可执行修复指引）；浮层语言沿 `--overlay`。
-- 结论回写 [design README](../design/README.md)；mockups 并入（新增或并入屏 2 细化）；不在 S0 写组件。
+- 结论回写 [design README](../../design/README.md)；mockups 并入（新增或并入屏 2 细化）；不在 S0 写组件。
 
 ## 5. 验收
 
