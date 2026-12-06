@@ -598,9 +598,28 @@
   background: var(--state-hover);
 }
 
+/* 主按钮（末位）统一为实墨底反白，与 ConflictDialog .primary / ExportDialog
+   .primaryBtn 同口径。此前是透明底 + 朱砂边 + 朱砂字——全仓 6 套里的第 6 套。
+   注意 `:last-child:hover` 必须同时压过上面的 `.dialogActions button:hover`
+   （后者把 color 改成 --ink、background 改成 --state-hover）。 */
 .dialogActions button:last-child {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.dialogActions button:last-child:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
+  color: var(--paper);
+}
+
+.dialogActions button:last-child:active {
+  background: color-mix(in srgb, var(--ink) 80%, var(--paper));
+}
+
+.dialogActions button:last-child:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .contextMenu {
