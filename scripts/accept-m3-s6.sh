@@ -23,7 +23,7 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$ROOT/dogfood/m3"
 EV="$WORK/evidence"
-OUT="$ROOT/docs/m3/evidence/v0.5.0"
+OUT="$ROOT/docs/m3/evidence/v0.5.1"
 FORCE=0
 SKIP_BUILD=0
 
@@ -31,7 +31,7 @@ usage() {
   cat <<'EOF'
 用法：bash scripts/accept-m3-s6.sh [--force] [--out <目录>] [--skip-build] [--help]
   --force       覆盖已存在的证据文件（缺省拒绝覆盖）
-  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.0）
+  --out <目录>  证据目录（缺省 docs/m3/evidence/v0.5.1）
   --skip-build  跳过 pnpm tauri build（调试用；正式证据请勿加）
   --help        显示本帮助
 EOF
@@ -333,7 +333,7 @@ cp "$EV/m3-s6-report-draft.docx" "$OUT/m3-s6-report-draft.docx"
 cp "$EV/m3-s6-report-draft.pdf" "$OUT/m3-s6-report-draft.pdf"
 cp "$EV/m3-s6-golden.txt" "$OUT/m3-s6-golden.txt"
 {
-  echo "M3 S6 导出 UI 验收（v0.5.0）"
+  echo "M3 S6 导出 UI 验收（v0.5.1）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"

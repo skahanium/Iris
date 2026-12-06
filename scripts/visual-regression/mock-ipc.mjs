@@ -165,7 +165,7 @@ export function mockIpcSource() {
     command_execute: (args) => {
       const id = args && args.request && args.request.id;
       if (id === "app.about") {
-        return { ok: true, value: { name: "Iris", version: "0.5.0", build: "visual-regression", platform: "darwin" } };
+        return { ok: true, value: { name: "Iris", version: "0.5.1", build: "visual-regression", platform: "darwin" } };
       }
       if (id === "app.openVault") {
         return { ok: true, value: { root: "/tmp/vault", name: "vault", docs: DOCS, warnings: [] } };
