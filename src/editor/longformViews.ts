@@ -103,6 +103,8 @@ class HeadingNumberWidget extends WidgetType {
   }
   toDOM(): HTMLElement {
     const span = tagRendered(document.createElement("span"), "heading-number");
+    // 纯装饰：否则读屏会把「1」「2.1」当正文朗读
+    span.setAttribute("aria-hidden", "true");
     span.className = "cm-heading-number";
     span.textContent = this.number;
     return span;
@@ -147,6 +149,13 @@ class CrossrefWidget extends WidgetType {
           go();
         }
       });
+    } else if (this.dangling) {
+      // 悬空引用此前不给 role / tabIndex：键盘不可达、读屏不播报。spec §2.7 要求
+      // 「目标缺失按悬空口径（快照 / 目标名 + 标记）」——「标记」此前只有 title。
+      span.setAttribute("role", "link");
+      span.setAttribute("aria-disabled", "true");
+      span.tabIndex = 0;
+      span.setAttribute("aria-label", `交叉引用目标已删除：${this.label}`);
     }
     return span;
   }
@@ -232,6 +241,8 @@ class FootnoteDefBadgeWidget extends WidgetType {
   toDOM(): HTMLElement {
     const span = tagRendered(document.createElement("span"), "fn-def-badge");
     span.className = "cm-fn-def-badge";
+    // 纯装饰：正文里已有脚注标记，读屏再念一遍「注 1」是冗余
+    span.setAttribute("aria-hidden", "true");
     span.textContent = `注 ${this.number ?? "?"}`;
     return span;
   }
@@ -363,7 +374,9 @@ class FigureWidget extends WidgetType {
   }
   toDOM(): HTMLElement {
     // 行内 widget（不用 block 替换：CM6 要求块替换整行对齐，图可能嵌在句中）
-    const figure = tagRendered(document.createElement("span"), "figure", "pending");
+    // <figure>/<figcaption> 而非 <span>：此前无 role="figure"，读屏对图题注结构无感知
+    // （linkDisplay.ts:128 的 EmbedCard 已有 role="figure" 先例）。
+    const figure = tagRendered(document.createElement("figure"), "figure", "pending");
     figure.className = "cm-figure";
     const frame = document.createElement("div");
     frame.className = "cm-figure-frame";
@@ -373,7 +386,7 @@ class FigureWidget extends WidgetType {
     img.draggable = false;
     frame.appendChild(img);
     figure.appendChild(frame);
-    const cap = document.createElement("span");
+    const cap = document.createElement("figcaption");
     cap.className = "cm-caption";
     cap.textContent =
       this.number !== null && this.image.alt
@@ -381,6 +394,10 @@ class FigureWidget extends WidgetType {
         : this.number !== null
           ? `图 ${this.number}`
           : this.image.alt;
+    // 题注与图片程序化关联：读屏读 alt 时能带上题注
+    const capId = `cm-fig-cap-${this.image.from}`;
+    cap.id = capId;
+    img.setAttribute("aria-describedby", capId);
     figure.appendChild(cap);
     // 图片布局落定（load / error / 不可用）前保持 pending：img.complete 对**尚无
     // src** 的元素返回 true，等待方按 complete 放行会在 resolveAsset 回来后被图片
@@ -470,8 +487,12 @@ class FootnoteEndListWidget extends WidgetType {
   toDOM(): HTMLElement {
     const box = tagRendered(document.createElement("div"), "fn-end");
     box.className = "cm-fn-end";
+    box.setAttribute("role", "doc-endnotes");
+    box.setAttribute("aria-label", "脚注");
     const head = document.createElement("div");
     head.className = "cm-fn-end-head";
+    head.setAttribute("role", "heading");
+    head.setAttribute("aria-level", "2");
     head.textContent = "脚注";
     box.appendChild(head);
     for (const it of this.items) {
@@ -646,6 +667,8 @@ function buildViews(
       if (n === first.number) {
         attrs["data-longform"] = isKnownCallout(c.type) ? "callout" : "callout-unknown";
         attrs["data-longform-state"] = "rendered";
+        attrs["role"] = "note";
+        attrs["aria-label"] = `${calloutLabel(c.type)}：${c.title ?? ""}`.trim();
       }
       ranges.push({
         from: line.from,
@@ -685,7 +708,10 @@ function buildViews(
         ranges.push({
           from: titleStart,
           to: titleEnd,
-          deco: Decoration.mark({ class: "cm-callout-title" }).range(titleStart, titleEnd),
+          deco: Decoration.mark({
+            class: "cm-callout-title",
+            attributes: { role: "heading", "aria-level": "3" },
+          }).range(titleStart, titleEnd),
         });
       }
     }
@@ -949,6 +975,8 @@ const marginPlugin = ViewPlugin.fromClass(
       lastView = view;
       this.root = document.createElement("div");
       this.root.className = "cm-margin-notes";
+      this.root.setAttribute("role", "complementary");
+      this.root.setAttribute("aria-label", "页边脚注");
       this.preview = document.createElement("div");
       this.preview.className = "cm-fn-preview";
       this.preview.style.display = "none";
@@ -1044,6 +1072,8 @@ const marginPlugin = ViewPlugin.fromClass(
         el.className = "cm-margin-note";
         const num = document.createElement("span");
         num.className = "cm-margin-note-num";
+        // 编号在正文标记处已播报，页边注里再念一遍是冗余
+        num.setAttribute("aria-hidden", "true");
         num.textContent = String(note.number ?? "?");
         el.appendChild(num);
         const body = document.createElement("span");

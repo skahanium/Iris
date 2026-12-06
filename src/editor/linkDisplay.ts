@@ -295,6 +295,8 @@ function build(state: EditorState): LinkDisplay {
           to: textEnd,
           deco: Decoration.mark({
             class: isDangling ? "cm-link-text cm-link-dangling" : "cm-link-text",
+            // 此前零 role / 零 tabIndex：块引用链接键盘不可达
+            attributes: { role: "link", tabindex: "0" },
           }),
         });
       }

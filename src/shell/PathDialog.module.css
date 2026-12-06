@@ -61,9 +61,16 @@
   background: var(--state-hover);
 }
 
+/* 主按钮（末位）统一为实墨底反白，与 ConflictDialog .primary / ExportDialog
+   .primaryBtn 同口径。此前是透明底 + 朱砂字 + 朱砂边——三个浮层三套主按钮视觉。 */
 .actions button:last-child {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.actions button:last-child:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--paper));
 }
 
 .actions button:disabled {

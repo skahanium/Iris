@@ -435,6 +435,9 @@ class TableErrorWidget extends WidgetType {
     el.className = "cm-table-error";
     el.setAttribute("data-longform", "table-broken");
     el.setAttribute("data-longform-state", "rendered");
+    el.setAttribute("role", "alert");
+    el.setAttribute("aria-label", "表格无法解析，已保留原文");
+    el.title = "表格结构损坏，组件不改写；请在源码模式修正";
     el.textContent = "〔表格无法解析〕";
     return el;
   }
