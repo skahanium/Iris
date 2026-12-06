@@ -140,7 +140,7 @@ const EDITOR_THEME_SPEC = {
     background: "transparent",
     boxShadow: "none",
     // CM6 base 的 .cm-tooltip 是 z-index:500，会画在模态浮层
-    // （--z-overlay:40 / --z-modal:50 / --z-toast:60）之上。补全弹窗与
+    // （--z-overlay:40 / --z-toast:60）之上。补全弹窗与
     // 链接悬停卡都必须留在编辑器层内。
     zIndex: "var(--z-menu)",
   },

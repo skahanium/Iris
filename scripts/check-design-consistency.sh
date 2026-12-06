@@ -7,14 +7,29 @@
 # 2. 响应式断点：breakpoints.ts 的 JS 常量 vs 各 CSS module 的 @media 字面量
 #    （CSS 无法读 JS 常量、@media 也不支持自定义属性，两边只能各写字面量。）
 # 3. 组件样式不得出现字面量 font-size / border-radius / padding / margin / gap
-# 4. 不得引用 tokens.css 未定义的自定义属性（拦住 --danger 这类死 token）
+# 4. 不得引用 tokens.css 未定义的自定义属性（CSS 与 TS/TSX 两侧都查）
 # 5. --muted 不得作 color 值或被 color 消费的中间变量（tokens.css:38「只留给图标与装饰」）
 # 6. 可交互控件（cursor: pointer）热区不得 < 24×24，除非有伪元素外扩
+# 7. border / border-*-width / outline / box-shadow 的 px 字面量（1px 发丝线除外）
+# 8. 不得定义零消费的死 token（`--z-modal` 这类「为未来需求预留」的抽象）
 #
 # 3–6 是 S3.5 建立、S4/S5/S6 各自复发的硬纪律：三态约定、--muted 不当正文、热区
 # 24×24、token 纪律此前只靠人工评审把关，没有门禁——所以 S4（figure 状态、quote
 # 标签色、脚注热区）、S5（--danger 死 token、表格无 hover/cursor）、S6（--muted
 # 回归、ExportDialog 零 token）各复发一次。
+#
+# ── v0.5.2 修：本脚本此前有三处死代码，「门禁存在但打不中」──
+#   a) `HAIRLINE_PROPS`（border/outline/box-shadow）：`check_value()` 只在
+#      `prop in SPACING_PROPS` 时调用，两者交集为空 → 这五类属性的 px 字面量
+#      **完全不被检查**。后果：v0.5.1 的 S3 提交信息写着「PropertiesPanel 已改走
+#      `--focus-outline`」，实际 `outline: 2px solid color-mix(...)` 原封不动，
+#      门禁全绿放行。这是「提交信息声称做了但没做」的根因。
+#   b) `REL_UNITS`：零引用。`PX_RE` 只匹配 px，相对单位天然不匹配，该常量是纯装饰。
+#   c) `EXTRA_ALLOW = {"border-radius": {"50"}}`：意图豁免 `border-radius: 50%`
+#      （脏标记圆点），但 `num` 来自 `PX_RE`（只匹配 px），`50%` 永远产不出 `num == "50"`。
+#   d) 附带缺口：`PX_RE` 的负向先行 `(?<![\w.-])` 让**所有负 px 字面量**
+#      （`margin: -3px`、`box-shadow: inset 0 -1px 0`）也不被检查。
+#   现在 3/7 合并为一条「受检属性」通道，负值走独立正则，存量债逐条具名豁免。
 #
 # 为什么不在 src/ 里做：需要读文件（node:fs），而 check-boundaries R2 禁止
 # src/ 内出现 node:* 导入（测试文件也不豁免）；vitest 的 CSS 处理又把 `?raw`
@@ -26,18 +41,25 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${MIMO_PYTHON:-python3}"
 
-run_main() { # run_main <root>
-  "$PY" - "$1" <<'PYEOF'
+run_main() { # run_main <root> [存量债覆盖 JSON]
+  "$PY" - "$1" "${2:-}" <<'PYEOF'
+import json
 import pathlib
 import re
 import sys
 
 root = pathlib.Path(sys.argv[1])
+legacy_override = sys.argv[2] if len(sys.argv) > 2 else ""
 failures: list[str] = []
 
 
 def norm(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip()
+
+
+def strip_comments(css: str) -> str:
+    """注释替换为等量换行：既不参与解析，又保持行号不变。"""
+    return re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), css, flags=re.S)
 
 
 def report(rel: str, line_no: int, msg: str) -> None:
@@ -46,11 +68,30 @@ def report(rel: str, line_no: int, msg: str) -> None:
 
 # ── 1) mermaid 兜底表 vs tokens.css 浅色块 ──────────────────────────────
 tokens_path = root / "src/design/tokens.css"
-tokens_css = tokens_path.read_text(encoding="utf-8")
-start = tokens_css.index(':root,\n[data-theme="light"]')
-open_brace = tokens_css.index("{", start)
-close_brace = tokens_css.index("\n}", open_brace)
-light_block = tokens_css[open_brace + 1 : close_brace]
+tokens_css = strip_comments(tokens_path.read_text(encoding="utf-8"))
+
+# v0.5.2 加固：此前用 `tokens_css.index(':root,\n[data-theme="light"]')` 定位起点、
+# `index("\n}", open_brace)` 定位终点——两者都依赖**精确换行格式**，重排 tokens.css
+# 会静默改变 light_block 的边界（不报错，只是对拍范围错），且选择器缺失时
+# `.index()` 抛 ValueError 而非给出可读失败。改为正则定位 + 花括号配平。
+light_m = re.search(r':root\s*,\s*\[data-theme="light"\]\s*\{', tokens_css)
+if not light_m:
+    failures.append('tokens.css 找不到浅色块选择器 `:root, [data-theme="light"] {`')
+    light_block = ""
+else:
+    depth = 1
+    idx = light_m.end()
+    while idx < len(tokens_css) and depth > 0:
+        ch = tokens_css[idx]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        idx += 1
+    if depth != 0:
+        failures.append("tokens.css 浅色块花括号不配平")
+    light_block = tokens_css[light_m.end() : idx - 1]
+
 declared = {
     m.group(1): norm(m.group(2))
     for m in re.finditer(r"(--[a-z0-9-]+)\s*:\s*([^;]+);", light_block)
@@ -114,26 +155,128 @@ else:
         f"已扫描 {len(css_files)} 个 CSS"
     )
 
-# ── 3–6) 组件样式 token 纪律 ───────────────────────────────────────────
+# ── 3–8) 组件样式 token 纪律 ───────────────────────────────────────────
 # tokens.css 是色 / 字 / 间距 / 动效的唯一来源；组件只消费变量，不写死数值。
 #
-# 白名单（其余 px 字面量一律违规）：
-#   - 相对单位 em/rem/%/vh/vw/ch/vmin/vmax/fr
-#   - 0 / auto / inherit / initial / unset / none
-#   - var() / calc() / min() / max() / clamp() 内部
-#   - border / border-*-width / outline / box-shadow 的 1px（发丝线）
-#   - border-radius 的 50%（脏标记圆点）
-REL_UNITS = ("em", "rem", "%", "vh", "vw", "ch", "vmin", "vmax", "fr")
-FUNC_RE = re.compile(r"\b(?:var|calc|min|max|clamp)\([^()]*\)")
+# 检查面：
+#   - SPACING_PROPS：字号 / 圆角 / 间距的 px 字面量（正值与负值都查）
+#   - HAIRLINE_PROPS：border / border-*-width / outline / box-shadow 的 px 字面量
+#   - 发丝线豁免：HAIRLINE_PROPS 上的 1px 与 -1px（`border: 1px solid`、
+#     `box-shadow: inset 0 -1px 0` 都是发丝线，不是「写死数值」）
+#   - 相对单位 em/rem/%/vh/vw/ch/vmin/vmax/fr 天然不匹配 px 正则，无需白名单
+#     （v0.5.1 曾为此留了 `REL_UNITS` 常量，但零引用——已删）
+#   - var()/calc()/min()/max()/clamp() 内部不查
+#   - 存量债：`LEGACY_ALLOW` 逐条具名豁免，且**必须仍然命中**——清单腐化即失败，
+#     所以它不可能退化成「整类放行」的 blanket exemption
+SPACING_PROPS = (
+    "font-size", "border-radius", "padding", "margin", "gap",
+    "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "margin-top", "margin-right", "margin-bottom", "margin-left",
+    "row-gap", "column-gap",
+)
+HAIRLINE_PROPS = (
+    "border", "border-width", "border-top", "border-right", "border-bottom",
+    "border-left", "border-top-width", "border-right-width",
+    "border-bottom-width", "border-left-width", "outline", "outline-width",
+    "box-shadow",
+)
+CHECKED_PROPS = SPACING_PROPS + HAIRLINE_PROPS
+HAIRLINE_PX_OK = {"1"}  # 发丝线：1px 与 -1px
+# 正值：前置排除 [\w.-] 以免匹配到标识符内部（如假想的 `--x-2px`）
 PX_RE = re.compile(r"(?<![\w.-])(\d+(?:\.\d+)?)px\b")
-HAIRLINE_PROPS = ("border", "border-width", "border-top", "border-right", "border-bottom",
-                  "border-left", "border-top-width", "border-right-width",
-                  "border-bottom-width", "border-left-width", "outline", "box-shadow")
-# 属性 → 允许的额外字面量
-EXTRA_ALLOW = {"border-radius": {"50"}}
+# 负值：前置只排除 [\w.]，否则 `margin: -3px` / `inset 0 -1px 0` 会被漏掉
+NEG_PX_RE = re.compile(r"(?<![\w.])-(\d+(?:\.\d+)?)px\b")
+FUNC_RE = re.compile(r"\b(?:var|calc|min|max|clamp)\([^()]*\)")
 
 # 已知 --muted 合规用途：图标 / 装饰线 / 禁用态（docs/design/README.md:83）
 MUTED_OK_SELECTOR = re.compile(r"(?::disabled|\.caret|\.caretSpacer|svg|\.outlineToggle|icon|Icon)")
+
+# ── 存量债（v0.6.0 S5/S6 收口时逐条删除）────────────────────────────────
+# 键 = (文件, 选择器, 属性, 归一化值)。**必须仍然命中**，否则报「清单腐化」。
+# 分类与去向见各条原因；`--selected-line` / `--border` / 语义色 token 在 v0.6.0
+# 才创建（铁律 3：先改 spec 再实现），故此处只能具名豁免、不能提前收口。
+BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
+    # —— 命中区 / visually-hidden 的负向偏移：token 阶梯里没有对应值 ——
+    ("src/App.module.css", ".sideResizer", "margin-right", "-3px",
+     "resizer 命中区外扩（负 margin 把 7px 宽的拖拽条外扩 3px）；v0.6.0 S5 评估"),
+    ("src/App.module.css", ".panelResizer", "margin-right", "-3px",
+     "同上"),
+    ("src/shell/CommandPalette.module.css", ".srTitle", "margin", "-1px",
+     "屏幕阅读器专用标题的 visually-hidden 标准写法（1px clip + -1px margin）"),
+    ("src/shell/QuickOpen.module.css", ".srTitle", "margin", "-1px",
+     "同上"),
+    ("src/shell/SearchPanel.module.css", ".srTitle", "margin", "-1px",
+     "同上"),
+    # —— 选中左线 `inset 2px 0 0 var(--accent)` → v0.6.0 S5/S6 收敛为 --selected-line ——
+    ("src/shell/BacklinksPanel.module.css", ".outlineItem[data-current=\"true\"]",
+     "box-shadow", "inset 2px 0 0 var(--accent)",
+     "选中左线；v0.6.0 S6 必改（当前缺 12% 底）"),
+    ("src/shell/CommandPalette.module.css", ".selected", "box-shadow",
+     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
+    ("src/shell/ExportDialog.module.css", ".formatChipOn", "box-shadow",
+     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
+    ("src/shell/FileTree.module.css", ".selectedFolder", "box-shadow",
+     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
+    ("src/shell/FileTree.module.css", ".selectedDoc", "box-shadow",
+     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
+    ("src/shell/FileTree.module.css", ".dbItemSelected", "box-shadow",
+     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
+    ("src/shell/QuickOpen.module.css", ".selected", "box-shadow",
+     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
+    ("src/shell/SearchPanel.module.css", ".selected", "box-shadow",
+     "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
+    ("src/shell/SettingsPanel.module.css", ".navItem[aria-current=\"page\"]",
+     "box-shadow", "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
+    ("src/editor/DocEditor.tsx", ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]",
+     "boxShadow", "inset 2px 0 0 var(--accent)", "选中左线；v0.6.0 S5"),
+    # —— 错误 / 状态左线 → v0.6.0 S1 语义色 token（danger/warning）——
+    ("src/editor/editor.css", ".cm-longform-error", "border-left",
+     "2px solid var(--accent)", "错误左线；v0.6.0 S1 归 --danger"),
+    ("src/shell/BacklinksPanel.module.css", ".error", "border-left",
+     "2px solid var(--accent)", "错误左线；v0.6.0 S1 归 --danger"),
+    ("src/shell/BoardPane.module.css", ".moveError", "border-left",
+     "2px solid var(--accent)", "错误左线；v0.6.0 S1 归 --danger"),
+    ("src/shell/CellEditor.module.css", ".error", "border-left",
+     "2px solid var(--accent)", "错误左线；v0.6.0 S1 归 --danger"),
+    ("src/App.module.css", ".toastError", "box-shadow",
+     "inset 3px 0 0 var(--accent), var(--shadow-popover)",
+     "错误线 3px（比选中线粗一级）；v0.6.0 S6 列为「不应统一」"),
+    ("src/shell/ViewPane.module.css", ".row[data-error=\"true\"] td:first-child",
+     "box-shadow", "inset 2px 0 0 var(--accent)",
+     "错误标记非选中；v0.6.0 S6 列为「不应统一」"),
+    # —— 布局占位 / tab 下边线 → v0.6.0 S6 ——
+    ("src/shell/BacklinksPanel.module.css", ".tab", "border-bottom",
+     "2px solid transparent", "tab 下边线；v0.6.0 S6 必改（当前用下边线表达选中）"),
+    ("src/shell/BacklinksPanel.module.css", ".item", "border-left",
+     "2px solid var(--hairline)",
+     "布局占位；v0.6.0 S6 必改（改 box-shadow 会与本条叠成 4px，须一并处理）"),
+    ("src/shell/BacklinksPanel.module.css", ".loading", "border-left",
+     "2px solid var(--hairline)", "同上"),
+    # —— 装饰 / 交互态：不属于「选中语言」，v0.6.0 S6 列为「不应统一」——
+    ("src/editor/editor.css", ".cm-callout", "border-left",
+     "3px solid var(--callout-bar)", "callout 色条（3px 装饰）；v0.6.0 S1 判语义色"),
+    ("src/editor/editor.css", ".cm-margin-note", "border-left",
+     "2px solid var(--accent)", "页边槽朱砂左线；v0.6.0 S6"),
+    ("src/shell/BoardPane.module.css", ".column[data-over=\"true\"]", "outline",
+     "2px dashed var(--accent)", "拖放目标虚线环；v0.6.0 S6「不应统一」"),
+    ("src/shell/BoardPane.module.css", ".card[data-dragging=\"true\"]", "outline",
+     "2px dashed var(--accent)", "拖拽抬起虚线环；v0.6.0 S2/S6"),
+    ("src/editor/DocEditor.tsx", ".cm-embed", "borderLeft",
+     "2px solid var(--accent)", "嵌入块左线；v0.6.0 S5/S6"),
+    # —— 字面量投影 → v0.6.0 S2 elevation 三级裁定 ——
+    ("src/shell/TopBar.module.css", ".tabShell[data-active=\"true\"]", "box-shadow",
+     "inset 0 0 0 1px var(--hairline), 0 1px 2px rgba(0, 0, 0, 0.06)",
+     "全仓唯一字面量投影；v0.6.0 S2 裁定（卡片/面板禁止投影，建议改发丝描边）"),
+]
+
+if legacy_override:
+    legacy_rows = [tuple(row) for row in json.loads(pathlib.Path(legacy_override).read_text(encoding="utf-8"))]
+else:
+    legacy_rows = BUILTIN_LEGACY
+LEGACY_ALLOW: dict[tuple[str, str, str, str], str] = {
+    (row[0], row[1], row[2], row[3]): row[4] for row in legacy_rows
+}
+legacy_hits: set[tuple[str, str, str, str]] = set()
 
 css_paths = sorted(root.glob("src/**/*.css"))
 ts_paths = sorted(list(root.glob("src/**/*.ts")) + list(root.glob("src/**/*.tsx")))
@@ -144,10 +287,12 @@ muted_hits = 0
 hotzone_hits = 0
 interactive_checked = 0
 
-# 已定义的自定义属性全集（浅色 + 深色 + 局部定义）
+# 已定义的自定义属性全集（浅色 + 深色 + 局部定义）；注释里的 `--x:` 不算定义
 all_defined = set(re.findall(r"(--[a-z0-9-]+)\s*:", tokens_css))
 for path in css_paths:
-    all_defined |= set(re.findall(r"(--[a-z0-9-]+)\s*:", path.read_text(encoding="utf-8")))
+    all_defined |= set(
+        re.findall(r"(--[a-z0-9-]+)\s*:", strip_comments(path.read_text(encoding="utf-8")))
+    )
 
 
 def strip_funcs(value: str) -> str:
@@ -159,38 +304,42 @@ def strip_funcs(value: str) -> str:
     return value
 
 
-def check_value(rel: str, line_no: int, prop: str, value: str) -> int:
+def check_value(rel: str, sel: str, line_no: int, prop: str, value: str) -> int:
     """返回该声明的违规 px 个数。"""
     bare = strip_funcs(value)
+    key = (rel, sel, prop, norm(value))
+    legacy_reason = LEGACY_ALLOW.get(key)
     n = 0
-    for m in PX_RE.finditer(bare):
-        num = m.group(1)
-        if prop in HAIRLINE_PROPS and num == "1":
-            continue
-        if num in EXTRA_ALLOW.get(prop, set()):
-            continue
-        n += 1
-        report(rel, line_no, f"{prop}: {value.strip()} 含字面量 {num}px（应走 token）")
+    for rx, sign in ((PX_RE, ""), (NEG_PX_RE, "-")):
+        for m in rx.finditer(bare):
+            num = m.group(1)
+            if prop in HAIRLINE_PROPS and num in HAIRLINE_PX_OK:
+                continue  # 发丝线
+            if legacy_reason is not None:
+                legacy_hits.add(key)
+                continue
+            n += 1
+            report(
+                rel,
+                line_no,
+                f"{sel} {prop}: {value.strip()} 含字面量 {sign}{num}px（应走 token）",
+            )
     return n
 
 
-# —— 3) 字面量字号 / 圆角 / 间距（CSS 规则块）——
+# —— 3/7) 字面量字号 / 圆角 / 间距 / 发丝类（CSS 规则块）——
 RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}", re.S)
 DECL_RE = re.compile(r"([a-z-]+)\s*:\s*([^;]+);")
-SPACING_PROPS = ("font-size", "border-radius", "padding", "margin", "gap",
-                 "padding-top", "padding-right", "padding-bottom", "padding-left",
-                 "margin-top", "margin-right", "margin-bottom", "margin-left",
-                 "row-gap", "column-gap")
 
 # 每个文件的 `cursor: pointer` 选择器 → 是否有尺寸保证 / 伪元素外扩
-pointer_selectors: dict[str, list[str]] = {}
+pointer_selectors: dict[str, list[tuple[str, str, int]]] = {}
 pseudo_expand: dict[str, set[str]] = {}
 
 for path in css_paths:
     css = path.read_text(encoding="utf-8")
     rel = str(path.relative_to(root))
     # 剥离注释：否则 `/* —— xxx —— */ .sel` 的注释会被当成选择器的一部分
-    css_nc = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), css, flags=re.S)
+    css_nc = strip_comments(css)
     # 先收集伪元素外扩（SEL::after / SEL::before 带负 inset）
     for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", css_nc, re.S):
         sel = norm(m.group(1))
@@ -202,30 +351,54 @@ for path in css_paths:
     for m in RULE_RE.finditer(css_nc):
         sel = norm(m.group(1))
         body = m.group(2)
-        line_no = css_nc[: m.start()].count("\n") + 1
+        # 报告行号必须指向**声明本身**：`([^{}]+)` 会贪婪吃掉规则块之间的空行，所以
+        # `m.start()` 落在上一条 `}` 之后的空行上；按绝对偏移算才准（v0.5.2 修）。
+        sel_offset = m.start() + (len(m.group(1)) - len(m.group(1).lstrip()))
+        line_no = css_nc[:sel_offset].count("\n") + 1
         if "cursor: pointer" in body:
             pointer_selectors.setdefault(rel, []).append((sel, body, line_no))
         for dm in DECL_RE.finditer(body):
             prop = dm.group(1).strip()
             value = dm.group(2).strip()
-            if prop in SPACING_PROPS:
-                literal_hits += check_value(rel, line_no, prop, value)
-            # —— 4) 引用未定义的自定义属性 ——
+            decl_line = css_nc[: m.start(2) + dm.start()].count("\n") + 1
+            if prop in CHECKED_PROPS:
+                literal_hits += check_value(rel, sel, decl_line, prop, value)
+            # —— 4) 引用未定义的自定义属性（CSS 侧）——
             for vm in re.finditer(r"var\(\s*(--[a-z0-9-]+)", value):
                 name = vm.group(1)
                 if name not in all_defined:
                     undefined_hits += 1
-                    report(rel, line_no, f"{prop} 引用未定义的自定义属性 {name}")
+                    report(rel, decl_line, f"{prop} 引用未定义的自定义属性 {name}")
             # —— 5) --muted 作文字色 ——
             if prop == "color" and re.search(r"var\(\s*--muted", value):
                 if not MUTED_OK_SELECTOR.search(sel):
                     muted_hits += 1
-                    report(rel, line_no, f"{sel} 用 --muted 作 color（tokens.css:38 只留给图标与装饰）")
+                    report(rel, decl_line, f"{sel} 用 --muted 作 color（tokens.css:38 只留给图标与装饰）")
 
-# —— 3) TS 侧 StyleModule / 样式对象里的字面量 ——
-TS_STYLE_RE = re.compile(
-    r"\b(fontSize|borderRadius|padding|margin|gap)\s*:\s*\"([^\"]+)\""
+# —— 3/7) TS 侧 StyleModule / 样式对象里的字面量 ——
+TS_STYLE_PROPS = (
+    "fontSize", "borderRadius", "padding", "margin", "gap",
+    "border", "borderWidth", "borderTop", "borderRight", "borderBottom",
+    "borderLeft", "outline", "outlineWidth", "boxShadow",
 )
+TS_HAIRLINE_PROPS = {
+    "border", "borderWidth", "borderTop", "borderRight", "borderBottom",
+    "borderLeft", "outline", "outlineWidth", "boxShadow",
+}
+TS_STYLE_RE = re.compile(
+    r"\b(" + "|".join(TS_STYLE_PROPS) + r')\s*:\s*"([^"]+)"'
+)
+TS_KEY_RE = re.compile(r'^\s*(?:"([^"]+)"|([A-Za-z_$][\w$]*))\s*:\s*\{\s*$', re.M)
+
+
+def enclosing_key(src: str, pos: int) -> str:
+    """向上找最近的 `"选择器": {` —— TS 样式对象没有 CSS 规则块，需要还原归属。"""
+    found = None
+    for cand in TS_KEY_RE.finditer(src[:pos]):
+        found = cand
+    return (found.group(1) or found.group(2)) if found else ""
+
+
 for path in ts_paths:
     src = path.read_text(encoding="utf-8")
     rel = str(path.relative_to(root))
@@ -233,13 +406,32 @@ for path in ts_paths:
         prop = m.group(1)
         value = m.group(2)
         line_no = src[: m.start()].count("\n") + 1
+        sel = enclosing_key(src, m.start())
         bare = strip_funcs(value)
-        for pm in PX_RE.finditer(bare):
-            num = pm.group(1)
-            if prop == "borderRadius" and num in EXTRA_ALLOW.get("border-radius", set()):
-                continue
-            literal_hits += 1
-            report(rel, line_no, f"{prop}: \"{value}\" 含字面量 {num}px（应走 token）")
+        key = (rel, sel, prop, norm(value))
+        legacy_reason = LEGACY_ALLOW.get(key)
+        for rx, sign in ((PX_RE, ""), (NEG_PX_RE, "-")):
+            for pm in rx.finditer(bare):
+                num = pm.group(1)
+                if prop in TS_HAIRLINE_PROPS and num in HAIRLINE_PX_OK:
+                    continue  # 发丝线
+                if legacy_reason is not None:
+                    legacy_hits.add(key)
+                    continue
+                literal_hits += 1
+                report(rel, line_no, f"{sel} {prop}: \"{value}\" 含字面量 {sign}{num}px（应走 token）")
+    # —— 4) 引用未定义的自定义属性（TS/TSX 侧）——
+    # v0.5.2 扩面：此前只扫 CSS，DocEditor.tsx 的 12 处 var() 引用完全不在检查面内
+    # （实测 `--content-width` 只在 TS 侧被引用——CSS 改名它不会红）。
+    for vm in re.finditer(r"var\(\s*(--[a-z0-9-]+)", src):
+        name = vm.group(1)
+        if name not in all_defined:
+            undefined_hits += 1
+            report(
+                rel,
+                src[: vm.start()].count("\n") + 1,
+                f"引用未定义的自定义属性 {name}（TS/TSX 侧）",
+            )
 
 # —— 5b) --muted 被 color 消费的中间变量 ——
 for path in css_paths:
@@ -262,6 +454,41 @@ for path in css_paths:
                 f"{var_name} 派生自 --muted 且被 color 消费（{norm(consumers[0])}）——"
                 f"可读文本应用 --text-secondary",
             )
+
+# —— 8) 死 token：定义了但全仓零消费 ——
+# roadmap §0「不为未来需求写现在用不上的抽象」。v0.5.1 的规则 4 只拦「引用未定义」，
+# 不拦「定义未用」——`--z-modal` 因此存活。消费面：CSS var()、TS/TSX var()、
+# TS/TSX 字符串字面量（getPropertyValue / 兜底表）、index.html、设计稿 mockup。
+consumed: set[str] = set()
+for path in css_paths:
+    consumed |= set(
+        re.findall(r"var\(\s*(--[a-z0-9-]+)", strip_comments(path.read_text(encoding="utf-8")))
+    )
+for path in ts_paths:
+    src = path.read_text(encoding="utf-8")
+    consumed |= set(re.findall(r"var\(\s*(--[a-z0-9-]+)", src))
+    consumed |= set(re.findall(r"[\"'`](--[a-z0-9-]+)[\"'`]", src))
+for extra in [root / "index.html", *sorted(root.glob("docs/design/mockups/**/*.html"))]:
+    if not extra.exists():
+        continue
+    text = extra.read_text(encoding="utf-8")
+    consumed |= set(re.findall(r"var\(\s*(--[a-z0-9-]+)", text))
+    consumed |= set(re.findall(r"[\"'`](--[a-z0-9-]+)[\"'`]", text))
+
+dead_tokens = sorted(all_defined - consumed)
+for name in dead_tokens:
+    failures.append(
+        f"死 token：{name} 已定义但零消费（CSS var() / TS var() / TS 字符串 / "
+        f"index.html / mockup 均未引用）——删掉它，或给它一个真实使用点"
+    )
+
+# —— 存量债清单腐化检测 ——
+stale_legacy = sorted(set(LEGACY_ALLOW) - legacy_hits)
+for key in stale_legacy:
+    failures.append(
+        f"LEGACY_ALLOW 条目已失效（清单腐化，必须删除该条）：{key[0]} {key[1]} "
+        f"{key[2]}: {key[3]} —— 原原因：{LEGACY_ALLOW[key]}"
+    )
 
 # —— 6) 可交互控件热区 ≥ 24×24 ——
 #
@@ -341,6 +568,14 @@ print(
     f"  token 纪律：字面量 {literal_hits} 处、未定义 token {undefined_hits} 处、"
     f"--muted 文字色 {muted_hits} 处、热区不足 {hotzone_hits}/{interactive_checked} 个可交互选择器"
 )
+print(
+    f"  发丝类属性：受检 {len(CHECKED_PROPS)} 个属性（含 border/outline/box-shadow）；"
+    f"存量债豁免 {len(legacy_hits)}/{len(LEGACY_ALLOW)} 条命中"
+)
+print(
+    f"  死 token：定义 {len(all_defined)} 个、零消费 {len(dead_tokens)} 个"
+    f"（消费面含 CSS/TS var()、TS 字符串、index.html、mockup）"
+)
 
 if failures:
     print(f"设计一致性检查失败：{len(failures)} 处")
@@ -382,41 +617,49 @@ TS
 export const NARROW_MAX = 880;
 export const COMPACT_MAX = 520;
 TS
+  # 死 token 规则要求每个 token 都有消费点：--muted / --row-h / --ink 必须真被用到
   cat >"$TMP/src/app/App.module.css" <<'CSS'
 @media (max-width: 880px) { .a { color: red; } }
 @media (max-width: 520px) { .b { color: red; } }
 .btn {
   min-width: 24px;
   min-height: 24px;
+  min-height: var(--row-h);
   padding: var(--sp-2);
   font-size: var(--fs-sm);
   border-radius: var(--radius-sm);
   border: 1px solid var(--hairline);
+  box-shadow: inset 0 -1px 0 var(--hairline);
   color: var(--text-secondary);
   cursor: pointer;
+}
+.btn svg {
+  color: var(--muted);
 }
 CSS
   cat >"$TMP/src/shell/StatusBar.module.css" <<'CSS'
 @media (max-width: 880px) { .c { color: red; } }
 CSS
+  # 自检用存量债覆盖：空清单（真实清单的键指向仓库文件，在临时根上必然全部失效）
+  printf '[]' >"$TMP/legacy-empty.json"
 
   fail=0
-  if run_main "$TMP" >/dev/null 2>&1; then
+  if run_main "$TMP" "$TMP/legacy-empty.json" >/dev/null 2>&1; then
     echo "  ✓ 一致态通过"
   else
     echo "  ✗ 一致态应当通过却失败"
-    run_main "$TMP" || true
+    run_main "$TMP" "$TMP/legacy-empty.json" || true
     fail=1
   fi
 
-  # expect_fail <说明> <改动函数>
+  # expect_fail <说明> <改动函数> [存量债 JSON]
   expect_fail() {
-    local name="$1" mutate="$2"
+    local name="$1" mutate="$2" legacy="${3:-$TMP/legacy-empty.json}"
     local snap="$TMP/.snap"
     rm -rf "$snap"
     cp -R "$TMP/src" "$snap"
     eval "$mutate"
-    if run_main "$TMP" >/dev/null 2>&1; then
+    if run_main "$TMP" "$legacy" >/dev/null 2>&1; then
       echo "  ✗ $name：应当失败却通过"
       fail=1
     else
@@ -442,7 +685,46 @@ CSS
   expect_fail "--muted 作文字色" \
     'sed -i "" "s/color: var(--text-secondary);/color: var(--muted);/" "$TMP/src/app/App.module.css"'
   expect_fail "热区 < 24×24" \
-    'sed -i "" "s/min-width: 24px;/min-width: 16px;/; s/min-height: 24px;/min-height: 16px;/" "$TMP/src/app/App.module.css"'
+    'sed -i "" "s/min-width: 24px;/min-width: 16px;/" "$TMP/src/app/App.module.css"'
+  # —— v0.5.2 新增负向断言 ——
+  expect_fail "发丝类字面量 outline: 2px（HAIRLINE_PROPS 此前是死代码）" \
+    'printf ".focus { outline: 2px solid red; }\n" >>"$TMP/src/app/App.module.css"'
+  expect_fail "发丝类字面量 border-left: 3px" \
+    'printf ".bar { border-left: 3px solid red; }\n" >>"$TMP/src/app/App.module.css"'
+  expect_fail "负 px 字面量 margin: -4px（PX_RE 负向先行漏检）" \
+    'printf ".pull { margin: -4px; }\n" >>"$TMP/src/app/App.module.css"'
+  expect_fail "TS 侧引用未定义的自定义属性（规则 4 此前只扫 CSS）" \
+    'printf "export const s = { color: \"var(--nope)\" };\n" >>"$TMP/src/shell/breakpoints.ts"'
+  expect_fail "死 token（定义但零消费）" \
+    'printf "  --z-modal: 50;\n" >>"$TMP/src/design/tokens.css"'
+  expect_fail "存量债清单腐化（条目已失效）" \
+    ':' \
+    "$(printf '[["src/app/App.module.css",".btn","border","1px solid var(--hairline)","自检：故意失效"]]' >"$TMP/legacy-stale.json"; printf '%s' "$TMP/legacy-stale.json")"
+
+  # —— v0.5.2 新增正向断言：发丝线 1px / -1px 与存量债豁免必须放行 ——
+  expect_pass() {
+    local name="$1" mutate="$2" legacy="${3:-$TMP/legacy-empty.json}"
+    local snap="$TMP/.snap"
+    rm -rf "$snap"
+    cp -R "$TMP/src" "$snap"
+    eval "$mutate"
+    if run_main "$TMP" "$legacy" >/dev/null 2>&1; then
+      echo "  ✓ $name 放行"
+    else
+      echo "  ✗ $name：应当放行却失败"
+      run_main "$TMP" "$legacy" || true
+      fail=1
+    fi
+    rm -rf "$TMP/src"
+    cp -R "$snap" "$TMP/src"
+    rm -rf "$snap"
+  }
+
+  expect_pass "发丝线 1px / -1px 放行" \
+    'printf ".hair { border-top: 1px solid var(--hairline); box-shadow: inset 0 -1px 0 var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+  expect_pass "存量债具名豁免放行" \
+    'printf ".legacy { outline: 2px solid red; }\n" >>"$TMP/src/app/App.module.css"' \
+    "$(printf '[["src/app/App.module.css",".legacy","outline","2px solid red","自检：具名豁免"]]' >"$TMP/legacy-ok.json"; printf '%s' "$TMP/legacy-ok.json")"
 
   if [ "$fail" -ne 0 ]; then
     echo "设计一致性检查自检失败"
