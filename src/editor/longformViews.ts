@@ -60,7 +60,19 @@ export const dialectField = StateField.define<DialectStructure>({
   update: (value, tr) => (tr.docChanged ? analyzeDialect(tr.state.doc.toString()) : value),
 });
 
-function tagRendered(el: HTMLElement, kind: string, state: "rendered" | "pending" = "rendered"): HTMLElement {
+/**
+ * 打上 `data-longform` / `data-longform-state` 标记。
+ *
+ * 三态口径与 `longformDecor.ts` 的公式 / mermaid widget 一致：`pending`（渲染中）→
+ * `rendered`（成功落定）| `error`（失败落定）。**`error` 不可用 `rendered` 冒充**——
+ * E1 的渲染证据（`DocEditor.tsx` 的 `onLongformViewsRendered`）按 state 计数，
+ * 把失败标成 rendered 会让「插图不可用」在 `figure>=1` 断言下恒真（S4 的实际缺陷）。
+ */
+function tagRendered(
+  el: HTMLElement,
+  kind: string,
+  state: "rendered" | "pending" | "error" = "rendered",
+): HTMLElement {
   el.setAttribute("data-longform", kind);
   el.setAttribute("data-longform-state", state);
   return el;
@@ -271,8 +283,13 @@ class FigureWidget extends WidgetType {
     figure.appendChild(cap);
     // 图片布局落定（load / error / 不可用）前保持 pending：img.complete 对**尚无
     // src** 的元素返回 true，等待方按 complete 放行会在 resolveAsset 回来后被图片
-    // 加载的布局位移打个措手不及（滚动落点漂移、截图错位）
-    const settle = () => figure.setAttribute("data-longform-state", "rendered");
+    // 加载的布局位移打个措手不及（滚动落点漂移、截图错位）。
+    //
+    // 落定后必须区分成功与失败：S4 把三条路径都标 `rendered`，使 `figure>=1`
+    // 断言对「〔插图不可用〕」恒真——插图全链路故障因此在 S4/S5/S6 三步验收全绿的
+    // 情况下存活到 S7 才被人工看图发现。
+    const settleOk = () => figure.setAttribute("data-longform-state", "rendered");
+    const settleError = () => figure.setAttribute("data-longform-state", "error");
     const markMissing = () => {
       frame.classList.add("cm-figure-missing");
       frame.textContent = "〔插图不可用〕";
@@ -289,12 +306,17 @@ class FigureWidget extends WidgetType {
         img.addEventListener(
           "load",
           () => {
+            // 固有尺寸为 0 视为失败：解码成功但零尺寸的图在纸面上不可见，
+            // 与「加载成功」不可区分，E1 的 naturalWidth>0 断言会失去意义。
             if (img.naturalWidth > 0 && img.naturalHeight > 0) {
               img.width = img.naturalWidth;
               img.height = img.naturalHeight;
               figureDimCache.set(url, { width: img.naturalWidth, height: img.naturalHeight });
+              settleOk();
+              return;
             }
-            settle();
+            markMissing();
+            settleError();
           },
           { once: true },
         );
@@ -302,14 +324,14 @@ class FigureWidget extends WidgetType {
           "error",
           () => {
             markMissing();
-            settle();
+            settleError();
           },
           { once: true },
         );
         img.src = url;
       } else {
         markMissing();
-        settle();
+        settleError();
       }
     });
     return figure;

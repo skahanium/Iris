@@ -181,8 +181,9 @@ latest_counts() { # 取最后一条 longform_views_rendered 的计数
 import json, sys
 
 need = [
-    "callout", "callout_unknown", "figure", "table_caption", "heading_number",
-    "crossref", "crossref_dangling", "footnote_marker", "margin_note", "footnote_end",
+    "callout", "callout_unknown", "figure", "figure_error", "table_caption",
+    "heading_number", "crossref", "crossref_dangling", "footnote_marker",
+    "margin_note", "footnote_end",
 ]
 best = {k: 0 for k in need}
 found = False
@@ -333,10 +334,18 @@ fi
 
 echo "== 宽屏段：等待 longform_views_rendered"
 wait_marker "longform_views_rendered" 200 || die "未收到 longform_views_rendered marker（截图字节数不能替代 DOM 断言）"
+# figure_error=0 是「插图真的加载了」的机器断言：FigureWidget 把 load / error /
+# 无 url 三条路径以及「load 但 naturalWidth=0」都置 error，只有真正解码出尺寸才置
+# rendered。此前三条路径都标 rendered，figure>=1 对「〔插图不可用〕」恒真——
+# asset 协议未启用导致的插图全链路故障因此在 S4/S5/S6 三步验收全绿的情况下存活到
+# S7 才被人工看图发现（ADR-0022 背景节自述）。
+#
+# 已知缺口：宽屏截图滚到 fn-marker，插图在视口上方、不入画，人工复核仍看不到图。
+# 断言已覆盖加载结果，截图覆盖留待 E1 实跑时补一段插图区截图（滚动副作用需实测）。
 # 图题注图片异步加载：等落位再截图（否则滚动/截图时机影响版面）
 sleep 2
 WIDE="$(wait_counts \
-  "callout>=2 callout_unknown>=1 figure>=1 table_caption>=1 heading_number>=1 crossref>=5 crossref_dangling>=1 footnote_marker>=3 margin_note>=2 footnote_end=0" \
+  "callout>=2 callout_unknown>=1 figure>=1 figure_error=0 table_caption>=1 heading_number>=1 crossref>=5 crossref_dangling>=1 footnote_marker>=3 margin_note>=2 footnote_end=0" \
   30)" || die "宽屏段 marker 断言未通过"
 echo "wide_counts=${WIDE}"
 
@@ -354,7 +363,7 @@ if ! osascript -e 'tell application "System Events" to tell process "iris-app" t
 fi
 sleep 0.5
 wait_marker_count "longform_views_rendered" 2 300 || die "窄屏段未收到新的 longform_views_rendered（模式切换后计数未刷新？）"
-NARROW="$(wait_counts "footnote_end>=1 margin_note=0" 30)" || die "窄屏段 marker 断言未通过"
+NARROW="$(wait_counts "figure_error=0 footnote_end>=1 margin_note=0" 30)" || die "窄屏段 marker 断言未通过"
 echo "narrow_counts=${NARROW}"
 
 echo "== 窄屏截图"

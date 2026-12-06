@@ -129,7 +129,15 @@ describe("S4 渲染：编号与题注", () => {
     expect(texts(view)).not.toContain("{#fig:flow}");
     expect(texts(view)).not.toContain("Table:");
     await settleAsync();
-    expect(count(view, "figure")).toBe(1);
+    // jsdom 下 asset_url 不可用 → 插图必然落「不可用」。失败态必须是 error：
+    // S4 把 load / error / 无 url 三条路径都标 rendered，使 E1 的 figure>=1 断言
+    // 对「〔插图不可用〕」恒真——插图全链路故障因此在三步验收全绿的情况下存活到
+    // S7 才被人工看图发现。此处曾断言 count(view,"figure") === 1，锁的正是该缺陷。
+    expect(count(view, "figure")).toBe(0);
+    expect(
+      dom.querySelector('[data-longform="figure"]')?.getAttribute("data-longform-state"),
+    ).toBe("error");
+    expect(dom.querySelector(".cm-figure-missing")?.textContent).toBe("〔插图不可用〕");
   });
 });
 
