@@ -412,10 +412,10 @@
   - A. Windows 自绘标题栏（`decorations: false`）：应用 chrome 拥有顶边，窗口控制按钮画进 TopBar；去掉原生菜单栏，打开文件夹入口并入 TopBar。
   - B. 保留原生标题栏，去掉原生菜单栏，TopBar 降级为标签栏：零窗口管理风险，但与 macOS 视觉不一致。
   - C. 引入 `tauri-plugin-decorum`：省掉缩放与 Snap Layout 的坑，但新增第三方插件运行时，与 [ADR-0007](decisions.md) / [ADR-0011](decisions.md)「M1–M3 不引入插件运行时」和 architecture 的「依赖最小化」相悖。
-- 决定：A + 自研命中测试，不引入插件。缩放与最大化修正复用 tao 已内置的能力（`shadow: false` 换 8 向拖边缩放；无边框 `WM_NCCALCSIZE` 已按 `rcWork` 修正，不会盖住任务栏）；Snap Layout 在依赖侧完全缺失（`HTMAXBUTTON` 零命中），故在 Windows 上对 main 窗口装 WndProc 子类，仅在最大化按钮矩形内返回 `HTMAXBUTTON`，矩形由新增的外壳 IPC `window_chrome_rect` 上报（不进内核命令表）。菜单：Windows 不 `setAsAppMenu()`，入口并入 TopBar。平台判据用 `app.about` 的 `platform`（`windows-x86_64` / `macos-aarch64` / 视觉回归 mock 的 `darwin`），不用 `navigator.userAgent`——保证视觉回归稳定停在 macOS 分支、55 张基线不重拍。
+- 决定：A，不引入插件。缩放与最大化修正复用 tao 已内置的能力（`shadow: false` 换 8 向拖边缩放；无边框 `WM_NCCALCSIZE` 已按 `rcWork` 修正，不会盖住任务栏）。菜单：Windows 不 `setAsAppMenu()`，入口并入 TopBar。平台判据用 `app.about` 的 `platform`（`windows-x86_64` / `macos-aarch64` / 视觉回归 mock 的 `darwin`），不用 `navigator.userAgent`——保证视觉回归稳定停在 macOS 分支、55 张基线不重拍。**Snap Layout 不做**（见「实现修订」）。
 - 后果：
   - 正面：Windows 只剩一条顶栏，与 spec §3.2 一致；macOS 路径零改动（视觉基线不重拍）；无第三方插件运行时。
-  - 负面：`shadow: false` 失去 1px 边与 Win11 圆角（由前端 1px 内描边与可选 DWM 圆角补偿）；新增 Windows-only 的 WndProc 子类与一个外壳 IPC；`HTMAXBUTTON` 会把鼠标消息变成非客户区，hover/click 需在子类里转回前端；`decorations: false` 与窗口控制按钮必须同一提交落地。
-  - 可逆性：删除 `src-tauri/tauri.win
-dows.conf.json`、`src-tauri/src/window_chrome.rs` 与 capabilities 的两条窗口权限即可回到原生标题栏；前端分支由 `data-platform` 单点控制。
-- 重估触发：若真机实测 `HTMAXBUTTON` 导致窗口控制按钮的 hover/click 不可控，则放弃 Snap Layout（不返回 `HTMAXBUTTON`），其余能力保留；若 v1.1 真机验收发现 8 向缩放或最大化行为异常，须回到本 ADR 修订，而不是在实现里绕过（spec §0「与本文冲突的实现是缺陷」）。
+  - 负面：`shadow: false` 失去 1px 边与 Win11 圆角（由前端 1px 发丝描边补偿，圆角暂缺）；无 Snap Layout（Win11 布局菜单缺失，窗口控制仍可用拖拽缩放与系统快捷键）；`decorations: false` 与窗口控制按钮必须同一提交落地。
+  - 可逆性：删除 `src-tauri/tauri.windows.conf.json` 与 capabilities 的两条窗口权限即可回到原生标题栏；前端分支由 `data-platform` 单点控制。
+- 实现修订（v0.6.2）：**Snap Layout 放弃**。实测：鼠标在网页上方时 `WM_NCHITTEST` 落在 WebView2 的 `Chrome_RenderWidgetHostHWND` 上，该窗口属于另一线程——`SetWindowSubclass` 在它上面返回 `false`；同批可子类化的 `WRY_WEBVIEW` / `Chrome_WidgetWin_0` 与父窗口都收不到命中测试。两条路（只装父窗口；父窗口 + 全部子窗口）都无法返回 `HTMAXBUTTON`，故不引入命中测试子类与矩形上报 IPC，最大化按钮保持普通 DOM 按钮（前端 `toggleMaximize` + CSS hover）。
+- 重估触发：若 v1.1 真机验收发现 8 向缩放或最大化行为异常，须回到本 ADR 修订，而不是在实现里绕过（spec §0「与本文冲突的实现是缺陷」）；若 WebView2 未来提供可命中测试的窗口或 Tauri 改为合成承载，可重估 Snap Layout。

@@ -245,3 +245,56 @@
     margin-right: var(--sp-1);
   }
 }
+
+/*
+ * Windows 自绘标题栏（ADR-0026）：没有红绿灯让位，顶栏左内边距回到常规间距；
+ * 右侧窗口控制簇贴边，占满 38px 顶栏高度（命中区 46×38 ≥ 24×24）。
+ */
+.bar[data-platform="windows"] {
+  padding-left: var(--sp-2);
+}
+
+.openVault {
+  margin-left: var(--sp-1);
+}
+
+.windowControls {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  height: 100%;
+  margin-left: var(--sp-2);
+}
+
+.captionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--caption-btn-w);
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.captionButton:hover:not(:disabled),
+.captionButton:focus-visible {
+  color: var(--ink);
+  background: var(--state-hover);
+}
+
+.captionButton:active:not(:disabled) {
+  background: var(--state-active);
+}
+
+/* 关闭是唯一带破坏语义的控制：hover 用语义色 danger（spec §3.5 语义色只表达状态）。 */
+.captionClose:hover:not(:disabled),
+.captionClose:focus-visible {
+  color: var(--paper);
+  background: var(--danger);
+}

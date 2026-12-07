@@ -4,6 +4,20 @@
   height: 100%;
 }
 
+/*
+ * Windows 自绘标题栏（ADR-0026）：decorations:false + shadow:false 下窗口没有系统边框与
+ * Win11 圆角，用 1px 发丝描边收边。不用 inset box-shadow——它画在子元素之下，会被 TopBar /
+ * 正文 / 状态栏的不透明背景整个盖住（实测不可见）；真实 border 由子元素让位（全局
+ * border-box，外框尺寸不变）。最大化时改透明色而非移除，几何保持一致。
+ */
+.app[data-platform="windows"] {
+  border: var(--border);
+}
+
+.app[data-platform="windows"][data-maximized="true"] {
+  border-color: transparent;
+}
+
 .main {
   flex: 1;
   display: flex;

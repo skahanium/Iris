@@ -36,6 +36,11 @@ vi.mock("@tauri-apps/api/window", () => ({
       h.onCloseRequested(handler);
       return Promise.resolve(() => {});
     },
+    // Windows 自绘标题栏（ADR-0026）
+    minimize: () => Promise.resolve(),
+    toggleMaximize: () => Promise.resolve(),
+    isMaximized: () => Promise.resolve(false),
+    onResized: () => Promise.resolve(() => {}),
   }),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({

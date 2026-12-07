@@ -234,7 +234,7 @@
 
 ### 已知残余（v0.5.0 未处理）
 
-- **顶栏 `data-tauri-drag-region="deep"`**：由 Tauri 原生侧处理，仓库内无法验证其语义；本轮用真实 CDP 指针事件驱动过顶栏按钮，响应正常，故不作为缺陷改。需真机 E1 复核。**Windows 无边框下的拖拽区、双击最大化、8 向缩放与 Snap Layout 同样无法在仓库内验证**（v0.6.2 起需 Windows 真机复核，属 v1.1 验收项）。
+- **顶栏 `data-tauri-drag-region="deep"`**：由 Tauri 原生侧处理，仓库内无法验证其语义；本轮用真实 CDP 指针事件驱动过顶栏按钮，响应正常，故不作为缺陷改。需真机 E1 复核。**Windows 无边框下的拖拽区、双击最大化与 8 向缩放同样无法在仓库内验证**（v0.6.2 起需 Windows 真机复核，属 v1.1 验收项）。**Snap Layout 已评估后放弃**：命中测试落在 WebView2 另一线程的 `Chrome_RenderWidgetHostHWND` 上，`SetWindowSubclass` 在该窗口返回 false，父窗口与可子类化的中间窗口都收不到 `WM_NCHITTEST`，无法返回 `HTMAXBUTTON`（ADR-0026）。
 - **`select` 原生下拉箭头**：箭头粗细/位置与 4px 圆角输入框不完全匹配；选项列表是系统菜单，与「砚」浮层语言脱节。移除箭头需自绘（v0.6.0 组件层）。
 - **`MathWidget` pending 态是空元素**（MermaidWidget 有「渲染中…」占位）：真实使用中公式渲染是毫秒级，但极端慢机上会出现短暂空白。v0.6.0 随 `estimatedHeight` 一并处理。
 - **窄屏顶栏 tab 横向滚动无渐隐遮罩/箭头**：`mask-image` 在未溢出时会裁掉最后一个 tab 的右缘，无法纯 CSS 判定。

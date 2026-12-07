@@ -3,6 +3,7 @@
 
 import type { RefObject } from "react";
 import { Menu, Submenu } from "@tauri-apps/api/menu";
+import { isWindowsChrome } from "./platform";
 
 export interface AppMenuActions {
   openVault: () => void;
@@ -19,6 +20,9 @@ export function installAppMenu(
   actionsRef: RefObject<AppMenuActions>,
 ): Promise<void> {
   if (installed) return installed;
+  // Windows 自绘标题栏（ADR-0026）：不装原生菜单栏——muda 与 decorations 无耦合，只要设了
+  // 应用菜单就会画出来；「打开文件夹…」入口改由 TopBar 提供。
+  if (isWindowsChrome()) return Promise.resolve();
   installed = (async () => {
     const menu = await Menu.default();
     const openItem = {

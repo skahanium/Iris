@@ -20,6 +20,7 @@ import { ExportDialog } from "./shell/ExportDialog";
 import { StatusBar } from "./shell/StatusBar";
 import { TopBar } from "./shell/TopBar";
 import { installAppMenu } from "./shell/appMenu";
+import { usePlatform } from "./shell/platform";
 import {
   addTab,
   closeTab as closeTabState,
@@ -2465,6 +2466,49 @@ export default function App() {
     };
   }, []);
 
+  // Windows 自绘标题栏（ADR-0026）：跟踪最大化状态，供图标切换与窗口描边使用。
+  const platform = usePlatform();
+  const isWindows = platform === "windows";
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    if (!isWindows) return;
+    const win = getCurrentWindow();
+    let unlisten: (() => void) | undefined;
+    const sync = () => {
+      void win
+        .isMaximized()
+        .then(setMaximized)
+        .catch(() => undefined);
+    };
+    sync();
+    void win
+      .onResized(sync)
+      .then((f) => {
+        unlisten = f;
+      })
+      .catch(() => undefined);
+    return () => {
+      unlisten?.();
+    };
+  }, [isWindows]);
+
+  const windowControls = isWindows
+    ? {
+        maximized,
+        onMinimize: () => {
+          void Promise.resolve(getCurrentWindow().minimize()).catch(() => undefined);
+        },
+        onToggleMaximize: () => {
+          void Promise.resolve(getCurrentWindow().toggleMaximize()).catch(() => undefined);
+        },
+        // 走既有 onCloseRequested 守卫：脏文档先保存再关。
+        onClose: () => {
+          void Promise.resolve(getCurrentWindow().close()).catch(() => undefined);
+        },
+      }
+    : undefined;
+
   useEffect(() => {
     if (!toastText) {
       setToastLeaving(false);
@@ -2601,7 +2645,12 @@ export default function App() {
   }, [openTabs.length, selected, sidebarCollapsed, panelOpen, narrow]);
 
   return (
-    <div className={styles.app} data-nav-lock={navLock}>
+    <div
+      className={styles.app}
+      data-nav-lock={navLock}
+      data-platform={platform}
+      data-maximized={isWindows && maximized ? "true" : undefined}
+    >
       <TopBar
         tabs={openTabs.map((tab) => ({
           relPath: tab.relPath,
@@ -2613,6 +2662,9 @@ export default function App() {
         sidebarCollapsed={sidebarCollapsed}
         panelOpen={panelOpen && !narrow}
         panelAvailable={!narrow}
+        platform={platform}
+        windowControls={windowControls}
+        onOpenVault={isWindows ? () => menuActionsRef.current.openVault() : undefined}
         onActivate={(relPath) => void selectDoc(relPath)}
         onClose={(relPath) => void closeTab(relPath)}
         onCreate={() => void createDoc()}
