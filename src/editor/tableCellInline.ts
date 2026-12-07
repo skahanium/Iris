@@ -82,7 +82,7 @@ function hasBlockNode(tree: ReturnType<typeof cellParser.parse>): boolean {
 }
 
 /** 实体解码（spec §2.7.1：实体按 §2.7 解码口径显示为字符）；未知实体保持原文。 */
-function decodeEntity(src: string): string {
+export function decodeEntity(src: string): string {
   const named: Record<string, string> = {
     "&amp;": "&",
     "&lt;": "<",

@@ -36,6 +36,7 @@ import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
 import { dialectField } from "./dialectField";
 import { longformRangesOf } from "./longformDecor";
+import { decodeEntity } from "./tableCellInline";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
 type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
@@ -82,10 +83,39 @@ interface Marker {
   ownerTo: number;
   /** 整行隐身（含行尾换行）：Setext 下划线行用，避免只隐藏文本后留下空行。 */
   block: boolean;
-  /** `marker` = 语法标记隐身；`task` = 任务列表复选框（只读呈现）。 */
-  kind: "marker" | "task";
+  /** `marker` = 语法标记隐身；`task` = 任务列表复选框（只读呈现）；`entity` = 实体解码呈现。 */
+  kind: "marker" | "task" | "entity";
   /** 任务列表的勾选状态（只读，不写回）。 */
   checked: boolean;
+  /** 实体解码后的文本（`kind === "entity"`）。 */
+  text: string;
+  /**
+   * 是否登记为原子区间。语法标记与任务复选框为 true（光标不可落入）；
+   * 实体与自动链接尖括号为 false——它们的所属结构取节点自身，若再设原子区间，
+   * 光标永远进不去、源码无法编辑。
+   */
+  atomic: boolean;
+}
+
+/** 实体解码后的呈现（spec §2.7.1：实体按 §2.7 解码口径显示为字符）。 */
+class EntityText extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+
+  eq(other: EntityText): boolean {
+    return other.text === this.text;
+  }
+
+  ignoreEvent(): boolean {
+    return false;
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.textContent = this.text;
+    return span;
+  }
 }
 
 /** 任务列表复选框：只读呈现，勾选状态不写回（改动需切源码模式，spec §2.7.1）。 */
@@ -173,8 +203,10 @@ function collect(state: EditorState): Marker[] {
     to: number,
     owner: Span,
     block: boolean,
-    kind: "marker" | "task" = "marker",
+    kind: "marker" | "task" | "entity" = "marker",
     checked = false,
+    text = "",
+    atomic = true,
   ): void => {
     if (to <= from) return;
     // 让位：与既有 widget 区间相交即跳过（claimed 按 from 升序，cursor 单向前进）。
@@ -182,7 +214,17 @@ function collect(state: EditorState): Marker[] {
     for (let j = cursor; j < claimed.length && claimed[j].from < to; j += 1) {
       if (claimed[j].to > from) return;
     }
-    out.push({ from, to, ownerFrom: owner.from, ownerTo: owner.to, block, kind, checked });
+    out.push({
+      from,
+      to,
+      ownerFrom: owner.from,
+      ownerTo: owner.to,
+      block,
+      kind,
+      checked,
+      text,
+      atomic,
+    });
   };
 
   /** 行内标记：吸收其后的空白（`# ` / `> ` / `- `），否则隐藏后正文会多出前导空格。 */
@@ -207,6 +249,25 @@ function collect(state: EditorState): Marker[] {
         // 下划线行整行隐身（含行尾换行）：只隐藏文本会留下一个空行。
         const nextFrom = line.to < doc.length ? line.to + 1 : doc.length;
         pushRaw(line.from, nextFrom, { from: ref.from, to: ref.to }, true);
+        return;
+      }
+      if (name === "Entity") {
+        // 实体：按 §2.7 解码口径显示为字符。所属结构取节点自身（不是段落），
+        // 且不进 atomicRanges——否则光标进不去、源码永远无法编辑。
+        const self = { from: ref.from, to: ref.to };
+        const raw = doc.sliceString(ref.from, ref.to);
+        pushRaw(ref.from, ref.to, self, false, "entity", false, decodeEntity(raw), false);
+        return;
+      }
+      if (name === "Autolink") {
+        // `<url>` 形式的尖括号按 §3.1 显隐；GFM 裸 URL 没有标记可隐（链接呈现由
+        // typography 的 tags.url → cm-ink-url 负责）。所属结构取节点自身、不进原子区间。
+        const src = doc.sliceString(ref.from, ref.to);
+        if (src.startsWith("<") && src.endsWith(">") && src.length > 2) {
+          const self = { from: ref.from, to: ref.to };
+          pushRaw(ref.from, ref.from + 1, self, false, "marker", false, "", false);
+          pushRaw(ref.to - 1, ref.to, self, false, "marker", false, "", false);
+        }
         return;
       }
       if (name === "TaskMarker") {
@@ -246,13 +307,19 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
     if (m.kind === "task") {
       const box = Decoration.replace({ widget: new TaskCheckbox(m.checked) });
       decos.push(box.range(m.from, m.to));
-      atomic.push(box.range(m.from, m.to));
+      if (m.atomic) atomic.push(box.range(m.from, m.to));
+      continue;
+    }
+    if (m.kind === "entity") {
+      const ent = Decoration.replace({ widget: new EntityText(m.text) });
+      decos.push(ent.range(m.from, m.to));
+      if (m.atomic) atomic.push(ent.range(m.from, m.to));
       continue;
     }
     const deco = Decoration.replace(m.block ? { block: true } : {});
     decos.push(deco.range(m.from, m.to));
     // 整行替换由 CM6 的 block widget 语义处理光标，不重复登记为原子区间。
-    if (!m.block) atomic.push(deco.range(m.from, m.to));
+    if (!m.block && m.atomic) atomic.push(deco.range(m.from, m.to));
   }
   return {
     markers,

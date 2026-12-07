@@ -144,9 +144,12 @@ export const inkHighlighting = syntaxHighlighting(
     { tag: [tags.number, tags.bool, tags.null], class: "cm-ink-tok-number" },
     { tag: [tags.function(tags.variableName), tags.typeName], class: "cm-ink-tok-name" },
     { tag: tags.operator, class: "cm-ink-tok-operator" },
-    // v0.7.0 S2 清理：tags.quote / tags.link / tags.url / tags.heading1-3 此前映射到
-    // cm-ink-quote-text / cm-ink-link / cm-ink-url / cm-ink-h*-text，这六个类全仓**零 CSS**
+    // v0.7.0 S2 清理：tags.quote / tags.link / tags.heading1-3 此前映射到
+    // cm-ink-quote-text / cm-ink-link / cm-ink-h*-text，这五个类全仓**零 CSS**
     // （引用文字色由 .cm-ink-quote 行类给，链接文字由 linkDisplay 的 cm-link-text 给，
     // 标题排版由 .cm-ink-h1/h2/h3 行类给）——死类已删，不再发出无样式的 span。
+    // tags.url 例外：自查发现自动链接（`<url>` / GFM 裸 URL）的「链接呈现」在 spec
+    // §2.7.1 有契约而全仓无实现，故恢复该规则并补上真实 CSS（不再是死类）。
+    { tag: tags.url, class: "cm-ink-url" },
   ]),
 );

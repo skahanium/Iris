@@ -203,4 +203,28 @@ describe("语法标记显隐", () => {
     expect(textOutside(view)).not.toContain("[ ]");
     expect(textAt(view, doc.indexOf("未完成"))).toContain("[ ]");
   });
+
+  it("自动链接：<url> 的尖括号显隐，URL 带链接呈现", () => {
+    const doc = "见 <https://example.com> 说明\n";
+    const view = mount(doc);
+    const text = textOutside(view);
+    expect(text).not.toContain("<https://");
+    expect(text).toContain("https://example.com");
+    expect(view.dom.querySelector(".cm-ink-url")).toBeTruthy();
+    // 光标进入自动链接节点 → 展开源码（所属结构取节点自身，非段落）
+    expect(textAt(view, doc.indexOf("https://") + 2)).toContain("<https://example.com>");
+  });
+
+  it("GFM 裸 URL：无标记可隐，但带链接呈现", () => {
+    const view = mount("见 https://example.com 说明\n");
+    expect(textOutside(view)).toContain("https://example.com");
+    expect(view.dom.querySelector(".cm-ink-url")).toBeTruthy();
+  });
+
+  it("实体按 §2.7 解码显示为字符；光标进入实体时展开源码", () => {
+    const doc = "A &amp; B &#65;\n";
+    const view = mount(doc);
+    expect(textOutside(view)).toBe("A & B A");
+    expect(textAt(view, doc.indexOf("&amp;") + 2)).toContain("&amp;");
+  });
 });

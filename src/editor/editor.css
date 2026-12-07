@@ -570,6 +570,12 @@
   font-style: italic;
 }
 
+/* 自动链接（v0.7.0 自查补齐；spec §2.7.1「自动链接：链接呈现」） */
+.cm-ink-url {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 /* GFM 删除线（v0.7.0 S4） */
 .cm-ink-strike {
   text-decoration: line-through;
