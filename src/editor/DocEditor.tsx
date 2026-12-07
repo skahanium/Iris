@@ -36,6 +36,7 @@ import { longformExtension } from "./longformDecor";
 import { inkHighlighting, typography } from "./typography";
 import { longformViewsExtension } from "./longformViews";
 import { tableViewsExtension } from "./tableViews";
+import { markerHideExtension } from "./markerHide";
 
 export interface DocEditorProps {
   text: string;
@@ -442,6 +443,9 @@ export function DocEditor({
         longformExtension(),
         longformViewsExtension(),
         tableViewsExtension(),
+        // v0.7.0 S1：标准 Markdown 语法标记显隐（spec §3.1 v0.43）。让位给既有 widget
+        // （表格 / 公式 / 图 / callout / 交叉引用 / 脚注 / 行尾 ID），源码模式一律原文。
+        markerHideExtension(),
         linkHoverExtension(),
         linkStatusComp.of(danglingLinksFacet.of(danglingLinks ?? new Set())),
         linkViewsComp.of(linkViewsFacet.of(linkViews ?? new Map())),

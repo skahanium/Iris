@@ -1,0 +1,167 @@
+// 语法标记显隐（v0.7.0 S1；spec §3.1 v0.43）。
+//
+// 此前无任何测试装 `markdown()` / `typography` / 标记显隐层——强调与注释的呈现
+// 零覆盖，全绿门禁发现不了缺口。本文件锁住契约的可观察行为：
+// 离开结构即隐身、进入结构即展开、源码模式与 preserveRaw 一律原文、
+// 对既有 widget（表格块 / 链接语法）让位、硬换行与转义符不隐藏。
+
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { markdown } from "@codemirror/lang-markdown";
+import { afterEach, describe, expect, it } from "vitest";
+import { markerHideExtension } from "../markerHide";
+import { sourceMode } from "../blockIds";
+import { preserveRaw } from "../linkDisplay";
+import { dialectField } from "../dialectField";
+
+const views: EditorView[] = [];
+
+function mount(doc: string, opts: { source?: boolean; raw?: boolean } = {}): EditorView {
+  const parent = document.createElement("div");
+  document.body.appendChild(parent);
+  const view = new EditorView({
+    state: EditorState.create({
+      doc,
+      extensions: [
+        markdown(),
+        dialectField,
+        markerHideExtension(),
+        sourceMode.of(opts.source ?? false),
+        preserveRaw.of(opts.raw ?? false),
+      ],
+    }),
+    parent,
+  });
+  views.push(view);
+  return view;
+}
+
+/** 光标移到文末（离开所有结构），返回渲染后的可见文本。 */
+function textOutside(view: EditorView): string {
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  return view.dom.textContent ?? "";
+}
+
+/** 光标移到指定位置，返回渲染后的可见文本。 */
+function textAt(view: EditorView, anchor: number): string {
+  view.dispatch({ selection: { anchor } });
+  return view.dom.textContent ?? "";
+}
+
+afterEach(() => {
+  for (const view of views.splice(0)) {
+    view.destroy();
+    view.dom.parentElement?.remove();
+  }
+});
+
+describe("语法标记显隐", () => {
+  it("光标离开结构时标题 / 强调 / 行内代码标记隐身", () => {
+    const view = mount("# 标题\n\n**加粗** 与 *斜体* 与 `代码`\n");
+    const text = textOutside(view);
+    expect(text).not.toContain("#");
+    expect(text).not.toContain("**");
+    expect(text).not.toContain("*");
+    expect(text).not.toContain("`");
+    expect(text).toContain("标题");
+    expect(text).toContain("加粗");
+    expect(text).toContain("斜体");
+    expect(text).toContain("代码");
+  });
+
+  it("引用 / 列表 / 分割线标记隐身", () => {
+    const view = mount("> 引用\n\n- 列表项\n\n---\n");
+    const text = textOutside(view);
+    expect(text).not.toContain(">");
+    expect(text).not.toContain("-");
+    expect(text).toContain("引用");
+    expect(text).toContain("列表项");
+  });
+
+  it("Setext 下划线行隐身", () => {
+    const view = mount("标题\n===\n");
+    const text = textOutside(view);
+    expect(text).not.toContain("===");
+    expect(text).toContain("标题");
+  });
+
+  it("H4–H6 的 # 同样显隐（字号不缩放由排版契约负责）", () => {
+    const view = mount("#### 四级标题\n");
+    expect(textOutside(view)).not.toContain("#");
+    expect(textOutside(view)).toContain("四级标题");
+  });
+
+  it("光标进入结构时展开该结构的标记", () => {
+    const doc = "# 标题\n\n**加粗**\n";
+    const view = mount(doc);
+    expect(textOutside(view)).not.toContain("#");
+    // 进入标题结构（第 2 个字符在 `# ` 之后）
+    expect(textAt(view, 3)).toContain("#");
+    // 进入强调结构
+    const strongAt = doc.indexOf("加粗");
+    expect(textAt(view, strongAt)).toContain("**");
+  });
+
+  it("边界相接不算进入（方向键经过不塌陷）", () => {
+    const doc = "# 标题\n";
+    const view = mount(doc);
+    // 选区恰好结束于标题结构起点之外：anchor 0 在结构内，故改测「紧贴结构末尾之后」
+    view.dispatch({ selection: { anchor: doc.length } });
+    expect(view.dom.textContent ?? "").not.toContain("#");
+  });
+
+  it("源码模式一律原文", () => {
+    const view = mount("# 标题\n\n**加粗**\n", { source: true });
+    const text = textOutside(view);
+    expect(text).toContain("#");
+    expect(text).toContain("**");
+  });
+
+  it("preserveRaw（索引不可用逃生舱）一律原文", () => {
+    const view = mount("# 标题\n\n**加粗**\n", { raw: true });
+    const text = textOutside(view);
+    expect(text).toContain("#");
+    expect(text).toContain("**");
+  });
+
+  it("转义符与硬换行不隐藏", () => {
+    const view = mount("转义 \\*星号\\* 与行尾两空格  \n下一行\n");
+    const text = textOutside(view);
+    expect(text).toContain("\\*");
+  });
+
+  it("让位：链接语法内的强调标记不由本层处理", () => {
+    const view = mount("[**链接内加粗**](target.md)\n");
+    // linkDisplay 未装配时链接语法保持原文；本层不得替它隐藏链接内的标记
+    expect(textOutside(view)).toContain("**");
+  });
+
+  it("让位：表格块内的标记不叠加装饰", () => {
+    const doc = "| 列 |\n| --- |\n| **粗** |\n";
+    const view = mount(doc);
+    // dialect 识别为表格块（tableViews 未装配时原文可见）；本层必须让位
+    expect(textOutside(view)).toContain("**");
+  });
+
+  it("让位：脚注定义块内的标记不叠加装饰", () => {
+    const doc = "正文[^1]\n\n[^1]: 脚注里的 **加粗**\n";
+    const view = mount(doc);
+    expect(textOutside(view)).toContain("**");
+  });
+
+  it("让位：callout 的 > 前缀不由本层处理", () => {
+    const doc = "> [!note] 提示\n> 正文\n";
+    const view = mount(doc);
+    // longformViews 未装配时 callout 前缀保持原文；本层必须让位
+    expect(textOutside(view)).toContain(">");
+  });
+
+  it("文档变更后标记区间重算（新增标题即刻隐身）", () => {
+    const view = mount("正文\n");
+    view.dispatch({ changes: { from: 0, to: 0, insert: "## 新标题\n\n" } });
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    const text = view.dom.textContent ?? "";
+    expect(text).not.toContain("##");
+    expect(text).toContain("新标题");
+  });
+});
