@@ -1,8 +1,8 @@
 Iris 门禁原始输出（v0.6.2）
-date=2026-12-07T09:10:09Z
+date=2026-12-07T09:48:18Z
 branch=v0.6.2
-head=9fb86e8
-tree=b63a3fb
+head=5a68742
+tree=f953ae7
 dirty=no
 rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
 node=v24.14.1
@@ -12,7 +12,7 @@ pnpm=12.26.0
 $ bash scripts/fetch-export-deps.sh
 获取 pandoc 3.14 …
   复用缓存：/d/iris/deps/.cache/pandoc.zip
-解包结果缺少可执行文件：/d/iris/deps/pandoc.stage.13727/pandoc-3.14-arm64/bin/pandoc
+解包结果缺少可执行文件：/d/iris/deps/pandoc.stage.24135/pandoc-3.14-arm64/bin/pandoc
 --- 导出依赖: FAIL（导出相关门禁标 SKIP，不静默通过）
 pandoc=unknown
 
@@ -52,7 +52,7 @@ warning: failed to parse serde attribute
   | #[serde(skip_serializing_if = "Option::is_none")]
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.00s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.22s
 --- cargo clippy: PASS
 
 === cargo test ===
@@ -69,7 +69,7 @@ $ pnpm install --frozen-lockfile
 ✓ Lockfile passes supply-chain policies
 · Lockfile is up to date, resolution step is skipped
 
-Done in 83ms using pnpm v12.26.0
+Done in 90ms using pnpm v12.26.0
 --- pnpm install: PASS
 
 === check-version 自检 ===
@@ -103,49 +103,49 @@ $ pnpm lint
 $ eslint .
 
 D:\Iris\src\App.tsx
-   512:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
-   536:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
-   835:6  warning  React Hook useEffect has missing dependencies: 'docSession', 'scheduleRefresh', and 'setToast'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
-   846:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-   890:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-   939:5  warning  React Hook useCallback has missing dependencies: 'docSession', 'setNav', and 'setToast'. Either include them or remove the dependency array         react-hooks/exhaustive-deps
-   954:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
-  1013:5  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
-  1063:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  1115:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
-  1146:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
-  1157:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
-  1221:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  1261:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  1288:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
-  1336:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
-  1405:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  1419:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  1476:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
-  1520:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  1570:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  1601:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  1634:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
-  1653:5  warning  React Hook useCallback has a missing dependency: 'panel'. Either include it or remove the dependency array                                          react-hooks/exhaustive-deps
-  1670:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
-  1890:6  warning  React Hook useEffect has a missing dependency: 'updateAppearance'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
-  1923:6  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
-  1965:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  2036:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
-  2095:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
-  2123:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  2163:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  2177:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
-  2183:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
-  2190:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
-  2201:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
-  2230:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  2251:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  2269:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
-  2409:6  warning  React Hook useEffect has missing dependencies: 'docSession.ref' and 'runCommand'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
-  2430:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
-  2467:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
-  2530:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+   513:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+   537:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+   836:6  warning  React Hook useEffect has missing dependencies: 'docSession', 'scheduleRefresh', and 'setToast'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+   847:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+   891:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+   940:5  warning  React Hook useCallback has missing dependencies: 'docSession', 'setNav', and 'setToast'. Either include them or remove the dependency array         react-hooks/exhaustive-deps
+   955:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1014:5  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
+  1064:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1116:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1147:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1158:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1222:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1262:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1289:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+  1337:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+  1406:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1420:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1477:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  1521:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1571:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1602:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1635:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1654:5  warning  React Hook useCallback has a missing dependency: 'panel'. Either include it or remove the dependency array                                          react-hooks/exhaustive-deps
+  1671:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  1891:6  warning  React Hook useEffect has a missing dependency: 'updateAppearance'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  1924:6  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
+  1966:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2037:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2096:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2124:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2164:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2178:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2184:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2191:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2202:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  2231:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2252:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2270:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  2410:6  warning  React Hook useEffect has missing dependencies: 'docSession.ref' and 'runCommand'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2431:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
+  2468:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
+  2531:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
 
 D:\Iris\src\editor\DocEditor.tsx
   557:6  warning  React Hook useEffect has missing dependencies: 'danglingLinks', 'docPath', 'invalidLinks', 'linkViews', 'missingAssets', 'preserveRaw', 'readOnly', 'sourceMode', and 'text'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
@@ -161,81 +161,82 @@ $ vitest run
 [1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mD:/Iris[39m
 
 [90mstdout[2m | src/shell/__tests__/fuzzy.test.ts[2m > [22m[2mfuzzyFilter[2m > [22m[2m2k 路径全量评分 < 50ms（取 5 次最小值，压掉测试机噪声）
-[22m[39m2k 路径 ⌘P 全量评分 5 次最小耗时：29.51ms
+[22m[39m2k 路径 ⌘P 全量评分 5 次最小耗时：28.43ms
 
- [32m✓[39m src/shell/__tests__/fuzzy.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 257[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/PathDialog.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 232[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longformViews.test.ts [2m([22m[2m31 tests[22m[2m)[22m[33m 448[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/ExportDialog.test.tsx [2m([22m[2m15 tests[22m[2m)[22m[33m 373[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/Modal.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 496[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/fuzzy.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 259[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/SettingsPanel.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[32m 201[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/ExportDialog.test.tsx [2m([22m[2m15 tests[22m[2m)[22m[33m 397[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longformViews.test.ts [2m([22m[2m31 tests[22m[2m)[22m[33m 496[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/Modal.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 515[2mms[22m[39m
  [32m✓[39m src/editor/__tests__/renderMermaid.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 887[2mms[22m[39m
    [32m✓[39m mermaid 渲染封装（M3 S3） [2m(7)[22m
-     [33m[2m✓[22m[39m 真实渲染：flowchart → SVG[33m 812[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/DocEditor.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 545[2mms[22m[39m
+     [33m[2m✓[22m[39m 真实渲染：flowchart → SVG[33m 815[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/DocEditor.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 552[2mms[22m[39m
    [32m✓[39m DocEditor [2m(8)[22m
-     [33m[2m✓[22m[39m 只读切换真正进入 EditorState.readOnly[33m 302[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/FileTree.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 745[2mms[22m[39m
- [32m✓[39m src/__tests__/AppViewCommit.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 465[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/SearchPanel.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 1157[2mms[22m[39m
-   [32m✓[39m SearchPanel [2m(5)[22m
-     [33m[2m✓[22m[39m 查询变化后保留上一轮结果但标记过期，防抖期间 Enter 不打开旧命中[33m 363[2mms[22m[39m
-     [33m[2m✓[22m[39m 空结果与错误状态[33m 343[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/ViewPane.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 1077[2mms[22m[39m
+     [33m[2m✓[22m[39m 源码模式切换只改装饰：显示原文且不触发 onChange[33m 309[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/FileTree.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 785[2mms[22m[39m
+ [32m✓[39m src/__tests__/AppViewCommit.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 459[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/ViewPane.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 900[2mms[22m[39m
    [32m✓[39m ViewPane [2m(19)[22m
-     [33m[2m✓[22m[39m 键盘调整列宽并写 .iris 状态[33m 361[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/linkCompletion.test.ts [2m([22m[2m15 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 1205[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/SettingsPanel.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[32m 191[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/PropertiesPanel.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[32m 224[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/tableViews.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 168[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longformDecor.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 185[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/ime.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 139[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/blockIds.test.ts [2m([22m[2m24 tests[22m[2m)[22m[32m 164[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/CommandPalette.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[32m 193[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/TopBar.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 132[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longformViewsPerf.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 125[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/ConflictDialog.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 61[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/QuickOpen.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[32m 107[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/BacklinksPanel.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 139[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/StatusBar.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 121[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longformDecorPerf.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 78[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/linkDisplay.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 83[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/panelQueries.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 53[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/renderMermaidCache.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 36[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/appearance.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 18[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/AppErrorBoundary.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 81[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/Resizer.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 73[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/dialect.test.ts [2m([22m[2m95 tests[22m[2m)[22m[32m 18[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/tableCorpus.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 10[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/tree.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+     [33m[2m✓[22m[39m 键盘调整列宽并写 .iris 状态[33m 362[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/SearchPanel.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 1128[2mms[22m[39m
+   [32m✓[39m SearchPanel [2m(5)[22m
+     [33m[2m✓[22m[39m 查询变化后保留上一轮结果但标记过期，防抖期间 Enter 不打开旧命中[33m 324[2mms[22m[39m
+     [33m[2m✓[22m[39m 空结果与错误状态[33m 347[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/linkCompletion.test.ts [2m([22m[2m15 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 1228[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/PathDialog.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 248[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/QuickOpen.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[32m 113[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/PropertiesPanel.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[32m 235[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/CommandPalette.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[32m 154[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/BacklinksPanel.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 116[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/TopBar.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 147[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/ime.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 137[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longformDecor.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 146[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/tableViews.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 195[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/blockIds.test.ts [2m([22m[2m24 tests[22m[2m)[22m[32m 190[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longformViewsPerf.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 94[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/StatusBar.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 105[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/ConflictDialog.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 102[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/AppErrorBoundary.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 63[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/linkDisplay.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 94[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longformDecorPerf.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 69[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/panelQueries.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 70[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/renderMermaidCache.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/Resizer.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 61[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/appearance.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/dialect.test.ts [2m([22m[2m95 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/autosave.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/tableGrid.test.ts [2m([22m[2m30 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/tree.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 12[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/keymap.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 11[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/tableGrid.test.ts [2m([22m[2m30 tests[22m[2m)[22m[32m 17[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/autosave.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 12[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/linkHover.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/editor/__tests__/longform.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/tableCorpus.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 10[2mms[22m[39m
  [32m✓[39m src/ipc/__tests__/exportAssets.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/viewNote.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/ipc/__tests__/commands.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/navigation.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/ipc/__tests__/commands.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/linkHover.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 22[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/properties.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/platform.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/backlinks.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/tabs.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/outline.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/editor/__tests__/longform.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/navigation.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/viewNote.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/outline.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/platform.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/backlinks.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/shortcutLabel.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/tabs.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/prefs.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/shell/__tests__/readonly.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/copy.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/shell/__tests__/readonly.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m
  [32m✓[39m src/shell/__tests__/commandContext.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
- [32m✓[39m src/__tests__/App.test.tsx [2m([22m[2m56 tests[22m[2m)[22m[33m 5554[2mms[22m[39m
+ [32m✓[39m src/__tests__/App.test.tsx [2m([22m[2m56 tests[22m[2m)[22m[33m 5761[2mms[22m[39m
    [32m✓[39m App 导航守卫与关窗 [2m(49)[22m
-     [33m[2m✓[22m[39m 脏状态打开新 vault：确认取消则不调用 openVault[33m 322[2mms[22m[39m
-     [33m[2m✓[22m[39m 脏状态从命令面板重新载入：确认取消则不调用 doc.reload[33m 440[2mms[22m[39m
+     [33m[2m✓[22m[39m 脏状态打开新 vault：确认取消则不调用 openVault[33m 324[2mms[22m[39m
+     [33m[2m✓[22m[39m 脏状态新建文档：确认取消则不调用 doc.create[33m 402[2mms[22m[39m
 
-[2m Test Files [22m [1m[32m54 passed[39m[22m[90m (54)[39m
-[2m      Tests [22m [1m[32m584 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (585)[39m
-[2m   Start at [22m 17:10:29
-[2m   Duration [22m 7.55s[2m (environment 64%, tests 23%, import 10%, transform 2%, setup 1%)[22m
+[2m Test Files [22m [1m[32m55 passed[39m[22m[90m (55)[39m
+[2m      Tests [22m [1m[32m587 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (588)[39m
+[2m   Start at [22m 17:48:39
+[2m   Duration [22m 7.77s[2m (environment 65%, tests 23%, import 10%, transform 2%, setup 1%)[22m
 
-[2mEnvironment [22m [33mjsdom was created 54 times[39m[2m · 44.85s total, 64% of tracked time[22m
+[2mEnvironment [22m [33mjsdom was created 55 times[39m[2m · 45.96s total, 65% of tracked time[22m
 [2m            [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it across files)[22m
 [2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
 
@@ -246,7 +247,7 @@ $ pnpm build
 $ tsc --noEmit && vite build
 [36mvite v8.3.8 [32mbuilding client environment for production...[36m[39m
 transforming...
-✓ 1971 modules transformed.
+✓ 1972 modules transformed.
 rendering chunks...
 computing gzip size...
 dist/index.html                                           2.52 kB │ gzip:   1.32 kB
@@ -271,80 +272,80 @@ dist/assets/KaTeX_Main-Regular-B22Nviop.woff2            26.27 kB
 dist/assets/KaTeX_AMS-Regular-BQhdFMY1.woff2             28.07 kB
 dist/assets/katex-ZmsP3YC_.css                           26.23 kB │ gzip:   7.44 kB
 dist/assets/index-DlB1qVHT.css                           70.79 kB │ gzip:  12.00 kB
-dist/assets/clone-Dr2cccBN.js                             0.09 kB │ gzip:   0.10 kB
-dist/assets/pie-7BOR55EZ-Ba4UBqdA.js                      0.10 kB │ gzip:   0.12 kB
-dist/assets/info-NVLQJR56-CkxivR-n.js                     0.10 kB │ gzip:   0.12 kB
-dist/assets/radar-NHE76QYJ-CR4csvpg.js                    0.10 kB │ gzip:   0.12 kB
-dist/assets/packet-BFZMPI3H-DtGs5YHw.js                   0.11 kB │ gzip:   0.12 kB
-dist/assets/treemap-KMMF4GRG-CTa5nLex.js                  0.11 kB │ gzip:   0.12 kB
-dist/assets/gitGraph-F6HP7TQM-Vdse7AFX.js                 0.11 kB │ gzip:   0.12 kB
-dist/assets/channel-BsN_aUME.js                           0.11 kB │ gzip:   0.12 kB
-dist/assets/architecture-U656AL7Q-DN93183A.js             0.11 kB │ gzip:   0.12 kB
-dist/assets/chunk-QZHKN3VN-DYyjeYsZ.js                    0.18 kB │ gzip:   0.15 kB
-dist/assets/chunk-4BX2VUAB-DYlP12Br.js                    0.22 kB │ gzip:   0.16 kB
-dist/assets/chunk-55IACEB6-ColHhN65.js                    0.22 kB │ gzip:   0.19 kB
-dist/assets/chunk-CVBHYZKI-Cl0mDct4.js                    0.27 kB │ gzip:   0.18 kB
-dist/assets/chunk-FMBD7UC4-BtKkCdMo.js                    0.36 kB │ gzip:   0.26 kB
-dist/assets/chunk-QN33PNHL-DoTfrRk9.js                    0.54 kB │ gzip:   0.38 kB
-dist/assets/flatten-DIV1fwwK.js                           0.57 kB │ gzip:   0.34 kB
-dist/assets/infoDiagram-F6ZHWCRC-CM8EgQAL.js              0.62 kB │ gzip:   0.40 kB
-dist/assets/stateDiagram-v2-4FDKWEC3-EgRQqMdG.js          0.68 kB │ gzip:   0.41 kB
-dist/assets/classDiagram-2ON5EDUG-DP9yC2Gc.js             0.72 kB │ gzip:   0.42 kB
-dist/assets/classDiagram-v2-WZHVMYZB-DP9yC2Gc.js          0.72 kB │ gzip:   0.42 kB
-dist/assets/chunk-TZMSLE5B-BRq6Jyc6.js                    1.49 kB │ gzip:   0.68 kB
-dist/assets/chunk-ATLVNIR6-YtaJmPvQ.js                    1.84 kB │ gzip:   0.90 kB
-dist/assets/dist-BcQojlb4.js                              1.86 kB │ gzip:   0.82 kB
-dist/assets/chunk-HN2XXSSU-CgmCraQz.js                    1.89 kB │ gzip:   0.72 kB
-dist/assets/pieDiagram-ADFJNKIX-9PdHfV-c.js               3.89 kB │ gzip:   1.73 kB
-dist/assets/diagram-S2PKOQOG-BrGnMQr_.js                  4.24 kB │ gzip:   1.83 kB
-dist/assets/diagram-QEK2KX5R-CtAJ4Akj.js                  5.78 kB │ gzip:   2.38 kB
-dist/assets/mermaid-parser.core-BUkDucbz.js               7.51 kB │ gzip:   2.32 kB
+dist/assets/clone-u_RnWOVv.js                             0.09 kB │ gzip:   0.10 kB
+dist/assets/pie-7BOR55EZ-Bw8fiStm.js                      0.10 kB │ gzip:   0.12 kB
+dist/assets/info-NVLQJR56-BxknLIWa.js                     0.10 kB │ gzip:   0.12 kB
+dist/assets/radar-NHE76QYJ-CTfCzFcm.js                    0.10 kB │ gzip:   0.12 kB
+dist/assets/packet-BFZMPI3H-DqVG4z9X.js                   0.11 kB │ gzip:   0.12 kB
+dist/assets/treemap-KMMF4GRG-D_homITw.js                  0.11 kB │ gzip:   0.12 kB
+dist/assets/gitGraph-F6HP7TQM-C5UMel9L.js                 0.11 kB │ gzip:   0.12 kB
+dist/assets/channel-CckwS571.js                           0.11 kB │ gzip:   0.12 kB
+dist/assets/architecture-U656AL7Q-BYx5sQvN.js             0.11 kB │ gzip:   0.12 kB
+dist/assets/chunk-QZHKN3VN-jBBqwhic.js                    0.18 kB │ gzip:   0.15 kB
+dist/assets/chunk-4BX2VUAB-Dk5e8m0G.js                    0.22 kB │ gzip:   0.16 kB
+dist/assets/chunk-55IACEB6-xsoUT6Ib.js                    0.22 kB │ gzip:   0.20 kB
+dist/assets/chunk-CVBHYZKI-B91DhSRX.js                    0.27 kB │ gzip:   0.18 kB
+dist/assets/chunk-FMBD7UC4-9eW1Kn88.js                    0.36 kB │ gzip:   0.26 kB
+dist/assets/chunk-QN33PNHL-D5H9jupt.js                    0.54 kB │ gzip:   0.38 kB
+dist/assets/flatten-BBrWHXpR.js                           0.57 kB │ gzip:   0.35 kB
+dist/assets/infoDiagram-F6ZHWCRC-Dvmy2uSl.js              0.62 kB │ gzip:   0.40 kB
+dist/assets/stateDiagram-v2-4FDKWEC3-9_a8XYSm.js          0.68 kB │ gzip:   0.41 kB
+dist/assets/classDiagram-2ON5EDUG-DP5wdhCz.js             0.72 kB │ gzip:   0.42 kB
+dist/assets/classDiagram-v2-WZHVMYZB-DP5wdhCz.js          0.72 kB │ gzip:   0.42 kB
+dist/assets/chunk-TZMSLE5B-B5Jzm8c4.js                    1.49 kB │ gzip:   0.68 kB
+dist/assets/chunk-ATLVNIR6-ChZhEGuN.js                    1.84 kB │ gzip:   0.90 kB
+dist/assets/dist-BobQoKsM.js                              1.86 kB │ gzip:   0.82 kB
+dist/assets/chunk-HN2XXSSU-DbZbxACs.js                    1.89 kB │ gzip:   0.72 kB
+dist/assets/pieDiagram-ADFJNKIX-f2bUg85y.js               3.89 kB │ gzip:   1.73 kB
+dist/assets/diagram-S2PKOQOG-BKA9L7ym.js                  4.24 kB │ gzip:   1.83 kB
+dist/assets/diagram-QEK2KX5R-DTu-OMt5.js                  5.78 kB │ gzip:   2.38 kB
+dist/assets/mermaid-parser.core-U8FvxCPg.js               7.51 kB │ gzip:   2.32 kB
 dist/assets/_baseFor-D6HAxaEF.js                          7.52 kB │ gzip:   2.83 kB
-dist/assets/reduce-jagk-pal.js                            8.59 kB │ gzip:   3.56 kB
-dist/assets/graphlib-aTrUqHMb.js                          9.36 kB │ gzip:   3.17 kB
-dist/assets/stateDiagram-FKZM4ZOC-DcgPeHfK.js            10.50 kB │ gzip:   3.66 kB
-dist/assets/dagre-6UL2VRFP-0MzbWBO5.js                   11.10 kB │ gzip:   4.11 kB
-dist/assets/chunk-S3R3BYOJ-BLyvy4fL.js                   13.11 kB │ gzip:   5.79 kB
-dist/assets/diagram-PSM6KHXK-Col4tZQZ.js                 15.88 kB │ gzip:   5.52 kB
-dist/assets/kanban-definition-3W4ZIXB7-mS6U-V9S.js       20.05 kB │ gzip:   7.07 kB
-dist/assets/d3-selection-DenGBzJZ.js                     21.03 kB │ gzip:   7.41 kB
-dist/assets/mindmap-definition-VGOIOE7T-DYCug6Fn.js      21.09 kB │ gzip:   7.39 kB
-dist/assets/chunk-QXUST7PY-KMPxHRMA.js                   21.48 kB │ gzip:   5.92 kB
-dist/assets/journeyDiagram-XKPGCS4Q-16KmToH-.js          23.10 kB │ gzip:   8.13 kB
-dist/assets/timeline-definition-IT6M3QCI-BVaVFqFo.js     23.16 kB │ gzip:   8.00 kB
-dist/assets/gitGraphDiagram-NY62KEGX-McOLPq2E.js         23.65 kB │ gzip:   7.18 kB
+dist/assets/reduce-Cw73Q7--.js                            8.59 kB │ gzip:   3.56 kB
+dist/assets/graphlib-DZ6ciWk_.js                          9.36 kB │ gzip:   3.17 kB
+dist/assets/stateDiagram-FKZM4ZOC-DwMd6NPt.js            10.50 kB │ gzip:   3.66 kB
+dist/assets/dagre-6UL2VRFP-w5KIdcSc.js                   11.10 kB │ gzip:   4.11 kB
+dist/assets/chunk-S3R3BYOJ-Ce2jB1fa.js                   13.11 kB │ gzip:   5.79 kB
+dist/assets/diagram-PSM6KHXK-BhdLF0LX.js                 15.88 kB │ gzip:   5.52 kB
+dist/assets/kanban-definition-3W4ZIXB7-BdFDLtfT.js       20.05 kB │ gzip:   7.07 kB
+dist/assets/d3-selection-JuRF9wtD.js                     21.03 kB │ gzip:   7.41 kB
+dist/assets/mindmap-definition-VGOIOE7T-lO9K39Dp.js      21.09 kB │ gzip:   7.39 kB
+dist/assets/chunk-QXUST7PY-CLv0-hlr.js                   21.48 kB │ gzip:   5.92 kB
+dist/assets/journeyDiagram-XKPGCS4Q-CRAjAvwU.js          23.10 kB │ gzip:   8.12 kB
+dist/assets/timeline-definition-IT6M3QCI-CbPq5ZuO.js     23.16 kB │ gzip:   8.00 kB
+dist/assets/gitGraphDiagram-NY62KEGX-DOdXCquX.js         23.65 kB │ gzip:   7.18 kB
 dist/assets/d3-shape-Cjytl68A.js                         23.75 kB │ gzip:   5.66 kB
-dist/assets/erDiagram-Q2GNP2WA-CKgeCOnp.js               25.21 kB │ gzip:   8.84 kB
-dist/assets/requirementDiagram-UZGBJVZJ-BZqA6MV_.js      30.03 kB │ gzip:   9.44 kB
-dist/assets/dagre-six-Kg5v.js                            30.24 kB │ gzip:  10.94 kB
-dist/assets/quadrantDiagram-AYHSOK5B-CicpjiLF.js         33.31 kB │ gzip:   9.70 kB
-dist/assets/chunk-DI55MBZ5-CgY8i_CC.js                   35.89 kB │ gzip:  11.59 kB
-dist/assets/sankeyDiagram-TZEHDZUN-DiHPgyi-.js           37.69 kB │ gzip:  14.19 kB
-dist/assets/xychartDiagram-PRI3JC2R-DIFzBEKH.js          38.51 kB │ gzip:  10.65 kB
+dist/assets/erDiagram-Q2GNP2WA-CZ63rDsg.js               25.21 kB │ gzip:   8.84 kB
+dist/assets/requirementDiagram-UZGBJVZJ-Dam5aLbw.js      30.03 kB │ gzip:   9.44 kB
+dist/assets/dagre-DvI_NkCh.js                            30.24 kB │ gzip:  10.94 kB
+dist/assets/quadrantDiagram-AYHSOK5B-c51_KOfL.js         33.31 kB │ gzip:   9.70 kB
+dist/assets/chunk-DI55MBZ5-BdMrJJLi.js                   35.89 kB │ gzip:  11.59 kB
+dist/assets/sankeyDiagram-TZEHDZUN-BBWtS7Sg.js           37.69 kB │ gzip:  14.19 kB
+dist/assets/xychartDiagram-PRI3JC2R-CpgWyIwc.js          38.51 kB │ gzip:  10.64 kB
 dist/assets/d3-scale-CElPUUud.js                         40.67 kB │ gzip:  14.78 kB
-dist/assets/chunk-B4BG7PRW-WrgQPu1k.js                   44.91 kB │ gzip:  14.72 kB
-dist/assets/ganttDiagram-LVOFAZNH-BOP8Ifzj.js            45.35 kB │ gzip:  15.20 kB
-dist/assets/chunk-JA3XYJ7Z-CqA3i3rP.js                   51.15 kB │ gzip:  16.87 kB
-dist/assets/flowDiagram-NV44I4VS-nUy3l8oi.js             60.09 kB │ gzip:  19.55 kB
-dist/assets/c4Diagram-YG6GDRKO-FZeCY6ez.js               69.32 kB │ gzip:  19.43 kB
-dist/assets/blockDiagram-VD42YOAC-OVjDxTVr.js            70.73 kB │ gzip:  19.81 kB
-dist/assets/mermaid.core-QY-YGUnn.js                     77.64 kB │ gzip:  27.47 kB
-dist/assets/cose-bilkent-S5V4N54A-Encgt9Um.js            81.18 kB │ gzip:  21.49 kB
-dist/assets/sequenceDiagram-WL72ISMW-BRzijMZO.js         96.62 kB │ gzip:  26.52 kB
-dist/assets/chunk-JZLCHNYA-CUiKwtlF.js                  120.22 kB │ gzip:  30.41 kB
-dist/assets/chunk-ABZYJK2D-Ww_Tf7mg.js                  133.70 kB │ gzip:  31.19 kB
-dist/assets/architectureDiagram-VXUJARFQ-DubZ1mT1.js    145.63 kB │ gzip:  40.05 kB
-dist/assets/katex-lmC-AjSo.js                           263.72 kB │ gzip:  77.60 kB
-dist/assets/chunk-FPAJGGOC-BnzuESFx.js                  341.36 kB │ gzip:  83.91 kB
+dist/assets/chunk-B4BG7PRW-C_SbjPz1.js                   44.91 kB │ gzip:  14.72 kB
+dist/assets/ganttDiagram-LVOFAZNH-BTSow2Pb.js            45.35 kB │ gzip:  15.20 kB
+dist/assets/chunk-JA3XYJ7Z-B21qG_-a.js                   51.15 kB │ gzip:  16.87 kB
+dist/assets/flowDiagram-NV44I4VS-Clfej1Pa.js             60.09 kB │ gzip:  19.54 kB
+dist/assets/c4Diagram-YG6GDRKO-DruTRrZm.js               69.32 kB │ gzip:  19.43 kB
+dist/assets/blockDiagram-VD42YOAC-FY0SNDQP.js            70.73 kB │ gzip:  19.81 kB
+dist/assets/mermaid.core-CBYqbvwV.js                     77.64 kB │ gzip:  27.48 kB
+dist/assets/cose-bilkent-S5V4N54A-B782PDt5.js            81.18 kB │ gzip:  21.50 kB
+dist/assets/sequenceDiagram-WL72ISMW-CB4bp0As.js         96.62 kB │ gzip:  26.52 kB
+dist/assets/chunk-JZLCHNYA-ImBzkhrv.js                  120.22 kB │ gzip:  30.41 kB
+dist/assets/chunk-ABZYJK2D-bqrv3Ba3.js                  133.70 kB │ gzip:  31.19 kB
+dist/assets/architectureDiagram-VXUJARFQ-qob1h0K_.js    145.63 kB │ gzip:  40.05 kB
+dist/assets/katex-IWE14uKs.js                           263.72 kB │ gzip:  77.60 kB
+dist/assets/chunk-FPAJGGOC-BXtXVjn1.js                  341.36 kB │ gzip:  83.92 kB
 dist/assets/cytoscape.esm-nTrd5EVq.js                   441.71 kB │ gzip: 139.68 kB
-dist/assets/index-CYqBAJ_l.js                         1,051.90 kB │ gzip: 345.80 kB
+dist/assets/index-BqeN1obX.js                         1,052.05 kB │ gzip: 345.92 kB
 
 [33m[plugin builtin:vite-reporter] 
 (!) Some chunks are larger than 500 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
-[32m✓ built in 612ms[39m
+[32m✓ built in 616ms[39m
 --- pnpm build: PASS
 
 === Tauri 构建（debug --no-bundle） ===
@@ -354,7 +355,7 @@ $ tauri build --debug --no-bundle
      Running beforeBuildCommand `bash scripts/fetch-export-deps.sh && pnpm build`
 获取 pandoc 3.14 …
   复用缓存：/d/Iris/deps/.cache/pandoc.zip
-解包结果缺少可执行文件：/d/Iris/deps/pandoc.stage.14095/pandoc-3.14-arm64/bin/pandoc
+解包结果缺少可执行文件：/d/Iris/deps/pandoc.stage.24503/pandoc-3.14-arm64/bin/pandoc
 beforeBuildCommand `bash scripts/fetch-export-deps.sh && pnpm build` failed with exit code 1
        Error beforeBuildCommand `bash scripts/fetch-export-deps.sh && pnpm build` failed with exit code 1
 [ELIFECYCLE] Command failed with exit code 1.
@@ -566,7 +567,7 @@ warning: failed to parse serde attribute
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
 ..........
-崩溃注入 10 轮全部通过：真实写入 197 次、无半截文件、生产清理边界正确、索引每轮可重建
+崩溃注入 10 轮全部通过：真实写入 218 次、无半截文件、生产清理边界正确、索引每轮可重建
 --- 内核崩溃烟测: PASS
 
 === 基准可编译 ===
@@ -586,7 +587,7 @@ warning: failed to parse serde attribute
   | #[serde(skip_serializing_if = "Option::is_none")]
   | 
   = note: ts-rs failed to parse this attribute. It will be ignored.
-    Finished `bench` profile [optimized] target(s) in 0.53s
+    Finished `bench` profile [optimized] target(s) in 0.56s
   Executable benches\m0.rs (D:\.appdata\rust\target\release\deps\m0-725c3df770afaa6e.exe)
 --- 基准可编译: PASS
 

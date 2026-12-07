@@ -9,7 +9,7 @@ macOS（CI `macos-latest`）。因此本目录与 v0.6.2 的验收证据目录**
 
 ## 本次结果
 
-- `head=9fb86e8` / `tree=b63a3fb` / `dirty=no`（证据绑定已入库的树）
+- `head=5a68742` / `tree=f953ae7` / `dirty=no`（证据绑定已入库的树，即 s12）
 - **24 项 PASS、2 项 SKIP、2 项 FAIL**，exit 1
 
 两项 FAIL 同源，是平台固有限制、不是本次改动的问题：
@@ -21,11 +21,11 @@ macOS（CI `macos-latest`）。因此本目录与 v0.6.2 的验收证据目录**
 两项 SKIP 亦同源：`cargo test` 与黄金样例对拍（`run_export` / `run_golden` 在导出依赖未就位时
 显式 SKIP）。
 
-## 相比 v0.6.1 的 Windows 状态，本次新跑通的
+## 相比 v0.6.1 的 Windows 状态，本次新跑通的（快照覆盖到 s12）
 
 `check-design-consistency`（路径归一）、`check-version`（cygpath）、`cargo clippy --all-targets`、
 iris-core 测试目标编译（unix 专属夹具按 cfg 门控 + 语料 `-text` 字节精确）、崩溃烟测
-（跟随 cargo 的 target 目录）、视觉回归（平台维度 + Windows 基线 55 张）。
+（跟随 cargo 的 target 目录）、视觉回归（平台维度 + Windows 基线 55 张，含 s12 快捷键文案平台化后的重拍）。
 
 ## 复现
 
