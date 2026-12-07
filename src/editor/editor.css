@@ -561,7 +561,7 @@
   border-bottom: var(--border);
 }
 
-/* 行内标记 */
+/* 行内标记（spec §3.5 正文第 9 类「强调」，v0.43 纳入契约） */
 .cm-ink-strong {
   font-weight: var(--fw-semibold);
 }
@@ -573,6 +573,14 @@
 /* 语法高亮：只用墨 / 次要 / 朱砂三档 + 字重，不引入第四种色相 */
 .cm-ink-tok-comment {
   color: var(--text-secondary);
+}
+
+/*
+ * 语法标记（`#` / `*` / 反引号 / `>` / 列表标记等 processingInstruction）。
+ * v0.43：标记与注释的染色必须可区分——注释用 --text-secondary，标记用 --text-marker。
+ */
+.cm-ink-tok-marker {
+  color: var(--text-marker);
 }
 
 .cm-ink-tok-keyword {

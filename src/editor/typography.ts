@@ -51,6 +51,14 @@ function classesFor(state: EditorState, lineFrom: number, lineTo: number): strin
   for (; node; node = node.parent) {
     const cls = BLOCK_CLASS[node.name];
     if (cls) {
+      // Setext 标题的下划线行不挂标题类：v0.7.0 S1 的标记显隐会整行隐藏下划线，
+      // 留着标题类会多出一个空的大字号行；源码模式下也不该按标题排版。
+      if (
+        (node.name === "SetextHeading1" || node.name === "SetextHeading2") &&
+        lineFrom > node.from
+      ) {
+        continue;
+      }
       if (cls === "cm-ink-code") {
         if (sawCode) continue; // 只记一次
         sawCode = true;
@@ -121,22 +129,22 @@ export const typography = ViewPlugin.fromClass(
  */
 export const inkHighlighting = syntaxHighlighting(
   HighlightStyle.define([
+    // —— 正文行内（spec §3.5「强调」第 9 类 / 「行内代码」）——
     { tag: tags.strong, class: "cm-ink-strong" },
     { tag: tags.emphasis, class: "cm-ink-em" },
     { tag: tags.monospace, class: "cm-ink-inline-code" },
-    { tag: tags.quote, class: "cm-ink-quote-text" },
-    { tag: tags.link, class: "cm-ink-link" },
-    { tag: tags.url, class: "cm-ink-url" },
-    { tag: tags.heading1, class: "cm-ink-h1-text" },
-    { tag: tags.heading2, class: "cm-ink-h2-text" },
-    { tag: tags.heading3, class: "cm-ink-h3-text" },
-    // —— 语法高亮 ——
+    // —— 语法高亮（spec §3.5「语法高亮」：墨 / 次要 / 朱砂三档 + 字重）——
     { tag: tags.comment, class: "cm-ink-tok-comment" },
+    // 语法标记（`#` / `*` / 反引号 / `>` / 列表标记等）用专用 token，与注释区分（v0.43）。
+    { tag: tags.processingInstruction, class: "cm-ink-tok-marker" },
     { tag: tags.keyword, class: "cm-ink-tok-keyword" },
     { tag: [tags.string, tags.special(tags.string)], class: "cm-ink-tok-string" },
     { tag: [tags.number, tags.bool, tags.null], class: "cm-ink-tok-number" },
     { tag: [tags.function(tags.variableName), tags.typeName], class: "cm-ink-tok-name" },
-    { tag: tags.processingInstruction, class: "cm-ink-tok-comment" },
     { tag: tags.operator, class: "cm-ink-tok-operator" },
+    // v0.7.0 S2 清理：tags.quote / tags.link / tags.url / tags.heading1-3 此前映射到
+    // cm-ink-quote-text / cm-ink-link / cm-ink-url / cm-ink-h*-text，这六个类全仓**零 CSS**
+    // （引用文字色由 .cm-ink-quote 行类给，链接文字由 linkDisplay 的 cm-link-text 给，
+    // 标题排版由 .cm-ink-h1/h2/h3 行类给）——死类已删，不再发出无样式的 span。
   ]),
 );
