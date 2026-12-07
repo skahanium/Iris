@@ -18,6 +18,8 @@
 //   其他   → docs/design/visual-baseline-<process.platform>/（如 win32）
 // 该平台基线目录不存在时显式 SKIP（exit 77），不伪装成 FAIL；生成方式是在该平台上
 // 设 CHROME_PATH 后跑一次 --update。基线是长期资产，不是里程碑证据目录。
+// 额外 Chrome 参数走 VR_CHROME_ARGS（逃生舱）：某些 Chromium 安装位置沙箱访问不到可执行
+// 文件（"Sandbox cannot access executable … 拒绝访问"），需要 --no-sandbox 才能起 headless。
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -51,6 +53,9 @@ const UPDATE = flag("--update");
 const ONLY = opt("--only", null);
 const THRESHOLD = Number(opt("--threshold", "0.001"));
 const KEEP = flag("--keep");
+
+// VR_CHROME_ARGS：追加给 headless Chrome 的参数（空格分隔）。默认空，macOS 行为不变。
+const EXTRA_CHROME_ARGS = (process.env.VR_CHROME_ARGS ?? "").split(/\s+/).filter(Boolean);
 
 const CHROME_CANDIDATES = [
   process.env.CHROME_PATH,
@@ -179,6 +184,7 @@ async function startChrome() {
       "--disable-gpu",
       "--force-color-profile=srgb",
       "--disable-lcd-text",
+      ...EXTRA_CHROME_ARGS,
       "about:blank",
     ],
     // v0.6.1：detached + 杀进程组——Chrome 的 renderer 子进程不会被 child.kill() 带走
