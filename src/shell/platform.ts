@@ -11,8 +11,12 @@ import { executeCommand } from "../ipc/commands";
 export type Platform = "macos" | "windows";
 
 const DEFAULT_PLATFORM: Platform = "macos";
-/** 首帧等待上限：超时先按 macOS 渲染，后台重试成功后经订阅纠正。 */
-const RESOLVE_TIMEOUT_MS = 1500;
+/**
+ * 首帧等待上限。正常几毫秒就返回；设小值是因为 spec §4 的冷启动硬门槛是「2k 笔记 < 1s
+ * 到可输入」，首帧不能被平台判据拖住——超时即先按 macOS 渲染，后台重试成功后经订阅纠正
+ * （Windows 上表现为一次短暂的形态切换，好过阻塞启动）。
+ */
+const RESOLVE_TIMEOUT_MS = 250;
 
 let current: Platform = DEFAULT_PLATFORM;
 const listeners = new Set<() => void>();
