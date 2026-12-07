@@ -419,3 +419,31 @@
   - 可逆性：删除 `src-tauri/tauri.windows.conf.json` 与 capabilities 的两条窗口权限即可回到原生标题栏；前端分支由 `data-platform` 单点控制。
 - 实现修订（v0.6.2）：**Snap Layout 放弃**。实测：鼠标在网页上方时 `WM_NCHITTEST` 落在 WebView2 的 `Chrome_RenderWidgetHostHWND` 上，该窗口属于另一线程——`SetWindowSubclass` 在它上面返回 `false`；同批可子类化的 `WRY_WEBVIEW` / `Chrome_WidgetWin_0` 与父窗口都收不到命中测试。两条路（只装父窗口；父窗口 + 全部子窗口）都无法返回 `HTMAXBUTTON`，故不引入命中测试子类与矩形上报 IPC，最大化按钮保持普通 DOM 按钮（前端 `toggleMaximize` + CSS hover）。
 - 重估触发：若 v1.1 真机验收发现 8 向缩放或最大化行为异常，须回到本 ADR 修订，而不是在实现里绕过（spec §0「与本文冲突的实现是缺陷」）；若 WebView2 未来提供可命中测试的窗口或 Tauri 改为合成承载，可重估 Snap Layout。
+
+## ADR-0027 · 语法标记显隐与 Markdown 语法体系从 M4 拆出：新建 v0.7.0（M3c），契约先行
+
+- 日期：2026-12-07
+- 状态：接受（v0.7.0 / M3c）
+- 背景：spec §3.1「标记显隐」自始就是既有条款（标题的 `#`、强调符、链接语法、表格源码；离开即隐身；源码模式全部可见），但 [ADR-0025](decisions.md) 把 v0.6.0 定为「契约层」、M4 定为「实现层全量收口」，标记显隐因此被归入实现层并推到 M4（roadmap §M4 范围、m3/acceptance §9「明确不做」、design/README 三处）。v0.6.2 收口时实测（2026-12-07）：
+  - 标准 Markdown 标记**永不隐藏**，只被染成 `--text-secondary`（`typography.ts` 把 `tags.processingInstruction` 映射到 `cm-ink-tok-comment`）；
+  - 强调（strong / em）有实现（`cm-ink-strong` / `cm-ink-em`）但 §3.5 八类里没有「强调」，样式**无契约**；
+  - HTML 注释与原生 HTML 的显示口径在全部文档中**零覆盖**，且不在 M4 推迟清单里（无排期）；
+  - 编辑器 `markdown()` 裸调 → CommonMark 基座：无 GFM 删除线 / 任务列表，围栏代码块无内部高亮；
+  - 表格单元格内联语法未验证（architecture §7.2 缺口表、m3/results §3 第 4 行）；
+  - 测试与视觉基线对强调 / 注释**零覆盖**（无任何测试装 `typography` / `inkHighlighting`；55 张基线的 mock 文档零 `**` / `*` / `<!--`），门禁全绿也发现不了。
+
+  这是核心写作体验而非打磨项：M4 的 DoD 是「连续一周真实个人 dogfood」，而 dogfood 的判据依赖编辑器呈现正确。
+- 选项：
+  - A. 维持 M4（v0.9.0）——与 ADR-0025 一致，但把核心语法呈现留到最后一轮，且 M4 的 DoD（dogfood）会在呈现缺口上做判断。
+  - B. 塞进 v0.6.2——v0.6.2 的门禁与 E1 证据已绑定发布树（`head=035dd63`），追加提交会使证据失效需重跑；且违反「不同目标版本的工作不混在同一分支」。
+  - C. 新建 v0.7.0（M3c），契约先行（先 ADR + spec 条款，再实现），M4 范围相应缩减。
+- 决定：C。**v0.7.0 = M3c · 编辑器语法体系**；顺序固定为「ADR → spec 条款 → 文档同步 → 实现 → 测试与基线」。M4 保留动效收口、深色主题、可访问性、截图回归、CJK / 页边槽 / 字体栈、字体 / 强调色 / 段首缩进、16ms 帧预算发布门与连续一周 dogfood；**语法标记显隐从 M4 移除**。「块 trailer 徽记」在 v0.7.0 复核——`blockIds.ts` 已用 `Decoration.replace` + `atomicRanges` 实现行尾 ID 徽记，确认完整后一并从 M4 关闭。依赖口径：只把 `@lezer/markdown` 提为直接依赖并锁版本（`typography.ts` 记录过 isolated 下非直接依赖不可解析的坑），**不引** `@codemirror/language-data`；围栏高亮只接仓库已装语言包。
+- 归属冲突裁定：
+  - `docs/m3/acceptance.md` §9「v0.6.0 明确不做（留 M4 / v0.9.0）」列了「语法标记显隐（标题 `#` / 强调符 / 代码围栏）」，与本 ADR 冲突。**裁定：该项改归 v0.7.0**；`acceptance.md` §9 是 v0.6.0 的历史记录，按 `docs/README.md` 维护规则 8 不改写历史，由本 ADR 记明裁定（同 ADR-0025 对 §6 的处理）。
+  - `docs/m1a/acceptance.md`、`docs/m1a/results.md`、`docs/m1a/archive/*`、`docs/m3/archive/*` 中「语法标记显隐留 M4」的表述同属历史记录，不改写。
+  - `docs/roadmap.md` §M4 范围、§1.2 M4 行、§1.3 映射表，与 `docs/design/README.md` 的三处 M4 待办、`docs/m3/results.md` §4 M4 输入、`docs/architecture.md` §7.2 缺口表的时点，是活文档，随本 ADR 同步改为 v0.7.0。
+- 后果：
+  - 正面：核心语法呈现有独立版本与验收门；契约缺口（强调类、标准 Markdown 构造清单、HTML 注释 / 原生 HTML、单元格内联子集）先补 spec 再实现，符合 spec §0「本文未覆盖的情况：先补本文」与铁律 3 / 4；测试与视觉基线补齐后，此类问题不再静默通过全绿门禁。
+  - 负面：v0.7.0 会大面积改变正文像素，55 张 macOS 视觉基线需重拍（`visual-baseline-win32/` 同步失效，Windows 验收仍在 v1.1）；M4 范围缩小但版本号不变（v0.9.0）；新增 `@lezer/markdown` 直接依赖，须满足 architecture §6「依赖最小化 / 每个抽象至少两处使用」——本 ADR 记为引入理由：GFM 基座与标记显隐装饰层共用同一棵语法树，两处使用。
+  - 可逆性：spec 条款逐条可回退（§6 登记）；标记显隐装饰层是独立扩展，可整体移除回到「标记常显」；GFM 基座可退回 `markdown()` 裸调（代价是删除线 / 任务列表失去样式）。
+- 重估触发：若 v0.7.0 发现某条 §3.1 / §3.5 条款不可实现，须回到本 ADR 修订该条款，而不是在实现里绕过（spec §0）；若 M4 的真实 dogfood 暴露语法呈现问题，按版本纪律开 `v0.7.x` 补丁分支，不回填 M4。

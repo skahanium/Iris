@@ -23,6 +23,7 @@ import {
 import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
 import { type TableBlockDialect } from "./dialect";
+import { renderCellInline } from "./tableCellInline";
 import { dialectField } from "./longformViews";
 import {
   canDowngrade,
@@ -165,7 +166,9 @@ class TableBlockWidget extends WidgetType {
         const origin = anchorOrigin(g, r, c);
         if (origin[0] !== r || origin[1] !== c) continue; // 续格不输出
         const td = document.createElement(a.header ? "th" : "td");
-        td.textContent = a.text;
+        // v0.7.0 S5：单元格内联子集（strong / em / 行内代码 / 删除线 / 链接）；
+        // 块级构造与公式按原文显示并给显式提示（spec §2.7.1）。
+        td.appendChild(renderCellInline(a.text));
         td.setAttribute("role", a.header ? "columnheader" : "gridcell");
         td.setAttribute("aria-colindex", String(c + 1));
         if (a.header) td.setAttribute("scope", "col");

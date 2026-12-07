@@ -14,6 +14,7 @@ import {
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
+import { GFM } from "@lezer/markdown";
 import {
   blockIdExtension,
   programmaticEdit,
@@ -36,6 +37,8 @@ import { longformExtension } from "./longformDecor";
 import { inkHighlighting, typography } from "./typography";
 import { longformViewsExtension } from "./longformViews";
 import { tableViewsExtension } from "./tableViews";
+import { markerHideExtension } from "./markerHide";
+import { htmlBlocksExtension } from "./htmlBlocks";
 
 export interface DocEditorProps {
   text: string;
@@ -442,6 +445,12 @@ export function DocEditor({
         longformExtension(),
         longformViewsExtension(),
         tableViewsExtension(),
+        // v0.7.0 S1：标准 Markdown 语法标记显隐（spec §3.1 v0.43）。让位给既有 widget
+        // （表格 / 公式 / 图 / callout / 交叉引用 / 脚注 / 行尾 ID），源码模式一律原文。
+        markerHideExtension(),
+        // v0.7.0 S3：HTML 注释折叠为徽记（不进入正文、导出不含）；原生 HTML 块按原文
+        // 显示并标注（spec §3.1 v0.43 / §2.7.1）。
+        htmlBlocksExtension(),
         linkHoverExtension(),
         linkStatusComp.of(danglingLinksFacet.of(danglingLinks ?? new Set())),
         linkViewsComp.of(linkViewsFacet.of(linkViews ?? new Map())),
@@ -455,7 +464,11 @@ export function DocEditor({
           : []),
         sourceComp.of(sourceModeFacet.of(sourceMode)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
-        markdown(),
+        // v0.7.0 S4：GFM 基座（表格 / 任务列表 / 删除线 / 自动链接）。刻意**不**用
+        // lang-markdown 的 `markdownLanguage`——它额外带上下标与 emoji 短码，超出
+        // spec §2.7.1 的构造清单；这里只挂 GFM 扩展。围栏内部语法高亮需要语言包，
+        // 按 architecture §6「依赖最小化」本版本不引入（记录为残余）。
+        markdown({ extensions: GFM }),
         // v0.6.0 S8：正文排版契约（spec §3.5「正文」八类）。行装饰读语法树，
         // 只装饰视口内行；inkHighlighting 把 Lezer tag 映射到「墨/次要/朱砂」三档。
         typography,

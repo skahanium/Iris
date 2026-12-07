@@ -1189,8 +1189,8 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.click(screen.getByText("面板"));
     fireEvent.click(await screen.findByRole("tab", { name: "大纲" }));
     await waitFor(() => expect(h.outline).toHaveBeenCalledWith("a.md"));
-    // v0.6.0 S8：排版契约给标题文本加了 span（cm-ink-h1-text），`getByText` 会同时
-    // 命中编辑器里的标题与大纲按钮——按大纲项的 aria-label 定位，语义也更准。
+    // v0.7.0 S2 起排版契约不再给标题文本加 span（cm-ink-h1-text 等死类已删）；
+    // 这里仍按大纲项的 aria-label 定位——语义更准，且不依赖编辑器内部 DOM 结构。
     expect(await screen.findByRole("button", { name: "跳转到 一" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "跳转到 二" })).toBeTruthy();
 

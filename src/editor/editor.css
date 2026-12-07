@@ -561,7 +561,7 @@
   border-bottom: var(--border);
 }
 
-/* 行内标记 */
+/* 行内标记（spec §3.5 正文第 9 类「强调」，v0.43 纳入契约） */
 .cm-ink-strong {
   font-weight: var(--fw-semibold);
 }
@@ -570,9 +570,77 @@
   font-style: italic;
 }
 
+/* 自动链接（v0.7.0 自查补齐；spec §2.7.1「自动链接：链接呈现」） */
+.cm-ink-url {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* GFM 删除线（v0.7.0 S4） */
+.cm-ink-strike {
+  text-decoration: line-through;
+}
+
+/* 任务列表只读复选框（v0.7.0 S4；spec §2.7.1：勾选状态不写回） */
+.cm-ink-task-box {
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+}
+
+/* 表格单元格内联子集（v0.7.0 S5；spec §2.7.1） */
+.cm-ink-cell-link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.cm-ink-cell-hint {
+  margin-left: var(--sp-1);
+  padding: 0 var(--sp-0-5);
+  border: var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+}
+
 /* 语法高亮：只用墨 / 次要 / 朱砂三档 + 字重，不引入第四种色相 */
 .cm-ink-tok-comment {
   color: var(--text-secondary);
+}
+
+/*
+ * 语法标记（`#` / `*` / 反引号 / `>` / 列表标记等 processingInstruction）。
+ * v0.43：标记与注释的染色必须可区分——注释用 --text-secondary，标记用 --text-marker。
+ */
+.cm-ink-tok-marker {
+  color: var(--text-marker);
+}
+
+/* ── HTML 注释折叠与原生 HTML 标注（v0.7.0 S3，spec §3.1 v0.43）─────────── */
+.cm-ink-comment-badge {
+  display: inline-block;
+  padding: 0 var(--sp-0-5);
+  border: var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+}
+
+/* 原生 HTML 块：按原文显示，只换字体与文字色，不套用正文排版类 */
+.cm-ink-html {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.cm-ink-html-label {
+  margin-right: var(--sp-1);
+  padding: 0 var(--sp-0-5);
+  border: var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
 }
 
 .cm-ink-tok-keyword {
