@@ -6,7 +6,21 @@ set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ROUNDS="${ROUNDS:-50}"
-BIN="$ROOT/target/debug/examples/write_loop"
+PY="${MIMO_PYTHON:-python3}"
+
+# 二进制路径跟随 cargo 的 target 目录：CARGO_TARGET_DIR（或 .cargo/config.toml 的
+# build.target-dir）都可能把它从默认的 $ROOT/target 改走——写死 $ROOT/target 会在这类
+# 机器上以 exit 127 失败。Windows 上还要补 .exe 后缀。
+TARGET_DIR="${CARGO_TARGET_DIR:-}"
+if [ -z "$TARGET_DIR" ]; then
+  TARGET_DIR="$(cargo metadata --format-version 1 --no-deps --manifest-path "$ROOT/Cargo.toml" 2>/dev/null |
+    "$PY" -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])' 2>/dev/null || true)"
+fi
+TARGET_DIR="${TARGET_DIR:-$ROOT/target}"
+BIN="$TARGET_DIR/debug/examples/write_loop"
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) BIN="$BIN.exe" ;;
+esac
 
 echo "构建 write_loop…"
 cargo build -q -p iris-core --example write_loop --manifest-path "$ROOT/Cargo.toml"
