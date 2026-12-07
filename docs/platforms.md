@@ -37,6 +37,7 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 - 导出：docx 与 PDF 与 macOS 同一黄金样例，输出一致。
 - 性能：Windows 基准机实测（v1.1 前指定具体机型）。
 - 窗口 chrome：自绘标题栏（无原生标题栏与原生菜单栏）、顶栏拖拽与双击最大化、8 向拖边缩放、最大化不遮挡任务栏、1px 窗口描边；v0.6.2 起实现，v1.1 真机验收（Snap Layout 已评估后放弃，见 ADR-0026）。
+- 快捷键文案按平台呈现：Windows 显示 Ctrl（不出现 ⌘ / Cmd+），绑定本身平台无关（keymap 用 metaKey || ctrlKey 等价匹配）；v0.6.2 起实现。
 
 ## 3. 测试环境
 

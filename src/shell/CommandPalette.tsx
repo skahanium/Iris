@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CommandDescriptor } from "../ipc/bindings/CommandDescriptor";
 import { isSubsequence } from "./fuzzy";
+import { shortcutLabel } from "./shortcutLabel";
 import { isImeComposing } from "../shared/ime";
 import { Modal } from "./Modal";
 import styles from "./CommandPalette.module.css";
@@ -140,7 +141,7 @@ export function CommandPalette({
             )}
             {command.shortcut && (
               // 命令面板是快捷键的唯一发现入口，此前 shortcut 字段存在却从不渲染。
-              <kbd className={styles.shortcut}>{command.shortcut}</kbd>
+              <kbd className={styles.shortcut}>{shortcutLabel(command.shortcut)}</kbd>
             )}
           </li>
         ))}

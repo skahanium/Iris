@@ -21,6 +21,7 @@ import { StatusBar } from "./shell/StatusBar";
 import { TopBar } from "./shell/TopBar";
 import { installAppMenu } from "./shell/appMenu";
 import { usePlatform } from "./shell/platform";
+import { hintKey } from "./shell/shortcutLabel";
 import {
   addTab,
   closeTab as closeTabState,
@@ -2777,14 +2778,14 @@ export default function App() {
               <div className={styles.contentEmpty}>
                 <p className={styles.emptyTitle}>还没有打开库</p>
                 <p className={styles.emptyHint}>
-                  按 ⌘O 打开一个文件夹。编辑、自动保存与冲突处理已可用——⌘S 手动保存。
+                  按 {hintKey("O")} 打开一个文件夹。编辑、自动保存与冲突处理已可用——{hintKey("S")} 手动保存。
                 </p>
               </div>
             )}
             {vault && !selected && (
               <div className={styles.contentEmpty}>
                 <p className={styles.emptyTitle}>未选择文档</p>
-                <p className={styles.emptyHint}>从左侧选择一篇笔记，或按 ⌘N 新建。</p>
+                <p className={styles.emptyHint}>从左侧选择一篇笔记，或按 {hintKey("N")} 新建。</p>
               </div>
             )}
             {selected && (

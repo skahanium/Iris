@@ -1843,6 +1843,8 @@ describe("Windows 自绘标题栏（ADR-0026）", () => {
       expect(screen.getByRole("button", { name: "最大化" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "关闭" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "打开文件夹…" })).toBeTruthy();
+      // 空态提示按平台呈现快捷键：Windows 不应出现 ⌘。
+      expect(screen.getByText(/Ctrl\+O/)).toBeTruthy();
       await waitFor(() => expect(h.isMaximized).toHaveBeenCalled());
       expect(h.onResized).toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "最小化" }));
