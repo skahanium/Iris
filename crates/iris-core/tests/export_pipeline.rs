@@ -143,7 +143,10 @@ fn html_comment_not_exported() {
     )
     .unwrap();
     let text = docx_text_layer(&dest);
-    assert!(!text.contains("SECRET_BLOCK"), "docx 不应含块级注释：{text}");
+    assert!(
+        !text.contains("SECRET_BLOCK"),
+        "docx 不应含块级注释：{text}"
+    );
     assert!(
         !text.contains("SECRET_INLINE"),
         "docx 不应含行内注释：{text}"
@@ -163,7 +166,10 @@ fn html_comment_not_exported() {
     )
     .unwrap();
     let typst = fs::read_to_string(&dest).unwrap();
-    assert!(!typst.contains("SECRET_BLOCK"), "typst 不应含块级注释：{typst}");
+    assert!(
+        !typst.contains("SECRET_BLOCK"),
+        "typst 不应含块级注释：{typst}"
+    );
     assert!(
         !typst.contains("SECRET_INLINE"),
         "typst 不应含行内注释：{typst}"
