@@ -3,6 +3,7 @@
 //! 临时 vault 内驱动 Session；断言磁盘字节与 hash，不写 fixture。
 
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
@@ -287,6 +288,8 @@ fn write_conflict_on_external_change_and_stale_save() {
     let _ = fs::remove_dir_all(&root2);
 }
 
+// 只读目录拒绝写入：Windows 的目录只读属性不阻止写入，语义不成立，故只在 Unix 上跑。
+#[cfg(unix)]
 #[test]
 fn readonly_dir_fails_and_keeps_original() {
     let (root, session, hash) = open_with("ro", "---\ntype: source\ntitle: x\n---\n");
@@ -318,6 +321,8 @@ fn readonly_dir_fails_and_keeps_original() {
     let _ = fs::remove_dir_all(&root);
 }
 
+// mode 位保留：Windows 无 Unix mode 语义（spec §2.9 只承诺权限位语义），故只在 Unix 上跑。
+#[cfg(unix)]
 #[test]
 fn mode_preserved_and_mtime_advances() {
     let root = temp_dir("mode");

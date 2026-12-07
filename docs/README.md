@@ -8,7 +8,7 @@
 |---|---|---|
 | [vision.md](vision.md) | 为什么做、给谁、什么算成功 | 作者、贡献者 |
 | [platforms.md](platforms.md) | 支持哪些平台、如何验收 | 作者、贡献者 |
-| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.41） | 实现者、AI |
+| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.42） | 实现者、AI |
 | [architecture.md](architecture.md) | 内核边界、选型与缺口 | 实现者、评审者 |
 | [roadmap.md](roadmap.md) | 里程碑、版本、发布标准 | 作者、贡献者 |
 | [commands.md](commands.md) | 命令/事件目录、可见性 | 实现者、插件作者 |
@@ -23,7 +23,7 @@
 | M1a | [m1a/README.md](m1a/README.md) | [m1a/acceptance.md](m1a/acceptance.md)、[m1a/results.md](m1a/results.md)、[证据 manifest](m1a/evidence/README.md) | [m1a/archive/](m1a/archive/)（S0–S6 施工记录） |
 | M1b | [m1b/README.md](m1b/README.md) · [分步计划](m1b/plan.md) · [验收](m1b/acceptance.md) | S0–S6 完成，技术验收通过；DoD 真实文献 PARTIAL/curated | 步骤文档已归档到 [m1b/archive/](m1b/archive/) |
 | M2 | [m2/README.md](m2/README.md) · [分步计划](m2/plan.md) · [验收](m2/acceptance.md) | S0–S6 完成，技术验收通过（v0.4.0）；v0.4.1 收口补丁 + v0.4.2 自检补丁已合入（tag 不动）；DoD 为 curated 语料，真实个人 dogfood 顺延 M4 | 步骤文档已归档到 [m2/archive/](m2/archive/) |
-| M3 | [m3/README.md](m3/README.md) · [分步计划](m3/plan.md) · [验收](m3/acceptance.md) · [结果](m3/results.md) | **S0–S7 完成（2026-12-06，spec v0.41），M3（macOS）技术验收通过**：S0 dogfood/契约/语料/设计；S1 方言内核/只读/note_ref；S2 导出管线（黄金样例三件套）；S3 公式与绘图渲染 + SVG 预渲染通道；S3.5 视觉修复与视觉回归基建；S4 长文组件（callout/题注/交叉引用/脚注）；S5 表格组件（全量路径，R3 关闭）；S6 导出 UI（浮层三态/黄金回归/全链路彩排）；S7 DoD 真实报告导出 docx + PDF 无需手工修补、验收/证据/文档收口。真实个人 dogfood 顺延 M4 | S0–S6 步骤文档已归档到 [m3/archive/](m3/archive/)；S7 收口记录 [m3/s7-closeout.md](m3/s7-closeout.md) |
+| M3 | [m3/README.md](m3/README.md) · [分步计划](m3/plan.md) · [验收](m3/acceptance.md) · [结果](m3/results.md) | **S0–S7 完成（2026-12-06，spec v0.42），M3（macOS）技术验收通过**：S0 dogfood/契约/语料/设计；S1 方言内核/只读/note_ref；S2 导出管线（黄金样例三件套）；S3 公式与绘图渲染 + SVG 预渲染通道；S3.5 视觉修复与视觉回归基建；S4 长文组件（callout/题注/交叉引用/脚注）；S5 表格组件（全量路径，R3 关闭）；S6 导出 UI（浮层三态/黄金回归/全链路彩排）；S7 DoD 真实报告导出 docx + PDF 无需手工修补、验收/证据/文档收口。真实个人 dogfood 顺延 M4 | S0–S6 步骤文档已归档到 [m3/archive/](m3/archive/)；S7 收口记录 [m3/s7-closeout.md](m3/s7-closeout.md) |
 
 ## 推荐阅读顺序
 

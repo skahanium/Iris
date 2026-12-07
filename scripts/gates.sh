@@ -163,6 +163,27 @@ detect_chrome() {
 }
 
 # 黄金对拍：pypdf 缺失时 accept 脚本以 77 结束，计为 SKIP（不计入通过）。
+# 视觉回归：Chrome 不可用时 SKIP（run_chrome 的职责）；此外「该平台尚无基线」由
+# visual-regression.mjs 以 exit 77 表达，同样记 SKIP 而不是 FAIL（v0.6.2 平台维度）。
+run_vr() { # run_vr <名称> <命令...>
+  local name="$1"
+  shift
+  if [ "$CHROME_OK" -ne 1 ]; then
+    skip "$name" "Chrome 不可用（视觉回归需 headless Chrome）"
+    return
+  fi
+  echo "=== ${name} ==="
+  echo "\$ $*"
+  "$@" 2>&1
+  local code=$?
+  case "$code" in
+    0) echo "--- ${name}: PASS" ;;
+    77) echo "--- ${name}: SKIP（该平台尚无基线）" ; SKIPPED=$((SKIPPED + 1)) ;;
+    *) echo "--- ${name}: FAIL (exit ${code})" ; FAILED=1 ;;
+  esac
+  echo
+}
+
 run_golden() {
   local name="黄金样例对拍（accept-m3-export.sh）"
   if [ "$DEPS_OK" -ne 1 ]; then
@@ -243,7 +264,7 @@ PY
   run "设计一致性检查 自检" bash "$ROOT/scripts/check-design-consistency.sh" --self-test
   run "设计一致性检查" bash "$ROOT/scripts/check-design-consistency.sh"
   detect_chrome
-  run_chrome "视觉回归（32 状态 × 2 视口 = 42 张 light + 13 张 dark = 55 张基线）" node "$ROOT/scripts/visual-regression.mjs"
+  run_vr "视觉回归（32 状态 × 2 视口 = 42 张 light + 13 张 dark = 55 张基线）" node "$ROOT/scripts/visual-regression.mjs"
   run_golden
   run "内核崩溃烟测" env ROUNDS=10 bash "$ROOT/scripts/crash-write.sh"
   run "基准可编译" cargo bench -p iris-core --bench m0 --no-run

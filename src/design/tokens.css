@@ -179,6 +179,8 @@ textarea {
   --sidebar-w: 260px;
   --window-chrome-h: 38px;
   --traffic-lights-w: 78px;
+  /* Windows 自绘标题栏的窗口控制按钮宽（v0.6.2，ADR-0026） */
+  --caption-btn-w: 46px;
   --tab-w: 168px;
   --tab-h: 30px;
   --panel-tab-h: 32px;

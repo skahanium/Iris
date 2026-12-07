@@ -216,11 +216,11 @@ pub fn write_store(root: &Path, store: &ViewStateStore) -> Result<(), CoreError>
     #[cfg(windows)]
     {
         // Windows rename 不覆盖已存在目标；本地状态是缓存，先删后换。
-        if file.exists() {
-            if let Err(e) = fs::remove_file(&file) {
-                let _ = fs::remove_file(&tmp);
-                return Err(CoreError::Io(e));
-            }
+        if file.exists()
+            && let Err(e) = fs::remove_file(&file)
+        {
+            let _ = fs::remove_file(&tmp);
+            return Err(CoreError::Io(e));
         }
     }
     if let Err(e) = fs::rename(&tmp, &file) {

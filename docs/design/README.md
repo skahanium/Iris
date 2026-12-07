@@ -1,6 +1,6 @@
 # 「砚」设计基线 · v1（评审稿）
 
-> 2026-11-27 评审 · 依据 [spec §3.5](../spec.md) 视觉契约（v0.41）· 2026-12-05 状态：**设计基线 v1 + v0.2.4 视觉精修 + v0.5.0 视觉缺陷修复；屏 1/2/4/5/6/7/8 已实现（屏 7/8 为 M2 S0 补齐的视图基线）**
+> 2026-11-27 评审 · 依据 [spec §3.5](../spec.md) 视觉契约（v0.42）· 2026-12-05 状态：**设计基线 v1 + v0.2.4 视觉精修 + v0.5.0 视觉缺陷修复；屏 1/2/4/5/6/7/8 已实现（屏 7/8 为 M2 S0 补齐的视图基线）**
 > v0.2.5 为地基收口、v0.2.6 为自检补丁，均无视觉变更；v0.5.0（M3 S3.5）只做「实现与已写契约冲突」与「明确 bug」的修复，**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**——需要改契约的部分见下方「v0.6.0 待办」。
 > 形态：HTML 静态稿（[mockups/](mockups/)），颜色/字体只经 `src/design/tokens.css`；版本号、命令数、文档数均为目标态示意，不是 M0 现状。
 
@@ -70,7 +70,7 @@
 
 ## v0.2.3 主壳/文件树修订
 
-- 窗口使用 macOS titlebar overlay：红绿灯、侧栏开关、文档标签、`+`、面板开关同一行；不再有第二条正文顶栏。
+- 窗口使用 macOS titlebar overlay：红绿灯、侧栏开关、文档标签、`+`、面板开关同一行；不再有第二条正文顶栏。**v0.6.2 起 Windows 改为自绘标题栏**：不绘制原生标题栏与原生菜单栏，窗口控制按钮在顶栏右侧（[ADR-0026](../decisions.md)）。
 - 侧栏不设 vault header，树根即库名。
 - 文件树按 File Tree Alternative：文件夹工具条（新建文件夹/排序/全部折叠/全部展开）+ 树；文件工具条（关闭文件面板/显示隐藏子文件夹文件/搜索/排序/新建笔记）+ 文件夹标题 + 文件清单。
 - 两格之间只有一条可拖拽细线；文件行 1px 分隔；当前行/hover 使用「砚」token。
@@ -79,6 +79,7 @@
 ## v0.2.4 视觉与交互精修基线
 
 - **顶栏**：38px（border-box）；红绿灯视觉中心与栏中心对齐；文档标签固定 168×30、圆角 6、12px 字；左右按钮 24×24；面板按钮保留“面板/收起面板”文字。
+- **Windows 窗口控制（v0.6.2）**：最小化/最大化·还原/关闭按钮占满 38px 顶栏高度，命中区不小于 24×24；自绘标题栏下窗口以 1px 发丝描边收边，最大化时取消。
 - **文件树**：去掉三层胶囊。文件夹/文件工具条 32px 平铺 + 底部发丝线；文件夹标题 28px 左对齐 13/600；根文件夹 13/600，子文件夹/文件 13；行高 28px；文件夹计数 11px mono 无胶囊；附件徽标固定 26×16。
 - **状态语言**：hover 4%；键盘 cursor 7% + 1px 内描边；selected 12% + 2px 朱砂左线。可读次要文本用 `--text-secondary`（实测 5.46:1 on shell / 6.14:1 on paper）；`--muted` 只用于图标、装饰线、禁用态。
 - **浮层**：portal + 焦点陷阱 + 背景 `inert`；统一 8px 圆角、**无阴影**（v0.6.0 S2：靠 `--overlay` 遮罩 + 纸白底 + 发丝描边表达层级；`--shadow-modal` 已删）、标题 14/600、正文 13、按钮 12；命令面板/快速打开/冲突/新建文件夹同一语言。
@@ -140,7 +141,7 @@
 
 ## v0.5.0 视觉缺陷修复（2026-12-05 · M3 S3.5）
 
-> 施工文档：[m3/s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.41
+> 施工文档：[m3/s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.42
 > 准入判据：只做「实现与已写契约冲突」或「明确 bug」；**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**。
 
 ### 修正的明确 bug
@@ -198,6 +199,8 @@
 - **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**32 个状态**（20 wide-only、2 narrow-only、10 双视口）× 2 视口（1200×800 / 800×560）= **42 张 light 基线**，另 **10 个状态额外跑 dark（13 张）= 共 55 张**，逐像素对拍 `docs/design/visual-baseline/`。**dark 维度是 v0.6.0 S7 新增**——深色主题此前从未被视觉验证过，而 S7 让首启跟随 `prefers-color-scheme`；把未验证的主题变成首启默认是不可接受的，故同版本内补上。dark 由 `Emulation.setEmulatedMedia` 仿真`prefers-color-scheme: dark`（**不**预置 localStorage），因此连「system 跟随系统」这条路径本身也被验证，而不只是「存了深色」。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.2 新增 3 个主按钮状态**（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）——S6 统一的 4 处主按钮此前不在任何状态里，「视觉回归全绿」对那次改动是零证据。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。
 - **确定性（v0.5.2 修）**：mock 注入脚本**冻结整个 `Date`**（固定 2026-01-01 09:30:00）。根因：状态栏保存态显示「已保存 HH:MM:SS」（`autosave.ts` 的 `formatTime()` 取 `new Date()`），而 `16-link-completion` 是唯一会输入文字（→ 脏 → 自动保存）的状态，墙钟让它的基线每次运行都不同——实测两次运行间抖动 0.042% / 0.031%，用 `--threshold 0` 逼出实际图后逐像素定位到状态栏右下角 153×22 的 save-state 文本（**不是**补全弹窗）。冻结是安全的：`src` 内**零** `Date.now()` 使用（防抖/节流走 `setTimeout` 与 `performance.now()`），`new Date()` 仅 3 处且都是显示/命名用途。**基线不是零容差可复现的**——见下。**操作口径：`--update` 后必须跑一次 `--threshold 0` 复验，不通过就再 `--update` 一次**（v0.6.0 S6 实测：dev server 冷启动后的首帧与后续帧有 0.002–0.05% 的文字抗锯齿差异，裁图放大对比视觉上完全相同；两次连续 `--update` 只差 `16-link-completion` 一张，说明 `--update` 本身自洽、差异来自冷/热启动）。
 - **mock 版本号用中性占位 `0.0.0-vr`**（v0.5.2 修）：`app.about` 此前写死 `version: "0.5.1"`，基线图状态栏显示「Iris 0.5.1」而树是 0.5.2，且视觉回归永远测不出版本漂移。写真实版本又会让每次版本号提升都强制重建全部基线，把像素对拍与发版流程耦在一起——版本一致性由 `scripts/check-version.sh` 管。
+- **平台判据来自 `app.about`（v0.6.2）**：Windows 顶栏自绘的分支由 `app.about` 的 `platform` 驱动（`windows-x86_64` / `macos-aarch64`）；视觉回归的 mock 跟随 runner 平台注入对应值（见下条）。禁用 `navigator.userAgent` 判据——它会让基线随运行机器的 OS 漂移。
+- **平台维度（v0.6.2）**：像素由「字体 + 光栅化器」决定，跨平台不可比（macOS 的 SF Pro/苹方 + CoreText vs Windows 的 Segoe UI/微软雅黑 + DirectWrite；harness 已用 `--hide-scrollbars` / `--force-color-profile=srgb` / `--disable-lcd-text` 排除滚动条、色彩与次像素干扰）。故基线按平台分目录：darwin 用既有 `docs/design/visual-baseline/`，其他平台用 `docs/design/visual-baseline-<process.platform>/`；mock IPC 的 `platform` 随之切换，**Windows 基线拍到的是 Windows 分支**（含自绘标题栏的窗口控制簇）。该平台基线目录不存在时 runner 显式 SKIP（exit 77，gates 记 SKIP 不记 FAIL），生成方式是在该平台设 `CHROME_PATH` 后跑 `--update`；若该 Chromium 的沙箱访问不到可执行文件（报 `Sandbox cannot access executable … 拒绝访问`），再设 `VR_CHROME_ARGS=--no-sandbox`。代价：维护翻倍（每次视觉改动需在两个平台各跑一次 `--update`），且 CI 只有 `macos-latest`，Windows 基线只能靠本地跑——属 v1.1 Windows 验收要补的口子。
 - **发布门** `scripts/accept-visual-baseline.sh`：真实应用 + WKWebView，窗口级截图（`CGWindowListCopyWindowInfo` + `screencapture -l`）+ marker 机器断言，补 headless Chromium 与 WKWebView 的渲染差异（[architecture.md](../architecture.md) R8）。
 - 状态清单含此前从未被窗口级验证过的**看板**与**单元格编辑态**。
 
@@ -232,7 +235,7 @@
 
 ### 已知残余（v0.5.0 未处理）
 
-- **顶栏 `data-tauri-drag-region="deep"`**：由 Tauri 原生侧处理，仓库内无法验证其语义；本轮用真实 CDP 指针事件驱动过顶栏按钮，响应正常，故不作为缺陷改。需真机 E1 复核。
+- **顶栏 `data-tauri-drag-region="deep"`**：由 Tauri 原生侧处理，仓库内无法验证其语义；本轮用真实 CDP 指针事件驱动过顶栏按钮，响应正常，故不作为缺陷改。需真机 E1 复核。**Windows 无边框下的拖拽区、双击最大化与 8 向缩放同样无法在仓库内验证**（v0.6.2 起需 Windows 真机复核，属 v1.1 验收项）。**Snap Layout 已评估后放弃**：命中测试落在 WebView2 另一线程的 `Chrome_RenderWidgetHostHWND` 上，`SetWindowSubclass` 在该窗口返回 false，父窗口与可子类化的中间窗口都收不到 `WM_NCHITTEST`，无法返回 `HTMAXBUTTON`（ADR-0026）。
 - **`select` 原生下拉箭头**：箭头粗细/位置与 4px 圆角输入框不完全匹配；选项列表是系统菜单，与「砚」浮层语言脱节。移除箭头需自绘（v0.6.0 组件层）。
 - **`MathWidget` pending 态是空元素**（MermaidWidget 有「渲染中…」占位）：真实使用中公式渲染是毫秒级，但极端慢机上会出现短暂空白。v0.6.0 随 `estimatedHeight` 一并处理。
 - **窄屏顶栏 tab 横向滚动无渐隐遮罩/箭头**：`mask-image` 在未溢出时会裁掉最后一个 tab 的右缘，无法纯 CSS 判定。

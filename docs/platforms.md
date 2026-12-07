@@ -14,7 +14,7 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 
 > M0 完成仅指 macOS；Windows 验收在 v1.1 真机执行，不以 macOS 证据替代。
 >
-> 交付状态（2026-12-06）：M0 与 M1a 均为 **macOS-only 验收**；M1a 以 v0.2.1 技术收口、v0.2.3 主壳与文件树补丁、v0.2.4 视觉与交互精修、v0.2.5 地基收口、v0.2.6 自检补丁；v0.3.0 为 M1b 版本（S0–S6 完成，技术验收通过；DoD 真实文献 PARTIAL/curated）+ v0.3.1 自检补丁；v0.4.0 为 M2 版本（S0–S6 完成，技术验收通过，已合入 `main` 并打 annotated tag）+ v0.4.1/v0.4.2 收口/自检补丁；**v0.5.0 为 M3 版本（S0–S7 完成，macOS 技术验收通过：真实报告导出 docx + PDF 无手工修补、黄金样例三件套、表格组件全量路径）**。真实个人 dogfood 顺延 M4；Windows 未实测（v1.1）。平台承诺不因阶段验收自动扩大到 Windows。
+> 交付状态（2026-12-06）：M0 与 M1a 均为 **macOS-only 验收**；M1a 以 v0.2.1 技术收口、v0.2.3 主壳与文件树补丁、v0.2.4 视觉与交互精修、v0.2.5 地基收口、v0.2.6 自检补丁；v0.3.0 为 M1b 版本（S0–S6 完成，技术验收通过；DoD 真实文献 PARTIAL/curated）+ v0.3.1 自检补丁；v0.4.0 为 M2 版本（S0–S6 完成，技术验收通过，已合入 `main` 并打 annotated tag）+ v0.4.1/v0.4.2 收口/自检补丁；**v0.5.0 为 M3 版本（S0–S7 完成，macOS 技术验收通过：真实报告导出 docx + PDF 无手工修补、黄金样例三件套、表格组件全量路径）**。真实个人 dogfood 顺延 M4；Windows 未实测（v1.1）。v0.6.2 起 Windows 可 dev 且顶栏自绘（`icon.ico` 与 `windows-schema` 入库）；`tauri build` 仍不可用——`beforeBuildCommand` 要执行钉住的 arm64 macOS Pandoc（`fetch-export-deps.sh --check` 在 Windows 上 exit 1）；**不含 Windows 验收**。平台承诺不因阶段验收自动扩大到 Windows。
 >
 > 文件元数据承诺：Unix 权限位在保存时保留；macOS 额外尽力保留 ACL/xattr，失败记录警告；Windows 只承诺权限位语义，不承诺 ACL/xattr 复制（见 spec §2.9）。
 
@@ -36,6 +36,8 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 - 安装包：NSIS；未签名导致的首启 SmartScreen 提示写入安装说明。
 - 导出：docx 与 PDF 与 macOS 同一黄金样例，输出一致。
 - 性能：Windows 基准机实测（v1.1 前指定具体机型）。
+- 窗口 chrome：自绘标题栏（无原生标题栏与原生菜单栏）、顶栏拖拽与双击最大化、8 向拖边缩放、最大化不遮挡任务栏、1px 窗口描边；v0.6.2 起实现，v1.1 真机验收（Snap Layout 已评估后放弃，见 ADR-0026）。
+- 快捷键文案按平台呈现：Windows 显示 Ctrl（不出现 ⌘ / Cmd+），绑定本身平台无关（keymap 用 metaKey || ctrlKey 等价匹配）；v0.6.2 起实现。
 
 ## 3. 测试环境
 

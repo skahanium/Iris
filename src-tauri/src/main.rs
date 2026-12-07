@@ -39,6 +39,12 @@ fn main() {
             {
                 window.open_devtools();
             }
+            // Windows 自绘标题栏（ADR-0026）：确保不挂原生菜单栏——muda 与 decorations 无耦合，
+            // 只要设了应用菜单就会画出来；前端在 Windows 上不调用 setAsAppMenu，此处再兜底一次。
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.remove_menu();
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

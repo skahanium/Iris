@@ -3,13 +3,26 @@
 
 import { useEffect, useRef } from "react";
 import type { DocTab } from "./tabs";
+import type { Platform } from "./platform";
 import { Button } from "./components/Button";
 import {
   CloseIcon,
+  FolderIcon,
+  MaximizeIcon,
+  MinimizeIcon,
   PanelLeftIcon,
   PlusIcon,
+  RestoreIcon,
 } from "./icons";
 import styles from "./TopBar.module.css";
+
+/** Windows 自绘标题栏（ADR-0026）的窗口控制；由 App 传入，TopBar 不直接触碰窗口 API。 */
+export interface WindowControls {
+  maximized: boolean;
+  onMinimize: () => void;
+  onToggleMaximize: () => void;
+  onClose: () => void;
+}
 
 export interface TopBarProps {
   tabs: DocTab[];
@@ -20,6 +33,12 @@ export interface TopBarProps {
   panelOpen: boolean;
   /** 窄屏时右栏不可用：保留按钮但禁用，避免“打开却看不见”。 */
   panelAvailable?: boolean;
+  /** 平台判据（ADR-0026）：只用于 data-platform 与窗口控制簇的渲染条件。 */
+  platform?: Platform;
+  /** Windows 自绘标题栏的窗口控制；缺省即 macOS 形态（无窗口控制、无打开文件夹入口）。 */
+  windowControls?: WindowControls;
+  /** Windows 无原生菜单栏时的「打开文件夹…」入口。 */
+  onOpenVault?: () => void;
   onActivate: (relPath: string) => void;
   onClose: (relPath: string) => void;
   onCreate: () => void;
@@ -35,6 +54,9 @@ export function TopBar({
   sidebarCollapsed,
   panelOpen,
   panelAvailable = true,
+  platform = "macos",
+  windowControls,
+  onOpenVault,
   onActivate,
   onClose,
   onCreate,
@@ -77,6 +99,7 @@ export function TopBar({
       data-shell-topbar
       data-window-chrome
       data-tauri-drag-region="deep"
+      data-platform={platform}
     >
       <Button size="icon"
         type="button"
@@ -90,6 +113,19 @@ export function TopBar({
       >
         <PanelLeftIcon />
       </Button>
+
+      {onOpenVault && (
+        <Button size="icon"
+          type="button"
+          className={`${styles.iconButton} ${styles.openVault}`}
+          onClick={onOpenVault}
+          aria-label="打开文件夹…"
+          title="打开文件夹…（Ctrl+O）"
+          data-chrome-open-vault
+        >
+          <FolderIcon />
+        </Button>
+      )}
 
       <div
         ref={listRef}
@@ -198,6 +234,41 @@ export function TopBar({
       >
         {panelOpen && panelAvailable ? "收起面板" : "面板"}
       </button>
+
+      {windowControls && (
+        <div className={styles.windowControls} data-chrome-window-controls>
+          <Button size="icon"
+            type="button"
+            className={styles.captionButton}
+            onClick={windowControls.onMinimize}
+            aria-label="最小化"
+            title="最小化"
+            data-chrome-minimize
+          >
+            <MinimizeIcon />
+          </Button>
+          <Button size="icon"
+            type="button"
+            className={styles.captionButton}
+            onClick={windowControls.onToggleMaximize}
+            aria-label={windowControls.maximized ? "还原" : "最大化"}
+            title={windowControls.maximized ? "还原" : "最大化"}
+            data-chrome-maximize
+          >
+            {windowControls.maximized ? <RestoreIcon /> : <MaximizeIcon />}
+          </Button>
+          <Button size="icon"
+            type="button"
+            className={`${styles.captionButton} ${styles.captionClose}`}
+            onClick={windowControls.onClose}
+            aria-label="关闭"
+            title="关闭"
+            data-chrome-close
+          >
+            <CloseIcon />
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

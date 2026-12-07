@@ -213,12 +213,16 @@ fn map_rename_error(e: std::io::Error) -> CoreError {
     }
 }
 
+#[cfg(unix)]
 fn sync_dir(dir: &Path) {
-    #[cfg(unix)]
     if let Ok(file) = std::fs::File::open(dir) {
         let _ = file.sync_all();
     }
 }
+
+/// 非 Unix 平台没有目录 fsync 语义（spec §2.9 只承诺权限位语义）。
+#[cfg(not(unix))]
+fn sync_dir(_dir: &Path) {}
 
 /// 文档写入范围：只允许 `.md`，且中间目录不得是 dot 缓存或 node_modules。
 /// 附件/未来 `iris.yaml` 需要独立 API，不能复用文档闸门。
@@ -451,6 +455,7 @@ fn write_bytes_atomic(
 }
 
 /// 保留既有目标文件的权限与 macOS 元数据；mode 复制失败必须中止保存。
+#[cfg(unix)]
 fn apply_metadata(
     temp: &Path,
     target: &Path,
@@ -459,22 +464,29 @@ fn apply_metadata(
     let Some(meta) = meta else {
         return Ok(());
     };
-    #[cfg(unix)]
-    {
-        std::fs::set_permissions(temp, meta.permissions()).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::PermissionDenied {
-                CoreError::PermissionDenied
-            } else {
-                CoreError::Io(e)
-            }
-        })?;
-    }
+    std::fs::set_permissions(temp, meta.permissions()).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            CoreError::PermissionDenied
+        } else {
+            CoreError::Io(e)
+        }
+    })?;
     #[cfg(target_os = "macos")]
     {
         if let Err(e) = copy_macos_metadata(target, temp) {
             tracing::warn!(path = ?target, error = %e, "ACL/xattr 复制失败，正文仍已保存");
         }
     }
+    Ok(())
+}
+
+/// 非 Unix 平台只承诺权限位语义（spec §2.9）：无 mode / ACL / xattr 可复制。
+#[cfg(not(unix))]
+fn apply_metadata(
+    _temp: &Path,
+    _target: &Path,
+    _meta: Option<&std::fs::Metadata>,
+) -> Result<(), CoreError> {
     Ok(())
 }
 

@@ -95,3 +95,41 @@ describe("TopBar", () => {
     expect(screen.getByRole("button", { name: "新建笔记" })).toBeTruthy();
   });
 });
+
+describe("TopBar · Windows 自绘标题栏（ADR-0026）", () => {
+  const controls = () => ({
+    maximized: false,
+    onMinimize: vi.fn(),
+    onToggleMaximize: vi.fn(),
+    onClose: vi.fn(),
+  });
+
+  it("渲染窗口控制簇与打开文件夹入口，各自走回调", () => {
+    const c = controls();
+    const onOpenVault = vi.fn();
+    renderBar({ platform: "windows", windowControls: c, onOpenVault });
+    fireEvent.click(screen.getByRole("button", { name: "最小化" }));
+    expect(c.onMinimize).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "最大化" }));
+    expect(c.onToggleMaximize).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(c.onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "打开文件夹…" }));
+    expect(onOpenVault).toHaveBeenCalledTimes(1);
+  });
+
+  it("最大化态把按钮可访问名换成还原", () => {
+    const c = { ...controls(), maximized: true };
+    renderBar({ platform: "windows", windowControls: c });
+    expect(screen.getByRole("button", { name: "还原" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "最大化" })).toBeNull();
+  });
+
+  it("缺省（macOS）不渲染窗口控制与打开文件夹入口", () => {
+    renderBar();
+    expect(screen.queryByRole("button", { name: "最小化" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "最大化" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "关闭" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "打开文件夹…" })).toBeNull();
+  });
+});

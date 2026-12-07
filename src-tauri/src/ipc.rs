@@ -824,6 +824,14 @@ mod tests {
             permissions.contains(&"core:window:allow-destroy"),
             "缺少 core:window:allow-destroy：未 preventDefault 的关窗会失败"
         );
+        assert!(
+            permissions.contains(&"core:window:allow-minimize"),
+            "缺少 core:window:allow-minimize：Windows 自绘标题栏的最小化按钮会失败"
+        );
+        assert!(
+            permissions.contains(&"core:window:allow-toggle-maximize"),
+            "缺少 core:window:allow-toggle-maximize：Windows 自绘标题栏的最大化/还原按钮会失败"
+        );
         // 边界：不得借此引入文件系统或网络权限
         for forbidden in ["fs:", "http:", "network"] {
             assert!(

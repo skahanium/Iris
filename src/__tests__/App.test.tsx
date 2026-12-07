@@ -51,6 +51,11 @@ const h = vi.hoisted(() => {
   const rewriteLinks = vi.fn();
   const setPropertyAndSync = vi.fn();
   const close = vi.fn();
+  // Windows 自绘标题栏（ADR-0026）的窗口控制 mock
+  const minimize = vi.fn(async () => undefined);
+  const toggleMaximize = vi.fn(async () => undefined);
+  const isMaximized = vi.fn(async () => false);
+  const onResized = vi.fn(async (_handler: () => void) => () => {});
   let closeHandler: CloseHandler | null = null;
   const onCloseRequested = vi.fn(async (handler: CloseHandler) => {
     closeHandler = handler;
@@ -222,6 +227,10 @@ const h = vi.hoisted(() => {
     rewriteLinks,
     setPropertyAndSync,
     close,
+    minimize,
+    toggleMaximize,
+    isMaximized,
+    onResized,
     onCloseRequested,
     listen,
     eventHandlers,
@@ -246,6 +255,10 @@ vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     close: h.close,
     onCloseRequested: h.onCloseRequested,
+    minimize: h.minimize,
+    toggleMaximize: h.toggleMaximize,
+    isMaximized: h.isMaximized,
+    onResized: h.onResized,
   }),
 }));
 
@@ -1817,5 +1830,31 @@ describe("S5 rename/move", () => {
       expect(h.rewriteLinks).toHaveBeenCalledWith("a.md", "a2.md"),
     );
     expect(await screen.findByText(/改链完成/)).toBeTruthy();
+  });
+});
+
+describe("Windows 自绘标题栏（ADR-0026）", () => {
+  it("平台为 windows 时渲染窗口控制簇、打开文件夹入口并跟踪最大化状态", async () => {
+    document.documentElement.dataset.platform = "windows";
+    try {
+      render(<App />);
+      await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+      expect(screen.getByRole("button", { name: "最小化" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "最大化" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "关闭" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "打开文件夹…" })).toBeTruthy();
+      // 空态提示按平台呈现快捷键：Windows 不应出现 ⌘。
+      expect(screen.getByText(/Ctrl\+O/)).toBeTruthy();
+      await waitFor(() => expect(h.isMaximized).toHaveBeenCalled());
+      expect(h.onResized).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "最小化" }));
+      expect(h.minimize).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "最大化" }));
+      expect(h.toggleMaximize).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+      expect(h.close).toHaveBeenCalledTimes(1);
+    } finally {
+      delete document.documentElement.dataset.platform;
+    }
   });
 });

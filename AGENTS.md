@@ -13,10 +13,11 @@
 7. 平台承诺以 docs/platforms.md 为准；不得擅自增加或扩大平台目标。
 8. 导出依赖锁定：Pandoc 与 Typst 版本固定；升级必须通过黄金样例（docx / typst 源 / PDF）。
 9. 命令与事件先登记在 docs/commands.md，再实现；公共与内部命令分栏维护。
+10. 门禁分层，按改动风险取舍：提交只跑「会被本次改动破坏的机械检查」（版本一致性、编译/类型检查）；行为与视觉门禁仅在触及对应契约时跑；证据入库仅在版本验收时做。超出本次改动风险的检查只降低开发效率，不提高质量。版本验收的发布门（`scripts/gates.sh` 与里程碑证据）不因此降低。
 
 ## 版本与分支纪律
 
-- 当前版本：**0.6.1**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`scripts/check-version.sh` 负责校验五处。
+- 当前版本：**0.6.2**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`scripts/check-version.sh` 负责校验五处。
 - **每一次新建分支都必须是版本分支**，命名 `vMAJOR.MINOR.PATCH`；禁止 `feature/*`、`fix/*`、`m1/*` 等主题分支。版本与里程碑的映射见 [docs/roadmap.md](docs/roadmap.md) §1.3（如 v0.2.6 = M1a 自检补丁，v0.3.0 = M1b 属性/搜索/改链）。
 - 大版本、小版本、补丁版本一律新建对应版本分支；分支名即该分支要交付的目标版本。
 - 版本号只在对应版本分支上提升；验收通过后合入 `main`，并在合入提交上打 annotated tag `vMAJOR.MINOR.PATCH`。

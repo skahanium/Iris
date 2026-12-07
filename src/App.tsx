@@ -20,6 +20,8 @@ import { ExportDialog } from "./shell/ExportDialog";
 import { StatusBar } from "./shell/StatusBar";
 import { TopBar } from "./shell/TopBar";
 import { installAppMenu } from "./shell/appMenu";
+import { usePlatform } from "./shell/platform";
+import { hintKey } from "./shell/shortcutLabel";
 import {
   addTab,
   closeTab as closeTabState,
@@ -2465,6 +2467,49 @@ export default function App() {
     };
   }, []);
 
+  // Windows 自绘标题栏（ADR-0026）：跟踪最大化状态，供图标切换与窗口描边使用。
+  const platform = usePlatform();
+  const isWindows = platform === "windows";
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    if (!isWindows) return;
+    const win = getCurrentWindow();
+    let unlisten: (() => void) | undefined;
+    const sync = () => {
+      void win
+        .isMaximized()
+        .then(setMaximized)
+        .catch(() => undefined);
+    };
+    sync();
+    void win
+      .onResized(sync)
+      .then((f) => {
+        unlisten = f;
+      })
+      .catch(() => undefined);
+    return () => {
+      unlisten?.();
+    };
+  }, [isWindows]);
+
+  const windowControls = isWindows
+    ? {
+        maximized,
+        onMinimize: () => {
+          void Promise.resolve(getCurrentWindow().minimize()).catch(() => undefined);
+        },
+        onToggleMaximize: () => {
+          void Promise.resolve(getCurrentWindow().toggleMaximize()).catch(() => undefined);
+        },
+        // 走既有 onCloseRequested 守卫：脏文档先保存再关。
+        onClose: () => {
+          void Promise.resolve(getCurrentWindow().close()).catch(() => undefined);
+        },
+      }
+    : undefined;
+
   useEffect(() => {
     if (!toastText) {
       setToastLeaving(false);
@@ -2601,7 +2646,12 @@ export default function App() {
   }, [openTabs.length, selected, sidebarCollapsed, panelOpen, narrow]);
 
   return (
-    <div className={styles.app} data-nav-lock={navLock}>
+    <div
+      className={styles.app}
+      data-nav-lock={navLock}
+      data-platform={platform}
+      data-maximized={isWindows && maximized ? "true" : undefined}
+    >
       <TopBar
         tabs={openTabs.map((tab) => ({
           relPath: tab.relPath,
@@ -2613,6 +2663,9 @@ export default function App() {
         sidebarCollapsed={sidebarCollapsed}
         panelOpen={panelOpen && !narrow}
         panelAvailable={!narrow}
+        platform={platform}
+        windowControls={windowControls}
+        onOpenVault={isWindows ? () => menuActionsRef.current.openVault() : undefined}
         onActivate={(relPath) => void selectDoc(relPath)}
         onClose={(relPath) => void closeTab(relPath)}
         onCreate={() => void createDoc()}
@@ -2725,14 +2778,14 @@ export default function App() {
               <div className={styles.contentEmpty}>
                 <p className={styles.emptyTitle}>还没有打开库</p>
                 <p className={styles.emptyHint}>
-                  按 ⌘O 打开一个文件夹。编辑、自动保存与冲突处理已可用——⌘S 手动保存。
+                  按 {hintKey("O")} 打开一个文件夹。编辑、自动保存与冲突处理已可用——{hintKey("S")} 手动保存。
                 </p>
               </div>
             )}
             {vault && !selected && (
               <div className={styles.contentEmpty}>
                 <p className={styles.emptyTitle}>未选择文档</p>
-                <p className={styles.emptyHint}>从左侧选择一篇笔记，或按 ⌘N 新建。</p>
+                <p className={styles.emptyHint}>从左侧选择一篇笔记，或按 {hintKey("N")} 新建。</p>
               </div>
             )}
             {selected && (
