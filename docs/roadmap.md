@@ -110,7 +110,7 @@
 | v0.5.3 | M3 收口补丁三（自查：8 脚本证据路径写死 / 证据复现说明 / 基线口径漂移） | `v0.5.3` |
 | v0.6.0 | M3b 视觉契约重写（语义色 / elevation / 动效 token / `<Button>` 组件层 / 硬编码收敛 / 选中语言 / 排版契约 / 证据链闭环） | `v0.6.0` |
 | v0.6.1 | M3b 热修复（视觉回归 runner 进程泄漏） | `v0.6.1` |
-| v0.6.2 | Windows 构建补丁（icon.ico 与 windows-schema 入库，Windows 可 dev/build）+ Windows 顶栏自绘（ADR-0026）；不含 Windows 验收 | `v0.6.2` |
+| v0.6.2 | Windows 构建补丁（icon.ico 与 windows-schema 入库，Windows 可 dev；`tauri build` 仍不可用——导出依赖钉住 arm64 macOS Pandoc）+ Windows 顶栏自绘（ADR-0026）；不含 Windows 验收 | `v0.6.2` |
 | v0.9.0 | M4 打磨 | `v0.9.0` |
 | v1.0.0 | macOS 发布 | `v1.0.0` |
 
