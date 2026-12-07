@@ -133,6 +133,8 @@ export const inkHighlighting = syntaxHighlighting(
     { tag: tags.strong, class: "cm-ink-strong" },
     { tag: tags.emphasis, class: "cm-ink-em" },
     { tag: tags.monospace, class: "cm-ink-inline-code" },
+    // GFM 删除线（v0.7.0 S4；spec §2.7.1「删除线」行的 Iris 渲染）
+    { tag: tags.strikethrough, class: "cm-ink-strike" },
     // —— 语法高亮（spec §3.5「语法高亮」：墨 / 次要 / 朱砂三档 + 字重）——
     { tag: tags.comment, class: "cm-ink-tok-comment" },
     // 语法标记（`#` / `*` / 反引号 / `>` / 列表标记等）用专用 token，与注释区分（v0.43）。

@@ -14,6 +14,7 @@ import {
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
+import { GFM } from "@lezer/markdown";
 import {
   blockIdExtension,
   programmaticEdit,
@@ -463,7 +464,11 @@ export function DocEditor({
           : []),
         sourceComp.of(sourceModeFacet.of(sourceMode)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
-        markdown(),
+        // v0.7.0 S4：GFM 基座（表格 / 任务列表 / 删除线 / 自动链接）。刻意**不**用
+        // lang-markdown 的 `markdownLanguage`——它额外带上下标与 emoji 短码，超出
+        // spec §2.7.1 的构造清单；这里只挂 GFM 扩展。围栏内部语法高亮需要语言包，
+        // 按 architecture §6「依赖最小化」本版本不引入（记录为残余）。
+        markdown({ extensions: GFM }),
         // v0.6.0 S8：正文排版契约（spec §3.5「正文」八类）。行装饰读语法树，
         // 只装饰视口内行；inkHighlighting 把 Lezer tag 映射到「墨/次要/朱砂」三档。
         typography,

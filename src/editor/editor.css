@@ -570,6 +570,17 @@
   font-style: italic;
 }
 
+/* GFM 删除线（v0.7.0 S4） */
+.cm-ink-strike {
+  text-decoration: line-through;
+}
+
+/* 任务列表只读复选框（v0.7.0 S4；spec §2.7.1：勾选状态不写回） */
+.cm-ink-task-box {
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+}
+
 /* 语法高亮：只用墨 / 次要 / 朱砂三档 + 字重，不引入第四种色相 */
 .cm-ink-tok-comment {
   color: var(--text-secondary);

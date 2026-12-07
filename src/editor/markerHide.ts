@@ -29,6 +29,7 @@ import {
 import {
   Decoration,
   EditorView,
+  WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
@@ -47,6 +48,7 @@ const MARKER_NAMES: ReadonlySet<string> = new Set([
   "CodeInfo",
   "QuoteMark",
   "ListMark",
+  "StrikethroughMark",
 ]);
 
 /** 「光标所在结构」：标记的显隐以这些节点为判据。 */
@@ -61,6 +63,7 @@ const OWNER_NAMES: ReadonlySet<string> = new Set([
   "SetextHeading2",
   "Emphasis",
   "StrongEmphasis",
+  "Strikethrough",
   "InlineCode",
   "FencedCode",
   "CodeBlock",
@@ -79,6 +82,38 @@ interface Marker {
   ownerTo: number;
   /** 整行隐身（含行尾换行）：Setext 下划线行用，避免只隐藏文本后留下空行。 */
   block: boolean;
+  /** `marker` = 语法标记隐身；`task` = 任务列表复选框（只读呈现）。 */
+  kind: "marker" | "task";
+  /** 任务列表的勾选状态（只读，不写回）。 */
+  checked: boolean;
+}
+
+/** 任务列表复选框：只读呈现，勾选状态不写回（改动需切源码模式，spec §2.7.1）。 */
+class TaskCheckbox extends WidgetType {
+  constructor(readonly checked: boolean) {
+    super();
+  }
+
+  eq(other: TaskCheckbox): boolean {
+    return other.checked === this.checked;
+  }
+
+  ignoreEvent(): boolean {
+    return false;
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = "cm-ink-task-box";
+    span.textContent = this.checked ? "☑" : "☐";
+    span.title = "任务列表（只读）：勾选状态不写回，改动请切源码模式";
+    span.setAttribute("role", "img");
+    span.setAttribute(
+      "aria-label",
+      this.checked ? "任务已完成（只读）" : "任务未完成（只读）",
+    );
+    return span;
+  }
 }
 
 interface MarkerState {
@@ -133,14 +168,21 @@ function collect(state: EditorState): Marker[] {
   const out: Marker[] = [];
   let cursor = 0;
 
-  const pushRaw = (from: number, to: number, owner: Span, block: boolean): void => {
+  const pushRaw = (
+    from: number,
+    to: number,
+    owner: Span,
+    block: boolean,
+    kind: "marker" | "task" = "marker",
+    checked = false,
+  ): void => {
     if (to <= from) return;
     // 让位：与既有 widget 区间相交即跳过（claimed 按 from 升序，cursor 单向前进）。
     while (cursor < claimed.length && claimed[cursor].to <= from) cursor += 1;
     for (let j = cursor; j < claimed.length && claimed[j].from < to; j += 1) {
       if (claimed[j].to > from) return;
     }
-    out.push({ from, to, ownerFrom: owner.from, ownerTo: owner.to, block });
+    out.push({ from, to, ownerFrom: owner.from, ownerTo: owner.to, block, kind, checked });
   };
 
   /** 行内标记：吸收其后的空白（`# ` / `> ` / `- `），否则隐藏后正文会多出前导空格。 */
@@ -165,6 +207,13 @@ function collect(state: EditorState): Marker[] {
         // 下划线行整行隐身（含行尾换行）：只隐藏文本会留下一个空行。
         const nextFrom = line.to < doc.length ? line.to + 1 : doc.length;
         pushRaw(line.from, nextFrom, { from: ref.from, to: ref.to }, true);
+        return;
+      }
+      if (name === "TaskMarker") {
+        // 任务列表 `[ ]` / `[x]`：只读复选框呈现，勾选不写回。
+        const owner = ownerOf(ref.node) ?? { from: ref.from, to: ref.to };
+        const raw = doc.sliceString(ref.from, ref.to);
+        pushRaw(ref.from, ref.to, owner, false, "task", /\[x\]/i.test(raw));
         return;
       }
       if (!MARKER_NAMES.has(name)) return;
@@ -194,6 +243,12 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
   const atomic: Array<Range<Decoration>> = [];
   for (const m of markers) {
     if (entered(state, m)) continue;
+    if (m.kind === "task") {
+      const box = Decoration.replace({ widget: new TaskCheckbox(m.checked) });
+      decos.push(box.range(m.from, m.to));
+      atomic.push(box.range(m.from, m.to));
+      continue;
+    }
     const deco = Decoration.replace(m.block ? { block: true } : {});
     decos.push(deco.range(m.from, m.to));
     // 整行替换由 CM6 的 block widget 语义处理光标，不重复登记为原子区间。

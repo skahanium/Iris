@@ -60,7 +60,8 @@
 
 - **前置**：v0.6.2 收口（Windows 构建补丁 + 顶栏自绘）已合入；契约缺口先补 spec 再实现（[ADR-0027](decisions.md)）。
 - **契约**：spec §3.1 标记显隐改为可实现口径（标记清单 / 严格 overlap 判据 / 源码模式与 `preserveRaw` / 对既有 widget 的让位 / 原子性 / 性能约束）；§3.1 新增 HTML 注释与原生 HTML 条；§3.5 正文补第 9 类「强调」并要求标记与注释染色可区分（新增 `--text-marker`）；新增 §2.7.1 标准 Markdown 构造清单与表格单元格内联子集。
-- **外壳**：标记显隐装饰层（复用 `sourceMode` / `preserveRaw` / 严格 overlap / 三阶段 StateField / `atomicRanges`）；强调契约落地与死类清理；HTML 注释折叠为徽记；GFM 基座（`@lezer/markdown` 提为直接依赖并锁版本）+ 围栏代码内部高亮；表格单元格内联语法。
+- **外壳**：标记显隐装饰层（复用 `sourceMode` / `preserveRaw` / 严格 overlap / 三阶段 StateField / `atomicRanges`）；强调契约落地与死类清理；HTML 注释折叠为徽记；GFM 基座（`@lezer/markdown` 提为直接依赖并锁版本，只挂 GFM 扩展——不用带上下标 / emoji 的 `markdownLanguage`）+ 删除线样式 + 任务列表只读复选框；表格单元格内联语法。
+- **已知残余**：围栏代码块**内部**语法高亮需要 `@codemirror/lang-*` 语言包，按 architecture §6「依赖最小化 / 每个抽象至少两处使用」本版本不引入；围栏与 info string 的显隐、§2.7 注册表渲染与退化已按契约落地。
 - **DoD**：标准 Markdown 标记在光标所在结构外全部隐身、源码模式全部可见；强调 / 删除线 / 任务列表 / 注释呈现与 spec §2.7.1 逐项一致；测试与视觉基线覆盖强调、注释与标记显隐（此前零覆盖）；`gates.sh` 全绿 + E1 实跑 + 输入延迟硬门槛与帧预算目标线不回归。
 - **风险**：换 GFM 基座会统一两棵并存的语法树（`blockIds` / `linkDisplay` / `linkHover` / `linkCompletion` 已独立用 GFM 树解析），须逐层复核表格双轨与让位；标记显隐会大面积改变正文像素，55 张 macOS 基线需重拍（`visual-baseline-win32/` 同步失效，Windows 验收仍在 v1.1）。
 - **状态（2026-12-07）**：阶段新建；契约层已先行（spec v0.43 + ADR-0027），实现未开始。

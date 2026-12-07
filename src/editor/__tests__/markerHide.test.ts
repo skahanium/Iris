@@ -8,8 +8,10 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown } from "@codemirror/lang-markdown";
+import { GFM } from "@lezer/markdown";
 import { afterEach, describe, expect, it } from "vitest";
 import { markerHideExtension } from "../markerHide";
+import { inkHighlighting, typography } from "../typography";
 import { sourceMode } from "../blockIds";
 import { preserveRaw } from "../linkDisplay";
 import { dialectField } from "../dialectField";
@@ -23,7 +25,10 @@ function mount(doc: string, opts: { source?: boolean; raw?: boolean } = {}): Edi
     state: EditorState.create({
       doc,
       extensions: [
-        markdown(),
+        markdown({ extensions: GFM }),
+        // 装全栈：排版层此前无任何测试覆盖（S6 缺口），本文件顺带锁住行类与行内标记类。
+        typography,
+        inkHighlighting,
         dialectField,
         markerHideExtension(),
         sourceMode.of(opts.source ?? false),
@@ -163,5 +168,39 @@ describe("语法标记显隐", () => {
     const text = view.dom.textContent ?? "";
     expect(text).not.toContain("##");
     expect(text).toContain("新标题");
+  });
+
+  it("GFM 删除线：~~ 标记显隐 + 文字带删除线样式", () => {
+    const doc = "~~删除线文本~~\n";
+    const view = mount(doc);
+    const text = textOutside(view);
+    expect(text).not.toContain("~~");
+    expect(text).toContain("删除线文本");
+    expect(view.dom.querySelector(".cm-ink-strike")).toBeTruthy();
+    // 光标进入结构 → 展开源码
+    expect(textAt(view, doc.indexOf("删除线文本"))).toContain("~~");
+  });
+
+  it("GFM 任务列表：只读复选框呈现，勾选状态不写回", () => {
+    const doc = "- [ ] 未完成\n- [x] 已完成\n";
+    const view = mount(doc);
+    const text = textOutside(view);
+    expect(text).not.toContain("[ ]");
+    expect(text).not.toContain("[x]");
+    expect(text).toContain("未完成");
+    expect(text).toContain("已完成");
+    const boxes = view.dom.querySelectorAll(".cm-ink-task-box");
+    expect(boxes.length).toBe(2);
+    expect(boxes[0].textContent).toBe("☐");
+    expect(boxes[1].textContent).toBe("☑");
+    // 文档未被改写（只读呈现）
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it("GFM 任务列表：光标进入列表项时展开源码", () => {
+    const doc = "- [ ] 未完成\n";
+    const view = mount(doc);
+    expect(textOutside(view)).not.toContain("[ ]");
+    expect(textAt(view, doc.indexOf("未完成"))).toContain("[ ]");
   });
 });
