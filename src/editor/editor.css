@@ -581,6 +581,22 @@
   font-family: var(--font-ui);
 }
 
+/* 表格单元格内联子集（v0.7.0 S5；spec §2.7.1） */
+.cm-ink-cell-link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.cm-ink-cell-hint {
+  margin-left: var(--sp-1);
+  padding: 0 var(--sp-0-5);
+  border: var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+}
+
 /* 语法高亮：只用墨 / 次要 / 朱砂三档 + 字重，不引入第四种色相 */
 .cm-ink-tok-comment {
   color: var(--text-secondary);
