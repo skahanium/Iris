@@ -37,6 +37,7 @@ import { inkHighlighting, typography } from "./typography";
 import { longformViewsExtension } from "./longformViews";
 import { tableViewsExtension } from "./tableViews";
 import { markerHideExtension } from "./markerHide";
+import { htmlBlocksExtension } from "./htmlBlocks";
 
 export interface DocEditorProps {
   text: string;
@@ -446,6 +447,9 @@ export function DocEditor({
         // v0.7.0 S1：标准 Markdown 语法标记显隐（spec §3.1 v0.43）。让位给既有 widget
         // （表格 / 公式 / 图 / callout / 交叉引用 / 脚注 / 行尾 ID），源码模式一律原文。
         markerHideExtension(),
+        // v0.7.0 S3：HTML 注释折叠为徽记（不进入正文、导出不含）；原生 HTML 块按原文
+        // 显示并标注（spec §3.1 v0.43 / §2.7.1）。
+        htmlBlocksExtension(),
         linkHoverExtension(),
         linkStatusComp.of(danglingLinksFacet.of(danglingLinks ?? new Set())),
         linkViewsComp.of(linkViewsFacet.of(linkViews ?? new Map())),

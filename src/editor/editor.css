@@ -583,6 +583,33 @@
   color: var(--text-marker);
 }
 
+/* ── HTML 注释折叠与原生 HTML 标注（v0.7.0 S3，spec §3.1 v0.43）─────────── */
+.cm-ink-comment-badge {
+  display: inline-block;
+  padding: 0 var(--sp-0-5);
+  border: var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+}
+
+/* 原生 HTML 块：按原文显示，只换字体与文字色，不套用正文排版类 */
+.cm-ink-html {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.cm-ink-html-label {
+  margin-right: var(--sp-1);
+  padding: 0 var(--sp-0-5);
+  border: var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+}
+
 .cm-ink-tok-keyword {
   color: var(--accent);
   font-weight: var(--fw-semibold);

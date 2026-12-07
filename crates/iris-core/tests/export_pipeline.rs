@@ -118,6 +118,64 @@ fn docx_and_typst_pipeline_smoke() {
     assert_eq!(before, fs::read(root.join("main.md")).unwrap());
 }
 
+/// v0.7.0 S3（spec §2.7.1「HTML 注释」三形态）：注释不进产物，且不影响正文与编号。
+///
+/// 此前导出侧无任何注释相关断言——注释是否泄漏到 docx / typst 全靠 Pandoc 的
+/// raw HTML 默认行为，没有测试锁住。
+#[test]
+fn html_comment_not_exported() {
+    require_deps();
+    let root = temp_dir("comment");
+    fs::write(root.join("a.png"), tiny_png()).unwrap();
+    let src = "# 标题\n\n<!-- 块级注释 SECRET_BLOCK -->\n\n![图](a.png){#fig:a}\n\n见 [@fig:a] 与 <!-- 行内注释 SECRET_INLINE --> 继续。\n\n## 二级\n";
+    fs::write(root.join("main.md"), src).unwrap();
+    let before = fs::read(root.join("main.md")).unwrap();
+
+    let dest = root.join("out.docx");
+    export_docx_to(
+        &pandoc(),
+        &root,
+        "main.md",
+        src,
+        &dest,
+        &[],
+        &root.join("res"),
+    )
+    .unwrap();
+    let text = docx_text_layer(&dest);
+    assert!(!text.contains("SECRET_BLOCK"), "docx 不应含块级注释：{text}");
+    assert!(
+        !text.contains("SECRET_INLINE"),
+        "docx 不应含行内注释：{text}"
+    );
+    assert!(text.contains("标题"), "正文必须保留：{text}");
+    assert!(text.contains("继续"), "注释前后的正文必须保留：{text}");
+
+    let dest = root.join("out.typst");
+    export_typst_to(
+        &pandoc(),
+        &root,
+        "main.md",
+        src,
+        &dest,
+        &[],
+        &root.join("res"),
+    )
+    .unwrap();
+    let typst = fs::read_to_string(&dest).unwrap();
+    assert!(!typst.contains("SECRET_BLOCK"), "typst 不应含块级注释：{typst}");
+    assert!(
+        !typst.contains("SECRET_INLINE"),
+        "typst 不应含行内注释：{typst}"
+    );
+    // 编号不受注释影响：图题注仍计为「图 1」且锚点保留
+    assert!(typst.contains("图 1"), "{typst}");
+    assert!(typst.contains("<fig:a>"), "{typst}");
+
+    // vault 零写入
+    assert_eq!(before, fs::read(root.join("main.md")).unwrap());
+}
+
 #[test]
 #[cfg(feature = "export-pdf")]
 fn golden_fixture_three_outputs() {
