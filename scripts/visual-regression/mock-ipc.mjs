@@ -17,8 +17,13 @@
 // 自动驱动（App.tsx 的 IRIS_TEST_HOOK 分支）。未实现的命令一律抛错，由调用方
 // try/catch 消化——这与真实「命令不存在」的行为一致。
 
-/** @returns {string} 注入源码 */
-export function mockIpcSource() {
+/**
+ * @param {string} [platform] 注入给 app.about 的 platform（决定前端走哪个平台分支）。
+ *   默认 darwin（macOS 基线）；Windows 基线传 windows-x86_64，让前端渲染 Windows 分支
+ *   （自绘标题栏的窗口控制簇等），否则 Windows 基线拍到的是 macOS 形态。
+ * @returns {string} 注入源码
+ */
+export function mockIpcSource(platform = "darwin") {
   return `(() => {
   // ── 冻结墙钟：视觉回归必须可复现 ────────────────────────────────────────
   // App 的保存态显示 \`已保存 HH:MM:SS\`（autosave.ts formatTime() 取 new Date()
@@ -195,7 +200,7 @@ export function mockIpcSource() {
         //   - 写真实版本又会让**每次版本号提升都强制重建全部基线**，把「像素/布局
         //     对拍」和「发版流程」耦在一起。
         // 视觉回归的职责是像素与布局，不是版本号；版本一致性由 check-version.sh 管。
-        return { ok: true, value: { name: "Iris", version: "0.0.0-vr", build: "visual-regression", platform: "darwin" } };
+        return { ok: true, value: { name: "Iris", version: "0.0.0-vr", build: "visual-regression", platform: ${JSON.stringify(platform)} } };
       }
       if (id === "app.openVault") {
         return { ok: true, value: { root: "/tmp/vault", name: "vault", docs: DOCS, warnings: [] } };

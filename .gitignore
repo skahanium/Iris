@@ -13,3 +13,4 @@ deps/
 
 # 视觉回归对拍失败时的现场图（调试用，不入库）
 docs/design/visual-baseline/*.actual.png
+docs/design/visual-baseline-*/*.actual.png

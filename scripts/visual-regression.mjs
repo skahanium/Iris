@@ -10,7 +10,14 @@
 // 零新增依赖：PNG 解码用 node:zlib，CDP 走 Node 内置 WebSocket。
 // 不进 gates.sh：需要 Chrome 与显示环境，按 perf-gui.sh 的先例作为按需/夜间工具。
 //
-// 基线落 docs/design/visual-baseline/（长期资产，不是里程碑证据目录）。
+// 平台维度（v0.6.2）：像素由「字体 + 光栅化器」决定，跨平台不可比——macOS 的
+// SF Pro/苹方 + CoreText 与 Windows 的 Segoe UI/微软雅黑 + DirectWrite 出的像素不同，
+// 所以基线按平台分目录，mock IPC 的 platform 随之切换（让该平台基线拍到的是该平台的
+// 前端分支）：
+//   darwin → docs/design/visual-baseline/（既有，零改动）
+//   其他   → docs/design/visual-baseline-<process.platform>/（如 win32）
+// 该平台基线目录不存在时显式 SKIP（exit 77），不伪装成 FAIL；生成方式是在该平台上
+// 设 CHROME_PATH 后跑一次 --update。基线是长期资产，不是里程碑证据目录。
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,7 +30,13 @@ import { decodePng, diffPng } from "./visual-regression/png.mjs";
 import { DRIVER_SOURCE, STATES, VIEWPORTS } from "./visual-regression/states.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const BASELINE_DIR = join(ROOT, "docs/design/visual-baseline");
+const PLATFORM = process.platform;
+const MOCK_PLATFORM =
+  PLATFORM === "win32" ? "windows-x86_64" : PLATFORM === "darwin" ? "darwin" : `${PLATFORM}-x86_64`;
+const BASELINE_DIR =
+  PLATFORM === "darwin"
+    ? join(ROOT, "docs/design/visual-baseline")
+    : join(ROOT, `docs/design/visual-baseline-${PLATFORM}`);
 const DEV_PORT = 5173;
 const DEV_URL = `http://localhost:${DEV_PORT}/`;
 
@@ -307,7 +320,7 @@ async function captureState(cdp, state, viewport, theme = "light") {
     );
     await cdp.send(
       "Page.addScriptToEvaluateOnNewDocument",
-      { source: `${mockIpcSource()}\n${DRIVER_SOURCE}` },
+      { source: `${mockIpcSource(MOCK_PLATFORM)}\n${DRIVER_SOURCE}` },
       sessionId,
     );
     const url = state.mode ? `${DEV_URL}?vr=${encodeURIComponent(state.mode)}` : DEV_URL;
@@ -424,6 +437,16 @@ async function captureState(cdp, state, viewport, theme = "light") {
 }
 
 async function main() {
+  // 该平台还没有基线：显式 SKIP（exit 77，gates 记 SKIP 不记 FAIL）。放在最前面，
+  // 免得为此白起一次 vite + headless Chrome。
+  if (!UPDATE && !existsSync(BASELINE_DIR)) {
+    console.log(`[vr] 平台 ${PLATFORM} 尚无基线：${BASELINE_DIR}`);
+    console.log(
+      "[vr] SKIP（exit 77）：在该平台上设 CHROME_PATH 后跑一次 `node scripts/visual-regression.mjs --update` 生成",
+    );
+    process.exit(77);
+  }
+
   const states = ONLY ? STATES.filter((s) => s.name === ONLY) : STATES;
   if (states.length === 0) {
     throw new Error(`--only ${ONLY} 未匹配任何状态。可选：${STATES.map((s) => s.name).join(", ")}`);
