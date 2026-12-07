@@ -2,9 +2,11 @@
 
 use iris_core::event::SelfWriteLog;
 use iris_core::index::Indexer;
+#[cfg(unix)]
 use iris_core::model::Actor;
 use iris_core::session::Session;
 use iris_core::vault::read_doc;
+#[cfg(unix)]
 use iris_core::write::{create_doc, write_doc};
 use std::fs;
 use std::path::PathBuf;

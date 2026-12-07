@@ -10,3 +10,9 @@
 
 # 里程碑证据的原始输出（gates/perf 等）不做空白检查：重定向与 diff 产出天然含行尾空格
 docs/**/evidence/** -whitespace
+
+# 语料与夹具必须字节精确：Rust 解析器与编辑器共享一致性语料（铁律 6），字节偏移对拍
+# 不能被 core.autocrlf 的 CRLF 转换破坏——tests/corpus/crlf.md 更是**故意**带 CRLF 的用例。
+tests/corpus/** -text
+tests/golden/** -text
+crates/iris-core/tests/fixtures/** -text

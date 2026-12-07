@@ -116,8 +116,11 @@ CARGO_VERSION="$(awk '
     exit
   }
 ' "$ROOT/Cargo.toml")"
-NODE_VERSION="$(node -e "process.stdout.write(require('$ROOT/package.json').version)")"
-TAURI_VERSION="$(node -e "process.stdout.write(require('$ROOT/src-tauri/tauri.conf.json').version)")"
+# node 在 Windows 上解析不了 MSYS 路径（`/d/iris` 会被当成 `D:\d\iris`）；有 cygpath 时
+# 转混合模式（`C:/iris`：盘符 + 正斜杠），否则（macOS / Linux）原样使用。
+NODE_ROOT="$(cygpath -m "$ROOT" 2>/dev/null || printf '%s' "$ROOT")"
+NODE_VERSION="$(node -e "process.stdout.write(require('$NODE_ROOT/package.json').version)")"
+TAURI_VERSION="$(node -e "process.stdout.write(require('$NODE_ROOT/src-tauri/tauri.conf.json').version)")"
 # AGENTS.md 版本纪律一节写着「当前版本：**X.Y.Z**」，与三处配置同属必须同步的版本号。
 AGENTS_VERSION="$(sed -n 's/.*当前版本：\*\*\([0-9][0-9.]*\)\*\*.*/\1/p' "$ROOT/AGENTS.md" 2>/dev/null | head -1)"
 # Cargo.lock 里 workspace 成员的版本也必须同步：`cargo --locked` 会拒绝版本不一致的

@@ -1,10 +1,15 @@
 //! 路径规范全项测试（S5 §4.2 / spec §2.9）。
 //! 契约：spec §2.9 跨平台路径与文件名规范。
 
+#[cfg(unix)]
 use iris_core::model::Actor;
 use iris_core::path::{normalize_nfc, resolve_rel, validate_rel_path};
-use iris_core::vault::{DocMeta, ScanWarningKind, detect_conflicts, scan_vault};
-use iris_core::write::{create_doc, write_doc};
+#[cfg(unix)]
+use iris_core::vault::scan_vault;
+use iris_core::vault::{DocMeta, ScanWarningKind, detect_conflicts};
+use iris_core::write::create_doc;
+#[cfg(unix)]
+use iris_core::write::write_doc;
 use std::fs;
 use std::path::PathBuf;
 
@@ -191,9 +196,11 @@ fn item7_non_utf8_filename_skipped_with_warning() {
     );
 }
 
-/// 8. 非法名（保留名 / 非法字符）→ 扫描报告 invalid_name，新建拒绝
+/// 8a. 非法名（保留名 / 非法字符）→ 扫描报告 invalid_name。
+/// 夹具要在磁盘上真的造出非法名，Windows 的 OS 直接拒绝（InvalidFilename），故只在 Unix 上跑。
+#[cfg(unix)]
 #[test]
-fn item8_invalid_name_reported_and_create_rejected() {
+fn item8_invalid_name_reported() {
     let v = TempVault::new();
     fs::write(v.root.join("a<b>.md"), b"x").unwrap();
     fs::write(v.root.join("CON.md"), b"x").unwrap();
@@ -204,6 +211,12 @@ fn item8_invalid_name_reported_and_create_rejected() {
         .filter(|w| w.kind == ScanWarningKind::InvalidName)
         .collect();
     assert_eq!(invalid.len(), 2, "扫描须报告非法名");
+}
+
+/// 8b. 新建拒绝非法名（纯命令层校验，不落盘，平台无关）。
+#[test]
+fn item8_create_rejected_for_invalid_name() {
+    let v = TempVault::new();
     assert_eq!(
         create_doc(&v.path(), "", "x>y", "").unwrap_err().code(),
         "INVALID_NAME"

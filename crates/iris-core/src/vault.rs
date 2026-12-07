@@ -692,6 +692,9 @@ mod tests {
         assert!(info.warnings.is_empty());
     }
 
+    // 非法名（`a<b>.md` / `CON.md`）在 Windows 上根本无法创建（OS 报 InvalidFilename），
+    // 夹具不成立，故只在 Unix 上跑；命令层的非法名拒绝见 tests/paths.rs item8b。
+    #[cfg(unix)]
     #[test]
     fn invalid_name_warned_but_collected() {
         let v = TempVault::new();
@@ -856,6 +859,9 @@ mod tests {
         );
     }
 
+    // `bad:name.png` 在 Windows 上会被 NTFS 当成备用数据流（文件 `bad` + 流 `name.png`），
+    // 夹具语义不成立，故只在 Unix 上跑；平台无关的「越界 folder 拒绝」拆到下一个用例。
+    #[cfg(unix)]
     #[test]
     fn file_list_warns_on_illegal_names_but_continues() {
         let v = TempVault::new();
@@ -870,6 +876,13 @@ mod tests {
                 .iter()
                 .any(|w| w.kind == ScanWarningKind::InvalidName && w.path == "bad:name.png")
         );
+    }
+
+    /// 越界 folder 参数必须拒绝（平台无关；v0.6.2 从上面用例拆出，Windows 也能跑）。
+    #[test]
+    fn file_list_rejects_parent_escape_folder() {
+        let v = TempVault::new();
+        v.write("ok.md", b"ok");
         assert_eq!(
             list_files(Path::new(&v.path()), Some("../x"))
                 .unwrap_err()

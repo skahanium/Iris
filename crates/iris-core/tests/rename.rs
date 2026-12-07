@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
 use iris_core::error::CoreError;
 use iris_core::resolver::LinkStatus;
 use iris_core::session::Session;

@@ -604,6 +604,9 @@ mod tests {
         assert_eq!(env.doc_count(), 0);
     }
 
+    // 符号链接替换：Windows 上创建符号链接需要特权（开发者模式 / 管理员），且 spec §2.9 的
+    // Windows 路径语义属 v1.1 真机验收，故本用例只在 Unix 上跑（此前在 Windows 上直接编译失败）。
+    #[cfg(unix)]
     #[test]
     fn watcher_symlink_replacement_removes_ghost_index_row() {
         let env = Env::new();

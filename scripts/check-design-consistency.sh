@@ -163,7 +163,7 @@ else:
     seen_compact: list[str] = []
     for path in css_files:
         css = path.read_text(encoding="utf-8")
-        rel = str(path.relative_to(root))
+        rel = path.relative_to(root).as_posix()
         for m in re.finditer(r"@media\s*\(max-width:\s*(\d+)px\)", css):
             width = int(m.group(1))
             if width not in allowed:
@@ -335,7 +335,7 @@ pseudo_expand: dict[str, set[str]] = {}
 
 for path in css_paths:
     css = path.read_text(encoding="utf-8")
-    rel = str(path.relative_to(root))
+    rel = path.relative_to(root).as_posix()
     # 剥离注释：否则 `/* —— xxx —— */ .sel` 的注释会被当成选择器的一部分
     css_nc = strip_comments(css)
     # 先收集伪元素外扩（SEL::after / SEL::before 带负 inset）
@@ -399,7 +399,7 @@ def enclosing_key(src: str, pos: int) -> str:
 
 for path in ts_paths:
     src = path.read_text(encoding="utf-8")
-    rel = str(path.relative_to(root))
+    rel = path.relative_to(root).as_posix()
     for m in TS_STYLE_RE.finditer(src):
         prop = m.group(1)
         value = m.group(2)
@@ -434,7 +434,7 @@ for path in ts_paths:
 # —— 5b) --muted 被 color 消费的中间变量 ——
 for path in css_paths:
     css = path.read_text(encoding="utf-8")
-    rel = str(path.relative_to(root))
+    rel = path.relative_to(root).as_posix()
     for m in re.finditer(r"(--[a-z0-9-]+)\s*:\s*([^;]*var\(\s*--muted[^;]*);", css):
         var_name = m.group(1)
         line_no = css[: m.start()].count("\n") + 1
@@ -522,7 +522,7 @@ for path in ts_paths:
     im = re.search(r'import styles from "\./(\w+)\.module\.css"', src)
     if not im:
         continue
-    css_rel = str((path.parent / f"{im.group(1)}.module.css").relative_to(root))
+    css_rel = (path.parent / f"{im.group(1)}.module.css").relative_to(root).as_posix()
     for m in re.finditer(r"<Button\b[^>]*\bsize=\"icon\"[^>]*>", src, re.S):
         cm = re.search(r"className=\{?\s*styles\.(\w+)", m.group(0))
         if cm:
@@ -540,7 +540,7 @@ def has_size_guarantee(body: str) -> bool:
 
 for path in css_paths:
     css = path.read_text(encoding="utf-8")
-    rel = str(path.relative_to(root))
+    rel = path.relative_to(root).as_posix()
     expanded = pseudo_expand.get(rel, set())
     for sel, body, line_no in pointer_selectors.get(rel, []):
         interactive_checked += 1
@@ -606,7 +606,7 @@ LH_EXEMPT = {"0", "1"}
 converge_hits = 0
 for path in css_paths:
     css = strip_comments(path.read_text(encoding="utf-8"))
-    rel = str(path.relative_to(root))
+    rel = path.relative_to(root).as_posix()
     for rx, label in (
         (BORDER_LITERAL_RE, "边框必须走 var(--border)"),
         (FW_LITERAL_RE, "font-weight 必须走 var(--fw-*)"),
@@ -626,7 +626,7 @@ for path in css_paths:
         )
 for path in ts_paths:
     src = path.read_text(encoding="utf-8")
-    rel = str(path.relative_to(root))
+    rel = path.relative_to(root).as_posix()
     for rx, label in (
         (BORDER_LITERAL_TS_RE, "边框必须走 var(--border)"),
         (FW_LITERAL_TS_RE, "fontWeight 必须走 var(--fw-*)"),
@@ -769,6 +769,13 @@ TSX
     fail=1
   fi
 
+  # BSD sed（macOS）用 `-i ""`，GNU sed（Linux / Git Bash）会把 "" 当成脚本并报错；
+  # 统一走临时文件 + mv，两边语义一致（自检必须能在两种 sed 下都跑）。
+  sed_i() { # sed_i <sed 表达式> <文件>
+    local expr="$1" file="$2"
+    sed "$expr" "$file" >"$file.tmp" && mv "$file.tmp" "$file"
+  }
+
   # expect_fail <说明> <改动函数> [存量债 JSON]
   expect_fail() {
     local name="$1" mutate="$2" legacy="${3:-$TMP/legacy-empty.json}"
@@ -788,21 +795,21 @@ TSX
   }
 
   expect_fail "mermaid 兜底值漂移" \
-    'sed -i "" "s/--ink: #2b2c2e/--ink: #000000/" "$TMP/src/design/tokens.css"'
+    'sed_i "s/--ink: #2b2c2e/--ink: #000000/" "$TMP/src/design/tokens.css"'
   expect_fail "未登记断点" \
     'printf "@media (max-width: 700px) { .d { color: red; } }\n" >>"$TMP/src/app/App.module.css"'
   expect_fail "字面量 font-size" \
-    'sed -i "" "s/font-size: var(--fs-sm);/font-size: 12px;/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/font-size: var(--fs-sm);/font-size: 12px;/" "$TMP/src/app/App.module.css"'
   expect_fail "字面量 padding" \
-    'sed -i "" "s/padding: var(--sp-2);/padding: 8px;/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/padding: var(--sp-2);/padding: 8px;/" "$TMP/src/app/App.module.css"'
   expect_fail "字面量 border-radius" \
-    'sed -i "" "s/border-radius: var(--radius-sm);/border-radius: 4px;/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/border-radius: var(--radius-sm);/border-radius: 4px;/" "$TMP/src/app/App.module.css"'
   expect_fail "未定义的自定义属性" \
-    'sed -i "" "s/color: var(--text-secondary);/color: var(--danger, red);/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/color: var(--text-secondary);/color: var(--danger, red);/" "$TMP/src/app/App.module.css"'
   expect_fail "--muted 作文字色" \
-    'sed -i "" "s/color: var(--text-secondary);/color: var(--muted);/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/color: var(--text-secondary);/color: var(--muted);/" "$TMP/src/app/App.module.css"'
   expect_fail "热区 < 24×24" \
-    'sed -i "" "s/min-width: 24px;/min-width: 16px;/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/min-width: 24px;/min-width: 16px;/" "$TMP/src/app/App.module.css"'
   # —— v0.5.2 新增负向断言 ——
   expect_fail "发丝类字面量 outline: 2px（HAIRLINE_PROPS 此前是死代码）" \
     'printf ".focus { outline: 2px solid red; }\n" >>"$TMP/src/app/App.module.css"'
@@ -838,7 +845,7 @@ TSX
   }
 
   expect_fail "未用组件的 14×14 图标按钮（组件豁免只覆盖 size=\"icon\"）" \
-    'sed -i "" "s/<Button size=\"icon\" className={styles.chipRemove} aria-label=\"移除\" \/>/<span className={styles.chipRemove} \/>/" "$TMP/src/shell/Icon.tsx"'
+    'sed_i "s/<Button size=\"icon\" className={styles.chipRemove} aria-label=\"移除\" \/>/<span className={styles.chipRemove} \/>/" "$TMP/src/shell/Icon.tsx"'
 
   expect_fail "边框字面量 1px solid var(--hairline)（规则 9）" \
     'printf ".b { border: 1px solid var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
