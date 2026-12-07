@@ -4,7 +4,7 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：**M1a、M1b、M2、M3（macOS）技术验收通过**（v0.2.0–v0.2.6 / v0.3.0–v0.3.1 / v0.4.0–v0.4.2 / v0.5.0，v0.5.1 为 M3 收口补丁、v0.5.2 为收口补丁二）；spec v0.41
+- 状态：**M1a、M1b、M2、M3（macOS）技术验收通过**（v0.2.0–v0.2.6 / v0.3.0–v0.3.1 / v0.4.0–v0.4.2 / v0.5.0，v0.5.1 为 M3 收口补丁、v0.5.2 为收口补丁二）；spec v0.42
 - 文档入口：[docs/README.md](docs/README.md)
 - M0 施工方案：[docs/m0/README.md](docs/m0/README.md)
 - M1a 收口入口：[docs/m1a/README.md](docs/m1a/README.md)（施工记录已归档）

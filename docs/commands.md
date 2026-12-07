@@ -57,6 +57,7 @@
 - 文档标签的打开/切换/关闭是宿主导航 chrome，不触碰内核；切换/关闭前复用保存守卫（`flushBeforeNavigate`），不新增 `doc.close` 命令。
 - `文件 > 打开文件夹…` 与 `⌘O` 复用已登记的 `app.openVault`；`文件 > 关闭标签页` 由宿主执行，不是插件命令。
 - 侧栏/右侧面板开关是宿主布局状态；面板开关仍复用内部命令 `panel.toggleBacklinks`，侧栏开关不新增命令。
+- 窗口控制按钮（最小化/最大化·还原/关闭）、顶栏拖拽区与双击最大化是宿主窗口 chrome，不触碰内核、不新增内核命令（v0.6.2，[ADR-0026](decisions.md)）。
 
 ## 只读 IPC（不注册为命令）
 
@@ -82,6 +83,14 @@
 | `view_query` | viewPath | 单视图查询（行/列/结构化错误与警告）；非视图 `NOT_FOUND` | M2 S2 |
 | `view_state_get` | — | 视图本地状态（`.iris/view_state.json`；坏文件回默认） | M2 S3 |
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
+
+## 窗口 chrome IPC（外壳专用，不进内核命令表）
+
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `window_chrome_rect` | maximize?: {x, y, width, height}（客户区坐标） | 上报最大化按钮矩形，供 Windows 命中测试返回 `HTMAXBUTTON`（Snap Layout）；未上报时该能力关闭 | v0.6.2 |
+
+窗口控制本身走 Tauri 核心窗口 API（`minimize` / `toggleMaximize` / `close` / `isMaximized`），权限在 `src-tauri/capabilities/default.json` 声明；本 IPC 只传递几何信息，不读写 vault、不触碰内核。
 
 ## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
 
@@ -326,3 +335,4 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - M2 S0–S3 自检（spec v0.29）：`view_query` 返回增补 `warnings`（未知 layout 等警告不清行集）；字段名放宽为 Unicode；`view.state` 增补 `collapse?` 且非法列名必须 `INVALID_PARAMS`；`views_list`/`view_query` 入册 `VAULT_NOT_FOUND`。
 - v0.4.1 补丁修订（spec v0.31 / ADR-0015）：`view_query` 返回增补 `folder` / `row_type`（后者为 `view.addRow` 的实际行类型），`fields` 键集补 `group`，无 `limit` 时 5000 行服务端上限，疑似视图返回结构化 `errors` 而非 `NOT_FOUND`；`view.addRow` 改为按 `row_type` 建行并返回 `visible`，不再写死 `type: note`；`view.create` 新增可选 `row_type` 参数、模板带最小 `columns` 且 `name`/`folder`/`row_type` 走 canonical YAML；`view.state` 的 `columns` 数值钳制不报错；新增内部命令 `index.verify`（全量 hash 校验）；对账增加带时间预算的内容 hash 校验（`IndexStatus.verified_docs` / `verify_partial`）；事件表补批次合并口径。
 - M3 命令（`export.docx` / `export.pdf` / `export.typst`，参数增补 `assets?`）与只读 IPC `export_assets_get`、事件 `export.progress` / `export.done` 已于 S0（spec v0.32）冻结参数/返回/错误码，见「M3 S0 契约冻结」节；**S2 已实现内核侧并与本文件对账**（session `export_doc`/`export_assets_get`，`EXPORT_FAILED`/`EXPORT_DEPENDENCY` 已入 `error.rs`），UI 接线归 S6。
+- v0.6.2 新增外壳 IPC `window_chrome_rect`（窗口 chrome 几何上报）与「宿主 UI 行为」的窗口控制条目；无新增内核命令（[ADR-0026](decisions.md)）。
