@@ -6,6 +6,7 @@
 *.woff binary
 *.woff2 binary
 *.png binary
+*.ico binary
 
 # 里程碑证据的原始输出（gates/perf 等）不做空白检查：重定向与 diff 产出天然含行尾空格
 docs/**/evidence/** -whitespace
