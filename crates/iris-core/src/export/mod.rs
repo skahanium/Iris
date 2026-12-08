@@ -30,6 +30,16 @@ pub const PANDOC_VERSION_PIN: &str = "3.14";
 /// 导出进度回调（phase, pct）：只在真实阶段边界发射，供 `export.progress` 用。
 pub type Progress<'a> = &'a mut dyn FnMut(&str, u8);
 
+/// `_to` 便捷包装的可选输入（v0.8.0）：把 assets / resource_dir / numbering 收成一处，
+/// 避免 `export_*_to` 的签名超过 clippy 的 7 参数上限（完整形态仍是 `ExportJob`）。
+pub struct ExportInputs<'a> {
+    pub assets: &'a [ExportAsset],
+    /// 物化资源（图片 / mermaid SVG）落盘目录（导出临时目录，非 vault）
+    pub resource_dir: &'a Path,
+    /// 是否写章节编号（spec v0.45 §2.8；缺省语义 = false）
+    pub numbering: bool,
+}
+
 /// 一次导出的全部输入（避免 8 参数签名；`session.export_doc` 与测试共用）。
 pub struct ExportJob<'a> {
     pub pandoc: &'a Path,
@@ -39,6 +49,8 @@ pub struct ExportJob<'a> {
     pub dest: &'a Path,
     pub assets: &'a [ExportAsset],
     pub resource_dir: &'a Path,
+    /// 是否写章节编号（v0.8.0，spec v0.45 §2.8；缺省语义 = false）。
+    pub numbering: bool,
 }
 
 fn repair_hint(detail: &str) -> String {
@@ -180,6 +192,7 @@ fn typst_source(
     text: &str,
     assets: &[ExportAsset],
     resource_dir: &Path,
+    numbering: bool,
 ) -> Result<(String, String), CoreError> {
     let filtered = filter_document(
         root,
@@ -188,6 +201,7 @@ fn typst_source(
         ExportTarget::Typst,
         assets,
         resource_dir,
+        numbering,
     )?;
     let out = run_pandoc(pandoc, &typst_args(resource_dir), &filtered)?;
     let source =
@@ -203,8 +217,18 @@ pub fn export_typst_source(
     text: &str,
     assets: &[ExportAsset],
     resource_dir: &Path,
+    numbering: bool,
 ) -> Result<String, CoreError> {
-    typst_source(pandoc, root, doc_path, text, assets, resource_dir).map(|(s, _)| s)
+    typst_source(
+        pandoc,
+        root,
+        doc_path,
+        text,
+        assets,
+        resource_dir,
+        numbering,
+    )
+    .map(|(s, _)| s)
 }
 
 /// dest 的同目录临时文件（原子落盘用）。
@@ -245,8 +269,7 @@ pub fn export_docx_to(
     doc_path: &str,
     text: &str,
     dest: &Path,
-    assets: &[ExportAsset],
-    resource_dir: &Path,
+    inputs: ExportInputs<'_>,
 ) -> Result<(), CoreError> {
     export_docx(
         ExportJob {
@@ -255,8 +278,9 @@ pub fn export_docx_to(
             doc_path,
             text,
             dest,
-            assets,
-            resource_dir,
+            assets: inputs.assets,
+            resource_dir: inputs.resource_dir,
+            numbering: inputs.numbering,
         },
         &mut |_, _| {},
     )
@@ -271,6 +295,7 @@ pub fn export_docx(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Cor
         ExportTarget::Docx,
         job.assets,
         job.resource_dir,
+        job.numbering,
     )?;
     progress("pandoc", 60);
     let tmp = temp_sibling(job.dest)?;
@@ -297,8 +322,7 @@ pub fn export_typst_to(
     doc_path: &str,
     text: &str,
     dest: &Path,
-    assets: &[ExportAsset],
-    resource_dir: &Path,
+    inputs: ExportInputs<'_>,
 ) -> Result<(), CoreError> {
     export_typst(
         ExportJob {
@@ -307,8 +331,9 @@ pub fn export_typst_to(
             doc_path,
             text,
             dest,
-            assets,
-            resource_dir,
+            assets: inputs.assets,
+            resource_dir: inputs.resource_dir,
+            numbering: inputs.numbering,
         },
         &mut |_, _| {},
     )
@@ -323,6 +348,7 @@ pub fn export_typst(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Co
         job.text,
         job.assets,
         job.resource_dir,
+        job.numbering,
     )?;
     progress("pandoc", 70);
     atomic_write(job.dest, source.as_bytes())
@@ -383,8 +409,7 @@ pub fn export_pdf_to(
     doc_path: &str,
     text: &str,
     dest: &Path,
-    assets: &[ExportAsset],
-    resource_dir: &Path,
+    inputs: ExportInputs<'_>,
 ) -> Result<(), CoreError> {
     export_pdf(
         ExportJob {
@@ -393,8 +418,9 @@ pub fn export_pdf_to(
             doc_path,
             text,
             dest,
-            assets,
-            resource_dir,
+            assets: inputs.assets,
+            resource_dir: inputs.resource_dir,
+            numbering: inputs.numbering,
         },
         &mut |_, _| {},
     )
@@ -410,6 +436,7 @@ pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Core
         job.text,
         job.assets,
         job.resource_dir,
+        job.numbering,
     )?;
     progress("pandoc", 50);
     let resources = collect_resources(&filtered, job.resource_dir);

@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "comment": "M2 设置面板薄壳取值边界（spec §3.5；S1 实现与测试共用）。",
+  "version": 2,
+  "comment": "M2 设置面板薄壳取值边界（spec §3.5；S1 实现与测试共用）。v0.8.0 起五项：新增章节编号开关。",
   "theme": {
     "values": [
       "light",
@@ -28,5 +28,9 @@
       "version",
       "build"
     ]
+  },
+  "headingNumbering": {
+    "default": false,
+    "comment": "v0.8.0（M3d，ADR-0029）：默认关；只作用于章编号线（图/表题注编号不受影响）。非布尔值回退默认。"
   }
 }

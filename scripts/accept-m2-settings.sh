@@ -102,7 +102,10 @@ data = hits[-1]["data"]
 assert data.get("theme") in ("light", "dark"), data
 assert 15 <= data.get("fontSize", 0) <= 21, data
 assert 48 <= data.get("contentWidth", 0) <= 96, data
-print(data["theme"], data["fontSize"], data["contentWidth"])
+# v0.8.0：第五项「章节编号」开关（布尔；旧 marker 缺字段时按默认 false）。
+numbering = data.get("headingNumbering", False)
+assert isinstance(numbering, bool), data
+print(data["theme"], data["fontSize"], data["contentWidth"], "true" if numbering else "false")
 PY
 }
 
@@ -127,8 +130,8 @@ raise SystemExit(f"没有 {step}/{key}")
 PY
 }
 
-assert_prefs() { # step, theme, fontSize, contentWidth
-  python3 - "$EV/markers.jsonl" "$1" "$2" "$3" "$4" <<'PY'
+assert_prefs() { # step, theme, fontSize, contentWidth, numbering(true|false)
+  python3 - "$EV/markers.jsonl" "$1" "$2" "$3" "$4" "$5" <<'PY'
 import json, sys
 
 path, step = sys.argv[1], sys.argv[2]
@@ -139,6 +142,8 @@ data = hits[-1]["data"]
 assert data.get("theme") == sys.argv[3], data
 assert data.get("fontSize") == int(sys.argv[4]), data
 assert data.get("contentWidth") == int(sys.argv[5]), data
+# v0.8.0：章节编号开关
+assert data.get("headingNumbering", False) == (sys.argv[6] == "true"), data
 print(f"{step}_ok=true")
 PY
 }
@@ -281,9 +286,9 @@ echo "点击齿轮打开设置…"
 wait_marker '"step":"settings_opened"' 80 || die "app.openSettings 未打开设置浮层"
 wait_marker '"step":"settings_geometry"' 80 || die "settings_geometry 未输出"
 sleep 0.35  # 等 160ms 进入动画结束后的第二次几何测量
-read -r INIT_THEME INIT_FS INIT_W <<<"$(read_prefs appearance_loaded)" ||
+read -r INIT_THEME INIT_FS INIT_W INIT_NUMBERING <<<"$(read_prefs appearance_loaded)" ||
   die "初始偏好 marker 不可用"
-echo "初始偏好：theme=$INIT_THEME fontSize=$INIT_FS contentWidth=$INIT_W"
+echo "初始偏好：theme=$INIT_THEME fontSize=$INIT_FS contentWidth=$INIT_W numbering=$INIT_NUMBERING"
 
 # 按当前值选择不会撞边界的改动（E1 在同一 WebView 数据目录重复跑也成立）。
 if [ "$INIT_THEME" = "dark" ]; then
@@ -308,7 +313,15 @@ else
   WIDTH_CONTROL=width-minus
 fi
 
-echo "改主题/字号/栏宽 → $TARGET_THEME/$TARGET_FS/${TARGET_W}…"
+# v0.8.0：章节编号开关翻转（初始 true → 关，false → 开）
+if [ "$INIT_NUMBERING" = "true" ]; then
+  TARGET_NUMBERING=false
+else
+  TARGET_NUMBERING=true
+fi
+NUMBERING_CONTROL=heading-numbering
+
+echo "改主题/字号/栏宽/章节编号 → $TARGET_THEME/$TARGET_FS/${TARGET_W}/numbering=${TARGET_NUMBERING}…"
 "$CLICK" $(geometry_xy settings_geometry "$THEME_CONTROL")
 wait_step_field settings_changed "\"theme\":\"$TARGET_THEME\"" 80 || die "主题未切换"
 "$CLICK" $(geometry_xy settings_geometry "$FONT_CONTROL")
@@ -318,6 +331,10 @@ wait_step_field settings_changed "\"fontSize\":$TARGET_FS" 80 || die "正文字�
 "$CLICK" $(geometry_xy settings_geometry "$WIDTH_CONTROL")
 wait_step_field settings_changed "\"contentWidth\":$TARGET_W" 80 || die "正文栏宽未到 $TARGET_W"
 
+"$CLICK" $(geometry_xy settings_geometry "$NUMBERING_CONTROL")
+wait_step_field settings_changed "\"headingNumbering\":$TARGET_NUMBERING" 80 || die "章节编号未切到 $TARGET_NUMBERING"
+echo "  ✓ 章节编号已切到 ${TARGET_NUMBERING}（settings_changed + settings_effective 均已断言）"
+wait_step_field settings_effective "\"heading_numbering\":$TARGET_NUMBERING" 40 || die "章节编号未即时生效"
 wait_step_field settings_effective "\"theme_attr\":\"$TARGET_THEME\"" 40 || die "主题未即时生效"
 wait_step_field settings_effective "\"fs_prose\":\"${TARGET_FS}px\"" 40 || die "字号未即时生效"
 wait_step_field settings_effective "\"content_width\":\"${TARGET_W}ch\"" 40 || die "栏宽未即时生效"
@@ -339,7 +356,8 @@ kill_app
 sleep 0.5
 launch
 wait_marker_new editor_ready "${READY_BEFORE:-0}" 200 || die "重启后 editor_ready 超时"
-assert_prefs appearance_loaded "$TARGET_THEME" "$TARGET_FS" "$TARGET_W" || die "重启后偏好未保持"
+assert_prefs appearance_loaded "$TARGET_THEME" "$TARGET_FS" "$TARGET_W" "$TARGET_NUMBERING" || die "重启后偏好未保持"
+wait_step_field appearance_effective "\"heading_numbering\":$TARGET_NUMBERING" 40 || die "重启后章节编号未恢复"
 wait_step_field appearance_effective "\"theme_attr\":\"$TARGET_THEME\"" 40 || die "重启后主题未恢复"
 wait_step_field appearance_effective "\"fs_prose\":\"${TARGET_FS}px\"" 40 || die "重启后字号未恢复"
 wait_step_field appearance_effective "\"content_width\":\"${TARGET_W}ch\"" 40 || die "重启后栏宽未恢复"
@@ -372,6 +390,7 @@ cp "$EV/settings-narrow.png" "$OUT/m2-settings-narrow.png"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "app=$APP"
   echo "prefs_after_restart=$TARGET_THEME/$TARGET_FS/$TARGET_W"
+  echo "heading_numbering_after_restart=$TARGET_NUMBERING"
   echo "vault_sha256_unchanged=true"
   echo "narrow_800x560_fits=true"
   echo "ok=E1"
@@ -388,7 +407,7 @@ kill_app
 RESTORE_EV="$WORK/restore-ev"
 mkdir -p "$RESTORE_EV"
 IRIS_TEST_HOOK=1 IRIS_TEST_VAULT="$VAULT" IRIS_TEST_DOC="a.md" \
-IRIS_TEST_SETTINGS_DRIVE="$INIT_THEME:$INIT_FS:$INIT_W" \
+IRIS_TEST_SETTINGS_DRIVE="$INIT_THEME:$INIT_FS:$INIT_W:$INIT_NUMBERING" \
 IRIS_EVIDENCE_DIR="$RESTORE_EV" IRIS_AUDIT_DIR="$WORK/audit" \
   "$APP" >"$WORK/restore.log" 2>&1 &
 APP_PID=$!

@@ -38,9 +38,9 @@
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 |
 | `view.state` | viewPath, columns?, sort?, clearSort?, collapse? | 写视图本地状态（列宽/排序/折叠，落 `.iris/view_state.json`） | 内部 | M2 S3 |
 | `property.set` | doc, key, value, expectedHash | 写回属性 | 内部 | M1b |
-| `export.docx` | doc, dest, assets? | 导出 docx（assets 为 mermaid SVG 资源，见 M3 S0 冻结） | 公共 | M3 |
-| `export.pdf` | doc, dest, assets? | 导出 PDF（同上） | 公共 | M3 |
-| `export.typst` | doc, dest, assets? | 导出 Typst 源（调试与黄金样例） | 内部 | M3 |
+| `export.docx` | doc, dest, assets?, numbering? | 导出 docx（assets 为 mermaid SVG 资源，见 M3 S0 冻结；`numbering` 见 v0.8.0 增补） | 公共 | M3 |
+| `export.pdf` | doc, dest, assets?, numbering? | 导出 PDF（同上） | 公共 | M3 |
+| `export.typst` | doc, dest, assets?, numbering? | 导出 Typst 源（调试与黄金样例） | 内部 | M3 |
 | `table.mergeCells` | — | 合并表格组件中当前选中的连续单元格；产生合并时升格为 HTML table 块（spec §2.7，合并不丢） | 公共 | M3 |
 | `table.splitCell` | — | 拆分当前单元格的合并；全部合并拆除且可由 GFM 表达时降格回 GFM 表格 | 公共 | M3 |
 | `table.insertRowAbove` | — | 在当前行上方插入空行 | 公共 | M3 |
@@ -184,7 +184,7 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 
 - 状态：M2 S1 已登记进命令注册表（无 vault 亦可执行）；齿轮与命令面板共用。
 - 参数：无。`when`：无（应用级，无 vault 亦可开）。
-- 返回：`{action: "openSettings"}`（宿主意图；外壳渲染设置浮层，内部字段为四项：主题深浅/正文字号/正文栏宽/关于）。
+- 返回：`{action: "openSettings"}`（宿主意图；外壳渲染设置浮层，内部字段为**五项**（v0.8.0 起，spec v0.45 §3.5）：主题深浅/正文字号/正文栏宽/**章节编号（开关，默认关）**/关于）。
 - 错误：无（除 `INTERNAL`）。偏好读写失败在设置面板内提示并回退默认，不作为命令失败。
 - 关于数据：面板复用 `app.about` 的 `{name, version, build, platform}`；`build` 为 `IRIS_BUILD_ID` 或 debug/release 标识（只读，不含机器信息）。
 
@@ -270,7 +270,7 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 
 ### `export.docx` / `export.pdf` / `export.typst`（公共 / 公共 / 内部 · M3 S2 实现）
 
-- 参数：`doc: string`（vault 相对 `.md`）、`dest: string`（目标文件路径，**必须在 vault 外**——导出物不是 vault 数据）、`assets?: {key: string, svg: string}[]`（mermaid 预渲染资源；无 mermaid 文档可省略）。
+- 参数：`doc: string`（vault 相对 `.md`）、`dest: string`（目标文件路径，**必须在 vault 外**——导出物不是 vault 数据）、`assets?: {key: string, svg: string}[]`（mermaid 预渲染资源；无 mermaid 文档可省略）、**`numbering?: boolean`（v0.8.0 增补，spec v0.45 §2.8）：是否在产物中写章节编号；缺省 `false`（= 不写标题编号、`[@sec:id]` 写标题文字）。该参数只作用于**章**编号线，图/表题注编号不受影响；类型错误返回 `INVALID_PARAMS`，不得静默视为缺省（见本文件「约定」）。**
 - `dest` 校验（v0.35）：非空、非目录、父目录必须存在、扩展名必须与 `format` 一致（`docx`/`pdf`/`typst`）、**不得落在 vault 内**（vault 零写入，且不得覆盖源文档）；任一不满足 → `INVALID_PARAMS`。
 - 语义：导出输入永远是磁盘文本——调用方须先 `ensureSaved`（活动文档按 spec §3.1 处理）；管线与产物见 spec §2.8（docx = Pandoc；PDF = Pandoc→Typst 源→typst crate；`export.typst` 只产 Typst 源）。vault 与源文档零写入；图片与 mermaid SVG 全部物化到导出临时目录（Drop 清理），Pandoc 的 `--resource-path` 只指向该目录。
 - `assets` 口径：`key` 必须来自 `export_assets_get` 的返回（同一请求内配对）；`svg` 非 `<svg` 开头、含 mermaid 围栏但缺对应资源、或 SVG 无法被 typst/Pandoc 消费 → 一律 **`EXPORT_FAILED` 显式失败**，不落空图、不静默降级为代码块（spec §2.8）。

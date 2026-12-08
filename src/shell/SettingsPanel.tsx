@@ -1,5 +1,6 @@
 // 设置面板薄壳（M2 S1，spec §3.5 / 设计屏 6）。
-// 只有四项：主题深浅、正文字号、正文栏宽、关于；偏好为应用级，不写 vault。
+// 五项（v0.8.0 起，spec §3.5）：主题深浅、正文字号、正文栏宽、章节编号（开关，默认关）、关于；
+// 偏好为应用级，不写 vault。
 // 浮层语言复用共享 Modal：半透明墨色遮罩、焦点陷阱、Esc 关闭。
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -105,6 +106,11 @@ export function SettingsPanel({
     if (contentWidth === prefs.contentWidth) return;
     onChange({ contentWidth });
     onMarker?.("settings_content_width", { contentWidth });
+  };
+  const setHeadingNumbering = (on: boolean) => {
+    if (on === prefs.headingNumbering) return;
+    onChange({ headingNumbering: on });
+    onMarker?.("settings_heading_numbering", { headingNumbering: on });
   };
 
   return (
@@ -273,8 +279,33 @@ export function SettingsPanel({
                 </div>
               </div>
 
+              <div className={styles.row}>
+                <div className={styles.copy}>
+                  <div className={styles.label}>章节编号</div>
+                  <div className={styles.hint}>
+                    开启后为 H1–H3 标题自动编号（1 / 1.1 / 1.1.1）。默认关闭；图/表题注编号不受影响。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={prefs.headingNumbering}
+                  aria-label="章节编号"
+                  className={styles.switch}
+                  data-settings-control="heading-numbering"
+                  onClick={() => setHeadingNumbering(!prefs.headingNumbering)}
+                >
+                  <span className={styles.switchTrack} aria-hidden="true">
+                    <span className={styles.switchKnob} />
+                  </span>
+                  <span className={styles.switchState}>
+                    {prefs.headingNumbering ? "已开启" : "已关闭"}
+                  </span>
+                </button>
+              </div>
+
               <p className={styles.note}>
-                字体与段首缩进暂不可调。主题深浅、正文字号与正文栏宽会立即生效。
+                字体与段首缩进暂不可调。主题深浅、正文字号、正文栏宽与章节编号会立即生效。
               </p>
             </>
           ) : (

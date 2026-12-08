@@ -2,8 +2,8 @@
 # 视觉基线发布门（macOS，E1）：真实应用 + 真实 WKWebView + 窗口级截图 + marker 断言。
 #
 # 与 scripts/visual-regression.mjs 的分工：
-#   - visual-regression.mjs：headless Chrome + mock IPC，33 个状态 × 2 视口 = 43 张 light
-#     + 11 个状态额外跑 dark（14 张）= 57 张基线图，
+#   - visual-regression.mjs：headless Chrome + mock IPC，34 个状态 × 2 视口 = 44 张 light
+#     + 12 个状态额外跑 dark（15 张）= 59 张基线图，
 #     逐像素对拍 docs/design/visual-baseline/，是**内环**防回归手段（秒级、可本地跑）。
 #   - 本脚本：真实 Tauri 应用 + 真实 WKWebView，窗口级截图 + marker 机器断言，
 #     是**发布门**——补的是 headless Chromium 与 WKWebView 的渲染差异
@@ -358,6 +358,33 @@ PYEOF
 )"
 [ -n "$THEME" ] || die "appearance_effective 缺 theme_attr"
 echo "  ✓ appearance_effective.theme_attr = ${THEME}"
+# v0.8.0：章节编号按偏好断言——偏好关（默认）时 heading_number 必须为 0，开启时 ≥1。
+# 计数来自 longform_views_rendered（DocEditor.onLongformViewsRendered）。
+wait_marker "longform_views_rendered" 200 || die "未收到 longform_views_rendered marker"
+VIEWS="$(grep '"step":"longform_views_rendered"' "$MARKERS" | tail -1)"
+HN="$("$PY" - "$VIEWS" <<'PY'
+import json, sys
+try:
+    print(json.loads(sys.argv[1]).get("data", {}).get("heading_number", 0))
+except Exception:
+    print(0)
+PY
+)"
+NUMB_ON="$("$PY" - "$(grep '"step":"appearance_effective"' "$MARKERS" | tail -1)" <<'PY'
+import json, sys
+try:
+    d = json.loads(sys.argv[1]).get("data", {})
+    print("on" if (d.get("heading_numbering") or d.get("headingNumbering")) else "off")
+except Exception:
+    print("off")
+PY
+)"
+if [ "$NUMB_ON" = "on" ]; then
+  [ "${HN:-0}" -ge 1 ] || die "章节编号偏好开启但 heading_number = ${HN}（应 ≥1）"
+else
+  [ "${HN:-0}" -eq 0 ] || die "章节编号偏好关闭但 heading_number = ${HN}（应为 0）"
+fi
+echo "  ✓ 章节编号（偏好 ${NUMB_ON}）：heading_number = ${HN}"
 
 HASH_AFTER="$(hash_vault)"
 [ "$HASH_BEFORE" = "$HASH_AFTER" ] || die "视觉基线验收改动了 vault 文件"
@@ -389,7 +416,9 @@ echo "$HASH_AFTER" >"$DEST/vb-vault-after.sha256"
   echo "vault_unchanged=$([ "$HASH_BEFORE" = "$HASH_AFTER" ] && echo yes || echo no)"
   echo "machine_assertions=longform_rendered(5x>=1),syntax_rendered(task_box>=2,comment_badge/fm_badge/strike/strong/em/inline_code/html_label>=1,marker_visible=0),appearance_effective.theme_attr,vault_sha256"
   echo "syntax_marker_visible=${MARKER_VISIBLE}"
-  echo "note=headless 内环见 scripts/visual-regression.mjs（33 状态 × 2 视口 = 43 张 light + 14 张 dark = 57 张基线图，逐像素对拍）"
+  echo "heading_numbering_pref=${NUMB_ON}"
+  echo "heading_number_count=${HN}"
+  echo "note=headless 内环见 scripts/visual-regression.mjs（34 状态 × 2 视口 = 44 张 light + 15 张 dark = 59 张基线图，逐像素对拍）"
 } >"$DEST/vb-summary.txt"
 
 echo "✓ 视觉基线发布门通过；证据：$DEST"

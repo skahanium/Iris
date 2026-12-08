@@ -5,7 +5,7 @@ import { describe, expect, it, afterEach } from "vitest";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
-import { sourceMode } from "../blockIds";
+import { headingNumbering, sourceMode } from "../blockIds";
 import { analyzeDialect, type DialectStructure } from "../dialect";
 import {
   invalidLinks,
@@ -53,7 +53,7 @@ const views: EditorView[] = [];
 
 function mount(
   doc: string,
-  opts: { narrow?: boolean; source?: boolean } = {},
+  opts: { narrow?: boolean; source?: boolean; numbering?: boolean } = {},
 ): EditorView {
   const orig = window.matchMedia;
   if (opts.narrow) {
@@ -78,6 +78,8 @@ function mount(
         linkDisplayExtension(),
         longformViewsExtension(),
         sourceMode.of(opts.source ?? false),
+        // v0.8.0：章节编号开关，缺省关（与偏好默认一致）。
+        headingNumbering.of(opts.numbering ?? false),
         missingAssets.of(new Map()),
         invalidLinks.of(new Map()),
         preserveRaw.of(false),
@@ -114,7 +116,7 @@ function settleAsync(): Promise<void> {
 
 describe("S4 渲染：编号与题注", () => {
   it("标题自动编号 / 图题注 / 表题注取解析层计数", async () => {
-    const view = mount(FIXTURE);
+    const view = mount(FIXTURE, { numbering: true });
     const dom = view.contentDOM;
     const headingNumbers = [...dom.querySelectorAll(".cm-heading-number")].map(
       (el) => el.textContent,
@@ -150,9 +152,48 @@ describe("S4 渲染：编号与题注", () => {
   });
 });
 
+describe("章节编号开关（v0.8.0，spec §2.7 / §3.5）", () => {
+  it("默认关闭：不渲染编号，[@sec:id] 渲染为目标标题文字；图/表题注编号不受影响", () => {
+    const view = mount(FIXTURE);
+    const dom = view.contentDOM;
+    expect([...dom.querySelectorAll(".cm-heading-number")]).toEqual([]);
+    expect(count(view, "heading-number")).toBe(0);
+    const labels = [...dom.querySelectorAll(".cm-crossref, .cm-crossref-dangling")].map(
+      (el) => el.textContent,
+    );
+    // 章引用不再显示「1 节」，而是目标标题文字（与 {-} 目标同一口径）；
+    // 图/表引用照旧（开关只作用于章编号线）。
+    expect(labels).toEqual([
+      "图 1",
+      "图 1",
+      "表 1",
+      "第一章",
+      "未编号摘要",
+      "gone（目标已删除）",
+    ]);
+    expect(texts(view)).toContain("图 1 · 流程示意");
+    expect(texts(view)).toContain("表 1 · 参数量对比");
+  });
+
+  it("开启后与解析层同源（编号 widget 与「N 节」同时出现）", () => {
+    const view = mount(FIXTURE, { numbering: true });
+    const dom = view.contentDOM;
+    expect([...dom.querySelectorAll(".cm-heading-number")].map((el) => el.textContent)).toEqual([
+      "1",
+    ]);
+    const labels = [...dom.querySelectorAll(".cm-crossref")].map((el) => el.textContent);
+    expect(labels).toContain("1 节");
+  });
+
+  it("解析层计数不受开关影响（dialect 仍算 number）", () => {
+    const d = analyzeDialect(FIXTURE);
+    expect(d.headings.filter((h) => h.number).map((h) => h.number)).toEqual(["1"]);
+  });
+});
+
 describe("S4 渲染：交叉引用", () => {
   it("渲染「图 1」「表 1」「1 节」「摘要」与悬空标记", () => {
-    const view = mount(FIXTURE);
+    const view = mount(FIXTURE, { numbering: true });
     const dom = view.contentDOM;
     const labels = [...dom.querySelectorAll(".cm-crossref, .cm-crossref-dangling")].map(
       (el) => el.textContent,
@@ -171,7 +212,7 @@ describe("S4 渲染：交叉引用", () => {
   });
 
   it("点击交叉引用跳到目标（图 / 节）", () => {
-    const view = mount(FIXTURE);
+    const view = mount(FIXTURE, { numbering: true });
     const d = analyzeDialect(FIXTURE);
     const dom = view.contentDOM;
     const figRef = [...dom.querySelectorAll(".cm-crossref")].find(
@@ -463,7 +504,7 @@ describe("S4 渲染：语料一致性（渲染侧）", () => {
     };
     for (const c of corpus.cases) {
       const d = analyzeDialect(c.source);
-      const view = mount(c.source);
+      const view = mount(c.source, { numbering: true });
       const text = texts(view);
       for (const f of d.figures) {
         expect(text, `${c.name}: 图 ${f.number}`).toContain(`图 ${f.number}`);
@@ -485,7 +526,7 @@ describe("S4 渲染：语料一致性（渲染侧）", () => {
   for (const c of cases) {
     it(`渲染与解析层同源：${c.name}`, () => {
       const d: DialectStructure = analyzeDialect(c.source);
-      const view = mount(c.source);
+      const view = mount(c.source, { numbering: true });
       const text = texts(view);
       for (const f of d.figures) {
         expect(text).toContain(`图 ${f.number}`);

@@ -431,6 +431,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
                 param("doc", "string", true),
                 param("dest", "string", true),
                 param("assets", "array", false),
+                // v0.8.0（spec v0.45 §2.8）：是否写章节编号；缺省 false。
+                param("numbering", "boolean", false),
             ],
             cancelable: false,
         },
@@ -446,6 +448,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
                 param("doc", "string", true),
                 param("dest", "string", true),
                 param("assets", "array", false),
+                // v0.8.0（spec v0.45 §2.8）：是否写章节编号；缺省 false。
+                param("numbering", "boolean", false),
             ],
             cancelable: false,
         },
@@ -461,6 +465,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
                 param("doc", "string", true),
                 param("dest", "string", true),
                 param("assets", "array", false),
+                // v0.8.0（spec v0.45 §2.8）：是否写章节编号；缺省 false。
+                param("numbering", "boolean", false),
             ],
             cancelable: false,
         },
@@ -903,11 +909,23 @@ pub fn execute(
             validate_md_path(doc)?;
             let dest = str_param(&params, "dest")?;
             let assets = parse_export_assets(&params)?;
+            // v0.8.0：numbering 可选布尔；缺省 false。类型错 → INVALID_PARAMS，
+            // 不得静默视为缺省（commands.md「约定」）。
+            let numbering = bool_param(&params, "numbering")?.unwrap_or(false);
             let format = id.rsplit('.').next().unwrap_or_default();
-            let (path, format) = session.export_doc(doc, dest, format, assets)?;
+            let (path, format) = session.export_doc(doc, dest, format, assets, numbering)?;
             Ok(serde_json::json!({ "path": path, "format": format }))
         }
         _ => Err(CoreError::NotImplemented),
+    }
+}
+
+/// 可选布尔参数：缺省 `None`；存在但非布尔 → `INVALID_PARAMS`（不静默视为缺省）。
+fn bool_param(params: &Value, key: &str) -> Result<Option<bool>, CoreError> {
+    match params.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(CoreError::InvalidParams),
     }
 }
 

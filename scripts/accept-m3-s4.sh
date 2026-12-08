@@ -29,6 +29,30 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
+
+# v0.8.0：章节编号按偏好断言——偏好关（默认）→ 计数必须为 0；开启 → 必须 ≥1。
+numbering_on() {
+  "$PY" - "$EV/markers.jsonl" <<'PY'
+import json, sys
+on = False
+try:
+    for line in open(sys.argv[1], encoding="utf-8"):
+        if not line.strip():
+            continue
+        v = json.loads(line)
+        if v.get("step") not in ("settings_effective", "appearance_effective", "appearance_loaded"):
+            continue
+        d = v.get("data") or {}
+        if "headingNumbering" in d:
+            on = bool(d["headingNumbering"])
+        elif "heading_numbering" in d:
+            on = bool(d["heading_numbering"])
+except FileNotFoundError:
+    pass
+print("on" if on else "off")
+PY
+}
+
 # v0.6.0 S12 修：lib 必须在首次使用 evidence_version_dir 之前 source
 # （v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但 source 在其后——
 #  函数还不存在，`command not found` 后 set -e 退出；脚本此前未实跑故未暴露）。
@@ -348,9 +372,10 @@ wait_marker "longform_views_rendered" 200 || die "未收到 longform_views_rende
 # 断言已覆盖加载结果，截图覆盖留待 E1 实跑时补一段插图区截图（滚动副作用需实测）。
 # 图题注图片异步加载：等落位再截图（否则滚动/截图时机影响版面）
 sleep 2
+NUM_SPEC=$([ "$(numbering_on)" = "on" ] && echo ">=1" || echo "=0")
 WIDE="$(wait_counts \
-  "callout>=2 callout_unknown>=1 figure>=1 figure_error=0 table_caption>=1 heading_number>=1 crossref>=5 crossref_dangling>=1 footnote_marker>=3 margin_note>=2 footnote_end=0" \
-  30)" || die "宽屏段 marker 断言未通过"
+  "callout>=2 callout_unknown>=1 figure>=1 figure_error=0 table_caption>=1 heading_number${NUM_SPEC} crossref>=5 crossref_dangling>=1 footnote_marker>=3 margin_note>=2 footnote_end=0" \
+  30)" || die "宽屏段 marker 断言未通过（章节编号偏好=$(numbering_on)）"
 echo "wide_counts=${WIDE}"
 
 echo "== 宽屏截图"

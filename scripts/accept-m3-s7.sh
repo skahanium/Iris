@@ -23,6 +23,30 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$ROOT/dogfood/m3"
 EV="$WORK/evidence"
+
+# v0.8.0：章节编号按偏好断言——偏好关（默认）→ 计数必须为 0；开启 → 必须 ≥1。
+numbering_on() {
+  "$PY" - "$EV/markers.jsonl" <<'PY'
+import json, sys
+on = False
+try:
+    for line in open(sys.argv[1], encoding="utf-8"):
+        if not line.strip():
+            continue
+        v = json.loads(line)
+        if v.get("step") not in ("settings_effective", "appearance_effective", "appearance_loaded"):
+            continue
+        d = v.get("data") or {}
+        if "headingNumbering" in d:
+            on = bool(d["headingNumbering"])
+        elif "heading_numbering" in d:
+            on = bool(d["heading_numbering"])
+except FileNotFoundError:
+    pass
+print("on" if on else "off")
+PY
+}
+
 # v0.6.0 S12 修：lib 必须在首次使用 evidence_version_dir 之前 source
 # （v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但 source 在其后——
 #  函数还不存在，`command not found` 后 set -e 退出；脚本此前未实跑故未暴露）。
@@ -326,7 +350,11 @@ echo "渲染计数：callout=$callout figure=$figure table_caption=$table_captio
 [ "$callout" -ge 1 ] || die "callout 未渲染"
 [ "$figure" -ge 1 ] || die "图题注未渲染"
 [ "$table_caption" -ge 1 ] || die "表题注未渲染"
-[ "$heading_number" -ge 1 ] || die "章节编号未渲染"
+if [ "$(numbering_on)" = "on" ]; then
+  [ "$heading_number" -ge 1 ] || die "章节编号偏好开启但未渲染"
+else
+  [ "$heading_number" -eq 0 ] || die "章节编号偏好关闭但仍渲染了 $heading_number 个编号"
+fi
 [ "$crossref" -ge 1 ] || die "交叉引用未渲染"
 [ "$footnote_marker" -ge 1 ] || die "脚注标记未渲染"
 [ "$mermaid_svg" -ge 1 ] || die "mermaid 未渲染（导出会显式失败，真实应用应能渲染）"

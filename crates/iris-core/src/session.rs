@@ -309,6 +309,7 @@ impl Session {
         dest: &str,
         format: &str,
         assets: Vec<crate::export::ExportAsset>,
+        numbering: bool,
     ) -> Result<(String, String), CoreError> {
         if !matches!(format, "docx" | "pdf" | "typst") {
             return Err(CoreError::InvalidParams);
@@ -350,6 +351,7 @@ impl Session {
             dest: &dest_path,
             assets: &assets,
             resource_dir: res_dir.path(),
+            numbering,
         };
         let result = match format {
             "docx" => crate::export::export_docx(job, &mut progress),

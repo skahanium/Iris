@@ -17,7 +17,7 @@
 #    必须等于当前版本
 #
 # **当前里程碑**由下面的 CURRENT_MILESTONE_DIR 单一变量决定（v0.7.1 起）。
-# 历史里程碑（m1a / m1b / m2 / m3）的入口、计划、验收、结果档案写的是**当时**的
+# 历史里程碑（m1a / m1b / m2 / m3 / m3c）的入口、计划、验收、结果档案写的是**当时**的
 # spec 版本，那是历史事实，**不得**被要求等于当前版本——docs/README.md 维护规则 8
 # 「历史不重写」。v0.7.0 曾为过规则 6a 改写了 docs/m3/acceptance.md:5 的版本号，
 # 正是本变量要根治的问题：作用域跟着里程碑走，而不是把历史档案拖到当前版本。
@@ -29,7 +29,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAILED=0
 
 # 当前里程碑目录（相对仓库根）。里程碑收口后改为下一个，**不要**把历史里程碑加回来。
-CURRENT_MILESTONE_DIR="docs/m3c"
+# v0.8.0：M3c（v0.7.0–v0.7.4）已收口为历史档案，当前里程碑为 M3d。
+CURRENT_MILESTONE_DIR="docs/m3d"
 
 usage() {
   cat <<'EOF'
@@ -252,11 +253,11 @@ reset_tree() { # reset_tree <根>
   local tmp="$1"
   rm -rf "$tmp/docs"
   mkdir -p "$tmp/docs/m2/archive" "$tmp/docs/m1a/archive" "$tmp/docs/m1b/archive" \
-    "$tmp/docs/m3" "$tmp/$CURRENT_MILESTONE_DIR"
+    "$tmp/docs/m3" "$tmp/docs/m3c" "$tmp/$CURRENT_MILESTONE_DIR"
   # 与真实 spec.md 同构：第 1 行标题、第 2 行空行、第 3 行版本行
   printf '# 设计规约\n\n> v9.99 · 2026-12-04 · 状态：冻结\n' >"$tmp/docs/spec.md"
   printf '# docs\n\n| [spec.md](spec.md) | 契约（v9.99） |\n' >"$tmp/docs/README.md"
-  printf '# root\n\n- spec v9.99\n- 当前阶段入口：M3c（v0.7.1）S0–S2 完成\n' >"$tmp/README.md"
+  printf '# root\n\n- spec v9.99\n- 当前阶段入口：M3d（v0.8.0）S0–S2 完成\n' >"$tmp/README.md"
   printf '# platforms\n\n> 交付状态：v0.7.1 施工中\n' >"$tmp/docs/platforms.md"
   printf '# results\n\n## 5. 合入与 tag\n' >"$tmp/docs/m2/results.md"
   printf '# roadmap\n\n| v0.5.0 | M3 | `v0.5.0`（已合入，tag 保留） |\n' >"$tmp/docs/roadmap.md"
@@ -264,11 +265,15 @@ reset_tree() { # reset_tree <根>
   printf '# m3 入口\n\n> 状态：S0–S7 完成（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
   printf '# m3 计划\n\n> 契约：[spec.md](../spec.md)（v9.90）· 分支：`v0.5.0`\n' >"$tmp/docs/m3/plan.md"
   printf '# M3 验收\n\n> 基线：`v0.5.0` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3/acceptance.md"
+  # v0.8.0 起 M3c 也是历史里程碑：同样写「当时」的 spec 版本，必须放行
+  printf '# m3c 入口\n\n> 状态：v0.7.0–v0.7.4 已合入（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.7.4`\n' >"$tmp/docs/m3c/README.md"
+  printf '# m3c 计划\n\n> 契约：[spec.md](../spec.md)（v9.90）· 分支：`v0.7.4`\n' >"$tmp/docs/m3c/plan.md"
+  printf '# M3c 验收\n\n> 基线：`v0.7.4` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3c/acceptance.md"
   # 当前里程碑：必须指向当前 spec
-  printf '# m3c 入口\n\n> 状态：S0–S2 完成（spec v9.99）\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支：`v0.7.1`\n' >"$tmp/$CURRENT_MILESTONE_DIR/README.md"
-  printf '# m3c 计划\n\n> 契约：[spec.md](../spec.md)（v9.99）· 分支：`v0.7.1`\n' >"$tmp/$CURRENT_MILESTONE_DIR/plan.md"
-  printf '# M3c 验收\n\n> 基线：`v0.7.1` · 契约：[spec](../spec.md)（v9.99）· [commands](../commands.md)\n' >"$tmp/$CURRENT_MILESTONE_DIR/acceptance.md"
-  printf '# M3c 结果\n\n## 1. 性能基线\n' >"$tmp/$CURRENT_MILESTONE_DIR/results.md"
+  printf '# m3d 入口\n\n> 状态：S0–S2 完成（spec v9.99）\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支：`v0.8.0`\n' >"$tmp/$CURRENT_MILESTONE_DIR/README.md"
+  printf '# m3d 计划\n\n> 契约：[spec.md](../spec.md)（v9.99）· 分支：`v0.8.0`\n' >"$tmp/$CURRENT_MILESTONE_DIR/plan.md"
+  printf '# M3d 验收\n\n> 基线：`v0.8.0` · 契约：[spec](../spec.md)（v9.99）· [commands](../commands.md)\n' >"$tmp/$CURRENT_MILESTONE_DIR/acceptance.md"
+  printf '# M3d 结果\n\n## 1. 性能基线\n' >"$tmp/$CURRENT_MILESTONE_DIR/results.md"
   mkdir -p "$tmp/docs/design"
   printf '# 砚\n\n> 依据 [spec §3.5](../spec.md) 视觉契约（v9.99）\n' >"$tmp/docs/design/README.md"
   printf '# a\n\n> **归档说明（v0.4.0）**：历史记录\n' >"$tmp/docs/m2/archive/a.md"
@@ -302,19 +307,19 @@ self_test() {
   printf '# docs\n\n| [spec.md](spec.md) | 契约（v0.26） |\n' >"$tmp/docs/README.md"
   expect "入口文档 spec 版本号过期被拦截" fail
   reset_tree "$tmp"
-  printf '# m3c 入口\n\n> 状态：S0–S2 完成（spec v9.99）\n> 契约：[spec.md](../spec.md)（v0.31）\n> 分支：`v0.7.1`\n' >"$cur/README.md"
+  printf '# m3d 入口\n\n> 状态：S0–S2 完成（spec v9.99）\n> 契约：[spec.md](../spec.md)（v0.31）\n> 分支：`v0.8.0`\n' >"$cur/README.md"
   expect "当前里程碑 README spec 版本号过期被拦截" fail
   reset_tree "$tmp"
-  printf '# m3c 计划\n\n> 契约：[spec.md](../spec.md)（v0.31 起）· 分支：`v0.7.1`\n' >"$cur/plan.md"
+  printf '# m3d 计划\n\n> 契约：[spec.md](../spec.md)（v0.31 起）· 分支：`v0.8.0`\n' >"$cur/plan.md"
   expect "当前里程碑 plan spec 版本号过期被拦截" fail
 
   reset_tree "$tmp"
-  printf '# m3c 计划\n\n> 契约：[spec.md](../spec.md)（v0.31 起）· 分支：`v0.7.1`\n> S2 见 s2 实施记录 §7（spec v9.99）\n' >"$cur/plan.md"
+  printf '# m3d 计划\n\n> 契约：[spec.md](../spec.md)（v0.31 起）· 分支：`v0.8.0`\n> S2 见 s2 实施记录 §7（spec v9.99）\n' >"$cur/plan.md"
   expect "当前里程碑 plan 契约行 spec 版本过期被拦截" fail
 
   # 规则 6a：契约指针行（spec.md 紧邻版本）——用 1b 不覆盖的文件，才能证明是 6a 在拦
   reset_tree "$tmp"
-  printf '# M3c 验收\n\n> 基线：`v0.7.1` · 契约：[spec](../spec.md)（v9.98）· [commands](../commands.md)\n' >"$cur/acceptance.md"
+  printf '# M3d 验收\n\n> 基线：`v0.8.0` · 契约：[spec](../spec.md)（v9.98）· [commands](../commands.md)\n' >"$cur/acceptance.md"
   expect "规则 6a 当前里程碑 acceptance.md 契约指针行过期被拦截" fail
   reset_tree "$tmp"
   printf '# 砚\n\n> 依据 [spec §3.5](../spec.md) 视觉契约（v9.98）\n' >"$tmp/docs/design/README.md"
@@ -327,29 +332,36 @@ self_test() {
   reset_tree "$tmp"
   printf '# m3 入口\n\n> 状态：S0–S7 完成（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
   expect "规则 1/1b/6a 历史里程碑 README 旧 spec 版本放行" pass
+  # v0.8.0：M3c 收口为历史里程碑后，其档案同样豁免
+  reset_tree "$tmp"
+  printf '# M3c 验收\n\n> 基线：`v0.7.4` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3c/acceptance.md"
+  expect "规则 6a 历史里程碑 m3c acceptance.md 旧 spec 版本放行" pass
+  reset_tree "$tmp"
+  printf '# m3c 入口\n\n> 状态：v0.7.0–v0.7.4 已合入（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.7.4`\n' >"$tmp/docs/m3c/README.md"
+  expect "规则 1/1b/6a 历史里程碑 m3c README 旧 spec 版本放行" pass
 
   # 规则 6b：引用块 / 表格行里的 `spec vX.YY`
   reset_tree "$tmp"
-  printf '# m3c 入口\n\n> 状态：S0–S2 完成（spec v9.98）\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支：`v0.7.1`\n' >"$cur/README.md"
+  printf '# m3d 入口\n\n> 状态：S0–S2 完成（spec v9.98）\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支：`v0.8.0`\n' >"$cur/README.md"
   expect "规则 6b 引用块 spec 版本声明过期被拦截" fail
   reset_tree "$tmp"
-  printf '# docs\n\n| [spec.md](spec.md) | 契约（v9.99） |\n| M3c | spec v9.98 |\n' >"$tmp/docs/README.md"
+  printf '# docs\n\n| [spec.md](spec.md) | 契约（v9.99） |\n| M3d | spec v9.98 |\n' >"$tmp/docs/README.md"
   expect "规则 6b 表格行 spec 版本声明过期被拦截" fail
 
   # 规则 6b 正向：正文 bullet 的步骤记录写「当时」的版本，必须放行
   reset_tree "$tmp"
-  printf '# m3c 计划\n\n> 契约：[spec.md](../spec.md)（v9.99）· 分支：`v0.7.1`\n\n- **A4 文档**：spec v9.98 补 §3.5 紧凑档\n' >"$cur/plan.md"
+  printf '# m3d 计划\n\n> 契约：[spec.md](../spec.md)（v9.99）· 分支：`v0.8.0`\n\n- **A4 文档**：spec v9.98 补 §3.5 紧凑档\n' >"$cur/plan.md"
   expect "规则 6b 历史步骤记录 bullet 放行" pass
 
   # 规则 2：过期阶段措辞
   reset_tree "$tmp"
-  printf '# root\n\n- spec v9.99\n- 当前阶段入口：M3c（v0.7.1）S0 施工中\n' >"$tmp/README.md"
+  printf '# root\n\n- spec v9.99\n- 当前阶段入口：M3d（v0.8.0）S0 施工中\n' >"$tmp/README.md"
   expect "根 README「S0 施工中」被拦截" fail
   reset_tree "$tmp"
-  printf '# m3c 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支待从 `main` 新建 `v0.7.1`\n' >"$cur/README.md"
+  printf '# m3d 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支待从 `main` 新建 `v0.8.0`\n' >"$cur/README.md"
   expect "当前里程碑 README「分支待从 main 新建」被拦截" fail
   reset_tree "$tmp"
-  printf '# m3c 计划\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> S3 交付完成，待评审确认\n' >"$cur/plan.md"
+  printf '# m3d 计划\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> S3 交付完成，待评审确认\n' >"$cur/plan.md"
   expect "当前里程碑 plan「待评审确认」被拦截" fail
   reset_tree "$tmp"
   printf '# platforms\n\n> 交付状态：规划完成，待分步施工文档评审\n' >"$tmp/docs/platforms.md"
@@ -358,6 +370,9 @@ self_test() {
   reset_tree "$tmp"
   printf '# m3 入口\n\n> 契约：[spec.md](../spec.md)（v9.90）\n> S3 交付完成，待评审确认\n' >"$tmp/docs/m3/README.md"
   expect "规则 2 历史里程碑过期措辞放行" pass
+  reset_tree "$tmp"
+  printf '# m3c 入口\n\n> 契约：[spec.md](../spec.md)（v9.90）\n> S3 交付完成，待评审确认\n' >"$tmp/docs/m3c/README.md"
+  expect "规则 2 历史里程碑 m3c 过期措辞放行" pass
 
   # 规则 3：results 合入章节
   reset_tree "$tmp"
@@ -366,7 +381,7 @@ self_test() {
 
   # 规则 5：已合入分支不得写成活分支
   reset_tree "$tmp"
-  printf '# m3c 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支 `v0.5.0`（自 `main` 新建），版本 0.5.0\n' >"$cur/README.md"
+  printf '# m3d 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支 `v0.5.0`（自 `main` 新建），版本 0.5.0\n' >"$cur/README.md"
   expect "规则 5 已合入分支写成活分支" fail
   reset_tree "$tmp"
 

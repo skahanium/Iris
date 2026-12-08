@@ -52,6 +52,11 @@ pub struct FilterCtx<'a> {
     pub assets: &'a [ExportAsset],
     /// 物化资源（图片 / mermaid SVG）落盘目录（导出临时目录，非 vault）
     pub resource_dir: &'a Path,
+    /// 是否在产物中写章节编号（v0.8.0，spec v0.45 §2.8）。
+    ///
+    /// 缺省 `false`（偏好默认关）。只作用于**章**编号线：关闭时不写标题编号、
+    /// `[@sec:id]` 写目标标题文字（与 `{-}` 目标同一分支）；图/表题注编号不受影响。
+    pub numbering: bool,
 }
 
 fn apply_replacements(
@@ -591,8 +596,10 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
         };
         let replacement = if r.dangling {
             format!("{}（目标已删除）", r.target_id)
-        } else if r.number_label.is_none() {
-            // `{-}` 目标：渲染标题文字（spec v0.33）
+        } else if r.number_label.is_none()
+            || (matches!(r.kind, CrossrefKind::Sec) && !ctx.numbering)
+        {
+            // `{-}` 目标（spec v0.33）或章编号关闭（v0.45）：渲染标题文字
             dialect
                 .headings
                 .iter()
@@ -679,8 +686,11 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
         repls.push((b.start_byte, b.end_byte, replacement));
     }
 
-    // —— (7) 章节编号写入标题 ——
+    // —— (7) 章节编号写入标题（v0.8.0：偏好关闭时整段跳过） ——
     for h in &dialect.headings {
+        if !ctx.numbering {
+            break;
+        }
         let Some(number) = &h.number else {
             continue;
         };
@@ -1234,6 +1244,7 @@ pub fn filter_document(
     target: ExportTarget,
     assets: &[ExportAsset],
     resource_dir: &Path,
+    numbering: bool,
 ) -> Result<String, CoreError> {
     let compiled = expand_embeds(root, doc_path, text)?;
     let ctx = FilterCtx {
@@ -1241,6 +1252,7 @@ pub fn filter_document(
         target,
         assets,
         resource_dir,
+        numbering,
     };
     filter_markdown(&compiled, &ctx)
 }

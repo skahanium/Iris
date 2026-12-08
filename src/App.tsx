@@ -288,6 +288,8 @@ export default function App() {
       fs_prose: document.documentElement.style.getPropertyValue("--fs-prose"),
       content_width:
         document.documentElement.style.getPropertyValue("--content-width"),
+      // v0.8.0：章节编号开关的生效值（默认 false）。
+      heading_numbering: appearance.headingNumbering,
     });
   }, [appearance]);
 
@@ -1686,23 +1688,31 @@ export default function App() {
         fs_prose: document.documentElement.style.getPropertyValue("--fs-prose"),
         content_width:
           document.documentElement.style.getPropertyValue("--content-width"),
+        heading_numbering: appearanceRef.current.headingNumbering,
       });
       // M2 S1 无窗口降级 E1：走同一 updateAppearance（写 prefs + 即时生效），
       // 不模拟 DOM 点击；键鼠/截图仍由窗口级脚本在真实桌面执行。
+      // 格式 `theme:fontSize:contentWidth[:numbering]`（v0.8.0 起第四段可选：
+      // `on` / `off`；缺省保持默认关）。三段旧格式继续有效。
       const drive = cfg.settings_drive?.split(":");
-      if (drive && drive.length === 3) {
+      if (drive && (drive.length === 3 || drive.length === 4)) {
         const theme = drive[0] === "light" || drive[0] === "dark" ? drive[0] : null;
         const fontSize = Number(drive[1]);
         const contentWidth = Number(drive[2]);
+        const numberingRaw = drive.length === 4 ? drive[3] : null;
+        const numberingOk =
+          numberingRaw === null || numberingRaw === "on" || numberingRaw === "off";
         if (
           theme &&
           Number.isFinite(fontSize) &&
-          Number.isFinite(contentWidth)
+          Number.isFinite(contentWidth) &&
+          numberingOk
         ) {
           const target = withAppearancePatch(DEFAULT_APPEARANCE, {
             theme,
             fontSize,
             contentWidth,
+            headingNumbering: numberingRaw === "on",
           });
           updateAppearance(target);
           await testMarker("settings_driven", target);
@@ -2848,6 +2858,7 @@ export default function App() {
                   }
                   autoFocus={editorFocus}
                   sourceMode={sourceMode}
+                  headingNumbering={appearance.headingNumbering}
                   danglingLinks={danglingRaws}
                   linkViews={linkViewMap}
                   missingAssets={missingAssetMap}

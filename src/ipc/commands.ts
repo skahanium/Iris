@@ -266,14 +266,20 @@ export async function exportAssetsGet(
   });
 }
 
-/** 导出（M3 S2 命令）：assets 为外壳渲染的 mermaid SVG 资源。 */
+/**
+ * 导出（M3 S2 命令）：assets 为外壳渲染的 mermaid SVG 资源。
+ *
+ * `numbering`（v0.8.0，spec v0.45 §2.8）：是否在产物中写章节编号；缺省 `false`
+ * （与偏好默认一致）。只作用于章编号线，图/表题注编号不受影响。
+ */
 export async function exportDoc(
   id: "export.docx" | "export.pdf" | "export.typst",
   doc: string,
   dest: string,
   assets: ExportAsset[] = [],
+  numbering = false,
 ): Promise<{ path: string; format: string }> {
-  return (await executeCommand(id, { doc, dest, assets })) as {
+  return (await executeCommand(id, { doc, dest, assets, numbering })) as {
     path: string;
     format: string;
   };

@@ -12,7 +12,8 @@ use std::process::Command;
 use std::time::Instant;
 
 use iris_core::export::{
-    ExportAsset, check_pandoc, export_docx_to, export_pdf_to, export_typst_to, resolve_pandoc,
+    ExportAsset, ExportInputs, check_pandoc, export_docx_to, export_pdf_to, export_typst_to,
+    resolve_pandoc,
 };
 use iris_core::session::Session;
 
@@ -88,8 +89,11 @@ fn docx_and_typst_pipeline_smoke() {
         "main.md",
         src,
         &dest,
-        &[],
-        &root.join("res"),
+        ExportInputs {
+            assets: &[],
+            resource_dir: &root.join("res"),
+            numbering: false,
+        },
     )
     .unwrap();
     assert!(dest.is_file());
@@ -103,8 +107,11 @@ fn docx_and_typst_pipeline_smoke() {
         "main.md",
         src,
         &dest,
-        &[],
-        &root.join("res"),
+        ExportInputs {
+            assets: &[],
+            resource_dir: &root.join("res"),
+            numbering: false,
+        },
     )
     .unwrap();
     let typst = fs::read_to_string(&dest).unwrap();
@@ -138,8 +145,11 @@ fn html_comment_not_exported() {
         "main.md",
         src,
         &dest,
-        &[],
-        &root.join("res"),
+        ExportInputs {
+            assets: &[],
+            resource_dir: &root.join("res"),
+            numbering: false,
+        },
     )
     .unwrap();
     let text = docx_text_layer(&dest);
@@ -161,8 +171,11 @@ fn html_comment_not_exported() {
         "main.md",
         src,
         &dest,
-        &[],
-        &root.join("res"),
+        ExportInputs {
+            assets: &[],
+            resource_dir: &root.join("res"),
+            numbering: false,
+        },
     )
     .unwrap();
     let typst = fs::read_to_string(&dest).unwrap();
@@ -206,8 +219,11 @@ fn gfm_inline_constructs_exported() {
         "main.md",
         src,
         &dest,
-        &[],
-        &root.join("res"),
+        ExportInputs {
+            assets: &[],
+            resource_dir: &root.join("res"),
+            numbering: false,
+        },
     )
     .unwrap();
     let typst = fs::read_to_string(&dest).unwrap();
@@ -234,8 +250,11 @@ fn gfm_inline_constructs_exported() {
         "main.md",
         src,
         &dest,
-        &[],
-        &root.join("res"),
+        ExportInputs {
+            assets: &[],
+            resource_dir: &root.join("res"),
+            numbering: false,
+        },
     )
     .unwrap();
     let text = docx_text_layer(&dest);
@@ -278,8 +297,11 @@ fn golden_fixture_three_outputs() {
         "fixture.md",
         &fixture,
         &out_dir.join("fixture.typst"),
-        &assets,
-        &res,
+        ExportInputs {
+            assets: &assets,
+            resource_dir: &res,
+            numbering: false,
+        },
     )
     .unwrap();
     export_docx_to(
@@ -288,8 +310,11 @@ fn golden_fixture_three_outputs() {
         "fixture.md",
         &fixture,
         &out_dir.join("fixture.docx"),
-        &assets,
-        &res,
+        ExportInputs {
+            assets: &assets,
+            resource_dir: &res,
+            numbering: false,
+        },
     )
     .unwrap();
     export_pdf_to(
@@ -298,8 +323,11 @@ fn golden_fixture_three_outputs() {
         "fixture.md",
         &fixture,
         &out_dir.join("fixture.pdf"),
-        &assets,
-        &res,
+        ExportInputs {
+            assets: &assets,
+            resource_dir: &res,
+            numbering: false,
+        },
     )
     .unwrap();
 
@@ -456,8 +484,11 @@ fn failure_injection_explicit() {
         "main.md",
         src,
         &out_dir.join("out.docx"),
-        &[],
-        &res,
+        ExportInputs {
+            assets: &[],
+            resource_dir: &res,
+            numbering: false,
+        },
     )
     .unwrap_err();
     assert_eq!(err.code(), "EXPORT_FAILED");
@@ -474,8 +505,11 @@ fn failure_injection_explicit() {
         "main.md",
         src,
         &out_dir.join("out.docx"),
-        &bad,
-        &res,
+        ExportInputs {
+            assets: &bad,
+            resource_dir: &res,
+            numbering: false,
+        },
     )
     .unwrap_err();
     assert_eq!(err.code(), "EXPORT_FAILED");
@@ -491,8 +525,11 @@ fn failure_injection_explicit() {
         "main.md",
         src,
         &out_dir.join("out.pdf"),
-        &broken,
-        &res,
+        ExportInputs {
+            assets: &broken,
+            resource_dir: &res,
+            numbering: false,
+        },
     )
     .unwrap_err();
     assert_eq!(err.code(), "EXPORT_FAILED");
@@ -520,7 +557,13 @@ fn failure_injection_explicit() {
 
     // dest 为目录 → INVALID_PARAMS
     let err = session
-        .export_doc("doc.md", &out_dir.display().to_string(), "docx", vec![])
+        .export_doc(
+            "doc.md",
+            &out_dir.display().to_string(),
+            "docx",
+            vec![],
+            false,
+        )
         .unwrap_err();
     assert_eq!(err.code(), "INVALID_PARAMS", "dest 为目录应拒绝");
 
@@ -531,6 +574,7 @@ fn failure_injection_explicit() {
             &root.join("inside.docx").display().to_string(),
             "docx",
             vec![],
+            false,
         )
         .unwrap_err();
     assert_eq!(err.code(), "INVALID_PARAMS", "dest 不得落在 vault 内");
@@ -543,6 +587,7 @@ fn failure_injection_explicit() {
             &out_dir.join("out.md").display().to_string(),
             "docx",
             vec![],
+            false,
         )
         .unwrap_err();
     assert_eq!(err.code(), "INVALID_PARAMS");
@@ -561,6 +606,7 @@ fn failure_injection_explicit() {
             &ro_dir.join("out.docx").display().to_string(),
             "docx",
             vec![],
+            false,
         )
         .unwrap_err();
     #[cfg(unix)]
@@ -664,8 +710,11 @@ fn perf_export_budget() {
         "perf.md",
         &src,
         &docx_dest,
-        &assets,
-        &root.join("res"),
+        ExportInputs {
+            assets: &assets,
+            resource_dir: &root.join("res"),
+            numbering: false,
+        },
     )
     .unwrap();
     let docx_ms = t.elapsed().as_millis();
@@ -677,8 +726,11 @@ fn perf_export_budget() {
         "perf.md",
         &src,
         &pdf_dest,
-        &assets,
-        &root.join("res"),
+        ExportInputs {
+            assets: &assets,
+            resource_dir: &root.join("res"),
+            numbering: false,
+        },
     )
     .unwrap();
     let pdf_ms = t.elapsed().as_millis();

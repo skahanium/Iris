@@ -32,8 +32,23 @@ const TINY_PNG: &[u8] = &[
     0x42, 0x60, 0x82,
 ];
 
+/// 过滤（**默认 numbering=false**，与 v0.8.0 偏好默认一致）。
 fn filter(target: ExportTarget, root: &Path, text: &str) -> String {
-    filter_document(root, "main.md", text, target, &[], &root.join("res")).unwrap()
+    filter_numbered(target, root, text, false)
+}
+
+/// 过滤并显式指定是否写章节编号（v0.8.0，spec v0.45 §2.8）。
+fn filter_numbered(target: ExportTarget, root: &Path, text: &str, numbering: bool) -> String {
+    filter_document(
+        root,
+        "main.md",
+        text,
+        target,
+        &[],
+        &root.join("res"),
+        numbering,
+    )
+    .unwrap()
 }
 
 fn filter_with(
@@ -42,7 +57,15 @@ fn filter_with(
     text: &str,
     assets: &[ExportAsset],
 ) -> Result<String, iris_core::error::CoreError> {
-    filter_document(root, "main.md", text, target, assets, &root.join("res"))
+    filter_document(
+        root,
+        "main.md",
+        text,
+        target,
+        assets,
+        &root.join("res"),
+        false,
+    )
 }
 
 #[test]
@@ -50,7 +73,7 @@ fn numbering_baked_and_crossrefs_target_specific() {
     let root = temp_dir("num");
     fs::write(root.join("a.png"), TINY_PNG).unwrap();
     let src = "# 一\n\n## 二 {#sec:b}\n\n![甲](a.png){#fig:a}\n\nTable: 表题 {#tbl:t}\n\n| x |\n|---|\n| 1 |\n\n见 [@fig:a] [@tbl:t] [@sec:b]。\n";
-    let typst = filter(ExportTarget::Typst, &root, src);
+    let typst = filter_numbered(ExportTarget::Typst, &root, src, true);
     assert!(typst.contains("# 1 一"), "{typst}");
     assert!(typst.contains("## 1.1 二 {#sec:b}"), "{typst}");
     // 图片已物化为临时目录里的 bare 名（Pandoc 看不到 vault 路径）
@@ -64,7 +87,7 @@ fn numbering_baked_and_crossrefs_target_specific() {
     assert!(typst.contains("[表 1](#tbl:t)"), "{typst}");
     assert!(typst.contains("[1.1 节](#sec:b)"), "{typst}");
 
-    let docx = filter(ExportTarget::Docx, &root, src);
+    let docx = filter_numbered(ExportTarget::Docx, &root, src, true);
     assert!(docx.contains("REF rf_fig_a"), "{docx}");
     assert!(docx.contains("REF rf_tbl_t"), "{docx}");
     assert!(docx.contains("REF rf_sec_b"), "{docx}");
@@ -77,6 +100,34 @@ fn numbering_baked_and_crossrefs_target_specific() {
     assert!(!docx.contains("[@fig:a]"), "{docx}");
     // 无 `{#sec:id}` 的标题不写书签（避免同名 `rf_sec_h`）
     assert!(!docx.contains("rf_sec_h"), "{docx}");
+}
+
+#[test]
+fn numbering_off_omits_heading_numbers_and_sec_crossref_uses_text() {
+    // v0.8.0（spec v0.45 §2.8）：numbering=false 时不写标题编号、[@sec:id] 写目标
+    // 标题文字；图/表题注编号与 [@fig:id]/[@tbl:id] 不受影响。
+    let root = temp_dir("numoff");
+    fs::write(root.join("a.png"), TINY_PNG).unwrap();
+    let src = "# 一\n\n## 二 {#sec:b}\n\n![甲](a.png){#fig:a}\n\nTable: 表题 {#tbl:t}\n\n| x |\n|---|\n| 1 |\n\n见 [@fig:a] [@tbl:t] [@sec:b]。\n";
+
+    let typst = filter(ExportTarget::Typst, &root, src);
+    assert!(!typst.contains("# 1 一"), "标题不应带编号：{typst}");
+    assert!(!typst.contains("1.1 节"), "章引用不应显示号码：{typst}");
+    assert!(
+        typst.contains("见 [图 1](#fig:a) [表 1](#tbl:t) 二"),
+        "{typst}"
+    );
+    // 图/表题注编号照旧
+    assert!(typst.contains("Table: 表 1 · 表题 {#tbl:t}"), "{typst}");
+
+    let docx = filter(ExportTarget::Docx, &root, src);
+    assert!(
+        !docx.contains("REF rf_sec_b"),
+        "章引用不应写 REF 域：{docx}"
+    );
+    assert!(docx.contains("REF rf_fig_a"), "{docx}");
+    assert!(docx.contains("REF rf_tbl_t"), "{docx}");
+    assert!(docx.contains("二"), "{docx}");
 }
 
 #[test]

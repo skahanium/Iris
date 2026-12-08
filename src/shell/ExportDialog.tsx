@@ -28,6 +28,7 @@ import { Button } from "./components/Button";
 import { listenKernel } from "../ipc/events";
 import { collectExportAssets } from "../ipc/exportAssets";
 import { exportDoc } from "../ipc/commands";
+import { loadAppearance } from "./appearance";
 import styles from "./ExportDialog.module.css";
 
 export type ExportFormat = "docx" | "pdf";
@@ -268,6 +269,8 @@ export function ExportDialog({
         docPath,
         dest,
         collected.assets,
+        // v0.8.0：导出与编辑器同源——章节编号开关的当前偏好值（默认关）。
+        loadAppearance().prefs.headingNumbering,
       );
       if (seq !== runSeqRef.current) return;
       onMarker?.("export_ui_done", { path: result.path, format: result.format });
