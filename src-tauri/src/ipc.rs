@@ -563,6 +563,9 @@ pub fn test_config() -> Result<Value, IpcError> {
     }))
 }
 
+/// marker 追加的串行锁（v0.7.1 S15）：并发 test_marker 必须逐行原子落盘。
+static MARKER_LOCK: Mutex<()> = Mutex::new(());
+
 /// 测试证据标记：一行 JSON 追加到 IRIS_EVIDENCE_DIR，目录必须在 vault 外。
 #[tauri::command]
 pub fn test_marker(
@@ -584,13 +587,23 @@ pub fn test_marker(
         "elapsed_ms": state.started.elapsed().as_millis(),
         "data": data,
     });
+    // v0.7.1 S15：整行先序列化成一个缓冲区，再在**全局锁**下做一次 append。
+    // 此前用 `writeln!(f, "{line}")`——Display 会分多次 write 系统调用，两个并发
+    // 的 test_marker（命令跑在线程池上）会互相咬合成一行坏 JSON：accept-m2-settings.sh
+    // 实跑时 `json.loads` 报「Expecting property name enclosed in double quotes」，
+    // 正是两个对象在 data 里相撞的位置。锁 + 单次 write_all 让每行原子落盘。
+    let mut buf = serde_json::to_vec(&line).map_err(|_| CoreError::InvalidParams)?;
+    buf.push(b'\n');
+    let _guard = MARKER_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(dir.join("markers.jsonl"))
         .map_err(CoreError::Io)?;
     use std::io::Write as _;
-    writeln!(f, "{line}").map_err(CoreError::Io)?;
+    f.write_all(&buf).map_err(CoreError::Io)?;
     Ok(())
 }
 
