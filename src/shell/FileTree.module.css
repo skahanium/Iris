@@ -425,12 +425,6 @@
   white-space: nowrap;
 }
 
-.dbEmpty {
-  padding: var(--sp-1) var(--sp-2) var(--sp-2);
-  font-size: var(--fs-12);
-  color: var(--text-secondary);
-}
-
 .dbCreate {
   display: flex;
   align-items: center;
@@ -450,9 +444,15 @@
     color var(--dur-fast) var(--ease);
 }
 
-.dbCreate:hover {
+.dbCreate:hover:not(:disabled) {
   background: var(--hover);
   color: var(--ink);
+}
+
+/* 未选中文件夹时禁用：视图与它的新建行都要落在某个目录里，不能替用户猜 */
+.dbCreate:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 .assetBar {

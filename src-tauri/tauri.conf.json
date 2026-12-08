@@ -16,7 +16,7 @@
         "title": "Iris",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 16, "y": 21 },
+        "trafficLightPosition": { "x": 16, "y": 24.5 },
         "width": 1200,
         "height": 800,
         "minWidth": 800,

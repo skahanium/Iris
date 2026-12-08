@@ -70,10 +70,20 @@ export interface FileTreeProps {
   onRequestMove?: (relPath: string) => void;
   /** S6：请求导出指定文件（宿主导出浮层）。 */
   onRequestExport?: (relPath: string) => void;
-  /** S5 数据库分区：视图清单（views_list）。 */
+  /** S5 视图分区：视图清单（views_list）。 */
   views?: { path: string; name: string; layout: "table" | "board" }[];
-  /** 新建视图（view.create）；返回新视图路径。 */
-  onCreateView?: () => Promise<string | null>;
+  /**
+   * 新建视图（view.create）；返回新视图路径。
+   * v0.9.0：落点由调用方给定——此前 App 硬编码 `folder: "library"`，库内没有该目录时
+   * 内核返回 `NOT_FOUND`（「目标不存在」）。`folder` 同时是视图 frontmatter 的
+   * `folder`（新建行的落点），所以必须是用户当前所在目录，不能替用户猜。
+   */
+  onCreateView?: (folder: string) => Promise<string | null>;
+  /**
+   * v0.9.0：把侧栏当前选中的文件夹上报给宿主（⌘K 的 view.create 与侧栏按钮共用同一来源）。
+   * 空串表示「未选中文件夹」（库根），此时新建视图入口禁用。
+   */
+  onFolderChange?: (folder: string) => void;
   /** 测试 hook 的可断言状态；生产为 undefined。 */
   onTestMarker?: (step: string, data?: Record<string, unknown>) => void;
 }
@@ -102,6 +112,7 @@ export function FileTree({
   onRequestExport,
   views = [],
   onCreateView,
+  onFolderChange,
   onTestMarker,
 }: FileTreeProps) {
   const { prefs, seeded } = useMemo(() => loadTreePrefs(vaultRoot), [vaultRoot]);
@@ -182,6 +193,13 @@ export function FileTree({
   useEffect(() => {
     if (currentFolder && !folderPaths.has(currentFolder)) setCurrentFolder("");
   }, [currentFolder, folderPaths]);
+
+  // v0.9.0：把当前选中文件夹上报宿主（⌘K 的 view.create 与侧栏按钮共用同一落点来源）
+  useEffect(() => {
+    onFolderChange?.(currentFolder);
+    // onFolderChange 是稳定的宿主回调，不进依赖（否则每次渲染都会触发）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentFolder]);
 
   useEffect(() => {
     if (focusRoot && !findNode(root, focusRoot)) setFocusRoot(null);
@@ -862,53 +880,60 @@ export function FileTree({
           </div>
         </div>
 
-        {(views.length > 0 || onCreateView) && (
+        {/*
+          v0.9.0：0 个视图时整段隐藏——此前空态占三行（「视图 0 / 暂无视图 / + 新建视图」），
+          而第三行是个必然失败的入口（App 硬编码 folder: "library"）。视图是二级索引，
+          没有就不该占位。新建视图改由 ⌘K 命令面板承担（已修好参数）。
+        */}
+        {views.length > 0 && (
           <div className={styles.dbSection} data-db-section>
             <div className={styles.secLabel}>
               <span>视图</span>
               <span className={styles.secCount}>{views.length}</span>
             </div>
-            {views.length === 0 ? (
-              <div className={styles.dbEmpty}>暂无视图</div>
-            ) : (
-              <ul className={styles.dbList} data-db-list>
-                {views.map((view) => (
-                  <li key={view.path}>
-                    <button
-                      type="button"
-                      className={
-                        selected === view.path
-                          ? `${styles.dbItem} ${styles.dbItemSelected}`
-                          : styles.dbItem
-                      }
-                      data-db-view={view.path}
-                      aria-current={selected === view.path ? "true" : undefined}
-                      onClick={() =>
-                        onOpen({
-                          rel_path: view.path,
-                          kind: "md",
-                          size: 0,
-                          mtime_ms: 0,
-                          tags: [],
-                        })
-                      }
-                      title={`${view.name}（${view.layout}）`}
-                    >
-                      <span className={styles.dbIcon}>
-                        {view.layout === "board" ? <BoardIcon /> : <TableIcon />}
-                      </span>
-                      <span className={styles.dbName}>{view.name}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ul className={styles.dbList} data-db-list>
+              {views.map((view) => (
+                <li key={view.path}>
+                  <button
+                    type="button"
+                    className={
+                      selected === view.path
+                        ? `${styles.dbItem} ${styles.dbItemSelected}`
+                        : styles.dbItem
+                    }
+                    data-db-view={view.path}
+                    aria-current={selected === view.path ? "true" : undefined}
+                    onClick={() =>
+                      onOpen({
+                        rel_path: view.path,
+                        kind: "md",
+                        size: 0,
+                        mtime_ms: 0,
+                        tags: [],
+                      })
+                    }
+                    title={`${view.name}（${view.layout}）`}
+                  >
+                    <span className={styles.dbIcon}>
+                      {view.layout === "board" ? <BoardIcon /> : <TableIcon />}
+                    </span>
+                    <span className={styles.dbName}>{view.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
             {onCreateView && (
               <button
                 type="button"
                 className={styles.dbCreate}
+                disabled={currentFolder === ""}
+                title={
+                  currentFolder === ""
+                    ? "先在侧栏选一个文件夹（视图与它的新建行都会落在那里）"
+                    : `在「${currentFolder}」下新建视图`
+                }
                 onClick={() => {
-                  void onCreateView().then((path) => {
+                  void onCreateView(currentFolder).then((path) => {
                     if (path) onTestMarker?.("view_created", { path });
                   });
                 }}

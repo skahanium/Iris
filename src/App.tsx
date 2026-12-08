@@ -206,6 +206,11 @@ export default function App() {
     { path: string; name: string; layout: "table" | "board" }[]
   >([]);
   const [viewRefresh, setViewRefresh] = useState(0);
+  /**
+   * 侧栏当前选中的文件夹（v0.9.0）：⌘K 的 `view.create` 与侧栏「新建视图」共用同一落点来源。
+   * 空串 = 未选中文件夹（库根）——内核拒绝空 folder（`session.rs:1220`），此时入口禁用/提示。
+   */
+  const [treeFolder, setTreeFolder] = useState("");
   const [editorText, setEditorText] = useState("");
   const [editorFocus, setEditorFocus] = useState(false);
   const [sourceMode, setSourceMode] = useState(false);
@@ -2063,6 +2068,44 @@ export default function App() {
     }
   }, [vault, selected, attachDoc, confirmDiscard]);
 
+  /**
+   * 新建视图（v0.9.0）：落点由调用方给定，不再硬编码 `folder: "library"`。
+   *
+   * 此前硬编码的 `library/` 在多数库里不存在，内核 `view_create` → `create_doc` 要求目录
+   * 已存在（`session.rs:1220` 拒绝空 folder、`write.rs:270` 目录不存在返回 `NOT_FOUND`），
+   * 于是「新建视图」必然报「目标不存在」。`folder` 同时写进视图 frontmatter 决定**新建行**
+   * 的落点，所以必须由用户当前所在目录决定，不能替用户猜。
+   */
+  const createView = useCallback(
+    async (folder: string): Promise<string | null> => {
+      if (folder === "") {
+        setToast("先在侧栏选一个文件夹（视图与它的新建行都会落在那里）");
+        return null;
+      }
+      const name = `视图-${new Date().toISOString().slice(0, 10)}`;
+      try {
+        const value = await executeCommand(
+          "view.create",
+          { folder, name },
+          buildCommandContext(
+            selected,
+            docSession.ref.current?.coordinator?.isDirty() ?? false,
+          ),
+        );
+        const rel = (value as { rel_path?: string })?.rel_path ?? null;
+        await refreshViewsRef.current();
+        await refreshFilesRef.current();
+        if (rel) void selectDoc(rel, true);
+        return rel;
+      } catch (e: unknown) {
+        setToast(errorText(e), "error");
+        setToastAction(null);
+        return null;
+      }
+    },
+    [selected, selectDoc],
+  );
+
   const reloadFromDisk = useCallback(
     async (cause: "userCommand" | "conflictChoice" = "userCommand") => {
       const path = (docSession.ref.current?.path ?? null);
@@ -2394,10 +2437,28 @@ export default function App() {
       }
       return;
     }
+    if (id === "view.create") {
+      // v0.9.0：⌘K 入口此前落到兜底 executeCommand(id, null) → 内核 str_param 缺 folder/name
+      // → INVALID_PARAMS。侧栏「新建视图」在 0 视图时整段隐藏，这里是空库唯一入口。
+      await createView(treeFolder);
+      return;
+    }
     try {
+      const descriptor = commands.find((command) => command.id === id);
+      const required = (descriptor?.params ?? []).filter((p) => p.required).map((p) => p.name);
+      if (required.length > 0) {
+        // 必填参数的命令不能从命令面板裸调（内核会返回 INVALID_PARAMS）。给可执行指引，
+        // 而不是把内核错误码抛给用户。folder.create / links.rewrite / view.state /
+        // view.addRow / export.typst 都属此类。
+        setToast(
+          `「${descriptor?.title ?? id}」需要在对应位置操作（需要参数：${required.join("、")}）`,
+          "error",
+        );
+        return;
+      }
       const context = buildCommandContext(selected, docSession.ref.current?.coordinator?.isDirty() ?? false);
       const value = await executeCommand(id, null, context);
-      setToast(describeResult(id, value, commands.find((command) => command.id === id)?.title));
+      setToast(describeResult(id, value, descriptor?.title));
     } catch (e: unknown) {
       setToast(errorText(e), "error");
     }
@@ -2728,29 +2789,8 @@ export default function App() {
               onOpen={(entry) => void selectDoc(entry.rel_path)}
               onCreateDoc={(folder) => void createDoc(folder)}
               views={viewItems}
-              onCreateView={async () => {
-                // 默认落当前根 library/；folder 可在创建后手改 frontmatter
-                const name = `视图-${new Date().toISOString().slice(0, 10)}`;
-                try {
-                  const value = await executeCommand(
-                    "view.create",
-                    { folder: "library", name },
-                    buildCommandContext(
-                      selected,
-                      docSession.ref.current?.coordinator?.isDirty() ?? false,
-                    ),
-                  );
-                  const rel = (value as { rel_path?: string })?.rel_path ?? null;
-                  await refreshViewsRef.current();
-                  await refreshFilesRef.current();
-                  if (rel) void selectDoc(rel, true);
-                  return rel;
-                } catch (e: unknown) {
-                  setToast(errorText(e), "error");
-                  setToastAction(null);
-                  return null;
-                }
-              }}
+              onCreateView={createView}
+              onFolderChange={setTreeFolder}
               onCreateFolder={async (folder, name) => {
                 const result = (await executeCommand(
                   "folder.create",

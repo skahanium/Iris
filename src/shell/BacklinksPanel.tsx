@@ -187,7 +187,6 @@ export function BacklinksPanel({
                 <div
                   className={styles.outlineRow}
                   key={row.item.address}
-                  data-level={row.item.level}
                   data-depth={row.depth}
                 >
                   {row.hasChildren ? (
