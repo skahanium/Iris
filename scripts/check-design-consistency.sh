@@ -12,6 +12,10 @@
 # 6. 可交互控件（cursor: pointer）热区不得 < 24×24，除非有伪元素外扩
 # 7. border / border-*-width / outline / box-shadow 的 px 字面量（1px 发丝线除外）
 # 8. 不得定义零消费的死 token（`--z-modal` 这类「为未来需求预留」的抽象）
+# 13. `--text-marker` 必须是**字面色值**（不能是 color-mix / var 派生），且与
+#     `--text-secondary` 的 WCAG 对比度 ≥ 1.5:1（浅 / 深双档）——spec §3.5 要求
+#     「语法标记与注释的染色必须可区分」，v0.7.0 的派生值实测只差 ΔRGB 14–18，
+#     无法验收；派生值也让门禁无法机械判定，故一并要求字面值。
 #
 # 3–6 是 S3.5 建立、S4/S5/S6 各自复发的硬纪律：三态约定、--muted 不当正文、热区
 # 24×24、token 纪律此前只靠人工评审把关，没有门禁——所以 S4（figure 状态、quote
@@ -645,6 +649,89 @@ for path in ts_paths:
             f"lineHeight 必须走 var(--lh-*)（豁免 0 / 1）：{m.group(0).strip()}",
         )
 
+# —— 13) 语法标记与注释的染色必须可区分（spec §3.5 v0.44）——
+# `--text-marker` 必须是字面色值（派生值无法机械校验「可区分」），且与
+# `--text-secondary` 的 WCAG 对比度 ≥ 1.5:1（浅 / 深双档）。
+def block_of(selector_re: str) -> str:
+    m = re.search(selector_re, tokens_css)
+    if not m:
+        return ""
+    idx, depth = m.end(), 1
+    while idx < len(tokens_css) and depth > 0:
+        ch = tokens_css[idx]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        idx += 1
+    return tokens_css[m.end() : idx - 1]
+
+
+def token_value(block: str, name: str) -> str | None:
+    m = re.search(rf"{re.escape(name)}\s*:\s*([^;]+);", block)
+    return m.group(1).strip() if m else None
+
+
+def parse_hex(value: str) -> tuple[float, float, float] | None:
+    m = re.fullmatch(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})", value)
+    if not m:
+        return None
+    h = m.group(1)
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    return tuple(int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def luminance(rgb: tuple[float, float, float]) -> float:
+    def ch(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (ch(c) for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    la, lb = luminance(a), luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+MARKER_MIN_CONTRAST = 1.5
+marker_contrast: dict[str, float] = {}
+for label, sel in (
+    ("浅色", r':root\s*,\s*\[data-theme="light"\]\s*\{'),
+    ("深色", r'\[data-theme="dark"\]\s*\{'),
+):
+    block = block_of(sel)
+    if not block:
+        failures.append(f"tokens.css 找不到{label}块（规则 13 无法校验 --text-marker）")
+        continue
+    marker = token_value(block, "--text-marker")
+    secondary = token_value(block, "--text-secondary")
+    if marker is None or secondary is None:
+        failures.append(
+            f"tokens.css {label}块缺少 --text-marker 或 --text-secondary（规则 13）"
+        )
+        continue
+    m_rgb = parse_hex(marker)
+    s_rgb = parse_hex(secondary)
+    if m_rgb is None:
+        failures.append(
+            f"--text-marker 必须是字面色值（#rgb / #rrggbb），{label}档当前为 {marker!r}"
+            f"——派生值（color-mix / var）无法机械校验「与注释可区分」"
+        )
+        continue
+    if s_rgb is None:
+        failures.append(f"--text-secondary 必须是字面色值，{label}档当前为 {secondary!r}")
+        continue
+    ratio = contrast(m_rgb, s_rgb)
+    marker_contrast[label] = ratio
+    if ratio < MARKER_MIN_CONTRAST:
+        failures.append(
+            f"--text-marker 与 --text-secondary 的对比度 {ratio:.2f}:1 < "
+            f"{MARKER_MIN_CONTRAST}:1（{label}档）——spec §3.5 要求标记与注释的染色可区分"
+        )
+
 print(
     f"  token 纪律：字面量 {literal_hits} 处、未定义 token {undefined_hits} 处、"
     f"--muted 文字色 {muted_hits} 处、热区不足 {hotzone_hits}/{interactive_checked} 个可交互选择器"
@@ -664,6 +751,11 @@ print(
 print(
     f"  死 token：定义 {len(all_defined)} 个、零消费 {len(dead_tokens)} 个"
     f"（消费面含 CSS/TS var()、TS 字符串、index.html、mockup）"
+)
+print(
+    "  标记染色：--text-marker vs --text-secondary 对比度 "
+    + "、".join(f"{k} {v:.2f}:1" for k, v in marker_contrast.items())
+    + f"（门槛 ≥ {MARKER_MIN_CONTRAST}:1）"
 )
 
 if failures:
@@ -690,6 +782,7 @@ if [ "${1:-}" = "--self-test" ]; then
   --hairline: rgba(43, 44, 46, 0.2);
   --muted: rgba(43, 44, 46, 0.55);
   --text-secondary: #5f5b55;
+  --text-marker: #3a3835;
   --fs-sm: 12px;
   --sp-2: 8px;
   --radius-sm: 4px;
@@ -700,6 +793,11 @@ if [ "${1:-}" = "--self-test" ]; then
   --fw-semibold: 600;
   --lh-relaxed: 1.7;
   --control-h: 28px;
+}
+[data-theme="dark"] {
+  --ink: #e8e4dc;
+  --text-secondary: #b8b2a8;
+  --text-marker: #e8e4dc;
 }
 CSS
   cat >"$TMP/src/editor/renderMermaid.ts" <<'TS'
@@ -731,6 +829,9 @@ TS
   height: var(--control-h);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-relaxed);
+}
+.marker {
+  color: var(--text-marker);
 }
 .btn svg {
   color: var(--muted);
@@ -821,6 +922,10 @@ TSX
     'printf "export const s = { color: \"var(--nope)\" };\n" >>"$TMP/src/shell/breakpoints.ts"'
   expect_fail "死 token（定义但零消费）" \
     'printf "  --z-modal: 50;\n" >>"$TMP/src/design/tokens.css"'
+  expect_fail "标记与注释染色不可区分（规则 13）" \
+    'sed_i "s|--text-marker: #3a3835;|--text-marker: #5f5b55;|" "$TMP/src/design/tokens.css"'
+  expect_fail "标记色为派生值（规则 13）" \
+    'sed_i "s|--text-marker: #3a3835;|--text-marker: color-mix(in srgb, var(--ink) 35%, var(--text-secondary));|" "$TMP/src/design/tokens.css"'
   expect_fail "存量债清单腐化（条目已失效）" \
     ':' \
     "$(printf '[["src/app/App.module.css",".btn","border","1px solid var(--hairline)","自检：故意失效"]]' >"$TMP/legacy-stale.json"; printf '%s' "$TMP/legacy-stale.json")"

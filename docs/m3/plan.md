@@ -1,7 +1,7 @@
 # M3 分步建设计划：长文与导出（v0.5.0）
 
-> 状态：**S0–S7 完成（2026-12-06，spec v0.43），M3（macOS）技术验收通过**。本文件是 M3 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)，验收见 [acceptance.md](acceptance.md)，性能/残余见 [results.md](results.md)。S0–S6 实施记录见归档施工文档（S5 裁定：全量路径，R3 关闭；S6 彩排修复导出保真三缺口；S7 收口修复四类自检缺陷并完成 DoD 取证）。
-> 分支：M3 主体版本 v0.5.0 已合入 `main` 并打 annotated tag、同名分支已删除 · 收口补丁 `v0.5.1` 同样已合入并删分支 · 本收口补丁二分支：`v0.5.2` · 版本：0.5.2 · 契约：[spec.md](../spec.md)（v0.43：S0 v0.32 → S1 v0.33 → S2 v0.34 → 自检修复 v0.35 → 二轮 v0.36 → S3.5 v0.37 → S5 v0.38 → 收口补丁 v0.39 → 收口补丁二 v0.40 → 自查补丁 v0.40 → M3b v0.41 → v0.6.2 顶栏 v0.42 → M3c 语法体系 v0.43）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
+> 状态：**S0–S7 完成（2026-12-06，spec v0.42），M3（macOS）技术验收通过**。本文件是 M3 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)，验收见 [acceptance.md](acceptance.md)，性能/残余见 [results.md](results.md)。S0–S6 实施记录见归档施工文档（S5 裁定：全量路径，R3 关闭；S6 彩排修复导出保真三缺口；S7 收口修复四类自检缺陷并完成 DoD 取证）。
+> 分支：M3 主体版本 v0.5.0 已合入 `main` 并打 annotated tag、同名分支已删除 · 收口补丁 `v0.5.1` 同样已合入并删分支 · 本收口补丁二分支：`v0.5.2` · 版本：0.5.2 · 契约：[spec.md](../spec.md)（v0.42：S0 v0.32 → S1 v0.33 → S2 v0.34 → 自检修复 v0.35 → 二轮 v0.36 → S3.5 v0.37 → S5 v0.38 → 收口补丁 v0.39 → 收口补丁二 v0.40 → 自查补丁 v0.40 → M3b v0.41 → v0.6.2 顶栏 v0.42）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M2 已收口（v0.4.0 主验收 + v0.4.1 收口补丁 + v0.4.2 自检补丁，tag 不动）；**S0 先用真实材料写一篇长文（dogfood），据痛点清单收敛范围**（[roadmap §M3](../roadmap.md)）。
 
 ## 1. 目标与 DoD

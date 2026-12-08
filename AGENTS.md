@@ -17,7 +17,7 @@
 
 ## 版本与分支纪律
 
-- 当前版本：**0.7.0**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`scripts/check-version.sh` 负责校验五处。
+- 当前版本：**0.7.1**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`scripts/check-version.sh` 负责校验五处。
 - **每一次新建分支都必须是版本分支**，命名 `vMAJOR.MINOR.PATCH`；禁止 `feature/*`、`fix/*`、`m1/*` 等主题分支。版本与里程碑的映射见 [docs/roadmap.md](docs/roadmap.md) §1.3（如 v0.2.6 = M1a 自检补丁，v0.3.0 = M1b 属性/搜索/改链）。
 - 大版本、小版本、补丁版本一律新建对应版本分支；分支名即该分支要交付的目标版本。
 - 版本号只在对应版本分支上提升；验收通过后合入 `main`，并在合入提交上打 annotated tag `vMAJOR.MINOR.PATCH`。

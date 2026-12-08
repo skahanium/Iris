@@ -85,7 +85,7 @@ jobs:
 
       # 视觉回归：macos-latest 镜像自带 Chrome。gates.sh 里也有这一步（CHROME_OK 守卫），
       # 这里单独跑一遍便于失败定位。
-      - name: 视觉回归（29 状态 × 2 视口 = 39 张基线）
+      - name: 视觉回归（基线规模以 docs/design/README.md「视觉回归」节为唯一口径）
         run: node scripts/visual-regression.mjs
 
       # 现场 PDF vs 入库基线的真对拍。pypdf 不可用时脚本以 77 结束：
