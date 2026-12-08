@@ -6,12 +6,13 @@
 // 让位规则改为读各层「当前实际替换的区间」——只装本层时那些访问器返回空，测不到
 // 真实交互（v0.7.0 的两条「让位」断言正是这样把缺陷锁死的）。
 
-import { EditorState } from "@codemirror/state";
+import { EditorState, type StateEffectType, type StateField } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { Language, ensureSyntaxTree, type ParseContext } from "@codemirror/language";
 import { markdown } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { afterEach, describe, expect, it } from "vitest";
-import { markerHideExtension } from "../markerHide";
+import { markerHideExtension, markerReplacedRanges } from "../markerHide";
 import { htmlBlocksExtension } from "../htmlBlocks";
 import { frontmatterFoldExtension } from "../frontmatterFold";
 import { linkDisplayExtension } from "../linkDisplay";
@@ -317,5 +318,47 @@ describe("语法标记显隐", () => {
     const text = textAt(view, doc.indexOf("const"));
     expect(text).toContain("```js");
     expect(text).toContain("```");
+  });
+});
+
+describe("长文档：后台解析完成后必须重建（v0.7.1 S4；审查 P1-3）", () => {
+  it("语法树身份变化时重扫：初始只解析前缀，解析补齐后远端标记才隐身", () => {
+    // CM6 状态创建只解析前 3000 字符（Work.InitViewport），本层 collect() 的
+    // `ensureSyntaxTree(…, 50ms)` 对百万字文档也补不齐 → 远端标记初始缺席。
+    // v0.7.0 的两个 StateField 只在 docChanged / 模式切换 / 选区变化时重建，后台解析
+    // 完成后语法树换了身份却没人重扫，远端标记**永远**停在旧状态（静默失效）。
+    const parts: string[] = [];
+    for (let i = 0; i < 30; i += 1) {
+      parts.push(`## 第 ${i} 节\n`);
+      parts.push(`${"正文段落内容。".repeat(5000)}\n`);
+      parts.push(`**加粗 ${i}** 与 *斜体*。\n`);
+    }
+    const doc = parts.join("\n");
+    expect(doc.length).toBeGreaterThan(1_000_000);
+
+    const view = mount(doc);
+    const far = doc.lastIndexOf("## 第 29 节");
+    expect(far).toBeGreaterThan(0);
+    const hidden = (): boolean =>
+      markerReplacedRanges(view.state).some((r) => r.from === far);
+    // 前提：初始树只覆盖前缀，远端标题的 `##` 未被收集
+    expect(hidden()).toBe(false);
+
+    // 模拟 parseWorker 补齐解析后 dispatch `Language.setState`（树身份变化、doc 与
+    // 选区都没变）——本层必须据此重扫。
+    // `Language.state` / `Language.setState` 是 CM6 的内部 API（.d.ts 未导出类型），
+    // 这里按 parseWorker 的写法手工构造一次 setState 事务，类型上走结构化断言。
+    const Lang = Language as unknown as {
+      state: StateField<{ context: ParseContext; tree: unknown }>;
+      setState: StateEffectType<{ context: ParseContext; tree: unknown }>;
+    };
+    const field = view.state.field(Lang.state);
+    ensureSyntaxTree(view.state, view.state.doc.length, 20_000);
+    const LanguageStateCtor = field.constructor as new (
+      context: ParseContext,
+    ) => typeof field;
+    view.dispatch({ effects: Lang.setState.of(new LanguageStateCtor(field.context)) });
+
+    expect(hidden()).toBe(true);
   });
 });

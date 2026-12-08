@@ -41,6 +41,7 @@ import { viewsReplacedRanges } from "./longformViews";
 import { tablesReplacedRanges } from "./tableViews";
 import { linkDisplayReplacedRanges } from "./linkDisplay";
 import { longformReplacedRanges } from "./longformDecor";
+import { replacedRangesOf } from "./replacedRanges";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
 type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
@@ -420,4 +421,14 @@ export function markerHideExtension(): Extension {
     EditorView.decorations.from(markerField, (value) => value.decos),
     EditorView.atomicRanges.of((view) => view.state.field(markerField).atomic),
   ];
+}
+
+/**
+ * 本层当前实际替换的区间（与其它层的 `xxxReplacedRanges` 同口径）。
+ *
+ * 供测试断言「长文档后台解析完成后重建」等**不依赖视口**的行为：DOM 断言受 jsdom
+ * 视口限制（远端行不在 DOM 里），读装饰集才能断言全文。
+ */
+export function markerReplacedRanges(state: EditorState): Span[] {
+  return replacedRangesOf(state.field(markerField).decos, state.doc.length);
 }

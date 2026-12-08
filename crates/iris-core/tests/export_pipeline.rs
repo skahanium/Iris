@@ -182,6 +182,78 @@ fn html_comment_not_exported() {
     assert_eq!(before, fs::read(root.join("main.md")).unwrap());
 }
 
+/// v0.7.1 S10（spec §2.7.1 三形态的导出侧）：GFM 内联构造必须真的进产物。
+///
+/// 此前导出侧只锁了「注释不进产物」，`~~` / 任务列表 / 自动链接 / 单元格内联**没有任何
+/// 断言**——编辑器把它们渲染出来、导出却静默丢失也不会有人发现（审查 P1-5）。
+/// 口径取 spec §2.7.1 各行的「导出映射」列：
+/// - 删除线 → Typst `#strike[…]` / docx `w:strike`；
+/// - 任务列表 → Typst `☐` `☒` 字符 / docx `numbering.xml` 的 `lvlText`（正文文本层里没有）；
+/// - 自动链接 `<url>` → Typst `#link("…")` / docx `w:hyperlink`；
+/// - 单元格内联子集 → 单元格里的 `**加粗**` / `` `代码` `` / `~~删除~~` 同样映射。
+#[test]
+fn gfm_inline_constructs_exported() {
+    require_deps();
+    let root = temp_dir("gfm-inline");
+    let src = "# 标题\n\n正文含 ~~删除线~~ 与 **加粗** 与 `行内代码`，自动链接 <https://example.com/a>。\n\n- [ ] 未完成任务\n- [x] 已完成任务\n\n| 单元格 | 说明 |\n| --- | --- |\n| **加粗** 与 `代码` | ~~删除~~ |\n";
+    fs::write(root.join("main.md"), src).unwrap();
+    let before = fs::read(root.join("main.md")).unwrap();
+
+    let dest = root.join("out.typst");
+    export_typst_to(
+        &pandoc(),
+        &root,
+        "main.md",
+        src,
+        &dest,
+        &[],
+        &root.join("res"),
+    )
+    .unwrap();
+    let typst = fs::read_to_string(&dest).unwrap();
+    assert!(typst.contains("#strike[删除线]"), "删除线：{typst}");
+    assert!(typst.contains("#strong[加粗]"), "加粗：{typst}");
+    assert!(typst.contains("`行内代码`"), "行内代码：{typst}");
+    assert!(
+        typst.contains("#link(\"https://example.com/a\")"),
+        "尖括号自动链接：{typst}"
+    );
+    assert!(typst.contains("☐ 未完成任务"), "未勾选：{typst}");
+    assert!(typst.contains("☒ 已完成任务"), "已勾选：{typst}");
+    // 单元格内联子集：表格单元格里同样映射（不是原样源码）
+    assert!(
+        typst.contains("[#strong[加粗] 与 `代码`]"),
+        "单元格内联：{typst}"
+    );
+    assert!(typst.contains("[#strike[删除]]"), "单元格删除线：{typst}");
+
+    let dest = root.join("out.docx");
+    export_docx_to(
+        &pandoc(),
+        &root,
+        "main.md",
+        src,
+        &dest,
+        &[],
+        &root.join("res"),
+    )
+    .unwrap();
+    let text = docx_text_layer(&dest);
+    for want in ["删除线", "加粗", "行内代码", "未完成任务", "已完成任务"] {
+        assert!(text.contains(want), "docx 文本层缺 {want}：{text}");
+    }
+    let docx_xml = unzip_entry(&dest, "word/document.xml");
+    assert!(docx_xml.contains("w:strike"), "docx 删除线属性缺失");
+    assert!(docx_xml.contains("w:hyperlink"), "docx 自动链接缺失");
+    // 任务复选框在 docx 里由编号定义承载（正文文本层看不到）
+    let numbering = unzip_entry(&dest, "word/numbering.xml");
+    assert!(numbering.contains('☐'), "docx 未勾选复选框缺失");
+    assert!(numbering.contains('☒'), "docx 已勾选复选框缺失");
+
+    // vault 零写入
+    assert_eq!(before, fs::read(root.join("main.md")).unwrap());
+}
+
 #[test]
 #[cfg(feature = "export-pdf")]
 fn golden_fixture_three_outputs() {
