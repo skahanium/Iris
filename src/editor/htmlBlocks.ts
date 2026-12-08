@@ -168,12 +168,26 @@ const htmlField = StateField.define<HtmlState>({
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
     if (tr.docChanged || modeToggled) return build(tr.state, collect(tr.state));
+    // 后台解析完成（parseWorker dispatch Language.setState）时语法树身份变化，必须重扫。
+    if (syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+      return build(tr.state, collect(tr.state));
+    }
     if (!tr.startState.selection.eq(tr.state.selection)) {
       return build(tr.state, value.items);
     }
     return value;
   },
 });
+
+/**
+ * 相邻行内注释的命中：区间取**半开**（`from <= pos < to`）并优先精确 `from` 命中——
+ * 闭区间 + `find()` 取第一个会让「点第二个徽记展开第一个」。
+ */
+function pickComment(state: EditorState, pos: number): Item | undefined {
+  const items = state.field(htmlField).items;
+  const exact = items.find((i) => i.kind === "comment" && pos === i.from);
+  return exact ?? items.find((i) => i.kind === "comment" && pos >= i.from && pos < i.to);
+}
 
 /** 点按徽记 / 聚焦后按 Enter 或空格 → 光标进入注释区间（否则键盘与鼠标都进不去源码）。 */
 const revealOnPointer = EditorView.domEventHandlers({
@@ -183,9 +197,7 @@ const revealOnPointer = EditorView.domEventHandlers({
     const host = target.closest(".cm-ink-comment-badge");
     if (!host) return false;
     const pos = view.posAtDOM(host);
-    const item = view.state
-      .field(htmlField)
-      .items.find((i) => i.kind === "comment" && pos >= i.from && pos <= i.to);
+    const item = pickComment(view.state, pos);
     if (!item) return false;
     event.preventDefault();
     view.dispatch({
@@ -200,9 +212,7 @@ const revealOnPointer = EditorView.domEventHandlers({
     const host = target.closest(".cm-ink-comment-badge");
     if (!host) return false;
     const pos = view.posAtDOM(host);
-    const item = view.state
-      .field(htmlField)
-      .items.find((i) => i.kind === "comment" && pos >= i.from && pos <= i.to);
+    const item = pickComment(view.state, pos);
     if (!item) return false;
     event.preventDefault();
     view.dispatch({

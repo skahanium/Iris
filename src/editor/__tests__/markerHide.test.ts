@@ -227,4 +227,16 @@ describe("语法标记显隐", () => {
     expect(textOutside(view)).toBe("A & B A");
     expect(textAt(view, doc.indexOf("&amp;") + 2)).toContain("&amp;");
   });
+  it("分割线可点入（不设原子）：光标进入时展开源码", () => {
+    const doc = "正文\n\n---\n\n后文\n";
+    const view = mount(doc);
+    expect(textOutside(view)).not.toContain("---");
+    expect(textAt(view, doc.indexOf("---") + 1)).toContain("---");
+  });
+
+  it("行内代码的前导空格不被吞（空白吸收只对标题 / 引用 / 列表标记生效）", () => {
+    const view = mount("`  x`\n");
+    expect(textOutside(view)).toBe("  x");
+  });
+
 });

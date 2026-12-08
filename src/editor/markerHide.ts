@@ -231,12 +231,23 @@ function collect(state: EditorState): Marker[] {
     });
   };
 
-  /** 行内标记：吸收其后的空白（`# ` / `> ` / `- `），否则隐藏后正文会多出前导空格。 */
-  const push = (from: number, to: number, owner: Span): void => {
-    while (to < owner.to && to < doc.length) {
-      const ch = doc.sliceString(to, to + 1);
-      if (ch !== " " && ch !== "\t") break;
-      to += 1;
+  /**
+   * 行内标记：吸收其后的空白（`# ` / `> ` / `- `），否则隐藏后正文会多出前导空格。
+   * **只对标题 / 引用 / 列表标记生效**——行内代码的反引号之后的空白属于代码内容
+   * （`` `  x` `` 的前导空格是数据，吞掉会改所见）。
+   */
+  const ABSORB_TRAILING: ReadonlySet<string> = new Set([
+    "HeaderMark",
+    "QuoteMark",
+    "ListMark",
+  ]);
+  const push = (from: number, to: number, owner: Span, name = ""): void => {
+    if (ABSORB_TRAILING.has(name)) {
+      while (to < owner.to && to < doc.length) {
+        const ch = doc.sliceString(to, to + 1);
+        if (ch !== " " && ch !== "\t") break;
+        to += 1;
+      }
     }
     pushRaw(from, to, owner, false);
   };
@@ -245,7 +256,9 @@ function collect(state: EditorState): Marker[] {
     enter: (ref) => {
       const name = ref.name;
       if (name === "HorizontalRule") {
-        push(ref.from, ref.to, { from: ref.from, to: ref.to });
+        // 所属结构取自身且**不设原子**（spec §3.1 v0.44）：否则光标永远进不去，
+        // 源码模式下也只剩边界可停。
+        pushRaw(ref.from, ref.to, { from: ref.from, to: ref.to }, false, "marker", false, "", false);
         return;
       }
       if (name === "SetextHeading1" || name === "SetextHeading2") {
@@ -286,7 +299,7 @@ function collect(state: EditorState): Marker[] {
       if (hasSkipAncestor(node)) return;
       const owner = ownerOf(node);
       if (!owner) return;
-      push(ref.from, ref.to, owner);
+      push(ref.from, ref.to, owner, name);
     },
   });
   return out;
@@ -339,6 +352,12 @@ const markerField = StateField.define<MarkerState>({
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
     if (tr.docChanged || modeToggled) return build(tr.state, collect(tr.state));
+    // 后台解析完成时 `parseWorker` 会 dispatch `Language.setState` 事务（docChanged=false、
+    // 选区不变），那一刻语法树身份变化——不重扫就会让「超时后只解析了前缀」的标记
+    // 永远停在旧状态（v0.7.0 的长文档静默失效）。
+    if (syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+      return build(tr.state, collect(tr.state));
+    }
     if (!tr.startState.selection.eq(tr.state.selection)) {
       return build(tr.state, value.markers);
     }
