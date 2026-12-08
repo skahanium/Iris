@@ -181,7 +181,7 @@ const EDITOR_THEME_SPEC = {
     lineHeight: "var(--lh-prose)",
   },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
-    backgroundColor: "var(--state-selected)",
+    backgroundColor: "var(--raised)",
   },
   ".cm-cursor, .cm-dropCursor": {
     borderLeftColor: "var(--accent)",
@@ -197,24 +197,24 @@ const EDITOR_THEME_SPEC = {
   },
   ".cm-block-id": {
     fontFamily: "var(--font-mono)",
-    fontSize: "var(--fs-xs)",
+    fontSize: "var(--fs-12)",
     // 徽记是用户要读要复制的 ID，不是装饰：--muted（3.2:1）不达 AA，
     // tokens.css:32 明写 --muted 只留给图标与装饰。
     color: "var(--text-secondary)",
-    border: "var(--border)",
-    borderRadius: "var(--radius-sm)",
-    padding: "0 var(--sp-0-5)",
+    border: "var(--line)",
+    borderRadius: "var(--r-1)",
+    padding: "0 var(--sp-1)",
     // 行内徽标的光学对齐：没有对应 token，保留像素微调
     verticalAlign: "2px",
     cursor: "copy",
   },
   ".cm-block-id-source": {
     fontFamily: "var(--font-mono)",
-    fontSize: "var(--fs-sm)",
+    fontSize: "var(--fs-12)",
     color: "var(--text-secondary)",
-    // --hairline 是边框 token（tokens.css:29），不能当底色用
-    backgroundColor: "var(--state-hover)",
-    borderRadius: "var(--radius-xs)",
+    // --line 是边框 token（tokens.css:29），不能当底色用
+    backgroundColor: "var(--hover)",
+    borderRadius: "var(--r-1)",
   },
   ".cm-link-text": {
     color: "var(--accent)",
@@ -229,34 +229,34 @@ const EDITOR_THEME_SPEC = {
   ".cm-invalid-link": {
     padding: "0 var(--sp-1)",
     border: "1px dashed var(--warning)",
-    borderRadius: "var(--radius-sm)",
+    borderRadius: "var(--r-1)",
     color: "var(--warning)",
     fontFamily: "var(--font-ui)",
-    fontSize: "var(--fs-xs)",
+    fontSize: "var(--fs-12)",
     verticalAlign: "1px",
   },
   ".cm-link-dangling-note": {
     marginLeft: "var(--sp-1)",
-    padding: "0 var(--sp-0-5)",
-    border: "var(--border)",
-    borderRadius: "var(--radius-sm)",
+    padding: "0 var(--sp-1)",
+    border: "var(--line)",
+    borderRadius: "var(--r-1)",
     color: "var(--text-secondary)",
     fontFamily: "var(--font-ui)",
-    fontSize: "var(--fs-2xs)",
+    fontSize: "var(--fs-12)",
     verticalAlign: "2px",
   },
   ".cm-link-ref-bracket": {
     color: "var(--accent)",
     fontFamily: "var(--font-ui)",
-    fontSize: "var(--fs-sm)",
+    fontSize: "var(--fs-12)",
   },
   ".cm-embed": {
     display: "block",
     margin: "0.5em 0",
     padding: "var(--sp-2) var(--sp-3)",
-    border: "var(--border)",
+    border: "var(--line)",
     borderLeft: "2px solid var(--accent)",
-    borderRadius: "var(--radius)",
+    borderRadius: "var(--r-1)",
     // 嵌入块是「凹进去的引文」：用 --shell 实底表达层级，
     // 不自造 color-mix(shell 40%) 这类 token 集里没有的半透明底。
     background: "var(--shell)",
@@ -267,7 +267,7 @@ const EDITOR_THEME_SPEC = {
   },
   ".cm-embed-head": {
     display: "block",
-    fontSize: "var(--fs-xs)",
+    fontSize: "var(--fs-12)",
     color: "var(--text-secondary)",
     // 字间距是排版参数：没有对应 token
     letterSpacing: "0.04em",
@@ -276,12 +276,12 @@ const EDITOR_THEME_SPEC = {
   ".cm-embed-where": {
     marginLeft: "var(--sp-2)",
     fontFamily: "var(--font-mono)",
-    fontSize: "var(--fs-2xs)",
+    fontSize: "var(--fs-12)",
   },
   ".cm-embed-body": {
     display: "block",
     fontFamily: "var(--font-prose)",
-    fontSize: "var(--fs-lg)",
+    fontSize: "var(--fs-14)",
     lineHeight: "var(--lh-prose)",
     color: "var(--ink)",
     whiteSpace: "pre-wrap",
@@ -290,14 +290,14 @@ const EDITOR_THEME_SPEC = {
     // 悬停卡的宽度上限是布局约束：没有对应 token
     maxWidth: "320px",
     padding: "var(--sp-2) var(--sp-3)",
-    border: "var(--border)",
-    borderRadius: "var(--radius)",
+    border: "var(--line)",
+    borderRadius: "var(--r-1)",
     background: "var(--paper)",
     // 卡片浮在 --paper 正文上，同色叠同色只靠 1px 发丝线分不开；
     // --shadow-popover 本就是为浮层准备的 token。
     boxShadow: "var(--shadow-popover)",
     fontFamily: "var(--font-ui)",
-    fontSize: "var(--fs-sm)",
+    fontSize: "var(--fs-12)",
     lineHeight: "var(--lh-ui)",
   },
   ".cm-link-card-title": {
@@ -320,21 +320,21 @@ const EDITOR_THEME_SPEC = {
   ".cm-link-card-dangling": {
     marginTop: "var(--sp-1)",
     color: "var(--text-secondary)",
-    fontSize: "var(--fs-xs)",
+    fontSize: "var(--fs-12)",
   },
   ".cm-asset-missing": {
     display: "inline-block",
-    padding: "var(--sp-0-5) var(--sp-2)",
-    border: "1px dashed var(--hairline)",
-    borderRadius: "var(--radius)",
+    padding: "var(--sp-1) var(--sp-2)",
+    border: "1px dashed var(--line)",
+    borderRadius: "var(--r-1)",
     color: "var(--text-secondary)",
     fontFamily: "var(--font-ui)",
-    fontSize: "var(--fs-sm)",
+    fontSize: "var(--fs-12)",
     verticalAlign: "2px",
   },
   ".cm-tooltip.cm-tooltip-autocomplete": {
-    border: "var(--border)",
-    borderRadius: "var(--radius)",
+    border: "var(--line)",
+    borderRadius: "var(--r-1)",
     background: "var(--paper)",
     // 补全弹窗是菜单类（v0.6.0 S2：三级阴影各自绑定用途）。
     boxShadow: "var(--shadow-menu)",
@@ -347,7 +347,7 @@ const EDITOR_THEME_SPEC = {
   // 弹窗退回 base 的 monospace / max-height:10em / 1px 3px padding。
   ".cm-tooltip.cm-tooltip-autocomplete > ul": {
     fontFamily: "var(--font-ui)",
-    fontSize: "var(--fs-md)",
+    fontSize: "var(--fs-13)",
     lineHeight: "var(--lh-ui)",
     maxHeight: "260px",
     // base 是 min(700px, 95vw)，会横向溢出 68ch 正文栏
@@ -358,13 +358,13 @@ const EDITOR_THEME_SPEC = {
     color: "var(--ink)",
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
-    background: "var(--state-selected)",
+    background: "var(--raised)",
     boxShadow: "var(--selected-line)",
     color: "var(--ink)",
   },
   ".cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail": {
     color: "var(--text-secondary)",
-    fontSize: "var(--fs-xs)",
+    fontSize: "var(--fs-12)",
     fontStyle: "normal",
     marginLeft: "var(--sp-2)",
   },

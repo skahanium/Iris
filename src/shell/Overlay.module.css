@@ -24,8 +24,8 @@
   display: flex;
   flex-direction: column;
   background: var(--paper);
-  border: var(--border);
-  border-radius: var(--radius-lg);
+  border: var(--line);
+  border-radius: var(--r-2);
   /* 屏 10 + design README 已定决策「浮层语言统一」：模态浮层无阴影，靠 --overlay
      遮罩 + 纸白底 + 发丝描边表达层级。此前 .panel 用 --shadow-modal 而 .dialogPanel
      用 none——同一语言里两套。 */
@@ -36,10 +36,10 @@
 
 .dialogPanel {
   /* 屏 10 批准：宽 560px、6px 圆角、无阴影（README:132 + 10-export.html:37-39）。
-     此前 420px / --radius-lg(8px) / --shadow-modal 三项都不符。 */
+     此前 420px / --r-2(8px) / --shadow-modal 三项都不符。 */
   width: min(560px, calc(100vw - 32px));
   padding: var(--sp-4);
-  border-radius: var(--radius-md);
+  border-radius: var(--r-1);
   box-shadow: none;
   /* 状态矩阵 README:139「窄屏：浮层不溢出，内容滚动」。此前 max-height: none +
      overflow: hidden（继承 .panel）——长错误会把「重试 / 关闭」推出视口且无滚动途径。 */

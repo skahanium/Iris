@@ -15,10 +15,10 @@
   border: none;
   outline: none;
   padding: var(--sp-3) var(--sp-4);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-14);
   color: var(--ink);
   background: transparent;
-  border-bottom: var(--border);
+  border-bottom: var(--line);
   font-family: var(--font-ui);
 }
 
@@ -45,11 +45,11 @@
 }
 
 .item:hover {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .selected {
-  background: var(--state-selected);
+  background: var(--raised);
   box-shadow: var(--selected-line);
 }
 
@@ -68,7 +68,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
 }
 
@@ -81,12 +81,12 @@
 .shortcut {
   flex-shrink: 0;
   margin-left: auto;
-  padding: 0 var(--sp-1-5);
-  border: var(--border);
-  border-radius: var(--radius-sm);
+  padding: 0 var(--sp-2);
+  border: var(--line);
+  border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
   line-height: var(--lh-normal);
 }
 
@@ -95,8 +95,8 @@
   flex-shrink: 0;
   display: flex;
   gap: var(--sp-3);
-  padding: var(--sp-1-5) var(--sp-4);
-  border-top: var(--border);
+  padding: var(--sp-2) var(--sp-4);
+  border-top: var(--line);
   color: var(--text-secondary);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
 }

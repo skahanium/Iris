@@ -3,7 +3,7 @@
   min-width: 200px;
   max-width: 420px;
   flex-shrink: 0;
-  border-left: var(--border);
+  border-left: var(--line);
   background: var(--shell);
   display: flex;
   flex-direction: column;
@@ -18,7 +18,7 @@
   align-items: stretch;
   gap: var(--sp-1);
   padding: 0 var(--sp-2);
-  border-bottom: var(--border);
+  border-bottom: var(--line);
 }
 
 .tab {
@@ -26,11 +26,11 @@
   padding: 0;
   border: none;
   border-bottom: 2px solid transparent;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  border-radius: var(--r-1) var(--r-1) 0 0;
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   cursor: pointer;
   transition:
     color var(--dur-fast) var(--ease),
@@ -40,7 +40,7 @@
 
 .tab:hover {
   color: var(--ink);
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .tab[aria-selected="true"] {
@@ -62,12 +62,12 @@
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
   color: var(--text-secondary);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
 }
 
 .countDangling {
   font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
 }
 
@@ -77,7 +77,7 @@
 
 .groupTitle {
   margin: 0 0 var(--sp-1);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   font-weight: var(--fw-medium);
   color: var(--ink);
   white-space: nowrap;
@@ -95,10 +95,10 @@
    * v0.6.0 S6：左边界从「2px 发丝线」改为「2px 透明占位」——选中态改用
    * box-shadow: var(--selected-line)（inset 2px 0 0），若保留实线会与它叠成 4px。
    * 透明占位保留 2px 布局宽度，避免内容左移；悬停不再画朱砂左线（悬停是
-   * 「可点」的提示，不是选中），只留 --state-hover 底。
+   * 「可点」的提示，不是选中），只留 --hover 底。
    */
   border-left: 2px solid transparent;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: 0 var(--r-1) var(--r-1) 0;
   background: transparent;
   text-align: left;
   font: inherit;
@@ -110,11 +110,11 @@
 
 .item:hover,
 .item:focus-visible {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .item[data-current="true"] {
-  background: var(--state-selected);
+  background: var(--raised);
   box-shadow: var(--selected-line);
 }
 
@@ -128,8 +128,8 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-family: var(--font-prose);
-  font-size: var(--fs-md);
-  line-height: var(--lh-relaxed);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
   color: var(--text-secondary);
 }
 
@@ -150,23 +150,23 @@
   margin: 0;
   padding: var(--sp-2) 0;
   color: var(--text-secondary);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-prose);
 }
 
 .loading {
   margin: 0;
   padding: var(--sp-2) 0 var(--sp-2) var(--sp-2);
-  border-left: 2px solid var(--hairline);
+  border-left: 2px solid var(--line);
   color: var(--text-secondary);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-prose);
 }
 
 .outlineRow {
   display: flex;
   align-items: baseline;
-  gap: var(--sp-0-5);
+  gap: var(--sp-1);
 }
 
 .outlineToggle,
@@ -205,11 +205,11 @@
   min-width: 0;
   padding: var(--sp-1) 0;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   background: transparent;
   text-align: left;
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-normal);
   color: var(--text-secondary);
   cursor: pointer;
@@ -224,12 +224,12 @@
 .outlineItem:hover,
 .outlineItem:focus-visible {
   color: var(--ink);
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .outlineItem[data-current="true"] {
   color: var(--ink);
-  background: var(--state-selected);
+  background: var(--raised);
   box-shadow: var(--selected-line);
 }
 
@@ -238,7 +238,7 @@
   padding: var(--sp-2) 0 var(--sp-2) var(--sp-2);
   border-left: 2px solid var(--danger);
   color: var(--danger);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-prose);
 }
 

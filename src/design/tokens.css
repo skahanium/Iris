@@ -1,5 +1,14 @@
 /* 「砚」设计 token —— 色、字、间距、动效的唯一来源（spec §3.5）。
-   组件只消费变量，不写死颜色与字号。 */
+   组件只消费变量，不写死颜色与字号。
+
+   v0.9.0（M3e 设计兑现，ADR-0030）重写取值与层级策略：
+   - **面只有两层**：纸白正文 `--paper` 与石色外壳 `--shell`（差 1.27:1，肉眼可辨），
+     另有浮层/选中用的 `--raised` 与凹陷用的 `--well`。外壳内部**零 1px 结构线**。
+   - **墨三档**：`--ink`（正文与主 UI 文字）/ `--text-secondary`（次要文字，≥4.5:1）/
+     `--muted`（**只给图标与装饰**，≥3:1，不得作可读文字色）。
+   - **朱砂收敛为两类用途**：可跳转的引用（链接 / 脚注标记 / 交叉引用 / 搜索命中）与
+     当前块左槽线。**状态与选中一律由面表达，不得派生自 `--accent`**。
+   - **字号七档**，最小 12px；**圆角两档**（6 / 10）+ pill。 */
 
 *,
 *::before,
@@ -22,116 +31,136 @@ textarea {
 
 :root,
 [data-theme="light"] {
-  /* 墨 / 纸 / 发丝 / 朱砂 */
-  --ink: #2b2c2e;
-  --paper: #f7f4ee;
-  --shell: #eae7e0;
+  /* —— 面：两层 + 浮层 + 凹陷 —— */
+  --paper: #fefdfb; /* 正文纸面 */
+  --shell: #e6e2da; /* 工具外壳：顶栏 / 侧栏 / 右栏 / 状态栏 */
   /*
-   * 发丝线只用于**分隔**（工具条底线、表格行分隔、面板边界）。分隔线不属于
-   * WCAG 1.4.11 的「传达状态或边界的非文本元素」，1.3:1 是有意的轻。
-   * **功能性边界**（输入框 / 下拉 / 复选框 / 单选）必须改用 --text-secondary
-   * （shell 5.46:1 / paper 6.14:1），否则控件在纸面上几乎无法辨认。
+   * 面差是本版最核心的一条：paper ↔ shell 实测 **1.27:1**。
+   * 此前 paper / panel / shell 三者只差 1.06–1.12:1，肉眼不可分辨，结构只能靠 78 处
+   * 1px 发丝线（1.44:1）来画——「结构靠线」是「面不可分辨」的结果。
+   * 判据：相邻面 ≥ 1.2:1（`check-design-consistency.sh` 规则 14，浅/深双档）。
    */
-  --hairline: rgba(43, 44, 46, 0.2);
-  --accent: #b03a2e;
+  --raised: #fefdfb; /* 浮层底与外壳上的选中 pill（= 纸） */
+  --well: #e6e2da; /* 凹陷：外壳上的轨道 / 槽（= 外壳色，落在纸面上才可辨） */
+
+  /* —— 墨：三档 —— */
+  --ink: #1b1a18; /* 正文与主 UI 文字：paper 17.11:1 / shell 13.46:1 */
+  --text-secondary: #57534c; /* 次要文字：paper 7.52:1 / shell 5.92:1 */
   /*
-   * 语义色（v0.6.0 S1）：只表达状态，不参与品牌表达；不得用于「当前项 / 选中 / 链接」。
-   * --danger 必须与朱砂可区分：同为红系但色相差约 20°（ΔRGB 54）。
-   * 三者都在 shell/paper/panel 上 ≥4.5:1（实测 danger 8.22/7.31/7.79、
-   * warning 6.30/5.60/5.97、info 6.92/6.15/6.56）。
-   * --success 本版本不定义：当前无任何成功态样式，定义了会被规则 8（死 token）拦下。
+   * `--muted` **只给图标与装饰**（≥3:1 非文本对比度）：paper 4.02:1 / shell 3.16:1。
+   * 不得作可读文字色（门禁规则 5）。此前 #87827a 在 shell 上只有 2.95:1，已加深。
    */
-  --danger: #8c1843;
-  --warning: #7a5200;
-  --info: #2f5680;
+  --muted: #827d75;
+  /* 语法标记专用（spec §3.5）：与 --text-secondary 的对比度 1.53:1（规则 13 需 ≥1.5） */
+  --text-marker: #3a3835;
+
+  /* —— 线：只留在文档层 —— */
+  /*
+   * `--line` 是**文档层**发丝线（正文表格行、引用条、分割线、代码块描边）。
+   * 外壳层不得使用（规则 16）。实测 paper 上 1.52:1——可见但安静。
+   * **功能性控件边界**（输入框 / 下拉 / 复选框 / 单选）用 `--border-control`
+   * （≥3:1，WCAG 1.4.11），不是 `--line`。
+   */
+  --line: rgba(27, 26, 24, 0.2);
+  --border-control: 1px solid var(--text-secondary);
+  --quote-bar: 2px solid var(--line);
+
+  /* —— 朱砂：唯一品牌强调色，两类用途 —— */
+  /*
+   * 用途只有两类：①可跳转的引用（链接 / 脚注标记 / 交叉引用 / 搜索命中）；
+   * ②当前块左槽线。除此之外每屏最多一处。
+   * paper 6.44:1 / shell 5.07:1（文字用法均 ≥ AA 4.5:1）。
+   * 与 `--danger` 的 ΔRGB 82（浅）/ 95（深）——同为红系但可区分。
+   */
+  --accent: #a8352a;
+
+  /* —— 语义色：只表达状态，不参与品牌表达 —— */
+  --danger: #8c1843; /* paper 8.88:1 / shell 6.99:1 */
+  --warning: #7a5200; /* paper 6.81:1 */
+  --info: #2f5680; /* paper 7.47:1 */
   --danger-surface: color-mix(in srgb, var(--danger) 10%, var(--paper));
   --info-surface: color-mix(in srgb, var(--info) 10%, var(--paper));
-  --muted: rgba(43, 44, 46, 0.55);
-  /* 可读次要文本：目标在 shell/paper 上 ≥4.5:1；muted 只留给图标与装饰 */
-  --text-secondary: #5f5b55;
-  /*
-   * 语法标记专用（v0.43，spec §3.5）：标记与注释的染色必须可区分，不得复用
-   * --text-secondary。**必须是字面色值**——派生值（color-mix / var）无法被
-   * check-design-consistency.sh 规则 13 机械校验「可区分」；判据是与
-   * --text-secondary 的 WCAG 对比度 ≥ 1.5:1（浅 / 深双档）。
-   */
-  --text-marker: #3a3835;
-  --overlay: rgba(43, 44, 46, 0.28);
-  --panel: #f1eee7;
+  /* `--success` 不定义：当前无任何成功态样式，定义了会被规则 8（死 token）拦下 */
 
-  /* 字体栈 */
+  /* —— 状态：靠面表达，不派生自 `--accent`（规则 18）—— */
+  /*
+   * 此前 `--state-hover` / `--state-cursor` / `--state-selected` / `--state-active` /
+   * `--state-active-line` 全是 `--accent` 的 4%–16% 派生：暖米底上的脏粉色，且 hover
+   * 的 4% 实测只有 1.06:1（等于没有反馈）。现在状态是「向纸面提亮」，与选中同一套
+   * 层级语言。判据：hover 相对其所覆盖的面 ≥ 1.15:1（规则 15）。
+   * 浅色：white 65% 叠在 shell 上 → #f6f5f2，对 shell 1.18:1。
+   */
+  --hover: rgba(255, 255, 255, 0.65);
+  --press: rgba(255, 255, 255, 0.9);
+  /* 键盘 cursor 环：与 hover 同底 + 一圈墨色环（cursor 需能与 hover 区分） */
+  --cursor-ring: inset 0 0 0 1px var(--text-secondary);
+  /* 文本选区：中性墨色派生，不派生自 --accent */
+  --selection: rgba(27, 26, 24, 0.14);
+  /* 错误左线：语义色派生（不是品牌色） */
+  --error-line: inset 3px 0 0 var(--danger);
+
+  --overlay: rgba(27, 26, 24, 0.28);
+
+  /* —— 字体栈 —— */
   --font-ui: -apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei",
     system-ui, sans-serif;
+  /*
+   * 正文与标题用衬线（spec §3.5「字体栈」，v0.46）。
+   * **随包衬线子集与导出一致性归 v0.10.0**——本版本运行时走系统衬线回退
+   * （macOS `Songti SC`；Windows 落系统衬线），不得在实现里假设字体已随包。
+   */
   --font-prose: "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC",
     Georgia, serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  /* 字号与行高 */
-  --fs-2xs: 10px;
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
-  --fs-lg: 14px;
-  --fs-prose: 17px;
+  /* —— 字号：七档，最小 12px（规则 17）—— */
   /*
-   * 行高阶梯（v0.6.0 S5）：此前 22 处字面量、8 档。`0`（上标类标记，SUPERSCRIPT_RE
-   * 靠它识别）与 `1`（图标/徽标居中）**豁免**；其余 6 档各给一个 token，**值与原
-   * 字面量相同**（不吸附——吸附是未经批准的视觉改动）。
+   * 此前 116 处字号集中在 11/12px（`--fs-2xs` 10px / `--fs-xs` 11px / `--fs-sm` 12px），
+   * 全应用没有「大的东西」，层级只能靠变灰。10px 与 11px 两档已删。
    */
-  --lh-tight: 1.4;
-  --lh-ui: 1.45;
-  --lh-snug: 1.5;
-  --lh-normal: 1.6;
-  --lh-relaxed: 1.7;
-  --lh-loose: 1.75;
-  --lh-prose: 1.8;
-  /* 字重（v0.6.0 S5）：此前 31 处字面量（600×24 / 500×5 / 400×2）。 */
+  --fs-12: 12px; /* 最小档：kbd / 徽标 / 元信息 / 状态栏 */
+  --fs-13: 13px; /* UI 基准：侧栏行 / 按钮 / 标签 */
+  --fs-14: 14px; /* 面板标题 / 列表强调 */
+  --fs-prose: 17px; /* 正文（应用级偏好可覆盖，15–21px） */
+  --fs-22: 22px; /* 正文 H2 */
+  --fs-28: 28px; /* 正文 H1 / 文档标题 */
+  --fs-40: 40px; /* 首次启动标题 */
+
+  /* —— 行高：五档 —— */
+  --lh-tight: 1.4; /* 代码块 / 紧凑 */
+  --lh-ui: 1.5; /* UI 文本（≤14px） */
+  --lh-normal: 1.6; /* 代码块（spec §3.5 正文第 3 类） */
+  --lh-head: 1.25; /* 标题 */
+  --lh-prose: 1.8; /* 正文 */
+
+  /* —— 字重：三档 —— */
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
-  /* 正文栏宽（应用级偏好可覆盖，M2 设置：48–96ch） */
-  --content-width: 68ch;
-  /* 正文页左右留白（视图页 28px）；与 --row-h 同为布局常量，不是间距节奏步。 */
-  --content-gutter: 28px;
-  /* 表格行高带（屏 9：32px）；与 --panel-tab-h 同值但语义不同，不复用。 */
-  --table-row-h: 32px;
 
-  /* 间距 */
-  --sp-0-5: 2px;
+  /* —— 间距：4px 栅格 —— */
   --sp-1: 4px;
-  --sp-1-5: 6px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
+  --sp-5: 20px;
   --sp-6: 24px;
-  /* 光学微调：边框抵消（负 margin）、上标内边距等 1px 级调整。不参与间距节奏，
-     不要用它排版——节奏走 --sp-0-5(2) / --sp-1(4) / --sp-1-5(6) / --sp-2(8) /
-     --sp-3(12) / --sp-4(16) / --sp-6(24)。 */
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-14: 56px;
+  /* 光学微调：边框抵消、上标内边距等 1px 级调整。不参与间距节奏。 */
   --sp-px: 1px;
 
-  /* 圆角 */
-  --radius-xs: 3px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-pill: 999px;
-  --radius: var(--radius-md);
+  /* —— 圆角：两档 + pill —— */
+  --r-1: 6px; /* 控件 / 行 / 徽标 */
+  --r-2: 10px; /* 浮层 */
+  --r-pill: 999px;
 
-  /* 状态：hover / 键盘 cursor / 选中 / 按下 */
-  --state-hover: color-mix(in srgb, var(--accent) 4%, transparent);
-  --state-cursor: color-mix(in srgb, var(--accent) 7%, transparent);
-  --state-selected: color-mix(in srgb, var(--accent) 12%, transparent);
-  --state-active: color-mix(in srgb, var(--accent) 16%, transparent);
-  /* 当前行高亮（v0.6.0 S10）：CM6 highlightActiveLine 的 base 是青蓝 #cceeff44，
-     直接违反「唯一强调色朱砂」；5% 是「够看得见、不抢正文」的量。 */
-  --state-active-line: color-mix(in srgb, var(--accent) 5%, transparent);
+  /* —— 焦点 —— */
+  --focus-outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  --focus-offset: 1px;
 
-  /*
-   * 动效（spec §3.5 v0.41）：120–200ms，不做弹跳。
-   * --dur-enter / --dur-exit 把「进场」与「退场」拆开——退场比进场快是惯例，
-   * 此前两者混用 --dur-base / --dur-fast，JS 侧还写死 160 与 `hold - 120`。
-   * --ease（ease-out）用于进场，--ease-in 用于退场。
-   */
+  /* —— 动效：120–200ms，不弹跳 —— */
   --dur-fast: 120ms;
   --dur-base: 160ms;
   --dur-slow: 200ms;
@@ -140,104 +169,82 @@ textarea {
   --ease: ease-out;
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
 
-  /* 焦点与阴影 */
-  --focus-outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  --focus-offset: 1px;
+  /* —— 层级：模态一级 + 三类用途 —— */
   /*
-   * 阴影色固定用黑，不用 color-mix(--ink)：深色下 --ink 是暖白（#e8e4dc），
-   * 派生出来的「阴影」会变成一圈白色光晕——所有浮层边缘发白雾。阴影必须始终
-   * 比底色更暗，不能跟着前景色走。
+   * 阴影色固定用黑，不用 color-mix(--ink)：深色下 --ink 是暖白，派生的「阴影」会变成
+   * 一圈白色光晕。阴影必须始终比底色更暗。
+   * **卡片与面板禁止投影**（反模式红线）；模态浮层是「浮在应用之上」的唯一层级。
    */
-  /*
-   * elevation（spec §3.5 v0.41，S2 订正）：**模态浮层无阴影**——⌘K / ⌘P / 对话框 /
-   * 设置面板靠 --overlay 遮罩 + 纸白底 + 发丝描边表达层级（屏 10 + design README
-   * 已定决策）。阴影只有三级、各自绑定用途；--shadow-modal 已删（此前 .panel 用它、
-   * .dialogPanel 用 none，同一浮层语言里两套）。
-   */
-  /*
-   * —— 边界与选中（v0.6.0 S5）——
-   * 此前 62 处 `border*: 1px solid var(--hairline)` 与 9 处 `inset 2px 0 0 var(--accent)`
-   * 各写一遍。token 值与原字面量**完全相同**（像素中性），只为收敛。
-   * `--border` 只覆盖 `1px solid var(--hairline)` 这一种形态；`2px solid` /
-   * `1px dashed` / 作 color·background·color-mix 的 --hairline 用法不在此列
-   * （它们用 --hairline 作**颜色**，那才是该 token 的本职）。
-   * `inset 0 0 0 1px` 是键盘 cursor 环，不是选中线，不归 --selected-line。
-   */
-  --border: 1px solid var(--hairline);
-  --selected-line: inset 2px 0 0 var(--accent);
-  --error-line: inset 3px 0 0 var(--danger);
-  /* 引用块左线：2px 发丝（比 1px 的 --border 粗一级，spec §3.5「正文」引用条）。 */
-  --quote-bar: 2px solid var(--hairline);
-
+  --shadow-overlay: 0 1px 1px rgba(20, 18, 15, 0.05),
+    0 10px 28px -8px rgba(20, 18, 15, 0.2), 0 28px 56px -16px rgba(20, 18, 15, 0.14);
   --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.14); /* 非模态悬浮：toast / 悬停预览卡 */
   --shadow-menu: 0 4px 12px rgba(0, 0, 0, 0.12); /* 菜单：右键 / 下拉 / 错误列表 */
   --shadow-drag: 0 12px 32px rgba(0, 0, 0, 0.18); /* 拖拽抬起 */
 
-  /* 层级 */
+  /* —— 层级 z —— */
   --z-resizer: 10;
   --z-menu: 30;
   --z-overlay: 40;
   --z-toast: 60;
-  /* v0.5.2 删掉 `--z-modal: 50`：它从未被任何 var() 消费——模态面板是遮罩
-   * （--z-overlay）的子元素，在同一层叠上下文里天然压在遮罩之上，不需要独立层级。
-   * check-design-consistency 规则 8 现在会拦「定义但零消费」的死 token。 */
 
-  /* 尺度 */
-  --sidebar-w: 260px;
-  --window-chrome-h: 38px;
+  /* —— 尺度 —— */
+  --topbar-h: 44px;
   --traffic-lights-w: 78px;
-  /* Windows 自绘标题栏的窗口控制按钮宽（v0.6.2，ADR-0026） */
-  --caption-btn-w: 46px;
-  --tab-w: 168px;
-  --tab-h: 30px;
-  --panel-tab-h: 32px;
-  --pane-toolbar-h: 32px;
-  --row-h: 28px;
-  --statusbar-h: 28px;
-  /*
-   * 控件高（v0.6.0 S5）：此前 15 处 `28px` / `30px` / `32px` / `36px` 字面量散落各
-   * module——其中 11 处是 height、3 处 min-height、1 处 line-height。**不合并到
-   * --row-h**：按钮高度绑到行高 token 会让「行高」与「控件高」互相牵连。
-   * 表格行（.headerCell / .row）归既有 --table-row-h。
-   */
-  --control-h: 28px;
-  --control-h-lg: 30px;
-  --view-toolbar-h: 36px;
-  /*
-   * 章节编号开关（v0.8.0，设置面板第五项）：轨道 36×20、旋钮 16。
-   * 开关是本仓第一个「轨道 + 旋钮」控件，尺寸必须走 token——设计门禁规则 3
-   * 禁止组件样式写字面量尺寸，规则 8 禁止零消费死 token（两者都已满足）。
-   */
-  --control-switch-w: 36px;
-  --control-switch-h: 20px;
-  --control-switch-knob: 16px;
+  --caption-btn-w: 46px; /* Windows 自绘标题栏的窗口控制按钮宽（ADR-0026） */
+  --tab-min-w: 120px; /* 标签自适应宽度（此前固定 168px，标题被截断而顶栏大片空白） */
+  --tab-max-w: 230px;
+  --panel-tab-h: 38px;
+  --row-h: 32px; /* 侧栏行 / 文件行（此前 28px：表格密度，不是阅读密度） */
+  --table-row-h: 32px; /* 表格行高带：与 --row-h 同值但语义不同，不复用 */
+  --statusbar-h: 30px;
+  --control-h: 30px; /* 标准控件：按钮 / 输入框 / 分段控件 */
+  --control-h-lg: 36px; /* 主行动按钮（首次启动 CTA） */
+  --icon-btn: 28px; /* 图标按钮视觉尺寸（命中区 ≥24×24） */
+  /* 开关（轨道 + 旋钮）：本仓唯一的「轨道 + 旋钮」控件，尺寸必须走 token */
+  --control-switch-w: 38px;
+  --control-switch-h: 22px;
+  --control-switch-knob: 18px;
+  --sidebar-w: 272px;
+  --panel-w: 264px;
+  /* 正文栏宽（应用级偏好可覆盖，48–96ch） */
+  --content-width: 68ch;
+  /* 正文页最小左右留白；正文栏 + 页边槽作为一个整体居中 */
+  --content-gutter: 20px;
+  /* 页边槽：正文栏右侧承载页边注（窄屏退化为文末注） */
+  --margin-slot-w: 128px;
+  --margin-note-w: 104px;
 }
 
 [data-theme="dark"] {
   /* 深色 = 石墨纸 + 暖白，不是纯黑底 */
-  --ink: #e8e4dc;
-  --paper: #26272a;
-  --shell: #1e1f21;
-  --hairline: rgba(232, 228, 220, 0.24);
+  --paper: #2a2b30;
+  --shell: #17181a; /* paper ↔ shell 1.26:1 */
+  --raised: #34353a; /* 选中 / 浮层：shell ↔ raised 1.45:1 */
+  --well: #17181a;
+  --ink: #ece8e0; /* paper 11.56:1 / shell 14.54:1 */
+  --text-secondary: #b7b2a8; /* paper 6.69:1 / shell 8.42:1 */
+  --muted: #8d887f; /* paper 4.01:1 / shell 5.04:1 */
+  --text-marker: #ece8e0; /* 与 --text-secondary 1.73:1（规则 13） */
+  --line: rgba(236, 232, 224, 0.14); /* paper 上 1.48:1 */
   /*
-   * 朱砂在深色下必须比浅色更亮才能作为**文字**达标：#d0574a 在 shell/paper/panel
-   * 上只有 4.04 / 3.66 / 3.37:1，18 处 accent 文字（错误提示、链接、搜索高亮、
-   * 危险按钮）全部低于 AA 4.5:1。#e8705f 实测 5.43 / 4.92 / 4.53:1。
+   * 朱砂在深色下必须比浅色更亮才能作为**文字**达标（此前 #d0574a 只有 3.37–4.04:1）。
+   * #e8705f：paper 4.65:1 / shell 5.85:1。
    */
   --accent: #e8705f;
-  /* 语义色深色档：danger 6.27/6.93/5.78、warning 6.64/7.33/6.12、info 6.05/6.68/5.58
-     （paper/shell/panel），与 --accent 的 ΔRGB 67 / 92 / 128。 */
-  --danger: #f08a9c;
-  --warning: #d9a441;
-  --info: #7fa8d9;
+  --danger: #f08a9c; /* paper 5.93:1 */
+  --warning: #d9a441; /* paper 6.28:1 */
+  --info: #7fa8d9; /* paper 5.72:1 */
   --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--paper));
   --info-surface: color-mix(in srgb, var(--info) 12%, var(--paper));
-  --muted: rgba(232, 228, 220, 0.55);
-  --text-secondary: #b8b2a8;
-  /* 语法标记专用（v0.43）：字面色值；与 --text-secondary 的对比度 ≥ 1.5:1（规则 13） */
-  --text-marker: #e8e4dc;
+  --hover: rgba(255, 255, 255, 0.08); /* 对 shell 1.24:1 */
+  --press: rgba(255, 255, 255, 0.14);
+  --selection: rgba(236, 232, 224, 0.16);
   --overlay: rgba(0, 0, 0, 0.45);
-  --panel: #2c2d30;
+  --shadow-overlay: 0 1px 1px rgba(0, 0, 0, 0.4),
+    0 12px 32px -8px rgba(0, 0, 0, 0.6), 0 32px 64px -16px rgba(0, 0, 0, 0.5);
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-menu: 0 4px 12px rgba(0, 0, 0, 0.45);
+  --shadow-drag: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
 
 html,
@@ -249,7 +256,7 @@ body,
 
 body {
   font-family: var(--font-ui);
-  font-size: var(--fs-md);
+  font-size: var(--fs-13);
   line-height: var(--lh-ui);
   color: var(--ink);
   background: var(--shell);
@@ -257,27 +264,22 @@ body {
 }
 
 /*
- * 原生选区（输入框 / 文本域 / CM6 未接管处）。v0.6.0 S10：此前是 20% 字面量 mix，
- * 与 CM6 的 `.cm-selectionBackground`（--state-selected 的 12%）**不一致**——
- * 同一个「选中」在两处不同色。统一到 --state-selected。
+ * 原生选区（输入框 / 文本域 / CM6 未接管处）必须与 CM6 的 `.cm-selectionBackground`
+ * 同色——同一个「选中」在两处不同色是缺陷。
  */
 ::selection {
-  background: var(--state-selected);
+  background: var(--selection);
 }
 
-/*
- * 占位符：全项目此前零 ::placeholder 规则，UA 默认色按 light color-scheme 计算
- * （≈rgba(0,0,0,.54)），落在深色纸面 #26272a 上只有约 1.5:1——深色模式下
- * 「输入命令…」「输入文档名…」「搜索正文…」三处占位文字基本消失。
- */
+/* 占位符：UA 默认色按 light color-scheme 计算，落在深色纸面上只有约 1.5:1 */
 ::placeholder {
   color: var(--text-secondary);
   opacity: 1;
 }
 
 /*
- * input[type=search] 未重置外观时，WebKit 会渲染**系统原生圆角搜索框 + 原生蓝色
- * 清除「×」按钮**，与「砚」的 --radius-sm(4px) + 发丝描边语言直接冲突。
+ * input[type=search] 未重置外观时，WebKit 会渲染系统原生圆角搜索框 + 原生蓝色清除
+ * 「×」按钮，与「砚」的 `--r-1` + 描边语言冲突。
  */
 input[type="search"] {
   -webkit-appearance: none;
@@ -290,7 +292,7 @@ input[type="search"]::-webkit-search-decoration {
   appearance: none;
 }
 
-/* 原生勾选控件默认是系统蓝，与唯一强调色朱砂直接撞色 */
+/* 原生勾选控件默认是系统蓝，与唯一强调色朱砂撞色 */
 input[type="checkbox"],
 input[type="radio"],
 select {
@@ -298,12 +300,9 @@ select {
 }
 
 /*
- * 滚动条：全项目此前零 ::-webkit-scrollbar 规则（只有 TopBar 把 tab 条的藏掉），
- * 文件树 / 搜索结果 / 大纲 / 反链 / 表格 / 属性面板 / 命令面板列表全是 OS 默认
- * 滚动条——浅色纸面上是一根粗灰条，是「组件古旧」观感的重要来源。
- *
- * 同时给标准属性与 WebKit 伪元素：macOS 13（Safari 16.x）不认 scrollbar-width，
- * 只认 ::-webkit-scrollbar；新 WebKit 两者都认时标准属性优先，观感一致。
+ * 滚动条：文件树 / 搜索结果 / 大纲 / 反链 / 表格 / 属性面板 / 命令面板列表此前全是 OS
+ * 默认滚动条——浅色纸面上是一根粗灰条。同时给标准属性与 WebKit 伪元素：macOS 13
+ * （Safari 16.x）不认 scrollbar-width，只认 ::-webkit-scrollbar。
  */
 * {
   scrollbar-width: thin;
@@ -322,7 +321,7 @@ select {
 
 *::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--text-secondary) 40%, transparent);
-  border-radius: var(--radius-pill);
+  border-radius: var(--r-pill);
 }
 
 *::-webkit-scrollbar-thumb:hover {

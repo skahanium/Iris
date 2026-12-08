@@ -22,7 +22,7 @@
   max-width: 42ch;
   margin: 0;
   color: var(--text-secondary);
-  font-size: var(--fs-md);
+  font-size: var(--fs-13);
   line-height: var(--lh-prose);
 }
 
@@ -31,11 +31,11 @@
   margin: 0;
   padding: var(--sp-2) var(--sp-3);
   overflow: auto;
-  border: var(--border);
-  border-radius: var(--radius-md);
+  border: var(--line);
+  border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   text-align: left;
   overflow-wrap: anywhere;
 }

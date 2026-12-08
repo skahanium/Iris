@@ -6,11 +6,11 @@
   justify-content: space-between;
   gap: var(--sp-3);
   padding: 0 var(--sp-2);
-  border-top: var(--border);
+  border-top: var(--line);
   background: var(--shell);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
   position: relative;
 }
@@ -44,8 +44,8 @@
   height: 2px;
   margin-left: var(--sp-1);
   vertical-align: middle;
-  border-radius: var(--radius-pill);
-  background: var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--line);
   overflow: hidden;
 }
 
@@ -83,7 +83,7 @@
   color: var(--text-secondary);
   padding: 0;
   cursor: pointer;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   transition:
     color var(--dur-fast) var(--ease),
     background-color var(--dur-fast) var(--ease);
@@ -92,7 +92,7 @@
 .gear:hover,
 .gear:focus-visible {
   color: var(--accent);
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .errorWrap {
@@ -105,7 +105,7 @@
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   cursor: pointer;
   padding: 0;
   white-space: nowrap;
@@ -128,7 +128,7 @@
 
 .errorList {
   position: absolute;
-  bottom: calc(100% + var(--sp-1-5));
+  bottom: calc(100% + var(--sp-2));
   left: 0;
   width: min(520px, calc(100vw - 32px));
   max-height: 200px;
@@ -136,8 +136,8 @@
   padding: var(--sp-2) var(--sp-3);
   list-style: none;
   background: var(--paper);
-  border: var(--border);
-  border-radius: var(--radius-lg);
+  border: var(--line);
+  border-radius: var(--r-2);
   box-shadow: var(--shadow-menu);
   overflow: auto;
   z-index: var(--z-menu);
@@ -147,7 +147,7 @@
   display: flex;
   gap: var(--sp-3);
   padding: var(--sp-1) 0;
-  border-top: var(--border);
+  border-top: var(--line);
 }
 
 .errorList li:first-child {

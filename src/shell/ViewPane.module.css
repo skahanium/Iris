@@ -18,12 +18,12 @@
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-3) var(--content-gutter) 0;
-  min-height: var(--view-toolbar-h);
+  min-height: var(--control-h-lg);
 }
 
 .meta {
   flex-shrink: 0;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -38,7 +38,7 @@
   overflow: hidden;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
   line-height: var(--lh-prose);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -50,16 +50,16 @@
 }
 
 .querySource {
-  margin: var(--sp-1-5) 0 0;
+  margin: var(--sp-2) 0 0;
   padding: var(--sp-2) var(--sp-3);
   max-height: 180px;
   overflow: auto;
-  border: var(--border);
-  border-radius: var(--radius-sm);
+  border: var(--line);
+  border-radius: var(--r-1);
   background: var(--shell);
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   line-height: var(--lh-normal);
   white-space: pre-wrap;
 }
@@ -68,17 +68,17 @@
   margin-left: auto;
   flex-shrink: 0;
   padding: var(--sp-1) var(--sp-3);
-  border: var(--border);
-  border-radius: var(--radius-sm);
+  border: var(--line);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--text-secondary);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   cursor: pointer;
 }
 
 .sourceButton:hover {
   color: var(--ink);
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .newRow {
@@ -87,12 +87,12 @@
   align-items: center;
   gap: var(--sp-1);
   padding: var(--sp-1) var(--sp-3);
-  border: var(--border);
-  border-radius: var(--radius-sm);
+  border: var(--line);
+  border-radius: var(--r-1);
   background: transparent;
   /* 按钮文字是可读文本：--muted（3.19:1）不达 AA */
   color: var(--text-secondary);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   cursor: pointer;
 }
 
@@ -118,7 +118,7 @@
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   color: var(--ink);
 }
 
@@ -129,7 +129,7 @@
   height: var(--table-row-h);
   /* 左内边距此前为 0：第 N+1 列文字紧贴第 N 列右边界，视觉上串行 */
   padding: 0 var(--sp-3);
-  border-bottom: var(--border);
+  border-bottom: var(--line);
   background: var(--paper);
   text-align: left;
   font-weight: var(--fw-semibold);
@@ -180,11 +180,11 @@
 .resizer::after {
   content: "";
   position: absolute;
-  top: var(--sp-1-5);
-  bottom: var(--sp-1-5);
+  top: var(--sp-2);
+  bottom: var(--sp-2);
   left: 3px;
   width: 2px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--r-pill);
   background: var(--accent);
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease);
@@ -203,14 +203,14 @@
 
 .row td {
   padding: 0 var(--sp-3);
-  border-bottom: var(--border);
+  border-bottom: var(--line);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .row:hover td {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 /*
@@ -243,7 +243,7 @@
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
-  margin-left: var(--sp-1-5);
+  margin-left: var(--sp-2);
   color: var(--danger);
 }
 
@@ -253,7 +253,7 @@
   align-items: center;
   justify-content: center;
   color: var(--text-secondary);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
 }
 
 .error {
@@ -263,11 +263,11 @@
   margin: var(--sp-2) var(--content-gutter) 0;
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--danger);
-  border-radius: var(--radius-md);
+  border-radius: var(--r-1);
   background: color-mix(in srgb, var(--danger) 8%, transparent);
   color: var(--danger);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-relaxed);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
 }
 
 .errorTitle {
@@ -276,26 +276,26 @@
 
 .retry {
   align-self: flex-start;
-  margin-top: var(--sp-0-5);
-  padding: var(--sp-0-5) var(--sp-2);
+  margin-top: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
   border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--accent);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   cursor: pointer;
 }
 
 .notice {
   margin: var(--sp-2) var(--content-gutter) 0;
   color: var(--text-secondary);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
 }
 
 .explanation {
   padding: var(--sp-2) var(--content-gutter) var(--sp-4);
   color: var(--text-secondary);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-prose);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -308,7 +308,7 @@
   }
 
   .tableWrap {
-    padding: var(--sp-1-5) var(--sp-4) var(--sp-3);
+    padding: var(--sp-2) var(--sp-4) var(--sp-3);
   }
 
   .error,
@@ -318,6 +318,6 @@
   }
 
   .explanation {
-    padding: var(--sp-1-5) var(--sp-4) var(--sp-4);
+    padding: var(--sp-2) var(--sp-4) var(--sp-4);
   }
 }

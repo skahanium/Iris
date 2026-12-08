@@ -31,9 +31,9 @@
   display: flex;
   align-items: center;
   gap: var(--sp-1);
-  height: var(--pane-toolbar-h);
+  height: var(--row-h);
   padding: 0 var(--sp-2);
-  border-bottom: var(--border);
+  border-bottom: var(--line);
   background: transparent;
 }
 
@@ -59,7 +59,7 @@
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -72,21 +72,21 @@
 .toolButton:focus-visible,
 .toolButton[aria-expanded="true"] {
   color: var(--ink);
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 /*
  * v0.6.0 S6：aria-pressed 是**开关态**（递归显示子文件夹），此前与 hover 共用
- * --state-hover——开着和悬停看起来一样。改为 --state-selected。
+ * --hover——开着和悬停看起来一样。改为 --raised。
  * 不加左线：24×24 的方形图标按钮上左线无意义（左线是列表行的行首标记）。
  */
 .toolButton[aria-pressed="true"] {
   color: var(--ink);
-  background: var(--state-selected);
+  background: var(--raised);
 }
 
 .toolButton:active {
-  background: var(--state-active);
+  background: var(--press);
 }
 
 .menuAnchor {
@@ -96,14 +96,14 @@
 
 .menu {
   position: absolute;
-  top: calc(100% + var(--sp-1-5));
+  top: calc(100% + var(--sp-2));
   z-index: var(--z-menu);
   min-width: 168px;
   display: flex;
   flex-direction: column;
   padding: var(--sp-1);
-  border: var(--border);
-  border-radius: var(--radius-lg);
+  border: var(--line);
+  border-radius: var(--r-2);
   background: var(--paper);
   box-shadow: var(--shadow-menu);
 }
@@ -119,28 +119,28 @@
 .menu button {
   display: flex;
   align-items: center;
-  gap: var(--sp-1-5);
+  gap: var(--sp-2);
   width: 100%;
   height: var(--control-h);
   padding: 0 var(--sp-2);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--ink);
   text-align: left;
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease);
 }
 
 .menu button:hover {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
-/* v0.6.0 S6：菜单项的勾选态此前与 hover 共用 --state-hover；统一为底 + 左线。 */
+/* v0.6.0 S6：菜单项的勾选态此前与 hover 共用 --hover；统一为底 + 左线。 */
 .menu button[aria-checked="true"] {
-  background: var(--state-selected);
+  background: var(--raised);
   box-shadow: var(--selected-line);
 }
 
@@ -164,7 +164,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--sp-1-5) var(--sp-1-5) var(--sp-2);
+  padding: var(--sp-2) var(--sp-2) var(--sp-2);
   outline-offset: -2px;
 }
 
@@ -173,10 +173,10 @@
 .selectedFolder {
   display: flex;
   align-items: center;
-  gap: var(--sp-1-5);
+  gap: var(--sp-2);
   height: var(--row-h);
   padding: 0 var(--sp-2) 0 var(--sp-1);
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   color: var(--ink);
   cursor: pointer;
   user-select: none;
@@ -193,7 +193,7 @@
 }
 
 .folder:hover {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .cursorFolder {
@@ -203,7 +203,7 @@
 }
 
 .selectedFolder {
-  background: var(--state-selected);
+  background: var(--raised);
   box-shadow: var(--selected-line);
   color: var(--ink);
   font-weight: var(--fw-medium);
@@ -211,11 +211,11 @@
 
 
 .cursorFolder:hover {
-  background: var(--state-selected);
+  background: var(--raised);
 }
 
 .selectedFolder:hover {
-  background: var(--state-active);
+  background: var(--press);
 }
 
 .caret,
@@ -276,7 +276,7 @@
   flex-shrink: 0;
   margin-left: var(--sp-1);
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
@@ -293,14 +293,14 @@
   background: transparent;
   color: var(--accent);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   text-align: left;
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease);
 }
 
 .focusBack:hover {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .focusBackIcon {
@@ -324,7 +324,7 @@
    */
   top: 3px;
   height: 1px;
-  background: var(--hairline);
+  background: var(--line);
   transition: background-color var(--dur-fast) var(--ease);
 }
 
@@ -336,7 +336,7 @@
   width: 18px;
   height: 3px;
   transform: translate(-50%, -50%);
-  border-radius: var(--radius-pill);
+  border-radius: var(--r-pill);
   background: radial-gradient(circle, var(--accent) 1px, transparent 1.2px) 0 0 /
     6px 3px repeat-x;
   opacity: 0;
@@ -346,7 +346,7 @@
 .divider:hover::before,
 .divider:active::before,
 .divider:focus-visible::before {
-  background: color-mix(in srgb, var(--accent) 55%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 55%, var(--line));
 }
 
 .divider:hover::after,
@@ -368,13 +368,13 @@
   height: var(--control-h);
   margin: var(--sp-1) var(--sp-2);
   padding: 0 var(--sp-2);
-  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
+  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--line 只有 1.3:1 */
   border: 1px solid var(--text-secondary);
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
 }
 
 .searchInput:focus-visible {
@@ -387,7 +387,7 @@
   height: var(--control-h);
   padding: 0 var(--sp-2);
   font-family: var(--font-ui);
-  font-size: var(--fs-md);
+  font-size: var(--fs-13);
   font-weight: var(--fw-semibold);
   line-height: var(--control-h);
   text-align: left;
@@ -400,7 +400,7 @@
 .fileList {
   flex: 1;
   overflow: auto;
-  padding: 0 var(--sp-1-5) var(--sp-2);
+  padding: 0 var(--sp-2) var(--sp-2);
   outline-offset: -2px;
 }
 
@@ -409,10 +409,10 @@
 .selectedDoc {
   display: flex;
   align-items: center;
-  gap: var(--sp-1-5);
+  gap: var(--sp-2);
   height: var(--row-h);
   padding: 0 var(--sp-2);
-  border-bottom: var(--border);
+  border-bottom: var(--line);
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -424,7 +424,7 @@
 }
 
 .doc:hover {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .cursorDoc {
@@ -434,7 +434,7 @@
 }
 
 .selectedDoc {
-  background: var(--state-selected);
+  background: var(--raised);
   box-shadow: var(--selected-line);
   color: var(--ink);
   font-weight: var(--fw-medium);
@@ -442,11 +442,11 @@
 
 
 .cursorDoc:hover {
-  background: var(--state-selected);
+  background: var(--raised);
 }
 
 .selectedDoc:hover {
-  background: var(--state-active);
+  background: var(--press);
 }
 
 .fileName {
@@ -465,10 +465,10 @@
   min-width: 26px;
   height: 16px;
   padding: 0 var(--sp-1);
-  border: var(--border);
-  border-radius: var(--radius-xs);
+  border: var(--line);
+  border-radius: var(--r-1);
   font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
   line-height: 1;
   color: var(--text-secondary);
   text-transform: lowercase;
@@ -477,9 +477,9 @@
 .assetBar {
   flex-shrink: 0;
   padding: var(--sp-1) var(--sp-3);
-  border-top: var(--border);
+  border-top: var(--line);
   font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -490,11 +490,11 @@
   margin: 0;
   padding: var(--sp-3);
   color: var(--text-secondary);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
 }
 
 .warnBox {
-  border-bottom: var(--border);
+  border-bottom: var(--line);
   background: color-mix(in srgb, var(--paper) 42%, var(--shell));
 }
 
@@ -502,12 +502,12 @@
   width: 100%;
   min-width: 24px;
   min-height: 24px;
-  padding: var(--sp-1-5) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
   border: none;
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   text-align: left;
   cursor: pointer;
 }
@@ -521,7 +521,7 @@
   list-style: none;
   margin: 0;
   padding: 0 var(--sp-3) var(--sp-2);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
   max-height: 160px;
   overflow: auto;
@@ -531,12 +531,12 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-1) 0;
-  border-top: var(--border);
+  border-top: var(--line);
 }
 
 .warnKind {
   font-family: var(--font-ui);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
   font-weight: var(--fw-semibold);
   color: var(--text-secondary);
 }
@@ -553,14 +553,14 @@
 .dialogTitle {
   margin: 0 0 var(--sp-2);
   font-family: var(--font-ui);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-14);
   font-weight: var(--fw-semibold);
 }
 
 .dialogHint {
   margin: 0 0 var(--sp-2);
   color: var(--text-secondary);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -570,19 +570,19 @@
   width: 100%;
   height: var(--control-h-lg);
   padding: 0 var(--sp-2);
-  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
+  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--line 只有 1.3:1 */
   border: 1px solid var(--text-secondary);
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   background: var(--shell);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
 }
 
 .dialogError {
   margin: var(--sp-2) 0 0;
   color: var(--danger);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
 }
 
 .dialogActions {
@@ -601,8 +601,8 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-1);
-  border: var(--border);
-  border-radius: var(--radius-lg);
+  border: var(--line);
+  border-radius: var(--r-2);
   background: var(--paper);
   box-shadow: var(--shadow-menu);
 }
@@ -614,17 +614,17 @@
   height: var(--control-h);
   padding: 0 var(--sp-2);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--ink);
   text-align: left;
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   cursor: pointer;
 }
 
 .contextMenu button:hover {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .rowAction {
@@ -638,7 +638,7 @@
   margin-left: auto;
   padding: 0;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--text-secondary);
   opacity: 0;
@@ -654,12 +654,12 @@
 
 .rowAction:hover {
   color: var(--ink);
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 
 .dbSection {
-  border-bottom: var(--border);
+  border-bottom: var(--line);
   flex: 0 0 auto;
 }
 
@@ -672,7 +672,7 @@
 }
 
 .dbTitle {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   font-weight: var(--fw-semibold);
   letter-spacing: 0.04em;
   /* 分区标题是可读文本：--muted（3.19:1）不达 AA，tokens.css:32 明写只留给图标/装饰 */
@@ -690,18 +690,18 @@
 .dbItem {
   display: flex;
   align-items: center;
-  gap: var(--sp-1-5);
+  gap: var(--sp-2);
   width: 100%;
   height: var(--row-h);
-  padding: 0 var(--sp-1-5);
+  padding: 0 var(--sp-2);
   border: none;
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   text-align: left;
   cursor: pointer;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   transition:
     background-color var(--dur-fast) var(--ease),
     box-shadow var(--dur-fast) var(--ease);
@@ -709,18 +709,18 @@
 
 .dbItem:hover,
 .dbItem:focus-visible {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 
 .dbItemSelected {
-  background: var(--state-selected);
+  background: var(--raised);
   box-shadow: var(--selected-line);
 }
 
 .dbItemSelected:hover,
 .dbItemSelected:focus-visible {
-  background: var(--state-active);
+  background: var(--press);
 }
 
 .dbIcon {
@@ -737,7 +737,7 @@
 
 .dbEmpty {
   padding: var(--sp-1) var(--sp-3) var(--sp-2);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
 }
 

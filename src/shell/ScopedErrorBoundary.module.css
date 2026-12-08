@@ -15,7 +15,7 @@
 
 .title {
   margin: 0;
-  font-size: var(--fs-md);
+  font-size: var(--fs-13);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-ui);
 }
@@ -23,7 +23,7 @@
 .hint {
   margin: 0;
   color: var(--text-secondary);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-ui);
 }
 
@@ -32,10 +32,10 @@
   margin: 0;
   padding: var(--sp-2);
   overflow: auto;
-  border: var(--border);
-  border-radius: var(--radius-md);
+  border: var(--line);
+  border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   overflow-wrap: anywhere;
 }
