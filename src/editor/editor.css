@@ -35,7 +35,7 @@
   display: block;
   margin: 0.6em 0;
   padding: var(--sp-2) var(--sp-3);
-  border: var(--line);
+  border: var(--hairline);
   border-radius: var(--r-1);
   overflow-x: auto;
   background: transparent;
@@ -87,7 +87,7 @@
 .cm-callout {
   --callout-bar: var(--text-secondary);
   --callout-tag-ink: var(--text-secondary);
-  border-right: var(--line);
+  border-right: var(--hairline);
   border-left: 3px solid var(--callout-bar);
   padding-right: var(--sp-3);
   padding-left: var(--sp-3);
@@ -102,7 +102,7 @@
 }
 
 .cm-callout-first {
-  border-top: var(--line);
+  border-top: var(--hairline);
   border-top-left-radius: var(--r-1);
   border-top-right-radius: var(--r-1);
   padding-top: var(--sp-2);
@@ -110,7 +110,7 @@
 }
 
 .cm-callout-last {
-  border-bottom: var(--line);
+  border-bottom: var(--hairline);
   border-bottom-left-radius: var(--r-1);
   border-bottom-right-radius: var(--r-1);
   padding-bottom: var(--sp-2);
@@ -211,7 +211,7 @@
 }
 
 .cm-figure-missing {
-  border: var(--line);
+  border: var(--hairline);
   border-radius: var(--r-1);
   padding: var(--sp-6) var(--sp-4);
   color: var(--text-secondary);
@@ -258,7 +258,7 @@
   padding: 0 var(--sp-3);
   /* 屏 9 批准样式只画 border-bottom（无竖线）。此前画四边全网格，与视图表格
      （横线 + sticky 表头底色）形成两套表格语言，表头仅靠 font-weight 区分。 */
-  border-bottom: var(--line);
+  border-bottom: var(--hairline);
   text-align: left;
   font-weight: var(--fw-regular);
   vertical-align: middle;
@@ -347,7 +347,7 @@
   font-family: var(--font-ui);
   font-size: var(--fs-12);
   color: var(--text-secondary);
-  border: var(--line);
+  border: var(--hairline);
   border-radius: var(--r-1);
   padding: 0 var(--sp-1);
   margin-right: var(--sp-2);
@@ -410,7 +410,7 @@
 
 /* —— 窄屏退化：文末脚注列表 —— */
 .cm-fn-end {
-  border-top: var(--line);
+  border-top: var(--hairline);
   margin-top: var(--sp-6);
   padding-top: var(--sp-3);
   font-family: var(--font-ui);
@@ -468,7 +468,7 @@
      popover 阴影。此前只有 position / z-index，预览是一行裸文本直接压在正文上，
      与文档正文无法区分。 */
   padding: var(--sp-2) var(--sp-3);
-  border: var(--line);
+  border: var(--hairline);
   border-radius: var(--r-1);
   background: var(--paper);
   box-shadow: var(--shadow-popover);
@@ -514,20 +514,20 @@
   font-size: var(--fs-13);
   line-height: var(--lh-normal);
   background: var(--shell);
-  border-left: var(--line);
-  border-right: var(--line);
+  border-left: var(--hairline);
+  border-right: var(--hairline);
 }
 
 .cm-ink-code-first {
   padding-top: var(--sp-2);
-  border-top: var(--line);
+  border-top: var(--hairline);
   border-top-left-radius: var(--r-1);
   border-top-right-radius: var(--r-1);
 }
 
 .cm-ink-code-last {
   padding-bottom: var(--sp-2);
-  border-bottom: var(--line);
+  border-bottom: var(--hairline);
   border-bottom-left-radius: var(--r-1);
   border-bottom-right-radius: var(--r-1);
 }
@@ -558,7 +558,7 @@
 .cm-ink-hr {
   padding-top: 1.5em;
   padding-bottom: 1.5em;
-  border-bottom: var(--line);
+  border-bottom: var(--hairline);
 }
 
 /* 行内标记（spec §3.5 正文第 9 类「强调」，v0.43 纳入契约） */
@@ -586,7 +586,7 @@
 .cm-fm-badge {
   display: inline-block;
   padding: 0 var(--sp-1);
-  border: var(--line);
+  border: var(--hairline);
   border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-ui);
@@ -625,7 +625,7 @@
 .cm-ink-cell-hint {
   margin-left: var(--sp-1);
   padding: 0 var(--sp-1);
-  border: var(--line);
+  border: var(--hairline);
   border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-ui);
@@ -649,7 +649,7 @@
 .cm-ink-comment-badge {
   display: inline-block;
   padding: 0 var(--sp-1);
-  border: var(--line);
+  border: var(--hairline);
   border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-ui);
@@ -665,7 +665,7 @@
 .cm-ink-html-label {
   margin-right: var(--sp-1);
   padding: 0 var(--sp-1);
-  border: var(--line);
+  border: var(--hairline);
   border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-ui);

@@ -35,6 +35,13 @@
 # 18. 状态 token（--hover / --press / --selection / --cursor-ring / --state-* /
 #     --selected-line）不得派生自 --accent
 #
+# ── v0.9.0 S9 收口新增 ──
+# 19. border 简写不得只给颜色：`border: var(--X)` 若 --X 是纯颜色，CSS 简写会把
+#     border-style 置为初值 none，得到一条**宽度 0 的隐形边框**。S3 重写 token 时把
+#     `--border: 1px solid var(--hairline)` 换成纯颜色 `--line`，31 处调用点原样保留，
+#     正文表格行 / 代码块描边 / hr / 视图分隔全部不渲染，而规则 4 与 8 只查「名字
+#     对不对」，门禁 28 步全绿。判据：--X 展开后必须同时含线宽与线型。
+#
 # 3–6 是 S3.5 建立、S4/S5/S6 各自复发的硬纪律：三态约定、--muted 不当正文、热区
 # 24×24、token 纪律此前只靠人工评审把关，没有门禁——所以 S4（figure 状态、quote
 # 标签色、脚注热区）、S5（--danger 死 token、表格无 hover/cursor）、S6（--muted
@@ -941,6 +948,83 @@ for path in css_paths:
                     f"发丝线只留文档层与数据表格",
                 )
 
+# —— 19) border 简写不得只给颜色（v0.9.0 S9 新增）——
+# CSS 简写省略 `border-style` 时取初值 `none`：`border: var(--X)` 若 --X 是**纯颜色**，
+# 得到的是一条**宽度 0、样式 none 的隐形边框**（实测 computed：width 0px / style none）。
+# v0.9.0 S3 重写 token 时把 v0.8.1 的 `--border: 1px solid var(--hairline)` 换成纯颜色
+# `--line`，31 处调用点文本原样保留 → 正文表格行 / 代码块描边 / hr / 视图面板分隔全部
+# 不渲染。规则 4（不得引用未定义 token）与规则 8（死 token）都只查「名字对不对」，
+# 于是门禁 28 步全绿而界面少了一整类结构线——这是「门禁绿 ≠ 做完了」的又一个实例。
+# 判据：border / border-* 的值若形如 `var(--X)`，--X 解析后必须**同时**含线宽与线型。
+SHORTHAND_PROPS = ("border", "border-top", "border-right", "border-bottom", "border-left")
+LINE_WIDTH_RE = re.compile(r"(?<![\w.-])\d*\.?\d+(?:px|em|rem|pt)\b")
+LINE_STYLE_RE = re.compile(
+    r"\b(solid|dashed|dotted|double|groove|ridge|inset|outset)\b"
+)
+
+
+def resolve_shorthand(value: str, depth: int = 0) -> str:
+    """把 var(--X) 就地展开为 tokens.css 里的定义（--hairline → 1px solid var(--line)）。"""
+    if depth > 4:
+        return value
+
+    def sub(m: re.Match) -> str:
+        inner = token_value(light_block, m.group(1))
+        return resolve_shorthand(inner, depth + 1) if inner else m.group(0)
+
+    return re.sub(r"var\(\s*(--[\w-]+)\s*\)", sub, value)
+
+
+light_block = block_of(r':root\s*,\s*\[data-theme="light"\]')
+shorthand_hits = 0
+for path in css_paths:
+    rel = path.relative_to(root).as_posix()
+    css_nc = strip_comments(path.read_text(encoding="utf-8"))
+    for m in RULE_RE.finditer(css_nc):
+        sel = norm(m.group(1))
+        for dm in DECL_RE.finditer(m.group(2)):
+            prop = dm.group(1).strip()
+            if prop not in SHORTHAND_PROPS:
+                continue
+            value = dm.group(2).strip()
+            if not re.fullmatch(r"var\(\s*--[\w-]+\s*\)", value):
+                continue  # 值里已有显式线宽/线型，或不是单个 token——不是本规则的对象
+            resolved = resolve_shorthand(value)
+            if LINE_WIDTH_RE.search(resolved) and LINE_STYLE_RE.search(resolved):
+                continue
+            decl_line = css_nc[: m.start(2) + dm.start()].count("\n") + 1
+            shorthand_hits += 1
+            report(
+                rel,
+                decl_line,
+                f"{sel} 的 `{prop}: {value}` 展开为 {resolved!r}——缺线宽或线型，"
+                f"CSS 简写会把 border-style 置为 none，得到一条**不渲染的隐形边框**"
+                f"（规则 19）；边框用简写 token `var(--hairline)` / `var(--border-control)` / "
+                f"`var(--quote-bar)`，或写全 `1px solid <颜色>`",
+            )
+
+# TS 侧（CodeMirror 主题对象里的 border: "var(--line)"）
+TS_BORDER_RE = re.compile(r'\bborder(?:Top|Right|Bottom|Left)?\s*:\s*"([^"]*)"')
+for path in ts_paths:
+    rel = path.relative_to(root).as_posix()
+    if not rel.endswith((".ts", ".tsx")):
+        continue
+    src = path.read_text(encoding="utf-8")
+    for m in TS_BORDER_RE.finditer(src):
+        value = m.group(1).strip()
+        if not re.fullmatch(r"var\(\s*--[\w-]+\s*\)", value):
+            continue
+        resolved = resolve_shorthand(value)
+        if LINE_WIDTH_RE.search(resolved) and LINE_STYLE_RE.search(resolved):
+            continue
+        shorthand_hits += 1
+        report(
+            rel,
+            src[: m.start()].count("\n") + 1,
+            f"border: {value!r} 展开为 {resolved!r}——缺线宽或线型，"
+            f"CSS 简写会把 border-style 置为 none，得到一条**不渲染的隐形边框**（规则 19）",
+        )
+
 print(
     f"  token 纪律：字面量 {literal_hits} 处、未定义 token {undefined_hits} 处、"
     f"--muted 文字色 {muted_hits} 处、热区不足 {hotzone_hits}/{interactive_checked} 个可交互选择器"
@@ -976,6 +1060,7 @@ print(
     + "、".join(f"{k} {v:.2f}:1" for k, v in hover_contrast.items())
     + f"（门槛 ≥ {HOVER_MIN_CONTRAST}:1）；外壳结构线 {chrome_line_hits} 处"
 )
+print(f"  border 简写：只给颜色的隐形边框 {shorthand_hits} 处（规则 19）")
 
 if failures:
     print(f"设计一致性检查失败：{len(failures)} 处")
@@ -1004,7 +1089,7 @@ if [ "${1:-}" = "--self-test" ]; then
   --hover: rgba(255, 255, 255, 0.65);
   --accent: #a8352a;
   --line: rgba(27, 26, 24, 0.2);
-  --hairline: rgba(27, 26, 24, 0.2);
+  --hairline: 1px solid var(--line);
   --muted: #827d75;
   --text-secondary: #57534c;
   --text-marker: #3a3835;
@@ -1032,7 +1117,7 @@ CSS
   cat >"$TMP/src/editor/renderMermaid.ts" <<'TS'
 export const MERMAID_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
   "--ink": "#1b1a18",
-  "--hairline": "rgba(27, 26, 24, 0.2)",
+  "--line": "rgba(27, 26, 24, 0.2)",
 };
 TS
   cat >"$TMP/src/shell/breakpoints.ts" <<'TS'
@@ -1076,7 +1161,7 @@ CSS
   # 文档层发丝线的消费点（规则 16 白名单：数据表格行）
   cat >"$TMP/src/editor/editor.css" <<'CSS'
 .cm-table td {
-  border-bottom: var(--line);
+  border-bottom: var(--hairline);
 }
 CSS
   cat >"$TMP/src/shell/StatusBar.module.css" <<'CSS'
@@ -1204,8 +1289,10 @@ TSX
     'sed_i "s|--hover: rgba(255, 255, 255, 0.65)|--hover: color-mix(in srgb, var(--accent) 4%, transparent)|" "$TMP/src/design/tokens.css"'
   expect_fail "外壳结构线用 --line（规则 16）" \
     'printf ".side { border-bottom: var(--line); }\n" >>"$TMP/src/app/App.module.css"'
-  expect_pass "文档层发丝线放行（规则 16 白名单）" \
-    'printf ".cm-table th { border-bottom: var(--line); }\n" >>"$TMP/src/editor/editor.css"'
+  # 规则 16 对 src/editor/ 整目录跳过，所以白名单要在**外壳**文件里验：
+  # `.cm-table th` 命中 CHROME_LINE_OK，规则 19 也要求它用简写 token（--hairline）。
+  expect_pass "数据表格行发丝线放行（规则 16 白名单）" \
+    'printf ".cm-table th { border-bottom: var(--hairline); }\n" >>"$TMP/src/shell/StatusBar.module.css"'
   expect_fail "边框字面量 1px solid var(--hairline)（规则 9）" \
     'printf ".b { border: 1px solid var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
   expect_fail "字面量 font-weight（规则 10）" \
@@ -1218,6 +1305,14 @@ TSX
     'printf ".b { line-height: 0; } .c { line-height: 1; }\n" >>"$TMP/src/app/App.module.css"'
   expect_pass "1px dashed 不在规则 9 范围（规则 9 只管 1px solid；1px 发丝线由规则 7 豁免）" \
     'printf ".b { border: 1px dashed var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+  # —— 规则 19：border 简写只给颜色 = 隐形边框（v0.9.0 S3 的真实缺陷）——
+  # 放在 src/editor/ 下：规则 16 整目录跳过，只有规则 19 能拦它。
+  expect_fail "border 简写只给颜色（规则 19）" \
+    'printf ".x { border-bottom: var(--line); }\n" >>"$TMP/src/editor/editor.css"'
+  expect_pass "border 简写 token 放行（规则 19）" \
+    'printf ".x { border-bottom: var(--hairline); }\n" >>"$TMP/src/editor/editor.css"'
+  expect_fail "TS border 简写只给颜色（规则 19）" \
+    'printf "export const T = { border: \"var(--line)\" };\n" >>"$TMP/src/shell/motion.ts"'
 
   expect_pass "发丝线 1px / -1px 放行（边框走 --border，负向发丝线仍豁免）" \
     'printf ".hair { border-top: var(--border); box-shadow: inset 0 -1px 0 var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'

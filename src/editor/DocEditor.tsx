@@ -201,7 +201,7 @@ const EDITOR_THEME_SPEC = {
     // 徽记是用户要读要复制的 ID，不是装饰：--muted（3.2:1）不达 AA，
     // tokens.css:32 明写 --muted 只留给图标与装饰。
     color: "var(--text-secondary)",
-    border: "var(--line)",
+    border: "var(--hairline)",
     borderRadius: "var(--r-1)",
     padding: "0 var(--sp-1)",
     // 行内徽标的光学对齐：没有对应 token，保留像素微调
@@ -238,7 +238,7 @@ const EDITOR_THEME_SPEC = {
   ".cm-link-dangling-note": {
     marginLeft: "var(--sp-1)",
     padding: "0 var(--sp-1)",
-    border: "var(--line)",
+    border: "var(--hairline)",
     borderRadius: "var(--r-1)",
     color: "var(--text-secondary)",
     fontFamily: "var(--font-ui)",
@@ -254,7 +254,7 @@ const EDITOR_THEME_SPEC = {
     display: "block",
     margin: "0.5em 0",
     padding: "var(--sp-2) var(--sp-3)",
-    border: "var(--line)",
+    border: "var(--hairline)",
     borderLeft: "2px solid var(--accent)",
     borderRadius: "var(--r-1)",
     // 嵌入块是「凹进去的引文」：用 --shell 实底表达层级，
@@ -290,7 +290,7 @@ const EDITOR_THEME_SPEC = {
     // 悬停卡的宽度上限是布局约束：没有对应 token
     maxWidth: "320px",
     padding: "var(--sp-2) var(--sp-3)",
-    border: "var(--line)",
+    border: "var(--hairline)",
     borderRadius: "var(--r-1)",
     background: "var(--paper)",
     // 卡片浮在 --paper 正文上，同色叠同色只靠 1px 发丝线分不开；
@@ -333,7 +333,7 @@ const EDITOR_THEME_SPEC = {
     verticalAlign: "2px",
   },
   ".cm-tooltip.cm-tooltip-autocomplete": {
-    border: "var(--line)",
+    border: "var(--hairline)",
     borderRadius: "var(--r-1)",
     background: "var(--paper)",
     // 补全弹窗是菜单类（v0.6.0 S2：三级阴影各自绑定用途）。

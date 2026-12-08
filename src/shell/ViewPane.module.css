@@ -54,7 +54,7 @@
   padding: var(--sp-2) var(--sp-3);
   max-height: 180px;
   overflow: auto;
-  border: var(--line);
+  border: var(--hairline);
   border-radius: var(--r-1);
   background: var(--shell);
   color: var(--text-secondary);
@@ -129,7 +129,7 @@
   height: var(--table-row-h);
   /* 左内边距此前为 0：第 N+1 列文字紧贴第 N 列右边界，视觉上串行 */
   padding: 0 var(--sp-3);
-  border-bottom: var(--line);
+  border-bottom: var(--hairline);
   background: var(--paper);
   text-align: left;
   font-weight: var(--fw-semibold);
@@ -203,7 +203,7 @@
 
 .row td {
   padding: 0 var(--sp-3);
-  border-bottom: var(--line);
+  border-bottom: var(--hairline);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

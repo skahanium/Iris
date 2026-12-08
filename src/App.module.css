@@ -10,7 +10,7 @@
  * 因此保留。最大化时改透明色而非移除，几何保持一致。
  */
 .app[data-platform="windows"] {
-  border: var(--line);
+  border: var(--hairline);
 }
 
 .app[data-platform="windows"][data-maximized="true"] {

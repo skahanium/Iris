@@ -247,6 +247,20 @@
   font-weight: var(--fw-medium);
 }
 
+/*
+ * 选中 / 光标行的 hover（design/README A2-2 曾修过的 4 条，v0.9.0 重写本文件时丢失）：
+ * `--raised` 已是纸白（最亮面），无法再提亮，所以 hover 不换底色，改加一圈墨色环——
+ * 与键盘光标同一语言（语义都是「这一行正被注意」），且不派生自 `--accent`（规则 18）。
+ * 少了这四条，选中行与光标行在鼠标悬停时零反馈。
+ */
+.selectedFolder:hover,
+.selectedDoc:hover,
+.cursorFolder:hover,
+.cursorDoc:hover {
+  box-shadow: var(--cursor-ring);
+  color: var(--ink);
+}
+
 .folder > svg,
 .cursorFolder > svg,
 .selectedFolder > svg,

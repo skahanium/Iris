@@ -147,12 +147,16 @@ rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line
 geos = [r["data"] for r in rows if r.get("step") == "file_tree_geometry" and r.get("data", {}).get("fileRow")]
 assert geos, "没有带文件行的 file_tree_geometry"
 g = geos[-1]
-assert abs(g["folderToolbar"]["h"] - 32) < 0.5, g
-assert abs(g["fileToolbar"]["h"] - 32) < 0.5, g
-assert abs(g["folderRow"]["h"] - 28) < 0.5, g
-assert abs(g["fileRow"]["h"] - 28) < 0.5, g
-assert abs(g["title"]["h"] - 28) < 0.5, g
-assert abs(g["divider"]["h"] - 7) < 0.5, g
+# v0.9.0 单窗格：folderToolbar / fileToolbar / title / divider 四个键**已不存在**
+# （双工具条与分隔条随双栏结构删除），此前断言它们会在第一步就 KeyError。
+# 行高由 28 放宽到 --row-h=32（spec §3.5「界面尺度」v0.46）。
+assert abs(g["head"]["h"] - 40) < 0.5, g
+assert abs(g["filter"]["h"] - 30) < 0.5, g
+assert abs(g["folderRow"]["h"] - 32) < 0.5, g
+assert abs(g["fileRow"]["h"] - 32) < 0.5, g
+assert g["tree"]["h"] > 0, g
+# 文件夹行与文件行同高同内边距基线：层级只由缩进表达
+assert abs(g["folderRow"]["h"] - g["fileRow"]["h"]) < 0.5, g
 PY
 screencapture -x -R80,80,1240,90 "$EV/chrome.png"
 
@@ -229,15 +233,14 @@ for f in shell.png chrome.png dragged.png new-folder-dialog.png folder-created.p
   cp "$EV/$f" "$OUT/m1a-tree-$f"
 done
 cat >"$OUT/m1a-shell-tree.txt" <<'EOF'
-v0.2.5 文件树结构/能力 E1
-- 窗口顶栏与红绿灯同层（chrome.png）；顶栏空白拖动可移动窗口（dragged.png）；侧栏无 vault header；文件夹/文件双工具条；
-- folder.create：新建空文件夹“资料”，磁盘可验证，树中可见；新建文件夹对话框截图；
-- 全部折叠/展开、eye 子文件夹文件、搜索均触发对应 marker；
-- 关闭文件面板后点文件夹重开；
-- 文件工具条新建笔记触发 doc_created；
-- 工具条 32px、文件夹/文件行 28px、文件夹标题 28px 几何断言；
-- 关闭文件面板后“显示文件清单”按钮可重开；点文件夹仍可重开；
-- 分隔条为单线（视觉截图），文件行 1px 分隔。
+v0.9.0 文件树结构/能力 E1（单窗格递归树）
+- 窗口顶栏与红绿灯同层（chrome.png）；顶栏空白拖动可移动窗口（dragged.png）；
+  侧栏无 vault header（库名在库头）；
+- folder.create：「排序与更多」菜单 → 新建空文件夹“资料”，磁盘可验证，树中可见；对话框截图；
+- 全部折叠/展开、常驻筛选框搜索均触发对应 marker；
+- 库头新建笔记触发 doc_created；
+- 库头 40px、筛选框 30px、文件夹/文件行 32px（两者同高）几何断言；
+- 库根不渲染为行：一级文件夹即树的首行。
 ok=true
 EOF
 

@@ -199,6 +199,15 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
   background:var(--shell);
   user-select:none;
 }
+/*
+ * 假红绿灯：真实应用里这三个灯由 **macOS AppKit 绘制**，位置由
+ * `src-tauri/tauri.conf.json` 的 `trafficLightPosition` 在窗口创建时决定，
+ * 运行时无 API 可改；灯中心距窗口顶 = y − 2.5（tao `inset_traffic_lights`）。
+ * v0.9.0 把顶栏从 38px 放宽到 44px 后，y 由 21 调到 24.5。
+ * 本稿的 `.lights` 只是**示意占位**（颜色、间距、位置都不作实现依据）——
+ * v0.9.0 的一次验证盲区正来自这里：拿本稿当像素真相去对真实截图，
+ * 会把系统 chrome 的错位误判成「设计稿与实现不一致」。
+ */
 .lights{display:flex;gap:8px;position:absolute;left:20px;top:15px}
 .lights i{width:12px;height:12px;border-radius:50%;background:#e0655a;display:block}
 .lights i:nth-child(2){background:#e7b84b}

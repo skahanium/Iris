@@ -2,7 +2,7 @@
 
 > 2026-12-08 · 残余与 v0.10.0 输入的唯一维护处 · 总验收见 [acceptance.md](acceptance.md)
 > 证据分级：**E1** 真实应用 + 真实 vault + 磁盘/审计；**E2** 内核/会话；**E3** bench/模拟。
-> 证据目录：`docs/m3e/evidence/v0.9.0/`；不覆盖 `docs/m1a/`、`docs/m1b/`、`docs/m2/`、`docs/m3/evidence/v0.5.0…v0.8.1` 证据。
+> 证据目录：`docs/m3/evidence/v0.9.0/`；不覆盖 `docs/m1a/`、`docs/m1b/`、`docs/m2/`、`docs/m3/evidence/v0.5.0…v0.8.1` 证据。
 
 ## 1. 视觉指标（改版前后实测）
 

@@ -109,12 +109,15 @@ rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line
 geos = [r["data"] for r in rows if r.get("step") == "chrome_geometry" and r.get("data", {}).get("tab")]
 assert geos, "没有带 tab 的 chrome_geometry"
 g = geos[-1]
-assert abs(g["bar"]["h"] - 38) < 0.5, g
-assert abs(g["tab"]["w"] - 168) < 0.5, g
-assert abs(g["tab"]["h"] - 30) < 0.5, g
-assert abs(g["sidebarToggle"]["w"] - 24) < 0.5, g
-assert abs(g["newNote"]["w"] - 24) < 0.5, g
-assert abs(g["panelButton"]["h"] - 24) < 0.5, g
+# v0.9.0（spec §3.5「界面尺度」v0.46）：顶栏 44px（此前 38），标签由固定 168×30 改为
+# 自适应 120–230 × 顶栏全高；图标按钮视觉尺寸 --icon-btn=28，命中区由组件 ::after 保证
+# ≥24×24——spec 要求的是「≥24」，此前写死 24 会把「放大图标按钮」误判为失败。
+assert abs(g["bar"]["h"] - 44) < 0.5, g
+assert 120 - 0.5 <= g["tab"]["w"] <= 230 + 0.5, g
+assert abs(g["tab"]["h"] - g["bar"]["h"]) < 0.5, g
+assert g["sidebarToggle"]["w"] >= 24 - 0.5, g
+assert g["newNote"]["w"] >= 24 - 0.5, g
+assert g["panelButton"]["h"] >= 24 - 0.5, g
 assert abs((g["tab"]["y"] + g["tab"]["h"] / 2) - g["bar"]["h"] / 2) < 1.5, g
 PY
 
