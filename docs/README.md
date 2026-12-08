@@ -25,7 +25,8 @@
 | M2 | [m2/README.md](m2/README.md) · [分步计划](m2/plan.md) · [验收](m2/acceptance.md) | S0–S6 完成，技术验收通过（v0.4.0）；v0.4.1 收口补丁 + v0.4.2 自检补丁已合入（tag 不动）；DoD 为 curated 语料，真实个人 dogfood 顺延 M4 | 步骤文档已归档到 [m2/archive/](m2/archive/) |
 | M3 | [m3/README.md](m3/README.md) · [分步计划](m3/plan.md) · [验收](m3/acceptance.md) · [结果](m3/results.md) | **S0–S7 完成（2026-12-06，契约 spec（v0.42）），M3（macOS）技术验收通过**：S0 dogfood/契约/语料/设计；S1 方言内核/只读/note_ref；S2 导出管线（黄金样例三件套）；S3 公式与绘图渲染 + SVG 预渲染通道；S3.5 视觉修复与视觉回归基建；S4 长文组件（callout/题注/交叉引用/脚注）；S5 表格组件（全量路径，R3 关闭）；S6 导出 UI（浮层三态/黄金回归/全链路彩排）；S7 DoD 真实报告导出 docx + PDF 无需手工修补、验收/证据/文档收口。真实个人 dogfood 顺延 M4 | S0–S6 步骤文档已归档到 [m3/archive/](m3/archive/)；S7 收口记录 [m3/s7-closeout.md](m3/s7-closeout.md) |
 | M3c | [m3c/README.md](m3c/README.md) · [验收](m3c/acceptance.md) · [结果](m3c/results.md) | **v0.7.0 已合入 `main` 并打 tag；收口补丁 v0.7.1（本分支）完成**：门禁先行（当前里程碑变量化 / 历史档案豁免 / 设计规则 13）、契约 spec（v0.44）与 ADR-0028、frontmatter 折叠、让位收窄为实际替换区间、围栏与 Setext 折叠、单元格内联子集收口、内核任务列表块、视觉基线真正覆盖新语法（57 张零容差复验）、E1 三脚本与 perf 证据入库；订正补丁 v0.7.2 订正 results.md 两处事实错误并补最终树 perf 复测与长文输入延迟证据；v0.7.3 订正残余表第 3 条（frontmatter 索引标错实为已实现）与两条措辞，并给 `perf-longform-input.sh` 补证据绑定；v0.7.4 订正 E1 `theme_attr` 归档值与 §2/§5 的版本、推送陈述 | 施工记录在版本分支提交信息中（无独立 archive/） |
-| M3d | [m3d/README.md](m3d/README.md) · [验收](m3d/acceptance.md) · [结果](m3d/results.md) | **v0.8.0（本分支）**：设置面板新增「章节编号」开关（**默认关**），编辑器 / 交叉引用 / 导出三处同源关闭，只作用于章编号线；契约 spec（v0.45）+ [ADR-0029](decisions.md) | 施工记录在版本分支提交信息中（无独立 archive/） |
+| M3d | [m3d/README.md](m3d/README.md) · [验收](m3d/acceptance.md) · [结果](m3d/results.md) | **v0.8.0–v0.8.1 已合入 `main` 并打 tag**：设置面板新增「章节编号」开关（**默认关**），编辑器 / 交叉引用 / 导出三处同源关闭，只作用于章编号线；契约 spec（v0.45）+ [ADR-0029](decisions.md) | 施工记录在版本分支提交信息中（无独立 archive/） |
+| M3e | [m3e/README.md](m3e/README.md) · [验收](m3e/acceptance.md) · [结果](m3e/results.md) | **v0.9.0（本分支）**：「砚」设计兑现——外壳零结构线、面差可分辨、hover 可见、朱砂只用于引用与当前块、字号真层级、浮层一级投影、侧栏合并单窗格，质量判据入门禁；契约 spec（v0.46）+ [ADR-0030](decisions.md) | 施工记录在版本分支提交信息中（无独立 archive/） |
 
 ## 推荐阅读顺序
 
@@ -34,7 +35,7 @@
 3. **spec**：不可妥协的契约。
 4. **architecture**：内核与选型。
 5. **roadmap**：节奏与版本。
-6. **当前阶段入口**：M3 已收口（v0.5.0，macOS 技术验收通过），看 [m3/README.md](m3/README.md)、[m3/acceptance.md](m3/acceptance.md) 与 [m3/results.md](m3/results.md)；M3c（编辑器语法体系，v0.7.0 + 收口补丁 v0.7.1）看 [m3c/README.md](m3c/README.md)、[m3c/acceptance.md](m3c/acceptance.md) 与 [m3c/results.md](m3c/results.md)；M3d（偏好与呈现开关，v0.8.0）看 [m3d/README.md](m3d/README.md)、[m3d/acceptance.md](m3d/acceptance.md) 与 [m3d/results.md](m3d/results.md)；M2 记录在 [m2/](m2/README.md)。
+6. **当前阶段入口**：M3 已收口（v0.5.0，macOS 技术验收通过），看 [m3/README.md](m3/README.md)、[m3/acceptance.md](m3/acceptance.md) 与 [m3/results.md](m3/results.md)；M3c（编辑器语法体系，v0.7.0 + 收口补丁 v0.7.1）看 [m3c/README.md](m3c/README.md)、[m3c/acceptance.md](m3c/acceptance.md) 与 [m3c/results.md](m3c/results.md)；M3d（偏好与呈现开关，v0.8.0–v0.8.1）看 [m3d/README.md](m3d/README.md)、[m3d/acceptance.md](m3d/acceptance.md) 与 [m3d/results.md](m3d/results.md)；**当前 M3e（设计兑现，v0.9.0）看 [m3e/README.md](m3e/README.md)、[m3e/acceptance.md](m3e/acceptance.md) 与 [m3e/results.md](m3e/results.md)**；M2 记录在 [m2/](m2/README.md)。
 7. **decisions / glossary**：历史与术语。
 
 ## 维护规则
