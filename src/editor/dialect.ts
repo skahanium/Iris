@@ -118,6 +118,16 @@ export interface DialectStructure {
   footnotes: FootnoteDialect[];
   footnoteRefs: FootnoteRefDialect[];
   crossrefs: CrossrefDialect[];
+  /**
+   * frontmatter 区间（v0.7.1 S2；spec §2.5 定界，与内核 `split_frontmatter` 同口径）：
+   * `from` = 0，`to` = 闭合定界行**含换行**之后的偏移（即内核的 `body_offset`）。
+   * 无 frontmatter 或未闭合时为 `null`；未闭合另有 `frontmatterUnclosed`。
+   * 坐标与其它数组一致（剥 BOM 后），因此**带 BOM 的文档不认 frontmatter**——
+   * 内核 `parse_doc` 不剥 BOM（parser.rs 单测锁定），两侧必须同口径（铁律 6）。
+   */
+  frontmatter: { from: number; to: number } | null;
+  /** 首行是 `---` 但没有闭合定界符（内核：整篇按正文 + `frontmatter_error`）。 */
+  frontmatterUnclosed: boolean;
 }
 
 /** spec §2.7 callout 封闭类型清单（v0.32）。 */
@@ -819,22 +829,60 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
   return infos;
 }
 
-export function analyzeDialect(source: string): DialectStructure {
-  // `parse_doc` 的契约是「调用方已去 BOM / 归一 LF」（坐标按原文对拍，见 parser.rs::parse_doc）。
-  // 编辑器缓冲可能带 BOM，这里做防御性剥离；语料不锁 BOM——那会与原文坐标契约冲突。
-  const text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
+/**
+ * frontmatter 定界（v0.7.1 S2；spec §2.5，与内核 `parser.rs::split_frontmatter` 同口径）。
+ *
+ * 内核 `parse_doc` **不剥 BOM**——带 BOM 时首行是 `"﻿---"`，`trim_end() != "---"`，
+ * 因此**不认** frontmatter（`parser.rs` 单测锁定）。v0.7.0 之前 `analyzeDialect`
+ * 先剥 BOM 再判，两侧对带 BOM 文档的判定相反（铁律 6 漂移），此处对齐内核。
+ *
+ * `range.to` = 闭合定界行**含换行**之后的偏移（即内核的 `body_offset`）；
+ * 未闭合时 `range` 为 `null` 且 `unclosed` 为真（内核：整篇按正文 + `frontmatter_error`）。
+ * 坐标是**剥 BOM 后**的文本坐标（与 dialect 其它数组一致）。
+ */
+export function detectFrontmatter(source: string): {
+  text: string;
+  hasBom: boolean;
+  range: { from: number; to: number } | null;
+  unclosed: boolean;
+  /** frontmatter 之后的首行行号（无 frontmatter / 未闭合时为 0）。 */
+  begin: number;
+} {
+  const hasBom = source.charCodeAt(0) === 0xfeff;
+  const text = hasBom ? source.slice(1) : source;
   const lines = text.split("\n");
-  // 剥 frontmatter（spec §2.5 定界；无闭合则整篇按正文——与内核一致）
   let begin = 0;
-  if (lines[0]?.trimEnd() === "---") {
+  let range: { from: number; to: number } | null = null;
+  let unclosed = false;
+  if (!hasBom && lines[0]?.trimEnd() === "---") {
+    const lineLen = (i: number): number =>
+      lines[i].length + (i < lines.length - 1 ? 1 : 0);
+    let offset = lineLen(0);
+    let closed = false;
     for (let i = 1; i < lines.length; i++) {
       const t = lines[i].trimEnd();
       if (t === "---" || t === "...") {
         begin = i + 1;
+        range = { from: 0, to: offset + lineLen(i) };
+        closed = true;
         break;
       }
+      offset += lineLen(i);
     }
+    if (!closed) unclosed = true;
   }
+  return { text, hasBom, range, unclosed, begin };
+}
+
+export function analyzeDialect(source: string): DialectStructure {
+  // `parse_doc` 的契约是「调用方已去 BOM / 归一 LF」（坐标按原文对拍，见 parser.rs::parse_doc）。
+  // 编辑器缓冲可能带 BOM，这里做防御性剥离；语料不锁 BOM——那会与原文坐标契约冲突。
+  const fm = detectFrontmatter(source);
+  const text = fm.text;
+  const lines = text.split("\n");
+  const begin = fm.begin;
+  const frontmatter = fm.range;
+  const frontmatterUnclosed = fm.unclosed;
 
   const infos = classifyLines(lines, begin);
 
@@ -1220,5 +1268,7 @@ export function analyzeDialect(source: string): DialectStructure {
     footnotes,
     footnoteRefs,
     crossrefs,
+    frontmatter,
+    frontmatterUnclosed,
   };
 }

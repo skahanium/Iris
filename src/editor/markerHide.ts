@@ -37,6 +37,7 @@ import { preserveRaw } from "./linkDisplay";
 import { dialectField } from "./dialectField";
 import { longformRangesOf } from "./longformDecor";
 import { decodeEntity } from "./tableCellInline";
+import { frontmatterRangeOf } from "./frontmatterFold";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
 type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
@@ -171,6 +172,9 @@ function claimedRanges(state: EditorState): Span[] {
     for (const r of dialect.footnoteRefs) out.push({ from: r.from, to: r.to });
   }
   for (const r of longformRangesOf(state)) out.push({ from: r.from, to: r.to });
+  // frontmatter 区间不参与标记显隐（spec §3.1 v0.44）：无论折叠还是展开都让位。
+  const fm = frontmatterRangeOf(state);
+  if (fm) out.push({ from: fm.from, to: fm.to });
   out.sort((a, b) => a.from - b.from);
   return out;
 }

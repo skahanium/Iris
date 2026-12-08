@@ -26,6 +26,7 @@ import {
 import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
 import { dialectField } from "./dialectField";
+import { frontmatterRangeOf } from "./frontmatterFold";
 
 /** 折叠后的注释徽记：不占正文排版，点击 / Enter / 空格展开源码。 */
 class CommentBadge extends WidgetType {
@@ -91,11 +92,14 @@ function collect(state: EditorState): Item[] {
   const tree = ensureSyntaxTree(state, doc.length, 50) ?? syntaxTree(state);
   const dialect = state.field(dialectField, false);
   const tables = dialect ? dialect.tableBlocks : [];
+  const fm = frontmatterRangeOf(state);
   const out: Item[] = [];
   tree.iterate({
     enter: (ref) => {
       const name = ref.name;
       if (name !== "CommentBlock" && name !== "Comment" && name !== "HTMLBlock") return;
+      // frontmatter 区间不参与本层（spec §3.1 v0.44）。
+      if (fm && ref.from < fm.to && ref.to > fm.from) return;
       // HTML table 块由表格组件接管，本层不标注。
       for (const t of tables) {
         if (ref.from < t.to && ref.to > t.from) return;

@@ -39,6 +39,7 @@ import { longformViewsExtension } from "./longformViews";
 import { tableViewsExtension } from "./tableViews";
 import { markerHideExtension } from "./markerHide";
 import { htmlBlocksExtension } from "./htmlBlocks";
+import { frontmatterFoldExtension } from "./frontmatterFold";
 
 export interface DocEditorProps {
   text: string;
@@ -451,6 +452,9 @@ export function DocEditor({
         // v0.7.0 S3：HTML 注释折叠为徽记（不进入正文、导出不含）；原生 HTML 块按原文
         // 显示并标注（spec §3.1 v0.43 / §2.7.1）。
         htmlBlocksExtension(),
+        // v0.7.1 S2：frontmatter 折叠为徽记（不进入正文呈现；区间内不参与标记显隐与
+        // 正文排版，spec §2.7.1 v0.44）。
+        frontmatterFoldExtension(),
         linkHoverExtension(),
         linkStatusComp.of(danglingLinksFacet.of(danglingLinks ?? new Set())),
         linkViewsComp.of(linkViewsFacet.of(linkViews ?? new Map())),

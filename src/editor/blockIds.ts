@@ -30,6 +30,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { imeGraceActive } from "../shared/ime";
 import { completionStatus } from "@codemirror/autocomplete";
 import { gfmParser } from "./markdownParser";
+import { detectFrontmatter } from "./dialect";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
 
 const ID_BODY = "[a-z0-9]{5}";
@@ -186,6 +187,10 @@ const NON_TEXT_ANCESTORS = new Set([
 function textBlocks(text: string): TextBlock[] {
   const lines = text.split("\n");
   const starts = lineStarts(text);
+  // frontmatter 区间不产生文本块（v0.7.1 S2）：内核以 `body_offset` 之后为正文，
+  // 编辑器此前把 frontmatter 的 `---` / YAML 当 hr / 段落 / Setext 参与块 ID 判定。
+  // 定界口径与内核一致（含「内核不剥 BOM」）。
+  const fmEnd = detectFrontmatter(text).range?.to ?? 0;
   const tree = gfmParser.parse(text);
   const blocks: TextBlock[] = [];
   const stack: string[] = [];
@@ -194,6 +199,7 @@ function textBlocks(text: string): TextBlock[] {
       const insideNonText = stack.some((name) => NON_TEXT_ANCESTORS.has(name));
       stack.push(node.name);
       if (insideNonText) return;
+      if (node.from < fmEnd) return; // frontmatter 区间
       if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) return;
       const startLine = lineIndexAt(starts, node.from);
       if (node.name === "Paragraph" && FOOTNOTE_DEF_RE.test(lines[startLine] ?? "")) return;

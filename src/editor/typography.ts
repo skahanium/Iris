@@ -16,6 +16,7 @@ import type { EditorState } from "@codemirror/state";
 import { RangeSetBuilder } from "@codemirror/state";
 import { Decoration, ViewPlugin, type DecorationSet, type EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { dialectField } from "./dialectField";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
 type Node = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
@@ -45,6 +46,10 @@ function enclosing(state: EditorState, pos: number, name: string): Node | null {
 
 /** 该行在视口内的排版类名。 */
 function classesFor(state: EditorState, lineFrom: number, lineTo: number): string[] {
+  // frontmatter 区间不参与正文排版（v0.7.1 S2；spec §3.1 v0.44）：它的 `---` 会被
+  // Lezer 当 HorizontalRule / Setext 下划线，套上标题或分割线类就是 v0.6.2 起的旧缺陷。
+  const fm = state.field(dialectField, false)?.frontmatter ?? null;
+  if (fm && lineFrom >= fm.from && lineFrom < fm.to) return [];
   const out: string[] = [];
   let node: Node | null = syntaxTree(state).resolveInner(lineFrom, 1);
   let sawCode = false;
