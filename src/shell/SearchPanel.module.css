@@ -22,8 +22,7 @@
   padding: var(--sp-3) var(--sp-4);
   font-size: var(--fs-14);
   color: var(--ink);
-  background: transparent;
-  border-bottom: var(--line);
+  background: var(--shell);
   font-family: var(--font-ui);
 }
 
@@ -37,7 +36,6 @@
   padding: var(--sp-2) var(--sp-4);
   color: var(--text-secondary);
   font-size: var(--fs-12);
-  border-bottom: var(--line);
 }
 
 .error {
@@ -60,7 +58,6 @@
 .selected {
   padding: var(--sp-2) var(--sp-4);
   cursor: pointer;
-  border-bottom: var(--line);
   transition: background-color var(--dur-fast) var(--ease);
 }
 
@@ -124,7 +121,7 @@
   display: flex;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
-  border-top: var(--line);
+  background: var(--shell);
   color: var(--text-secondary);
   font-size: var(--fs-12);
 }

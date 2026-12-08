@@ -17,8 +17,7 @@
   padding: var(--sp-3) var(--sp-4);
   font-size: var(--fs-14);
   color: var(--ink);
-  background: transparent;
-  border-bottom: var(--line);
+  background: var(--shell);
   font-family: var(--font-ui);
 }
 
@@ -79,7 +78,7 @@
   display: flex;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
-  border-top: var(--line);
+  background: var(--shell);
   color: var(--text-secondary);
   font-size: var(--fs-12);
 }

@@ -85,7 +85,6 @@
 
 .card {
   padding: var(--sp-2) var(--sp-3);
-  border: var(--line);
   border-radius: var(--r-1);
   background: var(--paper);
   cursor: grab;
@@ -139,5 +138,5 @@
 .cardMeta > span + span::before {
   content: "·";
   margin-right: var(--sp-2);
-  color: var(--line);
+  color: var(--text-secondary);
 }

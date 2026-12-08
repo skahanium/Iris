@@ -56,7 +56,6 @@
   flex-direction: column;
   gap: var(--sp-1);
   padding-bottom: var(--sp-2);
-  border-bottom: var(--line);
 }
 
 .rowHead {
@@ -243,9 +242,8 @@
   min-width: 160px;
   margin: 0;
   padding: var(--sp-1);
-  border: var(--line);
-  border-radius: var(--r-1);
-  background: var(--shell);
+  border-radius: var(--r-2);
+  background: var(--paper);
   box-shadow: var(--shadow-menu);
   list-style: none;
 }

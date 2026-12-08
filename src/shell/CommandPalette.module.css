@@ -17,8 +17,8 @@
   padding: var(--sp-3) var(--sp-4);
   font-size: var(--fs-14);
   color: var(--ink);
-  background: transparent;
-  border-bottom: var(--line);
+  /* v0.9.0：输入行用 --shell 面与结果列表（--paper）分开，不再靠线 */
+  background: var(--shell);
   font-family: var(--font-ui);
 }
 
@@ -81,8 +81,8 @@
   flex-shrink: 0;
   margin-left: auto;
   padding: 0 var(--sp-2);
-  border: var(--line);
   border-radius: var(--r-1);
+  background: var(--shell);
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--fs-12);
@@ -95,7 +95,7 @@
   display: flex;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
-  border-top: var(--line);
+  background: var(--shell);
   color: var(--text-secondary);
   font-size: var(--fs-12);
 }
