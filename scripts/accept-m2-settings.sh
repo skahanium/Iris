@@ -331,7 +331,7 @@ wait_step_field settings_changed "\"fontSize\":$TARGET_FS" 80 || die "正文字�
 "$CLICK" $(geometry_xy settings_geometry "$WIDTH_CONTROL")
 wait_step_field settings_changed "\"contentWidth\":$TARGET_W" 80 || die "正文栏宽未到 $TARGET_W"
 
-\"$CLICK\" $(geometry_xy settings_geometry "$NUMBERING_CONTROL")
+"$CLICK" $(geometry_xy settings_geometry "$NUMBERING_CONTROL")
 wait_step_field settings_changed "\"headingNumbering\":$TARGET_NUMBERING" 80 || die "章节编号未切到 $TARGET_NUMBERING"
 echo "  ✓ 章节编号已切到 ${TARGET_NUMBERING}（settings_changed + settings_effective 均已断言）"
 wait_step_field settings_effective "\"heading_numbering\":$TARGET_NUMBERING" 40 || die "章节编号未即时生效"
