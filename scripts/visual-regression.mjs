@@ -29,16 +29,34 @@ import { fileURLToPath } from "node:url";
 
 import { mockIpcSource } from "./visual-regression/mock-ipc.mjs";
 import { decodePng, diffPng } from "./visual-regression/png.mjs";
-import { DRIVER_SOURCE, STATES, VIEWPORTS } from "./visual-regression/states.mjs";
+import { DRIVER_SOURCE, STATES, VIEWPORTS as DEFAULT_VIEWPORTS } from "./visual-regression/states.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PLATFORM = process.platform;
 const MOCK_PLATFORM =
   PLATFORM === "win32" ? "windows-x86_64" : PLATFORM === "darwin" ? "darwin" : `${PLATFORM}-x86_64`;
-const BASELINE_DIR =
-  PLATFORM === "darwin"
+/*
+ * v0.9.0 S9：两个逃生舱，供「不改基线的评审拍摄」用——
+ *   VR_BASELINE_DIR  把输出/对拍目录换到别处（评审档位不该污染长期基线资产）
+ *   VR_VIEWPORTS     覆盖视口档位，形如 `name:1440x900x2,other:1024x768x2`
+ * 视觉基线只覆盖 1200×800 与 800×560 两档；1440 / 1024 两档此前**从未**被看过，
+ * v0.9.0 的人工复核就用这两个逃生舱拍到临时目录里。
+ */
+const BASELINE_DIR = process.env.VR_BASELINE_DIR
+  ? resolve(process.env.VR_BASELINE_DIR)
+  : PLATFORM === "darwin"
     ? join(ROOT, "docs/design/visual-baseline")
     : join(ROOT, `docs/design/visual-baseline-${PLATFORM}`);
+const VIEWPORTS = process.env.VR_VIEWPORTS
+  ? process.env.VR_VIEWPORTS.split(",")
+      .map((spec) => {
+        const [name, geo] = spec.split(":");
+        const [width, height, deviceScaleFactor] = geo.split("x").map(Number);
+        if (!name || !width || !height) throw new Error(`VR_VIEWPORTS 格式错误：${spec}`);
+        return { name, width, height, deviceScaleFactor: deviceScaleFactor || 2 };
+      })
+  : DEFAULT_VIEWPORTS;
+
 const DEV_PORT = 5173;
 const DEV_URL = `http://localhost:${DEV_PORT}/`;
 
