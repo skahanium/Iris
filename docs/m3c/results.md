@@ -1,4 +1,4 @@
-# M3c 结果档案（v0.7.0 · 收口补丁 v0.7.1 · 订正补丁 v0.7.2 / v0.7.3）
+# M3c 结果档案（v0.7.0 · 收口补丁 v0.7.1 · 订正补丁 v0.7.2 / v0.7.3 / v0.7.4）
 
 > 2026-12-08 · 性能、残余与 M4 输入的唯一维护处 · 总验收见 [acceptance.md](acceptance.md)
 > 证据分级：**E1** 真实应用 + 真实 vault + 磁盘/审计；**E2** 内核/会话；**E3** bench/模拟。
@@ -15,7 +15,7 @@
 | 5 | 语料对拍（铁律 6） | 13 对 `.md` + `.expected.json` | 全部通过；新增 `strikethrough` / `html-comment` / `task-list` 三对 | E2 |
 | 6 | 导出回归（`~~` / 任务列表 / 自动链接 / 单元格内联） | spec §2.7.1 导出映射列 | Typst `#strike` / `#strong` / `#link` / `☐` `☒` / 单元格内联；docx 文本层 + `w:strike` + `w:hyperlink` + `numbering.xml` 的 `☐` `☒`，全部命中 | E2 |
 | 7 | 前端单测 | 门禁 | **60 文件 / 650 通过、1 跳过**（v0.7.1 新增 frontmatterFold 10 项、markerHide 长文档重建、tableCellInline 12 项、markdownParser parity 等） | E2 |
-| 8 | E1 视觉基线发布门（真实应用 + WKWebView） | 机器断言 + 窗口级截图 | **通过**：`longform_rendered` 五项各 ≥1；**`syntax_rendered`** task_box=2 / comment_badge=1 / fm_badge=1 / strike=1 / strong=1 / em=1 / inline_code=1 / html_label=1 / **marker_visible=0**；`appearance_effective.theme_attr=light`；vault sha256 未变 | E1 |
+| 8 | E1 视觉基线发布门（真实应用 + WKWebView） | 机器断言 + 窗口级截图 | **通过**：`longform_rendered` 五项各 ≥1；**`syntax_rendered`** task_box=2 / comment_badge=1 / fm_badge=1 / strike=1 / strong=1 / em=1 / inline_code=1 / html_label=1 / **marker_visible=0**；`appearance_effective.theme_attr=**dark**`（与入库证据 `vb-summary.txt` 一致，见 §2 说明）；vault sha256 未变 | E1 |
 | 9 | E1 主壳 / 文档标签 | 机器断言 + 截图 | **通过**（`accept-shell-tabs.sh`） | E1 |
 | 10 | E1 设置面板 | 偏好改写 / Esc / 重启持久化 / 窄屏不溢出 / vault 零写入 | **通过**（`appearance_loaded_ok=true`、`narrow_fits=true viewport=800x560 controls=9`、`vault_sha256_unchanged=true`） | E1 |
 | 11 | 长文输入延迟（`perf-longform-input.sh`，debug，3 轮 × 50 击键，baseline / longform 交替） | 正文与公式内编辑 P95 < 50ms（spec §4.1 硬门槛） | **PASS**：正文 baseline p95 中位 **24ms**（最大 24ms）/ longform **23ms**（最大 24ms）；公式内 baseline **26ms**（最大 26ms）/ longform **23ms**（最大 27ms）；widget 开销 −4.2%（正文）/ −11.5%（公式内，噪声级）；`hard_gate_50ms=PASS`；**`cursor_move_instrumented=true`（200 样本）** | E3 |
@@ -27,6 +27,7 @@
 - **v0.7.2 订正（两处事实错误）**：v0.7.1 归档时写了①「perf 证据采于 `f6792af`，其后被测代码未变」——实际其后 `src-tauri/src/ipc.rs`（`test_marker` 原子写，只影响证据文件写入）与 `src/editor/dialect.ts`（注释）都改过；②「`perf-longform-input.sh` 未实跑、`cursor_move_instrumented=false`」——实际实跑为 **PASS 且 `cursor_move_instrumented=true`（200 样本）**。两处均已在本文件订正，并在最终树复测入库（见 §2）。
 - **长文输入延迟**（`perf-longform-input.sh`）：v0.7.1 修了该脚本的 lib source 顺序 bug（此前必然 exit 127）但未实跑；**v0.7.2 实跑**（debug 口径、3 轮 × 50 击键）并入库，结果见第 11 行。release 口径仍待补测（脚本缺省 release，本轮为省构建时间用 `--profile debug`，证据里 `profile=debug` 已如实记录）。
 - **v0.7.3 订正（第三处事实错误 + 两处措辞）**：v0.7.1 归档时把「spec §2.5 frontmatter 定界错误在索引标错」记为**未实现**——实际已实现且有单测（见 §3 第 3 行）；另把 `.actual.png` 记为「历史残留待清理」（实际被 gitignore、不在仓库）与把围栏内部高亮记为契约缺口（实际 spec 未承诺）——两处措辞已改准。同时补上 `perf-longform-input.sh` 的脏树守卫与证据 `tree=`/`dirty=`（见 §3 第 13 行）。本补丁**不改应用代码**。
+- **v0.7.4 订正（第四处事实错误 + 两处陈述过期）**：v0.7.1 归档时把 E1 视觉基线的 `appearance_effective.theme_attr` 写成 `light`——入库证据 `vb-summary.txt` 实为 **`dark`**（第一次实跑是 light，但收口前按最终树重跑的那份才是入库证据）；另把 §2 的门禁证据行补全到 v0.7.2–v0.7.4、§5 的收口动作更新到当前版本与推送状态。三处均已订正，本补丁**不改应用代码**。
 - **spec §4.2 的 16ms 帧预算**是目标线，无断言脚本，本轮不声称达标。
 
 ## 2. 证据绑定
@@ -37,7 +38,7 @@
 | `visual-baseline/vb-summary.txt` | `6e7976f` | `e58b8e0` | no |
 | `shell-tabs/m1a-shell-tabs.txt` | `8824fef` | `d8ca111` | no |
 | `m2-settings/m2-settings-summary.txt` | `943827a` | `3155408` | no |
-| `gates.txt`（v0.7.1 两轮） | 见文件内 `head=` | — | no |
+| `gates.txt`（v0.7.1 两轮 / v0.7.2 / v0.7.3 / v0.7.4） | 见各文件内 `head=` | — | no |
 | `v0.7.2/perf-gui/perf-gui.txt` | `1f8ba7d` | `1640f4d` | no |
 | `v0.7.2/longform-input-latency.txt` | `2b31fe3` | —（补绑定之前的产物，只写 `head=`/`branch=`） | — |
 | `v0.7.3/longform-input-latency.txt` | `85eb220` | `2cb2b7d` | no |
@@ -78,5 +79,6 @@
 
 ## 5. 收口动作
 
-- 门禁两轮（`scripts/gates.sh`）证据见 `docs/m3/evidence/v0.7.1/gates.txt`；E1 三脚本与 perf 证据见上表。
-- 合入 `main`（`--no-ff`）+ annotated tag `v0.7.1` + 删除同名版本分支；**push 待用户确认**（当前 `main` 领先 `origin/main`，含 v0.6.2 / v0.7.0 两个 tag）。
+- 门禁证据：`docs/m3/evidence/v0.7.1/gates.txt`（两轮）、`v0.7.2/gates.txt`、`v0.7.3/gates.txt`、`v0.7.4/gates.txt`——各轮均 28 步全 PASS（`failed=0 / skipped=0`）；E1 三脚本与 perf 证据见 §2。
+- 版本与分支：`v0.7.1`（收口）、`v0.7.2` / `v0.7.3` / `v0.7.4`（档案订正）均已合入 `main`（`--no-ff`）+ annotated tag + 删除同名分支。
+- 推送：`v0.6.2` / `v0.7.0` / `v0.7.1` / `v0.7.2` 已推送；`v0.7.3` / `v0.7.4` 于本轮推送。`m0-macos` 与 `v0.2.0`–`v0.4.2` 共 12 个旧 tag 按用户选择**不推送**。
