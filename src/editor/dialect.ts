@@ -832,7 +832,7 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
 /**
  * frontmatter 定界（v0.7.1 S2；spec §2.5，与内核 `parser.rs::split_frontmatter` 同口径）。
  *
- * 内核 `parse_doc` **不剥 BOM**——带 BOM 时首行是 `"﻿---"`，`trim_end() != "---"`，
+ * 内核 `parse_doc` **不剥 BOM**——带 BOM 时首行是 `"\uFEFF---"`，`trim_end() != "---"`，
  * 因此**不认** frontmatter（`parser.rs` 单测锁定）。v0.7.0 之前 `analyzeDialect`
  * 先剥 BOM 再判，两侧对带 BOM 文档的判定相反（铁律 6 漂移），此处对齐内核。
  *
