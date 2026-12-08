@@ -473,7 +473,7 @@ export function DocEditor({
         // spec §2.7.1 的构造清单；这里只挂 GFM 扩展。围栏内部语法高亮需要语言包，
         // 按 architecture §6「依赖最小化」本版本不引入（记录为残余）。
         markdown({ extensions: GFM }),
-        // v0.6.0 S8：正文排版契约（spec §3.5「正文」八类）。行装饰读语法树，
+        // v0.6.0 S8：正文排版契约（spec §3.5「正文」九类，v0.43 补入「强调」）。行装饰读语法树，
         // 只装饰视口内行；inkHighlighting 把 Lezer tag 映射到「墨/次要/朱砂」三档。
         typography,
         inkHighlighting,
