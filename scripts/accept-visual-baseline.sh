@@ -2,8 +2,8 @@
 # 视觉基线发布门（macOS，E1）：真实应用 + 真实 WKWebView + 窗口级截图 + marker 断言。
 #
 # 与 scripts/visual-regression.mjs 的分工：
-#   - visual-regression.mjs：headless Chrome + mock IPC，33 个状态 × 2 视口 = 43 张 light
-#     + 11 个状态额外跑 dark（14 张）= 57 张基线图，
+#   - visual-regression.mjs：headless Chrome + mock IPC，34 个状态 × 2 视口 = 44 张 light
+#     + 12 个状态额外跑 dark（15 张）= 59 张基线图，
 #     逐像素对拍 docs/design/visual-baseline/，是**内环**防回归手段（秒级、可本地跑）。
 #   - 本脚本：真实 Tauri 应用 + 真实 WKWebView，窗口级截图 + marker 机器断言，
 #     是**发布门**——补的是 headless Chromium 与 WKWebView 的渲染差异
@@ -389,7 +389,7 @@ echo "$HASH_AFTER" >"$DEST/vb-vault-after.sha256"
   echo "vault_unchanged=$([ "$HASH_BEFORE" = "$HASH_AFTER" ] && echo yes || echo no)"
   echo "machine_assertions=longform_rendered(5x>=1),syntax_rendered(task_box>=2,comment_badge/fm_badge/strike/strong/em/inline_code/html_label>=1,marker_visible=0),appearance_effective.theme_attr,vault_sha256"
   echo "syntax_marker_visible=${MARKER_VISIBLE}"
-  echo "note=headless 内环见 scripts/visual-regression.mjs（33 状态 × 2 视口 = 43 张 light + 14 张 dark = 57 张基线图，逐像素对拍）"
+  echo "note=headless 内环见 scripts/visual-regression.mjs（34 状态 × 2 视口 = 44 张 light + 15 张 dark = 59 张基线图，逐像素对拍）"
 } >"$DEST/vb-summary.txt"
 
 echo "✓ 视觉基线发布门通过；证据：$DEST"

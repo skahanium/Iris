@@ -42,6 +42,8 @@ printf '纯正文。\n' >"$VAULT/b.md"
 TARGET_THEME=dark
 TARGET_FS=19
 TARGET_W=70
+# v0.8.0：章节编号开关——无窗口驱动把它打开，覆盖「开启」路径（默认关）。
+TARGET_NUMBERING=true
 
 wait_marker_new() { # step, previous count, tries
   local step=$1 before=$2 tries=${3:-120}
@@ -68,8 +70,8 @@ wait_step_field() { # step, substring, tries
   return 1
 }
 
-assert_marker() { # step, theme, fontSize, contentWidth
-  python3 - "$EV/markers.jsonl" "$1" "$2" "$3" "$4" <<'PY'
+assert_marker() { # step, theme, fontSize, contentWidth[, numbering]
+  python3 - "$EV/markers.jsonl" "$1" "$2" "$3" "$4" "${5:-}" <<'PY'
 import json, sys
 
 rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
@@ -79,6 +81,9 @@ data = hits[-1]["data"]
 assert data.get("theme") == sys.argv[3], data
 assert data.get("fontSize") == int(sys.argv[4]), data
 assert data.get("contentWidth") == int(sys.argv[5]), data
+# v0.8.0：章节编号（可选第五参；给定时断言）
+if len(sys.argv) > 6 and sys.argv[6]:
+    assert data.get("headingNumbering", False) == (sys.argv[6] == "true"), data
 print(f"{sys.argv[2]}_ok=true")
 PY
 }
@@ -100,7 +105,7 @@ fi
 
 launch() {
   IRIS_TEST_HOOK=1 IRIS_TEST_VAULT="$VAULT" IRIS_TEST_DOC="a.md" \
-  IRIS_TEST_SETTINGS_DRIVE="$TARGET_THEME:$TARGET_FS:$TARGET_W" \
+  IRIS_TEST_SETTINGS_DRIVE="$TARGET_THEME:$TARGET_FS:$TARGET_W:$TARGET_NUMBERING" \
   IRIS_EVIDENCE_DIR="$EV" IRIS_AUDIT_DIR="$WORK/audit" \
     "$APP" >"$WORK/app.log" 2>&1 &
   APP_PID=$!
@@ -119,7 +124,10 @@ wait_step_field settings_changed "\"contentWidth\":$TARGET_W" 80 || { echo "失�
 wait_step_field settings_effective "\"theme_attr\":\"$TARGET_THEME\"" 80 || { echo "失败：主题未即时生效" >&2; exit 1; }
 wait_step_field settings_effective "\"fs_prose\":\"${TARGET_FS}px\"" 80 || { echo "失败：字号未即时生效" >&2; exit 1; }
 wait_step_field settings_effective "\"content_width\":\"${TARGET_W}ch\"" 80 || { echo "失败：栏宽未即时生效" >&2; exit 1; }
-assert_marker settings_driven "$TARGET_THEME" "$TARGET_FS" "$TARGET_W"
+# v0.8.0：章节编号开关（第四段 drive）
+wait_step_field settings_changed "\"headingNumbering\":$TARGET_NUMBERING" 80 || { echo "失败：章节编号未写入" >&2; exit 1; }
+wait_step_field settings_effective "\"heading_numbering\":$TARGET_NUMBERING" 80 || { echo "失败：章节编号未即时生效" >&2; exit 1; }
+assert_marker settings_driven "$TARGET_THEME" "$TARGET_FS" "$TARGET_W" "$TARGET_NUMBERING"
 
 HASH_AFTER="$(hash_vault)"
 [ "$HASH_BEFORE" = "$HASH_AFTER" ] || { echo "失败：设置改动了 vault 文件" >&2; exit 1; }
@@ -131,8 +139,9 @@ kill_app
 sleep 0.5
 launch
 wait_marker_new appearance_loaded "${LOADED_BEFORE:-0}" 120 || { echo "失败：重启后 appearance_loaded 超时" >&2; exit 1; }
-assert_marker appearance_loaded "$TARGET_THEME" "$TARGET_FS" "$TARGET_W" ||
+assert_marker appearance_loaded "$TARGET_THEME" "$TARGET_FS" "$TARGET_W" "$TARGET_NUMBERING" ||
   { echo "失败：重启后偏好未保持" >&2; exit 1; }
+wait_step_field appearance_effective "\"heading_numbering\":$TARGET_NUMBERING" 80 || { echo "失败：重启后章节编号未恢复" >&2; exit 1; }
 
 echo "写入证据…"
 cp "$EV/markers.jsonl" "$OUT/m2-settings-headless-markers.jsonl"
@@ -143,7 +152,7 @@ cp "$EV/vault-after.sha256" "$OUT/m2-settings-headless-vault-after.sha256"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "app=$APP"
   echo "windowed_e1=SKIP（当前会话无 WindowServer 窗口；键鼠/截图需解锁桌面）"
-  echo "settings_drive=$TARGET_THEME/$TARGET_FS/$TARGET_W"
+  echo "settings_drive=$TARGET_THEME/$TARGET_FS/$TARGET_W/$TARGET_NUMBERING"
   echo "restart_persisted=true"
   echo "vault_sha256_unchanged=true"
   echo "ok=E1-degraded"

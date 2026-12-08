@@ -625,6 +625,30 @@ export const STATES = [
     ],
   },
   {
+    // v0.8.0：章节编号「开启」对照态。偏好默认关（其余状态拍到的都是无编号正文），
+    // 这里经设置面板真实点击开关把它打开，锁住开启路径的呈现（编号 widget + 「N 节」）。
+    name: "34-heading-numbering-on",
+    themes: ["light", "dark"],
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-modal]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="heading-numbering"]'))`,
+        wait: 300,
+      },
+      // Esc 关闭设置浮层：Modal 在 **document** 上监听 keydown（capture），
+      // 而 __vr.key 派发在 window 上、事件路径不含 document——必须直接对 document 派发。
+      {
+        js: `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
+        wait: 500,
+      },
+    ],
+  },
+  {
     name: "15-narrow-panel-blocked",
     viewports: ["narrow"],
     ready: `#root > div`,
