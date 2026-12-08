@@ -33,7 +33,8 @@
 | S3-1 | 前端单测（关闭态编号与交叉引用、偏好金样、设置面板五项） | PASS（60 文件 / 654 通过、1 跳过） | `pnpm test` |
 | S3-2 | 内核单测（`export_filter` 的 `numbering=false` 用例；`m3_corpus` 94 例不变） | PASS（`cargo test --workspace` 全绿） | `cargo test --workspace --locked` |
 | S3-3 | 导出黄金样例按新默认重生成 + **人工复核**（diff 只少了章节编号） | PASS（typst / docx 文本层 / PDF 文本层三处 diff 均只少了章节编号；图/表编号、公式、脚注、合并表未变） | `tests/golden/m3-export/` |
-| S4-1 | 验收脚本：`accept-m2-settings`（两个）第五项、`accept-m3-s4` / `s7` 判据按偏好 | PASS（两脚本语法与实跑通过；s4/s7 判据按偏好分支） | `scripts/accept-*.sh` |
+| S4-1 | 验收脚本：`accept-m2-settings`（窗口版 + headless）第五项、`accept-m3-s4` / `s7` 判据按偏好 | PASS（窗口版与 headless **均已实跑**：v0.8.0 时 headless 因 drive 格式不匹配根本发不出 `settings_driven`，v0.8.1 修复后通过；s4/s7 只改判据分支、本轮未重跑） | `scripts/accept-*.sh` |
 | S4-2 | 视觉基线：**59 张**重拍（34 状态 = 44 light + 15 dark）+ `--threshold 0` 零容差复验 **OK=59** + 新增 `34-heading-numbering-on` | PASS | `docs/design/visual-baseline/` |
-| S4-3 | E1 三脚本 | PASS（visual-baseline：偏好 off → `heading_number=0`；shell-tabs 通过；m2-settings 第五项切换 + 重启持久化 + 窄屏 10 控件） | `docs/m3/evidence/v0.8.0/` |
-| S5 | `scripts/gates.sh` 两轮（零 SKIP） | 第一轮 **PASS**（28 步全 PASS，`failed=0 / skipped=0`，`head=3954bc9` / `dirty=no`）；第二轮（绑定发布树）见最终提交 | `docs/m3/evidence/v0.8.0/gates.txt` |
+| S4-3 | E1 三脚本 | PASS（visual-baseline：偏好 off → `heading_number=0`；shell-tabs 通过；m2-settings 第五项切换 + 重启持久化 + 窄屏 10 控件） |
+| S6 | v0.8.1 自查修复：`settings_drive` 第 4 段接受 `true|false`（v0.8.0 只认 `on|off`，导致 headless E1 失败、窗口版复位静默失效）；复位结果留痕 `reset_ok` | PASS（headless 与窗口版均实跑通过，`reset_ok=true`） | `docs/m3/evidence/v0.8.1/` | `docs/m3/evidence/v0.8.0/` |
+| S5 | `scripts/gates.sh` 两轮（零 SKIP） | **两轮均 PASS**：第一轮 `head=3954bc9`、第二轮（绑定发布树）`head=1a906c6`，均 28 步全 PASS（`failed=0 / skipped=0`） | `docs/m3/evidence/v0.8.0/gates.txt` |
