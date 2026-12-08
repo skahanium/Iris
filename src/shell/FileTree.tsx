@@ -39,7 +39,15 @@ import styles from "./FileTree.module.css";
  * 键盘光标与 aria-activedescendant 只需要一个 id。
  */
 type Row =
-  | { kind: "folder"; id: string; node: FolderNode; depth: number; open: boolean }
+  | {
+      kind: "folder";
+      id: string;
+      node: FolderNode;
+      depth: number;
+      open: boolean;
+      /** 有子文件夹**或**有文件——单窗格后「可展开」的判据不再只看子文件夹 */
+      hasChildren: boolean;
+    }
   | { kind: "file"; id: string; entry: FileEntry; depth: number };
 
 export interface FileTreeProps {
@@ -136,13 +144,26 @@ export function FileTree({
   );
   const folderPaths = useMemo(() => collectFolderPaths(root), [root]);
 
-  // 首次清单出现时默认展开一级；已有持久化状态时只剪除已消失路径。
+  /*
+   * 首次清单出现时默认展开一级；已有持久化状态时只剪除已消失路径。
+   *
+   * v0.9.0 修：此前把 `seededRef.current = true` 写在 **setExpanded 的 updater 里**——
+   * React StrictMode 会双调用 updater 做纯性检查，第二次调用看到 ref 已为 true 就走
+   * 「剪除」分支，并拿着**原始的 prev（空集）**返回空集，于是默认展开一级彻底失效。
+   * 旧的双栏设计里这个缺陷不可见（下方文件清单不依赖 `expanded`），单窗格递归树把它暴露了。
+   * 现在副作用留在 effect 体内，updater 保持纯函数。
+   */
   useEffect(() => {
+    if (!seededRef.current && root.children.length > 0) {
+      seededRef.current = true;
+      setExpanded(new Set(root.children.map((c) => c.path)));
+      return;
+    }
+    // v0.9.0 修：清单尚未到达（重开库时 fileEntries 短暂为空）时**不剪除**——
+    // 此前 folderPaths 为空集，`[...prev].filter(...)` 会把展开态整个清空。
+    // 旧的双栏设计里这不可见（文件清单不依赖 expanded），单窗格递归树把它暴露了。
+    if (folderPaths.size === 0) return;
     setExpanded((prev) => {
-      if (!seededRef.current && root.children.length > 0) {
-        seededRef.current = true;
-        return new Set(root.children.map((c) => c.path));
-      }
       const next = new Set([...prev].filter((path) => folderPaths.has(path)));
       return next.size === prev.size ? prev : next;
     });
@@ -206,22 +227,13 @@ export function FileTree({
       };
       emit("file_tree_geometry", {
         dpr: window.devicePixelRatio,
-        folderToolbar: rect("[data-folder-toolbar]"),
-        folderNew: rect('[data-action="new-folder"]'),
-        folderSort: rect('[data-action="folder-sort"]'),
-        collapseAll: rect('[data-action="collapse-all"]'),
-        expandAll: rect('[data-action="expand-all"]'),
-        openFilePane: rect('[data-action="open-file-pane"]'),
-        folderRow: rect("[data-folder-row]"),
-        fileToolbar: rect("[data-file-toolbar]"),
-        closePane: rect('[data-action="close-pane"]'),
-        eye: rect('[data-action="eye"]'),
-        search: rect('[data-action="search"]'),
-        fileSort: rect('[data-action="file-sort"]'),
+        // v0.9.0 单窗格：库头两个动作 + 常驻筛选框 + 一棵树（此前是两条工具栏 + 分隔条 + 文件清单）
+        head: rect("[data-tree-head]"),
         newNote: rect('[data-action="new-note"]'),
+        more: rect('[data-action="folder-sort"]'),
+        filter: rect("[data-tree-filter]"),
         tree: rect("[data-tree-scroll]"),
-        divider: rect("[data-tree-divider]"),
-        fileList: rect("[data-file-list]"),
+        folderRow: rect("[data-folder-row]"),
         fileRow: rect("[data-file-path]"),
         fileRows: [...(wrapRef.current?.querySelectorAll<HTMLElement>("[data-file-path]") ?? [])].map(
           (el) => {
@@ -238,7 +250,6 @@ export function FileTree({
             };
           },
         ),
-        title: rect("[data-folder-title]"),
       });
     };
     const raf = requestAnimationFrame(measure);
@@ -276,12 +287,20 @@ export function FileTree({
   const rows = useMemo(() => {
     const out: Row[] = [];
     const push = (node: FolderNode, depth: number, open: boolean) => {
-      out.push({ kind: "folder", id: node.path, node, depth, open });
+      const files = entriesByFolder.get(node.path) ?? [];
+      out.push({
+        kind: "folder",
+        id: node.path,
+        node,
+        depth,
+        open,
+        hasChildren: node.children.length > 0 || files.length > 0,
+      });
       if (!open) return;
       for (const child of node.children) {
         push(child, depth + 1, expanded.has(child.path));
       }
-      const list = filesInFolder(entriesByFolder.get(node.path) ?? [], node.path, {
+      const list = filesInFolder(files, node.path, {
         recursive: false,
         query,
         sort: fileSort,
@@ -333,6 +352,16 @@ export function FileTree({
       menuRef.current
         ?.querySelector<HTMLElement>('[role^="menuitem"]')
         ?.focus();
+      // E1：菜单项的视口矩形（菜单是点击后才渲染的，file_tree_geometry 里没有）
+      const emit = markerRef.current;
+      if (!emit) return;
+      const items = [...(menuRef.current?.querySelectorAll<HTMLElement>("[data-menu-item]") ?? [])].map(
+        (el) => {
+          const b = el.getBoundingClientRect();
+          return { key: el.dataset.menuItem ?? "", x: b.x, y: b.y, w: b.width, h: b.height };
+        },
+      );
+      emit("file_tree_menu_geometry", { items });
     });
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
@@ -592,7 +621,7 @@ export function FileTree({
 
       <div className={styles.explorer}>
         {/* 库头：库名 + 笔记数 + 两个动作（新建 / 更多）。此前是两条工具栏共 9 个无标签图标。 */}
-        <div className={styles.head}>
+        <div className={styles.head} data-tree-head>
           <span className={styles.headTitle} title={rootName}>
             {treeRoot.name || rootName}
           </span>
@@ -639,6 +668,7 @@ export function FileTree({
                     type="button"
                     role="menuitemradio"
                     aria-checked={item.checked}
+                    data-menu-item={item.label}
                     onClick={() => {
                       item.onSelect();
                       mark("sort_changed", item.markData);
@@ -656,6 +686,7 @@ export function FileTree({
                   type="button"
                   role="menuitemcheckbox"
                   aria-checked={folderReverse}
+                  data-menu-item="文件夹倒序"
                   onClick={() => {
                     setFolderReverse((value) => !value);
                     mark("sort_changed", { target: "folder", reverse: !folderReverse });
@@ -670,6 +701,7 @@ export function FileTree({
                   type="button"
                   role="menuitemcheckbox"
                   aria-checked={fileReverse}
+                  data-menu-item="文件倒序"
                   onClick={() => {
                     setFileReverse((value) => !value);
                     mark("sort_changed", { target: "file", reverse: !fileReverse });
@@ -684,6 +716,7 @@ export function FileTree({
                 <button
                   type="button"
                   role="menuitem"
+                  data-menu-item="全部展开"
                   onClick={() => {
                     closeMenu(false);
                     expandAll();
@@ -695,6 +728,7 @@ export function FileTree({
                 <button
                   type="button"
                   role="menuitem"
+                  data-menu-item="全部折叠"
                   onClick={() => {
                     closeMenu(false);
                     collapseAll();
@@ -707,6 +741,7 @@ export function FileTree({
                   <button
                     type="button"
                     role="menuitem"
+                    data-menu-item="新建文件夹…"
                     onClick={() => {
                       closeMenu(false);
                       setNewFolderName("");
@@ -723,7 +758,7 @@ export function FileTree({
           </div>
         </div>
 
-        <label className={styles.filter}>
+        <label className={styles.filter} data-tree-filter>
           <SearchIcon size={14} />
           <input
             type="search"
@@ -759,6 +794,7 @@ export function FileTree({
             ref={treeRef}
             className={styles.treeScroll}
             data-tree-scroll
+
             role="tree"
             aria-label="文件树"
             tabIndex={0}
@@ -780,7 +816,7 @@ export function FileTree({
                   count={row.node.mdCount}
                   depth={row.depth}
                   open={row.open}
-                  hasChildren={row.node.children.length > 0}
+                  hasChildren={row.hasChildren}
                   selected={currentFolder === row.node.path}
                   cursor={cursor === row.id}
                   onClick={() => {
@@ -1044,6 +1080,7 @@ function FolderRow({
       role="treeitem"
       aria-level={depth + 1}
       aria-expanded={hasChildren ? open : undefined}
+      data-depth={depth}
       aria-selected={selected}
       data-selected={selected}
       data-folder-row

@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # v0.2.5 文件树结构/能力 E1（macOS）：真实应用 + 全库 file_list + 工具条。
 #
-# 覆盖：
-#  1. 窗口顶栏与红绿灯同层、侧栏无 vault header、双工具条；
-#  2. folder.create：新建空文件夹后树中可见；
-#  3. 全部折叠/展开、eye 子文件夹文件、搜索；
-#  4. 关闭文件面板后点文件夹重开；
-#  5. 文件工具条新建笔记；截图归档。
+# 覆盖（v0.9.0 单窗格递归树）：
+#  1. 窗口顶栏与红绿灯同层、侧栏库头（库名 + 笔记数 + 两个动作）；
+#  2. folder.create：「排序与更多」菜单 → 新建文件夹，磁盘可验证、树中可见；
+#  3. 菜单里的全部折叠 / 全部展开；
+#  4. 常驻筛选框：输入 a，断言只出现匹配文件；
+#  5. 库头新建笔记；截图归档。
+#
+# v0.9.0 移除的覆盖（对应功能已不存在）：双工具条、eye 递归开关、
+# 关闭/重开文件面板——单窗格后没有第二个窗格与第二套工具栏。
 #
 # 用法：bash scripts/accept-shell-tree.sh
 set -eu
@@ -85,13 +88,29 @@ click_action() {
   "$CLICK" $xy
 }
 
-click_root() {
+# v0.9.0：菜单项在点击菜单触发器之后才渲染，几何在 file_tree_menu_geometry 里。
+click_menu_item() { # 菜单项文案
   local xy
-  xy="$(python3 -c 'import json,sys; rows=[json.loads(l) for l in open(sys.argv[1],encoding="utf-8") if l.strip()]; geo=[r for r in rows if r.get("step")=="file_tree_geometry"][-1]["data"]; t=geo["tree"]; print(round(136), round(80+t["y"]+24))' "$EV/markers.jsonl")"
+  xy="$(python3 - "$EV/markers.jsonl" "$1" <<'PYEOF'
+import json, sys
+
+path, key = sys.argv[1], sys.argv[2]
+rows = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
+for row in reversed(rows):
+    if row.get("step") != "file_tree_menu_geometry":
+        continue
+    item = next((i for i in (row.get("data") or {}).get("items", []) if i.get("key") == key), None)
+    if item:
+        print(round(100 + item["x"] + item["w"] / 2), round(80 + item["y"] + item["h"] / 2))
+        break
+PYEOF
+)"
+  [ -n "$xy" ] || { echo "菜单项「$1」的坐标未取到（file_tree_menu_geometry 缺失）" >&2; exit 1; }
   # shellcheck disable=SC2086
   "$CLICK" $xy
-  sleep 0.6
+  sleep 0.3
 }
+
 
 DRAG="$WORK/idrag"
 cat >"$WORK/idrag.swift" <<'SWIFT'
@@ -147,7 +166,9 @@ osa -e "tell application \"System Events\" to tell process \"iris-app\" to set p
 sleep 0.5
 
 # 1) 新建空文件夹：顶部文件夹工具条 folder-plus（post 坐标已按 1200×800 校准）。
-click_action folderNew
+click_action more
+sleep 0.4
+click_menu_item "新建文件夹…"
 sleep 0.5
 screencapture -x -R80,80,1240,810 "$EV/new-folder-dialog.png"
 printf '资料' | pbcopy
@@ -161,18 +182,20 @@ grep -F '"step":"folder_created"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"pat
 wait_marker "$EV/markers.jsonl" '"step":"files_refreshed"' 100 || true
 screencapture -x -R80,80,1240,810 "$EV/folder-created.png"
 
-# 2) 全部折叠/展开 + eye。
-click_action collapseAll
+# 2) 全部折叠 / 全部展开（都在「排序与更多」菜单里）。
+click_action more
+sleep 0.4
+click_menu_item "全部折叠"
 wait_marker "$EV/markers.jsonl" '"step":"folders_bulk_toggled"' 50 || { echo "全部折叠未触发" >&2; exit 1; }
-click_action expandAll
+click_action more
+sleep 0.4
+click_menu_item "全部展开"
 sleep 0.3
 grep -F '"step":"folders_bulk_toggled"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"open":true' ||
   { echo "全部展开未触发" >&2; exit 1; }
-click_action eye
-wait_marker "$EV/markers.jsonl" '"step":"file_view_changed"' 50 || { echo "eye 未触发" >&2; exit 1; }
 
-# 3) 搜索：输入 a，断言只出现匹配文件。
-click_action search
+# 3) 筛选：常驻筛选框输入 a，断言只出现匹配文件。
+click_action filter
 sleep 0.3
 printf 'a' | pbcopy
 osa -e 'tell application "System Events" to keystroke "v" using command down'
@@ -196,27 +219,13 @@ PY
 screencapture -x -R80,80,1240,810 "$EV/search.png"
 osa -e 'tell application "System Events" to key code 53'
 
-# 4) 关闭文件面板；点文件夹重开。
-click_action closePane
-wait_marker "$EV/markers.jsonl" '"step":"file_pane_toggled"' 50 || { echo "关闭文件面板未触发" >&2; exit 1; }
-screencapture -x -R80,80,1240,810 "$EV/file-pane-closed.png"
-wait_marker "$EV/markers.jsonl" '"openFilePane":{"h":24' 60 || { echo "显示文件清单入口缺失" >&2; exit 1; }
-click_action openFilePane
-wait_marker "$EV/markers.jsonl" '"step":"file_pane_toggled"' 50 || { echo "显示文件清单未触发" >&2; exit 1; }
-screencapture -x -R80,80,1240,810 "$EV/file-pane-reopened.png"
-click_action closePane
-wait_marker "$EV/markers.jsonl" '"step":"file_pane_toggled"' 50 || { echo "再次关闭文件面板未触发" >&2; exit 1; }
-click_root
-grep -F '"step":"file_pane_toggled"' "$EV/markers.jsonl" | tail -1 | grep -Fq '"open":true' ||
-  { echo "点文件夹未重开文件面板" >&2; exit 1; }
-
-# 5) 文件工具条新建笔记。
+# 4) 库头新建笔记。
 click_action newNote
 wait_marker "$EV/markers.jsonl" '"step":"doc_created"' 100 || { echo "新建笔记未触发" >&2; exit 1; }
 screencapture -x -R80,80,1240,810 "$EV/new-note.png"
 
 cp "$EV/markers.jsonl" "$OUT/m1a-shell-tree.jsonl"
-for f in shell.png chrome.png dragged.png new-folder-dialog.png folder-created.png search.png file-pane-closed.png file-pane-reopened.png new-note.png; do
+for f in shell.png chrome.png dragged.png new-folder-dialog.png folder-created.png search.png new-note.png; do
   cp "$EV/$f" "$OUT/m1a-tree-$f"
 done
 cat >"$OUT/m1a-shell-tree.txt" <<'EOF'

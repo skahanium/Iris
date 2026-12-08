@@ -298,19 +298,19 @@ else
   TARGET_THEME=dark
   THEME_CONTROL=theme-dark
 fi
+# v0.9.0：字号与栏宽是滑杆（range input），不再是「− / +」按钮。
+# 真实指针点击按目标值在轨道上的比例算 x——E1 要求真实点击，不能用脚本直接改 value。
+FONT_CONTROL=font-size
+WIDTH_CONTROL=content-width
 if [ "$INIT_FS" -le 19 ]; then
   TARGET_FS=$((INIT_FS + 2))
-  FONT_CONTROL=font-plus
 else
   TARGET_FS=$((INIT_FS - 2))
-  FONT_CONTROL=font-minus
 fi
 if [ "$INIT_W" -le 94 ]; then
   TARGET_W=$((INIT_W + 2))
-  WIDTH_CONTROL=width-plus
 else
   TARGET_W=$((INIT_W - 2))
-  WIDTH_CONTROL=width-minus
 fi
 
 # v0.8.0：章节编号开关翻转（初始 true → 关，false → 开）
@@ -321,14 +321,37 @@ else
 fi
 NUMBERING_CONTROL=heading-numbering
 
+# 滑杆点击：x = 轨道左端 + 轨道宽 × (目标值 − min) / (max − min)，y 取轨道中线。
+# 拇指宽 16px：轨道两端各留半个拇指，否则点不到最小 / 最大值。
+slider_xy() { # key, min, max, target
+  python3 - "$EV/markers.jsonl" "$1" "$2" "$3" "$4" "$OX" "$OY" <<'PYEOF'
+import json, sys
+
+path, key = sys.argv[1], sys.argv[2]
+lo, hi, target = float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
+ox, oy = int(sys.argv[6]), int(sys.argv[7])
+rows = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
+for row in reversed(rows):
+    if row.get("step") != "settings_geometry":
+        continue
+    item = next((c for c in (row.get("data") or {}).get("controls", []) if c.get("key") == key), None)
+    if not item:
+        continue
+    frac = (target - lo) / (hi - lo)
+    pad = 8
+    x = item["x"] + pad + (item["w"] - 2 * pad) * frac
+    y = item["y"] + item["h"] / 2
+    print(int(round(x + ox)), int(round(y + oy)))
+    break
+PYEOF
+}
+
 echo "改主题/字号/栏宽/章节编号 → $TARGET_THEME/$TARGET_FS/${TARGET_W}/numbering=${TARGET_NUMBERING}…"
 "$CLICK" $(geometry_xy settings_geometry "$THEME_CONTROL")
 wait_step_field settings_changed "\"theme\":\"$TARGET_THEME\"" 80 || die "主题未切换"
-"$CLICK" $(geometry_xy settings_geometry "$FONT_CONTROL")
-"$CLICK" $(geometry_xy settings_geometry "$FONT_CONTROL")
+"$CLICK" $(slider_xy "$FONT_CONTROL" 15 21 "$TARGET_FS")
 wait_step_field settings_changed "\"fontSize\":$TARGET_FS" 80 || die "正文字号未到 $TARGET_FS"
-"$CLICK" $(geometry_xy settings_geometry "$WIDTH_CONTROL")
-"$CLICK" $(geometry_xy settings_geometry "$WIDTH_CONTROL")
+"$CLICK" $(slider_xy "$WIDTH_CONTROL" 48 96 "$TARGET_W")
 wait_step_field settings_changed "\"contentWidth\":$TARGET_W" 80 || die "正文栏宽未到 $TARGET_W"
 
 "$CLICK" $(geometry_xy settings_geometry "$NUMBERING_CONTROL")

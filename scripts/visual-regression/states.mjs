@@ -46,26 +46,31 @@ const OPEN_VAULT = {
 };
 
 /** 选中侧栏树里的「文献」文件夹，让下格列出其文件。 */
+/**
+ * v0.9.0：单窗格递归树下一级文件夹**默认展开**，其下文件直接可见——
+ * 此前这里是「点选文件夹，让下方窗格换内容」，现在点击会**折叠**该文件夹。
+ * 保留这个动作位（各状态仍引用它）但改成等待，避免逐个状态改。
+ */
 const OPEN_FOLDER = {
-  js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("文献")))`,
-  wait: 300,
+  js: `0`,
+  wait: 200,
 };
 
 /** 打开「文献」下的「S4 渲染」（题注/callout/交叉引用/脚注）。 */
 const OPEN_DOC_S4 = {
-  js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("S4")))`,
+  js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("S4")))`,
   ready: `.cm-content`,
 };
 
 /** 打开「文献」下的「S5 表格」（GFM 表 / 合并 HTML 表 / 坏表）。 */
 const OPEN_DOC_S5 = {
-  js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("S5")))`,
+  js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("S5")))`,
   ready: `.cm-content`,
 };
 
 /** 打开「文献」下的「注意力机制」。 */
 const OPEN_DOC = {
-  js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("注意力机制")))`,
+  js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("注意力机制")))`,
   ready: `.cm-content`,
 };
 
@@ -405,7 +410,7 @@ export const STATES = [
       OPEN_VAULT,
       OPEN_FOLDER,
       OPEN_DOC,
-      { js: `0`, hover: `[role="option"][aria-selected="true"]`, wait: 500 },
+      { js: `0`, hover: `[role="treeitem"][aria-selected="true"]`, wait: 500 },
     ],
   },
   {
@@ -699,7 +704,8 @@ export const STATES = [
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
-      { js: `__vr.click(__vr.byLabel("新建文件夹"))`, ready: `[data-modal]` },
+      { js: `__vr.click(__vr.byLabel("排序与更多"))`, wait: 150 },
+      { js: `__vr.click(__vr.byText("新建文件夹…"))`, ready: `[data-modal]` },
     ],
   },
   {
@@ -711,18 +717,18 @@ export const STATES = [
     actions: [
       OPEN_VAULT,
       OPEN_FOLDER,
-      // 文件列表是第二个 listbox（第一个是文件夹树）；ArrowDown 建立 fileCursor。
+      // v0.9.0：单窗格后只有一个 tree；End 到最后一行（文件行）再开操作菜单。
       {
         js: `(() => {
-          const lb = [...document.querySelectorAll('[role="listbox"]')].pop();
+          const lb = document.querySelector('[role="tree"]');
           lb.focus();
-          lb.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+          lb.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
         })()`,
         wait: 250,
       },
       {
         js: `(() => {
-          const lb = [...document.querySelectorAll('[role="listbox"]')].pop();
+          const lb = document.querySelector('[role="tree"]');
           lb.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
         })()`,
         ready: `[role="menu"]`,
