@@ -1700,8 +1700,14 @@ export default function App() {
         const fontSize = Number(drive[1]);
         const contentWidth = Number(drive[2]);
         const numberingRaw = drive.length === 4 ? drive[3] : null;
+        // 第四段接受 `on` / `off` 与 `true` / `false`——验收脚本的 read_prefs /
+        // TARGET_NUMBERING 用布尔字面量，命令式用法习惯 on/off，两者都认。
         const numberingOk =
-          numberingRaw === null || numberingRaw === "on" || numberingRaw === "off";
+          numberingRaw === null ||
+          numberingRaw === "on" ||
+          numberingRaw === "off" ||
+          numberingRaw === "true" ||
+          numberingRaw === "false";
         if (
           theme &&
           Number.isFinite(fontSize) &&
@@ -1712,7 +1718,7 @@ export default function App() {
             theme,
             fontSize,
             contentWidth,
-            headingNumbering: numberingRaw === "on",
+            headingNumbering: numberingRaw === "on" || numberingRaw === "true",
           });
           updateAppearance(target);
           await testMarker("settings_driven", target);
