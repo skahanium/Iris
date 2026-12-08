@@ -41,6 +41,10 @@
 #     `--border: 1px solid var(--hairline)` 换成纯颜色 `--line`，31 处调用点原样保留，
 #     正文表格行 / 代码块描边 / hr / 视图分隔全部不渲染，而规则 4 与 8 只查「名字
 #     对不对」，门禁 28 步全绿。判据：--X 展开后必须同时含线宽与线型。
+# 20. 侧栏 / 右栏缺省宽度：App.tsx 的 `loadNumberPref("sidebarWidth" | "panelWidth", N)`
+#     必须等于 tokens.css 的 `--sidebar-w` / `--panel-w`。App 总是内联注入宽度，token 的
+#     值只在它不注入时才是兜底——S3 把 token 定成方向稿的 272 / 264，App 缺省却仍是
+#     260 / 240，token 从未生效。
 #
 # 3–6 是 S3.5 建立、S4/S5/S6 各自复发的硬纪律：三态约定、--muted 不当正文、热区
 # 24×24、token 纪律此前只靠人工评审把关，没有门禁——所以 S4（figure 状态、quote
@@ -1003,6 +1007,42 @@ for path in css_paths:
                 f"`var(--quote-bar)`，或写全 `1px solid <颜色>`",
             )
 
+# —— 20) 侧栏 / 右栏缺省宽度：App.tsx vs tokens.css（v0.9.0 S9 新增）——
+# App 以内联 `--sidebar-w` 与 BacklinksPanel 的 width prop 决定实际宽度，token 的值只在
+# App 不注入时才是兜底——而 App 总是注入。S3 把 token 定成方向稿的 272 / 264，App 的
+# loadNumberPref 缺省却仍是 v0.8.1 的 260 / 240：**token 的值从未生效**，两处各写一遍
+# 必然漂移（与规则 1 的 mermaid 兜底表同一类）。
+app_src = ""
+for cand in sorted(root.glob("src/**/App.tsx")):
+    text = cand.read_text(encoding="utf-8")
+    if "loadNumberPref" in text:
+        app_src = text
+        break
+if not app_src:
+    failures.append("找不到含 loadNumberPref 的 App.tsx（规则 20 无法对拍侧栏 / 右栏缺省宽度）")
+WIDTH_PAIRS = (("sidebarWidth", "--sidebar-w"), ("panelWidth", "--panel-w"))
+width_checked = 0
+for pref, token in WIDTH_PAIRS:
+    m = re.search(rf'loadNumberPref\(\s*"{pref}"\s*,\s*([0-9]+(?:\.[0-9]+)?)', app_src)
+    if not m:
+        failures.append(f'App.tsx 找不到 loadNumberPref("{pref}", …) 的缺省宽度')
+        continue
+    actual = float(m.group(1))
+    raw = declared.get(token)
+    if raw is None:
+        failures.append(f"tokens.css 缺少 {token}（App.tsx 用它作缺省宽度）")
+        continue
+    px = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)px", raw)
+    if not px:
+        failures.append(f"{token} 不是 px 值：{raw!r}")
+        continue
+    width_checked += 1
+    if abs(actual - float(px.group(1))) > 0.01:
+        failures.append(
+            f"{pref} 缺省宽度 {actual:g}px 与 tokens.css 的 {token} = {float(px.group(1)):g}px "
+            f"不一致——两处各写一遍必然漂移（规则 20）"
+        )
+
 # TS 侧（CodeMirror 主题对象里的 border: "var(--line)"）
 TS_BORDER_RE = re.compile(r'\bborder(?:Top|Right|Bottom|Left)?\s*:\s*"([^"]*)"')
 for path in ts_paths:
@@ -1061,6 +1101,7 @@ print(
     + f"（门槛 ≥ {HOVER_MIN_CONTRAST}:1）；外壳结构线 {chrome_line_hits} 处"
 )
 print(f"  border 简写：只给颜色的隐形边框 {shorthand_hits} 处（规则 19）")
+print(f"  侧栏 / 右栏缺省宽度：{width_checked} 项已对拍（规则 20）")
 
 if failures:
     print(f"设计一致性检查失败：{len(failures)} 处")
@@ -1103,6 +1144,8 @@ if [ "${1:-}" = "--self-test" ]; then
   --fw-semibold: 600;
   --lh-relaxed: 1.5;
   --control-h: 30px;
+  --sidebar-w: 272px;
+  --panel-w: 264px;
 }
 [data-theme="dark"] {
   --ink: #ece8e0;
@@ -1120,6 +1163,12 @@ export const MERMAID_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
   "--line": "rgba(27, 26, 24, 0.2)",
 };
 TS
+  cat >"$TMP/src/app/App.tsx" <<'TSX'
+export const useWidths = () => [
+  loadNumberPref("sidebarWidth", 272, 160, 480),
+  loadNumberPref("panelWidth", 264, 200, 420),
+];
+TSX
   cat >"$TMP/src/shell/breakpoints.ts" <<'TS'
 export const NARROW_MAX = 880;
 export const COMPACT_MAX = 520;
@@ -1147,6 +1196,9 @@ TS
 }
 .btn:hover { background: var(--hover); }
 .shell { background: var(--shell); }
+/* 规则 20 的两个宽度 token 需要消费点（规则 8 禁死 token） */
+.side { width: var(--sidebar-w); }
+.panel { width: var(--panel-w); }
 .raised { background: var(--raised); }
 .marker {
   color: var(--text-marker);
@@ -1313,6 +1365,8 @@ TSX
     'printf ".x { border-bottom: var(--hairline); }\n" >>"$TMP/src/editor/editor.css"'
   expect_fail "TS border 简写只给颜色（规则 19）" \
     'printf "export const T = { border: \"var(--line)\" };\n" >>"$TMP/src/shell/motion.ts"'
+  expect_fail "侧栏缺省宽度与 token 不一致（规则 20）" \
+    'sed_i "s/loadNumberPref(\"sidebarWidth\", 272/loadNumberPref(\"sidebarWidth\", 260/" "$TMP/src/app/App.tsx"'
 
   expect_pass "发丝线 1px / -1px 放行（边框走 --border，负向发丝线仍豁免）" \
     'printf ".hair { border-top: var(--border); box-shadow: inset 0 -1px 0 var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'

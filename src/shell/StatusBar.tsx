@@ -37,8 +37,16 @@ export function StatusBar({
 }: StatusBarProps) {
   const [errorsOpen, setErrorsOpen] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
-  const parseCount = index?.parse_errors ?? parseErrors.length;
-  const canShowErrors = parseErrors.length > 0;
+  /*
+   * v0.9.0 S9：计数与列表**必须同源**。此前计数取 `index.parse_errors`（index_status
+   * 的计数器），列表取 `parseErrors`（index_errors 的完整清单）——两个 IPC 各自刷新，
+   * 一旦错开就会出现「解析错误 5 条」但按钮 disabled、点了没反应的死控件
+   * （或反之：有清单但计数为 0，整段不渲染）。
+   * `index_errors` 内核侧是 `SELECT … WHERE parse_status = 'error'` 无上限，列表长度即
+   * 完整计数，故以列表为唯一来源。
+   */
+  const parseCount = parseErrors.length;
+  const canShowErrors = parseCount > 0;
   const indexText = !index
     ? "—"
     : index.state === "indexing"

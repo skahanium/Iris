@@ -161,11 +161,15 @@ export default function App() {
   const [fileEntries, setFileEntries] = useState<FileEntry[]>([]);
   const [fileFolders, setFileFolders] = useState<string[]>([]);
   const [fileWarnings, setFileWarnings] = useState<ScanWarning[]>([]);
+  // 缺省宽度与 tokens.css 的 --sidebar-w / --panel-w 必须一致（方向稿 --side-w: 272px /
+  // --panel-w: 264px）。此前这里写死 260 / 240 而 token 写 272 / 264，且 App 总是内联
+  // 注入 `--sidebar-w` / 传 width，于是 token 的值**从未生效**——两处各写一遍必然漂移，
+  // 由 check-design-consistency.sh 规则 20 断言。
   const [sidebarWidth, setSidebarWidth] = useState(() =>
-    loadNumberPref("sidebarWidth", 260, SIDEBAR_MIN, SIDEBAR_MAX),
+    loadNumberPref("sidebarWidth", 272, SIDEBAR_MIN, SIDEBAR_MAX),
   );
   const [panelWidth, setPanelWidth] = useState(() =>
-    loadNumberPref("panelWidth", 240, PANEL_MIN, PANEL_MAX),
+    loadNumberPref("panelWidth", 264, PANEL_MIN, PANEL_MAX),
   );
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const narrow = useMediaQuery(`(max-width: ${NARROW_MAX}px)`);
@@ -1596,7 +1600,14 @@ export default function App() {
     }
     const path = (docSession.ref.current?.path ?? null);
     if (!path) {
-      setToast("先打开一篇文档");
+      /*
+       * v0.9.0 S9：无文档时命令层没有上下文，但面板**已经开着**就必须能收起——
+       * 否则关掉最后一个标签后右栏会变成一个关不掉的空面板。
+       * （面板关闭且无文档时，顶栏按钮本身是禁用的，见 TopBar 的 disabled 条件。）
+       */
+      const next = !panelOpenRef.current;
+      panelOpenRef.current = next;
+      setPanelOpen(next);
       return;
     }
     try {
@@ -2640,7 +2651,8 @@ export default function App() {
         Math.min(width, Math.max(SIDEBAR_MIN, window.innerWidth - CONTENT_MIN)),
       );
       setPanelWidth((width) =>
-        Math.min(width, Math.max(PANEL_MIN, window.innerWidth - 480)),
+        // 480 = SIDEBAR_MAX（v0.9.0 S9：此前是裸字面量，与 breakpoints.ts 各写一遍）
+        Math.min(width, Math.max(PANEL_MIN, window.innerWidth - SIDEBAR_MAX)),
       );
     };
     window.addEventListener("resize", onResize);
@@ -3083,6 +3095,8 @@ export default function App() {
           <Resizer
             orientation="vertical"
             className={styles.panelResizer}
+            // 分隔条在右栏**左侧**：向右拖 = 面板变窄（v0.9.0 S9）
+            invert
             value={panelWidth}
             min={PANEL_MIN}
               max={Math.min(

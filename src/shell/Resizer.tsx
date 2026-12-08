@@ -14,6 +14,12 @@ export interface ResizerProps
   step?: number;
   label: string;
   onChange: (next: number) => void;
+  /**
+   * 分隔条在被调元素**左侧/上侧**时置 true（右栏）：向右拖 = 面板变窄。
+   * v0.9.0 S9 修——此前两侧共用 `value + (current − start)`，左栏拖右变宽是对的，
+   * 右栏拖右却也变宽，方向反了。
+   */
+  invert?: boolean;
 }
 
 export function Resizer({
@@ -24,11 +30,14 @@ export function Resizer({
   step = 8,
   label,
   onChange,
+  invert = false,
   className,
   ...rest
 }: ResizerProps) {
   const drag = useRef<{ start: number; value: number } | null>(null);
   const clamp = (next: number) => Math.min(Math.max(next, min), max);
+  /** 把「指针位移」换成「值变化」，按分隔条相对被调元素的位置决定方向。 */
+  const apply = (delta: number) => onChange(clamp(value + (invert ? -delta : delta)));
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -43,7 +52,8 @@ export function Resizer({
       const state = drag.current;
       if (!state) return;
       const current = orientation === "vertical" ? ev.clientX : ev.clientY;
-      onChange(clamp(state.value + current - state.start));
+      const delta = current - state.start;
+      onChange(clamp(state.value + (invert ? -delta : delta)));
     };
     const up = () => {
       drag.current = null;
@@ -62,10 +72,10 @@ export function Resizer({
       orientation === "vertical" ? "ArrowRight" : "ArrowDown";
     if (event.key === decrease) {
       event.preventDefault();
-      onChange(clamp(value - step));
+      apply(-step);
     } else if (event.key === increase) {
       event.preventDefault();
-      onChange(clamp(value + step));
+      apply(step);
     } else if (event.key === "Home") {
       event.preventDefault();
       onChange(min);

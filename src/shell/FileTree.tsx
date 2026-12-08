@@ -1,6 +1,6 @@
-// v0.2.4：Evernote 式双栏文件浏览器（参考 File Tree Alternative）。
-// 上格：文件夹工具条 + 文件夹树；下格：文件工具条 + 文件夹标题 + 文件清单。
-// 数据来自全库 file_list；文件夹工具条/文件工具条能力在此层收口。
+// 文件栏：单窗格递归树（v0.9.0 / M3e；此前是 Evernote 式双栏浏览器——上格文件夹树、
+// 下格文件清单、中间一条可拖拽细线，见 spec §3.2「文件树（v0.46 修订）」）。
+// 数据来自全库 file_list；排序 / 筛选 / 展开态等能力在此层收口。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -13,6 +13,7 @@ import {
   filesInFolder,
   fileTitle,
   findNode,
+  parseSearchQuery,
   type FileSort,
   type FolderNode,
   type FolderSort,
@@ -95,7 +96,7 @@ function messageOf(error: unknown): string {
   return String(error);
 }
 
-/** 双栏文件浏览器：文件夹树 + 当前文件夹文件清单。 */
+/** 单窗格递归树：文件夹与其下文件同级，层级只由缩进表达（v0.9.0）。 */
 export function FileTree({
   entries,
   folders = [],
@@ -144,7 +145,6 @@ export function FileTree({
   const treeRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const folderSortRef = useRef<HTMLButtonElement>(null);
-  const fileSortRef = useRef<HTMLButtonElement>(null);
   const newFolderInputRef = useRef<HTMLInputElement>(null);
   const markerRef = useRef(onTestMarker);
   markerRef.current = onTestMarker;
@@ -304,6 +304,25 @@ export function FileTree({
 
   const rows = useMemo(() => {
     const out: Row[] = [];
+    /*
+     * `all:` 前缀（spec §3.2「搜索按文件名过滤（支持 all: 全库）」）→ **全库平铺**。
+     * 此前这里对每个文件夹各调一次 `filesInFolder(该夹的 entries, …)`，而
+     * `entriesByFolder` 已经按父目录**预切**过了，于是 `all: true` 只会在「当前文件夹
+     * 的那一片」里放开作用域——`all:` 搜的其实是「这个文件夹」，前缀形同虚设。
+     * 全库搜索的结果本来就不属于任何文件夹层级，平铺一列最直观。
+     */
+    if (parseSearchQuery(query).all) {
+      const hits = filesInFolder(entries, "", {
+        recursive: true,
+        query,
+        sort: fileSort,
+        reverse: fileReverse,
+      });
+      for (const entry of hits) {
+        out.push({ kind: "file", id: entry.rel_path, entry, depth: 0 });
+      }
+      return out;
+    }
     const push = (node: FolderNode, depth: number, open: boolean) => {
       const files = entriesByFolder.get(node.path) ?? [];
       out.push({
@@ -346,7 +365,7 @@ export function FileTree({
       out.push({ kind: "file", id: entry.rel_path, entry, depth: 0 });
     }
     return out;
-  }, [treeRoot, expanded, entriesByFolder, query, fileSort, fileReverse]);
+  }, [treeRoot, expanded, entriesByFolder, entries, query, fileSort, fileReverse]);
 
   const mark = useCallback(
     (step: string, data?: Record<string, unknown>) => onTestMarker?.(step, data),
@@ -511,7 +530,9 @@ export function FileTree({
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
       if (row.kind === "file") return;
-      if (row.node.children.length > 0 && !expanded.has(row.node.path)) {
+      // 用 hasChildren（含「只有文件、没有子文件夹」），不是 node.children.length——
+      // 否则纯文件文件夹的 → / ← / Enter 全是死键（v0.9.0 S9 修）
+      if (row.hasChildren && !expanded.has(row.node.path)) {
         toggle(row.node.path);
       } else {
         const next = rows[index + 1];
@@ -519,7 +540,7 @@ export function FileTree({
       }
     } else if (event.key === "ArrowLeft") {
       event.preventDefault();
-      if (row.kind === "folder" && row.node.children.length > 0 && expanded.has(row.node.path)) {
+      if (row.kind === "folder" && row.hasChildren && expanded.has(row.node.path)) {
         toggle(row.node.path);
       } else {
         for (let i = index - 1; i >= 0; i -= 1) {
@@ -533,7 +554,7 @@ export function FileTree({
       event.preventDefault();
       if (row.kind === "folder") {
         openFolder(row.node.path);
-        if (row.node.children.length > 0) toggle(row.node.path);
+        if (row.hasChildren) toggle(row.node.path);
       } else {
         activateFile(row.entry);
       }
@@ -565,14 +586,10 @@ export function FileTree({
   };
 
   const closeMenu = (restoreFocus: boolean) => {
-    const current = menu;
     setMenu(null);
     if (!restoreFocus) return;
-    requestAnimationFrame(() => {
-      if (current === "folder") folderSortRef.current?.focus();
-      else if (current === "file") fileSortRef.current?.focus();
-      else focusTree();
-    });
+    // 单窗格后只有一个菜单触发器（v0.9.0 S9）：此前 `current === "file"` 分支恒不成立。
+    requestAnimationFrame(() => folderSortRef.current?.focus());
   };
 
   const submitNewFolder = async () => {
@@ -594,47 +611,55 @@ export function FileTree({
 
   const activeIndex = rows.findIndex((row) => row.id === cursor);
 
-  const menuItems =
-    menu === "folder"      ? [
-          {
-            checked: folderSort === "name",
-            label: folderReverse ? "名称 Z→A" : "名称 A→Z",
-            onSelect: () => setFolderSort("name"),
-            markData: { sort: "name", reverse: folderReverse },
-          },
-          {
-            checked: folderSort === "count",
-            label: folderReverse ? "条目数 少→多" : "条目数 多→少",
-            onSelect: () => setFolderSort("count"),
-            markData: { sort: "count", reverse: folderReverse },
-          },
-        ]
-      : [
-          {
-            checked: fileSort === "kind",
-            label: "类型优先",
-            onSelect: () => setFileSort("kind"),
-            markData: { sort: "kind", reverse: fileReverse },
-          },
-          {
-            checked: fileSort === "name",
-            label: fileReverse ? "名称 Z→A" : "名称 A→Z",
-            onSelect: () => setFileSort("name"),
-            markData: { sort: "name", reverse: fileReverse },
-          },
-          {
-            checked: fileSort === "size",
-            label: fileReverse ? "大小 小→大" : "大小 大→小",
-            onSelect: () => setFileSort("size"),
-            markData: { sort: "size", reverse: fileReverse },
-          },
-          {
-            checked: fileSort === "mtime",
-            label: fileReverse ? "修改时间 旧→新" : "修改时间 新→旧",
-            onSelect: () => setFileSort("mtime"),
-            markData: { sort: "mtime", reverse: fileReverse },
-          },
-        ];
+  /*
+   * v0.9.0 S9：单窗格后只剩一个「排序与更多」菜单，**文件夹排序与文件排序都在里面**
+   * （spec §3.2「库头：…『排序与更多』菜单（新建文件夹… / 全部折叠 / 全部展开 /
+   * 文件夹排序 / 文件排序）」）。
+   * 此前这里是 `menu === "folder" ? [文件夹排序] : [文件排序]`，而 `menu` 只会被设成
+   * "folder" 或 null——**文件排序那四个项从未渲染过**，`fileSort` 恒为缺省值、
+   * `setFileSort` 从 UI 不可达（`closeMenu` 里 `current === "file"` 同样是死分支）。
+   */
+  const folderSortItems = [
+    {
+      checked: folderSort === "name",
+      label: folderReverse ? "文件夹 名称 Z→A" : "文件夹 名称 A→Z",
+      onSelect: () => setFolderSort("name"),
+      markData: { target: "folder", sort: "name", reverse: folderReverse },
+    },
+    {
+      checked: folderSort === "count",
+      label: folderReverse ? "文件夹 条目数 少→多" : "文件夹 条目数 多→少",
+      onSelect: () => setFolderSort("count"),
+      markData: { target: "folder", sort: "count", reverse: folderReverse },
+    },
+  ];
+  const fileSortItems = [
+    {
+      checked: fileSort === "kind",
+      label: "文件 类型优先",
+      onSelect: () => setFileSort("kind"),
+      markData: { target: "file", sort: "kind", reverse: fileReverse },
+    },
+    {
+      checked: fileSort === "name",
+      label: fileReverse ? "文件 名称 Z→A" : "文件 名称 A→Z",
+      onSelect: () => setFileSort("name"),
+      markData: { target: "file", sort: "name", reverse: fileReverse },
+    },
+    {
+      checked: fileSort === "size",
+      label: fileReverse ? "文件 大小 小→大" : "文件 大小 大→小",
+      onSelect: () => setFileSort("size"),
+      markData: { target: "file", sort: "size", reverse: fileReverse },
+    },
+    {
+      checked: fileSort === "mtime",
+      label: fileReverse ? "文件 修改时间 旧→新" : "文件 修改时间 新→旧",
+      onSelect: () => setFileSort("mtime"),
+      markData: { target: "file", sort: "mtime", reverse: fileReverse },
+    },
+  ];
+  const menuItems = [...folderSortItems, ...fileSortItems];
 
   return (
     <div className={styles.wrap} ref={wrapRef}>

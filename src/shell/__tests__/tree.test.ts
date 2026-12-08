@@ -4,7 +4,6 @@ import {
   fileBadge,
   filesInFolder,
   fileTitle,
-  flattenFolders,
   parseSearchQuery,
 } from "../tree";
 import type { FileEntry } from "../../ipc/bindings/FileEntry";
@@ -49,15 +48,6 @@ describe("file_list 纯逻辑（S5）", () => {
       "a.md",
       "c.md",
     ]);
-  });
-
-  it("折叠过滤：展开后才出现子文件夹", () => {
-    const root = buildFolderTree(entries);
-    const none = flattenFolders(root, new Set());
-    expect(none.map((r) => r.node.name)).toEqual(["notes"]);
-    const open = flattenFolders(root, new Set(["notes"]));
-    expect(open.map((r) => r.node.name)).toEqual(["notes", "assets"]);
-    expect(open[1].depth).toBe(1);
   });
 
   it("空目录由 folders 补出；按条目数排序/反向", () => {

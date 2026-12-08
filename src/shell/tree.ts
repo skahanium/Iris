@@ -1,4 +1,4 @@
-// S5/v0.2.3：双栏文件浏览器纯逻辑。
+// S5/v0.2.3 起：文件栏纯逻辑（v0.9.0 起服务单窗格递归树）。
 // 数据源是 `file_list` 的只读清单（md + 常见附件 + 文件夹）；不是 documents 表。
 
 import type { FileEntry } from "../ipc/bindings/FileEntry";
@@ -31,11 +31,6 @@ export interface FolderNode {
   mdCount: number;
   /** 递归附件数 */
   attachmentCount: number;
-}
-
-export interface FlatRow {
-  node: FolderNode;
-  depth: number;
 }
 
 /** 按 `/` 分组为文件夹树；`folders` 用于补出空目录。 */
@@ -108,22 +103,6 @@ function sortTree(node: FolderNode, options: TreeOptions): void {
     return options.folderReverse ? -cmp : cmp;
   });
   for (const c of node.children) sortTree(c, options);
-}
-
-/** 展开集合下可见的文件夹行（含根层伪行由调用方决定是否显示）。 */
-export function flattenFolders(
-  node: FolderNode,
-  expanded: ReadonlySet<string>,
-  depth = 0,
-): FlatRow[] {
-  const out: FlatRow[] = [];
-  for (const child of node.children) {
-    out.push({ node: child, depth });
-    if (expanded.has(child.path)) {
-      out.push(...flattenFolders(child, expanded, depth + 1));
-    }
-  }
-  return out;
 }
 
 function entryMtime(entry: FileEntry): number {
@@ -254,12 +233,6 @@ export function findNode(node: FolderNode, path: string): FolderNode | null {
     }
   }
   return null;
-}
-
-/** 文件面板标题：根用库名，子目录用最后一段。 */
-export function folderTitle(path: string, rootName: string): string {
-  if (!path) return rootName;
-  return path.slice(path.lastIndexOf("/") + 1);
 }
 
 /** 文件显示名：md 去扩展名，附件保留全名（徽标另带扩展）。 */

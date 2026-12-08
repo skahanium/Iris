@@ -68,6 +68,27 @@ export function PropertiesPanel({
   const docRef = useRef(doc);
   const addMenuRef = useRef<HTMLDivElement | null>(null);
 
+  /*
+   * v0.9.0 S9：「添加字段」菜单此前**只有两条关闭路径**——点触发器或点某个菜单项。
+   * 点别处、Esc、Tab 出去都不关，菜单会一直挂在面板上；`addMenuRef` 声明并挂上去了
+   * 却从未被读（死 ref）。按 FileTree / StatusBar 的既有做法补齐外部点击 + Esc。
+   */
+  useEffect(() => {
+    if (!addOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!addMenuRef.current?.contains(event.target as Node)) setAddOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAddOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [addOpen]);
+
   // 文档切换：清空草稿/菜单，防止上一篇草稿写进新文档
   useEffect(() => {
     setDrafts({});

@@ -204,8 +204,45 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "全部展开" }));
     expect(sub.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "排序与更多" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "条目数 多→少" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "文件夹 条目数 多→少" }));
     expect(screen.getByText("sub")).toBeTruthy();
+  });
+
+  it("文件排序可达：菜单里选「文件 名称 A→Z」后文件行按名称排（v0.9.0 S9 修死控件）", () => {
+    setup();
+    // 缺省 fileSort=kind：md 在前、附件在后
+    const names = () =>
+      [...document.querySelectorAll('[data-file-path]')].map((n) => n.getAttribute("data-file-path"));
+    expect(names()).toEqual(["sub/x.md", "sub/fig.png", "a.md"]);
+    fireEvent.click(screen.getByRole("button", { name: "排序与更多" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "文件 名称 A→Z" }));
+    // 排序作用于**每个文件夹内**（树按文件夹分组）：sub 下 fig.png < x.md
+    expect(names()).toEqual(["sub/fig.png", "sub/x.md", "a.md"]);
+  });
+
+  it("all: 前缀搜全库并平铺（此前只在当前文件夹里放开作用域）", () => {
+    setup({ folders: ["sub/child"] });
+    fireEvent.change(screen.getByRole("searchbox", { name: "筛选笔记" }), {
+      target: { value: "all: fig" },
+    });
+    // fig.png 在 sub/ 下；全库平铺后不再挂在文件夹层级里
+    expect(screen.getByText("fig.png")).toBeTruthy();
+    expect(screen.queryByText("sub")).toBeNull();
+    expect(screen.queryByText("x")).toBeNull();
+  });
+
+  it("只有文件的文件夹也能用键盘展开/折叠（→ / ← / Enter）", () => {
+    setup({ folders: ["sub/child"] });
+    const tree = screen.getByRole("tree");
+    tree.focus();
+    // 光标初始化落第一行 sub；它默认展开，先折叠
+    fireEvent.keyDown(tree, { key: "ArrowLeft" });
+    const sub = screen.getByText("sub").closest('[role="treeitem"]')!;
+    expect(sub.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("x")).toBeNull();
+    fireEvent.keyDown(tree, { key: "ArrowRight" });
+    expect(sub.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("x")).toBeTruthy();
   });
 
   it("筛选只过滤文件，不触发树折叠", () => {

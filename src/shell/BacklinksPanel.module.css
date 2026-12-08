@@ -217,6 +217,15 @@
   color: var(--accent);
 }
 
+/* caret 朝向必须可过渡（spec §3.5「动效」）；折叠态为 0°，展开态转 90° */
+.outlineToggle svg {
+  transition: transform var(--dur-base) var(--ease);
+}
+
+.outlineToggle svg[data-open="true"] {
+  transform: rotate(90deg);
+}
+
 .outlineItem {
   flex: 1;
   min-width: 0;
