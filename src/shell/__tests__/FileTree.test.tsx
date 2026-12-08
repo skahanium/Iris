@@ -69,8 +69,10 @@ function setup(
 describe("FileTree 单窗格递归树（v0.9.0）", () => {
   it("默认展开一级：文件夹（名称/计数）与其下文件（md 去扩展名、附件徽标）同树", () => {
     setup();
-    expect(screen.getByRole("treeitem", { name: /vault/ })).toBeTruthy();
+    // v0.9.0：库根不再是一行（它恒为「展开」且 caret 点了没反应）——一级文件夹直接是首行
+    expect(screen.queryByRole("treeitem", { name: /vault/ })).toBeNull();
     expect(screen.getByText("sub")).toBeTruthy();
+    expect(screen.getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-level")).toBe("1");
     expect(screen.getByText("a")).toBeTruthy();
     // sub 默认展开 → 其下文件直接可见，无需先「选中文件夹」
     expect(screen.getByText("x")).toBeTruthy();
@@ -131,7 +133,12 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     const { onOpen } = setup({ folders: ["sub/child"] });
     const tree = screen.getByRole("tree");
     tree.focus();
-    fireEvent.keyDown(tree, { key: "ArrowDown" }); // root → sub
+    // v0.9.0：根行已删 → 光标初始化直接落第一行（sub），不必先按方向键；
+    // 光标由 aria-activedescendant 表达，不改动 currentFolder（那是用户的选择）
+    expect(tree.getAttribute("aria-activedescendant")).toBe("tree-row-0");
+    fireEvent.keyDown(tree, { key: "ArrowDown" }); // sub → sub/child
+    fireEvent.keyDown(tree, { key: "ArrowUp" }); // 回到 sub
+    // 键盘移动**是**用户选择：光标落在文件夹上时 currentFolder 跟着走
     expect(
       within(tree).getByText("sub").closest('[role="treeitem"]')?.getAttribute("data-selected"),
     ).toBe("true");
@@ -142,6 +149,18 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     expect(onOpen).toHaveBeenCalledWith(
       expect.objectContaining({ rel_path: "sub/x.md" }),
     );
+  });
+
+  it("一级文件夹的 caret 与标签都能折叠/展开（不存在点了没反应的行）", () => {
+    setup({ folders: ["sub/child"] });
+    const sub = screen.getByText("sub").closest('[role="treeitem"]')!;
+    expect(sub.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(sub.querySelector("[data-caret]")!);
+    expect(sub.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("x")).toBeNull();
+    fireEvent.click(screen.getByText("sub"));
+    expect(sub.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("x")).toBeTruthy();
   });
 
   it("双击文件夹进入聚焦（只看该夹），再返回", () => {

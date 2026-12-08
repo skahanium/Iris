@@ -40,9 +40,10 @@ export const DRIVER_SOURCE = `(() => {
 /** 打开库（⌘O → 对话框桩 → app.openVault）。 */
 const OPEN_VAULT = {
   js: `__vr.key("o", { meta: true })`,
-  // 等**子层** treeitem（aria-level=2）而非树容器：容器在 file_list 解析前就出现，
+  // 等**一级** treeitem（aria-level=1）而非树容器：容器在 file_list 解析前就出现，
   // 只等它会让后续「打开文件行」找不到 option。
-  ready: `[role="treeitem"][aria-level="2"]`,
+  // v0.9.0：根行已删，一级文件夹从 aria-level=2 上移为 1。
+  ready: `[role="treeitem"][aria-level="1"]`,
 };
 
 /** 选中侧栏树里的「文献」文件夹，让下格列出其文件。 */

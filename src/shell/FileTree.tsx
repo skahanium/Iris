@@ -328,7 +328,23 @@ export function FileTree({
         out.push({ kind: "file", id: entry.rel_path, entry, depth: depth + 1 });
       }
     };
-    push(treeRoot, 0, true);
+    /*
+     * v0.9.0：**不渲染根行**。vault 本身就是根，库名已经在库头（`test1 28`），根行是
+     * 纯冗余的一层——它还让所有一级文件夹多缩进一级，并且它的 `open` 只能硬编码
+     * （根没有「折叠」这个概念），于是 caret 成了点了没反应的死控件。
+     * 现在树的顶层就是库根下的文件夹与文件。
+     */
+    for (const child of treeRoot.children) {
+      push(child, 0, expanded.has(child.path));
+    }
+    for (const entry of filesInFolder(entriesByFolder.get(treeRoot.path) ?? [], treeRoot.path, {
+      recursive: false,
+      query,
+      sort: fileSort,
+      reverse: fileReverse,
+    })) {
+      out.push({ kind: "file", id: entry.rel_path, entry, depth: 0 });
+    }
     return out;
   }, [treeRoot, expanded, entriesByFolder, query, fileSort, fileReverse]);
 
@@ -355,8 +371,15 @@ export function FileTree({
   useEffect(() => {
     const ids = new Set(rows.map((row) => row.id));
     if (cursor !== null && ids.has(cursor)) return;
-    setCursor(ids.has(currentFolder) ? currentFolder : treeRoot.path);
-  }, [rows, cursor, currentFolder, treeRoot.path]);
+    // v0.9.0：根行已删，`treeRoot.path`（库根 ""）不再是任何行 id——用它兜底会让光标
+    // 恒为空、键盘在用户先点一下之前完全失效。改为落第一行。
+    //
+    // 只落**光标**，不落 currentFolder：currentFolder 是「新建笔记 / 新建文件夹 / 新建视图」
+    // 的落点，属用户选择。库一打开就替用户选中第一个文件夹，会让新建默认落进 `assets`
+    // 之类的目录，也让「无选中文件夹时禁用新建视图」永远走不到。
+    // 光标位置由 aria-activedescendant 表达，不靠 aria-selected。
+    setCursor(ids.has(currentFolder) ? currentFolder : (rows[0]?.id ?? null));
+  }, [rows, cursor, currentFolder]);
 
   useEffect(() => {
     if (selected && rows.some((row) => row.kind === "file" && row.id === selected)) {
@@ -456,7 +479,9 @@ export function FileTree({
     const current = index < 0 ? 0 : index;
     const next = Math.min(Math.max(current + delta, 0), rows.length - 1);
     setCursor(rows[next].id);
-    if (rows[next].kind === "folder" && rows[next].depth > 0) {
+    // v0.9.0：根行已删，所有文件夹行都是真文件夹——去掉 `depth > 0` 守卫，
+    // 否则一级文件夹（现在 depth 0）会成为第二个「键盘移动不改当前目录」的死分支。
+    if (rows[next].kind === "folder") {
       setCurrentFolder(rows[next].id);
     }
   };
@@ -840,8 +865,10 @@ export function FileTree({
                   onClick={() => {
                     focusTree();
                     openFolder(row.node.path);
-                    // 单窗格后点击标签即展开/折叠（此前是「选中 + 下方窗格换内容」）
-                    if (row.depth > 0) toggle(row.node.path);
+                    // 单窗格后点击标签即展开/折叠（此前是「选中 + 下方窗格换内容」）。
+                    // v0.9.0：根行已删，去掉 `depth > 0` 守卫——一级文件夹现在是 depth 0，
+                    // 留着守卫会让它们的点击变成「只选中、不展开/折叠」的死控件。
+                    toggle(row.node.path);
                   }}
                   onDoubleClick={() =>
                     setFocusRoot(focusRoot === row.node.path ? null : row.node.path)
@@ -871,10 +898,15 @@ export function FileTree({
                 />
               ),
             )}
-            {rows.length === 1 && !query && (
+            {/*
+              v0.9.0：判据从「rows.length === 1」（假定根行恒在）改为按**可见文件行数**判定。
+              文件夹行不受 query 过滤，所以「rows 里有几行」并不代表「筛到了东西」——
+              筛选无命中时若仍按行数判，用户会看到「文件夹还在、文件全没了」且零反馈。
+            */}
+            {!query && rows.length === 0 && (
               <p className={styles.empty}>这个库里还没有笔记。</p>
             )}
-            {rows.length <= 1 && query && (
+            {query && rows.every((row) => row.kind === "folder") && (
               <p className={styles.empty}>没有匹配的笔记。</p>
             )}
           </div>
