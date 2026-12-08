@@ -20,6 +20,8 @@ VAULT="$WORK/vault"
 EV="$WORK/evidence"
 . "$ROOT/scripts/lib/evidence-out.sh"
 OUT="$(evidence_out accept-m2-settings)"
+# v0.7.1 S21：补脏树守卫（同 accept-shell-tabs.sh）。
+evidence_guard_clean_tree || exit 2
 mkdir -p "$VAULT" "$EV" "$OUT"
 
 cat >"$VAULT/iris.yaml" <<'YAML'
@@ -374,6 +376,11 @@ cp "$EV/settings-narrow.png" "$OUT/m2-settings-narrow.png"
   echo "narrow_800x560_fits=true"
   echo "ok=E1"
 } | tee "$OUT/m2-settings-summary.txt"
+# v0.7.1 S21：证据绑定元信息（head / branch / tree / dirty）。
+{
+  echo "---"
+  evidence_meta_lines
+} >>"$OUT/m2-settings-summary.txt"
 
 # 复位：无窗口驱动回到运行前偏好，避免验收把用户外观留在测试值。
 # 证据已复制，复位失败不影响 E1 结论。

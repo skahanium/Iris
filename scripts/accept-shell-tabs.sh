@@ -16,6 +16,8 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 . "$ROOT/scripts/lib/evidence-out.sh"
 OUT="$(evidence_out accept-shell-tabs)"
+# v0.7.1 S21：补脏树守卫（v0.6.0 S11 给 8 个脚本补 head=/tree=/dirty= 时漏了本脚本）。
+evidence_guard_clean_tree || exit 2
 VAULT="$WORK/vault"
 EV="$WORK/ev"
 mkdir -p "$VAULT" "$EV" "$OUT"
@@ -195,6 +197,12 @@ v0.2.5 主壳 / 文档标签 E1
 - 底部状态栏最左齿轮可见（设置面板本体仍归 M2）。
 ok=true
 EOF
+
+# v0.7.1 S21：证据绑定元信息（head / branch / tree / dirty），此前本脚本的证据无法绑定到树。
+{
+  echo "---"
+  evidence_meta_lines
+} >>"$OUT/m1a-shell-tabs.txt"
 
 echo "主壳 / 文档标签验收通过。"
 echo "  $OUT/m1a-shell-tabs.jsonl"
