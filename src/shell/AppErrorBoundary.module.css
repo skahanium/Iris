@@ -31,8 +31,8 @@
   margin: 0;
   padding: var(--sp-2) var(--sp-3);
   overflow: auto;
-  border: var(--line);
   border-radius: var(--r-1);
+  background: var(--shell);
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--fs-12);

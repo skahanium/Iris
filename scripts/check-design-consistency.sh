@@ -12,10 +12,28 @@
 # 6. 可交互控件（cursor: pointer）热区不得 < 24×24，除非有伪元素外扩
 # 7. border / border-*-width / outline / box-shadow 的 px 字面量（1px 发丝线除外）
 # 8. 不得定义零消费的死 token（`--z-modal` 这类「为未来需求预留」的抽象）
+# 9. `border*: 1px solid var(--hairline)` 必须走 `var(--border)`
+# 10. font-weight 字面量必须走 `var(--fw-*)`
+# 11. line-height 字面量必须走 `var(--lh-*)`（豁免 0 与 1）
+# 12. 控件高 28 / 30 / 32 / 36px 必须走 token
 # 13. `--text-marker` 必须是**字面色值**（不能是 color-mix / var 派生），且与
 #     `--text-secondary` 的 WCAG 对比度 ≥ 1.5:1（浅 / 深双档）——spec §3.5 要求
 #     「语法标记与注释的染色必须可区分」，v0.7.0 的派生值实测只差 ΔRGB 14–18，
 #     无法验收；派生值也让门禁无法机械判定，故一并要求字面值。
+#
+# ── v0.9.0（M3e / ADR-0030）新增的**感知质量**判据 ──
+# 此前 13 条全是**一致性**判据（不许写死 px、不许引用未定义 token、不许死 token…），
+# 没有一条管「看不看得见」。结果是门禁 28 步全绿，而实测：相邻面只差 1.06–1.12:1
+# （肉眼不可分辨，结构只能靠 78 处 1px 发丝线）、hover 1.06:1（等于没有反馈）、
+# 116 处字号挤在 11/12px、五个状态 token 全是朱砂派生（暖米底上的脏粉色）。
+# 下列五条把 roadmap §1.1「S4 纯外观」中可机械判定的部分提到与 S2 同级：
+# 14. 相邻面（--paper ↔ --shell、--raised ↔ --shell）对比度 ≥ 1.2:1（浅 / 深双档）
+# 15. --hover 叠在 --shell 上的可见度 ≥ 1.15:1（浅 / 深双档）
+# 16. 外壳层不得用 `var(--line)` 画结构线（白名单：数据表格 / 代码块 / chips /
+#     空列落区虚线 / Windows 自绘标题栏的窗口边缘）
+# 17. 字号 token 不得 < 12px
+# 18. 状态 token（--hover / --press / --selection / --cursor-ring / --state-* /
+#     --selected-line）不得派生自 --accent
 #
 # 3–6 是 S3.5 建立、S4/S5/S6 各自复发的硬纪律：三态约定、--muted 不当正文、热区
 # 24×24、token 纪律此前只靠人工评审把关，没有门禁——所以 S4（figure 状态、quote
@@ -730,6 +748,199 @@ for label, sel in (
             f"{MARKER_MIN_CONTRAST}:1（{label}档）——spec §3.5 要求标记与注释的染色可区分"
         )
 
+# ── 14–18) 感知质量（v0.9.0 / ADR-0030）────────────────────────────────────
+# 此前 13 条规则全是**一致性**判据（不许写死 px、不许引用未定义 token、不许死 token…），
+# 没有一条管「看不看得见」。结果是：门禁 28 步全绿，而相邻面只差 1.06:1、hover 1.06:1
+# （等于没有反馈）、字号 116 处挤在 11/12px、状态色全是朱砂派生。下列五条把
+# roadmap §1.1 的「S4 纯外观」中可机械判定的部分提到与 S2 同级。
+
+
+def parse_rgb(value: str) -> tuple[tuple[float, float, float], float] | None:
+    """`#rgb` / `#rrggbb` / `rgb()` / `rgba()` / `transparent` → (rgb 0-1, alpha)。"""
+    v = value.strip()
+    if v == "transparent":
+        return (0.0, 0.0, 0.0), 0.0
+    m = re.fullmatch(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})", v)
+    if m:
+        h = m.group(1)
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        return tuple(int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)), 1.0
+    m = re.fullmatch(r"rgba?\(\s*([^)]+)\)", v)
+    if m:
+        parts = [x.strip() for x in m.group(1).split(",")]
+        if len(parts) not in (3, 4):
+            return None
+        try:
+            rgb = tuple(float(x) / 255 for x in parts[:3])
+            alpha = float(parts[3]) if len(parts) == 4 else 1.0
+        except ValueError:
+            return None
+        return rgb, alpha
+    return None
+
+
+def resolve_color(value: str, block: str, depth: int = 0):
+    """token 值 → (rgb, alpha)；支持 `var()` 与 `color-mix(in srgb, A p%, B)`。
+
+    规则 13 的 `parse_hex` 只认字面色值（那是它**故意**的严格），而状态 token 全是派生值，
+    所以这里另写一个能解析派生的版本——否则新规则会把 `--hover` 这类 token 误判为非法。
+    """
+    if depth > 4:
+        return None
+    v = value.strip()
+    m = re.fullmatch(r"var\(\s*(--[a-z0-9-]+)\s*\)", v)
+    if m:
+        inner = token_value(block, m.group(1))
+        return resolve_color(inner, block, depth + 1) if inner else None
+    m = re.fullmatch(
+        r"color-mix\(\s*in\s+srgb\s*,\s*(.+?)\s+([\d.]+)%\s*,\s*(.+?)\s*\)", v
+    )
+    if m:
+        a = resolve_color(m.group(1), block, depth + 1)
+        b = resolve_color(m.group(3), block, depth + 1)
+        if a is None or b is None:
+            return None
+        pct = float(m.group(2)) / 100
+        rgb = tuple(pct * a[0][i] + (1 - pct) * b[0][i] for i in range(3))
+        return rgb, pct * a[1] + (1 - pct) * b[1]
+    return parse_rgb(v)
+
+
+def over(fg, bg):
+    """把带 alpha 的前景合成到不透明背景上。"""
+    a = fg[1]
+    return tuple(a * fg[0][i] + (1 - a) * bg[i] for i in range(3))
+
+
+THEME_BLOCKS = (
+    ("浅色", r':root\s*,\s*\[data-theme="light"\]\s*\{'),
+    ("深色", r'\[data-theme="dark"\]\s*\{'),
+)
+
+# —— 14) 相邻面对比度 ≥ 1.2:1 ——
+# 面只有两层 + 一个浮层/选中面：纸（正文）、石（外壳）、raised（浮层与外壳上的选中）。
+# 判据是「面与它所落在的面」可分辨；paper 与 raised 不相邻（raised 只出现在 shell 上
+# 或遮罩之上），故不判。
+SURFACE_MIN_CONTRAST = 1.2
+SURFACE_PAIRS = (("--paper", "--shell"), ("--raised", "--shell"))
+surface_contrast: dict[str, float] = {}
+for label, sel in THEME_BLOCKS:
+    block = block_of(sel)
+    if not block:
+        failures.append(f"tokens.css 找不到{label}块（规则 14 无法校验面差）")
+        continue
+    for a_name, b_name in SURFACE_PAIRS:
+        a_raw = token_value(block, a_name)
+        b_raw = token_value(block, b_name)
+        if a_raw is None or b_raw is None:
+            failures.append(f"tokens.css {label}块缺少 {a_name} 或 {b_name}（规则 14）")
+            continue
+        a = resolve_color(a_raw, block)
+        b = resolve_color(b_raw, block)
+        if a is None or b is None:
+            failures.append(
+                f"tokens.css {label}块 {a_name}/{b_name} 的值无法解析为颜色（规则 14）：{a_raw!r} / {b_raw!r}"
+            )
+            continue
+        ratio = contrast(a[0], b[0])
+        surface_contrast[f"{label} {a_name}↔{b_name}"] = ratio
+        if ratio < SURFACE_MIN_CONTRAST:
+            failures.append(
+                f"相邻面 {a_name} ↔ {b_name} 对比度 {ratio:.2f}:1 < {SURFACE_MIN_CONTRAST}:1"
+                f"（{label}档）——低于 1.2:1 时肉眼不可分辨，结构只能靠线（spec §3.5「结构」）"
+            )
+
+# —— 15) hover 态可见度 ≥ 1.15:1 ——
+# hover 是「这里可点」的唯一信号。v0.8.1 的 `--state-hover`（朱砂 4%）实测只有 1.06:1。
+HOVER_MIN_CONTRAST = 1.15
+hover_contrast: dict[str, float] = {}
+for label, sel in THEME_BLOCKS:
+    block = block_of(sel)
+    if not block:
+        continue
+    hover_raw = token_value(block, "--hover")
+    shell_raw = token_value(block, "--shell")
+    if hover_raw is None or shell_raw is None:
+        failures.append(f"tokens.css {label}块缺少 --hover 或 --shell（规则 15）")
+        continue
+    hover = resolve_color(hover_raw, block)
+    shell = resolve_color(shell_raw, block)
+    if hover is None or shell is None:
+        failures.append(f"tokens.css {label}块 --hover 无法解析为颜色（规则 15）：{hover_raw!r}")
+        continue
+    ratio = contrast(over(hover, shell[0]), shell[0])
+    hover_contrast[label] = ratio
+    if ratio < HOVER_MIN_CONTRAST:
+        failures.append(
+            f"--hover 叠在 --shell 上的可见度 {ratio:.2f}:1 < {HOVER_MIN_CONTRAST}:1"
+            f"（{label}档）——等于没有 hover 反馈（spec §3.5「色」）"
+        )
+
+# —— 17) 字号 token ≥ 12px ——
+# 此前 116 处字号集中在 11/12px（`--fs-2xs` 10px / `--fs-xs` 11px），全应用没有「大的东西」。
+for m in re.finditer(r"(--fs-[a-z0-9-]+)\s*:\s*([\d.]+)px", tokens_css):
+    if float(m.group(2)) < 12:
+        failures.append(
+            f"{m.group(1)} = {m.group(2)}px < 12px（规则 17）——"
+            f"11px 及以下只够徽标，读起来是「看不清」而不是「克制」（spec §3.5「界面字号」）"
+        )
+
+# —— 18) 状态 token 不得派生自 --accent ——
+# v0.8.1 的 `--state-hover` / `--state-cursor` / `--state-selected` / `--state-active` /
+# `--state-active-line` 全是朱砂的 4%–16% 派生：暖米底上的脏粉色，且让朱砂铺满全屏。
+STATE_TOKENS = (
+    "--hover", "--press", "--selection", "--cursor-ring",
+    "--state-hover", "--state-cursor", "--state-selected", "--state-active",
+    "--state-active-line", "--selected-line",
+)
+for label, sel in THEME_BLOCKS:
+    block = block_of(sel)
+    if not block:
+        continue
+    for name in STATE_TOKENS:
+        raw = token_value(block, name)
+        if raw is None:
+            continue
+        if "--accent" in raw:
+            failures.append(
+                f"{name} 派生自 --accent（{label}档，当前 {raw!r}）——"
+                f"状态与选中一律由面表达，不得派生自品牌强调色（规则 18 / spec §3.5「色」）"
+            )
+
+# —— 16) 外壳层结构线为 0 ——
+# `--line` 只属于文档层（正文表格 / 引用 / 分割线 / 代码块）与数据表格行。
+# 白名单是**选择器级**的具名豁免：数据表格、代码块、chips、空列落区（功能性虚线）。
+CHROME_LINE_OK = re.compile(
+    r"(?:\.cm-table|\bth\b|\btd\b|\.headerCell|\.row\b|\bpre\b"
+    r"|\.querySource|\.failDetail|\.chip|\.emptyColumn|dashed"
+    # Windows 自绘标题栏的**窗口边缘**（spec §3.5「界面尺度」）：应用外轮廓，不是外壳内部结构
+    r"|data-platform=\"windows\")"
+)
+BORDER_PROPS = ("border", "border-top", "border-right", "border-bottom", "border-left")
+chrome_line_hits = 0
+for path in css_paths:
+    rel = path.relative_to(root).as_posix()
+    if rel.startswith("src/editor/"):
+        continue  # 文档层：发丝线是排版的一部分
+    css_nc = strip_comments(path.read_text(encoding="utf-8"))
+    for m in RULE_RE.finditer(css_nc):
+        sel = norm(m.group(1))
+        if CHROME_LINE_OK.search(sel):
+            continue
+        for dm in DECL_RE.finditer(m.group(2)):
+            prop = dm.group(1).strip()
+            value = dm.group(2).strip()
+            if prop in BORDER_PROPS and re.search(r"var\(\s*--line\b", value):
+                decl_line = css_nc[: m.start(2) + dm.start()].count("\n") + 1
+                chrome_line_hits += 1
+                report(
+                    rel,
+                    decl_line,
+                    f"{sel} 用 --line 画外壳结构线——外壳层级由面差表达（规则 16 / spec §3.5「结构」）；"
+                    f"发丝线只留文档层与数据表格",
+                )
+
 print(
     f"  token 纪律：字面量 {literal_hits} 处、未定义 token {undefined_hits} 处、"
     f"--muted 文字色 {muted_hits} 处、热区不足 {hotzone_hits}/{interactive_checked} 个可交互选择器"
@@ -755,6 +966,16 @@ print(
     + "、".join(f"{k} {v:.2f}:1" for k, v in marker_contrast.items())
     + f"（门槛 ≥ {MARKER_MIN_CONTRAST}:1）"
 )
+print(
+    "  面差："
+    + "、".join(f"{k} {v:.2f}:1" for k, v in surface_contrast.items())
+    + f"（门槛 ≥ {SURFACE_MIN_CONTRAST}:1）"
+)
+print(
+    "  hover 可见度："
+    + "、".join(f"{k} {v:.2f}:1" for k, v in hover_contrast.items())
+    + f"（门槛 ≥ {HOVER_MIN_CONTRAST}:1）；外壳结构线 {chrome_line_hits} 处"
+)
 
 if failures:
     print(f"设计一致性检查失败：{len(failures)} 处")
@@ -776,39 +997,49 @@ if [ "${1:-}" = "--self-test" ]; then
   cat >"$TMP/src/design/tokens.css" <<'CSS'
 :root,
 [data-theme="light"] {
-  --ink: #2b2c2e;
-  --hairline: rgba(43, 44, 46, 0.2);
-  --muted: rgba(43, 44, 46, 0.55);
-  --text-secondary: #5f5b55;
+  --ink: #1b1a18;
+  --paper: #fefdfb;
+  --shell: #e6e2da;
+  --raised: #fefdfb;
+  --hover: rgba(255, 255, 255, 0.65);
+  --accent: #a8352a;
+  --line: rgba(27, 26, 24, 0.2);
+  --hairline: rgba(27, 26, 24, 0.2);
+  --muted: #827d75;
+  --text-secondary: #57534c;
   --text-marker: #3a3835;
   --fs-sm: 12px;
   --sp-2: 8px;
-  --radius-sm: 4px;
-  --row-h: 28px;
+  --radius-sm: 6px;
+  --row-h: 32px;
   --dur-enter: 160ms;
   --dur-exit: 120ms;
   --border: 1px solid var(--hairline);
   --fw-semibold: 600;
-  --lh-relaxed: 1.7;
-  --control-h: 28px;
+  --lh-relaxed: 1.5;
+  --control-h: 30px;
 }
 [data-theme="dark"] {
-  --ink: #e8e4dc;
-  --text-secondary: #b8b2a8;
-  --text-marker: #e8e4dc;
+  --ink: #ece8e0;
+  --paper: #2a2b30;
+  --shell: #17181a;
+  --raised: #34353a;
+  --hover: rgba(255, 255, 255, 0.08);
+  --text-secondary: #b7b2a8;
+  --text-marker: #ece8e0;
 }
 CSS
   cat >"$TMP/src/editor/renderMermaid.ts" <<'TS'
 export const MERMAID_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
-  "--ink": "#2b2c2e",
-  "--hairline": "rgba(43, 44, 46, 0.2)",
+  "--ink": "#1b1a18",
+  "--hairline": "rgba(27, 26, 24, 0.2)",
 };
 TS
   cat >"$TMP/src/shell/breakpoints.ts" <<'TS'
 export const NARROW_MAX = 880;
 export const COMPACT_MAX = 520;
 TS
-  # 死 token 规则要求每个 token 都有消费点：--muted / --row-h / --ink 必须真被用到
+  # 死 token 规则要求每个 token 都有消费点；规则 16 要求外壳不画 --line 结构线
   cat >"$TMP/src/app/App.module.css" <<'CSS'
 @media (max-width: 880px) { .a { color: red; } }
 @media (max-width: 520px) { .b { color: red; } }
@@ -827,12 +1058,25 @@ TS
   height: var(--control-h);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-relaxed);
+  background: var(--paper);
 }
+.btn:hover { background: var(--hover); }
+.shell { background: var(--shell); }
+.raised { background: var(--raised); }
 .marker {
   color: var(--text-marker);
 }
+.link {
+  color: var(--accent);
+}
 .btn svg {
   color: var(--muted);
+}
+CSS
+  # 文档层发丝线的消费点（规则 16 白名单：数据表格行）
+  cat >"$TMP/src/editor/editor.css" <<'CSS'
+.cm-table td {
+  border-bottom: var(--line);
 }
 CSS
   cat >"$TMP/src/shell/StatusBar.module.css" <<'CSS'
@@ -894,7 +1138,7 @@ TSX
   }
 
   expect_fail "mermaid 兜底值漂移" \
-    'sed_i "s/--ink: #2b2c2e/--ink: #000000/" "$TMP/src/design/tokens.css"'
+    'sed_i "s/--ink: #1b1a18/--ink: #000000/" "$TMP/src/design/tokens.css"'
   expect_fail "未登记断点" \
     'printf "@media (max-width: 700px) { .d { color: red; } }\n" >>"$TMP/src/app/App.module.css"'
   expect_fail "字面量 font-size" \
@@ -950,6 +1194,18 @@ TSX
   expect_fail "未用组件的 14×14 图标按钮（组件豁免只覆盖 size=\"icon\"）" \
     'sed_i "s/<Button size=\"icon\" className={styles.chipRemove} aria-label=\"移除\" \/>/<span className={styles.chipRemove} \/>/" "$TMP/src/shell/Icon.tsx"'
 
+  expect_fail "相邻面差 < 1.2:1（规则 14）" \
+    'sed_i "s/--shell: #e6e2da/--shell: #f7f4ee/" "$TMP/src/design/tokens.css"'
+  expect_fail "hover 可见度 < 1.15:1（规则 15）" \
+    'sed_i "s/--hover: rgba(255, 255, 255, 0.65)/--hover: rgba(255, 255, 255, 0.08)/" "$TMP/src/design/tokens.css"'
+  expect_fail "字号 token < 12px（规则 17）" \
+    'sed_i "s/--fs-sm: 12px/--fs-sm: 11px/" "$TMP/src/design/tokens.css"'
+  expect_fail "状态 token 派生自 --accent（规则 18）" \
+    'sed_i "s|--hover: rgba(255, 255, 255, 0.65)|--hover: color-mix(in srgb, var(--accent) 4%, transparent)|" "$TMP/src/design/tokens.css"'
+  expect_fail "外壳结构线用 --line（规则 16）" \
+    'printf ".side { border-bottom: var(--line); }\n" >>"$TMP/src/app/App.module.css"'
+  expect_pass "文档层发丝线放行（规则 16 白名单）" \
+    'printf ".cm-table th { border-bottom: var(--line); }\n" >>"$TMP/src/editor/editor.css"'
   expect_fail "边框字面量 1px solid var(--hairline)（规则 9）" \
     'printf ".b { border: 1px solid var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
   expect_fail "字面量 font-weight（规则 10）" \
@@ -978,4 +1234,4 @@ TSX
 fi
 
 echo "== 设计一致性检查"
-run_main "${2:-$ROOT}"
+run_main "${1:-$ROOT}"
