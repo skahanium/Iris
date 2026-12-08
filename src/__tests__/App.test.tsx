@@ -1397,22 +1397,22 @@ describe("App 导航守卫与关窗", () => {
       JSON.parse(localStorage.getItem("iris.appearance") ?? "{}"),
     ).toMatchObject({ theme: "dark", fontSize: 17, contentWidth: 68 });
 
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "增大正文字号" }),
-    );
+    fireEvent.change(within(dialog).getByRole("slider", { name: "正文字号" }), {
+      target: { value: "18" },
+    });
     await waitFor(() =>
       expect(
         document.documentElement.style.getPropertyValue("--fs-prose"),
       ).toBe("18px"),
     );
 
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "增大正文栏宽" }),
-    );
+    fireEvent.change(within(dialog).getByRole("slider", { name: "正文栏宽" }), {
+      target: { value: "70" },
+    });
     await waitFor(() =>
       expect(
         document.documentElement.style.getPropertyValue("--content-width"),
-      ).toBe("69ch"),
+      ).toBe("70ch"),
     );
 
     fireEvent.keyDown(document, { key: "Escape" });

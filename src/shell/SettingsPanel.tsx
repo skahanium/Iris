@@ -89,20 +89,12 @@ export function SettingsPanel({
     onChange({ theme });
     onMarker?.("settings_theme", { theme });
   };
-  const stepFont = (delta: number) => {
-    const fontSize = Math.min(
-      Math.max(prefs.fontSize + delta, FONT_SIZE_MIN),
-      FONT_SIZE_MAX,
-    );
+  const setFontSize = (fontSize: number) => {
     if (fontSize === prefs.fontSize) return;
     onChange({ fontSize });
     onMarker?.("settings_font_size", { fontSize });
   };
-  const stepWidth = (delta: number) => {
-    const contentWidth = Math.min(
-      Math.max(prefs.contentWidth + delta, CONTENT_WIDTH_MIN),
-      CONTENT_WIDTH_MAX,
-    );
+  const setContentWidth = (contentWidth: number) => {
     if (contentWidth === prefs.contentWidth) return;
     onChange({ contentWidth });
     onMarker?.("settings_content_width", { contentWidth });
@@ -157,156 +149,106 @@ export function SettingsPanel({
             <>
               <h3 className={styles.heading}>外观</h3>
 
-              <div className={styles.row}>
-                <div className={styles.copy}>
-                  <div className={styles.label}>主题</div>
-                  <div className={styles.hint}>
-                    跟随系统会按 macOS / Windows 的深浅设置切换；也可以固定为浅色或深色。
+              <div className={styles.group}>
+                <div className={styles.groupHead}>主题</div>
+                <div className={styles.tiles} role="group" aria-label="主题">
+                  {(
+                    [
+                      { value: "light", label: "浅色", tone: "light" },
+                      { value: "dark", label: "深色", tone: "dark" },
+                      { value: "system", label: "跟随系统", tone: "auto" },
+                    ] as const
+                  ).map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={styles.tile}
+                      data-tone={option.tone}
+                      aria-pressed={prefs.theme === option.value}
+                      data-settings-control={`theme-${option.value}`}
+                      onClick={() => setTheme(option.value)}
+                    >
+                      <span className={styles.tileSwatch} aria-hidden="true">
+                        <i />
+                        <i />
+                      </span>
+                      <span className={styles.tileCaption}>{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className={styles.hint}>
+                  跟随系统会按 macOS / Windows 的深浅设置切换。改动立即生效。
+                </p>
+              </div>
+
+              <div className={styles.group}>
+                <div className={styles.groupHead}>正文排版</div>
+                <div className={styles.field}>
+                  <div className={styles.fieldCopy}>
+                    <div className={styles.label}>正文字号</div>
+                    <div className={styles.hint}>长文阅读建议 17–19 px。</div>
+                  </div>
+                  <div className={styles.range}>
+                    <input
+                      type="range"
+                      min={FONT_SIZE_MIN}
+                      max={FONT_SIZE_MAX}
+                      step={1}
+                      value={prefs.fontSize}
+                      aria-label="正文字号"
+                      data-settings-control="font-size"
+                      onChange={(event) => setFontSize(Number(event.target.value))}
+                    />
+                    <output className={styles.value} data-testid="font-size-value">
+                      {prefs.fontSize} px
+                    </output>
                   </div>
                 </div>
-                <div className={styles.segmented} role="group" aria-label="主题">
+                <div className={styles.field}>
+                  <div className={styles.fieldCopy}>
+                    <div className={styles.label}>正文栏宽</div>
+                    <div className={styles.hint}>
+                      每行字数。行太长会看得累，太短会显得碎。
+                    </div>
+                  </div>
+                  <div className={styles.range}>
+                    <input
+                      type="range"
+                      min={CONTENT_WIDTH_MIN}
+                      max={CONTENT_WIDTH_MAX}
+                      step={2}
+                      value={prefs.contentWidth}
+                      aria-label="正文栏宽"
+                      data-settings-control="content-width"
+                      onChange={(event) => setContentWidth(Number(event.target.value))}
+                    />
+                    <output className={styles.value} data-testid="content-width-value">
+                      {prefs.contentWidth} 字
+                    </output>
+                  </div>
+                </div>
+                <div className={styles.field}>
+                  <div className={styles.fieldCopy}>
+                    <div className={styles.label}>章节编号</div>
+                    <div className={styles.hint}>
+                      为 H1–H3 标题自动编号（1 / 1.1 / 1.1.1）。图与表的题注不受影响。
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    className={styles.segment}
-                    aria-pressed={prefs.theme === "system"}
-                    data-settings-control="theme-system"
-                    onClick={() => setTheme("system")}
+                    role="switch"
+                    aria-checked={prefs.headingNumbering}
+                    aria-label="章节编号"
+                    className={styles.switch}
+                    data-settings-control="heading-numbering"
+                    onClick={() => setHeadingNumbering(!prefs.headingNumbering)}
                   >
-                    跟随系统
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.segment}
-                    aria-pressed={prefs.theme === "light"}
-                    data-settings-control="theme-light"
-                    onClick={() => setTheme("light")}
-                  >
-                    浅色
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.segment}
-                    aria-pressed={prefs.theme === "dark"}
-                    data-settings-control="theme-dark"
-                    onClick={() => setTheme("dark")}
-                  >
-                    深色
+                    <span className={styles.switchTrack} aria-hidden="true">
+                      <span className={styles.switchKnob} />
+                    </span>
                   </button>
                 </div>
               </div>
-
-              <div className={styles.row}>
-                <div className={styles.copy}>
-                  <div className={styles.label}>正文字号</div>
-                  <div className={styles.hint}>
-                    调大调小正文文字。默认 17 号，适合多数屏幕。
-                  </div>
-                </div>
-                <div
-                  className={styles.stepper}
-                  role="group"
-                  aria-label="正文字号"
-                >
-                  <button
-                    type="button"
-                    className={styles.stepButton}
-                    aria-label="减小正文字号"
-                    data-settings-control="font-minus"
-                    disabled={prefs.fontSize <= FONT_SIZE_MIN}
-                    onClick={() => stepFont(-1)}
-                  >
-                    −
-                  </button>
-                  <output
-                    className={styles.value}
-                    aria-live="polite"
-                    data-testid="font-size-value"
-                  >
-                    {prefs.fontSize} px
-                  </output>
-                  <button
-                    type="button"
-                    className={styles.stepButton}
-                    aria-label="增大正文字号"
-                    data-settings-control="font-plus"
-                    disabled={prefs.fontSize >= FONT_SIZE_MAX}
-                    onClick={() => stepFont(1)}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-
-              <div className={styles.row}>
-                <div className={styles.copy}>
-                  <div className={styles.label}>正文栏宽</div>
-                  <div className={styles.hint}>
-                    每行放多少字。行太长会看得累，太短会显得碎。
-                  </div>
-                </div>
-                <div
-                  className={styles.stepper}
-                  role="group"
-                  aria-label="正文栏宽"
-                >
-                  <button
-                    type="button"
-                    className={styles.stepButton}
-                    aria-label="减小正文栏宽"
-                    data-settings-control="width-minus"
-                    disabled={prefs.contentWidth <= CONTENT_WIDTH_MIN}
-                    onClick={() => stepWidth(-1)}
-                  >
-                    −
-                  </button>
-                  <output
-                    className={styles.value}
-                    aria-live="polite"
-                    data-testid="content-width-value"
-                  >
-                    {prefs.contentWidth} 字
-                  </output>
-                  <button
-                    type="button"
-                    className={styles.stepButton}
-                    aria-label="增大正文栏宽"
-                    data-settings-control="width-plus"
-                    disabled={prefs.contentWidth >= CONTENT_WIDTH_MAX}
-                    onClick={() => stepWidth(1)}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-
-              <div className={styles.row}>
-                <div className={styles.copy}>
-                  <div className={styles.label}>章节编号</div>
-                  <div className={styles.hint}>
-                    开启后为 H1–H3 标题自动编号（1 / 1.1 / 1.1.1）。默认关闭；图/表题注编号不受影响。
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={prefs.headingNumbering}
-                  aria-label="章节编号"
-                  className={styles.switch}
-                  data-settings-control="heading-numbering"
-                  onClick={() => setHeadingNumbering(!prefs.headingNumbering)}
-                >
-                  <span className={styles.switchTrack} aria-hidden="true">
-                    <span className={styles.switchKnob} />
-                  </span>
-                  <span className={styles.switchState}>
-                    {prefs.headingNumbering ? "已开启" : "已关闭"}
-                  </span>
-                </button>
-              </div>
-
-              <p className={styles.note}>
-                字体与段首缩进暂不可调。主题深浅、正文字号、正文栏宽与章节编号会立即生效。
-              </p>
             </>
           ) : (
             <>
@@ -335,7 +277,6 @@ export function SettingsPanel({
             </>
           )}
 
-          <p className={styles.escHint}>按 Esc 关闭</p>
         </section>
       </div>
     </Modal>
