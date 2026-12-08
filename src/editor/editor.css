@@ -570,6 +570,18 @@
   font-style: italic;
 }
 
+/* 折叠占位（v0.7.1 S6）：block replace 不含换行（保住后一行的行装饰），
+ * 折叠行由零高占位 widget 顶替，不留下空行。 */
+.cm-ink-fold-gap {
+  height: 0;
+  line-height: 0;
+  font-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+
 /* frontmatter 折叠（v0.7.1 S2；spec §2.7.1 v0.44） */
 .cm-fm-badge {
   display: inline-block;

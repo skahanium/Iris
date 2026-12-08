@@ -21,6 +21,9 @@ import { dialectField } from "./dialectField";
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
 type Node = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
 
+/** 围栏行（``` / ~~~ 开头）：整行折叠后不挂任何排版类。 */
+const FENCE_RE = /^\s*(?:```|~~~)/;
+
 /** 块级节点 → 行类名。行类名带 `cm-ink-` 前缀，与 CM6 base 的类名不冲突。 */
 const BLOCK_CLASS: Readonly<Record<string, string>> = {
   ATXHeading1: "cm-ink-h1",
@@ -74,12 +77,28 @@ function classesFor(state: EditorState, lineFrom: number, lineTo: number): strin
   // 段落末行：段距 0.75em 落在这里（段内行之间不加）
   const para = enclosing(state, lineFrom, "Paragraph");
   if (para && para.to === lineTo) out.push("cm-ink-para-end");
-  // 代码块首/末行：圆角与内边距只给首末行
+  // 代码块首/末行：圆角与内边距只给**内容**首末行。
+  // v0.7.1 S4：围栏行（``` 与 info string）由 markerHide 整行折叠、不留下空行，
+  // 因此首/末样式必须落到内容行；围栏行本身不挂任何排版类。
   if (sawCode) {
-    const code = enclosing(state, lineFrom, "FencedCode") ?? enclosing(state, lineFrom, "CodeBlock");
+    const fenced = enclosing(state, lineFrom, "FencedCode");
+    const code = fenced ?? enclosing(state, lineFrom, "CodeBlock");
     if (code) {
-      if (code.from === lineFrom) out.push("cm-ink-code-first");
-      if (code.to === lineTo) out.push("cm-ink-code-last");
+      const doc = state.doc;
+      const line = doc.lineAt(lineFrom);
+      if (fenced && FENCE_RE.test(line.text)) return [];
+      if (fenced) {
+        const open = doc.lineAt(fenced.from);
+        const close = doc.lineAt(Math.max(fenced.from, fenced.to - 1));
+        const closed = close.number > open.number && FENCE_RE.test(close.text);
+        const firstContent = open.number + 1;
+        const lastContent = closed ? close.number - 1 : close.number;
+        if (line.number === firstContent) out.push("cm-ink-code-first");
+        if (line.number === lastContent) out.push("cm-ink-code-last");
+      } else {
+        if (code.from === lineFrom) out.push("cm-ink-code-first");
+        if (code.to === lineTo) out.push("cm-ink-code-last");
+      }
     }
   }
   return out;

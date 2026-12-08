@@ -282,4 +282,40 @@ describe("语法标记显隐", () => {
     const view = mount("`  x`\n");
     expect(textOutside(view)).toBe("  x");
   });
+
+  it("围栏行折叠为零高占位：不留空行，内容首末行保住 code-first/last", () => {
+    const doc = "```js\nconst a = 1;\nconst b = 2;\n```\n";
+    const view = mount(doc);
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    const content = view.dom.querySelector(".cm-content");
+    expect(content?.textContent).toBe("const a = 1;const b = 2;");
+    expect(view.dom.querySelectorAll(".cm-ink-fold-gap").length).toBe(2);
+    const lines = [...view.dom.querySelectorAll(".cm-line")].filter(
+      (l) => (l.textContent ?? "") !== "",
+    );
+    expect(lines.length).toBe(2);
+    expect(lines[0].className).toContain("cm-ink-code-first");
+    expect(lines[0].className).not.toContain("cm-ink-code-last");
+    expect(lines[1].className).toContain("cm-ink-code-last");
+    expect(lines[1].className).not.toContain("cm-ink-code-first");
+  });
+
+  it("Setext 下划线行折叠不含换行：后一段保住段距类（block replace 边界会丢行装饰）", () => {
+    const doc = "标题\n===\n\n段落。\n";
+    const view = mount(doc);
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    expect(view.dom.querySelector(".cm-ink-fold-gap")).toBeTruthy();
+    const para = [...view.dom.querySelectorAll(".cm-line")].find((l) =>
+      (l.textContent ?? "").includes("段落"),
+    );
+    expect(para?.className).toContain("cm-ink-para-end");
+  });
+
+  it("围栏：光标进入时展开源码（含 ``` 与 info string）", () => {
+    const doc = "```js\nconst a = 1;\n```\n";
+    const view = mount(doc);
+    const text = textAt(view, doc.indexOf("const"));
+    expect(text).toContain("```js");
+    expect(text).toContain("```");
+  });
 });

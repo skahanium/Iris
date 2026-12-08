@@ -126,6 +126,16 @@ describe("frontmatter 折叠", () => {
     expect(view.dom.querySelector(".cm-fm-badge")).toBeNull();
   });
 
+  it("折叠不含换行：frontmatter 之后的首行正文保住排版类", () => {
+    // CM6 会丢弃紧跟 block replace 之后那一行的行装饰——折叠必须不含行尾换行。
+    const view = mount("---\ntitle: x\n---\n# 正文标题\n\n段落。\n");
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    const h1 = [...view.dom.querySelectorAll(".cm-line")].find((l) =>
+      (l.textContent ?? "").includes("正文标题"),
+    );
+    expect(h1?.className).toContain("cm-ink-h1");
+  });
+
   it("无 frontmatter 的文档不受影响", () => {
     const view = mount("# 标题\n\n正文\n");
     view.dispatch({ selection: { anchor: view.state.doc.length } });

@@ -36,6 +36,7 @@ import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
 import { decodeEntity } from "./tableCellInline";
 import { frontmatterRangeOf } from "./frontmatterFold";
+import { FoldGapWidget } from "./foldGap";
 import { viewsReplacedRanges } from "./longformViews";
 import { tablesReplacedRanges } from "./tableViews";
 import { linkDisplayReplacedRanges } from "./linkDisplay";
@@ -43,6 +44,9 @@ import { longformReplacedRanges } from "./longformDecor";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
 type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
+
+/** 围栏行（``` / ~~~ 开头）：整行折叠的判据。 */
+const FENCE_RE = /^\s*(?:```|~~~)/;
 
 /** 需要显隐的标记节点。 */
 const MARKER_NAMES: ReadonlySet<string> = new Set([
@@ -84,7 +88,7 @@ interface Marker {
   /** 整行隐身（含行尾换行）：Setext 下划线行用，避免只隐藏文本后留下空行。 */
   block: boolean;
   /** `marker` = 语法标记隐身；`task` = 任务列表复选框（只读呈现）；`entity` = 实体解码呈现。 */
-  kind: "marker" | "task" | "entity";
+  kind: "marker" | "task" | "entity" | "fold";
   /** 任务列表的勾选状态（只读，不写回）。 */
   checked: boolean;
   /** 实体解码后的文本（`kind === "entity"`）。 */
@@ -204,7 +208,7 @@ function collect(state: EditorState): Marker[] {
     to: number,
     owner: Span,
     block: boolean,
-    kind: "marker" | "task" | "entity" = "marker",
+    kind: "marker" | "task" | "entity" | "fold" = "marker",
     checked = false,
     text = "",
     atomic = true,
@@ -237,6 +241,26 @@ function collect(state: EditorState): Marker[] {
     "QuoteMark",
     "ListMark",
   ]);
+  /**
+   * 整行折叠（v0.7.1 S6）：区间取 `[line.from, line.to]`——**不含行尾换行**。
+   * CM6 会丢弃紧跟 block replace 之后那一行的行装饰（含换行折叠时后一行丢排版类）；
+   * 不含换行 + 零高占位 widget（`FoldGapWidget`）则既不留空行、也不影响后一行。
+   */
+  const pushFold = (from: number, to: number, owner: Span): void => {
+    if (to <= from) return;
+    out.push({
+      from,
+      to,
+      ownerFrom: owner.from,
+      ownerTo: owner.to,
+      block: true,
+      kind: "fold",
+      checked: false,
+      text: "",
+      atomic: false,
+    });
+  };
+
   const push = (from: number, to: number, owner: Span, name = ""): void => {
     if (ABSORB_TRAILING.has(name)) {
       while (to < owner.to && to < doc.length) {
@@ -251,6 +275,19 @@ function collect(state: EditorState): Marker[] {
   tree.iterate({
     enter: (ref) => {
       const name = ref.name;
+      if (name === "FencedCode") {
+        // 围栏行整行折叠（含换行）：只隐藏 ``` 与 info string 会留下空行（v0.7.1 S4；
+        // spec §2.7.1「围栏行隐藏后不得留下空行」）。围栏内的 CodeMark / CodeInfo 由
+        // 整行折叠覆盖，故不再单独收集（`return false` 不下钻）。
+        const owner = { from: ref.from, to: ref.to };
+        const first = doc.lineAt(ref.from);
+        const last = doc.lineAt(Math.max(ref.from, ref.to - 1));
+        if (FENCE_RE.test(first.text)) pushFold(first.from, first.to, owner);
+        if (last.number !== first.number && FENCE_RE.test(last.text)) {
+          pushFold(last.from, last.to, owner);
+        }
+        return false;
+      }
       if (name === "HorizontalRule") {
         // 所属结构取自身且**不设原子**（spec §3.1 v0.44）：否则光标永远进不去，
         // 源码模式下也只剩边界可停。
@@ -259,9 +296,8 @@ function collect(state: EditorState): Marker[] {
       }
       if (name === "SetextHeading1" || name === "SetextHeading2") {
         const line = doc.lineAt(ref.to);
-        // 下划线行整行隐身（含行尾换行）：只隐藏文本会留下一个空行。
-        const nextFrom = line.to < doc.length ? line.to + 1 : doc.length;
-        pushRaw(line.from, nextFrom, { from: ref.from, to: ref.to }, true);
+        // 下划线行整行折叠（不含换行 + 零高占位，见 pushFold 的说明）。
+        pushFold(line.from, line.to, { from: ref.from, to: ref.to });
         return;
       }
       if (name === "Entity") {
@@ -327,6 +363,12 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
   for (const m of markers) {
     if (entered(state, m)) continue;
     if (claimedBy(m.from, m.to)) continue;
+    if (m.kind === "fold") {
+      // 整行折叠：零高占位 widget，不进 atomicRanges（光标进入结构时本层整体让位）。
+      const gap = Decoration.replace({ block: true, widget: new FoldGapWidget() });
+      decos.push(gap.range(m.from, m.to));
+      continue;
+    }
     if (m.kind === "task") {
       const box = Decoration.replace({ widget: new TaskCheckbox(m.checked) });
       decos.push(box.range(m.from, m.to));

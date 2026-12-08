@@ -148,6 +148,15 @@ describe("HTML 注释与原生 HTML", () => {
     expect(head).toBeLessThan(doc.indexOf("<!--b-->") + 8);
   });
 
+  it("注释块折叠不含换行：后一行保住段距类", () => {
+    const view = mount("<!-- 注释 -->\n段落。\n");
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    const para = [...view.dom.querySelectorAll(".cm-line")].find((l) =>
+      (l.textContent ?? "").includes("段落"),
+    );
+    expect(para?.className).toContain("cm-ink-para-end");
+  });
+
   it("文档变更后重新识别注释", () => {
     const view = mount("正文。\n");
     view.dispatch({
