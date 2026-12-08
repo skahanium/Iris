@@ -31,12 +31,17 @@
 | 证据 | head | tree | dirty |
 |---|---|---|---|
 | `perf-gui/perf-gui.txt` | `f6792af` | `6906544` | no |
-| `visual-baseline/vb-summary.txt` | `beca622` | `8c45dac` | no |
-| `shell-tabs/` | 见目录内摘要 | — | no |
-| `m2-settings/m2-settings-summary.txt` | 见目录内摘要 | — | no |
+| `visual-baseline/vb-summary.txt` | `6e7976f` | `e58b8e0` | no |
+| `shell-tabs/m1a-shell-tabs.txt` | `8824fef` | `d8ca111` | no |
+| `m2-settings/m2-settings-summary.txt` | `943827a` | `3155408` | no |
 | `gates.txt`（两轮） | 见文件内 `head=` | — | no |
 
-说明：E1 / perf 证据采于各自 `head` 所示的提交；其后仅新增本文件与门禁证据，未改动被测代码。`test_marker` 的并发写入修复（v0.7.1 S15）在 `visual-baseline` 证据之后入库，故该证据的 `head` 早于该修复——修复只影响证据文件的可解析性，不影响被测呈现；收口时已按最终树重跑（见 §4）。
+说明：
+
+- E1 证据在收口前已按**最终代码树**重跑（`test_marker` 并发修复与 lint 修复之后），其 `head` 之后只新增证据提交与本文件，未改动被测代码。
+- `perf-gui` 采于 `f6792af`（其后新增的只有 E1 证据、两个脚本的绑定补丁与本文件；被测代码自 `f6792af` 起未变）。
+- `accept-shell-tabs.sh` / `accept-m2-settings.sh` 此前**没有** `head=/tree=/dirty=` 与脏树守卫（v0.6.0 S11 补 8 个脚本时漏了这两个），本轮补上并重跑，故两份证据现在可绑定到树。
+- E1 视觉基线的 `theme_attr` 取决于本机偏好：本次为 `dark`（上一轮设置验收把偏好复位为 `dark/20/72`），断言本身与主题无关。
 
 ## 3. 残余与边界
 
