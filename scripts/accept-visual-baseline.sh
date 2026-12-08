@@ -347,6 +347,34 @@ n="$(syntax_count marker_visible)"
 echo "  ✓ syntax_rendered.marker_visible = ${n}"
 MARKER_VISIBLE="$n"
 
+# v0.8.0：章节编号按偏好断言——偏好关（默认）时 heading_number 必须为 0，开启时 ≥1。
+# 计数来自 longform_views_rendered（DocEditor.onLongformViewsRendered）。
+wait_marker "longform_views_rendered" 200 || die "未收到 longform_views_rendered marker"
+VIEWS="$(grep '"step":"longform_views_rendered"' "$MARKERS" | tail -1)"
+HN="$("$PY" - "$VIEWS" <<'PY'
+import json, sys
+try:
+    print(json.loads(sys.argv[1]).get("data", {}).get("heading_number", 0))
+except Exception:
+    print(0)
+PY
+)"
+NUMB_ON="$("$PY" - "$(grep '"step":"appearance_effective"' "$MARKERS" | tail -1)" <<'PY'
+import json, sys
+try:
+    d = json.loads(sys.argv[1]).get("data", {})
+    print("on" if (d.get("heading_numbering") or d.get("headingNumbering")) else "off")
+except Exception:
+    print("off")
+PY
+)"
+if [ "$NUMB_ON" = "on" ]; then
+  [ "${HN:-0}" -ge 1 ] || die "章节编号偏好开启但 heading_number = ${HN}（应 ≥1）"
+else
+  [ "${HN:-0}" -eq 0 ] || die "章节编号偏好关闭但 heading_number = ${HN}（应为 0）"
+fi
+echo "  ✓ 章节编号（偏好 $NUMB_ON）：heading_number = ${HN}"
+
 wait_marker "appearance_effective" 100 || die "未收到 appearance_effective marker"
 THEME="$("$PY" - "$(grep '"step":"appearance_effective"' "$MARKERS" | tail -1)" <<'PYEOF'
 import json, sys
@@ -389,6 +417,8 @@ echo "$HASH_AFTER" >"$DEST/vb-vault-after.sha256"
   echo "vault_unchanged=$([ "$HASH_BEFORE" = "$HASH_AFTER" ] && echo yes || echo no)"
   echo "machine_assertions=longform_rendered(5x>=1),syntax_rendered(task_box>=2,comment_badge/fm_badge/strike/strong/em/inline_code/html_label>=1,marker_visible=0),appearance_effective.theme_attr,vault_sha256"
   echo "syntax_marker_visible=${MARKER_VISIBLE}"
+  echo "heading_numbering_pref=${NUMB_ON}"
+  echo "heading_number_count=${HN}"
   echo "note=headless 内环见 scripts/visual-regression.mjs（34 状态 × 2 视口 = 44 张 light + 15 张 dark = 59 张基线图，逐像素对拍）"
 } >"$DEST/vb-summary.txt"
 
