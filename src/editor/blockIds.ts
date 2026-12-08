@@ -29,7 +29,7 @@ import {
 import { isolateHistory } from "@codemirror/commands";
 import { imeGraceActive } from "../shared/ime";
 import { completionStatus } from "@codemirror/autocomplete";
-import { markdownLanguage } from "@codemirror/lang-markdown";
+import { gfmParser } from "./markdownParser";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
 
 const ID_BODY = "[a-z0-9]{5}";
@@ -186,7 +186,7 @@ const NON_TEXT_ANCESTORS = new Set([
 function textBlocks(text: string): TextBlock[] {
   const lines = text.split("\n");
   const starts = lineStarts(text);
-  const tree = markdownLanguage.parser.parse(text);
+  const tree = gfmParser.parse(text);
   const blocks: TextBlock[] = [];
   const stack: string[] = [];
   tree.iterate({
@@ -330,7 +330,7 @@ function inMergeableContext(names: string[]): boolean {
 type SyntaxChainNode = { name: string; parent: SyntaxChainNode | null };
 
 function syntaxNames(state: EditorState, pos: number, side: -1 | 1 = -1): string[] {
-  const tree = markdownLanguage.parser.parse(state.doc.toString());
+  const tree = gfmParser.parse(state.doc.toString());
   const names: string[] = [];
   let node = tree.resolveInner(pos, side) as unknown as SyntaxChainNode | null;
   while (node) {

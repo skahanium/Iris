@@ -627,7 +627,10 @@ fn comrak_options() -> Options<'static> {
     options.extension.strikethrough = true;
     options.extension.autolink = true;
     options.extension.tasklist = true;
-    options.extension.superscript = true;
+    // spec §2.7.1（v0.44）：Iris 方言不含上标 / 下标 / emoji 短码——编辑器侧用
+    // CommonMark + GFM（src/editor/markdownParser.ts），内核必须同口径，否则同一
+    // 文档两侧节点不同（铁律 6）。此前开启 superscript 是无契约的既成事实。
+    options.extension.superscript = false;
     options.extension.footnotes = true;
     options.render.sourcepos = true;
     options

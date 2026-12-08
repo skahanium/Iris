@@ -3,7 +3,7 @@
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
-import { markdownLanguage } from "@codemirror/lang-markdown";
+import { gfmParser } from "./markdownParser";
 import { linkViews } from "./linkViews";
 
 type SyntaxChainNode = { name: string; from: number; to: number; parent: SyntaxChainNode | null };
@@ -17,7 +17,7 @@ function linkRawAt(view: EditorView, pos: number): { raw: string; from: number; 
   const text = view.state.doc.toString();
   const tree =
     ensureSyntaxTree(view.state, pos, 50) ??
-    markdownLanguage.parser.parse(text);
+    gfmParser.parse(text);
   let node = tree.resolveInner(pos, -1) as unknown as SyntaxChainNode | null;
   while (node) {
     if (node.name === "Link") {

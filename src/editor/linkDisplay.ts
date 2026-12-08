@@ -10,7 +10,7 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
-import { markdownLanguage } from "@codemirror/lang-markdown";
+import { gfmParser } from "./markdownParser";
 import { sourceMode } from "./blockIds";
 import { dialectField } from "./dialectField";
 import { linkViews, type LinkView } from "./linkViews";
@@ -176,7 +176,7 @@ function build(state: EditorState): LinkDisplay {
     return { decorations: Decoration.none, hidden: Decoration.none };
   }
   const text = state.doc.toString();
-  const tree = markdownLanguage.parser.parse(text);
+  const tree = gfmParser.parse(text);
   const dangling = state.facet(danglingLinks);
   const views = state.facet(linkViews);
   const missingMap = state.facet(missingAssets);
