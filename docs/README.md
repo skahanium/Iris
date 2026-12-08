@@ -24,6 +24,7 @@
 | M1b | [m1b/README.md](m1b/README.md) · [分步计划](m1b/plan.md) · [验收](m1b/acceptance.md) | S0–S6 完成，技术验收通过；DoD 真实文献 PARTIAL/curated | 步骤文档已归档到 [m1b/archive/](m1b/archive/) |
 | M2 | [m2/README.md](m2/README.md) · [分步计划](m2/plan.md) · [验收](m2/acceptance.md) | S0–S6 完成，技术验收通过（v0.4.0）；v0.4.1 收口补丁 + v0.4.2 自检补丁已合入（tag 不动）；DoD 为 curated 语料，真实个人 dogfood 顺延 M4 | 步骤文档已归档到 [m2/archive/](m2/archive/) |
 | M3 | [m3/README.md](m3/README.md) · [分步计划](m3/plan.md) · [验收](m3/acceptance.md) · [结果](m3/results.md) | **S0–S7 完成（2026-12-06，契约 spec（v0.42）），M3（macOS）技术验收通过**：S0 dogfood/契约/语料/设计；S1 方言内核/只读/note_ref；S2 导出管线（黄金样例三件套）；S3 公式与绘图渲染 + SVG 预渲染通道；S3.5 视觉修复与视觉回归基建；S4 长文组件（callout/题注/交叉引用/脚注）；S5 表格组件（全量路径，R3 关闭）；S6 导出 UI（浮层三态/黄金回归/全链路彩排）；S7 DoD 真实报告导出 docx + PDF 无需手工修补、验收/证据/文档收口。真实个人 dogfood 顺延 M4 | S0–S6 步骤文档已归档到 [m3/archive/](m3/archive/)；S7 收口记录 [m3/s7-closeout.md](m3/s7-closeout.md) |
+| M3c | [m3c/README.md](m3c/README.md) · [验收](m3c/acceptance.md) · [结果](m3c/results.md) | **v0.7.0 已合入 `main` 并打 tag；收口补丁 v0.7.1（本分支）完成**：门禁先行（当前里程碑变量化 / 历史档案豁免 / 设计规则 13）、契约 spec（v0.44）与 ADR-0028、frontmatter 折叠、让位收窄为实际替换区间、围栏与 Setext 折叠、单元格内联子集收口、内核任务列表块、视觉基线真正覆盖新语法（57 张零容差复验）、E1 三脚本与 perf 证据入库 | 施工记录在版本分支提交信息中（无独立 archive/） |
 
 ## 推荐阅读顺序
 
@@ -32,7 +33,7 @@
 3. **spec**：不可妥协的契约。
 4. **architecture**：内核与选型。
 5. **roadmap**：节奏与版本。
-6. **当前阶段入口**：M3 已收口（v0.5.0，macOS 技术验收通过），看 [m3/README.md](m3/README.md)、[m3/acceptance.md](m3/acceptance.md) 与 [m3/results.md](m3/results.md)；M2 记录在 [m2/](m2/README.md)。
+6. **当前阶段入口**：M3 已收口（v0.5.0，macOS 技术验收通过），看 [m3/README.md](m3/README.md)、[m3/acceptance.md](m3/acceptance.md) 与 [m3/results.md](m3/results.md)；M3c（编辑器语法体系，v0.7.0 + 收口补丁 v0.7.1）看 [m3c/README.md](m3c/README.md)、[m3c/acceptance.md](m3c/acceptance.md) 与 [m3c/results.md](m3c/results.md)；M2 记录在 [m2/](m2/README.md)。
 7. **decisions / glossary**：历史与术语。
 
 ## 维护规则
