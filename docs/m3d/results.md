@@ -8,19 +8,21 @@
 
 | # | 项 | 预算/口径 | 实测 | 等级 |
 |---|---|---|---|---|
-| 1 | 2k vault 冷启动（debug 测试钩子，索引预热） | < 1000ms（spec §4.1） | 待跑（关闭章节编号不应影响冷启动；与 v0.7.4 的 973ms 对照） | E3 |
-| 2 | 常驻内存 RSS | < 600MB | 待跑 | E3 |
-| 3 | 击键 P95（100 样本） | < 50ms（硬门槛） | 待跑 | E3 |
-| 4 | 长文输入延迟（debug，3 轮 × 50 击键） | 正文 / 公式内 P95 < 50ms | 待跑（与 v0.7.3 的 24ms / 26ms 对照） | E3 |
-| 5 | 视觉回归 | 确定性 | 待跑（全量重拍后 `--threshold 0` 零容差复验） | E1/E3 |
+| 1 | 2k vault 冷启动（debug 测试钩子，索引预热） | < 1000ms（spec §4.1） | **892ms**（与 v0.7.4 的 973ms 同口径；关闭章节编号不影响冷启动） | E3 |
+| 2 | 常驻内存 RSS | < 600MB | **137664 KB ≈ 134MB** | E3 |
+| 3 | 击键 P95（100 样本） | < 50ms（硬门槛） | **24.00ms** | E3 |
+| 4 | 长文输入延迟（debug，3 轮 × 50 击键） | 正文 / 公式内 P95 < 50ms | **本轮未重跑**（v0.7.3 已有同口径证据：正文 p95 中位 24ms / 公式内 26ms，`hard_gate_50ms=PASS`；本轮改动不触碰输入路径） | E3 |
+| 5 | 视觉回归 | 确定性 | **34 状态 = 44 light + 15 dark = 59 张**；全量重拍后 `--threshold 0` 零容差复验 **OK=59**（新增 `34-heading-numbering-on` 开启态对照） | E1/E3 |
 
 ## 2. 证据绑定
 
 | 证据 | head | tree | dirty |
 |---|---|---|---|
 | `gates.txt`（两轮） | 见文件内 `head=` | — | no |
+| `perf-gui/perf-gui.txt` | `3534bcd` | `9339727` | no |
 | `visual-baseline/vb-summary.txt` | 见文件内 `head=` | — | no |
-| `shell-tabs/`、`m2-settings/`、`perf-gui/` | 见各目录内摘要 | — | no |
+| `shell-tabs/`、`m2-settings/` | 见各目录内摘要 | — | no |
+| `shell-tabs/`、`m2-settings/` | 见各目录内摘要 | — | no |
 
 ## 3. 残余与边界
 
@@ -32,6 +34,8 @@
 | 4 | 口径 | release 口径的长文延迟与冷启动硬门槛（`perf-release-blackbox.sh` PARTIAL） | M4 |
 | 5 | 平台 | `visual-baseline-win32/` 随重拍失效 | v1.1 |
 | 6 | 契约 | 导出参数表新增 `numbering?`（缺省 `false`）：插件侧需知晓缺省语义 | 已在 commands.md 登记 |
+| 7 | 脚本 | `accept-m2-settings.sh` / `accept-visual-baseline.sh` 曾出现「未定义变量报错但仍 exit 0」的假绿（`$VAR` 紧跟多字节字符被并入变量名）与误写入的反斜杠引号——**本轮已修**（变量一律 `${}` 界定 + 切换后打印可见回显） | 已闭合 |
+| 8 | 脚本 | `accept-shell-tabs.sh` 首跑撞已知时序抖动（「关闭 b.md tab」未发 marker），复跑通过 | 观察（历史已记录） |
 
 ## 4. M4 输入
 
