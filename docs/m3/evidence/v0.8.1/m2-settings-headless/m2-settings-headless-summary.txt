@@ -1,0 +1,8 @@
+M2 S1 无窗口降级 E1（v0.4.0）
+date=2026-12-08T07:35:11Z
+app=/Users/skahanium/Iris/target/debug/iris-app
+windowed_e1=SKIP（当前会话无 WindowServer 窗口；键鼠/截图需解锁桌面）
+settings_drive=dark/19/70/true
+restart_persisted=true
+vault_sha256_unchanged=true
+ok=E1-degraded

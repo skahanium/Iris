@@ -36,6 +36,8 @@
 | 6 | 契约 | 导出参数表新增 `numbering?`（缺省 `false`）：插件侧需知晓缺省语义 | 已在 commands.md 登记 |
 | 7 | 脚本 | `accept-m2-settings.sh` / `accept-visual-baseline.sh` 曾出现「未定义变量报错但仍 exit 0」的假绿（`$VAR` 紧跟多字节字符被并入变量名）与误写入的反斜杠引号——**本轮已修**（变量一律 `${}` 界定 + 切换后打印可见回显） | 已闭合 |
 | 8 | 脚本 | `accept-shell-tabs.sh` 首跑撞已知时序抖动（「关闭 b.md tab」未发 marker），复跑通过 | 观察（历史已记录） |
+| 9 | 缺陷 | v0.8.0 的 `settings_drive` 第 4 段只认 `on`/`off`，而验收脚本传 `true`/`false`——headless E1 直接失败、窗口版「复位」静默失效（**v0.8.1 已修**：两种写法都认，并给复位加 `reset_ok` 留痕与告警） | 已闭合 |
+| 10 | 证据 | `accept-m3-s4.sh` / `accept-m3-s7.sh` 本轮只改了 `heading_number` 判据分支（按偏好），**未重跑**；两者不在 gates.sh 内 | M4 复跑 |
 
 ## 4. M4 输入
 
@@ -45,5 +47,5 @@
 
 ## 5. 收口动作
 
-- 门禁两轮证据见 `docs/m3/evidence/v0.8.0/gates.txt`；E1 三脚本与 perf 证据见 §2。
-- 合入 `main`（`--no-ff`）+ annotated tag `v0.8.0` + 删除同名版本分支；**push 待用户确认**。
+- 门禁两轮证据见 `docs/m3/evidence/v0.8.0/gates.txt`；E1 三脚本与 perf 证据见 §2；v0.8.1 的修复与复跑证据见 `docs/m3/evidence/v0.8.1/`。
+- `v0.8.0` 与 `v0.8.1`（自查修复）均已合入 `main`（`--no-ff`）+ annotated tag + 删除同名版本分支；**本轮推送**（`v0.8.0` / `v0.8.1`）。
