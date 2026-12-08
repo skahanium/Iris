@@ -2,7 +2,7 @@
 
 > 状态：**v0.9.0（本分支）进行中**——把「砚」从「只兑现了外壳底色」做成一套真的设计语言：外壳零结构线、面差可分辨、hover 可见、朱砂只用于「可跳转的引用」与「当前块」、字号有真层级、浮层有纵深；并把这些变成门禁判据。验收矩阵见 [acceptance.md](acceptance.md)，残余/M4 输入见 [results.md](results.md)。
 > 前置：M3d（v0.8.0–v0.8.1）已合入 `main` 并打 annotated tag、同名分支已删除（[m3d/README.md](../m3d/README.md)）。
-> 契约：[spec.md](../spec.md)（v0.45）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3e](../roadmap.md) · [ADR-0030](../decisions.md) · [设计基线](../design/README.md)
+> 契约：[spec.md](../spec.md)（v0.46）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3e](../roadmap.md) · [ADR-0030](../decisions.md) · [设计基线](../design/README.md)
 
 ## 1. 范围
 

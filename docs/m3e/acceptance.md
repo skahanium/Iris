@@ -2,7 +2,7 @@
 
 > 日期：2026-12-08 · 结论：**施工中**——本表是 M3e 唯一 pass/fail/证据矩阵，残余与 v0.10.0 输入只在 [results.md](results.md)。
 > 机器：Apple Silicon（M 系）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟。
-> 基线：`v0.9.0` 版本分支 · 契约：[spec](../spec.md)（v0.45）· [commands](../commands.md) · [platforms](../platforms.md) · [ADR-0030](../decisions.md)
+> 基线：`v0.9.0` 版本分支 · 契约：[spec](../spec.md)（v0.46）· [commands](../commands.md) · [platforms](../platforms.md) · [ADR-0030](../decisions.md)
 > 证据：`docs/m3e/evidence/v0.9.0/`（门禁原始输出 `gates.txt`、视觉基线重拍与零容差复验、E1 脚本；不覆盖 v0.5.0–v0.8.1 历史证据）。
 
 ## 1. 契约与门禁（先于实现）
