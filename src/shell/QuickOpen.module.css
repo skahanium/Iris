@@ -52,7 +52,6 @@
 
 .selected {
   background: var(--raised);
-  box-shadow: var(--selected-line);
 }
 
 .title {

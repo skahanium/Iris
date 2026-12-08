@@ -58,7 +58,7 @@ describe("TopBar", () => {
     expect(props.onCreate).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "收起侧栏" }));
     expect(props.onToggleSidebar).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "面板" }));
+    fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
     expect(props.onTogglePanel).toHaveBeenCalledTimes(1);
   });
 
@@ -72,7 +72,7 @@ describe("TopBar", () => {
 
   it("窄屏面板不可用时保留按钮但禁用", () => {
     renderBar({ panelAvailable: false, panelOpen: false });
-    const panel = screen.getByRole("button", { name: "面板" });
+    const panel = screen.getByRole("button", { name: "展开面板" });
     expect(panel.hasAttribute("disabled")).toBe(true);
     expect(panel.getAttribute("aria-expanded")).toBe("false");
   });

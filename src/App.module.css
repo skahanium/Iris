@@ -6,9 +6,8 @@
 
 /*
  * Windows 自绘标题栏（ADR-0026）：decorations:false + shadow:false 下窗口没有系统边框与
- * Win11 圆角，用 1px 发丝描边收边。不用 inset box-shadow——它画在子元素之下，会被 TopBar /
- * 正文 / 状态栏的不透明背景整个盖住（实测不可见）；真实 border 由子元素让位（全局
- * border-box，外框尺寸不变）。最大化时改透明色而非移除，几何保持一致。
+ * Win11 圆角，用 1px 描边收边。这是**窗口边缘**（应用外轮廓），不是外壳内部结构线，
+ * 因此保留。最大化时改透明色而非移除，几何保持一致。
  */
 .app[data-platform="windows"] {
   border: var(--line);
@@ -30,23 +29,22 @@
  * 内容退出 a11y 树与焦点序，等价于 hidden 的可访问性效果）。
  * 宽度由 App.tsx 以 inline `--sidebar-w` 注入（此前是 inline `width`，class 无法
  * 覆盖 inline，所以收起的 `width: 0` 必须靠 CSS 变量）。
+ *
+ * v0.9.0：删掉 `border-right`——侧栏（--shell）与正文（--paper）差 1.27:1，面差自己
+ * 就是分隔，不需要线。
  */
 .sidebar {
   width: var(--sidebar-w);
   flex-shrink: 0;
   overflow: hidden;
-  border-right: var(--line);
   background: var(--shell);
   display: flex;
   flex-direction: column;
-  transition:
-    width var(--dur-base) var(--ease),
-    border-color var(--dur-base) var(--ease);
+  transition: width var(--dur-base) var(--ease);
 }
 
 .sidebar[data-collapsed="true"] {
   width: 0;
-  border-right-color: transparent;
 }
 
 /* 拖拽进行中禁用过渡（spec §3.5）：Resizer 在 pointerdown/up 期间给根打标记。 */
@@ -94,23 +92,133 @@
   overflow: auto;
 }
 
+/*
+ * 空态（v0.9.0）：此前是一小段居中灰字浮在巨大空白里，应用唯一的入口动作藏在 ⌘O。
+ * 现在是「标题 + 一句话说清这个应用做什么 + 主按钮 + 最近打开」，左对齐、限宽 52ch。
+ */
 .contentEmpty {
-  margin-top: 22vh;
-  max-width: 42ch;
-  text-align: center;
+  margin: auto 0;
+  padding: var(--sp-14) var(--sp-6);
+  width: min(52ch, 100%);
 }
 
 .emptyTitle {
-  margin: 0 0 var(--sp-2);
+  margin: 0 0 var(--sp-3);
   font-family: var(--font-prose);
-  font-size: var(--fs-prose);
-  line-height: var(--lh-prose);
+  font-size: var(--fs-40);
+  line-height: var(--lh-head);
+  letter-spacing: -0.02em;
+  font-weight: var(--fw-semibold);
+  color: var(--ink);
+}
+
+/* 「未选择文档」这类次级空态没有主行动按钮，标题降一档 */
+.emptyTitleSmall {
+  font-size: var(--fs-28);
 }
 
 .emptyHint {
-  margin: 0;
+  margin: 0 0 var(--sp-6);
+  font-size: var(--fs-14);
+  line-height: var(--lh-ui);
   color: var(--text-secondary);
-  line-height: var(--lh-prose);
+}
+
+.emptyActions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-10);
+}
+
+.emptyPrimary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--control-h-lg);
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-ui);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.emptyPrimary:hover {
+  background: color-mix(in srgb, var(--ink) 86%, var(--paper));
+}
+
+.emptyPrimary:active {
+  transform: translateY(1px);
+}
+
+.emptyPrimary svg {
+  width: 16px;
+  height: 16px;
+}
+
+.emptyKeyHint {
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+}
+
+.emptyRecent {
+  border-top: 1px solid var(--line);
+  padding-top: var(--sp-4);
+}
+
+.emptyRecentHead {
+  font-size: var(--fs-12);
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+  margin-bottom: var(--sp-2);
+}
+
+.emptyRecentRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-2);
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.emptyRecentRow:hover {
+  background: var(--shell);
+}
+
+.emptyRecentRow svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted);
+}
+
+.emptyRecentName {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-13);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emptyRecentMeta {
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .toast {
@@ -201,6 +309,7 @@
  * v0.6.0 S1：原先一个 .externalBar 服务两种状态——「文件已在外部删除或移动」（错误）
  * 与「正在打开文件夹并建立索引」（提示）。共用 --accent 使两者视觉上不可区分，
  * 也让「状态」与「品牌」混在一起。拆成两个类，各自取语义色。
+ * v0.9.0：删掉 `border-bottom`——提示条有自己的语义面色，与纸面的面差就是分隔。
  */
 .externalBar,
 .indexingBar {
@@ -208,7 +317,6 @@
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
-  border-bottom: var(--line);
   font-size: var(--fs-12);
 }
 
@@ -238,7 +346,6 @@
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
-  border-bottom: var(--line);
   background: var(--shell);
   color: var(--text-secondary);
   font-size: var(--fs-12);
@@ -247,9 +354,9 @@
 .viewSourceBar button {
   margin-left: auto;
   padding: var(--sp-1) var(--sp-3);
-  border: var(--line);
+  border: var(--border-control);
   border-radius: var(--r-1);
-  background: transparent;
+  background: var(--paper);
   color: var(--ink);
   font-size: var(--fs-12);
   cursor: pointer;
@@ -266,7 +373,10 @@
   }
 
   .contentEmpty {
-    margin-top: 12vh;
-    padding: 0 var(--sp-4);
+    padding: var(--sp-6) var(--sp-4);
+  }
+
+  .emptyTitle {
+    font-size: var(--fs-28);
   }
 }

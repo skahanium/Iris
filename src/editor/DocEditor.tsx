@@ -359,7 +359,6 @@ const EDITOR_THEME_SPEC = {
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
     background: "var(--raised)",
-    boxShadow: "var(--selected-line)",
     color: "var(--ink)",
   },
   ".cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail": {

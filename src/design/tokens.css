@@ -41,7 +41,6 @@ textarea {
    * 判据：相邻面 ≥ 1.2:1（`check-design-consistency.sh` 规则 14，浅/深双档）。
    */
   --raised: #fefdfb; /* 浮层底与外壳上的选中 pill（= 纸） */
-  --well: #e6e2da; /* 凹陷：外壳上的轨道 / 槽（= 外壳色，落在纸面上才可辨） */
 
   /* —— 墨：三档 —— */
   --ink: #1b1a18; /* 正文与主 UI 文字：paper 17.11:1 / shell 13.46:1 */
@@ -122,7 +121,6 @@ textarea {
   --fs-13: 13px; /* UI 基准：侧栏行 / 按钮 / 标签 */
   --fs-14: 14px; /* 面板标题 / 列表强调 */
   --fs-prose: 17px; /* 正文（应用级偏好可覆盖，15–21px） */
-  --fs-22: 22px; /* 正文 H2 */
   --fs-28: 28px; /* 正文 H1 / 文档标题 */
   --fs-40: 40px; /* 首次启动标题 */
 
@@ -211,7 +209,6 @@ textarea {
   /* 正文页最小左右留白；正文栏 + 页边槽作为一个整体居中 */
   --content-gutter: 20px;
   /* 页边槽：正文栏右侧承载页边注（窄屏退化为文末注） */
-  --margin-slot-w: 128px;
   --margin-note-w: 104px;
 }
 
@@ -220,7 +217,6 @@ textarea {
   --paper: #2a2b30;
   --shell: #17181a; /* paper ↔ shell 1.26:1 */
   --raised: #34353a; /* 选中 / 浮层：shell ↔ raised 1.45:1 */
-  --well: #17181a;
   --ink: #ece8e0; /* paper 11.56:1 / shell 14.54:1 */
   --text-secondary: #b7b2a8; /* paper 6.69:1 / shell 8.42:1 */
   --muted: #8d887f; /* paper 4.01:1 / shell 5.04:1 */

@@ -1,3 +1,7 @@
+/* 文件栏（v0.9.0 单窗格递归树）。
+   此前是「文件夹树 + 文件清单」上下两个窗格：上窗格常空 40% 高度、下窗格另有一套
+   工具栏与分隔条。现在一棵递归树 + 一个库头 + 一个常驻筛选框，外壳零结构线。 */
+
 .wrap {
   display: flex;
   flex-direction: column;
@@ -10,42 +14,39 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  padding: 0 var(--sp-2) var(--sp-2);
 }
 
-
-.folderPane {
-  display: flex;
-  flex-direction: column;
-  min-height: 80px;
-  overflow: visible;
-  flex-shrink: 0;
-}
-
-.folderPaneFull {
-  flex: 1;
-}
-
-.folderToolbar,
-.fileToolbar {
-  flex-shrink: 0;
+/* —— 库头：库名 + 笔记数 + 两个动作 —— */
+.head {
   display: flex;
   align-items: center;
-  gap: var(--sp-1);
-  height: var(--row-h);
+  gap: var(--sp-2);
+  height: 40px;
   padding: 0 var(--sp-2);
-  border-bottom: var(--line);
-  background: transparent;
+  flex-shrink: 0;
 }
 
-.folderToolbar {
-  justify-content: flex-start;
+.headTitle {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.fileToolbar {
-  justify-content: flex-start;
+.headCount {
+  flex: none;
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
 }
 
-.toolbarGrow {
+.headGrow {
   flex: 1;
   min-width: var(--sp-1);
 }
@@ -55,8 +56,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--icon-btn);
+  height: var(--icon-btn);
   padding: 0;
   border: none;
   border-radius: var(--r-1);
@@ -69,26 +70,403 @@
 }
 
 .toolButton:hover,
-.toolButton:focus-visible,
-.toolButton[aria-expanded="true"] {
+.toolButton:focus-visible {
   color: var(--ink);
   background: var(--hover);
-}
-
-/*
- * v0.6.0 S6：aria-pressed 是**开关态**（递归显示子文件夹），此前与 hover 共用
- * --hover——开着和悬停看起来一样。改为 --raised。
- * 不加左线：24×24 的方形图标按钮上左线无意义（左线是列表行的行首标记）。
- */
-.toolButton[aria-pressed="true"] {
-  color: var(--ink);
-  background: var(--raised);
 }
 
 .toolButton:active {
   background: var(--press);
 }
 
+/* —— 筛选框：常驻（此前藏在「搜索文件」按钮后）—— */
+.filter {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--control-h);
+  margin: 0 var(--sp-1) var(--sp-2);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-1);
+  background: var(--paper);
+  color: var(--text-secondary);
+}
+
+.filter svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.filterInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  outline: none;
+}
+
+.filterInput::placeholder {
+  color: var(--text-secondary);
+}
+
+/* —— 分区标签 —— */
+.secLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-3) var(--sp-2) var(--sp-1);
+  font-size: var(--fs-12);
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+
+.secCount {
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 树 —— */
+.treeWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.treeScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline-offset: -2px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-px);
+}
+
+.focusBack {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: var(--control-h);
+  padding: 0 var(--sp-2);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.focusBack:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.focusBackIcon {
+  transform: rotate(180deg);
+}
+
+/* 文件夹行与文件行共用行高与内边距，层级只由缩进表达 */
+.folder,
+.cursorFolder,
+.selectedFolder,
+.doc,
+.cursorDoc,
+.selectedDoc {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--row-h);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-1);
+  font-size: var(--fs-13);
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.folder[data-depth="1"],
+.cursorFolder[data-depth="1"],
+.selectedFolder[data-depth="1"],
+.doc[data-depth="1"],
+.cursorDoc[data-depth="1"],
+.selectedDoc[data-depth="1"] {
+  padding-left: var(--sp-5);
+}
+
+.folder[data-depth="2"],
+.cursorFolder[data-depth="2"],
+.selectedFolder[data-depth="2"],
+.doc[data-depth="2"],
+.cursorDoc[data-depth="2"],
+.selectedDoc[data-depth="2"] {
+  padding-left: var(--sp-8);
+}
+
+.folder[data-depth="3"],
+.cursorFolder[data-depth="3"],
+.selectedFolder[data-depth="3"],
+.doc[data-depth="3"],
+.cursorDoc[data-depth="3"],
+.selectedDoc[data-depth="3"] {
+  padding-left: var(--sp-10);
+}
+
+.folder:hover,
+.doc:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* 键盘光标：hover 底 + 一圈墨色环（与 hover 可区分） */
+.cursorFolder,
+.cursorDoc {
+  background: var(--hover);
+  box-shadow: var(--cursor-ring);
+  color: var(--ink);
+}
+
+/* 选中：一块纸白（面表达），不再用朱砂左线 + 粉底 */
+.selectedFolder,
+.selectedDoc {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}
+
+.folder > svg,
+.cursorFolder > svg,
+.selectedFolder > svg,
+.doc > svg,
+.cursorDoc > svg,
+.selectedDoc > svg {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.caret,
+.caretSpacer {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+}
+
+.caret {
+  position: relative;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.caret::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+.caret:hover {
+  color: var(--ink);
+}
+
+.caretIcon {
+  transition: transform var(--dur-base) var(--ease);
+}
+
+.caretIcon[data-open="true"] {
+  transform: rotate(90deg);
+}
+
+.folderLabel,
+.fileName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.count {
+  flex-shrink: 0;
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.ext {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 16px;
+  padding: 0 var(--sp-1);
+  border: var(--border-control);
+  border-radius: var(--r-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: 1;
+  color: var(--text-secondary);
+  text-transform: lowercase;
+}
+
+.rowAction {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-btn);
+  height: var(--icon-btn);
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-secondary);
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.doc:hover .rowAction,
+.selectedDoc:hover .rowAction,
+.cursorDoc:hover .rowAction,
+.rowAction:focus-visible {
+  opacity: 1;
+}
+
+.rowAction:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.empty {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-2);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+/* —— 视图分区（v0.9.0：移到文件之下——文件是主内容，视图是二级索引）—— */
+.dbSection {
+  flex: 0 0 auto;
+  padding-bottom: var(--sp-2);
+}
+
+.dbList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.dbItem {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  height: var(--row-h);
+  padding: 0 var(--sp-2);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-13);
+  letter-spacing: 0.02em;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--r-1);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.dbItem:hover,
+.dbItem:focus-visible {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.dbItemSelected,
+.dbItemSelected:hover,
+.dbItemSelected:focus-visible {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}
+
+.dbIcon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-secondary);
+}
+
+.dbName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dbEmpty {
+  padding: var(--sp-1) var(--sp-2) var(--sp-2);
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+}
+
+.dbCreate {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  height: var(--row-h);
+  padding: 0 var(--sp-2);
+  border: none;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.dbCreate:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.assetBar {
+  flex-shrink: 0;
+  padding: var(--sp-1) var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* —— 菜单 —— */
 .menuAnchor {
   position: relative;
   display: inline-flex;
@@ -98,11 +476,10 @@
   position: absolute;
   top: calc(100% + var(--sp-2));
   z-index: var(--z-menu);
-  min-width: 168px;
+  min-width: 180px;
   display: flex;
   flex-direction: column;
   padding: var(--sp-1);
-  border: var(--line);
   border-radius: var(--r-2);
   background: var(--paper);
   box-shadow: var(--shadow-menu);
@@ -135,13 +512,12 @@
 }
 
 .menu button:hover {
-  background: var(--hover);
+  background: var(--shell);
 }
 
-/* v0.6.0 S6：菜单项的勾选态此前与 hover 共用 --hover；统一为底 + 左线。 */
 .menu button[aria-checked="true"] {
-  background: var(--raised);
-  box-shadow: var(--selected-line);
+  background: var(--shell);
+  font-weight: var(--fw-medium);
 }
 
 .menuMark {
@@ -150,359 +526,27 @@
   align-items: center;
   justify-content: center;
   width: 14px;
-  color: var(--accent);
-}
-
-.treeWrap {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.treeScroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: var(--sp-2) var(--sp-2) var(--sp-2);
-  outline-offset: -2px;
-}
-
-.folder,
-.cursorFolder,
-.selectedFolder {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: var(--row-h);
-  padding: 0 var(--sp-2) 0 var(--sp-1);
-  border-radius: var(--r-1);
-  color: var(--ink);
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
-  transition:
-    background-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
-}
-
-.folder[aria-level="1"],
-.cursorFolder[aria-level="1"],
-.selectedFolder[aria-level="1"] {
-  font-weight: var(--fw-semibold);
-}
-
-.folder:hover {
-  background: var(--hover);
-}
-
-.cursorFolder {
-  background: var(--state-cursor);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
   color: var(--ink);
 }
 
-.selectedFolder {
-  background: var(--raised);
-  box-shadow: var(--selected-line);
-  color: var(--ink);
-  font-weight: var(--fw-medium);
-}
-
-
-.cursorFolder:hover {
-  background: var(--raised);
-}
-
-.selectedFolder:hover {
-  background: var(--press);
-}
-
-.caret,
-.caretSpacer {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  color: var(--muted);
-}
-
-.caret {
-  position: relative;
-  cursor: pointer;
-  transition: color var(--dur-fast) var(--ease);
-}
-
-
-.caretIcon {
-  transition: transform var(--dur-base) var(--ease);
-}
-
-.caretIcon[data-open="true"] {
-  transform: rotate(90deg);
-}
-
-
-.caret::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-}
-
-.caret:hover {
-  color: var(--accent);
-}
-
-.folder > svg,
-.cursorFolder > svg,
-.selectedFolder > svg,
-.doc > svg,
-.cursorDoc > svg,
-.selectedDoc > svg {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-
-.folderLabel {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.count {
-  flex-shrink: 0;
-  margin-left: var(--sp-1);
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  font-weight: var(--fw-regular);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-
-.focusBack {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  height: var(--control-h);
-  padding: 0 var(--sp-2);
-  border: none;
-  background: transparent;
-  color: var(--accent);
-  font-family: var(--font-ui);
-  font-size: var(--fs-12);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease);
-}
-
-.focusBack:hover {
-  background: var(--hover);
-}
-
-.focusBackIcon {
-  transform: rotate(180deg);
-}
-
-
-.divider {
-  margin: 0 var(--sp-2);
-  background: transparent;
-}
-
-.divider::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  /*
-   * 父盒高 7px：`top: 50%` 落在 3.5px，1px 线跨 [3.5, 4.5] —— 1x 屏上被抗锯齿成
-   * 2px 灰雾，比其它所有 border-bottom（落整数像素）更粗更糊。取 3px 落整数像素。
-   */
-  top: 3px;
+.menuSep {
   height: 1px;
-  background: var(--line);
-  transition: background-color var(--dur-fast) var(--ease);
-}
-
-.divider::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 18px;
-  height: 3px;
-  transform: translate(-50%, -50%);
-  border-radius: var(--r-pill);
-  background: radial-gradient(circle, var(--accent) 1px, transparent 1.2px) 0 0 /
-    6px 3px repeat-x;
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease);
-}
-
-.divider:hover::before,
-.divider:active::before,
-.divider:focus-visible::before {
-  background: color-mix(in srgb, var(--accent) 55%, var(--line));
-}
-
-.divider:hover::after,
-.divider:active::after,
-.divider:focus-visible::after {
-  opacity: 0.8;
-}
-
-
-.filePane {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 160px;
-}
-
-.searchInput {
-  flex-shrink: 0;
-  height: var(--control-h);
   margin: var(--sp-1) var(--sp-2);
-  padding: 0 var(--sp-2);
-  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--line 只有 1.3:1 */
-  border: 1px solid var(--text-secondary);
+  background: var(--line);
+}
+
+/* —— 扫描警告 —— */
+.warnBox {
+  flex-shrink: 0;
+  margin: var(--sp-2) var(--sp-2) 0;
   border-radius: var(--r-1);
   background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: var(--fs-12);
-}
-
-.searchInput:focus-visible {
-  outline: var(--focus-outline);
-  outline-offset: -1px;
-}
-
-.folderTitle {
-  flex-shrink: 0;
-  height: var(--control-h);
-  padding: 0 var(--sp-2);
-  font-family: var(--font-ui);
-  font-size: var(--fs-13);
-  font-weight: var(--fw-semibold);
-  line-height: var(--control-h);
-  text-align: left;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.fileList {
-  flex: 1;
-  overflow: auto;
-  padding: 0 var(--sp-2) var(--sp-2);
-  outline-offset: -2px;
-}
-
-.doc,
-.cursorDoc,
-.selectedDoc {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: var(--row-h);
-  padding: 0 var(--sp-2);
-  border-bottom: var(--line);
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  color: var(--text-secondary);
-  transition:
-    background-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
-}
-
-.doc:hover {
-  background: var(--hover);
-}
-
-.cursorDoc {
-  background: var(--state-cursor);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
-  color: var(--ink);
-}
-
-.selectedDoc {
-  background: var(--raised);
-  box-shadow: var(--selected-line);
-  color: var(--ink);
-  font-weight: var(--fw-medium);
-}
-
-
-.cursorDoc:hover {
-  background: var(--raised);
-}
-
-.selectedDoc:hover {
-  background: var(--press);
-}
-
-.fileName {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-
-.ext {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 26px;
-  height: 16px;
-  padding: 0 var(--sp-1);
-  border: var(--line);
-  border-radius: var(--r-1);
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  line-height: 1;
-  color: var(--text-secondary);
-  text-transform: lowercase;
-}
-
-.assetBar {
-  flex-shrink: 0;
-  padding: var(--sp-1) var(--sp-3);
-  border-top: var(--line);
-  font-family: var(--font-mono);
-  font-size: var(--fs-12);
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.empty {
-  margin: 0;
-  padding: var(--sp-3);
-  color: var(--text-secondary);
-  font-size: var(--fs-12);
-}
-
-.warnBox {
-  border-bottom: var(--line);
-  background: color-mix(in srgb, var(--paper) 42%, var(--shell));
 }
 
 .warnToggle {
   width: 100%;
-  min-width: 24px;
-  min-height: 24px;
-  padding: var(--sp-2) var(--sp-3);
+  min-height: var(--icon-btn);
+  padding: var(--sp-1) var(--sp-2);
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -520,7 +564,7 @@
 .warnList {
   list-style: none;
   margin: 0;
-  padding: 0 var(--sp-3) var(--sp-2);
+  padding: 0 var(--sp-2) var(--sp-2);
   font-size: var(--fs-12);
   color: var(--text-secondary);
   max-height: 160px;
@@ -531,7 +575,6 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-1) 0;
-  border-top: var(--line);
 }
 
 .warnKind {
@@ -550,50 +593,7 @@
   word-break: break-all;
 }
 
-.dialogTitle {
-  margin: 0 0 var(--sp-2);
-  font-family: var(--font-ui);
-  font-size: var(--fs-14);
-  font-weight: var(--fw-semibold);
-}
-
-.dialogHint {
-  margin: 0 0 var(--sp-2);
-  color: var(--text-secondary);
-  font-size: var(--fs-12);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dialogInput {
-  width: 100%;
-  height: var(--control-h-lg);
-  padding: 0 var(--sp-2);
-  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--line 只有 1.3:1 */
-  border: 1px solid var(--text-secondary);
-  border-radius: var(--r-1);
-  background: var(--shell);
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: var(--fs-12);
-}
-
-.dialogError {
-  margin: var(--sp-2) 0 0;
-  color: var(--danger);
-  font-size: var(--fs-12);
-}
-
-.dialogActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--sp-2);
-  margin-top: var(--sp-4);
-}
-
-
-
+/* —— 文件操作菜单 —— */
 .contextMenu {
   position: fixed;
   z-index: var(--z-menu);
@@ -601,7 +601,6 @@
   display: flex;
   flex-direction: column;
   padding: var(--sp-1);
-  border: var(--line);
   border-radius: var(--r-2);
   background: var(--paper);
   box-shadow: var(--shadow-menu);
@@ -621,136 +620,58 @@
   font-family: var(--font-ui);
   font-size: var(--fs-12);
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .contextMenu button:hover {
-  background: var(--hover);
+  background: var(--shell);
 }
 
-.rowAction {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  /* spec §3.5：可交互图标按钮 24×24px（此前 22×20） */
-  width: 24px;
-  height: 24px;
-  margin-left: auto;
-  padding: 0;
-  border: none;
-  border-radius: var(--r-1);
-  background: transparent;
-  color: var(--text-secondary);
-  opacity: 0;
-  cursor: pointer;
-}
-
-.doc:hover .rowAction,
-.selectedDoc:hover .rowAction,
-.cursorDoc:hover .rowAction,
-.rowAction:focus-visible {
-  opacity: 1;
-}
-
-.rowAction:hover {
-  color: var(--ink);
-  background: var(--hover);
-}
-
-
-.dbSection {
-  border-bottom: var(--line);
-  flex: 0 0 auto;
-}
-
-.dbHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: var(--row-h);
-  padding: 0 var(--sp-2);
-}
-
-.dbTitle {
-  font-size: var(--fs-12);
+/* —— 新建文件夹对话框 —— */
+.dialogTitle {
+  margin: 0 0 var(--sp-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-14);
   font-weight: var(--fw-semibold);
-  letter-spacing: 0.04em;
-  /* 分区标题是可读文本：--muted（3.19:1）不达 AA，tokens.css:32 明写只留给图标/装饰 */
+}
+
+.dialogHint {
+  margin: 0 0 var(--sp-2);
   color: var(--text-secondary);
-}
-
-.dbList {
-  list-style: none;
-  margin: 0;
-  padding: 0 var(--sp-1) var(--sp-1);
-  max-height: 120px;
-  overflow-y: auto;
-}
-
-.dbItem {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  width: 100%;
-  height: var(--row-h);
-  padding: 0 var(--sp-2);
-  border: none;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
   font-size: var(--fs-12);
-  text-align: left;
-  cursor: pointer;
-  border-radius: var(--r-1);
-  transition:
-    background-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
-}
-
-.dbItem:hover,
-.dbItem:focus-visible {
-  background: var(--hover);
-}
-
-
-.dbItemSelected {
-  background: var(--raised);
-  box-shadow: var(--selected-line);
-}
-
-.dbItemSelected:hover,
-.dbItemSelected:focus-visible {
-  background: var(--press);
-}
-
-.dbIcon {
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-secondary);
-}
-
-.dbName {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dbEmpty {
-  padding: var(--sp-1) var(--sp-3) var(--sp-2);
-  font-size: var(--fs-12);
-  color: var(--text-secondary);
+.dialogInput {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--sp-2);
+  border: var(--border-control);
+  border-radius: var(--r-1);
+  background: var(--shell);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-13);
 }
 
+.dialogError {
+  margin: var(--sp-2) 0 0;
+  color: var(--danger);
+  font-size: var(--fs-12);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+}
 
 @media (max-width: 520px) {
-  .folderToolbar,
-  .fileToolbar {
-    flex-wrap: wrap;
+  .head {
     height: auto;
     padding: var(--sp-1) var(--sp-2);
-  }
-
-  .dbList {
-    max-height: 88px;
   }
 }

@@ -66,13 +66,13 @@ function setup(
   return { onOpen, onCreateDoc, onCreateFolder, rerender };
 }
 
-describe("FileTree 双栏浏览器（S5）", () => {
-  it("上格文件夹树（名称/计数），下格当前文件夹清单（md 去扩展名、附件徽标）", () => {
+describe("FileTree 单窗格递归树（v0.9.0）", () => {
+  it("默认展开一级：文件夹（名称/计数）与其下文件（md 去扩展名、附件徽标）同树", () => {
     setup();
     expect(screen.getByRole("treeitem", { name: /vault/ })).toBeTruthy();
     expect(screen.getByText("sub")).toBeTruthy();
     expect(screen.getByText("a")).toBeTruthy();
-    fireEvent.click(screen.getByText("sub"));
+    // sub 默认展开 → 其下文件直接可见，无需先「选中文件夹」
     expect(screen.getByText("x")).toBeTruthy();
     expect(screen.getByText("png")).toBeTruthy();
   });
@@ -99,7 +99,6 @@ describe("FileTree 双栏浏览器（S5）", () => {
 
   it("切换文档清除附件只读条", () => {
     const { rerender } = setup();
-    fireEvent.click(screen.getByText("sub"));
     fireEvent.click(screen.getByText("png"));
     expect(screen.getByRole("status").textContent).toContain("sub/fig.png");
     rerender({ selected: "sub/x.md" });
@@ -108,7 +107,6 @@ describe("FileTree 双栏浏览器（S5）", () => {
 
   it("当前文件夹被删除后回退到根", () => {
     const { rerender } = setup();
-    fireEvent.click(screen.getByText("sub"));
     expect(screen.getByText("x")).toBeTruthy();
     rerender({ entries: entries.filter((e) => !e.rel_path.startsWith("sub/")) });
     expect(screen.queryByText("x")).toBeNull();
@@ -117,12 +115,11 @@ describe("FileTree 双栏浏览器（S5）", () => {
 
   it("点击 md 触发 onOpen；点击附件只显示路径，不打开", () => {
     const { onOpen } = setup();
-    fireEvent.click(screen.getByText("sub"));
     fireEvent.click(screen.getByText("png"));
     expect(onOpen).not.toHaveBeenCalled();
     expect(screen.getByRole("status").textContent).toContain("sub/fig.png");
     expect(
-      screen.getByText("png").closest('[role="option"]')?.getAttribute("aria-selected"),
+      screen.getByText("png").closest('[role="treeitem"]')?.getAttribute("aria-selected"),
     ).toBe("true");
     fireEvent.click(screen.getByText("x"));
     expect(onOpen).toHaveBeenCalledWith(
@@ -130,26 +127,18 @@ describe("FileTree 双栏浏览器（S5）", () => {
     );
   });
 
-  it("树与文件清单各自支持方向键/Home/End/Enter", async () => {
+  it("单窗格一套键盘导航：方向键/Home/End/Enter 覆盖文件夹与文件", async () => {
     const { onOpen } = setup({ folders: ["sub/child"] });
     const tree = screen.getByRole("tree");
     tree.focus();
     fireEvent.keyDown(tree, { key: "ArrowDown" }); // root → sub
-    const sub = within(tree).getByText("sub").closest('[role="treeitem"]')!;
-    expect(sub.getAttribute("data-selected")).toBe("true");
-    fireEvent.keyDown(tree, { key: "Enter" }); // 打开 sub 并折叠
-    await waitFor(() =>
-      expect(
-        within(tree).getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-expanded"),
-      ).toBe("false"),
-    );
-    expect(screen.getByText("x")).toBeTruthy();
-
-    const list = screen.getByRole("listbox");
-    list.focus();
-    fireEvent.keyDown(list, { key: "End" }); // 最后一个：fig.png
-    fireEvent.keyDown(list, { key: "ArrowUp" }); // x.md
-    fireEvent.keyDown(list, { key: "Enter" });
+    expect(
+      within(tree).getByText("sub").closest('[role="treeitem"]')?.getAttribute("data-selected"),
+    ).toBe("true");
+    fireEvent.keyDown(tree, { key: "End" }); // 最后一行：根层 a.md
+    fireEvent.keyDown(tree, { key: "ArrowUp" }); // sub/fig.png
+    fireEvent.keyDown(tree, { key: "ArrowUp" }); // sub/x.md
+    fireEvent.keyDown(tree, { key: "Enter" });
     expect(onOpen).toHaveBeenCalledWith(
       expect.objectContaining({ rel_path: "sub/x.md" }),
     );
@@ -167,41 +156,42 @@ describe("FileTree 双栏浏览器（S5）", () => {
   it("选中态：selected 的 md 高亮", () => {
     setup({ selected: "a.md" });
     expect(
-      screen.getByText("a").closest('[role="option"]')?.getAttribute("aria-selected"),
+      screen.getByText("a").closest('[role="treeitem"]')?.getAttribute("aria-selected"),
     ).toBe("true");
   });
 
-  it("空清单显示空态", () => {
+  it("空库显示空态", () => {
     setup({ entries: [] });
-    expect(screen.getByText("这个文件夹里还没有文件。")).toBeTruthy();
+    expect(screen.getByText("这个库里还没有笔记。")).toBeTruthy();
   });
 
-  it("两条工具条、文件夹标题与单线分隔结构", () => {
+  it("单窗格结构：库头 + 筛选 + 一棵树，无分隔条与第二工具栏", () => {
     setup({ folders: ["empty"] });
-    expect(screen.getByRole("toolbar", { name: "文件夹工具" })).toBeTruthy();
-    expect(screen.getByRole("toolbar", { name: "文件工具" })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: "筛选笔记" })).toBeTruthy();
+    expect(screen.getByRole("tree", { name: "文件树" })).toBeTruthy();
+    expect(screen.queryByRole("toolbar", { name: "文件夹工具" })).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "文件工具" })).toBeNull();
+    expect(document.querySelector("[data-tree-divider]")).toBeNull();
     expect(screen.getByText("empty")).toBeTruthy();
-    expect(screen.getByText("vault", { selector: "[data-folder-title]" })).toBeTruthy();
-    expect(document.querySelector('[role="separator"]')).toBeTruthy();
   });
 
-  it("全部折叠/展开与文件夹排序", () => {
+  it("全部折叠/展开与文件夹排序都在「更多」菜单里", () => {
     setup({ folders: ["sub/child"] });
     const sub = screen.getByText("sub").closest('[role="treeitem"]')!;
-    fireEvent.click(screen.getByRole("button", { name: "全部折叠" }));
+    fireEvent.click(screen.getByRole("button", { name: "排序与更多" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "全部折叠" }));
     expect(sub.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(screen.getByRole("button", { name: "全部展开" }));
+    fireEvent.click(screen.getByRole("button", { name: "排序与更多" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "全部展开" }));
     expect(sub.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "文件夹排序" }));
+    fireEvent.click(screen.getByRole("button", { name: "排序与更多" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "条目数 多→少" }));
     expect(screen.getByText("sub")).toBeTruthy();
   });
 
-  it("文件搜索只过滤文件列表，不触发树折叠", () => {
+  it("筛选只过滤文件，不触发树折叠", () => {
     setup({ folders: ["sub/child"] });
-    fireEvent.click(screen.getByText("sub"));
-    fireEvent.click(screen.getByRole("button", { name: "搜索文件" }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "搜索文件" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "筛选笔记" }), {
       target: { value: "x" },
     });
     expect(screen.getByText("x")).toBeTruthy();
@@ -210,21 +200,20 @@ describe("FileTree 双栏浏览器（S5）", () => {
     expect(sub.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("眼睛递归包含子文件夹文件；关闭文件面板后可显式重开", () => {
+  it("嵌套：展开文件夹即见其下文件，折叠后隐藏", () => {
     setup({
       entries: [
         ...entries,
         { rel_path: "sub/deep/y.md", kind: "md", size: 1, mtime_ms: 0, tags: [] },
       ],
+      folders: ["sub/deep"],
     });
-    fireEvent.click(screen.getByText("sub"));
+    // 默认展开一级：sub 展开 → 其下文件与子文件夹可见
+    expect(screen.getByText("x")).toBeTruthy();
+    expect(screen.getByText("deep")).toBeTruthy();
+    // deep 默认折叠 → 其下文件不可见
     expect(screen.queryByText("y")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "关闭文件面板" }));
-    expect(screen.queryByRole("toolbar", { name: "文件工具" })).toBeNull();
-    const reopen = screen.getByRole("button", { name: "显示文件清单" });
-    fireEvent.click(reopen);
-    expect(screen.getByRole("toolbar", { name: "文件工具" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "显示子文件夹文件" }));
+    fireEvent.click(screen.getByText("deep"));
     expect(screen.getByText("y")).toBeTruthy();
   });
 
@@ -233,7 +222,8 @@ describe("FileTree 双栏浏览器（S5）", () => {
     fireEvent.click(screen.getByText("sub"));
     fireEvent.click(screen.getByRole("button", { name: "新建笔记" }));
     expect(onCreateDoc).toHaveBeenCalledWith("sub");
-    fireEvent.click(screen.getByRole("button", { name: "新建文件夹" }));
+    fireEvent.click(screen.getByRole("button", { name: "排序与更多" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "新建文件夹…" }));
     const input = screen.getByRole("textbox", { name: "文件夹名称" });
     fireEvent.change(input, { target: { value: "新夹" } });
     fireEvent.click(screen.getByRole("button", { name: "创建" }));

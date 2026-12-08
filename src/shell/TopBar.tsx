@@ -11,8 +11,10 @@ import {
   MaximizeIcon,
   MinimizeIcon,
   PanelLeftIcon,
+  PanelRightIcon,
   PlusIcon,
   RestoreIcon,
+  SearchIcon,
 } from "./icons";
 import styles from "./TopBar.module.css";
 
@@ -44,6 +46,10 @@ export interface TopBarProps {
   onCreate: () => void;
   onToggleSidebar: () => void;
   onTogglePanel: () => void;
+  /** 命令面板入口（⌘K）。功能早已存在，v0.9.0 起在顶栏给出可见入口。 */
+  onOpenPalette?: () => void;
+  /** ⌘K 的平台化提示键（macOS ⌘ / Windows Ctrl）。 */
+  paletteHint?: string;
 }
 
 export function TopBar({
@@ -62,6 +68,8 @@ export function TopBar({
   onCreate,
   onToggleSidebar,
   onTogglePanel,
+  onOpenPalette,
+  paletteHint = "⌘K",
 }: TopBarProps) {
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const listRef = useRef<HTMLDivElement>(null);
@@ -216,24 +224,41 @@ export function TopBar({
 
       <span className={styles.spacer} />
 
-      <button
+      {onOpenPalette && (
+        <button
+          type="button"
+          className={styles.cmdPill}
+          onClick={onOpenPalette}
+          aria-label={`搜索或执行命令（${paletteHint}）`}
+          title={`搜索或执行命令（${paletteHint}）`}
+          data-chrome-palette
+        >
+          <SearchIcon size={14} />
+          <span>搜索或执行命令</span>
+          <kbd>{paletteHint}</kbd>
+        </button>
+      )}
+
+      <Button
+        size="icon"
         type="button"
-        className={styles.panelButton}
+        className={styles.iconButton}
         onClick={onTogglePanel}
         disabled={!panelAvailable}
         aria-expanded={panelAvailable ? panelOpen : false}
         aria-controls="right-panel"
+        aria-label={panelOpen ? "收起面板" : "展开面板"}
         title={
           !panelAvailable
             ? "窗口过窄，右侧面板不可用"
             : panelOpen
               ? "收起面板"
-              : "面板"
+              : "展开面板"
         }
         data-chrome-panel
       >
-        {panelOpen && panelAvailable ? "收起面板" : "面板"}
-      </button>
+        <PanelRightIcon size={17} />
+      </Button>
 
       {windowControls && (
         <div className={styles.windowControls} data-chrome-window-controls>

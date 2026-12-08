@@ -52,6 +52,16 @@ export function PanelLeftIcon(props: IconProps) {
   );
 }
 
+/** 右侧面板开关（v0.9.0）：与 PanelLeftIcon 同一矩形、分隔线在右——不是 CSS 镜像。 */
+export function PanelRightIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M15 4v16" />
+    </Icon>
+  );
+}
+
 export function CloseIcon(props: IconProps) {
   return (
     <Icon {...props}>

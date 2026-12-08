@@ -386,7 +386,7 @@
 
 .cm-margin-note {
   position: absolute;
-  width: 116px;
+  width: var(--margin-note-w);
   font-family: var(--font-ui);
   font-size: var(--fs-12);
   color: var(--text-secondary);
@@ -740,8 +740,25 @@
  * **直接违反「唯一强调色朱砂」**。覆盖为 --state-active-line（朱砂 5%）。
  * 只作用于正文编辑区（.cm-editor 内），不外溢到外壳。
  */
+/*
+ * 当前块标记（v0.9.0 / spec §3.5）：从「朱砂 5% 底」改为**左槽 2px 朱砂线，不铺底色**。
+ * 5% 朱砂在暖米纸面上实测只有 1.07:1——既不表达「当前」，又是一块粉色涂抹。
+ * 线画在正文左槽（`--sp-5` 外侧），不压文字；窄屏下槽被裁掉时自然不可见。
+ */
 .cm-editor .cm-activeLine {
-  background-color: var(--state-active-line);
+  background-color: transparent;
+  position: relative;
+}
+
+.cm-editor .cm-activeLine::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--sp-5));
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
 }
 
 .cm-editor .cm-activeLineGutter {

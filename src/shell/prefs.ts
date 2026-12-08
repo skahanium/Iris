@@ -11,13 +11,10 @@ export interface TreePrefs {
   expanded: string[];
   currentFolder: string;
   focusRoot: string | null;
-  split: number;
-  filePaneOpen: boolean;
   folderSort: FolderSort;
   folderReverse: boolean;
   fileSort: FileSort;
   fileReverse: boolean;
-  recursive: boolean;
   /** 首次播种完成；显式 [] 也代表用户选择，不再自动展开一级。 */
   seeded: boolean;
 }
@@ -36,10 +33,6 @@ function stringArray(value: unknown): string[] | undefined {
   return value.filter((item): item is string => typeof item === "string");
 }
 
-function finiteNumber(value: unknown, min: number, max: number): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
-  return Math.min(Math.max(value, min), max);
-}
 
 function booleanValue(value: unknown): boolean | undefined {
   return typeof value === "boolean" ? value : undefined;
@@ -79,13 +72,10 @@ export function loadTreePrefs(vaultRoot?: string): LoadedTreePrefs {
     raw.focusRoot === null || typeof raw.focusRoot === "string"
       ? (raw.focusRoot as string | null)
       : undefined;
-  const split = finiteNumber(raw.split, 80, 1000);
-  const filePaneOpen = booleanValue(raw.filePaneOpen);
   const folderSortValue = folderSort(raw.folderSort);
   const folderReverse = booleanValue(raw.folderReverse);
   const fileSortValue = fileSort(raw.fileSort);
   const fileReverse = booleanValue(raw.fileReverse);
-  const recursive = booleanValue(raw.recursive);
   // v0.2.4 及更早没有 seeded；已有 expanded 数组即视为已初始化，
   // 避免“用户显式折叠全部后重启又被展开一级”。
   const seeded =
@@ -98,13 +88,10 @@ export function loadTreePrefs(vaultRoot?: string): LoadedTreePrefs {
       expanded,
       currentFolder,
       focusRoot,
-      split,
-      filePaneOpen,
       folderSort: folderSortValue,
       folderReverse,
       fileSort: fileSortValue,
       fileReverse,
-      recursive,
       seeded,
     },
     seeded,

@@ -187,7 +187,8 @@ export function BacklinksPanel({
                 <div
                   className={styles.outlineRow}
                   key={row.item.address}
-                  style={{ paddingLeft: `${row.depth * 12}px` }}
+                  data-level={row.item.level}
+                  data-depth={row.depth}
                 >
                   {row.hasChildren ? (
                     <Button size="icon"

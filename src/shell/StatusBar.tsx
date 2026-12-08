@@ -13,19 +13,23 @@ export interface StatusBarProps {
   version: string;
   vaultName: string | null;
   docCount: number;
-  blockCount: number;
   index: IndexStatus | null;
   parseErrors: ParseErrorItem[];
   saveState: string | null;
   onOpenSettings: () => void;
 }
 
-/** 状态栏（S3）：库、文档/块数、索引状态、解析错误计数（可展开）。 */
+/**
+ * 状态栏（v0.9.0 / M3e）。
+ *
+ * 此前常驻四段元信息：版本号、库名·篇数·**块数**、索引状态、**「解析错误 0 条」**。
+ * 「块」是内核数据模型的词汇，用户不知道是什么；零值不该占位；版本号在「关于」里已经
+ * 有。现在只留三件用户会看的事：这是哪个库、索引好了没有、有没有解析错误（有才出现）。
+ */
 export function StatusBar({
   version,
   vaultName,
   docCount,
-  blockCount,
   index,
   parseErrors,
   saveState,
@@ -41,7 +45,7 @@ export function StatusBar({
       ? `索引中 ${index.done}/${index.total}`
       : index.state === "unavailable"
         ? "索引不可用"
-        : "就绪";
+        : "索引完成";
 
   useEffect(() => {
     if (!errorsOpen) return;
@@ -64,7 +68,8 @@ export function StatusBar({
   return (
     <footer className={styles.bar}>
       <div className={styles.left}>
-        <Button size="icon"
+        <Button
+          size="icon"
           type="button"
           className={styles.gear}
           onClick={onOpenSettings}
@@ -72,65 +77,71 @@ export function StatusBar({
           title="设置"
           data-chrome-settings
         >
-          <GearIcon size={20} />
+          <GearIcon size={16} />
         </Button>
-        <span className={styles.item}>Iris {version}</span>
-        <span className={`${styles.item} ${styles.vault}`}>
-          {vaultName ? (
-            <>
+        {vaultName ? (
+          <>
+            <span className={styles.vault}>
               <span className={styles.vaultName} title={vaultName}>
                 {vaultName}
               </span>
-              <span> · {docCount} 篇</span>
-              <span className={styles.blocks}> · {blockCount} 块</span>
-            </>
-          ) : (
-            "未打开库"
-          )}
-        </span>
-        <span className={styles.item} data-testid="index-state">
-          {indexText}
-          {index?.state === "indexing" && index.total > 0 && (
-            // v0.6.0 S3：索引进度此前只有「索引中 12/40」文本，读不出速率与剩余。
-            // 数据源（index.progress 事件）早已有 done/total，此前未消费。
-            <span
-              className={styles.indexTrack}
-              role="progressbar"
-              aria-label="索引进度"
-              aria-valuemin={0}
-              aria-valuemax={index.total}
-              aria-valuenow={index.done}
-            >
-              <span
-                className={styles.indexFill}
-                style={{ width: `${Math.round((index.done / index.total) * 100)}%` }}
-              />
+              <span className={styles.count}>{docCount} 篇</span>
             </span>
-          )}
-        </span>
-        <div className={styles.errorWrap} ref={errorRef}>
-          <button
-            type="button"
-            className={styles.errorButton}
-            data-testid="parse-errors"
-            aria-expanded={errorsOpen}
-            disabled={!canShowErrors}
-            title={canShowErrors ? "查看解析错误" : "没有解析错误"}
-            onClick={() => setErrorsOpen((open) => !open)}
-          >
-            解析错误 {parseCount} 条
-          </button>
-          {errorsOpen && canShowErrors && (
-            <ul className={styles.errorList} aria-label="解析错误列表">
-              {parseErrors.map((error) => (
-                <li key={error.path}>
-                  <span className={styles.errorPath}>{error.path}</span>
-                  <span>{error.message}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+            <span className={styles.item} data-testid="index-state">
+              {indexText}
+              {index?.state === "indexing" && index.total > 0 && (
+                // v0.6.0 S3：索引进度此前只有「索引中 12/40」文本，读不出速率与剩余。
+                // 数据源（index.progress 事件）早已有 done/total，此前未消费。
+                <span
+                  className={styles.indexTrack}
+                  role="progressbar"
+                  aria-label="索引进度"
+                  aria-valuemin={0}
+                  aria-valuemax={index.total}
+                  aria-valuenow={index.done}
+                >
+                  <span
+                    className={styles.indexFill}
+                    style={{ width: `${Math.round((index.done / index.total) * 100)}%` }}
+                  />
+                </span>
+              )}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className={styles.item}>Iris {version}</span>
+            <span className={styles.item} data-testid="index-state">
+              {indexText}
+            </span>
+          </>
+        )}
+        {/* 零值不占位：没有解析错误时这一段不出现 */}
+        {parseCount > 0 && (
+          <div className={styles.errorWrap} ref={errorRef}>
+            <button
+              type="button"
+              className={styles.errorButton}
+              data-testid="parse-errors"
+              aria-expanded={errorsOpen}
+              disabled={!canShowErrors}
+              title={canShowErrors ? "查看解析错误" : "没有解析错误"}
+              onClick={() => setErrorsOpen((open) => !open)}
+            >
+              解析错误 {parseCount} 条
+            </button>
+            {errorsOpen && canShowErrors && (
+              <ul className={styles.errorList} aria-label="解析错误列表">
+                {parseErrors.map((error) => (
+                  <li key={error.path}>
+                    <span className={styles.errorPath}>{error.path}</span>
+                    <span>{error.message}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
       <div className={styles.right}>

@@ -51,7 +51,6 @@
 
 .navItem[aria-current="page"] {
   background: var(--raised);
-  box-shadow: var(--selected-line);
   color: var(--ink);
 }
 

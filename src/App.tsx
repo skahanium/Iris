@@ -41,7 +41,13 @@ import {
   SIDEBAR_MAX,
   SIDEBAR_MIN,
 } from "./shell/breakpoints";
-import { AlertIcon } from "./shell/icons";
+import { AlertIcon, FolderIcon } from "./shell/icons";
+import {
+  loadRecentVaults,
+  recentLabel,
+  rememberVault,
+  type RecentVault,
+} from "./shell/recentVaults";
 import { PropertiesPanel } from "./shell/PropertiesPanel";
 import { usePropertiesPanel } from "./shell/usePropertiesPanel";
 import type { PropValue } from "./shell/properties";
@@ -188,6 +194,10 @@ export default function App() {
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
   const [vault, setVault] = useState<VaultInfo | null>(null);
+  /** 最近打开的库（应用级缓存）：首次启动空态的入口。 */
+  const [recentVaults, setRecentVaults] = useState<RecentVault[]>(() =>
+    loadRecentVaults(),
+  );
   const [selected, setSelected] = useState<string | null>(null);
   const [viewPaths, setViewPaths] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -924,6 +934,7 @@ export default function App() {
         setConflictPath(null);
         setMissingPath(null);
         recentRef.current = [];
+        setRecentVaults(rememberVault(info.root, info.name));
         setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
         refreshIndexRef.current();
         void indexStatus().then(setIndexInfo).catch(() => undefined);
@@ -2682,6 +2693,8 @@ export default function App() {
         platform={platform}
         windowControls={windowControls}
         onOpenVault={isWindows ? () => menuActionsRef.current.openVault() : undefined}
+        onOpenPalette={() => setPaletteOpen(true)}
+        paletteHint={hintKey("K")}
         onActivate={(relPath) => void selectDoc(relPath)}
         onClose={(relPath) => void closeTab(relPath)}
         onCreate={() => void createDoc()}
@@ -2792,15 +2805,50 @@ export default function App() {
           <div className={styles.contentBody}>
             {!vault && (
               <div className={styles.contentEmpty}>
-                <p className={styles.emptyTitle}>还没有打开库</p>
+                <p className={styles.emptyTitle}>打开一个库</p>
                 <p className={styles.emptyHint}>
-                  按 {hintKey("O")} 打开一个文件夹。编辑、自动保存与冲突处理已可用——{hintKey("S")} 手动保存。
+                  选择一个文件夹，Iris 会把它当作一个库：索引其中的 Markdown，建立大纲、反链与视图。文件始终留在本地，不会上传。
                 </p>
+                <div className={styles.emptyActions}>
+                  <button
+                    type="button"
+                    className={styles.emptyPrimary}
+                    onClick={() => void openVault()}
+                    data-chrome-open-vault-primary
+                  >
+                    <FolderIcon />
+                    选择文件夹…
+                  </button>
+                  <span className={styles.emptyKeyHint}>或按 {hintKey("O")}</span>
+                </div>
+                {recentVaults.length > 0 && (
+                  <div className={styles.emptyRecent}>
+                    <div className={styles.emptyRecentHead}>最近打开</div>
+                    {recentVaults.map((item) => (
+                      <button
+                        key={item.path}
+                        type="button"
+                        className={styles.emptyRecentRow}
+                        onClick={() => void openVaultPath(item.path)}
+                        title={item.path}
+                      >
+                        <FolderIcon />
+                        <span className={styles.emptyRecentName}>{item.name}</span>
+                        <span className={styles.emptyRecentMeta}>{item.path}</span>
+                        <span className={styles.emptyRecentMeta}>
+                          {recentLabel(item.openedAt)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {vault && !selected && (
               <div className={styles.contentEmpty}>
-                <p className={styles.emptyTitle}>未选择文档</p>
+                <p className={`${styles.emptyTitle} ${styles.emptyTitleSmall}`}>
+                  未选择文档
+                </p>
                 <p className={styles.emptyHint}>从左侧选择一篇笔记，或按 {hintKey("N")} 新建。</p>
               </div>
             )}
@@ -3053,7 +3101,6 @@ export default function App() {
         version={version}
         vaultName={vault?.name ?? null}
         docCount={vault?.docs.length ?? 0}
-        blockCount={indexInfo?.blocks ?? 0}
         index={indexInfo}
         parseErrors={parseErrors}
         saveState={saveStateText}

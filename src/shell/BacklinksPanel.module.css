@@ -1,9 +1,9 @@
 .panel {
-  width: 240px;
+  width: var(--panel-w);
   min-width: 200px;
   max-width: 420px;
   flex-shrink: 0;
-  border-left: var(--line);
+  /* v0.9.0：删掉 border-left——右栏（--shell）与正文（--paper）的面差就是分隔 */
   background: var(--shell);
   display: flex;
   flex-direction: column;
@@ -18,7 +18,6 @@
   align-items: stretch;
   gap: var(--sp-1);
   padding: 0 var(--sp-2);
-  border-bottom: var(--line);
 }
 
 .tab {
@@ -45,7 +44,9 @@
 
 .tab[aria-selected="true"] {
   color: var(--ink);
-  border-bottom-color: var(--accent);
+  font-weight: var(--fw-semibold);
+  /* 激活线用墨色：朱砂只留给引用与当前块 */
+  border-bottom-color: var(--ink);
 }
 
 .body {
@@ -115,7 +116,6 @@
 
 .item[data-current="true"] {
   background: var(--raised);
-  box-shadow: var(--selected-line);
 }
 
 .item[data-dangling="true"] {
@@ -157,7 +157,7 @@
 .loading {
   margin: 0;
   padding: var(--sp-2) 0 var(--sp-2) var(--sp-2);
-  border-left: 2px solid var(--line);
+  border-left: var(--quote-bar);
   color: var(--text-secondary);
   font-size: var(--fs-12);
   line-height: var(--lh-prose);
@@ -167,6 +167,38 @@
   display: flex;
   align-items: baseline;
   gap: var(--sp-1);
+}
+
+/*
+ * 大纲层级（v0.9.0）：此前所有层级同一字号，只靠缩进区分——层级是结构，不是位置。
+ * H1 14px 加粗、H2 13px、H3 及以下 12px 次要色。缩进仍由 data-depth 驱动。
+ */
+.outlineRow[data-level="1"] .outlineItem {
+  font-size: var(--fs-14);
+  font-weight: var(--fw-semibold);
+  color: var(--ink);
+}
+
+.outlineRow[data-level="2"] .outlineItem {
+  font-size: var(--fs-13);
+  color: var(--ink);
+}
+
+.outlineRow:not([data-level="1"]):not([data-level="2"]) .outlineItem {
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+}
+
+.outlineRow[data-depth="1"] {
+  padding-left: var(--sp-4);
+}
+
+.outlineRow[data-depth="2"] {
+  padding-left: var(--sp-6);
+}
+
+.outlineRow[data-depth="3"] {
+  padding-left: var(--sp-8);
 }
 
 .outlineToggle,
@@ -230,7 +262,6 @@
 .outlineItem[data-current="true"] {
   color: var(--ink);
   background: var(--raised);
-  box-shadow: var(--selected-line);
 }
 
 .error {

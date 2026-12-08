@@ -5,7 +5,7 @@
   align-items: center;
   gap: 0;
   padding: 0 var(--sp-2) 0 var(--traffic-lights-w);
-  border-bottom: var(--line);
+  /* v0.9.0：删掉 border-bottom——顶栏（--shell）与正文（--paper）的面差就是分隔 */
   background: var(--shell);
   min-width: 0;
   user-select: none;
@@ -16,13 +16,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--icon-btn);
+  height: var(--icon-btn);
   padding: 0;
   border: none;
   border-radius: var(--r-1);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--muted);
   cursor: pointer;
   transition:
     color var(--dur-fast) var(--ease),
@@ -46,7 +46,7 @@
 
 .tabs {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: var(--sp-1);
   height: 100%;
   min-width: 0;
@@ -61,48 +61,20 @@
   display: none;
 }
 
+/*
+ * 标签（v0.9.0）：从「固定 168px 的胶囊」改为「自适应宽度的安静文本」。
+ * 此前固定 168px 让「事业单位工作人员…」这类标题被截断，而顶栏右侧有上千像素空白；
+ * 胶囊底 + 内描边又让它看起来像一枚禁用按钮。现在标签只有文字，激活态是墨色加粗 +
+ * 底部 2px 墨色线（不是朱砂——朱砂只留给引用与当前块）。
+ */
 .tabShell {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 0 0 var(--tab-w);
-  width: var(--tab-w);
-  height: var(--topbar-h);
-  min-width: 0;
-  border-radius: var(--r-1);
-  background: color-mix(in srgb, var(--paper) 38%, var(--shell));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 55%, transparent);
-  transition:
-    background-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
-}
-
-.tabShell:hover {
-  background: color-mix(in srgb, var(--paper) 58%, var(--shell));
-}
-
-.tabShell[data-active="true"] {
-  background: var(--paper);
-  /* v0.6.0 S2：此前还叠了一层字面量投影 `0 1px 2px rgba(0,0,0,0.06)`——标签属
-     卡片/面板类，spec §3.5 elevation 禁止投影；层级由发丝描边 + 纸白底表达。 */
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-/*
- * 激活指示线用独立伪元素画，两端内缩一个圆角半径。
- *
- * 此前是 `box-shadow: inset 0 -2px 0 var(--accent)` 直接画在圆角盒上——内阴影
- * 会沿 border-radius 走，实测红线在左右两角向上弯成弧形，像渲染错误。
- */
-.tabShell[data-active="true"]::after {
-  content: "";
-  position: absolute;
-  left: var(--r-1);
-  right: var(--r-1);
-  bottom: 0;
-  height: 2px;
-  background: var(--accent);
-  border-radius: var(--r-pill) var(--r-pill) 0 0;
+  flex: 0 1 auto;
+  min-width: var(--tab-min-w);
+  max-width: var(--tab-max-w);
+  height: 100%;
 }
 
 .tab {
@@ -114,11 +86,10 @@
   height: 100%;
   padding: 0 var(--sp-1) 0 var(--sp-3);
   border: none;
-  border-radius: var(--r-1);
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-12);
+  font-size: var(--fs-13);
   text-align: left;
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease);
@@ -130,11 +101,23 @@
 
 .tab[aria-selected="true"] {
   color: var(--ink);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
 }
 
 .tab:focus-visible {
   outline-offset: -2px;
+}
+
+/* 激活指示线：两端内缩一个间距，避免贴到相邻标签 */
+.tabShell[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  left: var(--sp-3);
+  right: var(--sp-1);
+  bottom: 0;
+  height: 2px;
+  background: var(--ink);
+  border-radius: var(--r-pill) var(--r-pill) 0 0;
 }
 
 .tabTitle {
@@ -154,11 +137,12 @@
   height: 8px;
 }
 
+/* 未保存圆点：状态标记（不是品牌表达），用 danger 语义色 */
 .dirtyDot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--danger);
 }
 
 .close {
@@ -166,28 +150,32 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* spec §3.5：可交互图标按钮 24×24px（此前 20×20） */
-  width: 24px;
-  height: 24px;
-  margin-right: var(--sp-1);
+  width: var(--icon-btn);
+  height: var(--icon-btn);
+  margin-right: var(--sp-px);
   padding: 0;
   border: none;
   border-radius: var(--r-1);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  opacity: 0.7;
+  opacity: 0;
   transition:
     color var(--dur-fast) var(--ease),
     background-color var(--dur-fast) var(--ease),
     opacity var(--dur-fast) var(--ease);
 }
 
+.tabShell:hover .close,
+.tabShell[data-active="true"] .close,
+.close:focus-visible {
+  opacity: 1;
+}
+
 .close:hover,
 .close:focus-visible {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  opacity: 1;
+  color: var(--ink);
+  background: var(--hover);
 }
 
 .spacer {
@@ -195,49 +183,63 @@
   min-width: var(--sp-2);
 }
 
-.panelButton {
+/*
+ * 命令面板入口（v0.9.0）：功能早已存在（⌘K），但界面上没有入口。
+ * 纸白底 + 墨色次要文字 + kbd 提示，是外壳上唯一的「可输入」暗示。
+ */
+.cmdPill {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  height: 24px;
+  gap: var(--sp-2);
+  height: var(--control-h);
   margin-left: var(--sp-2);
-  padding: 0 var(--sp-3);
-  border: var(--line);
-  border-radius: var(--r-1);
-  background: transparent;
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+  border: none;
+  border-radius: var(--r-pill);
+  background: var(--paper);
   color: var(--text-secondary);
   font-family: var(--font-ui);
   font-size: var(--fs-12);
   cursor: pointer;
   transition:
     color var(--dur-fast) var(--ease),
-    background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
+    box-shadow var(--dur-fast) var(--ease);
 }
 
-.panelButton:hover:not(:disabled),
-.panelButton:focus-visible {
+.cmdPill:hover {
   color: var(--ink);
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
-  background: var(--hover);
+  box-shadow: var(--cursor-ring);
 }
 
-.panelButton:active:not(:disabled) {
-  background: var(--press);
+.cmdPill svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
 }
 
-.panelButton:disabled {
-  opacity: 0.45;
-  cursor: default;
+.cmdPill kbd {
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  line-height: 1;
+  padding: var(--sp-px) var(--sp-1);
+  border-radius: var(--r-1);
+  background: var(--shell);
+  color: var(--text-secondary);
 }
 
 /*
  * ≤880px（NARROW_MAX）：右栏已自动收起且开关禁用，顶栏横向空间紧张
- * （红绿灯 78px + 标签 168px × N + 新建 24px）。面板按钮收窄内边距。
+ * （红绿灯 78px + 标签 + 新建 28px）。命令入口收成纯图标。
  */
 @media (max-width: 880px) {
-  .panelButton {
+  .cmdPill {
     padding: 0 var(--sp-2);
+  }
+
+  .cmdPill span,
+  .cmdPill kbd {
+    display: none;
   }
 
   .tabs {
@@ -248,7 +250,7 @@
 
 /*
  * Windows 自绘标题栏（ADR-0026）：没有红绿灯让位，顶栏左内边距回到常规间距；
- * 右侧窗口控制簇贴边，占满 38px 顶栏高度（命中区 46×38 ≥ 24×24）。
+ * 右侧窗口控制簇贴边，占满 44px 顶栏高度（命中区 46×44 ≥ 24×24）。
  */
 .bar[data-platform="windows"] {
   padding-left: var(--sp-2);
