@@ -1,0 +1,12 @@
+M2 S1 设置面板验收（v0.4.0）
+date=2026-12-08T03:07:31Z
+app=/Users/skahanium/Iris/target/debug/iris-app
+prefs_after_restart=light/18/74
+vault_sha256_unchanged=true
+narrow_800x560_fits=true
+ok=E1
+---
+head=943827a
+branch=v0.7.1
+tree=3155408
+dirty=no

@@ -627,7 +627,10 @@ fn comrak_options() -> Options<'static> {
     options.extension.strikethrough = true;
     options.extension.autolink = true;
     options.extension.tasklist = true;
-    options.extension.superscript = true;
+    // spec §2.7.1（v0.44）：Iris 方言不含上标 / 下标 / emoji 短码——编辑器侧用
+    // CommonMark + GFM（src/editor/markdownParser.ts），内核必须同口径，否则同一
+    // 文档两侧节点不同（铁律 6）。此前开启 superscript 是无契约的既成事实。
+    options.extension.superscript = false;
     options.extension.footnotes = true;
     options.render.sourcepos = true;
     options
@@ -834,6 +837,11 @@ impl<'a> Ctx<'a> {
             }
             NodeValue::List(_) => self.walk_children(node),
             NodeValue::Item(_) => self.visit_item(node, start, end),
+            // comrak 的 tasklist 扩展会把带 `[ ]` / `[x]` 的列表项**就地改写**为
+            // TaskItem（保留子节点，见 comrak parser/mod.rs 的 grandparent 改写），
+            // 此前无分支且不走 walk_children → 任务列表项**不产生任何 Block**
+            // （无块 ID、无 FTS 命中）。与 Item 同处理。
+            NodeValue::TaskItem(_) => self.visit_item(node, start, end),
             NodeValue::ThematicBreak(_) => {}
             _ => {}
         }
@@ -1689,6 +1697,17 @@ mod tests {
         let doc = parse_doc(src);
         assert_eq!(doc.body_offset, 0);
         assert!(doc.frontmatter_error.is_some());
+    }
+
+    #[test]
+    fn task_list_items_produce_list_item_blocks() {
+        // comrak 的 tasklist 扩展把带 `[ ]` / `[x]` 的列表项**就地改写**为 TaskItem；
+        // 此前 visit 无分支 → 任务列表项不产生任何 Block（无块 ID、无 FTS 命中）。
+        let src = "- [ ] 未完成\n- [x] 已完成 ^tk001\n";
+        let doc = parse_doc(src);
+        assert_eq!(kinds(&doc), vec!["list_item", "list_item"]);
+        assert_eq!(doc.blocks[0].text, "- [ ] 未完成");
+        assert_eq!(doc.blocks[1].text, "- [x] 已完成 ^tk001");
     }
 
     #[test]

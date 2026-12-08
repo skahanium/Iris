@@ -1,4 +1,4 @@
-// 正文排版契约的实现（v0.6.0 S8，spec §3.5「正文」八类）。
+// 正文排版契约的实现（v0.6.0 S8，spec §3.5「正文」九类；v0.43 补入第 9 类「强调」）。
 //
 // 为什么是行装饰而不是给 `.cm-line` 加通用 margin：CM6 每行一个块，给 `.cm-line`
 // 加 margin 会把**段内行距**也拉开。段距只能落在段落末行，标题边距只能落在标题行。
@@ -16,9 +16,13 @@ import type { EditorState } from "@codemirror/state";
 import { RangeSetBuilder } from "@codemirror/state";
 import { Decoration, ViewPlugin, type DecorationSet, type EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { dialectField } from "./dialectField";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
 type Node = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
+
+/** 围栏行（``` / ~~~ 开头）：整行折叠后不挂任何排版类。 */
+const FENCE_RE = /^\s*(?:```|~~~)/;
 
 /** 块级节点 → 行类名。行类名带 `cm-ink-` 前缀，与 CM6 base 的类名不冲突。 */
 const BLOCK_CLASS: Readonly<Record<string, string>> = {
@@ -45,6 +49,10 @@ function enclosing(state: EditorState, pos: number, name: string): Node | null {
 
 /** 该行在视口内的排版类名。 */
 function classesFor(state: EditorState, lineFrom: number, lineTo: number): string[] {
+  // frontmatter 区间不参与正文排版（v0.7.1 S2；spec §3.1 v0.44）：它的 `---` 会被
+  // Lezer 当 HorizontalRule / Setext 下划线，套上标题或分割线类就是 v0.6.2 起的旧缺陷。
+  const fm = state.field(dialectField, false)?.frontmatter ?? null;
+  if (fm && lineFrom >= fm.from && lineFrom < fm.to) return [];
   const out: string[] = [];
   let node: Node | null = syntaxTree(state).resolveInner(lineFrom, 1);
   let sawCode = false;
@@ -69,12 +77,28 @@ function classesFor(state: EditorState, lineFrom: number, lineTo: number): strin
   // 段落末行：段距 0.75em 落在这里（段内行之间不加）
   const para = enclosing(state, lineFrom, "Paragraph");
   if (para && para.to === lineTo) out.push("cm-ink-para-end");
-  // 代码块首/末行：圆角与内边距只给首末行
+  // 代码块首/末行：圆角与内边距只给**内容**首末行。
+  // v0.7.1 S4：围栏行（``` 与 info string）由 markerHide 整行折叠、不留下空行，
+  // 因此首/末样式必须落到内容行；围栏行本身不挂任何排版类。
   if (sawCode) {
-    const code = enclosing(state, lineFrom, "FencedCode") ?? enclosing(state, lineFrom, "CodeBlock");
+    const fenced = enclosing(state, lineFrom, "FencedCode");
+    const code = fenced ?? enclosing(state, lineFrom, "CodeBlock");
     if (code) {
-      if (code.from === lineFrom) out.push("cm-ink-code-first");
-      if (code.to === lineTo) out.push("cm-ink-code-last");
+      const doc = state.doc;
+      const line = doc.lineAt(lineFrom);
+      if (fenced && FENCE_RE.test(line.text)) return [];
+      if (fenced) {
+        const open = doc.lineAt(fenced.from);
+        const close = doc.lineAt(Math.max(fenced.from, fenced.to - 1));
+        const closed = close.number > open.number && FENCE_RE.test(close.text);
+        const firstContent = open.number + 1;
+        const lastContent = closed ? close.number - 1 : close.number;
+        if (line.number === firstContent) out.push("cm-ink-code-first");
+        if (line.number === lastContent) out.push("cm-ink-code-last");
+      } else {
+        if (code.from === lineFrom) out.push("cm-ink-code-first");
+        if (code.to === lineTo) out.push("cm-ink-code-last");
+      }
     }
   }
   return out;

@@ -51,10 +51,11 @@ textarea {
   --text-secondary: #5f5b55;
   /*
    * 语法标记专用（v0.43，spec §3.5）：标记与注释的染色必须可区分，不得复用
-   * --text-secondary。取值介于 --ink 与 --text-secondary 之间——与两者都可区分，
-   * 对比度不低于 --text-secondary，且不引入第四种色相。
+   * --text-secondary。**必须是字面色值**——派生值（color-mix / var）无法被
+   * check-design-consistency.sh 规则 13 机械校验「可区分」；判据是与
+   * --text-secondary 的 WCAG 对比度 ≥ 1.5:1（浅 / 深双档）。
    */
-  --text-marker: color-mix(in srgb, var(--ink) 35%, var(--text-secondary));
+  --text-marker: #3a3835;
   --overlay: rgba(43, 44, 46, 0.28);
   --panel: #f1eee7;
 
@@ -225,8 +226,8 @@ textarea {
   --info-surface: color-mix(in srgb, var(--info) 12%, var(--paper));
   --muted: rgba(232, 228, 220, 0.55);
   --text-secondary: #b8b2a8;
-  /* 语法标记专用（v0.43）：与 --text-secondary / --ink 都可区分，对比度不低于次要文本 */
-  --text-marker: color-mix(in srgb, var(--ink) 35%, var(--text-secondary));
+  /* 语法标记专用（v0.43）：字面色值；与 --text-secondary 的对比度 ≥ 1.5:1（规则 13） */
+  --text-marker: #e8e4dc;
   --overlay: rgba(0, 0, 0, 0.45);
   --panel: #2c2d30;
 }

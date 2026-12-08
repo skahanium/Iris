@@ -1,16 +1,25 @@
-// HTML 注释折叠与原生 HTML 标注（v0.7.0 S3；spec §3.1 v0.43 / §2.7.1）。
+// HTML 注释折叠与原生 HTML 标注（v0.7.0 S3；v0.7.1 S3 让位收窄；spec §3.1 v0.44）。
 //
 // 此前 HTML 注释的显示在全部文档中零覆盖，也没有任何测试或视觉基线涉及
 // `<!--`（mock 文档与 E1 vault 都不含注释），全绿门禁发现不了。
+// v0.7.1 起装**全栈**：让位判定读各层「当前实际替换的区间」，只装本层时那些访问器
+// 返回空，测不到真实交互。
 
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown } from "@codemirror/lang-markdown";
+import { GFM } from "@lezer/markdown";
 import { afterEach, describe, expect, it } from "vitest";
 import { htmlBlocksExtension } from "../htmlBlocks";
+import { markerHideExtension } from "../markerHide";
+import { frontmatterFoldExtension } from "../frontmatterFold";
+import { linkDisplayExtension } from "../linkDisplay";
+import { longformExtension } from "../longformDecor";
+import { longformViewsExtension } from "../longformViews";
+import { tableViewsExtension } from "../tableViews";
+import { inkHighlighting, typography } from "../typography";
 import { sourceMode } from "../blockIds";
-import { preserveRaw } from "../linkDisplay";
-import { dialectField } from "../dialectField";
+import { invalidLinks, missingAssets, preserveRaw } from "../linkDisplay";
 
 const views: EditorView[] = [];
 
@@ -21,11 +30,21 @@ function mount(doc: string, opts: { source?: boolean; raw?: boolean } = {}): Edi
     state: EditorState.create({
       doc,
       extensions: [
-        markdown(),
-        dialectField,
+        markdown({ extensions: GFM }),
+        linkDisplayExtension(),
+        longformExtension(),
+        longformViewsExtension(),
+        tableViewsExtension(),
+        typography,
+        inkHighlighting,
+        markerHideExtension(),
         htmlBlocksExtension(),
+        frontmatterFoldExtension(),
         sourceMode.of(opts.source ?? false),
+        missingAssets.of(new Map()),
+        invalidLinks.of(new Map()),
         preserveRaw.of(opts.raw ?? false),
+        EditorView.editable.of(true),
       ],
     }),
     parent,
@@ -64,15 +83,13 @@ describe("HTML 注释与原生 HTML", () => {
     const doc = "正文。\n\n<!-- 注释内容 -->\n";
     const view = mount(doc);
     expect(textOutside(view)).not.toContain("注释内容");
-    const inside = doc.indexOf("注释内容");
-    expect(textAt(view, inside)).toContain("注释内容");
+    expect(textAt(view, doc.indexOf("注释内容"))).toContain("注释内容");
     expect(view.dom.querySelector(".cm-ink-comment-badge")).toBeNull();
   });
 
   it("源码模式一律原文（无徽记）", () => {
     const view = mount("<!-- 注释内容 -->\n", { source: true });
-    const text = textOutside(view);
-    expect(text).toContain("注释内容");
+    expect(textOutside(view)).toContain("注释内容");
     expect(view.dom.querySelector(".cm-ink-comment-badge")).toBeNull();
   });
 
@@ -97,15 +114,47 @@ describe("HTML 注释与原生 HTML", () => {
     expect(text).toContain("原文");
     expect(view.dom.querySelector(".cm-ink-html-label")).toBeTruthy();
     expect(view.dom.querySelector(".cm-ink-html")).toBeTruthy();
-    // 不执行、不渲染为真实元素
     expect(view.dom.querySelector("div.x")).toBeNull();
   });
 
-  it("让位：HTML table 块交由表格组件，本层不标注", () => {
-    const doc = '<table>\n  <tr><th>模型</th></tr>\n</table>\n';
+  it("让位：HTML table 块由表格组件整块替换，本层不标注", () => {
+    const doc = "<table>\n  <tr><th>模型</th></tr>\n</table>\n";
     const view = mount(doc);
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    expect(view.dom.querySelector(".cm-table")).toBeTruthy();
     expect(view.dom.querySelector(".cm-ink-html-label")).toBeNull();
     expect(view.dom.querySelector(".cm-ink-html")).toBeNull();
+  });
+
+  it("让位随选区变化：光标进入被替换区间后，区间内的注释恢复标注", () => {
+    // 与 markerHide 同一根因：让位区间随选区变化，收集期过滤会让注释永远缺席。
+    const doc = "<table>\n  <tr><td><!-- 表内注释 --></td></tr>\n</table>\n";
+    const view = mount(doc);
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    expect(view.dom.querySelector(".cm-table")).toBeTruthy();
+    view.dispatch({ selection: { anchor: doc.indexOf("表内注释") } });
+    expect(view.dom.textContent ?? "").toContain("表内注释");
+  });
+
+  it("相邻行内注释：点第二个徽记展开的是第二个（半开区间 + 优先精确 from）", () => {
+    const doc = "x <!--a--><!--b--> y\n";
+    const view = mount(doc);
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    const badges = view.dom.querySelectorAll(".cm-ink-comment-badge");
+    expect(badges.length).toBe(2);
+    badges[1].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    const head = view.state.selection.main.head;
+    expect(head).toBeGreaterThanOrEqual(doc.indexOf("<!--b-->"));
+    expect(head).toBeLessThan(doc.indexOf("<!--b-->") + 8);
+  });
+
+  it("注释块折叠不含换行：后一行保住段距类", () => {
+    const view = mount("<!-- 注释 -->\n段落。\n");
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    const para = [...view.dom.querySelectorAll(".cm-line")].find((l) =>
+      (l.textContent ?? "").includes("段落"),
+    );
+    expect(para?.className).toContain("cm-ink-para-end");
   });
 
   it("文档变更后重新识别注释", () => {

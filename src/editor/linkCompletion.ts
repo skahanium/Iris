@@ -9,7 +9,7 @@ import {
 } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
-import { markdownLanguage } from "@codemirror/lang-markdown";
+import { gfmParser } from "./markdownParser";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { executeCommand, linkCandidates } from "../ipc/commands";
 import type { LinkCandidate } from "../ipc/bindings/LinkCandidate";
@@ -24,7 +24,7 @@ const TRIGGER_RE = /\[\[([^[\]\n]*)$/;
 export function sanitizeTransientWikilinks(text: string): string {
   if (!text.includes("[[")) return text;
   const ranges: Array<[number, number]> = [];
-  const tree = markdownLanguage.parser.parse(text);
+  const tree = gfmParser.parse(text);
   tree.iterate({
     enter: (node) => {
       if (
@@ -73,7 +73,7 @@ export function sanitizeTransientWikilinks(text: string): string {
  * 光标是否位于代码块/行内代码中；补全与保存守卫共用同一判定。
  *
  * v0.6.0 S8：优先用 CM6 的增量树（`ensureSyntaxTree`）而非每次
- * `markdownLanguage.parser.parse(state.doc.toString())` 全文档重解析。
+ * `gfmParser.parse(state.doc.toString())` 全文档重解析。
  * **必须用 `ensureSyntaxTree` 而不是 `syntaxTree`**：后者可能返回**部分树**
  * （CM6 按视口增量解析），pos 落在未解析区时 `resolveInner` 只会拿到顶层节点，
  * 「在代码里」会被误判为 false。`ensureSyntaxTree(state, pos, 50)` 保证覆盖到 pos；
@@ -82,7 +82,7 @@ export function sanitizeTransientWikilinks(text: string): string {
 export function posInsideCode(state: EditorView["state"], pos: number): boolean {
   const tree =
     ensureSyntaxTree(state, pos, 50) ??
-    markdownLanguage.parser.parse(state.doc.toString());
+    gfmParser.parse(state.doc.toString());
   let node = tree.resolveInner(
     Math.min(Math.max(pos, 0), state.doc.length),
     -1,

@@ -34,12 +34,20 @@ import {
 } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
-import { dialectField } from "./dialectField";
-import { longformRangesOf } from "./longformDecor";
 import { decodeEntity } from "./tableCellInline";
+import { frontmatterRangeOf } from "./frontmatterFold";
+import { FoldGapWidget } from "./foldGap";
+import { viewsReplacedRanges } from "./longformViews";
+import { tablesReplacedRanges } from "./tableViews";
+import { linkDisplayReplacedRanges } from "./linkDisplay";
+import { longformReplacedRanges } from "./longformDecor";
+import { replacedRangesOf } from "./replacedRanges";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
 type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
+
+/** 围栏行（``` / ~~~ 开头）：整行折叠的判据。 */
+const FENCE_RE = /^\s*(?:```|~~~)/;
 
 /** 需要显隐的标记节点。 */
 const MARKER_NAMES: ReadonlySet<string> = new Set([
@@ -72,9 +80,6 @@ const OWNER_NAMES: ReadonlySet<string> = new Set([
   "ListItem",
 ]);
 
-/** 链接 / 图片语法由 linkDisplay 与 longformViews 负责，本层不碰。 */
-const SKIP_ANCESTORS: ReadonlySet<string> = new Set(["Link", "Image"]);
-
 interface Marker {
   from: number;
   to: number;
@@ -84,7 +89,7 @@ interface Marker {
   /** 整行隐身（含行尾换行）：Setext 下划线行用，避免只隐藏文本后留下空行。 */
   block: boolean;
   /** `marker` = 语法标记隐身；`task` = 任务列表复选框（只读呈现）；`entity` = 实体解码呈现。 */
-  kind: "marker" | "task" | "entity";
+  kind: "marker" | "task" | "entity" | "fold";
   /** 任务列表的勾选状态（只读，不写回）。 */
   checked: boolean;
   /** 实体解码后的文本（`kind === "entity"`）。 */
@@ -157,20 +162,30 @@ interface Span {
   to: number;
 }
 
-/** 已被既有装饰层替换的区间（本层必须让位）。 */
+/**
+ * 已被既有装饰层替换的区间（本层必须让位）。
+ *
+ * v0.7.1 S3：改为从各层**自己的装饰集**里取「当前真正 replace 的区间」，不再 claim
+ * dialect 数组的整段——callout 只替换每行 `> ` 前缀与首行 `[!type]`、链接只替换 `[`
+ * 与 `](目标)`、脚注定义块光标在外才整块折叠；callout 正文 / 链接 label / 脚注正文
+ * 因此恢复显隐（spec §3.1 v0.44 让位规则）。
+ *
+ * 依赖扩展顺序：这些 field 在 DocEditor 里都排在 `markerHideExtension()` 之前，CM6 按
+ * 字段创建顺序更新，故 `tr.state.field(...)` 读到的是本事务的新值。
+ */
 function claimedRanges(state: EditorState): Span[] {
   const out: Span[] = [];
-  const dialect = state.field(dialectField, false);
-  if (dialect) {
-    for (const b of dialect.tableBlocks) out.push({ from: b.from, to: b.to });
-    for (const t of dialect.tables) out.push({ from: t.from, to: t.to });
-    for (const f of dialect.footnotes) out.push({ from: f.from, to: f.to });
-    for (const c of dialect.callouts) out.push({ from: c.from, to: c.to });
-    for (const i of dialect.images) out.push({ from: i.from, to: i.to });
-    for (const x of dialect.crossrefs) out.push({ from: x.from, to: x.to });
-    for (const r of dialect.footnoteRefs) out.push({ from: r.from, to: r.to });
+  for (const accessor of [
+    viewsReplacedRanges,
+    tablesReplacedRanges,
+    linkDisplayReplacedRanges,
+    longformReplacedRanges,
+  ]) {
+    for (const r of accessor(state)) out.push(r);
   }
-  for (const r of longformRangesOf(state)) out.push({ from: r.from, to: r.to });
+  // frontmatter 区间不参与标记显隐（spec §3.1 v0.44）：无论折叠还是展开都让位。
+  const fm = frontmatterRangeOf(state);
+  if (fm) out.push({ from: fm.from, to: fm.to });
   out.sort((a, b) => a.from - b.from);
   return out;
 }
@@ -182,38 +197,28 @@ function ownerOf(node: SyntaxNode): Span | null {
   return null;
 }
 
-function hasSkipAncestor(node: SyntaxNode): boolean {
-  for (let a: SyntaxNode | null = node.parent; a; a = a.parent) {
-    if (SKIP_ANCESTORS.has(a.name)) return true;
-  }
-  return false;
-}
-
 /** 全文档标记区间（docChanged / 模式切换时重算）。 */
 function collect(state: EditorState): Marker[] {
   const doc = state.doc;
   // 语法树可能只解析到视口附近；本层是 StateField，需要覆盖全文，故先尝试补齐。
   const tree = ensureSyntaxTree(state, doc.length, 50) ?? syntaxTree(state);
-  const claimed = claimedRanges(state);
   const out: Marker[] = [];
-  let cursor = 0;
 
   const pushRaw = (
     from: number,
     to: number,
     owner: Span,
     block: boolean,
-    kind: "marker" | "task" | "entity" = "marker",
+    kind: "marker" | "task" | "entity" | "fold" = "marker",
     checked = false,
     text = "",
     atomic = true,
   ): void => {
     if (to <= from) return;
-    // 让位：与既有 widget 区间相交即跳过（claimed 按 from 升序，cursor 单向前进）。
-    while (cursor < claimed.length && claimed[cursor].to <= from) cursor += 1;
-    for (let j = cursor; j < claimed.length && claimed[j].from < to; j += 1) {
-      if (claimed[j].to > from) return;
-    }
+    // 注意：**不在收集期做让位过滤**——让位区间随选区变化（表格 / 脚注折叠 / callout
+    // 前缀），而选区变化时本层只从缓存 markers 重排、不重扫语法树（性能契约）。若在
+    // 收集期过滤，「光标进入表格后表格不再替换」时单元格里的标记会永远缺席
+    // （v0.7.1 S3 实测）。让位判定放在 `build()`。
     out.push({
       from,
       to,
@@ -227,12 +232,43 @@ function collect(state: EditorState): Marker[] {
     });
   };
 
-  /** 行内标记：吸收其后的空白（`# ` / `> ` / `- `），否则隐藏后正文会多出前导空格。 */
-  const push = (from: number, to: number, owner: Span): void => {
-    while (to < owner.to && to < doc.length) {
-      const ch = doc.sliceString(to, to + 1);
-      if (ch !== " " && ch !== "\t") break;
-      to += 1;
+  /**
+   * 行内标记：吸收其后的空白（`# ` / `> ` / `- `），否则隐藏后正文会多出前导空格。
+   * **只对标题 / 引用 / 列表标记生效**——行内代码的反引号之后的空白属于代码内容
+   * （`` `  x` `` 的前导空格是数据，吞掉会改所见）。
+   */
+  const ABSORB_TRAILING: ReadonlySet<string> = new Set([
+    "HeaderMark",
+    "QuoteMark",
+    "ListMark",
+  ]);
+  /**
+   * 整行折叠（v0.7.1 S6）：区间取 `[line.from, line.to]`——**不含行尾换行**。
+   * CM6 会丢弃紧跟 block replace 之后那一行的行装饰（含换行折叠时后一行丢排版类）；
+   * 不含换行 + 零高占位 widget（`FoldGapWidget`）则既不留空行、也不影响后一行。
+   */
+  const pushFold = (from: number, to: number, owner: Span): void => {
+    if (to <= from) return;
+    out.push({
+      from,
+      to,
+      ownerFrom: owner.from,
+      ownerTo: owner.to,
+      block: true,
+      kind: "fold",
+      checked: false,
+      text: "",
+      atomic: false,
+    });
+  };
+
+  const push = (from: number, to: number, owner: Span, name = ""): void => {
+    if (ABSORB_TRAILING.has(name)) {
+      while (to < owner.to && to < doc.length) {
+        const ch = doc.sliceString(to, to + 1);
+        if (ch !== " " && ch !== "\t") break;
+        to += 1;
+      }
     }
     pushRaw(from, to, owner, false);
   };
@@ -240,15 +276,29 @@ function collect(state: EditorState): Marker[] {
   tree.iterate({
     enter: (ref) => {
       const name = ref.name;
+      if (name === "FencedCode") {
+        // 围栏行整行折叠（含换行）：只隐藏 ``` 与 info string 会留下空行（v0.7.1 S4；
+        // spec §2.7.1「围栏行隐藏后不得留下空行」）。围栏内的 CodeMark / CodeInfo 由
+        // 整行折叠覆盖，故不再单独收集（`return false` 不下钻）。
+        const owner = { from: ref.from, to: ref.to };
+        const first = doc.lineAt(ref.from);
+        const last = doc.lineAt(Math.max(ref.from, ref.to - 1));
+        if (FENCE_RE.test(first.text)) pushFold(first.from, first.to, owner);
+        if (last.number !== first.number && FENCE_RE.test(last.text)) {
+          pushFold(last.from, last.to, owner);
+        }
+        return false;
+      }
       if (name === "HorizontalRule") {
-        push(ref.from, ref.to, { from: ref.from, to: ref.to });
+        // 所属结构取自身且**不设原子**（spec §3.1 v0.44）：否则光标永远进不去，
+        // 源码模式下也只剩边界可停。
+        pushRaw(ref.from, ref.to, { from: ref.from, to: ref.to }, false, "marker", false, "", false);
         return;
       }
       if (name === "SetextHeading1" || name === "SetextHeading2") {
         const line = doc.lineAt(ref.to);
-        // 下划线行整行隐身（含行尾换行）：只隐藏文本会留下一个空行。
-        const nextFrom = line.to < doc.length ? line.to + 1 : doc.length;
-        pushRaw(line.from, nextFrom, { from: ref.from, to: ref.to }, true);
+        // 下划线行整行折叠（不含换行 + 零高占位，见 pushFold 的说明）。
+        pushFold(line.from, line.to, { from: ref.from, to: ref.to });
         return;
       }
       if (name === "Entity") {
@@ -278,11 +328,9 @@ function collect(state: EditorState): Marker[] {
         return;
       }
       if (!MARKER_NAMES.has(name)) return;
-      const node = ref.node;
-      if (hasSkipAncestor(node)) return;
-      const owner = ownerOf(node);
+      const owner = ownerOf(ref.node);
       if (!owner) return;
-      push(ref.from, ref.to, owner);
+      push(ref.from, ref.to, owner, name);
     },
   });
   return out;
@@ -300,10 +348,28 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { markers, decos: Decoration.none, atomic: Decoration.none };
   }
+  // 让位：与其它层**当前实际替换**的区间相交即跳过（claimed 按 from 升序，
+  // markers 也按 from 升序，cursor 单向前进）。
+  const claimed = claimedRanges(state);
+  let cursor = 0;
+  const claimedBy = (from: number, to: number): boolean => {
+    while (cursor < claimed.length && claimed[cursor].to <= from) cursor += 1;
+    for (let j = cursor; j < claimed.length && claimed[j].from < to; j += 1) {
+      if (claimed[j].to > from) return true;
+    }
+    return false;
+  };
   const decos: Array<Range<Decoration>> = [];
   const atomic: Array<Range<Decoration>> = [];
   for (const m of markers) {
     if (entered(state, m)) continue;
+    if (claimedBy(m.from, m.to)) continue;
+    if (m.kind === "fold") {
+      // 整行折叠：零高占位 widget，不进 atomicRanges（光标进入结构时本层整体让位）。
+      const gap = Decoration.replace({ block: true, widget: new FoldGapWidget() });
+      decos.push(gap.range(m.from, m.to));
+      continue;
+    }
     if (m.kind === "task") {
       const box = Decoration.replace({ widget: new TaskCheckbox(m.checked) });
       decos.push(box.range(m.from, m.to));
@@ -335,6 +401,12 @@ const markerField = StateField.define<MarkerState>({
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
     if (tr.docChanged || modeToggled) return build(tr.state, collect(tr.state));
+    // 后台解析完成时 `parseWorker` 会 dispatch `Language.setState` 事务（docChanged=false、
+    // 选区不变），那一刻语法树身份变化——不重扫就会让「超时后只解析了前缀」的标记
+    // 永远停在旧状态（v0.7.0 的长文档静默失效）。
+    if (syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+      return build(tr.state, collect(tr.state));
+    }
     if (!tr.startState.selection.eq(tr.state.selection)) {
       return build(tr.state, value.markers);
     }
@@ -349,4 +421,14 @@ export function markerHideExtension(): Extension {
     EditorView.decorations.from(markerField, (value) => value.decos),
     EditorView.atomicRanges.of((view) => view.state.field(markerField).atomic),
   ];
+}
+
+/**
+ * 本层当前实际替换的区间（与其它层的 `xxxReplacedRanges` 同口径）。
+ *
+ * 供测试断言「长文档后台解析完成后重建」等**不依赖视口**的行为：DOM 断言受 jsdom
+ * 视口限制（远端行不在 DOM 里），读装饰集才能断言全文。
+ */
+export function markerReplacedRanges(state: EditorState): Span[] {
+  return replacedRangesOf(state.field(markerField).decos, state.doc.length);
 }

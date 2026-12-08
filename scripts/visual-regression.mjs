@@ -471,7 +471,7 @@ async function main() {
         // 状态可声明只跑特定视口（例：≤880px 右栏按 spec §3.5 自动收起，面板三 tab
         // 在窄屏不可达，由 15-narrow-panel-blocked 单独覆盖）。
         if (state.viewports && !state.viewports.includes(viewport.name)) continue;
-        // v0.6.0 S7：主题维度。缺省只跑 light（保持既有 42 张基线文件名不变）；
+        // v0.6.0 S7：主题维度。缺省只跑 light（保持既有 light 基线文件名不变）；
         // 声明了 themes 的状态额外跑 dark——深色此前从未被视觉验证过。
         for (const theme of state.themes ?? ["light"]) {
           const suffix = theme === "light" ? "" : `.${theme}`;

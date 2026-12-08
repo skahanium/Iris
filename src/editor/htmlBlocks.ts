@@ -25,7 +25,11 @@ import {
 } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
-import { dialectField } from "./dialectField";
+import { frontmatterRangeOf } from "./frontmatterFold";
+import { viewsReplacedRanges } from "./longformViews";
+import { tablesReplacedRanges } from "./tableViews";
+import { linkDisplayReplacedRanges } from "./linkDisplay";
+import { longformReplacedRanges } from "./longformDecor";
 
 /** 折叠后的注释徽记：不占正文排版，点击 / Enter / 空格展开源码。 */
 class CommentBadge extends WidgetType {
@@ -89,17 +93,13 @@ interface HtmlState {
 function collect(state: EditorState): Item[] {
   const doc = state.doc;
   const tree = ensureSyntaxTree(state, doc.length, 50) ?? syntaxTree(state);
-  const dialect = state.field(dialectField, false);
-  const tables = dialect ? dialect.tableBlocks : [];
+  // 让位判定放在 `build()`（与 markerHide 同口径与同理由）：让位区间随选区变化，
+  // 收集期过滤会让「光标进入被替换区间后」本该出现的注释永远缺席。
   const out: Item[] = [];
   tree.iterate({
     enter: (ref) => {
       const name = ref.name;
       if (name !== "CommentBlock" && name !== "Comment" && name !== "HTMLBlock") return;
-      // HTML table 块由表格组件接管，本层不标注。
-      for (const t of tables) {
-        if (ref.from < t.to && ref.to > t.from) return;
-      }
       out.push({
         kind: name === "HTMLBlock" ? "html" : "comment",
         from: ref.from,
@@ -122,10 +122,23 @@ function build(state: EditorState, items: Item[]): HtmlState {
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { items, decos: Decoration.none, atomic: Decoration.none };
   }
+  // 让位：其它层当前实际替换的区间（v0.7.1 S3）+ frontmatter 区间。
+  const claimed: Array<{ from: number; to: number }> = [];
+  for (const accessor of [
+    viewsReplacedRanges,
+    tablesReplacedRanges,
+    linkDisplayReplacedRanges,
+    longformReplacedRanges,
+  ]) {
+    for (const r of accessor(state)) claimed.push(r);
+  }
+  const fm = frontmatterRangeOf(state);
+  if (fm) claimed.push({ from: fm.from, to: fm.to });
   const decos: Array<Range<Decoration>> = [];
   const atomic: Array<Range<Decoration>> = [];
   const doc = state.doc;
   for (const item of items) {
+    if (claimed.some((t) => item.from < t.to && item.to > t.from)) continue;
     if (item.kind === "comment") {
       if (entered(state, item)) continue;
       const deco = Decoration.replace({
@@ -164,12 +177,26 @@ const htmlField = StateField.define<HtmlState>({
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
     if (tr.docChanged || modeToggled) return build(tr.state, collect(tr.state));
+    // 后台解析完成（parseWorker dispatch Language.setState）时语法树身份变化，必须重扫。
+    if (syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+      return build(tr.state, collect(tr.state));
+    }
     if (!tr.startState.selection.eq(tr.state.selection)) {
       return build(tr.state, value.items);
     }
     return value;
   },
 });
+
+/**
+ * 相邻行内注释的命中：区间取**半开**（`from <= pos < to`）并优先精确 `from` 命中——
+ * 闭区间 + `find()` 取第一个会让「点第二个徽记展开第一个」。
+ */
+function pickComment(state: EditorState, pos: number): Item | undefined {
+  const items = state.field(htmlField).items;
+  const exact = items.find((i) => i.kind === "comment" && pos === i.from);
+  return exact ?? items.find((i) => i.kind === "comment" && pos >= i.from && pos < i.to);
+}
 
 /** 点按徽记 / 聚焦后按 Enter 或空格 → 光标进入注释区间（否则键盘与鼠标都进不去源码）。 */
 const revealOnPointer = EditorView.domEventHandlers({
@@ -179,9 +206,7 @@ const revealOnPointer = EditorView.domEventHandlers({
     const host = target.closest(".cm-ink-comment-badge");
     if (!host) return false;
     const pos = view.posAtDOM(host);
-    const item = view.state
-      .field(htmlField)
-      .items.find((i) => i.kind === "comment" && pos >= i.from && pos <= i.to);
+    const item = pickComment(view.state, pos);
     if (!item) return false;
     event.preventDefault();
     view.dispatch({
@@ -196,9 +221,7 @@ const revealOnPointer = EditorView.domEventHandlers({
     const host = target.closest(".cm-ink-comment-badge");
     if (!host) return false;
     const pos = view.posAtDOM(host);
-    const item = view.state
-      .field(htmlField)
-      .items.find((i) => i.kind === "comment" && pos >= i.from && pos <= i.to);
+    const item = pickComment(view.state, pos);
     if (!item) return false;
     event.preventDefault();
     view.dispatch({

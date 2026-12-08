@@ -1,4 +1,4 @@
-// 表格单元格内联子集（v0.7.0 S5；spec §2.7.1）。
+// 表格单元格内联子集（v0.7.0 S5；v0.7.1 S7 收口；spec §2.7.1）。
 //
 // 此前单元格一律 `td.textContent = a.text`（纯文本）：单元格内的强调 / 行内代码 /
 // 删除线 / 链接既无呈现也无测试，表内公式则静默显示源码。
@@ -38,9 +38,18 @@ describe("表格单元格内联子集", () => {
     expect(el.querySelector(".cm-ink-em")).toBeNull();
   });
 
-  it("实体按 §2.7 解码口径显示为字符", () => {
+  it("实体按 §2.7 解码显示为字符", () => {
     const el = host("A &amp; B &#65; &lt;tag&gt;");
     expect(el.textContent).toBe("A & B A <tag>");
+  });
+
+  it("命名实体覆盖完整表（textarea 安全解码），非法数值实体保持原文", () => {
+    expect(host("&copy; &mdash;").textContent).toBe("© —");
+    // NUL 与孤立代理项不得写进 DOM
+    expect(host("&#0;").textContent).toBe("&#0;");
+    expect(host("&#xD800;").textContent).toBe("&#xD800;");
+    // 越界码点同样保持原文
+    expect(host("&#x110000;").textContent).toBe("&#x110000;");
   });
 
   it("纯文本原样输出", () => {
@@ -52,7 +61,7 @@ describe("表格单元格内联子集", () => {
   it("块级构造超出子集：按原文显示 + 显式提示", () => {
     const el = host("# 标题");
     expect(el.textContent).toContain("# 标题");
-    expect(el.querySelector(".cm-ink-cell-hint")?.textContent).toContain("块级构造");
+    expect(el.querySelector(".cm-ink-cell-hint")?.textContent).toContain("子集外");
   });
 
   it("列表 / 引用 / 围栏同样超出子集", () => {
@@ -63,9 +72,34 @@ describe("表格单元格内联子集", () => {
     }
   });
 
+  it("图片 / 行内 HTML / 引用式链接：原文 + 提示，不静默改写", () => {
+    for (const src of ["![alt](x.png)", "<b>x</b>", "[文字][ref]"]) {
+      const el = host(src);
+      expect(el.textContent).toContain(src);
+      expect(el.querySelector(".cm-ink-cell-hint")).toBeTruthy();
+    }
+  });
+
   it("单元格内公式不渲染，但必须显式提示（不得静默显示源码）", () => {
     const el = host("行内 $e=mc^2$ 公式");
     expect(el.textContent).toContain("$e=mc^2$");
     expect(el.querySelector(".cm-ink-cell-hint")?.textContent).toContain("公式");
+  });
+
+  it("行内代码与转义里的 $ 不算公式（语法树判定，非纯文本正则）", () => {
+    const code = host("`$x$`");
+    expect(code.querySelector(".cm-ink-cell-hint")).toBeNull();
+    expect(code.querySelector(".cm-ink-inline-code")?.textContent).toBe("$x$");
+    const esc = host("\\$5 到 \\$10");
+    expect(esc.querySelector(".cm-ink-cell-hint")).toBeNull();
+    expect(esc.textContent).toBe("\\$5 到 \\$10");
+  });
+
+  it("单元格内注释折叠为徽记（不进入正文呈现）", () => {
+    const el = host("前文 <!-- 注释 --> 后文");
+    expect(el.textContent).not.toContain("注释 -->");
+    expect(el.querySelector(".cm-ink-comment-badge")?.textContent).toBe("注释");
+    expect(el.textContent).toContain("前文");
+    expect(el.textContent).toContain("后文");
   });
 });

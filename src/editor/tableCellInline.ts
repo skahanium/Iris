@@ -1,19 +1,24 @@
-// 表格单元格内联语法（v0.7.0 S5；spec §2.7.1「表格单元格内联子集」）。
+// 表格单元格内联语法（v0.7.0 S5；v0.7.1 S7 收口；spec §2.7.1「表格单元格内联子集」）。
 //
 // 子集：strong / em / 行内代码 / 删除线 / 链接。
-// 块级构造（标题 / 列表 / 引用 / 代码块 / 公式）**不在**子集内：按原文显示并给显式提示，
-// 不静默重写（沿用 §2.7「子集外构造拒绝改写」口径）。单元格内公式仍不渲染，但必须
-// 显式提示而非静默显示源码。
+// **子集外构造**（标题 / 列表 / 引用 / 代码块 / 表格 / 图片 / 行内 HTML / 引用式链接 /
+// 公式）一律**原文 + 显式提示**，不静默改写（沿用 §2.7「子集外构造拒绝改写」口径）；
+// 单元格内公式仍不渲染，但必须显式提示而非静默显示源码。
+// 单元格内**注释**按「不进入正文呈现」折叠为徽记（spec §3.1 v0.44）。
 //
 // 用 `@lezer/markdown` 的解析器而不是正则：转义（`\*`）、嵌套、代码片段内的标记都由
-// 同一套语法判定，与编辑器正文一致——不在两处各写一套语义。
+// 同一套语法判定，与编辑器正文一致——不在两处各写一套语义。公式判定同样走语法树：
+// 行内代码与转义里的 `$` 不算公式（v0.7.0 用纯文本正则，`` `$x$` `` 与 `\$5 到 \$10`
+// 会被误判）。
 
 import { GFM, parser as baseParser } from "@lezer/markdown";
 
 /** 单元格解析器：CommonMark + GFM（删除线 / 任务列表 / 表格 / 自动链接）。 */
 const cellParser = baseParser.configure([GFM]);
 
-/** 块级构造：出现在单元格里即超出子集。 */
+type CellTree = ReturnType<typeof cellParser.parse>;
+
+/** 子集外构造：出现即整格按原文显示 + 显式提示。 */
 const BLOCK_NAMES: ReadonlySet<string> = new Set([
   "ATXHeading1",
   "ATXHeading2",
@@ -32,7 +37,12 @@ const BLOCK_NAMES: ReadonlySet<string> = new Set([
   "Table",
   "HorizontalRule",
   "HTMLBlock",
+  "HTMLTag",
+  "Image",
 ]);
+
+/** 注释：单元格内同样「不进入正文呈现」，折叠为徽记。 */
+const COMMENT_NAMES: ReadonlySet<string> = new Set(["Comment", "CommentBlock"]);
 
 /** 语法标记节点：渲染时跳过（标记本身不进入单元格呈现）。 */
 const MARK_NAMES: ReadonlySet<string> = new Set([
@@ -67,7 +77,7 @@ function linkParts(src: string): { label: string; target: string } | null {
   return null;
 }
 
-function hasBlockNode(tree: ReturnType<typeof cellParser.parse>): boolean {
+function hasBlockNode(tree: CellTree): boolean {
   let found = false;
   tree.iterate({
     enter: (ref) => {
@@ -81,38 +91,67 @@ function hasBlockNode(tree: ReturnType<typeof cellParser.parse>): boolean {
   return found;
 }
 
-/** 实体解码（spec §2.7.1：实体按 §2.7 解码口径显示为字符）；未知实体保持原文。 */
+/** 引用式链接（`[t][r]` 等）无法在单元格内解析目标：按子集外处理。 */
+function hasUnsupportedLink(tree: CellTree, text: string): boolean {
+  let found = false;
+  tree.iterate({
+    enter: (ref) => {
+      if (ref.name !== "Link" && ref.name !== "Autolink") return undefined;
+      if (linkParts(text.slice(ref.from, ref.to)) === null) {
+        found = true;
+        return false;
+      }
+      return undefined;
+    },
+  });
+  return found;
+}
+
+/** 把行内代码与转义区间掩码成空格，再判公式——`` `$x$` `` 与 `\$5 到 \$10` 不算。 */
+function maskedForFormula(tree: CellTree, text: string): string {
+  const chars = [...text];
+  tree.iterate({
+    enter: (ref) => {
+      if (ref.name !== "InlineCode" && ref.name !== "Escape") return undefined;
+      for (let i = ref.from; i < ref.to && i < chars.length; i += 1) chars[i] = " ";
+      return false;
+    },
+  });
+  return chars.join("");
+}
+
+/**
+ * 实体解码（spec §2.7.1：实体按 §2.7 解码口径显示为字符）；未知 / 非法实体保持原文。
+ *
+ * 命名实体用 `textarea` 解码（不解析元素、不执行脚本，覆盖完整 HTML5 实体表）；
+ * 数值实体显式校验并**拒绝 0（NUL）、孤立代理项与越界码点**——这些字符写进 DOM 会
+ * 破坏文本层（v0.7.0 只解 6 个命名实体，且 `&#0;` 会产出 NUL）。
+ */
 export function decodeEntity(src: string): string {
-  const named: Record<string, string> = {
-    "&amp;": "&",
-    "&lt;": "<",
-    "&gt;": ">",
-    "&quot;": '"',
-    "&apos;": "'",
-    "&nbsp;": "\u00a0",
-  };
-  if (named[src]) return named[src];
   const num = /^&#(x[0-9a-f]+|[0-9]+);$/i.exec(src);
   if (num) {
-    const code = num[1].toLowerCase().startsWith("x")
-      ? Number.parseInt(num[1].slice(1), 16)
-      : Number.parseInt(num[1], 10);
-    if (Number.isFinite(code) && code >= 0 && code <= 0x10ffff) {
-      try {
-        return String.fromCodePoint(code);
-      } catch {
-        return src;
-      }
+    const raw = num[1];
+    const code = raw.toLowerCase().startsWith("x")
+      ? Number.parseInt(raw.slice(1), 16)
+      : Number.parseInt(raw, 10);
+    if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return src;
+    if (code >= 0xd800 && code <= 0xdfff) return src; // 孤立代理项
+    try {
+      return String.fromCodePoint(code);
+    } catch {
+      return src;
     }
+  }
+  if (/^&[a-z][a-z0-9]*;$/i.test(src)) {
+    const el = document.createElement("textarea");
+    el.innerHTML = src;
+    const decoded = el.value;
+    return decoded.length > 0 ? decoded : src;
   }
   return src;
 }
 
-function walk(
-  node: ReturnType<typeof cellParser.parse>["topNode"],
-  out: Node,
-  text: string,
-): void {
+function walk(node: CellTree["topNode"], out: Node, text: string): void {
   // Lezer 的文本不是节点：相邻子节点之间的间隙与尾部文本要按位置补出来。
   let pos = node.from;
   const emitGap = (to: number): void => {
@@ -123,6 +162,14 @@ function walk(
     emitGap(child.from);
     const name = child.name;
     if (MARK_NAMES.has(name)) {
+      pos = child.to;
+      continue;
+    }
+    if (COMMENT_NAMES.has(name)) {
+      const badge = span("cm-ink-comment-badge");
+      badge.textContent = "注释";
+      badge.title = "HTML 注释：不进入正文呈现，导出不含";
+      out.appendChild(badge);
       pos = child.to;
       continue;
     }
@@ -180,15 +227,15 @@ function walk(
 export function renderCellInline(text: string): DocumentFragment {
   const out = document.createDocumentFragment();
   const tree = cellParser.parse(text);
-  const outOfSubset = hasBlockNode(tree) || FORMULA.test(text);
+  const formula = FORMULA.test(maskedForFormula(tree, text));
+  const outOfSubset = formula || hasBlockNode(tree) || hasUnsupportedLink(tree, text);
   if (outOfSubset) {
     out.appendChild(document.createTextNode(text));
     const hint = span("cm-ink-cell-hint");
-    const formula = FORMULA.test(text);
-    hint.textContent = formula ? "含公式（不渲染）" : "含块级构造（按原文显示）";
+    hint.textContent = formula ? "含公式（不渲染）" : "含子集外构造（按原文显示）";
     hint.title = formula
       ? "单元格内公式不渲染：公式属块级构造，不在单元格内联子集内（spec §2.7.1）"
-      : "单元格内联子集只含 strong / em / 行内代码 / 删除线 / 链接；块级构造按原文显示（spec §2.7.1）";
+      : "单元格内联子集只含 strong / em / 行内代码 / 删除线 / 链接；图片 / 行内 HTML / 引用式链接 / 块级构造按原文显示（spec §2.7.1）";
     out.appendChild(hint);
     return out;
   }

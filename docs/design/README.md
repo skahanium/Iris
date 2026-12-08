@@ -1,6 +1,6 @@
 # 「砚」设计基线 · v1（评审稿）
 
-> 2026-11-27 评审 · 依据 [spec §3.5](../spec.md) 视觉契约（v0.43）· 2026-12-05 状态：**设计基线 v1 + v0.2.4 视觉精修 + v0.5.0 视觉缺陷修复；屏 1/2/4/5/6/7/8 已实现（屏 7/8 为 M2 S0 补齐的视图基线）**
+> 2026-11-27 评审 · 依据 [spec §3.5](../spec.md) 视觉契约（v0.44）· 2026-12-05 状态：**设计基线 v1 + v0.2.4 视觉精修 + v0.5.0 视觉缺陷修复；屏 1/2/4/5/6/7/8 已实现（屏 7/8 为 M2 S0 补齐的视图基线）**
 > v0.2.5 为地基收口、v0.2.6 为自检补丁，均无视觉变更；v0.5.0（M3 S3.5）只做「实现与已写契约冲突」与「明确 bug」的修复，**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**——需要改契约的部分见下方「v0.6.0 待办」。
 > 形态：HTML 静态稿（[mockups/](mockups/)），颜色/字体只经 `src/design/tokens.css`；版本号、命令数、文档数均为目标态示意，不是 M0 现状。
 
@@ -141,7 +141,7 @@
 
 ## v0.5.0 视觉缺陷修复（2026-12-05 · M3 S3.5）
 
-> 施工文档：[m3/s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.43
+> 施工文档：[m3/s3-5-visual-defects.md](../m3/archive/s3-5-visual-defects.md) · 契约：[spec §3.5](../spec.md) v0.44
 > 准入判据：只做「实现与已写契约冲突」或「明确 bug」；**不新增 token、不新增动效能力、不改 spec §3.5 既有条款**。
 
 ### 修正的明确 bug
@@ -196,13 +196,15 @@
 
 ### 视觉回归
 
-- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**32 个状态**（20 wide-only、2 narrow-only、10 双视口）× 2 视口（1200×800 / 800×560）= **42 张 light 基线**，另 **10 个状态额外跑 dark（13 张）= 共 55 张**，逐像素对拍 `docs/design/visual-baseline/`。**dark 维度是 v0.6.0 S7 新增**——深色主题此前从未被视觉验证过，而 S7 让首启跟随 `prefers-color-scheme`；把未验证的主题变成首启默认是不可接受的，故同版本内补上。dark 由 `Emulation.setEmulatedMedia` 仿真`prefers-color-scheme: dark`（**不**预置 localStorage），因此连「system 跟随系统」这条路径本身也被验证，而不只是「存了深色」。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.2 新增 3 个主按钮状态**（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）——S6 统一的 4 处主按钮此前不在任何状态里，「视觉回归全绿」对那次改动是零证据。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。
+- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**33 个状态**（21 wide-only、2 narrow-only、10 双视口）× 2 视口（1200×800 / 800×560）= **43 张 light 基线**，另 **11 个状态额外跑 dark（14 张）= 共 57 张**，逐像素对拍 `docs/design/visual-baseline/`。**dark 维度是 v0.6.0 S7 新增**——深色主题此前从未被视觉验证过，而 S7 让首启跟随 `prefers-color-scheme`；把未验证的主题变成首启默认是不可接受的，故同版本内补上。dark 由 `Emulation.setEmulatedMedia` 仿真`prefers-color-scheme: dark`（**不**预置 localStorage），因此连「system 跟随系统」这条路径本身也被验证，而不只是「存了深色」。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.2 新增 3 个主按钮状态**（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）——S6 统一的 4 处主按钮此前不在任何状态里，「视觉回归全绿」对那次改动是零证据。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。
 - **确定性（v0.5.2 修）**：mock 注入脚本**冻结整个 `Date`**（固定 2026-01-01 09:30:00）。根因：状态栏保存态显示「已保存 HH:MM:SS」（`autosave.ts` 的 `formatTime()` 取 `new Date()`），而 `16-link-completion` 是唯一会输入文字（→ 脏 → 自动保存）的状态，墙钟让它的基线每次运行都不同——实测两次运行间抖动 0.042% / 0.031%，用 `--threshold 0` 逼出实际图后逐像素定位到状态栏右下角 153×22 的 save-state 文本（**不是**补全弹窗）。冻结是安全的：`src` 内**零** `Date.now()` 使用（防抖/节流走 `setTimeout` 与 `performance.now()`），`new Date()` 仅 3 处且都是显示/命名用途。**基线不是零容差可复现的**——见下。**操作口径：`--update` 后必须跑一次 `--threshold 0` 复验，不通过就再 `--update` 一次**（v0.6.0 S6 实测：dev server 冷启动后的首帧与后续帧有 0.002–0.05% 的文字抗锯齿差异，裁图放大对比视觉上完全相同；两次连续 `--update` 只差 `16-link-completion` 一张，说明 `--update` 本身自洽、差异来自冷/热启动）。
 - **mock 版本号用中性占位 `0.0.0-vr`**（v0.5.2 修）：`app.about` 此前写死 `version: "0.5.1"`，基线图状态栏显示「Iris 0.5.1」而树是 0.5.2，且视觉回归永远测不出版本漂移。写真实版本又会让每次版本号提升都强制重建全部基线，把像素对拍与发版流程耦在一起——版本一致性由 `scripts/check-version.sh` 管。
 - **平台判据来自 `app.about`（v0.6.2）**：Windows 顶栏自绘的分支由 `app.about` 的 `platform` 驱动（`windows-x86_64` / `macos-aarch64`）；视觉回归的 mock 跟随 runner 平台注入对应值（见下条）。禁用 `navigator.userAgent` 判据——它会让基线随运行机器的 OS 漂移。
 - **平台维度（v0.6.2）**：像素由「字体 + 光栅化器」决定，跨平台不可比（macOS 的 SF Pro/苹方 + CoreText vs Windows 的 Segoe UI/微软雅黑 + DirectWrite；harness 已用 `--hide-scrollbars` / `--force-color-profile=srgb` / `--disable-lcd-text` 排除滚动条、色彩与次像素干扰）。故基线按平台分目录：darwin 用既有 `docs/design/visual-baseline/`，其他平台用 `docs/design/visual-baseline-<process.platform>/`；mock IPC 的 `platform` 随之切换，**Windows 基线拍到的是 Windows 分支**（含自绘标题栏的窗口控制簇）。该平台基线目录不存在时 runner 显式 SKIP（exit 77，gates 记 SKIP 不记 FAIL），生成方式是在该平台设 `CHROME_PATH` 后跑 `--update`；若该 Chromium 的沙箱访问不到可执行文件（报 `Sandbox cannot access executable … 拒绝访问`），再设 `VR_CHROME_ARGS=--no-sandbox`。代价：维护翻倍（每次视觉改动需在两个平台各跑一次 `--update`），且 CI 只有 `macos-latest`，Windows 基线只能靠本地跑——属 v1.1 Windows 验收要补的口子。
 - **发布门** `scripts/accept-visual-baseline.sh`：真实应用 + WKWebView，窗口级截图（`CGWindowListCopyWindowInfo` + `screencapture -l`）+ marker 机器断言，补 headless Chromium 与 WKWebView 的渲染差异（[architecture.md](../architecture.md) R8）。
 - 状态清单含此前从未被窗口级验证过的**看板**与**单元格编辑态**。
+- **v0.7.1 新语法进基线（此前是零证据）**：v0.7.0 把加粗 / 斜体 / 行内代码 / 删除线 / 任务列表 / HTML 注释 / 原生 HTML 追加到 mock 文档**末尾**，而 `03-editor` 只拍顶部、没有任何状态滚到文末——「视觉基线覆盖新语法」在 v0.7.0 并不成立（审查 P1-5）。v0.7.1 把这批构造**移到 `文献/注意力机制.md` 的顶部可见区**，于是 `03-editor`（wide + narrow × light + dark 共 4 张）直接拍到：frontmatter 徽记、标记全部隐身后的加粗 / 斜体 / 行内代码 / 删除线、任务复选框、注释徽记、原生 HTML 标签。
+- **v0.7.1 新增 `33-source-mode`（wide × light/dark = 2 张）**：经命令面板执行 `editor.toggleSource`（mock 补了该命令桩与 `{action:"toggleSource"}` 宿主意图）进入源码模式，锁两件事——① 标记与注释的染色**可区分**（spec §3.5 的数值判据由 `check-design-consistency.sh` 规则 13 机械校验，这里给视觉证据）；② 源码模式下 frontmatter 徽记 / 标记 / 任务复选框 / 注释徽记一律原文（§3.1）。
 
 ### 状态与文案
 
