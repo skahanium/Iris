@@ -64,7 +64,7 @@
 - **已知残余**：围栏代码块**内部**语法高亮需要 `@codemirror/lang-*` 语言包，按 architecture §6「依赖最小化 / 每个抽象至少两处使用」本版本不引入；围栏与 info string 的显隐、§2.7 注册表渲染与退化已按契约落地。
 - **DoD**：标准 Markdown 标记在光标所在结构外全部隐身、源码模式全部可见；强调 / 删除线 / 任务列表 / 注释呈现与 spec §2.7.1 逐项一致；测试与视觉基线覆盖强调、注释与标记显隐（此前零覆盖）；`gates.sh` 全绿 + E1 实跑 + 输入延迟硬门槛与帧预算目标线不回归。
 - **风险**：换 GFM 基座会统一两棵并存的语法树（`blockIds` / `linkDisplay` / `linkHover` / `linkCompletion` 已独立用 GFM 树解析），须逐层复核表格双轨与让位；标记显隐会大面积改变正文像素，55 张 macOS 基线需重拍（`visual-baseline-win32/` 同步失效，Windows 验收仍在 v1.1）。
-- **状态（2026-12-08）**：v0.7.0 已合入 `main` 并打 tag；收口补丁 `v0.7.1`（[ADR-0028](decisions.md)）进行中——门禁先行、spec v0.44、frontmatter 折叠、让位收窄、围栏折叠、单元格收口、内核任务列表块、验收闭环。
+- **状态（2026-12-08）**：v0.7.0 已合入 `main` 并打 tag；收口补丁 `v0.7.1`（[ADR-0028](decisions.md)）已合入并打 tag——门禁先行、spec v0.44、frontmatter 折叠、让位收窄、围栏折叠、单元格收口、内核任务列表块、验收闭环；订正补丁 `v0.7.2` 订正 `docs/m3c/results.md` 的两处事实错误（perf 证据绑定表述、`perf-longform-input.sh` 实跑与 `cursor_move_instrumented` 口径）并在最终树复测入库 perf 证据。
 
 ### M4 · 打磨（规模 M · v0.9.0）——最后一轮，不是第一次设计
 
@@ -124,6 +124,7 @@
 | v0.6.2 | Windows 构建补丁（icon.ico 与 windows-schema 入库，Windows 可 dev；`tauri build` 仍不可用——导出依赖钉住 arm64 macOS Pandoc）+ Windows 顶栏自绘（ADR-0026）；不含 Windows 验收 | `v0.6.2` |
 | v0.7.0 | M3c 编辑器语法体系（标记显隐 / 强调契约 / 标准 Markdown 构造清单 / HTML 注释与原生 HTML / GFM 对齐 / 表格单元格内联） | `v0.7.0` |
 | v0.7.1 | M3c 收口补丁（frontmatter 折叠 / 让位收窄为实际替换区间 / 围栏折叠 / 单元格子集收口 / 实体完备 / 内核任务列表块 / 门禁历史档案豁免 / spec v0.44） | `v0.7.1` |
+| v0.7.2 | M3c 验收档案订正（results.md 两处事实错误订正 + 最终树 perf 复测与长文输入延迟证据入库；不改应用代码） | `v0.7.2` |
 | v0.9.0 | M4 打磨 | `v0.9.0` |
 | v1.0.0 | macOS 发布 | `v1.0.0` |
 
