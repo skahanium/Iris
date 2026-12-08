@@ -417,6 +417,20 @@ async function captureState(cdp, state, viewport, theme = "light") {
       { source: `${mockIpcSource(MOCK_PLATFORM)}\n${DRIVER_SOURCE}` },
       sessionId,
     );
+    /*
+     * v0.9.0 S9：**每个状态开拍前清空 localStorage**。
+     * `Target.createTarget` 复用同一个 browser context，应用级偏好（主题 / 正文字号 /
+     * 栏宽 / 章节编号）跨状态共享。`34-heading-numbering-on` 的 light 跑把开关打开并
+     * 写盘后，dark 跑再点一次会把它**关掉**——既有 dark 基线拍的其实是「编号关闭」，
+     * 而文件名写着 -on。v0.9.0 把该动作的判据从盲等改成
+     * `aria-checked="true"` 后，这条污染第一次以「超时」的形式暴露出来
+     * （fail-closed 生效）。基线代表的是「默认偏好下的呈现」，故开拍前清空。
+     */
+    await cdp.send(
+      "Storage.clearDataForOrigin",
+      { origin: new URL(DEV_URL).origin, storageTypes: "local_storage" },
+      sessionId,
+    );
     const url = state.mode ? `${DEV_URL}?vr=${encodeURIComponent(state.mode)}` : DEV_URL;
     await cdp.send("Page.navigate", { url }, sessionId);
     await waitFor(cdp, sessionId, state.ready);

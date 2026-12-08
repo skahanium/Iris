@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# v0.2.5 主壳 / 文档标签 E1（macOS）：真实应用 + 真实 vault + 键盘/菜单/点击。
+# v0.9.0 主壳 / 文档标签 E1（macOS）：真实应用 + 真实 vault + 键盘/菜单/点击。
 #
 # 覆盖：
 #  1. 打开两篇文档 → 顶部 tab；QuickOpen 切换 tab；
@@ -189,13 +189,13 @@ for f in chrome-zoom.png tabs-default.png tabs-two.png tabs-closed.png tabs-new.
   cp "$EV/$f" "$OUT/m1a-$f"
 done
 cat >"$OUT/m1a-shell-tabs.txt" <<'EOF'
-v0.2.5 主壳 / 文档标签 E1
+v0.9.0 主壳 / 文档标签 E1
 - 打开 a、b 两篇文档：顶部 tablist 两个标签，QuickOpen 可切换；
 - File > 关闭标签页关闭活动 b，活动回到 a；
 - ⌘N 创建实际未命名.md 并打开新 tab；
 - 顶部栏侧栏开关收起/展开；⌘⇧B 面板开关；
 - 关闭最后 tab 回“未选择文档”空态；
-- 顶栏 38px、tab 168×30、按钮 24px 几何断言；红绿灯特写；
+- 顶栏 44px、tab 自适应 120–230 × 顶栏全高、图标按钮 ≥24×24 几何断言（v0.9.0 / spec §3.5）；红绿灯特写；
 - 880×800 右栏自动收起，再恢复 1200×800；
 - 底部状态栏最左齿轮可见（设置面板本体仍归 M2）。
 ok=true

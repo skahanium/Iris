@@ -206,7 +206,8 @@
 
 ### 视觉回归
 
-- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**34 个状态**（22 wide-only、2 narrow-only、10 双视口）× 2 视口（1200×800 / 800×560）= **44 张 light 基线**，另 **12 个状态额外跑 dark（15 张）= 共 59 张**，逐像素对拍 `docs/design/visual-baseline/`。**dark 维度是 v0.6.0 S7 新增**——深色主题此前从未被视觉验证过，而 S7 让首启跟随 `prefers-color-scheme`；把未验证的主题变成首启默认是不可接受的，故同版本内补上。dark 由 `Emulation.setEmulatedMedia` 仿真`prefers-color-scheme: dark`（**不**预置 localStorage），因此连「system 跟随系统」这条路径本身也被验证，而不只是「存了深色」。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.2 新增 3 个主按钮状态**（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）——S6 统一的 4 处主按钮此前不在任何状态里，「视觉回归全绿」对那次改动是零证据。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。
+- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**35 个状态**（23 wide-only、2 narrow-only、10 双视口）× 2 视口（1200×800 / 800×560）= **45 张 light 基线**，另 **12 个状态额外跑 dark（15 张）= 共 60 张**，逐像素对拍 `docs/design/visual-baseline/`。**dark 维度是 v0.6.0 S7 新增**——深色主题此前从未被视觉验证过，而 S7 让首启跟随 `prefers-color-scheme`；把未验证的主题变成首启默认是不可接受的，故同版本内补上。dark 由 `Emulation.setEmulatedMedia` 仿真`prefers-color-scheme: dark`（**不**预置 localStorage），因此连「system 跟随系统」这条路径本身也被验证，而不只是「存了深色」。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.2 新增 3 个主按钮状态**（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）——S6 统一的 4 处主按钮此前不在任何状态里，「视觉回归全绿」对那次改动是零证据。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。
+**v0.9.0 S9 三处升级**：①`__vr.click` 由 `el.click()` 改为 runner 经 CDP 派发**真实指针**（mouseMoved → mousePressed → mouseReleased），并加**遮挡断言 fail-closed**——合成点击不走命中测试、不触发 `:hover` / `:active` / `:focus-visible`，「死控件」与被遮挡元素在截图里与正常控件一模一样；②新增 `gone` 负向就绪判据，`ready` / `gone` 存在时 `wait` 退化为判据满足后的稳定时间；③**每个状态开拍前清空 localStorage**——`Target.createTarget` 复用同一 browser context，应用级偏好跨状态共享，`34-heading-numbering-on` 的 light 跑把开关打开后 dark 跑再点一次会把它关掉（既有 dark 基线拍的其实是「编号关闭」）；④新增 `35-sidebar-no-views`（mock-ipc 加 `no-views` 模式）覆盖「0 视图时视图区整段隐藏」这条新行为。另加两个逃生舱 `VR_BASELINE_DIR` / `VR_VIEWPORTS`，供 1440 / 1024 两档人工复核拍到临时目录（基线只覆盖 1200×800 与 800×560）。
 - **确定性（v0.5.2 修）**：mock 注入脚本**冻结整个 `Date`**（固定 2026-01-01 09:30:00）。根因：状态栏保存态显示「已保存 HH:MM:SS」（`autosave.ts` 的 `formatTime()` 取 `new Date()`），而 `16-link-completion` 是唯一会输入文字（→ 脏 → 自动保存）的状态，墙钟让它的基线每次运行都不同——实测两次运行间抖动 0.042% / 0.031%，用 `--threshold 0` 逼出实际图后逐像素定位到状态栏右下角 153×22 的 save-state 文本（**不是**补全弹窗）。冻结是安全的：`src` 内**零** `Date.now()` 使用（防抖/节流走 `setTimeout` 与 `performance.now()`），`new Date()` 仅 3 处且都是显示/命名用途。**基线不是零容差可复现的**——见下。**操作口径：`--update` 后必须跑一次 `--threshold 0` 复验，不通过就再 `--update` 一次**（v0.6.0 S6 实测：dev server 冷启动后的首帧与后续帧有 0.002–0.05% 的文字抗锯齿差异，裁图放大对比视觉上完全相同；两次连续 `--update` 只差 `16-link-completion` 一张，说明 `--update` 本身自洽、差异来自冷/热启动）。
 - **mock 版本号用中性占位 `0.0.0-vr`**（v0.5.2 修）：`app.about` 此前写死 `version: "0.5.1"`，基线图状态栏显示「Iris 0.5.1」而树是 0.5.2，且视觉回归永远测不出版本漂移。写真实版本又会让每次版本号提升都强制重建全部基线，把像素对拍与发版流程耦在一起——版本一致性由 `scripts/check-version.sh` 管。
 - **平台判据来自 `app.about`（v0.6.2）**：Windows 顶栏自绘的分支由 `app.about` 的 `platform` 驱动（`windows-x86_64` / `macos-aarch64`）；视觉回归的 mock 跟随 runner 平台注入对应值（见下条）。禁用 `navigator.userAgent` 判据——它会让基线随运行机器的 OS 漂移。
@@ -262,7 +263,7 @@
 
 > 准入判据：以下项**不是**「修 bug」，而是把「砚」从「只兑现了外壳底色」做成一套真的设计语言。
 > 目标态方向稿：[direction-v0.9.html](direction-v0.9.html)（**不是实现规格**——实现以 spec §3.5 与门禁为准）。
-> 像素真相仍是 `docs/design/visual-baseline/`（59 张）与 E1 截图；mockup 是结构稿。
+> 像素真相仍是 `docs/design/visual-baseline/`（60 张）与 E1 截图；mockup 是结构稿。
 
 ### 为什么此前门禁全绿而界面依然难看
 

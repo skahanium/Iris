@@ -439,6 +439,12 @@ export const STATES = [
     actions: [
       OPEN_VAULT,
       OPEN_FOLDER,
+      // v0.9.0：根行已删且库打开时不预选文件夹，`aria-selected="true"` 的行不再天然存在。
+      // 先真实点一个一级文件夹标签（选中 + 展开/折叠），再 hover 它。
+      {
+        js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("我的笔记")))`,
+        ready: `[role="treeitem"][aria-selected="true"]`,
+      },
       { js: `0`, hover: `[role="treeitem"][aria-selected="true"]`, wait: 500 },
     ],
   },
@@ -663,7 +669,13 @@ export const STATES = [
       OPEN_DOC,
       { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-modal]` },
       {
-        js: `__vr.click(document.querySelector('[data-settings-control="heading-numbering"]'))`,
+        // 幂等：只有开关还不在「开」时才点（同一 context 内偏好会跨主题档残留，
+        // 见 runner 里「每个状态开拍前清空 localStorage」的说明）
+        js: `(() => {
+          const sw = document.querySelector('[data-settings-control="heading-numbering"]');
+          if (!sw) throw new Error("视觉回归：找不到章节编号开关");
+          if (sw.getAttribute("aria-checked") !== "true") __vr.click(sw);
+        })()`,
         ready: `[data-settings-control="heading-numbering"][aria-checked="true"]`,
       },
       // Esc 关闭设置浮层：Modal 在 **document** 上监听 keydown（capture），
