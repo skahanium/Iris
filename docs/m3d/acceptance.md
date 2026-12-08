@@ -36,4 +36,4 @@
 | S4-1 | 验收脚本：`accept-m2-settings`（两个）第五项、`accept-m3-s4` / `s7` 判据按偏好 | PASS（两脚本语法与实跑通过；s4/s7 判据按偏好分支） | `scripts/accept-*.sh` |
 | S4-2 | 视觉基线：**59 张**重拍（34 状态 = 44 light + 15 dark）+ `--threshold 0` 零容差复验 **OK=59** + 新增 `34-heading-numbering-on` | PASS | `docs/design/visual-baseline/` |
 | S4-3 | E1 三脚本 | PASS（visual-baseline：偏好 off → `heading_number=0`；shell-tabs 通过；m2-settings 第五项切换 + 重启持久化 + 窄屏 10 控件） | `docs/m3/evidence/v0.8.0/` |
-| S5 | `scripts/gates.sh` 两轮（零 SKIP） | 待跑 | `docs/m3/evidence/v0.8.0/gates.txt` |
+| S5 | `scripts/gates.sh` 两轮（零 SKIP） | 第一轮 **PASS**（28 步全 PASS，`failed=0 / skipped=0`，`head=3954bc9` / `dirty=no`）；第二轮（绑定发布树）见最终提交 | `docs/m3/evidence/v0.8.0/gates.txt` |
