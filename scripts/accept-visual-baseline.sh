@@ -347,6 +347,17 @@ n="$(syntax_count marker_visible)"
 echo "  ✓ syntax_rendered.marker_visible = ${n}"
 MARKER_VISIBLE="$n"
 
+wait_marker "appearance_effective" 100 || die "未收到 appearance_effective marker"
+THEME="$("$PY" - "$(grep '"step":"appearance_effective"' "$MARKERS" | tail -1)" <<'PYEOF'
+import json, sys
+try:
+    print(json.loads(sys.argv[1]).get("data", {}).get("theme_attr", ""))
+except Exception:
+    print("")
+PYEOF
+)"
+[ -n "$THEME" ] || die "appearance_effective 缺 theme_attr"
+echo "  ✓ appearance_effective.theme_attr = ${THEME}"
 # v0.8.0：章节编号按偏好断言——偏好关（默认）时 heading_number 必须为 0，开启时 ≥1。
 # 计数来自 longform_views_rendered（DocEditor.onLongformViewsRendered）。
 wait_marker "longform_views_rendered" 200 || die "未收到 longform_views_rendered marker"
@@ -373,19 +384,7 @@ if [ "$NUMB_ON" = "on" ]; then
 else
   [ "${HN:-0}" -eq 0 ] || die "章节编号偏好关闭但 heading_number = ${HN}（应为 0）"
 fi
-echo "  ✓ 章节编号（偏好 $NUMB_ON）：heading_number = ${HN}"
-
-wait_marker "appearance_effective" 100 || die "未收到 appearance_effective marker"
-THEME="$("$PY" - "$(grep '"step":"appearance_effective"' "$MARKERS" | tail -1)" <<'PYEOF'
-import json, sys
-try:
-    print(json.loads(sys.argv[1]).get("data", {}).get("theme_attr", ""))
-except Exception:
-    print("")
-PYEOF
-)"
-[ -n "$THEME" ] || die "appearance_effective 缺 theme_attr"
-echo "  ✓ appearance_effective.theme_attr = ${THEME}"
+echo "  ✓ 章节编号（偏好 ${NUMB_ON}）：heading_number = ${HN}"
 
 HASH_AFTER="$(hash_vault)"
 [ "$HASH_BEFORE" = "$HASH_AFTER" ] || die "视觉基线验收改动了 vault 文件"
