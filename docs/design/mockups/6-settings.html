@@ -28,52 +28,55 @@
     </main>
   </div>
   <div class="overlay" style="align-items:center">
-    <div class="modal" style="width:820px;height:560px;display:flex">
-      <div style="width:200px;border-right:1px solid var(--hairline);background:var(--panel);padding:14px 0">
-        <div style="padding:0 16px 10px;font-size:13px;font-weight:600">设置</div>
-        <div style="padding:8px 16px;box-shadow:inset 2px 0 0 var(--accent);background:rgba(176,58,46,.10)">外观</div>
-        <div style="padding:8px 16px;color:var(--muted)">关于</div>
+    <div class="modal" style="width:760px;height:520px;display:flex">
+      <!-- 左栏：外壳面，选中是一块纸白（v0.9.0：不再用朱砂左线 + 粉底） -->
+      <div style="width:196px;background:var(--shell);padding:16px 8px">
+        <div style="padding:0 8px 12px;font-size:12px;letter-spacing:.08em;color:var(--text-secondary)">设置</div>
+        <div style="height:32px;display:flex;align-items:center;padding:0 8px;border-radius:6px;background:var(--raised);color:var(--ink);font-weight:500;font-size:13px">外观</div>
+        <div style="height:32px;display:flex;align-items:center;padding:0 8px;border-radius:6px;color:var(--text-secondary);font-size:13px">关于</div>
       </div>
-      <div style="flex:1;padding:22px 26px;overflow:auto">
-        <div style="font-size:17px;font-weight:600;margin-bottom:16px">外观</div>
+      <div style="flex:1;padding:24px;overflow:auto;background:var(--paper)">
+        <div style="font-size:14px;font-weight:600;margin-bottom:20px">外观</div>
 
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--hairline)">
-          <div style="max-width:420px"><div style="font-size:13px">主题</div><div style="font-size:11px;color:var(--muted);margin-top:3px;line-height:1.7">浅色适合白天，深色适合夜里。两套配色出自同一套设计语言。</div></div>
-          <div style="display:flex;gap:8px">
-            <span style="padding:4px 14px;border:1px solid var(--accent);color:var(--accent);border-radius:6px;font-size:12px">浅色</span>
-            <span style="padding:4px 14px;border:1px solid var(--hairline);color:var(--muted);border-radius:6px;font-size:12px">深色</span>
+        <div style="padding-bottom:20px">
+          <div style="font-size:12px;letter-spacing:.08em;color:var(--text-secondary);margin-bottom:12px">主题</div>
+          <div style="display:flex;gap:12px">
+            <div style="width:104px;padding:4px;border:1px solid var(--ink);border-radius:6px;background:var(--shell)">
+              <div style="display:flex;height:52px;border-radius:4px;overflow:hidden;margin-bottom:4px"><i style="width:34%;background:var(--shell);display:block"></i><i style="flex:1;background:var(--paper);display:block"></i></div>
+              <div style="padding-left:1px;font-size:12px;color:var(--ink);font-weight:600">浅色</div>
+            </div>
+            <div style="width:104px;padding:4px;border:1px solid transparent;border-radius:6px;background:var(--shell)">
+              <div style="display:flex;height:52px;border-radius:4px;overflow:hidden;margin-bottom:4px"><i style="width:34%;background:#17181a;display:block"></i><i style="flex:1;background:#2a2b30;display:block"></i></div>
+              <div style="padding-left:1px;font-size:12px;color:var(--text-secondary)">深色</div>
+            </div>
+            <div style="width:104px;padding:4px;border:1px solid transparent;border-radius:6px;background:var(--shell)">
+              <div style="height:52px;border-radius:4px;margin-bottom:4px;background:linear-gradient(90deg,#e6e2da 0 50%,#17181a 50% 100%)"></div>
+              <div style="padding-left:1px;font-size:12px;color:var(--text-secondary)">跟随系统</div>
+            </div>
+          </div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:8px">跟随系统会按 macOS / Windows 的深浅设置切换。改动立即生效。</div>
+        </div>
+
+        <div style="padding-bottom:8px">
+          <div style="font-size:12px;letter-spacing:.08em;color:var(--text-secondary);margin-bottom:12px">正文排版</div>
+          <div style="display:flex;align-items:center;gap:16px;padding:8px 0">
+            <div style="flex:1"><div style="font-size:13px;font-weight:600">正文字号</div><div style="font-size:12px;color:var(--text-secondary);margin-top:2px">长文阅读建议 17–19 px。</div></div>
+            <div style="display:flex;align-items:center;gap:12px">
+              <div style="width:180px;height:3px;border-radius:2px;background:var(--line);position:relative"><div style="position:absolute;left:33%;top:-6.5px;width:16px;height:16px;border-radius:50%;background:var(--ink)"></div></div>
+              <div style="min-width:56px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums;color:var(--text-secondary)">17 px</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:16px;padding:8px 0">
+            <div style="flex:1"><div style="font-size:13px;font-weight:600">正文栏宽</div><div style="font-size:12px;color:var(--text-secondary);margin-top:2px">每行字数。行太长会看得累，太短会显得碎。</div></div>
+            <div style="display:flex;align-items:center;gap:12px">
+              <div style="width:180px;height:3px;border-radius:2px;background:var(--line);position:relative"><div style="position:absolute;left:41%;top:-6.5px;width:16px;height:16px;border-radius:50%;background:var(--ink)"></div></div>
+              <div style="min-width:56px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums;color:var(--text-secondary)">68 字</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:16px;padding:8px 0">
+            <div style="flex:1"><div style="font-size:13px;font-weight:600">章节编号</div><div style="font-size:12px;color:var(--text-secondary);margin-top:2px">为 H1–H3 标题自动编号（1 / 1.1 / 1.1.1）。图与表的题注不受影响。</div></div>
+            <div style="width:38px;height:22px;border-radius:999px;background:var(--shell);position:relative;flex:none"><div style="position:absolute;top:1px;left:1px;width:18px;height:18px;border-radius:50%;background:var(--paper);box-shadow:0 1px 1px rgba(0,0,0,.2)"></div></div>
           </div>
         </div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--hairline)">
-          <div style="max-width:420px"><div style="font-size:13px">正文字号</div><div style="font-size:11px;color:var(--muted);margin-top:3px;line-height:1.7">调大调小正文文字。默认 17 号，适合多数屏幕。</div></div>
-          <div style="font-family:var(--font-mono);font-size:12px;color:var(--muted)">17 px  −  ●  +</div>
-        </div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--hairline)">
-          <div style="max-width:420px"><div style="font-size:13px">正文栏宽</div><div style="font-size:11px;color:var(--muted);margin-top:3px;line-height:1.7">每行放多少字。行太长会看得累，太短会显得碎。</div></div>
-          <div style="font-family:var(--font-mono);font-size:12px;color:var(--muted)">68 字  −  ●  +</div>
-        </div>
-
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--hairline)">
-          <div style="max-width:420px"><div style="font-size:13px">章节编号</div><div style="font-size:11px;color:var(--muted);margin-top:3px;line-height:1.7">开启后为 H1–H3 标题自动编号（1 / 1.1 / 1.1.1）；默认关闭。图/表题注编号不受影响。</div></div>
-          <div style="display:flex;align-items:center;gap:8px">
-            <span style="font-size:12px;color:var(--muted)">关</span>
-            <span style="width:34px;height:20px;border:1px solid var(--hairline);border-radius:10px;background:var(--paper);position:relative;display:inline-block"><span style="position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:7px;background:var(--muted)"></span></span>
-          </div>
-        </div>
-
-        <div style="margin-top:18px;padding:12px 14px;border:1px solid var(--hairline);border-radius:6px;font-size:11px;color:var(--muted);line-height:1.8">
-          字体、强调色、段首缩进将在 M4 提供。本阶段交付主题深浅、字号、栏宽与章节编号开关（v0.8.0 新增，默认关）。
-        </div>
       </div>
-    </div>
-  </div>
-  <footer class="statusbar">
-    <button class="gear" title="设置"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
-    <span>Iris 0.4.0</span><span>论文-适配 · 24 篇</span><span>就绪</span>
-    <span class="right"><span>已保存</span><span>28 条命令</span></span>
-  </footer>
-</div>
-<div class="notes"><b>6 · 设置面板</b>（v0.4.0 开篇薄壳）——入口：状态栏最左侧齿轮，点击后主界面压暗、浮层出现（与 ⌘K 同一种压暗，不做毛玻璃）。左列为分类，右列为设置项。本阶段外观含主题深浅、正文字号、正文栏宽与章节编号开关（v0.8.0 新增，默认关，只作用于章编号线）；字体、强调色、段首缩进在 M4 补齐，避免薄壳变胖。所有颜色字体走 token，主题不写入 vault。</div>
-</body></html>
+    </div></body></html>
