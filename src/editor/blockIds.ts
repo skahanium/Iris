@@ -684,6 +684,17 @@ export const sourceMode = Facet.define<boolean, boolean>({
   combine: (values) => values.some(Boolean),
 });
 
+/**
+ * 章节编号（v0.8.0，spec §2.7 / §3.5）：是否渲染解析层算出的标题编号。
+ *
+ * 默认 false（偏好默认关）。**解析层照常计数**（`dialect.ts` 不变），本 facet 只决定
+ * 呈现：`longformViews` 不插入 `HeadingNumberWidget`，且 `[@sec:id]` 走「标题文字」
+ * 分支（与 `{-}` 目标同一口径）。只作用于章编号线，图/表题注编号不受影响。
+ */
+export const headingNumbering = Facet.define<boolean, boolean>({
+  combine: (values) => values.some(Boolean),
+});
+
 /** 搬运过滤后仍需保留的核心注解（撤销分组、用户事件、来源标记）。 */
 function carryAnnotations(
   tr: Transaction,

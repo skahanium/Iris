@@ -23,7 +23,7 @@ function renderPanel(overrides: Partial<Parameters<typeof SettingsPanel>[0]> = {
 }
 
 describe("SettingsPanel", () => {
-  it("外观四项可达：主题、字号、栏宽与未交付项说明", async () => {
+  it("外观五项可达：主题、字号、栏宽、章节编号与未交付项说明", async () => {
     const props = renderPanel();
     const dialog = screen.getByTestId("settings-panel");
     expect(within(dialog).getByRole("heading", { name: "外观" })).toBeTruthy();
@@ -35,6 +35,9 @@ describe("SettingsPanel", () => {
     expect(within(dialog).getByTestId("content-width-value").textContent).toBe(
       "68 字",
     );
+    // v0.8.0：第五项章节编号开关（默认关）
+    const numbering = within(dialog).getByRole("switch", { name: "章节编号" });
+    expect(numbering.getAttribute("aria-checked")).toBe("false");
     // 路线图措辞（「将在 M4 提供」）此前直接发到用户界面；改为产品说明。
     expect(within(dialog).getByText(/暂不可调/)).toBeTruthy();
     expect(within(dialog).queryByText(/M4/)).toBeNull();
@@ -56,11 +59,16 @@ describe("SettingsPanel", () => {
     expect(props.onChange).toHaveBeenLastCalledWith({ fontSize: 18 });
     fireEvent.click(screen.getByRole("button", { name: "增大正文栏宽" }));
     expect(props.onChange).toHaveBeenLastCalledWith({ contentWidth: 69 });
+    fireEvent.click(screen.getByRole("switch", { name: "章节编号" }));
+    expect(props.onChange).toHaveBeenLastCalledWith({ headingNumbering: true });
+    expect(props.onMarker).toHaveBeenCalledWith("settings_heading_numbering", {
+      headingNumbering: true,
+    });
   });
 
   it("到边界后按钮禁用，不再提交", () => {
     const props = renderPanel({
-      prefs: { theme: "light", fontSize: 21, contentWidth: 96 },
+      prefs: { theme: "light", fontSize: 21, contentWidth: 96, headingNumbering: false },
     });
     const plusFont = screen.getByRole("button", { name: "增大正文字号" });
     const plusWidth = screen.getByRole("button", { name: "增大正文栏宽" });

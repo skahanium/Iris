@@ -1,4 +1,4 @@
-// 应用级外观偏好（M2 S1，spec §3.5）：主题深浅、正文字号、正文栏宽。
+// 应用级外观偏好（M2 S1，spec §3.5）：主题深浅、正文字号、正文栏宽、章节编号（v0.8.0）。
 //
 // localStorage 是应用级缓存，跨 vault；绝不写 vault / iris.yaml。
 // 坏数据/读失败回退默认并在设置面板提示；取值越界钳制到合法范围。
@@ -22,6 +22,15 @@ export interface Appearance {
   fontSize: number;
   /** 正文栏宽，ch（48–96，默认 68）。 */
   contentWidth: number;
+  /**
+   * 章节编号（v0.8.0，spec §2.7 / §3.5）：是否对文档顶层 H1–H3 自动编号。
+   *
+   * **默认 false**。只作用于「章」这一条线——图/表题注编号与 `[@fig:id]` /
+   * `[@tbl:id]` 不受影响。关闭时 `[@sec:id]` 渲染为目标标题文字（与 `{-}` 目标
+   * 同一分支），导出经 `numbering?` 参数同源。属 §2.5 已定的应用级偏好
+   * （编辑器行为类），跨 vault、不写 vault。
+   */
+  headingNumbering: boolean;
 }
 
 export const FONT_SIZE_MIN = 15;
@@ -33,6 +42,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   theme: "system",
   fontSize: 17,
   contentWidth: 68,
+  headingNumbering: false,
 };
 
 export interface LoadedAppearance {
@@ -53,6 +63,11 @@ function validTheme(value: unknown): Theme | undefined {
   return value === "light" || value === "dark" || value === "system"
     ? value
     : undefined;
+}
+
+/** 布尔偏好校验：只接受真布尔，非布尔（含 "true" 字符串）回退默认。 */
+function validBoolean(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
 }
 
 /**
@@ -91,6 +106,10 @@ export function normalizeAppearance(value: unknown): Appearance {
     contentWidth:
       validNumber(value.contentWidth, CONTENT_WIDTH_MIN, CONTENT_WIDTH_MAX) ??
       DEFAULT_APPEARANCE.contentWidth,
+    // 布尔字段：非布尔一律回退默认 false（不静默把 "true" 字符串当真）。
+    // 旧存档（schema 1）缺该字段时同样落到默认 false，故**不必升 APPEARANCE_SCHEMA**：
+    // schema 升级的语义是「旧存档不可读」，而这里旧存档按新默认解释仍然正确。
+    headingNumbering: validBoolean(value.headingNumbering) ?? DEFAULT_APPEARANCE.headingNumbering,
   };
 }
 

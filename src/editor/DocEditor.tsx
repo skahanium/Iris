@@ -17,6 +17,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import {
   blockIdExtension,
+  headingNumbering as headingNumberingFacet,
   programmaticEdit,
   reconcileComposition,
   sourceMode as sourceModeFacet,
@@ -47,6 +48,11 @@ export interface DocEditorProps {
   autoFocus?: boolean;
   /** 源码模式：显示 `^id` 原文（只改装饰，不改文档）。 */
   sourceMode?: boolean;
+  /**
+   * 章节编号（v0.8.0，spec §2.7 / §3.5）：是否渲染解析层算出的标题编号；默认关。
+   * 只作用于章编号线；关闭时 `[@sec:id]` 渲染为目标标题文字。
+   */
+  headingNumbering?: boolean;
   /** 目标已删除的链接 raw（S2 §4.3）；只改装饰。 */
   danglingLinks?: ReadonlySet<string>;
   /** 链接视图（S4）：悬停卡与嵌入只读渲染的数据源。 */
@@ -147,6 +153,8 @@ const editableComp = new Compartment();
  */
 const historyComp = new Compartment();
 const sourceComp = new Compartment();
+/** 章节编号开关（v0.8.0）：只重配装饰，不产生文档变化。 */
+const numberingComp = new Compartment();
 const linkStatusComp = new Compartment();
 const linkViewsComp = new Compartment();
 const assetComp = new Compartment();
@@ -423,6 +431,7 @@ export function DocEditor({
   readOnly = false,
   autoFocus = false,
   sourceMode = false,
+  headingNumbering = false,
   danglingLinks,
   linkViews,
   missingAssets,
@@ -502,6 +511,7 @@ export function DocEditor({
           ? [linkCompletion(docPath, () => onCompletionOpenRef.current?.())]
           : []),
         sourceComp.of(sourceModeFacet.of(sourceMode)),
+        numberingComp.of(headingNumberingFacet.of(headingNumbering)),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         // v0.7.0 S4：GFM 基座（表格 / 任务列表 / 删除线 / 自动链接）。刻意**不**用
         // lang-markdown 的 `markdownLanguage`——它额外带上下标与 emoji 短码，超出
@@ -724,6 +734,18 @@ export function DocEditor({
       effects: sourceComp.reconfigure(sourceModeFacet.of(sourceMode)),
     });
   }, [sourceMode]);
+
+  // 章节编号开关切换：同样只重配装饰，不产生文档变化、不触发保存（v0.8.0）。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    if (view.state.facet(headingNumberingFacet) === headingNumbering) return;
+    view.dispatch({
+      effects: numberingComp.reconfigure(
+        headingNumberingFacet.of(headingNumbering),
+      ),
+    });
+  }, [headingNumbering]);
 
   // 悬空链接状态只重配装饰；不触碰文档、不触发保存。
   useEffect(() => {

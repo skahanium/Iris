@@ -24,6 +24,8 @@ const corpus = JSON.parse(corpusRaw) as {
   theme: { values: string[]; default: string };
   fontSize: { min: number; max: number; default: number };
   contentWidth: { min: number; max: number; default: number };
+  /** v0.8.0：第五项「章节编号」开关（默认关）。 */
+  headingNumbering: { default: boolean };
   about: { readonly: boolean; fields: string[] };
 };
 
@@ -53,7 +55,7 @@ describe("appearance prefs", () => {
       JSON.stringify({ schema: 1, theme: "dark", fontSize: 99, contentWidth: 10 }),
     );
     expect(loadAppearance()).toEqual({
-      prefs: { theme: "dark", fontSize: 21, contentWidth: 48 },
+      prefs: { theme: "dark", fontSize: 21, contentWidth: 48, headingNumbering: false },
       error: null,
     });
   });
@@ -96,11 +98,11 @@ describe("appearance prefs", () => {
   it("补丁合并后钳制", () => {
     expect(
       withAppearancePatch(DEFAULT_APPEARANCE, { fontSize: 30, contentWidth: 20 }),
-    ).toEqual({ theme: "system", fontSize: 21, contentWidth: 48 });
+    ).toEqual({ theme: "system", fontSize: 21, contentWidth: 48, headingNumbering: false });
   });
 
   it("applyAppearance 只改根元素 token", () => {
-    applyAppearance({ theme: "dark", fontSize: 19, contentWidth: 80 });
+    applyAppearance({ theme: "dark", fontSize: 19, contentWidth: 80, headingNumbering: false });
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.style.getPropertyValue("--fs-prose")).toBe(
       "19px",
@@ -134,7 +136,7 @@ describe("主题三值与 system 解析", () => {
 
   it("applyAppearance 落的是解析后的值，不是 system", () => {
     (window as unknown as { __irisPrefersDark?: boolean }).__irisPrefersDark = true;
-    applyAppearance({ theme: "system", fontSize: 17, contentWidth: 68 });
+    applyAppearance({ theme: "system", fontSize: 17, contentWidth: 68, headingNumbering: false });
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.style.colorScheme).toBe("dark");
   });
@@ -201,7 +203,7 @@ describe("主题三值与 system 解析", () => {
 
 describe("m2-settings.json 语料共享（Rust/TS 同源）", () => {
   it("实现边界与金样一致，防止漂移", () => {
-    expect(corpus.version).toBe(1);
+    expect(corpus.version).toBe(2);
     expect(FONT_SIZE_MIN).toBe(corpus.fontSize.min);
     expect(FONT_SIZE_MAX).toBe(corpus.fontSize.max);
     expect(CONTENT_WIDTH_MIN).toBe(corpus.contentWidth.min);
@@ -211,6 +213,18 @@ describe("m2-settings.json 语料共享（Rust/TS 同源）", () => {
     );
     expect(DEFAULT_APPEARANCE.fontSize).toBe(corpus.fontSize.default);
     expect(DEFAULT_APPEARANCE.contentWidth).toBe(corpus.contentWidth.default);
+    // v0.8.0：第五项「章节编号」默认关，与金样一致。
+    expect(DEFAULT_APPEARANCE.headingNumbering).toBe(
+      corpus.headingNumbering.default,
+    );
+  });
+
+  it("章节编号：缺字段 / 非布尔一律回退默认 false（不把字符串当真）", () => {
+    expect(normalizeAppearance({}).headingNumbering).toBe(false);
+    expect(normalizeAppearance({ headingNumbering: "true" }).headingNumbering).toBe(false);
+    expect(normalizeAppearance({ headingNumbering: 1 }).headingNumbering).toBe(false);
+    expect(normalizeAppearance({ headingNumbering: true }).headingNumbering).toBe(true);
+    expect(normalizeAppearance({ headingNumbering: false }).headingNumbering).toBe(false);
   });
 
   it("schema 写而必验：未来版本回退默认并提示", () => {
@@ -248,7 +262,7 @@ describe("m2-settings.json 语料共享（Rust/TS 同源）", () => {
       }),
     );
     expect(loadAppearance()).toEqual({
-      prefs: { theme: "dark", fontSize: 19, contentWidth: 70 },
+      prefs: { theme: "dark", fontSize: 19, contentWidth: 70, headingNumbering: false },
       error: null,
     });
   });

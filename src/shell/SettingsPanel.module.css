@@ -118,6 +118,55 @@
   color: var(--accent);
 }
 
+/* 章节编号开关（v0.8.0）：墨色轨道 + 朱砂开启态；尺寸走既有 token。 */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.switchTrack {
+  position: relative;
+  width: var(--control-switch-w);
+  height: var(--control-switch-h);
+  border: var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+}
+
+.switchKnob {
+  position: absolute;
+  top: var(--sp-px);
+  left: var(--sp-px);
+  width: var(--control-switch-knob);
+  height: var(--control-switch-knob);
+  border-radius: var(--radius-lg);
+  background: var(--muted);
+}
+
+.switch[aria-checked="true"] .switchTrack {
+  border-color: var(--accent);
+  background: var(--state-selected);
+}
+
+.switch[aria-checked="true"] .switchKnob {
+  left: auto;
+  right: var(--sp-px);
+  background: var(--accent);
+}
+
+.switchState {
+  min-width: var(--sp-6);
+  text-align: left;
+}
+
 .stepper {
   display: flex;
   align-items: center;

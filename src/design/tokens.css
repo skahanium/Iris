@@ -203,6 +203,14 @@ textarea {
   --control-h: 28px;
   --control-h-lg: 30px;
   --view-toolbar-h: 36px;
+  /*
+   * 章节编号开关（v0.8.0，设置面板第五项）：轨道 36×20、旋钮 16。
+   * 开关是本仓第一个「轨道 + 旋钮」控件，尺寸必须走 token——设计门禁规则 3
+   * 禁止组件样式写字面量尺寸，规则 8 禁止零消费死 token（两者都已满足）。
+   */
+  --control-switch-w: 36px;
+  --control-switch-h: 20px;
+  --control-switch-knob: 16px;
 }
 
 [data-theme="dark"] {

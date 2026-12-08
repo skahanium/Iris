@@ -27,7 +27,7 @@ import {
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { assetUrl } from "../ipc/commands";
 import { NARROW_MAX } from "../shell/breakpoints";
-import { sourceMode } from "./blockIds";
+import { headingNumbering, sourceMode } from "./blockIds";
 import { CALLOUT_TYPES, type ImageDialect } from "./dialect";
 import { dialectField, type DialectStructure } from "./dialectField";
 import { invalidLinks, missingAssets, preserveRaw } from "./linkDisplay";
@@ -720,7 +720,10 @@ function buildViews(
   }
 
   // —— 标题自动编号（解析层计数；非语法标记，恒显） ——
+  // v0.8.0：偏好「章节编号」关闭时不插入编号 widget（解析层仍计数，见 ADR-0029）。
+  const numberingOn = state.facet(headingNumbering);
   for (const h of d.headings) {
+    if (!numberingOn) break;
     if (!h.number) continue;
     ranges.push({
       from: at(h.numberAt),
@@ -791,10 +794,12 @@ function buildViews(
     let label: string;
     if (r.dangling) {
       label = `${r.targetId}（目标已删除）`;
-    } else if (r.numberLabel) {
+    } else if (r.numberLabel && (r.kind !== "sec" || numberingOn)) {
+      // v0.8.0：章编号关闭时 `[@sec:id]` 不显示「N.N 节」，走下面的标题文字分支
+      // （与 `{-}` 目标同一口径）；图/表题注编号不受开关影响。
       label = r.kind === "sec" ? `${r.numberLabel} 节` : r.numberLabel;
     } else {
-      // `{-}` 目标：渲染标题文字（spec v0.33）
+      // `{-}` 目标或章编号关闭：渲染标题文字（spec v0.33 / v0.45）
       const h = d.headings.find((x) => x.secId === r.targetId);
       label = h ? h.text : r.targetId;
     }
@@ -918,6 +923,7 @@ const viewsField = StateField.define<ViewsResult>({
     const facetTouched =
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw) ||
+      tr.startState.facet(headingNumbering) !== tr.state.facet(headingNumbering) ||
       tr.startState.facet(missingAssets) !== tr.state.facet(missingAssets) ||
       tr.startState.facet(invalidLinks) !== tr.state.facet(invalidLinks);
     if (modeTouched || facetTouched || !tr.startState.selection.eq(tr.state.selection)) {
