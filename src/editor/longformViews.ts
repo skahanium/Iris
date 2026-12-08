@@ -7,6 +7,8 @@
 // 与 longformDecor（公式/mermaid）同构：光标进入结构即显示源码，离开即渲染；
 // callout 卡片用**行装饰**绘制（不是块替换），嵌套的公式/mermaid/链接不与其冲突。
 
+import { renderCellInline } from "./tableCellInline";
+import { replacedRangesOf, type Span } from "./replacedRanges";
 import {
   EditorState,
   StateEffect,
@@ -518,7 +520,7 @@ class FootnoteEndListWidget extends WidgetType {
       row.appendChild(num);
       const body = document.createElement("span");
       body.className = "cm-fn-end-body";
-      body.textContent = it.body;
+      body.appendChild(renderCellInline(it.body));
       row.appendChild(body);
       box.appendChild(row);
     }
@@ -1051,7 +1053,7 @@ const marginPlugin = ViewPlugin.fromClass(
       num.textContent = String(def.number ?? "?");
       this.preview.appendChild(num);
       const body = document.createElement("span");
-      body.textContent = def.body;
+      body.appendChild(renderCellInline(def.body));
       this.preview.appendChild(body);
       this.preview.style.display = "";
     }
@@ -1078,7 +1080,7 @@ const marginPlugin = ViewPlugin.fromClass(
         el.appendChild(num);
         const body = document.createElement("span");
         body.className = "cm-margin-note-body";
-        body.textContent = note.body;
+        body.appendChild(renderCellInline(note.body));
         el.appendChild(body);
         this.root.appendChild(el);
       }
@@ -1218,4 +1220,10 @@ export function longformViewsExtension(): Extension {
       lastView = u.view;
     }),
   ];
+}
+
+/** 本层当前**实际替换**的区间（v0.7.1 S3；供 markerHide / htmlBlocks 让位）。 */
+export function viewsReplacedRanges(state: EditorState): Span[] {
+  const v = state.field(viewsField, false);
+  return v ? replacedRangesOf(v.deco, state.doc.length) : [];
 }

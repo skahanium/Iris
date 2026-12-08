@@ -25,8 +25,11 @@ import {
 } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
-import { dialectField } from "./dialectField";
 import { frontmatterRangeOf } from "./frontmatterFold";
+import { viewsReplacedRanges } from "./longformViews";
+import { tablesReplacedRanges } from "./tableViews";
+import { linkDisplayReplacedRanges } from "./linkDisplay";
+import { longformReplacedRanges } from "./longformDecor";
 
 /** 折叠后的注释徽记：不占正文排版，点击 / Enter / 空格展开源码。 */
 class CommentBadge extends WidgetType {
@@ -90,20 +93,13 @@ interface HtmlState {
 function collect(state: EditorState): Item[] {
   const doc = state.doc;
   const tree = ensureSyntaxTree(state, doc.length, 50) ?? syntaxTree(state);
-  const dialect = state.field(dialectField, false);
-  const tables = dialect ? dialect.tableBlocks : [];
-  const fm = frontmatterRangeOf(state);
+  // 让位判定放在 `build()`（与 markerHide 同口径与同理由）：让位区间随选区变化，
+  // 收集期过滤会让「光标进入被替换区间后」本该出现的注释永远缺席。
   const out: Item[] = [];
   tree.iterate({
     enter: (ref) => {
       const name = ref.name;
       if (name !== "CommentBlock" && name !== "Comment" && name !== "HTMLBlock") return;
-      // frontmatter 区间不参与本层（spec §3.1 v0.44）。
-      if (fm && ref.from < fm.to && ref.to > fm.from) return;
-      // HTML table 块由表格组件接管，本层不标注。
-      for (const t of tables) {
-        if (ref.from < t.to && ref.to > t.from) return;
-      }
       out.push({
         kind: name === "HTMLBlock" ? "html" : "comment",
         from: ref.from,
@@ -126,10 +122,23 @@ function build(state: EditorState, items: Item[]): HtmlState {
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { items, decos: Decoration.none, atomic: Decoration.none };
   }
+  // 让位：其它层当前实际替换的区间（v0.7.1 S3）+ frontmatter 区间。
+  const claimed: Array<{ from: number; to: number }> = [];
+  for (const accessor of [
+    viewsReplacedRanges,
+    tablesReplacedRanges,
+    linkDisplayReplacedRanges,
+    longformReplacedRanges,
+  ]) {
+    for (const r of accessor(state)) claimed.push(r);
+  }
+  const fm = frontmatterRangeOf(state);
+  if (fm) claimed.push({ from: fm.from, to: fm.to });
   const decos: Array<Range<Decoration>> = [];
   const atomic: Array<Range<Decoration>> = [];
   const doc = state.doc;
   for (const item of items) {
+    if (claimed.some((t) => item.from < t.to && item.to > t.from)) continue;
     if (item.kind === "comment") {
       if (entered(state, item)) continue;
       const deco = Decoration.replace({

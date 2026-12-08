@@ -3,6 +3,7 @@
 //
 // 文件是真相：这里只添加 replace/mark 装饰，不改文档字节。
 
+import { replacedRangesOf, type Span } from "./replacedRanges";
 import {
   EditorState,
   Facet,
@@ -353,4 +354,10 @@ export function linkDisplayExtension(): Extension {
     EditorView.decorations.from(linkDisplayField, (value) => value.decorations),
     EditorView.atomicRanges.of((view) => view.state.field(linkDisplayField).hidden),
   ];
+}
+
+/** 本层当前**实际替换**的区间（v0.7.1 S3；供 markerHide / htmlBlocks 让位）。 */
+export function linkDisplayReplacedRanges(state: EditorState): Span[] {
+  const v = state.field(linkDisplayField, false);
+  return v ? replacedRangesOf(v.decorations, state.doc.length) : [];
 }

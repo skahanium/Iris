@@ -1,9 +1,10 @@
-// 语法标记显隐（v0.7.0 S1；spec §3.1 v0.43）。
+// 语法标记显隐（v0.7.0 S1；v0.7.1 S3 让位收窄；spec §3.1 v0.44）。
 //
 // 此前无任何测试装 `markdown()` / `typography` / 标记显隐层——强调与注释的呈现
-// 零覆盖，全绿门禁发现不了缺口。本文件锁住契约的可观察行为：
-// 离开结构即隐身、进入结构即展开、源码模式与 preserveRaw 一律原文、
-// 对既有 widget（表格块 / 链接语法）让位、硬换行与转义符不隐藏。
+// 零覆盖，全绿门禁发现不了缺口。v0.7.1 起本文件装**全栈**（linkDisplay / longform /
+// longformViews / tableViews / markerHide / htmlBlocks / frontmatterFold），因为
+// 让位规则改为读各层「当前实际替换的区间」——只装本层时那些访问器返回空，测不到
+// 真实交互（v0.7.0 的两条「让位」断言正是这样把缺陷锁死的）。
 
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -11,10 +12,15 @@ import { markdown } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { afterEach, describe, expect, it } from "vitest";
 import { markerHideExtension } from "../markerHide";
+import { htmlBlocksExtension } from "../htmlBlocks";
+import { frontmatterFoldExtension } from "../frontmatterFold";
+import { linkDisplayExtension } from "../linkDisplay";
+import { longformExtension } from "../longformDecor";
+import { longformViewsExtension } from "../longformViews";
+import { tableViewsExtension } from "../tableViews";
 import { inkHighlighting, typography } from "../typography";
 import { sourceMode } from "../blockIds";
-import { preserveRaw } from "../linkDisplay";
-import { dialectField } from "../dialectField";
+import { invalidLinks, missingAssets, preserveRaw } from "../linkDisplay";
 
 const views: EditorView[] = [];
 
@@ -25,14 +31,23 @@ function mount(doc: string, opts: { source?: boolean; raw?: boolean } = {}): Edi
     state: EditorState.create({
       doc,
       extensions: [
+        // 顺序与 DocEditor 一致：被让位的层必须排在 markerHide / htmlBlocks 之前
+        // （CM6 按字段创建顺序更新，markerHide 读 `tr.state.field(...)` 才拿到本事务的值）。
         markdown({ extensions: GFM }),
-        // 装全栈：排版层此前无任何测试覆盖（S6 缺口），本文件顺带锁住行类与行内标记类。
+        linkDisplayExtension(),
+        longformExtension(),
+        longformViewsExtension(),
+        tableViewsExtension(),
         typography,
         inkHighlighting,
-        dialectField,
         markerHideExtension(),
+        htmlBlocksExtension(),
+        frontmatterFoldExtension(),
         sourceMode.of(opts.source ?? false),
+        missingAssets.of(new Map()),
+        invalidLinks.of(new Map()),
         preserveRaw.of(opts.raw ?? false),
+        EditorView.editable.of(true),
       ],
     }),
     parent,
@@ -51,6 +66,11 @@ function textOutside(view: EditorView): string {
 function textAt(view: EditorView, anchor: number): string {
   view.dispatch({ selection: { anchor } });
   return view.dom.textContent ?? "";
+}
+
+/** 只取正文区文本——页边注（marginPlugin）挂在 `view.dom` 上，不属于 `.cm-content`。 */
+function contentText(view: EditorView): string {
+  return view.dom.querySelector(".cm-content")?.textContent ?? "";
 }
 
 afterEach(() => {
@@ -100,19 +120,20 @@ describe("语法标记显隐", () => {
     const doc = "# 标题\n\n**加粗**\n";
     const view = mount(doc);
     expect(textOutside(view)).not.toContain("#");
-    // 进入标题结构（第 2 个字符在 `# ` 之后）
+    // 进入标题结构（第 3 个字符在 `# ` 之后）
     expect(textAt(view, 3)).toContain("#");
     // 进入强调结构
-    const strongAt = doc.indexOf("加粗");
-    expect(textAt(view, strongAt)).toContain("**");
+    expect(textAt(view, doc.indexOf("加粗"))).toContain("**");
   });
 
   it("边界相接不算进入（方向键经过不塌陷）", () => {
-    const doc = "# 标题\n";
+    // 严格 overlap：选区**紧贴**结构末尾（anchor = 结构 to）不算进入，标记仍隐身；
+    // 真正进入（anchor 在结构内部）才展开。v0.7.0 的同名用例只测了「结构外」，没测边界。
+    const doc = "**加粗**\n";
     const view = mount(doc);
-    // 选区恰好结束于标题结构起点之外：anchor 0 在结构内，故改测「紧贴结构末尾之后」
-    view.dispatch({ selection: { anchor: doc.length } });
-    expect(view.dom.textContent ?? "").not.toContain("#");
+    const ownerTo = doc.indexOf("**") + 6;
+    expect(textAt(view, ownerTo)).not.toContain("**");
+    expect(textAt(view, doc.indexOf("加粗"))).toContain("**");
   });
 
   it("源码模式一律原文", () => {
@@ -131,34 +152,59 @@ describe("语法标记显隐", () => {
 
   it("转义符与硬换行不隐藏", () => {
     const view = mount("转义 \\*星号\\* 与行尾两空格  \n下一行\n");
-    const text = textOutside(view);
-    expect(text).toContain("\\*");
+    expect(textOutside(view)).toContain("\\*");
   });
 
-  it("让位：链接语法内的强调标记不由本层处理", () => {
+  it("链接 label 内的强调标记照常隐身（label 是 mark，不是 replace）", () => {
     const view = mount("[**链接内加粗**](target.md)\n");
-    // linkDisplay 未装配时链接语法保持原文；本层不得替它隐藏链接内的标记
-    expect(textOutside(view)).toContain("**");
+    const text = textOutside(view);
+    expect(text).not.toContain("**");
+    expect(text).toContain("链接内加粗");
+    expect(view.dom.querySelector(".cm-link-text")?.textContent).toBe("链接内加粗");
   });
 
-  it("让位：表格块内的标记不叠加装饰", () => {
+  it("表格块：光标在外由表格组件整块替换；光标在块内（强调结构之外）时标记隐身", () => {
     const doc = "| 列 |\n| --- |\n| **粗** |\n";
     const view = mount(doc);
-    // dialect 识别为表格块（tableViews 未装配时原文可见）；本层必须让位
-    expect(textOutside(view)).toContain("**");
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    expect(view.dom.querySelector(".cm-table")).toBeTruthy();
+    // 光标进入表格源码但**不在** `**粗**` 结构内（紧贴单元格起始）→ 标记仍隐身
+    const text = textAt(view, doc.indexOf("| **粗**") + 1);
+    expect(text).not.toContain("**");
+    expect(text).toContain("粗");
   });
 
-  it("让位：脚注定义块内的标记不叠加装饰", () => {
+  it("脚注定义块：光标在外整块折叠；光标在块内（强调结构之外）时正文标记隐身", () => {
     const doc = "正文[^1]\n\n[^1]: 脚注里的 **加粗**\n";
     const view = mount(doc);
-    expect(textOutside(view)).toContain("**");
+    // 光标在正文（定义块之外）→ 定义块折叠为徽记，**正文区**不出现（页边注仍显示脚注正文）
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(contentText(view)).not.toContain("加粗");
+    // 页边注按内联子集渲染脚注正文（v0.7.1 S3）：`**` 不出现
+    expect(view.dom.querySelector(".cm-margin-note-body")?.textContent).toBe("脚注里的 加粗");
+    // 光标进入定义块但不在 `**加粗**` 结构内 → 仅 `[^1]: ` 前缀被替换，正文标记隐身
+    view.dispatch({ selection: { anchor: doc.indexOf("脚注里的") } });
+    const text = contentText(view);
+    expect(text).not.toContain("**");
+    expect(text).toContain("加粗");
   });
 
-  it("让位：callout 的 > 前缀不由本层处理", () => {
-    const doc = "> [!note] 提示\n> 正文\n";
+  it("callout：光标在外只隐藏 > 前缀与 [!type]，正文标记照常隐身", () => {
+    const view = mount("> [!note] 提示\n> **加粗** 正文\n");
+    const text = textOutside(view);
+    expect(text).not.toContain("**");
+    expect(text).toContain("加粗");
+    expect(text).toContain("正文");
+  });
+
+  it("callout：光标进入时 > 前缀与正文标记都展开（让位区间随选区变化）", () => {
+    // 同时锁「扩展顺序」：longformViews 的 field 必须先于 markerHide 更新，
+    // 否则 markerHide 读到的还是上一事务的替换区间（光标已进入却仍让位）。
+    const doc = "> [!note] 提示\n> **加粗** 正文\n";
     const view = mount(doc);
-    // longformViews 未装配时 callout 前缀保持原文；本层必须让位
-    expect(textOutside(view)).toContain(">");
+    const text = textAt(view, doc.indexOf("加粗"));
+    expect(text).toContain(">");
+    expect(text).toContain("**");
   });
 
   it("文档变更后标记区间重算（新增标题即刻隐身）", () => {
@@ -177,7 +223,6 @@ describe("语法标记显隐", () => {
     expect(text).not.toContain("~~");
     expect(text).toContain("删除线文本");
     expect(view.dom.querySelector(".cm-ink-strike")).toBeTruthy();
-    // 光标进入结构 → 展开源码
     expect(textAt(view, doc.indexOf("删除线文本"))).toContain("~~");
   });
 
@@ -193,7 +238,6 @@ describe("语法标记显隐", () => {
     expect(boxes.length).toBe(2);
     expect(boxes[0].textContent).toBe("☐");
     expect(boxes[1].textContent).toBe("☑");
-    // 文档未被改写（只读呈现）
     expect(view.state.doc.toString()).toBe(doc);
   });
 
@@ -211,7 +255,6 @@ describe("语法标记显隐", () => {
     expect(text).not.toContain("<https://");
     expect(text).toContain("https://example.com");
     expect(view.dom.querySelector(".cm-ink-url")).toBeTruthy();
-    // 光标进入自动链接节点 → 展开源码（所属结构取节点自身，非段落）
     expect(textAt(view, doc.indexOf("https://") + 2)).toContain("<https://example.com>");
   });
 
@@ -227,6 +270,7 @@ describe("语法标记显隐", () => {
     expect(textOutside(view)).toBe("A & B A");
     expect(textAt(view, doc.indexOf("&amp;") + 2)).toContain("&amp;");
   });
+
   it("分割线可点入（不设原子）：光标进入时展开源码", () => {
     const doc = "正文\n\n---\n\n后文\n";
     const view = mount(doc);
@@ -238,5 +282,4 @@ describe("语法标记显隐", () => {
     const view = mount("`  x`\n");
     expect(textOutside(view)).toBe("  x");
   });
-
 });

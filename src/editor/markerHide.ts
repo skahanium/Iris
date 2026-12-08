@@ -34,10 +34,12 @@ import {
 } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
-import { dialectField } from "./dialectField";
-import { longformRangesOf } from "./longformDecor";
 import { decodeEntity } from "./tableCellInline";
 import { frontmatterRangeOf } from "./frontmatterFold";
+import { viewsReplacedRanges } from "./longformViews";
+import { tablesReplacedRanges } from "./tableViews";
+import { linkDisplayReplacedRanges } from "./linkDisplay";
+import { longformReplacedRanges } from "./longformDecor";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
 type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
@@ -72,9 +74,6 @@ const OWNER_NAMES: ReadonlySet<string> = new Set([
   "Blockquote",
   "ListItem",
 ]);
-
-/** 链接 / 图片语法由 linkDisplay 与 longformViews 负责，本层不碰。 */
-const SKIP_ANCESTORS: ReadonlySet<string> = new Set(["Link", "Image"]);
 
 interface Marker {
   from: number;
@@ -158,20 +157,27 @@ interface Span {
   to: number;
 }
 
-/** 已被既有装饰层替换的区间（本层必须让位）。 */
+/**
+ * 已被既有装饰层替换的区间（本层必须让位）。
+ *
+ * v0.7.1 S3：改为从各层**自己的装饰集**里取「当前真正 replace 的区间」，不再 claim
+ * dialect 数组的整段——callout 只替换每行 `> ` 前缀与首行 `[!type]`、链接只替换 `[`
+ * 与 `](目标)`、脚注定义块光标在外才整块折叠；callout 正文 / 链接 label / 脚注正文
+ * 因此恢复显隐（spec §3.1 v0.44 让位规则）。
+ *
+ * 依赖扩展顺序：这些 field 在 DocEditor 里都排在 `markerHideExtension()` 之前，CM6 按
+ * 字段创建顺序更新，故 `tr.state.field(...)` 读到的是本事务的新值。
+ */
 function claimedRanges(state: EditorState): Span[] {
   const out: Span[] = [];
-  const dialect = state.field(dialectField, false);
-  if (dialect) {
-    for (const b of dialect.tableBlocks) out.push({ from: b.from, to: b.to });
-    for (const t of dialect.tables) out.push({ from: t.from, to: t.to });
-    for (const f of dialect.footnotes) out.push({ from: f.from, to: f.to });
-    for (const c of dialect.callouts) out.push({ from: c.from, to: c.to });
-    for (const i of dialect.images) out.push({ from: i.from, to: i.to });
-    for (const x of dialect.crossrefs) out.push({ from: x.from, to: x.to });
-    for (const r of dialect.footnoteRefs) out.push({ from: r.from, to: r.to });
+  for (const accessor of [
+    viewsReplacedRanges,
+    tablesReplacedRanges,
+    linkDisplayReplacedRanges,
+    longformReplacedRanges,
+  ]) {
+    for (const r of accessor(state)) out.push(r);
   }
-  for (const r of longformRangesOf(state)) out.push({ from: r.from, to: r.to });
   // frontmatter 区间不参与标记显隐（spec §3.1 v0.44）：无论折叠还是展开都让位。
   const fm = frontmatterRangeOf(state);
   if (fm) out.push({ from: fm.from, to: fm.to });
@@ -186,21 +192,12 @@ function ownerOf(node: SyntaxNode): Span | null {
   return null;
 }
 
-function hasSkipAncestor(node: SyntaxNode): boolean {
-  for (let a: SyntaxNode | null = node.parent; a; a = a.parent) {
-    if (SKIP_ANCESTORS.has(a.name)) return true;
-  }
-  return false;
-}
-
 /** 全文档标记区间（docChanged / 模式切换时重算）。 */
 function collect(state: EditorState): Marker[] {
   const doc = state.doc;
   // 语法树可能只解析到视口附近；本层是 StateField，需要覆盖全文，故先尝试补齐。
   const tree = ensureSyntaxTree(state, doc.length, 50) ?? syntaxTree(state);
-  const claimed = claimedRanges(state);
   const out: Marker[] = [];
-  let cursor = 0;
 
   const pushRaw = (
     from: number,
@@ -213,11 +210,10 @@ function collect(state: EditorState): Marker[] {
     atomic = true,
   ): void => {
     if (to <= from) return;
-    // 让位：与既有 widget 区间相交即跳过（claimed 按 from 升序，cursor 单向前进）。
-    while (cursor < claimed.length && claimed[cursor].to <= from) cursor += 1;
-    for (let j = cursor; j < claimed.length && claimed[j].from < to; j += 1) {
-      if (claimed[j].to > from) return;
-    }
+    // 注意：**不在收集期做让位过滤**——让位区间随选区变化（表格 / 脚注折叠 / callout
+    // 前缀），而选区变化时本层只从缓存 markers 重排、不重扫语法树（性能契约）。若在
+    // 收集期过滤，「光标进入表格后表格不再替换」时单元格里的标记会永远缺席
+    // （v0.7.1 S3 实测）。让位判定放在 `build()`。
     out.push({
       from,
       to,
@@ -295,9 +291,7 @@ function collect(state: EditorState): Marker[] {
         return;
       }
       if (!MARKER_NAMES.has(name)) return;
-      const node = ref.node;
-      if (hasSkipAncestor(node)) return;
-      const owner = ownerOf(node);
+      const owner = ownerOf(ref.node);
       if (!owner) return;
       push(ref.from, ref.to, owner, name);
     },
@@ -317,10 +311,22 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { markers, decos: Decoration.none, atomic: Decoration.none };
   }
+  // 让位：与其它层**当前实际替换**的区间相交即跳过（claimed 按 from 升序，
+  // markers 也按 from 升序，cursor 单向前进）。
+  const claimed = claimedRanges(state);
+  let cursor = 0;
+  const claimedBy = (from: number, to: number): boolean => {
+    while (cursor < claimed.length && claimed[cursor].to <= from) cursor += 1;
+    for (let j = cursor; j < claimed.length && claimed[j].from < to; j += 1) {
+      if (claimed[j].to > from) return true;
+    }
+    return false;
+  };
   const decos: Array<Range<Decoration>> = [];
   const atomic: Array<Range<Decoration>> = [];
   for (const m of markers) {
     if (entered(state, m)) continue;
+    if (claimedBy(m.from, m.to)) continue;
     if (m.kind === "task") {
       const box = Decoration.replace({ widget: new TaskCheckbox(m.checked) });
       decos.push(box.range(m.from, m.to));

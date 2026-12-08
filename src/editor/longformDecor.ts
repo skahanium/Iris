@@ -16,6 +16,7 @@
 // toDOM 仅对可见区间调用）；IME 组合期间靠 widget.eq() 保 DOM 稳定
 // （区间未变不重建节点），组合结束后 docChanged 自然重算。
 
+import { replacedRangesOf, type Span } from "./replacedRanges";
 import {
   Annotation,
   EditorState,
@@ -268,4 +269,10 @@ export function longformExtension(): Extension {
     themeWatcher,
     revealOnPointer,
   ];
+}
+
+/** 本层当前**实际替换**的区间（v0.7.1 S3；供 markerHide / htmlBlocks 让位）。 */
+export function longformReplacedRanges(state: EditorState): Span[] {
+  const v = state.field(longformField, false);
+  return v ? replacedRangesOf(v.decos, state.doc.length) : [];
 }

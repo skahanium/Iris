@@ -6,6 +6,7 @@
 // 合并且可由 GFM 表达 → 回 GFM；任何丢合并的转换拒绝执行（tableGrid 层把关）。
 // 坏 HTML 表 fail-closed（§2.7 v0.36 口径）：不替换、显示原文 + 标错徽记。
 
+import { replacedRangesOf, type Span } from "./replacedRanges";
 import {
   EditorState,
   StateEffect,
@@ -697,3 +698,9 @@ export function tableUiEffect(ui: TableUi | null): StateEffect<TableUi | null> {
 }
 
 export { tableUiField };
+
+/** 本层当前**实际替换**的区间（v0.7.1 S3；供 markerHide / htmlBlocks 让位）。 */
+export function tablesReplacedRanges(state: EditorState): Span[] {
+  const v = state.field(tablesField, false);
+  return v ? replacedRangesOf(v.deco, state.doc.length) : [];
+}
