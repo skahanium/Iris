@@ -40,7 +40,7 @@
 | `gates.txt`（v0.7.1 两轮） | 见文件内 `head=` | — | no |
 | `v0.7.2/perf-gui/perf-gui.txt` | `1f8ba7d` | `1640f4d` | no |
 | `v0.7.2/longform-input-latency.txt` | `2b31fe3` | —（补绑定之前的产物，只写 `head=`/`branch=`） | — |
-| `v0.7.3/longform-input-latency.txt` | 见文件内 `head=` | 见文件内 `tree=` | 见文件内 `dirty=` |
+| `v0.7.3/longform-input-latency.txt` | `85eb220` | `2cb2b7d` | no |
 
 说明：
 
