@@ -1,0 +1,14 @@
+GUI 性能（debug，测试钩子）
+date=2026-12-08T02:47:45Z
+head=f6792af
+branch=v0.7.1
+tree=6906544
+dirty=no
+machine=Apple M2 / 27.2.1
+profile=debug
+prewarmed=yes
+cold_start_input_ms=868
+memory_rss_kb=136512
+keystroke_p95_ms=24.00 samples=100
+说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 端到端见 perf-release-blackbox.sh（PARTIAL 时不以 debug 冒充）。
+ok=observed
