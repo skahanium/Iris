@@ -606,6 +606,25 @@ export const STATES = [
     ],
   },
   {
+    // v0.7.1 S10：源码模式基线。锁两件事——① 标记与注释的染色**可区分**
+    // （spec §3.5 的数值判据由设计门禁规则 13 机械校验，这里给视觉证据）；
+    // ② 源码模式下 frontmatter 徽记 / 标记 / 任务复选框 / 注释徽记一律原文（§3.1）。
+    name: "33-source-mode",
+    themes: ["light", "dark"],
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      OPEN_FOLDER,
+      OPEN_DOC,
+      { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` },
+      {
+        js: `__vr.click(document.querySelector('[data-command-id="editor.toggleSource"]'))`,
+        wait: 600,
+      },
+    ],
+  },
+  {
     name: "15-narrow-panel-blocked",
     viewports: ["narrow"],
     ready: `#root > div`,

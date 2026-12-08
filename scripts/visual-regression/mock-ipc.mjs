@@ -56,7 +56,7 @@ export function mockIpcSource(platform = "darwin") {
     { rel_path: "文献库.md", title: "文献库", size: 512, mtime_ms: now },
   ];
   const TEXT = {
-    "文献/注意力机制.md": "---\\ntype: source\\ntitle: 注意力机制\\nyear: 2017\\nrating: 5\\nstatus: 已读\\ntags: [注意力, 架构]\\n---\\n\\n# 注意力机制\\n\\nTransformer 用注意力替代循环与卷积。[[知识图谱]] 与 [[强化学习基础]] 都引用了它。\\n\\n## 缩放点积\\n\\n行内公式 $e = mc^2$ 与 $\\\\sqrt{d_k}$ 正常渲染。\\n\\n$$Attention(Q,K,V) = softmax\\\\left(\\\\frac{QK^T}{\\\\sqrt{d_k}}\\\\right)V$$\\n\\n\`\`\`mermaid\\nflowchart LR\\n  A[源码] --> B[SVG]\\n\`\`\`\\n\\n> [!note] 提示\\n> 这是一个 callout 块。\\n\\n| 模型 | 年份 | 评分 |\\n| --- | --- | --- |\\n| **Transformer** | 2017 | 5 |\\n| BERT | 2018 | 4 |\\n\\n脚注引用[^1]。\\n\\n[^1]: 这是脚注内容。\\n\\n### 三级标题\\n\\n#### 四级标题\\n\\n**加粗** 与 *斜体* 与 \`行内代码\` 与 ~~删除线~~。\\n\\n- [ ] 未完成任务\\n- [x] 已完成任务\\n\\n<!-- 这是 HTML 注释 -->\\n\\n<div>原生 HTML 块</div>\\n",
+    "文献/注意力机制.md": "---\\ntype: source\\ntitle: 注意力机制\\nyear: 2017\\nrating: 5\\nstatus: 已读\\ntags: [注意力, 架构]\\n---\\n\\n# 注意力机制\\n\\n**加粗** 与 *斜体* 与 \`行内代码\` 与 ~~删除线~~。\\n\\n- [ ] 未完成任务\\n- [x] 已完成任务\\n\\n<!-- 这是 HTML 注释 -->\\n\\n<div>原生 HTML 块</div>\\n\\nTransformer 用注意力替代循环与卷积。[[知识图谱]] 与 [[强化学习基础]] 都引用了它。\\n\\n## 缩放点积\\n\\n行内公式 $e = mc^2$ 与 $\\\\sqrt{d_k}$ 正常渲染。\\n\\n$$Attention(Q,K,V) = softmax\\\\left(\\\\frac{QK^T}{\\\\sqrt{d_k}}\\\\right)V$$\\n\\n\`\`\`mermaid\\nflowchart LR\\n  A[源码] --> B[SVG]\\n\`\`\`\\n\\n> [!note] 提示\\n> 这是一个 callout 块。\\n\\n| 模型 | 年份 | 评分 |\\n| --- | --- | --- |\\n| **Transformer** | 2017 | 5 |\\n| BERT | 2018 | 4 |\\n\\n脚注引用[^1]。\\n\\n[^1]: 这是脚注内容。\\n\\n### 三级标题\\n\\n#### 四级标题\\n",
     "文献/S4渲染.md": "---\\ntype: report\\ntitle: S4 长文组件\\n---\\n\\n# 第一章 {#sec:one}\\n\\n## 未编号摘要 {-#sec:abs}\\n\\n> [!note] 提示标题\\n> note 卡片正文。\\n\\n> [!warning] 显存\\n> 警告正文：如 [@fig:flow] 所示。\\n\\n> [!weird] 未知类型\\n> 未知类型退化为引用块并标注。\\n\\n![流程示意](assets/fig-attention-flow.png){#fig:flow}\\n\\n图引用 [@fig:flow]、表引用 [@tbl:cmp]、节引用 [@sec:one] 与未编号 [@sec:abs]、悬空 [@fig:gone]。\\n\\nTable: 参数量对比 {#tbl:cmp}\\n\\n| 模型 | 参数量 |\\n|---|---|\\n| A | 7B |\\n\\n正文脚注[^a]与重复[^a]、[^b]。\\n\\n[^a]: 甲——第一条脚注。\\n[^b]: 乙——第二条脚注。\\n",
     "文献/S5表格.md": "# 表格组件\\n\\n前言段落。\\n\\nTable: 参数对比 {#tbl:cmp}\\n\\n| 甲 | 乙 |\\n|---|---|\\n| 1 | 2 |\\n| 3 | 4 |\\n\\n正文段落引用 [@tbl:cmp]。\\n\\n<table>\\n  <tr><th>模型</th><th colspan=\\"2\\">参数量</th></tr>\\n  <tr><td>A</td><td>7B</td><td rowspan=\\"2\\">备注</td></tr>\\n  <tr><td>B</td><td>13B</td></tr>\\n</table>\\n\\n坏表如下。\\n\\n<table></table>\\n\\n后记段落。\\n",
     "文献/知识图谱.md": "---\\ntype: source\\ntitle: 知识图谱\\nyear: 2019\\nrating: 4.5\\nstatus: 待读\\ntags: [图, 知识]\\n---\\n\\n# 知识图谱\\n\\n图结构知识表示。参见 [[注意力机制]]。\\n",
@@ -157,6 +157,9 @@ export function mockIpcSource(platform = "darwin") {
     { id: "app.openSettings", title: "设置", description: "打开设置面板", visibility: "public", milestone: "M2", shortcut: null, when: null, params: [], cancelable: false },
     { id: "block.freeze", title: "冻结当前块 ID", description: "为当前块生成稳定 ID", visibility: "public", milestone: "M1a", shortcut: null, when: { hasDoc: true }, params: [], cancelable: false },
     { id: "export.docx", title: "导出 docx", description: "导出当前文档为 Word", visibility: "public", milestone: "M3", shortcut: null, when: { hasDoc: true }, params: [], cancelable: false },
+    // v0.7.1 S10：补源码模式命令桩，让「标记 / 注释染色可区分」与「源码模式一律原文」
+    // 进得了视觉基线（commands.md 已登记，M1a 起就是公共命令）。
+    { id: "editor.toggleSource", title: "源码模式切换", description: "在源码模式与普通模式之间切换", visibility: "public", milestone: "M1a", shortcut: null, when: { hasDoc: true }, params: [], cancelable: false },
   ];
 
   const TYPES = {
@@ -206,6 +209,8 @@ export function mockIpcSource(platform = "darwin") {
         return { ok: true, value: { root: "/tmp/vault", name: "vault", docs: DOCS, warnings: [] } };
       }
       if (id === "app.openSettings") return { ok: true, value: { action: "openSettings" } };
+      // 源码模式：内核返回宿主意图，外壳自己切装饰（不写盘、不触发保存）。
+      if (id === "editor.toggleSource") return { ok: true, value: { action: "toggleSource" } };
       // doc.save 返回 { hash }（docSaveExecutor 契约）；缺它会让状态栏常驻「保存失败」，
       // 污染所有含编辑动作的状态截图。
       if (id === "doc.save") {

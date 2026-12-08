@@ -28,9 +28,11 @@ KEYS="${IRIS_LONGFORM_KEYS:-100}"
 PROFILE="${IRIS_LONGFORM_PROFILE:-release}"
 WRITE_EVIDENCE=0
 REBUILD=0
-OUT="$(evidence_version_dir)/longform-input-latency.txt"
 # shellcheck source=lib/evidence-out.sh
+# v0.7.1 S10：修 lib 的 source 顺序——此前 `evidence_version_dir` 在 source **之前**被调用，
+# 脚本必然 exit 127（与 accept-visual-baseline.sh 在 v0.6.0 S12 修过的是同一个 bug）。
 . "$ROOT/scripts/lib/evidence-out.sh"
+OUT="$(evidence_version_dir)/longform-input-latency.txt"
 MARKERS_OUT=""
 
 usage() {

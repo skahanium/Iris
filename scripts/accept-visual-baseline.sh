@@ -2,8 +2,8 @@
 # 视觉基线发布门（macOS，E1）：真实应用 + 真实 WKWebView + 窗口级截图 + marker 断言。
 #
 # 与 scripts/visual-regression.mjs 的分工：
-#   - visual-regression.mjs：headless Chrome + mock IPC，32 个状态 × 2 视口 = 42 张 light
-#     + 10 个状态额外跑 dark（13 张）= 55 张基线图，
+#   - visual-regression.mjs：headless Chrome + mock IPC，33 个状态 × 2 视口 = 43 张 light
+#     + 11 个状态额外跑 dark（14 张）= 57 张基线图，
 #     逐像素对拍 docs/design/visual-baseline/，是**内环**防回归手段（秒级、可本地跑）。
 #   - 本脚本：真实 Tauri 应用 + 真实 WKWebView，窗口级截图 + marker 机器断言，
 #     是**发布门**——补的是 headless Chromium 与 WKWebView 的渲染差异
@@ -13,6 +13,8 @@
 #   - 窗口级截图：Swift 读 CGWindowList 取 iris-app 的 CGWindowID，screencapture -l <id>；
 #     取不到时退化为按窗口实际 bounds 截区域（不写死屏幕坐标），摘要记录方法；
 #   - 机器断言走 marker，不拿截图字节数冒充 DOM 断言；
+#     v0.7.1 起除长文组件外**必须**断言 Markdown 语法呈现（syntax_rendered：
+#     标记隐身 / frontmatter 徽记 / 任务复选框 / 注释徽记 / 删除线等 DOM 计数）；
 #   - vault 前后 sha256 必须一致（验收不得改动 vault）；
 #   - 默认拒绝覆盖已有证据，--force 才覆盖。
 #
@@ -112,7 +114,7 @@ title: 注意力机制
 
 # 注意力机制
 
-行内 $e=mc^2$，块级：
+行内 $e=mc^2$ 与 **加粗**、*斜体*、`行内代码`、~~删除线~~、<!-- 行内注释 -->，块级：
 
 $$E=mc^2$$
 
@@ -120,6 +122,10 @@ $$E=mc^2$$
 flowchart LR
   A[源码] --> B[SVG]
 ```
+
+- [ ] 未完成任务
+- [x] 已完成任务
+<div>原生 HTML 块</div>
 
 坏公式 $\\frac($ 与坏图：
 
@@ -312,6 +318,35 @@ PYEOF
   echo "  ✓ longform_rendered.${key} = ${n}"
 done
 
+# v0.7.1 S10：Markdown 语法呈现的机器断言（v0.7.0 的 E1 只断言长文组件，新语法零断言）。
+# 计数来自 DocEditor 的 onSyntaxRendered（DOM 计数，不是截图字节数）：
+#   marker_visible —— 视口内**仍可见**的语法标记 span 数：普通模式必须为 0；
+#   task_box / comment_badge / fm_badge / strike / strong / em / inline_code / html_label ≥ 1。
+wait_marker "syntax_rendered" 200 || die "未收到 syntax_rendered marker：新语法呈现无法断言"
+SYNTAX="$(grep '"step":"syntax_rendered"' "$MARKERS" | tail -1)"
+syntax_count() {
+  "$PY" - "$SYNTAX" "$1" <<'PYEOF'
+import json, sys
+line, key = sys.argv[1], sys.argv[2]
+try:
+    print(json.loads(line).get("data", {}).get(key, 0))
+except Exception:
+    print(0)
+PYEOF
+}
+for key in comment_badge fm_badge strike strong em inline_code html_label; do
+  n="$(syntax_count "$key")"
+  [ "${n:-0}" -ge 1 ] || die "syntax_rendered.${key} = ${n}（应 ≥1）"
+  echo "  ✓ syntax_rendered.${key} = ${n}"
+done
+n="$(syntax_count task_box)"
+[ "${n:-0}" -ge 2 ] || die "syntax_rendered.task_box = ${n}（应 ≥2：未完成 + 已完成）"
+echo "  ✓ syntax_rendered.task_box = ${n}"
+n="$(syntax_count marker_visible)"
+[ "${n:-0}" -eq 0 ] || die "syntax_rendered.marker_visible = ${n}（普通模式视口内不应有可见语法标记）"
+echo "  ✓ syntax_rendered.marker_visible = ${n}"
+MARKER_VISIBLE="$n"
+
 wait_marker "appearance_effective" 100 || die "未收到 appearance_effective marker"
 THEME="$("$PY" - "$(grep '"step":"appearance_effective"' "$MARKERS" | tail -1)" <<'PYEOF'
 import json, sys
@@ -352,8 +387,9 @@ echo "$HASH_AFTER" >"$DEST/vb-vault-after.sha256"
   echo "screenshot_dims_panel=${DIMS2}"
   echo "theme_attr=${THEME}"
   echo "vault_unchanged=$([ "$HASH_BEFORE" = "$HASH_AFTER" ] && echo yes || echo no)"
-  echo "machine_assertions=longform_rendered(5x>=1),appearance_effective.theme_attr,vault_sha256"
-  echo "note=headless 内环见 scripts/visual-regression.mjs（32 状态 × 2 视口 = 42 张 light + 13 张 dark = 55 张基线图，逐像素对拍）"
+  echo "machine_assertions=longform_rendered(5x>=1),syntax_rendered(task_box>=2,comment_badge/fm_badge/strike/strong/em/inline_code/html_label>=1,marker_visible=0),appearance_effective.theme_attr,vault_sha256"
+  echo "syntax_marker_visible=${MARKER_VISIBLE}"
+  echo "note=headless 内环见 scripts/visual-regression.mjs（33 状态 × 2 视口 = 43 张 light + 14 张 dark = 57 张基线图，逐像素对拍）"
 } >"$DEST/vb-summary.txt"
 
 echo "✓ 视觉基线发布门通过；证据：$DEST"

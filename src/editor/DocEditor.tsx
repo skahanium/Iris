@@ -75,6 +75,38 @@ export interface DocEditorProps {
   onLongformRendered?: (counts: LongformRenderCounts) => void;
   /** 测试构建专用：长文组件（S4）渲染稳定后的计数（E1 渲染证据的机器断言来源）。 */
   onLongformViewsRendered?: (counts: LongformViewsRenderCounts) => void;
+  /**
+   * 测试构建专用：Markdown 语法呈现稳定后的计数（v0.7.1 S10；E1 机器断言来源）。
+   *
+   * v0.7.0 的 E1 只断言长文组件（公式 / mermaid），**新语法一个都没断言**——审查 P1-5。
+   * 这里把「标记隐身 / 徽记 / 复选框 / 删除线 / 折叠占位」变成可机械断言的 DOM 计数。
+   */
+  onSyntaxRendered?: (counts: SyntaxRenderCounts) => void;
+}
+
+/** Markdown 语法呈现计数（v0.7.1 S10）。 */
+export interface SyntaxRenderCounts {
+  /** 视口内**仍可见**的语法标记 span 数：普通模式（光标在结构外）必须为 0。 */
+  marker_visible: number;
+  /** 任务列表复选框（只读呈现）。 */
+  task_box: number;
+  /** HTML 注释徽记（块级 + 行内）。 */
+  comment_badge: number;
+  /** frontmatter 折叠徽记。 */
+  fm_badge: number;
+  /** 删除线。 */
+  strike: number;
+  /** 加粗 / 斜体 / 行内代码。 */
+  strong: number;
+  em: number;
+  inline_code: number;
+  /** 围栏 / Setext 整行折叠的零高占位。 */
+  fold_gap: number;
+  /** 原生 HTML 块标签。 */
+  html_label: number;
+  /** 表格单元格内联：链接与子集外提示。 */
+  cell_link: number;
+  cell_hint: number;
 }
 
 /** S4/S5 长文组件渲染计数（callout / 题注 / 交叉引用 / 脚注 / 表格组件）。 */
@@ -406,6 +438,7 @@ export function DocEditor({
   onPerf,
   onLongformRendered,
   onLongformViewsRendered,
+  onSyntaxRendered,
 }: DocEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -428,6 +461,8 @@ export function DocEditor({
   onLongformRef.current = onLongformRendered;
   const onLongformViewsRef = useRef(onLongformViewsRendered);
   onLongformViewsRef.current = onLongformViewsRendered;
+  const onSyntaxRef = useRef(onSyntaxRendered);
+  onSyntaxRef.current = onSyntaxRendered;
   onCopyBlockLinkRef.current = onCopyBlockLink;
   onSelectionChangeRef.current = onSelectionChange;
   onCompletionOpenRef.current = onCompletionOpen;
@@ -575,7 +610,7 @@ export function DocEditor({
 
   // 测试构建专用：长文组件渲染稳定（计数连续两次不变）后上报一次，供 E1 渲染证据断言
   useEffect(() => {
-    if (!onLongformRef.current && !onLongformViewsRef.current) return;
+    if (!onLongformRef.current && !onLongformViewsRef.current && !onSyntaxRef.current) return;
     let last = "";
     let stable = 0;
     const timer = window.setInterval(() => {
@@ -585,6 +620,21 @@ export function DocEditor({
       const q = (kind: string) =>
         root.querySelectorAll(`[data-longform="${kind}"][data-longform-state="rendered"]`)
           .length;
+      const n = (selector: string) => root.querySelectorAll(selector).length;
+      const syntaxCounts: SyntaxRenderCounts = {
+        marker_visible: n(".cm-ink-tok-marker"),
+        task_box: n(".cm-ink-task-box"),
+        comment_badge: n(".cm-ink-comment-badge"),
+        fm_badge: n(".cm-fm-badge"),
+        strike: n(".cm-ink-strike"),
+        strong: n(".cm-ink-strong"),
+        em: n(".cm-ink-em"),
+        inline_code: n(".cm-ink-inline-code"),
+        fold_gap: n(".cm-ink-fold-gap"),
+        html_label: n(".cm-ink-html-label"),
+        cell_link: n(".cm-ink-cell-link"),
+        cell_hint: n(".cm-ink-cell-hint"),
+      };
       const viewCounts: LongformViewsRenderCounts = {
         callout: q("callout"),
         callout_unknown: q("callout-unknown"),
@@ -620,12 +670,13 @@ export function DocEditor({
           '[data-longform="mermaid"][data-longform-state="error"]',
         ).length,
       };
-      const sig = JSON.stringify([counts, viewCounts]);
+      const sig = JSON.stringify([counts, viewCounts, syntaxCounts]);
       if (sig === last) {
         stable += 1;
         if (stable === 2) {
           onLongformRef.current?.(counts);
           onLongformViewsRef.current?.(viewCounts);
+          onSyntaxRef.current?.(syntaxCounts);
         }
       } else {
         last = sig;

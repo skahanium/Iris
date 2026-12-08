@@ -2961,6 +2961,11 @@ export default function App() {
                       ? (counts) => void testMarker("longform_views_rendered", counts)
                       : undefined
                   }
+                  onSyntaxRendered={
+                    testRef.current?.hook
+                      ? (counts) => void testMarker("syntax_rendered", counts)
+                      : undefined
+                  }
                 />
                 )}
               </div>
