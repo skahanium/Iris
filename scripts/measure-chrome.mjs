@@ -94,9 +94,30 @@ const theme = near(mid, THEMES.dark.shell, 8)
 if (!theme) fail(`顶栏颜色 ${mid} 不匹配任何主题的 --shell（浅 #e6e2da / 深 #17181a）`);
 const { shell, paper } = THEMES[theme];
 
-// 顶栏底边：同一列上第一次从 shell 变成 paper
-let barBottomY = -1;
+// 顶栏本体顶边：同一列上第一次出现 --shell 底色。
+// **不能**直接从窗口顶边开始找 paper——macOS 深色窗口顶部有一条 1px 高光线
+// （实测 [46,47,49]，比 --shell 与 --paper 都亮），它的 RGB 与 --paper 的差恰好落在
+// 容差内（4/4/1），从顶边扫会把它误判成「顶栏底边」，算出顶栏高度 0。
+let barTopY = -1;
 for (let y = topY; y < Math.min(height, topY + 400); y += 1) {
+  if (near(px(probeX, y), shell, 8)) {
+    barTopY = y;
+    break;
+  }
+}
+if (barTopY < 0) fail("找不到顶栏（--shell 底色）");
+// 截图区域必须对齐窗口左上角：窗口顶边与顶栏本体顶边只差那条高光线。
+// 阈值给 16 图像像素（2x 下 8 CSS px）——scale 此时还没算出来，用绝对像素更稳。
+if (barTopY - topY > 16) {
+  fail(
+    `截图区域没有对齐窗口左上角：窗口顶边 y=${topY}，顶栏本体 y=${barTopY}` +
+      "（请确认 screencapture -R 的区域等于窗口几何）",
+  );
+}
+
+// 顶栏底边：顶栏本体之后第一次出现 --paper
+let barBottomY = -1;
+for (let y = barTopY + 1; y < Math.min(height, barTopY + 400); y += 1) {
   if (near(px(probeX, y), paper, 4)) {
     barBottomY = y;
     break;
@@ -104,9 +125,11 @@ for (let y = topY; y < Math.min(height, topY + 400); y += 1) {
 }
 if (barBottomY < 0) fail("找不到顶栏底边（--shell → --paper 的边界）");
 
+// 顶栏**带**= 窗口顶边 → 顶栏底边（那条高光线在视觉上属于顶栏带）
 const barH = barBottomY - topY;
 const barCenter = topY + barH / 2;
 const scale = barH / TOPBAR_CSS_PX;
+
 
 // 红绿灯：左上角高饱和像素分三簇（红 / 黄 / 绿）
 const clusters = { close: [], minimize: [], zoom: [] };
@@ -151,6 +174,7 @@ const result = {
     imagePx: barH,
     scale: Number(scale.toFixed(3)),
     topY,
+    bodyTopY: barTopY,
     bottomY: barBottomY,
     centerY: Number(barCenter.toFixed(2)),
   },
@@ -188,7 +212,11 @@ if (JSON_ONLY) {
 
 console.log(`截图 ${width}×${height} · 主题 ${theme}`);
 console.log(`顶栏：${barH} 图像像素 / ${TOPBAR_CSS_PX} CSS px → scale ${scale.toFixed(3)}`);
-console.log(`  内容顶边 y=${topY} · 底边 y=${barBottomY} · 栏中心 y=${barCenter.toFixed(1)}`);
+console.log(
+  `  窗口顶边 y=${topY} · 顶栏本体 y=${barTopY}` +
+    (barTopY > topY ? `（前 ${barTopY - topY} 行是 macOS 深色窗口的顶部高光线）` : "") +
+    ` · 底边 y=${barBottomY} · 栏中心 y=${barCenter.toFixed(1)}`,
+);
 for (const [name, pts] of Object.entries(clusters)) {
   const b = box(pts);
   console.log(
