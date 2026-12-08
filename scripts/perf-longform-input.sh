@@ -33,6 +33,9 @@ REBUILD=0
 # 脚本必然 exit 127（与 accept-visual-baseline.sh 在 v0.6.0 S12 修过的是同一个 bug）。
 . "$ROOT/scripts/lib/evidence-out.sh"
 OUT="$(evidence_version_dir)/longform-input-latency.txt"
+# v0.7.3：补脏树守卫——此前本脚本只写 head=/branch=，证据无法绑定到被测代码的树
+# （与 v0.7.1 补过的 accept-shell-tabs.sh / accept-m2-settings.sh 同一类缺口）。
+evidence_guard_clean_tree || exit 2
 MARKERS_OUT=""
 
 usage() {
@@ -435,7 +438,7 @@ measure 0 longform cursor "$VB"
 
 echo "== 汇总"
 "$PY" - "$RESULTS" "$WORK/gen-stats.json" "$OUT" "$WRITE_EVIDENCE" "$PROFILE_NOTE" "$ROOT" "$WORK" "$ROUNDS" "$KEYS" "$MARKERS_OUT" <<'PY'
-import json, pathlib, statistics, subprocess, sys, datetime
+import json, os, pathlib, statistics, subprocess, sys, datetime
 
 results_path, stats_path, out_path, write_flag, profile_note, root, work, rounds, keys, markers_out = sys.argv[1:11]
 rows = []
@@ -503,6 +506,9 @@ lines.append("M3 S3 长文输入延迟对照（spec §4.1：输入延迟 P95 < 5
 lines.append(f"date={datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}")
 lines.append(f"head={git('rev-parse', '--short', 'HEAD')}")
 lines.append(f"branch={git('rev-parse', '--abbrev-ref', 'HEAD')}")
+# v0.7.3：补 tree= / dirty=（dirty 取脏树守卫记下的「开始时」状态）。
+lines.append(f"tree={git('rev-parse', '--short', 'HEAD^{tree}')}")
+lines.append(f"dirty={os.environ.get('IRIS_DIRTY_AT_START', 'unknown')}")
 lines.append(f"machine={cmd('sysctl', '-n', 'machdep.cpu.brand_string')} / macOS {cmd('sw_vers', '-productVersion')}")
 lines.append(f"profile={profile_note}")
 lines.append(f"spec_budget_p95_ms={SPEC_BUDGET_MS}")
