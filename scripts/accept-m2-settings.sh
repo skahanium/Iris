@@ -411,12 +411,26 @@ IRIS_TEST_SETTINGS_DRIVE="$INIT_THEME:$INIT_FS:$INIT_W:$INIT_NUMBERING" \
 IRIS_EVIDENCE_DIR="$RESTORE_EV" IRIS_AUDIT_DIR="$WORK/audit" \
   "$APP" >"$WORK/restore.log" 2>&1 &
 APP_PID=$!
+RESET_OK=false
 for _ in $(seq 1 100); do
-  [ -f "$RESTORE_EV/markers.jsonl" ] && \
-    grep -Fq '"step":"settings_driven"' "$RESTORE_EV/markers.jsonl" && break
+  if [ -f "$RESTORE_EV/markers.jsonl" ] && \
+    grep -Fq '"step":"settings_driven"' "$RESTORE_EV/markers.jsonl"; then
+    RESET_OK=true
+    break
+  fi
   sleep 0.1
 done
 sleep 1
 kill_app
 
-echo "M2 S1 设置验收通过（偏好已复位到 $INIT_THEME/$INIT_FS/${INIT_W}）。"
+# v0.8.1：复位结果必须留痕——此前这里「轮询不到就静默跳过」，v0.8.0 的 drive 格式不匹配
+# 正是这样让复位无声失效（脚本仍打印「已复位」）。现在写进 summary 并在失败时告警。
+{
+  echo "reset_ok=${RESET_OK}"
+  echo "reset_target=${INIT_THEME}/${INIT_FS}/${INIT_W}/numbering=${INIT_NUMBERING}"
+} >>"$OUT/m2-settings-summary.txt"
+if [ "$RESET_OK" != true ]; then
+  echo "警告：复位未生效（settings_driven 未输出）——偏好可能停在测试值" >&2
+fi
+
+echo "M2 S1 设置验收通过（偏好复位 ${RESET_OK}：${INIT_THEME}/${INIT_FS}/${INIT_W}/numbering=${INIT_NUMBERING}）。"
