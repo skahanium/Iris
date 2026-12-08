@@ -12,6 +12,8 @@
 //   render-error       properties_get 返回含 null 的数组（触发局部渲染期异常）
 //   export-progress    export.docx 永不 resolve（浮层停在进度态，可确定性截图）
 //   export-error       export.docx 以 IO 拒绝（浮层失败态）
+//   no-views           views_list 返回空（侧栏「视图」分区整段隐藏的**新行为**——
+//                      v0.9.0 之前这里恒返回 1 个视图，空态从不被视觉回归覆盖）
 //
 // 刻意**不**桩 test_config / test_marker：App 依赖 testConfig() 返回 null 才不会
 // 自动驱动（App.tsx 的 IRIS_TEST_HOOK 分支）。未实现的命令一律抛错，由调用方
@@ -252,7 +254,10 @@ export function mockIpcSource(platform = "darwin") {
       verify_partial: false,
     }),
     index_errors: () => [],
-    views_list: () => [{ path: "文献库.md", name: "文献库", layout: MODE === "board" ? "board" : "table" }],
+    views_list: () =>
+      MODE === "no-views"
+        ? []
+        : [{ path: "文献库.md", name: "文献库", layout: MODE === "board" ? "board" : "table" }],
     view_query: () => ({
       name: "文献库",
       layout: MODE === "board" ? "board" : "table",

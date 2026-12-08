@@ -231,9 +231,15 @@
   color: var(--ink);
 }
 
-/* 键盘光标：hover 底 + 一圈墨色环（与 hover 可区分） */
-.cursorFolder,
-.cursorDoc {
+/*
+ * 键盘光标：hover 底 + 一圈墨色环（与 hover 可区分）。
+ * **只在树真有焦点时显示**（`:focus-within`）：光标初始化落第一行（v0.9.0 删根行后
+ * 是第一个一级文件夹），若树未聚焦也画出来，用户会把「键盘从这里开始」读成
+ * 「这一行被选中了」——而 `currentFolder` 仍是空（「新建视图」是禁用的），两者矛盾。
+ * 光标位置由 `aria-activedescendant` 表达，不依赖它可见。
+ */
+.treeScroll:focus-within .cursorFolder,
+.treeScroll:focus-within .cursorDoc {
   background: var(--hover);
   box-shadow: var(--cursor-ring);
   color: var(--ink);
@@ -255,8 +261,8 @@
  */
 .selectedFolder:hover,
 .selectedDoc:hover,
-.cursorFolder:hover,
-.cursorDoc:hover {
+.treeScroll:focus-within .cursorFolder:hover,
+.treeScroll:focus-within .cursorDoc:hover {
   box-shadow: var(--cursor-ring);
   color: var(--ink);
 }
