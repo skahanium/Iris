@@ -97,7 +97,7 @@ fn dod_report_exports_without_manual_repair() {
     // docx
     let docx = out.join("report-final.docx");
     session
-        .export_doc(doc, &docx.to_string_lossy(), "docx", assets.clone())
+        .export_doc(doc, &docx.to_string_lossy(), "docx", assets.clone(), true)
         .expect("docx 导出");
     let document_xml = unzip_entry(&docx, "word/document.xml");
     let footnotes_xml = unzip_entry(&docx, "word/footnotes.xml");
@@ -129,7 +129,13 @@ fn dod_report_exports_without_manual_repair() {
     // typst 源
     let typst_path = out.join("report-final.typst");
     session
-        .export_doc(doc, &typst_path.to_string_lossy(), "typst", assets.clone())
+        .export_doc(
+            doc,
+            &typst_path.to_string_lossy(),
+            "typst",
+            assets.clone(),
+            true,
+        )
         .expect("typst 导出");
     let typst = fs::read_to_string(&typst_path).unwrap();
     for needle in [
@@ -151,7 +157,7 @@ fn dod_report_exports_without_manual_repair() {
     // PDF
     let pdf = out.join("report-final.pdf");
     session
-        .export_doc(doc, &pdf.to_string_lossy(), "pdf", assets)
+        .export_doc(doc, &pdf.to_string_lossy(), "pdf", assets, true)
         .expect("pdf 导出");
     let bytes = fs::read(&pdf).unwrap();
     assert!(bytes.starts_with(b"%PDF"), "PDF 魔数");
