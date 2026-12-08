@@ -447,3 +447,30 @@
   - 负面：v0.7.0 会大面积改变正文像素，55 张 macOS 视觉基线需重拍（`visual-baseline-win32/` 同步失效，Windows 验收仍在 v1.1）；M4 范围缩小但版本号不变（v0.9.0）；新增 `@lezer/markdown` 直接依赖，须满足 architecture §6「依赖最小化 / 每个抽象至少两处使用」——本 ADR 记为引入理由：GFM 基座与标记显隐装饰层共用同一棵语法树，两处使用。
   - 可逆性：spec 条款逐条可回退（§6 登记）；标记显隐装饰层是独立扩展，可整体移除回到「标记常显」；GFM 基座可退回 `markdown()` 裸调（代价是删除线 / 任务列表失去样式）。
 - 重估触发：若 v0.7.0 发现某条 §3.1 / §3.5 条款不可实现，须回到本 ADR 修订该条款，而不是在实现里绕过（spec §0）；若 M4 的真实 dogfood 暴露语法呈现问题，按版本纪律开 `v0.7.x` 补丁分支，不回填 M4。
+
+## ADR-0028 · v0.7.1 收口：门禁历史档案豁免、spec v0.43 自相矛盾收口与 frontmatter 呈现
+
+- 日期：2026-12-08
+- 状态：接受（v0.7.1 / M3c 收口补丁）
+- 背景：v0.7.0（M3c）合入后经审查与自查，确认「机械门禁全绿 ≠ 契约验收」：
+  - frontmatter 的 `---` 被标记显隐层当 `HorizontalRule` / `SetextHeading` 隐藏，YAML 首行被套 H2（v0.6.2 起 YAML 就被当正文排版，v0.7.0 把定界符也藏了）；编辑器侧完全没有 frontmatter 概念，而内核 `parser.rs::split_frontmatter` 单独剥离。
+  - 让位规则 claim 了 7 个 dialect 数组的**整段**，而各层实际替换的区间窄得多（callout 只替换每行 `> ` 前缀与首行 `[!type]`；链接只替换 `[` 与 `](目标)`，label 是 `cm-link-text` mark），导致 callout 正文 / 链接 label / 页边注里的标记永不隐身；页边注与悬停预览更是 `textContent = 原始源码切片`，完全没有内联渲染。
+  - `ensureSyntaxTree(state, doc.length, 50)` 超时后回退到部分树，而两个 StateField 只在 docChanged / 模式切换 / 选区变化时重建，后台解析完成不触发重扫 → 长文档静默失效。
+  - 验收链未闭环：无 M3c acceptance/results；README / roadmap 状态滞后；spec §6 的 v0.43 行仍写「本版本只改契约，不改实现」；perf 只在终端跑过、无证据文件；视觉与 E1 未覆盖新语法（构造被追加到 mock 文档末尾，没有任何状态滚到那里）。
+  - spec v0.43 自身四处自相矛盾：实体「可见 vs 解码」、让位把 callout 当整块 widget、原子性对 HR / entity / autolink 不一致、标记清单漏 `~~`、`--text-marker` 无判据。
+  - 自查另发现两处：内核 `parser.rs` 无 `NodeValue::TaskItem` 分支（任务列表项不产生任何 Block，无块 ID / 无 FTS）；`dialect.ts` 剥 BOM 后判 frontmatter，而内核 `parse_doc` **不剥** BOM（`parser.rs:2326-2333` 锁定）→ 两侧判定相反（铁律 6 漂移）。
+- 选项：
+  - A. 直接在 v0.7.0 上追加提交并重打 tag——违反「版本号只在对应版本分支上提升」与「合入打 tag 后删同名分支」，且 tag 不可变。
+  - B. 只修 P1（frontmatter / 让位 / 长文档），把验收链与 P2/P3 留给 M4——M3c 的 DoD 要求「测试与视觉基线覆盖强调、注释与标记显隐」，不补证据等于再次以「门禁全绿」冒充验收。
+  - C. 从 `main` 开 `v0.7.1` 补丁分支，按「门禁 → spec → 实现 → 证据 → 验收」顺序收口全部发现项。
+- 决定：C。**v0.7.1 = M3c 收口补丁**，顺序固定为「先改门禁 → 再改 spec（v0.44）→ 实现 → 测试 / 语料 / 视觉 / E1 / perf 证据 → `docs/m3c/` 验收闭环 → 最终门禁绑定发布树」。
+- 归属冲突裁定：
+  - `check-doc-sync.sh` 规则 6a 曾把 `docs/m3/acceptance.md` 这类**历史验收档案**纳入「必须指向当前 spec」的作用域，与 `docs/README.md` 维护规则 8「历史不重写」冲突；v0.7.0 为过门禁改写了该文件的版本号。**裁定：门禁作用域改为跟随「当前里程碑」单一变量（`CURRENT_MILESTONE_DIR`），历史里程碑档案一律豁免；v0.7.0 改写的版本号已还原为 v0.42。** 同 ADR-0025 的处理：不改写历史，由本 ADR 记明裁定。
+  - 「让位规则」的归属：v0.43 的契约文本把 callout 写成「已被 widget 替换的区间」，与 `longformViews.ts:8`「callout 卡片用行装饰绘制（不是块替换）」冲突。**裁定：以实现事实为准收窄契约**——只对其它层**当前实际替换**的区间让位。
+  - 实体口径：v0.43 同时写了「实体保持可见」与「实体解码为字符」。**裁定：统一为「解码为字符」，转义符保持可见**（WYSIWYM；隐藏转义会让 `\*` 与 `*` 无法区分）。
+  - frontmatter 呈现归属：**归 M3c（v0.7.1）**——折叠为徽记并纳入 §2.7.1 构造清单；编辑器侧的 frontmatter 区间判定必须与内核 `split_frontmatter` / `body_offset` 同口径（含「内核不剥 BOM」这一条）。
+- 后果：
+  - 正面：契约与实现重新一致；历史档案不再被门禁拖到当前版本；frontmatter / 让位 / 长文档 / 单元格 / 实体 / 语法统一六类缺陷有明确验收项；M3c 首次有 acceptance / results 与 perf 证据。
+  - 负面：视觉基线会再次大面积变化（frontmatter 折叠 + 让位收窄），需重拍并零容差复验；`--text-marker` 改为字面色值后与 `--text-secondary` 的对比度由 1.2x 提到 1.66–1.73:1，源码模式下标记更醒目；内核补 `TaskItem` 分支会改变块提取（任务列表项从「无块」变为「有块 + 块 ID」）。
+  - 可逆性：门禁作用域是单一变量，改回 `docs/m3` 即可；spec v0.44 的每条修订独立可回退（§6 登记）；frontmatter 折叠组件是独立 StateField，可整体移除回到「原文可见」。
+- 重估触发：若 M4 的真实 dogfood 暴露语法呈现问题，按版本纪律开 `v0.7.x` 补丁分支；若发现某条 v0.44 条款不可实现，回本 ADR 修订该条款而不是在实现里绕过（spec §0）。
