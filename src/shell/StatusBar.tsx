@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { IndexStatus } from "../ipc/bindings/IndexStatus";
 import { GearIcon } from "./icons";
 import { Button } from "./components/Button";
+import { UI_COPY } from "./copy";
 import styles from "./StatusBar.module.css";
 
 export interface ParseErrorItem {
@@ -12,7 +13,6 @@ export interface ParseErrorItem {
 export interface StatusBarProps {
   version: string;
   vaultName: string | null;
-  docCount: number;
   index: IndexStatus | null;
   parseErrors: ParseErrorItem[];
   saveState: string | null;
@@ -29,7 +29,6 @@ export interface StatusBarProps {
 export function StatusBar({
   version,
   vaultName,
-  docCount,
   index,
   parseErrors,
   saveState,
@@ -52,7 +51,7 @@ export function StatusBar({
     : index.state === "indexing"
       ? `索引中 ${index.done}/${index.total}`
       : index.state === "unavailable"
-        ? "索引不可用"
+        ? UI_COPY.indexUnavailable
         : "索引完成";
 
   useEffect(() => {
@@ -89,11 +88,12 @@ export function StatusBar({
         </Button>
         {vaultName ? (
           <>
+            {/* v0.10.2：只留库名——篇数在侧栏库头与「笔记」分区标签已各出现一次，
+                状态栏是第三次（debt 布局 §A.5）。 */}
             <span className={styles.vault}>
               <span className={styles.vaultName} title={vaultName}>
                 {vaultName}
               </span>
-              <span className={styles.count}>{docCount} 篇</span>
             </span>
             <span className={styles.item} data-testid="index-state">
               {indexText}

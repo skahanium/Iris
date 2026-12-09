@@ -94,22 +94,6 @@ export function ChevronRightIcon(props: IconProps) {
   );
 }
 
-export function ChevronDownIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="m6 9 6 6 6-6" />
-    </Icon>
-  );
-}
-
-export function ArrowLeftIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="M19 12H5M12 19l-7-7 7-7" />
-    </Icon>
-  );
-}
-
 export function FolderIcon({ open, ...props }: IconProps & { open?: boolean }) {
   return (
     <Icon {...props}>
@@ -118,15 +102,6 @@ export function FolderIcon({ open, ...props }: IconProps & { open?: boolean }) {
       ) : (
         <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
       )}
-    </Icon>
-  );
-}
-
-export function FolderPlusIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-      <path d="M12 10v6M9 13h6" />
     </Icon>
   );
 }
@@ -140,54 +115,11 @@ export function FileTextIcon(props: IconProps) {
   );
 }
 
-export function SortIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="M4 6h16M4 12h10M4 18h6" />
-    </Icon>
-  );
-}
-
-export function ChevronsUpIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="m17 11-5-5-5 5M17 18l-5-5-5 5" />
-    </Icon>
-  );
-}
-
-export function ChevronsDownIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="m7 13 5 5 5-5M7 6l5 5 5-5" />
-    </Icon>
-  );
-}
-
-export function EyeIcon({ off, ...props }: IconProps & { off?: boolean }) {
-  return (
-    <Icon {...props}>
-      <path d="M2.1 12s3.6-7 9.9-7 9.9 7 9.9 7-3.6 7-9.9 7-9.9-7-9.9-7Z" />
-      <circle cx="12" cy="12" r="3" />
-      {off && <path d="m4 4 16 16" />}
-    </Icon>
-  );
-}
-
 export function SearchIcon(props: IconProps) {
   return (
     <Icon {...props}>
       <circle cx="11" cy="11" r="7" />
       <path d="m20 20-4-4" />
-    </Icon>
-  );
-}
-
-export function PanelBottomOpenIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M3 14h18M12 17v-6M9 14l3-3 3 3" />
     </Icon>
   );
 }
@@ -290,6 +222,16 @@ export function RestoreIcon(props: IconProps) {
     <Icon {...props}>
       <rect x="4.5" y="8.5" width="11" height="11" rx="1.5" />
       <path d="M8.5 8.5V6.5A1.5 1.5 0 0 1 10 5h7.5A1.5 1.5 0 0 1 19 6.5V14a1.5 1.5 0 0 1-1.5 1.5h-2" />
+    </Icon>
+  );
+}
+
+export function DownloadIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M12 4v11" />
+      <path d="m7 11 5 5 5-5" />
+      <path d="M4 20h16" />
     </Icon>
   );
 }

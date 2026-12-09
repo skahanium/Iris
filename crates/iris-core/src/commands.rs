@@ -116,7 +116,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "app.about".into(),
             title: "关于 Iris".into(),
-            description: "显示版本与构建信息".into(),
+            description: "版本与构建信息".into(),
             visibility: CommandVisibility::Public,
             milestone: "M0".into(),
             shortcut: None,
@@ -127,7 +127,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "app.openSettings".into(),
             title: "设置".into(),
-            description: "打开设置面板（宿主 UI 意图；主题/字号/栏宽/关于）".into(),
+            description: "打开设置（主题 / 字号 / 栏宽 / 章节编号 / 关于）".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M2".into(),
             shortcut: None,
@@ -138,7 +138,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "app.openVault".into(),
             title: "打开文件夹…".into(),
-            description: "选择一个文件夹作为 vault".into(),
+            description: "选择一个文件夹作为库".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: Some("Cmd+O".into()),
@@ -149,7 +149,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "doc.create".into(),
             title: "新建文档".into(),
-            description: "新建文档".into(),
+            description: "新建一篇文档".into(),
             visibility: CommandVisibility::Public,
             milestone: "M0".into(),
             shortcut: Some("Cmd+N".into()),
@@ -164,7 +164,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "folder.create".into(),
             title: "新建文件夹".into(),
-            description: "在当前文件夹下新建文件夹（单层）".into(),
+            description: "在当前文件夹下新建文件夹".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M1a".into(),
             shortcut: None,
@@ -178,7 +178,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "doc.openQuickly".into(),
             title: "快速打开".into(),
-            description: "宿主 UI：请求打开快速打开面板".into(),
+            description: "按标题打开文档".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: Some("Cmd+P".into()),
@@ -189,7 +189,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "search.fullText".into(),
             title: "全文检索".into(),
-            description: "全库块级全文检索（标题单独加权）".into(),
+            description: "全库检索正文与标题".into(),
             visibility: CommandVisibility::Public,
             milestone: "M1b".into(),
             shortcut: Some("Cmd+Shift+F".into()),
@@ -204,7 +204,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "doc.rename".into(),
             title: "重命名".into(),
-            description: "重命名文档并重写全库链接".into(),
+            description: "重命名并更新引用它的链接".into(),
             visibility: CommandVisibility::Public,
             milestone: "M1b".into(),
             shortcut: None,
@@ -218,7 +218,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "doc.move".into(),
             title: "移动".into(),
-            description: "移动文档并重写全库链接".into(),
+            description: "移动到别的文件夹并更新链接".into(),
             visibility: CommandVisibility::Public,
             milestone: "M1b".into(),
             shortcut: None,
@@ -232,7 +232,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "links.rewrite".into(),
             title: "重写链接".into(),
-            description: "内部：按解析目标重写指向旧路径的链接".into(),
+            description: "把指向旧路径的链接改为新路径".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M1b".into(),
             shortcut: None,
@@ -246,7 +246,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "doc.save".into(),
             title: "保存".into(),
-            description: "保存当前文档（hash 必填）".into(),
+            description: "保存当前文档".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: Some("Cmd+S".into()),
@@ -261,7 +261,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "doc.reload".into(),
             title: "重新载入".into(),
-            description: "从磁盘重载".into(),
+            description: "放弃未保存修改，从磁盘重新读取".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: None,
@@ -272,7 +272,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "editor.toggleSource".into(),
             title: "切换源码模式".into(),
-            description: "显示或隐藏块 ID 等源码标记（只改装饰，不改文档）".into(),
+            description: "显示或隐藏语法标记（只改显示）".into(),
             visibility: CommandVisibility::Public,
             milestone: "M1a".into(),
             shortcut: None,
@@ -283,7 +283,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "link.insert".into(),
             title: "插入链接".into(),
-            description: "插入标准文档链接或块引用；首次引用块时冻结 ID".into(),
+            description: "插入指向文档或段落的链接".into(),
             visibility: CommandVisibility::Public,
             milestone: "M1a".into(),
             shortcut: None,
@@ -298,8 +298,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         },
         CommandDescriptor {
             id: "block.copyLink".into(),
-            title: "复制块链接".into(),
-            description: "复制标准块引用（同文档 #^id，跨文档相对路径#^id）".into(),
+            title: "复制段链".into(),
+            description: "复制指向当前段落的链接".into(),
             visibility: CommandVisibility::Public,
             milestone: "M1a".into(),
             shortcut: None,
@@ -313,8 +313,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         },
         CommandDescriptor {
             id: "block.freeze".into(),
-            title: "冻结块身份".into(),
-            description: "为指定块写入全库唯一的冻结 ID".into(),
+            title: "固定段落编号".into(),
+            description: "给段落分配一个可被引用的固定编号".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M1a".into(),
             shortcut: None,
@@ -328,7 +328,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "panel.toggleBacklinks".into(),
             title: "切换反链面板".into(),
-            description: "打开或关闭右侧反链面板（宿主 UI 意图）".into(),
+            description: "打开或关闭右侧面板".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M1a".into(),
             shortcut: Some("Cmd+Shift+B".into()),
@@ -339,7 +339,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "property.set".into(),
             title: "写入属性".into(),
-            description: "单键安全写回 frontmatter 属性（null 删除键）".into(),
+            description: "修改笔记的属性字段".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M1b".into(),
             shortcut: None,
@@ -354,8 +354,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         },
         CommandDescriptor {
             id: "view.state".into(),
-            title: "写入视图本地状态".into(),
-            description: "列宽/排序/折叠落 .iris/view_state.json（不写 vault）".into(),
+            title: "保存视图状态".into(),
+            description: "记住列宽、排序与折叠".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M2 S3".into(),
             shortcut: None,
@@ -372,9 +372,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "view.create".into(),
             title: "新建视图".into(),
-            description:
-                "在 folder 新建 type: view 笔记（行创建落点同 folder）；row_type 声明新建行的类型"
-                    .into(),
+            description: "在所选文件夹新建视图（表格或看板）".into(),
             visibility: CommandVisibility::Public,
             milestone: "M2 S5".into(),
             shortcut: None,
@@ -389,7 +387,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "view.addRow".into(),
             title: "新建行".into(),
-            description: "按视图 folder 新建行笔记（自动名，可 doc.rename）".into(),
+            description: "在视图所属文件夹新建一行笔记".into(),
             visibility: CommandVisibility::Public,
             milestone: "M2 S5".into(),
             shortcut: None,
@@ -400,7 +398,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "index.rebuild".into(),
             title: "重建索引".into(),
-            description: "全量重建索引".into(),
+            description: "重新扫描全库并重建索引".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M0".into(),
             shortcut: None,
@@ -410,8 +408,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         },
         CommandDescriptor {
             id: "index.verify".into(),
-            title: "校验索引与文件一致".into(),
-            description: "全量内容 hash 校验；不一致即重索引（不受对账时间预算限制）".into(),
+            title: "校验索引".into(),
+            description: "核对索引与文件是否一致".into(),
             visibility: CommandVisibility::Internal,
             milestone: "v0.4.1".into(),
             shortcut: None,
@@ -421,8 +419,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         },
         CommandDescriptor {
             id: "export.docx".into(),
-            title: "导出 docx".into(),
-            description: "导出 docx（assets 为 mermaid SVG 资源；spec §2.8）".into(),
+            title: "导出 Word".into(),
+            description: "导出为 .docx".into(),
             visibility: CommandVisibility::Public,
             milestone: "M3 S2".into(),
             shortcut: None,
@@ -439,7 +437,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "export.pdf".into(),
             title: "导出 PDF".into(),
-            description: "导出 PDF（Pandoc→Typst 源→进程内编译；spec §2.8）".into(),
+            description: "导出为 .pdf".into(),
             visibility: CommandVisibility::Public,
             milestone: "M3 S2".into(),
             shortcut: None,
@@ -456,7 +454,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "export.typst".into(),
             title: "导出 Typst 源".into(),
-            description: "导出 Typst 源（调试与黄金样例；spec §2.8）".into(),
+            description: "导出排版源文件（调试用）".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M3 S2".into(),
             shortcut: None,
@@ -475,8 +473,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "table.mergeCells".into(),
             title: "合并单元格".into(),
-            description: "合并表格组件中当前选中的连续单元格；产生合并时升格为 HTML table 块"
-                .into(),
+            description: "合并选中的单元格".into(),
             visibility: CommandVisibility::Public,
             milestone: "M3".into(),
             shortcut: None,
@@ -487,7 +484,7 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "table.splitCell".into(),
             title: "拆分单元格".into(),
-            description: "拆分当前单元格的合并；全部拆除后可降格回 GFM 表格".into(),
+            description: "拆开合并的单元格".into(),
             visibility: CommandVisibility::Public,
             milestone: "M3".into(),
             shortcut: None,
@@ -497,8 +494,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         },
         CommandDescriptor {
             id: "table.insertRowAbove".into(),
-            title: "在上方插入行".into(),
-            description: "在当前行上方插入空行".into(),
+            title: "上方插入行".into(),
+            description: "在上方插入一行".into(),
             visibility: CommandVisibility::Public,
             milestone: "M3".into(),
             shortcut: None,
@@ -508,8 +505,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         },
         CommandDescriptor {
             id: "table.insertRowBelow".into(),
-            title: "在下方插入行".into(),
-            description: "在当前行下方插入空行".into(),
+            title: "下方插入行".into(),
+            description: "在下方插入一行".into(),
             visibility: CommandVisibility::Public,
             milestone: "M3".into(),
             shortcut: None,
@@ -530,8 +527,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         },
         CommandDescriptor {
             id: "table.insertColLeft".into(),
-            title: "在左侧插入列".into(),
-            description: "在当前列左侧插入空列".into(),
+            title: "左插一列".into(),
+            description: "在左侧插入一列".into(),
             visibility: CommandVisibility::Public,
             milestone: "M3".into(),
             shortcut: None,
@@ -541,8 +538,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         },
         CommandDescriptor {
             id: "table.insertColRight".into(),
-            title: "在右侧插入列".into(),
-            description: "在当前列右侧插入空列".into(),
+            title: "右插一列".into(),
+            description: "在右侧插入一列".into(),
             visibility: CommandVisibility::Public,
             milestone: "M3".into(),
             shortcut: None,

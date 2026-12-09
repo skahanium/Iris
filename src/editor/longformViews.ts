@@ -223,12 +223,16 @@ class CalloutTagWidget extends WidgetType {
     tag.className = known ? "cm-callout-tag" : "cm-callout-tag cm-callout-tag-unknown";
     tag.textContent = calloutLabel(this.type);
     wrap.appendChild(tag);
-    // 屏 9 标签行 = 粗体标签 + mono 原类型名。未知类型此前把原类型塞进标签文字
-    // （「未知：weird」），现在统一由这个 mono span 承担，标签只留语义名。
-    const type = document.createElement("span");
-    type.className = "cm-callout-type";
-    type.textContent = this.type;
-    wrap.appendChild(type);
+    // 屏 9 标签行 = 粗体标签 + mono 原类型名。**只对未知类型**追加原名——
+    // 已知类型（note / tip / …）的中文本地化标签已经表达了同一个信息，再挂一个
+    // `note` 会让首行读成「提示 note 提示」（v0.10.2 实测）。未知类型必须保留原名，
+    // 否则用户看到「未知」却不知道写的是什么。
+    if (!known) {
+      const type = document.createElement("span");
+      type.className = "cm-callout-type";
+      type.textContent = this.type;
+      wrap.appendChild(type);
+    }
     return wrap;
   }
 }
@@ -541,12 +545,6 @@ const figureDimCache = new Map<string, { width: number; height: number }>();
  * 同类失效入口。
  */
 const ASSET_CACHE_LIMIT = 256;
-
-/** 清空资源缓存（换文 / 需要重新解析 asset 路径时调用）。 */
-export function clearLongformAssetCaches(): void {
-  assetCache.clear();
-  figureDimCache.clear();
-}
 
 function resolveAsset(rel: string): Promise<string | null> {
   let hit = assetCache.get(rel);

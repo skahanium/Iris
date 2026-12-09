@@ -59,9 +59,12 @@
 }
 
 /* —— secondary：发丝描边 + 次要色，hover 抬起 —— */
+/* v0.10.2：`.secondary` 同时用在 shell（属性面板）与 paper（对话框）上——
+ * `--hover` 在 paper 上是 1.01:1 空操作。hover 改走边框色（与底面无关），
+ * 避免一个 token 在两种面上一半生效一半不生效（规则 22 / spec §3.5）。 */
 .secondary:hover:not(:disabled) {
   color: var(--ink);
-  background: var(--hover);
+  border-color: var(--ink);
 }
 
 .secondary:active:not(:disabled) {
@@ -89,7 +92,7 @@
 }
 
 .ghost:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--shell);
 }
 
 .ghost:active:not(:disabled) {

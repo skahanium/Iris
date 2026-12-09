@@ -48,7 +48,7 @@
 }
 
 .cm-longform-error {
-  border-left: 2px solid var(--danger);
+  border-left: var(--error-bar);
   padding-left: var(--sp-2);
 }
 
@@ -268,9 +268,10 @@
   font-weight: var(--fw-semibold);
 }
 
+/* v0.10.2：纸面上 `--raised` 是空操作（= --paper）；选中改用 `--shell`（spec §3.5「选中语言」）。 */
 .cm-table td.cm-table-sel,
 .cm-table th.cm-table-sel {
-  background: var(--raised);
+  background: var(--shell);
 }
 
 .cm-table td.cm-table-active,
@@ -709,7 +710,7 @@
  */
 .cm-cursor {
   animation-name: iris-caret-fade;
-  animation-timing-function: ease-in-out;
+  animation-timing-function: var(--ease-caret);
 }
 
 @keyframes iris-caret-fade {

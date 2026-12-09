@@ -15,6 +15,7 @@
 export const MOTION_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
   "--dur-enter": "160ms",
   "--dur-exit": "120ms",
+  "--dur-caret": "1200ms",
 };
 
 export function motionMs(token: keyof typeof MOTION_TOKEN_FALLBACK): number {

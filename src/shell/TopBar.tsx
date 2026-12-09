@@ -7,6 +7,7 @@ import type { Platform } from "./platform";
 import { Button } from "./components/Button";
 import {
   CloseIcon,
+  DownloadIcon,
   FolderIcon,
   MaximizeIcon,
   MinimizeIcon,
@@ -17,6 +18,7 @@ import {
   SearchIcon,
 } from "./icons";
 import styles from "./TopBar.module.css";
+import { UI_COPY } from "./copy";
 
 /** Windows 自绘标题栏（ADR-0026）的窗口控制；由 App 传入，TopBar 不直接触碰窗口 API。 */
 export interface WindowControls {
@@ -50,6 +52,12 @@ export interface TopBarProps {
   onOpenPalette?: () => void;
   /** ⌘K 的平台化提示键（macOS ⌘ / Windows Ctrl）。 */
   paletteHint?: string;
+  /** 全文检索（v0.10.2：能力早已存在，此前只有 ⌘⇧F 与命令面板，无可见入口）。 */
+  onSearch?: () => void;
+  /** 导出当前文档（v0.10.2：此前只有 ⌘K 与文件行悬浮菜单）。 */
+  onExport?: () => void;
+  /** 是否有活动文档可导出（无则禁用并给 tooltip）。 */
+  canExport?: boolean;
 }
 
 export function TopBar({
@@ -70,6 +78,9 @@ export function TopBar({
   onTogglePanel,
   onOpenPalette,
   paletteHint = "⌘K",
+  onSearch,
+  onExport,
+  canExport = false,
 }: TopBarProps) {
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
 
@@ -214,13 +225,40 @@ export function TopBar({
         onClick={onCreate}
         disabled={!hasVault}
         aria-label="新建笔记"
-        title={hasVault ? "新建笔记" : "先打开一个文件夹"}
+        title={hasVault ? "新建笔记" : UI_COPY.needVault}
         data-chrome-new
       >
         <PlusIcon />
       </Button>
 
       <span className={styles.spacer} />
+
+      {onSearch && (
+        <Button size="icon"
+          type="button"
+          className={styles.iconButton}
+          onClick={onSearch}
+          aria-label="全文检索"
+          title="全文检索（⌘⇧F）"
+          data-chrome-search
+        >
+          <SearchIcon size={16} />
+        </Button>
+      )}
+
+      {onExport && (
+        <Button size="icon"
+          type="button"
+          className={styles.iconButton}
+          onClick={onExport}
+          disabled={!canExport}
+          aria-label="导出当前文档"
+          title={canExport ? "导出当前文档" : "先打开一篇文档"}
+          data-chrome-export
+        >
+          <DownloadIcon size={16} />
+        </Button>
+      )}
 
       {onOpenPalette && (
         <button
@@ -253,7 +291,7 @@ export function TopBar({
           !panelAvailable
             ? "窗口过窄，右侧面板不可用"
             : active === null && !panelOpen
-              ? "先打开一篇文档"
+              ? UI_COPY.needDoc
               : panelOpen
                 ? "收起面板"
                 : "展开面板"

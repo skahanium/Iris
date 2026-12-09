@@ -685,11 +685,13 @@ describe("App 导航守卫与关窗", () => {
     expect(await screen.findByLabelText("快速打开过滤")).toBeTruthy();
   });
 
-  it("命令面板列出插入链接/复制块链接/冻结当前块", async () => {
+  it("命令面板列出插入链接/复制块链接；冻结点在「内部」组（v0.10.2 分组）", async () => {
     await mountWithDoc();
     await openPalette();
     expect(screen.getByText("插入链接")).toBeTruthy();
     expect(screen.getByText("复制块链接")).toBeTruthy();
+    // 内部命令默认折叠：先展开（有搜索词时也会自动展开）
+    fireEvent.click(screen.getByText(/内部命令（\d+）/));
     expect(screen.getByText("冻结当前块")).toBeTruthy();
   });
 
@@ -732,6 +734,7 @@ describe("App 导航守卫与关窗", () => {
     });
     const coordinator = await mountWithDoc();
     await openPalette();
+    fireEvent.click(screen.getByText(/内部命令（\d+）/));
     fireEvent.click(screen.getByText("冻结当前块"));
     await waitFor(() =>
       expect(

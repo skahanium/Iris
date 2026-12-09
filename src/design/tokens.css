@@ -109,6 +109,8 @@ textarea {
   --selection: rgba(27, 26, 24, 0.14);
   /* 错误左线：语义色派生（不是品牌色） */
   --error-line: inset 3px 0 0 var(--danger);
+  /* 错误标记的左边框简写（v0.10.2：收口 5 处 2px solid var(--danger) 字面量） */
+  --error-bar: 2px solid var(--danger);
 
   --overlay: rgba(27, 26, 24, 0.28);
 
@@ -117,7 +119,8 @@ textarea {
     system-ui, sans-serif;
   /*
    * 正文与标题用衬线（spec §3.5「字体栈」，v0.46）。
-   * **随包衬线子集与导出一致性归 v0.10.0**——本版本运行时走系统衬线回退
+   * **随包衬线子集与导出一致性归 M4（v0.11.0）**（原写 v0.10.0，v0.10.0 定为 M3f
+   * 后改期，见 docs/debt.md B14）——本版本运行时走系统衬线回退
    * （macOS `Songti SC`；Windows 落系统衬线），不得在实现里假设字体已随包。
    */
   --font-prose: "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC",
@@ -169,6 +172,9 @@ textarea {
   /* —— 焦点 —— */
   --focus-outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
   --focus-offset: 1px;
+  /* 内缩偏移：焦点环画在控件内侧（浮层输入框 / 树容器 / 表格行），避免被裁切。
+     v0.10.2 之前是 9 处 `outline-offset: -2px` 字面量（debt B35）。 */
+  --focus-offset-inset: -2px;
 
   /* —— 动效：120–200ms，不弹跳 —— */
   --dur-fast: 120ms;
@@ -178,6 +184,10 @@ textarea {
   --dur-exit: 120ms;
   --ease: ease-out;
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  /* 光标闪烁：CM6 的 setBlinkRate 写内联 duration，只能由 JS 读 token 后传入；
+     缓动曲线专用于渐隐渐显（spec §3.5「光标与当前行」要求不得硬切）。 */
+  --dur-caret: 1200ms;
+  --ease-caret: ease-in-out;
 
   /* —— 层级：模态一级 + 三类用途 —— */
   /*

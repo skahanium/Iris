@@ -81,7 +81,7 @@
 .chip:focus-visible {
   border-color: var(--accent);
   color: var(--accent);
-  background: var(--hover);
+  background: var(--shell);
 }
 
 .field {
@@ -94,7 +94,7 @@
 /* 校验/写入错误：此前是裸红字（--danger 死 token）且无容器 */
 .error {
   padding-left: var(--sp-2);
-  border-left: 2px solid var(--danger);
+  border-left: var(--error-bar);
   color: var(--danger);
   font-size: var(--fs-12);
   line-height: var(--lh-ui);

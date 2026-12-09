@@ -38,3 +38,17 @@ export function indexErrorText(message: string | undefined): string {
   const text = message?.trim() || "请稍后重试";
   return text.startsWith("索引不可用") ? text : `索引不可用：${text}`;
 }
+
+/**
+ * 重复出现的前置条件提示（v0.10.2，debt C18）。
+ *
+ * 此前「先打开一篇文档」在 9 处各写一遍，「先打开一个文件夹 / 库 / 文档」三种
+ * 说法混用——同一件事在界面上有四种口径。这里收成常量，措辞统一：
+ * `库` = vault（用户可见词），`文档` = 一篇 .md。
+ */
+export const UI_COPY = {
+  needDoc: "先打开一篇文档",
+  needVault: "先打开一个库",
+  saveIncomplete: "保存未完成",
+  indexUnavailable: "索引不可用",
+} as const;

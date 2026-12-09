@@ -18,6 +18,7 @@ import {
 import { CloseIcon } from "./icons";
 import { Button } from "./components/Button";
 import styles from "./PropertiesPanel.module.css";
+import { UI_COPY } from "./copy";
 
 export type PropertiesLoadState = "idle" | "loading" | "ready" | "error";
 
@@ -153,7 +154,7 @@ export function PropertiesPanel({
   // ---------- 状态渲染 ----------
 
   if (!doc) {
-    return <p className={styles.empty}>先打开一篇文档。</p>;
+    return <p className={styles.empty}>{UI_COPY.needDoc}。</p>;
   }
   if (state === "loading") {
     return <p className={styles.empty}>正在读取属性…</p>;

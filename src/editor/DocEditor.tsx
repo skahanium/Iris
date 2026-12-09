@@ -41,6 +41,7 @@ import { tableViewsExtension } from "./tableViews";
 import { markerHideExtension } from "./markerHide";
 import { htmlBlocksExtension } from "./htmlBlocks";
 import { frontmatterFoldExtension } from "./frontmatterFold";
+import { motionMs } from "../shell/motion";
 
 export interface DocEditorProps {
   text: string;
@@ -180,8 +181,11 @@ const EDITOR_THEME_SPEC = {
     fontFamily: "var(--font-prose)",
     lineHeight: "var(--lh-prose)",
   },
+  // v0.10.2：`--raised` 与 `--paper` 同值 → 浅色下选区不可见（P0）。
+  // spec §3.5「光标与当前行」：选区底色为中性墨色派生，且必须与原生 `::selection` 同色
+  // （tokens.css 的 `::selection` 用 `--selection`）。
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
-    backgroundColor: "var(--raised)",
+    backgroundColor: "var(--selection)",
   },
   ".cm-cursor, .cm-dropCursor": {
     borderLeftColor: "var(--accent)",
@@ -213,7 +217,7 @@ const EDITOR_THEME_SPEC = {
     fontSize: "var(--fs-12)",
     color: "var(--text-secondary)",
     // --line 是边框 token（tokens.css:29），不能当底色用
-    backgroundColor: "var(--hover)",
+    backgroundColor: "var(--shell)",
     borderRadius: "var(--r-1)",
   },
   ".cm-link-text": {
@@ -358,7 +362,8 @@ const EDITOR_THEME_SPEC = {
     color: "var(--ink)",
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
-    background: "var(--raised)",
+    // 纸面浮层：`--raised` 空操作，选中改用 `--shell`（spec §3.5「选中语言」）
+    background: "var(--shell)",
     color: "var(--ink)",
   },
   ".cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail": {
@@ -529,7 +534,8 @@ export function DocEditor({
          * `cursorBlinkRate` 走 CM6 的 `setBlinkRate`（写**内联** animationDuration），
          * 所以 CSS 只能覆盖 animation-name / timing-function，不能覆盖 duration。
          */
-        drawSelection({ cursorBlinkRate: 1200 }),
+        // v0.10.2：时长走 `--dur-caret` token（减少动态效果下 motionMs 返回 0 = 常亮）。
+        drawSelection({ cursorBlinkRate: motionMs("--dur-caret") }),
         // 当前行高亮：CM6 base 色是青蓝 #cceeff44，**违反「唯一强调色朱砂」**——
         // 必须同时给 token 覆盖（见 editor.css 的 .cm-activeLine）。
         highlightActiveLine(),

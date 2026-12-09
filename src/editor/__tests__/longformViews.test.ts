@@ -346,13 +346,13 @@ describe("S4 渲染：callout 与标记显隐", () => {
     const tags = [...view.contentDOM.querySelectorAll(".cm-callout-tag")].map(
       (el) => el.textContent,
     );
-    // 屏 9 标签行 = 语义名（粗体）+ 原类型名（mono）。未知类型此前把原类型塞进标签
-    // 文字（「未知：weird」），与紧随其后的 mono `weird` 重复。
+    // 屏 9 标签行 = 语义名（粗体）；原类型名（mono）**只在未知类型时**追加——
+    // 已知类型再挂 `note` 会让首行读成「提示 note 提示」（v0.10.2 收口）。
     expect(tags).toEqual(["提示", "警告", "未知"]);
     const types = [...view.contentDOM.querySelectorAll(".cm-callout-type")].map(
       (el) => el.textContent,
     );
-    expect(types).toEqual(["note", "warning", "weird"]);
+    expect(types).toEqual(["weird"]);
     // 渲染态：`> ` 前缀与 `[!type]` 标记不可见
     expect(texts(view)).not.toContain("[!note]");
     expect(texts(view)).not.toContain("> note 卡片正文。");

@@ -142,7 +142,7 @@ describe("导出 SVG 改写（S6：foreignObject → 纯 text，Typst 拒收 for
     const out = sanitizeMermaidSvgForExport(real);
     expect(out).not.toContain("foreignObject");
     expect(out).toContain(
-      '<text text-anchor="middle" font-size="13" fill="#2b2c2e" stroke="none">',
+      '<text text-anchor="middle" font-size="13" fill="#1b1a18" stroke="none">',
     );
     // x = 65/2；y = 19.5/2 + 13*0.35 = 9.75 + 4.55 = 14.3
     expect(out).toContain('<tspan x="32.5" y="14.3">长文档输入</tspan>');

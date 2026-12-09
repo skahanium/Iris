@@ -144,18 +144,7 @@ for cid in entries:
 BANNED = ["宿主 UI", "内部：", "spec §", "spec v", "frontmatter", "hash 必填",
           "黄金样例", "GFM", ".iris/", "vault", "（单层）", "row_type", "块级",
           "块 ID", "冻结 ID", "#^id", "升格为", "降格", "folder", "doc.rename", "type: view"]
-PENDING_COPY = {
-    "search.fullText": "S1-6 重写文案",
-    "editor.toggleSource": "S1-6 重写文案",
-    "link.insert": "S1-6 重写文案",
-    "block.copyLink": "S1-6 重写文案",
-    "view.create": "S1-6 重写文案",
-    "view.addRow": "S1-6 重写文案",
-    "export.docx": "S1-6 重写文案",
-    "export.pdf": "S1-6 重写文案",
-    "table.mergeCells": "S1-6 重写文案",
-    "table.splitCell": "S1-6 重写文案",
-}
+PENDING_COPY = {}  # v0.10.2 S1-6 已重写全部公共命令文案，清单清零
 pending_hits = set()
 for cid, reg in entries.items():
     if reg["visibility"] != "public":

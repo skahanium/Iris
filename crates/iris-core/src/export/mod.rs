@@ -4,7 +4,10 @@
 //! - PDF  = 过滤后 Markdown → Pandoc → Typst 源 → typst crate 进程内编译；
 //! - typst = 过滤后 Markdown → Pandoc → Typst 源（调试与黄金样例）。
 //!
-//! 版本锁定：Pandoc 3.14 / typst 0.15.x（`scripts/export-pins.json` 同源）；
+//! 版本锁定：Pandoc `PANDOC_VERSION_PIN`（= 3.14）/ typst 0.15.x。
+//! **版本真相是 `scripts/export-pins.json`**；本文件的 `PANDOC_VERSION_PIN` 与
+//! `Cargo.toml` 的 typst 版本由 `scripts/check-doc-sync.sh` 规则 9 逐处对拍
+//! （v0.10.2 订正：原注释写「同源」，但常量是独立字面量、并不读 JSON，属注释失真）；
 //! 缺失或版本不符 → `EXPORT_DEPENDENCY`，携带可执行修复指引（spec §2.8）。
 //! 导出输入永远是磁盘文本；vault 零写入（图片与 mermaid SVG 全部物化到导出
 //! 临时目录，Pandoc 的 `--resource-path` 只指向该目录）。

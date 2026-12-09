@@ -26,6 +26,8 @@ type MermaidRenderer = (source: string) => Promise<MermaidRenderResult>;
  * 观感缺陷，文本层对拍照常掩盖）。foreignObject 带正尺寸时，以 `width/2`、
  * `height/2` 为锚点居中；无尺寸（旧夹具/边标签）保持原退化形态。
  */
+export const EXPORT_INK = "#1b1a18"; // = tokens.css 浅色 --ink（对拍见规则 1b）
+
 export function sanitizeMermaidSvgForExport(svg: string): string {
   return svg.replace(
     /<foreignObject[^>]*>([\s\S]*?)<\/foreignObject>/gi,
@@ -51,7 +53,10 @@ export function sanitizeMermaidSvgForExport(svg: string): string {
           .join("");
         // 显式墨色 + 无描边：Typst 不消费 mermaid 的 CSS 类（`.label text { fill: … }`），
         // 且会把祖先的 stroke 继承到 text；两者都会让纸色底上的文字偏淡。
-        return `<text text-anchor="middle" font-size="${font}" fill="#2b2c2e" stroke="none">${spans}</text>`;
+        // v0.10.2：导出恒为浅色纸面（docx / PDF 不跟随应用深色主题），故这里固定用
+        // **浅色 `--ink`**，不能读运行时 token（深色下会得到暖白字）。数值由
+        // check-design-consistency.sh 对拍 tokens.css 浅色块（此前是 #2b2c2e，已漂移）。
+        return `<text text-anchor="middle" font-size="${font}" fill="${EXPORT_INK}" stroke="none">${spans}</text>`;
       }
       const spans = texts
         .map((t, i) => `<tspan x="0"${i === 0 ? "" : ' dy="1.2em"'}>${escapeSvgText(t)}</tspan>`)

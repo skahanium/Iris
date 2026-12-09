@@ -196,10 +196,6 @@ const longformField = StateField.define<LongformState>({
 });
 
 /** 供其他装饰层让位：已安装时返回长文区间（公式 / mermaid），未安装时返回空数组。 */
-export function longformRangesOf(state: EditorState): LongformRange[] {
-  return state.field(longformField, false)?.ranges ?? [];
-}
-
 /** 主题切换 → 清缓存 + 重建 widget（深色下默认主题不可读）。 */
 class ThemeWatcher {
   private observer: MutationObserver | null = null;

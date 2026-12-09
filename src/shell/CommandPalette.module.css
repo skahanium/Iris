@@ -24,7 +24,7 @@
 
 .input:focus-visible {
   outline: var(--focus-outline);
-  outline-offset: -2px;
+  outline-offset: var(--focus-offset-inset);
 }
 
 .list {
@@ -45,11 +45,11 @@
 }
 
 .item:hover {
-  background: var(--hover);
+  background: var(--shell);
 }
 
 .selected {
-  background: var(--raised);
+  background: var(--shell);
 }
 
 .title {
@@ -98,4 +98,70 @@
   background: var(--shell);
   color: var(--text-secondary);
   font-size: var(--fs-12);
+}
+
+/* —— 分组（v0.10.2）：34 条命令平铺时「只露 9 条」且无任何结构提示 —— */
+
+.groupBlock {
+  list-style: none;
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-2) var(--sp-4) var(--sp-1);
+  font-size: var(--fs-12);
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+
+.groupCount {
+  font-variant-numeric: tabular-nums;
+}
+
+.groupList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* 「内部」组折叠时的入口行：可点、但与命令行的视觉层级不同 */
+.groupToggle {
+  list-style: none;
+  padding: var(--sp-2) var(--sp-4);
+}
+
+/* 折叠入口是浮层内的一行文字动作，不描边——外壳 1px 结构线只允许出现在区域线白名单上
+   （规则 16），而功能控件的边界若要画则须用 --border-control（≥3:1）。这里两者都不需要：
+   用面（hover 时 --shell）表达可点。 */
+.groupToggle button {
+  width: 100%;
+  padding: var(--sp-1) var(--sp-2);
+  border: none;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupToggle button:hover {
+  color: var(--ink);
+  background: var(--shell);
+}
+
+/* 上下文不可用（如光标不在表格）：灰显但保留可点——点了给出具体原因 */
+.itemDisabled {
+  opacity: 0.55;
+}
+
+.itemDisabled .title {
+  color: var(--text-secondary);
+}
+
+.footerCount {
+  margin-left: auto;
 }

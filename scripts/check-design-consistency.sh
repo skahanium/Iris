@@ -266,27 +266,6 @@ MUTED_OK_SELECTOR = re.compile(r"(?::disabled|\.caret|\.caretSpacer|svg|\.outlin
 # 分类与去向见各条原因；`--selected-line` / `--border` / 语义色 token 在 v0.6.0
 # 才创建（铁律 3：先改 spec 再实现），故此处只能具名豁免、不能提前收口。
 BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
-    # —— outline-offset 字面量（v0.10.1 把 outline-offset 纳入受检属性）——
-    # 焦点环偏移已有 `--focus-offset`（1px）token；这 9 处是历史写法。
-    # v0.10.2 S3-7 逐处改走 token 后**必须删除**这些条目（腐化检测会拦）。
-    ("src/shell/BoardPane.module.css", '.column[data-over="true"]', "outline-offset", "-2px",
-     "S3-7 改 var(--focus-offset)"),
-    ("src/shell/BoardPane.module.css", '.card[data-dragging="true"]', "outline-offset", "-2px",
-     "S3-7 改 var(--focus-offset)"),
-    ("src/shell/CommandPalette.module.css", ".input:focus-visible", "outline-offset", "-2px",
-     "S3-7 改 var(--focus-offset)"),
-    ("src/shell/FileTree.module.css", ".treeScroll", "outline-offset", "-2px",
-     "S3-7 改 var(--focus-offset)"),
-    ("src/shell/QuickOpen.module.css", ".input:focus-visible", "outline-offset", "-2px",
-     "S3-7 改 var(--focus-offset)"),
-    ("src/shell/Resizer.module.css", ".resizer:focus-visible", "outline-offset", "-2px",
-     "S3-7 改 var(--focus-offset)"),
-    ("src/shell/SearchPanel.module.css", ".input:focus-visible", "outline-offset", "-2px",
-     "S3-7 改 var(--focus-offset)"),
-    ("src/shell/TopBar.module.css", ".tab:focus-visible", "outline-offset", "-2px",
-     "S3-7 改 var(--focus-offset)"),
-    ("src/shell/ViewPane.module.css", ".row:focus-visible", "outline-offset", "-2px",
-     "S3-7 改 var(--focus-offset)"),
     # —— 命中区 / visually-hidden 的负向偏移：token 阶梯里没有对应值 ——
     # v0.10.0：`.sideResizer` / `.panelResizer` 的 `margin-right: -3px` 已收口为
     # `var(--resizer-overlap)`（区域线贴住纸面，见 ADR-0033），两条具名豁免随之删除。
@@ -298,20 +277,12 @@ BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
      "同上"),
     # —— 选中左线 `inset 2px 0 0 var(--accent)` → v0.6.0 S5/S6 收敛为 --selected-line ——
     # —— 错误 / 状态左线 → v0.6.0 S1 语义色 token（danger/warning）——
-    ("src/editor/editor.css", ".cm-longform-error", "border-left",
-     "2px solid var(--danger)", "错误左线；S1 已归 --danger，宽度 2px 待 S5/S6 收敛"),
-    ("src/shell/BacklinksPanel.module.css", ".error", "border-left",
-     "2px solid var(--danger)", "错误左线；S1 已归 --danger，宽度 2px 待 S5/S6 收敛"),
-    ("src/shell/BoardPane.module.css", ".moveError", "border-left",
-     "2px solid var(--danger)", "错误左线；S1 已归 --danger，宽度 2px 待 S5/S6 收敛"),
-    ("src/shell/CellEditor.module.css", ".error", "border-left",
-     "2px solid var(--danger)", "错误左线；S1 已归 --danger，宽度 2px 待 S5/S6 收敛"),
     ("src/shell/ViewPane.module.css", ".row[data-error=\"true\"] td:first-child",
      "box-shadow", "inset 2px 0 0 var(--danger)",
      "错误标记非选中；S1 已归 --danger；v0.6.0 S6 列为「不应统一」"),
     # —— 布局占位 / tab 下边线 → v0.6.0 S6 ——
     ("src/shell/BacklinksPanel.module.css", ".tab", "border-bottom",
-     "2px solid transparent", "tab 下边线；v0.6.0 S6 必改（当前用下边线表达选中）"),
+     "2px solid transparent", "v0.10.2 复核保留：2px 是透明占位（提供线宽），颜色由 [aria-selected] 状态规则给；删掉会让激活线塌成 0"),
     ("src/shell/BacklinksPanel.module.css", ".item", "border-left",
      "2px solid transparent",
      "S6：左边界改透明占位（选中态走 --selected-line，实线会与它叠成 4px）；2px 宽度保留以免内容左移"),
@@ -319,13 +290,13 @@ BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
     ("src/editor/editor.css", ".cm-callout", "border-left",
      "3px solid var(--callout-bar)", "callout 色条（3px 装饰）；v0.6.0 S1 判语义色"),
     ("src/editor/editor.css", ".cm-margin-note", "border-left",
-     "2px solid var(--accent)", "页边槽朱砂左线；v0.6.0 S6"),
+     "2px solid var(--accent)", "v0.10.2 复核保留：spec §3.5「页边槽」批准的朱砂语义线（与 --selected-line 不同用途）"),
     ("src/shell/BoardPane.module.css", ".column[data-over=\"true\"]", "outline",
      "2px dashed var(--accent)", "拖放目标虚线环；v0.6.0 S6「不应统一」"),
     ("src/shell/BoardPane.module.css", ".card[data-dragging=\"true\"]", "outline",
      "2px dashed var(--accent)", "拖拽抬起虚线环；v0.6.0 S2/S6"),
     ("src/editor/DocEditor.tsx", ".cm-embed", "borderLeft",
-     "2px solid var(--accent)", "嵌入块左线；v0.6.0 S5/S6"),
+     "2px solid var(--accent)", "v0.10.2 复核保留：嵌入块的朱砂语义线（spec §2.3 嵌入渲染），与选中语言无关"),
 ]
 
 if legacy_override:
@@ -729,6 +700,21 @@ def token_value(block: str, name: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
+# ── 1c) 导出 SVG 的墨色 vs tokens.css 浅色 --ink（v0.10.2）──────────────
+# 导出恒为浅色纸面，不能读运行时 token（深色下会得到暖白字）；此前是 #2b2c2e，
+# 与浅色 --ink（#1b1a18）漂移且无任何对拍。
+export_src = root / "src/ipc/exportAssets.ts"
+if export_src.exists():
+    exp = re.search(r'EXPORT_INK\s*=\s*"([^"]+)"', export_src.read_text(encoding="utf-8"))
+    ink = token_value(light_block, "--ink")
+    if not exp:
+        failures.append("exportAssets.ts 找不到 EXPORT_INK 常量（规则 1c）")
+    elif ink is not None and norm(exp.group(1)).lower() != norm(ink).lower():
+        failures.append(
+            f"导出 SVG 墨色 EXPORT_INK={exp.group(1)!r} 与浅色 --ink={ink!r} 不一致"
+            f"（规则 1c）——导出恒为浅色纸面，必须用浅色 --ink"
+        )
+
 def parse_hex(value: str) -> tuple[float, float, float] | None:
     m = re.fullmatch(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})", value)
     if not m:
@@ -1073,27 +1059,8 @@ for path in css_paths:
 #   - box-shadow 画 `inset 0 ±1-2px 0` 的 1px 线（非文档层、非白名单）→ 阻断
 # 待修清单：v0.10.2 S3 修掉实现后**必须删除**对应条目（腐化检测会拦住忘删）。
 PENDING_FIX: dict[tuple[str, str, str], str] = {
-    # —— 规则 22：纸面层空操作（v0.10.2 S3-2 / S3-3 修掉后**删除**这些条目）——
-    ("src/shell/CommandPalette.module.css", ".selected", "--raised"): "S3-2 改 var(--shell)",
-    ("src/shell/CommandPalette.module.css", ".item:hover", "--hover"): "S3-3 改 var(--shell)",
-    ("src/shell/QuickOpen.module.css", ".selected", "--raised"): "S3-2 改 var(--shell)",
-    ("src/shell/QuickOpen.module.css", ".item:hover", "--hover"): "S3-3 改 var(--shell)",
-    ("src/shell/SearchPanel.module.css", ".selected", "--raised"): "S3-2 改 var(--shell)",
-    ("src/shell/SearchPanel.module.css", ".item:hover", "--hover"): "S3-3 改 var(--shell)",
-    ("src/shell/PropertiesPanel.module.css", ".addItem:hover", "--hover"): "S3-3 改 var(--shell)",
-    ("src/shell/ExportDialog.module.css", ".formatChip:hover", "--hover"): "S3-3 改 var(--shell)",
-    ("src/shell/ViewPane.module.css", ".sourceButton:hover", "--hover"): "S3-3 改 var(--shell)",
-    ("src/shell/ViewPane.module.css", ".row:hover td", "--hover"): "S3-3 改 var(--shell)",
-    ("src/shell/BoardPane.module.css", ".card:hover", "--hover"): "S3-3 改 var(--shell)",
-    ("src/shell/CellEditor.module.css", ".chip:hover", "--hover"): "S3-3 改 var(--shell)",
-    ("src/shell/components/Button.module.css", ".secondary:hover:not(:disabled)", "--hover"): "S3-3 改走边框色（双面使用）",
-    ("src/shell/components/Button.module.css", ".ghost:hover:not(:disabled)", "--hover"): "S3-3 改 var(--shell)",
-    ("src/editor/editor.css", ".cm-table td.cm-table-sel", "--raised"): "S3-2 改 var(--shell)",
-    ("src/editor/DocEditor.tsx", ".cm-selectionBackground, &.cm-focused .cm-selectionBackground", "--raised"): "S3-1 改 var(--selection)",
-    ("src/editor/DocEditor.tsx", ".cm-block-id-source", "--hover"): "S3-3 改 var(--shell)（静态底色）",
-    ("src/editor/DocEditor.tsx", ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]", "--raised"): "S3-2 改 var(--shell)",
-    # —— 规则 16b：右栏 tab 的 2px 墨色结构线（v0.10.2 S3-5 收口后删除）——
-    ("src/shell/BacklinksPanel.module.css", '.tab[aria-selected="true"]', "border-bottom-color"): "S3-5 改为不画 2px 墨线",
+    # v0.10.1 的 19 条待修条目已由 v0.10.2 S3 全部收口（18 处纸面 token + 右栏 tab 结构线），
+    # 此处保持为空。新增条目必须写明「哪一步修掉、什么时候删除」。
 }
 pending_fix_hits: set[tuple[str, str, str]] = set()
 TRANSPARENT_OK = re.compile(r"^(?:transparent|currentColor|inherit|unset|initial)$")
@@ -1143,6 +1110,14 @@ for path in css_paths:
         if base in region_sels or CHROME_LINE_OK.search(sel):
             continue
         base_px = base_border_px(css_nc, base)
+        # 状态选择器 = 动态指示（tab 激活线、当前项、拖放目标、错误行），不是静态结构线。
+        state_sel = re.search(
+            r"\[(?:aria-selected|aria-current|aria-pressed|data-current|data-active|"
+            r"data-over|data-dragging|data-error|data-open|data-collapsed|data-selected)",
+            sel,
+        )
+        if state_sel:
+            continue
         for dm in DECL_RE.finditer(m.group(2)):
             prop = dm.group(1).strip()
             value = dm.group(2).strip()

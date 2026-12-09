@@ -30,6 +30,7 @@ import {
   type DocTab,
 } from "./shell/tabs";
 import { imeGraceActive } from "./shared/ime";
+import { UI_COPY } from "./shell/copy";
 import { BacklinksPanel, type PanelTab } from "./shell/BacklinksPanel";
 import { ScopedErrorBoundary } from "./shell/ScopedErrorBoundary";
 import {
@@ -52,6 +53,7 @@ import { PropertiesPanel } from "./shell/PropertiesPanel";
 import { usePropertiesPanel } from "./shell/usePropertiesPanel";
 import type { PropValue } from "./shell/properties";
 import { buildCommandContext } from "./shell/commandContext";
+import { paletteCommands } from "./shell/commandPaletteModel";
 import {
   openLinkCompletion,
   sanitizeTransientWikilinks,
@@ -72,6 +74,7 @@ import {
   runTableAction,
   tableUiEffect,
   TABLE_COMMAND_ACTIONS,
+  hasTableTarget,
   type TableAction,
 } from "./editor/tableViews";
 import {
@@ -140,6 +143,10 @@ function truncateEmbed(text: string, maxLines = 80, maxChars = 2000): string {
 export default function App() {
   const [commands, setCommands] = useState<CommandDescriptor[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** 面板里当前上下文不可执行的命令（光标不在表格里时的 table.*）：灰显不隐藏。 */
+  const [paletteUnavailable, setPaletteUnavailable] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelMounted, setPanelMounted] = useState(false);
   const [panelClosing, setPanelClosing] = useState(false);
@@ -230,6 +237,10 @@ export default function App() {
   // 属性写回期间锁编辑器：写前 ensureSaved、写后 attachDoc；若异步窗口内继续
   // 输入，attachDoc 会覆盖未保存字节（spec §3.1 活动缓冲自写）。
   const [propertyWriting, setPropertyWriting] = useState(false);
+  /** 新建视图缺少落点时的选择弹窗（v0.10.2）：此前只弹一句 toast 就结束。 */
+  const [viewFolderDialog, setViewFolderDialog] = useState<{ error: string | null } | null>(
+    null,
+  );
   const [relocateDialog, setRelocateDialog] = useState<{
     mode: "rename" | "move";
     path: string;
@@ -883,7 +894,7 @@ export default function App() {
     const path = (docSession.ref.current?.path ?? null);
     const view = editorViewRef.current;
     if (!path || !view || !view.dom.isConnected) {
-      setToast("先打开一篇文档");
+      setToast(UI_COPY.needDoc);
       return null;
     }
     const offset = view.state.selection.main.head;
@@ -1172,7 +1183,7 @@ export default function App() {
   const openRelocateDialog = useCallback(
     (mode: "rename" | "move", path: string | null) => {
       if (!path) {
-        setToast("先打开一篇文档");
+        setToast(UI_COPY.needDoc);
         return;
       }
       setRelocateDialog({ mode, path, error: null });
@@ -1215,7 +1226,7 @@ export default function App() {
   const freezeCurrentBlock = useCallback(async () => {
     const path = (docSession.ref.current?.path ?? null);
     if (!path) {
-      setToast("先打开一篇文档");
+      setToast(UI_COPY.needDoc);
       return;
     }
     if (!(await ensureSaved())) return;
@@ -1373,7 +1384,7 @@ export default function App() {
     async (blockId?: string) => {
       const path = (docSession.ref.current?.path ?? null);
       if (!path) {
-        setToast("先打开一篇文档");
+        setToast(UI_COPY.needDoc);
         return;
       }
       let id = blockId;
@@ -1432,7 +1443,7 @@ export default function App() {
     const path = (docSession.ref.current?.path ?? null);
     const view = editorViewRef.current;
     if (!path || !view || !view.dom.isConnected) {
-      setToast("先打开一篇文档");
+      setToast(UI_COPY.needDoc);
       return;
     }
     openLinkCompletion(view);
@@ -2016,7 +2027,7 @@ export default function App() {
 
   const createDoc = useCallback(async (folderOverride?: string) => {
     if (!vault) {
-      setToast("先打开一个文件夹");
+      setToast(UI_COPY.needVault);
       return;
     }
     if (navLockRef.current === "opening") return;
@@ -2090,7 +2101,9 @@ export default function App() {
   const createView = useCallback(
     async (folder: string): Promise<string | null> => {
       if (folder === "") {
-        setToast("先在侧栏选一个文件夹（视图与它的新建行都会落在那里）");
+        // v0.10.2：不把用户堵在 toast 上——直接弹出落点选择（列出库里现有文件夹），
+        // 选完继续创建。视图与它的新建行都会落在所选文件夹。
+        setViewFolderDialog({ error: null });
         return null;
       }
       const name = `视图-${new Date().toISOString().slice(0, 10)}`;
@@ -2273,7 +2286,7 @@ export default function App() {
 
   const openSearch = useCallback(() => {
     if (!vaultRef.current) {
-      setToast("先打开一个库");
+      setToast(UI_COPY.needVault);
       return;
     }
     setPaletteOpen(false);
@@ -2295,8 +2308,15 @@ export default function App() {
     const context = buildCommandContext(path, docSession.ref.current?.coordinator?.isDirty() ?? false);
     try {
       const items = await listCommands(context);
-      // `property.set` 需属性面板供参（M1b S3 接线前过滤，避免无参执行）。
-      setCommands(items.filter((c) => c.id !== "property.set"));
+      // v0.10.2：面板可见性统一由 commandPaletteModel 决定（隐藏 6 条缺参数的死入口，
+      // 它们各有正确位置；property.set 也在其中）。此前这里只剔 property.set，
+      // 于是其它 5 条在面板里点了只弹「需要参数：…」。
+      setCommands(paletteCommands(items));
+      const view = editorViewRef.current;
+      const inTable = view ? hasTableTarget(view.state) : false;
+      setPaletteUnavailable(
+        inTable ? new Set() : new Set(Object.keys(TABLE_COMMAND_ACTIONS)),
+      );
       if (testRef.current?.hook) {
         void testMarker("palette_opened", {
           selected: path,
@@ -2356,7 +2376,7 @@ export default function App() {
     if (id === "app.openVault") return void openVault();
     if (id === "doc.openQuickly") {
       if (!vault) {
-        setToast("先打开一个文件夹");
+        setToast(UI_COPY.needVault);
         return;
       }
       try {
@@ -2375,6 +2395,16 @@ export default function App() {
     if (id === "doc.rename") return openRelocateDialog("rename", selected);
     if (id === "doc.move") return openRelocateDialog("move", selected);
     if (id === "doc.create") return void createDoc();
+    if (id === "index.rebuild" || id === "index.verify") {
+      // v0.10.2：这两条参数为空，兜底分支会**直接执行**全库重索引/校验——没有确认、
+      // 没有进度、没有其它入口。重建期间保存与检索会变慢，必须先问一次。
+      const what = id === "index.rebuild" ? "全量重建索引" : "全量校验索引与文件一致";
+      const ok = await dialogConfirm(
+        `${what}？期间保存与检索会变慢；文件本身不会被修改。`,
+        { title: "Iris", okLabel: "继续", cancelLabel: "取消" },
+      );
+      if (!ok) return;
+    }
     if (id === "doc.save") {
       const coordinator = docSession.ref.current?.coordinator;
       if (!coordinator) return;
@@ -2392,7 +2422,7 @@ export default function App() {
     if (id === "export.docx" || id === "export.pdf") {
       // M3 S6：导出浮层（屏 10）——格式预置、目标/进度/失败态在浮层内收口
       if (!selected) {
-        setToast("先打开一个文档");
+        setToast(UI_COPY.needDoc);
         return;
       }
       setExportOpen({ doc: selected, format: id === "export.pdf" ? "pdf" : "docx" });
@@ -2524,7 +2554,7 @@ export default function App() {
     );
     listCommands(context)
       .then((next) => {
-        if (epochRef.current === epoch) setCommands(next);
+        if (epochRef.current === epoch) setCommands(paletteCommands(next));
       })
       .catch(() => undefined);
   }, [vault?.root, selected, missingPath, docStatus?.kind, docStatus?.baselineHash]);
@@ -2697,7 +2727,8 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact]);
 
-  // 右栏退出 160ms：条件卸载会截断动画，因此保留挂载到动画结束。
+  // 右栏退出 = `--dur-exit`（120ms，v0.10.2 订正原注释的 160ms）：条件卸载会截断动画，
+  // 因此保留挂载到动画结束（时长由 motionMs 读 token，含减少动态效果）。
   useEffect(() => {
     if (panelOpen) {
       setPanelMounted(true);
@@ -2766,8 +2797,17 @@ export default function App() {
         platform={platform}
         windowControls={windowControls}
         onOpenVault={isWindows ? () => menuActionsRef.current.openVault() : undefined}
-        onOpenPalette={() => setPaletteOpen(true)}
+        onOpenPalette={() => void openPalette()}
         paletteHint={hintKey("K")}
+        onSearch={() => openSearch()}
+        onExport={() => {
+          if (!selected) {
+            setToast(UI_COPY.needDoc);
+            return;
+          }
+          setExportOpen({ doc: selected, format: "docx" });
+        }}
+        canExport={selected !== null}
         onActivate={(relPath) => void selectDoc(relPath)}
         onClose={(relPath) => void closeTab(relPath)}
         onCreate={() => void createDoc()}
@@ -3154,7 +3194,6 @@ export default function App() {
       <StatusBar
         version={version}
         vaultName={vault?.name ?? null}
-        docCount={vault?.docs.length ?? 0}
         index={indexInfo}
         parseErrors={parseErrors}
         saveState={saveStateText}
@@ -3181,6 +3220,7 @@ export default function App() {
       {paletteOpen && (
         <CommandPalette
           commands={commands}
+          unavailable={paletteUnavailable}
           onExecute={(id) => void runCommand(id)}
           onClose={() => {
             setPaletteOpen(false);
@@ -3233,6 +3273,39 @@ export default function App() {
               ? (step, data) => void testMarker(step, data)
               : undefined
           }
+        />
+      )}
+
+      {viewFolderDialog && (
+        <PathDialog
+          open
+          title="选择视图落点"
+          hint={
+            fileFolders.length > 0
+              ? `视图与它的新建行都会落在这个文件夹。现有：${fileFolders.slice(0, 8).join(" / ")}`
+              : "库里还没有文件夹。先在侧栏新建一个文件夹，或输入一个已存在的文件夹名。"
+          }
+          label="文件夹（相对库根）"
+          initialValue={fileFolders[0] ?? ""}
+          submitLabel="创建视图"
+          error={viewFolderDialog.error}
+          onSubmit={async (value) => {
+            const folder = value.trim();
+            if (!folder) {
+              setViewFolderDialog({ error: "请输入文件夹名。" });
+              return false;
+            }
+            if (!fileFolders.includes(folder)) {
+              setViewFolderDialog({
+                error: `没有这个文件夹：${folder}（现有：${fileFolders.slice(0, 6).join(" / ") || "无"}）`,
+              });
+              return false;
+            }
+            setViewFolderDialog(null);
+            await createView(folder);
+            return true;
+          }}
+          onClose={() => setViewFolderDialog(null)}
         />
       )}
 

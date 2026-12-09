@@ -6,7 +6,7 @@
 }
 
 .resizer:focus-visible {
-  outline-offset: -2px;
+  outline-offset: var(--focus-offset-inset);
 }
 
 .vertical {

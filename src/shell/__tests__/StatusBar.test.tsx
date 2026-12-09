@@ -22,14 +22,12 @@ describe("StatusBar", () => {
       <StatusBar
         version="0.1.0"
         vaultName="论文"
-        docCount={12}
         index={base}
         parseErrors={[]}
         saveState="已保存 12:00:00"
         onOpenSettings={() => undefined}
       />,
     );
-    expect(screen.getByText(/12 篇/)).toBeTruthy();
     expect(screen.queryByText(/块/)).toBeNull();
   });
 
@@ -38,7 +36,6 @@ describe("StatusBar", () => {
       <StatusBar
         version="0.1.0"
         vaultName="v"
-        docCount={1}
         index={{ ...base, state: "indexing", done: 30, total: 100 }}
         parseErrors={[]}
         saveState="已保存 12:00:00"
@@ -50,7 +47,6 @@ describe("StatusBar", () => {
       <StatusBar
         version="0.1.0"
         vaultName="v"
-        docCount={1}
         index={base}
         parseErrors={[]}
         saveState="已保存 12:00:00"
@@ -65,7 +61,6 @@ describe("StatusBar", () => {
       <StatusBar
         version="0.1.0"
         vaultName="只读"
-        docCount={3}
         index={{ ...base, state: "unavailable", reason: "只读 vault" }}
         parseErrors={[]}
         saveState=""
@@ -80,7 +75,6 @@ describe("StatusBar", () => {
       <StatusBar
         version="0.1.0"
         vaultName="v"
-        docCount={1}
         index={{ ...base, parse_errors: 1 }}
         parseErrors={[{ path: "bad.md", message: "frontmatter 未闭合" }]}
         saveState="未保存"
@@ -98,7 +92,6 @@ describe("StatusBar", () => {
       <StatusBar
         version="0.1.0"
         vaultName="v"
-        docCount={1}
         index={base}
         parseErrors={[]}
         saveState="已保存"
@@ -113,7 +106,6 @@ describe("StatusBar", () => {
       <StatusBar
         version="0.1.0"
         vaultName="v"
-        docCount={1}
         index={base}
         parseErrors={[]}
         saveState="已保存 09:30:00"
@@ -129,7 +121,6 @@ describe("StatusBar", () => {
       <StatusBar
         version="0.1.0"
         vaultName="v"
-        docCount={1}
         index={base}
         parseErrors={[]}
         saveState="已保存"
@@ -147,7 +138,6 @@ describe("StatusBar", () => {
       <StatusBar
         version="0.1.0"
         vaultName={null}
-        docCount={0}
         index={null}
         parseErrors={[]}
         saveState="已保存 12:00:00"

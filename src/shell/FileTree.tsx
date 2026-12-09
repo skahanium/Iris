@@ -32,6 +32,7 @@ import {
   TableIcon,
 } from "./icons";
 import { loadTreePrefs, saveTreePrefs, type TreePrefs } from "./prefs";
+import { recentLabel } from "./recentVaults";
 import { Modal } from "./Modal";
 import styles from "./FileTree.module.css";
 
@@ -922,7 +923,11 @@ export function FileTree({
             type="search"
             className={styles.filterInput}
             placeholder="筛选笔记…"
+            // v0.10.2：all: / tag: / -词 三个语法此前零提示——标签系统在整个应用里
+            // 唯一的 UI 就是这个框里一个没人知道的 `tag:` 前缀（spec §3.2）。
+            title="按文件名筛选；支持 all:（全库）、tag:标签（精确成员）、-词（排除）"
             aria-label="筛选笔记"
+            aria-description="支持 all: 全库、tag: 标签、-词 排除"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -1296,6 +1301,11 @@ function FileRow({
       <span className={styles.caretSpacer} aria-hidden="true" />
       {badge ? <span className={styles.ext}>{badge}</span> : <FileTextIcon />}
       <span className={styles.fileName}>{fileTitle(entry.rel_path)}</span>
+      {/* v0.10.2：排序菜单里有「修改时间」却看不到值（debt A.5）；复用空态的
+          相对时间格式化（今天 / 昨天 / MM-DD）。文字色必须是 --text-secondary。 */}
+      <span className={styles.mtime} title={new Date(entry.mtime_ms).toLocaleString()}>
+        {recentLabel(entry.mtime_ms)}
+      </span>
       <Button
         size="icon"
         type="button"

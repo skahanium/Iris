@@ -78,7 +78,7 @@
 
 .sourceButton:hover {
   color: var(--ink);
-  background: var(--hover);
+  background: var(--shell);
 }
 
 .newRow {
@@ -210,7 +210,7 @@
 }
 
 .row:hover td {
-  background: var(--hover);
+  background: var(--shell);
 }
 
 /*
@@ -227,11 +227,11 @@
 
 .row:focus-visible {
   outline: var(--focus-outline);
-  outline-offset: -2px;
+  outline-offset: var(--focus-offset-inset);
 }
 
 .row[data-error="true"] td:first-child {
-  box-shadow: inset 2px 0 0 var(--danger);
+  box-shadow: inset 2px 0 0 var(--danger); /* 错误标记（非选中） */
 }
 
 .numeric {

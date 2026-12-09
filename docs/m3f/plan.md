@@ -75,7 +75,17 @@
 | 14 | callout | `提示 提示`（无 `note`） |
 | 15 | 60 张基线 | 基线机 `--update` 后 `--threshold 0` 复验 |
 
-## 5. 已知残余
+## 5. 完成状态（2026-12-09）
+
+- **v0.10.1（纯文档）已完成**：`gates.sh --tier commit` 18 步全绿；`check-version` /
+  `check-evidence-writes` / `check-boundaries` / `check-doc-links` / `check-doc-sync` /
+  `check-design-consistency` / `gates --self-test` 全绿。两个提交：d0–d2（文档）、d3–d5（门禁）。
+- **v0.10.2（代码）已完成**：`--tier commit` 18 步 + `--tier behavior` 9 步全绿、零 SKIP
+  （`MIMO_PYTHON` 指向带 pypdf 的 venv 后黄金样例 PDF 文本层对拍通过）；前端 60 个测试文件
+  659 通过 / 1 skipped。
+- 基线：60 张视觉基线仍未重拍（本机不可执行，见 §5 已知残余）。
+
+## 6. 已知残余
 
 - 60 张视觉基线需在**基线机**重拍 + `--threshold 0` 复验（本机 `m3f/README.md:19` 记录不可执行）。
 - 浅色「牛皮纸感」与「选中不突出」在 0.10.x 内不消失（ADR-0035）。

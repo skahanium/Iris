@@ -14,6 +14,7 @@ import { Button } from "./components/Button";
 import { ChevronRightIcon } from "./icons";
 import { currentOutlineIndex, outlineRows, toggleCollapsed } from "./outline";
 import styles from "./BacklinksPanel.module.css";
+import { UI_COPY } from "./copy";
 
 export type PanelTab = "outline" | "backlinks" | "properties";
 
@@ -39,7 +40,7 @@ export interface BacklinksPanelProps {
   propertiesBody?: React.ReactNode;
   /** 右栏宽度由宿主拖拽/记忆。 */
   width?: number;
-  /** 关闭动画期间为 true；宿主在 160ms 后卸载。 */
+  /** 关闭动画期间为 true；宿主在 `--dur-exit`（120ms）后卸载。 */
   closing?: boolean;
   onTab: (tab: PanelTab) => void;
   onGoTo: (item: LinkRecord) => void;
@@ -165,7 +166,7 @@ export function BacklinksPanel({
           role="tabpanel"
           aria-labelledby="panel-tab-outline"
         >
-          {!doc && <p className={styles.empty}>先打开一篇文档。</p>}
+          {!doc && <p className={styles.empty}>{UI_COPY.needDoc}。</p>}
           {doc && outlineState.kind === "loading" && (
             <p className={styles.loading} role="status">
               正在生成大纲…
@@ -238,7 +239,7 @@ export function BacklinksPanel({
             </div>
           )}
 
-          {!doc && <p className={styles.empty}>先打开一篇文档。</p>}
+          {!doc && <p className={styles.empty}>{UI_COPY.needDoc}。</p>}
           {doc && state.kind === "loading" && (
             <p className={styles.loading} role="status">
               正在查询反链…

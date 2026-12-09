@@ -50,8 +50,8 @@
 .tab[aria-selected="true"] {
   color: var(--ink);
   font-weight: var(--fw-semibold);
-  /* 激活线用墨色：朱砂只留给引用与当前块 */
-  border-bottom-color: var(--ink);
+  /* 激活线用次要墨（v0.10.2 减重：--ink 13.46:1 → 5.92:1）；朱砂只留给引用与当前块。 */
+  border-bottom-color: var(--text-secondary);
 }
 
 .body {
@@ -267,7 +267,7 @@
 .error {
   margin: 0;
   padding: var(--sp-2) 0 var(--sp-2) var(--sp-2);
-  border-left: 2px solid var(--danger);
+  border-left: var(--error-bar);
   color: var(--danger);
   font-size: var(--fs-12);
   line-height: var(--lh-prose);

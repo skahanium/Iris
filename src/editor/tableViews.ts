@@ -571,6 +571,17 @@ export function lastTableActionError(): string | null {
 }
 
 /**
+ * 光标是否落在可操作的表格上（widget 交互态或源码态光标在表块区间内）。
+ * v0.10.2：命令面板用它把 `table.*` 标成 aria-disabled——此前这 8 条命令
+ * 恒可点，点了只弹「不在可编辑表格中」，看起来像坏控件（debt C5 的入口侧）。
+ */
+export function hasTableTarget(state: EditorState): boolean {
+  if (state.field(tableUiField, false)) return true;
+  const pos = state.selection.main.head;
+  return tablesReplacedRanges(state).some((r) => pos >= r.from && pos <= r.to);
+}
+
+/**
  * 执行表格命令：以单条事务重写表块区间（写入边界）。
  * 当前单元格取 UI 选区/活动格，或光标所在的单元格（源码态）。
  * 无可操作目标返回 false（不发事务）。

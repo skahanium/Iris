@@ -296,7 +296,9 @@
 }
 
 .toastLeaving {
-  animation: fadeOut var(--dur-fast) var(--ease) forwards;
+  /* 退场用 --ease-in（spec §3.5「动效」：进场 ease-out / 退场 ease-in）——
+     v0.10.2 之前与进场共用 --ease，契约与实现冲突。 */
+  animation: fadeOut var(--dur-exit) var(--ease-in) forwards;
 }
 
 @keyframes fadeOut {

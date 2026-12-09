@@ -23,7 +23,7 @@
 
 .input:focus-visible {
   outline: var(--focus-outline);
-  outline-offset: -2px;
+  outline-offset: var(--focus-offset-inset);
 }
 
 .list {
@@ -46,11 +46,11 @@
 }
 
 .item:hover {
-  background: var(--hover);
+  background: var(--shell);
 }
 
 .selected {
-  background: var(--raised);
+  background: var(--shell);
 }
 
 .title {

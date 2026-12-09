@@ -109,7 +109,15 @@
   color: var(--ink);
   font-family: var(--font-ui);
   font-size: var(--fs-12);
+  /* 重置 UA 默认环（v0.10.2 之前只有 `outline: none`，与 tokens.css 的全局
+     `:where(input):focus-visible` 特异度打平、模块后注入胜出 → 键盘用户在此无焦点指示，
+     WCAG 2.4.7）。下面用 `:focus-visible` 显式补回，偏移内缩避免撑出 30px 输入框。 */
   outline: none;
+}
+
+.filterInput:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset-inset);
 }
 
 .filterInput::placeholder {
@@ -143,7 +151,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  outline-offset: -2px;
+  outline-offset: var(--focus-offset-inset);
   display: flex;
   flex-direction: column;
   gap: var(--sp-px);
@@ -728,4 +736,14 @@
     height: auto;
     padding: var(--sp-1) var(--sp-2);
   }
+}
+
+/* 文件行的修改时间（v0.10.2）：与排序菜单的「修改时间」对应，此前只能排序看不到值。
+   颜色用 --text-secondary（--muted 不得作可读文字，规则 5）。 */
+.mtime {
+  flex: none;
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
