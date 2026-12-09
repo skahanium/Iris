@@ -41,7 +41,13 @@ import {
   SIDEBAR_MAX,
   SIDEBAR_MIN,
 } from "./shell/breakpoints";
-import { AlertIcon } from "./shell/icons";
+import { AlertIcon, FolderIcon } from "./shell/icons";
+import {
+  loadRecentVaults,
+  recentLabel,
+  rememberVault,
+  type RecentVault,
+} from "./shell/recentVaults";
 import { PropertiesPanel } from "./shell/PropertiesPanel";
 import { usePropertiesPanel } from "./shell/usePropertiesPanel";
 import type { PropValue } from "./shell/properties";
@@ -155,11 +161,15 @@ export default function App() {
   const [fileEntries, setFileEntries] = useState<FileEntry[]>([]);
   const [fileFolders, setFileFolders] = useState<string[]>([]);
   const [fileWarnings, setFileWarnings] = useState<ScanWarning[]>([]);
+  // 缺省宽度与 tokens.css 的 --sidebar-w / --panel-w 必须一致（方向稿 --side-w: 272px /
+  // --panel-w: 264px）。此前这里写死 260 / 240 而 token 写 272 / 264，且 App 总是内联
+  // 注入 `--sidebar-w` / 传 width，于是 token 的值**从未生效**——两处各写一遍必然漂移，
+  // 由 check-design-consistency.sh 规则 20 断言。
   const [sidebarWidth, setSidebarWidth] = useState(() =>
-    loadNumberPref("sidebarWidth", 260, SIDEBAR_MIN, SIDEBAR_MAX),
+    loadNumberPref("sidebarWidth", 272, SIDEBAR_MIN, SIDEBAR_MAX),
   );
   const [panelWidth, setPanelWidth] = useState(() =>
-    loadNumberPref("panelWidth", 240, PANEL_MIN, PANEL_MAX),
+    loadNumberPref("panelWidth", 264, PANEL_MIN, PANEL_MAX),
   );
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const narrow = useMediaQuery(`(max-width: ${NARROW_MAX}px)`);
@@ -188,6 +198,10 @@ export default function App() {
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
   const [vault, setVault] = useState<VaultInfo | null>(null);
+  /** 最近打开的库（应用级缓存）：首次启动空态的入口。 */
+  const [recentVaults, setRecentVaults] = useState<RecentVault[]>(() =>
+    loadRecentVaults(),
+  );
   const [selected, setSelected] = useState<string | null>(null);
   const [viewPaths, setViewPaths] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -196,6 +210,11 @@ export default function App() {
     { path: string; name: string; layout: "table" | "board" }[]
   >([]);
   const [viewRefresh, setViewRefresh] = useState(0);
+  /**
+   * 侧栏当前选中的文件夹（v0.9.0）：⌘K 的 `view.create` 与侧栏「新建视图」共用同一落点来源。
+   * 空串 = 未选中文件夹（库根）——内核拒绝空 folder（`session.rs:1220`），此时入口禁用/提示。
+   */
+  const [treeFolder, setTreeFolder] = useState("");
   const [editorText, setEditorText] = useState("");
   const [editorFocus, setEditorFocus] = useState(false);
   const [sourceMode, setSourceMode] = useState(false);
@@ -924,6 +943,7 @@ export default function App() {
         setConflictPath(null);
         setMissingPath(null);
         recentRef.current = [];
+        setRecentVaults(rememberVault(info.root, info.name));
         setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
         refreshIndexRef.current();
         void indexStatus().then(setIndexInfo).catch(() => undefined);
@@ -1580,7 +1600,14 @@ export default function App() {
     }
     const path = (docSession.ref.current?.path ?? null);
     if (!path) {
-      setToast("先打开一篇文档");
+      /*
+       * v0.9.0 S9：无文档时命令层没有上下文，但面板**已经开着**就必须能收起——
+       * 否则关掉最后一个标签后右栏会变成一个关不掉的空面板。
+       * （面板关闭且无文档时，顶栏按钮本身是禁用的，见 TopBar 的 disabled 条件。）
+       */
+      const next = !panelOpenRef.current;
+      panelOpenRef.current = next;
+      setPanelOpen(next);
       return;
     }
     try {
@@ -2052,6 +2079,44 @@ export default function App() {
     }
   }, [vault, selected, attachDoc, confirmDiscard]);
 
+  /**
+   * 新建视图（v0.9.0）：落点由调用方给定，不再硬编码 `folder: "library"`。
+   *
+   * 此前硬编码的 `library/` 在多数库里不存在，内核 `view_create` → `create_doc` 要求目录
+   * 已存在（`session.rs:1220` 拒绝空 folder、`write.rs:270` 目录不存在返回 `NOT_FOUND`），
+   * 于是「新建视图」必然报「目标不存在」。`folder` 同时写进视图 frontmatter 决定**新建行**
+   * 的落点，所以必须由用户当前所在目录决定，不能替用户猜。
+   */
+  const createView = useCallback(
+    async (folder: string): Promise<string | null> => {
+      if (folder === "") {
+        setToast("先在侧栏选一个文件夹（视图与它的新建行都会落在那里）");
+        return null;
+      }
+      const name = `视图-${new Date().toISOString().slice(0, 10)}`;
+      try {
+        const value = await executeCommand(
+          "view.create",
+          { folder, name },
+          buildCommandContext(
+            selected,
+            docSession.ref.current?.coordinator?.isDirty() ?? false,
+          ),
+        );
+        const rel = (value as { rel_path?: string })?.rel_path ?? null;
+        await refreshViewsRef.current();
+        await refreshFilesRef.current();
+        if (rel) void selectDoc(rel, true);
+        return rel;
+      } catch (e: unknown) {
+        setToast(errorText(e), "error");
+        setToastAction(null);
+        return null;
+      }
+    },
+    [selected, selectDoc],
+  );
+
   const reloadFromDisk = useCallback(
     async (cause: "userCommand" | "conflictChoice" = "userCommand") => {
       const path = (docSession.ref.current?.path ?? null);
@@ -2383,10 +2448,28 @@ export default function App() {
       }
       return;
     }
+    if (id === "view.create") {
+      // v0.9.0：⌘K 入口此前落到兜底 executeCommand(id, null) → 内核 str_param 缺 folder/name
+      // → INVALID_PARAMS。侧栏「新建视图」在 0 视图时整段隐藏，这里是空库唯一入口。
+      await createView(treeFolder);
+      return;
+    }
     try {
+      const descriptor = commands.find((command) => command.id === id);
+      const required = (descriptor?.params ?? []).filter((p) => p.required).map((p) => p.name);
+      if (required.length > 0) {
+        // 必填参数的命令不能从命令面板裸调（内核会返回 INVALID_PARAMS）。给可执行指引，
+        // 而不是把内核错误码抛给用户。folder.create / links.rewrite / view.state /
+        // view.addRow / export.typst 都属此类。
+        setToast(
+          `「${descriptor?.title ?? id}」需要在对应位置操作（需要参数：${required.join("、")}）`,
+          "error",
+        );
+        return;
+      }
       const context = buildCommandContext(selected, docSession.ref.current?.coordinator?.isDirty() ?? false);
       const value = await executeCommand(id, null, context);
-      setToast(describeResult(id, value, commands.find((command) => command.id === id)?.title));
+      setToast(describeResult(id, value, descriptor?.title));
     } catch (e: unknown) {
       setToast(errorText(e), "error");
     }
@@ -2568,7 +2651,8 @@ export default function App() {
         Math.min(width, Math.max(SIDEBAR_MIN, window.innerWidth - CONTENT_MIN)),
       );
       setPanelWidth((width) =>
-        Math.min(width, Math.max(PANEL_MIN, window.innerWidth - 480)),
+        // 480 = SIDEBAR_MAX（v0.9.0 S9：此前是裸字面量，与 breakpoints.ts 各写一遍）
+        Math.min(width, Math.max(PANEL_MIN, window.innerWidth - SIDEBAR_MAX)),
       );
     };
     window.addEventListener("resize", onResize);
@@ -2682,6 +2766,8 @@ export default function App() {
         platform={platform}
         windowControls={windowControls}
         onOpenVault={isWindows ? () => menuActionsRef.current.openVault() : undefined}
+        onOpenPalette={() => setPaletteOpen(true)}
+        paletteHint={hintKey("K")}
         onActivate={(relPath) => void selectDoc(relPath)}
         onClose={(relPath) => void closeTab(relPath)}
         onCreate={() => void createDoc()}
@@ -2715,29 +2801,8 @@ export default function App() {
               onOpen={(entry) => void selectDoc(entry.rel_path)}
               onCreateDoc={(folder) => void createDoc(folder)}
               views={viewItems}
-              onCreateView={async () => {
-                // 默认落当前根 library/；folder 可在创建后手改 frontmatter
-                const name = `视图-${new Date().toISOString().slice(0, 10)}`;
-                try {
-                  const value = await executeCommand(
-                    "view.create",
-                    { folder: "library", name },
-                    buildCommandContext(
-                      selected,
-                      docSession.ref.current?.coordinator?.isDirty() ?? false,
-                    ),
-                  );
-                  const rel = (value as { rel_path?: string })?.rel_path ?? null;
-                  await refreshViewsRef.current();
-                  await refreshFilesRef.current();
-                  if (rel) void selectDoc(rel, true);
-                  return rel;
-                } catch (e: unknown) {
-                  setToast(errorText(e), "error");
-                  setToastAction(null);
-                  return null;
-                }
-              }}
+              onCreateView={createView}
+              onFolderChange={setTreeFolder}
               onCreateFolder={async (folder, name) => {
                 const result = (await executeCommand(
                   "folder.create",
@@ -2792,15 +2857,50 @@ export default function App() {
           <div className={styles.contentBody}>
             {!vault && (
               <div className={styles.contentEmpty}>
-                <p className={styles.emptyTitle}>还没有打开库</p>
+                <p className={styles.emptyTitle}>打开一个库</p>
                 <p className={styles.emptyHint}>
-                  按 {hintKey("O")} 打开一个文件夹。编辑、自动保存与冲突处理已可用——{hintKey("S")} 手动保存。
+                  选择一个文件夹，Iris 会把它当作一个库：索引其中的 Markdown，建立大纲、反链与视图。文件始终留在本地，不会上传。
                 </p>
+                <div className={styles.emptyActions}>
+                  <button
+                    type="button"
+                    className={styles.emptyPrimary}
+                    onClick={() => void openVault()}
+                    data-chrome-open-vault-primary
+                  >
+                    <FolderIcon />
+                    选择文件夹…
+                  </button>
+                  <span className={styles.emptyKeyHint}>或按 {hintKey("O")}</span>
+                </div>
+                {recentVaults.length > 0 && (
+                  <div className={styles.emptyRecent}>
+                    <div className={styles.emptyRecentHead}>最近打开</div>
+                    {recentVaults.map((item) => (
+                      <button
+                        key={item.path}
+                        type="button"
+                        className={styles.emptyRecentRow}
+                        onClick={() => void openVaultPath(item.path)}
+                        title={item.path}
+                      >
+                        <FolderIcon />
+                        <span className={styles.emptyRecentName}>{item.name}</span>
+                        <span className={styles.emptyRecentMeta}>{item.path}</span>
+                        <span className={styles.emptyRecentMeta}>
+                          {recentLabel(item.openedAt)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {vault && !selected && (
               <div className={styles.contentEmpty}>
-                <p className={styles.emptyTitle}>未选择文档</p>
+                <p className={`${styles.emptyTitle} ${styles.emptyTitleSmall}`}>
+                  未选择文档
+                </p>
                 <p className={styles.emptyHint}>从左侧选择一篇笔记，或按 {hintKey("N")} 新建。</p>
               </div>
             )}
@@ -2995,6 +3095,8 @@ export default function App() {
           <Resizer
             orientation="vertical"
             className={styles.panelResizer}
+            // 分隔条在右栏**左侧**：向右拖 = 面板变窄（v0.9.0 S9）
+            invert
             value={panelWidth}
             min={PANEL_MIN}
               max={Math.min(
@@ -3053,7 +3155,6 @@ export default function App() {
         version={version}
         vaultName={vault?.name ?? null}
         docCount={vault?.docs.length ?? 0}
-        blockCount={indexInfo?.blocks ?? 0}
         index={indexInfo}
         parseErrors={parseErrors}
         saveState={saveStateText}

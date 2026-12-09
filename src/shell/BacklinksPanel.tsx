@@ -11,7 +11,7 @@ import {
 } from "./backlinks";
 import { indexErrorText } from "./copy";
 import { Button } from "./components/Button";
-import { ChevronDownIcon, ChevronRightIcon } from "./icons";
+import { ChevronRightIcon } from "./icons";
 import { currentOutlineIndex, outlineRows, toggleCollapsed } from "./outline";
 import styles from "./BacklinksPanel.module.css";
 
@@ -187,7 +187,7 @@ export function BacklinksPanel({
                 <div
                   className={styles.outlineRow}
                   key={row.item.address}
-                  style={{ paddingLeft: `${row.depth * 12}px` }}
+                  data-depth={row.depth}
                 >
                   {row.hasChildren ? (
                     <Button size="icon"
@@ -197,11 +197,13 @@ export function BacklinksPanel({
                       title={row.collapsed ? "展开" : "折叠"}
                       onClick={() => setCollapsed(toggleCollapsed(collapsed, row.item.address))}
                     >
-                      {row.collapsed ? (
-                        <ChevronRightIcon size={12} />
-                      ) : (
-                        <ChevronDownIcon size={12} />
-                      )}
+                      {/*
+                        v0.9.0 S9：单图标 + data-open 旋转，不是两个图标硬切。
+                        spec §3.5「动效」把 caret 朝向列为**必须可过渡**的量；此前
+                        `row.collapsed ? <ChevronRight/> : <ChevronDown/>` 是硬切，
+                        与契约冲突（FileTree 的 caret 早就是旋转的，这里漏了）。
+                      */}
+                      <ChevronRightIcon size={12} data-open={row.collapsed ? undefined : "true"} />
                     </Button>
                   ) : (
                     <span className={styles.outlineToggleSpacer} />

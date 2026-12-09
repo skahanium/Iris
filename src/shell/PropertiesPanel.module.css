@@ -13,7 +13,7 @@
   margin: var(--sp-4) var(--sp-3);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-ui);
 }
 
@@ -21,7 +21,7 @@
   margin: 0 var(--sp-3);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   line-height: var(--lh-ui);
 }
 
@@ -31,15 +31,15 @@
   gap: var(--sp-2);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
 }
 
 .typeBadge {
   padding: var(--sp-px) var(--sp-2);
   border: 1px solid var(--accent);
-  border-radius: var(--radius-pill);
+  border-radius: var(--r-pill);
   color: var(--accent);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
 }
 
 .list {
@@ -54,9 +54,8 @@
 .row {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-0-5);
+  gap: var(--sp-1);
   padding-bottom: var(--sp-2);
-  border-bottom: var(--border);
 }
 
 .rowHead {
@@ -70,18 +69,18 @@
   /* 字段标签是这一行最重要的可读文本：--muted（3.19:1）不达 AA */
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-ui);
 }
 
 .keyName {
   /*
    * 键名附注：此前是 9px + --muted + opacity 0.7，等效对比度约 1.9:1、字号低于
-   * token 下限（--fs-2xs: 10px）——三重失败，实际不可读。
+   * token 下限（--fs-12: 10px）——三重失败，实际不可读。
    */
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
 }
 
 .delete {
@@ -94,14 +93,14 @@
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
 }
 
 .delete:hover {
-  background: var(--state-hover);
+  background: var(--hover);
   color: var(--accent);
 }
 
@@ -110,13 +109,13 @@
   width: 100%;
   min-height: var(--control-h-lg);
   padding: var(--sp-1) var(--sp-2);
-  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--hairline 只有 1.3:1 */
+  /* 控件边界：功能性边界需 ≥3:1（WCAG 1.4.11），--line 只有 1.3:1 */
   border: 1px solid var(--text-secondary);
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-ui);
 }
 
@@ -142,7 +141,7 @@
   gap: var(--sp-2);
   min-height: var(--control-h-lg);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   cursor: pointer;
 }
 
@@ -170,16 +169,16 @@
   align-items: center;
   gap: var(--sp-1);
   padding: var(--sp-px) var(--sp-2);
-  border: var(--border);
-  border-radius: var(--radius-pill);
+  border: var(--hairline);
+  border-radius: var(--r-pill);
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
 }
 
 .missing {
   color: var(--warning);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
 }
 
 .chipRemove {
@@ -219,7 +218,7 @@
   margin: 0 var(--sp-3);
   color: var(--danger);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   line-height: var(--lh-ui);
 }
 
@@ -227,7 +226,7 @@
   margin: 0;
   color: var(--warning);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   line-height: var(--lh-ui);
 }
 
@@ -243,9 +242,8 @@
   min-width: 160px;
   margin: 0;
   padding: var(--sp-1);
-  border: var(--border);
-  border-radius: var(--radius-md);
-  background: var(--shell);
+  border-radius: var(--r-2);
+  background: var(--paper);
   box-shadow: var(--shadow-menu);
   list-style: none;
 }
@@ -257,22 +255,22 @@
   width: 100%;
   padding: var(--sp-1) var(--sp-2);
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   text-align: left;
   cursor: pointer;
 }
 
 .addItem:hover {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .addEmpty {
   padding: var(--sp-1) var(--sp-2);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
 }

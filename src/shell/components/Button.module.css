@@ -9,7 +9,7 @@
  * `:where(button, input, select, textarea, [tabindex]):focus-visible` 覆盖，
  * 此处不重复。
  *
- * 形状：28px 高 / --sp-3 左右内边距 / --radius-sm / --fs-sm。**只收编形状与语义
+ * 形状：28px 高 / --sp-3 左右内边距 / --r-1 / --fs-12。**只收编形状与语义
  * 都是「动作按钮」的调用点**——stepper（SettingsPanel .stepButton，24×24 mono）、
  * 表头排序触发（ViewPane .sortButton，borderless + font: inherit）、
  * 上下文色按钮（toast 深底上的 .toastAction、externalBar 的危险色小按钮）
@@ -23,12 +23,12 @@
   gap: var(--sp-1);
   height: var(--control-h);
   padding: 0 var(--sp-3);
-  border: var(--border);
-  border-radius: var(--radius-sm);
+  border: var(--border-control);
+  border-radius: var(--r-1);
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   /* 文案折行会破版式（v0.5.2 S7 在 PropertiesPanel .primary 上踩过）。 */
   white-space: nowrap;
   cursor: pointer;
@@ -61,11 +61,11 @@
 /* —— secondary：发丝描边 + 次要色，hover 抬起 —— */
 .secondary:hover:not(:disabled) {
   color: var(--ink);
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .secondary:active:not(:disabled) {
-  background: var(--state-active);
+  background: var(--press);
 }
 
 /* —— danger：危险操作（语义色，v0.6.0 S1）—— */
@@ -85,14 +85,15 @@
 /* —— ghost：次要动作，hover/active 反馈 —— */
 .ghost {
   color: var(--ink);
+  border-color: transparent;
 }
 
 .ghost:hover:not(:disabled) {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .ghost:active:not(:disabled) {
-  background: var(--state-active);
+  background: var(--press);
 }
 
 /*

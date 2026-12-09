@@ -1,7 +1,7 @@
 /* M3 S3 长文组件样式（屏 9 基线；只消费「砚」token，无阴影/玻璃拟态） */
 
 .cm-math-inline {
-  padding: 0 var(--sp-0-5);
+  padding: 0 var(--sp-1);
 }
 
 /*
@@ -20,7 +20,7 @@
 .cm-math-block[data-longform-state="pending"] {
   min-height: 1.8em;
   color: var(--text-secondary);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
 }
 
 .cm-math-block {
@@ -35,8 +35,8 @@
   display: block;
   margin: 0.6em 0;
   padding: var(--sp-2) var(--sp-3);
-  border: var(--border);
-  border-radius: var(--radius-sm);
+  border: var(--hairline);
+  border-radius: var(--r-1);
   overflow-x: auto;
   background: transparent;
 }
@@ -54,7 +54,7 @@
 
 .cm-longform-error-note {
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--danger);
   margin-bottom: var(--sp-1);
   white-space: pre-wrap;
@@ -63,7 +63,7 @@
 .cm-mermaid pre {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
   white-space: pre-wrap;
 }
@@ -76,7 +76,7 @@
   font-size: 0.92em;
   font-weight: var(--fw-semibold);
   color: var(--text-secondary);
-  margin-right: var(--sp-1-5);
+  margin-right: var(--sp-2);
 }
 
 /* —— callout 卡片：发丝描边 + 左侧色条 + 类型标签 + 标题行，无阴影 —— */
@@ -87,32 +87,32 @@
 .cm-callout {
   --callout-bar: var(--text-secondary);
   --callout-tag-ink: var(--text-secondary);
-  border-right: var(--border);
+  border-right: var(--hairline);
   border-left: 3px solid var(--callout-bar);
   padding-right: var(--sp-3);
   padding-left: var(--sp-3);
   margin: 0;
   /* 屏 9 批准：正文 12.5px 次要色 + 1.7 行高。此前继承 --fs-prose（17px）墨色，
      卡片明显比基线重。12.5px 不在字号阶梯，按「阶梯是契约、阶梯外就近吸附」取
-     --fs-md（13px），并同步更新 mockup。 */
+     --fs-13（13px），并同步更新 mockup。 */
   font-family: var(--font-ui);
-  font-size: var(--fs-md);
+  font-size: var(--fs-13);
   color: var(--text-secondary);
-  line-height: var(--lh-relaxed);
+  line-height: var(--lh-ui);
 }
 
 .cm-callout-first {
-  border-top: var(--border);
-  border-top-left-radius: var(--radius-md);
-  border-top-right-radius: var(--radius-md);
+  border-top: var(--hairline);
+  border-top-left-radius: var(--r-1);
+  border-top-right-radius: var(--r-1);
   padding-top: var(--sp-2);
   margin-top: 1.2em;
 }
 
 .cm-callout-last {
-  border-bottom: var(--border);
-  border-bottom-left-radius: var(--radius-md);
-  border-bottom-right-radius: var(--radius-md);
+  border-bottom: var(--hairline);
+  border-bottom-left-radius: var(--r-1);
+  border-bottom-right-radius: var(--r-1);
   padding-bottom: var(--sp-2);
   margin-bottom: 1.2em;
 }
@@ -158,11 +158,11 @@
 .cm-callout-tag {
   display: inline-block;
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   font-weight: var(--fw-semibold);
   color: var(--callout-tag-ink);
   border: 1px solid var(--callout-bar);
-  border-radius: var(--radius-xs);
+  border-radius: var(--r-1);
   padding: 0 var(--sp-1);
 }
 
@@ -170,7 +170,7 @@
    「--muted 只留给图标与装饰」改 --text-secondary。 */
 .cm-callout-type {
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
 }
 
@@ -180,7 +180,7 @@
 
 .cm-callout-title {
   font-family: var(--font-ui);
-  font-size: var(--fs-md);
+  font-size: var(--fs-13);
   font-weight: var(--fw-semibold);
   color: var(--ink);
 }
@@ -211,12 +211,12 @@
 }
 
 .cm-figure-missing {
-  border: var(--border);
-  border-radius: var(--radius-sm);
+  border: var(--hairline);
+  border-radius: var(--r-1);
   padding: var(--sp-6) var(--sp-4);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
 }
 
 /* —— 题注（图注在下 / 表注在上；居中小号次要色） —— */
@@ -225,7 +225,7 @@
   margin-top: var(--sp-2);
   text-align: center;
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
   line-height: var(--lh-ui);
 }
@@ -247,7 +247,7 @@
   border-collapse: separate;
   border-spacing: 0;
   font-family: var(--font-ui);
-  font-size: var(--fs-md);
+  font-size: var(--fs-13);
   line-height: var(--lh-ui);
   width: 100%;
 }
@@ -258,7 +258,7 @@
   padding: 0 var(--sp-3);
   /* 屏 9 批准样式只画 border-bottom（无竖线）。此前画四边全网格，与视图表格
      （横线 + sticky 表头底色）形成两套表格语言，表头仅靠 font-weight 区分。 */
-  border-bottom: var(--border);
+  border-bottom: var(--hairline);
   text-align: left;
   font-weight: var(--fw-regular);
   vertical-align: middle;
@@ -270,7 +270,7 @@
 
 .cm-table td.cm-table-sel,
 .cm-table th.cm-table-sel {
-  background: var(--state-selected);
+  background: var(--raised);
 }
 
 .cm-table td.cm-table-active,
@@ -283,12 +283,12 @@
 .cm-table-error {
   display: inline-block;
   margin-right: var(--sp-2);
-  padding: 0 var(--sp-1-5);
+  padding: 0 var(--sp-2);
   border: 1px solid var(--danger);
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   color: var(--danger);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
 }
 
 /* —— 交叉引用：朱砂链接色，用量克制 —— */
@@ -319,7 +319,7 @@
 /* —— 脚注标记（正文上标）与定义块 —— */
 .cm-fn-marker {
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--accent);
   vertical-align: super;
   line-height: 0;
@@ -337,7 +337,7 @@
 
 .cm-fn-def {
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
   line-height: var(--lh-ui);
   margin: var(--sp-1) 0;
@@ -345,10 +345,10 @@
 
 .cm-fn-def-badge {
   font-family: var(--font-ui);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
-  border: var(--border);
-  border-radius: var(--radius-xs);
+  border: var(--hairline);
+  border-radius: var(--r-1);
   padding: 0 var(--sp-1);
   margin-right: var(--sp-2);
   vertical-align: 0.12em;
@@ -362,7 +362,7 @@
   gap: var(--sp-2);
   margin: var(--sp-1) 0;
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
   cursor: pointer;
   /* 命中区 ≥24×24（视觉尺寸不变） */
@@ -386,11 +386,11 @@
 
 .cm-margin-note {
   position: absolute;
-  width: 116px;
+  width: var(--margin-note-w);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
-  line-height: var(--lh-relaxed);
+  line-height: var(--lh-ui);
   pointer-events: auto;
   /* 屏 9 批准：页边槽左侧朱砂线 + 8px 内缩。此前无任何边框，长文里页边注与正文的
      关系变弱。 */
@@ -410,17 +410,17 @@
 
 /* —— 窄屏退化：文末脚注列表 —— */
 .cm-fn-end {
-  border-top: var(--border);
+  border-top: var(--hairline);
   margin-top: var(--sp-6);
   padding-top: var(--sp-3);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   color: var(--text-secondary);
   line-height: var(--lh-ui);
 }
 
 .cm-fn-end-head {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   font-weight: var(--fw-semibold);
   margin-bottom: var(--sp-2);
 }
@@ -462,14 +462,14 @@
   gap: var(--sp-2);
   max-width: 320px;
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-ui);
   /* 浮层语言对齐 .cm-link-card（DocEditor.tsx:236-249）：纸白底 + 发丝描边 +
      popover 阴影。此前只有 position / z-index，预览是一行裸文本直接压在正文上，
      与文档正文无法区分。 */
   padding: var(--sp-2) var(--sp-3);
-  border: var(--border);
-  border-radius: var(--radius);
+  border: var(--hairline);
+  border-radius: var(--r-1);
   background: var(--paper);
   box-shadow: var(--shadow-popover);
 }
@@ -511,33 +511,33 @@
 /* 代码块：等宽 / 13px / 1.6 行高 / shell 底 / 发丝描边；圆角与内边距只给首末行 */
 .cm-ink-code {
   font-family: var(--font-mono);
-  font-size: var(--fs-md);
+  font-size: var(--fs-13);
   line-height: var(--lh-normal);
   background: var(--shell);
-  border-left: var(--border);
-  border-right: var(--border);
+  border-left: var(--hairline);
+  border-right: var(--hairline);
 }
 
 .cm-ink-code-first {
   padding-top: var(--sp-2);
-  border-top: var(--border);
-  border-top-left-radius: var(--radius-sm);
-  border-top-right-radius: var(--radius-sm);
+  border-top: var(--hairline);
+  border-top-left-radius: var(--r-1);
+  border-top-right-radius: var(--r-1);
 }
 
 .cm-ink-code-last {
   padding-bottom: var(--sp-2);
-  border-bottom: var(--border);
-  border-bottom-left-radius: var(--radius-sm);
-  border-bottom-right-radius: var(--radius-sm);
+  border-bottom: var(--hairline);
+  border-bottom-left-radius: var(--r-1);
+  border-bottom-right-radius: var(--r-1);
 }
 
 /* 行内代码 */
 .cm-ink-inline-code {
   font-family: var(--font-mono);
-  font-size: var(--fs-md);
-  padding: 0 var(--sp-0-5);
-  border-radius: var(--radius-xs);
+  font-size: var(--fs-13);
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-1);
   background: var(--shell);
 }
 
@@ -558,7 +558,7 @@
 .cm-ink-hr {
   padding-top: 1.5em;
   padding-bottom: 1.5em;
-  border-bottom: var(--border);
+  border-bottom: var(--hairline);
 }
 
 /* 行内标记（spec §3.5 正文第 9 类「强调」，v0.43 纳入契约） */
@@ -585,12 +585,12 @@
 /* frontmatter 折叠（v0.7.1 S2；spec §2.7.1 v0.44） */
 .cm-fm-badge {
   display: inline-block;
-  padding: 0 var(--sp-0-5);
-  border: var(--border);
-  border-radius: var(--radius-xs);
+  padding: 0 var(--sp-1);
+  border: var(--hairline);
+  border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
 }
 
 /* 光标进入 frontmatter 时展开：只换字体与文字色，不套用正文排版类 */
@@ -624,12 +624,12 @@
 
 .cm-ink-cell-hint {
   margin-left: var(--sp-1);
-  padding: 0 var(--sp-0-5);
-  border: var(--border);
-  border-radius: var(--radius-xs);
+  padding: 0 var(--sp-1);
+  border: var(--hairline);
+  border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
 }
 
 /* 语法高亮：只用墨 / 次要 / 朱砂三档 + 字重，不引入第四种色相 */
@@ -648,12 +648,12 @@
 /* ── HTML 注释折叠与原生 HTML 标注（v0.7.0 S3，spec §3.1 v0.43）─────────── */
 .cm-ink-comment-badge {
   display: inline-block;
-  padding: 0 var(--sp-0-5);
-  border: var(--border);
-  border-radius: var(--radius-xs);
+  padding: 0 var(--sp-1);
+  border: var(--hairline);
+  border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
 }
 
 /* 原生 HTML 块：按原文显示，只换字体与文字色，不套用正文排版类 */
@@ -664,12 +664,12 @@
 
 .cm-ink-html-label {
   margin-right: var(--sp-1);
-  padding: 0 var(--sp-0-5);
-  border: var(--border);
-  border-radius: var(--radius-xs);
+  padding: 0 var(--sp-1);
+  border: var(--hairline);
+  border-radius: var(--r-1);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
 }
 
 .cm-ink-tok-keyword {
@@ -740,8 +740,25 @@
  * **直接违反「唯一强调色朱砂」**。覆盖为 --state-active-line（朱砂 5%）。
  * 只作用于正文编辑区（.cm-editor 内），不外溢到外壳。
  */
+/*
+ * 当前块标记（v0.9.0 / spec §3.5）：从「朱砂 5% 底」改为**左槽 2px 朱砂线，不铺底色**。
+ * 5% 朱砂在暖米纸面上实测只有 1.07:1——既不表达「当前」，又是一块粉色涂抹。
+ * 线画在正文左槽（`--sp-5` 外侧），不压文字；窄屏下槽被裁掉时自然不可见。
+ */
 .cm-editor .cm-activeLine {
-  background-color: var(--state-active-line);
+  background-color: transparent;
+  position: relative;
+}
+
+.cm-editor .cm-activeLine::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--sp-5));
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
 }
 
 .cm-editor .cm-activeLineGutter {

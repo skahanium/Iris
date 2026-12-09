@@ -48,11 +48,12 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 
 ## 4. 字体与排版
 
-- 正文与标题：随包捆绑**思源黑体（Noto Sans SC VF）**子集（SIL OFL），保证两平台排版一致。
+- **正文与标题：衬线**（spec §3.5「字体栈」，v0.46）。**随包衬线子集与导出一致性归 v0.10.0 交付**——本版本运行时走系统衬线回退（macOS `Songti SC`；Windows 落到系统衬线），因此**两平台排版一致在本版本尚未成立**，此处按实现写实，不做超前承诺。
   - v0.5.1 订正：此前写「思源宋体/黑体子集」，但 `scripts/export-pins.json` 的 `fonts` 只有 `NotoSansSC-VF.ttf`（黑体），**无宋体**——承诺与实现不符（铁律 7「平台承诺以 docs/platforms.md 为准」）。补宋体或维持本条，二选一后不回退。
+  - v0.9.0 裁定：**维持「补宋体」这一支，但拆到 v0.10.0**——导出链路把 typst warning 转成 Err（`crates/iris-core/src/export/pdf.rs`），family 名写错会让所有 PDF 导出硬失败；且运行时 `@font-face` 通路在仓库里不存在（无字体资源、CSP `font-src` 不含 `asset:`、`assetProtocol.scope` 为空）。把它与视觉改版绑在同一版本会让视觉发布被字体链路阻塞。v0.10.0 交付物见 [m3e/results.md](m3e/results.md) §4。
 - 界面：系统字体栈。
 - 安装包内含 Pandoc 与 Typst（crate 内嵌），不依赖 TeX。
-- 字体加载失败时回退系统 CJK 字体，并在状态栏提示。
+- 字体加载失败时回退系统 CJK 字体，并在状态栏提示。**当前零实现**（v0.9.0 实测：`src/` 与 `crates/` 无任何字体回退提示代码）——随 v0.10.0 的 `@font-face` 一并实现；在此之前本条不构成可验收承诺。
 
 ## 5. 性能基准
 

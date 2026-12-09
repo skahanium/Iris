@@ -1,7 +1,7 @@
 .title {
   margin: 0 0 var(--sp-2);
   font-family: var(--font-ui);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-14);
   font-weight: var(--fw-semibold);
   color: var(--ink);
 }
@@ -9,8 +9,8 @@
 .message {
   margin: 0 0 var(--sp-4);
   color: var(--ink);
-  font-size: var(--fs-md);
-  line-height: var(--lh-relaxed);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
   word-break: break-all;
 }
 

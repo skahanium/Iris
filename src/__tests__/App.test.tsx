@@ -1057,7 +1057,7 @@ describe("App 导航守卫与关窗", () => {
     };
     h.backlinksFor.mockResolvedValue([first]);
     await mountWithDoc();
-    fireEvent.click(screen.getByText("面板"));
+    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
     await waitFor(() => expect(screen.getByText(/反向链接 · 1/)).toBeTruthy());
 
     h.backlinksFor.mockResolvedValue([first, second]);
@@ -1104,7 +1104,7 @@ describe("App 导航守卫与关窗", () => {
         : docContent,
     );
     await mountWithDoc();
-    fireEvent.click(screen.getByText("面板"));
+    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
     const button = await screen.findByRole("button", {
       name: /跳转到 b.md/,
     });
@@ -1142,7 +1142,7 @@ describe("App 导航守卫与关窗", () => {
       text: "hello",
     });
     await mountWithDoc();
-    fireEvent.click(screen.getByText("面板"));
+    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
     const button = await screen.findByRole("button", {
       name: /跳转到 a/,
     });
@@ -1159,7 +1159,7 @@ describe("App 导航守卫与关窗", () => {
       message: "索引不可用",
     });
     await mountWithDoc();
-    fireEvent.click(screen.getByText("面板"));
+    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("索引不可用");
     expect(document.querySelector(".cm-content")).toBeTruthy();
   });
@@ -1186,7 +1186,7 @@ describe("App 导航守卫与关窗", () => {
       },
     ]);
     await mountWithDoc();
-    fireEvent.click(screen.getByText("面板"));
+    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
     fireEvent.click(await screen.findByRole("tab", { name: "大纲" }));
     await waitFor(() => expect(h.outline).toHaveBeenCalledWith("a.md"));
     // v0.7.0 S2 起排版契约不再给标题文本加 span（cm-ink-h1-text 等死类已删）；
@@ -1205,7 +1205,7 @@ describe("App 导航守卫与关窗", () => {
   it("大纲空态：无标题文档显示空白提示", async () => {
     h.outline.mockResolvedValue([]);
     await mountWithDoc();
-    fireEvent.click(screen.getByText("面板"));
+    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
     fireEvent.click(await screen.findByRole("tab", { name: "大纲" }));
     expect(await screen.findByText("这篇文档还没有标题。")).toBeTruthy();
   });
@@ -1357,9 +1357,10 @@ describe("App 导航守卫与关窗", () => {
     expect(screen.queryByRole("tab", { name: /b\.md/ })).toBeNull();
   });
 
-  it("文件工具条新建文件夹调用 folder.create 并刷新清单", async () => {
+  it("库头「更多」菜单新建文件夹调用 folder.create 并刷新清单", async () => {
     await mountWithDoc();
-    fireEvent.click(screen.getByRole("button", { name: "新建文件夹" }));
+    fireEvent.click(screen.getByRole("button", { name: "排序与更多" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "新建文件夹…" }));
     fireEvent.change(screen.getByRole("textbox", { name: "文件夹名称" }), {
       target: { value: "新夹" },
     });
@@ -1396,22 +1397,22 @@ describe("App 导航守卫与关窗", () => {
       JSON.parse(localStorage.getItem("iris.appearance") ?? "{}"),
     ).toMatchObject({ theme: "dark", fontSize: 17, contentWidth: 68 });
 
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "增大正文字号" }),
-    );
+    fireEvent.change(within(dialog).getByRole("slider", { name: "正文字号" }), {
+      target: { value: "18" },
+    });
     await waitFor(() =>
       expect(
         document.documentElement.style.getPropertyValue("--fs-prose"),
       ).toBe("18px"),
     );
 
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "增大正文栏宽" }),
-    );
+    fireEvent.change(within(dialog).getByRole("slider", { name: "正文栏宽" }), {
+      target: { value: "70" },
+    });
     await waitFor(() =>
       expect(
         document.documentElement.style.getPropertyValue("--content-width"),
-      ).toBe("69ch"),
+      ).toBe("70ch"),
     );
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -1576,8 +1577,8 @@ describe("App 导航守卫与关窗", () => {
 
   it("文件浏览器列出 md 与附件；附件只显示路径不打开", async () => {
     await mountWithDoc();
-    // 进入 assets 目录：下格清单显示附件格式徽标
-    fireEvent.click(await screen.findByText("assets"));
+    // 一级文件夹默认展开：assets 下的附件直接可见，附件行带格式徽标
+    expect(await screen.findByText("assets")).toBeTruthy();
     expect(await screen.findByText("png")).toBeTruthy();
     fireEvent.click(screen.getByText("png"));
     expect(screen.getByText(/只读附件 · assets\/fig\.png/)).toBeTruthy();

@@ -1,0 +1,51 @@
+{
+  "png": "/var/folders/wn/0ntjkzw51m53h21122960vt00000gn/T/tmp.Da2N2kElaL/ev/chrome.png",
+  "size": "2400x1600",
+  "theme": "dark",
+  "topbar": {
+    "cssPx": 44,
+    "imagePx": 88,
+    "scale": 2,
+    "topY": 0,
+    "bodyTopY": 1,
+    "bottomY": 88,
+    "centerY": 44
+  },
+  "lights": {
+    "close": {
+      "w": 26,
+      "h": 28,
+      "cx": 45.5,
+      "cy": 44.5
+    },
+    "minimize": {
+      "x0": 79,
+      "x1": 104,
+      "y0": 31,
+      "y1": 58,
+      "cx": 91.5,
+      "cy": 44.5,
+      "w": 26,
+      "h": 28
+    },
+    "zoom": {
+      "x0": 125,
+      "x1": 150,
+      "y0": 31,
+      "y1": 58,
+      "cx": 137.5,
+      "cy": 44.5,
+      "w": 26,
+      "h": 28
+    }
+  },
+  "deltaCssPx": 0.25,
+  "direction": "偏下",
+  "configuredY": 24.5,
+  "centerFromTop": {
+    "measuredCssPx": 22.25,
+    "predictedCssPx": 22
+  },
+  "toleranceCssPx": 1,
+  "ok": true
+}

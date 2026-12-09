@@ -30,9 +30,19 @@ export const DRIVER_SOURCE = `(() => {
     [...document.querySelectorAll("button,[role=tab]")].find((b) =>
       (b.textContent || "").includes(text),
     );
+  /*
+   * v0.9.0 S9：只**登记**点击目标，不调 el.click()。
+   * 合成 click 事件不走命中测试、也不触发 :hover / :active / :focus-visible，
+   * 于是「死控件」（点了没反应）、被遮挡的元素、pointer-events: none 的元素
+   * 在截图里与正常控件**完全一样**——v0.9.0 的根行 caret 与视图区就是靠人工
+   * 点才发现的。runner 读 window.__vrPendingClick，经 CDP Input.dispatchMouseEvent
+   * 派发真实指针（mouseMoved → mousePressed → mouseReleased），由浏览器自己做
+   * 命中测试；目标被别的元素盖住时 fail-closed 报错。
+   * 22 个调用点零改动。
+   */
   const click = (el) => {
     if (!el) throw new Error("视觉回归：目标元素不存在");
-    el.click();
+    window.__vrPendingClick = el;
   };
   window.__vr = { sleep, key, byLabel, byLabelIncludes, byText, click };
 })();`;
@@ -40,32 +50,37 @@ export const DRIVER_SOURCE = `(() => {
 /** 打开库（⌘O → 对话框桩 → app.openVault）。 */
 const OPEN_VAULT = {
   js: `__vr.key("o", { meta: true })`,
-  // 等**子层** treeitem（aria-level=2）而非树容器：容器在 file_list 解析前就出现，
+  // 等**一级** treeitem（aria-level=1）而非树容器：容器在 file_list 解析前就出现，
   // 只等它会让后续「打开文件行」找不到 option。
-  ready: `[role="treeitem"][aria-level="2"]`,
+  // v0.9.0：根行已删，一级文件夹从 aria-level=2 上移为 1。
+  ready: `[role="treeitem"][aria-level="1"]`,
 };
 
-/** 选中侧栏树里的「文献」文件夹，让下格列出其文件。 */
+/**
+ * v0.9.0：单窗格递归树下一级文件夹**默认展开**，其下文件直接可见——
+ * 此前这里是「点选文件夹，让下方窗格换内容」，现在点击会**折叠**该文件夹。
+ * 保留这个动作位（各状态仍引用它）但改成等待，避免逐个状态改。
+ */
 const OPEN_FOLDER = {
-  js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("文献")))`,
-  wait: 300,
+  js: `0`,
+  wait: 200,
 };
 
 /** 打开「文献」下的「S4 渲染」（题注/callout/交叉引用/脚注）。 */
 const OPEN_DOC_S4 = {
-  js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("S4")))`,
+  js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("S4")))`,
   ready: `.cm-content`,
 };
 
 /** 打开「文献」下的「S5 表格」（GFM 表 / 合并 HTML 表 / 坏表）。 */
 const OPEN_DOC_S5 = {
-  js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("S5")))`,
+  js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("S5")))`,
   ready: `.cm-content`,
 };
 
 /** 打开「文献」下的「注意力机制」。 */
 const OPEN_DOC = {
-  js: `__vr.click([...document.querySelectorAll('[role="option"]')].find((n) => (n.textContent || "").includes("注意力机制")))`,
+  js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("注意力机制")))`,
   ready: `.cm-content`,
 };
 
@@ -110,7 +125,7 @@ const settleScroll = (selector, wait = 300) => ({
 });
 
 /**
- * @typedef {{ name: string, mode?: string, viewports?: string[], keepToast?: boolean, ready: string, actions: Array<{ js: string, input?: string, hover?: string, wait?: number, ready?: string }> }} VrState
+ * @typedef {{ name: string, mode?: string, themes?: string[], viewports?: string[], keepToast?: boolean, ready: string, actions: Array<{ js: string, input?: string, hover?: string, wait?: number, ready?: string, gone?: string }> }} VrState
  */
 
 /** @type {VrState[]} */
@@ -265,7 +280,11 @@ export const STATES = [
       OPEN_FOLDER,
       OPEN_DOC,
       { js: `__vr.key("b", { meta: true, shift: true })`, ready: `#panel-tab-outline` },
-      { js: `__vr.click(document.querySelector("#panel-tab-outline"))`, wait: 400 },
+      // 真实指针是异步的：等 tab 真的选中（v0.9.0 S9；此前盲等 400ms）
+      {
+        js: `__vr.click(document.querySelector("#panel-tab-outline"))`,
+        ready: `#panel-tab-outline[aria-selected="true"]`,
+      },
     ],
   },
   {
@@ -277,7 +296,10 @@ export const STATES = [
       OPEN_FOLDER,
       OPEN_DOC,
       { js: `__vr.key("b", { meta: true, shift: true })`, ready: `#panel-tab-backlinks` },
-      { js: `__vr.click(document.querySelector("#panel-tab-backlinks"))`, wait: 400 },
+      {
+        js: `__vr.click(document.querySelector("#panel-tab-backlinks"))`,
+        ready: `#panel-tab-backlinks[aria-selected="true"]`,
+      },
     ],
   },
   {
@@ -405,7 +427,7 @@ export const STATES = [
       OPEN_VAULT,
       OPEN_FOLDER,
       OPEN_DOC,
-      { js: `0`, hover: `[role="option"][aria-selected="true"]`, wait: 500 },
+      { js: `0`, hover: `[role="treeitem"][aria-selected="true"]`, wait: 500 },
     ],
   },
   {
@@ -416,6 +438,12 @@ export const STATES = [
     actions: [
       OPEN_VAULT,
       OPEN_FOLDER,
+      // v0.9.0：根行已删且库打开时不预选文件夹，`aria-selected="true"` 的行不再天然存在。
+      // 先真实点一个一级文件夹标签（选中 + 展开/折叠），再 hover 它。
+      {
+        js: `__vr.click([...document.querySelectorAll('[role="treeitem"]')].find((n) => (n.textContent || "").includes("我的笔记")))`,
+        ready: `[role="treeitem"][aria-selected="true"]`,
+      },
       { js: `0`, hover: `[role="treeitem"][aria-selected="true"]`, wait: 500 },
     ],
   },
@@ -463,7 +491,8 @@ export const STATES = [
           const cells = [...document.querySelectorAll('td[data-editable="true"]')];
           const target = cells.find((c) => (c.textContent || "").includes("已读")) ?? cells[0];
           if (!target) throw new Error("视觉回归：找不到可编辑单元格");
-          target.click();
+          // 真实指针：这个状态的意义就是 CellEditor 的 :focus-visible，合成点击拍不到
+          __vr.click(target);
         })()`,
         ready: `[data-view-pane] input, [data-view-pane] select`,
       },
@@ -508,7 +537,7 @@ export const STATES = [
             throw new Error("视觉回归：命令面板里找不到「导出 docx」；实际选项：" +
               opts.map((o) => o.textContent).join(" | "));
           }
-          el.click();
+          __vr.click(el);
         })()`,
         ready: `#export-dialog-title`,
       },
@@ -548,7 +577,7 @@ export const STATES = [
             throw new Error("视觉回归：命令面板里找不到「导出 docx」；实际选项：" +
               opts.map((o) => o.textContent).join(" | "));
           }
-          el.click();
+          __vr.click(el);
         })()`,
         ready: `#export-dialog-title`,
       },
@@ -592,7 +621,7 @@ export const STATES = [
             throw new Error("视觉回归：命令面板里找不到「导出 docx」；实际选项：" +
               opts.map((o) => o.textContent).join(" | "));
           }
-          el.click();
+          __vr.click(el);
         })()`,
         ready: `#export-dialog-title`,
       },
@@ -620,6 +649,8 @@ export const STATES = [
       { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` },
       {
         js: `__vr.click(document.querySelector('[data-command-id="editor.toggleSource"]'))`,
+        // 真实指针 + 命令面板关闭 + CM6 重配都是异步的：等面板卸载，再留 600ms 稳定
+        gone: `[data-modal]`,
         wait: 600,
       },
     ],
@@ -637,8 +668,14 @@ export const STATES = [
       OPEN_DOC,
       { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-modal]` },
       {
-        js: `__vr.click(document.querySelector('[data-settings-control="heading-numbering"]'))`,
-        wait: 300,
+        // 幂等：只有开关还不在「开」时才点（同一 context 内偏好会跨主题档残留，
+        // 见 runner 里「每个状态开拍前清空 localStorage」的说明）
+        js: `(() => {
+          const sw = document.querySelector('[data-settings-control="heading-numbering"]');
+          if (!sw) throw new Error("视觉回归：找不到章节编号开关");
+          if (sw.getAttribute("aria-checked") !== "true") __vr.click(sw);
+        })()`,
+        ready: `[data-settings-control="heading-numbering"][aria-checked="true"]`,
       },
       // Esc 关闭设置浮层：Modal 在 **document** 上监听 keydown（capture），
       // 而 __vr.key 派发在 window 上、事件路径不含 document——必须直接对 document 派发。
@@ -699,7 +736,9 @@ export const STATES = [
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
-      { js: `__vr.click(__vr.byLabel("新建文件夹"))`, ready: `[data-modal]` },
+      // 真实指针是异步的：菜单必须先出现，第二步 byText 才拿得到元素（v0.9.0 S9）
+      { js: `__vr.click(__vr.byLabel("排序与更多"))`, ready: `[role="menu"]` },
+      { js: `__vr.click(__vr.byText("新建文件夹…"))`, ready: `[data-modal]` },
     ],
   },
   {
@@ -711,24 +750,34 @@ export const STATES = [
     actions: [
       OPEN_VAULT,
       OPEN_FOLDER,
-      // 文件列表是第二个 listbox（第一个是文件夹树）；ArrowDown 建立 fileCursor。
+      // v0.9.0：单窗格后只有一个 tree；End 到最后一行（文件行）再开操作菜单。
       {
         js: `(() => {
-          const lb = [...document.querySelectorAll('[role="listbox"]')].pop();
+          const lb = document.querySelector('[role="tree"]');
           lb.focus();
-          lb.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+          lb.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
         })()`,
         wait: 250,
       },
       {
         js: `(() => {
-          const lb = [...document.querySelectorAll('[role="listbox"]')].pop();
+          const lb = document.querySelector('[role="tree"]');
           lb.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
         })()`,
         ready: `[role="menu"]`,
       },
       { js: `__vr.click(__vr.byText("重命名…"))`, ready: `[data-modal]` },
     ],
+  },
+  {
+    // v0.9.0：0 个视图时侧栏「视图」分区**整段隐藏**（此前空态占三行：视图 0 /
+    // 暂无视图 / + 新建视图，而第三行是个必然失败的入口）。mock-ipc 此前恒返回
+    // 1 个视图，这条新行为从不被视觉回归覆盖——加 `no-views` 模式专门拍它。
+    name: "35-sidebar-no-views",
+    mode: "no-views",
+    viewports: ["wide"],
+    ready: `#root > div`,
+    actions: [OPEN_VAULT, OPEN_DOC],
   },
 ];
 

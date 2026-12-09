@@ -1,6 +1,6 @@
-// v0.2.4：Evernote 式双栏文件浏览器（参考 File Tree Alternative）。
-// 上格：文件夹工具条 + 文件夹树；下格：文件工具条 + 文件夹标题 + 文件清单。
-// 数据来自全库 file_list；文件夹工具条/文件工具条能力在此层收口。
+// 文件栏：单窗格递归树（v0.9.0 / M3e；此前是 Evernote 式双栏浏览器——上格文件夹树、
+// 下格文件清单、中间一条可拖拽细线，见 spec §3.2「文件树（v0.46 修订）」）。
+// 数据来自全库 file_list；排序 / 筛选 / 展开态等能力在此层收口。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -13,8 +13,7 @@ import {
   filesInFolder,
   fileTitle,
   findNode,
-  flattenFolders,
-  folderTitle,
+  parseSearchQuery,
   type FileSort,
   type FolderNode,
   type FolderSort,
@@ -25,24 +24,32 @@ import {
   BoardIcon,
   CheckIcon,
   ChevronRightIcon,
-  ChevronsDownIcon,
-  ChevronsUpIcon,
-  CloseIcon,
-  EyeIcon,
   FileTextIcon,
   FolderIcon,
-  FolderPlusIcon,
   MoreIcon,
-  PanelBottomOpenIcon,
   PlusIcon,
   SearchIcon,
-  SortIcon,
   TableIcon,
 } from "./icons";
 import { loadTreePrefs, saveTreePrefs, type TreePrefs } from "./prefs";
 import { Modal } from "./Modal";
-import { Resizer } from "./Resizer";
 import styles from "./FileTree.module.css";
+
+/**
+ * 单窗格递归树的行（v0.9.0）：文件夹行与其下嵌套的文件行共用一套模型，
+ * 键盘光标与 aria-activedescendant 只需要一个 id。
+ */
+type Row =
+  | {
+      kind: "folder";
+      id: string;
+      node: FolderNode;
+      depth: number;
+      open: boolean;
+      /** 有子文件夹**或**有文件——单窗格后「可展开」的判据不再只看子文件夹 */
+      hasChildren: boolean;
+    }
+  | { kind: "file"; id: string; entry: FileEntry; depth: number };
 
 export interface FileTreeProps {
   entries: FileEntry[];
@@ -64,10 +71,20 @@ export interface FileTreeProps {
   onRequestMove?: (relPath: string) => void;
   /** S6：请求导出指定文件（宿主导出浮层）。 */
   onRequestExport?: (relPath: string) => void;
-  /** S5 数据库分区：视图清单（views_list）。 */
+  /** S5 视图分区：视图清单（views_list）。 */
   views?: { path: string; name: string; layout: "table" | "board" }[];
-  /** 新建视图（view.create）；返回新视图路径。 */
-  onCreateView?: () => Promise<string | null>;
+  /**
+   * 新建视图（view.create）；返回新视图路径。
+   * v0.9.0：落点由调用方给定——此前 App 硬编码 `folder: "library"`，库内没有该目录时
+   * 内核返回 `NOT_FOUND`（「目标不存在」）。`folder` 同时是视图 frontmatter 的
+   * `folder`（新建行的落点），所以必须是用户当前所在目录，不能替用户猜。
+   */
+  onCreateView?: (folder: string) => Promise<string | null>;
+  /**
+   * v0.9.0：把侧栏当前选中的文件夹上报给宿主（⌘K 的 view.create 与侧栏按钮共用同一来源）。
+   * 空串表示「未选中文件夹」（库根），此时新建视图入口禁用。
+   */
+  onFolderChange?: (folder: string) => void;
   /** 测试 hook 的可断言状态；生产为 undefined。 */
   onTestMarker?: (step: string, data?: Record<string, unknown>) => void;
 }
@@ -79,7 +96,7 @@ function messageOf(error: unknown): string {
   return String(error);
 }
 
-/** 双栏文件浏览器：文件夹树 + 当前文件夹文件清单。 */
+/** 单窗格递归树：文件夹与其下文件同级，层级只由缩进表达（v0.9.0）。 */
 export function FileTree({
   entries,
   folders = [],
@@ -96,6 +113,7 @@ export function FileTree({
   onRequestExport,
   views = [],
   onCreateView,
+  onFolderChange,
   onTestMarker,
 }: FileTreeProps) {
   const { prefs, seeded } = useMemo(() => loadTreePrefs(vaultRoot), [vaultRoot]);
@@ -104,16 +122,11 @@ export function FileTree({
   );
   const [currentFolder, setCurrentFolder] = useState(prefs.currentFolder ?? "");
   const [focusRoot, setFocusRoot] = useState<string | null>(prefs.focusRoot ?? null);
-  const [split, setSplit] = useState(prefs.split ?? 180);
-  const [wrapHeight, setWrapHeight] = useState(0);
-  const [filePaneOpen, setFilePaneOpen] = useState(prefs.filePaneOpen ?? true);
   const [folderSort, setFolderSort] = useState<FolderSort>(prefs.folderSort ?? "name");
   const [folderReverse, setFolderReverse] = useState(prefs.folderReverse ?? false);
   const [fileSort, setFileSort] = useState<FileSort>(prefs.fileSort ?? "kind");
   const [fileReverse, setFileReverse] = useState(prefs.fileReverse ?? false);
-  const [recursive, setRecursive] = useState(prefs.recursive ?? false);
   const [query, setQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
   const [menu, setMenu] = useState<"folder" | "file" | null>(null);
   const [fileAction, setFileAction] = useState<{
     path: string;
@@ -121,8 +134,8 @@ export function FileTree({
     y: number;
   } | null>(null);
   const [warningsOpen, setWarningsOpen] = useState(false);
-  const [treeCursor, setTreeCursor] = useState<string | null>(null);
-  const [fileCursor, setFileCursor] = useState<string | null>(null);
+  /** 单窗格后只剩一套键盘光标（v0.9.0）：行 id（文件夹路径或文件 rel_path）。 */
+  const [cursor, setCursor] = useState<string | null>(null);
   const [attachment, setAttachment] = useState<string | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -130,10 +143,8 @@ export function FileTree({
   const seededRef = useRef(seeded);
   const wrapRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
-  const fileListRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const folderSortRef = useRef<HTMLButtonElement>(null);
-  const fileSortRef = useRef<HTMLButtonElement>(null);
   const newFolderInputRef = useRef<HTMLInputElement>(null);
   const markerRef = useRef(onTestMarker);
   markerRef.current = onTestMarker;
@@ -144,22 +155,26 @@ export function FileTree({
   );
   const folderPaths = useMemo(() => collectFolderPaths(root), [root]);
 
+  /*
+   * 首次清单出现时默认展开一级；已有持久化状态时只剪除已消失路径。
+   *
+   * v0.9.0 修：此前把 `seededRef.current = true` 写在 **setExpanded 的 updater 里**——
+   * React StrictMode 会双调用 updater 做纯性检查，第二次调用看到 ref 已为 true 就走
+   * 「剪除」分支，并拿着**原始的 prev（空集）**返回空集，于是默认展开一级彻底失效。
+   * 旧的双栏设计里这个缺陷不可见（下方文件清单不依赖 `expanded`），单窗格递归树把它暴露了。
+   * 现在副作用留在 effect 体内，updater 保持纯函数。
+   */
   useEffect(() => {
-    const el = wrapRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setWrapHeight(el.clientHeight));
-    observer.observe(el);
-    setWrapHeight(el.clientHeight);
-    return () => observer.disconnect();
-  }, []);
-
-  // 首次清单出现时默认展开一级；已有持久化状态时只剪除已消失路径。
-  useEffect(() => {
+    if (!seededRef.current && root.children.length > 0) {
+      seededRef.current = true;
+      setExpanded(new Set(root.children.map((c) => c.path)));
+      return;
+    }
+    // v0.9.0 修：清单尚未到达（重开库时 fileEntries 短暂为空）时**不剪除**——
+    // 此前 folderPaths 为空集，`[...prev].filter(...)` 会把展开态整个清空。
+    // 旧的双栏设计里这不可见（文件清单不依赖 expanded），单窗格递归树把它暴露了。
+    if (folderPaths.size === 0) return;
     setExpanded((prev) => {
-      if (!seededRef.current && root.children.length > 0) {
-        seededRef.current = true;
-        return new Set(root.children.map((c) => c.path));
-      }
       const next = new Set([...prev].filter((path) => folderPaths.has(path)));
       return next.size === prev.size ? prev : next;
     });
@@ -179,6 +194,13 @@ export function FileTree({
     if (currentFolder && !folderPaths.has(currentFolder)) setCurrentFolder("");
   }, [currentFolder, folderPaths]);
 
+  // v0.9.0：把当前选中文件夹上报宿主（⌘K 的 view.create 与侧栏按钮共用同一落点来源）
+  useEffect(() => {
+    onFolderChange?.(currentFolder);
+    // onFolderChange 是稳定的宿主回调，不进依赖（否则每次渲染都会触发）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentFolder]);
+
   useEffect(() => {
     if (focusRoot && !findNode(root, focusRoot)) setFocusRoot(null);
   }, [focusRoot, root]);
@@ -189,13 +211,10 @@ export function FileTree({
       expanded: [...expanded],
       currentFolder,
       focusRoot,
-      split,
-      filePaneOpen,
       folderSort,
       folderReverse,
       fileSort,
       fileReverse,
-      recursive,
       seeded: seededRef.current,
     };
     const timer = setTimeout(() => {
@@ -207,13 +226,10 @@ export function FileTree({
     expanded,
     currentFolder,
     focusRoot,
-    split,
-    filePaneOpen,
     folderSort,
     folderReverse,
     fileSort,
     fileReverse,
-    recursive,
   ]);
 
   useEffect(() => {
@@ -229,22 +245,13 @@ export function FileTree({
       };
       emit("file_tree_geometry", {
         dpr: window.devicePixelRatio,
-        folderToolbar: rect("[data-folder-toolbar]"),
-        folderNew: rect('[data-action="new-folder"]'),
-        folderSort: rect('[data-action="folder-sort"]'),
-        collapseAll: rect('[data-action="collapse-all"]'),
-        expandAll: rect('[data-action="expand-all"]'),
-        openFilePane: rect('[data-action="open-file-pane"]'),
-        folderRow: rect("[data-folder-row]"),
-        fileToolbar: rect("[data-file-toolbar]"),
-        closePane: rect('[data-action="close-pane"]'),
-        eye: rect('[data-action="eye"]'),
-        search: rect('[data-action="search"]'),
-        fileSort: rect('[data-action="file-sort"]'),
+        // v0.9.0 单窗格：库头两个动作 + 常驻筛选框 + 一棵树（此前是两条工具栏 + 分隔条 + 文件清单）
+        head: rect("[data-tree-head]"),
         newNote: rect('[data-action="new-note"]'),
+        more: rect('[data-action="folder-sort"]'),
+        filter: rect("[data-tree-filter]"),
         tree: rect("[data-tree-scroll]"),
-        divider: rect("[data-tree-divider]"),
-        fileList: rect("[data-file-list]"),
+        folderRow: rect("[data-folder-row]"),
         fileRow: rect("[data-file-path]"),
         fileRows: [...(wrapRef.current?.querySelectorAll<HTMLElement>("[data-file-path]") ?? [])].map(
           (el) => {
@@ -261,7 +268,6 @@ export function FileTree({
             };
           },
         ),
-        title: rect("[data-folder-title]"),
       });
     };
     const raf = requestAnimationFrame(measure);
@@ -272,30 +278,94 @@ export function FileTree({
       clearTimeout(timer);
       window.removeEventListener("resize", measure);
     };
-  }, [filePaneOpen, currentFolder, entries, folders, selected, recursive]);
+  }, [currentFolder, entries, folders, selected, query]);
 
   const treeRoot: FolderNode = focusRoot === null ? root : (findNode(root, focusRoot) ?? root);
-  const folderRows = useMemo(
-    () => flattenFolders(treeRoot, expanded, 1),
-    [treeRoot, expanded],
-  );
-  const files = useMemo(
-    () =>
-      filesInFolder(entries, currentFolder, {
-        recursive,
+
+  /*
+   * 单窗格递归树（v0.9.0）：此前是「文件夹树 + 当前文件夹文件清单」两个窗格，
+   * 上窗格常空 40% 高度、下窗格另有一套工具栏与键盘光标。现在文件夹展开即见其下文件，
+   * 一套行模型、一套光标。
+   *
+   * 先按父目录分组（一次 O(n)），再对**已渲染**的文件夹各调一次 `filesInFolder`
+   * ——查询解析（`all:` / `tag:` / 否定项）与排序仍走既有纯函数，不复制逻辑。
+   */
+  const entriesByFolder = useMemo(() => {
+    const groups = new Map<string, FileEntry[]>();
+    for (const entry of entries) {
+      const rel = entry.rel_path;
+      const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+      const list = groups.get(dir);
+      if (list) list.push(entry);
+      else groups.set(dir, [entry]);
+    }
+    return groups;
+  }, [entries]);
+
+  const rows = useMemo(() => {
+    const out: Row[] = [];
+    /*
+     * `all:` 前缀（spec §3.2「搜索按文件名过滤（支持 all: 全库）」）→ **全库平铺**。
+     * 此前这里对每个文件夹各调一次 `filesInFolder(该夹的 entries, …)`，而
+     * `entriesByFolder` 已经按父目录**预切**过了，于是 `all: true` 只会在「当前文件夹
+     * 的那一片」里放开作用域——`all:` 搜的其实是「这个文件夹」，前缀形同虚设。
+     * 全库搜索的结果本来就不属于任何文件夹层级，平铺一列最直观。
+     */
+    if (parseSearchQuery(query).all) {
+      const hits = filesInFolder(entries, "", {
+        recursive: true,
         query,
         sort: fileSort,
         reverse: fileReverse,
-      }),
-    [entries, currentFolder, recursive, query, fileSort, fileReverse],
-  );
-  const treeRows = useMemo(
-    () => [
-      { node: treeRoot, depth: 0 },
-      ...folderRows.map((r) => ({ node: r.node, depth: r.depth })),
-    ],
-    [treeRoot, folderRows],
-  );
+      });
+      for (const entry of hits) {
+        out.push({ kind: "file", id: entry.rel_path, entry, depth: 0 });
+      }
+      return out;
+    }
+    const push = (node: FolderNode, depth: number, open: boolean) => {
+      const files = entriesByFolder.get(node.path) ?? [];
+      out.push({
+        kind: "folder",
+        id: node.path,
+        node,
+        depth,
+        open,
+        hasChildren: node.children.length > 0 || files.length > 0,
+      });
+      if (!open) return;
+      for (const child of node.children) {
+        push(child, depth + 1, expanded.has(child.path));
+      }
+      const list = filesInFolder(files, node.path, {
+        recursive: false,
+        query,
+        sort: fileSort,
+        reverse: fileReverse,
+      });
+      for (const entry of list) {
+        out.push({ kind: "file", id: entry.rel_path, entry, depth: depth + 1 });
+      }
+    };
+    /*
+     * v0.9.0：**不渲染根行**。vault 本身就是根，库名已经在库头（`test1 28`），根行是
+     * 纯冗余的一层——它还让所有一级文件夹多缩进一级，并且它的 `open` 只能硬编码
+     * （根没有「折叠」这个概念），于是 caret 成了点了没反应的死控件。
+     * 现在树的顶层就是库根下的文件夹与文件。
+     */
+    for (const child of treeRoot.children) {
+      push(child, 0, expanded.has(child.path));
+    }
+    for (const entry of filesInFolder(entriesByFolder.get(treeRoot.path) ?? [], treeRoot.path, {
+      recursive: false,
+      query,
+      sort: fileSort,
+      reverse: fileReverse,
+    })) {
+      out.push({ kind: "file", id: entry.rel_path, entry, depth: 0 });
+    }
+    return out;
+  }, [treeRoot, expanded, entriesByFolder, entries, query, fileSort, fileReverse]);
 
   const mark = useCallback(
     (step: string, data?: Record<string, unknown>) => onTestMarker?.(step, data),
@@ -303,39 +373,38 @@ export function FileTree({
   );
 
   useEffect(() => {
-    if (searchOpen) {
-      mark("file_search_changed", {
-        query,
-        count: files.length,
-        recursive,
-        all: query.trim().toLowerCase().startsWith("all:"),
-        tags: query
-          .split(/\s+/)
-          .filter((t) => t.startsWith("tag:") && t.length > 4)
-          .map((t) => t.slice(4)),
-        paths: files.map((file) => file.rel_path).slice(0, 20),
-      });
-    }
-  }, [searchOpen, query, files, recursive, mark]);
+    if (!query.trim()) return;
+    const visible = rows.filter((row) => row.kind === "file");
+    mark("file_search_changed", {
+      query,
+      count: visible.length,
+      all: query.trim().toLowerCase().startsWith("all:"),
+      tags: query
+        .split(/\s+/)
+        .filter((t) => t.startsWith("tag:") && t.length > 4)
+        .map((t) => t.slice(4)),
+      paths: visible.map((row) => row.id).slice(0, 20),
+    });
+  }, [query, rows, mark]);
 
   useEffect(() => {
-    const paths = new Set(treeRows.map((row) => row.node.path));
-    if (treeCursor !== null && paths.has(treeCursor)) return;
-    setTreeCursor(paths.has(currentFolder) ? currentFolder : treeRoot.path);
-  }, [treeRows, treeCursor, currentFolder, treeRoot.path]);
+    const ids = new Set(rows.map((row) => row.id));
+    if (cursor !== null && ids.has(cursor)) return;
+    // v0.9.0：根行已删，`treeRoot.path`（库根 ""）不再是任何行 id——用它兜底会让光标
+    // 恒为空、键盘在用户先点一下之前完全失效。改为落第一行。
+    //
+    // 只落**光标**，不落 currentFolder：currentFolder 是「新建笔记 / 新建文件夹 / 新建视图」
+    // 的落点，属用户选择。库一打开就替用户选中第一个文件夹，会让新建默认落进 `assets`
+    // 之类的目录，也让「无选中文件夹时禁用新建视图」永远走不到。
+    // 光标位置由 aria-activedescendant 表达，不靠 aria-selected。
+    setCursor(ids.has(currentFolder) ? currentFolder : (rows[0]?.id ?? null));
+  }, [rows, cursor, currentFolder]);
 
   useEffect(() => {
-    if (fileCursor !== null && files.some((file) => file.rel_path === fileCursor)) {
-      return;
+    if (selected && rows.some((row) => row.kind === "file" && row.id === selected)) {
+      setCursor(selected);
     }
-    setFileCursor(files[0]?.rel_path ?? null);
-  }, [files, fileCursor]);
-
-  useEffect(() => {
-    if (selected && files.some((file) => file.rel_path === selected)) {
-      setFileCursor(selected);
-    }
-  }, [selected, files]);
+  }, [selected, rows]);
 
   useEffect(() => {
     if (!menu) return;
@@ -343,6 +412,16 @@ export function FileTree({
       menuRef.current
         ?.querySelector<HTMLElement>('[role^="menuitem"]')
         ?.focus();
+      // E1：菜单项的视口矩形（菜单是点击后才渲染的，file_tree_geometry 里没有）
+      const emit = markerRef.current;
+      if (!emit) return;
+      const items = [...(menuRef.current?.querySelectorAll<HTMLElement>("[data-menu-item]") ?? [])].map(
+        (el) => {
+          const b = el.getBoundingClientRect();
+          return { key: el.dataset.menuItem ?? "", x: b.x, y: b.y, w: b.width, h: b.height };
+        },
+      );
+      emit("file_tree_menu_geometry", { items });
     });
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
@@ -383,12 +462,6 @@ export function FileTree({
     };
   }, [fileAction]);
 
-  const maxSplit = Math.max(80, (wrapHeight || 600) - 160);
-
-  useEffect(() => {
-    setSplit((value) => Math.min(value, maxSplit));
-  }, [maxSplit]);
-
   const toggle = (path: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -398,28 +471,18 @@ export function FileTree({
     });
   };
 
-  const setPaneOpen = (open: boolean) => {
-    setFilePaneOpen(open);
-    mark("file_pane_toggled", { open });
-  };
-
   const focusTree = () => {
     requestAnimationFrame(() => treeRef.current?.focus());
-  };
-  const focusFileList = () => {
-    requestAnimationFrame(() => fileListRef.current?.focus());
   };
 
   const openFolder = (path: string) => {
     setCurrentFolder(path);
-    setTreeCursor(path);
-    setPaneOpen(true);
+    setCursor(path);
     mark("folder_selected", { path });
   };
 
   const activateFile = (entry: FileEntry) => {
-    setPaneOpen(true);
-    setFileCursor(entry.rel_path);
+    setCursor(entry.rel_path);
     if (entry.kind === "md") {
       setAttachment(null);
       onOpen(entry);
@@ -429,110 +492,85 @@ export function FileTree({
     }
   };
 
-  const moveTreeCursor = (delta: number) => {
-    if (treeRows.length === 0) return;
-    const index = treeRows.findIndex((row) => row.node.path === treeCursor);
+  const moveCursor = (delta: number) => {
+    if (rows.length === 0) return;
+    const index = rows.findIndex((row) => row.id === cursor);
     const current = index < 0 ? 0 : index;
-    const next = Math.min(Math.max(current + delta, 0), treeRows.length - 1);
-    const row = treeRows[next];
-    setTreeCursor(row.node.path);
-    if (row.depth > 0) setCurrentFolder(row.node.path);
+    const next = Math.min(Math.max(current + delta, 0), rows.length - 1);
+    setCursor(rows[next].id);
+    // v0.9.0：根行已删，所有文件夹行都是真文件夹——去掉 `depth > 0` 守卫，
+    // 否则一级文件夹（现在 depth 0）会成为第二个「键盘移动不改当前目录」的死分支。
+    if (rows[next].kind === "folder") {
+      setCurrentFolder(rows[next].id);
+    }
   };
 
-  const handleTreeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+  /**
+   * 单窗格键盘导航（v0.9.0）：一套行模型、一套光标。
+   * 文件夹：→ 展开 / 进入首个子行，← 折叠 / 回到父行，Enter 展开切换。
+   * 文件：Enter 打开，ContextMenu / Shift+F10 打开操作菜单（键盘用户此前只能靠鼠标右键）。
+   */
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
-    const index = treeRows.findIndex((row) => row.node.path === treeCursor);
-    const row = treeRows[index];
+    const index = rows.findIndex((row) => row.id === cursor);
+    const row = rows[index];
     if (!row) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      moveTreeCursor(1);
+      moveCursor(1);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      moveTreeCursor(-1);
+      moveCursor(-1);
     } else if (event.key === "Home") {
       event.preventDefault();
-      moveTreeCursor(-treeRows.length);
+      moveCursor(-rows.length);
     } else if (event.key === "End") {
       event.preventDefault();
-      moveTreeCursor(treeRows.length);
+      moveCursor(rows.length);
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
-      const open = expanded.has(row.node.path);
-      if (row.node.children.length > 0 && !open) {
+      if (row.kind === "file") return;
+      // 用 hasChildren（含「只有文件、没有子文件夹」），不是 node.children.length——
+      // 否则纯文件文件夹的 → / ← / Enter 全是死键（v0.9.0 S9 修）
+      if (row.hasChildren && !expanded.has(row.node.path)) {
         toggle(row.node.path);
-      } else if (open) {
-        const next = treeRows[index + 1];
-        if (next && next.depth > row.depth) {
-          setTreeCursor(next.node.path);
-          setCurrentFolder(next.node.path);
-        }
+      } else {
+        const next = rows[index + 1];
+        if (next && next.depth > row.depth) setCursor(next.id);
       }
     } else if (event.key === "ArrowLeft") {
       event.preventDefault();
-      if (row.node.children.length > 0 && expanded.has(row.node.path)) {
+      if (row.kind === "folder" && row.hasChildren && expanded.has(row.node.path)) {
         toggle(row.node.path);
       } else {
         for (let i = index - 1; i >= 0; i -= 1) {
-          if (treeRows[i].depth < row.depth) {
-            setTreeCursor(treeRows[i].node.path);
-            setCurrentFolder(treeRows[i].node.path);
+          if (rows[i].depth < row.depth) {
+            setCursor(rows[i].id);
             break;
           }
         }
       }
     } else if (event.key === "Enter") {
       event.preventDefault();
-      openFolder(row.node.path);
-      if (row.node.children.length > 0) toggle(row.node.path);
-    }
-  };
-
-  const moveFileCursor = (delta: number) => {
-    if (files.length === 0) return;
-    const index = files.findIndex((file) => file.rel_path === fileCursor);
-    const current = index < 0 ? 0 : index;
-    const next = Math.min(Math.max(current + delta, 0), files.length - 1);
-    setFileCursor(files[next].rel_path);
-  };
-
-  const handleFileKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === "ArrowDown") {
+      if (row.kind === "folder") {
+        openFolder(row.node.path);
+        if (row.hasChildren) toggle(row.node.path);
+      } else {
+        activateFile(row.entry);
+      }
+    } else if (
+      row.kind === "file" &&
+      (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))
+    ) {
       event.preventDefault();
-      moveFileCursor(1);
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      moveFileCursor(-1);
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      moveFileCursor(-files.length);
-    } else if (event.key === "End") {
-      event.preventDefault();
-      moveFileCursor(files.length);
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      const file = files.find((item) => item.rel_path === fileCursor);
-      if (file) activateFile(file);
-    } else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
-      /*
-       * 键盘打开文件操作菜单。行内「⋯」按钮是 tabIndex={-1}（焦点由 listbox 以
-       * aria-activedescendant 持有），此前键盘用户**完全无法**打开重命名/移动菜单
-       * ——只能靠鼠标右键或悬停出现的 ⋯。
-       */
-      event.preventDefault();
-      const file = files.find((item) => item.rel_path === fileCursor);
-      if (!file) return;
-      const row = document.getElementById(
-        `file-row-${files.indexOf(file)}`,
-      );
-      const rect = row?.getBoundingClientRect();
+      const el = document.getElementById(`tree-row-${index}`);
+      const rect = el?.getBoundingClientRect();
       setFileAction({
-        path: file.rel_path,
+        path: row.id,
         x: Math.min((rect?.right ?? 0) - 180, window.innerWidth - 190),
         y: Math.min((rect?.bottom ?? 0) + 4, window.innerHeight - 90),
       });
-      mark("file_action_opened", { path: file.rel_path, source: "keyboard" });
+      mark("file_action_opened", { path: row.id, source: "keyboard" });
     }
   };
 
@@ -548,14 +586,10 @@ export function FileTree({
   };
 
   const closeMenu = (restoreFocus: boolean) => {
-    const current = menu;
     setMenu(null);
     if (!restoreFocus) return;
-    requestAnimationFrame(() => {
-      if (current === "folder") folderSortRef.current?.focus();
-      else if (current === "file") fileSortRef.current?.focus();
-      else focusTree();
-    });
+    // 单窗格后只有一个菜单触发器（v0.9.0 S9）：此前 `current === "file"` 分支恒不成立。
+    requestAnimationFrame(() => folderSortRef.current?.focus());
   };
 
   const submitNewFolder = async () => {
@@ -575,50 +609,57 @@ export function FileTree({
     }
   };
 
-  const treeActiveIndex = treeRows.findIndex((row) => row.node.path === treeCursor);
-  const fileActiveIndex = files.findIndex((file) => file.rel_path === fileCursor);
+  const activeIndex = rows.findIndex((row) => row.id === cursor);
 
-  const menuItems =
-    menu === "folder"      ? [
-          {
-            checked: folderSort === "name",
-            label: folderReverse ? "名称 Z→A" : "名称 A→Z",
-            onSelect: () => setFolderSort("name"),
-            markData: { sort: "name", reverse: folderReverse },
-          },
-          {
-            checked: folderSort === "count",
-            label: folderReverse ? "条目数 少→多" : "条目数 多→少",
-            onSelect: () => setFolderSort("count"),
-            markData: { sort: "count", reverse: folderReverse },
-          },
-        ]
-      : [
-          {
-            checked: fileSort === "kind",
-            label: "类型优先",
-            onSelect: () => setFileSort("kind"),
-            markData: { sort: "kind", reverse: fileReverse },
-          },
-          {
-            checked: fileSort === "name",
-            label: fileReverse ? "名称 Z→A" : "名称 A→Z",
-            onSelect: () => setFileSort("name"),
-            markData: { sort: "name", reverse: fileReverse },
-          },
-          {
-            checked: fileSort === "size",
-            label: fileReverse ? "大小 小→大" : "大小 大→小",
-            onSelect: () => setFileSort("size"),
-            markData: { sort: "size", reverse: fileReverse },
-          },
-          {
-            checked: fileSort === "mtime",
-            label: fileReverse ? "修改时间 旧→新" : "修改时间 新→旧",
-            onSelect: () => setFileSort("mtime"),
-            markData: { sort: "mtime", reverse: fileReverse },
-          },
-        ];
+  /*
+   * v0.9.0 S9：单窗格后只剩一个「排序与更多」菜单，**文件夹排序与文件排序都在里面**
+   * （spec §3.2「库头：…『排序与更多』菜单（新建文件夹… / 全部折叠 / 全部展开 /
+   * 文件夹排序 / 文件排序）」）。
+   * 此前这里是 `menu === "folder" ? [文件夹排序] : [文件排序]`，而 `menu` 只会被设成
+   * "folder" 或 null——**文件排序那四个项从未渲染过**，`fileSort` 恒为缺省值、
+   * `setFileSort` 从 UI 不可达（`closeMenu` 里 `current === "file"` 同样是死分支）。
+   */
+  const folderSortItems = [
+    {
+      checked: folderSort === "name",
+      label: folderReverse ? "文件夹 名称 Z→A" : "文件夹 名称 A→Z",
+      onSelect: () => setFolderSort("name"),
+      markData: { target: "folder", sort: "name", reverse: folderReverse },
+    },
+    {
+      checked: folderSort === "count",
+      label: folderReverse ? "文件夹 条目数 少→多" : "文件夹 条目数 多→少",
+      onSelect: () => setFolderSort("count"),
+      markData: { target: "folder", sort: "count", reverse: folderReverse },
+    },
+  ];
+  const fileSortItems = [
+    {
+      checked: fileSort === "kind",
+      label: "文件 类型优先",
+      onSelect: () => setFileSort("kind"),
+      markData: { target: "file", sort: "kind", reverse: fileReverse },
+    },
+    {
+      checked: fileSort === "name",
+      label: fileReverse ? "文件 名称 Z→A" : "文件 名称 A→Z",
+      onSelect: () => setFileSort("name"),
+      markData: { target: "file", sort: "name", reverse: fileReverse },
+    },
+    {
+      checked: fileSort === "size",
+      label: fileReverse ? "文件 大小 小→大" : "文件 大小 大→小",
+      onSelect: () => setFileSort("size"),
+      markData: { target: "file", sort: "size", reverse: fileReverse },
+    },
+    {
+      checked: fileSort === "mtime",
+      label: fileReverse ? "文件 修改时间 旧→新" : "文件 修改时间 新→旧",
+      onSelect: () => setFileSort("mtime"),
+      markData: { target: "file", sort: "mtime", reverse: fileReverse },
+    },
+  ];
+  const menuItems = [...folderSortItems, ...fileSortItems];
 
   return (
     <div className={styles.wrap} ref={wrapRef}>
@@ -646,36 +687,267 @@ export function FileTree({
         </div>
       )}
 
-      {views.length > 0 || onCreateView ? (
-        <div className={styles.dbSection} data-db-section>
-          <div
-            className={styles.dbHeader}
-            role="toolbar"
-            aria-label="数据库"
+      <div className={styles.explorer}>
+        {/* 库头：库名 + 笔记数 + 两个动作（新建 / 更多）。此前是两条工具栏共 9 个无标签图标。 */}
+        <div className={styles.head} data-tree-head>
+          <span className={styles.headTitle} title={rootName}>
+            {treeRoot.name || rootName}
+          </span>
+          <span className={styles.headCount}>{treeRoot.mdCount}</span>
+          <span className={styles.headGrow} />
+          <Button
+            size="icon"
+            type="button"
+            className={styles.toolButton}
+            aria-label="新建笔记"
+            data-action="new-note"
+            title="新建笔记"
+            onClick={() => onCreateDoc?.(currentFolder)}
           >
-            <span className={styles.dbTitle}>数据库</span>
-            {onCreateView && (
-              <Button size="icon"
-                type="button"
-                className={styles.toolButton}
-                aria-label="新建视图"
-                data-action="new-view"
-                title="新建视图"
-                onClick={() => {
-                  void onCreateView().then((path) => {
-                    if (path) {
-                      onTestMarker?.("view_created", { path });
-                    }
-                  });
-                }}
+            <PlusIcon />
+          </Button>
+          <div className={styles.menuAnchor}>
+            <Button
+              size="icon"
+              type="button"
+              ref={folderSortRef}
+              className={styles.toolButton}
+              aria-label="排序与更多"
+              data-action="folder-sort"
+              data-menu-trigger="folder"
+              title="排序与更多"
+              aria-haspopup="menu"
+              aria-expanded={menu === "folder"}
+              onClick={() => setMenu(menu === "folder" ? null : "folder")}
+            >
+              <MoreIcon />
+            </Button>
+            {menu === "folder" && (
+              <div
+                className={`${styles.menu} ${styles.menuEnd}`}
+                role="menu"
+                aria-label="排序与更多"
+                ref={menuRef}
+                onKeyDown={(event) => handleMenuKeyDown(event, "folder")}
               >
-                <PlusIcon />
-              </Button>
+                {menuItems.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={item.checked}
+                    data-menu-item={item.label}
+                    onClick={() => {
+                      item.onSelect();
+                      mark("sort_changed", item.markData);
+                      closeMenu(true);
+                    }}
+                  >
+                    <span className={styles.menuMark}>
+                      {item.checked && <CheckIcon size={14} />}
+                    </span>
+                    {item.label}
+                  </button>
+                ))}
+                <div className={styles.menuSep} />
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={folderReverse}
+                  data-menu-item="文件夹倒序"
+                  onClick={() => {
+                    setFolderReverse((value) => !value);
+                    mark("sort_changed", { target: "folder", reverse: !folderReverse });
+                  }}
+                >
+                  <span className={styles.menuMark}>
+                    {folderReverse && <CheckIcon size={14} />}
+                  </span>
+                  文件夹倒序
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={fileReverse}
+                  data-menu-item="文件倒序"
+                  onClick={() => {
+                    setFileReverse((value) => !value);
+                    mark("sort_changed", { target: "file", reverse: !fileReverse });
+                  }}
+                >
+                  <span className={styles.menuMark}>
+                    {fileReverse && <CheckIcon size={14} />}
+                  </span>
+                  文件倒序
+                </button>
+                <div className={styles.menuSep} />
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-menu-item="全部展开"
+                  onClick={() => {
+                    closeMenu(false);
+                    expandAll();
+                  }}
+                >
+                  <span className={styles.menuMark} />
+                  全部展开
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-menu-item="全部折叠"
+                  onClick={() => {
+                    closeMenu(false);
+                    collapseAll();
+                  }}
+                >
+                  <span className={styles.menuMark} />
+                  全部折叠
+                </button>
+                {onCreateFolder && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-menu-item="新建文件夹…"
+                    onClick={() => {
+                      closeMenu(false);
+                      setNewFolderName("");
+                      setNewFolderError(null);
+                      setNewFolderOpen(true);
+                    }}
+                  >
+                    <span className={styles.menuMark} />
+                    新建文件夹…
+                  </button>
+                )}
+              </div>
             )}
           </div>
-          {views.length === 0 ? (
-            <div className={styles.dbEmpty}>暂无视图</div>
-          ) : (
+        </div>
+
+        <label className={styles.filter} data-tree-filter>
+          <SearchIcon size={14} />
+          <input
+            type="search"
+            className={styles.filterInput}
+            placeholder="筛选笔记…"
+            aria-label="筛选笔记"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+
+        <div className={styles.secLabel}>
+          <span>笔记</span>
+          <span className={styles.secCount}>{treeRoot.mdCount}</span>
+        </div>
+
+        <div className={styles.treeWrap}>
+          {focusRoot !== null && (
+            <button
+              type="button"
+              className={styles.focusBack}
+              onClick={() => {
+                setFocusRoot(null);
+                setCurrentFolder("");
+                focusTree();
+              }}
+            >
+              <ChevronRightIcon size={12} className={styles.focusBackIcon} />
+              返回全部
+            </button>
+          )}
+          <div
+            ref={treeRef}
+            className={styles.treeScroll}
+            data-tree-scroll
+
+            role="tree"
+            aria-label="文件树"
+            tabIndex={0}
+            aria-activedescendant={
+              activeIndex >= 0 ? `tree-row-${activeIndex}` : undefined
+            }
+            onKeyDown={handleKeyDown}
+            onFocus={() => {
+              if (cursor === null && rows[0]) setCursor(rows[0].id);
+            }}
+          >
+            {rows.map((row, index) =>
+              row.kind === "folder" ? (
+                <FolderRow
+                  key={`f-${row.id}`}
+                  id={`tree-row-${index}`}
+                  label={row.node.name || rootName}
+                  path={row.node.path || rootName}
+                  count={row.node.mdCount}
+                  depth={row.depth}
+                  open={row.open}
+                  hasChildren={row.hasChildren}
+                  selected={currentFolder === row.node.path}
+                  cursor={cursor === row.id}
+                  onClick={() => {
+                    focusTree();
+                    openFolder(row.node.path);
+                    // 单窗格后点击标签即展开/折叠（此前是「选中 + 下方窗格换内容」）。
+                    // v0.9.0：根行已删，去掉 `depth > 0` 守卫——一级文件夹现在是 depth 0，
+                    // 留着守卫会让它们的点击变成「只选中、不展开/折叠」的死控件。
+                    toggle(row.node.path);
+                  }}
+                  onDoubleClick={() =>
+                    setFocusRoot(focusRoot === row.node.path ? null : row.node.path)
+                  }
+                  onCaret={() => {
+                    focusTree();
+                    toggle(row.node.path);
+                  }}
+                />
+              ) : (
+                <FileRow
+                  key={`d-${row.id}`}
+                  id={`tree-row-${index}`}
+                  entry={row.entry}
+                  depth={row.depth}
+                  selected={selected === row.id || attachment === row.id}
+                  cursor={cursor === row.id}
+                  onActivate={() => {
+                    activateFile(row.entry);
+                    requestAnimationFrame(() => treeRef.current?.focus());
+                  }}
+                  onAction={(x, y, source) => {
+                    setCursor(row.id);
+                    setFileAction({ path: row.id, x, y });
+                    mark("file_action_opened", { path: row.id, source });
+                  }}
+                />
+              ),
+            )}
+            {/*
+              v0.9.0：判据从「rows.length === 1」（假定根行恒在）改为按**可见文件行数**判定。
+              文件夹行不受 query 过滤，所以「rows 里有几行」并不代表「筛到了东西」——
+              筛选无命中时若仍按行数判，用户会看到「文件夹还在、文件全没了」且零反馈。
+            */}
+            {!query && rows.length === 0 && (
+              <p className={styles.empty}>这个库里还没有笔记。</p>
+            )}
+            {query && rows.every((row) => row.kind === "folder") && (
+              <p className={styles.empty}>没有匹配的笔记。</p>
+            )}
+          </div>
+        </div>
+
+        {/*
+          v0.9.0：0 个视图时整段隐藏——此前空态占三行（「视图 0 / 暂无视图 / + 新建视图」），
+          而第三行是个必然失败的入口（App 硬编码 folder: "library"）。视图是二级索引，
+          没有就不该占位。新建视图改由 ⌘K 命令面板承担（已修好参数）。
+        */}
+        {views.length > 0 && (
+          <div className={styles.dbSection} data-db-section>
+            <div className={styles.secLabel}>
+              <span>视图</span>
+              <span className={styles.secCount}>{views.length}</span>
+            </div>
             <ul className={styles.dbList} data-db-list>
               {views.map((view) => (
                 <li key={view.path}>
@@ -688,470 +960,52 @@ export function FileTree({
                     }
                     data-db-view={view.path}
                     aria-current={selected === view.path ? "true" : undefined}
-                    onClick={() => onOpen({ rel_path: view.path, kind: "md", size: 0, mtime_ms: 0, tags: [] })}
+                    onClick={() =>
+                      onOpen({
+                        rel_path: view.path,
+                        kind: "md",
+                        size: 0,
+                        mtime_ms: 0,
+                        tags: [],
+                      })
+                    }
                     title={`${view.name}（${view.layout}）`}
                   >
                     <span className={styles.dbIcon}>
-                      {view.layout === "board" ? (
-                        <BoardIcon />
-                      ) : (
-                        <TableIcon />
-                      )}
+                      {view.layout === "board" ? <BoardIcon /> : <TableIcon />}
                     </span>
                     <span className={styles.dbName}>{view.name}</span>
                   </button>
                 </li>
               ))}
             </ul>
-          )}
-        </div>
-      ) : null}
-
-      <div className={styles.explorer}>
-        <div
-          className={`${styles.folderPane} ${filePaneOpen ? "" : styles.folderPaneFull}`}
-          style={filePaneOpen ? { height: split } : undefined}
-        >
-          <div className={styles.folderToolbar} data-folder-toolbar role="toolbar" aria-label="文件夹工具">
-            <Button size="icon"
-              type="button"
-              className={styles.toolButton}
-              aria-label="新建文件夹"
-              data-action="new-folder"
-              title="新建文件夹"
-              onClick={() => {
-                setNewFolderName("");
-                setNewFolderError(null);
-                setNewFolderOpen(true);
-              }}
-            >
-              <FolderPlusIcon />
-            </Button>
-            <div className={styles.menuAnchor}>
-              <Button size="icon"
-                ref={folderSortRef}
-                type="button"
-                className={styles.toolButton}
-                aria-label="文件夹排序"
-                data-action="folder-sort"
-                data-menu-trigger="folder"
-                title="文件夹排序"
-                aria-haspopup="menu"
-                aria-expanded={menu === "folder"}
-                onClick={() => setMenu(menu === "folder" ? null : "folder")}
-              >
-                <SortIcon />
-              </Button>
-              {menu === "folder" && (
-                <div
-                  ref={menuRef}
-                  className={`${styles.menu} ${styles.menuStart}`}
-                  role="menu"
-                  aria-label="文件夹排序"
-                  onKeyDown={(event) => handleMenuKeyDown(event, "folder")}
-                >
-                  {menuItems.map((item) => (
-                    <button
-                      key={item.label}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={item.checked}
-                      onClick={() => {
-                        item.onSelect();
-                        mark("folder_sort_changed", item.markData);
-                        closeMenu(true);
-                      }}
-                    >
-                      <span className={styles.menuMark}>
-                        {item.checked && <CheckIcon size={12} />}
-                      </span>
-                      {item.label}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={folderReverse}
-                    onClick={() => {
-                      const next = !folderReverse;
-                      setFolderReverse(next);
-                      mark("folder_sort_changed", { sort: folderSort, reverse: next });
-                      closeMenu(true);
-                    }}
-                  >
-                    <span className={styles.menuMark}>
-                      {folderReverse && <CheckIcon size={12} />}
-                    </span>
-                    倒序
-                  </button>
-                </div>
-              )}
-            </div>
-            <Button size="icon"
-              type="button"
-              className={styles.toolButton}
-              aria-label="全部折叠"
-              data-action="collapse-all"
-              title="全部折叠"
-              onClick={collapseAll}
-            >
-              <ChevronsUpIcon />
-            </Button>
-            <Button size="icon"
-              type="button"
-              className={styles.toolButton}
-              aria-label="全部展开"
-              data-action="expand-all"
-              title="全部展开"
-              onClick={expandAll}
-            >
-              <ChevronsDownIcon />
-            </Button>
-            {!filePaneOpen && (
-              <Button size="icon"
-                type="button"
-                className={styles.toolButton}
-                aria-label="显示文件清单"
-                data-action="open-file-pane"
-                title="显示文件清单"
-                onClick={() => {
-                  setPaneOpen(true);
-                  focusFileList();
-                }}
-              >
-                <PanelBottomOpenIcon />
-              </Button>
-            )}
-          </div>
-
-          <div className={styles.treeWrap}>
-            {focusRoot !== null && (
+            {onCreateView && (
               <button
                 type="button"
-                className={styles.focusBack}
+                className={styles.dbCreate}
+                disabled={currentFolder === ""}
+                title={
+                  currentFolder === ""
+                    ? "先在侧栏选一个文件夹（视图与它的新建行都会落在那里）"
+                    : `在「${currentFolder}」下新建视图`
+                }
                 onClick={() => {
-                  setFocusRoot(null);
-                  setCurrentFolder("");
-                  focusTree();
+                  void onCreateView(currentFolder).then((path) => {
+                    if (path) onTestMarker?.("view_created", { path });
+                  });
                 }}
               >
-                <ChevronRightIcon size={12} className={styles.focusBackIcon} />
-                返回全部
+                <PlusIcon size={14} />
+                新建视图
               </button>
             )}
-            <div
-              ref={treeRef}
-              className={styles.treeScroll}
-              data-tree-scroll
-              role="tree"
-              aria-label="文件夹树"
-              tabIndex={0}
-              aria-activedescendant={
-                treeActiveIndex >= 0 ? `tree-row-${treeActiveIndex}` : undefined
-              }
-              onKeyDown={handleTreeKeyDown}
-              onFocus={() => {
-                if (treeCursor === null && treeRows[0]) {
-                  setTreeCursor(treeRows[0].node.path);
-                }
-              }}
-            >
-              <FolderRow
-                id="tree-row-0"
-                label={treeRoot.name || rootName}
-                path={treeRoot.path || rootName}
-                count={treeRoot.mdCount}
-                depth={0}
-                open
-                hasChildren={treeRoot.children.length > 0}
-                selected={currentFolder === treeRoot.path}
-                cursor={treeCursor === treeRoot.path}
-                onClick={() => {
-                  focusTree();
-                  openFolder(treeRoot.path);
-                }}
-                onDoubleClick={() => {
-                  if (treeRoot !== root) setFocusRoot(null);
-                }}
-              />
-              {folderRows.map((row, index) => (
-                <FolderRow
-                  key={row.node.path}
-                  id={`tree-row-${index + 1}`}
-                  label={row.node.name}
-                  path={row.node.path}
-                  count={row.node.mdCount}
-                  depth={row.depth}
-                  open={expanded.has(row.node.path)}
-                  hasChildren={row.node.children.length > 0}
-                  selected={currentFolder === row.node.path}
-                  cursor={treeCursor === row.node.path}
-                  onClick={() => {
-                    focusTree();
-                    openFolder(row.node.path);
-                  }}
-                  onDoubleClick={() =>
-                    setFocusRoot(focusRoot === row.node.path ? null : row.node.path)
-                  }
-                  onCaret={() => {
-                    focusTree();
-                    toggle(row.node.path);
-                  }}
-                />
-              ))}
-            </div>
           </div>
-        </div>
+        )}
 
-        {filePaneOpen && (
-          <>
-            <Resizer
-              orientation="horizontal"
-              className={styles.divider}
-              data-tree-divider
-              value={split}
-              min={80}
-              max={maxSplit}
-              label="调整文件树高度"
-              onChange={setSplit}
-            />
-            <div className={styles.filePane}>
-              <div className={styles.fileToolbar} data-file-toolbar role="toolbar" aria-label="文件工具">
-                <Button size="icon"
-                  type="button"
-                  className={styles.toolButton}
-                  aria-label="关闭文件面板"
-                  data-action="close-pane"
-                  title="关闭文件面板"
-                  onClick={() => setPaneOpen(false)}
-                >
-                  <CloseIcon />
-                </Button>
-                <span className={styles.toolbarGrow} />
-                <Button size="icon"
-                  type="button"
-                  className={styles.toolButton}
-                  aria-label={recursive ? "隐藏子文件夹文件" : "显示子文件夹文件"}
-                  aria-pressed={recursive}
-                  data-action="eye"
-                  title={recursive ? "隐藏子文件夹文件" : "显示子文件夹文件"}
-                  onClick={() => {
-                    const next = !recursive;
-                    setRecursive(next);
-                    mark("file_view_changed", { recursive: next });
-                  }}
-                >
-                  <EyeIcon off={!recursive} />
-                </Button>
-                <Button size="icon"
-                  type="button"
-                  className={styles.toolButton}
-                  aria-label="搜索文件"
-                  data-action="search"
-                  title="搜索文件"
-                  aria-expanded={searchOpen}
-                  onClick={() => {
-                    setSearchOpen((value) => !value);
-                    if (searchOpen) setQuery("");
-                  }}
-                >
-                  <SearchIcon />
-                </Button>
-                <div className={styles.menuAnchor}>
-                  <Button size="icon"
-                    ref={fileSortRef}
-                    type="button"
-                    className={styles.toolButton}
-                    aria-label="文件排序"
-                    data-action="file-sort"
-                    data-menu-trigger="file"
-                    title="文件排序"
-                    aria-haspopup="menu"
-                    aria-expanded={menu === "file"}
-                    onClick={() => setMenu(menu === "file" ? null : "file")}
-                  >
-                    <SortIcon />
-                  </Button>
-                  {menu === "file" && (
-                    <div
-                      ref={menuRef}
-                      className={`${styles.menu} ${styles.menuEnd}`}
-                      role="menu"
-                      aria-label="文件排序"
-                      onKeyDown={(event) => handleMenuKeyDown(event, "file")}
-                    >
-                      {menuItems.map((item) => (
-                        <button
-                          key={item.label}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={item.checked}
-                          onClick={() => {
-                            item.onSelect();
-                            mark("file_sort_changed", item.markData);
-                            closeMenu(true);
-                          }}
-                        >
-                          <span className={styles.menuMark}>
-                            {item.checked && <CheckIcon size={12} />}
-                          </span>
-                          {item.label}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        role="menuitemcheckbox"
-                        aria-checked={fileReverse}
-                        onClick={() => {
-                          const next = !fileReverse;
-                          setFileReverse(next);
-                          mark("file_sort_changed", { sort: fileSort, reverse: next });
-                          closeMenu(true);
-                        }}
-                      >
-                        <span className={styles.menuMark}>
-                          {fileReverse && <CheckIcon size={12} />}
-                        </span>
-                        倒序
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <Button size="icon"
-                  type="button"
-                  className={styles.toolButton}
-                  aria-label="新建笔记"
-                  data-action="new-note"
-                  title="新建笔记"
-                  onClick={() => onCreateDoc?.(currentFolder)}
-                >
-                  <PlusIcon />
-                </Button>
-              </div>
-              {searchOpen && (
-                <input
-                  className={styles.searchInput}
-                  type="search"
-                  aria-label="搜索文件"
-                  placeholder="搜索文件名（all: 全库 · tag:标签）"
-                  autoFocus
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      event.stopPropagation();
-                      setQuery("");
-                      setSearchOpen(false);
-                      focusFileList();
-                    }
-                  }}
-                />
-              )}
-              <div
-                className={styles.folderTitle}
-                data-folder-title
-                title={currentFolder || rootName}
-              >
-                {folderTitle(currentFolder, rootName)}
-              </div>
-              {files.length === 0 ? (
-                <p className={styles.empty}>
-                  {query ? "没有匹配的文件。" : "这个文件夹里还没有文件。"}
-                </p>
-              ) : (
-                <div
-                  ref={fileListRef}
-                  className={styles.fileList}
-                  data-file-list
-                  role="listbox"
-                  aria-label={`文件清单：${currentFolder || rootName}`}
-                  tabIndex={0}
-                  aria-activedescendant={
-                    fileActiveIndex >= 0 ? `file-row-${fileActiveIndex}` : undefined
-                  }
-                  onKeyDown={handleFileKeyDown}
-                >
-                  {files.map((entry, index) => {
-                    const isSelected =
-                      selected === entry.rel_path || attachment === entry.rel_path;
-                    const isCursor = fileCursor === entry.rel_path;
-                    const badge = fileBadge(entry);
-                    return (
-                      <div
-                        key={entry.rel_path}
-                        id={`file-row-${index}`}
-                        role="option"
-                        aria-selected={isSelected}
-                        data-selected={isSelected}
-                        data-file-path={entry.rel_path}
-                        className={
-                          isSelected
-                            ? styles.selectedDoc
-                            : isCursor
-                              ? styles.cursorDoc
-                              : styles.doc
-                        }
-                        title={entry.rel_path}
-                        onClick={() => {
-                          setFileCursor(entry.rel_path);
-                          activateFile(entry);
-                          requestAnimationFrame(() => fileListRef.current?.focus());
-                        }}
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          setFileCursor(entry.rel_path);
-                          setFileAction({
-                            path: entry.rel_path,
-                            x: Math.min(event.clientX, window.innerWidth - 190),
-                            y: Math.min(event.clientY, window.innerHeight - 90),
-                          });
-                          mark("file_action_opened", {
-                            path: entry.rel_path,
-                            source: "context",
-                          });
-                        }}
-                      >
-                        {badge ? (
-                          <span className={styles.ext}>{badge}</span>
-                        ) : (
-                          <FileTextIcon />
-                        )}
-                        <span className={styles.fileName}>{fileTitle(entry.rel_path)}</span>
-                        <Button size="icon"
-                          type="button"
-                          tabIndex={-1}
-                          className={styles.rowAction}
-                          aria-label={`文件操作：${entry.rel_path}`}
-                          data-file-action={entry.rel_path}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setFileCursor(entry.rel_path);
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            setFileAction({
-                              path: entry.rel_path,
-                              x: Math.max(8, Math.min(rect.right - 180, window.innerWidth - 190)),
-                              y: Math.min(rect.bottom + 4, window.innerHeight - 90),
-                            });
-                            mark("file_action_opened", {
-                              path: entry.rel_path,
-                              source: "button",
-                            });
-                          }}
-                        >
-                          <MoreIcon />
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {attachment && (
-                <div className={styles.assetBar} role="status">
-                  只读附件 · {attachment}
-                </div>
-              )}
-            </div>
-          </>
+        {attachment && (
+          <div className={styles.assetBar} role="status">
+            只读附件 · {attachment}
+          </div>
         )}
       </div>
 
@@ -1308,6 +1162,7 @@ function FolderRow({
       role="treeitem"
       aria-level={depth + 1}
       aria-expanded={hasChildren ? open : undefined}
+      data-depth={depth}
       aria-selected={selected}
       data-selected={selected}
       data-folder-row
@@ -1346,6 +1201,75 @@ function FolderRow({
       <span className={styles.count} title={`${count} 篇笔记`}>
         {count}
       </span>
+    </div>
+  );
+}
+
+/**
+ * 树里的文件行（v0.9.0）：此前文件在下方独立窗格的 listbox 里，现在嵌在所属文件夹下。
+ * 行为不变——md 打开文档、附件只选中；右键 / ⋯ / Shift+F10 打开操作菜单。
+ */
+function FileRow({
+  id,
+  entry,
+  depth,
+  selected,
+  cursor,
+  onActivate,
+  onAction,
+}: {
+  id: string;
+  entry: FileEntry;
+  depth: number;
+  selected: boolean;
+  cursor: boolean;
+  onActivate: () => void;
+  onAction: (x: number, y: number, source: "context" | "button") => void;
+}) {
+  const badge = fileBadge(entry);
+  return (
+    <div
+      id={id}
+      role="treeitem"
+      aria-selected={selected}
+      data-selected={selected}
+      data-file-path={entry.rel_path}
+      data-depth={depth}
+      className={
+        selected ? styles.selectedDoc : cursor ? styles.cursorDoc : styles.doc
+      }
+      title={entry.rel_path}
+      onClick={onActivate}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onAction(
+          Math.min(event.clientX, window.innerWidth - 190),
+          Math.min(event.clientY, window.innerHeight - 90),
+          "context",
+        );
+      }}
+    >
+      {badge ? <span className={styles.ext}>{badge}</span> : <FileTextIcon />}
+      <span className={styles.fileName}>{fileTitle(entry.rel_path)}</span>
+      <Button
+        size="icon"
+        type="button"
+        tabIndex={-1}
+        className={styles.rowAction}
+        aria-label={`文件操作：${entry.rel_path}`}
+        data-file-action={entry.rel_path}
+        onClick={(event) => {
+          event.stopPropagation();
+          const rect = event.currentTarget.getBoundingClientRect();
+          onAction(
+            Math.max(8, Math.min(rect.right - 180, window.innerWidth - 190)),
+            Math.min(rect.bottom + 4, window.innerHeight - 90),
+            "button",
+          );
+        }}
+      >
+        <MoreIcon />
+      </Button>
     </div>
   );
 }

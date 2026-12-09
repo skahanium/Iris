@@ -6,6 +6,12 @@ import type { ReactNode } from "react";
 export interface IconProps {
   size?: number;
   className?: string;
+  /**
+   * 展开态标记：FileTree 的 caret 靠它做 CSS rotate（`.caretIcon[data-open="true"]`）。
+   * v0.9.0 修：此前 Icon 只接 size / className，`data-open` 被**静默丢弃**——
+   * 「单图标 + CSS rotate」那条注释描述的行为从未生效，caret 恒为收起态。
+   */
+  "data-open"?: "true";
 }
 
 /**
@@ -23,6 +29,7 @@ function Icon({
   size = 16,
   className,
   children,
+  ...rest
 }: IconProps & { children: ReactNode }) {
   return (
     <svg
@@ -37,6 +44,7 @@ function Icon({
       strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"
+      {...rest}
     >
       {children}
     </svg>
@@ -48,6 +56,16 @@ export function PanelLeftIcon(props: IconProps) {
     <Icon {...props}>
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M9 4v16" />
+    </Icon>
+  );
+}
+
+/** 右侧面板开关（v0.9.0）：与 PanelLeftIcon 同一矩形、分隔线在右——不是 CSS 镜像。 */
+export function PanelRightIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M15 4v16" />
     </Icon>
   );
 }

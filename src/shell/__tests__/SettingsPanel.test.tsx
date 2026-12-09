@@ -23,7 +23,7 @@ function renderPanel(overrides: Partial<Parameters<typeof SettingsPanel>[0]> = {
 }
 
 describe("SettingsPanel", () => {
-  it("外观五项可达：主题、字号、栏宽、章节编号与未交付项说明", async () => {
+  it("外观五项可达：主题色块、字号滑杆、栏宽滑杆、章节编号开关", async () => {
     const props = renderPanel();
     const dialog = screen.getByTestId("settings-panel");
     expect(within(dialog).getByRole("heading", { name: "外观" })).toBeTruthy();
@@ -38,9 +38,11 @@ describe("SettingsPanel", () => {
     // v0.8.0：第五项章节编号开关（默认关）
     const numbering = within(dialog).getByRole("switch", { name: "章节编号" });
     expect(numbering.getAttribute("aria-checked")).toBe("false");
-    // 路线图措辞（「将在 M4 提供」）此前直接发到用户界面；改为产品说明。
-    expect(within(dialog).getByText(/暂不可调/)).toBeTruthy();
+    // v0.9.0：不再把「某项暂不可调」写进界面（未完成的功能不开空位）
+    expect(within(dialog).queryByText(/暂不可调/)).toBeNull();
     expect(within(dialog).queryByText(/M4/)).toBeNull();
+    expect(within(dialog).getByRole("slider", { name: "正文字号" })).toBeTruthy();
+    expect(within(dialog).getByRole("slider", { name: "正文栏宽" })).toBeTruthy();
     await waitFor(() =>
       expect(props.onMarker).toHaveBeenCalledWith("settings_geometry", {
         tab: "appearance",
@@ -55,10 +57,14 @@ describe("SettingsPanel", () => {
     const props = renderPanel();
     fireEvent.click(screen.getByRole("button", { name: "深色" }));
     expect(props.onChange).toHaveBeenLastCalledWith({ theme: "dark" });
-    fireEvent.click(screen.getByRole("button", { name: "增大正文字号" }));
+    fireEvent.change(screen.getByRole("slider", { name: "正文字号" }), {
+      target: { value: "18" },
+    });
     expect(props.onChange).toHaveBeenLastCalledWith({ fontSize: 18 });
-    fireEvent.click(screen.getByRole("button", { name: "增大正文栏宽" }));
-    expect(props.onChange).toHaveBeenLastCalledWith({ contentWidth: 69 });
+    fireEvent.change(screen.getByRole("slider", { name: "正文栏宽" }), {
+      target: { value: "70" },
+    });
+    expect(props.onChange).toHaveBeenLastCalledWith({ contentWidth: 70 });
     fireEvent.click(screen.getByRole("switch", { name: "章节编号" }));
     expect(props.onChange).toHaveBeenLastCalledWith({ headingNumbering: true });
     expect(props.onMarker).toHaveBeenCalledWith("settings_heading_numbering", {
@@ -66,17 +72,14 @@ describe("SettingsPanel", () => {
     });
   });
 
-  it("到边界后按钮禁用，不再提交", () => {
-    const props = renderPanel({
-      prefs: { theme: "light", fontSize: 21, contentWidth: 96, headingNumbering: false },
-    });
-    const plusFont = screen.getByRole("button", { name: "增大正文字号" });
-    const plusWidth = screen.getByRole("button", { name: "增大正文栏宽" });
-    expect((plusFont as HTMLButtonElement).disabled).toBe(true);
-    expect((plusWidth as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(plusFont);
-    fireEvent.click(plusWidth);
-    expect(props.onChange).not.toHaveBeenCalled();
+  it("滑杆取值范围由契约常量约束", () => {
+    renderPanel();
+    const font = screen.getByRole("slider", { name: "正文字号" });
+    const width = screen.getByRole("slider", { name: "正文栏宽" });
+    expect(font.getAttribute("min")).toBe("15");
+    expect(font.getAttribute("max")).toBe("21");
+    expect(width.getAttribute("min")).toBe("48");
+    expect(width.getAttribute("max")).toBe("96");
   });
 
   it("关于页展示版本/构建，且只读", () => {

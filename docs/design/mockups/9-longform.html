@@ -29,11 +29,11 @@
       <div class="resizer" style="position:absolute;right:-2px;top:0;bottom:28px"></div>
     </aside>
     <main class="content">
-      <div class="tabbar"><button class="tabbar-btn" aria-label="收起侧栏">«</button><div class="tab active"><span>注意力机制综述</span><span class="tab-close">×</span></div><button class="tab-new" aria-label="新建标签页">+</button><span class="grow"></span><button class="panel-btn">面板</button></div>
+      <div class="tabbar"><button class="tabbar-btn" aria-label="收起侧栏">«</button><div class="tab active"><span>注意力机制综述</span><span class="tab-close">×</span></div><button class="tab-new" aria-label="新建标签页">+</button><span class="grow"></span><button class="panel-btn" aria-label="展开面板" title="展开面板">▤</button></div>
       <!-- 正文：68ch 居中、17px/1.8；页边槽在正文右侧窄槽 -->
       <div class="prose" style="position:relative">
         <!-- 页边槽：脚注内容 + 编号；≤880px 退化为文末脚注 -->
-        <div class="margin-rail" style="position:absolute;right:-136px;top:24px;width:116px;font-family:var(--font-ui);font-size:11px;color:var(--text-secondary);line-height:1.7">
+        <div class="margin-rail" style="position:absolute;right:-136px;top:24px;width:116px;font-family:var(--font-ui);font-size:12px;color:var(--text-secondary);line-height:1.7">
           <div style="border-left:2px solid var(--accent);padding-left:8px">
             <div><span style="color:var(--accent)">1</span> 训练细节与超参数见附录 B。</div>
             <div style="margin-top:18px"><span style="color:var(--accent)">2</span> 实测吞吐在单卡 A100 上测得，批大小 64，序列长度 512。</div>
@@ -42,8 +42,8 @@
         </div>
 
         <!-- ① 自动编号标题：{-} 不编号、不占序 -->
-        <h1>摘要 <span style="font-family:var(--font-mono);font-size:10px;color:var(--muted);font-weight:400;vertical-align:3px">{-}</span></h1>
-        <p>本文梳理注意力机制的核心结构与常见变体，重点讨论缩放点积注意力的计算形式、数值稳定性与实现细节<sup style="color:var(--accent);font-family:var(--font-ui);font-size:10px">1</sup>，并给出主流模型的参数量对比。</p>
+        <h1>摘要 <span style="font-family:var(--font-mono);font-size:12px;color:var(--muted);font-weight:400;vertical-align:3px">{-}</span></h1>
+        <p>本文梳理注意力机制的核心结构与常见变体，重点讨论缩放点积注意力的计算形式、数值稳定性与实现细节<sup style="color:var(--accent);font-family:var(--font-ui);font-size:12px">1</sup>，并给出主流模型的参数量对比。</p>
 
         <!-- ① 自动编号标题：1 / 1.1 / 1.1.1 -->
         <h1>1 引言</h1>
@@ -96,7 +96,7 @@
               </marker>
             </defs>
           </svg>
-          <figcaption style="margin-top:8px;text-align:center;font-family:var(--font-ui);font-size:11px;color:var(--text-secondary)">图 1 · 缩放点积注意力结构</figcaption>
+          <figcaption style="margin-top:8px;text-align:center;font-family:var(--font-ui);font-size:12px;color:var(--text-secondary)">图 1 · 缩放点积注意力结构</figcaption>
         </figure>
 
         <h2>2.2 注意力变体</h2>
@@ -119,14 +119,14 @@
 
         <!-- ⑤ Callout：note / warning；发丝描边 + 左侧色条 + 类型标签 + 标题行，无阴影 -->
         <div style="border:1px solid var(--hairline);border-left:3px solid var(--text-secondary);border-radius:6px;padding:10px 14px;margin:1.2em 0">
-          <div style="display:flex;align-items:baseline;gap:8px;font-family:var(--font-ui);font-size:11px;color:var(--text-secondary)">
+          <div style="display:flex;align-items:baseline;gap:8px;font-family:var(--font-ui);font-size:12px;color:var(--text-secondary)">
             <span style="font-weight:600">提示</span><span style="font-family:var(--font-mono);color:var(--text-secondary)">note</span>
           </div>
           <div style="font-family:var(--font-ui);font-size:13px;font-weight:600;margin:3px 0 5px">关于数值精度</div>
           <div style="font-family:var(--font-ui);font-size:13px;color:var(--text-secondary);line-height:1.7">实现中建议在 float32 下计算 softmax，再将结果转回半精度，以降低溢出风险。</div>
         </div>
         <div style="border:1px solid var(--hairline);border-left:3px solid var(--accent);border-radius:6px;padding:10px 14px;margin:1.2em 0">
-          <div style="display:flex;align-items:baseline;gap:8px;font-family:var(--font-ui);font-size:11px;color:var(--accent)">
+          <div style="display:flex;align-items:baseline;gap:8px;font-family:var(--font-ui);font-size:12px;color:var(--accent)">
             <span style="font-weight:600">警告</span><span style="font-family:var(--font-mono);color:var(--text-secondary)">warning</span>
           </div>
           <div style="font-family:var(--font-ui);font-size:13px;font-weight:600;margin:3px 0 5px">大矩阵注意显存</div>
@@ -135,9 +135,9 @@
 
         <h3 style="font-size:1.15em;margin:1em 0 .6em">2.3.1 计算与实现</h3>
         <!-- ③ 表题注：表格上方；交叉引用「表 1」朱砂链接色 -->
-        <p>主流实现的吞吐差异主要来自内核融合程度而非算子选择<sup style="color:var(--accent);font-family:var(--font-ui);font-size:10px">2</sup>。各模型的参数量对比见<span style="color:var(--accent)">表 1</span>。</p>
+        <p>主流实现的吞吐差异主要来自内核融合程度而非算子选择<sup style="color:var(--accent);font-family:var(--font-ui);font-size:12px">2</sup>。各模型的参数量对比见<span style="color:var(--accent)">表 1</span>。</p>
         <div style="margin:1.2em 0 0">
-          <div style="text-align:center;font-family:var(--font-ui);font-size:11px;color:var(--text-secondary);margin-bottom:8px">表 1 · 各模型参数量对比</div>
+          <div style="text-align:center;font-family:var(--font-ui);font-size:12px;color:var(--text-secondary);margin-bottom:8px">表 1 · 各模型参数量对比</div>
           <!-- ④ 合并单元格表格：colspan 表头、细线、32px 行高 -->
           <table style="width:100%;border-collapse:collapse;font-family:var(--font-ui);font-size:13px">
             <thead>
@@ -172,7 +172,7 @@
               </tr>
             </tbody>
           </table>
-          <div style="margin-top:6px;font-family:var(--font-ui);font-size:11px;color:var(--muted)">合并态：HTML table 块，组件内管理</div>
+          <div style="margin-top:6px;font-family:var(--font-ui);font-size:12px;color:var(--muted)">合并态：HTML table 块，组件内管理</div>
         </div>
 
         <!-- ⑦ Mermaid：渲染后流程图 SVG 态 -->
@@ -195,14 +195,14 @@
               </marker>
             </defs>
           </svg>
-          <div style="margin-top:6px;font-family:var(--font-ui);font-size:11px;color:var(--muted)">本地渲染，导出预渲染 SVG</div>
+          <div style="margin-top:6px;font-family:var(--font-ui);font-size:12px;color:var(--muted)">本地渲染，导出预渲染 SVG</div>
         </div>
       </div>
     </main>
   </div>
   <footer class="statusbar">
     <button class="gear" title="设置"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
-    <span>Iris 0.6.0</span><span>论文-适配 · 24 篇</span><span>就绪</span>
+    <span>Iris 0.6.0</span><span>论文-适配 · 24 篇</span><span>索引完成</span>
     <span class="right"><span>已保存</span><span>32 条命令</span></span>
   </footer>
 </div>

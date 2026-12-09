@@ -190,7 +190,7 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 
 ### `view.create`（公共 · M2 S5 · 已实现）
 
-- 状态：M2 S5 已实现（`session.view_create` + 侧栏数据库分区「＋」/命令面板）；v0.4.1 修订模板与 YAML 安全。
+- 状态：M2 S5 已实现（`session.view_create` + 侧栏视图分区「＋」/命令面板）；v0.4.1 修订模板与 YAML 安全。**v0.9.0 修订入口**：侧栏分区改称「视图」且**仅在已有视图时渲染**；`folder` 由**当前选中文件夹**提供（无选中时侧栏入口禁用，⌘K 提示「先在侧栏选一个文件夹」）——此前宿主硬编码 `folder: "library"`，必然 `目标不存在`。
 - 参数：`folder: string`（视图笔记落盘目录；同值写入 frontmatter `folder` 作为行创建落点，可手改）、`name: string`（视图名，写 `name` 属性）。
 - 返回：`{rel_path: string, hash: string}`（新建 `type: view` 笔记：最小 frontmatter `type/name/layout: table/folder` + **带 `columns: [title]` 的最小 `iris` 查询块**）。
 - 语义：`name` / `folder` 按 §2.5 的 canonical YAML 序列化写入（歧义值加双引号），**不得裸插值**——否则 `#` 等字符会被 YAML 当注释，导致 `name`/`folder` 静默变 null。空 `iris` 块合法（等价于列出全部非 `view` 的带 frontmatter 笔记），但模板默认给最小 `columns` 以避免新建即全库。
@@ -324,7 +324,7 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - S5 新增只读查询 `file_list`（文件清单，独立于 documents 表），不注册为命令；附件变化经 `docs.changed` 刷新清单，不触发索引解析。
 - v0.2.1 新增只读查询 `invalid_links`（非法链接，不依赖索引）；编辑器以 `〔非法链接 · 路径〕` 占位显示，源码模式保留原文。
 - M1b 命令（`search.fullText`、`doc.rename`、`doc.move`、`links.rewrite`、`property.set`）与只读 IPC（`properties_get`、`types_get`、`search_full_text`）已于 S0（spec v0.23；S3 增补 property_order 至 v0.24）冻结参数/返回/错误码，见上节。S1 已实现只读 IPC `properties_get` / `types_get`；S2 已实现内部命令 `property.set`（`INVALID_PROPERTY` / `INVALID_FRONTMATTER` 已入 `error.rs`；删除（null）可作用于可安全写回的现有键，非 null 值写入限 `type`/已声明属性）；S4 已实现公共命令 `search.fullText` 与只读 IPC `search_full_text`（共享 session/index 实现，schema v5）；S5 已实现 `doc.rename` / `doc.move` / `links.rewrite`（解析器保留 destination path span；文件改名后逐篇改链，部分失败回 `partial` / `PARTIAL_REWRITE`，活动文档由宿主重挂）。
-- v0.2.3 文件树工具条（排序/折叠展开/搜索/eye/关闭文件面板/定位）是宿主 UI，不新增插件命令；`folder.create` 是内部写入命令。
+- v0.2.3 文件树工具条（排序/折叠展开/搜索/eye/关闭文件面板/定位）是宿主 UI，不新增插件命令；`folder.create` 是内部写入命令。**v0.9.0 修订**：双栏工具条已废（spec §3.2「文件树（v0.46 修订）」），其中「eye（显示隐藏子文件夹文件）」与「关闭文件面板」两个控件**已随双栏结构一并移除**，不再存在对应宿主动作。
 - v0.2.5 未新增命令：`doc.save` / `doc.create` / `block.freeze` / `doc.reload` 统一文档路径闸门；`link.insert` 在目标 NFC 键歧义或不存在时返回悬空，不报假成功。插件 caller/capability 尚未实现，当前只有宿主调用；契约在 M1b 入口评审，插件运行时落地。
 
 - M2 命令（`app.openSettings`、`view.create`、`view.addRow`）与只读 IPC（`views_list`、`view_query`）已于 S0（spec v0.26）冻结参数/返回/错误码，见「M2 S0 契约冻结」节；`app.openSettings`（S1）、只读 IPC（S2）、`view.state`/`view_state_get`（S3）与 `view.create` / `view.addRow`（S5）**全部已实现**，代码注册表与本文件已完成对账。

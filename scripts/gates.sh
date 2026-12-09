@@ -87,11 +87,16 @@ fi
 
 # 默认输出走守卫：此前直接写 docs/m3/evidence/v<版本>/gates.txt（已入库），
 # 会静默覆盖历史证据；守卫只拒 m1a/m1b/m2，缺「已有 git 跟踪文件」这条。
+#
+# v0.9.0 S9：改用**文件粒度**守卫。发布顺序是「E1 证据先入库 → 再跑 gates」，
+# 版本目录里必然已有已跟踪文件，目录粒度会让 gates.txt 永远写不进去
+# （实测被拒：v0.9.0 目录内已有 41 个已跟踪 E1 文件）。要防的是「静默覆盖
+# **已入库的 gates.txt**」，不是「目录里已有别的东西」。
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
 if [ -z "${IRIS_EVIDENCE_OUT:-}" ] && [ "$OUT" = "$ROOT/docs/m3/evidence/v${VERSION}/gates.txt" ]; then
-  OUT="$(evidence_guard_dir "$ROOT/docs/m3/evidence/v${VERSION}")/gates.txt" || {
-    echo "证据输出目录被守卫拒绝（已有入库证据；用 --out 指定别处或 IRIS_EVIDENCE_FORCE=1）" >&2
+  OUT="$(evidence_guard_file "$OUT")" || {
+    echo "证据输出文件被守卫拒绝（gates.txt 已入库；用 --out 指定别处或 IRIS_EVIDENCE_FORCE=1）" >&2
     exit 2
   }
 fi
@@ -264,7 +269,7 @@ PY
   run "设计一致性检查 自检" bash "$ROOT/scripts/check-design-consistency.sh" --self-test
   run "设计一致性检查" bash "$ROOT/scripts/check-design-consistency.sh"
   detect_chrome
-  run_vr "视觉回归（34 状态 × 2 视口 = 44 张 light + 15 张 dark = 59 张基线）" node "$ROOT/scripts/visual-regression.mjs"
+  run_vr "视觉回归（35 状态 × 2 视口 = 45 张 light + 15 张 dark = 60 张基线）" node "$ROOT/scripts/visual-regression.mjs"
   run_golden
   run "内核崩溃烟测" env ROUNDS=10 bash "$ROOT/scripts/crash-write.sh"
   run "基准可编译" cargo bench -p iris-core --bench m0 --no-run

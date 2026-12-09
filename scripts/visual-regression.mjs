@@ -29,16 +29,34 @@ import { fileURLToPath } from "node:url";
 
 import { mockIpcSource } from "./visual-regression/mock-ipc.mjs";
 import { decodePng, diffPng } from "./visual-regression/png.mjs";
-import { DRIVER_SOURCE, STATES, VIEWPORTS } from "./visual-regression/states.mjs";
+import { DRIVER_SOURCE, STATES, VIEWPORTS as DEFAULT_VIEWPORTS } from "./visual-regression/states.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PLATFORM = process.platform;
 const MOCK_PLATFORM =
   PLATFORM === "win32" ? "windows-x86_64" : PLATFORM === "darwin" ? "darwin" : `${PLATFORM}-x86_64`;
-const BASELINE_DIR =
-  PLATFORM === "darwin"
+/*
+ * v0.9.0 S9：两个逃生舱，供「不改基线的评审拍摄」用——
+ *   VR_BASELINE_DIR  把输出/对拍目录换到别处（评审档位不该污染长期基线资产）
+ *   VR_VIEWPORTS     覆盖视口档位，形如 `name:1440x900x2,other:1024x768x2`
+ * 视觉基线只覆盖 1200×800 与 800×560 两档；1440 / 1024 两档此前**从未**被看过，
+ * v0.9.0 的人工复核就用这两个逃生舱拍到临时目录里。
+ */
+const BASELINE_DIR = process.env.VR_BASELINE_DIR
+  ? resolve(process.env.VR_BASELINE_DIR)
+  : PLATFORM === "darwin"
     ? join(ROOT, "docs/design/visual-baseline")
     : join(ROOT, `docs/design/visual-baseline-${PLATFORM}`);
+const VIEWPORTS = process.env.VR_VIEWPORTS
+  ? process.env.VR_VIEWPORTS.split(",")
+      .map((spec) => {
+        const [name, geo] = spec.split(":");
+        const [width, height, deviceScaleFactor] = geo.split("x").map(Number);
+        if (!name || !width || !height) throw new Error(`VR_VIEWPORTS 格式错误：${spec}`);
+        return { name, width, height, deviceScaleFactor: deviceScaleFactor || 2 };
+      })
+  : DEFAULT_VIEWPORTS;
+
 const DEV_PORT = 5173;
 const DEV_URL = `http://localhost:${DEV_PORT}/`;
 
@@ -282,6 +300,65 @@ async function evaluate(cdp, sessionId, expression) {
   return res.result.value;
 }
 
+/**
+ * v0.9.0 S9：把 `__vr.click()` 登记的目标变成**真实指针点击**。
+ *
+ * 此前 driver 直接 `el.click()`：合成事件不走命中测试，也不触发 :hover / :active /
+ * :focus-visible，于是「死控件」（点了没反应）、被遮挡的元素、`pointer-events: none`
+ * 的元素在截图里与正常控件一模一样——v0.9.0 的根行 caret 与视图区入口就是靠人工点
+ * 才发现的，门禁与 59 张基线对此完全无感。
+ *
+ * 现在经 CDP `Input.dispatchMouseEvent` 派发 mouseMoved → mousePressed →
+ * mouseReleased，由浏览器自己做命中测试；**遮挡断言 fail-closed**：目标中心点上
+ * `elementFromPoint` 命中的是别的元素时直接报错，而不是静默点了个寂寞。
+ */
+async function dispatchPendingClick(cdp, sessionId, stateName) {
+  const info = await evaluate(
+    cdp,
+    sessionId,
+    `(async () => {
+      const el = window.__vrPendingClick;
+      window.__vrPendingClick = null;
+      if (!el) return null;
+      if (!el.isConnected) return { error: "点击目标已从 DOM 卸载" };
+      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const box = el.getBoundingClientRect();
+      const x = Math.round(box.left + box.width / 2);
+      const y = Math.round(box.top + box.height / 2);
+      const describe = (n) =>
+        "<" + n.tagName.toLowerCase() + ">" + (n.className?.toString?.() || "");
+      const hit = document.elementFromPoint(x, y);
+      if (!hit) {
+        return { error: "点击坐标 (" + x + "," + y + ") 上没有任何元素（目标在视口外？）", x, y };
+      }
+      if (hit !== el && !el.contains(hit)) {
+        return {
+          error: "点击目标被遮挡：(" + x + "," + y + ") 命中 " + describe(hit) +
+            "，而不是目标 " + describe(el),
+          x,
+          y,
+        };
+      }
+      return { x, y };
+    })()`,
+  );
+  if (!info) return;
+  if (info.error) throw new Error(`视觉回归 [${stateName}]：${info.error}`);
+  const at = { x: info.x, y: info.y };
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, buttons: 0 }, sessionId);
+  await cdp.send(
+    "Input.dispatchMouseEvent",
+    { type: "mousePressed", x: at.x, y: at.y, button: "left", buttons: 1, clickCount: 1 },
+    sessionId,
+  );
+  await cdp.send(
+    "Input.dispatchMouseEvent",
+    { type: "mouseReleased", x: at.x, y: at.y, button: "left", buttons: 0, clickCount: 1 },
+    sessionId,
+  );
+}
+
 async function waitFor(cdp, sessionId, selector, timeoutMs = 15000) {
   const expr = `document.querySelector(${JSON.stringify(selector)}) !== null`;
   const deadline = Date.now() + timeoutMs;
@@ -290,6 +367,17 @@ async function waitFor(cdp, sessionId, selector, timeoutMs = 15000) {
     await delay(100);
   }
   throw new Error(`等待选择器超时（${timeoutMs}ms）：${selector}`);
+}
+
+/** 等某个选择器**消失**（v0.9.0 S9）：浮层卸载、命令面板关闭这类「负向就绪」判据。 */
+async function waitGone(cdp, sessionId, selector, timeoutMs = 15000) {
+  const expr = `document.querySelector(${JSON.stringify(selector)}) === null`;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await evaluate(cdp, sessionId, expr)) return;
+    await delay(100);
+  }
+  throw new Error(`等待选择器消失超时（${timeoutMs}ms）：${selector}`);
 }
 
 /** 跑一个状态，返回 PNG Buffer。 */
@@ -329,6 +417,20 @@ async function captureState(cdp, state, viewport, theme = "light") {
       { source: `${mockIpcSource(MOCK_PLATFORM)}\n${DRIVER_SOURCE}` },
       sessionId,
     );
+    /*
+     * v0.9.0 S9：**每个状态开拍前清空 localStorage**。
+     * `Target.createTarget` 复用同一个 browser context，应用级偏好（主题 / 正文字号 /
+     * 栏宽 / 章节编号）跨状态共享。`34-heading-numbering-on` 的 light 跑把开关打开并
+     * 写盘后，dark 跑再点一次会把它**关掉**——既有 dark 基线拍的其实是「编号关闭」，
+     * 而文件名写着 -on。v0.9.0 把该动作的判据从盲等改成
+     * `aria-checked="true"` 后，这条污染第一次以「超时」的形式暴露出来
+     * （fail-closed 生效）。基线代表的是「默认偏好下的呈现」，故开拍前清空。
+     */
+    await cdp.send(
+      "Storage.clearDataForOrigin",
+      { origin: new URL(DEV_URL).origin, storageTypes: "local_storage" },
+      sessionId,
+    );
     const url = state.mode ? `${DEV_URL}?vr=${encodeURIComponent(state.mode)}` : DEV_URL;
     await cdp.send("Page.navigate", { url }, sessionId);
     await waitFor(cdp, sessionId, state.ready);
@@ -337,6 +439,8 @@ async function captureState(cdp, state, viewport, theme = "light") {
       // js 可缺省：`{ wait }` / `{ ready }` 形态（否则 evaluate(undefined) 会被
       // CDP 以 Invalid parameters 拒绝）
       if (action.js !== undefined) await evaluate(cdp, sessionId, action.js);
+      // `__vr.click()` 只登记目标；真实指针在这里派发（见 dispatchPendingClick）。
+      await dispatchPendingClick(cdp, sessionId, state.name);
       // input 走真实输入通道（CDP Input.insertText），比合成事件更贴近 CM6 的
       // beforeinput/input 观察路径；用于触发补全弹窗等依赖真实输入的状态。
       if (action.input) {
@@ -363,8 +467,12 @@ async function captureState(cdp, state, viewport, theme = "light") {
           sessionId,
         );
       }
+      // 就绪判据：`ready`（出现）/ `gone`（消失）；两者都没有才退化为盲等 `wait`。
+      // 显式写了 `wait` 时，它在判据满足**之后**再跑（留出稳定时间）。
       if (action.ready) await waitFor(cdp, sessionId, action.ready);
-      else await delay(action.wait ?? 350);
+      if (action.gone) await waitGone(cdp, sessionId, action.gone);
+      if (!action.ready && !action.gone) await delay(action.wait ?? 350);
+      else if (action.wait !== undefined) await delay(action.wait);
     }
     /*
      * 末态稳定（全局，不靠各状态自己写）：

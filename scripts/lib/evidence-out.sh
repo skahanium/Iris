@@ -5,11 +5,16 @@
 #   . "$ROOT/scripts/lib/evidence-out.sh"
 #   OUT="$(evidence_out <脚本名>)"     # 缺省写临时目录；IRIS_EVIDENCE_OUT=<目录> 可显式指定
 #   OUT="$(evidence_guard_dir "$OUT")" # 已有 --out 解析的脚本：只做校验 + 归一化
+#   OUT="$(evidence_guard_file "$OUT")" # 只写**单个文件**的脚本（gates.sh）：按文件粒度校验
 #
 # 拒绝条件（exit 2，且在任何 mkdir/写入之前）：
 #   1. 路径命中历史里程碑证据目录 docs/m1a|m1b|m2/evidence
 #   2. 目录内已有 git 已跟踪文件（已入库证据）
 # IRIS_EVIDENCE_FORCE=1 可绕过（仅用于有意重跑并覆盖）。
+#
+# v0.9.0 S9：新增 evidence_guard_file。目录粒度对 gates.sh 是错的——发布顺序是
+# 「E1 证据先入库 → 再跑 gates」，于是版本目录里必然已有已跟踪文件，gates.txt 永远
+# 写不进去。gates 要防的是「静默覆盖**已入库的 gates.txt**」，不是「目录里已有别的东西」。
 #
 # 当前里程碑（docs/m3/evidence）不在拒绝之列：那是本阶段要落的证据。
 #
@@ -26,6 +31,37 @@ evidence_version_dir() {
   ver="$(bash "$root/scripts/check-version.sh" --print-expected 2>/dev/null || true)"
   [ -n "$ver" ] || ver="unknown"
   printf '%s\n' "$root/docs/m3/evidence/v${ver}"
+}
+
+evidence_guard_file() {
+  # 单文件粒度：只拒「这个文件本身已入库」。同目录下的其它 E1 证据不受影响。
+  local file="${1:-}"
+  [ -n "$file" ] || {
+    echo "证据输出文件为空" >&2
+    return 2
+  }
+  local abs
+  if command -v python3 >/dev/null 2>&1; then
+    abs="$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$file" 2>/dev/null || printf '%s' "$file")"
+  else
+    abs="$file"
+  fi
+  if [ "${IRIS_EVIDENCE_FORCE:-0}" != "1" ]; then
+    case "$abs" in
+      *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)
+        echo "拒绝执行：$abs 命中历史里程碑证据目录（docs/README 维护规则 8）。" >&2
+        return 2
+        ;;
+    esac
+    if command -v git >/dev/null 2>&1 && git -C "${ROOT:-.}" rev-parse --git-dir >/dev/null 2>&1; then
+      if git -C "${ROOT:-.}" ls-files --error-unmatch -- "$abs" >/dev/null 2>&1; then
+        echo "拒绝执行：$abs 已是 git 已跟踪文件（已入库证据）。" >&2
+        echo "  可执行做法：--out <新文件> / 确需覆盖时 IRIS_EVIDENCE_FORCE=1" >&2
+        return 2
+      fi
+    fi
+  fi
+  printf '%s\n' "$abs"
 }
 
 evidence_guard_dir() {

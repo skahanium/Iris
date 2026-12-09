@@ -12,10 +12,44 @@
 # 6. 可交互控件（cursor: pointer）热区不得 < 24×24，除非有伪元素外扩
 # 7. border / border-*-width / outline / box-shadow 的 px 字面量（1px 发丝线除外）
 # 8. 不得定义零消费的死 token（`--z-modal` 这类「为未来需求预留」的抽象）
+# 9. `border*: 1px solid var(--hairline)` 必须走 `var(--border)`
+# 10. font-weight 字面量必须走 `var(--fw-*)`
+# 11. line-height 字面量必须走 `var(--lh-*)`（豁免 0 与 1）
+# 12. 控件高 28 / 30 / 32 / 36px 必须走 token
 # 13. `--text-marker` 必须是**字面色值**（不能是 color-mix / var 派生），且与
 #     `--text-secondary` 的 WCAG 对比度 ≥ 1.5:1（浅 / 深双档）——spec §3.5 要求
 #     「语法标记与注释的染色必须可区分」，v0.7.0 的派生值实测只差 ΔRGB 14–18，
 #     无法验收；派生值也让门禁无法机械判定，故一并要求字面值。
+#
+# ── v0.9.0（M3e / ADR-0030）新增的**感知质量**判据 ──
+# 此前 13 条全是**一致性**判据（不许写死 px、不许引用未定义 token、不许死 token…），
+# 没有一条管「看不看得见」。结果是门禁 28 步全绿，而实测：相邻面只差 1.06–1.12:1
+# （肉眼不可分辨，结构只能靠 78 处 1px 发丝线）、hover 1.06:1（等于没有反馈）、
+# 116 处字号挤在 11/12px、五个状态 token 全是朱砂派生（暖米底上的脏粉色）。
+# 下列五条把 roadmap §1.1「S4 纯外观」中可机械判定的部分提到与 S2 同级：
+# 14. 相邻面（--paper ↔ --shell、--raised ↔ --shell）对比度 ≥ 1.2:1（浅 / 深双档）
+# 15. --hover 叠在 --shell 上的可见度 ≥ 1.15:1（浅 / 深双档）
+# 16. 外壳层不得用 `var(--line)` 画结构线（白名单：数据表格 / 代码块 / chips /
+#     空列落区虚线 / Windows 自绘标题栏的窗口边缘）
+# 17. 字号 token 不得 < 12px
+# 18. 状态 token（--hover / --press / --selection / --cursor-ring / --state-* /
+#     --selected-line）不得派生自 --accent
+#
+# ── v0.9.0 S9 收口新增 ──
+# 19. border 简写不得只给颜色：`border: var(--X)` 若 --X 是纯颜色，CSS 简写会把
+#     border-style 置为初值 none，得到一条**宽度 0 的隐形边框**。S3 重写 token 时把
+#     `--border: 1px solid var(--hairline)` 换成纯颜色 `--line`，31 处调用点原样保留，
+#     正文表格行 / 代码块描边 / hr / 视图分隔全部不渲染，而规则 4 与 8 只查「名字
+#     对不对」，门禁 28 步全绿。判据：--X 展开后必须同时含线宽与线型。
+# 20. 侧栏 / 右栏缺省宽度：App.tsx 的 `loadNumberPref("sidebarWidth" | "panelWidth", N)`
+#     必须等于 tokens.css 的 `--sidebar-w` / `--panel-w`。App 总是内联注入宽度，token 的
+#     值只在它不注入时才是兜底——S3 把 token 定成方向稿的 272 / 264，App 缺省却仍是
+#     260 / 240，token 从未生效。
+# 21. 设计资产（docs/design/direction-v0.9.html + docs/design/mockups/）不得与实现脱节：
+#     引用的 token 必须在 tokens.css 存在（或以 `--page-` 开头，演示页自身）；不得出现
+#     < 12px 的字面量字号；mockup 断点只能是 880 / 520。设计资产不在任何门禁里，
+#     于是可以悄悄和实现分叉——v0.9.0 就发生过（mockup 断点 1100/900/760、45 处
+#     <12px 字号、方向稿 15 个自造 token 与 5 处值漂移）。
 #
 # 3–6 是 S3.5 建立、S4/S5/S6 各自复发的硬纪律：三态约定、--muted 不当正文、热区
 # 24×24、token 纪律此前只靠人工评审把关，没有门禁——所以 S4（figure 状态、quote
@@ -256,8 +290,6 @@ BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
     ("src/shell/BacklinksPanel.module.css", ".item", "border-left",
      "2px solid transparent",
      "S6：左边界改透明占位（选中态走 --selected-line，实线会与它叠成 4px）；2px 宽度保留以免内容左移"),
-    ("src/shell/BacklinksPanel.module.css", ".loading", "border-left",
-     "2px solid var(--hairline)", "同上"),
     # —— 装饰 / 交互态：不属于「选中语言」，v0.6.0 S6 列为「不应统一」——
     ("src/editor/editor.css", ".cm-callout", "border-left",
      "3px solid var(--callout-bar)", "callout 色条（3px 装饰）；v0.6.0 S1 判语义色"),
@@ -732,6 +764,368 @@ for label, sel in (
             f"{MARKER_MIN_CONTRAST}:1（{label}档）——spec §3.5 要求标记与注释的染色可区分"
         )
 
+# ── 14–18) 感知质量（v0.9.0 / ADR-0030）────────────────────────────────────
+# 此前 13 条规则全是**一致性**判据（不许写死 px、不许引用未定义 token、不许死 token…），
+# 没有一条管「看不看得见」。结果是：门禁 28 步全绿，而相邻面只差 1.06:1、hover 1.06:1
+# （等于没有反馈）、字号 116 处挤在 11/12px、状态色全是朱砂派生。下列五条把
+# roadmap §1.1 的「S4 纯外观」中可机械判定的部分提到与 S2 同级。
+
+
+def parse_rgb(value: str) -> tuple[tuple[float, float, float], float] | None:
+    """`#rgb` / `#rrggbb` / `rgb()` / `rgba()` / `transparent` → (rgb 0-1, alpha)。"""
+    v = value.strip()
+    if v == "transparent":
+        return (0.0, 0.0, 0.0), 0.0
+    m = re.fullmatch(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})", v)
+    if m:
+        h = m.group(1)
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        return tuple(int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)), 1.0
+    m = re.fullmatch(r"rgba?\(\s*([^)]+)\)", v)
+    if m:
+        parts = [x.strip() for x in m.group(1).split(",")]
+        if len(parts) not in (3, 4):
+            return None
+        try:
+            rgb = tuple(float(x) / 255 for x in parts[:3])
+            alpha = float(parts[3]) if len(parts) == 4 else 1.0
+        except ValueError:
+            return None
+        return rgb, alpha
+    return None
+
+
+def resolve_color(value: str, block: str, depth: int = 0):
+    """token 值 → (rgb, alpha)；支持 `var()` 与 `color-mix(in srgb, A p%, B)`。
+
+    规则 13 的 `parse_hex` 只认字面色值（那是它**故意**的严格），而状态 token 全是派生值，
+    所以这里另写一个能解析派生的版本——否则新规则会把 `--hover` 这类 token 误判为非法。
+    """
+    if depth > 4:
+        return None
+    v = value.strip()
+    m = re.fullmatch(r"var\(\s*(--[a-z0-9-]+)\s*\)", v)
+    if m:
+        inner = token_value(block, m.group(1))
+        return resolve_color(inner, block, depth + 1) if inner else None
+    m = re.fullmatch(
+        r"color-mix\(\s*in\s+srgb\s*,\s*(.+?)\s+([\d.]+)%\s*,\s*(.+?)\s*\)", v
+    )
+    if m:
+        a = resolve_color(m.group(1), block, depth + 1)
+        b = resolve_color(m.group(3), block, depth + 1)
+        if a is None or b is None:
+            return None
+        pct = float(m.group(2)) / 100
+        rgb = tuple(pct * a[0][i] + (1 - pct) * b[0][i] for i in range(3))
+        return rgb, pct * a[1] + (1 - pct) * b[1]
+    return parse_rgb(v)
+
+
+def over(fg, bg):
+    """把带 alpha 的前景合成到不透明背景上。"""
+    a = fg[1]
+    return tuple(a * fg[0][i] + (1 - a) * bg[i] for i in range(3))
+
+
+THEME_BLOCKS = (
+    ("浅色", r':root\s*,\s*\[data-theme="light"\]\s*\{'),
+    ("深色", r'\[data-theme="dark"\]\s*\{'),
+)
+
+# —— 14) 相邻面对比度 ≥ 1.2:1 ——
+# 面只有两层 + 一个浮层/选中面：纸（正文）、石（外壳）、raised（浮层与外壳上的选中）。
+# 判据是「面与它所落在的面」可分辨；paper 与 raised 不相邻（raised 只出现在 shell 上
+# 或遮罩之上），故不判。
+SURFACE_MIN_CONTRAST = 1.2
+SURFACE_PAIRS = (("--paper", "--shell"), ("--raised", "--shell"))
+surface_contrast: dict[str, float] = {}
+for label, sel in THEME_BLOCKS:
+    block = block_of(sel)
+    if not block:
+        failures.append(f"tokens.css 找不到{label}块（规则 14 无法校验面差）")
+        continue
+    for a_name, b_name in SURFACE_PAIRS:
+        a_raw = token_value(block, a_name)
+        b_raw = token_value(block, b_name)
+        if a_raw is None or b_raw is None:
+            failures.append(f"tokens.css {label}块缺少 {a_name} 或 {b_name}（规则 14）")
+            continue
+        a = resolve_color(a_raw, block)
+        b = resolve_color(b_raw, block)
+        if a is None or b is None:
+            failures.append(
+                f"tokens.css {label}块 {a_name}/{b_name} 的值无法解析为颜色（规则 14）：{a_raw!r} / {b_raw!r}"
+            )
+            continue
+        ratio = contrast(a[0], b[0])
+        surface_contrast[f"{label} {a_name}↔{b_name}"] = ratio
+        if ratio < SURFACE_MIN_CONTRAST:
+            failures.append(
+                f"相邻面 {a_name} ↔ {b_name} 对比度 {ratio:.2f}:1 < {SURFACE_MIN_CONTRAST}:1"
+                f"（{label}档）——低于 1.2:1 时肉眼不可分辨，结构只能靠线（spec §3.5「结构」）"
+            )
+
+# —— 15) hover 态可见度 ≥ 1.15:1 ——
+# hover 是「这里可点」的唯一信号。v0.8.1 的 `--state-hover`（朱砂 4%）实测只有 1.06:1。
+HOVER_MIN_CONTRAST = 1.15
+hover_contrast: dict[str, float] = {}
+for label, sel in THEME_BLOCKS:
+    block = block_of(sel)
+    if not block:
+        continue
+    hover_raw = token_value(block, "--hover")
+    shell_raw = token_value(block, "--shell")
+    if hover_raw is None or shell_raw is None:
+        failures.append(f"tokens.css {label}块缺少 --hover 或 --shell（规则 15）")
+        continue
+    hover = resolve_color(hover_raw, block)
+    shell = resolve_color(shell_raw, block)
+    if hover is None or shell is None:
+        failures.append(f"tokens.css {label}块 --hover 无法解析为颜色（规则 15）：{hover_raw!r}")
+        continue
+    ratio = contrast(over(hover, shell[0]), shell[0])
+    hover_contrast[label] = ratio
+    if ratio < HOVER_MIN_CONTRAST:
+        failures.append(
+            f"--hover 叠在 --shell 上的可见度 {ratio:.2f}:1 < {HOVER_MIN_CONTRAST}:1"
+            f"（{label}档）——等于没有 hover 反馈（spec §3.5「色」）"
+        )
+
+# —— 17) 字号 token ≥ 12px ——
+# 此前 116 处字号集中在 11/12px（`--fs-2xs` 10px / `--fs-xs` 11px），全应用没有「大的东西」。
+for m in re.finditer(r"(--fs-[a-z0-9-]+)\s*:\s*([\d.]+)px", tokens_css):
+    if float(m.group(2)) < 12:
+        failures.append(
+            f"{m.group(1)} = {m.group(2)}px < 12px（规则 17）——"
+            f"11px 及以下只够徽标，读起来是「看不清」而不是「克制」（spec §3.5「界面字号」）"
+        )
+
+# —— 18) 状态 token 不得派生自 --accent ——
+# v0.8.1 的 `--state-hover` / `--state-cursor` / `--state-selected` / `--state-active` /
+# `--state-active-line` 全是朱砂的 4%–16% 派生：暖米底上的脏粉色，且让朱砂铺满全屏。
+STATE_TOKENS = (
+    "--hover", "--press", "--selection", "--cursor-ring",
+    "--state-hover", "--state-cursor", "--state-selected", "--state-active",
+    "--state-active-line", "--selected-line",
+)
+for label, sel in THEME_BLOCKS:
+    block = block_of(sel)
+    if not block:
+        continue
+    for name in STATE_TOKENS:
+        raw = token_value(block, name)
+        if raw is None:
+            continue
+        if "--accent" in raw:
+            failures.append(
+                f"{name} 派生自 --accent（{label}档，当前 {raw!r}）——"
+                f"状态与选中一律由面表达，不得派生自品牌强调色（规则 18 / spec §3.5「色」）"
+            )
+
+# —— 16) 外壳层结构线为 0 ——
+# `--line` 只属于文档层（正文表格 / 引用 / 分割线 / 代码块）与数据表格行。
+# 白名单是**选择器级**的具名豁免：数据表格、代码块、chips、空列落区（功能性虚线）。
+CHROME_LINE_OK = re.compile(
+    r"(?:\.cm-table|\bth\b|\btd\b|\.headerCell|\.row\b|\bpre\b"
+    r"|\.querySource|\.failDetail|\.chip|\.emptyColumn|dashed"
+    # Windows 自绘标题栏的**窗口边缘**（spec §3.5「界面尺度」）：应用外轮廓，不是外壳内部结构
+    r"|data-platform=\"windows\")"
+)
+BORDER_PROPS = ("border", "border-top", "border-right", "border-bottom", "border-left")
+chrome_line_hits = 0
+for path in css_paths:
+    rel = path.relative_to(root).as_posix()
+    if rel.startswith("src/editor/"):
+        continue  # 文档层：发丝线是排版的一部分
+    css_nc = strip_comments(path.read_text(encoding="utf-8"))
+    for m in RULE_RE.finditer(css_nc):
+        sel = norm(m.group(1))
+        if CHROME_LINE_OK.search(sel):
+            continue
+        for dm in DECL_RE.finditer(m.group(2)):
+            prop = dm.group(1).strip()
+            value = dm.group(2).strip()
+            if prop in BORDER_PROPS and re.search(r"var\(\s*--line\b", value):
+                decl_line = css_nc[: m.start(2) + dm.start()].count("\n") + 1
+                chrome_line_hits += 1
+                report(
+                    rel,
+                    decl_line,
+                    f"{sel} 用 --line 画外壳结构线——外壳层级由面差表达（规则 16 / spec §3.5「结构」）；"
+                    f"发丝线只留文档层与数据表格",
+                )
+
+# —— 19) border 简写不得只给颜色（v0.9.0 S9 新增）——
+# CSS 简写省略 `border-style` 时取初值 `none`：`border: var(--X)` 若 --X 是**纯颜色**，
+# 得到的是一条**宽度 0、样式 none 的隐形边框**（实测 computed：width 0px / style none）。
+# v0.9.0 S3 重写 token 时把 v0.8.1 的 `--border: 1px solid var(--hairline)` 换成纯颜色
+# `--line`，31 处调用点文本原样保留 → 正文表格行 / 代码块描边 / hr / 视图面板分隔全部
+# 不渲染。规则 4（不得引用未定义 token）与规则 8（死 token）都只查「名字对不对」，
+# 于是门禁 28 步全绿而界面少了一整类结构线——这是「门禁绿 ≠ 做完了」的又一个实例。
+# 判据：border / border-* 的值若形如 `var(--X)`，--X 解析后必须**同时**含线宽与线型。
+SHORTHAND_PROPS = ("border", "border-top", "border-right", "border-bottom", "border-left")
+LINE_WIDTH_RE = re.compile(r"(?<![\w.-])\d*\.?\d+(?:px|em|rem|pt)\b")
+LINE_STYLE_RE = re.compile(
+    r"\b(solid|dashed|dotted|double|groove|ridge|inset|outset)\b"
+)
+
+
+def resolve_shorthand(value: str, depth: int = 0) -> str:
+    """把 var(--X) 就地展开为 tokens.css 里的定义（--hairline → 1px solid var(--line)）。"""
+    if depth > 4:
+        return value
+
+    def sub(m: re.Match) -> str:
+        inner = token_value(light_block, m.group(1))
+        return resolve_shorthand(inner, depth + 1) if inner else m.group(0)
+
+    return re.sub(r"var\(\s*(--[\w-]+)\s*\)", sub, value)
+
+
+light_block = block_of(r':root\s*,\s*\[data-theme="light"\]')
+shorthand_hits = 0
+for path in css_paths:
+    rel = path.relative_to(root).as_posix()
+    css_nc = strip_comments(path.read_text(encoding="utf-8"))
+    for m in RULE_RE.finditer(css_nc):
+        sel = norm(m.group(1))
+        for dm in DECL_RE.finditer(m.group(2)):
+            prop = dm.group(1).strip()
+            if prop not in SHORTHAND_PROPS:
+                continue
+            value = dm.group(2).strip()
+            if not re.fullmatch(r"var\(\s*--[\w-]+\s*\)", value):
+                continue  # 值里已有显式线宽/线型，或不是单个 token——不是本规则的对象
+            resolved = resolve_shorthand(value)
+            if LINE_WIDTH_RE.search(resolved) and LINE_STYLE_RE.search(resolved):
+                continue
+            decl_line = css_nc[: m.start(2) + dm.start()].count("\n") + 1
+            shorthand_hits += 1
+            report(
+                rel,
+                decl_line,
+                f"{sel} 的 `{prop}: {value}` 展开为 {resolved!r}——缺线宽或线型，"
+                f"CSS 简写会把 border-style 置为 none，得到一条**不渲染的隐形边框**"
+                f"（规则 19）；边框用简写 token `var(--hairline)` / `var(--border-control)` / "
+                f"`var(--quote-bar)`，或写全 `1px solid <颜色>`",
+            )
+
+# —— 20) 侧栏 / 右栏缺省宽度：App.tsx vs tokens.css（v0.9.0 S9 新增）——
+# App 以内联 `--sidebar-w` 与 BacklinksPanel 的 width prop 决定实际宽度，token 的值只在
+# App 不注入时才是兜底——而 App 总是注入。S3 把 token 定成方向稿的 272 / 264，App 的
+# loadNumberPref 缺省却仍是 v0.8.1 的 260 / 240：**token 的值从未生效**，两处各写一遍
+# 必然漂移（与规则 1 的 mermaid 兜底表同一类）。
+app_src = ""
+for cand in sorted(root.glob("src/**/App.tsx")):
+    text = cand.read_text(encoding="utf-8")
+    if "loadNumberPref" in text:
+        app_src = text
+        break
+if not app_src:
+    failures.append("找不到含 loadNumberPref 的 App.tsx（规则 20 无法对拍侧栏 / 右栏缺省宽度）")
+WIDTH_PAIRS = (("sidebarWidth", "--sidebar-w"), ("panelWidth", "--panel-w"))
+width_checked = 0
+for pref, token in WIDTH_PAIRS:
+    m = re.search(rf'loadNumberPref\(\s*"{pref}"\s*,\s*([0-9]+(?:\.[0-9]+)?)', app_src)
+    if not m:
+        failures.append(f'App.tsx 找不到 loadNumberPref("{pref}", …) 的缺省宽度')
+        continue
+    actual = float(m.group(1))
+    raw = declared.get(token)
+    if raw is None:
+        failures.append(f"tokens.css 缺少 {token}（App.tsx 用它作缺省宽度）")
+        continue
+    px = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)px", raw)
+    if not px:
+        failures.append(f"{token} 不是 px 值：{raw!r}")
+        continue
+    width_checked += 1
+    if abs(actual - float(px.group(1))) > 0.01:
+        failures.append(
+            f"{pref} 缺省宽度 {actual:g}px 与 tokens.css 的 {token} = {float(px.group(1)):g}px "
+            f"不一致——两处各写一遍必然漂移（规则 20）"
+        )
+
+# —— 21) 设计资产（方向稿 + mockup）不得与实现脱节（v0.9.0 S9 新增）——
+# 方向稿是「视觉参照」，mockup 是「结构稿」；两者都不在任何门禁里，于是它们可以
+# 悄悄和实现分叉——v0.9.0 就发生过：mockup 断点 1100/900/760（实现 880/520）、
+# 45 处 <12px 字号、3 个死 token；方向稿 15 个自造 token（`--well` / `--fs-22` /
+# `--ink-2` / `--dur-2:180ms`…）与 5 处值漂移（`--shell` #dcd8cf vs #e6e2da）。
+# 「拿假红绿灯当像素真相」的盲区正来自把设计资产当现状读，故机械拦三件事：
+#   a) 资产里 var(--X) 的 X 必须在 tokens.css 定义，或以 `--page-` 开头（演示页自身）；
+#   b) 资产里不得出现 < 12px 的字面量 font-size（spec §3.5）；
+#   c) mockups/shared.css 的 @media 断点只能是 880 / 520（spec §3.5 三档）。
+DESIGN_ASSETS = (
+    sorted(root.glob("docs/design/direction-v0.9.html"))
+    + sorted(root.glob("docs/design/mockups/*.html"))
+    + sorted(root.glob("docs/design/mockups/*.css"))
+)
+iris_token_names = set(re.findall(r"(--[a-z0-9-]+)\s*:", tokens_css))
+design_hits = 0
+design_checked = 0
+for path in DESIGN_ASSETS:
+    rel = path.relative_to(root).as_posix()
+    text = path.read_text(encoding="utf-8")
+    for m in re.finditer(r"var\(\s*(--[a-z0-9-]+)", text):
+        name = m.group(1)
+        design_checked += 1
+        if name in iris_token_names or name.startswith("--page-"):
+            continue
+        design_hits += 1
+        report(
+            rel,
+            text[: m.start()].count("\n") + 1,
+            f"设计资产引用了实现里不存在的 token {name}——方向稿 / mockup 是视觉参照，"
+            f"与实现分叉会重演「拿假红绿灯当像素真相」（规则 21）；演示页自身的 token 用 --page- 前缀",
+        )
+    for m in re.finditer(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", text):
+        if float(m.group(1)) >= 12:
+            continue
+        design_hits += 1
+        report(
+            rel,
+            text[: m.start()].count("\n") + 1,
+            f"设计资产出现 {m.group(1)}px 字号——spec §3.5 禁 < 12px（规则 21）",
+        )
+
+shared = root / "docs/design/mockups/shared.css"
+if shared.exists():
+    for m in re.finditer(r"@media\s*\(\s*max-width\s*:\s*([0-9]+)px", shared.read_text(encoding="utf-8")):
+        design_checked += 1
+        if m.group(1) in ("880", "520"):
+            continue
+        design_hits += 1
+        report(
+            "docs/design/mockups/shared.css",
+            shared.read_text(encoding="utf-8")[: m.start()].count("\n") + 1,
+            f"mockup 断点 {m.group(1)}px 不在 spec §3.5 的三档里（宽屏 >880 / 窄屏 ≤880 / "
+            f"紧凑 ≤520）——按 mockup 调窗口会得到与实现不同的形态（规则 21）",
+        )
+
+# TS 侧（CodeMirror 主题对象里的 border: "var(--line)"）
+TS_BORDER_RE = re.compile(r'\bborder(?:Top|Right|Bottom|Left)?\s*:\s*"([^"]*)"')
+for path in ts_paths:
+    rel = path.relative_to(root).as_posix()
+    if not rel.endswith((".ts", ".tsx")):
+        continue
+    src = path.read_text(encoding="utf-8")
+    for m in TS_BORDER_RE.finditer(src):
+        value = m.group(1).strip()
+        if not re.fullmatch(r"var\(\s*--[\w-]+\s*\)", value):
+            continue
+        resolved = resolve_shorthand(value)
+        if LINE_WIDTH_RE.search(resolved) and LINE_STYLE_RE.search(resolved):
+            continue
+        shorthand_hits += 1
+        report(
+            rel,
+            src[: m.start()].count("\n") + 1,
+            f"border: {value!r} 展开为 {resolved!r}——缺线宽或线型，"
+            f"CSS 简写会把 border-style 置为 none，得到一条**不渲染的隐形边框**（规则 19）",
+        )
+
 print(
     f"  token 纪律：字面量 {literal_hits} 处、未定义 token {undefined_hits} 处、"
     f"--muted 文字色 {muted_hits} 处、热区不足 {hotzone_hits}/{interactive_checked} 个可交互选择器"
@@ -757,6 +1151,19 @@ print(
     + "、".join(f"{k} {v:.2f}:1" for k, v in marker_contrast.items())
     + f"（门槛 ≥ {MARKER_MIN_CONTRAST}:1）"
 )
+print(
+    "  面差："
+    + "、".join(f"{k} {v:.2f}:1" for k, v in surface_contrast.items())
+    + f"（门槛 ≥ {SURFACE_MIN_CONTRAST}:1）"
+)
+print(
+    "  hover 可见度："
+    + "、".join(f"{k} {v:.2f}:1" for k, v in hover_contrast.items())
+    + f"（门槛 ≥ {HOVER_MIN_CONTRAST}:1）；外壳结构线 {chrome_line_hits} 处"
+)
+print(f"  border 简写：只给颜色的隐形边框 {shorthand_hits} 处（规则 19）")
+print(f"  侧栏 / 右栏缺省宽度：{width_checked} 项已对拍（规则 20）")
+print(f"  设计资产：{design_checked} 处 token / 断点已对拍，违规 {design_hits} 处（规则 21）")
 
 if failures:
     print(f"设计一致性检查失败：{len(failures)} 处")
@@ -778,39 +1185,71 @@ if [ "${1:-}" = "--self-test" ]; then
   cat >"$TMP/src/design/tokens.css" <<'CSS'
 :root,
 [data-theme="light"] {
-  --ink: #2b2c2e;
-  --hairline: rgba(43, 44, 46, 0.2);
-  --muted: rgba(43, 44, 46, 0.55);
-  --text-secondary: #5f5b55;
+  --ink: #1b1a18;
+  --paper: #fefdfb;
+  --shell: #e6e2da;
+  --raised: #fefdfb;
+  --hover: rgba(255, 255, 255, 0.65);
+  --accent: #a8352a;
+  --line: rgba(27, 26, 24, 0.2);
+  --hairline: 1px solid var(--line);
+  --muted: #827d75;
+  --text-secondary: #57534c;
   --text-marker: #3a3835;
   --fs-sm: 12px;
   --sp-2: 8px;
-  --radius-sm: 4px;
-  --row-h: 28px;
+  --radius-sm: 6px;
+  --row-h: 32px;
   --dur-enter: 160ms;
   --dur-exit: 120ms;
   --border: 1px solid var(--hairline);
   --fw-semibold: 600;
-  --lh-relaxed: 1.7;
-  --control-h: 28px;
+  --lh-relaxed: 1.5;
+  --control-h: 30px;
+  --sidebar-w: 272px;
+  --panel-w: 264px;
 }
 [data-theme="dark"] {
-  --ink: #e8e4dc;
-  --text-secondary: #b8b2a8;
-  --text-marker: #e8e4dc;
+  --ink: #ece8e0;
+  --paper: #2a2b30;
+  --shell: #17181a;
+  --raised: #34353a;
+  --hover: rgba(255, 255, 255, 0.08);
+  --text-secondary: #b7b2a8;
+  --text-marker: #ece8e0;
 }
 CSS
   cat >"$TMP/src/editor/renderMermaid.ts" <<'TS'
 export const MERMAID_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
-  "--ink": "#2b2c2e",
-  "--hairline": "rgba(43, 44, 46, 0.2)",
+  "--ink": "#1b1a18",
+  "--line": "rgba(27, 26, 24, 0.2)",
 };
 TS
+  mkdir -p "$TMP/docs/design/mockups"
+  cat >"$TMP/docs/design/mockups/shared.css" <<'CSS'
+/* 设计资产夹具（规则 21）：token 真实、字号 ≥12px、断点在三档内 */
+.side { width: var(--sidebar-w); color: var(--ink); font-size: 12px; }
+.page { background: var(--page-bg); }
+@media (max-width: 880px) { .side { width: 200px; } }
+@media (max-width: 520px) { .side { display: none; } }
+CSS
+  cat >"$TMP/docs/design/direction-v0.9.html" <<'HTML'
+<!doctype html><style>
+:root { --page-bg: #f3f2f0; --sidebar-w: 272px; }
+.side { width: var(--sidebar-w); background: var(--page-bg); font-size: 13px; }
+</style>
+HTML
+  cat >"$TMP/src/app/App.tsx" <<'TSX'
+export const useWidths = () => [
+  loadNumberPref("sidebarWidth", 272, 160, 480),
+  loadNumberPref("panelWidth", 264, 200, 420),
+];
+TSX
   cat >"$TMP/src/shell/breakpoints.ts" <<'TS'
 export const NARROW_MAX = 880;
 export const COMPACT_MAX = 520;
 TS
-  # 死 token 规则要求每个 token 都有消费点：--muted / --row-h / --ink 必须真被用到
+  # 死 token 规则要求每个 token 都有消费点；规则 16 要求外壳不画 --line 结构线
   cat >"$TMP/src/app/App.module.css" <<'CSS'
 @media (max-width: 880px) { .a { color: red; } }
 @media (max-width: 520px) { .b { color: red; } }
@@ -829,12 +1268,28 @@ TS
   height: var(--control-h);
   font-weight: var(--fw-semibold);
   line-height: var(--lh-relaxed);
+  background: var(--paper);
 }
+.btn:hover { background: var(--hover); }
+.shell { background: var(--shell); }
+/* 规则 20 的两个宽度 token 需要消费点（规则 8 禁死 token） */
+.side { width: var(--sidebar-w); }
+.panel { width: var(--panel-w); }
+.raised { background: var(--raised); }
 .marker {
   color: var(--text-marker);
 }
+.link {
+  color: var(--accent);
+}
 .btn svg {
   color: var(--muted);
+}
+CSS
+  # 文档层发丝线的消费点（规则 16 白名单：数据表格行）
+  cat >"$TMP/src/editor/editor.css" <<'CSS'
+.cm-table td {
+  border-bottom: var(--hairline);
 }
 CSS
   cat >"$TMP/src/shell/StatusBar.module.css" <<'CSS'
@@ -882,7 +1337,10 @@ TSX
     local name="$1" mutate="$2" legacy="${3:-$TMP/legacy-empty.json}"
     local snap="$TMP/.snap"
     rm -rf "$snap"
-    cp -R "$TMP/src" "$snap"
+    mkdir -p "$snap"
+    # v0.9.0 S9：设计资产夹具在 $TMP/docs 下（规则 21），也要进快照，否则改动会累积
+    cp -R "$TMP/src" "$snap/src"
+    [ -d "$TMP/docs" ] && cp -R "$TMP/docs" "$snap/docs"
     eval "$mutate"
     if run_main "$TMP" "$legacy" >/dev/null 2>&1; then
       echo "  ✗ ${name}：应当失败却通过"
@@ -890,13 +1348,14 @@ TSX
     else
       echo "  ✓ $name 被拦下"
     fi
-    rm -rf "$TMP/src"
-    cp -R "$snap" "$TMP/src"
+    rm -rf "$TMP/src" "$TMP/docs"
+    cp -R "$snap/src" "$TMP/src"
+    [ -d "$snap/docs" ] && cp -R "$snap/docs" "$TMP/docs"
     rm -rf "$snap"
   }
 
   expect_fail "mermaid 兜底值漂移" \
-    'sed_i "s/--ink: #2b2c2e/--ink: #000000/" "$TMP/src/design/tokens.css"'
+    'sed_i "s/--ink: #1b1a18/--ink: #000000/" "$TMP/src/design/tokens.css"'
   expect_fail "未登记断点" \
     'printf "@media (max-width: 700px) { .d { color: red; } }\n" >>"$TMP/src/app/App.module.css"'
   expect_fail "字面量 font-size" \
@@ -952,6 +1411,20 @@ TSX
   expect_fail "未用组件的 14×14 图标按钮（组件豁免只覆盖 size=\"icon\"）" \
     'sed_i "s/<Button size=\"icon\" className={styles.chipRemove} aria-label=\"移除\" \/>/<span className={styles.chipRemove} \/>/" "$TMP/src/shell/Icon.tsx"'
 
+  expect_fail "相邻面差 < 1.2:1（规则 14）" \
+    'sed_i "s/--shell: #e6e2da/--shell: #f7f4ee/" "$TMP/src/design/tokens.css"'
+  expect_fail "hover 可见度 < 1.15:1（规则 15）" \
+    'sed_i "s/--hover: rgba(255, 255, 255, 0.65)/--hover: rgba(255, 255, 255, 0.08)/" "$TMP/src/design/tokens.css"'
+  expect_fail "字号 token < 12px（规则 17）" \
+    'sed_i "s/--fs-sm: 12px/--fs-sm: 11px/" "$TMP/src/design/tokens.css"'
+  expect_fail "状态 token 派生自 --accent（规则 18）" \
+    'sed_i "s|--hover: rgba(255, 255, 255, 0.65)|--hover: color-mix(in srgb, var(--accent) 4%, transparent)|" "$TMP/src/design/tokens.css"'
+  expect_fail "外壳结构线用 --line（规则 16）" \
+    'printf ".side { border-bottom: var(--line); }\n" >>"$TMP/src/app/App.module.css"'
+  # 规则 16 对 src/editor/ 整目录跳过，所以白名单要在**外壳**文件里验：
+  # `.cm-table th` 命中 CHROME_LINE_OK，规则 19 也要求它用简写 token（--hairline）。
+  expect_pass "数据表格行发丝线放行（规则 16 白名单）" \
+    'printf ".cm-table th { border-bottom: var(--hairline); }\n" >>"$TMP/src/shell/StatusBar.module.css"'
   expect_fail "边框字面量 1px solid var(--hairline)（规则 9）" \
     'printf ".b { border: 1px solid var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
   expect_fail "字面量 font-weight（规则 10）" \
@@ -964,6 +1437,25 @@ TSX
     'printf ".b { line-height: 0; } .c { line-height: 1; }\n" >>"$TMP/src/app/App.module.css"'
   expect_pass "1px dashed 不在规则 9 范围（规则 9 只管 1px solid；1px 发丝线由规则 7 豁免）" \
     'printf ".b { border: 1px dashed var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+  # —— 规则 19：border 简写只给颜色 = 隐形边框（v0.9.0 S3 的真实缺陷）——
+  # 放在 src/editor/ 下：规则 16 整目录跳过，只有规则 19 能拦它。
+  expect_fail "border 简写只给颜色（规则 19）" \
+    'printf ".x { border-bottom: var(--line); }\n" >>"$TMP/src/editor/editor.css"'
+  expect_pass "border 简写 token 放行（规则 19）" \
+    'printf ".x { border-bottom: var(--hairline); }\n" >>"$TMP/src/editor/editor.css"'
+  expect_fail "TS border 简写只给颜色（规则 19）" \
+    'printf "export const T = { border: \"var(--line)\" };\n" >>"$TMP/src/shell/motion.ts"'
+  expect_fail "侧栏缺省宽度与 token 不一致（规则 20）" \
+    'sed_i "s/loadNumberPref(\"sidebarWidth\", 272/loadNumberPref(\"sidebarWidth\", 260/" "$TMP/src/app/App.tsx"'
+  # —— 规则 21：设计资产与实现脱节 ——
+  expect_fail "设计资产引用不存在的 token（规则 21）" \
+    'printf ".x { color: var(--well); }\n" >>"$TMP/docs/design/mockups/shared.css"'
+  expect_fail "设计资产出现 <12px 字号（规则 21）" \
+    'printf ".x { font-size: 11px; }\n" >>"$TMP/docs/design/mockups/shared.css"'
+  expect_fail "mockup 断点不在 spec 三档内（规则 21）" \
+    'printf "@media (max-width: 900px) { .x { color: red; } }\n" >>"$TMP/docs/design/mockups/shared.css"'
+  expect_pass "演示页自身 --page- 前缀 token 放行（规则 21）" \
+    'printf ".x { background: var(--page-bg); }\n" >>"$TMP/docs/design/mockups/shared.css"'
 
   expect_pass "发丝线 1px / -1px 放行（边框走 --border，负向发丝线仍豁免）" \
     'printf ".hair { border-top: var(--border); box-shadow: inset 0 -1px 0 var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
@@ -980,4 +1472,4 @@ TSX
 fi
 
 echo "== 设计一致性检查"
-run_main "${2:-$ROOT}"
+run_main "${1:-$ROOT}"

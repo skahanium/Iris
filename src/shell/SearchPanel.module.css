@@ -20,10 +20,9 @@
   border: none;
   outline: none;
   padding: var(--sp-3) var(--sp-4);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-14);
   color: var(--ink);
-  background: transparent;
-  border-bottom: var(--border);
+  background: var(--shell);
   font-family: var(--font-ui);
 }
 
@@ -36,8 +35,7 @@
   flex-shrink: 0;
   padding: var(--sp-2) var(--sp-4);
   color: var(--text-secondary);
-  font-size: var(--fs-xs);
-  border-bottom: var(--border);
+  font-size: var(--fs-12);
 }
 
 .error {
@@ -60,17 +58,15 @@
 .selected {
   padding: var(--sp-2) var(--sp-4);
   cursor: pointer;
-  border-bottom: var(--border);
   transition: background-color var(--dur-fast) var(--ease);
 }
 
 .item:hover {
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .selected {
-  background: var(--state-selected);
-  box-shadow: var(--selected-line);
+  background: var(--raised);
 }
 
 .rowHead {
@@ -85,7 +81,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   font-weight: var(--fw-semibold);
 }
 
@@ -97,13 +93,13 @@
   white-space: nowrap;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
 }
 
 .snippet {
   margin: var(--sp-1) 0 0;
   color: var(--ink);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-normal);
   overflow-wrap: anywhere;
 }
@@ -124,8 +120,8 @@
   flex-shrink: 0;
   display: flex;
   gap: var(--sp-3);
-  padding: var(--sp-1-5) var(--sp-4);
-  border-top: var(--border);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--shell);
   color: var(--text-secondary);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-12);
 }

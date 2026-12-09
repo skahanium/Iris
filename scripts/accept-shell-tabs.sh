@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# v0.2.5 主壳 / 文档标签 E1（macOS）：真实应用 + 真实 vault + 键盘/菜单/点击。
+# v0.9.0 主壳 / 文档标签 E1（macOS）：真实应用 + 真实 vault + 键盘/菜单/点击。
 #
 # 覆盖：
 #  1. 打开两篇文档 → 顶部 tab；QuickOpen 切换 tab；
@@ -109,12 +109,15 @@ rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line
 geos = [r["data"] for r in rows if r.get("step") == "chrome_geometry" and r.get("data", {}).get("tab")]
 assert geos, "没有带 tab 的 chrome_geometry"
 g = geos[-1]
-assert abs(g["bar"]["h"] - 38) < 0.5, g
-assert abs(g["tab"]["w"] - 168) < 0.5, g
-assert abs(g["tab"]["h"] - 30) < 0.5, g
-assert abs(g["sidebarToggle"]["w"] - 24) < 0.5, g
-assert abs(g["newNote"]["w"] - 24) < 0.5, g
-assert abs(g["panelButton"]["h"] - 24) < 0.5, g
+# v0.9.0（spec §3.5「界面尺度」v0.46）：顶栏 44px（此前 38），标签由固定 168×30 改为
+# 自适应 120–230 × 顶栏全高；图标按钮视觉尺寸 --icon-btn=28，命中区由组件 ::after 保证
+# ≥24×24——spec 要求的是「≥24」，此前写死 24 会把「放大图标按钮」误判为失败。
+assert abs(g["bar"]["h"] - 44) < 0.5, g
+assert 120 - 0.5 <= g["tab"]["w"] <= 230 + 0.5, g
+assert abs(g["tab"]["h"] - g["bar"]["h"]) < 0.5, g
+assert g["sidebarToggle"]["w"] >= 24 - 0.5, g
+assert g["newNote"]["w"] >= 24 - 0.5, g
+assert g["panelButton"]["h"] >= 24 - 0.5, g
 assert abs((g["tab"]["y"] + g["tab"]["h"] / 2) - g["bar"]["h"] / 2) < 1.5, g
 PY
 
@@ -186,13 +189,13 @@ for f in chrome-zoom.png tabs-default.png tabs-two.png tabs-closed.png tabs-new.
   cp "$EV/$f" "$OUT/m1a-$f"
 done
 cat >"$OUT/m1a-shell-tabs.txt" <<'EOF'
-v0.2.5 主壳 / 文档标签 E1
+v0.9.0 主壳 / 文档标签 E1
 - 打开 a、b 两篇文档：顶部 tablist 两个标签，QuickOpen 可切换；
 - File > 关闭标签页关闭活动 b，活动回到 a；
 - ⌘N 创建实际未命名.md 并打开新 tab；
 - 顶部栏侧栏开关收起/展开；⌘⇧B 面板开关；
 - 关闭最后 tab 回“未选择文档”空态；
-- 顶栏 38px、tab 168×30、按钮 24px 几何断言；红绿灯特写；
+- 顶栏 44px、tab 自适应 120–230 × 顶栏全高、图标按钮 ≥24×24 几何断言（v0.9.0 / spec §3.5）；红绿灯特写；
 - 880×800 右栏自动收起，再恢复 1200×800；
 - 底部状态栏最左齿轮可见（设置面板本体仍归 M2）。
 ok=true

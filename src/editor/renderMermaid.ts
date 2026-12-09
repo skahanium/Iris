@@ -98,12 +98,12 @@ export function currentMermaidTheme(): "light" | "dark" {
  * tokens.css，防止这张表与 token 漂移。
  */
 export const MERMAID_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
-  "--paper": "#f7f4ee",
-  "--shell": "#eae7e0",
-  "--ink": "#2b2c2e",
-  "--text-secondary": "#5f5b55",
-  "--hairline": "rgba(43, 44, 46, 0.2)",
-  "--fs-md": "13px",
+  "--paper": "#fefdfb",
+  "--shell": "#e6e2da",
+  "--ink": "#1b1a18",
+  "--text-secondary": "#57534c",
+  "--line": "rgba(27, 26, 24, 0.2)",
+  "--fs-13": "13px",
   "--font-ui":
     '-apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif',
 };
@@ -129,11 +129,11 @@ export function mermaidThemeVariables(): Record<string, string> {
   const shell = readToken("--shell");
   const ink = readToken("--ink");
   const line = readToken("--text-secondary");
-  const hairline = readToken("--hairline");
+  const hairline = readToken("--line");
   return {
     background: paper,
     fontFamily: readToken("--font-ui"),
-    fontSize: readToken("--fs-md"),
+    fontSize: readToken("--fs-13"),
     // 节点：无填充（纸色）+ 可读描边
     primaryColor: paper,
     primaryTextColor: ink,

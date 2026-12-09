@@ -11,8 +11,10 @@ import {
   MaximizeIcon,
   MinimizeIcon,
   PanelLeftIcon,
+  PanelRightIcon,
   PlusIcon,
   RestoreIcon,
+  SearchIcon,
 } from "./icons";
 import styles from "./TopBar.module.css";
 
@@ -44,6 +46,10 @@ export interface TopBarProps {
   onCreate: () => void;
   onToggleSidebar: () => void;
   onTogglePanel: () => void;
+  /** 命令面板入口（⌘K）。功能早已存在，v0.9.0 起在顶栏给出可见入口。 */
+  onOpenPalette?: () => void;
+  /** ⌘K 的平台化提示键（macOS ⌘ / Windows Ctrl）。 */
+  paletteHint?: string;
 }
 
 export function TopBar({
@@ -62,9 +68,10 @@ export function TopBar({
   onCreate,
   onToggleSidebar,
   onTogglePanel,
+  onOpenPalette,
+  paletteHint = "⌘K",
 }: TopBarProps) {
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
-  const listRef = useRef<HTMLDivElement>(null);
 
   // 标签多时，活动项必须自动滚入视野；jsdom 没有 scrollIntoView，做能力检查。
   useEffect(() => {
@@ -128,7 +135,6 @@ export function TopBar({
       )}
 
       <div
-        ref={listRef}
         className={styles.tabs}
         role="tablist"
         aria-label="打开的文档"
@@ -216,24 +222,46 @@ export function TopBar({
 
       <span className={styles.spacer} />
 
-      <button
+      {onOpenPalette && (
+        <button
+          type="button"
+          className={styles.cmdPill}
+          onClick={onOpenPalette}
+          aria-label={`搜索或执行命令（${paletteHint}）`}
+          title={`搜索或执行命令（${paletteHint}）`}
+          data-chrome-palette
+        >
+          <SearchIcon size={14} />
+          <span>搜索或执行命令</span>
+          <kbd>{paletteHint}</kbd>
+        </button>
+      )}
+
+      <Button
+        size="icon"
         type="button"
-        className={styles.panelButton}
+        className={styles.iconButton}
         onClick={onTogglePanel}
-        disabled={!panelAvailable}
+        // v0.9.0 S9：无文档且面板已收起时禁用——此前按钮可点，点了只弹一句
+        // 「先打开一篇文档」的 toast，是个「看起来能用其实没反应」的控件。
+        // 面板已开时保持可用（否则关掉最后一个标签后收不起来）。
+        disabled={!panelAvailable || (active === null && !panelOpen)}
         aria-expanded={panelAvailable ? panelOpen : false}
         aria-controls="right-panel"
+        aria-label={panelOpen ? "收起面板" : "展开面板"}
         title={
           !panelAvailable
             ? "窗口过窄，右侧面板不可用"
-            : panelOpen
-              ? "收起面板"
-              : "面板"
+            : active === null && !panelOpen
+              ? "先打开一篇文档"
+              : panelOpen
+                ? "收起面板"
+                : "展开面板"
         }
         data-chrome-panel
       >
-        {panelOpen && panelAvailable ? "收起面板" : "面板"}
-      </button>
+        <PanelRightIcon size={17} />
+      </Button>
 
       {windowControls && (
         <div className={styles.windowControls} data-chrome-window-controls>

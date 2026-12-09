@@ -5,12 +5,12 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
-  padding: 0 var(--sp-2);
-  border-top: var(--border);
+  padding: 0 var(--sp-3);
+  /* v0.9.0：删掉 border-top——状态栏（--shell）与正文（--paper）的面差就是分隔 */
   background: var(--shell);
   color: var(--text-secondary);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
   position: relative;
 }
@@ -37,15 +37,15 @@
   white-space: nowrap;
 }
 
-/* v0.6.0 S3：索引进度条——2px 细线，与导出进度条同一语言（发丝轨道 + 朱砂填充）。 */
+/* v0.6.0 S3：索引进度条——2px 细线，与导出进度条同一语言。 */
 .indexTrack {
   display: inline-block;
   width: 48px;
   height: 2px;
   margin-left: var(--sp-1);
   vertical-align: middle;
-  border-radius: var(--radius-pill);
-  background: var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--line);
   overflow: hidden;
 }
 
@@ -58,6 +58,8 @@
 
 .vault {
   display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
   min-width: 0;
   overflow: hidden;
 }
@@ -68,6 +70,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--ink);
+}
+
+.count {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .gear {
@@ -75,15 +83,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* spec §3.5：可交互图标按钮 24×24px（此前 20×20，内部还塞 20px 图标零内边距） */
-  width: 24px;
-  height: 24px;
+  width: var(--icon-btn);
+  height: var(--icon-btn);
   border: none;
   background: transparent;
   color: var(--text-secondary);
   padding: 0;
   cursor: pointer;
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-1);
   transition:
     color var(--dur-fast) var(--ease),
     background-color var(--dur-fast) var(--ease);
@@ -91,8 +98,8 @@
 
 .gear:hover,
 .gear:focus-visible {
-  color: var(--accent);
-  background: var(--state-hover);
+  color: var(--ink);
+  background: var(--hover);
 }
 
 .errorWrap {
@@ -103,9 +110,9 @@
 .errorButton {
   border: none;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--danger);
   font-family: var(--font-ui);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   cursor: pointer;
   padding: 0;
   white-space: nowrap;
@@ -117,18 +124,15 @@
   color: var(--ink);
 }
 
-.errorButton[aria-expanded="true"] {
-  color: var(--danger);
-}
-
 .errorButton:disabled {
   opacity: 0.55;
   cursor: default;
 }
 
+/* 错误列表是菜单（--shadow-menu），不需要描边 */
 .errorList {
   position: absolute;
-  bottom: calc(100% + var(--sp-1-5));
+  bottom: calc(100% + var(--sp-2));
   left: 0;
   width: min(520px, calc(100vw - 32px));
   max-height: 200px;
@@ -136,8 +140,7 @@
   padding: var(--sp-2) var(--sp-3);
   list-style: none;
   background: var(--paper);
-  border: var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--r-2);
   box-shadow: var(--shadow-menu);
   overflow: auto;
   z-index: var(--z-menu);
@@ -146,12 +149,7 @@
 .errorList li {
   display: flex;
   gap: var(--sp-3);
-  padding: var(--sp-1) 0;
-  border-top: var(--border);
-}
-
-.errorList li:first-child {
-  border-top: none;
+  padding: var(--sp-2) 0;
 }
 
 .errorPath {
@@ -169,21 +167,14 @@
 }
 
 @media (max-width: 880px) {
-  .blocks {
-    display: none;
-  }
-
   .vaultName {
     max-width: 18vw;
   }
 }
 
-/*
- * ≤520px（COMPACT_MAX）：880px 已隐藏块数；这里再隐藏库名，只留版本、索引状态
- * 与保存态，避免右组（保存态）被挤出视口。
- */
+/* ≤520px（COMPACT_MAX）：隐藏库名，只留篇数、索引状态与保存态，避免右组被挤出视口。 */
 @media (max-width: 520px) {
-  .vault {
+  .vaultName {
     display: none;
   }
 }

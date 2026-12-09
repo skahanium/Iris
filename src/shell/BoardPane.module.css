@@ -2,7 +2,7 @@
  * 看板（屏 8）。此前 BoardPane.tsx 整个组件零 CSS module——275 行全靠 inline style
  * 写完，结构上无法写 :hover / :focus-visible / :active / transition（inline style
  * 写不了伪类），也用不了任何间距/字号/圆角 token，还带着 6 个死 fallback
- * （var(--hairline, #ddd) / var(--shell, #fafafa) / var(--accent, #c23) /
+ * （var(--line, #ddd) / var(--shell, #fafafa) / var(--accent, #c23) /
  * var(--muted, #777) 与 #888 / var(--paper, #fff)）和**不存在的** --danger。
  * 结果：看板看起来像另一个产品。
  *
@@ -23,7 +23,7 @@
   padding: var(--sp-1) var(--sp-2);
   border-left: 2px solid var(--danger);
   color: var(--danger);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   line-height: var(--lh-ui);
 }
 
@@ -49,7 +49,7 @@
   min-width: 220px;
   min-height: 120px;
   padding: var(--sp-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--r-1);
   background: var(--shell);
 }
 
@@ -62,8 +62,8 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding: var(--sp-0-5) var(--sp-1);
-  font-size: var(--fs-sm);
+  padding: var(--sp-1) var(--sp-1);
+  font-size: var(--fs-12);
   font-weight: var(--fw-semibold);
 }
 
@@ -76,17 +76,16 @@
 /* 空列落区：此前是一行裸灰字，看不出「可以拖进来」 */
 .emptyColumn {
   padding: var(--sp-3) var(--sp-1);
-  border: 1px dashed var(--hairline);
-  border-radius: var(--radius-sm);
+  border: 1px dashed var(--line);
+  border-radius: var(--r-1);
   color: var(--text-secondary);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
   text-align: center;
 }
 
 .card {
   padding: var(--sp-2) var(--sp-3);
-  border: var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--r-1);
   background: var(--paper);
   cursor: grab;
   transition:
@@ -98,12 +97,12 @@
 .card:hover,
 .card:focus-visible {
   border-color: var(--text-secondary);
-  background: var(--state-hover);
+  background: var(--hover);
 }
 
 .card:active {
   cursor: grabbing;
-  background: var(--state-active);
+  background: var(--press);
 }
 
 .card[data-dragging="true"] {
@@ -119,7 +118,7 @@
 }
 
 .cardTitle {
-  font-size: var(--fs-sm);
+  font-size: var(--fs-12);
   font-weight: var(--fw-medium);
 }
 
@@ -130,14 +129,14 @@
 .cardMeta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-1-5);
+  gap: var(--sp-2);
   margin-top: var(--sp-1);
   color: var(--text-secondary);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-12);
 }
 
 .cardMeta > span + span::before {
   content: "·";
-  margin-right: var(--sp-1-5);
-  color: var(--hairline);
+  margin-right: var(--sp-2);
+  color: var(--text-secondary);
 }

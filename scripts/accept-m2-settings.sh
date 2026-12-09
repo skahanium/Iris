@@ -211,6 +211,38 @@ swiftc -O "$WORK/iclick.swift" -o "$CLICK" >/dev/null 2>&1 || {
   exit 1
 }
 
+# v0.9.0：滑杆必须**拖**而不是点。点落在拇指上（目标值与当前值只差 2 档时必然如此）
+# 不会改变取值——mouseDown + mouseUp 在同一位置只是一次「按住再松开」。
+# 这正是「− / + 按钮改成滑杆」后本脚本一直没跟上的一处：字号那项恰好目标在轨道
+# 最右端（离拇指很远）所以侥幸通过，栏宽那项目标在中点附近、点到了拇指上，于是恒定失败。
+DRAG="$WORK/idrag-slider"
+cat >"$WORK/idrag-slider.swift" <<'SWIFT'
+import CoreGraphics
+import Foundation
+let args = CommandLine.arguments
+guard args.count >= 5,
+      let x1 = Double(args[1]), let y1 = Double(args[2]),
+      let x2 = Double(args[3]), let y2 = Double(args[4]) else { exit(2) }
+let src = CGEventSource(stateID: .hidSystemState)
+let a = CGPoint(x: x1, y: y1)
+let b = CGPoint(x: x2, y: y2)
+CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: a, mouseButton: .left)?.post(tap: .cghidEventTap)
+usleep(120_000)
+CGEvent(mouseEventSource: src, mouseType: .leftMouseDown, mouseCursorPosition: a, mouseButton: .left)?.post(tap: .cghidEventTap)
+usleep(120_000)
+for i in 1...12 {
+  let t = Double(i) / 12
+  let p = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+  CGEvent(mouseEventSource: src, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+  usleep(40_000)
+}
+CGEvent(mouseEventSource: src, mouseType: .leftMouseUp, mouseCursorPosition: b, mouseButton: .left)?.post(tap: .cghidEventTap)
+SWIFT
+swiftc -O "$WORK/idrag-slider.swift" -o "$DRAG" >/dev/null 2>&1 || {
+  echo "无法编译滑杆拖拽辅助（需要 Xcode Command Line Tools）" >&2
+  exit 1
+}
+
 # CGSSessionScreenIsLocked 是唯一可靠的锁屏判据；窗口数 0 在锁屏与
 # 辅助功能缺失时都会出现，不能混为一谈。
 SESSION_CHECK="$WORK/session-locked"
@@ -298,19 +330,19 @@ else
   TARGET_THEME=dark
   THEME_CONTROL=theme-dark
 fi
+# v0.9.0：字号与栏宽是滑杆（range input），不再是「− / +」按钮。
+# 真实指针点击按目标值在轨道上的比例算 x——E1 要求真实点击，不能用脚本直接改 value。
+FONT_CONTROL=font-size
+WIDTH_CONTROL=content-width
 if [ "$INIT_FS" -le 19 ]; then
   TARGET_FS=$((INIT_FS + 2))
-  FONT_CONTROL=font-plus
 else
   TARGET_FS=$((INIT_FS - 2))
-  FONT_CONTROL=font-minus
 fi
 if [ "$INIT_W" -le 94 ]; then
   TARGET_W=$((INIT_W + 2))
-  WIDTH_CONTROL=width-plus
 else
   TARGET_W=$((INIT_W - 2))
-  WIDTH_CONTROL=width-minus
 fi
 
 # v0.8.0：章节编号开关翻转（初始 true → 关，false → 开）
@@ -321,14 +353,40 @@ else
 fi
 NUMBERING_CONTROL=heading-numbering
 
+# 滑杆拖拽：起点 = 拇指当前位置，终点 = 目标值位置，y 取轨道中线。
+# x = 轨道左端 + 轨道宽 × (值 − min) / (max − min)；拇指宽 16px，轨道两端各留半个拇指。
+slider_xy() { # key, min, max, current, target —— 输出 "x1 y1 x2 y2"
+  python3 - "$EV/markers.jsonl" "$1" "$2" "$3" "$4" "$5" "$OX" "$OY" <<'PYEOF'
+import json, sys
+
+path, key = sys.argv[1], sys.argv[2]
+lo, hi = float(sys.argv[3]), float(sys.argv[4])
+current, target = float(sys.argv[5]), float(sys.argv[6])
+ox, oy = int(sys.argv[7]), int(sys.argv[8])
+rows = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
+for row in reversed(rows):
+    if row.get("step") != "settings_geometry":
+        continue
+    item = next((c for c in (row.get("data") or {}).get("controls", []) if c.get("key") == key), None)
+    if not item:
+        continue
+    pad = 8
+    span = item["w"] - 2 * pad
+    y = item["y"] + item["h"] / 2
+    at = lambda v: int(round(item["x"] + pad + span * (v - lo) / (hi - lo) + ox))
+    print(at(current), int(round(y + oy)), at(target), int(round(y + oy)))
+    break
+PYEOF
+}
+
 echo "改主题/字号/栏宽/章节编号 → $TARGET_THEME/$TARGET_FS/${TARGET_W}/numbering=${TARGET_NUMBERING}…"
 "$CLICK" $(geometry_xy settings_geometry "$THEME_CONTROL")
 wait_step_field settings_changed "\"theme\":\"$TARGET_THEME\"" 80 || die "主题未切换"
-"$CLICK" $(geometry_xy settings_geometry "$FONT_CONTROL")
-"$CLICK" $(geometry_xy settings_geometry "$FONT_CONTROL")
+# shellcheck disable=SC2046
+"$DRAG" $(slider_xy "$FONT_CONTROL" 15 21 "$INIT_FS" "$TARGET_FS")
 wait_step_field settings_changed "\"fontSize\":$TARGET_FS" 80 || die "正文字号未到 $TARGET_FS"
-"$CLICK" $(geometry_xy settings_geometry "$WIDTH_CONTROL")
-"$CLICK" $(geometry_xy settings_geometry "$WIDTH_CONTROL")
+# shellcheck disable=SC2046
+"$DRAG" $(slider_xy "$WIDTH_CONTROL" 48 96 "$INIT_W" "$TARGET_W")
 wait_step_field settings_changed "\"contentWidth\":$TARGET_W" 80 || die "正文栏宽未到 $TARGET_W"
 
 "$CLICK" $(geometry_xy settings_geometry "$NUMBERING_CONTROL")
