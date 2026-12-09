@@ -6,7 +6,7 @@
 
 ## 1. 范围
 
-- **区域线**（面差为 0 的相邻区域）：顶栏底边、状态栏顶边、侧栏右边、右栏左边、侧栏视图分区顶边，各 1px `--hairline`（`--line` 叠在 `--shell` 上实测 1.5:1）。**不加线**：库头 ↔ 筛选框（筛选框是纸白面，面差已足够）、其余外壳 ↔ 正文边界（保留 1.27:1 面差）。
+- **区域线**（面差为 0 的相邻区域）：顶栏底边、状态栏顶边、侧栏右边、右栏左边、侧栏视图分区顶边，各 1px `--hairline`（`--line` 叠在 `--shell` 上实测 1.5:1）。**不加线**：库头 ↔ 筛选框（筛选框是纸白面，面差已足够）、其余外壳 ↔ 正文边界（保留 1.27:1 面差）。**线必须与相邻面直接相邻**——实测发现侧栏 / 右栏的线曾被 resizer 的 2px 死区隔开（`margin-right: -3px` 净占 2px 布局，透出 body 的 `--shell`），已收口为 `var(--resizer-overlap)`（`-5px`，布局占位 0）。
 - **树内父子引导竖线**：渲染按父分组包 `.kids`（`role="group"`），引导线画在 `.kids::before`（2px `--line`，`bottom: var(--sp-2)`）——一条线覆盖该父的**全部后代**（含嵌套子树），任意深度连续。行的缩进仍由 `--depth` 驱动，键盘导航仍按扁平索引 + `aria-activedescendant`。
 - **门禁**：`check-design-consistency.sh` 规则 16 改为「外壳 1px 结构线只允许出现在区域线白名单选择器上，且必须用 `--hairline`」，并堵三个漏洞（`var(--hairline)` 不被原正则匹配 / `background: var(--line)` 画块不被检查 / 字面色值不受约束）；自检补对应 `expect_fail` / `expect_pass`。
 - **设计资产**：方向稿 `direction-v0.9.html`、10 屏 mockup + `shared.css`、`docs/design/README.md` 的 v0.9.0 实测对照表与契约合规修正表按新判据更新。
