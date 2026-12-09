@@ -148,9 +148,10 @@ body {
  * 正文排版基线（v0.6.0 S8 补齐，v0.9.0 补齐第 9 类「强调」与标记染色）。
  * 数值与 spec §3.5「正文」一致。
  */
-.prose h1 { font-size: 1.5em; line-height: var(--lh-head); margin: 0 0 .75em; letter-spacing: -.015em; }
-.prose h2 { font-size: 1.3em; line-height: var(--lh-head); margin: 1.2em 0 .75em; letter-spacing: -.015em; }
-.prose h3 { font-size: 1.15em; line-height: var(--lh-head); margin: 1em 0 .75em; }
+/* 正文标题行高走 `--lh-tight`（1.4，spec §3.5「正文 · 标题」）；`--lh-head`（1.25）只给 UI 标题（如空态标题）。 */
+.prose h1 { font-size: 1.5em; line-height: var(--lh-tight); margin: 0 0 .75em; letter-spacing: -.015em; }
+.prose h2 { font-size: 1.3em; line-height: var(--lh-tight); margin: 1.2em 0 .75em; letter-spacing: -.015em; }
+.prose h3 { font-size: 1.15em; line-height: var(--lh-tight); margin: 1em 0 .75em; }
 .prose p { margin: 0 0 .75em; }
 .prose pre {
   font-family: var(--font-mono); font-size: var(--fs-13); line-height: var(--lh-normal);

@@ -1,5 +1,7 @@
 # M3 macOS 验收档案（v0.5.0）
 
+> **归档说明**：本文件是 M3 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 日期：2026-12-06 · 结论：**M3（macOS）技术验收通过**；DoD 真实报告（`dogfood/m3/report-final.md`）导出 docx 与 PDF，人工抽检逐项通过、无手工修补；黄金样例三件套全绿；导出预算达标；真实个人 dogfood 仍顺延 M4（roadmap §1.1），Windows 未实测（platforms 承诺 v1.1）。
 > 机器：Apple Silicon（M 系）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟。
 > 基线：`v0.5.0` 版本分支（S0–S7）· 契约：[spec](../spec.md)（v0.42）· [commands](../commands.md) · [platforms](../platforms.md)

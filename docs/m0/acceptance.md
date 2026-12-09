@@ -1,5 +1,7 @@
 # M0 macOS 验收档案
 
+> **归档说明**：本文件是 M0 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > **历史阶段（M0）**：本目录是 M0 的施工与验收记录，保留用于追溯；当前阶段与契约见 [docs/README.md](../README.md)、[M1a 收口](../m1a/README.md) 与 [M1b 入口](../m1b/README.md)。
 
 

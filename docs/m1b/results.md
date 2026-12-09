@@ -1,5 +1,7 @@
 # M1b 结果档案（v0.3.0）
 
+> **归档说明**：本文件是 M1b 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 2026-12-01 · 性能、残余与 M1c/M2 输入的唯一维护处 · 总验收见 [acceptance.md](acceptance.md)
 > 证据分级：**E1** 真实应用 + 真实 vault + 磁盘/审计；**E2** 内核/会话；**E3** bench/模拟；**S** 环境性 SKIP。
 > 证据目录：[evidence/v0.3.0/](evidence/v0.3.0/)；不覆盖 `docs/m1a/evidence/`。

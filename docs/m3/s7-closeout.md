@@ -1,5 +1,7 @@
 # M3 S7 · 收口与验收
 
+> **归档说明**：本文件是 M3 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 所属：M3 · 依赖：S0–S6 · 规模：M（3–5 天） · 状态：**完成（2026-12-06）**
 > 总纲：[plan.md](plan.md) · 验收：[acceptance.md](acceptance.md) · 结果：[results.md](results.md)
 

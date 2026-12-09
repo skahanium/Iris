@@ -1,5 +1,7 @@
 # M2 分步建设计划：视图与设置（v0.4.0）
 
+> **归档说明**：本文件是 M2 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 状态：**S0–S6 完成（2026-12-03）**。DoD 10/10 + git 版本化、E1 成功路径 + 失败注入、性能观测、acceptance/results/evidence 齐备；合入 `main` + tag 见 [results.md](results.md) §5。本文件是 M2 的步骤、决策与验收口径唯一来源；入口见 [README.md](README.md)。
 > 分支：`v0.4.0`（从 `main` 新建）· 版本：0.4.0 · 契约：[spec.md](../spec.md)（v0.30）· 命令：[commands.md](../commands.md) · 平台：[platforms.md](../platforms.md)
 > 前置：M1b 已收口（v0.3.0 主验收 + v0.3.1 自检补丁）；`v0.3.x` tag 不动。

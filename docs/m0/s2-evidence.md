@@ -1,5 +1,7 @@
 # S2 修复与验证证据
 
+> **归档说明**：本文件是 M0 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 2026-11-26 · 范围：P0 + P1 + App 测试 + P2（S3 前置）
 > 契约依据：[spec](../spec.md)、[commands](../commands.md)、[s2 方案](s2-edit-save.md)
 

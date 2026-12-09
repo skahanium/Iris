@@ -1,5 +1,7 @@
 # M3e 验收档案（v0.9.0）
 
+> **归档说明**：本文件是 M3e 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 日期：2026-12-09（S9 收口）· 结论：**实现与证据已完成**——本表是 M3e 唯一 pass/fail/证据矩阵，残余与 v0.10.0 输入只在 [results.md](results.md)。
 > 机器：Apple Silicon（M 系）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟。
 > 基线：`v0.9.0` 版本分支 · 契约：[spec](../spec.md)（v0.46）· [commands](../commands.md) · [platforms](../platforms.md) · [ADR-0030](../decisions.md)
@@ -13,7 +15,7 @@
 | S0-2 | doc-sync 当前里程碑迁 `docs/m3e`，M3d 降为历史档案 | `scripts/check-doc-sync.sh --self-test`（自检全通过） | `scripts/check-doc-sync.sh --self-test` |
 | S1-1 | spec v0.46：§3.5 色 / 界面尺度 / elevation / 选中语言 / 字号阶梯 / 字体栈 / 当前块左槽线；§6 登记 | `docs/spec.md` §3.5 + §6 | `docs/spec.md` |
 | S1-2 | ADR-0030（含对 roadmap S4 定级与 M4「不再第一次认真设计」的归属冲突裁定） | `docs/decisions.md` | `docs/decisions.md` |
-| S1-3 | platforms 字体承诺写实（随包子集归 v0.10.0）+ spec 族名订正 | `docs/platforms.md` §4 | `docs/platforms.md`、`docs/spec.md` |
+| S1-3 | platforms 字体承诺写实（随包子集归 v0.10.0；**已改期 M4**，见 [debt.md](../debt.md) B14）+ spec 族名订正 | `docs/platforms.md` §4 | `docs/platforms.md`、`docs/spec.md` |
 | S1-4 | roadmap：M3e 章节 + §1.3 加 v0.9.0 行 + M4 顺延 v0.10.0 | `docs/roadmap.md` | `docs/roadmap.md` |
 | **S9-1** | **spec 补 v0.46 自身遗漏（契约未跟实现）**：§3.2「文件树」双栏 → 单窗格递归树 + 不渲染库根行 + 落点语义；新增「视图分区」条；§2.6「数据库」→「视图」；§3.5 字号七档 → 六档；正文九类改用实际存在的 token；删去从未定义的 `--well`；`--danger`/`--accent` ΔRGB 54/67 → 实测 82/95 | `docs/spec.md` §2.6 / §3.2 / §3.5 + §6 两条 v0.46 补充修订 | `docs/spec.md` |
 | **S9-2** | **spec 登记实现缺陷修复**：31 处边框此前一条都不渲染（`--border` 简写被换成纯颜色 `--line`），新增简写 token `--hairline` + 门禁规则 19 | `docs/spec.md` §3.5「结构」+ §6 | `docs/spec.md`、`src/design/tokens.css` |

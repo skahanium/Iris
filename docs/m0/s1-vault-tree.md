@@ -1,5 +1,7 @@
 # S1 · 打开与树
 
+> **归档说明**：本文件是 M0 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 所属：M0 · 依赖：S0 · 规模：1–2 天 · 状态：**M0 macOS 完成**（2026-11-27；2k vault、中文/emoji、树与只读打开实测）
 >
 > 契约依据：[spec §2.2 / §2.9](../spec.md)、[commands](../commands.md)

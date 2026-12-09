@@ -1,5 +1,7 @@
 # S5 · 硬化与 dogfood
 
+> **归档说明**：本文件是 M0 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 所属：M0 · 依赖：S4 · 规模：3–5 天 · 状态：**M0 macOS 完成**（2026-11-27；E1 崩溃/审计、关窗强杀、20MB、磁盘满、release 性能均通过）；Windows 后置 v1.1，dogfood 后置 M4
 >
 > 契约依据：[spec §4](../spec.md)、[roadmap M0](../roadmap.md)、[platforms](../platforms.md)

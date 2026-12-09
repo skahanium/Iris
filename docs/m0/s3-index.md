@@ -1,5 +1,7 @@
 # S3 · 监听与索引
 
+> **归档说明**：本文件是 M0 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 所属：M0 · 依赖：S2 · 规模：2–3 天 · 状态：**M0 macOS 完成**（2026-11-27；S3-1..S3-6 真实应用验收通过；含事件传输 P0 修复）
 >
 > 契约依据：[spec §2.1 / §2.3 / I1–I2](../spec.md)、[architecture §2](../architecture.md)

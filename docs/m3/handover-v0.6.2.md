@@ -1,5 +1,7 @@
 # v0.6.2 交接（Windows 构建补丁 + 顶栏自绘）
 
+> **归档说明**：本文件是 M3 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 交接对象：`v0.6.2` 分支（s0–s12；本文与 Windows 门禁快照刷新一并作为 s13 提交）。
 > 本文只记录**状态与下一步**，不重复契约本身——契约见 `docs/spec.md`，决策见 `docs/decisions.md` 的 ADR-0026。
 

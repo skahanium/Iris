@@ -37,7 +37,7 @@
 | 分组 / group | 看板的分组字段，写在 `iris` 块的 `group` 子句；必须是 `select` / `multi_select`，且**必须进入行字段投影** |
 | 视图本地状态 | 列宽/排序/折叠，落 `.iris/view_state.json`，可丢弃、不进真相层（ADR-0014） |
 | 单步撤销 | 属性写回后的「已写入 · 撤销」提示；不进 CM6 撤销栈（spec §3.1/§3.3） |
-| 文本内核 / kernel | 由文件推导结构的无头逻辑；模块清单以 `crates/iris-core/src/lib.rs` 的 `pub mod` 与 [architecture.md](architecture.md) §2 表为准（`path / write / vault / watcher / index / session / parser / resolver / rename / properties / view / view_state / search / model / error / event / commands`） |
+| 文本内核 / kernel | 由文件推导结构的无头逻辑；模块清单**只**以 `crates/iris-core/src/lib.rs` 的 `pub mod` 与 [architecture.md](architecture.md) §2 表为准，本表不复述（避免漂移，见 [debt.md](debt.md) B3） |
 | 外壳 / shell | Tauri WebView 中的界面与编辑器，只消费内核 |
 | 三形态 | 每个语法扩展必须具备：CommonMark 退化、Iris 渲染、导出映射（Typst / docx） |
 | 退化 | 在非 Iris 渲染器中可读、无害的呈现 |

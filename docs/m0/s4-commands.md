@@ -1,5 +1,7 @@
 # S4 · 导航与命令
 
+> **归档说明**：本文件是 M0 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 所属：M0 · 依赖：S3 · 规模：1–2 天 · 状态：**M0 macOS 完成**（2026-11-27；2k ⌘P 26ms、⌘K 7 命令、中文输入法组合态实测通过）
 >
 > 契约依据：[spec §3.2](../spec.md)、[commands](../commands.md)、[architecture S2/S5/S11](../architecture.md)

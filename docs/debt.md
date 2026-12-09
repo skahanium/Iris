@@ -1,0 +1,217 @@
+# 技术债台账
+
+> 唯一维护处（`docs/README.md` 维护规则 9）。其余文档的「已知残余」一律改为引用本文件，不复述。
+>
+> 字段：**编号 · 一句话 · 证据（文件:行号）· 处置（本轮修 / 推 0.11.0 / 推 M5 / 接受）· 挂账版本数**。
+>
+> 分类判据（来自 [PLAN-v0.10.1-v0.10.2.md](../PLAN-v0.10.1-v0.10.2.md) §2.1）：
+> - **A 类 · 契约违反型**：契约写了、实现没达标；会持续产生新缺陷。必须修，且先补门禁。
+> - **B 类 · 文档漂移型**：同一事实多处各写一遍、部分已过期。必须修。
+> - **C 类 · 结构型**：规模 / 边界 / 死资产；清理代价远超补丁。记台账，不在补丁内动。
+
+## 0. 本版本的流程决断（record）
+
+### 0.1 v0.9.1 未合入、未打 tag（已确认）
+
+- 事实：`branch-v0.10.0` 的提交序列为 `35e86d1 v0.9.1/s8-shell-spacing` → `d5b7d2a v0.10.0/s1-region-lines` → … → `756d897 v0.10.0/s4-adjacency`；最新 tag 为 `v0.9.0`。`branch-v0.9.1` 仍存在，`docs/m3/evidence/v0.9.1/gates.txt` 已入库（`head=fb6cbaa`、`dirty=no`）。
+- 依据：AGENTS.md 版本判据反模式第 1 条；ADR-0032 `docs/decisions.md:581` 声明的 `gates-final.txt` 不存在。
+- **决断（长期主义）**：不在本补丁内补做 v0.9.1 的合入与 tag。理由：
+  1. 合并前必须先过发布门（28 步含视觉回归），而视觉回归绑定单台 macOS 基线机（`docs/m3f/README.md:19` 记录本机 Edge 158 起不来）；
+  2. 伪造 annotated tag 会污染 17 个版本目录的证据链，违反「证据不得冒充」的项目纪律（`docs/README.md` 规则 8、`docs/glossary.md` 的 E1 词条）；
+  3. 正确的修法在 M4（版本收口）一次性完成：按 `v0.9.1 → v0.10.0 → v0.10.1 → v0.10.2` 的线性顺序补合入与 tag，并补 `gates-final.txt`。
+- 处置：推 **M4 版本收口**。此处只记，不执行。
+- 同步登记：`docs/decisions.md` ADR-0034（v0.10.x 补丁的分支与验收口径）。
+
+### 0.2 补丁分支的建点偏离（record）
+
+- 计划 §3.2 要求「从 `main` 新建 `branch-v0.10.1`」。实际从 `branch-v0.10.0` 的 HEAD 新建。
+- 等价性论证：`main` 当前停在 v0.9.0，尚未含 v0.9.1 / v0.10.0 的提交。`branch-v0.10.1` 的内容必须建立在 M3f（v0.10.0）已落地的树之上——否则 S1–S4 引用的行号与文件全部不存在。从 HEAD 建分支得到的内容与「v0.9.1、v0.10.0 依次合入 main 后再开分支」**逐字节等价**；合并顺序仍可保持线性，分支创建点不影响提交图的内容。
+- 代价：在 M4 补做 v0.9.1 / v0.10.0 的合入与 tag 之前，`main` 与本分支的共同祖先仍是 v0.9.0。这一点已记入 §0.1 的 M4 收口项。
+- 处置：**接受**（一次性代价，已在 §0.1 收口）。
+
+### 0.3 D6 的代码注释项挪到 v0.10.2（record）
+
+- 计划 D6 含 3 处代码注释失真（`src/shell/breakpoints.ts:4-6`、`crates/iris-core/src/export/mod.rs:7`、`src/editor/longformViews.ts:545`）与 2 处代码内 160ms 注释（`App.tsx:2700`、`BacklinksPanel.tsx:42`）。
+- 决断：这些改动触及 `src/**` / `crates/**`，会让 v0.10.1 从「只跑 commit 层」变成「commit + behavior」，违背「纯文档补丁」的可独立验收性。**全部挪到 v0.10.2 的 S4**。
+- v0.10.1 只保留纯文档侧的时长订正（`docs/design/README.md:97`）。`docs/m1a/results.md:107` 是历史档案，按维护规则 8 不改写，记入 §B 台账。
+
+### 0.4 补丁版本改 spec 不升 spec 版本号（先例）
+
+- `docs/spec.md:495` 的 §6 行版本列写 `v0.46`（当时版本），而头部已升至 `v0.47`。即：**补丁的 spec 改动登记在当前版本号下，不 bump**。
+- 本版本沿用：§6 新增行的版本列写 `v0.47`。
+
+## A 类 · 契约违反型（26 项）
+
+| # | 项 | 证据 | 处置 |
+|---|---|---|---|
+| A1 | **P0**：编辑器文本选区不可见——`.cm-selectionBackground` 用 `--raised`，浅色下 `--raised` = `--paper` | `src/editor/DocEditor.tsx:183-185`；`src/design/tokens.css:38` / `:46` 同值 | 本轮修（S3-1） |
+| A2 | ⌘K 选中行不可见 | `src/shell/CommandPalette.module.css:52` | 本轮修（S3-2） |
+| A3 | ⌘P 选中行不可见 | `src/shell/QuickOpen.module.css:53` | 本轮修（S3-2） |
+| A4 | 搜索结果选中行不可见 | `src/shell/SearchPanel.module.css:69` | 本轮修（S3-2） |
+| A5 | 表格选中单元格不可见 | `src/editor/editor.css:273` | 本轮修（S3-2） |
+| A6 | 补全弹窗选中项不可见 | `src/editor/DocEditor.tsx:361` | 本轮修（S3-2） |
+| A7 | `PropertiesPanel` 添加菜单 hover 1.01:1 | `src/shell/PropertiesPanel.module.css:268` | 本轮修（S3-3） |
+| A8 | ⌘K 行 hover 1.01:1 | `src/shell/CommandPalette.module.css:48` | 本轮修（S3-3） |
+| A9 | ⌘P 行 hover 1.01:1 | `src/shell/QuickOpen.module.css:49` | 本轮修（S3-3） |
+| A10 | 搜索结果行 hover 1.01:1 | `src/shell/SearchPanel.module.css:65` | 本轮修（S3-3） |
+| A11 | 导出格式 chip hover 1.01:1 | `src/shell/ExportDialog.module.css:46` | 本轮修（S3-3） |
+| A12 | 视图工具条按钮 hover 1.01:1 | `src/shell/ViewPane.module.css:81` | 本轮修（S3-3） |
+| A13 | 表格数据行 hover 1.01:1 | `src/shell/ViewPane.module.css:213` | 本轮修（S3-3） |
+| A14 | 看板卡 hover 1.01:1 | `src/shell/BoardPane.module.css:100` | 本轮修（S3-3） |
+| A15 | 单元格编辑器 chip hover 1.01:1 | `src/shell/CellEditor.module.css:84` | 本轮修（S3-3） |
+| A16 | `.ghost` 按钮 hover（paper 专用）1.01:1 | `src/shell/components/Button.module.css:92` | 本轮修（S3-3） |
+| A17 | `.secondary` 按钮双面使用，paper 上 hover 空操作 | `src/shell/components/Button.module.css:64` | 本轮修（S3-3，改走边框色） |
+| A18 | 块 ID 徽记把 `--hover` 当 **静态底色** 用 | `src/editor/DocEditor.tsx:216` | 本轮修（S3-3） |
+| A19 | 反链当前项 hover 零反馈（后置同特异度规则吃掉） | `src/shell/BacklinksPanel.module.css:117` vs `:122` | 本轮修（S3-4） |
+| A20 | 大纲当前项 hover 零反馈 | `src/shell/BacklinksPanel.module.css:256` vs `:262` | 本轮修（S3-4） |
+| A21 | 设置导航当前项 hover 零反馈 | `src/shell/SettingsPanel.module.css:60` vs `:66` | 本轮修（S3-4） |
+| A22 | 视图分区选中项 hover 零反馈 | `src/shell/FileTree.module.css:456` vs `:462` | 本轮修（S3-4） |
+| A23 | toast 退场用 `--ease`（ease-out），契约要求 `--ease-in` | `src/App.module.css:299`；`docs/spec.md:387` | 本轮修（S4-1） |
+| A24 | 侧栏筛选框无焦点环（`outline: none` 与全局规则同特异度、模块后注入胜出） | `src/shell/FileTree.module.css:112`；`tokens.css:30`；`src/main.tsx:3` | 本轮修（S3-8） |
+| A25 | callout 渲染泄漏原始类型关键字（`提示 note 提示`） | `src/editor/longformViews.ts` callout 徽记 | 本轮修（S3-11） |
+| A26 | 右栏 tab 激活态 2px 墨线逃过规则 16（拆成 `border-bottom-color` 声明） | `src/shell/BacklinksPanel.module.css:54`；`check-design-consistency.sh:978` | 本轮修（S3-5 + D3 规则 16 补盲区） |
+
+## B 类 · 文档漂移型（23 必须修 + 8 建议修）
+
+| # | 项 | 证据 | 处置 |
+|---|---|---|---|
+| B1 | 视觉基线张数 **60**（8 处写 59；`accept-visual-baseline.sh:5,421` 的算式 34×2=68 却写 44） | `roadmap.md:75`/`:76`、`decisions.md:533`/`:567`、`visual-regression.mjs:312`、`accept-visual-baseline.sh:5-6`/`:421`、`measure-chrome.mjs:7`、`accept-chrome-geometry.sh:9` | 本轮修（D1） |
+| B2 | 测试数 **658 passed / 1 skipped (659)**（2 处写 655） | `measure-chrome.mjs:7`、`accept-chrome-geometry.sh:9` | 本轮修（D1） |
+| B3 | 内核模块 **18**（`architecture.md:157` 写 17；`glossary.md:40` 自带过期副本） | `architecture.md:59`/`:157`、`glossary.md:40`、`lib.rs:6-23` | 本轮修（D1） |
+| B4 | 命令标题：`commands.rs:274`「切换源码模式」vs `commands.md:27`「源码模式切换」 | 同左 | 本轮修（D1 + D3 规则 7 机械拦） |
+| B5 | 命令里程碑 6 条漂移（`folder.create` / `view.create` / `view.addRow` / `export.docx` / `export.pdf` / `export.typst`） | `commands.md:20`/`:37`/`:38`/`:41-43` vs `commands.rs:169`/`:379`/`:394`/`:427`/`:444`/`:461` | 本轮修（D1） |
+| B6 | `view.create` 参数缺 `row_type?` | `commands.md:37` vs `commands.rs:382-386`；同文件 `:332` 自相矛盾 | 本轮修（D1） |
+| B7 | `editor.focusMode` 在文档登记但 registry 不存在 | `commands.md:28` vs `commands.rs::registry()` | 本轮修（D1：标为 M4 未实现，从「v1 命令目录」移到「计划中」） |
+| B8 | `app.openSettings` 描述仍四项（spec/commands 已五项） | `commands.rs:130` | 本轮修（S1-6） |
+| B9 | `--dur-exit` = 120ms（4 处写 160ms） | `App.tsx:2700`、`BacklinksPanel.tsx:42`、`design/README.md:97`、`m1a/results.md:107` | 本轮修（S4 / D1；`m1a/results.md` 历史档案不改，记此处） |
+| B10 | 字号**六档**（`roadmap.md:72`/`:123` 写七档） | 同左；`roadmap.md:166` 自述已订正但只改了 `:165` | 本轮修（D1） |
+| B11 | M3e 已收口（`roadmap.md:78` 仍写「进行中」） | `m3e/README.md:3`、tag `v0.9.0` | 本轮修（D1） |
+| B12 | 当前里程碑 **M3f**（注释写 M3e；`docs/README.md:39` 推荐阅读指 M3e；`m3f/README.md:25` 把已完成项列为待办） | `check-doc-sync.sh:32` vs `:33`、`docs/README.md:39`、`m3f/README.md:25` | 本轮修（D1） |
+| B13 | `visual-baseline-win32/` 已删（两处暗示仍存在） | `roadmap.md:75`、`design/README.md:346` | 本轮修（D1） |
+| B14 | 字体三项承诺 **15 处指向 v0.10.0、0 处承接**，且同时被 M4 认领 | `spec.md:265`/`:382`/`:491`、`platforms.md:51`/`:53`、`tokens.css:120-121`、`design/README.md:233`/`:345`、`decisions.md:524`/`:533`、`m3e/README.md:16`/`:29`、`m3e/results.md:29`/`:77`、`m3e/acceptance.md:16`；对照 `roadmap.md:167`（v0.10.0 = M3f）、`:94`（字体归 M4） | 本轮修（D1；历史档案不改写，改期记此处） |
+| B15 | `platforms.md:53` 引用 `m3e/results.md` **§4**（实际是 §6） | 同左 | 本轮修（D1） |
+| B16 | spec §6 正向缺口：`:360` 的 v0.10.0「区域线必须与相邻面直接相邻」在 §6 无对应行 | `spec.md:360` vs `:496` | 本轮修（D1 + D3 规则 8 机械拦） |
+| B17 | spec §6 反向缺口：`:494`③ 声明的 `--sidebar-w`/`--panel-w` 在 `:361` 正文不存在 | 同左 | 本轮修（D1） |
+| B18 | `--hairline` → `--quote-bar` 改名只在引用条落地，代码块与 hr 未落地 | `spec.md:492`⑤ vs `:371`/`:375` | 本轮修（D1） |
+| B19 | 标题行高 spec 1.4 vs mockup 1.25；`editor.css:483-485` 注释自称「一致」 | `spec.md:369`、`editor.css:488`、`mockups/shared.css:151-153` | 本轮修（D1 改 mockup 并订正契约措辞；代码注释见 §0.3） |
+| B20 | 门禁报错文案指向不存在的 token（`--border` / `--view-toolbar-h` 定义数 0） | `check-design-consistency.sh:15`/`:648`/`:668`/`:651`/`:669` | 本轮修（D1） |
+| B21 | 孤立文档：`docs/m0/perf.md`、`docs/m3/handover-v0.6.2.md`（内容过期） | 同左 | 本轮修（D1） |
+| B22 | 引用不存在的路径（5 项） | `visual-baseline-win32/`、`gates-final.txt`、`docs/m3f/{plan,acceptance,results}.md`、`docs/m3e/plan.md`、`benches/` | 本轮修（D1） |
+| B23 | IPC 目录缺 `command_execute` / `command_list` / `asset_url`（26 个只列 20） | `commands.md:64-85` vs `src-tauri/src/main.rs:50-77` | 本轮修（D1） |
+| B24 | spec §3.5 内部：主题化 3 项 vs 设置面板 5 项 | `spec.md:389` vs `:390` | 本轮修（D1） |
+| B25 | 29 个历史文档无归档 banner（规则 4 只覆盖 4 个 archive 目录） | `check-doc-sync.sh:235`；`docs/m0/*.md` 11 个、`m1a`/`m1b`/`m2`/`m3`/`m3c`/`m3d`/`m3e` 若干 | 本轮修（D1：给 `docs/m0/` 与 `m3c`/`m3d`/`m3e` 的入口文档补 banner；规则 4 扩到这些路径） |
+| B26 | `docs/README.md` 阶段表自身不一致（M2 行不链 results / evidence） | `docs/README.md:25` | 本轮修（D1） |
+| B27 | 证据目录 README 覆盖不齐（12 个版本目录无 README） | `docs/m3/evidence/` | 推 M4（版本收口时统一补；本轮只补 v0.10.1 / v0.10.2） |
+| B28 | spec 用内核函数名指代 IPC（`read_doc` / `write_doc` vs `doc_read`） | `spec.md:47`/`:426`/`:495` | 本轮修（D1） |
+| B29 | 重复维护：基线张数 49 处/19 文件、28 步 30+ 处/15 文件、焦点环 4 处、字体承诺 15 处、右栏退出时长 4 处 | 见各文档 | 本轮修（D1：改为引用本台账/单一出处；`design/README.md:107` 的自律推广为维护规则 9） |
+| B30 | 证据目录硬编码 `docs/m3`（M3c/M3d/M3e/M3f 证据全堆在 `docs/m3/`） | `scripts/lib/evidence-out.sh:33` | 本轮修（D1：改为从 `CURRENT_MILESTONE_DIR` 推导） |
+| B31 | 规则 4/8 只查名字不查值；`all_defined` 含组件局部 token | `check-design-consistency.sh:326-330`、`:45-46`、`:1039-1040`；`FileTree.module.css:151`、`editor.css:88-145` | 本轮修（D3：给规则 4 加「tokens.css 之外不得定义全局 token」的登记式豁免） |
+| B32 | 规则 1b / 5b / 规则 3 的 TS 侧 / 规则 9-12 的 TS 侧无 `expect_fail`；15 条规则无 `expect_pass` | `check-design-consistency.sh:1431-1554` 实测 37 `expect_fail` + 9 `expect_pass` | 本轮修（D3） |
+| B33 | `lib/changed-tier.sh --self-test`（34+1 断言）无人调用 | `scripts/lib/changed-tier.sh:84-152` | 本轮修（D3） |
+| B34 | 门禁规则 16 结构盲区 | `BacklinksPanel.module.css:54`（`.tab` 的 `border-bottom-color` 拆写）、`:127`（`border-left-style: dashed`）、`ViewPane.module.css:225`（`box-shadow` 画 1px 线） | 本轮修（D3）：规则 16b 扩 `border-*` 拆写并**按基线边框 ≥2px 区分结构线与控件边框**（`.tab` 命中并登记待修，S3-5 收口）；`box-shadow` 画线经评估**不纳入**——它同时用于控件斜面、表格行 hover 下划线与焦点/光标环，按值判会全部误报，见 ADR-0034 |
+| B35 | `CHECKED_PROPS` 只 28 个属性；`outline-offset` 11 处硬编码 vs 2 处 token；浮层边距 `32px` 8 文件 12 处 | `check-design-consistency.sh:238-250` | 本轮修（D3 登记 + 存量豁免；S3-7 收口 outline-offset） |
+| B36 | `GATES_ALLOW_SKIP=1` 静默 `return 0`；「28 步全绿零 SKIP」DoD 在 SKIP 时实际不成立 | `gates.sh:482-485`；`m3e/acceptance.md:56`、`roadmap.md:76`/`:88` | 本轮修（D3：`--tier release` 下 `GATES_ALLOW_SKIP` 只降级退出码，汇总行标注 `ok=gates-with-skips` 并写入证据头） |
+| B37 | 已入库证据早于当前脚本（`v0.9.1/gates.txt` 记 39 条夹具，脚本现有 46 条） | 同左 | 接受（证据是历史快照，不重写） |
+| B38 | 规则 4/8 值盲区：92 个 token 约 60+ 个值无人查（含 `--text-secondary` ≥4.5:1、`--border-control` ≥3:1、`--focus-outline`、`--dur-*`、尺度类） | `tokens.css` | 推 0.11.0（与 `--focus-outline` 值改一起做） |
+| B39 | `CHECKED_PROPS` 只 28 个属性的扩项范围 | `check-design-consistency.sh:238-250`；`outline-offset` 11 处硬编码、`width/height/max/min` 20+ 处字面量、浮层边距 `32px` 12 处 | 本轮只扩 **`outline-offset`**（有 `--focus-offset` token 可走，9 条存量已登记豁免，S3-7 收口）；`width/height/max/min` **推 0.11.0**——尺寸阶梯 token 尚不存在，现在加门禁只会产出 20+ 条无意义的具名豁免，判据等 M4 建尺寸阶梯后再立 |
+
+## C 类 · 结构型（27 项，记台账不动）
+
+| # | 项 | 证据 | 处置 |
+|---|---|---|---|
+| C1 | `App.tsx` 3328 行 / 53 `useState` / 49 `useCallback` / 25 `useEffect` / 14 项职责 | `src/App.tsx:141-238`、`:2748` | 推 M5 |
+| C2 | 前端 9 个 >500 行文件 | `FileTree.tsx` 1320、`dialect.ts` 1274、`longformViews.ts` 1235、`ViewPane.tsx` 908、`blockIds.ts` 844、`DocEditor.tsx` 804、`tableGrid.ts` 747、`tableViews.ts` 706、`PropertiesPanel.tsx` 512 | 推 M5 |
+| C3 | Rust 13 个 >500 行文件（`index.rs` 3808、`view.rs` 2592、`parser.rs` 2372、`commands.rs` 2305、`session.rs` 2183） | 同左 | 推 M5 |
+| C4 | 层级方向无门禁（editor↔shell↔ipc 三条双向值依赖） | `longformViews.ts:29`、`ViewPane.tsx:16`、`exportAssets.ts:8`；`check-boundaries.sh:9-13` | 推 M5（先加门禁再拆） |
+| C5 | 5 组命令分支零测试；`view.create` 的 v0.9.0 缺陷无回归测试 | `App.tsx:2398`/`:2374`/`:2409`/`:2455`/`:1092`/`:2461` | 推 M4 |
+| C6 | 19 个模块零测试（含 `motion.ts`、`recentVaults.ts`、`BoardPane.tsx`、`usePropertiesPanel.ts`） | 见 PLAN 附录 C | 推 M4 |
+| C7 | `SettingsPanel.test.tsx` 几何断言空转 | `SettingsPanel.test.tsx:47-53` | 推 M4 |
+| C8 | `ViewPane` 列宽防抖落盘竞态无测试 | `ViewPane.tsx:188`、`:389` | 推 M4 |
+| C9 | `Registry.plugins_enabled` 只写不读 | `properties.rs:708`（写 `:790`/`:988`） | 接受（ADR-0007/0011 的接缝，v1 后启用） |
+| C10 | `Actor::Plugin` 零生产构造 | `model.rs:14` | 同上 |
+| C11 | `CommandVisibility` 从不校验 | `commands.rs:570`、`ipc.rs:149-158` | 同上（S1 用它为分组依据，不改内核语义） |
+| C12 | `snapshot_from_entries` / `view_rows` 死函数 | `properties.rs:1126`、`index.rs:1788` | 推 M5 |
+| C13 | 10 个零引用 TS export | `icons.tsx:97/105/125/143/151/159/167/186`、`longformDecor.ts:199`、`longformViews.ts:546` | 本轮清（S3-13） |
+| C14 | 4 个零引用 binding（`Actor` / `CommandRequest` / `IpcError` / `PropertyValue`） | `src/ipc/bindings/` | 接受（ts-rs 镜像，删除会与漂移门禁脱钩） |
+| C15 | `CALLOUT_TYPES` 三份拷贝无对拍 | `editor/dialect.ts:134`、`parser.rs:897`、`m3_corpus.rs:27` | 推 0.11.0（加规则 24） |
+| C16 | `COLUMN_MIN/MAX` 两侧各写 | `ViewPane.tsx:61-62`、`view_state.rs:19-20` | 推 0.11.0（加对拍） |
+| C17 | Pandoc 版本 6 处硬编码；`export-pins.json` 未被真正对拍 | `export/mod.rs:28`/`:83`/`:93`、`tests/export_pipeline.rs:28`、`tests/m3_dod_report.rs:22` | 本轮修（D3 规则 9） |
+| C18 | UI 文案重复（`先打开一篇文档` × 9、`先打开一个文件夹` × 3、3 种同义说法、`保存未完成` 4 变体） | 见 PLAN §2.5 | 本轮修（S1-9） |
+| C19 | `StatusBar.tsx:55` 硬编码绕过 `indexErrorText()`，测试固化偏离 | `StatusBar.tsx:55`、`copy.ts:36-40`、`StatusBar.test.tsx` | 本轮修（S1-9） |
+| C20 | 3 处注释与实现不符 | `breakpoints.ts:4-6`、`export/mod.rs:7`、`longformViews.ts:545` | 本轮修（S4-3） |
+| C21 | `LEGACY_ALLOW` 15 条中 6 条挂账 4 个版本（5 份 `2px solid var(--danger)` + `.tab` + 页边注 + 嵌入块） | `check-design-consistency.sh:265-305` | 本轮收口（S3-12） |
+| C22 | `blockIds.ts:178` 已知缺口自 v0.4.1 挂账 6 个版本 | 同左 | 接受（铁律 6 的已知偏差，需独立里程碑） |
+| C23 | 第三断点 `720px` 只在 CSS + 门禁，不在 `breakpoints.ts` | `SettingsPanel.module.css:345`、`check-design-consistency.sh:202` | 本轮修（D1：`720` 登记为「设置面板专属断点」并写进 `breakpoints.ts` 注释 + 规则 2 白名单说明） |
+| C24 | 44 个脚本无自动化调用方；`accept-phase-bc.sh` 零执行点 | `scripts/` | 推 M4（版本收口时归档） |
+| C25 | `dogfood/` 150 文件已跟踪，与验收语料耦合 | `.gitignore`、5 处脚本 | 接受 |
+| C26 | `check-boundaries.sh` 只扫 `src/`（Rust 侧零网络无断言、`src-tauri/` 不在范围、R3 缺 `sendBeacon`/`EventSource`/`WebRTC`） | `check-boundaries.sh:165`、`:9-13` | 本轮修（D3：R5 加 Rust 侧禁 HTTP crate；R3 补三条） |
+| C27 | `check-evidence-writes.sh` 只扫 `scripts/` | `check-evidence-writes.sh:45` | 本轮修（D3：扫描面扩到 `src/`、`crates/`、`.github/`） |
+
+## 门禁覆盖盲区（7 项零覆盖 + 缺口）
+
+| # | 契约 | 现状 | 处置 |
+|---|---|---|---|
+| G1 | 命令注册表 ↔ `docs/commands.md`（铁律 9） | 零检查；`commands.md:311` 自陈纯人工 | 本轮修（D3 规则 7） |
+| G2 | 命令 title/description 文案质量 | 只断言非空（`commands.rs:1032`） | 本轮修（D3 规则 7 的术语黑名单） |
+| G3 | 事件登记 ↔ `commands.md` | 零检查（`event.rs:38` 自陈漂移已发生） | 推 0.11.0（规则 25） |
+| G4 | 平台承诺（铁律 7） | 只查过期措辞（规则 2） | 推 M4 |
+| G5 | spec §3.5「界面尺度 / 字体栈 / 光标 / elevation / 装饰层 / CJK / 主题化 / 设置面板」 | 零检查（尺度值 44/32/30/38/120–230 无人查） | 推 0.11.0（规则 26 登记） |
+| G6 | `.iris/` 写入面白名单（铁律 1） | 只有 E1 脚本验证「删 `.iris` → 重建 → hash 不变」 | 推 0.11.0 |
+| G7 | spec §6 变更记录完整性 | 零检查 | 本轮修（D3 规则 8） |
+| G8 | 导出依赖三处版本对拍 | 零检查（`mod.rs:7` 自称同源但读字面量） | 本轮修（D3 规则 9） |
+| G9 | `mock-ipc.mjs` ↔ 注册表 | 零检查（3/7 条标题已不一致） | 本轮修（D3 规则 23） |
+| G10 | 只跑 commit 层的路径（`docs/**`、6 个 `check-*.sh`、31 个 `accept-*.sh`、7 个 `perf-*.sh`）无行为验证 | `changed-tier.sh:30-52` | 接受（分层设计如此；改动风险由人工评审承担） |
+| G11 | 自检夹具缺口（B32）与 `changed-tier.sh --self-test` 无人调用（B33） | 同左 | 本轮修（D3） |
+
+## ADR 重估触发（34 条逐条）
+
+> 判定：**未触发**（条件不成立）/ **已触发·已兑现**（条件成立且已有版本兑现）/ **已触发·未处置**（条件成立但未做）。
+
+| ADR | 触发条件（摘要） | 判定 | 说明 |
+|---|---|---|---|
+| 0001 | 信创用户需求 + 有人愿承担 Linux 维护 | 未触发 | `platforms.md` 仍只承诺 macOS / Windows |
+| 0002 | Typst 1.0 发布或破坏性升级；CJK/表格无法绕过 | 未触发 | typst 0.15.1（`export-pins.json`） |
+| 0003 | 插件运行时落地、多窗口、共享 vault 竞态 | 未触发 | 插件运行时排 v1 后 |
+| 0004 | 系统性 ID 错配且语料无法收敛 | 未触发 | 语料全绿 |
+| 0005 | 必须支持符号链接别名；平台归一化改变 | 未触发 | |
+| 0006 | Windows 发布前需 ACL 承诺；元数据丢失报告 | 未触发 | v1.1 前 |
+| 0007 | 插件运行时开工、多窗口、非宿主调用者 | 未触发 | |
+| 0008 | 必须保留旧时间戳；对账改全量 hash | 未触发 | `index.verify` 是显式命令，不改常态对账 |
+| 0009 | M2 注册表编辑 UI 开工；跨 vault 共享 | 已触发·已兑现 | 后移由 ADR-0013 / ADR-0019 承接 |
+| 0010 | 20k 索引体积 ×3；短查询 20k 不可接受；正则/模糊/语义搜索 | 未触发 | 20k 预算实测过（`v0.4.1`） |
+| 0011 | 插件运行时开工；非宿主调用者；多窗口 | 未触发 | |
+| 0012 | 多跳关联 / 图遍历需求 | 未触发 | |
+| 0013 | M3 评估；手编 `iris.yaml` 真实痛点 | 已触发·已兑现 | ADR-0019 承接（后移 M4+） |
+| 0014 | 跨 vault 共享视图状态 | 未触发 | |
+| 0015 | 一视图混合多行类型；多看板分组字段 | 未触发 | `group` 单字段 |
+| 0016 | 期刊模板记法 / 必须用 Lua filter | 未触发 | 黄金样例覆盖 |
+| 0017 | 长文表格频率超预期；CM6 表格成熟方案 | 未触发 | 表格全量路径已开（R3 关闭） |
+| 0018 | 报告需要贴视图结果 | 未触发 | 视图块导出仍退化 |
+| 0019 | 手编 `iris.yaml` 阻塞痛点；M4 dogfood 提出 | 未触发 | M4 未开始 |
+| 0020 | 编译时间/体积瓶颈；独立发布无导出版内核 | 未触发 | `export-pdf` 特性仍在 |
+| 0021 | v0.6.0 合并紧凑档与窄屏档为「响应式分档」；第三档评估 | 已触发·已兑现 | `spec.md:363-367`（v0.41 合并；<400px 裁定不做） |
+| 0022 | 附件显示限单文件；Windows asset 行为不一致 | 未触发 | 按目录放行 |
+| 0023 | `<Button>` 组件层落地后可收敛图标清单 | 已触发·已兑现 | v0.6.0 S4 删除手维护 `ICON_BUTTON_SELECTORS` |
+| 0024 | mermaid `htmlLabels` 语义变化；新 foreignObject 形态 | 未触发 | |
+| 0025 | v0.6.0 后 M4 发现某条 §3.5 不可实现 | 未触发 | |
+| 0026 | v1.1 真机 8 向缩放/最大化异常 | 未触发 | v1.1 未开始 |
+| 0027 | v0.7.0 发现 §3.1/§3.5 条款不可实现；M4 dogfood 暴露语法呈现问题 | 未触发 | |
+| 0028 | M4 dogfood 暴露语法问题；v0.44 条款不可实现 | 未触发 | |
+| 0029 | 需要「整篇文档级」章节编号开关；关闭态与 `{-}` 分歧 | 未触发 | 应用级开关已够 |
+| 0030 | 高密度视图失去结构感；**字体随包受阻** | **已触发·未处置** | ① 高密度视图：M3f 已补区域线，**数据表格专属结构线仍未开** → 推 0.11.0；② **字体随包受阻**：v0.10.0 未交付、承诺已改期 M4 → 见 B14，ADR-0030 字体条款待 M4 回修 |
+| 0031 | 补丁被用来装小版本能力（判据被绕过）；`branch-` 前缀与 CI glob 冲突 | **已触发·未处置** | v0.9.1 未合入、未打 tag，判据被绕过 → 见 §0.1，推 M4 收口 |
+| 0032 | 改用 PR 流程；CI 恢复视觉回归信号 | 未触发 | CI 仍不跑 release 层 |
+| 0033 | 数据表格单开一类结构线 | 未触发 | 沿用 ADR-0030 的重估点 |
+
+## 已接受的债（不再追踪）
+
+| 项 | 理由 |
+|---|---|
+| 4 个零引用 binding | ts-rs 完整镜像；删除会与「bindings 漂移」门禁脱钩 |
+| `Actor::Plugin` / `plugins_enabled` / `CommandVisibility` 未消费 | ADR-0007 / ADR-0011 刻意冻结的插件接缝；`architecture.md:167`「立边界，不建运行时」 |
+| `LEGACY_ALLOW` 剩余 9 条 | 语义必要（visually-hidden `-1px`、透明占位、虚线环、3px callout 色条等） |
+| 已入库证据早于当前脚本（B37） | 证据是历史快照，按维护规则 8 不重写 |
+| `m3e/results.md` / `m1a/results.md` 中的过期数字（B9 / B14） | 历史档案，不重写；改期事实记本台账 |
+| `dogfood/` 已跟踪 | 被 5 处验收脚本强依赖，迁移需独立评估 |
+| 只跑 commit 层的路径（G10） | 门禁分层是 ADR-0032 的设计取舍 |
+| `blockIds.ts:178` 已知缺口（C22） | 铁律 6 的已知偏差，需独立里程碑 |

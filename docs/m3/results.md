@@ -1,5 +1,7 @@
 # M3 结果档案（v0.5.0）
 
+> **归档说明**：本文件是 M3 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 2026-12-06 · 性能、残余与 M4 输入的唯一维护处 · 总验收见 [acceptance.md](acceptance.md)
 > 证据分级：**E1** 真实应用 + 真实 vault + 磁盘/审计；**E2** 内核/会话；**E3** bench/模拟。
 > 证据目录：[evidence/v0.5.0/](evidence/v0.5.0/)；不覆盖 `docs/m1a/`、`docs/m1b/`、`docs/m2/` 证据。

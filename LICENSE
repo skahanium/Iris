@@ -1,0 +1,9 @@
+# 许可
+
+Copyright (c) 2026 skahanium. **All rights reserved.**
+
+本仓库当前**未授予任何开源许可**——这是 v0.10.x 的临时状态，不是最终决定。
+
+- 项目自身的发布许可在 v1.0 定型（[docs/roadmap.md](docs/roadmap.md) §2「发布标准 · v1.0 · macOS」第 6 条：「许可协议确定」）。
+- 在许可确定之前，默认适用著作权法：未经版权持有人书面许可，不得复制、修改、分发或再许可本仓库的代码与文档。
+- 第三方组件（随安装包分发的 Pandoc、字体，以及编译期内嵌的 typst 等 crate）**各自适用其原有许可**，清单与义务见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。本文件不改变、也不限制这些第三方许可赋予你的权利。

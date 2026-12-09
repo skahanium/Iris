@@ -1,5 +1,7 @@
 # M1b macOS 验收档案（v0.3.0）
 
+> **归档说明**：本文件是 M1b 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 日期：2026-12-01 · 结论：**M1b（macOS）技术验收通过**；DoD 的“100 条真实文献”为 **PARTIAL / curated**（120 条人工语料）；release 端到端冷启动为 **PARTIAL**；真实个人 dogfood 顺延 M4；Windows 未实测。验收后自检修复走 **v0.3.1** 补丁分支（见 §5.7–9），不动 v0.3.0 tag。
 > 机器：Apple Silicon（M 系，16GB）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟
 > 基线：`v0.3.0` 版本分支（S0–S6）· 契约：[spec](../spec.md)（v0.24）· [commands](../commands.md) · [platforms](../platforms.md)

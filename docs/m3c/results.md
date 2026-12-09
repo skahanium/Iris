@@ -1,5 +1,7 @@
 # M3c 结果档案（v0.7.0 · 收口补丁 v0.7.1 · 订正补丁 v0.7.2 / v0.7.3 / v0.7.4）
 
+> **归档说明**：本文件是 M3c 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 2026-12-08 · 性能、残余与 M4 输入的唯一维护处 · 总验收见 [acceptance.md](acceptance.md)
 > 证据分级：**E1** 真实应用 + 真实 vault + 磁盘/审计；**E2** 内核/会话；**E3** bench/模拟。
 > 证据目录：`docs/m3/evidence/v0.7.1/`（`gates.txt` / `perf-gui/` / `visual-baseline/` / `shell-tabs/` / `m2-settings/`）与 `docs/m3/evidence/v0.7.2/`（订正补丁的 perf 复测与长文输入延迟）；不覆盖 `docs/m1a/`、`docs/m1b/`、`docs/m2/`、`docs/m3/evidence/v0.5.0…v0.7.0` 证据。

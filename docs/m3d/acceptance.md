@@ -1,5 +1,7 @@
 # M3d 验收档案（v0.8.0）
 
+> **归档说明**：本文件是 M3d 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 日期：2026-12-08 · 结论：**实现与证据已完成，门禁收口中**——本表是 M3d 唯一 pass/fail/证据矩阵，性能与残余只在 [results.md](results.md)。
 > 机器：Apple Silicon（M 系）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟。
 > 基线：`v0.8.0` 版本分支 · 契约：[spec](../spec.md)（v0.45）· [commands](../commands.md) · [platforms](../platforms.md) · [ADR-0029](../decisions.md)

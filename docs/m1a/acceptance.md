@@ -1,5 +1,7 @@
 # M1a macOS 验收档案（v0.2.6）
 
+> **归档说明**：本文件是 M1a 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 日期：2026-11-30 · 结论：**M1a（macOS）技术验收通过；v0.2.6 自检补丁通过；release 冷启动与真实 dogfood 明确为 PARTIAL**
 > 基线：`v0.2.0`–`v0.2.5` tag 不动；本档案对应 `v0.2.6` 补丁分支
 > 机器：Apple Silicon（M 系，16GB）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟

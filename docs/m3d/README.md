@@ -1,5 +1,7 @@
 # M3d 入口：偏好与呈现开关（v0.8.0）
 
+> **归档说明**：本文件是 M3d 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 状态：**v0.8.0（本分支）进行中**——设置面板新增「章节编号」开关（**默认关**），编辑器 / 交叉引用 / 导出三处同源关闭。验收矩阵见 [acceptance.md](acceptance.md)，性能/残余/M4 输入见 [results.md](results.md)。
 > 前置：M3c（v0.7.0–v0.7.4）已合入 `main` 并打 annotated tag、同名分支已删除（[m3c/README.md](../m3c/README.md)）。
 > 契约：[spec.md](../spec.md)（v0.45）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3d](../roadmap.md) · [ADR-0029](../decisions.md)

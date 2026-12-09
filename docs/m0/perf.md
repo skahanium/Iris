@@ -1,5 +1,7 @@
 # M0 性能记录
 
+> **归档说明**：本文件是 M0 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 口径以 [spec §4](../spec.md) 为准；测量必须 release + 固定脚本。debug 数值只作观察。
 > 机器：Apple Silicon（M 系）· 日期：2026-11-26
 

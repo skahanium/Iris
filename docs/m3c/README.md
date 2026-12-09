@@ -1,5 +1,7 @@
 # M3c 入口：编辑器语法体系（v0.7.0 · 收口补丁 v0.7.1）
 
+> **归档说明**：本文件是 M3c 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 状态：**M3c 主体 `v0.7.0` 已合入 `main` 并打 annotated tag、同名分支已删除；收口补丁 `v0.7.1`（本分支）完成门禁先行、契约收口、实现修复与验收闭环**。验收矩阵见 [acceptance.md](acceptance.md)，性能/残余/M4 输入见 [results.md](results.md)。
 > 前置：M3（v0.5.0，macOS 技术验收通过）及其后 v0.5.1 / v0.5.2 / v0.6.0 / v0.6.1 / v0.6.2 收口补丁；M3c 主体决策见 [ADR-0027](../decisions.md)，本收口补丁见 [ADR-0028](../decisions.md)。
 > 契约：[spec.md](../spec.md)（v0.44）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3c](../roadmap.md)

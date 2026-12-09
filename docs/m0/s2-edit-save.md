@@ -1,5 +1,7 @@
 # S2 · 编辑与写入闸门
 
+> **归档说明**：本文件是 M0 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 所属：M0 · 依赖：S1 · 规模：2–3 天 · 状态：已完成（2026-11-26；自动验证通过，证据见 [s2-evidence.md](s2-evidence.md)；人工矩阵 1–10 全部通过）
 >
 > 契约依据：[spec §2.3 / §3.1 / §3.4 / I7–I9](../spec.md)、[commands](../commands.md)

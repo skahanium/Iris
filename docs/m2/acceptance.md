@@ -1,5 +1,7 @@
 # M2 macOS 验收档案（v0.4.0）
 
+> **归档说明**：本文件是 M2 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 日期：2026-12-03（2026-12-04 复核）· 结论：**M2（macOS）技术验收通过，但 v0.4.0 的验收记录与实测存在偏差，由 v0.4.1 收口**；10 查询 DoD **PASS（金样 11/11 + `dogfood/m1b` 120 条 curated 语料全量执行，非真实个人 dogfood）**；视图文件 git 版本化 **PASS（证据为脚本自造 fixture，见 results §2）**；真实个人 dogfood 顺延 M4；Windows 未实测（platforms 承诺 v1.1）。S0–S3/S4 自检修复分别入册 spec v0.29/v0.30；v0.4.1 的契约修订入册 spec v0.31 / ADR-0015。
 > 机器：Apple Silicon（M 系）· macOS · E1 = debug 真实应用，E2 = 内核/会话，E3 = bench/模拟
 > 基线：`v0.4.0` 版本分支（S0–S6）· 契约：[spec](../spec.md)（v0.30 → v0.31）· [commands](../commands.md) · [platforms](../platforms.md)

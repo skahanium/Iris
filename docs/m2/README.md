@@ -1,5 +1,7 @@
 # M2 入口：视图与设置（v0.4.0）
 
+> **归档说明**：本文件是 M2 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 状态：**S0–S6 完成（2026-12-03）**。DoD 10/10 + git 版本化、E1 成功路径 + 失败注入、性能观测、acceptance/results/evidence 齐备。合入 `main` + tag 见 [results.md](results.md) §5；M3 入口从本文件接续。分步计划、决策与验收口径见 [plan.md](plan.md)；本文件只保留入口、范围与契约门槛。
 > 前置：M1b v0.3.1 收口（[M1b acceptance](../m1b/acceptance.md)）；分支已从 `main` 新建 `v0.4.0`，版本 0.4.0。
 > 契约：[spec.md](../spec.md)（v0.30）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M2](../roadmap.md)

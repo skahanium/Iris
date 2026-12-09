@@ -17,15 +17,14 @@
 | `app.openVault` | path | 打开文件夹为 vault | 内部 | M0 |
 | `app.about` | — | 显示版本与构建信息 | 公共 | M0 |
 | `doc.create` | folder, name, content? | 新建文档 | 公共 | M0 |
-| `folder.create` | folder?, name | 在当前文件夹下新建单层文件夹；must-not-exist | 内部 | v0.2.3 |
+| `folder.create` | folder?, name | 在当前文件夹下新建单层文件夹；must-not-exist（v0.2.3 交付，内核 `milestone` 记 `M1a`） | 内部 | M1a |
 | `doc.openQuickly` | query? | 宿主 UI：请求打开快速打开面板，返回 `{action:"quickOpen",query?}`；候选来自 `doc_list` | 内部 | M0 |
 | `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
 | `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
 | `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制） | 内部 | v0.4.1 |
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；M2 薄壳） | 内部 | M2 |
-| `editor.toggleSource` | — | 源码模式切换 | 公共 | M1a |
-| `editor.focusMode` | on? | 专注模式 | 公共 | M4 |
+| `editor.toggleSource` | — | 切换源码模式（显示/隐藏块 ID 等语法标记；只改装饰，不改文档） | 公共 | M1a |
 | `search.fullText` | query, limit? | 全库检索 | 公共 | M1b |
 | `link.insert` | sourceDoc, targetDoc, targetBlock?, text? | 插入标准文档链接 / 块引用；块地址首次引用经 block.freeze | 公共 | M1a |
 | `block.freeze` | doc, address | 冻结块 ID | 内部 | M1a |
@@ -34,13 +33,13 @@
 | `doc.rename` | path, newName | 重命名文件并重写全库链接 | 公共 | M1b |
 | `doc.move` | path, newFolder | 移动文件并重写全库链接 | 公共 | M1b |
 | `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1b |
-| `view.create` | folder, name | 新建视图 | 公共 | M2 |
-| `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 |
+| `view.create` | folder, name, row_type? | 新建视图（v0.4.1 增可选 `row_type`，声明新建行的类型） | 公共 | M2 S5 |
+| `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 S5 |
 | `view.state` | viewPath, columns?, sort?, clearSort?, collapse? | 写视图本地状态（列宽/排序/折叠，落 `.iris/view_state.json`） | 内部 | M2 S3 |
 | `property.set` | doc, key, value, expectedHash | 写回属性 | 内部 | M1b |
-| `export.docx` | doc, dest, assets?, numbering? | 导出 docx（assets 为 mermaid SVG 资源，见 M3 S0 冻结；`numbering` 见 v0.8.0 增补） | 公共 | M3 |
-| `export.pdf` | doc, dest, assets?, numbering? | 导出 PDF（同上） | 公共 | M3 |
-| `export.typst` | doc, dest, assets?, numbering? | 导出 Typst 源（调试与黄金样例） | 内部 | M3 |
+| `export.docx` | doc, dest, assets?, numbering? | 导出 docx（assets 为 mermaid SVG 资源，见 M3 S0 冻结；`numbering` 见 v0.8.0 增补） | 公共 | M3 S2 |
+| `export.pdf` | doc, dest, assets?, numbering? | 导出 PDF（同上） | 公共 | M3 S2 |
+| `export.typst` | doc, dest, assets?, numbering? | 导出 Typst 源（调试与黄金样例） | 内部 | M3 S2 |
 | `table.mergeCells` | — | 合并表格组件中当前选中的连续单元格；产生合并时升格为 HTML table 块（spec §2.7，合并不丢） | 公共 | M3 |
 | `table.splitCell` | — | 拆分当前单元格的合并；全部合并拆除且可由 GFM 表达时降格回 GFM 表格 | 公共 | M3 |
 | `table.insertRowAbove` | — | 在当前行上方插入空行 | 公共 | M3 |
@@ -51,6 +50,14 @@
 | `table.deleteCol` | — | 删除当前列 | 公共 | M3 |
 
 说明：`app.openSettings` 在 M0 不注册；M2 薄壳实现时登记并出现在命令面板，避免提前出现“看似可用但执行报错”。
+
+**计划中（未注册，不进 `command_list`）**：
+
+| ID | 参数 | 作用 | 可见性 | 里程碑 |
+|---|---|---|---|---|
+| `editor.focusMode` | on? | 专注模式 | 公共 | M4 |
+
+> 未注册的命令不得出现在命令面板（`command_list` 走 `registry()`），否则与「宿主可列出并执行全部命令」冲突（[debt.md](debt.md) B7）。
 
 ## 宿主 UI 行为（不新增命令）
 
@@ -83,6 +90,9 @@
 | `view_query` | viewPath | 单视图查询（行/列/结构化错误与警告）；非视图 `NOT_FOUND` | M2 S2 |
 | `view_state_get` | — | 视图本地状态（`.iris/view_state.json`；坏文件回默认） | M2 S3 |
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
+| `command_list` | context? | 可用命令清单（按 `when` 谓词过滤；可见性不约束宿主） | M0 |
+| `command_execute` | id, params, context? | **唯一写通道**：执行注册表命令，返回 `{ok, code, value}` 封套 | M0 |
+| `asset_url` | path | 附件显示 URL（Tauri asset 协议，scope 按附件目录动态放行；ADR-0022） | v0.5.0 |
 
 ## 窗口 chrome（宿主 UI，不新增 IPC）
 

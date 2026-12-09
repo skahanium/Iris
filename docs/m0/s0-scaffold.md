@@ -1,5 +1,7 @@
 # S0 · 环境骨架
 
+> **归档说明**：本文件是 M0 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 所属：M0 · 依赖：无 · 规模：0.5–1 天 · 状态：**M0 macOS 完成**（2026-11-27；⌘K 7 条命令、CI/边界/构建均实测）
 >
 > 契约依据：[spec](../spec.md)、[architecture](../architecture.md)、[commands](../commands.md)
