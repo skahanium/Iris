@@ -145,6 +145,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-px);
+  /* 行内 --depth 由 FileTree.tsx 注入；容器上给缺省 0，未注入时 calc 仍成立 */
+  --depth: 0;
 }
 
 .focusBack {
@@ -173,7 +175,17 @@
   transform: rotate(180deg);
 }
 
-/* 文件夹行与文件行共用行高与内边距，层级只由缩进表达 */
+/*
+ * 文件夹行与文件行共用行高与内边距，层级只由缩进表达。
+ *
+ * `flex: none` 不是可选项：`.treeScroll` 是 column-flex + overflow:auto，行只写
+ * `height: var(--row-h)` 时，内容一溢出就被 flex-shrink 压到 min-height:auto（内容
+ * 高度）——实测文件夹行 20.5px、文件行 29px（后者被 28px 的 .rowAction 撑住），与
+ * spec §3.5「界面尺度」树行/文件行 32px 冲突，且行高随条目数漂移（不溢出时才是 32px）。
+ *
+ * 缩进由行内 `--depth` 乘 `--tree-indent` 得到；此前那三档 `[data-depth]` 规则被
+ * TSX 的内联 paddingLeft 覆盖，从未生效，已删。
+ */
 .folder,
 .cursorFolder,
 .selectedFolder,
@@ -183,8 +195,9 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  flex: none;
   height: var(--row-h);
-  padding: 0 var(--sp-2);
+  padding: 0 var(--sp-2) 0 calc(var(--sp-1) + var(--depth) * var(--tree-indent));
   border-radius: var(--r-1);
   font-size: var(--fs-13);
   letter-spacing: 0.02em;
@@ -198,31 +211,20 @@
     box-shadow var(--dur-fast) var(--ease);
 }
 
-.folder[data-depth="1"],
-.cursorFolder[data-depth="1"],
-.selectedFolder[data-depth="1"],
-.doc[data-depth="1"],
-.cursorDoc[data-depth="1"],
-.selectedDoc[data-depth="1"] {
-  padding-left: var(--sp-5);
+/* 文件夹是主导航，用墨色档；文件行保持次要文字色——层级不再只靠缩进 */
+.folder,
+.cursorFolder {
+  color: var(--ink);
 }
 
-.folder[data-depth="2"],
-.cursorFolder[data-depth="2"],
-.selectedFolder[data-depth="2"],
-.doc[data-depth="2"],
-.cursorDoc[data-depth="2"],
-.selectedDoc[data-depth="2"] {
-  padding-left: var(--sp-8);
-}
-
-.folder[data-depth="3"],
-.cursorFolder[data-depth="3"],
-.selectedFolder[data-depth="3"],
-.doc[data-depth="3"],
-.cursorDoc[data-depth="3"],
-.selectedDoc[data-depth="3"] {
-  padding-left: var(--sp-10);
+/*
+ * 分组：一级文件夹行之前留一档间距。只加在文件夹行——文件行若加，
+ * `accept-m1b-properties.sh` 按「相邻两行只差一个行高」取第二行坐标会点空。
+ */
+.folder[data-depth="0"]:not(:first-child),
+.cursorFolder[data-depth="0"]:not(:first-child),
+.selectedFolder[data-depth="0"]:not(:first-child) {
+  margin-top: var(--sp-1);
 }
 
 .folder:hover,

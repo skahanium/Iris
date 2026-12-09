@@ -71,7 +71,7 @@
 | `outline` | doc | 文档大纲（标题层级/文本/地址/起点） | S4 |
 | `missing_assets` | doc | 缺失附件清单（图片/非 md 目标，raw + 路径） | S4 |
 | `invalid_links` | doc | 非法链接清单（路径逃逸/绝对路径等，raw + 路径） | v0.2.1 |
-| `file_list` | folder? | 文件清单：entries（md + 常见附件，含 size/mtime）+ folders（含空目录）+ warnings | S5/v0.2.3 |
+| `file_list` | folder? | 文件清单：entries（md + 常见附件，含 size/mtime）+ folders（含空目录）+ warnings；**不含 AppleDouble `._*` 与 `.DS_Store`**（v0.9.1，spec §2.2） | S5/v0.2.3 |
 | `link_candidates` | doc, query, limit? | `[[` 补全候选 | S2 |
 | `links_for_source` | doc | 来源文档链接清单（含悬空；**v0.35 起追加 frontmatter `note_ref`/`note_refs` 出链**，见下） | S1 |
 | `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空；note_ref 记录的 `status` 按目标是否存在计算） | S1 |

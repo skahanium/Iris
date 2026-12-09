@@ -203,6 +203,8 @@ textarea {
   --panel-tab-h: 38px;
   --row-h: 32px; /* 侧栏行 / 文件行（此前 28px：表格密度，不是阅读密度） */
   --table-row-h: 32px; /* 表格行高带：与 --row-h 同值但语义不同，不复用 */
+  /* 文件树每级缩进步进（由行的 --depth 乘出来）；与 caret 16px 同量级，一级 ≈ 一个 caret 宽 */
+  --tree-indent: 14px;
   --statusbar-h: 30px;
   --control-h: 30px; /* 标准控件：按钮 / 输入框 / 分段控件 */
   --control-h-lg: 36px; /* 主行动按钮（首次启动 CTA） */

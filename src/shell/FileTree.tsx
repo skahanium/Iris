@@ -3,7 +3,7 @@
 // 数据来自全库 file_list；排序 / 筛选 / 展开态等能力在此层收口。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { FileEntry } from "../ipc/bindings/FileEntry";
 import type { ScanWarning } from "../ipc/bindings/ScanWarning";
 import {
@@ -1170,7 +1170,7 @@ function FolderRow({
       className={
         selected ? styles.selectedFolder : cursor ? styles.cursorFolder : styles.folder
       }
-      style={{ paddingLeft: Math.min(depth, 8) * 14 + 4 }}
+      style={{ "--depth": Math.min(depth, 8) } as CSSProperties}
       title={path}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
@@ -1238,6 +1238,7 @@ function FileRow({
       className={
         selected ? styles.selectedDoc : cursor ? styles.cursorDoc : styles.doc
       }
+      style={{ "--depth": Math.min(depth, 8) } as CSSProperties}
       title={entry.rel_path}
       onClick={onActivate}
       onContextMenu={(event) => {
@@ -1249,6 +1250,8 @@ function FileRow({
         );
       }}
     >
+      {/* 文件行没有 caret，但必须占同样的位——否则子文件的图标会落到父文件夹图标的左边，层级反了 */}
+      <span className={styles.caretSpacer} aria-hidden="true" />
       {badge ? <span className={styles.ext}>{badge}</span> : <FileTextIcon />}
       <span className={styles.fileName}>{fileTitle(entry.rel_path)}</span>
       <Button

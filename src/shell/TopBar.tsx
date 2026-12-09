@@ -124,7 +124,7 @@ export function TopBar({
       {onOpenVault && (
         <Button size="icon"
           type="button"
-          className={`${styles.iconButton} ${styles.openVault}`}
+          className={styles.iconButton}
           onClick={onOpenVault}
           aria-label="打开文件夹…"
           title="打开文件夹…（Ctrl+O）"

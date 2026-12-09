@@ -167,7 +167,12 @@ fn is_watched(root: &Path, path: &Path) -> bool {
         .file_name()
         .map(|n| n.to_string_lossy())
         .unwrap_or_default();
-    if name == "node_modules" || (name.starts_with('.') && !is_md(&name)) {
+    // 与扫描同口径：AppleDouble / `.DS_Store` 不监听——否则增量事件仍会 index_file
+    // 写一行 parse_error，再被 scan_vault 的对账删掉，两边打架。
+    if name == "node_modules"
+        || (name.starts_with('.') && !is_md(&name))
+        || crate::path::is_ignored_file_name(&name)
+    {
         return false;
     }
     true
@@ -808,6 +813,17 @@ mod tests {
             ".hidden.md 应被监听收录"
         );
         assert!(!env.index.lock().unwrap().contains(".skip/y.md"));
+    }
+
+    /// AppleDouble / `.DS_Store` 不监听（与扫描同口径）；`.hidden.md` 仍监听。
+    #[test]
+    fn appledouble_and_ds_store_are_not_watched() {
+        let root = std::path::Path::new("/vault");
+        assert!(!super::is_watched(root, &root.join("._a.md")));
+        assert!(!super::is_watched(root, &root.join("sub/._b.md")));
+        assert!(!super::is_watched(root, &root.join(".DS_Store")));
+        assert!(super::is_watched(root, &root.join(".hidden.md")));
+        assert!(super::is_watched(root, &root.join("a.md")));
     }
 
     #[test]

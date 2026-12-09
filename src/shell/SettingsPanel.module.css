@@ -40,6 +40,8 @@
 .navItem {
   display: flex;
   align-items: center;
+  /* `.nav` 是 column-flex + overflow-y:auto：不显式不收缩，条目一多就会被压到内容高度 */
+  flex: none;
   height: var(--row-h);
   padding: 0 var(--sp-2);
   border: 0;
@@ -247,7 +249,8 @@
 }
 
 .value {
-  min-width: 56px;
+  /* 收窄到刚好容纳最长值（「96 字」约 33px）：此前 56px 右对齐让数值与滑杆之间空出 ~23px */
+  min-width: 40px;
   text-align: right;
   font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;

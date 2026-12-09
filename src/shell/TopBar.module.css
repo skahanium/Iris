@@ -3,7 +3,12 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 0;
+  /*
+   * 元素间距统一走 gap（方向稿 direction-v0.9.html 的 .titlebar 同为 8px）。此前是
+   * `gap: 0` + 各元素各自 margin-left/right：实测左簇图标中心距 32 / 48px、搜索胶囊与
+   * 面板开关按钮 0 间距——同一行里三种节奏。现在只有一处口径。
+   */
+  gap: var(--sp-2);
   padding: 0 var(--sp-2) 0 var(--traffic-lights-w);
   /* v0.9.0：删掉 border-bottom——顶栏（--shell）与正文（--paper）的面差就是分隔 */
   background: var(--shell);
@@ -50,14 +55,17 @@
   gap: var(--sp-1);
   height: 100%;
   min-width: 0;
-  margin-left: var(--sp-3);
-  margin-right: var(--sp-2);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
 }
 
 .tabs::-webkit-scrollbar {
+  display: none;
+}
+
+/* 没有打开的文档时不占位：空标签栏留着会在 gap 两侧各白吃 8px，左簇图标间距又参差 */
+.tabs:empty {
   display: none;
 }
 
@@ -193,7 +201,6 @@
   align-items: center;
   gap: var(--sp-2);
   height: var(--control-h);
-  margin-left: var(--sp-2);
   padding: 0 var(--sp-2) 0 var(--sp-3);
   border: none;
   border-radius: var(--r-pill);
@@ -241,23 +248,16 @@
   .cmdPill kbd {
     display: none;
   }
-
-  .tabs {
-    margin-left: var(--sp-2);
-    margin-right: var(--sp-1);
-  }
 }
 
 /*
  * Windows 自绘标题栏（ADR-0026）：没有红绿灯让位，顶栏左内边距回到常规间距；
- * 右侧窗口控制簇贴边，占满 44px 顶栏高度（命中区 46×44 ≥ 24×24）。
+ * 右侧窗口控制簇贴边（占满 44px 顶栏高度，命中区 46×44 ≥ 24×24）——基础 padding 的
+ * 右侧 8px 会把关闭按钮推离窗口边缘约 7px，与「控制簇贴边」不符。
  */
 .bar[data-platform="windows"] {
   padding-left: var(--sp-2);
-}
-
-.openVault {
-  margin-left: var(--sp-1);
+  padding-right: 0;
 }
 
 .windowControls {
@@ -265,7 +265,6 @@
   align-items: stretch;
   flex-shrink: 0;
   height: 100%;
-  margin-left: var(--sp-2);
 }
 
 .captionButton {

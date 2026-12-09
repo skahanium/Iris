@@ -12,7 +12,8 @@ use walkdir::WalkDir;
 
 use crate::error::CoreError;
 use crate::path::{
-    is_md, mtime_ms, normalize_nfc, rel_path_string, resolve_read_target, validate_rel_path,
+    is_ignored_file_name, is_md, mtime_ms, normalize_nfc, rel_path_string, resolve_read_target,
+    validate_rel_path,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -206,6 +207,11 @@ pub fn scan_vault(root: &Path) -> Result<VaultInfo, CoreError> {
                 continue;
             }
         };
+        // AppleDouble / `.DS_Store` 伴生文件：不读、不索引、不进清单。必须拦在 `is_md`
+        // 之前——否则 `._x.md` 会先落一条 InvalidName 警告再被收走。
+        if is_ignored_file_name(rel_str.rsplit('/').next().unwrap_or(&rel_str)) {
+            continue;
+        }
         if !is_md(&rel_str) {
             continue;
         }
@@ -376,6 +382,10 @@ pub fn list_files(root: &Path, folder: Option<&str>) -> Result<FileList, CoreErr
                 continue;
             }
         };
+        // 与 scan_vault 同口径：伴生文件在 kind 判定之前就跳过（md 与附件都跳）。
+        if is_ignored_file_name(rel_str.rsplit('/').next().unwrap_or(&rel_str)) {
+            continue;
+        }
         let kind = if is_md(&rel_str) {
             FileKind::Md
         } else if is_attachment(&rel_str) {
@@ -644,6 +654,38 @@ mod tests {
         let info = scan_vault(Path::new(&v.path())).unwrap();
         let rels: Vec<&str> = info.docs.iter().map(|d| d.rel_path.as_str()).collect();
         assert_eq!(rels, vec![".dot-file.md", "a.md", "sub/b.md"]);
+    }
+
+    /// AppleDouble（`._*`）与 `.DS_Store` 一律不收；`._` 之外的 dot 文件仍收。
+    #[test]
+    fn scan_skips_appledouble_and_ds_store() {
+        let v = TempVault::new();
+        v.write("a.md", b"# a");
+        // AppleDouble 文件头（magic 0x00051607），非 UTF-8
+        v.write("._a.md", b"\x00\x05\x16\x07");
+        v.write("sub/._b.md", b"\x00\x05\x16\x07");
+        v.write(".DS_Store", b"x");
+        v.write(".dot-file.md", b"x");
+
+        let info = scan_vault(Path::new(&v.path())).unwrap();
+        let rels: Vec<&str> = info.docs.iter().map(|d| d.rel_path.as_str()).collect();
+        assert_eq!(rels, vec![".dot-file.md", "a.md"]);
+    }
+
+    #[test]
+    fn list_files_skips_appledouble_and_ds_store() {
+        let v = TempVault::new();
+        v.write("a.md", b"# a");
+        v.write("assets/fig.png", b"png");
+        v.write("._a.md", b"\x00\x05\x16\x07");
+        v.write("assets/._fig.png", b"\x00\x05\x16\x07");
+        v.write(".DS_Store", b"x");
+
+        let list = list_files(Path::new(&v.path()), None).unwrap();
+        let paths: Vec<&str> = list.entries.iter().map(|e| e.rel_path.as_str()).collect();
+        assert_eq!(paths, vec!["a.md", "assets/fig.png"]);
+        // 伴生文件不产生任何警告（它们不是「读取失败」，是按口径无视）
+        assert!(list.warnings.is_empty(), "{:?}", list.warnings);
     }
 
     #[test]
