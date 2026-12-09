@@ -1,7 +1,7 @@
 # M3f 施工计划：v0.10.1（纯文档补丁）+ v0.10.2（代码补丁）
 
 > 契约：[spec.md](../spec.md)（v0.47）· [commands.md](../commands.md) · [platforms.md](../platforms.md)· [roadmap §M3f / §1.3](../roadmap.md) · [debt.md](../debt.md)（债台账）· [ADR-0034](../decisions.md)（补丁口径）· [ADR-0035](../decisions.md)（0.10.x 不做设计语言修订）
-> 前置：v0.10.0（M3f 区域结构线）已完成实现、待验收；v0.9.1 的 8 个提交**未合入 `main`、未打 tag**（[debt.md](../debt.md) §0.1，M4 收口）。
+> 前置：v0.10.0（M3f 区域结构线）实现完成；v0.9.1 / v0.10.0 / v0.10.1 / v0.10.2 已于 2026-12-10 线性合入 `main` 并打 annotated tag（[debt.md](../debt.md) §0.1）。
 > 完整方案与调查证据见 [PLAN-v0.10.1-v0.10.2.md](../../PLAN-v0.10.1-v0.10.2.md)（规划提案；落地后本文件为准）。
 
 ## 1. 范围
