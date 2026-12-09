@@ -54,7 +54,7 @@
 | 项目 | 结果 | 证据 |
 |---|---|---|
 | `scripts/gates.sh` 28 步全绿、零 SKIP | 见 results.md | `docs/m3/evidence/v0.9.0/gates.txt` |
-| **红绿灯与 44px 栏中心对齐**（|偏差| ≤ 1 CSS px） | **偏差 0.00 CSS px**（顶栏 88 图像像素 / 44 CSS px；灯中心距窗口顶实测 22 CSS px，与 tao 常量 `y − 2.5` 预测完全一致） | `docs/m3/evidence/v0.9.0/chrome-geometry.{json,png}` |
+| **红绿灯与 44px 栏中心对齐**（|偏差| ≤ 1 CSS px） | **偏差 0.25 CSS px**（顶栏 88 图像像素 / 44 CSS px；灯中心距窗口顶实测 22.25 CSS px，tao 常量 `y − 2.5` 预测 22）——首轮报的 0.00 是测量判据的偏差（判据只认灯的上半、中心被拉高），已修并加三灯 y 一致性自检 | `docs/m3/evidence/v0.9.0/chrome-geometry.{json,png}` |
 | **`accept-shell-tree.sh`**（单窗格递归树结构与能力） | PASS | `docs/m3/evidence/v0.9.0/m1a-shell-tree.{jsonl,txt}` + `m1a-tree-*.png` |
 | **`accept-shell-tabs.sh`**（主壳 / 文档标签几何与交互） | PASS | `docs/m3/evidence/v0.9.0/m1a-shell-tabs.{jsonl,txt}` + `m1a-tabs-*.png` |
 | **`accept-m2-settings-headless.sh`**（设置跨重启持久化、不写 vault） | PASS（`ok=E1-degraded`；窗口级由下一行覆盖） | `docs/m3/evidence/v0.9.0/m2-settings-headless-*` |
