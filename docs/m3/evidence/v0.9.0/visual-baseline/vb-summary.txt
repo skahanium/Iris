@@ -1,8 +1,8 @@
 视觉基线发布门（真实应用 + WKWebView）
-date=2026-12-08T17:57:12Z
-head=b89c9f8
+date=2026-12-09T00:16:25Z
+head=a447cb5
 branch=v0.9.0
-tree=1647c9f
+tree=2ada6b6
 dirty=no
 capture_method_shell=window-id
 capture_method_panel=window-id
