@@ -112,13 +112,19 @@ g = geos[-1]
 # v0.9.0（spec §3.5「界面尺度」v0.46）：顶栏 44px（此前 38），标签由固定 168×30 改为
 # 自适应 120–230 × 顶栏全高；图标按钮视觉尺寸 --icon-btn=28，命中区由组件 ::after 保证
 # ≥24×24——spec 要求的是「≥24」，此前写死 24 会把「放大图标按钮」误判为失败。
+#
+# v0.10.0（spec §3.5「结构」v0.47 / ADR-0033）：顶栏底边是 1px 区域线，计入 border-box
+# （`bar.h` 仍是 44），标签占的是**内容盒**（44 − 1 = 43）。下面两条判据由「与 bar.h 相等 /
+# 以 bar.h/2 为中心」改为「与内容盒相等 / 以内容盒中心为准」；区域线宽度若变化，这两条与
+# `bar.h == 44` 一并需要复核。
+BAR_CONTENT_H = g["bar"]["h"] - 1
 assert abs(g["bar"]["h"] - 44) < 0.5, g
 assert 120 - 0.5 <= g["tab"]["w"] <= 230 + 0.5, g
-assert abs(g["tab"]["h"] - g["bar"]["h"]) < 0.5, g
+assert abs(g["tab"]["h"] - BAR_CONTENT_H) < 0.5, g
 assert g["sidebarToggle"]["w"] >= 24 - 0.5, g
 assert g["newNote"]["w"] >= 24 - 0.5, g
 assert g["panelButton"]["h"] >= 24 - 0.5, g
-assert abs((g["tab"]["y"] + g["tab"]["h"] / 2) - g["bar"]["h"] / 2) < 1.5, g
+assert abs((g["tab"]["y"] + g["tab"]["h"] / 2) - BAR_CONTENT_H / 2) < 1.5, g
 PY
 
 # 1) 打开 b → 两个标签。
