@@ -226,4 +226,5 @@
 - **能力面入口**：顶栏全文检索 / 导出按钮；视图落点选择弹窗；文件行修改时间；筛选框语法提示；状态栏去重复篇数。
 - **动效**：toast 退场 `--ease-in`；光标闪烁 `--dur-caret` + `--ease-caret`（减少动态效果下常亮）。
 - **注释失真**：`breakpoints.ts` / `export/mod.rs` / 两处 160ms 全部订正。
-- **仍待**：60 张视觉基线在基线机重拍 + `--threshold 0` 复验（本机不可执行）；`width/height` 尺寸阶梯（B39）推 0.11.0。
+- **已完成**：60 张视觉基线重拍（`--update` → UPDATED=60）+ `--threshold 0` 复验 OK=60（证据 `docs/m3f/evidence/v0.10.2/visual-baseline.txt`）；PLAN §8.2 手工验收 15 项机械化为 16 条断言全部 PASS（`manual-acceptance.txt`）；`gates --tier release` 28 步 failed=0 skipped=0（`gates.txt` 入库）。
+- **仍待**：`width/height` 尺寸阶梯（B39）与设计语言修订（ADR-0035）推 0.11.0。

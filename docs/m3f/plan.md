@@ -83,7 +83,8 @@
 - **v0.10.2（代码）已完成**：`--tier commit` 18 步 + `--tier behavior` 9 步全绿、零 SKIP
   （`MIMO_PYTHON` 指向带 pypdf 的 venv 后黄金样例 PDF 文本层对拍通过）；前端 60 个测试文件
   659 通过 / 1 skipped。
-- 基线：60 张视觉基线仍未重拍（本机不可执行，见 §5 已知残余）。
+- 基线：60 张已重拍 + `--threshold 0` 复验 OK=60；`gates --tier release` 28 步 failed=0 skipped=0，
+  证据在 `docs/m3f/evidence/v0.10.2/`（gates.txt / visual-baseline.txt / manual-acceptance.txt）。
 
 ## 6. 已知残余
 
