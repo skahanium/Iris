@@ -51,9 +51,18 @@
   background: var(--press);
 }
 
+/*
+ * 选中（v0.9.0 S9）：**纸面上 `--raised` 是空操作**——`--raised` 与 `--paper` 同值
+ * （#fefdfb），而对话框浮层是 `--paper`，于是两个格式 chip 此前长得一模一样，用户
+ * 看不出选了哪个格式（基线 27-export-form 可见）。
+ * 纸面没有可用的「提亮」面层级，选中改用 `--shell`：与「外壳上提亮到 `--raised`」
+ * 互为镜像，仍是**面表达**、不派生自 `--accent`（规则 18）。见 spec §3.5「选中语言」。
+ */
 .formatChipOn {
-  background: var(--raised);
+  background: var(--shell);
+  border-color: var(--text-secondary);
   color: var(--ink);
+  font-weight: var(--fw-medium);
 }
 
 .dest {

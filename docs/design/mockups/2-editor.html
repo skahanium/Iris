@@ -32,15 +32,15 @@
       <div class="tabbar"><button class="tabbar-btn" aria-label="收起侧栏">«</button><div class="tab active"><span>main</span><span class="tab-close">×</span></div><button class="tab-new" aria-label="新建标签页">+</button><span class="grow"></span><button class="panel-btn" aria-label="展开面板" title="展开面板">▤</button></div>
       <div class="prose" style="position:relative">
         <!-- 页边槽：右侧窄槽，承载徽记/脚注 -->
-        <div class="margin-rail" style="position:absolute;right:-132px;top:24px;width:110px;font-family:var(--font-ui);font-size:11px;color:var(--muted);line-height:1.7">
+        <div class="margin-rail" style="position:absolute;right:-132px;top:24px;width:110px;font-family:var(--font-ui);font-size:12px;color:var(--muted);line-height:1.7">
           <div style="border-left:2px solid var(--accent);padding-left:8px">脚注预览：训练细节见附录 B。</div>
           <div style="margin-top:8px;opacity:.6">［块锚点槽］</div>
         </div>
         <h1>方法</h1>
-        <p>我们提出了一种基于注意力的序列建模方法。与基线相比，参数量降低 12%，在长序列上的吞吐提升约两倍。<span style="font-family:var(--font-mono);font-size:11px;color:var(--muted);border:1px solid var(--hairline);border-radius:4px;padding:0 3px;vertical-align:2px">^k7f2a</span></p>
+        <p>我们提出了一种基于注意力的序列建模方法。与基线相比，参数量降低 12%，在长序列上的吞吐提升约两倍。<span style="font-family:var(--font-mono);font-size:12px;color:var(--muted);border:1px solid var(--hairline);border-radius:4px;padding:0 3px;vertical-align:2px">^k7f2a</span></p>
         <p>该方法的核心是把位置编码与内容编码解耦<span style="border-bottom:1px solid var(--accent);color:var(--accent)">［引：Attention Is All You Need］</span>，使得同一编码器可以服务多种粒度的输入。</p>
         <h2>3.1 训练设置</h2>
-        <p>优化器采用 AdamW <span style="font-family:var(--font-mono);font-size:11px;color:var(--muted);border:1px solid var(--hairline);border-radius:4px;padding:0 3px;vertical-align:2px">^m3x9c</span>，学习率在前 5% 步线性升温后余弦衰减。</p>
+        <p>优化器采用 AdamW <span style="font-family:var(--font-mono);font-size:12px;color:var(--muted);border:1px solid var(--hairline);border-radius:4px;padding:0 3px;vertical-align:2px">^m3x9c</span>，学习率在前 5% 步线性升温后余弦衰减。</p>
         <p class="dimmed">光标位置：句内标记显隐，离开即隐身；行尾 ID 永远是可隐藏徽记。</p>
       </div>
     </main>

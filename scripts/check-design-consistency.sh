@@ -45,6 +45,11 @@
 #     必须等于 tokens.css 的 `--sidebar-w` / `--panel-w`。App 总是内联注入宽度，token 的
 #     值只在它不注入时才是兜底——S3 把 token 定成方向稿的 272 / 264，App 缺省却仍是
 #     260 / 240，token 从未生效。
+# 21. 设计资产（docs/design/direction-v0.9.html + docs/design/mockups/）不得与实现脱节：
+#     引用的 token 必须在 tokens.css 存在（或以 `--page-` 开头，演示页自身）；不得出现
+#     < 12px 的字面量字号；mockup 断点只能是 880 / 520。设计资产不在任何门禁里，
+#     于是可以悄悄和实现分叉——v0.9.0 就发生过（mockup 断点 1100/900/760、45 处
+#     <12px 字号、方向稿 15 个自造 token 与 5 处值漂移）。
 #
 # 3–6 是 S3.5 建立、S4/S5/S6 各自复发的硬纪律：三态约定、--muted 不当正文、热区
 # 24×24、token 纪律此前只靠人工评审把关，没有门禁——所以 S4（figure 状态、quote
@@ -1043,6 +1048,62 @@ for pref, token in WIDTH_PAIRS:
             f"不一致——两处各写一遍必然漂移（规则 20）"
         )
 
+# —— 21) 设计资产（方向稿 + mockup）不得与实现脱节（v0.9.0 S9 新增）——
+# 方向稿是「视觉参照」，mockup 是「结构稿」；两者都不在任何门禁里，于是它们可以
+# 悄悄和实现分叉——v0.9.0 就发生过：mockup 断点 1100/900/760（实现 880/520）、
+# 45 处 <12px 字号、3 个死 token；方向稿 15 个自造 token（`--well` / `--fs-22` /
+# `--ink-2` / `--dur-2:180ms`…）与 5 处值漂移（`--shell` #dcd8cf vs #e6e2da）。
+# 「拿假红绿灯当像素真相」的盲区正来自把设计资产当现状读，故机械拦三件事：
+#   a) 资产里 var(--X) 的 X 必须在 tokens.css 定义，或以 `--page-` 开头（演示页自身）；
+#   b) 资产里不得出现 < 12px 的字面量 font-size（spec §3.5）；
+#   c) mockups/shared.css 的 @media 断点只能是 880 / 520（spec §3.5 三档）。
+DESIGN_ASSETS = (
+    sorted(root.glob("docs/design/direction-v0.9.html"))
+    + sorted(root.glob("docs/design/mockups/*.html"))
+    + sorted(root.glob("docs/design/mockups/*.css"))
+)
+iris_token_names = set(re.findall(r"(--[a-z0-9-]+)\s*:", tokens_css))
+design_hits = 0
+design_checked = 0
+for path in DESIGN_ASSETS:
+    rel = path.relative_to(root).as_posix()
+    text = path.read_text(encoding="utf-8")
+    for m in re.finditer(r"var\(\s*(--[a-z0-9-]+)", text):
+        name = m.group(1)
+        design_checked += 1
+        if name in iris_token_names or name.startswith("--page-"):
+            continue
+        design_hits += 1
+        report(
+            rel,
+            text[: m.start()].count("\n") + 1,
+            f"设计资产引用了实现里不存在的 token {name}——方向稿 / mockup 是视觉参照，"
+            f"与实现分叉会重演「拿假红绿灯当像素真相」（规则 21）；演示页自身的 token 用 --page- 前缀",
+        )
+    for m in re.finditer(r"font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px", text):
+        if float(m.group(1)) >= 12:
+            continue
+        design_hits += 1
+        report(
+            rel,
+            text[: m.start()].count("\n") + 1,
+            f"设计资产出现 {m.group(1)}px 字号——spec §3.5 禁 < 12px（规则 21）",
+        )
+
+shared = root / "docs/design/mockups/shared.css"
+if shared.exists():
+    for m in re.finditer(r"@media\s*\(\s*max-width\s*:\s*([0-9]+)px", shared.read_text(encoding="utf-8")):
+        design_checked += 1
+        if m.group(1) in ("880", "520"):
+            continue
+        design_hits += 1
+        report(
+            "docs/design/mockups/shared.css",
+            shared.read_text(encoding="utf-8")[: m.start()].count("\n") + 1,
+            f"mockup 断点 {m.group(1)}px 不在 spec §3.5 的三档里（宽屏 >880 / 窄屏 ≤880 / "
+            f"紧凑 ≤520）——按 mockup 调窗口会得到与实现不同的形态（规则 21）",
+        )
+
 # TS 侧（CodeMirror 主题对象里的 border: "var(--line)"）
 TS_BORDER_RE = re.compile(r'\bborder(?:Top|Right|Bottom|Left)?\s*:\s*"([^"]*)"')
 for path in ts_paths:
@@ -1102,6 +1163,7 @@ print(
 )
 print(f"  border 简写：只给颜色的隐形边框 {shorthand_hits} 处（规则 19）")
 print(f"  侧栏 / 右栏缺省宽度：{width_checked} 项已对拍（规则 20）")
+print(f"  设计资产：{design_checked} 处 token / 断点已对拍，违规 {design_hits} 处（规则 21）")
 
 if failures:
     print(f"设计一致性检查失败：{len(failures)} 处")
@@ -1163,6 +1225,20 @@ export const MERMAID_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
   "--line": "rgba(27, 26, 24, 0.2)",
 };
 TS
+  mkdir -p "$TMP/docs/design/mockups"
+  cat >"$TMP/docs/design/mockups/shared.css" <<'CSS'
+/* 设计资产夹具（规则 21）：token 真实、字号 ≥12px、断点在三档内 */
+.side { width: var(--sidebar-w); color: var(--ink); font-size: 12px; }
+.page { background: var(--page-bg); }
+@media (max-width: 880px) { .side { width: 200px; } }
+@media (max-width: 520px) { .side { display: none; } }
+CSS
+  cat >"$TMP/docs/design/direction-v0.9.html" <<'HTML'
+<!doctype html><style>
+:root { --page-bg: #f3f2f0; --sidebar-w: 272px; }
+.side { width: var(--sidebar-w); background: var(--page-bg); font-size: 13px; }
+</style>
+HTML
   cat >"$TMP/src/app/App.tsx" <<'TSX'
 export const useWidths = () => [
   loadNumberPref("sidebarWidth", 272, 160, 480),
@@ -1261,7 +1337,10 @@ TSX
     local name="$1" mutate="$2" legacy="${3:-$TMP/legacy-empty.json}"
     local snap="$TMP/.snap"
     rm -rf "$snap"
-    cp -R "$TMP/src" "$snap"
+    mkdir -p "$snap"
+    # v0.9.0 S9：设计资产夹具在 $TMP/docs 下（规则 21），也要进快照，否则改动会累积
+    cp -R "$TMP/src" "$snap/src"
+    [ -d "$TMP/docs" ] && cp -R "$TMP/docs" "$snap/docs"
     eval "$mutate"
     if run_main "$TMP" "$legacy" >/dev/null 2>&1; then
       echo "  ✗ ${name}：应当失败却通过"
@@ -1269,8 +1348,9 @@ TSX
     else
       echo "  ✓ $name 被拦下"
     fi
-    rm -rf "$TMP/src"
-    cp -R "$snap" "$TMP/src"
+    rm -rf "$TMP/src" "$TMP/docs"
+    cp -R "$snap/src" "$TMP/src"
+    [ -d "$snap/docs" ] && cp -R "$snap/docs" "$TMP/docs"
     rm -rf "$snap"
   }
 
@@ -1367,6 +1447,15 @@ TSX
     'printf "export const T = { border: \"var(--line)\" };\n" >>"$TMP/src/shell/motion.ts"'
   expect_fail "侧栏缺省宽度与 token 不一致（规则 20）" \
     'sed_i "s/loadNumberPref(\"sidebarWidth\", 272/loadNumberPref(\"sidebarWidth\", 260/" "$TMP/src/app/App.tsx"'
+  # —— 规则 21：设计资产与实现脱节 ——
+  expect_fail "设计资产引用不存在的 token（规则 21）" \
+    'printf ".x { color: var(--well); }\n" >>"$TMP/docs/design/mockups/shared.css"'
+  expect_fail "设计资产出现 <12px 字号（规则 21）" \
+    'printf ".x { font-size: 11px; }\n" >>"$TMP/docs/design/mockups/shared.css"'
+  expect_fail "mockup 断点不在 spec 三档内（规则 21）" \
+    'printf "@media (max-width: 900px) { .x { color: red; } }\n" >>"$TMP/docs/design/mockups/shared.css"'
+  expect_pass "演示页自身 --page- 前缀 token 放行（规则 21）" \
+    'printf ".x { background: var(--page-bg); }\n" >>"$TMP/docs/design/mockups/shared.css"'
 
   expect_pass "发丝线 1px / -1px 放行（边框走 --border，负向发丝线仍豁免）" \
     'printf ".hair { border-top: var(--border); box-shadow: inset 0 -1px 0 var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'

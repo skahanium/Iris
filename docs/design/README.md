@@ -317,6 +317,18 @@ token 误判为非法。每条新规则配一条 `expect_fail`，规则 16 另�
 顺带修两个既有缺陷：文件头注释补齐规则 9–12；`run_main` 的 root 参数此前用 `${2:-$ROOT}`，
 传入的 root 被静默忽略。
 
+**S9 收口新增规则 19–21**（三条都来自「门禁绿但界面不对」的真实缺陷）：
+
+| 规则 | 判据 | 来自的缺陷 |
+|---|---|---|
+| 19 | `border` / `border-*` 的值若形如单个 `var(--X)`，`--X` 展开后必须同时含线宽与线型（CSS + TS 双侧） | 31 处 `border: var(--line)` 在 `--line` 从简写变成纯颜色后全部变成**隐形边框**（computed `width: 0px / style: none`），而规则 4 与 8 只查「名字对不对」 |
+| 20 | App.tsx 的 `loadNumberPref("sidebarWidth" / "panelWidth", N)` 必须等于 tokens.css 的 `--sidebar-w` / `--panel-w` | App 总是内联注入宽度，token 的值**从未生效**：token 写方向稿的 272 / 264，App 缺省仍是 v0.8.1 的 260 / 240 |
+| 21 | 设计资产（`docs/design/direction-v0.9.html` + `docs/design/mockups/`）引用的 token 必须在 tokens.css 存在（或以 `--page-` 开头，演示页自身）；不得出现 < 12px 的字面量字号；mockup 断点只能是 880 / 520 | 设计资产不在任何门禁里，悄悄与实现分叉：mockup 断点 1100/900/760、45 处 <12px 字号、3 个死 token；方向稿 15 个自造 token（`--well` / `--fs-22` / `--ink-2` / `--dur-2:180ms`…）与 5 处值漂移（`--shell` #dcd8cf vs #e6e2da） |
+
+规则 19 让规则 9（`border*: 1px solid var(--hairline)` 必须走 token）**重新生效**——此前
+`--hairline` 被删，该规则在真实仓库上恒不触发（只有自检注入它才生效）。规则 21 的自检需要
+`$TMP/docs` 进快照（`expect_fail` 此前只快照 `$TMP/src`，改动会跨用例累积）。
+
 **S9 收口新增规则 19**（border 简写不得只给颜色）——它来自一个门禁 28 步全绿却没人看见的
 缺陷：31 处 `border: var(--line)` 在 `--line` 从简写变成纯颜色后全部变成隐形边框。
 判据：`border` / `border-*` 的值若形如单个 `var(--X)`，`--X` 在 `tokens.css` 里展开后必须

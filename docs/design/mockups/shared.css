@@ -197,10 +197,15 @@ body {
 .frame { width: min(1200px, 100vw); height: min(800px, 100vh); }
 .modal { max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); }
 .panel-toggle { display: none; margin-left: auto; padding: var(--sp-px) var(--sp-2); border: none; border-radius: var(--r-1); background: none; color: var(--text-secondary); font: inherit; font-size: var(--fs-12); }
-@media (max-width: 1100px) {
+/*
+ * 响应式分档必须与 spec §3.5 及 src/shell/breakpoints.ts 一致：
+ * 宽屏 >880px / 窄屏 ≤880px（右栏自动收起）/ 紧凑 ≤520px（左栏自动收起）。
+ * v0.9.0 S9 修——此前这里是 1100 / 900 / 760 三档，是 mockup 自己的发明，
+ * 与实现的 880 / 520 对不上；评审时按 mockup 调窗口会得到与实现不同的形态。
+ * 页边槽（margin-rail）在窄屏退化为文末脚注，故并入 ≤880px 档。
+ */
+@media (max-width: 880px) {
   .margin-rail { display: none; }
-}
-@media (max-width: 900px) {
   .sidebar { width: 200px; }
   .panel { width: 200px; display: none !important; }
   .panel-toggle { display: inline-flex; }
@@ -210,6 +215,6 @@ body {
   .f-root { font-size: var(--fs-12); }
   .f-row { font-size: var(--fs-12); padding-left: var(--sp-4); }
 }
-@media (max-width: 760px) {
+@media (max-width: 520px) {
   .sidebar, .panel { display: none; }
 }
