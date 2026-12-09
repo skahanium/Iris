@@ -131,17 +131,31 @@ const barCenter = topY + barH / 2;
 const scale = barH / TOPBAR_CSS_PX;
 
 
-// 红绿灯：左上角高饱和像素分三簇（红 / 黄 / 绿）
+/*
+ * 红绿灯：顶栏带内左上角按色相分三簇。
+ *
+ * 判据必须**容忍亮度渐变**——macOS 的灯是一个带上下渐变的圆盘（下半更暗）：
+ * 关闭灯实测从 `[222,106,94]`（上）渐变到 `[185,95,86]`（下）。早先的判据
+ * `r > 200 && g < 150 && b < 150` 只认上半，下半整片被丢，包围盒下沿少 12 个
+ * 图像像素、中心被拉高 3 CSS px——**测出来的「偏上 1.5px」是判据的错，不是灯的错**
+ * （同一张截图换判据后是 +0.25 CSS px）。
+ * 另一处脆弱：黄色灯的抗锯齿边 `[203,149,57]` 会被红色判据误收（r>200 / g<150 / b<150
+ * 全中），把关闭灯的包围盒横向撑到 72px。
+ * 故改用**色相差**判据，并只在顶栏带内扫描（排除正文里的朱砂左槽线等）。
+ */
+// 关闭灯是**带蓝的**朱红（实测 b ≈ 86–104）；黄色灯的暗边 `[167,93,0]` 蓝通道接近 0，
+// 只靠 r−g / r−b 会混进来把包围盒横向撑到 73px，故加 b >= 50 把它们挡掉。
+const isRed = (r, g, b) => r >= 150 && r - g >= 70 && b >= 50 && r - b >= 40;
+const isYellow = (r, g, b) => r >= 150 && g >= 120 && b <= 140 && g - b >= 60 && r - g < 70;
+const isGreen = (r, g, b) => g >= 120 && g - r >= 40 && g - b >= 40;
+
 const clusters = { close: [], minimize: [], zoom: [] };
-for (let y = topY; y < Math.min(height, topY + 200); y += 1) {
+for (let y = topY; y < barBottomY; y += 1) {
   for (let x = 0; x < Math.min(width, 300); x += 1) {
     const [r, g, b] = px(x, y);
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    if (max - min < 60) continue;
-    if (r > 200 && g < 150 && b < 150) clusters.close.push([x, y]);
-    else if (r > 200 && g > 150 && b < 130) clusters.minimize.push([x, y]);
-    else if (g > 160 && r < 150 && b < 150) clusters.zoom.push([x, y]);
+    if (isRed(r, g, b)) clusters.close.push([x, y]);
+    else if (isYellow(r, g, b)) clusters.minimize.push([x, y]);
+    else if (isGreen(r, g, b)) clusters.zoom.push([x, y]);
   }
 }
 const box = (pts) => {
@@ -157,6 +171,23 @@ const box = (pts) => {
 
 const close = box(clusters.close);
 if (!close) fail("左上角检不出红色关闭灯——截图是 macOS 应用窗口吗？");
+
+/*
+ * 自检：三个灯是同一排、同一尺寸的圆盘，y 范围必须一致。
+ * 这条断言就是为上面那次判据事故加的——早先的判据只认出灯的上半（r > 200），
+ * 关闭灯的包围盒下沿少 12 个图像像素、中心被拉高 3 CSS px，**测出「偏上 1.5px」
+ * 这个并不存在的错位**；三个灯的 y 范围不一致正是它的指纹。
+ */
+const boxes = [close, box(clusters.minimize), box(clusters.zoom)].filter(Boolean);
+if (boxes.length === 3) {
+  const ys = boxes.map((b) => b.cy);
+  if (Math.max(...ys) - Math.min(...ys) > 2) {
+    fail(
+      `三个灯的 y 中心不一致（${ys.map((v) => v.toFixed(1)).join(" / ")}）——` +
+        "分簇判据很可能漏掉了灯的暗部，测量结果不可信",
+    );
+  }
+}
 
 const deltaImage = close.cy - barCenter;
 const deltaCss = deltaImage / scale;
