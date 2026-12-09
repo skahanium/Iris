@@ -9,7 +9,7 @@
 //
 // 判据来源：PLAN-v0.10.1-v0.10.2.md §8.2（15 项）+ docs/m3f/plan.md §4。
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +22,23 @@ import { DRIVER_SOURCE } from "./visual-regression/states.mjs";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DEV_PORT = 5173;
 const DEV_URL = `http://localhost:${DEV_PORT}/`;
-const OUT = join(ROOT, "docs/m3f/evidence/v0.10.2/manual-acceptance.txt");
+// 证据目录按「当前里程碑 + 分支版本」推导（check-evidence-writes 规则 2 禁止写死
+// docs/<milestone>/evidence/vX.Y.Z）。与 scripts/lib/evidence-out.sh 同源。
+function deriveEvidenceDir() {
+  const milestone =
+    execFileSync("bash", [
+      "-c",
+      `sed -n 's/^CURRENT_MILESTONE_DIR="\\([^"]*\\)".*/\\1/p' "${join(ROOT, "scripts/check-doc-sync.sh")}" | head -1`,
+    ])
+      .toString()
+      .trim() || "docs/m3";
+  const version = execFileSync("bash", [join(ROOT, "scripts/check-version.sh"), "--print-expected"])
+    .toString()
+    .trim();
+  return join(ROOT, milestone, "evidence", `v${version}`);
+}
+const EVIDENCE_DIR = deriveEvidenceDir();
+const OUT = join(EVIDENCE_DIR, "manual-acceptance.txt");
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -689,12 +705,15 @@ async function main() {
     "## 未覆盖项（需真人 + 基线机）",
     "",
     "- 第 7 项（表格选中单元格可见）：需交互选中表格单元格；`.cm-table td.cm-table-sel` 已改为 `var(--shell)`，且规则 22 的白名单会拦住回退——本轮以门禁 + 代码审阅代替点选。",
-    "- 第 15 项基线重拍：见 docs/m3f/evidence/v0.10.2/visual-baseline.txt",
+    `- 第 15 项基线重拍：见 ${join(dirname(OUT), "visual-baseline.txt")}`,
   ];
   mkdirSync(dirname(OUT), { recursive: true });
   writeFileSync(OUT, lines.join("\n") + "\n");
   console.log(`\n证据已写入 ${OUT}（${passed}/${results.length}）`);
-  if (passed !== results.length) process.exitCode = 1;
+  // 脚本必须显式退出：Chrome 子进程 / CDP WebSocket / vite 都会保持事件循环，
+  // 只设 exitCode 会让进程挂着不退（首轮实测：验收已通过，但 shell 一直等）。
+  runCleanups();
+  process.exit(passed === results.length ? 0 : 1);
 }
 
 main().catch((e) => {

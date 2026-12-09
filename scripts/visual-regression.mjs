@@ -589,13 +589,28 @@ async function main() {
           const file = `${state.name}.${viewport.name}${suffix}.png`;
           const basePath = join(BASELINE_DIR, file);
           const label = `${state.name} @ ${viewport.name}${theme === "light" ? "" : `/${theme}`}`;
+        /*
+         * v0.10.2：捕获失败（页面在 15s 内未挂载 / 求值异常）**重试一次**。
+         * 发布门里 cargo test / Tauri 构建刚跑完，机器负载高时首屏挂载偶尔超过
+         * 15s（实测 02-vault@wide 一次，随后同状态通过）。只对 ERROR 重试——
+         * 像素 DIFF 永不重试，否则等于用重试掩盖真实回归。
+         */
         let captured;
-        try {
-          captured = await captureState(cdp, state, viewport, theme);
-        } catch (err) {
-          failures.push(`${label}：捕获失败 —— ${err.message}`);
-          summary.push({ label, status: "ERROR", detail: err.message });
-          console.log(`✗ ${label}：${err.message}`);
+        let captureError = null;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            captured = await captureState(cdp, state, viewport, theme);
+            captureError = null;
+            break;
+          } catch (err) {
+            captureError = err;
+            if (attempt === 0) await delay(500);
+          }
+        }
+        if (captureError) {
+          failures.push(`${label}：捕获失败 —— ${captureError.message}`);
+          summary.push({ label, status: "ERROR", detail: captureError.message });
+          console.log(`✗ ${label}：${captureError.message}`);
           continue;
         }
         if (captured.pageErrors.length > 0) {

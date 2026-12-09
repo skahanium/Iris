@@ -1,6 +1,6 @@
 # v0.10.2 §8.2 手工验收（机械执行）
 
-> 生成：2026-12-09T16:55:33.680Z · 环境：headless Chrome + mock IPC + 1200×800@2 · 浅色
+> 生成：2026-12-09T17:45:44.050Z · 环境：headless Chrome + mock IPC + 1200×800@2 · 浅色
 > 脚本：scripts/manual-acceptance-v0.10.2.mjs（CDP 真实指针 / 键盘 + 计算样式断言）
 > 结果：16/16 通过
 
@@ -26,4 +26,4 @@
 ## 未覆盖项（需真人 + 基线机）
 
 - 第 7 项（表格选中单元格可见）：需交互选中表格单元格；`.cm-table td.cm-table-sel` 已改为 `var(--shell)`，且规则 22 的白名单会拦住回退——本轮以门禁 + 代码审阅代替点选。
-- 第 15 项基线重拍：见 docs/m3f/evidence/v0.10.2/visual-baseline.txt
+- 第 15 项基线重拍：见 /Users/skahanium/Iris/docs/m3f/evidence/v0.10.2/visual-baseline.txt
