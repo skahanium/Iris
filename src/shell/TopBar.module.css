@@ -10,7 +10,11 @@
    */
   gap: var(--sp-2);
   padding: 0 var(--sp-2) 0 var(--traffic-lights-w);
-  /* v0.9.0：删掉 border-bottom——顶栏（--shell）与正文（--paper）的面差就是分隔 */
+  /*
+   * 区域线（spec §3.5「结构」v0.47）：顶栏与侧栏同为 `--shell`、面差为 0，v0.9.0 删掉这条
+   * border-bottom 后整个 L 形外框读成一整块米色。线在 border-box 内，不改 44px 高度。
+   */
+  border-bottom: var(--hairline);
   background: var(--shell);
   min-width: 0;
   user-select: none;

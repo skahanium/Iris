@@ -709,7 +709,10 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
     <div class="sec-num">01 · 主工作区</div>
     <h2>外壳退到背景里，纸面成为唯一的主角</h2>
     <p>外壳是一块<strong>明确的石色</strong>（与纸面差 1.27:1），内部<strong>一条分隔线都没有</strong>；
-       选中用<strong>一块纸白</strong>表达，不用粉色加左线。</p>
+       选中用<strong>一块纸白</strong>表达，不用粉色加左线。
+       <br><span class="why">v0.47 修订（ADR-0033）：本句只覆盖「外壳 ↔ 正文」这一种相邻关系——顶栏 / 侧栏 /
+       状态栏三者同为石色、彼此面差为 0，「零结构线」在那里表达不了结构。改为：<strong>面差为 0 的相邻区域之间
+       有一条 1px 线</strong>（顶栏底边 / 状态栏顶边 / 侧栏与右栏的边 / 视图分区顶边），其余地方仍不画线。</span></p>
   </div>
 
   <div class="win" id="win-main">
@@ -1062,7 +1065,10 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
         <td>外壳分隔线</td>
         <td class="old">78 处 1px 发丝线（1.44:1）</td>
         <td class="new">0 处</td>
-        <td>面差够了，线就是噪音。线只保留在正文内部（表格、引用、分割线）。<span class="why">建议门禁：外壳层 1px 边框数为 0</span></td>
+        <td>面差够了，线就是噪音。线只保留在正文内部（表格、引用、分割线）。<span class="why">建议门禁：外壳层 1px 边框数为 0</span>
+          <br><span class="why">v0.47 修订（ADR-0033）：判据由「0 处」改为<strong>位置白名单</strong>——面差为 0 的相邻区域
+          （顶栏底边 / 状态栏顶边 / 侧栏右边 / 右栏左边 / 视图分区顶边）允许 1px <code>--hairline</code>，白名单之外仍为 0；
+          门禁规则 16 同时堵上 <code>--hairline</code> / <code>background</code> 块 / 字面色值三条原漏洞。</span></td>
       </tr>
       <tr>
         <td>hover 可见度</td>

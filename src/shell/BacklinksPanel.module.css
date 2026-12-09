@@ -3,7 +3,12 @@
   min-width: 200px;
   max-width: 420px;
   flex-shrink: 0;
-  /* v0.9.0：删掉 border-left——右栏（--shell）与正文（--paper）的面差就是分隔 */
+  /*
+   * 区域线（spec §3.5「结构」v0.47）：右栏与侧栏 / 顶栏 / 状态栏同为 `--shell`、面差为 0。
+   * v0.9.0 删掉这条 border-left 的理由是「右栏与正文的面差就是分隔」——面差确实在，但右栏
+   * 与**外壳其余三块**之间没有边界。线在 border-box 内，不改 --panel-w。
+   */
+  border-left: var(--hairline);
   background: var(--shell);
   display: flex;
   flex-direction: column;

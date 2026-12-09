@@ -1,10 +1,14 @@
-/* 「砚」设计基线（v0.9.0 重画）：颜色/字体来自 ../../../src/design/tokens.css；
+/* 「砚」设计基线（v0.9.0 重画，v0.10.0 补区域线）：颜色/字体来自 ../../../src/design/tokens.css；
    此处只放 mockup 布局。
 
    v0.9.0（M3e / ADR-0030）改动：外壳零 1px 结构线（层级由面差表达）、选中由一块
    --raised 面表达（不再用朱砂左线 + 粉底）、尺度放宽到 44/32/38/30、字号最小 12px、
    浮层拿回一级投影。类名保持不变——mockup 是**结构稿**，像素真相是
-   docs/design/visual-baseline/ 与 E1 截图（见 design/README.md）。 */
+   docs/design/visual-baseline/ 与 E1 截图（见 design/README.md）。
+
+   v0.10.0（M3f / ADR-0033）改动：**面差为 0 的相邻区域补 1px `--hairline`**——顶栏底边、
+   状态栏顶边、侧栏右边、右栏左边、视图分区顶边；其余仍不画线。树父子引导竖线（`.kids::before`）
+   从 v0.9.0 起就在本文件里，实现此前缺失，v0.10.0 落地。 */
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { height: 100%; }
 body {
@@ -16,10 +20,10 @@ body {
 }
 .frame { width: 1200px; height: 800px; display: flex; flex-direction: column; overflow: hidden; }
 
-/* 状态栏：外壳面，无上边线 */
+/* 状态栏：外壳面；与侧栏同为 --shell、面差为 0 → 区域线（v0.10.0 / ADR-0033） */
 .statusbar {
   height: var(--statusbar-h); flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-3);
-  padding: 0 var(--sp-3); background: var(--shell);
+  padding: 0 var(--sp-3); background: var(--shell); border-top: var(--hairline);
   color: var(--text-secondary); font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
 }
@@ -31,9 +35,10 @@ body {
 }
 .statusbar .gear:hover { color: var(--ink); background: var(--hover); }
 
-/* 主壳三栏：侧栏与右栏是 --shell，正文是 --paper，面差即分隔 */
+/* 主壳三栏：侧栏与右栏是 --shell，正文是 --paper；侧栏 ↔ 正文有面差，但侧栏 ↔ 顶栏 / 状态栏
+   面差为 0 → 侧栏右边、右栏左边各一条区域线（v0.10.0 / ADR-0033） */
 .main { flex: 1; display: flex; min-height: 0; }
-.sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--shell); display: flex; flex-direction: column; }
+.sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--shell); border-right: var(--hairline); display: flex; flex-direction: column; }
 .side-head {
   height: 40px; flex-shrink: 0; display: flex; align-items: center; gap: var(--sp-2);
   padding: 0 var(--sp-3); font-size: var(--fs-13); font-weight: var(--fw-semibold);
@@ -108,8 +113,8 @@ body {
 }
 .content { flex: 1; min-width: 0; background: var(--paper); display: flex; flex-direction: column; }
 
-/* 顶栏：标签自适应宽度，激活态是墨色加粗 + 底部 2px 墨线（不是朱砂） */
-.tabbar { height: var(--topbar-h); flex-shrink: 0; display: flex; align-items: stretch; gap: var(--sp-1); padding: 0 var(--sp-2); background: var(--shell); }
+/* 顶栏：标签自适应宽度，激活态是墨色加粗 + 底部 2px 墨线（不是朱砂）；底边是区域线 */
+.tabbar { height: var(--topbar-h); flex-shrink: 0; display: flex; align-items: stretch; gap: var(--sp-1); padding: 0 var(--sp-2); background: var(--shell); border-bottom: var(--hairline); }
 .tabbar .grow { flex: 1; }
 .tabbar-btn, .panel-btn {
   align-self: center; padding: var(--sp-px) var(--sp-2); border: none; border-radius: var(--r-1);
@@ -135,7 +140,7 @@ body {
 .doc-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); }
 .doc-path { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-secondary); }
 .badge { padding: var(--sp-px) var(--sp-2); border: var(--border-control); border-radius: var(--r-pill); font-size: var(--fs-12); color: var(--text-secondary); }
-.panel { width: var(--panel-w); flex-shrink: 0; background: var(--shell); }
+.panel { width: var(--panel-w); flex-shrink: 0; background: var(--shell); border-left: var(--hairline); }
 
 /* 正文 */
 .prose { font-family: var(--font-prose); font-size: var(--fs-prose); line-height: var(--lh-prose); padding: var(--sp-10) var(--sp-4); max-width: var(--content-width); margin: 0 auto; }
@@ -150,7 +155,7 @@ body {
 .prose pre {
   font-family: var(--font-mono); font-size: var(--fs-13); line-height: var(--lh-normal);
   margin: 0 0 .75em; padding: var(--sp-2); border-radius: var(--r-1);
-  background: var(--shell); border: 1px solid var(--line);
+  background: var(--shell); border: var(--hairline);
   overflow-x: auto;
 }
 .prose code {
@@ -164,7 +169,7 @@ body {
 }
 .prose ul, .prose ol { margin: 0 0 .75em; padding-left: 1.5em; }
 .prose li { margin: 0 0 .25em; }
-.prose hr { margin: 1.5em 0; border: 0; border-top: 1px solid var(--line); }
+.prose hr { margin: 1.5em 0; border: 0; border-top: var(--hairline); }
 /* 第 9 类「强调」（spec §3.5 v0.43）：strong 半粗、em 斜体，颜色沿用墨色 */
 .prose strong { font-weight: var(--fw-semibold); color: var(--ink); }
 .prose em { font-style: italic; color: var(--ink); }

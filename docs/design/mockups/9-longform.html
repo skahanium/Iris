@@ -57,38 +57,38 @@
         <figure style="margin:1.2em 0">
           <svg viewBox="0 0 480 320" style="width:100%;max-width:460px;display:block;margin:0 auto;color:var(--ink)" role="img" aria-label="缩放点积注意力结构示意图">
             <!-- 输入 Q / K / V -->
-            <rect x="50" y="8" width="64" height="26" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <rect x="50" y="8" width="64" height="26" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="82" y="26" text-anchor="middle" font-size="13" fill="currentColor">Q</text>
-            <rect x="160" y="8" width="64" height="26" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <rect x="160" y="8" width="64" height="26" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="192" y="26" text-anchor="middle" font-size="13" fill="currentColor">K</text>
-            <rect x="380" y="8" width="64" height="26" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <rect x="380" y="8" width="64" height="26" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="412" y="26" text-anchor="middle" font-size="13" fill="currentColor">V</text>
             <!-- QK 汇合 -->
-            <path d="M82,34 L82,52 L137,52" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
-            <path d="M192,34 L192,52 L137,52" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
-            <path d="M137,52 L137,64" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <path d="M82,34 L82,52 L137,52" fill="none" stroke="var(--line)" stroke-width="1.2"/>
+            <path d="M192,34 L192,52 L137,52" fill="none" stroke="var(--line)" stroke-width="1.2"/>
+            <path d="M137,52 L137,64" fill="none" stroke="var(--line)" stroke-width="1.2" marker-end="url(#arr9)"/>
             <text x="215" y="56" font-size="10" fill="var(--muted)">QK<text font-size="8" dy="-3">T</text></text>
             <!-- MatMul -->
-            <rect x="69" y="64" width="136" height="28" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <rect x="69" y="64" width="136" height="28" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="137" y="83" text-anchor="middle" font-size="12" fill="currentColor">MatMul</text>
-            <path d="M137,92 L137,120" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <path d="M137,92 L137,120" fill="none" stroke="var(--line)" stroke-width="1.2" marker-end="url(#arr9)"/>
             <!-- Scale -->
-            <rect x="69" y="120" width="136" height="28" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <rect x="69" y="120" width="136" height="28" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="137" y="139" text-anchor="middle" font-size="12" fill="currentColor">Scale ÷√d<tspan font-size="9" dy="3">k</tspan></text>
-            <path d="M137,148 L137,176" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <path d="M137,148 L137,176" fill="none" stroke="var(--line)" stroke-width="1.2" marker-end="url(#arr9)"/>
             <!-- Softmax -->
-            <rect x="69" y="176" width="136" height="28" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <rect x="69" y="176" width="136" height="28" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="137" y="195" text-anchor="middle" font-size="12" fill="currentColor">Softmax</text>
             <!-- Softmax → MatMul2 -->
-            <path d="M137,204 L137,246 L270,246" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <path d="M137,204 L137,246 L270,246" fill="none" stroke="var(--line)" stroke-width="1.2" marker-end="url(#arr9)"/>
             <!-- V 旁路 → MatMul2 -->
-            <path d="M412,34 L412,246 L400,246" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <path d="M412,34 L412,246 L400,246" fill="none" stroke="var(--line)" stroke-width="1.2" marker-end="url(#arr9)"/>
             <!-- MatMul2 -->
-            <rect x="270" y="232" width="130" height="28" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <rect x="270" y="232" width="130" height="28" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="335" y="251" text-anchor="middle" font-size="12" fill="currentColor">MatMul</text>
-            <path d="M335,260 L335,288" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arr9)"/>
+            <path d="M335,260 L335,288" fill="none" stroke="var(--line)" stroke-width="1.2" marker-end="url(#arr9)"/>
             <!-- Output -->
-            <rect x="300" y="288" width="70" height="26" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <rect x="300" y="288" width="70" height="26" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="335" y="306" text-anchor="middle" font-size="12" fill="currentColor">Output</text>
             <defs>
               <marker id="arr9" markerWidth="7" markerHeight="7" refX="5.5" refY="3" orient="auto">
@@ -118,14 +118,14 @@
         <p>缩放项用于抑制内积方差随维度增长，避免 softmax 进入梯度饱和区。</p>
 
         <!-- ⑤ Callout：note / warning；发丝描边 + 左侧色条 + 类型标签 + 标题行，无阴影 -->
-        <div style="border:1px solid var(--hairline);border-left:3px solid var(--text-secondary);border-radius:6px;padding:10px 14px;margin:1.2em 0">
+        <div style="border:var(--hairline);border-left:3px solid var(--text-secondary);border-radius:6px;padding:10px 14px;margin:1.2em 0">
           <div style="display:flex;align-items:baseline;gap:8px;font-family:var(--font-ui);font-size:12px;color:var(--text-secondary)">
             <span style="font-weight:600">提示</span><span style="font-family:var(--font-mono);color:var(--text-secondary)">note</span>
           </div>
           <div style="font-family:var(--font-ui);font-size:13px;font-weight:600;margin:3px 0 5px">关于数值精度</div>
           <div style="font-family:var(--font-ui);font-size:13px;color:var(--text-secondary);line-height:1.7">实现中建议在 float32 下计算 softmax，再将结果转回半精度，以降低溢出风险。</div>
         </div>
-        <div style="border:1px solid var(--hairline);border-left:3px solid var(--accent);border-radius:6px;padding:10px 14px;margin:1.2em 0">
+        <div style="border:var(--hairline);border-left:3px solid var(--accent);border-radius:6px;padding:10px 14px;margin:1.2em 0">
           <div style="display:flex;align-items:baseline;gap:8px;font-family:var(--font-ui);font-size:12px;color:var(--accent)">
             <span style="font-weight:600">警告</span><span style="font-family:var(--font-mono);color:var(--text-secondary)">warning</span>
           </div>
@@ -142,33 +142,33 @@
           <table style="width:100%;border-collapse:collapse;font-family:var(--font-ui);font-size:13px">
             <thead>
               <tr style="height:32px">
-                <th rowspan="2" style="text-align:left;font-weight:600;border-bottom:1px solid var(--hairline);padding:0 12px 0 0">模型</th>
-                <th colspan="2" style="text-align:center;font-weight:600;border-bottom:1px solid var(--hairline)">参数量</th>
-                <th rowspan="2" style="text-align:right;font-weight:600;border-bottom:1px solid var(--hairline);padding-left:12px">层数</th>
+                <th rowspan="2" style="text-align:left;font-weight:600;border-bottom:var(--hairline);padding:0 12px 0 0">模型</th>
+                <th colspan="2" style="text-align:center;font-weight:600;border-bottom:var(--hairline)">参数量</th>
+                <th rowspan="2" style="text-align:right;font-weight:600;border-bottom:var(--hairline);padding-left:12px">层数</th>
               </tr>
               <tr style="height:32px">
-                <th style="text-align:right;font-weight:400;border-bottom:1px solid var(--hairline);color:var(--text-secondary);width:88px">编码器</th>
-                <th style="text-align:right;font-weight:400;border-bottom:1px solid var(--hairline);color:var(--text-secondary);width:88px;padding-left:12px">解码器</th>
+                <th style="text-align:right;font-weight:400;border-bottom:var(--hairline);color:var(--text-secondary);width:88px">编码器</th>
+                <th style="text-align:right;font-weight:400;border-bottom:var(--hairline);color:var(--text-secondary);width:88px;padding-left:12px">解码器</th>
               </tr>
             </thead>
             <tbody>
               <tr style="height:32px">
-                <td style="border-bottom:1px solid var(--hairline);padding-right:12px">Transformer-Base</td>
-                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">65M</td>
-                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono);padding-left:12px">65M</td>
-                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">6</td>
+                <td style="border-bottom:var(--hairline);padding-right:12px">Transformer-Base</td>
+                <td style="border-bottom:var(--hairline);text-align:right;font-family:var(--font-mono)">65M</td>
+                <td style="border-bottom:var(--hairline);text-align:right;font-family:var(--font-mono);padding-left:12px">65M</td>
+                <td style="border-bottom:var(--hairline);text-align:right;font-family:var(--font-mono)">6</td>
               </tr>
               <tr style="height:32px">
-                <td style="border-bottom:1px solid var(--hairline);padding-right:12px">Transformer-Big</td>
-                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">213M</td>
-                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono);padding-left:12px">213M</td>
-                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">6</td>
+                <td style="border-bottom:var(--hairline);padding-right:12px">Transformer-Big</td>
+                <td style="border-bottom:var(--hairline);text-align:right;font-family:var(--font-mono)">213M</td>
+                <td style="border-bottom:var(--hairline);text-align:right;font-family:var(--font-mono);padding-left:12px">213M</td>
+                <td style="border-bottom:var(--hairline);text-align:right;font-family:var(--font-mono)">6</td>
               </tr>
               <tr style="height:32px">
-                <td style="border-bottom:1px solid var(--hairline);padding-right:12px">Distilled-Base</td>
-                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">42M</td>
-                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono);padding-left:12px">—</td>
-                <td style="border-bottom:1px solid var(--hairline);text-align:right;font-family:var(--font-mono)">6</td>
+                <td style="border-bottom:var(--hairline);padding-right:12px">Distilled-Base</td>
+                <td style="border-bottom:var(--hairline);text-align:right;font-family:var(--font-mono)">42M</td>
+                <td style="border-bottom:var(--hairline);text-align:right;font-family:var(--font-mono);padding-left:12px">—</td>
+                <td style="border-bottom:var(--hairline);text-align:right;font-family:var(--font-mono)">6</td>
               </tr>
             </tbody>
           </table>
@@ -178,16 +178,16 @@
         <!-- ⑦ Mermaid：渲染后流程图 SVG 态 -->
         <div style="margin:1.3em 0 0">
           <svg viewBox="0 0 520 64" style="width:100%;max-width:460px;display:block;margin:0 auto;color:var(--ink)" role="img" aria-label="Mermaid 流程图渲染态">
-            <rect x="12" y="15" width="100" height="32" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <rect x="12" y="15" width="100" height="32" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="62" y="36" text-anchor="middle" font-size="12" fill="currentColor">读取 .md</text>
-            <path d="M112,31 L148,31" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arrm9)"/>
-            <rect x="148" y="15" width="100" height="32" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <path d="M112,31 L148,31" fill="none" stroke="var(--line)" stroke-width="1.2" marker-end="url(#arrm9)"/>
+            <rect x="148" y="15" width="100" height="32" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="198" y="36" text-anchor="middle" font-size="12" fill="currentColor">解析块</text>
-            <path d="M248,31 L284,31" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arrm9)"/>
-            <rect x="284" y="15" width="100" height="32" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <path d="M248,31 L284,31" fill="none" stroke="var(--line)" stroke-width="1.2" marker-end="url(#arrm9)"/>
+            <rect x="284" y="15" width="100" height="32" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="334" y="36" text-anchor="middle" font-size="12" fill="currentColor">写入索引</text>
-            <path d="M384,31 L420,31" fill="none" stroke="var(--hairline)" stroke-width="1.2" marker-end="url(#arrm9)"/>
-            <rect x="420" y="15" width="88" height="32" rx="4" fill="none" stroke="var(--hairline)" stroke-width="1.2"/>
+            <path d="M384,31 L420,31" fill="none" stroke="var(--line)" stroke-width="1.2" marker-end="url(#arrm9)"/>
+            <rect x="420" y="15" width="88" height="32" rx="4" fill="none" stroke="var(--line)" stroke-width="1.2"/>
             <text x="464" y="36" text-anchor="middle" font-size="12" fill="currentColor">服务查询</text>
             <defs>
               <marker id="arrm9" markerWidth="7" markerHeight="7" refX="5.5" refY="3" orient="auto">

@@ -29,8 +29,11 @@
 # 下列五条把 roadmap §1.1「S4 纯外观」中可机械判定的部分提到与 S2 同级：
 # 14. 相邻面（--paper ↔ --shell、--raised ↔ --shell）对比度 ≥ 1.2:1（浅 / 深双档）
 # 15. --hover 叠在 --shell 上的可见度 ≥ 1.15:1（浅 / 深双档）
-# 16. 外壳层不得用 `var(--line)` 画结构线（白名单：数据表格 / 代码块 / chips /
-#     空列落区虚线 / Windows 自绘标题栏的窗口边缘）
+# 16. 外壳 1px 结构线只允许出现在**区域线白名单**上（TopBar/StatusBar 的 .bar、App 的
+#     .sidebar、BacklinksPanel 的 .panel、FileTree 的 .dbSection），且必须写
+#     `var(--hairline)`；`background: var(--line)` 画的块与字面色值 1px 边框同样受检
+#     （v0.47 / ADR-0033；v0.46 的判据是「不得用 var(--line)」，漏了 --hairline /
+#     background 块 / 字面色三条路）
 # 17. 字号 token 不得 < 12px
 # 18. 状态 token（--hover / --press / --selection / --cursor-ring / --state-* /
 #     --selected-line）不得派生自 --accent
@@ -924,15 +927,56 @@ for label, sel in THEME_BLOCKS:
                 f"状态与选中一律由面表达，不得派生自品牌强调色（规则 18 / spec §3.5「色」）"
             )
 
-# —— 16) 外壳层结构线为 0 ——
-# `--line` 只属于文档层（正文表格 / 引用 / 分割线 / 代码块）与数据表格行。
-# 白名单是**选择器级**的具名豁免：数据表格、代码块、chips、空列落区（功能性虚线）。
+# —— 16) 外壳 1px 结构线只允许出现在区域线白名单上（v0.47 / ADR-0033）——
+# v0.46 的判据是「外壳层不得用 `var(--line)` 画结构线」，有三个漏洞：
+#   ① 正则 `var\(\s*--line\b` 不匹配 `var(--hairline)`——而规则 19 的报错文案恰恰推荐用它；
+#   ② `background: var(--line)` 画的 1–2px 块不在 BORDER_PROPS 里（现存 5 处全是控件轨道）；
+#   ③ 字面色值的 1px 边框完全不受约束（实测全仓零命中，新增拦截不会误伤既有代码）。
+# v0.47：区域线白名单 = **面差为 0 的相邻区域边界**（spec §3.5「结构」）；白名单之外一律拦。
+#
+# 具名豁免仍是**选择器级**：数据表格、代码块、chips、空列落区（功能性虚线）。
 CHROME_LINE_OK = re.compile(
     r"(?:\.cm-table|\bth\b|\btd\b|\.headerCell|\.row\b|\bpre\b"
     r"|\.querySource|\.failDetail|\.chip|\.emptyColumn|dashed"
-    # Windows 自绘标题栏的**窗口边缘**（spec §3.5「界面尺度」）：应用外轮廓，不是外壳内部结构
-    r"|data-platform=\"windows\")"
+    # Windows 自绘标题栏的**窗口边缘**（spec §3.5「界面尺度」）：应用外轮廓，不是外壳内部结构。
+    # 只认 `.app[data-platform=…]`——v0.46 写的是裸 `data-platform="windows"`，会顺带放行
+    # `.bar[data-platform="windows"]`（顶栏），那是外壳内部。
+    r"|\.app\[data-platform=\"windows\"\])"
 )
+# 区域线白名单（**文件 + 选择器**）：`.bar` 在顶栏与状态栏同名、`.panel` 在右栏与设置对话框
+# 同名，纯选择器白名单会误放行；逐条对应 spec §3.5「结构」v0.47 的五个位置。
+REGION_LINES = {
+    "src/shell/TopBar.module.css": (".bar",),
+    "src/shell/StatusBar.module.css": (".bar",),
+    "src/App.module.css": (".sidebar",),
+    "src/shell/BacklinksPanel.module.css": (".panel",),
+    "src/shell/FileTree.module.css": (".dbSection",),
+}
+# `background` 画的 1–2px 块：只有非结构性用途放行（控件轨道 / 菜单内分隔 / 树父子引导竖线）。
+BG_LINE_OK = re.compile(
+    r"(?:\.menuSep|\.kids::before|\.indexTrack|\.progressTrack"
+    r"|::-webkit-slider-runnable-track|::-moz-range-track)"
+)
+LINE_TOKEN_RE = re.compile(r"var\(\s*--(?:line|hairline)\b")
+LITERAL_LINE_RE = re.compile(
+    r"(?<![\w.-])\d*\.?\d+px\s+(?:solid|dashed|dotted|double)\s+"
+    r"(?:#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\()"
+)
+# 区域线只能是 `--hairline`；`0` / `none` 是「不画线」的复位，天然允许。
+REGION_VALUE_RE = re.compile(r"^(?:var\(\s*--hairline\s*\)|0|none)$")
+
+
+def first_compound(sel: str) -> str:
+    """选择器的第一个复合选择器，去掉伪类 / 属性 / 后代（`.bar[data-platform="x"]` → `.bar`）。"""
+    head = sel.split(",")[0].strip().split()
+    if not head:
+        return ""
+    out = head[0]
+    for sep in (":", "["):
+        out = out.split(sep)[0]
+    return out
+
+
 BORDER_PROPS = ("border", "border-top", "border-right", "border-bottom", "border-left")
 chrome_line_hits = 0
 for path in css_paths:
@@ -940,22 +984,54 @@ for path in css_paths:
     if rel.startswith("src/editor/"):
         continue  # 文档层：发丝线是排版的一部分
     css_nc = strip_comments(path.read_text(encoding="utf-8"))
+    region_sels = REGION_LINES.get(rel, ())
     for m in RULE_RE.finditer(css_nc):
         sel = norm(m.group(1))
-        if CHROME_LINE_OK.search(sel):
-            continue
+        region = first_compound(sel) in region_sels
+        chrome_ok = bool(CHROME_LINE_OK.search(sel))
         for dm in DECL_RE.finditer(m.group(2)):
             prop = dm.group(1).strip()
             value = dm.group(2).strip()
-            if prop in BORDER_PROPS and re.search(r"var\(\s*--line\b", value):
-                decl_line = css_nc[: m.start(2) + dm.start()].count("\n") + 1
-                chrome_line_hits += 1
-                report(
-                    rel,
-                    decl_line,
-                    f"{sel} 用 --line 画外壳结构线——外壳层级由面差表达（规则 16 / spec §3.5「结构」）；"
-                    f"发丝线只留文档层与数据表格",
-                )
+            decl_line = css_nc[: m.start(2) + dm.start()].count("\n") + 1
+            if prop in BORDER_PROPS:
+                if region:
+                    if not REGION_VALUE_RE.match(value):
+                        chrome_line_hits += 1
+                        report(
+                            rel,
+                            decl_line,
+                            f"{sel} 的区域线必须写 var(--hairline)（规则 16 / spec §3.5「结构」v0.47），当前 {value}",
+                        )
+                    continue
+                if chrome_ok:
+                    continue
+                if LINE_TOKEN_RE.search(value):
+                    chrome_line_hits += 1
+                    report(
+                        rel,
+                        decl_line,
+                        f"{sel} 用 --line / --hairline 画外壳结构线——外壳 1px 结构线只允许出现在区域线白名单"
+                        f"（TopBar/StatusBar 的 .bar、App 的 .sidebar、BacklinksPanel 的 .panel、"
+                        f"FileTree 的 .dbSection）上（规则 16 / spec §3.5「结构」v0.47）",
+                    )
+                elif LITERAL_LINE_RE.search(value):
+                    chrome_line_hits += 1
+                    report(
+                        rel,
+                        decl_line,
+                        f"{sel} 用字面色值画 1px 边框——外壳结构线一律走 var(--hairline) 且只允许在区域线白名单上"
+                        f"（规则 16 / spec §3.5「结构」v0.47）",
+                    )
+            elif prop == "background" and re.search(r"var\(\s*--line\b", value):
+                if not (BG_LINE_OK.search(sel) or chrome_ok):
+                    chrome_line_hits += 1
+                    report(
+                        rel,
+                        decl_line,
+                        f"{sel} 用 background: var(--line) 画块——只有控件轨道 / 菜单内分隔 / 树父子引导竖线"
+                        f"（.menuSep / .kids::before / .indexTrack / .progressTrack / 滑杆轨道）放行"
+                        f"（规则 16 / spec §3.5「结构」v0.47）",
+                    )
 
 # —— 19) border 简写不得只给颜色（v0.9.0 S9 新增）——
 # CSS 简写省略 `border-style` 时取初值 `none`：`border: var(--X)` 若 --X 是**纯颜色**，
@@ -1159,7 +1235,7 @@ print(
 print(
     "  hover 可见度："
     + "、".join(f"{k} {v:.2f}:1" for k, v in hover_contrast.items())
-    + f"（门槛 ≥ {HOVER_MIN_CONTRAST}:1）；外壳结构线 {chrome_line_hits} 处"
+    + f"（门槛 ≥ {HOVER_MIN_CONTRAST}:1）；外壳结构线违规 {chrome_line_hits} 处（白名单：区域线 5 处 + 数据表格 / chips / 落区虚线 / 窗口边缘）"
 )
 print(f"  border 简写：只给颜色的隐形边框 {shorthand_hits} 处（规则 19）")
 print(f"  侧栏 / 右栏缺省宽度：{width_checked} 项已对拍（规则 20）")
@@ -1425,6 +1501,19 @@ TSX
   # `.cm-table th` 命中 CHROME_LINE_OK，规则 19 也要求它用简写 token（--hairline）。
   expect_pass "数据表格行发丝线放行（规则 16 白名单）" \
     'printf ".cm-table th { border-bottom: var(--hairline); }\n" >>"$TMP/src/shell/StatusBar.module.css"'
+  # —— v0.47：区域线白名单 + 三个漏洞（ADR-0033）——
+  expect_fail "外壳结构线用 --hairline（规则 16 漏洞①：原正则不匹配 --hairline）" \
+    'printf ".side { border-bottom: var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+  expect_pass "区域线白名单放行（规则 16）" \
+    'printf ".bar { border-bottom: var(--hairline); }\n" >>"$TMP/src/shell/StatusBar.module.css"'
+  expect_fail "区域线用更重的线（规则 16：区域线必须 --hairline）" \
+    'printf ".bar { border-bottom: var(--border-control); }\n" >>"$TMP/src/shell/StatusBar.module.css"'
+  expect_fail "background 画外壳线（规则 16 漏洞②）" \
+    'printf ".side { height: 1px; background: var(--line); }\n" >>"$TMP/src/app/App.module.css"'
+  expect_pass "树父子引导竖线放行（规则 16）" \
+    'printf ".kids::before { width: 2px; background: var(--line); }\n" >>"$TMP/src/shell/StatusBar.module.css"'
+  expect_fail "字面色值 1px 边框（规则 16 漏洞③）" \
+    'printf ".side { border-bottom: 1px solid #d0ccc4; }\n" >>"$TMP/src/app/App.module.css"'
   expect_fail "边框字面量 1px solid var(--hairline)（规则 9）" \
     'printf ".b { border: 1px solid var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
   expect_fail "字面量 font-weight（规则 10）" \
@@ -1435,7 +1524,10 @@ TSX
     'printf ".b { height: 28px; }\n" >>"$TMP/src/app/App.module.css"'
   expect_pass "line-height 0 / 1 豁免（规则 11）" \
     'printf ".b { line-height: 0; } .c { line-height: 1; }\n" >>"$TMP/src/app/App.module.css"'
-  expect_pass "1px dashed 不在规则 9 范围（规则 9 只管 1px solid；1px 发丝线由规则 7 豁免）" \
+  expect_pass "1px dashed 落区虚线放行（规则 9 只管 1px solid；规则 16 白名单含 .emptyColumn）" \
+    'printf ".emptyColumn { border: 1px dashed var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+  # v0.47：虚线是功能性的（落区），但**位置**仍受规则 16 白名单约束——白名单外画虚线照样拦
+  expect_fail "白名单外的 1px dashed（规则 16：虚线不是结构线，但位置仍受约束）" \
     'printf ".b { border: 1px dashed var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
   # —— 规则 19：border 简写只给颜色 = 隐形边框（v0.9.0 S3 的真实缺陷）——
   # 放在 src/editor/ 下：规则 16 整目录跳过，只有规则 19 能拦它。

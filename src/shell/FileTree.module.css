@@ -1,6 +1,8 @@
 /* 文件栏（v0.9.0 单窗格递归树）。
    此前是「文件夹树 + 文件清单」上下两个窗格：上窗格常空 40% 高度、下窗格另有一套
-   工具栏与分隔条。现在一棵递归树 + 一个库头 + 一个常驻筛选框，外壳零结构线。 */
+   工具栏与分隔条。现在一棵递归树 + 一个库头 + 一个常驻筛选框，外壳零结构线。
+   v0.10.0（M3f / ADR-0033）：视图分区顶边补一条区域线（与树同为 `--shell`、面差为 0），
+   并落地树内父子引导竖线（`.kids::before`，mockup 早有设计）。 */
 
 .wrap {
   display: flex;
@@ -147,6 +149,34 @@
   gap: var(--sp-px);
   /* 行内 --depth 由 FileTree.tsx 注入；容器上给缺省 0，未注入时 calc 仍成立 */
   --depth: 0;
+}
+
+/*
+ * 父子引导竖线（mockup `shared.css` 的 `.folder-pane .kids::before` 同构；spec §3.5
+ * 「结构」v0.47）：渲染按父分组包一层 `.kids`，引导线画在**分组**上——一条线覆盖该父的
+ * 全部后代（含嵌套子树），任意深度连续；按行画只能覆盖直接父级。
+ *
+ * 线的 x = 父行 caret 的中线：`--depth`（父的层级）× `--tree-indent` + 行左内边距
+ * `--sp-1` + caret 半宽 `--sp-2`。`bottom: var(--sp-2)` 让线止于最后一个子行的文字中线
+ * 附近（mockup 口径），不顶到下一组。
+ */
+.kids {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-px);
+  flex: none;
+}
+
+.kids::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: var(--sp-2);
+  left: calc(var(--sp-1) + var(--depth) * var(--tree-indent) + var(--sp-2));
+  width: 2px;
+  background: var(--line);
+  pointer-events: none;
 }
 
 .focusBack {
@@ -390,6 +420,8 @@
 .dbSection {
   flex: 0 0 auto;
   padding-bottom: var(--sp-2);
+  /* 视图分区与树同为 --shell、面差为 0 → 区域线（spec §3.5「结构」v0.47） */
+  border-top: var(--hairline);
 }
 
 .dbList {

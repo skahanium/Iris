@@ -30,7 +30,7 @@ FAILED=0
 
 # 当前里程碑目录（相对仓库根）。里程碑收口后改为下一个，**不要**把历史里程碑加回来。
 # v0.9.0：M3d（v0.8.0–v0.8.1）已收口为历史档案，当前里程碑为 M3e。
-CURRENT_MILESTONE_DIR="docs/m3e"
+CURRENT_MILESTONE_DIR="docs/m3f"
 
 usage() {
   cat <<'EOF'

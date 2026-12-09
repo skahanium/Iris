@@ -31,13 +31,18 @@
  * 覆盖 inline，所以收起的 `width: 0` 必须靠 CSS 变量）。
  *
  * v0.9.0：删掉 `border-right`——侧栏（--shell）与正文（--paper）差 1.27:1，面差自己
- * 就是分隔，不需要线。
+ * 就是分隔。
+ *
+ * v0.10.0（M3f / ADR-0033）：补回 `border-right`——侧栏与**顶栏 / 状态栏**同为 `--shell`、
+ * 面差为 0，整个 L 形外框读成一整块米色。区域线只补零面差处（spec §3.5「结构」v0.47）；
+ * 折叠态必须 `border-right-width: 0`，否则 `width: 0` 在 border-box 下仍会画出 1px 线。
  */
 .sidebar {
   width: var(--sidebar-w);
   flex-shrink: 0;
   overflow: hidden;
   background: var(--shell);
+  border-right: var(--hairline);
   display: flex;
   flex-direction: column;
   transition: width var(--dur-base) var(--ease);
@@ -45,6 +50,7 @@
 
 .sidebar[data-collapsed="true"] {
   width: 0;
+  border-right-width: 0;
 }
 
 /* 拖拽进行中禁用过渡（spec §3.5）：Resizer 在 pointerdown/up 期间给根打标记。 */

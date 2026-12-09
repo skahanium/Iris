@@ -2,8 +2,8 @@
 // 下格文件清单、中间一条可拖拽细线，见 spec §3.2「文件树（v0.46 修订）」）。
 // 数据来自全库 file_list；排序 / 筛选 / 展开态等能力在此层收口。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import type { FileEntry } from "../ipc/bindings/FileEntry";
 import type { ScanWarning } from "../ipc/bindings/ScanWarning";
 import {
@@ -50,6 +50,28 @@ type Row =
       hasChildren: boolean;
     }
   | { kind: "file"; id: string; entry: FileEntry; depth: number };
+
+/**
+ * 渲染用的层级还原（v0.10.0 / M3f）：`rows` 是**扁平**数组——键盘导航、`aria-activedescendant`
+ * 与 `tree-row-${index}` 都按扁平索引；这里只把「谁是谁的子行」按 depth 还原成层级，供渲染包
+ * `.kids` 分组（父子引导竖线画在分组上，一条线覆盖该父的全部后代，任意深度连续）。
+ */
+type TreeNode = { row: Row; index: number; kids: TreeNode[] };
+
+function nestRows(rows: Row[]): TreeNode[] {
+  const roots: TreeNode[] = [];
+  const stack: TreeNode[] = [];
+  rows.forEach((row, index) => {
+    const node: TreeNode = { row, index, kids: [] };
+    while (stack.length > 0 && stack[stack.length - 1].row.depth >= row.depth) {
+      stack.pop();
+    }
+    if (stack.length === 0) roots.push(node);
+    else stack[stack.length - 1].kids.push(node);
+    stack.push(node);
+  });
+  return roots;
+}
 
 export interface FileTreeProps {
   entries: FileEntry[];
@@ -611,6 +633,74 @@ export function FileTree({
 
   const activeIndex = rows.findIndex((row) => row.id === cursor);
 
+  /** 扁平行 → 行元素（props 与 v0.9.1 相同，只是从 `rows.map` 里抽出来）。 */
+  const renderRow = (row: Row, index: number) =>
+    row.kind === "folder" ? (
+      <FolderRow
+        key={`f-${row.id}`}
+        id={`tree-row-${index}`}
+        label={row.node.name || rootName}
+        path={row.node.path || rootName}
+        count={row.node.mdCount}
+        depth={row.depth}
+        open={row.open}
+        hasChildren={row.hasChildren}
+        selected={currentFolder === row.node.path}
+        cursor={cursor === row.id}
+        onClick={() => {
+          focusTree();
+          openFolder(row.node.path);
+          // 单窗格后点击标签即展开/折叠（此前是「选中 + 下方窗格换内容」）。
+          // v0.9.0：根行已删，去掉 `depth > 0` 守卫——一级文件夹现在是 depth 0，
+          // 留着守卫会让它们的点击变成「只选中、不展开/折叠」的死控件。
+          toggle(row.node.path);
+        }}
+        onDoubleClick={() =>
+          setFocusRoot(focusRoot === row.node.path ? null : row.node.path)
+        }
+        onCaret={() => {
+          focusTree();
+          toggle(row.node.path);
+        }}
+      />
+    ) : (
+      <FileRow
+        key={`d-${row.id}`}
+        id={`tree-row-${index}`}
+        entry={row.entry}
+        depth={row.depth}
+        selected={selected === row.id || attachment === row.id}
+        cursor={cursor === row.id}
+        onActivate={() => {
+          activateFile(row.entry);
+          requestAnimationFrame(() => treeRef.current?.focus());
+        }}
+        onAction={(x, y, source) => {
+          setCursor(row.id);
+          setFileAction({ path: row.id, x, y });
+          mark("file_action_opened", { path: row.id, source });
+        }}
+      />
+    );
+
+  /** 递归渲染：行 + 其子行分组（`.kids` 上的 `::before` 就是父子引导竖线）。 */
+  const renderNode = (node: TreeNode): ReactNode => (
+    <Fragment key={`${node.row.kind}-${node.row.id}`}>
+      {renderRow(node.row, node.index)}
+      {node.kids.length > 0 && (
+        <div
+          className={styles.kids}
+          role="group"
+          style={{ "--depth": Math.min(node.row.depth, 8) } as CSSProperties}
+        >
+          {node.kids.map(renderNode)}
+        </div>
+      )}
+    </Fragment>
+  );
+
+  const nestedRows = useMemo(() => nestRows(rows), [rows]);
+
   /*
    * v0.9.0 S9：单窗格后只剩一个「排序与更多」菜单，**文件夹排序与文件排序都在里面**
    * （spec §3.2「库头：…『排序与更多』菜单（新建文件夹… / 全部折叠 / 全部展开 /
@@ -874,55 +964,7 @@ export function FileTree({
               if (cursor === null && rows[0]) setCursor(rows[0].id);
             }}
           >
-            {rows.map((row, index) =>
-              row.kind === "folder" ? (
-                <FolderRow
-                  key={`f-${row.id}`}
-                  id={`tree-row-${index}`}
-                  label={row.node.name || rootName}
-                  path={row.node.path || rootName}
-                  count={row.node.mdCount}
-                  depth={row.depth}
-                  open={row.open}
-                  hasChildren={row.hasChildren}
-                  selected={currentFolder === row.node.path}
-                  cursor={cursor === row.id}
-                  onClick={() => {
-                    focusTree();
-                    openFolder(row.node.path);
-                    // 单窗格后点击标签即展开/折叠（此前是「选中 + 下方窗格换内容」）。
-                    // v0.9.0：根行已删，去掉 `depth > 0` 守卫——一级文件夹现在是 depth 0，
-                    // 留着守卫会让它们的点击变成「只选中、不展开/折叠」的死控件。
-                    toggle(row.node.path);
-                  }}
-                  onDoubleClick={() =>
-                    setFocusRoot(focusRoot === row.node.path ? null : row.node.path)
-                  }
-                  onCaret={() => {
-                    focusTree();
-                    toggle(row.node.path);
-                  }}
-                />
-              ) : (
-                <FileRow
-                  key={`d-${row.id}`}
-                  id={`tree-row-${index}`}
-                  entry={row.entry}
-                  depth={row.depth}
-                  selected={selected === row.id || attachment === row.id}
-                  cursor={cursor === row.id}
-                  onActivate={() => {
-                    activateFile(row.entry);
-                    requestAnimationFrame(() => treeRef.current?.focus());
-                  }}
-                  onAction={(x, y, source) => {
-                    setCursor(row.id);
-                    setFileAction({ path: row.id, x, y });
-                    mark("file_action_opened", { path: row.id, source });
-                  }}
-                />
-              ),
-            )}
+            {nestedRows.map(renderNode)}
             {/*
               v0.9.0：判据从「rows.length === 1」（假定根行恒在）改为按**可见文件行数**判定。
               文件夹行不受 query 过滤，所以「rows 里有几行」并不代表「筛到了东西」——

@@ -220,6 +220,24 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     expect(names()).toEqual(["sub/fig.png", "sub/x.md", "a.md"]);
   });
 
+  it("子行按父分组包 .kids（v0.10.0 父子引导竖线的载体）", () => {
+    setup();
+    // 默认展开一级：sub 下的两个文件应落在 sub 的分组里，分组本身是 role=group（不是 treeitem）
+    const groups = screen.getAllByRole("group");
+    expect(groups).toHaveLength(1);
+    const inGroup = [...groups[0].querySelectorAll("[data-file-path]")].map((n) =>
+      n.getAttribute("data-file-path"),
+    );
+    expect(inGroup).toEqual(["sub/x.md", "sub/fig.png"]);
+    // 父文件夹行在分组**之外**（引导线画在分组上，覆盖该父的全部后代）
+    expect(groups[0].querySelector("[data-folder-row]")).toBeNull();
+    // 根层文件不属于任何分组
+    const rootFile = document.querySelector('[data-file-path="a.md"]');
+    expect(rootFile?.closest('[role="group"]')).toBeNull();
+    // 分组带父层级（引导线的 x 由它算出）
+    expect(groups[0].getAttribute("style")).toContain("--depth: 0");
+  });
+
   it("all: 前缀搜全库并平铺（此前只在当前文件夹里放开作用域）", () => {
     setup({ folders: ["sub/child"] });
     fireEvent.change(screen.getByRole("searchbox", { name: "筛选笔记" }), {
