@@ -21,28 +21,32 @@ FAILED=0
 # 与不是注释行。lib/evidence-out.sh 自身豁免（它就是守卫）。
 scan() {
   local dir="$1"
+  [ -d "$dir" ] || return 0
   while IFS= read -r f; do
     case "$f" in
       */lib/evidence-out.sh) continue ;;      # 守卫自身
       */check-evidence-writes.sh) continue ;; # 本门禁的自检夹具必然含该字面量
     esac
-    # 注释剔除必须同时认 shell 的 `#`、JS 的 `//` 与块注释续行 `*`——扩到 .mjs 后
-    # 只认 `#` 会把 mock-ipc.mjs 注释里的历史路径引用误判为写死路径。
-    hits="$(grep -nE '(^|[^*])docs/(m1a|m1b|m2)/evidence' "$f" | grep -vE '^[0-9]+:[[:space:]]*(#|//|/\*|\*)' || true)"
+    # 注释剔除必须同时认 shell 的 `#`、JS/Rust 的 `//` 与块注释续行 `*`——扩到 .mjs /
+    # .ts / .rs 后只认 `#` 会把注释里的历史路径引用误判为写死路径。
+    local strip='^[0-9]+:[[:space:]]*(#|//|/\*|\*)'
+    hits="$(grep -nE '(^|[^*])docs/(m1a|m1b|m2)/evidence' "$f" | grep -vE "$strip" || true)"
     if [ -n "$hits" ]; then
       echo "违规：$f 写死历史里程碑证据路径（改用 scripts/lib/evidence-out.sh）："
       echo "$hits" | sed 's/^/    /'
       FAILED=1
     fi
-    # 规则 2：写死具体版本的当前里程碑证据目录。`v${ver}` / `v<版本>` 这类推导形态
-    # 不含数字版本号，不会命中。
-    hits2="$(grep -nE 'docs/m3/evidence/v[0-9]+\.[0-9]+\.[0-9]+' "$f" | grep -vE '^[0-9]+:[[:space:]]*(#|//|/\*|\*)' || true)"
+    # 规则 2（v0.10.1 泛化）：写死**任何里程碑**证据目录下的具体版本路径。
+    # `v${ver}` / `v<版本>` 这类推导形态不含数字版本号，不会命中。
+    # v0.10.1（debt B30）：证据根目录由 CURRENT_MILESTONE_DIR 推导，不再固定 docs/m3，
+    # 故正则从 `docs/m3/` 泛化为 `docs/<milestone>/`。
+    hits2="$(grep -nE 'docs/[a-z0-9]+/evidence/v[0-9]+\.[0-9]+\.[0-9]+' "$f" | grep -vE "$strip" || true)"
     if [ -n "$hits2" ]; then
       echo "违规：$f 写死具体版本的证据目录（改用 lib 的 evidence_version_dir 按版本推导）："
       echo "$hits2" | sed 's/^/    /'
       FAILED=1
     fi
-  done < <(find "$dir" -type f \( -name '*.sh' -o -name '*.mjs' \) | sort)
+  done < <(find "$dir" -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.ts' -o -name '*.tsx' -o -name '*.rs' \) | sort)
 }
 
 self_test() {
@@ -62,8 +66,14 @@ self_test() {
   # 规则 2（v0.5.3 自查 D5）：写死具体版本的当前里程碑证据目录
   printf '%s\n' '#!/usr/bin/env bash' 'OUT="$ROOT/docs/m3/evidence/v0.5.1"' >"$tmp/bad2/i.sh"
   printf '%s\n' '#!/usr/bin/env bash' 'OUT="$ROOT/docs/m3/evidence/v0.5.1/visual-baseline"' >"$tmp/bad2/j.sh"
+  # v0.10.1（debt B30）：里程碑证据根可推导，任何 docs/<milestone>/evidence/vX.Y.Z 都拦
+  printf '%s\n' '#!/usr/bin/env bash' 'OUT="$ROOT/docs/m3f/evidence/v0.10.1"' >"$tmp/bad2/m.sh"
+  printf '%s\n' 'export const out = "docs/m3f/evidence/v0.10.2/log.txt";' >"$tmp/bad2/n.ts"
+  printf '%s\n' 'pub const OUT: &str = "docs/m3e/evidence/v0.9.0/gates.txt";' >"$tmp/bad2/o.rs"
   printf '%s\n' '#!/usr/bin/env bash' '. "$ROOT/scripts/lib/evidence-out.sh"' 'OUT="$(evidence_version_dir)"' >"$tmp/good/k.sh"
   printf '%s\n' '#!/usr/bin/env bash' '# 注释里的 docs/m3/evidence/v0.5.0 不算写死' 'OUT="$(evidence_version_dir)"' >"$tmp/good/l.sh"
+  printf '%s\n' '//! 历史证据见 docs/m2/evidence/v0.4.1/（Rust 文档注释，不算写死）' 'pub fn f() {}' >"$tmp/good/p.rs"
+  printf '%s\n' '// 历史证据见 docs/m3/evidence/v0.9.1/gates.txt（TS 行注释，不算写死）' 'export const a = 1;' >"$tmp/good/q.ts"
 
   FAILED=0
   scan "$tmp/bad" >/dev/null 2>&1 || true
@@ -99,9 +109,15 @@ self_test() {
 if [ "${1:-}" = "--self-test" ]; then
   self_test
 else
+  # v0.10.1（debt C27）：扫描面从 scripts/ 扩到 src/ / crates/ / src-tauri/ / .github/——
+  # 只有 .sh/.mjs 时，一次「顺手把证据目录写进 TS 常量」的改动不会被发现。
   scan "$ROOT/scripts"
+  scan "$ROOT/src"
+  scan "$ROOT/crates"
+  scan "$ROOT/src-tauri"
+  scan "$ROOT/.github"
   if [ "$FAILED" -eq 0 ]; then
-    echo "证据写入检查通过（无脚本写死历史里程碑证据目录，也无写死具体版本的 m3 证据目录）"
+    echo "证据写入检查通过（无脚本写死历史里程碑证据目录，也无写死具体版本的里程碑证据目录；扫描面含 src / crates / src-tauri / .github）"
   else
     echo "证据写入检查失败" >&2
     exit 1

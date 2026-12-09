@@ -6,7 +6,7 @@
 # 为什么单独一个脚本：红绿灯由 AppKit 绘制、位置在**窗口创建时**由
 # `tauri.conf.json` 的 `trafficLightPosition` 决定、运行时无 API 可改。headless 视觉
 # 回归与 jsdom 都看不见它——v0.9.0 把顶栏从 38px 放宽到 44px 时 `y` 忘了跟，实测灯
-# 偏上 3.50 CSS px，而门禁 28 步、59 张基线、655 个测试全部无感。
+# 偏上 3.50 CSS px，而门禁 28 步、60 张基线、658 个测试全部无感。
 # 像素分析在 scripts/measure-chrome.mjs（本脚本只负责起应用、截图、跑断言）。
 #
 # 用法：bash scripts/accept-chrome-geometry.sh

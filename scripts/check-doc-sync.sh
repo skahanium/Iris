@@ -29,7 +29,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAILED=0
 
 # 当前里程碑目录（相对仓库根）。里程碑收口后改为下一个，**不要**把历史里程碑加回来。
-# v0.9.0：M3d（v0.8.0–v0.8.1）已收口为历史档案，当前里程碑为 M3e。
+# v0.10.0：M3e（v0.9.0）已收口为历史档案，当前里程碑为 M3f。
 CURRENT_MILESTONE_DIR="docs/m3f"
 
 usage() {
@@ -41,6 +41,8 @@ usage() {
       2) 过期阶段措辞  3) m2 results 合入章节  4) 归档 banner
       5) 已合入的版本分支不得写成活分支
       6) 契约指针行（spec.md 紧邻版本）与引用块/表格行的 `spec vX.YY` 必须等于当前版本
+      7) 命令注册表 ↔ commands.md（id/可见性/参数/里程碑 + 公共命令术语黑名单）
+      8) spec §3.5 ↔ §6 双向完整性  9) 导出依赖版本三处对拍  10) mock 命令桩 ↔ 注册表
 当前里程碑由脚本内 CURRENT_MILESTONE_DIR 决定；历史里程碑档案不参与 1/1b/2/5/6。
 EOF
 }
@@ -62,6 +64,237 @@ STALE_PATTERNS=(
 stale_regex() {
   local IFS='|'
   printf '%s' "${STALE_PATTERNS[*]}"
+}
+
+# —— 7) 命令注册表 ↔ docs/commands.md（铁律 9）——
+# 此前不存在这个门禁：commands.md:27 与 commands.rs:274 已实际不一致而 28 步全绿。
+# 判据：id 集合相等（「计划中」表排除）、可见性、参数名与必填、里程碑；
+# 公共命令的 description 另做术语黑名单（内部命令在 v0.10.2 后会从面板隐藏）。
+check_registry_sync() {
+  local root="$1"
+  local reg="$root/crates/iris-core/src/commands.rs"
+  local doc="$root/docs/commands.md"
+  [ -f "$reg" ] || return 0
+  [ -f "$doc" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$reg" "$doc" <<'PYRULE7'
+import re, sys
+reg_text = open(sys.argv[1], encoding="utf-8").read()
+doc_text = open(sys.argv[2], encoding="utf-8").read()
+
+entries = {}
+for m in re.finditer(r"CommandDescriptor\s*\{(.*?)\n\s*\}", reg_text, re.S):
+    body = m.group(1)
+    def one(pat):
+        mm = re.search(pat, body, re.S)
+        return mm.group(1) if mm else ""
+    cid = one(r'id:\s*"([^"]+)"')
+    if not cid:
+        continue
+    entries[cid] = {
+        "title": one(r'title:\s*"([^"]*)"'),
+        "description": one(r'description:\s*"([^"]*)"'),
+        "visibility": "internal" if "Internal" in one(r"visibility:\s*CommandVisibility::(\w+)") else "public",
+        "milestone": one(r'milestone:\s*"([^"]*)"'),
+        "params": [(n, req == "true") for n, req in
+                   re.findall(r'param\("([^"]+)",\s*"[^"]*",\s*(true|false)\)', body)],
+    }
+
+body = doc_text.split("| ID | 参数 | 作用 | 可见性 | 里程碑 |", 1)
+table = body[1].split("\n\n说明：", 1)[0] if len(body) > 1 else ""
+doc_rows = {}
+for line in table.splitlines():
+    line = line.strip()
+    if not line.startswith("| `"):
+        continue
+    cells = [c.strip() for c in line.strip("|").split("|")]
+    if len(cells) < 5:
+        continue
+    cid = cells[0].strip("` ")
+    params_cell = cells[1]
+    params = []
+    if params_cell and params_cell != "—":
+        for p in params_cell.split(","):
+            p = p.strip()
+            if p:
+                params.append((p.rstrip("?"), not p.endswith("?")))
+    doc_rows[cid] = {
+        "visibility": "internal" if cells[3] == "内部" else "public",
+        "milestone": cells[4],
+        "params": params,
+    }
+
+problems = []
+for cid, row in doc_rows.items():
+    if cid not in entries:
+        problems.append(f"commands.md 登记了未注册的命令 {cid}（计划中的命令请放进「计划中（未注册）」表）")
+        continue
+    reg = entries[cid]
+    if row["visibility"] != reg["visibility"]:
+        problems.append(f"{cid} 可见性不一致：commands.md={row['visibility']} / registry={reg['visibility']}")
+    if row["milestone"] != reg["milestone"]:
+        problems.append(f"{cid} 里程碑不一致：commands.md={row['milestone']} / registry={reg['milestone']}")
+    if sorted(row["params"]) != sorted(reg["params"]):
+        problems.append(f"{cid} 参数不一致：commands.md={row['params']} / registry={reg['params']}")
+for cid in entries:
+    if cid not in doc_rows:
+        problems.append(f"注册表有命令 {cid} 但 commands.md 未登记")
+
+BANNED = ["宿主 UI", "内部：", "spec §", "spec v", "frontmatter", "hash 必填",
+          "黄金样例", "GFM", ".iris/", "vault", "（单层）", "row_type", "块级",
+          "块 ID", "冻结 ID", "#^id", "升格为", "降格", "folder", "doc.rename", "type: view"]
+PENDING_COPY = {
+    "search.fullText": "S1-6 重写文案",
+    "editor.toggleSource": "S1-6 重写文案",
+    "link.insert": "S1-6 重写文案",
+    "block.copyLink": "S1-6 重写文案",
+    "view.create": "S1-6 重写文案",
+    "view.addRow": "S1-6 重写文案",
+    "export.docx": "S1-6 重写文案",
+    "export.pdf": "S1-6 重写文案",
+    "table.mergeCells": "S1-6 重写文案",
+    "table.splitCell": "S1-6 重写文案",
+}
+pending_hits = set()
+for cid, reg in entries.items():
+    if reg["visibility"] != "public":
+        continue
+    blob = reg["title"] + " " + reg["description"]
+    hit = [t for t in BANNED if t in blob]
+    if not hit:
+        continue
+    if cid in PENDING_COPY:
+        pending_hits.add(cid)
+        continue
+    problems.append(f"{cid} 的用户可见文案含内核术语 {hit}（命令面板直接渲染 description）")
+# 腐化检测只在**真实注册表**上判（以 app.about 为哨兵）：自检假仓库只有 1 条命令，
+# 拿真实仓库的待改清单去对必然全军覆没——那是夹具的正常结果，不是清单腐化。
+if "app.about" in entries:
+    for cid in sorted(set(PENDING_COPY) - pending_hits):
+        problems.append(f"PENDING_COPY 条目已失效（必须删除）：{cid}")
+
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE7
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 7 · $line"; done <<<"$out"; }
+}
+
+# —— 8) spec §3.5 ↔ §6 完整性（v0.10.1）——
+# 此前零覆盖：§6 声明的修订可能在正文不存在（--sidebar-w），正文的「必须」条款
+# 可能不在 §6 登记（区域线相邻性）。
+check_spec_sections() {
+  local root="$1"
+  local spec="$root/docs/spec.md"
+  [ -f "$spec" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$spec" <<'PYRULE8'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"### 3\.5 [^\n]*\n(.*?)(?=\n## 4)", text, re.S)
+if not m:
+    sys.exit(0)
+sec35 = m.group(1)
+m6 = re.search(r"## 6\.[^\n]*\n(.*)$", text, re.S)
+sec6 = m6.group(1) if m6 else ""
+problems = []
+versions_35 = set(re.findall(r"v0\.\d+", sec35))
+versions_6 = set(re.findall(r"v0\.\d+", sec6))
+missing = sorted(versions_35 - versions_6)
+if missing:
+    problems.append(f"§3.5 提到 {missing} 但 §6 变更记录无对应行")
+for needle, label in (("--resizer-overlap", "区域线相邻性（--resizer-overlap）"),
+                      ("--sidebar-w", "侧栏/右栏缺省宽度（--sidebar-w / --panel-w）")):
+    if needle not in sec35:
+        problems.append(f"§3.5 缺少必须条款：{label}")
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE8
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 8 · $line"; done <<<"$out"; }
+}
+
+# —— 9) 导出依赖版本三处对拍（v0.10.1）——
+check_export_pins() {
+  local root="$1"
+  local pins="$root/scripts/export-pins.json"
+  local mod="$root/crates/iris-core/src/export/mod.rs"
+  local cargo="$root/crates/iris-core/Cargo.toml"
+  [ -f "$pins" ] || return 0
+  [ -f "$mod" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$pins" "$mod" "$cargo" <<'PYRULE9'
+import json, re, sys
+pins = json.load(open(sys.argv[1], encoding="utf-8"))
+mod = open(sys.argv[2], encoding="utf-8").read()
+problems = []
+pin_pandoc = pins.get("pandoc", {}).get("version", "")
+m = re.search(r'PANDOC_VERSION_PIN:\s*&str\s*=\s*"([^"]+)"', mod)
+if not m:
+    problems.append("export/mod.rs 找不到 PANDOC_VERSION_PIN")
+elif pin_pandoc and m.group(1) != pin_pandoc:
+    problems.append(f"Pandoc 版本不一致：export-pins.json={pin_pandoc} / PANDOC_VERSION_PIN={m.group(1)}")
+pin_typst = pins.get("typst", {}).get("crate", "")
+if len(sys.argv) > 3:
+    try:
+        cargo = open(sys.argv[3], encoding="utf-8").read()
+    except OSError:
+        cargo = ""
+    m = re.search(r'typst\s*=\s*"=([0-9.]+)"', cargo)
+    if m and pin_typst and m.group(1) != pin_typst:
+        problems.append(f"typst 版本不一致：export-pins.json={pin_typst} / Cargo.toml={m.group(1)}")
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE9
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 9 · $line"; done <<<"$out"; }
+}
+
+# —— 10) 视觉回归 mock 的命令桩必须镜像注册表（v0.10.1）——
+# 60 张基线的命令面板来自 mock-ipc.mjs 的 COMMANDS 桩；桩与注册表脱节时，
+# 基线对「命令文案」这一层永久失效（v0.10.0 实测 3/7 条标题不一致）。
+# 方案里称「设计规则 23」；与规则 7 共用注册表解析，放同一脚本避免两套解析器漂移。
+check_mock_commands() {
+  local root="$1"
+  local reg="$root/crates/iris-core/src/commands.rs"
+  local mock="$root/scripts/visual-regression/mock-ipc.mjs"
+  [ -f "$reg" ] || return 0
+  [ -f "$mock" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$reg" "$mock" <<'PYRULE10'
+import re, sys
+reg_text = open(sys.argv[1], encoding="utf-8").read()
+mock = open(sys.argv[2], encoding="utf-8").read()
+reg = {}
+for m in re.finditer(r"CommandDescriptor\s*\{(.*?)\n\s*\}", reg_text, re.S):
+    b = m.group(1)
+    cid = re.search(r'id:\s*"([^"]+)"', b)
+    title = re.search(r'title:\s*"([^"]*)"', b)
+    if cid:
+        reg[cid.group(1)] = title.group(1) if title else ""
+block = mock.split("const COMMANDS = [", 1)[1].split("];", 1)[0] if "const COMMANDS = [" in mock else ""
+mocks = {}
+for m in re.finditer(r'id:\s*"([^"]+)"\s*,\s*title:\s*"([^"]*)"', block):
+    mocks[m.group(1)] = m.group(2)
+problems = []
+missing = sorted(set(reg) - set(mocks))
+extra = sorted(set(mocks) - set(reg))
+if missing:
+    problems.append(f"mock-ipc.mjs 缺命令桩：{missing}")
+if extra:
+    problems.append(f"mock-ipc.mjs 有未注册的命令桩：{extra}")
+for cid in sorted(set(reg) & set(mocks)):
+    if reg[cid] != mocks[cid]:
+        problems.append(f"{cid} 标题不一致：registry={reg[cid]!r} / mock={mocks[cid]!r}")
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE10
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 10 · $line"; done <<<"$out"; }
 }
 
 check() {
@@ -230,9 +463,25 @@ check() {
     done < <(grep -n 'spec v[0-9]' "$entry" || true)
   done
 
-  # 4) 归档文档必须带归档 banner（规则 8）；目录不存在则跳过
+  # 7) 命令注册表 ↔ docs/commands.md（铁律 9；v0.10.1 新增）
+  check_registry_sync "$root"
+  # 8) spec §3.5 ↔ §6 双向完整性（v0.10.1 新增）
+  check_spec_sections "$root"
+  # 9) 导出依赖版本三处对拍（v0.10.1 新增）
+  check_export_pins "$root"
+  # 10) 视觉回归 mock 的命令桩 ↔ 注册表（v0.10.1 新增）
+  check_mock_commands "$root"
+
+  # 4) 归档文档必须带归档 banner（规则 8）；目录不存在则跳过。
+  # v0.10.1（debt B25）：判据从「四个 archive 子目录」扩到**全部已收口里程碑目录**——
+  # M0/M1a/M1b/M2/M3/M3c/M3d/M3e 的入口与验收/结果文档此前只有 docs/README 的散文说明，
+  # 单个文件自己读不出「这是历史还是契约」。规则 8 要求归档加 banner，这里把「未迁
+  # archive/ 但已收口」的文件一并纳入。
   local dir f
-  for dir in "$root/docs/m1a/archive" "$root/docs/m1b/archive" "$root/docs/m2/archive" "$root/docs/m3/archive"; do
+  for dir in \
+    "$root/docs/m0" "$root/docs/m1a" "$root/docs/m1b" "$root/docs/m2" "$root/docs/m3" \
+    "$root/docs/m3c" "$root/docs/m3d" "$root/docs/m3e" \
+    "$root/docs/m1a/archive" "$root/docs/m1b/archive" "$root/docs/m2/archive" "$root/docs/m3/archive"; do
     [ -d "$dir" ] || continue
     while IFS= read -r f; do
       [ -z "$f" ] && continue
@@ -260,16 +509,16 @@ reset_tree() { # reset_tree <根>
   printf '# docs\n\n| [spec.md](spec.md) | 契约（v9.99） |\n' >"$tmp/docs/README.md"
   printf '# root\n\n- spec v9.99\n- 当前阶段入口：M3d（v0.8.0）S0–S2 完成\n' >"$tmp/README.md"
   printf '# platforms\n\n> 交付状态：v0.7.1 施工中\n' >"$tmp/docs/platforms.md"
-  printf '# results\n\n## 5. 合入与 tag\n' >"$tmp/docs/m2/results.md"
+  printf '# results\n\n> **归档说明**：历史记录\n\n## 5. 合入与 tag\n' >"$tmp/docs/m2/results.md"
   printf '# roadmap\n\n| v0.5.0 | M3 | `v0.5.0`（已合入，tag 保留） |\n' >"$tmp/docs/roadmap.md"
   # 历史里程碑：旧 spec 版本，必须放行
-  printf '# m3 入口\n\n> 状态：S0–S7 完成（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
-  printf '# m3 计划\n\n> 契约：[spec.md](../spec.md)（v9.90）· 分支：`v0.5.0`\n' >"$tmp/docs/m3/plan.md"
-  printf '# M3 验收\n\n> 基线：`v0.5.0` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3/acceptance.md"
+  printf '# m3 入口\n\n> **归档说明**：历史记录\n> 状态：S0–S7 完成（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
+  printf '# m3 计划\n\n> **归档说明**：历史记录\n> 契约：[spec.md](../spec.md)（v9.90）· 分支：`v0.5.0`\n' >"$tmp/docs/m3/plan.md"
+  printf '# M3 验收\n\n> **归档说明**：历史记录\n> 基线：`v0.5.0` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3/acceptance.md"
   # v0.8.0 起 M3c 也是历史里程碑：同样写「当时」的 spec 版本，必须放行
-  printf '# m3c 入口\n\n> 状态：v0.7.0–v0.7.4 已合入（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.7.4`\n' >"$tmp/docs/m3c/README.md"
-  printf '# m3c 计划\n\n> 契约：[spec.md](../spec.md)（v9.90）· 分支：`v0.7.4`\n' >"$tmp/docs/m3c/plan.md"
-  printf '# M3c 验收\n\n> 基线：`v0.7.4` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3c/acceptance.md"
+  printf '# m3c 入口\n\n> **归档说明**：历史记录\n> 状态：v0.7.0–v0.7.4 已合入（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.7.4`\n' >"$tmp/docs/m3c/README.md"
+  printf '# m3c 计划\n\n> **归档说明**：历史记录\n> 契约：[spec.md](../spec.md)（v9.90）· 分支：`v0.7.4`\n' >"$tmp/docs/m3c/plan.md"
+  printf '# M3c 验收\n\n> **归档说明**：历史记录\n> 基线：`v0.7.4` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3c/acceptance.md"
   # 当前里程碑：必须指向当前 spec
   printf '# m3d 入口\n\n> 状态：S0–S2 完成（spec v9.99）\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支：`v0.8.0`\n' >"$tmp/$CURRENT_MILESTONE_DIR/README.md"
   printf '# m3d 计划\n\n> 契约：[spec.md](../spec.md)（v9.99）· 分支：`v0.8.0`\n' >"$tmp/$CURRENT_MILESTONE_DIR/plan.md"
@@ -328,17 +577,17 @@ self_test() {
 
   # 规则 6a 正向：历史里程碑验收档案写「当时」的 spec 版本，必须放行（v0.7.1 修）
   reset_tree "$tmp"
-  printf '# M3 验收\n\n> 基线：`v0.5.0` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3/acceptance.md"
+  printf '# M3 验收\n\n> **归档说明**：历史记录\n> 基线：`v0.5.0` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3/acceptance.md"
   expect "规则 6a 历史里程碑 acceptance.md 旧 spec 版本放行" pass
   reset_tree "$tmp"
-  printf '# m3 入口\n\n> 状态：S0–S7 完成（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
+  printf '# m3 入口\n\n> **归档说明**：历史记录\n> 状态：S0–S7 完成（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
   expect "规则 1/1b/6a 历史里程碑 README 旧 spec 版本放行" pass
   # v0.8.0：M3c 收口为历史里程碑后，其档案同样豁免
   reset_tree "$tmp"
-  printf '# M3c 验收\n\n> 基线：`v0.7.4` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3c/acceptance.md"
+  printf '# M3c 验收\n\n> **归档说明**：历史记录\n> 基线：`v0.7.4` · 契约：[spec](../spec.md)（v9.90）· [commands](../commands.md)\n' >"$tmp/docs/m3c/acceptance.md"
   expect "规则 6a 历史里程碑 m3c acceptance.md 旧 spec 版本放行" pass
   reset_tree "$tmp"
-  printf '# m3c 入口\n\n> 状态：v0.7.0–v0.7.4 已合入（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.7.4`\n' >"$tmp/docs/m3c/README.md"
+  printf '# m3c 入口\n\n> **归档说明**：历史记录\n> 状态：v0.7.0–v0.7.4 已合入（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.7.4`\n' >"$tmp/docs/m3c/README.md"
   expect "规则 1/1b/6a 历史里程碑 m3c README 旧 spec 版本放行" pass
 
   # 规则 6b：引用块 / 表格行里的 `spec vX.YY`
@@ -369,15 +618,15 @@ self_test() {
   expect "docs/platforms.md「规划完成，待分步施工文档评审」被拦截" fail
   # 规则 2 正向：历史里程碑的过期措辞不再拦截（作用域已迁走）
   reset_tree "$tmp"
-  printf '# m3 入口\n\n> 契约：[spec.md](../spec.md)（v9.90）\n> S3 交付完成，待评审确认\n' >"$tmp/docs/m3/README.md"
+  printf '# m3 入口\n\n> **归档说明**：历史记录\n> 契约：[spec.md](../spec.md)（v9.90）\n> S3 交付完成，待评审确认\n' >"$tmp/docs/m3/README.md"
   expect "规则 2 历史里程碑过期措辞放行" pass
   reset_tree "$tmp"
-  printf '# m3c 入口\n\n> 契约：[spec.md](../spec.md)（v9.90）\n> S3 交付完成，待评审确认\n' >"$tmp/docs/m3c/README.md"
+  printf '# m3c 入口\n\n> **归档说明**：历史记录\n> 契约：[spec.md](../spec.md)（v9.90）\n> S3 交付完成，待评审确认\n' >"$tmp/docs/m3c/README.md"
   expect "规则 2 历史里程碑 m3c 过期措辞放行" pass
 
   # 规则 3：results 合入章节
   reset_tree "$tmp"
-  printf '# results\n\n## 4. 其它\n' >"$tmp/docs/m2/results.md"
+  printf '# results\n\n> **归档说明**：历史记录\n\n## 4. 其它\n' >"$tmp/docs/m2/results.md"
   expect "results.md 缺合入与 tag 章节被拦截" fail
 
   # 规则 5：已合入分支不得写成活分支
@@ -399,6 +648,137 @@ self_test() {
   mkdir -p "$tmp/docs/m3/archive"
   printf '# s0\n\n> **归档说明（v0.5.0）**：历史记录\n' >"$tmp/docs/m3/archive/s0.md"
   expect "docs/m3/archive 带归档 banner 放行" pass
+
+  # —— 规则 7 / 8 / 9 的定点自检（v0.10.1）——
+  # 规则 7：注册表与 commands.md 的 id / 可见性 / 参数 / 里程碑；术语黑名单 + 待改清单腐化。
+  local r7="$tmp/r7"
+  mkdir -p "$r7/crates/iris-core/src" "$r7/docs"
+  cat >"$r7/crates/iris-core/src/commands.rs" <<'RS'
+pub fn registry() -> Vec<CommandDescriptor> {
+    vec![
+        CommandDescriptor {
+            id: "doc.create".into(),
+            title: "新建文档".into(),
+            description: "新建文档".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M0".into(),
+            shortcut: Some("Cmd+N".into()),
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("folder", "string", true),
+                param("name", "string", true),
+                param("content", "string", false),
+            ],
+            cancelable: false,
+        },
+    ]
+}
+RS
+  cat >"$r7/docs/commands.md" <<'MD'
+| ID | 参数 | 作用 | 可见性 | 里程碑 |
+|---|---|---|---|---|
+| `doc.create` | folder, name, content? | 新建文档 | 公共 | M0 |
+
+说明：示例。
+MD
+  FAILED=0; check_registry_sync "$r7" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 7 一致态放行"; else echo "自检失败：规则 7 一致态被误拦" >&2; exit 1; fi
+  sed_i_7() { sed "$1" "$2" >"$2.t" && mv "$2.t" "$2"; }
+  sed_i_7 's/| 公共 | M0 |/| 内部 | M0 |/' "$r7/docs/commands.md"
+  FAILED=0; check_registry_sync "$r7" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 7 可见性漂移被拦截"; else echo "自检失败：规则 7 可见性漂移未被拦截" >&2; exit 1; fi
+  sed_i_7 's/| 内部 | M0 |/| 公共 | M1a |/' "$r7/docs/commands.md"
+  FAILED=0; check_registry_sync "$r7" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 7 里程碑漂移被拦截"; else echo "自检失败：规则 7 里程碑漂移未被拦截" >&2; exit 1; fi
+  sed_i_7 's/| 公共 | M1a |/| 公共 | M0 |/' "$r7/docs/commands.md"
+  sed_i_7 's/folder, name, content?/folder, name/' "$r7/docs/commands.md"
+  FAILED=0; check_registry_sync "$r7" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 7 参数漂移被拦截"; else echo "自检失败：规则 7 参数漂移未被拦截" >&2; exit 1; fi
+  sed_i_7 's/folder, name$/folder, name, content?/' "$r7/docs/commands.md"
+  sed_i_7 's/description: "新建文档"/description: "在 folder 新建文档"/' "$r7/crates/iris-core/src/commands.rs"
+  FAILED=0; check_registry_sync "$r7" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 7 公共命令术语泄漏被拦截"; else echo "自检失败：规则 7 术语泄漏未被拦截" >&2; exit 1; fi
+  # 规则 8：§3.5 的版本必须在 §6 出现，且两条结构条款必须在正文
+  local r8="$tmp/r8"; mkdir -p "$r8/docs"
+  cat >"$r8/docs/spec.md" <<'SP'
+# spec
+
+> v9.99 · 2026-12-09 · 状态：冻结
+
+## 3. 交互
+
+### 3.5 视觉
+
+- 结构：区域线由 `--resizer-overlap` 消除死区；宽度走 `--sidebar-w`（v0.47）。
+
+## 4. 性能
+
+| 日期 | 版本 | 变更 |
+|---|---|---|
+| 2026-12-09 | v0.47 | 结构 |
+
+## 6. 变更记录
+
+| 日期 | 版本 | 变更 |
+|---|---|---|
+| 2026-12-09 | v0.47 | 结构 |
+SP
+  FAILED=0; check_spec_sections "$r8" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 8 一致态放行"; else echo "自检失败：规则 8 一致态被误拦" >&2; exit 1; fi
+  sed_i_7 's/| 2026-12-09 | v0.47 | 结构 |$/| 2026-12-09 | v0.46 | 结构 |/' "$r8/docs/spec.md"
+  FAILED=0; check_spec_sections "$r8" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 8 §6 缺行被拦截"; else echo "自检失败：规则 8 §6 缺行未被拦截" >&2; exit 1; fi
+  sed_i_7 's/| 2026-12-09 | v0.46 | 结构 |$/| 2026-12-09 | v0.47 | 结构 |/' "$r8/docs/spec.md"
+  sed_i_7 's/区域线由 `--resizer-overlap` 消除死区；宽度走 `--sidebar-w`（v0.47）。/区域线由 CSS 消除死区（v0.47）。/' "$r8/docs/spec.md"
+  FAILED=0; check_spec_sections "$r8" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 8 正文字段缺失被拦截"; else echo "自检失败：规则 8 正文字段缺失未被拦截" >&2; exit 1; fi
+  # 规则 9：pins / PANDOC_VERSION_PIN / Cargo.toml 三处一致
+  local r9="$tmp/r9"; mkdir -p "$r9/scripts" "$r9/crates/iris-core/src/export"
+  printf '{"pandoc":{"version":"3.14"},"typst":{"crate":"0.15.1"}}
+' >"$r9/scripts/export-pins.json"
+  printf 'pub const PANDOC_VERSION_PIN: &str = "3.14";
+' >"$r9/crates/iris-core/src/export/mod.rs"
+  printf '[dependencies]
+typst = "=0.15.1"
+' >"$r9/crates/iris-core/Cargo.toml"
+  FAILED=0; check_export_pins "$r9" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 9 一致态放行"; else echo "自检失败：规则 9 一致态被误拦" >&2; exit 1; fi
+  printf 'pub const PANDOC_VERSION_PIN: &str = "3.13";
+' >"$r9/crates/iris-core/src/export/mod.rs"
+  FAILED=0; check_export_pins "$r9" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 9 Pandoc 版本漂移被拦截"; else echo "自检失败：规则 9 Pandoc 版本漂移未被拦截" >&2; exit 1; fi
+  printf 'pub const PANDOC_VERSION_PIN: &str = "3.14";
+' >"$r9/crates/iris-core/src/export/mod.rs"
+  printf '[dependencies]
+typst = "=0.15.0"
+' >"$r9/crates/iris-core/Cargo.toml"
+  FAILED=0; check_export_pins "$r9" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 9 typst 版本漂移被拦截"; else echo "自检失败：规则 9 typst 版本漂移未被拦截" >&2; exit 1; fi
+
+  # 规则 10：mock 命令桩 id + title 镜像注册表
+  local r10="$tmp/r10"
+  mkdir -p "$r10/crates/iris-core/src" "$r10/scripts/visual-regression"
+  cp "$r7/crates/iris-core/src/commands.rs" "$r10/crates/iris-core/src/commands.rs"
+  cat >"$r10/scripts/visual-regression/mock-ipc.mjs" <<'MJS'
+  const COMMANDS = [
+    { id: "doc.create", title: "新建文档", description: "x", visibility: "public", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+  ];
+MJS
+  FAILED=0; check_mock_commands "$r10" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 10 一致态放行"; else echo "自检失败：规则 10 一致态被误拦" >&2; exit 1; fi
+  sed_i_7 's/title: "新建文档"/title: "新建笔记"/' "$r10/scripts/visual-regression/mock-ipc.mjs"
+  FAILED=0; check_mock_commands "$r10" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 10 标题漂移被拦截"; else echo "自检失败：规则 10 标题漂移未被拦截" >&2; exit 1; fi
+  sed_i_7 's/title: "新建笔记"/title: "新建文档"/' "$r10/scripts/visual-regression/mock-ipc.mjs"
+  cat >"$r10/scripts/visual-regression/mock-ipc.mjs" <<'MJS'
+  const COMMANDS = [
+    { id: "doc.create", title: "新建文档", description: "x", visibility: "public", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "ghost.cmd", title: "幽灵", description: "x", visibility: "public", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+  ];
+MJS
+  FAILED=0; check_mock_commands "$r10" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 10 未注册桩被拦截"; else echo "自检失败：规则 10 未注册桩未被拦截" >&2; exit 1; fi
+
 
   trap - EXIT
   rm -rf "$tmp"

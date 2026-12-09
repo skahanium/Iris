@@ -12,7 +12,9 @@
 # 6. 可交互控件（cursor: pointer）热区不得 < 24×24，除非有伪元素外扩
 # 7. border / border-*-width / outline / box-shadow 的 px 字面量（1px 发丝线除外）
 # 8. 不得定义零消费的死 token（`--z-modal` 这类「为未来需求预留」的抽象）
-# 9. `border*: 1px solid var(--hairline)` 必须走 `var(--border)`
+# 9. `border*: 1px solid var(--hairline)` 必须走简写 token：文档层与区域线 `var(--hairline)`、
+#    控件边界 `var(--border-control)`、引用条 `var(--quote-bar)`（**不存在 `--border`**，
+#    v0.9.0 已把它换成长度为 0 的纯颜色 `--line` 并拆出上述三个简写 token）
 # 10. font-weight 字面量必须走 `var(--fw-*)`
 # 11. line-height 字面量必须走 `var(--lh-*)`（豁免 0 与 1）
 # 12. 控件高 28 / 30 / 32 / 36px 必须走 token
@@ -245,6 +247,7 @@ HAIRLINE_PROPS = (
     "border", "border-width", "border-top", "border-right", "border-bottom",
     "border-left", "border-top-width", "border-right-width",
     "border-bottom-width", "border-left-width", "outline", "outline-width",
+    "outline-offset",
     "box-shadow",
 )
 CHECKED_PROPS = SPACING_PROPS + HAIRLINE_PROPS
@@ -263,6 +266,27 @@ MUTED_OK_SELECTOR = re.compile(r"(?::disabled|\.caret|\.caretSpacer|svg|\.outlin
 # 分类与去向见各条原因；`--selected-line` / `--border` / 语义色 token 在 v0.6.0
 # 才创建（铁律 3：先改 spec 再实现），故此处只能具名豁免、不能提前收口。
 BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
+    # —— outline-offset 字面量（v0.10.1 把 outline-offset 纳入受检属性）——
+    # 焦点环偏移已有 `--focus-offset`（1px）token；这 9 处是历史写法。
+    # v0.10.2 S3-7 逐处改走 token 后**必须删除**这些条目（腐化检测会拦）。
+    ("src/shell/BoardPane.module.css", '.column[data-over="true"]', "outline-offset", "-2px",
+     "S3-7 改 var(--focus-offset)"),
+    ("src/shell/BoardPane.module.css", '.card[data-dragging="true"]', "outline-offset", "-2px",
+     "S3-7 改 var(--focus-offset)"),
+    ("src/shell/CommandPalette.module.css", ".input:focus-visible", "outline-offset", "-2px",
+     "S3-7 改 var(--focus-offset)"),
+    ("src/shell/FileTree.module.css", ".treeScroll", "outline-offset", "-2px",
+     "S3-7 改 var(--focus-offset)"),
+    ("src/shell/QuickOpen.module.css", ".input:focus-visible", "outline-offset", "-2px",
+     "S3-7 改 var(--focus-offset)"),
+    ("src/shell/Resizer.module.css", ".resizer:focus-visible", "outline-offset", "-2px",
+     "S3-7 改 var(--focus-offset)"),
+    ("src/shell/SearchPanel.module.css", ".input:focus-visible", "outline-offset", "-2px",
+     "S3-7 改 var(--focus-offset)"),
+    ("src/shell/TopBar.module.css", ".tab:focus-visible", "outline-offset", "-2px",
+     "S3-7 改 var(--focus-offset)"),
+    ("src/shell/ViewPane.module.css", ".row:focus-visible", "outline-offset", "-2px",
+     "S3-7 改 var(--focus-offset)"),
     # —— 命中区 / visually-hidden 的负向偏移：token 阶梯里没有对应值 ——
     # v0.10.0：`.sideResizer` / `.panelResizer` 的 `margin-right: -3px` 已收口为
     # `var(--resizer-overlap)`（区域线贴住纸面，见 ADR-0033），两条具名豁免随之删除。
@@ -645,9 +669,9 @@ for path in css_paths:
     css = strip_comments(path.read_text(encoding="utf-8"))
     rel = path.relative_to(root).as_posix()
     for rx, label in (
-        (BORDER_LITERAL_RE, "边框必须走 var(--border)"),
+        (BORDER_LITERAL_RE, "边框必须走 var(--hairline) / --border-control / --quote-bar（三者均为含线宽线型的简写 token）"),
         (FW_LITERAL_RE, "font-weight 必须走 var(--fw-*)"),
-        (CTRL_H_RE, "控件高必须走 var(--control-h) / --control-h-lg / --table-row-h / --view-toolbar-h"),
+        (CTRL_H_RE, "控件高必须走 var(--control-h) / --control-h-lg / --table-row-h / --panel-tab-h"),
     ):
         for m in rx.finditer(css):
             converge_hits += 1
@@ -665,7 +689,7 @@ for path in ts_paths:
     src = path.read_text(encoding="utf-8")
     rel = path.relative_to(root).as_posix()
     for rx, label in (
-        (BORDER_LITERAL_TS_RE, "边框必须走 var(--border)"),
+        (BORDER_LITERAL_TS_RE, "边框必须走 var(--hairline) / --border-control / --quote-bar（三者均为含线宽线型的简写 token）"),
         (FW_LITERAL_TS_RE, "fontWeight 必须走 var(--fw-*)"),
         (CTRL_H_TS_RE, "控件高必须走 token"),
     ):
@@ -975,7 +999,17 @@ def first_compound(sel: str) -> str:
     return out
 
 
-BORDER_PROPS = ("border", "border-top", "border-right", "border-bottom", "border-left")
+# v0.10.1（debt B34）：原判据只认 5 个简写属性，拆成 `border-*-color` /
+# `border-*-style` 的写法完全打不到——`BacklinksPanel` 的 `.tab[aria-selected]` 正是
+# 这样绕过了 v0.10.0 刚立的区域线白名单（基线 `.tab` 提供 2px 透明下边线，
+# 这里只改颜色，于是画出一条 2px 墨色结构线）。
+BORDER_PROPS = (
+    "border", "border-top", "border-right", "border-bottom", "border-left",
+    "border-width", "border-color", "border-style",
+    "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+    "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
+    "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+)
 chrome_line_hits = 0
 for path in css_paths:
     rel = path.relative_to(root).as_posix()
@@ -1020,7 +1054,7 @@ for path in css_paths:
                         f"{sel} 用字面色值画 1px 边框——外壳结构线一律走 var(--hairline) 且只允许在区域线白名单上"
                         f"（规则 16 / spec §3.5「结构」v0.47）",
                     )
-            elif prop == "background" and re.search(r"var\(\s*--line\b", value):
+            elif prop == "background" and re.search(r"var\(\s*--(?:line|hairline)\b", value):
                 if not (BG_LINE_OK.search(sel) or chrome_ok):
                     chrome_line_hits += 1
                     report(
@@ -1030,6 +1064,237 @@ for path in css_paths:
                         f"（.menuSep / .kids::before / .indexTrack / .progressTrack / 滑杆轨道）放行"
                         f"（规则 16 / spec §3.5「结构」v0.47）",
                     )
+
+# —— 16b) border-*-color / border-*-style 与 box-shadow 画的结构线（v0.10.1 补盲区）——
+# `border: 2px solid transparent` + 另一条规则只改 `border-bottom-color` 的画法，
+# 在规则 16 原判据下完全不可见（见 BORDER_PROPS 注释）。这里按「值」判语义：
+#   - color 非 transparent / currentColor 且选择器不在白名单 → 结构线（阻断）
+#   - style 非 none / 非 dashed（dashed 是错误标记语义）→ 结构线（阻断）
+#   - box-shadow 画 `inset 0 ±1-2px 0` 的 1px 线（非文档层、非白名单）→ 阻断
+# 待修清单：v0.10.2 S3 修掉实现后**必须删除**对应条目（腐化检测会拦住忘删）。
+PENDING_FIX: dict[tuple[str, str, str], str] = {
+    # —— 规则 22：纸面层空操作（v0.10.2 S3-2 / S3-3 修掉后**删除**这些条目）——
+    ("src/shell/CommandPalette.module.css", ".selected", "--raised"): "S3-2 改 var(--shell)",
+    ("src/shell/CommandPalette.module.css", ".item:hover", "--hover"): "S3-3 改 var(--shell)",
+    ("src/shell/QuickOpen.module.css", ".selected", "--raised"): "S3-2 改 var(--shell)",
+    ("src/shell/QuickOpen.module.css", ".item:hover", "--hover"): "S3-3 改 var(--shell)",
+    ("src/shell/SearchPanel.module.css", ".selected", "--raised"): "S3-2 改 var(--shell)",
+    ("src/shell/SearchPanel.module.css", ".item:hover", "--hover"): "S3-3 改 var(--shell)",
+    ("src/shell/PropertiesPanel.module.css", ".addItem:hover", "--hover"): "S3-3 改 var(--shell)",
+    ("src/shell/ExportDialog.module.css", ".formatChip:hover", "--hover"): "S3-3 改 var(--shell)",
+    ("src/shell/ViewPane.module.css", ".sourceButton:hover", "--hover"): "S3-3 改 var(--shell)",
+    ("src/shell/ViewPane.module.css", ".row:hover td", "--hover"): "S3-3 改 var(--shell)",
+    ("src/shell/BoardPane.module.css", ".card:hover", "--hover"): "S3-3 改 var(--shell)",
+    ("src/shell/CellEditor.module.css", ".chip:hover", "--hover"): "S3-3 改 var(--shell)",
+    ("src/shell/components/Button.module.css", ".secondary:hover:not(:disabled)", "--hover"): "S3-3 改走边框色（双面使用）",
+    ("src/shell/components/Button.module.css", ".ghost:hover:not(:disabled)", "--hover"): "S3-3 改 var(--shell)",
+    ("src/editor/editor.css", ".cm-table td.cm-table-sel", "--raised"): "S3-2 改 var(--shell)",
+    ("src/editor/DocEditor.tsx", ".cm-selectionBackground, &.cm-focused .cm-selectionBackground", "--raised"): "S3-1 改 var(--selection)",
+    ("src/editor/DocEditor.tsx", ".cm-block-id-source", "--hover"): "S3-3 改 var(--shell)（静态底色）",
+    ("src/editor/DocEditor.tsx", ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]", "--raised"): "S3-2 改 var(--shell)",
+    # —— 规则 16b：右栏 tab 的 2px 墨色结构线（v0.10.2 S3-5 收口后删除）——
+    ("src/shell/BacklinksPanel.module.css", '.tab[aria-selected="true"]', "border-bottom-color"): "S3-5 改为不画 2px 墨线",
+}
+pending_fix_hits: set[tuple[str, str, str]] = set()
+TRANSPARENT_OK = re.compile(r"^(?:transparent|currentColor|inherit|unset|initial)$")
+BOX_LINE_RE = re.compile(r"inset\s+0\s+-?[12]px\s+0")
+
+
+def note_pending(key: tuple[str, str, str]) -> bool:
+    """命中待修清单则记账并放行；未登记返回 False。"""
+    if key in PENDING_FIX:
+        pending_fix_hits.add(key)
+        return True
+    return False
+
+
+# 判据精化（v0.10.1）：`border-*-color` / `border-*-style` 只有落在**基线线宽 ≥2px**
+# 的元素上才是「结构线」；1px 控件边框换色（按钮 hover、chip 选中、卡片 hover）是
+# 正常控件语言，不属于结构线。基线线宽从同文件的同基线选择器（去掉伪类/属性）读。
+def base_border_px(css_nc: str, base: str) -> int:
+    """同文件内基线选择器的最大边框线宽（px）；无边框声明返回 0。"""
+    best = 0
+    for m in RULE_RE.finditer(css_nc):
+        sel = norm(m.group(1))
+        if first_compound(sel) != base:
+            continue
+        for dm in DECL_RE.finditer(m.group(2)):
+            prop = dm.group(1).strip()
+            val = dm.group(2).strip()
+            if prop in ("border", "border-width", "border-top", "border-right",
+                        "border-bottom", "border-left", "border-top-width",
+                        "border-right-width", "border-bottom-width", "border-left-width"):
+                pm = re.search(r"(?<![\w.-])(\d+(?:\.\d+)?)px", val)
+                if pm:
+                    best = max(best, int(float(pm.group(1))))
+    return best
+
+
+chrome_extra_hits = 0
+for path in css_paths:
+    rel = path.relative_to(root).as_posix()
+    if rel.startswith("src/editor/"):
+        continue
+    css_nc = strip_comments(path.read_text(encoding="utf-8"))
+    region_sels = REGION_LINES.get(rel, ())
+    for m in RULE_RE.finditer(css_nc):
+        sel = norm(m.group(1))
+        base = first_compound(sel)
+        if base in region_sels or CHROME_LINE_OK.search(sel):
+            continue
+        base_px = base_border_px(css_nc, base)
+        for dm in DECL_RE.finditer(m.group(2)):
+            prop = dm.group(1).strip()
+            value = dm.group(2).strip()
+            decl_line = css_nc[: m.start(2) + dm.start()].count("\n") + 1
+            if prop in ("border-color", "border-style") or (
+                (prop.endswith("-color") or prop.endswith("-style")) and prop.startswith("border-")
+            ):
+                # 1px 基线 = 控件边界，不按结构线判（规则 19 已保证它是显式简写）。
+                if base_px < 2:
+                    continue
+                if prop.endswith("-color"):
+                    if TRANSPARENT_OK.match(norm(value)):
+                        continue
+                    if note_pending((rel, sel, prop)):
+                        continue
+                    chrome_extra_hits += 1
+                    report(rel, decl_line, f"{sel} 只改 {prop} 在有 {base_px}px 基线边框的元素上画出一条结构线（{value}）——外壳结构线只允许区域线白名单（规则 16b / spec §3.5「结构」v0.47）")
+                else:
+                    if norm(value) in ("none", "dashed", "dotted", "hidden"):
+                        continue
+                    if note_pending((rel, sel, prop)):
+                        continue
+                    chrome_extra_hits += 1
+                    report(rel, decl_line, f"{sel} 的 {prop}: {value} 会画出结构线——外壳结构线只允许区域线白名单（规则 16b / spec §3.5「结构」v0.47）")
+            # `box-shadow: inset 0 -1px 0` 经评估**不纳入**结构线判据：它同时用于
+            # 控件斜面、表格行 hover 下划线（ViewPane `.row td:hover`）与焦点/光标环，
+            # 单纯按值判会把控件语言全部误报；结构性 box-shadow 已在规则 16 的
+            # `background` / `border*` 侧被覆盖。见 docs/debt.md B34。
+
+# —— 22) --raised / --hover 只允许出现在外壳层（v0.10.1 新增，ADR-0034）——
+# spec §3.5「选中语言」：`--raised` 与 `--paper` 同值，在 `--paper` 底上 `--raised`
+# 是空操作，此时选中改用 `--shell`（与「外壳上提亮到 --raised」互为镜像）。
+# 浅色下 `--raised` == `--paper` == #fefdfb——纸面上任何 `--raised` 都是 1.00:1 的
+# 空操作；`--hover`（白 65% 叠壳）在纸面上是 1.01:1。规则 14/15 只判外壳那一层，
+# 于是这 18 处缺陷（含编辑器文本选区不可见）活过了 v0.9.0–v0.10.0。
+RAISED_OK = {
+    ("src/shell/FileTree.module.css", ".selectedFolder"),
+    ("src/shell/FileTree.module.css", ".selectedDoc"),
+    ("src/shell/FileTree.module.css", ".dbItemSelected"),
+    ("src/shell/SettingsPanel.module.css", '.navItem[aria-current="page"]'),
+    ("src/shell/BacklinksPanel.module.css", '.item[data-current="true"]'),
+    ("src/shell/BacklinksPanel.module.css", '.outlineItem[data-current="true"]'),
+}
+HOVER_OK = {
+    ("src/shell/TopBar.module.css", ".iconButton:hover:not(:disabled)"),
+    ("src/shell/TopBar.module.css", ".iconButton:focus-visible"),
+    ("src/shell/TopBar.module.css", ".close:hover"),
+    ("src/shell/TopBar.module.css", ".close:focus-visible"),
+    ("src/shell/TopBar.module.css", ".captionButton:hover:not(:disabled)"),
+    ("src/shell/TopBar.module.css", ".captionButton:focus-visible"),
+    ("src/shell/StatusBar.module.css", ".gear:hover"),
+    ("src/shell/StatusBar.module.css", ".gear:focus-visible"),
+    ("src/shell/FileTree.module.css", ".toolButton:hover"),
+    ("src/shell/FileTree.module.css", ".toolButton:focus-visible"),
+    ("src/shell/FileTree.module.css", ".focusBack:hover"),
+    ("src/shell/FileTree.module.css", ".folder:hover"),
+    ("src/shell/FileTree.module.css", ".doc:hover"),
+    ("src/shell/FileTree.module.css", ".rowAction:hover"),
+    ("src/shell/FileTree.module.css", ".dbItem:hover"),
+    ("src/shell/FileTree.module.css", ".dbItem:focus-visible"),
+    ("src/shell/FileTree.module.css", ".dbCreate:hover:not(:disabled)"),
+    ("src/shell/FileTree.module.css", ".treeScroll:focus-within .cursorFolder"),
+    ("src/shell/FileTree.module.css", ".treeScroll:focus-within .cursorDoc"),
+    ("src/shell/BacklinksPanel.module.css", ".tab:hover"),
+    ("src/shell/BacklinksPanel.module.css", ".item:hover"),
+    ("src/shell/BacklinksPanel.module.css", ".item:focus-visible"),
+    ("src/shell/BacklinksPanel.module.css", ".outlineItem:hover"),
+    ("src/shell/BacklinksPanel.module.css", ".outlineItem:focus-visible"),
+    ("src/shell/SettingsPanel.module.css", ".navItem:hover"),
+    ("src/shell/PropertiesPanel.module.css", ".delete:hover"),
+}
+paper_token_hits = 0
+for path in css_paths:
+    rel = path.relative_to(root).as_posix()
+    css_nc = strip_comments(path.read_text(encoding="utf-8"))
+    for m in RULE_RE.finditer(css_nc):
+        sel = norm(m.group(1)).split(",")[0].strip()
+        for dm in DECL_RE.finditer(m.group(2)):
+            value = dm.group(2)
+            decl_line = css_nc[: m.start(2) + dm.start()].count("\n") + 1
+            for token, allowed in (("--raised", RAISED_OK), ("--hover", HOVER_OK)):
+                if not re.search(rf"var\(\s*{re.escape(token)}\b", value):
+                    continue
+                if (rel, sel) in allowed:
+                    continue
+                if note_pending((rel, sel, token)):
+                    continue
+                paper_token_hits += 1
+                report(
+                    rel,
+                    decl_line,
+                    f"{sel} 在纸面/浮层上用 var({token})——{token} 在 --paper 底上是空操作"
+                    f"（浅色 1.00–1.01:1）；纸面选中 / hover 改用 var(--shell)"
+                    f"（规则 22 / spec §3.5「选中语言」v0.46 / ADR-0034）",
+                )
+
+# 规则 22 TS 侧：CM6 主题常量里同样的空操作（`.cm-selectionBackground` 是 P0）。
+for path in ts_paths:
+    rel = path.relative_to(root).as_posix()
+    src = path.read_text(encoding="utf-8")
+    for vm in re.finditer(r"var\(\s*(--raised|--hover)\b", src):
+        token = vm.group(1)
+        sel = enclosing_key(src, vm.start())
+        if not sel:
+            continue
+        if note_pending((rel, sel, token)):
+            continue
+        paper_token_hits += 1
+        report(
+            rel,
+            src[: vm.start()].count("\n") + 1,
+            f"{sel} 在 TS 侧用 var({token})——纸面上是 1.00–1.01:1 空操作；"
+            f"纸面选中改用 var(--selection) / var(--shell)（规则 22 / spec §3.5 v0.46 / ADR-0034）",
+        )
+
+# PENDING_FIX 腐化检测：条目必须仍然命中——修完实现却不删条目 = 清单在掩盖新违规。
+# 只在**真实仓库**上判：自检在临时假根上跑，条目指向的仓库文件不存在，
+# 那种「未命中」是夹具的正常结果（与 LEGACY_ALLOW 由 argv[2] 注入空清单同源）。
+if len(sys.argv) < 3:
+    for key in sorted(set(PENDING_FIX) - pending_fix_hits):
+        failures.append(
+            f"PENDING_FIX 条目已失效（必须删除）：{key[0]} {key[1]} {key[2]} —— 原计划：{PENDING_FIX[key]}"
+        )
+
+# —— 4b) 全局 token 只在 tokens.css 定义（v0.10.1，debt B31）——
+# 规则 4 的 all_defined 把组件局部的 `(--x):` 也算「已定义」，于是
+# 「tokens.css 是唯一来源」这条契约不受保护。这里把判据收窄到**全局作用域**：
+# `:root` / `html` / `body` 上的自定义属性必须在 tokens.css 里定义；
+# 组件局部变量（如 FileTree 的 `--depth`）仍允许。
+global_token_hits = 0
+for path in css_paths:
+    rel = path.relative_to(root).as_posix()
+    if rel == "src/design/tokens.css":
+        continue
+    css_nc = strip_comments(path.read_text(encoding="utf-8"))
+    for m in RULE_RE.finditer(css_nc):
+        sel = norm(m.group(1))
+        if first_compound(sel) not in (":root", "html", "body"):
+            continue
+        for dm in DECL_RE.finditer(m.group(2)):
+            name = dm.group(1).strip()
+            if not name.startswith("--"):
+                continue
+            if name not in all_defined:
+                continue
+            global_token_hits += 1
+            report(
+                rel,
+                css_nc[: m.start(2) + dm.start()].count("\n") + 1,
+                f"{sel} 在 tokens.css 之外定义全局 token {name}——tokens.css 是唯一来源，"
+                f"组件局部变量请挂在具体选择器上（规则 4b / debt B31）",
+            )
 
 # —— 19) border 简写不得只给颜色（v0.9.0 S9 新增）——
 # CSS 简写省略 `border-style` 时取初值 `none`：`border: var(--X)` 若 --X 是**纯颜色**，
@@ -1344,12 +1609,10 @@ TS
   line-height: var(--lh-relaxed);
   background: var(--paper);
 }
-.btn:hover { background: var(--hover); }
 .shell { background: var(--shell); }
 /* 规则 20 的两个宽度 token 需要消费点（规则 8 禁死 token） */
 .side { width: var(--sidebar-w); }
 .panel { width: var(--panel-w); }
-.raised { background: var(--raised); }
 .marker {
   color: var(--text-marker);
 }
@@ -1368,6 +1631,13 @@ CSS
 CSS
   cat >"$TMP/src/shell/StatusBar.module.css" <<'CSS'
 @media (max-width: 880px) { .c { color: red; } }
+CSS
+  # 规则 22 的正向消费点：外壳 hover 与外壳选中（白名单内）
+  cat >"$TMP/src/shell/TopBar.module.css" <<'CSS'
+.iconButton:hover:not(:disabled) { background: var(--hover); }
+CSS
+  cat >"$TMP/src/shell/FileTree.module.css" <<'CSS'
+.selectedDoc { background: var(--raised); }
 CSS
   # 图标按钮豁免夹具：14×14 视觉盒 + <Button size="icon">（组件保证 24×24 命中区）
   cat >"$TMP/src/shell/Icon.module.css" <<'CSS'
@@ -1529,6 +1799,23 @@ TSX
     'printf ".b { border: 1px dashed var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
   # —— 规则 19：border 简写只给颜色 = 隐形边框（v0.9.0 S3 的真实缺陷）——
   # 放在 src/editor/ 下：规则 16 整目录跳过，只有规则 19 能拦它。
+  # —— v0.10.1 新增：规则 16b / 22 / 4b ——
+  expect_fail "border-*-color 在 2px 基线边框上画结构线（规则 16b）" \
+    'printf ".tab { border-bottom: 2px solid transparent; }\n.tab[aria-selected=\"true\"] { border-bottom-color: var(--ink); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
+  expect_fail "纸面 hover 用 --hover（规则 22）" \
+    'printf ".paperRow:hover { background: var(--hover); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
+  expect_fail "纸面选中用 --raised（规则 22）" \
+    'printf ".paperSel { background: var(--raised); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
+  expect_fail "TS 侧纸面用 --raised（规则 22 TS）" \
+    'printf "export const theme = {\n  \".cm-paper-probe\": {\n    backgroundColor: \"var(--raised)\"\n  }\n};\n" >>"$TMP/src/shell/breakpoints.ts"'
+  expect_fail "tokens.css 之外定义全局 token（规则 4b）" \
+    'printf ":root { --my-global: #123456; }\n" >>"$TMP/src/app/App.module.css"'
+  expect_pass "1px 控件边框换色放行（规则 16b 只判 ≥2px 结构线）" \
+    'printf ".chip { border: 1px solid var(--line); }\n.chip:hover { border-color: var(--text-secondary); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
+  expect_pass "外壳 hover 放行（规则 22 白名单）" \
+    'printf ".iconButton:focus-visible { background: var(--hover); }\n" >>"$TMP/src/shell/TopBar.module.css"'
+  expect_pass "组件局部变量放行（规则 4b 只判 :root/html/body）" \
+    'printf ".row { --depth: 0; padding-left: calc(var(--sp-2) * var(--depth)); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
   expect_fail "border 简写只给颜色（规则 19）" \
     'printf ".x { border-bottom: var(--line); }\n" >>"$TMP/src/editor/editor.css"'
   expect_pass "border 简写 token 放行（规则 19）" \

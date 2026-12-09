@@ -26,11 +26,18 @@
 
 evidence_version_dir() {
   # 与 gates.sh 同口径：从版本分支名 branch-vX.Y.Z 推导，非版本分支回退 Cargo 版本。
+  #
+  # v0.10.1（debt B30）：证据根目录不再写死 docs/m3——按当前里程碑推导，与
+  # check-doc-sync.sh 的 CURRENT_MILESTONE_DIR 同源。M3c/M3d/M3e/M3f 的证据因此落在
+  # docs/<milestone>/evidence/ 下，而不是全部堆进 docs/m3/。
   local root="${ROOT:-.}"
-  local ver
+  local ver milestone
   ver="$(bash "$root/scripts/check-version.sh" --print-expected 2>/dev/null || true)"
   [ -n "$ver" ] || ver="unknown"
-  printf '%s\n' "$root/docs/m3/evidence/v${ver}"
+  milestone="$(sed -n 's/^CURRENT_MILESTONE_DIR="\([^"]*\)".*/\1/p' \
+    "$root/scripts/check-doc-sync.sh" 2>/dev/null | head -1)"
+  [ -n "$milestone" ] || milestone="docs/m3"
+  printf '%s\n' "$root/$milestone/evidence/v${ver}"
 }
 
 evidence_guard_file() {

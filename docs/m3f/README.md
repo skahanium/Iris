@@ -1,7 +1,7 @@
 # M3f 入口：区域结构线（v0.10.0）
 
 > 状态：**v0.10.0（本分支 `branch-v0.10.0`）进行中**——把 v0.9.0「外壳零 1px 结构线」的判据补完整：层级首先由面差表达，**面差为 0 的相邻区域之间用 1px 线划分**；树内父子引导竖线按 mockup 落地；门禁规则 16 由「零结构线」改为位置白名单并堵三个漏洞。
-> 前置：M3e（v0.9.0）已合入 `main` 并打 annotated tag；补丁 v0.9.1（`branch-v0.9.1`，s3–s8）已完成、待验收合入（[m3e/README.md](../m3e/README.md)）。
+> 前置：M3e（v0.9.0）已合入 `main` 并打 annotated tag；补丁 v0.9.1 的 8 个提交**未合入 `main`、未打 tag**，叠在 `branch-v0.10.0` 上（处置见 [debt.md](../debt.md) §0.1，M4 收口）。
 > 契约：[spec.md](../spec.md)（v0.47）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3f](../roadmap.md) · [ADR-0033](../decisions.md) · [设计基线](../design/README.md)
 
 ## 1. 范围
@@ -22,7 +22,7 @@
 
 1. **spec**：§3.5「结构」与「反模式」修订 + §6 登记 v0.47。
 2. **ADR**：[ADR-0033](../decisions.md)——含与 ADR-0030 的关系（不是恢复外壳发丝线）、加线位置的判据（面差为 0 才加）与可逆性。
-3. **门禁**：规则 16 改写 + 自检用例；`CURRENT_MILESTONE_DIR` 由 `docs/m3e` 改为 `docs/m3f`（`check-doc-sync.sh`）。
+3. **门禁**：规则 16 改写 + 自检用例；`CURRENT_MILESTONE_DIR` 由 `docs/m3e` 改为 `docs/m3f`（`check-doc-sync.sh`）——**已完成**（v0.10.0 s1）。
 4. **设计资产**：方向稿、mockup、`docs/design/README.md` 同步（规则 21）。
 5. **roadmap**：§1.1 判据第五项、§1.2 设计轨道、§1.3 版本表（M3f 进 v0.10.0，M4 顺延 v0.11.0）。
 

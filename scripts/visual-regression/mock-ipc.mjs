@@ -152,16 +152,44 @@ export function mockIpcSource(platform = "darwin") {
     { path: "文献/强化学习基础.md", fields: { title: "强化学习基础", authors: null, year: 2015, rating: 4, status: "在读", tags: ["强化"] } },
   ];
 
+  // v0.10.1（debt B8/B9）：与 crates/iris-core/src/commands.rs::registry() 逐条镜像——
+  // 此前只有 8 条桩且 3/7 条标题与注册表不一致，60 张基线对命令面板文案层永久失效
+  // （规则 23 现在机械对拍 id + title）。
   const COMMANDS = [
-    { id: "app.openVault", title: "打开文件夹…", description: "选择一个文件夹作为库", visibility: "public", milestone: "M0", shortcut: "⌘O", when: null, params: [], cancelable: false },
-    { id: "doc.save", title: "保存", description: "保存当前文档", visibility: "public", milestone: "M0", shortcut: "⌘S", when: { hasDoc: true }, params: [], cancelable: false },
-    { id: "panel.toggleBacklinks", title: "反向链接面板", description: "显示或收起反向链接面板", visibility: "public", milestone: "M1a", shortcut: "⌘⇧B", when: { hasDoc: true }, params: [], cancelable: false },
-    { id: "app.openSettings", title: "设置", description: "打开设置面板", visibility: "public", milestone: "M2", shortcut: null, when: null, params: [], cancelable: false },
-    { id: "block.freeze", title: "冻结当前块 ID", description: "为当前块生成稳定 ID", visibility: "public", milestone: "M1a", shortcut: null, when: { hasDoc: true }, params: [], cancelable: false },
-    { id: "export.docx", title: "导出 docx", description: "导出当前文档为 Word", visibility: "public", milestone: "M3", shortcut: null, when: { hasDoc: true }, params: [], cancelable: false },
-    // v0.7.1 S10：补源码模式命令桩，让「标记 / 注释染色可区分」与「源码模式一律原文」
-    // 进得了视觉基线（commands.md 已登记，M1a 起就是公共命令）。
-    { id: "editor.toggleSource", title: "源码模式切换", description: "在源码模式与普通模式之间切换", visibility: "public", milestone: "M1a", shortcut: null, when: { hasDoc: true }, params: [], cancelable: false },
+    { id: "app.about", title: "关于 Iris", description: "显示版本与构建信息", visibility: "public", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "app.openSettings", title: "设置", description: "打开设置面板（宿主 UI 意图；主题/字号/栏宽/关于）", visibility: "internal", milestone: "M2", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "app.openVault", title: "打开文件夹…", description: "选择一个文件夹作为 vault", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "doc.create", title: "新建文档", description: "新建文档", visibility: "public", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "folder.create", title: "新建文件夹", description: "在当前文件夹下新建文件夹（单层）", visibility: "internal", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "doc.openQuickly", title: "快速打开", description: "宿主 UI：请求打开快速打开面板", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "search.fullText", title: "全文检索", description: "全库块级全文检索（标题单独加权）", visibility: "public", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "doc.rename", title: "重命名", description: "重命名文档并重写全库链接", visibility: "public", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "doc.move", title: "移动", description: "移动文档并重写全库链接", visibility: "public", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "links.rewrite", title: "重写链接", description: "内部：按解析目标重写指向旧路径的链接", visibility: "internal", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "doc.save", title: "保存", description: "保存当前文档（hash 必填）", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "doc.reload", title: "重新载入", description: "从磁盘重载", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "editor.toggleSource", title: "切换源码模式", description: "显示或隐藏块 ID 等源码标记（只改装饰，不改文档）", visibility: "public", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "link.insert", title: "插入链接", description: "插入标准文档链接或块引用；首次引用块时冻结 ID", visibility: "public", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "block.copyLink", title: "复制块链接", description: "复制标准块引用（同文档 #^id，跨文档相对路径#^id）", visibility: "public", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "block.freeze", title: "冻结块身份", description: "为指定块写入全库唯一的冻结 ID", visibility: "internal", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "panel.toggleBacklinks", title: "切换反链面板", description: "打开或关闭右侧反链面板（宿主 UI 意图）", visibility: "internal", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "property.set", title: "写入属性", description: "单键安全写回 frontmatter 属性（null 删除键）", visibility: "internal", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "view.state", title: "写入视图本地状态", description: "列宽/排序/折叠落 .iris/view_state.json（不写 vault）", visibility: "internal", milestone: "M2 S3", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "view.create", title: "新建视图", description: "在 folder 新建 type: view 笔记（行创建落点同 folder）；row_type 声明新建行的类型", visibility: "public", milestone: "M2 S5", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "view.addRow", title: "新建行", description: "按视图 folder 新建行笔记（自动名，可 doc.rename）", visibility: "public", milestone: "M2 S5", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "index.rebuild", title: "重建索引", description: "全量重建索引", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "index.verify", title: "校验索引与文件一致", description: "全量内容 hash 校验；不一致即重索引（不受对账时间预算限制）", visibility: "internal", milestone: "v0.4.1", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "export.docx", title: "导出 docx", description: "导出 docx（assets 为 mermaid SVG 资源；spec §2.8）", visibility: "public", milestone: "M3 S2", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "export.pdf", title: "导出 PDF", description: "导出 PDF（Pandoc→Typst 源→进程内编译；spec §2.8）", visibility: "public", milestone: "M3 S2", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "export.typst", title: "导出 Typst 源", description: "导出 Typst 源（调试与黄金样例；spec §2.8）", visibility: "internal", milestone: "M3 S2", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "table.mergeCells", title: "合并单元格", description: "合并表格组件中当前选中的连续单元格；产生合并时升格为 HTML table 块", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "table.splitCell", title: "拆分单元格", description: "拆分当前单元格的合并；全部拆除后可降格回 GFM 表格", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "table.insertRowAbove", title: "在上方插入行", description: "在当前行上方插入空行", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "table.insertRowBelow", title: "在下方插入行", description: "在当前行下方插入空行", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "table.deleteRow", title: "删除行", description: "删除当前行", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "table.insertColLeft", title: "在左侧插入列", description: "在当前列左侧插入空列", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "table.insertColRight", title: "在右侧插入列", description: "在当前列右侧插入空列", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "table.deleteCol", title: "删除列", description: "删除当前列", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
   ];
 
   const TYPES = {

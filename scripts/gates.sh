@@ -400,6 +400,14 @@ EOF
     bad "未知层应 exit 2"
   fi
 
+  # 6) 变更集路由脚本的自检（v0.10.1：此前 changed-tier.sh --self-test 有 34+1 条
+  #    断言，但**无人调用**——路由写错了 CI 会静默少跑一层而没人知道）。
+  if bash "$ROOT/scripts/lib/changed-tier.sh" --self-test >/dev/null 2>&1; then
+    note "changed-tier.sh 自检（34+1 条路径归类断言）"
+  else
+    bad "changed-tier.sh 自检失败（路由判定写错会让 CI 少跑 behavior 层）"
+  fi
+
   if [ "$fail" -ne 0 ]; then
     echo "门禁分层自检失败" >&2
     return 1
