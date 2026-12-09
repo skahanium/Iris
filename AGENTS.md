@@ -14,6 +14,7 @@
 8. 导出依赖锁定：Pandoc 与 Typst 版本固定；升级必须通过黄金样例（docx / typst 源 / PDF）。
 9. 命令与事件先登记在 docs/commands.md，再实现；公共与内部命令分栏维护。
 10. 门禁分层，按改动风险取舍：提交只跑「会被本次改动破坏的机械检查」（版本一致性、编译/类型检查）；行为与视觉门禁仅在触及对应契约时跑；证据入库仅在版本验收时做。超出本次改动风险的检查只降低开发效率，不提高质量。版本验收的发布门（`scripts/gates.sh` 与里程碑证据）不因此降低。
+    - 可执行入口（v0.9.1，[ADR-0032](docs/decisions.md)）：`bash scripts/gates.sh --tier commit`（18 步机械检查，秒级，脏树可跑）· `--tier behavior`（9 步编译与行为，含黄金样例对拍）· `--tier release`（**缺省**，28 步发布门：写证据、拒脏树）。CI 只跑 commit + 按变更集决定的 behavior（路由唯一来源 `scripts/lib/changed-tier.sh`），**不跑 release**——视觉回归基线绑定单台开发机，跨机器不可比，发布门是基线机本地的验收动作。
 
 ## 版本与分支纪律
 

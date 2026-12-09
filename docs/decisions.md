@@ -557,3 +557,34 @@
   - 负面：**v0.9.0 已经按里程碑发出去了**，S9 收口没能拆成 v0.9.1——本 ADR 是向前生效的，不追溯改 tag（tag 不可变）。历史分支名不改写，roadmap 表里旧行仍是裸名，读者可能误以为裸名仍可用（已在表头注明）。任何外部脚本/CI 若假设分支名等于版本号，需要改成读 `--print-expected`。
   - 可逆性：分支改名是纯机械操作（`git branch -m`）；判据表是文档约定，不影响构建。`derive_from_branch` 若要重新接受裸名，删掉返回码 `2` 分支即可。
 - 重估触发：若实际执行中「补丁」被频繁用来装本该是小版本的能力（判据被绕过），说明「用户可见能力面」这条线画得太松，回本 ADR 收紧补丁定义；若 `branch-` 前缀与某些 CI/工具的分支名假设冲突（例如按 `v*` glob 匹配分支），优先改工具而不是回退命名。
+
+## ADR-0032 · 门禁三层化 + CI 触发收敛
+
+- 日期：2026-12-09
+- 状态：接受（v0.9.1 / M3e 补丁）
+- 背景：铁律 10 早就写了门禁分层，但**没有可执行入口**——`scripts/gates.sh` 只有 28 步全量一种跑法，而 `ci.yml` 又把 27 个逐条步骤与 `gates.sh` 各跑一遍（fmt / clippy / cargo test / typecheck / lint / build / tauri build / 视觉回归 / 黄金对拍 / 崩溃烟测 / bench 每推一次跑两遍）；`on: push` + `pull_request` 无分支与路径过滤、无 `concurrency` 取消，合入一次至少触发两轮。结果是「随便改点什么都触发全量」，而且信号已经失效：最近 30 次 CI 运行只有 2 次成功。三处红的性质各不相同：
+  - **版本分支必红（真 bug）**：`check-version.sh --self-test` 的「非版本分支回退 Cargo」用例没设 `IRIS_BRANCH`，而 `derive_from_branch` 会读 `GITHUB_HEAD_REF` / `GITHUB_REF_NAME`；CI 上那是 `branch-v0.9.1`，自检在临时假仓库（0.5.0）上期望 0.9.1 → 失败。第 8 步就死，**后面的 20 步（含 gates.sh 全量、视觉回归、黄金对拍）在版本分支上一次都没跑过**。
+  - **视觉回归 60/60 全红（结构性，改代码修不了）**：59 张像素对拍全部超阈值（0.785%–7.938%，阈值 0.100%），连零动作的 `01-empty` 都差 1.104%，差异随文本密度单调上升且 light/dark 成对同值。基线由单台开发机拍摄（`docs/m3/evidence/v0.9.1/gates.txt` 里 60 张 `0.000%`），而 CI 是 `macos-26-arm64` + 浮动 Chrome + 系统衬线回退（`tokens.css` 自陈「本版本运行时走系统衬线回退」）。该步骤自 v0.5.1 引入起**从未绿过**（DIFF=39→55→57→59→59+ERROR）。其中夹着一件真缺陷：`35-sidebar-no-views` 是唯一 `actions:[OPEN_VAULT, OPEN_DOC]` 而未垫 `OPEN_FOLDER` 的状态，一级文件夹的默认展开写在 `useEffect` 里，而 `OPEN_VAULT.ready` 被折叠首帧满足 → `OPEN_DOC` 找不到目标，`<1s` 抛「目标元素不存在」。
+  - **nightly 每晚红（真失败）**：`dod_sample.rs` 的 dod-q7 期望 10 行、实测 11 行——M3 S1 起 frontmatter `note_ref` 计入反链（spec §2.4），而 `dogfood/m1b/iris.yaml` 把 `related` 声明为 `note_ref`，6 篇文献指向 `lit-000`。连带黄金对拍与 release bench 连续三晚被跳过。
+- 选项：
+  - A. 只把 `ci.yml` 的重复步骤删掉（去重），保留「每次推送跑全量 28 步」。省一半时间，但 VR 仍必红、版本分支仍必红，信号依旧失效。
+  - B. 给 `ci.yml` 加路径过滤，让纯文档改动完全不触发。**错**：文档改动恰恰最容易破坏 `check-doc-links` / `check-doc-sync` / `check-design-consistency` / `check-evidence-writes`——这些都在机械层，不该被跳过。
+  - C. 三层化：`gates.sh --tier commit|behavior|release`（缺省 release，发布层 28 步一步不动）；CI 总是跑 commit、按变更集决定是否跑 behavior；不跑 release；修三处红。
+- 决定：C。
+  - **三层划分**（步骤名与顺序由 `gates.sh` 单一定义，`--list` 打印计划，`--self-test` 断言不变量）：
+    - `commit` 18 步：cargo fmt、cargo clippy（strict）、pnpm install、check-version（+自检）、pnpm typecheck、pnpm lint、证据写入守卫（+自检）、check-boundaries（+自检）、check-doc-links（+自检）、check-doc-sync（+自检）、设计一致性（+自检）、`git diff --check`。**不含任何可 SKIP 的步骤**，秒级，脏树可跑。
+    - `behavior` 9 步：导出依赖（前置）、cargo test（strict）、bindings 漂移、pnpm test、pnpm build、Tauri 构建（strict）、黄金样例对拍、内核崩溃烟测（strict）、基准可编译（strict）。
+    - `release` 28 步 = commit ∪ behavior ∪ {视觉回归}：唯一写证据（`docs/m3/evidence/v<版本>/gates.txt`）、唯一拒脏树、唯一过 `evidence_guard_file` 的层。**「28 步全绿零 SKIP」是 roadmap / m3e 验收 / AGENTS.md 的活断言，故步骤集合与顺序不得改动**——分层只能新增子集。
+  - **CI 口径**：`on: push`（`branch-v*` 与 main）+ `workflow_dispatch`；**移除 `pull_request`**（本仓库合入靠本地 merge + push，保留只会双跑）；`concurrency: ci-${{ github.ref }}` + `cancel-in-progress`。`gates.sh` 是唯一执行体（不再逐条步骤 + 全量双跑）。路由唯一来源是 `scripts/lib/changed-tier.sh`（命中内核 / 外壳 / 语料 / 依赖清单 / 行为层依赖脚本即 `behavior=true`；无法解析基准时保守判 true）。
+  - **视觉回归退出 CI**：基线绑定单台开发机，跨机器不可比。发布门因此是**基线机本地的验收动作**（本来就由它产出 `gates.txt`）。代价是 CI 从此不提供任何视觉回归信号。
+  - **SKIP 口径不变**：环境性 SKIP 不计入通过数（glossary）。`ci.yml` 原先把黄金对拍的 77 转成 `exit 0`、靠后面 `gates.sh` 复跑返回 3 兜底——那个兜底随去重消失，故改为由 `gates.sh --tier behavior` 的 exit 3 直接 fail-closed。commit 层不含可 SKIP 步骤，behavior 层的 SKIP 会让 job 变红。
+  - **v0.9.1 的证据落点**：`docs/m3/evidence/v0.9.1/gates.txt` 已在 `head=fb6cbaa` 入库，而 `evidence_guard_file` 按**文件粒度**拒绝覆盖已入库证据；本分支最终验收的发布门输出需 `--out docs/m3/evidence/v0.9.1/gates-final.txt`，或 `IRIS_EVIDENCE_FORCE=1` 显式接受覆盖——所选做法在验收档案里记明，不静默覆盖。
+  - **分层不变量进 CI**：`gates.sh --self-test`（release 恰 28 步且段名序列与当前版本已入库 `gates.txt` 一致 / commit ∩ behavior = ∅ / commit 层不含可 SKIP 步骤 / 未知层 exit 2）作为**独立步骤**进 `ci.yml`——它不能进 28 步（加一步即破坏「28 步」断言），但也不能没人跑。`workflow_dispatch` 新增 `force_behavior` 输入，路由脚本对应新增 `--force`（自检断言其输出 `behavior=true`）。
+  - **`architecture.md` 的口径冲突**：「内核每次提交都跑完整语料回归」与铁律 10「提交只跑会被本次改动破坏的机械检查」长期不一致且无交叉引用。裁定：cargo test 归行为层，该句改为「内核每次**行为层**跑完整语料回归」。
+  - **dod-q7 期望值订正**：`crates/iris-core/tests/dod_sample.rs` 的 dod-q7 由 10 改为 11（依据 spec §2.4 与 M3 S1 的 `note_ref` 入链；实测 11 行，q8–q10 不受影响）。`docs/m2/evidence/v0.4.0|m2-dod-report.txt` 记的 rows=10 是 M3 S1 之前的口径，**历史证据不改写**（docs/README 规则 8）。
+  - **顺带修门禁死代码**：`gates.sh` 的 `run_chrome()` 零调用（视觉回归实际走 `run_vr`），删除并修正引用它的注释；bindings 漂移在 cargo test 被 SKIP 时于干净树恒绿（假绿），改为与 cargo test 同进退地 SKIP。
+- 后果：
+  - 正面：提交层从「全量 28 步 + 双跑」降到分钟级；文档改动只跑机械层；同一分支连推不再堆积运行；CI 从「必红」恢复成有信号；三处红清零。`gates.sh --self-test` 把「发布层 28 步且段名序列与已入库 gates.txt 一致」变成机械可验的不变量。
+  - 负面：**CI 不再验证视觉回归**（改为完全依赖基线机本地的发布门）；behavior 层的环境性 SKIP 现在会让 CI 变红（此前黄金对拍 77 被转成绿），需保证 runner 上 pypdf 与导出依赖就位；`OPEN_VAULT.ready` 的竞态只修了状态 35 一个点，根因（就绪判据被折叠首帧满足）仍在，彻底修需重拍基线。
+  - 可逆性：tier 是单一变量——`--tier release`（缺省）即旧行为，`ci.yml` 若要恢复全量只需把 `--tier` 改回 release 并去掉 `if:`；路由模式表在 `scripts/lib/changed-tier.sh` 单处。
+- 重估触发：若改用 PR 流程，需加回 `pull_request` 触发并避免与 `push` 双跑（同一分支开 PR 后仍可能双跑）；若要在 CI 恢复视觉回归信号，前提是「CI 专用基线 + 固定 runner 镜像与 Chrome 版本」，与 v1.1 的 `windows-latest` 矩阵一并评估（platforms.md 当前明确 CI 只有 macos-latest）；若发布层的步骤集合确需变更，必须先改 roadmap / m3e 验收 / AGENTS.md 的「28 步」断言并重拍证据，`gates.sh --self-test` 会拦住绕过。

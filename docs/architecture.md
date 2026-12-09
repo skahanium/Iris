@@ -67,7 +67,7 @@
 3. **可复用**：未来的移动端、CLI、插件运行时都只依赖内核。
 4. **决策可逆**：选型错了，换外层比换数据模型便宜得多。
 
-**内核不变量**：见 [spec.md](spec.md) §1（I1–I9）。内核每次提交都跑完整语料回归。
+**内核不变量**：见 [spec.md](spec.md) §1（I1–I9）。内核每次**行为层**（`gates.sh --tier behavior`）都跑完整语料回归——提交层只跑机械检查（铁律 10；本句与铁律 10 的口径冲突由 [ADR-0032](decisions.md) 裁定）。
 
 ## 3. 外壳
 
@@ -215,7 +215,7 @@ sequenceDiagram
 | 大库渲染（FileTree / 表格无虚拟化） | 20k 文件下每次光标移动 O(n) 重建树 | M4 性能发布门 | 虚拟化 + `entries` 身份稳定化（`useMemo`） | M |
 | 前端每击键多次全文档解析 | `blockIds.ts` 每次 docChanged 都 `parser.parse(全文)` | 3 万字文档的 16ms 帧预算 | 改用 `syntaxTree(state)` 增量树 + `textBlocks` 按 doc 缓存；M3c 标记显隐层须同源遵守（不得每次击键全量解析） | M |
 | ⌘P 在 20k 候选下的 fuzzy 耗时 | 每次调用 `new Intl.Segmenter`（实测 20k 约 200ms/击键） | 大库 dogfood | 模块级 Segmenter + 防抖 + 候选截断 | S–M |
-| 导出管线（铁律 8 零基础设施） | **M3 S2 已落地**：pin 文件 + 黄金样例三件套 + `accept-m3-export.sh`；自检修复补 bundle 随包、vault 边界、图片预物化与告警即失败；**S7 收口**：黄金对拍已入 CI/nightly（`ci.yml` / `nightly.yml`），S7 补「表题注 + HTML 合并表」与真实报告 DoD 回归 | 依赖升级 / 模板漂移 | 升级必须重跑三件套（README 流程） | 已关闭 |
+| 导出管线（铁律 8 零基础设施） | **M3 S2 已落地**：pin 文件 + 黄金样例三件套 + `accept-m3-export.sh`；自检修复补 bundle 随包、vault 边界、图片预物化与告警即失败；**S7 收口**：黄金对拍已入 CI/nightly（`ci.yml` / `nightly.yml`；v0.9.1 起 CI 侧按变更集路由，仅当触及行为层契约时执行，见 [ADR-0032](decisions.md)），S7 补「表题注 + HTML 合并表」与真实报告 DoD 回归 | 依赖升级 / 模板漂移 | 升级必须重跑三件套（README 流程） | 已关闭 |
 | 表格单元格内公式 | 编辑器表格组件按纯文本显示 `$…$` 源码（S5 明确「不做公式单元格」）；导出映射正确 | 真实写作需要表内公式渲染 | 单元格 Markdown 子集（需三形态）——已入 spec §2.7.1（v0.43），v0.7.1 收口实现（子集外构造原文 + 提示、公式按语法树判定） | M |
 | mermaid 深色主题导出 | 导出 SVG 使用当前应用主题；浅色 PDF 下的深色主题对比度未验证 | M4 深色收口 | 导出固定浅色主题或按目标纸张重映射 token | S |
 | 视图行集静态导出 | `iris` 块导出为代码块 + 说明文字（spec §2.8 / ADR-0018） | 用户要「把视图当表格交出去」 | 导出时按 `view_query` 渲染静态表 | M |
