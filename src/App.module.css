@@ -58,8 +58,14 @@
   transition: none;
 }
 
+/*
+ * v0.10.0（M3f / ADR-0033）：`-3px` 会在侧栏右边线与纸面之间留下 2px 外壳色空隙
+ * （5px 宽 − 3px = 2px 布局占位，死区透出 body 的 `--shell`），区域线因此「浮」在米色里
+ * 而不是贴着纸面。改为 `-5px`：布局占位 0，5px 命中区整体压在纸面一侧（z-index 高于正文），
+ * 线与纸面直接相邻。拖拽逻辑用 clientX 差值，不依赖自身几何（Resizer.tsx）。
+ */
 .sideResizer {
-  margin-right: -3px;
+  margin-right: var(--resizer-overlap);
 }
 
 .sideResizer:hover,
@@ -68,7 +74,7 @@
 }
 
 .panelResizer {
-  margin-right: -3px;
+  margin-right: var(--resizer-overlap);
 }
 
 .panelResizer:hover,

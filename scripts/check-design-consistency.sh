@@ -264,10 +264,8 @@ MUTED_OK_SELECTOR = re.compile(r"(?::disabled|\.caret|\.caretSpacer|svg|\.outlin
 # 才创建（铁律 3：先改 spec 再实现），故此处只能具名豁免、不能提前收口。
 BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
     # —— 命中区 / visually-hidden 的负向偏移：token 阶梯里没有对应值 ——
-    ("src/App.module.css", ".sideResizer", "margin-right", "-3px",
-     "resizer 命中区外扩（负 margin 把 7px 宽的拖拽条外扩 3px）；v0.6.0 S5 评估"),
-    ("src/App.module.css", ".panelResizer", "margin-right", "-3px",
-     "同上"),
+    # v0.10.0：`.sideResizer` / `.panelResizer` 的 `margin-right: -3px` 已收口为
+    # `var(--resizer-overlap)`（区域线贴住纸面，见 ADR-0033），两条具名豁免随之删除。
     ("src/shell/CommandPalette.module.css", ".srTitle", "margin", "-1px",
      "屏幕阅读器专用标题的 visually-hidden 标准写法（1px clip + -1px margin）"),
     ("src/shell/QuickOpen.module.css", ".srTitle", "margin", "-1px",

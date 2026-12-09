@@ -208,6 +208,12 @@ textarea {
   --table-row-h: 32px; /* 表格行高带：与 --row-h 同值但语义不同，不复用 */
   /* 文件树每级缩进步进（由行的 --depth 乘出来）；与 caret 16px 同量级，一级 ≈ 一个 caret 宽 */
   --tree-indent: 14px;
+  /*
+   * 拖拽条的负 margin（v0.10.0 / ADR-0033）：5px 命中区整体压在相邻面板一侧，布局占位 0。
+   * 此前是 `-3px`（净占 2px），那段死区会透出 body 的 `--shell`，让侧栏 / 右栏的区域线与纸面
+   * 之间隔出 2px 外壳色空隙。
+   */
+  --resizer-overlap: -5px;
   --statusbar-h: 30px;
   --control-h: 30px; /* 标准控件：按钮 / 输入框 / 分段控件 */
   --control-h-lg: 36px; /* 主行动按钮（首次启动 CTA） */
