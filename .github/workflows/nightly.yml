@@ -4,6 +4,11 @@ name: nightly
 # 磁盘满脚本在环境不支持 hdiutil 时 exit 77，会让本 job 变红，不会静默跳过。
 # GUI 证据（真实应用注入 / 接受脚本 / GUI 性能）需显示会话与辅助功能，
 # 因此只在 workflow_dispatch 手动触发；它们不是每晚自动跑的检查。
+#
+# v0.9.1：把「三层」写实（ADR-0032）。门禁三层是 commit（机械 18 步）/ behavior
+# （编译与行为 9 步）/ release（发布门 28 步 = 前两层 + 视觉回归，在基线机本地跑）；
+# 本 workflow 是**独立于门禁分层的慢检查层**——跑门禁不覆盖的规模、性能、磁盘满与
+# DoD 重放。它不跑 gates.sh，也不跑视觉回归（后者只随发布门在基线机执行）。
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -72,7 +77,10 @@ jobs:
           bash scripts/accept-m2-dod.sh --out "$RUNNER_TEMP/iris-m2-dod"
 
       # 现场 PDF vs 入库基线；77 = SKIP（warning + summary，不计入通过）。
+      # v0.9.1：加 if: always()——此前 M2 DoD 一失败，本步与下面的 release bench 就被跳过，
+      # 实测连续三晚没跑过 PDF 黄金对拍与 release 基准（少了两项检查却没人知道）。
       - name: 黄金样例对拍（M3 S2；77 = SKIP）
+        if: always()
         run: |
           set +e
           bash scripts/accept-m3-export.sh
@@ -86,6 +94,7 @@ jobs:
           exit "$code"
 
       - name: 内核基准（release 口径记录）
+        if: always()
         run: cargo bench -p iris-core --bench m0
 
       # 夜间重放的原始输出随 runner 销毁即丢失：统一上传（保留 30 天）。
