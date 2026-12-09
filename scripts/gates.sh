@@ -537,7 +537,11 @@ if [ "$TIER" = "release" ]; then
   fi
 
   if [ -z "$OUT" ]; then
-    OUT="$ROOT/docs/m3/evidence/v${VERSION}/gates.txt"
+    # v0.10.2（debt B30 收口）：证据根目录按当前里程碑推导，不再写死 docs/m3。
+    # 与 scripts/lib/evidence-out.sh 的 evidence_version_dir 同源。
+    # shellcheck source=lib/evidence-out.sh
+    . "$ROOT/scripts/lib/evidence-out.sh"
+    OUT="$(evidence_version_dir)/gates.txt"
   fi
   case "$OUT" in
     *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)
