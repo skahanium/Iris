@@ -8,7 +8,10 @@
 //   node scripts/visual-regression.mjs --threshold 0.002 # 允许 0.2% 像素变化
 //
 // 零新增依赖：PNG 解码用 node:zlib，CDP 走 Node 内置 WebSocket。
-// 不进 gates.sh：需要 Chrome 与显示环境，按 perf-gui.sh 的先例作为按需/夜间工具。
+// v0.9.1 更正过期注释：本脚本自 v0.5.1 起**已进 gates.sh**（发布层的「视觉回归」一步），
+// 原注释「不进 gates.sh」是错的。CI 不跑它——基线由单台开发机拍摄（字体 + 光栅化器
+// 跨机器不可比），在 macos-latest 上结构性必红（实测 60/60 DIFF），故只在基线机本地
+// 随发布门执行；SKIP 口径（平台无基线 → exit 77）不变。
 //
 // 平台维度（v0.6.2）：像素由「字体 + 光栅化器」决定，跨平台不可比——macOS 的
 // SF Pro/苹方 + CoreText 与 Windows 的 Segoe UI/微软雅黑 + DirectWrite 出的像素不同，

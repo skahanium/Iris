@@ -83,11 +83,18 @@ fn dod_ten_queries_on_real_library() {
             "状态分组",
             120,
         ),
+        // v0.9.1：期望行数 10 → 11。M3 S1 起 frontmatter 的 note_ref / note_refs 计入反链
+        // （spec §2.4；index.rs 的 note_ref_links 并入 backlinks，backlinks_count = bl.len()），
+        // 而 dogfood/m1b 的 iris.yaml 把 `related` 声明为 { type: note_ref }，6 篇文献以
+        // `related: 文献/lit-000.md` 指向 lit-000——lit-000 因此从「无入链」变为有入链，
+        // 行集由 lit-001…lit-010（10 行）扩为 lit-000…lit-010（11 行）。
+        // docs/m2/evidence/v0.4.0|m2-dod-report.txt 记的 rows=10 是 M3 S1 之前的口径，
+        // 历史证据不改写（裁定见 ADR-0032）。
         (
             "dod-q7.md",
             "where: backlinks_count > 0\nsort: backlinks_count desc, title asc\n",
             "反链关联",
-            10,
+            11,
         ),
         (
             "dod-q8.md",

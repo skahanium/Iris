@@ -37,6 +37,13 @@ self_test() {
   trap 'rm -rf "$tmp"' EXIT
   local self="$ROOT/scripts/check-version.sh"
 
+  # 自检必须与运行环境隔离：derive_from_branch 会读 GITHUB_HEAD_REF / GITHUB_REF_NAME，
+  # 而 CI 上它们是 branch-vX.Y.Z。v0.9.1 之前这里没隔离，于是「非版本分支回退 Cargo」
+  # 用例在版本分支的 CI 上推导出 0.9.1（临时假仓库是 0.5.0）→ 自检失败 → **任何版本分支
+  # 的推送都在第 8 步变红**，后面的 20 步（含 gates.sh 全量、视觉回归、黄金对拍）一次都
+  # 没跑过。用例 3d–3f 显式覆盖 CI 变量路径，不再依赖继承；3g 是本隔离的回归护栏。
+  unset GITHUB_HEAD_REF GITHUB_REF_NAME GITHUB_REF_TYPE
+
   make_repo() { # make_repo <目录> <cargo> <node> <tauri> <agents>
     mkdir -p "$1/scripts" "$1/src-tauri"
     printf '[workspace.package]\nversion = "%s"\n' "$2" >"$1/Cargo.toml"
@@ -79,6 +86,27 @@ self_test() {
   IRIS_BRANCH=branch-v1.2.3 expect "版本分支 branch-v1.2.3 与配置一致" pass "$tmp/br"
   # 3c) 旧式裸名 vX.Y.Z（与 tag 同名 → refname is ambiguous）→ 硬失败，**不得**回退 Cargo
   IRIS_BRANCH=v1.2.3 expect "旧式裸分支名 v1.2.3 硬失败（不回退 Cargo）" fail "$tmp/br"
+  # 3d) CI push 事件：GITHUB_REF_NAME=branch-v1.2.3 → 推导并放行（v0.9.1）
+  GITHUB_REF_NAME=branch-v1.2.3 expect "CI GITHUB_REF_NAME=branch-v1.2.3 推导" pass "$tmp/br"
+  # 3e) CI PR 事件：HEAD 是 detached merge commit，看 GITHUB_HEAD_REF（v0.9.1）
+  GITHUB_HEAD_REF=branch-v1.2.3 expect "CI GITHUB_HEAD_REF=branch-v1.2.3 推导" pass "$tmp/br"
+  # 3f) CI tag 事件：GITHUB_REF_TYPE=tag 时不看 GITHUB_REF_NAME（tag 名不是分支名）（v0.9.1）
+  GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v1.2.3 expect "CI tag 事件回退 Cargo（不推导裸名）" pass "$tmp/br"
+  # 3g) 回归护栏：在「CI 环境变量指向别的版本分支」下自检仍必须通过。
+  # 内层跳过本用例（IRIS_SELFTEST_INNER=1）避免递归；若有人删掉上面的 unset，
+  # 内层的「非版本分支回退 Cargo」会期望 0.9.9 而假仓库是 0.5.0 → 本用例转红。
+  if [ "${IRIS_SELFTEST_INNER:-0}" != "1" ]; then
+    if (
+      cd "$tmp" &&
+        IRIS_SELFTEST_INNER=1 GITHUB_REF_NAME=branch-v9.9.9 GITHUB_HEAD_REF=branch-v9.9.9 \
+          bash "$self" --self-test >/dev/null 2>&1
+    ); then
+      echo "自检通过：CI 环境变量污染下自检仍通过（回归）"
+    else
+      echo "自检失败：CI 环境变量污染下自检仍失败（v0.9.1 回归护栏）" >&2
+      exit 1
+    fi
+  fi
   # 4) 显式期望版本不符 → 拦截
   expect "显式期望版本不符" fail "$tmp/ok" 0.4.9
   # 5) AGENTS.md 版本漂移 → 拦截（M3 实施记录声称校验过，实际未覆盖）

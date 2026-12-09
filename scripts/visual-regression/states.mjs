@@ -777,7 +777,13 @@ export const STATES = [
     mode: "no-views",
     viewports: ["wide"],
     ready: `#root > div`,
-    actions: [OPEN_VAULT, OPEN_DOC],
+    // v0.9.1：补 OPEN_FOLDER。本状态是全部状态里唯一 actions 中没有它的（其余 16 处
+    // OPEN_DOC 之前都垫了 OPEN_FOLDER）：一级文件夹的默认展开写在 FileTree 的 useEffect
+    // 里，而 OPEN_VAULT 的就绪判据 `[role="treeitem"][aria-level="1"]` 会被**折叠首帧**
+    // 满足；缺 OPEN_FOLDER 时 OPEN_DOC 立刻求值，树里还找不到「注意力机制」→
+    // __vr.click(null) 抛「目标元素不存在」（CI 上 <1s 必挂，本地靠时序侥幸通过）。
+    // 补 200ms 等待不改像素：OPEN_DOC 自带 `ready: .cm-content` 仍 gate 住终态。
+    actions: [OPEN_VAULT, OPEN_FOLDER, OPEN_DOC],
   },
 ];
 
