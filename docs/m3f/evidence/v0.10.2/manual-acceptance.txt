@@ -1,0 +1,29 @@
+# v0.10.2 §8.2 手工验收（机械执行）
+
+> 生成：2026-12-09T16:55:33.680Z · 环境：headless Chrome + mock IPC + 1200×800@2 · 浅色
+> 脚本：scripts/manual-acceptance-v0.10.2.mjs（CDP 真实指针 / 键盘 + 计算样式断言）
+> 结果：16/16 通过
+
+| 项 | 验收内容 | 结果 | 证据 |
+|---|---|---|---|
+| 8a | 顶栏导出按钮：无文档时禁用 + tooltip | PASS | `{"disabled":true,"label":"先打开一篇文档"}` |
+| 10 | 文件行显示修改时间 | PASS | `["","pdf","参考文献.pdf","今天"]` |
+| 8b | 顶栏导出按钮：有文档时可用 | PASS | `{"disabled":false}` |
+| 1 | 浅色下选中正文：选区可见 | PASS | `{"found":true,"bg":"rgba(27, 26, 24, 0.14)","paper":"#fefdfb","token":"rgba(27, 26, 24, 0.14)","cls":"cm-selectionBackground","style":"left: 214.922px; top: 29px; width: 518.156px; height: 20px;"}` |
+| 6 | 右栏 tab 激活线为 --text-secondary（非 --ink） | PASS | `{"color":"rgb(87, 83, 76)","w":"2px"}` |
+| 4 | 侧栏选中行悬停有反馈（墨色环） | PASS | `{"shadow":"rgb(87, 83, 76) 0px 0px 0px 1px inset","bg":"rgb(254, 253, 251)"}` |
+| 11a | 面板分组可见 + 6 条死入口不出现 | PASS | `dead=[] groups=["应用3关于 Iris版本与构建信息设置打开设置（主题 / 字号 / 栏宽 / 章节编号 / 关于）打开文件夹…选择一个文件夹作为库⌘O","应用3","文档5新建文档新建一篇文档⌘N快速打开按标题打开文档⌘P重命名重命名并更新引用它的链接移动移动到别的文件夹并更新链接保存保存当前文档⌘S","文档5","编辑器1切换源码模式显示或隐藏语法标记（只改显示）","编辑器1"]` |
+| 12 | 命令面板文案无内核术语 | PASS | `leaks=[]` |
+| 13 | 快捷键显示 ⌘ 写法 | PASS | `{"row":true,"kbd":"⌘O","ids":["app.about","app.openSettings","app.openVault"]}` |
+| 2 | ⌘K 选中行有底色（--shell） | PASS | `{"bg":"rgb(230, 226, 218)","shadow":"none"}` |
+| 3 | 列表行 hover 有反馈（--shell） | PASS | `"rgb(230, 226, 218)"` |
+| 11b | index.rebuild 先确认后执行 | PASS | `row=true confirm=true executed=true invoked=["plugin:dialog\|open","command_execute","views_list","index_status","index_errors","index_status","index_errors","file_list","command_list","doc_read","links_for_source","command_list","missing_assets","invalid_links","command_execute","backlinks_for","block_at","outline","command_execute","command_list","plugin:dialog\|message","command_execute"]` |
+| 5 | 筛选框键盘焦点环可见 | PASS | `{"outline":"solid","width":"2px","color":"color(srgb 0.658824 0.207843 0.164706 / 0.45)","focusVisible":true}` |
+| 9 | 新建视图无落点时弹选择弹窗 | PASS | `{"title":true,"input":true}` |
+| 14 | callout 不再渲染原始类型关键字 | PASS | `{"text":"提示","types":0}` |
+| 15 | 导出墨色与浅色 --ink 一致（规则 1c） | PASS | `--ink=#1b1a18` |
+
+## 未覆盖项（需真人 + 基线机）
+
+- 第 7 项（表格选中单元格可见）：需交互选中表格单元格；`.cm-table td.cm-table-sel` 已改为 `var(--shell)`，且规则 22 的白名单会拦住回退——本轮以门禁 + 代码审阅代替点选。
+- 第 15 项基线重拍：见 docs/m3f/evidence/v0.10.2/visual-baseline.txt

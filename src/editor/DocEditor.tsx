@@ -181,11 +181,23 @@ const EDITOR_THEME_SPEC = {
     fontFamily: "var(--font-prose)",
     lineHeight: "var(--lh-prose)",
   },
-  // v0.10.2：`--raised` 与 `--paper` 同值 → 浅色下选区不可见（P0）。
-  // spec §3.5「光标与当前行」：选区底色为中性墨色派生，且必须与原生 `::selection` 同色
-  // （tokens.css 的 `::selection` 用 `--selection`）。
-  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
-    backgroundColor: "var(--selection)",
+  /*
+   * v0.10.2：`--raised` 与 `--paper` 同值 → 浅色下选区不可见（P0）。
+   * spec §3.5「光标与当前行」：选区底色为中性墨色派生，且必须与原生 `::selection`
+   * 同色（tokens.css 的 `::selection` 用 `--selection`）。
+   *
+   * 必须 `!important`：CM6 baseTheme 的聚焦态选中是
+   * `&light.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground`
+   * （#d7d4f0，特异性 0,5,0），而 `EditorView.theme` **不支持 `&light`**
+   * （`buildTheme` 只认 `&`，其它 `&xxx` 抛 `Unsupported selector`——写上去会
+   * 让整个应用白屏）。baseTheme 的 light/dark 类名是运行时生成的，无法在业务
+   * 主题里用同形选择器对拍，故用 `!important` 覆盖这一条。
+   */
+  "& .cm-selectionBackground": {
+    backgroundColor: "var(--selection) !important",
+  },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
+    backgroundColor: "var(--selection) !important",
   },
   ".cm-cursor, .cm-dropCursor": {
     borderLeftColor: "var(--accent)",

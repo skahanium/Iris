@@ -1,0 +1,47 @@
+# v0.10.2 视觉基线重拍与零容差复验
+
+> 日期：2026-12-09/10 · 机器：macOS 基线机（darwin arm64，Chrome `/Applications/Google Chrome.app`）
+> 命令与结果（原文摘要）：
+
+## 1. 重拍
+
+```
+$ node scripts/visual-regression.mjs --update
+[vr] 汇总：UPDATED=60
+```
+
+## 2. 冷/热启动抗锯齿差异（design/README.md:211 记载的操作口径）
+
+首轮 `--threshold 0` 复验出现 1 项 DIFF：
+
+```
+- 03-editor @ narrow/dark：1.888% 像素变化（阈值 0.000%）
+```
+
+按操作口径「`--update` 后不通过就再 `--update` 一次」，只重拍该状态：
+
+```
+$ node scripts/visual-regression.mjs --update --only 03-editor
+[vr] 汇总：UPDATED=4
+$ node scripts/visual-regression.mjs --only 03-editor --threshold 0
+[vr] 汇总：OK=4
+```
+
+## 3. 全量零容差复验
+
+```
+$ node scripts/visual-regression.mjs --threshold 0
+[vr] 汇总：OK=60
+```
+
+## 4. 本轮基线变化的来源（为什么 60 张都变了）
+
+- 命令面板（09-palette）：34 条命令按命名空间分组、组头计数、「内部」折叠入口；
+  6 条死入口不再出现；快捷键显示 `⌘O`（原 `Cmd+O`）。
+- 顶栏（全部状态）：新增全文检索 / 导出两个图标按钮（无文档时导出禁用）。
+- 侧栏文件行：新增修改时间列（`今天` / `昨天` / `MM-DD`）。
+- 选中 / hover（02/03/09/10/11/12/13/16…）：纸面 hover 与选中由 1.00–1.01:1 的空操作
+  改为 `--shell`；`.cm-selectionBackground` 改为 `--selection`。
+- 激活指示线（02/03…）：顶栏标签与右栏 tab 由 `--ink` 降为 `--text-secondary`。
+- callout（04/23）：已知类型不再追加原始类型关键字（`提示 note` → `提示`）。
+- 状态栏：去掉重复的篇数。

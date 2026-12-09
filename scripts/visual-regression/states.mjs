@@ -532,9 +532,9 @@ export const STATES = [
       {
         js: `(() => {
           const opts = [...document.querySelectorAll('[role="option"]')];
-          const el = opts.find((o) => (o.textContent || "").includes("导出 docx"));
+          const el = opts.find((o) => (o.textContent || "").includes("导出 Word"));
           if (!el) {
-            throw new Error("视觉回归：命令面板里找不到「导出 docx」；实际选项：" +
+            throw new Error("视觉回归：命令面板里找不到「导出 Word」；实际选项：" +
               opts.map((o) => o.textContent).join(" | "));
           }
           __vr.click(el);
@@ -572,9 +572,9 @@ export const STATES = [
       {
         js: `(() => {
           const opts = [...document.querySelectorAll('[role="option"]')];
-          const el = opts.find((o) => (o.textContent || "").includes("导出 docx"));
+          const el = opts.find((o) => (o.textContent || "").includes("导出 Word"));
           if (!el) {
-            throw new Error("视觉回归：命令面板里找不到「导出 docx」；实际选项：" +
+            throw new Error("视觉回归：命令面板里找不到「导出 Word」；实际选项：" +
               opts.map((o) => o.textContent).join(" | "));
           }
           __vr.click(el);
@@ -616,9 +616,9 @@ export const STATES = [
       {
         js: `(() => {
           const opts = [...document.querySelectorAll('[role="option"]')];
-          const el = opts.find((o) => (o.textContent || "").includes("导出 docx"));
+          const el = opts.find((o) => (o.textContent || "").includes("导出 Word"));
           if (!el) {
-            throw new Error("视觉回归：命令面板里找不到「导出 docx」；实际选项：" +
+            throw new Error("视觉回归：命令面板里找不到「导出 Word」；实际选项：" +
               opts.map((o) => o.textContent).join(" | "));
           }
           __vr.click(el);

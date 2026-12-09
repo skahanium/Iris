@@ -156,24 +156,25 @@ export function mockIpcSource(platform = "darwin") {
   // 此前只有 8 条桩且 3/7 条标题与注册表不一致，60 张基线对命令面板文案层永久失效
   // （规则 23 现在机械对拍 id + title）。
   // 与 crates/iris-core/src/commands.rs::registry() 逐条镜像（规则 10 机械对拍 id + title）。
+  // 与 crates/iris-core/src/commands.rs::registry() 逐条镜像（规则 10 机械对拍 id + title）。
   const COMMANDS = [
     { id: "app.about", title: "关于 Iris", description: "版本与构建信息", visibility: "public", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
     { id: "app.openSettings", title: "设置", description: "打开设置（主题 / 字号 / 栏宽 / 章节编号 / 关于）", visibility: "internal", milestone: "M2", shortcut: null, when: null, params: [], cancelable: false },
-    { id: "app.openVault", title: "打开文件夹…", description: "选择一个文件夹作为库", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
-    { id: "doc.create", title: "新建文档", description: "新建一篇文档", visibility: "public", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "app.openVault", title: "打开文件夹…", description: "选择一个文件夹作为库", visibility: "internal", milestone: "M0", shortcut: "Cmd+O", when: null, params: [], cancelable: false },
+    { id: "doc.create", title: "新建文档", description: "新建一篇文档", visibility: "public", milestone: "M0", shortcut: "Cmd+N", when: null, params: [], cancelable: false },
     { id: "folder.create", title: "新建文件夹", description: "在当前文件夹下新建文件夹", visibility: "internal", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
-    { id: "doc.openQuickly", title: "快速打开", description: "按标题打开文档", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
-    { id: "search.fullText", title: "全文检索", description: "全库检索正文与标题", visibility: "public", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "doc.openQuickly", title: "快速打开", description: "按标题打开文档", visibility: "internal", milestone: "M0", shortcut: "Cmd+P", when: null, params: [], cancelable: false },
+    { id: "search.fullText", title: "全文检索", description: "全库检索正文与标题", visibility: "public", milestone: "M1b", shortcut: "Cmd+Shift+F", when: null, params: [], cancelable: false },
     { id: "doc.rename", title: "重命名", description: "重命名并更新引用它的链接", visibility: "public", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
     { id: "doc.move", title: "移动", description: "移动到别的文件夹并更新链接", visibility: "public", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
     { id: "links.rewrite", title: "重写链接", description: "把指向旧路径的链接改为新路径", visibility: "internal", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
-    { id: "doc.save", title: "保存", description: "保存当前文档", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "doc.save", title: "保存", description: "保存当前文档", visibility: "internal", milestone: "M0", shortcut: "Cmd+S", when: null, params: [], cancelable: false },
     { id: "doc.reload", title: "重新载入", description: "放弃未保存修改，从磁盘重新读取", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
     { id: "editor.toggleSource", title: "切换源码模式", description: "显示或隐藏语法标记（只改显示）", visibility: "public", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
     { id: "link.insert", title: "插入链接", description: "插入指向文档或段落的链接", visibility: "public", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
     { id: "block.copyLink", title: "复制段链", description: "复制指向当前段落的链接", visibility: "public", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
     { id: "block.freeze", title: "固定段落编号", description: "给段落分配一个可被引用的固定编号", visibility: "internal", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
-    { id: "panel.toggleBacklinks", title: "切换反链面板", description: "打开或关闭右侧面板", visibility: "internal", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "panel.toggleBacklinks", title: "切换反链面板", description: "打开或关闭右侧面板", visibility: "internal", milestone: "M1a", shortcut: "Cmd+Shift+B", when: null, params: [], cancelable: false },
     { id: "property.set", title: "写入属性", description: "修改笔记的属性字段", visibility: "internal", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
     { id: "view.state", title: "保存视图状态", description: "记住列宽、排序与折叠", visibility: "internal", milestone: "M2 S3", shortcut: null, when: null, params: [], cancelable: false },
     { id: "view.create", title: "新建视图", description: "在所选文件夹新建视图（表格或看板）", visibility: "public", milestone: "M2 S5", shortcut: null, when: null, params: [], cancelable: false },
@@ -361,6 +362,13 @@ export function mockIpcSource(platform = "darwin") {
     "plugin:event|listen": () => 1,
     "plugin:event|unlisten": () => null,
     "plugin:dialog|open": () => "/tmp/vault",
+    // v0.10.2：@tauri-apps/plugin-dialog 的 confirm() 实际走 message（带自定义按钮），
+    // 不是 confirm——此前只桩了后者，导致 index.rebuild 的确认框在 mock 环境 reject
+    // （手工验收项 11b 首跑即暴露）。两者都保留：mock 要继续兼容旧调用形态。
+    // 真实协议返回被点按钮的 label 字符串；confirm() 判断 === okLabel。
+    // 返回 true 会让确认永远解析为 false（v0.10.2 11b 首跑实测）。
+    "plugin:dialog|message": (args) =>
+      args?.buttons?.OkCancelCustom?.[0] ?? args?.buttons?.YesNoCustom?.[0] ?? "Ok",
     "plugin:dialog|confirm": () => true,
   };
 
