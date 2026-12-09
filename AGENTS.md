@@ -53,3 +53,5 @@
 - 导出：Pandoc（docx）+ Typst（PDF，内嵌 crate），版本锁定。
 - 不引入 UI 组件库的默认皮肤；样式一律走「砚」的设计 token。
 - 标识符英文，注释与文档中文。
+- **给 `#[derive(TS)]` 的类型加 `#[serde(...)]` 属性前，先对 ts-rs 10 的字段级白名单**（`rename` / `skip` / `flatten` / `default` / `with`）。不在白名单里的属性 ts-rs **解析不了**，而 workspace 已开 `no-serde-warnings`，它会被**静默忽略**——不报错也不提示。类型级白名单是 `rename` / `rename-all` / `rename-all-fields` / `tag` / `content` / `untagged` / `skip` / `flatten` / `default`；`skip_serializing` 与 `skip_deserializing` 一律被忽略。
+  - 已知例外：`PropDef.label` / `PropDef.options` / `RowOut.error` 三处用 `skip_serializing_if = "Option::is_none"` 让字段**缺省缺席**，这是 commands 冻结契约（`crates/iris-core/src/properties.rs` 的 `ipc_json_field_names_match_freeze` 断言 `label` / `options` 不出现在 IPC JSON 里）。**不要为了让 warning 消失而删它**——删了 IPC 会多发 `null`，而绑定写的是 `label?: string`，类型就成了谎言。

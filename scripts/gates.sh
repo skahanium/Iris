@@ -14,6 +14,15 @@
 #
 # 用法：bash scripts/gates.sh [--out <文件>] [--version <X.Y.Z>] [--help]
 #   缺省输出到 docs/m3/evidence/v<版本>/gates.txt（版本从版本分支名 branch-vX.Y.Z 或 Cargo 推导）
+#
+# v0.9.1：六个会调 cargo 的步骤改用 `run --strict`，除退出码外再断言**输出里没有
+# `^warning:` 行**。`cargo clippy -- -D warnings` 只管 rustc 诊断；proc-macro 直接写
+# stderr 的伪 warning（ts-rs-macros 的 warning 模块用 termcolor::BufferWriter::stderr()，
+# 源码自陈「impossible to raise a warning in a proc macro」）绕过诊断系统，clippy 看不见。
+# v0.9.0 的 gates.txt 里有 27 行 warning: 分布在 6 个步骤，而结论写的是「clippy 零告警 /
+# failed=0 skipped=0」——这道断言就是为堵这个盲区。strict 只给 cargo 步骤开：eslint 的
+# warning 行形如 `  2498:6  warning  …`、vite 的是 `(!) Some chunks are larger…`，都不匹配
+# `^warning:`，但第三方工具的输出格式不由本仓库控制，显式 opt-in 比全局断言稳。
 #   GATES_ALLOW_SKIP=1 时，存在 SKIP 项也返回 0（默认 SKIP 返回 3，不静默通过）
 set -uo pipefail
 
@@ -107,18 +116,50 @@ SKIPPED=0
 DEPS_OK=0
 CHROME_OK=0
 
-run() { # run <名称> <命令...>
+run() { # run [--strict] <名称> <命令...>
+  local strict=0
+  if [ "${1:-}" = "--strict" ]; then
+    strict=1
+    shift
+  fi
   local name="$1"
   shift
   echo "=== ${name} ==="
   echo "\$ $*"
-  if "$@" 2>&1; then
-    echo "--- ${name}: PASS"
-  else
-    local code=$?
+  if [ "$strict" -eq 0 ]; then
+    if "$@" 2>&1; then
+      echo "--- ${name}: PASS"
+    else
+      local code=$?
+      echo "--- ${name}: FAIL (exit ${code})"
+      FAILED=1
+    fi
+    echo
+    return 0
+  fi
+  # —— strict：除退出码外，再断言输出里没有 `^warning:` 行（v0.9.1）——
+  # `cargo clippy -- -D warnings` 只能管 rustc 诊断；proc-macro 直接写 stderr 的
+  # 伪 warning（ts-rs-macros 用 termcolor::BufferWriter::stderr()，源码自陈
+  # 「impossible to raise a warning in a proc macro」）绕过诊断系统，clippy 看不见。
+  # v0.9.0 的 gates.txt 里有 27 行 warning: 分布在 6 个 cargo 步骤，而结论写的是
+  # 「clippy 零告警 / failed=0」——这道断言就是为堵这个盲区。
+  # 输出先落临时文件再原样 cat，保证 gates.txt 证据完整。
+  local log code
+  log="$(mktemp)"
+  "$@" >"$log" 2>&1
+  code=$?
+  cat "$log"
+  if [ "$code" -ne 0 ]; then
     echo "--- ${name}: FAIL (exit ${code})"
     FAILED=1
+  elif grep -n '^warning:' "$log" | head -1 | grep -q .; then
+    echo "--- ${name}: FAIL（输出含 warning）"
+    grep -n '^warning:' "$log" | head -20
+    FAILED=1
+  else
+    echo "--- ${name}: PASS（零 warning）"
   fi
+  rm -f "$log"
   echo
 }
 
@@ -130,11 +171,16 @@ skip() { # skip <名称> <原因>
 }
 
 # 依赖导出随包物的门禁：deps 缺失时显式 SKIP，不静默通过、也不伪装成 FAIL。
-run_export() { # run_export <名称> <命令...>
+run_export() { # run_export [--strict] <名称> <命令...>
+  local strict=0
+  if [ "${1:-}" = "--strict" ]; then
+    strict=1
+    shift
+  fi
   local name="$1"
   shift
   if [ "$DEPS_OK" -eq 1 ]; then
-    run "$name" "$@"
+    if [ "$strict" -eq 1 ]; then run --strict "$name" "$@"; else run "$name" "$@"; fi
   else
     skip "$name" "导出依赖未就位（fetch-export-deps.sh 失败）"
   fi
@@ -197,10 +243,22 @@ run_golden() {
   fi
   echo "=== ${name} ==="
   echo "\$ bash scripts/accept-m3-export.sh"
-  bash "$ROOT/scripts/accept-m3-export.sh" 2>&1
-  local code=$?
+  # strict 同 run --strict：捕获后原样 cat（保住 gates.txt 证据），再断言零 `^warning:`。
+  local log code
+  log="$(mktemp)"
+  bash "$ROOT/scripts/accept-m3-export.sh" >"$log" 2>&1
+  code=$?
+  cat "$log"
   case "$code" in
-    0) echo "--- ${name}: PASS" ;;
+    0)
+      if grep -n '^warning:' "$log" | head -1 | grep -q .; then
+        echo "--- ${name}: FAIL（输出含 warning）"
+        grep -n '^warning:' "$log" | head -20
+        FAILED=1
+      else
+        echo "--- ${name}: PASS（零 warning）"
+      fi
+      ;;
     77)
       echo "--- ${name}: SKIP（pypdf 不可用，PDF 文本层未对拍；不计入通过）"
       SKIPPED=$((SKIPPED + 1))
@@ -210,6 +268,7 @@ run_golden() {
       FAILED=1
       ;;
   esac
+  rm -f "$log"
   echo
 }
 
@@ -247,8 +306,8 @@ PY
   echo
 
   run "cargo fmt" cargo fmt --check
-  run "cargo clippy" cargo clippy --locked --all-targets -- -D warnings
-  run_export "cargo test" cargo test --workspace --locked
+  run --strict "cargo clippy" cargo clippy --locked --all-targets -- -D warnings
+  run_export --strict "cargo test" cargo test --workspace --locked
   run "bindings 漂移" git -C "$ROOT" diff --exit-code -- src/ipc/bindings
   run "pnpm install" pnpm install --frozen-lockfile
   run "check-version 自检" bash "$ROOT/scripts/check-version.sh" --self-test
@@ -257,7 +316,7 @@ PY
   run "pnpm lint" pnpm lint
   run "pnpm test" pnpm test
   run "pnpm build" pnpm build
-  run "Tauri 构建（debug --no-bundle）" pnpm tauri build --debug --no-bundle
+  run --strict "Tauri 构建（debug --no-bundle）" pnpm tauri build --debug --no-bundle
   run "证据写入守卫 自检" bash "$ROOT/scripts/check-evidence-writes.sh" --self-test
   run "证据写入守卫" bash "$ROOT/scripts/check-evidence-writes.sh"
   run "check-boundaries 自检" bash "$ROOT/scripts/check-boundaries.sh" --self-test
@@ -271,8 +330,8 @@ PY
   detect_chrome
   run_vr "视觉回归（35 状态 × 2 视口 = 45 张 light + 15 张 dark = 60 张基线）" node "$ROOT/scripts/visual-regression.mjs"
   run_golden
-  run "内核崩溃烟测" env ROUNDS=10 bash "$ROOT/scripts/crash-write.sh"
-  run "基准可编译" cargo bench -p iris-core --bench m0 --no-run
+  run --strict "内核崩溃烟测" env ROUNDS=10 bash "$ROOT/scripts/crash-write.sh"
+  run --strict "基准可编译" cargo bench -p iris-core --bench m0 --no-run
   run "git diff --check" git -C "$ROOT" diff --check
 
   echo "=== 汇总 ==="

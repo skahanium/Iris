@@ -9,4 +9,13 @@ edition = "2024"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-ts-rs = "10"
+# ts-rs 10 的字段级 serde 白名单只有 rename / skip / flatten / default / with，
+# 不含 skip_serializing_if；解析失败时由 termcolor 直接写 stderr（不是 rustc 诊断，
+# 所以 `cargo clippy -- -D warnings` 看不见它），每次 cargo 调用刷 3 条伪 warning。
+# 这 3 处（PropDef.label / PropDef.options / RowOut.error）的「字段缺省缺席」是
+# commands 冻结契约，由 properties.rs 的 ipc_json_field_names_match_freeze 断言，
+# **不能**为了消 warning 删属性（删了 IPC 会多发 null，绑定 label?: string 变成谎言）。
+# no-serde-warnings 是 ts-rs 官方为此场景提供的开关：零行为影响，termcolor 已在锁中，
+# Cargo.lock 不变。代价是连带静音未来所有「不支持的 serde 属性」提示——所以加了属性
+# 之后 ts-rs 会**静默忽略**它，见 AGENTS.md「技术约定」的纪律。
+ts-rs = { version = "10", features = ["no-serde-warnings"] }
