@@ -25,7 +25,7 @@
 # evidence_version_dir），并由 scripts/check-evidence-writes.sh 门禁拦截写死形态。
 
 evidence_version_dir() {
-  # 与 gates.sh 同口径：从版本分支名 vX.Y.Z 推导，非版本分支回退 Cargo 版本。
+  # 与 gates.sh 同口径：从版本分支名 branch-vX.Y.Z 推导，非版本分支回退 Cargo 版本。
   local root="${ROOT:-.}"
   local ver
   ver="$(bash "$root/scripts/check-version.sh" --print-expected 2>/dev/null || true)"

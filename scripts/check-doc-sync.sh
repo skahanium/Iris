@@ -159,7 +159,8 @@ check() {
       [ -z "$ver" ] && continue
       for entry in "$cur/README.md" "$cur/plan.md"; do
         [ -f "$entry" ] || continue
-        hit="$(grep -nE "分支 \`?${ver}\`?[^。]*(自|从) \`?main\`? 新建" "$entry" | head -1 || true)"
+        # v0.9.1 起分支名带 branch- 前缀；旧行仍是裸名，两种形态都要能拦
+        hit="$(grep -nE "分支 \`?(branch-)?${ver}\`?[^。]*(自|从) \`?main\`? 新建" "$entry" | head -1 || true)"
         if [ -n "$hit" ]; then
           fail "$entry 把已合入并删除的分支 ${ver} 写成活分支：$hit"
         fi
@@ -383,6 +384,10 @@ self_test() {
   reset_tree "$tmp"
   printf '# m3d 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支 `v0.5.0`（自 `main` 新建），版本 0.5.0\n' >"$cur/README.md"
   expect "规则 5 已合入分支写成活分支" fail
+  # 规则 5b：v0.9.1 起分支名带 branch- 前缀，新形态同样要拦（否则规则对新文档失明）
+  reset_tree "$tmp"
+  printf '# m3d 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支 `branch-v0.5.0`（自 `main` 新建），版本 0.5.0\n' >"$cur/README.md"
+  expect "规则 5 已合入分支（branch- 前缀）写成活分支" fail
   reset_tree "$tmp"
 
   # 规则 4：归档 banner（含 docs/m3/archive）

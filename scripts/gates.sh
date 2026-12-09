@@ -13,7 +13,7 @@
 #   - 汇总块在管道里 exit，退出码被 tee 吞掉 → 永远 0；现用 PIPESTATUS 取真实状态。
 #
 # 用法：bash scripts/gates.sh [--out <文件>] [--version <X.Y.Z>] [--help]
-#   缺省输出到 docs/m3/evidence/v<版本>/gates.txt（版本从版本分支名或 Cargo 推导）
+#   缺省输出到 docs/m3/evidence/v<版本>/gates.txt（版本从版本分支名 branch-vX.Y.Z 或 Cargo 推导）
 #   GATES_ALLOW_SKIP=1 时，存在 SKIP 项也返回 0（默认 SKIP 返回 3，不静默通过）
 set -uo pipefail
 
@@ -24,7 +24,7 @@ usage() {
   cat <<'EOF'
 用法：bash scripts/gates.sh [--out <文件>] [--version <X.Y.Z>] [--help]
   --out <文件>      输出文件（缺省 docs/m3/evidence/v<版本>/gates.txt）
-  --version <X.Y.Z> 显式指定版本（缺省从版本分支名 vX.Y.Z 推导，非版本分支回退 Cargo）
+  --version <X.Y.Z> 显式指定版本（缺省从版本分支名 branch-vX.Y.Z 推导，非版本分支回退 Cargo）
   --help            显示本帮助
 退出码：0 全绿；1 有 FAIL；3 无 FAIL 但有 SKIP（除非 GATES_ALLOW_SKIP=1）
 拒绝写入 docs/m1a|m1b|m2 的 evidence 目录（历史证据不重写）。
