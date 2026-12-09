@@ -12,7 +12,7 @@
 #   - 步骤集缺 ci.yml 的 tauri build / crash-write / bench --no-run / 黄金对拍；
 #   - 汇总块在管道里 exit，退出码被 tee 吞掉 → 永远 0；现用 PIPESTATUS 取真实状态。
 #
-# 用法：bash scripts/gates.sh [--out <文件>] [--version <X.Y.Z>] [--help]
+# 用法：bash scripts/gates.sh [--tier <层>] [--out <文件>] [--version <X.Y.Z>] [--list] [--self-test] [--help]
 #   缺省输出到 docs/m3/evidence/v<版本>/gates.txt（版本从版本分支名 branch-vX.Y.Z 或 Cargo 推导）
 #
 # v0.9.1：六个会调 cargo 的步骤改用 `run --strict`，除退出码外再断言**输出里没有
@@ -24,6 +24,20 @@
 # warning 行形如 `  2498:6  warning  …`、vite 的是 `(!) Some chunks are larger…`，都不匹配
 # `^warning:`，但第三方工具的输出格式不由本仓库控制，显式 opt-in 比全局断言稳。
 #   GATES_ALLOW_SKIP=1 时，存在 SKIP 项也返回 0（默认 SKIP 返回 3，不静默通过）
+#
+# v0.9.1：三层化（--tier）。铁律 10 早就写了「提交只跑会被本次改动破坏的机械检查；
+# 行为与视觉门禁仅在触及对应契约时跑；证据入库仅在版本验收时做」，但此前**没有可执行
+# 入口**——只有这一个 28 步全量脚本，而 ci.yml 又把它和 27 个逐条步骤各跑一遍。
+#   commit   18 步：纯机械（fmt / clippy / typecheck / lint / 版本 / 边界 / 文档 / 设计 /
+#            证据守卫 / diff --check），秒级，**不含任何可 SKIP 的步骤**，本地脏树可跑。
+#   behavior  9 步：需编译或外部依赖（导出依赖 / cargo test / bindings 漂移 / pnpm test /
+#            pnpm build / Tauri 构建 / 黄金样例对拍 / 崩溃烟测 / bench 可编译）。
+#   release  28 步 = commit ∪ behavior ∪ {视觉回归}：**发布门，步骤集合与顺序一步不动**
+#            （「28 步全绿零 SKIP」是 roadmap / m3e 验收 / AGENTS.md 的活断言）。
+# 三层的步骤名与顺序由本文件的 main() 单一定义，--list 打印计划、--self-test 断言
+# 「release 恰为 28 步且段名序列与已入库 gates.txt 一致」+ 分层划分性质。
+# 证据与守卫按层收窄：只有 release 走缺省证据路径、脏树守卫与 evidence_guard_file；
+# commit / behavior 缺省只输出到终端（--out 仍可用，供 CI 上传 artifact）。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,26 +45,50 @@ PY="${MIMO_PYTHON:-python3}"
 
 usage() {
   cat <<'EOF'
-用法：bash scripts/gates.sh [--out <文件>] [--version <X.Y.Z>] [--help]
-  --out <文件>      输出文件（缺省 docs/m3/evidence/v<版本>/gates.txt）
+用法：bash scripts/gates.sh [--tier <层>] [--out <文件>] [--version <X.Y.Z>] [--list] [--self-test] [--help]
+  --tier <层>       commit | behavior | release（缺省 release）
+                    commit   18 步纯机械检查，秒级，不含可 SKIP 步骤，脏树可跑
+                    behavior  9 步需编译/外部依赖的检查（含黄金样例对拍）
+                    release  28 步发布门（= commit ∪ behavior ∪ 视觉回归），写证据、拒脏树
+  --out <文件>      输出文件（release 缺省 docs/m3/evidence/v<版本>/gates.txt；
+                    commit / behavior 缺省只输出到终端）
   --version <X.Y.Z> 显式指定版本（缺省从版本分支名 branch-vX.Y.Z 推导，非版本分支回退 Cargo）
+  --list            只打印该层的步骤计划（不执行），供 --self-test 与人工核对
+  --self-test       断言分层不变量（release 恰 28 步且段名与已入库 gates.txt 一致等）
   --help            显示本帮助
-退出码：0 全绿；1 有 FAIL；3 无 FAIL 但有 SKIP（除非 GATES_ALLOW_SKIP=1）
+退出码：0 全绿；1 有 FAIL；3 无 FAIL 但有 SKIP（除非 GATES_ALLOW_SKIP=1）；2 参数/守卫拒绝
 拒绝写入 docs/m1a|m1b|m2 的 evidence 目录（历史证据不重写）。
 EOF
 }
 
 OUT=""
+OUT_EXPLICIT=0
 VERSION=""
+TIER="release"
+DRY_RUN=0
+SELF_TEST=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --out)
       OUT="${2:-}"
+      OUT_EXPLICIT=1
       shift 2
       ;;
     --version)
       VERSION="${2:-}"
       shift 2
+      ;;
+    --tier)
+      TIER="${2:-}"
+      shift 2
+      ;;
+    --list)
+      DRY_RUN=1
+      shift
+      ;;
+    --self-test)
+      SELF_TEST=1
+      shift
       ;;
     -h | --help)
       usage
@@ -64,52 +102,14 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ -z "$VERSION" ]; then
-  VERSION="$(bash "$ROOT/scripts/check-version.sh" --print-expected 2>/dev/null || true)"
-fi
-if [ -z "$VERSION" ]; then
-  echo "无法推导版本号；请用 --version 指定，或用 --out 显式给出输出文件" >&2
-  exit 2
-fi
-if [ -z "$OUT" ]; then
-  OUT="$ROOT/docs/m3/evidence/v${VERSION}/gates.txt"
-fi
-case "$OUT" in
-  *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)
-    echo "拒绝写入历史里程碑证据目录（docs/README 维护规则 8）：${OUT}" >&2
+# 未知层必须硬失败：静默回退到 release 会让「轻量层」变成全量，静默回退到空集会让门禁形同虚设。
+case "$TIER" in
+  commit | behavior | release) ;;
+  *)
+    echo "未知层：${TIER}（可选 commit / behavior / release）" >&2
     exit 2
     ;;
 esac
-# 脏树守卫：证据必须绑定到**已入库**的树。
-#
-# 此前 head= 在运行开始时记录，脏树跑完再提交必然指向被测代码入库之前的提交——
-# v0.5.0 的 12 份证据全部如此：gates.txt 记 head=04bb9c5，而该提交的金样 PDF 是
-# 137028 字节、HEAD 是 131570，在记录的 head 上重跑必然红。审计者按 head= 复现会得到
-# 相反结果，验收结论因此悬空。
-DIRTY="$(git -C "$ROOT" status --porcelain 2>/dev/null || true)"
-if [ -n "$DIRTY" ] && [ "${GATES_ALLOW_DIRTY:-0}" != "1" ]; then
-  echo "拒绝在脏树上跑门禁：证据无法绑定到已入库的树。" >&2
-  echo "先提交，或用 GATES_ALLOW_DIRTY=1 显式接受（输出会盖 dirty=yes）。" >&2
-  printf '%s\n' "$DIRTY" | head -20 >&2
-  exit 2
-fi
-
-# 默认输出走守卫：此前直接写 docs/m3/evidence/v<版本>/gates.txt（已入库），
-# 会静默覆盖历史证据；守卫只拒 m1a/m1b/m2，缺「已有 git 跟踪文件」这条。
-#
-# v0.9.0 S9：改用**文件粒度**守卫。发布顺序是「E1 证据先入库 → 再跑 gates」，
-# 版本目录里必然已有已跟踪文件，目录粒度会让 gates.txt 永远写不进去
-# （实测被拒：v0.9.0 目录内已有 41 个已跟踪 E1 文件）。要防的是「静默覆盖
-# **已入库的 gates.txt**」，不是「目录里已有别的东西」。
-# shellcheck source=lib/evidence-out.sh
-. "$ROOT/scripts/lib/evidence-out.sh"
-if [ -z "${IRIS_EVIDENCE_OUT:-}" ] && [ "$OUT" = "$ROOT/docs/m3/evidence/v${VERSION}/gates.txt" ]; then
-  OUT="$(evidence_guard_file "$OUT")" || {
-    echo "证据输出文件被守卫拒绝（gates.txt 已入库；用 --out 指定别处或 IRIS_EVIDENCE_FORCE=1）" >&2
-    exit 2
-  }
-fi
-mkdir -p "$(dirname "$OUT")"
 
 FAILED=0
 SKIPPED=0
@@ -124,6 +124,10 @@ run() { # run [--strict] <名称> <命令...>
   fi
   local name="$1"
   shift
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "$name"
+    return 0
+  fi
   echo "=== ${name} ==="
   echo "\$ $*"
   if [ "$strict" -eq 0 ]; then
@@ -179,6 +183,10 @@ run_export() { # run_export [--strict] <名称> <命令...>
   fi
   local name="$1"
   shift
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "$name"
+    return 0
+  fi
   if [ "$DEPS_OK" -eq 1 ]; then
     if [ "$strict" -eq 1 ]; then run --strict "$name" "$@"; else run "$name" "$@"; fi
   else
@@ -186,17 +194,29 @@ run_export() { # run_export [--strict] <名称> <命令...>
   fi
 }
 
-# 需要 headless Chrome 的门禁（视觉回归）：Chrome 不可用时显式 SKIP。
-# visual-regression.mjs 的 findChrome() 是 throw，直接 run 在无 Chrome 的机器上会是
-# FAIL 而非 SKIP——按 run_export 的先例加守卫。
-run_chrome() { # run_chrome <名称> <命令...>
+# 视觉回归：Chrome 不可用时显式 SKIP；平台无基线由 visual-regression.mjs 以 exit 77 表达。
+# v0.9.1：原 run_chrome() 是死代码（零调用，注释却仍在引用它）——视觉回归实际走本函数。
+run_vr() { # run_vr <名称> <命令...>
   local name="$1"
   shift
-  if [ "$CHROME_OK" -eq 1 ]; then
-    run "$name" "$@"
-  else
-    skip "$name" "Chrome 不可用（visual-regression 需 headless Chrome）"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "$name"
+    return 0
   fi
+  if [ "$CHROME_OK" -ne 1 ]; then
+    skip "$name" "Chrome 不可用（视觉回归需 headless Chrome）"
+    return
+  fi
+  echo "=== ${name} ==="
+  echo "\$ $*"
+  "$@" 2>&1
+  local code=$?
+  case "$code" in
+    0) echo "--- ${name}: PASS" ;;
+    77) echo "--- ${name}: SKIP（该平台尚无基线）" ; SKIPPED=$((SKIPPED + 1)) ;;
+    *) echo "--- ${name}: FAIL (exit ${code})" ; FAILED=1 ;;
+  esac
+  echo
 }
 
 detect_chrome() {
@@ -214,29 +234,12 @@ detect_chrome() {
 }
 
 # 黄金对拍：pypdf 缺失时 accept 脚本以 77 结束，计为 SKIP（不计入通过）。
-# 视觉回归：Chrome 不可用时 SKIP（run_chrome 的职责）；此外「该平台尚无基线」由
-# visual-regression.mjs 以 exit 77 表达，同样记 SKIP 而不是 FAIL（v0.6.2 平台维度）。
-run_vr() { # run_vr <名称> <命令...>
-  local name="$1"
-  shift
-  if [ "$CHROME_OK" -ne 1 ]; then
-    skip "$name" "Chrome 不可用（视觉回归需 headless Chrome）"
-    return
-  fi
-  echo "=== ${name} ==="
-  echo "\$ $*"
-  "$@" 2>&1
-  local code=$?
-  case "$code" in
-    0) echo "--- ${name}: PASS" ;;
-    77) echo "--- ${name}: SKIP（该平台尚无基线）" ; SKIPPED=$((SKIPPED + 1)) ;;
-    *) echo "--- ${name}: FAIL (exit ${code})" ; FAILED=1 ;;
-  esac
-  echo
-}
-
 run_golden() {
   local name="黄金样例对拍（accept-m3-export.sh）"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "$name"
+    return 0
+  fi
   if [ "$DEPS_OK" -ne 1 ]; then
     skip "$name" "导出依赖未就位（fetch-export-deps.sh 失败）"
     return
@@ -272,19 +275,14 @@ run_golden() {
   echo
 }
 
-main() {
-  echo "Iris 门禁原始输出（v${VERSION}）"
-  echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
-  echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  echo "tree=$(git -C "$ROOT" rev-parse --short 'HEAD^{tree}' 2>/dev/null || echo unknown)"
-  echo "dirty=$([ -n "$DIRTY" ] && echo yes || echo no)"
-  echo "rustc=$(rustc --version 2>/dev/null || echo unknown)"
-  echo "node=$(node --version 2>/dev/null || echo unknown)"
-  echo "pnpm=$(pnpm --version 2>/dev/null || echo unknown)"
-  echo
-
-  echo "=== 导出依赖（前置：Pandoc + OFL 字体） ==="
+# 导出依赖（前置）：决定 DEPS_OK，deps 缺失时导出相关步骤转 SKIP 而非静默通过。
+step_deps() {
+  local name="导出依赖（前置：Pandoc + OFL 字体）"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "$name"
+    return 0
+  fi
+  echo "=== ${name} ==="
   echo "\$ bash scripts/fetch-export-deps.sh"
   if bash "$ROOT/scripts/fetch-export-deps.sh" 2>&1; then
     DEPS_OK=1
@@ -304,35 +302,174 @@ except Exception:
 PY
 )"
   echo
+}
 
-  run "cargo fmt" cargo fmt --check
-  run --strict "cargo clippy" cargo clippy --locked --all-targets -- -D warnings
-  run_export --strict "cargo test" cargo test --workspace --locked
-  run "bindings 漂移" git -C "$ROOT" diff --exit-code -- src/ipc/bindings
-  run "pnpm install" pnpm install --frozen-lockfile
-  run "check-version 自检" bash "$ROOT/scripts/check-version.sh" --self-test
-  run "check-version" bash "$ROOT/scripts/check-version.sh" "$VERSION"
-  run "pnpm typecheck" pnpm typecheck
-  run "pnpm lint" pnpm lint
-  run "pnpm test" pnpm test
-  run "pnpm build" pnpm build
-  run --strict "Tauri 构建（debug --no-bundle）" pnpm tauri build --debug --no-bundle
-  run "证据写入守卫 自检" bash "$ROOT/scripts/check-evidence-writes.sh" --self-test
-  run "证据写入守卫" bash "$ROOT/scripts/check-evidence-writes.sh"
-  run "check-boundaries 自检" bash "$ROOT/scripts/check-boundaries.sh" --self-test
-  run "check-boundaries" bash "$ROOT/scripts/check-boundaries.sh"
-  run "check-doc-links 自检" bash "$ROOT/scripts/check-doc-links.sh" --self-test
-  run "check-doc-links" bash "$ROOT/scripts/check-doc-links.sh"
-  run "check-doc-sync 自检" bash "$ROOT/scripts/check-doc-sync.sh" --self-test
-  run "check-doc-sync" bash "$ROOT/scripts/check-doc-sync.sh"
-  run "设计一致性检查 自检" bash "$ROOT/scripts/check-design-consistency.sh" --self-test
-  run "设计一致性检查" bash "$ROOT/scripts/check-design-consistency.sh"
-  detect_chrome
-  run_vr "视觉回归（35 状态 × 2 视口 = 45 张 light + 15 张 dark = 60 张基线）" node "$ROOT/scripts/visual-regression.mjs"
-  run_golden
-  run --strict "内核崩溃烟测" env ROUNDS=10 bash "$ROOT/scripts/crash-write.sh"
-  run --strict "基准可编译" cargo bench -p iris-core --bench m0 --no-run
-  run "git diff --check" git -C "$ROOT" diff --check
+# tier_want <步骤所属层>：当前层是否执行该步骤。
+# release 跑全部 28 步；commit / behavior 各跑自己的那一组（**不叠加**——CI 里两层是
+# 两次独立调用，叠加等于把「去重」又做回去）。
+tier_want() {
+  [ "$TIER" = "release" ] && return 0
+  [ "$1" = "$TIER" ]
+}
+
+self_test() {
+  local self="$ROOT/scripts/gates.sh"
+  local fail=0
+  note() { echo "自检通过：$1"; }
+  bad() {
+    echo "自检失败：$1" >&2
+    fail=1
+  }
+
+  local rel com beh
+  rel="$(bash "$self" --tier release --list 2>/dev/null)"
+  com="$(bash "$self" --tier commit --list 2>/dev/null)"
+  beh="$(bash "$self" --tier behavior --list 2>/dev/null)"
+
+  # 1) 发布层恰为 28 步（「28 步全绿零 SKIP」是 roadmap / m3e 验收 / AGENTS.md 的活断言）
+  local n
+  n="$(printf '%s\n' "$rel" | grep -c .)"
+  if [ "$n" = "28" ]; then
+    note "发布层 28 步（实测 ${n}）"
+  else
+    bad "发布层应为 28 步，实测 ${n}（改步骤集合必须先改活文档断言并重拍证据）"
+  fi
+
+  # 2) 发布层段名序列与**当前版本已入库**的 gates.txt 逐字一致。版本目录由
+  #    evidence_version_dir() 推导（它内部走 check-version.sh --print-expected），
+  #    不在本脚本写死 docs/m3/evidence/vX.Y.Z（check-evidence-writes.sh 规则 2）。
+  #    证据尚未入库时跳过（发布门自己就是产出它的那一步）。
+  # shellcheck source=lib/evidence-out.sh
+  . "$ROOT/scripts/lib/evidence-out.sh"
+  local ev
+  ev="$(evidence_version_dir)/gates.txt"
+  if [ -f "$ev" ]; then
+    local want
+    want="$(grep '^=== ' "$ev" | sed 's/^=== //; s/ ===$//' | grep -v '^汇总$')"
+    if [ "$want" = "$rel" ]; then
+      note "发布层段名序列与 ${ev#"$ROOT"/} 一致"
+    else
+      bad "发布层段名序列与 ${ev#"$ROOT"/} 不一致（发布门步骤集合被改动）"
+      diff <(printf '%s\n' "$want") <(printf '%s\n' "$rel") >&2 || true
+    fi
+  else
+    note "跳过段名对拍（${ev#"$ROOT"/} 尚未入库）"
+  fi
+
+  # 3) 划分性质：commit ∩ behavior = ∅，且 commit ∪ behavior ∪ {视觉回归} = release
+  local inter union vr_name
+  vr_name="$(printf '%s\n' "$rel" | grep '^视觉回归')"
+  inter="$(printf '%s\n' "$com" "$beh" | grep . | sort | uniq -d)"
+  union="$(printf '%s\n' "$com" "$beh" "$vr_name" | grep . | sort)"
+  if [ -z "$inter" ]; then
+    note "commit ∩ behavior = ∅"
+  else
+    bad "commit 与 behavior 有重叠步骤：${inter//$'\n'/, }"
+  fi
+  if [ "$union" = "$(printf '%s\n' "$rel" | grep . | sort)" ]; then
+    note "commit ∪ behavior ∪ {视觉回归} = release"
+  else
+    bad "分层并集不等于 release"
+    diff <(printf '%s\n' "$rel" | grep . | sort) <(printf '%s\n' "$union") >&2 || true
+  fi
+
+  # 4) commit 层不得含可 SKIP 的步骤（否则 SKIP 会让「提交层全绿」变成假绿）
+  #    这五个名字是 main() 里走 run_export / run_vr / run_golden / step_deps 的步骤，
+  #    改动它们时必须同步本断言。
+  local skippable name
+  skippable="导出依赖（前置：Pandoc + OFL 字体）
+cargo test
+bindings 漂移
+黄金样例对拍（accept-m3-export.sh）
+${vr_name}"
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    if printf '%s\n' "$com" | grep -Fxq "$name"; then
+      bad "commit 层含可 SKIP 步骤：${name}"
+    fi
+  done <<EOF
+$skippable
+EOF
+  [ "$fail" -eq 0 ] && note "commit 层不含可 SKIP 步骤"
+
+  # 5) 未知层必须 exit 2（防静默降级成全量或空集）
+  bash "$self" --tier nope --list >/dev/null 2>&1
+  if [ "$?" -eq 2 ]; then
+    note "未知层 exit 2"
+  else
+    bad "未知层应 exit 2"
+  fi
+
+  if [ "$fail" -ne 0 ]; then
+    echo "门禁分层自检失败" >&2
+    return 1
+  fi
+  echo "门禁分层自检全部通过"
+  return 0
+}
+
+main() {
+  if [ "$DRY_RUN" -eq 0 ]; then
+    if [ "$TIER" = "release" ]; then
+      echo "Iris 门禁原始输出（v${VERSION}）"
+    else
+      echo "Iris 门禁原始输出（v${VERSION} · ${TIER} 层）"
+    fi
+    echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+    echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    echo "tree=$(git -C "$ROOT" rev-parse --short 'HEAD^{tree}' 2>/dev/null || echo unknown)"
+    echo "dirty=$([ -n "$DIRTY" ] && echo yes || echo no)"
+    echo "rustc=$(rustc --version 2>/dev/null || echo unknown)"
+    echo "node=$(node --version 2>/dev/null || echo unknown)"
+    echo "pnpm=$(pnpm --version 2>/dev/null || echo unknown)"
+    echo
+  fi
+
+  # ── 步骤表（唯一来源）：顺序即发布门顺序，三层各取自己那一组 ──────────────
+  if tier_want behavior; then step_deps; fi
+  if tier_want commit; then run "cargo fmt" cargo fmt --check; fi
+  if tier_want commit; then run --strict "cargo clippy" cargo clippy --locked --all-targets -- -D warnings; fi
+  if tier_want behavior; then run_export --strict "cargo test" cargo test --workspace --locked; fi
+  if tier_want behavior; then
+    # v0.9.1：bindings 漂移的结论依赖上一步 cargo test 重新生成绑定；deps 缺失时 cargo test
+    # 被 SKIP，此时在干净树上本步恒绿（假绿）→ 改为与 cargo test 同进退地 SKIP。
+    if [ "$DRY_RUN" -eq 1 ] || [ "$DEPS_OK" -eq 1 ]; then
+      run "bindings 漂移" git -C "$ROOT" diff --exit-code -- src/ipc/bindings
+    else
+      skip "bindings 漂移" "cargo test 被 SKIP（导出依赖未就位）→ 绑定未重新生成，本步在干净树上恒绿"
+    fi
+  fi
+  if tier_want commit; then run "pnpm install" pnpm install --frozen-lockfile; fi
+  if tier_want commit; then run "check-version 自检" bash "$ROOT/scripts/check-version.sh" --self-test; fi
+  if tier_want commit; then run "check-version" bash "$ROOT/scripts/check-version.sh" "$VERSION"; fi
+  if tier_want commit; then run "pnpm typecheck" pnpm typecheck; fi
+  if tier_want commit; then run "pnpm lint" pnpm lint; fi
+  if tier_want behavior; then run "pnpm test" pnpm test; fi
+  if tier_want behavior; then run "pnpm build" pnpm build; fi
+  if tier_want behavior; then run --strict "Tauri 构建（debug --no-bundle）" pnpm tauri build --debug --no-bundle; fi
+  if tier_want commit; then run "证据写入守卫 自检" bash "$ROOT/scripts/check-evidence-writes.sh" --self-test; fi
+  if tier_want commit; then run "证据写入守卫" bash "$ROOT/scripts/check-evidence-writes.sh"; fi
+  if tier_want commit; then run "check-boundaries 自检" bash "$ROOT/scripts/check-boundaries.sh" --self-test; fi
+  if tier_want commit; then run "check-boundaries" bash "$ROOT/scripts/check-boundaries.sh"; fi
+  if tier_want commit; then run "check-doc-links 自检" bash "$ROOT/scripts/check-doc-links.sh" --self-test; fi
+  if tier_want commit; then run "check-doc-links" bash "$ROOT/scripts/check-doc-links.sh"; fi
+  if tier_want commit; then run "check-doc-sync 自检" bash "$ROOT/scripts/check-doc-sync.sh" --self-test; fi
+  if tier_want commit; then run "check-doc-sync" bash "$ROOT/scripts/check-doc-sync.sh"; fi
+  if tier_want commit; then run "设计一致性检查 自检" bash "$ROOT/scripts/check-design-consistency.sh" --self-test; fi
+  if tier_want commit; then run "设计一致性检查" bash "$ROOT/scripts/check-design-consistency.sh"; fi
+  if tier_want release; then
+    if [ "$DRY_RUN" -eq 0 ]; then detect_chrome; fi
+    run_vr "视觉回归（35 状态 × 2 视口 = 45 张 light + 15 张 dark = 60 张基线）" node "$ROOT/scripts/visual-regression.mjs"
+  fi
+  if tier_want behavior; then run_golden; fi
+  if tier_want behavior; then run --strict "内核崩溃烟测" env ROUNDS=10 bash "$ROOT/scripts/crash-write.sh"; fi
+  if tier_want behavior; then run --strict "基准可编译" cargo bench -p iris-core --bench m0 --no-run; fi
+  if tier_want commit; then run "git diff --check" git -C "$ROOT" diff --check; fi
+
+  if [ "$DRY_RUN" -eq 1 ]; then
+    return 0
+  fi
 
   echo "=== 汇总 ==="
   echo "failed=${FAILED} skipped=${SKIPPED}"
@@ -352,7 +489,90 @@ PY
   return 0
 }
 
-main 2>&1 | tee "$OUT"
-STATUS=${PIPESTATUS[0]}
-echo "门禁原始输出：${OUT}（exit ${STATUS}）"
+if [ "$SELF_TEST" -eq 1 ]; then
+  self_test
+  exit $?
+fi
+
+DIRTY="$(git -C "$ROOT" status --porcelain 2>/dev/null || true)"
+
+# --list 不需要版本、不碰证据、不做任何守卫：只打印计划。
+if [ "$DRY_RUN" -eq 1 ]; then
+  main
+  exit 0
+fi
+
+if [ -z "$VERSION" ]; then
+  VERSION="$(bash "$ROOT/scripts/check-version.sh" --print-expected 2>/dev/null || true)"
+fi
+if [ -z "$VERSION" ]; then
+  echo "无法推导版本号；请用 --version 指定，或用 --out 显式给出输出文件" >&2
+  exit 2
+fi
+
+if [ "$TIER" = "release" ]; then
+  # 脏树守卫：证据必须绑定到**已入库**的树。
+  #
+  # 此前 head= 在运行开始时记录，脏树跑完再提交必然指向被测代码入库之前的提交——
+  # v0.5.0 的 12 份证据全部如此：gates.txt 记 head=04bb9c5，而该提交的金样 PDF 是
+  # 137028 字节、HEAD 是 131570，在记录的 head 上重跑必然红。审计者按 head= 复现会得到
+  # 相反结果，验收结论因此悬空。
+  #
+  # v0.9.1：只对 release 生效——commit / behavior 不产出证据，脏树是它们的正常工况
+  # （本地随手跑），但仍打印 dirty=yes/no。
+  if [ -n "$DIRTY" ] && [ "${GATES_ALLOW_DIRTY:-0}" != "1" ]; then
+    echo "拒绝在脏树上跑门禁：证据无法绑定到已入库的树。" >&2
+    echo "先提交，或用 GATES_ALLOW_DIRTY=1 显式接受（输出会盖 dirty=yes）。" >&2
+    echo "（只想跑机械/行为检查用 --tier commit 或 --tier behavior，它们不写证据、不拒脏树）" >&2
+    printf '%s\n' "$DIRTY" | head -20 >&2
+    exit 2
+  fi
+
+  if [ -z "$OUT" ]; then
+    OUT="$ROOT/docs/m3/evidence/v${VERSION}/gates.txt"
+  fi
+  case "$OUT" in
+    *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)
+      echo "拒绝写入历史里程碑证据目录（docs/README 维护规则 8）：${OUT}" >&2
+      exit 2
+      ;;
+  esac
+  # 默认输出走守卫：此前直接写 docs/m3/evidence/v<版本>/gates.txt（已入库），
+  # 会静默覆盖历史证据；守卫只拒 m1a/m1b/m2，缺「已有 git 跟踪文件」这条。
+  #
+  # v0.9.0 S9：改用**文件粒度**守卫。发布顺序是「E1 证据先入库 → 再跑 gates」，
+  # 版本目录里必然已有已跟踪文件，目录粒度会让 gates.txt 永远写不进去
+  # （实测被拒：v0.9.0 目录内已有 41 个已跟踪 E1 文件）。要防的是「静默覆盖
+  # **已入库的 gates.txt**」，不是「目录里已有别的东西」。
+  # shellcheck source=lib/evidence-out.sh
+  . "$ROOT/scripts/lib/evidence-out.sh"
+  if [ -z "${IRIS_EVIDENCE_OUT:-}" ] && [ "$OUT" = "$ROOT/docs/m3/evidence/v${VERSION}/gates.txt" ]; then
+    OUT="$(evidence_guard_file "$OUT")" || {
+      echo "证据输出文件被守卫拒绝（gates.txt 已入库；用 --out 指定别处或 IRIS_EVIDENCE_FORCE=1）" >&2
+      exit 2
+    }
+  fi
+  mkdir -p "$(dirname "$OUT")"
+else
+  # commit / behavior：缺省只输出到终端；显式 --out 仍过文件粒度守卫（防覆盖已入库证据）。
+  if [ "$OUT_EXPLICIT" -eq 1 ]; then
+    # shellcheck source=lib/evidence-out.sh
+    . "$ROOT/scripts/lib/evidence-out.sh"
+    OUT="$(evidence_guard_file "$OUT")" || {
+      echo "输出文件被守卫拒绝（已入库或命中历史里程碑证据目录）" >&2
+      exit 2
+    }
+    mkdir -p "$(dirname "$OUT")"
+  fi
+fi
+
+if [ -n "$OUT" ]; then
+  main 2>&1 | tee "$OUT"
+  STATUS=${PIPESTATUS[0]}
+  echo "门禁原始输出：${OUT}（exit ${STATUS}）"
+  exit "$STATUS"
+fi
+
+main 2>&1
+STATUS=$?
 exit "$STATUS"
