@@ -60,6 +60,18 @@
 11. **`34-heading-numbering-on` 的 dark 基线拍的其实是「编号关闭」**：`Target.createTarget` 复用同一 browser context，应用级偏好跨状态共享，light 跑打开开关后 dark 跑再点一次会关掉它。runner 现在每个状态开拍前清空 localStorage。
 12. **删根行带来的视觉歧义**：光标初始化落第一行后，树未聚焦也会画出光标环，用户会把「键盘从这里开始」读成「这一行被选中了」（而 `currentFolder` 为空、「新建视图」禁用）。光标环改为 `.treeScroll:focus-within` 下才显示。
 
-## 5. v0.10.0 输入
+## 5. S9 收口后新增的残余
+
+- **纸面浮层的「选中」表达是新增条款，不是既有语言的自然推论**：`--raised` 与 `--paper` 同值，
+  所以「选中 = 一块 `--raised` 面」在纸面上是空操作。v0.9.0 只修了导出对话框一处
+  （改用 `--shell`），**其余纸面浮层若再出现选中控件，需要逐个确认**——目前没有第二处，
+  但也没有门禁能拦住下一个。候选方案：给「纸面上的选中」定一个专用 token，而不是让每个
+  组件各自决定用 `--shell` 还是别的。
+- **设计资产与实现的漂移现在由规则 21 机械拦，但只覆盖 token / 字号 / 断点**。方向稿的
+  间距、阴影层次、插画等仍可自由漂移；规则 21 不是「设计资产必须与实现逐像素一致」。
+- **1440 / 1024 两档仍无长期基线**（见 §3）。
+- **系统 chrome 几何仍不在 `gates.sh`**（需要 GUI 与 Screen Recording 权限）。
+
+## 6. v0.10.0 输入
 
 - **字体随包**：`scripts/export-pins.json` 加 `NotoSerifSC-VF.ttf`（必须 glyf TTF；CFF CID OTF 会被 typst-pdf 转成空轮廓 Type3）；`scripts/fetch-export-deps.sh` 泛化遍历 `fonts`（当前硬编码单键）；`crates/iris-core/resources/typst-template.typ` 加衬线族名（family 名写错 = 导出硬失败）；前端 woff2 子集 + `@font-face` + CSP `font-src`（当前不含 `asset:`）+ `assetProtocol.scope`；**OFL 许可证文本**（仓库当前无任何许可证文件）；黄金样例重生成（`accept-m3-export.sh --update` + 人工复核）；`docs/platforms.md` 承诺的「字体加载失败回退系统 CJK 并在状态栏提示」当前零实现。

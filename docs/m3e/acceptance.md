@@ -43,6 +43,11 @@
 | **S9-8** | **视觉回归验证方式升级**：`__vr.click` 改真实指针（CDP `Input.dispatchMouseEvent` + 遮挡断言 fail-closed）；新增 `gone` 负向就绪判据；**每个状态开拍前清空 localStorage**（修 `34-heading-numbering-on` dark 基线拍的其实是「编号关闭」）；新增 `35-sidebar-no-views` + mock-ipc `no-views` 模式；`VR_BASELINE_DIR` / `VR_VIEWPORTS` 两个评审逃生舱 | 60 张重拍 + `--threshold 0` 复验 **OK=60** | `scripts/visual-regression.mjs`、`scripts/visual-regression/{states,mock-ipc}.mjs` |
 | **S9-9** | **系统 chrome 几何测量固化**：`scripts/measure-chrome.mjs`（像素分析 + 断言）+ `scripts/accept-chrome-geometry.sh`（真实应用 + screencapture） | 已交付并实跑（见 §4） | `scripts/measure-chrome.mjs`、`scripts/accept-chrome-geometry.sh` |
 | **S9-10** | **E1 脚本与实现对齐**：`accept-shell-tabs.sh` 几何 38/168×30/24 → 44/自适应 120–230/顶栏全高/≥24 + 报告文本订正；`accept-shell-tree.sh` 删 4 个已不存在的 geometry 键（此前第 2 步就 KeyError）、行高 28 → 32、新增库头/筛选框断言；`accept-m2-settings.sh` 滑杆改**真实拖拽**（点落在拇指上不改值——字号项侥幸通过、栏宽项恒定失败） | 五个 E1 脚本全部实跑通过（见 §4） | `scripts/accept-*.sh` |
+| **S9-11** | **侧栏 / 右栏宽度单源**：App.tsx 的 `loadNumberPref` 缺省 260/240 → **272/264**（兑现方向稿 `--side-w: 272px`）；新增**门禁规则 20** 断言两者一致 | 已交付；真实仓库 2 项对拍通过 | `src/App.tsx`、`scripts/check-design-consistency.sh` |
+| **S9-12** | **B 类既有缺陷 9 项**：文件排序菜单从未渲染（B2）、`all:` 前缀形同虚设（B3）、纯文件文件夹键盘死键（B7）、解析错误计数与列表不同源（B8）、无文档时面板开关是死控件（B9）、大纲 caret 硬切（B10）、「添加字段」菜单无关闭路径（B11）、TopBar `listRef` 死 ref（B12）、右栏分隔条拖拽方向反了（B13） | 逐条核实后修；新增 3 条 FileTree 测试 | `src/shell/`、`src/App.tsx` |
+| **S9-13** | **C 类清理 4 项**：双栏时代注释（C6）、`folderTitle` / `flattenFolders` + `FlatRow` 死导出及其测试（C7）、`window.innerWidth - 480` 裸字面量（C9）、states.mjs 过期注释（C5）；C8（design/README 死 token 名）逐条核过为历史段落描述，**无需改动** | 已交付 | `src/shell/tree.ts`、`src/App.tsx`、`scripts/visual-regression/states.mjs` |
+| **S9-14** | **设计资产对齐实现 + 门禁规则 21**：mockups 断点 1100/900/760 → 880/520、45 处 <12px 字号提到 12px、3 个死 token；方向稿 15 个自造 token 改名或加 `--page-` 前缀、5 处值漂移对齐实现；新增规则 21（token 必须存在 / 禁 <12px / 断点只能是 880·520），配 4 条自检 | 已交付；真实仓库 1025 处对拍、0 违规 | `docs/design/`、`scripts/check-design-consistency.sh` |
+| **S9-15** | **导出对话框格式 chip 选不选看不出**：`--raised` 与 `--paper` 同值，而对话框是纸面，`.formatChipOn` 照抄 `--raised` 等于没画。纸面选中改用 `--shell`（与「外壳上提亮到 `--raised`」互为镜像，仍是面表达）；spec §3.5「选中语言」补纸面浮层条款 | 已交付；基线 `27-export-form` 可见选中态 | `src/shell/ExportDialog.module.css`、`docs/spec.md` |
 
 ## 4. 门禁与人工复核
 
