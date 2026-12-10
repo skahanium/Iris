@@ -845,19 +845,23 @@ THEME_BLOCKS = (
     ("深色", r'\[data-theme="dark"\]\s*\{'),
 )
 
-# —— 14) 相邻面对比度 ≥ 1.2:1 ——
-# 面只有两层 + 一个浮层/选中面：纸（正文）、石（外壳）、raised（浮层与外壳上的选中）。
-# 判据是「面与它所落在的面」可分辨；paper 与 raised 不相邻（raised 只出现在 shell 上
-# 或遮罩之上），故不判。
+# —— 14) 相邻面对比度（v0.11.0 / ADR-0036 分层阈值）——
+# 三层：纸（paper）、石（shell）、选中/浮层（raised）。外层（paper↔shell）≥1.2:1；
+# 内层（paper↔raised、raised↔shell）≥1.1:1——内层是「同族面」的可分辨性，放宽到 1.1。
 SURFACE_MIN_CONTRAST = 1.2
-SURFACE_PAIRS = (("--paper", "--shell"), ("--raised", "--shell"))
+SURFACE_INNER_CONTRAST = 1.1
+SURFACE_PAIRS = (
+    ("--paper", "--shell", SURFACE_MIN_CONTRAST),
+    ("--raised", "--shell", SURFACE_INNER_CONTRAST),
+    ("--paper", "--raised", SURFACE_INNER_CONTRAST),
+)
 surface_contrast: dict[str, float] = {}
 for label, sel in THEME_BLOCKS:
     block = block_of(sel)
     if not block:
         failures.append(f"tokens.css 找不到{label}块（规则 14 无法校验面差）")
         continue
-    for a_name, b_name in SURFACE_PAIRS:
+    for a_name, b_name, threshold in SURFACE_PAIRS:
         a_raw = token_value(block, a_name)
         b_raw = token_value(block, b_name)
         if a_raw is None or b_raw is None:
@@ -872,14 +876,15 @@ for label, sel in THEME_BLOCKS:
             continue
         ratio = contrast(a[0], b[0])
         surface_contrast[f"{label} {a_name}↔{b_name}"] = ratio
-        if ratio < SURFACE_MIN_CONTRAST:
+        if ratio < threshold:
             failures.append(
-                f"相邻面 {a_name} ↔ {b_name} 对比度 {ratio:.2f}:1 < {SURFACE_MIN_CONTRAST}:1"
-                f"（{label}档）——低于 1.2:1 时肉眼不可分辨，结构只能靠线（spec §3.5「结构」）"
+                f"相邻面 {a_name} ↔ {b_name} 对比度 {ratio:.2f}:1 < {threshold}:1"
+                f"（{label}档）——低于 {threshold}:1 时肉眼不可分辨（spec §3.5「结构」/ ADR-0036）"
             )
 
-# —— 15) hover 态可见度 ≥ 1.15:1 ——
-# hover 是「这里可点」的唯一信号。v0.8.1 的 `--state-hover`（朱砂 4%）实测只有 1.06:1。
+# —— 15) hover 态可见度 ≥ 1.15:1（v0.11.0 / ADR-0036 双底面）——
+# hover 是「这里可点」的唯一信号。v0.11.0 起 hover 由「提亮」改「压暗」（叠壳与叠纸
+# 都要可辨），故判据从「叠 shell」扩为「叠 shell 与叠 paper 都 ≥1.15:1」。
 HOVER_MIN_CONTRAST = 1.15
 hover_contrast: dict[str, float] = {}
 for label, sel in THEME_BLOCKS:
@@ -888,21 +893,24 @@ for label, sel in THEME_BLOCKS:
         continue
     hover_raw = token_value(block, "--hover")
     shell_raw = token_value(block, "--shell")
-    if hover_raw is None or shell_raw is None:
-        failures.append(f"tokens.css {label}块缺少 --hover 或 --shell（规则 15）")
+    paper_raw = token_value(block, "--paper")
+    if hover_raw is None or shell_raw is None or paper_raw is None:
+        failures.append(f"tokens.css {label}块缺少 --hover / --shell / --paper（规则 15）")
         continue
     hover = resolve_color(hover_raw, block)
     shell = resolve_color(shell_raw, block)
-    if hover is None or shell is None:
+    paper = resolve_color(paper_raw, block)
+    if hover is None or shell is None or paper is None:
         failures.append(f"tokens.css {label}块 --hover 无法解析为颜色（规则 15）：{hover_raw!r}")
         continue
-    ratio = contrast(over(hover, shell[0]), shell[0])
-    hover_contrast[label] = ratio
-    if ratio < HOVER_MIN_CONTRAST:
-        failures.append(
-            f"--hover 叠在 --shell 上的可见度 {ratio:.2f}:1 < {HOVER_MIN_CONTRAST}:1"
-            f"（{label}档）——等于没有 hover 反馈（spec §3.5「色」）"
-        )
+    for bg_name, bg in (("--shell", shell), ("--paper", paper)):
+        ratio = contrast(over(hover, bg[0]), bg[0])
+        hover_contrast[f"{label} {bg_name}"] = ratio
+        if ratio < HOVER_MIN_CONTRAST:
+            failures.append(
+                f"--hover 叠在 {bg_name} 上的可见度 {ratio:.2f}:1 < {HOVER_MIN_CONTRAST}:1"
+                f"（{label}档）——等于没有 hover 反馈（spec §3.5「色」/ ADR-0036）"
+            )
 
 # —— 17) 字号 token ≥ 12px ——
 # 此前 116 处字号集中在 11/12px（`--fs-2xs` 10px / `--fs-xs` 11px），全应用没有「大的东西」。
@@ -919,7 +927,7 @@ for m in re.finditer(r"(--fs-[a-z0-9-]+)\s*:\s*([\d.]+)px", tokens_css):
 STATE_TOKENS = (
     "--hover", "--press", "--selection", "--cursor-ring",
     "--state-hover", "--state-cursor", "--state-selected", "--state-active",
-    "--state-active-line", "--selected-line",
+    "--state-active-line", "--selected-line", "--focus-color",
 )
 for label, sel in THEME_BLOCKS:
     block = block_of(sel)
@@ -1161,7 +1169,10 @@ RAISED_OK = {
     ("src/shell/BacklinksPanel.module.css", '.item[data-current="true"]'),
     ("src/shell/BacklinksPanel.module.css", '.outlineItem[data-current="true"]'),
 }
-HOVER_OK = {
+# v0.11.0（ADR-0036）：hover 由「提亮」改「压暗」后，纸面 hover 合法——
+# `rgba(0,0,0,0.06)` 叠纸 = 1.15:1（可见），叠壳 = 1.17:1（可见）。
+# 白名单按底面分两组：壳面 hover（提亮语言遗留）与纸面 hover（压暗语言）。
+HOVER_SHELL_OK = {
     ("src/shell/TopBar.module.css", ".iconButton:hover:not(:disabled)"),
     ("src/shell/TopBar.module.css", ".iconButton:focus-visible"),
     ("src/shell/TopBar.module.css", ".close:hover"),
@@ -1189,6 +1200,23 @@ HOVER_OK = {
     ("src/shell/SettingsPanel.module.css", ".navItem:hover"),
     ("src/shell/PropertiesPanel.module.css", ".delete:hover"),
 }
+# 纸面 hover（v0.11.0 压暗极性下合法）
+HOVER_PAPER_OK = {
+    ("src/shell/CommandPalette.module.css", ".item:hover"),
+    ("src/shell/QuickOpen.module.css", ".item:hover"),
+    ("src/shell/SearchPanel.module.css", ".item:hover"),
+    ("src/shell/PropertiesPanel.module.css", ".addItem:hover"),
+    ("src/shell/ExportDialog.module.css", ".formatChip:hover"),
+    ("src/shell/ViewPane.module.css", ".sourceButton:hover"),
+    ("src/shell/ViewPane.module.css", ".row:hover td"),
+    ("src/shell/BoardPane.module.css", ".card:hover"),
+    ("src/shell/BoardPane.module.css", ".card:focus-visible"),
+    ("src/shell/CellEditor.module.css", ".chip:hover"),
+    ("src/shell/CellEditor.module.css", ".chip:focus-visible"),
+    ("src/shell/components/Button.module.css", ".ghost:hover:not(:disabled)"),
+    ("src/shell/components/Button.module.css", ".secondary:hover:not(:disabled)"),
+}
+HOVER_OK = HOVER_SHELL_OK | HOVER_PAPER_OK
 paper_token_hits = 0
 for path in css_paths:
     rel = path.relative_to(root).as_posix()
@@ -1502,8 +1530,8 @@ if [ "${1:-}" = "--self-test" ]; then
   --ink: #1b1a18;
   --paper: #fefdfb;
   --shell: #e6e2da;
-  --raised: #fefdfb;
-  --hover: rgba(255, 255, 255, 0.65);
+  --raised: #f2f0ea;
+  --hover: rgba(0, 0, 0, 0.15);
   --accent: #a8352a;
   --line: rgba(27, 26, 24, 0.2);
   --hairline: 1px solid var(--line);
@@ -1733,11 +1761,11 @@ TSX
   expect_fail "相邻面差 < 1.2:1（规则 14）" \
     'sed_i "s/--shell: #e6e2da/--shell: #f7f4ee/" "$TMP/src/design/tokens.css"'
   expect_fail "hover 可见度 < 1.15:1（规则 15）" \
-    'sed_i "s/--hover: rgba(255, 255, 255, 0.65)/--hover: rgba(255, 255, 255, 0.08)/" "$TMP/src/design/tokens.css"'
+    'sed_i "s/--hover: rgba(0, 0, 0, 0.15)/--hover: rgba(255, 255, 255, 0.08)/" "$TMP/src/design/tokens.css"'
   expect_fail "字号 token < 12px（规则 17）" \
     'sed_i "s/--fs-sm: 12px/--fs-sm: 11px/" "$TMP/src/design/tokens.css"'
   expect_fail "状态 token 派生自 --accent（规则 18）" \
-    'sed_i "s|--hover: rgba(255, 255, 255, 0.65)|--hover: color-mix(in srgb, var(--accent) 4%, transparent)|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--hover: rgba(0, 0, 0, 0.15)|--hover: color-mix(in srgb, var(--accent) 4%, transparent)|" "$TMP/src/design/tokens.css"'
   expect_fail "外壳结构线用 --line（规则 16）" \
     'printf ".side { border-bottom: var(--line); }\n" >>"$TMP/src/app/App.module.css"'
   # 规则 16 对 src/editor/ 整目录跳过，所以白名单要在**外壳**文件里验：

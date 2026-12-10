@@ -97,7 +97,7 @@
 .card:hover,
 .card:focus-visible {
   border-color: var(--text-secondary);
-  background: var(--shell);
+  background: var(--hover);
 }
 
 .card:active {

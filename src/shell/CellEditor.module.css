@@ -81,7 +81,7 @@
 .chip:focus-visible {
   border-color: var(--accent);
   color: var(--accent);
-  background: var(--shell);
+  background: var(--hover);
 }
 
 .field {

@@ -45,7 +45,7 @@
 }
 
 .item:hover {
-  background: var(--shell);
+  background: var(--hover);
 }
 
 .selected {

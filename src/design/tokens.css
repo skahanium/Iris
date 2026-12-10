@@ -36,14 +36,19 @@ textarea {
 [data-theme="light"] {
   /* —— 面：两层 + 浮层 + 凹陷 —— */
   --paper: #fefdfb; /* 正文纸面 */
-  --shell: #e6e2da; /* 工具外壳：顶栏 / 侧栏 / 右栏 / 状态栏 */
+  --shell: #e8e4dc; /* 工具外壳（v0.11.0 温和提亮，为第三层面留空间） */
   /*
    * 面差是本版最核心的一条：paper ↔ shell 实测 **1.27:1**。
    * 此前 paper / panel / shell 三者只差 1.06–1.12:1，肉眼不可分辨，结构只能靠 78 处
    * 1px 发丝线（1.44:1）来画——「结构靠线」是「面不可分辨」的结果。
    * 判据：相邻面 ≥ 1.2:1（`check-design-consistency.sh` 规则 14，浅/深双档）。
    */
-  --raised: #fefdfb; /* 浮层底与外壳上的选中 pill（= 纸） */
+  /*
+   * v0.11.0（ADR-0036）：`--raised` 不再等于 `--paper`——引入第三层面。
+   * 浅色 `#f0ede6`（L≈0.847）：对 `--paper`（L≈0.985）1.15:1、对 `--shell`（L≈0.763）1.10:1。
+   * 判据修订：paper↔raised ≥ 1.1:1、raised↔shell ≥ 1.1:1（内层对放宽到 1.1，外层 paper↔shell 保持 1.2）。
+   */
+  --raised: #f2f0ea; /* 浮层底与外壳上的选中 pill（v0.11.0 第三层面，L≈0.873） */
 
   /* —— 墨：三档 —— */
   --ink: #1b1a18; /* 正文与主 UI 文字：paper 17.11:1 / shell 13.46:1 */
@@ -101,7 +106,8 @@ textarea {
    * 层级语言。判据：hover 相对其所覆盖的面 ≥ 1.15:1（规则 15）。
    * 浅色：white 65% 叠在 shell 上 → #f6f5f2，对 shell 1.18:1。
    */
-  --hover: rgba(255, 255, 255, 0.65);
+  /* v0.11.0（ADR-0036）：hover 由「提亮」改「压暗」——叠壳与叠纸都 ≥1.15:1。 */
+  --hover: rgba(0, 0, 0, 0.15); /* 压暗极性：叠壳与叠纸都 ≥1.15:1 */
   --press: rgba(255, 255, 255, 0.9);
   /* 键盘 cursor 环：与 hover 同底 + 一圈墨色环（cursor 需能与 hover 区分） */
   --cursor-ring: inset 0 0 0 1px var(--text-secondary);
@@ -170,7 +176,9 @@ textarea {
   --r-pill: 999px;
 
   /* —— 焦点 —— */
-  --focus-outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  /* v0.11.0（ADR-0036）：焦点环去朱砂——与「状态不得派生自 --accent」的张力一并了结。 */
+  --focus-color: color-mix(in srgb, var(--ink) 60%, transparent);
+  --focus-outline: 2px solid var(--focus-color);
   --focus-offset: 1px;
   /* 内缩偏移：焦点环画在控件内侧（浮层输入框 / 树容器 / 表格行），避免被裁切。
      v0.10.2 之前是 9 处 `outline-offset: -2px` 字面量（debt B35）。 */
@@ -262,7 +270,7 @@ textarea {
   --info: #7fa8d9; /* paper 5.72:1 */
   --danger-surface: color-mix(in srgb, var(--danger) 12%, var(--paper));
   --info-surface: color-mix(in srgb, var(--info) 12%, var(--paper));
-  --hover: rgba(255, 255, 255, 0.08); /* 对 shell 1.24:1 */
+  --hover: rgba(255, 255, 255, 0.12); /* 深色下提亮（压暗不可见），双底面 ≥1.15:1 */
   --press: rgba(255, 255, 255, 0.14);
   --selection: rgba(236, 232, 224, 0.16);
   --overlay: rgba(0, 0, 0, 0.45);

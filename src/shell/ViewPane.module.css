@@ -78,7 +78,7 @@
 
 .sourceButton:hover {
   color: var(--ink);
-  background: var(--shell);
+  background: var(--hover);
 }
 
 .newRow {
@@ -130,9 +130,14 @@
   /* 左内边距此前为 0：第 N+1 列文字紧贴第 N 列右边界，视觉上串行 */
   padding: 0 var(--sp-3);
   border-bottom: var(--hairline);
+  border-right: var(--hairline); /* v0.11.0：列分隔线（ADR-0036 数据表格结构线） */
   background: var(--paper);
   text-align: left;
   font-weight: var(--fw-semibold);
+}
+
+.headerCell:last-child {
+  border-right: none;
 }
 
 .sortButton {
@@ -204,13 +209,18 @@
 .row td {
   padding: 0 var(--sp-3);
   border-bottom: var(--hairline);
+  border-right: var(--hairline); /* v0.11.0：列分隔线（ADR-0036） */
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
+.row td:last-child {
+  border-right: none;
+}
+
 .row:hover td {
-  background: var(--shell);
+  background: var(--hover);
 }
 
 /*

@@ -265,7 +265,7 @@
 }
 
 .addItem:hover {
-  background: var(--shell);
+  background: var(--hover);
 }
 
 .addEmpty {

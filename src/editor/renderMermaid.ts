@@ -99,7 +99,7 @@ export function currentMermaidTheme(): "light" | "dark" {
  */
 export const MERMAID_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
   "--paper": "#fefdfb",
-  "--shell": "#e6e2da",
+  "--shell": "#e8e4dc",
   "--ink": "#1b1a18",
   "--text-secondary": "#57534c",
   "--line": "rgba(27, 26, 24, 0.2)",

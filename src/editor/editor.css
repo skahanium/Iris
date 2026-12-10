@@ -256,12 +256,18 @@
 .cm-table th {
   height: var(--table-row-h);
   padding: 0 var(--sp-3);
-  /* 屏 9 批准样式只画 border-bottom（无竖线）。此前画四边全网格，与视图表格
-     （横线 + sticky 表头底色）形成两套表格语言，表头仅靠 font-weight 区分。 */
+  /* v0.11.0（ADR-0036）：补列分隔线（数据表格专属结构线，ADR-0030 重估触发）。
+     只画 border-bottom + border-right（无四边全网格）——与视图表格同语言。 */
   border-bottom: var(--hairline);
+  border-right: var(--hairline);
   text-align: left;
   font-weight: var(--fw-regular);
   vertical-align: middle;
+}
+
+.cm-table tr > td:last-child,
+.cm-table tr > th:last-child {
+  border-right: none;
 }
 
 .cm-table th {

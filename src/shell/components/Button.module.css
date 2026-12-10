@@ -92,7 +92,7 @@
 }
 
 .ghost:hover:not(:disabled) {
-  background: var(--shell);
+  background: var(--hover);
 }
 
 .ghost:active:not(:disabled) {

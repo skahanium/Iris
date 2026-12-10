@@ -43,7 +43,7 @@
 }
 
 .formatChip:hover {
-  background: var(--shell);
+  background: var(--hover);
   border-color: var(--accent);
 }
 
