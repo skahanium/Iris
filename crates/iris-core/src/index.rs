@@ -129,7 +129,10 @@ pub struct Indexer {
 /// 视图行集缓存项：键 =（索引代数, 是否含 backlinks），值 = 共享行集。
 /// 视图行集缓存项：键 =（索引代数, 是否含 backlinks, 是否含日期虚字段, 是否全量列），
 /// 值 = 共享行集。v0.11.8 的虚字段门控使后两项也影响行集形状，必须进键。
-type ViewRowsCache = ((u64, bool, bool, bool), std::sync::Arc<Vec<view::RowIn>>);
+type ViewRowsCache = (
+    (u64, Vec<(String, Vec<String>)>, bool, bool, bool),
+    std::sync::Arc<Vec<view::RowIn>>,
+);
 
 impl Indexer {
     /// 索引内容变化后调用：自增代数并丢弃行集缓存。
@@ -1977,15 +1980,24 @@ impl Indexer {
                 key_count * 2 < total_docs
             })
             .collect();
-        let use_cache = effective.is_empty();
+        // v0.11.8：收窄查询也进缓存。
+        //
+        // 此前 `use_cache = effective.is_empty()` —— 收窄查询**从不缓存**，每次都重新
+        // 物化（`documents` 全表 + `properties` 全表 + 按 500 一组的 `IN (...)` 分块查询，
+        // 每块一次 `format!` + 一次 `prepare()`）。而 `effective` 是 `(constraints, DB 状态)`
+        // 的纯函数、DB 状态由 `generation` 固定，所以 `(generation, effective, …)` 是完整键。
+        let effective_key: Vec<(String, Vec<String>)> = effective
+            .iter()
+            .map(|(f, vs)| ((*f).clone(), vs.clone()))
+            .collect();
         let cache_key = (
             self.generation,
+            effective_key,
             narrowing.needs_backlinks,
             narrowing.needs_dates,
             narrowing.all_columns,
         );
-        if use_cache
-            && let Some((key, cached)) = &self.view_rows_cache
+        if let Some((key, cached)) = &self.view_rows_cache
             && *key == cache_key
         {
             // 命中：只克隆 Arc 引用，不深拷贝行集。
@@ -2262,9 +2274,8 @@ impl Indexer {
             out.push(view::RowIn { path, fields });
         }
         let out = std::sync::Arc::new(out);
-        if use_cache {
-            self.view_rows_cache = Some((cache_key, std::sync::Arc::clone(&out)));
-        }
+        // v0.11.8：收窄与未收窄一律写回（键已含 effective，不再需要 use_cache 门）。
+        self.view_rows_cache = Some((cache_key, std::sync::Arc::clone(&out)));
         Ok(out)
     }
 
@@ -3754,6 +3765,97 @@ mod tests {
         assert!(
             index_bytes < text_bytes.saturating_mul(3),
             "索引体积超出文本 ×3：text={text_bytes}B index={index_bytes}B"
+        );
+    }
+
+    /// 收窄查询的缓存一致性（v0.11.8）。
+    ///
+    /// `effective` 非空（高选择性字符串约束）时此前**从不缓存**（`use_cache = effective.is_empty()`），
+    /// v0.11.8 起进缓存。本测试锁两件事：① 收窄结果正确；② 文档变更后缓存不返回陈旧行。
+    ///
+    /// 选择性判据是 `key_count * 2 < total_docs`，而 `key_count` 按**键**计数（`properties
+    /// WHERE key = ?1`）而非按值——所以只有「部分文档才有的键」才收窄有效。`marker` 只在
+    /// 4/20 篇上出现（4*2 < 20），`type` 在全部 20 篇上出现（40 < 20 为假，被放弃）。
+    #[test]
+    fn narrowed_view_rows_cache_is_coherent() {
+        let v = TempVault::new();
+        for i in 0..20 {
+            let marker = if i < 4 { "\nmarker: yes" } else { "" };
+            v.write(
+                &format!("doc{i:02}.md"),
+                &format!("---\ntype: source\ntitle: 文献 {i}{marker}\n---\n正文。\n"),
+            );
+        }
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+
+        let narrowing = view::RowNarrowing {
+            constraints: vec![
+                ("type".to_string(), vec!["source".to_string()]),
+                ("marker".to_string(), vec!["yes".to_string()]),
+            ],
+            needs_backlinks: false,
+            needs_dates: false,
+            all_columns: false,
+        };
+
+        let first = idx.view_rows_for(&narrowing).unwrap();
+        let first_paths: Vec<String> = first.iter().map(|r| r.path.clone()).collect();
+        assert_eq!(
+            first_paths.len(),
+            4,
+            "marker=yes 应只有 4 篇：{first_paths:?}"
+        );
+
+        // 第二次：命中缓存（键含 effective），结果必须逐字一致。
+        let second = idx.view_rows_for(&narrowing).unwrap();
+        let second_paths: Vec<String> = second.iter().map(|r| r.path.clone()).collect();
+        assert_eq!(first_paths, second_paths, "缓存命中必须返回同一行集");
+
+        // 改掉一篇的 marker：generation 自增 → 缓存失效 → 行集变化（不是陈旧行）。
+        v.write(
+            "doc00.md",
+            "---\ntype: source\ntitle: 文献 0\n---\n正文。\n",
+        );
+        idx.index_file(&v.root.to_string_lossy(), "doc00.md")
+            .unwrap();
+        let third = idx.view_rows_for(&narrowing).unwrap();
+        let third_paths: Vec<String> = third.iter().map(|r| r.path.clone()).collect();
+        assert_eq!(
+            third_paths.len(),
+            3,
+            "去掉 marker 后应剩 3 篇：{third_paths:?}"
+        );
+        assert!(!third_paths.contains(&"doc00.md".to_string()));
+
+        // 反向：给一篇加上 marker，缓存同样必须失效。
+        v.write(
+            "doc10.md",
+            "---\ntype: source\ntitle: 文献 10\nmarker: yes\n---\n正文。\n",
+        );
+        idx.index_file(&v.root.to_string_lossy(), "doc10.md")
+            .unwrap();
+        let fourth = idx.view_rows_for(&narrowing).unwrap();
+        let fourth_paths: Vec<String> = fourth.iter().map(|r| r.path.clone()).collect();
+        assert_eq!(
+            fourth_paths.len(),
+            4,
+            "加 marker 后应回到 4 篇：{fourth_paths:?}"
+        );
+        assert!(fourth_paths.contains(&"doc10.md".to_string()));
+
+        // 另一组收窄条件不得命中上一组的缓存。
+        let other = view::RowNarrowing {
+            constraints: vec![("marker".to_string(), vec!["no".to_string()])],
+            needs_backlinks: false,
+            needs_dates: false,
+            all_columns: false,
+        };
+        let fifth = idx.view_rows_for(&other).unwrap();
+        assert!(
+            fifth.is_empty(),
+            "不同 effective 不得命中缓存：{:?}",
+            fifth.iter().map(|r| &r.path).collect::<Vec<_>>()
         );
     }
 

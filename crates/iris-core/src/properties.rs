@@ -1122,19 +1122,6 @@ pub fn value_warnings(
     out
 }
 
-/// 从解析条目 + 注册表构建读取快照（`properties_get` 与 golden 对拍共用）。
-pub fn snapshot_from_entries(
-    doc: &str,
-    entries: &[PropertyEntry],
-    registry: &Registry,
-) -> PropertiesSnapshot {
-    let items: Vec<(String, PropertyValue, bool)> = entries
-        .iter()
-        .map(|e| (e.key.clone(), e.value.clone(), e.unsupported))
-        .collect();
-    snapshot_from_rows(doc, &items, registry)
-}
-
 /// 从属性行（key, value, unsupported）+ 注册表构建读取快照。
 /// 读取时按当前注册表重解析类型并校验值（spec §2.5「读取时按新注册表重新校验」）。
 pub fn snapshot_from_rows(

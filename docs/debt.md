@@ -174,7 +174,7 @@
 | C9 | `Registry.plugins_enabled` 只写不读 | `properties.rs:708`（写 `:790`/`:988`） | 接受（ADR-0007/0011 的接缝，v1 后启用） |
 | C10 | `Actor::Plugin` 零生产构造 | `model.rs:14` | 同上 |
 | C11 | `CommandVisibility` 从不校验 | `commands.rs:570`、`ipc.rs:149-158` | 同上（S1 用它为分组依据，不改内核语义） |
-| C12 | `snapshot_from_entries` / `view_rows` 死函数 | `properties.rs:1126`、`index.rs:1788` | 推 M5 |
+| C12 | ~~`snapshot_from_entries` / `view_rows` 死函数~~ | `properties.rs:1126`、`index.rs:1788` | **部分修 + 部分订正**（v0.11.8）：`snapshot_from_entries` 确为死函数（0 处引用）已删；**`view_rows` 不是死函数**——`grep` 命中 15 处，多为 `view_rows_for` / `view_rows_cache` / `idx_documents_view_rows` 索引名与测试名，本条把它与 `snapshot_from_entries` 并列记为死函数是**过期事实**，已订正 |
 | C13 | 10 个零引用 TS export | `icons.tsx:97/105/125/143/151/159/167/186`、`longformDecor.ts:199`、`longformViews.ts:546` | **已清**（v0.10.2 S3-13） |
 | C14 | 4 个零引用 binding（`Actor` / `CommandRequest` / `IpcError` / `PropertyValue`） | `src/ipc/bindings/` | 接受（ts-rs 镜像，删除会与漂移门禁脱钩） |
 | C15 | `CALLOUT_TYPES` 三份拷贝无对拍 | `editor/dialect.ts:134`、`parser.rs:897`、`m3_corpus.rs:27` | 推 0.11.0（加规则 24） |
