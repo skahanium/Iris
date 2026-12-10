@@ -21,6 +21,11 @@ walkdir = "2"
 comrak = { version = "1.2.0", default-features = false, features = ["bon"] }
 notify = "9.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# v0.11.10（architecture §6.1 并发原语豁免）：并行 parse。`parse_one` 是纯函数
+# （读 + blake3 + UTF-8 + parse_doc + properties::parse，ParsedDoc/Frontmatter 全 owned、
+# Send + Sync），写入仍串行（单 SQLite 连接）。20k 建索引 72.39s → 目标 20-30s。
+# 版本锁定（§6 第 7 条）；不是插件能力，S12「零插件可完整运行」不受影响。
+rayon = "1.10"
 libc = "0.2"
 # 导出（M3 S2，ADR-0016）：PDF 进程内编译；版本由 scripts/export-pins.json 同源锁定。
 # 由 `export-pdf` 特性门控（默认开，ADR-0020）：关掉后内核是纯文本内核，不含排版引擎

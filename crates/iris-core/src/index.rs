@@ -20,6 +20,203 @@ use crate::search::{
 use crate::vault::DocMeta;
 use crate::view::{self, Layout};
 
+/// 一个文档的解析结果（v0.11.10）。
+///
+/// **纯函数产出**——读文件 + blake3 + UTF-8 解码 + BOM/CRLF 归一 + `parse_doc` +
+/// `properties::parse`，全程无 `&mut self`、无 DB 访问。`ParsedDoc`（`parser.rs:96-108`）
+/// 与 `Frontmatter`（`properties.rs:99-103`）都是全 owned、无生命周期、`Send + Sync`
+/// 的类型（`parse_doc` 内部的 comrak arena 在返回前已 drop），所以本结构可 rayon 并行。
+pub struct ParsedInput {
+    pub rel_path: String,
+    pub title: String,
+    pub size: usize,
+    pub mtime: i64,
+    pub created: i64,
+    pub hash: String,
+    /// 读不到 / 非 UTF-8 时的降级：写 error 行，不阻断同批其余文档。
+    pub read_error: Option<String>,
+    /// 解析产物；`read_error` 非空时为 `None`。
+    pub parsed: Option<crate::parser::ParsedDoc>,
+    pub fm: Option<crate::properties::Frontmatter>,
+}
+
+/// 从磁盘读 + 哈希 + 解析（v0.11.10 纯函数，可并行）。
+pub fn parse_one(root: &Path, rel_path: &str) -> ParsedInput {
+    let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
+    let title = crate::path::normalize_nfc(name.strip_suffix(".md").unwrap_or(name));
+    let path = root.join(rel_path);
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) => {
+            return ParsedInput {
+                rel_path: rel_path.to_string(),
+                title,
+                size: 0,
+                mtime: 0,
+                created: 0,
+                hash: String::new(),
+                read_error: Some(format!("无法读取：{e}")),
+                parsed: None,
+                fm: None,
+            };
+        }
+    };
+    let size = bytes.len();
+    let (mtime, created) = std::fs::metadata(&path)
+        .map(|m| {
+            let modified = mtime_ms(&m);
+            let created = m
+                .created()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(modified);
+            (modified, created)
+        })
+        .unwrap_or((0, 0));
+    let hash = blake3::hash(&bytes).to_hex().to_string();
+    parse_bytes(rel_path, title, bytes, size, mtime, created, hash)
+}
+
+/// 从调用方已有的字节解析（v0.11.10；`index_file_with` 用，省掉一次读与一次哈希）。
+pub fn parse_bytes(
+    rel_path: &str,
+    title: String,
+    bytes: Vec<u8>,
+    size: usize,
+    mtime: i64,
+    created: i64,
+    hash: String,
+) -> ParsedInput {
+    let text = match String::from_utf8(bytes) {
+        Ok(t) => t,
+        Err(_) => {
+            return ParsedInput {
+                rel_path: rel_path.to_string(),
+                title,
+                size,
+                mtime,
+                created,
+                hash,
+                read_error: Some("文档不是 UTF-8 编码".to_string()),
+                parsed: None,
+                fm: None,
+            };
+        }
+    };
+    // 块偏移必须与编辑器缓冲同坐标系（read_doc 同口径：去 BOM、CRLF→LF）
+    let stripped = text.strip_prefix('\u{FEFF}').unwrap_or(&text);
+    let normalized = stripped.replace("\r\n", "\n");
+    let parsed = parse_doc(&normalized);
+    // frontmatter 未闭合：整篇按正文处理并标错（spec §2.5）；
+    // 硬解析失败（非 UTF-8）才清空 blocks（S3 §4.4 M0 策略）。
+    // 属性（S1）：严格子集解析；坏 YAML 属性置空并在索引标错，不阻断正文索引。
+    let fm = crate::properties::parse(&normalized, parsed.body_offset);
+    ParsedInput {
+        rel_path: rel_path.to_string(),
+        title,
+        size,
+        mtime,
+        created,
+        hash,
+        read_error: None,
+        parsed: Some(parsed),
+        fm: Some(fm),
+    }
+}
+
+/// 批内版错误行 upsert（v0.11.10）。
+///
+/// 与 `Indexer::upsert_error` 同语义，差别是**不自己开事务**、且把 `refresh_candidate`
+/// 与 `resolve_link_ids` 的输入收进批级累加器（hazard ① / ②，见 `index_parsed_batch`）。
+#[allow(clippy::too_many_arguments)]
+fn upsert_error_in_tx(
+    tx: &Connection,
+    rel_path: &str,
+    title: &str,
+    size: usize,
+    mtime: i64,
+    hash: &str,
+    message: &str,
+    now: i64,
+    batch_affected_ids: &mut HashSet<String>,
+    batch_affected_link_ids: &mut HashSet<i64>,
+    changed: &mut HashSet<String>,
+) -> Result<(), CoreError> {
+    tx.execute(
+        "INSERT INTO documents (path, path_nfc, title, size, mtime_ms, created_ms, has_frontmatter, hash, indexed_at_ms, parse_status, parse_error)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'error', ?10)
+         ON CONFLICT(path) DO UPDATE SET
+           path_nfc = excluded.path_nfc,
+           title = excluded.title, size = excluded.size, mtime_ms = excluded.mtime_ms,
+           created_ms = excluded.created_ms, has_frontmatter = excluded.has_frontmatter,
+           hash = excluded.hash, indexed_at_ms = excluded.indexed_at_ms,
+           parse_status = 'error', parse_error = excluded.parse_error",
+        params![
+            rel_path,
+            normalize_nfc(rel_path),
+            title,
+            size as i64,
+            mtime,
+            mtime,
+            0,
+            hash,
+            now,
+            message
+        ],
+    )
+    .map_err(|e| CoreError::Internal(e.to_string()))?;
+    let doc_id: i64 = tx
+        .query_row(
+            "SELECT id FROM documents WHERE path = ?1",
+            params![rel_path],
+            |r| r.get(0),
+        )
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    let old_ids = document_candidate_ids(tx, doc_id)?;
+    let nfc = normalize_nfc(rel_path);
+    changed.extend(source_docs_targeting(tx, &nfc)?);
+    changed.insert(rel_path.to_string());
+    if let Ok(mut stmt) =
+        tx.prepare_cached("SELECT DISTINCT target_doc FROM links WHERE source_doc = ?1")
+        && let Ok(rows) = stmt.query_map(params![rel_path], |r| r.get::<_, Option<String>>(0))
+    {
+        for target in rows.flatten().flatten() {
+            changed.insert(target);
+        }
+    }
+    tx.execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path])
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    tx.execute(
+        "DELETE FROM search_fts WHERE rowid IN (SELECT id FROM blocks WHERE doc_id = ?1)",
+        params![doc_id],
+    )
+    .map_err(|e| CoreError::Internal(e.to_string()))?;
+    tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    tx.execute("DELETE FROM properties WHERE doc_id = ?1", params![doc_id])
+        .map_err(|e| CoreError::Internal(e.to_string()))?;
+    let old_note_ref_nfcs = Indexer::note_ref_target_nfcs(tx, doc_id);
+    tx.execute(
+        "DELETE FROM note_ref_links WHERE doc_id = ?1",
+        params![doc_id],
+    )
+    .map_err(|e| CoreError::Internal(e.to_string()))?;
+
+    changed.extend(Indexer::note_ref_source_paths(tx, &nfc));
+    for target_nfc in &old_note_ref_nfcs {
+        changed.extend(Indexer::doc_paths_by_nfc(tx, target_nfc));
+    }
+
+    // hazard ① / ②：推迟到批末
+    batch_affected_ids.extend(old_ids.iter().cloned());
+    batch_affected_link_ids.extend(link_ids_for_target_doc(tx, &nfc)?);
+    for id in &old_ids {
+        batch_affected_link_ids.extend(link_ids_for_block(tx, id)?);
+    }
+    Ok(())
+}
+
 /// v6（M2 S2）：documents 增 `created_ms` / `has_frontmatter`，供视图行集与
 /// `created/modified` 虚字段；索引可丢弃，版本不符删库重建。
 /// （v5 = M1b S4 块级 FTS5 trigram 表。）
@@ -31,6 +228,14 @@ pub const SCHEMA_VERSION: &str = "8";
 /// ——既堵住「保留 mtime 的同长度改写」导致的索引永久偏离，又不让 20k/500MB vault
 /// 的打开时间失控（v0.4.1）。
 const VERIFY_BUDGET: Option<std::time::Duration> = Some(std::time::Duration::from_millis(200));
+
+/// 一个事务写多少个文档（v0.11.10）。
+///
+/// 20k 文件 = 2 万次 commit（每次一个 WAL commit + 一次 fsync）→ 100 次。批太大则单个
+/// 事务持锁过久（本版 index 锁在重建期间全程持有，批大小不影响读路径的阻塞时长，因为
+/// 读本来就要等重建结束），批太小则 commit 数降不下来。200 是「20k → 100 次 commit」
+/// 与「单批内存峰值（200 篇 ParsedInput）」的折中。
+const BATCH_FILES: usize = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IndexStatus {
@@ -802,7 +1007,13 @@ impl Indexer {
             })
             .unwrap_or((0, 0));
         let hash = blake3::hash(&bytes).to_hex().to_string();
-        self.index_bytes(root, rel_path, bytes, size, mtime, created, hash)
+        let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
+        let title = crate::path::normalize_nfc(name.strip_suffix(".md").unwrap_or(name));
+        let input = parse_bytes(rel_path, title, bytes, size, mtime, created, hash);
+        let mut outcomes = self.index_parsed_batch(root, &[input])?;
+        outcomes
+            .pop()
+            .ok_or_else(|| CoreError::Internal("批量索引未返回结果".into()))
     }
 
     /// 复用调用方已有的字节与 hash 建索引（v0.11.8）。
@@ -835,54 +1046,44 @@ impl Indexer {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_millis() as i64)
             .unwrap_or(mtime);
-        self.index_bytes(root, rel_path, bytes, size, mtime, created, hash)
+        let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
+        let title = crate::path::normalize_nfc(name.strip_suffix(".md").unwrap_or(name));
+        let input = parse_bytes(rel_path, title, bytes, size, mtime, created, hash);
+        let mut outcomes = self.index_parsed_batch(root, &[input])?;
+        outcomes
+            .pop()
+            .ok_or_else(|| CoreError::Internal("批量索引未返回结果".into()))
     }
 
     /// 共享主体：UTF-8 解码 → 解析 → 单文件事务。
     #[allow(clippy::too_many_arguments)]
-    fn index_bytes(
+    /// 一个批次写**一个事务**（v0.11.10）。
+    ///
+    /// 此前每个文档一个事务（一个 WAL commit + 一次 fsync）；20k 重建 = 2 万次 commit。
+    /// 现在按 `BATCH_FILES` 分批，20k → 100 次。
+    ///
+    /// ## 三个批量 hazard 与处置
+    ///
+    /// ① **`refresh_candidate` 是全局的**（`SELECT COUNT(*) FROM blocks WHERE id_candidate = ?1`
+    ///    扫全表，再决定 `block_id` 取 `id_candidate` 还是 NULL）。同事务内后一个文档的插入
+    ///    能翻转前一个文档**已刷新**的 ID。所以它**推迟到批末**，对批内全部受影响 ID 统一
+    ///    跑一遍——那时所有插入都已落地，结果才是终态。
+    ///
+    /// ② **`insert_links` 按当前 DB 内容解析 target**（`doc_path_by_nfc` + `link_status_for`）。
+    ///    批次内后插入的目标此刻判为悬空。由批末的 `resolve_all_links()`（`rebuild` 收尾）
+    ///    与本函数批末的 `resolve_link_ids` 兜底——与现状（`rebuild` 本就在末尾全量校正）
+    ///    同一机制。
+    ///
+    /// ③ **`old_*` 快照必须在本文件 DELETE 之前读**。每篇的 `old_ids` / `old_link_count` /
+    ///    `old_targets` / `old_note_ref_nfcs` 都按 `doc_id` 或 `source_doc` 收窄，批内其它
+    ///    文档的插入不污染它们，所以 per-doc 顺序在批内保持即可。
+    fn index_parsed_batch(
         &mut self,
         root: &str,
-        rel_path: &str,
-        bytes: Vec<u8>,
-        size: usize,
-        mtime: i64,
-        created: i64,
-        hash: String,
-    ) -> Result<IndexOutcome, CoreError> {
-        let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
-        let title = crate::path::normalize_nfc(name.strip_suffix(".md").unwrap_or(name));
-
-        let text = match String::from_utf8(bytes) {
-            Ok(t) => t,
-            Err(_) => {
-                let msg = "文档不是 UTF-8 编码".to_string();
-                let links_changed =
-                    self.upsert_error(rel_path, &title, size, mtime, &hash, &msg)?;
-                return Ok(IndexOutcome {
-                    rel_path: rel_path.to_string(),
-                    parse_error: Some(msg),
-                    skipped: None,
-                    links_changed,
-                });
-            }
-        };
-        // 块偏移必须与编辑器缓冲同坐标系（read_doc 同口径：去 BOM、CRLF→LF）
-        let stripped = text.strip_prefix('\u{FEFF}').unwrap_or(&text);
-        let normalized = stripped.replace("\r\n", "\n");
-
-        let parsed = parse_doc(&normalized);
-        // frontmatter 未闭合：整篇按正文处理并标错（spec §2.5）；
-        // 硬解析失败（上方编码错误）才清空 blocks（S3 §4.4 M0 策略）。
-        // 属性（S1）：严格子集解析；坏 YAML 属性置空并在索引标错，不阻断正文索引。
-        let fm = crate::properties::parse(&normalized, parsed.body_offset);
-        let parse_error = parsed
-            .frontmatter_error
-            .clone()
-            .or_else(|| fm.error.clone());
-        let parse_status = if parse_error.is_some() { "error" } else { "ok" };
+        batch: &[ParsedInput],
+    ) -> Result<Vec<IndexOutcome>, CoreError> {
+        self.invalidate_view_rows();
         let registry = self.registry_for(root);
-
         let tx = self
             .conn
             .transaction()
@@ -891,230 +1092,293 @@ impl Indexer {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
-        tx.execute(
-            "INSERT INTO documents (path, path_nfc, title, size, mtime_ms, created_ms, has_frontmatter, hash, indexed_at_ms, parse_status, parse_error)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-             ON CONFLICT(path) DO UPDATE SET
-               path_nfc = excluded.path_nfc,
-               title = excluded.title, size = excluded.size, mtime_ms = excluded.mtime_ms,
-               created_ms = excluded.created_ms, has_frontmatter = excluded.has_frontmatter,
-               hash = excluded.hash, indexed_at_ms = excluded.indexed_at_ms,
-               parse_status = excluded.parse_status, parse_error = excluded.parse_error",
-            params![
-                rel_path,
-                normalize_nfc(rel_path),
-                title,
-                size as i64,
-                mtime,
-                created,
-                (parsed.body_offset > 0) as i64,
-                hash,
-                now,
-                parse_status,
-                parse_error
-            ],
-        )
-        .map_err(|e| CoreError::Internal(e.to_string()))?;
-        let doc_id: i64 = tx
-            .query_row(
-                "SELECT id FROM documents WHERE path = ?1",
-                params![rel_path],
-                |r| r.get(0),
+
+        let mut outcomes: Vec<IndexOutcome> = Vec::with_capacity(batch.len());
+        // 批级累加器：refresh_candidate（hazard ①）与 resolve_link_ids（hazard ②）推迟到批末。
+        let mut batch_affected_ids: HashSet<String> = HashSet::new();
+        let mut batch_affected_link_ids: HashSet<i64> = HashSet::new();
+        let mut per_doc_changed: Vec<HashSet<String>> = Vec::with_capacity(batch.len());
+
+        for input in batch {
+            let rel_path = &input.rel_path;
+            // 注意：**不**无条件插入 rel_path——原实现只在 `old_link_count > 0 ||
+            // new_link_count > 0`（或 note_ref 目标变化）时才把它加进 links_changed。
+            // 无条件插入会让「无链接文档」也进列表，从而把 `holder.md` 这类真实受影响
+            // 文档挤进 ≥2 的合并阈值（note_ref_target_creation_emits_links_changed 抓到）。
+            let mut changed: HashSet<String> = HashSet::new();
+
+            // 读不到 / 非 UTF-8：写 error 行，不阻断同批其余文档。
+            let Some((parsed, fm)) = input.parsed.as_ref().zip(input.fm.as_ref()) else {
+                let msg = input
+                    .read_error
+                    .clone()
+                    .unwrap_or_else(|| "文档无法解析".to_string());
+                upsert_error_in_tx(
+                    &tx,
+                    rel_path,
+                    &input.title,
+                    input.size,
+                    input.mtime,
+                    &input.hash,
+                    &msg,
+                    now,
+                    &mut batch_affected_ids,
+                    &mut batch_affected_link_ids,
+                    &mut changed,
+                )?;
+                outcomes.push(IndexOutcome {
+                    rel_path: rel_path.clone(),
+                    parse_error: Some(msg),
+                    skipped: None,
+                    links_changed: Vec::new(),
+                });
+                per_doc_changed.push(changed);
+                continue;
+            };
+
+            let parse_error = parsed
+                .frontmatter_error
+                .clone()
+                .or_else(|| fm.error.clone());
+            let parse_status = if parse_error.is_some() { "error" } else { "ok" };
+
+            tx.execute(
+                "INSERT INTO documents (path, path_nfc, title, size, mtime_ms, created_ms, has_frontmatter, hash, indexed_at_ms, parse_status, parse_error)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(path) DO UPDATE SET
+                   path_nfc = excluded.path_nfc,
+                   title = excluded.title, size = excluded.size, mtime_ms = excluded.mtime_ms,
+                   created_ms = excluded.created_ms, has_frontmatter = excluded.has_frontmatter,
+                   hash = excluded.hash, indexed_at_ms = excluded.indexed_at_ms,
+                   parse_status = excluded.parse_status, parse_error = excluded.parse_error",
+                params![
+                    rel_path,
+                    normalize_nfc(rel_path),
+                    input.title,
+                    input.size as i64,
+                    input.mtime,
+                    input.created,
+                    (parsed.body_offset > 0) as i64,
+                    input.hash,
+                    now,
+                    parse_status,
+                    parse_error
+                ],
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-        let old_ids = document_candidate_ids(&tx, doc_id)?;
-        let old_link_count: i64 = tx
-            .query_row(
-                "SELECT COUNT(*) FROM links WHERE source_doc = ?1",
-                params![rel_path],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        // 旧目标也必须在删除前收集：否则 A→T 删除后 T 收不到失效事件。
-        let old_targets: HashSet<String> = {
-            let mut stmt = tx
-                .prepare_cached(
-                    "SELECT DISTINCT target_doc FROM links
-                     WHERE source_doc = ?1 AND target_doc IS NOT NULL",
+            let doc_id: i64 = tx
+                .query_row(
+                    "SELECT id FROM documents WHERE path = ?1",
+                    params![rel_path],
+                    |r| r.get(0),
                 )
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
-            let rows = stmt
-                .query_map(params![rel_path], |r| r.get::<_, String>(0))
+            let old_ids = document_candidate_ids(&tx, doc_id)?;
+            let old_link_count: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM links WHERE source_doc = ?1",
+                    params![rel_path],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            // 旧目标也必须在删除前收集：否则 A→T 删除后 T 收不到失效事件。
+            let old_targets: HashSet<String> = {
+                let mut stmt = tx
+                    .prepare_cached(
+                        "SELECT DISTINCT target_doc FROM links
+                         WHERE source_doc = ?1 AND target_doc IS NOT NULL",
+                    )
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
+                let rows = stmt
+                    .query_map(params![rel_path], |r| r.get::<_, String>(0))
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
+                rows.collect::<Result<HashSet<_>, _>>()
+                    .map_err(|e| CoreError::Internal(e.to_string()))?
+            };
+            tx.execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path])
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
-            rows.collect::<Result<HashSet<_>, _>>()
-                .map_err(|e| CoreError::Internal(e.to_string()))?
-        };
-        tx.execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path])
+            // FTS5 external-content 行必须在 blocks 删除前按 rowid 删除。
+            tx.execute(
+                "DELETE FROM search_fts WHERE rowid IN (SELECT id FROM blocks WHERE doc_id = ?1)",
+                params![doc_id],
+            )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-        // FTS5 external-content 行必须在 blocks 删除前按 rowid 删除。
-        tx.execute(
-            "DELETE FROM search_fts WHERE rowid IN (SELECT id FROM blocks WHERE doc_id = ?1)",
-            params![doc_id],
-        )
-        .map_err(|e| CoreError::Internal(e.to_string()))?;
-        tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
+            tx.execute("DELETE FROM blocks WHERE doc_id = ?1", params![doc_id])
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            tx.execute("DELETE FROM properties WHERE doc_id = ?1", params![doc_id])
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            // note_ref 旧目标（改写前）：目标侧 backlinks 面板可能因本文件改链而变化
+            let old_note_ref_nfcs = Self::note_ref_target_nfcs(&tx, doc_id);
+            tx.execute(
+                "DELETE FROM note_ref_links WHERE doc_id = ?1",
+                params![doc_id],
+            )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-        tx.execute("DELETE FROM properties WHERE doc_id = ?1", params![doc_id])
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        // note_ref 旧目标（改写前）：目标侧 backlinks 面板可能因本文件改链而变化
-        let old_note_ref_nfcs = Self::note_ref_target_nfcs(&tx, doc_id);
-        tx.execute(
-            "DELETE FROM note_ref_links WHERE doc_id = ?1",
-            params![doc_id],
-        )
-        .map_err(|e| CoreError::Internal(e.to_string()))?;
-        {
-            // 属性行：type 按注册表解析（未知 → unknown）；unsupported 保留标记
-            let note_type =
-                fm.entries
+            {
+                // 属性行：type 按注册表解析（未知 → unknown）；unsupported 保留标记
+                let note_type = fm
+                    .entries
                     .iter()
                     .find(|e| e.key == "type")
                     .and_then(|e| match &e.value {
                         crate::properties::PropertyValue::Text(s) => Some(s.clone()),
                         _ => None,
                     });
-            // v0.11.8：两条 INSERT 提到循环外预编译。`tx.execute` 内部每次都
-            // `prepare`（重新编译 SQL），实测未缓存 INSERT 4.57µs vs 缓存 2.21µs——
-            // 20k 规模语料约 770 万块，这一项单独就值十几秒。
-            let mut ins_prop = tx
-                .prepare_cached(
-                    "INSERT INTO properties (doc_id, key, type, value_json, ordinal, unsupported)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                )
-                .map_err(|e| CoreError::Internal(e.to_string()))?;
-            let mut ins_note_ref = tx
-                .prepare_cached(
-                    "INSERT INTO note_ref_links (doc_id, ordinal, item, key, target_nfc, display)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                )
-                .map_err(|e| CoreError::Internal(e.to_string()))?;
-            for (ordinal, e) in fm.entries.iter().enumerate() {
-                let type_ =
-                    crate::properties::resolve_type(&registry, note_type.as_deref(), &e.key);
-                let value = e.value.json();
-                let value_json = value.to_string();
-                ins_prop
-                    .execute(params![
-                        doc_id,
-                        e.key,
-                        type_,
-                        value_json,
-                        (ordinal + 1) as i64,
-                        e.unsupported as i64
-                    ])
+                let mut ins_prop = tx
+                    .prepare_cached(
+                        "INSERT INTO properties (doc_id, key, type, value_json, ordinal, unsupported)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    )
                     .map_err(|e| CoreError::Internal(e.to_string()))?;
-                // frontmatter note_ref/note_refs 视为入链（spec §2.4 / M3 S1）：
-                // 目标 NFC 归一后落派生表，反链/改链候选按值点查。
-                if matches!(type_.as_str(), "note_ref" | "note_refs") && !e.unsupported {
-                    let display = format!("{} = {}", e.key, value_json);
-                    for (item, target_nfc) in note_ref_targets(&value).into_iter().enumerate() {
-                        ins_note_ref
-                            .execute(params![
-                                doc_id,
-                                (ordinal + 1) as i64,
-                                item as i64,
-                                e.key,
-                                target_nfc,
-                                display
-                            ])
-                            .map_err(|e| CoreError::Internal(e.to_string()))?;
+                let mut ins_note_ref = tx
+                    .prepare_cached(
+                        "INSERT INTO note_ref_links (doc_id, ordinal, item, key, target_nfc, display)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    )
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
+                for (ordinal, e) in fm.entries.iter().enumerate() {
+                    let type_ =
+                        crate::properties::resolve_type(&registry, note_type.as_deref(), &e.key);
+                    let value = e.value.json();
+                    let value_json = value.to_string();
+                    ins_prop
+                        .execute(params![
+                            doc_id,
+                            e.key,
+                            type_,
+                            value_json,
+                            (ordinal + 1) as i64,
+                            e.unsupported as i64
+                        ])
+                        .map_err(|e| CoreError::Internal(e.to_string()))?;
+                    // frontmatter note_ref/note_refs 视为入链（spec §2.4 / M3 S1）：
+                    // 目标 NFC 归一后落派生表，反链/改链候选按值点查。
+                    if matches!(type_.as_str(), "note_ref" | "note_refs") && !e.unsupported {
+                        let display = format!("{} = {}", e.key, value_json);
+                        for (item, target_nfc) in note_ref_targets(&value).into_iter().enumerate() {
+                            ins_note_ref
+                                .execute(params![
+                                    doc_id,
+                                    (ordinal + 1) as i64,
+                                    item as i64,
+                                    e.key,
+                                    target_nfc,
+                                    display
+                                ])
+                                .map_err(|e| CoreError::Internal(e.to_string()))?;
+                        }
                     }
                 }
             }
-        }
-        let mut new_ids = HashSet::new();
-        let mut block_ids = Vec::with_capacity(parsed.blocks.len());
-        // v0.11.8：块与 FTS 两条 INSERT 提到循环外预编译（同属性循环的理由）。
-        // 语句借用 `tx`，必须在本块结束时 drop，`tx.commit()` 才能移动它。
-        let mut ins_block = tx
-            .prepare_cached(
-                "INSERT INTO blocks (doc_id, heading_index, ordinal, kind, level, start_byte, end_byte, start_utf16, end_utf16, text,
-                                     block_id, id_candidate, id_start_byte, id_end_byte, id_start_utf16, id_end_utf16)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-            )
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        let mut ins_fts = tx
-            .prepare_cached("INSERT INTO search_fts (rowid, text) VALUES (?1, ?2)")
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        for b in &parsed.blocks {
-            let candidate = b.block_id.as_ref().map(|i| i.id.clone());
-            if let Some(id) = &candidate {
-                new_ids.insert(id.clone());
-            }
-            ins_block
-                .execute(params![
-                    doc_id,
-                    b.heading_index as i64,
-                    b.ordinal as i64,
-                    kind_str(b.kind),
-                    b.level.map(|l| l as i64),
-                    b.start_byte as i64,
-                    b.end_byte as i64,
-                    b.start_utf16 as i64,
-                    b.end_utf16 as i64,
-                    b.text,
-                    candidate,
-                    candidate,
-                    b.block_id.as_ref().map(|i| i.start_byte as i64),
-                    b.block_id.as_ref().map(|i| i.end_byte as i64),
-                    b.block_id.as_ref().map(|i| i.start_utf16 as i64),
-                    b.block_id.as_ref().map(|i| i.end_utf16 as i64),
-                ])
+            let mut new_ids = HashSet::new();
+            let mut block_ids = Vec::with_capacity(parsed.blocks.len());
+            let mut ins_block = tx
+                .prepare_cached(
+                    "INSERT INTO blocks (doc_id, heading_index, ordinal, kind, level, start_byte, end_byte, start_utf16, end_utf16, text,
+                                         block_id, id_candidate, id_start_byte, id_end_byte, id_start_utf16, id_end_utf16)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                )
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
-            let block_row_id = tx.last_insert_rowid();
-            block_ids.push(block_row_id);
-            // FTS external-content 必须与 content 列（原文）同源，否则删除/
-            // 重建不一致；语法标记的假命中在查询层用 indexable_text 拦截。
-            if !b.text.trim().is_empty() {
-                ins_fts
-                    .execute(params![block_row_id, b.text])
+            let mut ins_fts = tx
+                .prepare_cached("INSERT INTO search_fts (rowid, text) VALUES (?1, ?2)")
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            for b in &parsed.blocks {
+                let candidate = b.block_id.as_ref().map(|i| i.id.clone());
+                if let Some(id) = &candidate {
+                    new_ids.insert(id.clone());
+                }
+                ins_block
+                    .execute(params![
+                        doc_id,
+                        b.heading_index as i64,
+                        b.ordinal as i64,
+                        kind_str(b.kind),
+                        b.level.map(|l| l as i64),
+                        b.start_byte as i64,
+                        b.end_byte as i64,
+                        b.start_utf16 as i64,
+                        b.end_utf16 as i64,
+                        b.text,
+                        candidate,
+                        candidate,
+                        b.block_id.as_ref().map(|i| i.start_byte as i64),
+                        b.block_id.as_ref().map(|i| i.end_byte as i64),
+                        b.block_id.as_ref().map(|i| i.start_utf16 as i64),
+                        b.block_id.as_ref().map(|i| i.end_utf16 as i64),
+                    ])
                     .map_err(|e| CoreError::Internal(e.to_string()))?;
+                let block_row_id = tx.last_insert_rowid();
+                block_ids.push(block_row_id);
+                // FTS external-content 必须与 content 列（原文）同源，否则删除/
+                // 重建不一致；语法标记的假命中在查询层用 indexable_text 拦截。
+                if !b.text.trim().is_empty() {
+                    ins_fts
+                        .execute(params![block_row_id, b.text])
+                        .map_err(|e| CoreError::Internal(e.to_string()))?;
+                }
             }
+            drop(ins_block);
+            drop(ins_fts);
+
+            // hazard ①：受影响 ID 收进批级累加器，refresh_candidate 推迟到批末。
+            batch_affected_ids.extend(old_ids);
+            batch_affected_ids.extend(new_ids.iter().cloned());
+
+            let new_note_ref_nfcs = Self::note_ref_target_nfcs(&tx, doc_id);
+            let new_link_count = insert_links(&tx, rel_path, &parsed.links, &block_ids)?;
+
+            // hazard ②：受影响链接 ID 收进批级累加器，resolve_link_ids 推迟到批末。
+            let doc_nfc = normalize_nfc(rel_path);
+            batch_affected_link_ids.extend(link_ids_for_source(&tx, rel_path)?);
+            batch_affected_link_ids.extend(link_ids_for_target_doc(&tx, &doc_nfc)?);
+            for id in new_ids.iter() {
+                batch_affected_link_ids.extend(link_ids_for_block(&tx, id)?);
+            }
+
+            changed.extend(old_targets);
+            if old_link_count > 0 || new_link_count > 0 {
+                changed.insert(rel_path.clone());
+            }
+            // note_ref 不是 links 表行：来源侧出链状态与目标侧反链都要显式通知。
+            changed.extend(Self::note_ref_source_paths(&tx, &doc_nfc));
+            for nfc in old_note_ref_nfcs.iter().chain(new_note_ref_nfcs.iter()) {
+                changed.extend(Self::doc_paths_by_nfc(&tx, nfc));
+            }
+            if !old_note_ref_nfcs.is_empty() || !new_note_ref_nfcs.is_empty() {
+                changed.insert(rel_path.clone());
+            }
+
+            outcomes.push(IndexOutcome {
+                rel_path: rel_path.clone(),
+                parse_error,
+                skipped: None,
+                links_changed: Vec::new(),
+            });
+            per_doc_changed.push(changed);
         }
-        drop(ins_block);
-        drop(ins_fts);
-        // 只有本文件旧/新候选 ID 的唯一性会变；逐 ID 增量重算。
-        let mut affected: HashSet<String> = old_ids.into_iter().collect();
-        affected.extend(new_ids);
-        for id in &affected {
+
+        // —— 批末：hazard ① 与 ② ——
+        for id in &batch_affected_ids {
             refresh_candidate(&tx, id)?;
         }
-        let new_note_ref_nfcs = Self::note_ref_target_nfcs(&tx, doc_id);
-        let new_link_count = insert_links(&tx, rel_path, &parsed.links, &block_ids)?;
+        let mut batch_resolved: HashSet<String> = HashSet::new();
+        for target in resolve_link_ids(&tx, batch_affected_link_ids)? {
+            batch_resolved.insert(target);
+        }
 
-        // 链接状态：本文件来源 + 指向本文件的目标 + 受影响 ID 的引用。
-        let doc_nfc = normalize_nfc(rel_path);
-        let mut affected_link_ids = HashSet::new();
-        affected_link_ids.extend(link_ids_for_source(&tx, rel_path)?);
-        affected_link_ids.extend(link_ids_for_target_doc(&tx, &doc_nfc)?);
-        for id in &affected {
-            affected_link_ids.extend(link_ids_for_block(&tx, id)?);
-        }
-        let mut links_changed: HashSet<String> = resolve_link_ids(&tx, affected_link_ids)?
-            .into_iter()
-            .collect();
-        links_changed.extend(old_targets);
-        if old_link_count > 0 || new_link_count > 0 {
-            links_changed.insert(rel_path.to_string());
-        }
-        // note_ref 不是 links 表行：来源侧出链状态与目标侧反链都要显式通知。
-        links_changed.extend(Self::note_ref_source_paths(&tx, &doc_nfc));
-        for nfc in old_note_ref_nfcs.iter().chain(new_note_ref_nfcs.iter()) {
-            links_changed.extend(Self::doc_paths_by_nfc(&tx, nfc));
-        }
-        if !old_note_ref_nfcs.is_empty() || !new_note_ref_nfcs.is_empty() {
-            links_changed.insert(rel_path.to_string());
-        }
-        let mut links_changed: Vec<String> = links_changed.into_iter().collect();
-        links_changed.sort();
         tx.commit()
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-        Ok(IndexOutcome {
-            rel_path: rel_path.to_string(),
-            parse_error,
-            skipped: None,
-            links_changed,
-        })
+
+        // 分发：每个 outcome 的 links_changed = 自己的 per-doc 贡献 + 批级解析结果。
+        // 单文档批次（`index_file` / `index_file_with`）下这与逐文件语义**完全一致**；
+        // 多文档批次（`rebuild`）的 outcome 被调用方丢弃。
+        for (outcome, mut changed) in outcomes.iter_mut().zip(per_doc_changed) {
+            changed.extend(batch_resolved.iter().cloned());
+            let mut v: Vec<String> = changed.into_iter().collect();
+            v.sort();
+            outcome.links_changed = v;
+        }
+        Ok(outcomes)
     }
 
     fn upsert_error(
@@ -2500,6 +2764,36 @@ impl Indexer {
         doc_path_by_nfc(&self.conn, &normalize_nfc(rel_path))
     }
 
+    /// 按批「并行 parse + 串行写」（v0.11.10）。批大小作为参数，测试用它验证
+    /// 「批大小不影响结果」。
+    ///
+    /// **必须按批 parse，不能一次性 collect 全部**：20k 篇 500MB 源文本的 `ParsedInput`
+    /// 全收进内存是数百 MB 常驻（`ParsedDoc` 拥有块文本与链接），实测让 20k 重建从
+    /// 76s 退到 >600s。按批 parse 把内存峰值压到一批。
+    fn write_batches(
+        &mut self,
+        root: &Path,
+        docs: &[DocMeta],
+        batch_files: usize,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<(), CoreError> {
+        use rayon::prelude::*;
+        let total = docs.len();
+        let root_str = root.to_string_lossy().to_string();
+        for chunk in docs.chunks(batch_files.max(1)) {
+            let inputs: Vec<ParsedInput> = chunk
+                .par_iter()
+                .map(|doc| parse_one(root, &doc.rel_path))
+                .collect();
+            self.index_parsed_batch(&root_str, &inputs)?;
+            self.done = self.done.saturating_add(chunk.len());
+            if self.done.is_multiple_of(50) || self.done == total {
+                progress(self.done, total);
+            }
+        }
+        Ok(())
+    }
+
     /// 全量重建：清空三表，扫描全部 `.md` 逐文件索引；每 50 个回调进度。
     pub fn rebuild(
         &mut self,
@@ -2532,17 +2826,25 @@ impl Indexer {
         let total = info.docs.len();
         self.total = total;
         self.done = 0;
-        let root_str = root.to_string_lossy().to_string();
-        for (i, doc) in info.docs.iter().enumerate() {
-            self.index_file(&root_str, &doc.rel_path)?;
-            self.done = i + 1;
-            if self.done.is_multiple_of(50) || self.done == total {
-                progress(self.done, total);
-            }
-        }
+
+        // v0.11.10：并行 parse（纯函数）+ 分批串行写。
+        //
+        // 此前 `index_file` 逐篇串行：读 + blake3 + UTF-8 + parse_doc + properties::parse
+        // 全在单核上，而它们是字节的纯函数。20k 语料约 770 万块，parse 是主导 CPU 成本。
+        // 现在 parse 走 rayon（8 核约 8×），**写入保持串行**（单 SQLite 连接）。
+        //
+        // 分批提交：20k 文件 = 2 万次 commit → 100 次。
+        self.write_batches(root, &info.docs, BATCH_FILES, progress)?;
         self.invalidate_view_rows();
-        self.resolve_all_links()?;
-        // v0.11.8：全量重建后归还空闲页（阈值 10%，见 maybe_incremental_vacuum）。
+        // v0.11.10：**不再**在此跑 `resolve_all_links()`（O(全库链接) × ~5 条 SQL，
+        // 20k/20 万条 ≈ 5.6s）。
+        //
+        // 跨批链接已由 `index_parsed_batch` 的批末 `resolve_link_ids` 覆盖：一条链接 L
+        // （源 S、目标 T）会被 S 所在批的 `link_ids_for_source` 与 T 所在批的
+        // `link_ids_for_target_doc` 各收集一次；后落地的那个批次解析时双方都已存在，
+        // 终态正确。`cross_batch_links_resolve_without_full_pass` 用环形语料 + 批大小 3
+        // （跨 4 批）验证了这一点：去掉本行后全部不变量仍成立，而去掉批末校正会红 22 条。
+        // v0.11.8：全量重建后归还空闲页（阈值见 maybe_incremental_vacuum）。
         self.maybe_incremental_vacuum();
         Ok(self.status())
     }
@@ -3884,6 +4186,287 @@ mod tests {
             "不同 effective 不得命中缓存：{:?}",
             fifth.iter().map(|r| &r.path).collect::<Vec<_>>()
         );
+    }
+
+    /// 批大小不影响结果（v0.11.10）。
+    ///
+    /// v0.11.10 把 `rebuild` 改成「rayon 并行 parse + 分批事务」，并把两件事推迟到批末：
+    /// `refresh_candidate`（hazard ①，全局 `COUNT(*) WHERE id_candidate`——同事务内后一个
+    /// 文档的插入能翻转前一个文档**已刷新**的 ID）与 `resolve_link_ids`（hazard ②，
+    /// `insert_links` 按当前 DB 内容解析 target，批内后插入的目标此刻判为悬空）。
+    ///
+    /// 批大小 1（每文档一个事务，等价于旧的逐文件路径）与 200 必须产出**逐行相同**的索引。
+    /// 语料刻意覆盖：块 ID 候选**跨文档重复**（触发 refresh_candidate 的两种分支）、
+    /// 跨文档链接与块引用（触发 target 解析时序）、frontmatter note_ref/note_refs、
+    /// 表格 / 公式 / 围栏（非段落块）。
+    #[test]
+    fn batch_size_does_not_change_result() {
+        let v = batch_corpus();
+        let info = crate::vault::scan_vault(&v.root).unwrap();
+
+        let dump_for = |batch_files: usize| {
+            let mut idx = Indexer::open(&v.root).unwrap();
+            {
+                let tx = idx.conn.transaction().unwrap();
+                tx.execute_batch(
+                    "INSERT INTO search_fts(search_fts) VALUES('delete-all');
+                     DELETE FROM links; DELETE FROM note_ref_links;
+                     DELETE FROM documents; DELETE FROM blocks;",
+                )
+                .unwrap();
+                tx.commit().unwrap();
+            }
+            idx.write_batches(&v.root, &info.docs, batch_files, &mut |_, _| {})
+                .unwrap();
+            idx.resolve_all_links().unwrap();
+            dump_all(&idx)
+        };
+
+        let one = dump_for(1);
+        let many = dump_for(BATCH_FILES);
+        for ((ta, ra), (tb, rb)) in one.iter().zip(many.iter()) {
+            assert_eq!(ta, tb, "表名序列不一致");
+            assert_eq!(
+                ra.len(),
+                rb.len(),
+                "表 {ta} 行数不一致：批 1 = {} vs 批 {BATCH_FILES} = {}",
+                ra.len(),
+                rb.len()
+            );
+            for (i, (xa, xb)) in ra.iter().zip(rb.iter()).enumerate() {
+                assert_eq!(xa, xb, "表 {ta} 第 {i} 行不一致（批大小改变了结果）");
+            }
+        }
+    }
+
+    /// 重建后的两条不变量（v0.11.10）——与实现无关的直接断言。
+    ///
+    /// ① 块 ID 生效规则：全库恰出现一次的候选 → `block_id = id_candidate`；出现 ≥2 次
+    ///    → `block_id` 为 NULL。批量若把 `refresh_candidate` 放错时机，这条会破。
+    /// ② 链接状态：target 指向库内已存在文档的链接必须是 `ok`，不能因「批内后插入」而
+    ///    停在 `dangling`。批量若漏掉批末校正，这条会破。
+    #[test]
+    fn rebuild_satisfies_block_id_and_link_invariants() {
+        let v = batch_corpus();
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+
+        // ① 块 ID 生效规则
+        let mut stmt = idx
+            .conn
+            .prepare(
+                "SELECT id_candidate, COUNT(*) AS n,
+                        SUM(CASE WHEN block_id IS NOT NULL THEN 1 ELSE 0 END) AS effective
+                 FROM blocks WHERE id_candidate IS NOT NULL
+                 GROUP BY id_candidate ORDER BY id_candidate",
+            )
+            .unwrap();
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(!rows.is_empty(), "语料应含块 ID 候选");
+        let mut saw_unique = false;
+        let mut saw_dup = false;
+        for (cand, n, effective) in &rows {
+            if *n == 1 {
+                assert_eq!(*effective, 1, "唯一候选 {cand} 应生效（block_id 非空）");
+                saw_unique = true;
+            } else {
+                assert_eq!(*effective, 0, "重复候选 {cand}（{n} 处）必须全部不生效");
+                saw_dup = true;
+            }
+        }
+        assert!(
+            saw_unique && saw_dup,
+            "语料应同时覆盖唯一与重复候选；实际：{:?}",
+            rows
+        );
+
+        // ② 指向库内已存在文档的链接必须是 ok
+        let bad: i64 = idx
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM links l
+                 WHERE l.target_doc_nfc IS NOT NULL
+                   AND EXISTS(SELECT 1 FROM documents d WHERE d.path_nfc = l.target_doc_nfc)
+                   AND l.status != 'ok'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(bad, 0, "指向库内已存在文档的链接必须为 ok（批末校正遗漏）");
+
+        // 反向：指向不存在目标的链接必须是 dangling
+        let wrong_ok: i64 = idx
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM links l
+                 WHERE l.target_doc_nfc IS NOT NULL
+                   AND NOT EXISTS(SELECT 1 FROM documents d WHERE d.path_nfc = l.target_doc_nfc)
+                   AND l.status = 'ok'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(wrong_ok, 0, "指向不存在目标的链接必须为 dangling");
+    }
+
+    /// 跨批链接校正（v0.11.10）：`rebuild` 末尾的 `resolve_all_links()` 是否必要？
+    ///
+    /// `index_parsed_batch` 在批末跑 `resolve_link_ids`（覆盖批内的 hazard ②）。跨批的
+    /// 情况由**后一批**的 `link_ids_for_target_doc` 兜住——它会收集「指向本批文档」的
+    /// 链接，包括前一批写下的那些。若这条成立，`rebuild` 末尾 O(全库链接) 的
+    /// `resolve_all_links()` 就是冗余的（20k/20 万条 ≈ 5.6s）。
+    ///
+    /// 本测试用**批大小 3**（12 篇跨 4 批）跑两条路径：不带末尾全量校正 vs 带。
+    /// 两者都必须满足「指向库内已存在文档的链接为 ok」。
+    #[test]
+    fn cross_batch_links_resolve_without_full_pass() {
+        let v = batch_corpus();
+        let info = crate::vault::scan_vault(&v.root).unwrap();
+
+        for with_full_pass in [false, true] {
+            let mut idx = Indexer::open(&v.root).unwrap();
+            {
+                let tx = idx.conn.transaction().unwrap();
+                tx.execute_batch(
+                    "INSERT INTO search_fts(search_fts) VALUES('delete-all');
+                     DELETE FROM links; DELETE FROM note_ref_links;
+                     DELETE FROM documents; DELETE FROM blocks;",
+                )
+                .unwrap();
+                tx.commit().unwrap();
+            }
+            idx.write_batches(&v.root, &info.docs, 3, &mut |_, _| {})
+                .unwrap();
+            if with_full_pass {
+                idx.resolve_all_links().unwrap();
+            }
+            let bad: i64 = idx
+                .conn
+                .query_row(
+                    "SELECT COUNT(*) FROM links l
+                     WHERE l.target_doc_nfc IS NOT NULL
+                       AND EXISTS(SELECT 1 FROM documents d WHERE d.path_nfc = l.target_doc_nfc)
+                       AND l.status != 'ok'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                bad, 0,
+                "批大小 3（跨 4 批）下指向库内文档的链接必须为 ok；with_full_pass={with_full_pass}"
+            );
+        }
+    }
+
+    /// 对拍语料：块 ID 候选跨文档重复 + 跨文档链接/块引用 + note_ref + 非段落块。
+    fn batch_corpus() -> TempVault {
+        let v = TempVault::new();
+        v.write(
+            "iris.yaml",
+            "dialect: 1\ntypes:\n  source:\n    properties:\n      title: { type: text }\n      status: { type: select, options: [待读, 在读, 已读] }\n      related: { type: note_ref }\n      refs: { type: note_refs }\n",
+        );
+        for i in 0..12 {
+            let dup = if i % 3 == 0 {
+                " ^dup01"
+            } else if i % 3 == 1 {
+                " ^dup02"
+            } else {
+                ""
+            };
+            // 块 ID 必须恰 5 位小写字母数字（parser.rs::valid_id_token）。
+            let unique = format!(" ^u{i:04}");
+            // **环形**链接：doc i → doc (i+1)%12。前向链接让「目标在更晚的批次」成为
+            // 常态，hazard ② 才会真的触发——若全部后向（目标先入库），任何批末校正被删
+            // 都测不出来（首版语料就是这个坑，变异测试没红才发现）。
+            let next = (i + 1) % 12;
+            let link = format!(
+                "见 [下一篇](doc{next:02}.md) 与块 [下块](doc{next:02}.md#^u{next:04})。\n\n"
+            );
+            // note_ref 同样前向：related → 下一篇，refs → 下一篇与下下一篇。
+            let n1 = (i + 1) % 12;
+            let n2 = (i + 2) % 12;
+            let related =
+                format!("related: doc{n1:02}.md\nrefs: [\"doc{n1:02}.md\", \"doc{n2:02}.md\"]\n");
+            // 唯一 ID 与重复候选都放在**段落**行尾——标题行尾的 `^id` 不产生候选
+            // （实测：只有段落 / 列表项等文本块接受行尾 ID）。
+            v.write(
+                &format!("doc{i:02}.md"),
+                &format!(
+                    "---\ntype: source\ntitle: 文献 {i}\nstatus: {}\n{related}---\n\n# 标题 {i}\n\n正文段落 {i}。{unique}\n\n第二段 {i}。{dup}\n\n{link}| 列 | 值 |\n|---|---|\n| a | $O(n^2)$ |\n\n```rust\nlet x = 1;\n```\n\n行内公式 $\\sqrt{{d}}$。\n",
+                    ["待读", "在读", "已读"][i % 3]
+                ),
+            );
+        }
+        v
+    }
+
+    /// 逐表 dump（按主键/自然序排序），供对拍。
+    fn dump_all(idx: &Indexer) -> Vec<(String, Vec<String>)> {
+        let queries = [
+            (
+                "documents",
+                "SELECT path, path_nfc, title, size, mtime_ms, created_ms, has_frontmatter, hash, parse_status, COALESCE(parse_error,'') FROM documents ORDER BY path",
+            ),
+            (
+                "blocks",
+                "SELECT doc_id, heading_index, ordinal, kind, COALESCE(level,-1), start_byte, end_byte, start_utf16, end_utf16, text, COALESCE(block_id,''), COALESCE(id_candidate,'') FROM blocks ORDER BY doc_id, heading_index, ordinal",
+            ),
+            (
+                "links",
+                "SELECT source_doc, source_block, COALESCE(target_doc,''), COALESCE(target_doc_nfc,''), COALESCE(target_block,''), kind, raw, snapshot, status FROM links ORDER BY source_doc, source_block, raw",
+            ),
+            (
+                "properties",
+                "SELECT doc_id, key, type, value_json, ordinal, unsupported FROM properties ORDER BY doc_id, ordinal, key",
+            ),
+            (
+                "note_ref_links",
+                "SELECT doc_id, ordinal, item, key, target_nfc, display FROM note_ref_links ORDER BY doc_id, ordinal, item",
+            ),
+            (
+                "search_fts",
+                "SELECT b.doc_id, b.heading_index, b.ordinal, search_fts.text FROM search_fts JOIN blocks b ON b.id = search_fts.rowid ORDER BY b.doc_id, b.heading_index, b.ordinal",
+            ),
+        ];
+        queries
+            .iter()
+            .map(|(name, sql)| {
+                let mut stmt = idx.conn.prepare(sql).unwrap();
+                let n = stmt.column_count();
+                let rows = stmt
+                    .query_map([], |r| {
+                        (0..n)
+                            .map(|i| r.get::<_, rusqlite::types::Value>(i))
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                    .unwrap()
+                    .map(|row| {
+                        row.unwrap()
+                            .into_iter()
+                            .map(|v| match v {
+                                rusqlite::types::Value::Null => "NULL".to_string(),
+                                rusqlite::types::Value::Integer(i) => i.to_string(),
+                                rusqlite::types::Value::Real(f) => f.to_string(),
+                                rusqlite::types::Value::Text(s) => s,
+                                rusqlite::types::Value::Blob(b) => format!("<blob {}>", b.len()),
+                            })
+                            .collect::<Vec<_>>()
+                            .join("|")
+                    })
+                    .collect::<Vec<_>>();
+                (name.to_string(), rows)
+            })
+            .collect()
     }
 
     #[test]

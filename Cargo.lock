@@ -2445,6 +2445,7 @@ dependencies = [
  "comrak",
  "libc",
  "notify",
+ "rayon",
  "rusqlite",
  "serde",
  "serde_json",
