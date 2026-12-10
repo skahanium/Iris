@@ -420,6 +420,71 @@ sys.exit(1 if problems else 0)
 PYRULE26
 )" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 26 · $line"; done <<<"$out"; }
 }
+
+# —— 13) roadmap §1.3 的分支状态 ↔ git tag 事实（M4/规则 27）——
+# docs/README 维护规则 10「状态行与 tag 一致」自 v0.9.1 成文，但**没有任何门禁**——
+# v0.11.4 审计发现 roadmap.md:78/:82/:90 仍写「v0.9.1 未合入、未打 tag」「v0.10.0 进行中」，
+# 而两者都已在 2026-12-10 合入并打 tag。这是规则 10 成文后的**第二次同型复发**
+# （上次方向相反：tag 没有、文档写「待验收合入」）。
+#
+# 判据只覆盖 roadmap §1.3 版本表的**分支名列**（机器可解析的表格）；docs/README.md 与
+# 根 README.md 的散文状态行不在范围——解析散文必然脆弱。
+#   · 「已合入 / tag 保留」 ⇒ `git tag --list vX.Y.Z` 必须非空
+#   · 「未合入 / 未打 tag」 ⇒ tag 必须不存在
+#   · 「进行中」            ⇒ 不约束（分支只在本地，CI 拿不到）
+check_status_lines() {
+  local root="$1"
+  [ -f "$root/docs/roadmap.md" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$root" <<'PYRULE27'
+import re, subprocess, sys, pathlib
+
+root = pathlib.Path(sys.argv[1])
+roadmap = (root / "docs/roadmap.md").read_text(encoding="utf-8")
+
+sec = re.search(r"### 1\.3[^\n]*\n(.*?)(?=\n## |\Z)", roadmap, re.S)
+if not sec:
+    sys.exit(0)
+
+tags = set(
+    subprocess.run(
+        ["git", "-C", str(root), "tag", "--list"],
+        capture_output=True, text=True, check=False,
+    ).stdout.split()
+)
+
+problems = []
+checked = 0
+for line in sec.group(1).split("\n"):
+    if not line.startswith("|"):
+        continue
+    cols = [c.strip() for c in line.strip().strip("|").split("|")]
+    if len(cols) < 3:
+        continue
+    ver, _phase, branch_col = cols[0], cols[1], cols[2]
+    m = re.match(r"`(branch-)?(v\d+\.\d+\.\d+)`(.*)$", branch_col)
+    if not m:
+        continue
+    if m.group(2) != ver:
+        problems.append(f"§1.3 行首版本 {ver} 与分支名 {m.group(2)} 不一致")
+        continue
+    status = m.group(3)
+    checked += 1
+    has_tag = ver in tags
+    if ("已合入" in status or "tag 保留" in status) and not has_tag:
+        problems.append(f"{ver} 标为「已合入 / tag 保留」但仓库里没有 tag {ver}")
+    elif ("未合入" in status or "未打 tag" in status) and has_tag:
+        problems.append(f"{ver} 标为「未合入 / 未打 tag」但仓库里已有 tag {ver}")
+
+print(f"roadmap §1.3 分支状态 ↔ git tag：{checked} 行已核对（规则 27）", file=sys.stderr)
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE27
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 27 · $line"; done <<<"$out"; }
+}
 }
 
 check() {
@@ -599,6 +664,8 @@ check() {
   check_event_registry "$root"
   # 12) 命令面板的必填参数命令必须归类（v0.11.4 新增）
   check_palette_classification "$root"
+  # 13) roadmap §1.3 分支状态 ↔ git tag（v0.11.4 新增；维护规则 10 此前无门禁）
+  check_status_lines "$root"
 
   # 4) 归档文档必须带归档 banner（规则 8）；目录不存在则跳过。
   # v0.10.1（debt B25）：判据从「四个 archive 子目录」扩到**全部已收口里程碑目录**——

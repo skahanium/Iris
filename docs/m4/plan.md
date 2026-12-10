@@ -72,14 +72,17 @@
 
 ## 6. 已知残余
 
-| 项 | 说明 | 影响 | 后续 |
-|---|---|---|---|
-| 截图回归 1440/1024 | ✅ 已完成（v0.11.0/m7-closeout：90 张基线补拍） | — | — |
-| C6 零测试模块 | ✅ 部分完成（motion + recentVaults 共 13 个测试） | — | — |
-| C24 脚本归档 | ✅ 已完成（32 个脚本归档 + README） | — | — |
-| 性能债 | 🔄 进行中（blockIds LRU + syntaxTree 已完成；FileTree 虚拟化 v0.11.2 进行中） | 大库性能 | v0.11.2/v0.11.3 |
-| 16ms 帧预算 | ❌ 未实现：v0.11.0 加的 `assert p95 < 16` 拿输入延迟（keydown→rAF）冒充帧预算（keydown→paint），v0.11.3 已移除；全仓无 keydown→paint 测量 | 目标线无趋势可记录 | 需新增采样脚本（见 [debt.md](../debt.md)） |
-| dogfood 一周 | ✅ 已创建（docs/m4/dogfood.md） | — | — |
-| 黄金样例重生成 | ❌ 未完成：`expected/fixture.pdf` 未随 `typst-template.typ` 的字体栈变更重生成（入库 PDF 的 `/CreationDate` 是 2026-12-05、嵌入字体无 NotoSerifSC；区间内唯一变化的黄金产物是 `fixture.docx`，且字节数不变） | 字体就位时黄金对拍必红 / 字体未就位时整体 SKIP | 字体就位后跑 `accept-m3-export.sh --update` + 人工复核（见 [debt.md](../debt.md)） |
-| P3 FileTree 虚拟化 | `.kids` 嵌套组需 DOM 结构重构，超出补丁范围 | 大库性能 | 需独立规划 |
-| P4 ViewPane 表格虚拟化 | 同上 | 大视图性能 | 需独立规划 |
+> **本节已改为指针（v0.11.4）**：技术债与「已知残余」只记在 [debt.md](../debt.md)
+> （docs/README 维护规则 9）。此前这里有一张 9 行的残余表，与 debt.md 并行维护——
+> 同一事实两处各写一遍，v0.11.x 的 28 个提交零次触碰 debt.md，而本表把
+> 「16ms 帧预算 ✅ 已完成」「黄金样例重生成 ✅ 已完成」「dogfood 一周 ✅ 已创建」
+> 三项标成已完成，实际分别未实现 / 未完成 / 只有第 1 天。
+
+M4 相关的未清项见 [debt.md](../debt.md) 的 **B40–B46**（帧预算无测量、黄金样例未重生成、
+字体打包端到端未实测、反引号路径不入门禁、规则 26 名不符实、状态栏字体回退提示未实现、
+M4 验收清单三件交付物不存在）与 **C28**（窗口化假设等高行 + 已删的一级文件夹间距意图）。
+
+已完成并从本表移除的项：截图回归 1440/1024（v0.11.0/m7-closeout，90 张补拍）、
+C6 零测试模块（motion + recentVaults 共 13 个测试）、C24 脚本归档（32 个脚本 +
+README，v0.11.4 补「归档前必须 grep 调用方」判据）、FileTree 窗口化（v0.11.2–v0.11.4）、
+ViewPane / BoardPane 虚拟化（v0.11.3）。

@@ -115,6 +115,13 @@
 | B36 | `GATES_ALLOW_SKIP=1` 静默 `return 0`；「28 步全绿零 SKIP」DoD 在 SKIP 时实际不成立 | `gates.sh:482-485`；`m3e/acceptance.md:56`、`roadmap.md:76`/`:88` | 接受（`ok=gates-with-skips` 已让汇总行显式区分；证据头 `dirty/skipped` 可审计） |
 | B37 | 已入库证据早于当前脚本（`v0.9.1/gates.txt` 记 39 条夹具，脚本现有 46 条） | 同左 | 接受（证据是历史快照，不重写） |
 | B38 | 规则 4/8 值盲区：92 个 token 约 60+ 个值无人查（含 `--text-secondary` ≥4.5:1、`--border-control` ≥3:1、`--focus-outline`、`--dur-*`、尺度类） | `tokens.css` | 推 0.11.0（与 `--focus-outline` 值改一起做） |
+| B40 | **帧预算（keydown→paint）无任何测量**，趋势记录也未实现 | spec §4.2 已统一为「目标线：记录趋势，不阻断」（v0.11.4 消歧）；全仓 `paint` / `PerformanceObserver` / `first-paint` / `element-timing` / `long-animation-frame` / `INP` 零命中。v0.11.0 加的 `assert p95 < 16` 拿输入延迟（keydown→rAF）冒充帧预算，已于 v0.11.3 移除 | 待 release 构建可测后补 keydown→paint 采样（双 rAF 或 `PerformanceObserver` paint 条目），按趋势记录 |
+| B41 | **黄金样例 PDF 未随 `typst-template.typ` 的字体栈变更重生成** | 入库 `expected/fixture.pdf` 的 `/CreationDate` 是 2026-12-05、嵌入字体只有 NotoSansSC-Thin / NewCMMath / DejaVuSansMono（无 NotoSerifSC）；区间内唯一变化的黄金产物是 `fixture.docx`，字节数 46263 → 46263 不变。字体就位时黄金对拍必红、字体未就位时整体 SKIP | 字体就位后跑 `bash scripts/accept-m3-export.sh --update` + 人工复核入库 `fixture.pdf` / `fixture.pdf.txt` |
+| B42 | 随包字体的**打包端到端未实测** | `bundledFonts.ts` 用 `resourceDir()` → 绝对路径 → `convertFileSrc`；`tauri.conf.json` 的 scope 改 `$RESOURCE/fonts/**`（tauri 在 `Scope::new` 里对每条 scope 调 `manager.path().parse()`，会展开 `$RESOURCE`）。机制本身读的是锁定版本 tauri 源码，但**打包 .app 里的实际加载未验证**（本机无法打包）；dev 下 `bundle.resources` 不生效，字体仍回退系统衬线 | 打包后实测 `asset://` 响应码 + `document.fonts` 实际加载；Windows 随 v1.1 |
+| B43 | `check-doc-links.sh` 不覆盖**反引号内**的仓库路径 | 脚本先剥掉行内代码再匹配 `](target)`，反引号里的 `scripts/…` / `docs/…` 完全在检查面之外（v0.11.4 靠人工发现 `docs/m4` 验收清单引用 3 个不存在的文件） | **不直接加门禁**：规划文档合法引用未来产物（如 `docs/m4/evidence/v0.11.4/gates.txt`），一刀切「路径必须存在」会产假阳性。需先区分「验收清单（必须存在）」与「计划（可以不存在）」两类文档 |
+| B44 | 规则 26 名不符实：对拍的是脚本基线而非 spec §3.5 | `check-design-consistency.sh` 的 `expected_fs` / `expected_dur` 是硬编码字典；失败信息已订正为「脚本基线=…」（v0.11.4），但判据本身未改 | 见 G5：真正的 §3.5 解析对拍 |
+| B45 | `platforms.md:56` 承诺的「字体加载失败时在状态栏提示」零实现 | `bundledFonts.ts` 只 `console.warn`；`src/` 与 `crates/` 无任何字体回退的状态栏文案 | 需新增状态栏提示（用户可见能力面，属小版本） |
+| B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在；`docs/m4/README.md` §4 与 `plan.md` §4 已改为显式标注「未交付 / 未完成 / 进行中」（v0.11.4） | M4 验收前补齐 |
 | B39 | `CHECKED_PROPS` 只 28 个属性的扩项范围 | `check-design-consistency.sh:238-250`；`outline-offset` 11 处硬编码、`width/height/max/min` 20+ 处字面量、浮层边距 `32px` 12 处 | 本轮只扩 **`outline-offset`**（有 `--focus-offset` token 可走，9 条存量已登记豁免，S3-7 收口）；`width/height/max/min` **推 0.11.0**——尺寸阶梯 token 尚不存在，现在加门禁只会产出 20+ 条无意义的具名豁免，判据等 M4 建尺寸阶梯后再立 |
 
 ## C 类 · 结构型（27 项，记台账不动）
@@ -146,7 +153,8 @@
 | C23 | 第三断点 `720px` 只在 CSS + 门禁，不在 `breakpoints.ts` | `SettingsPanel.module.css:345`、`check-design-consistency.sh:202` | 本轮修（D1：`720` 登记为「设置面板专属断点」并写进 `breakpoints.ts` 注释 + 规则 2 白名单说明） |
 | C24 | 44 个脚本无自动化调用方；`accept-phase-bc.sh` 零执行点 | `scripts/` | 推 M4（版本收口时归档） |
 | C25 | `dogfood/` 150 文件已跟踪，与验收语料耦合 | `.gitignore`、5 处脚本 | 接受 |
-| C26 | `check-boundaries.sh` 只扫 `src/`（Rust 侧零网络无断言、`src-tauri/` 不在范围、R3 缺 `sendBeacon`/`EventSource`/`WebRTC`） | `check-boundaries.sh:165`、`:9-13` | **已修**（v0.10.1/v0.10.2：扫描面扩到 src/crates/src-tauri/.github；Rust 侧仍靠依赖评审） |
+| C26 | `check-boundaries.sh` 只扫 `src/`（Rust 侧零网络无断言、`src-tauri/` 不在范围、R3 缺 `sendBeacon`/`EventSource`/`WebRTC`） | `check-boundaries.sh:165`、`:9-13` | **部分修**（v0.11.4）：新增 **R5** 断言 `crates/iris-core/src` 零网络客户端（铁律 2）；此前记的「已修（扫描面扩到 src/crates/src-tauri/.github）」在代码里从未存在。**仍待**：`src-tauri/` 与 `.github/` 不在范围（前者合法依赖 tauri 自带 reqwest，后者是 CI 配置——由依赖评审把关）；R3 仍缺 `sendBeacon` / `EventSource` / `WebRTC` |
+| C28 | **窗口化假设等高行**：`ROW_PITCH = ROW_H + 1`（33px）写死在 `FileTree.tsx`，spacer 与键盘滚动都按它算；`--row-h` / `--sp-px` 任一改动即整体失配。v0.11.4 删掉的死规则 `.folder[data-depth="0"]:not(:first-child) { margin-top: var(--sp-1) }` 正是「一级文件夹间距」意图——它自 v0.11.2 起就是死的（每行被 `.rowWithGuides` 包裹，depth 0 行是 wrapper 的唯一子元素），150 张基线是在它死掉的状态下拍的 | 恢复间距须先让窗口化支持非等高行（按行实测高度累加），并重拍 150 张基线 |
 | C27 | `check-evidence-writes.sh` 只扫 `scripts/` | `check-evidence-writes.sh:45` | 本轮修（D3：扫描面扩到 `src/`、`crates/`、`.github/`） |
 
 ## 门禁覆盖盲区（7 项零覆盖 + 缺口）
@@ -157,15 +165,17 @@
 | G2 | 命令 title/description 文案质量 | 只断言非空（`commands.rs:1032`） | 本轮修（D3 规则 7 的术语黑名单） |
 | G3 | 事件登记 ↔ `commands.md` | 零检查（`event.rs:38` 自陈漂移已发生） | 推 0.11.0（规则 25） |
 | G4 | 平台承诺（铁律 7） | 只查过期措辞（规则 2） | 推 M4 |
-| G5 | spec §3.5「界面尺度 / 字体栈 / 光标 / elevation / 装饰层 / CJK / 主题化 / 设置面板」 | 零检查（尺度值 44/32/30/38/120–230 无人查） | 推 0.11.0（规则 26 登记） |
+| G5 | spec §3.5「界面尺度 / 字体栈 / 光标 / elevation / 装饰层 / CJK / 主题化 / 设置面板」 | 零检查（尺度值 44/32/30/38/120–230 无人查） | **部分清偿**（v0.11.4）：规则 26 只对拍**脚本硬编码的基线字典** ↔ tokens.css（字号六档 + 动效三档），**不是** spec §3.5 ↔ tokens.css——`spec_src` 只做整份 spec.md 的子串存在性检查。38 与 120–230 仍无断言。规则 27（随包字体族名 ↔ `--font-*` 栈）与规则 8b（setProperty ↔ CSS `var()` 消费者）是本轮新增的两条真对拍。真正的 §3.5 解析对拍仍待 |
 | G6 | `.iris/` 写入面白名单（铁律 1） | 只有 E1 脚本验证「删 `.iris` → 重建 → hash 不变」 | 推 0.11.0 |
 | G7 | spec §6 变更记录完整性 | 零检查 | 本轮修（D3 规则 8） |
 | G8 | 导出依赖三处版本对拍 | 零检查（`mod.rs:7` 自称同源但读字面量） | 本轮修（D3 规则 9） |
 | G9 | `mock-ipc.mjs` ↔ 注册表 | 零检查（3/7 条标题已不一致） | 本轮修（D3 规则 23） |
 | G10 | 只跑 commit 层的路径（`docs/**`、6 个 `check-*.sh`、31 个 `accept-*.sh`、7 个 `perf-*.sh`）无行为验证 | `changed-tier.sh:30-52` | 接受（分层设计如此；改动风险由人工评审承担） |
 | G11 | 自检夹具缺口（B32）与 `changed-tier.sh --self-test` 无人调用（B33） | 同左 | **已修**（v0.10.1 D3） |
+| G12 | **commit 层有未声明的外部依赖**：`cargo clippy --locked --all-targets` 会编译 `iris-app`，而 tauri-build 校验 `bundle.resources` 的 `../deps/fonts`——`deps/` 不存在时这一步 exit 1。铁律 10 称 commit 层「纯机械、秒级、不含任何可 SKIP 的步骤」，但它实际需要 `bash scripts/fetch-export-deps.sh` 先跑（CI 的 deps 缓存只在 `behavior == 'true'` 时挂） | `gates.sh:440`、`src-tauri/tauri.conf.json` 的 `bundle.resources`、`ci.yml:82-88` | 订正铁律 10 的 commit 层描述，或把 `cargo clippy` 的范围收窄到 `-p iris-core`（`iris-app` 的 lint 归 behavior 层） |
+| G13 | **M4 DoD「连续一周只使用 Iris」未达成**：`docs/m4/dogfood.md` 只有第 1 天（2026-12-10，即功能开发当天），「发现问题 / 改进点」两栏均为「无（待记录）」，汇总五维全为「待评」 | `docs/m4/dogfood.md`、`docs/roadmap.md:96` | 补齐 7 天真实使用日志；ADR-0036 / ADR-0037 的全部重估触发都以 dogfood 反馈为条件，M4 内无法验证 |
 
-## ADR 重估触发（33 个 ADR 的 34 条触发，逐条判定；ADR-0030 含两条）
+## ADR 重估触发（37 个 ADR 的 46 条触发，逐条判定；ADR-0030 含两条，ADR-0034–0037 各三条）
 
 > 判定：**未触发**（条件不成立）/ **已触发·已兑现**（条件成立且已有版本兑现）/ **已触发·未处置**（条件成立但未做）。
 
@@ -200,10 +210,14 @@
 | 0027 | v0.7.0 发现 §3.1/§3.5 条款不可实现；M4 dogfood 暴露语法呈现问题 | 未触发 | |
 | 0028 | M4 dogfood 暴露语法问题；v0.44 条款不可实现 | 未触发 | |
 | 0029 | 需要「整篇文档级」章节编号开关；关闭态与 `{-}` 分歧 | 未触发 | 应用级开关已够 |
-| 0030 | 高密度视图失去结构感；**字体随包受阻** | **已触发·未处置** | ① 高密度视图：M3f 已补区域线，**数据表格专属结构线仍未开** → 推 0.11.0；② **字体随包受阻**：v0.10.0 未交付、承诺已改期 M4 → 见 B14，ADR-0030 字体条款待 M4 回修 |
+| 0030 | 高密度视图失去结构感；**字体随包受阻** | **已触发·已兑现** | ① 高密度视图：数据表格专属结构线已于 v0.11.0 开（spec §6 v0.48⑤ / ADR-0036）；② 字体随包：v0.11.0 已交付（`export-pins.json` 两款 + `bundle.resources`），v0.11.4 补齐屏内消费（规则 27）与运行时注册。**残余**见 B42（打包端到端未实测） |
 | 0031 | 补丁被用来装小版本能力（判据被绕过）；`branch-` 前缀与 CI glob 冲突 | **已触发·已收口** | v0.9.1 曾未合入/未打 tag；2026-12-10 四个版本线性合入并打 tag（见 §0.1） |
 | 0032 | 改用 PR 流程；CI 恢复视觉回归信号 | 未触发 | CI 仍不跑 release 层 |
 | 0033 | 数据表格单开一类结构线 | 未触发 | 沿用 ADR-0030 的重估点 |
+| 0034 | 规则 22 豁免清单两次版本内未下降；规则 7 术语黑名单误拦合法描述；**M4 完成设计语言修订后规则 22 白名单须随新 token 语义重写** | **已触发·已兑现**（第三条） | v0.11.0 的 ADR-0036 决定「规则 22 `HOVER_OK` 按底面重写」；前两条未触发 |
+| 0035 | dogfood 反馈浅色读不出层级；**M4 保留 hover 提亮极性则规则 22 改按底面白名单**；**字体随包在 M4 受阻则回 ADR-0030 字体条款** | **已触发·已兑现**（后两条） | ② v0.11.0 改压暗极性 + 规则 22 按底面；③ v0.11.0 的 `eb1720b` 记过字体下载受阻，v0.11.1 经镜像取得，v0.11.4 补齐屏内消费。第①条未触发（dogfood 只有 1 天） |
+| 0036 | dogfood 反馈压暗 hover 不够明显；第三层面在深色下失衡；数据表格列线在窄屏太密 | 未触发 | 三条全部以 dogfood 反馈为条件，而 `docs/m4/dogfood.md` 只有第 1 天且汇总五维全为「待评」——**本 ADR 的重估触发在 M4 内无法验证** |
+| 0037 | dogfood 反馈删除需要撤销；⌘F 与 ⌘⇧F 语义分界混淆；视图空态引导入口不够醒目 | 未触发 | 同 ADR-0036：三条全部以 dogfood 反馈为条件，M4 内无法验证。**注**：`doc.delete` 的 ⌘K 入口已在 v0.11.4 归入 `PALETTE_HIDDEN_IDS`（面板给不出 path/expectedHash） |
 
 ## 已接受的债（不再追踪）
 
