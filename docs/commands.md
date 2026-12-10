@@ -25,6 +25,7 @@
 | `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制） | 内部 | v0.4.1 |
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；M2 薄壳五项，M4 扩八项：主题/字号/栏宽/章节编号/字体/强调色/段首缩进/关于） | 内部 | M2 |
 | `editor.toggleSource` | — | 切换源码模式（显示/隐藏块 ID 等语法标记；只改装饰，不改文档） | 公共 | M1a |
+| `editor.focusMode` | — | 专注模式（隐藏侧栏/右栏/状态栏，只留正文；宿主 UI 意图，返回 `{action:"toggleFocusMode"}`） | 公共 | M4 |
 | `search.fullText` | query, limit? | 全库检索 | 公共 | M1b |
 | `link.insert` | sourceDoc, targetDoc, targetBlock?, text? | 插入标准文档链接 / 块引用；块地址首次引用经 block.freeze | 公共 | M1a |
 | `block.freeze` | doc, address | 冻结块 ID | 内部 | M1a |
@@ -32,6 +33,7 @@
 | `panel.toggleBacklinks` | — | 打开/关闭右侧反链面板（宿主 UI 意图） | 内部 | M1a |
 | `doc.rename` | path, newName | 重命名文件并重写全库链接 | 公共 | M1b |
 | `doc.move` | path, newFolder | 移动文件并重写全库链接 | 公共 | M1b |
+| `doc.delete` | path | **物理删除笔记**（不可恢复；写入闸门 actor/expectedHash） | 公共 | M4 |
 | `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1b |
 | `view.create` | folder, name, row_type? | 新建视图（v0.4.1 增可选 `row_type`，声明新建行的类型） | 公共 | M2 S5 |
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 S5 |
@@ -55,13 +57,12 @@
 
 | ID | 参数 | 作用 | 可见性 | 里程碑 |
 |---|---|---|---|---|
-| `doc.delete` | path | **物理删除笔记**（不可恢复；写入闸门 actor/expectedHash） | 公共 | M4 |
-| `editor.focusMode` | on? | 专注模式（隐藏侧栏/右栏/状态栏，只留正文） | 公共 | M4 |
 
 > 未注册的命令不得出现在命令面板（`command_list` 走 `registry()`），否则与「宿主可列出并执行全部命令」冲突（[debt.md](debt.md) B7）。
 
 ## 宿主 UI 行为（不新增命令）
 
+- **⌘F（文档内查找）vs ⌘⇧F（全库检索）**：⌘F 是 CodeMirror 6 `@codemirror/search` 的 `searchKeymap` 内建绑定，只在编辑器焦点内生效，打开编辑器内查找面板（不注册为命令）；⌘⇧F 是 `search.fullText` 全库检索命令（快捷键 `Cmd+Shift+F`），在任意焦点下触发宿主全局搜索面板。两者语义分界：⌘F 限当前文档文本，⌘⇧F 跨全库。
 - 文档标签的打开/切换/关闭是宿主导航 chrome，不触碰内核；切换/关闭前复用保存守卫（`flushBeforeNavigate`），不新增 `doc.close` 命令。
 - `文件 > 打开文件夹…` 与 `⌘O` 复用已登记的 `app.openVault`；`文件 > 关闭标签页` 由宿主执行，不是插件命令。
 - 侧栏/右侧面板开关是宿主布局状态；面板开关仍复用内部命令 `panel.toggleBacklinks`，侧栏开关不新增命令。

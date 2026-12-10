@@ -225,6 +225,7 @@ export default function App() {
   const [editorText, setEditorText] = useState("");
   const [editorFocus, setEditorFocus] = useState(false);
   const [sourceMode, setSourceMode] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
   const [conflictPath, setConflictPath] = useState<string | null>(null);
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
@@ -2478,9 +2479,34 @@ export default function App() {
       }
       return;
     }
+    if (id === "editor.focusMode") {
+      try {
+        const context = buildCommandContext(
+          selected,
+          docSession.ref.current?.coordinator?.isDirty() ?? false,
+        );
+        const value = await executeCommand(id, null, context);
+        if (
+          value &&
+          typeof value === "object" &&
+          (value as { action?: string }).action === "toggleFocusMode"
+        ) {
+          const next = !focusMode;
+          setFocusMode(next);
+          if (next) {
+            setSidebarCollapsed(true);
+            setPanelOpen(false);
+          }
+          setToast(next ? "专注模式" : "退出专注模式");
+          focusEditor();
+        }
+      } catch (e: unknown) {
+        setToast(errorText(e), "error");
+      }
+      return;
+    }
     if (id === "view.create") {
-      // v0.9.0：⌘K 入口此前落到兜底 executeCommand(id, null) → 内核 str_param 缺 folder/name
-      // → INVALID_PARAMS。侧栏「新建视图」在 0 视图时整段隐藏，这里是空库唯一入口。
+      // ⌘K 入口：createView 已正确传递 treeFolder 参数。
       await createView(treeFolder);
       return;
     }
@@ -3208,14 +3234,16 @@ export default function App() {
         )}
       </div>
 
-      <StatusBar
-        version={version}
-        vaultName={vault?.name ?? null}
-        index={indexInfo}
-        parseErrors={parseErrors}
-        saveState={saveStateText}
-        onOpenSettings={() => void openSettings()}
-      />
+      {!focusMode && (
+        <StatusBar
+          version={version}
+          vaultName={vault?.name ?? null}
+          index={indexInfo}
+          parseErrors={parseErrors}
+          saveState={saveStateText}
+          onOpenSettings={() => void openSettings()}
+        />
+      )}
 
       <SettingsPanel
         open={settingsOpen}

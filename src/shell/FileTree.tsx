@@ -988,69 +988,75 @@ export function FileTree({
         </div>
 
         {/*
-          v0.9.0：0 个视图时整段隐藏——此前空态占三行（「视图 0 / 暂无视图 / + 新建视图」），
-          而第三行是个必然失败的入口（App 硬编码 folder: "library"）。视图是二级索引，
-          没有就不该占位。新建视图改由 ⌘K 命令面板承担（已修好参数）。
+          v0.48/M4：0 个视图时显示空态（分区标题 + 新建按钮 + 提示），不隐藏整段——
+          空态让分区可发现，用户知道视图功能存在。v0.9.0 曾整段隐藏（占三行且入口必败），
+          但那是入口参数问题（已修好），不该连分区一起藏。
         */}
-        {views.length > 0 && (
-          <div className={styles.dbSection} data-db-section>
-            <div className={styles.secLabel}>
-              <span>视图</span>
-              <span className={styles.secCount}>{views.length}</span>
-            </div>
-            <ul className={styles.dbList} data-db-list>
-              {views.map((view) => (
-                <li key={view.path}>
-                  <button
-                    type="button"
-                    className={
-                      selected === view.path
-                        ? `${styles.dbItem} ${styles.dbItemSelected}`
-                        : styles.dbItem
-                    }
-                    data-db-view={view.path}
-                    aria-current={selected === view.path ? "true" : undefined}
-                    onClick={() =>
-                      onOpen({
-                        rel_path: view.path,
-                        kind: "md",
-                        size: 0,
-                        mtime_ms: 0,
-                        tags: [],
-                      })
-                    }
-                    title={`${view.name}（${view.layout}）`}
-                  >
-                    <span className={styles.dbIcon}>
-                      {view.layout === "board" ? <BoardIcon /> : <TableIcon />}
-                    </span>
-                    <span className={styles.dbName}>{view.name}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {onCreateView && (
-              <button
-                type="button"
-                className={styles.dbCreate}
-                disabled={currentFolder === ""}
-                title={
-                  currentFolder === ""
-                    ? "先在侧栏选一个文件夹（视图与它的新建行都会落在那里）"
-                    : `在「${currentFolder}」下新建视图`
-                }
-                onClick={() => {
-                  void onCreateView(currentFolder).then((path) => {
-                    if (path) onTestMarker?.("view_created", { path });
-                  });
-                }}
-              >
-                <PlusIcon size={14} />
-                新建视图
-              </button>
-            )}
+        <div className={styles.dbSection} data-db-section>
+          <div className={styles.secLabel}>
+            <span>视图</span>
+            <span className={styles.secCount}>{views.length}</span>
           </div>
-        )}
+          {views.length > 0 ? (
+            <>
+              <ul className={styles.dbList} data-db-list>
+                {views.map((view) => (
+                  <li key={view.path}>
+                    <button
+                      type="button"
+                      className={
+                        selected === view.path
+                          ? `${styles.dbItem} ${styles.dbItemSelected}`
+                          : styles.dbItem
+                      }
+                      data-db-view={view.path}
+                      aria-current={selected === view.path ? "true" : undefined}
+                      onClick={() =>
+                        onOpen({
+                          rel_path: view.path,
+                          kind: "md",
+                          size: 0,
+                          mtime_ms: 0,
+                          tags: [],
+                        })
+                      }
+                      title={`${view.name}（${view.layout}）`}
+                    >
+                      <span className={styles.dbIcon}>
+                        {view.layout === "board" ? <BoardIcon /> : <TableIcon />}
+                      </span>
+                      <span className={styles.dbName}>{view.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className={styles.empty} data-db-empty>
+              还没有视图。
+            </p>
+          )}
+          {onCreateView && (
+            <button
+              type="button"
+              className={styles.dbCreate}
+              disabled={currentFolder === ""}
+              title={
+                currentFolder === ""
+                  ? "先在侧栏选一个文件夹（视图与它的新建行都会落在那里）"
+                  : `在「${currentFolder}」下新建视图`
+              }
+              onClick={() => {
+                void onCreateView(currentFolder).then((path) => {
+                  if (path) onTestMarker?.("view_created", { path });
+                });
+              }}
+            >
+              <PlusIcon size={14} />
+              新建视图
+            </button>
+          )}
+        </div>
 
         {attachment && (
           <div className={styles.assetBar} role="status">

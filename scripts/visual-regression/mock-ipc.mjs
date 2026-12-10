@@ -167,10 +167,12 @@ export function mockIpcSource(platform = "darwin") {
     { id: "search.fullText", title: "全文检索", description: "全库检索正文与标题", visibility: "public", milestone: "M1b", shortcut: "Cmd+Shift+F", when: null, params: [], cancelable: false },
     { id: "doc.rename", title: "重命名", description: "重命名并更新引用它的链接", visibility: "public", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
     { id: "doc.move", title: "移动", description: "移动到别的文件夹并更新链接", visibility: "public", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "doc.delete", title: "删除笔记", description: "物理删除指定笔记（不可恢复）", visibility: "public", milestone: "M4", shortcut: null, when: null, params: [], cancelable: true },
     { id: "links.rewrite", title: "重写链接", description: "把指向旧路径的链接改为新路径", visibility: "internal", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
     { id: "doc.save", title: "保存", description: "保存当前文档", visibility: "internal", milestone: "M0", shortcut: "Cmd+S", when: null, params: [], cancelable: false },
     { id: "doc.reload", title: "重新载入", description: "放弃未保存修改，从磁盘重新读取", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
     { id: "editor.toggleSource", title: "切换源码模式", description: "显示或隐藏语法标记（只改显示）", visibility: "public", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "editor.focusMode", title: "专注模式", description: "隐藏侧栏/右栏/状态栏，只留正文", visibility: "public", milestone: "M4", shortcut: null, when: null, params: [], cancelable: false },
     { id: "link.insert", title: "插入链接", description: "插入指向文档或段落的链接", visibility: "public", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
     { id: "block.copyLink", title: "复制段链", description: "复制指向当前段落的链接", visibility: "public", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
     { id: "block.freeze", title: "固定段落编号", description: "给段落分配一个可被引用的固定编号", visibility: "internal", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
@@ -262,6 +264,9 @@ export function mockIpcSource(platform = "darwin") {
         const format = id === "export.docx" ? "docx" : "pdf";
         return { ok: true, value: { path: "/tmp/out/综述." + format, format } };
       }
+      // M4 新能力面：专注模式返回宿主意图，doc.delete 静默成功。
+      if (id === "editor.focusMode") return { ok: true, value: { action: "toggleFocusMode" } };
+      if (id === "doc.delete") return { ok: true, value: null };
       return { ok: true, value: null };
     },
     doc_read: (a) => ({

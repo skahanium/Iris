@@ -13,6 +13,7 @@ import {
   keymap,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { searchKeymap, search } from "@codemirror/search";
 import { markdown } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import {
@@ -509,6 +510,7 @@ export function DocEditor({
         // v0.7.0 S1：标准 Markdown 语法标记显隐（spec §3.1 v0.43）。让位给既有 widget
         // （表格 / 公式 / 图 / callout / 交叉引用 / 脚注 / 行尾 ID），源码模式一律原文。
         markerHideExtension(),
+        search({ top: true }),
         // v0.7.0 S3：HTML 注释折叠为徽记（不进入正文、导出不含）；原生 HTML 块按原文
         // 显示并标注（spec §3.1 v0.43 / §2.7.1）。
         htmlBlocksExtension(),
@@ -528,7 +530,7 @@ export function DocEditor({
           : []),
         sourceComp.of(sourceModeFacet.of(sourceMode)),
         numberingComp.of(headingNumberingFacet.of(headingNumbering)),
-        keymap.of([...defaultKeymap, ...historyKeymap]),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         // v0.7.0 S4：GFM 基座（表格 / 任务列表 / 删除线 / 自动链接）。刻意**不**用
         // lang-markdown 的 `markdownLanguage`——它额外带上下标与 emoji 短码，超出
         // spec §2.7.1 的构造清单；这里只挂 GFM 扩展。围栏内部语法高亮需要语言包，

@@ -559,6 +559,30 @@ pub fn registry() -> Vec<CommandDescriptor> {
             params: vec![],
             cancelable: false,
         },
+        // M4 新能力面（commands.md M4 登记）：物理删除笔记。
+        CommandDescriptor {
+            id: "doc.delete".into(),
+            title: "删除笔记".into(),
+            description: "物理删除指定笔记（不可恢复；写入闸门 actor/expectedHash）".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M4".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![param("path", "string", true)],
+            cancelable: true,
+        },
+        // M4 新能力面（commands.md M4 登记）：专注模式，宿主布局意图。
+        CommandDescriptor {
+            id: "editor.focusMode".into(),
+            title: "专注模式".into(),
+            description: "隐藏侧栏/右栏/状态栏，只留正文".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M4".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+        },
     ]
 }
 
@@ -644,6 +668,10 @@ pub fn execute(
             validate_md_path(path)?;
             session.delete_doc(path)?;
             Ok(Value::Null)
+        }
+        "editor.focusMode" => {
+            // 宿主布局意图：内核无 UI，返回 action 由外壳切换侧栏/右栏/状态栏可见性。
+            Ok(serde_json::json!({ "action": "toggleFocusMode" }))
         }
         "links.rewrite" => {
             let old_path = str_param(&params, "oldPath")?;
