@@ -1,15 +1,15 @@
 GUI 性能（release，测试钩子）
-date=2026-12-10T16:01:11Z
-head=7e8df96
+date=2026-12-10T16:27:13Z
+head=6a5a19c
 branch=branch-v0.11.8
-tree=eb819fd
+tree=c1e6591
 dirty=no
 machine=Apple M2 / 27.2.1
 profile=release
 fixture_links=sparse
 prewarmed=yes
-cold_start_input_ms=663
-memory_rss_kb=157280
+cold_start_input_ms=616
+memory_rss_kb=158096
 keystroke_p95_ms=21.00 samples=100
 
 已知偏差（v0.11.7 记录，勿在比较时忽略）：

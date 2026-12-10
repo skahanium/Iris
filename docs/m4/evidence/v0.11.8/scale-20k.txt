@@ -1,0 +1,15 @@
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running unittests src/lib.rs (target/release/deps/iris_core-b009227d32280a35)
+
+running 1 test
+test index::tests::scale_20k_docs_500mb_budget ... gen_20k: 1.67184825s
+scan_20k: 211.313125ms (20000 docs)
+index_20k: 72.38879725s
+outline_20k avg: 35.518µs; links_for_source_20k avg: 45.997µs
+properties_20k avg: 18.668µs
+search_20k p50_long=2.333417ms p95_long=2.640833ms; p50_mixed=2.462625ms p95_mixed=2.746667ms; short=970.304542ms
+index_size_20k: text=515894000B index=1395825856B ratio=2.71
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 303 filtered out; finished in 76.40s
+
