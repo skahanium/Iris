@@ -160,31 +160,36 @@
 }
 
 /*
- * 父子引导竖线（mockup `shared.css` 的 `.folder-pane .kids::before` 同构；spec §3.5
- * 「结构」v0.47）：渲染按父分组包一层 `.kids`，引导线画在**分组**上——一条线覆盖该父的
- * 全部后代（含嵌套子树），任意深度连续；按行画只能覆盖直接父级。
+ * P3-1：per-row 引导线段（替代 `.kids::before` 嵌套分组）。
  *
- * 线的 x = 父行 caret 的中线：`--depth`（父的层级）× `--tree-indent` + 行左内边距
- * `--sp-1` + caret 半宽 `--sp-2`。`bottom: var(--sp-2)` 让线止于最后一个子行的文字中线
- * 附近（mockup 口径），不顶到下一组。
+ * 每行按祖先深度画线段：continuing（非最后后代）= 行高 + 间隙；tail（最后后代）= 行高 - 8px。
+ * x = `--sp-1` + `--guide-depth` × `--tree-indent` + `--sp-2`（与旧 `.kids::before` 同公式）。
  */
-.kids {
+.rowWithGuides {
   position: relative;
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--sp-px);
-  flex: none;
 }
 
-.kids::before {
-  content: "";
+.guideLine,
+.guideTail {
   position: absolute;
-  top: 0;
-  bottom: var(--sp-2);
-  left: calc(var(--sp-1) + var(--depth) * var(--tree-indent) + var(--sp-2));
   width: 2px;
   background: var(--line);
   pointer-events: none;
+  z-index: 0;
+}
+
+.guideLine {
+  top: 0;
+  height: calc(var(--row-h) + var(--sp-px));
+}
+
+.guideTail {
+  top: 0;
+  height: calc(var(--row-h) - var(--sp-2));
 }
 
 .focusBack {

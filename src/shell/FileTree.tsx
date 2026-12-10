@@ -2,8 +2,8 @@
 // 下格文件清单、中间一条可拖拽细线，见 spec §3.2「文件树（v0.46 修订）」）。
 // 数据来自全库 file_list；排序 / 筛选 / 展开态等能力在此层收口。
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { FileEntry } from "../ipc/bindings/FileEntry";
 import type { ScanWarning } from "../ipc/bindings/ScanWarning";
 import {
@@ -57,21 +57,26 @@ type Row =
  * 与 `tree-row-${index}` 都按扁平索引；这里只把「谁是谁的子行」按 depth 还原成层级，供渲染包
  * `.kids` 分组（父子引导竖线画在分组上，一条线覆盖该父的全部后代，任意深度连续）。
  */
-type TreeNode = { row: Row; index: number; kids: TreeNode[] };
-
-function nestRows(rows: Row[]): TreeNode[] {
-  const roots: TreeNode[] = [];
-  const stack: TreeNode[] = [];
-  rows.forEach((row, index) => {
-    const node: TreeNode = { row, index, kids: [] };
-    while (stack.length > 0 && stack[stack.length - 1].row.depth >= row.depth) {
-      stack.pop();
-    }
-    if (stack.length === 0) roots.push(node);
-    else stack[stack.length - 1].kids.push(node);
-    stack.push(node);
-  });
-  return roots;
+/**
+ * P3-1：per-row 引导线段——替代 `.kids::before` 的嵌套分组。
+ *
+ * 行 `i`（depth `d`）在每个祖先深度 `a < d` 处画一条线段：
+ * - tail（最后一行后代）：短线段 `calc(var(--row-h) - var(--sp-2))`（止于文字中线附近）
+ * - continuing（非最后）：长线段 `calc(var(--row-h) + var(--sp-px))`（桥接行间距隙）
+ */
+function guideDepths(
+  rows: Row[],
+  index: number,
+): { depth: number; tail: boolean }[] {
+  const d = rows[index]?.depth ?? 0;
+  const result: { depth: number; tail: boolean }[] = [];
+  for (let a = 0; a < d; a++) {
+    // 判断是否是祖先深度 a 的最后一个后代：
+    // 向下扫描，若下一行 depth <= a，则当前行是尾部
+    const isTail = index + 1 >= rows.length || rows[index + 1].depth <= a;
+    result.push({ depth: a, tail: isTail });
+  }
+  return result;
 }
 
 export interface FileTreeProps {
@@ -687,23 +692,29 @@ export function FileTree({
       />
     );
 
-  /** 递归渲染：行 + 其子行分组（`.kids` 上的 `::before` 就是父子引导竖线）。 */
-  const renderNode = (node: TreeNode): ReactNode => (
-    <Fragment key={`${node.row.kind}-${node.row.id}`}>
-      {renderRow(node.row, node.index)}
-      {node.kids.length > 0 && (
-        <div
-          className={styles.kids}
-          role="group"
-          style={{ "--depth": Math.min(node.row.depth, 8) } as CSSProperties}
-        >
-          {node.kids.map(renderNode)}
-        </div>
-      )}
-    </Fragment>
-  );
-
-  const nestedRows = useMemo(() => nestRows(rows), [rows]);
+  /**
+   * P3-1：per-row 引导线 + 行渲染（替代 `.kids` 嵌套分组）。
+   * 每行渲染引导线段 span（按祖先深度），再渲染行本身。
+   */
+  const renderRowWithGuides = (row: Row, index: number) => {
+    const guides = guideDepths(rows, index);
+    return (
+      <div key={`${row.kind}-${row.id}`} className={styles.rowWithGuides}>
+        {guides.map(({ depth, tail }) => {
+          // x = sp-1 + depth × tree-indent + sp-2（与旧 .kids::before 同公式）
+          const left = 4 + Math.min(depth, 8) * 14 + 8;
+          return (
+            <span
+              key={`g-${depth}`}
+              className={tail ? styles.guideTail : styles.guideLine}
+              style={{ left: `${left}px` }}
+            />
+          );
+        })}
+        {renderRow(row, index)}
+      </div>
+    );
+  };
 
   /*
    * v0.9.0 S9：单窗格后只剩一个「排序与更多」菜单，**文件夹排序与文件排序都在里面**
@@ -972,7 +983,7 @@ export function FileTree({
               if (cursor === null && rows[0]) setCursor(rows[0].id);
             }}
           >
-            {nestedRows.map(renderNode)}
+            {rows.map(renderRowWithGuides)}
             {/*
               v0.9.0：判据从「rows.length === 1」（假定根行恒在）改为按**可见文件行数**判定。
               文件夹行不受 query 过滤，所以「rows 里有几行」并不代表「筛到了东西」——

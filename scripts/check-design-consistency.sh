@@ -970,7 +970,7 @@ REGION_LINES = {
 }
 # `background` 画的 1–2px 块：只有非结构性用途放行（控件轨道 / 菜单内分隔 / 树父子引导竖线）。
 BG_LINE_OK = re.compile(
-    r"(?:\.menuSep|\.kids::before|\.indexTrack|\.progressTrack"
+    r"(?:\.menuSep|\.kids::before|\.guideLine|\.guideTail|\.indexTrack|\.progressTrack"
     r"|::-webkit-slider-runnable-track|::-moz-range-track)"
 )
 LINE_TOKEN_RE = re.compile(r"var\(\s*--(?:line|hairline)\b")

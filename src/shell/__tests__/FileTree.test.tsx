@@ -220,22 +220,25 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     expect(names()).toEqual(["sub/fig.png", "sub/x.md", "a.md"]);
   });
 
-  it("子行按父分组包 .kids（v0.10.0 父子引导竖线的载体）", () => {
+  it("子行有 per-row 引导线段（P3-1 替代 .kids 嵌套分组）", () => {
     setup();
-    // 默认展开一级：sub 下的两个文件应落在 sub 的分组里，分组本身是 role=group（不是 treeitem）
-    const groups = screen.getAllByRole("group");
-    expect(groups).toHaveLength(1);
-    const inGroup = [...groups[0].querySelectorAll("[data-file-path]")].map((n) =>
-      n.getAttribute("data-file-path"),
-    );
-    expect(inGroup).toEqual(["sub/x.md", "sub/fig.png"]);
-    // 父文件夹行在分组**之外**（引导线画在分组上，覆盖该父的全部后代）
-    expect(groups[0].querySelector("[data-folder-row]")).toBeNull();
-    // 根层文件不属于任何分组
+    // 默认展开一级：sub 下的两个文件有引导线段（depth 0 的祖先）
+    const subX = document.querySelector('[data-file-path="sub/x.md"]');
+    const subFig = document.querySelector('[data-file-path="sub/fig.png"]');
+    expect(subX).not.toBeNull();
+    expect(subFig).not.toBeNull();
+    // 每行包裹在 rowWithGuides 容器中，有引导线 span
+    const rowWithGuides = subX?.closest("[class*='rowWithGuides']");
+    expect(rowWithGuides).not.toBeNull();
+    // 引导线 span 存在（guideLine 或 guideTail）
+    const guides = rowWithGuides?.querySelectorAll("[class*='guide']");
+    expect(guides!.length).toBeGreaterThan(0);
+    // 根层文件（a.md）无引导线（depth 0 无祖先）
     const rootFile = document.querySelector('[data-file-path="a.md"]');
-    expect(rootFile?.closest('[role="group"]')).toBeNull();
-    // 分组带父层级（引导线的 x 由它算出）
-    expect(groups[0].getAttribute("style")).toContain("--depth: 0");
+    const rootGuides = rootFile
+      ?.closest("[class*='rowWithGuides']")
+      ?.querySelectorAll("[class*='guide']");
+    expect(rootGuides!.length).toBe(0);
   });
 
   it("all: 前缀搜全库并平铺（此前只在当前文件夹里放开作用域）", () => {
