@@ -58,8 +58,26 @@
 
 ## 5. 完成状态
 
-（开工后逐步更新）
+| 组 | 状态 | 交付物 |
+|---|---|---|
+| M0 文档先行 | ✅ 完成 | m3f 冲突修正 / docs/m4/ / ADR-0036+0037 / spec v0.48 / commands 登记 |
+| M1 设计语言修订 | ✅ 完成 | 面差判据 / hover 极性 / 焦点环 / 壳色 / 数据表格结构线 |
+| M2 设置面板扩项 | ✅ 完成 | fontProse / accentColor / paragraphIndent |
+| M3 字体随包 | ✅ 完成 | NotoSerifSC + fetch 泛化 + typst 模板 + @font-face/CSP |
+| M4a 删除笔记 | ✅ 完成 | doc.delete + UI 入口 + 确认框 |
+| M4b ⌘F + 空态 + focusMode | ✅ 完成 | @codemirror/search / 视图 0 空态 / editor.focusMode |
+| M5 门禁补强 | ✅ 完成 | 规则 24（CALLOUT_TYPES）/ 规则 25（事件对拍）/ 规则 26（值级对拍） |
+| M6 测试与债务 | ✅ 部分完成 | C5（命令面板测试）/ C7（几何断言）/ C8（防抖竞态）/ B27（证据 README） |
+| M7 收口项 | 🔄 进行中 | 动效审计 ✅ / 深色主题 ✅ / a11y ✅ / 截图回归（1440/1024 缺口）/ 性能债 / dogfood |
 
 ## 6. 已知残余
 
-（开工后逐步记录）
+| 项 | 说明 | 影响 | 后续 |
+|---|---|---|---|
+| 截图回归 1440/1024 | 基线只覆盖 1200×800 / 800×560，1440/1024 从未拍过 | 视觉回归覆盖不全 | 推 M5 或 v1.1 |
+| C6 零测试模块 | 18-19 个模块零测试（motion.ts / recentVaults.ts / BoardPane.tsx 等） | 测试覆盖缺口 | 推 M5 |
+| C24 脚本归档 | 44 个无调用方脚本未归档 | 脚本目录臃肿 | 推 M5 |
+| 性能债 | 大库虚拟化（FileTree / 表格）+ 击键增量树（blockIds.ts → syntaxTree） | 大库性能 | 推 M5 |
+| 16ms 帧预算 | 发布门未建（perf-gui.sh --strict 或新脚本） | 性能验收 | 推 M5 |
+| dogfood 一周 | 真实使用日志未收集 | 演示交付物 | 推 M5 |
+| 黄金样例重生成 | 需 NotoSerifSC-VF.ttf 下载（sha256 待填） | 导出验收 | 推 M5 |
