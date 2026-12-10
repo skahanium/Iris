@@ -8,6 +8,11 @@ dist/
 
 .playwright-mcp/
 
+# Brooks-Lint 审计工具的本地运行历史（每次审计追加一条 {date, mode, score, findings, scope}）。
+# 是**本机审计记录**而非项目状态：不入库，但也不该让发布门的脏树守卫拒绝执行
+# （`gates.sh` 的 DIRTY 取 `git status --porcelain`，未跟踪文件同样算脏）。
+.brooks-lint-history.json
+
 # M3 导出随包依赖（版本真相 = scripts/export-pins.json，由 scripts/fetch-export-deps.sh 获取）
 deps/
 
