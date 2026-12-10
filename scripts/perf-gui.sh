@@ -223,13 +223,16 @@ if [ -z "$OUT" ]; then
 fi
 
 mkdir -p "$OUT"
+# 注意：本 heredoc **不引号**（要展开 $VAR），所以正文里不能出现反引号——否则会被
+# 当成命令替换执行（v0.11.7 第一版在说明里写了 setTimeout 的反引号，实跑报
+# "syntax error near unexpected token `...'" 且把 $LINKS 判成 unbound）。
 cat >"$OUT/perf-gui.txt" <<EOF
 GUI 性能（${PROFILE}，测试钩子）
 date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 $(evidence_meta_lines)
 machine=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown) / $(sw_vers -productVersion 2>/dev/null || echo unknown)
 profile=$PROFILE
-fixture_links=$LINKS
+fixture_links=${LINKS}
 prewarmed=$([ "$PREWARM" -eq 1 ] && echo yes || echo no)
 cold_start_input_ms=$COLD_MS
 memory_rss_kb=$MEM_KB
@@ -237,15 +240,15 @@ $P95_LINE
 
 已知偏差（v0.11.7 记录，勿在比较时忽略）：
   input_inject_delay_ms=50
-    cold_start_input_ms 含 src/App.tsx:3093 的 `setTimeout(..., 50)`——editor_ready 之后
+    cold_start_input_ms 含 src/App.tsx:3093 的 setTimeout(..., 50)——editor_ready 之后
     延后一拍再注入字符（selectDoc 的 navLock 在 onReady 之后才归 idle）。因此该值相对
     「到可输入」的系统性偏高约 50ms；跨版本比较时口径一致，但不要当成绝对值。
   memory_sampling=启动后 0.2s 的进程树 RSS
     不是稳态值——此刻缓存尚冷。600MB 预算（spec §4.1）在此口径下判定。
-  keystroke_p95 = keydown→rAF（输入延迟，spec §4.1 硬门槛 <50ms）
-    **不是** spec §4.2 的 16ms 帧预算（keydown→paint）——后者全仓仍无任何采样，
+  keystroke_p95 = keydown 到 rAF（输入延迟，spec §4.1 硬门槛 <50ms）
+    **不是** spec §4.2 的 16ms 帧预算（keydown 到 paint）——后者全仓仍无任何采样，
     两者按 spec §4.2 禁止互相替代。
-  冷启动 vault 为 gen-vault.mjs 生成的 2k 真实形状语料（links=$LINKS）；
+  冷启动 vault 为 gen-vault.mjs 生成的 2k 真实形状语料（links=${LINKS}）；
   输入延迟 vault 为其中 1 篇 3 万字长文（含公式 / 表格 / mermaid / callout / 脚注）。
 
 说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 档需 perf-probe 特性构建；
