@@ -30,7 +30,7 @@
 - 可访问性收口（a11y 树形状复核）
 - 截图回归（1440/1024 长期基线缺口）
 - CJK / 页边槽 / 字体栈细节
-- **16ms 帧预算发布门** + 视图查询 20k 转硬门槛
+- 16ms 帧预算（**目标线**，spec §4.2；当前无测量，见 [debt.md](../debt.md)）+ 视图查询 20k 转硬门槛
 - 门禁规则 24–26 + B38/B39 + G4/G6
 - 测试缺口 C5–C8 + 债务收口 B27/C24
 - 一周真实 dogfood + 日志
@@ -59,6 +59,6 @@
 - `node scripts/visual-regression.mjs --update` + `--threshold 0` 复验 OK=60
 - `node scripts/manual-acceptance-v0.11.0.mjs`（M4 断言清单）
 - `bash scripts/check-design-consistency.sh --self-test`（新规则正负向夹具）
-- 16ms 帧预算发布门
+- 16ms 帧预算（目标线；**当前无 keydown→paint 测量，不构成可验收承诺**）
 - 黄金样例三件套重生成后对拍
 - 一周真实 dogfood + 日志

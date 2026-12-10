@@ -394,7 +394,7 @@ columns: [title, authors, year, rating, status]
 
 ## 4. 性能预算
 
-预算分两层：**硬门槛**（超出即缺陷）与**目标线**（M1–M3 记录趋势，M4 发布门）。
+预算分两层：**硬门槛**（超出即缺陷）与**目标线**（只记录趋势，不阻断发布）。
 
 ### 4.1 硬门槛（超出即缺陷；阶段验收与夜间检查均以之判定）
 
@@ -411,7 +411,7 @@ columns: [title, authors, year, rating, status]
 | 资源 | 常驻内存（2k 笔记） | < 600MB |
 | 资源 | `.iris/` 索引体积 | < 文本体积 × 3 |
 
-### 4.2 目标线（M1–M3 不判缺陷，M4 为发布门）
+### 4.2 目标线（记录趋势，不判缺陷、不阻断发布）
 
 | 项 | 目标 |
 |---|---|
@@ -419,6 +419,7 @@ columns: [title, authors, year, rating, status]
 | 单文档属性读取 | P95 < 16ms（2k 笔记 vault；M1b 起记录，不判缺陷） |
 
 - 输入延迟口径：keydown 到下一帧（requestAnimationFrame）；与 16ms 帧预算分开测量，不能互相替代。
+- **帧预算当前无任何测量**（v0.11.4 订正）：全仓没有 keydown→paint 的采样。v0.11.0 曾加 `assert p95 < 16`，但它拿**输入延迟**（keydown→rAF）冒充帧预算（keydown→paint）——正是本条禁止的互相替代；v0.11.3 已移除该断言。本表头此前写「M4 为发布门」，与同节回归规则「目标线项只记录趋势，不阻断」自相矛盾，现统一为后者。缺口登记于 [debt.md](debt.md)。
 - 基准机：macOS（M1 级）与 Windows（v1.1 前指定），见 [platforms.md](platforms.md) §5。
 - 测量：release 构建 + 固定基准脚本（`crates/iris-core/benches/m0.rs`），每次发布记录分平台数值。
 - 口径：
@@ -428,7 +429,7 @@ columns: [title, authors, year, rating, status]
   - **搜索（M1b FTS）**：全文索引按块一行（块文本，与原文同源）；文档标题走 `documents.title` 单独匹配、不重复入 FTS。frontmatter 不入索引；Markdown 语法标记（fence/`$$`/ATX/列表/引用前缀等）**不产生检索命中**——候选可含原文标记，命中判定与 snippet 一律以剥离标记后的纯文本为准，代码内容可检索。短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并在结果标 `short_query`，不冒充 FTS 达标。匹配按 ASCII 大小写不敏感（与 SQLite `lower()`/`LIKE` 同口径），Unicode 等价形不折叠；结果数上限 50。
   - **视图查询**：从 `view_query` 进入到返回（含行集装配、谓词求值、排序与序列化），不含索引首次构建；`limit: 200` 与无 `limit` 两种形态分别记录，后者受 5000 行服务端上限约束。测量脚本为 `scripts/perf-views.sh --full`（release，`view_perf.rs` 断言阈值即预算本身，不再使用防退化宽松上界）。
 - 回归规则：**硬门槛项**回归 >10% 阻断发布并使夜间检查红；**目标线项**只记录趋势，不阻断。
-- **执行门禁**：`scripts/perf-gui.sh --strict` 对冷启动、常驻内存与输入 P95 做断言（debug 测试钩子；release 结论仍以 `perf-release-blackbox.sh` 为准）。规模项由夜间 `scale_20k_docs_500mb_budget` 生成约 500MB 文本并断言 `.iris/` < 文本 ×3。视图查询由夜间 `scripts/perf-views.sh --full` 断言。默认运行只记录观察值，不冒充达标。
+- **执行门禁**：`scripts/perf-gui.sh --strict` 对冷启动、常驻内存与输入 P95 做断言（debug 测试钩子；release 结论仍以 `scripts/archive/perf-release-blackbox.sh` 为准——该脚本已于 v0.11.0 的 C24 归档中移入 `scripts/archive/`，要用需先移回 `scripts/`）。规模项由夜间 `scale_20k_docs_500mb_budget` 生成约 500MB 文本并断言 `.iris/` < 文本 ×3。视图查询由夜间 `scripts/perf-views.sh --full` 断言。默认运行只记录观察值，不冒充达标。
 
 ## 5. 兼容性与迁移
 

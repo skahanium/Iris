@@ -47,7 +47,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 evidence_guard_clean_tree || exit 2
 PROFILE="${IRIS_PERF_PROFILE:-debug}"
 if [ "$PROFILE" != "debug" ]; then
-  echo "perf-gui 依赖 debug 测试钩子，仅支持 debug；release 端到端用 scripts/perf-release-blackbox.sh（当前 PARTIAL）" >&2
+  echo "perf-gui 依赖 debug 测试钩子，仅支持 debug；release 端到端用 scripts/archive/perf-release-blackbox.sh（v0.11.0 的 C24 归档已移入 archive/，要用需先移回 scripts/；当前 PARTIAL）" >&2
   exit 2
 fi
 APP="$ROOT/target/debug/iris-app"
@@ -212,7 +212,7 @@ prewarmed=$([ "$PREWARM" -eq 1 ] && echo yes || echo no)
 cold_start_input_ms=$COLD_MS
 memory_rss_kb=$MEM_KB
 $P95_LINE
-说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 端到端见 perf-release-blackbox.sh（PARTIAL 时不以 debug 冒充）。
+说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 端到端见 scripts/archive/perf-release-blackbox.sh（已归档；PARTIAL 时不以 debug 冒充）。
 $OK_LINE
 EOF
 echo "证据：${OUT}/perf-gui.txt"

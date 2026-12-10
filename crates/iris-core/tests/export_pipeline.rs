@@ -36,10 +36,30 @@ fn require_deps() -> PathBuf {
         p.display()
     );
     check_pandoc(&p).expect("Pandoc 版本校验");
+    // v0.11.4：校验 pins 里声明的**全部**字体，而非只查 NotoSansSC-VF.ttf。
+    // v0.11.0 把 `Noto Serif SC` 加进 `typst-template.typ` 的首选族名并加入 pins，
+    // 而这里只断言无衬线一款——缺衬线时测试照常进入 PDF 编译，再以「未知字体族告警
+    // 按失败处理」的形式炸在 compile_pdf 里，而不是这条可执行的前置提示。
+    let pins = fs::read_to_string(repo_root().join("scripts/export-pins.json"))
+        .expect("读取 scripts/export-pins.json");
+    let pins: serde_json::Value =
+        serde_json::from_str(&pins).expect("export-pins.json 不是合法 JSON");
+    let fonts = pins
+        .get("fonts")
+        .and_then(|v| v.as_object())
+        .expect("export-pins.json 缺 fonts 对象");
     assert!(
-        repo_root().join("deps/fonts/NotoSansSC-VF.ttf").is_file(),
-        "缺少随包字体（先运行 bash scripts/fetch-export-deps.sh）"
+        !fonts.is_empty(),
+        "export-pins.json 的 fonts 为空——没有可校验的字体"
     );
+    for name in fonts.keys() {
+        let path = repo_root().join("deps/fonts").join(name);
+        assert!(
+            path.is_file(),
+            "缺少随包字体 {name}：{}（先运行 bash scripts/fetch-export-deps.sh）",
+            path.display()
+        );
+    }
     p
 }
 

@@ -52,7 +52,7 @@
 
 ### 性能与发布
 
-- 16ms 帧预算发布门（`perf-gui.sh --strict` 或新脚本）
+- 16ms 帧预算（目标线；需新增 keydown→paint 采样脚本——**当前不存在**）
 - 黄金样例三件套重生成后对拍（`accept-m3-export.sh`）
 - 一周真实 dogfood + 日志（`docs/m4/results.md`）
 
@@ -78,8 +78,8 @@
 | C6 零测试模块 | ✅ 部分完成（motion + recentVaults 共 13 个测试） | — | — |
 | C24 脚本归档 | ✅ 已完成（32 个脚本归档 + README） | — | — |
 | 性能债 | 🔄 进行中（blockIds LRU + syntaxTree 已完成；FileTree 虚拟化 v0.11.2 进行中） | 大库性能 | v0.11.2/v0.11.3 |
-| 16ms 帧预算 | ✅ 已完成（perf-gui.sh --strict 加帧预算断言） | — | — |
+| 16ms 帧预算 | ❌ 未实现：v0.11.0 加的 `assert p95 < 16` 拿输入延迟（keydown→rAF）冒充帧预算（keydown→paint），v0.11.3 已移除；全仓无 keydown→paint 测量 | 目标线无趋势可记录 | 需新增采样脚本（见 [debt.md](../debt.md)） |
 | dogfood 一周 | ✅ 已创建（docs/m4/dogfood.md） | — | — |
-| 黄金样例重生成 | ✅ 已完成（v0.11.1/p1-golden：sha256 填入 + 三件套更新） | — | — |
+| 黄金样例重生成 | ❌ 未完成：`expected/fixture.pdf` 未随 `typst-template.typ` 的字体栈变更重生成（入库 PDF 的 `/CreationDate` 是 2026-12-05、嵌入字体无 NotoSerifSC；区间内唯一变化的黄金产物是 `fixture.docx`，且字节数不变） | 字体就位时黄金对拍必红 / 字体未就位时整体 SKIP | 字体就位后跑 `accept-m3-export.sh --update` + 人工复核（见 [debt.md](../debt.md)） |
 | P3 FileTree 虚拟化 | `.kids` 嵌套组需 DOM 结构重构，超出补丁范围 | 大库性能 | 需独立规划 |
 | P4 ViewPane 表格虚拟化 | 同上 | 大视图性能 | 需独立规划 |
