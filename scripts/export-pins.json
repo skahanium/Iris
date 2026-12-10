@@ -22,7 +22,7 @@
     },
     "NotoSerifSC-VF.ttf": {
       "url": "https://github.com/notofonts/noto-cjk/raw/main/Serif/Variable/TTF/Subset/NotoSerifSC-VF.ttf",
-      "sha256": "",
+      "sha256": "5326cfb097e3ab26fcb39329752b5c0a439bf8d5c4649520e4b492939c352a09",
       "license": "OFL-1.1",
       "note": "Noto Serif SC 可变字体（glyf 轮廓，v0.11.0/M4 随包衬线子集）；正文与标题的衬线字体，配合 @font-face 前端加载与 typst 导出"
     }
