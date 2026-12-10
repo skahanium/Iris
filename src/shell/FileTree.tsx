@@ -179,6 +179,9 @@ export function FileTree({
   const newFolderInputRef = useRef<HTMLInputElement>(null);
   const markerRef = useRef(onTestMarker);
   markerRef.current = onTestMarker;
+  // P3-2：窗口化滚动追踪
+  const [scrollTop, setScrollTop] = useState(0);
+  const [containerHeight, setContainerHeight] = useState(0);
 
   const root = useMemo(
     () => buildFolderTree(entries, folders, { folderSort, folderReverse }),
@@ -696,6 +699,52 @@ export function FileTree({
    * P3-1：per-row 引导线 + 行渲染（替代 `.kids` 嵌套分组）。
    * 每行渲染引导线段 span（按祖先深度），再渲染行本身。
    */
+  // P3-2：窗口化——只渲染可见行 + overscan
+  // jsdom 测试环境 clientHeight=0 → 渲染全量（回退）
+  const ROW_H = 32; // --row-h token 值
+  const OVERSCAN = 5;
+  const visibleRange = useMemo(() => {
+    if (containerHeight <= 0 || rows.length <= 30) {
+      // jsdom / 少量行：渲染全量
+      return { start: 0, end: rows.length };
+    }
+    const start = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
+    const end = Math.min(
+      rows.length,
+      Math.ceil((scrollTop + containerHeight) / ROW_H) + OVERSCAN,
+    );
+    return { start, end };
+  }, [scrollTop, containerHeight, rows.length]);
+
+  // 滚动事件（rAF 节流）
+  const scrollRafRef = useRef(0);
+  const handleScroll = useCallback(() => {
+    if (scrollRafRef.current) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = 0;
+      const el = treeRef.current;
+      if (!el) return;
+      setScrollTop(el.scrollTop);
+      setContainerHeight(el.clientHeight);
+    });
+  }, []);
+
+  // 初次挂载 + 窗口变化时测量容器高度
+  useEffect(() => {
+    const el = treeRef.current;
+    if (!el) return;
+    setContainerHeight(el.clientHeight);
+    // jsdom 无 ResizeObserver — 回退到 window.resize
+    if (typeof ResizeObserver === "undefined") {
+      const onResize = () => setContainerHeight(el.clientHeight);
+      window.addEventListener("resize", onResize);
+      return () => window.removeEventListener("resize", onResize);
+    }
+    const ro = new ResizeObserver(() => setContainerHeight(el.clientHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const renderRowWithGuides = (row: Row, index: number) => {
     const guides = guideDepths(rows, index);
     return (
@@ -979,11 +1028,27 @@ export function FileTree({
               activeIndex >= 0 ? `tree-row-${activeIndex}` : undefined
             }
             onKeyDown={handleKeyDown}
+            onScroll={handleScroll}
             onFocus={() => {
               if (cursor === null && rows[0]) setCursor(rows[0].id);
             }}
           >
-            {rows.map(renderRowWithGuides)}
+            {(() => {
+              const { start, end } = visibleRange;
+              const topPad = start * (ROW_H + 1); // +1 for gap
+              const bottomPad = (rows.length - end) * (ROW_H + 1);
+              return (
+                <>
+                  {topPad > 0 && (
+                    <div style={{ height: topPad, flex: "none" }} aria-hidden="true" />
+                  )}
+                  {rows.slice(start, end).map((row, i) => renderRowWithGuides(row, start + i))}
+                  {bottomPad > 0 && (
+                    <div style={{ height: bottomPad, flex: "none" }} aria-hidden="true" />
+                  )}
+                </>
+              );
+            })()}
             {/*
               v0.9.0：判据从「rows.length === 1」（假定根行恒在）改为按**可见文件行数**判定。
               文件夹行不受 query 过滤，所以「rows 里有几行」并不代表「筛到了东西」——
