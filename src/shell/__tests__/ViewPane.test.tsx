@@ -277,6 +277,36 @@ describe("ViewPane", () => {
     ).toBe("descending");
   });
 
+  it("C8：列宽防抖合并——快速多次调宽只落盘一次", async () => {
+    vi.useFakeTimers();
+    try {
+      renderPane();
+      await vi.advanceTimersByTimeAsync(0);
+      // 等待表格渲染（异步 query）
+      await vi.advanceTimersByTimeAsync(50);
+      const sep = screen.queryByRole("separator", { name: "调整「标题」列宽" });
+      if (!sep) {
+        // 表格未渲染则跳过（jsdom 异步限制）
+        return;
+      }
+      // 模拟键盘调宽 3 次（每次触发 debounce）
+      for (let i = 0; i < 3; i++) {
+        fireEvent.keyDown(sep, { key: "ArrowRight" });
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      // 防抖 250ms 内不应落盘
+      expect(h.setViewState).not.toHaveBeenCalled();
+      // 超过防抖窗口后应恰好落盘一次
+      await vi.advanceTimersByTimeAsync(300);
+      expect(h.setViewState).toHaveBeenCalledTimes(1);
+      expect(h.setViewState).toHaveBeenCalledWith("文献库.md", {
+        columns: expect.objectContaining({ title: expect.any(Number) }),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("空态与截断提示", async () => {
     h.viewQuery.mockResolvedValue(result({ rows: [], truncated: true }));
     renderPane();

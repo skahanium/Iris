@@ -43,14 +43,24 @@ describe("SettingsPanel", () => {
     expect(within(dialog).queryByText(/M4/)).toBeNull();
     expect(within(dialog).getByRole("slider", { name: "正文字号" })).toBeTruthy();
     expect(within(dialog).getByRole("slider", { name: "正文栏宽" })).toBeTruthy();
-    await waitFor(() =>
-      expect(props.onMarker).toHaveBeenCalledWith("settings_geometry", {
-        tab: "appearance",
-        viewport: expect.any(Object),
-        panel: expect.any(Object),
-        controls: expect.any(Array),
-      }),
-    );
+    await waitFor(() => {
+      const marker = props.onMarker as ReturnType<typeof vi.fn>;
+      const call = marker.mock.calls.find(
+        (c: unknown[]) => c[0] === "settings_geometry",
+      );
+      expect(call).toBeDefined();
+      const data = call![1] as {
+        tab: string;
+        viewport: { w: number; h: number };
+        panel: { x: number; y: number; w: number; h: number } | null;
+        controls: { key: string }[];
+      };
+      expect(data.tab).toBe("appearance");
+      expect(data.viewport.w).toBeGreaterThan(0);
+      expect(data.panel).not.toBeNull();
+      // C7 修复：断言 controls 非空（此前 expect.any(Array) 匹配空数组，断言空转）
+      expect(data.controls.length).toBeGreaterThan(0);
+    });
   });
 
   it("改主题/字号/栏宽只提交补丁", () => {
