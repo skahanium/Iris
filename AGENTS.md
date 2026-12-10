@@ -18,7 +18,7 @@
 
 ## 版本与分支纪律
 
-- 当前版本：**0.11.4**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`scripts/check-version.sh` 负责校验五处。
+- 当前版本：**0.11.5**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`scripts/check-version.sh` 负责校验五处。
 - **每一次新建分支都必须是版本分支**，命名 **`branch-vMAJOR.MINOR.PATCH`**（v0.9.1 起；此前是裸 `vMAJOR.MINOR.PATCH`）；禁止 `feature/*`、`fix/*`、`m1/*` 等主题分支。版本与里程碑的映射见 [docs/roadmap.md](docs/roadmap.md) §1.3。
 - **为什么带 `branch-` 前缀**：裸 `vX.Y.Z` 与同名 tag 冲突，**所有**裸引用都会报 `refname is ambiguous`——v0.4.0 即如此，v0.4.1 起靠「打完 tag 删分支」绕开；但删分支只是回避，v0.9.0 发布时删 `v0.6.2` 仍实测报 `dst refspec v0.6.2 matches more than one`，打 tag 时也报 `refname 'v0.9.0' is ambiguous`。前缀从结构上消除歧义，`scripts/check-version.sh` 对旧式裸名**硬失败**（不再静默回退到 Cargo 版本——那会让规则形同虚设）。
 - 大版本、小版本、补丁版本一律新建对应版本分支；分支名即该分支要交付的目标版本。

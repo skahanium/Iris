@@ -90,18 +90,39 @@ verify() {
   fi
 }
 
-# download <url> <目标>：临时名 + 原子改名。
+# download <url> <目标>：稳定临时名 + 断点续传 + 原子改名。
 download() {
-  local url="$1" dest="$2" tmp mirror
-  tmp="$dest.part.$$"
-  rm -f "$tmp"
+  local url="$1" dest="$2"
+  local tmp mirror attempt before after
+  # v0.11.5：**稳定临时名 + 断点续传**。此前是 `$dest.part.$$` 且每次尝试前
+  # `rm -f "$tmp"`、失败后也 `rm -f "$tmp"`，curl 用 `--retry 2`（重试 = 从头再来）——
+  # 随包字体 25 MB 在慢链路上（实测 ghfast.top 约 30 KB/s）必然撞 `--max-time 600`
+  # （25 MB / 30 KB/s ≈ 830 s），于是每次都归零重来，永远下不完。v0.11.4 收口当天
+  # 就撞上了：20.98/25.1 MB 处超时，重试归零。
+  #
+  # 续传的正确性由 `verify` 的 SHA 校验兜底——拼接错乱的文件不会通过 SHA，
+  # `verify` 会删掉它（不留可疑产物）。
+  tmp="$dest.part"
   for mirror in "" "https://ghfast.top/"; do
-    echo "  ↓ ${mirror:-官方}${url#https://github.com/}"
-    if curl -fSL --retry 2 --max-time 600 -o "$tmp" "${mirror}${url}"; then
-      mv -f "$tmp" "$dest"
-      return 0
-    fi
-    rm -f "$tmp"
+    for attempt in 1 2 3; do
+      before=0
+      [ -f "$tmp" ] && before="$(wc -c <"$tmp" | tr -d ' ')"
+      echo "  ↓ ${mirror:-官方}${url#https://github.com/}（第 ${attempt} 次，已落 ${before} 字节）"
+      # `-C -` 续传；`--speed-limit/--speed-time` 用「停滞」而非墙钟上限判失败
+      # （慢链路需要更长的墙钟，停滞才是真失败）。
+      if curl -fSL -C - --connect-timeout 30 --speed-limit 1024 --speed-time 60 \
+              --max-time 1800 -o "$tmp" "${mirror}${url}"; then
+        mv -f "$tmp" "$dest"
+        return 0
+      fi
+      after=0
+      [ -f "$tmp" ] && after="$(wc -c <"$tmp" | tr -d ' ')"
+      # 一点都没推进 → 多半是服务器不支持 Range（curl 报 does not support resume）
+      # 或该镜像不可用：清零，下一轮从头来。有推进则保留部分文件供续传。
+      if [ "$after" -le "$before" ]; then
+        rm -f "$tmp"
+      fi
+    done
   done
   echo "下载失败：$url" >&2
   return 1
@@ -262,6 +283,48 @@ with open(path, "w", encoding="utf-8") as fh:
 PY
   rm -rf "$tmp/deps"
   run_case "fonts 为空对象必须报未就位" "字体未就位"
+
+  # —— download() 断点续传（v0.11.5）——
+  # 假 curl：第一次写 5 字节后失败（模拟慢链路超时），第二次**追加** 5 字节后成功。
+  # 修复前每次尝试前 `rm -f "$tmp"` → 第二次会覆盖成只有后半段（BBBBB）。
+  mkdir -p "$tmp/bin"
+  cat >"$tmp/bin/curl" <<'SH'
+#!/usr/bin/env bash
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+state="${CURL_FAKE_STATE:?}"
+n=$(cat "$state" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" >"$state"
+if [ "$n" -eq 1 ]; then
+  printf 'AAAAA' >"$out"
+  exit 28
+fi
+printf 'BBBBB' >>"$out"
+exit 0
+SH
+  chmod +x "$tmp/bin/curl"
+  echo 0 >"$tmp/curl-state"
+  local dl_out="$tmp/dl-target.bin" dl_rc=0
+  (
+    export CURL_FAKE_STATE="$tmp/curl-state"
+    PATH="$tmp/bin:$PATH"
+    download "https://github.com/probe/probe.bin" "$dl_out"
+  ) >/dev/null 2>&1 || dl_rc=$?
+  if [ "$dl_rc" -ne 0 ]; then
+    echo "自检失败：download() 应当成功（假 curl 第二次返回 0）" >&2
+    failed=1
+  elif [ "$(cat "$dl_out" 2>/dev/null)" = "AAAAABBBBB" ]; then
+    echo "自检通过：download() 失败后续传（AAAAABBBBB，非从头重来的 BBBBB）"
+  else
+    echo "自检失败：download() 未续传，得到「$(cat "$dl_out" 2>/dev/null)」（期望 AAAAABBBBB）" >&2
+    failed=1
+  fi
 
   if [ "$failed" -ne 0 ]; then
     trap - EXIT

@@ -172,6 +172,7 @@
 | v0.11.2 | **补丁**：blockIds 收口（buildDecorations 增量树 + C22 trailer 段落修复）+ FileTree 虚拟化（引导线 per-row 装饰 + 窗口化渲染 + scrollIntoView） | `branch-v0.11.2`（已合入，未打 tag——无独立 release 证据，见 [debt.md](debt.md) §0.2） |
 | v0.11.3 | **补丁**：ViewPane 表格虚拟化（`<tbody>` spacer `<tr>` 窗口化 + rowRefs 适配） | `branch-v0.11.3`（已合入，未打 tag——无独立 release 证据，见 [debt.md](debt.md) §0.2） |
 | v0.11.4 | **补丁**：v0.11.x 审计收口（`d97ba3d...5f7caa0` 架构审计 24 条）——导出依赖守卫 fail-open（铁律 8）+ C22 trailer 与内核同构（铁律 6）+ `doc.delete` 写入闸门（spec I9）+ 字体族名屏内消费 + `--paragraph-indent` 消费 + FileTree 窗口化键盘导航 + 门禁 self-test locale / 证据守卫 / 归档引用 + 台账与状态行订正；契约面不变（`doc.delete` 闸门是兑现已登记承诺，C22 是对齐内核） | `branch-v0.11.4`（进行中） |
+| v0.11.5 | **补丁**：`fetch-export-deps.sh` 的 `download()` 断点续传——v0.11.4 收口当天实测，25 MB 随包字体在慢链路（ghfast.top 约 30 KB/s）上必然撞 `--max-time 600`（25 MB / 30 KB/s ≈ 830 s），而旧实现每次尝试前 `rm -f "$tmp"` + `curl --retry 2`（重试 = 从头再来），于是在 20.98/25.1 MB 处超时后归零重来，永远下不完 | `branch-v0.11.5`（进行中） |
 | v1.0.0 | macOS 发布 | `branch-v1.0.0` |
 
 （与 AGENTS.md 版本分支纪律一致：每分支即目标版本；具体号可再议，但 M1 拆两个版本分支保证“每阶段可独立验收”。）
