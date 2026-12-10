@@ -2,7 +2,7 @@
 // 下格文件清单、中间一条可拖拽细线，见 spec §3.2「文件树（v0.46 修订）」）。
 // 数据来自全库 file_list；排序 / 筛选 / 展开态等能力在此层收口。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { FileEntry } from "../ipc/bindings/FileEntry";
 import type { ScanWarning } from "../ipc/bindings/ScanWarning";
@@ -1277,7 +1277,7 @@ export function FileTree({
   }
 }
 
-function FolderRow({
+const FolderRow = memo(function FolderRow({
   id,
   label,
   path,
@@ -1351,13 +1351,13 @@ function FolderRow({
       </span>
     </div>
   );
-}
+});
 
 /**
  * 树里的文件行（v0.9.0）：此前文件在下方独立窗格的 listbox 里，现在嵌在所属文件夹下。
  * 行为不变——md 打开文档、附件只选中；右键 / ⋯ / Shift+F10 打开操作菜单。
  */
-function FileRow({
+const FileRow = memo(function FileRow({
   id,
   entry,
   depth,
@@ -1428,4 +1428,4 @@ function FileRow({
       </Button>
     </div>
   );
-}
+});
