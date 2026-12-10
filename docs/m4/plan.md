@@ -80,4 +80,6 @@
 | 性能债 | 大库虚拟化（FileTree / 表格）+ 击键增量树（blockIds.ts → syntaxTree） | 大库性能 | 推 M5 |
 | 16ms 帧预算 | 发布门未建（perf-gui.sh --strict 或新脚本） | 性能验收 | 推 M5 |
 | dogfood 一周 | 真实使用日志未收集 | 演示交付物 | 推 M5 |
-| 黄金样例重生成 | 需 NotoSerifSC-VF.ttf 下载（sha256 待填）；GitHub raw 下载受网络限制失败（HTTP2/empty reply） | 导出验收 | 推 M5（网络恢复后重试） |
+| 黄金样例重生成 | ✅ 已完成（v0.11.1/p1-golden：sha256 填入 + 三件套更新） | — | — |
+| P3 FileTree 虚拟化 | `.kids` 嵌套组需 DOM 结构重构，超出补丁范围 | 大库性能 | 需独立规划 |
+| P4 ViewPane 表格虚拟化 | 同上 | 大视图性能 | 需独立规划 |
