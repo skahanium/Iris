@@ -23,7 +23,7 @@
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
 | `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
 | `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制） | 内部 | v0.4.1 |
-| `app.openSettings` | — | 打开设置面板（宿主 UI 意图；M2 薄壳） | 内部 | M2 |
+| `app.openSettings` | — | 打开设置面板（宿主 UI 意图；M2 薄壳五项，M4 扩八项：主题/字号/栏宽/章节编号/字体/强调色/段首缩进/关于） | 内部 | M2 |
 | `editor.toggleSource` | — | 切换源码模式（显示/隐藏块 ID 等语法标记；只改装饰，不改文档） | 公共 | M1a |
 | `search.fullText` | query, limit? | 全库检索 | 公共 | M1b |
 | `link.insert` | sourceDoc, targetDoc, targetBlock?, text? | 插入标准文档链接 / 块引用；块地址首次引用经 block.freeze | 公共 | M1a |
@@ -55,7 +55,8 @@
 
 | ID | 参数 | 作用 | 可见性 | 里程碑 |
 |---|---|---|---|---|
-| `editor.focusMode` | on? | 专注模式 | 公共 | M4 |
+| `doc.delete` | path | **物理删除笔记**（不可恢复；写入闸门 actor/expectedHash） | 公共 | M4 |
+| `editor.focusMode` | on? | 专注模式（隐藏侧栏/右栏/状态栏，只留正文） | 公共 | M4 |
 
 > 未注册的命令不得出现在命令面板（`command_list` 走 `registry()`），否则与「宿主可列出并执行全部命令」冲突（[debt.md](debt.md) B7）。
 

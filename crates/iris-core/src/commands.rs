@@ -127,7 +127,8 @@ pub fn registry() -> Vec<CommandDescriptor> {
         CommandDescriptor {
             id: "app.openSettings".into(),
             title: "设置".into(),
-            description: "打开设置（主题 / 字号 / 栏宽 / 章节编号 / 关于）".into(),
+            description:
+                "打开设置（主题 / 字号 / 栏宽 / 章节编号 / 字体 / 强调色 / 段首缩进 / 关于）".into(),
             visibility: CommandVisibility::Internal,
             milestone: "M2".into(),
             shortcut: None,

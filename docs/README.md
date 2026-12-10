@@ -8,7 +8,7 @@
 |---|---|---|
 | [vision.md](vision.md) | 为什么做、给谁、什么算成功 | 作者、贡献者 |
 | [platforms.md](platforms.md) | 支持哪些平台、如何验收 | 作者、贡献者 |
-| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.47） | 实现者、AI |
+| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.48） | 实现者、AI |
 | [architecture.md](architecture.md) | 内核边界、选型与缺口 | 实现者、评审者 |
 | [roadmap.md](roadmap.md) | 里程碑、版本、发布标准 | 作者、贡献者 |
 | [commands.md](commands.md) | 命令/事件目录、可见性 | 实现者、插件作者 |
@@ -28,7 +28,8 @@
 | M3c | [m3c/README.md](m3c/README.md) · [验收](m3c/acceptance.md) · [结果](m3c/results.md) | **v0.7.0 已合入 `main` 并打 tag；收口补丁 v0.7.1（本分支）完成**：门禁先行（当前里程碑变量化 / 历史档案豁免 / 设计规则 13）、契约 spec（v0.44）与 ADR-0028、frontmatter 折叠、让位收窄为实际替换区间、围栏与 Setext 折叠、单元格内联子集收口、内核任务列表块、视觉基线真正覆盖新语法（57 张零容差复验）、E1 三脚本与 perf 证据入库；订正补丁 v0.7.2 订正 results.md 两处事实错误并补最终树 perf 复测与长文输入延迟证据；v0.7.3 订正残余表第 3 条（frontmatter 索引标错实为已实现）与两条措辞，并给 `perf-longform-input.sh` 补证据绑定；v0.7.4 订正 E1 `theme_attr` 归档值与 §2/§5 的版本、推送陈述 | 施工记录在版本分支提交信息中（无独立 archive/） |
 | M3d | [m3d/README.md](m3d/README.md) · [验收](m3d/acceptance.md) · [结果](m3d/results.md) | **v0.8.0–v0.8.1 已合入 `main` 并打 tag**：设置面板新增「章节编号」开关（**默认关**），编辑器 / 交叉引用 / 导出三处同源关闭，只作用于章编号线；契约 spec（v0.45）+ [ADR-0029](decisions.md) | 施工记录在版本分支提交信息中（无独立 archive/） |
 | M3e | [m3e/README.md](m3e/README.md) · [验收](m3e/acceptance.md) · [结果](m3e/results.md) | **v0.9.0 已合入 `main` 并打 tag；补丁 v0.9.1 已于 2026-12-10 合入 `main` 并打 tag**（[debt.md](debt.md) §0.1）：v0.9.0 =「砚」设计兑现——外壳零结构线、面差可分辨、hover 可见、朱砂只用于引用与当前块、字号真层级、浮层一级投影、侧栏合并单窗格，质量判据入门禁；契约 spec（v0.46）+ [ADR-0030](decisions.md) | 施工记录在版本分支提交信息中（无独立 archive/） |
-| M3f | [m3f/README.md](m3f/README.md) | **v0.10.0 / v0.10.1 / v0.10.2 已于 2026-12-10 线性合入 `main` 并打 annotated tag**：面差为 0 的相邻区域（顶栏底边 / 状态栏顶边 / 侧栏右边 / 右栏左边 / 视图分区顶边）用 1px `--hairline` 划分 + 树内父子引导竖线落地 + 规则 16 改位置白名单并堵三个漏洞；契约 spec（v0.47）+ [ADR-0033](decisions.md) | 施工记录在版本分支提交信息中（无独立 archive/） |
+| M3f | [m3f/README.md](m3f/README.md) · [plan](m3f/plan.md) | **v0.10.0 / v0.10.1 / v0.10.2 已于 2026-12-10 线性合入 `main` 并打 annotated tag**：面差为 0 的相邻区域（顶栏底边 / 状态栏顶边 / 侧栏右边 / 右栏左边 / 视图分区顶边）用 1px `--hairline` 划分 + 树内父子引导竖线落地 + 规则 16 改位置白名单并堵三个漏洞；契约 spec（v0.48）+ [ADR-0033](decisions.md) | 施工记录在版本分支提交信息中（无独立 archive/） |
+| M4 | [m4/README.md](m4/README.md) · [plan](m4/plan.md) | **v0.11.0（本分支 `branch-v0.11.0`）进行中**：设计语言修订（面差判据 / hover 极性 / 焦点环去朱砂 / 壳色 / 数据表格结构线）+ 新能力面（设置面板扩项 / 字体随包 / 删除笔记 / ⌘F / 视图空态 / focusMode）+ 收口（动效 / 深色 / a11y / 截图回归 / CJK / 16ms 帧预算 / dogfood）+ 门禁规则 24–26；契约 spec（v0.48）+ [ADR-0036](decisions.md) + [ADR-0037](decisions.md) | 施工记录在版本分支提交信息中 |
 | v0.10.1 | [m3f/plan.md](m3f/plan.md) · [debt.md](debt.md) | **纯文档补丁**（零应用代码）：债台账 + 契约与路线图对齐 + 门禁补强 + 流程与合规债。**已合入 `main` 并打 tag** | 施工记录在版本分支提交信息中 |
 | v0.10.2 | [m3f/plan.md](m3f/plan.md) | **代码补丁**：命令面板兑现 / 能力面入口 / 纸面层契约违反修复 / 动效破口。**已合入 `main` 并打 tag**；证据 [manual-acceptance](m3f/evidence/v0.10.2/manual-acceptance.txt) / [visual-baseline](m3f/evidence/v0.10.2/visual-baseline.txt) / [gates](m3f/evidence/v0.10.2/gates.txt) | 施工记录在版本分支提交信息中 |
 
@@ -39,7 +40,7 @@
 3. **spec**：不可妥协的契约。
 4. **architecture**：内核与选型。
 5. **roadmap**：节奏与版本。
-6. **当前阶段入口**：M3 已收口（v0.5.0，macOS 技术验收通过），看 [m3/README.md](m3/README.md)、[m3/acceptance.md](m3/acceptance.md) 与 [m3/results.md](m3/results.md)；M3c（编辑器语法体系，v0.7.0 + 收口补丁 v0.7.1）看 [m3c/README.md](m3c/README.md)、[m3c/acceptance.md](m3c/acceptance.md) 与 [m3c/results.md](m3c/results.md)；M3d（偏好与呈现开关，v0.8.0–v0.8.1）看 [m3d/README.md](m3d/README.md)、[m3d/acceptance.md](m3d/acceptance.md) 与 [m3d/results.md](m3d/results.md)；**当前 M3f（区域结构线，v0.10.0）看 [m3f/README.md](m3f/README.md) 与 [m3f/plan.md](m3f/plan.md)；M3e（设计兑现，v0.9.0）看 [m3e/README.md](m3e/README.md)、[m3e/acceptance.md](m3e/acceptance.md) 与 [m3e/results.md](m3e/results.md)**；M2 记录在 [m2/](m2/README.md)。
+6. **当前阶段入口**：M3 已收口（v0.5.0，macOS 技术验收通过），看 [m3/README.md](m3/README.md)、[m3/acceptance.md](m3/acceptance.md) 与 [m3/results.md](m3/results.md)；M3c（编辑器语法体系，v0.7.0 + 收口补丁 v0.7.1）看 [m3c/README.md](m3c/README.md)、[m3c/acceptance.md](m3c/acceptance.md) 与 [m3c/results.md](m3c/results.md)；M3d（偏好与呈现开关，v0.8.0–v0.8.1）看 [m3d/README.md](m3d/README.md)、[m3d/acceptance.md](m3d/acceptance.md) 与 [m3d/results.md](m3d/results.md)；**当前 M4（收口，v0.11.0）看 [m4/README.md](m4/README.md) 与 [m4/plan.md](m4/plan.md)**；M2 记录在 [m2/](m2/README.md)。
 7. **decisions / glossary**：历史与术语。
 
 ## 维护规则

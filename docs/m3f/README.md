@@ -1,5 +1,7 @@
 # M3f 入口：区域结构线（v0.10.0）
 
+> **归档说明**：本文件是 M3f 的历史记录，非当前契约（[docs/README.md](../README.md) 维护规则 8）；剩余项与承接见 [debt.md](../debt.md)。
+
 > 状态：**v0.10.0（本分支 `branch-v0.10.0`）进行中**——把 v0.9.0「外壳零 1px 结构线」的判据补完整：层级首先由面差表达，**面差为 0 的相邻区域之间用 1px 线划分**；树内父子引导竖线按 mockup 落地；门禁规则 16 由「零结构线」改为位置白名单并堵三个漏洞。
 > 前置：M3e（v0.9.0）已合入 `main` 并打 annotated tag；补丁 v0.9.1（`35e86d1`）已于 2026-12-10 合入 `main` 并打 annotated tag（四个版本按 v0.9.1 → v0.10.0 → v0.10.1 → v0.10.2 线性合入；见 [debt.md](../debt.md) §0.1）。
 > 契约：[spec.md](../spec.md)（v0.47）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M3f](../roadmap.md) · [ADR-0033](../decisions.md) · [设计基线](../design/README.md)
