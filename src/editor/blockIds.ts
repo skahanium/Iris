@@ -227,30 +227,14 @@ function findTrailerId(line: string): { id: string; start: number; end: number }
 }
 
 /**
- * 内核 `split_trailer_line`（`parser.rs:411`）：末行行首无缩进、以 `^` 开头、
- * 去尾部空白后是合法 ID token，且前面还有非空内容。
- */
-function splitTrailerLine(raw: string): { content: string; id: string } | null {
-  const end = raw.replace(/[\n\r]+$/, "").length;
-  if (end === 0) return null;
-  const nl = raw.slice(0, end).lastIndexOf("\n");
-  if (nl < 0) return null;
-  const line = raw.slice(nl + 1, end);
-  if (/^[ \t]/.test(line) || !line.startsWith("^")) return null;
-  const token = line.replace(/[ \t]+$/, "");
-  if (!isTrailerIdToken(token)) return null;
-  const content = raw.slice(0, nl + 1).replace(/[\n\r \t]+$/, "");
-  if (content.trim() === "") return null;
-  return { content, id: token.slice(1) };
-}
-
-/**
  * 内核 trailer 判定的 Lezer 侧同构实现（`parser.rs:544-593`）。
  *
  * 返回 true 表示「这个 Paragraph 是前一块的 trailer，内核会把它从 blocks 移除」。
  * 四条判据逐条对齐内核：
- * 1. 前一兄弟是 trailer 块（`isTrailerBlockNode`），且该块**还没有**自己的 block_id
- *    （内核 `blocks[i].block_id.is_some()` 即跳过——math 块带内部 trailer 行时已占位）；
+ * 1. 前一兄弟是 trailer 块（`isTrailerBlockNode`）。内核另有一条
+ *    `blocks[i].block_id.is_some()` 即跳过（math 块带**内部** trailer 行时已占位）——
+ *    这一条在 Lezer 侧由判据 1 顺带满足：带内部 trailer 的 math 段整段文本不再满足
+ *    `is_math_block`（trim 后不以 `$$` 结尾），`isTrailerBlockNode` 直接返回 false。
  * 2. 段落从行首开始，不接受缩进（内核 `candidate.start_byte != line_start`）；
  * 3. 与前一块之间只有空白（内核 `between.chars().all(char::is_whitespace)`）；
  * 4. **整段**以 `^` 开头且 trim 后是合法 ID token
@@ -264,11 +248,6 @@ function splitTrailerLine(raw: string): { content: string; id: string } | null {
 function isTrailerParagraph(node: TreeNode, prev: TreeNode | null, text: string): boolean {
   if (node.name !== "Paragraph" || !prev) return false;
   if (!isTrailerBlockNode(prev, text)) return false;
-  // 内核：trailer 块已有 block_id 时不再找后续 trailer。math 块带内部 trailer 行即属此列。
-  if (prev.name === "Paragraph") {
-    const prevText = text.slice(prev.from, prev.to);
-    if (!isMathBlock(prevText) && splitTrailerLine(prevText)) return false;
-  }
   // 判据 2：从行首开始（不接受缩进）。
   if (node.from > 0 && text[node.from - 1] !== "\n") return false;
   // 判据 3：与前一块之间只有空白。
