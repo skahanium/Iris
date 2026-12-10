@@ -1,0 +1,87 @@
+=== 基准可编译 ===
+$ bash /Users/skahanium/Iris/scripts/perf-headless.sh
+无头性能门（release；单线程；2k 规模）
+date=2026-12-10T16:56:41Z
+rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
+
+=== cargo bench -p iris-core --bench m0 ===
+   Compiling iris-core v0.11.9 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `bench` profile [optimized] target(s) in 1.61s
+     Running benches/m0.rs (target/release/deps/m0-a9eb09bf317a63e1)
+scan_2k: 28.415291ms (3000 docs)
+index_2k_cold（含 links）: 993.908666ms
+save_30k: p50=10.80175ms p95=16.524208ms max=16.524208ms (10 samples)
+save_id_2k: p50=12.307667ms p95=15.576125ms max=15.576125ms (10 samples)
+save_hub_1000_inbound: p50=19.021584ms p95=20.92925ms max=20.92925ms (10 samples)
+links_for_source_2k: p50=27.083µs p95=28.125µs (100 samples)
+backlinks_for_2k: p50=32.125µs p95=33.208µs (100 samples)
+freeze_block_2k: p50=7.5565ms p95=8.079667ms (10 samples)
+file_list_2k: p50=22.960292ms p95=23.469333ms (100 samples)
+outline_2k: p50=58.917µs p95=74.792µs (100 samples)
+index_size: text=634786B index=8126208B ratio=12.80
+index_pages: page_count=970 freelist_count=53 page_size=4096 live_bytes=3756032 free_bytes=217088 (5.5% 空闲)
+index_size_live: live=3756032B ratio=5.92
+
+=== view_perf 2k（--ignored --nocapture --test-threads=1）===
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_2k_p50_p95 ... view_query_2k index=524.326167ms cold=4.613209ms p50=559.958µs p95=568.75µs rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.79s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_no_limit_2k_p50_p95 ... view_query_no_limit_2k index=515.414625ms cold=5.712917ms p50=1.998625ms p95=2.036791ms rows=2000 truncated=false
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.82s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_backlinks_2k_p50_p95 ... view_query_backlinks_2k index=521.810583ms cold=6.652166ms p50=1.548417ms p95=1.578041ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.82s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_full_dsl_2k_p50_p95 ... view_query_full_dsl_2k index=522.746625ms p50=481.125µs p95=499.583µs
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.79s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test tag_filter_2k_p50_p95 ... tag_filter_2k index=514.174ms p50=14.257375ms p95=14.681417ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 1.09s
+
+
+=== search_2k_p95_budget（--ignored --nocapture）===
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/search.rs (target/release/deps/search-18c21a5edf25b66a)
+
+running 1 test
+search_2k p50_long=645.833µs p95_long=660.25µs; p50_short=585.833µs p95_short=604.917µs; p50_mixed=846.75µs p95_mixed=857.667µs
+test search_2k_p95_budget ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.70s
+
+
+无头性能门完成（2k 规模全绿）
+20k 与 GUI 三项不在本步骤范围：bash scripts/perf-views.sh --full /
+  cargo test --release -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture /
+  bash scripts/perf-gui.sh --strict（debug 或 IRIS_PERF_PROFILE=release）
+--- 基准可编译: PASS（零 warning）

@@ -1,0 +1,84 @@
+视图查询与 tag: 过滤性能门（spec §4.1：2k p95<50ms / 20k p95<200ms）
+date=2026-12-10T16:59:22Z
+head=b0d97da
+branch=branch-v0.11.9
+tree=e362e85
+dirty=no
+profile=release
+threads=1
+   Compiling libsqlite3-sys v0.40.0
+   Compiling rusqlite v0.43.0
+   Compiling iris-core v0.11.9 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `release` profile [optimized] target(s) in 21.72s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_2k_p50_p95 ... view_query_2k index=541.137458ms cold=4.267125ms p50=560.791µs p95=576.5µs rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.85s
+
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test tag_filter_2k_p50_p95 ... tag_filter_2k index=523.039208ms p50=14.185542ms p95=14.501292ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 1.07s
+
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_full_dsl_2k_p50_p95 ... view_query_full_dsl_2k index=522.257708ms p50=481.292µs p95=500.458µs
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.79s
+
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_backlinks_2k_p50_p95 ... view_query_backlinks_2k index=522.268042ms cold=6.718083ms p50=1.5515ms p95=1.56275ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.81s
+
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_no_limit_2k_p50_p95 ... view_query_no_limit_2k index=519.640292ms cold=5.76875ms p50=1.999084ms p95=2.019375ms rows=2000 truncated=false
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.83s
+
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_20k_p50_p95 ... view_query_20k index=5.691593208s cold=42.659333ms p50=5.576667ms p95=5.609ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 8.63s
+
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_backlinks_20k_p50_p95 ... view_query_backlinks_20k index=5.745357667s cold=70.94225ms p50=17.853875ms p95=17.938167ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 8.66s
+
+    Finished `release` profile [optimized] target(s) in 0.16s
+     Running tests/view_perf.rs (target/release/deps/view_perf-deae423c9ca1deaf)
+
+running 1 test
+test view_query_no_limit_20k_p50_p95 ... view_query_no_limit_20k index=5.67804075s cold=55.513292ms p50=16.941541ms p95=16.99ms rows=5000 truncated=true
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 8.65s
+
+ok=observed
