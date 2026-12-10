@@ -63,7 +63,7 @@ p=sys.argv[1]
 with open(p,"a",encoding="utf-8") as f:
     f.write(("中文段落 with emoji 😀 and **bold**.\n\n")*800)
 PY
-node "$ROOT/scripts/gen-vault.mjs" "$COLD" >/dev/null
+node "$ROOT/scripts/archive/gen-vault.mjs" "$COLD" >/dev/null
 
 echo "构建应用（${PROFILE}）…"
 (cd "$ROOT" && pnpm tauri build $BUILD_ARGS >/dev/null)
