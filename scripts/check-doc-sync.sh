@@ -479,10 +479,13 @@ for line in sec.group(1).split("\n"):
     status = m.group(3)
     checked += 1
     has_tag = ver in tags
-    if ("已合入" in status or "tag 保留" in status) and not has_tag:
-        problems.append(f"{ver} 标为「已合入 / tag 保留」但仓库里没有 tag {ver}")
-    elif ("未合入" in status or "未打 tag" in status) and has_tag:
-        problems.append(f"{ver} 标为「未合入 / 未打 tag」但仓库里已有 tag {ver}")
+    # v0.11.4：只按 **tag 措辞**判。tag 存在性 ≠ 合并状态——「已合入，未打 tag」是合法
+    # 状态（v0.11.0–v0.11.3 随 v0.11.4 一起进 main，但从未独立跑过 release 门，故不打 tag）。
+    # 首版把「已合入」也当作 tag 存在的依据，会把这种合法状态判成红。
+    if ("tag 保留" in status or "已打 tag" in status) and not has_tag:
+        problems.append(f"{ver} 标为「已打 tag / tag 保留」但仓库里没有 tag {ver}")
+    elif "未打 tag" in status and has_tag:
+        problems.append(f"{ver} 标为「未打 tag」但仓库里已有 tag {ver}")
 
 print(f"roadmap §1.3 分支状态 ↔ git tag：{checked} 行已核对（规则 27）", file=sys.stderr)
 for p in problems:
