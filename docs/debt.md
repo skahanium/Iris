@@ -60,10 +60,11 @@
   依据，会把「已合入，未打 tag」这种合法状态判成红；v0.11.4 收窄为**只按 tag 措辞判**
   （tag 存在性 ≠ 合并状态）。
 
-## A 类 · 契约违反型（26 项）
+## A 类 · 契约违反型（27 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
+| A0 | **索引体积预算在真实形状下不达标**：spec §4.1 写 `.iris/` < 文本体积 × 3，但该预算迄今只对「25KB/篇 + 零链接」这一最有利的形状测过。实测三种形状：scale 形状（25.8KB/篇、0 链接、15 块/KB）**2.65×**；真实形状 2k sparse（1.1KB/篇、1.5 链接/KB）**3.47×**；`benches/m0` 语料（0.2KB/篇、25 块/KB）**5.90×**（live）/ 13.11×（含 WAL）。体积比由「字节/篇」与「块/KB」共同主导，**不是**链接密度（gen-vault sparse/dense 两档相差不到 0.05）。真实形状的短笔记库不达标 | `scripts/gen-vault.mjs`（`--links sparse\|dense`）；`crates/iris-core/src/index.rs:3545-3548`（scale 断言只覆盖 25KB/篇语料）；`crates/iris-core/benches/m0.rs`（`index_size` / `index_size_live`）；spec §4.1「`.iris/` 索引体积」行 | **待修**（v0.11.7 测出并入 spec 口径；修法未定：① 放宽预算并按形状分档 ② 降 `blocks` 表的定长列开销 ③ FTS 改非 trigram。**不要**靠调夹具让它变绿——那正是本条要防的） |
 | A1 | **P0**：编辑器文本选区不可见——`.cm-selectionBackground` 用 `--raised`，浅色下 `--raised` = `--paper` | `src/editor/DocEditor.tsx:183-185`；`src/design/tokens.css:38` / `:46` 同值 | **已修**（v0.10.2 S3-1） |
 | A2 | ⌘K 选中行不可见 | `src/shell/CommandPalette.module.css:52` | **已修**（v0.10.2 S3-2） |
 | A3 | ⌘P 选中行不可见 | `src/shell/QuickOpen.module.css:53` | **已修**（v0.10.2 S3-2） |
@@ -175,10 +176,15 @@
 | C28 | **窗口化假设等高行**：`ROW_PITCH = ROW_H + 1`（33px）写死在 `FileTree.tsx`，spacer 与键盘滚动都按它算；`--row-h` / `--sp-px` 任一改动即整体失配。v0.11.4 删掉的死规则 `.folder[data-depth="0"]:not(:first-child) { margin-top: var(--sp-1) }` 正是「一级文件夹间距」意图——它自 v0.11.2 起就是死的（每行被 `.rowWithGuides` 包裹，depth 0 行是 wrapper 的唯一子元素），150 张基线是在它死掉的状态下拍的 | 恢复间距须先让窗口化支持非等高行（按行实测高度累加），并重拍 150 张基线 |
 | C27 | `check-evidence-writes.sh` 只扫 `scripts/` | `check-evidence-writes.sh:45` | 本轮修（D3：扫描面扩到 `src/`、`crates/`、`.github/`） |
 
-## 门禁覆盖盲区（7 项零覆盖 + 缺口）
+## 门禁覆盖盲区（8 项零覆盖 + 缺口）
 
 | # | 契约 | 现状 | 处置 |
 |---|---|---|---|
+| G0 | **spec §4.1 性能预算在 28 步发布门里零测量**（v0.11.7 新增）：`gates.sh --tier release --list` 的 28 步无任何 perf 项；`cargo test` 中 `scale_20k_docs_500mb_budget`、`search_2k_p95_budget`、全部 `view_query_*_p50_p95` 均 `#[ignore]`；`benches/m0` 的 `save_30k` / `save_id_2k` 两个 p95 断言因步骤是 `cargo bench --no-run` **从未在门禁里执行过**；GUI 三项最后入库证据是 v0.8.0（`profile=debug`、`prewarmed=yes`），v0.9.0–v0.11.6 共 11 个版本无 perf 证据，而 spec §4.1 写「每次发布记录全部预算数值」 | `scripts/gates.sh:503`（原 `cargo bench --no-run`）；`docs/m4/evidence/`（v0.9.0+ 无 perf 证据） | **部分清偿**（v0.11.7）：新增 `scripts/perf-headless.sh` 折进既有「基准可编译」步骤（步骤名与 28 步总数不变，`--self-test` 全过；实跑 exit 0、零 `^warning:` 行），真跑 bench + 2k `view_perf` 五项 + `search_2k_p95_budget`。**残余**：20k 三项与 GUI 三项仍不在门禁内（跑数分钟 / 需显示会话与辅助功能权限），保持为显式验收脚本；步骤名「基准可编译」不再字面准确（现在编译并执行） |
+| G0b | **无 `limit` 视图形态零覆盖**（v0.11.7 新增）：spec §4.1 明写「`limit: 200` 与无 `limit` 两种形态分别记录」，但 `view_perf.rs` 全部视图都带 `limit: 200`；`view.rs::MAX_VIEW_ROWS`（5000）与 `session.rs:1562-1568` 的截断分支**没有任何测试触达** | `crates/iris-core/tests/view_perf.rs`、`crates/iris-core/src/session.rs:1554-1568` | **已修**（v0.11.7）：加 `view_query_no_limit_2k/20k_p50_p95`（2k → 2000 行 `truncated=false`；20k → 5000 行 `truncated=true`）。实测 20k 无 limit p95 54.0ms，是 `limit: 200` 形态（13.5ms）的 4 倍——暴露截断发生在投影**之后**的浪费 |
+| G0c | **`view_query_backlinks_2k/20k_p50_p95` 是死代码**（v0.11.7 新增）：两个用例自 v0.5.0 起存在，`#[ignore]` reason 声称「由 `scripts/perf-views.sh` [--full] 显式运行」，但 `perf-views.sh` 与 `nightly.yml` 都不调用它们 | `crates/iris-core/tests/view_perf.rs:234` / `:260`；`scripts/perf-views.sh` | **已修**（v0.11.7）：已在 `perf-views.sh` 与 `perf-headless.sh` 接线。实测 2k cold 8.67ms / 20k cold 99.5ms（记录线 200ms） |
+| G0d | **`perf-gui.sh` 的 `--no-prewarm` 是死代码**（v0.11.7 新增）：主 arg loop 对未知 flag 直接 `exit 2`，且循环末尾的 `shift` 已把 `"$@"` 清空，到解析 `PREWARM` 时什么都不剩 → 证据里的 `prewarmed=` 永远写 `yes`，`docs/m3/results.md:56` 记的「部分闭合」并不成立 | `scripts/perf-gui.sh`（原 `:21-42` / `:89-92`） | **已修**（v0.11.7）：`--no-prewarm` 纳入 arg loop |
+| G0e | **nightly 规模门跑 debug 口径**（v0.11.7 新增）：`nightly.yml` 的 `scale_20k_docs_500mb_budget` 未加 `--release`，而 `search_2k_p95_budget`（同文件）与 `perf-views.sh` 都是 release；入库的 20k 建索引 93.5s 来自 release（`perf-search.sh`）——同一预算在门禁与证据里用两种口径 | `.github/workflows/nightly.yml:54-55` | **已修**（v0.11.7）：补 `--release` |
 | G1 | 命令注册表 ↔ `docs/commands.md`（铁律 9） | 零检查；`commands.md:311` 自陈纯人工 | 本轮修（D3 规则 7） |
 | G2 | 命令 title/description 文案质量 | 只断言非空（`commands.rs:1032`） | 本轮修（D3 规则 7 的术语黑名单） |
 | G3 | 事件登记 ↔ `commands.md` | 零检查（`event.rs:38` 自陈漂移已发生） | 推 0.11.0（规则 25） |

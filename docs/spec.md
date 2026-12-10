@@ -409,7 +409,7 @@ columns: [title, authors, year, rating, status]
 | 吞吐类（基准机实测） | 视图查询 | 2k 笔记 vault 单次 `view_query` p95 < 50ms（硬门槛）；20k 记录线 p95 < 200ms（M4 转硬门槛）。无 `limit` 子句时服务端行数上限 5000，超出置 `truncated=true` |
 | 规模 | vault | 2 万篇 / 500MB |
 | 资源 | 常驻内存（2k 笔记） | < 600MB |
-| 资源 | `.iris/` 索引体积 | < 文本体积 × 3 |
+| 资源 | `.iris/` 索引体积 | < 文本体积 × 3。**v0.11.7 补口径**：体积比由「字节/篇」与「块/KB」共同主导，**不是**由链接密度主导（`gen-vault.mjs` 的 sparse / dense 两档实测相差不到 0.05）。实测三种形状：scale 形状（25.8KB/篇、0 链接、15 块/KB）2.65×；真实形状 2k sparse（1.1KB/篇、1.5 链接/KB）3.47×；`benches/m0` 语料（0.2KB/篇、25 块/KB）5.90×（live）/ 13.11×（含 WAL）。**预算此前只对 25KB/篇 + 零链接这一最有利的形状测过**；真实形状的短笔记库不达标。见 [debt.md](debt.md) |
 
 ### 4.2 目标线（记录趋势，不判缺陷、不阻断发布）
 
@@ -427,9 +427,14 @@ columns: [title, authors, year, rating, status]
   - **单文档修改 <100ms 落盘**：从保存协调器发出保存请求到 `doc.save` 返回（含写入与本次索引），不是单纯的 `doc_save` 写入耗时。
   - **`.iris/` 索引体积**：文本与索引均按文件逻辑字节求和；不得把 `du` 的分配块体积当作文本体积。含 FTS 表与属性表。
   - **搜索（M1b FTS）**：全文索引按块一行（块文本，与原文同源）；文档标题走 `documents.title` 单独匹配、不重复入 FTS。frontmatter 不入索引；Markdown 语法标记（fence/`$$`/ATX/列表/引用前缀等）**不产生检索命中**——候选可含原文标记，命中判定与 snippet 一律以剥离标记后的纯文本为准，代码内容可检索。短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并在结果标 `short_query`，不冒充 FTS 达标。匹配按 ASCII 大小写不敏感（与 SQLite `lower()`/`LIKE` 同口径），Unicode 等价形不折叠；结果数上限 50。
-  - **视图查询**：从 `view_query` 进入到返回（含行集装配、谓词求值、排序与序列化），不含索引首次构建；`limit: 200` 与无 `limit` 两种形态分别记录，后者受 5000 行服务端上限约束。测量脚本为 `scripts/perf-views.sh --full`（release，`view_perf.rs` 断言阈值即预算本身，不再使用防退化宽松上界）。
+  - **视图查询**：从 `view_query` 进入到返回（含行集装配、谓词求值、排序与序列化），不含索引首次构建；`limit: 200` 与无 `limit` 两种形态分别记录，后者受 5000 行服务端上限约束。测量脚本为 `scripts/perf-views.sh --full`（release，`view_perf.rs` 断言阈值即预算本身，不再使用防退化宽松上界）。**v0.11.7 补**：无 `limit` 形态此前零覆盖（全部视图都带 `limit: 200`），已补 `view_query_no_limit_2k/20k_p50_p95`；且 `measure()` 此前把 cold 首轮折进 20 轮样本向量（p95 索引落在第 18 位而 cold 是 `times[0]`），已改为与 `measure_backlinks` 同口径单独测并单独断言。
+  - **保存**：v0.11.7 补 hub-note 形态（1000 条入链）。保存路径按入链数线性放大（`index.rs:919-929` 重解析每一条指向被编辑文档的入链），而既有语料是单条 2000-cycle、每篇恰好 1 条入链。
 - 回归规则：**硬门槛项**回归 >10% 阻断发布并使夜间检查红；**目标线项**只记录趋势，不阻断。
-- **执行门禁**：`scripts/perf-gui.sh --strict` 对冷启动、常驻内存与输入 P95 做断言（debug 测试钩子；release 结论仍以 `scripts/archive/perf-release-blackbox.sh` 为准——该脚本已于 v0.11.0 的 C24 归档中移入 `scripts/archive/`，要用需先移回 `scripts/`）。规模项由夜间 `scale_20k_docs_500mb_budget` 生成约 500MB 文本并断言 `.iris/` < 文本 ×3。视图查询由夜间 `scripts/perf-views.sh --full` 断言。默认运行只记录观察值，不冒充达标。
+- **执行门禁**（v0.11.7 重写）：
+  - **发布门内**（`gates.sh` 的「基准可编译」步骤，步骤名与 28 步总数不变）：`scripts/perf-headless.sh` 真跑 `cargo bench --bench m0`（`save_30k` / `save_id_2k` / `save_hub_1000_inbound` 三个 p95 断言此前因 `--no-run` 从未在门禁里执行过）+ 2k `view_perf` 五项 + `search_2k_p95_budget`。release、单线程。
+  - **发布门外**（显式验收脚本，跑数分钟或需显示会话）：`scripts/perf-views.sh --full`（20k 三项）、`cargo test --release -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture`（20k/500MB + `.iris/` < 文本 ×3）、`scripts/perf-gui.sh --strict`（冷启动 / 内存 / 输入 P95）。
+  - **release 口径**：`perf-gui.sh` 以 `IRIS_PERF_PROFILE=release` 走 `src-tauri` 的 `perf-probe` 特性（`ipc.rs::test_hook_enabled` 在 `cfg!(debug_assertions) || cfg!(feature = "perf-probe")` 时放行；**默认 release 构建仍零钩子**）。零钩子 release 的外部 AX/CGEvent 交叉验证见 `scripts/perf-release-blackbox.sh`（已从 `scripts/archive/` 移回）。
+  - 默认运行只记录观察值，不冒充达标。
 
 ## 5. 兼容性与迁移
 
@@ -499,3 +504,4 @@ columns: [title, authors, year, rating, status]
 | 2026-12-10 | v0.48 | M4 设计语言修订（v0.11.0，[ADR-0036](decisions.md)，**修订既有条款**）：①§3.5「色」由「两层面」改为「三层」（纸 `--paper` / 壳 `--shell` / 选中 `--raised`，浅色 `--raised` 改独立值不再等于 `--paper`）——第三层面在 v0.10.0 规则 14 下数学互斥（比壳亮 1.2:1 与比纸暗 1.2:1 不可同时成立），先改判据再实现；②§3.5「色」由「hover 为向外壳提亮半档」改为「hover 为向纸面压暗半档」（叠壳与叠纸都 ≥1.15:1，规则 15 判据改双底面）——实测浅色白 65% 叠壳对纸只有 1.01:1（12 处空操作）；③§3.5「界面尺度」焦点环由「2px 朱砂 45%」改为 `--focus-color`（`--ink` 派生，规则 18 补入）——与「状态不得派生自 `--accent`」自相矛盾；④§3.5「结构」壳色由 `#e6e2da` 提亮至 `#ece8e0`（规则 14 限值）；⑤§3.5「结构」补数据表格专属结构线（文档层与视图表列分隔线，ADR-0030 重估触发） |
 | 2026-12-10 | v0.48 | v0.11.4 补丁（**契约与实现对齐，不改既有条款**）：①§3.5「字体栈」由「随包衬线子集归 M4 交付……不得在实现里假设字体已随包」改为「已交付，族名 `Noto Serif SC` 必须出现在 `--font-prose` 栈里（规则 27），屏内经运行时注册而非 `index.html` 的 `@font-face`（asset 协议按 CWD 解析相对路径，dev 与打包都 404）」——v0.11.0 的实现把栈写成 `Noto Serif CJK SC`，两个族名都不在栈里，随包字体在屏内零消费；②§2.8 分发句的字体由「当前只有 `NotoSansSC-VF.ttf`」订正为两款（`NotoSerifSC-VF.ttf` 于 v0.11.0 加入 pins）；③§3.2 `doc.delete` 的 `expectedHash` 由「文档声称有、实现无」补齐为必填参数（spec I9），并订正 `cancelable` 为 `false`（同步不可逆操作）；④§3.5「结构」的树内父子引导竖线由「画在按父分组的 `.kids::before` 上」订正为「per-row 线段（`.guideLine` / `.guideTail`）」——v0.11.2 的实现已移除 `.kids` 嵌套分组（窗口化需要扁平行模型），而 §3.5 正文与 §6 v0.47 行仍写 `.kids::before`；按「与契约冲突的实现视为缺陷」两者必居其一，实现是目标态，故订正契约（历史行按维护规则 8 不重写）。补丁不改 spec 版本号，沿用 v0.9.1 先例 |
 | 2026-12-10 | v0.48 | M4 新能力面（v0.11.0，[ADR-0037](decisions.md)，**补未覆盖情况**）：①§3.5「设置面板」由五项扩为八项（新增字体 / 强调色 / 段首缩进，spec §3.5「主题化」条同步）；②§3.5「视图分区」由「0 个视图时整段不渲染」改为「0 个视图时显示空态（说明 + 新建视图入口）」；③§3.2 新增 `doc.delete`（物理删除笔记，不可恢复）与 `editor.focusMode`（专注模式）；④§2.8 字体随包（`NotoSerifSC-VF.ttf` + `@font-face` + CSP `font-src` + 黄金样例重生成，承接 v0.10.0 改期承诺） |
+| 2026-12-10 | v0.48 | v0.11.7 补丁（**只补测量口径与执行门禁，不改任何预算阈值、不改内核与外壳行为语义**）：①§4.1「`.iris/` 索引体积」补**形状口径**——体积比由「字节/篇」与「块/KB」共同主导，不是链接密度（`gen-vault.mjs` sparse/dense 两档实测相差不到 0.05）；实测 scale 形状（25.8KB/篇、0 链接）2.65×、真实形状 2k sparse（1.1KB/篇）3.47×、`benches/m0` 语料 5.90×（live）/ 13.11×（含 WAL）——**预算此前只对 25KB/篇 + 零链接这一最有利的形状测过，真实形状的短笔记库不达标**（入 [debt.md](debt.md) A0）。②§4.1「视图查询」补：spec 原已写「`limit: 200` 与无 `limit` 两种形态分别记录」，但无 `limit` 形态此前零覆盖（`MAX_VIEW_ROWS` 截断分支无任何测试触达），已补 `view_query_no_limit_2k/20k_p50_p95`；并订正 `measure()` 把 cold 首轮折进 20 轮样本向量的口径（p95 索引落在第 18 位而 cold 是 `times[0]`，行集装配开销从未进门禁）。③§4.1「保存」补 hub-note 形态（1000 条入链）——既有语料是单条 2000-cycle、每篇恰好 1 条入链，而保存路径按入链数线性放大。④§4.1「执行门禁」整条重写：发布门内（`perf-headless.sh` 折进既有「基准可编译」步骤，步骤名与 28 步总数不变）／发布门外（20k 与 GUI 保持显式验收脚本）／release 口径（`perf-probe` 特性，默认 release 仍零钩子）。补丁不改 spec 版本号，沿用 v0.9.1 先例 |
