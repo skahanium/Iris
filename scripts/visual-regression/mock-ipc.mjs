@@ -167,7 +167,7 @@ export function mockIpcSource(platform = "darwin") {
     { id: "search.fullText", title: "全文检索", description: "全库检索正文与标题", visibility: "public", milestone: "M1b", shortcut: "Cmd+Shift+F", when: null, params: [], cancelable: false },
     { id: "doc.rename", title: "重命名", description: "重命名并更新引用它的链接", visibility: "public", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
     { id: "doc.move", title: "移动", description: "移动到别的文件夹并更新链接", visibility: "public", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
-    { id: "doc.delete", title: "删除笔记", description: "物理删除指定笔记（不可恢复）", visibility: "public", milestone: "M4", shortcut: null, when: null, params: [], cancelable: true },
+    { id: "doc.delete", title: "删除笔记", description: "物理删除指定笔记（不可恢复）", visibility: "public", milestone: "M4", shortcut: null, when: null, params: [{ name: "path", type: "string", required: true }, { name: "expectedHash", type: "string", required: true }], cancelable: false },
     { id: "links.rewrite", title: "重写链接", description: "把指向旧路径的链接改为新路径", visibility: "internal", milestone: "M1b", shortcut: null, when: null, params: [], cancelable: false },
     { id: "doc.save", title: "保存", description: "保存当前文档", visibility: "internal", milestone: "M0", shortcut: "Cmd+S", when: null, params: [], cancelable: false },
     { id: "doc.reload", title: "重新载入", description: "放弃未保存修改，从磁盘重新读取", visibility: "internal", milestone: "M0", shortcut: null, when: null, params: [], cancelable: false },
