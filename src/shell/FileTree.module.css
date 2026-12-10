@@ -260,16 +260,6 @@
   color: var(--ink);
 }
 
-/*
- * 分组：一级文件夹行之前留一档间距。只加在文件夹行——文件行若加，
- * `accept-m1b-properties.sh` 按「相邻两行只差一个行高」取第二行坐标会点空。
- */
-.folder[data-depth="0"]:not(:first-child),
-.cursorFolder[data-depth="0"]:not(:first-child),
-.selectedFolder[data-depth="0"]:not(:first-child) {
-  margin-top: var(--sp-1);
-}
-
 .folder:hover,
 .doc:hover {
   background: var(--hover);

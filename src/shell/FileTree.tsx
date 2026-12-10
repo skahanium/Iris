@@ -507,35 +507,88 @@ export function FileTree({
     };
   }, [fileAction]);
 
-  const toggle = (path: string) => {
+  // v0.11.4：以下四个 handler 稳定化（useCallback），行组件的 memo() 才能命中。
+  // v0.11.3 给 FolderRow / FileRow 加了 memo()，但 renderRow 每次渲染都新建 5 个
+  // 内联闭包（onClick / onDoubleClick / onCaret / onActivate / onAction），浅比较必然
+  // 失败——memo 永不命中，提交信息「窗口化后可见行不重复渲染」与实现不符。
+  const toggle = useCallback((path: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
       if (next.has(path)) next.delete(path);
       else next.add(path);
       return next;
     });
-  };
+  }, []);
 
-  const focusTree = () => {
+  const focusTree = useCallback(() => {
     requestAnimationFrame(() => treeRef.current?.focus());
-  };
+  }, []);
 
-  const openFolder = (path: string) => {
-    setCurrentFolder(path);
-    setCursor(path);
-    mark("folder_selected", { path });
-  };
+  const openFolder = useCallback(
+    (path: string) => {
+      setCurrentFolder(path);
+      setCursor(path);
+      mark("folder_selected", { path });
+    },
+    [mark],
+  );
 
-  const activateFile = (entry: FileEntry) => {
-    setCursor(entry.rel_path);
-    if (entry.kind === "md") {
-      setAttachment(null);
-      onOpen(entry);
-    } else {
-      setAttachment(entry.rel_path);
-      onSelectAttachment?.(entry.rel_path);
-    }
-  };
+  const activateFile = useCallback(
+    (entry: FileEntry) => {
+      setCursor(entry.rel_path);
+      if (entry.kind === "md") {
+        setAttachment(null);
+        onOpen(entry);
+      } else {
+        setAttachment(entry.rel_path);
+        onSelectAttachment?.(entry.rel_path);
+      }
+    },
+    [onOpen, onSelectAttachment],
+  );
+
+  /** 行组件按**自身数据**调用，handler 本身跨渲染稳定（memo 的前提）。 */
+  const handleFolderClick = useCallback(
+    (path: string) => {
+      focusTree();
+      openFolder(path);
+      // 单窗格后点击标签即展开/折叠（此前是「选中 + 下方窗格换内容」）。
+      // v0.9.0：根行已删，去掉 `depth > 0` 守卫——一级文件夹现在是 depth 0，
+      // 留着守卫会让它们的点击变成「只选中、不展开/折叠」的死控件。
+      toggle(path);
+    },
+    [focusTree, openFolder, toggle],
+  );
+
+  const handleFolderDoubleClick = useCallback((path: string) => {
+    // 函数式更新：不依赖 focusRoot 的当前值，handler 才能跨渲染稳定。
+    setFocusRoot((prev) => (prev === path ? null : path));
+  }, []);
+
+  const handleFolderCaret = useCallback(
+    (path: string) => {
+      focusTree();
+      toggle(path);
+    },
+    [focusTree, toggle],
+  );
+
+  const handleFileActivate = useCallback(
+    (entry: FileEntry) => {
+      activateFile(entry);
+      requestAnimationFrame(() => treeRef.current?.focus());
+    },
+    [activateFile],
+  );
+
+  const handleFileAction = useCallback(
+    (relPath: string, x: number, y: number, source: "context" | "button") => {
+      setCursor(relPath);
+      setFileAction({ path: relPath, x, y });
+      mark("file_action_opened", { path: relPath, source });
+    },
+    [mark],
+  );
 
   /**
    * 把光标移到第 `index` 行，并**同步**滚动到可见。
@@ -697,21 +750,9 @@ export function FileTree({
         hasChildren={row.hasChildren}
         selected={currentFolder === row.node.path}
         cursor={cursor === row.id}
-        onClick={() => {
-          focusTree();
-          openFolder(row.node.path);
-          // 单窗格后点击标签即展开/折叠（此前是「选中 + 下方窗格换内容」）。
-          // v0.9.0：根行已删，去掉 `depth > 0` 守卫——一级文件夹现在是 depth 0，
-          // 留着守卫会让它们的点击变成「只选中、不展开/折叠」的死控件。
-          toggle(row.node.path);
-        }}
-        onDoubleClick={() =>
-          setFocusRoot(focusRoot === row.node.path ? null : row.node.path)
-        }
-        onCaret={() => {
-          focusTree();
-          toggle(row.node.path);
-        }}
+        onClick={handleFolderClick}
+        onDoubleClick={handleFolderDoubleClick}
+        onCaret={handleFolderCaret}
       />
     ) : (
       <FileRow
@@ -721,15 +762,8 @@ export function FileTree({
         depth={row.depth}
         selected={selected === row.id || attachment === row.id}
         cursor={cursor === row.id}
-        onActivate={() => {
-          activateFile(row.entry);
-          requestAnimationFrame(() => treeRef.current?.focus());
-        }}
-        onAction={(x, y, source) => {
-          setCursor(row.id);
-          setFileAction({ path: row.id, x, y });
-          mark("file_action_opened", { path: row.id, source });
-        }}
+        onActivate={handleFileActivate}
+        onAction={handleFileAction}
       />
     );
 
@@ -1338,9 +1372,11 @@ const FolderRow = memo(function FolderRow({
   hasChildren: boolean;
   selected: boolean;
   cursor: boolean;
-  onClick: () => void;
-  onDoubleClick: () => void;
-  onCaret?: () => void;
+  // v0.11.4：handler 收 path 参数、由组件用自身数据调用——handler 引用跨渲染稳定，
+  // memo 的浅比较才可能命中（此前 renderRow 每次渲染新建闭包，memo 永不命中）。
+  onClick: (path: string) => void;
+  onDoubleClick: (path: string) => void;
+  onCaret?: (path: string) => void;
 }) {
   return (
     <div
@@ -1358,8 +1394,8 @@ const FolderRow = memo(function FolderRow({
       }
       style={{ "--depth": Math.min(depth, 8) } as CSSProperties}
       title={path}
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
+      onClick={() => onClick(path)}
+      onDoubleClick={() => onDoubleClick(path)}
     >
       {hasChildren ? (
         <span
@@ -1368,7 +1404,7 @@ const FolderRow = memo(function FolderRow({
           data-caret
           onClick={(event) => {
             event.stopPropagation();
-            onCaret?.();
+            onCaret?.(path);
           }}
         >
           {/* v0.6.0 S3：此前是 ChevronDown / ChevronRight 二选一——展开/收起是硬切，
@@ -1409,8 +1445,14 @@ const FileRow = memo(function FileRow({
   depth: number;
   selected: boolean;
   cursor: boolean;
-  onActivate: () => void;
-  onAction: (x: number, y: number, source: "context" | "button") => void;
+  // v0.11.4：同 FolderRow——handler 由组件用自身数据调用，引用跨渲染稳定。
+  onActivate: (entry: FileEntry) => void;
+  onAction: (
+    relPath: string,
+    x: number,
+    y: number,
+    source: "context" | "button",
+  ) => void;
 }) {
   const badge = fileBadge(entry);
   return (
@@ -1426,10 +1468,11 @@ const FileRow = memo(function FileRow({
       }
       style={{ "--depth": Math.min(depth, 8) } as CSSProperties}
       title={entry.rel_path}
-      onClick={onActivate}
+      onClick={() => onActivate(entry)}
       onContextMenu={(event) => {
         event.preventDefault();
         onAction(
+          entry.rel_path,
           Math.min(event.clientX, window.innerWidth - 190),
           Math.min(event.clientY, window.innerHeight - 90),
           "context",
@@ -1456,6 +1499,7 @@ const FileRow = memo(function FileRow({
           event.stopPropagation();
           const rect = event.currentTarget.getBoundingClientRect();
           onAction(
+            entry.rel_path,
             Math.max(8, Math.min(rect.right - 180, window.innerWidth - 190)),
             Math.min(rect.bottom + 4, window.innerHeight - 90),
             "button",
