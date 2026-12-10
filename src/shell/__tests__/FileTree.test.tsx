@@ -35,6 +35,7 @@ function setup(
   const onOpen = vi.fn();
   const onCreateDoc = vi.fn();
   const onCreateFolder = vi.fn(async () => "new");
+  const onRequestDelete = vi.fn();
   const props = {
     entries: over?.entries ?? entries,
     folders: over?.folders ?? [],
@@ -45,6 +46,7 @@ function setup(
     onOpen,
     onCreateDoc,
     onCreateFolder,
+    onRequestDelete,
   };
   const view = render(<FileTree {...props} />);
   const rerender = (
@@ -63,7 +65,7 @@ function setup(
       />,
     );
   };
-  return { onOpen, onCreateDoc, onCreateFolder, rerender };
+  return { onOpen, onCreateDoc, onCreateFolder, onRequestDelete, rerender };
 }
 
 describe("FileTree 单窗格递归树（v0.9.0）", () => {
@@ -183,6 +185,21 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  // v0.11.4：`doc.delete` 的正确入口是文件行操作菜单（ADR-0037 声明的「⌘K 命令面板」
+  // 入口已在 S10 归入 PALETTE_HIDDEN_IDS——面板给不出 path + expectedHash）。此前外壳侧
+  // 零覆盖：删除是不可恢复操作，而它是本区间唯一一条既无内核测试也无外壳测试的写命令
+  // （内核侧已在 S3 补 6 条）。
+  it("文件行操作菜单的「删除…」回调 onRequestDelete（rel_path 原样传出）", () => {
+    const { onRequestDelete } = setup();
+    const actionBtn = document.querySelector<HTMLElement>('[data-file-action="sub/x.md"]');
+    expect(actionBtn, "文件行应带操作按钮").toBeTruthy();
+    fireEvent.click(actionBtn!);
+    const item = screen.getByRole("menuitem", { name: "删除…" });
+    fireEvent.click(item);
+    expect(onRequestDelete).toHaveBeenCalledTimes(1);
+    expect(onRequestDelete).toHaveBeenCalledWith("sub/x.md");
   });
 
   it("一级文件夹的 caret 与标签都能折叠/展开（不存在点了没反应的行）", () => {

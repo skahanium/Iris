@@ -78,9 +78,13 @@ function classesFor(state: EditorState, lineFrom: number, lineTo: number): strin
   const para = enclosing(state, lineFrom, "Paragraph");
   if (para && para.to === lineTo) out.push("cm-ink-para-end");
   // 段落首行：段首缩进（v0.11.4）。`--paragraph-indent` 由设置面板的「段首缩进」开关
-  // 写入（appearance.ts:213），此前**零 CSS 消费者**——开关是空操作。判据用「包含
-  // para.from 的那一行」而非 `para.from === lineFrom`：列表项里的段落起点在 `- ` 标记
-  // 之后，与行首不相等。
+  // 写入（appearance.ts:213），此前**零 CSS 消费者**——开关是空操作。
+  //
+  // 判据用「包含 para.from 的那一行」而非 `para.from === lineFrom`：段落起点可能不在
+  // 行首。**注意列表项首行仍拿不到本类**——`enclosing(state, lineFrom, "Paragraph")`
+  // 从行首解析，命中的是列表标记而非 Paragraph，`para` 为 null。这是**有意的**：
+  // 列表项已有标记缩进，再加段首缩进会双重缩进。`cm-ink-para-end` 用 `para.to ===
+  // lineTo` 判据，末行能正常命中，故两者在列表项上不对称。
   if (para && state.doc.lineAt(para.from).from === lineFrom) {
     out.push("cm-ink-para-start");
   }

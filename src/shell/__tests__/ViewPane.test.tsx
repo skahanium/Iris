@@ -284,11 +284,11 @@ describe("ViewPane", () => {
       await vi.advanceTimersByTimeAsync(0);
       // 等待表格渲染（异步 query）
       await vi.advanceTimersByTimeAsync(50);
-      const sep = screen.queryByRole("separator", { name: "调整「标题」列宽" });
-      if (!sep) {
-        // 表格未渲染则跳过（jsdom 异步限制）
-        return;
-      }
+      // v0.11.4：此前是 `queryByRole` + `if (!sep) return;`——表格因任何原因不渲染时本用例
+      // 以**通过**收场，「防抖只落盘一次」零覆盖。同提交（7a50a2b）刚把 SettingsPanel 的
+      // `expect.any(Array)` 匹配空数组当作缺陷 C7 修掉，这里是同型空转。
+      // 改 `getByRole`：找不到即抛（用例红），且类型收窄为非 null。
+      const sep = screen.getByRole("separator", { name: "调整「标题」列宽" });
       // 模拟键盘调宽 3 次（每次触发 debounce）
       for (let i = 0; i < 3; i++) {
         fireEvent.keyDown(sep, { key: "ArrowRight" });

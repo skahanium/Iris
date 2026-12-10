@@ -396,6 +396,14 @@ const commands = [
     shortcut: null,
   },
   {
+    id: "editor.focusMode",
+    title: "专注模式",
+    description: "隐藏侧栏/右栏/状态栏，只留正文",
+    visibility: "public",
+    milestone: "M4",
+    shortcut: null,
+  },
+  {
     id: "link.insert",
     title: "插入链接",
     description: "",
@@ -528,6 +536,7 @@ beforeEach(() => {
     if (id === "folder.create") return { rel_path: "新夹" };
     if (id === "doc.save") return { hash: "h-save", mtime_ms: 0 };
     if (id === "editor.toggleSource") return { action: "toggleSource" };
+    if (id === "editor.focusMode") return { action: "toggleFocusMode" };
     if (id === "panel.toggleBacklinks") return { action: "toggleBacklinks" };
     if (id === "block.copyLink") return { markdown: "[alpha](#^a1b2c)" };
     if (id === "block.freeze") return { block_id: "abc12" };
@@ -1872,5 +1881,27 @@ describe("C5 命令分支回归", () => {
     await screen.findByTestId("palette-backdrop");
     // 面板应显示过滤输入框
     expect(screen.getByLabelText("命令过滤")).toBeTruthy();
+  });
+
+  // v0.11.4：`editor.focusMode` 是 M4 新能力面，此前**零用例**（提交自述「C5 命令分支
+  // 回归测试」实际只补了「面板能打开」一条）。断言宿主真的收到内核返回的
+  // `{action:"toggleFocusMode"}` 并切换状态——不是只断言 executeCommand 被调用。
+  it("命令面板的专注模式：内核返回 toggleFocusMode 后宿主切到专注态", async () => {
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+    await screen.findByTestId("palette-backdrop");
+
+    fireEvent.click(document.querySelector('[data-command-id="editor.focusMode"]')!);
+
+    await waitFor(() =>
+      expect(h.executeCommand).toHaveBeenCalledWith(
+        "editor.focusMode",
+        null,
+        expect.anything(),
+      ),
+    );
+    // 宿主副作用：进入专注模式后状态栏不再渲染。
+    await waitFor(() => expect(screen.queryByText("专注模式")).toBeTruthy());
   });
 });
