@@ -197,7 +197,7 @@ fn refresh_candidate(conn: &Connection, id: &str) -> Result<(), CoreError> {
 
 fn document_candidate_ids(conn: &Connection, doc_id: i64) -> Result<Vec<String>, CoreError> {
     let mut stmt = conn
-        .prepare(
+        .prepare_cached(
             "SELECT DISTINCT id_candidate FROM blocks
              WHERE doc_id = ?1 AND id_candidate IS NOT NULL",
         )
@@ -351,7 +351,7 @@ fn resolve_link_ids(
 
 fn link_ids_for_source(conn: &Connection, source_doc: &str) -> Result<Vec<i64>, CoreError> {
     let mut stmt = conn
-        .prepare("SELECT id FROM links WHERE source_doc = ?1")
+        .prepare_cached("SELECT id FROM links WHERE source_doc = ?1")
         .map_err(|e| CoreError::Internal(e.to_string()))?;
     let rows = stmt
         .query_map(params![source_doc], |r| r.get::<_, i64>(0))
@@ -362,7 +362,7 @@ fn link_ids_for_source(conn: &Connection, source_doc: &str) -> Result<Vec<i64>, 
 
 fn link_ids_for_target_doc(conn: &Connection, nfc: &str) -> Result<Vec<i64>, CoreError> {
     let mut stmt = conn
-        .prepare("SELECT id FROM links WHERE target_doc_nfc = ?1")
+        .prepare_cached("SELECT id FROM links WHERE target_doc_nfc = ?1")
         .map_err(|e| CoreError::Internal(e.to_string()))?;
     let rows = stmt
         .query_map(params![nfc], |r| r.get::<_, i64>(0))
@@ -373,7 +373,7 @@ fn link_ids_for_target_doc(conn: &Connection, nfc: &str) -> Result<Vec<i64>, Cor
 
 fn link_ids_for_block(conn: &Connection, block_id: &str) -> Result<Vec<i64>, CoreError> {
     let mut stmt = conn
-        .prepare("SELECT id FROM links WHERE target_block = ?1")
+        .prepare_cached("SELECT id FROM links WHERE target_block = ?1")
         .map_err(|e| CoreError::Internal(e.to_string()))?;
     let rows = stmt
         .query_map(params![block_id], |r| r.get::<_, i64>(0))
@@ -384,7 +384,7 @@ fn link_ids_for_block(conn: &Connection, block_id: &str) -> Result<Vec<i64>, Cor
 
 fn source_docs_targeting(conn: &Connection, nfc: &str) -> Result<Vec<String>, CoreError> {
     let mut stmt = conn
-        .prepare("SELECT DISTINCT source_doc FROM links WHERE target_doc_nfc = ?1")
+        .prepare_cached("SELECT DISTINCT source_doc FROM links WHERE target_doc_nfc = ?1")
         .map_err(|e| CoreError::Internal(e.to_string()))?;
     let rows = stmt
         .query_map(params![nfc], |r| r.get::<_, String>(0))
@@ -523,6 +523,9 @@ impl Indexer {
         conn.pragma_update(None, "mmap_size", 268_435_456i64).ok(); // 256MB
         conn.busy_timeout(std::time::Duration::from_millis(5_000))
             .ok();
+        // v0.11.8：语句缓存容量。rusqlite 默认 16，而本文件有 40+ 条不同 SQL
+        // （含按 500 一组分块的 `IN (...)` 变体）——默认容量下会互相驱逐，缓存形同虚设。
+        conn.set_prepared_statement_cache_capacity(128);
         Ok(conn)
     }
 
@@ -923,7 +926,7 @@ impl Indexer {
         // 旧目标也必须在删除前收集：否则 A→T 删除后 T 收不到失效事件。
         let old_targets: HashSet<String> = {
             let mut stmt = tx
-                .prepare(
+                .prepare_cached(
                     "SELECT DISTINCT target_doc FROM links
                      WHERE source_doc = ?1 AND target_doc IS NOT NULL",
                 )
@@ -963,58 +966,76 @@ impl Indexer {
                         crate::properties::PropertyValue::Text(s) => Some(s.clone()),
                         _ => None,
                     });
+            // v0.11.8：两条 INSERT 提到循环外预编译。`tx.execute` 内部每次都
+            // `prepare`（重新编译 SQL），实测未缓存 INSERT 4.57µs vs 缓存 2.21µs——
+            // 20k 规模语料约 770 万块，这一项单独就值十几秒。
+            let mut ins_prop = tx
+                .prepare_cached(
+                    "INSERT INTO properties (doc_id, key, type, value_json, ordinal, unsupported)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                )
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            let mut ins_note_ref = tx
+                .prepare_cached(
+                    "INSERT INTO note_ref_links (doc_id, ordinal, item, key, target_nfc, display)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                )
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
             for (ordinal, e) in fm.entries.iter().enumerate() {
                 let type_ =
                     crate::properties::resolve_type(&registry, note_type.as_deref(), &e.key);
                 let value = e.value.json();
                 let value_json = value.to_string();
-                tx.execute(
-                    "INSERT INTO properties (doc_id, key, type, value_json, ordinal, unsupported)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![
+                ins_prop
+                    .execute(params![
                         doc_id,
                         e.key,
                         type_,
                         value_json,
                         (ordinal + 1) as i64,
                         e.unsupported as i64
-                    ],
-                )
-                .map_err(|e| CoreError::Internal(e.to_string()))?;
+                    ])
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
                 // frontmatter note_ref/note_refs 视为入链（spec §2.4 / M3 S1）：
                 // 目标 NFC 归一后落派生表，反链/改链候选按值点查。
                 if matches!(type_.as_str(), "note_ref" | "note_refs") && !e.unsupported {
                     let display = format!("{} = {}", e.key, value_json);
                     for (item, target_nfc) in note_ref_targets(&value).into_iter().enumerate() {
-                        tx.execute(
-                            "INSERT INTO note_ref_links (doc_id, ordinal, item, key, target_nfc, display)
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                            params![
+                        ins_note_ref
+                            .execute(params![
                                 doc_id,
                                 (ordinal + 1) as i64,
                                 item as i64,
                                 e.key,
                                 target_nfc,
                                 display
-                            ],
-                        )
-                        .map_err(|e| CoreError::Internal(e.to_string()))?;
+                            ])
+                            .map_err(|e| CoreError::Internal(e.to_string()))?;
                     }
                 }
             }
         }
         let mut new_ids = HashSet::new();
         let mut block_ids = Vec::with_capacity(parsed.blocks.len());
+        // v0.11.8：块与 FTS 两条 INSERT 提到循环外预编译（同属性循环的理由）。
+        // 语句借用 `tx`，必须在本块结束时 drop，`tx.commit()` 才能移动它。
+        let mut ins_block = tx
+            .prepare_cached(
+                "INSERT INTO blocks (doc_id, heading_index, ordinal, kind, level, start_byte, end_byte, start_utf16, end_utf16, text,
+                                     block_id, id_candidate, id_start_byte, id_end_byte, id_start_utf16, id_end_utf16)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let mut ins_fts = tx
+            .prepare_cached("INSERT INTO search_fts (rowid, text) VALUES (?1, ?2)")
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
         for b in &parsed.blocks {
             let candidate = b.block_id.as_ref().map(|i| i.id.clone());
             if let Some(id) = &candidate {
                 new_ids.insert(id.clone());
             }
-            tx.execute(
-                "INSERT INTO blocks (doc_id, heading_index, ordinal, kind, level, start_byte, end_byte, start_utf16, end_utf16, text,
-                                     block_id, id_candidate, id_start_byte, id_end_byte, id_start_utf16, id_end_utf16)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-                params![
+            ins_block
+                .execute(params![
                     doc_id,
                     b.heading_index as i64,
                     b.ordinal as i64,
@@ -1031,21 +1052,20 @@ impl Indexer {
                     b.block_id.as_ref().map(|i| i.end_byte as i64),
                     b.block_id.as_ref().map(|i| i.start_utf16 as i64),
                     b.block_id.as_ref().map(|i| i.end_utf16 as i64),
-                ],
-            )
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
+                ])
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
             let block_row_id = tx.last_insert_rowid();
             block_ids.push(block_row_id);
             // FTS external-content 必须与 content 列（原文）同源，否则删除/
             // 重建不一致；语法标记的假命中在查询层用 indexable_text 拦截。
             if !b.text.trim().is_empty() {
-                tx.execute(
-                    "INSERT INTO search_fts (rowid, text) VALUES (?1, ?2)",
-                    params![block_row_id, b.text],
-                )
-                .map_err(|e| CoreError::Internal(e.to_string()))?;
+                ins_fts
+                    .execute(params![block_row_id, b.text])
+                    .map_err(|e| CoreError::Internal(e.to_string()))?;
             }
         }
+        drop(ins_block);
+        drop(ins_fts);
         // 只有本文件旧/新候选 ID 的唯一性会变；逐 ID 增量重算。
         let mut affected: HashSet<String> = old_ids.into_iter().collect();
         affected.extend(new_ids);
@@ -1142,7 +1162,7 @@ impl Indexer {
         let mut changed: HashSet<String> = source_docs_targeting(&tx, &nfc)?.into_iter().collect();
         changed.insert(rel_path.to_string());
         if let Ok(mut stmt) =
-            tx.prepare("SELECT DISTINCT target_doc FROM links WHERE source_doc = ?1")
+            tx.prepare_cached("SELECT DISTINCT target_doc FROM links WHERE source_doc = ?1")
             && let Ok(rows) = stmt.query_map(params![rel_path], |r| r.get::<_, Option<String>>(0))
         {
             for target in rows.flatten().flatten() {
@@ -1228,7 +1248,7 @@ impl Indexer {
         // 本文件作为来源的链接消失：它们的目标面板也要刷新。
         {
             let mut stmt = tx
-                .prepare("SELECT DISTINCT target_doc FROM links WHERE source_doc = ?1")
+                .prepare_cached("SELECT DISTINCT target_doc FROM links WHERE source_doc = ?1")
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
             let rows = stmt
                 .query_map(params![rel_path], |r| r.get::<_, Option<String>>(0))
@@ -1336,7 +1356,7 @@ impl Indexer {
     pub fn outline(&self, rel_path: &str) -> Result<Vec<OutlineItem>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT b.level, b.text, b.block_id, b.heading_index, b.ordinal,
                         b.start_utf16
                  FROM blocks b JOIN documents d ON d.id = b.doc_id
@@ -1450,7 +1470,7 @@ impl Indexer {
             let pattern = like_literal_pattern(query);
             let mut stmt = self
                 .conn
-                .prepare(
+                .prepare_cached(
                     "SELECT d.path, d.title, b.text, b.heading_index, b.ordinal
                      FROM blocks b JOIN documents d ON d.id = b.doc_id
                      WHERE b.text LIKE ?1 ESCAPE '\\'
@@ -1501,7 +1521,7 @@ impl Indexer {
             let candidate_limit = limit.saturating_mul(4).max(limit);
             let mut stmt = self
                 .conn
-                .prepare(
+                .prepare_cached(
                     "SELECT d.path, d.title, b.heading_index, b.ordinal, b.text
                      FROM search_fts
                      JOIN blocks b ON b.id = search_fts.rowid
@@ -1551,7 +1571,7 @@ impl Indexer {
         // 标题命中不重复进 FTS：单独查询并给高权重；address 为 null。
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT path, title FROM documents
                  WHERE instr(lower(title), lower(?1)) > 0
                  ORDER BY title, path LIMIT ?2",
@@ -1606,7 +1626,7 @@ impl Indexer {
     pub fn source_docs_linking_to(&self, target_nfc: &str) -> Result<Vec<String>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT DISTINCT source_doc FROM links
                  WHERE target_doc_nfc = ?1 ORDER BY source_doc",
             )
@@ -1633,7 +1653,7 @@ impl Indexer {
     /// 反链与改链候选共用（spec §2.4：note_ref 视为入链）。值按 NFC 比较；
     /// 指向 `target_nfc` 的 note_ref 来源文档路径（links.changed 补集用）。
     fn note_ref_source_paths(conn: &Connection, target_nfc: &str) -> Vec<String> {
-        let mut stmt = match conn.prepare(
+        let mut stmt = match conn.prepare_cached(
             "SELECT DISTINCT d.path FROM note_ref_links n JOIN documents d ON d.id = n.doc_id
              WHERE n.target_nfc = ?1",
         ) {
@@ -1650,7 +1670,7 @@ impl Indexer {
     /// 某文档当前 note_ref 行的目标 NFC 集合（改写前/后各取一次求并集）。
     fn note_ref_target_nfcs(conn: &Connection, doc_id: i64) -> Vec<String> {
         let mut stmt = match conn
-            .prepare("SELECT DISTINCT target_nfc FROM note_ref_links WHERE doc_id = ?1")
+            .prepare_cached("SELECT DISTINCT target_nfc FROM note_ref_links WHERE doc_id = ?1")
         {
             Ok(s) => s,
             Err(_) => return Vec::new(),
@@ -1664,7 +1684,7 @@ impl Indexer {
 
     /// NFC 键命中的既有文档路径（note_ref 目标侧的 backlinks 面板刷新用）。
     fn doc_paths_by_nfc(conn: &Connection, nfc: &str) -> Vec<String> {
-        let mut stmt = match conn.prepare("SELECT path FROM documents WHERE path_nfc = ?1") {
+        let mut stmt = match conn.prepare_cached("SELECT path FROM documents WHERE path_nfc = ?1") {
             Ok(s) => s,
             Err(_) => return Vec::new(),
         };
@@ -1679,7 +1699,7 @@ impl Indexer {
     pub fn note_ref_sources(&self, target_nfc: &str) -> Result<Vec<(String, String)>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT d.path, n.display
                  FROM note_ref_links n JOIN documents d ON d.id = n.doc_id
                  WHERE n.target_nfc = ?1
@@ -1705,7 +1725,7 @@ impl Indexer {
     pub fn note_ref_links(&self) -> Result<Vec<(String, String, String)>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT n.target_nfc, d.path, n.display
                  FROM note_ref_links n JOIN documents d ON d.id = n.doc_id
                  ORDER BY n.target_nfc, d.path, n.display",
@@ -1734,7 +1754,7 @@ impl Indexer {
     fn note_ref_outgoing(&self, source: &str) -> Result<Vec<(String, String)>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT n.target_nfc, n.display
                  FROM note_ref_links n JOIN documents d ON d.id = n.doc_id
                  WHERE d.path = ?1
@@ -1760,7 +1780,7 @@ impl Indexer {
     pub fn doc_path_unique(&self, rel_path: &str) -> Result<Option<String>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT path FROM documents
                  WHERE path = ?1 OR path_nfc = ?2
                  ORDER BY path LIMIT 2",
@@ -1810,7 +1830,7 @@ impl Indexer {
             .flatten();
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT key, type, value_json, ordinal, unsupported
                  FROM properties WHERE doc_id = (SELECT id FROM documents WHERE path = ?1)
                  ORDER BY ordinal",
@@ -1836,7 +1856,7 @@ impl Indexer {
     pub fn views_list(&self) -> Result<Vec<ViewListItem>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT d.path, d.title, p.value_json
                  FROM documents d
                  JOIN properties p ON p.doc_id = d.id
@@ -1878,7 +1898,7 @@ impl Indexer {
     ) -> Result<std::collections::BTreeMap<String, Vec<String>>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT d.path, p.value_json
                  FROM documents d
                  JOIN properties p ON p.doc_id = d.id
@@ -1912,7 +1932,7 @@ impl Indexer {
     ) -> Result<Option<String>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT value_json FROM properties
                  WHERE doc_id = (SELECT id FROM documents WHERE path = ?1) AND key = ?2",
             )
@@ -2042,7 +2062,7 @@ impl Indexer {
                 };
                 let mut stmt = self
                     .conn
-                    .prepare(&sql)
+                    .prepare_cached(&sql)
                     .map_err(|e| CoreError::Internal(e.to_string()))?;
                 let rows = stmt
                     .query_map(rusqlite::params_from_iter(params.iter()), |r| {
@@ -2069,7 +2089,7 @@ impl Indexer {
             None => {
                 let mut stmt = self
                     .conn
-                    .prepare(
+                    .prepare_cached(
                         // parse_status = 'ok'：frontmatter 无法解析的笔记不进行集（spec v0.31）。
                         // 否则它的 properties 行为空、is_view 判定为 false，会成为每张视图的幽灵行。
                         "SELECT id, path, title, mtime_ms, created_ms FROM documents
@@ -2100,7 +2120,7 @@ impl Indexer {
                     );
                     let mut stmt = self
                         .conn
-                        .prepare(&sql)
+                        .prepare_cached(&sql)
                         .map_err(|e| CoreError::Internal(e.to_string()))?;
                     let rows = stmt
                         .query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
@@ -2126,7 +2146,7 @@ impl Indexer {
             None => {
                 let mut stmt = self
                     .conn
-                    .prepare("SELECT doc_id, key, value_json FROM properties")
+                    .prepare_cached("SELECT doc_id, key, value_json FROM properties")
                     .map_err(|e| CoreError::Internal(e.to_string()))?;
                 let rows = stmt
                     .query_map([], |r| {
@@ -2159,7 +2179,7 @@ impl Indexer {
                     );
                     let mut stmt = self
                         .conn
-                        .prepare(&sql)
+                        .prepare_cached(&sql)
                         .map_err(|e| CoreError::Internal(e.to_string()))?;
                     let rows = stmt
                         .query_map(rusqlite::params_from_iter(chunk.iter()), |r| {
@@ -2187,7 +2207,7 @@ impl Indexer {
         if narrowing.needs_backlinks {
             let mut stmt = self
                 .conn
-                .prepare(
+                .prepare_cached(
                     "SELECT target_doc_nfc, source_doc FROM links WHERE target_doc_nfc IS NOT NULL",
                 )
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
@@ -2290,7 +2310,7 @@ impl Indexer {
         let mut out = Vec::new();
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT path, title FROM documents
                  WHERE path != ?1
                    AND (?2 = '' OR instr(lower(title), lower(?2)) > 0 OR instr(lower(path), lower(?2)) > 0)
@@ -2315,7 +2335,7 @@ impl Indexer {
 
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT d.path, d.title, b.block_id, b.text
                  FROM blocks b JOIN documents d ON d.id = b.doc_id
                  WHERE b.block_id IS NOT NULL AND (?1 = '' OR instr(lower(b.text), lower(?1)) > 0)
@@ -2354,7 +2374,7 @@ impl Indexer {
             .unwrap_or_else(|| rel_path.to_string());
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT l.source_doc, b.heading_index, b.ordinal, b.text,
                         l.target_doc, l.target_block, l.kind, l.raw, l.snapshot, l.status
                  FROM links l JOIN blocks b ON b.id = l.source_block
@@ -2419,7 +2439,7 @@ impl Indexer {
         };
         let mut stmt = self
             .conn
-            .prepare(sql)
+            .prepare_cached(sql)
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         let rows = match block_id {
             Some(id) => stmt
@@ -2569,7 +2589,7 @@ impl Indexer {
         let existing: std::collections::HashMap<String, (i64, i64, String)> = {
             let mut stmt = self
                 .conn
-                .prepare("SELECT path, size, mtime_ms, hash FROM documents")
+                .prepare_cached("SELECT path, size, mtime_ms, hash FROM documents")
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
             let rows = stmt
                 .query_map([], |r| {
@@ -2635,7 +2655,7 @@ impl Indexer {
         let stale_paths: Vec<String> = {
             let mut stmt = self
                 .conn
-                .prepare("SELECT path FROM documents")
+                .prepare_cached("SELECT path FROM documents")
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
             let rows = stmt
                 .query_map([], |r| r.get::<_, String>(0))
@@ -2683,7 +2703,7 @@ impl Indexer {
     fn resolve_all_links(&self) -> Result<(), CoreError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id FROM links")
+            .prepare_cached("SELECT id FROM links")
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         let ids = stmt
             .query_map([], |r| r.get::<_, i64>(0))
@@ -2733,7 +2753,7 @@ impl Indexer {
     pub fn doc_list(&self) -> Result<Vec<DocMeta>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT path, title, size, mtime_ms FROM documents ORDER BY path")
+            .prepare_cached("SELECT path, title, size, mtime_ms FROM documents ORDER BY path")
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         let rows = stmt
             .query_map([], |r| {
@@ -2753,7 +2773,7 @@ impl Indexer {
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {
         let mut stmt = self
             .conn
-            .prepare("SELECT path, COALESCE(parse_error, '') FROM documents WHERE parse_status = 'error' ORDER BY path")
+            .prepare_cached("SELECT path, COALESCE(parse_error, '') FROM documents WHERE parse_status = 'error' ORDER BY path")
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         let rows = stmt
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -2907,7 +2927,7 @@ mod tests {
     fn rows(index: &Indexer) -> Vec<(String, i64, i64, String)> {
         let mut stmt = index
             .conn
-            .prepare("SELECT path, heading_index, ordinal, kind FROM blocks JOIN documents ON documents.id = blocks.doc_id ORDER BY path, heading_index, ordinal")
+            .prepare_cached("SELECT path, heading_index, ordinal, kind FROM blocks JOIN documents ON documents.id = blocks.doc_id ORDER BY path, heading_index, ordinal")
             .unwrap();
         let rows = stmt
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
@@ -2925,7 +2945,7 @@ mod tests {
         let doc = crate::vault::read_doc(&v.root.to_string_lossy(), "crlf.md").unwrap();
         let mut stmt = idx
             .conn
-            .prepare(
+            .prepare_cached(
                 "SELECT start_byte, end_byte, text FROM blocks ORDER BY heading_index, ordinal",
             )
             .unwrap();
