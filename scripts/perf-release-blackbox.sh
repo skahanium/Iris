@@ -212,10 +212,19 @@ date=$DATE
 $(evidence_meta_lines)
 probe_rc=$PROBE_RC
 probe=$PROBE_JSON
-原因：AX 未找到已打开文档的聚焦文本区，或 UI 打开路径失败；需检查辅助功能权限与窗口焦点。
-历史：三份入库证据（v0.2.1/v0.2.2/v0.2.3）全部是本分支——probe_rc=2 /
-window_ms=-1.0 / no_focused_editor。若本机同样失败，先确认终端持有「辅助功能」权限
-（系统设置 → 隐私与安全性 → 辅助功能），而不是改脚本。
+
+诊断（v0.11.7 实测复现第 4 次，与 v0.2.1/v0.2.2/v0.2.3 三份入库证据同一分支）：
+  probe 的 window_ms=-1.0 表示它**连第一个 AX 窗口都没看到**（不是「没找到聚焦文本区」）。
+  本机 osascript 能正常驱动 System Events（终端持有辅助功能权限），但 Swift 探针是
+  **另一个可执行文件**：macOS 的辅助功能授权按可执行文件（代码签名要求）授予，而本脚本
+  每次把探针编译到全新的 mktemp 路径，授权**无法持久**；后台运行时也不会弹授权框，
+  于是静默失败。
+  结论：这不是脚本缺陷，也不是应用缺陷，是授权模型与「每次临时编译探针」不兼容。
+  要让它可复跑，需把探针编译到**固定路径**并对该二进制授予一次辅助功能权限
+  （系统设置 → 隐私与安全性 → 辅助功能）。
+  **在修好之前，release 口径的冷启动以 scripts/perf-gui.sh 的
+  IRIS_PERF_PROFILE=release（perf-probe 特性，应用内 marker）为准**——该路径不依赖
+  AX 授权，已实测可用。
 ok=false
 EOF
   echo "PARTIAL：AX 探针失败（rc=${PROBE_RC}）；见 $OUT/release-cold.txt" >&2
