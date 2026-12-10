@@ -127,7 +127,9 @@ pub struct Indexer {
 }
 
 /// 视图行集缓存项：键 =（索引代数, 是否含 backlinks），值 = 共享行集。
-type ViewRowsCache = ((u64, bool), std::sync::Arc<Vec<view::RowIn>>);
+/// 视图行集缓存项：键 =（索引代数, 是否含 backlinks, 是否含日期虚字段, 是否全量列），
+/// 值 = 共享行集。v0.11.8 的虚字段门控使后两项也影响行集形状，必须进键。
+type ViewRowsCache = ((u64, bool, bool, bool), std::sync::Arc<Vec<view::RowIn>>);
 
 impl Indexer {
     /// 索引内容变化后调用：自增代数并丢弃行集缓存。
@@ -1976,7 +1978,12 @@ impl Indexer {
             })
             .collect();
         let use_cache = effective.is_empty();
-        let cache_key = (self.generation, narrowing.needs_backlinks);
+        let cache_key = (
+            self.generation,
+            narrowing.needs_backlinks,
+            narrowing.needs_dates,
+            narrowing.all_columns,
+        );
         if use_cache
             && let Some((key, cached)) = &self.view_rows_cache
             && *key == cache_key
@@ -1984,6 +1991,9 @@ impl Indexer {
             // 命中：只克隆 Arc 引用，不深拷贝行集。
             return Ok(std::sync::Arc::clone(cached));
         }
+        // 虚字段是否需要装配：显式引用，或 `columns` 缺省（全量投影）。
+        let want_backlinks = narrowing.needs_backlinks || narrowing.all_columns;
+        let want_dates = narrowing.needs_dates || narrowing.all_columns;
         let candidate_ids: Option<Vec<i64>> = if effective.is_empty() {
             None
         } else {
@@ -2207,33 +2217,48 @@ impl Indexer {
             for (k, v) in entries {
                 fields.insert(k, v);
             }
-            let nfc = normalize_nfc(&path);
-            let mut bl = backlinks.get(&nfc).cloned().unwrap_or_default();
-            bl.sort();
-            bl.dedup();
             fields.insert("path".into(), serde_json::Value::String(path.clone()));
             // frontmatter `title` 优先（注册表可把 title 声明为普通 text 属性）；
             // 虚字段只补齐缺失，避免覆盖用户字段。
             fields
                 .entry("title".into())
                 .or_insert(serde_json::Value::String(title));
-            fields.insert(
-                "modified".into(),
-                serde_json::Value::String(view::epoch_ms_to_date(mtime_ms)),
-            );
-            fields.insert(
-                "created".into(),
-                serde_json::Value::String(view::epoch_ms_to_date(created_ms)),
-            );
-            fields.insert("backlinks_count".into(), serde_json::Value::from(bl.len()));
-            fields.insert(
-                "backlinks".into(),
-                serde_json::Value::Array(
-                    bl.into_iter()
-                        .map(serde_json::Value::String)
-                        .collect::<Vec<_>>(),
-                ),
-            );
+            // v0.11.8：日期与反链虚字段按 `narrowing` 门控。
+            //
+            // 此前每行无条件做：一次 NFC 归一（`normalize_nfc` = `s.nfc().collect()`，
+            // 一次分配 + 一次全量 Unicode 归一）+ 一次必定落空的 HashMap 查找 + sort/dedup
+            // + 两次 `localtime_r`（各一次 libc 调用 + 一次 `format!` 分配）+ 4 次
+            // BTreeMap 插入。20k 行约 6 万次分配 + 4 万次 libc 调用，而 `needs_backlinks`
+            // / `needs_dates` 在 `derive_row_narrowing` 里早就算出来了。
+            //
+            // `all_columns`（`columns` 缺省）是零行为变化的守卫：那时 `eval_query` 走
+            // `row.fields.clone()` 全量投影、`result_columns` 取行字段并集，省掉虚字段会
+            // 让结果少显示列。`columns` 显式给出时虚字段本就只按 `wanted` 投影，省掉不改输出。
+            if want_dates {
+                fields.insert(
+                    "modified".into(),
+                    serde_json::Value::String(view::epoch_ms_to_date(mtime_ms)),
+                );
+                fields.insert(
+                    "created".into(),
+                    serde_json::Value::String(view::epoch_ms_to_date(created_ms)),
+                );
+            }
+            if want_backlinks {
+                let nfc = normalize_nfc(&path);
+                let mut bl = backlinks.get(&nfc).cloned().unwrap_or_default();
+                bl.sort();
+                bl.dedup();
+                fields.insert("backlinks_count".into(), serde_json::Value::from(bl.len()));
+                fields.insert(
+                    "backlinks".into(),
+                    serde_json::Value::Array(
+                        bl.into_iter()
+                            .map(serde_json::Value::String)
+                            .collect::<Vec<_>>(),
+                    ),
+                );
+            }
             out.push(view::RowIn { path, fields });
         }
         let out = std::sync::Arc::new(out);

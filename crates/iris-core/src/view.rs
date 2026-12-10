@@ -137,6 +137,14 @@ pub struct RowNarrowing {
     pub constraints: Vec<(String, Vec<String>)>,
     /// 查询是否引用 `backlinks` / `backlinks_count`（决定是否装载 links 表）。
     pub needs_backlinks: bool,
+    /// 查询是否引用 `created` / `modified`（两者各做一次 `localtime_r` + 一次 String 分配）。
+    pub needs_dates: bool,
+    /// `columns` 缺省时 `eval_query` 走 `row.fields.clone()` 全量投影，
+    /// `result_columns` 取行字段并集——此时**虚字段必须保留**，否则结果会少显示列。
+    ///
+    /// v0.11.8 的虚字段门控靠它保持零行为变化：只有 `columns` 显式给出时，
+    /// 未被引用的虚字段才可以省掉（它们本来就只按 `wanted` 投影，省掉不改变输出）。
+    pub all_columns: bool,
 }
 
 /// 虚字段：不是可写 frontmatter 键，不参与收窄。
@@ -209,6 +217,8 @@ pub fn derive_row_narrowing(query: &Query) -> RowNarrowing {
     out.needs_backlinks = referenced
         .iter()
         .any(|f| f == "backlinks" || f == "backlinks_count");
+    out.needs_dates = referenced.iter().any(|f| f == "created" || f == "modified");
+    out.all_columns = query.columns.is_none();
     out
 }
 
@@ -1435,26 +1445,31 @@ pub fn eval_query(query: &Query, rows: &[RowIn]) -> (Vec<RowOut>, bool) {
         kept.sort_by(|a, b| a.0.path.cmp(&b.0.path));
     } else {
         let sort = &query.sort;
+        // v0.11.8：按引用比较，不再每比较一次深拷贝两个 `serde_json::Value`。
+        //
+        // 此前 `.cloned()` 对 `String` 是一次堆分配 + memcpy，对 `Array`（`tags` /
+        // `note_refs` / `backlinks`）是整个 `Vec<Value>` 克隆。`sort_by` 是稳定归并排序，
+        // 20k 行约 28.6 万次比较 × 2 次克隆 ≈ 57 万次分配；按 `backlinks` 排序时每次比较
+        // 克隆整个数组。`cmp_sort` 本就收 `&Value`，克隆是纯浪费。
         kept.sort_by(|a, b| {
             for (field, desc) in sort {
-                let va =
-                    a.0.fields
-                        .get(field)
-                        .cloned()
-                        .unwrap_or(serde_json::Value::Null);
-                let vb =
-                    b.0.fields
-                        .get(field)
-                        .cloned()
-                        .unwrap_or(serde_json::Value::Null);
-                let ord = match (va.is_null(), vb.is_null()) {
+                let va = a.0.fields.get(field);
+                let vb = b.0.fields.get(field);
+                // 字段缺失与字段值为 null 同等待遇（与原 `.unwrap_or(Null)` 语义一致）。
+                let va_null = va.is_none_or(|v| v.is_null());
+                let vb_null = vb.is_none_or(|v| v.is_null());
+                let ord = match (va_null, vb_null) {
                     (true, true) => std::cmp::Ordering::Equal,
                     // 缺失值恒在尾部，不随 asc/desc 翻转（spec v0.31）：
                     // `sort: rating asc` 不应把没有 rating 的笔记顶到表头。
                     (true, false) => std::cmp::Ordering::Greater,
                     (false, true) => std::cmp::Ordering::Less,
                     (false, false) => {
-                        let o = cmp_sort(&va, &vb);
+                        // 两分支已排除缺失/为 null，故此处两者都存在且非 null。
+                        let (Some(va), Some(vb)) = (va, vb) else {
+                            unreachable!("va_null/vb_null 为 false 蕴含字段存在且非 null")
+                        };
+                        let o = cmp_sort(va, vb);
                         if *desc { o.reverse() } else { o }
                     }
                 };
@@ -1495,6 +1510,18 @@ pub fn eval_query(query: &Query, rows: &[RowIn]) -> (Vec<RowOut>, bool) {
         && kept.len() > limit
     {
         kept.truncate(limit);
+        truncated = true;
+    }
+    // v0.11.8：无 `limit` 子句时的服务端 5000 行上限**在投影之前**截断。
+    //
+    // 此前 `session.rs` 在 `eval_query` 返回**之后**才 `out_rows.truncate(MAX_VIEW_ROWS)`
+    // ——而 `eval_query` 此时已经把每一条命中行投影成 `RowOut`（`columns` 缺省时还是整个
+    // `BTreeMap` 深拷贝）。20k 命中时为交付 5000 行先建 20000 个 `RowOut`，`RowIn` 与
+    // `RowOut` 同时存活。实测 20k 无 limit 的 p95 是 limit:200 形态的 4 倍。
+    //
+    // `session.rs` 的后置截断保留为防御（理论上不再触发）。
+    if query.limit.is_none() && kept.len() > MAX_VIEW_ROWS {
+        kept.truncate(MAX_VIEW_ROWS);
         truncated = true;
     }
     let rows: Vec<RowOut> = kept
