@@ -537,6 +537,11 @@ export function FileTree({
     if (rows[next].kind === "folder") {
       setCurrentFolder(rows[next].id);
     }
+    // P3-3：滚动到可见区域（窗口化后必须显式滚动）
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`tree-row-${next}`);
+      el?.scrollIntoView?.({ block: "nearest" });
+    });
   };
 
   /**
