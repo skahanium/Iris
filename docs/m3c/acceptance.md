@@ -35,7 +35,7 @@
 | Z-1 | 内核 `visit` 无 `NodeValue::TaskItem` 分支 → 任务列表项不产生任何 Block（无块 ID、无 FTS） | PASS（补分支 + 单测 + 语料；既有语料零偏移变化） | [parser.rs](../../crates/iris-core/src/parser.rs)、`tests/corpus/task-list.*` |
 | Z-2 | `dialect.ts` 剥 BOM 后判 frontmatter，内核 `parse_doc` 不剥 BOM → 两侧判定相反（铁律 6 漂移） | PASS（`detectFrontmatter` 与内核一致：带 BOM 不认 frontmatter） | [dialect.ts](../../src/editor/dialect.ts)、`frontmatterFold.test.ts` |
 | Z-3 | CM6 会丢弃紧跟 block replace 之后那一行的行装饰（v0.7.0 的 Setext 折叠已受影响，frontmatter 折叠同样会踩） | PASS（折叠区间取 `[line.from, line.to]` 不含换行 + 零高占位 widget；后一行保住排版类） | [foldGap.ts](../../src/editor/foldGap.ts)、`markerHide.test.ts`、`frontmatterFold.test.ts` |
-| Z-4 | `perf-longform-input.sh` 在 source lib **之前**调用 `evidence_version_dir` → 必然 exit 127 | PASS（顺序修正；`--help` 可跑） | [perf-longform-input.sh](../../scripts/perf-longform-input.sh) |
+| Z-4 | `perf-longform-input.sh` 在 source lib **之前**调用 `evidence_version_dir` → 必然 exit 127 | PASS（顺序修正；`--help` 可跑） | [perf-longform-input.sh](../../scripts/archive/perf-longform-input.sh) |
 | Z-5 | `--text-marker` 用 `color-mix` 且与 `--text-secondary` 实测仅 ΔRGB 14–18，标记与注释不可区分 | PASS（改字面色值；设计门禁规则 13 断言对比度 ≥ 1.5:1，浅 1.73:1 / 深 1.66:1） | [tokens.css](../../src/design/tokens.css)、[check-design-consistency.sh](../../scripts/check-design-consistency.sh) |
 
 ## 3. v0.7.1 收口步骤

@@ -186,7 +186,10 @@ cold, mem, p95 = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
 assert cold < 1000, f"冷启动超出预算：{cold}ms"
 assert mem < 600 * 1024, f"常驻内存超出预算：{mem}KB"
 assert p95 < 50, f"输入 P95 超出预算：{p95}ms"
-print(f"strict ok：cold={cold}ms mem={mem}KB p95={p95}ms")
+# M4 补：帧预算目标线（spec §4.2）——击键到绘制 P95 < 16ms
+# 注：此处用 keydown→rAF 近似 keydown→paint（浏览器 rAF 在 paint 前触发）。
+assert p95 < 16, f"帧预算超出目标线：{p95}ms（spec §4.2 < 16ms）"
+print(f"strict ok：cold={cold}ms mem={mem}KB p95={p95}ms frame<16ms")
 PY
   OK_LINE="ok=strict"
 else

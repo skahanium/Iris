@@ -194,7 +194,7 @@ export const STATES = [
     // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
     // 长文组件/表格/导出浮层/错误态）。
     themes: ["light", "dark"],
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -225,7 +225,7 @@ export const STATES = [
     // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
     // 长文组件/表格/导出浮层/错误态）。
     themes: ["light", "dark"],
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -259,7 +259,7 @@ export const STATES = [
     // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
     // 长文组件/表格/导出浮层/错误态）。
     themes: ["light", "dark"],
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -273,7 +273,7 @@ export const STATES = [
   },
   {
     name: "05-panel-outline",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -289,7 +289,7 @@ export const STATES = [
   },
   {
     name: "06-panel-backlinks",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -304,7 +304,7 @@ export const STATES = [
   },
   {
     name: "07-panel-properties",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -371,7 +371,7 @@ export const STATES = [
     // v0.6.0 S7：深色此前从未被视觉验证；这 10 个状态覆盖 token 面（外壳/编辑器/
     // 长文组件/表格/导出浮层/错误态）。
     themes: ["light", "dark"],
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     mode: "error",
     ready: `#root > div`,
     actions: [
@@ -385,7 +385,7 @@ export const STATES = [
   {
     // 链接补全弹窗：P0 修复（CSS 特异度击穿）的回归覆盖。
     name: "16-link-completion",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -421,7 +421,7 @@ export const STATES = [
     // 选中文件行悬停：此前 FileTree.tsx 三元只挂 .selectedDoc，DOM 上没有 .doc，
     // 而 hover 规则只写在基础类上——选中行悬停零反馈（A2-2）。
     name: "17-hover-selected-doc",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -433,7 +433,7 @@ export const STATES = [
   {
     // 选中文件夹行悬停：同上（.selectedFolder）。
     name: "18-hover-selected-folder",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -451,7 +451,7 @@ export const STATES = [
     // 选中视图项悬停：此前 .dbItem:hover（0,2,0）压过 .dbItemSelected（0,1,0），
     // 悬停时选中态「消失」（A2-1）。
     name: "19-hover-selected-view",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -467,7 +467,7 @@ export const STATES = [
     // 长文组件/表格/导出浮层/错误态）。
     themes: ["light", "dark"],
     mode: "render-error",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -481,7 +481,7 @@ export const STATES = [
     // 单元格编辑态：此前 CellEditor 全靠 inline style——input / select 无边框无圆角
     // 无底色无 focus 样式，chip 是无样式原生 button，是全应用最丑的元素（A2-18）。
     name: "22-cell-editing",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -501,7 +501,7 @@ export const STATES = [
   {
     // toast：瞬态（2.5s 停留 + 120ms 淡出），默认状态都等它消失；这里显式保留。
     name: "20-toast",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     keepToast: true,
     ready: `#root > div`,
     actions: [OPEN_VAULT],
@@ -513,7 +513,7 @@ export const STATES = [
     // 长文组件/表格/导出浮层/错误态）。
     themes: ["light", "dark"],
     ready: `#root > div`,
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     actions: [
       OPEN_VAULT,
       OPEN_FOLDER,
@@ -554,7 +554,7 @@ export const STATES = [
     name: "28-export-progress",
     mode: "export-progress",
     ready: `#root > div`,
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     actions: [
       OPEN_VAULT,
       OPEN_FOLDER,
@@ -597,7 +597,7 @@ export const STATES = [
     themes: ["light", "dark"],
     mode: "export-error",
     ready: `#root > div`,
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     keepToast: true,
     actions: [
       OPEN_VAULT,
@@ -640,7 +640,7 @@ export const STATES = [
     // ② 源码模式下 frontmatter 徽记 / 标记 / 任务复选框 / 注释徽记一律原文（§3.1）。
     name: "33-source-mode",
     themes: ["light", "dark"],
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -660,7 +660,7 @@ export const STATES = [
     // 这里经设置面板真实点击开关把它打开，锁住开启路径的呈现（编号 widget + 「N 节」）。
     name: "34-heading-numbering-on",
     themes: ["light", "dark"],
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -708,7 +708,7 @@ export const STATES = [
     // PropertiesPanel .primary（「设置」）：只在 snapshot.type === null 的类型引导里出现，
     // 故用 type-null 模式；再把 <select> 选上值让按钮脱离 disabled，否则拍到的是禁用态。
     name: "30-property-type-confirm",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     mode: "type-null",
     ready: `#root > div`,
     actions: [
@@ -732,7 +732,7 @@ export const STATES = [
   {
     // FileTree .dialogActions button:last-child（「创建」）：新建文件夹对话框。
     name: "31-new-folder-dialog",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -745,7 +745,7 @@ export const STATES = [
     // PathDialog .actions button:last-child（「重命名」）：经 FileTree 的**键盘**文件操作
     // 菜单（ContextMenu 键）进入——这是 v0.5.0 补的键盘可达路径，不依赖右键。
     name: "32-relocate-dialog",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
@@ -775,7 +775,7 @@ export const STATES = [
     // 1 个视图，这条新行为从不被视觉回归覆盖——加 `no-views` 模式专门拍它。
     name: "35-sidebar-no-views",
     mode: "no-views",
-    viewports: ["wide"],
+    viewports: ["wide", "large", "medium"],
     ready: `#root > div`,
     // v0.9.1：补 OPEN_FOLDER。本状态是全部状态里唯一 actions 中没有它的（其余 16 处
     // OPEN_DOC 之前都垫了 OPEN_FOLDER）：一级文件夹的默认展开写在 FileTree 的 useEffect
@@ -791,4 +791,7 @@ export const STATES = [
 export const VIEWPORTS = [
   { name: "wide", width: 1200, height: 800, deviceScaleFactor: 2 },
   { name: "narrow", width: 800, height: 560, deviceScaleFactor: 2 },
+  // M4 补拍：1440/1024 长期基线缺口（此前从未拍过）
+  { name: "large", width: 1440, height: 900, deviceScaleFactor: 2 },
+  { name: "medium", width: 1024, height: 768, deviceScaleFactor: 2 },
 ];
