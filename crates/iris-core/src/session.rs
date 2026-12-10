@@ -525,12 +525,21 @@ impl Session {
     }
 
     /// v0.11.0（ADR-0037）：删除笔记（物理删除，不可恢复）。
-    /// 写入闸门：`ensure_writable`（vault 可写）+ `validate_doc_rel`（路径安全）。
-    pub fn delete_doc(&self, path: &str) -> Result<(), CoreError> {
+    ///
+    /// 写入闸门（v0.11.4 补齐 spec I9）：`ensure_writable`（vault 可写）+ `validate_doc_rel`
+    /// （路径安全）+ `expected_hash` 前置条件 + `actor` 审计归因。此前 `commands.md` /
+    /// `commands.rs` 的 description / ADR-0037 三处都声称有 actor/expectedHash 闸门，
+    /// 实现两者皆无——外部改写后删除会静默销毁较新内容。
+    pub fn delete_doc(
+        &self,
+        path: &str,
+        expected_hash: &str,
+        actor: &Actor,
+    ) -> Result<(), CoreError> {
         self.ensure_writable()?;
         let vault = self.vault()?;
         let root = vault.root_string();
-        crate::write::delete_doc(&root, path)?;
+        crate::write::delete_doc(&root, path, expected_hash, actor)?;
         if let Ok(index) = self.index()
             && let Ok(mut idx) = index.lock()
         {

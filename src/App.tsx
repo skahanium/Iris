@@ -2897,15 +2897,29 @@ export default function App() {
                   { title: "Iris", okLabel: "删除", cancelLabel: "取消" },
                 ).then((ok) => {
                   if (!ok) return;
-                  executeCommand("doc.delete", { path: relPath })
-                    .then(() => {
+                  void (async () => {
+                    try {
+                      // spec I9：删除也是写入，必须声明调用方看到的那一版。活动文档直接用
+                      // 保存协调器的 baselineHash；非活动文档先 readDoc 取磁盘 hash。
+                      // 外部改写后删除返回 WRITE_CONFLICT，而不是静默销毁较新内容。
+                      const session = docSession.ref.current;
+                      const expectedHash =
+                        session?.path === relPath
+                          ? session.coordinator.getStatus().baselineHash
+                          : (await readDoc(relPath)).hash;
+                      await executeCommand("doc.delete", {
+                        path: relPath,
+                        expectedHash,
+                      });
                       setToast(`已删除 ${relPath}`);
                       void refreshFilesRef.current();
                       void docList().then((docs) =>
                         setVault((v) => (v ? { ...v, docs } : v)),
                       );
-                    })
-                    .catch((e: unknown) => setToast(errorText(e), "error"));
+                    } catch (e: unknown) {
+                      setToast(errorText(e), "error");
+                    }
+                  })();
                 });
               }}
               onTestMarker={(step, data) => {

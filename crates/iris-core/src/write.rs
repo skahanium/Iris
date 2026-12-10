@@ -589,20 +589,39 @@ fn is_cross_device(e: &std::io::Error) -> bool {
     matches!(e.raw_os_error(), Some(17 | 18))
 }
 
-/// 清理 `.iris/tmp/` 中超过 1 小时的文件；不触碰任何 `.md`。
-/// 删除文档（v0.11.0 / ADR-0037）：物理删除，不可恢复。
-/// 与 `rename_doc_path` 同一路径闸门（`validate_doc_rel` + `resolve_read_target`）。
-pub fn delete_doc(root: &str, rel: &str) -> Result<(), CoreError> {
+/// 删除文档（v0.11.0 / ADR-0037；v0.11.4 补齐 spec I9 的写入闸门）：物理删除，不可恢复。
+///
+/// 路径闸门与 `rename_doc_path` 同（`validate_doc_rel` + `resolve_read_target`：拒符号链接 /
+/// 非普通文件 / 越界）。`expected_hash` 是**必填前置条件**——调用方必须声明它看到的是哪一版；
+/// 磁盘内容已被外部改写时返回 `WriteConflict`，不静默销毁较新内容。`actor` 供审计归因。
+pub fn delete_doc(
+    root: &str,
+    rel: &str,
+    expected_hash: &str,
+    actor: &Actor,
+) -> Result<(), CoreError> {
     validate_doc_rel(rel)?;
     let real = resolve_read_target(root, rel)?.ok_or(CoreError::DocNotFound)?;
+    // 删除的语义是「我看到的这一版」，必须 Some(hash)。None 在 check_expected 里表示
+    // 「必须不存在」，对删除没有意义，故签名收 &str 而非 Option。
+    check_expected(&real, Some(expected_hash))?;
+    tracing::debug!(
+        actor = %actor.label(),
+        vault = %root,
+        path = %rel,
+        pid = std::process::id(),
+        op = "begin",
+        "delete begin"
+    );
     std::fs::remove_file(&real).map_err(map_rename_error)?;
     if let Some(parent) = real.parent() {
         sync_dir(parent);
     }
-    tracing::debug!(vault = %root, rel = %rel, "文档已删除");
+    tracing::debug!(actor = %actor.label(), vault = %root, rel = %rel, "文档已删除");
     Ok(())
 }
 
+/// 清理 `.iris/tmp/` 中超过 1 小时的文件；不触碰任何 `.md`。
 pub fn cleanup_temp_files(root: &str) {
     cleanup_temp_files_older_than(root, TEMP_MAX_AGE);
 }
@@ -1118,6 +1137,84 @@ mod tests {
         println!(
             "1MB × 100 次写入耗时：{elapsed:?}（单次均值 {:?}）",
             elapsed / 100
+        );
+    }
+
+    // ── doc.delete 写入闸门（v0.11.4，spec I9）─────────────────────────────
+    // v0.11.0 引入 delete_doc 时 commands.md / commands.rs 的 description / ADR-0037
+    // 三处都声称有 actor/expectedHash 闸门，实现两者皆无——外部改写后删除会静默销毁
+    // 较新内容，且删除不可恢复。
+
+    #[test]
+    fn delete_removes_file_when_hash_matches() {
+        let v = TempVault::new();
+        fs::write(v.root.join("a.md"), b"one").unwrap();
+        let hash = blake3::hash(b"one").to_hex().to_string();
+        delete_doc(&v.path(), "a.md", &hash, &Actor::User).unwrap();
+        assert!(!v.root.join("a.md").exists(), "hash 匹配时应物理删除");
+    }
+
+    #[test]
+    fn delete_rejects_stale_hash_and_keeps_newer_content() {
+        let v = TempVault::new();
+        fs::write(v.root.join("a.md"), b"one").unwrap();
+        let stale = blake3::hash(b"one").to_hex().to_string();
+        // 外部改写（同步工具 / 另一个 Iris 窗口）
+        fs::write(v.root.join("a.md"), b"two").unwrap();
+
+        let err = delete_doc(&v.path(), "a.md", &stale, &Actor::User).unwrap_err();
+        assert_eq!(err.code(), "WRITE_CONFLICT");
+        assert_eq!(
+            fs::read(v.root.join("a.md")).unwrap(),
+            b"two",
+            "冲突时不得销毁较新内容"
+        );
+    }
+
+    #[test]
+    fn delete_missing_file_is_doc_not_found() {
+        let v = TempVault::new();
+        let err = delete_doc(&v.path(), "nope.md", "0", &Actor::User).unwrap_err();
+        assert_eq!(err.code(), "DOC_NOT_FOUND");
+    }
+
+    #[test]
+    fn delete_rejects_non_md_and_dot_directories() {
+        let v = TempVault::new();
+        fs::write(v.root.join("a.txt"), b"x").unwrap();
+        let hash = blake3::hash(b"x").to_hex().to_string();
+        assert_eq!(
+            delete_doc(&v.path(), "a.txt", &hash, &Actor::User)
+                .unwrap_err()
+                .code(),
+            "INVALID_PATH"
+        );
+
+        fs::create_dir_all(v.root.join(".iris")).unwrap();
+        fs::write(v.root.join(".iris/x.md"), b"x").unwrap();
+        assert_eq!(
+            delete_doc(&v.path(), ".iris/x.md", &hash, &Actor::User)
+                .unwrap_err()
+                .code(),
+            "INVALID_PATH"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_rejects_symlink_target() {
+        let v = TempVault::new();
+        let outside = TempVault::new();
+        fs::write(outside.root.join("secret.md"), b"secret").unwrap();
+        std::os::unix::fs::symlink(outside.root.join("secret.md"), v.root.join("link.md")).unwrap();
+        let hash = blake3::hash(b"secret").to_hex().to_string();
+
+        let err = delete_doc(&v.path(), "link.md", &hash, &Actor::User).unwrap_err();
+        assert_eq!(err.code(), "INVALID_PATH");
+        assert_eq!(
+            fs::read(outside.root.join("secret.md")).unwrap(),
+            b"secret",
+            "vault 外的目标不得被删除"
         );
     }
 }

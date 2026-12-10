@@ -568,8 +568,15 @@ pub fn registry() -> Vec<CommandDescriptor> {
             milestone: "M4".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
-            params: vec![param("path", "string", true)],
-            cancelable: true,
+            params: vec![
+                param("path", "string", true),
+                // spec I9：删除也是写入，必须声明调用方看到的那一版。外部改写后删除
+                // 返回 WRITE_CONFLICT，不静默销毁较新内容。
+                param("expectedHash", "string", true),
+            ],
+            // 同步不可逆操作：execute 里 remove_file 之后才返回，不存在可取消窗口。
+            // 标 true 等于向未来的插件 SDK 承诺一个不存在的取消点（v0.11.4 订正）。
+            cancelable: false,
         },
         // M4 新能力面（commands.md M4 登记）：专注模式，宿主布局意图。
         CommandDescriptor {
@@ -666,7 +673,9 @@ pub fn execute(
         "doc.delete" => {
             let path = str_param(&params, "path")?;
             validate_md_path(path)?;
-            session.delete_doc(path)?;
+            // expectedHash 必填（commands.md / spec I9）：删除不可恢复，必须声明看到的那一版。
+            let expected = str_param(&params, "expectedHash")?;
+            session.delete_doc(path, expected, &crate::model::Actor::User)?;
             Ok(Value::Null)
         }
         "editor.focusMode" => {
@@ -1071,6 +1080,14 @@ mod tests {
             assert!(
                 s == "\"public\"" || s == "\"internal\"",
                 "{} 可见性非法",
+                d.id
+            );
+            // `execute` 是同步函数：不存在可取消窗口。声明 cancelable 等于向未来的插件
+            // SDK 承诺一个不存在的取消点（v0.11.4：doc.delete 曾是 35 条里唯一一条 true，
+            // 而它是同步不可逆的物理删除）。
+            assert!(
+                !d.cancelable,
+                "{} 声明了 cancelable，但 execute 是同步的",
                 d.id
             );
         }
@@ -2216,6 +2233,51 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code(), "INVALID_PARAMS");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// doc.delete 的 expectedHash 必填（v0.11.4，spec I9）：删除不可恢复，调用方必须
+    /// 声明它看到的那一版。v0.11.0 引入时 registry 只声明了 `path`，三处文档却都写着
+    /// 「写入闸门 actor/expectedHash」。
+    #[test]
+    fn execute_doc_delete_requires_expected_hash() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!(
+            "iris-cmd-del-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), b"x").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({ "hasDoc": true });
+
+        // 缺 expectedHash → INVALID_PARAMS
+        let err = execute(
+            &mut session,
+            "doc.delete",
+            serde_json::json!({ "path": "a.md" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
+        assert!(root.join("a.md").exists(), "参数缺失时不得删除");
+
+        // hash 不符 → WRITE_CONFLICT，文件保留
+        let err = execute(
+            &mut session,
+            "doc.delete",
+            serde_json::json!({ "path": "a.md", "expectedHash": "deadbeef" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "WRITE_CONFLICT");
+        assert!(root.join("a.md").exists(), "冲突时不得销毁较新内容");
+
         let _ = fs::remove_dir_all(&root);
     }
 

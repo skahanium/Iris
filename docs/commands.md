@@ -33,7 +33,7 @@
 | `panel.toggleBacklinks` | — | 打开/关闭右侧反链面板（宿主 UI 意图） | 内部 | M1a |
 | `doc.rename` | path, newName | 重命名文件并重写全库链接 | 公共 | M1b |
 | `doc.move` | path, newFolder | 移动文件并重写全库链接 | 公共 | M1b |
-| `doc.delete` | path | **物理删除笔记**（不可恢复；写入闸门 actor/expectedHash） | 公共 | M4 |
+| `doc.delete` | path, expectedHash | **物理删除笔记**（不可恢复；写入闸门 actor/expectedHash） | 公共 | M4 |
 | `links.rewrite` | oldPath, newPath | 内部：重写全库链接 | 内部 | M1b |
 | `view.create` | folder, name, row_type? | 新建视图（v0.4.1 增可选 `row_type`，声明新建行的类型） | 公共 | M2 S5 |
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 S5 |
