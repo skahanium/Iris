@@ -48,6 +48,14 @@ plugins:
 /// 反链视图：排序与列都引用 `backlinks_count` / `backlinks`（触发反链装配）。
 const BACKLINK_VIEW: &str = "---\ntype: view\nname: 反链库\nlayout: table\nfolder: library/\n---\n```iris\nwhere: type = \"source\"\nsort: backlinks_count desc, title asc\ncolumns: [title, year, rating, status, backlinks]\nlimit: 200\n```\n";
 
+/// 无 `limit` 视图：spec §4.1 要求「`limit: 200` 与无 `limit` 两种形态分别记录」。
+///
+/// 无 `limit` 时服务端 5000 行上限生效（`view.rs::MAX_VIEW_ROWS`），2k 命中 2000 行
+/// 不截断、20k 命中 20000 行截到 5000 并置 `truncated=true`。注意截断发生在
+/// `session.rs:1562-1568`——**投影之后**，所以无 limit 路径会为 20000 行建 `RowOut`
+/// 再丢掉 15000 个；这正是该形态此前零覆盖而被漏掉的成本。
+const NO_LIMIT_VIEW: &str = "---\ntype: view\nname: 无上限库\nlayout: table\nfolder: library/\n---\n```iris\nwhere: type = \"source\"\nsort: rating desc, title asc\ncolumns: [title, year, rating, status]\n```\n";
+
 fn build_vault(root: &Path, notes: usize) {
     fs::write(root.join("iris.yaml"), REGISTRY).unwrap();
     fs::write(
@@ -84,19 +92,34 @@ fn build_vault(root: &Path, notes: usize) {
     }
 }
 
-fn measure(session: &Session, rounds: usize) -> (Duration, Duration) {
+/// 视图观测：首轮未命中行集缓存，返回 `(冷启动, p50, p95)`。
+///
+/// v0.11.7：此前本函数把 cold 首轮**折进**样本向量——20 轮时 p95 索引落在第 18 位，
+/// 而 cold 是 `times[0]`，于是「p95」实际只反映缓存命中后的排序与行装配，行集装配的
+/// 真实开销从未进门禁。改为与 `measure_backlinks` 同口径：cold 单独测并单独断言。
+fn measure(
+    session: &Session,
+    view: &str,
+    rounds: usize,
+    expect_rows: usize,
+) -> (Duration, Duration, Duration) {
+    let started = Instant::now();
+    let first = session.view_query(view).unwrap();
+    let cold = started.elapsed();
+    assert!(first.errors.is_empty(), "{:?}", first.errors);
+    assert_eq!(first.rows.len(), expect_rows, "行数与预期不符");
     let mut times = Vec::with_capacity(rounds);
     for _ in 0..rounds {
         let started = Instant::now();
-        let result = session.view_query("文献库.md").unwrap();
+        let result = session.view_query(view).unwrap();
         times.push(started.elapsed());
         assert!(result.errors.is_empty(), "{:?}", result.errors);
-        assert_eq!(result.rows.len(), 200, "limit 200");
+        assert_eq!(result.rows.len(), expect_rows, "行数与预期不符");
     }
     times.sort();
     let p50 = times[(times.len() - 1) * 50 / 100];
     let p95 = times[(times.len() - 1) * 95 / 100];
-    (p50, p95)
+    (cold, p50, p95)
 }
 
 /// 反链视图观测：首轮未命中行集缓存，返回 `(冷启动, p50, p95)`。
@@ -132,8 +155,12 @@ fn view_query_2k_p50_p95() {
     let mut session = Session::new();
     session.open_vault(root.to_str().unwrap()).unwrap();
     let index_ms = started.elapsed();
-    let (p50, p95) = measure(&session, 20);
-    eprintln!("view_query_2k index={index_ms:?} p50={p50:?} p95={p95:?} rows=200");
+    let (cold, p50, p95) = measure(&session, "文献库.md", 20, 200);
+    eprintln!("view_query_2k index={index_ms:?} cold={cold:?} p50={p50:?} p95={p95:?} rows=200");
+    assert!(
+        cold < Duration::from_millis(50),
+        "2k 视图查询冷启动超 spec §4.1 硬门槛（50ms）：{cold:?}"
+    );
     assert!(
         p95 < Duration::from_millis(50),
         "2k 视图查询 p95 超 spec §4.1 硬门槛（50ms）：{p95:?}"
@@ -150,9 +177,78 @@ fn view_query_20k_p50_p95() {
     let mut session = Session::new();
     session.open_vault(root.to_str().unwrap()).unwrap();
     let index_ms = started.elapsed();
-    let (p50, p95) = measure(&session, 5);
-    eprintln!("view_query_20k index={index_ms:?} p50={p50:?} p95={p95:?} rows=200");
+    let (cold, p50, p95) = measure(&session, "文献库.md", 5, 200);
+    eprintln!("view_query_20k index={index_ms:?} cold={cold:?} p50={p50:?} p95={p95:?} rows=200");
+    assert!(
+        cold < Duration::from_millis(200),
+        "20k 冷启动超记录线：{cold:?}"
+    );
     assert!(p95 < Duration::from_millis(200), "20k 防退化上界：{p95:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// 无 `limit` 的 2k 视图（spec §4.1：两种形态分别记录）。
+///
+/// 2k 命中 2000 行 < `MAX_VIEW_ROWS`（5000），不截断。
+#[test]
+#[ignore = "2k 无 limit 视图观测；由 scripts/perf-views.sh 显式运行"]
+fn view_query_no_limit_2k_p50_p95() {
+    let root = temp_dir("nolimit-2k");
+    build_vault(&root, 2_000);
+    fs::write(root.join("无上限库.md"), NO_LIMIT_VIEW).unwrap();
+    let started = Instant::now();
+    let mut session = Session::new();
+    session.open_vault(root.to_str().unwrap()).unwrap();
+    let index_ms = started.elapsed();
+    let (cold, p50, p95) = measure(&session, "无上限库.md", 20, 2_000);
+    let probe = session.view_query("无上限库.md").unwrap();
+    assert!(!probe.truncated, "2k 无 limit 不应触发 5000 行上限");
+    eprintln!(
+        "view_query_no_limit_2k index={index_ms:?} cold={cold:?} p50={p50:?} p95={p95:?} rows=2000 truncated=false"
+    );
+    assert!(
+        cold < Duration::from_millis(50),
+        "2k 无 limit 冷启动超 spec §4.1 硬门槛（50ms）：{cold:?}"
+    );
+    assert!(
+        p95 < Duration::from_millis(50),
+        "2k 无 limit p95 超 spec §4.1 硬门槛（50ms）：{p95:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// 无 `limit` 的 20k 视图（记录线 200ms）。
+///
+/// 20k 命中 20000 行 > `MAX_VIEW_ROWS`，截到 5000 并置 `truncated=true`。
+/// 截断发生在投影**之后**（`session.rs:1562-1568`），所以本用例会暴露「为 20000 行
+/// 建 `RowOut` 再丢 15000 个」的浪费——数字预期明显差于 `limit: 200` 形态。
+#[test]
+#[ignore = "20k 无 limit 视图观测；由 scripts/perf-views.sh --full 显式运行"]
+fn view_query_no_limit_20k_p50_p95() {
+    let root = temp_dir("nolimit-20k");
+    build_vault(&root, 20_000);
+    fs::write(root.join("无上限库.md"), NO_LIMIT_VIEW).unwrap();
+    let started = Instant::now();
+    let mut session = Session::new();
+    session.open_vault(root.to_str().unwrap()).unwrap();
+    let index_ms = started.elapsed();
+    let (cold, p50, p95) = measure(&session, "无上限库.md", 5, 5_000);
+    let probe = session.view_query("无上限库.md").unwrap();
+    assert!(
+        probe.truncated,
+        "20k 无 limit 必须触发 5000 行上限并置 truncated"
+    );
+    eprintln!(
+        "view_query_no_limit_20k index={index_ms:?} cold={cold:?} p50={p50:?} p95={p95:?} rows=5000 truncated=true"
+    );
+    assert!(
+        cold < Duration::from_millis(200),
+        "20k 无 limit 冷启动超记录线：{cold:?}"
+    );
+    assert!(
+        p95 < Duration::from_millis(200),
+        "20k 无 limit p95 超记录线：{p95:?}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
