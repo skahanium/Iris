@@ -500,7 +500,17 @@ main() {
   fi
   if tier_want behavior; then run_golden; fi
   if tier_want behavior; then run --strict "内核崩溃烟测" env ROUNDS=10 bash "$ROOT/scripts/crash-write.sh"; fi
-  if tier_want behavior; then run --strict "基准可编译" cargo bench -p iris-core --bench m0 --no-run; fi
+  # v0.11.7：本步骤名与 28 步总数**不动**（`--self-test` 断言步数恰为 28 且段名序列与
+  # 已入库 gates.txt 逐字一致，而 `--list` 只打印步骤名、不检查命令内容），只把命令从
+  # `cargo bench --no-run` 换成 `scripts/perf-headless.sh`——后者真跑 bench（`save_30k` /
+  # `save_id_2k` / `save_hub_1000_inbound` 三个 p95 断言此前从未在门禁里执行过）并加跑
+  # 2k 的 view_perf 五项与 search_2k_p95_budget。
+  #
+  # 代价（如实记录）：步骤名「基准可编译」不再字面准确——它现在编译**并执行**。
+  # 范围刻意收窄在 2k 与无头：20k（perf-views.sh --full / scale_20k）与 GUI 三项
+  # （perf-gui.sh / perf-release-blackbox.sh）需要数分钟或显示会话，进 behavior 层会让
+  # CI 不可用，保持为显式验收脚本。
+  if tier_want behavior; then run --strict "基准可编译" bash "$ROOT/scripts/perf-headless.sh"; fi
   if tier_want commit; then run "git diff --check" git -C "$ROOT" diff --check; fi
 
   if [ "$DRY_RUN" -eq 1 ]; then
