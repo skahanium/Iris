@@ -706,44 +706,55 @@ impl Indexer {
         let _ = self.conn.execute_batch("PRAGMA incremental_vacuum");
     }
 
-    /// 单文件事务：upsert document、删旧 blocks、插新 blocks。
-    pub fn index_file(&mut self, root: &str, rel_path: &str) -> Result<IndexOutcome, CoreError> {
-        self.invalidate_view_rows();
-        let path = match crate::path::resolve_read_target(root, rel_path) {
-            Ok(Some(path)) => path,
-            Ok(None) => {
-                let links_changed = self.remove_file(rel_path);
-                return Ok(IndexOutcome {
-                    rel_path: rel_path.to_string(),
-                    parse_error: None,
-                    skipped: Some("文件不存在".into()),
-                    links_changed,
-                });
-            }
-            Err(CoreError::InvalidPath) => {
-                let links_changed = self.remove_file(rel_path);
-                return Ok(IndexOutcome {
-                    rel_path: rel_path.to_string(),
-                    parse_error: None,
-                    skipped: Some("符号链接或路径越界，已跳过".into()),
-                    links_changed,
-                });
-            }
+    /// `resolve_read_target` 的三种失败处置（`index_file` / `index_file_with` 共用）。
+    ///
+    /// 返回 `Ok(Ok(path))` = 解析成功；`Ok(Err(outcome))` = 调用方应直接返回该 outcome。
+    fn resolve_or_outcome(
+        &mut self,
+        root: &str,
+        rel_path: &str,
+    ) -> Result<Result<std::path::PathBuf, IndexOutcome>, CoreError> {
+        match crate::path::resolve_read_target(root, rel_path) {
+            Ok(Some(path)) => Ok(Ok(path)),
+            Ok(None) => Ok(Err(IndexOutcome {
+                rel_path: rel_path.to_string(),
+                parse_error: None,
+                skipped: Some("文件不存在".into()),
+                links_changed: self.remove_file(rel_path)?,
+            })),
+            Err(CoreError::InvalidPath) => Ok(Err(IndexOutcome {
+                rel_path: rel_path.to_string(),
+                parse_error: None,
+                skipped: Some("符号链接或路径越界，已跳过".into()),
+                links_changed: self.remove_file(rel_path)?,
+            })),
             Err(e) => {
                 let msg = format!("无法解析路径：{e}");
                 let links_changed = self.upsert_error(rel_path, rel_path, 0, 0, "", &msg)?;
-                return Ok(IndexOutcome {
+                Ok(Err(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: Some(msg),
                     skipped: None,
                     links_changed,
-                });
+                }))
             }
+        }
+    }
+
+    /// 单文件事务：upsert document、删旧 blocks、插新 blocks。
+    ///
+    /// 从磁盘读 + 哈希后委托 `index_bytes`。**保存路径应改用 `index_file_with`**——它复用
+    /// 调用方已有的字节与 hash，省掉一次整文件读与一次整文件 blake3。
+    pub fn index_file(&mut self, root: &str, rel_path: &str) -> Result<IndexOutcome, CoreError> {
+        self.invalidate_view_rows();
+        let path = match self.resolve_or_outcome(root, rel_path)? {
+            Ok(path) => path,
+            Err(outcome) => return Ok(outcome),
         };
         let bytes = match std::fs::read(&path) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let links_changed = self.remove_file(rel_path);
+                let links_changed = self.remove_file(rel_path)?;
                 return Ok(IndexOutcome {
                     rel_path: rel_path.to_string(),
                     parse_error: None,
@@ -776,6 +787,54 @@ impl Indexer {
             })
             .unwrap_or((0, 0));
         let hash = blake3::hash(&bytes).to_hex().to_string();
+        self.index_bytes(root, rel_path, bytes, size, mtime, created, hash)
+    }
+
+    /// 复用调用方已有的字节与 hash 建索引（v0.11.8）。
+    ///
+    /// 保存路径此前是：`write.rs` 读+哈希（基线）→ 写 → `check_expected` 再读+再哈希
+    /// → `index_file` **第三次读 + 第四次 blake3**。其中 `index_file` 这两次对同一份
+    /// 字节是纯冗余：`write.rs` 的 `WriteResult` 已经握着 hash，调用方（`save_doc` 等）
+    /// 手里握着内容。本入口让 `after_write` 把它们直接传进来。
+    ///
+    /// **仍做 `resolve_read_target`**——符号链接闸门不能省（它拒绝 vault 外路径与符号
+    /// 链接）；也仍做一次 `metadata` 取 `created`（`created_ms` 是视图虚字段）。
+    /// 省掉的是一次整文件读与一次整文件 blake3。
+    pub fn index_file_with(
+        &mut self,
+        root: &str,
+        rel_path: &str,
+        bytes: Vec<u8>,
+        hash: String,
+        mtime: i64,
+    ) -> Result<IndexOutcome, CoreError> {
+        self.invalidate_view_rows();
+        let path = match self.resolve_or_outcome(root, rel_path)? {
+            Ok(path) => path,
+            Err(outcome) => return Ok(outcome),
+        };
+        let size = bytes.len();
+        let created = std::fs::metadata(&path)
+            .ok()
+            .and_then(|m| m.created().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(mtime);
+        self.index_bytes(root, rel_path, bytes, size, mtime, created, hash)
+    }
+
+    /// 共享主体：UTF-8 解码 → 解析 → 单文件事务。
+    #[allow(clippy::too_many_arguments)]
+    fn index_bytes(
+        &mut self,
+        root: &str,
+        rel_path: &str,
+        bytes: Vec<u8>,
+        size: usize,
+        mtime: i64,
+        created: i64,
+        hash: String,
+    ) -> Result<IndexOutcome, CoreError> {
         let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
         let title = crate::path::normalize_nfc(name.strip_suffix(".md").unwrap_or(name));
 
@@ -1122,79 +1181,88 @@ impl Indexer {
     }
 
     /// 删除文件索引；返回需要发 `links.changed` 的文档。
-    pub fn remove_file(&mut self, rel_path: &str) -> Vec<String> {
+    ///
+    /// v0.11.8：整个删除包进一个事务。此前每条语句各自 autocommit（一个 WAL commit +
+    /// 一次 fsync），实测 100 条入链的文档删除 ≈ 500 次 commit ≈ 26ms；`git checkout`
+    /// 删掉 1000 个文件的目录走 `reconcile_with_budget` 的 stale 循环 ≈ 50 万次 commit
+    /// ≈ **26s**。包事务后一次 commit。
+    ///
+    /// 同时把内部的 `let _ =` 吞错改为传播（签名 `Vec<String>` → `Result<Vec<String>, _>`）：
+    /// 事务内某条语句失败时**整体回滚**，而不是像 autocommit 那样留下「删了 links 没删
+    /// documents」的半截状态。调用点仍按原语义吞错（`index_file` 早退分支、
+    /// `reconcile_with_budget` 的 stale 循环、watcher 的 `.unwrap_or_default()`），
+    /// 所以对用户可见行为不变——变的只是失败时的索引一致性。
+    pub fn remove_file(&mut self, rel_path: &str) -> Result<Vec<String>, CoreError> {
         self.invalidate_view_rows();
-        let doc_id: Option<i64> = self
+        let tx = self
             .conn
+            .transaction()
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let doc_id: Option<i64> = tx
             .query_row(
                 "SELECT id FROM documents WHERE path = ?1",
                 params![rel_path],
                 |r| r.get(0),
             )
             .optional()
-            .ok()
-            .flatten();
-        let old_ids = doc_id
-            .and_then(|id| document_candidate_ids(&self.conn, id).ok())
-            .unwrap_or_default();
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let old_ids = match doc_id {
+            Some(id) => document_candidate_ids(&tx, id)?,
+            None => Vec::new(),
+        };
         let nfc = normalize_nfc(rel_path);
-        let mut changed: HashSet<String> = source_docs_targeting(&self.conn, &nfc)
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
+        let mut changed: HashSet<String> = source_docs_targeting(&tx, &nfc)?.into_iter().collect();
         changed.insert(rel_path.to_string());
         // note_ref：指向本文件的来源（出链转悬空）+ 本文件曾指向的目标（反链减少）
-        changed.extend(Self::note_ref_source_paths(&self.conn, &nfc));
+        changed.extend(Self::note_ref_source_paths(&tx, &nfc));
         if let Some(id) = doc_id {
-            for target_nfc in Self::note_ref_target_nfcs(&self.conn, id) {
-                changed.extend(Self::doc_paths_by_nfc(&self.conn, &target_nfc));
+            for target_nfc in Self::note_ref_target_nfcs(&tx, id) {
+                changed.extend(Self::doc_paths_by_nfc(&tx, &target_nfc));
             }
         }
         // 本文件作为来源的链接消失：它们的目标面板也要刷新。
-        if let Ok(mut stmt) = self
-            .conn
-            .prepare("SELECT DISTINCT target_doc FROM links WHERE source_doc = ?1")
-            && let Ok(rows) = stmt.query_map(params![rel_path], |r| r.get::<_, Option<String>>(0))
         {
+            let mut stmt = tx
+                .prepare("SELECT DISTINCT target_doc FROM links WHERE source_doc = ?1")
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            let rows = stmt
+                .query_map(params![rel_path], |r| r.get::<_, Option<String>>(0))
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
             for target in rows.flatten().flatten() {
                 changed.insert(target);
             }
         }
 
-        let _ = self
-            .conn
-            .execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path]);
+        tx.execute("DELETE FROM links WHERE source_doc = ?1", params![rel_path])
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
         if let Some(id) = doc_id {
-            let _ = self.conn.execute(
+            tx.execute(
                 "DELETE FROM search_fts WHERE rowid IN (SELECT id FROM blocks WHERE doc_id = ?1)",
                 params![id],
-            );
-            let _ = self
-                .conn
-                .execute("DELETE FROM note_ref_links WHERE doc_id = ?1", params![id]);
+            )
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+            tx.execute("DELETE FROM note_ref_links WHERE doc_id = ?1", params![id])
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
         }
-        let _ = self
-            .conn
-            .execute("DELETE FROM documents WHERE path = ?1", params![rel_path]);
+        tx.execute("DELETE FROM documents WHERE path = ?1", params![rel_path])
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
 
         // 本文件删掉后，其他文件里同 ID 的候选可能恢复为 effective；
         // 指向本文件/这些 ID 的链接状态随之重算。
         let mut link_ids = HashSet::new();
-        if let Ok(ids) = link_ids_for_target_doc(&self.conn, &nfc) {
-            link_ids.extend(ids);
-        }
+        link_ids.extend(link_ids_for_target_doc(&tx, &nfc)?);
         for id in &old_ids {
-            let _ = refresh_candidate(&self.conn, id);
-            if let Ok(ids) = link_ids_for_block(&self.conn, id) {
-                link_ids.extend(ids);
-            }
+            refresh_candidate(&tx, id)?;
+            link_ids.extend(link_ids_for_block(&tx, id)?);
         }
-        for target in resolve_link_ids(&self.conn, link_ids).unwrap_or_default() {
+        for target in resolve_link_ids(&tx, link_ids)? {
             changed.insert(target);
         }
         let mut out: Vec<String> = changed.into_iter().collect();
         out.sort();
-        out
+        tx.commit()
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        Ok(out)
     }
 
     pub fn contains(&self, rel_path: &str) -> bool {
@@ -2378,24 +2446,26 @@ impl Indexer {
         let info = crate::vault::scan_vault(root)?;
         // 外部内容 FTS 索引不随 blocks 删除自动清空；先 delete-all，
         // 再由 index_file 按新 rowid 逐块写入，避免全量 replay 二次分词。
-        self.conn
-            .execute(
-                "INSERT INTO search_fts(search_fts) VALUES('delete-all')",
-                [],
+        //
+        // v0.11.8：这 5 条清空语句包进一个事务——此前各自 autocommit（5 次 WAL commit
+        // + 5 次 fsync），且「删了 documents 但 blocks 还在」的中间态对并发读者可见。
+        // 现在要么全清要么全不清。
+        {
+            let tx = self
+                .conn
+                .transaction()
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            tx.execute_batch(
+                "INSERT INTO search_fts(search_fts) VALUES('delete-all');
+                 DELETE FROM links;
+                 DELETE FROM note_ref_links;
+                 DELETE FROM documents;
+                 DELETE FROM blocks;",
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
-        self.conn
-            .execute("DELETE FROM links", [])
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        self.conn
-            .execute("DELETE FROM note_ref_links", [])
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        self.conn
-            .execute("DELETE FROM documents", [])
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
-        self.conn
-            .execute("DELETE FROM blocks", [])
-            .map_err(|e| CoreError::Internal(e.to_string()))?;
+            tx.commit()
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+        }
         let total = info.docs.len();
         self.total = total;
         self.done = 0;
@@ -3410,7 +3480,7 @@ mod tests {
             "重复候选先降级"
         );
 
-        idx.remove_file("b.md");
+        let _ = idx.remove_file("b.md");
         assert_eq!(
             idx.block_get_by_id("abc12").unwrap().doc,
             "a.md",
@@ -3916,7 +3986,7 @@ mod tests {
         assert_eq!(idx.note_ref_sources("b.md").unwrap().len(), 1);
 
         // 删除来源文档同样清空
-        idx.remove_file("holder.md");
+        let _ = idx.remove_file("holder.md");
         assert!(idx.note_ref_sources("b.md").unwrap().is_empty());
     }
 }

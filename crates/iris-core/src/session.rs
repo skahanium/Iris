@@ -400,7 +400,12 @@ impl Session {
         self.ensure_writable()?;
         let root = self.vault()?.root_string();
         let result = crate::write::write_doc(&root, rel_path, content, Some(expected_hash), actor)?;
-        self.after_write(rel_path, &result.hash);
+        self.after_write(
+            rel_path,
+            &result.hash,
+            content.as_bytes().to_vec(),
+            result.mtime_ms,
+        );
         Ok(result)
     }
 
@@ -464,7 +469,12 @@ impl Session {
             Some(&doc.hash),
             &Actor::User,
         )?;
-        self.after_write(rel_path, &result.hash);
+        self.after_write(
+            rel_path,
+            &result.hash,
+            content.into_bytes(),
+            result.mtime_ms,
+        );
         Ok(FreezeResult {
             rel_path: rel_path.to_string(),
             block_id: id,
@@ -484,7 +494,12 @@ impl Session {
         self.ensure_writable()?;
         let root = self.vault()?.root_string();
         let (rel_path, result) = crate::write::create_doc(&root, folder, name, content)?;
-        self.after_write(&rel_path, &result.hash);
+        self.after_write(
+            &rel_path,
+            &result.hash,
+            content.as_bytes().to_vec(),
+            result.mtime_ms,
+        );
         Ok((rel_path, result))
     }
 
@@ -543,7 +558,7 @@ impl Session {
         if let Ok(index) = self.index()
             && let Ok(mut idx) = index.lock()
         {
-            idx.remove_file(path);
+            let _ = idx.remove_file(path);
         }
         Ok(())
     }
@@ -637,7 +652,8 @@ impl Session {
         if let Some(index) = self.index.clone()
             && let Ok(mut idx) = index.lock()
         {
-            let changed = idx.remove_file(path);
+            // 索引删除失败不阻断改链（索引是可丢弃缓存；下一次对账会补上）。
+            let changed = idx.remove_file(path).unwrap_or_default();
             drop(idx);
             for rel in changed {
                 self.sink()(KernelEvent::LinksChanged { rel_path: rel });
@@ -648,7 +664,7 @@ impl Session {
         for (dest, text, hash) in planned {
             match crate::write::write_doc(&root, &dest, &text, Some(&hash), &Actor::User) {
                 Ok(result) => {
-                    self.after_write(&dest, &result.hash);
+                    self.after_write(&dest, &result.hash, text.into_bytes(), result.mtime_ms);
                     rewritten.push(dest);
                 }
                 Err(_) => failed.push(dest),
@@ -749,7 +765,12 @@ impl Session {
                         &Actor::User,
                     ) {
                         Ok(result) => {
-                            self.after_write(&source_path, &result.hash);
+                            self.after_write(
+                                &source_path,
+                                &result.hash,
+                                new_text.into_bytes(),
+                                result.mtime_ms,
+                            );
                             rewritten.push(source_path);
                         }
                         Err(_) => failed.push(source_path),
@@ -870,7 +891,12 @@ impl Session {
         }
     }
 
-    fn after_write(&self, rel_path: &str, hash: &str) {
+    /// 写入后更新索引并发射事件。
+    ///
+    /// v0.11.8：新增 `bytes` / `mtime_ms` 参数——调用方（六个写入口）手里都握着刚写下去
+    /// 的内容，`WriteResult` 又握着 hash 与 mtime，所以索引侧不必再读一遍文件、也不必再
+    /// 哈希一遍。此前 `index_file` 的那次整文件读 + 整文件 blake3 是纯冗余。
+    fn after_write(&self, rel_path: &str, hash: &str, bytes: Vec<u8>, mtime_ms: i64) {
         let self_writes = self.self_writes();
         self_writes.note(rel_path, hash);
         let sink = self.sink();
@@ -891,7 +917,7 @@ impl Session {
         let Ok(root) = self.vault().map(|v| v.root_string()) else {
             return;
         };
-        match idx.index_file(&root, rel_path) {
+        match idx.index_file_with(&root, rel_path, bytes, hash.to_string(), mtime_ms) {
             Ok(outcome) => {
                 if let Some(message) = outcome.parse_error {
                     sink(KernelEvent::IndexError {
@@ -1489,7 +1515,12 @@ impl Session {
             Some(expected_hash),
             &crate::model::Actor::Editor,
         )?;
-        self.after_write(rel_path, &result.hash);
+        self.after_write(
+            rel_path,
+            &result.hash,
+            new_text.into_bytes(),
+            result.mtime_ms,
+        );
         Ok(PropertySetResult {
             hash: result.hash,
             value: echo,

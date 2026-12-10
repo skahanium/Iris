@@ -214,9 +214,11 @@ fn process_batch(
                 // 与扫描口径一致：不跟随符号链接，绝不索引 vault 外内容。
                 // 真文件被替换成 symlink 时，旧索引行必须移除，不能留幽灵。
                 if is_md(&rel_str) {
+                    // 锁毒化或索引删除失败都按「无受影响文档」处理（与既有吞错语义一致）。
                     let links_changed = index
                         .lock()
-                        .map(|mut idx| idx.remove_file(&rel_str))
+                        .ok()
+                        .and_then(|mut idx| idx.remove_file(&rel_str).ok())
                         .unwrap_or_default();
                     self_writes.clear(&rel_str);
                     sink(KernelEvent::DocChanged {
@@ -292,9 +294,11 @@ fn process_batch(
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if is_md(&rel_str) {
+                    // 锁毒化或索引删除失败都按「无受影响文档」处理（与既有吞错语义一致）。
                     let links_changed = index
                         .lock()
-                        .map(|mut idx| idx.remove_file(&rel_str))
+                        .ok()
+                        .and_then(|mut idx| idx.remove_file(&rel_str).ok())
                         .unwrap_or_default();
                     self_writes.clear(&rel_str);
                     sink(KernelEvent::DocChanged {
