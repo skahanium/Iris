@@ -27,7 +27,7 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree } from "@codemirror/language";
 import { imeGraceActive } from "../shared/ime";
 import { completionStatus } from "@codemirror/autocomplete";
 import { gfmParser } from "./markdownParser";
@@ -483,14 +483,18 @@ function inMergeableContext(names: string[]): boolean {
 type SyntaxChainNode = { name: string; parent: SyntaxChainNode | null };
 
 function syntaxNames(state: EditorState, pos: number, side: -1 | 1 = -1): string[] {
-  // P2-2：改用 CM6 增量树（与 markerHide / htmlBlocks 等 5 个模块同模式）。
-  // ensureSyntaxTree 保证覆盖到 pos；失败回退全量 parse（部分树会误判「在代码里」）。
-  const incTree = ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state);
-  // jsdom 测试环境可能无 language 扩展，树为空——回退全量 parse。
+  // P2-2：改用 CM6 增量树；ensureSyntaxTree 保证覆盖到 pos，超时（返回 null）或 state
+  // 没装 language 扩展时回退**全文档解析**——正确性优先于性能。
+  //
+  // v0.11.4：此前是 `ensureSyntaxTree(...) ?? syntaxTree(state)`，注释写着「失败回退
+  // 全量 parse」但代码回退到 `syntaxTree(state)`——那是**部分树**（CM6 按视口增量解析）。
+  // 长文档大段粘贴后、50ms 预算内解析没追上光标时，`resolveInner(pos)` 只拿到顶层节点链，
+  // names 不含 Paragraph/heading → insertBlockBreak / mergeBlockBackward 都 return false
+  // → 退回 CM6 默认键位：Enter 写入软换行而非 spec §3.1 要求的块分隔，Backspace 变成行
+  // 合并而非块合并。同仓 linkCompletion.ts:83-85 / linkHover.ts:18-20 早已写明这个口径
+  // 并给出理由，本轮在 blockIds 补齐。
   const tree =
-    incTree && incTree.length > 0
-      ? incTree
-      : gfmParser.parse(state.doc.toString());
+    ensureSyntaxTree(state, pos, 50) ?? gfmParser.parse(state.doc.toString());
   const names: string[] = [];
   let node = tree.resolveInner(pos, side) as unknown as SyntaxChainNode | null;
   while (node) {
@@ -991,14 +995,16 @@ export function blockIdExtension(options: {
   const blockIdField = StateField.define<DecorationSet>({
     create: (state) => buildDecorations(state, options.onCopyLink),
     update: (value, tr) => {
-      // P2-3：重扫触发条件——docChanged / sourceMode 切换 / syntaxTree 变化。
-      // syntaxTree 变化捕获后台 parseWorker 完成（markerHide.ts:407 模式）——
-      // 长文档的后台 parse 完成时，装饰需刷新以反映最新树。
-      const treeChanged =
-        syntaxTree(tr.startState) !== syntaxTree(tr.state);
+      // P2-3：重扫触发条件——docChanged / sourceMode 切换。
+      //
+      // v0.11.4：删掉 `syntaxTree(tr.startState) !== syntaxTree(tr.state)` 这个条件。
+      // 它照搬自 markerHide.ts:407（那里有效是因为 markerHide 的 collect 确实读增量树），
+      // 而本层的 buildDecorations → scanBlocksCached 走的是 gfmParser.parse(全文)，
+      // **从不读增量树**：docChanged 为 false 时文档文本不变 → 缓存命中 → 同一份 blocks →
+      // 重建出的 DecorationSet 内容等价（BlockIdBadge.eq 只比 id）。于是每次后台 parse
+      // 完成都白重建一遍装饰集（O(块数)），换不来任何状态变化。
       return tr.docChanged ||
-        tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
-        treeChanged
+        tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode)
         ? buildDecorations(tr.state, options.onCopyLink)
         : value;
     },
