@@ -184,6 +184,27 @@ const NON_TEXT_ANCESTORS = new Set([
  * （修法：识别「前一个兄弟是非文本块且本段仅含 `^id`」的 Paragraph 并跳过，
  * 需同时确认徽记装饰不依赖 textBlocks）。见 architecture.md §7.2 缺口表。
  */
+/**
+ * textBlocks 的 2-entry LRU 缓存（P2-1 增量解析第一步）。
+ *
+ * 每击键 3+ 次全量 parse 的主要浪费是 `reconcileAfterEdit(before, after)` 的
+ * `before` 与 `buildDecorations` 的 `after` 是同一份文本——缓存后每击键 parse
+ * 从 3 次降到 ~1 次。JS 字符串按值比较，`===` 即内容相同。
+ */
+const textBlocksCache: { key: string; value: TextBlock[] }[] = [];
+
+function textBlocksCached(text: string): TextBlock[] {
+  // 命中缓存（检查最近 2 条）
+  for (const entry of textBlocksCache) {
+    if (entry.key === text) return entry.value;
+  }
+  const result = textBlocks(text);
+  // 2-entry LRU：新的放前面，超出 2 条淘汰尾部
+  textBlocksCache.unshift({ key: text, value: result });
+  if (textBlocksCache.length > 2) textBlocksCache.pop();
+  return result;
+}
+
 function textBlocks(text: string): TextBlock[] {
   const lines = text.split("\n");
   const starts = lineStarts(text);
@@ -490,13 +511,13 @@ export function reconcileAfterEdit(before: string, after: string): string {
   if (before === after) return after;
   const b = before.split("\n");
   const a = after.split("\n");
-  const oldBlocks = textBlocks(before);
+  const oldBlocks = textBlocksCached(before);
   const oldHasIds = oldBlocks.some((block) => block.id !== null);
   // 旧文档没有 ID 时仍要去重「粘贴进来的」重复 ID；但完全没有 ID 时直接返回。
   if (!oldHasIds && !a.some((line) => findTerminalId(line) !== null)) return after;
   const diff = diffLines(b, a);
   if (diff.hunks.length === 0) return after;
-  const newBlocks = textBlocks(after);
+  const newBlocks = textBlocksCached(after);
   const affected = affectedBlocks(oldBlocks, diff.hunks);
 
   const out = a.slice();
@@ -798,7 +819,7 @@ function buildDecorations(
 ): DecorationSet {
   const source = state.facet(sourceMode);
   const builder = new RangeSetBuilder<Decoration>();
-  for (const block of textBlocks(state.doc.toString())) {
+  for (const block of textBlocksCached(state.doc.toString())) {
     if (!block.id) continue;
     const line = state.doc.line(block.idLine + 1);
     const found = findTerminalId(line.text);
