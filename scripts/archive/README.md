@@ -24,7 +24,6 @@
 - `perf-export.sh` — 导出性能基准
 - `perf-longform-input.sh` — 长文输入延迟
 - `perf-properties.sh` — 属性面板性能
-- `perf-release-blackbox.sh` — 发布黑盒性能
 - `perf-search.sh` — 搜索性能
 
 ### 工具脚本
@@ -34,10 +33,15 @@
 - `manual-acceptance-v0.10.2.mjs` — v0.10.2 手工验收
 - `measure-chrome.mjs` — Chrome 测量
 
-> **v0.11.7 移出**：`gen-vault.mjs` 曾列在此处，但 `scripts/perf-gui.sh`（nightly
-> `nightly.yml:152` 调用）与 `perf-release-blackbox.sh` 都仍在调它——与本文件开头
-> 警告的 `disk-full-inner.sh` 同型回归。已移回 `scripts/gen-vault.mjs` 并重写为真实
-> 形状夹具（见该文件头注释）。
+> **v0.11.7 移出两个**：
+> - `gen-vault.mjs` —— `scripts/perf-gui.sh`（nightly `nightly.yml:152` 调用）与
+>   `perf-release-blackbox.sh` 都仍在调它，与本文件开头警告的 `disk-full-inner.sh`
+>   同型回归。已移回 `scripts/gen-vault.mjs` 并重写为真实形状夹具。
+> - `perf-release-blackbox.sh` —— spec §4.1 与 architecture.md:228 仍把它当作 release
+>   口径的权威，而它归档后无人调用、且从未成功过一次（三份入库证据都是
+>   `probe_rc=2` / `window_ms=-1.0` / `no_focused_editor`）。已移回
+>   `scripts/perf-release-blackbox.sh`，补脏树守卫与版本化证据文件名，并修
+>   `gen-vault.mjs` 路径。
 
 ## 复用
 

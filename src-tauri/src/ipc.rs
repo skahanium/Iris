@@ -529,9 +529,19 @@ pub async fn index_errors(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
-/// 测试钩子总开关（仅 debug 构建；release 即使设置环境变量也不可写盘）。
+/// 测试钩子总开关。
+///
+/// v0.11.7：原先是 `cfg!(debug_assertions) && env`——release 即使设置环境变量也不可写盘。
+/// 这条不变量**保持不变**：默认 release 构建仍然零钩子。新增的 `perf-probe` 特性是
+/// 唯一例外，且必须显式开启（`cargo build --release --features perf-probe` /
+/// `pnpm tauri build --release --no-bundle --features perf-probe`），用于让
+/// `scripts/perf-gui.sh` 拿到 spec §4.1 要求的 release 口径冷启动 / 内存 / 输入 P95。
+///
+/// **发布构建不得带本特性**：它让 `IRIS_TEST_HOOK=1` 的进程能把 marker 写进
+/// `IRIS_EVIDENCE_DIR`（`test_marker`）并让 `test_config` 返回驱动配置。
 fn test_hook_enabled() -> bool {
-    cfg!(debug_assertions) && std::env::var("IRIS_TEST_HOOK").ok().as_deref() == Some("1")
+    (cfg!(debug_assertions) || cfg!(feature = "perf-probe"))
+        && std::env::var("IRIS_TEST_HOOK").ok().as_deref() == Some("1")
 }
 
 /// 测试配置：vault/doc 自动打开、是否启用性能 trace。

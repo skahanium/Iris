@@ -6,13 +6,30 @@
 # 对话框/快速打开的操作时间，不是纯 kernel 冷启动硬门槛；硬门禁用 bench/E2
 # 与 debug E1 口径，release 这里记录端到端黑盒观测值。
 #
-# 输出：docs/m1a/evidence/v0.2.3/m1a-release-cold.json / .txt
+# **与 perf-gui.sh 的分工**：本脚本不依赖应用内测试钩子（`test_config` / `test_marker`），
+# 所以能在**默认 release 构建**（零钩子）上跑——这是它存在的理由。`perf-gui.sh` 的
+# release 档走 `--features perf-probe`，能测内存与输入 P95（本脚本测不了：AX 轮询粒度
+# 20ms，对 50ms 预算无意义）。两者互为交叉验证：同一 release 二进制，一个外部 AX 口径、
+# 一个应用内 marker 口径。
+#
+# v0.11.7：从 scripts/archive/ 移回（spec §4.1 与 architecture.md:228 仍把它当 release
+# 口径权威，而归档后无人调用），并修三处：
+#   - gen-vault.mjs 路径（已移回 scripts/）
+#   - 证据文件名去掉写死的 `m1a-` 前缀
+#   - 补脏树守卫（此前无 → 证据的 head= 可能指向未入库的树）
+#
+# 已知：历史上三次运行全部 PARTIAL（probe_rc=2 / window_ms=-1.0 / no_focused_editor），
+# 原因是辅助功能权限与窗口焦点，不是脚本缺陷。exit 77 表示 PARTIAL，不计入通过。
+#
 # 用法：bash scripts/perf-release-blackbox.sh
+#   证据缺省写临时目录；IRIS_EVIDENCE_OUT=<目录> 指定（已入库目录会被守卫拒绝）。
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/target/release/iris-app"
 . "$ROOT/scripts/lib/evidence-out.sh"
+# v0.11.7：脏树守卫——证据必须绑定到已入库的树（IRIS_ALLOW_DIRTY=1 显式接受）。
+evidence_guard_clean_tree || exit 2
 OUT="$(evidence_out perf-release-blackbox)"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
@@ -23,12 +40,12 @@ kill_app() { kill -9 "${PID:-0}" 2>/dev/null || true; wait "${PID:-0}" 2>/dev/nu
 trap 'rc=$?; kill_app; printf "%s" "$OLD_CLIP" | pbcopy 2>/dev/null || true; if [ "$rc" = 0 ]; then rm -rf "$WORK"; else echo "保留现场：$WORK" >&2; fi' EXIT
 
 echo "生成 2k vault…"
-node "$ROOT/scripts/archive/gen-vault.mjs" "$VAULT" >/dev/null
+node "$ROOT/scripts/gen-vault.mjs" "$VAULT" >/dev/null
 [ -x "$ROOT/target/debug/examples/write_loop" ] || \
   cargo build -q -p iris-core --example write_loop --manifest-path "$ROOT/Cargo.toml"
 "$ROOT/target/debug/examples/write_loop" --open-once "$VAULT" >/dev/null
 
-echo "构建 release…"
+echo "构建 release（零钩子，不带 perf-probe）…"
 (cd "$ROOT" && pnpm build >/dev/null && cargo build --release -p iris-app --features tauri/custom-protocol >/dev/null)
 [ -x "$APP" ] || { echo "缺 release 二进制" >&2; exit 1; }
 
@@ -160,11 +177,11 @@ BIN_SHA="$(shasum -a 256 "$APP" | cut -d' ' -f1)"
 VAULT_SHA="$(cd "$VAULT" && find . -type f -name '*.md' -exec shasum -a 256 {} \; | sort | shasum -a 256 | cut -d' ' -f1)"
 PROBE_JSON="$(cat "$WORK/probe.json")"
 if [ "$PROBE_RC" = "0" ]; then
-  python3 - "$OUT/m1a-release-cold.json" "$PROBE_JSON" "$DATE" "$BIN_SHA" "$VAULT_SHA" <<'PY'
+  python3 - "$OUT/release-cold.json" "$PROBE_JSON" "$DATE" "$BIN_SHA" "$VAULT_SHA" <<'PY'
 import json, sys
 out, probe, date, bin_sha, vault_sha = sys.argv[1:]
 p = json.loads(probe)
-row = {"ok": True, "profile": "release", "date": date,
+row = {"ok": True, "profile": "release", "hooks": False, "date": date,
        "binary_sha256": bin_sha, "vault_sha256": vault_sha,
        "vault_docs": 2000, "window_ms": p["window_ms"],
        "focus_ms": p["focus_ms"], "input_ms": p["input_ms"],
@@ -172,28 +189,35 @@ row = {"ok": True, "profile": "release", "date": date,
        "note": "external AX/CGEvent timing; includes real UI open path, so not a pure cold-start budget measurement"}
 open(out, "w", encoding="utf-8").write(json.dumps(row, ensure_ascii=False) + "\n")
 PY
-  cat >"$OUT/m1a-release-cold.txt" <<EOF
-release 黑盒端到端计时（2k docs；真实 UI 打开路径）
+  cat >"$OUT/release-cold.txt" <<EOF
+release 黑盒端到端计时（2k docs；真实 UI 打开路径；零钩子构建）
 date=$DATE
+$(evidence_meta_lines)
 binary_sha256=$BIN_SHA
 vault_sha256=$VAULT_SHA
-window_ms=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["window_ms"])' "$OUT/m1a-release-cold.json")
-focus_ms=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["focus_ms"])' "$OUT/m1a-release-cold.json")
-input_ms=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["input_ms"])' "$OUT/m1a-release-cold.json")
+window_ms=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["window_ms"])' "$OUT/release-cold.json")
+focus_ms=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["focus_ms"])' "$OUT/release-cold.json")
+input_ms=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["input_ms"])' "$OUT/release-cold.json")
 说明：从进程启动到 AX 首次输入；含 ⌘O 选 vault 与 ⌘P 打开文档的操作时间。
-因此 release 冷启动硬门槛仍以 debug E1 + bench 口径为准；本文件记录 release 端到端可用性。
+因此这不是纯 kernel 冷启动硬门槛；纯口径见 scripts/perf-gui.sh（release 档走
+--features perf-probe，测应用内 marker 的「到可输入」+ 内存 + 输入 P95）。
+本文件记录的是零钩子 release 构建的端到端可用性，与 perf-gui 互为交叉验证。
 ok=true
 EOF
-  echo "release 黑盒端到端：$(tr '\n' ' ' <"$OUT/m1a-release-cold.txt")"
+  echo "release 黑盒端到端：$(tr '\n' ' ' <"$OUT/release-cold.txt")"
 else
-  cat >"$OUT/m1a-release-cold.txt" <<EOF
+  cat >"$OUT/release-cold.txt" <<EOF
 release 黑盒端到端计时：PARTIAL/SKIP
 date=$DATE
+$(evidence_meta_lines)
 probe_rc=$PROBE_RC
 probe=$PROBE_JSON
 原因：AX 未找到已打开文档的聚焦文本区，或 UI 打开路径失败；需检查辅助功能权限与窗口焦点。
+历史：三份入库证据（v0.2.1/v0.2.2/v0.2.3）全部是本分支——probe_rc=2 /
+window_ms=-1.0 / no_focused_editor。若本机同样失败，先确认终端持有「辅助功能」权限
+（系统设置 → 隐私与安全性 → 辅助功能），而不是改脚本。
 ok=false
 EOF
-  echo "PARTIAL：AX 探针失败（rc=${PROBE_RC}）；见 $OUT/m1a-release-cold.txt" >&2
+  echo "PARTIAL：AX 探针失败（rc=${PROBE_RC}）；见 $OUT/release-cold.txt" >&2
   exit 77
 fi

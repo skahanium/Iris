@@ -19,3 +19,17 @@ tracing-appender = "0.2.5"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[features]
+# v0.11.7：性能测量探针。
+#
+# `ipc.rs::test_hook_enabled` 在 `cfg!(debug_assertions) || cfg!(feature = "perf-probe")`
+# 时才放行 `test_config` / `test_marker`。**默认 release 构建仍然零钩子**——「release 即使
+# 设置环境变量也不可写盘」的不变量不变；只有显式加本特性构建的 perf 二进制带钩子。
+#
+# 用途：spec §4.1 的冷启动 / 常驻内存 / 输入 P95 三项此前只有 debug 口径（`perf-gui.sh`
+# 拒绝非 debug 档，因为钩子被 `cfg!(debug_assertions)` 硬门），而 spec 明确 release 才是
+# 判定口径。`scripts/perf-gui.sh` 以 `IRIS_PERF_PROFILE=release` 走本特性。
+#
+# 不得在发布构建里打开：它让 `IRIS_TEST_HOOK=1` 的进程能把 marker 写进 `IRIS_EVIDENCE_DIR`。
+perf-probe = []

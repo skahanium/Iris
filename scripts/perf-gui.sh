@@ -73,8 +73,9 @@ if [ "$PROFILE" = "release" ]; then
   # v0.11.7：release 档需要 perf-probe 特性——`ipc.rs::test_hook_enabled` 在
   # `cfg!(debug_assertions) || cfg!(feature = "perf-probe")` 时才放行。默认 release
   # 构建仍然零钩子（「release 不写盘」的不变量不变）。
+  # 注意 `tauri build` 缺省就是 release（`--debug` 才是 debug），没有 `--release` flag。
   APP="$ROOT/target/release/iris-app"
-  BUILD_ARGS="--release --no-bundle --features perf-probe"
+  BUILD_ARGS="--no-bundle --features perf-probe"
 else
   APP="$ROOT/target/debug/iris-app"
   BUILD_ARGS="--debug --no-bundle"
