@@ -55,7 +55,7 @@ describe("appearance prefs", () => {
       JSON.stringify({ schema: 1, theme: "dark", fontSize: 99, contentWidth: 10 }),
     );
     expect(loadAppearance()).toEqual({
-      prefs: { theme: "dark", fontSize: 21, contentWidth: 48, headingNumbering: false },
+      prefs: { theme: "dark", fontSize: 21, contentWidth: 48, headingNumbering: false, fontProse: "", accentColor: "", paragraphIndent: false },
       error: null,
     });
   });
@@ -98,11 +98,11 @@ describe("appearance prefs", () => {
   it("补丁合并后钳制", () => {
     expect(
       withAppearancePatch(DEFAULT_APPEARANCE, { fontSize: 30, contentWidth: 20 }),
-    ).toEqual({ theme: "system", fontSize: 21, contentWidth: 48, headingNumbering: false });
+    ).toEqual({ theme: "system", fontSize: 21, contentWidth: 48, headingNumbering: false, fontProse: "", accentColor: "", paragraphIndent: false });
   });
 
   it("applyAppearance 只改根元素 token", () => {
-    applyAppearance({ theme: "dark", fontSize: 19, contentWidth: 80, headingNumbering: false });
+    applyAppearance({ theme: "dark", fontSize: 19, contentWidth: 80, headingNumbering: false, fontProse: "", accentColor: "", paragraphIndent: false });
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.style.getPropertyValue("--fs-prose")).toBe(
       "19px",
@@ -136,7 +136,7 @@ describe("主题三值与 system 解析", () => {
 
   it("applyAppearance 落的是解析后的值，不是 system", () => {
     (window as unknown as { __irisPrefersDark?: boolean }).__irisPrefersDark = true;
-    applyAppearance({ theme: "system", fontSize: 17, contentWidth: 68, headingNumbering: false });
+    applyAppearance({ theme: "system", fontSize: 17, contentWidth: 68, headingNumbering: false, fontProse: "", accentColor: "", paragraphIndent: false });
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.style.colorScheme).toBe("dark");
   });
@@ -224,7 +224,7 @@ describe("m2-settings.json 语料共享（Rust/TS 同源）", () => {
     expect(normalizeAppearance({ headingNumbering: "true" }).headingNumbering).toBe(false);
     expect(normalizeAppearance({ headingNumbering: 1 }).headingNumbering).toBe(false);
     expect(normalizeAppearance({ headingNumbering: true }).headingNumbering).toBe(true);
-    expect(normalizeAppearance({ headingNumbering: false }).headingNumbering).toBe(false);
+    expect(normalizeAppearance({ headingNumbering: false, fontProse: "", accentColor: "", paragraphIndent: false }).headingNumbering).toBe(false);
   });
 
   it("schema 写而必验：未来版本回退默认并提示", () => {
@@ -262,7 +262,7 @@ describe("m2-settings.json 语料共享（Rust/TS 同源）", () => {
       }),
     );
     expect(loadAppearance()).toEqual({
-      prefs: { theme: "dark", fontSize: 19, contentWidth: 70, headingNumbering: false },
+      prefs: { theme: "dark", fontSize: 19, contentWidth: 70, headingNumbering: false, fontProse: "", accentColor: "", paragraphIndent: false },
       error: null,
     });
   });

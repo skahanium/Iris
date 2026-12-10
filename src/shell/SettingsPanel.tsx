@@ -99,6 +99,22 @@ export function SettingsPanel({
     onChange({ contentWidth });
     onMarker?.("settings_content_width", { contentWidth });
   };
+  const setFontProse = (fontProse: string) => {
+    if (fontProse === prefs.fontProse) return;
+    onChange({ fontProse });
+    onMarker?.("settings_font_prose", { fontProse });
+  };
+  const setAccentColor = (accentColor: string) => {
+    if (accentColor === prefs.accentColor) return;
+    onChange({ accentColor });
+    onMarker?.("settings_accent_color", { accentColor });
+  };
+  const setParagraphIndent = (on: boolean) => {
+    if (on === prefs.paragraphIndent) return;
+    onChange({ paragraphIndent: on });
+    onMarker?.("settings_paragraph_indent", { paragraphIndent: on });
+  };
+
   const setHeadingNumbering = (on: boolean) => {
     if (on === prefs.headingNumbering) return;
     onChange({ headingNumbering: on });
@@ -242,6 +258,60 @@ export function SettingsPanel({
                     className={styles.switch}
                     data-settings-control="heading-numbering"
                     onClick={() => setHeadingNumbering(!prefs.headingNumbering)}
+                  >
+                    <span className={styles.switchTrack} aria-hidden="true">
+                      <span className={styles.switchKnob} />
+                    </span>
+                  </button>
+                </div>
+                <div className={styles.field}>
+                  <div className={styles.fieldCopy}>
+                    <div className={styles.label}>正文字体</div>
+                    <div className={styles.hint}>
+                      正文与标题的衬线字体。留空使用系统默认。
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    className={styles.textInput}
+                    value={prefs.fontProse}
+                    placeholder="如 Songti SC, Georgia, serif"
+                    aria-label="正文字体"
+                    data-settings-control="font-prose"
+                    onChange={(event) => setFontProse(event.target.value)}
+                  />
+                </div>
+                <div className={styles.field}>
+                  <div className={styles.fieldCopy}>
+                    <div className={styles.label}>强调色</div>
+                    <div className={styles.hint}>
+                      链接与当前块标记的颜色。留空使用朱砂。
+                    </div>
+                  </div>
+                  <input
+                    type="color"
+                    className={styles.colorInput}
+                    value={prefs.accentColor || "#a8352a"}
+                    aria-label="强调色"
+                    data-settings-control="accent-color"
+                    onChange={(event) => setAccentColor(event.target.value)}
+                  />
+                </div>
+                <div className={styles.field}>
+                  <div className={styles.fieldCopy}>
+                    <div className={styles.label}>段首缩进</div>
+                    <div className={styles.hint}>
+                      为正文段落首行缩进 2em（中文排版惯例）。
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.paragraphIndent}
+                    aria-label="段首缩进"
+                    className={styles.switch}
+                    data-settings-control="paragraph-indent"
+                    onClick={() => setParagraphIndent(!prefs.paragraphIndent)}
                   >
                     <span className={styles.switchTrack} aria-hidden="true">
                       <span className={styles.switchKnob} />

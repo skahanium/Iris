@@ -246,6 +246,8 @@ textarea {
   --content-width: 68ch;
   /* 正文页最小左右留白；正文栏 + 页边槽作为一个整体居中 */
   --content-gutter: 20px;
+  /* v0.11.0：段首缩进（spec §3.5「CJK」，设置面板可配） */
+  --paragraph-indent: 0;
   /* 页边槽：正文栏右侧承载页边注（窄屏退化为文末注） */
   --margin-note-w: 104px;
 }

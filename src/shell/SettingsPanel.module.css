@@ -268,6 +268,30 @@
   flex-shrink: 0;
 }
 
+/* v0.11.0：字体文本输入与强调色选择器 */
+.textInput {
+  width: 240px;
+  height: var(--control-h);
+  padding: 0 var(--sp-2);
+  border: var(--border-control);
+  border-radius: var(--r-1);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-13);
+}
+
+.colorInput {
+  width: 48px;
+  height: var(--control-h);
+  padding: var(--sp-px);
+  border: var(--border-control);
+  border-radius: var(--r-1);
+  background: var(--paper);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .switchTrack {
   position: relative;
   width: var(--control-switch-w);

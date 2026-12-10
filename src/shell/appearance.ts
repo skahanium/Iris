@@ -31,6 +31,12 @@ export interface Appearance {
    * （编辑器行为类），跨 vault、不写 vault。
    */
   headingNumbering: boolean;
+  /** 正文字体（v0.11.0）：CSS font-family 栈。留空使用系统默认。 */
+  fontProse: string;
+  /** 强调色（v0.11.0）：CSS 颜色值。留空使用朱砂。 */
+  accentColor: string;
+  /** 段首缩进（v0.11.0）：正文段落首行缩进 2em。 */
+  paragraphIndent: boolean;
 }
 
 export const FONT_SIZE_MIN = 15;
@@ -43,6 +49,9 @@ export const DEFAULT_APPEARANCE: Appearance = {
   fontSize: 17,
   contentWidth: 68,
   headingNumbering: false,
+  fontProse: "",
+  accentColor: "",
+  paragraphIndent: false,
 };
 
 export interface LoadedAppearance {
@@ -66,6 +75,10 @@ function validTheme(value: unknown): Theme | undefined {
 }
 
 /** 布尔偏好校验：只接受真布尔，非布尔（含 "true" 字符串）回退默认。 */
+function validString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
 function validBoolean(value: unknown): boolean | undefined {
   return typeof value === "boolean" ? value : undefined;
 }
@@ -110,6 +123,9 @@ export function normalizeAppearance(value: unknown): Appearance {
     // 旧存档（schema 1）缺该字段时同样落到默认 false，故**不必升 APPEARANCE_SCHEMA**：
     // schema 升级的语义是「旧存档不可读」，而这里旧存档按新默认解释仍然正确。
     headingNumbering: validBoolean(value.headingNumbering) ?? DEFAULT_APPEARANCE.headingNumbering,
+    fontProse: validString(value.fontProse) ?? DEFAULT_APPEARANCE.fontProse,
+    accentColor: validString(value.accentColor) ?? DEFAULT_APPEARANCE.accentColor,
+    paragraphIndent: validBoolean(value.paragraphIndent) ?? DEFAULT_APPEARANCE.paragraphIndent,
   };
 }
 
@@ -191,4 +207,8 @@ export function applyAppearance(prefs: Appearance): void {
   root.style.colorScheme = resolved;
   root.style.setProperty("--fs-prose", `${normalized.fontSize}px`);
   root.style.setProperty("--content-width", `${normalized.contentWidth}ch`);
+  // v0.11.0：字体 / 强调色 / 段首缩进
+  if (normalized.fontProse) root.style.setProperty("--font-prose", normalized.fontProse);
+  if (normalized.accentColor) root.style.setProperty("--accent", normalized.accentColor);
+  root.style.setProperty("--paragraph-indent", normalized.paragraphIndent ? "2em" : "0");
 }
