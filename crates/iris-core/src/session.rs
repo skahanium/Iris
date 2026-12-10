@@ -547,10 +547,24 @@ impl Session {
         let vault = self.vault()?;
         let root = vault.root_string();
         crate::write::delete_doc(&root, path, expected_hash, actor)?;
-        if let Ok(index) = self.index()
-            && let Ok(mut idx) = index.lock()
-        {
-            let _ = idx.remove_file(path);
+        // v0.11.9：毒化/索引不可用不再静默跳过——文件已从磁盘删掉而索引行留着就是幽灵行，
+        // 必须让外壳看见（与 after_write 的 IndexError 同范式）。删除本身仍算成功。
+        match self.index() {
+            Ok(index) => match index.lock() {
+                Ok(mut idx) => {
+                    let _ = idx.remove_file(path);
+                }
+                Err(e) => self.sink()(KernelEvent::IndexError {
+                    rel_path: path.to_string(),
+                    message: format!(
+                        "文档已删除，但索引行未移除（索引锁损坏：{e}）；下一次对账会补上"
+                    ),
+                }),
+            },
+            Err(e) => self.sink()(KernelEvent::IndexError {
+                rel_path: path.to_string(),
+                message: format!("文档已删除，但索引行未移除（{e}）；下一次对账会补上"),
+            }),
         }
         Ok(())
     }
@@ -641,14 +655,22 @@ impl Session {
         }
 
         // 旧路径索引行先移除：让仍指向旧路径的失败文件立刻显示悬空。
-        if let Some(index) = self.index.clone()
-            && let Ok(mut idx) = index.lock()
-        {
-            // 索引删除失败不阻断改链（索引是可丢弃缓存；下一次对账会补上）。
-            let changed = idx.remove_file(path).unwrap_or_default();
-            drop(idx);
-            for rel in changed {
-                self.sink()(KernelEvent::LinksChanged { rel_path: rel });
+        //
+        // v0.11.9：毒化不再静默跳过（跳过会留下旧路径的幽灵行）。
+        if let Some(index) = self.index.clone() {
+            match index.lock() {
+                Ok(mut idx) => {
+                    // 索引删除失败不阻断改链（索引是可丢弃缓存；下一次对账会补上）。
+                    let changed = idx.remove_file(path).unwrap_or_default();
+                    drop(idx);
+                    for rel in changed {
+                        self.sink()(KernelEvent::LinksChanged { rel_path: rel });
+                    }
+                }
+                Err(e) => self.sink()(KernelEvent::IndexError {
+                    rel_path: path.to_string(),
+                    message: format!("改链已落盘，但旧路径索引行未移除（索引锁损坏：{e}）"),
+                }),
             }
         }
 
@@ -664,10 +686,16 @@ impl Session {
         }
 
         // 无论被移文档是否改写，都要把新路径本身入索引；同时刷新指向新路径的链接。
-        if let Some(index) = self.index.clone()
-            && let Ok(mut idx) = index.lock()
-        {
-            match idx.index_file(&root, new_path) {
+        //
+        // v0.11.9：index 锁只包住 index_file，emit 移到 drop guard 之后（与本函数
+        // 上方 :642-653 的旧路径移除同范式，也与 after_write 同口径）。此前这里的
+        // emit 全在 index 锁内——重命名会刷新所有指向新路径的链接，hub 文档可达上百条。
+        if let Some(index) = self.index.clone() {
+            let result = index
+                .lock()
+                .map_err(|_| ())
+                .and_then(|mut idx| idx.index_file(&root, new_path).map_err(|_| ()));
+            match result {
                 Ok(outcome) => {
                     if let Some(message) = outcome.parse_error {
                         self.sink()(KernelEvent::IndexError {
@@ -679,9 +707,9 @@ impl Session {
                         self.sink()(KernelEvent::LinksChanged { rel_path: rel });
                     }
                 }
-                Err(e) => self.sink()(KernelEvent::IndexError {
+                Err(()) => self.sink()(KernelEvent::IndexError {
                     rel_path: new_path.to_string(),
-                    message: format!("重命名已落盘，但索引更新失败：{e}"),
+                    message: "重命名已落盘，但索引更新失败（索引锁损坏或索引不可用）".into(),
                 }),
             }
         }
@@ -809,14 +837,26 @@ impl Session {
                 out.push(doc.rel_path);
             }
         }
-        if let Some(index) = self.index.clone()
-            && let Ok(idx) = index.lock()
-            && let Ok(paths) = idx.source_docs_linking_to(target_nfc)
-        {
-            for p in paths {
-                if !out.contains(&p) {
-                    out.push(p);
-                }
+        // v0.11.9：索引侧补充失败不再静默跳过——跳过会漏改指向目标的入链。
+        if let Some(index) = self.index.clone() {
+            match index.lock() {
+                Ok(idx) => match idx.source_docs_linking_to(target_nfc) {
+                    Ok(paths) => {
+                        for p in paths {
+                            if !out.contains(&p) {
+                                out.push(p);
+                            }
+                        }
+                    }
+                    Err(e) => self.sink()(KernelEvent::IndexError {
+                        rel_path: target_nfc.to_string(),
+                        message: format!("改链候选的索引补充失败（{e}）"),
+                    }),
+                },
+                Err(e) => self.sink()(KernelEvent::IndexError {
+                    rel_path: target_nfc.to_string(),
+                    message: format!("改链候选的索引补充失败（索引锁损坏：{e}）"),
+                }),
             }
         }
         out.sort();
@@ -896,20 +936,29 @@ impl Session {
             // 索引不可用是已知降级；写入本身仍成功。
             return;
         };
-        let mut idx = match index.lock() {
-            Ok(idx) => idx,
-            Err(e) => {
-                sink(KernelEvent::IndexError {
-                    rel_path: rel_path.to_string(),
-                    message: format!("索引锁损坏：{e}"),
-                });
-                return;
-            }
-        };
         let Ok(root) = self.vault().map(|v| v.root_string()) else {
             return;
         };
-        match idx.index_file_with(&root, rel_path, bytes, hash.to_string(), mtime_ms) {
+        // v0.11.9：index 锁**只**包住 index_file_with，emit 全部移到 drop guard 之后。
+        //
+        // 此前 `idx` guard 活到函数末尾，三处 `sink(...)` 都在 index 锁内——而 sink 是
+        // `app_handle.emit`（JSON 序列化 + 投递到 webview），hub note 保存可能发上百个
+        // LinksChanged。emit 期间持 index 锁会阻塞 search / outline / backlinks 等全部
+        // 索引读。`relocate_doc:637-645` 早已是正确范式（drop 后 emit），`:659-679` 不是。
+        let result = {
+            let mut idx = match index.lock() {
+                Ok(idx) => idx,
+                Err(e) => {
+                    sink(KernelEvent::IndexError {
+                        rel_path: rel_path.to_string(),
+                        message: format!("索引锁损坏：{e}"),
+                    });
+                    return;
+                }
+            };
+            idx.index_file_with(&root, rel_path, bytes, hash.to_string(), mtime_ms)
+        };
+        match result {
             Ok(outcome) => {
                 if let Some(message) = outcome.parse_error {
                     sink(KernelEvent::IndexError {
@@ -917,7 +966,13 @@ impl Session {
                         message,
                     });
                 }
-                for changed in outcome.links_changed {
+                // S3 强化：与 watcher 路径同口径合并——≥2 个受影响文档时发一条空 relPath，
+                // 避免 hub note 保存发射上百个事件（watcher.rs:324-332 早已这么做）。
+                let mut links_changed = outcome.links_changed;
+                if links_changed.len() >= 2 {
+                    links_changed = vec![String::new()];
+                }
+                for changed in links_changed {
                     sink(KernelEvent::LinksChanged { rel_path: changed });
                 }
             }
