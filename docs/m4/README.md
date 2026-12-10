@@ -56,9 +56,9 @@
 - `bash scripts/gates.sh --tier commit`（18 步）全绿
 - `bash scripts/gates.sh --tier behavior`（9 步）全绿
 - `bash scripts/gates.sh --tier release`（28 步）全绿 + 证据入库
-- `node scripts/visual-regression.mjs --update` + `--threshold 0` 复验 OK=60
-- `node scripts/manual-acceptance-v0.11.0.mjs`（M4 断言清单）
+- `node scripts/visual-regression.mjs --update` + `--threshold 0` 复验（张数见该脚本输出；v0.11.0 起 4 档视口，磁盘上 150 张——本行不再复述数字，见 [debt.md](../debt.md)）
+- **M4 断言清单脚本：未交付**（`scripts/manual-acceptance-v0.11.0.mjs` 不存在；v0.10.2 那份已归档为 `scripts/archive/manual-acceptance-v0.10.2.mjs`）
 - `bash scripts/check-design-consistency.sh --self-test`（新规则正负向夹具）
 - 16ms 帧预算（目标线；**当前无 keydown→paint 测量，不构成可验收承诺**）
-- 黄金样例三件套重生成后对拍
-- 一周真实 dogfood + 日志
+- 黄金样例三件套重生成后对拍（**未完成**：`expected/fixture.pdf` 未随字体栈变更重生成）
+- 一周真实 dogfood + 日志（**进行中**：`docs/m4/dogfood.md` 只有第 1 天，汇总五维全为「待评」）

@@ -23,7 +23,7 @@ kill_app() { kill -9 "${PID:-0}" 2>/dev/null || true; wait "${PID:-0}" 2>/dev/nu
 trap 'rc=$?; kill_app; printf "%s" "$OLD_CLIP" | pbcopy 2>/dev/null || true; if [ "$rc" = 0 ]; then rm -rf "$WORK"; else echo "保留现场：$WORK" >&2; fi' EXIT
 
 echo "生成 2k vault…"
-node "$ROOT/scripts/gen-vault.mjs" "$VAULT" >/dev/null
+node "$ROOT/scripts/archive/gen-vault.mjs" "$VAULT" >/dev/null
 [ -x "$ROOT/target/debug/examples/write_loop" ] || \
   cargo build -q -p iris-core --example write_loop --manifest-path "$ROOT/Cargo.toml"
 "$ROOT/target/debug/examples/write_loop" --open-once "$VAULT" >/dev/null

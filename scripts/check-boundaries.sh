@@ -3,7 +3,8 @@
 #   R1  src/ 内除 src/ipc/ 外不得出现 `invoke(`
 #   R2  src/ 内不得导入 @tauri-apps/plugin-fs、@tauri-apps/plugin-http、node:*
 #   R3  src/ 内不得出现 `fetch(`、`XMLHttpRequest`、`WebSocket`
-#   R4  @tauri-apps/api/window|menu、plugin-dialog 只允许在登记的装配/菜单入口导入
+#   R4  @tauri-apps/api/window|menu|path、plugin-dialog 只允许在登记的入口导入
+#   R5  crates/iris-core/src 内不得出现网络客户端符号（铁律 2「核心零网络」）
 # 用法：bash scripts/check-boundaries.sh [--self-test]
 set -eu
 
@@ -85,6 +86,26 @@ check_dir() {
   echo "边界检查通过（${dir}）"
 }
 
+# R5 内核零网络（铁律 2）：`crates/iris-core/src` 不得出现网络客户端符号。
+# v0.11.4 新增——此前本脚本只扫 `src/`，内核侧「零网络」完全无机械断言（debt C26
+# 记为「已修（扫描面扩到 src/crates/src-tauri/.github）」，但代码里从未扩过）。
+# `src-tauri` 与 `.github/` 仍不在范围：前者合法依赖 tauri（自带 reqwest），后者是
+# CI 配置——两者的网络能力由依赖评审把关，不是本脚本的判据。
+check_core() {
+  local dir="$1"
+  if [ ! -d "$dir" ]; then
+    echo "边界检查：目录不存在 $dir" >&2
+    return 1
+  fi
+  local hits
+  hits="$(grep -rnE '\b(reqwest|ureq|hyper|TcpStream|UdpSocket|TcpListener|std::net)\b' "$dir" --include='*.rs' || true)"
+  if [ -n "$hits" ]; then
+    report "R5 内核零网络（铁律 2）：${dir}" "$hits"
+    return 1
+  fi
+  echo "边界检查通过（${dir}：R5 内核零网络）"
+}
+
 expect_fail() {
   if check_dir "$2" >/dev/null 2>&1; then
     echo "自检失败：$1 应当违规却被放行" >&2
@@ -145,6 +166,24 @@ self_test() {
   echo 'import { resourceDir } from "@tauri-apps/api/path"' >"$tmp/r4ok/shell/bundledFonts.ts"
   expect_pass "R4 已登记入口放行" "$tmp/r4ok"
 
+  mkdir -p "$tmp/core-bad"
+  echo 'use reqwest::Client;' >"$tmp/core-bad/a.rs"
+  if check_core "$tmp/core-bad" >/dev/null 2>&1; then
+    echo "自检失败：R5 内核网络客户端应当违规却被放行" >&2
+    SELF_FAILED=1
+  else
+    echo "自检通过：R5 内核网络客户端被正确拦截"
+  fi
+
+  mkdir -p "$tmp/core-ok"
+  echo 'pub fn a() {}' >"$tmp/core-ok/a.rs"
+  if check_core "$tmp/core-ok" >/dev/null 2>&1; then
+    echo "自检通过：R5 干净内核放行正确"
+  else
+    echo "自检失败：R5 干净内核不应违规却被拦截" >&2
+    SELF_FAILED=1
+  fi
+
   mkdir -p "$tmp/clean"
   echo 'export const a = 1' >"$tmp/clean/a.ts"
   expect_pass "干净目录" "$tmp/clean"
@@ -174,4 +213,5 @@ if [ "${1:-}" = "--self-test" ]; then
   self_test
 else
   check_dir "$ROOT/src"
+  check_core "$ROOT/crates/iris-core/src"
 fi

@@ -41,20 +41,20 @@
 
 - `bash scripts/gates.sh --tier commit`（18 步）全绿
 - `bash scripts/gates.sh --tier behavior`（9 步）全绿
-- `bash scripts/gates.sh --tier release`（28 步）全绿 + 证据入库 `docs/m4/evidence/v0.11.0/`
+- `bash scripts/gates.sh --tier release`（28 步）全绿 + 证据入库（**未完成**：`docs/m4/evidence/` 不存在；v0.11.0–v0.11.3 均未跑过 release 门）
 - `bash scripts/check-design-consistency.sh --self-test`（新规则正负向夹具）
 - `bash scripts/check-doc-sync.sh --self-test`（规则 25 等新规则）
 
 ### 视觉与验收
 
-- `node scripts/visual-regression.mjs --update` + `--threshold 0` 复验 OK=60
-- `node scripts/manual-acceptance-v0.11.0.mjs`（M4 断言清单）
+- `node scripts/visual-regression.mjs --update` + `--threshold 0` 复验（张数见该脚本输出；磁盘上 150 张，本行不再复述数字）
+- **M4 断言清单脚本：未交付**（`scripts/manual-acceptance-v0.11.0.mjs` 不存在）
 
 ### 性能与发布
 
 - 16ms 帧预算（目标线；需新增 keydown→paint 采样脚本——**当前不存在**）
-- 黄金样例三件套重生成后对拍（`accept-m3-export.sh`）
-- 一周真实 dogfood + 日志（`docs/m4/results.md`）
+- 黄金样例三件套重生成后对拍（`accept-m3-export.sh`；**未完成**，见 §6 残余表）
+- 一周真实 dogfood + 日志（**进行中**：`docs/m4/results.md` 不存在；`docs/m4/dogfood.md` 只有第 1 天）
 
 ## 5. 完成状态
 

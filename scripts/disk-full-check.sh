@@ -135,7 +135,11 @@ if ! hdiutil attach -nobrowse -mountpoint "$TMP/vol" "$TMP/small.dmg" >/dev/null
 fi
 
 set +e
-"$ROOT/scripts/disk-full-inner.sh" "$TMP/vol"
+# v0.11.4：inner 脚本在 v0.11.0 的 C24 归档中移入 scripts/archive/，而这里仍指向
+# scripts/ —— nightly.yml 以 --require-disk-full 调用本脚本，RC=127 → 写 status=FAIL
+# → 每晚必红（这道是 S0 数据真相级别的检查）。scripts/archive/README.md 声称归档的是
+# 「无自动化调用方」的脚本，disk-full-inner.sh 有调用方。
+"$ROOT/scripts/archive/disk-full-inner.sh" "$TMP/vol"
 RC=$?
 set -e
 hdiutil detach "$TMP/vol" >/dev/null 2>&1 || true

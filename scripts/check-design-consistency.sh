@@ -1507,9 +1507,12 @@ print(f"  border 简写：只给颜色的隐形边框 {shorthand_hits} 处（规
 print(f"  侧栏 / 右栏缺省宽度：{width_checked} 项已对拍（规则 20）")
 print(f"  设计资产：{design_checked} 处 token / 断点已对拍，违规 {design_hits} 处（规则 21）")
 
-# ── 规则 24：CALLOUT_TYPES 4 处对拍 ─────────────────────────────────────
-# spec §2.7 callout 封闭类型清单（v0.32 冻结）：类型列表 3 处 + 标签拷贝 1 处，
-# 4 处必须完全一致（值 + 顺序）。漂移 = 编辑器/解析器/测试语料/标签渲染语义分裂。
+# ── 规则 24：CALLOUT_TYPES 5 处对拍 ─────────────────────────────────────
+# spec §2.7 callout 封闭类型清单（v0.32 冻结）：类型列表 3 处（dialect.ts / parser.rs /
+# m3_corpus.rs）+ 标签拷贝 2 处（m3_corpus.rs / longformViews.ts），**5 处**必须完全一致
+# （值 + 顺序）。漂移 = 编辑器/解析器/测试语料/标签渲染语义分裂。
+# v0.11.4 订正：注释此前写「4 处」，而 callout_checked 实际统计 5 个来源并打印
+# 「5/5 处已核对」——评审者按 4 处核对会漏掉 longformViews.ts 的 CALLOUT_LABELS。
 callout_types_ts = None
 callout_types_rs = None
 callout_types_corpus = None
@@ -1588,8 +1591,16 @@ if callout_labels_corpus and callout_types_ts and callout_labels_ts:
 callout_checked = sum(1 for x in [callout_types_ts, callout_types_rs, callout_types_corpus, callout_labels_corpus, callout_labels_ts] if x)
 print(f"  CALLOUT_TYPES 对拍：{callout_checked}/5 处已核对（规则 24）")
 
-# ── 规则 26：spec §3.5 值级对拍 ─────────────────────────────────────────
-# spec §3.5 写死的数值必须与 tokens.css 实际值一致（此前规则 4/8 只查名字）。
+# ── 规则 26：字号/时长 token 值级对拍（脚本基线 ↔ tokens.css）─────────────
+# 此前规则 4/8 只查 token **名字**对不对，不查值。
+#
+# **v0.11.4 订正名实**：本规则对拍的是**本脚本硬编码的基线字典**与 tokens.css 的实际值，
+# **不是** spec §3.5 ↔ tokens.css。`spec_src` 只在 ③ 里做「整份 spec.md 含不含
+# 44px/32px/30px 这几个字符串」的子串存在性检查，不定位 §3.5、不与任何 CSS 值对拍。
+# 因此：把 spec §3.5 的 17px 改成 18px 并同步改 tokens.css，本规则仍绿；反向只改
+# tokens.css 则会以「脚本基线=17px」报错——此前那个 spec= 其实是脚本字面量。
+# 真正的 spec §3.5 解析对拍（以及 debt.md G5 里 38 / 120–230 这两个从未被断言的尺度值）
+# 仍待补，见 debt.md G5。
 spec_path = root / "docs/spec.md"
 spec_checked = 0
 if spec_path.exists():
@@ -1602,10 +1613,10 @@ if spec_path.exists():
         if m:
             actual = m.group(1).strip()
             if actual != expected:
-                failures.append(f"规则 26 · {token} 值漂移：spec={expected} / tokens.css={actual}")
+                failures.append(f"规则 26 · {token} 值漂移：脚本基线={expected} / tokens.css={actual}")
             spec_checked += 1
         else:
-            failures.append(f"规则 26 · tokens.css 浅色块缺 {token}")
+            failures.append(f"规则 26 · tokens.css 浅色块缺 {token}（脚本基线期望 {expected}）")
 
     # ② 动效时长（spec §3.5「动效」：--dur-fast/base/slow = 120/160/200ms）
     expected_dur = {"--dur-fast": "120ms", "--dur-base": "160ms", "--dur-slow": "200ms"}
@@ -1614,7 +1625,7 @@ if spec_path.exists():
         if m:
             actual = m.group(1).strip()
             if actual != expected:
-                failures.append(f"规则 26 · {token} 值漂移：spec={expected} / tokens.css={actual}")
+                failures.append(f"规则 26 · {token} 值漂移：脚本基线={expected} / tokens.css={actual}")
             spec_checked += 1
 
     # ③ 界面尺度关键值（spec §3.5「界面尺度」）
@@ -1623,9 +1634,9 @@ if spec_path.exists():
     # 由于这些是布局值（非 token），此处只验证 spec 文本包含这些数字。
     for val in ["44px", "32px", "30px"]:
         if val not in spec_src:
-            failures.append(f"规则 26 · spec §3.5 缺界面尺度值 {val}")
+            failures.append(f"规则 26 · spec.md 全文缺界面尺度值 {val}（仅子串存在性检查，不定位 §3.5）")
 
-print(f"  spec §3.5 值级对拍：{spec_checked} 项已核对（规则 26）")
+print(f"  字号/时长 token 值级对拍（脚本基线 ↔ tokens.css）：{spec_checked} 项已核对（规则 26）")
 
 # ── 规则 27：随包字体族名必须在 tokens.css 的某个 --font-* 栈里 ───────────────
 # v0.11.0 的实现把随包字体的族名写成 `Noto Serif SC`（@font-face / typst-template.typ /
@@ -2038,7 +2049,7 @@ TSX
     'printf ".legacy { outline: 2px solid red; }\n" >>"$TMP/src/app/App.module.css"' \
     "$(printf '[["src/app/App.module.css",".legacy","outline","2px solid red","自检：具名豁免"]]' >"$TMP/legacy-ok.json"; printf '%s' "$TMP/legacy-ok.json")"
 
-  # —— 规则 24：CALLOUT_TYPES 4 处对拍 ——
+  # —— 规则 24：CALLOUT_TYPES 5 处对拍 ——
   expect_fail "CALLOUT_TYPES 漂移（规则 24：dialect.ts 与 parser.rs 不一致）" \
     'sed_i "s/\"quote\"/\"citation\"/" "$TMP/src/editor/dialect.ts"'
   expect_pass "CALLOUT_TYPES 一致态放行（规则 24）" \

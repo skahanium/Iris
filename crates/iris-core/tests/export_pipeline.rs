@@ -682,7 +682,7 @@ fn asset_url_resolves_within_vault_only() {
 /// 显式运行：`cargo test --release -p iris-core --test export_pipeline perf_export_budget -- --ignored`。
 #[test]
 #[cfg(feature = "export-pdf")]
-#[ignore = "perf：显式运行（scripts/perf-export.sh）"]
+#[ignore = "perf：显式运行（scripts/archive/perf-export.sh，v0.11.0 的 C24 归档已移入 archive/）"]
 fn perf_export_budget() {
     require_deps();
     let root = temp_dir("perf");

@@ -359,24 +359,30 @@ self_test() {
   # 3) 划分性质：commit ∩ behavior = ∅，且 commit ∪ behavior ∪ {视觉回归} = release
   local inter union vr_name
   vr_name="$(printf '%s\n' "$rel" | grep '^视觉回归')"
-  inter="$(printf '%s\n' "$com" "$beh" | grep . | sort | uniq -d)"
-  union="$(printf '%s\n' "$com" "$beh" "$vr_name" | grep . | sort)"
+  # v0.11.4：`sort | uniq -d` 必须限定 LC_ALL=C。macOS 的 BSD sort/uniq 按 locale
+  # 排序规则判等，在 en_US.UTF-8 下会把不同的中文步骤名判为重复——实测
+  # `gates.sh --self-test` 在本机 exit 1，报「commit 与 behavior 有重叠步骤：基准可编译,
+  # 证据写入守卫 自检」，而两层步骤集合实测互不相交（`--list` 逐行核对）。
+  # 只对这两处限定，不 export 到整个脚本——子进程（cargo / pnpm / python3）的 locale
+  # 不该被门禁改写。
+  inter="$(printf '%s\n' "$com" "$beh" | grep . | LC_ALL=C sort | LC_ALL=C uniq -d)"
+  union="$(printf '%s\n' "$com" "$beh" "$vr_name" | grep . | LC_ALL=C sort)"
   if [ -z "$inter" ]; then
     note "commit ∩ behavior = ∅"
   else
     bad "commit 与 behavior 有重叠步骤：${inter//$'\n'/, }"
   fi
-  if [ "$union" = "$(printf '%s\n' "$rel" | grep . | sort)" ]; then
+  if [ "$union" = "$(printf '%s\n' "$rel" | grep . | LC_ALL=C sort)" ]; then
     note "commit ∪ behavior ∪ {视觉回归} = release"
   else
     bad "分层并集不等于 release"
-    diff <(printf '%s\n' "$rel" | grep . | sort) <(printf '%s\n' "$union") >&2 || true
+    diff <(printf '%s\n' "$rel" | grep . | LC_ALL=C sort) <(printf '%s\n' "$union") >&2 || true
   fi
 
   # 4) commit 层不得含可 SKIP 的步骤（否则 SKIP 会让「提交层全绿」变成假绿）
   #    这五个名字是 main() 里走 run_export / run_vr / run_golden / step_deps 的步骤，
   #    改动它们时必须同步本断言。
-  local skippable name
+  local skippable name skippable_failed=0
   skippable="导出依赖（前置：Pandoc + OFL 字体）
 cargo test
 bindings 漂移
@@ -386,11 +392,16 @@ ${vr_name}"
     [ -n "$name" ] || continue
     if printf '%s\n' "$com" | grep -Fxq "$name"; then
       bad "commit 层含可 SKIP 步骤：${name}"
+      skippable_failed=1
     fi
   done <<EOF
 $skippable
 EOF
-  [ "$fail" -eq 0 ] && note "commit 层不含可 SKIP 步骤"
+  # v0.11.4：此前是 `[ "$fail" -eq 0 ] && note …`——前面任一断言失败时本条**静默跳过**，
+  # 等于没跑。改为按本条自己的结果无条件报告。
+  if [ "$skippable_failed" -eq 0 ]; then
+    note "commit 层不含可 SKIP 步骤"
+  fi
 
   # 5) 未知层必须 exit 2（防静默降级成全量或空集）
   bash "$self" --tier nope --list >/dev/null 2>&1
@@ -468,7 +479,11 @@ main() {
   if tier_want commit; then run "设计一致性检查" bash "$ROOT/scripts/check-design-consistency.sh"; fi
   if tier_want release; then
     if [ "$DRY_RUN" -eq 0 ]; then detect_chrome; fi
-    run_vr "视觉回归（35 状态 × 2 视口 = 45 张 light + 15 张 dark = 60 张基线）" node "$ROOT/scripts/visual-regression.mjs"
+    # v0.11.4：步骤名去掉硬编码张数。v0.11.0 把视口从 2 档扩到 4 档（states.mjs:791-797
+    # 的 wide/narrow/large/medium），磁盘上 150 张基线，而步骤名仍写「60 张」——它是写进
+    # gates.txt 的活断言（自检的段名对拍靠它识别「发布门步骤集合被改动」），会把规模说少
+    # 90 张。张数交给 visual-regression.mjs 自己打印。
+    run_vr "视觉回归（states.mjs × VIEWPORTS 全集）" node "$ROOT/scripts/visual-regression.mjs"
   fi
   if tier_want behavior; then run_golden; fi
   if tier_want behavior; then run --strict "内核崩溃烟测" env ROUNDS=10 bash "$ROOT/scripts/crash-write.sh"; fi
@@ -558,7 +573,12 @@ if [ "$TIER" = "release" ]; then
   # **已入库的 gates.txt**」，不是「目录里已有别的东西」。
   # shellcheck source=lib/evidence-out.sh
   . "$ROOT/scripts/lib/evidence-out.sh"
-  if [ -z "${IRIS_EVIDENCE_OUT:-}" ] && [ "$OUT" = "$ROOT/docs/m3/evidence/v${VERSION}/gates.txt" ]; then
+  # v0.11.4：守卫此前只在 OUT 恰为写死的 `docs/m3/evidence/v<版本>/gates.txt` 时才跑，
+  # 而缺省 OUT 自 v0.10.2（059938f）起由 evidence_version_dir() 按当前里程碑推导
+  # （CURRENT_MILESTONE_DIR=docs/m4 → docs/m4/evidence/v0.11.4/gates.txt），两者**永不相等**
+  # → 守卫从不执行，正是 059938f「删除误入库的失败 gates.txt」要防的场景。
+  # 改为对 release 的任何 OUT 都过守卫（含显式 --out：新文件不受影响，已入库文件被拒）。
+  if [ -z "${IRIS_EVIDENCE_OUT:-}" ]; then
     OUT="$(evidence_guard_file "$OUT")" || {
       echo "证据输出文件被守卫拒绝（gates.txt 已入库；用 --out 指定别处或 IRIS_EVIDENCE_FORCE=1）" >&2
       exit 2

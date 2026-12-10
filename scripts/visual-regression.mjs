@@ -309,7 +309,7 @@ async function evaluate(cdp, sessionId, expression) {
  * 此前 driver 直接 `el.click()`：合成事件不走命中测试，也不触发 :hover / :active /
  * :focus-visible，于是「死控件」（点了没反应）、被遮挡的元素、`pointer-events: none`
  * 的元素在截图里与正常控件一模一样——v0.9.0 的根行 caret 与视图区入口就是靠人工点
- * 才发现的，门禁与 60 张基线对此完全无感。
+ * 才发现的，门禁与全部基线对此完全无感。
  *
  * 现在经 CDP `Input.dispatchMouseEvent` 派发 mouseMoved → mousePressed →
  * mouseReleased，由浏览器自己做命中测试；**遮挡断言 fail-closed**：目标中心点上

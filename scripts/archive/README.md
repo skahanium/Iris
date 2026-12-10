@@ -2,6 +2,12 @@
 
 > C24 归档（v0.11.0/M4）：此处存放**无自动化调用方**的历史脚本——
 > 不被 `gates.sh`、CI workflow 或其它在用脚本调用。保留供人工查阅/复用，不再随门禁执行。
+>
+> **归档前必须 grep 调用方**（v0.11.4 补）：`grep -rn "scripts/<文件名>" scripts/ .github/ docs/ src/ crates/ src-tauri/`
+> 命中即**不得归档**，或必须同步改调用方。v0.11.0 归档时漏了 `disk-full-inner.sh`
+> （`scripts/disk-full-check.sh` 仍调用它，而 `nightly.yml` 以 `--require-disk-full` 调
+> `disk-full-check.sh`）——那道 S0 数据真相级别的检查自此每晚必红，且 CI 的 commit /
+> behavior 两层都发现不了（两者在 `changed-tier.sh` 下都判 `behavior=false`）。
 
 ## 归档清单（32 个）
 
@@ -23,7 +29,8 @@
 
 ### 工具脚本
 - `crash-app.sh` — 崩溃注入
-- `disk-full-inner.sh` — 磁盘满测试
+- `disk-full-inner.sh` — 磁盘满测试（**v0.11.4 订正：本条曾被误归为「无调用方」，实际被
+  `scripts/disk-full-check.sh` 调用**，调用方已改为指向本目录）
 - `gen-vault.mjs` — 测试 vault 生成
 - `manual-acceptance-v0.10.2.mjs` — v0.10.2 手工验收
 - `measure-chrome.mjs` — Chrome 测量

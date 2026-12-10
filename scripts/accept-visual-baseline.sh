@@ -3,7 +3,9 @@
 #
 # 与 scripts/visual-regression.mjs 的分工：
 #   - visual-regression.mjs：headless Chrome + mock IPC，35 个状态（23 wide-only + 2 narrow-only
-#     + 10 双视口）→ 45 张 light + 12 个状态额外跑 dark（15 张）= 60 张基线图，
+#     + 10 双视口）× 4 视口（wide / narrow / large / medium，states.mjs:791-797）
+#     → light 与 dark 两套基线图（v0.11.0 起视口从 2 档扩到 4 档；张数由
+#     visual-regression.mjs 自己打印，本脚本不再复述——复述就会再次漂移），
 #     逐像素对拍 docs/design/visual-baseline/，是**内环**防回归手段（秒级、可本地跑）。
 #   - 本脚本：真实 Tauri 应用 + 真实 WKWebView，窗口级截图 + marker 机器断言，
 #     是**发布门**——补的是 headless Chromium 与 WKWebView 的渲染差异
@@ -418,7 +420,7 @@ echo "$HASH_AFTER" >"$DEST/vb-vault-after.sha256"
   echo "syntax_marker_visible=${MARKER_VISIBLE}"
   echo "heading_numbering_pref=${NUMB_ON}"
   echo "heading_number_count=${HN}"
-  echo "note=headless 内环见 scripts/visual-regression.mjs（35 状态 = 23 wide-only + 2 narrow-only + 10 双视口 → 45 张 light + 15 张 dark = 60 张基线图，逐像素对拍）"
+  echo "note=headless 内环见 scripts/visual-regression.mjs（states.mjs × VIEWPORTS 全集，逐像素对拍；张数见该脚本输出）"
 } >"$DEST/vb-summary.txt"
 
 echo "✓ 视觉基线发布门通过；证据：$DEST"
