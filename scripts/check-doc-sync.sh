@@ -437,6 +437,12 @@ check_status_lines() {
   [ -f "$root/docs/roadmap.md" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
   git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  # 浅克隆没有 tag，规则会全线误报「标为已合入但仓库里没有 tag」。ci.yml 用
+  # `fetch-depth: 0`（完整历史 + tag），本地与其它 workflow 若为浅克隆则跳过并提示。
+  if [ "$(git -C "$root" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+    echo "跳过规则 27：浅克隆无 tag（需 fetch-depth: 0）" >&2
+    return 0
+  fi
   local out
   out="$(python3 - "$root" <<'PYRULE27'
 import re, subprocess, sys, pathlib
