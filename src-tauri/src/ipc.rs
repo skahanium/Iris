@@ -145,6 +145,9 @@ pub async fn command_execute(
 }
 
 /// 按 `when` 过滤命令（纯函数，便于测试）：内部命令对宿主可见。
+///
+/// v0.11.8：`registry()` 返回 `&'static [CommandDescriptor]`（`OnceLock` 缓存），所以
+/// 这里要 `.cloned()`——本函数是 ⌘K 面板取数，不是命令分发热路径，克隆可接受。
 pub fn filter_available(
     has_vault: bool,
     has_index: bool,
@@ -152,8 +155,9 @@ pub fn filter_available(
 ) -> Vec<CommandDescriptor> {
     let ctx = context.unwrap_or(Value::Null);
     commands::registry()
-        .into_iter()
+        .iter()
         .filter(|d| commands::when_satisfied(d.when, has_vault, has_index, &ctx))
+        .cloned()
         .collect()
 }
 

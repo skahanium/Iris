@@ -111,7 +111,22 @@ fn is_dot_segment(s: &str) -> bool {
 }
 
 /// 已注册命令（S4：元数据补全；与 docs/commands.md 的 M0 清单对齐）。
-pub fn registry() -> Vec<CommandDescriptor> {
+///
+/// v0.11.8：返回 `&'static [CommandDescriptor]` 而非 `Vec`——此前每次调用都从零构造
+/// 36 个描述符（150 次 `.into()` + 55 个 `param()` 各 2 次 `to_string()` + 21 个
+/// `Vec<ParamSpec>` ≈ **282 次堆分配**），而 `execute` 每次命令分发只为读一个 `when`
+/// 字段就付这份代价。改为 `OnceLock` 后热路径零分配。
+///
+/// 返回不可变切片而非 `Vec` 是刻意的：注册表是编译期常量，不应被调用方改写；未来的
+/// 插件 SDK（S5）拿到的也应是只读视图。所有既有调用点源码兼容——`into_iter()` 在
+/// `&[T]` 上产出 `&T`，`iter()` / `len()` / 下标访问行为不变。
+pub fn registry() -> &'static [CommandDescriptor] {
+    static REGISTRY: std::sync::OnceLock<Vec<CommandDescriptor>> = std::sync::OnceLock::new();
+    REGISTRY.get_or_init(build_registry)
+}
+
+/// 构造注册表（只应由 `registry()` 调用一次）。
+fn build_registry() -> Vec<CommandDescriptor> {
     vec![
         CommandDescriptor {
             id: "app.about".into(),
@@ -602,7 +617,7 @@ pub fn execute(
     params: Value,
     context: &Value,
 ) -> Result<Value, CoreError> {
-    let Some(desc) = registry().into_iter().find(|d| d.id == id) else {
+    let Some(desc) = registry().iter().find(|d| d.id == id) else {
         return Err(CoreError::InvalidCommand);
     };
     if !when_satisfied(desc.when, session.has_vault(), session.has_index(), context) {
@@ -1262,7 +1277,7 @@ mod tests {
     fn open_quickly_is_host_intent_and_settings_command_is_registered() {
         // M2 S1：app.openSettings 已登记并可执行，无 vault 亦可打开。
         let desc = registry()
-            .into_iter()
+            .iter()
             .find(|d| d.id == "app.openSettings")
             .expect("app.openSettings 已登记");
         assert_eq!(desc.milestone, "M2");
@@ -2159,7 +2174,7 @@ mod tests {
     #[test]
     fn toggle_source_is_registered_public_and_returns_host_intent() {
         let desc = registry()
-            .into_iter()
+            .iter()
             .find(|d| d.id == "editor.toggleSource")
             .expect("editor.toggleSource 必须登记");
         assert_eq!(desc.visibility, CommandVisibility::Public);

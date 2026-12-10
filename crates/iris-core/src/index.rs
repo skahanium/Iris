@@ -495,10 +495,29 @@ impl Indexer {
         Ok(me)
     }
 
+    /// 打开索引库并设定 PRAGMA。
+    ///
+    /// v0.11.8：此前只设 `journal_mode` 与 `foreign_keys` 两项，其余全部落在 SQLite
+    /// 默认值上，而默认值对这个工作负载是错的：
+    ///
+    /// | PRAGMA | 默认 | 为什么必须改 |
+    /// |---|---|---|
+    /// | `synchronous` | `FULL` | 每次 commit 一次 fsync（实测 52µs vs NORMAL 的 12µs）。20k 文件重建 = 2 万次 commit ≈ 1s 纯 fsync。WAL 下 NORMAL 只丢**断电窗口**内的事务、库仍一致，而索引按铁律 1 是可丢弃缓存——vault 真相走 `write.rs` 自己的 fsync，不经这里 |
+    /// | `cache_size` | `-2000`（2MB） | 对 500MB vault 的 1.3GB 索引，每次全表扫描都重读磁盘 |
+    /// | `mmap_size` | `0` | 同上；mmap 让扫描走页缓存而非 read 系统调用 |
+    /// | `busy_timeout` | `0` | 争用时立即 `SQLITE_BUSY` 而非等待。本版不引入第二连接，但 watcher 线程与命令线程共享同一 `Arc<Mutex<Indexer>>`，未来若加只读连接，这项是前置 |
+    ///
+    /// 全部用 `.ok()`：PRAGMA 失败不应让索引不可用（沿用既有两项的处置）。
     fn connect(db_path: &Path) -> Result<Connection, CoreError> {
         let conn = Connection::open(db_path).map_err(|e| CoreError::Internal(e.to_string()))?;
         conn.pragma_update(None, "journal_mode", "WAL").ok();
         conn.pragma_update(None, "foreign_keys", "ON").ok();
+        // v0.11.8 新增四项（理由见上表）。
+        conn.pragma_update(None, "synchronous", "NORMAL").ok();
+        conn.pragma_update(None, "cache_size", -65_536i64).ok(); // 64MB
+        conn.pragma_update(None, "mmap_size", 268_435_456i64).ok(); // 256MB
+        conn.busy_timeout(std::time::Duration::from_millis(5_000))
+            .ok();
         Ok(conn)
     }
 
@@ -515,6 +534,7 @@ impl Indexer {
             .ok()
             .flatten();
         if version.as_deref() == Some(SCHEMA_VERSION) {
+            self.ensure_incremental_vacuum();
             return Ok(());
         }
         // schema 不匹配：清空重建（派生数据，不做迁移）
@@ -628,7 +648,62 @@ impl Indexer {
             params![SCHEMA_VERSION],
         )
         .map_err(|e| CoreError::Internal(e.to_string()))?;
-        tx.commit().map_err(|e| CoreError::Internal(e.to_string()))
+        tx.commit()
+            .map_err(|e| CoreError::Internal(e.to_string()))?;
+        // 新库为空：此时设 auto_vacuum 立即生效（对非空库必须先 VACUUM，见方法注释）。
+        self.ensure_incremental_vacuum();
+        Ok(())
+    }
+
+    /// 确保库处于 `auto_vacuum = INCREMENTAL`，否则空闲页永远不归还。
+    ///
+    /// v0.11.8：全仓此前无任何 `VACUUM`——`rebuild` / `remove_file` 只 `DELETE` 行，
+    /// `ensure_schema` 只在版本不匹配时 DROP 重建。于是保存路径删掉的旧块行留下的空闲页
+    /// 从不归还：实测 `benches/m0` 连续保存同一篇 30k 文档约 30 次后
+    /// `freelist_count = 53/968`，`.iris/` 合计 8.32MB 而主库活数据只有 3.75MB；
+    /// vault 缩小后 `.iris/` 永久停在峰值体积。
+    ///
+    /// `PRAGMA incremental_vacuum` 只在 `auto_vacuum = INCREMENTAL` 时有效，而
+    /// `auto_vacuum` 对**非空库**必须紧跟一次 `VACUUM` 才生效。所以本方法对既有库是
+    /// 一次性全量重写（几秒），之后 `maybe_incremental_vacuum` 只归还空闲页。
+    ///
+    /// 尽力而为：任何失败都不影响开库（索引是可丢弃缓存）。
+    fn ensure_incremental_vacuum(&self) {
+        let current: i64 = self
+            .conn
+            .query_row("PRAGMA auto_vacuum", [], |r| r.get(0))
+            .unwrap_or(0);
+        if current == 2 {
+            return; // 已是 INCREMENTAL
+        }
+        if self
+            .conn
+            .pragma_update(None, "auto_vacuum", "INCREMENTAL")
+            .is_err()
+        {
+            return;
+        }
+        // 对非空库，auto_vacuum 的改动要 VACUUM 之后才落地；空库（刚建 schema）无需。
+        let _ = self.conn.execute_batch("VACUUM");
+    }
+
+    /// 归还空闲页（仅在 freelist 明显偏大时跑，避免每次对账都付代价）。
+    ///
+    /// 由 `rebuild` / `reconcile_with_budget` 收尾调用。阈值取「空闲页 > 总页数 10%」
+    /// ——低于此比例时归还的收益抵不过一次扫描。
+    fn maybe_incremental_vacuum(&self) {
+        let freelist: i64 = self
+            .conn
+            .query_row("PRAGMA freelist_count", [], |r| r.get(0))
+            .unwrap_or(0);
+        let pages: i64 = self
+            .conn
+            .query_row("PRAGMA page_count", [], |r| r.get(0))
+            .unwrap_or(0);
+        if pages <= 0 || freelist * 10 < pages {
+            return;
+        }
+        let _ = self.conn.execute_batch("PRAGMA incremental_vacuum");
     }
 
     /// 单文件事务：upsert document、删旧 blocks、插新 blocks。
@@ -2334,6 +2409,8 @@ impl Indexer {
         }
         self.invalidate_view_rows();
         self.resolve_all_links()?;
+        // v0.11.8：全量重建后归还空闲页（阈值 10%，见 maybe_incremental_vacuum）。
+        self.maybe_incremental_vacuum();
         Ok(self.status())
     }
 
@@ -2379,22 +2456,45 @@ impl Indexer {
         let mut verify_partial = false;
         let mut verified = 0usize;
 
+        // v0.11.8：把「每篇文档一条 SELECT」的 N+1 换成一次全表读取 + 内存比对。
+        // 此前 20k 文档 = 20k 条查询（每条 ~6µs ≈ 120ms），而全表扫 20k 行只需 1.2ms——
+        // 约 100 倍余量。`index_file` 在循环里写库，但每篇只查自己的 path（唯一），
+        // 循环前的快照对它无影响；`remove_file` 在循环之后跑，也不干扰。
+        let existing: std::collections::HashMap<String, (i64, i64, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT path, size, mtime_ms, hash FROM documents")
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, String>(3)?,
+                    ))
+                })
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            let mut map = std::collections::HashMap::new();
+            for row in rows {
+                let (path, size, mtime, hash) =
+                    row.map_err(|e| CoreError::Internal(e.to_string()))?;
+                map.insert(path, (size, mtime, hash));
+            }
+            map
+        };
+
         let mut seen = std::collections::HashSet::new();
+        // v0.11.8：`resolve_all_links` 跳过的判据。`invalidate_view_rows`（`index_file` /
+        // `remove_file` 入口都调）会自增 `generation`，所以它未变即「本次对账没有重索引
+        // 任何文档、也没删任何行」——链接状态本来就不变，无需全表重算。
+        let generation_before = self.generation;
         for (i, doc) in docs.iter().enumerate() {
             seen.insert(doc.rel_path.clone());
-            let stale: Option<(i64, i64, String)> = self
-                .conn
-                .query_row(
-                    "SELECT size, mtime_ms, hash FROM documents WHERE path = ?1",
-                    params![doc.rel_path],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .optional()
-                .map_err(|e| CoreError::Internal(e.to_string()))?;
-            let changed = match stale {
+            let changed = match existing.get(&doc.rel_path) {
                 None => true,
                 Some((size, mtime, hash)) => {
-                    if size != doc.size as i64 || mtime != doc.mtime_ms {
+                    if *size != doc.size as i64 || *mtime != doc.mtime_ms {
                         true
                     } else {
                         // size+mtime 命中：做内容校验，捕捉保留时间戳的外部改写。
@@ -2409,7 +2509,7 @@ impl Indexer {
                         } else {
                             verified += 1;
                             match std::fs::read(root.join(&doc.rel_path)) {
-                                Ok(bytes) => blake3::hash(&bytes).to_hex().to_string() != hash,
+                                Ok(bytes) => blake3::hash(&bytes).to_hex().to_string() != *hash,
                                 // 读不到内容：保守按「已变更」重索引。
                                 Err(_) => true,
                             }
@@ -2441,7 +2541,21 @@ impl Indexer {
         for p in stale_paths {
             let _ = self.remove_file(&p);
         }
-        self.resolve_all_links()?;
+        // v0.11.8：零变更时跳过全库链接重算。
+        //
+        // 此前 `resolve_all_links()` 在**每次开库**无条件执行：把全部 `links.id` 拉进
+        // Vec，逐条发 4–5 条 SQL（`doc_path_by_nfc` 自带一个相关 `COUNT(*)` 子查询），
+        // 每条实测 ~28µs。2k 笔记按 5 条链接/篇（1 万条）≈ 280ms，占 1s 冷启动预算的
+        // 28%；20k/20 万条 ≈ 5.6s——而它重新推导的全是本来就正确的状态。
+        //
+        // 判据：`generation` 未变 ⇒ 没有 `index_file` / `remove_file` 跑过 ⇒ 链接状态
+        // 不可能变化。`index_file` 自己已经解析过它触碰到的链接（`resolve_link_ids` 在
+        // 同一事务里），所以跳过不丢正确性。
+        if self.generation != generation_before {
+            self.resolve_all_links()?;
+        }
+        // v0.11.8：与 rebuild 同口径——对账删掉的行留下的空闲页在此归还。
+        self.maybe_incremental_vacuum();
         let mut status = self.status();
         status.verified_docs = verified;
         status.verify_partial = verify_partial;

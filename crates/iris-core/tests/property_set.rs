@@ -348,7 +348,7 @@ fn command_layer_property_set_contract() {
     let (root, mut session, hash) = open_with("cmd", "---\ntype: source\ntitle: x\n---\n");
     // 注册表含内部命令
     let desc = commands::registry()
-        .into_iter()
+        .iter()
         .find(|d| d.id == "property.set")
         .unwrap();
     assert_eq!(
