@@ -1,0 +1,231 @@
+无头性能门（release；单线程；2k 规模）
+date=2026-12-10T14:43:42Z
+rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
+
+=== cargo bench -p iris-core --bench m0 ===
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling phf_shared v0.13.1
+   Compiling serde_json v1.0.154
+   Compiling memchr v2.8.3
+   Compiling tracing-core v0.1.36
+   Compiling phf_generator v0.13.1
+   Compiling object v0.39.1
+   Compiling quote v1.0.47
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling bitflags v2.13.2
+   Compiling litemap v0.8.3
+   Compiling indexmap v2.14.2
+   Compiling serde_path_to_error v0.1.20
+   Compiling png v0.18.1
+   Compiling wasmparser v0.239.0
+   Compiling typst-assets v0.15.1
+   Compiling csv v1.4.0
+   Compiling ar_archive_writer v0.5.5
+   Compiling pdf-writer v0.15.0
+   Compiling synstructure v0.14.0
+   Compiling psm v0.1.32
+   Compiling darling_core v0.24.1
+   Compiling hayro-write v0.7.0
+   Compiling zerocopy-derive v0.8.66
+   Compiling phf_macros v0.13.1
+   Compiling comemo-macros v0.5.1
+   Compiling serde_derive v1.0.229
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling displaydoc v0.2.7
+   Compiling zerovec-derive v0.11.7
+   Compiling zerofrom v0.1.8
+   Compiling bytemuck_derive v1.12.1
+   Compiling thiserror-impl v2.0.21
+   Compiling yoke v0.8.4
+   Compiling zerocopy v0.8.66
+   Compiling tinystr v0.8.5
+   Compiling phf v0.13.1
+   Compiling bytemuck v1.25.2
+   Compiling unic-langid-impl v0.9.6
+   Compiling enum-ordinalize-derive v4.4.2
+   Compiling thiserror v2.0.21
+   Compiling unic-langid-macros-impl v0.9.6
+   Compiling cobs v0.3.0
+   Compiling font-types v0.11.3
+   Compiling zerovec v0.11.9
+   Compiling postcard v1.2.0
+   Compiling tiny-skia-path v0.12.0
+   Compiling rustybuzz v0.20.1
+   Compiling serde_spanned v0.6.9
+   Compiling read-fonts v0.39.2
+   Compiling toml_datetime v0.6.3
+   Compiling strum_macros v0.27.2
+   Compiling toml_edit v0.20.2
+   Compiling zerotrie v0.2.5
+   Compiling icu_locale_core v2.4.0
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.4.0
+   Compiling icu_provider v2.4.0
+   Compiling unic-langid-macros v0.9.6
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_locale_fallback v2.4.0
+   Compiling half v2.7.1
+   Compiling ciborium-ll v0.2.2
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling skrifa v0.42.1
+   Compiling unic-langid v0.9.6
+   Compiling ppv-lite86 v0.2.21
+   Compiling strum v0.27.2
+   Compiling usvg v0.47.0
+   Compiling enum-ordinalize v4.4.2
+   Compiling quick-xml v0.38.4
+   Compiling plist v1.10.4
+   Compiling bincode v1.3.3
+   Compiling image v0.25.10
+   Compiling comemo v0.5.1
+   Compiling syntect v5.3.0
+   Compiling citationberg v0.7.0
+   Compiling chinese-number v0.7.8
+   Compiling biblatex v0.12.0
+   Compiling rand_chacha v0.3.1
+   Compiling url v2.5.9
+   Compiling ciborium v0.2.2
+   Compiling icu_collator v2.4.1
+   Compiling icu_locale v2.4.0
+   Compiling toml v0.8.2
+   Compiling serde_yaml v0.9.34+deprecated
+   Compiling ecow v0.2.6
+   Compiling typst-timing v0.15.1
+   Compiling palette_derive v0.7.7
+   Compiling typst-syntax v0.15.1
+   Compiling palette v0.7.7
+   Compiling hayagriva v0.10.1
+   Compiling lipsum v0.9.1
+   Compiling two-face v0.4.5
+   Compiling codex v0.3.0
+   Compiling color v0.3.3
+   Compiling wasmi v1.1.0
+   Compiling typst-macros v0.15.1
+   Compiling peniko v0.6.1
+   Compiling vello_common v0.0.8
+   Compiling hayro-interpret v0.7.0
+   Compiling icu_segmenter v2.4.0
+   Compiling icu_provider_blob v2.4.0
+   Compiling vello_cpu v0.0.8
+   Compiling typst-library v0.15.1
+   Compiling hayro v0.7.1
+   Compiling hayro-svg v0.7.0
+   Compiling write-fonts v0.48.1
+   Compiling darling_macro v0.24.1
+   Compiling darling v0.24.1
+   Compiling tiny-skia v0.12.0
+   Compiling subsetter v0.2.6
+   Compiling rgb v0.8.53
+   Compiling prettyplease v0.3.0
+   Compiling bon-macros v3.10.3
+   Compiling krilla v0.8.2
+   Compiling resvg v0.47.0
+   Compiling fearless_simd_macros v0.1.0
+   Compiling stacker v0.1.25
+   Compiling objc2-core-foundation v0.3.2
+   Compiling memchr-n v0.1.10
+   Compiling objc2-core-services v0.3.2
+   Compiling krilla-svg v0.8.1
+   Compiling typst-layout v0.15.1
+   Compiling typst-eval v0.15.1
+   Compiling bon v3.10.3
+   Compiling tracing-attributes v0.1.31
+   Compiling ts-rs-macros v10.1.0
+   Compiling notify-types v2.3.1
+   Compiling tracing v0.1.44
+   Compiling notify v9.0.0
+   Compiling comrak v1.2.0
+   Compiling ts-rs v10.1.0
+   Compiling typst-svg v0.15.1
+   Compiling typst-html v0.15.1
+   Compiling typst-pdf v0.15.1
+   Compiling typst-realize v0.15.1
+   Compiling rusqlite v0.43.0
+   Compiling typst v0.15.1
+   Compiling iris-core v0.11.7 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `bench` profile [optimized] target(s) in 1m 55s
+     Running benches/m0.rs (target/release/deps/m0-bccc78d5094667c4)
+scan_2k: 31.043666ms (3000 docs)
+index_2k_cold（含 links）: 1.297354917s
+save_30k: p50=15.7145ms p95=41.033833ms max=41.033833ms (10 samples)
+save_id_2k: p50=15.573958ms p95=18.011ms max=18.011ms (10 samples)
+save_hub_1000_inbound: p50=20.706042ms p95=22.734333ms max=22.734333ms (10 samples)
+links_for_source_2k: p50=15.709µs p95=21.542µs (100 samples)
+backlinks_for_2k: p50=20.5µs p95=28.417µs (100 samples)
+freeze_block_2k: p50=8.03275ms p95=8.317875ms (10 samples)
+file_list_2k: p50=26.124208ms p95=27.218708ms (100 samples)
+outline_2k: p50=78.833µs p95=98.375µs (100 samples)
+index_size: text=634786B index=8323776B ratio=13.11
+index_pages: page_count=968 freelist_count=53 page_size=4096 live_bytes=3747840 free_bytes=217088 (5.5% 空闲)
+index_size_live: live=3747840B ratio=5.90
+
+=== view_perf 2k（--ignored --nocapture --test-threads=1）===
+   Compiling iris-core v0.11.7 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `release` profile [optimized] target(s) in 1.03s
+     Running tests/view_perf.rs (target/release/deps/view_perf-2de5872e387d1cfc)
+
+running 1 test
+test view_query_2k_p50_p95 ... view_query_2k index=726.843042ms cold=7.892667ms p50=1.041458ms p95=1.104166ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 1.06s
+
+    Finished `release` profile [optimized] target(s) in 0.18s
+     Running tests/view_perf.rs (target/release/deps/view_perf-2de5872e387d1cfc)
+
+running 1 test
+test view_query_no_limit_2k_p50_p95 ... view_query_no_limit_2k index=751.494042ms cold=9.375834ms p50=3.650875ms p95=4.151959ms rows=2000 truncated=false
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 1.14s
+
+    Finished `release` profile [optimized] target(s) in 0.18s
+     Running tests/view_perf.rs (target/release/deps/view_perf-2de5872e387d1cfc)
+
+running 1 test
+test view_query_backlinks_2k_p50_p95 ... view_query_backlinks_2k index=721.313208ms cold=9.28475ms p50=2.625333ms p95=2.90525ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 1.08s
+
+    Finished `release` profile [optimized] target(s) in 0.18s
+     Running tests/view_perf.rs (target/release/deps/view_perf-2de5872e387d1cfc)
+
+running 1 test
+test view_query_full_dsl_2k_p50_p95 ... view_query_full_dsl_2k index=769.050666ms p50=886.416µs p95=1.144958ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 1.09s
+
+    Finished `release` profile [optimized] target(s) in 0.18s
+     Running tests/view_perf.rs (target/release/deps/view_perf-2de5872e387d1cfc)
+
+running 1 test
+test tag_filter_2k_p50_p95 ... tag_filter_2k index=730.396167ms p50=15.522375ms p95=16.153125ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 1.33s
+
+
+=== search_2k_p95_budget（--ignored --nocapture）===
+   Compiling iris-core v0.11.7 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `release` profile [optimized] target(s) in 0.87s
+     Running tests/search.rs (target/release/deps/search-d9abaedbbc1d33f3)
+
+running 1 test
+search_2k p50_long=645.583µs p95_long=700.625µs; p50_short=588.292µs p95_short=668.209µs; p50_mixed=849.083µs p95_mixed=930.959µs
+test search_2k_p95_budget ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.90s
+
+
+无头性能门完成（2k 规模全绿）
+20k 与 GUI 三项不在本步骤范围：bash scripts/perf-views.sh --full /
+  cargo test --release -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture /
+  bash scripts/perf-gui.sh --strict（debug 或 IRIS_PERF_PROFILE=release）

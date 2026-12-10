@@ -1,0 +1,16 @@
+   Compiling iris-core v0.11.7 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `release` profile [optimized] target(s) in 12.34s
+     Running unittests src/lib.rs (target/release/deps/iris_core-37b4126622ea0674)
+
+running 1 test
+test index::tests::scale_20k_docs_500mb_budget ... gen_20k: 1.671892583s
+scan_20k: 197.039583ms (20000 docs)
+index_20k: 99.352045875s
+outline_20k avg: 30.825µs; links_for_source_20k avg: 17.485µs
+properties_20k avg: 19.072µs
+search_20k p50_long=2.779625ms p95_long=3.198417ms; p50_mixed=2.977875ms p95_mixed=3.455958ms; short=931.8505ms
+index_size_20k: text=515894000B index=1392861104B ratio=2.70
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 302 filtered out; finished in 103.36s
+
