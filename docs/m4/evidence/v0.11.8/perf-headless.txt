@@ -1,0 +1,88 @@
+无头性能门（release；单线程；2k 规模）
+date=2026-12-10T16:04:39Z
+rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
+
+=== cargo bench -p iris-core --bench m0 ===
+   Compiling libsqlite3-sys v0.40.0
+   Compiling rusqlite v0.43.0
+   Compiling iris-core v0.11.8 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `bench` profile [optimized] target(s) in 22.57s
+     Running benches/m0.rs (target/release/deps/m0-84483693f23e494f)
+scan_2k: 29.250375ms (3000 docs)
+index_2k_cold（含 links）: 988.367084ms
+save_30k: p50=11.072792ms p95=16.254042ms max=16.254042ms (10 samples)
+save_id_2k: p50=12.459542ms p95=16.525666ms max=16.525666ms (10 samples)
+save_hub_1000_inbound: p50=19.588416ms p95=22.059375ms max=22.059375ms (10 samples)
+links_for_source_2k: p50=27.166µs p95=29.333µs (100 samples)
+backlinks_for_2k: p50=32.208µs p95=34.167µs (100 samples)
+freeze_block_2k: p50=6.965375ms p95=8.019667ms (10 samples)
+file_list_2k: p50=23.168084ms p95=23.564ms (100 samples)
+outline_2k: p50=59.334µs p95=75.75µs (100 samples)
+index_size: text=634786B index=8126208B ratio=12.80
+index_pages: page_count=970 freelist_count=53 page_size=4096 live_bytes=3756032 free_bytes=217088 (5.5% 空闲)
+index_size_live: live=3756032B ratio=5.92
+
+=== view_perf 2k（--ignored --nocapture --test-threads=1）===
+   Compiling iris-core v0.11.8 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `release` profile [optimized] target(s) in 0.68s
+     Running tests/view_perf.rs (target/release/deps/view_perf-e16f3685822f7cb4)
+
+running 1 test
+test view_query_2k_p50_p95 ... view_query_2k index=521.945083ms cold=4.204958ms p50=560.5µs p95=586.916µs rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.82s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-e16f3685822f7cb4)
+
+running 1 test
+test view_query_no_limit_2k_p50_p95 ... view_query_no_limit_2k index=529.305958ms cold=5.793916ms p50=2.022666ms p95=2.060666ms rows=2000 truncated=false
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.84s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-e16f3685822f7cb4)
+
+running 1 test
+test view_query_backlinks_2k_p50_p95 ... view_query_backlinks_2k index=524.266167ms cold=6.731458ms p50=1.547333ms p95=1.571209ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.83s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-e16f3685822f7cb4)
+
+running 1 test
+test view_query_full_dsl_2k_p50_p95 ... view_query_full_dsl_2k index=520.146417ms p50=479.542µs p95=501.542µs
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.78s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-e16f3685822f7cb4)
+
+running 1 test
+test tag_filter_2k_p50_p95 ... tag_filter_2k index=541.991333ms p50=14.225417ms p95=14.925459ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 1.09s
+
+
+=== search_2k_p95_budget（--ignored --nocapture）===
+   Compiling iris-core v0.11.8 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `release` profile [optimized] target(s) in 0.79s
+     Running tests/search.rs (target/release/deps/search-005bacb3c26fc129)
+
+running 1 test
+search_2k p50_long=640.125µs p95_long=654.458µs; p50_short=584µs p95_short=590µs; p50_mixed=839.625µs p95_mixed=851.958µs
+test search_2k_p95_budget ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.71s
+
+
+无头性能门完成（2k 规模全绿）
+20k 与 GUI 三项不在本步骤范围：bash scripts/perf-views.sh --full /
+  cargo test --release -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture /
+  bash scripts/perf-gui.sh --strict（debug 或 IRIS_PERF_PROFILE=release）

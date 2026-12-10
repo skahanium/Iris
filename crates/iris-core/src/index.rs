@@ -695,23 +695,30 @@ impl Indexer {
         let _ = self.conn.execute_batch("VACUUM");
     }
 
-    /// 归还空闲页（仅在 freelist 明显偏大时跑，避免每次对账都付代价）。
+    /// 归还空闲页。
     ///
-    /// 由 `rebuild` / `reconcile_with_budget` 收尾调用。阈值取「空闲页 > 总页数 10%」
-    /// ——低于此比例时归还的收益抵不过一次扫描。
+    /// 阈值取**绝对 64 页（256KB）**而非比例：实测全新建的 2k 真实形状索引 freelist 是
+    /// 165/1859 = 8.9%，恰好低于最初设的 10% 比例阈值而没被归还——而 165 页是 676KB，
+    /// 对 `.iris/` < 文本 ×3 的预算是实打实的量。`incremental_vacuum` 的成本与 freelist
+    /// 成正比（搬页 + 截断），相对 `rebuild` / `reconcile` 的 O(vault) 工作量可忽略。
+    ///
+    /// **调用方必须先确认本次确实改过索引**（`generation` 变化）——`reconcile_with_budget`
+    /// 在每次开库都跑，放任它在零变更时写索引会让只读路径脏 WAL。
     fn maybe_incremental_vacuum(&self) {
         let freelist: i64 = self
             .conn
             .query_row("PRAGMA freelist_count", [], |r| r.get(0))
             .unwrap_or(0);
-        let pages: i64 = self
-            .conn
-            .query_row("PRAGMA page_count", [], |r| r.get(0))
-            .unwrap_or(0);
-        if pages <= 0 || freelist * 10 < pages {
+        if freelist < 64 {
             return;
         }
-        let _ = self.conn.execute_batch("PRAGMA incremental_vacuum");
+        // 必须**逐行读完**结果：`PRAGMA incremental_vacuum` 每 step 一次释放一页，
+        // `execute_batch` 只 step 到 Done 就返回，实测 212 页只回收 1 页。
+        if let Ok(mut stmt) = self.conn.prepare_cached("PRAGMA incremental_vacuum")
+            && let Ok(mut rows) = stmt.query([])
+        {
+            while rows.next().ok().flatten().is_some() {}
+        }
     }
 
     /// `resolve_read_target` 的三种失败处置（`index_file` / `index_file_with` 共用）。
@@ -2679,9 +2686,9 @@ impl Indexer {
         // 同一事务里），所以跳过不丢正确性。
         if self.generation != generation_before {
             self.resolve_all_links()?;
+            // 只在确实改过索引时归还空闲页——零变更的开库不该写索引（脏 WAL）。
+            self.maybe_incremental_vacuum();
         }
-        // v0.11.8：与 rebuild 同口径——对账删掉的行留下的空闲页在此归还。
-        self.maybe_incremental_vacuum();
         let mut status = self.status();
         status.verified_docs = verified;
         status.verify_partial = verify_partial;
