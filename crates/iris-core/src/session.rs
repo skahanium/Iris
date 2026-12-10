@@ -47,6 +47,9 @@ pub struct Session {
     index: Option<Arc<Mutex<Indexer>>>,
     index_unavailable_reason: Option<String>,
     watcher: Option<WatcherHandle>,
+    /// 待回收的旧 watcher（v0.11.9）：`open_vault` 只置停止位并挪到这里，
+    /// join 由调用方在**释放 session 锁之后**经 `take_retired_watchers` 触发。
+    retired_watchers: Vec<WatcherHandle>,
     self_writes: Option<Arc<SelfWriteLog>>,
     sink: Option<EventSink>,
     /// dialect 只读模式原因（spec §2.7）：Some 时全部 vault 写命令拒绝
@@ -78,12 +81,26 @@ impl Session {
     ///
     /// 先停旧 watcher，避免同一 vault 重开时双 watcher；失败时尽量重启旧 watcher。
     pub fn open_vault(&mut self, root: &str) -> Result<VaultInfo, CoreError> {
-        drop(self.watcher.take());
+        // v0.11.9：旧 watcher 只**置停止位**并挪进 retired_watchers，不在这里 drop。
+        //
+        // 此前 `drop(self.watcher.take())` 会在 session 锁内 join 监听线程——而监听线程
+        // 可能正在 `reconcile_all`（持 index 锁、O(vault)，20k 下数十秒），于是 session 锁
+        // 持有者死等那次对账，全部 IPC 跟着冻结。join 改由调用方在锁外触发。
+        if let Some(old) = self.watcher.take() {
+            old.signal_stop();
+            self.retired_watchers.push(old);
+        }
         let result = self.open_vault_impl(root);
         if result.is_err() {
             self.restart_watcher();
         }
         result
+    }
+
+    /// 取走待回收的旧 watcher（v0.11.9）。调用方**必须在释放 session 锁之后**再让返回值
+    /// drop——那时才 join 监听线程。
+    pub fn take_retired_watchers(&mut self) -> Vec<crate::watcher::WatcherHandle> {
+        std::mem::take(&mut self.retired_watchers)
     }
 
     fn restart_watcher(&mut self) {
@@ -992,49 +1009,11 @@ impl Session {
     /// `documents.hash`，不一致即重索引。用于「怀疑索引与文件真相分叉」时的一次性校正，
     /// 以及 nightly 规模门。
     pub fn verify_index(&self) -> Result<IndexStatus, CoreError> {
-        let root = PathBuf::from(self.vault()?.root_string());
-        let index = self.index()?;
-        let sink = self.sink();
-        let mut progress = |done: usize, total: usize| {
-            sink(KernelEvent::IndexProgress { done, total });
-        };
-        let status = {
-            let mut idx = index
-                .lock()
-                .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-            idx.verify_hashes(&root, &mut progress)?
-        };
-        sink(KernelEvent::IndexReady {
-            docs: status.docs,
-            blocks: status.blocks,
-        });
-        sink(KernelEvent::LinksChanged {
-            rel_path: String::new(),
-        });
-        Ok(status)
+        verify_index_with(&self.index()?, &self.vault()?.root_string(), self.sink())
     }
 
     pub fn rebuild_index(&self) -> Result<IndexStatus, CoreError> {
-        let root = PathBuf::from(self.vault()?.root_string());
-        let index = self.index()?;
-        let sink = self.sink();
-        let mut progress = |done: usize, total: usize| {
-            sink(KernelEvent::IndexProgress { done, total });
-        };
-        let status = {
-            let mut idx = index
-                .lock()
-                .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-            idx.rebuild(&root, &mut progress)?
-        };
-        sink(KernelEvent::IndexReady {
-            docs: status.docs,
-            blocks: status.blocks,
-        });
-        sink(KernelEvent::LinksChanged {
-            rel_path: String::new(),
-        });
-        Ok(status)
+        rebuild_index_with(&self.index()?, &self.vault()?.root_string(), self.sink())
     }
 
     pub fn index_status(&self) -> Result<IndexStatus, CoreError> {
@@ -1314,6 +1293,13 @@ impl Session {
         let index = self.index()?;
         let root = self.vault()?.root_string();
         Ok((index, root))
+    }
+
+    /// 长任务（重建 / 校验索引）所需的最小状态（v0.11.9 拆锁）：索引句柄、vault 根、事件汇。
+    ///
+    /// 与 `read_parts` 同范式，差别是**要求索引可用**（这两个命令的 `when` 就是 `HasIndex`）。
+    pub fn long_op_parts(&self) -> Result<(Arc<Mutex<Indexer>>, String, EventSink), CoreError> {
+        Ok((self.index()?, self.vault()?.root_string(), self.sink()))
     }
 
     /// 索引不可用原因（v0.11.9：`index_status_with` 的参数）。
@@ -1860,6 +1846,60 @@ pub fn doc_list_with(
         None => Ok(crate::vault::scan_vault(Path::new(root))?.docs),
         Some(index) => lock_index(index)?.doc_list(),
     }
+}
+
+// ── 锁外长任务（v0.11.9 拆锁）────────────────────────────────────────────
+//
+// `rebuild_index` / `verify_index` 只读 root + index Arc + sink，**不改 Session 任何
+// 字段**——所以它们可以整体移出 session 锁。20k 重建实测 72s，此前那 72s 内全部 IPC
+// （含 `doc_read` / `file_list` / `command_list`）都冻结在 session 锁上。
+//
+// 注意：重建期间 **index 锁**仍被 `Indexer::rebuild` 全程持有，所以依赖索引的读
+// （search / outline / backlinks）仍会等；本项解放的是不依赖索引的那批——文件树、
+// 文档读取、命令面板——它们恰好是首屏要的东西。
+
+pub fn rebuild_index_with(
+    index: &Arc<Mutex<Indexer>>,
+    root: &str,
+    sink: EventSink,
+) -> Result<IndexStatus, CoreError> {
+    let mut progress = |done: usize, total: usize| {
+        sink(KernelEvent::IndexProgress { done, total });
+    };
+    let status = {
+        let mut idx = lock_index(index)?;
+        idx.rebuild(Path::new(root), &mut progress)?
+    };
+    sink(KernelEvent::IndexReady {
+        docs: status.docs,
+        blocks: status.blocks,
+    });
+    sink(KernelEvent::LinksChanged {
+        rel_path: String::new(),
+    });
+    Ok(status)
+}
+
+pub fn verify_index_with(
+    index: &Arc<Mutex<Indexer>>,
+    root: &str,
+    sink: EventSink,
+) -> Result<IndexStatus, CoreError> {
+    let mut progress = |done: usize, total: usize| {
+        sink(KernelEvent::IndexProgress { done, total });
+    };
+    let status = {
+        let mut idx = lock_index(index)?;
+        idx.verify_hashes(Path::new(root), &mut progress)?
+    };
+    sink(KernelEvent::IndexReady {
+        docs: status.docs,
+        blocks: status.blocks,
+    });
+    sink(KernelEvent::LinksChanged {
+        rel_path: String::new(),
+    });
+    Ok(status)
 }
 
 fn parse_block_address(address: &str) -> Result<(u32, u32), CoreError> {

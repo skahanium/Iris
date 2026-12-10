@@ -113,13 +113,62 @@ impl From<CoreError> for IpcError {
 }
 
 /// 同步执行入口：测试与异步包装共用。
+/// 长任务命令（v0.11.9）：在 session 锁外执行。
+///
+/// 判据是「执行它需不需要 `&mut Session`」——`index.rebuild` / `index.verify` 只读
+/// root + index Arc + sink，不改 Session 任何字段。20k 重建实测 72s，此前那 72s 内
+/// 全部 IPC（含首屏要的 `doc_read` / `file_list` / `command_list`）都冻结在 session 锁上。
+///
+/// **S2「命令是唯一功能入口」不变**：这两个命令的 `when` 校验仍走注册表
+/// （`commands::registry()` + `when_satisfied`），IPC 只决定**怎么执行**，不决定
+/// 命令是否存在、是否可用。
+const LONG_OPS: [&str; 2] = ["index.rebuild", "index.verify"];
+
 pub fn execute_request(
     state: &AppState,
     request: CommandRequest,
 ) -> Result<CommandResult, IpcError> {
-    let mut session = state.session.lock().map_err(|_| lock_error())?;
     let context = request.context.unwrap_or(Value::Null);
-    let value = commands::execute(&mut session, &request.id, request.params, &context)?;
+
+    if LONG_OPS.contains(&request.id.as_str()) {
+        // 锁内只取 parts 与两个 bool，随即释放。
+        let (parts, has_vault, has_index) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            (
+                session.long_op_parts(),
+                session.has_vault(),
+                session.has_index(),
+            )
+        };
+        // 注册表校验（S2）：未注册 → InvalidCommand；when 不满足 → Unavailable。
+        let Some(desc) = commands::registry().iter().find(|d| d.id == request.id) else {
+            return Err(CoreError::InvalidCommand.into());
+        };
+        if !commands::when_satisfied(desc.when, has_vault, has_index, &context) {
+            return Err(CoreError::Unavailable.into());
+        }
+        let (index, root, sink) = parts?;
+        let status = match request.id.as_str() {
+            "index.rebuild" => iris_core::session::rebuild_index_with(&index, &root, sink),
+            _ => iris_core::session::verify_index_with(&index, &root, sink),
+        }?;
+        return Ok(CommandResult {
+            ok: true,
+            value: Some(
+                serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))?,
+            ),
+        });
+    }
+
+    // v0.11.9：写分发仍在 session 锁内（`commands::execute` 需要 `&mut Session`），但旧
+    // watcher 的 join 必须移到锁外——`open_vault` 只置停止位并把 handle 交给
+    // `take_retired_watchers`，这里取出来后随返回值一起 drop（那时已不持锁）。
+    let (value, retired) = {
+        let mut session = state.session.lock().map_err(|_| lock_error())?;
+        let value = commands::execute(&mut session, &request.id, request.params, &context)?;
+        (value, session.take_retired_watchers())
+    };
+    drop(retired);
     Ok(CommandResult {
         ok: true,
         value: Some(value),

@@ -31,6 +31,17 @@ pub struct WatcherHandle {
     watcher: RecommendedWatcher,
 }
 
+impl WatcherHandle {
+    /// 只置停止位，**不 join**（v0.11.9）。
+    ///
+    /// `Drop` 会 join 监听线程，而监听线程可能正在 `reconcile_all`（持 index 锁，O(vault)）。
+    /// 在 session 锁内 drop 会让 session 锁持有者死等那次对账——所以调用方应先
+    /// `signal_stop()` 把 handle 挪到锁外，再让它 drop（那时才 join）。
+    pub fn signal_stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
 impl Drop for WatcherHandle {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
