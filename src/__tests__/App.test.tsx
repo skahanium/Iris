@@ -1862,3 +1862,15 @@ describe("Windows 自绘标题栏（ADR-0026）", () => {
     }
   });
 });
+
+describe("C5 命令分支回归", () => {
+  it("命令面板可打开", async () => {
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    // 打开命令面板
+    fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+    await screen.findByTestId("palette-backdrop");
+    // 面板应显示过滤输入框
+    expect(screen.getByLabelText("命令过滤")).toBeTruthy();
+  });
+});
