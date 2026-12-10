@@ -448,7 +448,20 @@ main() {
   # ── 步骤表（唯一来源）：顺序即发布门顺序，三层各取自己那一组 ──────────────
   if tier_want behavior; then step_deps; fi
   if tier_want commit; then run "cargo fmt" cargo fmt --check; fi
-  if tier_want commit; then run --strict "cargo clippy" cargo clippy --locked --all-targets -- -D warnings; fi
+  # v0.11.6（debt G12）：commit 层只 lint 内核。`--all-targets` 在 workspace 上会编译
+  # `iris-app`，而 tauri-codegen 校验 `bundle.resources` 的 `../deps/fonts`——`deps/` 是
+  # gitignore 的随包物，commit 层不拉（ci.yml 的 deps 缓存 `if: behavior == 'true'`
+  # 且**在 commit 层之后**），于是任何 commit-only 变更在干净 runner 上都 exit 1
+  # （实测报 `resource path ../deps/fonts doesn't exist` 后 build failed）。
+  # 铁律 10 称 commit 层「纯机械、秒级、不含任何可 SKIP 的步骤」，实际有未声明的外部依赖。
+  #
+  # 收窄同时让 commit 层真正「秒级」：全 workspace clippy 要编译整个 Tauri 壳。
+  # **代价（如实记录，见 debt.md G12）**：`src-tauri`（ipc.rs / main.rs / audit.rs 三个
+  # 薄胶水文件）的 clippy **lint** 不被任何层覆盖，只剩 behavior 层「Tauri 构建」的编译
+  # 检查；不能新增 behavior 步骤补上——那会让 release 从 28 步变 29 步，破坏活断言。
+  if tier_want commit; then
+    run --strict "cargo clippy" cargo clippy -p iris-core --locked --all-targets -- -D warnings
+  fi
   if tier_want behavior; then run_export --strict "cargo test" cargo test --workspace --locked; fi
   if tier_want behavior; then
     # v0.9.1：bindings 漂移的结论依赖上一步 cargo test 重新生成绑定；deps 缺失时 cargo test
