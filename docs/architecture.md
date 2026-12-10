@@ -212,7 +212,7 @@ sequenceDiagram
 | BOM 保留策略（spec §3.1 未定） | 读取时剥离 BOM，写回不恢复 | 出现带 BOM 的 vault（Windows 记事本 / Excel 导出） | `DocContent` 增 `had_bom`，写回时前置；spec §3.1 明确「保留」或「首次保存提示剥离」 | S |
 | 落盘保证（macOS `fsync` ≠ `F_FULLFSYNC`） | `sync_all` + 父目录 `sync_all`；`kill -9` 无半截文件已验证 | 断电级数据安全诉求 | `cfg(target_os="macos")` 下用 `fcntl(fd, F_FULLFSYNC)`；watcher 的 `with_follow_symlinks(false)` 在 macOS 后端不生效，需在 `process_batch` 的 `symlink_metadata` 分支补测试 | S–M |
 | 跨进程写锁 | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 多窗口 / 多 vault / 共享 vault 出现真实竞态 | 单实例锁 → 跨进程 advisory lock（不迁数据库真相） | M–L |
-| 大库渲染（FileTree / 表格无虚拟化） | 20k 文件下每次光标移动 O(n) 重建树 | M4 性能发布门 | 虚拟化 + `entries` 身份稳定化（`useMemo`）；**FileTree 已完成**（v0.11.2：per-row 引导线 + 窗口化 + scrollIntoView），**表格已完成**（v0.11.3：`<tbody>` spacer `<tr>` 窗口化） | — |
+| 大库渲染（FileTree / 表格无虚拟化） | 20k 文件下每次光标移动 O(n) 重建树 | M4 性能发布门 | 虚拟化 + `entries` 身份稳定化（`useMemo`）；**FileTree 已完成**（v0.11.2：per-row 引导线 + 窗口化 + scrollIntoView），**表格已完成**（v0.11.3：`<tbody>` spacer `<tr>` 窗口化），**BoardPane 已完成**（v0.11.3：`content-visibility: auto` 浏览器原生虚拟化） | — |
 | 前端每击键多次全文档解析 | `blockIds.ts` 每次 docChanged 都 `parser.parse(全文)` | 3 万字文档的 16ms 帧预算 | **已完成**（v0.11.1：textBlocks LRU 缓存 + syntaxNames 改用 `syntaxTree`；v0.11.2：buildDecorations 增量树 + C22 trailer 修复） | — |
 | ⌘P 在 20k 候选下的 fuzzy 耗时 | 每次调用 `new Intl.Segmenter`（实测 20k 约 200ms/击键） | 大库 dogfood | 模块级 Segmenter + 防抖 + 候选截断 | S–M |
 | 导出管线（铁律 8 零基础设施） | **M3 S2 已落地**：pin 文件 + 黄金样例三件套 + `accept-m3-export.sh`；自检修复补 bundle 随包、vault 边界、图片预物化与告警即失败；**S7 收口**：黄金对拍已入 CI/nightly（`ci.yml` / `nightly.yml`；v0.9.1 起 CI 侧按变更集路由，仅当触及行为层契约时执行，见 [ADR-0032](decisions.md)），S7 补「表题注 + HTML 合并表」与真实报告 DoD 回归 | 依赖升级 / 模板漂移 | 升级必须重跑三件套（README 流程） | 已关闭 |
