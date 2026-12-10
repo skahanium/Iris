@@ -216,15 +216,42 @@ function textBlocks(text: string): TextBlock[] {
   const tree = gfmParser.parse(text);
   const blocks: TextBlock[] = [];
   const stack: string[] = [];
+  // P2-4（C22）：跟踪前一兄弟节点名，识别 trailer 段落。
+  // 内核（comrak）把非文本块之后独立成行的 `^id` 视为前一块的 trailer，
+  // 并把该 Paragraph 从 blocks 中移除；Lezer 树里它是兄弟 Paragraph 节点。
+  let prevSiblingName = "";
   tree.iterate({
     enter: (node) => {
       const insideNonText = stack.some((name) => NON_TEXT_ANCESTORS.has(name));
+      const prev = prevSiblingName;
       stack.push(node.name);
-      if (insideNonText) return;
-      if (node.from < fmEnd) return; // frontmatter 区间
-      if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) return;
+      if (insideNonText) {
+        prevSiblingName = node.name;
+        return;
+      }
+      if (node.from < fmEnd) {
+        prevSiblingName = node.name;
+        return;
+      }
+      if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) {
+        prevSiblingName = node.name;
+        return;
+      }
       const startLine = lineIndexAt(starts, node.from);
-      if (node.name === "Paragraph" && FOOTNOTE_DEF_RE.test(lines[startLine] ?? "")) return;
+      if (node.name === "Paragraph" && FOOTNOTE_DEF_RE.test(lines[startLine] ?? "")) {
+        prevSiblingName = node.name;
+        return;
+      }
+      // P2-4（C22）：trailer 段落——前一兄弟是非文本块且本段仅含 `^id`。
+      if (node.name === "Paragraph" && NON_TEXT_ANCESTORS.has(prev)) {
+        const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
+        const endLine = lineIndexAt(starts, endPos);
+        const lineText = lines[endLine] ?? "";
+        if (/^\s*\^[a-z0-9]{5}\s*$/.test(lineText)) {
+          prevSiblingName = node.name;
+          return; // 跳过 trailer 段落
+        }
+      }
       const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
       const endLine = lineIndexAt(starts, endPos);
       let idLine = endLine;
@@ -234,6 +261,7 @@ function textBlocks(text: string): TextBlock[] {
       }
       const found = findTerminalId(lines[idLine] ?? "");
       blocks.push({ startLine, endLine, idLine, id: found?.id ?? null });
+      prevSiblingName = node.name;
     },
     leave: () => {
       stack.pop();
@@ -853,10 +881,18 @@ export function blockIdExtension(options: {
 } = {}): Extension {
   const blockIdField = StateField.define<DecorationSet>({
     create: (state) => buildDecorations(state, options.onCopyLink),
-    update: (value, tr) =>
-      tr.docChanged || tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode)
+    update: (value, tr) => {
+      // P2-3：重扫触发条件——docChanged / sourceMode 切换 / syntaxTree 变化。
+      // syntaxTree 变化捕获后台 parseWorker 完成（markerHide.ts:407 模式）——
+      // 长文档的后台 parse 完成时，装饰需刷新以反映最新树。
+      const treeChanged =
+        syntaxTree(tr.startState) !== syntaxTree(tr.state);
+      return tr.docChanged ||
+        tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
+        treeChanged
         ? buildDecorations(tr.state, options.onCopyLink)
-        : value,
+        : value;
+    },
   });
   return [
     idArbiter,
