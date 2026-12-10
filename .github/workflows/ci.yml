@@ -53,6 +53,14 @@ jobs:
       - name: 门禁分层自检（gates.sh --self-test）
         run: bash scripts/gates.sh --self-test
 
+      # 导出依赖「就位判定」自检（秒级，不联网、不碰真实 deps/）。同样不在 28 步里。
+      # 独立成步的理由与上面一致：v0.11.4 之前 font_ready() 恒真（json() 对容器输出
+      # Python repr，解析失败被 `|| true` 吞掉），`--check` 在 deps/ 根本不存在时仍报
+      # 「字体已就位」——自检夹具钉住这条回归，且必须有人调用（ADR-0034 记过
+      # changed-tier.sh --self-test「此前无人调用」的同型教训）。
+      - name: 导出依赖就位判定自检（fetch-export-deps.sh --self-test）
+        run: bash scripts/fetch-export-deps.sh --self-test
+
       # 路由唯一来源是 scripts/lib/changed-tier.sh（不在 workflow 里另写 glob）。
       # base 取 push 事件的 before；新分支首推时它是全零 → 脚本回退 origin/main 的 merge-base；
       # workflow_dispatch 没有 before → 同样回退；手动触发可用 force_behavior 强制跑行为层。
