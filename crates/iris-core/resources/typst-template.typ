@@ -2,7 +2,9 @@
 // compile_pdf 将本文件拼接在 pandoc 产出的 typst 片段之前，构成完整文档。
 // 标题编号与图/表题注已由上游过滤器烘焙进文本，此处一律 numbering: none。
 
-#set text(font: ("Noto Sans SC", "Libertinus Serif"), size: 10.5pt)
+// v0.11.0（M4 字体随包）：正文与标题用衬线（spec §3.5「字体栈」）。
+// family 名写错 = typst warning → 所有 PDF 导出硬失败（spec §2.8「typst warning 转 Err」）。
+#set text(font: ("Noto Serif SC", "Noto Sans SC", "Libertinus Serif"), size: 10.5pt)
 #set page(margin: 2.5cm)
 #set heading(numbering: none)
 #set figure(numbering: none)

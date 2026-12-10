@@ -100,11 +100,12 @@ PANDOC_URL="$(json pandoc/url)"
 PANDOC_SHA="$(json pandoc/sha256)"
 PANDOC_EXE_REL="$(json pandoc/exe)"
 PANDOC_EXE="$ROOT/$PANDOC_EXE_REL"
-FONT_KEY="fonts/NotoSansSC-VF.ttf"
-FONT_URL="$(json "$FONT_KEY/url")"
-FONT_SHA="$(json "$FONT_KEY/sha256")"
-FONT="$ROOT/deps/fonts/NotoSansSC-VF.ttf"
+# v0.11.0：fonts 从 export-pins.json 的 fonts 键遍历（支持多字体）
 MARK="$ROOT/deps/pandoc/.iris-integrity"
+
+# 遍历 fonts 键名（顶层 JSON 对象的键）
+FONTS_JSON="$(json fonts)"
+FONT_KEYS="$(printf '%s' "$FONTS_JSON" | python3 -c "import sys,json; print('\n'.join(json.load(sys.stdin).keys()))" 2>/dev/null || true)"
 
 # 已就位判定：完整性标记 + exe SHA + 首行精确版本，三者全中才算就位。
 pandoc_ready() {
@@ -122,7 +123,16 @@ pandoc_ready() {
 }
 
 font_ready() {
-  [ -f "$FONT" ] && [ "$(sha256_of "$FONT")" = "$FONT_SHA" ]
+  # 所有声明的字体都就位且 SHA 匹配才算 ready
+  local key f sha
+  for key in $FONT_KEYS; do
+    f="$ROOT/deps/fonts/$key"
+    sha="$(json "fonts/$key/sha256")"
+    [ -f "$f" ] || return 1
+    [ -n "$sha" ] || return 1
+    [ "$(sha256_of "$f")" = "$sha" ] || return 1
+  done
+  return 0
 }
 
 if [ "$MODE" = "check" ]; then
@@ -136,7 +146,7 @@ if [ "$MODE" = "check" ]; then
   if font_ready; then
     echo "字体已就位（SHA 校验通过）"
   else
-    echo "字体未就位或 SHA 不符：$FONT" >&2
+    echo "字体未就位或 SHA 不符：$ROOT/deps/fonts/" >&2
     rc=1
   fi
   exit "$rc"
@@ -191,12 +201,24 @@ fi
 if font_ready; then
   echo "字体已就位（SHA 校验通过）"
 else
-  echo "获取字体 …"
-  FONT_CACHE="$ROOT/deps/.cache/NotoSansSC-VF.ttf"
-  ensure_cached "$FONT_URL" "$FONT_CACHE" "$FONT_SHA"
-  mv -f "$FONT_CACHE" "$FONT"
+  for key in $FONT_KEYS; do
+    f="$ROOT/deps/fonts/$key"
+    if [ -f "$f" ] && [ "$(sha256_of "$f")" = "$(json "fonts/$key/sha256")" ]; then
+      continue
+    fi
+    echo "获取字体 $key …"
+    url="$(json "fonts/$key/url")"
+    sha="$(json "fonts/$key/sha256")"
+    cache="$ROOT/deps/.cache/$key"
+    ensure_cached "$url" "$cache" "$sha"
+    mv -f "$cache" "$f"
+    [ "$(sha256_of "$f")" = "$sha" ] || {
+      echo "字体换入后 SHA 校验失败：$f" >&2
+      exit 1
+    }
+  done
   font_ready || {
-    echo "字体换入后 SHA 校验失败：$FONT" >&2
+    echo "字体就位校验失败" >&2
     exit 1
   }
 fi

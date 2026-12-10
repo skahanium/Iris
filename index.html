@@ -45,6 +45,20 @@
         }
       })();
     </script>
+    <style>
+    /* v0.11.0：随包字体（Noto Sans SC / Noto Serif SC），经 asset: 协议加载。
+       加载失败时 CSS font-family 回退链自动接管（Songti SC / Georgia / serif）。 */
+    @font-face {
+      font-family: "Noto Sans SC";
+      src: url("asset://localhost/fonts/NotoSansSC-VF.ttf") format("truetype");
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Noto Serif SC";
+      src: url("asset://localhost/fonts/NotoSerifSC-VF.ttf") format("truetype");
+      font-display: swap;
+    }
+  </style>
   </head>
   <body>
     <div id="root"></div>
