@@ -38,6 +38,9 @@ pub struct FreezeResult {
     pub mtime_ms: i64,
 }
 
+/// 只读命令所需的最小状态（v0.11.9 拆锁）：索引句柄（`None` = 索引降级）与 vault 根。
+pub type ReadParts = (Option<Arc<Mutex<Indexer>>>, String);
+
 #[derive(Default)]
 pub struct Session {
     vault: Option<VaultSession>,
@@ -241,15 +244,7 @@ impl Session {
     /// 只读 IPC：把 vault 相对附件路径解析为绝对路径（图题注渲染用；前端经
     /// `convertFileSrc` 转 asset URL）。解析失败 / 越界 / 符号链接 → None。
     pub fn asset_url(&self, rel: &str) -> Result<Option<String>, CoreError> {
-        let vault = self.vault()?;
-        let root = vault.root_string();
-        match crate::path::resolve_read_target(&root, rel) {
-            Ok(opt) => Ok(opt.map(|p| p.to_string_lossy().to_string())),
-            // 越界 / 符号链接 / 非法路径按「无法解析的附件」返回 None（commands.md 口径），
-            // 不作为命令错误上抛
-            Err(crate::error::CoreError::InvalidPath) => Ok(None),
-            Err(e) => Err(e),
-        }
+        asset_url_with(&self.vault()?.root_string(), rel)
     }
 
     // ==================== M3 S2 导出（spec §2.8） ====================
@@ -257,10 +252,7 @@ impl Session {
     /// 只读 IPC：mermaid 围栏清单（key=裸源码内容哈希，source=**裸源码**，不含围栏）。
     /// 与过滤器同口径：先展开嵌入，跨文档嵌入的 mermaid 也要预渲染。
     pub fn export_assets_get(&self, rel_path: &str) -> Result<Vec<(String, String)>, CoreError> {
-        let vault = self.vault()?;
-        let root = vault.root_string();
-        let doc = vault.read_doc(rel_path)?;
-        crate::export::mermaid_sources_in(Path::new(&root), rel_path, &doc.text)
+        export_assets_get_with(&self.vault()?.root_string(), rel_path)
     }
 
     /// 导出目标校验（spec §2.8）：非空、非目录、父目录存在、扩展名与格式一致、
@@ -991,151 +983,54 @@ impl Session {
     }
 
     pub fn index_status(&self) -> Result<IndexStatus, CoreError> {
-        if self.index.is_none() {
-            let vault = self.vault()?;
-            let docs = crate::vault::scan_vault(vault.root())?.docs.len();
-            return Ok(IndexStatus {
-                state: "unavailable".into(),
-                done: 0,
-                total: 0,
-                docs,
-                blocks: 0,
-                parse_errors: 0,
-                reason: self.index_unavailable_reason.clone(),
-                verified_docs: 0,
-                verify_partial: false,
-            });
-        }
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        Ok(idx.status())
+        index_status_with(
+            &self.vault()?.root_string(),
+            self.index.as_ref(),
+            self.index_unavailable_reason.clone(),
+        )
     }
 
     /// 查询 = 真相：有索引时走索引；索引不可用时回退到磁盘扫描。
     pub fn doc_list(&self) -> Result<Vec<DocMeta>, CoreError> {
-        if self.index.is_none() {
-            return Ok(crate::vault::scan_vault(self.vault()?.root())?.docs);
-        }
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.doc_list()
+        doc_list_with(&self.vault()?.root_string(), self.index.as_ref())
     }
 
     /// 只读块查询：只查索引，不回退磁盘。索引不可用时明确 INDEX_UNAVAILABLE。
     pub fn block_get(&self, rel_path: &str, address: &str) -> Result<BlockRecord, CoreError> {
-        let (heading, ordinal) = parse_block_address(address)?;
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.block_get(rel_path, heading, ordinal)
+        block_get_with(&self.index()?, rel_path, address)
     }
 
     /// 只读块查询：按 effective ID；非法 ID 形态直接 INVALID_PARAMS。
     pub fn block_get_by_id(&self, id: &str) -> Result<BlockRecord, CoreError> {
-        let id = id.strip_prefix('^').unwrap_or(id);
-        if !is_valid_block_id(id) {
-            return Err(CoreError::InvalidParams);
-        }
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.block_get_by_id(id)
+        block_get_by_id_with(&self.index()?, id)
     }
 
     /// 只读：光标 UTF-16 偏移所在块（S2 block.freeze/copyLink）。
     pub fn block_at(&self, rel_path: &str, offset: usize) -> Result<BlockRecord, CoreError> {
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.block_at(rel_path, offset)
+        block_at_with(&self.index()?, rel_path, offset)
     }
 
     /// 只读：文档大纲（S4 §4.1）。索引不可用时 INDEX_UNAVAILABLE；
     /// 文档不存在 NOT_FOUND；无标题返回空列表。
     pub fn outline(&self, rel_path: &str) -> Result<Vec<OutlineItem>, CoreError> {
-        if !self.doc_exists(rel_path)? {
-            return Err(CoreError::NotFound);
-        }
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.outline(rel_path)
+        outline_with(&self.index()?, rel_path)
     }
 
     /// 只读：缺失附件（S4 §4.4）。图片/非 md 链接目标不在磁盘，或路径非法
     /// （逃逸，运行时不跳转）；URL 不算。只读磁盘，索引不可用时仍可用。
     pub fn missing_assets(&self, rel_path: &str) -> Result<Vec<AssetRef>, CoreError> {
-        let vault = self.vault()?;
-        let doc = vault.read_doc(rel_path)?;
-        let parsed = parse_doc(&doc.text);
-        let mut out = Vec::new();
-        for asset in parsed.assets {
-            match crate::resolver::resolve_asset_target(rel_path, &asset.target) {
-                Ok(None) => continue,
-                Ok(Some(path)) => {
-                    if !matches!(
-                        crate::path::resolve_existing_nfc(&vault.root_string(), &path),
-                        Ok(Some(_))
-                    ) {
-                        out.push(AssetRef {
-                            raw: asset.raw,
-                            path,
-                        });
-                    }
-                }
-                Err(_) => out.push(AssetRef {
-                    raw: asset.raw,
-                    path: asset.target.clone(),
-                }),
-            }
-        }
-        Ok(out)
+        missing_assets_with(&self.vault()?.root_string(), rel_path)
     }
 
     /// 只读：非法/逃逸的 Markdown 链接（S6 E8）。不读索引，返回 raw + 原目标。
     pub fn invalid_links(&self, rel_path: &str) -> Result<Vec<AssetRef>, CoreError> {
-        let vault = self.vault()?;
-        let doc = vault.read_doc(rel_path)?;
-        let parsed = parse_doc(&doc.text);
-        let mut out = Vec::new();
-        for link in parsed.links {
-            if crate::resolver::resolve_target(rel_path, &link.target, link.embed).is_err() {
-                out.push(AssetRef {
-                    raw: link.raw,
-                    path: link.target,
-                });
-            }
-        }
-        Ok(out)
+        invalid_links_with(&self.vault()?.root_string(), rel_path)
     }
 
     /// 只读：文件清单（S5 §4.1）。folder 缺省列全库（含子目录）；附件只列不算索引。
     /// `tags` 从索引装配（`tag:` 过滤，M2 S4）；索引不可用时 tags 为空。
     pub fn file_list(&self, folder: Option<&str>) -> Result<crate::vault::FileList, CoreError> {
-        let mut list = crate::vault::list_files(self.vault()?.root(), folder)?;
-        if let Ok(index) = self.index() {
-            let idx = index
-                .lock()
-                .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-            if let Ok(tags_map) = idx.tags_by_path() {
-                for entry in &mut list.entries {
-                    let nfc = crate::path::normalize_nfc(&entry.rel_path);
-                    if let Some(tags) = tags_map.get(&nfc).or_else(|| tags_map.get(&entry.rel_path))
-                    {
-                        entry.tags = tags.clone();
-                    }
-                }
-            }
-        }
-        Ok(list)
+        file_list_with(&self.vault()?.root_string(), self.index.as_ref(), folder)
     }
 
     pub fn doc_exists(&self, rel_path: &str) -> Result<bool, CoreError> {
@@ -1183,20 +1078,12 @@ impl Session {
         query: &str,
         limit: usize,
     ) -> Result<Vec<LinkCandidate>, CoreError> {
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.link_candidates(source_doc, query, limit)
+        link_candidates_with(&self.index()?, source_doc, query, limit)
     }
 
     /// 只读：来源文档的链接（S1 §5）。
     pub fn links_for_source(&self, rel_path: &str) -> Result<Vec<LinkRecord>, CoreError> {
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.links_for_source(rel_path)
+        links_for_source_with(&self.index()?, rel_path)
     }
 
     /// 只读：目标文档/块的反链（S1 §5）；含悬空记录。
@@ -1205,26 +1092,17 @@ impl Session {
         rel_path: &str,
         block_id: Option<&str>,
     ) -> Result<Vec<LinkRecord>, CoreError> {
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.backlinks_for(rel_path, block_id)
+        backlinks_for_with(&self.index()?, rel_path, block_id)
     }
 
     /// 只读：视图清单（M2 S2）：`type: view` 笔记。索引不可用 `INDEX_UNAVAILABLE`。
     pub fn views_list(&self) -> Result<Vec<crate::index::ViewListItem>, CoreError> {
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.views_list()
+        views_list_with(&self.index()?)
     }
 
     /// 只读：视图本地状态（M2 S3，ADR-0014）；坏文件/缺失回默认。
     pub fn view_state_get(&self) -> Result<crate::view_state::ViewStateStore, CoreError> {
-        let vault = self.vault()?;
-        Ok(crate::view_state::read_store(vault.root()))
+        view_state_get_with(&self.vault()?.root_string())
     }
 
     /// 写视图本地状态（M2 S3）：只写 `.iris/view_state.json`，不写 vault。
@@ -1383,6 +1261,25 @@ impl Session {
         Ok((index, root))
     }
 
+    /// 索引不可用原因（v0.11.9：`index_status_with` 的参数）。
+    pub fn index_unavailable_reason(&self) -> Option<&str> {
+        self.index_unavailable_reason.as_deref()
+    }
+
+    /// 只读命令所需的最小状态：索引句柄与 vault 根（v0.11.9 锁外求值）。
+    ///
+    /// 与 `view_query_parts` 同范式，差别是**不要求索引可用**——`doc_read` /
+    /// `asset_url` / `missing_assets` / `invalid_links` / `view_state_get` / `types_get`
+    /// 这类只碰 vault 磁盘的只读命令在索引降级时仍须可用。
+    ///
+    /// 拆锁后调用方只在 session 锁内取这两个值，重活（`fs::read` + `blake3` + 解析 /
+    /// 行集装配）在锁外做——冷开库期间 `doc_read` 因此可用，而 spec §4.1 的冷启动口径
+    /// （「编辑器已挂载、获得焦点且首个输入事务被接受」）本身就要求它可用。
+    pub fn read_parts(&self) -> Result<ReadParts, CoreError> {
+        let root = self.vault()?.root_string();
+        Ok((self.index.clone(), root))
+    }
+
     /// 只读：文档属性快照（M1b S1，commands 冬结）。
     /// 索引不可用 `INDEX_UNAVAILABLE`；文档不存在 `DOC_NOT_FOUND`；
     /// 坏 frontmatter 不伪装成功——`properties` 为空、`warnings` 携带可展示说明。
@@ -1391,33 +1288,7 @@ impl Session {
         &self,
         rel_path: &str,
     ) -> Result<crate::properties::PropertiesSnapshot, CoreError> {
-        if !self.doc_exists(rel_path)? {
-            return Err(CoreError::DocNotFound);
-        }
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        let props = idx.doc_properties(rel_path)?;
-        drop(idx);
-        let registry =
-            crate::properties::load_registry(&PathBuf::from(self.vault()?.root_string()));
-        let rows: Vec<(String, crate::properties::PropertyValue, bool)> = props
-            .rows
-            .iter()
-            .map(|r| {
-                let value = match serde_json::from_str::<serde_json::Value>(&r.value_json) {
-                    Ok(v) => crate::properties::PropertyValue::from_json(&v),
-                    Err(_) => crate::properties::PropertyValue::Null,
-                };
-                (r.key.clone(), value, r.unsupported)
-            })
-            .collect();
-        let mut snap = crate::properties::snapshot_from_rows(rel_path, &rows, &registry);
-        if let Some(err) = props.parse_error {
-            snap.warnings.insert(0, err);
-        }
-        Ok(snap)
+        properties_get_with(&self.index()?, &self.vault()?.root_string(), rel_path)
     }
 
     /// 只读：全文检索（M1b S4）。索引不可用 → `INDEX_UNAVAILABLE`。
@@ -1426,22 +1297,13 @@ impl Session {
         query: &str,
         limit: usize,
     ) -> Result<Vec<crate::search::SearchHit>, CoreError> {
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.search(query, limit)
+        search_with(&self.index()?, query, limit)
     }
 
     /// 只读：类型注册表快照（M1b S1）。不依赖索引；
     /// `iris.yaml` 缺失 = 空注册表；malformed → `INVALID_REGISTRY`。
     pub fn types_get(&self) -> Result<crate::properties::TypesSnapshot, CoreError> {
-        let registry =
-            crate::properties::load_registry(&PathBuf::from(self.vault()?.root_string()));
-        if registry.malformed {
-            return Err(CoreError::InvalidRegistry);
-        }
-        Ok(registry.snapshot())
+        types_get_with(&self.vault()?.root_string())
     }
 
     /// `property.set` 单键安全写回（M1b S2，commands 冻结）。
@@ -1532,11 +1394,7 @@ impl Session {
             self.vault()?;
             return Ok(Vec::new());
         }
-        let index = self.index()?;
-        let idx = index
-            .lock()
-            .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.parse_errors()
+        parse_errors_with(Some(&self.index()?))
     }
 }
 
@@ -1673,6 +1531,279 @@ fn auto_row_name() -> String {
         format!("未命名-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}")
     } else {
         format!("未命名-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}-{seq}")
+    }
+}
+
+// ── 锁外只读查询（v0.11.9 拆锁）──────────────────────────────────────────
+//
+// 与 `view_query_with` 同范式：调用方在 session 锁内用 `Session::read_parts()` 取
+// `(Option<Arc<Mutex<Indexer>>>, String)`，重活（索引锁内的查询、磁盘读、注册表解析）
+// 全部在 session 锁外做。此前每个只读命令都「持 session 锁 → 取 index Arc → 持 index 锁
+// → 查询」，冷开库期间（`open_vault_impl` 全程持 session 锁跑 reconcile）全部阻塞——
+// 而 spec §4.1 的冷启动口径本身就要求 `doc.read` 可用。
+//
+// `Session` 上的同名方法保留（内部委托到这些自由函数），既有调用点与测试不受影响。
+
+/// 索引句柄取用：锁毒化统一报 `CoreError::Internal`（v0.11.9：此前部分路径
+/// `let … && let Ok(idx) = index.lock()` 在毒化时**静默跳过**，错误被吞）。
+fn lock_index(
+    index: &Arc<Mutex<Indexer>>,
+) -> Result<std::sync::MutexGuard<'_, Indexer>, CoreError> {
+    index
+        .lock()
+        .map_err(|_| CoreError::Internal("索引锁损坏".into()))
+}
+
+pub fn block_get_with(
+    index: &Arc<Mutex<Indexer>>,
+    rel_path: &str,
+    address: &str,
+) -> Result<BlockRecord, CoreError> {
+    let (heading, ordinal) = parse_block_address(address)?;
+    lock_index(index)?.block_get(rel_path, heading, ordinal)
+}
+
+pub fn block_get_by_id_with(
+    index: &Arc<Mutex<Indexer>>,
+    id: &str,
+) -> Result<BlockRecord, CoreError> {
+    let id = id.strip_prefix('^').unwrap_or(id);
+    if !is_valid_block_id(id) {
+        return Err(CoreError::InvalidParams);
+    }
+    lock_index(index)?.block_get_by_id(id)
+}
+
+pub fn block_at_with(
+    index: &Arc<Mutex<Indexer>>,
+    rel_path: &str,
+    offset: usize,
+) -> Result<BlockRecord, CoreError> {
+    lock_index(index)?.block_at(rel_path, offset)
+}
+
+/// 大纲：文档不存在报 `NotFound`（与 `Session::outline` 同语义，但 `doc_exists` 与
+/// `outline` 在**同一次** index 锁内完成，避免两次加锁之间状态变化）。
+pub fn outline_with(
+    index: &Arc<Mutex<Indexer>>,
+    rel_path: &str,
+) -> Result<Vec<OutlineItem>, CoreError> {
+    let idx = lock_index(index)?;
+    if !idx.doc_exists(rel_path)? {
+        return Err(CoreError::NotFound);
+    }
+    idx.outline(rel_path)
+}
+
+pub fn link_candidates_with(
+    index: &Arc<Mutex<Indexer>>,
+    source_doc: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<LinkCandidate>, CoreError> {
+    lock_index(index)?.link_candidates(source_doc, query, limit)
+}
+
+pub fn links_for_source_with(
+    index: &Arc<Mutex<Indexer>>,
+    rel_path: &str,
+) -> Result<Vec<LinkRecord>, CoreError> {
+    lock_index(index)?.links_for_source(rel_path)
+}
+
+pub fn backlinks_for_with(
+    index: &Arc<Mutex<Indexer>>,
+    rel_path: &str,
+    block_id: Option<&str>,
+) -> Result<Vec<LinkRecord>, CoreError> {
+    lock_index(index)?.backlinks_for(rel_path, block_id)
+}
+
+pub fn views_list_with(
+    index: &Arc<Mutex<Indexer>>,
+) -> Result<Vec<crate::index::ViewListItem>, CoreError> {
+    lock_index(index)?.views_list()
+}
+
+pub fn search_with(
+    index: &Arc<Mutex<Indexer>>,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<crate::search::SearchHit>, CoreError> {
+    lock_index(index)?.search(query, limit)
+}
+
+pub fn parse_errors_with(
+    index: Option<&Arc<Mutex<Indexer>>>,
+) -> Result<Vec<(String, String)>, CoreError> {
+    match index {
+        None => Ok(Vec::new()),
+        Some(index) => lock_index(index)?.parse_errors(),
+    }
+}
+
+/// 属性快照：文档不存在报 `DocNotFound`；注册表按 vault 根加载（不碰索引）。
+pub fn properties_get_with(
+    index: &Arc<Mutex<Indexer>>,
+    root: &str,
+    rel_path: &str,
+) -> Result<crate::properties::PropertiesSnapshot, CoreError> {
+    let props = {
+        let idx = lock_index(index)?;
+        if !idx.doc_exists(rel_path)? {
+            return Err(CoreError::DocNotFound);
+        }
+        idx.doc_properties(rel_path)?
+    };
+    let registry = crate::properties::load_registry(std::path::Path::new(root));
+    // 与 `Session::properties_get` 逐字同口径：`value_json` 反序列化失败按 Null，
+    // `parse_error` 插到 warnings 首位。
+    let rows: Vec<(String, crate::properties::PropertyValue, bool)> = props
+        .rows
+        .iter()
+        .map(|r| {
+            let value = match serde_json::from_str::<serde_json::Value>(&r.value_json) {
+                Ok(v) => crate::properties::PropertyValue::from_json(&v),
+                Err(_) => crate::properties::PropertyValue::Null,
+            };
+            (r.key.clone(), value, r.unsupported)
+        })
+        .collect();
+    let mut snap = crate::properties::snapshot_from_rows(rel_path, &rows, &registry);
+    if let Some(err) = props.parse_error {
+        snap.warnings.insert(0, err);
+    }
+    Ok(snap)
+}
+
+// ── 锁外 vault 只读（v0.11.9 拆锁）────────────────────────────────────────
+//
+// 这六个方法只碰 vault 磁盘、不碰索引，所以锁内取 root 字符串即可。
+
+pub fn export_assets_get_with(
+    root: &str,
+    rel_path: &str,
+) -> Result<Vec<(String, String)>, CoreError> {
+    let doc = crate::vault::read_doc(root, rel_path)?;
+    crate::export::mermaid_sources_in(Path::new(root), rel_path, &doc.text)
+}
+
+pub fn asset_url_with(root: &str, rel: &str) -> Result<Option<String>, CoreError> {
+    match crate::path::resolve_read_target(root, rel) {
+        Ok(opt) => Ok(opt.map(|p| p.to_string_lossy().to_string())),
+        // 越界 / 符号链接 / 非法路径按「无法解析的附件」返回 None（commands.md 口径），
+        // 不作为命令错误上抛
+        Err(crate::error::CoreError::InvalidPath) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn missing_assets_with(root: &str, rel_path: &str) -> Result<Vec<AssetRef>, CoreError> {
+    let doc = crate::vault::read_doc(root, rel_path)?;
+    let parsed = parse_doc(&doc.text);
+    let mut out = Vec::new();
+    for asset in parsed.assets {
+        match crate::resolver::resolve_asset_target(rel_path, &asset.target) {
+            Ok(None) => continue,
+            Ok(Some(path)) => {
+                if !matches!(crate::path::resolve_existing_nfc(root, &path), Ok(Some(_))) {
+                    out.push(AssetRef {
+                        raw: asset.raw,
+                        path,
+                    });
+                }
+            }
+            Err(_) => out.push(AssetRef {
+                raw: asset.raw,
+                path: asset.target.clone(),
+            }),
+        }
+    }
+    Ok(out)
+}
+
+pub fn invalid_links_with(root: &str, rel_path: &str) -> Result<Vec<AssetRef>, CoreError> {
+    let doc = crate::vault::read_doc(root, rel_path)?;
+    let parsed = parse_doc(&doc.text);
+    let mut out = Vec::new();
+    for link in parsed.links {
+        if crate::resolver::resolve_target(rel_path, &link.target, link.embed).is_err() {
+            out.push(AssetRef {
+                raw: link.raw,
+                path: link.target,
+            });
+        }
+    }
+    Ok(out)
+}
+
+pub fn view_state_get_with(root: &str) -> Result<crate::view_state::ViewStateStore, CoreError> {
+    Ok(crate::view_state::read_store(Path::new(root)))
+}
+
+pub fn types_get_with(root: &str) -> Result<crate::properties::TypesSnapshot, CoreError> {
+    let registry = crate::properties::load_registry(Path::new(root));
+    if registry.malformed {
+        return Err(CoreError::InvalidRegistry);
+    }
+    Ok(registry.snapshot())
+}
+
+/// 文件清单：全量 WalkDir + 按索引装配 tags（v0.11.9 锁外）。
+///
+/// 此前整个 O(vault) 磁盘遍历都在 session 锁内——冷开库期间 `file_list` 因此不可用，
+/// 而文件树是首屏就要的东西。
+pub fn file_list_with(
+    root: &str,
+    index: Option<&Arc<Mutex<Indexer>>>,
+    folder: Option<&str>,
+) -> Result<crate::vault::FileList, CoreError> {
+    let mut list = crate::vault::list_files(Path::new(root), folder)?;
+    if let Some(index) = index {
+        let idx = lock_index(index)?;
+        if let Ok(tags_map) = idx.tags_by_path() {
+            for entry in &mut list.entries {
+                let nfc = crate::path::normalize_nfc(&entry.rel_path);
+                if let Some(tags) = tags_map.get(&nfc).or_else(|| tags_map.get(&entry.rel_path)) {
+                    entry.tags = tags.clone();
+                }
+            }
+        }
+    }
+    Ok(list)
+}
+
+/// 索引状态（v0.11.9 锁外）。索引不可用时回退全量扫描。
+pub fn index_status_with(
+    root: &str,
+    index: Option<&Arc<Mutex<Indexer>>>,
+    unavailable_reason: Option<String>,
+) -> Result<IndexStatus, CoreError> {
+    let Some(index) = index else {
+        let docs = crate::vault::scan_vault(Path::new(root))?.docs.len();
+        return Ok(IndexStatus {
+            state: "unavailable".into(),
+            done: 0,
+            total: 0,
+            docs,
+            blocks: 0,
+            parse_errors: 0,
+            reason: unavailable_reason,
+            verified_docs: 0,
+            verify_partial: false,
+        });
+    };
+    Ok(lock_index(index)?.status())
+}
+
+/// 文档清单（v0.11.9 锁外）。索引不可用时回退全量扫描。
+pub fn doc_list_with(
+    root: &str,
+    index: Option<&Arc<Mutex<Indexer>>>,
+) -> Result<Vec<DocMeta>, CoreError> {
+    match index {
+        None => Ok(crate::vault::scan_vault(Path::new(root))?.docs),
+        Some(index) => lock_index(index)?.doc_list(),
     }
 }
 

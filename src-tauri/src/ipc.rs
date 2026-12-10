@@ -128,8 +128,14 @@ pub fn execute_request(
 
 /// 同步读取入口：测试与异步包装共用。
 pub fn read_doc_request(state: &AppState, rel_path: &str) -> Result<DocContent, IpcError> {
-    let session = state.session.lock().map_err(|_| lock_error())?;
-    Ok(session.vault()?.read_doc(rel_path)?)
+    // v0.11.9 拆锁：`VaultSession` 只有一个 `PathBuf` 字段，`read_doc` 本就委托给吃
+    // `&str` 的自由函数（`vault::read_doc`）——所以锁内只取 root 字符串即可，
+    // `resolve_read_target` + `fs::read` + `blake3` + UTF-8 归一全在锁外。
+    let root = {
+        let session = state.session.lock().map_err(|_| lock_error())?;
+        session.vault()?.root_string()
+    };
+    Ok(iris_core::vault::read_doc(&root, rel_path)?)
 }
 
 /// 唯一写命令：在阻塞线程执行，fsync 不占用 IPC 主线程。
@@ -170,12 +176,13 @@ pub async fn command_list(
 ) -> Result<Vec<CommandDescriptor>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(filter_available(
-            session.has_vault(),
-            session.has_index(),
-            context,
-        ))
+        // v0.11.9 拆锁：锁内只取两个 bool，`filter_available`（克隆 36 个描述符）
+        // 在锁外做——⌘K 面板取数不该在索引重建期间阻塞。
+        let (has_vault, has_index) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            (session.has_vault(), session.has_index())
+        };
+        Ok(filter_available(has_vault, has_index, context))
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -203,8 +210,12 @@ pub async fn export_assets_get(
 ) -> Result<Vec<serde_json::Value>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        let items = session.export_assets_get(&doc)?;
+        // v0.11.9 拆锁：只碰 vault 磁盘的只读命令，锁内只取 root 字符串。
+        let root = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.vault()?.root_string()
+        };
+        let items = iris_core::session::export_assets_get_with(&root, &doc)?;
         Ok(items
             .into_iter()
             .map(|(key, source)| serde_json::json!({ "key": key, "source": source }))
@@ -224,10 +235,20 @@ pub async fn asset_url(
     rel: String,
 ) -> Result<Option<String>, IpcError> {
     use tauri::Manager;
-    let path = {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        session.asset_url(&rel)?
-    };
+    // v0.11.9：本命令此前是**唯一**在 async 运行时线程上直接 `session.lock()` 而不包
+    // `spawn_blocking` 的（`resolve_read_target` 做 canonicalize + 逐段 symlink_metadata，
+    // 是阻塞系统调用）。一份含 20 张插图的文档 = 20 次调用，索引重建期间它们会占住
+    // tokio worker。现在锁内只取 root 字符串，路径解析在 spawn_blocking 里做。
+    let state = (*state).clone();
+    let path = tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, IpcError> {
+        let root = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.vault()?.root_string()
+        };
+        Ok(iris_core::session::asset_url_with(&root, &rel)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))??;
     if let Some(p) = &path
         && let Some(parent) = std::path::Path::new(p).parent()
     {
@@ -245,8 +266,14 @@ pub async fn block_get(
 ) -> Result<iris_core::index::BlockRecord, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.block_get(&doc, &address)?)
+        // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
+        // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
+        let (index, _root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
+        Ok(iris_core::session::block_get_with(&index, &doc, &address)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -260,8 +287,14 @@ pub async fn block_get_by_id(
 ) -> Result<iris_core::index::BlockRecord, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.block_get_by_id(&id)?)
+        // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
+        // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
+        let (index, _root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
+        Ok(iris_core::session::block_get_by_id_with(&index, &id)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -276,8 +309,14 @@ pub async fn block_at(
 ) -> Result<iris_core::index::BlockRecord, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.block_at(&doc, offset)?)
+        // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
+        // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
+        let (index, _root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
+        Ok(iris_core::session::block_at_with(&index, &doc, offset)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -291,8 +330,14 @@ pub async fn outline(
 ) -> Result<Vec<iris_core::index::OutlineItem>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.outline(&doc)?)
+        // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
+        // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
+        let (index, _root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
+        Ok(iris_core::session::outline_with(&index, &doc)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -306,8 +351,12 @@ pub async fn missing_assets(
 ) -> Result<Vec<iris_core::resolver::AssetRef>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.missing_assets(&doc)?)
+        // v0.11.9 拆锁：只碰 vault 磁盘的只读命令，锁内只取 root 字符串。
+        let root = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.vault()?.root_string()
+        };
+        Ok(iris_core::session::missing_assets_with(&root, &doc)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -321,8 +370,12 @@ pub async fn invalid_links(
 ) -> Result<Vec<iris_core::resolver::AssetRef>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.invalid_links(&doc)?)
+        // v0.11.9 拆锁：只碰 vault 磁盘的只读命令，锁内只取 root 字符串。
+        let root = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.vault()?.root_string()
+        };
+        Ok(iris_core::session::invalid_links_with(&root, &doc)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -336,8 +389,16 @@ pub async fn file_list(
 ) -> Result<iris_core::vault::FileList, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.file_list(folder.as_deref())?)
+        // v0.11.9 拆锁：锁内只取 (索引句柄, vault 根)，重活放锁外。
+        let (index, root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        Ok(iris_core::session::file_list_with(
+            &root,
+            index.as_ref(),
+            folder.as_deref(),
+        )?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -353,8 +414,18 @@ pub async fn link_candidates(
 ) -> Result<Vec<iris_core::index::LinkCandidate>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.link_candidates(&doc, &query, limit.unwrap_or(20))?)
+        // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
+        let (index, _root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
+        Ok(iris_core::session::link_candidates_with(
+            &index,
+            &doc,
+            &query,
+            limit.unwrap_or(20),
+        )?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -368,8 +439,14 @@ pub async fn links_for_source(
 ) -> Result<Vec<iris_core::index::LinkRecord>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.links_for_source(&doc)?)
+        // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
+        // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
+        let (index, _root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
+        Ok(iris_core::session::links_for_source_with(&index, &doc)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -384,8 +461,18 @@ pub async fn backlinks_for(
 ) -> Result<Vec<iris_core::index::LinkRecord>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.backlinks_for(&doc, block_id.as_deref())?)
+        // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
+        // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
+        let (index, _root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
+        Ok(iris_core::session::backlinks_for_with(
+            &index,
+            &doc,
+            block_id.as_deref(),
+        )?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -398,8 +485,14 @@ pub async fn views_list(
 ) -> Result<Vec<iris_core::index::ViewListItem>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.views_list()?)
+        // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
+        // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
+        let (index, _root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
+        Ok(iris_core::session::views_list_with(&index)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -435,8 +528,12 @@ pub async fn view_state_get(
 ) -> Result<iris_core::view_state::ViewStateStore, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.view_state_get()?)
+        // v0.11.9 拆锁：只碰 vault 磁盘的只读命令，锁内只取 root 字符串。
+        let root = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.vault()?.root_string()
+        };
+        Ok(iris_core::session::view_state_get_with(&root)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -451,8 +548,16 @@ pub async fn properties_get(
 ) -> Result<iris_core::properties::PropertiesSnapshot, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.properties_get(&doc)?)
+        // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
+        // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
+        let (index, root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
+        Ok(iris_core::session::properties_get_with(
+            &index, &root, &doc,
+        )?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -466,8 +571,12 @@ pub async fn types_get(
 ) -> Result<iris_core::properties::TypesSnapshot, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.types_get()?)
+        // v0.11.9 拆锁：只碰 vault 磁盘的只读命令，锁内只取 root 字符串。
+        let root = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.vault()?.root_string()
+        };
+        Ok(iris_core::session::types_get_with(&root)?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -482,8 +591,18 @@ pub async fn search_full_text(
 ) -> Result<Vec<iris_core::search::SearchHit>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.search(&query, limit.unwrap_or(50) as usize)?)
+        // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
+        // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
+        let (index, _root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
+        Ok(iris_core::session::search_with(
+            &index,
+            &query,
+            limit.unwrap_or(50) as usize,
+        )?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -494,8 +613,20 @@ pub async fn search_full_text(
 pub async fn index_status(state: tauri::State<'_, AppState>) -> Result<IndexStatus, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.index_status()?)
+        // v0.11.9 拆锁：锁内只取 (索引句柄, vault 根)，重活放锁外。
+        let (index, root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        let unavailable_reason = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.index_unavailable_reason().map(str::to_string)
+        };
+        Ok(iris_core::session::index_status_with(
+            &root,
+            index.as_ref(),
+            unavailable_reason,
+        )?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -508,8 +639,12 @@ pub async fn doc_list(
 ) -> Result<Vec<iris_core::vault::DocMeta>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session.doc_list()?)
+        // v0.11.9 拆锁：锁内只取 (索引句柄, vault 根)，重活放锁外。
+        let (index, root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        Ok(iris_core::session::doc_list_with(&root, index.as_ref())?)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -522,9 +657,12 @@ pub async fn index_errors(
 ) -> Result<Vec<serde_json::Value>, IpcError> {
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let session = state.session.lock().map_err(|_| lock_error())?;
-        Ok(session
-            .parse_errors()?
+        // v0.11.9 拆锁：锁内只取 (索引句柄, vault 根)。
+        let (index, _root) = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.read_parts()?
+        };
+        Ok(iris_core::session::parse_errors_with(index.as_ref())?
             .into_iter()
             .map(|(path, message)| serde_json::json!({ "path": path, "message": message }))
             .collect())
