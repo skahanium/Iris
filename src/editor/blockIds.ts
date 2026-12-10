@@ -27,6 +27,7 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { imeGraceActive } from "../shared/ime";
 import { completionStatus } from "@codemirror/autocomplete";
 import { gfmParser } from "./markdownParser";
@@ -357,7 +358,14 @@ function inMergeableContext(names: string[]): boolean {
 type SyntaxChainNode = { name: string; parent: SyntaxChainNode | null };
 
 function syntaxNames(state: EditorState, pos: number, side: -1 | 1 = -1): string[] {
-  const tree = gfmParser.parse(state.doc.toString());
+  // P2-2：改用 CM6 增量树（与 markerHide / htmlBlocks 等 5 个模块同模式）。
+  // ensureSyntaxTree 保证覆盖到 pos；失败回退全量 parse（部分树会误判「在代码里」）。
+  const incTree = ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state);
+  // jsdom 测试环境可能无 language 扩展，树为空——回退全量 parse。
+  const tree =
+    incTree && incTree.length > 0
+      ? incTree
+      : gfmParser.parse(state.doc.toString());
   const names: string[] = [];
   let node = tree.resolveInner(pos, side) as unknown as SyntaxChainNode | null;
   while (node) {
