@@ -151,6 +151,40 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     );
   });
 
+  // v0.11.4：窗口化下键盘光标越界仍可达。
+  // 修复前 `moveCursor` 是 `rAF → getElementById → scrollIntoView`，而 `visibleRange`
+  // 只依赖 scrollTop / containerHeight / rows.length（不依赖 cursor）——目标行不在 DOM
+  // 里，`getElementById` 返回 null、`?.` 静默 no-op，scrollTop 不变、窗口不变，光标从此
+  // 不可见且不可达。jsdom 下 clientHeight=0 走全量回退，既有测试永远碰不到这条路径。
+  it("窗口化（>30 行）下键盘光标越界仍可达，activedescendant 不悬空", () => {
+    const many: FileEntry[] = Array.from({ length: 60 }, (_, i) => ({
+      rel_path: `n${String(i).padStart(2, "0")}.md`,
+      kind: "md" as const,
+      size: 1,
+      mtime_ms: 0,
+      tags: [],
+    }));
+    const spy = vi
+      .spyOn(Element.prototype, "clientHeight", "get")
+      .mockReturnValue(600);
+    try {
+      setup({ entries: many });
+      const tree = screen.getByRole("tree");
+      tree.focus();
+      // 窗口化确实生效：60 行里只渲染可见窗口 + overscan，不是全量。
+      expect(within(tree).getAllByRole("treeitem").length).toBeLessThan(60);
+
+      fireEvent.keyDown(tree, { key: "End" });
+
+      // 光标落最后一行；该行必须在 DOM 里，否则 aria-activedescendant 悬空、
+      // 键盘用户永远看不到光标（这正是修复前的失效模式）。
+      expect(tree.getAttribute("aria-activedescendant")).toBe("tree-row-59");
+      expect(document.getElementById("tree-row-59")).not.toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("一级文件夹的 caret 与标签都能折叠/展开（不存在点了没反应的行）", () => {
     setup({ folders: ["sub/child"] });
     const sub = screen.getByText("sub").closest('[role="treeitem"]')!;

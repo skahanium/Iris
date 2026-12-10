@@ -58,6 +58,17 @@ type Row =
  * `.kids` 分组（父子引导竖线画在分组上，一条线覆盖该父的全部后代，任意深度连续）。
  */
 /**
+ * P3-2 窗口化的两个常量（v0.11.4 提到模块级：键盘滚动也要用）。
+ *
+ * `ROW_H` 必须与 `tokens.css` 的 `--row-h` 一致——`FileTree.module.css` 的行高是
+ * `calc(var(--row-h) + var(--sp-px))`，窗口化的 spacer 与键盘滚动都按 `ROW_H + 1` 步进。
+ */
+const ROW_H = 32; // --row-h token 值
+const OVERSCAN = 5;
+/** 行步进：行高 + 行间 1px 间隙（`.rowWithGuides` 的 `gap: var(--sp-px)`）。 */
+const ROW_PITCH = ROW_H + 1;
+
+/**
  * P3-1：per-row 引导线段——替代 `.kids::before` 的嵌套分组。
  *
  * 行 `i`（depth `d`）在每个祖先深度 `a < d` 处画一条线段：
@@ -526,22 +537,44 @@ export function FileTree({
     }
   };
 
+  /**
+   * 把光标移到第 `index` 行，并**同步**滚动到可见。
+   *
+   * v0.11.4：此前是 `requestAnimationFrame(() => getElementById(...)?.scrollIntoView())`
+   * —— 窗口化后目标行**不在 DOM 里**，`getElementById` 返回 null、`?.` 静默 no-op，
+   * scrollTop 不变、窗口不变，光标从此不可见且不可达（>30 行的库里按 ↓ 越过
+   * `ceil(containerH/33)+5` 即触发）。改为按行步进算术滚动：直接设 `scrollTop` 并
+   * **同步** `setScrollTop`，与 `setCursor` 同批提交，窗口一次收敛，不产生「先渲染
+   * 20k 行再滚回去」的中间帧。
+   */
+  const moveCursorTo = (index: number) => {
+    if (index < 0 || index >= rows.length) return;
+    const row = rows[index];
+    setCursor(row.id);
+    // v0.9.0：根行已删，所有文件夹行都是真文件夹——去掉 `depth > 0` 守卫，
+    // 否则一级文件夹（现在 depth 0）会成为第二个「键盘移动不改当前目录」的死分支。
+    if (row.kind === "folder") {
+      setCurrentFolder(row.id);
+    }
+    const el = treeRef.current;
+    // jsdom（clientHeight=0）走全量渲染，无需滚动。
+    if (!el || el.clientHeight <= 0) return;
+    const top = index * ROW_PITCH;
+    const bottom = top + ROW_PITCH;
+    let next = el.scrollTop;
+    if (top < next) next = top;
+    else if (bottom > next + el.clientHeight) next = bottom - el.clientHeight;
+    if (next !== el.scrollTop) {
+      el.scrollTop = next;
+      setScrollTop(next);
+    }
+  };
+
   const moveCursor = (delta: number) => {
     if (rows.length === 0) return;
     const index = rows.findIndex((row) => row.id === cursor);
     const current = index < 0 ? 0 : index;
-    const next = Math.min(Math.max(current + delta, 0), rows.length - 1);
-    setCursor(rows[next].id);
-    // v0.9.0：根行已删，所有文件夹行都是真文件夹——去掉 `depth > 0` 守卫，
-    // 否则一级文件夹（现在 depth 0）会成为第二个「键盘移动不改当前目录」的死分支。
-    if (rows[next].kind === "folder") {
-      setCurrentFolder(rows[next].id);
-    }
-    // P3-3：滚动到可见区域（窗口化后必须显式滚动）
-    requestAnimationFrame(() => {
-      const el = document.getElementById(`tree-row-${next}`);
-      el?.scrollIntoView?.({ block: "nearest" });
-    });
+    moveCursorTo(Math.min(Math.max(current + delta, 0), rows.length - 1));
   };
 
   /**
@@ -575,7 +608,7 @@ export function FileTree({
         toggle(row.node.path);
       } else {
         const next = rows[index + 1];
-        if (next && next.depth > row.depth) setCursor(next.id);
+        if (next && next.depth > row.depth) moveCursorTo(index + 1);
       }
     } else if (event.key === "ArrowLeft") {
       event.preventDefault();
@@ -584,7 +617,7 @@ export function FileTree({
       } else {
         for (let i = index - 1; i >= 0; i -= 1) {
           if (rows[i].depth < row.depth) {
-            setCursor(rows[i].id);
+            moveCursorTo(i);
             break;
           }
         }
@@ -706,20 +739,25 @@ export function FileTree({
    */
   // P3-2：窗口化——只渲染可见行 + overscan
   // jsdom 测试环境 clientHeight=0 → 渲染全量（回退）
-  const ROW_H = 32; // --row-h token 值
-  const OVERSCAN = 5;
   const visibleRange = useMemo(() => {
     if (containerHeight <= 0 || rows.length <= 30) {
       // jsdom / 少量行：渲染全量
       return { start: 0, end: rows.length };
     }
-    const start = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
-    const end = Math.min(
+    let start = Math.max(0, Math.floor(scrollTop / ROW_PITCH) - OVERSCAN);
+    let end = Math.min(
       rows.length,
-      Math.ceil((scrollTop + containerHeight) / ROW_H) + OVERSCAN,
+      Math.ceil((scrollTop + containerHeight) / ROW_PITCH) + OVERSCAN,
     );
+    // v0.11.4：光标行必须始终在窗口内。键盘光标可以落在窗口外（moveCursorTo 会同步
+    // 滚动，但 scrollTop 状态与 DOM 之间仍有一帧差），目标行不在 DOM 里会让
+    // `aria-activedescendant` 悬空、`getElementById` 静默返回 null。
+    if (activeIndex >= 0) {
+      start = Math.min(start, activeIndex);
+      end = Math.max(end, activeIndex + 1);
+    }
     return { start, end };
-  }, [scrollTop, containerHeight, rows.length]);
+  }, [scrollTop, containerHeight, rows.length, activeIndex]);
 
   // 滚动事件（rAF 节流）
   const scrollRafRef = useRef(0);
@@ -1040,8 +1078,8 @@ export function FileTree({
           >
             {(() => {
               const { start, end } = visibleRange;
-              const topPad = start * (ROW_H + 1); // +1 for gap
-              const bottomPad = (rows.length - end) * (ROW_H + 1);
+              const topPad = start * ROW_PITCH;
+              const bottomPad = (rows.length - end) * ROW_PITCH;
               return (
                 <>
                   {topPad > 0 && (
