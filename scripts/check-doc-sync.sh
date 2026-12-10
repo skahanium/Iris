@@ -350,6 +350,76 @@ for p in problems:
 sys.exit(1 if problems else 0)
 PYRULE11
 )" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 25 · $line"; done <<<"$out"; }
+
+# —— 12) 命令面板的必填参数命令必须归类（M4/规则 26）——
+# 命令面板隐藏「点了必报错」的命令（缺必填参数且 runCommand 没有专属分支）。这个分类
+# 此前只靠 `PALETTE_HIDDEN_IDS` 硬编码，新增命令忘了归类就是一条死入口——v0.11.0 的
+# `doc.delete` 即是（ADR-0037 还声明「⌘K 命令面板」是它的入口之一）。
+#
+# 判据：注册表里**每条有必填参数**的命令，必须出现在
+# `PALETTE_HIDDEN_IDS` / `PALETTE_DIALOG_IDS` / `HOST_UI_INTERNAL` 三者之一。
+# 注意不能简单「有必填参数就隐藏」：doc.create / doc.rename / doc.move / view.create /
+# export.docx 都有必填参数，却都能由面板弹对话框补齐。
+check_palette_classification() {
+  local root="$1"
+  [ -f "$root/crates/iris-core/src/commands.rs" ] || return 0
+  [ -f "$root/src/shell/commandPaletteModel.ts" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$root" <<'PYRULE26'
+import re, sys, pathlib
+
+root = pathlib.Path(sys.argv[1])
+reg = (root / "crates/iris-core/src/commands.rs").read_text(encoding="utf-8")
+model = (root / "src/shell/commandPaletteModel.ts").read_text(encoding="utf-8")
+
+def id_set(name):
+    m = re.search(name + r"[^=]*=\s*new Set\(\[(.*?)\]\)", model, re.S)
+    if not m:
+        sys.exit(f"commandPaletteModel.ts 找不到 {name}")
+    return set(re.findall(r'"([^"]+)"', m.group(1)))
+
+hidden = id_set("PALETTE_HIDDEN_IDS")
+dialog = id_set("PALETTE_DIALOG_IDS")
+host_ui = id_set("HOST_UI_INTERNAL")
+
+problems = []
+required_cmds = []
+for m in re.finditer(r"CommandDescriptor\s*\{(.*?)\n\s*\}", reg, re.S):
+    body = m.group(1)
+    cid = re.search(r'id:\s*"([^"]+)"', body)
+    if not cid:
+        continue
+    params = re.findall(r'param\("([^"]+)",\s*"[^"]*",\s*(true|false)\)', body)
+    req = [n for n, r in params if r == "true"]
+    if not req:
+        continue
+    required_cmds.append(cid.group(1))
+    if cid.group(1) not in (hidden | dialog | host_ui):
+        problems.append(
+            f"{cid.group(1)}（必填 {', '.join(req)}）未归类：面板会展示它但点了必报错。"
+            f"加入 PALETTE_HIDDEN_IDS（面板给不出参数）或 PALETTE_DIALOG_IDS"
+            f"（runCommand 有专属分支可弹对话框补齐）"
+        )
+
+# 反向：归类集合里不得有注册表不存在的命令（清单腐化）
+known = set()
+for m in re.finditer(r'id:\s*"([^"]+)"', reg):
+    known.add(m.group(1))
+for name, ids in (("PALETTE_HIDDEN_IDS", hidden), ("PALETTE_DIALOG_IDS", dialog),
+                  ("HOST_UI_INTERNAL", host_ui)):
+    for cid in sorted(ids - known):
+        problems.append(f"{name} 里的 {cid} 不在注册表中（清单腐化，必须删除该条）")
+
+# 摘要走 stderr：stdout 只放 problems（shell 侧逐行 fail），且必须 sys.exit(1) 才会
+# 触发 `|| { … }`——v0.11.4 首版漏了 sys.exit，规则只打印不失败。
+print(f"命令面板必填参数归类：{len(required_cmds)} 条已核对（规则 26）", file=sys.stderr)
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE26
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 26 · $line"; done <<<"$out"; }
+}
 }
 
 check() {
@@ -527,6 +597,8 @@ check() {
   # 10) 视觉回归 mock 的命令桩 ↔ 注册表（v0.10.1 新增）
   check_mock_commands "$root"
   check_event_registry "$root"
+  # 12) 命令面板的必填参数命令必须归类（v0.11.4 新增）
+  check_palette_classification "$root"
 
   # 4) 归档文档必须带归档 banner（规则 8）；目录不存在则跳过。
   # v0.10.1（debt B25）：判据从「四个 archive 子目录」扩到**全部已收口里程碑目录**——

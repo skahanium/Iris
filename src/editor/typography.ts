@@ -77,6 +77,13 @@ function classesFor(state: EditorState, lineFrom: number, lineTo: number): strin
   // 段落末行：段距 0.75em 落在这里（段内行之间不加）
   const para = enclosing(state, lineFrom, "Paragraph");
   if (para && para.to === lineTo) out.push("cm-ink-para-end");
+  // 段落首行：段首缩进（v0.11.4）。`--paragraph-indent` 由设置面板的「段首缩进」开关
+  // 写入（appearance.ts:213），此前**零 CSS 消费者**——开关是空操作。判据用「包含
+  // para.from 的那一行」而非 `para.from === lineFrom`：列表项里的段落起点在 `- ` 标记
+  // 之后，与行首不相等。
+  if (para && state.doc.lineAt(para.from).from === lineFrom) {
+    out.push("cm-ink-para-start");
+  }
   // 代码块首/末行：圆角与内边距只给**内容**首末行。
   // v0.7.1 S4：围栏行（``` 与 info string）由 markerHide 整行折叠、不留下空行，
   // 因此首/末样式必须落到内容行；围栏行本身不挂任何排版类。

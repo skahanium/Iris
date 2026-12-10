@@ -25,7 +25,7 @@ function cmd(
 }
 
 describe("命令面板模型（v0.10.2）", () => {
-  it("隐藏 6 条缺参数的死入口（它们各有正确位置）", () => {
+  it("隐藏 7 条缺参数的死入口（它们各有正确位置）", () => {
     const all = [
       cmd("folder.create"),
       cmd("links.rewrite"),
@@ -33,11 +33,14 @@ describe("命令面板模型（v0.10.2）", () => {
       cmd("view.addRow"),
       cmd("export.typst"),
       cmd("property.set"),
+      // v0.11.4：doc.delete 的必填参数（path + expectedHash）面板给不出，runCommand 也
+      // 没有专属分支——ADR-0037 声明的「⌘K 命令面板」入口此前是死入口。
+      cmd("doc.delete"),
       cmd("doc.create"),
     ];
     const shown = paletteCommands(all).map((c) => c.id);
     expect(shown).toEqual(["doc.create"]);
-    expect(PALETTE_HIDDEN_IDS.size).toBe(6);
+    expect(PALETTE_HIDDEN_IDS.size).toBe(7);
   });
 
   it("宿主 UI 意图的 internal 命令留在主区，其余收进内部组", () => {

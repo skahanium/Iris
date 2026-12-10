@@ -515,6 +515,89 @@
   padding-bottom: 0.75em;
 }
 
+/*
+ * 段落首行缩进（v0.11.4）：设置面板「段首缩进」写入 `--paragraph-indent`
+ * （appearance.ts:213，缺省 0 = 不缩进）。此前该 token 零 CSS 消费者——开关可切换、
+ * 写 localStorage、重启后保持，而正文排版毫无变化。
+ */
+.cm-ink-para-start {
+  text-indent: var(--paragraph-indent);
+}
+
+/*
+ * ⌘F 文档内查找面板（v0.11.4）。
+ *
+ * `@codemirror/search` 的 baseTheme 注入默认样式：`&light .cm-panels` 是
+ * `#f5f5f5` 灰底黑字、`.cm-textfield` 是 `1px solid silver`、`.cm-button` 是
+ * `border-radius: 1px`；命中高亮是 `&light .cm-searchMatch { #ffff0054 }`（黄）与
+ * `&light .cm-searchMatch-selected { #ff6a0054 }`（橙）——在一个「朱砂是唯一品牌
+ * 强调色」且 spec §3.5 明写「搜索命中属可跳转的引用、用朱砂」的界面里引入两个新色相
+ * 加一块 #f5f5f5 灰底（应用纸面是 #fefdfb、壳是 #e8e4dc）。
+ *
+ * 这些样式由 style-mod 在运行时注入（`adoptedStyleSheets` 或 `head` 首部，两者都
+ * **先于**应用样式表），所以这里的 2 类选择器与 baseTheme 的 `&light .cm-panels`
+ * 同特异度且后声明，足以覆盖。仓库此前零 `.cm-search*` / `.cm-panels` 覆盖
+ * （grep 无命中），而门禁扫的是 src/ 下 24 个 CSS 文件——库在运行时注入的样式不在
+ * 扫描面，故该违规永远不会被门禁发现（与 v0.9.0「31 处隐形边框」同类）。
+ */
+.cm-editor .cm-panels {
+  background-color: var(--shell);
+  color: var(--ink);
+}
+
+.cm-editor .cm-panels-top {
+  border-bottom: var(--hairline);
+}
+
+.cm-editor .cm-panels-bottom {
+  border-top: var(--hairline);
+}
+
+.cm-editor .cm-search {
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-13);
+}
+
+.cm-editor .cm-search input,
+.cm-editor .cm-search button,
+.cm-editor .cm-search label {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+.cm-editor .cm-textfield {
+  background-color: var(--paper);
+  border: var(--border-control);
+  border-radius: var(--r-1);
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--ink);
+}
+
+/* 按钮：面板（--shell）上的透明控件，只靠功能边界（--border-control）区分——
+   不铺 --raised（规则 22：--raised 在 --paper 底上是空操作，且新增选中面须登记白名单）。 */
+.cm-editor .cm-button {
+  background-color: transparent;
+  border: var(--border-control);
+  border-radius: var(--r-1);
+  padding: var(--sp-1) var(--sp-3);
+  color: var(--ink);
+}
+
+/* 命中：中性墨色底 + 朱砂描边（spec §3.5「搜索命中属可跳转的引用」）。 */
+.cm-editor .cm-searchMatch {
+  background-color: var(--selection);
+  outline: 1px solid var(--accent);
+}
+
+/* 当前命中：朱砂底反白——与普通命中拉开一个层级，不用第二色相。 */
+.cm-editor .cm-searchMatch.cm-searchMatch-selected {
+  background-color: var(--accent);
+  color: var(--paper);
+  outline: none;
+}
+
 /* 代码块：等宽 / 13px / 1.6 行高 / shell 底 / 发丝描边；圆角与内边距只给首末行 */
 .cm-ink-code {
   font-family: var(--font-mono);

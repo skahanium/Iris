@@ -24,18 +24,47 @@ export const PALETTE_HIDDEN_IDS: ReadonlySet<string> = new Set([
   "view.addRow", // 视图工具条「＋ 新建行」
   "export.typst", // 调试/黄金样例，无用户入口
   "property.set", // 属性面板单键写回
+  // v0.11.4：doc.delete 的必填参数（path + expectedHash）面板给不出，runCommand 也没有
+  // 专属分支——落到兜底只会弹「需要在对应位置操作（需要参数：path、expectedHash）」。
+  // ADR-0037 声明的「⌘K 命令面板」入口因此是死入口；正确入口是文件行右键菜单。
+  "doc.delete",
 ]);
 
 /**
  * 标 internal 但**保留在面板主区**的命令：它们是宿主 UI 意图且有快捷键，
  * 藏起来会连带藏掉 ⌘O / ⌘P / ⌘S / ⌘⇧B 的发现入口。
  */
-const HOST_UI_INTERNAL: ReadonlySet<string> = new Set([
+export const HOST_UI_INTERNAL: ReadonlySet<string> = new Set([
   "app.openSettings",
   "app.openVault",
   "doc.openQuickly",
   "doc.save",
   "panel.toggleBacklinks",
+]);
+
+/**
+ * 有必填参数、但 `runCommand` 有专属分支（弹对话框 / 用当前上下文补齐）因而**可以**
+ * 从面板触发的命令。
+ *
+ * 导出供门禁核对：`scripts/check-doc-sync.sh` 规则 26 断言「注册表里每条有必填参数的
+ * 命令，都必须出现在 `PALETTE_HIDDEN_IDS` / `PALETTE_DIALOG_IDS` / `HOST_UI_INTERNAL`
+ * 三者之一」——新增带必填参数的命令若忘了归类，门禁会红。这比「从 descriptor 推导
+ * `params.some(p => p.required)` 就隐藏」更准确：`doc.create` / `doc.rename` / `doc.move`
+ * / `view.create` / `export.docx` 都有必填参数，却都能由面板弹对话框补齐。
+ */
+export const PALETTE_DIALOG_IDS: ReadonlySet<string> = new Set([
+  "app.openVault", // 打开文件夹…（系统对话框）
+  "search.fullText", // ⌘⇧F 全库检索面板
+  "doc.create", // 新建文档对话框
+  "doc.rename", // 重命名对话框
+  "doc.move", // 移动对话框
+  "doc.reload", // 用当前选中文档
+  "block.freeze", // 编辑器上下文
+  "block.copyLink", // 编辑器上下文
+  "link.insert", // 编辑器上下文
+  "export.docx", // 导出浮层
+  "export.pdf", // 导出浮层
+  "view.create", // 新建视图对话框
 ]);
 
 /** 命名空间 → 中文分组名（顺序即渲染顺序）。 */

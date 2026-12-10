@@ -490,19 +490,29 @@ for path in css_paths:
 # 不拦「定义未用」——`--z-modal` 因此存活。消费面：CSS var()、TS/TSX var()、
 # TS/TSX 字符串字面量（getPropertyValue / 兜底表）、index.html、设计稿 mockup。
 consumed: set[str] = set()
+# 只看 CSS / HTML 的 `var()`——用于下面的「setProperty 必须有 CSS 消费者」判据。
+css_var_consumed: set[str] = set()
 for path in css_paths:
-    consumed |= set(
+    found = set(
         re.findall(r"var\(\s*(--[a-z0-9-]+)", strip_comments(path.read_text(encoding="utf-8")))
     )
+    consumed |= found
+    css_var_consumed |= found
 for path in ts_paths:
     src = path.read_text(encoding="utf-8")
-    consumed |= set(re.findall(r"var\(\s*(--[a-z0-9-]+)", src))
+    ts_var = set(re.findall(r"var\(\s*(--[a-z0-9-]+)", src))
+    consumed |= ts_var
+    # TS 里的 `var(--x)`（如 DocEditor.tsx:389 的 maxWidth）是真实渲染消费，算 CSS 消费者；
+    # 裸字符串字面量（setProperty / getPropertyValue / 兜底表）不算。
+    css_var_consumed |= ts_var
     consumed |= set(re.findall(r"[\"'`](--[a-z0-9-]+)[\"'`]", src))
 for extra in [root / "index.html", *sorted(root.glob("docs/design/mockups/**/*.html"))]:
     if not extra.exists():
         continue
     text = extra.read_text(encoding="utf-8")
-    consumed |= set(re.findall(r"var\(\s*(--[a-z0-9-]+)", text))
+    found = set(re.findall(r"var\(\s*(--[a-z0-9-]+)", text))
+    consumed |= found
+    css_var_consumed |= found
     consumed |= set(re.findall(r"[\"'`](--[a-z0-9-]+)[\"'`]", text))
 
 dead_tokens = sorted(all_defined - consumed)
@@ -510,6 +520,26 @@ for name in dead_tokens:
     failures.append(
         f"死 token：{name} 已定义但零消费（CSS var() / TS var() / TS 字符串 / "
         f"index.html / mockup 均未引用）——删掉它，或给它一个真实使用点"
+    )
+
+# —— 8b) setProperty 写入的 token 必须有 CSS var() 消费者（v0.11.4）——
+# 规则 8 的「消费面」把 TS 字符串字面量也算消费，所以
+# `root.style.setProperty("--paragraph-indent", …)` 本身就让该 token 逃过死 token 检查。
+# 设置面板的「段首缩进」开关因此是**空操作**（可切换、写 localStorage、重启后保持，而
+# 正文排版毫无变化）而门禁全绿。判据：凡被 setProperty 写入的 token，必须在 CSS / HTML
+# 里有 `var()` 消费者（只被 TS getPropertyValue 读不算——那是测试与兜底表，不是渲染）。
+set_property_tokens: set[str] = set()
+for path in ts_paths:
+    set_property_tokens |= set(
+        re.findall(
+            r"setProperty\(\s*[\"'`](--[a-z0-9-]+)[\"'`]",
+            path.read_text(encoding="utf-8"),
+        )
+    )
+for name in sorted(set_property_tokens - css_var_consumed):
+    failures.append(
+        f"setProperty 写入的 {name} 无 CSS var() 消费者——对应的设置项是空操作"
+        f"（用户在设置里打开它，界面毫无变化）"
     )
 
 # —— 存量债清单腐化检测 ——
@@ -2060,6 +2090,14 @@ TSX
     'sed_i "s/--fs-13: 13px/--fs-13: 14px/" "$TMP/src/design/tokens.css"'
   expect_pass "spec §3.5 值一致态放行（规则 26）" \
     'true'
+
+  # —— 规则 8b：setProperty 写入的 token 必须有 CSS var() 消费者 ——
+  # v0.11.4 新增：设置面板的「段首缩进」开关写入 --paragraph-indent 却零 CSS 消费者，
+  # 而规则 8 的消费面把 TS 字符串字面量也算消费，故一路全绿。
+  expect_fail "setProperty 写入的 token 无 CSS 消费者（规则 8b）" \
+    'printf "\nexport const probe = () => document.documentElement.style.setProperty(\"--probe-dead\", \"1\");\n" >>"$TMP/src/editor/dialect.ts"'
+  expect_pass "setProperty 写入的 token 有 CSS 消费者（规则 8b）" \
+    'printf "\nexport const probe = () => document.documentElement.style.setProperty(\"--probe-live\", \"1\");\n" >>"$TMP/src/editor/dialect.ts"; printf "\n:root { --probe-live: 1px; }\n.probe { width: var(--probe-live); }\n" >>"$TMP/src/design/tokens.css"'
 
   # —— 规则 27：随包字体族名必须在 --font-* 栈里 ——
   # 夹具树本身没有 bundledFonts.ts（规则 27 跳过）；两条夹具各写一份进去。
