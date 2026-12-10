@@ -270,7 +270,8 @@
       "expected": "```rust\nlet a = 2;\n```\n\n^a1b2c",
       "expected_ids": [
         "a1b2c"
-      ]
+      ],
+      "trailer_paragraph_removed": true
     },
     {
       "name": "math-trailer-id-preserved",
@@ -279,7 +280,8 @@
       "expected": "$$\nE = mc^2 + 1\n$$\n\n^b2c3d",
       "expected_ids": [
         "b2c3d"
-      ]
+      ],
+      "trailer_paragraph_removed": true
     },
     {
       "name": "table-trailer-id-preserved",
@@ -288,7 +290,8 @@
       "expected": "| a | b |\n|---|---|\n| 1 | 3 |\n\n^c3d4e",
       "expected_ids": [
         "c3d4e"
-      ]
+      ],
+      "trailer_paragraph_removed": true
     },
     {
       "name": "html-trailer-id-preserved",
@@ -297,7 +300,8 @@
       "expected": "<div>\n  <p>y</p>\n</div>\n\n^d4e5f",
       "expected_ids": [
         "d4e5f"
-      ]
+      ],
+      "trailer_paragraph_removed": true
     },
     {
       "name": "footnote-def-trailer-id-preserved",
@@ -306,7 +310,8 @@
       "expected": "正文改[^1]\n\n[^1]: 注\n\n^e5f6a",
       "expected_ids": [
         "e5f6a"
-      ]
+      ],
+      "trailer_paragraph_removed": true
     },
     {
       "name": "heading-attrs-then-id-type-in-title",

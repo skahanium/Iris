@@ -173,40 +173,128 @@ const NON_TEXT_ANCESTORS = new Set([
   "HTMLBlock",
 ]);
 
+/** Lezer 节点的最小结构面（`SyntaxNode` / `SyntaxNodeRef` 都满足，免去额外类型导入）。 */
+type TreeNode = { name: string; from: number; to: number };
+
+/**
+ * 内核 `is_trailer_block`（`parser.rs:432`：Code / Math / Table / Html / Footnote）
+ * 的 Lezer 侧映射。
+ *
+ * Lezer 的 GFM 语法（`markdownParser.ts`）**没有 math 也没有脚注扩展**，所以两类要
+ * 从节点文本识别：
+ * - `$$…$$` 在 Lezer 里是普通 `Paragraph`（内核 `is_math_block`，`parser.rs:884`）；
+ * - `[^1]: 注` 被解析成 `LinkReference`（内核 `NodeValue::FootnoteDefinition`）。
+ */
+function isTrailerBlockNode(node: TreeNode, text: string): boolean {
+  switch (node.name) {
+    case "FencedCode":
+    case "CodeBlock":
+    case "Table":
+    case "HTMLBlock":
+      return true;
+    case "Paragraph":
+      return isMathBlock(text.slice(node.from, node.to));
+    case "LinkReference":
+      return text.slice(node.from, node.to).trimStart().startsWith("[^");
+    default:
+      return false;
+  }
+}
+
+/** 内核 `is_math_block`（`parser.rs:884`）：trim 后长度 ≥ 4 且以 `$$` 开头结尾。 */
+function isMathBlock(raw: string): boolean {
+  const t = raw.trim();
+  return t.length >= 4 && t.startsWith("$$") && t.endsWith("$$");
+}
+
+/** 内核 `valid_id_token`（`parser.rs:451`）：`^` + 5 位小写 base36。 */
+function isTrailerIdToken(token: string): boolean {
+  if (!token.startsWith("^")) return false;
+  const rest = token.slice(1);
+  return rest.length === 5 && /^[a-z0-9]{5}$/.test(rest);
+}
+
+/**
+ * trailer 行的 ID token 定位。**不要求 token 前有空格**——内核对 trailer 的判据是
+ * 「整段以 `^` 开头且 trim 后是合法 ID」（`parser.rs:566`），而 `findTerminalId`
+ * 要求行内 ID 前必须有空格 / 制表符（对应内核 `find_inline_id`，`parser.rs:467`）。
+ * 两者是不同场景，不能互相替代：trailer 整行只有一个 token，前面没有空格。
+ */
+function findTrailerId(line: string): { id: string; start: number; end: number } | null {
+  const m = /^\^([a-z0-9]{5})/.exec(line);
+  if (!m) return null;
+  return { id: m[1], start: 0, end: 6 };
+}
+
+/**
+ * 内核 `split_trailer_line`（`parser.rs:411`）：末行行首无缩进、以 `^` 开头、
+ * 去尾部空白后是合法 ID token，且前面还有非空内容。
+ */
+function splitTrailerLine(raw: string): { content: string; id: string } | null {
+  const end = raw.replace(/[\n\r]+$/, "").length;
+  if (end === 0) return null;
+  const nl = raw.slice(0, end).lastIndexOf("\n");
+  if (nl < 0) return null;
+  const line = raw.slice(nl + 1, end);
+  if (/^[ \t]/.test(line) || !line.startsWith("^")) return null;
+  const token = line.replace(/[ \t]+$/, "");
+  if (!isTrailerIdToken(token)) return null;
+  const content = raw.slice(0, nl + 1).replace(/[\n\r \t]+$/, "");
+  if (content.trim() === "") return null;
+  return { content, id: token.slice(1) };
+}
+
+/**
+ * 内核 trailer 判定的 Lezer 侧同构实现（`parser.rs:544-593`）。
+ *
+ * 返回 true 表示「这个 Paragraph 是前一块的 trailer，内核会把它从 blocks 移除」。
+ * 四条判据逐条对齐内核：
+ * 1. 前一兄弟是 trailer 块（`isTrailerBlockNode`），且该块**还没有**自己的 block_id
+ *    （内核 `blocks[i].block_id.is_some()` 即跳过——math 块带内部 trailer 行时已占位）；
+ * 2. 段落从行首开始，不接受缩进（内核 `candidate.start_byte != line_start`）；
+ * 3. 与前一块之间只有空白（内核 `between.chars().all(char::is_whitespace)`）；
+ * 4. **整段**以 `^` 开头且 trim 后是合法 ID token
+ *    （内核 `candidate.text.starts_with('^') && valid_id_token(text.trim())`）。
+ *
+ * v0.11.4 之前这里用扁平变量 `prevSiblingName` 跟踪「前一兄弟」，但它在 `enter` 里对
+ * 每个节点赋值、`leave` 不复位——实际是「DFS 先序里上一个进入的节点」，即前一兄弟的
+ * 最深末后代。围栏代码块末节点是 `CodeMark`、表格是 `TableDelimiter`，都不在
+ * `NON_TEXT_ANCESTORS` 里，于是 5 类 trailer 只有 HTML 会触发。
+ */
+function isTrailerParagraph(node: TreeNode, prev: TreeNode | null, text: string): boolean {
+  if (node.name !== "Paragraph" || !prev) return false;
+  if (!isTrailerBlockNode(prev, text)) return false;
+  // 内核：trailer 块已有 block_id 时不再找后续 trailer。math 块带内部 trailer 行即属此列。
+  if (prev.name === "Paragraph") {
+    const prevText = text.slice(prev.from, prev.to);
+    if (!isMathBlock(prevText) && splitTrailerLine(prevText)) return false;
+  }
+  // 判据 2：从行首开始（不接受缩进）。
+  if (node.from > 0 && text[node.from - 1] !== "\n") return false;
+  // 判据 3：与前一块之间只有空白。
+  if (text.slice(prev.to, node.from).trim() !== "") return false;
+  // 判据 4：整段以 ^ 开头且 trim 后是合法 ID token。
+  const body = text.slice(node.from, node.to);
+  return body.startsWith("^") && isTrailerIdToken(body.trim());
+}
+
+/** 非文本块 trailer 的 ID 落点：徽记仍要画在这一行，但该段不是文本块。 */
+export type TrailerId = { idLine: number; id: string };
+
+/** 一次扫描的两个产物：文本块表（与内核 blocks 对齐）+ trailer ID 落点（供徽记）。 */
+export type BlockScan = { blocks: TextBlock[]; trailers: TrailerId[] };
+
 /**
  * 文本块 = 段落 / ATX 标题 / Setext 标题；块末行上的行尾 ID 才是有效 ID。
  *
- * **已知缺口（v0.4.1 记录，AGENTS 铁律 6）**：内核（comrak）把围栏代码 / 公式 / 表格 /
- * HTML / 脚注定义块之后独立成行的 `^id` 视为**前一块的 trailer**，并把该 Paragraph
- * 从 blocks 中移除；本函数的 Lezer 树里该行是**兄弟 Paragraph 节点**
- * （实测 `FencedCode@0-22` + `Paragraph@24-30`），因此这里会把它当成一个带行尾 ID 的
- * 独立文本块。共享语料 `tests/corpus/block-id-transactions.json` 已覆盖 trailer 的
- * R1 事务（35 例，两侧全绿），但**块边界归属仍不一致**，待 M3/M4 收敛
- * （修法：识别「前一个兄弟是非文本块且本段仅含 `^id`」的 Paragraph 并跳过，
- * 需同时确认徽记装饰不依赖 textBlocks）。见 architecture.md §7.2 缺口表。
- */
-/**
- * textBlocks 的 2-entry LRU 缓存（P2-1 增量解析第一步）。
+ * **与内核 blocks 对齐（v0.11.4，AGENTS 铁律 6）**：内核（comrak）把围栏代码 / 公式 /
+ * 表格 / HTML / 脚注定义块之后独立成行的 `^id` 视为**前一块的 trailer**，并把该
+ * Paragraph 从 blocks 中移除；本函数同样跳过它（判定见 `isTrailerParagraph`）。
  *
- * 每击键 3+ 次全量 parse 的主要浪费是 `reconcileAfterEdit(before, after)` 的
- * `before` 与 `buildDecorations` 的 `after` 是同一份文本——缓存后每击键 parse
- * 从 3 次降到 ~1 次。JS 字符串按值比较，`===` 即内容相同。
+ * 该段落的 ID 落点仍要画徽记，所以扫描同时产出 `trailers`——`buildDecorations` 消费
+ * 两者，`reconcileAfterEdit` 只消费 `blocks`（内核不对非文本块的 trailer 做仲裁）。
  */
-const textBlocksCache: { key: string; value: TextBlock[] }[] = [];
-
-function textBlocksCached(text: string): TextBlock[] {
-  // 命中缓存（检查最近 2 条）
-  for (const entry of textBlocksCache) {
-    if (entry.key === text) return entry.value;
-  }
-  const result = textBlocks(text);
-  // 2-entry LRU：新的放前面，超出 2 条淘汰尾部
-  textBlocksCache.unshift({ key: text, value: result });
-  if (textBlocksCache.length > 2) textBlocksCache.pop();
-  return result;
-}
-
-function textBlocks(text: string): TextBlock[] {
+export function scanBlocks(text: string): BlockScan {
   const lines = text.split("\n");
   const starts = lineStarts(text);
   // frontmatter 区间不产生文本块（v0.7.1 S2）：内核以 `body_offset` 之后为正文，
@@ -215,42 +303,25 @@ function textBlocks(text: string): TextBlock[] {
   const fmEnd = detectFrontmatter(text).range?.to ?? 0;
   const tree = gfmParser.parse(text);
   const blocks: TextBlock[] = [];
+  const trailers: TrailerId[] = [];
   const stack: string[] = [];
-  // P2-4（C22）：跟踪前一兄弟节点名，识别 trailer 段落。
-  // 内核（comrak）把非文本块之后独立成行的 `^id` 视为前一块的 trailer，
-  // 并把该 Paragraph 从 blocks 中移除；Lezer 树里它是兄弟 Paragraph 节点。
-  let prevSiblingName = "";
   tree.iterate({
     enter: (node) => {
       const insideNonText = stack.some((name) => NON_TEXT_ANCESTORS.has(name));
-      const prev = prevSiblingName;
       stack.push(node.name);
-      if (insideNonText) {
-        prevSiblingName = node.name;
-        return;
-      }
-      if (node.from < fmEnd) {
-        prevSiblingName = node.name;
-        return;
-      }
-      if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) {
-        prevSiblingName = node.name;
-        return;
-      }
+      if (insideNonText) return;
+      if (node.from < fmEnd) return;
+      if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) return;
       const startLine = lineIndexAt(starts, node.from);
-      if (node.name === "Paragraph" && FOOTNOTE_DEF_RE.test(lines[startLine] ?? "")) {
-        prevSiblingName = node.name;
-        return;
-      }
-      // P2-4（C22）：trailer 段落——前一兄弟是非文本块且本段仅含 `^id`。
-      if (node.name === "Paragraph" && NON_TEXT_ANCESTORS.has(prev)) {
+      if (node.name === "Paragraph" && FOOTNOTE_DEF_RE.test(lines[startLine] ?? "")) return;
+      // P2-4（C22）：trailer 段落——内核把它从 blocks 移除，这里同样不计入文本块，
+      // 但把 ID 落点记进 trailers 供徽记使用。
+      if (isTrailerParagraph(node, node.node.prevSibling, text)) {
         const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
         const endLine = lineIndexAt(starts, endPos);
-        const lineText = lines[endLine] ?? "";
-        if (/^\s*\^[a-z0-9]{5}\s*$/.test(lineText)) {
-          prevSiblingName = node.name;
-          return; // 跳过 trailer 段落
-        }
+        const found = findTrailerId(lines[endLine] ?? "");
+        if (found) trailers.push({ idLine: endLine, id: found.id });
+        return;
       }
       const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
       const endLine = lineIndexAt(starts, endPos);
@@ -261,14 +332,40 @@ function textBlocks(text: string): TextBlock[] {
       }
       const found = findTerminalId(lines[idLine] ?? "");
       blocks.push({ startLine, endLine, idLine, id: found?.id ?? null });
-      prevSiblingName = node.name;
     },
     leave: () => {
       stack.pop();
     },
   });
   blocks.sort((a, b) => a.startLine - b.startLine || a.endLine - b.endLine);
-  return blocks;
+  trailers.sort((a, b) => a.idLine - b.idLine);
+  return { blocks, trailers };
+}
+
+/**
+ * 扫描的 2-entry 缓存（P2-1 增量解析第一步）。
+ *
+ * 每击键 3+ 次全量 parse 的主要浪费是 `reconcileAfterEdit(before, after)` 的
+ * `before` 与 `buildDecorations` 的 `after` 是同一份文本——缓存后每击键 parse
+ * 从 3 次降到 ~1 次。JS 字符串按值比较，`===` 即内容相同。
+ */
+const scanCache: { key: string; value: BlockScan }[] = [];
+
+function scanBlocksCached(text: string): BlockScan {
+  // 命中缓存（检查最近 2 条）
+  for (const entry of scanCache) {
+    if (entry.key === text) return entry.value;
+  }
+  const result = scanBlocks(text);
+  // 2-entry LRU：新的放前面，超出 2 条淘汰尾部
+  scanCache.unshift({ key: text, value: result });
+  if (scanCache.length > 2) scanCache.pop();
+  return result;
+}
+
+/** 只要文本块表（`reconcileAfterEdit` 用；徽记走 `scanBlocksCached` 的两个产物）。 */
+function textBlocksCached(text: string): TextBlock[] {
+  return scanBlocksCached(text).blocks;
 }
 
 type Hunk = {
@@ -854,21 +951,33 @@ function buildDecorations(
   onCopyLink?: (id: string) => void,
 ): DecorationSet {
   const source = state.facet(sourceMode);
-  const builder = new RangeSetBuilder<Decoration>();
-  for (const block of textBlocksCached(state.doc.toString())) {
+  const scan = scanBlocksCached(state.doc.toString());
+  // 文本块 ID 与非文本块 trailer ID 都要画徽记，且 RangeSetBuilder 要求按位置升序
+  // 添加——先收集再排序，不能分两趟 add。
+  const ranges: Array<{ from: number; to: number; id: string }> = [];
+  for (const block of scan.blocks) {
     if (!block.id) continue;
     const line = state.doc.line(block.idLine + 1);
     const found = findTerminalId(line.text);
     if (!found) continue;
-    const from = line.from + found.start;
-    const to = line.from + found.end;
+    ranges.push({ from: line.from + found.start, to: line.from + found.end, id: found.id });
+  }
+  for (const trailer of scan.trailers) {
+    const line = state.doc.line(trailer.idLine + 1);
+    const found = findTrailerId(line.text);
+    if (!found) continue;
+    ranges.push({ from: line.from + found.start, to: line.from + found.end, id: found.id });
+  }
+  ranges.sort((a, b) => a.from - b.from || a.to - b.to);
+  const builder = new RangeSetBuilder<Decoration>();
+  for (const range of ranges) {
     if (source) {
-      builder.add(from, to, Decoration.mark({ class: "cm-block-id-source" }));
+      builder.add(range.from, range.to, Decoration.mark({ class: "cm-block-id-source" }));
     } else {
       builder.add(
-        from,
-        to,
-        Decoration.replace({ widget: new BlockIdBadge(found.id, onCopyLink) }),
+        range.from,
+        range.to,
+        Decoration.replace({ widget: new BlockIdBadge(range.id, onCopyLink) }),
       );
     }
   }

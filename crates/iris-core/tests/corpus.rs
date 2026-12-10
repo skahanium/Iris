@@ -79,6 +79,9 @@ struct TransactionCase {
     after: String,
     expected: String,
     expected_ids: Vec<String>,
+    /// trailer 段落必须被两侧同时移出块表（v0.11.4 起语料显式声明；缺省 false）。
+    #[serde(default)]
+    trailer_paragraph_removed: bool,
 }
 
 /// R1 无头事务语料（AGENTS 规则 6）：编辑器仲裁的期望输出必须能被 Rust
@@ -123,6 +126,27 @@ fn block_id_transaction_corpus_is_parser_consistent() {
         }
         if !case.expected.is_empty() {
             assert!(!parsed.blocks.is_empty(), "{}：期望输出无块", case.name);
+        }
+
+        // 块归属对拍（v0.11.4，AGENTS 铁律 6）：内核把非文本块之后独立成行的 `^id`
+        // 视为前一块的 trailer，并把该 Paragraph 移出 blocks。编辑器侧
+        // `blockIds.test.ts` 对**同一字段**断言「不计入文本块」——两侧读同一份语料，
+        // 归属漂移会在这里暴露。
+        //
+        // v0.11.4 之前编辑器用扁平变量 `prevSiblingName` 跟踪「前一兄弟」，实际是
+        // 「DFS 先序上一个进入的节点」，5 类 trailer 只有 HTML 会触发，而
+        // `docs/architecture.md` 已把该缺口记为「已完成」。
+        if case.trailer_paragraph_removed {
+            for b in &parsed.blocks {
+                let t = b.text.trim();
+                assert!(
+                    !(b.kind == BlockKind::Paragraph
+                        && t.starts_with('^')
+                        && iris_core::parser::is_valid_block_id(&t[1..])),
+                    "{}：trailer 段落不得留在 blocks 里（内核应把它移除）",
+                    case.name
+                );
+            }
         }
     }
 }

@@ -9,6 +9,7 @@ import {
   programmaticEdit,
   reconcileAfterEdit,
   reconcileComposition,
+  scanBlocks,
   sourceMode,
 } from "../blockIds";
 
@@ -20,6 +21,8 @@ type CorpusCase = {
   after: string;
   expected: string;
   expected_ids: string[];
+  /** trailer 段落必须被两侧同时移出块表（v0.11.4 起语料显式声明）。 */
+  trailer_paragraph_removed?: boolean;
 };
 
 const corpus = JSON.parse(corpusRaw) as { version: number; cases: CorpusCase[] };
@@ -47,6 +50,32 @@ describe("blockIds 纯函数", () => {
     for (const c of corpus.cases) {
       expect(reconcileAfterEdit(c.before, c.after), c.name).toBe(c.expected);
       for (const id of c.expected_ids) expect(isValidBlockId(id), c.name).toBe(true);
+    }
+  });
+
+  // 块归属对拍（AGENTS 铁律 6）：内核把非文本块之后独立成行的 `^id` 视为前一块的
+  // trailer 并把该 Paragraph 移出 blocks；编辑器必须同样不把它计入文本块，同时仍把
+  // ID 落点交给徽记。语料里 `trailer_paragraph_removed` 的 5 条用例钉住这条。
+  // v0.11.4 之前 `prevSiblingName` 跟踪的是「DFS 先序上一个进入的节点」，围栏代码块的
+  // 末节点是 CodeMark、表格是 TableDelimiter，都不在 NON_TEXT_ANCESTORS 里，于是 5 类
+  // trailer 只有 HTML 会触发——这条断言当时会红。
+  it("trailer 段落不计入文本块，ID 落点仍交给徽记（与内核块归属对拍）", () => {
+    const cases = corpus.cases.filter((c) => c.trailer_paragraph_removed);
+    expect(cases.length, "语料应至少覆盖 5 类 trailer").toBe(5);
+    for (const c of cases) {
+      const lines = c.expected.split("\n");
+      const scan = scanBlocks(c.expected);
+      // 1) 没有任何文本块是「整块只有一行 `^id`」的 trailer 段落。
+      const bare = scan.blocks.filter(
+        (b) =>
+          b.startLine === b.endLine && /^\^[a-z0-9]{5}$/.test((lines[b.startLine] ?? "").trim()),
+      );
+      expect(bare, `${c.name}：trailer 段落不得留在文本块表里`).toEqual([]);
+      // 2) trailer ID 落点仍要交给徽记，且与内核看到的 ID 一致。
+      expect(
+        scan.trailers.map((t) => t.id),
+        `${c.name}：trailer ID 落点`,
+      ).toEqual(c.expected_ids);
     }
   });
 
