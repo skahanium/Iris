@@ -185,11 +185,10 @@ import sys
 cold, mem, p95 = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
 assert cold < 1000, f"冷启动超出预算：{cold}ms"
 assert mem < 600 * 1024, f"常驻内存超出预算：{mem}KB"
+# keystroke_p95 = keydown→rAF = 输入延迟，对 spec §4.1 硬门槛 <50ms。
+# spec §4.2 的 16ms 帧预算是「击键到绘制」（keydown→paint），与本指标不同。
 assert p95 < 50, f"输入 P95 超出预算：{p95}ms"
-# 帧预算目标线（spec §4.2）：击键到绘制 P95 < 16ms——目标线非硬门槛，只警告。
-if p95 >= 16:
-    print(f"警告：帧预算超出目标线：{p95}ms（spec §4.2 < 16ms，目标线非硬门槛）")
-print(f"strict ok：cold={cold}ms mem={mem}KB p95={p95}ms")
+print(f"strict ok：cold={cold}ms mem={mem}KB input_p95={p95}ms")
 PY
   OK_LINE="ok=strict"
 else

@@ -88,6 +88,9 @@
   border-radius: var(--r-1);
   background: var(--paper);
   cursor: grab;
+  /* P4-3：浏览器原生虚拟化——离屏卡片跳过渲染，变高卡片无需手动窗口化 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 80px;
   transition:
     background-color var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease),
