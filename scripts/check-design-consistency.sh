@@ -1507,6 +1507,126 @@ print(f"  border 简写：只给颜色的隐形边框 {shorthand_hits} 处（规
 print(f"  侧栏 / 右栏缺省宽度：{width_checked} 项已对拍（规则 20）")
 print(f"  设计资产：{design_checked} 处 token / 断点已对拍，违规 {design_hits} 处（规则 21）")
 
+# ── 规则 24：CALLOUT_TYPES 4 处对拍 ─────────────────────────────────────
+# spec §2.7 callout 封闭类型清单（v0.32 冻结）：类型列表 3 处 + 标签拷贝 1 处，
+# 4 处必须完全一致（值 + 顺序）。漂移 = 编辑器/解析器/测试语料/标签渲染语义分裂。
+callout_types_ts = None
+callout_types_rs = None
+callout_types_corpus = None
+callout_labels_corpus = None
+callout_labels_ts = None
+
+# ① src/editor/dialect.ts
+dialect_path = root / "src/editor/dialect.ts"
+if dialect_path.exists():
+    dialect_src = dialect_path.read_text(encoding="utf-8")
+    m = re.search(r'CALLOUT_TYPES\s*=\s*\[([^\]]+)\]', dialect_src)
+    if m:
+        callout_types_ts = [x.strip().strip('"').strip("'") for x in m.group(1).split(",")]
+    else:
+        failures.append("dialect.ts 找不到 CALLOUT_TYPES 定义（规则 24）")
+
+# ② crates/iris-core/src/parser.rs
+parser_path = root / "crates/iris-core/src/parser.rs"
+if parser_path.exists():
+    parser_src = parser_path.read_text(encoding="utf-8")
+    m = re.search(r'CALLOUT_TYPES\s*:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]+)\]', parser_src)
+    if m:
+        callout_types_rs = [x.strip().strip('"').strip("'") for x in m.group(1).split(",")]
+    else:
+        failures.append("parser.rs 找不到 CALLOUT_TYPES 定义（规则 24）")
+
+# ③ crates/iris-core/tests/m3_corpus.rs（类型 + 标签）
+corpus_path = root / "crates/iris-core/tests/m3_corpus.rs"
+if corpus_path.exists():
+    corpus_src = corpus_path.read_text(encoding="utf-8")
+    m = re.search(r'CALLOUT_TYPES\s*:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]+)\]', corpus_src)
+    if m:
+        callout_types_corpus = [x.strip().strip('"').strip("'") for x in m.group(1).split(",")]
+    else:
+        failures.append("m3_corpus.rs 找不到 CALLOUT_TYPES 定义（规则 24）")
+    m = re.search(r'CALLOUT_LABELS\s*:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]+)\]', corpus_src)
+    if m:
+        callout_labels_corpus = [x.strip().strip('"').strip("'") for x in m.group(1).split(",")]
+    else:
+        failures.append("m3_corpus.rs 找不到 CALLOUT_LABELS 定义（规则 24）")
+
+# ④ src/editor/longformViews.ts（标签拷贝，keyed record）
+lf_path = root / "src/editor/longformViews.ts"
+if lf_path.exists():
+    lf_src = lf_path.read_text(encoding="utf-8")
+    m = re.search(r'CALLOUT_LABELS\s*:\s*Record<string,\s*string>\s*=\s*\{([^}]+)\}', lf_src)
+    if m:
+        # 解析 key: "value" 对
+        pairs = re.findall(r'(\w+)\s*:\s*"([^"]+)"', m.group(1))
+        callout_labels_ts = dict(pairs)
+    else:
+        failures.append("longformViews.ts 找不到 CALLOUT_LABELS 定义（规则 24）")
+
+# 对拍：类型列表 3 处完全一致（缺文件时跳过，不报错——自检夹具不含这些文件）
+if callout_types_ts and callout_types_rs and callout_types_corpus:
+    if callout_types_ts != callout_types_rs:
+        failures.append(f"规则 24 · CALLOUT_TYPES 漂移：dialect.ts={callout_types_ts} / parser.rs={callout_types_rs}")
+    if callout_types_ts != callout_types_corpus:
+        failures.append(f"规则 24 · CALLOUT_TYPES 漂移：dialect.ts={callout_types_ts} / m3_corpus.rs={callout_types_corpus}")
+
+# 对拍：标签（corpus 平行数组 vs TS keyed record）
+if callout_labels_corpus and callout_types_ts and callout_labels_ts:
+    if len(callout_labels_corpus) != len(callout_types_ts):
+        failures.append(f"规则 24 · CALLOUT_LABELS 数量不一致：corpus={len(callout_labels_corpus)} / types={len(callout_types_ts)}")
+    else:
+        # keyed record 的 key 必须覆盖全部类型
+        for t in callout_types_ts:
+            if t not in callout_labels_ts:
+                failures.append(f"规则 24 · longformViews.ts CALLOUT_LABELS 缺少类型 {t}")
+        # 位置对拍：corpus[i] 对应 types[i] 的标签
+        for i, t in enumerate(callout_types_ts):
+            expected_label = callout_labels_corpus[i]
+            if t in callout_labels_ts and callout_labels_ts[t] != expected_label:
+                failures.append(f"规则 24 · 标签漂移：{t} corpus={expected_label} / longformViews={callout_labels_ts[t]}")
+
+callout_checked = sum(1 for x in [callout_types_ts, callout_types_rs, callout_types_corpus, callout_labels_corpus, callout_labels_ts] if x)
+print(f"  CALLOUT_TYPES 对拍：{callout_checked}/5 处已核对（规则 24）")
+
+# ── 规则 26：spec §3.5 值级对拍 ─────────────────────────────────────────
+# spec §3.5 写死的数值必须与 tokens.css 实际值一致（此前规则 4/8 只查名字）。
+spec_path = root / "docs/spec.md"
+spec_checked = 0
+if spec_path.exists():
+    spec_src = spec_path.read_text(encoding="utf-8")
+
+    # ① 界面字号六档（spec §3.5「界面字号」）
+    expected_fs = {"--fs-12": "12px", "--fs-13": "13px", "--fs-14": "14px", "--fs-prose": "17px", "--fs-28": "28px", "--fs-40": "40px"}
+    for token, expected in expected_fs.items():
+        m = re.search(re.escape(token) + r'\s*:\s*([^;]+);', light_block)
+        if m:
+            actual = m.group(1).strip()
+            if actual != expected:
+                failures.append(f"规则 26 · {token} 值漂移：spec={expected} / tokens.css={actual}")
+            spec_checked += 1
+        else:
+            failures.append(f"规则 26 · tokens.css 浅色块缺 {token}")
+
+    # ② 动效时长（spec §3.5「动效」：--dur-fast/base/slow = 120/160/200ms）
+    expected_dur = {"--dur-fast": "120ms", "--dur-base": "160ms", "--dur-slow": "200ms"}
+    for token, expected in expected_dur.items():
+        m = re.search(re.escape(token) + r'\s*:\s*([^;]+);', light_block)
+        if m:
+            actual = m.group(1).strip()
+            if actual != expected:
+                failures.append(f"规则 26 · {token} 值漂移：spec={expected} / tokens.css={actual}")
+            spec_checked += 1
+
+    # ③ 界面尺度关键值（spec §3.5「界面尺度」）
+    # 顶栏 44px / 树行 32px / 状态栏 30px —— 这些在 CSS 中硬编码，
+    # 检查 tokens.css 是否有对应 token 或 CSS 中是否有这些字面量。
+    # 由于这些是布局值（非 token），此处只验证 spec 文本包含这些数字。
+    for val in ["44px", "32px", "30px"]:
+        if val not in spec_src:
+            failures.append(f"规则 26 · spec §3.5 缺界面尺度值 {val}")
+
+print(f"  spec §3.5 值级对拍：{spec_checked} 项已核对（规则 26）")
+
 if failures:
     print(f"设计一致性检查失败：{len(failures)} 处")
     for f in failures:
@@ -1538,10 +1658,19 @@ if [ "${1:-}" = "--self-test" ]; then
   --muted: #827d75;
   --text-secondary: #57534c;
   --text-marker: #3a3835;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-prose: 17px;
+  --fs-28: 28px;
+  --fs-40: 40px;
   --fs-sm: 12px;
   --sp-2: 8px;
   --radius-sm: 6px;
   --row-h: 32px;
+  --dur-fast: 120ms;
+  --dur-base: 160ms;
+  --dur-slow: 200ms;
   --dur-enter: 160ms;
   --dur-exit: 120ms;
   --border: 1px solid var(--hairline);
@@ -1567,6 +1696,39 @@ export const MERMAID_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
   "--line": "rgba(27, 26, 24, 0.2)",
 };
 TS
+  # 规则 24 夹具：CALLOUT_TYPES 定义（3 处类型 + 2 处标签）
+  cat >"$TMP/src/editor/dialect.ts" <<'TS'
+export const CALLOUT_TYPES = ["note", "tip", "important", "warning", "caution", "quote"] as const;
+TS
+  mkdir -p "$TMP/crates/iris-core/src" "$TMP/crates/iris-core/tests"
+  cat >"$TMP/crates/iris-core/src/parser.rs" <<'RS'
+pub const CALLOUT_TYPES: [&str; 6] = ["note", "tip", "important", "warning", "caution", "quote"];
+RS
+  cat >"$TMP/crates/iris-core/tests/m3_corpus.rs" <<'RS'
+const CALLOUT_TYPES: [&str; 6] = ["note", "tip", "important", "warning", "caution", "quote"];
+const CALLOUT_LABELS: [&str; 6] = ["提示", "技巧", "重要", "警告", "注意", "引言"];
+RS
+  cat >"$TMP/src/editor/longformViews.ts" <<'TS'
+const CALLOUT_LABELS: Record<string, string> = {
+  note: "提示",
+  tip: "技巧",
+  important: "重要",
+  warning: "警告",
+  caution: "注意",
+  quote: "引言",
+};
+TS
+  # 规则 26 夹具：spec §3.5 值
+  mkdir -p "$TMP/docs"
+  cat >"$TMP/docs/spec.md" <<'MD'
+> v0.48 · 2026-12-10 · 状态：冻结
+
+### 3.5 视觉与排版契约「砚」
+
+- **界面字号**：六档——12、13、14、17、28、40。
+- **动效**：--dur-fast 120ms、--dur-base 160ms、--dur-slow 200ms。
+- **界面尺度**：窗口顶栏 44px；树行 32px；状态栏 30px。
+MD
   mkdir -p "$TMP/docs/design/mockups"
   cat >"$TMP/docs/design/mockups/shared.css" <<'CSS'
 /* 设计资产夹具（规则 21）：token 真实、字号 ≥12px、断点在三档内 */
@@ -1625,6 +1787,16 @@ TS
 .btn svg {
   color: var(--muted);
 }
+/* 规则 26 夹具：字号 token 消费点 */
+.fs12 { font-size: var(--fs-12); }
+.fs13 { font-size: var(--fs-13); }
+.fs14 { font-size: var(--fs-14); }
+.fsprose { font-size: var(--fs-prose); }
+.fs28 { font-size: var(--fs-28); }
+.fs40 { font-size: var(--fs-40); }
+.durfast { transition-duration: var(--dur-fast); }
+.durbase { transition-duration: var(--dur-base); }
+.durslow { transition-duration: var(--dur-slow); }
 CSS
   # 文档层发丝线的消费点（规则 16 白名单：数据表格行）
   cat >"$TMP/src/editor/editor.css" <<'CSS'
@@ -1842,6 +2014,18 @@ TSX
   expect_pass "存量债具名豁免放行" \
     'printf ".legacy { outline: 2px solid red; }\n" >>"$TMP/src/app/App.module.css"' \
     "$(printf '[["src/app/App.module.css",".legacy","outline","2px solid red","自检：具名豁免"]]' >"$TMP/legacy-ok.json"; printf '%s' "$TMP/legacy-ok.json")"
+
+  # —— 规则 24：CALLOUT_TYPES 4 处对拍 ——
+  expect_fail "CALLOUT_TYPES 漂移（规则 24：dialect.ts 与 parser.rs 不一致）" \
+    'sed_i "s/\"quote\"/\"citation\"/" "$TMP/src/editor/dialect.ts"'
+  expect_pass "CALLOUT_TYPES 一致态放行（规则 24）" \
+    'true'
+
+  # —— 规则 26：spec §3.5 值级对拍 ——
+  expect_fail "字号 token 值漂移（规则 26：--fs-13 不是 13px）" \
+    'sed_i "s/--fs-13: 13px/--fs-13: 14px/" "$TMP/src/design/tokens.css"'
+  expect_pass "spec §3.5 值一致态放行（规则 26）" \
+    'true'
 
   if [ "$fail" -ne 0 ]; then
     echo "设计一致性检查自检失败"

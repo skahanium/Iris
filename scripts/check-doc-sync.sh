@@ -286,6 +286,72 @@ PYRULE10
 )" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 10 · $line"; done <<<"$out"; }
 }
 
+# —— 11) 事件登记 ↔ commands.md 对拍（M4/规则 25）——
+# KernelEvent 变体（event.rs）与 commands.md 事件表必须一一对应；
+# 漂移 = 事件契约分裂（前端监听 / IPC 桥 / 文档三方不一致）。
+check_event_registry() {
+  local root="$1"
+  local event_rs="$root/crates/iris-core/src/event.rs"
+  local cmd_md="$root/docs/commands.md"
+  [ -f "$event_rs" ] || return 0
+  [ -f "$cmd_md" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$event_rs" "$cmd_md" <<'PYRULE11'
+import re, sys
+event_src = open(sys.argv[1], encoding="utf-8").read()
+cmd_md = open(sys.argv[2], encoding="utf-8").read()
+
+# 从 event.rs 提取 KernelEvent 变体 → snake_case 标签
+# enum KernelEvent { IndexProgress { .. }, DocChanged { .. }, DocsChanged, .. }
+# serde tag = "type", rename_all = "snake_case" → IndexProgress → index_progress
+variants = []
+m = re.search(r'enum\s+KernelEvent\s*\{(.*?)\n\}', event_src, re.S)
+if m:
+    body = m.group(1)
+    # 匹配三种变体形态：Name { .. } / Name(..) / Name（单元变体，逗号或行尾）
+    for vm in re.finditer(r'^\s+(\w+)\s*(?:\{|\(|,|\n)', body, re.M):
+        variants.append(vm.group(1))
+
+# snake_case 转换（与 serde rename_all = "snake_case" 一致）
+def to_snake(name):
+    return re.sub(r'([A-Z])', lambda m: '_' + m.group(1).lower(), name).lstrip('_')
+
+kernel_events = sorted(to_snake(v) for v in variants)
+
+# 从 commands.md 事件表提取逻辑名（点分格式）
+# | `index.ready` | docs, blocks | ... |
+# 事件表在 "## 事件（初版）" 节
+doc_events = []
+in_event_section = False
+for line in cmd_md.splitlines():
+    if '## 事件' in line:
+        in_event_section = True
+        continue
+    if in_event_section and line.startswith('## '):
+        break
+    if in_event_section and line.startswith('|'):
+        m = re.search(r'\|\s*`(\w+\.\w+)`\s*\|', line)
+        if m:
+            doc_events.append(m.group(1))
+
+# 点分格式 → snake_case（index.ready → index_ready）
+doc_events_snake = sorted(e.replace('.', '_') for e in doc_events)
+
+problems = []
+missing_in_doc = sorted(set(kernel_events) - set(doc_events_snake))
+missing_in_kernel = sorted(set(doc_events_snake) - set(kernel_events))
+if missing_in_doc:
+    problems.append(f"event.rs 有变体未登记 commands.md：{missing_in_doc}")
+if missing_in_kernel:
+    problems.append(f"commands.md 有事件不在 event.rs：{missing_in_kernel}")
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE11
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 25 · $line"; done <<<"$out"; }
+}
+
 check() {
   local root="$1"
   FAILED=0   # 每次调用独立计数（自检会连续跑多轮）
@@ -460,6 +526,7 @@ check() {
   check_export_pins "$root"
   # 10) 视觉回归 mock 的命令桩 ↔ 注册表（v0.10.1 新增）
   check_mock_commands "$root"
+  check_event_registry "$root"
 
   # 4) 归档文档必须带归档 banner（规则 8）；目录不存在则跳过。
   # v0.10.1（debt B25）：判据从「四个 archive 子目录」扩到**全部已收口里程碑目录**——
@@ -767,6 +834,34 @@ MJS
 MJS
   FAILED=0; check_mock_commands "$r10" || true
   if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 10 未注册桩被拦截"; else echo "自检失败：规则 10 未注册桩未被拦截" >&2; exit 1; fi
+
+  # —— 规则 25：事件登记 ↔ commands.md 对拍 ——
+  local r11="$tmp/r11"
+  mkdir -p "$r11/crates/iris-core/src" "$r11/docs"
+  cat >"$r11/crates/iris-core/src/event.rs" <<'RS'
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum KernelEvent {
+    IndexProgress { done: usize, total: usize },
+    IndexReady { docs: usize, blocks: usize },
+    DocChanged { rel_path: String },
+}
+RS
+  cat >"$r11/docs/commands.md" <<'MD'
+## 事件（初版）
+
+| 事件 | 载荷 | 说明 |
+|---|---|---|
+| `index.progress` | done, total | 索引进度 |
+| `index.ready` | docs, blocks | 索引就绪 |
+| `doc.changed` | relPath, change | 文档变更 |
+MD
+  FAILED=0; check_event_registry "$r11" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 25 一致态放行"; else echo "自检失败：规则 25 一致态被误拦" >&2; exit 1; fi
+  # 移除一个事件 → 应拦截
+  sed_i_7 's/| `doc.changed` | relPath, change | 文档变更 |//' "$r11/docs/commands.md"
+  FAILED=0; check_event_registry "$r11" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 25 事件缺失被拦截"; else echo "自检失败：规则 25 事件缺失未被拦截" >&2; exit 1; fi
 
 
   trap - EXIT
