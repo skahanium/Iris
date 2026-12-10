@@ -639,6 +639,12 @@ pub fn execute(
             let result = session.move_doc(path, new_folder)?;
             serde_json::to_value(result).map_err(|e| CoreError::Internal(e.to_string()))
         }
+        "doc.delete" => {
+            let path = str_param(&params, "path")?;
+            validate_md_path(path)?;
+            session.delete_doc(path)?;
+            Ok(Value::Null)
+        }
         "links.rewrite" => {
             let old_path = str_param(&params, "oldPath")?;
             let new_path = str_param(&params, "newPath")?;

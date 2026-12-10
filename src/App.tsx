@@ -2865,6 +2865,23 @@ export default function App() {
               onRequestExport={(relPath) =>
                 setExportOpen({ doc: relPath, format: "docx" })
               }
+              onRequestDelete={(relPath) => {
+                void dialogConfirm(
+                  `确定要删除「${relPath}」吗？此操作不可恢复。`,
+                  { title: "Iris", okLabel: "删除", cancelLabel: "取消" },
+                ).then((ok) => {
+                  if (!ok) return;
+                  executeCommand("doc.delete", { path: relPath })
+                    .then(() => {
+                      setToast(`已删除 ${relPath}`);
+                      void refreshFilesRef.current();
+                      void docList().then((docs) =>
+                        setVault((v) => (v ? { ...v, docs } : v)),
+                      );
+                    })
+                    .catch((e: unknown) => setToast(errorText(e), "error"));
+                });
+              }}
               onTestMarker={(step, data) => {
                 if (testRef.current?.hook) void testMarker(step, data);
               }}

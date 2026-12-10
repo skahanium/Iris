@@ -590,6 +590,19 @@ fn is_cross_device(e: &std::io::Error) -> bool {
 }
 
 /// 清理 `.iris/tmp/` 中超过 1 小时的文件；不触碰任何 `.md`。
+/// 删除文档（v0.11.0 / ADR-0037）：物理删除，不可恢复。
+/// 与 `rename_doc_path` 同一路径闸门（`validate_doc_rel` + `resolve_read_target`）。
+pub fn delete_doc(root: &str, rel: &str) -> Result<(), CoreError> {
+    validate_doc_rel(rel)?;
+    let real = resolve_read_target(root, rel)?.ok_or(CoreError::DocNotFound)?;
+    std::fs::remove_file(&real).map_err(map_rename_error)?;
+    if let Some(parent) = real.parent() {
+        sync_dir(parent);
+    }
+    tracing::debug!(vault = %root, rel = %rel, "文档已删除");
+    Ok(())
+}
+
 pub fn cleanup_temp_files(root: &str) {
     cleanup_temp_files_older_than(root, TEMP_MAX_AGE);
 }

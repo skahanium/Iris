@@ -94,6 +94,8 @@ export interface FileTreeProps {
   onRequestMove?: (relPath: string) => void;
   /** S6：请求导出指定文件（宿主导出浮层）。 */
   onRequestExport?: (relPath: string) => void;
+  /** v0.11.0（ADR-0037）：请求删除指定文件（宿主确认后执行 doc.delete）。 */
+  onRequestDelete?: (relPath: string) => void;
   /** S5 视图分区：视图清单（views_list）。 */
   views?: { path: string; name: string; layout: "table" | "board" }[];
   /**
@@ -134,6 +136,7 @@ export function FileTree({
   onRequestRename,
   onRequestMove,
   onRequestExport,
+  onRequestDelete,
   views = [],
   onCreateView,
   onFolderChange,
@@ -1096,6 +1099,17 @@ export function FileTree({
             }}
           >
             导出…
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const path = fileAction.path;
+              setFileAction(null);
+              onRequestDelete?.(path);
+            }}
+          >
+            删除…
           </button>
         </div>
       )}

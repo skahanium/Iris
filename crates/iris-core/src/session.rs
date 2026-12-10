@@ -524,6 +524,21 @@ impl Session {
         self.relocate_doc(path, &new_path, true)
     }
 
+    /// v0.11.0（ADR-0037）：删除笔记（物理删除，不可恢复）。
+    /// 写入闸门：`ensure_writable`（vault 可写）+ `validate_doc_rel`（路径安全）。
+    pub fn delete_doc(&self, path: &str) -> Result<(), CoreError> {
+        self.ensure_writable()?;
+        let vault = self.vault()?;
+        let root = vault.root_string();
+        crate::write::delete_doc(&root, path)?;
+        if let Ok(index) = self.index()
+            && let Ok(mut idx) = index.lock()
+        {
+            idx.remove_file(path);
+        }
+        Ok(())
+    }
+
     fn relocate_doc(
         &self,
         path: &str,
