@@ -16,6 +16,7 @@ import {
   type Appearance,
 } from "./shell/appearance";
 import { PathDialog } from "./shell/PathDialog";
+import { registerBundledFonts } from "./shell/bundledFonts";
 import { ExportDialog } from "./shell/ExportDialog";
 import { StatusBar } from "./shell/StatusBar";
 import { TopBar } from "./shell/TopBar";
@@ -310,6 +311,13 @@ export default function App() {
   useLayoutEffect(() => {
     applyAppearance(appearance);
   }, [appearance]);
+
+  // 随包字体运行时注册（v0.11.4）：asset 协议把 URL path 直接当文件系统路径用，
+  // 相对路径按 CWD 解析、dev 与打包都 404，所以不能用 index.html 的 @font-face。
+  // 失败静默回退到 CSS 回退链，不阻塞启动。
+  useEffect(() => {
+    void registerBundledFonts();
+  }, []);
 
   useEffect(() => {
     if (!testRef.current?.hook) return;

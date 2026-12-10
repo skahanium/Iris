@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | **Pandoc** 3.14（arm64 macOS） | GPL-2.0-or-later | `deps/pandoc/pandoc-3.14-arm64/bin/pandoc`，`tauri.conf.json` 的 `bundle.resources` 随包 | 随包提供 GPL-2.0 全文与源码获取方式（Pandoc 官方发布页 / Hackage） | 官方 zip 内附 `COPYING`（`fetch-export-deps.sh` 解压后保留） |
 | **Noto Sans SC**（可变字体，`NotoSansSC-VF.ttf`） | SIL Open Font License 1.1 | `deps/fonts/`，导出与屏内渲染共用 | **必须随包分发 OFL-1.1 全文与版权声明**；不得单独售卖字体；衍生字体不得使用保留字体名 | 上游仓库 `notofonts/noto-cjk` 的 `LICENSE`（OFL.txt）；下载后须与字体同目录保留 |
-| **Noto Serif SC**（计划中，M4 字体随包） | SIL Open Font License 1.1 | 同上（尚未引入） | 同上 | 同上 |
+| **Noto Serif SC**（可变字体，`NotoSerifSC-VF.ttf`） | SIL Open Font License 1.1 | `deps/fonts/`，导出与屏内渲染共用（屏内经 `src/shell/bundledFonts.ts` 运行时注册；v0.11.0 加入 pins） | 同上 | 上游仓库 `notofonts/noto-cjk` 的 `LICENSE`（OFL.txt）；下载后须与字体同目录保留 |
 
 ### 打包义务（当前状态）
 

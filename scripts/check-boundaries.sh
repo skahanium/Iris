@@ -59,16 +59,19 @@ check_dir() {
   done < <(find_all "$dir")
 
   # R4 平台 API 只允许在明确的装配/菜单入口导入；新增入口必须先登记。
-  # 登记表（导入 @tauri-apps/api/window|menu、plugin-dialog 的文件白名单）：
-  #   App.tsx              —— 装配入口（open/confirm 等）
-  #   shell/appMenu.ts     —— 菜单入口
+  # 登记表（导入 @tauri-apps/api/window|menu|path、plugin-dialog 的文件白名单）：
+  #   App.tsx                —— 装配入口（open/confirm 等）
+  #   shell/appMenu.ts       —— 菜单入口
   #   shell/ExportDialog.tsx —— 导出浮层「选取…」（save 对话框；S6 登记）
+  #   shell/bundledFonts.ts  —— 随包字体注册（resourceDir → 绝对路径 → convertFileSrc；
+  #                            v0.11.4 登记。api/path 是文件系统路径 API，此前不在
+  #                            R4 的正则里，等于未登记也能静默通过——本条把它收进来）
   while IFS= read -r f; do
     [ -z "$f" ] && continue
     case "$f" in
-      "$dir/App.tsx"|"$dir/shell/appMenu.ts"|"$dir/shell/ExportDialog.tsx") continue ;;
+      "$dir/App.tsx"|"$dir/shell/appMenu.ts"|"$dir/shell/ExportDialog.tsx"|"$dir/shell/bundledFonts.ts") continue ;;
     esac
-    hits=$(grep -n -E "from [\"']@tauri-apps/(api/(window|menu)|plugin-dialog)" "${f}" || true)
+    hits=$(grep -n -E "from [\"']@tauri-apps/(api/(window|menu|path)|plugin-dialog)" "${f}" || true)
     if [ -n "$hits" ]; then
       report "R4 Tauri 平台 API 未登记：${f}" "$hits"
       violations=$((violations + 1))
@@ -133,6 +136,14 @@ self_test() {
   mkdir -p "$tmp/r4/shell"
   echo 'import { getCurrentWindow } from "@tauri-apps/api/window"' >"$tmp/r4/shell/x.ts"
   expect_fail "R4 平台 API 未登记" "$tmp/r4"
+
+  mkdir -p "$tmp/r4path/shell"
+  echo 'import { resourceDir } from "@tauri-apps/api/path"' >"$tmp/r4path/shell/x.ts"
+  expect_fail "R4 文件系统路径 API 未登记" "$tmp/r4path"
+
+  mkdir -p "$tmp/r4ok/shell"
+  echo 'import { resourceDir } from "@tauri-apps/api/path"' >"$tmp/r4ok/shell/bundledFonts.ts"
+  expect_pass "R4 已登记入口放行" "$tmp/r4ok"
 
   mkdir -p "$tmp/clean"
   echo 'export const a = 1' >"$tmp/clean/a.ts"

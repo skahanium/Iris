@@ -45,20 +45,12 @@
         }
       })();
     </script>
-    <style>
-    /* v0.11.0：随包字体（Noto Sans SC / Noto Serif SC），经 asset: 协议加载。
-       加载失败时 CSS font-family 回退链自动接管（Songti SC / Georgia / serif）。 */
-    @font-face {
-      font-family: "Noto Sans SC";
-      src: url("asset://localhost/fonts/NotoSansSC-VF.ttf") format("truetype");
-      font-display: swap;
-    }
-    @font-face {
-      font-family: "Noto Serif SC";
-      src: url("asset://localhost/fonts/NotoSerifSC-VF.ttf") format("truetype");
-      font-display: swap;
-    }
-  </style>
+    <!--
+      随包衬线字体（Noto Serif SC）**不在这里用 @font-face 声明**：
+      asset 协议把 URL path 直接当文件系统路径用（无资源目录解析），相对路径会按进程
+      CWD 解析，dev 与打包都 404，且 font-display: swap 让失败无可见信号。
+      改为运行时注册 —— 见 src/shell/bundledFonts.ts（v0.11.4）。
+    -->
   </head>
   <body>
     <div id="root"></div>

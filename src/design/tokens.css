@@ -124,13 +124,17 @@ textarea {
   --font-ui: -apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei",
     system-ui, sans-serif;
   /*
-   * 正文与标题用衬线（spec §3.5「字体栈」，v0.46）。
+   * 正文与标题用衬线（spec §3.5「字体栈」，v0.46；v0.11.4 订正族名）。
    * **随包衬线子集与导出一致性归 M4（v0.11.0）**（原写 v0.10.0，v0.10.0 定为 M3f
-   * 后改期，见 docs/debt.md B14）——本版本运行时走系统衬线回退
-   * （macOS `Songti SC`；Windows 落系统衬线），不得在实现里假设字体已随包。
+   * 后改期，见 docs/debt.md B14）。
+   *
+   * v0.11.4：随包字体的族名必须与 `src/shell/bundledFonts.ts` 注册的族名**逐字一致**
+   * （规则 27 断言）。此前这里写的是 `Noto Serif CJK SC`，而 `@font-face` /
+   * `typst-template.typ` / 随包文件名都是 `Noto Serif SC`——两个族名都不在栈里，
+   * 随包字体在屏内零消费。加载失败时回退链照常接管（Songti SC / Georgia / serif）。
    */
-  --font-prose: "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC",
-    Georgia, serif;
+  --font-prose: "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC",
+    "Songti SC", Georgia, serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* —— 字号：六档，最小 12px（规则 17）—— */

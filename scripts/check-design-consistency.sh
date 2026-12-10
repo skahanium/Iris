@@ -1627,6 +1627,29 @@ if spec_path.exists():
 
 print(f"  spec §3.5 值级对拍：{spec_checked} 项已核对（规则 26）")
 
+# ── 规则 27：随包字体族名必须在 tokens.css 的某个 --font-* 栈里 ───────────────
+# v0.11.0 的实现把随包字体的族名写成 `Noto Serif SC`（@font-face / typst-template.typ /
+# 随包文件名三处一致），而 `--font-prose` 栈里是 `Noto Serif CJK SC` —— 两个族名都不在
+# 栈里，随包字体在屏内零消费，而 `font-display: swap` + 回退链让失败无任何可见信号。
+# 单一来源是 `src/shell/bundledFonts.ts` 的 `BUNDLED_FONTS[].family`。
+bundled_path = root / "src/shell/bundledFonts.ts"
+bundled_checked = 0
+if bundled_path.exists():
+    bundled_src = bundled_path.read_text(encoding="utf-8")
+    arr = re.search(r"BUNDLED_FONTS[^=]*=\s*\[(.*?)\];", bundled_src, re.S)
+    families = re.findall(r'family:\s*"([^"]+)"', arr.group(1)) if arr else []
+    stack_families: set[str] = set()
+    for _name, value in re.findall(r"(--font-[a-z0-9-]+)\s*:\s*([^;]+);", tokens_css):
+        stack_families |= set(re.findall(r'"([^"]+)"', value))
+    for fam in families:
+        bundled_checked += 1
+        if fam not in stack_families:
+            failures.append(
+                f"规则 27 · 随包字体族名 {fam!r} 不在 tokens.css 的任何 --font-* 栈里"
+                f"（随包字体在屏内零消费）"
+            )
+print(f"  随包字体族名对拍：{bundled_checked} 款已核对（规则 27）")
+
 if failures:
     print(f"设计一致性检查失败：{len(failures)} 处")
     for f in failures:
@@ -2026,6 +2049,14 @@ TSX
     'sed_i "s/--fs-13: 13px/--fs-13: 14px/" "$TMP/src/design/tokens.css"'
   expect_pass "spec §3.5 值一致态放行（规则 26）" \
     'true'
+
+  # —— 规则 27：随包字体族名必须在 --font-* 栈里 ——
+  # 夹具树本身没有 bundledFonts.ts（规则 27 跳过）；两条夹具各写一份进去。
+  # 正向夹具同时补上 --font-prose 的定义与一个 var() 消费者，避免撞上规则 8（死 token）。
+  expect_fail "随包字体族名不在 --font-* 栈里（规则 27）" \
+    'printf "export const BUNDLED_FONTS = [{ family: \"Probe Serif\", file: \"p.ttf\" }];\n" >"$TMP/src/shell/bundledFonts.ts"'
+  expect_pass "随包字体族名在 --font-* 栈里（规则 27）" \
+    'printf "export const BUNDLED_FONTS = [{ family: \"Probe Serif\", file: \"p.ttf\" }];\n" >"$TMP/src/shell/bundledFonts.ts"; printf "\n:root { --font-prose: \"Probe Serif\", serif; }\n.probe { font-family: var(--font-prose); }\n" >>"$TMP/src/design/tokens.css"'
 
   if [ "$fail" -ne 0 ]; then
     echo "设计一致性检查自检失败"
