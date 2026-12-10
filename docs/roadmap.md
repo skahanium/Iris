@@ -169,7 +169,8 @@
 | v0.10.2 | **补丁**：命令面板兑现（统一取数 / 剔 6 条死入口 / 命名空间分组 / 危险命令确认 / 34 条描述去内核术语 / `⌘` 写法统一 / 文案收口）+ 能力面入口（顶栏导出与检索、视图落点弹窗、文件行修改时间、筛选框语法提示、状态栏去冗余）+ 纸面层契约违反修复（6 处选中 / 12 处 hover / 4 处零反馈 / 焦点环 / `LEGACY_ALLOW` 6 条收口 / 死 export 清理）+ 动效破口（toast 退场缓动、光标闪烁 token、注释失真）；[ADR-0035](decisions.md) | `branch-v0.10.2`（已合入，tag 保留） |
 | v0.11.0 | **M4 收口**（规模 M · 本分支 `branch-v0.11.0`）：设计语言修订（面差判据 / hover 极性 / 焦点环去朱砂 / 壳色 / 数据表格结构线）+ 新能力面（设置面板扩项 / 字体随包 / 删除笔记 / ⌘F / 视图空态 / focusMode）+ 收口（动效 / 深色 / a11y / 截图回归 / CJK / 16ms 帧预算 / dogfood 日志）+ 门禁规则 24–26；契约 spec v0.48 + [ADR-0036](decisions.md) + [ADR-0037](decisions.md) | `branch-v0.11.0`（进行中） |
 | v0.11.1 | **补丁**：黄金样例重生成（NotoSerifSC sha256 填入 + 三件套更新）+ blockIds 增量解析（textBlocks LRU 缓存 + syntaxNames 改用 CM6 增量树） | `branch-v0.11.1` |
-| v0.11.2 | **补丁**：blockIds 收口（buildDecorations 增量树 + C22 trailer 段落修复）+ FileTree 虚拟化（引导线 per-row 装饰 + 窗口化渲染 + scrollIntoView） | `branch-v0.11.2`（进行中） |
+| v0.11.2 | **补丁**：blockIds 收口（buildDecorations 增量树 + C22 trailer 段落修复）+ FileTree 虚拟化（引导线 per-row 装饰 + 窗口化渲染 + scrollIntoView） | `branch-v0.11.2` |
+| v0.11.3 | **补丁**：ViewPane 表格虚拟化（`<tbody>` spacer `<tr>` 窗口化 + rowRefs 适配） | `branch-v0.11.3`（进行中） |
 | v1.0.0 | macOS 发布 | `branch-v1.0.0` |
 
 （与 AGENTS.md 版本分支纪律一致：每分支即目标版本；具体号可再议，但 M1 拆两个版本分支保证“每阶段可独立验收”。）

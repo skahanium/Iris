@@ -527,6 +527,49 @@ export function ViewPane({
   const headerRefs = useRef(new Map<string, HTMLTableCellElement>());
   const resizerRefs = useRef(new Map<string, HTMLDivElement>());
   const rowRefs = useRef(new Map<string, HTMLTableRowElement>());
+  // P4-1：表格窗口化（spacer <tr> 模式）
+  const [scrollTop, setScrollTop] = useState(0);
+  const [containerH, setContainerH] = useState(0);
+  const TABLE_ROW_H = 32; // --table-row-h token 值
+  const OVERSCAN = 5;
+  const visibleRange = useMemo(() => {
+    if (containerH <= 0 || rows.length <= 30) {
+      return { start: 0, end: rows.length };
+    }
+    const start = Math.max(0, Math.floor(scrollTop / TABLE_ROW_H) - OVERSCAN);
+    const end = Math.min(
+      rows.length,
+      Math.ceil((scrollTop + containerH) / TABLE_ROW_H) + OVERSCAN,
+    );
+    return { start, end };
+  }, [scrollTop, containerH, rows.length]);
+
+  // P4-1：滚动追踪（rAF 节流）+ 容器高度测量
+  const scrollRafRef = useRef(0);
+  const handleTableScroll = useCallback(() => {
+    if (scrollRafRef.current) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = 0;
+      const el = containerRef.current;
+      if (!el) return;
+      setScrollTop(el.scrollTop);
+      setContainerH(el.clientHeight);
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    setContainerH(el.clientHeight);
+    if (typeof ResizeObserver === "undefined") {
+      const onResize = () => setContainerH(el.clientHeight);
+      window.addEventListener("resize", onResize);
+      return () => window.removeEventListener("resize", onResize);
+    }
+    const ro = new ResizeObserver(() => setContainerH(el.clientHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [result]);
 
   // E1：输出表头/行/列宽几何；窗口尺寸变化时重测。
   useEffect(() => {
@@ -541,9 +584,12 @@ export function ViewPane({
           resizer: rectOf(resizerRefs.current.get(field) ?? null),
         };
       });
-      const rowItems = Array.from(rowRefs.current.entries())
-        .slice(0, 5)
-        .map(([path, el]) => ({ path, ...rectOf(el) }));
+      // P4-2：窗口化后 rowRefs 只含可见行——改用前 5 个数据行（按索引）查 Map，
+      // 保持 E1 契约（geo.rows 按 path 查找）。未挂载的行 rectOf 返回 null。
+      const rowItems = rows.slice(0, 5).map((row) => ({
+        path: row.path,
+        ...rectOf(rowRefs.current.get(row.path) ?? null),
+      }));
       markerRef.current?.("view_geometry", {
         path: docPath,
         viewport: { w: window.innerWidth, h: window.innerHeight },
@@ -720,7 +766,7 @@ export function ViewPane({
         queryErrors.length === 0 &&
         rows.length > 0 &&
         !(result?.layout === "board" && result.group) && (
-        <div className={styles.tableWrap} ref={containerRef}>
+        <div className={styles.tableWrap} ref={containerRef} onScroll={handleTableScroll}>
           <table
             className={styles.table}
             style={{ minWidth: totalWidth > 0 ? totalWidth : undefined }}
@@ -799,7 +845,13 @@ export function ViewPane({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row: RowOut) => (
+              {/* P4-1：spacer <tr> 窗口化——上下补位撑起滚动高度 */}
+              {visibleRange.start > 0 && (
+                <tr aria-hidden="true" className={styles.spacerRow}>
+                  <td colSpan={columns.length} style={{ height: visibleRange.start * TABLE_ROW_H, padding: 0, border: "none" }} />
+                </tr>
+              )}
+              {rows.slice(visibleRange.start, visibleRange.end).map((row: RowOut) => (
                 <tr
                   key={row.path}
                   ref={(el) => {
@@ -895,6 +947,12 @@ export function ViewPane({
                   })}
                 </tr>
               ))}
+              {/* P4-1：底部 spacer */}
+              {visibleRange.end < rows.length && (
+                <tr aria-hidden="true" className={styles.spacerRow}>
+                  <td colSpan={columns.length} style={{ height: (rows.length - visibleRange.end) * TABLE_ROW_H, padding: 0, border: "none" }} />
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

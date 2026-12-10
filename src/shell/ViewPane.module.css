@@ -206,6 +206,15 @@
   cursor: pointer;
 }
 
+/* P4-1：窗口化 spacer 行——无边框无内边距，只撑高度 */
+.spacerRow {
+  height: 0;
+}
+.spacerRow td {
+  border: none;
+  padding: 0;
+}
+
 .row td {
   padding: 0 var(--sp-3);
   border-bottom: var(--hairline);
