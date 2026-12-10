@@ -51,8 +51,12 @@ jobs:
       - name: 全量测试
         run: cargo test --workspace --locked
 
-      - name: 20k/500MB 规模门
-        run: cargo test -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture
+      # v0.11.7：补 `--release`。此前缺省跑 debug 口径，比入库的 20k 建索引数字
+      # （release，来自 scripts/archive/perf-search.sh）慢一个数量级——同一预算在
+      # 门禁与证据里用两种口径，回归无法判定。index_size 断言（< 文本 ×3）在两种
+      # 口径下等价（SQLite 文件大小与 profile 无关），受影响的是各段计时。
+      - name: 20k/500MB 规模门（release 口径）
+        run: cargo test --release -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture
 
       - name: 崩溃注入 50 轮
         run: bash scripts/crash-write.sh

@@ -52,18 +52,34 @@ if [ -n "$OUT" ]; then
 else
   OUT="$(evidence_out perf-views)"
 fi
-TARGET="$OUT/m2-views-perf.txt"
+# v0.11.7：证据文件名去掉写死的 `m2-` 前缀（那是 M2 阶段的里程碑名，与当前里程碑无关），
+# 改用中性名；目录仍由调用方给（nightly 传 ${RUNNER_TEMP}，验收时传版本证据目录）。
+TARGET="$OUT/views-perf.txt"
+
+# v0.11.7：补脏树守卫。perf-gui.sh 一直有，本脚本没有——于是本地脏树跑完再提交，
+# 证据的 head= 必然指向被测代码入库之前的提交（evidence-out.sh 注释记的同一类问题）。
+# IRIS_ALLOW_DIRTY=1 显式接受（输出会盖 dirty=yes）。
+evidence_guard_clean_tree || exit 2
 
 {
-  echo "视图查询与 tag: 过滤性能门（v0.4.1 · spec §4.1：2k p95<50ms / 20k p95<200ms）"
+  echo "视图查询与 tag: 过滤性能门（spec §4.1：2k p95<50ms / 20k p95<200ms）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
-  echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  evidence_meta_lines
+  echo "profile=release"
+  echo "threads=1"
   cargo test --release -p iris-core --test view_perf view_query_2k_p50_p95 -- --ignored --nocapture --test-threads=1
   cargo test --release -p iris-core --test view_perf tag_filter_2k_p50_p95 -- --ignored --nocapture --test-threads=1
   cargo test --release -p iris-core --test view_perf view_query_full_dsl_2k_p50_p95 -- --ignored --nocapture --test-threads=1
+  # v0.11.7：接线反链用例。它们自 v0.5.0 起就存在，但 `#[ignore]` reason 声称「由
+  # scripts/perf-views.sh [--full] 显式运行」而本脚本与 nightly 都没调——死代码。
+  cargo test --release -p iris-core --test view_perf view_query_backlinks_2k_p50_p95 -- --ignored --nocapture --test-threads=1
+  # v0.11.7：补 spec §4.1 要求但从未测的无 `limit` 形态（「limit: 200 与无 limit 两种
+  # 形态分别记录」）。无 limit 时服务端 5000 行上限生效，20k 会置 truncated=true。
+  cargo test --release -p iris-core --test view_perf view_query_no_limit_2k_p50_p95 -- --ignored --nocapture --test-threads=1
   if [ "$FULL" = "1" ]; then
     cargo test --release -p iris-core --test view_perf view_query_20k_p50_p95 -- --ignored --nocapture --test-threads=1
+    cargo test --release -p iris-core --test view_perf view_query_backlinks_20k_p50_p95 -- --ignored --nocapture --test-threads=1
+    cargo test --release -p iris-core --test view_perf view_query_no_limit_20k_p50_p95 -- --ignored --nocapture --test-threads=1
   else
     echo "20k: 未运行（加 --full 运行规模观测）"
   fi

@@ -1,26 +1,40 @@
 #!/usr/bin/env bash
-# GUI 性能/冷启动/内存（macOS）：测试钩子自动打开 vault/doc；debug 构建（钩子仅 debug 可用）。
-# 用法：bash scripts/perf-gui.sh [--strict] [--out <目录>] [--help]
+# GUI 性能/冷启动/内存（macOS）：测试钩子自动打开 vault/doc。
+# 用法：bash scripts/perf-gui.sh [--strict] [--no-prewarm] [--out <目录>] [--help]
 # --strict：按 spec §4.1 断言冷启动/内存/输入 P95，失败 exit 1；默认只记录观察值。
+# --no-prewarm：跳过 `write_loop --open-once` 的索引预热，测「索引不存在」的冷启动。
+#   注意这只去掉**索引**预热——OS 页缓存的冷热另算，真要冷盘缓存需先 `sudo purge`。
 # --out <目录>：把证据写入该目录（perf-gui.txt）；不给 --out 时只打印、不落盘。
 #   v0.5.0 起不再缺省写 docs/m1b/evidence/v0.3.0/：那是已提交的 M1b 历史证据，
 #   每次手动触发都会覆盖它（docs/README 维护规则 8）。要证据请显式给 --out。
+#
+# 档位：IRIS_PERF_PROFILE=debug（缺省）/ release。release 需 `--features perf-probe`
+# 构建（见 src-tauri/Cargo.toml 与 ipc.rs::test_hook_enabled）——默认 release 仍零钩子。
 set -eu
 
 STRICT=0
 OUT=""
+# v0.11.7：`--no-prewarm` 此前是死代码——主 arg loop 对未知 flag 直接 exit 2，而即便
+# 不 exit，循环末尾的 `shift` 也已把 "$@" 清空，到下面解析 PREWARM 时什么都不剩。
+# 于是 `prewarmed=` 字段永远写 yes，docs/m3/results.md:56 记的「部分闭合」并不成立。
+PREWARM=1
 usage() {
   cat <<'EOF'
-用法：bash scripts/perf-gui.sh [--strict] [--out <目录>] [--help]
-  --strict      按 spec §4.1 断言冷启动/内存/输入 P95（失败 exit 1）；缺省只记录观察值
-  --out <目录>  把证据写入该目录（perf-gui.txt）；不给则只打印，不覆盖任何已入库证据
-  --help        显示本帮助
+用法：bash scripts/perf-gui.sh [--strict] [--no-prewarm] [--out <目录>] [--help]
+  --strict        按 spec §4.1 断言冷启动/内存/输入 P95（失败 exit 1）；缺省只记录观察值
+  --no-prewarm    跳过索引预热，测「索引不存在」的冷启动（OS 页缓存冷热另算）
+  --out <目录>    把证据写入该目录（perf-gui.txt）；不给则只打印，不覆盖任何已入库证据
+  --help          显示本帮助
+环境变量：
+  IRIS_PERF_PROFILE=debug|release   缺省 debug；release 需 perf-probe 特性构建
+  IRIS_PERF_LINKS=sparse|dense      夹具链接密度档位，缺省 sparse（见 gen-vault.mjs）
 EOF
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --strict) STRICT=1 ;;
+    --no-prewarm) PREWARM=0 ;;
     --out)
       OUT="${2:-}"
       [ -n "$OUT" ] || {
@@ -34,7 +48,7 @@ while [ $# -gt 0 ]; do
       exit 0
       ;;
     *)
-      echo "用法：bash scripts/perf-gui.sh [--strict] [--out <目录>]" >&2
+      echo "用法：bash scripts/perf-gui.sh [--strict] [--no-prewarm] [--out <目录>]" >&2
       exit 2
       ;;
   esac
@@ -46,24 +60,34 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/lib/evidence-out.sh"
 evidence_guard_clean_tree || exit 2
 PROFILE="${IRIS_PERF_PROFILE:-debug}"
-if [ "$PROFILE" != "debug" ]; then
-  echo "perf-gui 依赖 debug 测试钩子，仅支持 debug；release 端到端用 scripts/archive/perf-release-blackbox.sh（v0.11.0 的 C24 归档已移入 archive/，要用需先移回 scripts/；当前 PARTIAL）" >&2
+LINKS="${IRIS_PERF_LINKS:-sparse}"
+if [ "$PROFILE" != "debug" ] && [ "$PROFILE" != "release" ]; then
+  echo "IRIS_PERF_PROFILE 只接受 debug | release（当前：${PROFILE}）" >&2
   exit 2
 fi
-APP="$ROOT/target/debug/iris-app"
-BUILD_ARGS="--debug --no-bundle"
+if [ "$LINKS" != "sparse" ] && [ "$LINKS" != "dense" ]; then
+  echo "IRIS_PERF_LINKS 只接受 sparse | dense（当前：${LINKS}）" >&2
+  exit 2
+fi
+if [ "$PROFILE" = "release" ]; then
+  # v0.11.7：release 档需要 perf-probe 特性——`ipc.rs::test_hook_enabled` 在
+  # `cfg!(debug_assertions) || cfg!(feature = "perf-probe")` 时才放行。默认 release
+  # 构建仍然零钩子（「release 不写盘」的不变量不变）。
+  APP="$ROOT/target/release/iris-app"
+  BUILD_ARGS="--release --no-bundle --features perf-probe"
+else
+  APP="$ROOT/target/debug/iris-app"
+  BUILD_ARGS="--debug --no-bundle"
+fi
 WORK="$(mktemp -d)"
 COLD="$WORK/cold-vault"
 PERF="$WORK/perf-vault"
 mkdir -p "$COLD" "$PERF"
-printf '# big ^perf1\n\n' >"$PERF/big.md"
-python3 - "$PERF/big.md" <<'PY'
-import sys
-p=sys.argv[1]
-with open(p,"a",encoding="utf-8") as f:
-    f.write(("中文段落 with emoji 😀 and **bold**.\n\n")*800)
-PY
-node "$ROOT/scripts/archive/gen-vault.mjs" "$COLD" >/dev/null
+# v0.11.7：输入延迟夹具从「1 个文件 / 24k 字符 / 零公式零表格」换成 gen-vault 的
+# 真实形状长文——spec §4.1 写的预算口径是「3 万字、含公式表格」，旧夹具把 KaTeX、
+# 表格 widget、装饰层三条最贵的路径整个排除在外，测出来的 P95 不对应预算。
+node "$ROOT/scripts/gen-vault.mjs" "$PERF" --notes 12 --long 1 --links "$LINKS" >/dev/null
+node "$ROOT/scripts/gen-vault.mjs" "$COLD" --links "$LINKS" >/dev/null
 
 echo "构建应用（${PROFILE}）…"
 (cd "$ROOT" && pnpm tauri build $BUILD_ARGS >/dev/null)
@@ -83,13 +107,7 @@ wait_marker() { # file, step, count, timeout-tenths
 # ---- 冷启动 + 内存（2k vault，先热身生成现有索引） ----
 [ -x "$ROOT/target/debug/examples/write_loop" ] || \
   cargo build -q -p iris-core --example write_loop --manifest-path "$ROOT/Cargo.toml"
-# v0.6.0 S11：缺省仍预热索引（热缓存口径，与既有证据可比）；`--no-prewarm` 跳过预热，
-# 测「索引不存在」的冷启动。注意这只去掉**索引**预热——OS 页缓存的冷热另算，
-# 真要冷盘缓存需先 `sudo purge`（summary 的 os_page_cache 字段记录是否执行过）。
-PREWARM=1
-for arg in "$@"; do
-  case "$arg" in --no-prewarm) PREWARM=0 ;; esac
-done
+# PREWARM 已在 arg loop 里解析（v0.11.7 修死代码）；缺省预热索引，与既有证据可比。
 if [ "$PREWARM" -eq 1 ]; then
   "$ROOT/target/debug/examples/write_loop" --open-once "$COLD" >/dev/null
 fi
@@ -140,9 +158,11 @@ kill_app "$PID"
 echo "cold_start_input_ms=$COLD_MS"
 echo "memory_rss_kb=$MEM_KB"
 
-# ---- 30k 击键 P95（CM6 keydown→rAF） ----
+# ---- 3 万字击键 P95（CM6 keydown→rAF） ----
+# 夹具是 gen-vault 的 1 篇 3 万字长文（含公式 / 表格 / mermaid / callout / 脚注 /
+# 内联链接），对应 spec §4.1「3 万字、含公式表格」的口径。
 EV2="$WORK/perf-evidence"; mkdir -p "$EV2"
-IRIS_TEST_HOOK=1 IRIS_TEST_PERF=1 IRIS_TEST_VAULT="$PERF" IRIS_TEST_DOC="big.md" \
+IRIS_TEST_HOOK=1 IRIS_TEST_PERF=1 IRIS_TEST_VAULT="$PERF" IRIS_TEST_DOC="长文/note-0000.md" \
 IRIS_EVIDENCE_DIR="$EV2" IRIS_AUDIT_DIR="$WORK/perf-audit" \
   "$APP" >"$WORK/perf.log" 2>&1 &
 PID=$!
@@ -208,11 +228,27 @@ date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 $(evidence_meta_lines)
 machine=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown) / $(sw_vers -productVersion 2>/dev/null || echo unknown)
 profile=$PROFILE
+fixture_links=$LINKS
 prewarmed=$([ "$PREWARM" -eq 1 ] && echo yes || echo no)
 cold_start_input_ms=$COLD_MS
 memory_rss_kb=$MEM_KB
 $P95_LINE
-说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 端到端见 scripts/archive/perf-release-blackbox.sh（已归档；PARTIAL 时不以 debug 冒充）。
+
+已知偏差（v0.11.7 记录，勿在比较时忽略）：
+  input_inject_delay_ms=50
+    cold_start_input_ms 含 src/App.tsx:3093 的 `setTimeout(..., 50)`——editor_ready 之后
+    延后一拍再注入字符（selectDoc 的 navLock 在 onReady 之后才归 idle）。因此该值相对
+    「到可输入」的系统性偏高约 50ms；跨版本比较时口径一致，但不要当成绝对值。
+  memory_sampling=启动后 0.2s 的进程树 RSS
+    不是稳态值——此刻缓存尚冷。600MB 预算（spec §4.1）在此口径下判定。
+  keystroke_p95 = keydown→rAF（输入延迟，spec §4.1 硬门槛 <50ms）
+    **不是** spec §4.2 的 16ms 帧预算（keydown→paint）——后者全仓仍无任何采样，
+    两者按 spec §4.2 禁止互相替代。
+  冷启动 vault 为 gen-vault.mjs 生成的 2k 真实形状语料（links=$LINKS）；
+  输入延迟 vault 为其中 1 篇 3 万字长文（含公式 / 表格 / mermaid / callout / 脚注）。
+
+说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 档需 perf-probe 特性构建；
+不依赖钩子的外部 AX/CGEvent 口径见 scripts/perf-release-blackbox.sh。
 $OK_LINE
 EOF
 echo "证据：${OUT}/perf-gui.txt"

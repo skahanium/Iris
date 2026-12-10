@@ -31,9 +31,13 @@
 - `crash-app.sh` — 崩溃注入
 - `disk-full-inner.sh` — 磁盘满测试（**v0.11.4 订正：本条曾被误归为「无调用方」，实际被
   `scripts/disk-full-check.sh` 调用**，调用方已改为指向本目录）
-- `gen-vault.mjs` — 测试 vault 生成
 - `manual-acceptance-v0.10.2.mjs` — v0.10.2 手工验收
 - `measure-chrome.mjs` — Chrome 测量
+
+> **v0.11.7 移出**：`gen-vault.mjs` 曾列在此处，但 `scripts/perf-gui.sh`（nightly
+> `nightly.yml:152` 调用）与 `perf-release-blackbox.sh` 都仍在调它——与本文件开头
+> 警告的 `disk-full-inner.sh` 同型回归。已移回 `scripts/gen-vault.mjs` 并重写为真实
+> 形状夹具（见该文件头注释）。
 
 ## 复用
 
