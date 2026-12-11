@@ -173,7 +173,11 @@ fn mermaid_key(body: &str, occurrence: usize) -> String {
 
 /// 只读 IPC 数据源：mermaid 围栏清单（key=内容哈希，source=**裸源码**，不含围栏）。
 pub fn mermaid_sources(text: &str) -> Vec<(String, String)> {
-    let parsed = parse_doc(text);
+    mermaid_sources_of(&parse_doc(text))
+}
+
+/// 同 `mermaid_sources`，但吃已解析的结果（调用方已有时避免重复 `parse_doc`）。
+fn mermaid_sources_of(parsed: &crate::parser::ParsedDoc) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for b in &parsed.blocks {
@@ -196,8 +200,11 @@ pub fn mermaid_sources_in(
     doc_path: &str,
     text: &str,
 ) -> Result<Vec<(String, String)>, CoreError> {
-    let compiled = expand_embeds(root, doc_path, text)?;
-    Ok(mermaid_sources(&compiled))
+    let (compiled, pre) = expand_embeds_parsed(root, doc_path, text)?;
+    Ok(match &pre {
+        Some(parsed) => mermaid_sources_of(parsed),
+        None => mermaid_sources(&compiled),
+    })
 }
 
 /// ASCII 大小写不敏感的子串查找；返回**原串**字节偏移（不改变字节长度，
@@ -362,6 +369,20 @@ fn image_raw_span(text: &str, path_start: usize, path_end: usize) -> Option<(usi
 /// 递归展开嵌入（spec §2.7：解析目标并展开，跨文档可）。
 /// 悬空嵌入占位 `〔缺失嵌入：path〕`（§3.4）；环路与超深按占位处理。
 pub fn expand_embeds(root: &Path, doc_path: &str, text: &str) -> Result<String, CoreError> {
+    expand_embeds_parsed(root, doc_path, text).map(|(compiled, _)| compiled)
+}
+
+/// 同 `expand_embeds`，但**无嵌入时**附带顶层已解析的 `ParsedDoc`。
+///
+/// 顶层 `expand_embeds_inner` 本来就要 `parse_doc(text)` 一次；没有嵌入链接时替换集为空，
+/// `apply_replacements` 返回的编译稿与原文逐字节相同，那份解析结果对下游
+/// （`filter_markdown` / `mermaid_sources`）完全可用——省掉同一份文本的第二次整篇解析。
+/// 有嵌入时编译稿与原文不同，返回 `None`，调用方自行重新解析（正确性优先）。
+pub fn expand_embeds_parsed(
+    root: &Path,
+    doc_path: &str,
+    text: &str,
+) -> Result<(String, Option<crate::parser::ParsedDoc>), CoreError> {
     let mut visited: BTreeSet<String> = BTreeSet::new();
     visited.insert(normalize_nfc(doc_path));
     expand_embeds_inner(root, text, &mut visited, 0)
@@ -372,7 +393,7 @@ fn expand_embeds_inner(
     text: &str,
     visited: &mut BTreeSet<String>,
     depth: usize,
-) -> Result<String, CoreError> {
+) -> Result<(String, Option<crate::parser::ParsedDoc>), CoreError> {
     const MAX_DEPTH: usize = 4;
     let parsed = parse_doc(text);
     let mut repls = Vec::new();
@@ -407,9 +428,18 @@ fn expand_embeds_inner(
             continue;
         };
         visited.insert(nfc.clone());
-        let sub = expand_embeds_inner(root, &target_text, visited, depth + 1)?;
+        let (sub, sub_pre) = expand_embeds_inner(root, &target_text, visited, depth + 1)?;
         visited.remove(&nfc);
-        let sub_parsed = parse_doc(&sub);
+        // 被嵌入文档自己的解析结果：深度 > 0 的 `expand_embeds_inner` 在无嵌入时已带回来，
+        // 否则这里重新解析（`sub` 是展开后的文本，与原文可能不同）。
+        let sub_owned;
+        let sub_parsed = match &sub_pre {
+            Some(p) => p,
+            None => {
+                sub_owned = parse_doc(&sub);
+                &sub_owned
+            }
+        };
         // 块级嵌入（`note.md#^id`）只内联该块；整篇嵌入内联正文（去 frontmatter）。
         let body = match frag.strip_prefix('^').filter(|id| is_valid_block_id(id)) {
             Some(id) => sub_parsed
@@ -429,7 +459,13 @@ fn expand_embeds_inner(
             _ => repls.push((start, end, format!("〔缺失嵌入：{path}〕"))),
         }
     }
-    apply_replacements(text, repls)
+    if repls.is_empty() {
+        // 无嵌入：编译稿与原文逐字节相同（`apply_replacements` 对空集返回 `text[0..]`），
+        // 本层已解析的结果直接交出去——顶层给 `filter_markdown` / `mermaid_sources`，
+        // 递归层给调用方的 `sub_parsed`（被嵌入文档同样省掉一次重复解析）。
+        return Ok((text.to_string(), Some(parsed)));
+    }
+    Ok((apply_replacements(text, repls)?, None))
 }
 
 // ==================== 渲染期 ====================
@@ -471,7 +507,27 @@ fn fld_ref(name: &str, cached: &str) -> String {
 
 /// 渲染期过滤：对编译稿做 span 改写，产出目标格式的 Pandoc Markdown。
 pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreError> {
-    let parsed = parse_doc(text);
+    filter_markdown_with(text, ctx, None).map(|(out, _)| out)
+}
+
+/// 同 `filter_markdown`，但吃已解析的输入、返回产物的解析结果。
+///
+/// - `pre`：`expand_embeds_parsed` 在无嵌入时交回的顶层解析结果，省掉一次整篇 `parse_doc`；
+/// - 返回的 `ParsedDoc` 是**产物**的解析结果——`verify_images_materialized` 的收尾校验
+///   与 PDF 侧的 `collect_resources` 此前各自把同一份产物解析一遍。
+fn filter_markdown_with(
+    text: &str,
+    ctx: &FilterCtx<'_>,
+    pre: Option<&crate::parser::ParsedDoc>,
+) -> Result<(String, crate::parser::ParsedDoc), CoreError> {
+    let owned;
+    let parsed = match pre {
+        Some(p) => p,
+        None => {
+            owned = parse_doc(text);
+            &owned
+        }
+    };
     let dialect = &parsed.dialect;
 
     // 同文档块引用集合（`#^id` 形态）
@@ -529,7 +585,7 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
         .iter()
         .map(|f| (f.start_byte, f.end_byte))
         .collect();
-    let materialized = materialize_images(ctx, &parsed, text, &figure_spans, &mut repls)?;
+    let materialized = materialize_images(ctx, parsed, text, &figure_spans, &mut repls)?;
 
     // —— (1) 块 ID：独立 trailer 行整行删；被引用块包锚点 ——
     for b in &parsed.blocks {
@@ -846,8 +902,10 @@ pub fn filter_markdown(text: &str, ctx: &FilterCtx<'_>) -> Result<String, CoreEr
 
     let out = apply_replacements(text, repls)?;
     // —— (12) 收尾校验：产物里不得残留未物化的图片目标（Pandoc 只看临时目录）——
-    verify_images_materialized(&out, ctx.resource_dir)?;
-    Ok(out)
+    // 产物只解析这一次：收尾校验与 PDF 侧 `collect_resources` 共用（后者此前自己再解析一遍）。
+    let out_parsed = parse_doc(&out);
+    verify_images_materialized(&out_parsed, ctx.resource_dir)?;
+    Ok((out, out_parsed))
 }
 
 /// 分配唯一书签：书签名重复时返回空串（重复 id 只让首个生效，与交叉引用
@@ -1129,8 +1187,13 @@ fn materialize_images(
 
 /// 收尾校验：产物中的图片目标必须是已物化的 bare 文件名（存在于临时目录）。
 /// 引用式图片无法安全改写，显式失败而非放行。
-fn verify_images_materialized(md: &str, resource_dir: &Path) -> Result<(), CoreError> {
-    let parsed = parse_doc(md);
+///
+/// 吃产物**已解析**的结果（`filter_markdown_with` 解析一次，PDF 侧 `collect_resources`
+/// 复用同一份）——两者遍历的是同一个 `parsed.assets`。
+fn verify_images_materialized(
+    parsed: &crate::parser::ParsedDoc,
+    resource_dir: &Path,
+) -> Result<(), CoreError> {
     for a in &parsed.assets {
         if !a.raw.trim_start().starts_with("![") {
             continue;
@@ -1206,7 +1269,6 @@ fn resolve_doc_link(
     let Some(target) = read_vault_text(root, path_nfc) else {
         return Ok(format!("{text}（目标已删除）"));
     };
-    let parsed = parse_doc(&target);
     let title = Path::new(path_nfc)
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -1217,6 +1279,10 @@ fn resolve_doc_link(
     if !is_valid_block_id(id) {
         return Ok(format!("{text}（见《{title}》）"));
     }
+    // 目标文档只在**确实要定位块**时才解析：无 `#^id` fragment 的普通跨文档链接
+    // （最常见形态）只需要「目标存在 + 标题」，此前在两条早退之前就整篇 `parse_doc`，
+    // 解析结果在那两条分支里根本用不到。
+    let parsed = parse_doc(&target);
     let Some(block) = parsed
         .blocks
         .iter()
@@ -1246,7 +1312,29 @@ pub fn filter_document(
     resource_dir: &Path,
     numbering: bool,
 ) -> Result<String, CoreError> {
-    let compiled = expand_embeds(root, doc_path, text)?;
+    filter_document_with_parsed(
+        root,
+        doc_path,
+        text,
+        target,
+        assets,
+        resource_dir,
+        numbering,
+    )
+    .map(|(out, _)| out)
+}
+
+/// 同 `filter_document`，但返回产物的解析结果（PDF 侧 `collect_resources` 复用）。
+pub fn filter_document_with_parsed(
+    root: &Path,
+    doc_path: &str,
+    text: &str,
+    target: ExportTarget,
+    assets: &[ExportAsset],
+    resource_dir: &Path,
+    numbering: bool,
+) -> Result<(String, crate::parser::ParsedDoc), CoreError> {
+    let (compiled, pre) = expand_embeds_parsed(root, doc_path, text)?;
     let ctx = FilterCtx {
         root,
         target,
@@ -1254,7 +1342,7 @@ pub fn filter_document(
         resource_dir,
         numbering,
     };
-    filter_markdown(&compiled, &ctx)
+    filter_markdown_with(&compiled, &ctx, pre.as_ref())
 }
 
 // ==================== HTML 合并表转换（spec §2.7 表格合并） ====================

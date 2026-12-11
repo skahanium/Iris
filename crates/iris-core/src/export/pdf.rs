@@ -56,17 +56,20 @@ pub fn compile_pdf(
 }
 
 /// 内存 World：单 main 源 + 资源字节表 + 预载字体。
-struct PdfWorld {
+///
+/// `resources` 持引用而非拷贝：`collect_resources` 已经把图片读成自有 `Vec<u8>`，此前
+/// `PdfWorld::new` 再 `.clone()` 整个表，等于把全部物化图片字节复制第二份。
+struct PdfWorld<'a> {
     main_id: FileId,
     main: Source,
-    resources: BTreeMap<String, Vec<u8>>,
+    resources: &'a BTreeMap<String, Vec<u8>>,
     library: LazyHash<Library>,
     book: LazyHash<FontBook>,
     fonts: Vec<Font>,
 }
 
-impl PdfWorld {
-    fn new(src: &str, resources: &BTreeMap<String, Vec<u8>>, font_dirs: &[PathBuf]) -> Self {
+impl<'a> PdfWorld<'a> {
+    fn new(src: &str, resources: &'a BTreeMap<String, Vec<u8>>, font_dirs: &[PathBuf]) -> Self {
         let main_id = main_file_id();
         let main = Source::new(main_id, src.to_owned());
         let fonts = load_fonts(font_dirs);
@@ -74,7 +77,7 @@ impl PdfWorld {
         Self {
             main_id,
             main,
-            resources: resources.clone(),
+            resources,
             library: LazyHash::new(Library::default()),
             book: LazyHash::new(book),
             fonts,
@@ -82,7 +85,7 @@ impl PdfWorld {
     }
 }
 
-impl World for PdfWorld {
+impl World for PdfWorld<'_> {
     fn library(&self) -> &LazyHash<Library> {
         &self.library
     }

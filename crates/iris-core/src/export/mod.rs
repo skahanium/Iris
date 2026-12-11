@@ -25,7 +25,10 @@ use std::process::Command;
 
 use crate::error::CoreError;
 
-pub use filter::{ExportAsset, ExportTarget, filter_document, mermaid_sources, mermaid_sources_in};
+pub use filter::{
+    ExportAsset, ExportTarget, filter_document, filter_document_with_parsed, mermaid_sources,
+    mermaid_sources_in,
+};
 
 /// Pandoc 版本 pin（spec §2.8；与 scripts/export-pins.json 同源）。
 pub const PANDOC_VERSION_PIN: &str = "3.14";
@@ -187,7 +190,10 @@ fn docx_args(resource_dir: &Path, out: &Path) -> Vec<String> {
     ]
 }
 
-/// 过滤 + Pandoc 生成 Typst 源；返回（Typst 源, 过滤稿）。
+/// 过滤 + Pandoc 生成 Typst 源；返回（Typst 源, 过滤稿, 过滤稿的解析结果）。
+///
+/// 第三项供 `collect_resources` 复用——它此前把过滤稿再解析一遍，而 `filter_markdown`
+/// 的收尾校验已经解析过同一份文本。
 fn typst_source(
     pandoc: &Path,
     root: &Path,
@@ -196,8 +202,8 @@ fn typst_source(
     assets: &[ExportAsset],
     resource_dir: &Path,
     numbering: bool,
-) -> Result<(String, String), CoreError> {
-    let filtered = filter_document(
+) -> Result<(String, String, crate::parser::ParsedDoc), CoreError> {
+    let (filtered, filtered_parsed) = filter_document_with_parsed(
         root,
         doc_path,
         text,
@@ -209,7 +215,7 @@ fn typst_source(
     let out = run_pandoc(pandoc, &typst_args(resource_dir), &filtered)?;
     let source =
         String::from_utf8(out).map_err(|_| CoreError::ExportFailed("Typst 源非 UTF-8".into()))?;
-    Ok((source, filtered))
+    Ok((source, filtered, filtered_parsed))
 }
 
 /// 过滤 + Pandoc 生成 Typst 源（`export.typst` 与 PDF 管线共用）。
@@ -231,7 +237,7 @@ pub fn export_typst_source(
         resource_dir,
         numbering,
     )
-    .map(|(s, _)| s)
+    .map(|(s, ..)| s)
 }
 
 /// dest 的同目录临时文件（原子落盘用）。
@@ -388,10 +394,14 @@ pub fn resolve_font_dirs() -> Vec<PathBuf> {
 }
 
 /// typst 资源表：过滤稿引用的图片（已全部物化为 bare 名）逐个从临时目录装载。
+///
+/// 吃过滤稿**已解析**的结果（`filter_markdown_with` 解析一次，收尾校验与本函数共用）。
 #[cfg(feature = "export-pdf")]
-fn collect_resources(filtered: &str, resource_dir: &Path) -> BTreeMap<String, Vec<u8>> {
+fn collect_resources(
+    parsed: &crate::parser::ParsedDoc,
+    resource_dir: &Path,
+) -> BTreeMap<String, Vec<u8>> {
     let mut resources = BTreeMap::new();
-    let parsed = crate::parser::parse_doc(filtered);
     for asset in &parsed.assets {
         let p = asset.target.split('#').next().unwrap_or("");
         if p.is_empty() || p.contains('/') || p.contains(':') {
@@ -432,7 +442,7 @@ pub fn export_pdf_to(
 #[cfg(feature = "export-pdf")]
 pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), CoreError> {
     progress("filter", 20);
-    let (source, filtered) = typst_source(
+    let (source, _, filtered_parsed) = typst_source(
         job.pandoc,
         job.root,
         job.doc_path,
@@ -442,7 +452,7 @@ pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Core
         job.numbering,
     )?;
     progress("pandoc", 50);
-    let resources = collect_resources(&filtered, job.resource_dir);
+    let resources = collect_resources(&filtered_parsed, job.resource_dir);
     progress("typst", 70);
     let bytes = pdf::compile_pdf(&source, &resources, &resolve_font_dirs())
         .map_err(CoreError::ExportFailed)?;
