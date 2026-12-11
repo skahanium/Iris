@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 1 | 主壳（三栏 + 状态栏） | M1a 起持续 | [1-shell.html](mockups/1-shell.html) |
 | 2 | 编辑器（排版 / 页边槽 / 徽记 / 引用） | M1a | [2-editor.html](mockups/2-editor.html) |
-| 3 | ⌘P 快速打开（浮层语言基准） | M0 回归基准（不在 M1a 重做） | [3-quickopen.html](mockups/3-quickopen.html) |
+| 3 | ⌘P 统一搜索（浮层语言基准；v0.11.19 起文档/内容同屏分区） | M0 回归基准 → v0.11.19 统一搜索浮层 | [3-quickopen.html](mockups/3-quickopen.html) |
 | 4 | 反链面板 | M1a | [4-backlinks.html](mockups/4-backlinks.html) |
 | 5 | 属性面板（笔记字段） | M1b | [5-properties.html](mockups/5-properties.html) |
 | 6 | 设置面板（应用偏好） | M2 薄壳（v0.4.0） | [6-settings.html](mockups/6-settings.html) |
@@ -101,7 +101,7 @@
 ## 实现状态（v0.2.4）
 
 - 屏 1 主壳、屏 2 编辑器、屏 4 反链面板：M1a 已实现；v0.2.4 完成顶栏、文件树、浮层与窄屏视觉精修（验收档案已按 docs/README 维护规则 8 删除，见 git tag `v0.2.4`）。
-- 屏 3 ⌘P：M0 已交付，M1a 只做回归，不重做视觉。
+- 屏 3 ⌘P：M0 已交付，M1a 只做回归，不重做视觉。**v0.11.19**：改为统一搜索浮层（文档/内容同屏分区），侧栏唯一搜索入口为假输入框（⌘P 角标），顶栏搜索按钮与 ⌘K 胶囊撤销、导出与命令面板移编辑区右缘竖直悬浮按钮列（[ADR-0038](../decisions.md)）；文件行日期列撤销（让位完整文件名）。
 - 屏 5 属性面板：M1b S3 已实现；屏 6 设置面板：M2 S1 已完成；屏 7 表格视图：M2 S3 已完成；屏 8 看板：M2 S5（各验收/证据档案已按 docs/README 维护规则 8 删除，见 git tag `v0.3.0` / `v0.4.0`）。
 - 深色主题切换、编辑器标题排版/语法标记显隐、trailer 徽记归 M4；v0.2.4 只补编辑器选区/光标与只读徽标。（后续变更：语法标记显隐与 trailer 徽记复核改归 M3c / v0.7.0——[ADR-0027](../decisions.md)）
 - **v0.5.0（M3 S3.5）**：视觉缺陷修复落地，见下方「v0.5.0 视觉缺陷修复」节（施工档案 `m3/archive/s3-5-visual-defects.md` 已按 docs/README 维护规则 8 删除，见 git tag `v0.5.0`）。视觉回归基线（`docs/design/visual-baseline/`）自此成为视觉验收依据之一；**基线规模只以本文「视觉回归」节为准**（该节是唯一口径，本行不复述数字——复述就会再次漂移：v0.5.2 自查发现本行曾写「以 29 状态 / 39 张为准」而该节已是 32 / 42）。本行原写的「26 状态 / 32 张」是 v0.5.0 时期的旧口径。

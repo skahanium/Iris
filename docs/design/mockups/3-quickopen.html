@@ -1,47 +1,58 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><title>3 · ⌘P 快速打开</title>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>3 · ⌘P 统一搜索</title>
 <link rel="stylesheet" href="../../../src/design/tokens.css">
 <link rel="stylesheet" href="shared.css"></head>
 <body>
 <div class="frame" style="position:relative">
   <div class="main">
     <aside class="sidebar" style="position:relative">
-      <div class="side-head"><span>文件树</span>
-        <span style="display:flex;gap:4px"><button class="collapse-btn">«</button><button>打开…</button></span>
-      </div>
+      <div class="side-head"><span>计量统计</span><span class="count">8</span></div>
       <div class="explorer">
         <div class="folder-pane">
-          <div class="f-root"><span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></span>论文-适配<span class="count">21</span></div>
-          <div class="kids"><div class="f-row"><span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>摘录<span class="count">9</span></div><div class="f-row"><span class="ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>文献库<span class="count">12</span></div></div>
+          <div class="kids">
+          <div class="f-row"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>论文-适配<span class="count">3</span></div>
+          <div class="f-row d1"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>main</div>
+          <div class="f-row d1"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>method</div>
+          </div>
         </div>
-        <div class="divider"></div>
-        <div class="file-pane">
-          <div class="file-toolbar"><span>论文-适配</span><span class="grow"><span>👁</span><span>⌕</span><span>＋</span></span></div>
-          <div class="file-list"><div class="file-row sel"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>main</div><div class="file-row"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span>图 3 讨论</div><div class="file-row"><span class="ic"><span class="ext">png</span></span>fig-3.png</div></div>
-        </div>
+      </div>
+      <!-- v0.11.19：库头之下的「统一搜索入口」假输入框（点击或 ⌘P 弹统一搜索浮层） -->
+      <div style="margin:8px;display:flex;align-items:center;gap:8px;height:var(--control-h);padding:0 10px;background:var(--paper);border-radius:var(--r-pill);border:var(--border-control);color:var(--muted);font-family:var(--font-ui);font-size:var(--fs-13)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>搜索笔记与内容</span><span style="flex:1"></span>
+        <kbd style="font-family:var(--font-mono);font-size:var(--fs-12);border:var(--border-control);border-radius:var(--r-1);padding:1px 5px">⌘P</kbd>
       </div>
       <div class="resizer" style="position:absolute;right:-2px;top:0;bottom:28px"></div>
     </aside>
     <main class="content">
-      <div class="doc-head"><span class="doc-path">论文-适配/main.md</span><span class="badge">已保存</span></div>
+      <div class="tabbar"><button class="tabbar-btn" aria-label="收起侧栏">«</button><div class="tab active"><span>method</span><span class="tab-close">×</span></div><button class="tab-new" aria-label="新建标签页">+</button><span class="grow"></span><button class="panel-btn" aria-label="展开面板" title="展开面板">▤</button></div>
       <div class="prose"><p class="dimmed">主页面（被遮罩压暗）</p></div>
     </main>
   </div>
+  <!-- v0.11.19 统一搜索浮层：单输入框 + 文档/内容同屏分区（各带标题计数、各段内部滚动） -->
   <div class="overlay" style="align-items:flex-start;padding-top:150px">
     <div class="modal" style="width:560px;display:flex;flex-direction:column">
       <input value="文献" readonly style="border:none;outline:none;padding:12px 16px;font-size:14px;border-bottom:var(--hairline);background:none;color:var(--ink);font-family:var(--font-ui)">
-      <ul style="list-style:none;padding:4px 0;max-height:340px;overflow:auto">
-        <li style="display:flex;gap:12px;padding:8px 16px;background:rgba(176,58,46,.12);box-shadow:inset 2px 0 0 var(--accent);font-family:var(--font-mono);font-size:12px">
+      <div style="padding:8px 16px 2px;font-family:var(--font-ui);font-size:var(--fs-12);color:var(--muted);display:flex;gap:8px"><span>文档</span><span>3</span></div>
+      <ul style="list-style:none;padding:2px 0;max-height:180px;overflow:auto">
+        <li style="display:flex;gap:12px;padding:8px 16px;background:var(--raised);box-shadow:inset 2px 0 0 var(--text-secondary);font-family:var(--font-mono);font-size:12px">
           <span>文献库/<mark class="match">文献</mark>-摘录-A</span></li>
         <li style="display:flex;gap:12px;padding:8px 16px;font-family:var(--font-mono);font-size:12px">
           <span>文献库/<mark class="match">文献</mark>-摘录-B</span></li>
-        <li style="display:flex;gap:12px;padding:8px 16px;font-family:var(--font-mono);font-size:12px">
-          <span>论文-适配/<mark class="match">文献</mark>综述片段</span></li>
         <li style="display:flex;gap:12px;padding:8px 16px;font-family:var(--font-mono);font-size:12px;color:var(--muted)">
-          <span>摘录/<mark class="match">文献</mark>笔记-2026-W47</span></li>
+          <span>论文-适配/<mark class="match">文献</mark>综述片段</span></li>
+      </ul>
+      <div style="padding:10px 16px 2px;font-family:var(--font-ui);font-size:var(--fs-12);color:var(--muted);display:flex;gap:8px;border-top:var(--hairline)"><span>内容</span><span>2</span></div>
+      <ul style="list-style:none;padding:2px 0 8px;max-height:180px;overflow:auto">
+        <li style="display:flex;flex-direction:column;gap:4px;padding:8px 16px;font-family:var(--font-ui);font-size:13px">
+          <span style="color:var(--muted);font-family:var(--font-mono);font-size:12px">method.md · ^k3f2</span>
+          <span>…比较了基线与本文方法。<mark class="match">文献</mark>综述表明该方向仍有空间…</span></li>
+        <li style="display:flex;flex-direction:column;gap:4px;padding:8px 16px;font-family:var(--font-ui);font-size:13px">
+          <span style="color:var(--muted);font-family:var(--font-mono);font-size:12px">main.md</span>
+          <span>…<mark class="match">文献</mark>调研覆盖近三年全部工作…</span></li>
       </ul>
     </div>
   </div>
 </div>
-<div class="notes"><b>3 · ⌘P 快速打开</b>——浮层语言基准：<b>半透明墨色遮罩</b>（--overlay，无模糊），面板 560px、纸白、发丝描边、6px 圆角。输入 14px；候选为「相对路径去 .md」等宽 12px，命中下标朱砂加粗（非背景高亮）。↑↓ 选择（选中行朱砂侧线）、Enter 打开、Esc 关闭、Tab 无行为。⌘K 命令面板同语言同尺寸规范。</div>
+<div class="notes"><b>3 · ⌘P 统一搜索（v0.11.19）</b>——浮层语言基准：<b>半透明墨色遮罩</b>（--overlay，无模糊），面板 560px、纸白、6px 圆角。单输入框 + <b>文档/内容同屏分区</b>（分区标题 + 计数，各段内部滚动；`all:`/`tag:`/`-`/`~` 语法归文档区）。↑↓ 跨区统一游标、Enter 文档区打开文档 / 内容区跳转命中块、Esc 关闭。侧栏唯一搜索入口是假输入框（SearchIcon + 「搜索笔记与内容」+ ⌘P 角标）。⌘K 命令面板同语言同尺寸规范；⌘⇧F 为本浮层锚定内容区的别名。</div>
 </body></html>

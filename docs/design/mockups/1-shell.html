@@ -12,6 +12,12 @@
   <div class="main">
     <aside class="sidebar" style="position:relative">
       <div class="side-head"><span>计量统计</span><span class="count">8</span></div>
+      <!-- v0.11.19：统一搜索入口假输入框（点击或 ⌘P 弹统一搜索浮层，见 3-quickopen） -->
+      <div style="margin:8px;display:flex;align-items:center;gap:8px;height:var(--control-h);padding:0 10px;background:var(--paper);border-radius:var(--r-pill);border:var(--border-control);color:var(--muted);font-family:var(--font-ui);font-size:var(--fs-13)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>搜索笔记与内容</span><span style="flex:1"></span>
+        <kbd style="font-family:var(--font-mono);font-size:var(--fs-12);border:var(--border-control);border-radius:var(--r-1);padding:1px 5px">⌘P</kbd>
+      </div>
       <div class="explorer">
         <!-- 单窗格递归树（v0.9.0）：文件夹展开即见其下文件，无分隔条、无第二工具栏 -->
         <div class="folder-pane">
