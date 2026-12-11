@@ -926,6 +926,23 @@ impl Indexer {
         }
     }
 
+    /// 把 WAL 归零并截断（v0.11.10）。
+    ///
+    /// SQLite 的 WAL 文件**只增不减**：自动检查点把页搬回主库，但不截断文件，文件停在
+    /// 历史高水位。v0.11.10 起 `rebuild` 改为 200 文件/事务的批量提交，单事务写入的页数
+    /// 比 v0.11.8 的逐文件事务高一到两个数量级，于是 `index.sqlite3-wal` 停在约 89MB
+    /// （实测 20k/500MB：关闭连接后主库 1,382,166,528B；重建结束时量 `.iris/` 合计
+    /// 1,471,715,296B，差值即尚未截断的 WAL）。
+    ///
+    /// 后果有二：① `.iris/` 体积被 WAL 虚高——预算按「`.iris/` < 文本 ×3」量，量到的却是
+    /// 主库 + WAL；② 进程若在检查点前被杀，这 89MB 会原样留在盘上。
+    ///
+    /// 全量重建后 WAL 里没有任何「尚未落主库」的增量值得保留，`TRUNCATE` 是纯收益。
+    /// 尽力而为：失败不影响结果（索引按铁律 1 可重建）。
+    fn checkpoint_truncate(&self) {
+        let _ = self.conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
+    }
+
     /// `resolve_read_target` 的三种失败处置（`index_file` / `index_file_with` 共用）。
     ///
     /// 返回 `Ok(Ok(path))` = 解析成功；`Ok(Err(outcome))` = 调用方应直接返回该 outcome。
@@ -2846,6 +2863,8 @@ impl Indexer {
         // （跨 4 批）验证了这一点：去掉本行后全部不变量仍成立，而去掉批末校正会红 22 条。
         // v0.11.8：全量重建后归还空闲页（阈值见 maybe_incremental_vacuum）。
         self.maybe_incremental_vacuum();
+        // v0.11.10：批量提交让 WAL 停在历史高水位（实测 20k 约 89MB），重建后截断。
+        self.checkpoint_truncate();
         Ok(self.status())
     }
 
@@ -4330,6 +4349,43 @@ mod tests {
                 assert_eq!(xa, xb, "表 {ta} 第 {i} 行不一致（批大小改变了结果）");
             }
         }
+    }
+
+    /// 重建后 WAL 必须被截断（v0.11.10）。
+    ///
+    /// SQLite 的 WAL 文件只增不减：自动检查点把页搬回主库但不截断文件。`rebuild` 改成
+    /// 200 文件/事务后，单事务写入的页数远高于逐文件事务，WAL 会停在历史高水位——实测
+    /// 20k/500MB 约 89MB（主库 1.382GB vs 量到的 `.iris/` 合计 1.472GB）。`.iris/` 体积
+    /// 预算按「< 文本 ×3」量，量到的却是主库 + WAL，且进程在检查点前被杀时 WAL 原样留盘。
+    ///
+    /// 语料取「刚好跨两个批次（200 + 余数）且单批写入量够大」的形状，使 WAL 高水位可观测；
+    /// 断言重建结束（连接仍打开）时 WAL 已归零。去掉 `checkpoint_truncate` 本条必红。
+    #[test]
+    fn rebuild_truncates_wal() {
+        let v = TempVault::new();
+        // 单篇 ~24KB：200 篇一批 ≈ 5MB 文本 → 单事务写入的页数足够撑出可观测的 WAL。
+        let paragraph = "中文段落 with emoji 😀 and **bold**，用于填充体积。\n\n";
+        let body = paragraph.repeat(360);
+        for i in 0..240 {
+            v.write(
+                &format!("doc{i:03}.md"),
+                &format!("---\ntype: source\ntitle: 文献 {i}\n---\n# 标题 {i}\n\n{body}"),
+            );
+        }
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+
+        let wal = v.root.join(".iris").join("index.sqlite3-wal");
+        let wal_len = fs::metadata(&wal).map(|m| m.len()).unwrap_or(0);
+        assert_eq!(
+            wal_len, 0,
+            "重建后 WAL 应被 TRUNCATE 归零，实际 {wal_len}B（`.iris/` 体积预算量的是主库 + WAL）"
+        );
+
+        // 主库本身必须仍然完整可用（截断 WAL 不得丢已落库的数据）。
+        let status = idx.status();
+        assert_eq!(status.docs, 240);
+        assert!(status.blocks > 240);
     }
 
     /// 重建后的两条不变量（v0.11.10）——与实现无关的直接断言。
