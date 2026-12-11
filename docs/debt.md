@@ -225,7 +225,7 @@
 | B24 | spec §3.5 内部：主题化 3 项 vs 设置面板 5 项 | `spec.md:389` vs `:390` | **已修**（v0.10.1 D1） |
 | B25 | 29 个历史文档无归档 banner（规则 4 只覆盖 4 个 archive 目录） | `check-doc-sync.sh:235`；`docs/m0/*.md` 11 个、`m1a`/`m1b`/`m2`/`m3`/`m3c`/`m3d`/`m3e` 若干 | 本轮修（D1：给 `docs/m0/` 与 `m3c`/`m3d`/`m3e` 的入口文档补 banner；规则 4 扩到这些路径） |
 | B26 | `docs/README.md` 阶段表自身不一致（M2 行不链 results / evidence） | `docs/README.md:25` | **已修**（v0.10.1 D1） |
-| B27 | 证据目录 README 覆盖不齐（12 个版本目录无 README） | `docs/m3/evidence/` | 推 M4（版本收口时统一补；本轮只补 v0.10.1 / v0.10.2） |
+| B27 | 证据目录 README 覆盖不齐（12 个版本目录无 README） | `docs/m3/evidence/` | **已关闭**（v0.11.18：对象随历史证据删除消失，见 docs/README 维护规则 8） |
 | B28 | spec 用内核函数名指代 IPC（`read_doc` / `write_doc` vs `doc_read`） | `spec.md:47`/`:426`/`:495` | **已修**（v0.10.1 D1） |
 | B29 | 重复维护：基线张数 49 处/19 文件、28 步 30+ 处/15 文件、焦点环 4 处、字体承诺 15 处、右栏退出时长 4 处 | 见各文档 | 本轮修（D1：改为引用本台账/单一出处；`design/README.md:107` 的自律推广为维护规则 9） |
 | B30 | 证据目录硬编码 `docs/m3`（M3c/M3d/M3e/M3f 证据全堆在 `docs/m3/`） | `scripts/lib/evidence-out.sh:33` | 本轮修（D1：改为从 `CURRENT_MILESTONE_DIR` 推导） |
@@ -255,7 +255,7 @@
 | C3 | Rust 13 个 >500 行文件（`index.rs` 3808、`view.rs` 2592、`parser.rs` 2372、`commands.rs` 2305、`session.rs` 2183） | 同左 | 推 M5 |
 | C4 | 层级方向无门禁（editor↔shell↔ipc 三条双向值依赖） | `longformViews.ts:29`、`ViewPane.tsx:16`、`exportAssets.ts:8`；`check-boundaries.sh:9-13` | 推 M5（先加门禁再拆） |
 | C5 | 5 组命令分支零测试；`view.create` 的 v0.9.0 缺陷无回归测试 | `App.tsx:2398`/`:2374`/`:2409`/`:2455`/`:1092`/`:2461` | 推 M4 |
-| C6 | 19 个模块零测试（含 `motion.ts`、`recentVaults.ts`、`BoardPane.tsx`、`usePropertiesPanel.ts`） | 见 PLAN 附录 C | 推 M4 |
+| C6 | 19 个模块零测试（含 `motion.ts`、`recentVaults.ts`、`BoardPane.tsx`、`usePropertiesPanel.ts`） | 见 `PLAN-v0.10.1-v0.10.2.md` 附录 C（已删，git tag `v0.10.1`） | 推 M4 |
 | C7 | `SettingsPanel.test.tsx` 几何断言空转 | `SettingsPanel.test.tsx:47-53` | 推 M4 |
 | C8 | `ViewPane` 列宽防抖落盘竞态无测试 | `ViewPane.tsx:188`、`:389` | 推 M4 |
 | C9 | `Registry.plugins_enabled` 只写不读 | `properties.rs:708`（写 `:790`/`:988`） | 接受（ADR-0007/0011 的接缝，v1 后启用） |
