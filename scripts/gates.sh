@@ -4,7 +4,7 @@
 # v0.4.0 的验收档案手抄门禁结论（「fmt 通过 / clippy 零告警 / 358 passed」），
 # 与实测不符（fmt 6 处 diff、clippy 退出 101、实测 357）——因为没有原始输出可核。
 # 本脚本按 CI 同序跑全部门禁，并把**原始 stdout/stderr** 写入
-# docs/m3/evidence/<版本>/gates.txt；验收档案只引用该文件，不再手抄数字。
+# docs/<当前里程碑>/evidence/<版本>/gates.txt（里程碑按 CURRENT_MILESTONE_DIR 推导）；验收档案只引用该文件，不再手抄数字。
 #
 # v0.5.0 自检修的三处：
 #   - 缺省输出曾指向 docs/m2/evidence/v0.4.1/gates.txt，在 v0.5.0 上裸跑会覆盖
@@ -13,7 +13,7 @@
 #   - 汇总块在管道里 exit，退出码被 tee 吞掉 → 永远 0；现用 PIPESTATUS 取真实状态。
 #
 # 用法：bash scripts/gates.sh [--tier <层>] [--out <文件>] [--version <X.Y.Z>] [--list] [--self-test] [--help]
-#   缺省输出到 docs/m3/evidence/v<版本>/gates.txt（版本从版本分支名 branch-vX.Y.Z 或 Cargo 推导）
+#   缺省输出到 docs/<当前里程碑>/evidence/v<版本>/gates.txt（版本从版本分支名 branch-vX.Y.Z 或 Cargo 推导）
 #
 # v0.9.1：六个会调 cargo 的步骤改用 `run --strict`，除退出码外再断言**输出里没有
 # `^warning:` 行**。`cargo clippy -- -D warnings` 只管 rustc 诊断；proc-macro 直接写
@@ -50,7 +50,7 @@ usage() {
                     commit   18 步纯机械检查，秒级，不含可 SKIP 步骤，脏树可跑
                     behavior  9 步需编译/外部依赖的检查（含黄金样例对拍）
                     release  28 步发布门（= commit ∪ behavior ∪ 视觉回归），写证据、拒脏树
-  --out <文件>      输出文件（release 缺省 docs/m3/evidence/v<版本>/gates.txt；
+  --out <文件>      输出文件（release 缺省 docs/<当前里程碑>/evidence/v<版本>/gates.txt；
                     commit / behavior 缺省只输出到终端）
   --version <X.Y.Z> 显式指定版本（缺省从版本分支名 branch-vX.Y.Z 推导，非版本分支回退 Cargo）
   --list            只打印该层的步骤计划（不执行），供 --self-test 与人工核对

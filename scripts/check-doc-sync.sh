@@ -12,6 +12,7 @@
 #    （"S0 施工中" / "分支待从 main 新建" / "待评审确认" 等过期措辞）
 # 3. docs/m2/results.md 必须有「合入与 tag」章节（曾有三处指向不存在的 §4）
 # 4. 归档文档必须带归档 banner（docs/README.md 维护规则 8；含 docs/m3/archive）
+#    —— v0.11.18：规则 3/4 随 M0–M3f 档案删除（维护规则 8 改「历史即删，不归档」）失效，已移除。
 # 5. 已合入的版本分支不得写成活分支
 # 6. 契约指针行（6a：spec.md 紧邻版本）与引用块/表格行的 `spec vX.YY`（6b）
 #    必须等于当前版本
@@ -38,7 +39,7 @@ usage() {
   --self-test  在临时假仓库上验证每条规则都能拦截对应的坏状态
   --help       显示本帮助
 规则：1) spec 版本号一致性  1b) 当前里程碑契约行
-      2) 过期阶段措辞  3) m2 results 合入章节  4) 归档 banner
+      2) 过期阶段措辞
       5) 已合入的版本分支不得写成活分支
       6) 契约指针行（spec.md 紧邻版本）与引用块/表格行的 `spec vX.YY` 必须等于当前版本
       7) 命令注册表 ↔ commands.md（id/可见性/参数/里程碑 + 公共命令术语黑名单）
@@ -431,7 +432,9 @@ PYRULE26
 # 根 README.md 的散文状态行不在范围——解析散文必然脆弱。
 #   · 「已合入 / tag 保留」 ⇒ `git tag --list vX.Y.Z` 必须非空
 #   · 「未合入 / 未打 tag」 ⇒ tag 必须不存在
-#   · 「进行中」            ⇒ 不约束（分支只在本地，CI 拿不到）
+#   · 「进行中」            ⇒ tag 必须**不存在**（v0.11.18 补：v0.11.17 曾在打 tag 后仍写
+#     「进行中」——本规则的反向同型复发。分支状态拿不到不假，但 tag 存在是硬事实，
+#     「进行中 + tag 已存在」必是状态行过期）
 check_status_lines() {
   local root="$1"
   [ -f "$root/docs/roadmap.md" ] || return 0
@@ -486,6 +489,8 @@ for line in sec.group(1).split("\n"):
         problems.append(f"{ver} 标为「已打 tag / tag 保留」但仓库里没有 tag {ver}")
     elif "未打 tag" in status and has_tag:
         problems.append(f"{ver} 标为「未打 tag」但仓库里已有 tag {ver}")
+    elif "进行中" in status and has_tag:
+        problems.append(f"{ver} 标为「进行中」但仓库里已有 tag {ver}（状态行过期，应写「已合入，tag 保留」）")
 
 print(f"roadmap §1.3 分支状态 ↔ git tag：{checked} 行已核对（规则 27）", file=sys.stderr)
 for p in problems:
@@ -566,11 +571,6 @@ check() {
       fail "$entry 仍写着已过期的阶段状态：$hit"
     fi
   done
-
-  # 3) results.md 必须有合入与 tag 章节
-  if [ -f "$root/docs/m2/results.md" ] && ! grep -q '^## 5\. 合入与 tag' "$root/docs/m2/results.md"; then
-    fail "docs/m2/results.md 缺少「## 5. 合入与 tag」章节"
-  fi
 
   # 5) 已合入的版本分支不得写成「活分支」
   #
@@ -676,24 +676,8 @@ check() {
   # 13) roadmap §1.3 分支状态 ↔ git tag（v0.11.4 新增；维护规则 10 此前无门禁）
   check_status_lines "$root"
 
-  # 4) 归档文档必须带归档 banner（规则 8）；目录不存在则跳过。
-  # v0.10.1（debt B25）：判据从「四个 archive 子目录」扩到**全部已收口里程碑目录**——
-  # M0/M1a/M1b/M2/M3/M3c/M3d/M3e 的入口与验收/结果文档此前只有 docs/README 的散文说明，
-  # 单个文件自己读不出「这是历史还是契约」。规则 8 要求归档加 banner，这里把「未迁
-  # archive/ 但已收口」的文件一并纳入。
-  local dir f
-  for dir in \
-    "$root/docs/m0" "$root/docs/m1a" "$root/docs/m1b" "$root/docs/m2" "$root/docs/m3" \
-    "$root/docs/m3c" "$root/docs/m3d" "$root/docs/m3e" \
-    "$root/docs/m1a/archive" "$root/docs/m1b/archive" "$root/docs/m2/archive" "$root/docs/m3/archive"; do
-    [ -d "$dir" ] || continue
-    while IFS= read -r f; do
-      [ -z "$f" ] && continue
-      if ! grep -q '归档说明' "$f"; then
-        fail "$f 缺少归档 banner（docs/README.md 维护规则 8）"
-      fi
-    done < <(find "$dir" -maxdepth 1 -type f -name '*.md' | sort)
-  done
+  # （v0.11.18：原规则 4「归档 banner」随维护规则 8 改「历史即删，不归档」移除——
+  #   归档目录与历史里程碑目录已整体删除，规则失去检查面，留着即死代码。）
 
   if [ "$FAILED" -eq 0 ]; then
     echo "文档同步检查通过（spec ${spec_version}）"
@@ -706,14 +690,12 @@ check() {
 reset_tree() { # reset_tree <根>
   local tmp="$1"
   rm -rf "$tmp/docs"
-  mkdir -p "$tmp/docs/m2/archive" "$tmp/docs/m1a/archive" "$tmp/docs/m1b/archive" \
-    "$tmp/docs/m3" "$tmp/docs/m3c" "$tmp/$CURRENT_MILESTONE_DIR"
+  mkdir -p "$tmp/docs/m3" "$tmp/docs/m3c" "$tmp/$CURRENT_MILESTONE_DIR"
   # 与真实 spec.md 同构：第 1 行标题、第 2 行空行、第 3 行版本行
   printf '# 设计规约\n\n> v9.99 · 2026-12-04 · 状态：冻结\n' >"$tmp/docs/spec.md"
   printf '# docs\n\n| [spec.md](spec.md) | 契约（v9.99） |\n' >"$tmp/docs/README.md"
   printf '# root\n\n- spec v9.99\n- 当前阶段入口：M3d（v0.8.0）S0–S2 完成\n' >"$tmp/README.md"
   printf '# platforms\n\n> 交付状态：v0.7.1 施工中\n' >"$tmp/docs/platforms.md"
-  printf '# results\n\n> **归档说明**：历史记录\n\n## 5. 合入与 tag\n' >"$tmp/docs/m2/results.md"
   printf '# roadmap\n\n| v0.5.0 | M3 | `v0.5.0`（已合入，tag 保留） |\n' >"$tmp/docs/roadmap.md"
   # 历史里程碑：旧 spec 版本，必须放行
   printf '# m3 入口\n\n> **归档说明**：历史记录\n> 状态：S0–S7 完成（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
@@ -730,9 +712,6 @@ reset_tree() { # reset_tree <根>
   printf '# M3d 结果\n\n## 1. 性能基线\n' >"$tmp/$CURRENT_MILESTONE_DIR/results.md"
   mkdir -p "$tmp/docs/design"
   printf '# 砚\n\n> 依据 [spec §3.5](../spec.md) 视觉契约（v9.99）\n' >"$tmp/docs/design/README.md"
-  printf '# a\n\n> **归档说明（v0.4.0）**：历史记录\n' >"$tmp/docs/m2/archive/a.md"
-  printf '# b\n\n> **归档说明（v0.2.1）**：历史记录\n' >"$tmp/docs/m1a/archive/b.md"
-  printf '# c\n\n> **归档说明（v0.3.1）**：历史记录\n' >"$tmp/docs/m1b/archive/c.md"
 }
 
 self_test() {
@@ -754,7 +733,7 @@ self_test() {
 
   local cur="$tmp/$CURRENT_MILESTONE_DIR"
 
-  # 基线：一致状态放行（历史里程碑写旧版本也放行；docs/m3/archive 不存在应跳过）
+  # 基线：一致状态放行（历史里程碑写旧版本也放行）
   expect "一致状态放行（含历史里程碑旧 spec 版本）" pass
 
   # 规则 1：spec 版本号
@@ -828,11 +807,6 @@ self_test() {
   printf '# m3c 入口\n\n> **归档说明**：历史记录\n> 契约：[spec.md](../spec.md)（v9.90）\n> S3 交付完成，待评审确认\n' >"$tmp/docs/m3c/README.md"
   expect "规则 2 历史里程碑 m3c 过期措辞放行" pass
 
-  # 规则 3：results 合入章节
-  reset_tree "$tmp"
-  printf '# results\n\n> **归档说明**：历史记录\n\n## 4. 其它\n' >"$tmp/docs/m2/results.md"
-  expect "results.md 缺合入与 tag 章节被拦截" fail
-
   # 规则 5：已合入分支不得写成活分支
   reset_tree "$tmp"
   printf '# m3d 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支 `v0.5.0`（自 `main` 新建），版本 0.5.0\n' >"$cur/README.md"
@@ -842,16 +816,6 @@ self_test() {
   printf '# m3d 入口\n\n> 契约：[spec.md](../spec.md)（v9.99）\n> 分支 `branch-v0.5.0`（自 `main` 新建），版本 0.5.0\n' >"$cur/README.md"
   expect "规则 5 已合入分支（branch- 前缀）写成活分支" fail
   reset_tree "$tmp"
-
-  # 规则 4：归档 banner（含 docs/m3/archive）
-  reset_tree "$tmp"
-  mkdir -p "$tmp/docs/m3/archive"
-  printf '# s0\n\n> 所属：M3\n' >"$tmp/docs/m3/archive/s0.md"
-  expect "docs/m3/archive 缺归档 banner 被拦截" fail
-  reset_tree "$tmp"
-  mkdir -p "$tmp/docs/m3/archive"
-  printf '# s0\n\n> **归档说明（v0.5.0）**：历史记录\n' >"$tmp/docs/m3/archive/s0.md"
-  expect "docs/m3/archive 带归档 banner 放行" pass
 
   # —— 规则 7 / 8 / 9 的定点自检（v0.10.1）——
   # 规则 7：注册表与 commands.md 的 id / 可见性 / 参数 / 里程碑；术语黑名单 + 待改清单腐化。
@@ -1011,6 +975,26 @@ MD
   FAILED=0; check_event_registry "$r11" || true
   if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 25 事件缺失被拦截"; else echo "自检失败：规则 25 事件缺失未被拦截" >&2; exit 1; fi
 
+
+  # —— 规则 27：roadmap §1.3 分支状态 ↔ git tag（需要真 git 仓 + tag）——
+  local r27="$tmp/r27"
+  mkdir -p "$r27/docs"
+  printf '# roadmap\n\n### 1.3 版本与里程碑映射\n\n| 产品版本 | 阶段 | 分支名 |\n|---|---|---|\n| v0.5.0 | M3 | `v0.5.0`（已合入，tag 保留） |\n\n## 2. 发布标准\n' >"$r27/docs/roadmap.md"
+  git -C "$r27" init -q
+  git -C "$r27" -c user.email=selftest@local -c user.name=selftest commit -q --allow-empty -m init
+  git -C "$r27" tag v0.5.0
+  FAILED=0; check_status_lines "$r27" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 27 一致态放行"; else echo "自检失败：规则 27 一致态被误拦" >&2; exit 1; fi
+  sed_i_7 's/（已合入，tag 保留）/（进行中）/' "$r27/docs/roadmap.md"
+  FAILED=0; check_status_lines "$r27" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 27「进行中」但 tag 已存在被拦截"; else echo "自检失败：规则 27「进行中 + tag 已存在」未被拦截" >&2; exit 1; fi
+  sed_i_7 's/（进行中）/（未打 tag）/' "$r27/docs/roadmap.md"
+  FAILED=0; check_status_lines "$r27" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 27「未打 tag」但 tag 已存在被拦截"; else echo "自检失败：规则 27「未打 tag + tag 已存在」未被拦截" >&2; exit 1; fi
+  git -C "$r27" tag -d v0.5.0 >/dev/null
+  sed_i_7 's/（未打 tag）/（已合入，tag 保留）/' "$r27/docs/roadmap.md"
+  FAILED=0; check_status_lines "$r27" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 27「tag 保留」但 tag 不存在被拦截"; else echo "自检失败：规则 27「tag 保留 + tag 不存在」未被拦截" >&2; exit 1; fi
 
   trap - EXIT
   rm -rf "$tmp"
