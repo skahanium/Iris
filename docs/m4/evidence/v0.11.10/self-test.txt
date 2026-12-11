@@ -1,0 +1,8 @@
+自检通过：发布层 28 步（实测 28）
+自检通过：跳过段名对拍（docs/m4/evidence/v0.11.10/gates.txt 尚未入库）
+自检通过：commit ∩ behavior = ∅
+自检通过：commit ∪ behavior ∪ {视觉回归} = release
+自检通过：commit 层不含可 SKIP 步骤
+自检通过：未知层 exit 2
+自检通过：changed-tier.sh 自检（34+1 条路径归类断言）
+门禁分层自检全部通过
