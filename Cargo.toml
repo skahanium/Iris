@@ -3,7 +3,7 @@ members = ["crates/iris-core", "src-tauri"]
 resolver = "2"
 
 [workspace.package]
-version = "0.11.14"
+version = "0.11.15"
 edition = "2024"
 
 [workspace.dependencies]

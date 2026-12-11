@@ -146,6 +146,48 @@ evidence_guard_clean_tree() {
   fi
 }
 
+# ── 机器负载守卫（debt G14，v0.11.15）────────────────────────────────────
+#
+# 假回归的根因是「测量时机器在忙」。v0.11.10 验收时 Spotlight 在扫 5GB 实验语料、
+# 门禁余热未退，8 个用例一致慢 10–20%——包括该版根本没碰的 `tag_filter_2k`。
+#
+# 两件事，分工不同：
+#   1) `evidence_loadavg_line` —— 把 1/5/15 分钟负载写进证据头。**不拦任何东西**，
+#      读者能看出这次是否干净。这是主要手段：负载信号本身有噪声（本机实测 20k 视图
+#      p95 随起始负载单调上升：2.24 → 6.167ms、2.65 → 6.393ms、2.92 → 6.662ms，
+#      但区间重叠），硬阈值只能兜底明显饱和的情况。
+#   2) `evidence_guard_machine_idle` —— 1 分钟负载超过核数一半时**拒绝跑**，
+#      `IRIS_ALLOW_BUSY=1` 显式接受；阈值可用 `IRIS_PERF_LOAD_MAX` 调整。
+#
+# **它抓不到的那一类**（如实记录）：v0.11.13 的 20k 视图比 v0.11.9 入库证据高 10–21%，
+# 但把 v0.11.10 的树切过来同刻重测数字一致——差值来自一周内的机器状态漂移，与负载无关。
+# 能证伪「回归」的只有**同一时刻的 A/B 对照**（见 v0.11.13 result.md §6）。
+#
+# 用法（ROOT 定义并 source 本文件之后）：
+#   evidence_guard_machine_idle || exit 2
+#   { ...; evidence_meta_lines; evidence_loadavg_line; ... } >"$SUMMARY"
+
+evidence_loadavg_line() {
+  local la
+  la="$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | tr -s ' ' | sed 's/^ //; s/ $//' | tr ' ' '/')"
+  echo "loadavg=${la:-unknown}"
+}
+
+evidence_guard_machine_idle() {
+  local ncpu max load1
+  ncpu="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+  max="${IRIS_PERF_LOAD_MAX:-$((ncpu / 2))}"
+  load1="$(sysctl -n vm.loadavg 2>/dev/null | awk '{print int($2)}')"
+  # 拿不到负载（Linux 等）就不拦，只由 evidence_loadavg_line 记 unknown。
+  [ -n "$load1" ] || return 0
+  if [ "$load1" -gt "$max" ] && [ "${IRIS_ALLOW_BUSY:-0}" != "1" ]; then
+    echo "拒绝在忙碌的机器上跑性能证据：1 分钟负载 ${load1} > 阈值 ${max}（核数 ${ncpu} 的一半）。" >&2
+    echo "等负载降下来，或用 IRIS_ALLOW_BUSY=1 显式接受；阈值可用 IRIS_PERF_LOAD_MAX 调整。" >&2
+    echo "注意：这只兜底明显饱和的情况——负载信号有噪声，判定回归请做同一时刻的 A/B 对照。" >&2
+    return 2
+  fi
+}
+
 # 打印 head / branch / tree / dirty 四行（追加到证据摘要里）。
 # dirty 取**开始时**的状态（IRIS_DIRTY_AT_START）；未跑过守卫时现取。
 evidence_meta_lines() {

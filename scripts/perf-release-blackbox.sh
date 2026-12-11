@@ -30,6 +30,8 @@ APP="$ROOT/target/release/iris-app"
 . "$ROOT/scripts/lib/evidence-out.sh"
 # v0.11.7：脏树守卫——证据必须绑定到已入库的树（IRIS_ALLOW_DIRTY=1 显式接受）。
 evidence_guard_clean_tree || exit 2
+# v0.11.15：机器负载守卫（debt G14）。
+evidence_guard_machine_idle || exit 2
 OUT="$(evidence_out perf-release-blackbox)"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
@@ -193,6 +195,7 @@ PY
 release 黑盒端到端计时（2k docs；真实 UI 打开路径；零钩子构建）
 date=$DATE
 $(evidence_meta_lines)
+$(evidence_loadavg_line)
 binary_sha256=$BIN_SHA
 vault_sha256=$VAULT_SHA
 window_ms=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["window_ms"])' "$OUT/release-cold.json")
@@ -210,6 +213,7 @@ else
 release 黑盒端到端计时：PARTIAL/SKIP
 date=$DATE
 $(evidence_meta_lines)
+$(evidence_loadavg_line)
 probe_rc=$PROBE_RC
 probe=$PROBE_JSON
 

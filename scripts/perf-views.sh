@@ -60,11 +60,15 @@ TARGET="$OUT/views-perf.txt"
 # 证据的 head= 必然指向被测代码入库之前的提交（evidence-out.sh 注释记的同一类问题）。
 # IRIS_ALLOW_DIRTY=1 显式接受（输出会盖 dirty=yes）。
 evidence_guard_clean_tree || exit 2
+# v0.11.15：机器负载守卫（debt G14）。假回归的根因是「测量时机器在忙」——
+# v0.11.10 验收时 Spotlight 在扫 5GB 实验语料 + 门禁余热未退，8 个用例一致慢 10–20%。
+evidence_guard_machine_idle || exit 2
 
 {
   echo "视图查询与 tag: 过滤性能门（spec §4.1：2k p95<50ms / 20k p95<200ms）"
   echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   evidence_meta_lines
+  evidence_loadavg_line
   echo "profile=release"
   echo "threads=1"
   cargo test --release -p iris-core --test view_perf view_query_2k_p50_p95 -- --ignored --nocapture --test-threads=1

@@ -59,6 +59,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
 evidence_guard_clean_tree || exit 2
+# v0.11.15：机器负载守卫（debt G14）——冷启动 / 输入 P95 对机器是否空闲极敏感。
+evidence_guard_machine_idle || exit 2
 PROFILE="${IRIS_PERF_PROFILE:-debug}"
 LINKS="${IRIS_PERF_LINKS:-sparse}"
 if [ "$PROFILE" != "debug" ] && [ "$PROFILE" != "release" ]; then
@@ -230,6 +232,7 @@ cat >"$OUT/perf-gui.txt" <<EOF
 GUI 性能（${PROFILE}，测试钩子）
 date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 $(evidence_meta_lines)
+$(evidence_loadavg_line)
 machine=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown) / $(sw_vers -productVersion 2>/dev/null || echo unknown)
 profile=$PROFILE
 fixture_links=${LINKS}

@@ -136,6 +136,14 @@
   （它记录的是当时门禁的真实输出，含那 3 行嵌套标题）。
 - 处置：**接受**。
 
+### 0.13 v0.11.15 建点偏离：未从 `main` 新建（record）
+
+- 从 `main` 的 HEAD（`9b596ba`，即 v0.11.14 的合入提交）新建 `branch-v0.11.15`。
+- **等价性论证**：本版是对 v0.11.10–v0.11.13 验收中反复踩到的假回归问题的补丁修复，
+  从 `main` 的 HEAD 建分支与「先合入再开分支」逐字节等价。
+- **代价**：v0.11.15 跑完整 28 步发布门并打 tag。
+- 处置：**接受**。
+
 ## A 类 · 契约违反型（27 项）
 
 | # | 项 | 证据 | 处置 |
@@ -274,7 +282,7 @@
 | G11 | 自检夹具缺口（B32）与 `changed-tier.sh --self-test` 无人调用（B33） | 同左 | **已修**（v0.10.1 D3） |
 | G12 | **commit 层有未声明的外部依赖，干净 runner 上必红**：`cargo clippy --locked --all-targets` 在 workspace 上会编译 `iris-app`，而 tauri-codegen 校验 `bundle.resources` 的 `../deps/fonts`——`deps/` 是 gitignore 的随包物，`ci.yml:82-88` 的 deps 缓存挂在 `if: behavior == 'true'` 且**在 commit 层之后**，所以任何 commit-only 变更（纯文档 / 纯脚本）在干净 runner 上都在这一步 exit 1。铁律 10 称 commit 层「纯机械、秒级、**不含任何可 SKIP 的步骤**」，实际有未声明的外部依赖。**实测**：`deps/` 不存在时报 `resource path ../deps/fonts doesn't exist` 后 build failed | `gates.sh` 的 `cargo clippy` 步、`src-tauri/tauri.conf.json` 的 `bundle.resources`、`ci.yml:82-88` | **已修**（v0.11.6）：commit 层收窄为 `cargo clippy -p iris-core --locked --all-targets`。收窄同时让 commit 层真正「秒级」（全 workspace clippy 要编译整个 Tauri 壳）。**残余（如实记录）**：`src-tauri`（`ipc.rs` / `main.rs` / `audit.rs` 三个薄胶水文件）的 clippy **lint** 不被任何层覆盖，只剩 behavior 层「Tauri 构建（debug --no-bundle）」的编译检查。不能新增 behavior 步骤补上——那会让 release 从 28 步变 29 步，破坏「28 步一步不动」的活断言。若将来要补：把 `cargo clippy -p iris-app` 折进既有「Tauri 构建」步骤（步骤名不变、步数不变），代价是该步骤的 `--strict` 零 warning 断言会同时覆盖 clippy 与 tauri build 两段输出 |
 | G13 | **M4 DoD「连续一周只使用 Iris」未达成**：`docs/m4/dogfood.md` 只有第 1 天（2026-12-10，即功能开发当天），「发现问题 / 改进点」两栏均为「无（待记录）」，汇总五维全为「待评」 | `docs/m4/dogfood.md`、`docs/roadmap.md:96` | 补齐 7 天真实使用日志；ADR-0036 / ADR-0037 的全部重估触发都以 dogfood 反馈为条件，M4 内无法验证 |
-| G14 | **perf 脚本无机器负载守卫，会产出假回归**（v0.11.10 新增）：`perf-views.sh` / `perf-gui.sh` 有脏树守卫（保证 `head=` 指向被测代码），但**都不检查机器是否空闲**。实测：v0.11.10 验收时 `perf-views.sh --full` 在 behavior 层门禁结束 39 秒后启动，当时 load average 3.2–4.3，**8 个用例一致慢 10–20%**——包括 v0.11.10 根本没碰的 `tag_filter_2k`（+15%，走 `file_list` + `tags_by_path`）。空闲后重测两轮全部回到 v0.11.9 水平（`view_query_no_limit_20k` p95 20.22ms → 16.98 / 17.10ms）。只看首次数据就会把一次不存在的回归写进证据 | `scripts/perf-views.sh`、`scripts/perf-gui.sh` | 推 M4：在两者开头加「load average 低于阈值 + 重试 N 次」守卫，或在证据里强制记录 `loadavg=` 并要求两轮取中位数。v0.11.10 验收按后一种做法手工执行（被污染的那轮不入库） |
+| G14 | ~~**perf 脚本无机器负载守卫，会产出假回归**~~ | `scripts/perf-views.sh`、`scripts/perf-gui.sh`、`scripts/perf-release-blackbox.sh`、`scripts/lib/evidence-out.sh` | **已修**（v0.11.15）：`evidence-out.sh` 加两个共享函数——`evidence_loadavg_line`（把 1/5/15 分钟负载写进证据头，**不拦任何东西**，读者能看出这次是否干净）与 `evidence_guard_machine_idle`（1 分钟负载超过核数一半时拒绝跑，`IRIS_ALLOW_BUSY=1` 显式接受，阈值可用 `IRIS_PERF_LOAD_MAX` 调整）；三条 perf 脚本全部接线。**此前记的「没改脚本，因为那会动发布门的命令」是错的**：门禁唯一调用的 perf 脚本是 `perf-headless.sh`（「基准可编译」步骤），这三条在 28 步里出现次数为 0，只在 `gates.sh` 注释里被提到。**残余（如实记录）**：负载信号有噪声（本机实测 20k 视图 p95 随起始负载单调上升：2.24 → 6.167ms、2.65 → 6.393ms、2.92 → 6.662ms，但区间重叠），硬阈值只能兜底明显饱和的情况；**能证伪「回归」的只有同一时刻的 A/B 对照**（v0.11.13 的 20k 视图比 v0.11.9 入库证据高 10–21%，但把 v0.11.10 的树切过来同刻重测数字一致——差值来自机器状态漂移，与负载无关，见 v0.11.13 result.md §6） |
 
 ## ADR 重估触发（37 个 ADR 的 46 条触发，逐条判定；ADR-0030 含两条，ADR-0034–0037 各三条）
 
