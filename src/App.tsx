@@ -2810,6 +2810,20 @@ export default function App() {
     };
   }, [openTabs.length, selected, sidebarCollapsed, panelOpen, narrow]);
 
+  // v0.11.16 诊断：只上三个 useMemo，隔离「props 稳定化使视觉基线偏离」的根因。
+  const treeEntries = useMemo(
+    () => fileEntries.filter((e) => !viewPaths.has(e.rel_path)),
+    [fileEntries, viewPaths],
+  );
+  const treeWarnings = useMemo(
+    () => [...(vault?.warnings ?? []), ...fileWarnings],
+    [vault, fileWarnings],
+  );
+  const docPaths = useMemo(
+    () => (vault?.docs ?? []).map((d) => d.rel_path),
+    [vault],
+  );
+
   return (
     <div
       className={styles.app}
@@ -2866,9 +2880,9 @@ export default function App() {
           {vault ? (
             <FileTree
               key={vault.root}
-              entries={fileEntries.filter((e) => !viewPaths.has(e.rel_path))}
+              entries={treeEntries}
               folders={fileFolders}
-              warnings={[...vault.warnings, ...fileWarnings]}
+              warnings={treeWarnings}
               rootName={vault.name}
               vaultRoot={vault.root}
               selected={selected}
@@ -3238,7 +3252,7 @@ export default function App() {
                 state={properties.state}
                 loadError={properties.loadError}
                 busy={properties.busy}
-                docPaths={(vault?.docs ?? []).map((d) => d.rel_path)}
+                docPaths={docPaths}
                 onCommit={(key, value) => properties.commit(key, value)}
                 onChooseType={(type) => properties.chooseType(type)}
               />
