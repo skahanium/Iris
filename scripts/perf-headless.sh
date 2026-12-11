@@ -19,6 +19,12 @@
 #
 # 口径：release（debug 下 SQLite 未优化，不代表用户构建）；单线程
 # （并行会互相抢 CPU 造成假回归，与 perf-views.sh 同口径）。
+#
+# **本脚本的子段标题用 `--- ` 而非 `=== `（v0.11.14）**：门禁的每个步骤打印 `=== <名> ===`，
+# 而 `gates.sh --self-test` 用 `grep '^=== '` 从已入库的 gates.txt 提取「发布层段名序列」
+# 做逐字对拍。本脚本作为「基准可编译」步骤的命令，此前自己打印 `=== … ===`，被自检当成了
+# 3 个额外步骤（31 vs 28）——v0.11.7 换命令时引入，v0.11.13 入库 gates.txt 才暴露
+# （此前各版本都没入库 gates.txt，自检一直走「跳过段名对拍」分支）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,13 +36,13 @@ echo "rustc=$(rustc --version 2>/dev/null || echo unknown)"
 
 # —— 1. 内核基准：保存 p95（30k 长文 / 带 ID / 1000 条入链 hub）+ 查询 p95 + 索引体积
 echo
-echo "=== cargo bench -p iris-core --bench m0 ==="
+echo "--- cargo bench -p iris-core --bench m0 ---"
 cargo bench --locked -p iris-core --bench m0
 
 # —— 2. 视图查询：2k 四项（limit:200 / 无 limit / backlinks / DSL 全量 / tag: 过滤）
 # 20k 三项不在此（见文件头「范围」）。
 echo
-echo "=== view_perf 2k（--ignored --nocapture --test-threads=1）==="
+echo "--- view_perf 2k（--ignored --nocapture --test-threads=1）---"
 for t in \
   view_query_2k_p50_p95 \
   view_query_no_limit_2k_p50_p95 \
@@ -50,7 +56,7 @@ done
 
 # —— 3. 全文检索：FTS（≥3 标量）/ 短查询 LIKE 回退（1–2 标量）/ 多段
 echo
-echo "=== search_2k_p95_budget（--ignored --nocapture）==="
+echo "--- search_2k_p95_budget（--ignored --nocapture）---"
 cargo test --locked --release -p iris-core --test search search_2k_p95_budget -- \
   --ignored --nocapture
 

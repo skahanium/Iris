@@ -66,7 +66,18 @@ iris-core 全量测试        305 + 各集成测试全绿
 
 两项已剔除，`attach_links` 上方留了注释说明。
 
-## 4. 已知残余
+## 4. 明确不做（v0.11.14 补记）
+
+本节是**补记**：三项「不做」的理由此前只写在 `roadmap.md` §1.3 的 v0.11.11 行与提交
+`0c1f8e5` 的信息里，本文件漏了。已核对：内容与那两处一致，未改动任何已记录的数字。
+
+| 项 | 不做的理由 |
+|---|---|
+| 字体 `OnceLock` 缓存（`pdf.rs` 每次导出重载 ~43MB 字体） | 会给「导出中途改 `IRIS_FONTS`」留一个静默用错字体的口子，而 PDF 导出 264ms / 预算 10s，余量 40× |
+| `resolve_doc_link` / `materialize_one` 的 HashMap 记忆化 | 为非预算路径加 `RefCell` 状态；真正的浪费已被「`parse_doc` 挪到两条早退之后」消掉——无 `#^id` fragment 的普通跨文档链接此前白解析一次整篇 |
+| 合并 3 个 AST 遍历（`collect_links` / `collect_dialect_inlines` / `collect_nested_headings`） | 去掉 `value.clone()` 后遍历只剩指针追踪，30k 字文档约省 100µs，而保存 p95 是 16.5ms / 预算 100ms——为 0.6% 重排三个函数不划算 |
+
+## 5. 已知残余
 
 - v0.11.7–v0.11.11 都**没有独立的 release 证据**；按 debt §0.5 的先例，本轮序列收口时
   只给末端版本打 tag。
