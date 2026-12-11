@@ -289,7 +289,7 @@
 
 - 日期：2026-12-04
 - 状态：接受
-- 背景：ADR-0013 把注册表编辑 UI 的重估时点定在 M3。S0 的真实长文 dogfood（[痛点清单](m3/evidence/v0.5.0/s0-dogfood-painlog.md)）写完整篇综述，`iris.yaml` 一次写定（report/source/term 三类型）后未再修改，未出现手编阻塞痛点。
+- 背景：ADR-0013 把注册表编辑 UI 的重估时点定在 M3。S0 的真实长文 dogfood（痛点清单 `m3/evidence/v0.5.0/s0-dogfood-painlog.md`，档案已按 docs/README 维护规则 8 删除，见 git tag `v0.5.0`）写完整篇综述，`iris.yaml` 一次写定（report/source/term 三类型）后未再修改，未出现手编阻塞痛点。
 - 选项：
   - A. 仍排期薄壳（防患未然）
   - B. 后移 M4+，维持手编 + `INVALID_REGISTRY` 校验提示工作流

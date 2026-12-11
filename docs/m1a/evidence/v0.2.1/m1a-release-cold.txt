@@ -1,6 +1,0 @@
-release 黑盒端到端计时：PARTIAL/SKIP
-date=2026-11-29T16:18:11Z
-probe_rc=2
-probe={"ok":false,"window_ms":-1.0,"reason":"no_focused_editor"}
-原因：AX 未找到已打开文档的聚焦文本区，或 UI 打开路径失败；需检查辅助功能权限与窗口焦点。
-ok=false

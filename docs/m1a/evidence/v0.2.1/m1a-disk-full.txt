@@ -1,5 +1,0 @@
-S5 磁盘满检查（8MB HFS+ 小卷）
-status=PASS
-小写入成功 → 16MB 写入失败 → 原文件 hash 不变 → 临时文件清理
-date=2026-11-29T16:21:02Z
-ok=true

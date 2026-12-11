@@ -4,12 +4,9 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：**M1a、M1b、M2、M3（macOS）技术验收通过**（v0.2.0–v0.2.6 / v0.3.0–v0.3.1 / v0.4.0–v0.4.2 / v0.5.0，v0.5.1 为 M3 收口补丁、v0.5.2 为收口补丁二）；M3b（v0.6.0–v0.6.2）已合入 `main` 并打 tag；M3c（v0.7.0–v0.7.4 已合入并打 tag）；M3d（v0.8.0–v0.8.1 已合入并打 tag）；M3e（v0.9.0 设计兑现，已合入并打 tag）；补丁 v0.9.1 已合入并打 tag；M3f（v0.10.0–v0.10.2）已合入并打 tag；**M4（v0.11.0–v0.11.3 已合入、未打 tag；v0.11.4–v0.11.6 已合入并打 tag；v0.11.7–v0.11.12 已合入、未打 tag；v0.11.13 / v0.11.14 / v0.11.15 / v0.11.16 已合入并打 tag）**；spec v0.48
+- 状态：M0–M3f 已收口；M4（打磨）收口中；spec v0.48。版本与里程碑状态的唯一记载见 [docs/roadmap.md §1.3](docs/roadmap.md)
 - 文档入口：[docs/README.md](docs/README.md)
-- M0 施工方案：[docs/m0/README.md](docs/m0/README.md)
-- M1a 收口入口：[docs/m1a/README.md](docs/m1a/README.md)（施工记录已归档）
-- M2 入口：[docs/m2/README.md](docs/m2/README.md)（分步计划 [plan](docs/m2/plan.md)、验收 [acceptance](docs/m2/acceptance.md)）
-- 当前阶段入口：**M3（长文与导出，v0.5.0）已收口**——[docs/m3/README.md](docs/m3/README.md)、分步计划 [docs/m3/plan.md](docs/m3/plan.md)、验收 [acceptance](docs/m3/acceptance.md)、结果 [results](docs/m3/results.md)
+- 当前阶段入口：M4（打磨）——[docs/m4/README.md](docs/m4/README.md) · [plan](docs/m4/plan.md) · [dogfood](docs/m4/dogfood.md)
 - 协作须知：[AGENTS.md](AGENTS.md)
 
 ## 是什么

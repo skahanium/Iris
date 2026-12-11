@@ -1,4 +1,0 @@
-S5 性能记录（E1）
-2k md + 100 附件 file_list 响应见 m1a-s5-browser.jsonl 的 files_refreshed.ms
-预算口径：清单刷新 1s 内可见（S5 §4.4）；查询本身远低于该口径
-result = pass

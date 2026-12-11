@@ -1,8 +1,0 @@
-M1b DoD（curated）2026-12-01T14:55:43Z
-docs_on_disk=120
-index_docs=121     # 120 文献 + README
-properties_lit000=9
-search_query=注意力机制
-search_results=50  # limit
-rename_20=scripts/accept-m1b-rename.sh
-性质=人工构造 acceptance corpus，非真实个人 dogfood；真实 DoD 为 PARTIAL

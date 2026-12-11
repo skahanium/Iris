@@ -1,6 +1,0 @@
-Phase C 性能记录（2k 文档）
-command = cargo test -p iris-core --lib link_candidates_2k_perf_budget -- --ignored --nocapture
-2k rebuild = 742.2 ms
-link_candidates avg (20 次, limit 20) = 2.42 ms
-budget = 50 ms（输入延迟硬门槛的搜索代理口径）
-result = pass

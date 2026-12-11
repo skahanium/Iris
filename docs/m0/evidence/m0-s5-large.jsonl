@@ -1,6 +1,0 @@
-{"data":{"doc":"A.md","hook":true,"input":false,"perf":false,"vault":"/tmp/iris-large/vault"},"elapsed_ms":348,"pid":71465,"step":"app_started"}
-{"data":{"errors":[],"ready":["index.progress","doc.changed","index.error","index.ready","docs.changed"]},"elapsed_ms":349,"pid":71465,"step":"listeners_ready"}
-{"data":{"blocks":551887,"docs":2},"elapsed_ms":359,"pid":71465,"step":"index_ready"}
-{"data":null,"elapsed_ms":361,"pid":71465,"step":"vault_opened"}
-{"data":{"mb":20,"path":"A.md"},"elapsed_ms":363,"pid":71465,"step":"large_doc_prompt"}
-{"data":null,"elapsed_ms":1442,"pid":71465,"step":"editor_ready"}

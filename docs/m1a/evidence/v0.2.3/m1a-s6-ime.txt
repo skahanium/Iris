@@ -1,8 +1,0 @@
-S6 IME 回归（E1，真实中文输入法组合态）
-A1 组合态 Esc：取消组合、拼音不上屏、不触发命令面板 → m1a-s6-ime-composing.png
-A2 组合态 Enter：不产生块分隔（拆分语义不误触），ID 仍在块尾且唯一
-A3 组合态 Backspace 后：ID 保持、正文不丢（组合结束补仲裁）
-A4 组合结束后 Enter 拆分 ID 留前半；Backspace 合并保留前块 ID
-A5 组合态 [[：不出现 completion_opened marker；补全正例由单测覆盖
-恢复路径：组合取消用 Esc；上屏后编辑规则与普通态一致。
-ok=true

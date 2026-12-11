@@ -17,7 +17,7 @@
 - **外壳**：「砚」token 骨架、文件树、命令驱动的编辑与保存、⌘P、⌘K 命令面板骨架、状态栏。
 - **DoD**：完成一次真实使用（打开文件夹 → 写一篇中文纯文本笔记 → 保存 → 退出重开，内容与索引一致）；kill -9 崩溃测试无半截文件。连续多日 dogfood 放在 M4。
 - **演示**：打开文件夹 → 新建中文笔记 → 搜索 → 退出重开，内容与索引一致。
-- **状态（2026-11-27）**：macOS 验收通过（[M0 acceptance](m0/acceptance.md)）；Windows 全部实测后置 v1.1，连续 dogfood 后置 M4。
+- **状态（2026-11-27）**：macOS 验收通过；Windows 全部实测后置 v1.1，连续 dogfood 后置 M4。（验收档案已按 docs/README 维护规则 8 删除，见 tag `m0-macos`）
 
 ### M1a · 身份与链接（规模 M · v0.2.0，补丁 v0.2.1–v0.2.6）
 
@@ -26,14 +26,14 @@
 - **DoD**：完成一次真实摘录工作流（从文献块引用到自己笔记，反链两端可见）；至少 20 条真实链接/反链往返；R1 无头语料全绿。
 - **风险**：R1 为第一验证点（已于 S0 验证关闭，[ADR-0004](decisions.md)）；回退预案不再启用。
 - **前置**：6 屏静态设计基线先评审（见 §1.2）。
-- **状态（2026-11-30）**：S0–S6 技术验收通过；v0.2.1 收口后，v0.2.2 主壳被 v0.2.3 取代；v0.2.3 完成 titlebar overlay、侧栏双工具条与 `folder.create`；v0.2.4 完成顶栏/文件树/浮层的视觉与交互精修；v0.2.5 完成进入 M1b 前的地基收口（NFC 身份键、symlink 不跟随、写入元数据、会话竞态、strict 性能门禁与 20k/500MB 实测）；v0.2.6 为自检补丁，修正原子写复制旧 mtime 的索引对账风险并补 NFC 回退测试。v0.2.0–v0.2.5 tag 保持不动。验收见 [M1a acceptance](m1a/acceptance.md) 与 [results](m1a/results.md)；施工记录已归档到 [m1a/archive/](m1a/archive/)。**真实个人 dogfood 顺延 M4**；S6-1/2 为 curated corpus demo（PARTIAL），release 冷启动亦为 PARTIAL（不以 debug 冒充）。
+- **状态（2026-11-30）**：S0–S6 技术验收通过；v0.2.1 收口后，v0.2.2 主壳被 v0.2.3 取代；v0.2.3 完成 titlebar overlay、侧栏双工具条与 `folder.create`；v0.2.4 完成顶栏/文件树/浮层的视觉与交互精修；v0.2.5 完成进入 M1b 前的地基收口（NFC 身份键、symlink 不跟随、写入元数据、会话竞态、strict 性能门禁与 20k/500MB 实测）；v0.2.6 为自检补丁，修正原子写复制旧 mtime 的索引对账风险并补 NFC 回退测试。v0.2.0–v0.2.5 tag 保持不动。**真实个人 dogfood 顺延 M4**；S6-1/2 为 curated corpus demo（PARTIAL），release 冷启动亦为 PARTIAL（不以 debug 冒充）。（验收/结果档案已按 docs/README 维护规则 8 删除，见 git tag `v0.2.x`）
 
 ### M1b · 属性、搜索与改链（规模 M · v0.3.0）
 
 - **内核**：frontmatter 与类型注册表、属性读写与校验（`property.set` 归此）、FTS5 全文检索、rename/move + 全库改链。
 - **外壳**：属性面板、⌘⇧F 搜索面板、重命名/移动命令；附件清单继续只读展示，不参与正文索引。
 - **DoD**：文献库开始可用（≥100 条真实文献带属性；若只有 curated 语料则标 PARTIAL，不冒充真实 dogfood）；同一文件重命名 20 次无断链；`property.set` 与命令目录一致。
-- **状态（2026-12-01）**：S0–S6 完成，M1b（macOS）技术验收通过；DoD 真实文献为 PARTIAL/curated，release 冷启动 PARTIAL；`v0.3.0` 合入 `main` 并打 annotated tag。验收见 [acceptance](m1b/acceptance.md)，结果见 [results](m1b/results.md)。
+- **状态（2026-12-01）**：S0–S6 完成，M1b（macOS）技术验收通过；DoD 真实文献为 PARTIAL/curated，release 冷启动 PARTIAL；`v0.3.0` 合入 `main` 并打 annotated tag。（验收/结果档案已按 docs/README 维护规则 8 删除，见 git tag `v0.3.0`）
 - **演示**：文献属性批量整理；改文件名后链接全部存活。
 
 ### M2 · 视图（规模 M · v0.4.0）——先薄表格，后看板
@@ -54,7 +54,7 @@
 - **DoD**：一篇带图表公式的真实报告从 Iris 导出 docx 与 PDF，无需手工修补。
 - **风险**：R3（表格组件）——本阶段最大不确定项；保底方案见 [architecture.md](architecture.md) §9。
 - **演示**：写一节含表格图表的论文，导出投稿版 PDF。
-- **状态（2026-12-06）**：**S0–S7 完成，M3（macOS）技术验收通过（v0.5.0）**。DoD 真实报告 `dogfood/m3/report-final.md` 导出 docx + PDF，无手工修补（E1 + 人工抽检）；黄金样例三件套全绿；导出预算 release 194/198ms（预算 5000/10000ms）；表格组件走全量路径（R3 关闭）。真实个人 dogfood 仍顺延 M4；Windows 未实测（v1.1）。验收见 [M3 acceptance](m3/acceptance.md)，结果/残余见 [M3 results](m3/results.md)；S0–S6 施工文档归档 [m3/archive/](m3/archive/)，S7 收口记录 [m3/s7-closeout.md](m3/s7-closeout.md)。
+- **状态（2026-12-06）**：**S0–S7 完成，M3（macOS）技术验收通过（v0.5.0）**。DoD 真实报告 `dogfood/m3/report-final.md` 导出 docx + PDF，无手工修补（E1 + 人工抽检）；黄金样例三件套全绿；导出预算 release 194/198ms（预算 5000/10000ms）；表格组件走全量路径（R3 关闭）。真实个人 dogfood 仍顺延 M4；Windows 未实测（v1.1）。（验收/结果/施工档案已按 docs/README 维护规则 8 删除，见 git tag `v0.5.0`）
 
 ### M3c · 编辑器语法体系（规模 M · v0.7.0）——标记显隐与标准 Markdown 呈现
 
@@ -184,7 +184,8 @@
 | v0.11.14 | **补丁 · 发布门自检修复**（契约面不变：零行为变化）：v0.11.13 入库 `gates.txt` 后，`gates.sh --self-test` 的「发布层段名序列与已入库 gates.txt 逐字一致」断言**转红**（31 vs 28）。根因是 v0.11.7 把「基准可编译」步骤的命令换成 `scripts/perf-headless.sh`，而该脚本自己打印 3 个 `=== … ===` 子段标题，与门禁的步骤标题**格式相同**——自检用 `grep '^=== '` 提取期望序列时把它们算成了 3 个额外步骤。v0.11.7 之后没有任何版本入库过 `gates.txt`，自检一直走「跳过段名对拍」分支，所以这个缺陷潜伏了 7 个版本。本版把 `perf-headless.sh` 的 段标题改为 `--- … ---`（无人解析它们，已 grep 确认），**不削弱断言本身**。同时补记 `docs/m4/evidence/v0.11.11/result.md` 缺的「明确不做」一节（3 项理由此前只在 roadmap §1.3 与提交 `0c1f8e5` 里）。验证：28 步发布门（重生成 v0.11.14 的 gates.txt）+ `--self-test` 转绿 | `branch-v0.11.14`（已合入，tag 保留） |
 | v0.11.15 | **补丁 · perf 脚本机器负载守卫**（契约面不变：零行为变化）：`scripts/lib/evidence-out.sh` 加两个共享函数——`evidence_loadavg_line`（1/5/15 分钟负载写进证据头，**不拦任何东西**）与 `evidence_guard_machine_idle`（1 分钟负载超过核数一半时拒绝跑，`IRIS_ALLOW_BUSY=1` 显式接受，阈值 `IRIS_PERF_LOAD_MAX` 可调）；`perf-views.sh` / `perf-gui.sh` / `perf-release-blackbox.sh` 全部接线。关闭 debt G14——**此前把这条挂着时给的理由（「没改脚本，因为那会动发布门的命令」）是错的**：门禁唯一调用的 perf 脚本是 `perf-headless.sh`，这三条在 28 步里出现次数为 0，只在注释里被提到。残余如实记录：负载信号有噪声（本机 20k 视图 p95 随起始负载单调但区间重叠），硬阈值只兜底明显饱和；能证伪「回归」的只有同一时刻的 A/B 对照 | `branch-v0.11.15`（已合入，tag 保留） |
 | v0.11.16 | **补丁 · 前端数组 memo 化（补 v0.11.12 的缺口）**：v0.11.12 因视觉回归失败砍掉了 3 个 `useMemo` + `memo(FileTree)` + 10 个 `useCallback`，当时只记「解释不到可以据此重拍 150 张基线的程度」——**根因未查明**。本版做了隔离实验并落地能落地的部分：① 落地 `treeWarnings` / `docPaths` 两个 `useMemo`（各自单独上时视觉回归 3/3 全过；`docPaths` 每次渲染省一次 2 万元素的 `.map()`）；② **`treeEntries` 不落地**——实测稳定化 `entries` 单独即可复现（2/3），差异是侧栏某行背景色的**确定性偏移** `rgb(232,228,220)` → `rgb(212,208,201)`（像素数相同，各 7306），`19-hover-selected-view` 4/5 复现、百分比逐字复现；已排除 `rows` 的 memo（去掉后仍 3/4 失败）、JS hover 状态（纯 CSS `:hover`）、脏数据（三个 setter 全是新建对象），**机制未查明**。③ `memo(FileTree)` 与 10 个 `useCallback` 一并搁置——它们必须配合 `entries` 稳定才有效。验证：全套视觉回归 150/150 + 28 步发布门 | `branch-v0.11.16`（已合入，tag 保留） |
-| v0.11.17 | **补丁 · 文档订正**（无行为变化）：debt G15 定案「不做」——v0.11.16 之后又做了一轮定位，追加证据「带 `treeEntries` 时同轮连拍的两张截图自己就不一致（1.011%），不带时 4×3 全部逐字节相同；而 DOM / class / 11 行几何签名两种配置逐字相同、几何 600ms 内不变」→ 差异在绘制/合成层，DOM 探针定位不到。**定案不做**：收益是省一次 `fileEntries.filter()`（v0.11.12 之后 App 已很少重渲染），代价是未解释的侧栏重绘，收益与代价不对等。方案 v0.11.12 验收写的「150 张视觉基线重拍」**未做**——那会把未解释的差异固化成「新的正确」 | `branch-v0.11.17`（进行中） |
+| v0.11.17 | **补丁 · 文档订正**（无行为变化）：debt G15 定案「不做」——v0.11.16 之后又做了一轮定位，追加证据「带 `treeEntries` 时同轮连拍的两张截图自己就不一致（1.011%），不带时 4×3 全部逐字节相同；而 DOM / class / 11 行几何签名两种配置逐字相同、几何 600ms 内不变」→ 差异在绘制/合成层，DOM 探针定位不到。**定案不做**：收益是省一次 `fileEntries.filter()`（v0.11.12 之后 App 已很少重渲染），代价是未解释的侧栏重绘，收益与代价不对等。方案 v0.11.12 验收写的「150 张视觉基线重拍」**未做**——那会把未解释的差异固化成「新的正确」 | `branch-v0.11.17`（已合入，tag 保留） |
+| v0.11.18 | **补丁 · 文档体系清理**（无行为变化）：删除已收口阶段（M0–M3f）的施工/验收/总结文档与历史证据共 771 个文件（约 165MB，不归档——历史在 git tag 中，见 docs/README 维护规则 8 重写）+ 根 `PLAN-v0.10.1-v0.10.2.md`；`docs/README.md` 阶段表与维护规则按新方针重写；存活文档死链/状态行订正（README / roadmap / platforms / debt / decisions / commands / design/README）；`check-doc-sync.sh` 规则 3（m2 results 合入章节）与规则 4（归档 banner）随档案删除变死代码，连同自检夹具一并移除；规则 27 补「行写进行中但 tag 已存在」拦截（v0.11.17 反向同型复发的堵洞） | `branch-v0.11.18`（进行中） |
 | v1.0.0 | macOS 发布 | `branch-v1.0.0` |
 
 （与 AGENTS.md 版本分支纪律一致：每分支即目标版本；具体号可再议，但 M1 拆两个版本分支保证“每阶段可独立验收”。）

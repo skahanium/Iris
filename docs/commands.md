@@ -324,7 +324,7 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - 本目录是契约与评审视图；代码注册表必须与这里同步，不以代码生成替代评审。
 - 里程碑列与 roadmap 的 M1a/M1b 拆分对齐；`property.set` 属 M1b（属性读写），不提前到 M1a。
 - `app.openSettings` 于 M2 薄壳落地（v0.4.0）；M0 未注册，S0 方案中的 stub 未进入实现。M2 S0 已冻结其返回形状（见上节），实现归 S1。
-- M1a 分步：`editor.toggleSource` 归 S0，`block.freeze` UI 归 S2，`link.insert`/`block.copyLink` 归 S2，`panel.toggleBacklinks` 归 S3；施工记录归档见 [m1a/archive/](m1a/archive/)，当前入口见 [m1a/README.md](m1a/README.md)。
+- M1a 分步：`editor.toggleSource` 归 S0，`block.freeze` UI 归 S2，`link.insert`/`block.copyLink` 归 S2，`panel.toggleBacklinks` 归 S3（施工记录已按 docs/README 维护规则 8 删除，见 git tag `v0.2.x`）。
 - `block.freeze` 已在 M1a 内核与命令层实现；块选择 UI 接线前由宿主面板过滤，避免无参执行。
 - `editor.toggleSource` 已在 S0 实现并出现在命令面板：内核返回 `{action:"toggleSource"}` 宿主意图，外壳切换装饰；切换不写盘、不触发保存。
 - `block_get` / `block_get_by_id` 是只读查询，不注册为命令（S0 §4.2）；索引不可用时返回 `INDEX_UNAVAILABLE`。

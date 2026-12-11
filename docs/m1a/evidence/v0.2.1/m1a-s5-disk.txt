@@ -1,7 +1,0 @@
-S5 验收磁盘校验（真实应用，E1）
-a.md+notes/b.md 哈希前后一致：f774ca628e8acc8651235772fb8e026637ae8709734639bc2c06496c2c256e6e
-files_refreshed=4（md 2 + 附件 2；隐藏/非白名单/外部 symlink 不列出）
-index docs=2（附件不入 documents/blocks）
-外部删除附件后 1s 内清单刷新（附件 2→1）
-vault 全程未写入
-ok=true

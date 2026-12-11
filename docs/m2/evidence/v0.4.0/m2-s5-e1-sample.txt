@@ -1,6 +1,0 @@
-M2 S5 编辑/行创建 E1 抽样（v0.4.0）
-date=2026-12-03T16:18:50Z
-app=/Users/skahanium/Iris/target/debug/iris-app
-view_add_row=library/文献库.md → library/未命名-*
-property_set=title=新建文献（磁盘 frontmatter 已写入）
-ok=E1-sample

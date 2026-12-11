@@ -1,8 +1,0 @@
-GUI 性能（debug，测试钩子；M1b v0.3.0）
-profile=debug
-cold_start_input_ms=921
-memory_rss_kb=130688
-keystroke_p95_ms=22.00 samples=100
-date=2026-12-01T14:54:21Z
-说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 端到端见 m1a-release-cold.txt（PARTIAL 时不以 debug 冒充）。
-ok=strict

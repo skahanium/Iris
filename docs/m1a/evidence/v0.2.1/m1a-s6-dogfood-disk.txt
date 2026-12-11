@@ -1,8 +1,0 @@
-S6 curated acceptance corpus 工作流（E1，dogfood/m1a 样例库副本；非真实 dogfood）
-初始链接精确 29（24 块引用 + 2 嵌入 + 3 文档，全 ok）
-反链 ≥5（文献端可见，点击定位回摘录笔记）
-目标编辑后 att03 快照保持：注意力公式与缩放
-现场冻结新块 ID=zd5yf；键盘敲入 [[ 触发补全并插入引用，磁盘为标准 Markdown、无 wikilink
-插入后链接总数精确 30
-除 Attention 与综述笔记外，其余 Markdown 文件 hash 全部不变
-ok=true

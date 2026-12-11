@@ -1,7 +1,0 @@
-M2 S4 查询与 tag: 过滤 E1 抽样（v0.4.0）
-date=2026-12-03T15:55:19Z
-app=/Users/skahanium/Iris/target/debug/iris-app
-view_query=标签库.md (tags contains "注意力") rows=lit-000,lit-001
-tag_filter=tag:注意力 matched=lit-000,lit-001
-vault_sha256_unchanged=true
-ok=E1-sample

@@ -1,1 +1,0 @@
-{"timestamp":"2026-11-27T06:52:08.826652Z","level":"DEBUG","fields":{"message":"write begin","actor":"editor","vault":"/tmp/iris-close/vault","path":"A.md","pid":70299,"op":"begin"},"target":"iris_core::write"}
