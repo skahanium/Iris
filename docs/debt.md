@@ -368,7 +368,7 @@
 - **焦点环**：9 处 `outline-offset: -2px` → `--focus-offset-inset`；筛选框补 `:focus-visible`；顶栏与面板 tab 指示线 `--ink` → `--text-secondary`。
 - **LEGACY_ALLOW**：4 条 `2px solid var(--danger)` 收口为 `--error-bar`；`.tab` / 页边注 / 嵌入块 3 条复核后保留（理由已更新）；9 条 outline-offset 豁免删除。
 - **命令面板**：6 条死入口隐藏、按命名空间分组、内部组折叠、`index.rebuild/verify` 加确认、`table.*` 上下文灰显、34 条文案去内核术语（PENDING_COPY 清零）。
-- **能力面入口**：顶栏全文检索 / 导出按钮；视图落点选择弹窗；文件行修改时间；筛选框语法提示；状态栏去重复篇数。
+- **能力面入口**：顶栏全文检索 / 导出按钮（**v0.11.19 撤销**：搜索并入统一搜索、导出移编辑区右缘悬浮列，[ADR-0038](decisions.md)）；视图落点选择弹窗；文件行修改时间（**v0.11.19 撤销**：日期列让位完整文件名，排序菜单不变，[ADR-0038](decisions.md)）；筛选框语法提示（v0.11.19 随行内筛选框撤销，语法并入统一搜索文档区）；状态栏去重复篇数。
 - **动效**：toast 退场 `--ease-in`；光标闪烁 `--dur-caret` + `--ease-caret`（减少动态效果下常亮）。
 - **注释失真**：`breakpoints.ts` / `export/mod.rs` / 两处 160ms 全部订正。
 - **已完成**：60 张视觉基线重拍（`--update` → UPDATED=60）+ `--threshold 0` 复验 OK=60（证据 `docs/m3f/evidence/v0.10.2/visual-baseline.txt`）；PLAN §8.2 手工验收 15 项机械化为 16 条断言全部 PASS（`manual-acceptance.txt`）；`gates --tier release` 28 步 failed=0 skipped=0（`gates.txt` 入库）。

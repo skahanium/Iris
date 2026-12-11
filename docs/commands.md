@@ -18,7 +18,7 @@
 | `app.about` | — | 显示版本与构建信息 | 公共 | M0 |
 | `doc.create` | folder, name, content? | 新建文档 | 公共 | M0 |
 | `folder.create` | folder?, name | 在当前文件夹下新建单层文件夹；must-not-exist（v0.2.3 交付，内核 `milestone` 记 `M1a`） | 内部 | M1a |
-| `doc.openQuickly` | query? | 宿主 UI：请求打开快速打开面板，返回 `{action:"quickOpen",query?}`；候选来自 `doc_list` | 内部 | M0 |
+| `doc.openQuickly` | query? | 宿主 UI：请求打开统一搜索浮层（文档区；v0.11.19 起替换原快速打开面板），返回 `{action:"quickOpen",query?}`；候选来自 `doc_list` | 内部 | M0 |
 | `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
 | `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
@@ -26,7 +26,7 @@
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；M2 薄壳五项，M4 扩八项：主题/字号/栏宽/章节编号/字体/强调色/段首缩进/关于） | 内部 | M2 |
 | `editor.toggleSource` | — | 切换源码模式（显示/隐藏块 ID 等语法标记；只改装饰，不改文档） | 公共 | M1a |
 | `editor.focusMode` | — | 专注模式（隐藏侧栏/右栏/状态栏，只留正文；宿主 UI 意图，返回 `{action:"toggleFocusMode"}`） | 公共 | M4 |
-| `search.fullText` | query, limit? | 全库检索 | 公共 | M1b |
+| `search.fullText` | query, limit? | 全库检索（宿主 UI 打开统一搜索浮层内容区，v0.11.19） | 公共 | M1b |
 | `link.insert` | sourceDoc, targetDoc, targetBlock?, text? | 插入标准文档链接 / 块引用；块地址首次引用经 block.freeze | 公共 | M1a |
 | `block.freeze` | doc, address | 冻结块 ID | 内部 | M1a |
 | `block.copyLink` | doc, blockId, sourceDoc? | 复制标准块链接（同文档 `#^id` / 跨文档相对路径） | 公共 | M1a |
@@ -64,7 +64,7 @@
 
 ## 宿主 UI 行为（不新增命令）
 
-- **⌘F（文档内查找）vs ⌘⇧F（全库检索）**：⌘F 是 CodeMirror 6 `@codemirror/search` 的 `searchKeymap` 内建绑定，只在编辑器焦点内生效，打开编辑器内查找面板（不注册为命令）；⌘⇧F 是 `search.fullText` 全库检索命令（快捷键 `Cmd+Shift+F`），在任意焦点下触发宿主全局搜索面板。两者语义分界：⌘F 限当前文档文本，⌘⇧F 跨全库。
+- **⌘F（文档内查找）vs ⌘⇧F（全库检索）**：⌘F 是 CodeMirror 6 `@codemirror/search` 的 `searchKeymap` 内建绑定，只在编辑器焦点内生效，打开编辑器内查找面板（不注册为命令）；⌘⇧F 是 `search.fullText` 全库检索命令（快捷键 `Cmd+Shift+F`），在任意焦点下打开统一搜索浮层并锚定内容分区（v0.11.19）。两者语义分界：⌘F 限当前文档文本，⌘⇧F 跨全库。
 - 文档标签的打开/切换/关闭是宿主导航 chrome，不触碰内核；切换/关闭前复用保存守卫（`flushBeforeNavigate`），不新增 `doc.close` 命令。
 - `文件 > 打开文件夹…` 与 `⌘O` 复用已登记的 `app.openVault`；`文件 > 关闭标签页` 由宿主执行，不是插件命令。
 - 侧栏/右侧面板开关是宿主布局状态；面板开关仍复用内部命令 `panel.toggleBacklinks`，侧栏开关不新增命令。
@@ -196,7 +196,7 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 
 ### `app.openSettings`（内部 · M2 S1 · 已实现）
 
-- 状态：M2 S1 已登记进命令注册表（无 vault 亦可执行）；齿轮与命令面板共用。
+- 状态：M2 S1 已登记进命令注册表（无 vault 亦可执行）；入口为状态栏齿轮（v0.11.19 起命令面板条目砍除，[ADR-0038](decisions.md)）。
 - 参数：无。`when`：无（应用级，无 vault 亦可开）。
 - 返回：`{action: "openSettings"}`（宿主意图；外壳渲染设置浮层，内部字段为**五项**（v0.8.0 起，spec v0.45 §3.5）：主题深浅/正文字号/正文栏宽/**章节编号（开关，默认关）**/关于）。
 - 错误：无（除 `INTERNAL`）。偏好读写失败在设置面板内提示并回退默认，不作为命令失败。
@@ -204,7 +204,7 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 
 ### `view.create`（公共 · M2 S5 · 已实现）
 
-- 状态：M2 S5 已实现（`session.view_create` + 侧栏视图分区「＋」/命令面板）；v0.4.1 修订模板与 YAML 安全。**v0.9.0 修订入口**：侧栏分区改称「视图」且**仅在已有视图时渲染**；`folder` 由**当前选中文件夹**提供（无选中时侧栏入口禁用，⌘K 提示「先在侧栏选一个文件夹」）——此前宿主硬编码 `folder: "library"`，必然 `目标不存在`。
+- 状态：M2 S5 已实现（`session.view_create` + 侧栏视图分区「＋」）；v0.4.1 修订模板与 YAML 安全。**v0.9.0 修订入口**：侧栏分区改称「视图」且**仅在已有视图时渲染**；`folder` 由**当前选中文件夹**提供（无选中时侧栏入口禁用并提示「先在侧栏选一个文件夹」）——此前宿主硬编码 `folder: "library"`，必然 `目标不存在`。**v0.11.19**：⌘K 命令面板条目砍除（入口收敛到侧栏，[ADR-0038](decisions.md)）。
 - 参数：`folder: string`（视图笔记落盘目录；同值写入 frontmatter `folder` 作为行创建落点，可手改）、`name: string`（视图名，写 `name` 属性）。
 - 返回：`{rel_path: string, hash: string}`（新建 `type: view` 笔记：最小 frontmatter `type/name/layout: table/folder` + **带 `columns: [title]` 的最小 `iris` 查询块**）。
 - 语义：`name` / `folder` 按 §2.5 的 canonical YAML 序列化写入（歧义值加双引号），**不得裸插值**——否则 `#` 等字符会被 YAML 当注释，导致 `name`/`folder` 静默变 null。空 `iris` 块合法（等价于列出全部非 `view` 的带 frontmatter 笔记），但模板默认给最小 `columns` 以避免新建即全库。
