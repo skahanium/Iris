@@ -190,13 +190,17 @@ fn collect_links_into<'n>(
     out: &mut Vec<RawLink>,
 ) {
     for child in node.children() {
-        let value = child.data.borrow().value.clone();
-        let link_ref = match &value {
-            NodeValue::Link(link) => Some((link, false)),
-            NodeValue::Image(link) => Some((link, true)),
-            _ => None,
+        // 只在是链接节点时取 URL：**不**对每个节点深拷贝整个 `NodeValue`
+        // （`Text` / `CodeBlock` 等变体带 String，逐节点克隆等于把整棵树复制一遍）。
+        let link = {
+            let data = child.data.borrow();
+            match &data.value {
+                NodeValue::Link(l) => Some((l.url.clone(), false)),
+                NodeValue::Image(l) => Some((l.url.clone(), true)),
+                _ => None,
+            }
         };
-        if let Some((link, is_image)) = link_ref {
+        if let Some((url, is_image)) = link {
             let pos = child.data.borrow().sourcepos;
             let start = to_byte_at(
                 source,
@@ -216,7 +220,7 @@ fn collect_links_into<'n>(
             let raw = &source[start..end];
             let path_span = inline_path_span(raw, start);
             out.push(RawLink {
-                target: link.url.clone(),
+                target: url,
                 text: child.collect_text().trim().to_string(),
                 raw: raw.to_string(),
                 start_byte: start,
@@ -338,6 +342,13 @@ fn inline_path_span(raw: &str, abs_start: usize) -> Option<(usize, usize)> {
 }
 
 /// 把链接节点归到块，并识别“独占段落的单一链接”为嵌入（spec §2.4）。
+///
+/// **`blocks` 不保证按 `start_byte` 有序**：comrak 开启脚注扩展后把脚注定义追加到文档根
+/// 末尾（`root.extend(footnote_defs)`），所以脚注块的源坐标可以小于它前面的块——实测
+/// `引用它[^a]。/ [^a]: 脚注内容。/ 后面的正文段落。` 得到 `[0, 41, 18]`。块**互不重叠**，
+/// 所以这里的线性 `position` 仍然正确；但**不能**换成 `partition_point` 二分，除非先建
+/// 一份按 `start_byte` 排序的索引。`tests/corpus/` 的 13 个 `.md` 语料脚注定义全在文末，
+/// 照不到这个形状。
 fn attach_links(blocks: &[Block], raw_links: Vec<RawLink>) -> Vec<BlockLink> {
     let mut by_block: Vec<Vec<RawLink>> = (0..blocks.len()).map(|_| Vec::new()).collect();
     for raw in raw_links {
@@ -481,8 +492,39 @@ fn find_inline_id(text: &str) -> Option<(String, usize, usize)> {
     Some((id.to_string(), token_start, end))
 }
 
-fn utf16_of(source: &str, byte: usize) -> usize {
-    source[..byte.min(source.len())].encode_utf16().count()
+/// 单调 UTF-16 游标（v0.11.11）。
+///
+/// `attach_block_ids` 给每个带 ID 的块算 2 个 UTF-16 偏移；此前每次都做一次
+/// `source[..byte].encode_utf16().count()` 全前缀扫描，整体 O(带 ID 块数 × 文档长度)。
+/// 块按文档顺序产出时游标只需增量累计，整体降到 O(文档长度)。
+///
+/// 口径与 `Ctx::utf16_at` 一致：游标回退（列表分段 / comrak 把脚注定义挪到文档末尾
+/// 造成的乱序）时直接重算，保证结果与逐次全前缀扫描逐字节相同。
+struct Utf16Cursor<'a> {
+    source: &'a str,
+    byte: usize,
+    count: usize,
+}
+
+impl<'a> Utf16Cursor<'a> {
+    fn new(source: &'a str) -> Self {
+        Self {
+            source,
+            byte: 0,
+            count: 0,
+        }
+    }
+
+    fn at(&mut self, byte: usize) -> usize {
+        let byte = byte.min(self.source.len());
+        if byte >= self.byte {
+            self.count += self.source[self.byte..byte].encode_utf16().count();
+            self.byte = byte;
+            self.count
+        } else {
+            self.source[..byte].encode_utf16().count()
+        }
+    }
 }
 
 /// Setext 标题的内容区末端（标题行/多行标题的最后一行，不含下划线行）。
@@ -508,6 +550,7 @@ pub(crate) fn setext_content_end(text: &str) -> Option<usize> {
 }
 
 fn attach_block_ids(source: &str, blocks: &mut Vec<Block>) {
+    let mut utf16 = Utf16Cursor::new(source);
     // 1) 文本块的行尾 ID。Setext 标题的 ID 在内容末行（下划线之前）。
     // 行尾属性块对 ID 判定透明（`标题 {#sec:id} ^id` / `标题 ^id {#sec:id}`
     // 双向容忍，spec v0.33；与编辑器 `blockIds.ts::findTerminalId` 同语义）。
@@ -528,8 +571,8 @@ fn attach_block_ids(source: &str, blocks: &mut Vec<Block>) {
                 id,
                 start_byte: start,
                 end_byte: end,
-                start_utf16: utf16_of(source, start),
-                end_utf16: utf16_of(source, end),
+                start_utf16: utf16.at(start),
+                end_utf16: utf16.at(end),
             });
         }
     }
@@ -542,6 +585,17 @@ fn attach_block_ids(source: &str, blocks: &mut Vec<Block>) {
     // 按源坐标找 trailer 而不是按 AST 顺序：comrak 会把脚注定义挪到文档末尾，
     // 脚注 trailer 段落在 AST 中先于脚注出现。
     let mut remove = vec![false; blocks.len()];
+    // 每个候选块的行首偏移只算一次：内层循环此前对每个 (trailer 块, 候选段落) 组合
+    // 重算一次 `source[..].rfind('\n')`，整体 O(trailer 块数 × 候选数 × 前缀长度)。
+    let line_start_of_block: Vec<usize> = blocks
+        .iter()
+        .map(|b| {
+            source[..b.start_byte.min(source.len())]
+                .rfind('\n')
+                .map(|i| i + 1)
+                .unwrap_or(0)
+        })
+        .collect();
     for i in 0..blocks.len() {
         if !is_trailer_block(blocks[i].kind) || blocks[i].block_id.is_some() {
             continue;
@@ -551,11 +605,7 @@ fn attach_block_ids(source: &str, blocks: &mut Vec<Block>) {
             if candidate.kind != BlockKind::Paragraph || candidate.start_byte < blocks[i].end_byte {
                 continue;
             }
-            let line_start = source[..candidate.start_byte.min(source.len())]
-                .rfind('\n')
-                .map(|i| i + 1)
-                .unwrap_or(0);
-            if candidate.start_byte != line_start {
+            if candidate.start_byte != line_start_of_block[j] {
                 continue; // trailer 必须从行首开始，不接受缩进
             }
             let between = &source
@@ -586,8 +636,8 @@ fn attach_block_ids(source: &str, blocks: &mut Vec<Block>) {
             id: id.to_string(),
             start_byte: start,
             end_byte: end,
-            start_utf16: utf16_of(source, start),
-            end_utf16: utf16_of(source, end),
+            start_utf16: utf16.at(start),
+            end_utf16: utf16.at(end),
         });
         remove[j] = true;
     }
@@ -852,8 +902,7 @@ impl<'a> Ctx<'a> {
     fn visit_item<'n>(&mut self, node: &'n AstNode<'n>, start: usize, end: usize) {
         let mut cursor = start;
         for child in node.children() {
-            let child_value = child.data.borrow().value.clone();
-            if !matches!(child_value, NodeValue::List(_)) {
+            if !matches!(&child.data.borrow().value, NodeValue::List(_)) {
                 continue;
             }
             let cpos = child.data.borrow().sourcepos;
@@ -1225,66 +1274,68 @@ fn collect_dialect_inlines<'n>(
     out: &mut InlineDialectRaw,
 ) {
     for child in node.children() {
-        let value = child.data.borrow().value.clone();
-        match &value {
-            NodeValue::Image(_) => {
-                let pos = child.data.borrow().sourcepos;
-                let start = to_byte_at(
-                    source,
-                    line_starts,
-                    body_offset,
-                    pos.start.line,
-                    pos.start.column,
-                );
-                let end = (to_byte_at(
-                    source,
-                    line_starts,
-                    body_offset,
-                    pos.end.line,
-                    pos.end.column,
-                ) + 1)
-                    .min(source.len());
-                if let Some((fig_id, consumed)) =
-                    parse_image_attrs(&source[end.min(source.len())..])
-                {
-                    // 题注取源码原文（不解码实体/反斜杠转义、不剥强调标记）——与编辑器
-                    // 镜像的行级正则同口径；`collect_text()` 会解码，两者不可对拍。
-                    let raw = &source[start.min(source.len())..end.min(source.len())];
-                    let caption = image_alt_raw(raw).unwrap_or("").trim().to_string();
-                    out.figures.push((start, end + consumed, fig_id, caption));
+        // 借用在 match 期间持有，递归前释放；`sourcepos` 取自同一次借用
+        // （此前每个节点深拷贝整个 `NodeValue`）。
+        {
+            let data = child.data.borrow();
+            let pos = data.sourcepos;
+            match &data.value {
+                NodeValue::Image(_) => {
+                    let start = to_byte_at(
+                        source,
+                        line_starts,
+                        body_offset,
+                        pos.start.line,
+                        pos.start.column,
+                    );
+                    let end = (to_byte_at(
+                        source,
+                        line_starts,
+                        body_offset,
+                        pos.end.line,
+                        pos.end.column,
+                    ) + 1)
+                        .min(source.len());
+                    if let Some((fig_id, consumed)) =
+                        parse_image_attrs(&source[end.min(source.len())..])
+                    {
+                        // 题注取源码原文（不解码实体/反斜杠转义、不剥强调标记）——与编辑器
+                        // 镜像的行级正则同口径；`collect_text()` 会解码，两者不可对拍。
+                        let raw = &source[start.min(source.len())..end.min(source.len())];
+                        let caption = image_alt_raw(raw).unwrap_or("").trim().to_string();
+                        out.figures.push((start, end + consumed, fig_id, caption));
+                    }
                 }
+                NodeValue::FootnoteReference(fr) => {
+                    let start = to_byte_at(
+                        source,
+                        line_starts,
+                        body_offset,
+                        pos.start.line,
+                        pos.start.column,
+                    );
+                    let end = (to_byte_at(
+                        source,
+                        line_starts,
+                        body_offset,
+                        pos.end.line,
+                        pos.end.column,
+                    ) + 1)
+                        .min(source.len());
+                    out.footnote_refs.push((start, end, fr.name.clone()));
+                }
+                NodeValue::Text(t) => {
+                    let start = to_byte_at(
+                        source,
+                        line_starts,
+                        body_offset,
+                        pos.start.line,
+                        pos.start.column,
+                    );
+                    scan_crossrefs(t, start, out);
+                }
+                _ => {}
             }
-            NodeValue::FootnoteReference(fr) => {
-                let pos = child.data.borrow().sourcepos;
-                let start = to_byte_at(
-                    source,
-                    line_starts,
-                    body_offset,
-                    pos.start.line,
-                    pos.start.column,
-                );
-                let end = (to_byte_at(
-                    source,
-                    line_starts,
-                    body_offset,
-                    pos.end.line,
-                    pos.end.column,
-                ) + 1)
-                    .min(source.len());
-                out.footnote_refs.push((start, end, fr.name.clone()));
-            }
-            NodeValue::Text(t) => {
-                let pos = child.data.borrow().sourcepos;
-                let start = to_byte_at(
-                    source,
-                    line_starts,
-                    body_offset,
-                    pos.start.line,
-                    pos.start.column,
-                );
-                scan_crossrefs(t, start, out);
-            }
-            _ => {}
         }
         collect_dialect_inlines(child, source, line_starts, body_offset, out);
     }
@@ -1338,22 +1389,25 @@ fn collect_nested_headings<'n>(
     out: &mut std::collections::HashSet<usize>,
 ) {
     for child in node.children() {
-        let value = child.data.borrow().value.clone();
-        let child_nested = nested
-            || matches!(
-                value,
-                NodeValue::BlockQuote | NodeValue::Item(_) | NodeValue::List(_)
-            );
-        if nested && matches!(value, NodeValue::Heading(_)) {
-            let pos = child.data.borrow().sourcepos;
-            out.insert(to_byte_at(
-                source,
-                line_starts,
-                body_offset,
-                pos.start.line,
-                pos.start.column,
-            ));
-        }
+        let child_nested = {
+            let data = child.data.borrow();
+            let is_nested = nested
+                || matches!(
+                    &data.value,
+                    NodeValue::BlockQuote | NodeValue::Item(_) | NodeValue::List(_)
+                );
+            if nested && matches!(&data.value, NodeValue::Heading(_)) {
+                let pos = data.sourcepos;
+                out.insert(to_byte_at(
+                    source,
+                    line_starts,
+                    body_offset,
+                    pos.start.line,
+                    pos.start.column,
+                ));
+            }
+            is_nested
+        };
         collect_nested_headings(child, source, line_starts, body_offset, child_nested, out);
     }
 }
