@@ -117,11 +117,21 @@
   只给末端版本打 tag。
 - 处置：**接受**。
 
+### 0.11 v0.11.13 建点偏离：未从 `main` 新建（record）
+
+- 从 `branch-v0.11.12` 的 HEAD（`91cce6a`）新建 `branch-v0.11.13`（与 §0.2 / §0.6 / §0.7 /
+  §0.8 / §0.9 / §0.10 同型）。
+- **等价性论证**：v0.11.13 是本轮序列的**末端版本**，其契约订正与资产决定建立在 v0.11.10–12
+  的实测之上（分档预算的四个数字全部来自本轮重测），从 HEAD 建分支与「先合入再开分支」
+  逐字节等价。
+- **代价**：v0.11.7–v0.11.12 无独立 release 证据；v0.11.13 跑完整 28 步发布门并打 tag。
+- 处置：**接受**。
+
 ## A 类 · 契约违反型（27 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
-| A0 | **索引体积预算在真实形状下不达标**：spec §4.1 写 `.iris/` < 文本体积 × 3，但该预算迄今只对「25KB/篇 + 零链接」这一最有利的形状测过。实测三种形状：scale 形状（25.8KB/篇、0 链接、15 块/KB）**2.65×**；真实形状 2k sparse（1.1KB/篇、1.5 链接/KB）**3.17×**（v0.11.8 修好 `incremental_vacuum` 后；此前 3.47×）；`benches/m0` 语料（0.2KB/篇、25 块/KB）**5.90×**（live）/ 13.11×（含 WAL）。体积比由「字节/篇」与「块/KB」共同主导，**不是**链接密度（gen-vault sparse/dense 两档相差不到 0.05）。真实形状的短笔记库仍不达标（3.17× > 3.0×） | `scripts/gen-vault.mjs`（`--links sparse\|dense`）；`crates/iris-core/src/index.rs:3545-3548`（scale 断言只覆盖 25KB/篇语料）；`crates/iris-core/benches/m0.rs`（`index_size` / `index_size_live`）；spec §4.1「`.iris/` 索引体积」行 | **待修**（v0.11.7 测出并入 spec 口径；v0.11.8 修好「索引只增不减」把 sparse 从 3.47× 降到 3.17×，但**仍超 3.0×**）。修法未定：① 放宽预算并按形状分档（推荐，见 v0.11.13 计划）② 降 `blocks` 表的定长列开销（收益约 6.5%，被 search/block 寻址依赖）③ FTS 改非 trigram（破坏 CJK 子串检索）。**不要**靠调夹具让它变绿——那正是本条要防的 |
+| A0 | ~~**索引体积预算在真实形状下不达标**~~ | `scripts/gen-vault.mjs`（`--links sparse\|dense`）；`crates/iris-core/src/index.rs`（scale 断言只覆盖 25KB/篇语料）；`crates/iris-core/benches/m0.rs`（`index_size` / `index_size_live`）；spec §4.1「`.iris/` 索引体积」行 | **已修**（v0.11.13）：spec §4.1 由单一 `< ×3` 改为**按语料形状分档**（≥10KB/篇 <×3.0 · 1–10KB/篇 <×3.5 · <1KB/篇 <×6.5），口径限定为主库逻辑字节、不含 WAL，并写明小库因固定开销（约 300KB）不适用 ratio。**没有靠调夹具让它变绿**：真实形状 2k sparse 仍是 3.17× > 3.0×，这正是分档的理由；分档值按四种形状的实测留约 10% 余量（2.68/3.0 · 3.17/3.5 · 5.92/6.5）。同时订正本条记的过期数字：`dogfood/m3` 的 2.93×（v0.11.7）实测为 **6.62×**（12 篇 / 48.8KB 文本 / 324KB 索引，固定开销主导）；`benches/m0` 的「13.11× 含 WAL」现为 12.80×。**残余**：保存路径不截断 WAL（只有 `rebuild` 末尾截断），m0 语料连续保存后 `.iris/` 合计可达主库的 2.2 倍——已在 spec §4.1 写明 WAL 不计入预算 |
 | A1 | **P0**：编辑器文本选区不可见——`.cm-selectionBackground` 用 `--raised`，浅色下 `--raised` = `--paper` | `src/editor/DocEditor.tsx:183-185`；`src/design/tokens.css:38` / `:46` 同值 | **已修**（v0.10.2 S3-1） |
 | A2 | ⌘K 选中行不可见 | `src/shell/CommandPalette.module.css:52` | **已修**（v0.10.2 S3-2） |
 | A3 | ⌘P 选中行不可见 | `src/shell/QuickOpen.module.css:53` | **已修**（v0.10.2 S3-2） |

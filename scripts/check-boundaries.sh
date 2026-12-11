@@ -5,6 +5,7 @@
 #   R3  src/ 内不得出现 `fetch(`、`XMLHttpRequest`、`WebSocket`
 #   R4  @tauri-apps/api/window|menu|path、plugin-dialog 只允许在登记的入口导入
 #   R5  crates/iris-core/src 内不得出现网络客户端符号（铁律 2「核心零网络」）
+#   R6  跨层 import 只允许 R6_ALLOW 登记表里的既有条目（debt C4「先加门禁再拆」）
 # 用法：bash scripts/check-boundaries.sh [--self-test]
 set -eu
 
@@ -23,6 +24,53 @@ find_all() {
 report() {
   echo "违规：$1"
   echo "$2" | sed 's/^/    /'
+}
+
+# R6 层级方向（debt C4「先加门禁再拆」，v0.11.13）。
+#
+# 现状是 editor / shell / ipc 三层之间存在**双向** import（值依赖与类型依赖都有）。
+# 本条**只立断言、不拆**——把既有条目逐条登记，新增跨层 import 未登记即构建失败；
+# 真正的拆解（把值依赖下沉到公共模块）留待后续版本。
+#
+# `shell → ipc` 是**预期主方向**（外壳经 IPC 与内核通信，42 处），不设限。
+# 格式：`方向|文件名|import 说明符`（文件名取 basename，说明符取 import 语句里的原串）。
+R6_ALLOW="editor->ipc|longformViews.ts|../ipc/commands
+editor->ipc|linkCompletion.ts|../ipc/commands
+editor->ipc|linkCompletion.ts|../ipc/bindings/LinkCandidate
+editor->ipc|linkViews.ts|../ipc/bindings/LinkKind
+editor->shell|longformViews.ts|../shell/breakpoints
+editor->shell|DocEditor.tsx|../shell/motion
+shell->editor|navigation.ts|../editor/autosave
+shell->editor|useDocumentSession.ts|../editor/autosave
+shell->editor|ViewPane.tsx|../editor/autosave
+ipc->editor|exportAssets.ts|../editor/renderMermaid"
+
+# 把 `$dir/<from>` 里指向 `$to` 的 import 逐条比对登记表；未登记的计入 violations。
+check_layers() {
+  local dir="$1"
+  local pair from to hits line f mod key
+  for pair in editor:ipc editor:shell shell:editor ipc:editor ipc:shell; do
+    from="${pair%%:*}"
+    to="${pair##*:}"
+    [ -d "$dir/$from" ] || continue
+    # 测试文件豁免：层级规则管的是**生产**依赖方向，而测试要引用被测模块的类型
+    # （`shell/__tests__/navigation.test.ts` 需要 `editor/autosave` 的 `SaveCoordinator`）。
+    hits="$(grep -rnE "from \"(\.\.?/)*${to}/" "$dir/$from" --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ || true)"
+    [ -z "$hits" ] && continue
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      f="${line%%:*}"
+      mod="$(printf '%s' "$line" | sed -n 's/.*from "\([^"]*\)".*/\1/p')"
+      [ -z "$mod" ] && continue
+      key="${from}->${to}|$(basename "$f")|${mod}"
+      if ! printf '%s\n' "$R6_ALLOW" | grep -qxF "$key"; then
+        report "R6 未登记的跨层 import（${from} → ${to}）：${f}" "$line"
+        violations=$((violations + 1))
+      fi
+    done <<EOF
+$hits
+EOF
+  done
 }
 
 check_dir() {
@@ -78,6 +126,8 @@ check_dir() {
       violations=$((violations + 1))
     fi
   done < <(find_all "$dir")
+
+  check_layers "$dir"
 
   if [ "$violations" -gt 0 ]; then
     echo "边界检查失败：${violations} 处违规（${dir}）" >&2
@@ -183,6 +233,18 @@ self_test() {
     echo "自检失败：R5 干净内核不应违规却被拦截" >&2
     SELF_FAILED=1
   fi
+
+  mkdir -p "$tmp/r6/editor"
+  echo 'import { x } from "../ipc/commands";' >"$tmp/r6/editor/brandNew.ts"
+  expect_fail "R6 未登记的跨层 import" "$tmp/r6"
+
+  mkdir -p "$tmp/r6ok/editor"
+  echo 'import { assetUrl } from "../ipc/commands";' >"$tmp/r6ok/editor/longformViews.ts"
+  expect_pass "R6 已登记条目放行" "$tmp/r6ok"
+
+  mkdir -p "$tmp/r6shell/shell"
+  echo 'import { errorText } from "../editor/autosave";' >"$tmp/r6shell/shell/NotRegistered.tsx"
+  expect_fail "R6 shell→editor 未登记" "$tmp/r6shell"
 
   mkdir -p "$tmp/clean"
   echo 'export const a = 1' >"$tmp/clean/a.ts"
