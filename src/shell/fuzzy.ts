@@ -10,6 +10,17 @@ export interface FuzzyMatch {
 
 const BOUNDARY_CHARS = new Set(["/", "-", "_", " "]);
 
+/**
+ * 字素簇分段器单例（v0.11.12）。
+ *
+ * 构造参数是常量，而 `fuzzyFilter` 每击键对**每个候选**各调一次 `normalizeWithMap`
+ * （2 万篇文档 = 2 万次构造）。提到模块级即可，无参数变化需要重新构造。
+ */
+const GRAPHEME_SEGMENTER =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+
 function normalize(s: string): string {
   return s.normalize("NFC").toLowerCase();
 }
@@ -23,10 +34,7 @@ function normalizeWithMap(s: string): { text: string; map: number[] } {
   const map: number[] = [];
   // 整串归一化（希腊词尾 sigma、韩文 jamo 组合都依赖上下文），
   // 再用字素簇把归一位置映射回原串，供高亮使用。
-  const segmenter =
-    typeof Intl !== "undefined" && "Segmenter" in Intl
-      ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
-      : null;
+  const segmenter = GRAPHEME_SEGMENTER;
   if (segmenter) {
     let pos = 0;
     for (const { segment, index } of segmenter.segment(s)) {

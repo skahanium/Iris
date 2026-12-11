@@ -203,6 +203,9 @@ const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
  * （长度不同的反引号串不是闭合串）；片段内的反斜杠是字面量。未闭合的开启串按字面量保留。
  */
 function maskInlineCode(line: string): string {
+  // 无反引号时掩码不改任何字符（只有反引号片段内部才写空格），直接返回——省掉一次
+  // `split("")` + `join("")` 的整行分配。绝大多数行不含反引号。
+  if (!line.includes("`")) return line;
   const out = line.split("");
   let i = 0;
   while (i < line.length) {

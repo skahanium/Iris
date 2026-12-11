@@ -72,6 +72,9 @@ const tableUiField = StateField.define<TableUi | null>({
 /** 列宽拖拽（渲染视图本地状态，不写盘）：会话内按表块缓存，装饰重建后复位不丢。 */
 const colWidthCache = new Map<string, number[]>();
 
+/** 容量上限：与 `longformViews.ts` 的 `ASSET_CACHE_LIMIT` 同款有界范式。 */
+const COL_WIDTH_CACHE_LIMIT = 256;
+
 /**
  * 列宽缓存键：表块文本的稳定哈希。
  *
@@ -220,6 +223,8 @@ class TableBlockWidget extends WidgetType {
         const w = Math.max(32, this.colDrag.widths[this.colDrag.c] + (ev.clientX - this.colDrag.startX));
         this.colDrag.widths[this.colDrag.c] = w;
         applyWidths(table, g, this.colDrag.widths);
+        // 缓存键按表块文本算、跨文档切换不失效，此前整个会话只增不减。
+        if (colWidthCache.size >= COL_WIDTH_CACHE_LIMIT) colWidthCache.clear();
         colWidthCache.set(colWidthKey(this.ctx.text), [...this.colDrag.widths]);
         return;
       }

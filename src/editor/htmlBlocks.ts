@@ -25,11 +25,7 @@ import {
 } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
-import { frontmatterRangeOf } from "./frontmatterFold";
-import { viewsReplacedRanges } from "./longformViews";
-import { tablesReplacedRanges } from "./tableViews";
-import { linkDisplayReplacedRanges } from "./linkDisplay";
-import { longformReplacedRanges } from "./longformDecor";
+import { claimedRanges, makeClaimedBy } from "./markerHide";
 
 /** 折叠后的注释徽记：不占正文排版，点击 / Enter / 空格展开源码。 */
 class CommentBadge extends WidgetType {
@@ -123,22 +119,14 @@ function build(state: EditorState, items: Item[]): HtmlState {
     return { items, decos: Decoration.none, atomic: Decoration.none };
   }
   // 让位：其它层当前实际替换的区间（v0.7.1 S3）+ frontmatter 区间。
-  const claimed: Array<{ from: number; to: number }> = [];
-  for (const accessor of [
-    viewsReplacedRanges,
-    tablesReplacedRanges,
-    linkDisplayReplacedRanges,
-    longformReplacedRanges,
-  ]) {
-    for (const r of accessor(state)) claimed.push(r);
-  }
-  const fm = frontmatterRangeOf(state);
-  if (fm) claimed.push({ from: fm.from, to: fm.to });
+  // 与 markerHide 共用同一份 `claimedRanges` / 游标判定（此前这里是逐字复制 + 逐 item
+  // 线性扫）。`collect` 按语法树文档序产出 items，`from` 升序，游标单向前进成立。
+  const claimedBy = makeClaimedBy(claimedRanges(state));
   const decos: Array<Range<Decoration>> = [];
   const atomic: Array<Range<Decoration>> = [];
   const doc = state.doc;
   for (const item of items) {
-    if (claimed.some((t) => item.from < t.to && item.to > t.from)) continue;
+    if (claimedBy(item.from, item.to)) continue;
     if (item.kind === "comment") {
       if (entered(state, item)) continue;
       const deco = Decoration.replace({

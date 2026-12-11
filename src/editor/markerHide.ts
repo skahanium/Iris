@@ -173,7 +173,13 @@ interface Span {
  * 依赖扩展顺序：这些 field 在 DocEditor 里都排在 `markerHideExtension()` 之前，CM6 按
  * 字段创建顺序更新，故 `tr.state.field(...)` 读到的是本事务的新值。
  */
-function claimedRanges(state: EditorState): Span[] {
+/**
+ * 其它层**当前实际替换**的区间 + frontmatter，按 `from` 升序。
+ *
+ * 导出让 `htmlBlocks` 复用——后者此前逐字复制了这段四 accessor + frontmatter 的逻辑
+ * （`htmlBlocks.ts:126-136`），两份会随任一侧改动而漂移。
+ */
+export function claimedRanges(state: EditorState): Span[] {
   const out: Span[] = [];
   for (const accessor of [
     viewsReplacedRanges,
@@ -188,6 +194,21 @@ function claimedRanges(state: EditorState): Span[] {
   if (fm) out.push({ from: fm.from, to: fm.to });
   out.sort((a, b) => a.from - b.from);
   return out;
+}
+
+/**
+ * 让位判定游标：`claimed` 按 `from` 升序，调用方也按 `from` 升序消费时整体 O(n+m)。
+ * `htmlBlocks` 此前对每个 item 做一次 `claimed.some(...)` 线性扫。
+ */
+export function makeClaimedBy(claimed: Span[]): (from: number, to: number) => boolean {
+  let cursor = 0;
+  return (from, to) => {
+    while (cursor < claimed.length && claimed[cursor].to <= from) cursor += 1;
+    for (let j = cursor; j < claimed.length && claimed[j].from < to; j += 1) {
+      if (claimed[j].to > from) return true;
+    }
+    return false;
+  };
 }
 
 function ownerOf(node: SyntaxNode): Span | null {
@@ -350,15 +371,7 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
   }
   // 让位：与其它层**当前实际替换**的区间相交即跳过（claimed 按 from 升序，
   // markers 也按 from 升序，cursor 单向前进）。
-  const claimed = claimedRanges(state);
-  let cursor = 0;
-  const claimedBy = (from: number, to: number): boolean => {
-    while (cursor < claimed.length && claimed[cursor].to <= from) cursor += 1;
-    for (let j = cursor; j < claimed.length && claimed[j].from < to; j += 1) {
-      if (claimed[j].to > from) return true;
-    }
-    return false;
-  };
+  const claimedBy = makeClaimedBy(claimedRanges(state));
   const decos: Array<Range<Decoration>> = [];
   const atomic: Array<Range<Decoration>> = [];
   for (const m of markers) {

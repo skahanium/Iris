@@ -1164,6 +1164,9 @@ const marginPlugin = ViewPlugin.fromClass(
       if (this.onLeave) this.view.contentDOM.removeEventListener("mouseleave", this.onLeave);
       this.root.remove();
       this.preview.remove();
+      // 模块级 `lastView` 此前只在 updateListener 里赋值、从不清理：编辑器卸载后仍持有
+      // 最后一个 EditorView（含其 DOM 与 state）。本插件随扩展一起销毁，在此释放。
+      lastView = null;
     }
   },
 );

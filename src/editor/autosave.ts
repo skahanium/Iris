@@ -21,6 +21,22 @@ export interface SaveCoordinatorOptions {
   onStatus?: (status: DocStatus) => void;
 }
 
+/**
+ * 状态等价判据（v0.11.12）。
+ *
+ * `noteChange` 在**每次编辑**时都会 `setStatus({ kind: "dirty" })`，而 `setStatus` 此前
+ * 无条件新建对象并回调 `onStatus`——`App.tsx` 的 `setDocStatus` 拿到新引用必然重渲染，
+ * 也就是说每个击键触发一次全量重渲染。等价时不分配、不回调。
+ */
+function sameStatus(a: DocStatus, b: DocStatus): boolean {
+  return (
+    a.kind === b.kind &&
+    a.baselineHash === b.baselineHash &&
+    a.savedAt === b.savedAt &&
+    a.message === b.message
+  );
+}
+
 function formatTime(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
@@ -165,7 +181,9 @@ export class SaveCoordinator {
 
   private setStatus(patch: Partial<DocStatus> & { kind: DocStatusKind }): void {
     if (this.disposed) return;
-    this.status = { ...this.status, ...patch, baselineHash: this.baselineHash };
+    const next: DocStatus = { ...this.status, ...patch, baselineHash: this.baselineHash };
+    if (sameStatus(this.status, next)) return;
+    this.status = next;
     this.opts.onStatus?.(this.status);
   }
 
