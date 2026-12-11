@@ -2849,6 +2849,99 @@ impl Indexer {
         Ok(self.status())
     }
 
+    /// 前缀对账（v0.11.10）：只对账某个目录下的文档。
+    ///
+    /// 此前 watcher 把**任何目录事件**（`mkdir`、目录 rename、非 md 文件消失）都当成
+    /// `reconcile_all`——全量 WalkDir + 每篇一条 SQL + 可能的全库链接重解析。一次
+    /// `mkdir` 在 2k 下 0.5s、20k 下数十秒，且全程持 index 锁。前缀对账把它压到
+    /// O(该目录)。
+    ///
+    /// 目录**不存在**时（rmdir / 被移走）退化为「删掉该前缀下的全部索引行」。
+    ///
+    /// 仍需全量对账的只有 `need_rescan`（监听队列溢出、事件丢失）——那时不能假设
+    /// 「只有这几个目录变了」。
+    pub fn reconcile_prefix(
+        &mut self,
+        root: &Path,
+        prefix: &str,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<IndexStatus, CoreError> {
+        let prefix = prefix.trim_matches('/');
+        if prefix.is_empty() {
+            // 前缀是 vault 根：等价于全量。
+            return self.reconcile_all(root, progress);
+        }
+        let dir = root.join(prefix);
+        // LIKE 模式里的 `%` / `_` / `\` 必须转义——目录名可以含这些字符。
+        let escaped = prefix
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let like = format!("{escaped}/%");
+
+        let mut docs: Vec<DocMeta> = Vec::new();
+        if dir.is_dir() {
+            for entry in walkdir::WalkDir::new(&dir)
+                .follow_links(false)
+                .into_iter()
+                .filter_map(|e| e.ok())
+            {
+                if !entry.file_type().is_file() {
+                    continue;
+                }
+                let Ok(rel) = entry.path().strip_prefix(root) else {
+                    continue;
+                };
+                let Some(rel_str) = crate::path::rel_path_string(rel) else {
+                    continue;
+                };
+                if !crate::path::is_md(&rel_str) {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                docs.push(DocMeta {
+                    rel_path: rel_str,
+                    title: String::new(),
+                    size: meta.len(),
+                    mtime_ms: mtime_ms(&meta),
+                });
+            }
+        }
+
+        let total = docs.len();
+        self.total = total;
+        self.done = 0;
+        let root_str = root.to_string_lossy().to_string();
+        let mut seen = std::collections::HashSet::new();
+        for (i, doc) in docs.iter().enumerate() {
+            seen.insert(doc.rel_path.clone());
+            self.index_file(&root_str, &doc.rel_path)?;
+            self.done = i + 1;
+            if self.done.is_multiple_of(50) || self.done == total {
+                progress(self.done, total);
+            }
+        }
+        // 清理该前缀下已消失的文档行（rmdir / 文件被删）。
+        let stale: Vec<String> = {
+            let mut stmt = self
+                .conn
+                .prepare_cached("SELECT path FROM documents WHERE path LIKE ?1 ESCAPE '\\'")
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            let rows = stmt
+                .query_map(params![like], |r| r.get::<_, String>(0))
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            rows.filter_map(|r| r.ok())
+                .filter(|p| !seen.contains(p))
+                .collect()
+        };
+        for p in stale {
+            let _ = self.remove_file(&p);
+        }
+        Ok(self.status())
+    }
+
     /// 全量对账：目录 rename/删除、need_rescan 等无法按单文件处理的场景。
     pub fn reconcile_all(
         &mut self,

@@ -1734,13 +1734,18 @@ mod tests {
     }
 
     fn linked_session(files: &[(&str, &str)]) -> (std::path::PathBuf, Session) {
+        // v0.11.10：加原子计数器。`pid + as_nanos()` 在并行测试负载下会撞名——两个 Session
+        // 抢同一个 vault 时 `ensure_schema` 的 DROP/CREATE 会互相打断，`open_vault` 随机失败
+        // （实测 `table_commands_return_host_intents` 在全量并行跑时偶发 panic，单跑必过）。
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
-            "iris-link-cmd-{}-{}",
+            "iris-link-cmd-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
         ));
         std::fs::create_dir_all(&root).unwrap();
         for (path, content) in files {

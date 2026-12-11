@@ -200,7 +200,14 @@ fn process_batch(
     let root_str = root.to_string_lossy().to_string();
     let mut sorted: Vec<&PathBuf> = paths.iter().collect();
     sorted.sort();
-    let mut needs_reconcile = do_rescan;
+    // v0.11.10：`needs_reconcile` 拆成「全量」与「前缀列表」。
+    //
+    // 此前任何目录事件（mkdir / 目录 rename / 非 md 路径消失）都置一个 bool，随后跑
+    // `reconcile_all`——全量 WalkDir + 每篇一条 SQL + 可能的全库链接重解析。一次 mkdir
+    // 在 2k 下 0.5s、20k 下数十秒，且全程持 index 锁。现在只有 `need_rescan`（监听队列
+    // 溢出、事件丢失）才全量——那时不能假设「只有这几个目录变了」。
+    let mut needs_full_reconcile = do_rescan;
+    let mut reconcile_prefixes: Vec<String> = Vec::new();
     let mut needs_docs_refresh = false;
     // 批次级聚合（v0.4.1）：doc.changed 仍逐文件发（外壳的外部修改/冲突检测依赖
     // relPath），但 links.changed 合并为一次、≥2 个 md 变更时追加一次 docs.changed。
@@ -239,13 +246,13 @@ fn process_batch(
                     md_changes += 1;
                     pending_links.extend(links_changed);
                 } else {
-                    needs_reconcile = true;
+                    needs_full_reconcile = true;
                 }
                 continue;
             }
             Ok(m) if m.is_dir() => {
-                // 目录创建/移动的新路径：做一次集合对账。
-                needs_reconcile = true;
+                // 目录创建/移动的新路径：只对账该前缀（v0.11.10）。
+                reconcile_prefixes.push(rel_str.clone());
             }
             Ok(_) if is_md(&rel_str) => {
                 let current_hash = std::fs::read(path)
@@ -322,8 +329,9 @@ fn process_batch(
                     // 附件消失：清单集合变化，无需全量对账。
                     needs_docs_refresh = true;
                 } else {
-                    // 目录或未知路径消失：集合可能变了，做全量对账。
-                    needs_reconcile = true;
+                    // 目录或未知路径消失：按前缀清理（v0.11.10；前缀不存在时
+                    // `reconcile_prefix` 退化为「删掉该前缀下的全部索引行」）。
+                    reconcile_prefixes.push(rel_str.clone());
                 }
             }
             Err(e) => {
@@ -349,10 +357,11 @@ fn process_batch(
     if md_changes >= 2 {
         sink(KernelEvent::DocsChanged);
     }
-    if needs_docs_refresh && !needs_reconcile {
+    let any_reconcile = needs_full_reconcile || !reconcile_prefixes.is_empty();
+    if needs_docs_refresh && !any_reconcile {
         sink(KernelEvent::DocsChanged);
     }
-    if needs_reconcile {
+    if any_reconcile {
         let result = {
             let mut idx = match index.lock() {
                 Ok(i) => i,
@@ -364,9 +373,22 @@ fn process_batch(
                     return;
                 }
             };
-            idx.reconcile_all(root, &mut |done, total| {
+            // v0.11.10：全量优先（need_rescan 时前缀对账不够）；否则逐前缀。
+            let mut progress = |done: usize, total: usize| {
                 sink(KernelEvent::IndexProgress { done, total });
-            })
+            };
+            if needs_full_reconcile {
+                idx.reconcile_all(root, &mut progress)
+            } else {
+                let mut last = Err(CoreError::Internal("前缀对账未执行".into()));
+                for prefix in &reconcile_prefixes {
+                    last = idx.reconcile_prefix(root, prefix, &mut progress);
+                    if last.is_err() {
+                        break;
+                    }
+                }
+                last
+            }
         };
         match result {
             Ok(status) => {
@@ -666,6 +688,56 @@ mod tests {
                 KernelEvent::LinksChanged { rel_path } if rel_path.is_empty()
             )),
             "目录移动后的全量对账应发出全局 links.changed"
+        );
+    }
+
+    /// `mkdir` 只对账该前缀（v0.11.10）。
+    ///
+    /// 此前**任何目录事件**都触发 `reconcile_all`——全量 WalkDir + 每篇一条 SQL + 可能的
+    /// 全库链接重解析；2k 下 0.5s、20k 下数十秒，且全程持 index 锁。测试只覆盖目录
+    /// **rename**，从未覆盖更常见的 `mkdir`。
+    ///
+    /// 本测试锁三件事：① 空目录 mkdir 不改变索引（没有 md 文件可索引）；② 带内容的目录
+    /// 移入时该前缀下的文档被索引；③ 已索引的其它前缀不受影响（不误删）。
+    #[test]
+    fn watcher_mkdir_reconciles_prefix_only() {
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(env.root.join("keep.md"), "# keep").unwrap();
+        assert!(env.wait_for(|| env.index.lock().unwrap().contains("keep.md")));
+
+        // ① 空目录 mkdir：索引不变。
+        fs::create_dir_all(env.root.join("empty")).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        {
+            let idx = env.index.lock().unwrap();
+            assert!(idx.contains("keep.md"), "空 mkdir 不应动其它前缀");
+            assert!(
+                !idx.contains("empty/"),
+                "空目录不应产生索引行：{:?}",
+                idx.doc_list()
+                    .map(|d| d.iter().map(|x| x.rel_path.clone()).collect::<Vec<_>>())
+            );
+        }
+
+        // ② 带内容的目录移入：该前缀下的文档被索引。
+        let staged = env.root.with_extension("staged");
+        fs::create_dir_all(staged.join("moved")).unwrap();
+        fs::write(staged.join("moved/x.md"), "# x").unwrap();
+        fs::write(staged.join("moved/y.md"), "# y").unwrap();
+        fs::rename(staged.join("moved"), env.root.join("moved")).unwrap();
+        assert!(
+            env.wait_for(|| {
+                let idx = env.index.lock().unwrap();
+                idx.contains("moved/x.md") && idx.contains("moved/y.md")
+            }),
+            "移入的目录内容应被索引"
+        );
+
+        // ③ 其它前缀不受影响。
+        assert!(
+            env.index.lock().unwrap().contains("keep.md"),
+            "前缀对账不应误删其它前缀的文档"
         );
     }
 
