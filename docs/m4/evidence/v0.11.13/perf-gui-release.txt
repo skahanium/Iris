@@ -1,0 +1,30 @@
+GUI 性能（release，测试钩子）
+date=2026-12-11T05:53:45Z
+head=1972076
+branch=branch-v0.11.13
+tree=ebf86e7
+dirty=no
+machine=Apple M2 / 27.2.1
+profile=release
+fixture_links=sparse
+prewarmed=yes
+cold_start_input_ms=621
+memory_rss_kb=157984
+keystroke_p95_ms=19.00 samples=100
+
+已知偏差（v0.11.7 记录，勿在比较时忽略）：
+  input_inject_delay_ms=50
+    cold_start_input_ms 含 src/App.tsx:3093 的 setTimeout(..., 50)——editor_ready 之后
+    延后一拍再注入字符（selectDoc 的 navLock 在 onReady 之后才归 idle）。因此该值相对
+    「到可输入」的系统性偏高约 50ms；跨版本比较时口径一致，但不要当成绝对值。
+  memory_sampling=启动后 0.2s 的进程树 RSS
+    不是稳态值——此刻缓存尚冷。600MB 预算（spec §4.1）在此口径下判定。
+  keystroke_p95 = keydown 到 rAF（输入延迟，spec §4.1 硬门槛 <50ms）
+    **不是** spec §4.2 的 16ms 帧预算（keydown 到 paint）——后者全仓仍无任何采样，
+    两者按 spec §4.2 禁止互相替代。
+  冷启动 vault 为 gen-vault.mjs 生成的 2k 真实形状语料（links=sparse）；
+  输入延迟 vault 为其中 1 篇 3 万字长文（含公式 / 表格 / mermaid / callout / 脚注）。
+
+说明：默认只记录观察值；--strict 按 spec §4.1 断言。release 档需 perf-probe 特性构建；
+不依赖钩子的外部 AX/CGEvent 口径见 scripts/perf-release-blackbox.sh。
+ok=observed

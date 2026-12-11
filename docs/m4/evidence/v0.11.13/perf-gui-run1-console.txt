@@ -1,0 +1,20 @@
+构建应用（release）…
+$ tauri build --no-bundle --features perf-probe
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `bash scripts/fetch-export-deps.sh && pnpm build`
+$ tsc --noEmit && vite build
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+   Compiling libsqlite3-sys v0.40.0
+   Compiling iris-app v0.11.13 (/Users/skahanium/Iris/src-tauri)
+   Compiling rusqlite v0.43.0
+   Compiling iris-core v0.11.13 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `release` profile [optimized] target(s) in 43.17s
+       Built application at: /Users/skahanium/Iris/target/release/iris-app
+cold_start_input_ms=1010
+memory_rss_kb=157072
+keystroke_p95_ms=20.00 samples=100
+证据：/tmp/iris-ev-01113/perf-gui.txt

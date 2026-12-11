@@ -1,0 +1,81 @@
+视图查询与 tag: 过滤性能门（spec §4.1：2k p95<50ms / 20k p95<200ms）
+date=2026-12-11T06:11:33Z
+head=652622a
+branch=branch-v0.11.13
+tree=12cb17f
+dirty=no
+profile=release
+threads=1
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-f6ffc223865bfb29)
+
+running 1 test
+test view_query_2k_p50_p95 ... view_query_2k index=592.212916ms cold=4.2495ms p50=568.625µs p95=656.083µs rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.87s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-f6ffc223865bfb29)
+
+running 1 test
+test tag_filter_2k_p50_p95 ... tag_filter_2k index=540.766958ms p50=15.086292ms p95=16.009958ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 1.10s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-f6ffc223865bfb29)
+
+running 1 test
+test view_query_full_dsl_2k_p50_p95 ... view_query_full_dsl_2k index=539.900416ms p50=480.792µs p95=510.292µs
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.81s
+
+    Finished `release` profile [optimized] target(s) in 0.20s
+     Running tests/view_perf.rs (target/release/deps/view_perf-f6ffc223865bfb29)
+
+running 1 test
+test view_query_backlinks_2k_p50_p95 ... view_query_backlinks_2k index=543.616834ms cold=6.896084ms p50=1.571709ms p95=1.863292ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.84s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-f6ffc223865bfb29)
+
+running 1 test
+test view_query_no_limit_2k_p50_p95 ... view_query_no_limit_2k index=565.158709ms cold=5.831292ms p50=2.043209ms p95=2.363459ms rows=2000 truncated=false
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.89s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-f6ffc223865bfb29)
+
+running 1 test
+test view_query_20k_p50_p95 ... view_query_20k index=5.9355945s cold=46.074791ms p50=5.721625ms p95=6.058667ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 8.92s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-f6ffc223865bfb29)
+
+running 1 test
+test view_query_backlinks_20k_p50_p95 ... view_query_backlinks_20k index=6.05436075s cold=75.426375ms p50=19.686584ms p95=19.705958ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 9.10s
+
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running tests/view_perf.rs (target/release/deps/view_perf-f6ffc223865bfb29)
+
+running 1 test
+test view_query_no_limit_20k_p50_p95 ... view_query_no_limit_20k index=6.041161584s cold=62.019584ms p50=20.287ms p95=20.2885ms rows=5000 truncated=true
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 9.15s
+
+ok=observed
