@@ -1,0 +1,56 @@
+/*
+ * 编辑区右缘竖直悬浮按钮列（v0.11.19，ADR-0038）：命令面板与导出。
+ *
+ * 顶栏右簇拆分后的承接面。悬浮于编辑区右缘垂直居中：`--raised` 面
+ * （纸面上 1.12:1，规则 14 内层对），hover/press 走 token（规则 15/22，
+ * 纸面 hover 白名单）；**不加投影、不加结构线**（spec §3.5 反模式红线 +
+ * 规则 16 区域线白名单——本列不属于任何区域线白名单项）。
+ */
+
+.rail {
+  position: absolute;
+  right: var(--sp-2);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  background: var(--raised);
+  border-radius: var(--r-2);
+  z-index: 1;
+}
+
+.railButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-btn);
+  height: var(--icon-btn);
+  border: none;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.railButton:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.railButton:focus-visible {
+  background: var(--hover);
+}
+
+.railButton:active:not(:disabled) {
+  background: var(--press);
+}
+
+.railButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

@@ -7,7 +7,6 @@ import type { Platform } from "./platform";
 import { Button } from "./components/Button";
 import {
   CloseIcon,
-  DownloadIcon,
   FolderIcon,
   MaximizeIcon,
   MinimizeIcon,
@@ -15,7 +14,6 @@ import {
   PanelRightIcon,
   PlusIcon,
   RestoreIcon,
-  SearchIcon,
 } from "./icons";
 import styles from "./TopBar.module.css";
 import { UI_COPY } from "./copy";
@@ -48,16 +46,6 @@ export interface TopBarProps {
   onCreate: () => void;
   onToggleSidebar: () => void;
   onTogglePanel: () => void;
-  /** 命令面板入口（⌘K）。功能早已存在，v0.9.0 起在顶栏给出可见入口。 */
-  onOpenPalette?: () => void;
-  /** ⌘K 的平台化提示键（macOS ⌘ / Windows Ctrl）。 */
-  paletteHint?: string;
-  /** 全文检索（v0.10.2：能力早已存在，此前只有 ⌘⇧F 与命令面板，无可见入口）。 */
-  onSearch?: () => void;
-  /** 导出当前文档（v0.10.2：此前只有 ⌘K 与文件行悬浮菜单）。 */
-  onExport?: () => void;
-  /** 是否有活动文档可导出（无则禁用并给 tooltip）。 */
-  canExport?: boolean;
 }
 
 export function TopBar({
@@ -76,11 +64,6 @@ export function TopBar({
   onCreate,
   onToggleSidebar,
   onTogglePanel,
-  onOpenPalette,
-  paletteHint = "⌘K",
-  onSearch,
-  onExport,
-  canExport = false,
 }: TopBarProps) {
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
 
@@ -232,48 +215,6 @@ export function TopBar({
       </Button>
 
       <span className={styles.spacer} />
-
-      {onSearch && (
-        <Button size="icon"
-          type="button"
-          className={styles.iconButton}
-          onClick={onSearch}
-          aria-label="全文检索"
-          title="全文检索（⌘⇧F）"
-          data-chrome-search
-        >
-          <SearchIcon size={16} />
-        </Button>
-      )}
-
-      {onExport && (
-        <Button size="icon"
-          type="button"
-          className={styles.iconButton}
-          onClick={onExport}
-          disabled={!canExport}
-          aria-label="导出当前文档"
-          title={canExport ? "导出当前文档" : "先打开一篇文档"}
-          data-chrome-export
-        >
-          <DownloadIcon size={16} />
-        </Button>
-      )}
-
-      {onOpenPalette && (
-        <button
-          type="button"
-          className={styles.cmdPill}
-          onClick={onOpenPalette}
-          aria-label={`搜索或执行命令（${paletteHint}）`}
-          title={`搜索或执行命令（${paletteHint}）`}
-          data-chrome-palette
-        >
-          <SearchIcon size={14} />
-          <span>搜索或执行命令</span>
-          <kbd>{paletteHint}</kbd>
-        </button>
-      )}
 
       <Button
         size="icon"

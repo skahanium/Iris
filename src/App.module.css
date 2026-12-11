@@ -94,6 +94,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* v0.11.19：EditorRail（右缘悬浮按钮列）的定位锚（ADR-0038）。 */
+  position: relative;
 }
 
 .contentBody {

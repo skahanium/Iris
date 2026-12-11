@@ -1198,6 +1198,8 @@ RAISED_OK = {
     ("src/shell/SettingsPanel.module.css", '.navItem[aria-current="page"]'),
     ("src/shell/BacklinksPanel.module.css", '.item[data-current="true"]'),
     ("src/shell/BacklinksPanel.module.css", '.outlineItem[data-current="true"]'),
+    # v0.11.19（ADR-0038）：编辑区右缘悬浮按钮列的 --raised 面（纸面上 1.12:1）
+    ("src/shell/EditorRail.module.css", ".rail"),
 }
 # v0.11.0（ADR-0036）：hover 由「提亮」改「压暗」后，纸面 hover 合法——
 # `rgba(0,0,0,0.06)` 叠纸 = 1.15:1（可见），叠壳 = 1.17:1（可见）。
@@ -1245,6 +1247,9 @@ HOVER_PAPER_OK = {
     ("src/shell/CellEditor.module.css", ".chip:focus-visible"),
     ("src/shell/components/Button.module.css", ".ghost:hover:not(:disabled)"),
     ("src/shell/components/Button.module.css", ".secondary:hover:not(:disabled)"),
+    # v0.11.19（ADR-0038）：rail 按钮悬浮在编辑区（纸面），压暗 hover 合法
+    ("src/shell/EditorRail.module.css", ".railButton:hover:not(:disabled)"),
+    ("src/shell/EditorRail.module.css", ".railButton:focus-visible"),
 }
 HOVER_OK = HOVER_SHELL_OK | HOVER_PAPER_OK
 paper_token_hits = 0

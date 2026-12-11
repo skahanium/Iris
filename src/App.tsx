@@ -17,6 +17,7 @@ import {
 } from "./shell/appearance";
 import { PathDialog } from "./shell/PathDialog";
 import { registerBundledFonts } from "./shell/bundledFonts";
+import { EditorRail } from "./shell/EditorRail";
 import { ExportDialog } from "./shell/ExportDialog";
 import { StatusBar } from "./shell/StatusBar";
 import { TopBar } from "./shell/TopBar";
@@ -2798,6 +2799,9 @@ export default function App() {
         panelButton: rect("[data-chrome-panel]"),
         settings: rect("[data-chrome-settings]"),
         panel: rect("[data-right-panel]"),
+        rail: rect("[data-chrome-rail]"),
+        railPalette: rect("[data-chrome-palette]"),
+        railExport: rect("[data-chrome-export]"),
       });
     };
     const frame = requestAnimationFrame(measure);
@@ -2850,17 +2854,6 @@ export default function App() {
         platform={platform}
         windowControls={windowControls}
         onOpenVault={isWindows ? () => menuActionsRef.current.openVault() : undefined}
-        onOpenPalette={() => void openPalette()}
-        paletteHint={hintKey("K")}
-        onSearch={() => openSearch()}
-        onExport={() => {
-          if (!selected) {
-            setToast(UI_COPY.needDoc);
-            return;
-          }
-          setExportOpen({ doc: selected, format: "docx" });
-        }}
-        canExport={selected !== null}
         onActivate={(relPath) => void selectDoc(relPath)}
         onClose={(relPath) => void closeTab(relPath)}
         onCreate={() => void createDoc()}
@@ -2977,6 +2970,18 @@ export default function App() {
         )}
 
         <main className={styles.content}>
+          <EditorRail
+            onOpenPalette={() => void openPalette()}
+            paletteHint={hintKey("K")}
+            onExport={() => {
+              if (!selected) {
+                setToast(UI_COPY.needDoc);
+                return;
+              }
+              setExportOpen({ doc: selected, format: "docx" });
+            }}
+            canExport={selected !== null}
+          />
           <ScopedErrorBoundary label="编辑区">
           <div className={styles.contentBody}>
             {!vault && (

@@ -9,7 +9,8 @@
    * 面板开关按钮 0 间距——同一行里三种节奏。现在只有一处口径。
    */
   gap: var(--sp-2);
-  padding: 0 var(--sp-2) 0 var(--traffic-lights-w);
+  /* v0.11.19：红绿灯占位后加一档间距（ADR-0038），侧栏开关不再贴红绿灯。 */
+  padding: 0 var(--sp-2) 0 calc(var(--traffic-lights-w) + var(--sp-2));
   /*
    * 区域线（spec §3.5「结构」v0.47）：顶栏与侧栏同为 `--shell`、面差为 0，v0.9.0 删掉这条
    * border-bottom 后整个 L 形外框读成一整块米色。线在 border-box 内，不改 44px 高度。
@@ -197,64 +198,7 @@
   min-width: var(--sp-2);
 }
 
-/*
- * 命令面板入口（v0.9.0）：功能早已存在（⌘K），但界面上没有入口。
- * 纸白底 + 墨色次要文字 + kbd 提示，是外壳上唯一的「可输入」暗示。
- */
-.cmdPill {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: var(--control-h);
-  padding: 0 var(--sp-2) 0 var(--sp-3);
-  border: none;
-  border-radius: var(--r-pill);
-  background: var(--paper);
-  color: var(--text-secondary);
-  font-family: var(--font-ui);
-  font-size: var(--fs-12);
-  cursor: pointer;
-  transition:
-    color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
-}
 
-.cmdPill:hover {
-  color: var(--ink);
-  box-shadow: var(--cursor-ring);
-}
-
-.cmdPill svg {
-  width: 14px;
-  height: 14px;
-  color: var(--muted);
-}
-
-.cmdPill kbd {
-  font-family: var(--font-ui);
-  font-size: var(--fs-12);
-  line-height: 1;
-  padding: var(--sp-px) var(--sp-1);
-  border-radius: var(--r-1);
-  background: var(--shell);
-  color: var(--text-secondary);
-}
-
-/*
- * ≤880px（NARROW_MAX）：右栏已自动收起且开关禁用，顶栏横向空间紧张
- * （红绿灯 78px + 标签 + 新建 28px）。命令入口收成纯图标。
- */
-@media (max-width: 880px) {
-  .cmdPill {
-    padding: 0 var(--sp-2);
-  }
-
-  .cmdPill span,
-  .cmdPill kbd {
-    display: none;
-  }
-}
 
 /*
  * Windows 自绘标题栏（ADR-0026）：没有红绿灯让位，顶栏左内边距回到常规间距；
