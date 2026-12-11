@@ -66,6 +66,11 @@ node scripts/visual-regression.mjs      # 150 张基线，不带 --update
 **代价（如实记录）**：`docPaths` 每次渲染要 `.map()` 全库（2 万篇 = 2 万个字符串）这条
 省不掉。但 `autosave` 幂等化之后 App 已不再逐击键重渲染，该 map 的实际频次大幅下降。
 
+**已由 v0.11.16 推进**（见 [v0.11.16 result.md](../v0.11.16/result.md)）：隔离实验定位到
+**只有 `treeEntries`（稳定 `entries` prop）是成因**——`treeWarnings` / `docPaths` 各自单独上时
+3/3 全过、已落地；差异是侧栏某行背景色的确定性偏移 `rgb(232,228,220)` → `rgb(212,208,201)`
+（像素数相同），已排除 `rows` 的 memo / JS hover 状态 / 脏数据，机制仍未查明（记为 debt G15）。
+
 **留给后人的一句话**：想给这两个组件做 props 稳定化，先查清它们的 effect 依赖「prop 每
 次都是新的」这件事——否则会撞上同一个坑。
 

@@ -2810,11 +2810,16 @@ export default function App() {
     };
   }, [openTabs.length, selected, sidebarCollapsed, panelOpen, narrow]);
 
-  // v0.11.16 诊断：只上三个 useMemo，隔离「props 稳定化使视觉基线偏离」的根因。
-  const treeEntries = useMemo(
-    () => fileEntries.filter((e) => !viewPaths.has(e.rel_path)),
-    [fileEntries, viewPaths],
-  );
+  // —— v0.11.16：每次渲染都新建的数组，改 useMemo ——
+  //
+  // `treeWarnings` / `docPaths` 已证无渲染影响（各自单独上时视觉回归 3/3 全过）。
+  // `docPaths` 每次渲染要 `.map()` 全库（2 万篇 = 2 万个字符串），是实打实的省。
+  //
+  // **`entries` 刻意不 memo**：实测稳定化 `entries` 会让侧栏某一行的背景色发生确定性偏移
+  // （rgb(232,228,220) → rgb(212,208,201)，像素数相同），19-hover-selected-view 4/5 复现；
+  // 已排除 rows 的 memo、JS hover 状态（纯 CSS :hover）与脏数据，机制未查明。
+  // 详见 docs/m4/evidence/v0.11.16/result.md。连带 `memo(FileTree)` 与那 10 个 useCallback
+  // 也不上——它们必须配合 `entries` 稳定才有效。
   const treeWarnings = useMemo(
     () => [...(vault?.warnings ?? []), ...fileWarnings],
     [vault, fileWarnings],
@@ -2880,7 +2885,7 @@ export default function App() {
           {vault ? (
             <FileTree
               key={vault.root}
-              entries={treeEntries}
+              entries={fileEntries.filter((e) => !viewPaths.has(e.rel_path))}
               folders={fileFolders}
               warnings={treeWarnings}
               rootName={vault.name}
