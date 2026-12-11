@@ -81,10 +81,17 @@ function isWordBoundary(original: string, idx: number): boolean {
  * 候选评分。查询为空时视为全命中但无加分（由调用方决定排序，如最近打开）。
  * 无子序列匹配返回 null。
  */
-export function fuzzyScore(query: string, candidate: string): FuzzyMatch | null {
-  const original = candidate;
-  const q = normalize(query);
-  const { text: c, map } = normalizeWithMap(candidate);
+/**
+ * 单词评分内核：`query` 与 `text` 均已 NFC + 小写，候选只归一化一次
+ * （多词匹配时各词共用同一份归一结果，见 `fuzzyScoreTerms`）。
+ */
+function scoreNormalized(
+  query: string,
+  original: string,
+  text: string,
+  map: number[],
+): FuzzyMatch | null {
+  const q = query;
   if (q.length === 0) {
     return { score: 0, indices: [] };
   }
@@ -93,13 +100,13 @@ export function fuzzyScore(query: string, candidate: string): FuzzyMatch | null 
   const positions: number[] = [];
   let ci = 0;
   for (const qch of q) {
-    const found = c.indexOf(qch, ci);
+    const found = text.indexOf(qch, ci);
     if (found === -1) return null;
     positions.push(found);
     ci = found + 1;
   }
 
-  // 基名区间（基于原始串最后一个 `/`）；词边界按原串对应下标判断
+  // 基名区间（基于原串最后一个 `/`）；词边界按原串对应下标判断
   const basenameStart = original.lastIndexOf("/") + 1;
 
   let score = 0;
@@ -115,6 +122,44 @@ export function fuzzyScore(query: string, candidate: string): FuzzyMatch | null 
   score -= span - positions.length; // 跨度内跳过字符
   // 高亮返回原串下标
   return { score, indices: positions.map((pos) => map[pos]) };
+}
+
+/**
+ * 候选评分。查询为空时视为全命中但无加分（由调用方决定排序，如最近打开）。
+ * 无子序列匹配返回 null。
+ */
+export function fuzzyScore(query: string, candidate: string): FuzzyMatch | null {
+  const { text, map } = normalizeWithMap(candidate);
+  return scoreNormalized(normalize(query), candidate, text, map);
+}
+
+/**
+ * 多词评分（v0.11.19 统一搜索文档区）：`terms` 各词 AND——每词各自做子序列匹配
+ * （`~` 前缀在此冗余，子序列本就是匹配方式，剥掉即可），分数相加、命中下标取并集。
+ * `exclude` 沿用文件树筛选语法的排除判据：子串命中即落选（`~` 前缀为子序列）。
+ * `terms` 为空（纯排除查询）时全部候选以 0 分命中。
+ */
+export function fuzzyScoreTerms(
+  terms: string[],
+  exclude: string[],
+  candidate: string,
+): FuzzyMatch | null {
+  const { text, map } = normalizeWithMap(candidate);
+  for (const needle of exclude) {
+    const n = normalize(needle);
+    if (n.startsWith("~") ? isSubsequence(n.slice(1), text) : n !== "" && text.includes(n)) {
+      return null;
+    }
+  }
+  let score = 0;
+  const indices = new Set<number>();
+  for (const raw of terms) {
+    const match = scoreNormalized(normalize(raw.replace(/^~/, "")), candidate, text, map);
+    if (!match) return null;
+    score += match.score;
+    for (const index of match.indices) indices.add(index);
+  }
+  return { score, indices: [...indices].sort((a, b) => a - b) };
 }
 
 export interface FuzzyResult<T> {
@@ -137,6 +182,29 @@ export function fuzzyFilter<T>(
   items.forEach((item, order) => {
     const text = textOf(item);
     const match = fuzzyScore(query, text);
+    if (match) {
+      scored.push({ item, score: match.score, indices: match.indices, order, length: text.length });
+    }
+  });
+  scored.sort((a, b) => b.score - a.score || a.length - b.length || a.order - b.order);
+  return scored.slice(0, limit).map(({ item, score, indices }) => ({ item, score, indices }));
+}
+
+/**
+ * 多词版 `fuzzyFilter`：`terms` 各词 AND、`exclude` 排除（语义见 `fuzzyScoreTerms`）。
+ * 排序同 `fuzzyFilter`：分数降序；同分候选越短优先；再按原序稳定。
+ */
+export function fuzzyFilterTerms<T>(
+  terms: string[],
+  exclude: string[],
+  items: T[],
+  textOf: (item: T) => string,
+  limit = 50,
+): Array<FuzzyResult<T>> {
+  const scored: Array<FuzzyResult<T> & { order: number; length: number }> = [];
+  items.forEach((item, order) => {
+    const text = textOf(item);
+    const match = fuzzyScoreTerms(terms, exclude, text);
     if (match) {
       scored.push({ item, score: match.score, indices: match.indices, order, length: text.length });
     }

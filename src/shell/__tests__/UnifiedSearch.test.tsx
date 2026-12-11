@@ -189,6 +189,116 @@ describe("UnifiedSearch（v0.11.19 统一搜索浮层）", () => {
     expect(onPickHit).toHaveBeenCalledWith(expect.objectContaining({ path: "docs/a.md" }));
   });
 
+  it("⌘⇧F 锚定：改写查询后游标仍回内容区首条——过期结果只作占位，新结果到达后 Enter 打开新命中", async () => {
+    searchFullText.mockResolvedValue([hit()]);
+    const { input, onPickDoc, onPickHit } = setup({ anchor: "content" });
+    fireEvent.change(input, { target: { value: "a" } });
+    await waitFor(() => expect(activeId(input)).toBe("unified-hit-0"));
+
+    // 此前锚定只消费一次：改写查询后游标被重置回文档区（这里文档区仍有匹配 dir/alpha）
+    searchFullText.mockResolvedValue([
+      hit({ path: "docs/new.md", title: "新命中", address: "#3/¶1" }),
+    ]);
+    fireEvent.change(input, { target: { value: "al" } });
+    expect(within(docList()).getAllByRole("option")).toHaveLength(1);
+    expect(hitList().getAttribute("data-stale")).toBe("true");
+    expect(activeId(input)).toBe("unified-hit-0"); // 先落在仍在渲染的上一轮结果上
+    await waitFor(() => expect(within(hitList()).getByText("新命中")).toBeTruthy());
+    expect(hitList().hasAttribute("data-stale")).toBe(false);
+    expect(activeId(input)).toBe("unified-hit-0");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onPickHit).toHaveBeenCalledWith(expect.objectContaining({ path: "docs/new.md" }));
+    expect(onPickDoc).not.toHaveBeenCalled();
+  });
+
+  it("⌘⇧F 锚定：用户已用方向键走进文档区后，新到的结果不抢游标", async () => {
+    let resolveFirst: (rows: unknown[]) => void = () => undefined;
+    searchFullText.mockReturnValueOnce(
+      new Promise<unknown[]>((resolve) => {
+        resolveFirst = resolve;
+      }),
+    );
+    const { input, onPickDoc, onPickHit } = setup({ anchor: "content" });
+    fireEvent.change(input, { target: { value: "a" } });
+    await waitFor(() => expect(searchFullText).toHaveBeenCalledWith("a"));
+    // 结果未到：家还在文档区首行
+    expect(activeId(input)).toBe("unified-doc-0");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(activeId(input)).toBe("unified-doc-1");
+    resolveFirst([hit()]);
+    await waitFor(() => expect(hitList().querySelectorAll("[data-search-result]")).toHaveLength(1));
+    expect(activeId(input)).toBe("unified-doc-1");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onPickDoc).toHaveBeenCalledTimes(1);
+    expect(onPickHit).not.toHaveBeenCalled();
+  });
+
+  it("⌘⇧F 锚定：顶上按 ↑（游标没动）不算用户移动，结果到达后仍落位内容区", async () => {
+    let resolveFirst: (rows: unknown[]) => void = () => undefined;
+    searchFullText.mockReturnValueOnce(
+      new Promise<unknown[]>((resolve) => {
+        resolveFirst = resolve;
+      }),
+    );
+    const { input } = setup({ anchor: "content" });
+    fireEvent.change(input, { target: { value: "a" } });
+    await waitFor(() => expect(searchFullText).toHaveBeenCalledWith("a"));
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(activeId(input)).toBe("unified-doc-0");
+    resolveFirst([hit()]);
+    await waitFor(() => expect(hitList().querySelectorAll("[data-search-result]")).toHaveLength(1));
+    await waitFor(() => expect(activeId(input)).toBe("unified-hit-0"));
+  });
+
+  it("⌘⇧F 锚定：改写后的查询没有内容命中时，游标退到文档区首行（不是被夹到末行）", async () => {
+    searchFullText.mockResolvedValue([hit()]);
+    const { input, onPickDoc, onPickHit } = setup({ anchor: "content" });
+    fireEvent.change(input, { target: { value: "a" } });
+    await waitFor(() => expect(activeId(input)).toBe("unified-hit-0"));
+    // "aa" 在文档区有两行匹配（gamma / dir/alpha）：若只被夹紧会停在末行
+    searchFullText.mockResolvedValue([]);
+    fireEvent.change(input, { target: { value: "aa" } });
+    expect(await within(hitList()).findByText("没有匹配的内容。")).toBeTruthy();
+    expect(within(docList()).getAllByRole("option")).toHaveLength(2);
+    // 行序由评分决定，这里只关心「首行而非末行」：读实际行序，不写死
+    const [first, last] = [...docList().children].map((li) => li.textContent);
+    expect(first).not.toBe(last);
+    // 落位在结果提交后的 effect 里生效（夹紧 → 回家两次更新），等一拍再读
+    await waitFor(() => expect(activeId(input)).toBe("unified-doc-0"));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onPickDoc).toHaveBeenCalledWith(`${first}.md`);
+    expect(onPickHit).not.toHaveBeenCalled();
+  });
+
+  it("文档区多词查询：按空白拆词、各词 AND（原筛选框语义），各词都高亮", () => {
+    const { input } = setup({
+      docs: [
+        { rel_path: "知识图谱.md", title: "知识图谱", size: 1, mtime_ms: 0 },
+        { rel_path: "知识管理.md", title: "知识管理", size: 1, mtime_ms: 0 },
+      ],
+      entries: [],
+    });
+    // 此前整串模糊匹配把空格当成要逐字命中的字符，这里搜不到任何文档
+    fireEvent.change(input, { target: { value: "知识 图谱" } });
+    expect(optionTexts()).toEqual(["知识图谱"]);
+    // 两词的命中下标相邻，合成一个高亮段
+    expect([...docList().querySelectorAll("mark")].map((m) => m.textContent)).toEqual([
+      "知识图谱",
+    ]);
+  });
+
+  it("文档区 `-词` 排除与 `~词` 子序列走模糊匹配：命中高亮保留", () => {
+    const { input } = setup();
+    const marks = () => [...docList().querySelectorAll("mark")].map((m) => m.textContent);
+    // `dir/alpha` 的 a 紧跟 `/`（词边界加分），排在 gamma 前
+    fireEvent.change(input, { target: { value: "a -beta" } });
+    expect(optionTexts()).toEqual(["dir/alpha", "gamma"]);
+    expect(marks()).toEqual(["a", "a"]);
+    fireEvent.change(input, { target: { value: "~gma" } });
+    expect(optionTexts()).toEqual(["gamma"]);
+    expect(marks()).toEqual(["g", "m", "a"]);
+  });
+
   it("原筛选框语法并入文档区：tag: 精确成员、-词 排除、~词 子序列；纯语法查询不发起内容搜索", async () => {
     const { input } = setup();
     fireEvent.change(input, { target: { value: "tag:重要" } });

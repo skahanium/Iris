@@ -187,7 +187,7 @@ row = {"ok": True, "profile": "release", "hooks": False, "date": date,
        "binary_sha256": bin_sha, "vault_sha256": vault_sha,
        "vault_docs": 2000, "window_ms": p["window_ms"],
        "focus_ms": p["focus_ms"], "input_ms": p["input_ms"],
-       "scope": "launch -> UI open vault (Cmd+O) -> QuickOpen doc (Cmd+P) -> first AX input",
+       "scope": "launch -> UI open vault (Cmd+O) -> open doc via unified search (Cmd+P) -> first AX input",
        "note": "external AX/CGEvent timing; includes real UI open path, so not a pure cold-start budget measurement"}
 open(out, "w", encoding="utf-8").write(json.dumps(row, ensure_ascii=False) + "\n")
 PY

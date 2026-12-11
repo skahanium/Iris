@@ -1,10 +1,11 @@
 // 统一搜索浮层（v0.11.19，ADR-0038）：⌘P / ⌘⇧F / 侧栏搜索入口共用的**单一**搜索面。
 // 此前是三面各自为政：⌘P 快速打开（文件名模糊）、⌘⇧F 全库检索（正文）、侧栏行内筛选
 // （all:/tag:/-/~ 迷你语法）。现在单输入框 + 同屏分区：
-//   · 文档区——文件名模糊匹配，空查询显示最近打开；命中筛选语法时改走文件树的匹配语义；
+//   · 文档区——文件名按词模糊匹配（空白拆词、各词 AND、`-词` 排除），空查询显示最近打开；
+//     含 `all:` / `tag:` 的查询改走文件树的匹配语义；
 //   · 内容区——`search_full_text`，输入防抖、结果按块返回，点击/Enter 交给宿主打开定位。
-// ↑↓ 是跨两区的统一游标。查询语义由内核冻结：≥3 标量 FTS5，1–2 标量标 short_query；
-// 本组件不重写规则。
+// ↑↓ 是跨两区的统一游标。游标有「家」：⌘P 在文档区首行，⌘⇧F 在内容区首条，改写查询即回家。
+// 查询语义由内核冻结：≥3 标量 FTS5，1–2 标量标 short_query；本组件不重写规则。
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -14,7 +15,7 @@ import type { SearchHit } from "../ipc/bindings/SearchHit";
 import type { SearchRange } from "../ipc/bindings/SearchRange";
 import { searchFullText } from "../ipc/commands";
 import { isImeComposing } from "../shared/ime";
-import { fuzzyFilter } from "./fuzzy";
+import { fuzzyFilterTerms } from "./fuzzy";
 import { Modal } from "./Modal";
 import { filesInFolder, parseSearchQuery } from "./tree";
 import styles from "./UnifiedSearch.module.css";
@@ -78,8 +79,6 @@ export function UnifiedSearch({
   const compositionEndedAt = useRef(Number.NEGATIVE_INFINITY);
   const markerRef = useRef(onMarker);
   markerRef.current = onMarker;
-  /** ⌘⇧F 锚定只消费一次：首批内容结果到达时把游标放进内容区，之后不再抢游标。 */
-  const anchorPending = useRef(anchor === "content");
 
   const trimmed = query.trim();
   if (lastQuery.current !== trimmed) {
@@ -87,10 +86,14 @@ export function UnifiedSearch({
     measureStart.current = performance.now();
   }
   const parsed = useMemo(() => parseSearchQuery(trimmed), [trimmed]);
-  const useSyntax =
-    parsed.all ||
-    parsed.tags.length > 0 ||
-    parsed.terms.some((t) => t.neg || t.raw.startsWith("~"));
+  /*
+   * 只有 `all:` / `tag:` 需要文件清单（tags 在 FileEntry 上），走文件树的匹配语义。
+   * 其余查询走按词模糊匹配：原筛选框「按空白拆词、各词 AND、`-词` 排除、`~词` 子序列」
+   * 的语义都在（子序列匹配是子串与子序列的超集），并保留相关度排序与命中高亮。
+   * 此前 `-` / `~` 也被送进文件树语义，普通多词查询则整串交给 fuzzyFilter——空格被当成
+   * 要逐字命中的字符，`知识 图谱` 搜不到「知识图谱」，与 spec「迷你语法原样并入」相悖。
+   */
+  const useSyntax = parsed.all || parsed.tags.length > 0;
 
   const docRows = useMemo<DocRow[]>(() => {
     if (!trimmed) {
@@ -107,18 +110,20 @@ export function UnifiedSearch({
       return ordered.slice(0, 50).map((doc) => ({ relPath: doc.rel_path, indices: [] }));
     }
     if (useSyntax) {
-      // 筛选语法（all:/tag:/-/~）：沿用文件树的匹配语义。统一搜索不绑定文件夹——
+      // `all:` / `tag:`：沿用文件树的匹配语义。统一搜索不绑定文件夹——
       // 空文件夹 + recursive 即全库；查询原样传入，不改写成 `all:` 前缀。
       return filesInFolder(entries, "", { recursive: true, query: trimmed, sort: "name" })
         .filter((entry) => entry.kind === "md")
         .slice(0, 50)
         .map((entry) => ({ relPath: entry.rel_path, indices: [] }));
     }
-    return fuzzyFilter(trimmed, docs, (d) => docLabel(d.rel_path)).map((r) => ({
-      relPath: r.item.rel_path,
-      indices: r.indices,
-    }));
-  }, [trimmed, docs, recent, entries, useSyntax]);
+    return fuzzyFilterTerms(
+      parsed.terms.filter((t) => !t.neg).map((t) => t.raw),
+      parsed.terms.filter((t) => t.neg).map((t) => t.raw),
+      docs,
+      (d) => docLabel(d.rel_path),
+    ).map((r) => ({ relPath: r.item.rel_path, indices: r.indices }));
+  }, [trimmed, docs, recent, entries, useSyntax, parsed.terms]);
 
   /**
    * 内容区只收自由词：剔除 `tag:` 段、`all:` 前缀与 `-` 取反词——FTS5 不认这套语法
@@ -186,17 +191,36 @@ export function UnifiedSearch({
     };
   }, [contentQuery]);
 
-  useEffect(() => setSelectedIndex(0), [query, docs]);
+  /*
+   * 游标的「家」：⌘P 以文档区首行为家；⌘⇧F（anchor="content"）以内容区首条为家——
+   * 内容区还没有行时先落在文档区首行。每次改写查询都回一次家；结果异步到达让家的
+   * 位置变了（内容区从无到有 / 从有到无），也跟着落位。
+   *
+   * 此前是「每次查询变化重置到文档区 + 锚定只消费一次」：⌘⇧F 之后只要再改一个字
+   * （或中文输入法组词途中有一次查询返回了结果），游标就退回文档区不再回来，回车
+   * 打开的成了文档名匹配。
+   *
+   * 用户已显式移动游标（方向键 / 指针，见 movedRef）则不抢：家的位置变了也不动。
+   */
+  const contentHome = anchor === "content";
+  const homeIndex = contentHome && hits.length > 0 ? docRows.length : 0;
+  /** 当前查询内用户是否已显式移动过游标；改写查询时清零。 */
+  const movedRef = useRef(false);
+  const movedQuery = useRef(trimmed);
   // 内容结果异步到达**不重置**游标（否则打字时选中项会从文档区跳走），只夹紧到不越界。
   const flatCount = docRows.length + hits.length;
   useEffect(() => {
     setSelectedIndex((i) => Math.min(i, Math.max(flatCount - 1, 0)));
   }, [flatCount]);
+  // 回家：查询变了（先清「用户移动过」），或家的位置变了（内容区从无到有 / 从有到无）。
+  // 声明在夹紧 effect 之后——同一次提交里两者的更新按声明序入队，回家盖过夹紧。
   useEffect(() => {
-    if (!anchorPending.current || hits.length === 0) return;
-    anchorPending.current = false;
-    setSelectedIndex(docRows.length);
-  }, [hits.length, docRows.length]);
+    if (movedQuery.current !== trimmed) {
+      movedQuery.current = trimmed;
+      movedRef.current = false;
+    }
+    if (!movedRef.current) setSelectedIndex(homeIndex);
+  }, [trimmed, homeIndex]);
   useEffect(() => {
     // 依赖必须含 docRows / hits：改查询词时 selectedIndex 从 0→0 不触发重渲染，滚动位置
     // 停在旧处而当前选中项（第 0 项）可能完全在可视区之外。
@@ -250,10 +274,13 @@ export function UnifiedSearch({
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
+        if (selectedIndex < flatCount - 1) movedRef.current = true;
         setSelectedIndex((i) => Math.min(i + 1, Math.max(flatCount - 1, 0)));
         break;
       case "ArrowUp":
         e.preventDefault();
+        // 顶上按 ↑ 游标没动，不算「用户移动过」——否则之后到达的内容结果无法落位
+        if (selectedIndex > 0) movedRef.current = true;
         setSelectedIndex((i) => Math.max(i - 1, 0));
         break;
       case "Enter":
@@ -343,6 +370,7 @@ export function UnifiedSearch({
               onMouseMove={(event) => {
                 // 只有指针真的移动才接管选中（静止指针滑过新行会劫持键盘选中）
                 if (event.movementX === 0 && event.movementY === 0) return;
+                movedRef.current = true;
                 setSelectedIndex(i);
               }}
               onClick={() => onPickDoc(row.relPath)}
@@ -388,6 +416,7 @@ export function UnifiedSearch({
                 onMouseMove={(event) => {
                   // 只有指针真的移动才接管选中（静止指针滑过新行会劫持键盘选中）
                   if (event.movementX === 0 && event.movementY === 0) return;
+                  movedRef.current = true;
                   setSelectedIndex(docRows.length + i);
                 }}
                 onClick={() => {
