@@ -240,15 +240,19 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
 .tab .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
 .grow{flex:1}
 
-.cmd-pill{
-  display:inline-flex;align-items:center;gap:var(--sp-2);
-  height:28px;padding:0 var(--sp-2) 0 var(--sp-3);
-  border-radius:var(--r-pill);background:var(--paper);
-  color:var(--text-secondary);font-size:var(--fs-12);letter-spacing:var(--page-ls-ui);
-  transition:box-shadow var(--dur-fast) var(--ease),color var(--dur-fast) var(--ease);
+/*
+ * v0.11.19（ADR-0038）：顶栏的「搜索或执行命令 ⌘K」胶囊撤销。命令面板与导出移到
+ * **编辑区右缘垂直居中的悬浮按钮列**——`--raised` 面，不加投影、不加结构线。
+ * `.doc-wrap` 是它的定位锚（正文区自身滚动，锚不能落在滚动容器里）。
+ */
+.doc-wrap{position:relative;flex:1;min-width:0;display:flex}
+.rail{
+  position:absolute;right:var(--sp-2);top:50%;transform:translateY(-50%);
+  display:flex;flex-direction:column;gap:var(--sp-1);padding:var(--sp-1);
+  border-radius:var(--r-2);background:var(--raised);
 }
-.cmd-pill:hover{color:var(--text-secondary);box-shadow:0 0 0 1px var(--line)}
-.cmd-pill svg{width:14px;height:14px}
+.rail .ibtn{border-radius:var(--r-1)}
+.rail .ibtn[disabled]{opacity:.45;cursor:not-allowed}
 
 .body{flex:1;display:flex;min-height:0}
 
@@ -266,18 +270,21 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
 .side-title{font-size:var(--fs-13);font-weight:600;letter-spacing:var(--page-ls-ui);color:var(--ink);flex:1;min-width:0;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side-count{font-size:var(--fs-12);color:var(--text-secondary)}
+/*
+ * v0.11.19（ADR-0038）：侧栏搜索入口是**假输入框**——看上去是搜索框，点击（或 ⌘P）
+ * 弹统一搜索浮层（文档 / 内容同屏分区，见 mockup 3-quickopen）；行内筛选不再存在。
+ */
 .filter{
   display:flex;align-items:center;gap:var(--sp-2);
-  height:30px;margin:0 var(--sp-1) var(--sp-2);padding:0 var(--sp-2);
+  height:var(--control-h);margin:0 var(--sp-1) var(--sp-2);padding:0 var(--sp-2);
   border-radius:var(--r-1);background:var(--paper);color:var(--text-secondary);
-  font-size:var(--fs-12);
+  font-size:var(--fs-12);text-decoration:none;text-align:left;
+  transition:background var(--dur-fast) var(--ease);
 }
+.filter:hover{background:var(--hover)}
 .filter svg{width:14px;height:14px;flex:none}
-.filter input{
-  flex:1;min-width:0;border:0;background:none;outline:none;
-  font:inherit;color:var(--ink);letter-spacing:var(--page-ls-ui);
-}
-.filter input::placeholder{color:var(--text-secondary)}
+.filter .filter-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.filter kbd{background:var(--shell)}
 .sec-label{
   display:flex;align-items:center;justify-content:space-between;
   padding:var(--sp-3) var(--sp-2) var(--sp-1);
@@ -432,7 +439,7 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
 /* ============================================================
    首次启动
    ============================================================ */
-.firstrun{flex:1;display:grid;place-items:center;background:var(--paper);padding:var(--sp-10)}
+.firstrun{position:relative;flex:1;display:grid;place-items:center;background:var(--paper);padding:var(--sp-10)}
 .fr-col{width:min(520px,100%);text-align:left}
 .fr-col h2{
   font-family:var(--font-prose);font-size:var(--fs-40);line-height:1.15;
@@ -679,6 +686,11 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
       <circle cx="12" cy="12" r="9"/><circle cx="12" cy="8" r="1.2"/><circle cx="8" cy="12" r="1.2"/><circle cx="16" cy="12" r="1.2"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="12" cy="12" r="9"/><path d="M12 16v-4.5M12 8h.01"/></symbol>
+    <!-- v0.11.19：编辑区右缘悬浮按钮列的两枚图标（命令面板 / 导出） -->
+    <symbol id="i-command" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0 0-6z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></symbol>
   </defs>
 </svg>
 
@@ -712,7 +724,8 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
        选中用<strong>一块纸白</strong>表达，不用粉色加左线。
        <br><span class="why">v0.47 修订（ADR-0033）：本句只覆盖「外壳 ↔ 正文」这一种相邻关系——顶栏 / 侧栏 /
        状态栏三者同为石色、彼此面差为 0，「零结构线」在那里表达不了结构。改为：<strong>面差为 0 的相邻区域之间
-       有一条 1px 线</strong>（顶栏底边 / 状态栏顶边 / 侧栏与右栏的边 / 视图分区顶边），其余地方仍不画线。</span></p>
+       有一条 1px 线</strong>（顶栏底边 / 状态栏顶边 / 侧栏与右栏的边 / 视图分区顶边），其余地方仍不画线。</span>
+       <br><span class="why">v0.11.19 修订（ADR-0038）：顶栏右簇只留右栏开关——搜索按钮撤销（能力并入统一搜索），命令面板与导出移到<strong>编辑区右缘垂直居中的悬浮按钮列</strong>（<code>--raised</code> 面，不加投影不加结构线）；首个控件与红绿灯之间留一档间距。侧栏「筛选笔记…」改为<strong>统一搜索入口的假输入框</strong>（⌘P 角标，文档 / 内容同屏分区）。文件行不显示修改时间，宽度让给文件名。</span></p>
   </div>
 
   <div class="win" id="win-main">
@@ -732,9 +745,6 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
       </div>
       <button class="ibtn" type="button" aria-label="新建笔记"><svg><use href="#i-plus"/></svg></button>
       <span class="grow"></span>
-      <button class="cmd-pill" type="button" data-open="palette">
-        <svg><use href="#i-search"/></svg>搜索或执行命令<kbd>⌘K</kbd>
-      </button>
       <button class="ibtn" type="button" aria-label="收起面板"><svg><use href="#i-panel" style="transform:scaleX(-1)"/></svg></button>
     </div>
 
@@ -747,10 +757,13 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
           <button class="ibtn" type="button" aria-label="新建笔记"><svg><use href="#i-plus"/></svg></button>
           <button class="ibtn" type="button" aria-label="更多操作"><svg><use href="#i-more"/></svg></button>
         </div>
-        <label class="filter">
+        <!-- v0.11.19：统一搜索入口的假输入框——点击去 mockup 3-quickopen（文档 / 内容同屏分区） -->
+        <a class="filter" href="mockups/3-quickopen.html" aria-label="搜索笔记与内容"
+           title="搜索笔记与内容；文档名支持 all:（全库）、tag:标签（精确成员）、-词（排除）">
           <svg><use href="#i-search"/></svg>
-          <input type="search" placeholder="筛选笔记…" aria-label="筛选笔记">
-        </label>
+          <span class="filter-text">搜索笔记与内容</span>
+          <kbd>⌘P</kbd>
+        </a>
         <div class="sec-label"><span>笔记</span><span class="mono">126</span></div>
         <div class="list" role="list">
           <button class="row" type="button" data-file aria-current="true"><svg><use href="#i-doc"/></svg><span class="n">行政处罚决定书的说理结构</span></button>
@@ -771,7 +784,8 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
         </div>
       </aside>
 
-      <!-- 正文 -->
+      <!-- 正文（.doc-wrap 是右缘悬浮按钮列的定位锚，v0.11.19） -->
+      <div class="doc-wrap">
       <main class="doc">
         <div class="doc-col">
           <h1>行政处罚决定书的说理结构</h1>
@@ -808,6 +822,12 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
           <blockquote>过罚相当不是数额大小的问题，而是「手段与目的之间是否存在更轻的替代」的问题。</blockquote>
         </div>
       </main>
+      <!-- v0.11.19（ADR-0038）：编辑区右缘垂直居中悬浮按钮列——[命令面板 ⌘K][导出当前文档] -->
+      <div class="rail" role="group" aria-label="编辑区工具">
+        <button class="ibtn" type="button" data-open="palette" aria-label="命令面板（⌘K）" title="命令面板（⌘K）"><svg><use href="#i-command"/></svg></button>
+        <button class="ibtn" type="button" aria-label="导出当前文档" title="导出当前文档"><svg><use href="#i-download"/></svg></button>
+      </div>
+      </div>
 
       <!-- 右栏 -->
       <aside class="panel" aria-label="面板">
@@ -878,11 +898,13 @@ section{margin-bottom:var(--sp-14);scroll-margin-top:72px}
       <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
       <button class="ibtn" type="button" aria-label="展开侧栏" disabled style="opacity:.35"><svg><use href="#i-panel"/></svg></button>
       <span class="grow"></span>
-      <button class="cmd-pill" type="button" data-open="palette">
-        <svg><use href="#i-search"/></svg>搜索或执行命令<kbd>⌘K</kbd>
-      </button>
     </div>
     <div class="firstrun">
+      <!-- v0.11.19：未打开库时悬浮按钮列仍在；导出禁用（无活动文档） -->
+      <div class="rail" role="group" aria-label="编辑区工具">
+        <button class="ibtn" type="button" data-open="palette" aria-label="命令面板（⌘K）" title="命令面板（⌘K）"><svg><use href="#i-command"/></svg></button>
+        <button class="ibtn" type="button" aria-label="导出当前文档" title="先打开一篇文档" disabled><svg><use href="#i-download"/></svg></button>
+      </div>
       <div class="fr-col">
         <h2>打开一个库</h2>
         <p>选择一个文件夹，Iris 会把它当作一个库：索引其中的 Markdown，建立大纲、反链与视图。文件始终留在本地，不会上传。</p>

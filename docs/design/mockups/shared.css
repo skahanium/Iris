@@ -111,7 +111,26 @@ body {
   border: none; background: transparent; color: var(--text-secondary);
   font: inherit; font-size: var(--fs-12); cursor: pointer; padding: 0 var(--sp-1);
 }
-.content { flex: 1; min-width: 0; background: var(--paper); display: flex; flex-direction: column; }
+/* position: relative 是编辑区右缘悬浮按钮列的定位锚（v0.11.19） */
+.content { position: relative; flex: 1; min-width: 0; background: var(--paper); display: flex; flex-direction: column; }
+
+/*
+ * 编辑区右缘垂直居中悬浮按钮列（v0.11.19，ADR-0038）：命令面板（⌘K）+ 导出当前文档。
+ * 顶栏右簇只留右栏开关。--raised 面，不加投影、不加结构线；与实现 EditorRail.module.css 同形。
+ */
+.editor-rail {
+  position: absolute; right: var(--sp-2); top: 50%; transform: translateY(-50%);
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1);
+  background: var(--raised); border-radius: var(--r-2); z-index: 1;
+}
+.rail-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--icon-btn); height: var(--icon-btn); border: none; border-radius: var(--r-1);
+  background: transparent; color: var(--text-secondary); cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.rail-btn:hover { background: var(--hover); color: var(--ink); }
+.rail-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* 顶栏：标签自适应宽度，激活态是墨色加粗 + 底部 2px 墨线（不是朱砂）；底边是区域线 */
 .tabbar { height: var(--topbar-h); flex-shrink: 0; display: flex; align-items: stretch; gap: var(--sp-1); padding: 0 var(--sp-2); background: var(--shell); border-bottom: var(--hairline); }
@@ -194,6 +213,51 @@ body {
 /* 浮层（全应用统一：半透明墨色遮罩 + 纸白底 + 一级投影） */
 .overlay { position: absolute; inset: 0; background: var(--overlay); display: flex; justify-content: center; }
 .modal { background: var(--paper); border-radius: var(--r-2); box-shadow: var(--shadow-overlay); overflow: hidden; }
+
+/*
+ * 统一搜索浮层与侧栏搜索入口（v0.11.19，ADR-0038）：与实现 UnifiedSearch.module.css /
+ * FileTree.module.css 同形。
+ *   · 分区**靠面不靠线**：标题带用 --shell 面，与输入行、footer 同一语言；
+ *   · 纸面浮层上的选中是一块 --shell 面（ADR-0034 选中语言），不用左线；
+ *   · 命中高亮用朱砂（.match）。
+ */
+.search-trigger {
+  display: flex; align-items: center; gap: var(--sp-2);
+  height: var(--control-h); margin: var(--sp-1) var(--sp-2) var(--sp-2); padding: 0 var(--sp-2);
+  border: none; border-radius: var(--r-1); background: var(--paper); color: var(--text-secondary);
+  font-family: var(--font-ui); font-size: var(--fs-12); text-align: left; text-decoration: none; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.search-trigger:hover { background: var(--hover); }
+.search-trigger svg { width: 14px; height: 14px; flex: none; }
+.search-trigger .search-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-trigger kbd {
+  flex: none; padding: 0 var(--sp-2); border-radius: var(--r-1); background: var(--shell); color: var(--text-secondary);
+  font-family: var(--font-mono); font-size: var(--fs-12); line-height: var(--lh-normal); letter-spacing: 0;
+}
+.us-input {
+  flex-shrink: 0; border: none; outline: none; padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-14); color: var(--ink); background: var(--shell); font-family: var(--font-ui);
+}
+.us-head {
+  flex-shrink: 0; display: flex; align-items: baseline; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4) var(--sp-1); background: var(--shell); color: var(--text-secondary);
+  font-size: var(--fs-12); letter-spacing: .08em;
+}
+.us-head .us-meta { margin-left: auto; letter-spacing: 0; }
+.us-list { list-style: none; margin: 0; padding: var(--sp-1) 0; overflow-y: auto; min-height: 0; }
+.us-row { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-4); cursor: pointer; }
+.us-row:hover { background: var(--hover); }
+.us-row.selected { background: var(--shell); }
+.us-doc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-12); }
+.us-hit-head { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.us-title { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); font-weight: var(--fw-semibold); }
+.us-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--fs-12); }
+.us-snippet { margin: 0; color: var(--ink); font-size: var(--fs-12); line-height: var(--lh-normal); overflow-wrap: anywhere; }
+.us-footer {
+  flex-shrink: 0; display: flex; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4);
+  background: var(--shell); color: var(--text-secondary); font-size: var(--fs-12);
+}
 
 /* 注记条（评审用，非界面元素） */
 .notes { width: 1200px; margin-top: 0; padding: var(--sp-3) var(--sp-4); background: var(--paper); font-size: var(--fs-12); color: var(--text-secondary); line-height: 1.9; font-family: var(--font-mono); }

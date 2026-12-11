@@ -85,6 +85,21 @@ const OPEN_DOC = {
 };
 
 /**
+ * 在统一搜索浮层里输入查询词并等内容结果渲染（v0.11.19）。浮层先由调用方打开。
+ * 文档区同步过滤（「注意力机制」命中），内容区 150ms 防抖后出结果——两区同时有料。
+ */
+const TYPE_SEARCH_QUERY = {
+  js: `(() => {
+    const input = document.querySelector("[data-modal] input");
+    if (!input) throw new Error("视觉回归：搜索输入框不存在");
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    setter.call(input, "注意力");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`,
+  ready: `[data-search-result]`,
+};
+
+/**
  * 布局稳定后自校准滚动：先等字体/图片/异步 widget 落位，再滚动并要求目标
  * 落点**连续三次**不变才通过。字体换入、图片解码都会改变行高，滚动落点跟着
  * 漂——实测整页位移 dy≥30px，同一状态两种截图（假阳性 diff）。一次性
@@ -324,28 +339,34 @@ export const STATES = [
     ready: `#root > div`,
     actions: [OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
   },
+  /*
+   * 统一搜索浮层（v0.11.19，ADR-0038）：⌘P / ⌘⇧F / 侧栏搜索入口共用同一个浮层——
+   * 此前这里是 10-quickopen（⌘P 快速打开）与 11-search（⌘⇧F 全文检索）两个互不相干的面。
+   * 三个状态分别锁：空查询（文档区最近打开 + 内容区提示）、⌘P 输入后游标在文档区、
+   * ⌘⇧F 锚定内容区（首批结果到达后游标落进内容结果）。
+   */
   {
-    name: "10-quickopen",
+    name: "10-unified-search",
     ready: `#root > div`,
     actions: [OPEN_VAULT, { js: `__vr.key("p", { meta: true })`, ready: `[data-modal]` }],
   },
   {
-    name: "11-search",
+    name: "11-unified-search-query",
+    ready: `#root > div`,
+    // 内容结果异步到达不抢游标：选中项仍在文档区
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.key("p", { meta: true })`, ready: `[data-modal]` },
+      TYPE_SEARCH_QUERY,
+    ],
+  },
+  {
+    name: "11b-unified-search-anchor",
     ready: `#root > div`,
     actions: [
       OPEN_VAULT,
       { js: `__vr.key("f", { meta: true, shift: true })`, ready: `[data-modal]` },
-      // 输入查询词，触发结果渲染
-      {
-        js: `(() => {
-          const input = document.querySelector("[data-modal] input");
-          if (!input) throw new Error("视觉回归：搜索输入框不存在");
-          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-          setter.call(input, "注意力");
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        })()`,
-        ready: `[data-search-result]`,
-      },
+      TYPE_SEARCH_QUERY,
     ],
   },
   {
@@ -518,29 +539,9 @@ export const STATES = [
       OPEN_VAULT,
       OPEN_FOLDER,
       OPEN_DOC,
-      { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` },
-      {
-        js: `(() => {
-          const input = document.querySelector("[data-modal] input");
-          if (!input) throw new Error("视觉回归：命令面板输入框不存在");
-          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-          setter.call(input, "导出");
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        })()`,
-        wait: 300,
-      },
-      {
-        js: `(() => {
-          const opts = [...document.querySelectorAll('[role="option"]')];
-          const el = opts.find((o) => (o.textContent || "").includes("导出 Word"));
-          if (!el) {
-            throw new Error("视觉回归：命令面板里找不到「导出 Word」；实际选项：" +
-              opts.map((o) => o.textContent).join(" | "));
-          }
-          __vr.click(el);
-        })()`,
-        ready: `#export-dialog-title`,
-      },
+      // v0.11.19（ADR-0038）：导出不再经命令面板——入口是编辑区右缘悬浮按钮列。
+      // __vr.click 走 CDP 真实指针：按钮被遮挡或是死控件，这一步 fail-closed。
+      { js: `__vr.click(document.querySelector("[data-chrome-export]"))`, ready: `#export-dialog-title` },
       { js: `(() => {
           const input = document.getElementById("export-dest");
           if (!input) throw new Error("视觉回归：导出目标输入框不存在");
@@ -559,28 +560,7 @@ export const STATES = [
       OPEN_VAULT,
       OPEN_FOLDER,
       OPEN_DOC,
-      { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` },
-      {
-        js: `(() => {
-          const input = document.querySelector("[data-modal] input");
-          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-          setter.call(input, "导出");
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        })()`,
-        wait: 300,
-      },
-      {
-        js: `(() => {
-          const opts = [...document.querySelectorAll('[role="option"]')];
-          const el = opts.find((o) => (o.textContent || "").includes("导出 Word"));
-          if (!el) {
-            throw new Error("视觉回归：命令面板里找不到「导出 Word」；实际选项：" +
-              opts.map((o) => o.textContent).join(" | "));
-          }
-          __vr.click(el);
-        })()`,
-        ready: `#export-dialog-title`,
-      },
+      { js: `__vr.click(document.querySelector("[data-chrome-export]"))`, ready: `#export-dialog-title` },
       { js: `(() => {
           const input = document.getElementById("export-dest");
           const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
@@ -603,28 +583,7 @@ export const STATES = [
       OPEN_VAULT,
       OPEN_FOLDER,
       OPEN_DOC,
-      { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` },
-      {
-        js: `(() => {
-          const input = document.querySelector("[data-modal] input");
-          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-          setter.call(input, "导出");
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        })()`,
-        wait: 300,
-      },
-      {
-        js: `(() => {
-          const opts = [...document.querySelectorAll('[role="option"]')];
-          const el = opts.find((o) => (o.textContent || "").includes("导出 Word"));
-          if (!el) {
-            throw new Error("视觉回归：命令面板里找不到「导出 Word」；实际选项：" +
-              opts.map((o) => o.textContent).join(" | "));
-          }
-          __vr.click(el);
-        })()`,
-        ready: `#export-dialog-title`,
-      },
+      { js: `__vr.click(document.querySelector("[data-chrome-export]"))`, ready: `#export-dialog-title` },
       { js: `(() => {
           const input = document.getElementById("export-dest");
           const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;

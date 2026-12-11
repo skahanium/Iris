@@ -12,12 +12,12 @@
   <div class="main">
     <aside class="sidebar" style="position:relative">
       <div class="side-head"><span>计量统计</span><span class="count">8</span></div>
-      <!-- v0.11.19：统一搜索入口假输入框（点击或 ⌘P 弹统一搜索浮层，见 3-quickopen） -->
-      <div style="margin:8px;display:flex;align-items:center;gap:8px;height:var(--control-h);padding:0 10px;background:var(--paper);border-radius:var(--r-pill);border:var(--border-control);color:var(--muted);font-family:var(--font-ui);font-size:var(--fs-13)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-        <span>搜索笔记与内容</span><span style="flex:1"></span>
-        <kbd style="font-family:var(--font-mono);font-size:var(--fs-12);border:var(--border-control);border-radius:var(--r-1);padding:1px 5px">⌘P</kbd>
-      </div>
+      <!-- v0.11.19：统一搜索入口的假输入框（点击或 ⌘P 弹统一搜索浮层，见 3-quickopen） -->
+      <button class="search-trigger" type="button" aria-label="搜索笔记与内容" title="搜索笔记与内容；文档名支持 all:（全库）、tag:标签（精确成员）、-词（排除）">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.875" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+        <span class="search-text">搜索笔记与内容</span>
+        <kbd>⌘P</kbd>
+      </button>
       <div class="explorer">
         <!-- 单窗格递归树（v0.9.0）：文件夹展开即见其下文件，无分隔条、无第二工具栏 -->
         <div class="folder-pane">
@@ -40,6 +40,12 @@
         <p>我们在三个数据集上比较了基线与本文方法。实验表明，注意力机制的引入显著降低了长序列的建模代价。</p>
         <h2>3.1 训练设置</h2>
         <p>所有模型使用同一优化器与学习率调度。训练在 8 张 GPU 上进行，批大小为 256，共 30 万步。</p>
+      </div>
+      <!-- v0.11.19（ADR-0038）：编辑区右缘垂直居中悬浮按钮列——[命令面板 ⌘K][导出当前文档]。
+           顶栏右簇只留右栏开关（搜索按钮撤销，⌘K 胶囊与导出移到这里）。 -->
+      <div class="editor-rail" role="group" aria-label="编辑区工具">
+        <button class="rail-btn" type="button" aria-label="命令面板（⌘K）" title="命令面板（⌘K）"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.875" stroke-linecap="round" stroke-linejoin="round"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0 0-6z"/></svg></button>
+        <button class="rail-btn" type="button" aria-label="导出当前文档" title="导出当前文档"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.875" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg></button>
       </div>
     </main>
   </div>
