@@ -152,6 +152,16 @@
 - **代价**：v0.11.16 跑完整 28 步发布门并打 tag。
 - 处置：**接受**。
 
+### 0.15 v0.11.17 建点偏离：未从 `main` 新建（record）
+
+- 从 `main` 的 HEAD（`f4b9506`，即 v0.11.16 的合入提交）新建 `branch-v0.11.17`。
+- **等价性论证**：本版是纯文档订正（debt G15 定案 + v0.11.16 result.md 追加 + roadmap
+  §1.3 登记），无行为变化，从 `main` 的 HEAD 建分支与「先合入再开分支」逐字节等价。
+- **门禁取舍**：按铁律 10 的分层，纯文档改动由 `changed-tier.sh` 路由到 commit 层
+  （debt G10 记为「接受」）；**未跑 28 步发布门**——本次改动不含行为与视觉契约，跑它
+  40 分钟不提高质量。
+- 处置：**接受**。
+
 ## A 类 · 契约违反型（27 项）
 
 | # | 项 | 证据 | 处置 |
@@ -289,7 +299,7 @@
 | G10 | 只跑 commit 层的路径（`docs/**`、6 个 `check-*.sh`、31 个 `accept-*.sh`、7 个 `perf-*.sh`）无行为验证 | `changed-tier.sh:30-52` | 接受（分层设计如此；改动风险由人工评审承担） |
 | G11 | 自检夹具缺口（B32）与 `changed-tier.sh --self-test` 无人调用（B33） | 同左 | **已修**（v0.10.1 D3） |
 | G12 | **commit 层有未声明的外部依赖，干净 runner 上必红**：`cargo clippy --locked --all-targets` 在 workspace 上会编译 `iris-app`，而 tauri-codegen 校验 `bundle.resources` 的 `../deps/fonts`——`deps/` 是 gitignore 的随包物，`ci.yml:82-88` 的 deps 缓存挂在 `if: behavior == 'true'` 且**在 commit 层之后**，所以任何 commit-only 变更（纯文档 / 纯脚本）在干净 runner 上都在这一步 exit 1。铁律 10 称 commit 层「纯机械、秒级、**不含任何可 SKIP 的步骤**」，实际有未声明的外部依赖。**实测**：`deps/` 不存在时报 `resource path ../deps/fonts doesn't exist` 后 build failed | `gates.sh` 的 `cargo clippy` 步、`src-tauri/tauri.conf.json` 的 `bundle.resources`、`ci.yml:82-88` | **已修**（v0.11.6）：commit 层收窄为 `cargo clippy -p iris-core --locked --all-targets`。收窄同时让 commit 层真正「秒级」（全 workspace clippy 要编译整个 Tauri 壳）。**残余（如实记录）**：`src-tauri`（`ipc.rs` / `main.rs` / `audit.rs` 三个薄胶水文件）的 clippy **lint** 不被任何层覆盖，只剩 behavior 层「Tauri 构建（debug --no-bundle）」的编译检查。不能新增 behavior 步骤补上——那会让 release 从 28 步变 29 步，破坏「28 步一步不动」的活断言。若将来要补：把 `cargo clippy -p iris-app` 折进既有「Tauri 构建」步骤（步骤名不变、步数不变），代价是该步骤的 `--strict` 零 warning 断言会同时覆盖 clippy 与 tauri build 两段输出 |
-| G15 | **`FileTree` 的 `entries` prop 不能稳定化**（v0.11.16 新增）：把 `fileEntries.filter(...)` 包成 `useMemo` 后，侧栏某一行的背景色发生**确定性偏移** `rgb(232,228,220)` → `rgb(212,208,201)`（像素数相同，各 7306），`19-hover-selected-view` 4/5 复现、`12-view-table` / `13-view-board` 同样受影响；百分比在相同 (状态, 视口) 上逐字复现，**不是抖动**。已排除：`rows` 的 `useMemo`（去掉后仍 3/4 失败）、JS hover 状态（FileTree 无 `onMouseEnter` / `setHover`，是纯 CSS `:hover`）、脏数据（`setFileEntries` / `setViewPaths` / `setVault` 全部新建对象）。**机制未查明**——`--hover` 是 `rgba(0,0,0,0.15)` 半透明叠层、harness 只发一次 `Input.dispatchMouseEvent` 后固定 `delay(500)`，都不足以解释。连带 `memo(FileTree)` 与 FileTree 的 10 个 `useCallback` 一并搁置（它们必须配合 `entries` 稳定） | `src/App.tsx`（`entries` prop）、`src/shell/FileTree.tsx:198`/`:338`/`:413`、`scripts/visual-regression.mjs:467-478` | 待查：定位到具体是哪个 class（`doc` / `selectedDoc` / `cursorDoc`）在稳定化后丢了；查清后要么修组件、要么确认是 harness 的单次 `mouseMoved` 脆弱性并重拍基线。**在此之前不要给 `entries` 加 memo** |
+| G15 | **`FileTree` 的 `entries` prop 不能稳定化**（v0.11.16 新增，v0.11.17 定案）：把 `fileEntries.filter(...)` 包成 `useMemo` 后，侧栏某一行的背景色发生确定性偏移 `rgb(232,228,220)` → `rgb(212,208,201)`（像素数相同，各 7306），`19-hover-selected-view` 4/5 复现。**v0.11.17 追加的证据**：带 memo 时**同一轮连拍的两张截图自己就不一致**（1.011%，一条 510×64 的侧栏行带），不带 memo 时 4 次 × 3 视口全部逐字节相同；而 DOM、class、11 行的几何签名（top/height/背景/box-shadow/aria-selected）在两种配置下**逐字相同**，几何在 600ms 内完全不变——**差异在绘制/合成层，不在 React** | `src/App.tsx`（`entries` prop）、`src/shell/FileTree.tsx`、`scripts/visual-regression.mjs:467-478` | **已定：不做**。收益是省一次 `fileEntries.filter()`，而 v0.11.12 消掉逐击键重渲染之后 App 已很少重渲染；代价是一个未解释的侧栏重绘。**收益与代价不对等**。`memo(FileTree)` 与 FileTree 的 10 个 `useCallback` 一并搁置（它们必须配合 `entries` 稳定才有效）。**给后人**：别用 DOM 探针重做这个——`elementFromPoint` / 祖先链 / 伪元素 / 全树行签名 / 几何时序采样都试过，全部定位不到；要查得用 paint 事件级的工具。**在此之前不要给 `entries` 加 memo** |
 | G13 | **M4 DoD「连续一周只使用 Iris」未达成**：`docs/m4/dogfood.md` 只有第 1 天（2026-12-10，即功能开发当天），「发现问题 / 改进点」两栏均为「无（待记录）」，汇总五维全为「待评」 | `docs/m4/dogfood.md`、`docs/roadmap.md:96` | 补齐 7 天真实使用日志；ADR-0036 / ADR-0037 的全部重估触发都以 dogfood 反馈为条件，M4 内无法验证 |
 | G14 | ~~**perf 脚本无机器负载守卫，会产出假回归**~~ | `scripts/perf-views.sh`、`scripts/perf-gui.sh`、`scripts/perf-release-blackbox.sh`、`scripts/lib/evidence-out.sh` | **已修**（v0.11.15）：`evidence-out.sh` 加两个共享函数——`evidence_loadavg_line`（把 1/5/15 分钟负载写进证据头，**不拦任何东西**，读者能看出这次是否干净）与 `evidence_guard_machine_idle`（1 分钟负载超过核数一半时拒绝跑，`IRIS_ALLOW_BUSY=1` 显式接受，阈值可用 `IRIS_PERF_LOAD_MAX` 调整）；三条 perf 脚本全部接线。**此前记的「没改脚本，因为那会动发布门的命令」是错的**：门禁唯一调用的 perf 脚本是 `perf-headless.sh`（「基准可编译」步骤），这三条在 28 步里出现次数为 0，只在 `gates.sh` 注释里被提到。**残余（如实记录）**：负载信号有噪声（本机实测 20k 视图 p95 随起始负载单调上升：2.24 → 6.167ms、2.65 → 6.393ms、2.92 → 6.662ms，但区间重叠），硬阈值只能兜底明显饱和的情况；**能证伪「回归」的只有同一时刻的 A/B 对照**（v0.11.13 的 20k 视图比 v0.11.9 入库证据高 10–21%，但把 v0.11.10 的树切过来同刻重测数字一致——差值来自机器状态漂移，与负载无关，见 v0.11.13 result.md §6） |
 
