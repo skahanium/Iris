@@ -115,7 +115,8 @@ function parentOf(relPath: string): string {
 }
 
 /**
- * 拆分文件树搜索词（M2 S4，spec §3.2）：
+ * 拆分文件搜索词（M2 S4，spec §3.2）。v0.11.19（ADR-0038）起，带查询的调用方只有统一
+ * 搜索浮层的文档区（`UnifiedSearch.tsx`）——文件树的行内筛选框已撤销，这套语法原样并入：
  * - `all:` 前缀 → 全库；
  * - `tag:<值>` 段 → `tags`（multi_select）精确成员判断（区分大小写）；
  *   多个 `tag:` 为 AND。空值 `tag:` 忽略。

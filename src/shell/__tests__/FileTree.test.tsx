@@ -235,9 +235,11 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     expect(screen.getByText("这个库里还没有笔记。")).toBeTruthy();
   });
 
-  it("单窗格结构：库头 + 筛选 + 一棵树，无分隔条与第二工具栏", () => {
+  it("单窗格结构：库头 + 搜索入口 + 一棵树，无分隔条与第二工具栏", () => {
     setup({ folders: ["empty"] });
-    expect(screen.getByRole("searchbox", { name: "筛选笔记" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "搜索笔记与内容" })).toBeTruthy();
+    // v0.11.19（ADR-0038）：行内筛选框已撤销——筛选语法并入统一搜索浮层
+    expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.getByRole("tree", { name: "文件树" })).toBeTruthy();
     expect(screen.queryByRole("toolbar", { name: "文件夹工具" })).toBeNull();
     expect(screen.queryByRole("toolbar", { name: "文件工具" })).toBeNull();
@@ -292,15 +294,41 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     expect(rootGuides!.length).toBe(0);
   });
 
-  it("all: 前缀搜全库并平铺（此前只在当前文件夹里放开作用域）", () => {
-    setup({ folders: ["sub/child"] });
-    fireEvent.change(screen.getByRole("searchbox", { name: "筛选笔记" }), {
-      target: { value: "all: fig" },
-    });
-    // fig.png 在 sub/ 下；全库平铺后不再挂在文件夹层级里
-    expect(screen.getByText("fig.png")).toBeTruthy();
-    expect(screen.queryByText("sub")).toBeNull();
-    expect(screen.queryByText("x")).toBeNull();
+  // v0.11.19（ADR-0038）：原「all: 前缀搜全库并平铺」「筛选只过滤文件」两条随行内筛选框
+  // 一并撤销——all: / tag: / -词 / ~词 的匹配语义并入统一搜索浮层的文档区
+  // （见 UnifiedSearch.test.tsx；纯函数 filesInFolder 的用例仍在 tree.test.ts）。
+  it("搜索入口是假输入框：带快捷键角标，点击打开统一搜索（v0.11.19）", () => {
+    const onOpenSearch = vi.fn();
+    render(
+      <FileTree
+        entries={entries}
+        warnings={[]}
+        rootName="vault"
+        selected={null}
+        onOpen={vi.fn()}
+        onOpenSearch={onOpenSearch}
+        searchHint="Ctrl+P"
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: "搜索笔记与内容" });
+    // 角标由宿主按平台给，且对读屏隐藏（可访问名不混入快捷键）
+    expect(trigger.textContent).toContain("Ctrl+P");
+    // 语法提示随入口带过来：标签系统不再只有一个没人知道的前缀
+    expect(trigger.getAttribute("title")).toContain("tag:");
+    fireEvent.click(trigger);
+    expect(onOpenSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it("文件行不显示修改时间列（v0.11.19：宽度让给文件名）；title 仍是完整路径", () => {
+    setup();
+    const rows = document.querySelectorAll<HTMLElement>("[data-file-path]");
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.querySelector("[class*='mtime']")).toBeNull();
+    }
+    expect(
+      document.querySelector('[data-file-path="sub/x.md"]')?.getAttribute("title"),
+    ).toBe("sub/x.md");
   });
 
   it("只有文件的文件夹也能用键盘展开/折叠（→ / ← / Enter）", () => {
@@ -315,17 +343,6 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     fireEvent.keyDown(tree, { key: "ArrowRight" });
     expect(sub.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("x")).toBeTruthy();
-  });
-
-  it("筛选只过滤文件，不触发树折叠", () => {
-    setup({ folders: ["sub/child"] });
-    fireEvent.change(screen.getByRole("searchbox", { name: "筛选笔记" }), {
-      target: { value: "x" },
-    });
-    expect(screen.getByText("x")).toBeTruthy();
-    expect(screen.queryByText("fig.png")).toBeNull();
-    const sub = within(screen.getByRole("tree")).getByText("sub").closest('[role="treeitem"]')!;
-    expect(sub.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("嵌套：展开文件夹即见其下文件，折叠后隐藏", () => {

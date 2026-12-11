@@ -16,7 +16,7 @@
 //     路径靠闭包里的 onDone 仍能弹 toast）——新增 onFail 让宿主弹 error toast。
 //  4. 保存失败此前抛 code:"IO"，被归到「无法写入目标」（指引指向改路径/磁盘，与
 //     真实修复动作无关）且被单测锁死——改用独立 code SAVE_FAILED。
-//  5. 真实入口（⌘K / 文件树）不传 dest → 「导出」disabled → Modal 的 initialFocusRef
+//  5. 真实入口（v0.11.19 起：编辑区右缘导出按钮 / 文件树 ⋯ 菜单）不传 dest → 「导出」disabled → Modal 的 initialFocusRef
 //     指向 disabled 按钮、focus() 是 no-op → 焦点不落入对话框（背景已 inert）。
 //  6. a11y：radiogroup / label / progressbar / alert / describedBy / phase 切换焦点迁移。
 

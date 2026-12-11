@@ -577,6 +577,12 @@ async function openPalette() {
   return screen.getByLabelText("命令过滤");
 }
 
+/** 文件行 ⋯ 菜单：重命名 / 移动 / 导出 / 删除的入口（v0.11.19 起不再经命令面板）。 */
+function openRowMenu(relPath: string, item: string) {
+  fireEvent.click(document.querySelector<HTMLElement>(`[data-file-action="${relPath}"]`)!);
+  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+}
+
 describe("App 导航守卫与关窗", () => {
   it("脏状态打开新 vault：确认取消则不调用 openVault", async () => {
     const coordinator = await mountWithDoc();
@@ -682,7 +688,7 @@ describe("App 导航守卫与关窗", () => {
     expect(screen.getByText("写入冲突")).toBeTruthy();
   });
 
-  it("⌘P 经 doc.openQuickly 命令后再打开面板", async () => {
+  it("⌘P 经 doc.openQuickly 命令后再打开统一搜索", async () => {
     await mountWithDoc();
     h.executeCommand.mockClear();
     fireEvent.keyDown(window, { key: "p", metaKey: true });
@@ -691,7 +697,67 @@ describe("App 导航守卫与关窗", () => {
         h.executeCommand.mock.calls.some(([id]) => id === "doc.openQuickly"),
       ).toBe(true),
     );
-    expect(await screen.findByLabelText("快速打开过滤")).toBeTruthy();
+    expect(await screen.findByRole("combobox", { name: "搜索笔记与内容" })).toBeTruthy();
+  });
+
+  // v0.11.19（ADR-0038）：侧栏「筛选笔记…」行内输入框改为统一搜索入口的假输入框，行内
+  // 筛选不复存在。入口经命令层——面板条目砍掉后，doc.openQuickly 的调用方只剩 ⌘P 与这里。
+  it("侧栏搜索入口经 doc.openQuickly 打开统一搜索；树里不再有筛选框", async () => {
+    await mountWithDoc();
+    h.executeCommand.mockClear();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "搜索笔记与内容" }));
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(([id]) => id === "doc.openQuickly"),
+      ).toBe(true),
+    );
+    expect(await screen.findByRole("combobox", { name: "搜索笔记与内容" })).toBeTruthy();
+  });
+
+  it("命令面板不再列出已收敛入口的命令（v0.11.19）", async () => {
+    await mountWithDoc();
+    await openPalette();
+    // 关于 → 设置面板；重命名 / 移动 → 文件行 ⋯ 菜单；切换反链 → 顶栏开关 + ⌘⇧B
+    for (const title of ["关于 Iris", "重命名", "移动", "切换反链面板"]) {
+      expect(screen.queryByText(title)).toBeNull();
+    }
+    // 内部组展开后同样没有：砍的是面板可见性，不是把它挪进折叠组
+    fireEvent.click(screen.getByText(/内部命令（\d+）/));
+    expect(screen.queryByText("切换反链面板")).toBeNull();
+    expect(screen.getByText("重新载入")).toBeTruthy();
+    // 真正的命令型动作仍在
+    expect(screen.getByText("新建文档")).toBeTruthy();
+    expect(screen.getByText("打开文件夹…")).toBeTruthy();
+  });
+
+  it("编辑区右缘悬浮按钮列承载命令面板与导出；无文档时导出禁用（v0.11.19）", async () => {
+    await mountWithDoc();
+    const rail = document.querySelector<HTMLElement>("[data-chrome-rail]");
+    expect(rail).toBeTruthy();
+    const buttons = within(rail!).getAllByRole("button");
+    // 角标按平台给（macOS ⌘ / Windows Ctrl），只断言键位
+    expect(buttons[0].getAttribute("aria-label")).toMatch(/^命令面板（.+K）$/);
+    expect(buttons[1].getAttribute("aria-label")).toBe("导出当前文档");
+    expect(buttons[1].hasAttribute("disabled")).toBe(false);
+
+    fireEvent.click(rail!.querySelector("[data-chrome-palette]")!);
+    expect(await screen.findByLabelText("命令过滤")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByLabelText("命令过滤")).toBeNull());
+
+    fireEvent.click(rail!.querySelector("[data-chrome-export]")!);
+    await waitFor(() =>
+      expect(document.getElementById("export-dialog-title")).toBeTruthy(),
+    );
+  });
+
+  it("无文档时右缘导出按钮禁用并提示先打开文档", async () => {
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    const exportBtn = document.querySelector<HTMLButtonElement>("[data-chrome-export]");
+    expect(exportBtn?.disabled).toBe(true);
+    expect(exportBtn?.title).toBe("先打开一篇文档");
   });
 
   it("命令面板列出插入链接/复制块链接；冻结点在「内部」组（v0.10.2 分组）", async () => {
@@ -1069,7 +1135,7 @@ describe("App 导航守卫与关窗", () => {
     };
     h.backlinksFor.mockResolvedValue([first]);
     await mountWithDoc();
-    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
+    fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
     await waitFor(() => expect(screen.getByText(/反向链接 · 1/)).toBeTruthy());
 
     h.backlinksFor.mockResolvedValue([first, second]);
@@ -1116,7 +1182,7 @@ describe("App 导航守卫与关窗", () => {
         : docContent,
     );
     await mountWithDoc();
-    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
+    fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
     const button = await screen.findByRole("button", {
       name: /跳转到 b.md/,
     });
@@ -1154,7 +1220,7 @@ describe("App 导航守卫与关窗", () => {
       text: "hello",
     });
     await mountWithDoc();
-    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
+    fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
     const button = await screen.findByRole("button", {
       name: /跳转到 a/,
     });
@@ -1171,7 +1237,7 @@ describe("App 导航守卫与关窗", () => {
       message: "索引不可用",
     });
     await mountWithDoc();
-    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
+    fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
     expect((await screen.findByRole("alert")).textContent).toContain("索引不可用");
     expect(document.querySelector(".cm-content")).toBeTruthy();
   });
@@ -1198,7 +1264,7 @@ describe("App 导航守卫与关窗", () => {
       },
     ]);
     await mountWithDoc();
-    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
+    fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
     fireEvent.click(await screen.findByRole("tab", { name: "大纲" }));
     await waitFor(() => expect(h.outline).toHaveBeenCalledWith("a.md"));
     // v0.7.0 S2 起排版契约不再给标题文本加 span（cm-ink-h1-text 等死类已删）；
@@ -1217,7 +1283,7 @@ describe("App 导航守卫与关窗", () => {
   it("大纲空态：无标题文档显示空白提示", async () => {
     h.outline.mockResolvedValue([]);
     await mountWithDoc();
-    fireEvent.click(screen.getByRole("button", { name: /面板/ }));
+    fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
     fireEvent.click(await screen.findByRole("tab", { name: "大纲" }));
     expect(await screen.findByText("这篇文档还没有标题。")).toBeTruthy();
   });
@@ -1692,7 +1758,7 @@ describe("App 导航守卫与关窗", () => {
   });
 });
 
-describe("搜索面板（M1b S4 集成）", () => {
+describe("统一搜索（M1b S4 集成；v0.11.19 起全文结果在内容分区）", () => {
   it("⌘⇧F 搜索、Enter 打开结果并定位块", async () => {
     h.searchFullText.mockResolvedValue([
       {
@@ -1707,7 +1773,7 @@ describe("搜索面板（M1b S4 集成）", () => {
     ]);
     await mountWithDoc();
     fireEvent.keyDown(window, { key: "f", metaKey: true, shiftKey: true });
-    const input = await screen.findByLabelText("全文搜索");
+    const input = await screen.findByRole("combobox", { name: "搜索笔记与内容" });
     fireEvent.change(input, { target: { value: "hello" } });
     await waitFor(() =>
       expect(document.querySelector("[data-search-result]")).toBeTruthy(),
@@ -1796,7 +1862,8 @@ describe("属性面板（M1b S3 集成）", () => {
 });
 
 describe("S5 rename/move", () => {
-  it("命令面板重命名活动文档：标签路径更新、缓冲重挂", async () => {
+  // v0.11.19（ADR-0038）：重命名 / 移动砍出命令面板，入口收敛到文件行 ⋯ 菜单
+  it("文件行菜单重命名活动文档：标签路径更新、缓冲重挂", async () => {
     h.renameDoc.mockResolvedValue({
       path: "a2.md",
       partial: false,
@@ -1804,9 +1871,7 @@ describe("S5 rename/move", () => {
       failed: [],
     });
     const coordinator = await mountWithDoc();
-    const input = await openPalette();
-    fireEvent.change(input, { target: { value: "重命名" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    openRowMenu("a.md", "重命名…");
     const dialog = await screen.findByLabelText("新文件名");
     expect((dialog as HTMLInputElement).value).toBe("a.md");
     fireEvent.change(dialog, { target: { value: "a2.md" } });
@@ -1829,9 +1894,7 @@ describe("S5 rename/move", () => {
     });
     h.rewriteLinks.mockResolvedValue({ rewritten: ["a2.md"], failed: [] });
     await mountWithDoc();
-    const input = await openPalette();
-    fireEvent.change(input, { target: { value: "重命名" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    openRowMenu("a.md", "重命名…");
     const dialog = await screen.findByLabelText("新文件名");
     fireEvent.change(dialog, { target: { value: "a2.md" } });
     fireEvent.keyDown(dialog, { key: "Enter" });

@@ -1,6 +1,7 @@
 // 文件栏：单窗格递归树（v0.9.0 / M3e；此前是 Evernote 式双栏浏览器——上格文件夹树、
 // 下格文件清单、中间一条可拖拽细线，见 spec §3.2「文件树（v0.46 修订）」）。
-// 数据来自全库 file_list；排序 / 筛选 / 展开态等能力在此层收口。
+// 数据来自全库 file_list；排序 / 展开态等能力在此层收口（行内筛选 v0.11.19 起并入
+// 统一搜索浮层，见 ADR-0038）。
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -13,7 +14,6 @@ import {
   filesInFolder,
   fileTitle,
   findNode,
-  parseSearchQuery,
   type FileSort,
   type FolderNode,
   type FolderSort,
@@ -32,7 +32,6 @@ import {
   TableIcon,
 } from "./icons";
 import { loadTreePrefs, saveTreePrefs, type TreePrefs } from "./prefs";
-import { recentLabel } from "./recentVaults";
 import { Modal } from "./Modal";
 import styles from "./FileTree.module.css";
 
@@ -122,10 +121,13 @@ export interface FileTreeProps {
    */
   onCreateView?: (folder: string) => Promise<string | null>;
   /**
-   * v0.9.0：把侧栏当前选中的文件夹上报给宿主（⌘K 的 view.create 与侧栏按钮共用同一来源）。
-   * 空串表示「未选中文件夹」（库根），此时新建视图入口禁用。
+   * v0.11.19（ADR-0038）：打开统一搜索浮层。侧栏原「筛选笔记…」行内输入框已改为
+   * 假输入框按钮（SearchIcon + 「搜索笔记与内容」+ 快捷键角标）——文件名筛选语法
+   * （all:/tag:/-/~）并入浮层的文档区，行内过滤不再存在。
    */
-  onFolderChange?: (folder: string) => void;
+  onOpenSearch?: () => void;
+  /** 假输入框上的快捷键角标（macOS「⌘P」/ Windows「Ctrl+P」），宿主按平台给。 */
+  searchHint?: string;
   /** 测试 hook 的可断言状态；生产为 undefined。 */
   onTestMarker?: (step: string, data?: Record<string, unknown>) => void;
 }
@@ -155,7 +157,8 @@ export function FileTree({
   onRequestDelete,
   views = [],
   onCreateView,
-  onFolderChange,
+  onOpenSearch,
+  searchHint = "⌘P",
   onTestMarker,
 }: FileTreeProps) {
   const { prefs, seeded } = useMemo(() => loadTreePrefs(vaultRoot), [vaultRoot]);
@@ -168,7 +171,6 @@ export function FileTree({
   const [folderReverse, setFolderReverse] = useState(prefs.folderReverse ?? false);
   const [fileSort, setFileSort] = useState<FileSort>(prefs.fileSort ?? "kind");
   const [fileReverse, setFileReverse] = useState(prefs.fileReverse ?? false);
-  const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<"folder" | "file" | null>(null);
   const [fileAction, setFileAction] = useState<{
     path: string;
@@ -239,13 +241,6 @@ export function FileTree({
     if (currentFolder && !folderPaths.has(currentFolder)) setCurrentFolder("");
   }, [currentFolder, folderPaths]);
 
-  // v0.9.0：把当前选中文件夹上报宿主（⌘K 的 view.create 与侧栏按钮共用同一落点来源）
-  useEffect(() => {
-    onFolderChange?.(currentFolder);
-    // onFolderChange 是稳定的宿主回调，不进依赖（否则每次渲染都会触发）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentFolder]);
-
   useEffect(() => {
     if (focusRoot && !findNode(root, focusRoot)) setFocusRoot(null);
   }, [focusRoot, root]);
@@ -290,11 +285,11 @@ export function FileTree({
       };
       emit("file_tree_geometry", {
         dpr: window.devicePixelRatio,
-        // v0.9.0 单窗格：库头两个动作 + 常驻筛选框 + 一棵树（此前是两条工具栏 + 分隔条 + 文件清单）
+        // v0.9.0 单窗格：库头两个动作 + 搜索入口 + 一棵树（此前是两条工具栏 + 分隔条 + 文件清单）
         head: rect("[data-tree-head]"),
         newNote: rect('[data-action="new-note"]'),
         more: rect('[data-action="folder-sort"]'),
-        filter: rect("[data-tree-filter]"),
+        search: rect("[data-tree-search]"),
         tree: rect("[data-tree-scroll]"),
         folderRow: rect("[data-folder-row]"),
         fileRow: rect("[data-file-path]"),
@@ -323,7 +318,7 @@ export function FileTree({
       clearTimeout(timer);
       window.removeEventListener("resize", measure);
     };
-  }, [currentFolder, entries, folders, selected, query]);
+  }, [currentFolder, entries, folders, selected]);
 
   const treeRoot: FolderNode = focusRoot === null ? root : (findNode(root, focusRoot) ?? root);
 
@@ -333,7 +328,8 @@ export function FileTree({
    * 一套行模型、一套光标。
    *
    * 先按父目录分组（一次 O(n)），再对**已渲染**的文件夹各调一次 `filesInFolder`
-   * ——查询解析（`all:` / `tag:` / 否定项）与排序仍走既有纯函数，不复制逻辑。
+   * ——排序仍走既有纯函数，不复制逻辑。v0.11.19（ADR-0038）起本树不再行内筛选：
+   * `all:` / `tag:` / 否定项那套查询语义整体并入统一搜索浮层的文档区。
    */
   const entriesByFolder = useMemo(() => {
     const groups = new Map<string, FileEntry[]>();
@@ -349,25 +345,6 @@ export function FileTree({
 
   const rows = useMemo(() => {
     const out: Row[] = [];
-    /*
-     * `all:` 前缀（spec §3.2「搜索按文件名过滤（支持 all: 全库）」）→ **全库平铺**。
-     * 此前这里对每个文件夹各调一次 `filesInFolder(该夹的 entries, …)`，而
-     * `entriesByFolder` 已经按父目录**预切**过了，于是 `all: true` 只会在「当前文件夹
-     * 的那一片」里放开作用域——`all:` 搜的其实是「这个文件夹」，前缀形同虚设。
-     * 全库搜索的结果本来就不属于任何文件夹层级，平铺一列最直观。
-     */
-    if (parseSearchQuery(query).all) {
-      const hits = filesInFolder(entries, "", {
-        recursive: true,
-        query,
-        sort: fileSort,
-        reverse: fileReverse,
-      });
-      for (const entry of hits) {
-        out.push({ kind: "file", id: entry.rel_path, entry, depth: 0 });
-      }
-      return out;
-    }
     const push = (node: FolderNode, depth: number, open: boolean) => {
       const files = entriesByFolder.get(node.path) ?? [];
       out.push({
@@ -383,8 +360,6 @@ export function FileTree({
         push(child, depth + 1, expanded.has(child.path));
       }
       const list = filesInFolder(files, node.path, {
-        recursive: false,
-        query,
         sort: fileSort,
         reverse: fileReverse,
       });
@@ -402,35 +377,18 @@ export function FileTree({
       push(child, 0, expanded.has(child.path));
     }
     for (const entry of filesInFolder(entriesByFolder.get(treeRoot.path) ?? [], treeRoot.path, {
-      recursive: false,
-      query,
       sort: fileSort,
       reverse: fileReverse,
     })) {
       out.push({ kind: "file", id: entry.rel_path, entry, depth: 0 });
     }
     return out;
-  }, [treeRoot, expanded, entriesByFolder, entries, query, fileSort, fileReverse]);
+  }, [treeRoot, expanded, entriesByFolder, fileSort, fileReverse]);
 
   const mark = useCallback(
     (step: string, data?: Record<string, unknown>) => onTestMarker?.(step, data),
     [onTestMarker],
   );
-
-  useEffect(() => {
-    if (!query.trim()) return;
-    const visible = rows.filter((row) => row.kind === "file");
-    mark("file_search_changed", {
-      query,
-      count: visible.length,
-      all: query.trim().toLowerCase().startsWith("all:"),
-      tags: query
-        .split(/\s+/)
-        .filter((t) => t.startsWith("tag:") && t.length > 4)
-        .map((t) => t.slice(4)),
-      paths: visible.map((row) => row.id).slice(0, 20),
-    });
-  }, [query, rows, mark]);
 
   useEffect(() => {
     const ids = new Set(rows.map((row) => row.id));
@@ -1057,21 +1015,25 @@ export function FileTree({
           </div>
         </div>
 
-        <label className={styles.filter} data-tree-filter>
+        {/*
+          v0.11.19（ADR-0038）：统一搜索入口的假输入框。看上去是搜索框（纸面 + 放大镜 +
+          占位文案 + ⌘P 角标），实际是按钮：点击弹统一搜索浮层（文档 / 内容同屏分区）。
+          原「筛选笔记…」行内输入框到此为止——all: / tag: / -词 那套语法并入浮层的文档区
+          （v0.10.2 补的语法提示随 title 一起带过去）。
+        */}
+        <button
+          type="button"
+          className={styles.searchTrigger}
+          data-tree-search
+          onClick={() => onOpenSearch?.()}
+          title="搜索笔记与内容；文档名支持 all:（全库）、tag:标签（精确成员）、-词（排除）"
+        >
           <SearchIcon size={14} />
-          <input
-            type="search"
-            className={styles.filterInput}
-            placeholder="筛选笔记…"
-            // v0.10.2：all: / tag: / -词 三个语法此前零提示——标签系统在整个应用里
-            // 唯一的 UI 就是这个框里一个没人知道的 `tag:` 前缀（spec §3.2）。
-            title="按文件名筛选；支持 all:（全库）、tag:标签（精确成员）、-词（排除）"
-            aria-label="筛选笔记"
-            aria-description="支持 all: 全库、tag: 标签、-词 排除"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+          <span className={styles.searchTriggerText}>搜索笔记与内容</span>
+          <kbd className={styles.searchTriggerKey} aria-hidden="true">
+            {searchHint}
+          </kbd>
+        </button>
 
         <div className={styles.secLabel}>
           <span>笔记</span>
@@ -1126,17 +1088,9 @@ export function FileTree({
                 </>
               );
             })()}
-            {/*
-              v0.9.0：判据从「rows.length === 1」（假定根行恒在）改为按**可见文件行数**判定。
-              文件夹行不受 query 过滤，所以「rows 里有几行」并不代表「筛到了东西」——
-              筛选无命中时若仍按行数判，用户会看到「文件夹还在、文件全没了」且零反馈。
-            */}
-            {!query && rows.length === 0 && (
-              <p className={styles.empty}>这个库里还没有笔记。</p>
-            )}
-            {query && rows.every((row) => row.kind === "folder") && (
-              <p className={styles.empty}>没有匹配的笔记。</p>
-            )}
+            {/* 空库提示：v0.9.0 起不渲染根行，判据是「没有任何行」。
+              v0.11.19 起行内筛选已并入统一搜索，「筛选无命中」的空态不再出现在这棵树里。 */}
+            {rows.length === 0 && <p className={styles.empty}>这个库里还没有笔记。</p>}
           </div>
         </div>
 
@@ -1482,12 +1436,9 @@ const FileRow = memo(function FileRow({
       {/* 文件行没有 caret，但必须占同样的位——否则子文件的图标会落到父文件夹图标的左边，层级反了 */}
       <span className={styles.caretSpacer} aria-hidden="true" />
       {badge ? <span className={styles.ext}>{badge}</span> : <FileTextIcon />}
+      {/* v0.11.19（ADR-0038）：行内不再显示修改时间——日期列挤占文件名宽度，完整
+          文件名优先；行 title 仍是完整路径，「修改时间」排序不受影响。 */}
       <span className={styles.fileName}>{fileTitle(entry.rel_path)}</span>
-      {/* v0.10.2：排序菜单里有「修改时间」却看不到值（debt A.5）；复用空态的
-          相对时间格式化（今天 / 昨天 / MM-DD）。文字色必须是 --text-secondary。 */}
-      <span className={styles.mtime} title={new Date(entry.mtime_ms).toLocaleString()}>
-        {recentLabel(entry.mtime_ms)}
-      </span>
       <Button
         size="icon"
         type="button"

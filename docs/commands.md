@@ -26,7 +26,7 @@
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；M2 薄壳五项，M4 扩八项：主题/字号/栏宽/章节编号/字体/强调色/段首缩进/关于） | 内部 | M2 |
 | `editor.toggleSource` | — | 切换源码模式（显示/隐藏块 ID 等语法标记；只改装饰，不改文档） | 公共 | M1a |
 | `editor.focusMode` | — | 专注模式（隐藏侧栏/右栏/状态栏，只留正文；宿主 UI 意图，返回 `{action:"toggleFocusMode"}`） | 公共 | M4 |
-| `search.fullText` | query, limit? | 全库检索（宿主 UI 打开统一搜索浮层内容区，v0.11.19） | 公共 | M1b |
+| `search.fullText` | query, limit? | 全库检索（⌘⇧F 打开统一搜索浮层并锚定内容分区，v0.11.19；浮层内的检索经同语义的只读 IPC `search_full_text` 发起） | 公共 | M1b |
 | `link.insert` | sourceDoc, targetDoc, targetBlock?, text? | 插入标准文档链接 / 块引用；块地址首次引用经 block.freeze | 公共 | M1a |
 | `block.freeze` | doc, address | 冻结块 ID | 内部 | M1a |
 | `block.copyLink` | doc, blockId, sourceDoc? | 复制标准块链接（同文档 `#^id` / 跨文档相对路径） | 公共 | M1a |
@@ -52,6 +52,8 @@
 | `table.deleteCol` | — | 删除当前列 | 公共 | M3 |
 
 说明：`app.openSettings` 在 M0 不注册；M2 薄壳实现时登记并出现在命令面板，避免提前出现“看似可用但执行报错”。
+
+说明（v0.11.19，[ADR-0038](decisions.md)）：**面板可见性是宿主展示策略，不是命令契约**。以下 11 条已登记命令砍出 ⌘K 命令面板——它们不是死入口，而是各有更直接的常驻入口：`app.about`（设置面板「关于」页）· `app.openSettings`（状态栏齿轮）· `doc.save`（自动保存 + ⌘S）· `doc.rename` / `doc.move`（文件行 ⋯ 菜单）· `doc.openQuickly`（统一搜索：⌘P 与侧栏搜索入口，仍经命令层）· `search.fullText`（统一搜索内容分区：⌘⇧F 直接开浮层）· `panel.toggleBacklinks`（顶栏右栏开关 + ⌘⇧B）· `view.create`（侧栏视图分区）· `export.docx` / `export.pdf`（编辑区右缘导出按钮 → 导出浮层）。注册表 ID / 参数 / 可见性均不变。
 
 **计划中（未注册，不进 `command_list`）**：**当前为空**——所有已登记的命令都已注册
 （v0.11.4：`editor.focusMode` / `doc.delete` 均已从本表移入正式表）。保留表头是为了
@@ -149,6 +151,7 @@
 - 返回：`{path: string, partial: boolean, rewritten: string[], failed: string[]}`——`path` 为新路径；`rewritten`/`failed` 为改链的来源文档相对路径清单。文件已改名即成功，改链部分失败只体现为 `partial: true`，不报成改名失败。
 - 错误：`INVALID_PARAMS`、`INVALID_NAME`、`INVALID_PATH`、`DOC_NOT_FOUND`、`DOC_EXISTS`、`PERMISSION_DENIED` / `IO`。改链逐文件的失败进入 `failed` 清单，不冒泡为命令错误。
 - 写后：更新打开标签路径与索引；活动文档按 spec §3.1 重挂缓冲；rename 与改链之间崩溃可能留下悬空链接（不自动重放，M2 评估 repair）。
+- 入口（v0.11.19）：文件行 ⋯ 菜单「重命名… / 移动…」→ 落点对话框；⌘K 命令面板条目已砍除（[ADR-0038](decisions.md)）。
 
 ### `links.rewrite`（内部 · M1b S5）
 
@@ -255,9 +258,10 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - 返回：同 `view.state` 的 store 形状；文件缺失/坏 JSON 回默认空状态，不报错。
 - 错误：`VAULT_NOT_FOUND`。
 
-### `tag:` 文件树过滤（宿主能力 · M2 S4 · 已实现）
+### `tag:` 文件树过滤（宿主能力 · M2 S4 · 已实现；v0.11.19 起在统一搜索浮层）
 
 - 非命令：文件树搜索框前缀能力（口径见 spec §3.2）；与文件名过滤/`all:` 共存，`tag:` 段提取后其余查询仍按文件名过滤。
+- **v0.11.19（[ADR-0038](decisions.md)）**：文件树的行内筛选框已撤销，这套语法整体并入统一搜索浮层的**文档分区**（`UnifiedSearch.tsx` 复用 `tree.ts::parseSearchQuery` / `filesInFolder`，范围恒为全库、只列笔记）；下列口径不变。内容分区只收自由词——`tag:` 段、`all:` 前缀与 `-` 取反词不进全文检索。
 - 状态：M2 S4 已实现（`FileEntry.tags` 由索引 `tags`（multi_select）成员装配；`tree.ts::parseSearchQuery`/`filesInFolder` 客户端过滤）。
 - 口径：`tag:<值>` 精确成员判断、区分大小写；多个 `tag:` 为 AND；空值 `tag:` 忽略；`all:` 语义不变（全库）；`-词` 文件名取反不受影响；`-tag:x` 不是标签语法，按取反文件名词处理。
 
@@ -293,6 +297,7 @@ M2 不新增事件：设置变更即时生效（prefs 本地）；视图/表格�
 - 进度与事件：执行中发射 `export.progress`（在真实阶段边界）；成功发射 `export.done`。取消语义：导出为同步长任务，v0.5.0 不承诺中途取消（`when` 不设可取消）；浮层可关闭但任务继续，结果以 `export.done` 为准。
 - **外壳消费口径（v0.39 澄清，不改契约）**：导出浮层经**命令返回值 + 宿主回调**（`onDone` / `onFail`）消费结果——两者都从 `runExport` 的闭包发出，浮层卸载后仍能调用，故「关闭浮层后结果仍然到达用户」成立；`export.done` 事件供其他消费者（插件）使用。**失败经 `onFail` 显式提示**（spec §2.8「失败必须显式」）：此前关闭浮层后导出失败完全静默（组件已卸载、`setFail` 无效）。
 - **`render` 阶段不发射**：mermaid 预渲染在外壳侧（`collectExportAssets`）完成，不产生内核进度事件；外壳在此期间显示「渲染插图」文案但**不伪造** `export.progress`（pct 不动）。
+- 入口（v0.11.19）：编辑区右缘悬浮导出按钮（活动文档）与文件行 ⋯ 菜单「导出…」→ 导出浮层（格式在浮层内选）；⌘K 命令面板的「导出 docx / PDF」条目已砍除（[ADR-0038](decisions.md)）。
 
 ### `asset_url`（只读 IPC · M3 S4）
 

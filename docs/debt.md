@@ -170,14 +170,14 @@
 | A0 | ~~**索引体积预算在真实形状下不达标**~~ | `scripts/gen-vault.mjs`（`--links sparse\|dense`）；`crates/iris-core/src/index.rs`（scale 断言只覆盖 25KB/篇语料）；`crates/iris-core/benches/m0.rs`（`index_size` / `index_size_live`）；spec §4.1「`.iris/` 索引体积」行 | **已修**（v0.11.13）：spec §4.1 由单一 `< ×3` 改为**按语料形状分档**（≥10KB/篇 <×3.0 · 1–10KB/篇 <×3.5 · <1KB/篇 <×6.5），口径限定为主库逻辑字节、不含 WAL，并写明小库因固定开销（约 300KB）不适用 ratio。**没有靠调夹具让它变绿**：真实形状 2k sparse 仍是 3.17× > 3.0×，这正是分档的理由；分档值按四种形状的实测留约 10% 余量（2.68/3.0 · 3.17/3.5 · 5.92/6.5）。同时订正本条记的过期数字：`dogfood/m3` 的 2.93×（v0.11.7）实测为 **6.62×**（12 篇 / 48.8KB 文本 / 324KB 索引，固定开销主导）；`benches/m0` 的「13.11× 含 WAL」现为 12.80×。**残余**：保存路径不截断 WAL（只有 `rebuild` 末尾截断），m0 语料连续保存后 `.iris/` 合计可达主库的 2.2 倍——已在 spec §4.1 写明 WAL 不计入预算 |
 | A1 | **P0**：编辑器文本选区不可见——`.cm-selectionBackground` 用 `--raised`，浅色下 `--raised` = `--paper` | `src/editor/DocEditor.tsx:183-185`；`src/design/tokens.css:38` / `:46` 同值 | **已修**（v0.10.2 S3-1） |
 | A2 | ⌘K 选中行不可见 | `src/shell/CommandPalette.module.css:52` | **已修**（v0.10.2 S3-2） |
-| A3 | ⌘P 选中行不可见 | `src/shell/QuickOpen.module.css:53` | **已修**（v0.10.2 S3-2） |
-| A4 | 搜索结果选中行不可见 | `src/shell/SearchPanel.module.css:69` | **已修**（v0.10.2 S3-2） |
+| A3 | ⌘P 选中行不可见 | `src/shell/QuickOpen.module.css:53`（v0.11.19 起并入 `UnifiedSearch.module.css`） | **已修**（v0.10.2 S3-2） |
+| A4 | 搜索结果选中行不可见 | `src/shell/SearchPanel.module.css:69`（v0.11.19 起并入 `UnifiedSearch.module.css`） | **已修**（v0.10.2 S3-2） |
 | A5 | 表格选中单元格不可见 | `src/editor/editor.css:273` | **已修**（v0.10.2 S3-2） |
 | A6 | 补全弹窗选中项不可见 | `src/editor/DocEditor.tsx:361` | **已修**（v0.10.2 S3-2） |
 | A7 | `PropertiesPanel` 添加菜单 hover 1.01:1 | `src/shell/PropertiesPanel.module.css:268` | **已修**（v0.10.2 S3-3） |
 | A8 | ⌘K 行 hover 1.01:1 | `src/shell/CommandPalette.module.css:48` | **已修**（v0.10.2 S3-3） |
-| A9 | ⌘P 行 hover 1.01:1 | `src/shell/QuickOpen.module.css:49` | **已修**（v0.10.2 S3-3） |
-| A10 | 搜索结果行 hover 1.01:1 | `src/shell/SearchPanel.module.css:65` | **已修**（v0.10.2 S3-3） |
+| A9 | ⌘P 行 hover 1.01:1 | `src/shell/QuickOpen.module.css:49`（v0.11.19 起并入 `UnifiedSearch.module.css`） | **已修**（v0.10.2 S3-3） |
+| A10 | 搜索结果行 hover 1.01:1 | `src/shell/SearchPanel.module.css:65`（v0.11.19 起并入 `UnifiedSearch.module.css`） | **已修**（v0.10.2 S3-3） |
 | A11 | 导出格式 chip hover 1.01:1 | `src/shell/ExportDialog.module.css:46` | **已修**（v0.10.2 S3-3） |
 | A12 | 视图工具条按钮 hover 1.01:1 | `src/shell/ViewPane.module.css:81` | **已修**（v0.10.2 S3-3） |
 | A13 | 表格数据行 hover 1.01:1 | `src/shell/ViewPane.module.css:213` | **已修**（v0.10.2 S3-3） |

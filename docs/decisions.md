@@ -713,14 +713,14 @@
   - A. 逐点修补：拉开间距、移动两个按钮、两个搜索框各留各的。改动小，但「四套搜索面」的结构性问题原样保留。
   - B. 入口整合：统一搜索浮层（文档名 + 全文内容同屏分区）收编 ⌘P / ⌘⇧F / 侧栏筛选，侧栏留唯一搜索入口（假输入框 + ⌘P 角标）；顶栏右簇拆分（搜索按钮砍、导出与命令面板移到编辑区右缘竖直悬浮按钮列）；命令面板逐条精简；文件行日期列撤销。
 - 决定：B。
-  - **统一搜索**：新 `UnifiedSearch.tsx`（`Modal variant="palette"`）单输入框 + 同屏分区「文档 · N」（fuzzyFilter 文件名 + 空查询 recents；沿用 `tree.ts:124` 的 `parseSearchQuery` 迷你语法 `all:`/`tag:`/`-`/`~`，筛选能力不丢失）与「内容 · M」（`search_full_text` IPC + 片段高亮 + stale 守卫，自 `SearchPanel.tsx` 迁移）。⌘P 打开（替换原快速打开）；⌘⇧F 保留为别名——打开同一浮层并锚定内容分区；`doc.openQuickly` / `search.fullText` 命令保留（注册表契约不动），宿主 intent 改开统一搜索。`QuickOpen.tsx` / `SearchPanel.tsx` 删除。
-  - **侧栏入口**：「筛选笔记…」行内输入框改为假输入框按钮（SearchIcon + 「搜索笔记与内容」+ ⌘P 角标），点击弹统一搜索；行内过滤不再存在。
+  - **统一搜索**：新 `UnifiedSearch.tsx`（`Modal variant="palette"`）单输入框 + 同屏分区「文档 · N」（fuzzyFilter 文件名 + 空查询 recents；沿用 `tree.ts:124` 的 `parseSearchQuery` 迷你语法 `all:`/`tag:`/`-`/`~`，筛选能力不丢失）与「内容 · M」（`search_full_text` IPC + 片段高亮 + stale 守卫，自 `SearchPanel.tsx` 迁移）。↑↓ 是跨两区的统一游标；文档区只列笔记（附件不进），内容查询只收自由词（`tag:` 段、`all:` 前缀、`-` 取反词不进全文检索）。⌘P 打开（替换原快速打开）；⌘⇧F 保留为别名——打开同一浮层并锚定内容分区（首批结果到达时游标落进内容区）。两条命令的注册表条目均保留（契约不动），但触发路径不同：`doc.openQuickly` 是返回宿主意图的命令，⌘P 与侧栏入口仍经命令层（`runCommand` → `executeCommand` → 开浮层，与改动前一致）；`search.fullText` 是「执行检索」的命令（必填 `query`），⌘⇧F 直接开浮层——开浮层的时机没有查询词可传，检索在浮层内按 IPC 发起。`QuickOpen.tsx` / `SearchPanel.tsx` 删除。
+  - **侧栏入口**：「筛选笔记…」行内输入框改为假输入框按钮（SearchIcon + 「搜索笔记与内容」+ ⌘P 角标），点击经 `doc.openQuickly` 弹统一搜索；行内过滤不再存在。
   - **顶栏**：右簇删搜索图标（能力并入统一搜索）与 ⌘K 胶囊（入口移右缘悬浮列）；导出图标移右缘悬浮列；左簇 `padding-left` 由 `var(--traffic-lights-w)` 改 `calc(var(--traffic-lights-w) + var(--sp-2))` 缓解红绿灯拥挤。
   - **右缘竖直悬浮按钮列**（新 `EditorRail.tsx`）：[⌘K 命令面板][导出当前文档] 两枚图标按钮，悬浮于编辑区右缘垂直居中；`--raised` 面 + hover/press token，不加投影不加结构线（反模式红线 + 规则 16）。
-  - **命令面板精简**：10 条砍入 `PALETTE_HIDDEN_IDS`（`app.about`→设置面板关于页 / `app.openSettings`→状态栏齿轮 / `doc.save`→自动保存 + ⌘S / `doc.rename`·`doc.move`→文件行 ⋯ 菜单 / `doc.openQuickly`·`search.fullText`→统一搜索 / `panel.toggleBacklinks`→顶栏右栏开关 + ⌘⇧B / `view.create`→侧栏视图分区 / `export.docx`·`export.pdf`→右缘导出按钮）。注册表 ID/参数/可见性不动——面板可见性是宿主展示策略（`commands.md` 既有约定），命令与事件公共语义零变化。
+  - **命令面板精简**：11 条砍入 `PALETTE_HIDDEN_IDS`（`app.about`→设置面板关于页 / `app.openSettings`→状态栏齿轮 / `doc.save`→自动保存 + ⌘S / `doc.rename`·`doc.move`→文件行 ⋯ 菜单 / `doc.openQuickly`·`search.fullText`→统一搜索 / `panel.toggleBacklinks`→顶栏右栏开关 + ⌘⇧B / `view.create`→侧栏视图分区 / `export.docx`·`export.pdf`→右缘导出按钮）。注册表 ID/参数/可见性不动——面板可见性是宿主展示策略（`commands.md` 既有约定），命令与事件公共语义零变化。随之删除 `App.tsx` `runCommand` 里 8 个再无调用方的分支（`app.openSettings` / `doc.save` / `doc.rename` / `doc.move` / `panel.toggleBacklinks` / `export.docx` / `export.pdf` / `view.create`——各自的常驻入口直接调对应函数，不经命令层），以及只为 ⌘K `view.create` 服务的 `FileTree.onFolderChange` 上报通道；`PALETTE_DIALOG_IDS` 收缩到 6 条、`HOST_UI_INTERNAL` 只剩 `app.openVault`。
   - **文件行日期列撤销**：删 `FileTree.tsx` 的 `.mtime` 列（`recentLabel` 保留给最近打开列表），mtime 排序菜单不动；完整文件名靠省略号 + `title` tooltip。
 - 后果：
   - 正面：搜索入口从 4 个收敛到 1 个（+2 个快捷键别名），文档名与内容检索同屏可达；顶栏右簇从 4 项减到 1 项（右栏开关）；命令面板只剩真命令；文件名显示宽度大幅增加。
   - 负面：三个测试面合并为一个（`UnifiedSearch.test.tsx` 迁移两套用例）；视觉回归 10/11/27/28/29 状态改驱动路径、全量基线重拍（顶栏与树行全局变化）；v0.10.2 交付的文件行修改时间（debt A.5）被撤销——排序仍可用但行内不可见；侧栏行内「边输边筛树」的形态消失（能力由统一搜索文档分区承接，形态不同）。
-  - 可逆性：统一搜索是新增组件，两旧组件删除但 git 历史可恢复；命令面板精简只动 `PALETTE_HIDDEN_IDS` 集合（一行一恢复）；日期列与顶栏按钮是独立小改。
+  - 可逆性：统一搜索是新增组件，两旧组件删除但 git 历史可恢复；命令面板精简改的是 `PALETTE_HIDDEN_IDS` 集合，恢复某条的面板条目需同时恢复其 `runCommand` 分支（git 历史可取）；日期列与顶栏按钮是独立小改。
 - 重估触发：若 dogfood 反馈「同屏两分区结果互相挤压」，改为文档/内容标签切换（形态调整，不改入口）；若「边输边筛树」被怀念，评估统一搜索文档分区加实时树内预览；若命令面板砍项中出现高频手发（dogfood 计数），按「入口已在但手感差」修入口而非加回面板；若文件行无日期影响「最近改了什么」的感知，评估在 ⋯ 菜单或状态栏补修改时间展示。

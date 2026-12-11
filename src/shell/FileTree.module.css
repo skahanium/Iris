@@ -1,6 +1,7 @@
 /* 文件栏（v0.9.0 单窗格递归树）。
    此前是「文件夹树 + 文件清单」上下两个窗格：上窗格常空 40% 高度、下窗格另有一套
-   工具栏与分隔条。现在一棵递归树 + 一个库头 + 一个常驻筛选框，外壳零结构线。
+   工具栏与分隔条。现在一棵递归树 + 一个库头 + 一个统一搜索入口（v0.11.19 起替代
+   常驻筛选框），外壳零结构线。
    v0.10.0（M3f / ADR-0033）：视图分区顶边补一条区域线（与树同为 `--shell`、面差为 0），
    并落地树内父子引导竖线（`.kids::before`，mockup 早有设计）。 */
 
@@ -81,8 +82,10 @@
   background: var(--press);
 }
 
-/* —— 筛选框：常驻（此前藏在「搜索文件」按钮后）—— */
-.filter {
+/* —— 统一搜索入口（v0.11.19，ADR-0038）：假输入框 ——
+   看上去是搜索框（纸面 + 放大镜 + 占位文案 + 快捷键角标），实际是按钮：点击或 ⌘P 弹
+   统一搜索浮层。原「筛选笔记…」行内输入框的 all: / tag: / -词 语法并入浮层的文档区。 */
+.searchTrigger {
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -90,38 +93,51 @@
   height: var(--control-h);
   margin: 0 var(--sp-1) var(--sp-2);
   padding: 0 var(--sp-2);
+  border: none;
   border-radius: var(--r-1);
   background: var(--paper);
   color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
-.filter svg {
+.searchTrigger svg {
   width: 14px;
   height: 14px;
   flex: none;
 }
 
-.filterInput {
+.searchTriggerText {
   flex: 1;
   min-width: 0;
-  border: none;
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: var(--fs-12);
-  /* 重置 UA 默认环（v0.10.2 之前只有 `outline: none`，与 tokens.css 的全局
-     `:where(input):focus-visible` 特异度打平、模块后注入胜出 → 键盘用户在此无焦点指示，
-     WCAG 2.4.7）。下面用 `:focus-visible` 显式补回，偏移内缩避免撑出 30px 输入框。 */
-  outline: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.filterInput:focus-visible {
+/* 快捷键角标：与命令面板的 .shortcut chip 同形（--shell 面、mono 12px）。 */
+.searchTriggerKey {
+  flex: none;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-1);
+  background: var(--shell);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: var(--lh-normal);
+}
+
+.searchTrigger:hover {
+  background: var(--hover);
+}
+
+/* 重置 UA 默认环后显式补回键盘焦点指示（WCAG 2.4.7），偏移内缩不撑出 30px 控件高。 */
+.searchTrigger:focus-visible {
   outline: var(--focus-outline);
   outline-offset: var(--focus-offset-inset);
-}
-
-.filterInput::placeholder {
-  color: var(--text-secondary);
 }
 
 /* —— 分区标签 —— */
@@ -731,14 +747,4 @@
     height: auto;
     padding: var(--sp-1) var(--sp-2);
   }
-}
-
-/* 文件行的修改时间（v0.10.2）：与排序菜单的「修改时间」对应，此前只能排序看不到值。
-   颜色用 --text-secondary（--muted 不得作可读文字，规则 5）。 */
-.mtime {
-  flex: none;
-  font-size: var(--fs-12);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  white-space: nowrap;
 }

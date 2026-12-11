@@ -3,8 +3,7 @@ import type { CSSProperties } from "react";
 import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
-import { QuickOpen } from "./shell/QuickOpen";
-import { SearchPanel } from "./shell/SearchPanel";
+import { UnifiedSearch } from "./shell/UnifiedSearch";
 import { SettingsPanel } from "./shell/SettingsPanel";
 import { ViewPane } from "./shell/ViewPane";
 import {
@@ -219,19 +218,16 @@ export default function App() {
     { path: string; name: string; layout: "table" | "board" }[]
   >([]);
   const [viewRefresh, setViewRefresh] = useState(0);
-  /**
-   * 侧栏当前选中的文件夹（v0.9.0）：⌘K 的 `view.create` 与侧栏「新建视图」共用同一落点来源。
-   * 空串 = 未选中文件夹（库根）——内核拒绝空 folder（`session.rs:1220`），此时入口禁用/提示。
-   */
-  const [treeFolder, setTreeFolder] = useState("");
   const [editorText, setEditorText] = useState("");
   const [editorFocus, setEditorFocus] = useState(false);
   const [sourceMode, setSourceMode] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
   const [conflictPath, setConflictPath] = useState<string | null>(null);
-  const [quickOpenOpen, setQuickOpenOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
+  // v0.11.19（ADR-0038）：QuickOpen + SearchPanel 收敛为单一统一搜索浮层；
+  // anchor="content" 是 ⌘⇧F 别名（锚定内容分区）。
+  const [unifiedOpen, setUnifiedOpen] = useState(false);
+  const [unifiedAnchor, setUnifiedAnchor] = useState<"content" | undefined>(undefined);
   const recentRef = useRef<string[]>([]);
   const [indexInfo, setIndexInfo] = useState<IndexStatus | null>(null);
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
@@ -1000,7 +996,7 @@ export default function App() {
   menuActionsRef.current.openVault = () => {
     if (imeGraceActive() || navLockRef.current !== "idle") return;
     setPaletteOpen(false);
-    setQuickOpenOpen(false);
+    setUnifiedOpen(false);
     void openVault();
   };
 
@@ -1566,7 +1562,7 @@ export default function App() {
 
   const openSearchHit = useCallback(
     async (hit: SearchHit) => {
-      setSearchOpen(false);
+      setUnifiedOpen(false);
       let offset: number | null = null;
       if (hit.address) {
         try {
@@ -2294,24 +2290,24 @@ export default function App() {
     });
   }, []);
 
-  const openSearch = useCallback(() => {
+  // v0.11.19：统一搜索（⌘P 打开；⌘⇧F 为锚定内容区的别名）
+  const openUnifiedSearch = useCallback((anchor?: "content") => {
     if (!vaultRef.current) {
       setToast(UI_COPY.needVault);
       return;
     }
     setPaletteOpen(false);
-    setQuickOpenOpen(false);
-    setSearchOpen(true);
+    setUnifiedAnchor(anchor);
+    setUnifiedOpen(true);
     if (testRef.current?.hook) void testMarker("search_opened");
   }, []);
 
   const closeSearch = useCallback(() => {
-    setSearchOpen(false);
+    setUnifiedOpen(false);
     focusEditor();
   }, [focusEditor]);
 
-  // 命令面板执行：需参数的命令由外壳供给参数源，再走命令层
-  // 命令面板执行：需参数的命令由外壳供给参数源（对话框/快速打开），再走命令层
+  // 命令面板：打开与执行。需参数的命令由外壳供给参数源（对话框 / 统一搜索），再走命令层。
   const openPalette = useCallback(async () => {
     // 用 ref 取当前文档：快捷键监听可能比 React 状态晚一拍注册。
     const path = (docSession.ref.current?.path ?? null);
@@ -2337,7 +2333,7 @@ export default function App() {
     } catch (e: unknown) {
       setToast(errorText(e), "error");
     }
-    setQuickOpenOpen(false);
+    setUnifiedOpen(false);
     setPaletteOpen(true);
   }, []);
 
@@ -2382,7 +2378,6 @@ export default function App() {
 
   const runCommand = async (id: string) => {
     setPaletteOpen(false);
-    if (id === "app.openSettings") return void openSettings();
     if (id === "app.openVault") return void openVault();
     if (id === "doc.openQuickly") {
       if (!vault) {
@@ -2395,15 +2390,12 @@ export default function App() {
           docSession.ref.current?.coordinator?.isDirty() ?? false,
         );
         await executeCommand("doc.openQuickly", { query: null }, context);
-        setQuickOpenOpen(true);
+        openUnifiedSearch();
       } catch (e: unknown) {
         setToast(errorText(e), "error");
       }
       return;
     }
-    if (id === "search.fullText") return openSearch();
-    if (id === "doc.rename") return openRelocateDialog("rename", selected);
-    if (id === "doc.move") return openRelocateDialog("move", selected);
     if (id === "doc.create") return void createDoc();
     if (id === "index.rebuild" || id === "index.verify") {
       // v0.10.2：这两条参数为空，兜底分支会**直接执行**全库重索引/校验——没有确认、
@@ -2415,29 +2407,17 @@ export default function App() {
       );
       if (!ok) return;
     }
-    if (id === "doc.save") {
-      const coordinator = docSession.ref.current?.coordinator;
-      if (!coordinator) return;
-      await coordinator.requestSave();
-      if (coordinator.isDirty()) {
-        setToast(coordinator.getStatus().message ?? "保存未完成");
-      }
-      return;
-    }
+    /*
+     * v0.11.19（ADR-0038）：`app.openSettings` / `doc.save` / `doc.rename` / `doc.move` /
+     * `panel.toggleBacklinks` / `export.docx` / `export.pdf` / `view.create` 八条随入口收敛
+     * 砍出命令面板。各自的常驻入口（状态栏齿轮 / ⌘S 与自动保存 / 文件行 ⋯ 菜单 / 顶栏
+     * 开关与 ⌘⇧B / 右缘导出按钮 / 侧栏视图分区）直接调对应函数、不经这里——分支留着
+     * 就是无人能到达的死代码，故删。
+     */
     if (id === "doc.reload" && selected) return void reloadFromDisk("userCommand");
     if (id === "block.freeze") return void freezeCurrentBlock();
     if (id === "block.copyLink") return void copyBlockLink();
     if (id === "link.insert") return startLinkInsert();
-    if (id === "panel.toggleBacklinks") return void toggleBacklinks();
-    if (id === "export.docx" || id === "export.pdf") {
-      // M3 S6：导出浮层（屏 10）——格式预置、目标/进度/失败态在浮层内收口
-      if (!selected) {
-        setToast(UI_COPY.needDoc);
-        return;
-      }
-      setExportOpen({ doc: selected, format: id === "export.pdf" ? "pdf" : "docx" });
-      return;
-    }
     if (id.startsWith("table.")) {
       // M3 S5 表格组件：内核返回宿主意图，表块重写由组件执行（commands.md M3）
       try {
@@ -2514,11 +2494,6 @@ export default function App() {
       }
       return;
     }
-    if (id === "view.create") {
-      // ⌘K 入口：createView 已正确传递 treeFolder 参数。
-      await createView(treeFolder);
-      return;
-    }
     try {
       const descriptor = commands.find((command) => command.id === id);
       const required = (descriptor?.params ?? []).filter((p) => p.required).map((p) => p.name);
@@ -2533,8 +2508,8 @@ export default function App() {
         return;
       }
       const context = buildCommandContext(selected, docSession.ref.current?.coordinator?.isDirty() ?? false);
-      const value = await executeCommand(id, null, context);
-      setToast(describeResult(id, value, descriptor?.title));
+      await executeCommand(id, null, context);
+      setToast(describeResult(id, descriptor?.title));
     } catch (e: unknown) {
       setToast(errorText(e), "error");
     }
@@ -2545,16 +2520,20 @@ export default function App() {
     missingPath !== null ||
     conflictPath !== null ||
     paletteOpen ||
-    quickOpenOpen ||
-    searchOpen ||
+    unifiedOpen ||
     settingsOpen;
 
   useEffect(() => {
     if (shortcutsPaused) return;
     return bindShortcuts([
       { key: "k", meta: true, handler: () => void openPalette() },
+      // ⌘P 经命令层（改动前即如此）：doc.openQuickly 是返回宿主意图的命令，注册表仍是
+      // 这条快捷键的唯一真相。ADR-0038 砍掉它的面板条目后，调用方只剩这里与侧栏搜索入口。
       { key: "p", meta: true, handler: () => void runCommand("doc.openQuickly") },
-      { key: "f", meta: true, shift: true, handler: () => openSearch() },
+      // ⌘⇧F 是统一搜索锚定内容区的别名：直接开浮层（与 ⌘⇧B / ⌘S 同一做法）。
+      // search.fullText 是「执行检索」的命令（必填 query），不是宿主意图——开浮层的时机
+      // 没有查询词可传，真正的检索在浮层里按 `search_full_text` IPC 发起。
+      { key: "f", meta: true, shift: true, handler: () => openUnifiedSearch("content") },
       { key: "o", meta: true, handler: () => void openVault() },
       { key: "n", meta: true, handler: () => void createDoc() },
       {
@@ -2571,13 +2550,12 @@ export default function App() {
         },
       },
     ]);
-  }, [openVault, createDoc, openPalette, openSearch, shortcutsPaused, toggleBacklinks, vault]);
+  }, [openVault, createDoc, openPalette, openUnifiedSearch, shortcutsPaused, toggleBacklinks, vault]);
 
   useEffect(() => {
     if (navLock !== "idle" || missingPath || conflictPath) {
       setPaletteOpen(false);
-      setQuickOpenOpen(false);
-      setSearchOpen(false);
+      setUnifiedOpen(false);
     }
   }, [navLock, missingPath, conflictPath]);
 
@@ -2888,7 +2866,8 @@ export default function App() {
               onCreateDoc={(folder) => void createDoc(folder)}
               views={viewItems}
               onCreateView={createView}
-              onFolderChange={setTreeFolder}
+              onOpenSearch={() => void runCommand("doc.openQuickly")}
+              searchHint={hintKey("P")}
               onCreateFolder={async (folder, name) => {
                 const result = (await executeCommand(
                   "folder.create",
@@ -3320,27 +3299,23 @@ export default function App() {
         />
       )}
 
-      {quickOpenOpen && vault && (
-        <QuickOpen
+      {unifiedOpen && vault && (
+        <UnifiedSearch
           docs={vault.docs}
+          entries={fileEntries.filter((e) => !viewPaths.has(e.rel_path))}
           recent={recentRef.current}
-          onPick={(rel) => {
-            setQuickOpenOpen(false);
+          anchor={unifiedAnchor}
+          onPickDoc={(rel) => {
+            setUnifiedOpen(false);
             void selectDoc(rel, true);
           }}
-          onClose={() => setQuickOpenOpen(false)}
+          onPickHit={(hit) => void openSearchHit(hit)}
+          onClose={closeSearch}
           onMeasured={
             testRef.current?.hook
               ? (ms, count) => void testMarker("quickopen_measured", { ms, count })
               : undefined
           }
-        />
-      )}
-
-      {searchOpen && (
-        <SearchPanel
-          onPick={(hit) => void openSearchHit(hit)}
-          onClose={closeSearch}
           onMarker={(step, data) => {
             if (testRef.current?.hook) void testMarker(step, data);
           }}
@@ -3483,10 +3458,9 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-function describeResult(id: string, value: unknown, title?: string): string {
-  if (id === "app.about" && value && typeof value === "object") {
-    const info = value as { name?: string; version?: string };
-    return `${info.name ?? "Iris"} ${info.version ?? ""}`.trim();
-  }
+/** 命令面板兜底分支的结果提示。 */
+function describeResult(id: string, title?: string): string {
+  // v0.11.19（ADR-0038）：此前有 `app.about` 的专属文案（「Iris x.y.z」）——该条砍出面板后
+  // 再到不了这里（版本信息在设置面板「关于」页），分支成了无人能触达的死代码。
   return `已执行：${title ?? id}`;
 }

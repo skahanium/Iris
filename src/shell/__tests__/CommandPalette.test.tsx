@@ -3,18 +3,13 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CommandPalette } from "../CommandPalette";
 import type { CommandDescriptor } from "../../ipc/bindings/CommandDescriptor";
 
+/*
+ * v0.11.19（ADR-0038）：夹具原用 app.about / app.openSettings 当普通样本，这两条已随入口
+ * 收敛砍出面板（组件按 paletteCommands 滤除），改用仍在面板里的真实命令。app.openVault
+ * 保留——它是「internal 但属宿主 UI 意图、留在主区」的那条，守住不被折叠进内部组。
+ * 渲染顺序 = 命名空间分组顺序：应用 → 编辑器 → 索引。
+ */
 const commands: CommandDescriptor[] = [
-  {
-    id: "app.about",
-    title: "关于 Iris",
-    description: "显示版本与构建信息",
-    visibility: "public",
-    milestone: "M0",
-    shortcut: null,
-    when: null,
-    params: [],
-    cancelable: false,
-  },
   {
     id: "app.openVault",
     title: "打开文件夹…",
@@ -27,10 +22,21 @@ const commands: CommandDescriptor[] = [
     cancelable: false,
   },
   {
-    id: "app.openSettings",
-    title: "设置",
-    description: "打开设置",
-    visibility: "internal",
+    id: "editor.focusMode",
+    title: "专注模式",
+    description: "隐藏侧栏与右栏，只留正文",
+    visibility: "public",
+    milestone: "M4",
+    shortcut: null,
+    when: null,
+    params: [],
+    cancelable: false,
+  },
+  {
+    id: "index.rebuild",
+    title: "重建索引",
+    description: "全量重建索引",
+    visibility: "public",
     milestone: "M0",
     shortcut: null,
     when: null,
@@ -61,16 +67,16 @@ function selectedId(): string | null {
 }
 
 describe("CommandPalette", () => {
-  it("列出全部命令并默认选中第一条", () => {
+  it("列出全部命令并默认选中第一条（internal 的宿主 UI 意图命令留在主区）", () => {
     const { input } = setup();
     expect(document.activeElement).toBe(input);
     expect(screen.getAllByRole("option")).toHaveLength(3);
-    expect(selectedId()).toBe("app.about");
+    expect(selectedId()).toBe("app.openVault");
   });
 
   it("按关键字过滤（标题与 ID 均可命中）", () => {
     const { input } = setup();
-    fireEvent.change(input, { target: { value: "关于" } });
+    fireEvent.change(input, { target: { value: "专注" } });
     expect(screen.getAllByRole("option")).toHaveLength(1);
 
     fireEvent.change(input, { target: { value: "openVault" } });
@@ -84,21 +90,21 @@ describe("CommandPalette", () => {
   it("上下键移动选择，Enter 执行选中项", () => {
     const { input, onExecute } = setup();
     fireEvent.keyDown(input, { key: "ArrowDown" });
-    expect(selectedId()).toBe("app.openVault");
+    expect(selectedId()).toBe("editor.focusMode");
 
     fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "ArrowDown" }); // 越界保持末位
-    expect(selectedId()).toBe("app.openSettings");
+    expect(selectedId()).toBe("index.rebuild");
 
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onExecute).toHaveBeenCalledWith("app.openSettings");
+    expect(onExecute).toHaveBeenCalledWith("index.rebuild");
   });
 
   it("Enter 执行过滤后的首项", () => {
     const { input, onExecute } = setup();
-    fireEvent.change(input, { target: { value: "设置" } });
+    fireEvent.change(input, { target: { value: "重建" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onExecute).toHaveBeenCalledWith("app.openSettings");
+    expect(onExecute).toHaveBeenCalledWith("index.rebuild");
   });
 
   it("过滤无结果时键盘不越界、Enter 不执行", () => {
@@ -126,10 +132,10 @@ describe("CommandPalette", () => {
 
   it("子序列过滤关键词（描述也可命中）", () => {
     const { input } = setup();
-    fireEvent.change(input, { target: { value: "版本" } }); // 命中 app.about 的描述
+    fireEvent.change(input, { target: { value: "正文" } }); // 命中 editor.focusMode 的描述
     const options = screen.getAllByRole("option");
     expect(options).toHaveLength(1);
-    expect(options[0].getAttribute("data-command-id")).toBe("app.about");
+    expect(options[0].getAttribute("data-command-id")).toBe("editor.focusMode");
   });
 
   it("组合态与 compositionend 宽限内 Esc 不关闭", () => {
@@ -150,7 +156,7 @@ describe("CommandPalette", () => {
 
   it("点击条目直接执行，点击背景关闭", () => {
     const first = setup();
-    fireEvent.click(screen.getAllByRole("option")[1]);
+    fireEvent.click(screen.getAllByRole("option")[0]);
     expect(first.onExecute).toHaveBeenCalledWith("app.openVault");
 
     fireEvent.mouseDown(screen.getByTestId("palette-backdrop"));

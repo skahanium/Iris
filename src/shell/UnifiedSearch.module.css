@@ -1,5 +1,13 @@
+/*
+ * 统一搜索浮层（v0.11.19，ADR-0038）：单输入框 + 文档/内容同屏分区。
+ * 视觉沿用浮层语言（560px 纸白面板、--overlay 遮罩、footer 提示条）；
+ * 分区标题 + 计数，各段内部滚动（spec §3.2「统一搜索入口」）。
+ * 分区之间**靠面不靠线**：标题带用 --shell 面与结果列表（--paper）分开，
+ * 与命令面板同一口径（规则 16：外壳 1px 结构线只允许出现在区域线白名单上）。
+ */
+
 .panel {
-  width: min(680px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
   max-height: min(72vh, 680px);
 }
 
@@ -31,10 +39,34 @@
   outline-offset: var(--focus-offset-inset);
 }
 
-.meta {
+/* —— 分区：标题 + 计数 + 各段内部滚动 —— */
+/*
+ * 分区按内容取高：短列表完整显示（不截行）；总量超出面板上限时按比例收缩
+ * （flex-shrink × 内容高，长的一方让得多），列表各自内部滚动。此前写死
+ * `max-height: 220px`，7 篇文档的库第 7 行就被拦腰截断。
+ */
+.section {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sectionHead {
   flex-shrink: 0;
-  padding: var(--sp-2) var(--sp-4);
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4) var(--sp-1);
+  background: var(--shell);
   color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  letter-spacing: 0.08em;
+}
+
+.sectionMeta {
+  margin-left: auto;
   font-size: var(--fs-12);
 }
 
@@ -47,15 +79,19 @@
   margin: 0;
   padding: var(--sp-1) 0;
   overflow-y: auto;
+  min-height: 0;
 }
 
-/* 查询已变、结果未返回：上一轮结果继续渲染但降不透明度，提示「可能已过期」。 */
+/* 查询已变、结果未返回：上一轮结果继续渲染但降不透明度（SearchPanel 语义）。 */
 .list[data-stale="true"] {
   opacity: 0.5;
 }
 
 .item,
 .selected {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
   padding: var(--sp-2) var(--sp-4);
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease);
@@ -69,6 +105,14 @@
   background: var(--shell);
 }
 
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+
 .rowHead {
   display: flex;
   align-items: baseline;
@@ -76,7 +120,7 @@
   min-width: 0;
 }
 
-.title {
+.hitTitle {
   flex-shrink: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -97,7 +141,7 @@
 }
 
 .snippet {
-  margin: var(--sp-1) 0 0;
+  margin: 0;
   color: var(--ink);
   font-size: var(--fs-12);
   line-height: var(--lh-normal);
@@ -115,7 +159,7 @@
   color: var(--text-secondary);
 }
 
-/* footer 提示条：↑↓ / ⏎ / Esc 此前全靠用户猜。 */
+/* footer 提示条：↑↓ / ⏎ / Esc。 */
 .footer {
   flex-shrink: 0;
   display: flex;

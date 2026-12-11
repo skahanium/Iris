@@ -271,9 +271,8 @@ BUILTIN_LEGACY: list[tuple[str, str, str, str, str]] = [
     # `var(--resizer-overlap)`（区域线贴住纸面，见 ADR-0033），两条具名豁免随之删除。
     ("src/shell/CommandPalette.module.css", ".srTitle", "margin", "-1px",
      "屏幕阅读器专用标题的 visually-hidden 标准写法（1px clip + -1px margin）"),
-    ("src/shell/QuickOpen.module.css", ".srTitle", "margin", "-1px",
-     "同上"),
-    ("src/shell/SearchPanel.module.css", ".srTitle", "margin", "-1px",
+    # v0.11.19（ADR-0038）：QuickOpen / SearchPanel 合并为 UnifiedSearch，两条豁免并为此条
+    ("src/shell/UnifiedSearch.module.css", ".srTitle", "margin", "-1px",
      "同上"),
     # —— 选中左线 `inset 2px 0 0 var(--accent)` → v0.6.0 S5/S6 收敛为 --selected-line ——
     # —— 错误 / 状态左线 → v0.6.0 S1 语义色 token（danger/warning）——
@@ -1235,8 +1234,10 @@ HOVER_SHELL_OK = {
 # 纸面 hover（v0.11.0 压暗极性下合法）
 HOVER_PAPER_OK = {
     ("src/shell/CommandPalette.module.css", ".item:hover"),
-    ("src/shell/QuickOpen.module.css", ".item:hover"),
-    ("src/shell/SearchPanel.module.css", ".item:hover"),
+    # v0.11.19（ADR-0038）：QuickOpen / SearchPanel 的结果行合并为 UnifiedSearch 的两区结果行
+    ("src/shell/UnifiedSearch.module.css", ".item:hover"),
+    # v0.11.19（ADR-0038）：侧栏统一搜索入口（纸面假输入框），压暗 hover 合法
+    ("src/shell/FileTree.module.css", ".searchTrigger:hover"),
     ("src/shell/PropertiesPanel.module.css", ".addItem:hover"),
     ("src/shell/ExportDialog.module.css", ".formatChip:hover"),
     ("src/shell/ViewPane.module.css", ".sourceButton:hover"),

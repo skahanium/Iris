@@ -10,12 +10,21 @@
 //   2. 按命令 ID 的命名空间分组（docs/commands.md 的功能域，零新增元数据）；
 //   3. 把「宿主 UI 意图」之外的 internal 命令收进默认折叠的「内部」组——
 //      其中 4 条（冻结块 / 重载 / 重建索引 / 校验索引）已有更好的入口。
+//
+// v0.11.19（ADR-0038）追加：**面板精简**。11 条命令不是死入口，而是各有更直接的常驻
+// 入口（设置齿轮 / 文件行菜单 / 统一搜索 / 顶栏开关 / 侧栏视图分区 / 右缘导出按钮），
+// 面板里再列一份只是重复——一并归入下方的隐藏集合。
 
 import type { CommandDescriptor } from "../ipc/bindings/CommandDescriptor";
 
 /**
- * 面板不展示的命令：缺必填参数、只能从它们各自的上下文触发。
- * 与 `App.tsx` 的 `runCommand` 分支一一对应（那里保留执行能力，供其它入口调用）。
+ * 面板不展示的命令。两类：
+ *   · 死入口——缺必填参数、只能从各自的上下文触发（v0.10.2 起的 7 条）；
+ *   · 入口收敛（v0.11.19，ADR-0038）——不是死入口，而是各有更直接的常驻入口。
+ *     其中只有 `doc.openQuickly` 仍经命令层（它是返回宿主意图的命令；⌘P 与侧栏搜索
+ *     入口走 `App.tsx` 的 `runCommand` 分支）。`search.fullText` 是「执行检索」的命令
+ *     （必填 query）而非宿主意图：⌘⇧F 直接开浮层，检索在浮层里按 IPC 发起。
+ *     其余几条的入口也不经命令层。注册表 ID / 参数 / 可见性一律不动。
  */
 export const PALETTE_HIDDEN_IDS: ReadonlySet<string> = new Set([
   "folder.create", // 侧栏「排序与更多 › 新建文件夹…」
@@ -28,19 +37,27 @@ export const PALETTE_HIDDEN_IDS: ReadonlySet<string> = new Set([
   // 专属分支——落到兜底只会弹「需要在对应位置操作（需要参数：path、expectedHash）」。
   // ADR-0037 声明的「⌘K 命令面板」入口因此是死入口；正确入口是文件行右键菜单。
   "doc.delete",
+  // —— v0.11.19（ADR-0038）：入口收敛 ——
+  "app.about", // 设置面板「关于」页（版本 / 构建 / 平台）
+  "app.openSettings", // 状态栏齿轮
+  "doc.save", // 自动保存 + ⌘S
+  "doc.rename", // 文件行 ⋯ 菜单「重命名…」
+  "doc.move", // 文件行 ⋯ 菜单「移动…」
+  "doc.openQuickly", // 统一搜索（⌘P / 侧栏搜索入口），仍经命令层
+  "search.fullText", // 统一搜索内容区（⌘⇧F 别名，直接开浮层）
+  "panel.toggleBacklinks", // 顶栏右栏开关 + ⌘⇧B
+  "view.create", // 侧栏视图分区「＋ 新建视图」
+  "export.docx", // 编辑区右缘悬浮导出按钮 → 导出浮层
+  "export.pdf", // 同上（格式在导出浮层内选）
 ]);
 
 /**
  * 标 internal 但**保留在面板主区**的命令：它们是宿主 UI 意图且有快捷键，
- * 藏起来会连带藏掉 ⌘O / ⌘P / ⌘S / ⌘⇧B 的发现入口。
+ * 藏起来会连带藏掉快捷键的发现入口。
+ * v0.11.19 起 `app.openSettings` / `doc.save` / `doc.openQuickly` / `panel.toggleBacklinks`
+ * 各有常驻入口、砍出面板（见上），只剩 `app.openVault`（⌘O）。
  */
-export const HOST_UI_INTERNAL: ReadonlySet<string> = new Set([
-  "app.openSettings",
-  "app.openVault",
-  "doc.openQuickly",
-  "doc.save",
-  "panel.toggleBacklinks",
-]);
+export const HOST_UI_INTERNAL: ReadonlySet<string> = new Set(["app.openVault"]);
 
 /**
  * 有必填参数、但 `runCommand` 有专属分支（弹对话框 / 用当前上下文补齐）因而**可以**
@@ -49,22 +66,18 @@ export const HOST_UI_INTERNAL: ReadonlySet<string> = new Set([
  * 导出供门禁核对：`scripts/check-doc-sync.sh` 规则 26 断言「注册表里每条有必填参数的
  * 命令，都必须出现在 `PALETTE_HIDDEN_IDS` / `PALETTE_DIALOG_IDS` / `HOST_UI_INTERNAL`
  * 三者之一」——新增带必填参数的命令若忘了归类，门禁会红。这比「从 descriptor 推导
- * `params.some(p => p.required)` 就隐藏」更准确：`doc.create` / `doc.rename` / `doc.move`
- * / `view.create` / `export.docx` 都有必填参数，却都能由面板弹对话框补齐。
+ * `params.some(p => p.required)` 就隐藏」更准确：`doc.create` / `doc.reload` / `block.*` /
+ * `link.insert` 都有必填参数，却都能由面板用当前上下文补齐（v0.11.19 前
+ * `doc.rename` / `doc.move` / `view.create` / `export.*` / `search.fullText` 也在此列，
+ * 随入口收敛移入 `PALETTE_HIDDEN_IDS`）。
  */
 export const PALETTE_DIALOG_IDS: ReadonlySet<string> = new Set([
   "app.openVault", // 打开文件夹…（系统对话框）
-  "search.fullText", // ⌘⇧F 全库检索面板
   "doc.create", // 新建文档对话框
-  "doc.rename", // 重命名对话框
-  "doc.move", // 移动对话框
   "doc.reload", // 用当前选中文档
   "block.freeze", // 编辑器上下文
   "block.copyLink", // 编辑器上下文
   "link.insert", // 编辑器上下文
-  "export.docx", // 导出浮层
-  "export.pdf", // 导出浮层
-  "view.create", // 新建视图对话框
 ]);
 
 /** 命名空间 → 中文分组名（顺序即渲染顺序）。 */
