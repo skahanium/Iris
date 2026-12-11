@@ -33,6 +33,12 @@ cd "$ROOT"
 echo "无头性能门（release；单线程；2k 规模）"
 echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 echo "rustc=$(rustc --version 2>/dev/null || echo unknown)"
+# v0.11.15：记负载（**不加拒绝守卫**——本脚本是门禁步骤，拒跑会卡 CI）。
+# 门禁里的 2k 预算断言余量 10–100×，负载污染翻不动它；跨版本对照用的是
+# perf-views / perf-gui，那两条有 evidence_guard_machine_idle。
+# shellcheck source=lib/evidence-out.sh
+. "$ROOT/scripts/lib/evidence-out.sh"
+evidence_loadavg_line
 
 # —— 1. 内核基准：保存 p95（30k 长文 / 带 ID / 1000 条入链 hub）+ 查询 p95 + 索引体积
 echo
