@@ -1,0 +1,336 @@
+Iris 门禁原始输出（v0.11.11 · commit 层）
+date=2026-12-11T04:50:34Z
+branch=branch-v0.11.11
+head=0c1f8e5
+tree=3582028
+dirty=yes
+rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
+node=v26.15.0
+pnpm=11.3.0
+
+=== cargo fmt ===
+$ cargo fmt --check
+--- cargo fmt: PASS
+
+=== cargo clippy ===
+$ cargo clippy -p iris-core --locked --all-targets -- -D warnings
+    Checking libsqlite3-sys v0.40.0
+    Checking rusqlite v0.43.0
+    Checking iris-core v0.11.11 (/Users/skahanium/Iris/crates/iris-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.19s
+--- cargo clippy: PASS（零 warning）
+
+=== pnpm install ===
+$ pnpm install --frozen-lockfile
+Already up to date
+Done in 183ms using pnpm v11.3.0
+--- pnpm install: PASS
+
+=== check-version 自检 ===
+$ bash /Users/skahanium/Iris/scripts/check-version.sh --self-test
+自检通过：五处一致 + 显式期望版本（pass）
+自检通过：非版本分支回退 Cargo（pass）
+自检通过：main 分支回退 Cargo（pass）
+自检通过：版本分支 branch-v1.2.3 与配置不符（fail）
+自检通过：版本分支 branch-v1.2.3 与配置一致（pass）
+自检通过：旧式裸分支名 v1.2.3 硬失败（不回退 Cargo）（fail）
+自检通过：CI GITHUB_REF_NAME=branch-v1.2.3 推导（pass）
+自检通过：CI GITHUB_HEAD_REF=branch-v1.2.3 推导（pass）
+自检通过：CI tag 事件回退 Cargo（不推导裸名）（pass）
+自检通过：CI 环境变量污染下自检仍通过（回归）
+自检通过：显式期望版本不符（fail）
+自检通过：AGENTS.md 当前版本漂移（fail）
+自检通过：AGENTS.md 缺当前版本行（fail）
+自检通过：Cargo.lock iris-core 版本漂移（fail）
+自检通过：Cargo.lock 缺 iris-core（fail）
+自检通过：Cargo.lock iris-app 版本漂移（fail）
+自检通过：Cargo.lock 缺 iris-app（fail）
+版本一致性脚本自检全部通过
+--- check-version 自检: PASS
+
+=== check-version ===
+$ bash /Users/skahanium/Iris/scripts/check-version.sh 0.11.11
+版本一致：0.11.11（期望来源：参数；cargo/package.json/tauri.conf.json/AGENTS.md/Cargo.lock[iris-core iris-app] 全部同步）
+--- check-version: PASS
+
+=== pnpm typecheck ===
+$ pnpm typecheck
+$ tsc --noEmit
+--- pnpm typecheck: PASS
+
+=== pnpm lint ===
+$ pnpm lint
+$ eslint .
+
+/Users/skahanium/Iris/src/App.tsx
+   554:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+   578:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+   877:6  warning  React Hook useEffect has missing dependencies: 'docSession', 'scheduleRefresh', and 'setToast'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+   888:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+   932:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+   982:5  warning  React Hook useCallback has missing dependencies: 'docSession', 'setNav', and 'setToast'. Either include them or remove the dependency array         react-hooks/exhaustive-deps
+   997:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1056:5  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
+  1106:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1158:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1189:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1200:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1264:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1304:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1331:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+  1379:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+  1448:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1462:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1519:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  1563:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1613:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1651:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1684:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1703:5  warning  React Hook useCallback has a missing dependency: 'panel'. Either include it or remove the dependency array                                          react-hooks/exhaustive-deps
+  1720:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  1954:6  warning  React Hook useEffect has a missing dependency: 'updateAppearance'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  1987:6  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
+  2029:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2100:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2139:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2199:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2227:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2267:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2281:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2287:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2294:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2305:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  2341:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2362:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2380:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  2573:6  warning  React Hook useEffect has missing dependencies: 'docSession.ref' and 'runCommand'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2594:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
+  2631:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
+  2694:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+
+/Users/skahanium/Iris/src/editor/DocEditor.tsx
+  638:6  warning  React Hook useEffect has missing dependencies: 'danglingLinks', 'docPath', 'headingNumbering', 'invalidLinks', 'linkViews', 'missingAssets', 'preserveRaw', 'readOnly', 'sourceMode', and 'text'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+
+✖ 45 problems (0 errors, 45 warnings)
+
+--- pnpm lint: PASS
+
+=== 证据写入守卫 自检 ===
+$ bash /Users/skahanium/Iris/scripts/check-evidence-writes.sh --self-test
+自检通过：写死历史证据路径被拦截（含 .mjs）
+自检通过：规则 2 写死具体版本的 m3 证据目录被拦截
+自检通过：守卫形态、版本推导与注释放行
+证据写入门禁自检全部通过
+--- 证据写入守卫 自检: PASS
+
+=== 证据写入守卫 ===
+$ bash /Users/skahanium/Iris/scripts/check-evidence-writes.sh
+证据写入检查通过（无脚本写死历史里程碑证据目录，也无写死具体版本的里程碑证据目录；扫描面含 src / crates / src-tauri / .github）
+--- 证据写入守卫: PASS
+
+=== check-boundaries 自检 ===
+$ bash /Users/skahanium/Iris/scripts/check-boundaries.sh --self-test
+自检通过：R1 ipc 外 invoke( 被正确拦截
+自检通过：R1 ipc 内 invoke( 放行正确
+自检通过：R2 plugin-fs 导入 被正确拦截
+自检通过：R2 node:* 导入 被正确拦截
+自检通过：R3 fetch( 被正确拦截
+自检通过：R3 XMLHttpRequest 被正确拦截
+自检通过：R3 WebSocket 被正确拦截
+自检通过：R4 平台 API 未登记 被正确拦截
+自检通过：R4 文件系统路径 API 未登记 被正确拦截
+自检通过：R4 已登记入口放行 放行正确
+自检通过：R5 内核网络客户端被正确拦截
+自检通过：R5 干净内核放行正确
+自检通过：干净目录 放行正确
+自检通过：空格文件名放行 放行正确
+自检通过：空格文件名违规拦截 被正确拦截
+自检通过：S4 features/shell 目录 invoke 拦截 被正确拦截
+边界脚本自检全部通过
+--- check-boundaries 自检: PASS
+
+=== check-boundaries ===
+$ bash /Users/skahanium/Iris/scripts/check-boundaries.sh
+边界检查通过（/Users/skahanium/Iris/src）
+边界检查通过（/Users/skahanium/Iris/crates/iris-core/src：R5 内核零网络）
+--- check-boundaries: PASS
+
+=== check-doc-links 自检 ===
+$ bash /Users/skahanium/Iris/scripts/check-doc-links.sh --self-test
+自检通过：有效链接放行
+自检通过：断链被拦截
+自检通过：代码内链接示例放行
+文档链接脚本自检全部通过
+--- check-doc-links 自检: PASS
+
+=== check-doc-links ===
+$ bash /Users/skahanium/Iris/scripts/check-doc-links.sh
+文档链接检查通过（/Users/skahanium/Iris/docs）
+根级文档链接检查通过
+--- check-doc-links: PASS
+
+=== check-doc-sync 自检 ===
+$ bash /Users/skahanium/Iris/scripts/check-doc-sync.sh --self-test
+自检通过：一致状态放行（含历史里程碑旧 spec 版本）（pass）
+自检通过：入口文档 spec 版本号过期被拦截（fail）
+自检通过：当前里程碑 README spec 版本号过期被拦截（fail）
+自检通过：当前里程碑 plan spec 版本号过期被拦截（fail）
+自检通过：当前里程碑 plan 契约行 spec 版本过期被拦截（fail）
+自检通过：规则 6a 当前里程碑 acceptance.md 契约指针行过期被拦截（fail）
+自检通过：规则 6a design/README.md 契约指针行过期被拦截（fail）
+自检通过：规则 6a 历史里程碑 acceptance.md 旧 spec 版本放行（pass）
+自检通过：规则 1/1b/6a 历史里程碑 README 旧 spec 版本放行（pass）
+自检通过：规则 6a 历史里程碑 m3c acceptance.md 旧 spec 版本放行（pass）
+自检通过：规则 1/1b/6a 历史里程碑 m3c README 旧 spec 版本放行（pass）
+自检通过：规则 6b 引用块 spec 版本声明过期被拦截（fail）
+自检通过：规则 6b 表格行 spec 版本声明过期被拦截（fail）
+自检通过：规则 6b 历史步骤记录 bullet 放行（pass）
+自检通过：根 README「S0 施工中」被拦截（fail）
+自检通过：当前里程碑 README「分支待从 main 新建」被拦截（fail）
+自检通过：当前里程碑 plan「待评审确认」被拦截（fail）
+自检通过：docs/platforms.md「规划完成，待分步施工文档评审」被拦截（fail）
+自检通过：规则 2 历史里程碑过期措辞放行（pass）
+自检通过：规则 2 历史里程碑 m3c 过期措辞放行（pass）
+自检通过：results.md 缺合入与 tag 章节被拦截（fail）
+自检通过：规则 5 已合入分支写成活分支（fail）
+自检通过：规则 5 已合入分支（branch- 前缀）写成活分支（fail）
+自检通过：docs/m3/archive 缺归档 banner 被拦截（fail）
+自检通过：docs/m3/archive 带归档 banner 放行（pass）
+自检通过：规则 7 一致态放行
+文档同步检查失败：规则 7 · doc.create 可见性不一致：commands.md=internal / registry=public
+自检通过：规则 7 可见性漂移被拦截
+文档同步检查失败：规则 7 · doc.create 里程碑不一致：commands.md=M1a / registry=M0
+自检通过：规则 7 里程碑漂移被拦截
+文档同步检查失败：规则 7 · doc.create 参数不一致：commands.md=[('folder', True), ('name', True)] / registry=[('folder', True), ('name', True), ('content', False)]
+自检通过：规则 7 参数漂移被拦截
+文档同步检查失败：规则 7 · doc.create 参数不一致：commands.md=[('folder', True), ('name', True)] / registry=[('folder', True), ('name', True), ('content', False)]
+文档同步检查失败：规则 7 · doc.create 的用户可见文案含内核术语 ['folder']（命令面板直接渲染 description）
+自检通过：规则 7 公共命令术语泄漏被拦截
+自检通过：规则 8 一致态放行
+文档同步检查失败：规则 8 · §3.5 提到 ['v0.47'] 但 §6 变更记录无对应行
+自检通过：规则 8 §6 缺行被拦截
+文档同步检查失败：规则 8 · §3.5 缺少必须条款：区域线相邻性（--resizer-overlap）
+文档同步检查失败：规则 8 · §3.5 缺少必须条款：侧栏/右栏缺省宽度（--sidebar-w / --panel-w）
+自检通过：规则 8 正文字段缺失被拦截
+自检通过：规则 9 一致态放行
+文档同步检查失败：规则 9 · Pandoc 版本不一致：export-pins.json=3.14 / PANDOC_VERSION_PIN=3.13
+自检通过：规则 9 Pandoc 版本漂移被拦截
+文档同步检查失败：规则 9 · typst 版本不一致：export-pins.json=0.15.1 / Cargo.toml=0.15.0
+自检通过：规则 9 typst 版本漂移被拦截
+自检通过：规则 10 一致态放行
+文档同步检查失败：规则 10 · doc.create 标题不一致：registry='新建文档' / mock='新建笔记'
+自检通过：规则 10 标题漂移被拦截
+文档同步检查失败：规则 10 · mock-ipc.mjs 有未注册的命令桩：['ghost.cmd']
+自检通过：规则 10 未注册桩被拦截
+自检通过：规则 25 一致态放行
+文档同步检查失败：规则 25 · event.rs 有变体未登记 commands.md：['doc_changed']
+自检通过：规则 25 事件缺失被拦截
+文档同步脚本自检全部通过
+--- check-doc-sync 自检: PASS
+
+=== check-doc-sync ===
+$ bash /Users/skahanium/Iris/scripts/check-doc-sync.sh
+命令面板必填参数归类：20 条已核对（规则 26）
+roadmap §1.3 分支状态 ↔ git tag：39 行已核对（规则 27）
+文档同步检查通过（spec v0.48）
+--- check-doc-sync: PASS
+
+=== 设计一致性检查 自检 ===
+$ bash /Users/skahanium/Iris/scripts/check-design-consistency.sh --self-test
+== 设计一致性检查自检
+  ✓ 一致态通过
+  ✓ mermaid 兜底值漂移 被拦下
+  ✓ 未登记断点 被拦下
+  ✓ 字面量 font-size 被拦下
+  ✓ 字面量 padding 被拦下
+  ✓ 字面量 border-radius 被拦下
+  ✓ 未定义的自定义属性 被拦下
+  ✓ --muted 作文字色 被拦下
+  ✓ 热区 < 24×24 被拦下
+  ✓ 发丝类字面量 outline: 2px（HAIRLINE_PROPS 此前是死代码） 被拦下
+  ✓ 发丝类字面量 border-left: 3px 被拦下
+  ✓ 负 px 字面量 margin: -4px（PX_RE 负向先行漏检） 被拦下
+  ✓ TS 侧引用未定义的自定义属性（规则 4 此前只扫 CSS） 被拦下
+  ✓ 死 token（定义但零消费） 被拦下
+  ✓ 标记与注释染色不可区分（规则 13） 被拦下
+  ✓ 标记色为派生值（规则 13） 被拦下
+  ✓ 存量债清单腐化（条目已失效） 被拦下
+  ✓ 未用组件的 14×14 图标按钮（组件豁免只覆盖 size="icon"） 被拦下
+  ✓ 相邻面差 < 1.2:1（规则 14） 被拦下
+  ✓ hover 可见度 < 1.15:1（规则 15） 被拦下
+  ✓ 字号 token < 12px（规则 17） 被拦下
+  ✓ 状态 token 派生自 --accent（规则 18） 被拦下
+  ✓ 外壳结构线用 --line（规则 16） 被拦下
+  ✓ 数据表格行发丝线放行（规则 16 白名单） 放行
+  ✓ 外壳结构线用 --hairline（规则 16 漏洞①：原正则不匹配 --hairline） 被拦下
+  ✓ 区域线白名单放行（规则 16） 放行
+  ✓ 区域线用更重的线（规则 16：区域线必须 --hairline） 被拦下
+  ✓ background 画外壳线（规则 16 漏洞②） 被拦下
+  ✓ 树父子引导竖线放行（规则 16） 放行
+  ✓ 字面色值 1px 边框（规则 16 漏洞③） 被拦下
+  ✓ 边框字面量 1px solid var(--hairline)（规则 9） 被拦下
+  ✓ 字面量 font-weight（规则 10） 被拦下
+  ✓ 字面量 line-height（规则 11） 被拦下
+  ✓ 字面量控件高 28px（规则 12） 被拦下
+  ✓ line-height 0 / 1 豁免（规则 11） 放行
+  ✓ 1px dashed 落区虚线放行（规则 9 只管 1px solid；规则 16 白名单含 .emptyColumn） 放行
+  ✓ 白名单外的 1px dashed（规则 16：虚线不是结构线，但位置仍受约束） 被拦下
+  ✓ border-*-color 在 2px 基线边框上画结构线（规则 16b） 被拦下
+  ✓ 纸面 hover 用 --hover（规则 22） 被拦下
+  ✓ 纸面选中用 --raised（规则 22） 被拦下
+  ✓ TS 侧纸面用 --raised（规则 22 TS） 被拦下
+  ✓ tokens.css 之外定义全局 token（规则 4b） 被拦下
+  ✓ 1px 控件边框换色放行（规则 16b 只判 ≥2px 结构线） 放行
+  ✓ 外壳 hover 放行（规则 22 白名单） 放行
+  ✓ 组件局部变量放行（规则 4b 只判 :root/html/body） 放行
+  ✓ border 简写只给颜色（规则 19） 被拦下
+  ✓ border 简写 token 放行（规则 19） 放行
+  ✓ TS border 简写只给颜色（规则 19） 被拦下
+  ✓ 侧栏缺省宽度与 token 不一致（规则 20） 被拦下
+  ✓ 设计资产引用不存在的 token（规则 21） 被拦下
+  ✓ 设计资产出现 <12px 字号（规则 21） 被拦下
+  ✓ mockup 断点不在 spec 三档内（规则 21） 被拦下
+  ✓ 演示页自身 --page- 前缀 token 放行（规则 21） 放行
+  ✓ 发丝线 1px / -1px 放行（边框走 --border，负向发丝线仍豁免） 放行
+  ✓ 存量债具名豁免放行 放行
+  ✓ CALLOUT_TYPES 漂移（规则 24：dialect.ts 与 parser.rs 不一致） 被拦下
+  ✓ CALLOUT_TYPES 一致态放行（规则 24） 放行
+  ✓ 字号 token 值漂移（规则 26：--fs-13 不是 13px） 被拦下
+  ✓ spec §3.5 值一致态放行（规则 26） 放行
+  ✓ setProperty 写入的 token 无 CSS 消费者（规则 8b） 被拦下
+  ✓ setProperty 写入的 token 有 CSS 消费者（规则 8b） 放行
+  ✓ 随包字体族名不在 --font-* 栈里（规则 27） 被拦下
+  ✓ 随包字体族名在 --font-* 栈里（规则 27） 放行
+设计一致性检查自检通过
+--- 设计一致性检查 自检: PASS
+
+=== 设计一致性检查 ===
+$ bash /Users/skahanium/Iris/scripts/check-design-consistency.sh
+== 设计一致性检查
+  mermaid 兜底表：7 项已对拍
+  motion 兜底表：3 项已对拍
+  断点：880px × 3 文件、520px × 3 文件；已扫描 24 个 CSS
+  token 纪律：字面量 0 处、未定义 token 0 处、--muted 文字色 0 处、热区不足 0/52 个可交互选择器
+  硬编码收敛：0 处（--border / --fw-* / --lh-* / 控件高；豁免 line-height 0 与 1）
+  图标按钮：<Button size="icon"> 覆盖 9 个 class（5 个 CSS module）；命中区由组件 .icon::after 保证 ≥24×24
+  发丝类属性：受检 29 个属性（含 border/outline/box-shadow）；存量债豁免 11/11 条命中
+  死 token：定义 101 个、零消费 0 个（消费面含 CSS/TS var()、TS 字符串、index.html、mockup）
+  标记染色：--text-marker vs --text-secondary 对比度 浅色 1.53:1、深色 1.73:1（门槛 ≥ 1.5:1）
+  面差：浅色 --paper↔--shell 1.25:1、浅色 --raised↔--shell 1.11:1、浅色 --paper↔--raised 1.12:1、深色 --paper↔--shell 1.26:1、深色 --raised↔--shell 1.45:1、深色 --paper↔--raised 1.15:1（门槛 ≥ 1.2:1）
+  hover 可见度：浅色 --shell 1.40:1、浅色 --paper 1.41:1、深色 --shell 1.42:1、深色 --paper 1.46:1（门槛 ≥ 1.15:1）；外壳结构线违规 0 处（白名单：区域线 5 处 + 数据表格 / chips / 落区虚线 / 窗口边缘）
+  border 简写：只给颜色的隐形边框 0 处（规则 19）
+  侧栏 / 右栏缺省宽度：2 项已对拍（规则 20）
+  设计资产：1029 处 token / 断点已对拍，违规 0 处（规则 21）
+  CALLOUT_TYPES 对拍：5/5 处已核对（规则 24）
+  字号/时长 token 值级对拍（脚本基线 ↔ tokens.css）：9 项已核对（规则 26）
+  随包字体族名对拍：1 款已核对（规则 27）
+设计一致性检查通过
+--- 设计一致性检查: PASS
+
+=== git diff --check ===
+$ git -C /Users/skahanium/Iris diff --check
+--- git diff --check: PASS
+
+=== 汇总 ===
+failed=0 skipped=0
+ok=gates
