@@ -92,4 +92,25 @@ describe("段落首行 / 末行装饰（v0.11.4）", () => {
       host.remove();
     }
   });
+
+  it("v0.11.20：列表层级写入 `--li-depth`；光标进入项内改加 `cm-ink-li-shown`（不占标记列）", () => {
+    const { view, host } = makeView("- a\n  - b\n    - c");
+    try {
+      const depth = (n: number) =>
+        view.dom.querySelectorAll<HTMLElement>(".cm-line")[n - 1].style.getPropertyValue(
+          "--li-depth",
+        );
+      expect(depth(1)).toBe("1");
+      expect(depth(2)).toBe("2");
+      expect(depth(3)).toBe("3");
+      view.dispatch({ selection: { anchor: 2 } }); // 第一项内
+      expect(depth(1)).toBe("");
+      expect(lineClasses(view, 1)).toContain("cm-ink-li-shown");
+      expect(depth(2)).toBe("2"); // 嵌套项仍在项外
+      expect(lineClasses(view, 2)).not.toContain("cm-ink-li-shown");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
 });

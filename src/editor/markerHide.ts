@@ -7,6 +7,10 @@
 //   或让 `\*` 与 `*` 无法区分。
 // - 判据：**严格 overlap**（选区与标记所属结构有交集才算进入；边界相接不算，
 //   方向键经过不塌陷）。进入后展开该结构的全部标记，离开即隐身。
+// - 列表（v0.11.20，ADR-0039）：列表标记隐身时以**符号 / 编号 widget** 呈现（无序 `•`、
+//   有序按列表起始号连续编号并沿用首项分隔符、任务项让位给复选框）；替换区间向前吸收
+//   行首缩进、向后吸收标记后空白。列表项**续行**的行首缩进在渲染模式恒隐（结构空白，
+//   不受「光标进入即展开」影响），源码模式 / `preserveRaw` 显形。
 // - 源码模式（`sourceMode`）与索引不可用逃生舱（`preserveRaw`）：一律原文。
 // - 让位：表格块 / 表题注 / 脚注定义块 / callout / 图片 / 交叉引用 / 脚注引用（dialect）
 //   与公式 / mermaid（longform）已由既有 widget 替换，本层不叠加装饰，避免同一区间被
@@ -49,14 +53,26 @@ type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
 /** 围栏行（``` / ~~~ 开头）：整行折叠的判据。 */
 const FENCE_RE = /^\s*(?:```|~~~)/;
 
-/** 需要显隐的标记节点。 */
+/** 行内缩进字符：列表缩进只认 ASCII 空格与制表符（与 Lezer 的 `space()` 同口径）。 */
+function isIndentChar(ch: string): boolean {
+  return ch === " " || ch === "\t";
+}
+
+/** 列表项里按原文呈现、不参与「续行缩进隐身」的块。 */
+const OPAQUE_IN_LIST: ReadonlySet<string> = new Set([
+  "FencedCode",
+  "CodeBlock",
+  "HTMLBlock",
+  "Table",
+]);
+
+/** 需要显隐的标记节点。列表标记（`ListMark`）由 `ListItem` 分支处理（v0.11.20），不在此列。 */
 const MARKER_NAMES: ReadonlySet<string> = new Set([
   "HeaderMark",
   "EmphasisMark",
   "CodeMark",
   "CodeInfo",
   "QuoteMark",
-  "ListMark",
   "StrikethroughMark",
 ]);
 
@@ -88,11 +104,15 @@ interface Marker {
   ownerTo: number;
   /** 整行隐身（含行尾换行）：Setext 下划线行用，避免只隐藏文本后留下空行。 */
   block: boolean;
-  /** `marker` = 语法标记隐身；`task` = 任务列表复选框（只读呈现）；`entity` = 实体解码呈现。 */
-  kind: "marker" | "task" | "entity" | "fold";
+  /**
+   * `marker` = 语法标记隐身；`task` = 任务列表复选框（只读呈现）；`entity` = 实体解码呈现；
+   * `list` = 列表标记隐身并以符号 / 编号 widget 呈现（v0.11.20）；`listIndent` = 列表项
+   * 续行的行首缩进（渲染模式恒隐）。
+   */
+  kind: "marker" | "task" | "entity" | "fold" | "list" | "listIndent";
   /** 任务列表的勾选状态（只读，不写回）。 */
   checked: boolean;
-  /** 实体解码后的文本（`kind === "entity"`）。 */
+  /** 实体解码后的文本（`kind === "entity"`）；列表标记的显示文本（`kind === "list"`，如 `•` / `1.`）。 */
   text: string;
   /**
    * 是否登记为原子区间。语法标记与任务复选框为 true（光标不可落入）；
@@ -147,6 +167,32 @@ class TaskCheckbox extends WidgetType {
       "aria-label",
       this.checked ? "任务已完成（只读）" : "任务未完成（只读）",
     );
+    return span;
+  }
+}
+
+/**
+ * 列表标记列的呈现（v0.11.20，ADR-0039）：无序 `•` / 有序 `N.` / `N)`。
+ * 纯视觉（`aria-hidden`），源码标记仍在文档里；样式在 `editor.css` 的标记列规则。
+ */
+class ListMarkerWidget extends WidgetType {
+  constructor(readonly label: string) {
+    super();
+  }
+
+  eq(other: ListMarkerWidget): boolean {
+    return other.label === this.label;
+  }
+
+  ignoreEvent(): boolean {
+    return false;
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = this.label === "•" ? "cm-ink-li-mark" : "cm-ink-li-num";
+    span.textContent = this.label;
+    span.setAttribute("aria-hidden", "true");
     return span;
   }
 }
@@ -230,7 +276,7 @@ function collect(state: EditorState): Marker[] {
     to: number,
     owner: Span,
     block: boolean,
-    kind: "marker" | "task" | "entity" | "fold" = "marker",
+    kind: Marker["kind"] = "marker",
     checked = false,
     text = "",
     atomic = true,
@@ -254,14 +300,14 @@ function collect(state: EditorState): Marker[] {
   };
 
   /**
-   * 行内标记：吸收其后的空白（`# ` / `> ` / `- `），否则隐藏后正文会多出前导空格。
-   * **只对标题 / 引用 / 列表标记生效**——行内代码的反引号之后的空白属于代码内容
-   * （`` `  x` `` 的前导空格是数据，吞掉会改所见）。
+   * 行内标记：吸收其后的空白（`# ` / `> `），否则隐藏后正文会多出前导空格。
+   * **只对标题 / 引用标记生效**——行内代码的反引号之后的空白属于代码内容
+   * （`` `  x` `` 的前导空格是数据，吞掉会改所见）；列表标记在 `collectListItem` 里
+   * 单独处理（v0.11.20）。
    */
   const ABSORB_TRAILING: ReadonlySet<string> = new Set([
     "HeaderMark",
     "QuoteMark",
-    "ListMark",
   ]);
   /**
    * 整行折叠（v0.7.1 S6）：区间取 `[line.from, line.to]`——**不含行尾换行**。
@@ -294,9 +340,85 @@ function collect(state: EditorState): Marker[] {
     pushRaw(from, to, owner, false);
   };
 
+  /** 列表标记的显示文本：无序 `•`；有序 = 首项起始号 + 本项在兄弟中的下标，沿用首项分隔符。 */
+  const listLabel = (item: SyntaxNode): string => {
+    const list = item.parent;
+    if (!list || list.name !== "OrderedList") return "•";
+    let index = 0;
+    for (let c = list.firstChild; c && c.from < item.from; c = c.nextSibling) {
+      if (c.name === "ListItem") index += 1;
+    }
+    const firstMark = list.firstChild?.firstChild;
+    const firstText =
+      firstMark && firstMark.name === "ListMark" ? doc.sliceString(firstMark.from, firstMark.to) : "1.";
+    const start = Number.parseInt(firstText, 10);
+    const delim = firstText.endsWith(")") ? ")" : ".";
+    return `${(Number.isFinite(start) ? start : 1) + index}${delim}`;
+  };
+
+  /**
+   * 列表项（v0.11.20，ADR-0039）：首行标记 → 符号 / 编号 widget；续行的行首缩进 → 恒隐。
+   *
+   * 语法树形状（`@lezer/markdown`）：`ListItem` 的首个子节点是 `ListMark`（`-` / `*` / `+` /
+   * `N.` / `N)`）；任务列表的 `[ ]` 被 TaskList 扩展包成 `Task` 节点放在 `ListItem` 下。
+   * `ListItem.from` 在**基列**（列表上下文的缩进起点），标记可以再往右缩进 0–3 列。
+   */
+  const collectListItem = (item: SyntaxNode): void => {
+    const mark = item.firstChild;
+    if (!mark || mark.name !== "ListMark") return;
+    const first = doc.lineAt(item.from);
+    const owner = { from: item.from, to: item.to };
+    let isTask = false;
+    for (let c = mark.nextSibling; c; c = c.nextSibling) {
+      if (c.name === "Task") {
+        isTask = true;
+        break;
+      }
+    }
+    // 区间 = 行首缩进 + 标记 + 标记后空白。引用前缀里的空白（`>   - a` 的 `>   `）已由
+    // QuoteMark 吸收，从它之后算起，避免两个 replace 装饰重叠。
+    let from = mark.from;
+    const before = first.text.slice(0, mark.from - first.from);
+    const gt = before.lastIndexOf(">");
+    if (gt < 0 || !/^[ \t]*$/.test(before.slice(gt + 1))) {
+      while (from > first.from && isIndentChar(doc.sliceString(from - 1, from))) from -= 1;
+    }
+    let to = mark.to;
+    while (to < first.to && isIndentChar(doc.sliceString(to, to + 1))) to += 1;
+    if (to <= from) return;
+    // 任务项：标记列让给复选框，不画符号。
+    if (isTask) pushRaw(from, to, owner, false);
+    else pushRaw(from, to, owner, false, "list", false, listLabel(item));
+
+    const last = doc.lineAt(item.to);
+    for (let n = first.number + 1; n <= last.number; n += 1) {
+      const line = doc.line(n);
+      if (line.from >= item.to) break;
+      let start = line.from;
+      while (start < line.to && isIndentChar(doc.sliceString(start, start + 1))) start += 1;
+      if (start >= line.to) continue; // 空行
+      // 归属与例外：嵌套项的首行由嵌套项自己处理；代码 / HTML / 表格里的行按原文呈现。
+      let nearest: SyntaxNode | null = null;
+      let opaque = false;
+      for (let a: SyntaxNode | null = tree.resolveInner(start, 1); a; a = a.parent) {
+        if (a.name === "ListItem") {
+          nearest = a;
+          break;
+        }
+        if (OPAQUE_IN_LIST.has(a.name)) opaque = true;
+      }
+      if (opaque || !nearest || nearest.from !== item.from) continue;
+      pushRaw(line.from, start, owner, false, "listIndent");
+    }
+  };
+
   tree.iterate({
     enter: (ref) => {
       const name = ref.name;
+      if (name === "ListItem") {
+        // 不 `return false`：任务复选框 / 实体 / 自动链接等子节点仍要下钻。
+        collectListItem(ref.node);
+      }
       if (name === "FencedCode") {
         // 围栏行整行折叠（含换行）：只隐藏 ``` 与 info string 会留下空行（v0.7.1 S4；
         // spec §2.7.1「围栏行隐藏后不得留下空行」）。围栏内的 CodeMark / CodeInfo 由
@@ -375,7 +497,8 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
   const decos: Array<Range<Decoration>> = [];
   const atomic: Array<Range<Decoration>> = [];
   for (const m of markers) {
-    if (entered(state, m)) continue;
+    // 续行缩进（listIndent）是结构空白：渲染模式恒隐，不随光标进入展开。
+    if (m.kind !== "listIndent" && entered(state, m)) continue;
     if (claimedBy(m.from, m.to)) continue;
     if (m.kind === "fold") {
       // 整行折叠：零高占位 widget，不进 atomicRanges（光标进入结构时本层整体让位）。
@@ -393,6 +516,19 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
       const ent = Decoration.replace({ widget: new EntityText(m.text) });
       decos.push(ent.range(m.from, m.to));
       if (m.atomic) atomic.push(ent.range(m.from, m.to));
+      continue;
+    }
+    if (m.kind === "list") {
+      // 列表标记：隐身并以符号 / 编号 widget 呈现（v0.11.20）。
+      const mark = Decoration.replace({ widget: new ListMarkerWidget(m.text) });
+      decos.push(mark.range(m.from, m.to));
+      if (m.atomic) atomic.push(mark.range(m.from, m.to));
+      continue;
+    }
+    if (m.kind === "listIndent") {
+      const indent = Decoration.replace({});
+      decos.push(indent.range(m.from, m.to));
+      if (m.atomic) atomic.push(indent.range(m.from, m.to));
       continue;
     }
     const deco = Decoration.replace(m.block ? { block: true } : {});

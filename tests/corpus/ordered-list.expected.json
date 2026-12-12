@@ -1,0 +1,148 @@
+{
+  "blocks": [
+    {
+      "heading_index": 1,
+      "ordinal": 1,
+      "kind": "heading",
+      "level": 1,
+      "start_byte": 0,
+      "end_byte": 29,
+      "start_utf16": 0,
+      "end_utf16": 11,
+      "text": "# 有序列表与标记变体",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 2,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 31,
+      "end_byte": 49,
+      "start_utf16": 13,
+      "end_utf16": 21,
+      "text": "1. 有序第一项",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 3,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 50,
+      "end_byte": 68,
+      "start_utf16": 22,
+      "end_utf16": 30,
+      "text": "2. 有序第二项",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 4,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 72,
+      "end_byte": 90,
+      "start_utf16": 34,
+      "end_utf16": 42,
+      "text": "1) 右括号子项",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 5,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 97,
+      "end_byte": 117,
+      "start_utf16": 49,
+      "end_utf16": 57,
+      "text": "- 三层无序子项",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 6,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 119,
+      "end_byte": 149,
+      "start_utf16": 59,
+      "end_utf16": 71,
+      "text": "起始号不为 1 的列表：",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 7,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 151,
+      "end_byte": 169,
+      "start_utf16": 73,
+      "end_utf16": 81,
+      "text": "3. 起始号为三",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 8,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 170,
+      "end_byte": 188,
+      "start_utf16": 82,
+      "end_utf16": 90,
+      "text": "4. 起始号延续",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 9,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 190,
+      "end_byte": 204,
+      "start_utf16": 92,
+      "end_utf16": 98,
+      "text": "+ 加号标记",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 10,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 205,
+      "end_byte": 219,
+      "start_utf16": 99,
+      "end_utf16": 105,
+      "text": "* 星号标记",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 11,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 221,
+      "end_byte": 247,
+      "start_utf16": 107,
+      "end_utf16": 119,
+      "text": "- 多行项\n  续行文本",
+      "block_id": null
+    },
+    {
+      "heading_index": 1,
+      "ordinal": 12,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 249,
+      "end_byte": 275,
+      "start_utf16": 121,
+      "end_utf16": 131,
+      "text": "- 制表符缩进的子项",
+      "block_id": null
+    }
+  ]
+}

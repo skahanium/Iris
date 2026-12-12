@@ -489,21 +489,28 @@
 /* ── 正文排版契约（v0.6.0 S8，spec §3.5「正文」八类）──────────────────────
  * 实现载体是 CM6 行装饰（src/editor/typography.ts）+ 语法树，不是给 `.cm-line`
  * 加通用 margin——CM6 每行一个块，通用 margin 会把段内行距也拉开。
- * 数值与 docs/design/mockups/shared.css 的 `.prose` 基线一致。 */
-.cm-ink-h1 {
+ * 数值与 docs/design/mockups/shared.css 的 `.prose` 基线一致。
+ *
+ * **选择器必须带 `.cm-line`**：CM6 基础主题的 `.ͼN .cm-line { padding: 0 2px 0 6px }`
+ * 特异性是 (0,2,0)，单类 `.cm-ink-*`（0,1,0）会被它盖掉。v0.11.20 之前本节所有
+ * `padding-*` 声明（标题边距、段距 0.75em、代码块首末行的内边距、分割线上下 1.5em、
+ * 引用左内边距）都因此从未在真实浏览器里生效（jsdom 不算样式，单测发现不了）。
+ * 列表的 `.cm-line.cm-ink-li` 在下方，规则更靠后，所以列表行的 padding-bottom
+ * 仍取 0.25em（项间距），不会被段距 0.75em 覆盖。 */
+.cm-line.cm-ink-h1 {
   font-size: 1.5em;
   line-height: var(--lh-tight);
   padding-bottom: 0.75em;
 }
 
-.cm-ink-h2 {
+.cm-line.cm-ink-h2 {
   font-size: 1.3em;
   line-height: var(--lh-tight);
   padding-top: 1.2em;
   padding-bottom: 0.75em;
 }
 
-.cm-ink-h3 {
+.cm-line.cm-ink-h3 {
   font-size: 1.15em;
   line-height: var(--lh-tight);
   padding-top: 1em;
@@ -511,7 +518,7 @@
 }
 
 /* 段距 0.75em 落在段落末行（段内行之间不加） */
-.cm-ink-para-end {
+.cm-line.cm-ink-para-end {
   padding-bottom: 0.75em;
 }
 
@@ -608,14 +615,14 @@
   border-right: var(--hairline);
 }
 
-.cm-ink-code-first {
+.cm-line.cm-ink-code-first {
   padding-top: var(--sp-2);
   border-top: var(--hairline);
   border-top-left-radius: var(--r-1);
   border-top-right-radius: var(--r-1);
 }
 
-.cm-ink-code-last {
+.cm-line.cm-ink-code-last {
   padding-bottom: var(--sp-2);
   border-bottom: var(--hairline);
   border-bottom-left-radius: var(--r-1);
@@ -632,20 +639,63 @@
 }
 
 /* 引用：左 2px 发丝线 + 次要色 + 左内边距；不缩进、不加底色 */
-.cm-ink-quote {
+.cm-line.cm-ink-quote {
   padding-left: var(--sp-3);
   border-left: var(--quote-bar);
   color: var(--text-secondary);
 }
 
-/* 列表项：左内边距 1.5em、项间距 0.25em；标记沿用正文色 */
-.cm-ink-li {
-  padding-left: 1.5em;
+/*
+ * 列表项（v0.11.20，ADR-0039）：标记列 1.5em（符号 / 编号 / 复选框画在这一列，正文从列右缘起），
+ * 每嵌套一层追加 1.5em（`--li-depth` 由 typography 按行写入）；项间距 0.25em；标记沿用正文色。
+ *
+ * 标记显形时（光标在该项内 / 源码模式 / `preserveRaw`，typography 加 `cm-ink-li-shown`）
+ * 不占标记列：`padding-left` 整条让给基础主题，由源码缩进与标记本身占位。
+ *
+ * 选择器必须带 `.cm-line`：CM6 基础主题的 `.ͼN .cm-line { padding: 0 2px 0 6px }` 特异性是
+ * (0,2,0)，单类 `.cm-ink-li`（0,1,0）会被它盖掉——v0.11.20 之前 §3.5「列表：左内边距 1.5em」
+ * 因此从未在真实浏览器里生效（jsdom 不算样式，单测发现不了）。同类的引用 / 代码块 / 标题 /
+ * 段距 / 分割线规则在同一次修复里都补了 `.cm-line`（debt A27 已收口）。
+ */
+.cm-line.cm-ink-li {
+  /* 缺省层级 1；typography 按行写入行内 `--li-depth` 覆盖它（门禁规则 4：自定义属性须在
+     tokens.css 或本文件有定义，局部定义也算）。 */
+  --li-depth: 1;
   padding-bottom: 0.25em;
 }
 
+.cm-line.cm-ink-li:not(.cm-ink-li-shown) {
+  padding-left: calc(1.5em * var(--li-depth, 1));
+}
+
+/* 标记列里的符号 / 编号 / 复选框：零净宽的 inline-block，画进左内边距 */
+.cm-ink-li-mark,
+.cm-ink-li-num,
+.cm-ink-task-box {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 1.5em;
+  margin-left: -1.5em;
+}
+
+.cm-ink-li-mark,
+.cm-ink-task-box {
+  text-align: center;
+}
+
+.cm-ink-li-num {
+  text-align: right;
+  padding-right: 0.3em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 引用块里的列表：引用内边距 + 标记列（两个行类同时命中时后写的 padding-left 会盖掉前者） */
+.cm-line.cm-ink-quote.cm-ink-li:not(.cm-ink-li-shown) {
+  padding-left: calc(var(--sp-3) + 1.5em * var(--li-depth, 1));
+}
+
 /* 分割线 */
-.cm-ink-hr {
+.cm-line.cm-ink-hr {
   padding-top: 1.5em;
   padding-bottom: 1.5em;
   border-bottom: var(--hairline);

@@ -40,6 +40,8 @@ import { inkHighlighting, typography } from "./typography";
 import { longformViewsExtension } from "./longformViews";
 import { tableViewsExtension } from "./tableViews";
 import { markerHideExtension } from "./markerHide";
+import { listIndentKeymap } from "./listIndent";
+import { markerSpaceHandler } from "./markerSpace";
 import { htmlBlocksExtension } from "./htmlBlocks";
 import { frontmatterFoldExtension } from "./frontmatterFold";
 import { motionMs } from "../shell/motion";
@@ -531,6 +533,10 @@ export function DocEditor({
         sourceComp.of(sourceModeFacet.of(sourceMode)),
         numberingComp.of(headingNumberingFacet.of(headingNumbering)),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+        // v0.11.20（ADR-0039）：Tab / Shift+Tab（⌘] / ⌘[ 同口径）按 Markdown 列表层级
+        // 嵌套 / 退层，其余行按缩进单位整体缩进。模块内已用 `Prec.high` 盖过 defaultKeymap
+        // 的纯文本缩进。
+        listIndentKeymap,
         // v0.7.0 S4：GFM 基座（表格 / 任务列表 / 删除线 / 自动链接）。刻意**不**用
         // lang-markdown 的 `markdownLanguage`——它额外带上下标与 emoji 短码，超出
         // spec §2.7.1 的构造清单；这里只挂 GFM 扩展。围栏内部语法高亮需要语言包，
@@ -584,6 +590,9 @@ export function DocEditor({
             onBlurRef.current?.();
           }
         }),
+        // v0.11.20（ADR-0039）：行首块标记后的全角空格转半角（输入辅助，不是方言扩展；
+        // 组合事务期间不重写）。
+        EditorView.inputHandler.of(markerSpaceHandler),
         // 组合结束补一次非组合态变更：不依赖 CM6 是否额外补发 docChanged
         EditorView.domEventHandlers({
           mousedown: () => {

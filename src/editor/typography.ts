@@ -16,13 +16,26 @@ import type { EditorState } from "@codemirror/state";
 import { RangeSetBuilder } from "@codemirror/state";
 import { Decoration, ViewPlugin, type DecorationSet, type EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { sourceMode } from "./blockIds";
 import { dialectField } from "./dialectField";
+import { preserveRaw } from "./linkDisplay";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
 type Node = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
 
 /** 围栏行（``` / ~~~ 开头）：整行折叠后不挂任何排版类。 */
 const FENCE_RE = /^\s*(?:```|~~~)/;
+
+/** 引用块前缀（`>` 链，含其前导空白与每个 `>` 后的一个空格）。 */
+const QUOTE_PREFIX_RE = /^(?:[ \t]*>[ \t]?)*/;
+
+/** 列表层级的探针位置：引用前缀与行首缩进之后的第一个字符；空行返回 null。 */
+function listProbe(state: EditorState, lineFrom: number, lineTo: number): number | null {
+  const text = state.doc.sliceString(lineFrom, lineTo);
+  let pos = QUOTE_PREFIX_RE.exec(text)?.[0].length ?? 0;
+  while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) pos += 1;
+  return pos < text.length ? lineFrom + pos : null;
+}
 
 /** 块级节点 → 行类名。行类名带 `cm-ink-` 前缀，与 CM6 base 的类名不冲突。 */
 const BLOCK_CLASS: Readonly<Record<string, string>> = {
@@ -47,12 +60,16 @@ function enclosing(state: EditorState, pos: number, name: string): Node | null {
   return null;
 }
 
-/** 该行在视口内的排版类名。 */
-function classesFor(state: EditorState, lineFrom: number, lineTo: number): string[] {
+/** 该行在视口内的排版类名与行内样式（列表标记列的 `--li-depth`）。 */
+function classesFor(
+  state: EditorState,
+  lineFrom: number,
+  lineTo: number,
+): { classes: string[]; style: string | null } {
   // frontmatter 区间不参与正文排版（v0.7.1 S2；spec §3.1 v0.44）：它的 `---` 会被
   // Lezer 当 HorizontalRule / Setext 下划线，套上标题或分割线类就是 v0.6.2 起的旧缺陷。
   const fm = state.field(dialectField, false)?.frontmatter ?? null;
-  if (fm && lineFrom >= fm.from && lineFrom < fm.to) return [];
+  if (fm && lineFrom >= fm.from && lineFrom < fm.to) return { classes: [], style: null };
   const out: string[] = [];
   let node: Node | null = syntaxTree(state).resolveInner(lineFrom, 1);
   let sawCode = false;
@@ -97,7 +114,7 @@ function classesFor(state: EditorState, lineFrom: number, lineTo: number): strin
     if (code) {
       const doc = state.doc;
       const line = doc.lineAt(lineFrom);
-      if (fenced && FENCE_RE.test(line.text)) return [];
+      if (fenced && FENCE_RE.test(line.text)) return { classes: [], style: null };
       if (fenced) {
         const open = doc.lineAt(fenced.from);
         const close = doc.lineAt(Math.max(fenced.from, fenced.to - 1));
@@ -112,7 +129,42 @@ function classesFor(state: EditorState, lineFrom: number, lineTo: number): strin
       }
     }
   }
-  return out;
+  /*
+   * 列表标记列（v0.11.20，ADR-0039）：`--li-depth` 决定 `.cm-ink-li` 的左内边距
+   * （每层 1.5em），标记列由符号 / 编号 widget 占据。续行在渲染模式恒为 depth
+   * （行首缩进由 markerHide 隐去）。
+   *
+   * 标记显形时（光标在该项内且本行是该项首行 / 源码模式 / `preserveRaw`）不占标记列：
+   * 加 `cm-ink-li-shown` 类，CSS 的 `padding-left` 整条让给基础主题，由源码缩进与标记
+   * 本身占位。
+   *
+   * 层级从「引用前缀与行首缩进之后」的第一个字符解析：引用块里的列表从行首解析会先
+   * 命中 QuoteMark（它不是 ListItem 的后代），层级会漏算。
+   */
+  let style: string | null = null;
+  const probe = listProbe(state, lineFrom, lineTo);
+  if (probe !== null) {
+    let liDepth = 0;
+    let nearest: Node | null = null;
+    for (let a: Node | null = syntaxTree(state).resolveInner(probe, 1); a; a = a.parent) {
+      if (a.name === "ListItem") {
+        liDepth += 1;
+        if (!nearest) nearest = a;
+      }
+    }
+    const item = nearest;
+    if (item) {
+      const doc = state.doc;
+      const first = doc.lineAt(item.from).number === doc.lineAt(lineFrom).number;
+      const shown =
+        state.facet(sourceMode) ||
+        state.facet(preserveRaw) ||
+        (first && state.selection.ranges.some((r) => r.from < item.to && r.to > item.from));
+      if (shown) out.push("cm-ink-li-shown");
+      else style = `--li-depth: ${liDepth}`;
+    }
+  }
+  return { classes: out, style };
 }
 
 function build(view: EditorView): DecorationSet {
@@ -121,9 +173,12 @@ function build(view: EditorView): DecorationSet {
     let pos = from;
     while (pos <= to) {
       const line = view.state.doc.lineAt(pos);
-      const classes = classesFor(view.state, line.from, line.to);
-      if (classes.length > 0) {
-        builder.add(line.from, line.from, Decoration.line({ attributes: { class: classes.join(" ") } }));
+      const { classes, style } = classesFor(view.state, line.from, line.to);
+      if (classes.length > 0 || style) {
+        const attributes: Record<string, string> = {};
+        if (classes.length > 0) attributes.class = classes.join(" ");
+        if (style) attributes.style = style;
+        builder.add(line.from, line.from, Decoration.line({ attributes }));
       }
       if (line.to >= to) break;
       pos = line.to + 1;
@@ -141,6 +196,7 @@ export const typography = ViewPlugin.fromClass(
     update(update: {
       docChanged: boolean;
       viewportChanged: boolean;
+      selectionSet: boolean;
       startState: EditorState;
       state: EditorState;
       view: EditorView;
@@ -148,6 +204,8 @@ export const typography = ViewPlugin.fromClass(
       if (
         update.docChanged ||
         update.viewportChanged ||
+        // 列表标记列随光标进出该项而变（`cm-ink-li-shown` / `--li-depth`，v0.11.20），选区变化也要重建。
+        update.selectionSet ||
         syntaxTree(update.startState) !== syntaxTree(update.state)
       ) {
         this.decorations = build(update.view);

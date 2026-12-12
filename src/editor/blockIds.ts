@@ -484,6 +484,54 @@ function syntaxNames(state: EditorState, pos: number, side: -1 | 1 = -1): string
 }
 
 /** 受控 Enter：普通段落/标题写入块分隔（空行），列表/引用/代码交给默认命令。 */
+/**
+ * 从 `pos` 起跳过空白（空格 / 制表符 / 换行），返回下一段内容的起点与跳过的换行数。
+ *
+ * 块分隔的判据是「恰好一个空行」= 两个换行；光标在行尾时后面已经有一个换行，再无条件
+ * 插 `\n\n` 就会得到 `\n\n\n`（两个空行）——v0.11.20 实机走查发现的缺陷。所有插入都先
+ * 用本函数数出缺口里已有的换行，只补差额。
+ */
+function gapAfter(state: EditorState, pos: number): { next: number; newlines: number } {
+  const doc = state.doc;
+  let i = pos;
+  let newlines = 0;
+  while (i < doc.length) {
+    const ch = doc.sliceString(i, i + 1);
+    if (ch === "\n") {
+      newlines += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\r") {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  return { next: i, newlines };
+}
+
+/** `pos` 之前到上一段内容之间已有的换行数（跨过空行与行首空白）。 */
+function newlinesBefore(state: EditorState, pos: number): number {
+  const doc = state.doc;
+  let i = pos;
+  let newlines = 0;
+  while (i > 0) {
+    const ch = doc.sliceString(i - 1, i);
+    if (ch === "\n") {
+      newlines += 1;
+      i -= 1;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\r") {
+      i -= 1;
+      continue;
+    }
+    break;
+  }
+  return newlines;
+}
+
 function insertBlockBreak(view: EditorView): boolean {
   const { state } = view;
   if (view.composing || imeGraceActive()) return false;
@@ -501,8 +549,12 @@ function insertBlockBreak(view: EditorView): boolean {
     ) {
       return false;
     }
+    // 选区止于行尾时，把其后的空白（换行与空格）一并并入替换区间：否则插入的 `\n\n`
+    // 会叠加在既有换行之后，得到两个空行（与行内 Enter 同一缺陷）。
+    let to = sel.to;
+    if (to === state.doc.lineAt(to).to) to = gapAfter(state, to).next;
     view.dispatch({
-      changes: { from: sel.from, to: sel.to, insert: "\n\n" },
+      changes: { from: sel.from, to, insert: "\n\n" },
       selection: { anchor: sel.from + 2 },
       userEvent: "input",
       scrollIntoView: true,
@@ -510,9 +562,10 @@ function insertBlockBreak(view: EditorView): boolean {
     return true;
   }
   const line = state.doc.lineAt(sel.head);
-  // 行首光标用行内第一个字符做上下文，避免 resolveInner(-1) 落到上一行/文档根。
+  // 行首光标用行首字符 + 正向偏置做上下文（`line.from + 1` 在单字符行会落到行尾 / 文档末，
+  // resolveInner 只给 Document，块分隔会被误判成「不在段落里」而退回默认 Enter）。
   const atLineStart = sel.head === line.from && line.length > 0;
-  const names = syntaxNames(state, atLineStart ? line.from + 1 : sel.head, atLineStart ? 1 : -1);
+  const names = syntaxNames(state, atLineStart ? line.from : sel.head, atLineStart ? 1 : -1);
   if (inMergeableContext(names)) return false;
   const inParagraph = names.includes("Paragraph");
   const inHeading = names.some((name) => BLOCK_NODE_RE.test(name));
@@ -523,10 +576,39 @@ function insertBlockBreak(view: EditorView): boolean {
   // 拆分点两侧的空白归块间分隔，避免第二块以空格开头。
   let to = sel.head;
   while (to < line.to && /[ \t]/.test(state.doc.sliceString(to, to + 1))) to += 1;
-  const insert = "\n\n";
+
+  // 块分隔 = 恰好一个空行（两个换行）。分三种情况，都只补差额：
+  // - 光标在行首：分隔落在光标**之前**，数上面的换行；已分离成一个空行时不再叠加；
+  // - 光标在行尾且下面已有换行：只补一个（此前的 `"\n\n"` 会插出两个空行）；
+  // - 光标在行内：插两个换行 = 一个空行，光标落在右半段开头。
+  if (sel.head === line.from) {
+    const before = newlinesBefore(state, line.from);
+    if (before >= 2) return true;
+    const insert = "\n".repeat(2 - before);
+    view.dispatch({
+      changes: { from: line.from, to: line.from, insert },
+      selection: { anchor: line.from + insert.length },
+      userEvent: "input",
+      scrollIntoView: true,
+    });
+    return true;
+  }
+
+  const gap = gapAfter(state, to);
+  if (gap.newlines >= 2) {
+    if (gap.next !== sel.head) {
+      view.dispatch({
+        selection: { anchor: gap.next },
+        userEvent: "select",
+        scrollIntoView: true,
+      });
+    }
+    return true;
+  }
+  const insert = "\n".repeat(2 - gap.newlines);
   view.dispatch({
     changes: { from, to, insert },
-    selection: { anchor: from + insert.length },
+    selection: { anchor: gap.next + insert.length },
     userEvent: "input",
     scrollIntoView: true,
   });

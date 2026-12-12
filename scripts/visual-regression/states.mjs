@@ -100,6 +100,23 @@ const TYPE_SEARCH_QUERY = {
 };
 
 /**
+ * 截图前把浮层输入框的原生光标固定为常亮（v0.11.20）。
+ *
+ * 原生光标按 500ms 周期眨眼，而 runner 固定在最后一个动作后约 500ms 截图——落在眨眼
+ * 边界上：同一状态两次截图的相位不同（实测 `09-palette` / `11-unified-search-query` /
+ * `11b-unified-search-anchor` 各 80 像素、1×20 CSS 像素的一列，基线是输入框底色、复验是墨色），
+ * 零容差复验因此不稳定。`caret-animation: manual` 让光标不眨（Chromium 139+）。
+ * 样式只在截图会话内注入，不进产品代码；光标的眨眼相位不属于任何设计断言。
+ */
+const STABILIZE_CARET = {
+  js: `(() => {
+    const s = document.createElement("style");
+    s.textContent = "input, textarea { caret-animation: manual !important; }";
+    document.head.appendChild(s);
+  })()`,
+};
+
+/**
  * 布局稳定后自校准滚动：先等字体/图片/异步 widget 落位，再滚动并要求目标
  * 落点**连续三次**不变才通过。字体换入、图片解码都会改变行高，滚动落点跟着
  * 漂——实测整页位移 dy≥30px，同一状态两种截图（假阳性 diff）。一次性
@@ -337,7 +354,7 @@ export const STATES = [
   {
     name: "09-palette",
     ready: `#root > div`,
-    actions: [OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
+    actions: [STABILIZE_CARET, OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
   },
   /*
    * 统一搜索浮层（v0.11.19，ADR-0038）：⌘P / ⌘⇧F / 侧栏搜索入口共用同一个浮层——
@@ -348,13 +365,14 @@ export const STATES = [
   {
     name: "10-unified-search",
     ready: `#root > div`,
-    actions: [OPEN_VAULT, { js: `__vr.key("p", { meta: true })`, ready: `[data-modal]` }],
+    actions: [STABILIZE_CARET, OPEN_VAULT, { js: `__vr.key("p", { meta: true })`, ready: `[data-modal]` }],
   },
   {
     name: "11-unified-search-query",
     ready: `#root > div`,
     // 内容结果异步到达不抢游标：选中项仍在文档区
     actions: [
+      STABILIZE_CARET,
       OPEN_VAULT,
       { js: `__vr.key("p", { meta: true })`, ready: `[data-modal]` },
       TYPE_SEARCH_QUERY,
@@ -364,6 +382,7 @@ export const STATES = [
     name: "11b-unified-search-anchor",
     ready: `#root > div`,
     actions: [
+      STABILIZE_CARET,
       OPEN_VAULT,
       { js: `__vr.key("f", { meta: true, shift: true })`, ready: `[data-modal]` },
       TYPE_SEARCH_QUERY,

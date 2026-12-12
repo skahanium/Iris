@@ -180,6 +180,70 @@ describe("DocEditor", () => {
     expect(onChange).toHaveBeenCalledWith("alpha X ^a1b2c", false);
   });
 
+  it("v0.11.20：DocEditor 装配下列表嵌套层级（`--li-depth`）与标记列", async () => {
+    let view: EditorView | null = null;
+    render(
+      <DocEditor
+        text={"- 无序列表项\n+ 加号标记项\n\n3. 有序第一项\n4. 有序第二项\n   1) 嵌套子项\n\n- 续行对齐\n  续行文本\n"}
+        onChange={vi.fn()}
+        onReady={(v) => {
+          view = v;
+        }}
+      />,
+    );
+    await waitFor(() => expect(view).not.toBeNull());
+    const lines = [...view!.dom.querySelectorAll<HTMLElement>(".cm-line")];
+    const depth = (n: number) => lines[n - 1].style.getPropertyValue("--li-depth");
+    const report = lines.map((el, i) => `${i + 1}:${el.style.getPropertyValue("--li-depth") || "-"}`);
+    expect(report.join(" "), "各行 --li-depth").toBe(
+      ["1:1", "2:1", "3:-", "4:1", "5:1", "6:2", "7:-", "8:1", "9:1", "10:-"].join(" "),
+    );
+    expect(depth(6)).toBe("2");
+    const labels = [...view!.dom.querySelectorAll<HTMLElement>(".cm-ink-li-mark, .cm-ink-li-num")].map(
+      (el) => el.textContent,
+    );
+    expect(labels).toEqual(["•", "•", "3.", "4.", "1)", "•"]);
+  });
+
+  it("v0.11.20：Tab 作用于整个段落（两个全角空格），列表项仍按层级嵌套", async () => {
+    let view: EditorView | null = null;
+    const text = "甲\n乙\n\n- a\n- b\n";
+    render(
+      <DocEditor
+        text={text}
+        onChange={vi.fn()}
+        onReady={(v) => {
+          view = v;
+        }}
+      />,
+    );
+    await waitFor(() => expect(view).not.toBeNull());
+    const key = (init: KeyboardEventInit) =>
+      act(() => {
+        view!.contentDOM.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+        );
+      });
+    // 段落：光标在第 2 行，整个段落两行一起缩进（两个全角空格）
+    act(() => {
+      view!.dispatch({ selection: { anchor: view!.state.doc.line(2).from + 1 } });
+    });
+    key({ key: "Tab" });
+    expect(view!.state.doc.toString()).toBe("\u3000\u3000甲\n\u3000\u3000乙\n\n- a\n- b\n");
+    // 列表项：仍按 Markdown 嵌套（半角空格，内容列 2）
+    act(() => {
+      view!.dispatch({ selection: { anchor: view!.state.doc.line(5).from + 1 } });
+    });
+    key({ key: "Tab" });
+    expect(view!.state.doc.toString()).toBe(
+      "\u3000\u3000甲\n\u3000\u3000乙\n\n- a\n  - b\n",
+    );
+    key({ key: "Tab", shiftKey: true });
+    expect(view!.state.doc.toString()).toBe(
+      "\u3000\u3000甲\n\u3000\u3000乙\n\n- a\n- b\n",
+    );
+  });
+
   it("只读切换真正进入 EditorState.readOnly", async () => {
     let view: EditorView | null = null;
     const { rerender } = render(
