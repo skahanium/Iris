@@ -163,7 +163,7 @@
   40 分钟不提高质量。
 - 处置：**接受**。
 
-## A 类 · 契约违反型（27 项）
+## A 类 · 契约违反型（28 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -194,6 +194,7 @@
 | A24 | 侧栏筛选框无焦点环（`outline: none` 与全局规则同特异度、模块后注入胜出） | `src/shell/FileTree.module.css:112`；`tokens.css:30`；`src/main.tsx:3` | **已修**（v0.10.2 S3-8） |
 | A25 | callout 渲染泄漏原始类型关键字（`提示 note 提示`） | `src/editor/longformViews.ts` callout 徽记 | **已修**（v0.10.2 S3-11） |
 | A26 | 右栏 tab 激活态 2px 墨线逃过规则 16（拆成 `border-bottom-color` 声明） | `src/shell/BacklinksPanel.module.css:54`；`check-design-consistency.sh:978` | **已修**（v0.10.2 S3-5 + 规则 16b） |
+| A27 | **CM6 基础主题盖过 editor.css 的单类行规则**：`.ͼN .cm-line { padding: 0 2px 0 6px }` 特异性 (0,2,0)，盖过 `.cm-ink-quote` / `.cm-ink-code-first` / `.cm-ink-code-last` / `.cm-ink-hr` / `.cm-ink-h1/h2/h3` / `.cm-ink-para-end` 的 (0,1,0)——§3.5「引用：左内边距 `--sp-3`」「代码块：`--sp-2` 内边距」「分割线：上下各 1.5em」「列表：左内边距 1.5em」「段距 0.75em」「标题上下边距」在真实浏览器里从未生效（jsdom 不算样式，单测发现不了） | `src/editor/editor.css`；`@codemirror/view` 基础主题 `.cm-line`；实测计算样式 `padding: 0px 6px`（v0.11.20 视觉回归调试态） | **已修**（v0.11.20）：全部行级 `padding` 规则的选择器加 `.cm-line`（列表 / 引用 / 代码块首末行 / 分割线 / 标题三档 / 段落末行），实测计算值：段落末行 `pb=12.75px`（0.75em）、h1 `pb=19.125px`（0.75em×1.5em 字号）、引用 `pl=12px`（`--sp-3`）、分割线 `pt/pb=25.5px`（1.5em）；`listRender.test.ts` 按选择器逐个守住（含「不得回退成单类」反向断言）。列表行的 `padding-bottom` 仍取 0.25em（项间距）——`.cm-line.cm-ink-li` 规则在 `.cm-line.cm-ink-para-end` 之后，同特异度后者胜出 |
 
 ## B 类 · 文档漂移型（23 必须修 + 8 建议修）
 
@@ -246,7 +247,7 @@
 | B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在；`docs/m4/README.md` §4 与 `plan.md` §4 已改为显式标注「未交付 / 未完成 / 进行中」（v0.11.4） | M4 验收前补齐 |
 | B39 | `CHECKED_PROPS` 只 28 个属性的扩项范围 | `check-design-consistency.sh:238-250`；`outline-offset` 11 处硬编码、`width/height/max/min` 20+ 处字面量、浮层边距 `32px` 12 处 | 本轮只扩 **`outline-offset`**（有 `--focus-offset` token 可走，9 条存量已登记豁免，S3-7 收口）；`width/height/max/min` **推 0.11.0**——尺寸阶梯 token 尚不存在，现在加门禁只会产出 20+ 条无意义的具名豁免，判据等 M4 建尺寸阶梯后再立 |
 
-## C 类 · 结构型（27 项，记台账不动）
+## C 类 · 结构型（33 项，记台账不动）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -278,6 +279,11 @@
 | C26 | `check-boundaries.sh` 只扫 `src/`（Rust 侧零网络无断言、`src-tauri/` 不在范围、R3 缺 `sendBeacon`/`EventSource`/`WebRTC`） | `check-boundaries.sh:165`、`:9-13` | **部分修**（v0.11.4）：新增 **R5** 断言 `crates/iris-core/src` 零网络客户端（铁律 2）；此前记的「已修（扫描面扩到 src/crates/src-tauri/.github）」在代码里从未存在。**仍待**：`src-tauri/` 与 `.github/` 不在范围（前者合法依赖 tauri 自带 reqwest，后者是 CI 配置——由依赖评审把关）；R3 仍缺 `sendBeacon` / `EventSource` / `WebRTC` |
 | C28 | **窗口化假设等高行**：`ROW_PITCH = ROW_H + 1`（33px）写死在 `FileTree.tsx`，spacer 与键盘滚动都按它算；`--row-h` / `--sp-px` 任一改动即整体失配。v0.11.4 删掉的死规则 `.folder[data-depth="0"]:not(:first-child) { margin-top: var(--sp-1) }` 正是「一级文件夹间距」意图——它自 v0.11.2 起就是死的（每行被 `.rowWithGuides` 包裹，depth 0 行是 wrapper 的唯一子元素），150 张基线是在它死掉的状态下拍的 | 恢复间距须先让窗口化支持非等高行（按行实测高度累加），并重拍 150 张基线 |
 | C27 | `check-evidence-writes.sh` 只扫 `scripts/` | `check-evidence-writes.sh:45` | 本轮修（D3：扫描面扩到 `src/`、`crates/`、`.github/`） |
+| C29 | 表格列对齐（`:---` / `:---:` / `---:`）编辑器不解析也不渲染，导出（Pandoc）保留——两侧不一致 | `src/editor/tableGrid.ts`（只有 `isDelimiterRow`，无对齐解析）、`src/editor/tableViews.ts` | 不做（v0.11.20 用户裁定「其余缺口不补」，[ADR-0039](decisions.md)）；触发：用户开始用对齐列、或导出与编辑器不一致造成困惑时再评估 |
+| C30 | 内核丢弃有序列表信息：`NodeValue::List` 的 `NodeList`（有序 / 无序、起始号、`.` / `)` 分隔符、松散 / 紧凑）整块不读，块模型无法区分列表类型（导出不受影响，Pandoc 读原文） | `crates/iris-core/src/parser.rs:888`（`NodeValue::List(_) => self.walk_children(node)`） | 不做（v0.11.20）；触发：需要按列表类型检索 / 视图筛选 / 由内核生成导出时 |
+| C31 | 列表项块身份两侧口径不同：内核把 `ListItem` 当文本块且 `text` 含标记；编辑器 `TEXT_BLOCK_RE` 不含 `ListItem`，靠项内 `Paragraph`——是否造成块边界漂移未对拍 | `crates/iris-core/src/parser.rs:406-411`（`is_text_block` 含 `ListItem`）、`src/editor/blockIds.ts:41`、`:293`；`tests/corpus/block-id-transactions.json` 零列表用例 | 待对拍（不在 v0.11.20 范围）；触发：对拍发现块边界或 ID 落点不一致时按铁律 6 修 |
+| C32 | 导出黄金样例不含列表，三件套对拍不覆盖列表 | `tests/golden/m3-export/fixture.md`（零列表行） | 不做（v0.11.20 导出零改动）；触发：导出过滤器改动列表相关逻辑时 |
+| C33 | 表格源码内 Tab / Shift+Tab 无单元格导航（v0.11.20 起 Tab 在编辑区被缩进命令吞掉，表格内也不跳格） | `src/editor/tableViews.ts`、`src/shell/CellEditor.tsx`（无 Tab 处理） | 不做（v0.11.20 用户裁定）；触发：表格编辑效率成为高频抱怨时 |
 
 ## 门禁覆盖盲区（8 项零覆盖 + 缺口）
 

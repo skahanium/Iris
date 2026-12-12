@@ -67,6 +67,7 @@
 ## 宿主 UI 行为（不新增命令）
 
 - **⌘F（文档内查找）vs ⌘⇧F（全库检索）**：⌘F 是 CodeMirror 6 `@codemirror/search` 的 `searchKeymap` 内建绑定，只在编辑器焦点内生效，打开编辑器内查找面板（不注册为命令）；⌘⇧F 是 `search.fullText` 全库检索命令（快捷键 `Cmd+Shift+F`），在任意焦点下打开统一搜索浮层并锚定内容分区（v0.11.19）。两者语义分界：⌘F 限当前文档文本，⌘⇧F 跨全库。
+- **Tab / Shift+Tab 缩进**：编辑器行为（spec §3.1「Tab / Shift+Tab 缩进」，v0.11.20，[ADR-0039](decisions.md)），不新增命令；⌘] / ⌘[ 与 Tab / Shift+Tab 走同一对列表层级缩进命令。
 - 文档标签的打开/切换/关闭是宿主导航 chrome，不触碰内核；切换/关闭前复用保存守卫（`flushBeforeNavigate`），不新增 `doc.close` 命令。
 - `文件 > 打开文件夹…` 与 `⌘O` 复用已登记的 `app.openVault`；`文件 > 关闭标签页` 由宿主执行，不是插件命令。
 - 侧栏/右侧面板开关是宿主布局状态；面板开关仍复用内部命令 `panel.toggleBacklinks`，侧栏开关不新增命令。
