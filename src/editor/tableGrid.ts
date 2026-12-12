@@ -148,7 +148,7 @@ export function parseHtmlRows(text: string): Anchor[][] {
     restBase += tr;
     const after = rest.slice(tr);
     const closeIdx = after.toLowerCase().indexOf("</tr>");
-    if (closeIdx < 0) break;
+    if (closeIdx < 0) throw new Error("HTML 表格结构损坏");
     const rowHtml = after.slice(0, closeIdx);
     rowsOfCells.push(parseHtmlRow(rowHtml, restBase));
     const advance = Math.min(closeIdx + "</tr>".length, after.length);

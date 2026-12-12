@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "comment": "P7 公式块区间/块 ID（ASCII 源，Rust 字节偏移与 JS UTF-16 偏移可直接对拍）。",
+  "cases": [
+    {
+      "name": "math-blank-line",
+      "source": "$$\na\n\nb\n$$\n",
+      "expect": {
+        "math_blocks": [
+          {
+            "from": 0,
+            "to": 10
+          }
+        ],
+        "block_ids": []
+      },
+      "comment": "空行属于字面 TeX，一个 Math 块"
+    },
+    {
+      "name": "math-list-syntax",
+      "source": "$$\na\n- b\n$$\n",
+      "expect": {
+        "math_blocks": [
+          {
+            "from": 0,
+            "to": 11
+          }
+        ],
+        "block_ids": []
+      },
+      "comment": "块内 Markdown 列表不解析"
+    },
+    {
+      "name": "math-trailer-id",
+      "source": "$$\na\n\nb\n$$\n^m4th5\n",
+      "expect": {
+        "math_blocks": [
+          {
+            "from": 0,
+            "to": 10
+          }
+        ],
+        "block_ids": [
+          "m4th5"
+        ]
+      },
+      "comment": "闭合 fence 后 ^id 是 Math 块 trailer"
+    },
+    {
+      "name": "math-single-line",
+      "source": "$$x$$\n",
+      "expect": {
+        "math_blocks": [
+          {
+            "from": 0,
+            "to": 5
+          }
+        ],
+        "block_ids": []
+      },
+      "comment": "单行展示式保持 Math 块（旧块模型）"
+    },
+    {
+      "name": "math-unclosed",
+      "source": "$$\na\n",
+      "expect": {
+        "math_blocks": [],
+        "block_ids": []
+      },
+      "comment": "未闭合块按源码处理，不产生 Math 块"
+    },
+    {
+      "name": "math-triple-dollar",
+      "source": "$$$\n",
+      "expect": {
+        "math_blocks": [],
+        "block_ids": []
+      },
+      "comment": "comrak fence 要求第三个字符不是 $"
+    },
+    {
+      "name": "math-indented-code",
+      "source": "    $$\n    x\n    $$\n",
+      "expect": {
+        "math_blocks": [],
+        "block_ids": []
+      },
+      "comment": "缩进 ≥4 是缩进代码，不是公式"
+    }
+  ]
+}

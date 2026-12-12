@@ -204,6 +204,24 @@ describe("linkDisplay", () => {
     host.remove();
   });
 
+  it("带行尾 ^id 的独占链接仍按嵌入解析（spec §2.4）", () => {
+    const raw = "[关键段落](lit.md#^l1t1t)";
+    const { view, host } = makeView(`${raw} ^a1b2c`, [], [
+      viewOf({
+        raw,
+        kind: "embed",
+        snapshot: "关键段落",
+        targetDoc: "lit.md",
+        targetBlock: "l1t1t",
+        title: "文献",
+        content: "内容",
+      }),
+    ]);
+    expect(view.dom.querySelector(".cm-embed")).toBeTruthy();
+    view.destroy();
+    host.remove();
+  });
+
   it("嵌入后缀 { .embed } 空白变体同样渲染卡片", () => {
     const raw = "[关键段落](lit.md#^l1t1t)";
     const { view, host } = makeView(`${raw} { .embed }`, [], [

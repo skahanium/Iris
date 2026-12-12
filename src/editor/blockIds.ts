@@ -32,6 +32,7 @@ import { imeGraceActive } from "../shared/ime";
 import { completionStatus } from "@codemirror/autocomplete";
 import { gfmParser } from "./markdownParser";
 import { detectFrontmatter } from "./dialect";
+import { findLongformRanges } from "./longform";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
 
 const ID_BODY = "[a-z0-9]{5}";
@@ -177,15 +178,20 @@ const NON_TEXT_ANCESTORS = new Set([
 type TreeNode = { name: string; from: number; to: number };
 
 /**
- * 内核 `is_trailer_block`（`parser.rs:432`：Code / Math / Table / Html / Footnote）
+ * 内核 `is_trailer_block`（`parser.rs`：Code / Math / Table / Html / Footnote）
  * 的 Lezer 侧映射。
  *
  * Lezer 的 GFM 语法（`markdownParser.ts`）**没有 math 也没有脚注扩展**，所以两类要
  * 从节点文本识别：
- * - `$$…$$` 在 Lezer 里是普通 `Paragraph`（内核 `is_math_block`，`parser.rs:884`）；
+ * - 多行 `$$…$$` 在 Lezer 里是一串 Paragraph，用 `findLongformRanges` 的
+ *   `math-block` 区间覆盖（v0.11.22，和 comrak `MathBlock` 同口径）；
  * - `[^1]: 注` 被解析成 `LinkReference`（内核 `NodeValue::FootnoteDefinition`）。
  */
-function isTrailerBlockNode(node: TreeNode, text: string): boolean {
+function isTrailerBlockNode(
+  node: TreeNode,
+  text: string,
+  mathBlocks: Array<{ from: number; to: number }>,
+): boolean {
   switch (node.name) {
     case "FencedCode":
     case "CodeBlock":
@@ -193,18 +199,12 @@ function isTrailerBlockNode(node: TreeNode, text: string): boolean {
     case "HTMLBlock":
       return true;
     case "Paragraph":
-      return isMathBlock(text.slice(node.from, node.to));
+      return mathBlocks.some((r) => node.from >= r.from && node.to <= r.to);
     case "LinkReference":
       return text.slice(node.from, node.to).trimStart().startsWith("[^");
     default:
       return false;
   }
-}
-
-/** 内核 `is_math_block`（`parser.rs:884`）：trim 后长度 ≥ 4 且以 `$$` 开头结尾。 */
-function isMathBlock(raw: string): boolean {
-  const t = raw.trim();
-  return t.length >= 4 && t.startsWith("$$") && t.endsWith("$$");
 }
 
 /** 内核 `valid_id_token`（`parser.rs:451`）：`^` + 5 位小写 base36。 */
@@ -245,9 +245,14 @@ function findTrailerId(line: string): { id: string; start: number; end: number }
  * 最深末后代。围栏代码块末节点是 `CodeMark`、表格是 `TableDelimiter`，都不在
  * `NON_TEXT_ANCESTORS` 里，于是 5 类 trailer 只有 HTML 会触发。
  */
-function isTrailerParagraph(node: TreeNode, prev: TreeNode | null, text: string): boolean {
+function isTrailerParagraph(
+  node: TreeNode,
+  prev: TreeNode | null,
+  text: string,
+  mathBlocks: Array<{ from: number; to: number }>,
+): boolean {
   if (node.name !== "Paragraph" || !prev) return false;
-  if (!isTrailerBlockNode(prev, text)) return false;
+  if (!isTrailerBlockNode(prev, text, mathBlocks)) return false;
   // 判据 2：从行首开始（不接受缩进）。
   if (node.from > 0 && text[node.from - 1] !== "\n") return false;
   // 判据 3：与前一块之间只有空白。
@@ -281,6 +286,11 @@ export function scanBlocks(text: string): BlockScan {
   // 定界口径与内核一致（含「内核不剥 BOM」）。
   const fmEnd = detectFrontmatter(text).range?.to ?? 0;
   const tree = gfmParser.parse(text);
+  const mathBlocks = text.includes("$$")
+    ? findLongformRanges(text)
+        .filter((r) => r.kind === "math-block")
+        .map((r) => ({ from: r.from, to: r.to }))
+    : [];
   const blocks: TextBlock[] = [];
   const trailers: TrailerId[] = [];
   const stack: string[] = [];
@@ -292,10 +302,25 @@ export function scanBlocks(text: string): BlockScan {
       if (node.from < fmEnd) return;
       if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) return;
       const startLine = lineIndexAt(starts, node.from);
+      // 公式块内的 Paragraph 不是文本块（内核是 BlockKind::Math）。
+      // 无空行时 Lezer 会把闭合 `$$` 与 `^id` 留在同一段落里：段落起点在
+      // math 区间内、终点越界，尾部 trailer 仍要交给徽记。
+      if (node.name === "Paragraph") {
+        const math = mathBlocks.find((r) => node.from >= r.from && node.from < r.to);
+        if (math) {
+          if (node.to > math.to) {
+            const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
+            const endLine = lineIndexAt(starts, endPos);
+            const found = findTrailerId(lines[endLine] ?? "");
+            if (found) trailers.push({ idLine: endLine, id: found.id });
+          }
+          return;
+        }
+      }
       if (node.name === "Paragraph" && FOOTNOTE_DEF_RE.test(lines[startLine] ?? "")) return;
       // P2-4（C22）：trailer 段落——内核把它从 blocks 移除，这里同样不计入文本块，
       // 但把 ID 落点记进 trailers 供徽记使用。
-      if (isTrailerParagraph(node, node.node.prevSibling, text)) {
+      if (isTrailerParagraph(node, node.node.prevSibling, text, mathBlocks)) {
         const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
         const endLine = lineIndexAt(starts, endPos);
         const found = findTrailerId(lines[endLine] ?? "");

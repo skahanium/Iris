@@ -682,6 +682,11 @@ fn comrak_options() -> Options<'static> {
     // 文档两侧节点不同（铁律 6）。此前开启 superscript 是无契约的既成事实。
     options.extension.superscript = false;
     options.extension.footnotes = true;
+    // v0.11.22（P7）：comrak 原生块级公式。`math_dollars_block` 要求同时开
+    // `math_dollars`；单独成行的 `$$` 起止、块内允许空行与 Markdown 构造，
+    // 正好替代原先只认“单段落首尾 $$”的 is_math_block。
+    options.extension.math_dollars = true;
+    options.extension.math_dollars_block = true;
     options.render.sourcepos = true;
     options
 }
@@ -873,6 +878,16 @@ impl<'a> Ctx<'a> {
             }
             NodeValue::Paragraph => {
                 self.push_paragraph(start, end);
+            }
+            // 多行块级公式：comrak 已把空行/列表等收进一个 MathBlock。
+            // 未闭合块在编辑器侧按源码处理（不产出 widget），内核同样不标
+            // Math，避免块 ID trailer 与“屏幕上不是公式块”分叉。
+            NodeValue::MathBlock(mb) => {
+                if mb.closed {
+                    self.push_non_text(BlockKind::Math, start, end);
+                } else {
+                    self.push(BlockKind::Paragraph, None, start, end);
+                }
             }
             NodeValue::CodeBlock(_) => self.push(BlockKind::Code, None, start, end),
             NodeValue::HtmlBlock(_) => self.push_non_text(BlockKind::Html, start, end),
@@ -1878,6 +1893,54 @@ mod tests {
     fn math_block_detection() {
         let doc = parse_doc("$$\nE=mc^2\n$$\n\n普通段落\n");
         assert_eq!(kinds(&doc), vec!["math", "paragraph"]);
+    }
+
+    #[test]
+    fn multiline_math_block_allows_blank_line_and_list_syntax() {
+        let doc = parse_doc(
+            "$$\na\n\nb\n$$\n\n$$
+- not a list
+$$\n",
+        );
+        let math: Vec<_> = doc
+            .blocks
+            .iter()
+            .filter(|b| b.kind == BlockKind::Math)
+            .map(|b| b.text.as_str())
+            .collect();
+        assert_eq!(
+            math,
+            vec![
+                "$$\na\n\nb\n$$",
+                "$$
+- not a list
+$$"
+            ],
+            "空行/列表行属于字面 TeX，不应拆成段落/列表"
+        );
+    }
+
+    #[test]
+    fn math_block_trailer_id_is_attached() {
+        let src = "$$\na\n\nb\n$$\n^m4th5\n";
+        let doc = parse_doc(src);
+        let math = doc
+            .blocks
+            .iter()
+            .find(|b| b.kind == BlockKind::Math)
+            .expect("多行公式应为 Math 块");
+        assert_eq!(math.block_id.as_ref().map(|i| i.id.as_str()), Some("m4th5"));
+        assert_eq!(math.end_byte, src.find("$$\n^m4th5").unwrap() + 2);
+    }
+
+    #[test]
+    fn single_line_display_math_still_math_block() {
+        let doc = parse_doc("$$x$$\n^a1b2c\n");
+        assert_eq!(kinds(&doc), vec!["math"]);
+        assert_eq!(
+            doc.blocks[0].block_id.as_ref().map(|i| i.id.as_str()),
+            Some("a1b2c")
+        );
     }
 
     #[test]

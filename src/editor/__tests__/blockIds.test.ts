@@ -59,6 +59,20 @@ describe("blockIds 纯函数", () => {
   // v0.11.4 之前 `prevSiblingName` 跟踪的是「DFS 先序上一个进入的节点」，围栏代码块的
   // 末节点是 CodeMark、表格是 TableDelimiter，都不在 NON_TEXT_ANCESTORS 里，于是 5 类
   // trailer 只有 HTML 会触发——这条断言当时会红。
+  it("多行公式块后的 ^id 按 trailer 处理（v0.11.22 / comrak MathBlock）", () => {
+    const src = "$$\na\n\nb\n$$\n^m4th5\n";
+    const scan = scanBlocks(src);
+    expect(scan.blocks).toEqual([]);
+    expect(scan.trailers.map((t) => t.id)).toEqual(["m4th5"]);
+    // 单行展示式仍按 Math 块处理
+    const single = scanBlocks("$$x$$\n^a1b2c\n");
+    expect(single.blocks).toEqual([]);
+    expect(single.trailers.map((t) => t.id)).toEqual(["a1b2c"]);
+    // 未闭合公式不是 Math 块，^id 只是普通段落
+    const open = scanBlocks("$$\na\n^a1b2c\n");
+    expect(open.trailers).toEqual([]);
+  });
+
   it("trailer 段落不计入文本块，ID 落点仍交给徽记（与内核块归属对拍）", () => {
     const cases = corpus.cases.filter((c) => c.trailer_paragraph_removed);
     expect(cases.length, "语料应至少覆盖 5 类 trailer").toBe(5);

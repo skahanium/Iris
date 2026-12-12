@@ -22,6 +22,21 @@ describe("方言 span 双侧对拍（m3-inline-spans.json）", () => {
     expect(corpus.cases.length).toBe(6);
   });
 
+  it("表题注在段落续行不计数（D1）", () => {
+    const cont = "前言\nTable: 甲 {#tbl:t}\n| x |\n|---|\n| 1 |";
+    expect(analyzeDialect(cont).tables).toEqual([]);
+    const own = "\nTable: 甲 {#tbl:t}\n| x |\n|---|\n| 1 |";
+    expect(analyzeDialect(own).tables).toHaveLength(1);
+  });
+
+  it("跨行行内代码内的交叉引用不解析（D3）", () => {
+    const d = analyzeDialect("`code\n[@fig:a]`\n");
+    expect(d.crossrefs).toEqual([]);
+    expect(analyzeDialect("``a ` b`` 内 [@fig:a]").crossrefs).toHaveLength(1);
+    expect(analyzeDialect("``a [@fig:a] b`` 内").crossrefs).toEqual([]);
+    expect(analyzeDialect("\\`[@fig:a]\\`").crossrefs).toHaveLength(1);
+  });
+
   for (const c of corpus.cases) {
     it(c.name, () => {
       const d = analyzeDialect(c.source);

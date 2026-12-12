@@ -490,3 +490,54 @@ fn escaped_crossref_not_replaced() {
     assert!(!typst.contains("[图 1](#fig:a)"), "{typst}");
     assert!(typst.contains("\\[@fig:a]"), "{typst}");
 }
+
+#[test]
+fn html_table_full_named_entities_and_invalid_numeric() {
+    let root = temp_dir("html-entities");
+    let html = "<table><tr><td>&copy; &mdash; &NotEqualTilde;</td></tr></table>\n";
+    let typst = filter(ExportTarget::Typst, &root, html);
+    assert!(typst.contains("© — ≂̸"), "{typst}");
+    assert!(!typst.contains("&amp;copy;"), "{typst}");
+
+    let docx = filter(ExportTarget::Docx, &root, html);
+    assert!(docx.contains("© — ≂̸"), "{docx}");
+
+    let bad = filter_with(
+        ExportTarget::Typst,
+        &root,
+        "<table><tr><td>&#0;</td></tr></table>\n",
+        &[],
+    )
+    .unwrap_err();
+    assert_eq!(bad.code(), "EXPORT_FAILED");
+    assert!(bad.to_string().contains("实体越界"), "{bad}");
+}
+
+#[test]
+fn html_table_subset_outside_constructs_fail_explicitly() {
+    let root = temp_dir("html-subset");
+    for (tag, html) in [
+        (
+            "caption",
+            "<table><caption>题注</caption><tr><td>A</td></tr></table>\n",
+        ),
+        (
+            "colgroup",
+            "<table><colgroup><col></colgroup><tr><td>A</td></tr></table>\n",
+        ),
+        ("inner-tag", "<table><tr><td><b>A</b></td></tr></table>\n"),
+        (
+            "cell-attr",
+            "<table><tr><td align=\"right\">A</td></tr></table>\n",
+        ),
+        (
+            "table-attr",
+            "<table class=\"x\"><tr><td>A</td></tr></table>\n",
+        ),
+    ] {
+        let err = filter_with(ExportTarget::Typst, &root, html, &[]).unwrap_err();
+        assert_eq!(err.code(), "EXPORT_FAILED", "{tag}");
+        let msg = err.to_string();
+        assert!(msg.contains("HTML 表格含导出不支持的构造"), "{tag}: {msg}");
+    }
+}

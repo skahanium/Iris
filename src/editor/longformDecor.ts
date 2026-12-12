@@ -32,6 +32,7 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
+import { preserveRaw } from "./linkDisplay";
 import { LONGFORM_COPY } from "./copy";
 import { findLongformRanges, type LongformRange } from "./longform";
 import { preloadMathRenderer, renderMathTex } from "./renderMath";
@@ -149,7 +150,7 @@ function buildState(
   ranges: LongformRange[],
 ): LongformState {
   const theme = currentMermaidTheme();
-  if (state.facet(sourceMode)) {
+  if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { ranges, decos: Decoration.none, atomic: Decoration.none, theme };
   }
   const sel = state.selection.main;

@@ -23,6 +23,7 @@
 
 import { indentLess, indentMore } from "@codemirror/commands";
 import { ensureSyntaxTree, getIndentUnit, syntaxTree } from "@codemirror/language";
+import { gfmParser } from "./markdownParser";
 import { Prec, type ChangeSpec, type EditorState, type Line } from "@codemirror/state";
 import { keymap, type EditorView } from "@codemirror/view";
 import { frontmatterRangeOf } from "./frontmatterFold";
@@ -271,7 +272,7 @@ function run(view: EditorView, outdent: boolean): boolean {
   if (view.composing) return false;
   const state = view.state;
   if (state.readOnly) return false;
-  const tree = ensureSyntaxTree(state, state.doc.length, 50) ?? syntaxTree(state);
+  const tree = ensureSyntaxTree(state, state.doc.length, 50) ?? gfmParser.parse(state.doc.toString());
   const head = state.selection.main.head;
   if (inCode(tree, head)) {
     return outdent ? indentLess(view) : indentMore(view);

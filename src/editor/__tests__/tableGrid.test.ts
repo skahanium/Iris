@@ -363,6 +363,10 @@ describe("表格网格：数字实体往返（v0.5.1 S2-2）", () => {
     expect(out).toContain("—");
   });
 
+  it("未闭合 <tr> 显式失败，不静默丢后续行", () => {
+    expect(() => parseHtml("<table><tr><td>A</td></tr><tr><td>B</td></table>")).toThrow();
+  });
+
   it("越界码点 fail-closed（不静默丢内容）", () => {
     expect(() => parseHtml("<table><tr><td>&#999999999;</td></tr></table>")).toThrow();
   });

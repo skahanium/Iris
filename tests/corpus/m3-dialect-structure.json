@@ -2289,6 +2289,89 @@
       },
       "name": "quote-setext-not-in-headings",
       "source": "> 标题 {#sec:q}\n> ===\n\n## 正常 {#sec:n}\n\n见 [@sec:q] 与 [@sec:n]。\n"
+    },
+    {
+      "comment": "D1：题注落在段落续行，内核不做表题注；编辑器同口径",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "table-caption-paragraph-continuation",
+      "source": "前言\nTable: 甲 {#tbl:t}\n| x |\n|---|\n| 1 |"
+    },
+    {
+      "comment": "P2：转义 [ 不是交叉引用",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "escaped-crossref",
+      "source": "正文 \\[@fig:a]"
+    },
+    {
+      "comment": "D2：转义 [ 不是脚注引用",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [
+          {
+            "label": "a",
+            "number": null
+          }
+        ],
+        "headings": [],
+        "tables": []
+      },
+      "name": "escaped-footnote-ref",
+      "source": "正文 \\[^a]\n\n[^a]: note"
+    },
+    {
+      "comment": "D3：行内代码跨行，第二行的交叉引用不解析",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "code-span-cross-line",
+      "source": "`代码\n[@fig:a]`"
+    },
+    {
+      "comment": "P7/D5：行内公式内的 [@…] 不是交叉引用",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "math-inline-not-dialect",
+      "source": "$[@fig:a]$"
+    },
+    {
+      "comment": "P7/D5：块级公式内的 [@…] 不是交叉引用",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "math-block-not-dialect",
+      "source": "$$\n[@fig:a]\n$$"
     }
   ],
   "comment": "M3 方言结构语义语料（铁律 6：Rust parser 与编辑器 TS 镜像共享同一期望）。语义字段不含字节坐标；两侧各自实现识别与计数（spec §2.7 / v0.33），此处对拍编号/锚点/callout/脚注/交叉引用的语义。更新期望：IRIS_UPDATE_CORPUS=1 cargo test -p iris-core --test m3_corpus。覆盖范围：顶层 ATX（≤3 空格前导、`#` 独占行、闭合序列不剥）与顶层 Setext 标题（引用块/列表项内的标题两侧都不计）；围栏（完整定界串）与缩进代码整段跳过；HTML 块（CommonMark 类型 1–7 的起始/结束条件）整块跳过；行内代码按 N 反引号开启/恰好 N 反引号闭合掩码（转义反引号不开片段）；引用块内列表续行按「引用深度 + 缩进」维护列表栈；图片 src 的平衡/转义/不平衡括号；脚注定义块粒度、无定义引用不计号、未引用定义块丢弃行内方言、清单去重 + 按 label 字典序；图题注 alt 取源码原文与属性块容忍；表题注要求紧邻真 GFM 表或 `<table` HTML 块；callout 只认引用块段落首行（任意嵌套深度，列表项内不算）。",

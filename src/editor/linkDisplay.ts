@@ -164,12 +164,13 @@ class EmbedCard extends WidgetType {
   }
 }
 
-/** 独占段落 = 整行只有链接（允许 `{.embed}` / `{ .embed }` 后缀与空白）。 */
+/** 独占段落 = 整行只有链接（允许 `{.embed}` / `{ .embed }` 后缀与行尾 `^id`）。
+ *  spec §2.4：行尾 ID 是徽记，不参与「独占段落的单一链接」判定。 */
 function exclusiveLine(lineText: string, raw: string): boolean {
-  const t = lineText.trim();
-  if (t === raw) return true;
-  const rest = t.slice(raw.length).trim();
-  return t.startsWith(raw) && /^\{\s*\.?\s*embed\s*\}$/.test(rest);
+  const withoutId = lineText.trim().replace(/[ \t]+\^[a-z0-9]{5}$/, "");
+  if (withoutId === raw) return true;
+  const rest = withoutId.slice(raw.length).trim();
+  return withoutId.startsWith(raw) && /^\{\s*\.?\s*embed\s*\}$/.test(rest);
 }
 
 function build(state: EditorState): LinkDisplay {

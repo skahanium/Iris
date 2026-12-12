@@ -170,7 +170,7 @@
 - **代价**：v0.11.20 与 v0.11.21 都还没有独立 release 证据；按 §0.5 先例，序列收口时只给末端版本打 tag。本版仍按计划跑完整 release 门。
 - 处置：**接受**。
 
-## A 类 · 契约违反型（28 项）
+## A 类 · 契约违反型（35 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -206,6 +206,11 @@
 | A28 | **交叉引用 span 在实体后漂移**：`scan_crossrefs` 用解码后文本下标 + 节点起点算绝对字节坐标；comrak 合并 Text 节点并把实体解码为更短文本，实体后的 `[@fig:a]` 坐标整体前移，导出 `apply_replacements` 只拦重叠 → 静默改错字节 | `crates/iris-core/src/parser.rs` `collect_dialect_inlines` / `scan_crossrefs`；`crates/iris-core/src/export/filter.rs` `apply_replacements`；`tests/corpus/m3-inline-spans.json` | **已修**（v0.11.21）：Text 节点改扫源切片，端点为 sourcepos +1；导出与语料双侧锁 span |
 | A29 | **转义交叉引用/脚注引用被当成真引用**：`\[@fig:a]` 在 CommonMark 下是字面方括号，内核/编辑器仍解析；内核 span 还偏一，导出残留 `]` | `crates/iris-core/src/parser.rs` `scan_crossrefs`；`src/editor/dialect.ts` `XREF`/`FN_REF`；`tests/corpus/m3-inline-spans.json` | **已修**（v0.11.21）：按 `[` 前连续反斜杠奇偶跳过；`\\[@` 仍是真引用 |
 | A30 | **HTML 合并表命名实体二次转义**：`tableGrid.decodeEntities` 只认 6 个命名实体，`&copy;` 解析后仍是字面，结构命令把 `&` 转成 `&amp;` → 写盘 `&amp;copy;`，不可逆 | `src/editor/tableGrid.ts`；`src/editor/tableCellInline.ts`；`src/editor/htmlEntities.ts` | **已修**（v0.11.21）：表格与单元格共用完整 HTML5 命名实体解码，数字实体越界/NUL fail-closed；往返测试锁二次重写稳定 |
+
+| A31 | **多行公式块被拆成段落/列表**：comrak 只把单段落首尾 `$$` 当 Math，含空行或 `- b` 的多行公式不产 Math 块，`^id` trailer 静默丢失；编辑器仍渲染公式 | `crates/iris-core/src/parser.rs` `is_math_block` / `NodeValue::MathBlock`；`src/editor/longform.ts` / `blockIds.ts` | **已修**（v0.11.22）：启用 comrak `math_dollars` + `math_dollars_block`；编辑器 math-block ranges 与 blockIds **同源**；`m3-math-blocks.json` 双侧对拍 |
+| A32 | **表题注在段落续行两侧相反**：内核多行段落直接 `return None`，编辑器按行计数 | `src/editor/dialect.ts` 表题注判定；`crates/iris-core/src/parser.rs` `parse_table_caption` | **已修**（v0.11.22）：`LineInfo.paraOpenBefore` 要求题注行自成段落；结构语料加续行用例 |
+| A33 | **跨行行内代码第二行仍扫方言**：编辑器按单行掩码，`` `代码\n[@fig:a]` `` 在第二行渲染交叉引用 | `src/editor/dialect.ts` `maskInlineCode` | **已修**（v0.11.22）：全文 `inlineCodeRanges` + 按行掩码；结构语料加跨行用例 |
+| A34 | **导出 HTML 表子集外构造静默丢内容**：`<caption>`/`<colgroup>`/内嵌标签/属性被剥掉；命名实体只解少量、`&#0;` 产 NUL | `crates/iris-core/src/export/filter.rs`；`src/editor/tableGrid.ts`；`src/editor/htmlEntities.ts` | **已修**（v0.11.22）：导出侧子集闸门显式失败；Rust 用 `entities` 全表，数字实体越界/NUL 失败；`html_table_full_named_entities...` 锁定 |
 
 ## B 类 · 文档漂移型（23 必须修 + 8 建议修）
 
@@ -258,7 +263,7 @@
 | B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在；`docs/m4/README.md` §4 与 `plan.md` §4 已改为显式标注「未交付 / 未完成 / 进行中」（v0.11.4） | M4 验收前补齐 |
 | B39 | `CHECKED_PROPS` 只 28 个属性的扩项范围 | `check-design-consistency.sh:238-250`；`outline-offset` 11 处硬编码、`width/height/max/min` 20+ 处字面量、浮层边距 `32px` 12 处 | 本轮只扩 **`outline-offset`**（有 `--focus-offset` token 可走，9 条存量已登记豁免，S3-7 收口）；`width/height/max/min` **推 0.11.0**——尺寸阶梯 token 尚不存在，现在加门禁只会产出 20+ 条无意义的具名豁免，判据等 M4 建尺寸阶梯后再立 |
 
-## C 类 · 结构型（33 项，记台账不动）
+## C 类 · 结构型（34 项，记台账不动）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|

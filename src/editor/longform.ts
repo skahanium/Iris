@@ -22,6 +22,17 @@ function maskRange(chars: string[], start: number, end: number): void {
   }
 }
 
+/** 行首缩进列（tab 按 4 对齐；与 dialect.ts 同口径）。 */
+function indentColumns(s: string): number {
+  let n = 0;
+  for (const ch of s) {
+    if (ch === " ") n += 1;
+    else if (ch === "\t") n += 4 - (n % 4);
+    else break;
+  }
+  return n;
+}
+
 /** 该位置是否被未转义的反斜杠转义（前面连续反斜杠个数为奇数）。 */
 function isEscaped(text: string, index: number): boolean {
   let backslashes = 0;
@@ -105,8 +116,11 @@ export function findLongformRanges(text: string): LongformRange[] {
     for (const line of lines) {
       const rawLine = text.slice(lineStart, lineStart + line.length);
       const trimmed = line.trim();
+      const lead = line.length - line.trimStart().length;
+      const indent = indentColumns(line.slice(0, lead));
       if (open) {
-        if (trimmed.endsWith("$$")) {
+        // comrak 的闭合 fence：单独一行 `$$`（缩进 ≤3、其后只有空白）。
+        if (indent <= 3 && trimmed === "$$") {
           const to = lineStart + line.length;
           const contentTo = lineStart + line.lastIndexOf("$$");
           out.push({
@@ -121,8 +135,13 @@ export function findLongformRanges(text: string): LongformRange[] {
         lineStart += line.length + 1;
         continue;
       }
-      if (trimmed.startsWith("$$")) {
-        if (trimmed.length > 4 && trimmed.endsWith("$$")) {
+      if (indent <= 3 && trimmed.startsWith("$$")) {
+        const singleLine =
+          trimmed.length > 4 &&
+          trimmed.endsWith("$$") &&
+          trimmed[2] !== "$";
+        const fence = trimmed === "$$";
+        if (singleLine) {
           // 单行展示式：整行为块级；行中则为行内展示（math-display）
           const from = lineStart;
           const to = lineStart + line.length;
@@ -134,8 +153,12 @@ export function findLongformRanges(text: string): LongformRange[] {
             to: trimmed === rawLine.trim() ? to : closeAt,
             tex: text.slice(openAt + 2, closeAt - 2).trim(),
           });
-          maskRange(chars, trimmed === rawLine.trim() ? from : openAt, trimmed === rawLine.trim() ? to : closeAt);
-        } else {
+          maskRange(
+            chars,
+            trimmed === rawLine.trim() ? from : openAt,
+            trimmed === rawLine.trim() ? to : closeAt,
+          );
+        } else if (fence) {
           open = {
             from: lineStart,
             contentFrom: lineStart + line.indexOf("$$") + 2,

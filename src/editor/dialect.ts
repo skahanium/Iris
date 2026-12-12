@@ -1,3 +1,5 @@
+import { findLongformRanges } from "./longform";
+
 // M3 S1 方言语义镜像（AGENTS 铁律 6）：与 `crates/iris-core/src/parser.rs` 的
 // DialectDoc 对拍同一份 `tests/corpus/m3-dialect-structure.json`（编号/锚点/
 // callout/脚注/交叉引用语义）。本模块是纯函数，不依赖 CM6；S3/S4 的装饰层
@@ -194,7 +196,6 @@ function headingPlainText(content: string): string {
 }
 
 /** ASCII 标点（CommonMark 反斜杠转义的作用域）。 */
-const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
 
 /**
  * 行内代码掩码：等长空格替换，保留偏移以便回到原文取 alt/题注。
@@ -209,46 +210,56 @@ function isEscaped(text: string, index: number): boolean {
   return n % 2 === 1;
 }
 
-function maskInlineCode(line: string): string {
-  // 无反引号时掩码不改任何字符（只有反引号片段内部才写空格），直接返回——省掉一次
-  // `split("")` + `join("")` 的整行分配。绝大多数行不含反引号。
-  if (!line.includes("`")) return line;
-  const out = line.split("");
+/** 全篇行内代码区间（v0.11.22，D3）：N 个反引号开启、恰好 N 个闭合，可跨行；
+ *  转义的反引号不开片段。与 `longform.ts` 的兜底正则同语义，这里用显式状态机
+ *  以免正则跨围栏误配。 */
+function inlineCodeRanges(text: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
   let i = 0;
-  while (i < line.length) {
-    const ch = line[i];
-    if (ch === "\\") {
-      const next = line[i + 1];
-      i += next !== undefined && ASCII_PUNCT.test(next) ? 2 : 1;
-      continue;
-    }
-    if (ch !== "`") {
+  while (i < text.length) {
+    if (text[i] !== "`" || isEscaped(text, i)) {
       i += 1;
       continue;
     }
-    let open = 0;
-    while (i + open < line.length && line[i + open] === "`") open += 1;
-    let j = i + open;
+    let n = 0;
+    while (i + n < text.length && text[i + n] === "`") n += 1;
+    let j = i + n;
     let close = -1;
-    while (j < line.length) {
-      if (line[j] !== "`") {
+    while (j < text.length) {
+      if (text[j] !== "`") {
         j += 1;
         continue;
       }
       let run = 0;
-      while (j + run < line.length && line[j + run] === "`") run += 1;
-      if (run === open) {
+      while (j + run < text.length && text[j + run] === "`") run += 1;
+      if (run === n) {
         close = j + run;
         break;
       }
       j += run;
     }
-    if (close < 0) {
-      i += open;
-      continue;
-    }
-    for (let k = i; k < close; k++) out[k] = " ";
+    if (close < 0) break;
+    out.push([i, close]);
     i = close;
+  }
+  return out;
+}
+
+/** 把与当前行相交的行内代码区间掩码为空格（等长，保留换行）。 */
+function maskInlineCode(
+  line: string,
+  base: number,
+  ranges: Array<[number, number]>,
+): string {
+  if (!line.includes("`") || ranges.length === 0) return line;
+  const out = line.split("");
+  for (const [from, to] of ranges) {
+    const a = Math.max(from, base);
+    const b = Math.min(to, base + line.length);
+    for (let i = a; i < b; i += 1) {
+      const k = i - base;
+      if (k >= 0 && k < out.length) out[k] = " ";
+    }
   }
   return out.join("");
 }
@@ -563,6 +574,8 @@ interface LineInfo {
   /** `content` 在 text 中的字符偏移（再剥行首空白后） */
   contentOffset: number;
   blank: boolean;
+  /** 本行开始前是否已有开放段落（表题注必须自成段落）。 */
+  paraOpenBefore: boolean;
   code: boolean;
   /** 该行属于 HTML 块（块内不识别任何方言） */
   html: boolean;
@@ -589,6 +602,7 @@ const SKIP_LINE: LineInfo = {
   restOffset: 0,
   contentOffset: 0,
   blank: true,
+  paraOpenBefore: false,
   code: true,
   html: false,
   htmlStart: false,
@@ -828,6 +842,7 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
       restOffset,
       contentOffset,
       blank,
+      paraOpenBefore,
       code,
       html,
       htmlStart,
@@ -899,6 +914,19 @@ export function analyzeDialect(source: string): DialectStructure {
   const frontmatterUnclosed = fm.unclosed;
 
   const infos = classifyLines(lines, begin);
+
+  // 公式区间（块级/行内/展示式）内的 `[@…]` / `[^…]` / `![…]` 不是方言：
+  // 内核启用 comrak math 后 Math/MathBlock 节点不含 Text 子节点，这里必须同口径。
+  // 只在文本含 `$` 时做整篇扫描，避免无公式文档的额外开销。
+  const mathRanges = text.includes("$")
+    ? findLongformRanges(text).filter(
+        (r) => r.kind === "math-inline" || r.kind === "math-display" || r.kind === "math-block",
+      )
+    : [];
+  const inMath = (pos: number) =>
+    mathRanges.some((r) => pos >= r.from && pos < r.to);
+
+  const codeRanges = text.includes("`") ? inlineCodeRanges(text) : [];
 
   const headings: HeadingDialect[] = [];
   const tables: TableDialect[] = [];
@@ -992,6 +1020,7 @@ export function analyzeDialect(source: string): DialectStructure {
       !info.inList &&
       info.defId === null &&
       !info.blank &&
+      !info.paraOpenBefore &&
       info.content.startsWith("Table:")
     ) {
       const { before, inner } = splitTrailingAttrs(info.content.slice("Table:".length));
@@ -1041,8 +1070,9 @@ export function analyzeDialect(source: string): DialectStructure {
     }
 
     // —— 行内：图题注 / 交叉引用 / 脚注引用（行内代码已掩码）——
-    const masked = maskInlineCode(info.rest);
+    const masked = maskInlineCode(info.rest, info.restOffset, codeRanges);
     for (const f of scanFigures(masked, info.rest)) {
+      if (inMath(info.restOffset + f.from)) continue;
       figItems.push({
         figId: f.figId,
         caption: f.caption,
@@ -1056,6 +1086,7 @@ export function analyzeDialect(source: string): DialectStructure {
       const index = m.index ?? 0;
       if (isEscaped(masked, index)) continue;
       const at = info.restOffset + index;
+      if (inMath(at)) continue;
       xrefItems.push({
         kind: m[1] as "fig" | "tbl" | "sec",
         targetId: m[2],
@@ -1068,6 +1099,7 @@ export function analyzeDialect(source: string): DialectStructure {
       const index = m.index ?? 0;
       if (isEscaped(masked, index)) continue;
       const at = info.restOffset + index;
+      if (inMath(at)) continue;
       refItems.push({ label: m[1], defId: info.defId, from: at, to: at + m[0].length });
     }
     if (info.defLabel !== null && info.defId !== null) {
@@ -1165,7 +1197,10 @@ export function analyzeDialect(source: string): DialectStructure {
       !inf.atx &&
       !inf.setext &&
       !inf.inSetext &&
-      !inf.htmlStart;
+      !inf.htmlStart &&
+      !inf.inList &&
+      !isThematicBreak(inf.content) &&
+      matchListMarker(inf.content) === null;
     let endLine = i + 1;
     while (endLine + 1 < lines.length && rowish(infos[endLine + 1])) endLine += 1;
     tableBlocks.push({

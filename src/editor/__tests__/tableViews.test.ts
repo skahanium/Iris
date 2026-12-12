@@ -100,6 +100,7 @@ describe("表格组件：渲染与双态", () => {
     const badge = view.contentDOM.querySelector(".cm-table-error");
     expect(badge).toBeTruthy();
     expect(badge?.getAttribute("data-longform")).toBe("table-broken");
+    expect(badge?.getAttribute("data-longform-state")).toBe("error");
     // 原文保留
     expect(view.contentDOM.textContent).toContain("<table></table>");
     // 坏表不接受改写

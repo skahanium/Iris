@@ -443,7 +443,7 @@ class TableErrorWidget extends WidgetType {
     const el = document.createElement("span");
     el.className = "cm-table-error";
     el.setAttribute("data-longform", "table-broken");
-    el.setAttribute("data-longform-state", "rendered");
+    el.setAttribute("data-longform-state", "error");
     el.setAttribute("role", "alert");
     el.setAttribute("aria-label", "表格无法解析，已保留原文");
     el.title = "表格结构损坏，组件不改写；请在源码模式修正";
@@ -583,7 +583,10 @@ export function lastTableActionError(): string | null {
 export function hasTableTarget(state: EditorState): boolean {
   if (state.field(tableUiField, false)) return true;
   const pos = state.selection.main.head;
-  return tablesReplacedRanges(state).some((r) => pos >= r.from && pos <= r.to);
+  if (tablesReplacedRanges(state).some((r) => pos >= r.from && pos <= r.to)) return true;
+  // 光标在表块源码内时表块可能未被替换；runTableAction 仍可用，面板不得误禁用。
+  const d = state.field(dialectField);
+  return d.tableBlocks.some((b) => pos >= b.from && pos <= b.to);
 }
 
 /**

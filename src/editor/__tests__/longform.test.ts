@@ -48,6 +48,16 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(rs.filter((r) => r.kind === "math-block")).toHaveLength(0);
   });
 
+  it("块级 fence 与 comrak 同口径：空行合法、缩进≥4 / $$$ 不是公式", () => {
+    const blank = findLongformRanges("$$\na\n\nb\n$$\n").filter((r) => r.kind === "math-block");
+    expect(blank).toHaveLength(1);
+    expect(findLongformRanges("    $$\n    x\n    $$\n").filter((r) => r.kind === "math-block")).toEqual([]);
+    expect(findLongformRanges("$$$\n").filter((r) => r.kind === "math-block")).toEqual([]);
+    // 闭合 fence 必须单独成行；行内 `$$…$$` 仍是 math-display
+    const inline = findLongformRanges("\n$$x$$\n").filter((r) => r.kind === "math-block");
+    expect(inline).toHaveLength(1);
+  });
+
   it("转义 `\\$` 是字面量货币符号，不判为公式", () => {
     expect(findLongformRanges("价格 \\$5 与 \\$10 之间。")).toEqual([]);
     expect(findLongformRanges("\\$x\\$")).toEqual([]);

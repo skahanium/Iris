@@ -288,8 +288,23 @@ fn strip_tags(s: &str) -> String {
     out
 }
 
-/// 最小 HTML 实体解码（表格单元格文本用；避免导出侧二次转义）。
-fn decode_entities(s: &str) -> String {
+/// HTML 实体解码（spec §2.7 v0.38；v0.11.22 用完整命名实体表）。
+///
+/// `entities` 是 MIT 的静态数据 crate（comrak 已把它作为 build-dependency 锁定在
+/// 1.0.1）；这里用 `OnceLock<HashMap>` 查表，避免每个单元格线性扫 2k 项。
+/// 数字实体拒绝 0（NUL）、孤立代理项与越界码点；未知命名实体按 HTML 语义保留字面。
+fn entity_map() -> &'static std::collections::HashMap<&'static str, &'static str> {
+    static MAP: std::sync::OnceLock<std::collections::HashMap<&'static str, &'static str>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(|| {
+        entities::ENTITIES
+            .iter()
+            .map(|e| (e.entity, e.characters))
+            .collect()
+    })
+}
+
+fn decode_entities(s: &str) -> Result<String, CoreError> {
     let mut out = String::with_capacity(s.len());
     let bytes = s.as_bytes();
     let mut i = 0usize;
@@ -298,21 +313,28 @@ fn decode_entities(s: &str) -> String {
             && let Some(semi) = s[i..].find(';').map(|k| i + k)
         {
             let name = &s[i + 1..semi];
-            let decoded = match name {
-                "amp" => Some('&'),
-                "lt" => Some('<'),
-                "gt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" | "#39" => Some('\''),
-                "nbsp" => Some(' '),
-                _ => name
-                    .strip_prefix("#x")
-                    .or_else(|| name.strip_prefix("#X"))
-                    .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-                    .or_else(|| name.strip_prefix('#').and_then(|d| d.parse::<u32>().ok()))
-                    .and_then(char::from_u32),
-            };
-            if let Some(c) = decoded {
+            let token = &s[i..=semi];
+            if let Some(chars) = entity_map().get(token) {
+                out.push_str(chars);
+                i = semi + 1;
+                continue;
+            }
+            let numeric = name
+                .strip_prefix("#x")
+                .or_else(|| name.strip_prefix("#X"))
+                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                .or_else(|| name.strip_prefix('#').and_then(|d| d.parse::<u32>().ok()));
+            if let Some(code) = numeric {
+                if code == 0 || (0xd800..=0xdfff).contains(&code) || code > 0x10ffff {
+                    return Err(CoreError::ExportFailed(format!(
+                        "HTML 表格实体越界：{token}"
+                    )));
+                }
+                let Some(c) = char::from_u32(code) else {
+                    return Err(CoreError::ExportFailed(format!(
+                        "HTML 表格实体越界：{token}"
+                    )));
+                };
                 out.push(c);
                 i = semi + 1;
                 continue;
@@ -322,7 +344,7 @@ fn decode_entities(s: &str) -> String {
         out.push_str(&s[i..i + ch_len]);
         i += ch_len;
     }
-    out
+    Ok(out)
 }
 
 /// Typst 标记转义（内容块内 `#`/`*`/`_`/`` ` ``/`$`/`<`/`@`/`[`/`]`/`~`/`\` 均有语义）。
@@ -1408,7 +1430,7 @@ fn parse_html_table(html: &str) -> Result<Vec<Vec<HCell>>, CoreError> {
                 (None, None) => return Err(CoreError::ExportFailed("HTML 表格结构损坏".into())),
             };
             let raw_text = &cr[cell_start..cell_start + cell_close];
-            let text = decode_entities(&strip_tags(raw_text)).trim().to_string();
+            let text = decode_entities(&strip_tags(raw_text))?.trim().to_string();
             cells.push(HCell {
                 text,
                 colspan,
@@ -1534,6 +1556,69 @@ fn layout_grid(rows: &[Vec<HCell>]) -> (usize, Vec<Vec<GridCell<'_>>>) {
     (columns.max(1), out)
 }
 
+/// 导出侧 HTML 表子集闸门（v0.11.22 / spec §2.7 v0.39）。
+///
+/// 与 `src/editor/tableGrid.ts::htmlSubsetViolation` 同口径：只允许
+/// `<table>`/`<tr>`/`<td|th colspan rowspan>` + 纯文本单元格；`<caption>`、
+/// `<colgroup>`、单元格内嵌标签、表/行属性、单元格其它属性一律显式失败，
+/// 不静默剥掉。
+fn html_table_subset_violation(html: &str) -> Option<String> {
+    let bytes = html.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        let mut j = start;
+        let closing = bytes.get(j) == Some(&b'/');
+        if closing {
+            j += 1;
+        }
+        while bytes.get(j).is_some_and(|b| b.is_ascii_whitespace()) {
+            j += 1;
+        }
+        let name_start = j;
+        while bytes.get(j).is_some_and(|b| b.is_ascii_alphabetic()) {
+            j += 1;
+        }
+        if j == name_start {
+            i += 1;
+            continue;
+        }
+        let name = html[name_start..j].to_ascii_lowercase();
+        let Some(end) = html[j..].find('>').map(|k| j + k) else {
+            i += 1;
+            continue;
+        };
+        let rest = html[j..end].trim();
+        match name.as_str() {
+            "table" | "tr" => {
+                if !rest.is_empty() {
+                    return Some(format!(
+                        "<{name}> 带属性（{}）",
+                        &rest[..rest.len().min(40)]
+                    ));
+                }
+            }
+            "td" | "th" => {
+                for a in rest.split_ascii_whitespace() {
+                    let attr = a.split('=').next().unwrap_or(a).trim();
+                    if !attr.is_empty()
+                        && !matches!(attr.to_ascii_lowercase().as_str(), "colspan" | "rowspan")
+                    {
+                        return Some(format!("<{name}> 带子集外属性 {attr}"));
+                    }
+                }
+            }
+            _ => return Some(format!("含子集外标签 <{name}>")),
+        }
+        i = end + 1;
+    }
+    None
+}
+
 /// HTML 合并表 → 目标格式（spec §2.7「表格合并」：升格形态导出不得丢合并）。
 ///
 /// Typst 侧如有表题注（`caption_block_index` 与 `table_block_index` 已在解析层
@@ -1546,6 +1631,11 @@ fn convert_html_table(
     target: ExportTarget,
     caption: Option<&TableDialect>,
 ) -> Result<String, CoreError> {
+    if let Some(reason) = html_table_subset_violation(html) {
+        return Err(CoreError::ExportFailed(format!(
+            "HTML 表格含导出不支持的构造（{reason}）：请精简为 tr/td/th + colspan/rowspan 后重试"
+        )));
+    }
     let rows = parse_html_table(html)?;
     let (grid, row_cells) = layout_grid(&rows);
     match target {

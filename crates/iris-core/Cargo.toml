@@ -12,6 +12,8 @@ blake3 = "1"
 tracing = "0.1"
 unicode-normalization = "0.1"
 unicode-segmentation = "1"
+# v0.11.22（D4）：完整 HTML5 命名实体表（MIT；comrak 已作为 build-dependency 锁定 1.0.1）。
+entities = "1.0.1"
 walkdir = "2"
 # 关默认特性：comrak 默认带 cli（clap/shell-words/xdg/fmt2io/shortcodes/emojis/
 # phoenix_heex/attributes/grid_table）与 syntect-onig（syntect + onig C 库 + bincode），
