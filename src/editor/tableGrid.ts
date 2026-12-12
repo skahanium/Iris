@@ -274,7 +274,7 @@ function cellAttrViolation(rest: string): string | null {
     if (rest[i] !== "=") return `属性 ${name} 缺值`;
     i += 1;
     while (i < rest.length && /\s/.test(rest[i])) i += 1;
-    let value = "";
+    let value: string;
     if (rest[i] === '"' || rest[i] === "'") {
       const quote = rest[i];
       i += 1;
