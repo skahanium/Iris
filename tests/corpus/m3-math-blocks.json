@@ -262,6 +262,20 @@
         "block_ids": []
       },
       "comment": "HTML PI 块内不解析公式"
+    },
+    {
+      "name": "math-trailing-before-footnote",
+      "source": "$$x$$  \n[^1]: note\n",
+      "expect": {
+        "math_blocks": [
+          {
+            "from": 0,
+            "to": 7
+          }
+        ],
+        "block_ids": []
+      },
+      "comment": "脚注定义边界 + 无 trailer：to 仍含尾随空白"
     }
   ]
 }

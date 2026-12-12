@@ -190,7 +190,7 @@ export function findLongformRanges(text: string): LongformRange[] {
             (rest === "" || /^\^[a-z0-9]{5}$/.test(rest ?? "") || restIsFootnote);
           if (standalone) {
             // 无 trailer 时内核 Math 含尾随空白；有 trailer 时到内容末。
-            const to = rest === "" ? lineStart + rawLine.length : lineTo;
+            const to = rest === "" || restIsFootnote ? lineStart + rawLine.length : lineTo;
             out.push({
               kind: "math-block",
               from: contentFrom,

@@ -170,7 +170,7 @@
 - **代价**：v0.11.20 与 v0.11.21 都还没有独立 release 证据；按 §0.5 先例，序列收口时只给末端版本打 tag。本版仍按计划跑完整 release 门。
 - 处置：**接受**。
 
-## A 类 · 契约违反型（41 项）
+## A 类 · 契约违反型（42 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -218,6 +218,8 @@
 | A38 | **HTML 表属性 tokenizer 两侧不一致**：`colspan = 2` / `colspan="1 2"` 在编辑器与导出结论相反 | `crates/iris-core/src/export/filter.rs`；`src/editor/tableGrid.ts` | **已修**（v0.11.23）：同一 tokenizer 规则、值只允许 ASCII 数字；双侧测试 |
 | A39 | **容器内 Math 块 / 跨行行内 Math 两侧未对齐**：comrak 在 `> $$`、列表内 `$$` 产 MathBlock，编辑器 `findLongformRanges` 只按裸行扫描；`$a\nb$` comrak 产 Math，编辑器行内扫描遇换行停止 | `src/editor/longform.ts`；`crates/iris-core/src/parser.rs`（comrak math 选项） | 推后续补丁：先定容器/跨行契约，再让编辑器 ranges 支持容器前缀与跨行（inline widget 跨行需先验证 CM6 约束） |
 | A40 | **行内代码不能跨块边界**：`inlineCodeRanges` 已处理跨空行，但仍会把跨围栏/标题/列表边界的反引号配对（pre-existing） | `src/editor/dialect.ts` `inlineCodeRanges` | 推后续补丁：与 A3 共用 GFM 树的 InlineCode 边界，或显式记录块边界；当前属性测试只覆盖空行 |
+
+| A41 | **v0.11.23 后剩余非阻塞 Math 边界**：缩进 trailer `$$x$$\n  ^abcde` 两侧不一致；容器内 fenced math（`> $$`/列表内）内核 MathBlock、编辑器无 range；无管道表头单列表/脚注定义内 link-ref 等 Lezer 与 comrak 扩展差异；fenced math 在段落行后 + trailer 的 blockIds 徽记丢失；`inlineCodeRanges` 仍只以空行判块边界 | `src/editor/longform.ts` / `blockIds.ts` / `dialect.ts`；`crates/iris-core/src/parser.rs` | 推后续补丁；发布不阻塞，但需按 A39/A40 记录并补语料 |
 
 ## B 类 · 文档漂移型（23 必须修 + 8 建议修）
 
