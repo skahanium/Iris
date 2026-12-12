@@ -468,3 +468,25 @@ fn html_table_bad_structure_fails_explicitly() {
     let err = filter_with(ExportTarget::Typst, &root, "<table></table>\n", &[]).unwrap_err();
     assert_eq!(err.code(), "EXPORT_FAILED");
 }
+
+#[test]
+fn crossref_after_entity_replaced_at_source_span() {
+    let root = temp_dir("xref-entity");
+    let src = "&amp; 见 [@fig:a]\n\n![x](a.png){#fig:a}\n";
+    let typst = filter(ExportTarget::Typst, &root, src);
+    assert!(typst.contains("[图 1](#fig:a)"), "{typst}");
+    assert!(!typst.contains("&a[图"), "替换必须落在源 span：{typst}");
+    assert!(
+        typst.contains("&amp; 见"),
+        "实体文本不得被 span 漂移吃掉：{typst}"
+    );
+}
+
+#[test]
+fn escaped_crossref_not_replaced() {
+    let root = temp_dir("xref-escaped");
+    let src = "正文 \\[@fig:a]\n\n![x](a.png){#fig:a}\n";
+    let typst = filter(ExportTarget::Typst, &root, src);
+    assert!(!typst.contains("[图 1](#fig:a)"), "{typst}");
+    assert!(typst.contains("\\[@fig:a]"), "{typst}");
+}

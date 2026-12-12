@@ -38,7 +38,7 @@ import {
 } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
-import { decodeEntity } from "./tableCellInline";
+import { decodeEntity } from "./htmlEntities";
 import { frontmatterRangeOf } from "./frontmatterFold";
 import { FoldGapWidget } from "./foldGap";
 import { viewsReplacedRanges } from "./longformViews";

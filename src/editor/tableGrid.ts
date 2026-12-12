@@ -9,6 +9,8 @@
 // 编辑表示是「槽位矩阵」：每个槽位持有对锚点单元格的引用（被 rowspan/colspan
 // 覆盖的续格与锚点同引用）。操作只改矩阵；序列化时按锚点左上角输出 tr/td。
 
+import { decodeEntitiesStrict } from "./htmlEntities";
+
 /** 真实单元格（锚点）。text 为纯文本（HTML 侧已剥标签/解实体）。 */
 export interface Anchor {
   text: string;
@@ -197,7 +199,7 @@ function parseHtmlRow(rowHtml: string, base: number): Anchor[] {
     else if (closeTh >= 0) cellClose = closeTh;
     else throw new Error("HTML 表格结构损坏");
     const rawText = rowHtml.slice(cellStart, cellStart + cellClose);
-    const textText = decodeEntities(stripTags(rawText)).trim();
+    const textText = decodeEntitiesStrict(stripTags(rawText)).trim();
     cells.push({
       text: textText,
       colspan,
@@ -223,21 +225,6 @@ function stripTags(s: string): string {
   return s.replace(/<[^>]*>/g, "");
 }
 
-function decodeEntities(s: string): string {
-  // 数字实体必须先于命名实体处理。此前只认 lt/gt/quot/#39/nbsp/amp，于是手写表里的
-  // `&#8212;` / `&#x2014;` 解析后文本仍是字面实体，toHtml 的 escapeHtmlText 又把 `&`
-  // 转成 `&amp;` → 写盘变成 `&amp;#8212;`，渲染结果从「—」变成字面 `&#8212;` 且不可逆。
-  // fromCodePoint 对越界码点抛 RangeError → 冒泡到 parseBlock 的 catch → 坏表
-  // fail-closed（不猜、不静默丢内容）。
-  return s
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h: string) => String.fromCodePoint(Number.parseInt(h, 16)))
-    .replace(/&#([0-9]+);/g, (_, d: string) => String.fromCodePoint(Number.parseInt(d, 10)))
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&");
-}
 
 /** 建模子集内的标签名（小写）。 */
 const HTML_SUBSET_TAGS = new Set(["table", "tr", "td", "th"]);

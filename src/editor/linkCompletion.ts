@@ -18,9 +18,14 @@ type SyntaxChainNode = { name: string; parent: SyntaxChainNode | null };
 
 const TRIGGER_RE = /\[\[([^[\]\n]*)$/;
 
-/** 保存前的瞬态 wikilink 过滤（spec v0.15 §3.1）：代码区外的 `[[`/`]]` 触发符
- * 一律移除、查询文字保留，`[[文字]]` 收敛为文字；查询内的嵌套触发符一并剥离，
- * 代码区里的括号原样保存。返回可落盘文本，不改变编辑器缓冲。 */
+/** 保存前的瞬态 wikilink 过滤（spec §3.1 v0.11.21）：
+ *  已闭合的 `[[...]]`（含 `|别名` / `#标题`）按原文保留；只剥离未闭合的 `[[`
+ *  补全触发符，查询文字保留。代码区里的括号原样保存。
+ *
+ *  为什么不再剥闭合链接：v0.11.21 审计实测，旧实现让外部 Obsidian vault 的
+ *  `[[Note]]` 一经编辑就变成裸文字 `Note`——那是在丢链接，不是“瞬态清理”。
+ *  完整读取/转换归 1.x 迁移命令（debt C34）；在此之前文件是唯一真相。
+ */
 export function sanitizeTransientWikilinks(text: string): string {
   if (!text.includes("[[")) return text;
   const ranges: Array<[number, number]> = [];
@@ -39,29 +44,33 @@ export function sanitizeTransientWikilinks(text: string): string {
   const inCode = (pos: number) =>
     ranges.some(([from, to]) => pos >= from && pos < to);
 
-  // 单遍状态机：`[[`（非代码）开启查询并剥离触发符；查询中同行的 `]]`
-  // （非代码）闭合并剥离；嵌套 `[[` 同样只留文字。闭合符不跨行（同 TRIGGER_RE）。
+  /** 同一行、代码区外的闭合 `]]`；没有则视为未闭合补全。 */
+  const closeAfter = (from: number): number => {
+    let j = from;
+    while (j + 1 < text.length) {
+      if (text[j] === "\n" || text[j] === "\r") return -1;
+      if (text.startsWith("]]", j) && !inCode(j)) return j;
+      j += 1;
+    }
+    return -1;
+  };
+
   const out: string[] = [];
   let seg = 0;
   let i = 0;
-  let inQuery = false;
   while (i < text.length) {
     if (text.startsWith("[[", i) && !inCode(i)) {
+      const close = closeAfter(i + 2);
+      if (close >= 0) {
+        // 已闭合：整段留给后续 slice 原样拷贝，不再拆任何字符。
+        i = close + 2;
+        continue;
+      }
+      // 未闭合：只剥触发符，查询文字保留。
       out.push(text.slice(seg, i));
       i += 2;
       seg = i;
-      inQuery = true;
       continue;
-    }
-    if (inQuery && text.startsWith("]]", i) && !inCode(i)) {
-      out.push(text.slice(seg, i));
-      i += 2;
-      seg = i;
-      inQuery = false;
-      continue;
-    }
-    if (inQuery && text[i] === "\n") {
-      inQuery = false;
     }
     i += 1;
   }

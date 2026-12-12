@@ -202,6 +202,13 @@ const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
  * 遵循 CommonMark：反斜杠转义的反引号不开启片段；N 个反引号开启、恰好 N 个反引号闭合
  * （长度不同的反引号串不是闭合串）；片段内的反斜杠是字面量。未闭合的开启串按字面量保留。
  */
+/** 该位置是否被未转义的反斜杠转义（前面连续反斜杠为奇数）。 */
+function isEscaped(text: string, index: number): boolean {
+  let n = 0;
+  for (let i = index - 1; i >= 0 && text[i] === "\\"; i -= 1) n += 1;
+  return n % 2 === 1;
+}
+
 function maskInlineCode(line: string): string {
   // 无反引号时掩码不改任何字符（只有反引号片段内部才写空格），直接返回——省掉一次
   // `split("")` + `join("")` 的整行分配。绝大多数行不含反引号。
@@ -451,6 +458,10 @@ function scanFigures(
   while (i < masked.length) {
     const start = masked.indexOf("![", i);
     if (start < 0) break;
+    if (isEscaped(masked, start)) {
+      i = start + 2;
+      continue;
+    }
     let altEnd = -1;
     let depth = 0;
     for (let j = start + 2; j < masked.length; j++) {
@@ -1042,7 +1053,9 @@ export function analyzeDialect(source: string): DialectStructure {
       });
     }
     for (const m of masked.matchAll(XREF)) {
-      const at = info.restOffset + (m.index ?? 0);
+      const index = m.index ?? 0;
+      if (isEscaped(masked, index)) continue;
+      const at = info.restOffset + index;
       xrefItems.push({
         kind: m[1] as "fig" | "tbl" | "sec",
         targetId: m[2],
@@ -1052,7 +1065,9 @@ export function analyzeDialect(source: string): DialectStructure {
       });
     }
     for (const m of masked.matchAll(FN_REF)) {
-      const at = info.restOffset + (m.index ?? 0);
+      const index = m.index ?? 0;
+      if (isEscaped(masked, index)) continue;
+      const at = info.restOffset + index;
       refItems.push({ label: m[1], defId: info.defId, from: at, to: at + m[0].length });
     }
     if (info.defLabel !== null && info.defId !== null) {

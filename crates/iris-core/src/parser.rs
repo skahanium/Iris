@@ -1324,7 +1324,7 @@ fn collect_dialect_inlines<'n>(
                         .min(source.len());
                     out.footnote_refs.push((start, end, fr.name.clone()));
                 }
-                NodeValue::Text(t) => {
+                NodeValue::Text(_) => {
                     let start = to_byte_at(
                         source,
                         line_starts,
@@ -1332,7 +1332,20 @@ fn collect_dialect_inlines<'n>(
                         pos.start.line,
                         pos.start.column,
                     );
-                    scan_crossrefs(t, start, out);
+                    // comrak 的 sourcepos.end 为末字节（含）；+1 换开区间。
+                    // 必须扫**源切片**：Text 的 value 已解码（`&amp;` → `&`、
+                    // `\[` → `[`），用解码文本下标加节点起点会在实体/转义后漂移。
+                    let end = (to_byte_at(
+                        source,
+                        line_starts,
+                        body_offset,
+                        pos.end.line,
+                        pos.end.column,
+                    ) + 1)
+                        .min(source.len());
+                    if end > start {
+                        scan_crossrefs(source, start, end, out);
+                    }
                 }
                 _ => {}
             }
@@ -1341,13 +1354,36 @@ fn collect_dialect_inlines<'n>(
     }
 }
 
-/// 在纯文本节点里扫 `[@fig:id]` / `[@tbl:id]` / `[@sec:id]`（代码节点是独立
-/// NodeValue::Code，不会进这里——退化形态下代码内的引用不解析）。
-fn scan_crossrefs(text: &str, abs_start: usize, out: &mut InlineDialectRaw) {
+/// 在纯文本节点的**源切片**里扫 `[@fig:id]` / `[@tbl:id]` / `[@sec:id]`。
+///
+/// 代码节点是独立 `NodeValue::Code`，不会进这里——退化形态下代码内的引用不解析。
+/// 转义按 CommonMark 的奇偶规则：`[` 前连续反斜杠为奇数则跳过（`\\[@` 仍解析）。
+fn is_escaped_at(source: &str, byte: usize) -> bool {
+    let bytes = source.as_bytes();
+    let mut i = byte.min(bytes.len());
+    let mut n = 0usize;
+    while i > 0 && bytes[i - 1] == b'\\' {
+        n += 1;
+        i -= 1;
+    }
+    n % 2 == 1
+}
+
+fn scan_crossrefs(source: &str, start: usize, end: usize, out: &mut InlineDialectRaw) {
+    let end = end.min(source.len());
+    if start >= end {
+        return;
+    }
+    let text = &source[start..end];
     let mut i = 0;
     while let Some(rel) = text[i..].find("[@") {
-        let start = i + rel;
-        let rest = &text[start + 2..];
+        let local = i + rel;
+        let abs = start + local;
+        if is_escaped_at(source, abs) {
+            i = local + 2;
+            continue;
+        }
+        let rest = &text[local + 2..];
         let kinds: [(&str, CrossrefKind); 3] = [
             ("fig:", CrossrefKind::Fig),
             ("tbl:", CrossrefKind::Tbl),
@@ -1364,17 +1400,17 @@ fn scan_crossrefs(text: &str, abs_start: usize, out: &mut InlineDialectRaw) {
                 .unwrap_or(after.len());
             let id = &after[..id_end];
             if !id.is_empty() && after[id_end..].starts_with(']') {
-                hit = Some((kind, id, start + 2 + prefix.len() + id_end + 1));
+                hit = Some((kind, id, local + 2 + prefix.len() + id_end + 1));
                 break;
             }
         }
         match hit {
-            Some((kind, id, end)) => {
+            Some((kind, id, span_end)) => {
                 out.crossrefs
-                    .push((abs_start + start, abs_start + end, kind, id.to_string()));
-                i = end;
+                    .push((start + local, start + span_end, kind, id.to_string()));
+                i = span_end;
             }
-            None => i = start + 2,
+            None => i = local + 2,
         }
     }
 }
@@ -2379,6 +2415,45 @@ Table: 甲表 {#tbl:t}
             .collect();
         defs.sort_by_key(|(l, _)| *l); // 定义块顺序不作契约（comrak 会重排）
         assert_eq!(defs, vec![("a", Some(2)), ("b", Some(1))]);
+    }
+
+    #[test]
+    fn crossref_spans_are_source_bytes_after_entities() {
+        let src = "&amp; [@fig:a]";
+        let doc = parse_doc(src);
+        assert_eq!(doc.dialect.crossrefs.len(), 1);
+        let r = &doc.dialect.crossrefs[0];
+        assert_eq!((r.start_byte, r.end_byte), (6, 14));
+        assert_eq!(&src[r.start_byte..r.end_byte], "[@fig:a]");
+    }
+
+    #[test]
+    fn crossref_backslash_parity() {
+        let escaped = parse_doc("x \\[@fig:a]");
+        assert!(escaped.dialect.crossrefs.is_empty(), "单反斜杠转义不解析");
+
+        let src = "x \\\\[@fig:a]";
+        let doubled = parse_doc(src);
+        assert_eq!(doubled.dialect.crossrefs.len(), 1, "双反斜杠仍是真引用");
+        let r = &doubled.dialect.crossrefs[0];
+        assert_eq!((r.start_byte, r.end_byte), (4, 12));
+        assert_eq!(&src[r.start_byte..r.end_byte], "[@fig:a]");
+    }
+
+    #[test]
+    fn escaped_footnote_ref_not_parsed() {
+        assert!(
+            parse_doc("x \\[^a]\n\n[^a]: note")
+                .dialect
+                .footnote_refs
+                .is_empty(),
+            "单反斜杠转义不构成脚注引用"
+        );
+        let src = "x \\\\[^a]\n\n[^a]: note";
+        let doc = parse_doc(src);
+        assert_eq!(doc.dialect.footnote_refs.len(), 1);
+        let r = &doc.dialect.footnote_refs[0];
+        assert_eq!(&src[r.start_byte..r.end_byte], "[^a]");
     }
 
     #[test]

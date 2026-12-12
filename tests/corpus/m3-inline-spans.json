@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "comment": "P1/P2/D2 的源坐标与转义奇偶；源文本只用 ASCII，Rust 字节偏移与 JS UTF-16 偏移可直接对拍。",
+  "cases": [
+    {
+      "name": "entity-before-crossref",
+      "source": "&amp; [@fig:a]",
+      "expect": {
+        "crossrefs": [
+          {
+            "kind": "fig",
+            "target_id": "a",
+            "from": 6,
+            "to": 14
+          }
+        ],
+        "footnote_refs": []
+      }
+    },
+    {
+      "name": "entity-after-crossref",
+      "source": "[@fig:a] &amp;",
+      "expect": {
+        "crossrefs": [
+          {
+            "kind": "fig",
+            "target_id": "a",
+            "from": 0,
+            "to": 8
+          }
+        ],
+        "footnote_refs": []
+      }
+    },
+    {
+      "name": "escaped-crossref",
+      "source": "x \\[@fig:a]",
+      "expect": {
+        "crossrefs": [],
+        "footnote_refs": []
+      }
+    },
+    {
+      "name": "double-escaped-crossref",
+      "source": "x \\\\[@fig:a]",
+      "expect": {
+        "crossrefs": [
+          {
+            "kind": "fig",
+            "target_id": "a",
+            "from": 4,
+            "to": 12
+          }
+        ],
+        "footnote_refs": []
+      }
+    },
+    {
+      "name": "escaped-footnote",
+      "source": "x \\[^a]\n\n[^a]: note",
+      "expect": {
+        "crossrefs": [],
+        "footnote_refs": []
+      }
+    },
+    {
+      "name": "double-escaped-footnote",
+      "source": "x \\\\[^a]\n\n[^a]: note",
+      "expect": {
+        "crossrefs": [],
+        "footnote_refs": [
+          {
+            "label": "a",
+            "from": 4,
+            "to": 8
+          }
+        ]
+      }
+    }
+  ]
+}

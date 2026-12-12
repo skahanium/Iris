@@ -12,6 +12,7 @@
 // 会被误判）。
 
 import { GFM, parser as baseParser } from "@lezer/markdown";
+import { decodeEntity } from "./htmlEntities";
 
 /** 单元格解析器：CommonMark + GFM（删除线 / 任务列表 / 表格 / 自动链接）。 */
 const cellParser = baseParser.configure([GFM]);
@@ -120,36 +121,6 @@ function maskedForFormula(tree: CellTree, text: string): string {
   return chars.join("");
 }
 
-/**
- * 实体解码（spec §2.7.1：实体按 §2.7 解码口径显示为字符）；未知 / 非法实体保持原文。
- *
- * 命名实体用 `textarea` 解码（不解析元素、不执行脚本，覆盖完整 HTML5 实体表）；
- * 数值实体显式校验并**拒绝 0（NUL）、孤立代理项与越界码点**——这些字符写进 DOM 会
- * 破坏文本层（v0.7.0 只解 6 个命名实体，且 `&#0;` 会产出 NUL）。
- */
-export function decodeEntity(src: string): string {
-  const num = /^&#(x[0-9a-f]+|[0-9]+);$/i.exec(src);
-  if (num) {
-    const raw = num[1];
-    const code = raw.toLowerCase().startsWith("x")
-      ? Number.parseInt(raw.slice(1), 16)
-      : Number.parseInt(raw, 10);
-    if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return src;
-    if (code >= 0xd800 && code <= 0xdfff) return src; // 孤立代理项
-    try {
-      return String.fromCodePoint(code);
-    } catch {
-      return src;
-    }
-  }
-  if (/^&[a-z][a-z0-9]*;$/i.test(src)) {
-    const el = document.createElement("textarea");
-    el.innerHTML = src;
-    const decoded = el.value;
-    return decoded.length > 0 ? decoded : src;
-  }
-  return src;
-}
 
 function walk(node: CellTree["topNode"], out: Node, text: string): void {
   // Lezer 的文本不是节点：相邻子节点之间的间隙与尾部文本要按位置补出来。

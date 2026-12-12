@@ -81,10 +81,13 @@ beforeEach(() => {
 });
 
 describe("sanitizeTransientWikilinks", () => {
-  it("开放/闭合的 wikilink 都不落盘，但保留已有文字", () => {
+  it("只剥未闭合的补全触发符；已闭合的 wikilink 原样保留", () => {
     expect(sanitizeTransientWikilinks("参考 [[术语")).toBe("参考 术语");
-    expect(sanitizeTransientWikilinks("参考 [[文献]] 后")).toBe("参考 文献 后");
-    expect(sanitizeTransientWikilinks("[[a]] 和 [[b")).toBe("a 和 b");
+    expect(sanitizeTransientWikilinks("参考 [[文献]] 后")).toBe("参考 [[文献]] 后");
+    expect(sanitizeTransientWikilinks("[[a]] 和 [[b")).toBe("[[a]] 和 b");
+    expect(sanitizeTransientWikilinks("[[文献|别名]]")).toBe("[[文献|别名]]");
+    expect(sanitizeTransientWikilinks("[[文献#标题]]")).toBe("[[文献#标题]]");
+    expect(sanitizeTransientWikilinks("[[a[[b]]")).toBe("[[a[[b]]");
   });
 
   it("代码区内的 [[ 原样保留", () => {
@@ -100,10 +103,10 @@ describe("sanitizeTransientWikilinks", () => {
     );
   });
 
-  it("查询内的嵌套触发符一并剥离，磁盘不留未完成的 [[", () => {
-    expect(sanitizeTransientWikilinks("[[a[[b]]")).toBe("ab");
+  it("未闭合触发符一并剥离；已闭合的嵌套形态按原文保留", () => {
+    expect(sanitizeTransientWikilinks("[[a[[b]]")).toBe("[[a[[b]]");
     expect(sanitizeTransientWikilinks("[[a[[b")).toBe("ab");
-    expect(sanitizeTransientWikilinks("[[a[[b]]c")).toBe("abc");
+    expect(sanitizeTransientWikilinks("[[a[[b]]c")).toBe("[[a[[b]]c");
   });
 
   it("代码区内的 ]] 不当作闭合符，不破坏代码内容", () => {
@@ -115,7 +118,7 @@ describe("sanitizeTransientWikilinks", () => {
 
   it("闭合符只认同一行；跨行 [[ 的后续行不受影响", () => {
     expect(sanitizeTransientWikilinks("[[foo\nbar]]")).toBe("foo\nbar]]");
-    expect(sanitizeTransientWikilinks("[[foo\n[[bar]]")).toBe("foo\nbar");
+    expect(sanitizeTransientWikilinks("[[foo\n[[bar]]")).toBe("foo\n[[bar]]");
   });
 
   it("查询外的孤立 ]] 是普通文本", () => {

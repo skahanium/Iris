@@ -163,6 +163,13 @@
   40 分钟不提高质量。
 - 处置：**接受**。
 
+### 0.16 v0.11.21 建点偏离：未从 `main` 新建（record）
+
+- 从 `branch-v0.11.20` 的 HEAD（`81b1b16`）新建 `branch-v0.11.21`（与 §0.2 / §0.6 同型）。
+- **等价性论证**：v0.11.20 的列表呈现与缩进尚未合入 `main`；v0.11.21 的 Markdown 写入安全必须建立在同一棵树上（`linkCompletion.ts` / `tableGrid.ts` / `dialect.ts` 的行号与上下文），从 HEAD 建分支与「先合入再开分支」逐字节等价。
+- **代价**：v0.11.20 与 v0.11.21 都还没有独立 release 证据；按 §0.5 先例，序列收口时只给末端版本打 tag。本版仍按计划跑完整 release 门。
+- 处置：**接受**。
+
 ## A 类 · 契约违反型（28 项）
 
 | # | 项 | 证据 | 处置 |
@@ -195,6 +202,10 @@
 | A25 | callout 渲染泄漏原始类型关键字（`提示 note 提示`） | `src/editor/longformViews.ts` callout 徽记 | **已修**（v0.10.2 S3-11） |
 | A26 | 右栏 tab 激活态 2px 墨线逃过规则 16（拆成 `border-bottom-color` 声明） | `src/shell/BacklinksPanel.module.css:54`；`check-design-consistency.sh:978` | **已修**（v0.10.2 S3-5 + 规则 16b） |
 | A27 | **CM6 基础主题盖过 editor.css 的单类行规则**：`.ͼN .cm-line { padding: 0 2px 0 6px }` 特异性 (0,2,0)，盖过 `.cm-ink-quote` / `.cm-ink-code-first` / `.cm-ink-code-last` / `.cm-ink-hr` / `.cm-ink-h1/h2/h3` / `.cm-ink-para-end` 的 (0,1,0)——§3.5「引用：左内边距 `--sp-3`」「代码块：`--sp-2` 内边距」「分割线：上下各 1.5em」「列表：左内边距 1.5em」「段距 0.75em」「标题上下边距」在真实浏览器里从未生效（jsdom 不算样式，单测发现不了） | `src/editor/editor.css`；`@codemirror/view` 基础主题 `.cm-line`；实测计算样式 `padding: 0px 6px`（v0.11.20 视觉回归调试态） | **已修**（v0.11.20）：全部行级 `padding` 规则的选择器加 `.cm-line`（列表 / 引用 / 代码块首末行 / 分割线 / 标题三档 / 段落末行），实测计算值：段落末行 `pb=12.75px`（0.75em）、h1 `pb=19.125px`（0.75em×1.5em 字号）、引用 `pl=12px`（`--sp-3`）、分割线 `pt/pb=25.5px`（1.5em）；`listRender.test.ts` 按选择器逐个守住（含「不得回退成单类」反向断言）。列表行的 `padding-bottom` 仍取 0.25em（项间距）——`.cm-line.cm-ink-li` 规则在 `.cm-line.cm-ink-para-end` 之后，同特异度后者胜出 |
+
+| A28 | **交叉引用 span 在实体后漂移**：`scan_crossrefs` 用解码后文本下标 + 节点起点算绝对字节坐标；comrak 合并 Text 节点并把实体解码为更短文本，实体后的 `[@fig:a]` 坐标整体前移，导出 `apply_replacements` 只拦重叠 → 静默改错字节 | `crates/iris-core/src/parser.rs` `collect_dialect_inlines` / `scan_crossrefs`；`crates/iris-core/src/export/filter.rs` `apply_replacements`；`tests/corpus/m3-inline-spans.json` | **已修**（v0.11.21）：Text 节点改扫源切片，端点为 sourcepos +1；导出与语料双侧锁 span |
+| A29 | **转义交叉引用/脚注引用被当成真引用**：`\[@fig:a]` 在 CommonMark 下是字面方括号，内核/编辑器仍解析；内核 span 还偏一，导出残留 `]` | `crates/iris-core/src/parser.rs` `scan_crossrefs`；`src/editor/dialect.ts` `XREF`/`FN_REF`；`tests/corpus/m3-inline-spans.json` | **已修**（v0.11.21）：按 `[` 前连续反斜杠奇偶跳过；`\\[@` 仍是真引用 |
+| A30 | **HTML 合并表命名实体二次转义**：`tableGrid.decodeEntities` 只认 6 个命名实体，`&copy;` 解析后仍是字面，结构命令把 `&` 转成 `&amp;` → 写盘 `&amp;copy;`，不可逆 | `src/editor/tableGrid.ts`；`src/editor/tableCellInline.ts`；`src/editor/htmlEntities.ts` | **已修**（v0.11.21）：表格与单元格共用完整 HTML5 命名实体解码，数字实体越界/NUL fail-closed；往返测试锁二次重写稳定 |
 
 ## B 类 · 文档漂移型（23 必须修 + 8 建议修）
 
@@ -284,6 +295,7 @@
 | C31 | 列表项块身份两侧口径不同：内核把 `ListItem` 当文本块且 `text` 含标记；编辑器 `TEXT_BLOCK_RE` 不含 `ListItem`，靠项内 `Paragraph`——是否造成块边界漂移未对拍 | `crates/iris-core/src/parser.rs:406-411`（`is_text_block` 含 `ListItem`）、`src/editor/blockIds.ts:41`、`:293`；`tests/corpus/block-id-transactions.json` 零列表用例 | 待对拍（不在 v0.11.20 范围）；触发：对拍发现块边界或 ID 落点不一致时按铁律 6 修 |
 | C32 | 导出黄金样例不含列表，三件套对拍不覆盖列表 | `tests/golden/m3-export/fixture.md`（零列表行） | 不做（v0.11.20 导出零改动）；触发：导出过滤器改动列表相关逻辑时 |
 | C33 | 表格源码内 Tab / Shift+Tab 无单元格导航（v0.11.20 起 Tab 在编辑区被缩进命令吞掉，表格内也不跳格） | `src/editor/tableViews.ts`、`src/shell/CellEditor.tsx`（无 Tab 处理） | 不做（v0.11.20 用户裁定）；触发：表格编辑效率成为高频抱怨时 |
+| C34 | `[[wikilink]]` 读取识别与写回标准链接未实现；v0.11.21 只保证已闭合原文不被剥离 | `src/editor/linkCompletion.ts`；`crates/iris-core/src/parser.rs`（comrak wikilinks 未开）；`docs/roadmap.md` 1.x 迁移 | 推 1.x 迁移命令；触发：迁移器开工或用户要求立即读取/转换 |
 
 ## 门禁覆盖盲区（8 项零覆盖 + 缺口）
 

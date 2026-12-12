@@ -366,6 +366,22 @@ describe("表格网格：数字实体往返（v0.5.1 S2-2）", () => {
   it("越界码点 fail-closed（不静默丢内容）", () => {
     expect(() => parseHtml("<table><tr><td>&#999999999;</td></tr></table>")).toThrow();
   });
+
+  it("命名实体完整解码，二次重写不再转义 &（v0.11.21）", () => {
+    const html = "<table><tr><td>&copy; &mdash; &NotEqualTilde;</td></tr></table>";
+    const g = parseHtml(html);
+    expect(g.slot[0][0].anchor.text).toBe("© — ≂̸");
+    const out = toHtml(g);
+    expect(out).not.toContain("&amp;copy;");
+    expect(parseHtml(out).slot[0][0].anchor.text).toBe("© — ≂̸");
+    // 第二次重写逐字节稳定
+    expect(toHtml(parseHtml(out))).toBe(out);
+  });
+
+  it("&#0; / 孤立代理项 fail-closed（不产出 NUL）", () => {
+    expect(() => parseHtml("<table><tr><td>&#0;</td></tr></table>")).toThrow();
+    expect(() => parseHtml("<table><tr><td>&#xD800;</td></tr></table>")).toThrow();
+  });
 });
 
 describe("表格网格：HTML 子集外构造必须拒绝改写（v0.5.1 S2-2）", () => {
