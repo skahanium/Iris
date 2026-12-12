@@ -27,7 +27,7 @@ import { invalidLinks, missingAssets, preserveRaw } from "../linkDisplay";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-/** editor.css 原文（vitest 不处理 CSS 的 `?raw`；jsdom 下 `import.meta.url` 不是 file:，按 cwd 读）。 */
+/** editor.css 原文（测试文件不在 R2/R3 运行时扫描面内；vitest 不处理 CSS 的 `?raw`）。 */
 const editorCss = readFileSync(resolve(process.cwd(), "src/editor/editor.css"), "utf8");
 
 const views: EditorView[] = [];

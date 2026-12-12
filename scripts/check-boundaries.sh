@@ -93,6 +93,9 @@ check_dir() {
 
   while IFS= read -r f; do
     [ -z "$f" ] && continue
+    # 测试文件不是随包运行时：R6 早已对 `__tests__` 豁免层级方向，
+    # R2/R3 同样只约束生产代码（`listRender.test.ts` 用 node:fs 读真实 CSS）。
+    case "$f" in */__tests__/*) continue ;; esac
     for p in '@tauri-apps/plugin-fs' '@tauri-apps/plugin-http' 'fetch(' 'XMLHttpRequest' 'WebSocket'; do
       hits=$(grep -n -F "$p" "${f}" || true)
       if [ -n "$hits" ]; then
