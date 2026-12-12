@@ -1598,7 +1598,7 @@ fn html_table_subset_violation(html: &str) -> Option<String> {
                 if !rest.is_empty() {
                     return Some(format!(
                         "<{name}> 带属性（{}）",
-                        &rest[..rest.len().min(40)]
+                        rest.chars().take(40).collect::<String>()
                     ));
                 }
             }
@@ -1633,7 +1633,7 @@ fn cell_attr_violation(rest: &str) -> Option<String> {
         if i == name_start {
             return Some(format!(
                 "带子集外属性 {}",
-                &rest[name_start..rest.len().min(name_start + 12)]
+                rest[name_start..].chars().take(12).collect::<String>()
             ));
         }
         let name = &rest[name_start..i];

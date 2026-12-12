@@ -58,6 +58,19 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(kinds("$$x$$\n\nbar")).toEqual(["math-block"]);
   });
 
+  it("段落边界：分隔线/Setext/列表/引用/表格/缩进（A3 复审）", () => {
+    const kinds = (src: string) => findLongformRanges(src).map((r) => r.kind);
+    expect(kinds("***\n$$x$$\n^a1b2c")).toEqual(["math-block"]);
+    expect(kinds("Title\n===\n$$x$$\n^a1b2c")).toEqual(["math-block"]);
+    expect(kinds("$$x$$\n***")).toEqual(["math-block"]);
+    expect(kinds("foo\n    $$[@fig:a]$$")).toEqual(["math-display"]);
+    expect(kinds("    $$ x $$\n")).toEqual([]);
+    expect(kinds("- item\n$$x$$")).toEqual(["math-display"]);
+    expect(kinds("> q\n$$x$$")).toEqual(["math-display"]);
+    expect(kinds("| a |\n|---|\n| b |\n$$x$$")).toEqual(["math-display"]);
+    expect(kinds("<div>\n$$x$$\n</div>")).toEqual([]);
+  });
+
   it("行内公式按 comrak 规则：闭 $ 后数字、run>2、单 $ 空白", () => {
     const kinds = (src: string) => findLongformRanges(src).map((r) => r.kind);
     expect(kinds("$x$5")).toEqual([]);

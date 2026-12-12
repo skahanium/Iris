@@ -22,6 +22,11 @@ describe("方言 span 双侧对拍（m3-inline-spans.json）", () => {
     expect(corpus.cases.length).toBe(6);
   });
 
+  it("缩进 4 空格的段落续行仍是 Math display，不误当代码块（A3 复审）", () => {
+    const d = analyzeDialect("foo\n    $$[@fig:a]$$");
+    expect(d.crossrefs).toEqual([]);
+  });
+
   it("表题注在段落续行不计数（D1）", () => {
     const cont = "前言\nTable: 甲 {#tbl:t}\n| x |\n|---|\n| 1 |";
     expect(analyzeDialect(cont).tables).toEqual([]);

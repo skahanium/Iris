@@ -785,10 +785,10 @@
 - 状态：接受（v0.11.23 / M4 打磨补丁）
 - 背景：v0.11.22 交付后复审发现四处新问题：①`inlineCodeRanges` 遇未闭合反引号 run 直接终止全篇扫描，后面的合法代码片段不再掩码；②编辑器行内公式规则与 comrak 分叉（闭 `$` 后数字、单 `$` 空白、`$$$` run）；③单行 `$$x$$` 的块级归属与 v0.11.22 新写的 spec 细则冲突；④导出 HTML 表属性闸门与编辑器 `htmlSubsetViolation` 的 tokenizer 不一致。
 - 决定：
-  - A1：未闭合反引号 run 只跳过自身，继续扫描；用 GFM parser 的 `InlineCode` 区间做小字母表枚举对照。
-  - A3：基线定为「整行仅一个 `$$…$$` 展示式也是 Math 块」，改 spec 措辞，不改块模型；补单行 + trailer 语料。
+  - A1：未闭合反引号 run 只跳过自身，继续扫描；转义反引号按 CommonMark 只跳 1 字符（Lezer 的 InlineCode 在转义邻接处不是 oracle）；用 GFM 对非转义邻接做小字母表枚举，并用 `m3-dialect-structure` 的 comrak 双侧语料锁转义形态。
+  - A3：基线定为「独占一个段落（可带 trailer）且整行仅一个 `$$…$$` 展示式也是 Math 块」，改 spec 措辞，不改块模型；用 GFM Paragraph 边界判定，补单行/两个 display/段落中间/分隔线/Setext 语料。
   - A2：编辑器行内公式按 comrak `scan_to_closing_dollar` 的规则对齐；`$$$` 及以上整段字面量；不跨行。
-  - A4：Rust 与 TS 共用同一套属性 tokenizer；允许 `colspan = 2`，拒绝 `colspan="1 2"`/裸属性。
+  - A4：Rust 与 TS 共用同一套属性 tokenizer；空白只认 ASCII，值只认纯十进制数字；允许 `colspan = 2`，拒绝 `colspan="1 2"`/裸属性/`+2`/`1-2`/NBSP 分隔。
 - 后果：正面 — 修复 v0.11.22 引入的回归，行内公式/属性判定两侧一致；负面 — 行内公式仍限单行（与 comrak 的跨行能力存在已知残余）；`$$$x$$$` 等非规范写法按字面量处理。
 - 可逆性：四项均为独立提交；A1 可回退到旧扫描器，A3 只动 spec，A2/A4 各自可单独 revert。
 - 重估触发：需要行内公式跨行渲染时，先解决 inline widget 跨行装饰限制；需要严格 HTML 属性保真时扩展 HCell。

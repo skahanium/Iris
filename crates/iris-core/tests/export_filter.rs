@@ -556,6 +556,20 @@ fn html_table_attr_tokenizer_matches_editor_rules() {
         "<table><tr><td colspan>A</td></tr></table>\n",
         "<table><tr><td colspan=\"+2\">A</td></tr></table>\n",
         "<table><tr><td colspan=\"1-2\">A</td></tr></table>\n",
+        "<table><tr><td colspan=2\u{a0}rowspan=1>A</td></tr></table>\n",
+    ] {
+        let err = filter_with(ExportTarget::Typst, &root, html, &[]).unwrap_err();
+        assert_eq!(err.code(), "EXPORT_FAILED", "{html}");
+    }
+}
+
+#[test]
+fn html_table_subset_gate_does_not_panic_on_cjk_truncation() {
+    let root = temp_dir("html-subset-cjk");
+    for html in [
+        "<table data-title=\"中文中文中文中文中文中文中文\"><tr><td>x</td></tr></table>\n",
+        "<table><tr><td 备注1中文 colspan=2>x</td></tr></table>\n",
+        "<table><tr><td é中中中é colspan=2>x</td></tr></table>\n",
     ] {
         let err = filter_with(ExportTarget::Typst, &root, html, &[]).unwrap_err();
         assert_eq!(err.code(), "EXPORT_FAILED", "{html}");

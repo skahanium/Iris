@@ -120,6 +120,65 @@
         "block_ids": []
       },
       "comment": "A3：段落中间的 $$x$$ 不是独占段落；内核 Paragraph，编辑器 math-display"
+    },
+    {
+      "name": "math-after-thematic",
+      "source": "***\n$$x$$\n^m4th5\n",
+      "expect": {
+        "math_blocks": [
+          {
+            "from": 4,
+            "to": 9
+          }
+        ],
+        "block_ids": [
+          "m4th5"
+        ]
+      },
+      "comment": "A3：分隔线后独占段落；trailer 仍是 Math 块 ID"
+    },
+    {
+      "name": "math-after-setext",
+      "source": "Title\n===\n$$x$$\n^m4th5\n",
+      "expect": {
+        "math_blocks": [
+          {
+            "from": 10,
+            "to": 15
+          }
+        ],
+        "block_ids": [
+          "m4th5"
+        ]
+      },
+      "comment": "A3：Setext 标题后的独占段落"
+    },
+    {
+      "name": "math-indented-continuation",
+      "source": "foo\n    $$[@fig:a]$$\n",
+      "expect": {
+        "math_blocks": [],
+        "block_ids": []
+      },
+      "comment": "4 空格是段落续行不是缩进代码；Math display 不是块"
+    },
+    {
+      "name": "math-indented-code",
+      "source": "    $$ x $$\n",
+      "expect": {
+        "math_blocks": [],
+        "block_ids": []
+      },
+      "comment": "独立缩进代码块不是公式"
+    },
+    {
+      "name": "math-in-html-block",
+      "source": "<div>\n$$x$$\n</div>\n",
+      "expect": {
+        "math_blocks": [],
+        "block_ids": []
+      },
+      "comment": "HTML 块内的 $$ 不是公式"
     }
   ]
 }

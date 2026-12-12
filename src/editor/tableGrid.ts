@@ -264,16 +264,16 @@ export function htmlSubsetViolation(text: string): string | null {
 function cellAttrViolation(rest: string): string | null {
   let i = 0;
   while (i < rest.length) {
-    while (i < rest.length && /\s/.test(rest[i])) i += 1;
+    while (i < rest.length && /[ \t\n\r\f]/.test(rest[i])) i += 1;
     if (i >= rest.length) break;
     const nameStart = i;
     while (i < rest.length && /[A-Za-z-]/.test(rest[i])) i += 1;
     const name = rest.slice(nameStart, i);
     if (name === "") return `带子集外属性 ${rest.slice(nameStart, nameStart + 12)}`;
-    while (i < rest.length && /\s/.test(rest[i])) i += 1;
+    while (i < rest.length && /[ \t\n\r\f]/.test(rest[i])) i += 1;
     if (rest[i] !== "=") return `属性 ${name} 缺值`;
     i += 1;
-    while (i < rest.length && /\s/.test(rest[i])) i += 1;
+    while (i < rest.length && /[ \t\n\r\f]/.test(rest[i])) i += 1;
     let value: string;
     if (rest[i] === '"' || rest[i] === "'") {
       const quote = rest[i];
@@ -284,7 +284,7 @@ function cellAttrViolation(rest: string): string | null {
       i = end + 1;
     } else {
       const start = i;
-      while (i < rest.length && !/\s/.test(rest[i])) i += 1;
+      while (i < rest.length && !/[ \t\n\r\f]/.test(rest[i])) i += 1;
       value = rest.slice(start, i);
     }
     if (!HTML_SUBSET_CELL_ATTRS.has(name.toLowerCase())) {

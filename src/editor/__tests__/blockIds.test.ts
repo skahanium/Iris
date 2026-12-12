@@ -59,6 +59,13 @@ describe("blockIds 纯函数", () => {
   // v0.11.4 之前 `prevSiblingName` 跟踪的是「DFS 先序上一个进入的节点」，围栏代码块的
   // 末节点是 CodeMark、表格是 TableDelimiter，都不在 NON_TEXT_ANCESTORS 里，于是 5 类
   // trailer 只有 HTML 会触发——这条断言当时会红。
+  it("分隔线/Setext 后独占段落的 $$x$$ trailer 仍是 ID（A3 复审）", () => {
+    for (const src of ["***\n$$x$$\n^a1b2c\n", "Title\n===\n$$x$$\n^a1b2c\n"]) {
+      const scan = scanBlocks(src);
+      expect(scan.trailers.map((t) => t.id), src).toEqual(["a1b2c"]);
+    }
+  });
+
   it("多行公式块后的 ^id 按 trailer 处理（v0.11.22 / comrak MathBlock）", () => {
     const src = "$$\na\n\nb\n$$\n^m4th5\n";
     const scan = scanBlocks(src);

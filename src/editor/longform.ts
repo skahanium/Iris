@@ -1,3 +1,5 @@
+import { gfmParser } from "./markdownParser";
+
 // M3 S3：长文组件（公式 / mermaid）的区间识别（编辑器装饰层共用）。
 //
 // 与内核语义同口径（spec §2.7）：围栏代码整体跳过（mermaid 围栏除外——
@@ -56,6 +58,25 @@ function maskInlineCode(chars: string[], text: string): void {
 export function findLongformRanges(text: string): LongformRange[] {
   const chars = text.split("");
   const out: LongformRange[] = [];
+  // 只在含 `$` 时解析：公式需要真实 Paragraph/CodeBlock 边界（A3），
+  // 纯 mermaid 文档不付这次 parse 的成本。
+  const tree = text.includes("$") ? gfmParser.parse(text) : null;
+  const paragraphs: Array<{ from: number; to: number }> = [];
+  const codeBlocks: Array<[number, number]> = [];
+  if (tree) {
+    tree.iterate({
+      enter: (node) => {
+        if (node.name === "Paragraph") paragraphs.push({ from: node.from, to: node.to });
+        else if (
+          node.name === "FencedCode" ||
+          node.name === "CodeBlock" ||
+          node.name === "HTMLBlock"
+        ) {
+          codeBlocks.push([node.from, node.to]);
+        }
+      },
+    });
+  }
 
   // —— 第一遍：围栏。mermaid 收集区间并对内掩码；其余整段掩码 ——
   {
@@ -105,28 +126,9 @@ export function findLongformRanges(text: string): LongformRange[] {
     }
   }
 
-  // 缩进代码块（4 空格 / tab，起始于空行或文首）对数学扫描不可见。
-  // v0.11.23：此前 `    $$ x $$` 会被第三遍当成行内 display；comrak 是 CodeBlock。
-  {
-    const lines = text.split("\n");
-    let offset = 0;
-    let inCode = false;
-    for (const line of lines) {
-      const blank = line.trim() === "";
-      const indent = indentColumns(line.slice(0, line.length - line.trimStart().length));
-      if (!inCode) {
-        if (!blank && indent >= 4) inCode = true;
-      }
-      if (inCode) {
-        if (blank || indent >= 4) {
-          maskRange(chars, offset, offset + line.length);
-        } else {
-          inCode = false;
-        }
-      }
-      offset += line.length + 1;
-    }
-  }
+  // 代码块（围栏 / 缩进）对数学扫描不可见；用 GFM 树的真实 CodeBlock 区间，
+  // 不再用“4 空格”启发式（缩进代码不能打断段落，见 v0.11.23 复审）。
+  for (const [from, to] of codeBlocks) maskRange(chars, from, to);
 
   maskInlineCode(chars, text);
 
@@ -136,8 +138,6 @@ export function findLongformRanges(text: string): LongformRange[] {
     const lines = masked1.split("\n");
     let lineStart = 0;
     let open: { from: number; contentFrom: number } | null = null;
-    const startsBlock = (line: string): boolean =>
-      /^(#{1,6}(?:\s|$)|[-*+]\s|\d+[.)]\s|>|```|~~~|\||<)/.test(line.trim());
     for (let idx = 0; idx < lines.length; idx += 1) {
       const line = lines[idx];
       const rawLine = text.slice(lineStart, lineStart + line.length);
@@ -171,27 +171,24 @@ export function findLongformRanges(text: string): LongformRange[] {
           !inner.includes("$$");
         const fence = trimmed === "$$";
         if (singleLine) {
-          // v0.11.23 A3：只有「独占一个段落」的一行展示式才是 Math 块。
-          // `foo\n$$x$$\nbar` / `$$a$$ text $$b$$` 交给第三遍按 display 行内处理。
-          const prev = lines[idx - 1];
-          const next = lines[idx + 1];
-          const prevBoundary = idx === 0 || prev.trim() === "" || startsBlock(prev);
-          const nextTrim = next?.trim() ?? "";
-          const nextBoundary =
-            idx === lines.length - 1 ||
-            nextTrim === "" ||
-            startsBlock(next) ||
-            /^\^[a-z0-9]{5}$/.test(nextTrim);
-          if (prevBoundary && nextBoundary) {
-            const from = lineStart;
-            const to = lineStart + rawLine.length;
+          // v0.11.23 A3：用 GFM 树的真实 Paragraph 边界判断「独占一个段落」
+          // （可带行尾 `^id`）。启发式的前后行正则无法表达 Setext/分隔线/
+          // lazy continuation，复审用 593 个上下文组合抓到了 70 个回归。
+          const contentFrom = lineStart + lead;
+          const lineTo = lineStart + rawLine.trimEnd().length;
+          const para = paragraphs.find((p) => p.from === contentFrom && p.to >= lineTo);
+          const rest = para ? text.slice(lineTo, para.to).trim() : null;
+          const standalone =
+            para !== undefined &&
+            (rest === "" || /^\^[a-z0-9]{5}$/.test(rest ?? ""));
+          if (standalone) {
             out.push({
               kind: "math-block",
-              from,
-              to,
+              from: contentFrom,
+              to: lineTo,
               tex: text.slice(lineStart + line.indexOf("$$") + 2, lineStart + line.lastIndexOf("$$")).trim(),
             });
-            maskRange(chars, from, to);
+            maskRange(chars, contentFrom, lineTo);
           }
         } else if (fence) {
           open = {
