@@ -71,6 +71,16 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(kinds("<div>\n$$x$$\n</div>")).toEqual([]);
   });
 
+  it("空白/注释/脚注边界（第三轮复审）", () => {
+    expect(findLongformRanges("  $$x$$\n")[0]).toMatchObject({ kind: "math-block", from: 2, to: 7 });
+    expect(findLongformRanges("$$x$$  \n")[0]).toMatchObject({ kind: "math-block", from: 0, to: 7 });
+    expect(findLongformRanges("  $$\na\n$$\n")[0]).toMatchObject({ kind: "math-block", from: 2, to: 9 });
+    expect(findLongformRanges("<!-- c\n$$x$$\n-->")).toEqual([]);
+    expect(findLongformRanges("<?php\n$$x$$\n?>")).toEqual([]);
+    expect(findLongformRanges("$$x$$\n[^1]: note")[0]).toMatchObject({ kind: "math-block" });
+    expect(findLongformRanges("[^1]: note\n$$x$$").some((r) => r.kind === "math-block")).toBe(false);
+  });
+
   it("行内公式按 comrak 规则：闭 $ 后数字、run>2、单 $ 空白", () => {
     const kinds = (src: string) => findLongformRanges(src).map((r) => r.kind);
     expect(kinds("$x$5")).toEqual([]);

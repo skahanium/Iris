@@ -70,7 +70,9 @@ export function findLongformRanges(text: string): LongformRange[] {
         else if (
           node.name === "FencedCode" ||
           node.name === "CodeBlock" ||
-          node.name === "HTMLBlock"
+          node.name === "HTMLBlock" ||
+          node.name === "CommentBlock" ||
+          node.name === "ProcessingInstructionBlock"
         ) {
           codeBlocks.push([node.from, node.to]);
         }
@@ -178,21 +180,29 @@ export function findLongformRanges(text: string): LongformRange[] {
           const lineTo = lineStart + rawLine.trimEnd().length;
           const para = paragraphs.find((p) => p.from === contentFrom && p.to >= lineTo);
           const rest = para ? text.slice(lineTo, para.to).trim() : null;
+          const isFootnoteDef = (lineText: string): boolean =>
+            /^ {0,3}\[\^[^\]]+\]:/.test(lineText);
+          const prevIsFootnote = idx > 0 && isFootnoteDef(lines[idx - 1]);
+          const restIsFootnote = rest !== null && isFootnoteDef(rest);
           const standalone =
             para !== undefined &&
-            (rest === "" || /^\^[a-z0-9]{5}$/.test(rest ?? ""));
+            !prevIsFootnote &&
+            (rest === "" || /^\^[a-z0-9]{5}$/.test(rest ?? "") || restIsFootnote);
           if (standalone) {
+            // 无 trailer 时内核 Math 含尾随空白；有 trailer 时到内容末。
+            const to = rest === "" ? lineStart + rawLine.length : lineTo;
             out.push({
               kind: "math-block",
               from: contentFrom,
-              to: lineTo,
+              to,
               tex: text.slice(lineStart + line.indexOf("$$") + 2, lineStart + line.lastIndexOf("$$")).trim(),
             });
-            maskRange(chars, contentFrom, lineTo);
+            maskRange(chars, contentFrom, to);
           }
         } else if (fence) {
           open = {
-            from: lineStart,
+            // 缩进 fence 的块起点跟内核一致取首非空字符，而不是行首。
+            from: lineStart + lead,
             contentFrom: lineStart + line.indexOf("$$") + 2,
           };
         }

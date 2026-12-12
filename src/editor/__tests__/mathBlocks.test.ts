@@ -20,7 +20,7 @@ const corpus = JSON.parse(corpusRaw) as { version: number; cases: CorpusCase[] }
 describe("公式块双侧对拍（m3-math-blocks.json）", () => {
   it("语料规模", () => {
     expect(corpus.version).toBe(1);
-    expect(corpus.cases.length).toBe(15);
+    expect(corpus.cases.length).toBe(22);
   });
 
   for (const c of corpus.cases) {

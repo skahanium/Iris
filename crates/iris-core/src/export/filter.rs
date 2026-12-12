@@ -1592,7 +1592,7 @@ fn html_table_subset_violation(html: &str) -> Option<String> {
             i += 1;
             continue;
         };
-        let rest = html[j..end].trim();
+        let rest = html[j..end].trim_matches(|c: char| c.is_ascii_whitespace());
         match name.as_str() {
             "table" | "tr" => {
                 if !rest.is_empty() {

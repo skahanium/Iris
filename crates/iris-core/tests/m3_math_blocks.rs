@@ -16,7 +16,7 @@ fn math_block_corpus_matches_kernel() {
     let raw = fs::read_to_string(repo_file("tests/corpus/m3-math-blocks.json")).unwrap();
     let corpus: serde_json::Value = serde_json::from_str(&raw).unwrap();
     let cases = corpus["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 15, "语料缩水必须被拦");
+    assert_eq!(cases.len(), 22, "语料缩水必须被拦");
 
     for case in cases {
         let name = case["name"].as_str().unwrap();

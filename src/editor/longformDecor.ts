@@ -159,11 +159,15 @@ function buildState(
   for (const r of ranges) {
     // 标记显隐：严格重叠才算「进入」——光标紧贴区间边界不塌陷
     if (sel.from < r.to && sel.to > r.from) continue;
+    const block = r.kind === "math-block" || r.kind === "mermaid";
+    // block widget 必须吸附到整行，否则前导/尾随空白会多渲染一条空行。
+    const from = block ? state.doc.lineAt(r.from).from : r.from;
+    const to = block ? state.doc.lineAt(r.to).to : r.to;
     const deco = Decoration.replace({
       widget: widgetFor(r, theme),
-      block: r.kind === "math-block" || r.kind === "mermaid",
+      block,
     });
-    decos.push(deco.range(r.from, r.to));
+    decos.push(deco.range(from, to));
     if (r.kind === "math-inline") atomic.push(deco.range(r.from, r.to));
   }
   return {
