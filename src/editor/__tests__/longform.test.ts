@@ -48,6 +48,18 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(rs.filter((r) => r.kind === "math-block")).toHaveLength(0);
   });
 
+  it("行内公式按 comrak 规则：闭 $ 后数字、run>2、单 $ 空白", () => {
+    const kinds = (src: string) => findLongformRanges(src).map((r) => r.kind);
+    expect(kinds("$x$5")).toEqual([]);
+    expect(kinds("$$$x$$$")).toEqual([]);
+    expect(kinds("$ x$")).toEqual([]);
+    expect(kinds("$x $")).toEqual([]);
+    expect(kinds("a $$ x $$ b")).toEqual(["math-display"]);
+    expect(kinds("$x$")).toEqual(["math-inline"]);
+    // `$x$$` 只消费前一个闭 `$`，剩余 `$` 是字面量
+    expect(findLongformRanges("$x$$")[0]).toMatchObject({ kind: "math-inline", to: 3 });
+  });
+
   it("块级 fence 与 comrak 同口径：空行合法、缩进≥4 / $$$ 不是公式", () => {
     const blank = findLongformRanges("$$\na\n\nb\n$$\n").filter((r) => r.kind === "math-block");
     expect(blank).toHaveLength(1);

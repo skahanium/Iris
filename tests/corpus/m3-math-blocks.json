@@ -86,6 +86,22 @@
         "block_ids": []
       },
       "comment": "缩进 ≥4 是缩进代码，不是公式"
+    },
+    {
+      "name": "math-single-line-trailer",
+      "source": "$$x$$\n^a1b2c\n",
+      "expect": {
+        "math_blocks": [
+          {
+            "from": 0,
+            "to": 5
+          }
+        ],
+        "block_ids": [
+          "a1b2c"
+        ]
+      },
+      "comment": "v0.11.23 基线：整行仅一个 $$…$$ 仍是 Math 块，^id 仍挂在它后面"
     }
   ]
 }

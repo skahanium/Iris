@@ -778,3 +778,17 @@
 - 后果：正面 — 多行 Math 块/块 ID 两侧一致；空行公式不再被拆；导出不再产出缺 caption 的表。负面 — `math_dollars` 同时启用行内 `$…$`，需用 `findLongformRanges` 在方言扫描里掩码 math 区间；带 `<caption>` 的旧表会导出失败，需用户精简或等后续保真。
 - 可逆性：关闭两个 comrak 选项并恢复旧 `is_math_block` 即回退 Math 块；导出闸门是独立函数。
 - 重估触发：用户需要 `<caption>` 保真时扩展 HCell/表模型；comrak math 行为升级时重跑语料。
+
+## ADR-0042 · v0.11.22 回归收口：代码区间、行内公式、表单基线、属性 tokenizer
+
+- 日期：2026-12-12
+- 状态：接受（v0.11.23 / M4 打磨补丁）
+- 背景：v0.11.22 交付后复审发现四处新问题：①`inlineCodeRanges` 遇未闭合反引号 run 直接终止全篇扫描，后面的合法代码片段不再掩码；②编辑器行内公式规则与 comrak 分叉（闭 `$` 后数字、单 `$` 空白、`$$$` run）；③单行 `$$x$$` 的块级归属与 v0.11.22 新写的 spec 细则冲突；④导出 HTML 表属性闸门与编辑器 `htmlSubsetViolation` 的 tokenizer 不一致。
+- 决定：
+  - A1：未闭合反引号 run 只跳过自身，继续扫描；用 GFM parser 的 `InlineCode` 区间做小字母表枚举对照。
+  - A3：基线定为「整行仅一个 `$$…$$` 展示式也是 Math 块」，改 spec 措辞，不改块模型；补单行 + trailer 语料。
+  - A2：编辑器行内公式按 comrak `scan_to_closing_dollar` 的规则对齐；`$$$` 及以上整段字面量；不跨行。
+  - A4：Rust 与 TS 共用同一套属性 tokenizer；允许 `colspan = 2`，拒绝 `colspan="1 2"`/裸属性。
+- 后果：正面 — 修复 v0.11.22 引入的回归，行内公式/属性判定两侧一致；负面 — 行内公式仍限单行（与 comrak 的跨行能力存在已知残余）；`$$$x$$$` 等非规范写法按字面量处理。
+- 可逆性：四项均为独立提交；A1 可回退到旧扫描器，A3 只动 spec，A2/A4 各自可单独 revert。
+- 重估触发：需要行内公式跨行渲染时，先解决 inline widget 跨行装饰限制；需要严格 HTML 属性保真时扩展 HCell。

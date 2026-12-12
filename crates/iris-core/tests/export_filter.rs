@@ -541,3 +541,21 @@ fn html_table_subset_outside_constructs_fail_explicitly() {
         assert!(msg.contains("HTML 表格含导出不支持的构造"), "{tag}: {msg}");
     }
 }
+
+#[test]
+fn html_table_attr_tokenizer_matches_editor_rules() {
+    let root = temp_dir("html-attr-tokenizer");
+    // 空白变体合法，两侧都必须放行
+    let ok = "<table><tr><td colspan = 2>A</td></tr></table>\n";
+    let out = filter(ExportTarget::Typst, &root, ok);
+    assert!(out.contains("colspan: 2"), "{out}");
+
+    // 非单个整数 / 裸属性：两侧都拒绝
+    for html in [
+        "<table><tr><td colspan=\"1 2\">A</td></tr></table>\n",
+        "<table><tr><td colspan>A</td></tr></table>\n",
+    ] {
+        let err = filter_with(ExportTarget::Typst, &root, html, &[]).unwrap_err();
+        assert_eq!(err.code(), "EXPORT_FAILED", "{html}");
+    }
+}

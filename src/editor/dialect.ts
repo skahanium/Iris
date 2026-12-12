@@ -213,12 +213,17 @@ function isEscaped(text: string, index: number): boolean {
 /** 全篇行内代码区间（v0.11.22，D3）：N 个反引号开启、恰好 N 个闭合，可跨行；
  *  转义的反引号不开片段。与 `longform.ts` 的兜底正则同语义，这里用显式状态机
  *  以免正则跨围栏误配。 */
-function inlineCodeRanges(text: string): Array<[number, number]> {
+export function inlineCodeRanges(text: string): Array<[number, number]> {
   const out: Array<[number, number]> = [];
   let i = 0;
   while (i < text.length) {
-    if (text[i] !== "`" || isEscaped(text, i)) {
+    if (text[i] !== "`") {
       i += 1;
+      continue;
+    }
+    if (isEscaped(text, i)) {
+      // 反斜杠转义的是整个反引号 run（GFM 实测 `\``a` 不产 InlineCode）。
+      while (i < text.length && text[i] === "`") i += 1;
       continue;
     }
     let n = 0;
@@ -238,7 +243,12 @@ function inlineCodeRanges(text: string): Array<[number, number]> {
       }
       j += run;
     }
-    if (close < 0) break;
+    if (close < 0) {
+      // 未闭合 run 按字面量处理：只跳过自身，后续不同长度的 run 仍可开代码片段。
+      // v0.11.23：此前直接 break，会把全篇扫描终止，导致后面的代码片段不再掩码。
+      i += n;
+      continue;
+    }
     out.push([i, close]);
     i = close;
   }

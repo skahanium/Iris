@@ -139,7 +139,8 @@ export function findLongformRanges(text: string): LongformRange[] {
         const singleLine =
           trimmed.length > 4 &&
           trimmed.endsWith("$$") &&
-          trimmed[2] !== "$";
+          trimmed[2] !== "$" &&
+          trimmed[trimmed.length - 3] !== "$";
         const fence = trimmed === "$$";
         if (singleLine) {
           // 单行展示式：整行为块级；行中则为行内展示（math-display）
@@ -173,50 +174,86 @@ export function findLongformRanges(text: string): LongformRange[] {
     }
   }
 
-  // —— 第三遍：行内公式（掩码文本上定位，回原文取 tex）；同行 `$$…$$` 为展示式 ——
+  // —— 第三遍：行内公式（按 comrak `handle_dollars` 的规则，v0.11.23）——
+  //
+  // comrak 的实际规则（`parser/inlines.rs::scan_to_closing_dollar`）：
+  // - 开 / 闭 `$` 的 run 长度 > 2 → 整段字面量，不从第二个 `$` 开始切；
+  // - 只有单 `$` 才检查「开 `$` 后 / 闭 `$` 前不得空白」「闭 `$` 后不得是数字」；
+  // - 闭合 run 取前 n 个 `$`（`$x$$` 在第一个 `$` 闭合并留下一个）。
+  // 整行 `$$…$$` 已在第二遍作为块级消费并掩码；这里只处理行内形态。
   const masked = chars.join("");
-  for (let i = 0; i < masked.length - 1; i++) {
-    if (masked[i] !== "$") continue;
-    // `\$` 是字面量货币符号，不是定界符
-    if (isEscaped(masked, i)) continue;
-    if (masked[i + 1] === "$") {
-      // 同行展示式 `$$…$$`（整行形态已在第二遍消费并掩码，不会走到这里）
-      const close = masked.indexOf("$$", i + 2);
-      if (
-        close > i + 2 &&
-        !isEscaped(masked, close) &&
-        !masked.slice(i, close + 2).includes("\n") &&
-        !/\s/.test(masked[i + 2]) &&
-        !/\s/.test(masked[close - 1])
-      ) {
-        out.push({
-          kind: "math-display",
-          from: i,
-          to: close + 2,
-          tex: text.slice(i + 2, close).trim(),
-        });
-        i = close + 1;
+  function scanInlineMath(): void {
+    let i = 0;
+    while (i < masked.length) {
+      if (masked[i] !== "$" || isEscaped(masked, i)) {
+        i += 1;
+        continue;
       }
-      continue;
-    }
-    const next = masked[i + 1];
-    if (next === undefined || /\s/.test(next)) continue;
-    for (let j = i + 2; j < masked.length; j++) {
-      if (masked[j] === "\n") break;
-      if (masked[j] !== "$") continue;
-      if (isEscaped(masked, j)) continue;
-      if (masked[j + 1] === "$") continue;
-      if (/\s/.test(masked[j - 1])) continue;
+      let n = 0;
+      while (masked[i + n] === "$") n += 1;
+      if (n > 2) {
+        // 整个 run 是字面量；不能从内部再切一个 `$`。
+        i += n;
+        continue;
+      }
+      if (n === 1) {
+        const afterOpen = masked[i + 1];
+        if (afterOpen === undefined || /\s/.test(afterOpen)) {
+          i += 1;
+          continue;
+        }
+      }
+      let j = i + n;
+      let closed = -1;
+      let aborted = false;
+      while (j < masked.length) {
+        if (masked[j] === "\n") break; // 编辑器不支持跨行行内公式（见下方契约）
+        if (masked[j] !== "$") {
+          j += 1;
+          continue;
+        }
+        if (isEscaped(masked, j)) {
+          j += 1;
+          continue;
+        }
+        let run = 0;
+        while (masked[j + run] === "$") run += 1;
+        if (n === 1 && /\s/.test(masked[j - 1])) {
+          aborted = true;
+          break;
+        }
+        if (run < n) {
+          j += run;
+          continue;
+        }
+        // comrak 只取前 n 个闭合 `$`，run 多出来的留给后续。
+        if (n === 1) {
+          const afterClose = masked[j + 1];
+          if (afterClose !== undefined && /\d/.test(afterClose)) {
+            aborted = true;
+            break;
+          }
+        }
+        if (j + n - i >= 2 * n + 1) {
+          closed = j + n;
+          break;
+        }
+        j += n;
+      }
+      if (aborted || closed < 0) {
+        i += n;
+        continue;
+      }
       out.push({
-        kind: "math-inline",
+        kind: n === 1 ? "math-inline" : "math-display",
         from: i,
-        to: j + 1,
-        tex: text.slice(i + 1, j),
+        to: closed,
+        tex: text.slice(i + n, closed - n).trim(),
       });
-      i = j;
-      break;
+      i = closed;
     }
   }
+  scanInlineMath();
 
   out.sort((a, b) => a.from - b.from || a.to - b.to);
   // 排除重叠（块级公式区间内的行内误报已被掩码链路排除；此处兜底）

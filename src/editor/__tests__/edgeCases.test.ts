@@ -29,6 +29,11 @@ describe("方言 span 双侧对拍（m3-inline-spans.json）", () => {
     expect(analyzeDialect(own).tables).toHaveLength(1);
   });
 
+  it("未闭合反引号 run 之后的代码仍被掩码（A1）", () => {
+    const d = analyzeDialect("`` unclosed\n`code [@fig:a]` 后 [@fig:b]");
+    expect(d.crossrefs.map((r) => r.targetId)).toEqual(["b"]);
+  });
+
   it("跨行行内代码内的交叉引用不解析（D3）", () => {
     const d = analyzeDialect("`code\n[@fig:a]`\n");
     expect(d.crossrefs).toEqual([]);

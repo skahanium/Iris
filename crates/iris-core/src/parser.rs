@@ -947,7 +947,13 @@ impl<'a> Ctx<'a> {
 
 fn is_math_block(text: &str) -> bool {
     let t = text.trim();
-    t.len() >= 4 && t.starts_with("$$") && t.ends_with("$$")
+    let b = t.as_bytes();
+    t.len() >= 4
+        && b.starts_with(b"$$")
+        && b.ends_with(b"$$")
+        // 开 / 闭各恰好两个 `$`：`$$$x$$$` / `$$x$$$` / `$$$x$$` 不是块。
+        && b.get(2) != Some(&b'$')
+        && b.get(t.len() - 3) != Some(&b'$')
 }
 
 // ==================== M3 S1 方言识别（spec §2.7，契约 v0.33） ====================
@@ -1941,6 +1947,34 @@ $$"
             doc.blocks[0].block_id.as_ref().map(|i| i.id.as_str()),
             Some("a1b2c")
         );
+    }
+
+    #[test]
+    fn inline_math_rules_match_comrak_1_2() {
+        use comrak::Arena;
+        use comrak::nodes::NodeValue;
+        let counts = |src: &str| -> (usize, usize) {
+            let arena = Arena::new();
+            let root = comrak::parse_document(&arena, src, &comrak_options());
+            let mut inline = 0;
+            let mut display = 0;
+            for node in root.descendants() {
+                if let NodeValue::Math(m) = &node.data.borrow().value {
+                    if m.display_math {
+                        display += 1;
+                    } else {
+                        inline += 1;
+                    }
+                }
+            }
+            (inline, display)
+        };
+        assert_eq!(counts("$x$"), (1, 0));
+        assert_eq!(counts("$x$5"), (0, 0), "闭 $ 后数字不是公式");
+        assert_eq!(counts("a $$ x $$ b"), (0, 1), "双 $ 允许内部空白");
+        assert_eq!(counts("$$$x$$$"), (0, 0), "run > 2 是字面量");
+        assert_eq!(counts("$ x$"), (0, 0), "开 $ 后空白");
+        assert_eq!(counts("$x $"), (0, 0), "闭 $ 前空白");
     }
 
     #[test]

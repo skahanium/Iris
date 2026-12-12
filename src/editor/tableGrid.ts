@@ -253,11 +253,44 @@ export function htmlSubsetViolation(text: string): string | null {
     if (attrs !== "") return `<${m[1].toLowerCase()}> 带属性（${attrs.slice(0, 40)}）`;
   }
   for (const m of text.matchAll(/<\s*(td|th)\b([^>]*)>/gi)) {
-    for (const a of m[2].matchAll(/([a-zA-Z-]+)\s*=/g)) {
-      if (!HTML_SUBSET_CELL_ATTRS.has(a[1].toLowerCase())) {
-        return `<${m[1].toLowerCase()}> 带子集外属性 ${a[1]}`;
-      }
+    const bad = cellAttrViolation(m[2]);
+    if (bad) return `<${m[1].toLowerCase()}> ${bad}`;
+  }
+  return null;
+}
+
+/** `<td|th>` 属性 tokenizer（与导出 filter.rs 的 gate 同口径）。
+ *  允许 `colspan = 2` 的空白；`colspan="1 2"` / 裸 `colspan` 都拒绝。 */
+function cellAttrViolation(rest: string): string | null {
+  let i = 0;
+  while (i < rest.length) {
+    while (i < rest.length && /\s/.test(rest[i])) i += 1;
+    if (i >= rest.length) break;
+    const nameStart = i;
+    while (i < rest.length && /[A-Za-z-]/.test(rest[i])) i += 1;
+    const name = rest.slice(nameStart, i);
+    if (name === "") return `带子集外属性 ${rest.slice(nameStart, nameStart + 12)}`;
+    while (i < rest.length && /\s/.test(rest[i])) i += 1;
+    if (rest[i] !== "=") return `属性 ${name} 缺值`;
+    i += 1;
+    while (i < rest.length && /\s/.test(rest[i])) i += 1;
+    let value = "";
+    if (rest[i] === '"' || rest[i] === "'") {
+      const quote = rest[i];
+      i += 1;
+      const end = rest.indexOf(quote, i);
+      if (end < 0) return `属性 ${name} 引号未闭合`;
+      value = rest.slice(i, end);
+      i = end + 1;
+    } else {
+      const start = i;
+      while (i < rest.length && !/\s/.test(rest[i])) i += 1;
+      value = rest.slice(start, i);
     }
+    if (!HTML_SUBSET_CELL_ATTRS.has(name.toLowerCase())) {
+      return `带子集外属性 ${name}`;
+    }
+    if (!/^[+-]?\d+$/.test(value)) return `属性 ${name} 值非法：${value}`;
   }
   return null;
 }

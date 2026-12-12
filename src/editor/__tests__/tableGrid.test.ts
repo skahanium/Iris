@@ -393,6 +393,14 @@ describe("表格网格：HTML 子集外构造必须拒绝改写（v0.5.1 S2-2）
   // parseHtmlRow 用 stripTags 剥掉内嵌标签——对这样一张表执行任何结构命令都会整块
   // 重写并**静默丢弃** caption / colgroup / thead / tbody / 属性 / 单元格内联标签。
   // spec §2.7：「任何会丢失合并或表结构的转换必须拒绝执行并保持原形态」。
+  it("单元格属性 tokenizer 与导出同口径（v0.11.23 / A4）", () => {
+    expect(htmlSubsetViolation('<table><tr><td colspan = 2>x</td></tr></table>')).toBeNull();
+    expect(htmlSubsetViolation("<table><tr><td colspan='2'>x</td></tr></table>")).toBeNull();
+    expect(htmlSubsetViolation('<table><tr><td colspan="1 2">x</td></tr></table>')).not.toBeNull();
+    expect(htmlSubsetViolation("<table><tr><td colspan>x</td></tr></table>")).not.toBeNull();
+    expect(htmlSubsetViolation('<table><tr><td align="right">x</td></tr></table>')).not.toBeNull();
+  });
+
   it("子集内的表不报违规", () => {
     expect(
       htmlSubsetViolation(

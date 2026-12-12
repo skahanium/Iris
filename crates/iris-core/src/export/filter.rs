@@ -1603,18 +1603,80 @@ fn html_table_subset_violation(html: &str) -> Option<String> {
                 }
             }
             "td" | "th" => {
-                for a in rest.split_ascii_whitespace() {
-                    let attr = a.split('=').next().unwrap_or(a).trim();
-                    if !attr.is_empty()
-                        && !matches!(attr.to_ascii_lowercase().as_str(), "colspan" | "rowspan")
-                    {
-                        return Some(format!("<{name}> 带子集外属性 {attr}"));
-                    }
+                if let Some(reason) = cell_attr_violation(rest) {
+                    return Some(format!("<{name}> {reason}"));
                 }
             }
             _ => return Some(format!("含子集外标签 <{name}>")),
         }
         i = end + 1;
+    }
+    None
+}
+
+/// `<td|th>` 属性 tokenizer（与 `src/editor/tableGrid.ts::cellAttrViolation` 同口径）：
+/// 允许 `colspan = 2` 的空白；`colspan="1 2"` 与裸 `colspan` 都拒绝。
+fn cell_attr_violation(rest: &str) -> Option<String> {
+    let b = rest.as_bytes();
+    let mut i = 0usize;
+    while i < b.len() {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= b.len() {
+            break;
+        }
+        let name_start = i;
+        while i < b.len() && (b[i].is_ascii_alphabetic() || b[i] == b'-') {
+            i += 1;
+        }
+        if i == name_start {
+            return Some(format!(
+                "带子集外属性 {}",
+                &rest[name_start..rest.len().min(name_start + 12)]
+            ));
+        }
+        let name = &rest[name_start..i];
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if b.get(i) != Some(&b'=') {
+            return Some(format!("属性 {name} 缺值"));
+        }
+        i += 1;
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let value;
+        if matches!(b.get(i), Some(b'"') | Some(b'\'')) {
+            let quote = b[i];
+            i += 1;
+            let start = i;
+            while i < b.len() && b[i] != quote {
+                i += 1;
+            }
+            if i >= b.len() {
+                return Some(format!("属性 {name} 引号未闭合"));
+            }
+            value = &rest[start..i];
+            i += 1;
+        } else {
+            let start = i;
+            while i < b.len() && !b[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            value = &rest[start..i];
+        }
+        if !matches!(name.to_ascii_lowercase().as_str(), "colspan" | "rowspan") {
+            return Some(format!("带子集外属性 {name}"));
+        }
+        if value.is_empty()
+            || !value
+                .bytes()
+                .all(|c| c.is_ascii_digit() || c == b'+' || c == b'-')
+        {
+            return Some(format!("属性 {name} 值非法：{value}"));
+        }
     }
     None
 }
