@@ -554,6 +554,8 @@ fn html_table_attr_tokenizer_matches_editor_rules() {
     for html in [
         "<table><tr><td colspan=\"1 2\">A</td></tr></table>\n",
         "<table><tr><td colspan>A</td></tr></table>\n",
+        "<table><tr><td colspan=\"+2\">A</td></tr></table>\n",
+        "<table><tr><td colspan=\"1-2\">A</td></tr></table>\n",
     ] {
         let err = filter_with(ExportTarget::Typst, &root, html, &[]).unwrap_err();
         assert_eq!(err.code(), "EXPORT_FAILED", "{html}");

@@ -170,7 +170,7 @@
 - **代价**：v0.11.20 与 v0.11.21 都还没有独立 release 证据；按 §0.5 先例，序列收口时只给末端版本打 tag。本版仍按计划跑完整 release 门。
 - 处置：**接受**。
 
-## A 类 · 契约违反型（39 项）
+## A 类 · 契约违反型（40 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -212,10 +212,11 @@
 | A33 | **跨行行内代码第二行仍扫方言**：编辑器按单行掩码，`` `代码\n[@fig:a]` `` 在第二行渲染交叉引用 | `src/editor/dialect.ts` `maskInlineCode` | **已修**（v0.11.22）：全文 `inlineCodeRanges` + 按行掩码；结构语料加跨行用例 |
 | A34 | **导出 HTML 表子集外构造静默丢内容**：`<caption>`/`<colgroup>`/内嵌标签/属性被剥掉；命名实体只解少量、`&#0;` 产 NUL | `crates/iris-core/src/export/filter.rs`；`src/editor/tableGrid.ts`；`src/editor/htmlEntities.ts` | **已修**（v0.11.22）：导出侧子集闸门显式失败；Rust 用 `entities` 全表，数字实体越界/NUL 失败；`html_table_full_named_entities...` 锁定 |
 
-| A35 | **v0.11.22 回归：未闭合反引号 run 终止全篇代码掩码**：`inlineCodeRanges` 在无等长闭合串时 `break`，其后合法代码片段不再掩码；正是 A33 要消除的分叉 | `src/editor/dialect.ts` `inlineCodeRanges`；`src/editor/__tests__/inlineCodeRanges.test.ts` | **已修**（v0.11.23）：未匹配 run 只跳过自身；GFM `InlineCode` 小字母表枚举对拍 |
+| A35 | **v0.11.22 回归：未闭合反引号 run 终止全篇代码掩码**：`inlineCodeRanges` 在无等长闭合串时 `break`，其后合法代码片段不再掩码；正是 A33 要消除的分叉 | `src/editor/dialect.ts` `inlineCodeRanges`；`src/editor/__tests__/inlineCodeRanges.test.ts` | **已修**（v0.11.23）：未匹配 run 只跳过自身；转义反引号按 CommonMark 只跳 1 字符（Lezer 不能当 oracle）；`m3-dialect-structure` 加转义 run 双侧用例 |
 | A36 | **行内公式与 comrak 分叉**：闭 `$` 后数字、单 `$` 空白、`$$$` run 的判定与 comrak `scan_to_closing_dollar` 不一致 | `src/editor/longform.ts` 第三遍扫描；`crates/iris-core/src/parser.rs` comrak 选项 | **已修**（v0.11.23）：按 comrak 规则重写编辑器行内扫描；`$x$5` / `$$ x $$` / `$$$x$$$` 双侧测试 |
-| A37 | **单行 `$$x$$` 块归属与 spec 细则冲突**：spec 写块级只认单独 `$$` 行，实现/块 ID 仍按 Math 块 | `docs/spec.md` §2.7；`m3-math-blocks.json` | **已修**（v0.11.23）：spec 明确整行仅一个 `$$…$$` 展示式也是 Math 块；补单行 + trailer 用例 |
-| A38 | **HTML 表属性 tokenizer 两侧不一致**：`colspan = 2` / `colspan="1 2"` 在编辑器与导出结论相反 | `crates/iris-core/src/export/filter.rs`；`src/editor/tableGrid.ts` | **已修**（v0.11.23）：同一 tokenizer 规则；双侧测试 |
+| A37 | **单行 `$$x$$` 块归属与 spec 细则冲突**：spec 写块级只认单独 `$$` 行，实现/块 ID 仍按 Math 块 | `docs/spec.md` §2.7；`m3-math-blocks.json` | **已修**（v0.11.23）：spec 明确「独占段落（可带 trailer）且整行仅一个 `$$…$$` 展示式」是 Math 块；补单行、trailer、两个 display、段落中间用例 |
+| A38 | **HTML 表属性 tokenizer 两侧不一致**：`colspan = 2` / `colspan="1 2"` 在编辑器与导出结论相反 | `crates/iris-core/src/export/filter.rs`；`src/editor/tableGrid.ts` | **已修**（v0.11.23）：同一 tokenizer 规则、值只允许 ASCII 数字；双侧测试 |
+| A39 | **容器内 Math 块 / 跨行行内 Math 两侧未对齐**：comrak 在 `> $$`、列表内 `$$` 产 MathBlock，编辑器 `findLongformRanges` 只按裸行扫描；`$a\nb$` comrak 产 Math，编辑器行内扫描遇换行停止 | `src/editor/longform.ts`；`crates/iris-core/src/parser.rs`（comrak math 选项） | 推后续补丁：先定容器/跨行契约，再让编辑器 ranges 支持容器前缀与跨行（inline widget 跨行需先验证 CM6 约束） |
 
 ## B 类 · 文档漂移型（23 必须修 + 8 建议修）
 

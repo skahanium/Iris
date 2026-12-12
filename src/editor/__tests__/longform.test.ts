@@ -48,6 +48,16 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(rs.filter((r) => r.kind === "math-block")).toHaveLength(0);
   });
 
+  it("整行展示式只在独占段落时才是 Math 块（A3）", () => {
+    const kinds = (src: string) => findLongformRanges(src).map((r) => r.kind);
+    expect(kinds("$$a$$ text $$b$$")).toEqual(["math-display", "math-display"]);
+    expect(kinds("foo\n$$x$$\nbar")).toEqual(["math-display"]);
+    expect(kinds("$$x$$\n^m4th5")).toEqual(["math-block"]);
+    expect(kinds("$$x$$\nbar")).toEqual(["math-display"]);
+    expect(kinds("$$a$$\n$$b$$")).toEqual(["math-display", "math-display"]);
+    expect(kinds("$$x$$\n\nbar")).toEqual(["math-block"]);
+  });
+
   it("行内公式按 comrak 规则：闭 $ 后数字、run>2、单 $ 空白", () => {
     const kinds = (src: string) => findLongformRanges(src).map((r) => r.kind);
     expect(kinds("$x$5")).toEqual([]);
@@ -58,6 +68,7 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(kinds("$x$")).toEqual(["math-inline"]);
     // `$x$$` 只消费前一个闭 `$`，剩余 `$` 是字面量
     expect(findLongformRanges("$x$$")[0]).toMatchObject({ kind: "math-inline", to: 3 });
+    expect(findLongformRanges("$x$$$")[0]).toMatchObject({ kind: "math-inline", to: 3 });
   });
 
   it("块级 fence 与 comrak 同口径：空行合法、缩进≥4 / $$$ 不是公式", () => {

@@ -954,6 +954,9 @@ fn is_math_block(text: &str) -> bool {
         // 开 / 闭各恰好两个 `$`：`$$$x$$$` / `$$x$$$` / `$$$x$$` 不是块。
         && b.get(2) != Some(&b'$')
         && b.get(t.len() - 3) != Some(&b'$')
+        // 内部不得再出现 `$$`：`$$a$$ text $$b$$` 是段落内两个 display math，
+        // 不是“整行一个展示式”的块（v0.11.23 A3）。
+        && !b[2..t.len() - 2].windows(2).any(|w| w == b"$$")
 }
 
 // ==================== M3 S1 方言识别（spec §2.7，契约 v0.33） ====================
@@ -1975,6 +1978,26 @@ $$"
         assert_eq!(counts("$$$x$$$"), (0, 0), "run > 2 是字面量");
         assert_eq!(counts("$ x$"), (0, 0), "开 $ 后空白");
         assert_eq!(counts("$x $"), (0, 0), "闭 $ 前空白");
+    }
+
+    #[test]
+    fn single_line_math_block_requires_exclusive_paragraph() {
+        use comrak::Arena;
+        use comrak::nodes::NodeValue;
+        let inline_math = |src: &str| -> usize {
+            let arena = Arena::new();
+            let root = comrak::parse_document(&arena, src, &comrak_options());
+            root.descendants()
+                .filter(|n| matches!(&n.data.borrow().value, NodeValue::Math(_)))
+                .count()
+        };
+        // 两个 display math 的段落不是“整行一个展示式”的块
+        assert_eq!(kinds(&parse_doc("$$a$$ text $$b$$")), vec!["paragraph"]);
+        assert_eq!(inline_math("$$a$$ text $$b$$"), 2);
+        // 段落中间的 `$$x$$` 是行内 display，不是 Math 块
+        assert_eq!(kinds(&parse_doc("foo\n$$x$$\nbar")), vec!["paragraph"]);
+        // 独占段落（可带 trailer）才是 Math 块
+        assert_eq!(kinds(&parse_doc("$$x$$\n^a1b2c\n")), vec!["math"]);
     }
 
     #[test]

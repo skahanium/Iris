@@ -290,7 +290,7 @@ function cellAttrViolation(rest: string): string | null {
     if (!HTML_SUBSET_CELL_ATTRS.has(name.toLowerCase())) {
       return `带子集外属性 ${name}`;
     }
-    if (!/^[+-]?\d+$/.test(value)) return `属性 ${name} 值非法：${value}`;
+    if (!/^[0-9]+$/.test(value)) return `属性 ${name} 值非法：${value}`;
   }
   return null;
 }

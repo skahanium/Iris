@@ -102,6 +102,24 @@
         ]
       },
       "comment": "v0.11.23 基线：整行仅一个 $$…$$ 仍是 Math 块，^id 仍挂在它后面"
+    },
+    {
+      "name": "math-two-displays-one-line",
+      "source": "$$a$$ text $$b$$",
+      "expect": {
+        "math_blocks": [],
+        "block_ids": []
+      },
+      "comment": "A3：一行两个 display 不是整行一个展示式；两侧都不产 Math 块"
+    },
+    {
+      "name": "math-mid-paragraph",
+      "source": "foo\n$$x$$\nbar",
+      "expect": {
+        "math_blocks": [],
+        "block_ids": []
+      },
+      "comment": "A3：段落中间的 $$x$$ 不是独占段落；内核 Paragraph，编辑器 math-display"
     }
   ]
 }

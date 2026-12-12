@@ -105,15 +105,41 @@ export function findLongformRanges(text: string): LongformRange[] {
     }
   }
 
+  // 缩进代码块（4 空格 / tab，起始于空行或文首）对数学扫描不可见。
+  // v0.11.23：此前 `    $$ x $$` 会被第三遍当成行内 display；comrak 是 CodeBlock。
+  {
+    const lines = text.split("\n");
+    let offset = 0;
+    let inCode = false;
+    for (const line of lines) {
+      const blank = line.trim() === "";
+      const indent = indentColumns(line.slice(0, line.length - line.trimStart().length));
+      if (!inCode) {
+        if (!blank && indent >= 4) inCode = true;
+      }
+      if (inCode) {
+        if (blank || indent >= 4) {
+          maskRange(chars, offset, offset + line.length);
+        } else {
+          inCode = false;
+        }
+      }
+      offset += line.length + 1;
+    }
+  }
+
   maskInlineCode(chars, text);
 
-  // —— 第二遍：块级/行内展示公式（掩码文本上定位，回原文取 tex） ——
+  // —— 第二遍：块级/行内展示公式（掩码文本上定位，回原文取 tex）——
   const masked1 = chars.join("");
   {
     const lines = masked1.split("\n");
     let lineStart = 0;
     let open: { from: number; contentFrom: number } | null = null;
-    for (const line of lines) {
+    const startsBlock = (line: string): boolean =>
+      /^(#{1,6}(?:\s|$)|[-*+]\s|\d+[.)]\s|>|```|~~~|\||<)/.test(line.trim());
+    for (let idx = 0; idx < lines.length; idx += 1) {
+      const line = lines[idx];
       const rawLine = text.slice(lineStart, lineStart + line.length);
       const trimmed = line.trim();
       const lead = line.length - line.trimStart().length;
@@ -136,29 +162,37 @@ export function findLongformRanges(text: string): LongformRange[] {
         continue;
       }
       if (indent <= 3 && trimmed.startsWith("$$")) {
+        const inner = trimmed.slice(2, -2);
         const singleLine =
           trimmed.length > 4 &&
           trimmed.endsWith("$$") &&
           trimmed[2] !== "$" &&
-          trimmed[trimmed.length - 3] !== "$";
+          trimmed[trimmed.length - 3] !== "$" &&
+          !inner.includes("$$");
         const fence = trimmed === "$$";
         if (singleLine) {
-          // 单行展示式：整行为块级；行中则为行内展示（math-display）
-          const from = lineStart;
-          const to = lineStart + line.length;
-          const openAt = lineStart + line.indexOf("$$");
-          const closeAt = lineStart + line.lastIndexOf("$$") + 2;
-          out.push({
-            kind: trimmed === rawLine.trim() ? "math-block" : "math-display",
-            from: trimmed === rawLine.trim() ? from : openAt,
-            to: trimmed === rawLine.trim() ? to : closeAt,
-            tex: text.slice(openAt + 2, closeAt - 2).trim(),
-          });
-          maskRange(
-            chars,
-            trimmed === rawLine.trim() ? from : openAt,
-            trimmed === rawLine.trim() ? to : closeAt,
-          );
+          // v0.11.23 A3：只有「独占一个段落」的一行展示式才是 Math 块。
+          // `foo\n$$x$$\nbar` / `$$a$$ text $$b$$` 交给第三遍按 display 行内处理。
+          const prev = lines[idx - 1];
+          const next = lines[idx + 1];
+          const prevBoundary = idx === 0 || prev.trim() === "" || startsBlock(prev);
+          const nextTrim = next?.trim() ?? "";
+          const nextBoundary =
+            idx === lines.length - 1 ||
+            nextTrim === "" ||
+            startsBlock(next) ||
+            /^\^[a-z0-9]{5}$/.test(nextTrim);
+          if (prevBoundary && nextBoundary) {
+            const from = lineStart;
+            const to = lineStart + rawLine.length;
+            out.push({
+              kind: "math-block",
+              from,
+              to,
+              tex: text.slice(lineStart + line.indexOf("$$") + 2, lineStart + line.lastIndexOf("$$")).trim(),
+            });
+            maskRange(chars, from, to);
+          }
         } else if (fence) {
           open = {
             from: lineStart,
@@ -177,9 +211,9 @@ export function findLongformRanges(text: string): LongformRange[] {
   // —— 第三遍：行内公式（按 comrak `handle_dollars` 的规则，v0.11.23）——
   //
   // comrak 的实际规则（`parser/inlines.rs::scan_to_closing_dollar`）：
-  // - 开 / 闭 `$` 的 run 长度 > 2 → 整段字面量，不从第二个 `$` 开始切；
+  // - **开** `$` 的 run 长度 > 2 → 整段字面量，不从第二个 `$` 开始切；
   // - 只有单 `$` 才检查「开 `$` 后 / 闭 `$` 前不得空白」「闭 `$` 后不得是数字」；
-  // - 闭合 run 取前 n 个 `$`（`$x$$` 在第一个 `$` 闭合并留下一个）。
+  // - 闭合 run 取前 n 个 `$`（`$x$$` / `$x$$$` 在第一个 `$` 闭合并留下其余）。
   // 整行 `$$…$$` 已在第二遍作为块级消费并掩码；这里只处理行内形态。
   const masked = chars.join("");
   function scanInlineMath(): void {

@@ -398,6 +398,8 @@ describe("表格网格：HTML 子集外构造必须拒绝改写（v0.5.1 S2-2）
     expect(htmlSubsetViolation("<table><tr><td colspan='2'>x</td></tr></table>")).toBeNull();
     expect(htmlSubsetViolation('<table><tr><td colspan="1 2">x</td></tr></table>')).not.toBeNull();
     expect(htmlSubsetViolation("<table><tr><td colspan>x</td></tr></table>")).not.toBeNull();
+    expect(htmlSubsetViolation('<table><tr><td colspan="+2">x</td></tr></table>')).not.toBeNull();
+    expect(htmlSubsetViolation('<table><tr><td colspan="1-2">x</td></tr></table>')).not.toBeNull();
     expect(htmlSubsetViolation('<table><tr><td align="right">x</td></tr></table>')).not.toBeNull();
   });
 

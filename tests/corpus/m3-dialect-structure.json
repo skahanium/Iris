@@ -2372,6 +2372,26 @@
       },
       "name": "math-block-not-dialect",
       "source": "$$\n[@fig:a]\n$$"
+    },
+    {
+      "comment": "A1：反斜杠只转义一个反引号，第二个开 code span；code 内 a 不算引用，b 算",
+      "expect": {
+        "callouts": [],
+        "crossrefs": [
+          {
+            "dangling": true,
+            "kind": "fig",
+            "number_label": null,
+            "target_id": "b"
+          }
+        ],
+        "figures": [],
+        "footnotes": [],
+        "headings": [],
+        "tables": []
+      },
+      "name": "escaped-backtick-run",
+      "source": "正文 \\``[@fig:a]` 后 [@fig:b]"
     }
   ],
   "comment": "M3 方言结构语义语料（铁律 6：Rust parser 与编辑器 TS 镜像共享同一期望）。语义字段不含字节坐标；两侧各自实现识别与计数（spec §2.7 / v0.33），此处对拍编号/锚点/callout/脚注/交叉引用的语义。更新期望：IRIS_UPDATE_CORPUS=1 cargo test -p iris-core --test m3_corpus。覆盖范围：顶层 ATX（≤3 空格前导、`#` 独占行、闭合序列不剥）与顶层 Setext 标题（引用块/列表项内的标题两侧都不计）；围栏（完整定界串）与缩进代码整段跳过；HTML 块（CommonMark 类型 1–7 的起始/结束条件）整块跳过；行内代码按 N 反引号开启/恰好 N 反引号闭合掩码（转义反引号不开片段）；引用块内列表续行按「引用深度 + 缩进」维护列表栈；图片 src 的平衡/转义/不平衡括号；脚注定义块粒度、无定义引用不计号、未引用定义块丢弃行内方言、清单去重 + 按 label 字典序；图题注 alt 取源码原文与属性块容忍；表题注要求紧邻真 GFM 表或 `<table` HTML 块；callout 只认引用块段落首行（任意嵌套深度，列表项内不算）。",

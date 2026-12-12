@@ -222,15 +222,26 @@ export function inlineCodeRanges(text: string): Array<[number, number]> {
       continue;
     }
     if (isEscaped(text, i)) {
-      // 反斜杠转义的是整个反引号 run（GFM 实测 `\``a` 不产 InlineCode）。
-      while (i < text.length && text[i] === "`") i += 1;
+      // CommonMark：反斜杠只转义**一个**字符；第二个反引号仍可开 code span。
+      // Lezer 在“转义反引号紧邻”处的 InlineCode 判定与 comrak 不同，不能当 oracle。
+      i += 1;
       continue;
     }
     let n = 0;
     while (i + n < text.length && text[i + n] === "`") n += 1;
     let j = i + n;
     let close = -1;
+    let blankLine = false;
     while (j < text.length) {
+      if (text[j] === "\n") {
+        // code span 可以跨单个换行，但不能跨空行（GFM 实测 `a`\n\n`` 不产 InlineCode）。
+        let k = j + 1;
+        while (k < text.length && (text[k] === " " || text[k] === "\t" || text[k] === "\r")) k += 1;
+        if (k >= text.length || text[k] === "\n") {
+          blankLine = true;
+          break;
+        }
+      }
       if (text[j] !== "`") {
         j += 1;
         continue;
@@ -243,8 +254,8 @@ export function inlineCodeRanges(text: string): Array<[number, number]> {
       }
       j += run;
     }
-    if (close < 0) {
-      // 未闭合 run 按字面量处理：只跳过自身，后续不同长度的 run 仍可开代码片段。
+    if (close < 0 || blankLine) {
+      // 未闭合 / 跨空行的 run 按字面量处理：只跳过自身，后续 run 仍可开代码片段。
       // v0.11.23：此前直接 break，会把全篇扫描终止，导致后面的代码片段不再掩码。
       i += n;
       continue;

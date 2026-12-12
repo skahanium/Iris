@@ -1670,11 +1670,7 @@ fn cell_attr_violation(rest: &str) -> Option<String> {
         if !matches!(name.to_ascii_lowercase().as_str(), "colspan" | "rowspan") {
             return Some(format!("带子集外属性 {name}"));
         }
-        if value.is_empty()
-            || !value
-                .bytes()
-                .all(|c| c.is_ascii_digit() || c == b'+' || c == b'-')
-        {
+        if value.is_empty() || !value.bytes().all(|c| c.is_ascii_digit()) {
             return Some(format!("属性 {name} 值非法：{value}"));
         }
     }
