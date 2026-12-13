@@ -16,6 +16,7 @@ pub mod rename;
 pub mod resolver;
 pub mod search;
 pub mod session;
+pub mod syntax;
 pub mod vault;
 pub mod view;
 pub mod view_state;
