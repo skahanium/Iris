@@ -8,9 +8,17 @@ use std::path::PathBuf;
 use iris_core::parser::{Block, BlockIdSpan, BlockKind, parse_doc};
 use serde::{Deserialize, Serialize};
 
+/// v3 语料：块模型（原样）+ 语法模型（IR：构造 span、掩码）。
+/// 字段顺序保持 `blocks` 在前，重生成时新字段追加在文件尾（diff 只增不改）。
 #[derive(Serialize, Deserialize)]
 struct Expected {
     blocks: Vec<ExpectedBlock>,
+    /// 语料 schema 版本（v0.12.0 起 = 3）。
+    syntax_version: u32,
+    /// 语法模型的构造 span（与 `parser::ParsedDoc::syntax` 逐字段对拍）。
+    constructs: Vec<iris_core::syntax::model::ConstructSpan>,
+    /// 语法模型的掩码。
+    masks: Vec<iris_core::syntax::model::MaskRange>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -42,7 +50,8 @@ fn kind_str(kind: BlockKind) -> &'static str {
     }
 }
 
-fn to_expected(blocks: &[Block]) -> Expected {
+fn to_expected(doc: &iris_core::parser::ParsedDoc) -> Expected {
+    let blocks: &[Block] = &doc.blocks;
     Expected {
         blocks: blocks
             .iter()
@@ -59,8 +68,14 @@ fn to_expected(blocks: &[Block]) -> Expected {
                 block_id: b.block_id.clone(),
             })
             .collect(),
+        syntax_version: CORPUS_SCHEMA_VERSION,
+        constructs: doc.syntax.constructs.clone(),
+        masks: doc.syntax.masks.clone(),
     }
 }
+
+/// 语料 schema 版本（v0.12.0 起：块模型 + IR）。
+const CORPUS_SCHEMA_VERSION: u32 = 3;
 
 fn corpus_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
@@ -192,7 +207,7 @@ fn corpus_matches_expected_json() {
         cases += 1;
         let source = fs::read_to_string(&path).unwrap();
         let parsed = parse_doc(&source);
-        let actual = to_expected(&parsed.blocks);
+        let actual = to_expected(&parsed);
         let expected_path = path.with_extension("expected.json");
 
         if update {
@@ -205,6 +220,25 @@ fn corpus_matches_expected_json() {
             panic!("缺少期望文件：{expected_path:?}（IRIS_UPDATE_CORPUS=1 生成）")
         });
         let expected: Expected = serde_json::from_str(&expected_json).unwrap();
+
+        assert_eq!(
+            expected.syntax_version,
+            CORPUS_SCHEMA_VERSION,
+            "{} 语料 schema 版本应为 {CORPUS_SCHEMA_VERSION}（IRIS_UPDATE_CORPUS=1 重生成）",
+            path.display()
+        );
+        assert_eq!(
+            actual.constructs,
+            expected.constructs,
+            "{} 语法模型构造 span 不符",
+            path.display()
+        );
+        assert_eq!(
+            actual.masks,
+            expected.masks,
+            "{} 语法模型掩码不符",
+            path.display()
+        );
 
         assert_eq!(
             actual.blocks.len(),

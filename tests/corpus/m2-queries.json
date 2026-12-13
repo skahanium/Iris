@@ -1,4 +1,5 @@
 {
+  "syntax_version": 3,
   "version": 1,
   "comment": "M2 十个代表性查询金样（S4 全量执行对拍；S2 复现最小集）+ q11 CJK 字段补强。vault = crates/iris-core/tests/fixtures/views。默认排序 path 升序；字符串比较 UTF-8 字节序。reserved_fields = spec §2.5 核心保留键 + 查询虚字段（backlinks/backlinks_count 见 ADR-0012）。expect_fields 按路径抽样断言字段值（S2/S4 对拍字段值，补 v0.29 自检缺口）。",
   "vault": "crates/iris-core/tests/fixtures/views",

@@ -1,4 +1,5 @@
 {
+  "syntax_version": 3,
   "cases": [
     {
       "comment": "基线：H1–H3 全部计数、`{-}` 不占序、H4 不计数（spec v0.33）。",

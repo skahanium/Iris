@@ -1,4 +1,5 @@
 {
+  "syntax_version": 3,
   "version": 2,
   "comment": "M2 设置面板薄壳取值边界（spec §3.5；S1 实现与测试共用）。v0.8.0 起五项：新增章节编号开关。",
   "theme": {

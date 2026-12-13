@@ -1,4 +1,5 @@
 {
+  "syntax_version": 3,
   "version": 1,
   "comment": "M3 S5 表格网格语义语料（铁律 6：Rust html_table_grid 与编辑器 TS parseHtml/toGridShape 共享同一期望；升格/降格变换由 TS 侧执行，产物网格两侧共检）。期望网格手工展开（压缩行：cell=真实格，continue=被覆盖段，span=覆盖宽度；行宽合计=columns）。只收良构用例（参差/空覆盖行等退化形态两侧 padding 口径不同，不入册）。",
   "cases": [

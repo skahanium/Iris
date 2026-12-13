@@ -1,4 +1,5 @@
 {
+  "syntax_version": 3,
   "version": 1,
   "comment": "M1b 属性值归一化与 canonical 写回形态。S1（读取归一）与 S2（写回序列化）共享；declared 来自 iris.yaml 类型定义。",
   "canonical_note": "canonical 为写回时 value_span 替换的 YAML 文本；null 的写回语义是删除键（op: delete-key），无 canonical。date 以裸标量写回。",

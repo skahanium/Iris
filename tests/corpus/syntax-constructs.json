@@ -1,0 +1,217 @@
+{
+  "version": 3,
+  "syntax_version": 3,
+  "comment": "语法注册表逐构造语料（spec §2.7.2 / I12）：每个构造 id 至少一条源码，双侧与导出断言共用。`expect_filtered` 由 S5 生成（Typst 目标的过滤产物）。",
+  "cases": [
+    {
+      "name": "block-id-basic",
+      "construct": "block_id",
+      "source": "段落 ^k7f2a\n"
+    },
+    {
+      "name": "block-ref-basic",
+      "construct": "block_ref",
+      "source": "见[快照](doc.md#^k7f2a) 处\n"
+    },
+    {
+      "name": "embed-basic",
+      "construct": "embed",
+      "source": "[目标](doc.md)\n"
+    },
+    {
+      "name": "figure-caption-basic",
+      "construct": "figure_caption",
+      "source": "![题注](img.png){#fig:id}\n"
+    },
+    {
+      "name": "table-caption-basic",
+      "construct": "table_caption",
+      "source": "Table: 题注 {#tbl:id}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+    },
+    {
+      "name": "crossref-basic",
+      "construct": "crossref",
+      "source": "如 [@fig:id] 所示\n"
+    },
+    {
+      "name": "heading-attr-basic",
+      "construct": "heading_attr",
+      "source": "## 标题 {#sec:intro}\n"
+    },
+    {
+      "name": "callout-basic",
+      "construct": "callout",
+      "source": "> [!note] 标题\n> 正文\n"
+    },
+    {
+      "name": "math-basic",
+      "construct": "math",
+      "source": "$$\nx+y\n$$\n"
+    },
+    {
+      "name": "mermaid-basic",
+      "construct": "mermaid",
+      "source": "```mermaid\nflowchart LR\n  A --> B\n```\n"
+    },
+    {
+      "name": "html-table-basic",
+      "construct": "html_table",
+      "source": "<table>\n<tr><td>a</td></tr>\n</table>\n"
+    },
+    {
+      "name": "footnote-basic",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]: 定义\n"
+    },
+    {
+      "name": "paragraph-basic",
+      "construct": "paragraph",
+      "source": "段落文本\n"
+    },
+    {
+      "name": "heading-atx-basic",
+      "construct": "heading_atx",
+      "source": "# 标题\n"
+    },
+    {
+      "name": "heading-setext-basic",
+      "construct": "heading_setext",
+      "source": "标题\n===\n"
+    },
+    {
+      "name": "emphasis-basic",
+      "construct": "emphasis",
+      "source": "**粗** 与 *斜*\n"
+    },
+    {
+      "name": "strikethrough-basic",
+      "construct": "strikethrough",
+      "source": "~~删除~~\n"
+    },
+    {
+      "name": "code-inline-basic",
+      "construct": "code_inline",
+      "source": "行内 `code` 片段\n"
+    },
+    {
+      "name": "code-fenced-basic",
+      "construct": "code_fenced",
+      "source": "```rust\nlet x = 1;\n```\n"
+    },
+    {
+      "name": "code-indented-basic",
+      "construct": "code_indented",
+      "source": "    indented\n"
+    },
+    {
+      "name": "blockquote-basic",
+      "construct": "blockquote",
+      "source": "> 引用\n"
+    },
+    {
+      "name": "list-bullet-basic",
+      "construct": "list_bullet",
+      "source": "- 项目\n"
+    },
+    {
+      "name": "list-ordered-basic",
+      "construct": "list_ordered",
+      "source": "1. 项目\n"
+    },
+    {
+      "name": "task-list-basic",
+      "construct": "task_list",
+      "source": "- [ ] 待办\n"
+    },
+    {
+      "name": "thematic-break-basic",
+      "construct": "thematic_break",
+      "source": "---\n"
+    },
+    {
+      "name": "link-inline-basic",
+      "construct": "link_inline",
+      "source": "见 [链接](https://example.com) 处\n"
+    },
+    {
+      "name": "image-basic",
+      "construct": "image",
+      "source": "见 ![alt](img.png) 图\n"
+    },
+    {
+      "name": "table-basic",
+      "construct": "table",
+      "source": "| a | b |\n|:-|-:|\n| 1 | 2 |\n"
+    },
+    {
+      "name": "link-ref-def-basic",
+      "construct": "link_reference_definition",
+      "source": "[ref]: https://example.com\n"
+    },
+    {
+      "name": "link-ref-basic",
+      "construct": "link_reference",
+      "source": "见[文本][ref] 处\n\n[ref]: https://example.com\n"
+    },
+    {
+      "name": "image-ref-basic",
+      "construct": "image_reference",
+      "source": "见 ![alt][img] 图\n\n[img]: img.png\n"
+    },
+    {
+      "name": "html-comment-basic",
+      "construct": "html_comment",
+      "source": "<!-- 注释 -->\n"
+    },
+    {
+      "name": "html-block-basic",
+      "construct": "html_block",
+      "source": "<div>块</div>\n"
+    },
+    {
+      "name": "html-inline-basic",
+      "construct": "html_inline",
+      "source": "行内 <span>x</span> 标签\n"
+    },
+    {
+      "name": "autolink-basic",
+      "construct": "autolink",
+      "source": "裸链 https://example.com 与 <https://x.y>\n"
+    },
+    {
+      "name": "soft-break-basic",
+      "construct": "soft_break",
+      "source": "第一行\n第二行\n"
+    },
+    {
+      "name": "hard-break-basic",
+      "construct": "hard_break",
+      "source": "第一行  \n第二行\n"
+    },
+    {
+      "name": "entity-basic",
+      "construct": "entity",
+      "source": "&amp; 与 &#35;\n"
+    },
+    {
+      "name": "escape-basic",
+      "construct": "escape",
+      "source": "转义 \\* 号\n"
+    },
+    {
+      "name": "frontmatter-basic",
+      "construct": "frontmatter",
+      "source": "---\ntitle: t\n---\n正文\n"
+    },
+    {
+      "name": "iris-query-basic",
+      "construct": "iris_query_block",
+      "source": "```iris\nwhere: a = 1\n```\n"
+    },
+    {
+      "name": "view-note-basic",
+      "construct": "view_note",
+      "source": "---\ntype: view\nname: 视图\nlayout: table\n---\n\n```iris\nwhere: a = 1\n```\n"
+    }
+  ]
+}
