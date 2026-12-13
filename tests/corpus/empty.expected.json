@@ -1,3 +1,6 @@
 {
-  "blocks": []
+  "blocks": [],
+  "syntax_version": 3,
+  "constructs": [],
+  "masks": []
 }

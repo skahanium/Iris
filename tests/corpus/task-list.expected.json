@@ -42,5 +42,88 @@
       "text": "段落。",
       "block_id": null
     }
-  ]
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "task_list",
+      "start_byte": 0,
+      "end_byte": 21,
+      "start_utf16": 0,
+      "end_utf16": 11,
+      "owner": 0,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "list_bullet",
+      "start_byte": 0,
+      "end_byte": 50,
+      "start_utf16": 0,
+      "end_utf16": 30,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 6,
+      "end_byte": 21,
+      "start_utf16": 6,
+      "end_utf16": 11,
+      "owner": 1,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "task_list",
+      "start_byte": 22,
+      "end_byte": 50,
+      "start_utf16": 12,
+      "end_utf16": 30,
+      "owner": 0,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 28,
+      "end_byte": 50,
+      "start_utf16": 18,
+      "end_utf16": 30,
+      "owner": 3,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "block_id",
+      "start_byte": 44,
+      "end_byte": 50,
+      "start_utf16": 24,
+      "end_utf16": 30,
+      "owner": null,
+      "payload": {
+        "type": "block_id",
+        "value": "tk001",
+        "placement": "trailer"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 52,
+      "end_byte": 61,
+      "start_utf16": 32,
+      "end_utf16": 35,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    }
+  ],
+  "masks": []
 }

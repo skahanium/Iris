@@ -24,5 +24,31 @@
       "text": "Café 与 résumé。",
       "block_id": null
     }
-  ]
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "heading_atx",
+      "start_byte": 0,
+      "end_byte": 12,
+      "start_utf16": 0,
+      "end_utf16": 8,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 14,
+      "end_byte": 38,
+      "start_utf16": 10,
+      "end_utf16": 27,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    }
+  ],
+  "masks": []
 }

@@ -144,5 +144,236 @@
       "text": "[^1]: 注释内容。",
       "block_id": null
     }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "heading_atx",
+      "start_byte": 0,
+      "end_byte": 11,
+      "start_utf16": 0,
+      "end_utf16": 5,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "list_bullet",
+      "start_byte": 13,
+      "end_byte": 70,
+      "start_utf16": 7,
+      "end_utf16": 36,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 15,
+      "end_byte": 27,
+      "start_utf16": 9,
+      "end_utf16": 13,
+      "owner": 1,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "list_bullet",
+      "start_byte": 30,
+      "end_byte": 55,
+      "start_utf16": 16,
+      "end_utf16": 29,
+      "owner": 1,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 32,
+      "end_byte": 41,
+      "start_utf16": 18,
+      "end_utf16": 21,
+      "owner": 3,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 46,
+      "end_byte": 55,
+      "start_utf16": 26,
+      "end_utf16": 29,
+      "owner": 3,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 58,
+      "end_byte": 70,
+      "start_utf16": 32,
+      "end_utf16": 36,
+      "owner": 1,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "blockquote",
+      "start_byte": 72,
+      "end_byte": 115,
+      "start_utf16": 38,
+      "end_utf16": 57,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 74,
+      "end_byte": 92,
+      "start_utf16": 40,
+      "end_utf16": 46,
+      "owner": 7,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 97,
+      "end_byte": 115,
+      "start_utf16": 51,
+      "end_utf16": 57,
+      "owner": 7,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "code_fenced",
+      "start_byte": 117,
+      "end_byte": 139,
+      "start_utf16": 59,
+      "end_utf16": 81,
+      "owner": null,
+      "payload": {
+        "type": "code_fence",
+        "info": "rs"
+      }
+    },
+    {
+      "id": "table",
+      "start_byte": 141,
+      "end_byte": 170,
+      "start_utf16": 83,
+      "end_utf16": 112,
+      "owner": null,
+      "payload": {
+        "type": "table",
+        "align": [
+          "none",
+          "none"
+        ]
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 172,
+      "end_byte": 194,
+      "start_utf16": 114,
+      "end_utf16": 124,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "footnote",
+      "start_byte": 187,
+      "end_byte": 191,
+      "start_utf16": 119,
+      "end_utf16": 123,
+      "owner": null,
+      "payload": {
+        "type": "footnote",
+        "label": "1",
+        "kind": "reference",
+        "number": 1
+      }
+    },
+    {
+      "id": "math",
+      "start_byte": 196,
+      "end_byte": 210,
+      "start_utf16": 126,
+      "end_utf16": 140,
+      "owner": null,
+      "payload": {
+        "type": "math",
+        "display": true,
+        "closed": true
+      }
+    },
+    {
+      "id": "footnote",
+      "start_byte": 212,
+      "end_byte": 233,
+      "start_utf16": 142,
+      "end_utf16": 153,
+      "owner": null,
+      "payload": {
+        "type": "footnote",
+        "label": "1",
+        "kind": "definition",
+        "number": 1
+      }
+    },
+    {
+      "id": "link_reference_definition",
+      "start_byte": 212,
+      "end_byte": 233,
+      "start_utf16": 142,
+      "end_utf16": 153,
+      "owner": null,
+      "payload": {
+        "type": "reference_def",
+        "label": "^1"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 218,
+      "end_byte": 233,
+      "start_utf16": 148,
+      "end_utf16": 153,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    }
+  ],
+  "masks": [
+    {
+      "kind": "code",
+      "start_byte": 117,
+      "end_byte": 139,
+      "start_utf16": 59,
+      "end_utf16": 81
+    },
+    {
+      "kind": "math",
+      "start_byte": 196,
+      "end_byte": 210,
+      "start_utf16": 126,
+      "end_utf16": 140
+    }
   ]
 }

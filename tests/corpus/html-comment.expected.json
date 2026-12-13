@@ -36,5 +36,83 @@
       "text": "行内 <!-- 注释 --> 段落。",
       "block_id": null
     }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "html_comment",
+      "start_byte": 0,
+      "end_byte": 45,
+      "start_utf16": 0,
+      "end_utf16": 21,
+      "owner": null,
+      "payload": {
+        "type": "html_block",
+        "block_type": 2
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 47,
+      "end_byte": 62,
+      "start_utf16": 23,
+      "end_utf16": 28,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 64,
+      "end_byte": 96,
+      "start_utf16": 30,
+      "end_utf16": 48,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "html_comment",
+      "start_byte": 71,
+      "end_byte": 86,
+      "start_utf16": 33,
+      "end_utf16": 44,
+      "owner": 2,
+      "payload": {
+        "type": "html_inline"
+      }
+    }
+  ],
+  "masks": [
+    {
+      "kind": "html",
+      "start_byte": 0,
+      "end_byte": 45,
+      "start_utf16": 0,
+      "end_utf16": 21
+    },
+    {
+      "kind": "comment",
+      "start_byte": 0,
+      "end_byte": 45,
+      "start_utf16": 0,
+      "end_utf16": 21
+    },
+    {
+      "kind": "html",
+      "start_byte": 71,
+      "end_byte": 86,
+      "start_utf16": 33,
+      "end_utf16": 44
+    },
+    {
+      "kind": "comment",
+      "start_byte": 71,
+      "end_byte": 86,
+      "start_utf16": 33,
+      "end_utf16": 44
+    }
   ]
 }

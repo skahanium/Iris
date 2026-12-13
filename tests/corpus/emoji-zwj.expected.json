@@ -36,5 +36,42 @@
       "text": "第二段 🚀。",
       "block_id": null
     }
-  ]
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "heading_atx",
+      "start_byte": 0,
+      "end_byte": 34,
+      "start_utf16": 0,
+      "end_utf16": 16,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 36,
+      "end_byte": 71,
+      "start_utf16": 18,
+      "end_utf16": 34,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_byte": 73,
+      "end_byte": 90,
+      "start_utf16": 36,
+      "end_utf16": 43,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    }
+  ],
+  "masks": []
 }
