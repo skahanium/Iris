@@ -106,7 +106,7 @@
 - `docs/m4/**`（README / plan / dogfood / evidence）按 [docs/README.md](README.md) 维护规则 8 删除（历史在 tag `v0.11.19`–`v0.11.23` 与提交信息中）；`CURRENT_MILESTONE_DIR` 切到 `docs/m5`。
 - M5（语法体系地基，v0.12.0）为插入里程碑：v1.0.0 的位置与发布门不变；本阶段**不以进入 v1.0.0 为目标**（用户 2026-12-13 明确）。
 
-## A 类 · 契约违反型（49 项：35 已修 · 11 待修 · 3 推后续）
+## A 类 · 契约违反型（55 项：35 已修 · 17 待修 · 3 推后续）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -159,6 +159,12 @@
 | A46 | **让位清单缺「行尾 ID」**：§3.1 让位规则明列行尾 ID，`claimedRanges` 只有 4 个 accessor + frontmatter，`blockIds.ts` 未导出任何 replaced-ranges 访问器 | `src/editor/markerHide.ts`（`claimedRanges`）；`src/editor/blockIds.ts` | **待修**（v0.11.23 检视新增）：`blockIds` 导出 `blockIdsReplacedRanges` 并入 `claimedRanges`（当前无实际重叠，属契约清单落地） |
 | A47 | **围栏起始允许任意缩进**：用 `line.trimStart()` 判围栏，缩进 ≥4 的 ````mermaid` 在编辑器渲染成图，内核按缩进代码块处理 | `src/editor/longform.ts:90`；对照 `src/editor/dialect.ts` 的 `relIndent < 4` | **待修**（v0.11.23 检视新增）：围栏起始加「缩进 < 4」判据 |
 | A48 | **两处行内代码掩码实现不同**：`longform.ts` 用正则（不处理转义反引号、不处理空片段），`dialect.ts` 用状态机 | `src/editor/longform.ts:33-34` vs `src/editor/dialect.ts:216-265` | **待修**（v0.11.23 检视新增）：抽出共享掩码函数（以 `dialect.ts` 状态机为唯一实现） |
+| A49 | **导出 reader 方言未显式声明**：`-f markdown` 依赖 Pandoc 默认扩展，造出 Iris 契约不含的上下标 / 智能标点 / 隐式 figure（GFM 审计 P0-1） | `crates/iris-core/src/export/mod.rs:170-171,181-182` | **v0.12.0 修**：`EXPORT_READER` 显式 pin + 围栏归一化 + filter 消费 IR（ADR-0043） |
+| A50 | **自动链接未兑现「链接呈现」**：裸 URL 只染色、不可点 / 无悬停 / 无 `role=link`（spec §2.7.1 v0.49 已写死） | `src/editor/linkDisplay.ts:219`；`src/editor/typography.ts:246` | **v0.12.2 修**：`URL` / `Autolink` 节点按链接呈现 |
+| A51 | **引用式链接假呈现**：lezer 不校验引用定义，`[foo]` 无定义仍产 `Link`，`linkDisplay` 无条件隐藏括号 | `src/editor/linkDisplay.ts:219-321` | **v0.12.2 修**：定义表 + 解析不出按原文呈现（ADR-0043 §3） |
+| A52 | **表格后紧跟 `---` 两侧分叉**：编辑器整块 SetextHeading2，内核 Table + ThematicBreak | GFM 审计 P0-5（lezer / comrak 实测） | **v0.12.2 修**：补边界语料并两侧对齐 |
+| A53 | **视图 / 属性语法未登记**：`iris` 查询块无三形态、内核与外壳各扫描一次；`type: view` 键集未入构造表 | `crates/iris-core/src/view.rs:961`；`src/shell/viewNote.ts:69` | **v0.12.0 登记构造**（§2.6 / §2.7.2）→ v0.12.3 只读 IPC 与围栏渲染器 |
+| A54 | **GFM 符合度无外部看守**：语料 expected 由内核自生成，28 步无 Markdown 检查 | GFM 审计 §4.3 | **v0.12.4 修**：块级子集 oracle + 注册表完备性门禁 |
 
 ## B 类 · 文档漂移型（46 项：35 已了结 · 8 待修 · 2 接受 · 1 不做）
 
@@ -250,7 +256,7 @@
 | C33 | 表格源码内 Tab / Shift+Tab 无单元格导航 | `src/editor/listIndent.ts:336`（全局绑定）；`src/editor/tableViews.ts` 无 Tab 处理 | 不做（v0.11.20 用户裁定）；触发：表格编辑效率成为高频抱怨时 |
 | C34 | `[[wikilink]]` 读取识别与写回标准链接未实现；v0.11.21 只保证已闭合原文不被剥离 | `crates/iris-core/src/parser.rs:674-677`（comrak wikilinks 未开，且 `collect_links` 只处理 Link/Image）；`src/editor/linkDisplay.ts` 零 wikilink 分支 | 推 1.x 迁移命令（ADR-0040）；触发：迁移器开工或用户要求立即读取/转换 |
 
-## 门禁覆盖盲区（22 项：13 已修 · 4 待修 · 2 部分清偿 · 1 推 M4 · 1 接受 · 1 不做）
+## 门禁覆盖盲区（23 项：13 已修 · 5 待修 · 2 部分清偿 · 1 推 M4 · 1 接受 · 1 不做）
 
 | # | 契约 | 现状 | 处置 |
 |---|---|---|---|
@@ -276,8 +282,9 @@
 | G15 | `FileTree` 的 `entries` prop 不能稳定化 | `src/App.tsx:2859`（仍每次新建数组）、`:2801-2804`（注释记录决定与证据） | **已定：不做**。收益是省一次 `fileEntries.filter()`，代价是一个未解释的侧栏重绘；`memo(FileTree)` 与 10 个 `useCallback` 一并搁置 |
 | G16 | **悬停卡每次全文物化** | `src/editor/linkHover.ts:17`（`view.state.doc.toString()`，`hoverTooltip` 120ms 触发；超时还会全量 parse） | **待修**（v0.11.23 检视新增）：改用 `state.sliceString(node.from, node.to)` 按节点取 raw |
 | G17 | **每击键多次全文档解析 / 物化** | `docs/architecture.md:243`（2 次全量 `gfmParser.parse` + 9 处 `doc.toString()` + 8 个装饰 StateField 全量重建）；v0.11.22/23 又在 `analyzeDialect` 内新增 `findLongformRanges` + `inlineCodeRanges` 两次全文扫描 | **待修**：先加 3 万字击键延迟基准断言（§4.1 硬门槛 P95 < 50ms），再合并物化缓存 / `blockIds` 改增量区间 |
+| G18 | **语法注册表 / 双侧一致 / 禁止自 parse 无门禁** | 全仓零检查（GFM 审计 §4.3） | **v0.12.0 补**：注册表完备性（构造 ↔ 文档 ↔ 语料 ↔ 导出断言）+ `check-boundaries` R7 白名单（ADR-0043） |
 
-## ADR 重估触发（42 个 ADR，逐条判定）
+## ADR 重估触发（43 个 ADR，逐条判定）
 
 > 判定：**未触发**（条件不成立）/ **已触发·已兑现**（条件成立且已有版本兑现）/ **已触发·未处置**（条件成立但未做）。
 > 「触发条件」列用分号分隔同一 ADR 的多条触发。
@@ -326,6 +333,7 @@
 | 0040 | 1.x 迁移命令开工，或用户要求立即读取/转换 wikilink | 未触发 | 见 C34 |
 | 0041 | 用户需要 `<caption>` 保真时扩展 HCell/表模型；comrak math 行为升级时重跑语料 | 未触发 | 见 A34 / A41 |
 | 0042 | 需要行内公式跨行渲染时，先解决 inline widget 跨行装饰限制；需要严格 HTML 属性保真时扩展 HCell | 未触发 | 见 A39 / A38 |
+| 0043 | IR 重建 3 万字 P95 > 8ms 或输入延迟硬门槛回归；lezer / comrak 大版本改变语法树形状且语料无法消化；v0.12.1 迁移出现无法解释的视觉差异；需要行内全量 oracle 或第二套解析引擎 | 未触发 | 见 A49–A54 / G18；v0.12.x 逐版判定 |
 
 ## 已接受的债（不再追踪）
 

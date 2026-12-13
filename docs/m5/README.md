@@ -1,8 +1,8 @@
 # M5 入口：语法体系地基（v0.12.0）
 
-> 状态（2026-12-13）：`branch-v0.12.0` **进行中**——S0 开档完成，S1 契约修订中。版本与里程碑状态的唯一记载是 [roadmap.md §1.3](../roadmap.md)；发布门证据落 [evidence/](evidence/)，逐版本结论写同目录 `result.md`。
+> 状态（2026-12-13）：`branch-v0.12.0` **进行中**——S0 开档与 S1 契约完成，S2 起实现。版本与里程碑状态的唯一记载是 [roadmap.md §1.3](../roadmap.md)；发布门证据落 [evidence/](evidence/)，逐版本结论写同目录 `result.md`。
 > 前置：M4（打磨）以 v0.11.23 收口；DoD 的「连续一周 dogfood」为 **PARTIAL**（1 天），义务转入本阶段持续执行（见 [dogfood.md](dogfood.md)）。v0.11.24 不再发布。
-> 契约：[spec.md](../spec.md)（v0.48）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M5 / §1.3](../roadmap.md) · [debt.md](../debt.md) · ADR-0043（S1 落档）
+> 契约：[spec.md](../spec.md)（v0.49）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M5 / §1.3](../roadmap.md) · [debt.md](../debt.md) · ADR-0043（[decisions.md](../decisions.md)）
 > 方案与施工单：[plan.md](plan.md)（长期方案在 `planning/v0.12/PLAN.md`，S8 收口后删除）
 
 ## 范围
@@ -26,5 +26,5 @@
 ## 当前进度
 
 - S0 开档（M4 收口 / M5 建档 / 版本号 0.12.0）：**完成**。
-- S1 契约（ADR-0043 + spec v0.49 + 术语 + 同步面）：**进行中**。
-- S2–S8：见 [plan.md](plan.md) §3。
+- S1 契约（ADR-0043 + spec v0.49 + 术语 + 同步面）：**完成**。
+- S2 起（注册表 / IR / 语料 / 导出 / 门禁）：见 [plan.md](plan.md) §3。

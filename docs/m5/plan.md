@@ -1,6 +1,6 @@
 # M5 计划：语法体系地基（v0.12.0）
 
-> 契约：[spec.md](../spec.md)（v0.48）· [commands.md](../commands.md) · [roadmap §M5](../roadmap.md) · [debt.md](../debt.md) · ADR-0043（S1 落档）
+> 契约：[spec.md](../spec.md)（v0.49）· [commands.md](../commands.md) · [roadmap §M5](../roadmap.md) · [debt.md](../debt.md) · ADR-0043（[decisions.md](../decisions.md)）
 > 方案全文：`planning/v0.12/PLAN.md`（工作区，S8 后删除）；施工单：`planning/v0.12/03-v0.12.0-workorder.md`。
 
 ## 1. 目标
@@ -27,7 +27,7 @@
 
 ## 4. 契约门槛
 
-1. **S1（先行）**：ADR-0043 + spec v0.49（I10–I14、§2.7.2、构造表 id 列、§2.8 导出 reader、§5 呈现方言边界）+ glossary + 同步面。
+1. **S1（契约，已完成）**：ADR-0043 + spec v0.49（I10–I14、§2.7.2、构造表 id 列、§2.8 导出 reader、§5 呈现方言边界）+ glossary + 同步面。
 2. **命令**：v0.12.3 新增只读 IPC `view.note_model` 前先登记 [commands.md](../commands.md)。
 3. **门禁**：不新增 28 步；注册表完备性 / 禁止自 parse / 语料双侧 / 导出断言全部挂进既有步骤。
 
@@ -47,4 +47,4 @@
 ## 7. 证据与状态
 
 - 证据：`docs/m5/evidence/`；状态行与 tag 一致（维护规则 10 / 门禁规则 27）。
-- 当前：S0 完成，S1 进行中。
+- 当前：S0–S1 完成，S2 起实现。
