@@ -106,7 +106,7 @@
 - `docs/m4/**`（README / plan / dogfood / evidence）按 [docs/README.md](README.md) 维护规则 8 删除（历史在 tag `v0.11.19`–`v0.11.23` 与提交信息中）；`CURRENT_MILESTONE_DIR` 切到 `docs/m5`。
 - M5（语法体系地基，v0.12.0）为插入里程碑：v1.0.0 的位置与发布门不变；本阶段**不以进入 v1.0.0 为目标**（用户 2026-12-13 明确）。
 
-## A 类 · 契约违反型（55 项：35 已修 · 17 待修 · 3 推后续）
+## A 类 · 契约违反型（68 项：47 已修 · 18 待修 · 3 推后续）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -165,6 +165,19 @@
 | A52 | **表格后紧跟 `---` 两侧分叉**：编辑器整块 SetextHeading2，内核 Table + ThematicBreak | GFM 审计 P0-5（lezer / comrak 实测） | **v0.12.2 修**：补边界语料并两侧对齐 |
 | A53 | **视图 / 属性语法未登记**：`iris` 查询块无三形态、内核与外壳各扫描一次；`type: view` 键集未入构造表 | `crates/iris-core/src/view.rs:961`；`src/shell/viewNote.ts:69` | **部分兑现（v0.12.0 S1/S3）**：spec §2.6 / §2.7.2 登记 `iris_query_block` / `view_note`；内核 IR 产出，`extract_iris_block` 收敛到 `syntax::iris` 单一实现。**残余**：外壳 `viewNote.ts` 仍自扫描、只读 IPC 与围栏渲染器归 v0.12.3 |
 | A54 | **GFM 符合度无外部看守**：语料 expected 由内核自生成，28 步无 Markdown 检查 | GFM 审计 §4.3 | **v0.12.4 修**：块级子集 oracle + 注册表完备性门禁 |
+| A55 | ~~**导出回归：callout / 表题注内的裸链接让整篇导出硬失败**；callout 正文按「含三反引号」逐行归一化静默删内容；URL 含 `>` 产出畸形 angle destination~~ | `export/filter.rs`（(11a) 无覆盖守卫 / (11) 逐行扫描 / destination 未转义） | **已修（v0.12.0 收口）**：(11a)/(11b) 移到 callout 之前 + 覆盖守卫；`www.` 窄重写 + 百分号转义；scheme URL 与邮箱交 reader（ADR-0044）；回归语料 7 条 + 黄金场景 |
+| A56 | ~~**引用块 / 列表项内的图题注 raw figure 静默丢图** + 产物出现字面 `#figure(...)` + `[@fig:id]` 变死链；`verify_images_materialized` 看不见 raw 块里的图~~ | `export/filter.rs`（图题注 replacement 续行无容器前缀） | **已修（v0.12.0 收口）**：续行补容器前缀；raw 块图片名单单独校验；黄金场景 `figure-in-blockquote` |
+| A57 | ~~**IR `owner` 索引在 `finish()` 排序后失效**（实测自指 / 指向 callout），全仓零断言~~ | `syntax/build.rs`（`push` 返回排序前下标） | **已修（v0.12.0 收口）**：排序后重映射 + `tests/syntax_semantics.rs` 归属不变量 |
+| A58 | ~~**IR `diagnostics` 恒空**（唯一生产者被 `body_offset > 0` 门挡住，而 `frontmatter_error` 只在 `body_offset == 0` 时出现）~~ | `syntax/build.rs` | **已修（v0.12.0 收口）**：诊断移出该分支 + 断言 |
+| A59 | ~~**引用定义扫描四类错**：段落续行假阳、无目标假阳、多行定义只取首行、引用块内漏判~~ | `syntax/build.rs`（`push_reference_definitions`） | **已修（v0.12.0 收口）**：容器感知 + 续行 + 与 comrak 段落交叉校验（fail-closed + `refdef_ambiguous` 诊断）+ `[^label]` 一律按脚注 |
+| A60 | ~~**`iris` 识别口径与 spec §2.6 不符**：`~~~` 与带空格 info 不认；代码块内的 ````iris``` 误判为查询块~~ | `syntax/iris.rs` | **已修（v0.12.0 收口）**：围栏感知 + 顶层判定 + `~` / trim info；残余：列表项内围栏无法在纯文本扫描里区分（v0.12.1 由语法树裁定） |
+| A61 | ~~**未知命名实体被标成 `entity`**（无 known 标记，spec 要求保持字面）；**嵌套图片的引用式链接误判为 `link_inline`**~~ | `syntax/build.rs`（`push_entities` / `bracket_shape`） | **已修（v0.12.0 收口）**：`Entity { known }`（HTML5 实体表）+ 括号配对判定 |
+| A62 | ~~**注册表四个策略枚举零消费且与实现矛盾**：三处 `Stripped` 构造过滤器实际保留；`html_table` 登记 `ExplicitFailure` 而实际映射成功~~ | `syntax/registry.rs`；`tests/syntax_registry.rs` | **已修（v0.12.0 收口）**：新增 `Metadata` / `MappedOrExplicitFailure`；过滤器剥离 HTML 注释与未引用定义；策略对拍门禁（Stripped ↔ `expect_filtered`、BlockRewrite ↔ fail-closed 测试） |
+| A63 | ~~**R7 漏 `ensureSyntaxTree(`**（施工单明列三条入口只实现两条）、白名单按 basename 匹配、「只减不增」无机械约束~~ | `scripts/check-boundaries.sh` | **已修（v0.12.0 收口）**：正则补第三支 + 相对路径匹配 + 冻结集合断言 + 三条负向自检夹具 |
+| A64 | ~~**无 parse 次数断言 + 会话级导出重复解析**（mermaid 预检与导出各自 `expand_embeds_parsed`）~~ | `parser.rs` / `session.rs` / `export/*` | **已修（v0.12.0 收口）**：线程局部 `parse_stats()` + `ExportPre` 复用 + `tests/export_single_parse.rs` |
+| A65 | ~~**S5 人工抽检记录缺失**（m5/README 却标「完成」）~~ | `tests/golden/m3-export/README.md` | **已修（v0.12.0 收口）**：记录入库；**残余**：PDF 文本层本机缺 pypdf 未抽检，基线机补跑 |
+| A66 | ~~**I12「双侧语料」只有 Rust 一侧**，spec 无迁移期豁免（I11 有）→ 冻结契约与实现冲突~~ | `docs/spec.md` I12 / §2.7.2 | **已修（v0.12.0 收口）**：spec 补迁移期例外 + 重估触发；真双侧对拍归 v0.12.1（需编辑器 IR 构建器） |
+| A67 | **GFM 表格 `BlockRewrite` 无 fail-closed 测试**：升格/降格写回由 TS 侧执行（`table.mergeCells` 返回宿主意图），Rust 侧只有网格语义语料 | `crates/iris-core/src/commands.rs`；`tests/m3_table_corpus.rs` | **待修**：补 Rust 侧「合并不丢」fail-closed 测试，或在注册表登记 TS 侧测试的可核查指针 |
 
 ## B 类 · 文档漂移型（46 项：35 已了结 · 8 待修 · 2 接受 · 1 不做）
 
@@ -284,7 +297,7 @@
 | G17 | **每击键多次全文档解析 / 物化** | `docs/architecture.md:243`（2 次全量 `gfmParser.parse` + 9 处 `doc.toString()` + 8 个装饰 StateField 全量重建）；v0.11.22/23 又在 `analyzeDialect` 内新增 `findLongformRanges` + `inlineCodeRanges` 两次全文扫描 | **待修**：先加 3 万字击键延迟基准断言（§4.1 硬门槛 P95 < 50ms），再合并物化缓存 / `blockIds` 改增量区间 |
 | G18 | ~~**语法注册表 / 双侧一致 / 禁止自 parse 无门禁**~~ | 全仓零检查（GFM 审计 §4.3） | **已修（v0.12.0 S6）**：注册表完备性（`tests/syntax_registry.rs`：构造 ↔ spec 两表）、逐构造语料与导出断言（`tests/syntax_corpus.rs` / `tests/syntax_filtered.rs`）、双侧影子对拍（`tests/syntax_shadow.rs`）、`check-boundaries` **R7** 语法识别入口白名单（含自检夹具）。全部挂进既有 commit/behavior 步骤，未新增 28 步 |
 
-## ADR 重估触发（43 个 ADR，逐条判定）
+## ADR 重估触发（44 个 ADR，逐条判定）
 
 > 判定：**未触发**（条件不成立）/ **已触发·已兑现**（条件成立且已有版本兑现）/ **已触发·未处置**（条件成立但未做）。
 > 「触发条件」列用分号分隔同一 ADR 的多条触发。
@@ -334,6 +347,7 @@
 | 0041 | 用户需要 `<caption>` 保真时扩展 HCell/表模型；comrak math 行为升级时重跑语料 | 未触发 | 见 A34 / A41 |
 | 0042 | 需要行内公式跨行渲染时，先解决 inline widget 跨行装饰限制；需要严格 HTML 属性保真时扩展 HCell | 未触发 | 见 A39 / A38 |
 | 0043 | IR 重建 3 万字 P95 > 8ms 或输入延迟硬门槛回归；lezer / comrak 大版本改变语法树形状且语料无法消化；v0.12.1 迁移出现无法解释的视觉差异；需要行内全量 oracle 或第二套解析引擎 | 未触发 | 见 A49–A54 / G18；v0.12.x 逐版判定 |
+| 0044 | Pandoc 升级改变 `autolink_bare_uris` 边界口径（尤其 CJK 标点）；v0.12.1 编辑器接入 IR 后 `www.` 呈现与导出口径分叉；frontmatter 严格子集扩展到能覆盖坏 YAML | 未触发 | 见 A55–A66 |
 
 ## 已接受的债（不再追踪）
 

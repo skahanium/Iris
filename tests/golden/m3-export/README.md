@@ -43,3 +43,25 @@ tests/golden/m3-export/
 - 基线更新流程：`IRIS_UPDATE_GOLDEN=1 cargo test -p iris-core --test export_pipeline` 更新
   `fixture.typst` / `fixture.docx` / `fixture.docx.txt`；再跑 `bash scripts/accept-m3-export.sh --update`
   同步 `fixture.pdf` 并用现场 PDF 重算 `fixture.pdf.txt`；**人工复核后**一并提交（禁止无记录覆盖基线）。
+
+## v0.12.0 收口重拍与人工抽检记录（2026-12-13）
+
+重拍原因：S5 落地后实测出四类导出回归（callout / 表题注内裸链接整篇硬失败、callout 正文围栏归一化静默删内容、
+容器内 raw figure 静默丢图 + 死链、URL 含 `>` 产出畸形链接），收口修复后基线必须随之重拍。
+fixture 新增 `## 导出回归场景（v0.12.0 收口）` 一节，逐项覆盖这些场景。
+
+人工抽检（typst 源与 docx 文本层逐项核对，结论如下）：
+
+| 场景 | 期望 | typst 源 | docx 文本层 |
+|---|---|---|---|
+| callout 内 scheme URL / `www.` / 邮箱 | 仍是链接，导出不得失败 | `#link("https://example.com")` / `#link("http://www.example.com")[www.example.com]` / `#link("mailto:a@b.com")[a\@b.com]` | 三者文本均在 |
+| callout 正文含三反引号行内代码 | 内容不得被吃掉 | `` 用 `foo bar` 写代码。`` | `用 foo bar 写代码。` |
+| 表题注内链接 | 链接保留 | `caption: [表 3 · 见 #link("https://example.com")]` | `表 3 · 见 https://example.com` |
+| 引用块内图题注 | 图片与 label 不丢 | `#quote(block: true)[… #figure(image(…), caption: […]) <fig:quoted>]` | `图 2 · 引用内题注` |
+| URL 含 `>` 的 `www.` | destination 转义 | `#link("http://www.example.com/a%3Eb")` | 文本保留 |
+| 未引用引用定义 / HTML 注释 | 剥离，不以字面行进入产物 | 产物中无 | 产物中无 |
+
+- 表编号顺延（新增 `{#tbl:regress}` → 后续表号 +1，交叉引用同步），图编号同理；属解析层顺序计数的预期结果。
+- 裸链接由字面变为链接（v0.11.23 基线不转裸链接，debt A50 一直未兑现），属本版新能力面。
+- **未完成的抽检项**：本机缺 `pypdf`，`expected/fixture.pdf.txt` 未刷新、PDF 文本层未逐页抽检；
+  `expected/fixture.pdf` 已与现场 PDF 同步。基线机需补跑 `bash scripts/accept-m3-export.sh --update` 刷新文本层记录。
