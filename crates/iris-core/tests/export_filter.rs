@@ -76,11 +76,14 @@ fn numbering_baked_and_crossrefs_target_specific() {
     let typst = filter_numbered(ExportTarget::Typst, &root, src, true);
     assert!(typst.contains("# 1 一"), "{typst}");
     assert!(typst.contains("## 1.1 二 {#sec:b}"), "{typst}");
-    // 图片已物化为临时目录里的 bare 名（Pandoc 看不到 vault 路径）
+    // 图片已物化为临时目录里的 bare 名（Pandoc 看不到 vault 路径）；
+    // v0.12.0：reader 关闭 implicit_figures 后图题注显式发 raw typst figure + label。
     assert!(
-        typst.contains("![图 1 · 甲](asset-") && typst.contains(".png){#fig:a}"),
+        typst.contains("#figure(") && typst.contains("image(\"asset-"),
         "{typst}"
     );
+    assert!(typst.contains("alt: \"图 1 · 甲\""), "{typst}");
+    assert!(typst.contains(") <fig:a>"), "{typst}");
     assert!(!typst.contains("(a.png)"), "{typst}");
     assert!(typst.contains("Table: 表 1 · 表题 {#tbl:t}"), "{typst}");
     assert!(typst.contains("[图 1](#fig:a)"), "{typst}");
@@ -574,4 +577,39 @@ fn html_table_subset_gate_does_not_panic_on_cjk_truncation() {
         let err = filter_with(ExportTarget::Typst, &root, html, &[]).unwrap_err();
         assert_eq!(err.code(), "EXPORT_FAILED", "{html}");
     }
+}
+
+#[test]
+fn expanded_parse_is_reused_when_there_are_no_embeds() {
+    // spec §2.8「单一解析」：无嵌入时 expand 的顶层解析结果直接交给过滤器。
+    let root = temp_dir("reuse");
+    let src = "# 标题\n\n正文\n";
+    let (compiled, pre) =
+        iris_core::export::filter::expand_embeds_parsed(&root, "main.md", src).unwrap();
+    assert_eq!(compiled, src);
+    assert!(pre.is_some(), "无嵌入时应透传顶层 ParsedDoc");
+
+    fs::write(root.join("doc.md"), "# 目标\n\n嵌入内容。\n").unwrap();
+    let with_embed = "# 目标\n\n[嵌入](doc.md)\n";
+    let (compiled, pre) =
+        iris_core::export::filter::expand_embeds_parsed(&root, "main.md", with_embed).unwrap();
+    assert!(compiled.contains("嵌入内容"), "{compiled}");
+    assert!(pre.is_none(), "有嵌入时编译稿变化，必须重新解析");
+}
+
+#[test]
+fn fenced_code_multiword_info_is_normalized_for_pandoc() {
+    let root = temp_dir("fence");
+    let src = "```rust title=\"demo\" linenos\nfn main() {}\n```\n";
+    let out = filter_numbered(ExportTarget::Typst, &root, src, false);
+    assert!(out.contains("```{.rust}"), "{out}");
+    assert!(
+        !out.contains("title="),
+        "info string 其余词按 GFM 语义丢弃：{out}"
+    );
+
+    // callout 内部围栏同样归一化（callout 会整块重写，不能漏）。
+    let in_callout = "> [!note] 标题\n> ```python linenums\n> print(1)\n> ```\n";
+    let out = filter_numbered(ExportTarget::Typst, &root, in_callout, false);
+    assert!(out.contains("```{.python}"), "{out}");
 }

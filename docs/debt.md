@@ -159,7 +159,7 @@
 | A46 | **让位清单缺「行尾 ID」**：§3.1 让位规则明列行尾 ID，`claimedRanges` 只有 4 个 accessor + frontmatter，`blockIds.ts` 未导出任何 replaced-ranges 访问器 | `src/editor/markerHide.ts`（`claimedRanges`）；`src/editor/blockIds.ts` | **待修**（v0.11.23 检视新增）：`blockIds` 导出 `blockIdsReplacedRanges` 并入 `claimedRanges`（当前无实际重叠，属契约清单落地） |
 | A47 | **围栏起始允许任意缩进**：用 `line.trimStart()` 判围栏，缩进 ≥4 的 ````mermaid` 在编辑器渲染成图，内核按缩进代码块处理 | `src/editor/longform.ts:90`；对照 `src/editor/dialect.ts` 的 `relIndent < 4` | **待修**（v0.11.23 检视新增）：围栏起始加「缩进 < 4」判据 |
 | A48 | **两处行内代码掩码实现不同**：`longform.ts` 用正则（不处理转义反引号、不处理空片段），`dialect.ts` 用状态机 | `src/editor/longform.ts:33-34` vs `src/editor/dialect.ts:216-265` | **待修**（v0.11.23 检视新增）：抽出共享掩码函数（以 `dialect.ts` 状态机为唯一实现） |
-| A49 | **导出 reader 方言未显式声明**：`-f markdown` 依赖 Pandoc 默认扩展，造出 Iris 契约不含的上下标 / 智能标点 / 隐式 figure（GFM 审计 P0-1） | `crates/iris-core/src/export/mod.rs:170-171,181-182` | **v0.12.0 修**：`EXPORT_READER` 显式 pin + 围栏归一化 + filter 消费 IR（ADR-0043） |
+| A49 | ~~**导出 reader 方言未显式声明**：`-f markdown` 依赖 Pandoc 默认扩展，造出 Iris 契约不含的上下标 / 智能标点 / 隐式 figure（GFM 审计 P0-1）~~ | `crates/iris-core/src/export/mod.rs`（`EXPORT_READER`） | **已修（v0.12.0 S5）**：显式 pin + 围栏归一化 + 裸自动链接按 IR 重写 + 图题注显式 raw figure；黄金三件套重拍（ADR-0043） |
 | A50 | **自动链接未兑现「链接呈现」**：裸 URL 只染色、不可点 / 无悬停 / 无 `role=link`（spec §2.7.1 v0.49 已写死） | `src/editor/linkDisplay.ts:219`；`src/editor/typography.ts:246` | **v0.12.2 修**：`URL` / `Autolink` 节点按链接呈现 |
 | A51 | **引用式链接假呈现**：lezer 不校验引用定义，`[foo]` 无定义仍产 `Link`，`linkDisplay` 无条件隐藏括号 | `src/editor/linkDisplay.ts:219-321` | **v0.12.2 修**：定义表 + 解析不出按原文呈现（ADR-0043 §3） |
 | A52 | **表格后紧跟 `---` 两侧分叉**：编辑器整块 SetextHeading2，内核 Table + ThematicBreak | GFM 审计 P0-5（lezer / comrak 实测） | **v0.12.2 修**：补边界语料并两侧对齐 |
@@ -252,7 +252,7 @@
 | C29 | **表格列对齐（`:---` / `:---:` / `---:`）编辑器不解析也不渲染**，结构命令整块重写后对齐丢失且无提示；导出（Pandoc）保留 | `src/editor/tableGrid.ts:50,76-78`（只有 `isDelimiterRow`，不解析对齐）、`:361`（`toGfm` 恒写 `---`）；`src/editor/tableViews.ts` 无 `align` | **待实现**（2026-12-12 用户裁定本轮实现保留对齐；台账此前记「不做 / v0.11.20 裁定」，v0.11.23 未落地）：`Anchor` 增 align 字段、解析保留分隔行、`toGfm` 原样写回；升格 HTML 时对齐无法表达 → 按子集外构造口径**拒绝并显式提示** |
 | C30 | 内核丢弃有序列表信息（`NodeList` 整块不读） | `crates/iris-core/src/parser.rs:903` | 不做（v0.11.20）；触发：需要按列表类型检索 / 视图筛选 / 由内核生成导出时 |
 | C31 | 列表项块身份两侧口径不同，未对拍 | `crates/iris-core/src/parser.rs:406-409`（`is_text_block` 含 `ListItem`）、`src/editor/blockIds.ts:42,303,480-484`；`tests/corpus/block-id-transactions.json` 零列表用例 | 待对拍；触发：对拍发现块边界或 ID 落点不一致时按铁律 6 修 |
-| C32 | 导出黄金样例不含列表 | `tests/golden/m3-export/fixture.md`（零列表行） | 不做（v0.11.20 导出零改动）；触发：导出过滤器改动列表相关逻辑时 |
+| C32 | ~~导出黄金样例不含列表~~ | `tests/golden/m3-export/fixture.md` | **部分兑现（v0.12.0 S5）**：fixture 已补列表 / 任务列表 / 删除线 / 自动链接 / 实体 / 硬换行 / 引用定义 / 多词 info 围栏 / 嵌套引用 / 列对齐 / 原生 HTML；**残余**：视图笔记导出样例归 v0.12.3 |
 | C33 | 表格源码内 Tab / Shift+Tab 无单元格导航 | `src/editor/listIndent.ts:336`（全局绑定）；`src/editor/tableViews.ts` 无 Tab 处理 | 不做（v0.11.20 用户裁定）；触发：表格编辑效率成为高频抱怨时 |
 | C34 | `[[wikilink]]` 读取识别与写回标准链接未实现；v0.11.21 只保证已闭合原文不被剥离 | `crates/iris-core/src/parser.rs:674-677`（comrak wikilinks 未开，且 `collect_links` 只处理 Link/Image）；`src/editor/linkDisplay.ts` 零 wikilink 分支 | 推 1.x 迁移命令（ADR-0040）；触发：迁移器开工或用户要求立即读取/转换 |
 

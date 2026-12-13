@@ -33,6 +33,14 @@ pub use filter::{
 /// Pandoc 版本 pin（spec §2.8；与 scripts/export-pins.json 同源）。
 pub const PANDOC_VERSION_PIN: &str = "3.14";
 
+/// 导出使用的 Pandoc reader 方言（spec §2.8 v0.49）：**显式声明并锁定**，不依赖
+/// Pandoc 的默认 reader。禁用 Iris 方言不含的扩展（上下标 / 智能标点 / 隐式 figure），
+/// 开启 GFM 该有的行为（裸 URL 自动链接、列表/引用可打断段落）。
+///
+/// 不切 `-f gfm`：filter 输出依赖 fenced_divs / raw_attribute / attributes / REF 域，
+/// gfm reader 不支持（ADR-0043）。
+pub const EXPORT_READER: &str = "markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+lists_without_preceding_blankline";
+
 /// 导出进度回调（phase, pct）：只在真实阶段边界发射，供 `export.progress` 用。
 pub type Progress<'a> = &'a mut dyn FnMut(&str, u8);
 
@@ -168,7 +176,7 @@ fn resource_path_arg(resource_dir: &Path) -> String {
 fn typst_args(resource_dir: &Path) -> Vec<String> {
     vec![
         "-f".into(),
-        "markdown".into(),
+        EXPORT_READER.into(),
         "-t".into(),
         "typst".into(),
         "--resource-path".into(),
@@ -179,7 +187,7 @@ fn typst_args(resource_dir: &Path) -> Vec<String> {
 fn docx_args(resource_dir: &Path, out: &Path) -> Vec<String> {
     vec![
         "-f".into(),
-        "markdown".into(),
+        EXPORT_READER.into(),
         "-t".into(),
         "docx".into(),
         "--resource-path".into(),
@@ -400,6 +408,7 @@ pub fn resolve_font_dirs() -> Vec<PathBuf> {
 fn collect_resources(
     parsed: &crate::parser::ParsedDoc,
     resource_dir: &Path,
+    filtered: &str,
 ) -> BTreeMap<String, Vec<u8>> {
     let mut resources = BTreeMap::new();
     for asset in &parsed.assets {
@@ -409,6 +418,23 @@ fn collect_resources(
         }
         if let Ok(bytes) = std::fs::read(resource_dir.join(p)) {
             resources.insert(p.to_string(), bytes);
+        }
+    }
+    // v0.12.0：图题注在 Typst 侧显式发 `image("…")` raw 块（reader 关闭
+    // implicit_figures 后 Pandoc 不再自动包 figure），这类图片不再是 Markdown
+    // image 节点，产物解析看不到它——按 raw 里的 `image("…")` 补齐进 Typst world。
+    let mut rest = filtered;
+    while let Some(i) = rest.find("image(\"") {
+        rest = &rest[i + "image(\"".len()..];
+        let Some(end) = rest.find('"') else { break };
+        let name = &rest[..end];
+        if !name.is_empty()
+            && !name.contains('/')
+            && !name.contains(':')
+            && !resources.contains_key(name)
+            && let Ok(bytes) = std::fs::read(resource_dir.join(name))
+        {
+            resources.insert(name.to_string(), bytes);
         }
     }
     resources
@@ -442,7 +468,7 @@ pub fn export_pdf_to(
 #[cfg(feature = "export-pdf")]
 pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), CoreError> {
     progress("filter", 20);
-    let (source, _, filtered_parsed) = typst_source(
+    let (source, filtered, filtered_parsed) = typst_source(
         job.pandoc,
         job.root,
         job.doc_path,
@@ -452,7 +478,7 @@ pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Core
         job.numbering,
     )?;
     progress("pandoc", 50);
-    let resources = collect_resources(&filtered_parsed, job.resource_dir);
+    let resources = collect_resources(&filtered_parsed, job.resource_dir, &filtered);
     progress("typst", 70);
     let bytes = pdf::compile_pdf(&source, &resources, &resolve_font_dirs())
         .map_err(CoreError::ExportFailed)?;
@@ -484,5 +510,46 @@ impl ExportTempDir {
 impl Drop for ExportTempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EXPORT_READER, docx_args, typst_args};
+    use std::path::Path;
+
+    #[test]
+    fn export_reader_is_explicit_and_pinned() {
+        // 逐字 pin：reader 方言变更必须同时改 spec §2.8 与本常量（同一次提交）。
+        assert_eq!(
+            EXPORT_READER,
+            "markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+lists_without_preceding_blankline"
+        );
+        // 不得开启 Iris 方言不含 / 不该由 reader 承担的扩展。
+        for banned in [
+            "+superscript",
+            "+subscript",
+            "+smart",
+            "+implicit_figures",
+            "+emoji",
+            "+autolink_bare_uris",
+        ] {
+            assert!(
+                !EXPORT_READER.contains(banned),
+                "reader 开启了禁用扩展：{banned}"
+            );
+        }
+        // 两种目标都必须使用同一显式 reader。
+        let dir = Path::new("/tmp");
+        assert!(
+            typst_args(dir)
+                .windows(2)
+                .any(|w| w[0] == "-f" && w[1] == EXPORT_READER)
+        );
+        assert!(
+            docx_args(dir, Path::new("/tmp/x.docx"))
+                .windows(2)
+                .any(|w| w[0] == "-f" && w[1] == EXPORT_READER)
+        );
     }
 }

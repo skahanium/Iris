@@ -28,6 +28,8 @@ use crate::parser::{
 use crate::path::{is_md, normalize_nfc, resolve_existing_nfc};
 use crate::properties::PropertyValue;
 use crate::resolver::decode_destination_path;
+use crate::syntax::model::{AutolinkKind, ConstructPayload};
+use crate::syntax::registry::ConstructId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportTarget {
@@ -720,7 +722,15 @@ fn filter_markdown_with(
         let numbered = format!("{} · {}", f.number_label, f.caption);
         let replacement = match (mat.and_then(|m| m.name.as_deref()), ctx.target) {
             (Some(src), ExportTarget::Typst) => {
-                format!("![{numbered}]({src}){{#fig:{}}}", f.fig_id)
+                // v0.12.0：reader 关闭 implicit_figures 后，独占图片不会再被 Pandoc
+                // 自动包成 figure；图题注必须显式发 raw typst figure 并挂 label，
+                // 否则 `[@fig:id]` 会引用不存在的 label（spec §2.7 图题注导出映射）。
+                format!(
+                    "```{{=typst}}\n#figure(\n  image(\"{src}\", alt: \"{alt}\"),\n  caption: [{cap}],\n) <fig:{id}>\n\n```\n",
+                    alt = escape_typst_string(&numbered),
+                    cap = escape_typst(&numbered),
+                    id = f.fig_id
+                )
             }
             (Some(src), ExportTarget::Docx) => {
                 let (bs, be) =
@@ -911,7 +921,8 @@ fn filter_markdown_with(
                 }
                 continue;
             }
-            body_lines.push(stripped.to_string());
+            body_lines
+                .push(normalize_fence_info_line(stripped).unwrap_or_else(|| stripped.to_string()));
         }
         let replacement = format!(
             "::: {{.callout .{}}}\n{}\n:::",
@@ -922,12 +933,94 @@ fn filter_markdown_with(
         i = j;
     }
 
+    // —— (11a) 裸自动链接 → 显式内联链接（spec §2.8 v0.49）——
+    // Pandoc 的 `autolink_bare_uris` 会按"非空白"贪婪吞掉 CJK 标点后的下一段
+    //（实测 `https://example.com、www.example.com` 被当成一个 URL），因此 reader
+    // 不启用它；改由语法模型的 `autolink`（Bare）span 定位，按 GFM 边界重写为
+    // `[原文](<url>)`，显示文本与 GFM 渲染一致。
+    for c in parsed
+        .syntax
+        .constructs
+        .iter()
+        .filter(|c| c.id == ConstructId::Autolink)
+    {
+        let ConstructPayload::Autolink { url, kind } = &c.payload else {
+            continue;
+        };
+        if *kind != AutolinkKind::Bare {
+            continue;
+        }
+        let text = &text[c.start_byte..c.end_byte];
+        if text.is_empty() {
+            continue;
+        }
+        let display = text
+            .replace('\\', "\\\\")
+            .replace('[', "\\[")
+            .replace(']', "\\]");
+        let replacement = format!("[{display}](<{url}>)");
+        repls.push((c.start_byte, c.end_byte, replacement));
+    }
+
+    // —— (11b) 围栏 info string 归一化（spec §2.8 v0.49）——
+    // 直接用语法模型的 CodeFenced span 定位开栏行；已被 callout 等整块替换覆盖的区间跳过
+    //（否则替换区间重叠）。
+    for c in parsed
+        .syntax
+        .constructs
+        .iter()
+        .filter(|c| c.id == ConstructId::CodeFenced)
+    {
+        let start = line_start_of(text, c.start_byte);
+        let end = text[start..]
+            .find('\n')
+            .map(|k| start + k)
+            .unwrap_or(text.len());
+        if repls.iter().any(|(s0, e0, _)| start >= *s0 && end <= *e0) {
+            continue;
+        }
+        if let Some(replacement) = normalize_fence_info_line(&text[start..end]) {
+            repls.push((start, end, replacement));
+        }
+    }
+
     let out = apply_replacements(text, repls)?;
     // —— (12) 收尾校验：产物里不得残留未物化的图片目标（Pandoc 只看临时目录）——
     // 产物只解析这一次：收尾校验与 PDF 侧 `collect_resources` 共用（后者此前自己再解析一遍）。
     let out_parsed = parse_doc(&out);
     verify_images_materialized(&out_parsed, ctx.resource_dir)?;
     Ok((out, out_parsed))
+}
+
+/// 归一化一行围栏的 info string（spec §2.8 v0.49）：Pandoc markdown reader 不认
+/// 含空白的 info string（整块会塌成行内 code），这里按 GFM 语义取首词为类名，
+/// 保留围栏字符、长度与容器前缀。无需改动（空 info / 已属性化 / 单词 info）返回 None。
+fn normalize_fence_info_line(line: &str) -> Option<String> {
+    let mut found: Option<(usize, char)> = None;
+    for (pat, ch) in [("```", '`'), ("~~~", '~')] {
+        if let Some(i) = line.find(pat)
+            && found.is_none_or(|(best, _)| i < best)
+        {
+            found = Some((i, ch));
+        }
+    }
+    let (idx, fence_char) = found?;
+    let run_len = line[idx..].chars().take_while(|c| *c == fence_char).count();
+    let info = line[idx + run_len..].trim();
+    if info.is_empty() || info.starts_with('{') || !info.contains(char::is_whitespace) {
+        return None;
+    }
+    let class = info.split_whitespace().next().unwrap_or("");
+    if class.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(line.len());
+    out.push_str(&line[..idx]);
+    out.extend(std::iter::repeat_n(fence_char, run_len));
+    out.push_str("{.");
+    out.push_str(class);
+    out.push('}');
+    Some(out)
 }
 
 /// 分配唯一书签：书签名重复时返回空串（重复 id 只让首个生效，与交叉引用
@@ -1774,5 +1867,36 @@ fn convert_html_table(
             out.push_str("</w:tbl>\n```\n");
             Ok(out)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_fence_info_line;
+
+    #[test]
+    fn fence_info_with_whitespace_becomes_class_attribute() {
+        assert_eq!(
+            normalize_fence_info_line("```rust title=\"demo\" linenos"),
+            Some("```{.rust}".to_string())
+        );
+        // 容器前缀保留（引用块 / 列表缩进）
+        assert_eq!(
+            normalize_fence_info_line("> ```python linenums"),
+            Some("> ```{.python}".to_string())
+        );
+        // 围栏字符与长度保持不变
+        assert_eq!(
+            normalize_fence_info_line("~~~~rust extra"),
+            Some("~~~~{.rust}".to_string())
+        );
+    }
+
+    #[test]
+    fn fence_info_without_whitespace_or_already_attributed_is_unchanged() {
+        assert_eq!(normalize_fence_info_line("```rust"), None);
+        assert_eq!(normalize_fence_info_line("```"), None);
+        assert_eq!(normalize_fence_info_line("```{.rust}"), None);
+        assert_eq!(normalize_fence_info_line("普通文本"), None);
     }
 }
