@@ -105,6 +105,8 @@ pub struct ParsedDoc {
     pub assets: Vec<AssetLink>,
     /// M3 S1 方言识别与计数（spec §2.7 / v0.33）
     pub dialect: DialectDoc,
+    /// 语法模型（spec §2.7.2，v0.12.0）：构造 span + 掩码 + 诊断。
+    pub syntax: crate::syntax::SyntaxModel,
 }
 
 /// 解析整篇文档（source 为磁盘文本，含 frontmatter；**调用方必须已去 BOM、归一行为 LF**）。
@@ -158,6 +160,17 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
     }
     let links = attach_links(&blocks, doc_links);
     let dialect = collect_dialect(source, body_offset, &line_starts, root, &blocks);
+    let syntax = crate::syntax::build::build(&crate::syntax::build::BuildInput {
+        source,
+        body,
+        body_offset,
+        line_starts: &line_starts,
+        root,
+        blocks: &blocks,
+        links: &links,
+        dialect: &dialect,
+        frontmatter_error: frontmatter_error.as_deref(),
+    });
 
     ParsedDoc {
         body_offset,
@@ -166,6 +179,7 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
         links,
         assets,
         dialect,
+        syntax,
     }
 }
 
@@ -233,7 +247,7 @@ fn collect_links_into<'n>(
     }
 }
 
-fn to_byte_at(
+pub(crate) fn to_byte_at(
     source: &str,
     line_starts: &[usize],
     body_offset: usize,
@@ -688,6 +702,9 @@ fn comrak_options() -> Options<'static> {
     options.extension.math_dollars = true;
     options.extension.math_dollars_block = true;
     options.render.sourcepos = true;
+    // v0.12.0 S3：为语法模型提供转义 span。只增加 `NodeValue::Escaped` 包装节点，
+    // 不改变块文本 / 链接目标 / 任何既有输出（由全量语料与既有测试锁定）。
+    options.parse.escaped_char_spans = true;
     options
 }
 

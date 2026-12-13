@@ -163,7 +163,7 @@
 | A50 | **自动链接未兑现「链接呈现」**：裸 URL 只染色、不可点 / 无悬停 / 无 `role=link`（spec §2.7.1 v0.49 已写死） | `src/editor/linkDisplay.ts:219`；`src/editor/typography.ts:246` | **v0.12.2 修**：`URL` / `Autolink` 节点按链接呈现 |
 | A51 | **引用式链接假呈现**：lezer 不校验引用定义，`[foo]` 无定义仍产 `Link`，`linkDisplay` 无条件隐藏括号 | `src/editor/linkDisplay.ts:219-321` | **v0.12.2 修**：定义表 + 解析不出按原文呈现（ADR-0043 §3） |
 | A52 | **表格后紧跟 `---` 两侧分叉**：编辑器整块 SetextHeading2，内核 Table + ThematicBreak | GFM 审计 P0-5（lezer / comrak 实测） | **v0.12.2 修**：补边界语料并两侧对齐 |
-| A53 | **视图 / 属性语法未登记**：`iris` 查询块无三形态、内核与外壳各扫描一次；`type: view` 键集未入构造表 | `crates/iris-core/src/view.rs:961`；`src/shell/viewNote.ts:69` | **v0.12.0 登记构造**（§2.6 / §2.7.2）→ v0.12.3 只读 IPC 与围栏渲染器 |
+| A53 | **视图 / 属性语法未登记**：`iris` 查询块无三形态、内核与外壳各扫描一次；`type: view` 键集未入构造表 | `crates/iris-core/src/view.rs:961`；`src/shell/viewNote.ts:69` | **部分兑现（v0.12.0 S1/S3）**：spec §2.6 / §2.7.2 登记 `iris_query_block` / `view_note`；内核 IR 产出，`extract_iris_block` 收敛到 `syntax::iris` 单一实现。**残余**：外壳 `viewNote.ts` 仍自扫描、只读 IPC 与围栏渲染器归 v0.12.3 |
 | A54 | **GFM 符合度无外部看守**：语料 expected 由内核自生成，28 步无 Markdown 检查 | GFM 审计 §4.3 | **v0.12.4 修**：块级子集 oracle + 注册表完备性门禁 |
 
 ## B 类 · 文档漂移型（46 项：35 已了结 · 8 待修 · 2 接受 · 1 不做）

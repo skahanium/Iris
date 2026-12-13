@@ -5,6 +5,8 @@
 //! - 内核与编辑器各自从同一注册表派生识别分支；
 //! - 识别结果统一为 `model::SyntaxModel`，跨侧坐标用 UTF-16 半开区间。
 
+pub mod build;
+pub mod iris;
 pub mod model;
 pub mod registry;
 

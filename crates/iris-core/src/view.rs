@@ -958,39 +958,13 @@ fn parse_columns(src: &str) -> Result<Vec<String>, String> {
 
 /// 从视图笔记全文抽取 `iris` 查询块（恰好一个）。
 /// 返回 (块源码, 结构化错误列表, 块内容起始的 1-based 全文行号)；errors 非空时块源码为空串。
+///
+/// v0.12.0 S3：行扫描实现迁到 `syntax::iris`（内核与外壳单一实现），这里只做薄包装。
 pub fn extract_iris_block(text: &str) -> (String, Vec<String>, usize) {
-    let mut blocks: Vec<(String, usize)> = Vec::new();
-    let mut cur: Option<(Vec<&str>, usize)> = None;
-    for (idx, line) in text.lines().enumerate() {
-        let line_no = idx + 1;
-        let t = line.trim();
-        if t == "```iris" {
-            if cur.is_some() {
-                return (String::new(), vec!["存在多个 iris 查询块".into()], 0);
-            }
-            cur = Some((Vec::new(), line_no + 1));
-            continue;
-        }
-        if t == "```" {
-            if let Some((lines, start)) = cur.take() {
-                blocks.push((lines.join("\n"), start));
-            }
-            continue;
-        }
-        if let Some((lines, _)) = cur.as_mut() {
-            lines.push(line);
-        }
-    }
-    if cur.is_some() {
-        return (String::new(), vec!["iris 查询块未闭合".into()], 0);
-    }
-    match blocks.len() {
-        0 => (String::new(), vec!["缺少 iris 查询块".into()], 0),
-        1 => {
-            let (src, start) = blocks.pop().unwrap();
-            (src, Vec::new(), start)
-        }
-        _ => (String::new(), vec!["存在多个 iris 查询块".into()], 0),
+    let scan = crate::syntax::iris::scan(text);
+    match scan.block {
+        Some(block) => (block.query, scan.errors, block.content_start_line),
+        None => (String::new(), scan.errors, 0),
     }
 }
 
