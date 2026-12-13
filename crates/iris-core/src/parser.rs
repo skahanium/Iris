@@ -117,20 +117,37 @@ pub struct ParsedDoc {
 /// BOM 同理：这里**不剥**（剥掉会平移全部坐标），`vault::read_doc` 与 `index` 的读盘
 /// 路径已各自剥 BOM / 归一 CRLF（见 `vault.rs::read_doc`、`index.rs` 的 normalized）；
 /// 语料也不锁 BOM——那会与原文坐标契约冲突。契约由下方单测固定。
-/// `parse_doc` 调用计数（spec §2.8「单一解析」的机械断言；诊断与测试用）。
+/// 解析统计（spec §2.8「单一解析」与 ADR-0043 性能触发线的机械断言；诊断与测试用）。
 ///
 /// **按线程计数**：测试并行时全局计数会被其它用例污染，线程局部计数才能让
-/// 「这一条路径解析了几次」的断言稳定。
-pub fn parse_stats() -> u64 {
-    PARSE_DOC_CALLS.with(|c| c.get())
+/// 「这一条路径解析了几次 / IR 构建花了多久」的断言稳定。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ParseStats {
+    /// `parse_doc` 调用次数。
+    pub parse_doc_calls: u64,
+    /// `syntax::build::build` 累计耗时（纳秒）。
+    pub syntax_build_nanos: u64,
+}
+
+pub fn parse_stats() -> ParseStats {
+    PARSE_STATS.with(|s| s.get())
 }
 
 thread_local! {
-    static PARSE_DOC_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static PARSE_STATS: std::cell::Cell<ParseStats> = const {
+        std::cell::Cell::new(ParseStats {
+            parse_doc_calls: 0,
+            syntax_build_nanos: 0,
+        })
+    };
 }
 
 pub fn parse_doc(source: &str) -> ParsedDoc {
-    PARSE_DOC_CALLS.with(|c| c.set(c.get() + 1));
+    PARSE_STATS.with(|s| {
+        let mut v = s.get();
+        v.parse_doc_calls += 1;
+        s.set(v);
+    });
     let (body_offset, frontmatter_error) = split_frontmatter(source);
     let body = &source[body_offset.min(source.len())..];
     // sourcepos 相对正文切片；行首表按切片构建，偏移统一 + body_offset 得原文坐标
@@ -173,6 +190,7 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
     }
     let links = attach_links(&blocks, doc_links);
     let dialect = collect_dialect(source, body_offset, &line_starts, root, &blocks);
+    let ir_started = std::time::Instant::now();
     let syntax = crate::syntax::build::build(&crate::syntax::build::BuildInput {
         source,
         body,
@@ -183,6 +201,12 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
         links: &links,
         dialect: &dialect,
         frontmatter_error: frontmatter_error.as_deref(),
+    });
+    let ir_elapsed = ir_started.elapsed().as_nanos() as u64;
+    PARSE_STATS.with(|s| {
+        let mut v = s.get();
+        v.syntax_build_nanos += ir_elapsed;
+        s.set(v);
     });
 
     ParsedDoc {

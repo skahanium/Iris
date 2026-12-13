@@ -66,6 +66,13 @@ echo "--- search_2k_p95_budget（--ignored --nocapture）---"
 cargo test --locked --release -p iris-core --test search search_2k_p95_budget -- \
   --ignored --nocapture
 
+# —— 4. parse / IR 成本（v0.12.0 收口）：ADR-0043 的重估触发线「IR 重建 3 万字 P95 > 8ms」
+# 由 tests/parse_perf.rs 断言；IR 成本取 parse_stats().syntax_build_nanos 的本线程差值。
+echo
+echo "--- parse / IR 成本（30k 字；IR P95 ≤ 8ms 断言）---"
+cargo test --locked --release -p iris-core --test parse_perf -- \
+  --ignored --nocapture --test-threads=1
+
 echo
 echo "无头性能门完成（2k 规模全绿）"
 echo "20k 与 GUI 三项不在本步骤范围：bash scripts/perf-views.sh --full /"

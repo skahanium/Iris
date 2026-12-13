@@ -19,9 +19,9 @@ fn filter_with_pre_parses_source_only_once() {
     let root = temp_root("pre");
     let src = "# 标题\n\n正文 www.example.com\n";
 
-    let before = parse_stats();
+    let before = parse_stats().parse_doc_calls;
     let (compiled, pre) = iris_core::export::expand_embeds_parsed(&root, "main.md", src).unwrap();
-    let after_expand = parse_stats();
+    let after_expand = parse_stats().parse_doc_calls;
     assert_eq!(after_expand - before, 1, "无嵌入文档的展开只解析源文档一次");
 
     let (out, _) = iris_core::export::filter_document_with_pre(
@@ -35,7 +35,7 @@ fn filter_with_pre_parses_source_only_once() {
         Some((compiled.as_str(), pre.as_ref())),
     )
     .unwrap();
-    let after_filter = parse_stats();
+    let after_filter = parse_stats().parse_doc_calls;
     assert_eq!(
         after_filter - after_expand,
         1,
@@ -49,7 +49,7 @@ fn filter_without_pre_parses_source_and_product() {
     let root = temp_root("nopre");
     let src = "# 标题\n\n正文\n";
 
-    let before = parse_stats();
+    let before = parse_stats().parse_doc_calls;
     let _ = iris_core::export::filter_document(
         &root,
         "main.md",
@@ -60,7 +60,7 @@ fn filter_without_pre_parses_source_and_product() {
         false,
     )
     .unwrap();
-    let after = parse_stats();
+    let after = parse_stats().parse_doc_calls;
     assert_eq!(
         after - before,
         2,
