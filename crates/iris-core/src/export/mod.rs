@@ -26,20 +26,23 @@ use std::process::Command;
 use crate::error::CoreError;
 
 pub use filter::{
-    ExportAsset, ExportTarget, filter_document, filter_document_with_parsed, mermaid_sources,
-    mermaid_sources_in,
+    ExportAsset, ExportTarget, expand_embeds_parsed, filter_document, filter_document_with_parsed,
+    filter_document_with_pre, mermaid_sources, mermaid_sources_in, mermaid_sources_of,
 };
 
 /// Pandoc 版本 pin（spec §2.8；与 scripts/export-pins.json 同源）。
 pub const PANDOC_VERSION_PIN: &str = "3.14";
 
-/// 导出使用的 Pandoc reader 方言（spec §2.8 v0.49）：**显式声明并锁定**，不依赖
+/// 导出使用的 Pandoc reader 方言（spec §2.8 v0.50）：**显式声明并锁定**，不依赖
 /// Pandoc 的默认 reader。禁用 Iris 方言不含的扩展（上下标 / 智能标点 / 隐式 figure），
-/// 开启 GFM 该有的行为（裸 URL 自动链接、列表/引用可打断段落）。
+/// 开启 GFM 该有的行为（裸 URL 与邮箱自动链接、列表/引用可打断段落）。
+///
+/// 裸自动链接分工（ADR-0044 决定 1）：scheme URL 与邮箱由 reader 转（尾部标点边界
+/// 比内核 IR span 更准）；`www.` reader 不处理，由过滤器按 IR span 窄重写。
 ///
 /// 不切 `-f gfm`：filter 输出依赖 fenced_divs / raw_attribute / attributes / REF 域，
 /// gfm reader 不支持（ADR-0043）。
-pub const EXPORT_READER: &str = "markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+lists_without_preceding_blankline";
+pub const EXPORT_READER: &str = "markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+autolink_bare_uris+lists_without_preceding_blankline";
 
 /// 导出进度回调（phase, pct）：只在真实阶段边界发射，供 `export.progress` 用。
 pub type Progress<'a> = &'a mut dyn FnMut(&str, u8);
@@ -65,6 +68,15 @@ pub struct ExportJob<'a> {
     pub resource_dir: &'a Path,
     /// 是否写章节编号（v0.8.0，spec v0.45 §2.8；缺省语义 = false）。
     pub numbering: bool,
+    /// 会话级导出复用的一次解析结果（spec §2.8「单一解析」）；None = 导出自行解析。
+    pub pre: Option<ExportPre<'a>>,
+}
+
+/// 一次解析的复用载体：嵌入展开后的编译稿 + 无嵌入时的顶层解析结果。
+#[derive(Clone, Copy)]
+pub struct ExportPre<'a> {
+    pub compiled: &'a str,
+    pub parsed: Option<&'a crate::parser::ParsedDoc>,
 }
 
 fn repair_hint(detail: &str) -> String {
@@ -202,6 +214,7 @@ fn docx_args(resource_dir: &Path, out: &Path) -> Vec<String> {
 ///
 /// 第三项供 `collect_resources` 复用——它此前把过滤稿再解析一遍，而 `filter_markdown`
 /// 的收尾校验已经解析过同一份文本。
+#[allow(clippy::too_many_arguments)]
 fn typst_source(
     pandoc: &Path,
     root: &Path,
@@ -210,8 +223,9 @@ fn typst_source(
     assets: &[ExportAsset],
     resource_dir: &Path,
     numbering: bool,
+    pre: Option<ExportPre<'_>>,
 ) -> Result<(String, String, crate::parser::ParsedDoc), CoreError> {
-    let (filtered, filtered_parsed) = filter_document_with_parsed(
+    let (filtered, filtered_parsed) = filter_document_with_pre(
         root,
         doc_path,
         text,
@@ -219,6 +233,7 @@ fn typst_source(
         assets,
         resource_dir,
         numbering,
+        pre.map(|p| (p.compiled, p.parsed)),
     )?;
     let out = run_pandoc(pandoc, &typst_args(resource_dir), &filtered)?;
     let source =
@@ -227,6 +242,7 @@ fn typst_source(
 }
 
 /// 过滤 + Pandoc 生成 Typst 源（`export.typst` 与 PDF 管线共用）。
+#[allow(clippy::too_many_arguments)]
 pub fn export_typst_source(
     pandoc: &Path,
     root: &Path,
@@ -235,6 +251,7 @@ pub fn export_typst_source(
     assets: &[ExportAsset],
     resource_dir: &Path,
     numbering: bool,
+    pre: Option<ExportPre<'_>>,
 ) -> Result<String, CoreError> {
     typst_source(
         pandoc,
@@ -244,6 +261,7 @@ pub fn export_typst_source(
         assets,
         resource_dir,
         numbering,
+        pre,
     )
     .map(|(s, ..)| s)
 }
@@ -298,6 +316,7 @@ pub fn export_docx_to(
             assets: inputs.assets,
             resource_dir: inputs.resource_dir,
             numbering: inputs.numbering,
+            pre: None,
         },
         &mut |_, _| {},
     )
@@ -305,7 +324,7 @@ pub fn export_docx_to(
 
 pub fn export_docx(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), CoreError> {
     progress("filter", 20);
-    let filtered = filter_document(
+    let (filtered, _) = filter_document_with_pre(
         job.root,
         job.doc_path,
         job.text,
@@ -313,6 +332,7 @@ pub fn export_docx(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Cor
         job.assets,
         job.resource_dir,
         job.numbering,
+        job.pre.map(|p| (p.compiled, p.parsed)),
     )?;
     progress("pandoc", 60);
     let tmp = temp_sibling(job.dest)?;
@@ -351,6 +371,7 @@ pub fn export_typst_to(
             assets: inputs.assets,
             resource_dir: inputs.resource_dir,
             numbering: inputs.numbering,
+            pre: None,
         },
         &mut |_, _| {},
     )
@@ -366,6 +387,7 @@ pub fn export_typst(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Co
         job.assets,
         job.resource_dir,
         job.numbering,
+        job.pre,
     )?;
     progress("pandoc", 70);
     atomic_write(job.dest, source.as_bytes())
@@ -460,6 +482,7 @@ pub fn export_pdf_to(
             assets: inputs.assets,
             resource_dir: inputs.resource_dir,
             numbering: inputs.numbering,
+            pre: None,
         },
         &mut |_, _| {},
     )
@@ -476,6 +499,7 @@ pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Core
         job.assets,
         job.resource_dir,
         job.numbering,
+        job.pre,
     )?;
     progress("pandoc", 50);
     let resources = collect_resources(&filtered_parsed, job.resource_dir, &filtered);
@@ -523,22 +547,26 @@ mod tests {
         // 逐字 pin：reader 方言变更必须同时改 spec §2.8 与本常量（同一次提交）。
         assert_eq!(
             EXPORT_READER,
-            "markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+lists_without_preceding_blankline"
+            "markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+autolink_bare_uris+lists_without_preceding_blankline"
         );
-        // 不得开启 Iris 方言不含 / 不该由 reader 承担的扩展。
+        // 不得开启 Iris 方言不含的扩展。
         for banned in [
             "+superscript",
             "+subscript",
             "+smart",
             "+implicit_figures",
             "+emoji",
-            "+autolink_bare_uris",
         ] {
             assert!(
                 !EXPORT_READER.contains(banned),
                 "reader 开启了禁用扩展：{banned}"
             );
         }
+        // 裸 URL 与邮箱由 reader 接管（ADR-0044 决定 1）；`www.` 仍由过滤器窄重写。
+        assert!(
+            EXPORT_READER.contains("+autolink_bare_uris"),
+            "reader 必须启用 autolink_bare_uris（scheme URL 与邮箱由 reader 转）"
+        );
         // 两种目标都必须使用同一显式 reader。
         let dir = Path::new("/tmp");
         assert!(
@@ -550,6 +578,19 @@ mod tests {
             docx_args(dir, Path::new("/tmp/x.docx"))
                 .windows(2)
                 .any(|w| w[0] == "-f" && w[1] == EXPORT_READER)
+        );
+    }
+
+    /// reader 常量 ↔ spec §2.8 逐字对拍：常量漂移而 spec 未同步时必须红。
+    #[test]
+    fn export_reader_matches_spec_section() {
+        let spec = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/spec.md"),
+        )
+        .expect("读 docs/spec.md");
+        assert!(
+            spec.contains(EXPORT_READER),
+            "docs/spec.md §2.8 未登记当前 EXPORT_READER 常量（两者必须同一次提交同步）"
         );
     }
 }

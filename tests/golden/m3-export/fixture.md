@@ -105,6 +105,42 @@ Table: 列对齐样例 {#tbl:align}
 
 <div class="note">原生 HTML 内容</div>
 
+## 导出回归场景（v0.12.0 收口） {#sec:regress}
+
+callout 内的裸链接（scheme / `www.` / 邮箱）必须仍是链接，且不得让导出失败：
+
+> [!note] 链接提示
+> 见 https://example.com 与 www.example.com 与 a@b.com。
+
+callout 正文含三反引号行内代码，内容不得被吃掉：
+
+> [!tip] 行内围栏
+> 用 ```foo bar``` 写代码。
+
+表题注内的链接：
+
+Table: 见 https://example.com {#tbl:regress}
+
+| a |
+|---|
+| 1 |
+
+引用块内的图题注（容器前缀必须保留，否则图片静默丢失、`[@fig:quoted]` 变死链）：
+
+> 引用内图
+>
+> ![引用内题注](assets/fig-attention-flow.png){#fig:quoted}
+
+URL 含 `>` 的 `www.` 链接（destination 必须转义，否则目标被截断）：
+
+见 www.example.com/a>b 处。
+
+未被引用的链接引用定义与 HTML 注释由过滤器剥离，不得以字面行进入产物：
+
+<!-- 这条注释不应出现在产物里 -->
+
+[unused-ref]: https://example.com/unused
+
 ## 表格合并与块引用 {#sec:merge-block}
 
 Table: 合并单元格的注意力设计（升格形态） {#tbl:merge}

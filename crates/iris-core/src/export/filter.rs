@@ -179,7 +179,7 @@ pub fn mermaid_sources(text: &str) -> Vec<(String, String)> {
 }
 
 /// 同 `mermaid_sources`，但吃已解析的结果（调用方已有时避免重复 `parse_doc`）。
-fn mermaid_sources_of(parsed: &crate::parser::ParsedDoc) -> Vec<(String, String)> {
+pub fn mermaid_sources_of(parsed: &crate::parser::ParsedDoc) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for b in &parsed.blocks {
@@ -576,6 +576,18 @@ fn filter_markdown_with(
     let mut used_bookmarks: BTreeSet<String> = BTreeSet::new();
 
     // —— (0a) 标题块与文档元数据（frontmatter title/authors/date）——
+    // v0.12.0 收口（ADR-0044 决定 3）：Iris 无法忠实表示 frontmatter 时**不进入
+    // reader**——实测「顶层缩进行」这类形状 Iris 记为 `unsupported`（不是 `error`），
+    // 而 Pandoc 的 YAML 解析直接报错、整篇导出失败。触发条件因此取「解析出错 **或**
+    // 含 unsupported 条目」。剥离该区间，正文照常导出：Typst 标题块仍按源文本注入，
+    // 只有 docx 的标题/作者元数据会退化。未闭合 frontmatter 的 `body_offset == 0`，
+    // 整篇按正文处理，无需剥离。
+    let fm = crate::properties::parse(text, parsed.body_offset);
+    let fm_broken =
+        parsed.body_offset > 0 && (fm.error.is_some() || fm.entries.iter().any(|e| e.unsupported));
+    if fm_broken {
+        repls.push((0, parsed.body_offset, String::new()));
+    }
     if ctx.target == ExportTarget::Typst
         && let Some(meta) = frontmatter_title_meta(text, parsed.body_offset)
     {
@@ -585,14 +597,12 @@ fn filter_markdown_with(
             typst_title_block(&meta),
         ));
     }
-    if ctx.target == ExportTarget::Docx {
+    if ctx.target == ExportTarget::Docx && !fm_broken {
         // Pandoc 只认 `author`：把 `authors` 键改名，让 docx 标题块与 PDF 对齐。
-        let fm = crate::properties::parse(text, parsed.body_offset);
-        if fm.error.is_none()
-            && let Some(entry) = fm
-                .entries
-                .iter()
-                .find(|e| e.key == "authors" && !e.unsupported)
+        if let Some(entry) = fm
+            .entries
+            .iter()
+            .find(|e| e.key == "authors" && !e.unsupported)
             && !fm.entries.iter().any(|e| e.key == "author")
         {
             let key_end = entry.entry_span.0 + entry.key.len();
@@ -710,6 +720,8 @@ fn filter_markdown_with(
     }
 
     // —— (5) 图题注：编号写入（图 span = 图片 + 尾随属性） ——
+    // raw typst figure 里的图片不在 `ParsedDoc.assets` 中，收尾校验要单独覆盖。
+    let mut raw_block_images: Vec<String> = Vec::new();
     for f in &dialect.figures {
         let asset = parsed.assets.iter().find(|a| {
             a.path_start_byte.is_some_and(|ps| ps >= f.start_byte)
@@ -725,12 +737,21 @@ fn filter_markdown_with(
                 // v0.12.0：reader 关闭 implicit_figures 后，独占图片不会再被 Pandoc
                 // 自动包成 figure；图题注必须显式发 raw typst figure 并挂 label，
                 // 否则 `[@fig:id]` 会引用不存在的 label（spec §2.7 图题注导出映射）。
-                format!(
+                raw_block_images.push(src.to_string());
+                let raw = format!(
                     "```{{=typst}}\n#figure(\n  image(\"{src}\", alt: \"{alt}\"),\n  caption: [{cap}],\n) <fig:{id}>\n\n```\n",
                     alt = escape_typst_string(&numbered),
                     cap = escape_typst(&numbered),
                     id = f.fig_id
-                )
+                );
+                // v0.12.0 收口：容器内（引用块 / 列表项）续行必须带容器前缀，否则 raw 块
+                // 会被 Pandoc 打出容器 → 图片静默丢失 + 字面 `#figure(...)` 垃圾 + 死链。
+                let container = container_prefix_of_line(text, f.start_byte);
+                if container.is_empty() {
+                    raw
+                } else {
+                    prefix_continuation_lines(&raw, container)
+                }
             }
             (Some(src), ExportTarget::Docx) => {
                 let (bs, be) =
@@ -868,6 +889,59 @@ fn filter_markdown_with(
         repls.push((b.start_byte, b.end_byte, replacement));
     }
 
+    // —— (11a) `www.` 裸自动链接 → 显式内联链接（spec §2.8 v0.50）——
+    // scheme URL 与邮箱交给 reader（`autolink_bare_uris`）：实测其尾部标点边界比内核
+    // IR span 更准；reader 不处理 `www.`，由过滤器按语法模型的 `autolink`（Bare）span
+    // 窄重写。已被整块替换（图题注 / 表题注 / HTML 表 / mermaid）覆盖的 span 跳过。
+    for c in parsed
+        .syntax
+        .constructs
+        .iter()
+        .filter(|c| c.id == ConstructId::Autolink)
+    {
+        let ConstructPayload::Autolink { url, kind } = &c.payload else {
+            continue;
+        };
+        if *kind != AutolinkKind::Bare {
+            continue;
+        }
+        let raw = &text[c.start_byte..c.end_byte];
+        if !raw.starts_with("www.") {
+            continue;
+        }
+        if covered_by_repl(&repls, c.start_byte, c.end_byte) {
+            continue;
+        }
+        let display = raw
+            .replace('\\', "\\\\")
+            .replace('[', "\\[")
+            .replace(']', "\\]");
+        let dest = percent_encode_dest(url);
+        repls.push((c.start_byte, c.end_byte, format!("[{display}](<{dest}>)")));
+    }
+
+    // —— (11b) 围栏 info string 归一化（spec §2.8 v0.50）——
+    // 用语法模型的 CodeFenced span 定位开栏行；已被整块替换覆盖的区间跳过（否则区间
+    // 重叠）。callout 内部的围栏由 (11) 的内部替换机制吸收本步产出的重写。
+    for c in parsed
+        .syntax
+        .constructs
+        .iter()
+        .filter(|c| c.id == ConstructId::CodeFenced)
+    {
+        let start = line_start_of(text, c.start_byte);
+        let end = text[start..]
+            .find('\n')
+            .map(|k| start + k)
+            .unwrap_or(text.len());
+        if covered_by_repl(&repls, start, end) {
+            continue;
+        }
+        if let Some(replacement) = normalize_fence_info_line(&text[start..end]) {
+            repls.push((start, end, replacement));
+        }
+    }
+
     // —— (11) callout：已知类型 → fenced div；未知类型保持引用块（退化） ——
     // 放最后处理：区域按整行扩张会吞掉内部的交叉引用/图片/脚注/块 ID/mermaid/
     // HTML 表等改写，因此先在区域内应用子替换，再整体包 fenced div（避免区间重叠
@@ -921,8 +995,9 @@ fn filter_markdown_with(
                 }
                 continue;
             }
-            body_lines
-                .push(normalize_fence_info_line(stripped).unwrap_or_else(|| stripped.to_string()));
+            // 围栏 info 归一化由 (11b) 按 IR span 统一处理并被本循环的 inner 吸收；
+            // 这里不得再按「含三反引号」逐行扫描（会静默吃掉首词之后的文本）。
+            body_lines.push(stripped.to_string());
         }
         let replacement = format!(
             "::: {{.callout .{}}}\n{}\n:::",
@@ -933,54 +1008,32 @@ fn filter_markdown_with(
         i = j;
     }
 
-    // —— (11a) 裸自动链接 → 显式内联链接（spec §2.8 v0.49）——
-    // Pandoc 的 `autolink_bare_uris` 会按"非空白"贪婪吞掉 CJK 标点后的下一段
-    //（实测 `https://example.com、www.example.com` 被当成一个 URL），因此 reader
-    // 不启用它；改由语法模型的 `autolink`（Bare）span 定位，按 GFM 边界重写为
-    // `[原文](<url>)`，显示文本与 GFM 渲染一致。
-    for c in parsed
+    // —— (12) 剥离不进入产物的构造（spec §2.7.1 导出列）——
+    // HTML 注释「不导出」；未被引用的链接引用定义「不得以字面行进入产物」。用 IR span
+    // 定位（不扫原文）；与既有替换有任何重叠就跳过——那些区间会被整块重写或交给 reader
+    // 消费，再叠加剥离只会让 `apply_replacements` 判定重叠而硬失败。
+    let referenced_labels: BTreeSet<String> = parsed
         .syntax
         .constructs
         .iter()
-        .filter(|c| c.id == ConstructId::Autolink)
-    {
-        let ConstructPayload::Autolink { url, kind } = &c.payload else {
-            continue;
+        .filter_map(|c| match &c.payload {
+            ConstructPayload::Reference { label, .. } => Some(normalize_ref_label(label)),
+            _ => None,
+        })
+        .collect();
+    for c in &parsed.syntax.constructs {
+        let strip = match c.id {
+            ConstructId::HtmlComment => true,
+            ConstructId::LinkReferenceDefinition => match &c.payload {
+                ConstructPayload::ReferenceDef { label } => {
+                    !referenced_labels.contains(&normalize_ref_label(label))
+                }
+                _ => false,
+            },
+            _ => false,
         };
-        if *kind != AutolinkKind::Bare {
-            continue;
-        }
-        let text = &text[c.start_byte..c.end_byte];
-        if text.is_empty() {
-            continue;
-        }
-        let display = text
-            .replace('\\', "\\\\")
-            .replace('[', "\\[")
-            .replace(']', "\\]");
-        let replacement = format!("[{display}](<{url}>)");
-        repls.push((c.start_byte, c.end_byte, replacement));
-    }
-
-    // —— (11b) 围栏 info string 归一化（spec §2.8 v0.49）——
-    // 直接用语法模型的 CodeFenced span 定位开栏行；已被 callout 等整块替换覆盖的区间跳过
-    //（否则替换区间重叠）。
-    for c in parsed
-        .syntax
-        .constructs
-        .iter()
-        .filter(|c| c.id == ConstructId::CodeFenced)
-    {
-        let start = line_start_of(text, c.start_byte);
-        let end = text[start..]
-            .find('\n')
-            .map(|k| start + k)
-            .unwrap_or(text.len());
-        if repls.iter().any(|(s0, e0, _)| start >= *s0 && end <= *e0) {
-            continue;
-        }
-        if let Some(replacement) = normalize_fence_info_line(&text[start..end]) {
-            repls.push((start, end, replacement));
+        if strip && !overlaps_any_repl(&repls, c.start_byte, c.end_byte) {
+            repls.push((c.start_byte, c.end_byte, String::new()));
         }
     }
 
@@ -989,12 +1042,97 @@ fn filter_markdown_with(
     // 产物只解析这一次：收尾校验与 PDF 侧 `collect_resources` 共用（后者此前自己再解析一遍）。
     let out_parsed = parse_doc(&out);
     verify_images_materialized(&out_parsed, ctx.resource_dir)?;
+    // raw typst figure 里的图片不在 ParsedDoc.assets 中，单独校验（不扫全文，避免
+    // 代码块里的 `image("…")` 文本误判）。
+    for name in &raw_block_images {
+        if !ctx.resource_dir.join(name).is_file() {
+            return Err(CoreError::ExportFailed(format!(
+                "raw 块图片目标未物化，导出中止：{name}"
+            )));
+        }
+    }
     Ok((out, out_parsed))
 }
 
-/// 归一化一行围栏的 info string（spec §2.8 v0.49）：Pandoc markdown reader 不认
+/// 该区间是否与既有替换**有任何重叠**（剥离类改写的安全守卫）。
+fn overlaps_any_repl(repls: &[(usize, usize, String)], start: usize, end: usize) -> bool {
+    repls.iter().any(|(s, e, _)| start < *e && *s < end)
+}
+
+/// 引用定义标签的匹配口径（CommonMark：大小写不敏感、内部空白折叠）。
+fn normalize_ref_label(label: &str) -> String {
+    label
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// 该区间是否已被既有整块替换**完全**覆盖（覆盖守卫）。
+///
+/// 覆盖时跳过：整块替换（图题注 / 表题注 / HTML 表 / mermaid）会整体重写该区域，
+/// 再叠加行内重写会让 `apply_replacements` 判定区间重叠而硬失败。
+fn covered_by_repl(repls: &[(usize, usize, String)], start: usize, end: usize) -> bool {
+    repls.iter().any(|(s, e, _)| start >= *s && end <= *e)
+}
+
+/// angle destination 的百分号转义：`<` `>` `"` 与空白会让 Pandoc 截断目标
+/// （实测 `https://example.com/a>b` 产出 `<a href="…/a">` + 游离文本 `b>`）。
+fn percent_encode_dest(url: &str) -> String {
+    let mut out = String::with_capacity(url.len());
+    for ch in url.chars() {
+        match ch {
+            '<' => out.push_str("%3C"),
+            '>' => out.push_str("%3E"),
+            '"' => out.push_str("%22"),
+            ' ' => out.push_str("%20"),
+            '\t' => out.push_str("%09"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// span 所在行的容器前缀（只含空白与 `>` 才算容器标记）。
+fn container_prefix_of_line(text: &str, at: usize) -> &str {
+    let line_start = line_start_of(text, at);
+    let prefix = &text[line_start..at];
+    if !prefix.is_empty() && prefix.chars().all(|c| c == '>' || c == ' ' || c == '\t') {
+        prefix
+    } else {
+        ""
+    }
+}
+
+/// 给多行替换块的**续行**补容器前缀（引用块 `> ` / 列表缩进）。
+///
+/// 首行前缀由 `apply_replacements` 天然保留（原文行首到 span 起点之间的文本不动）；
+/// 续行必须自带前缀，否则 raw 块会被 Pandoc 打出容器，图片与 label 一起丢。
+fn prefix_continuation_lines(block: &str, prefix: &str) -> String {
+    let trailing_newline = block.ends_with('\n');
+    let lines: Vec<&str> = block.split('\n').collect();
+    let last = lines.len().saturating_sub(1);
+    let mut out = String::with_capacity(block.len() + prefix.len() * lines.len());
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            out.push('\n');
+            if !(trailing_newline && i == last) {
+                if line.is_empty() {
+                    out.push_str(prefix.trim_end());
+                } else {
+                    out.push_str(prefix);
+                }
+            }
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+/// 归一化一行围栏的 info string（spec §2.8 v0.50）：Pandoc markdown reader 不认
 /// 含空白的 info string（整块会塌成行内 code），这里按 GFM 语义取首词为类名，
 /// 保留围栏字符、长度与容器前缀。无需改动（空 info / 已属性化 / 单词 info）返回 None。
+/// **只对语法模型判定为围栏开栏的行调用**（(11b)），不得对正文任意行扫描。
 fn normalize_fence_info_line(line: &str) -> Option<String> {
     let mut found: Option<(usize, char)> = None;
     for (pat, ch) in [("```", '`'), ("~~~", '~')] {
@@ -1449,7 +1587,42 @@ pub fn filter_document_with_parsed(
     resource_dir: &Path,
     numbering: bool,
 ) -> Result<(String, crate::parser::ParsedDoc), CoreError> {
-    let (compiled, pre) = expand_embeds_parsed(root, doc_path, text)?;
+    filter_document_with_pre(
+        root,
+        doc_path,
+        text,
+        target,
+        assets,
+        resource_dir,
+        numbering,
+        None,
+    )
+}
+
+/// 同 `filter_document_with_parsed`，但接受调用方**已经做过的一次解析**
+/// （`expand_embeds_parsed` 的产物：编译稿 + 无嵌入时的顶层 `ParsedDoc`）。
+///
+/// spec §2.8「单一解析」：会话级导出先做 mermaid 预检再导出，两处若各自
+/// `expand_embeds_parsed` 就是同一份源文档解析两次；把结果传进来即可只解析一次。
+#[allow(clippy::too_many_arguments)]
+pub fn filter_document_with_pre(
+    root: &Path,
+    doc_path: &str,
+    text: &str,
+    target: ExportTarget,
+    assets: &[ExportAsset],
+    resource_dir: &Path,
+    numbering: bool,
+    pre: Option<(&str, Option<&crate::parser::ParsedDoc>)>,
+) -> Result<(String, crate::parser::ParsedDoc), CoreError> {
+    let owned;
+    let (compiled, pre_parsed) = match pre {
+        Some((compiled, parsed)) => (compiled, parsed),
+        None => {
+            owned = expand_embeds_parsed(root, doc_path, text)?;
+            (owned.0.as_str(), owned.1.as_ref())
+        }
+    };
     let ctx = FilterCtx {
         root,
         target,
@@ -1457,7 +1630,7 @@ pub fn filter_document_with_parsed(
         resource_dir,
         numbering,
     };
-    filter_markdown_with(&compiled, &ctx, pre.as_ref())
+    filter_markdown_with(compiled, &ctx, pre_parsed)
 }
 
 // ==================== HTML 合并表转换（spec §2.7 表格合并） ====================

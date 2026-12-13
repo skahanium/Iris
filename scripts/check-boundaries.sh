@@ -81,28 +81,48 @@ EOF
 # 仍有 10 处入口，逐文件登记；**白名单只减不增**——新增文件出现即失败，v0.12.1 迁移
 # 完成后清空。定义（`markdownParser.ts` 的 `gfmParser`）与测试文件不在判据内：
 # 断言的是"生产代码直接拿语法树"的入口。
-R7_ALLOW="blockIds.ts
-htmlBlocks.ts
-linkCompletion.ts
-linkDisplay.ts
-linkHover.ts
-listIndent.ts
-longform.ts
-markerHide.ts
-markerSpace.ts
-typography.ts"
+#
+# v0.12.0 收口：
+# - 条目改为**相对被扫目录的路径**（旧实现按 basename 匹配，任意目录新建同名文件即自动放行）；
+# - 冻结集合 `R7_ALLOW_FROZEN` 之外的条目一律失败（把「只减不增」机械化，扩项必须停线并登记 debt）；
+# - 判据补 `ensureSyntaxTree(`（旧正则只覆盖 `gfmParser.parse(` / `syntaxTree(`，
+#   而生产代码已用 6 处 `ensureSyntaxTree(`，新文件只用它即可完全绕过 R7）。
+R7_ALLOW_FROZEN="editor/blockIds.ts
+editor/htmlBlocks.ts
+editor/linkCompletion.ts
+editor/linkDisplay.ts
+editor/linkHover.ts
+editor/listIndent.ts
+editor/longform.ts
+editor/markerHide.ts
+editor/markerSpace.ts
+editor/typography.ts"
+
+R7_ALLOW="$R7_ALLOW_FROZEN"
 
 check_parse_entries() {
   local dir="$1"
-  local hits line f base
-  hits="$(grep -rnE 'gfmParser\.parse\(|syntaxTree\(' "$dir" \
+  local hits line f rel entry
+
+  # 白名单只减不增：出现冻结集合之外的条目即失败（扩项须停线并登记 debt）。
+  while IFS= read -r entry; do
+    [ -z "$entry" ] && continue
+    if ! printf '%s\n' "$R7_ALLOW_FROZEN" | grep -qxF "$entry"; then
+      report "R7 白名单出现冻结集合之外的条目（只减不增，扩项须停线并登记 debt）：${entry}" ""
+      violations=$((violations + 1))
+    fi
+  done <<EOF
+$R7_ALLOW
+EOF
+
+  hits="$(grep -rnE 'gfmParser\.parse\(|syntaxTree\(|ensureSyntaxTree\(' "$dir" \
     --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ || true)"
   [ -z "$hits" ] && return 0
   while IFS= read -r line; do
     [ -z "$line" ] && continue
     f="${line%%:*}"
-    base="$(basename "$f")"
-    if ! printf '%s\n' "$R7_ALLOW" | grep -qxF "$base"; then
+    rel="${f#"$dir"/}"
+    if ! printf '%s\n' "$R7_ALLOW" | grep -qxF "$rel"; then
       report "R7 语法识别入口未登记（应消费 IR）：${f}" "$line"
       violations=$((violations + 1))
     fi
@@ -303,6 +323,28 @@ self_test() {
   mkdir -p "$tmp/r7test/editor/__tests__"
   echo 'const t = gfmParser.parse("x");' >"$tmp/r7test/editor/__tests__/new.test.ts"
   expect_pass "R7 测试文件豁免" "$tmp/r7test"
+
+  mkdir -p "$tmp/r7ensure/editor"
+  echo 'const t = ensureSyntaxTree(state, 1e5);' >"$tmp/r7ensure/editor/brandNew.ts"
+  expect_fail "R7 ensureSyntaxTree 未登记" "$tmp/r7ensure"
+
+  mkdir -p "$tmp/r7base/editor/sub"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7base/editor/sub/typography.ts"
+  expect_fail "R7 同名不同目录不得放行" "$tmp/r7base"
+
+  # 白名单扩项必须失败（只减不增）
+  mkdir -p "$tmp/r7expand/editor"
+  echo 'export const a = 1' >"$tmp/r7expand/editor/a.ts"
+  r7_saved="$R7_ALLOW"
+  R7_ALLOW="$R7_ALLOW_FROZEN
+editor/brandNew.ts"
+  if check_dir "$tmp/r7expand" >/dev/null 2>&1; then
+    echo "自检失败：R7 白名单扩项未被拦截" >&2
+    SELF_FAILED=1
+  else
+    echo "自检通过：R7 白名单扩项被正确拦截"
+  fi
+  R7_ALLOW="$r7_saved"
 
   mkdir -p "$tmp/clean"
   echo 'export const a = 1' >"$tmp/clean/a.ts"

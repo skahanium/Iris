@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use comrak::nodes::{AstNode, ListType, NodeValue, TableAlignment};
 
-use crate::parser::{Block, BlockLink, CrossrefKind as ParserCrossrefKind, DialectDoc};
+use crate::parser::{Block, BlockKind, BlockLink, CrossrefKind as ParserCrossrefKind, DialectDoc};
 use crate::syntax::model::{
     Align, AutolinkKind, ConstructPayload, ConstructSpan, CrossrefKind, Diagnostic, FootnoteKind,
     IdPlacement, MaskKind, MaskRange, Severity, SyntaxModel,
@@ -64,18 +64,21 @@ pub fn build(input: &BuildInput<'_, '_>) -> SyntaxModel {
             end_utf16: 0,
             owner: None,
             payload: ConstructPayload::Frontmatter {
-                body_offset: input.body_offset,
+                body_offset_utf16: input.source[..input.body_offset].encode_utf16().count(),
             },
         });
-        if let Some(err) = input.frontmatter_error {
-            b.diagnostics.push(Diagnostic {
-                severity: Severity::Warning,
-                code: "frontmatter".to_string(),
-                message: err.to_string(),
-                start_utf16: 0,
-                end_utf16: 0,
-            });
-        }
+    }
+
+    // 定界错误（未闭合 → body_offset == 0）也必须产出诊断：diagnostics 是 IR 的一部分
+    // （spec §2.7.2），不能只在「有 frontmatter 区间」时产出（否则该字段恒空）。
+    if let Some(err) = input.frontmatter_error {
+        b.diagnostics.push(Diagnostic {
+            severity: Severity::Warning,
+            code: "frontmatter".to_string(),
+            message: err.to_string(),
+            start_utf16: 0,
+            end_utf16: 0,
+        });
     }
 
     // 方言已经认定的区间：AST 的通用链接/行内节点不再重复产出构造。
@@ -567,6 +570,7 @@ impl<'a, 'n> Builder<'a, 'n> {
                             || (body[1..].starts_with(['x', 'X'])
                                 && body[2..].bytes().all(|b| b.is_ascii_hexdigit())))));
             if valid {
+                let entity_raw = &raw[i..=semi];
                 self.constructs.push(ConstructSpan {
                     id: ConstructId::Entity,
                     start_byte: start + i,
@@ -575,7 +579,8 @@ impl<'a, 'n> Builder<'a, 'n> {
                     end_utf16: 0,
                     owner: None,
                     payload: ConstructPayload::Entity {
-                        raw: raw[i..=semi].to_string(),
+                        raw: entity_raw.to_string(),
+                        known: entity_is_known(entity_raw),
                     },
                 });
                 i = semi + 1;
@@ -585,41 +590,114 @@ impl<'a, 'n> Builder<'a, 'n> {
         }
     }
 
-    /// 引用式链接定义（行首 `[label]:`，排除掩码区间）。
+    /// 引用式链接定义（comrak 解析后丢弃定义节点，这里按行补回）。
+    ///
+    /// v0.12.0 收口口径：
+    /// - **容器感知**：剥掉 `>` 引用前缀与 ≤3 空格缩进后判「内容以 `[label]:` 开头」，
+    ///   引用块 / 列表项内的定义同样产出（旧实现只看行首，引用块内漏判）；
+    /// - **与 comrak 交叉校验**：候选行若落在文本块（Paragraph / QuoteParagraph）区间内，
+    ///   说明 comrak 把它当段落内容（段落续行或非法定义）→ **不产出**构造并记
+    ///   `refdef_ambiguous` 诊断（fail-closed）；
+    /// - **续行**：destination 与 title 可各占后续行，遇空行终止，span 覆盖整个定义
+    ///   （旧实现只取首行，多行定义被截断）；
+    /// - **掩码**：跳过 code / math / html / comment（frontmatter 区间在 body_offset 之前）。
     fn push_reference_definitions(&mut self) {
         let source = self.input.source;
+        // 局部快照：闭包不能持有 self 的借用（循环里要 push 构造与诊断）。
+        let text_blocks: Vec<(usize, usize)> = self
+            .input
+            .blocks
+            .iter()
+            .filter(|b| matches!(b.kind, BlockKind::Paragraph | BlockKind::QuoteParagraph))
+            .map(|b| (b.start_byte, b.end_byte))
+            .collect();
+        let masks: Vec<(usize, usize)> = self
+            .masks
+            .iter()
+            .filter(|m| m.kind != MaskKind::Frontmatter)
+            .map(|m| (m.start_byte, m.end_byte))
+            .collect();
+        let in_text_block = |at: usize| text_blocks.iter().any(|(s, e)| *s <= at && at < *e);
+        let in_mask = |at: usize| masks.iter().any(|(s, e)| *s <= at && at < *e);
+
+        let mut lines: Vec<(usize, &str)> = Vec::new();
         let mut offset = 0usize;
         for raw_line in source.split_inclusive('\n') {
             let stripped = raw_line.strip_suffix('\n').unwrap_or(raw_line);
             let line = stripped.strip_suffix('\r').unwrap_or(stripped);
-            let line_start = offset;
+            lines.push((offset, line));
             offset += raw_line.len();
-            if line_start < self.input.body_offset {
+        }
+
+        let mut i = 0usize;
+        while i < lines.len() {
+            let (line_start, line) = lines[i];
+            i += 1;
+            if line_start < self.input.body_offset || in_mask(line_start) {
                 continue;
             }
-            if self.masks.iter().any(|m| {
-                m.kind != MaskKind::Frontmatter
-                    && line_start >= m.start_byte
-                    && line_start < m.end_byte
-            }) {
-                continue;
-            }
-            let trimmed = line.trim_start();
-            if line.len() - trimmed.len() > 3 || !trimmed.starts_with('[') {
-                continue;
-            }
-            let Some(close) = trimmed.find("]:") else {
+            let Some(content_start) = definition_content_start(line) else {
                 continue;
             };
-            let label = &trimmed[1..close];
+            let content = &line[content_start..];
+            let Some(close) = content.find("]:") else {
+                continue;
+            };
+            let label = &content[1..close];
             if label.is_empty() || label.contains(['[', ']']) {
                 continue;
             }
-            let byte_start = line_start + (line.len() - trimmed.len());
+            // spec §5 撞车裁定：`[^label]` 一律按脚注，**不是**链接引用定义。
+            if label.starts_with('^') {
+                continue;
+            }
+            let byte_start = line_start + content_start;
+            if in_text_block(byte_start) {
+                self.diagnostics.push(Diagnostic {
+                    severity: Severity::Info,
+                    code: "refdef_ambiguous".to_string(),
+                    message: format!(
+                        "`[{label}]:` 形态落在段落内，按段落内容处理（不登记为链接引用定义）"
+                    ),
+                    start_utf16: 0,
+                    end_utf16: 0,
+                });
+                continue;
+            }
+
+            // 续行：destination 与 title 可各占后续行，遇空行、掩码或段落区间终止。
+            let mut end_byte = line_start + line.len();
+            let rest = content[close + 2..].trim();
+            let is_title =
+                |t: &str| t.starts_with('"') || t.starts_with('\'') || t.starts_with('(');
+            let mut has_dest = !rest.is_empty();
+            let has_title = has_dest && is_title(rest);
+            if !has_dest {
+                // destination 在下一行
+                if let Some((next_start, next_line)) = lines.get(i) {
+                    let t = next_line.trim();
+                    if !t.is_empty() && !in_mask(*next_start) && !in_text_block(*next_start) {
+                        end_byte = next_start + next_line.len();
+                        i += 1;
+                        has_dest = true;
+                    }
+                }
+            }
+            if has_dest && !has_title {
+                // 下一行若是 title 形态则并入（CommonMark 允许 title 独占一行）
+                if let Some((next_start, next_line)) = lines.get(i) {
+                    let t = next_line.trim();
+                    if is_title(t) && !in_mask(*next_start) && !in_text_block(*next_start) {
+                        end_byte = next_start + next_line.len();
+                        i += 1;
+                    }
+                }
+            }
+
             self.constructs.push(ConstructSpan {
                 id: ConstructId::LinkReferenceDefinition,
                 start_byte: byte_start,
-                end_byte: line_start + line.len(),
+                end_byte,
                 start_utf16: 0,
                 end_utf16: 0,
                 owner: None,
@@ -781,6 +859,53 @@ impl<'a, 'n> Builder<'a, 'n> {
     }
 }
 
+/// 定义行的内容起点：剥掉引用前缀（`>` + 可选空格，可重复）与 ≤3 空格缩进；
+/// 内容必须以 `[` 开头，否则返回 None（缩进 ≥4 是缩进代码块，列表标记行也不算）。
+fn definition_content_start(line: &str) -> Option<usize> {
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    let mut indent = 0usize;
+    loop {
+        match bytes.get(i) {
+            Some(b'>') => {
+                i += 1;
+                while bytes.get(i) == Some(&b' ') {
+                    i += 1;
+                }
+                indent = 0;
+            }
+            Some(b' ') if indent < 3 => {
+                i += 1;
+                indent += 1;
+            }
+            _ => break,
+        }
+    }
+    (bytes.get(i) == Some(&b'[')).then_some(i)
+}
+
+/// HTML5 命名实体表（带分号形态）。`entities` crate 已是既有依赖（v0.11.22 D4）。
+fn known_named_entities() -> &'static std::collections::HashSet<&'static str> {
+    static SET: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    SET.get_or_init(|| {
+        entities::ENTITIES
+            .iter()
+            .filter(|e| e.entity.ends_with(';'))
+            .map(|e| e.entity)
+            .collect()
+    })
+}
+
+/// 实体引用是否为「已知实体」（spec §2.7.1：未知命名实体保持字面，不得按前缀部分解码）。
+fn entity_is_known(raw: &str) -> bool {
+    if raw.starts_with("&#") {
+        // 数值实体：语法合法即按已知处理（非法码点由 comrak 解码为 U+FFFD，不影响字面口径）。
+        return raw.ends_with(';');
+    }
+    known_named_entities().contains(raw)
+}
+
 /// 行内链接的括号形态。
 enum BracketShape {
     Inline,
@@ -803,13 +928,24 @@ fn bracket_shape(raw: &str) -> BracketShape {
     };
     let bytes = raw.as_bytes();
     let mut i = start;
+    // 括号配对：嵌套的 `![...](...)` / `[...](...)` 片段必须整体跳过，否则
+    // `[![a](b)][ref]` 会在内层 `]` 处截断，把引用式链接误判成内联链接。
+    let mut depth = 1usize;
     let mut first_close = None;
     while i < bytes.len() {
         match bytes[i] {
             b'\\' => i += 2,
+            b'[' => {
+                depth += 1;
+                i += 1;
+            }
             b']' => {
-                first_close = Some(i);
-                break;
+                depth -= 1;
+                if depth == 0 {
+                    first_close = Some(i);
+                    break;
+                }
+                i += 1;
             }
             _ => i += 1,
         }
@@ -842,9 +978,23 @@ fn bracket_shape(raw: &str) -> BracketShape {
 
 /// 排序 + UTF-16 坐标填充 + 返回模型。
 fn finish(source: &str, mut b: Builder<'_, '_>) -> SyntaxModel {
-    b.constructs.sort_by(|x, y| {
+    // `owner` 存的是 push 时的**排序前**下标；排序后必须重映射，否则指向错误构造
+    // （实测自指 / 指向 callout）。按 (start, end, id) 排序后建 remap 再回填。
+    let mut indexed: Vec<(usize, ConstructSpan)> = b.constructs.drain(..).enumerate().collect();
+    indexed.sort_by(|(_, x), (_, y)| {
         (x.start_byte, x.end_byte, x.id.as_str()).cmp(&(y.start_byte, y.end_byte, y.id.as_str()))
     });
+    let mut remap = vec![0u32; indexed.len()];
+    for (new_idx, (orig_idx, _)) in indexed.iter().enumerate() {
+        remap[*orig_idx] = new_idx as u32;
+    }
+    let mut constructs: Vec<ConstructSpan> = indexed.into_iter().map(|(_, c)| c).collect();
+    for c in &mut constructs {
+        if let Some(owner) = c.owner {
+            c.owner = remap.get(owner as usize).copied();
+        }
+    }
+    b.constructs = constructs;
     b.masks
         .sort_by(|x, y| (x.start_byte, x.end_byte).cmp(&(y.start_byte, y.end_byte)));
 
@@ -897,7 +1047,13 @@ fn finish(source: &str, mut b: Builder<'_, '_>) -> SyntaxModel {
     }
     for d in &mut b.diagnostics {
         d.start_utf16 = 0;
-        d.end_utf16 = at(b.input.body_offset);
+        // frontmatter 区间诊断止于 body_offset；定界错误（未闭合，body_offset == 0）覆盖全文。
+        let end_byte = if b.input.body_offset > 0 {
+            b.input.body_offset
+        } else {
+            source.len()
+        };
+        d.end_utf16 = at(end_byte);
     }
 
     SyntaxModel {

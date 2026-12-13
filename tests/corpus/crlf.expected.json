@@ -41,8 +41,6 @@
   "constructs": [
     {
       "id": "heading_atx",
-      "start_byte": 0,
-      "end_byte": 13,
       "start_utf16": 0,
       "end_utf16": 9,
       "owner": null,
@@ -52,8 +50,6 @@
     },
     {
       "id": "paragraph",
-      "start_byte": 17,
-      "end_byte": 35,
       "start_utf16": 13,
       "end_utf16": 19,
       "owner": null,
@@ -63,8 +59,6 @@
     },
     {
       "id": "paragraph",
-      "start_byte": 39,
-      "end_byte": 51,
       "start_utf16": 23,
       "end_utf16": 27,
       "owner": null,

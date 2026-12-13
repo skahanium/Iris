@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 /// 一篇文档的语法模型。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct SyntaxModel {
-    /// 方言版本（`iris.yaml` 的 `dialect`；缺省 1）。
+    /// 方言版本。dialect 1 当前冻结（spec §2.7），`build` 恒填 1；未来多方言时需由调用方
+    /// 传入（`parse_doc` 无 vault 上下文，拿不到 `iris.yaml`）。
     pub dialect_version: u16,
     /// 构造 span（按 `start_byte` 排序；同起点按注册表 id 字典序）。
     pub constructs: Vec<ConstructSpan>,
@@ -116,6 +117,9 @@ pub enum ConstructPayload {
     HtmlInline,
     Entity {
         raw: String,
+        /// 是否为 HTML5 实体表内的已知实体。未知命名实体按 GFM 口径**保持字面**
+        /// （spec §2.7.1），呈现层据本字段区分「解码显示」与「原样显示」。
+        known: bool,
     },
     Escape {
         text: String,
@@ -127,7 +131,8 @@ pub enum ConstructPayload {
         query: String,
     },
     Frontmatter {
-        body_offset: usize,
+        /// 正文起点（**UTF-16**）：字节偏移不进跨侧 payload（spec §2.7.2 坐标约定）。
+        body_offset_utf16: usize,
     },
     ViewNote {
         view_type: String,

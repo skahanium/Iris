@@ -101,8 +101,6 @@
   "constructs": [
     {
       "id": "heading_atx",
-      "start_byte": 0,
-      "end_byte": 14,
       "start_utf16": 0,
       "end_utf16": 6,
       "owner": null,
@@ -112,8 +110,6 @@
     },
     {
       "id": "list_bullet",
-      "start_byte": 16,
-      "end_byte": 120,
       "start_utf16": 8,
       "end_utf16": 62,
       "owner": null,
@@ -123,8 +119,6 @@
     },
     {
       "id": "paragraph",
-      "start_byte": 18,
-      "end_byte": 24,
       "start_utf16": 10,
       "end_utf16": 12,
       "owner": 1,
@@ -134,8 +128,6 @@
     },
     {
       "id": "list_bullet",
-      "start_byte": 27,
-      "end_byte": 52,
       "start_utf16": 15,
       "end_utf16": 28,
       "owner": 1,
@@ -145,8 +137,6 @@
     },
     {
       "id": "paragraph",
-      "start_byte": 29,
-      "end_byte": 38,
       "start_utf16": 17,
       "end_utf16": 20,
       "owner": 3,
@@ -156,8 +146,6 @@
     },
     {
       "id": "paragraph",
-      "start_byte": 43,
-      "end_byte": 52,
       "start_utf16": 25,
       "end_utf16": 28,
       "owner": 3,
@@ -167,8 +155,6 @@
     },
     {
       "id": "paragraph",
-      "start_byte": 56,
-      "end_byte": 71,
       "start_utf16": 32,
       "end_utf16": 37,
       "owner": 1,
@@ -178,8 +164,6 @@
     },
     {
       "id": "paragraph",
-      "start_byte": 75,
-      "end_byte": 84,
       "start_utf16": 41,
       "end_utf16": 44,
       "owner": 1,
@@ -189,8 +173,6 @@
     },
     {
       "id": "list_bullet",
-      "start_byte": 87,
-      "end_byte": 101,
       "start_utf16": 47,
       "end_utf16": 53,
       "owner": 1,
@@ -200,8 +182,6 @@
     },
     {
       "id": "paragraph",
-      "start_byte": 89,
-      "end_byte": 101,
       "start_utf16": 49,
       "end_utf16": 53,
       "owner": 8,
@@ -211,8 +191,6 @@
     },
     {
       "id": "paragraph",
-      "start_byte": 105,
-      "end_byte": 120,
       "start_utf16": 57,
       "end_utf16": 62,
       "owner": 1,

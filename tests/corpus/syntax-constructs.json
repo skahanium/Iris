@@ -175,7 +175,7 @@
       "name": "link-ref-def-basic",
       "construct": "link_reference_definition",
       "source": "[ref]: https://example.com\n",
-      "expect_filtered": "[ref]: https://example.com\n"
+      "expect_filtered": "\n"
     },
     {
       "name": "link-ref-basic",
@@ -193,7 +193,7 @@
       "name": "html-comment-basic",
       "construct": "html_comment",
       "source": "<!-- 注释 -->\n",
-      "expect_filtered": "<!-- 注释 -->\n"
+      "expect_filtered": "\n"
     },
     {
       "name": "html-block-basic",
@@ -211,7 +211,7 @@
       "name": "autolink-basic",
       "construct": "autolink",
       "source": "裸链 https://example.com 与 <https://x.y>\n",
-      "expect_filtered": "裸链 [https://example.com](<https://example.com>) 与 <https://x.y>\n"
+      "expect_filtered": "裸链 https://example.com 与 <https://x.y>\n"
     },
     {
       "name": "soft-break-basic",
@@ -254,6 +254,48 @@
       "construct": "view_note",
       "source": "---\ntype: view\nname: 视图\nlayout: table\n---\n\n```iris\nwhere: a = 1\n```\n",
       "expect_filtered": "---\ntype: view\nname: 视图\nlayout: table\n---\n\n```iris\nwhere: a = 1\n```\n"
+    },
+    {
+      "name": "callout-with-www",
+      "construct": "callout",
+      "source": "> [!note] t\n> 见 www.example.com\n",
+      "expect_filtered": "::: {.callout .note}\n**t**\n\n见 [www.example.com](<http://www.example.com>)\n:::\n"
+    },
+    {
+      "name": "callout-with-bare-url",
+      "construct": "callout",
+      "source": "> [!note] t\n> 详见 https://example.com\n",
+      "expect_filtered": "::: {.callout .note}\n**t**\n\n详见 https://example.com\n:::\n"
+    },
+    {
+      "name": "table-caption-with-url",
+      "construct": "table_caption",
+      "source": "Table: 见 https://example.com {#tbl:t}\n\n| a |\n|---|\n| 1 |\n",
+      "expect_filtered": "Table: 表 1 · 见 https://example.com {#tbl:t}\n\n| a |\n|---|\n| 1 |\n"
+    },
+    {
+      "name": "figure-in-blockquote",
+      "construct": "figure_caption",
+      "source": "> 引用内图\n>\n> ![题注](img.png){#fig:id}\n",
+      "expect_filtered": "> 引用内图\n>\n> ```{=typst}\n> #figure(\n>   image(\"asset-56e3aed8ed9b70d1.png\", alt: \"图 1 · 题注\"),\n>   caption: [图 1 · 题注],\n> ) <fig:id>\n>\n> ```\n\n"
+    },
+    {
+      "name": "callout-with-inline-fence",
+      "construct": "callout",
+      "source": "> [!note] 标题\n> 用 ```foo bar``` 写代码\n",
+      "expect_filtered": "::: {.callout .note}\n**标题**\n\n用 ```foo bar``` 写代码\n:::\n"
+    },
+    {
+      "name": "www-with-gt",
+      "construct": "autolink",
+      "source": "见 www.example.com/a>b 处\n",
+      "expect_filtered": "见 [www.example.com/a>b](<http://www.example.com/a%3Eb>) 处\n"
+    },
+    {
+      "name": "bad-yaml-frontmatter",
+      "construct": "frontmatter",
+      "source": "---\ntitle: t\n  indented: x\n---\n\n正文\n",
+      "expect_filtered": "\n正文\n"
     }
   ]
 }

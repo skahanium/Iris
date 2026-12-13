@@ -44,7 +44,14 @@ fn syntax_corpus_covers_every_registered_construct() {
     let corpus = load();
     assert_eq!(corpus.version, 3);
     assert_eq!(corpus.syntax_version, 3);
-    assert_eq!(corpus.cases.len(), registry::ALL.len());
+    // 「每个构造至少一条」（spec §2.7.2）而不是「恰好一条」：回归 case 复用既有构造 id，
+    // 锁死总数会让「补一条语料」变成必须改断言的事。
+    assert!(
+        corpus.cases.len() >= registry::ALL.len(),
+        "语料条数不得少于注册表构造数（{}）：实测 {}",
+        registry::ALL.len(),
+        corpus.cases.len()
+    );
 
     let mut names = BTreeSet::new();
     let mut ids = BTreeSet::new();

@@ -334,8 +334,16 @@ impl Session {
         // 随包 Pandoc 版本校验（spec §2.8：失败显式 + 可执行修复指引）
         let pandoc = crate::export::resolve_pandoc()?;
         crate::export::check_pandoc(&pandoc)?;
+        // 一次解析复用（spec §2.8「单一解析」）：mermaid 预检与导出共用同一次
+        // `expand_embeds_parsed`，避免同一份源文档被解析两次（旧实现预检一次、导出再一次）。
+        let (compiled, pre_parsed) =
+            crate::export::expand_embeds_parsed(root_path, rel_path, &doc.text)?;
         // 资源 key 必须覆盖展开稿的全部 mermaid 围栏（与 export_assets_get 同口径）
-        for (key, _) in crate::export::mermaid_sources_in(root_path, rel_path, &doc.text)? {
+        let mermaid_keys = match &pre_parsed {
+            Some(parsed) => crate::export::mermaid_sources_of(parsed),
+            None => crate::export::mermaid_sources(&compiled),
+        };
+        for (key, _) in mermaid_keys {
             if !assets.iter().any(|a| a.key == key) {
                 return Err(CoreError::ExportFailed(format!(
                     "mermaid 资源缺失：{key}（先经 export_assets_get 渲染并随 assets 提交）"
@@ -361,6 +369,10 @@ impl Session {
             assets: &assets,
             resource_dir: res_dir.path(),
             numbering,
+            pre: Some(crate::export::ExportPre {
+                compiled: &compiled,
+                parsed: pre_parsed.as_ref(),
+            }),
         };
         let result = match format {
             "docx" => crate::export::export_docx(job, &mut progress),

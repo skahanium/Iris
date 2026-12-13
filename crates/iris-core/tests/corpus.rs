@@ -15,10 +15,29 @@ struct Expected {
     blocks: Vec<ExpectedBlock>,
     /// 语料 schema 版本（v0.12.0 起 = 3）。
     syntax_version: u32,
-    /// 语法模型的构造 span（与 `parser::ParsedDoc::syntax` 逐字段对拍）。
-    constructs: Vec<iris_core::syntax::model::ConstructSpan>,
-    /// 语法模型的掩码。
-    masks: Vec<iris_core::syntax::model::MaskRange>,
+    /// 语法模型的构造 span。**只写 UTF-16 坐标**：字节区间不入双侧语料（spec §2.7.2），
+    /// 其内部一致性由 `tests/syntax_shadow.rs` 读 md 现算覆盖。
+    constructs: Vec<ExpectedConstruct>,
+    /// 语法模型的掩码（同上，只写 UTF-16 坐标）。
+    masks: Vec<ExpectedMask>,
+}
+
+/// 语料里的构造（跨侧断言口径：id + UTF-16 半开区间 + 归属 + 载荷）。
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct ExpectedConstruct {
+    id: iris_core::syntax::registry::ConstructId,
+    start_utf16: usize,
+    end_utf16: usize,
+    owner: Option<u32>,
+    payload: iris_core::syntax::model::ConstructPayload,
+}
+
+/// 语料里的掩码（kind + UTF-16 半开区间）。
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct ExpectedMask {
+    kind: iris_core::syntax::model::MaskKind,
+    start_utf16: usize,
+    end_utf16: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -69,9 +88,57 @@ fn to_expected(doc: &iris_core::parser::ParsedDoc) -> Expected {
             })
             .collect(),
         syntax_version: CORPUS_SCHEMA_VERSION,
-        constructs: doc.syntax.constructs.clone(),
-        masks: doc.syntax.masks.clone(),
+        constructs: doc
+            .syntax
+            .constructs
+            .iter()
+            .map(|c| ExpectedConstruct {
+                id: c.id,
+                start_utf16: c.start_utf16,
+                end_utf16: c.end_utf16,
+                owner: c.owner,
+                payload: c.payload.clone(),
+            })
+            .collect(),
+        masks: doc
+            .syntax
+            .masks
+            .iter()
+            .map(|m| ExpectedMask {
+                kind: m.kind,
+                start_utf16: m.start_utf16,
+                end_utf16: m.end_utf16,
+            })
+            .collect(),
     }
+}
+
+/// case 族语料的 `syntax_version` 也要有人看守（v0.12.0 S4 曾只由 TS 门禁覆盖，
+/// 回退任一文件不会有任何 Rust 测试失败）。
+#[test]
+fn case_family_corpora_declare_syntax_version() {
+    let dir = corpus_dir();
+    let mut checked = 0usize;
+    for entry in fs::read_dir(&dir).expect("tests/corpus 不存在") {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if name.ends_with(".expected.json") {
+            continue;
+        }
+        let raw = fs::read_to_string(&path).unwrap();
+        let value: serde_json::Value =
+            serde_json::from_str(&raw).unwrap_or_else(|e| panic!("{name} JSON 解析失败：{e}"));
+        assert_eq!(
+            value.get("syntax_version").and_then(|v| v.as_u64()),
+            Some(CORPUS_SCHEMA_VERSION as u64),
+            "{name} 必须声明 syntax_version: {CORPUS_SCHEMA_VERSION}"
+        );
+        checked += 1;
+    }
+    assert!(checked >= 10, "case 族语料至少 10 份，实测 {checked}");
 }
 
 /// 语料 schema 版本（v0.12.0 起：块模型 + IR）。

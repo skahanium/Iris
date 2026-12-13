@@ -144,10 +144,23 @@ pub enum RenderPolicy {
 pub enum ExportPolicy {
     /// 映射到 Typst / docx 的对应结构
     Mapped,
-    /// 从产物中剥离
+    /// 过滤器剥离：不进入交给 reader 的正文（spec §2.7.1 导出列）
     Stripped,
+    /// 作为文档元数据交给 reader（frontmatter）：不进入正文；Iris 无法忠实表示时剥离
+    Metadata,
+    /// 子集内映射、子集外显式失败（HTML 合并表：不得静默剥 caption / 内嵌标签 / 属性）
+    MappedOrExplicitFailure,
     /// 无法保真时显式失败（不得静默降级）
     ExplicitFailure,
+}
+
+/// `writes = BlockRewrite` 的 fail-closed 测试名（spec §2.7.2 完备性）。
+/// 空串表示尚未登记——必须出现在 `tests/syntax_registry.rs` 的待办清单里并带 debt 编号。
+pub fn fail_closed_test(id: ConstructId) -> &'static str {
+    match id {
+        ConstructId::HtmlTable => "html_table_subset_outside_constructs_fail_explicitly",
+        _ => "",
+    }
 }
 
 /// 写盘策略（I13：语法层不写盘；改写必须登记）。
@@ -337,7 +350,7 @@ pub const ALL: [ConstructDef; 42] = [
         "HTML table 块",
         DegradePolicy::AsIs,
         RenderPolicy::Replace,
-        ExportPolicy::ExplicitFailure,
+        ExportPolicy::MappedOrExplicitFailure,
         WritePolicy::BlockRewrite,
         &["html-table-basic"],
         1,
@@ -429,7 +442,7 @@ pub const ALL: [ConstructDef; 42] = [
     def(
         ConstructId::CodeFenced,
         "围栏代码块",
-        "| `code_fenced` / `code_indented` |",
+        "`code_fenced`",
         "```` ```info ````",
         DegradePolicy::AsIs,
         RenderPolicy::Mark,
@@ -441,7 +454,7 @@ pub const ALL: [ConstructDef; 42] = [
     def(
         ConstructId::CodeIndented,
         "缩进代码块",
-        "| `code_fenced` / `code_indented` |",
+        "`code_indented`",
         "四空格",
         DegradePolicy::AsIs,
         RenderPolicy::Mark,
@@ -465,7 +478,7 @@ pub const ALL: [ConstructDef; 42] = [
     def(
         ConstructId::ListBullet,
         "无序列表",
-        "| `list_bullet` / `list_ordered` |",
+        "`list_bullet`",
         "`-` / `*` / `+`",
         DegradePolicy::AsIs,
         RenderPolicy::Mark,
@@ -477,7 +490,7 @@ pub const ALL: [ConstructDef; 42] = [
     def(
         ConstructId::ListOrdered,
         "有序列表",
-        "| `list_bullet` / `list_ordered` |",
+        "`list_ordered`",
         "`1.` / `1)`",
         DegradePolicy::AsIs,
         RenderPolicy::Mark,
@@ -657,7 +670,7 @@ pub const ALL: [ConstructDef; 42] = [
     def(
         ConstructId::Entity,
         "转义与实体",
-        "| `entity` / `escape` |",
+        "`entity`",
         "`&amp;` / `&#…;`",
         DegradePolicy::AsIs,
         RenderPolicy::Replace,
@@ -669,7 +682,7 @@ pub const ALL: [ConstructDef; 42] = [
     def(
         ConstructId::Escape,
         "转义与实体",
-        "| `entity` / `escape` |",
+        "`escape`",
         "`\\*`",
         DegradePolicy::AsIs,
         RenderPolicy::Keep,
@@ -685,7 +698,7 @@ pub const ALL: [ConstructDef; 42] = [
         "文件首行 `---` 到闭合",
         DegradePolicy::AsIs,
         RenderPolicy::Replace,
-        ExportPolicy::Stripped,
+        ExportPolicy::Metadata,
         WritePolicy::SpanRewrite,
         &["frontmatter-basic"],
         0,

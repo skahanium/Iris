@@ -97,6 +97,88 @@ fn construct_id_serializes_to_registry_key() {
     }
 }
 
+/// `export = Stripped` 的构造，其语料 `expect_filtered` 不得再出现该构造的磁盘标记
+/// （spec §2.7.2 完备性；v0.12.0 收口新增——此前策略枚举零消费，声明与实现可以互相矛盾
+/// 而全部门禁仍绿）。
+#[test]
+fn stripped_constructs_are_absent_from_filtered_output() {
+    let corpus_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/syntax-constructs.json");
+    let raw = std::fs::read_to_string(&corpus_path).expect("读 syntax-constructs.json");
+    let corpus: serde_json::Value = serde_json::from_str(&raw).expect("语料 JSON 解析失败");
+    let cases = corpus["cases"].as_array().expect("cases 数组");
+
+    // 每个 Stripped 构造都必须在这里登记磁盘标记（新增 Stripped 构造时本表强制同步）。
+    let markers: [(&str, &str); 3] = [
+        ("block_id", "^"),
+        ("html_comment", "<!--"),
+        ("link_reference_definition", "]:"),
+    ];
+
+    for def in &registry::ALL {
+        if def.export != registry::ExportPolicy::Stripped {
+            continue;
+        }
+        let marker = markers
+            .iter()
+            .find(|(k, _)| *k == def.key)
+            .map(|(_, m)| *m)
+            .unwrap_or_else(|| panic!("Stripped 构造 {} 未登记磁盘标记（补 markers 表）", def.key));
+        for case in cases {
+            if case["construct"].as_str() != Some(def.key) {
+                continue;
+            }
+            let filtered = case["expect_filtered"].as_str().unwrap_or("");
+            assert!(
+                !filtered.contains(marker),
+                "构造 {} 登记为 Stripped，但语料 {} 的过滤产物仍含磁盘标记 {marker:?}：{filtered:?}",
+                def.key,
+                case["name"].as_str().unwrap_or("?")
+            );
+        }
+    }
+}
+
+/// `writes = BlockRewrite` 必须配 fail-closed 测试（spec §2.7.2）；未登记的构造必须出现在
+/// 待办清单里并带 debt 编号，不允许静默缺席。
+#[test]
+fn block_rewrite_constructs_declare_fail_closed_test() {
+    // 尚未登记 fail-closed 测试的 BlockRewrite 构造（原因 + debt 编号）。
+    const PENDING: [(&str, &str); 1] = [(
+        "table",
+        "GFM 表格的升格/降格写回由 TS 侧执行（table.mergeCells 返回宿主意图），Rust 侧无 fail-closed 测试；见 debt A67",
+    )];
+
+    let tests_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut sources = String::new();
+    for entry in std::fs::read_dir(&tests_dir).expect("crates/iris-core/tests") {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            sources.push_str(&std::fs::read_to_string(&path).unwrap());
+        }
+    }
+
+    for def in &registry::ALL {
+        if def.writes != registry::WritePolicy::BlockRewrite {
+            continue;
+        }
+        let declared = registry::fail_closed_test(def.id);
+        if declared.is_empty() {
+            assert!(
+                PENDING.iter().any(|(k, _)| *k == def.key),
+                "BlockRewrite 构造 {} 未登记 fail-closed 测试，且不在 PENDING 清单里",
+                def.key
+            );
+            continue;
+        }
+        assert!(
+            sources.contains(&format!("fn {declared}")),
+            "BlockRewrite 构造 {} 声明的 fail-closed 测试 {declared} 在 crates/iris-core/tests 下不存在",
+            def.key
+        );
+    }
+}
+
 #[test]
 fn every_registry_id_has_def_lookup() {
     for id in registry::all_ids() {
