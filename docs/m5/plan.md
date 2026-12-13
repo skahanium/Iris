@@ -1,7 +1,7 @@
 # M5 计划：语法体系地基（v0.12.0）
 
 > 契约：[spec.md](../spec.md)（v0.50）· [commands.md](../commands.md) · [roadmap §M5](../roadmap.md) · [debt.md](../debt.md) · ADR-0043 / ADR-0044（[decisions.md](../decisions.md)）
-> 方案全文：`planning/v0.12/PLAN.md`（工作区，S8 后删除）；施工单：`planning/v0.12/03-v0.12.0-workorder.md`。
+> 方案全文与施工单（原 `planning/v0.12/`）已按维护规则 8 删除，历史在 tag `v0.12.0` 与提交信息中。
 
 ## 1. 目标
 
