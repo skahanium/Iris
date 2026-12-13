@@ -22,9 +22,9 @@
 
 | 阶段 | 入口 | 说明 |
 |---|---|---|
-| M4 打磨 | [m4/README.md](m4/README.md) · [plan](m4/plan.md) · [dogfood](m4/dogfood.md) | **当前里程碑**（v0.11.x 补丁序列收口中）。版本与里程碑状态的唯一记载是 [roadmap.md §1.3](roadmap.md)；发布门证据落 [m4/evidence/](m4/evidence/) |
+| M5 语法体系地基 | [m5/README.md](m5/README.md) · [plan](m5/plan.md) · [dogfood](m5/dogfood.md) | **当前里程碑**（v0.12.x 补丁序列进行中）。版本与里程碑状态的唯一记载是 [roadmap.md §1.3](roadmap.md)；发布门证据落 [m5/evidence/](m5/evidence/) |
 
-历史阶段（M0–M3f）的入口、计划、验收、结果文档与历史证据已按维护规则 8 删除；版本史实见 roadmap §1.3 与 git tag，档案内容见 git 提交历史。
+历史阶段（M0–M4）的入口、计划、验收、结果文档与历史证据已按维护规则 8 删除；版本史实见 roadmap §1.3 与 git tag，档案内容见 git 提交历史。
 
 ## 推荐阅读顺序
 
@@ -33,7 +33,7 @@
 3. **spec**：不可妥协的契约。
 4. **architecture**：内核与选型。
 5. **roadmap**：节奏与版本。
-6. **当前阶段入口**：M4（打磨）看 [m4/README.md](m4/README.md) 与 [m4/plan.md](m4/plan.md)。
+6. **当前阶段入口**：M5（语法体系地基）看 [m5/README.md](m5/README.md) 与 [m5/plan.md](m5/plan.md)。
 7. **decisions / debt / glossary**：决策、债与术语。
 
 ## 维护规则

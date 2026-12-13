@@ -30,8 +30,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAILED=0
 
 # 当前里程碑目录（相对仓库根）。里程碑收口后改为下一个，**不要**把历史里程碑加回来。
-# v0.11.0：M3f（v0.10.0）已收口为历史档案，当前里程碑为 M4。
-CURRENT_MILESTONE_DIR="docs/m4"
+# v0.12.0：M4（v0.11.x）已收口为历史档案，当前里程碑为 M5。
+CURRENT_MILESTONE_DIR="docs/m5"
 
 usage() {
   cat <<'EOF'

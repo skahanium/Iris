@@ -98,6 +98,14 @@
 
 - v0.11.22 首提交 `3bae4b2` 的父提交 = `b2da851` = tag `v0.11.21`；v0.11.23 首提交 `7943192` 的父提交 = `d3a4a54` = tag `v0.11.22`。v0.9.0 之后 `main` 无 merge 提交、线性快进，故两个父提交即当时 `main` 的 HEAD → **两版均合规，无建点偏离**，本节仅为留痕。
 
+### 0.18 v0.12.0 开档：M4 收口与 M5 插入（record）
+
+- M4（打磨）以 **v0.11.23** 收口：v0.11.x 补丁序列末端版本为 v0.11.23，**v0.11.24 不再发布**。
+- DoD 差异如实记录：M4 的「连续一周只使用 Iris」为 **PARTIAL**（仅第 1 天，见 G13）——义务转入 M5 的 dogfood 日志（`docs/m5/dogfood.md`），作为 v0.12.x 证据之一；不以伪造日志补齐。
+- B46（M4 验收清单三件交付物不存在）**作废**：需求并入 M5 验收档案（`docs/m5/`），不单独立项。
+- `docs/m4/**`（README / plan / dogfood / evidence）按 [docs/README.md](README.md) 维护规则 8 删除（历史在 tag `v0.11.19`–`v0.11.23` 与提交信息中）；`CURRENT_MILESTONE_DIR` 切到 `docs/m5`。
+- M5（语法体系地基，v0.12.0）为插入里程碑：v1.0.0 的位置与发布门不变；本阶段**不以进入 v1.0.0 为目标**（用户 2026-12-13 明确）。
+
 ## A 类 · 契约违反型（49 项：35 已修 · 11 待修 · 3 推后续）
 
 | # | 项 | 证据 | 处置 |
@@ -201,7 +209,7 @@
 | B43 | `check-doc-links.sh` 不覆盖**反引号内**的仓库路径 | `scripts/check-doc-links.sh:32-36`（先剥行内代码再匹配 `](target)`；脚本头 `:8-10` 明写排除） | **不做**（规划文档合法引用未来产物，一刀切「路径必须存在」会产假阳性；需先区分「验收清单」与「计划」两类文档） |
 | B44 | 规则 26 名不符实：对拍的是脚本基线而非 spec §3.5 | `scripts/check-design-consistency.sh:1646,1658,1671` | **待修**（见 G5：真正的 §3.5 解析对拍） |
 | B45 | `platforms.md:56` 承诺的「字体加载失败时在状态栏提示」零实现 | `src/shell/bundledFonts.ts` 只 `console.warn`；`src/` 与 `crates/` 无字体回退的状态栏文案 | **待修**（需新增状态栏提示，属用户可见能力面 → 小版本） |
-| B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在 | **待修**：M4 验收前补齐 |
+| B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在 | **作废**（M4 按 §0.18 以 v0.11.23 收口）：需求并入 `docs/m5/` 验收档案 |
 
 ## C 类 · 结构型（34 项，记台账不动）
 
@@ -263,7 +271,7 @@
 | G10 | 只跑 commit 层的路径无行为验证 | `scripts/lib/changed-tier.sh:30-52` | 接受（分层设计如此；改动风险由人工评审承担） |
 | G11 | ~~自检夹具缺口（B32）与 `changed-tier.sh --self-test` 无人调用（B33）~~ | `scripts/gates.sh:414-419` | **已修**（v0.10.1 D3） |
 | G12 | ~~commit 层有未声明的外部依赖~~ | `scripts/gates.sh:463`（收窄为 `cargo clippy -p iris-core`） | **已修**（v0.11.6）。**残余**：`src-tauri` 三个薄胶水文件的 clippy lint 不被任何层覆盖（不能新增 behavior 步骤——会让 release 从 28 步变 29 步） |
-| G13 | **M4 DoD「连续一周只使用 Iris」未达成** | `docs/m4/dogfood.md`：只有第 1 天，「发现问题 / 改进点」均为「无（待记录）」，第 2–7 天「待补充」，汇总五维全为「待评」 | **待修**：补齐 7 天真实使用日志；ADR-0036 / ADR-0037 的全部重估触发都以 dogfood 反馈为条件，M4 内无法验证 |
+| G13 | **M4 DoD「连续一周只使用 Iris」未达成** | `docs/m4/dogfood.md`：只有第 1 天，「发现问题 / 改进点」均为「无（待记录）」，第 2–7 天「待补充」，汇总五维全为「待评」 | **转入 M5**：v0.12.x 期间持续记录（`docs/m5/dogfood.md`），作为各版证据；M4 已按 PARTIAL 收口（§0.18）；ADR-0036 / ADR-0037 的重估触发条件不变 |
 | G14 | ~~perf 脚本无机器负载守卫~~ | `scripts/lib/evidence-out.sh`（`evidence_loadavg_line` + `evidence_guard_machine_idle`）+ 四条 perf 脚本接线 | **已修**（v0.11.15）。残余：负载信号有噪声，硬阈值只能兜底明显饱和；能证伪「回归」的只有同一时刻的 A/B 对照 |
 | G15 | `FileTree` 的 `entries` prop 不能稳定化 | `src/App.tsx:2859`（仍每次新建数组）、`:2801-2804`（注释记录决定与证据） | **已定：不做**。收益是省一次 `fileEntries.filter()`，代价是一个未解释的侧栏重绘；`memo(FileTree)` 与 10 个 `useCallback` 一并搁置 |
 | G16 | **悬停卡每次全文物化** | `src/editor/linkHover.ts:17`（`view.state.doc.toString()`，`hoverTooltip` 120ms 触发；超时还会全量 parse） | **待修**（v0.11.23 检视新增）：改用 `state.sliceString(node.from, node.to)` 按节点取 raw |

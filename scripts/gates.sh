@@ -598,7 +598,7 @@ if [ "$TIER" = "release" ]; then
   . "$ROOT/scripts/lib/evidence-out.sh"
   # v0.11.4：守卫此前只在 OUT 恰为写死的 `docs/m3/evidence/v<版本>/gates.txt` 时才跑，
   # 而缺省 OUT 自 v0.10.2（059938f）起由 evidence_version_dir() 按当前里程碑推导
-  # （CURRENT_MILESTONE_DIR=docs/m4 → docs/m4/evidence/v0.11.4/gates.txt），两者**永不相等**
+  # （CURRENT_MILESTONE_DIR=docs/m5 → docs/m5/evidence/v0.11.4/gates.txt），两者**永不相等**
   # → 守卫从不执行，正是 059938f「删除误入库的失败 gates.txt」要防的场景。
   # 改为对 release 的任何 OUT 都过守卫（含显式 --out：新文件不受影响，已入库文件被拒）。
   if [ -z "${IRIS_EVIDENCE_OUT:-}" ]; then
