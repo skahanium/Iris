@@ -58,6 +58,53 @@ flowchart LR
 
 mermaid 围栏在导出时由外壳预渲染 SVG 经 `assets` 通道提交；缺失资源时导出显式失败，不落空图。
 
+## GFM 基础构造 {#sec:gfm}
+
+任务列表、删除线、自动链接、实体、硬换行、列对齐与引用式链接（v0.49 新增覆盖）：
+
+- [ ] 未完成
+- [x] 已完成
+
+有序列表从 5 开始：
+
+5. 第五项
+6. 第六项
+
+删除线 ~~已废弃~~、实体 &amp; 与 &#35;、硬换行第一行  
+第二行。
+
+裸链 https://example.com 与 www.example.com 以及 <https://example.org>。
+
+引用嵌套：
+
+> 外层引用
+> > 内层引用
+
+代码围栏 info string 含空白（v0.49 归一化为 `{.rust}`）：
+
+```rust title="demo" linenos
+fn main() {}
+```
+
+表格列对齐（左 / 中 / 右）：
+
+Table: 列对齐样例 {#tbl:align}
+
+| 左 | 中 | 右 |
+|:---|:---:|---:|
+| 1 | 2 | 3 |
+
+引用式链接与定义：
+
+见 [GFM 规范][gfm-spec] 与引用式图片 ![图][ref-img]。
+
+[gfm-spec]: https://github.github.io/gfm/
+[ref-img]: assets/fig-attention-flow.png
+
+原生 HTML 块（导出不得静默丢内容）：
+
+<div class="note">原生 HTML 内容</div>
+
 ## 表格合并与块引用 {#sec:merge-block}
 
 Table: 合并单元格的注意力设计（升格形态） {#tbl:merge}
