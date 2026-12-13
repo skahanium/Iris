@@ -1,6 +1,6 @@
 # M5 入口：语法体系地基（v0.12.0）
 
-> 状态（2026-12-13）：`branch-v0.12.0` **进行中**——S0 开档与 S1 契约完成，S2 起实现。版本与里程碑状态的唯一记载是 [roadmap.md §1.3](../roadmap.md)；发布门证据落 [evidence/](evidence/)，逐版本结论写同目录 `result.md`。
+> 状态（2026-12-14）：`branch-v0.12.0` **S7 验收完成，待合入与打 tag**——发布门 28 步无 FAIL、无 SKIP（原始输出 [evidence/v0.12.0/gates.txt](evidence/v0.12.0/gates.txt)，结论见同目录 `result.md`）。版本与里程碑状态的唯一记载是 [roadmap.md §1.3](../roadmap.md)。
 > 前置：M4（打磨）以 v0.11.23 收口；DoD 的「连续一周 dogfood」为 **PARTIAL**（1 天），义务转入本阶段持续执行（见 [dogfood.md](dogfood.md)）。v0.11.24 不再发布。
 > 契约：[spec.md](../spec.md)（v0.50）· [commands.md](../commands.md) · [platforms.md](../platforms.md) · [roadmap §M5 / §1.3](../roadmap.md) · [debt.md](../debt.md) · ADR-0043 / ADR-0044（[decisions.md](../decisions.md)）
 > 方案与施工单：[plan.md](plan.md)（长期方案在 `planning/v0.12/PLAN.md`，S8 收口后删除）
