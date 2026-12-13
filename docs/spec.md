@@ -1,6 +1,6 @@
 # 设计规约：数据与交互契约
 
-> v0.49 · 2026-12-13 · 状态：冻结
+> v0.50 · 2026-12-13 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -25,13 +25,14 @@
 | I9 | 所有写入经内核，携带 `actor` 与 `expectedHash`；冲突显式失败，不静默覆盖 | 冲突测试 + 写路径审计 |
 | I10 | 语法识别只有一处定义：构造集合、三形态与写盘策略登记在语法注册表；内核与编辑器从同一注册表派生识别分支，不得手写第二份 | 注册表完备性门禁（§2.7.2） |
 | I11 | 呈现层只读语法模型：编辑器装饰层只消费 IR（含掩码），不得自行解析原文；迁移期例外按白名单登记且只减不增（v0.12.1 起为空） | `check-boundaries.sh` 白名单断言 + 代码审计 |
-| I12 | 语料即契约：每个构造至少一条双侧语料与一条导出断言；新增/修改构造必须先更新语料 | 语料覆盖门禁（§2.7.2） |
+| I12 | 语料即契约：每个构造至少一条双侧语料与一条导出断言；新增/修改构造必须先更新语料；**双侧语料在 v0.12.0 为迁移期例外**（编辑器尚无 IR 构建器，TS 侧只断言语料 schema），v0.12.1 起双侧 | 语料覆盖门禁（§2.7.2） |
 | I13 | 语法层不写盘：识别不产生写入；任何改写 GFM 语义的写盘策略必须登记且 fail-closed | 注册表 `writes` 字段 + 写路径审计 |
 | I14 | 呈现方言边界：方言只改变呈现，不改写磁盘语义；任何呈现替换必须可经光标或源码模式回退到原文，且不得把 GFM 可表达的结构改写掉 | 语料退化断言 + 写盘往返测试 |
 
 - 每条不变量在测试套件中有对应用例编号；v1.0 前建立并维护映射表。
 - I9 当前是乐观并发：写入前校验 `expectedHash`，提交前复检；单写者锁或平台原子交换属于未来强化，不改变本条语义，也不允许把文档真相迁入数据库（[decisions.md](decisions.md) ADR-0003）。
 - I6 的「三形态」自 v0.49 起由语法注册表逐项承载（§2.7.2）：构造表每行都有注册表主键，注册表与构造表 id 集合必须相等。
+- I12 的「双侧语料」在 v0.12.0 为迁移期例外（与 I11 同构）：TS 侧只断言 `syntax_version` 与数组形状，IR 断言仅 Rust 侧；v0.12.1 编辑器接入 IR 后必须补齐双侧对拍，重估触发见 [debt.md](debt.md) A66。
 
 ## 2. 数据模型
 
@@ -257,7 +258,7 @@ columns: [title, authors, year, rating, status]
 | `autolink` | 自动链接（GFM） | `<https://…>` / 裸 URL / `www.example.com` / `a@b.com` | **链接呈现**：可点、可悬停、可键盘聚焦（`role="link"`），与内联链接同一交互；尖括号按 §3.1 显隐 | 原样 | Typst link / docx 超链接 |
 | `hard_break` | 硬换行 | 行尾两空格 / 反斜杠 | 保持原文（**不隐藏**：隐藏会使所见与保存字节不一致） | 原样 | 行内换行 |
 | `entity` / `escape` | 转义与实体 | `\*` / `&amp;` / `&#…;` | 转义符**保持可见**（隐藏会让 `\*` 与 `*` 无法区分）；实体按 §2.7 解码口径**显示为字符**（`&amp;` → `&`），光标进入该实体时展开源码。转义后的 `[` 不构成交叉引用/脚注引用；反斜杠按奇偶判定（`\\[@` 是真引用，`\[@` 不是），坐标取源字节，不得用解码文本下标代替。未知命名实体（不在 HTML5 实体表内的 `&name;`）按 GFM 口径**保持字面**，不得按前缀实体部分解码 | 原样 | 解码后输出 |
-| `frontmatter` | frontmatter（v0.44） | 文件首行 `---` 到下一个 `---` 或 `...`（§2.5 定界） | 折叠为一行可点按的「frontmatter」徽记（不占正文排版），光标进入或源码模式展开；区间内**不参与**标记显隐与正文排版 | 原样（CommonMark 渲染器当作分隔线 / Setext 下划线） | 剥离（与内核 `body_offset` 一致） |
+| `frontmatter` | frontmatter（v0.44） | 文件首行 `---` 到下一个 `---` 或 `...`（§2.5 定界） | 折叠为一行可点按的「frontmatter」徽记（不占正文排版），光标进入或源码模式展开；区间内**不参与**标记显隐与正文排版 | 原样（CommonMark 渲染器当作分隔线 / Setext 下划线） | **不进入正文**；作为文档元数据交给 reader（`title` / `authors` / `date`）；frontmatter 解析出错时**不进入 reader**（过滤器剥离，避免 reader 报错导致整篇导出失败）；正文区间与内核 `body_offset` 一致 |
 | `link_reference_definition` | 链接引用定义 | `[label]: dest "title"`（缩进 ≤ 3） | 源码可见，**不作为链接呈现**；被引用解析消费 | 原样（CommonMark 渲染器隐藏该行） | 被引用式链接 / 图片消费；未被引用的定义由过滤器剥离，不得以字面行进入产物 |
 | `link_reference` | 引用式链接 | `[t][ref]` / `[t][]` / `[ref]` | 解析成功 → 与内联链接同一呈现；**解析失败 → 原文呈现，不得画成链接** | 原样 | Typst link / docx 超链接（同内联链接） |
 | `image_reference` | 引用式图片 | `![alt][ref]` | 解析成功 → 插图 widget；失败 → alt 文本 + 显式提示 | 原样 | Typst image / docx 图片（同内联图片） |
@@ -276,7 +277,7 @@ columns: [title, authors, year, rating, status]
 - **完备性**：§2.7 与 §2.7.1 的构造表每行都有 id 列；注册表 id 集合 = 两表 id 集合 ∪ 结构构造集合（`iris_query_block` / `view_note`，见 §2.6），双向相等；每个构造至少一条共享语料与一条导出断言；`writes = BlockRewrite` 必须配 fail-closed 测试（「合并不丢」口径）。
 - **语法模型（IR）**：内核 `ParsedDoc` 增补 `syntax`：`constructs`（构造 span，含 id / 归属容器 / 结构化 payload）、`masks`（code / math / html / comment / frontmatter）、`diagnostics`。既有 `blocks` / `dialect` 字段保持原样，IR 是其超集而非第二套模型。
 - **坐标约定**：跨侧断言一律使用 **UTF-16 半开区间**（编辑器原生坐标）；字节区间只在内核内部切片使用，不入双侧语料。
-- **双侧一致**：Rust 与 TS 读取**同一份语料**并断言同一 IR；允许的差异必须登记在由原因与重估触发组成的 allowlist 中，不得静默跳过。
+- **双侧一致**：Rust 与 TS 读取**同一份语料**并断言同一 IR；允许的差异必须登记在由原因与重估触发组成的 allowlist 中，不得静默跳过。**v0.12.0 迁移期例外**：编辑器尚无 IR 构建器，TS 侧只断言语料 schema（`syntax_version` 与数组形状），IR 断言仅 Rust 侧；v0.12.1 编辑器接入 IR 后必须补齐双侧对拍（见 I12 与 [debt.md](debt.md) A66）。
 - **呈现只读**：自 v0.12.1 起编辑器装饰层只消费 IR（含掩码），不得自行 parse / scan 原文（I11）；v0.12.0 迁移期例外按 `check-boundaries.sh` 白名单登记。
 - **围栏渲染器注册表**：按 info string 分派的渲染器即注册表的一类消费方；未知 info string 一律退化为代码块；`iris`（§2.6）与 `mermaid` 是首批注册项。插件仍不得新增语法（§2.7 既有条款）。
 - **准入流程**：新增构造必须先提交「注册表条目 + 语料 + 三形态」，再写实现（§0「先补本文再写实现」）。
@@ -294,9 +295,9 @@ columns: [title, authors, year, rating, status]
 - PDF/A 与 PDF/UA 不作为 v1 保证；作为 v1.1 的可选导出目标评估。
 - 失败必须显式：Pandoc/Typst 版本不符或校验失败时给出可执行的修复指引，不静默降级。**typst 告警一律按失败处理**（缺 CJK 字形、未知字体族、未解析 label 等都不允许产出「看起来成功但内容坏了」的 PDF）。
 - 导出输入永远是磁盘文本，不是编辑器截图。
-- **导出 reader 显式声明（v0.49，[decisions.md](decisions.md) ADR-0043）**：导出使用的 Pandoc reader 方言必须写成显式常量并锁定（当前值：`markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+lists_without_preceding_blankline`），**不得依赖 Pandoc 的默认 reader**。禁止开启 Iris 方言不含的扩展：上下标、emoji 短码、智能标点（smart）、隐式 figure。**裸自动链接不由 reader 转**（不启用 `autolink_bare_uris`）：由过滤器按语法模型的 `autolink` span 重写为显式内联链接，避免 Pandoc 对 URI 边界的口径与内核 / GFM 不一致。不切 `-f gfm`：filter 依赖 fenced_divs / raw_attribute / attributes / REF 域，gfm reader 不支持。
-- **围栏归一化（v0.49）**：交给 Pandoc 之前，围栏 info string 含空白时必须按 GFM 语义归一化为类名（首个词 → `{.词}`，其余词丢弃——GFM 渲染器同样忽略）；围栏字符、缩进与容器前缀（引用块 / 列表内）保持不变。`~` 围栏按 GFM 合法形态处理。
-- **单一解析（v0.49）**：一次导出对同一正文只做一次语法解析——过滤器消费内核 `ParsedDoc.syntax`，不得二次解析；每个登记构造至少有一条 `expect.filtered` 断言（§2.7.2），黄金三件套（docx / typst 源 / PDF）只作最终验收。
+- **导出 reader 显式声明（v0.50，[decisions.md](decisions.md) ADR-0044）**：导出使用的 Pandoc reader 方言必须写成显式常量并锁定（当前值：`markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+autolink_bare_uris+lists_without_preceding_blankline`），**不得依赖 Pandoc 的默认 reader**。禁止开启 Iris 方言不含的扩展：上下标、emoji 短码、智能标点（smart）、隐式 figure。**裸自动链接分工**：scheme URL 与邮箱由 reader（`autolink_bare_uris`）转换——实测其尾部标点边界比内核 IR span 更准；`www.` 形态 reader 不处理，由过滤器按语法模型的 `autolink` span **窄重写**为显式内联链接（destination 做百分号转义；已被整块替换覆盖的 span 不重写）。不切 `-f gfm`：filter 依赖 fenced_divs / raw_attribute / attributes / REF 域，gfm reader 不支持。
+- **围栏归一化（v0.50）**：交给 Pandoc 之前，围栏 info string 含空白时必须按 GFM 语义归一化为类名（首个词 → `{.词}`，其余词丢弃——GFM 渲染器同样忽略）；围栏字符、缩进与容器前缀（引用块 / 列表内）保持不变。`~~~` 围栏按 GFM 合法形态处理。**只对语法模型判定为围栏开栏的行生效**，不得对正文任意行按「含三反引号」扫描改写。
+- **单一解析（v0.50）**：一次导出对同一**源文档**只做一次语法解析——过滤器消费内核 `ParsedDoc.syntax`，不得二次解析；产物与被嵌入 / 被引用的目标文档各自解析属不同正文，不计入本条。每个登记构造至少有一条 `expect_filtered` 断言（字段位于语料 case 顶层，§2.7.2），黄金三件套（docx / typst 源 / PDF）只作最终验收。
 - **读取边界（v0.35；v0.49 起与 §2.7.2 的 IR 同源）**：导出过程中一切按文档内容读盘的路径（嵌入展开、跨文档链接降级、图片）都走 §2.9 的 vault 边界——不跟随符号链接、不得越出 vault；绝对路径 / `..` 逃逸 / 符号链接 / 远程 URL 一律不读盘。
 - **图片预物化（v0.35）**：图片先物化到导出临时目录并以 bare 文件名引用，Pandoc 的 `--resource-path` 只指向该目录——因此导出永不读取 vault 路径、也永不下载远程图片（铁律 2）。无法解析的图片（远程 / 越界 / 符号链接 / 缺失）降级为可见占位 `〔图片未导出：target〕`；引用式图片（`![alt][ref]`）通过改写单行链接引用定义的 dest 物化，定义缺失或非单行时导出显式失败。
 - **脚注重复引用（v0.35）**：同一 `[^label]` 的后续引用只写**同号上标标记**，不新建脚注——页底内容不重复、编号与解析层一致（docx 用 `FootnoteReference` 样式的同号上标，typst 用同号上标文本）。
@@ -546,4 +547,5 @@ columns: [title, authors, year, rating, status]
 | 2026-12-12 | v0.48 | v0.11.21 补丁（**契约与实现对齐，补丁不改 spec 版本号，沿用 v0.9.1 先例**；[ADR-0040](decisions.md)）：①§3.1「自动保存」把 `[[` 瞬态剥离收窄为**未闭合**触发符；已闭合 `[[...]]` 在 1.x 迁移前按原文保存，不得剥离或改写。②§5「Obsidian vault」把 `[[wikilink]]` 的读取识别与写标准链接改标为 1.x 迁移交付；在此之前按原文保存。③§2.7.1「链接」行移除 `[[w]]` 由 `linkDisplay` 处理的失实表述，标注为 Obsidian 兼容形态。④§2.7.1「转义与实体」补：转义后的 `[` 不构成交叉引用/脚注引用；反斜杠按奇偶判定；坐标取源字节，不得用解码文本下标。命令、数据模型、导出映射零变化 |
 | 2026-12-12 | v0.48 | v0.11.22 补丁（**契约与实现对齐 + 补未覆盖情况，补丁不改 spec 版本号**；[ADR-0041](decisions.md)）：①§2.7「公式」补块级边界——单独成行 `$$` 起止、缩进 ≤3、块内空行/Markdown 构造按字面 TeX、未闭合不产生 Math 块、闭合后 `^id` trailer 与内核同口径。②§2.7「表题注」补题注行必须自成段落（段落续行不计数）。③§2.7「表格合并」补导出侧子集外构造显式失败（`EXPORT_FAILED`），不得静默剥 caption/内嵌标签/属性。④§2.7.1「行内代码」补可跨行、跨行内容不参与方言识别。命令、数据模型、导出映射零变化 |
 | 2026-12-12 | v0.48 | v0.11.23 补丁（**回归收口，补丁不改 spec 版本号**；[ADR-0042](decisions.md)）：①§2.7 公式补行内规则——单 `$` 的开/闭内侧不得空白、闭 `$` 后不得数字；`$$` 展示式允许内侧空白；开 `$` 的 run ≥3 才是字面量，闭合 run 只取前 n 个；编辑器行内公式不跨行。②§2.7 公式块基线补「独占一个段落（可带 trailer）且整行仅一个 `$$…$$` 展示式也是 Math 块」，与 v0.11.22 实现/块 ID 口径一致。③§2.7 表格子集闸门补单元格属性 tokenizer：允许 `colspan = 2` 空白，拒绝 `colspan="1 2"`/裸属性。命令、数据模型、导出映射零变化 |
+| 2026-12-13 | v0.50 | v0.12.0 收口修订（[decisions.md](decisions.md) ADR-0044，**修订 v0.49 既有条款**）：①§1 I12 与 §2.7.2「双侧一致」补 v0.12.0 迁移期例外（编辑器尚无 IR 构建器，TS 侧只断言语料 schema；v0.12.1 补齐双侧对拍）；②§2.8 导出 reader 值加回 `+autolink_bare_uris`，裸自动链接改为「scheme URL 与邮箱由 reader 转、`www.` 由过滤器按 IR span 窄重写」；③§2.8 围栏归一化把 `~` 订正为 `~~~`，并写明「只对语法模型判定为围栏开栏的行生效」；④§2.7.1 frontmatter 导出列改为「不进入正文；作为文档元数据交给 reader；解析出错时剥离」；⑤§2.8 单一解析补「同一源文档」口径澄清，导出断言字段名订正为 `expect_filtered`。命令、数据模型、视图格式零变化 |
 | 2026-12-13 | v0.49 | M5 语法体系地基（v0.12.0，[decisions.md](decisions.md) ADR-0043，**修订既有条款 + 补未覆盖情况**）：①§1 新增 I10–I14（单一语法源 / 呈现只读 IR / 语料即契约 / 语法层不写盘 / 呈现方言边界），I6 的三形态改由注册表承载；②§2.7 与 §2.7.1 两张构造表加 `id` 列（注册表主键，共 40 个构造；另有 2 个结构构造见 §2.6）；③新增 §2.7.2 语法注册表与语法模型（注册表字段 / 完备性 / IR 字段 / UTF-16 跨侧坐标 / 双侧一致 / 呈现只读 / 围栏渲染器注册表 / 准入流程）；④§2.7.1 新增 `link_reference_definition` / `link_reference` / `image_reference` / `html_inline` / `soft_break` 五行，修订 `table`（列对齐与表头列数）与 `autolink`（链接呈现：可点 / 悬停 / role=link），补「未知命名实体保持字面」与「表格列对齐 / 引用式链接」两条说明；⑤§2.6 补 `iris` 查询块三形态与 `view_note` 构造；⑥§2.8 补导出 reader 显式声明、围栏 info string 归一化、裸自动链接由过滤器按 IR 重写（不启用 `autolink_bare_uris`）、单一解析与每构造导出断言；⑦§5 新增「呈现方言边界」（磁盘兼容 + 退化可读 + 呈现增强，不承诺渲染等价）并把 Pandoc reader 从「定义域」改为「实现细节」。命令、数据模型、视图格式零变化 |

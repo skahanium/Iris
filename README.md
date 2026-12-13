@@ -4,7 +4,7 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：M0–M4 已收口；M5（语法体系地基）进行中；spec v0.49。版本与里程碑状态的唯一记载见 [docs/roadmap.md §1.3](docs/roadmap.md)
+- 状态：M0–M4 已收口；M5（语法体系地基）进行中；spec v0.50。版本与里程碑状态的唯一记载见 [docs/roadmap.md §1.3](docs/roadmap.md)
 - 文档入口：[docs/README.md](docs/README.md)
 - 当前阶段入口：M5（语法体系地基）——[docs/m5/README.md](docs/m5/README.md) · [plan](docs/m5/plan.md) · [dogfood](docs/m5/dogfood.md)
 - 协作须知：[AGENTS.md](AGENTS.md)

@@ -826,3 +826,36 @@
   - lezer / comrak 大版本升级改变语法树形状 → 重跑双侧语料；若无法在语料层消化，回到本 ADR 修订；
   - 编辑器迁移（v0.12.1）出现无法解释的视觉差异 → 按 [ADR-0028](decisions.md) 纪律先查根因，禁止重拍掩盖；
   - 需要行内 GFM 全量 oracle 或引入第二套解析引擎 → 另立 ADR。
+- 附：本 ADR 涉及的既有决策关系
+  - **修订 / 收窄**：ADR-0016（过滤器语义在内核一次定义）——本 ADR 把「一次定义」从过滤器扩展到语法识别本身；ADR-0027（GFM 基座与标记显隐）——本 ADR 把「共享 parser」推进为「共享模型」；ADR-0028（门禁全绿 ≠ 契约验收）——语料双侧断言与外部 oracle 是它的延续。
+  - **不改变**：数据模型（块身份、链接语法、扩展方言、视图格式）、IPC 公共语义（只做加法）、ADR-0040（wikilink 归 1.x）、ADR-0041 / ADR-0042（math 与 HTML 表边界）。
+  - **新增依赖**：无（ts-rs 已是既有工具；外部 oracle 只是测试夹具）。
+  - **决定 6 的导出 reader 与 frontmatter 口径经 ADR-0044 修订**（裸自动链接分工、frontmatter 坏 YAML 降级）。
+
+## ADR-0044 · v0.12.0 收口修订：导出 reader 分工、frontmatter 导出策略与 I12 迁移期例外
+
+- 日期：2026-12-13
+- 状态：接受（v0.12.0 / M5；修订 ADR-0043 决定 6）
+- 背景：
+  - ADR-0043 决定 6 把裸自动链接交给过滤器按 IR span 全量重写，并禁用 reader 的 `autolink_bare_uris`。S5 落地后实测出三类回归：callout / 表题注内的裸链接与整块替换区间重叠，`apply_replacements` 直接硬失败（整篇无法导出）；URL 含 `>` 时产出畸形 angle destination；尾部 CJK 标点边界比 Pandoc 更差（内核 IR 把 `。` 吞进 span，Pandoc 会剔除）。
+  - 同时实测：v0.11.23 的裸 `markdown` reader 根本不转裸链接（[debt.md](debt.md) A50 一直未兑现）；Pandoc 的 `+autolink_bare_uris` 能转 scheme URL 与邮箱，但**不转 `www.`**。
+  - frontmatter：spec §2.7.1 写「剥离」，实现却整块透传给 Pandoc 当元数据（docx 标题块依赖它）。实测 Iris 严格子集之外的 YAML（锚点 / 别名 / 自定义 tag / 块标量）Pandoc 能正常吃掉，但 Iris 自己判为「坏 YAML」的文档会让 Pandoc 直接报错、整篇导出失败。
+  - I12 与 §2.7.2「双侧一致」要求 Rust 与 TS 断言同一 IR，而 v0.12.0 编辑器尚无 IR 构建器；同一节里 I11 有明确的迁移期豁免，I12 没有 → 冻结契约与实现直接冲突。
+- 选项：
+  - 裸自动链接：A. 保持 ADR-0043 原口径，只补重叠保护与转义（保留标点边界劣化与全部重叠面）；B. 完全交给 reader，删掉过滤器重写（`www.` 导出后不可点，与 §2.7.1 导出映射不符）；**C. reader 接管 scheme URL 与邮箱 + 过滤器只保留 `www.` 窄重写**（选定）。
+  - frontmatter：A. 保持透传并接受坏 YAML 硬失败；B. 全面剥离并显式注入元数据（需重做 docx 标题块路径）；**C. 透传 + 坏 YAML 降级**（选定）。
+  - I12：A. 补 v0.12.0 迁移期豁免；B. 补 TS 侧最小 schema 断言（不等于双侧对拍）；C. 提前做编辑器 IR 构建器（范围显著扩大）。**选 A**。
+- 决定：
+  1. **裸自动链接分工**：`EXPORT_READER` 加回 `+autolink_bare_uris`，scheme URL 与邮箱由 reader 转；过滤器只对源切片以 `www.` 开头的 `autolink`（Bare）span 做显式重写，destination 对 `<` `>` `"` 与空白做百分号转义。
+  2. **覆盖守卫**：过滤器对裸自动链接与围栏 info 归一化一律跳过「已被整块替换完全覆盖」的 span；两项处理移到 callout 整块替换**之前**，由 callout 现有的内部替换吸收机制承接；callout 正文不再逐行按「含三反引号」扫描改写。
+  3. **frontmatter 导出**：保持透传给 reader 当元数据；frontmatter 解析出错时由过滤器剥离该区间（不进入 reader），docx 的 `authors`→`author` 改名随之跳过；spec §2.7.1 导出列同步订正。
+  4. **I12 迁移期例外**：spec §1 I12 与 §2.7.2「双侧一致」补 v0.12.0 迁移期例外（与 I11 同构），TS 侧只断言语料 schema；真双侧对拍归 v0.12.1（[debt.md](debt.md) A66）。
+  5. **语料坐标口径**：双侧语料只写 UTF-16 坐标，字节区间不进 expected JSON（§2.7.2 既有条款的落地）；字节坐标的内部一致性由影子对拍（读 md 现算）继续覆盖。
+- 后果：
+  - 正面：消除三类导出回归与「坏 YAML 文档无法导出」；裸链接导出首次真正兑现（scheme / 邮箱 / `www.` 全覆盖），尾部标点边界取 Pandoc 的更准口径；契约与实现不再冲突。
+  - 负面：导出产物会变（裸链接从字面变为链接），黄金三件套需重拍并人工抽检；`www.` 重写仍是过滤器路径，必须保留覆盖守卫与转义。
+  - 可逆性：`EXPORT_READER` 是单常量；`www.` 窄重写可整段删除即退回「`www.` 不转」；frontmatter 降级是过滤器内一处分支；spec 修订逐条可在 §6 反向登记。
+- 重估触发：
+  - Pandoc 升级改变 `autolink_bare_uris` 的边界口径（尤其 CJK 标点）→ 重跑裸链接语料并回到本 ADR 修订；
+  - 编辑器接入 IR（v0.12.1）后 `www.` 呈现与导出口径分叉 → 补双侧语料并复核决定 1；
+  - frontmatter 严格子集扩展到能覆盖坏 YAML 的情形 → 复核决定 3 是否仍需降级。
