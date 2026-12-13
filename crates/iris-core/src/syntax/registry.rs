@@ -155,10 +155,15 @@ pub enum ExportPolicy {
 }
 
 /// `writes = BlockRewrite` 的 fail-closed 测试名（spec §2.7.2 完备性）。
-/// 空串表示尚未登记——必须出现在 `tests/syntax_registry.rs` 的待办清单里并带 debt 编号。
+///
+/// - 无前缀：Rust 侧测试名，在 `crates/iris-core/tests/*.rs` 中查找；
+/// - `ts:` 前缀：TS 侧测试标题，在 `src/**/__tests__/*.test.ts` 中查找——写回由宿主组件
+///   执行时用（GFM 表格的升格/降格在 `src/editor/tableGrid.ts`，内核只返回宿主意图）；
+/// - 空串：尚未登记，必须出现在 `tests/syntax_registry.rs` 的待办清单里并带 debt 编号。
 pub fn fail_closed_test(id: ConstructId) -> &'static str {
     match id {
         ConstructId::HtmlTable => "html_table_subset_outside_constructs_fail_explicitly",
+        ConstructId::Table => "ts:存在合并时拒绝降格 GFM（丢合并的转换必须拒绝）",
         _ => "",
     }
 }
@@ -547,6 +552,9 @@ pub const ALL: [ConstructDef; 42] = [
         &["image-basic"],
         0,
     ),
+    // GFM 表格的整块写回（升格 / 降格，合并不丢）由**宿主表格组件**执行、经内核写闸门落盘
+    // （I8 / I9）；内核不直接改写表块字节，`table.*` 命令只返回宿主意图。fail-closed 证据
+    // 因此指向 TS 侧 `src/editor/__tests__/tableGrid.test.ts`（见 `fail_closed_test`）。
     def(
         ConstructId::Table,
         "表格",

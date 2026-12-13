@@ -106,7 +106,7 @@
 - `docs/m4/**`（README / plan / dogfood / evidence）按 [docs/README.md](README.md) 维护规则 8 删除（历史在 tag `v0.11.19`–`v0.11.23` 与提交信息中）；`CURRENT_MILESTONE_DIR` 切到 `docs/m5`。
 - M5（语法体系地基，v0.12.0）为插入里程碑：v1.0.0 的位置与发布门不变；本阶段**不以进入 v1.0.0 为目标**（用户 2026-12-13 明确）。
 
-## A 类 · 契约违反型（68 项：47 已修 · 18 待修 · 3 推后续）
+## A 类 · 契约违反型（68 项：48 已修 · 17 待修 · 3 推后续）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -177,7 +177,7 @@
 | A64 | ~~**无 parse 次数断言 + 会话级导出重复解析**（mermaid 预检与导出各自 `expand_embeds_parsed`）~~ | `parser.rs` / `session.rs` / `export/*` | **已修（v0.12.0 收口）**：线程局部 `parse_stats()` + `ExportPre` 复用 + `tests/export_single_parse.rs` |
 | A65 | ~~**S5 人工抽检记录缺失**（m5/README 却标「完成」）~~ | `tests/golden/m3-export/README.md` | **已修（v0.12.0 收口）**：记录入库；**残余**：PDF 文本层本机缺 pypdf 未抽检，基线机补跑 |
 | A66 | ~~**I12「双侧语料」只有 Rust 一侧**，spec 无迁移期豁免（I11 有）→ 冻结契约与实现冲突~~ | `docs/spec.md` I12 / §2.7.2 | **已修（v0.12.0 收口）**：spec 补迁移期例外 + 重估触发；真双侧对拍归 v0.12.1（需编辑器 IR 构建器） |
-| A67 | **GFM 表格 `BlockRewrite` 无 fail-closed 测试**：升格/降格写回由 TS 侧执行（`table.mergeCells` 返回宿主意图），Rust 侧只有网格语义语料 | `crates/iris-core/src/commands.rs`；`tests/m3_table_corpus.rs` | **待修**：补 Rust 侧「合并不丢」fail-closed 测试，或在注册表登记 TS 侧测试的可核查指针 |
+| A67 | ~~**GFM 表格 `BlockRewrite` 无 fail-closed 测试**：升格/降格写回由 TS 侧执行（`table.mergeCells` 返回宿主意图），Rust 侧只有网格语义语料~~ | `crates/iris-core/src/commands.rs`；`src/editor/tableGrid.ts`；`src/editor/__tests__/tableGrid.test.ts` | **已修（v0.12.0 收口）**：注册表 `fail_closed_test` 支持 `ts:` 前缀，指向 TS 侧既有 fail-closed 测试「存在合并时拒绝降格 GFM（丢合并的转换必须拒绝）」；门禁按前缀扫 `src/**/__tests__/*.test.ts`，`table` 移出待办清单 |
 
 ## B 类 · 文档漂移型（46 项：35 已了结 · 8 待修 · 2 接受 · 1 不做）
 

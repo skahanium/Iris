@@ -141,22 +141,48 @@ fn stripped_constructs_are_absent_from_filtered_output() {
 
 /// `writes = BlockRewrite` 必须配 fail-closed 测试（spec §2.7.2）；未登记的构造必须出现在
 /// 待办清单里并带 debt 编号，不允许静默缺席。
+/// 递归收集 `src/**/__tests__/*.test.ts` 的源码（TS 侧 fail-closed 证据查找面）。
+fn collect_ts_test_sources(dir: &std::path::Path, out: &mut String) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_ts_test_sources(&path, out);
+            continue;
+        }
+        let in_tests = path
+            .components()
+            .any(|c| c.as_os_str() == std::ffi::OsStr::new("__tests__"));
+        let is_test_ts = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".test.ts"));
+        if in_tests && is_test_ts {
+            out.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
+        }
+    }
+}
+
 #[test]
 fn block_rewrite_constructs_declare_fail_closed_test() {
     // 尚未登记 fail-closed 测试的 BlockRewrite 构造（原因 + debt 编号）。
-    const PENDING: [(&str, &str); 1] = [(
-        "table",
-        "GFM 表格的升格/降格写回由 TS 侧执行（table.mergeCells 返回宿主意图），Rust 侧无 fail-closed 测试；见 debt A67",
-    )];
+    const PENDING: [(&str, &str); 0] = [];
 
     let tests_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let mut sources = String::new();
+    let mut rust_sources = String::new();
     for entry in std::fs::read_dir(&tests_dir).expect("crates/iris-core/tests") {
         let path = entry.unwrap().path();
         if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-            sources.push_str(&std::fs::read_to_string(&path).unwrap());
+            rust_sources.push_str(&std::fs::read_to_string(&path).unwrap());
         }
     }
+    let mut ts_sources = String::new();
+    collect_ts_test_sources(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src"),
+        &mut ts_sources,
+    );
 
     for def in &registry::ALL {
         if def.writes != registry::WritePolicy::BlockRewrite {
@@ -171,11 +197,21 @@ fn block_rewrite_constructs_declare_fail_closed_test() {
             );
             continue;
         }
-        assert!(
-            sources.contains(&format!("fn {declared}")),
-            "BlockRewrite 构造 {} 声明的 fail-closed 测试 {declared} 在 crates/iris-core/tests 下不存在",
-            def.key
-        );
+        if let Some(title) = declared.strip_prefix("ts:") {
+            // 写回由宿主组件执行时，fail-closed 证据在 TS 侧（it("…") / test("…") 标题）。
+            assert!(
+                ts_sources.contains(&format!("it(\"{title}\""))
+                    || ts_sources.contains(&format!("test(\"{title}\"")),
+                "BlockRewrite 构造 {} 声明的 TS 侧 fail-closed 测试 {title:?} 在 src/**/__tests__/*.test.ts 中不存在",
+                def.key
+            );
+        } else {
+            assert!(
+                rust_sources.contains(&format!("fn {declared}")),
+                "BlockRewrite 构造 {} 声明的 fail-closed 测试 {declared} 在 crates/iris-core/tests 下不存在",
+                def.key
+            );
+        }
     }
 }
 
