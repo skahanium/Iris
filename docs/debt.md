@@ -282,7 +282,7 @@
 | G15 | `FileTree` 的 `entries` prop 不能稳定化 | `src/App.tsx:2859`（仍每次新建数组）、`:2801-2804`（注释记录决定与证据） | **已定：不做**。收益是省一次 `fileEntries.filter()`，代价是一个未解释的侧栏重绘；`memo(FileTree)` 与 10 个 `useCallback` 一并搁置 |
 | G16 | **悬停卡每次全文物化** | `src/editor/linkHover.ts:17`（`view.state.doc.toString()`，`hoverTooltip` 120ms 触发；超时还会全量 parse） | **待修**（v0.11.23 检视新增）：改用 `state.sliceString(node.from, node.to)` 按节点取 raw |
 | G17 | **每击键多次全文档解析 / 物化** | `docs/architecture.md:243`（2 次全量 `gfmParser.parse` + 9 处 `doc.toString()` + 8 个装饰 StateField 全量重建）；v0.11.22/23 又在 `analyzeDialect` 内新增 `findLongformRanges` + `inlineCodeRanges` 两次全文扫描 | **待修**：先加 3 万字击键延迟基准断言（§4.1 硬门槛 P95 < 50ms），再合并物化缓存 / `blockIds` 改增量区间 |
-| G18 | **语法注册表 / 双侧一致 / 禁止自 parse 无门禁** | 全仓零检查（GFM 审计 §4.3） | **v0.12.0 补**：注册表完备性（构造 ↔ 文档 ↔ 语料 ↔ 导出断言）+ `check-boundaries` R7 白名单（ADR-0043） |
+| G18 | ~~**语法注册表 / 双侧一致 / 禁止自 parse 无门禁**~~ | 全仓零检查（GFM 审计 §4.3） | **已修（v0.12.0 S6）**：注册表完备性（`tests/syntax_registry.rs`：构造 ↔ spec 两表）、逐构造语料与导出断言（`tests/syntax_corpus.rs` / `tests/syntax_filtered.rs`）、双侧影子对拍（`tests/syntax_shadow.rs`）、`check-boundaries` **R7** 语法识别入口白名单（含自检夹具）。全部挂进既有 commit/behavior 步骤，未新增 28 步 |
 
 ## ADR 重估触发（43 个 ADR，逐条判定）
 

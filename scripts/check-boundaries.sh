@@ -6,6 +6,8 @@
 #   R4  @tauri-apps/api/window|menu|path、plugin-dialog 只允许在登记的入口导入
 #   R5  crates/iris-core/src 内不得出现网络客户端符号（铁律 2「核心零网络」）
 #   R6  跨层 import 只允许 R6_ALLOW 登记表里的既有条目（debt C4「先加门禁再拆」）
+#   R7  语法识别入口白名单：`gfmParser.parse(` / `syntaxTree(` 只允许登记文件
+#       （spec §2.7.2 / I11，v0.12.0 S6；白名单只减不增，v0.12.1 起为空）
 # 用法：bash scripts/check-boundaries.sh [--self-test]
 set -eu
 
@@ -73,6 +75,42 @@ EOF
   done
 }
 
+# R7 语法识别入口白名单（spec §2.7.2 / I11；ADR-0043，v0.12.0 S6）。
+#
+# 目标态：编辑器装饰层只消费语法模型（IR），不得自行 parse 原文。v0.12.0 迁移期内
+# 仍有 10 处入口，逐文件登记；**白名单只减不增**——新增文件出现即失败，v0.12.1 迁移
+# 完成后清空。定义（`markdownParser.ts` 的 `gfmParser`）与测试文件不在判据内：
+# 断言的是"生产代码直接拿语法树"的入口。
+R7_ALLOW="blockIds.ts
+htmlBlocks.ts
+linkCompletion.ts
+linkDisplay.ts
+linkHover.ts
+listIndent.ts
+longform.ts
+markerHide.ts
+markerSpace.ts
+typography.ts"
+
+check_parse_entries() {
+  local dir="$1"
+  local hits line f base
+  hits="$(grep -rnE 'gfmParser\.parse\(|syntaxTree\(' "$dir" \
+    --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ || true)"
+  [ -z "$hits" ] && return 0
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    f="${line%%:*}"
+    base="$(basename "$f")"
+    if ! printf '%s\n' "$R7_ALLOW" | grep -qxF "$base"; then
+      report "R7 语法识别入口未登记（应消费 IR）：${f}" "$line"
+      violations=$((violations + 1))
+    fi
+  done <<EOF
+$hits
+EOF
+}
+
 check_dir() {
   dir="$1"
   violations=0
@@ -131,6 +169,7 @@ check_dir() {
   done < <(find_all "$dir")
 
   check_layers "$dir"
+  check_parse_entries "$dir"
 
   if [ "$violations" -gt 0 ]; then
     echo "边界检查失败：${violations} 处违规（${dir}）" >&2
@@ -248,6 +287,22 @@ self_test() {
   mkdir -p "$tmp/r6shell/shell"
   echo 'import { errorText } from "../editor/autosave";' >"$tmp/r6shell/shell/NotRegistered.tsx"
   expect_fail "R6 shell→editor 未登记" "$tmp/r6shell"
+
+  mkdir -p "$tmp/r7/editor"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7/editor/brandNew.ts"
+  expect_fail "R7 未登记的语法识别入口" "$tmp/r7"
+
+  mkdir -p "$tmp/r7ok/editor"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7ok/editor/typography.ts"
+  expect_pass "R7 已登记入口放行" "$tmp/r7ok"
+
+  mkdir -p "$tmp/r7tree/editor"
+  echo 'const t = syntaxTree(state);' >"$tmp/r7tree/editor/brandNew.ts"
+  expect_fail "R7 syntaxTree 未登记" "$tmp/r7tree"
+
+  mkdir -p "$tmp/r7test/editor/__tests__"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7test/editor/__tests__/new.test.ts"
+  expect_pass "R7 测试文件豁免" "$tmp/r7test"
 
   mkdir -p "$tmp/clean"
   echo 'export const a = 1' >"$tmp/clean/a.ts"
