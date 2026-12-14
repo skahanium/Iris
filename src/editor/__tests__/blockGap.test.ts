@@ -1,0 +1,189 @@
+// 块分隔折叠（v0.12.5，spec §3.5 / ADR-0045）。
+//
+// 本文件断言的是**行为**：哪一行拿到 `cm-ink-block-gap`。jsdom 没有布局，折叠后的
+// 真实高度（0 高）不可测——那部分由视觉回归与真机验收覆盖（scripts/visual-regression）。
+//
+// 判据：顶层块之间的空行折叠；代码块 / 列表 / 引用内部与 `>` 空行不折叠；
+// 源码模式 / preserveRaw / 光标或选区触碰时展开。
+
+import { describe, expect, it } from "vitest";
+import { Compartment, EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { markdown } from "@codemirror/lang-markdown";
+import { GFM } from "@lezer/markdown";
+import { typography } from "../typography";
+import { sourceMode } from "../blockIds";
+import { preserveRaw } from "../linkDisplay";
+
+function makeView(doc: string, initial: { source?: boolean; raw?: boolean } = {}) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const source = new Compartment();
+  const raw = new Compartment();
+  const view = new EditorView({
+    state: EditorState.create({
+      doc,
+      extensions: [
+        markdown({ extensions: GFM }),
+        source.of(initial.source ? sourceMode.of(true) : []),
+        raw.of(initial.raw ? preserveRaw.of(true) : []),
+        typography,
+      ],
+    }),
+    parent: host,
+  });
+  return { view, host, source, raw };
+}
+
+/** 第 n 行（1 起）的 class 列表。 */
+function lineClasses(view: EditorView, n: number): string[] {
+  const el = view.dom.querySelectorAll<HTMLElement>(".cm-line")[n - 1];
+  expect(el, `第 ${n} 行应渲染`).toBeTruthy();
+  return [...el.classList];
+}
+
+function cursorAt(view: EditorView, pos: number) {
+  view.dispatch({ selection: { anchor: pos } });
+}
+
+describe("块分隔空行折叠（v0.12.5）", () => {
+  it("两段之间的顶层空行折叠；光标进入展开，离开恢复", () => {
+    const { view, host } = makeView("甲\n\n乙");
+    try {
+      expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
+      cursorAt(view, view.state.doc.line(2).from);
+      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
+      cursorAt(view, 0);
+      expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("选区跨过空行时展开（复制内容仍含空行）", () => {
+    const { view, host } = makeView("甲\n\n乙");
+    try {
+      view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("源码模式展开；切回渲染模式恢复折叠", () => {
+    const { view, host, source } = makeView("甲\n\n乙");
+    try {
+      view.dispatch({ effects: source.reconfigure(sourceMode.of(true)) });
+      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
+      view.dispatch({ effects: source.reconfigure([]) });
+      expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("preserveRaw（索引不可用的降级呈现）展开", () => {
+    const { view, host, raw } = makeView("甲\n\n乙", { raw: true });
+    try {
+      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
+      view.dispatch({ effects: raw.reconfigure([]) });
+      expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("围栏代码块内的空行不折叠（是内容）", () => {
+    const { view, host } = makeView("```\na\n\nb\n```");
+    try {
+      expect(lineClasses(view, 3)).not.toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("loose list 项间空行不折叠（是列表结构）", () => {
+    const { view, host } = makeView("- a\n\n- b");
+    try {
+      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("引用内的 `>` 空行不是空行，不折叠", () => {
+    const { view, host } = makeView("> a\n>\n> b");
+    try {
+      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("连续空行全部折叠；光标所在那一行单独展开", () => {
+    const { view, host } = makeView("甲\n\n\n乙");
+    try {
+      expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
+      expect(lineClasses(view, 3)).toContain("cm-ink-block-gap");
+      cursorAt(view, view.state.doc.line(2).from);
+      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
+      expect(lineClasses(view, 3)).toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("纯空白行按空行处理", () => {
+    const { view, host } = makeView("甲\n  \n乙");
+    try {
+      expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("文首 / 文末空行：光标不在时折叠", () => {
+    const { view, host } = makeView("\n甲\n");
+    try {
+      // 默认光标在 0 → 首行展开；移到正文后首行折叠、末行折叠。
+      expect(lineClasses(view, 1)).not.toContain("cm-ink-block-gap");
+      cursorAt(view, view.state.doc.line(2).from);
+      expect(lineClasses(view, 1)).toContain("cm-ink-block-gap");
+      expect(lineClasses(view, 3)).toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("frontmatter 之后的空行是顶层空行，照常折叠", () => {
+    const { view, host } = makeView("---\ntitle: x\n---\n\n正文");
+    try {
+      expect(lineClasses(view, 4)).toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("折叠不影响相邻段落的段距类", () => {
+    const { view, host } = makeView("甲\n\n乙");
+    try {
+      expect(lineClasses(view, 1)).toContain("cm-ink-para-end");
+      expect(lineClasses(view, 3)).toContain("cm-ink-para-start");
+      expect(lineClasses(view, 3)).toContain("cm-ink-para-end");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+});
