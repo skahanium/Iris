@@ -239,25 +239,25 @@ describe("blockIds in CM6", () => {
     destroy(view, host);
   });
 
-  it("Enter 在已有空行处不再叠加：文本不变，光标移到下一块开头", () => {
+  it("Enter 在已有空行处仍新增空行（空行可无限叠加，v0.12.5 修订）", () => {
     const { view, host } = makeView("甲\n\n乙");
     const line = view.state.doc.line(1);
     view.dispatch({ selection: { anchor: line.to } });
     key(view, "Enter");
-    expect(view.state.doc.toString()).toBe("甲\n\n乙");
-    expect(view.state.selection.main.head).toBe(view.state.doc.line(3).from);
-    // 连按第二次仍然不叠加
+    expect(view.state.doc.toString()).toBe("甲\n\n\n乙");
+    expect(view.state.selection.main.head).toBe(view.state.doc.line(4).from);
+    // 光标已在「乙」段首 → 行首分支再加一个空行
     key(view, "Enter");
-    expect(view.state.doc.toString()).toBe("甲\n\n乙");
+    expect(view.state.doc.toString()).toBe("甲\n\n\n\n乙");
     destroy(view, host);
   });
 
-  it("Enter 在两个空行处不做破坏性归一（只移动光标）", () => {
+  it("Enter 在两个空行处照常再添一个空行（不做破坏性归一）", () => {
     const { view, host } = makeView("甲\n\n\n乙");
     const line = view.state.doc.line(1);
     view.dispatch({ selection: { anchor: line.to } });
     key(view, "Enter");
-    expect(view.state.doc.toString()).toBe("甲\n\n\n乙");
+    expect(view.state.doc.toString()).toBe("甲\n\n\n\n乙");
     destroy(view, host);
   });
 
@@ -270,13 +270,15 @@ describe("blockIds in CM6", () => {
     destroy(view, host);
   });
 
-  it("Enter 在行首：把空行插在光标之前，且不叠加", () => {
+  it("Enter 在行首：每次都在光标之前再加一个空行（不吞键）", () => {
     const { view, host } = makeView("甲\n乙");
     view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
     key(view, "Enter");
     expect(view.state.doc.toString()).toBe("甲\n\n乙");
     key(view, "Enter");
-    expect(view.state.doc.toString()).toBe("甲\n\n乙");
+    expect(view.state.doc.toString()).toBe("甲\n\n\n乙");
+    key(view, "Enter");
+    expect(view.state.doc.toString()).toBe("甲\n\n\n\n乙");
     destroy(view, host);
   });
 

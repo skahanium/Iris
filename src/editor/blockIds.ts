@@ -602,14 +602,16 @@ function insertBlockBreak(view: EditorView): boolean {
   let to = sel.head;
   while (to < line.to && /[ \t]/.test(state.doc.sliceString(to, to + 1))) to += 1;
 
-  // 块分隔 = 恰好一个空行（两个换行）。分三种情况，都只补差额：
-  // - 光标在行首：分隔落在光标**之前**，数上面的换行；已分离成一个空行时不再叠加；
-  // - 光标在行尾且下面已有换行：只补一个（此前的 `"\n\n"` 会插出两个空行）；
+  // 块分隔 = 一个空行（两个换行）。三种光标位置，目标都是「光标所在处至少一个空行」：
+  // - 光标在行首：分隔落在光标**之前**，数上面的换行；
+  // - 光标在行尾：数下面的换行；
   // - 光标在行内：插两个换行 = 一个空行，光标落在右半段开头。
+  // 已有空行时**再补一个换行，不再吞键**——空行可无限叠加（v0.12.5 修订：此前
+  // before>=2 / gap.newlines>=2 会 return true 却什么都不插）。渲染层只把一串连续空行
+  // 里的第一个折叠为规范分隔（typography.ts::isBlockGapLine），其余空行照常可见。
   if (sel.head === line.from) {
     const before = newlinesBefore(state, line.from);
-    if (before >= 2) return true;
-    const insert = "\n".repeat(2 - before);
+    const insert = "\n".repeat(Math.max(1, 2 - before));
     view.dispatch({
       changes: { from: line.from, to: line.from, insert },
       selection: { anchor: line.from + insert.length },
@@ -620,17 +622,7 @@ function insertBlockBreak(view: EditorView): boolean {
   }
 
   const gap = gapAfter(state, to);
-  if (gap.newlines >= 2) {
-    if (gap.next !== sel.head) {
-      view.dispatch({
-        selection: { anchor: gap.next },
-        userEvent: "select",
-        scrollIntoView: true,
-      });
-    }
-    return true;
-  }
-  const insert = "\n".repeat(2 - gap.newlines);
+  const insert = "\n".repeat(Math.max(1, 2 - gap.newlines));
   view.dispatch({
     changes: { from, to, insert },
     selection: { anchor: gap.next + insert.length },

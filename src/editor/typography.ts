@@ -67,9 +67,11 @@ function enclosing(state: EditorState, pos: number, name: string): Node | null {
  * 只表现为一次换行 + 段距，而不是一整行空白——Word / Obsidian 的段间观感。
  * 数据层不变：磁盘仍是 `\n\n`，块身份、导出、内核零改动。
  *
- * 四条判据：
+ * 五条判据：
  * - 空行（CommonMark 的 blank line：仅空格 U+0020 与制表符）。**不用 `trim()`**：
  *   U+3000 全角空格、NBSP 是正文内容（Tab 缩进会写入 U+3000×2），trim 会把它们误当空行；
+ * - **一串连续空行只折叠第一个**：一次 Enter 写出的规范块分隔折叠；在段首 / 段尾
+ *   再按 Enter 追加的空行保留可见——空行可无限叠加（spec §3.1 / §3.5）；
  * - 源码模式与 `preserveRaw`（索引不可用时的降级呈现）保持原文，不折叠；
  * - 光标或选区触碰该行时展开：0 高行没有光标位置，必须落上去能看见；
  * - **顶层**：空行不是任何块节点的内容——两侧最近节点都不得跨过该行。代码块、
@@ -78,6 +80,9 @@ function enclosing(state: EditorState, pos: number, name: string): Node | null {
 function isBlockGapLine(state: EditorState, lineFrom: number, lineTo: number): boolean {
   if (state.facet(sourceMode) || state.facet(preserveRaw)) return false;
   if (!/^[ \t]*$/.test(state.doc.sliceString(lineFrom, lineTo))) return false;
+  // 只折叠连串空行的第一个（规范块分隔）。上一个文档行也是空行 → 这是用户追加的空行，
+  // 必须看得见；每个空行都要显示（不再受「不叠加」守卫影响）。
+  if (lineFrom > 0 && /^[ \t]*$/.test(state.doc.lineAt(lineFrom - 1).text)) return false;
   if (state.selection.ranges.some((r) => r.from <= lineTo && r.to >= lineFrom)) return false;
   const tree = syntaxTree(state);
   // 空行不是任何块节点的**内容**：两侧最近节点都不得跨过该行（`from <= lineFrom < to`）。

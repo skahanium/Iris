@@ -127,14 +127,16 @@ describe("块分隔空行折叠（v0.12.5）", () => {
     }
   });
 
-  it("连续空行全部折叠；光标所在那一行单独展开", () => {
-    const { view, host } = makeView("甲\n\n\n乙");
+  it("连续空行只折叠第一个：追加的空行逐行可见（空行可无限叠加）", () => {
+    const { view, host } = makeView("甲\n\n\n\n乙");
     try {
       expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
-      expect(lineClasses(view, 3)).toContain("cm-ink-block-gap");
+      expect(lineClasses(view, 3)).not.toContain("cm-ink-block-gap");
+      expect(lineClasses(view, 4)).not.toContain("cm-ink-block-gap");
+      // 光标进到被折叠的第一行 → 展开；后面追加的空行本来就不折
       cursorAt(view, view.state.doc.line(2).from);
       expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
-      expect(lineClasses(view, 3)).toContain("cm-ink-block-gap");
+      expect(lineClasses(view, 3)).not.toContain("cm-ink-block-gap");
     } finally {
       view.destroy();
       host.remove();
