@@ -872,7 +872,7 @@
   - B. 保留 `\n\n`，渲染视图把顶层块间空行折叠为零高；光标/选区进入该行、源码模式与 `preserveRaw` 时展开：零数据风险，与 Word / Obsidian 一致（**选定**）。
   - C. 引入「行 = 块」方言：写不进标准 Markdown，内核 / 导出 / 块地址三方分叉，违反铁律 4 与 6（否决）。
 - 版本号：取 **v0.12.5**。v0.12.1–v0.12.4 已由 M5 计划预定（[roadmap](roadmap.md) §M5 / spec I11–I12 / [ADR-0043](decisions.md)），本补丁不占用其编号，也不改写 v0.12.0 历史证据里的既有编号。
-- 决定：B。`src/editor/typography.ts` 识别「顶层块之间的空行」并加 `cm-ink-block-gap`（四条判据：空行 / 非源码模式与 `preserveRaw` / 光标或选区不触碰 / 两侧最近节点都不跨过该行）；`src/editor/editor.css` 把该类折叠为 `height: 0`。只折叠顶层空行——代码块、表格、引用、列表项（含 loose list）内部的空行是内容或结构，保持原样。段距仍只由段落末行的 0.75em 表达。
+- 决定：B。`src/editor/typography.ts` 识别「顶层块之间的空行」并加 `cm-ink-block-gap`（四条判据：CommonMark blank line——仅空格 U+0020 与制表符，U+3000 全角空格是正文不计 / 非源码模式与 `preserveRaw` / 光标或选区不触碰 / 两侧最近节点都不跨过该行）；`src/editor/editor.css` 把该类折叠为 `height: 0`。只折叠顶层空行——代码块、表格、引用、列表项（含 loose list）内部的空行是内容或结构，保持原样。段距仍只由段落末行的 0.75em 表达。
 - 后果：
   - 正面：一次 Enter 的观感 = 一次换行 + 段距；数据模型、块身份、内核、导出映射零改动；磁盘仍是标准 Markdown；一个类 + 一条 CSS 规则即可整体回滚。
   - 负面：渲染视图里「块切分」不再用整行空白提示，改由段距 / 段首缩进 / 当前行标记辨认；折叠空行不能点击、也不会被上下方向键停留（光标不会掉进看不见的行，段间空白靠块首 Backspace 或源码模式，登记 [debt.md](debt.md)）；loose list 项间空行不折叠（保守，登记 debt）；段内硬换行仍无键位（登记 debt）。

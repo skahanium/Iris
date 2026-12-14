@@ -7,13 +7,13 @@
 
 - **发布门**：28 步无 FAIL、无 SKIP（计数见 `gates.txt` 末「汇总」段；文件头 `dirty=no`）。
 - **视觉回归**：90 张编辑器状态基线按「块分隔空行折叠」重拍（差异全部落在正文列），发布门内全套复跑零像素变化（见 `gates.txt`「视觉回归」段）。
-- **前端测试**：新增 `blockGap.test.ts` 12 条；全量 vitest 通过（见 `gates.txt` 对应段）。
+- **前端测试**：新增 `blockGap.test.ts` 13 条；全量 vitest 通过（见 `gates.txt` 对应段）。
 - **内核 / 导出**：cargo test 全绿；黄金样例对拍通过（见 `gates.txt`「黄金样例对拍」段）。
 
 ## 本版交付
 
 - **渲染**：`src/editor/typography.ts::isBlockGapLine` + `src/editor/editor.css` 的 `.cm-line.cm-ink-block-gap`（`height: 0`）。
-  四条判据：空行 / 纯空白行；非 `sourceMode` 与 `preserveRaw`；选区不触碰；空行两侧节点不跨过该行（顶层判据，loose list 的 BulletList 跨空行被排除）。
+  四条判据：CommonMark blank line（仅空格 / 制表符；U+3000 是正文）；非 `sourceMode` 与 `preserveRaw`；选区不触碰；空行两侧节点不跨过该行（顶层判据，loose list 的 BulletList 跨空行被排除）。
   `update` 补 `sourceMode` / `preserveRaw` facet 变化重建。
 - **契约**：spec §3.5「块分隔」+ §3.1 交叉引用 + §6 行（补丁不升 spec 版本号）；[ADR-0045](../../../decisions.md)（B：保留空行 + 渲染折叠；否决 A / C；版本号取 v0.12.5 的说明）；roadmap §1.3 行；`docs/design/README.md` 正文排版一句；debt C35–C37。
 - **版本**：0.12.5 五处同步（Cargo workspace / package.json / tauri.conf.json / Cargo.lock / AGENTS.md）；`branch-v0.12.5`。

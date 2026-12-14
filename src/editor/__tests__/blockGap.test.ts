@@ -141,10 +141,20 @@ describe("块分隔空行折叠（v0.12.5）", () => {
     }
   });
 
-  it("纯空白行按空行处理", () => {
-    const { view, host } = makeView("甲\n  \n乙");
+  it("仅空格 / 制表符的空白行按空行处理", () => {
+    const { view, host } = makeView("甲\n \t \n乙");
     try {
       expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
+    } finally {
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("全角空格 U+3000 行是正文内容（CommonMark blank line 不含它），不折叠", () => {
+    const { view, host } = makeView("甲\n\u3000\u3000\n乙");
+    try {
+      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
     } finally {
       view.destroy();
       host.remove();
