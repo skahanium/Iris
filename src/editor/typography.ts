@@ -60,6 +60,34 @@ function enclosing(state: EditorState, pos: number, name: string): Node | null {
   return null;
 }
 
+/**
+ * 顶层块之间的空行（块分隔）。
+ *
+ * v0.12.5：块分隔的空行在渲染视图折叠为零高（`cm-ink-block-gap`），让一次 Enter
+ * 只表现为一次换行 + 段距，而不是一整行空白——Word / Obsidian 的段间观感。
+ * 数据层不变：磁盘仍是 `\n\n`，块身份、导出、内核零改动。
+ *
+ * 四条判据：
+ * - 空行 / 纯空白行；
+ * - 源码模式与 `preserveRaw`（索引不可用时的降级呈现）保持原文，不折叠；
+ * - 光标或选区触碰该行时展开：0 高行没有光标位置，必须落上去能看见；
+ * - **顶层**：空行不是任何块节点的内容——两侧最近节点都不得跨过该行。代码块、
+ *   列表项、引用、表格、HTML / 公式块内部的空行是内容或结构，不能折叠。
+ */
+function isBlockGapLine(state: EditorState, lineFrom: number, lineTo: number): boolean {
+  if (state.facet(sourceMode) || state.facet(preserveRaw)) return false;
+  if (state.doc.sliceString(lineFrom, lineTo).trim() !== "") return false;
+  if (state.selection.ranges.some((r) => r.from <= lineTo && r.to >= lineFrom)) return false;
+  const tree = syntaxTree(state);
+  // 空行不是任何块节点的**内容**：两侧最近节点都不得跨过该行（`from <= lineFrom < to`）。
+  // 只查父节点不够——loose list 的空行被 BulletList 整体包住、两侧父节点都是 Document，
+  // 会被误判成顶层空行。`node.to > lineFrom` 是严格包含判据：紧邻的段落 / 列表在
+  // 空行之前就结束，不算包含；跨过空行的 List / ListItem / FencedCode / Blockquote 算。
+  const spanning = (node: Node) =>
+    node.name !== "Document" && node.from <= lineFrom && node.to > lineFrom;
+  return !spanning(tree.resolveInner(lineFrom, -1)) && !spanning(tree.resolveInner(lineTo, 1));
+}
+
 /** 该行在视口内的排版类名与行内样式（列表标记列的 `--li-depth`）。 */
 function classesFor(
   state: EditorState,
@@ -70,6 +98,9 @@ function classesFor(
   // Lezer 当 HorizontalRule / Setext 下划线，套上标题或分割线类就是 v0.6.2 起的旧缺陷。
   const fm = state.field(dialectField, false)?.frontmatter ?? null;
   if (fm && lineFrom >= fm.from && lineFrom < fm.to) return { classes: [], style: null };
+  if (isBlockGapLine(state, lineFrom, lineTo)) {
+    return { classes: ["cm-ink-block-gap"], style: null };
+  }
   const out: string[] = [];
   let node: Node | null = syntaxTree(state).resolveInner(lineFrom, 1);
   let sawCode = false;
@@ -206,6 +237,9 @@ export const typography = ViewPlugin.fromClass(
         update.viewportChanged ||
         // 列表标记列随光标进出该项而变（`cm-ink-li-shown` / `--li-depth`，v0.11.20），选区变化也要重建。
         update.selectionSet ||
+        // 源码模式 / degrade 开关会改变空行与列表标记的呈现（v0.12.5）。
+        update.startState.facet(sourceMode) !== update.state.facet(sourceMode) ||
+        update.startState.facet(preserveRaw) !== update.state.facet(preserveRaw) ||
         syntaxTree(update.startState) !== syntaxTree(update.state)
       ) {
         this.decorations = build(update.view);

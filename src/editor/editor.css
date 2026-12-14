@@ -523,6 +523,23 @@
 }
 
 /*
+ * 块分隔折叠（v0.12.5；spec §3.5）：顶层块之间的空行在渲染视图折叠为零高。
+ * 此前空行按整行行高显示，再叠加 0.75em 段距——一次 Enter 看起来空了一整行，
+ * 与 Word / Obsidian 的段间观感不一致。
+ *
+ * 条件类由 typography.ts 的 isBlockGapLine 给出：只折叠顶层空行；源码模式 /
+ * preserveRaw / 光标或选区触碰时不出该类，行恢复原文高度（可编辑、可见）。
+ * 选择器必须带 `.cm-line`：CM6 基础主题的 `.ͼN .cm-line`（0,2,0）会给空行加
+ * padding，本规则同特异性且靠后，才能把高度与内边距一起压掉。
+ */
+.cm-line.cm-ink-block-gap {
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/*
  * 段落首行缩进（v0.11.4）：设置面板「段首缩进」写入 `--paragraph-indent`
  * （appearance.ts:213，缺省 0 = 不缩进）。此前该 token 零 CSS 消费者——开关可切换、
  * 写 localStorage、重启后保持，而正文排版毫无变化。
