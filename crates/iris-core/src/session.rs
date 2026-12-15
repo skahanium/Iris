@@ -424,7 +424,7 @@ impl Session {
         self.after_write(
             rel_path,
             &result.hash,
-            content.as_bytes().to_vec(),
+            result.bytes.clone(),
             result.mtime_ms,
         );
         Ok(result)
@@ -490,17 +490,13 @@ impl Session {
             Some(&doc.hash),
             &Actor::User,
         )?;
-        self.after_write(
-            rel_path,
-            &result.hash,
-            content.into_bytes(),
-            result.mtime_ms,
-        );
+        let hash = result.hash.clone();
+        self.after_write(rel_path, &hash, result.bytes, result.mtime_ms);
         Ok(FreezeResult {
             rel_path: rel_path.to_string(),
             block_id: id,
             snapshot,
-            hash: result.hash,
+            hash,
             mtime_ms: result.mtime_ms,
         })
     }
@@ -518,7 +514,7 @@ impl Session {
         self.after_write(
             &rel_path,
             &result.hash,
-            content.as_bytes().to_vec(),
+            result.bytes.clone(),
             result.mtime_ms,
         );
         Ok((rel_path, result))
@@ -707,7 +703,7 @@ impl Session {
         for (dest, text, hash) in planned {
             match crate::write::write_doc(&root, &dest, &text, Some(&hash), &Actor::User) {
                 Ok(result) => {
-                    self.after_write(&dest, &result.hash, text.into_bytes(), result.mtime_ms);
+                    self.after_write(&dest, &result.hash, result.bytes, result.mtime_ms);
                     rewritten.push(dest);
                 }
                 Err(_) => failed.push(dest),
@@ -817,7 +813,7 @@ impl Session {
                             self.after_write(
                                 &source_path,
                                 &result.hash,
-                                new_text.into_bytes(),
+                                result.bytes,
                                 result.mtime_ms,
                             );
                             rewritten.push(source_path);
@@ -846,26 +842,36 @@ impl Session {
     /// ——用户看到「成功」而链接已悬空。改链是低频操作，全库解析的代价可接受。
     /// 索引结果仅作为并集补充（覆盖磁盘扫描读不到的文件）。
     fn link_source_docs(&self, target_nfc: &str) -> Result<Vec<String>, CoreError> {
+        // v0.12.10 / C40：20k rename 实测中位 1.47s（B3 before harness），瓶颈是对全库
+        // 逐篇 `read_doc` + `parse_doc` 的单线程扫描。这里按纯函数并行化（与
+        // `write_batches` 同一 rayon 用法）；**仍以磁盘为准**、不改为只信索引，语义不变。
+        use rayon::prelude::*;
         let vault = self.vault()?;
         let info = crate::vault::scan_vault(vault.root())?;
         let registry = crate::properties::load_registry(vault.root());
-        let mut out: Vec<String> = Vec::new();
-        for doc in info.docs {
-            let Ok(content) = vault.read_doc(&doc.rel_path) else {
-                continue;
-            };
-            let parsed = parse_doc(&content.text);
-            let hit =
-                parsed.links.iter().any(|link| {
+        let mut out: Vec<String> = info
+            .docs
+            .par_iter()
+            .filter_map(|doc| {
+                let content = vault.read_doc(&doc.rel_path).ok()?;
+                let parsed = parse_doc(&content.text);
+                let hit = parsed.links.iter().any(|link| {
                     matches!(
-                        crate::resolver::resolve_target(&doc.rel_path, &link.target, link.embed),
+                        crate::resolver::resolve_target(
+                            &doc.rel_path,
+                            &link.target,
+                            link.embed
+                        ),
                         Ok(Some(resolved)) if resolved.target_doc_nfc == target_nfc
                     )
-                }) || crate::rename::frontmatter_references(&content.text, &registry, target_nfc);
-            if hit {
-                out.push(doc.rel_path);
-            }
-        }
+                }) || crate::rename::frontmatter_references(
+                    &content.text,
+                    &registry,
+                    target_nfc,
+                );
+                hit.then(|| doc.rel_path.clone())
+            })
+            .collect();
         // v0.11.9：索引侧补充失败不再静默跳过——跳过会漏改指向目标的入链。
         if let Some(index) = self.index.clone() {
             match index.lock() {
@@ -957,6 +963,9 @@ impl Session {
     /// v0.11.8：新增 `bytes` / `mtime_ms` 参数——调用方（六个写入口）手里都握着刚写下去
     /// 的内容，`WriteResult` 又握着 hash 与 mtime，所以索引侧不必再读一遍文件、也不必再
     /// 哈希一遍。此前 `index_file` 的那次整文件读 + 整文件 blake3 是纯冗余。
+    ///
+    /// v0.12.10 / A68：`bytes` 必须是 `WriteResult.bytes`（实际落盘字节，含 CRLF 编码），
+    /// 不再是编辑器的 LF 文本——否则 `documents.size` 会比磁盘小，下次开库误重索引。
     fn after_write(&self, rel_path: &str, hash: &str, bytes: Vec<u8>, mtime_ms: i64) {
         let self_writes = self.self_writes();
         self_writes.note(rel_path, hash);
@@ -1430,16 +1439,9 @@ impl Session {
             Some(expected_hash),
             &crate::model::Actor::Editor,
         )?;
-        self.after_write(
-            rel_path,
-            &result.hash,
-            new_text.into_bytes(),
-            result.mtime_ms,
-        );
-        Ok(PropertySetResult {
-            hash: result.hash,
-            value: echo,
-        })
+        let hash = result.hash.clone();
+        self.after_write(rel_path, &hash, result.bytes, result.mtime_ms);
+        Ok(PropertySetResult { hash, value: echo })
     }
 
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {
@@ -2463,6 +2465,75 @@ mod tests {
                 "30k 保存含索引 debug 并行超 250ms，实际 {elapsed:?}"
             );
         }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn crlf_save_index_matches_disk_and_reconcile_verifies() {
+        let root = temp_vault();
+        fs::write(
+            root.join("a.md"),
+            b"# a\r\n\r\n\xe6\xae\xb5\xe8\x90\xbd\r\n",
+        )
+        .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let doc = session.vault().unwrap().read_doc("a.md").unwrap();
+        let next = "# a\n\n改了\n";
+        let result = session
+            .save_doc("a.md", next, &doc.hash, &Actor::Editor)
+            .unwrap();
+        let disk = fs::read(root.join("a.md")).unwrap();
+        assert!(disk.windows(2).any(|w| w == b"\r\n"), "保存应保留 CRLF");
+        assert_eq!(result.bytes, disk, "WriteResult.bytes 必须等于实际落盘字节");
+        let arc = session.index.clone().unwrap();
+        let mut idx = arc.lock().unwrap();
+        let (size, hash) = idx.document_size_hash_for_test("a.md").unwrap();
+        assert_eq!(
+            size as usize,
+            disk.len(),
+            "documents.size 必须是磁盘字节数（A68）"
+        );
+        assert_eq!(hash, blake3::hash(&disk).to_hex().to_string());
+        // 重开对账等价：对同一 Indexer 再跑 reconcile，应只做 hash 校验而非重索引。
+        let info = crate::vault::scan_vault(&root).unwrap();
+        let status = idx.reconcile(&root, &info.docs, &mut |_, _| {}).unwrap();
+        assert_eq!(status.verified_docs, 1, "CRLF 保存后重开对账不应重索引");
+        assert!(!status.verify_partial);
+        drop(idx);
+        let mut reopened = Session::new();
+        reopened.open_vault(root.to_str().unwrap()).unwrap();
+        let verified = reopened.verify_index().unwrap();
+        assert_eq!(verified.verified_docs, 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn crlf_freeze_block_index_matches_disk_and_reconcile_verifies() {
+        let root = temp_vault();
+        fs::write(
+            root.join("a.md"),
+            b"```\r\nx\r\n```\r\n\r\n\xe6\xad\xa3\xe6\x96\x87\r\n",
+        )
+        .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let result = session.freeze_block("a.md", "#0/\u{00b6}1").unwrap();
+        assert!(!result.block_id.is_empty());
+        let disk = fs::read(root.join("a.md")).unwrap();
+        assert!(
+            disk.windows(2).any(|w| w == b"\r\n"),
+            "freeze 写回应保留 CRLF"
+        );
+        let arc = session.index.clone().unwrap();
+        let mut idx = arc.lock().unwrap();
+        let (size, hash) = idx.document_size_hash_for_test("a.md").unwrap();
+        assert_eq!(size as usize, disk.len());
+        assert_eq!(hash, blake3::hash(&disk).to_hex().to_string());
+        let info = crate::vault::scan_vault(&root).unwrap();
+        let status = idx.reconcile(&root, &info.docs, &mut |_, _| {}).unwrap();
+        assert_eq!(status.verified_docs, 1, "freeze 后重开对账不应重索引");
+        drop(idx);
         let _ = fs::remove_dir_all(&root);
     }
 

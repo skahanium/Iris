@@ -415,3 +415,88 @@ fn open_20k_and_verify_baseline() {
     drop(reopened);
     let _ = fs::remove_dir_all(&root);
 }
+
+/// B3：20k 大增量对账基线（before/after 用；只记录观测，不设性能断言）。
+///
+/// 场景：空库首开建好索引 → 关闭 → 外部改 5,000 篇（追加一行）、新增 200 篇、删除
+/// 200 篇 → 重新打开（`open_vault` 内 `reconcile`）计时。`build_vault(20_000)` 还写了
+/// 一篇 `文献库.md`，故初始 docs = 20001；+200 新增 −200 删除后仍为 20001。
+#[test]
+#[ignore = "20k 大增量对账基线；B3 证据用"]
+fn reconcile_20k_large_delta_baseline() {
+    let root = temp_dir("reconcile-20k-delta");
+    build_vault(&root, 20_000);
+    let mut session = Session::new();
+    session.open_vault(root.to_str().unwrap()).unwrap();
+    let initial = session.index_status().unwrap();
+    drop(session);
+
+    // 改 5,000 篇：size 变化 → 必须重索引。
+    for i in (0..20_000).step_by(4) {
+        let path = root.join(format!("doc{i:05}.md"));
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str("\nB3 增量修改。\n");
+        fs::write(&path, text).unwrap();
+    }
+    // 新增 200 篇。
+    for i in 0..200 {
+        fs::write(
+            root.join(format!("new{i:05}.md")),
+            format!("---\ntype: source\ntitle: 新 {i}\n---\n正文。\n"),
+        )
+        .unwrap();
+    }
+    // 删除 200 篇（其中有被 note_ref 指向的目标，覆盖 source 悬空化）。
+    for i in 0..200 {
+        fs::remove_file(root.join(format!("doc{i:05}.md"))).unwrap();
+    }
+
+    let started = Instant::now();
+    let mut reopened = Session::new();
+    reopened.open_vault(root.to_str().unwrap()).unwrap();
+    let delta = started.elapsed();
+    let status = reopened.index_status().unwrap();
+    eprintln!(
+        "reconcile_20k_large_delta={delta:?} docs={} blocks={} initial_docs={}",
+        status.docs, status.blocks, initial.docs
+    );
+    assert_eq!(status.docs, initial.docs, "大增量对账后 docs 数应回到原值");
+    drop(reopened);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// B3：20k rename 全库扫描基线（决定「rename 双遍」是否纳入本批；只记录观测）。
+///
+/// `link_source_docs` 始终扫全库读+解析（v0.4.1 磁盘为准），随后对命中的来源再读改写。
+/// 这里量 3 次单文件 rename 的总耗时；`rename_20k_median` 是 B3 决策口。
+#[test]
+#[ignore = "20k rename 全库扫描基线；B3 证据用"]
+fn rename_20k_baseline() {
+    let root = temp_dir("rename-20k");
+    build_vault(&root, 20_000);
+    let mut session = Session::new();
+    session.open_vault(root.to_str().unwrap()).unwrap();
+    let mut samples = Vec::new();
+    for i in 0..3 {
+        let old = format!("doc{i:05}.md");
+        let new = format!("renamed-{i:05}.md");
+        let started = Instant::now();
+        let result = session.rename_doc(&old, &new).unwrap();
+        let elapsed = started.elapsed();
+        assert!(!result.partial, "rename 不应部分失败：{:?}", result.failed);
+        samples.push(elapsed);
+        eprintln!(
+            "rename_20k[{}]={elapsed:?} rewritten={} failed={}",
+            old,
+            result.rewritten.len(),
+            result.failed.len()
+        );
+    }
+    samples.sort();
+    eprintln!(
+        "rename_20k_median={:?} rename_20k_min={:?} rename_20k_max={:?}",
+        samples[1], samples[0], samples[2]
+    );
+    drop(session);
+    let _ = fs::remove_dir_all(&root);
+}

@@ -26,6 +26,12 @@ pub struct WriteResult {
     /// blake3（写入后的磁盘原始字节）
     pub hash: String,
     pub mtime_ms: i64,
+    /// 实际落盘字节（已按既有行尾规则编码：全 CRLF 文件写回 CRLF）。
+    ///
+    /// v0.12.10 / A68：`after_write` 用它建索引，保证 `documents.size` / `hash`
+    /// 与磁盘原始字节一致；此前调用方传的是编辑器 LF 文本，CRLF 保存后 size 偏小，
+    /// 下次开库会被误判为已变更而重索引。
+    pub bytes: Vec<u8>,
 }
 
 // 测试专用：模拟 rename 失败，验证临时文件清理。
@@ -120,7 +126,11 @@ pub fn write_doc(
             std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
             _ => CoreError::Io(e),
         })?;
-    let result = WriteResult { hash, mtime_ms };
+    let result = WriteResult {
+        hash,
+        mtime_ms,
+        bytes,
+    };
     tracing::debug!(
         actor = %actor.label(),
         vault = %root,

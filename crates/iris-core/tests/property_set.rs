@@ -248,6 +248,13 @@ fn crlf_preserved_on_disk() {
         "---\r\ntype: source\r\nrating: 3\r\n---\r\n正文。\r\n"
     );
     assert_ne!(h, hash);
+    // v0.12.10 / A68：CRLF 写回后索引 size/hash 必须与磁盘一致，verify 不应触发重索引。
+    let verified = session.verify_index().unwrap();
+    assert_eq!(
+        verified.verified_docs, 1,
+        "CRLF 保存后索引 size 应与磁盘一致"
+    );
+    assert!(!verified.verify_partial);
     let _ = fs::remove_dir_all(&root);
 }
 
