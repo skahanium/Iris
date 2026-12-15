@@ -884,3 +884,21 @@
 - 后续修正（v0.12.5 用户实机走查，2026-12-14）：段首 Enter 无反应。根因是 v0.11.20 的「不叠加」守卫——`insertBlockBreak` 在行首 `before >= 2` / 行尾 `gap.newlines >= 2` 时 `return true` 却**不 dispatch 任何事务**（空操作）；v0.12.5 把空行折叠成 0 高后，它防的那个空行看不见了，空操作显形。修订：
   - **Enter 永不吞键、空行可无限叠加**：行首 / 行尾已有空行时再插入一个换行（`Math.max(1, 2 - n)`）；撤销「光标后面已有空行时不叠加、只把光标移到下一块开头」旧口径（spec §3.1 同步）。
   - **渲染只折叠一串连续空行里的第一个**（规范分隔），其余空行逐行可见（`isBlockGapLine` 加「上一行也是空行 → 不折」判据）；「一次 Enter 只表现为一次换行」不变。
+
+## ADR-0046 · 开发环境钉版本 + AppleDouble 口径收口
+
+- 日期：2026-12-15
+- 状态：接受（v0.12.6 补丁）
+- 背景：pnpm 12 `audit engines` 暴露两个长期漂移。① 仓库 engines 要求 Node ≥26、CI 三处硬编码 `node-version: 26`，但本机 24.14.1、仓库无 `.nvmrc` / `packageManager` / `engine-strict`——装错版本只是警告，无人拦截；一开发机在 macOS 上恰好装了 26 未触发，换 Windows 机器立刻暴露。② AppleDouble（`._*`）防线两处缺口：`.gitignore` 只有 `.DS_Store`，而 `gates.sh` 脏树守卫把未跟踪文件算脏——macOS 拷入伴生文件会卡住发布门；`reconcile_prefix`（`index.rs`，v0.11.10 新增的前缀对账）WalkDir 只查 `is_md` 不查 `is_ignored_file_name`，`._x.md` 会以 parse_error 行漏进 documents 表，与 spec §2.2「扫描 / 监听 / `file_list` 一律跳过」相悖。实测全树 0 个 `._*` 文件，「清理」实为防再来 + 口径收口。
+- 选项：
+  - A. 只加 `.nvmrc` + `.gitignore`，不动代码与 CI：治标——CI 仍硬编码 26、pnpm 仍靠自觉、`reconcile_prefix` 缺口依旧。
+  - B. 全面收口：`.nvmrc` + `.npmrc`（engine-strict）+ `packageManager` 钉 pnpm + CI 改读 `.nvmrc` + `.gitignore` 补 `._*` / `__MACOSX/` + `reconcile_prefix` 补调 `is_ignored_file_name` + 测试锁定（**选定**）。
+  - C. B + 把 `__MACOSX` 目录也加进 `is_skipped_dir_name`：目录级跳过让 `file_list` 不再露出 `__MACOSX`，但 spec §2.2 现有条款只覆盖文件名级——契约面变化，留待后续按需登记（否决，本次不做）。
+- 决定：B。
+  - **工具链单一来源**：`.nvmrc` 内容 `26`（nvm / fnm / setup-node 均认）；`.npmrc` 内容 `engine-strict=true`（engines 从可忽略警告变成硬约束）；`package.json` 加 `"packageManager": "pnpm@12.26.0"`（corepack / pnpm/action-setup 自动用对版本）；CI 三处 `setup-node` 改 `node-version-file: .nvmrc`、`pnpm/action-setup` 删 `version: 12`（与 `packageManager` 并存会报错）。
+  - **AppleDouble 防线**：`.gitignore` 补 `._*` 与 `__MACOSX/`；`reconcile_prefix` 的 WalkDir 过滤补调 `crate::path::is_ignored_file_name`（复用唯一谓词，与 `vault.rs` / `watcher.rs` 同口径），新增测试 `reconcile_prefix_skips_appledouble_and_ds_store` 锁定；`path.rs` 失效注释引用（`docs/m0/s3-index.md` 已删）改指 `docs/spec.md` §2.2。
+- 后果：
+  - 正面：换机器 / 换系统 `nvm use` 一条命令对齐，CI 与本地版本同源不再漂移；装错 Node 直接硬失败而非静默警告；AppleDouble 三入口（scan / list_files / is_watched）+ 前缀对账四口径一致；macOS 拷入伴生文件不再卡发布门。
+  - 负面：`packageManager` 钉死后升级 pnpm 需同步改 `package.json`（这正是钉版本的代价）；engine-strict 对所有依赖的 engines 生效——若某依赖 engines 区间不含 26（区间写法陈旧），install 会失败，需对该依赖用 `pnpm.peerDependencyRules` / `overrides` 放宽（本次实测无碍）。
+  - 可逆性：`.nvmrc` / `.npmrc` / `packageManager` 三个文件级改动可整体回退；`reconcile_prefix` 的过滤只加了一个 `continue` 分支，删掉即回到旧行为。
+- 重估触发：pnpm / Node 升级节奏加快导致 `packageManager` 频繁冲突 → 改用 `packageManager` 范围约束或回退到 CI 硬编码 + `.nvmrc` 双源；`__MACOSX` 目录在 file_list 中造成实际困扰 → 补 spec §2.2 目录级条款并落 `is_skipped_dir_name`。
