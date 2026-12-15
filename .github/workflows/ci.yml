@@ -39,12 +39,10 @@ jobs:
           fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version-file: .nvmrc
           cache: pnpm
 
       # 分层不变量自检（秒级，**不执行任何门禁步骤**）：release 恰 28 步且段名序列与当前

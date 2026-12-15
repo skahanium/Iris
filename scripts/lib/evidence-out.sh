@@ -169,7 +169,7 @@ evidence_guard_clean_tree() {
 
 evidence_loadavg_line() {
   local la
-  la="$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | tr -s ' ' | sed 's/^ //; s/ $//' | tr ' ' '/')"
+  la="$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | tr -s ' ' | sed 's/^ //; s/ $//' | tr ' ' '/' || true)"
   echo "loadavg=${la:-unknown}"
 }
 
@@ -177,7 +177,7 @@ evidence_guard_machine_idle() {
   local ncpu max load1
   ncpu="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
   max="${IRIS_PERF_LOAD_MAX:-$((ncpu / 2))}"
-  load1="$(sysctl -n vm.loadavg 2>/dev/null | awk '{print int($2)}')"
+  load1="$(sysctl -n vm.loadavg 2>/dev/null | awk '{print int($2)}' || true)"
   # 拿不到负载（Linux 等）就不拦，只由 evidence_loadavg_line 记 unknown。
   [ -n "$load1" ] || return 0
   if [ "$load1" -gt "$max" ] && [ "${IRIS_ALLOW_BUSY:-0}" != "1" ]; then

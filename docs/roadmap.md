@@ -206,6 +206,7 @@
 | v0.11.23 | **补丁 · v0.11.22 回归收口**：行内代码未闭合 run 回归、行内公式与 comrak 规则分叉、单行 `$$x$$` 归属基线、HTML 表属性 tokenizer 两侧不一致；只修缺陷 + adversarial tests，不扩能力面 | `branch-v0.11.23`（已合入，tag 保留） |
 | v0.12.0 | **M5 语法体系地基**（规模 L）：契约 spec v0.50（I10–I14 / §2.7.2 注册表与 IR / 构造表 id 列 / §2.8 导出 reader / §5 呈现方言边界）+ [ADR-0043](decisions.md) / [ADR-0044](decisions.md)；内核注册表与 IR、导出 reader / 围栏 / 单次解析；编辑器迁移、呈现正确性、视图与属性、符合度看守依次落 v0.12.1–v0.12.4（终点 v0.12.4，**不以进入 v1.0.0 为目标**） | `branch-v0.12.0`（已合入，tag 保留） |
 | v0.12.5 | **补丁 · 编辑器块分隔呈现**（契约面不变：数据模型 / 链接语法 / 命令与事件语义 / 内核 / 导出映射零变化）：块之间的空行在渲染视图折叠为零高（`cm-ink-block-gap`），一次 Enter 只表现为一次换行 + 0.75em 段距，与 Word / Obsidian 段间观感一致；**空行可无限叠加**（Enter 在已有空行处不吞键；一串连续空行只折叠第一个，其余逐行可见）；光标/选区进入、源码模式与 `preserveRaw` 时展开；只折叠顶层空行，代码块 / 表格 / 引用 / 列表项内部保持原样。spec §3.5/§3.1 + §6 登记（补丁不升 spec 版本号）+ [ADR-0045](decisions.md)。**编号取 v0.12.5**：v0.12.1–v0.12.4 已由 M5 计划（本表 v0.12.0 行 / spec I11–I12 / [ADR-0043](decisions.md)）预定，本补丁不占用其编号、不改写历史证据 | `branch-v0.12.5`（已合入，tag 保留） |
+| v0.12.6 | **补丁 · 开发环境工具链钉版本 + AppleDouble 口径收口**（契约面不变：数据模型 / 链接语法 / 命令与事件语义 / 内核 / 导出映射零变化）：Node 26 / pnpm 12 钉入 `.nvmrc` + `packageManager` + `engine-strict`（单一来源，CI 从硬编码改读 `.nvmrc`）；AppleDouble（`._*`）防线收口——`.gitignore` 补 `._*` / `__MACOSX/`、`reconcile_prefix` 补调 `is_ignored_file_name` 堵住漏索引缺口 + [ADR-0046](decisions.md) | `branch-v0.12.6`（进行中） |
 | v1.0.0 | macOS 发布 | `branch-v1.0.0` |
 
 （与 AGENTS.md 版本分支纪律一致：每分支即目标版本；具体号可再议，但 M1 拆两个版本分支保证“每阶段可独立验收”。）

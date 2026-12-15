@@ -21,12 +21,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version-file: .nvmrc
           cache: pnpm
 
       # 与 ci.yml 同口径：export_pipeline 缺 deps 是 assert 硬失败，必须先就位。
@@ -122,12 +120,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version-file: .nvmrc
           cache: pnpm
 
       # 必须构建 iris-app：M3 的 E1 脚本（accept-m3-render/s4/s5/s6/s7、
