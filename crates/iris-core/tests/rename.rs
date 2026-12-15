@@ -293,3 +293,28 @@ fn links_rewrite_partial_returns_structured_error() {
     }
     let _ = fs::remove_dir_all(root);
 }
+
+/// v0.12.10 / A68：CRLF 入链被 rename 改写后，索引 size/hash 必须与磁盘一致，
+/// 重开/verify 不重索引（覆盖 `relocate_doc` 的 after_write 实际落盘字节路径）。
+#[test]
+fn crlf_inlink_rewrite_keeps_index_in_sync() {
+    let root = temp_dir("crlf-rename");
+    fs::write(root.join("a.md"), "见 [B](b.md)。\r\n").unwrap();
+    fs::write(root.join("b.md"), "# B\r\n").unwrap();
+    let mut session = Session::new();
+    session.open_vault(root.to_str().unwrap()).unwrap();
+    let result = session.rename_doc("b.md", "b2.md").unwrap();
+    assert!(!result.partial, "{result:?}");
+    assert!(result.rewritten.contains(&"a.md".to_string()));
+    let raw = fs::read(root.join("a.md")).unwrap();
+    assert!(raw.windows(2).any(|w| w == b"\r\n"), "改链写回应保留 CRLF");
+    let text = String::from_utf8(raw).unwrap();
+    assert!(text.contains("[B](b2.md)"), "{text}");
+    let verified = session.verify_index().unwrap();
+    assert_eq!(
+        verified.verified_docs, 2,
+        "CRLF 改链后索引 size 应与磁盘一致"
+    );
+    assert!(!verified.verify_partial);
+    let _ = fs::remove_dir_all(root);
+}

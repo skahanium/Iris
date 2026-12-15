@@ -255,13 +255,24 @@ fn process_batch(
                 reconcile_prefixes.push(rel_str.clone());
             }
             Ok(_) if is_md(&rel_str) => {
-                let current_hash = std::fs::read(path)
-                    .map(|b| blake3::hash(&b).to_hex().to_string())
+                // v0.12.10 / C40：读一次、哈希一次。`index_file` 会重新读文件并重新
+                // blake3；成功读到 bytes 时改用 `index_file_with` 复用它们（自写过滤与
+                // 索引消费同一份 bytes/hash）。读失败仍退回 `index_file`，保持其
+                // NotFound→删行 / 读错→error 行的既有语义。
+                let read = std::fs::read(path);
+                let current_hash = read
+                    .as_ref()
+                    .map(|b| blake3::hash(b).to_hex().to_string())
                     .unwrap_or_default();
                 if self_writes.consume_if_match(&rel_str, &current_hash) {
                     continue;
                 }
-                let (change, links_changed) = {
+                // mtime 在 read 之后取（与旧 `index_file` 先读字节再读 metadata 同序）。
+                let mtime = std::fs::metadata(path)
+                    .map(|m| crate::path::mtime_ms(&m))
+                    .unwrap_or(0);
+                // 锁内只做 contains + 索引写；所有 sink 调用移到 guard drop 之后（C40）。
+                let result = {
                     let mut idx = match index.lock() {
                         Ok(i) => i,
                         Err(e) => {
@@ -273,36 +284,42 @@ fn process_batch(
                         }
                     };
                     let existed = idx.contains(&rel_str);
-                    match idx.index_file(&root_str, &rel_str) {
-                        Ok(outcome) => {
-                            if let Some(message) = outcome.parse_error {
-                                sink(KernelEvent::IndexError {
-                                    rel_path: rel_str.clone(),
-                                    message,
-                                });
-                            }
-                            let change = if existed {
-                                ChangeKind::Modified
-                            } else {
-                                ChangeKind::Created
-                            };
-                            (change, outcome.links_changed)
+                    match read {
+                        Ok(bytes) => {
+                            idx.index_file_with(&root_str, &rel_str, bytes, current_hash, mtime)
                         }
-                        Err(e) => {
+                        Err(_) => idx.index_file(&root_str, &rel_str),
+                    }
+                    .map(|outcome| (existed, outcome))
+                };
+                match result {
+                    Ok((existed, outcome)) => {
+                        if let Some(message) = outcome.parse_error {
                             sink(KernelEvent::IndexError {
                                 rel_path: rel_str.clone(),
-                                message: e.to_string(),
+                                message,
                             });
-                            continue;
                         }
+                        let change = if existed {
+                            ChangeKind::Modified
+                        } else {
+                            ChangeKind::Created
+                        };
+                        sink(KernelEvent::DocChanged {
+                            rel_path: rel_str,
+                            change,
+                        });
+                        md_changes += 1;
+                        pending_links.extend(outcome.links_changed);
                     }
-                };
-                sink(KernelEvent::DocChanged {
-                    rel_path: rel_str,
-                    change,
-                });
-                md_changes += 1;
-                pending_links.extend(links_changed);
+                    Err(e) => {
+                        sink(KernelEvent::IndexError {
+                            rel_path: rel_str,
+                            message: e.to_string(),
+                        });
+                        continue;
+                    }
+                }
             }
             Ok(_) => {
                 // 非 .md 文件：附件集合变化只刷清单（docs.changed），不触发索引解析。
@@ -937,6 +954,93 @@ mod tests {
             .filter(|e| matches!(e, KernelEvent::DocChanged { .. }))
             .count();
         assert_eq!(dup, 0, "保存后不应产生重复索引事件");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// v0.12.10 / C40：watcher 外部 md 变更先读一次 bytes/hash，再用 `index_file_with`
+    /// 复用它们，不得走 `index_file` 的二次读 + 二次哈希。
+    #[test]
+    fn watcher_reuses_prefetched_bytes_and_hash() {
+        use std::sync::atomic::Ordering;
+        let env = Env::new();
+        std::thread::sleep(Duration::from_millis(300));
+        fs::write(env.root.join("one.md"), "v1\n").unwrap();
+        assert!(env.wait_for(|| env.doc_count() == 1), "初始文件未入库");
+        let before = env
+            .index
+            .lock()
+            .unwrap()
+            .index_file_calls
+            .load(Ordering::Relaxed);
+        fs::write(env.root.join("one.md"), "v2 changed\n").unwrap();
+        assert!(
+            env.wait_for(|| {
+                env.events.lock().unwrap().iter().any(|e| {
+                    matches!(
+                        e,
+                        KernelEvent::DocChanged { rel_path, change: ChangeKind::Modified, .. }
+                            if rel_path == "one.md"
+                    )
+                })
+            }),
+            "外部修改未触发 DocChanged"
+        );
+        let after = env
+            .index
+            .lock()
+            .unwrap()
+            .index_file_calls
+            .load(Ordering::Relaxed);
+        assert_eq!(
+            before, after,
+            "watcher md 变更不应再走 index_file（会二次读 + 二次 blake3）"
+        );
+    }
+
+    /// v0.12.10 / C40：watcher 的 sink（IndexError / DocChanged）必须在 index 锁外调用。
+    ///
+    /// 用 `try_lock()` 观测：若 emit 仍发生在 `idx` guard 内，回调里 try_lock 失败（旧实现
+    /// 在 parse_error 分支就在锁内 emit）。以非 UTF-8 `bad.md` 触发 IndexError。
+    #[test]
+    fn watcher_emits_events_outside_index_lock() {
+        let root = std::env::temp_dir().join(format!("iris-watch-lockfree-{}", unique_suffix()));
+        fs::create_dir_all(&root).unwrap();
+        let index = Arc::new(Mutex::new(Indexer::open(&root).unwrap()));
+        let self_writes = SelfWriteLog::new();
+        let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let lock_free: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));
+        let events2 = events.clone();
+        let lock_free2 = lock_free.clone();
+        let index_for_sink = index.clone();
+        let sink: EventSink = Arc::new(move |ev| {
+            let free = index_for_sink.try_lock().is_ok();
+            lock_free2.lock().unwrap().push(free);
+            events2.lock().unwrap().push(ev);
+        });
+        let handle = start(root.clone(), index.clone(), self_writes, sink).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+
+        // 非 UTF-8 文档 → index_file_with 产出 parse_error → 旧实现在持锁时 emit IndexError。
+        fs::write(root.join("bad.md"), [0xff, 0xfe, 0x00]).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut found = false;
+        while Instant::now() < deadline {
+            if events.lock().unwrap().iter().any(
+                |e| matches!(e, KernelEvent::IndexError { rel_path, .. } if rel_path == "bad.md"),
+            ) {
+                found = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(found, "非 UTF-8 文件应触发 IndexError");
+        std::thread::sleep(Duration::from_millis(100));
+        let flags = lock_free.lock().unwrap().clone();
+        assert!(
+            flags.iter().all(|f| *f),
+            "watcher emit 不应在 index 锁内：try_lock 结果={flags:?}"
+        );
+        drop(handle);
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -329,6 +329,12 @@ pub struct Indexer {
     generation: u64,
     /// 全量行集缓存：`(代数, 是否含 backlinks)` → 行集。收窄查询不走缓存（本就便宜）。
     view_rows_cache: Option<ViewRowsCache>,
+    /// 测试计数器（v0.12.10 / C40）：验证 watcher 走 `index_file_with` 不二次读，
+    /// 以及 reconcile 不再跑全量链接 pass。仅 `cfg(test)` 存在。
+    #[cfg(test)]
+    pub(crate) index_file_calls: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    pub(crate) full_link_passes: std::sync::atomic::AtomicUsize,
 }
 
 /// 视图行集缓存项：键 =（索引代数, 是否含 backlinks），值 = 共享行集。
@@ -683,6 +689,10 @@ impl Indexer {
             registry_cache: None,
             generation: 0,
             view_rows_cache: None,
+            #[cfg(test)]
+            index_file_calls: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            full_link_passes: std::sync::atomic::AtomicUsize::new(0),
         };
         if me.ensure_schema().is_err() {
             // 损坏（含 WAL 残留）：删库重建，不触碰 vault
@@ -697,6 +707,10 @@ impl Indexer {
                 registry_cache: None,
                 generation: 0,
                 view_rows_cache: None,
+                #[cfg(test)]
+                index_file_calls: std::sync::atomic::AtomicUsize::new(0),
+                #[cfg(test)]
+                full_link_passes: std::sync::atomic::AtomicUsize::new(0),
             };
             me.ensure_schema()
                 .map_err(|e| CoreError::IndexUnavailable(format!("无法建立索引 schema：{e}")))?;
@@ -983,6 +997,9 @@ impl Indexer {
     /// 从磁盘读 + 哈希后委托 `index_bytes`。**保存路径应改用 `index_file_with`**——它复用
     /// 调用方已有的字节与 hash，省掉一次整文件读与一次整文件 blake3。
     pub fn index_file(&mut self, root: &str, rel_path: &str) -> Result<IndexOutcome, CoreError> {
+        #[cfg(test)]
+        self.index_file_calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.invalidate_view_rows();
         let path = match self.resolve_or_outcome(root, rel_path)? {
             Ok(path) => path,
@@ -1338,7 +1355,7 @@ impl Indexer {
             drop(ins_fts);
 
             // hazard ①：受影响 ID 收进批级累加器，refresh_candidate 推迟到批末。
-            batch_affected_ids.extend(old_ids);
+            batch_affected_ids.extend(old_ids.iter().cloned());
             batch_affected_ids.extend(new_ids.iter().cloned());
 
             let new_note_ref_nfcs = Self::note_ref_target_nfcs(&tx, doc_id);
@@ -1348,7 +1365,10 @@ impl Indexer {
             let doc_nfc = normalize_nfc(rel_path);
             batch_affected_link_ids.extend(link_ids_for_source(&tx, rel_path)?);
             batch_affected_link_ids.extend(link_ids_for_target_doc(&tx, &doc_nfc)?);
-            for id in new_ids.iter() {
+            // v0.12.10：old_ids 也必须收集——本文件改动可能让**别的**文档里重复候选
+            // ID 变成 effective（`refresh_candidate` 在批末翻转），指向它的块引用需要
+            // 在同批重解析；只收 new_ids 会漏掉这类链接（去掉全量 pass 后会留 dangling）。
+            for id in old_ids.iter().chain(new_ids.iter()) {
                 batch_affected_link_ids.extend(link_ids_for_block(&tx, id)?);
             }
 
@@ -1576,6 +1596,20 @@ impl Indexer {
         tx.commit()
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         Ok(out)
+    }
+
+    /// 测试用：读 `documents` 行的 `(size, hash)`，锁 CRLF 保存后的索引/磁盘一致性。
+    #[cfg(test)]
+    pub(crate) fn document_size_hash_for_test(&self, rel_path: &str) -> Option<(i64, String)> {
+        self.conn
+            .query_row(
+                "SELECT size, hash FROM documents WHERE path = ?1",
+                params![rel_path],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten()
     }
 
     pub fn contains(&self, rel_path: &str) -> bool {
@@ -2795,7 +2829,6 @@ impl Indexer {
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<(), CoreError> {
         use rayon::prelude::*;
-        let total = docs.len();
         let root_str = root.to_string_lossy().to_string();
         for chunk in docs.chunks(batch_files.max(1)) {
             let inputs: Vec<ParsedInput> = chunk
@@ -2804,8 +2837,10 @@ impl Indexer {
                 .collect();
             self.index_parsed_batch(&root_str, &inputs)?;
             self.done = self.done.saturating_add(chunk.len());
-            if self.done.is_multiple_of(50) || self.done == total {
-                progress(self.done, total);
+            // v0.12.10：进度终点用 `self.total`（reconcile 的批阶段从「未变更篇数」起算、
+            // 总数仍是全部文档）；rebuild 先设 self.total=docs.len()，行为不变。
+            if self.done.is_multiple_of(50) || self.done == self.total {
+                progress(self.done, self.total);
             }
         }
         Ok(())
@@ -3004,7 +3039,6 @@ impl Indexer {
         let total = docs.len();
         self.total = total;
         self.done = 0;
-        let root_str = root.to_string_lossy().to_string();
         let started = std::time::Instant::now();
         let mut verify_partial = false;
         let mut verified = 0usize;
@@ -3038,10 +3072,15 @@ impl Indexer {
         };
 
         let mut seen = std::collections::HashSet::new();
-        // v0.11.8：`resolve_all_links` 跳过的判据。`invalidate_view_rows`（`index_file` /
-        // `remove_file` 入口都调）会自增 `generation`，所以它未变即「本次对账没有重索引
-        // 任何文档、也没删任何行」——链接状态本来就不变，无需全表重算。
+        // v0.12.10 / B3：检测与应用分两段。
+        //
+        // 第一段只读：对比 `existing`（size/mtime 快判 + 预算内 hash 校验），把需要
+        // 重索引的文档收集到 `changed_docs`，不写库。第二段把 changed 集合交给与
+        // rebuild 相同的 `write_batches`（rayon 并行 parse + BATCH_FILES 篇/事务）。
+        // 空库首开时全部 changed → 与 rebuild 同一条批路径（20k 由 2 万次单篇事务
+        // 降为约 100 次）；大增量对账走同一路径。
         let generation_before = self.generation;
+        let mut changed_docs: Vec<DocMeta> = Vec::new();
         for (i, doc) in docs.iter().enumerate() {
             seen.insert(doc.rel_path.clone());
             let changed = match existing.get(&doc.rel_path) {
@@ -3071,14 +3110,23 @@ impl Indexer {
                 }
             };
             if changed {
-                self.index_file(&root_str, &doc.rel_path)?;
-            }
-            self.done = i + 1;
-            if self.done.is_multiple_of(50) || self.done == total {
-                progress(self.done, total);
+                changed_docs.push(doc.clone());
+            } else {
+                // 未变更文档已判定完成：进度只按「已完成的未变更文档数」推进；变更
+                // 文档留到批阶段完成时再累计，保持单调且不会先跳满再回退。
+                self.done = i + 1 - changed_docs.len();
+                if self.done.is_multiple_of(50) || self.done == total {
+                    progress(self.done, total);
+                }
             }
         }
-        // 清理消失的文档行
+
+        if !changed_docs.is_empty() {
+            self.done = total - changed_docs.len();
+            self.write_batches(root, &changed_docs, BATCH_FILES, progress)?;
+        }
+
+        // 清理消失的文档行（逐篇事务；与旧顺序一致：changed 批之后）。
         let stale_paths: Vec<String> = {
             let mut stmt = self
                 .conn
@@ -3091,23 +3139,25 @@ impl Indexer {
                 .filter(|p| !seen.contains(p))
                 .collect()
         };
+        let stale_count = stale_paths.len();
         for p in stale_paths {
             let _ = self.remove_file(&p);
         }
-        // v0.11.8：零变更时跳过全库链接重算。
-        //
-        // 此前 `resolve_all_links()` 在**每次开库**无条件执行：把全部 `links.id` 拉进
-        // Vec，逐条发 4–5 条 SQL（`doc_path_by_nfc` 自带一个相关 `COUNT(*)` 子查询），
-        // 每条实测 ~28µs。2k 笔记按 5 条链接/篇（1 万条）≈ 280ms，占 1s 冷启动预算的
-        // 28%；20k/20 万条 ≈ 5.6s——而它重新推导的全是本来就正确的状态。
-        //
-        // 判据：`generation` 未变 ⇒ 没有 `index_file` / `remove_file` 跑过 ⇒ 链接状态
-        // 不可能变化。`index_file` 自己已经解析过它触碰到的链接（`resolve_link_ids` 在
-        // 同一事务里），所以跳过不丢正确性。
-        if self.generation != generation_before {
-            self.resolve_all_links()?;
+        self.done = total;
+
+        // v0.12.10 / B3：不再在 reconcile 末尾跑 `resolve_all_links()`（O(全库 links)
+        // × 4–5 条 SQL/条）。`index_parsed_batch` 的批末 `resolve_link_ids` 已覆盖
+        // source / target-doc / new_ids+old_ids 的块链接；`remove_file` 覆盖删除；
+        // 跨文档重建由 `cross_batch_links_resolve_without_full_pass` 锁定。等价性见
+        // `reconcile_incremental_matches_rebuild` / `reconcile_empty_index_matches_rebuild`。
+        let changed_any = self.generation != generation_before;
+        if changed_any {
             // 只在确实改过索引时归还空闲页——零变更的开库不该写索引（脏 WAL）。
             self.maybe_incremental_vacuum();
+            // 批量首开/大增量会产生高水位 WAL；与 rebuild 一样截断（零变更/小增量不付）。
+            if changed_docs.len() >= BATCH_FILES || stale_count >= BATCH_FILES {
+                self.checkpoint_truncate();
+            }
         }
         let mut status = self.status();
         status.verified_docs = verified;
@@ -3126,8 +3176,11 @@ impl Indexer {
         self.reconcile_with_budget(root, &docs, progress, None)
     }
 
-    /// 全库链接终态校正：rebuild/reconcile 收尾，保证跨文件状态一致。
+    /// 全库链接终态校正（v0.12.10 起仅测试使用的对拍工具；生产路径已改成增量解析）。
+    #[cfg(test)]
     fn resolve_all_links(&self) -> Result<(), CoreError> {
+        self.full_link_passes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut stmt = self
             .conn
             .prepare_cached("SELECT id FROM links")
@@ -4910,5 +4963,261 @@ mod tests {
         // 删除来源文档同样清空
         let _ = idx.remove_file("holder.md");
         assert!(idx.note_ref_sources("b.md").unwrap().is_empty());
+    }
+
+    /// B3 对拍用**逻辑 dump**：把自增 `doc_id` / `source_block` 行号归一成 path 与
+    /// block 地址。增量 reconcile 沿用旧 doc id（删除 docs 后不回填），而 fresh rebuild
+    /// 会重新编号——两者逻辑内容相同、行号不同；不能直接用 `dump_all` 比。
+    fn dump_logical(idx: &Indexer) -> Vec<(String, Vec<String>)> {
+        let queries = [
+            (
+                "documents",
+                "SELECT path, path_nfc, title, size, mtime_ms, created_ms, has_frontmatter, hash, parse_status, COALESCE(parse_error,'') FROM documents ORDER BY path",
+            ),
+            (
+                "blocks",
+                "SELECT d.path, b.heading_index, b.ordinal, b.kind, COALESCE(b.level,-1), b.start_byte, b.end_byte, b.start_utf16, b.end_utf16, b.text, COALESCE(b.block_id,''), COALESCE(b.id_candidate,'') FROM blocks b JOIN documents d ON d.id = b.doc_id ORDER BY d.path, b.heading_index, b.ordinal",
+            ),
+            (
+                "links",
+                "SELECT l.source_doc, COALESCE(b.heading_index,-1), COALESCE(b.ordinal,-1), COALESCE(l.target_doc,''), COALESCE(l.target_doc_nfc,''), COALESCE(l.target_block,''), l.kind, l.raw, l.snapshot, l.status FROM links l LEFT JOIN blocks b ON b.id = l.source_block ORDER BY l.source_doc, COALESCE(b.heading_index,-1), COALESCE(b.ordinal,-1), l.raw",
+            ),
+            (
+                "properties",
+                "SELECT d.path, p.key, p.type, p.value_json, p.ordinal, p.unsupported FROM properties p JOIN documents d ON d.id = p.doc_id ORDER BY d.path, p.ordinal, p.key",
+            ),
+            (
+                "note_ref_links",
+                "SELECT d.path, n.ordinal, n.item, n.key, n.target_nfc, n.display FROM note_ref_links n JOIN documents d ON d.id = n.doc_id ORDER BY d.path, n.ordinal, n.item",
+            ),
+            (
+                "search_fts",
+                "SELECT d.path, b.heading_index, b.ordinal, search_fts.text FROM search_fts JOIN blocks b ON b.id = search_fts.rowid JOIN documents d ON d.id = b.doc_id ORDER BY d.path, b.heading_index, b.ordinal",
+            ),
+        ];
+        queries
+            .iter()
+            .map(|(name, sql)| {
+                let mut stmt = idx.conn.prepare(sql).unwrap();
+                let n = stmt.column_count();
+                let rows = stmt
+                    .query_map([], |r| {
+                        (0..n)
+                            .map(|i| r.get::<_, rusqlite::types::Value>(i))
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                    .unwrap()
+                    .map(|row| {
+                        row.unwrap()
+                            .into_iter()
+                            .map(|v| match v {
+                                rusqlite::types::Value::Null => "NULL".to_string(),
+                                rusqlite::types::Value::Integer(i) => i.to_string(),
+                                rusqlite::types::Value::Real(f) => f.to_string(),
+                                rusqlite::types::Value::Text(s) => s,
+                                rusqlite::types::Value::Blob(b) => format!("<blob {}>", b.len()),
+                            })
+                            .collect::<Vec<_>>()
+                            .join("|")
+                    })
+                    .collect::<Vec<_>>();
+                (name.to_string(), rows)
+            })
+            .collect()
+    }
+
+    // ── v0.12.10 / B3：reconcile 批路径、去全量链接 pass、incremental ≡ rebuild ──
+
+    /// 空库首开：changed 集合走 `write_batches`（`index_file_calls == 0`），
+    /// 表内容与 fresh `rebuild` 逐行一致。
+    #[test]
+    fn reconcile_empty_index_matches_rebuild() {
+        use std::sync::atomic::Ordering;
+        let v = batch_corpus();
+        let info = crate::vault::scan_vault(&v.root).unwrap();
+        let mut by_reconcile = Indexer::open(&v.root).unwrap();
+        let st = by_reconcile
+            .reconcile(&v.root, &info.docs, &mut |_, _| {})
+            .unwrap();
+        assert_eq!(st.docs, info.docs.len());
+        assert_eq!(st.done, info.docs.len());
+        assert_eq!(st.state, "ready");
+        assert_eq!(
+            by_reconcile.index_file_calls.load(Ordering::Relaxed),
+            0,
+            "空库首开必须走批路径（index_file 逐篇 = 旧串行路径）"
+        );
+        let reconciled = dump_logical(&by_reconcile);
+        drop(by_reconcile);
+
+        fs::remove_dir_all(v.root.join(".iris")).unwrap();
+        let mut by_rebuild = Indexer::open(&v.root).unwrap();
+        by_rebuild.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let rebuilt = dump_logical(&by_rebuild);
+        assert_eq!(
+            reconciled, rebuilt,
+            "空库 reconcile 与 rebuild 必须逐行一致"
+        );
+    }
+
+    /// 空库首开跨多个 BATCH_FILES 批次；进度事件单调且最终为 (total,total)；
+    /// 结果仍与 rebuild 逐行一致（批末 hazard ①/② 在 reconcile 路径同样成立）。
+    #[test]
+    fn reconcile_empty_index_matches_rebuild_across_batches() {
+        use std::sync::atomic::Ordering;
+        let v = TempVault::new();
+        let n = BATCH_FILES + 10;
+        for i in 0..n {
+            let next = (i + 1) % n;
+            v.write(
+                &format!("d{i:03}.md"),
+                &format!(
+                    "# D{i}\n\n见 [下一篇](d{next:03}.md) 与块 [下块](d{next:03}.md#^w{next:04})。 ^w{i:04}\n"
+                ),
+            );
+        }
+        let info = crate::vault::scan_vault(&v.root).unwrap();
+        let mut by_reconcile = Indexer::open(&v.root).unwrap();
+        let mut progress = Vec::new();
+        let st = by_reconcile
+            .reconcile(&v.root, &info.docs, &mut |done, total| {
+                progress.push((done, total))
+            })
+            .unwrap();
+        assert_eq!(st.docs, n);
+        assert_eq!(st.done, n);
+        assert!(!progress.is_empty(), "应发出进度事件");
+        assert!(
+            progress.windows(2).all(|w| w[0].0 <= w[1].0),
+            "进度必须单调：{progress:?}"
+        );
+        assert_eq!(*progress.last().unwrap(), (n, n));
+        assert_eq!(
+            by_reconcile.index_file_calls.load(Ordering::Relaxed),
+            0,
+            "跨批 reconcile 也必须走批路径"
+        );
+        let reconciled = dump_logical(&by_reconcile);
+        drop(by_reconcile);
+
+        fs::remove_dir_all(v.root.join(".iris")).unwrap();
+        let mut by_rebuild = Indexer::open(&v.root).unwrap();
+        by_rebuild.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let rebuilt = dump_logical(&by_rebuild);
+        assert_eq!(reconciled, rebuilt, "跨批空库 reconcile 应与 rebuild 一致");
+    }
+
+    /// 增量对账 ≡ rebuild：外部修改/新增/删除 + 重复块 ID 生效方翻转 + note_ref +
+    /// 跨文档链接。特别锁定 `old_ids` 的块链接收集：移除 doc03/06/09 的 `^dup01` 后
+    /// doc00 的 `^dup01` 才唯一生效，linker.md 指向它的块引用必须从 dangling 变 ok。
+    #[test]
+    fn reconcile_incremental_matches_rebuild() {
+        use std::sync::atomic::Ordering;
+        let v = batch_corpus();
+        v.write("linker.md", "见 [重复块](doc00.md#^dup01)。\n");
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        // 初始：dup01 出现 4 次（doc00/03/06/09），非 effective → 链接 dangling。
+        assert_eq!(
+            idx.links_for_source("linker.md").unwrap()[0].status,
+            crate::resolver::LinkStatus::Dangling,
+            "初始 dup01 重复 4 次，块引用应为 dangling"
+        );
+        drop(idx);
+
+        for i in [3usize, 6, 9] {
+            let p = v.root.join(format!("doc{i:02}.md"));
+            let text = fs::read_to_string(&p).unwrap();
+            assert!(text.contains(" ^dup01"), "fixture 缺 dup01");
+            v.write(&format!("doc{i:02}.md"), &text.replace(" ^dup01", ""));
+        }
+        // doc02 的唯一块 ID 改掉 → doc01 指向 doc02#^u0002 的块引用应转 dangling。
+        let p2 = v.root.join("doc02.md");
+        v.write(
+            "doc02.md",
+            &fs::read_to_string(&p2)
+                .unwrap()
+                .replace(" ^u0002", " ^u9999"),
+        );
+        // doc01 追加新链接（含 doc05 块引用）。
+        let p1 = v.root.join("doc01.md");
+        v.write(
+            "doc01.md",
+            &format!(
+                "{}\n新增 [x](doc05.md) 与块 [y](doc05.md#^u0005)。\n",
+                fs::read_to_string(&p1).unwrap()
+            ),
+        );
+        // doc04 的 note_ref 改指向 doc00。
+        let p4 = v.root.join("doc04.md");
+        v.write(
+            "doc04.md",
+            &fs::read_to_string(&p4)
+                .unwrap()
+                .replace("related: doc05.md", "related: doc00.md"),
+        );
+        // 删除 doc11；新增 new.md。
+        fs::remove_file(v.root.join("doc11.md")).unwrap();
+        v.write(
+            "new.md",
+            "---\ntype: source\ntitle: 新\n---\n\n# 新\n\n回指 [doc00](doc00.md) 与 [linker](linker.md)。\n",
+        );
+
+        let info2 = crate::vault::scan_vault(&v.root).unwrap();
+        let mut inc = Indexer::open(&v.root).unwrap();
+        let st = inc.reconcile(&v.root, &info2.docs, &mut |_, _| {}).unwrap();
+        assert_eq!(st.docs, info2.docs.len());
+        assert_eq!(st.done, info2.docs.len());
+        assert_eq!(
+            inc.index_file_calls.load(Ordering::Relaxed),
+            0,
+            "有变更的 reconcile 也必须走批路径"
+        );
+        assert_eq!(
+            inc.full_link_passes.load(Ordering::Relaxed),
+            0,
+            "reconcile 不得再跑全量链接 pass"
+        );
+        assert!(
+            inc.has_effective_block_id("dup01").unwrap(),
+            "doc00 的 dup01 应因其余重复被移除而生效"
+        );
+        assert_eq!(
+            inc.links_for_source("linker.md").unwrap()[0].status,
+            crate::resolver::LinkStatus::Ok,
+            "重复块 ID 生效方翻转后，指向 doc00#^dup01 的块引用必须 ok（old_ids 块链接收集）"
+        );
+        let inc_dump = dump_logical(&inc);
+        drop(inc);
+
+        fs::remove_dir_all(v.root.join(".iris")).unwrap();
+        let mut fresh = Indexer::open(&v.root).unwrap();
+        fresh.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        let reb_dump = dump_logical(&fresh);
+        assert_eq!(inc_dump, reb_dump, "增量 reconcile 必须与 rebuild 逐行一致");
+    }
+
+    /// 有变更的 reconcile 不跑 `resolve_all_links`（全库链接 pass）；计数器锁死。
+    #[test]
+    fn reconcile_does_not_run_full_link_pass() {
+        use std::sync::atomic::Ordering;
+        let v = batch_corpus();
+        let info = crate::vault::scan_vault(&v.root).unwrap();
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.reconcile(&v.root, &info.docs, &mut |_, _| {}).unwrap();
+        assert_eq!(idx.full_link_passes.load(Ordering::Relaxed), 0);
+
+        let p = v.root.join("doc00.md");
+        v.write(
+            "doc00.md",
+            &format!("{}\n外部改。\n", fs::read_to_string(&p).unwrap()),
+        );
+        let info2 = crate::vault::scan_vault(&v.root).unwrap();
+        idx.reconcile(&v.root, &info2.docs, &mut |_, _| {}).unwrap();
+        assert_eq!(
+            idx.full_link_passes.load(Ordering::Relaxed),
+            0,
+            "有变更的 reconcile 也不得跑全量链接 pass"
+        );
     }
 }
