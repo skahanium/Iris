@@ -234,7 +234,7 @@
 | B45 | `platforms.md:56` 承诺的「字体加载失败时在状态栏提示」零实现 | `src/shell/bundledFonts.ts` 只 `console.warn`；`src/` 与 `crates/` 无字体回退的状态栏文案 | **待修**（需新增状态栏提示，属用户可见能力面 → 小版本） |
 | B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在 | **作废**（M4 按 §0.18 以 v0.11.23 收口）：需求并入 `docs/m5/` 验收档案 |
 | B47 | **M5.5 开档盘账：文档/计数/状态漂移 + 历史 tag 缺失** | `docs/roadmap.md` §1.3、`docs/m5/`、`docs/debt.md`、`docs/architecture.md`、`docs/design/README.md`、`git tag` | **已修（v0.12.7 B0）**：状态/计数/链接对齐；21 个有历史依据的 tag 已按发布提交补打并推送；审计见 [tags.txt](m5/evidence/v0.12.7/tags.txt)；v0.12.6 无独立 evidence 作为历史缺口接受，不回填假证据 |
-| B48 | **v0.12.7 的 GUI 三项与帧预算代理未在基线机取得数值**（冷启动到可输入、内存、3 万字输入 P95、`perf_frame`） | `scripts/perf-gui.sh` 仅支持 macOS（`osascript` / `ps -axo`）；本机 Windows 的 Tauri 构建因钉住的 arm64 Pandoc 不可用（[platforms.md](platforms.md)） | **待补（B0 环境限制）**：在 macOS 基线机运行 `bash scripts/perf-gui.sh --strict`，证据补入 `docs/m5/evidence/v0.12.7/`；理由：B0 无 macOS 可用且 Windows 非验收平台；代价/收益：一次短跑即可拿到 release 口径三项与代理值，缺它只能沿用 v0.11.8 旧输入/冷启动/内存值且无代理基线；可观测触发：B0 合入前或下一次 macOS 构建；复核点：v0.12.9 输入性能批 |
+| B48 | **v0.12.7 的 GUI 三项与帧预算代理未在基线机取得数值**（冷启动到可输入、内存、3 万字输入 P95、`perf_frame`） | `scripts/perf-gui.sh` 仅支持 macOS（`osascript` / `ps -axo`）；本机 Windows 的 Tauri 构建因钉住的 arm64 Pandoc 不可用（[platforms.md](platforms.md)） | **接受后置（2026-12-15 用户决定，B0 先合入）**：在 macOS 基线机运行 `bash scripts/perf-gui.sh --strict`，证据补入 `docs/m5/evidence/v0.12.7/`；理由：B0 无 macOS 可用且 Windows 非验收平台；代价/收益：一次短跑即可拿到 release 口径三项与代理值，缺它只能沿用 v0.11.8 旧输入/冷启动/内存值且无代理基线；可观测触发：v0.12.9 输入性能批前或下一次 macOS 基线构建；复核点：v0.12.9 输入性能批 |
 
 ## C 类 · 结构型（40 项；C38–C40 为 M5.5 新增，记台账、按批次处理）
 
@@ -384,6 +384,7 @@
 | `check-doc-links.sh` 不覆盖反引号内路径 | B43 | 规划文档合法引用未来产物；需先区分「验收清单」与「计划」两类文档 |
 | `FileTree` 的 `entries` prop 不稳定化 | G15 | 收益与代价不对等；`memo(FileTree)` 与 10 个 `useCallback` 一并搁置 |
 | `v0.12.6` 无独立 evidence | B47（已修；此项仍接受） | 历史缺口不回填假证据；v0.12.7+ 每版至少 `result.md` |
+| GUI 三项与帧代理数值待 macOS 基线机 | B48 | 平台限制；v0.12.9 输入性能批复核前补齐，不伪造数值 |
 
 ## v0.10.2 收口记录（2026-12-09）
 

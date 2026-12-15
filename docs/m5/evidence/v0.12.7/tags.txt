@@ -6,6 +6,7 @@ origin_tags_before=25
 local_tags_after=46
 origin_tags_after=46
 restored=21（m0-macos + 20 个版本 tag）
+snapshot=2026-12-15 B0 补打完成时点（v0.12.7 发布 tag 之前）
 
 口径
 ----
@@ -15,6 +16,8 @@ restored=21（m0-macos + 20 个版本 tag）
 - 新 tag 的 tagger 日期为 2026-12-15（补打日），不是原始发布日期；消息中标注「v0.12.7 B0：
   原 tag 在本地与 origin 均缺失；按历史发布收口提交补打，对象 <commit>」。
 - 补打前本地与 origin 均只有 25 个 tag；补打后均为 46 个。目标提交均为 origin/main 祖先。
+- 本表是 B0 补打完成时点的快照：本地/远端各 46 个。`v0.12.7` 自身的 annotated tag 在合入
+  main 后按正常发布流程另打，不计入本表；加上 `v0.12.7` 后总数为 47。
 
 补打的 tag（tag | 目标提交 | 版本最终提交/合并提交标题）
 -----------------------------------------------------------
