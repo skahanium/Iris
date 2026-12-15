@@ -27,46 +27,26 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
-import { ensureSyntaxTree } from "@codemirror/language";
 import { imeGraceActive } from "../shared/ime";
+import { buildEditorModel, editorModelField } from "./editorModel";
 import { completionStatus } from "@codemirror/autocomplete";
-import { gfmParser } from "./markdownParser";
-import { detectFrontmatter } from "./dialect";
-import { findLongformRanges } from "./longform";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
 
-const ID_BODY = "[a-z0-9]{5}";
-/** 行尾 ID：一个 ASCII 空格/制表符 + `^` + 5 位 base36，后接可选行尾空白。 */
-const ID_RE = new RegExp(`[ \\t](\\^${ID_BODY})[ \\t]*$`);
-const BLOCK_NODE_RE = /^ATXHeading[1-6]$/;
-const TEXT_BLOCK_RE = /^(ATXHeading[1-6]|SetextHeading[12])$/;
-/** Lezer 默认语法不含脚注扩展；按 comrak 口径排除脚注定义段。 */
-const FOOTNOTE_DEF_RE = /^ {0,3}\[\^[^\]]+\]:/;
-
-export type TerminalId = {
-  id: string;
-  /** 相对行首，含 `^` */
-  start: number;
-  /** 相对行首，开区间 */
-  end: number;
-};
-
-/** 返回行尾 ID；没有前置空白或不是 5 位 base36 时返回 null。 */
-export function findTerminalId(line: string): TerminalId | null {
-  // spec v0.33：行尾属性块（`… {#sec:id}`）对行尾 ID 判定透明——
-  // `标题 {#sec:id} ^id` 与 `标题 ^id {#sec:id}` 双向容忍，
-  // 与内核 `parser.rs::split_trailing_attrs` + `find_inline_id` 同语义。
-  const stripped = line.replace(/[ \t]*\{[^{}\n]*\}[ \t]*$/, "");
-  const m = ID_RE.exec(stripped);
-  if (!m) return null;
-  const start = m.index + m[0].indexOf("^");
-  return { id: m[1].slice(1), start, end: start + 6 };
-}
-
-/** 供测试与调试：判断一个字符串是否是合法 ID 形态。 */
-export function isValidBlockId(id: string): boolean {
-  return new RegExp(`^${ID_BODY}$`).test(id);
-}
+// R7：块扫描的解析入口已收归唯一 IR 构建器（editor/ir.ts）。本模块消费
+// `editorModelField`（一个 doc 版本一次模型），不再调用 gfmParser.parse / syntaxTree。
+import {
+  findTerminalId,
+  findTrailerId,
+  isValidBlockId,
+  lineStarts,
+  scanBlocksFromTree,
+  type BlockScan,
+  type TerminalId,
+  type TextBlock,
+  type TrailerId,
+} from "./blockScan";
+export { findTerminalId, findTrailerId, isValidBlockId, scanBlocksFromTree };
+export type { BlockScan, TerminalId, TextBlock, TrailerId };
 
 /** 行内是否含指定 ID token（`^id` 前必须是行首或空白）。 */
 function hasIdToken(line: string, id: string): boolean {
@@ -132,252 +112,9 @@ function withTerminalId(line: string, id: string): string {
   return `${body} ^${id}`;
 }
 
-type TextBlock = {
-  /** 0 基行号，含 */
-  startLine: number;
-  /** 0 基行号，含；块范围最后一行（setext 标题为下划线行） */
-  endLine: number;
-  /** 行内 ID 所在行（setext 标题为下划线前的最后一行） */
-  idLine: number;
-  /** idLine 上的有效行尾 ID */
-  id: string | null;
-};
-
-function lineStarts(text: string): number[] {
-  const starts = [0];
-  for (let i = 0; i < text.length; i += 1) {
-    if (text.charCodeAt(i) === 10) starts.push(i + 1);
-  }
-  return starts;
-}
-
-function lineIndexAt(starts: number[], pos: number): number {
-  let lo = 0;
-  let hi = starts.length - 1;
-  const target = Math.max(0, pos);
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (starts[mid] <= target) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
-}
-
-/** 非文本容器：其内部段落使用 trailer ID，不参与行内 ID 徽记。 */
-const NON_TEXT_ANCESTORS = new Set([
-  "FootnoteDefinition",
-  "Table",
-  "TableRow",
-  "TableCell",
-  "FencedCode",
-  "CodeBlock",
-  "HTMLBlock",
-]);
-
-/** Lezer 节点的最小结构面（`SyntaxNode` / `SyntaxNodeRef` 都满足，免去额外类型导入）。 */
-type TreeNode = { name: string; from: number; to: number };
-
-/**
- * 内核 `is_trailer_block`（`parser.rs`：Code / Math / Table / Html / Footnote）
- * 的 Lezer 侧映射。
- *
- * Lezer 的 GFM 语法（`markdownParser.ts`）**没有 math 也没有脚注扩展**，所以两类要
- * 从节点文本识别：
- * - 多行 `$$…$$` 在 Lezer 里是一串 Paragraph，用 `findLongformRanges` 的
- *   `math-block` 区间覆盖（v0.11.22，和 comrak `MathBlock` 同口径）；
- * - `[^1]: 注` 被解析成 `LinkReference`（内核 `NodeValue::FootnoteDefinition`）。
- */
-function isTrailerBlockNode(
-  node: TreeNode,
-  text: string,
-  mathBlocks: Array<{ from: number; to: number }>,
-): boolean {
-  switch (node.name) {
-    case "FencedCode":
-    case "CodeBlock":
-    case "Table":
-    case "HTMLBlock":
-      return true;
-    case "Paragraph":
-      return mathBlocks.some((r) => node.from >= r.from && node.to <= r.to);
-    case "LinkReference":
-      return text.slice(node.from, node.to).trimStart().startsWith("[^");
-    default:
-      return false;
-  }
-}
-
-/** 内核 `valid_id_token`（`parser.rs:451`）：`^` + 5 位小写 base36。 */
-function isTrailerIdToken(token: string): boolean {
-  if (!token.startsWith("^")) return false;
-  const rest = token.slice(1);
-  return rest.length === 5 && /^[a-z0-9]{5}$/.test(rest);
-}
-
-/**
- * trailer 行的 ID token 定位。**不要求 token 前有空格**——内核对 trailer 的判据是
- * 「整段以 `^` 开头且 trim 后是合法 ID」（`parser.rs:566`），而 `findTerminalId`
- * 要求行内 ID 前必须有空格 / 制表符（对应内核 `find_inline_id`，`parser.rs:467`）。
- * 两者是不同场景，不能互相替代：trailer 整行只有一个 token，前面没有空格。
- */
-function findTrailerId(line: string): { id: string; start: number; end: number } | null {
-  const m = /^\^([a-z0-9]{5})/.exec(line);
-  if (!m) return null;
-  return { id: m[1], start: 0, end: 6 };
-}
-
-/**
- * 内核 trailer 判定的 Lezer 侧同构实现（`parser.rs:544-593`）。
- *
- * 返回 true 表示「这个 Paragraph 是前一块的 trailer，内核会把它从 blocks 移除」。
- * 四条判据逐条对齐内核：
- * 1. 前一兄弟是 trailer 块（`isTrailerBlockNode`）。内核另有一条
- *    `blocks[i].block_id.is_some()` 即跳过（math 块带**内部** trailer 行时已占位）——
- *    这一条在 Lezer 侧由判据 1 顺带满足：带内部 trailer 的 math 段整段文本不再满足
- *    `is_math_block`（trim 后不以 `$$` 结尾），`isTrailerBlockNode` 直接返回 false。
- * 2. 段落从行首开始，不接受缩进（内核 `candidate.start_byte != line_start`）；
- * 3. 与前一块之间只有空白（内核 `between.chars().all(char::is_whitespace)`）；
- * 4. **整段**以 `^` 开头且 trim 后是合法 ID token
- *    （内核 `candidate.text.starts_with('^') && valid_id_token(text.trim())`）。
- *
- * v0.11.4 之前这里用扁平变量 `prevSiblingName` 跟踪「前一兄弟」，但它在 `enter` 里对
- * 每个节点赋值、`leave` 不复位——实际是「DFS 先序里上一个进入的节点」，即前一兄弟的
- * 最深末后代。围栏代码块末节点是 `CodeMark`、表格是 `TableDelimiter`，都不在
- * `NON_TEXT_ANCESTORS` 里，于是 5 类 trailer 只有 HTML 会触发。
- */
-function isTrailerParagraph(
-  node: TreeNode,
-  prev: TreeNode | null,
-  text: string,
-  mathBlocks: Array<{ from: number; to: number }>,
-): boolean {
-  if (node.name !== "Paragraph" || !prev) return false;
-  if (!isTrailerBlockNode(prev, text, mathBlocks)) return false;
-  // 判据 2：从行首开始（不接受缩进）。
-  if (node.from > 0 && text[node.from - 1] !== "\n") return false;
-  // 判据 3：与前一块之间只有空白。
-  if (text.slice(prev.to, node.from).trim() !== "") return false;
-  // 判据 4：整段以 ^ 开头且 trim 后是合法 ID token。
-  const body = text.slice(node.from, node.to);
-  return body.startsWith("^") && isTrailerIdToken(body.trim());
-}
-
-/** 非文本块 trailer 的 ID 落点：徽记仍要画在这一行，但该段不是文本块。 */
-export type TrailerId = { idLine: number; id: string };
-
-/** 一次扫描的两个产物：文本块表（与内核 blocks 对齐）+ trailer ID 落点（供徽记）。 */
-export type BlockScan = { blocks: TextBlock[]; trailers: TrailerId[] };
-
-/**
- * 文本块 = 段落 / ATX 标题 / Setext 标题；块末行上的行尾 ID 才是有效 ID。
- *
- * **与内核 blocks 对齐（v0.11.4，AGENTS 铁律 6）**：内核（comrak）把围栏代码 / 公式 /
- * 表格 / HTML / 脚注定义块之后独立成行的 `^id` 视为**前一块的 trailer**，并把该
- * Paragraph 从 blocks 中移除；本函数同样跳过它（判定见 `isTrailerParagraph`）。
- *
- * 该段落的 ID 落点仍要画徽记，所以扫描同时产出 `trailers`——`buildDecorations` 消费
- * 两者，`reconcileAfterEdit` 只消费 `blocks`（内核不对非文本块的 trailer 做仲裁）。
- */
+/** 文本块表 + trailer 落点（B2：经唯一 IR 构建器，一次 parse 产出模型）。 */
 export function scanBlocks(text: string): BlockScan {
-  return scanBlocksFromTree(text, gfmParser.parse(text));
-}
-
-/** 同一扫描的预解析入口（IR 构建器传入唯一一次 parse 的树，避免二次解析）。 */
-export function scanBlocksFromTree(
-  text: string,
-  tree: ReturnType<typeof gfmParser.parse>,
-  options: { frontmatterEnd?: number } = {},
-): BlockScan {
-  const lines = text.split("\n");
-  const starts = lineStarts(text);
-  // frontmatter 区间不产生文本块（v0.7.1 S2）：内核以 `body_offset` 之后为正文，
-  // 编辑器此前把 frontmatter 的 `---` / YAML 当 hr / 段落 / Setext 参与块 ID 判定。
-  // 定界口径与内核一致（含「内核不剥 BOM」）。
-  const fmEnd = options.frontmatterEnd ?? detectFrontmatter(text).range?.to ?? 0;
-  const mathBlocks = text.includes("$$")
-    ? findLongformRanges(text, tree)
-        .filter((r) => r.kind === "math-block")
-        .map((r) => ({ from: r.from, to: r.to }))
-    : [];
-  const blocks: TextBlock[] = [];
-  const trailers: TrailerId[] = [];
-  const stack: string[] = [];
-  tree.iterate({
-    enter: (node) => {
-      const insideNonText = stack.some((name) => NON_TEXT_ANCESTORS.has(name));
-      stack.push(node.name);
-      if (insideNonText) return;
-      if (node.from < fmEnd) return;
-      if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) return;
-      const startLine = lineIndexAt(starts, node.from);
-      // 公式块内的 Paragraph 不是文本块（内核是 BlockKind::Math）。
-      // 无空行时 Lezer 会把闭合 `$$` 与 `^id` 留在同一段落里：段落起点在
-      // math 区间内、终点越界，尾部 trailer 仍要交给徽记。
-      if (node.name === "Paragraph") {
-        const math = mathBlocks.find((r) => node.from >= r.from && node.from < r.to);
-        if (math) {
-          if (node.to > math.to) {
-            const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
-            const endLine = lineIndexAt(starts, endPos);
-            const found = findTrailerId(lines[endLine] ?? "");
-            if (found) trailers.push({ idLine: endLine, id: found.id });
-          }
-          return;
-        }
-      }
-      if (node.name === "Paragraph" && FOOTNOTE_DEF_RE.test(lines[startLine] ?? "")) return;
-      // P2-4（C22）：trailer 段落——内核把它从 blocks 移除，这里同样不计入文本块，
-      // 但把 ID 落点记进 trailers 供徽记使用。
-      if (isTrailerParagraph(node, node.node.prevSibling, text, mathBlocks)) {
-        const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
-        const endLine = lineIndexAt(starts, endPos);
-        const found = findTrailerId(lines[endLine] ?? "");
-        if (found) trailers.push({ idLine: endLine, id: found.id });
-        return;
-      }
-      const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
-      const endLine = lineIndexAt(starts, endPos);
-      let idLine = endLine;
-      if (node.name.startsWith("SetextHeading")) {
-        // Lezer 的节点包含下划线行；ID 落在下划线前的内容末行。
-        while (idLine > startLine && /^\s*[=-]+\s*$/.test(lines[idLine] ?? "")) idLine -= 1;
-      }
-      const found = findTerminalId(lines[idLine] ?? "");
-      blocks.push({ startLine, endLine, idLine, id: found?.id ?? null });
-    },
-    leave: () => {
-      stack.pop();
-    },
-  });
-  blocks.sort((a, b) => a.startLine - b.startLine || a.endLine - b.endLine);
-  trailers.sort((a, b) => a.idLine - b.idLine);
-  return { blocks, trailers };
-}
-
-/**
- * 扫描的 2-entry 缓存（P2-1 增量解析第一步）。
- *
- * 每击键 3+ 次全量 parse 的主要浪费是 `reconcileAfterEdit(before, after)` 的
- * `before` 与 `buildDecorations` 的 `after` 是同一份文本——缓存后每击键 parse
- * 从 3 次降到 ~1 次。JS 字符串按值比较，`===` 即内容相同。
- */
-const scanCache: { key: string; value: BlockScan }[] = [];
-
-function scanBlocksCached(text: string): BlockScan {
-  // 命中缓存（检查最近 2 条）
-  for (const entry of scanCache) {
-    if (entry.key === text) return entry.value;
-  }
-  const result = scanBlocks(text);
-  // 2-entry LRU：新的放前面，超出 2 条淘汰尾部
-  scanCache.unshift({ key: text, value: result });
-  if (scanCache.length > 2) scanCache.pop();
-  return result;
-}
-
-/** 只要文本块表（`reconcileAfterEdit` 用；徽记走 `scanBlocksCached` 的两个产物）。 */
-function textBlocksCached(text: string): TextBlock[] {
-  return scanBlocksCached(text).blocks;
+  return buildEditorModel(text).blockScan;
 }
 
 type Hunk = {
@@ -480,40 +217,45 @@ function diffLines(b: string[], a: string[]): LineDiff {
   return { oldToNew, hunks };
 }
 
-function inMergeableContext(names: string[]): boolean {
-  return names.some(
-    (name) =>
-      name === "FencedCode" ||
-      name === "CodeBlock" ||
-      name === "Table" ||
-      name === "HTMLBlock" ||
-      name === "ListItem" ||
-      name === "Blockquote",
-  );
-}
+type SyntaxContext = {
+  /** 列表 / 引用 / 表格 / 代码 / HTML —— 块分隔与并列语义交给默认键位。 */
+  mergeable: boolean;
+  paragraph: boolean;
+  heading: boolean;
+};
 
-type SyntaxChainNode = { name: string; parent: SyntaxChainNode | null };
+/** 容器构造（IR id）：出现即 `inMergeableContext`。 */
+const MERGEABLE_IDS: ReadonlySet<string> = new Set([
+  "code_fenced",
+  "code_indented",
+  "table",
+  "html_table",
+  "html_block",
+  "blockquote",
+  "list_bullet",
+  "list_ordered",
+  "task_list",
+]);
 
-function syntaxNames(state: EditorState, pos: number, side: -1 | 1 = -1): string[] {
-  // P2-2：改用 CM6 增量树；ensureSyntaxTree 保证覆盖到 pos，超时（返回 null）或 state
-  // 没装 language 扩展时回退**全文档解析**——正确性优先于性能。
-  //
-  // v0.11.4：此前是 `ensureSyntaxTree(...) ?? syntaxTree(state)`，注释写着「失败回退
-  // 全量 parse」但代码回退到 `syntaxTree(state)`——那是**部分树**（CM6 按视口增量解析）。
-  // 长文档大段粘贴后、50ms 预算内解析没追上光标时，`resolveInner(pos)` 只拿到顶层节点链，
-  // names 不含 Paragraph/heading → insertBlockBreak / mergeBlockBackward 都 return false
-  // → 退回 CM6 默认键位：Enter 写入软换行而非 spec §3.1 要求的块分隔，Backspace 变成行
-  // 合并而非块合并。同仓 linkCompletion.ts:83-85 / linkHover.ts:18-20 早已写明这个口径
-  // 并给出理由，本轮在 blockIds 补齐。
-  const tree =
-    ensureSyntaxTree(state, pos, 50) ?? gfmParser.parse(state.doc.toString());
-  const names: string[] = [];
-  let node = tree.resolveInner(pos, side) as unknown as SyntaxChainNode | null;
-  while (node) {
-    names.push(node.name);
-    node = node.parent;
+/**
+ * 光标位置的块上下文（B2：从 IR constructs 读，不再 resolve 语法树）。
+ * side 口径对齐旧 `resolveInner(pos, side)`：-1 取 `start < pos <= end`，1 取
+ * `start <= pos < end`。
+ */
+function syntaxContext(state: EditorState, pos: number, side: -1 | 1 = -1): SyntaxContext {
+  const model = state.field(editorModelField, false) ?? buildEditorModel(state.doc.toString());
+  let mergeable = false;
+  let paragraph = false;
+  let heading = false;
+  for (const c of model.syntax.constructs) {
+    const startsBefore = side === 1 ? c.start_utf16 <= pos : c.start_utf16 < pos;
+    const endsAfter = side === 1 ? c.end_utf16 > pos : c.end_utf16 >= pos;
+    if (!startsBefore || !endsAfter) continue;
+    if (MERGEABLE_IDS.has(c.id)) mergeable = true;
+    else if (c.id === "paragraph") paragraph = true;
+    else if (c.id === "heading_atx" || c.id === "heading_setext") heading = true;
   }
-  return names;
+  return { mergeable, paragraph, heading };
 }
 
 /** 受控 Enter：普通段落/标题写入块分隔（空行），列表/引用/代码交给默认命令。 */
@@ -575,14 +317,9 @@ function insertBlockBreak(view: EditorView): boolean {
   const sel = state.selection.main;
   if (!sel.empty) {
     // 选区 Enter 也遵守 §3.1：普通段落/ATX 标题替换为块分隔，不退化成单换行。
-    const namesForSelection = syntaxNames(state, sel.head, -1);
-    if (inMergeableContext(namesForSelection)) return false;
-    if (
-      !namesForSelection.includes("Paragraph") &&
-      !namesForSelection.some((name) => BLOCK_NODE_RE.test(name))
-    ) {
-      return false;
-    }
+    const ctxForSelection = syntaxContext(state, sel.head, -1);
+    if (ctxForSelection.mergeable) return false;
+    if (!ctxForSelection.paragraph && !ctxForSelection.heading) return false;
     // 选区止于行尾时，把其后的空白（换行与空格）一并并入替换区间：否则插入的 `\n\n`
     // 会叠加在既有换行之后，得到两个空行（与行内 Enter 同一缺陷）。
     let to = sel.to;
@@ -599,10 +336,10 @@ function insertBlockBreak(view: EditorView): boolean {
   // 行首光标用行首字符 + 正向偏置做上下文（`line.from + 1` 在单字符行会落到行尾 / 文档末，
   // resolveInner 只给 Document，块分隔会被误判成「不在段落里」而退回默认 Enter）。
   const atLineStart = sel.head === line.from && line.length > 0;
-  const names = syntaxNames(state, atLineStart ? line.from : sel.head, atLineStart ? 1 : -1);
-  if (inMergeableContext(names)) return false;
-  const inParagraph = names.includes("Paragraph");
-  const inHeading = names.some((name) => BLOCK_NODE_RE.test(name));
+  const ctx = syntaxContext(state, atLineStart ? line.from : sel.head, atLineStart ? 1 : -1);
+  if (ctx.mergeable) return false;
+  const inParagraph = ctx.paragraph;
+  const inHeading = ctx.heading;
   if (!inParagraph && !inHeading) return false;
 
   let from = sel.head;
@@ -652,19 +389,19 @@ function mergeBlockBackward(view: EditorView): boolean {
   const line = state.doc.lineAt(sel.head);
   if (sel.head !== line.from || line.number <= 1) return false;
 
-  const names =
+  const ctx =
     line.length > 0
-      ? syntaxNames(state, line.from + 1, 1)
-      : syntaxNames(state, line.from, 1);
-  if (inMergeableContext(names) || !names.includes("Paragraph")) return false;
+      ? syntaxContext(state, line.from + 1, 1)
+      : syntaxContext(state, line.from, 1);
+  if (ctx.mergeable || !ctx.paragraph) return false;
 
   let prevNumber = line.number - 1;
   while (prevNumber >= 1 && state.doc.line(prevNumber).text.trim() === "") prevNumber -= 1;
   if (prevNumber < 1) return false;
   if (prevNumber === line.number - 1) return false; // 软换行，默认命令合并行
   const prev = state.doc.line(prevNumber);
-  const prevNames = syntaxNames(state, prev.to);
-  if (inMergeableContext(prevNames) || !prevNames.includes("Paragraph")) return false;
+  const prevCtx = syntaxContext(state, prev.to);
+  if (prevCtx.mergeable || !prevCtx.paragraph) return false;
 
   const prevId = findTerminalId(prev.text);
   const caretHint = prevId ? prev.text.slice(0, prevId.start) : prev.text;
@@ -735,13 +472,13 @@ export function reconcileAfterEdit(before: string, after: string): string {
   if (before === after) return after;
   const b = before.split("\n");
   const a = after.split("\n");
-  const oldBlocks = textBlocksCached(before);
+  const oldBlocks = buildEditorModel(before).blockScan.blocks;
   const oldHasIds = oldBlocks.some((block) => block.id !== null);
   // 旧文档没有 ID 时仍要去重「粘贴进来的」重复 ID；但完全没有 ID 时直接返回。
   if (!oldHasIds && !a.some((line) => findTerminalId(line) !== null)) return after;
   const diff = diffLines(b, a);
   if (diff.hunks.length === 0) return after;
-  const newBlocks = textBlocksCached(after);
+  const newBlocks = buildEditorModel(after).blockScan.blocks;
   const affected = affectedBlocks(oldBlocks, diff.hunks);
 
   const out = a.slice();
@@ -1042,7 +779,7 @@ function buildDecorations(
   onCopyLink?: (id: string) => void,
 ): DecorationSet {
   const source = state.facet(sourceMode);
-  const scan = scanBlocksCached(state.doc.toString());
+  const scan = state.field(editorModelField).blockScan;
   // 文本块 ID 与非文本块 trailer ID 都要画徽记，且 RangeSetBuilder 要求按位置升序
   // 添加——先收集再排序，不能分两趟 add。
   const ranges: Array<{ from: number; to: number; id: string }> = [];
@@ -1084,12 +821,10 @@ export function blockIdExtension(options: {
     update: (value, tr) => {
       // P2-3：重扫触发条件——docChanged / sourceMode 切换。
       //
-      // v0.11.4：删掉 `syntaxTree(tr.startState) !== syntaxTree(tr.state)` 这个条件。
-      // 它照搬自 markerHide.ts:407（那里有效是因为 markerHide 的 collect 确实读增量树），
-      // 而本层的 buildDecorations → scanBlocksCached 走的是 gfmParser.parse(全文)，
-      // **从不读增量树**：docChanged 为 false 时文档文本不变 → 缓存命中 → 同一份 blocks →
-      // 重建出的 DecorationSet 内容等价（BlockIdBadge.eq 只比 id）。于是每次后台 parse
-      // 完成都白重建一遍装饰集（O(块数)），换不来任何状态变化。
+      // v0.11.4：不按语法树身份变化触发重建（本层从不读增量树）。
+      // B2：buildDecorations 读 EditorModel.blockScan（唯一一次 parse 的产物）；
+      // docChanged 为 false 时文档文本不变 → 同一份 blocks → 重建出的 DecorationSet
+      // 内容等价（BlockIdBadge.eq 只比 id），不白重建。
       return tr.docChanged ||
         tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode)
         ? buildDecorations(tr.state, options.onCopyLink)
@@ -1097,6 +832,7 @@ export function blockIdExtension(options: {
     },
   });
   return [
+    editorModelField,
     idArbiter,
     Prec.highest(
       keymap.of([

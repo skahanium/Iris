@@ -22,15 +22,15 @@
 // - frontmatter 内不缩进（YAML 缩进有语义）；纯空白行不缩进（不留行尾空白）。
 
 import { indentLess, indentMore } from "@codemirror/commands";
-import { ensureSyntaxTree, getIndentUnit, syntaxTree } from "@codemirror/language";
-import { gfmParser } from "./markdownParser";
+import { getIndentUnit } from "@codemirror/language";
 import { Prec, type ChangeSpec, type EditorState, type Line } from "@codemirror/state";
 import { keymap, type EditorView } from "@codemirror/view";
 import { frontmatterRangeOf } from "./frontmatterFold";
+import { editorModelOf, type EditorModel } from "./editorModel";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
-type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
-type Tree = ReturnType<typeof syntaxTree>;
+type SyntaxNode = ReturnType<EditorModel["tree"]["resolveInner"]>;
+type Tree = EditorModel["tree"];
 
 /** 引用块前缀（`>` 链，含其前导空白与每个 `>` 后的一个空格）；缩进从它之后算起。 */
 const QUOTE_PREFIX_RE = /^(?:[ \t]*>[ \t]?)*/;
@@ -272,7 +272,7 @@ function run(view: EditorView, outdent: boolean): boolean {
   if (view.composing) return false;
   const state = view.state;
   if (state.readOnly) return false;
-  const tree = ensureSyntaxTree(state, state.doc.length, 50) ?? gfmParser.parse(state.doc.toString());
+  const tree = editorModelOf(state).tree;
   const head = state.selection.main.head;
   if (inCode(tree, head)) {
     return outdent ? indentLess(view) : indentMore(view);

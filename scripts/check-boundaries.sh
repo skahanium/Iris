@@ -81,8 +81,8 @@ EOF
 #
 # 目标态：编辑器装饰层只消费语法模型（IR），不得自行 parse 原文；唯一允许解析原文的是
 # TS IR 构建器（固定路径 `R7_IR_BUILDER`，即 `editor/ir.ts`）。v0.12.8 起 R7 是两条断言：
-#   ① 旧装饰层白名单 `R7_ALLOW_FROZEN` 冻结且只减不增（10 文件，v0.12.9 清零）；固定构建器
-#      不算扩项，其它任何新增条目一律失败（扩项须停线并登记 debt）；
+#   ① 旧装饰层白名单 `R7_ALLOW_FROZEN` 已于 v0.12.9 清零（冻结集合为空，不得再加回）；
+#      固定构建器不算扩项，其它任何新增条目一律失败（扩项须停线并登记 debt）；
 #   ② 除唯一构建器与旧白名单外，生产代码不得出现解析调用（出现即失败，改消费 IR）。
 # 允许解析的路径集合 = 旧冻结白名单 ∪ {唯一构建器}；构建器不写进 `R7_ALLOW_FROZEN`。
 # 定义（`markdownParser.ts` 的 `gfmParser`）与测试文件不在判据内：
@@ -93,16 +93,9 @@ EOF
 # - 冻结集合 `R7_ALLOW_FROZEN` 之外的条目一律失败（把「只减不增」机械化，扩项必须停线并登记 debt）；
 # - 判据补 `ensureSyntaxTree(`（旧正则只覆盖 `gfmParser.parse(` / `syntaxTree(`，
 #   而生产代码已用 6 处 `ensureSyntaxTree(`，新文件只用它即可完全绕过 R7）。
-R7_ALLOW_FROZEN="editor/blockIds.ts
-editor/htmlBlocks.ts
-editor/linkCompletion.ts
-editor/linkDisplay.ts
-editor/linkHover.ts
-editor/listIndent.ts
-editor/longform.ts
-editor/markerHide.ts
-editor/markerSpace.ts
-editor/typography.ts"
+# v0.12.9 B2：旧 10 个装饰文件已全部改消费 EditorModel（唯一 IR 构建器一次 parse），
+# 冻结白名单清零。此后任何装饰层恢复直接 parse 都会失败。
+R7_ALLOW_FROZEN=""
 
 # 唯一 TS IR 构建器（ADR-0048）：固定路径、按准确相对路径匹配；不要加进冻结白名单。
 R7_IR_BUILDER="editor/ir.ts"
@@ -324,9 +317,14 @@ self_test() {
   echo 'const t = gfmParser.parse("x");' >"$tmp/r7/editor/brandNew.ts"
   expect_fail "R7 未登记的语法识别入口" "$tmp/r7"
 
+  # v0.12.9 B2：旧白名单清零——旧 typography 里再出现 parse 必须失败。
   mkdir -p "$tmp/r7ok/editor"
   echo 'const t = gfmParser.parse("x");' >"$tmp/r7ok/editor/typography.ts"
-  expect_pass "R7 已登记入口放行" "$tmp/r7ok"
+  expect_fail "R7 旧白名单已清零（typography 再 parse 失败）" "$tmp/r7ok"
+
+  mkdir -p "$tmp/r7em/editor"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7em/editor/editorModel.ts"
+  expect_fail "R7 editorModel 不得成为第二解析入口" "$tmp/r7em"
 
   mkdir -p "$tmp/r7tree/editor"
   echo 'const t = syntaxTree(state);' >"$tmp/r7tree/editor/brandNew.ts"

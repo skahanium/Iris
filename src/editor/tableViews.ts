@@ -26,6 +26,7 @@ import { preserveRaw } from "./linkDisplay";
 import { type TableBlockDialect } from "./dialect";
 import { renderCellInline } from "./tableCellInline";
 import { dialectField } from "./longformViews";
+import { editorModelOf } from "./editorModel";
 import {
   canDowngrade,
   deleteCol,
@@ -467,7 +468,8 @@ function buildTables(
   state: EditorState,
   cached?: { raw: string; parsed: Map<number, Grid | null> },
 ): TablesResult {
-  const raw = cached?.raw ?? state.doc.toString();
+  // B2：文档原文复用 EditorModel.raw，不再为表格层单独物化 state.doc。
+  const raw = cached?.raw ?? editorModelOf(state).raw;
   const parsed = cached?.parsed ?? new Map<number, Grid | null>();
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { deco: Decoration.none, raw, parsed };
@@ -597,7 +599,7 @@ export function hasTableTarget(state: EditorState): boolean {
 export function runTableAction(view: EditorView, action: TableAction): boolean {
   lastActionError = null;
   const state = view.state;
-  const raw = state.doc.toString();
+  const raw = editorModelOf(state).raw;
   const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
   const at = (p: number) => p + bom;
   const d = state.field(dialectField);

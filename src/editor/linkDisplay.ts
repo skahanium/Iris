@@ -11,9 +11,8 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
-import { gfmParser } from "./markdownParser";
 import { sourceMode } from "./blockIds";
-import { dialectField } from "./dialectField";
+import { editorModelField, editorModelOf } from "./editorModel";
 import { linkViews, type LinkView } from "./linkViews";
 
 /** callout 标记 `[!type]`：与 `dialect.ts` 的 `CALLOUT_LINE` 同口径（仅小写）。 */
@@ -173,12 +172,35 @@ function exclusiveLine(lineText: string, raw: string): boolean {
   return withoutId.startsWith(raw) && /^\{\s*\.?\s*embed\s*\}$/.test(rest);
 }
 
+/**
+ * 链接 label 的闭合 `]` 位置（相对全文坐标）：对齐旧实现里 Lezer `LinkMark` 的
+ * `]` 子节点。忽略反斜杠转义，按嵌套 `[` 深度配对。找不到返回 -1。
+ */
+function labelEnd(text: string, from: number, to: number): number {
+  const open = text.indexOf("[", from);
+  if (open < 0 || open >= to) return -1;
+  let depth = 1;
+  for (let i = open + 1; i < to; i += 1) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === "[") depth += 1;
+    else if (ch === "]") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
 function build(state: EditorState): LinkDisplay {
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { decorations: Decoration.none, hidden: Decoration.none };
   }
-  const text = state.doc.toString();
-  const tree = gfmParser.parse(text);
+  const model = editorModelOf(state);
+  const text = model.raw;
   const dangling = state.facet(danglingLinks);
   const views = state.facet(linkViews);
   const missingMap = state.facet(missingAssets);
@@ -201,126 +223,123 @@ function build(state: EditorState): LinkDisplay {
   //
   // 与 longformViews.ts:424-433 的 coveredByLinkDisplay 是同一类「让位」判据，
   // 方向相反：那边是 longformViews 让给 linkDisplay，这边是 linkDisplay 让给方言。
-  const dialect = state.field(dialectField, false);
-  // dialect 区间是「已剥 BOM」坐标（dialect.ts:823-825），需补偿。
-  const bom = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const bom = model.bom;
   const claimedByDialect = (from: number, to: number): boolean => {
-    if (!dialect) return false;
     const a = from - bom;
     const b = to - bom;
     // 严格重叠（与 longformViews.ts:420-422 的 overlaps 同口径）
-    for (const r of dialect.footnoteRefs) if (a < r.to && b > r.from) return true;
-    for (const r of dialect.crossrefs) if (a < r.to && b > r.from) return true;
+    for (const r of model.footnoteRefs) if (a < r.to && b > r.from) return true;
+    for (const r of model.crossrefs) if (a < r.to && b > r.from) return true;
     return false;
   };
 
-  tree.iterate({
-    enter: (node) => {
-      if (node.name !== "Link" && node.name !== "Image") return;
-      const raw = text.slice(node.from, node.to);
-      // 方言已接管的 Link 整节点跳过（不下降子节点）：脚注引用 / 交叉引用由
-      // longformViews 的 widget 渲染，callout 标记由 CalloutTagWidget 渲染。
-      if (node.name === "Link" && (claimedByDialect(node.from, node.to) || CALLOUT_MARKER.test(raw))) {
-        return false;
-      }
-      const missing = missingMap.get(raw);
-      const invalid = invalidMap.get(raw);
+  // B2：链接/图片读 EditorModel.links（同一次 parse 的树投影；IR construct 只覆盖
+  // 已解析的 target，未解析的 `[[wikilink]]` / 悬空引用不产出 construct，故用树投影）。
+  // 投影里的节点顺序 = Lezer 先序遍历（与旧 tree.iterate 一致）。
+  // 旧实现的 ``return false``（不再下钻子节点）用 stopped 区间模拟：被方言接管 /
+  // 非法 / 缺失 / 整行嵌入替换后，其内部的嵌套 Link/Image 不再处理。
+  const stopped: Array<{ from: number; to: number }> = [];
+  for (const c of model.links) {
+    const isImage = c.image;
+    const from = c.from;
+    const to = c.to;
+    if (stopped.some((s) => from >= s.from && to <= s.to)) continue;
+    const raw = text.slice(from, to);
+    // 方言已接管的 Link 整节点跳过：脚注引用 / 交叉引用由 longformViews 的 widget
+    // 渲染，callout 标记由 CalloutTagWidget 渲染。
+    if (!isImage && (claimedByDialect(from, to) || CALLOUT_MARKER.test(raw))) {
+      stopped.push({ from, to });
+      continue;
+    }
+    const missing = missingMap.get(raw);
+    const invalid = invalidMap.get(raw);
 
-      // 非法/逃逸链接：可见占位，保留原文于文档字节（S6 E8）。
-      if (invalid !== undefined) {
-        ranges.push({
-          from: node.from,
-          to: node.to,
-          deco: Decoration.replace({ widget: new InvalidLinkPlaceholder(invalid) }),
-        });
-        hiddenRanges.push({ from: node.from, to: node.to });
-        return false;
-      }
-
-      // 缺失附件：整节点替换为占位框（S4 §4.4）；跳过子节点避免装饰重叠。
-      if (missing !== undefined) {
-        ranges.push({
-          from: node.from,
-          to: node.to,
-          deco: Decoration.replace({ widget: new AssetPlaceholder(missing) }),
-        });
-        hiddenRanges.push({ from: node.from, to: node.to });
-        return false;
-      }
-      if (node.name !== "Link") return;
-
-      // Lezer 的 Link 子节点含 LinkMark；用 ] 的位置切出文字与目标。
-      let textEnd = -1;
-      let child = node.node.firstChild;
-      while (child) {
-        if (
-          child.name === "LinkMark" &&
-          text.slice(child.from, child.to) === "]"
-        ) {
-          textEnd = child.from;
-          break;
-        }
-        child = child.nextSibling;
-      }
-      if (textEnd < 0) return;
-      const view = views.get(raw);
-      const isDangling = dangling.has(raw) || view?.status === "dangling";
-
-      // 嵌入：独占段落的链接整行替换为只读卡片（含 `{.embed}` 后缀）。
-      if (view?.kind === "embed") {
-        const line = state.doc.lineAt(node.from);
-        if (exclusiveLine(line.text, raw)) {
-          ranges.push({
-            from: line.from,
-            to: line.to,
-            deco: Decoration.replace({
-              block: true,
-              widget: new EmbedCard(view),
-            }),
-          });
-          hiddenRanges.push({ from: line.from, to: line.to });
-          return false;
-        }
-      }
-
+    // 非法/逃逸链接：可见占位，保留原文于文档字节（S6 E8）。
+    if (invalid !== undefined) {
       ranges.push({
-        from: node.from,
-        to: node.from + 1,
-        deco: view?.targetBlock
-          ? Decoration.replace({ widget: new RefBracket("［引：") })
-          : Decoration.replace({}),
+        from,
+        to,
+        deco: Decoration.replace({ widget: new InvalidLinkPlaceholder(invalid) }),
       });
-      hiddenRanges.push({ from: node.from, to: node.from + 1 });
-      if (textEnd > node.from + 1) {
+      hiddenRanges.push({ from, to });
+      stopped.push({ from, to });
+      continue;
+    }
+
+    // 缺失附件：整节点替换为占位框（S4 §4.4）；跳过子节点避免装饰重叠。
+    if (missing !== undefined) {
+      ranges.push({
+        from,
+        to,
+        deco: Decoration.replace({ widget: new AssetPlaceholder(missing) }),
+      });
+      hiddenRanges.push({ from, to });
+      stopped.push({ from, to });
+      continue;
+    }
+    if (isImage) continue;
+
+    // 用配对的 `]` 位置切出文字与目标（对齐旧 LinkMark 子节点判据）。
+    const textEnd = labelEnd(text, from, to);
+    if (textEnd < 0) continue;
+    const view = views.get(raw);
+    const isDangling = dangling.has(raw) || view?.status === "dangling";
+
+    // 嵌入：独占段落的链接整行替换为只读卡片（含 `{.embed}` 后缀）。
+    if (view?.kind === "embed") {
+      const line = state.doc.lineAt(from);
+      if (exclusiveLine(line.text, raw)) {
         ranges.push({
-          from: node.from + 1,
-          to: textEnd,
-          deco: Decoration.mark({
-            class: isDangling ? "cm-link-text cm-link-dangling" : "cm-link-text",
-            // 此前零 role / 零 tabIndex：块引用链接键盘不可达
-            attributes: { role: "link", tabindex: "0" },
+          from: line.from,
+          to: line.to,
+          deco: Decoration.replace({
+            block: true,
+            widget: new EmbedCard(view),
           }),
         });
+        hiddenRanges.push({ from: line.from, to: line.to });
+        stopped.push({ from: line.from, to: line.to });
+        continue;
       }
-      if (isDangling) {
-        ranges.push({
-          from: textEnd,
-          to: textEnd,
-          deco: Decoration.widget({ widget: new DanglingNote(), side: 1 }),
-        });
-      }
-      if (textEnd < node.to) {
-        ranges.push({
-          from: textEnd,
-          to: node.to,
-          deco: view?.targetBlock
-            ? Decoration.replace({ widget: new RefBracket("］") })
-            : Decoration.replace({}),
-        });
-        hiddenRanges.push({ from: textEnd, to: node.to });
-      }
-    },
-  });
+    }
+
+    ranges.push({
+      from: from,
+      to: from + 1,
+      deco: view?.targetBlock
+        ? Decoration.replace({ widget: new RefBracket("［引：") })
+        : Decoration.replace({}),
+    });
+    hiddenRanges.push({ from: from, to: from + 1 });
+    if (textEnd > from + 1) {
+      ranges.push({
+        from: from + 1,
+        to: textEnd,
+        deco: Decoration.mark({
+          class: isDangling ? "cm-link-text cm-link-dangling" : "cm-link-text",
+          // 此前零 role / 零 tabIndex：块引用链接键盘不可达
+          attributes: { role: "link", tabindex: "0" },
+        }),
+      });
+    }
+    if (isDangling) {
+      ranges.push({
+        from: textEnd,
+        to: textEnd,
+        deco: Decoration.widget({ widget: new DanglingNote(), side: 1 }),
+      });
+    }
+    if (textEnd < to) {
+      ranges.push({
+        from: textEnd,
+        to: to,
+        deco: view?.targetBlock
+          ? Decoration.replace({ widget: new RefBracket("］") })
+          : Decoration.replace({}),
+      });
+      hiddenRanges.push({ from: textEnd, to: to });
+    }
+  }
 
   ranges.sort((a, b) => a.from - b.from || a.to - b.to);
   const decorations = Decoration.set(
@@ -351,6 +370,7 @@ const linkDisplayField = StateField.define<LinkDisplay>({
 /** 普通模式：链接只显示文字；源码模式：完整 Markdown。 */
 export function linkDisplayExtension(): Extension {
   return [
+    editorModelField,
     linkDisplayField,
     EditorView.decorations.from(linkDisplayField, (value) => value.decorations),
     EditorView.atomicRanges.of((view) => view.state.field(linkDisplayField).hidden),

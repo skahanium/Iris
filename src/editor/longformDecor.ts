@@ -34,7 +34,8 @@ import {
 import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
 import { LONGFORM_COPY } from "./copy";
-import { findLongformRanges, type LongformRange } from "./longform";
+import type { LongformRange } from "./longform";
+import { editorModelField, editorModelOf } from "./editorModel";
 import { preloadMathRenderer, renderMathTex } from "./renderMath";
 import {
   clearMermaidCache,
@@ -182,13 +183,12 @@ function buildState(
 const themeChanged = Annotation.define<boolean>();
 
 const longformField = StateField.define<LongformState>({
-  create: (state) =>
-    buildState(state, findLongformRanges(state.doc.toString())),
+  create: (state) => buildState(state, editorModelOf(state).longform),
   update: (value, tr) => {
     const sourceToggled =
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode);
     if (tr.docChanged || sourceToggled) {
-      return buildState(tr.state, findLongformRanges(tr.state.doc.toString()));
+      return buildState(tr.state, editorModelOf(tr.state).longform);
     }
     if (
       tr.annotation(themeChanged) !== undefined ||
@@ -264,6 +264,7 @@ function scheduleRendererPreload(): void {
 export function longformExtension(): Extension {
   scheduleRendererPreload();
   return [
+    editorModelField,
     longformField,
     EditorView.decorations.from(longformField, (value) => value.decos),
     EditorView.atomicRanges.of((view) => view.state.field(longformField).atomic),

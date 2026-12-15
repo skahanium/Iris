@@ -296,6 +296,102 @@
       "construct": "frontmatter",
       "source": "---\ntitle: t\n  indented: x\n---\n\n正文\n",
       "expect_filtered": "\n正文\n"
+    },
+    {
+      "name": "footnote-indented-paragraph",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    缩进内容\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    缩进内容\n"
+    },
+    {
+      "name": "footnote-indented-multiline",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]: 首行\n    续行\n\n    第二段\n",
+      "expect_filtered": "正文[^n]\n\n[^n]: 首行\n    续行\n\n    第二段\n"
+    },
+    {
+      "name": "footnote-indented-list",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    - 项一\n      续行\n    - 项二\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    - 项一\n      续行\n    - 项二\n"
+    },
+    {
+      "name": "footnote-indented-task",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    - [ ] 任务\n    - 普通\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    - [ ] 任务\n    - 普通\n"
+    },
+    {
+      "name": "footnote-indented-quote",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    > 引用\n    >\n    > 第二段\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    > 引用\n    >\n    > 第二段\n"
+    },
+    {
+      "name": "footnote-indented-code",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    ```\n    代码\n    ```\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    ```\n    代码\n    ```\n"
+    },
+    {
+      "name": "footnote-indented-heading",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    # 标题 {#sec:x}\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    # 标题 {#sec:x}\n"
+    },
+    {
+      "name": "footnote-indented-table",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    | a | b |\n    | - | - |\n    | 1 | 2 |\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    | a | b |\n    | - | - |\n    | 1 | 2 |\n"
+    },
+    {
+      "name": "footnote-body-dialect",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    见 [@fig:a]\n\n![图](a.png){#fig:a}\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    见 [图 1](#fig:a)\n\n〔图片未导出：a.png〕\n\n图 1 · 图\n"
+    },
+    {
+      "name": "footnote-body-math",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    公式 $x+1$ 完\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    公式 $x+1$ 完\n"
+    },
+    {
+      "name": "footnote-body-refdef",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    [ref]: /url\n\n[ref]\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    [ref]: /url\n\n〔缺失嵌入：/url〕\n"
+    },
+    {
+      "name": "footnote-body-html",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    <div>\n    html\n    </div>\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    <div>\n    html\n    </div>\n"
+    },
+    {
+      "name": "footnote-body-blockid",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]: 定义 ^abcde\n",
+      "expect_filtered": "正文[^n]\n\n[^n]: 定义 ^abcde\n"
+    },
+    {
+      "name": "footnote-indented-ordered-list",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n    1. 有序一\n       续行\n    2. 有序二\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n    1. 有序一\n       续行\n    2. 有序二\n"
+    },
+    {
+      "name": "footnote-blockquote-nested",
+      "construct": "footnote",
+      "source": "> 正文[^n]\n>\n> [^n]: 首行\n>     续行\n",
+      "expect_filtered": "> 正文[^n]\n>\n> [^n]: 首行\n>     续行\n"
+    },
+    {
+      "name": "footnote-list-nested",
+      "construct": "footnote",
+      "source": "- x[^n]\n\n  [^n]:\n      缩进内容\n",
+      "expect_filtered": "- x[^n]\n\n  [^n]:\n      缩进内容\n"
     }
   ]
 }

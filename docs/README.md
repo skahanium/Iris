@@ -22,7 +22,7 @@
 
 | 阶段 | 入口 | 说明 |
 |---|---|---|
-| M5 语法体系地基 | [m5/README.md](m5/README.md) · [plan](m5/plan.md) · [hardening](m5/hardening.md) · [dogfood](m5/dogfood.md) | **当前阶段**：v0.12.0/v0.12.5/v0.12.6/v0.12.7/v0.12.8 已交付；v0.12.1–4 未发布退役（ADR-0047） |
+| M5 语法体系地基 | [m5/README.md](m5/README.md) · [plan](m5/plan.md) · [hardening](m5/hardening.md) · [dogfood](m5/dogfood.md) | **当前阶段**：v0.12.0/v0.12.5/v0.12.6/v0.12.7/v0.12.8/v0.12.9 已交付；v0.12.1–4 未发布退役（ADR-0047） |
 | M5.5 收口与硬化 | [m5/hardening.md](m5/hardening.md) · [plan](m5/plan.md) | **当前子阶段**（v0.12.7–v0.12.14，0.12.x 补丁序列；不是新里程碑）。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)；证据落 [m5/evidence/](m5/evidence/) |
 
 历史阶段（M0–M4）的入口、计划、验收、结果文档与历史证据已按维护规则 8 删除；版本史实见 roadmap §1.3 与 git tag，档案内容见 git 提交历史。

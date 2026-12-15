@@ -9,12 +9,10 @@ import {
 } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
-import { gfmParser } from "./markdownParser";
-import { ensureSyntaxTree } from "@codemirror/language";
 import { executeCommand, linkCandidates } from "../ipc/commands";
 import type { LinkCandidate } from "../ipc/bindings/LinkCandidate";
-
-type SyntaxChainNode = { name: string; parent: SyntaxChainNode | null };
+import { editorModelOf } from "./dialectField";
+import { parseEditorSource } from "./ir";
 
 const TRIGGER_RE = /\[\[([^[\]\n]*)$/;
 
@@ -28,16 +26,18 @@ const TRIGGER_RE = /\[\[([^[\]\n]*)$/;
  */
 export function sanitizeTransientWikilinks(text: string): string {
   if (!text.includes("[[")) return text;
+  // B2：解析只经唯一 IR 构建器（ir.ts）。`parseEditorSource` 是它的 parse 阶段，
+  // 这里只要树做代码区判定，不构建整套 IR。坐标按 BOM 偏移还原到原文。
+  const parsed = parseEditorSource(text);
   const ranges: Array<[number, number]> = [];
-  const tree = gfmParser.parse(text);
-  tree.iterate({
+  parsed.tree.iterate({
     enter: (node) => {
       if (
         node.name === "FencedCode" ||
         node.name === "CodeBlock" ||
         node.name === "InlineCode"
       ) {
-        ranges.push([node.from, node.to]);
+        ranges.push([node.from + parsed.offset, node.to + parsed.offset]);
       }
     },
   });
@@ -81,21 +81,13 @@ export function sanitizeTransientWikilinks(text: string): string {
 /**
  * 光标是否位于代码块/行内代码中；补全与保存守卫共用同一判定。
  *
- * v0.6.0 S8：优先用 CM6 的增量树（`ensureSyntaxTree`）而非每次
- * `gfmParser.parse(state.doc.toString())` 全文档重解析。
- * **必须用 `ensureSyntaxTree` 而不是 `syntaxTree`**：后者可能返回**部分树**
- * （CM6 按视口增量解析），pos 落在未解析区时 `resolveInner` 只会拿到顶层节点，
- * 「在代码里」会被误判为 false。`ensureSyntaxTree(state, pos, 50)` 保证覆盖到 pos；
- * 超时（返回 null）或 state 没装语言扩展时回退全文档解析——**正确性优先于性能**。
+ * B2：从 EditorModel 的树读（唯一一次 parse 的产物，全文已解析），不再
+ * ensureSyntaxTree / 回退 gfmParser.parse —— 没有「部分树」问题。
  */
 export function posInsideCode(state: EditorView["state"], pos: number): boolean {
-  const tree =
-    ensureSyntaxTree(state, pos, 50) ??
-    gfmParser.parse(state.doc.toString());
-  let node = tree.resolveInner(
-    Math.min(Math.max(pos, 0), state.doc.length),
-    -1,
-  ) as unknown as SyntaxChainNode | null;
+  const model = editorModelOf(state);
+  const at = Math.min(Math.max(pos, 0), state.doc.length);
+  let node: ReturnType<typeof model.tree.resolveInner> | null = model.tree.resolveInner(at, -1);
   while (node) {
     if (
       node.name === "FencedCode" ||

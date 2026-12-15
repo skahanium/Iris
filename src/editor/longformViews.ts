@@ -29,7 +29,7 @@ import { assetUrl } from "../ipc/commands";
 import { NARROW_MAX } from "../shell/breakpoints";
 import { headingNumbering, sourceMode } from "./blockIds";
 import { CALLOUT_TYPES, type ImageDialect } from "./dialect";
-import { dialectField, type DialectStructure } from "./dialectField";
+import { dialectField, editorModelOf, type DialectStructure } from "./dialectField";
 import { invalidLinks, missingAssets, preserveRaw } from "./linkDisplay";
 
 // 解析层缓存的宿主是 ./dialectField（linkDisplay 也要读它，放这里会成环）。
@@ -638,8 +638,10 @@ function buildViews(
   state: EditorState,
   cached?: { raw: string; bom: number },
 ): ViewsResult {
-  const raw = cached?.raw ?? state.doc.toString();
-  const bom = cached?.bom ?? (raw.charCodeAt(0) === 0xfeff ? 1 : 0);
+  // B2：文档原文复用 EditorModel.raw，不再为渲染层单独物化 state.doc。
+  const model = editorModelOf(state);
+  const raw = cached?.raw ?? model.raw;
+  const bom = cached?.bom ?? model.bom;
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { deco: Decoration.none, atomic: Decoration.none, reveal: [], raw, bom };
   }
@@ -946,8 +948,9 @@ function collectMarginNotes(
 ): MarginNote[] {
   // 复用 viewsField 的缓存：此前这里在 docChanged 时**再**做一次全文物化
   // （viewsField 已经物化过一遍），一次击键两遍。
-  const raw = cached?.raw ?? state.doc.toString();
-  const bom = cached?.bom ?? (raw.charCodeAt(0) === 0xfeff ? 1 : 0);
+  const model = editorModelOf(state);
+  const raw = cached?.raw ?? model.raw;
+  const bom = cached?.bom ?? model.bom;
   const d = state.field(dialectField);
   // 一条脚注一条页边注（屏 9），锚定在**首次引用**处；重复引用同号不重复内容
   // （与导出侧「页底不重复内容」同口径）

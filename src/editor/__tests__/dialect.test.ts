@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { analyzeDialect, type DialectStructure } from "../dialect";
+import { gfmParser } from "../markdownParser";
+import { findLongformRanges } from "../longform";
+
+/** B2：analyzeDialect 不再自行 parse；测试传入同一次 parse 的 math 区间。 */
+const analyzeWithMath = (source: string) =>
+  analyzeDialect(
+    source,
+    findLongformRanges(source, gfmParser.parse(source)),
+  );
 
 import corpusRaw from "../../../tests/corpus/m3-dialect-structure.json?raw";
 
@@ -55,7 +64,7 @@ describe("dialect 语义镜像（铁律 6，与内核对拍 m3-dialect-structure
 
   for (const c of corpus.cases) {
     it(c.name, () => {
-      expect(toShape(analyzeDialect(c.source))).toEqual(c.expect);
+      expect(toShape(analyzeWithMath(c.source))).toEqual(c.expect);
     });
   }
 });
