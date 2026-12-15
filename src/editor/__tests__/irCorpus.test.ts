@@ -1,7 +1,7 @@
 // B1 双侧 IR 语料（spec I11/I12；ADR-0048）。
 //
 // 两侧读同一份语料：
-// 1. `syntax-constructs.json` 的 49 个 case 与 Rust 生成的 `syntax-constructs.ir.json`
+// 1. `syntax-constructs.json` 的全部 case 与 Rust 生成的 `syntax-constructs.ir.json`
 //    （由 `cargo test -p iris-core --test syntax_corpus` 对拍，`IRIS_UPDATE_SYNTAX_IR=1` 重生成）
 //    全量对拍 constructs / masks / diagnostics；
 // 2. `tests/corpus/*.md` 与其 Rust `.expected.json`（块模型 + IR）对拍 constructs / masks。

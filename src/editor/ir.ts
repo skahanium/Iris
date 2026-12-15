@@ -116,6 +116,92 @@ interface RefDef {
   label: string;
 }
 
+/**
+ * 脚注定义体子解析前的「容器前缀规范化」。
+ *
+ * comrak 的 FootnoteDefinition 容器在续行上会先剥掉外层引用前缀，再消费 4 列
+ * （列表内为列表内容缩进 + 4 列）作为容器前缀；首行 `[^label]: ` 之后不剥。
+ * 直接把原始 body 交给 Lezer 会把 `[^n]:\n    内容` 误判成 `code_indented`。
+ * 返回规范化文本与双向坐标映射：`startMap[i]` 是规范串第 i 个码元的原文起点，
+ * `endMap[i]` 是规范串半开结束边界 i 的原文结束位置（剥离前缀处可以早于
+ * `startMap[i]`，所以起止用两张表）。
+ */
+interface NormalizedFootnoteBody {
+  text: string;
+  startMap: number[];
+  endMap: number[];
+}
+
+function normalizeFootnoteBody(
+  base: string,
+  bodyFrom: number,
+  bodyEnd: number,
+  quoteDepth: number,
+  indent: number,
+): NormalizedFootnoteBody {
+  const out: string[] = [];
+  const startMap: number[] = [];
+  const quoteMark = /^[ \t]{0,3}>[ \t]?/;
+  const appendRange = (from: number, to: number): void => {
+    for (let p = from; p < to; p++) {
+      out.push(base[p]);
+      startMap.push(p);
+    }
+  };
+  let pos = bodyFrom;
+  let first = true;
+  while (pos < bodyEnd) {
+    const nl = base.indexOf("\n", pos);
+    const lineEnd = nl === -1 || nl >= bodyEnd ? bodyEnd : nl;
+    const line = base.slice(pos, lineEnd);
+    if (first) {
+      appendRange(pos, lineEnd);
+      first = false;
+    } else {
+      let i = 0;
+      for (let d = 0; d < quoteDepth; d++) {
+        const m = quoteMark.exec(line.slice(i));
+        if (!m) break;
+        i += m[0].length;
+      }
+      if (line.slice(i).trim() === "") {
+        // 空行：FootnoteDefinition 容器接受任意缩进的空行
+        appendRange(pos, lineEnd);
+      } else {
+        // 续行：剥掉外层引用前缀后，消费到 `indent + 4` 列（不足则全部剥掉）
+        let j = i;
+        let col = 0;
+        const limit = indent + 4;
+        while (j < line.length && col < limit) {
+          const ch = line[j];
+          if (ch === " ") {
+            col += 1;
+            j += 1;
+          } else if (ch === "\t") {
+            const w = 4 - (col % 4);
+            if (col + w > limit) break;
+            col += w;
+            j += 1;
+          } else break;
+        }
+        appendRange(pos + j, lineEnd);
+      }
+    }
+    if (nl !== -1 && nl < bodyEnd) {
+      out.push("\n");
+      startMap.push(nl);
+      pos = nl + 1;
+    } else break;
+  }
+  const n = out.length;
+  const endMap: number[] = new Array<number>(n + 1);
+  endMap[0] = bodyFrom;
+  for (let i = 1; i <= n; i++) endMap[i] = startMap[i - 1] + 1;
+  const startMapOut = startMap.slice();
+  startMapOut.push(bodyEnd);
+  return { text: out.join(""), startMap: startMapOut, endMap };
+}
+
 const EMPTY_DIALECT: DialectStructure = {
   headings: [],
   images: [],
@@ -330,23 +416,27 @@ class Builder {
       skipIris?: boolean;
       skipReferenceDefinitions?: boolean;
       seedRefMap?: Map<string, string>;
+      /** 脚注定义体子解析：内核块扫描不进入 FootnoteDefinition 子节点，故不产出块 ID */
+      skipBlockIds?: boolean;
     } = {},
   ) {
     this.skipIris = options.skipIris ?? false;
     this.skipReferenceDefinitions = options.skipReferenceDefinitions ?? false;
     if (options.seedRefMap) this.refMap = new Map(options.seedRefMap);
-    this.mathRanges = mathAll.filter(
-      (r) =>
-        (r.kind === "math-inline" || r.kind === "math-display" || r.kind === "math-block") &&
-        r.from >= this.bodyOffset,
-    );
     this.footnoteRegions = dialect.footnotes.map((f) => ({
       from: f.from,
       to: trimNewlineEnd(base, f.from, f.to),
     }));
+    // 脚注定义体内的公式由子解析产出（带正确的 owner），顶层不再重复出构造与掩码。
+    this.mathRanges = mathAll.filter(
+      (r) =>
+        (r.kind === "math-inline" || r.kind === "math-display" || r.kind === "math-block") &&
+        r.from >= this.bodyOffset &&
+        !this.footnoteRegions.some((fr) => r.from >= fr.from && r.to <= fr.to),
+    );
     this.prepare();
     this.collectClaimed();
-    this.collectBlockIds();
+    if (!options.skipBlockIds) this.collectBlockIds();
     this.addFrontmatter();
     if (!this.skipReferenceDefinitions) this.scanReferenceDefinitions();
     this.prepareRefMap();
@@ -411,6 +501,13 @@ class Builder {
   }
 
   private prepareRefMap(): void {
+    // 链接引用定义按 CommonMark / comrak 口径：先出现者生效（后定义不覆盖）。
+    // 顶层树 + 脚注定义体（规范化后）一起按原文位置排序收集；脚注体在内核里同属
+    // 文档级引用定义作用域。
+    const defs: { label: string; url: string; pos: number }[] = [];
+    const push = (label: string, url: string, pos: number): void => {
+      if (label && !label.startsWith("^") && url) defs.push({ label, url, pos });
+    };
     const collect = (node: TreeNode): void => {
       if (
         this.frontmatter.range &&
@@ -427,13 +524,35 @@ class Builder {
           if (c.type.name === "LinkLabel") label = stripBrackets(this.base.slice(c.from, c.to));
           if (c.type.name === "URL") url = this.base.slice(c.from, c.to);
         }
-        if (label && !label.startsWith("^") && url) {
-          this.refMap.set(normalizeLabel(label), url);
-        }
+        push(label, url, node.from);
       }
       for (let c = node.firstChild; c; c = c.nextSibling) collect(c);
     };
     collect(this.tree.topNode);
+    for (const f of this.dialect.footnotes) {
+      const bodyEnd = trimNewlineEnd(this.base, f.bodyFrom, f.bodyTo);
+      if (bodyEnd <= f.bodyFrom) continue;
+      const norm = normalizeFootnoteBody(this.base, f.bodyFrom, bodyEnd, f.quoteDepth, f.indent);
+      const tree = gfmParser.parse(norm.text);
+      const walk = (node: TreeNode): void => {
+        if (node.type.name === "LinkReference") {
+          let label = "";
+          let url = "";
+          for (let c = node.firstChild; c; c = c.nextSibling) {
+            if (c.type.name === "LinkLabel") label = stripBrackets(norm.text.slice(c.from, c.to));
+            if (c.type.name === "URL") url = norm.text.slice(c.from, c.to);
+          }
+          push(label, url, norm.startMap[node.from] ?? f.bodyFrom);
+        }
+        for (let c = node.firstChild; c; c = c.nextSibling) walk(c);
+      };
+      walk(tree.topNode);
+    }
+    defs.sort((a, b) => a.pos - b.pos);
+    for (const d of defs) {
+      const key = normalizeLabel(d.label);
+      if (!this.refMap.has(key)) this.refMap.set(key, d.url);
+    }
   }
 
   private collectBlockIds(): void {
@@ -599,12 +718,20 @@ class Builder {
 
   private pushFootnoteBodies(): void {
     // 脚注定义体是 comrak FootnoteDefinition 的子树；Lezer 不按这个语义解析
-    // （多行续行会被当成缩进代码、正文内联也留在 URL 文本里）。这里只对定义体
-    // 做一次子文档解析，并按 bodyFrom 平移坐标；顶层仍然只有一次完整 parse。
+    // （多行续行会被当成缩进代码、正文内联也留在 URL 文本里）。这里先按 comrak 的
+    // 容器前缀规则规范化定义体（续行剥离引用前缀 + 4 列缩进），再做一次子文档解析，
+    // 并用坐标映射还原回原文偏移；顶层仍然只有一次完整 parse。
     for (const f of this.dialect.footnotes) {
       const bodyEnd = trimNewlineEnd(this.base, f.bodyFrom, f.bodyTo);
       if (bodyEnd <= f.bodyFrom) continue;
-      const body = this.base.slice(f.bodyFrom, bodyEnd);
+      const norm = normalizeFootnoteBody(
+        this.base,
+        f.bodyFrom,
+        bodyEnd,
+        f.quoteDepth,
+        f.indent,
+      );
+      const body = norm.text;
       const bodyTree = gfmParser.parse(body);
       const bodyMath = body.includes("$") ? findLongformRanges(body, bodyTree) : [];
       const fakeFrontmatter = {
@@ -617,6 +744,7 @@ class Builder {
       const fragment = new Builder(body, body, 0, bodyTree, EMPTY_DIALECT, bodyMath, fakeFrontmatter, 0, {
         skipIris: true,
         skipReferenceDefinitions: true,
+        skipBlockIds: true,
         seedRefMap: this.refMap,
       });
       const model = fragment.build();
@@ -624,14 +752,18 @@ class Builder {
       for (const c of model.constructs) {
         this.constructs.push({
           id: c.id,
-          start: c.start_utf16 + f.bodyFrom,
-          end: c.end_utf16 + f.bodyFrom,
+          start: norm.startMap[c.start_utf16],
+          end: norm.endMap[c.end_utf16],
           owner: c.owner === null ? null : c.owner + baseIndex,
           payload: c.payload,
         });
       }
       for (const m of model.masks) {
-        this.masks.push({ kind: m.kind, start: m.start_utf16 + f.bodyFrom, end: m.end_utf16 + f.bodyFrom });
+        this.masks.push({
+          kind: m.kind,
+          start: norm.startMap[m.start_utf16],
+          end: norm.endMap[m.end_utf16],
+        });
       }
     }
   }

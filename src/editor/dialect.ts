@@ -72,12 +72,16 @@ export interface CalloutDialect {
 export interface FootnoteDialect {
   label: string;
   number: number | null;
-  /** 定义块字符区间（含续行） */
+  /** 定义块字符区间（含续行）；`from` 与内核 FootnoteDefinition sourcepos 同口径，从 `[` 起 */
   from: number;
   to: number;
   /** 正文区间（`[^label]: ` 之后；续行不含标记） */
   bodyFrom: number;
   bodyTo: number;
+  /** 定义行所处的引用深度（IR 子解析剥离外层引用前缀用） */
+  quoteDepth: number;
+  /** 定义行内容缩进列数（含列表内容缩进；续行剥离 `indent + 4` 列） */
+  indent: number;
 }
 
 export interface CrossrefDialect {
@@ -655,8 +659,16 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
   let paraOpen = false;
   let paraLines: number[] = [];
   let prevQuoteDepth = 0;
-  let defBlock: { id: number; indent: number; quoteDepth: number; inList: boolean; blankPending: boolean } | null =
-    null;
+  let defBlock: {
+    id: number;
+    indent: number;
+    quoteDepth: number;
+    inList: boolean;
+    listDepth: number;
+    blankPending: boolean;
+    /** 定义体内是否已有打开的段落（懒续行只对已开段落生效） */
+    paraOpenInDef: boolean;
+  } | null = null;
   let defSeq = 0;
 
   for (let i = 0; i < lines.length; i++) {
@@ -735,24 +747,43 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
     // 容器（引用深度 / 列表上下文）一变，定义块即结束。HTML 块内的空行仍要推进定义块状态
     // （否则块结束后的首行会被误判成定义块的惰性续行）。
     let defId: number | null = null;
-    if (!code && (!html || blank) && defBlock && (inList !== defBlock.inList || quoteDepth !== defBlock.quoteDepth)) {
+    // 定义体内部可以再开列表（ listStack 变深），只有外层列表容器退出才算定义块结束。
+    if (
+      !code &&
+      (!html || blank) &&
+      defBlock &&
+      (listStack.length < defBlock.listDepth || quoteDepth !== defBlock.quoteDepth)
+    ) {
       defBlock = null;
     }
-    if (!code && (!html || blank) && defBlock) {
+    let defContLine = false;
+    // HTML 块若属于当前定义块（htmlBlock.defId），其续行仍归属定义块 span。
+    const defHtmlCont =
+      html && htmlBlock !== null && defBlock !== null && htmlBlock.defId === defBlock.id;
+    if (!code && (!html || blank || defHtmlCont) && defBlock) {
       if (blank) {
         defBlock.blankPending = true;
+        defBlock.paraOpenInDef = false;
         defId = defBlock.id;
       } else if (defBlock.blankPending) {
         if (contentIndent - defBlock.indent >= 4) {
           defBlock.blankPending = false;
           defId = defBlock.id;
+          defContLine = true;
+          defBlock.paraOpenInDef = false;
         } else {
           defBlock = null;
         }
+      } else if (contentIndent - defBlock.indent >= 4) {
+        defId = defBlock.id;
+        defContLine = true;
+        defBlock.paraOpenInDef = false;
       } else if (
-        contentIndent - defBlock.indent >= 4 ||
+        defBlock.paraOpenInDef &&
         !(atxCand || fenceCand || thematic || listMarker || defMatch)
       ) {
+        // 懒续行：仅当定义体内有打开的段落（comrak：FootnoteDefinition 不匹配时
+        // 只有段落可懒继续；空首行之后的 <4 缩进行不属于定义块）。
         defId = defBlock.id;
       } else {
         defBlock = null;
@@ -816,9 +847,31 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
       defLabel = defMatch[1];
       if (defId === null) {
         defSeq += 1;
-        defBlock = { id: defSeq, indent: contentIndent, quoteDepth, inList, blankPending: false };
+        defBlock = {
+          id: defSeq,
+          indent: contentIndent,
+          quoteDepth,
+          inList,
+          listDepth: listStack.length,
+          blankPending: false,
+          paraOpenInDef: defMatch[0].length < content.length,
+        };
         defId = defSeq;
       }
+    }
+
+    // 定义体内续行的段落状态：普通文本开段落；块起始（标题/列表/围栏/HTML/定义）关段落。
+    if (
+      defContLine &&
+      defBlock !== null &&
+      defId === defBlock.id &&
+      !blank &&
+      !atx &&
+      !setext &&
+      !code &&
+      !htmlStart
+    ) {
+      defBlock.paraOpenInDef = !(atxCand || fenceCand || thematic || listMarker || defMatch);
     }
 
     // —— 段落续行状态 ——
@@ -979,7 +1032,15 @@ export function analyzeDialect(
   // 脚注定义块 span（渲染层放页边注 / 文末列表 / 跳转目标用）
   const defBlocks = new Map<
     number,
-    { label: string; from: number; to: number; bodyFrom: number; bodyTo: number }
+    {
+      label: string;
+      from: number;
+      to: number;
+      bodyFrom: number;
+      bodyTo: number;
+      quoteDepth: number;
+      indent: number;
+    }
   >();
 
   const counters = [0, 0, 0];
@@ -1005,8 +1066,18 @@ export function analyzeDialect(
 
   for (let i = begin; i < lines.length; i++) {
     const info = infos[i];
-    // HTML 块内的行不参与任何方言识别（内核的 HtmlBlock 内容不是 inline 节点）。
-    if (info.skip || info.code || info.html) continue;
+    // HTML 块内的行不参与任何方言识别（内核的 HtmlBlock 内容不是 inline 节点），
+    // 但仍要推进定义块 span（定义体内可包含 HTML 块）。
+    if (info.skip || info.code || info.html) {
+      if (info.defId !== null) {
+        const prev = defBlocks.get(info.defId);
+        if (prev) {
+          prev.to = info.offset + info.raw.length;
+          prev.bodyTo = prev.to;
+        }
+      }
+      continue;
+    }
 
     // —— 标题（ATX / Setext）——
     if (info.atx || info.setext) {
@@ -1143,10 +1214,12 @@ export function analyzeDialect(
       if (!prev) {
         defBlocks.set(info.defId, {
           label: info.defLabel,
-          from: info.offset,
+          from: info.contentOffset,
           to: info.offset + info.raw.length,
           bodyFrom,
           bodyTo: info.offset + info.raw.length,
+          quoteDepth: info.quoteDepth,
+          indent: indentColumns(info.rest),
         });
       } else {
         prev.to = info.offset + info.raw.length;
@@ -1284,6 +1357,8 @@ export function analyzeDialect(
         to: blk?.to ?? 0,
         bodyFrom: blk?.bodyFrom ?? 0,
         bodyTo: blk?.bodyTo ?? 0,
+        quoteDepth: blk?.quoteDepth ?? 0,
+        indent: blk?.indent ?? 0,
       };
     });
 
