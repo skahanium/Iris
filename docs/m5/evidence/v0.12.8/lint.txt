@@ -1,0 +1,65 @@
+﻿date=2026-12-15T09:47:27Z
+head=4e8661f
+tree=ceb742a
+dirty=no
+command=pnpm lint
+exit=0
+pnpm.exe : $ eslint .
+所在位置 D:\DeepSeek-TUI\npm-global\pnpm.ps1:14 字符: 3
++   & "$basedir/node_modules/pnpm/pnpm.exe"   $args
++   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ eslint .:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+D:\Iris\src\App.tsx
+   551:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+   575:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+   874:6  warning  React Hook useEffect has missing dependencies: 'docSession', 'scheduleRefresh', and 'setToast'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+   885:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+   929:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+   979:5  warning  React Hook useCallback has missing dependencies: 'docSession', 'setNav', and 'setToast'. Either include them or remove the dependency array         react-hooks/exhaustive-deps
+   994:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1053:5  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
+  1103:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1155:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1186:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1197:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1261:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1301:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1328:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+  1376:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+  1445:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1459:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1516:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  1560:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1610:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1648:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1681:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1700:5  warning  React Hook useCallback has a missing dependency: 'panel'. Either include it or remove the dependency array                                          react-hooks/exhaustive-deps
+  1717:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  1951:6  warning  React Hook useEffect has a missing dependency: 'updateAppearance'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  1984:6  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
+  2026:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2097:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2136:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2196:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2224:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2264:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2278:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2284:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2291:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2303:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  2338:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2359:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2377:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  2553:6  warning  React Hook useEffect has missing dependencies: 'docSession.ref' and 'runCommand'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2573:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
+  2610:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
+  2673:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+
+D:\Iris\src\editor\DocEditor.tsx
+  659:6  warning  React Hook useEffect has missing dependencies: 'danglingLinks', 'docPath', 'headingNumbering', 'invalidLinks', 'linkViews', 'missingAssets', 'preserveRaw', 'readOnly', 'sourceMode', and 'text'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+
+✖ 45 problems (0 errors, 45 warnings)
+

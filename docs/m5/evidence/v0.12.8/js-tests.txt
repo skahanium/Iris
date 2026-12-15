@@ -1,0 +1,121 @@
+﻿date=2026-12-15T09:46:57Z
+head=4e8661f
+tree=ceb742a
+dirty=no
+command=pnpm test
+exit=0
+pnpm.exe : $ vitest run
+所在位置 D:\DeepSeek-TUI\npm-global\pnpm.ps1:14 字符: 3
++   & "$basedir/node_modules/pnpm/pnpm.exe"   $args
++   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ vitest run:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+ RUN  v5.1.1 D:/Iris
+
+ ✓ src/editor/__tests__/longformViews.test.ts (34 tests) 509ms
+ ✓ src/shell/__tests__/SettingsPanel.test.tsx (6 tests) 211ms
+ ✓ src/shell/__tests__/Modal.test.tsx (6 tests) 522ms
+ ✓ src/editor/__tests__/markerHide.test.ts (27 tests) 507ms
+   ✓ 长文档：后台解析完成后必须重建（v0.7.1 S4；审查 P1-3） (1)
+     ✓ 语法树身份变化时重扫：初始只解析前缀，解析补齐后远端标记才隐身 320ms
+ ✓ src/shell/__tests__/ExportDialog.test.tsx (15 tests) 403ms
+ ✓ src/shell/__tests__/ViewPane.test.tsx (20 tests) 889ms
+   ✓ ViewPane (20)
+     ✓ 键盘调整列宽并写 .iris 状态 331ms
+ ✓ src/shell/__tests__/FileTree.test.tsx (26 tests) 647ms
+ ✓ src/editor/__tests__/renderMermaid.test.ts (7 tests) 1629ms
+   ✓ mermaid 渲染封装（M3 S3） (7)
+     ✓ 真实渲染：flowchart → SVG 1530ms
+ ✓ src/__tests__/AppViewCommit.test.tsx (2 tests) 474ms
+ ✓ src/editor/__tests__/linkCompletion.test.ts (15 tests | 1 skipped) 1241ms
+ ✓ src/editor/__tests__/DocEditor.test.tsx (11 tests) 1071ms
+   ✓ DocEditor (11)
+     ✓ v0.11.20：DocEditor 装配下列表嵌套层级（`--li-depth`）与标记列 761ms
+ ✓ src/shell/__tests__/PropertiesPanel.test.tsx (12 tests) 207ms
+ ✓ src/editor/__tests__/longformDecor.test.ts (9 tests) 183ms
+stdout | src/shell/__tests__/fuzzy.test.ts > fuzzyFilter > 2k 路径全量评分 < 50ms（取 5 次最小值，压掉测试机噪声）
+2k 路径 ⌘P 全量评分 5 次最小耗时：8.46ms
+
+ ✓ src/editor/__tests__/blockIds.test.ts (35 tests) 174ms
+ ✓ src/shell/__tests__/fuzzy.test.ts (16 tests) 207ms
+ ✓ src/shell/__tests__/PathDialog.test.tsx (2 tests) 261ms
+ ✓ src/shell/__tests__/CommandPalette.test.tsx (11 tests) 154ms
+ ✓ src/shell/__tests__/UnifiedSearch.test.tsx (19 tests) 3342ms
+   ✓ UnifiedSearch（v0.11.19 统一搜索浮层） (19)
+     ✓ 查询变化后保留上一轮内容结果但标记过期；过期期间 Enter / 点击都不打开旧命中 349ms
+     ✓ ⌘⇧F 锚定：改写查询后游标仍回内容区首条——过期结果只作占位，新结果到达后 Enter 打开新命中 375ms
+     ✓ ⌘⇧F 锚定：改写后的查询没有内容命中时，游标退到文档区首行（不是被夹到末行） 384ms
+     ✓ 原筛选框语法并入文档区：tag: 精确成员、-词 排除、~词 子序列；纯语法查询不发起内容搜索 471ms
+ ✓ src/editor/__tests__/htmlBlocks.test.ts (11 tests) 108ms
+ ✓ src/editor/__tests__/tableViews.test.ts (19 tests) 222ms
+ ✓ src/editor/__tests__/listRender.test.ts (15 tests) 141ms
+ ✓ src/editor/__tests__/listIndent.test.ts (29 tests) 171ms
+ ✓ src/shell/__tests__/TopBar.test.tsx (10 tests) 181ms
+ ✓ src/shell/__tests__/ime.test.ts (1 test) 135ms
+ ✓ src/editor/__tests__/typography.test.ts (5 tests) 45ms
+ ✓ src/shell/__tests__/panelQueries.test.tsx (1 test) 81ms
+ ✓ src/editor/__tests__/linkDisplay.test.ts (15 tests) 196ms
+ ✓ src/shell/__tests__/BacklinksPanel.test.tsx (7 tests) 132ms
+ ✓ src/shell/__tests__/StatusBar.test.tsx (8 tests) 89ms
+ ✓ src/shell/__tests__/ConflictDialog.test.tsx (3 tests) 72ms
+ ✓ src/editor/__tests__/frontmatterFold.test.ts (10 tests) 91ms
+ ✓ src/editor/__tests__/longformViewsPerf.test.ts (2 tests) 88ms
+ ✓ src/__tests__/App.test.tsx (62 tests) 5368ms
+   ✓ App 导航守卫与关窗 (53)
+     ✓ 脏状态新建文档：确认取消则不调用 doc.create 769ms
+ ✓ src/editor/__tests__/blockGap.test.ts (13 tests) 88ms
+ ✓ src/editor/__tests__/longformDecorPerf.test.ts (1 test) 69ms
+ ✓ src/editor/__tests__/markerSpace.test.ts (10 tests) 58ms
+ ✓ src/shell/__tests__/Resizer.test.tsx (3 tests) 54ms
+ ✓ src/editor/__tests__/inlineCodeRanges.test.ts (4 tests) 70ms
+ ✓ src/editor/__tests__/blockIdsSyntaxFallback.test.ts (2 tests) 49ms
+ ✓ src/shell/__tests__/AppErrorBoundary.test.tsx (1 test) 51ms
+ ✓ src/shell/__tests__/bundledFonts.test.ts (5 tests) 25ms
+ ✓ src/editor/__tests__/irCorpus.test.ts (2 tests) 41ms
+ ✓ src/editor/__tests__/irSemantics.test.ts (9 tests) 14ms
+ ✓ src/editor/__tests__/tableGrid.test.ts (34 tests) 17ms
+ ✓ src/editor/__tests__/tableCellInline.test.ts (12 tests) 24ms
+ ✓ src/shell/__tests__/motion.test.ts (5 tests) 30ms
+ ✓ src/editor/__tests__/renderMermaidCache.test.ts (6 tests) 29ms
+ ✓ src/editor/__tests__/dialect.test.ts (102 tests) 21ms
+ ✓ src/shell/__tests__/appearance.test.ts (15 tests) 17ms
+ ✓ src/editor/__tests__/longform.test.ts (13 tests) 21ms
+ ✓ src/editor/__tests__/tableCorpus.test.ts (1 test) 13ms
+ ✓ src/editor/__tests__/edgeCases.test.ts (11 tests) 13ms
+ ✓ src/editor/__tests__/mathBlocks.test.ts (24 tests) 19ms
+ ✓ src/editor/__tests__/autosave.test.ts (14 tests) 12ms
+ ✓ src/shell/__tests__/keymap.test.ts (6 tests) 10ms
+ ✓ src/ipc/__tests__/commands.test.ts (9 tests) 8ms
+ ✓ src/editor/__tests__/linkHover.test.ts (2 tests) 6ms
+ ✓ src/editor/__tests__/markdownParser.test.ts (3 tests) 11ms
+ ✓ src/shell/__tests__/tree.test.ts (8 tests) 7ms
+ ✓ src/shell/__tests__/platform.test.ts (4 tests) 7ms
+ ✓ src/ipc/__tests__/exportAssets.test.ts (9 tests) 7ms
+ ✓ src/shell/__tests__/recentVaults.test.ts (8 tests) 5ms
+ ✓ src/shell/__tests__/backlinks.test.ts (6 tests) 5ms
+ ✓ src/shell/__tests__/viewNote.test.ts (7 tests) 4ms
+ ✓ src/shell/__tests__/properties.test.ts (10 tests) 7ms
+ ✓ src/shell/__tests__/navigation.test.ts (6 tests) 5ms
+ ✓ src/shell/__tests__/shortcutLabel.test.ts (3 tests) 7ms
+ ✓ src/editor/__tests__/corpusSchema.test.ts (4 tests) 4ms
+ ✓ src/editor/__tests__/dialectMatrix.test.ts (3 tests) 5ms
+ ✓ src/shell/__tests__/commandPaletteModel.test.ts (6 tests) 4ms
+ ✓ src/shell/__tests__/tabs.test.ts (6 tests) 4ms
+ ✓ src/shell/__tests__/outline.test.ts (4 tests) 3ms
+ ✓ src/shell/__tests__/copy.test.ts (3 tests) 3ms
+ ✓ src/shell/__tests__/prefs.test.ts (2 tests) 4ms
+ ✓ src/shell/__tests__/readonly.test.ts (2 tests) 3ms
+ ✓ src/editor/__tests__/listCorpus.test.ts (4 tests) 3ms
+ ✓ src/shell/__tests__/commandContext.test.ts (1 test) 2ms
+
+ Test Files  77 passed (77)
+      Tests  873 passed | 1 skipped (874)
+   Start at  17:46:58
+   Duration  15.73s (environment 75%, tests 12%, import 10%, transform 2%, setup 1%)
+
+Environment  jsdom was created 77 times · 127.24s total, 75% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
