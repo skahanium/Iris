@@ -131,7 +131,7 @@ pub fn is_md(rel: &str) -> bool {
 /// - `._*`：macOS AppleDouble 伴生文件（资源分叉），与同名文件成对出现，内容是二进制而
 ///   非 UTF-8。收进清单只会得到一个打不开的行 + 一条「解析错误」，故一律无视：既不读、
 ///   也不进索引、不进 `file_list`。
-/// - `.DS_Store`：macOS 目录元数据（`docs/m0/s3-index.md` §4.4 早已声明忽略，此前未实现）。
+/// - `.DS_Store`：macOS 目录元数据（`docs/spec.md` §2.2 扫描口径声明忽略）。
 ///
 /// **只跳 `._` 前缀，不是所有 `.` 开头的文件**：`.hidden.md` 这类隐藏笔记按既有口径收录
 /// （`scan_collects_md_and_skips_others` / `dot_file_md_is_watched_like_scan` 锁定该行为）。

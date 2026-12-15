@@ -2914,6 +2914,13 @@ impl Indexer {
                 let Some(rel_str) = crate::path::rel_path_string(rel) else {
                     continue;
                 };
+                // AppleDouble / `.DS_Store` 伴生文件：与 scan_vault / list_files 同口径跳过，
+                // 否则 `._x.md` 会以 parse_error 行漏进索引（v0.11.10 前缀对账遗漏此检查）。
+                if crate::path::is_ignored_file_name(
+                    rel_str.rsplit('/').next().unwrap_or(&rel_str),
+                ) {
+                    continue;
+                }
                 if !crate::path::is_md(&rel_str) {
                     continue;
                 }
@@ -3354,6 +3361,35 @@ mod tests {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .unwrap();
         rows.map(|r| r.unwrap()).collect()
+    }
+
+    /// `reconcile_prefix` 也必须跳过 AppleDouble / `.DS_Store`（v0.12.6 口径收口）。
+    ///
+    /// 此前 WalkDir 过滤只查 `is_md` 不查 `is_ignored_file_name`，`._x.md` 会以
+    /// parse_error 行漏进 documents 表——与 scan_vault / list_files / is_watched 的
+    /// 「一律跳过」口径相悖。
+    #[test]
+    fn reconcile_prefix_skips_appledouble_and_ds_store() {
+        let v = TempVault::new();
+        v.write("sub/a.md", "# a");
+        // AppleDouble 文件头（magic 0x00051607），非 UTF-8
+        v.write_bytes("sub/._x.md", b"\x00\x05\x16\x07");
+        v.write("sub/.DS_Store", "x");
+        v.write("sub/.dot-file.md", "# hidden");
+
+        let mut idx = Indexer::open(&v.root).unwrap();
+        idx.reconcile_prefix(&v.root, "sub", &mut |_, _| {}).unwrap();
+
+        let mut stmt = idx
+            .conn
+            .prepare_cached("SELECT path FROM documents ORDER BY path")
+            .unwrap();
+        let paths: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(paths, vec!["sub/.dot-file.md", "sub/a.md"]);
     }
 
     #[test]
