@@ -450,6 +450,7 @@ class Builder {
     this.computeEmbedStarts();
     if (!this.skipIris) this.scanIrisBlock();
     this.visitChildren(this.tree.topNode, null, null, new Set());
+    this.pushFootnoteTails();
     this.pushMathRangesInsideNodes();
     this.pushFootnoteBodies();
     this.pushDialectConstructs();
@@ -463,7 +464,7 @@ class Builder {
       fm.range !== null && node.from >= 0 && node.to <= fm.range.to;
     const visit = (node: TreeNode): void => {
       if (inFrontmatter(node)) return;
-      if (this.inFootnoteDefinition(node)) return;
+      if (this.skipFootnoteBoundary(node)) return;
       const name = node.type.name;
       if (name === "FencedCode" || name === "CodeBlock" || name === "InlineCode") {
         this.masks.push({ kind: "code", start: node.from, end: node.to });
@@ -523,7 +524,7 @@ class Builder {
       ) {
         return;
       }
-      if (this.inFootnoteDefinition(node)) return;
+      if (this.skipFootnoteBoundary(node)) return;
       if (node.type.name === "LinkReference") {
         let label = "";
         let url = "";
@@ -624,7 +625,7 @@ class Builder {
       ) {
         return;
       }
-      if (this.inFootnoteDefinition(node)) return;
+      if (this.skipFootnoteBoundary(node)) return;
       if (node.type.name === "Paragraph") {
         if (this.mathRanges.some((r) => r.kind === "math-block" && node.from >= r.from && node.to <= r.to)) {
           return;
@@ -725,6 +726,89 @@ class Builder {
       return value === "view";
     }
     return false;
+  }
+
+  /**
+   * 脚注定义块之后的 tail 重切（v0.12.11；闭合 ir-allowlist IR-ALLOW-1/2/3）。
+   *
+   * 顶层 Lezer 树在脚注定义边界处可能把定义行与后续 <4 列缩进/有序列表 tail 误并成
+   * 一个 LinkReference / Paragraph；这类顶层节点已在 visit/prepare 等处整体跳过。这里
+   * 从定义行之后（首个换行后的行首）到误解析节点末尾做一次子文档解析，用与
+   * `pushFootnoteBodies` 相同的 fragment Builder 映射回原文坐标。
+   *
+   * 坐标注意：Lezer 对带缩进的列表把行首空格算进 OrderedList/BulletList span，而
+   * comrak 的块 span 从列表标记起 → 列表构造起点裁到首个非空白字符（段落坐标本就不含
+   * 前导缩进，无需裁）。
+   */
+  private pushFootnoteTails(): void {
+    for (let child = this.tree.topNode.firstChild; child; child = child.nextSibling) {
+      if (!this.isFootnoteBoundaryNode(child)) continue;
+      const childEnd = this.blockEnd(child);
+      for (const r of this.footnoteRegions) {
+        if (!(child.from < r.to && child.to > r.from)) continue;
+        const nl = this.base.indexOf("\n", r.to);
+        if (nl < 0 || nl + 1 >= childEnd) continue;
+        const tailStart = nl + 1;
+        const tailText = this.base.slice(tailStart, childEnd);
+        if (!tailText.trim()) continue;
+        const tailTree = gfmParser.parse(tailText);
+        const tailMath = tailText.includes("$") ? findLongformRanges(tailText, tailTree) : [];
+        const fakeFrontmatter = {
+          text: tailText,
+          hasBom: false,
+          range: null,
+          unclosed: false,
+          begin: 0,
+        };
+        const fragment = new Builder(
+          tailText,
+          tailText,
+          0,
+          tailTree,
+          EMPTY_DIALECT,
+          tailMath,
+          fakeFrontmatter,
+          0,
+          {
+            skipIris: true,
+            skipReferenceDefinitions: true,
+            skipBlockIds: true,
+            seedRefMap: this.refMap,
+          },
+        );
+        const model = fragment.build();
+        const baseIndex = this.constructs.length;
+        for (const c of model.constructs) {
+          let start = tailStart + c.start_utf16;
+          let end = tailStart + c.end_utf16;
+          if (c.id === "list_bullet" || c.id === "list_ordered") {
+            while (start < end && (this.base[start] === " " || this.base[start] === "\t")) {
+              start += 1;
+            }
+          }
+          this.constructs.push({
+            id: c.id,
+            start,
+            end,
+            owner: c.owner === null ? null : c.owner + baseIndex,
+            payload: c.payload,
+          });
+        }
+        for (const m of model.masks) {
+          this.masks.push({
+            kind: m.kind,
+            start: tailStart + m.start_utf16,
+            end: tailStart + m.end_utf16,
+          });
+        }
+        // tail 内公式已由 fragment 产出；避免父层 `pushMathRangesInsideNodes` 再补一份。
+        for (const mr of this.mathRanges) {
+          if (mr.from >= tailStart && mr.to <= childEnd) {
+            this.seenMath.add(`${mr.kind}:${mr.from}:${mr.to}`);
+          }
+        }
+      }
+    }
   }
 
   private pushFootnoteBodies(): void {
@@ -917,7 +1001,7 @@ class Builder {
   ): void {
     const fm = this.frontmatter;
     if (fm.range && node.from >= 0 && node.to <= fm.range.to) return;
-    if (this.inFootnoteDefinition(node)) return;
+    if (this.skipFootnoteBoundary(node)) return;
     const name = node.type.name;
     const isParagraph = name === "Paragraph";
     const isHeading = /^(ATXHeading[1-6]|SetextHeading[12])$/.test(name);
@@ -1238,6 +1322,27 @@ class Builder {
 
   private inFootnoteDefinition(node: TreeNode): boolean {
     return this.footnoteRegions.some((r) => node.from >= r.from && node.to <= r.to);
+  }
+
+  /**
+   * 顶层节点与某脚注定义区间**部分重叠**（既不完全在区间内，也不是完全在区间外）：
+   * Lezer 在 `[^n]:` 空首行/有序列表起头等边缘不会按 comrak 的 FootnoteDefinition
+   * 边界重切顶层树（IR-ALLOW-1/2/3）。这类顶层节点整体跳过，由 `pushFootnoteTails`
+   * 按定义块之后的 tail 重新解析；完全在定义区间内的节点仍按旧口径跳过。
+   */
+  private isFootnoteBoundaryNode(node: TreeNode): boolean {
+    if (node.parent?.type.name !== "Document") return false;
+    // 只有「起点落在定义区间内、终点越过区间末尾」的顶层节点才是 Lezer 未按
+    // FootnoteDefinition 边界重切的误并节点（如 `[^n]:` 空首行后跟缩进 tail 被并成
+    // 一个 LinkReference/Paragraph）。**包含**脚注定义的正常容器（如 Blockquote
+    // 0..30 包住 footnote 13..30、`> 正文` 在区间之前）不算，不能整块跳过。
+    return this.footnoteRegions.some(
+      (r) => node.from >= r.from && node.from < r.to && node.to > r.to,
+    );
+  }
+
+  private skipFootnoteBoundary(node: TreeNode): boolean {
+    return this.inFootnoteDefinition(node) || this.isFootnoteBoundaryNode(node);
   }
 
   private pushMathWithin(from: number, to: number, owner: number | null): void {

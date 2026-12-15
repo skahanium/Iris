@@ -19,7 +19,7 @@ const commands: CommandDescriptor[] = [
     shortcut: "Cmd+O",
     when: null,
     params: [],
-    cancelable: false,
+    cancelable: false, long_running: false,
   },
   {
     id: "editor.focusMode",
@@ -30,7 +30,7 @@ const commands: CommandDescriptor[] = [
     shortcut: null,
     when: null,
     params: [],
-    cancelable: false,
+    cancelable: false, long_running: false,
   },
   {
     id: "index.rebuild",
@@ -41,7 +41,7 @@ const commands: CommandDescriptor[] = [
     shortcut: null,
     when: null,
     params: [],
-    cancelable: false,
+    cancelable: false, long_running: false,
   },
 ];
 

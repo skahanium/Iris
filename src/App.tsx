@@ -3185,6 +3185,15 @@ export default function App() {
                           })
                       : undefined
                   }
+                  onPerfPaint={
+                    testRef.current?.perf
+                      ? (ms) =>
+                          void testMarker("perf_paint", {
+                            ms,
+                            source: "event_timing",
+                          })
+                      : undefined
+                  }
                   onLongformRendered={
                     testRef.current?.hook
                       ? (counts) => void testMarker("longform_rendered", counts)

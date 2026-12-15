@@ -133,7 +133,7 @@ function router(name: string, args: Record<string, unknown>): unknown {
           shortcut: null,
           when: null,
           params: [],
-          cancelable: false,
+          cancelable: false, long_running: false,
         },
         {
           id: "view.addRow",
@@ -144,7 +144,7 @@ function router(name: string, args: Record<string, unknown>): unknown {
           shortcut: null,
           when: null,
           params: [{ name: "viewPath", type_name: "string", required: true }],
-          cancelable: false,
+          cancelable: false, long_running: false,
         },
       ];
     case "command_execute": {

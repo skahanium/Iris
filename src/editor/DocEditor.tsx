@@ -15,6 +15,7 @@ import {
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { searchKeymap, search } from "@codemirror/search";
 import { markdown } from "@codemirror/lang-markdown";
+import { observeKeydownPaint } from "./perfPaint";
 import { GFM } from "@lezer/markdown";
 import {
   blockIdExtension,
@@ -83,6 +84,8 @@ export interface DocEditorProps {
   onPerf?: (ms: number) => void;
   /** 测试构建专用：keydown → double-rAF（帧预算代理，不是 paint；见 hardening.md）。 */
   onPerfFrame?: (ms: number) => void;
+  /** 测试构建专用：keydown → 下一次绘制（Event Timing API，B40 真实 paint）。 */
+  onPerfPaint?: (ms: number) => void;
   /** 测试构建专用：长文组件渲染稳定后的计数（E1 渲染证据的机器断言来源）。 */
   onLongformRendered?: (counts: LongformRenderCounts) => void;
   /** 测试构建专用：长文组件（S4）渲染稳定后的计数（E1 渲染证据的机器断言来源）。 */
@@ -467,6 +470,7 @@ export function DocEditor({
   onReady,
   onPerf,
   onPerfFrame,
+  onPerfPaint,
   onLongformRendered,
   onLongformViewsRendered,
   onSyntaxRendered,
@@ -480,6 +484,8 @@ export function DocEditor({
   const onReadyRef = useRef(onReady);
   const onPerfRef = useRef(onPerf);
   const onPerfFrameRef = useRef(onPerfFrame);
+  const onPerfPaintRef = useRef(onPerfPaint);
+  const paintEnabled = onPerfPaint !== undefined;
   const keyAtRef = useRef<number | null>(null);
   const compositionStartRef = useRef<string | null>(null);
   const onCopyBlockLinkRef = useRef(onCopyBlockLink);
@@ -490,6 +496,7 @@ export function DocEditor({
   onReadyRef.current = onReady;
   onPerfRef.current = onPerf;
   onPerfFrameRef.current = onPerfFrame;
+  onPerfPaintRef.current = onPerfPaint;
   const onLongformRef = useRef(onLongformRendered);
   onLongformRef.current = onLongformRendered;
   const onLongformViewsRef = useRef(onLongformViewsRendered);
@@ -499,6 +506,12 @@ export function DocEditor({
   onCopyBlockLinkRef.current = onCopyBlockLink;
   onSelectionChangeRef.current = onSelectionChange;
   onCompletionOpenRef.current = onCompletionOpen;
+
+  // B40：只有测试构建传入 onPerfPaint 时才挂 Event Timing observer（生产零 observer）。
+  useEffect(() => {
+    if (!paintEnabled) return;
+    return observeKeydownPaint((ms) => onPerfPaintRef.current?.(ms)) ?? undefined;
+  }, [paintEnabled]);
 
   useEffect(() => {
     if (!host.current) return;

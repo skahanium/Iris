@@ -200,8 +200,10 @@ PY
 )"
 echo "$P95_LINE"
 
-# 帧预算代理（keydown → double-rAF）：仅作趋势，不是 keydown→paint；B40 仍开。
-# 不参与 --strict 断言，避免用代理冒充 spec §4.2 的帧预算。
+# 帧预算代理（keydown → double-rAF）：仅作趋势，不是 keydown→paint。
+# v0.12.11 / B40：真实 keydown→paint 由页面 Event Timing API（name=keydown 的 event
+# entry.duration）另记于 paint_p95_ms；两者都不参与 --strict（spec §4.2 目标线，只
+# 记录趋势），也不得互相冒充。
 FRAME_LINE="$(python3 - "$EV2/markers.jsonl" <<'PY'
 import json,sys
 vals=[]
@@ -218,6 +220,24 @@ else:
 PY
 )" || FRAME_LINE="frame_proxy_p95_ms=unavailable samples=0 proxy=keydown_double_rAF"
 echo "$FRAME_LINE"
+
+# B40 · 真实 keydown→paint（Event Timing API；durationThreshold=16ms，仅上报 ≥16ms）。
+PAINT_LINE="$(python3 - "$EV2/markers.jsonl" <<'PY'
+import json,sys
+vals=[]
+for line in open(sys.argv[1],encoding="utf-8"):
+    v=json.loads(line)
+    if v.get("step")=="perf_paint" and isinstance(v.get("data"),dict) and "ms" in v["data"]:
+        vals.append(float(v["data"]["ms"]))
+if vals:
+    vals.sort()
+    p95=vals[int((len(vals)-1)*0.95)]
+    print(f"paint_p95_ms={p95:.2f} samples={len(vals)} source=event_timing")
+else:
+    print("paint_p95_ms=unavailable samples=0 source=event_timing")
+PY
+)" || PAINT_LINE="paint_p95_ms=unavailable samples=0 source=event_timing"
+echo "$PAINT_LINE"
 
 P95="${P95_LINE#keystroke_p95_ms=}"
 P95="${P95%% *}"
@@ -260,6 +280,7 @@ cold_start_input_ms=$COLD_MS
 memory_rss_kb=$MEM_KB
 $P95_LINE
 $FRAME_LINE
+$PAINT_LINE
 
 已知偏差（v0.11.7 记录，勿在比较时忽略）：
   input_inject_delay_ms=50
@@ -269,11 +290,12 @@ $FRAME_LINE
   memory_sampling=启动后 0.2s 的进程树 RSS
     不是稳态值——此刻缓存尚冷。600MB 预算（spec §4.1）在此口径下判定。
   keystroke_p95 = keydown 到 rAF（输入延迟，spec §4.1 硬门槛 <50ms）
-    **不是** spec §4.2 的 16ms 帧预算（keydown 到 paint）——后者目前只有下行的
-    double-rAF 代理，真实 paint 仍无采样；两者按 spec §4.2 禁止互相替代。
-  frame_proxy_p95_ms = keydown 到 double-rAF（帧预算代理，仅供趋势；不是 paint）
-    真实 keydown→paint 需 WebView2 CDP trace / WKWebView Timelines；B40 在拿到真实 paint
-    证据前保持开启，不得把 frame_proxy 当作帧预算达标。
+    **不是** spec §4.2 的 16ms 帧预算（keydown 到 paint）；两者按 spec §4.2 禁止互相替代。
+  frame_proxy_p95_ms = keydown 到 double-rAF（帧预算趋势代理；不是 paint，不能拿来判 16ms）
+  paint_p95_ms = keydown 到下一次绘制（Event Timing API，B40；source=event_timing）
+    durationThreshold=16ms（规范最小值）：只上报 duration ≥16ms 的 keydown，故它是有
+    下限的趋势值，不是全量分布；§4.2 目标线只记录趋势、不阻断（--strict 不判它）。
+    WebKit 不支持 Event Timing 时会输出 unavailable samples=0，不得用 frame_proxy 冒充。
   冷启动 vault 为 gen-vault.mjs 生成的 2k 真实形状语料（links=${LINKS}）；
   输入延迟 vault 为其中 1 篇 3 万字长文（含公式 / 表格 / mermaid / callout / 脚注）。
 
