@@ -1,8 +1,8 @@
 Iris 门禁原始输出（v0.12.7 · commit 层）
-date=2026-12-15T08:10:47Z
+date=2026-12-15T08:18:44Z
 branch=branch-v0.12.7
-head=3d8b976
-tree=dcaca57
+head=2713b0d
+tree=ac21d3f
 dirty=no
 rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
 node=v26.12.1
@@ -14,7 +14,7 @@ $ cargo fmt --check
 
 === cargo clippy ===
 $ cargo clippy -p iris-core --locked --all-targets -- -D warnings
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.50s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.26s
 --- cargo clippy: PASS（零 warning）
 
 === pnpm install ===
@@ -23,7 +23,7 @@ $ pnpm install --frozen-lockfile
 ✓ Lockfile passes supply-chain policies
 · Lockfile is up to date, resolution step is skipped
 
-Done in 160ms using pnpm v12.26.0
+Done in 136ms using pnpm v12.26.0
 --- pnpm install: PASS
 
 === check-version 自检 ===
