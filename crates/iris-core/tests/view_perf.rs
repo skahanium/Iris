@@ -377,10 +377,15 @@ fn view_query_backlinks_20k_p50_p95() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// 20k 首次打开（对账）与全量 verify 基线（M5.5 B0）。
+/// 20k 首开、已有索引重开、全量 verify 与 rebuild 基线（M5.5 B0）。
 ///
-/// 现有 20k 视图测试把 `open_vault` 折进 `index=`；本用例单独输出首开/对账与
-/// verify 耗时，给 B3（首开批处理）提供 before/after 口径。只记录观测，不设硬断言。
+/// 现有 20k 视图测试把 `open_vault` 折进 `index=`；本用例单独输出：
+/// - 空索引首开（首次填充，`open_vault` 内走 reconcile）；
+/// - 已有索引重开（同一 vault，新 Session，走 reconcile）；
+/// - 全量 verify；
+/// - 显式 `rebuild_index`（页面缓存已被前几步预热，不是冷盘口径）。
+///
+/// 给 B3（首开批处理 / reconcile）提供 before/after 口径。只记录观测，不设硬断言。
 #[test]
 #[ignore = "20k 首开/verify 基线；由 scripts/perf-views.sh --full 或显式运行"]
 fn open_20k_and_verify_baseline() {
@@ -389,14 +394,24 @@ fn open_20k_and_verify_baseline() {
     let started = Instant::now();
     let mut session = Session::new();
     session.open_vault(root.to_str().unwrap()).unwrap();
-    let open_ms = started.elapsed();
+    let first_open = started.elapsed();
     let status = session.index_status().unwrap();
     let verify_started = Instant::now();
     let verified = session.verify_index().unwrap();
-    let verify_ms = verify_started.elapsed();
+    let verify = verify_started.elapsed();
+    drop(session);
+
+    let reopen_started = Instant::now();
+    let mut reopened = Session::new();
+    reopened.open_vault(root.to_str().unwrap()).unwrap();
+    let existing_open = reopen_started.elapsed();
+    let rebuild_started = Instant::now();
+    let rebuilt = reopened.rebuild_index().unwrap();
+    let rebuild = rebuild_started.elapsed();
     eprintln!(
-        "open_20k={open_ms:?} verify_20k={verify_ms:?} docs={} blocks={} verified_docs={}",
-        status.docs, status.blocks, verified.verified_docs
+        "open_20k_first={first_open:?} open_20k_existing={existing_open:?} verify_20k={verify:?} rebuild_20k={rebuild:?} docs={} blocks={} verified_docs={} rebuilt_docs={}",
+        status.docs, status.blocks, verified.verified_docs, rebuilt.docs
     );
+    drop(reopened);
     let _ = fs::remove_dir_all(&root);
 }
