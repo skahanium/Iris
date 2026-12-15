@@ -1,8 +1,8 @@
 Iris 门禁原始输出（v0.12.9 · commit 层）
-date=2026-12-15T13:51:29Z
+date=2026-12-15T15:04:00Z
 branch=branch-v0.12.9
-head=f5b8081
-tree=9fc2854
+head=98e697c
+tree=dd3481f
 dirty=no
 rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
 node=v26.15.0
@@ -14,8 +14,7 @@ $ cargo fmt --check
 
 === cargo clippy ===
 $ cargo clippy -p iris-core --locked --all-targets -- -D warnings
-    Checking iris-core v0.12.9 (/Users/skahanium/Iris/crates/iris-core)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 25.66s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.58s
 --- cargo clippy: PASS（零 warning）
 
 === pnpm install ===
@@ -24,7 +23,7 @@ $ pnpm install --frozen-lockfile
 ✓ Lockfile passes supply-chain policies
 · Lockfile is up to date, resolution step is skipped
 
-Done in 81ms using pnpm v12.26.0
+Done in 92ms using pnpm v12.26.0
 --- pnpm install: PASS
 
 === check-version 自检 ===
@@ -147,7 +146,8 @@ $ bash /Users/skahanium/Iris/scripts/check-boundaries.sh --self-test
 自检通过：R6 已登记条目放行 放行正确
 自检通过：R6 shell→editor 未登记 被正确拦截
 自检通过：R7 未登记的语法识别入口 被正确拦截
-自检通过：R7 已登记入口放行 放行正确
+自检通过：R7 旧白名单已清零（typography 再 parse 失败） 被正确拦截
+自检通过：R7 editorModel 不得成为第二解析入口 被正确拦截
 自检通过：R7 syntaxTree 未登记 被正确拦截
 自检通过：R7 测试文件豁免 放行正确
 自检通过：R7 ensureSyntaxTree 未登记 被正确拦截
