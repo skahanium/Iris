@@ -66,10 +66,22 @@ jobs:
         id: tier
         run: |
           if [ "${{ github.event.inputs.force_behavior }}" = "true" ]; then
-            behavior="$(bash scripts/lib/changed-tier.sh --force)"
+            behavior_line="$(bash scripts/lib/changed-tier.sh --force)"
           else
-            behavior="$(bash scripts/lib/changed-tier.sh --base "${{ github.event.before }}")"
+            behavior_line="$(bash scripts/lib/changed-tier.sh --base "${{ github.event.before }}")"
           fi
+          # changed-tier.sh 的 stdout 是可直接写 GITHUB_OUTPUT 的 behavior=true|false。
+          # 自变更集路由引入（2c79acd）以来，这里曾把整行当裸布尔再拼前缀，
+          # 得到 behavior=behavior=true，条件恒为 false，行为层从未被路由到（G21）。
+          # 按合约解析并 fail-closed。
+          case "$behavior_line" in
+            behavior=true) behavior=true ;;
+            behavior=false) behavior=false ;;
+            *)
+              echo "changed-tier.sh 输出不符合 behavior=true|false 合约：${behavior_line:-<空>}" >&2
+              exit 1
+              ;;
+          esac
           echo "behavior=${behavior}" >> "$GITHUB_OUTPUT"
           if [ "$behavior" != "true" ]; then
             {
