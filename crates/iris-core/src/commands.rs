@@ -28,6 +28,9 @@ pub struct CommandDescriptor {
     pub params: Vec<ParamSpec>,
     /// 是否可取消（M0 全部 false；S11 起 API 全异步可取消）
     pub cancelable: bool,
+    /// 长任务执行元数据（v0.12.11 / B4 / ADR-0049）：`true` 表示该命令的慢工作
+    /// 可在 session 锁外执行（IPC 只按本字段分派，不再维护 `LONG_OPS` 名单）。
+    pub long_running: bool,
 }
 
 /// 命令可用性谓词（S4 §4.1）。
@@ -138,6 +141,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: None,
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "app.openSettings".into(),
@@ -150,6 +154,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: None,
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "app.openVault".into(),
@@ -161,6 +166,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: None,
             params: vec![param("path", "string", true)],
             cancelable: false,
+            long_running: true,
         },
         CommandDescriptor {
             id: "doc.create".into(),
@@ -176,6 +182,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("content", "string", false),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "folder.create".into(),
@@ -190,6 +197,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("name", "string", true),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "doc.openQuickly".into(),
@@ -201,6 +209,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasVault),
             params: vec![param("query", "string", false)],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "search.fullText".into(),
@@ -216,6 +225,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("limit", "number", false),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "doc.rename".into(),
@@ -230,6 +240,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("newName", "string", true),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "doc.move".into(),
@@ -244,6 +255,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("newFolder", "string", true),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "links.rewrite".into(),
@@ -258,6 +270,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("newPath", "string", true),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "doc.save".into(),
@@ -273,6 +286,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("expectedHash", "string", true),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "doc.reload".into(),
@@ -284,6 +298,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![param("path", "string", true)],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "editor.toggleSource".into(),
@@ -295,6 +310,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "link.insert".into(),
@@ -311,6 +327,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("text", "string", false),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "block.copyLink".into(),
@@ -326,6 +343,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("sourceDoc", "string", false),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "block.freeze".into(),
@@ -340,6 +358,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("address", "string", true),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "panel.toggleBacklinks".into(),
@@ -351,6 +370,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "property.set".into(),
@@ -367,6 +387,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("expectedHash", "string", true),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "view.state".into(),
@@ -384,6 +405,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("collapse", "object", false),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "view.create".into(),
@@ -399,6 +421,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("row_type", "string", false),
             ],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "view.addRow".into(),
@@ -410,6 +433,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasVault),
             params: vec![param("viewPath", "string", true)],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "index.rebuild".into(),
@@ -421,6 +445,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasIndex),
             params: vec![],
             cancelable: false,
+            long_running: true,
         },
         CommandDescriptor {
             id: "index.verify".into(),
@@ -432,6 +457,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasIndex),
             params: vec![],
             cancelable: false,
+            long_running: true,
         },
         CommandDescriptor {
             id: "export.docx".into(),
@@ -449,6 +475,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("numbering", "boolean", false),
             ],
             cancelable: false,
+            long_running: true,
         },
         CommandDescriptor {
             id: "export.pdf".into(),
@@ -466,6 +493,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("numbering", "boolean", false),
             ],
             cancelable: false,
+            long_running: true,
         },
         CommandDescriptor {
             id: "export.typst".into(),
@@ -483,6 +511,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 param("numbering", "boolean", false),
             ],
             cancelable: false,
+            long_running: true,
         },
         // M3 S5 表格组件（commands.md M3 登记）：内核无 UI，一律返回宿主意图，
         // 由表格组件重写表块字节（spec §2.7 升格/降格，合并不丢）。
@@ -496,6 +525,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "table.splitCell".into(),
@@ -507,6 +537,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "table.insertRowAbove".into(),
@@ -518,6 +549,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "table.insertRowBelow".into(),
@@ -529,6 +561,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "table.deleteRow".into(),
@@ -540,6 +573,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "table.insertColLeft".into(),
@@ -551,6 +585,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "table.insertColRight".into(),
@@ -562,6 +597,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         CommandDescriptor {
             id: "table.deleteCol".into(),
@@ -573,6 +609,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
         // M4 新能力面（commands.md M4 登记）：物理删除笔记。
         CommandDescriptor {
@@ -592,6 +629,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             // 同步不可逆操作：execute 里 remove_file 之后才返回，不存在可取消窗口。
             // 标 true 等于向未来的插件 SDK 承诺一个不存在的取消点（v0.11.4 订正）。
             cancelable: false,
+            long_running: false,
         },
         // M4 新能力面（commands.md M4 登记）：专注模式，宿主布局意图。
         CommandDescriptor {
@@ -604,6 +642,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
             cancelable: false,
+            long_running: false,
         },
     ]
 }
@@ -961,15 +1000,12 @@ pub fn execute(
         }
         // M3 S2 导出（commands.md M3 冻结）：assets 为 mermaid SVG 资源（可选）。
         "export.docx" | "export.pdf" | "export.typst" => {
-            let doc = str_param(&params, "doc")?;
-            validate_md_path(doc)?;
-            let dest = str_param(&params, "dest")?;
-            let assets = parse_export_assets(&params)?;
-            // v0.8.0：numbering 可选布尔；缺省 false。类型错 → INVALID_PARAMS，
-            // 不得静默视为缺省（commands.md「约定」）。
-            let numbering = bool_param(&params, "numbering")?.unwrap_or(false);
+            // v0.12.11 / B4：参数解析抽成 `export_args`，IPC 长任务路径（锁外执行）
+            // 与 commands::execute 共用同一校验，避免两套口径。
+            let args = export_args(&params)?;
             let format = id.rsplit('.').next().unwrap_or_default();
-            let (path, format) = session.export_doc(doc, dest, format, assets, numbering)?;
+            let (path, format) =
+                session.export_doc(&args.doc, &args.dest, format, args.assets, args.numbering)?;
             Ok(serde_json::json!({ "path": path, "format": format }))
         }
         _ => Err(CoreError::NotImplemented),
@@ -997,6 +1033,30 @@ fn optional_str<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, Cor
         None | Some(Value::Null) => Ok(None),
         Some(value) => value.as_str().map(Some).ok_or(CoreError::InvalidParams),
     }
+}
+
+/// `export.*` 的参数（v0.12.11 / B4：commands::execute 与 IPC 锁外长任务路径共用）。
+pub struct ExportArgs {
+    pub doc: String,
+    pub dest: String,
+    pub assets: Vec<crate::export::ExportAsset>,
+    pub numbering: bool,
+}
+
+/// 解析并校验导出参数：doc/dest 必填、doc 必须是合法 md 路径、assets 可缺省、
+/// numbering 可选布尔（类型错 → INVALID_PARAMS，不静默视为缺省）。
+pub fn export_args(params: &Value) -> Result<ExportArgs, CoreError> {
+    let doc = str_param(params, "doc")?.to_string();
+    validate_md_path(&doc)?;
+    let dest = str_param(params, "dest")?.to_string();
+    let assets = parse_export_assets(params)?;
+    let numbering = bool_param(params, "numbering")?.unwrap_or(false);
+    Ok(ExportArgs {
+        doc,
+        dest,
+        assets,
+        numbering,
+    })
 }
 
 /// `assets?: [{key, svg}]`（commands.md M3 冻结）：缺省空；类型错 `INVALID_PARAMS`。
@@ -2402,6 +2462,39 @@ mod tests {
         .unwrap();
         assert_eq!(doc["text"], "hello");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// v0.12.11 / B4：长任务执行元数据。IPC 只按 `long_running` 分派（ADR-0049），
+    /// 名单必须准确覆盖 index.rebuild/verify、export.* 与 app.openVault。
+    #[test]
+    fn long_running_metadata_declares_exact_slow_commands() {
+        let mut ids: Vec<&str> = registry()
+            .iter()
+            .filter(|d| d.long_running)
+            .map(|d| d.id.as_str())
+            .collect();
+        ids.sort();
+        assert_eq!(
+            ids,
+            vec![
+                "app.openVault",
+                "export.docx",
+                "export.pdf",
+                "export.typst",
+                "index.rebuild",
+                "index.verify",
+            ],
+            "long_running 元数据只能声明真正走锁外/分片执行的慢命令"
+        );
+        for d in registry() {
+            if d.long_running {
+                assert!(
+                    !d.cancelable,
+                    "{} 尚无取消点，cancelable 必须为 false",
+                    d.id
+                );
+            }
+        }
     }
 
     /// ts-rs 导出：`cargo test` 生成 `src/ipc/bindings/`，供前端 typecheck。

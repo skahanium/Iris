@@ -379,34 +379,29 @@ fn process_batch(
         sink(KernelEvent::DocsChanged);
     }
     if any_reconcile {
-        let result = {
+        // v0.12.11 / B4：reconcile 仍在 index 锁内跑，但进度事件经转发线程 emit
+        // （不再在持 index 锁时调 sink）。
+        let result = crate::event::with_progress_forwarder(sink.clone(), |progress| {
             let mut idx = match index.lock() {
                 Ok(i) => i,
                 Err(e) => {
-                    sink(KernelEvent::IndexError {
-                        rel_path: String::new(),
-                        message: format!("索引锁损坏：{e}"),
-                    });
-                    return;
+                    return Err(CoreError::Internal(format!("索引锁损坏：{e}")));
                 }
             };
             // v0.11.10：全量优先（need_rescan 时前缀对账不够）；否则逐前缀。
-            let mut progress = |done: usize, total: usize| {
-                sink(KernelEvent::IndexProgress { done, total });
-            };
             if needs_full_reconcile {
-                idx.reconcile_all(root, &mut progress)
+                idx.reconcile_all(root, progress)
             } else {
                 let mut last = Err(CoreError::Internal("前缀对账未执行".into()));
                 for prefix in &reconcile_prefixes {
-                    last = idx.reconcile_prefix(root, prefix, &mut progress);
+                    last = idx.reconcile_prefix(root, prefix, progress);
                     if last.is_err() {
                         break;
                     }
                 }
                 last
             }
-        };
+        });
         match result {
             Ok(status) => {
                 sink(KernelEvent::IndexReady {

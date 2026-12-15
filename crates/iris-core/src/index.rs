@@ -235,7 +235,7 @@ const VERIFY_BUDGET: Option<std::time::Duration> = Some(std::time::Duration::fro
 /// 事务持锁过久（本版 index 锁在重建期间全程持有，批大小不影响读路径的阻塞时长，因为
 /// 读本来就要等重建结束），批太小则 commit 数降不下来。200 是「20k → 100 次 commit」
 /// 与「单批内存峰值（200 篇 ParsedInput）」的折中。
-const BATCH_FILES: usize = 200;
+pub(crate) const BATCH_FILES: usize = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IndexStatus {
@@ -2828,30 +2828,40 @@ impl Indexer {
         batch_files: usize,
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<(), CoreError> {
-        use rayon::prelude::*;
-        let root_str = root.to_string_lossy().to_string();
         for chunk in docs.chunks(batch_files.max(1)) {
-            let inputs: Vec<ParsedInput> = chunk
-                .par_iter()
-                .map(|doc| parse_one(root, &doc.rel_path))
-                .collect();
-            self.index_parsed_batch(&root_str, &inputs)?;
-            self.done = self.done.saturating_add(chunk.len());
+            let (done, total) = self.rebuild_apply_chunk(root, chunk)?;
             // v0.12.10：进度终点用 `self.total`（reconcile 的批阶段从「未变更篇数」起算、
             // 总数仍是全部文档）；rebuild 先设 self.total=docs.len()，行为不变。
-            if self.done.is_multiple_of(50) || self.done == self.total {
-                progress(self.done, self.total);
+            if done.is_multiple_of(50) || done == total {
+                progress(done, total);
             }
         }
         Ok(())
     }
 
-    /// 全量重建：清空三表，扫描全部 `.md` 逐文件索引；每 50 个回调进度。
-    pub fn rebuild(
+    /// 并行 parse 一批文档 + 单事务写入（v0.12.11 / B4 抽出）。
+    ///
+    /// 供 `rebuild_index_with` 在**每批之间释放 index 锁**：调用方锁内只做本批，锁外
+    /// 发进度/让出；也供 `write_batches`（reconcile 批路径）复用。返回 `(done, total)`。
+    pub fn rebuild_apply_chunk(
         &mut self,
         root: &Path,
-        progress: &mut dyn FnMut(usize, usize),
-    ) -> Result<IndexStatus, CoreError> {
+        chunk: &[DocMeta],
+    ) -> Result<(usize, usize), CoreError> {
+        use rayon::prelude::*;
+        let root_str = root.to_string_lossy().to_string();
+        let inputs: Vec<ParsedInput> = chunk
+            .par_iter()
+            .map(|doc| parse_one(root, &doc.rel_path))
+            .collect();
+        self.index_parsed_batch(&root_str, &inputs)?;
+        self.done = self.done.saturating_add(chunk.len());
+        Ok((self.done, self.total))
+    }
+
+    /// 全量重建第一段：扫描 + 清表 + 设进度基数（v0.12.11 / B4）。返回文档清单，
+    /// 后续由调用方逐批调用 `rebuild_apply_chunk` 并在批间释放 index 锁。
+    pub fn rebuild_prepare(&mut self, root: &Path) -> Result<Vec<DocMeta>, CoreError> {
         let info = crate::vault::scan_vault(root)?;
         // 外部内容 FTS 索引不随 blocks 删除自动清空；先 delete-all，
         // 再由 index_file 按新 rowid 逐块写入，避免全量 replay 二次分词。
@@ -2878,29 +2888,32 @@ impl Indexer {
         let total = info.docs.len();
         self.total = total;
         self.done = 0;
+        Ok(info.docs)
+    }
 
-        // v0.11.10：并行 parse（纯函数）+ 分批串行写。
-        //
-        // 此前 `index_file` 逐篇串行：读 + blake3 + UTF-8 + parse_doc + properties::parse
-        // 全在单核上，而它们是字节的纯函数。20k 语料约 770 万块，parse 是主导 CPU 成本。
-        // 现在 parse 走 rayon（8 核约 8×），**写入保持串行**（单 SQLite 连接）。
-        //
-        // 分批提交：20k 文件 = 2 万次 commit → 100 次。
-        self.write_batches(root, &info.docs, BATCH_FILES, progress)?;
+    /// 全量重建第三段：归还空闲页 + 截断 WAL + 返回 status（v0.12.11 / B4）。
+    pub fn rebuild_finish(&mut self) -> Result<IndexStatus, CoreError> {
         self.invalidate_view_rows();
-        // v0.11.10：**不再**在此跑 `resolve_all_links()`（O(全库链接) × ~5 条 SQL，
-        // 20k/20 万条 ≈ 5.6s）。
-        //
-        // 跨批链接已由 `index_parsed_batch` 的批末 `resolve_link_ids` 覆盖：一条链接 L
-        // （源 S、目标 T）会被 S 所在批的 `link_ids_for_source` 与 T 所在批的
-        // `link_ids_for_target_doc` 各收集一次；后落地的那个批次解析时双方都已存在，
-        // 终态正确。`cross_batch_links_resolve_without_full_pass` 用环形语料 + 批大小 3
-        // （跨 4 批）验证了这一点：去掉本行后全部不变量仍成立，而去掉批末校正会红 22 条。
         // v0.11.8：全量重建后归还空闲页（阈值见 maybe_incremental_vacuum）。
         self.maybe_incremental_vacuum();
         // v0.11.10：批量提交让 WAL 停在历史高水位（实测 20k 约 89MB），重建后截断。
         self.checkpoint_truncate();
         Ok(self.status())
+    }
+
+    /// 全量重建：清空三表，扫描全部 `.md` 逐文件索引；每 50 个回调进度。
+    ///
+    /// v0.12.11 / B4：组合 `rebuild_prepare` + `write_batches` + `rebuild_finish`；
+    /// IPC 长任务路径改在 `session::rebuild_index_with` 逐批拿锁，批间释放 index 锁。
+    pub fn rebuild(
+        &mut self,
+        root: &Path,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<IndexStatus, CoreError> {
+        let docs = self.rebuild_prepare(root)?;
+        // v0.11.10：并行 parse（纯函数）+ 分批串行写；分批提交：20k 文件 = 2 万次 commit → 100 次。
+        self.write_batches(root, &docs, BATCH_FILES, progress)?;
+        self.rebuild_finish()
     }
 
     /// 前缀对账（v0.11.10）：只对账某个目录下的文档。
@@ -2973,16 +2986,17 @@ impl Indexer {
         let total = docs.len();
         self.total = total;
         self.done = 0;
-        let root_str = root.to_string_lossy().to_string();
         let mut seen = std::collections::HashSet::new();
-        for (i, doc) in docs.iter().enumerate() {
+        for doc in docs.iter() {
             seen.insert(doc.rel_path.clone());
-            self.index_file(&root_str, &doc.rel_path)?;
-            self.done = i + 1;
-            if self.done.is_multiple_of(50) || self.done == total {
-                progress(self.done, total);
-            }
         }
+        // v0.12.11 / B3 残余：目录前缀对账原逐篇 `index_file`（读+哈希+单篇事务）；
+        // 改走与 rebuild/reconcile 相同的 `write_batches` 批路径（rayon parse +
+        // BATCH_FILES 篇/事务），prefix 仍只处理该前缀，不扩大对账范围。
+        if !docs.is_empty() {
+            self.write_batches(root, &docs, BATCH_FILES, progress)?;
+        }
+        self.done = total;
         // 清理该前缀下已消失的文档行（rmdir / 文件被删）。
         let stale: Vec<String> = {
             let mut stmt = self
@@ -2998,6 +3012,12 @@ impl Indexer {
         };
         for p in stale {
             let _ = self.remove_file(&p);
+        }
+        if !docs.is_empty() {
+            self.maybe_incremental_vacuum();
+            if docs.len() >= BATCH_FILES {
+                self.checkpoint_truncate();
+            }
         }
         Ok(self.status())
     }
