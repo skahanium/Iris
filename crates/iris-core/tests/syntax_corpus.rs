@@ -181,13 +181,10 @@ fn syntax_ir_fixture_matches_rust() {
         return;
     }
 
-    let raw = std::fs::read_to_string(&path).unwrap_or_else(|_| {
-        panic!(
-            "缺少 {}（IRIS_UPDATE_SYNTAX_IR=1 生成）",
-            path.display()
-        )
-    });
-    let expected: IrFixture = serde_json::from_str(&raw).expect("syntax-constructs.ir.json 解析失败");
+    let raw = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("缺少 {}（IRIS_UPDATE_SYNTAX_IR=1 生成）", path.display()));
+    let expected: IrFixture =
+        serde_json::from_str(&raw).expect("syntax-constructs.ir.json 解析失败");
     assert_eq!(
         fixture, expected,
         "syntax-constructs.ir.json 与 Rust IR 不一致（IRIS_UPDATE_SYNTAX_IR=1 重生成）"
