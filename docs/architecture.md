@@ -84,6 +84,7 @@
   - 组件：表格、公式、mermaid、图片、callout 以 widget 替换区间；视口外不渲染。
   - 链接：显示层剥离路径；悬停卡由内核查询提供。
 - mermaid：本地打包，编辑器与导出共用同一渲染器；导出时由外壳渲染 SVG 交给内核。
+- 渲染 / GPU 边界（[ADR-0050](decisions.md)）：WebView 合成器已自动 GPU 化；本阶段只做测量与合成层卫生（`contain`/`content-visibility` 精准使用、去 layout/paint 过渡、页边注布局抖动），不做 WebGL/WebGPU 编辑器、不做 `backdrop-filter`/全局 `will-change`/着色器动效；WebGL2/WebGPU 仅在未来的图谱/大图/PDF 预览业务立项时按特性检测 + 回退评估。
 - **设计 token**：「砚」的色、字、间距全部走 CSS 变量；组件只消费 token。
 
 ## 4. 关键数据流
@@ -205,11 +206,13 @@ sequenceDiagram
 | S12 | 零插件可完整运行；插件启用在 `iris.yaml` 可审计；提供"安全模式"（禁用全部插件启动） | 插件永远是可选的；故障时用户能自救 | 启停状态落在 vault 配置 |
 
 **S11 尚未落地（v0.11.13 订正）**：本表 S11 的「现在的最小成本」一栏写「API 风格从第一天定死」，
-但**内核 API 至今是全同步的**——`Session` 47 个 `pub fn`、0 个 `async fn`。v0.11.9 的锁分层
-（`read_parts` / `long_op_parts` / 18 个锁外自由函数 / `index.rebuild` 与 `index.verify` 走
+但**内核 API 至今是全同步的**——`Session` 50 个公开方法、0 个 `async fn`。v0.11.9 的锁分层
+（`read_parts` / `long_op_parts` / 23 个锁外自由函数 / `index.rebuild` 与 `index.verify` 走
 `LONG_OPS` 旁路）是**朝 S11 走的前置，不是 S11 本身**：它让只读路径与长任务不再阻塞 UI，但
 没有异步 API、没有超时、没有取消点。`commands.rs` 的 `cancelable` 字段因此继续**不承诺**
 不存在的取消点。真正的异步 API + 超时 + 取消需单独评估，不在本轮序列内。
+
+**M5.5 进展（2026-12-15）**：v0.12.11 拟按 [ADR-0049](decisions.md) 把长任务执行元数据化（`CommandDescriptor` 的 `long_running`），把 `export.*`、`index.rebuild` 与开库对账移出 session 锁的持有范围；仍不承诺完整异步/取消，`cancelable` 保持诚实 `false`。锁边界与 S11 的差距以 ADR-0049 为准。
 
 **现在明确不做**：插件运行时与沙箱、官方市场、签名与自动更新、插件 UI 框架、热重载。触发条件见 §7.2。
 
@@ -241,7 +244,7 @@ sequenceDiagram
 | 落盘保证（macOS `fsync` ≠ `F_FULLFSYNC`） | `sync_all` + 父目录 `sync_all`；`kill -9` 无半截文件已验证 | 断电级数据安全诉求 | `cfg(target_os="macos")` 下用 `fcntl(fd, F_FULLFSYNC)`；watcher 的 `with_follow_symlinks(false)` 在 macOS 后端不生效，需在 `process_batch` 的 `symlink_metadata` 分支补测试 | S–M |
 | 跨进程写锁 | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 多窗口 / 多 vault / 共享 vault 出现真实竞态 | 单实例锁 → 跨进程 advisory lock（不迁数据库真相） | M–L |
 | 大库渲染（FileTree / 表格无虚拟化） | 20k 文件下每次光标移动 O(n) 重建树 | M4 性能发布门 | 虚拟化 + `entries` 身份稳定化（`useMemo`）；**FileTree 已完成**（v0.11.2：per-row 引导线 + 窗口化 + scrollIntoView），**表格已完成**（v0.11.3：`<tbody>` spacer `<tr>` 窗口化），**BoardPane 已完成**（v0.11.3：`content-visibility: auto` 浏览器原生虚拟化） | — |
-| 前端每击键多次全文档解析 | `blockIds.ts` 每次 docChanged 都 `parser.parse(全文)` | 3 万字文档的 16ms 帧预算 | **未完成（v0.11.7 订正：此前记为「已完成」与代码不符）**。实际落地：`blockIds.ts:283` 与 `linkDisplay.ts:180` **各**调一次 `gfmParser.parse(全文)`（Lezer 零增量复用），每击键共 2 次全量解析；`blockIds.ts:331` 的 2-entry `scanCache` 只在同一击键内去重**同文本**的重复解析（3 次 → ~1 次），不使任何一处变成增量；`linkDisplay.ts:180` 从未被该缓存覆盖。另有 9 处 `doc.toString()` 全文档物化（`blockIds.ts:864/865/937`、`linkDisplay.ts:179`、`dialectField.ts:16`、`longformDecor.ts:186`、`longformViews.ts:641`、`tableViews.ts:465`、`DocEditor.tsx:559`）与 8 个装饰 `StateField` 全量重建 `DecorationSet`。`blockIds.ts:979-981` 的注释自陈 v0.11.4 删掉了 `syntaxTree(tr.startState) !== syntaxTree(tr.state)` 条件，正因为「本层走的是 `gfmParser.parse(全文)`」。v0.11.1 的 `syntaxNames` 改增量树、v0.11.2 的 `buildDecorations` 增量树、v0.11.4 的 C22 trailer 判定都真实落地了，但**不覆盖本行描述的缺口**。修法：`scanBlocks` / `linkDisplay.build` 换成 `ensureSyntaxTree(state, doc.length, 50) ?? syntaxTree(state)`（`markdownParser.ts:1-17` 已保证 `gfmParser` 与编辑器状态树同语法，增量树是原位替换）；`markerHide.ts:407` 已有树身份重收集模式可复用 | M |
+| 前端每击键多次全文档解析 | 见 [debt.md](debt.md) G17（v0.12.6 仍为多入口全量 parse/物化） | 3 万字文档的 16ms 帧预算 | **M5.5 B2（v0.12.9）**：编辑器只读 IR 单入口 + 性能断言；细节以 debt G17 与 [m5/plan.md](m5/plan.md) 为准 | M |
 | ⌘P 在 20k 候选下的 fuzzy 耗时 | 每次调用 `new Intl.Segmenter`（实测 20k 约 200ms/击键） | 大库 dogfood | 模块级 Segmenter + 防抖 + 候选截断 | S–M |
 | 导出管线（铁律 8 零基础设施） | **M3 S2 已落地**：pin 文件 + 黄金样例三件套 + `accept-m3-export.sh`；自检修复补 bundle 随包、vault 边界、图片预物化与告警即失败；**S7 收口**：黄金对拍已入 CI/nightly（`ci.yml` / `nightly.yml`；v0.9.1 起 CI 侧按变更集路由，仅当触及行为层契约时执行，见 [ADR-0032](decisions.md)），S7 补「表题注 + HTML 合并表」与真实报告 DoD 回归 | 依赖升级 / 模板漂移 | 升级必须重跑三件套（README 流程） | 已关闭 |
 | 表格单元格内公式 | 编辑器表格组件按纯文本显示 `$…$` 源码（S5 明确「不做公式单元格」）；导出映射正确 | 真实写作需要表内公式渲染 | 单元格 Markdown 子集（需三形态）——已入 spec §2.7.1（v0.43），v0.7.1 收口实现（子集外构造原文 + 提示、公式按语法树判定） | M |

@@ -1,6 +1,7 @@
 # 技术债台账
 
 > 唯一维护处（`docs/README.md` 维护规则 9）。其余文档的「已知残余」一律改为引用本文件，不复述。
+> **M5.5 政策（2026-12-15）**：硬化期的冻结/闭合/接受规则见 [m5/hardening.md](m5/hardening.md) §4；本文件只记条目与触发，批次映射见 [m5/plan.md](m5/plan.md)。
 > 注：本文件中的 `docs/m*/…` 证据与档案指针均为历史定位——M0–M3f 档案已按 docs/README 维护规则 8 删除，内容见对应 git tag；本台账的判定与数字本身仍有效。
 >
 > 字段：**编号 · 一句话 · 证据（文件:行号）· 处置**。
@@ -106,7 +107,7 @@
 - `docs/m4/**`（README / plan / dogfood / evidence）按 [docs/README.md](README.md) 维护规则 8 删除（历史在 tag `v0.11.19`–`v0.11.23` 与提交信息中）；`CURRENT_MILESTONE_DIR` 切到 `docs/m5`。
 - M5（语法体系地基，v0.12.0）为插入里程碑：v1.0.0 的位置与发布门不变；本阶段**不以进入 v1.0.0 为目标**（用户 2026-12-13 明确）。
 
-## A 类 · 契约违反型（68 项：48 已修 · 17 待修 · 3 推后续）
+## A 类 · 契约违反型（71 项；A68–A70 为 M5.5 新增，状态以表内为准）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -160,26 +161,29 @@
 | A47 | **围栏起始允许任意缩进**：用 `line.trimStart()` 判围栏，缩进 ≥4 的 ````mermaid` 在编辑器渲染成图，内核按缩进代码块处理 | `src/editor/longform.ts:90`；对照 `src/editor/dialect.ts` 的 `relIndent < 4` | **待修**（v0.11.23 检视新增）：围栏起始加「缩进 < 4」判据 |
 | A48 | **两处行内代码掩码实现不同**：`longform.ts` 用正则（不处理转义反引号、不处理空片段），`dialect.ts` 用状态机 | `src/editor/longform.ts:33-34` vs `src/editor/dialect.ts:216-265` | **待修**（v0.11.23 检视新增）：抽出共享掩码函数（以 `dialect.ts` 状态机为唯一实现） |
 | A49 | ~~**导出 reader 方言未显式声明**：`-f markdown` 依赖 Pandoc 默认扩展，造出 Iris 契约不含的上下标 / 智能标点 / 隐式 figure（GFM 审计 P0-1）~~ | `crates/iris-core/src/export/mod.rs`（`EXPORT_READER`） | **已修（v0.12.0 S5）**：显式 pin + 围栏归一化 + 裸自动链接按 IR 重写 + 图题注显式 raw figure；黄金三件套重拍（ADR-0043） |
-| A50 | **自动链接未兑现「链接呈现」**：裸 URL 只染色、不可点 / 无悬停 / 无 `role=link`（spec §2.7.1 v0.49 已写死） | `src/editor/linkDisplay.ts:219`；`src/editor/typography.ts:246` | **v0.12.2 修**：`URL` / `Autolink` 节点按链接呈现 |
-| A51 | **引用式链接假呈现**：lezer 不校验引用定义，`[foo]` 无定义仍产 `Link`，`linkDisplay` 无条件隐藏括号 | `src/editor/linkDisplay.ts:219-321` | **v0.12.2 修**：定义表 + 解析不出按原文呈现（ADR-0043 §3） |
-| A52 | **表格后紧跟 `---` 两侧分叉**：编辑器整块 SetextHeading2，内核 Table + ThematicBreak | GFM 审计 P0-5（lezer / comrak 实测） | **v0.12.2 修**：补边界语料并两侧对齐 |
-| A53 | **视图 / 属性语法未登记**：`iris` 查询块无三形态、内核与外壳各扫描一次；`type: view` 键集未入构造表 | `crates/iris-core/src/view.rs:961`；`src/shell/viewNote.ts:69` | **部分兑现（v0.12.0 S1/S3）**：spec §2.6 / §2.7.2 登记 `iris_query_block` / `view_note`；内核 IR 产出，`extract_iris_block` 收敛到 `syntax::iris` 单一实现。**残余**：外壳 `viewNote.ts` 仍自扫描、只读 IPC 与围栏渲染器归 v0.12.3 |
-| A54 | **GFM 符合度无外部看守**：语料 expected 由内核自生成，28 步无 Markdown 检查 | GFM 审计 §4.3 | **v0.12.4 修**：块级子集 oracle + 注册表完备性门禁 |
+| A50 | **自动链接未兑现「链接呈现」**：裸 URL 只染色、不可点 / 无悬停 / 无 `role=link`（spec §2.7.1 v0.49 已写死） | `src/editor/linkDisplay.ts:219`；`src/editor/typography.ts:246` | **M5.5 B6 / v0.12.13 修**：`URL` / `Autolink` 节点按链接呈现（原 v0.12.2 重编） |
+| A51 | **引用式链接假呈现**：lezer 不校验引用定义，`[foo]` 无定义仍产 `Link`，`linkDisplay` 无条件隐藏括号 | `src/editor/linkDisplay.ts:219-321` | **M5.5 B6 / v0.12.13 修**：定义表 + 解析不出按原文呈现（ADR-0043 §3；原 v0.12.2 重编） |
+| A52 | **表格后紧跟 `---` 两侧分叉**：编辑器整块 SetextHeading2，内核 Table + ThematicBreak | GFM 审计 P0-5（lezer / comrak 实测） | **M5.5 B6 / v0.12.13 修**：补边界语料并两侧对齐（原 v0.12.2 重编） |
+| A53 | **视图 / 属性语法未登记**：`iris` 查询块无三形态、内核与外壳各扫描一次；`type: view` 键集未入构造表 | `crates/iris-core/src/view.rs:961`；`src/shell/viewNote.ts:69` | **部分兑现（v0.12.0 S1/S3）**：spec §2.6 / §2.7.2 登记 `iris_query_block` / `view_note`；内核 IR 产出，`extract_iris_block` 收敛到 `syntax::iris` 单一实现。**剩余 M5.5 B6 / v0.12.13**：外壳 `viewNote.ts` 去手写扫描 + 只读 IPC + 围栏渲染器最小分派 |
+| A54 | **GFM 符合度无外部看守**：语料 expected 由内核自生成，28 步无 Markdown 检查 | GFM 审计 §4.3 | **M5.5 B6 降级**：固定夹具 + 注册表完备性门禁；外部 13 类块级 oracle 明确延后（单人维护 ROI 低），不伪造覆盖报告 |
 | A55 | ~~**导出回归：callout / 表题注内的裸链接让整篇导出硬失败**；callout 正文按「含三反引号」逐行归一化静默删内容；URL 含 `>` 产出畸形 angle destination~~ | `export/filter.rs`（(11a) 无覆盖守卫 / (11) 逐行扫描 / destination 未转义） | **已修（v0.12.0 收口）**：(11a)/(11b) 移到 callout 之前 + 覆盖守卫；`www.` 窄重写 + 百分号转义；scheme URL 与邮箱交 reader（ADR-0044）；回归语料 7 条 + 黄金场景 |
 | A56 | ~~**引用块 / 列表项内的图题注 raw figure 静默丢图** + 产物出现字面 `#figure(...)` + `[@fig:id]` 变死链；`verify_images_materialized` 看不见 raw 块里的图~~ | `export/filter.rs`（图题注 replacement 续行无容器前缀） | **已修（v0.12.0 收口）**：续行补容器前缀；raw 块图片名单单独校验；黄金场景 `figure-in-blockquote` |
 | A57 | ~~**IR `owner` 索引在 `finish()` 排序后失效**（实测自指 / 指向 callout），全仓零断言~~ | `syntax/build.rs`（`push` 返回排序前下标） | **已修（v0.12.0 收口）**：排序后重映射 + `tests/syntax_semantics.rs` 归属不变量 |
 | A58 | ~~**IR `diagnostics` 恒空**（唯一生产者被 `body_offset > 0` 门挡住，而 `frontmatter_error` 只在 `body_offset == 0` 时出现）~~ | `syntax/build.rs` | **已修（v0.12.0 收口）**：诊断移出该分支 + 断言 |
 | A59 | ~~**引用定义扫描四类错**：段落续行假阳、无目标假阳、多行定义只取首行、引用块内漏判~~ | `syntax/build.rs`（`push_reference_definitions`） | **已修（v0.12.0 收口）**：容器感知 + 续行 + 与 comrak 段落交叉校验（fail-closed + `refdef_ambiguous` 诊断）+ `[^label]` 一律按脚注 |
-| A60 | ~~**`iris` 识别口径与 spec §2.6 不符**：`~~~` 与带空格 info 不认；代码块内的 ````iris``` 误判为查询块~~ | `syntax/iris.rs` | **已修（v0.12.0 收口）**：围栏感知 + 顶层判定 + `~` / trim info；残余：列表项内围栏无法在纯文本扫描里区分（v0.12.1 由语法树裁定） |
+| A60 | ~~**`iris` 识别口径与 spec §2.6 不符**：`~~~` 与带空格 info 不认；代码块内的 ````iris``` 误判为查询块~~ | `syntax/iris.rs` | **已修（v0.12.0 收口）**：围栏感知 + 顶层判定 + `~` / trim info；残余：列表项内围栏无法在纯文本扫描里区分（M5.5 B2 / v0.12.9 由语法树裁定） |
 | A61 | ~~**未知命名实体被标成 `entity`**（无 known 标记，spec 要求保持字面）；**嵌套图片的引用式链接误判为 `link_inline`**~~ | `syntax/build.rs`（`push_entities` / `bracket_shape`） | **已修（v0.12.0 收口）**：`Entity { known }`（HTML5 实体表）+ 括号配对判定 |
 | A62 | ~~**注册表四个策略枚举零消费且与实现矛盾**：三处 `Stripped` 构造过滤器实际保留；`html_table` 登记 `ExplicitFailure` 而实际映射成功~~ | `syntax/registry.rs`；`tests/syntax_registry.rs` | **已修（v0.12.0 收口）**：新增 `Metadata` / `MappedOrExplicitFailure`；过滤器剥离 HTML 注释与未引用定义；策略对拍门禁（Stripped ↔ `expect_filtered`、BlockRewrite ↔ fail-closed 测试） |
 | A63 | ~~**R7 漏 `ensureSyntaxTree(`**（施工单明列三条入口只实现两条）、白名单按 basename 匹配、「只减不增」无机械约束~~ | `scripts/check-boundaries.sh` | **已修（v0.12.0 收口）**：正则补第三支 + 相对路径匹配 + 冻结集合断言 + 三条负向自检夹具 |
 | A64 | ~~**无 parse 次数断言 + 会话级导出重复解析**（mermaid 预检与导出各自 `expand_embeds_parsed`）~~ | `parser.rs` / `session.rs` / `export/*` | **已修（v0.12.0 收口）**：线程局部 `parse_stats()` + `ExportPre` 复用 + `tests/export_single_parse.rs` |
-| A65 | ~~**S5 人工抽检记录缺失**（m5/README 却标「完成」）~~ | `tests/golden/m3-export/README.md` | **已修（v0.12.0 收口）**：记录入库；**残余**：PDF 文本层本机缺 pypdf 未抽检，基线机补跑 |
-| A66 | ~~**I12「双侧语料」只有 Rust 一侧**，spec 无迁移期豁免（I11 有）→ 冻结契约与实现冲突~~ | `docs/spec.md` I12 / §2.7.2 | **已修（v0.12.0 收口）**：spec 补迁移期例外 + 重估触发；真双侧对拍归 v0.12.1（需编辑器 IR 构建器） |
+| A65 | ~~**S5 人工抽检记录缺失**（m5/README 却标「完成」）~~ | `tests/golden/m3-export/README.md`；`docs/m5/evidence/v0.12.0/result.md:10,25` | **已修（v0.12.0 收口）**：记录入库；PDF 文本层已按同一 pypdf 口径零 diff（v0.12.0 result） |
+| A66 | ~~**I12「双侧语料」只有 Rust 一侧**，spec 无迁移期豁免（I11 有）→ 冻结契约与实现冲突~~ | `docs/spec.md` I12 / §2.7.2 | **已修（v0.12.0 收口）**：spec 补迁移期例外 + 重估触发；**真双侧对拍归 M5.5 v0.12.8/9**（编辑器 IR 构建器，ADR-0047/0048） |
 | A67 | ~~**GFM 表格 `BlockRewrite` 无 fail-closed 测试**：升格/降格写回由 TS 侧执行（`table.mergeCells` 返回宿主意图），Rust 侧只有网格语义语料~~ | `crates/iris-core/src/commands.rs`；`src/editor/tableGrid.ts`；`src/editor/__tests__/tableGrid.test.ts` | **已修（v0.12.0 收口）**：注册表 `fail_closed_test` 支持 `ts:` 前缀，指向 TS 侧既有 fail-closed 测试「存在合并时拒绝降格 GFM（丢合并的转换必须拒绝）」；门禁按前缀扫 `src/**/__tests__/*.test.ts`，`table` 移出待办清单 |
+| A68 | **CRLF 保存后索引 size 与磁盘不一致**：写盘编码为 CRLF，索引记录 LF 长度，下次开库被误判为已变更并重索引 | `crates/iris-core/src/write.rs:388-401`、`session.rs:424-429`、`index.rs:1059`、`vault.rs:241-246`、`index.rs:3050` | **待修（M5.5 B3 / v0.12.10）**：`WriteResult` 带实际落盘尺寸/字节，`after_write` 使用真实值；补 CRLF 保存→重开不重索引测试 |
+| A69 | **`editorText` 成为第二文档真相**：外部重载文本与旧 prop 等值时 `DocEditor` 不替换缓冲；`returnToView` 可能用旧文本渲染视图 | `src/App.tsx:221,790,893-897,2172-2174`、`src/editor/DocEditor.tsx:728-745`、`src/shell/ViewPane.tsx:190` | **待修（M5.5 B5 / v0.12.12）**：加显式 `docRevision` 令牌；`returnToView` 前用最新缓冲同步；补相等文本重载/视图往返测试 |
+| A70 | **长异步后无会话复检即 `attachDoc`**：冻结/属性写回/改链在 await 后可能切回旧文档 | `src/App.tsx:1076-1090,1232-1261`、`src/ipc/commands.ts:145-153` | **待修（M5.5 B5 / v0.12.12）**：await 后按 `docSession.isCurrent`/导航序号复检；不满足只更新磁盘/索引；补暂挂 promise 切档测试 |
 
-## B 类 · 文档漂移型（46 项：35 已了结 · 8 待修 · 2 接受 · 1 不做）
+## B 类 · 文档漂移型（48 项；B47–B48 为 M5.5 新增，状态以表内为准）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -222,22 +226,24 @@
 | B37 | 已入库证据早于当前脚本 | 证据是历史快照 | **接受**（按维护规则 8 不重写；原证据对象 `docs/m3/evidence/` 已随档案删除） |
 | B38 | **规则 4/8 值盲区**：`--text-secondary` ≥4.5:1、`--border-control` ≥3:1、`--focus-outline`、`--dur-*`、尺度类仍无人查 | `scripts/check-design-consistency.sh:711-803`（只有规则 13 的 `--text-marker` vs `--text-secondary` ≥1.5:1）；规则 26 只对拍 9 个 token 值 | **待修**（处置原写「推 0.11.0」，当前已 v0.11.23，**已逾期**） |
 | B39 | **尺寸阶梯 token 仍不存在**（`width/height/max/min` 无 token 可走） | `src/design/tokens.css`（只有 `--sp-*` / `--lh-*` / `--fw-*` / `--row-h` / `--control-*`）；`scripts/check-design-consistency.sh:239-253` 不含这些属性 | **待修**（处置原写「推 0.11.0」，当前已 v0.11.23，**已逾期**） |
-| B40 | **帧预算（keydown→paint）无任何测量** | 全仓 `PerformanceObserver` / `first-paint` / `long-animation-frame` / `INP` 零命中；`scripts/perf-gui.sh:212,252` 注释自陈「全仓仍无任何采样」 | **待修**：release 构建可测后补 keydown→paint 采样，按趋势记录（§4.2 目标线，不阻断） |
+| B40 | **帧预算（keydown→paint）无任何测量** | 全仓 `PerformanceObserver` / `first-paint` / `long-animation-frame` / `INP` 零命中；`scripts/perf-gui.sh:212,252` 注释自陈「全仓仍无任何采样」 | **待修（M5.5 B0 / v0.12.7 起）**：B0 补帧/绘制测量装置与 20k 首开基线；release 可测后按趋势记录（§4.2 目标线，不阻断）；keydown→rAF 不得冒充 |
 | B41 | ~~**黄金样例 PDF 未随字体栈变更重生成**~~ | `tests/golden/m3-export/expected/fixture.pdf`（现嵌入 `NotoSerifSC-ExtraLight` / `NewCMMath-Book` / `DejaVuSansMono`） | **已修**（v0.11.4 `faf46fd`「B41 收口」）。台账此前仍写「字体就位后跑 `accept-m3-export.sh --update`」 |
 | B42 | 随包字体的**打包端到端未实测** | `src/shell/bundledFonts.ts:25-38`；`src-tauri/tauri.conf.json:31,39-42` | **待修**：打包后实测 `asset://` 响应码 + `document.fonts` 实际加载；Windows 随 v1.1 |
 | B43 | `check-doc-links.sh` 不覆盖**反引号内**的仓库路径 | `scripts/check-doc-links.sh:32-36`（先剥行内代码再匹配 `](target)`；脚本头 `:8-10` 明写排除） | **不做**（规划文档合法引用未来产物，一刀切「路径必须存在」会产假阳性；需先区分「验收清单」与「计划」两类文档） |
 | B44 | 规则 26 名不符实：对拍的是脚本基线而非 spec §3.5 | `scripts/check-design-consistency.sh:1646,1658,1671` | **待修**（见 G5：真正的 §3.5 解析对拍） |
 | B45 | `platforms.md:56` 承诺的「字体加载失败时在状态栏提示」零实现 | `src/shell/bundledFonts.ts` 只 `console.warn`；`src/` 与 `crates/` 无字体回退的状态栏文案 | **待修**（需新增状态栏提示，属用户可见能力面 → 小版本） |
 | B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在 | **作废**（M4 按 §0.18 以 v0.11.23 收口）：需求并入 `docs/m5/` 验收档案 |
+| B47 | **M5.5 开档盘账：文档/计数/状态漂移 + 历史 tag 缺失** | `docs/roadmap.md` §1.3、`docs/m5/`、`docs/debt.md`、`docs/architecture.md`、`docs/design/README.md`、`git tag` | **已修（v0.12.7 B0）**：状态/计数/链接对齐；21 个有历史依据的 tag 已按发布提交补打并推送；审计见 [tags.txt](m5/evidence/v0.12.7/tags.txt)；v0.12.6 无独立 evidence 作为历史缺口接受，不回填假证据 |
+| B48 | **v0.12.7 的 GUI 三项与帧预算代理未在基线机取得数值**（冷启动到可输入、内存、3 万字输入 P95、`perf_frame`） | `scripts/perf-gui.sh` 仅支持 macOS（`osascript` / `ps -axo`）；本机 Windows 的 Tauri 构建因钉住的 arm64 Pandoc 不可用（[platforms.md](platforms.md)） | **接受后置（2026-12-15 用户决定，B0 先合入）**：在 macOS 基线机运行 `bash scripts/perf-gui.sh --strict`，证据补入 `docs/m5/evidence/v0.12.7/`；理由：B0 无 macOS 可用且 Windows 非验收平台；代价/收益：一次短跑即可拿到 release 口径三项与代理值，缺它只能沿用 v0.11.8 旧输入/冷启动/内存值且无代理基线；可观测触发：v0.12.9 输入性能批前或下一次 macOS 基线构建；复核点：v0.12.9 输入性能批 |
 
-## C 类 · 结构型（37 项，记台账不动）
+## C 类 · 结构型（40 项；C38–C40 为 M5.5 新增，记台账、按批次处理）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
-| C1 | `App.tsx` 3466 行 / 55 `useState` / 49 `useCallback` / 26 `useEffect` | `src/App.tsx` | 推 M5（数字已随 v0.11.21–23 上漂） |
-| C2 | 前端 11 个 >500 行文件 | `FileTree.tsx` 1464、`dialect.ts` 1348、`longformViews.ts` 1236、`blockIds.ts` 1110、`ViewPane.tsx` 966、`DocEditor.tsx` 833、`tableGrid.ts` 767、`tableViews.ts` 725、`markerHide.ts` 583、`UnifiedSearch.tsx` 514、`PropertiesPanel.tsx` 513 | 推 M5 |
-| C3 | Rust 12 个 >500 行文件（src 侧） | `index.rs` 4878、`parser.rs` 2621、`view.rs` 2619、`session.rs` 2464、`commands.rs` 2419、`properties.rs` 1947、`export/filter.rs` 1778、`write.rs` 1220、`vault.rs` 1120、`watcher.rs` 942、`resolver.rs` 724、`view_state.rs` 711 | 推 M5 |
-| C4 | 层级方向门禁已加、**拆分未做** | `scripts/check-boundaries.sh:8,29-69`（R6 跨层 import，v0.11.13 落地） | 推 M5（门禁已就位，只差拆） |
+| C1 | `App.tsx` 3466 行 / 55 `useState` / 49 `useCallback` / 26 `useEffect` | `src/App.tsx` | M5.5 B5：`currentOffset`/面板状态下沉、Profiler 后评估；不整体重写 |
+| C2 | 前端 11 个 >500 行文件 | `FileTree.tsx` 1464、`dialect.ts` 1348、`longformViews.ts` 1236、`blockIds.ts` **1103**、`ViewPane.tsx` 966、`DocEditor.tsx` 833、`tableGrid.ts` 767、`tableViews.ts` 725、`markerHide.ts` 583、`UnifiedSearch.tsx` 514、`PropertiesPanel.tsx` 513 | M5.5：只随 B2/B5 触及的边界拆，不按行数拆 |
+| C3 | Rust **15** 个 >500 行文件（src 侧） | `index.rs` 4914、`parser.rs` 2675、`view.rs` 2595、`session.rs` 2476、`commands.rs` 2419、`export/filter.rs` 2075、`properties.rs` 1947、`write.rs` 1220、`vault.rs` 1120、`syntax/build.rs` 1066、`watcher.rs` 942、`syntax/registry.rs` 761、`resolver.rs` 724、`view_state.rs` 711、`export/mod.rs` 596 | M5.5：不按行数拆；仅按 B2/B3/B4 的真实边界（IR/索引/锁）处理 |
+| C4 | 层级方向门禁已加、**拆分未做** | `scripts/check-boundaries.sh:8,29-69`（R6 跨层 import，v0.11.13 落地） | M5.5 B7：清 R6 值依赖（autosave/breakpoints/motion/renderMermaid 等）后可收窄；不搬大模块 |
 | C5 | 命令分支测试**部分覆盖**：`view.addRow` / `doc.rename` / `doc.move` / `folder.create` 已有；`view.create` / `doc.delete` / `export.*` 仍零测试 | `src/__tests__/AppViewCommit.test.tsx:139,170`、`src/__tests__/App.test.tsx:375,383,1438-1450` | 推 M4（补剩余 3 组） |
 | C6 | 零测试模块**部分收口**：`motion.ts` / `recentVaults.ts` 已有测试；`BoardPane.tsx` / `usePropertiesPanel.ts` 仍无 | `src/shell/__tests__/motion.test.ts`、`recentVaults.test.ts` | 推 M4 |
 | C7 | ~~`SettingsPanel.test.tsx` 几何断言空转~~ | `src/shell/__tests__/SettingsPanel.test.tsx:46-63`（`:61-62` 自陈「C7 修复」） | **已修**。残余：断言只到 `controls.length > 0` / `viewport.w > 0`，jsdom 下 `getBoundingClientRect` 全零，像素几何仍无断言 |
@@ -261,18 +267,21 @@
 | C25 | `dogfood/` 146 文件已跟踪，与验收语料耦合 | `.gitignore`、5 处脚本 | 接受 |
 | C26 | `check-boundaries.sh` 扫描面 | R5 已加（`crates/iris-core/src` 零网络）；`src-tauri/` 与 `.github/` 仍不在范围；R3 仍缺 `sendBeacon` / `EventSource` / `WebRTC` | **部分修**（v0.11.4）。**待修**：补 R3 三个符号 |
 | C27 | ~~`check-evidence-writes.sh` 只扫 `scripts/`~~ | `scripts/check-evidence-writes.sh:112-118`（扫 scripts / src / crates / src-tauri / .github） | **已修**（v0.10.1 D3） |
-| C28 | **窗口化假设等高行**：`ROW_PITCH = ROW_H + 1`（33px）写死 | `src/shell/FileTree.tsx:65,68,573-574,739-742,1077-1078`；基线现为 **154** 张 | 推 M5：恢复一级文件夹间距须先让窗口化支持非等高行，并重拍 154 张基线 |
-| C29 | **表格列对齐（`:---` / `:---:` / `---:`）编辑器不解析也不渲染**，结构命令整块重写后对齐丢失且无提示；导出（Pandoc）保留 | `src/editor/tableGrid.ts:50,76-78`（只有 `isDelimiterRow`，不解析对齐）、`:361`（`toGfm` 恒写 `---`）；`src/editor/tableViews.ts` 无 `align` | **待实现**（2026-12-12 用户裁定本轮实现保留对齐；台账此前记「不做 / v0.11.20 裁定」，v0.11.23 未落地）：`Anchor` 增 align 字段、解析保留分隔行、`toGfm` 原样写回；升格 HTML 时对齐无法表达 → 按子集外构造口径**拒绝并显式提示** |
+| C28 | **窗口化假设等高行**：`ROW_PITCH = ROW_H + 1`（33px）写死 | `src/shell/FileTree.tsx:65,68,573-574,739-742,1077-1078`；基线现为 **154** 张 | M5.5 B5：仅当 Profiler/视觉 A/B 证明有必要时动；否则保留现状（非等高行的收益不足） |
+| C29 | **表格列对齐（`:---` / `:---:` / `---:`）编辑器不解析也不渲染**，结构命令整块重写后对齐丢失且无提示；导出（Pandoc）保留 | `src/editor/tableGrid.ts:50,76-78`（只有 `isDelimiterRow`，不解析对齐）、`:361`（`toGfm` 恒写 `---`）；`src/editor/tableViews.ts` 无 `align` | **待实现（M5.5 B6 / v0.12.13）**：`Anchor` 增 align 字段、解析保留分隔行、`toGfm` 原样写回；升格 HTML 时对齐无法表达 → 按子集外构造口径**拒绝并显式提示** |
 | C30 | 内核丢弃有序列表信息（`NodeList` 整块不读） | `crates/iris-core/src/parser.rs:903` | 不做（v0.11.20）；触发：需要按列表类型检索 / 视图筛选 / 由内核生成导出时 |
 | C31 | 列表项块身份两侧口径不同，未对拍 | `crates/iris-core/src/parser.rs:406-409`（`is_text_block` 含 `ListItem`）、`src/editor/blockIds.ts:42,303,480-484`；`tests/corpus/block-id-transactions.json` 零列表用例 | 待对拍；触发：对拍发现块边界或 ID 落点不一致时按铁律 6 修 |
-| C32 | ~~导出黄金样例不含列表~~ | `tests/golden/m3-export/fixture.md` | **部分兑现（v0.12.0 S5）**：fixture 已补列表 / 任务列表 / 删除线 / 自动链接 / 实体 / 硬换行 / 引用定义 / 多词 info 围栏 / 嵌套引用 / 列对齐 / 原生 HTML；**残余**：视图笔记导出样例归 v0.12.3 |
+| C32 | ~~导出黄金样例不含列表~~ | `tests/golden/m3-export/fixture.md` | **部分兑现（v0.12.0 S5）**：fixture 已补列表 / 任务列表 / 删除线 / 自动链接 / 实体 / 硬换行 / 引用定义 / 多词 info 围栏 / 嵌套引用 / 列对齐 / 原生 HTML；**残余**：视图笔记导出样例归 M5.5 B6 / v0.12.13 |
 | C33 | 表格源码内 Tab / Shift+Tab 无单元格导航 | `src/editor/listIndent.ts:336`（全局绑定）；`src/editor/tableViews.ts` 无 Tab 处理 | 不做（v0.11.20 用户裁定）；触发：表格编辑效率成为高频抱怨时 |
 | C34 | `[[wikilink]]` 读取识别与写回标准链接未实现；v0.11.21 只保证已闭合原文不被剥离 | `crates/iris-core/src/parser.rs:674-677`（comrak wikilinks 未开，且 `collect_links` 只处理 Link/Image）；`src/editor/linkDisplay.ts` 零 wikilink 分支 | 推 1.x 迁移命令（ADR-0040）；触发：迁移器开工或用户要求立即读取/转换 |
 | C35 | 折叠后的块分隔空行**不能点击、也不会被上下方向键停留**（0 高行没有可命中的高度，光标不会掉进看不见的行；段间空白靠块首 Backspace 合并或源码模式编辑） | `src/editor/editor.css` 的 `.cm-ink-block-gap`；`src/editor/typography.ts::isBlockGapLine` | 接受（v0.12.5，ADR-0045）；触发：用户要求“鼠标点进段间空行”或需要可见的空行作为留白时，评估“显示块分隔空行”开关或 1px 命中区 |
 | C36 | **loose list 项间空行不折叠**（与顶层空行不同，它是列表结构；折叠会抹掉 tight / loose 的呈现差异） | `src/editor/typography.ts::isBlockGapLine`（两侧节点跨行即不折） | 保守不做（v0.12.5）；触发：用户要求“列表项之间也只显示一行”时，先确认 loose 语义呈现是否可接受 |
 | C37 | **段内硬换行无键位**：Shift+Enter 是软换行（导出并回一行）；硬换行要行尾 `\` 或两空格，且 §3.1 要求标记可见 | `src/editor/blockIds.ts` 的 Enter 绑定；`@codemirror/lang-markdown` 的 Enter 命令会吃掉尾随空格 | 不做（v0.12.5）；触发：用户要求“导出保留手动断行”→ 另立硬换行键位 / 导出映射决策 |
+| C38 | **单 `Mutex<Indexer>` + 长任务持锁**：export 在 session 锁内跑 Pandoc/Typst；rebuild 全程持 index 锁；保存先拿 session 锁再等 index 锁；open_vault 持双锁对账 | `src-tauri/src/ipc.rs:125-170`、`crates/iris-core/src/session.rs:152-160,977-989,1881-1884`、`commands.rs:963-974` | **待修（M5.5 B4 / v0.12.11，ADR-0049）**：命令执行元数据、export 锁外、rebuild 批释放、open 移锁外；不拆 Session/不引连接池 |
+| C39 | **`parser ↔ syntax::build ↔ properties` 生产环；索引路径白算 IR** | `crates/iris-core/src/parser.rs:108-109,193-204`、`syntax/build.rs:15,826`、`properties.rs:134`；30k parse P50 3.78ms / IR 0.86ms | **待修（M5.5 B1/B3 按实测决定）**：索引/rename/session 不消费 `parsed.syntax`；若 20k rebuild 回退明显，拆 core parse 与按需 IR；不为此搬大模块 |
+| C40 | **watcher/reconcile/rename 重复读/解析 + 全量链接 pass** | `crates/iris-core/src/watcher.rs:258-260,276,278-282`、`index.rs:3045-3075,3107-3111`、`session.rs:848-894` | **待修（M5.5 B3 / v0.12.10）**：watcher 复用已读 bytes/hash、emit 移锁外；reconcile 去冗余全量 pass（测试锁定）；rename 双遍按实测纳入/延后 |
 
-## 门禁覆盖盲区（23 项：13 已修 · 5 待修 · 2 部分清偿 · 1 推 M4 · 1 接受 · 1 不做）
+## 门禁覆盖盲区（26 项；G19–G21 为 M5.5 新增，状态以表内为准）
 
 | # | 契约 | 现状 | 处置 |
 |---|---|---|---|
@@ -284,7 +293,7 @@
 | G1 | ~~命令注册表 ↔ `docs/commands.md`（铁律 9）零检查~~ | `scripts/check-doc-sync.sh:171`（规则 7，含自检 `:820-868`） | **已修**（v0.10.1 D3） |
 | G2 | ~~命令 title/description 文案质量只断言非空~~ | `scripts/check-doc-sync.sh:145-147`（`BANNED` 术语黑名单） | **已修**（v0.10.1 D3） |
 | G3 | ~~事件登记 ↔ `commands.md` 零检查~~ | `scripts/check-doc-sync.sh:290-353`（规则 25，含自检 `:950-976`） | **已修**（v0.10.1 D3；台账此前仍写「推 0.11.0」） |
-| G4 | 平台承诺（铁律 7）只查过期措辞 | `scripts/check-doc-sync.sh:11-12,56-59`（规则 2）；`docs/platforms.md` 在检查面内但只查措辞 | 推 M4 |
+| G4 | 平台承诺（铁律 7）只查过期措辞 | `scripts/check-doc-sync.sh:11-12,56-59`（规则 2）；`docs/platforms.md` 在检查面内但只查措辞 | **延后（M5.5 不扩门禁）**：需要真实平台承诺漂移事件再评估；基线已覆盖 spec §4 平台口径 |
 | G5 | spec §3.5「界面尺度 / 字体栈 / 光标 / elevation / 装饰层 / CJK / 主题化 / 设置面板」 | 规则 26 只对拍**脚本硬编码基线** ↔ tokens.css（字号六档 + 动效三档），不是 spec §3.5 ↔ tokens.css；`38` 与 `120–230` 仍无断言 | **部分清偿**（v0.11.4）。**待修**：真正的 §3.5 解析对拍（与 B44 同一件事） |
 | G6 | `.iris/` 写入面白名单（铁律 1） | `scripts/` 下 `.iris` 命中全是注释 / 用法 / 术语黑名单，无任何写入面白名单机械检查 | **待修**（处置原写「推 0.11.0」，当前已 v0.11.23，**已逾期**） |
 | G7 | ~~spec §6 变更记录完整性零检查~~ | `scripts/check-doc-sync.sh:206`（规则 8，含自检 `:869-902`） | **已修**（v0.10.1 D3） |
@@ -293,14 +302,17 @@
 | G10 | 只跑 commit 层的路径无行为验证 | `scripts/lib/changed-tier.sh:30-52` | 接受（分层设计如此；改动风险由人工评审承担） |
 | G11 | ~~自检夹具缺口（B32）与 `changed-tier.sh --self-test` 无人调用（B33）~~ | `scripts/gates.sh:414-419` | **已修**（v0.10.1 D3） |
 | G12 | ~~commit 层有未声明的外部依赖~~ | `scripts/gates.sh:463`（收窄为 `cargo clippy -p iris-core`） | **已修**（v0.11.6）。**残余**：`src-tauri` 三个薄胶水文件的 clippy lint 不被任何层覆盖（不能新增 behavior 步骤——会让 release 从 28 步变 29 步） |
-| G13 | **M4 DoD「连续一周只使用 Iris」未达成** | `docs/m4/dogfood.md`：只有第 1 天，「发现问题 / 改进点」均为「无（待记录）」，第 2–7 天「待补充」，汇总五维全为「待评」 | **转入 M5**：v0.12.x 期间持续记录（`docs/m5/dogfood.md`），作为各版证据；M4 已按 PARTIAL 收口（§0.18）；ADR-0036 / ADR-0037 的重估触发条件不变 |
+| G13 | **M4 DoD「连续一周只使用 Iris」未达成** | `docs/m4/dogfood.md` 只有第 1 天；`docs/m5/dogfood.md` 目前仅 1 条开档记录 | **转入 M5.5**：v0.12.x 期间持续如实记录；**不补写、不伪造**；M5.5 收口时如实标 PARTIAL/接受；ADR-0036 / ADR-0037 的重估触发条件不变 |
 | G14 | ~~perf 脚本无机器负载守卫~~ | `scripts/lib/evidence-out.sh`（`evidence_loadavg_line` + `evidence_guard_machine_idle`）+ 四条 perf 脚本接线 | **已修**（v0.11.15）。残余：负载信号有噪声，硬阈值只能兜底明显饱和；能证伪「回归」的只有同一时刻的 A/B 对照 |
-| G15 | `FileTree` 的 `entries` prop 不能稳定化 | `src/App.tsx:2859`（仍每次新建数组）、`:2801-2804`（注释记录决定与证据） | **已定：不做**。收益是省一次 `fileEntries.filter()`，代价是一个未解释的侧栏重绘；`memo(FileTree)` 与 10 个 `useCallback` 一并搁置 |
-| G16 | **悬停卡每次全文物化** | `src/editor/linkHover.ts:17`（`view.state.doc.toString()`，`hoverTooltip` 120ms 触发；超时还会全量 parse） | **待修**（v0.11.23 检视新增）：改用 `state.sliceString(node.from, node.to)` 按节点取 raw |
-| G17 | **每击键多次全文档解析 / 物化** | `docs/architecture.md:243`（2 次全量 `gfmParser.parse` + 9 处 `doc.toString()` + 8 个装饰 StateField 全量重建）；v0.11.22/23 又在 `analyzeDialect` 内新增 `findLongformRanges` + `inlineCodeRanges` 两次全文扫描 | **待修**：先加 3 万字击键延迟基准断言（§4.1 硬门槛 P95 < 50ms），再合并物化缓存 / `blockIds` 改增量区间 |
+| G15 | `FileTree` 的 `entries` prop 不能稳定化 | `src/App.tsx:2859`（仍每次新建数组）、`:2801-2804`（注释记录决定与证据）；每次 App 渲染重建 `root`/`rows` | **M5.5 B5 重估**：旧成本模型只算一次 filter；须用 Profiler 量化 20k 下每次 App 渲染的树重建，再决定稳定化；视觉漂移机制未明前不强行改，收益不足则维持不做 |
+| G16 | **悬停卡每次全文物化** | `src/editor/linkHover.ts:17`（`view.state.doc.toString()`，`hoverTooltip` 120ms 触发；超时还会全量 parse） | **待修（M5.5 B5，若批次容量允许；否则留台账）**：改用 `state.sliceString(node.from, node.to)` 按节点取 raw |
+| G17 | **每击键多次全文档解析 / 物化** | v0.12.6 常态：9 处 `doc.toString()`；含 `$` 文档最多 5 次全量 `gfmParser.parse`（blockIds/linkDisplay + 3 处 `findLongformRanges`）；另 8 个装饰 StateField 全量重建 | **待修（M5.5 B2 / v0.12.9）**：随 IR 单入口迁移收敛；加 3 万字输入延迟 + parse/toString 计数断言；不再用“2 次 parse”旧口径 |
 | G18 | ~~**语法注册表 / 双侧一致 / 禁止自 parse 无门禁**~~ | 全仓零检查（GFM 审计 §4.3） | **已修（v0.12.0 S6）**：注册表完备性（`tests/syntax_registry.rs`：构造 ↔ spec 两表）、逐构造语料与导出断言（`tests/syntax_corpus.rs` / `tests/syntax_filtered.rs`）、双侧影子对拍（`tests/syntax_shadow.rs`）、`check-boundaries` **R7** 语法识别入口白名单（含自检夹具）。全部挂进既有 commit/behavior 步骤，未新增 28 步 |
+| G19 | **R4 漏 `api/core` / `api/event`；R6/R7 门禁盲区** | `scripts/check-boundaries.sh:184`（R4 只含 window/menu/path/plugin-dialog）；`src/editor/longformViews.ts:27` 直连 `convertFileSrc`；R6 只匹配双引号相对路径、只覆盖 3 个目录；R7 只匹配 3 种调用串，别名可绕过 | **待修（M5.5 B7 / v0.12.14）**：R4 收编 `api/core`/`api/event`；R6 清理值依赖并补动态/别名认识；R7 随 ADR-0048 换代；不新增 28 步 |
+| G20 | **只读 IPC 表 / 事件 payload / registry→execute 完备性无机械对拍** | `src-tauri/src/main.rs:50-76` 的 26 个 handler、`docs/commands.md` 只读 IPC 表、`ipc.rs:812-853` 事件桥、`commands.rs:614-977` 静态 match；新增项需改 5 处 | **待修（M5.5 B7 / v0.12.14）**：挂进现有 doc-sync/boundaries 步骤（只读 IPC 表 ↔ handler；事件名/载荷键 ↔ docs/前端；registry 每条非 NotImplemented）；不新增步骤；参数键对拍按收益取舍 |
+| G21 | **CI 的 behavior 路由把 `behavior=true` 当裸布尔再拼前缀，行为层恒被跳过** | `.github/workflows/ci.yml:68-86`（`behavior="$(changed-tier.sh)"` 后 `echo "behavior=${behavior}"`，再比较 `"$behavior" != "true"`）；本次 B0 的 `force_behavior=true` run 实测缓存/行为步骤仍为 `-` | **已修（v0.12.7 B0）**：按 changed-tier 的输出合约解析并 fail-closed；修复后 CI run 49494044099 实际执行 behavior 9 步并全绿（证据见 [v0.12.7 result](m5/evidence/v0.12.7/result.md)） |
 
-## ADR 重估触发（44 个 ADR，逐条判定）
+## ADR 重估触发（50 个 ADR，逐条判定）
 
 > 判定：**未触发**（条件不成立）/ **已触发·已兑现**（条件成立且已有版本兑现）/ **已触发·未处置**（条件成立但未做）。
 > 「触发条件」列用分号分隔同一 ADR 的多条触发。
@@ -349,8 +361,12 @@
 | 0040 | 1.x 迁移命令开工，或用户要求立即读取/转换 wikilink | 未触发 | 见 C34 |
 | 0041 | 用户需要 `<caption>` 保真时扩展 HCell/表模型；comrak math 行为升级时重跑语料 | 未触发 | 见 A34 / A41 |
 | 0042 | 需要行内公式跨行渲染时，先解决 inline widget 跨行装饰限制；需要严格 HTML 属性保真时扩展 HCell | 未触发 | 见 A39 / A38 |
-| 0043 | IR 重建 3 万字 P95 > 8ms 或输入延迟硬门槛回归；lezer / comrak 大版本改变语法树形状且语料无法消化；v0.12.1 迁移出现无法解释的视觉差异；需要行内全量 oracle 或第二套解析引擎 | 未触发 | 见 A49–A54 / G18；v0.12.x 逐版判定 |
-| 0044 | Pandoc 升级改变 `autolink_bare_uris` 边界口径（尤其 CJK 标点）；v0.12.1 编辑器接入 IR 后 `www.` 呈现与导出口径分叉；frontmatter 严格子集扩展到能覆盖坏 YAML | 未触发 | 见 A55–A66 |
+| 0043 | IR 重建 3 万字 P95 > 8ms 或输入延迟硬门槛回归；lezer / comrak 大版本改变语法树形状且语料无法消化；M5.5 B2 / v0.12.9 迁移出现无法解释的视觉差异；需要行内全量 oracle 或第二套解析引擎 | 未触发 | 见 A49–A54 / G18；v0.12.x 逐版判定 |
+| 0044 | Pandoc 升级改变 `autolink_bare_uris` 边界口径（尤其 CJK 标点）；M5.5 B2 / v0.12.9 编辑器接入 IR 后 `www.` 呈现与导出口径分叉；frontmatter 严格子集扩展到能覆盖坏 YAML | 未触发 | 见 A55–A66 |
+| 0047 | M5 义务无法在 v0.12.1–4 交付，或版本顺序/文档体系冲突；M5 未收口而需新阶段 | 已触发·已兑现 | v0.12.7 开档：v0.12.1–4 退役重编为 M5.5（v0.12.7+） |
+| 0048 | TS IR 与 Rust 无法在语料上对齐；视觉回归无法解释；需要第二解析入口 | 未触发 | 见 A66 / G17 / B2 |
+| 0049 | 多窗口/插件/真实取消需求出现；锁测试证明批间一致性无法保持 | 未触发 | 见 C38 / M5.5 B4 |
+| 0050 | 图谱/大图/PDF 预览业务立项；真实 GPU 渲染收益被证明 | 未触发 | 见 ADR-0050；M5.5 只做测量与合成层卫生 |
 
 ## 已接受的债（不再追踪）
 
@@ -367,6 +383,8 @@
 | 只跑 commit 层的路径 | G10 | 门禁分层是 ADR-0032 的设计取舍 |
 | `check-doc-links.sh` 不覆盖反引号内路径 | B43 | 规划文档合法引用未来产物；需先区分「验收清单」与「计划」两类文档 |
 | `FileTree` 的 `entries` prop 不稳定化 | G15 | 收益与代价不对等；`memo(FileTree)` 与 10 个 `useCallback` 一并搁置 |
+| `v0.12.6` 无独立 evidence | B47（已修；此项仍接受） | 历史缺口不回填假证据；v0.12.7+ 每版至少 `result.md` |
+| GUI 三项与帧代理数值待 macOS 基线机 | B48 | 平台限制；v0.12.9 输入性能批复核前补齐，不伪造数值 |
 
 ## v0.10.2 收口记录（2026-12-09）
 

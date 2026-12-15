@@ -81,6 +81,11 @@
 # 用法：bash scripts/check-design-consistency.sh [--self-test | <root>]
 set -euo pipefail
 
+# v0.12.7：Windows 中文控制台（cp936）下 Python 打印 `↔` 等非 GBK 字符会
+# UnicodeEncodeError，让自检假红。本脚本的检查内容与 locale 无关，强制 UTF-8 I/O。
+export PYTHONUTF8=1
+export PYTHONIOENCODING=utf-8
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${MIMO_PYTHON:-python3}"
 

@@ -3176,6 +3176,15 @@ export default function App() {
                       ? (ms) => void testMarker("perf", { ms })
                       : undefined
                   }
+                  onPerfFrame={
+                    testRef.current?.perf
+                      ? (ms) =>
+                          void testMarker("perf_frame", {
+                            ms,
+                            proxy: "keydown_double_rAF",
+                          })
+                      : undefined
+                  }
                   onLongformRendered={
                     testRef.current?.hook
                       ? (counts) => void testMarker("longform_rendered", counts)

@@ -200,6 +200,25 @@ PY
 )"
 echo "$P95_LINE"
 
+# 帧预算代理（keydown → double-rAF）：仅作趋势，不是 keydown→paint；B40 仍开。
+# 不参与 --strict 断言，避免用代理冒充 spec §4.2 的帧预算。
+FRAME_LINE="$(python3 - "$EV2/markers.jsonl" <<'PY'
+import json,sys
+vals=[]
+for line in open(sys.argv[1],encoding="utf-8"):
+    v=json.loads(line)
+    if v.get("step")=="perf_frame" and isinstance(v.get("data"),dict) and "ms" in v["data"]:
+        vals.append(float(v["data"]["ms"]))
+if vals:
+    vals.sort()
+    p95=vals[int((len(vals)-1)*0.95)]
+    print(f"frame_proxy_p95_ms={p95:.2f} samples={len(vals)} proxy=keydown_double_rAF")
+else:
+    print("frame_proxy_p95_ms=unavailable samples=0 proxy=keydown_double_rAF")
+PY
+)" || FRAME_LINE="frame_proxy_p95_ms=unavailable samples=0 proxy=keydown_double_rAF"
+echo "$FRAME_LINE"
+
 P95="${P95_LINE#keystroke_p95_ms=}"
 P95="${P95%% *}"
 if [ "$STRICT" = 1 ]; then
@@ -220,7 +239,7 @@ fi
 
 if [ -z "$OUT" ]; then
   echo "未给 --out：不写证据文件（避免覆盖已入库的 M1b 历史证据）"
-  echo "cold_start_input_ms=${COLD_MS} memory_rss_kb=${MEM_KB} ${P95_LINE} ${OK_LINE}"
+  echo "cold_start_input_ms=${COLD_MS} memory_rss_kb=${MEM_KB} ${P95_LINE} ${FRAME_LINE} ${OK_LINE}"
   exit 0
 fi
 
@@ -240,6 +259,7 @@ prewarmed=$([ "$PREWARM" -eq 1 ] && echo yes || echo no)
 cold_start_input_ms=$COLD_MS
 memory_rss_kb=$MEM_KB
 $P95_LINE
+$FRAME_LINE
 
 已知偏差（v0.11.7 记录，勿在比较时忽略）：
   input_inject_delay_ms=50
@@ -249,8 +269,11 @@ $P95_LINE
   memory_sampling=启动后 0.2s 的进程树 RSS
     不是稳态值——此刻缓存尚冷。600MB 预算（spec §4.1）在此口径下判定。
   keystroke_p95 = keydown 到 rAF（输入延迟，spec §4.1 硬门槛 <50ms）
-    **不是** spec §4.2 的 16ms 帧预算（keydown 到 paint）——后者全仓仍无任何采样，
-    两者按 spec §4.2 禁止互相替代。
+    **不是** spec §4.2 的 16ms 帧预算（keydown 到 paint）——后者目前只有下行的
+    double-rAF 代理，真实 paint 仍无采样；两者按 spec §4.2 禁止互相替代。
+  frame_proxy_p95_ms = keydown 到 double-rAF（帧预算代理，仅供趋势；不是 paint）
+    真实 keydown→paint 需 WebView2 CDP trace / WKWebView Timelines；B40 在拿到真实 paint
+    证据前保持开启，不得把 frame_proxy 当作帧预算达标。
   冷启动 vault 为 gen-vault.mjs 生成的 2k 真实形状语料（links=${LINKS}）；
   输入延迟 vault 为其中 1 篇 3 万字长文（含公式 / 表格 / mermaid / callout / 脚注）。
 

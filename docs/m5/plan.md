@@ -1,50 +1,60 @@
-# M5 计划：语法体系地基（v0.12.0）
+# M5.5 计划：0.12.x 收口与硬化（v0.12.7–v0.12.14）
 
-> 契约：[spec.md](../spec.md)（v0.50）· [commands.md](../commands.md) · [roadmap §M5](../roadmap.md) · [debt.md](../debt.md) · ADR-0043 / ADR-0044（[decisions.md](../decisions.md)）
-> 方案全文与施工单（原 `planning/v0.12/`）已按维护规则 8 删除，历史在 tag `v0.12.0` 与提交信息中。
+> 契约：[spec.md](../spec.md)（v0.50）· [commands.md](../commands.md) · [roadmap §M5 / §M5.5 / §1.3](../roadmap.md) · [debt.md](../debt.md) · [hardening.md](hardening.md)（范围 / 基线 / 债务政策 / 退出）· ADR-0047 / ADR-0048 / ADR-0049 / ADR-0050（[decisions.md](../decisions.md)）
+> 本文件是 **M5.5 唯一现行计划**；进度状态见 [m5/README.md](README.md) 与 [roadmap §1.3](../roadmap.md)，基线数字见 [hardening.md](hardening.md) 与 [evidence/](evidence/)，债条目与触发见 [debt.md](../debt.md)。本文件不复述基线数字、不写债条目细节。
 
-## 1. 目标
+## 1. 目标与非目标
 
-把 Markdown 语法做成**唯一一处定义、两侧执行同一模型、每个构造都有三形态与语料、由门禁看守**的能力层，删除第二套扫描器；此后新增构造的接入成本恒定（1 个注册表条目 + 1 组语料 + 0 处手写扫描）。
+**目标**：在 `v0.12.x` 内完成两件事——① 把 M5 尚未交付的契约义务做完或经 ADR 明确延后；② 按审计结论完成收益最高的性能、并发、前端与渲染硬化，并清理已确认的文档/代码债。M5.5 与 M5 一并收口。
 
-## 2. 非目标
+**非目标**：
 
-- 不替换 comrak / lezer，不引入第二套 Markdown 实现。
-- 不改数据模型（块身份、链接语法、扩展方言、视图格式）、不改命令公共语义（只做加法）。
-- 不做插件运行时；只把 spec §2.7 已承诺的围栏渲染器注册表接缝做实。
-- 不做 CommonMark / GFM 全量 spec 套件，只做块级子集外部 oracle。
-- 不做 wikilink（1.x）、PDF/A、Windows 验收；**不以进入 v1.0.0 为目标**。
+- 不开新里程碑（不新建 M6 / v0.13）、不新增用户能力面；不改变数据模型、文件格式、命令公共语义、导出映射。
+- 不拆 `Session`、不引 DI/状态框架/连接池、不换 FTS 引擎、不做整篇保存的块级增量 diff、不做完整异步/取消/actor/插件/多窗口。
+- 不做 WebGL/WebGPU 编辑器、不做着色器/装饰动效、不做 `backdrop-filter`/全局 `will-change`；GPU 只做测量与合成层卫生（ADR-0050）。
+- 不追求 debt 清零、100% 解耦、100% 测试覆盖；不做无测量支撑的微优化与按行数拆文件。
+- 原 v0.12.4 的「外部 13 类块级 oracle」延后；不伪造覆盖报告/dogfood/证据。
 
-## 3. 分期（v0.12.0–v0.12.4）
+## 2. 版本重编与证据规则
 
-| 版本 | 内容 | 关键证据 |
-|---|---|---|
-| v0.12.0 | 契约（S1）+ 注册表（42 项）+ IR 类型 + 内核产出 IR + 导出 reader / 围栏归一化 / 单次解析 | 构造表 id 列、语料 v3（只增不改）、黄金三件套重拍、28 步全绿 |
-| v0.12.1 | 编辑器接入 IR（等价迁移）+ 删除 6 处手写扫描；白名单清零 | **全量视觉基线零差异**、IR 重建 P95、`gfmParser.parse` 装饰层调用 = 0 |
-| v0.12.2 | 引用式链接 / 自动链接 / 实体 / 表格列对齐与列数 / 表后 `---` / `iris` 块呈现 | 新增语料逐项 + 有意基线变更逐条 before/after |
-| v0.12.3 | 视图 `note_model` 只读 IPC、围栏渲染器注册、frontmatter 契约互引 | 视图语料 + 导出 golden |
-| v0.12.4 | 语料扩到 13 类、块级 oracle、债务清零与收口 | 覆盖报告 + 台账 |
+- `v0.12.1–v0.12.4` 未发布、退役；不创建 tag、不写 §1.3 行、不补证据（ADR-0047）。它们的内容按第 3 节重编，不丢失。
+- 新版本从 `v0.12.7` 起，全部为补丁级；每版一条 `branch-v0.12.x`：从 `main` 新建 → 合入 → 打 annotated tag → 删分支（AGENTS.md）。
+- M5 的 v0.12.0 / v0.12.5 / v0.12.6 保持不动；`v0.12.0` 及更早的 tag 事实在 B0 以远端为准核实，文档与 tag 事实不得矛盾。
+- 每个新 tag 至少落 `docs/m5/evidence/vX.Y.Z/result.md`；行为/性能批必须有 release `gates.txt` 或明确标注的等价证据；纯文档/工具批可只用 commit/behavior 证据并写 `result.md`。不覆盖已入库证据（`evidence-out` 守卫）。
+- 证据里的结论只引用证据文件，不手抄；性能对比必须同机、同夹具、遵守负载守卫，必要时 A/B 交替。
 
-## 4. 契约门槛
+## 3. 批次表
 
-1. **S1（契约，已完成）**：ADR-0043 + spec v0.49（I10–I14、§2.7.2、构造表 id 列、§2.8 导出 reader、§5 呈现方言边界）+ glossary + 同步面。
-2. **命令**：v0.12.3 新增只读 IPC `view.note_model` 前先登记 [commands.md](../commands.md)。
-3. **门禁**：不新增 28 步；注册表完备性 / 禁止自 parse / 语料双侧 / 导出断言全部挂进既有步骤。
+| 版本 | 批次 | 对应 M5 | 范围（问题 / 债 ID 引用） | 验收 / 证据 |
+|---|---|---|---|---|
+| **v0.12.7** | B0 盘账与基线 | — | ADR-0047/0050；spec 版本指针订正；roadmap/M5 文档/README/架构/设计计数对齐；tag 事实核实；debt 盘账与新 ID；`hardening.md` 基线；20k 首开/verify 测量 + 帧预算 double-rAF 代理（真实 paint 待平台 trace）。**不改应用行为**。 | 文档/门禁全绿；基线证据记录平台/commit/loadavg；无产品行为变化；`v0.12.7/result.md` |
+| **v0.12.8** | B1 编辑器 IR 构建器与双侧语料 | 原 v0.12.1 前半 | ADR-0048；TS IR 构建器（唯一允许解析原文的入口）；R7 换代（旧装饰白名单暂存）；Rust/TS 同语料断言。 | 双侧 IR 对拍；R7 自检证明仅构建器可 parse；无装饰层新增 parse；视觉/行为不回归；`v0.12.8/result.md` |
+| **v0.12.9** | B2 装饰层迁移与输入性能 | 原 v0.12.1 后半 | 10 个装饰文件/StateField 改消费 IR；删手写扫描；R7 旧白名单清零；闭合 A66、G17；3 万字输入延迟与 parse/toString 计数断言；帧基线对比。 | `gfmParser.parse` 装饰层=0；每击键 count 达标；视觉 154 张零差异；输入 P95 不回归；`v0.12.9/result.md` |
+| **v0.12.10** | B3 首开、CRLF 与 watcher/reconcile | — | 20k 空库/大增量首开走批量+并行；reconcile 去冗余全量链接 pass；CRLF 保存后索引 size 修复；watcher 复用已读 bytes/hash 并移 emit 出锁；rename 重复扫描按实测纳入/延后；闭合 A68、C40。 | 20k 首开/对账 before/after；incremental≡rebuild；CRLF 保存→重开不重索引；保存/查询预算不回归；`v0.12.10/result.md` |
+| **v0.12.11** | B4 长任务锁边界 | — | ADR-0049；`CommandDescriptor` 执行元数据替代 `LONG_OPS`；`export.*` 锁外；`index.rebuild` 按批释放 index 锁；开库对账不阻塞 `doc_read`；闭合 C38；锁作用域测试。 | 导出中并发只读不阻塞；rebuild 期间保存不拖死其他 IPC；无死锁/毒化回归；`v0.12.11/result.md` |
+| **v0.12.12** | B5 前端渲染/IPC/第二真相 + GPU 卫生 | — | `currentOffset` 仅大纲打开时更新/下沉面板状态；`FileTree` 身份稳定化 + Profiler A/B（重估 G15）；链接 Map/Set 引用稳定；`refreshDanglingLinks` 并发/合并；`docRevision` 修第二真相与回到视图陈旧；异步 `attachDoc` 复检；测试钩子门控；GPU 合成层卫生（`content-visibility`/`contain`、去 box-shadow/width 过渡、页边注布局抖动、图片 async；不加 `will-change`/`backdrop-filter`）；闭合 A69、A70，复核 G15/G16。 | React Profiler/提交次数、IPC 计数 before/after；视觉基线零差异或逐条 before/after；帧基线不回归；`v0.12.12/result.md` |
+| **v0.12.13** | B6 M5 呈现与视图收口 | 原 v0.12.2 + v0.12.3 + 最小 v0.12.4 | 引用式链接/自动链接/实体验证/表格对齐 C29/列数/表后 `---`/`iris` 块呈现；`view.note_model` 只读 IPC（先登记 commands.md）；`mermaid`/`iris` 围栏渲染器最小分派；viewNote 去手写扫描；frontmatter 契约互引；闭合 A50–A54、C29、C31/C32 中可闭合项；外部 13 类 oracle 明确延后。 | 新增语料/导出断言；view golden；视觉与导出对拍；门禁全绿；M5 契约义务完成或 ADR 记录延后；`v0.12.13/result.md` |
+| **v0.12.14** | B7 契约/门禁/债务与阶段验收 | — | R4 收编 `api/core`/`api/event`；R6/R7 值依赖与旧白名单收口；只读 IPC/事件 payload/registry 分发完备性门禁（不新增 28 步）；debt 收口/接受/延后四元组；ADR 重估表复核；M5.5 总验收，随后按规则 8 删除 `docs/m5/`。 | 全量门禁 + 最终证据；A/B/G 待修清零或转接受/延后；M5.5 exit 清单；`v0.12.14/result.md` |
 
-## 5. 验收
+## 4. 依赖、拆分与顺序
 
-- 每版独立验收：`gates.sh --tier commit | behavior | release`，release 写证据到 `docs/m5/evidence/vX.Y.Z/gates.txt`。
-- v0.12.0：28 步全绿零 SKIP；导出一份 3 万字文档 parse 次数 = 1；黄金三件套重拍并人工抽检。
-- v0.12.1：全量视觉基线零差异（不许重拍掩盖）；性能证据入库。
-- 行为变更只在 v0.12.2 及其后出现，逐条列 before/after 并人工逐屏对照。
+- 依赖：B0 → 全部；B1 → B2；B2 → B6；B3 → B4；B7 最后。B5 与 B6 都依赖 B2，可交换，默认按上表执行。
+- 拆分：B1/B2 或 B6 若超出一个版本容量，拆为两个版本，版本号顺延；顺序不变，不复用 v0.12.1–4。B5 若前端与 GPU 卫生互相拖累，可拆 GPU 卫生为独立补丁（仍须视觉/帧证据）。
+- 每一批先更新 plan/debt/契约（如需要），再实现、测试、证据；不合入下一批的中间态。
+- 发现新问题：阻塞当前批或契约/门禁违反 → 本批修；否则记入 `debt.md` 并标触发，不扩本批范围。
 
-## 6. 风险
+## 5. M5 关闭与 M5.5 退出
 
-- 大改引入不可见回归 → 影子对拍（新 IR 与旧解析逐构造一致）+ 零差异验收。
-- 临时双实现（v0.12.0 编辑器仍走旧扫描器）→ 期限一个版本，v0.12.1 白名单清零。
-- 导出 golden 重拍把错误固化为正确 → 人工抽检 + 文本层断言对照 + 逐条行为变更记录。
+M5.5 在 B7 通过后结束，M5 一并关闭。退出清单：
 
-## 7. 证据与状态
+1. M5 契约义务：编辑器 IR 迁移 + 双侧语料（v0.12.8/9）、呈现正确性 + 视图/属性接入（v0.12.13）完成；外部 13 类 oracle 等延后项有 ADR/债务记录与触发；`v0.12.1–4` 退役说明齐备。
+2. 硬化：20k 首开、帧预算、锁边界、前端重复解析/第二真相、CRLF/watcher、GPU 卫生各有 before/after 与证据；硬门槛不回归。
+3. 债务：A/B/G 待修清零或转接受/延后；C 类保留触发；每条闭合/接受有证据/四元组。
+4. 文档/门禁：全绿；`docs/m5/README`、`plan`、`hardening`、`roadmap`、`debt`、`decisions` 对齐；无重复事实。
+5. 收口：决定下一阶段；按维护规则 8 删除 `docs/m5/`，并同步 `CURRENT_MILESTONE_DIR`、`docs/README` 当前阶段表；若暂无下一阶段，在 `docs/README` 明示并调整门禁，不保留过期当前阶段。
 
-- 证据：`docs/m5/evidence/`；状态行与 tag 一致（维护规则 10 / 门禁规则 27）。
-- 当前：S0–S6 完成，S7 起验收与证据。
+## 6. 风险与明确不做
+
+- 风险：tag 事实与远端不一致（B0 先核实）；TS IR 与 Rust 影子对拍/视觉零差异；R7 换代可能误放宽；锁边界改造死锁/竞态；B6 延后到硬化之后受前批改动影响；基线测量受负载影响；单人维护容量不足（按第 4 节拆分，不扩范围）。
+- 明确不做/延后（范围级；四元组细则见 debt/ADR）：新功能/新里程碑/插件/多窗口/完整异步取消；拆 Session/连接池/FTS 重写/保存块级 diff；WebGL/WebGPU 编辑器、`backdrop-filter`/着色器动效、GPU 占用率目标；外部 13 类 oracle、20k 短查询优化、debt 清零、100% 解耦/覆盖、无测量支撑的微优化；G15 视觉漂移根因（除非 Profiler 证明收益）。
+- 平衡规则见 [hardening.md](hardening.md) §6：每项须有可测收益或明确风险消除；收益不足/无法复现即不做；不新增门禁步骤；文档只新增 `hardening.md` 一份。

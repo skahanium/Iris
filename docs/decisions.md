@@ -902,3 +902,73 @@
   - 负面：`packageManager` 钉死后升级 pnpm 需同步改 `package.json`（这正是钉版本的代价）；engine-strict 对所有依赖的 engines 生效——若某依赖 engines 区间不含 26（区间写法陈旧），install 会失败，需对该依赖用 `pnpm.peerDependencyRules` / `overrides` 放宽（本次实测无碍）。
   - 可逆性：`.nvmrc` / `.npmrc` / `packageManager` 三个文件级改动可整体回退；`reconcile_prefix` 的过滤只加了一个 `continue` 分支，删掉即回到旧行为。
 - 重估触发：pnpm / Node 升级节奏加快导致 `packageManager` 频繁冲突 → 改用 `packageManager` 范围约束或回退到 CI 硬编码 + `.nvmrc` 双源；`__MACOSX` 目录在 file_list 中造成实际困扰 → 补 spec §2.2 目录级条款并落 `is_skipped_dir_name`。
+
+## ADR-0047 · M5.5 收口与硬化：v0.12.1–4 退役、0.12.x 补丁序列重编与文档/债策略
+
+- 日期：2026-12-15
+- 状态：接受（M5.5 / v0.12.7 起；修改 ADR-0043 / ADR-0045 的版本排期，不改写其历史）
+- 背景：
+  - M5 计划把 v0.12.1–v0.12.4 预留给「编辑器接入 IR / 呈现正确性 / 视图与属性 / 符合度看守」，但实际先发布了独立补丁 v0.12.5（块分隔呈现）与 v0.12.6（工具链与 AppleDouble），四个预留号至今未发布。
+  - 一次只读审计确认：v0.12.1 仍未落地（R7 白名单 10 文件、每击键最多 5 次全量 parse + 9 处 `doc.toString()`）；v0.12.2/3/4 也基本未交付；同时查出 20k 首次打开未测、导出/重建/开库持锁、索引白名单白算 IR、前端 App 状态/第二真相、CRLF 索引 size 不一致、门禁盲区等问题。
+  - 若在 v0.12.6 之后补发 v0.12.1–4，会造成 tag 顺序倒挂，并使 spec I11/I12/§2.7.2 的「自 v0.12.1 起」失真；若另立 M6，则把一个补丁级硬化阶段包装成里程碑（违反 AGENTS.md 版本级别判据），且 M5 尚未收口，按规则 8 会迫使删除仍在使用的 v0.12.0/v0.12.5 证据。
+  - 单人维护的现实约束：不能再开一套与 M5 并行的阶段文档/目录/门禁，也不能把「彻底解耦」「债清零」当作阶段目标。
+- 选项：
+  - A. 保留 v0.12.1–4 编号并在 v0.12.6 之后补发：版本顺序倒挂，spec 指针失真；否决。
+  - B. 新建 M6（v0.13.0）承接：补丁级工作升格为里程碑；M5 未收口却被新阶段覆盖；文档/证据删除与迁移成本高；否决。
+  - C. **在 M5 下开 M5.5「收口与硬化」子阶段**：保留 `docs/m5` 为当前阶段目录，新增 `docs/m5/hardening.md`；`v0.12.1–4` 未发布退役，剩余 M5 义务重编进 `v0.12.7+` 批次；先做审计收益最高的 IR/性能/锁/前端批次，再以独立批次完成 M5 呈现与视图收口；M5.5 收口时 M5 一并关闭（**选定**）。
+- 决定：
+  - **版本**：`v0.12.1–v0.12.4` 未发布退役，不创建 tag、不写 §1.3 行、不补证据；剩余 M5 义务重编入 `v0.12.7–v0.12.14` 批次。`v0.12.5/v0.12.6` 保持不动。`v0.12.0` 的 tag 事实在 Batch 0 以远端为准核实；若文档写「tag 保留」而远端确无，则补 annotated tag 或订正文档，二者不得并存矛盾。
+  - **阶段**：`M5.5` 是 M5 的子阶段，不是新里程碑；版本级别全部为补丁（契约面不变，无新用户能力面；唯一新增只读 IPC 为 M5 已承诺的 `view.note_model`）。`docs/m5` 保留为当前阶段目录，`CURRENT_MILESTONE_DIR` 不变；新增 `docs/m5/hardening.md` 承担范围/基线/债政策/退出/边界；`docs/m5/plan.md` 改为唯一现行计划；`README.md` 保留入口/状态/链接，不写债明细与基线数字。
+  - **M5 义务**：编辑器 IR 迁移（原 v0.12.1）拆为 v0.12.8（TS IR 构建器 + 双侧语料）与 v0.12.9（装饰层迁移 + 性能验收）；呈现正确性（原 v0.12.2）与视图/属性接入（原 v0.12.3）合并为 v0.12.13 收口批次；原 v0.12.4 的「外部 13 类块级 oracle」对单人维护 ROI 低，降级为固定夹具 + 明确延后，不伪造覆盖报告；M5 关联债务在该批收口，全库 debt 不清零。
+  - **文档/债**：技术债只记 `debt.md`，`plan.md` 只引用 ID；基线数字只记 `hardening.md` 与 `evidence/`；决策只进 `decisions.md`；版本状态只以 `roadmap §1.3` 为准。硬化期新债以 A（契约违反）/B（文档漂移）/G（门禁盲区）为主；新 C 类须绑定批次或给出可观测触发与代价估计。每批闭合必须有测试/提交/证据/`file:line`；接受/延后写四元组（理由 / 代价收益 / 可观测触发 / 复核点）。不设独立 audit/findings 文档，不新增门禁步骤。
+  - **关联决策**：ADR-0048（编辑器 IR 单解析入口 + R7 换代）、ADR-0049（长任务锁边界）、ADR-0050（GPU 利用边界）。
+- 后果：
+  - 正面：版本序列恢复单调；M5 欠账不被静默丢弃；审计收益最高的 IR/性能/锁/前端批次先落地；文档只增加一份 `hardening.md`，不迁移目录/证据/门禁；M5 关闭时按规则 8 整删 `docs/m5`。
+  - 负面：原 v0.12.1–4 的编号与排期作废，需要同步 M5 README/plan、roadmap、debt 与 spec 指针；M5 收口延后到 v0.12.13/14；M5.5 期间 `docs/m5/plan.md` 与 `hardening.md` 需要保持职责边界，防止再次漂移。
+  - 可逆性：若后续决定提前收口 M5，可将 v0.12.13 的呈现/视图收口移到任意后续补丁；若认为 M5.5 过重，可把 B5/B6 拆分，版本号顺延，不改变已退役的 v0.12.1–4。
+- 重估触发：
+  - 若 v0.12.0/v0.12.5 证据需要按规则 8 删除而下一里程碑尚未确定 → 先定下一阶段与 `CURRENT_MILESTONE_DIR` 再收口；
+  - 若 IR 迁移无法在 v0.12.8/9 内保持视觉零差异 → 按 ADR-0043 重估触发处理，拆批或回退，不静默重拍基线；
+  - 若 M5.5 期间出现新的契约面能力需求 → 停线，另立 ADR/spec，不塞进补丁批次。
+
+## ADR-0048 · 编辑器 IR 单解析入口与 R7 换代
+
+- 日期：2026-12-15
+- 状态：接受（M5.5 / v0.12.8 起；修订 spec I11 的迁移期口径）
+- 背景：spec I11 要求「编辑器装饰层只消费 IR，不得自行解析原文；迁移期例外白名单只减不增，v0.12.1 起为空」。但当前 10 个装饰文件直接调用 `gfmParser.parse` / `ensureSyntaxTree`；若按字面把白名单清零，就必须有**一个**允许解析原文的 IR 构建器，否则无法产出 IR。R7 现有实现把所有生产文件的解析调用一律视为例外，新构建器会被冻结集合拒绝或被迫藏进旧文件，二者都会让门禁失真。
+- 选项：
+  - A. 继续把解析入口留在旧装饰文件里，只删调用：无 IR 构建器，v0.12.1 目标不可达；否决。
+  - B. 新增 `editor/ir.ts` 并把 10 个旧文件移出白名单：R7 从「白名单」改为「唯一构建器允许 + 装饰层零 parse」，自检必须覆盖正反两面；选定。
+  - C. 把解析放到 Rust 内核，编辑器通过 IPC 取 IR：会改变编辑器实时语义与 IPC 体积/延迟，且 v0.12.x 已有 TS 语料对拍目标；否决。
+- 决定：
+  - 新增唯一 TS IR 构建器（模块名在 B1 开工时定，建议 `src/editor/ir.ts`）；只有它可调用 `gfmParser.parse` / `ensureSyntaxTree` 等原文解析入口，并产出与 Rust `SyntaxModel` 同构的 IR（构造 span / 掩码 / 诊断，UTF-16 坐标）。
+  - R7 改为两条断言：① 旧装饰层白名单只减不增，v0.12.9 清零；② 除唯一 IR 构建器外，生产代码不得出现解析调用。自检必须证明「构建器放行、旧白名单新增失败、装饰层新增 parse 失败」。
+  - spec I11/I12/§2.7.2 的「v0.12.1 起」改为「接入 IR 的版本（M5.5，v0.12.7 起）」；I11 明确「唯一允许解析原文的是 IR 构建器，装饰层零 parse」，不再把构建器称为白名单例外。
+- 后果：正面是 IR 单入口可实现、门禁语义与 I11 一致、装饰层迁移可逐文件验收；负面是 R7 断言需要一次谨慎改写并补自检，TS IR 需与 Rust 影子对拍，B1/B2 体量可能需拆批。
+- 重估触发：TS IR 与 Rust IR 无法在语料上对齐；视觉回归出现无法解释的像素差异；需要第二个解析入口（例如独立导出/预览）时，回本 ADR 重评，不得绕过 R7。
+
+## ADR-0049 · 长任务执行与索引锁边界
+
+- 日期：2026-12-15
+- 状态：接受（M5.5 / v0.12.11 起；朝 architecture S11 走的前置）
+- 背景：v0.11.9 已把只读命令与 `index.rebuild/verify` 移出 session 锁，但导出仍持 session 锁执行 Pandoc/Typst；`rebuild` 全程持 index 锁，保存会先拿 session 锁再等 index 锁，把其他 IPC 一起拖住；`open_vault` 仍在 session 锁内持 index 锁跑对账。`ipc.rs` 以 `LONG_OPS` 硬编码决定哪两条命令可锁外执行，新增长任务需改壳层。
+- 选项：
+  - A. 全量异步 API + 连接池 + 取消点：单维护者成本过高，且无真实多窗口/插件需求；否决。
+  - B. 只把 `LONG_OPS` 扩成更长名单、继续在壳层特判：新增命令仍需改 `ipc.rs`，锁边界仍不可审计；否决。
+  - C. 命令执行元数据（`long_running`）+ 既有 `parts` 范式扩展：导出改吃 `parts` 锁外执行；`rebuild` 按批释放 index 锁；`open_vault` 的索引对账移出 session 锁；写路径逐步改 parts；不拆 Session、不引连接池；选定。
+- 决定：C。执行策略归 `CommandDescriptor`，`ipc.rs` 只按元数据分派；长任务不得进入 `&mut Session` 路径；锁作用域测试作为验收项。S11 的完整异步 API + 超时 + 取消仍不承诺，`cancelable` 保持诚实 false。
+- 后果：正面是导出/重建/开库不再拖死首屏与只读命令，后续加长任务只需改描述符；负面是批间一致性与锁测试复杂度上升，需要保留可回退路径。
+- 重估触发：出现多窗口/插件/真实取消需求，或锁测试证明批间一致性无法保持；届时另立 ADR，不把 `LONG_OPS` 名单继续扩大。
+
+## ADR-0050 · GPU 利用边界：合成层卫生优先，WebGL/WebGPU 按场景引入
+
+- 日期：2026-12-15
+- 状态：接受（M5.5 / v0.12.7 起，长期边界）
+- 背景：用户询问是否可更精细/更深入利用 GPU。代码审计确认：Iris 是 DOM/CSS 文本应用，WebView 合成器已自动使用 GPU；全仓无 canvas/WebGL/WebGPU/filter/backdrop-filter/will-change；动画基本为 opacity/transform；真实瓶颈在 Lezer/React/布局、Mermaid 布局、SQLite/FTS、Typst/Pandoc 等 CPU 路径。空闲 GPU 占用低是本地优先写作工具的省电优点，不是缺陷。
+- 选项：
+  - A. 把编辑器/图表渲染迁到 WebGL/WebGPU，提高 GPU 占用：会破坏 IME、选区、CJK 排版、CM6 语义与无障碍，包体/功耗/显存/跨平台风险高；否决。
+  - B. 为“更精细”引入大量 `will-change`/`translateZ`/`backdrop-filter`/着色器动效：造成层爆炸、重栅格化与设计契约违反；否决。
+  - C. 分三层：P0 测量（keydown→paint 与帧基线）；P1 合成层卫生（`contain`/`content-visibility` 精准使用、替换 box-shadow/width 过渡、修页边注布局抖动、图片 async，保持零全局 `will-change`）；P2 仅在**图谱/大图/PDF 预览**业务立项时评估 Canvas2D→WebGL2，WebGPU 仅特性检测后可选并保留回退；选定。
+- 决定：C。M5.5 不做 WebGL/WebGPU 编辑器、不做着色器/弹跳动效、不做 `backdrop-filter`/vibrancy、不为 GPU 占用率而优化、不在发布版使用 `--disable-gpu`；P0 的测量装置与基线在 B0 落地（20k 首开/verify + double-rAF 帧预算**代理**；真实 paint 仍待 CDP/Timelines），P1 在 B5 落地并做视觉回归。未来 WebGL2/WebGPU 场景须先满足：真实大图元/图谱/PDF 预览需求、CPU/Canvas 回退、无障碍替代、跨平台特性检测；macOS 13 基线不依赖 WebGPU（WKWebView 的 WebGPU 自 Safari 26 才提供；WebView2 受运行时/驱动影响）。外部依据见下。
+- 后果：正面是保持文本编辑器可靠性与省电，避免为 GPU 而 GPU；负面是暂不获得“GPU 深度利用”的潜力，未来图谱/PDF 预览需另立批次。可逆性：边界是“默认不做”，出现真实场景即按 P2 触发重评。
+- 参考（外部资料，2025–2026）：[WebKit Features in Safari 26.0](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/)；[Microsoft WebView2 browser flags](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/webview-features-flags)；[Tauri config reference](https://tauri.app/reference/config/)。
