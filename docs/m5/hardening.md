@@ -31,12 +31,12 @@
 - **20k 小文档**（`views-perf.txt`、`open-20k-rerun.txt`；20,001 篇）：空索引首开 `open_20k_first` 两次复核 34.69s / 34.33s；已有索引重开 271ms / 266ms；`verify_20k` 3.08s / 3.06s；显式 `rebuild_20k` 6.51s / 6.41s；`view_query_20k` p95 9.82ms。**B0 首次单跑曾记 23.35s，未在复核中复现；原因未定位，B3 的 before/after 必须同场次交替复测。** 首开仍走串行 `reconcile`。
 - **20k/500MB**（`scale-20k-500mb.txt`，另一夹具，不与上面的小文档混杂）：生成 9.95s、scan 69.2ms、`index_20k` 61.24s；索引 1.382GB / 文本 515.9MB = 2.68×（<3.0×）。
 - **帧/绘制**：`perf_frame`（keydown→double-rAF 代理）装置已接线；本机无 macOS/可用图形会话，**未取得代理数值**，真实 keydown→paint 仍未采样。B40 保持开启；代理不得冒充 paint。
-- **GUI 三项**（冷启动到可输入、内存、输入 P95）：B0 未在基线机复测，见 [debt.md](../debt.md) B48。v0.11.8 的旧值只作历史对照，不是 v0.12.x 证据。
+- **GUI 三项**（冷启动到可输入、内存、输入 P95）：v0.12.9 B48 在 macOS 基线机以 release 口径执行 `bash scripts/perf-gui.sh --strict` 通过，原始输出 [perf-gui.txt](evidence/v0.12.7/perf-gui.txt)（head/loadavg/样本见文件头；输入击键经 CUA 注入的原因见 [v0.12.9/result.md](evidence/v0.12.9/result.md)）；`frame_proxy` 同文件记录，仅趋势代理、不是 keydown→paint（B40 仍开）。v0.11.8 的旧值只作历史对照，不是 v0.12.x 证据。
 - **旧证据对照**（不作当前判定）：v0.12.5 gates 的 2k 数值（loadavg=9.40）、v0.11.10 的 20k rebuild 51.3s、v0.11.8 的 GUI 三项；均因负载/代码版本不同不能直接对比。
 
 **测量命令**：`bash scripts/perf-headless.sh`、`bash scripts/perf-views.sh --full`、`cargo test --release -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture`、`bash scripts/perf-gui.sh --strict`（需 macOS 基线机）。帧/绘制按平台工具（WebView2 CDP Performance/trace 或 WKWebView Timelines）另记；脚本不得写死证据路径。
 
-**静态事实（B1/B2 收敛）**：v0.12.6 编辑器常态路径 9 处全文 `toString()`、含 `$` 文档最多 5 次全量 `gfmParser.parse`；R7 旧白名单 10 文件。v0.12.8 B1 已落地 TS IR 构建器与双侧语料（R7 换代；旧白名单仍冻结），B2 迁移 10 个装饰层并清零旧白名单。
+**静态事实（B1/B2 收敛）**：v0.12.6 编辑器常态路径 9 处全文 `toString()`、含 `$` 文档最多 5 次全量 `gfmParser.parse`；R7 旧白名单 10 文件。v0.12.8 B1 已落地 TS IR 构建器与双侧语料（R7 换代；旧白名单仍冻结）；v0.12.9 先决条件 B49 已修（脚注定义体规范化/语料；残余 [ir-allowlist.md](ir-allowlist.md)），B2 本体仍待迁移 10 个装饰层并清零旧白名单。
 
 ## 4. 债务政策
 

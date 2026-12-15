@@ -46,3 +46,9 @@
 
 - 上一轮自查已修：roadmap v0.12.6 状态行、ADR-0046 尾段位置、ADR-0050/plan 的「代理 vs paint」口径、`hardening.md` 链接；保留自查记录于 `57dbbf1`。
 - 本轮实测/复核发现：本地与 origin 共缺 21 个有据 tag（不止 `v0.12.0`/`v0.11.13–18`）；CI behavior 路由前缀 bug（G21）；20k 首开复核与首测差异；Windows 平台下 behavior/GUI 的不可执行项。对应处置：补打并推送 tag、修 G21、复测基线、登记 B48；未伪造 28 步 release 或 GUI 数值。
+
+## B48 补记（v0.12.9）
+
+- v0.12.9 先在 macOS 基线机（Apple M2 / 27.2.1）以 release 口径执行 `bash scripts/perf-gui.sh --strict`，`ok=strict`；冷启动、内存、3 万字输入 P95 与 `frame_proxy`、head/loadavg/samples 见 [perf-gui.txt](perf-gui.txt)，不复抄。
+- 本次系统按键注入（`osascript` → System Events）被本机 TCC 拒绝（1002）；输入 P95 改用 CUA `typeText` 注入 150 次，其余步骤与原脚本一致（同一 release 二进制、同一测试钩子与夹具），透明记录见 [v0.12.9/result.md](../v0.12.9/result.md)。`frame_proxy_p95_ms` 仅 keydown→double-rAF 代理，不是 paint（B40 仍开）。
+- B48 由此关闭；B49（脚注定义体 IR 边缘）同批关闭，残余 allowlist 见 [ir-allowlist.md](../../ir-allowlist.md)。
