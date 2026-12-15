@@ -23,7 +23,6 @@
 // （整行内容的分割线 / Setext 下划线也保留行本身），但仍用 StateField 以便
 // `atomicRanges` 能读到同一份区间。
 
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import {
   EditorState,
   StateField,
@@ -37,6 +36,7 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
+import { editorModelField, editorModelOf } from "./editorModel";
 import { preserveRaw } from "./linkDisplay";
 import { decodeEntity } from "./htmlEntities";
 import { frontmatterRangeOf } from "./frontmatterFold";
@@ -48,7 +48,7 @@ import { longformReplacedRanges } from "./longformDecor";
 import { replacedRangesOf } from "./replacedRanges";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
-type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
+type SyntaxNode = ReturnType<import("./editorModel").EditorModel["tree"]["resolveInner"]>;
 
 /** 围栏行（``` / ~~~ 开头）：整行折叠的判据。 */
 const FENCE_RE = /^\s*(?:```|~~~)/;
@@ -267,8 +267,8 @@ function ownerOf(node: SyntaxNode): Span | null {
 /** 全文档标记区间（docChanged / 模式切换时重算）。 */
 function collect(state: EditorState): Marker[] {
   const doc = state.doc;
-  // 语法树可能只解析到视口附近；本层是 StateField，需要覆盖全文，故先尝试补齐。
-  const tree = ensureSyntaxTree(state, doc.length, 50) ?? syntaxTree(state);
+  // B2：读 EditorModel 的同一次 parse 树（全文；不再 ensureSyntaxTree）。
+  const tree = editorModelOf(state).tree;
   const out: Marker[] = [];
 
   const pushRaw = (
@@ -550,10 +550,9 @@ const markerField = StateField.define<MarkerState>({
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
     if (tr.docChanged || modeToggled) return build(tr.state, collect(tr.state));
-    // 后台解析完成时 `parseWorker` 会 dispatch `Language.setState` 事务（docChanged=false、
-    // 选区不变），那一刻语法树身份变化——不重扫就会让「超时后只解析了前缀」的标记
-    // 永远停在旧状态（v0.7.0 的长文档静默失效）。
-    if (syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+    // B2：模型随 docChanged 同步重建（没有后台 parse 完成事件）。字段缺席的极简
+    // 测试组合会得到 undefined === undefined，不触发重建。
+    if (tr.startState.field(editorModelField, false) !== tr.state.field(editorModelField, false)) {
       return build(tr.state, collect(tr.state));
     }
     if (!tr.startState.selection.eq(tr.state.selection)) {
@@ -566,6 +565,7 @@ const markerField = StateField.define<MarkerState>({
 /** 标记显隐装饰扩展（DocEditor 装配）。 */
 export function markerHideExtension(): Extension {
   return [
+    editorModelField,
     markerField,
     EditorView.decorations.from(markerField, (value) => value.decos),
     EditorView.atomicRanges.of((view) => view.state.field(markerField).atomic),

@@ -10,7 +10,6 @@
 // 实现约束：块级替换装饰必须来自 StateField；区间只在 docChanged / 模式切换时重扫
 // 语法树，选区变化只重排既有区间（与 markerHide / longformDecor 同口径）。
 
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import {
   EditorState,
   StateField,
@@ -26,6 +25,7 @@ import {
 import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
 import { claimedRanges, makeClaimedBy } from "./markerHide";
+import { editorModelField, editorModelOf, type EditorModel } from "./editorModel";
 
 /** 折叠后的注释徽记：不占正文排版，点击 / Enter / 空格展开源码。 */
 class CommentBadge extends WidgetType {
@@ -86,24 +86,32 @@ interface HtmlState {
   atomic: DecorationSet;
 }
 
-function collect(state: EditorState): Item[] {
-  const doc = state.doc;
-  const tree = ensureSyntaxTree(state, doc.length, 50) ?? syntaxTree(state);
+/**
+ * 从 EditorModel（唯一 IR 构建器一次 parse 的产物）收集 HTML 注释与 HTML 块。
+ * B2：不再自行 ensureSyntaxTree。`html_comment` 的 payload 区分块级 / 行内；
+ * `html_table` 是 IR 里 `<table` HTML 块的 id（原 HTMLBlock，仍由 tableViews 接管让位）。
+ */
+function collect(model: EditorModel): Item[] {
   // 让位判定放在 `build()`（与 markerHide 同口径与同理由）：让位区间随选区变化，
   // 收集期过滤会让「光标进入被替换区间后」本该出现的注释永远缺席。
   const out: Item[] = [];
-  tree.iterate({
-    enter: (ref) => {
-      const name = ref.name;
-      if (name !== "CommentBlock" && name !== "Comment" && name !== "HTMLBlock") return;
-      out.push({
-        kind: name === "HTMLBlock" ? "html" : "comment",
-        from: ref.from,
-        to: ref.to,
-        block: name !== "Comment",
-      });
-    },
-  });
+  for (const c of model.syntax.constructs) {
+    if (c.id !== "html_comment" && c.id !== "html_block" && c.id !== "html_table") continue;
+    if (c.payload.type !== "html_block" && c.payload.type !== "html_inline") continue;
+    if (c.id === "html_block") {
+      // 旧 collect 只认 HTMLBlock / CommentBlock / Comment；ProcessingInstructionBlock
+      // 不是标注对象。IR 把它也归到 html_block，这里按原文前缀还原旧口径。
+      const head = model.raw.slice(c.start_utf16, c.end_utf16).trimStart();
+      if (head.startsWith("<?")) continue;
+    }
+    const block = c.payload.type === "html_block";
+    out.push({
+      kind: c.id === "html_comment" ? "comment" : "html",
+      from: c.start_utf16,
+      to: c.end_utf16,
+      block,
+    });
+  }
   return out;
 }
 
@@ -159,15 +167,18 @@ function build(state: EditorState, items: Item[]): HtmlState {
 }
 
 const htmlField = StateField.define<HtmlState>({
-  create: (state) => build(state, collect(state)),
+  create: (state) => build(state, collect(editorModelOf(state))),
   update: (value, tr) => {
     const modeToggled =
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
-    if (tr.docChanged || modeToggled) return build(tr.state, collect(tr.state));
-    // 后台解析完成（parseWorker dispatch Language.setState）时语法树身份变化，必须重扫。
-    if (syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
-      return build(tr.state, collect(tr.state));
+    // 模型随 docChanged 同步重建（无后台 parse 完成事件）；模型身份变化也重扫。
+    if (
+      tr.docChanged ||
+      modeToggled ||
+      tr.startState.field(editorModelField, false) !== tr.state.field(editorModelField, false)
+    ) {
+      return build(tr.state, collect(editorModelOf(tr.state)));
     }
     if (!tr.startState.selection.eq(tr.state.selection)) {
       return build(tr.state, value.items);
@@ -222,6 +233,7 @@ const revealOnPointer = EditorView.domEventHandlers({
 /** HTML 注释折叠 + 原生 HTML 标注扩展（DocEditor 装配）。 */
 export function htmlBlocksExtension(): Extension {
   return [
+    editorModelField,
     htmlField,
     EditorView.decorations.from(htmlField, (value) => value.decos),
     EditorView.atomicRanges.of((view) => view.state.field(htmlField).atomic),

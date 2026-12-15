@@ -11,17 +11,17 @@
 // （tags）——两者在 v0.6.0 S8 由传递依赖提升为**精确锁定**的直接依赖
 // （architecture §6.7「引入即锁定版本」）。
 
-import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { RangeSetBuilder } from "@codemirror/state";
 import { Decoration, ViewPlugin, type DecorationSet, type EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { sourceMode } from "./blockIds";
-import { dialectField } from "./dialectField";
+import { dialectField, editorModelField, editorModelOf, type EditorModel } from "./dialectField";
 import { preserveRaw } from "./linkDisplay";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
-type Node = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
+type Node = ReturnType<EditorModel["tree"]["resolveInner"]>;
 
 /** 围栏行（``` / ~~~ 开头）：整行折叠后不挂任何排版类。 */
 const FENCE_RE = /^\s*(?:```|~~~)/;
@@ -53,7 +53,7 @@ const BLOCK_CLASS: Readonly<Record<string, string>> = {
 
 /** 找到包含 `pos` 的最近块级祖先（按 name 匹配）。 */
 function enclosing(state: EditorState, pos: number, name: string): Node | null {
-  let node: Node | null = syntaxTree(state).resolveInner(pos, 1);
+  let node: Node | null = editorModelOf(state).tree.resolveInner(pos, 1);
   for (; node; node = node.parent) {
     if (node.name === name) return node;
   }
@@ -84,7 +84,7 @@ function isBlockGapLine(state: EditorState, lineFrom: number, lineTo: number): b
   // 必须看得见；每个空行都要显示（不再受「不叠加」守卫影响）。
   if (lineFrom > 0 && /^[ \t]*$/.test(state.doc.lineAt(lineFrom - 1).text)) return false;
   if (state.selection.ranges.some((r) => r.from <= lineTo && r.to >= lineFrom)) return false;
-  const tree = syntaxTree(state);
+  const tree = editorModelOf(state).tree;
   // 空行不是任何块节点的**内容**：两侧最近节点都不得跨过该行（`from <= lineFrom < to`）。
   // 只查父节点不够——loose list 的空行被 BulletList 整体包住、两侧父节点都是 Document，
   // 会被误判成顶层空行。`node.to > lineFrom` 是严格包含判据：紧邻的段落 / 列表在
@@ -108,7 +108,7 @@ function classesFor(
     return { classes: ["cm-ink-block-gap"], style: null };
   }
   const out: string[] = [];
-  let node: Node | null = syntaxTree(state).resolveInner(lineFrom, 1);
+  let node: Node | null = editorModelOf(state).tree.resolveInner(lineFrom, 1);
   let sawCode = false;
   for (; node; node = node.parent) {
     const cls = BLOCK_CLASS[node.name];
@@ -183,7 +183,7 @@ function classesFor(
   if (probe !== null) {
     let liDepth = 0;
     let nearest: Node | null = null;
-    for (let a: Node | null = syntaxTree(state).resolveInner(probe, 1); a; a = a.parent) {
+    for (let a: Node | null = editorModelOf(state).tree.resolveInner(probe, 1); a; a = a.parent) {
       if (a.name === "ListItem") {
         liDepth += 1;
         if (!nearest) nearest = a;
@@ -246,7 +246,9 @@ export const typography = ViewPlugin.fromClass(
         // 源码模式 / degrade 开关会改变空行与列表标记的呈现（v0.12.5）。
         update.startState.facet(sourceMode) !== update.state.facet(sourceMode) ||
         update.startState.facet(preserveRaw) !== update.state.facet(preserveRaw) ||
-        syntaxTree(update.startState) !== syntaxTree(update.state)
+        // B2：模型随 docChanged 同步重建（无后台 parse 完成事件）；字段缺席时忽略。
+        update.startState.field(editorModelField, false) !==
+          update.state.field(editorModelField, false)
       ) {
         this.decorations = build(update.view);
       }

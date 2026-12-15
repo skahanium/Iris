@@ -2,30 +2,36 @@
 
 import { EditorView, hoverTooltip, type Tooltip } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
-import { ensureSyntaxTree } from "@codemirror/language";
-import { gfmParser } from "./markdownParser";
 import { linkViews } from "./linkViews";
+import { editorModelOf } from "./dialectField";
 
-type SyntaxChainNode = { name: string; from: number; to: number; parent: SyntaxChainNode | null };
+/** IR 中来自 Lezer `Link` 节点的构造 id（Image 不算：旧实现只认 Link）。 */
+const LINK_IDS: ReadonlySet<string> = new Set([
+  "link_inline",
+  "link_reference",
+  "block_ref",
+  "embed",
+  "crossref",
+  "footnote",
+]);
 
 /**
- * v0.6.0 S8：优先用 CM6 的增量树（`ensureSyntaxTree`）——`pos` 是悬停点，
- * 增量树通常已覆盖；`ensureSyntaxTree` 保证覆盖到 pos，超时回退全文档解析。
- * 不用裸 `syntaxTree`：它可能返回部分树，pos 落在未解析区时拿不到 Link 节点。
+ * B2：悬停目标从 EditorModel 的 IR constructs 读（唯一一次 parse 的产物），不再
+ * ensureSyntaxTree / gfmParser.parse。取包含 pos 的最内层 Link 构造（最大 start、
+ * 同 start 取更小 end）。
  */
 function linkRawAt(view: EditorView, pos: number): { raw: string; from: number; to: number } | null {
-  const text = view.state.doc.toString();
-  const tree =
-    ensureSyntaxTree(view.state, pos, 50) ??
-    gfmParser.parse(text);
-  let node = tree.resolveInner(pos, -1) as unknown as SyntaxChainNode | null;
-  while (node) {
-    if (node.name === "Link") {
-      return { raw: text.slice(node.from, node.to), from: node.from, to: node.to };
-    }
-    node = node.parent;
+  const model = editorModelOf(view.state);
+  let best: { from: number; to: number } | null = null;
+  for (const c of model.syntax.constructs) {
+    if (!LINK_IDS.has(c.id)) continue;
+    const from = c.start_utf16;
+    const to = c.end_utf16;
+    if (pos < from || pos >= to) continue;
+    if (!best || from > best.from || (from === best.from && to < best.to)) best = { from, to };
   }
-  return null;
+  if (!best) return null;
+  return { raw: model.raw.slice(best.from, best.to), from: best.from, to: best.to };
 }
 
 /** 悬停卡 DOM（可单测）：目标文档/块、快照、来源；悬空补标记。 */

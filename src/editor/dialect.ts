@@ -1,4 +1,4 @@
-import { findLongformRanges, type LongformRange } from "./longform";
+import type { LongformRange } from "./longform";
 
 // M3 S1 方言语义镜像（AGENTS 铁律 6）：与 `crates/iris-core/src/parser.rs` 的
 // DialectDoc 对拍同一份 `tests/corpus/m3-dialect-structure.json`（编号/锚点/
@@ -995,15 +995,13 @@ export function analyzeDialect(
   // 公式区间（块级/行内/展示式）内的 `[@…]` / `[^…]` / `![…]` 不是方言：
   // 内核启用 comrak math 后 Math/MathBlock 节点不含 Text 子节点，这里必须同口径。
   // 只在文本含 `$` 时做整篇扫描，避免无公式文档的额外开销。
+  // B2：`analyzeDialect` 不再自行 parse（R7 清零）；生产调用方 ir.ts / editorModel 总是
+  // 传入同一次 parse 计算出的 math 区间。未传时视为无公式（仅测试的纯文本调用）。
   const mathRanges = precomputedMathRanges
     ? precomputedMathRanges.filter(
         (r) => r.kind === "math-inline" || r.kind === "math-display" || r.kind === "math-block",
       )
-    : text.includes("$")
-      ? findLongformRanges(text).filter(
-          (r) => r.kind === "math-inline" || r.kind === "math-display" || r.kind === "math-block",
-        )
-      : [];
+    : [];
   const inMath = (pos: number) =>
     mathRanges.some((r) => pos >= r.from && pos < r.to);
 

@@ -10,14 +10,11 @@
 // 边界：组合事务期间不重写（§3.1「输入法」条）；围栏 / 缩进代码块与 frontmatter 内不处理；
 // 粘贴不处理（`inputHandler` 只在 DOM 输入变更路径上被调用）；标记之前的行首全角空格不处理。
 
-import { syntaxTree } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { frontmatterRangeOf } from "./frontmatterFold";
+import { editorModelOf } from "./dialectField";
 
 const FULLWIDTH_SPACE = "\u3000";
-
-/** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
-type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
 
 /**
  * 行首块标记（可带引用前缀与缩进）：ATX 标题、无序 / 有序列表标记、引用。
@@ -53,7 +50,9 @@ export function markerSpaceHandler(
   if (replacement === null) return false;
   const fm = frontmatterRangeOf(state);
   if (fm && from >= fm.from && from < fm.to) return false;
-  for (let a: SyntaxNode | null = syntaxTree(state).resolveInner(from, -1); a; a = a.parent) {
+  // B2：不再自行 parse/syntaxTree；读同一份 EditorModel 的树（source 坐标）。
+  const model = editorModelOf(state);
+  for (let a: ReturnType<typeof model.tree.resolveInner> | null = model.tree.resolveInner(from, -1); a; a = a.parent) {
     if (a.name === "FencedCode" || a.name === "CodeBlock") return false;
   }
   view.dispatch(

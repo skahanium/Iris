@@ -1,4 +1,4 @@
-import { gfmParser } from "./markdownParser";
+import type { ParseTree } from "./ir";
 
 // M3 S3：长文组件（公式 / mermaid）的区间识别（编辑器装饰层共用）。
 //
@@ -55,15 +55,12 @@ function maskInlineCode(chars: string[], text: string): void {
  * 识别公式与 mermaid 区间（按文档顺序）。
  * math-block / mermaid 的 from/to 为整行区间（块级 widget 需块对齐）。
  */
-export function findLongformRanges(
-  text: string,
-  parsedTree?: ReturnType<typeof gfmParser.parse> | null,
-): LongformRange[] {
+export function findLongformRanges(text: string, parsedTree: ParseTree): LongformRange[] {
   const chars = text.split("");
   const out: LongformRange[] = [];
-  // 只在含 `$` 时解析：公式需要真实 Paragraph/CodeBlock 边界（A3），
-  // 纯 mermaid 文档不付这次 parse 的成本。
-  const tree = parsedTree ?? (text.includes("$") ? gfmParser.parse(text) : null);
+  // 唯一解析入口是 editor/ir.ts：本函数不再自行 parse。调用方传入同一次 parse 的树；
+  // 纯 mermaid 文档也由调用方决定是否传树（B2 editorModel 总是传）。
+  const tree = parsedTree;
   const paragraphs: Array<{ from: number; to: number }> = [];
   const codeBlocks: Array<[number, number]> = [];
   if (tree) {

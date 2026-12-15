@@ -6,9 +6,8 @@
 // 让位规则改为读各层「当前实际替换的区间」——只装本层时那些访问器返回空，测不到
 // 真实交互（v0.7.0 的两条「让位」断言正是这样把缺陷锁死的）。
 
-import { EditorState, type StateEffectType, type StateField } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { Language, ensureSyntaxTree, type ParseContext } from "@codemirror/language";
 import { markdown } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { afterEach, describe, expect, it } from "vitest";
@@ -321,12 +320,11 @@ describe("语法标记显隐", () => {
   });
 });
 
-describe("长文档：后台解析完成后必须重建（v0.7.1 S4；审查 P1-3）", () => {
-  it("语法树身份变化时重扫：初始只解析前缀，解析补齐后远端标记才隐身", () => {
-    // CM6 状态创建只解析前 3000 字符（Work.InitViewport），本层 collect() 的
-    // `ensureSyntaxTree(…, 50ms)` 对百万字文档也补不齐 → 远端标记初始缺席。
-    // v0.7.0 的两个 StateField 只在 docChanged / 模式切换 / 选区变化时重建，后台解析
-    // 完成后语法树换了身份却没人重扫，远端标记**永远**停在旧状态（静默失效）。
+describe("长文档：EditorModel 同步全文解析，远端标记首帧即隐身（v0.12.9 B2）", () => {
+  it("百万字文档创建后远端标题标记已收集（无部分树 / 无后台补齐等待）", () => {
+    // 旧实现依赖 CM6 增量树 + 后台 parseWorker：初始只解析前缀，远端标记缺席，
+    // 需等语法树身份变化再重扫（v0.7.1 S4）。B2 的唯一 IR 构建器同步 parse 全文，
+    // EditorModel 的 markers 从首帧起就覆盖全文，不再存在「部分树」状态。
     const parts: string[] = [];
     for (let i = 0; i < 30; i += 1) {
       parts.push(`## 第 ${i} 节\n`);
@@ -339,26 +337,6 @@ describe("长文档：后台解析完成后必须重建（v0.7.1 S4；审查 P1-
     const view = mount(doc);
     const far = doc.lastIndexOf("## 第 29 节");
     expect(far).toBeGreaterThan(0);
-    const hidden = (): boolean =>
-      markerReplacedRanges(view.state).some((r) => r.from === far);
-    // 前提：初始树只覆盖前缀，远端标题的 `##` 未被收集
-    expect(hidden()).toBe(false);
-
-    // 模拟 parseWorker 补齐解析后 dispatch `Language.setState`（树身份变化、doc 与
-    // 选区都没变）——本层必须据此重扫。
-    // `Language.state` / `Language.setState` 是 CM6 的内部 API（.d.ts 未导出类型），
-    // 这里按 parseWorker 的写法手工构造一次 setState 事务，类型上走结构化断言。
-    const Lang = Language as unknown as {
-      state: StateField<{ context: ParseContext; tree: unknown }>;
-      setState: StateEffectType<{ context: ParseContext; tree: unknown }>;
-    };
-    const field = view.state.field(Lang.state);
-    ensureSyntaxTree(view.state, view.state.doc.length, 20_000);
-    const LanguageStateCtor = field.constructor as new (
-      context: ParseContext,
-    ) => typeof field;
-    view.dispatch({ effects: Lang.setState.of(new LanguageStateCtor(field.context)) });
-
-    expect(hidden()).toBe(true);
+    expect(markerReplacedRanges(view.state).some((r) => r.from === far)).toBe(true);
   });
 });

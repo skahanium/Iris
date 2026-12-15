@@ -93,7 +93,7 @@ export interface SyntaxModel {
   diagnostics: Diagnostic[];
 }
 
-type ParseTree = ReturnType<typeof gfmParser.parse>;
+export type ParseTree = ReturnType<typeof gfmParser.parse>;
 type TreeNode = ParseTree["topNode"];
 
 interface Pending {
@@ -400,6 +400,12 @@ class Builder {
   private readonly pendingDiagnostics: Array<{ severity: Severity; code: string; message: string }> =
     [];
   private readonly mathRanges: LongformRange[];
+  private readonly allMathRanges: LongformRange[];
+  /** 脚注体规范化文本 + 子解析树：prepareRefMap 与 pushFootnoteBodies 共用一次 parse。 */
+  private readonly footnoteBodyTrees = new Map<
+    number,
+    { norm: NormalizedFootnoteBody; tree: ParseTree }
+  >();
   private blockIds: BlockIdSpan[] = [];
   private readonly embedStarts = new Set<number>();
 
@@ -434,6 +440,7 @@ class Builder {
         r.from >= this.bodyOffset &&
         !this.footnoteRegions.some((fr) => r.from >= fr.from && r.to <= fr.to),
     );
+    this.allMathRanges = mathAll;
     this.prepare();
     this.collectClaimed();
     if (!options.skipBlockIds) this.collectBlockIds();
@@ -534,6 +541,7 @@ class Builder {
       if (bodyEnd <= f.bodyFrom) continue;
       const norm = normalizeFootnoteBody(this.base, f.bodyFrom, bodyEnd, f.quoteDepth, f.indent);
       const tree = gfmParser.parse(norm.text);
+      this.footnoteBodyTrees.set(f.from, { norm, tree });
       const walk = (node: TreeNode): void => {
         if (node.type.name === "LinkReference") {
           let label = "";
@@ -559,7 +567,10 @@ class Builder {
     const lines = this.base.split("\n");
     const starts = lineStartsOf(this.base);
     const out = new Map<string, BlockIdSpan>();
-    const scan = scanBlocksFromTree(this.base, this.tree, { frontmatterEnd: this.bodyOffset });
+    const scan = scanBlocksFromTree(this.base, this.tree, {
+      frontmatterEnd: this.bodyOffset,
+      mathRanges: this.allMathRanges,
+    });
     for (const b of scan.blocks) {
       if (!b.id) continue;
       const line = lines[b.idLine] ?? "";
@@ -724,15 +735,12 @@ class Builder {
     for (const f of this.dialect.footnotes) {
       const bodyEnd = trimNewlineEnd(this.base, f.bodyFrom, f.bodyTo);
       if (bodyEnd <= f.bodyFrom) continue;
-      const norm = normalizeFootnoteBody(
-        this.base,
-        f.bodyFrom,
-        bodyEnd,
-        f.quoteDepth,
-        f.indent,
-      );
+      const cachedBody = this.footnoteBodyTrees.get(f.from);
+      const norm =
+        cachedBody?.norm ??
+        normalizeFootnoteBody(this.base, f.bodyFrom, bodyEnd, f.quoteDepth, f.indent);
       const body = norm.text;
-      const bodyTree = gfmParser.parse(body);
+      const bodyTree = cachedBody?.tree ?? gfmParser.parse(body);
       const bodyMath = body.includes("$") ? findLongformRanges(body, bodyTree) : [];
       const fakeFrontmatter = {
         text: body,
@@ -1397,7 +1405,21 @@ class Builder {
  * 唯一一次原文解析在这里发生；方言识别、块 ID 扫描与公式扫描都复用这棵树或纯扫描，
  * 不再调用 `gfmParser.parse`。B1 阶段此函数由语料对拍消费；B2 起装饰层改为消费它。
  */
-export function buildSyntaxModel(source: string): SyntaxModel {
+export interface ParsedEditorSource {
+  source: string;
+  /** 剥 BOM 后的原文；`tree` 的坐标以它为基准。 */
+  base: string;
+  /** 剥掉的 BOM 长度（0 / 1）；IR 的 UTF-16 坐标 = base 坐标 + offset。 */
+  offset: number;
+  tree: ParseTree;
+  mathAll: LongformRange[];
+  dialect: DialectStructure;
+  frontier: ReturnType<typeof detectFrontmatter>;
+  bodyOffset: number;
+}
+
+/** 唯一解析入口的 parse 阶段（B2：editorModel 复用同一次 parse 的树与方言）。 */
+export function parseEditorSource(source: string): ParsedEditorSource {
   const hasBom = source.charCodeAt(0) === 0xfeff;
   const offset = hasBom ? 1 : 0;
   const base = hasBom ? source.slice(1) : source;
@@ -1406,5 +1428,28 @@ export function buildSyntaxModel(source: string): SyntaxModel {
   const dialect = analyzeDialect(source, mathAll);
   const frontier = detectFrontmatter(source);
   const bodyOffset = frontier.range?.to ?? 0;
-  return new Builder(source, base, offset, tree, dialect, mathAll, frontier, bodyOffset).build();
+  return { source, base, offset, tree, mathAll, dialect, frontier, bodyOffset };
+}
+
+/** 只取一份原文的 Lezer 树（BOM 文档的装饰投影需要 source 坐标；仍在本模块内 parse）。 */
+export function parseSourceTree(source: string): ParseTree {
+  return gfmParser.parse(source);
+}
+
+/** 用已解析的源构造 IR（唯一解析入口的第二阶段）。 */
+export function syntaxModelFromSource(parsed: ParsedEditorSource): SyntaxModel {
+  return new Builder(
+    parsed.source,
+    parsed.base,
+    parsed.offset,
+    parsed.tree,
+    parsed.dialect,
+    parsed.mathAll,
+    parsed.frontier,
+    parsed.bodyOffset,
+  ).build();
+}
+
+export function buildSyntaxModel(source: string): SyntaxModel {
+  return syntaxModelFromSource(parseEditorSource(source));
 }

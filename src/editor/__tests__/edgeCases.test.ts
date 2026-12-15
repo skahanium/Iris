@@ -3,6 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 import { analyzeDialect } from "../dialect";
+import { gfmParser } from "../markdownParser";
+import { findLongformRanges } from "../longform";
 import corpusRaw from "../../../tests/corpus/m3-inline-spans.json?raw";
 
 type CorpusCase = {
@@ -23,7 +25,8 @@ describe("方言 span 双侧对拍（m3-inline-spans.json）", () => {
   });
 
   it("缩进 4 空格的段落续行仍是 Math display，不误当代码块（A3 复审）", () => {
-    const d = analyzeDialect("foo\n    $$[@fig:a]$$");
+    const src = "foo\n    $$[@fig:a]$$";
+    const d = analyzeDialect(src, findLongformRanges(src, gfmParser.parse(src)));
     expect(d.crossrefs).toEqual([]);
   });
 

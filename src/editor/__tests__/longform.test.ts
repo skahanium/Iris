@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { findLongformRanges } from "../longform";
+import { gfmParser } from "../markdownParser";
+import { findLongformRanges as findLongformRangesWithTree } from "../longform";
+
+/** 测试用：R7 清零后 `findLongformRanges` 需要调用方传入同一次 parse 的树。 */
+const findLongformRanges = (text: string) => findLongformRangesWithTree(text, gfmParser.parse(text));
 
 describe("longform 区间识别（M3 S3）", () => {
   it("行内公式：定界规则与取词", () => {
