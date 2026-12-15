@@ -2916,9 +2916,8 @@ impl Indexer {
                 };
                 // AppleDouble / `.DS_Store` 伴生文件：与 scan_vault / list_files 同口径跳过，
                 // 否则 `._x.md` 会以 parse_error 行漏进索引（v0.11.10 前缀对账遗漏此检查）。
-                if crate::path::is_ignored_file_name(
-                    rel_str.rsplit('/').next().unwrap_or(&rel_str),
-                ) {
+                if crate::path::is_ignored_file_name(rel_str.rsplit('/').next().unwrap_or(&rel_str))
+                {
                     continue;
                 }
                 if !crate::path::is_md(&rel_str) {
@@ -3378,7 +3377,8 @@ mod tests {
         v.write("sub/.dot-file.md", "# hidden");
 
         let mut idx = Indexer::open(&v.root).unwrap();
-        idx.reconcile_prefix(&v.root, "sub", &mut |_, _| {}).unwrap();
+        idx.reconcile_prefix(&v.root, "sub", &mut |_, _| {})
+            .unwrap();
 
         let mut stmt = idx
             .conn
