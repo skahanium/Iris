@@ -14,19 +14,20 @@
 8. 导出依赖锁定：Pandoc 与 Typst 版本固定；升级必须通过黄金样例（docx / typst 源 / PDF）。
 9. 命令与事件先登记在 docs/commands.md，再实现；公共与内部命令分栏维护。
 10. 门禁分层，按改动风险取舍：提交只跑「会被本次改动破坏的机械检查」（版本一致性、编译/类型检查）；行为与视觉门禁仅在触及对应契约时跑；证据入库仅在版本验收时做。超出本次改动风险的检查只降低开发效率，不提高质量。版本验收的发布门（`scripts/gates.sh` 与里程碑证据）不因此降低。
-    - 可执行入口（v0.9.1，[ADR-0032](docs/decisions.md)）：`bash scripts/gates.sh --tier commit`（18 步机械检查，秒级，脏树可跑）· `--tier behavior`（9 步编译与行为，含黄金样例对拍）· `--tier release`（**缺省**，28 步发布门：写证据、拒脏树）。CI 只跑 commit + 按变更集决定的 behavior（路由唯一来源 `scripts/lib/changed-tier.sh`），**不跑 release**——视觉回归基线绑定单台开发机，跨机器不可比，发布门是基线机本地的验收动作。
+    - 可执行入口（v0.9.1，[ADR-0032](docs/decisions.md)）：`bash scripts/gates.sh --tier commit`（18 步机械检查，秒级，脏树可跑）· `--tier behavior`（9 步编译与行为，含黄金样例对拍）· `--tier release`（**缺省**，28 步发布门：写证据、拒脏树）。CI 只在 `branch-v*` push 与手动 `workflow_dispatch` 触发（`main` push 不触发；v0.12.10 起），跑 commit + 按变更集决定的 behavior（路由唯一来源 `scripts/lib/changed-tier.sh`），**不跑 release**——视觉回归基线绑定单台开发机，跨机器不可比，发布门是基线机本地的验收动作。CI 是**异步兜底，不是合入前置条件**：合入前以本地证据为准，不要等 CI 才合入。
 
 ## 版本与分支纪律
 
 - 当前版本：**0.12.9**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`scripts/check-version.sh` 负责校验五处。
 - **每一次新建分支都必须是版本分支**，命名 **`branch-vMAJOR.MINOR.PATCH`**（v0.9.1 起；此前是裸 `vMAJOR.MINOR.PATCH`）；禁止 `feature/*`、`fix/*`、`m1/*` 等主题分支。版本与里程碑的映射见 [docs/roadmap.md](docs/roadmap.md) §1.3。
+- **例外（v0.12.10 起）：纯文档/规则/门禁/CI 改动可直接在 `main` 提交**——只动 `docs/**`、`*.md`、`.github/**`、`scripts/gates.sh`、`scripts/check-*.sh`、`scripts/lib/**` 等不参与应用构建与测试的规则面时，不新建版本分支、不 bump 版本、不打 tag、不写 evidence；`bash scripts/gates.sh --tier commit` 照跑。只要触及 `src/**`、`crates/**`、`src-tauri/**`、`tests/**`、依赖清单/锁文件等被编译或被测试的行为面，就必须走版本分支。
 - **为什么带 `branch-` 前缀**：裸 `vX.Y.Z` 与同名 tag 冲突，**所有**裸引用都会报 `refname is ambiguous`——v0.4.0 即如此，v0.4.1 起靠「打完 tag 删分支」绕开；但删分支只是回避，v0.9.0 发布时删 `v0.6.2` 仍实测报 `dst refspec v0.6.2 matches more than one`，打 tag 时也报 `refname 'v0.9.0' is ambiguous`。前缀从结构上消除歧义，`scripts/check-version.sh` 对旧式裸名**硬失败**（不再静默回退到 Cargo 版本——那会让规则形同虚设）。
 - 大版本、小版本、补丁版本一律新建对应版本分支；分支名即该分支要交付的目标版本。
-- 版本号只在对应版本分支上提升；验收通过后合入 `main`，并在合入提交上打 annotated tag `vMAJOR.MINOR.PATCH`（tag 名**不带**前缀）。
-- 合入并打 tag 后删除该版本分支（内容已在 `main` 与 tag 中，删除不丢历史）。前缀已消除歧义，这一步现在只为减少分支堆积，不再是正确性前提。
+- 版本号只在对应版本分支上提升；验收通过后合入 `main`。补丁 tag 仍打（`vMAJOR.MINOR.PATCH`，tag 名**不带**前缀），但**合入后补打、不阻塞合入**（v0.12.10 起）：合入时 roadmap 写「已合入，未打 tag」，补打后在合入提交上打 annotated tag 并把状态改成「已合入，tag 保留」。
+- 打 tag 后删除该版本分支（内容已在 `main` 与 tag 中，删除不丢历史）。前缀已消除歧义，这一步现在只为减少分支堆积，不再是正确性前提。
 - 提交信息前缀用 `vX.Y.Z/<步骤>`（如 `v0.4.1/g2-kernel`），**不要**用 `m2/s6` 这类形似被禁主题分支的前缀——评审者无法从仓库区分「前缀」与「分支名」。
 - 同一版本分支内可以有多组提交；不得把不同目标版本的工作混在同一分支。
-- 热修复同样从 `main` 新建补丁版本分支，不允许直接在 `main` 上开发。
+- 热修复同样从 `main` 新建补丁版本分支，不允许直接在 `main` 上开发（纯文档/规则/门禁/CI 例外见上）。
 
 ### 版本级别怎么定（v0.9.1 起，评审时按此核对）
 
@@ -44,7 +45,7 @@
 2. **因为「改动很大 / 修了很重的缺陷」就升级版本级别**。缺陷再重也是补丁——「31 处边框一条都不渲染」是缺陷，不是新能力。
 3. **因为「走完整流程有开销」就攒成一个大版本**。版本分支 → 门禁 → 合入 → tag → 删分支的开销是流程成本，不是版本级别判据。
 
-**流程含义**：补丁版本同样走完整流程，版本级别不降低任何质量门（铁律 10 的门禁分层照旧）。补丁可以攒——同一版本分支内可以有多组提交——但一次补丁应当是「可独立描述、可独立验收」的改动集合，不必每个提交一个版本。
+**流程含义**：补丁版本仍走版本分支与 commit 门禁，版本级别不降低质量门（铁律 10 的门禁分层照旧）；但**合入不阻塞于 tag 与 CI**：合入后按需补打 annotated tag，`main` push 不触发 CI（CI 在 `branch-v*` push 或手动 `workflow_dispatch` 跑）。补丁可以攒——同一版本分支内可以有多组提交——但一次补丁应当是「可独立描述、可独立验收」的改动集合，不必每个提交一个版本。
 
 **roadmap §1.3 必须有当前版本分支的一行**：新开版本分支时先在那里声明它是什么级别、属于哪个里程碑；评审者据此核对版本级别是否与改动性质相符。
 

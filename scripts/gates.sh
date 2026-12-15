@@ -540,7 +540,11 @@ if [ "$SELF_TEST" -eq 1 ]; then
   exit $?
 fi
 
-DIRTY="$(git -C "$ROOT" status --porcelain 2>/dev/null || true)"
+# v0.12.10：脏树只算源码/配置/测试/门禁路径；docs/** 与根 *.md 不算——跑完视觉/perf
+# 后可直接补证据与状态文档，不必多提交一轮。与 evidence-out.sh 的 evidence_code_dirty 同源。
+# shellcheck source=lib/evidence-out.sh
+. "$ROOT/scripts/lib/evidence-out.sh"
+DIRTY="$(evidence_code_dirty)"
 
 # --list 不需要版本、不碰证据、不做任何守卫：只打印计划。
 if [ "$DRY_RUN" -eq 1 ]; then

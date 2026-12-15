@@ -18,10 +18,12 @@
 ## 2. 版本重编与证据规则
 
 - `v0.12.1–v0.12.4` 未发布、退役；不创建 tag、不写 §1.3 行、不补证据（ADR-0047）。它们的内容按第 3 节重编，不丢失。
-- 新版本从 `v0.12.7` 起，全部为补丁级；每版一条 `branch-v0.12.x`：从 `main` 新建 → 合入 → 打 annotated tag → 删分支（AGENTS.md）。
+- 新版本从 `v0.12.7` 起，全部为补丁级；每版一条 `branch-v0.12.x`：从 `main` 新建 → 合入 →（合入后补打 annotated tag，不阻塞合入）→ 删分支（AGENTS.md）。
 - M5 的 v0.12.0 / v0.12.5 / v0.12.6 保持不动；`v0.12.0` 及更早的 tag 事实在 B0 以远端为准核实，文档与 tag 事实不得矛盾。
-- 每个新 tag 至少落 `docs/m5/evidence/vX.Y.Z/result.md`；行为/性能批必须有 release `gates.txt` 或明确标注的等价证据；纯文档/工具批可只用 commit/behavior 证据并写 `result.md`。不覆盖已入库证据（`evidence-out` 守卫）。
+- 每个新 tag 至少落 `docs/m5/evidence/vX.Y.Z/result.md`；行为/性能批必须有 release `gates.txt` 或明确标注的等价证据；纯文档/工具批可只用 commit/behavior 证据并写 `result.md`。证据可在合入后、补打 tag 前补交（tag 不阻塞合入）。不覆盖已入库证据（`evidence-out` 守卫）。
+- 纯文档/规则/门禁/CI 改动可直接在 `main` 提交（不新建版本分支、不 bump、不 tag、不写 evidence；commit 门禁照跑）——见 AGENTS.md 版本纪律例外。
 - 证据里的结论只引用证据文件，不手抄；性能对比必须同机、同夹具、遵守负载守卫，必要时 A/B 交替。
+- 证据捕获的脏树守卫（`evidence_code_dirty`）只把源码/配置/测试/门禁路径算作脏；`docs/**` 与根 `*.md` 的改动不算（v0.12.10 起），跑完视觉/perf 后可直接补证据与状态文档。
 
 ## 3. 批次表
 

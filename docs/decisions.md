@@ -557,6 +557,7 @@
   - 负面：**v0.9.0 已经按里程碑发出去了**，S9 收口没能拆成 v0.9.1——本 ADR 是向前生效的，不追溯改 tag（tag 不可变）。历史分支名不改写，roadmap 表里旧行仍是裸名，读者可能误以为裸名仍可用（已在表头注明）。任何外部脚本/CI 若假设分支名等于版本号，需要改成读 `--print-expected`。
   - 可逆性：分支改名是纯机械操作（`git branch -m`）；判据表是文档约定，不影响构建。`derive_from_branch` 若要重新接受裸名，删掉返回码 `2` 分支即可。
 - 重估触发：若实际执行中「补丁」被频繁用来装本该是小版本的能力（判据被绕过），说明「用户可见能力面」这条线画得太松，回本 ADR 收紧补丁定义；若 `branch-` 前缀与某些 CI/工具的分支名假设冲突（例如按 `v*` glob 匹配分支），优先改工具而不是回退命名。
+- **v0.12.10 修订（用户确认）**：纯文档/规则/门禁/CI 改动可直接在 `main` 提交（不建版本分支、不 bump、不 tag、不写 evidence）；版本分支仍保留，但 **tag 改为合入后补打、不阻塞合入**（roadmap 先写「已合入，未打 tag」，补打后改「已合入，tag 保留」）。规则正文以 AGENTS.md「版本与分支纪律」为准。
 
 ## ADR-0032 · 门禁三层化 + CI 触发收敛
 
@@ -575,7 +576,7 @@
     - `commit` 18 步：cargo fmt、cargo clippy（strict）、pnpm install、check-version（+自检）、pnpm typecheck、pnpm lint、证据写入守卫（+自检）、check-boundaries（+自检）、check-doc-links（+自检）、check-doc-sync（+自检）、设计一致性（+自检）、`git diff --check`。**不含任何可 SKIP 的步骤**，秒级，脏树可跑。
     - `behavior` 9 步：导出依赖（前置）、cargo test（strict）、bindings 漂移、pnpm test、pnpm build、Tauri 构建（strict）、黄金样例对拍、内核崩溃烟测（strict）、基准可编译（strict）。
     - `release` 28 步 = commit ∪ behavior ∪ {视觉回归}：唯一写证据（`docs/m3/evidence/v<版本>/gates.txt`）、唯一拒脏树、唯一过 `evidence_guard_file` 的层。**「28 步全绿零 SKIP」是 roadmap / m3e 验收 / AGENTS.md 的活断言，故步骤集合与顺序不得改动**——分层只能新增子集。
-  - **CI 口径**：`on: push`（`branch-v*` 与 main）+ `workflow_dispatch`；**移除 `pull_request`**（本仓库合入靠本地 merge + push，保留只会双跑）；`concurrency: ci-${{ github.ref }}` + `cancel-in-progress`。`gates.sh` 是唯一执行体（不再逐条步骤 + 全量双跑）。路由唯一来源是 `scripts/lib/changed-tier.sh`（命中内核 / 外壳 / 语料 / 依赖清单 / 行为层依赖脚本即 `behavior=true`；无法解析基准时保守判 true）。
+  - **CI 口径**：`on: push`（`branch-v*` 与 main）+ `workflow_dispatch`；**移除 `pull_request`**（本仓库合入靠本地 merge + push，保留只会双跑）；`concurrency: ci-${{ github.ref }}` + `cancel-in-progress`。`gates.sh` 是唯一执行体（不再逐条步骤 + 全量双跑）。路由唯一来源是 `scripts/lib/changed-tier.sh`（命中内核 / 外壳 / 语料 / 依赖清单 / 行为层依赖脚本即 `behavior=true`；无法解析基准时保守判 true）。**v0.12.10 修订（用户确认）**：`on.push` 改为仅 `branch-v*`；`main` push 不再触发 CI（CI 是异步兜底，不是合入前置条件）；`workflow_dispatch` 保留。
   - **视觉回归退出 CI**：基线绑定单台开发机，跨机器不可比。发布门因此是**基线机本地的验收动作**（本来就由它产出 `gates.txt`）。代价是 CI 从此不提供任何视觉回归信号。
   - **SKIP 口径不变**：环境性 SKIP 不计入通过数（glossary）。`ci.yml` 原先把黄金对拍的 77 转成 `exit 0`、靠后面 `gates.sh` 复跑返回 3 兜底——那个兜底随去重消失，故改为由 `gates.sh --tier behavior` 的 exit 3 直接 fail-closed。commit 层不含可 SKIP 步骤，behavior 层的 SKIP 会让 job 变红。
   - **v0.9.1 的证据落点**：`docs/m3/evidence/v0.9.1/gates.txt` 已在 `head=fb6cbaa` 入库，而 `evidence_guard_file` 按**文件粒度**拒绝覆盖已入库证据；本分支最终验收的发布门输出需 `--out docs/m3/evidence/v0.9.1/gates-final.txt`，或 `IRIS_EVIDENCE_FORCE=1` 显式接受覆盖——所选做法在验收档案里记明，不静默覆盖。

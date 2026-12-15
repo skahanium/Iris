@@ -129,13 +129,24 @@ evidence_out() {
 #   evidence_guard_clean_tree || exit 2      # 脏树守卫（IRIS_ALLOW_DIRTY=1 显式接受）
 #   { ...; evidence_meta_lines; ... } >"$SUMMARY"
 
+# ── 被测代码树的脏判定（v0.12.10）────────────────────────────────────────
+#
+# 「脏」只算会影响被测行为与证据可复现性的路径：源码、配置、依赖、测试、门禁脚本。
+# `docs/**` 与根目录 `*.md`（状态/证据文档）不算——跑完 perf/视觉后可直接补证据与
+# 状态文档，不必再多提交一轮；源码/配置脏仍拒绝。porcelain 行形如 ` M path` / `?? path`。
+evidence_code_dirty() {
+  git -C "${ROOT:-.}" status --porcelain 2>/dev/null |
+    grep -vE '^.. "?(docs/|[^/"]+\.md("|$))' || true
+}
+
 evidence_guard_clean_tree() {
   local dirty
-  dirty="$(git -C "${ROOT:-.}" status --porcelain 2>/dev/null || true)"
+  dirty="$(evidence_code_dirty)"
   # 记下**开始时**的脏状态，供 evidence_meta_lines 用。
   # v0.6.0 S12 修：meta_lines 在脚本写完证据之后才调用，那时脚本自己的输出
   # （未跟踪的证据文件）已让树变脏——记出来的 dirty=yes 是**自己造成的**，
   # 会让审计者误以为被测代码没入库。语义应是「被测代码的树是否已入库」。
+  # v0.12.10：docs/** 与根 *.md 不算脏（见 evidence_code_dirty）。
   IRIS_DIRTY_AT_START="$([ -n "$dirty" ] && echo yes || echo no)"
   export IRIS_DIRTY_AT_START
   if [ -n "$dirty" ] && [ "${IRIS_ALLOW_DIRTY:-0}" != "1" ]; then

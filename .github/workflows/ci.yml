@@ -11,13 +11,14 @@ name: ci
 # 也不再「逐条步骤 + gates.sh」双跑：gates.sh 是唯一执行体（此前 fmt/clippy/test/
 # typecheck/lint/build/tauri/视觉回归/黄金对拍/崩溃/bench 每推一次跑两遍）。
 #
-# 触发收敛：只对 branch-v*（ADR-0031 的分支命名）与 main 的 push 触发；移除 pull_request
-# （本仓库合入靠本地 merge + push，保留只会让同一提交跑两轮）；concurrency 取消同分支旧运行。
+# 触发收敛（v0.12.10）：只对 branch-v*（ADR-0031 的分支命名）push 与手动 workflow_dispatch
+# 触发；main push 不触发 CI（合入不阻塞于 CI，CI 是异步兜底；版本验收以本地证据为准）。
+# 移除 pull_request（本仓库合入靠本地 merge + push，保留只会让同一提交跑两轮）；
+# concurrency 取消同分支旧运行。
 on:
   push:
     branches:
       - branch-v*
-      - main
   workflow_dispatch:
     inputs:
       force_behavior:
