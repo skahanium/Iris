@@ -55,12 +55,15 @@ function maskInlineCode(chars: string[], text: string): void {
  * 识别公式与 mermaid 区间（按文档顺序）。
  * math-block / mermaid 的 from/to 为整行区间（块级 widget 需块对齐）。
  */
-export function findLongformRanges(text: string): LongformRange[] {
+export function findLongformRanges(
+  text: string,
+  parsedTree?: ReturnType<typeof gfmParser.parse> | null,
+): LongformRange[] {
   const chars = text.split("");
   const out: LongformRange[] = [];
   // 只在含 `$` 时解析：公式需要真实 Paragraph/CodeBlock 边界（A3），
   // 纯 mermaid 文档不付这次 parse 的成本。
-  const tree = text.includes("$") ? gfmParser.parse(text) : null;
+  const tree = parsedTree ?? (text.includes("$") ? gfmParser.parse(text) : null);
   const paragraphs: Array<{ from: number; to: number }> = [];
   const codeBlocks: Array<[number, number]> = [];
   if (tree) {

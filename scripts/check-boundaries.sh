@@ -6,8 +6,9 @@
 #   R4  @tauri-apps/api/window|menu|path、plugin-dialog 只允许在登记的入口导入
 #   R5  crates/iris-core/src 内不得出现网络客户端符号（铁律 2「核心零网络」）
 #   R6  跨层 import 只允许 R6_ALLOW 登记表里的既有条目（debt C4「先加门禁再拆」）
-#   R7  语法识别入口白名单：`gfmParser.parse(` / `syntaxTree(` 只允许登记文件
-#       （spec §2.7.2 / I11，v0.12.0 S6；白名单只减不增，v0.12.1 起为空）
+#   R7  语法识别单入口：`gfmParser.parse(` / `syntaxTree(` / `ensureSyntaxTree(`
+#       只允许唯一 TS IR 构建器 `editor/ir.ts` 与旧装饰层冻结白名单
+#       （spec §2.7.2 / I11；ADR-0048，v0.12.8 换代；冻结白名单只减不增，v0.12.9 清零）
 # 用法：bash scripts/check-boundaries.sh [--self-test]
 set -eu
 
@@ -40,6 +41,7 @@ R6_ALLOW="editor->ipc|longformViews.ts|../ipc/commands
 editor->ipc|linkCompletion.ts|../ipc/commands
 editor->ipc|linkCompletion.ts|../ipc/bindings/LinkCandidate
 editor->ipc|linkViews.ts|../ipc/bindings/LinkKind
+editor->ipc|ir.ts|../ipc/bindings/ConstructId
 editor->shell|longformViews.ts|../shell/breakpoints
 editor->shell|DocEditor.tsx|../shell/motion
 shell->editor|navigation.ts|../editor/autosave
@@ -75,11 +77,15 @@ EOF
   done
 }
 
-# R7 语法识别入口白名单（spec §2.7.2 / I11；ADR-0043，v0.12.0 S6）。
+# R7 语法识别单入口（spec §2.7.2 / I11；ADR-0043，v0.12.0 S6；ADR-0048，v0.12.8 换代）。
 #
-# 目标态：编辑器装饰层只消费语法模型（IR），不得自行 parse 原文。v0.12.0 迁移期内
-# 仍有 10 处入口，逐文件登记；**白名单只减不增**——新增文件出现即失败，v0.12.1 迁移
-# 完成后清空。定义（`markdownParser.ts` 的 `gfmParser`）与测试文件不在判据内：
+# 目标态：编辑器装饰层只消费语法模型（IR），不得自行 parse 原文；唯一允许解析原文的是
+# TS IR 构建器（固定路径 `R7_IR_BUILDER`，即 `editor/ir.ts`）。v0.12.8 起 R7 是两条断言：
+#   ① 旧装饰层白名单 `R7_ALLOW_FROZEN` 冻结且只减不增（10 文件，v0.12.9 清零）；固定构建器
+#      不算扩项，其它任何新增条目一律失败（扩项须停线并登记 debt）；
+#   ② 除唯一构建器与旧白名单外，生产代码不得出现解析调用（出现即失败，改消费 IR）。
+# 允许解析的路径集合 = 旧冻结白名单 ∪ {唯一构建器}；构建器不写进 `R7_ALLOW_FROZEN`。
+# 定义（`markdownParser.ts` 的 `gfmParser`）与测试文件不在判据内：
 # 断言的是"生产代码直接拿语法树"的入口。
 #
 # v0.12.0 收口：
@@ -98,6 +104,9 @@ editor/markerHide.ts
 editor/markerSpace.ts
 editor/typography.ts"
 
+# 唯一 TS IR 构建器（ADR-0048）：固定路径、按准确相对路径匹配；不要加进冻结白名单。
+R7_IR_BUILDER="editor/ir.ts"
+
 R7_ALLOW="$R7_ALLOW_FROZEN"
 
 check_parse_entries() {
@@ -105,8 +114,10 @@ check_parse_entries() {
   local hits line f rel entry
 
   # 白名单只减不增：出现冻结集合之外的条目即失败（扩项须停线并登记 debt）。
+  # 唯一构建器是固定入口、不算扩项：把它写进 R7_ALLOW 也放行；其它任何新增条目仍失败。
   while IFS= read -r entry; do
     [ -z "$entry" ] && continue
+    [ "$entry" = "$R7_IR_BUILDER" ] && continue
     if ! printf '%s\n' "$R7_ALLOW_FROZEN" | grep -qxF "$entry"; then
       report "R7 白名单出现冻结集合之外的条目（只减不增，扩项须停线并登记 debt）：${entry}" ""
       violations=$((violations + 1))
@@ -122,8 +133,9 @@ EOF
     [ -z "$line" ] && continue
     f="${line%%:*}"
     rel="${f#"$dir"/}"
-    if ! printf '%s\n' "$R7_ALLOW" | grep -qxF "$rel"; then
-      report "R7 语法识别入口未登记（应消费 IR）：${f}" "$line"
+    # 唯一构建器（固定路径）放行；其余必须命中旧冻结白名单（R7_ALLOW 的非法扩项上面已拦截）。
+    if [ "$rel" != "$R7_IR_BUILDER" ] && ! printf '%s\n' "$R7_ALLOW" | grep -qxF "$rel"; then
+      report "R7 语法识别入口未登记（应消费 IR；唯一允许解析原文的是 IR 构建器 ${R7_IR_BUILDER}）：${f}" "$line"
       violations=$((violations + 1))
     fi
   done <<EOF
@@ -332,6 +344,43 @@ self_test() {
   echo 'const t = gfmParser.parse("x");' >"$tmp/r7base/editor/sub/typography.ts"
   expect_fail "R7 同名不同目录不得放行" "$tmp/r7base"
 
+  # ADR-0048 / v0.12.8：唯一 TS IR 构建器放行（固定路径 editor/ir.ts）
+  mkdir -p "$tmp/r7ir/editor"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7ir/editor/ir.ts"
+  expect_pass "R7 IR 构建器 parse 放行" "$tmp/r7ir"
+
+  # 旧装饰层白名单外新增 parse 仍失败（不能借构建器名义放行）
+  mkdir -p "$tmp/r7irnew/editor"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7irnew/editor/newParse.ts"
+  expect_fail "R7 旧白名单外新增装饰层 parse" "$tmp/r7irnew"
+
+  # 构建器只认固定路径：第二构建器 / 同名不同目录均不得放行
+  mkdir -p "$tmp/r7ir2/editor"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7ir2/editor/ir2.ts"
+  expect_fail "R7 第二个构建器路径不得放行" "$tmp/r7ir2"
+
+  mkdir -p "$tmp/r7irsub/editor/sub"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7irsub/editor/sub/ir.ts"
+  expect_fail "R7 构建器同名不同目录不得放行" "$tmp/r7irsub"
+
+  mkdir -p "$tmp/r7irensure/editor"
+  echo 'const t = ensureSyntaxTree(state, 1e5);' >"$tmp/r7irensure/editor/ir.ts"
+  expect_pass "R7 IR 构建器 ensureSyntaxTree 放行" "$tmp/r7irensure"
+
+  # 构建器写进 R7_ALLOW 不算扩项（固定放行）
+  mkdir -p "$tmp/r7irallow/editor"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7irallow/editor/ir.ts"
+  r7_saved="$R7_ALLOW"
+  R7_ALLOW="$R7_ALLOW_FROZEN
+$R7_IR_BUILDER"
+  if check_dir "$tmp/r7irallow" >/dev/null 2>&1; then
+    echo "自检通过：R7 构建器登记不算白名单扩项"
+  else
+    echo "自检失败：R7 构建器登记被误判为扩项" >&2
+    SELF_FAILED=1
+  fi
+  R7_ALLOW="$r7_saved"
+
   # 白名单扩项必须失败（只减不增）
   mkdir -p "$tmp/r7expand/editor"
   echo 'export const a = 1' >"$tmp/r7expand/editor/a.ts"
@@ -343,6 +392,21 @@ editor/brandNew.ts"
     SELF_FAILED=1
   else
     echo "自检通过：R7 白名单扩项被正确拦截"
+  fi
+  R7_ALLOW="$r7_saved"
+
+  # 即使同时登记了固定构建器，其他任意扩项仍须失败
+  mkdir -p "$tmp/r7expand2/editor"
+  echo 'const t = gfmParser.parse("x");' >"$tmp/r7expand2/editor/newParse.ts"
+  r7_saved="$R7_ALLOW"
+  R7_ALLOW="$R7_ALLOW_FROZEN
+$R7_IR_BUILDER
+editor/newParse.ts"
+  if check_dir "$tmp/r7expand2" >/dev/null 2>&1; then
+    echo "自检失败：R7 携带构建器的白名单扩项未被拦截" >&2
+    SELF_FAILED=1
+  else
+    echo "自检通过：R7 携带构建器的白名单扩项被正确拦截"
   fi
   R7_ALLOW="$r7_saved"
 

@@ -1,0 +1,1278 @@
+// 编辑器语法 IR 构建器（v0.12.8 B1；ADR-0048）。
+//
+// 这是生产代码中**唯一**允许调用 `gfmParser.parse` 的入口：所有装饰层最终只消费这里
+// 产出的 `SyntaxModel`，不再各自解析原文。IR 与 Rust `crates/iris-core/src/syntax/model.rs`
+// 同构，坐标统一为 UTF-16 半开区间；这里不保留字节偏移（编辑器只需要 UTF-16）。
+//
+// B1 先保证「同一份语料上两侧对拍」。R7 的旧装饰白名单仍在（B2 清零），但新增解析
+// 入口被冻结，白名单只减不增。
+
+import type { ConstructId } from "../ipc/bindings/ConstructId";
+import { findTerminalId, scanBlocksFromTree } from "./blockIds";
+import {
+  analyzeDialect,
+  detectFrontmatter,
+  htmlBlockStartType,
+  splitTrailingAttrs,
+  stripTrailingBlockId,
+  type DialectStructure,
+} from "./dialect";
+import { decodeEntity } from "./htmlEntities";
+import { findLongformRanges, type LongformRange } from "./longform";
+import { gfmParser } from "./markdownParser";
+
+export type IdPlacement = "inline" | "trailer";
+export type FootnoteKind = "definition" | "reference";
+export type CrossrefKind = "fig" | "tbl" | "sec";
+export type AutolinkKind = "angle" | "bare";
+export type Align = "none" | "left" | "center" | "right";
+export type MaskKind = "code" | "math" | "html" | "comment" | "frontmatter";
+export type Severity = "info" | "warning" | "error";
+
+export type ConstructPayload =
+  | { type: "none" }
+  | { type: "block_id"; value: string; placement: IdPlacement }
+  | { type: "heading_attrs"; sec_id: string | null; unnumbered: boolean; number: string | null }
+  | { type: "callout"; kind: string; title: string | null; known: boolean }
+  | { type: "figure_caption"; id: string; caption: string; number: number }
+  | { type: "table_caption"; id: string; caption: string; number: number }
+  | {
+      type: "crossref";
+      kind: CrossrefKind;
+      target: string;
+      dangling: boolean;
+      number: string | null;
+    }
+  | { type: "footnote"; label: string; kind: FootnoteKind; number: number | null }
+  | { type: "math"; display: boolean; closed: boolean }
+  | { type: "table"; align: Align[] }
+  | { type: "code_fence"; info: string }
+  | { type: "mermaid" }
+  | { type: "link"; target: string; text: string }
+  | { type: "image"; target: string; alt: string }
+  | { type: "embed"; target: string }
+  | { type: "block_ref"; target: string }
+  | { type: "autolink"; url: string; kind: AutolinkKind }
+  | { type: "reference_def"; label: string }
+  | { type: "reference"; label: string; image: boolean }
+  | { type: "html_block"; block_type: number }
+  | { type: "html_inline" }
+  | { type: "entity"; raw: string; known: boolean }
+  | { type: "escape"; text: string }
+  | { type: "emphasis"; strong: boolean }
+  | { type: "iris_query"; query: string }
+  | { type: "frontmatter"; body_offset_utf16: number }
+  | { type: "view_note"; view_type: string };
+
+export interface ConstructSpan {
+  id: ConstructId;
+  start_utf16: number;
+  end_utf16: number;
+  owner: number | null;
+  payload: ConstructPayload;
+}
+
+export interface MaskRange {
+  kind: MaskKind;
+  start_utf16: number;
+  end_utf16: number;
+}
+
+export interface Diagnostic {
+  severity: Severity;
+  code: string;
+  message: string;
+  start_utf16: number;
+  end_utf16: number;
+}
+
+export interface SyntaxModel {
+  dialect_version: number;
+  constructs: ConstructSpan[];
+  masks: MaskRange[];
+  diagnostics: Diagnostic[];
+}
+
+type ParseTree = ReturnType<typeof gfmParser.parse>;
+type TreeNode = ParseTree["topNode"];
+
+interface Pending {
+  id: ConstructId;
+  start: number;
+  end: number;
+  owner: number | null;
+  payload: ConstructPayload;
+}
+
+interface BlockIdSpan {
+  start: number;
+  end: number;
+  id: string;
+}
+
+interface RefDef {
+  start: number;
+  end: number;
+  label: string;
+}
+
+const EMPTY_DIALECT: DialectStructure = {
+  headings: [],
+  images: [],
+  figures: [],
+  tables: [],
+  tableBlocks: [],
+  callouts: [],
+  footnotes: [],
+  footnoteRefs: [],
+  crossrefs: [],
+  frontmatter: null,
+  frontmatterUnclosed: false,
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+const BLOCK_TAG_RE = /^(<table)/i;
+
+function lineStartsOf(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function normalizeLabel(label: string): string {
+  return label.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function stripBrackets(raw: string): string {
+  if (raw.startsWith("[") && raw.endsWith("]")) return raw.slice(1, -1);
+  return raw;
+}
+
+/** 行内链接/图片的可见文本：括号配对，跳过反斜杠转义。 */
+function extractLinkText(raw: string): string {
+  const open = raw.indexOf("[");
+  if (open < 0) return "";
+  let depth = 1;
+  for (let i = open + 1; i < raw.length; i++) {
+    if (raw[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (raw[i] === "[") depth++;
+    else if (raw[i] === "]") {
+      depth--;
+      if (depth === 0) return raw.slice(open + 1, i).trim();
+    }
+  }
+  return "";
+}
+
+function isEmbedSuffix(rest: string): boolean {
+  const t = rest.trim();
+  if (t === "{.embed}") return true;
+  if (!t.startsWith("{") || !t.endsWith("}")) return false;
+  return t.slice(1, -1).trim() === ".embed";
+}
+
+function trimNewlineEnd(text: string, start: number, end: number): number {
+  while (end > start && (text[end - 1] === "\n" || text[end - 1] === "\r")) end--;
+  return end;
+}
+
+function setextContentEnd(text: string): number | null {
+  const last = text.lastIndexOf("\n");
+  if (last < 0) return null;
+  const underline = text.slice(last + 1).trim();
+  if (!underline || ![...underline].every((c) => c === "=" || c === "-")) return null;
+  const content = text.slice(0, last).replace(/[ \t]+$/, "");
+  if (!content.trim()) return null;
+  return content.length;
+}
+
+function tableAlignments(text: string): Align[] {
+  const lines = text.split("\n");
+  const delim = (lines[1] ?? "").replace(/\r$/, "").trim();
+  const inner = delim.replace(/^\|/, "").replace(/\|$/, "");
+  if (!inner.trim()) return [];
+  return inner.split("|").map((cell) => {
+    const t = cell.trim();
+    const left = t.startsWith(":");
+    const right = t.endsWith(":");
+    if (left && right) return "center";
+    if (left) return "left";
+    if (right) return "right";
+    return "none";
+  });
+}
+
+interface IrisBlock {
+  start: number;
+  end: number;
+  query: string;
+}
+
+interface IrisFence {
+  ch: string;
+  run: number;
+  info: string;
+  topLevel: boolean;
+}
+
+function parseFenceLine(line: string): IrisFence | null {
+  let i = 0;
+  let indent = 0;
+  let inQuote = false;
+  while (i < line.length) {
+    if (line[i] === ">") {
+      inQuote = true;
+      i++;
+      while (line[i] === " ") i++;
+      indent = 0;
+    } else if (line[i] === " " && indent < 3) {
+      i++;
+      indent++;
+    } else {
+      break;
+    }
+  }
+  const ch = line[i];
+  if (ch !== "`" && ch !== "~") return null;
+  let run = 0;
+  while (line[i + run] === ch) run++;
+  if (run < 3) return null;
+  return { ch, run, info: line.slice(i + run), topLevel: !inQuote };
+}
+
+function closesFence(f: IrisFence, ch: string, run: number): boolean {
+  return f.ch === ch && f.run >= run && f.info.trim() === "";
+}
+
+/** 与 Rust `syntax::iris::scan` 同口径的顶层 iris 块扫描。 */
+function scanIris(text: string): IrisBlock | null {
+  const blocks: IrisBlock[] = [];
+  let current: { lines: string[]; start: number; ch: string; run: number } | null = null;
+  let codeFence: { ch: string; run: number } | null = null;
+  let pos = 0;
+  while (pos < text.length) {
+    const nl = text.indexOf("\n", pos);
+    const rawEnd = nl < 0 ? text.length : nl;
+    const raw = text.slice(pos, rawEnd);
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    const lineStart = pos;
+    pos = rawEnd + (nl < 0 ? 0 : 1);
+
+    if (current) {
+      const f = parseFenceLine(line);
+      if (f && closesFence(f, current.ch, current.run)) {
+        blocks.push({
+          start: current.start,
+          end: lineStart + line.length,
+          query: current.lines.join("\n"),
+        });
+        current = null;
+      } else {
+        current.lines.push(line);
+      }
+      continue;
+    }
+    if (codeFence) {
+      const f = parseFenceLine(line);
+      if (f && closesFence(f, codeFence.ch, codeFence.run)) codeFence = null;
+      continue;
+    }
+    const f = parseFenceLine(line);
+    if (!f) continue;
+    if (f.topLevel && f.info.trim() === "iris") {
+      if (blocks.length > 0) return null;
+      current = { lines: [], start: lineStart, ch: f.ch, run: f.run };
+    } else {
+      codeFence = { ch: f.ch, run: f.run };
+    }
+  }
+  if (current) return null;
+  return blocks.length === 1 ? blocks[0] : null;
+}
+
+class Builder {
+  private readonly constructs: Pending[] = [];
+  private readonly masks: { kind: MaskKind; start: number; end: number }[] = [];
+  private readonly seenMath = new Set<string>();
+  private readonly textBlocks: Array<{ start: number; end: number }> = [];
+  private readonly paragraphSpans: Array<{ start: number; end: number }> = [];
+  private readonly headingKinds = new Map<number, string>();
+  private readonly hardBreaks: Array<{ from: number; to: number }> = [];
+  private readonly footnoteRegions: Array<{ from: number; to: number }>;
+  private readonly skipIris: boolean;
+  private readonly skipReferenceDefinitions: boolean;
+  private refMap = new Map<string, string>();
+  private readonly claimed = new Set<string>();
+  private readonly taskNodes: TreeNode[] = [];
+  private readonly refs: RefDef[] = [];
+  private readonly pendingDiagnostics: Array<{ severity: Severity; code: string; message: string }> =
+    [];
+  private readonly mathRanges: LongformRange[];
+  private blockIds: BlockIdSpan[] = [];
+  private readonly embedStarts = new Set<number>();
+
+  constructor(
+    private readonly source: string,
+    private readonly base: string,
+    private readonly offset: number,
+    private readonly tree: ParseTree,
+    private readonly dialect: DialectStructure,
+    mathAll: LongformRange[],
+    private readonly frontmatter: ReturnType<typeof detectFrontmatter>,
+    private readonly bodyOffset: number,
+    options: {
+      skipIris?: boolean;
+      skipReferenceDefinitions?: boolean;
+      seedRefMap?: Map<string, string>;
+    } = {},
+  ) {
+    this.skipIris = options.skipIris ?? false;
+    this.skipReferenceDefinitions = options.skipReferenceDefinitions ?? false;
+    if (options.seedRefMap) this.refMap = new Map(options.seedRefMap);
+    this.mathRanges = mathAll.filter(
+      (r) =>
+        (r.kind === "math-inline" || r.kind === "math-display" || r.kind === "math-block") &&
+        r.from >= this.bodyOffset,
+    );
+    this.footnoteRegions = dialect.footnotes.map((f) => ({
+      from: f.from,
+      to: trimNewlineEnd(base, f.from, f.to),
+    }));
+    this.prepare();
+    this.collectClaimed();
+    this.collectBlockIds();
+    this.addFrontmatter();
+    if (!this.skipReferenceDefinitions) this.scanReferenceDefinitions();
+    this.prepareRefMap();
+    this.computeEmbedStarts();
+    if (!this.skipIris) this.scanIrisBlock();
+    this.visitChildren(this.tree.topNode, null, null, new Set());
+    this.pushMathRangesInsideNodes();
+    this.pushFootnoteBodies();
+    this.pushDialectConstructs();
+    this.pushBlockIds();
+    this.pushViewConstructs();
+  }
+
+  private prepare(): void {
+    const fm = this.frontmatter;
+    const inFrontmatter = (node: TreeNode) =>
+      fm.range !== null && node.from >= 0 && node.to <= fm.range.to;
+    const visit = (node: TreeNode): void => {
+      if (inFrontmatter(node)) return;
+      if (this.inFootnoteDefinition(node)) return;
+      const name = node.type.name;
+      if (name === "FencedCode" || name === "CodeBlock" || name === "InlineCode") {
+        this.masks.push({ kind: "code", start: node.from, end: node.to });
+      } else if (name === "HTMLBlock" || name === "CommentBlock" || name === "ProcessingInstructionBlock") {
+        this.masks.push({ kind: "html", start: node.from, end: node.to });
+        if (name === "CommentBlock") {
+          this.masks.push({ kind: "comment", start: node.from, end: node.to });
+        }
+      } else if (name === "HTMLTag" || name === "Comment" || name === "ProcessingInstruction") {
+        this.masks.push({ kind: "html", start: node.from, end: node.to });
+        if (name === "Comment") {
+          this.masks.push({ kind: "comment", start: node.from, end: node.to });
+        }
+      }
+      if (name === "Paragraph") {
+        const end = this.blockEnd(node);
+        const inBlockMath = this.mathRanges.some(
+          (r) => r.kind === "math-block" && node.from >= r.from && end <= r.to,
+        );
+        if (!inBlockMath) {
+          this.textBlocks.push({ start: node.from, end });
+          this.paragraphSpans.push({ start: node.from, end });
+        }
+      }
+      if (/^(ATXHeading[1-6]|SetextHeading[12])$/.test(name)) {
+        this.headingKinds.set(node.from, name);
+      }
+      if (name === "Task") this.taskNodes.push(node);
+      if (name === "HardBreak") this.hardBreaks.push({ from: node.from, to: node.to });
+      for (let child = node.firstChild; child; child = child.nextSibling) visit(child);
+    };
+    visit(this.tree.topNode);
+    for (const r of this.mathRanges) {
+      this.masks.push({ kind: "math", start: r.from, end: r.to });
+    }
+    if (fm.range) this.masks.push({ kind: "frontmatter", start: fm.range.from, end: fm.range.to });
+  }
+
+  private collectClaimed(): void {
+    for (const r of this.dialect.crossrefs) this.claimed.add(`${r.from}:${r.to}`);
+    for (const r of this.dialect.footnoteRefs) this.claimed.add(`${r.from}:${r.to}`);
+  }
+
+  private prepareRefMap(): void {
+    const collect = (node: TreeNode): void => {
+      if (
+        this.frontmatter.range &&
+        node.from >= 0 &&
+        node.to <= this.frontmatter.range.to
+      ) {
+        return;
+      }
+      if (this.inFootnoteDefinition(node)) return;
+      if (node.type.name === "LinkReference") {
+        let label = "";
+        let url = "";
+        for (let c = node.firstChild; c; c = c.nextSibling) {
+          if (c.type.name === "LinkLabel") label = stripBrackets(this.base.slice(c.from, c.to));
+          if (c.type.name === "URL") url = this.base.slice(c.from, c.to);
+        }
+        if (label && !label.startsWith("^") && url) {
+          this.refMap.set(normalizeLabel(label), url);
+        }
+      }
+      for (let c = node.firstChild; c; c = c.nextSibling) collect(c);
+    };
+    collect(this.tree.topNode);
+  }
+
+  private collectBlockIds(): void {
+    const lines = this.base.split("\n");
+    const starts = lineStartsOf(this.base);
+    const out = new Map<string, BlockIdSpan>();
+    const scan = scanBlocksFromTree(this.base, this.tree, { frontmatterEnd: this.bodyOffset });
+    for (const b of scan.blocks) {
+      if (!b.id) continue;
+      const line = lines[b.idLine] ?? "";
+      const found = findTerminalId(line);
+      if (!found) continue;
+      const start = starts[b.idLine] + found.start;
+      const end = starts[b.idLine] + found.end;
+      out.set(`${start}:${end}`, { start, end, id: b.id });
+    }
+    for (const t of scan.trailers) {
+      const line = lines[t.idLine] ?? "";
+      const m = /^\^([a-z0-9]{5})/.exec(line);
+      if (!m) continue;
+      const start = starts[t.idLine];
+      out.set(`${start}:${start + 6}`, { start, end: start + 6, id: t.id });
+    }
+    for (const task of this.taskNodes) {
+      let marker: TreeNode | null = null;
+      for (let c = task.firstChild; c; c = c.nextSibling) {
+        if (c.type.name === "TaskMarker") marker = c;
+      }
+      if (!marker) continue;
+      let contentStart = marker.to;
+      if (this.base[contentStart] === " " || this.base[contentStart] === "\t") contentStart++;
+      const taskEnd = this.blockEnd(task);
+      if (contentStart >= taskEnd) continue;
+      const lastLineStart = this.base.lastIndexOf("\n", taskEnd - 1) + 1;
+      const found = findTerminalId(this.base.slice(lastLineStart, taskEnd));
+      if (!found) continue;
+      const start = lastLineStart + found.start;
+      if (start < contentStart) continue;
+      const end = lastLineStart + found.end;
+      out.set(`${start}:${end}`, { start, end, id: found.id });
+    }
+    // Task IDs are not seen by the paragraph-based scanner; trailers above are canonical.
+    this.blockIds = [...out.values()]
+      .filter((b) => !this.footnoteRegions.some((r) => b.start >= r.from && b.start < r.to))
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+  }
+
+  private idsInsideParagraphStart(from: number, to: number): BlockIdSpan | null {
+    return this.blockIds.find((b) => b.start >= from && b.start < to) ?? null;
+  }
+
+  private computeEmbedStarts(): void {
+    const visit = (node: TreeNode): void => {
+      if (
+        this.frontmatter.range &&
+        node.from >= 0 &&
+        node.to <= this.frontmatter.range.to
+      ) {
+        return;
+      }
+      if (this.inFootnoteDefinition(node)) return;
+      if (node.type.name === "Paragraph") {
+        if (this.mathRanges.some((r) => r.kind === "math-block" && node.from >= r.from && node.to <= r.to)) {
+          return;
+        }
+        const links: TreeNode[] = [];
+        for (let c = node.firstChild; c; c = c.nextSibling) {
+          if (c.type.name === "Link") links.push(c);
+        }
+        if (links.length === 1) {
+          const link = links[0];
+          if (!this.claimed.has(`${link.from}:${link.to}`)) {
+            const info = this.linkInfo(link);
+            if (info && info.target !== null) {
+              const id = this.idsInsideParagraphStart(node.from, node.to);
+              const end = id ? id.start : node.to;
+              const text = this.base.slice(node.from, end).trim();
+              const raw = this.base.slice(link.from, link.to);
+              const rest = text.startsWith(raw) ? text.slice(raw.length) : null;
+              if (text === raw || (rest !== null && isEmbedSuffix(rest))) {
+                this.embedStarts.add(link.from);
+              }
+            }
+          }
+        }
+      }
+      for (let c = node.firstChild; c; c = c.nextSibling) visit(c);
+    };
+    visit(this.tree.topNode);
+  }
+
+  private addFrontmatter(): void {
+    const fm = this.frontmatter;
+    if (fm.range) {
+      this.constructs.push({
+        id: "frontmatter",
+        start: 0,
+        end: fm.range.to,
+        owner: null,
+        payload: { type: "frontmatter", body_offset_utf16: fm.range.to + this.offset },
+      });
+    }
+    if (fm.unclosed) {
+      this.pendingDiagnostics.push({
+        severity: "warning",
+        code: "frontmatter",
+        message: "frontmatter 未闭合（缺结束定界符）",
+      });
+    }
+  }
+
+  private scanIrisBlock(): void {
+    // Rust 在完整原文上扫描；带 BOM 时首行不是围栏，这里保持同一口径。
+    const block = scanIris(this.source);
+    if (!block) return;
+    const start = block.start - this.offset;
+    const end = block.end - this.offset;
+    if (start < 0 || end < start) return;
+    this.constructs.push({
+      id: "iris_query_block",
+      start,
+      end,
+      owner: null,
+      payload: { type: "iris_query", query: block.query },
+    });
+  }
+
+  private pushViewConstructs(): void {
+    const fm = this.frontmatter;
+    if (fm.range && this.isViewNote()) {
+      this.constructs.push({
+        id: "view_note",
+        start: 0,
+        end: fm.range.to,
+        owner: null,
+        payload: { type: "view_note", view_type: "view" },
+      });
+    }
+  }
+
+  private isViewNote(): boolean {
+    const fm = this.frontmatter;
+    if (!fm.range) return false;
+    const text = this.base.slice(fm.range.from, fm.range.to);
+    const lines = text.split("\n");
+    for (let i = 1; i < lines.length - 1; i++) {
+      const m = /^type\s*:\s*(.*)$/.exec(lines[i]);
+      if (!m) continue;
+      let value = m[1].trim();
+      if (value.includes(" #") && !value.startsWith("\"") && !value.startsWith("'")) {
+        value = value.slice(0, value.indexOf(" #")).trim();
+      }
+      if (
+        (value.startsWith("\"") && value.endsWith("\"")) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
+        value = value.slice(1, -1);
+      }
+      return value === "view";
+    }
+    return false;
+  }
+
+  private pushFootnoteBodies(): void {
+    // 脚注定义体是 comrak FootnoteDefinition 的子树；Lezer 不按这个语义解析
+    // （多行续行会被当成缩进代码、正文内联也留在 URL 文本里）。这里只对定义体
+    // 做一次子文档解析，并按 bodyFrom 平移坐标；顶层仍然只有一次完整 parse。
+    for (const f of this.dialect.footnotes) {
+      const bodyEnd = trimNewlineEnd(this.base, f.bodyFrom, f.bodyTo);
+      if (bodyEnd <= f.bodyFrom) continue;
+      const body = this.base.slice(f.bodyFrom, bodyEnd);
+      const bodyTree = gfmParser.parse(body);
+      const bodyMath = body.includes("$") ? findLongformRanges(body, bodyTree) : [];
+      const fakeFrontmatter = {
+        text: body,
+        hasBom: false,
+        range: null,
+        unclosed: false,
+        begin: 0,
+      };
+      const fragment = new Builder(body, body, 0, bodyTree, EMPTY_DIALECT, bodyMath, fakeFrontmatter, 0, {
+        skipIris: true,
+        skipReferenceDefinitions: true,
+        seedRefMap: this.refMap,
+      });
+      const model = fragment.build();
+      const baseIndex = this.constructs.length;
+      for (const c of model.constructs) {
+        this.constructs.push({
+          id: c.id,
+          start: c.start_utf16 + f.bodyFrom,
+          end: c.end_utf16 + f.bodyFrom,
+          owner: c.owner === null ? null : c.owner + baseIndex,
+          payload: c.payload,
+        });
+      }
+      for (const m of model.masks) {
+        this.masks.push({ kind: m.kind, start: m.start_utf16 + f.bodyFrom, end: m.end_utf16 + f.bodyFrom });
+      }
+    }
+  }
+
+  private pushDialectConstructs(): void {
+    for (const c of this.dialect.callouts) {
+      let start = c.from;
+      let end = c.to;
+      const p = this.paragraphSpans.find((x) => x.start >= c.from && x.end <= c.to);
+      if (p) {
+        start = p.start;
+        end = p.end;
+      }
+      this.constructs.push({
+        id: "callout",
+        start,
+        end,
+        owner: null,
+        payload: { type: "callout", kind: c.type, title: c.title, known: c.known },
+      });
+    }
+    for (const h of this.dialect.headings) {
+      const kind = this.headingKinds.get(h.from) ?? "";
+      const contentEnd = kind.startsWith("Setext") ? (setextContentEnd(this.base.slice(h.from, h.to)) ?? h.to - h.from) : h.to - h.from;
+      const content = this.base.slice(h.from, h.from + contentEnd);
+      const noId = stripTrailingBlockId(content);
+      const { inner } = splitTrailingAttrs(noId);
+      if (inner === null) continue;
+      const openRel = noId.lastIndexOf("{");
+      const closeRel = noId.replace(/\s+$/, "").length;
+      this.constructs.push({
+        id: "heading_attr",
+        start: h.from + openRel,
+        end: h.from + closeRel,
+        owner: null,
+        payload: {
+          type: "heading_attrs",
+          sec_id: h.secId,
+          unnumbered: h.unnumbered,
+          number: h.number,
+        },
+      });
+    }
+    for (const f of this.dialect.figures) {
+      this.constructs.push({
+        id: "figure_caption",
+        start: f.from,
+        end: f.to,
+        owner: null,
+        payload: { type: "figure_caption", id: f.figId, caption: f.caption, number: f.number },
+      });
+    }
+    for (const t of this.dialect.tables) {
+      this.constructs.push({
+        id: "table_caption",
+        start: t.from,
+        end: t.to,
+        owner: null,
+        payload: { type: "table_caption", id: t.tblId, caption: t.caption, number: t.number },
+      });
+    }
+    for (const x of this.dialect.crossrefs) {
+      this.constructs.push({
+        id: "crossref",
+        start: x.from,
+        end: x.to,
+        owner: null,
+        payload: {
+          type: "crossref",
+          kind: x.kind,
+          target: x.targetId,
+          dangling: x.dangling,
+          number: x.numberLabel,
+        },
+      });
+    }
+    for (const f of this.dialect.footnotes) {
+      const end = trimNewlineEnd(this.base, f.from, f.to);
+      this.constructs.push({
+        id: "footnote",
+        start: f.from,
+        end,
+        owner: null,
+        payload: { type: "footnote", label: f.label, kind: "definition", number: f.number },
+      });
+    }
+    for (const r of this.dialect.footnoteRefs) {
+      this.constructs.push({
+        id: "footnote",
+        start: r.from,
+        end: r.to,
+        owner: null,
+        payload: { type: "footnote", label: r.label, kind: "reference", number: r.number },
+      });
+    }
+  }
+
+  private pushBlockIds(): void {
+    for (const b of this.blockIds) {
+      this.constructs.push({
+        id: "block_id",
+        start: b.start,
+        end: b.end,
+        owner: null,
+        payload: { type: "block_id", value: b.id, placement: "trailer" },
+      });
+    }
+  }
+
+  private pushMathRangesInsideNodes(): void {
+    // 没有落进 Paragraph/Heading 的公式范围（例如异常解析形状）仍补一条顶层构造，
+    // 避免 IR 丢信息；正常块级/行内公式都在 visit 中带正确 owner 落库。
+    for (const r of this.mathRanges) {
+      const key = `${r.kind}:${r.from}:${r.to}`;
+      if (this.seenMath.has(key)) continue;
+      this.seenMath.add(key);
+      this.constructs.push({
+        id: "math",
+        start: r.from,
+        end: r.to,
+        owner: null,
+        payload: { type: "math", display: r.kind !== "math-inline", closed: true },
+      });
+    }
+  }
+
+  private visitChildren(
+    node: TreeNode,
+    owner: number | null,
+    paragraph: { from: number; to: number } | null,
+    skip: Set<string>,
+  ): void {
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      if (skip.has(child.type.name)) continue;
+      this.visit(child, owner, paragraph);
+    }
+  }
+
+  private visit(
+    node: TreeNode,
+    owner: number | null,
+    paragraph: { from: number; to: number } | null,
+  ): void {
+    const fm = this.frontmatter;
+    if (fm.range && node.from >= 0 && node.to <= fm.range.to) return;
+    if (this.inFootnoteDefinition(node)) return;
+    const name = node.type.name;
+    const isParagraph = name === "Paragraph";
+    const isHeading = /^(ATXHeading[1-6]|SetextHeading[12])$/.test(name);
+    if (!isParagraph && !isHeading && this.mathRanges.some((r) => node.from >= r.from && node.to <= r.to)) {
+      return;
+    }
+    switch (name) {
+      case "Document":
+        this.visitChildren(node, owner, paragraph, new Set());
+        return;
+      case "Blockquote": {
+        const idx = this.pushRaw("blockquote", node.from, this.blockEnd(node), owner, { type: "none" });
+        this.visitChildren(node, idx, null, new Set());
+        return;
+      }
+      case "BulletList":
+      case "OrderedList": {
+        const idx = this.pushRaw(
+          name === "BulletList" ? "list_bullet" : "list_ordered",
+          node.from,
+          this.blockEnd(node),
+          owner,
+          { type: "none" },
+        );
+        this.visitChildren(node, idx, null, new Set());
+        return;
+      }
+      case "ListItem":
+        this.visitChildren(node, owner, paragraph, new Set());
+        return;
+      case "Task": {
+        const taskEnd = this.blockEnd(node);
+        const taskStart =
+          node.parent && node.parent.type.name === "ListItem" ? node.parent.from : node.from;
+        const taskIdx = this.pushRaw("task_list", taskStart, taskEnd, owner, { type: "none" });
+        let marker: TreeNode | null = null;
+        for (let c = node.firstChild; c; c = c.nextSibling) {
+          if (c.type.name === "TaskMarker") marker = c;
+        }
+        const contentStart = marker
+          ? marker.to + (this.base[marker.to] === " " || this.base[marker.to] === "\t" ? 1 : 0)
+          : node.from;
+        let paraIdx: number | null = null;
+        if (contentStart < taskEnd) {
+          paraIdx = this.pushRaw("paragraph", contentStart, taskEnd, taskIdx, { type: "none" });
+          this.emitSoftBreaks(contentStart, taskEnd, paraIdx);
+          this.pushMathWithin(node.from, node.to, paraIdx);
+        }
+        const skip = new Set(["TaskMarker"]);
+        for (let c = node.firstChild; c; c = c.nextSibling) {
+          if (skip.has(c.type.name)) continue;
+          this.visit(c, paraIdx ?? taskIdx, paraIdx ? { from: contentStart, to: node.to } : null);
+        }
+        return;
+      }
+      case "Paragraph": {
+        const end = this.blockEnd(node);
+        if (this.mathRanges.some((r) => r.kind === "math-block" && node.from >= r.from && end <= r.to)) {
+          this.pushMathWithin(node.from, node.to, owner);
+          return;
+        }
+        const idx = this.pushRaw("paragraph", node.from, end, owner, { type: "none" });
+        this.emitSoftBreaks(node.from, end, idx);
+        this.pushMathWithin(node.from, node.to, idx);
+        this.visitChildren(node, idx, { from: node.from, to: end }, new Set());
+        return;
+      }
+      case "ATXHeading1":
+      case "ATXHeading2":
+      case "ATXHeading3":
+      case "ATXHeading4":
+      case "ATXHeading5":
+      case "ATXHeading6":
+      case "SetextHeading1":
+      case "SetextHeading2": {
+        const idx = this.pushRaw(
+          name.startsWith("Setext") ? "heading_setext" : "heading_atx",
+          node.from,
+          this.blockEnd(node),
+          owner,
+          { type: "none" },
+        );
+        this.pushMathWithin(node.from, node.to, idx);
+        this.visitChildren(node, idx, null, new Set());
+        return;
+      }
+      case "HorizontalRule":
+        this.pushRaw("thematic_break", node.from, this.blockEnd(node), owner, { type: "none" });
+        return;
+      case "FencedCode":
+      case "CodeBlock": {
+        let info = "";
+        let infoNode: TreeNode | null = null;
+        for (let c = node.firstChild; c; c = c.nextSibling) {
+          if (c.type.name === "CodeInfo") infoNode = c;
+        }
+        if (infoNode) info = this.base.slice(infoNode.from, infoNode.to).trim();
+        const codeEnd = this.blockEnd(node);
+        if (info === "mermaid") this.pushRaw("mermaid", node.from, codeEnd, owner, { type: "mermaid" });
+        else {
+          this.pushRaw(
+            name === "FencedCode" ? "code_fenced" : "code_indented",
+            node.from,
+            codeEnd,
+            owner,
+            { type: "code_fence", info },
+          );
+        }
+        return;
+      }
+      case "HTMLBlock":
+      case "CommentBlock":
+      case "ProcessingInstructionBlock": {
+        const literal = this.base.slice(node.from, node.to).trimStart();
+        const isComment = name === "CommentBlock" || literal.startsWith("<!--");
+        const isTable = BLOCK_TAG_RE.test(literal);
+        const id = isTable ? "html_table" : isComment ? "html_comment" : "html_block";
+        this.pushRaw(id, node.from, this.blockEnd(node), owner, {
+          type: "html_block",
+          block_type: this.htmlBlockType(node, name, isComment),
+        });
+        return;
+      }
+      case "Table": {
+        const text = this.base.slice(node.from, node.to);
+        const idx = this.pushRaw("table", node.from, this.blockEnd(node), owner, {
+          type: "table",
+          align: tableAlignments(text),
+        });
+        this.visitChildren(node, idx, null, new Set());
+        return;
+      }
+      case "InlineCode":
+        this.push("code_inline", node, owner, { type: "none" });
+        return;
+      case "Emphasis":
+      case "StrongEmphasis": {
+        const idx = this.push("emphasis", node, owner, {
+          type: "emphasis",
+          strong: name === "StrongEmphasis",
+        });
+        this.visitChildren(node, idx, paragraph, new Set(["EmphasisMark"]));
+        return;
+      }
+      case "Strikethrough": {
+        const idx = this.push("strikethrough", node, owner, { type: "none" });
+        this.visitChildren(node, idx, paragraph, new Set(["StrikethroughMark"]));
+        return;
+      }
+      case "Link":
+      case "Image":
+        this.visitLink(node, owner, paragraph, name === "Image");
+        return;
+      case "Autolink": {
+        let url = "";
+        for (let c = node.firstChild; c; c = c.nextSibling) {
+          if (c.type.name === "URL") url = this.base.slice(c.from, c.to);
+        }
+        this.push("autolink", node, owner, {
+          type: "autolink",
+          url: this.normalizeAutolink(url, "angle"),
+          kind: "angle",
+        });
+        return;
+      }
+      case "URL": {
+        const raw = this.base.slice(node.from, node.to);
+        this.push("autolink", node, owner, {
+          type: "autolink",
+          url: this.normalizeAutolink(raw, "bare"),
+          kind: "bare",
+        });
+        return;
+      }
+      case "Entity": {
+        const raw = this.base.slice(node.from, node.to);
+        const known = raw.startsWith("&#") ? raw.endsWith(";") : decodeEntity(raw) !== raw;
+        this.push("entity", node, null, { type: "entity", raw, known });
+        return;
+      }
+      case "Escape":
+        this.push("escape", node, owner, { type: "escape", text: this.base.slice(node.from, node.to) });
+        return;
+      case "HardBreak":
+        this.push("hard_break", node, owner, { type: "none" });
+        return;
+      case "HTMLTag":
+        this.push("html_inline", node, owner, { type: "html_inline" });
+        return;
+      case "Comment":
+        this.push("html_comment", node, owner, { type: "html_inline" });
+        return;
+      case "LinkReference":
+        return;
+      default:
+        this.visitChildren(node, owner, paragraph, new Set());
+    }
+  }
+
+  private visitLink(
+    node: TreeNode,
+    owner: number | null,
+    paragraph: { from: number; to: number } | null,
+    image: boolean,
+  ): void {
+    const info = this.linkInfo(node);
+    const from = node.from;
+    const to = node.to;
+    if (this.claimed.has(`${from}:${to}`)) {
+      return;
+    }
+    if (!info) {
+      this.visitChildren(node, owner, paragraph, new Set(["URL", "LinkMark", "LinkLabel"]));
+      return;
+    }
+    const raw = this.base.slice(from, to);
+    const isEmbed = !image && this.embedStarts.has(from);
+    let idx: number;
+    if (image) {
+      if (info.label !== undefined) {
+        idx = this.push("image_reference", node, owner, {
+          type: "reference",
+          label: info.label,
+          image: true,
+        });
+      } else {
+        idx = this.push("image", node, owner, {
+          type: "image",
+          target: info.target ?? "",
+          alt: extractLinkText(raw),
+        });
+      }
+    } else if (isEmbed && info.target !== null) {
+      idx = this.push("embed", node, owner, { type: "embed", target: info.target });
+    } else if (info.label !== undefined) {
+      idx = this.push("link_reference", node, owner, {
+        type: "reference",
+        label: info.label,
+        image: false,
+      });
+    } else if (info.target !== null && info.target.includes("#^")) {
+      idx = this.push("block_ref", node, owner, { type: "block_ref", target: info.target });
+    } else if (info.target !== null) {
+      idx = this.push("link_inline", node, owner, {
+        type: "link",
+        target: info.target,
+        text: extractLinkText(raw),
+      });
+    } else {
+      this.visitChildren(node, owner, paragraph, new Set(["URL", "LinkMark", "LinkLabel"]));
+      return;
+    }
+    this.visitChildren(node, idx, paragraph, new Set(["URL", "LinkMark", "LinkLabel"]));
+  }
+
+  private linkInfo(node: TreeNode): { target: string | null; label?: string; url?: string } | null {
+    let url: string | null = null;
+    let labelNode: TreeNode | null = null;
+    for (let c = node.firstChild; c; c = c.nextSibling) {
+      if (c.type.name === "URL") url = this.base.slice(c.from, c.to);
+      else if (c.type.name === "LinkLabel") labelNode = c;
+    }
+    const raw = this.base.slice(node.from, node.to);
+    if (url !== null) {
+      return { target: url };
+    }
+    const explicit = labelNode ? stripBrackets(this.base.slice(labelNode.from, labelNode.to)) : null;
+    const label = explicit ?? extractLinkText(raw);
+    if (!label) return null;
+    const resolved = this.refMap.get(normalizeLabel(label));
+    if (resolved === undefined) return null;
+    return { target: resolved, label, url: resolved };
+  }
+
+  private normalizeAutolink(raw: string, kind: AutolinkKind): string {
+    if (kind === "bare") {
+      if (/^www\./i.test(raw)) return `http://${raw}`;
+      if (EMAIL_RE.test(raw) && !URL_SCHEME_RE.test(raw)) return `mailto:${raw}`;
+      return raw;
+    }
+    if (EMAIL_RE.test(raw) && !URL_SCHEME_RE.test(raw) && !raw.startsWith("/") && !raw.startsWith("#")) {
+      return `mailto:${raw}`;
+    }
+    return raw;
+  }
+
+  private htmlBlockType(node: TreeNode, name: string, isComment: boolean): number {
+    if (isComment || name === "CommentBlock") return 2;
+    if (name === "ProcessingInstructionBlock") return 3;
+    const text = this.base.slice(node.from, node.to);
+    const nl = text.indexOf("\n");
+    const first = (nl < 0 ? text : text.slice(0, nl)).trimStart();
+    return htmlBlockStartType(first, nl >= 0, false) ?? 6;
+  }
+
+  private emitSoftBreaks(from: number, to: number, owner: number): void {
+    const inMask = (pos: number) =>
+      this.masks.some((m) => m.kind !== "frontmatter" && pos >= m.start && pos < m.end);
+    for (let p = from; p < to; p++) {
+      if (this.base[p] !== "\n") continue;
+      if (this.hardBreaks.some((h) => p >= h.from && p < h.to)) continue;
+      if (inMask(p)) continue;
+      const start = p > from && this.base[p - 1] === "\r" ? p - 1 : p;
+      this.constructs.push({
+        id: "soft_break",
+        start,
+        end: p + 1,
+        owner,
+        payload: { type: "none" },
+      });
+    }
+  }
+
+  /** Rust 的块 span 不含行末 `\r`；Lezer 在 CRLF 下把该 `\r` 算进块节点。 */
+  private blockEnd(node: TreeNode): number {
+    return this.base[node.to - 1] === "\r" ? node.to - 1 : node.to;
+  }
+
+  private inFootnoteDefinition(node: TreeNode): boolean {
+    return this.footnoteRegions.some((r) => node.from >= r.from && node.to <= r.to);
+  }
+
+  private pushMathWithin(from: number, to: number, owner: number | null): void {
+    for (const r of this.mathRanges) {
+      if (r.kind === "mermaid") continue;
+      if (r.from < from || r.to > to) continue;
+      const key = `${r.kind}:${r.from}:${r.to}`;
+      if (this.seenMath.has(key)) continue;
+      this.seenMath.add(key);
+      this.constructs.push({
+        id: "math",
+        start: r.from,
+        end: r.to,
+        owner,
+        payload: { type: "math", display: r.kind !== "math-inline", closed: true },
+      });
+    }
+  }
+
+  private push(id: ConstructId, node: TreeNode, owner: number | null, payload: ConstructPayload): number {
+    return this.pushRaw(id, node.from, node.to, owner, payload);
+  }
+
+  private pushRaw(
+    id: ConstructId,
+    start: number,
+    end: number,
+    owner: number | null,
+    payload: ConstructPayload,
+  ): number {
+    this.constructs.push({ id, start, end, owner, payload });
+    return this.constructs.length - 1;
+  }
+
+  private scanReferenceDefinitions(): void {
+    const lines: Array<{ start: number; text: string; rawLen: number }> = [];
+    for (let pos = 0; pos < this.source.length; ) {
+      const nl = this.source.indexOf("\n", pos);
+      const rawEnd = nl < 0 ? this.source.length : nl;
+      const raw = this.source.slice(pos, rawEnd);
+      const text = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+      lines.push({ start: pos, text, rawLen: rawEnd - pos });
+      pos = rawEnd + (nl < 0 ? 0 : 1);
+    }
+    const masks = this.masks
+      .filter((m) => m.kind !== "frontmatter")
+      .map((m) => [m.start + this.offset, m.end + this.offset] as const);
+    const blocks = this.textBlocks.map((b) => [b.start + this.offset, b.end + this.offset] as const);
+    const inMask = (pos: number) => masks.some(([s, e]) => pos >= s && pos < e);
+    const inTextBlock = (pos: number) => blocks.some(([s, e]) => pos >= s && pos < e);
+    const bodyOffset = this.bodyOffset + this.offset;
+    const contentStartOf = (line: string): number | null => {
+      let i = 0;
+      let indent = 0;
+      while (i < line.length) {
+        if (line[i] === ">") {
+          i++;
+          while (line[i] === " ") i++;
+          indent = 0;
+        } else if (line[i] === " " && indent < 3) {
+          i++;
+          indent++;
+        } else break;
+      }
+      return line[i] === "[" ? i : null;
+    };
+    const isTitle = (t: string) => t.startsWith("\"") || t.startsWith("'") || t.startsWith("(");
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      i++;
+      const absStart = line.start;
+      if (absStart < bodyOffset || inMask(absStart)) continue;
+      const contentStart = contentStartOf(line.text);
+      if (contentStart === null) continue;
+      const content = line.text.slice(contentStart);
+      const close = content.indexOf("]:");
+      if (close < 0) continue;
+      const label = content.slice(1, close);
+      if (!label || label.includes("[") || label.includes("]") || label.startsWith("^")) continue;
+      const byteStart = absStart + contentStart;
+      if (inTextBlock(byteStart)) {
+        this.pendingDiagnostics.push({
+          severity: "info",
+          code: "refdef_ambiguous",
+          message: `\`[${label}]:\` 形态落在段落内，按段落内容处理（不登记为链接引用定义）`,
+        });
+        continue;
+      }
+      let end = line.start + line.text.length;
+      const rest = content.slice(close + 2).trim();
+      let hasDest = rest.length > 0;
+      const hasTitle = hasDest && isTitle(rest);
+      if (!hasDest && i < lines.length) {
+        const next = lines[i];
+        const t = next.text.trim();
+        if (t && !inMask(next.start) && !inTextBlock(next.start)) {
+          end = next.start + next.text.length;
+          i++;
+          hasDest = true;
+        }
+      }
+      if (hasDest && !hasTitle && i < lines.length) {
+        const next = lines[i];
+        const t = next.text.trim();
+        if (isTitle(t) && !inMask(next.start) && !inTextBlock(next.start)) {
+          end = next.start + next.text.length;
+          i++;
+        }
+      }
+      this.refs.push({ start: byteStart - this.offset, end: end - this.offset, label });
+    }
+    for (const r of this.refs) {
+      this.constructs.push({
+        id: "link_reference_definition",
+        start: r.start,
+        end: r.end,
+        owner: null,
+        payload: { type: "reference_def", label: r.label },
+      });
+    }
+  }
+
+  build(): SyntaxModel {
+    const indexed = this.constructs.map((c, index) => ({ ...c, index }));
+    indexed.sort(
+      (a, b) =>
+        a.start - b.start ||
+        a.end - b.end ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    const remap = new Map<number, number>();
+    indexed.forEach((c, i) => remap.set(c.index, i));
+    const constructs: ConstructSpan[] = indexed.map((c) => ({
+      id: c.id,
+      start_utf16: c.start + this.offset,
+      end_utf16: c.end + this.offset,
+      owner: c.owner === null ? null : (remap.get(c.owner) ?? null),
+      payload: c.payload,
+    }));
+    const masks = this.masks
+      .slice()
+      .sort((a, b) => a.start - b.start || a.end - b.end)
+      .map((m) => ({
+        kind: m.kind,
+        start_utf16: m.start + this.offset,
+        end_utf16: m.end + this.offset,
+      }));
+    const diagnosticEnd =
+      (this.bodyOffset > 0 ? this.bodyOffset : this.base.length) + this.offset;
+    const diagnostics: Diagnostic[] = this.pendingDiagnostics.map((d) => ({
+      severity: d.severity,
+      code: d.code,
+      message: d.message,
+      start_utf16: 0,
+      end_utf16: diagnosticEnd,
+    }));
+    return { dialect_version: 1, constructs, masks, diagnostics };
+  }
+}
+
+/**
+ * 构建整篇文档的编辑器语法 IR。
+ *
+ * 唯一一次原文解析在这里发生；方言识别、块 ID 扫描与公式扫描都复用这棵树或纯扫描，
+ * 不再调用 `gfmParser.parse`。B1 阶段此函数由语料对拍消费；B2 起装饰层改为消费它。
+ */
+export function buildSyntaxModel(source: string): SyntaxModel {
+  const hasBom = source.charCodeAt(0) === 0xfeff;
+  const offset = hasBom ? 1 : 0;
+  const base = hasBom ? source.slice(1) : source;
+  const tree = gfmParser.parse(base);
+  const mathAll = base.includes("$") ? findLongformRanges(base, tree) : [];
+  const dialect = analyzeDialect(source, mathAll);
+  const frontier = detectFrontmatter(source);
+  const bodyOffset = frontier.range?.to ?? 0;
+  return new Builder(source, base, offset, tree, dialect, mathAll, frontier, bodyOffset).build();
+}
