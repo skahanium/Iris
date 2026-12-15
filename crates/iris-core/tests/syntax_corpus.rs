@@ -9,8 +9,9 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use iris_core::parser::parse_doc;
+use iris_core::syntax::SyntaxModel;
 use iris_core::syntax::registry::{self, ConstructId};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 struct Corpus {
@@ -139,4 +140,56 @@ fn syntax_corpus_is_deterministic() {
         let b = parse_doc(&case.source).syntax;
         assert_eq!(a, b, "语料 {} 的 IR 不确定", case.name);
     }
+}
+
+/// B1 双侧语料：Rust 侧为同一批 `syntax-constructs` case 落一份完整 IR 快照。
+/// TS 侧 `irCorpus.test.ts` 读取同一份快照与源码，断言编辑器 IR 构建器产物；
+/// 本测试保证快照不会与 Rust 单侧漂移（`IRIS_UPDATE_SYNTAX_IR=1` 重生成）。
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct IrFixture {
+    version: u32,
+    syntax_version: u32,
+    cases: Vec<IrCase>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct IrCase {
+    name: String,
+    syntax: SyntaxModel,
+}
+
+#[test]
+fn syntax_ir_fixture_matches_rust() {
+    let corpus = load();
+    let path = corpus_path().with_file_name("syntax-constructs.ir.json");
+    let fixture = IrFixture {
+        version: 1,
+        syntax_version: 3,
+        cases: corpus
+            .cases
+            .iter()
+            .map(|case| IrCase {
+                name: case.name.clone(),
+                syntax: parse_doc(&case.source).syntax,
+            })
+            .collect(),
+    };
+
+    if std::env::var("IRIS_UPDATE_SYNTAX_IR").is_ok() {
+        let json = serde_json::to_string_pretty(&fixture).unwrap();
+        std::fs::write(&path, format!("{json}\n")).unwrap();
+        return;
+    }
+
+    let raw = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "缺少 {}（IRIS_UPDATE_SYNTAX_IR=1 生成）",
+            path.display()
+        )
+    });
+    let expected: IrFixture = serde_json::from_str(&raw).expect("syntax-constructs.ir.json 解析失败");
+    assert_eq!(
+        fixture, expected,
+        "syntax-constructs.ir.json 与 Rust IR 不一致（IRIS_UPDATE_SYNTAX_IR=1 重生成）"
+    );
 }

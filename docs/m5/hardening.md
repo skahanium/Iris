@@ -36,11 +36,11 @@
 
 **测量命令**：`bash scripts/perf-headless.sh`、`bash scripts/perf-views.sh --full`、`cargo test --release -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture`、`bash scripts/perf-gui.sh --strict`（需 macOS 基线机）。帧/绘制按平台工具（WebView2 CDP Performance/trace 或 WKWebView Timelines）另记；脚本不得写死证据路径。
 
-**静态事实（B1/B2 收敛）**：v0.12.6 编辑器常态路径 9 处全文 `toString()`、含 `$` 文档最多 5 次全量 `gfmParser.parse`；R7 旧白名单 10 文件。这些由 v0.12.8/9 处理。
+**静态事实（B1/B2 收敛）**：v0.12.6 编辑器常态路径 9 处全文 `toString()`、含 `$` 文档最多 5 次全量 `gfmParser.parse`；R7 旧白名单 10 文件。v0.12.8 B1 已落地 TS IR 构建器与双侧语料（R7 换代；旧白名单仍冻结），B2 迁移 10 个装饰层并清零旧白名单。
 
 ## 4. 债务政策
 
-- **唯一台账**：技术债只写 [debt.md](../debt.md)；`plan.md` 只引用 ID；本文件不复述条目与根因。新增 ID 从下一可用号起（A71+ / B49+ / C41+ / G22+，以 B0 盘账结果为准）。
+- **唯一台账**：技术债只写 [debt.md](../debt.md)；`plan.md` 只引用 ID；本文件不复述条目与根因。新增 ID 从下一可用号起（A71+ / B50+ / C41+ / G22+，以 B0 盘账结果为准）。
 - **冻结**：M5.5 期间新债以 **A（契约违反）/ B（文档漂移）/ G（门禁盲区）** 为主；新 C 类（结构/性能）必须绑定本阶段某批次，或给出「可观测触发 + 代价/收益估计」，禁止「以后优化」空条目。
 - **闭合**：每条闭合须有测试/提交/evidence/`file:line`；闭合后在主表压成一句并保留 ID 锚点；`result.md` 列出本批闭合 ID。
 - **接受/延后**：必须写四元组——理由 / 代价与收益 / 可观测触发 / 复核点；写在 `debt.md`（或 ADR 重估触发），阶段收口复核一次，不搬运到其他文档。

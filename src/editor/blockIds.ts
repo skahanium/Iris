@@ -279,15 +279,23 @@ export type BlockScan = { blocks: TextBlock[]; trailers: TrailerId[] };
  * 两者，`reconcileAfterEdit` 只消费 `blocks`（内核不对非文本块的 trailer 做仲裁）。
  */
 export function scanBlocks(text: string): BlockScan {
+  return scanBlocksFromTree(text, gfmParser.parse(text));
+}
+
+/** 同一扫描的预解析入口（IR 构建器传入唯一一次 parse 的树，避免二次解析）。 */
+export function scanBlocksFromTree(
+  text: string,
+  tree: ReturnType<typeof gfmParser.parse>,
+  options: { frontmatterEnd?: number } = {},
+): BlockScan {
   const lines = text.split("\n");
   const starts = lineStarts(text);
   // frontmatter 区间不产生文本块（v0.7.1 S2）：内核以 `body_offset` 之后为正文，
   // 编辑器此前把 frontmatter 的 `---` / YAML 当 hr / 段落 / Setext 参与块 ID 判定。
   // 定界口径与内核一致（含「内核不剥 BOM」）。
-  const fmEnd = detectFrontmatter(text).range?.to ?? 0;
-  const tree = gfmParser.parse(text);
+  const fmEnd = options.frontmatterEnd ?? detectFrontmatter(text).range?.to ?? 0;
   const mathBlocks = text.includes("$$")
-    ? findLongformRanges(text)
+    ? findLongformRanges(text, tree)
         .filter((r) => r.kind === "math-block")
         .map((r) => ({ from: r.from, to: r.to }))
     : [];

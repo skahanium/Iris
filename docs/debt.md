@@ -177,13 +177,13 @@
 | A63 | ~~**R7 漏 `ensureSyntaxTree(`**（施工单明列三条入口只实现两条）、白名单按 basename 匹配、「只减不增」无机械约束~~ | `scripts/check-boundaries.sh` | **已修（v0.12.0 收口）**：正则补第三支 + 相对路径匹配 + 冻结集合断言 + 三条负向自检夹具 |
 | A64 | ~~**无 parse 次数断言 + 会话级导出重复解析**（mermaid 预检与导出各自 `expand_embeds_parsed`）~~ | `parser.rs` / `session.rs` / `export/*` | **已修（v0.12.0 收口）**：线程局部 `parse_stats()` + `ExportPre` 复用 + `tests/export_single_parse.rs` |
 | A65 | ~~**S5 人工抽检记录缺失**（m5/README 却标「完成」）~~ | `tests/golden/m3-export/README.md`；`docs/m5/evidence/v0.12.0/result.md:10,25` | **已修（v0.12.0 收口）**：记录入库；PDF 文本层已按同一 pypdf 口径零 diff（v0.12.0 result） |
-| A66 | ~~**I12「双侧语料」只有 Rust 一侧**，spec 无迁移期豁免（I11 有）→ 冻结契约与实现冲突~~ | `docs/spec.md` I12 / §2.7.2 | **已修（v0.12.0 收口）**：spec 补迁移期例外 + 重估触发；**真双侧对拍归 M5.5 v0.12.8/9**（编辑器 IR 构建器，ADR-0047/0048） |
+| A66 | ~~**I12「双侧语料」只有 Rust 一侧**，spec 无迁移期豁免（I11 有）→ 冻结契约与实现冲突~~ | `docs/spec.md` I12 / §2.7.2 | **已修（v0.12.8 B1）**：TS IR 构建器 `editor/ir.ts` + `syntax-constructs.ir.json` 全量对拍 + md 语料 expected 对拍；B2 只负责装饰层消费与旧白名单清零 |
 | A67 | ~~**GFM 表格 `BlockRewrite` 无 fail-closed 测试**：升格/降格写回由 TS 侧执行（`table.mergeCells` 返回宿主意图），Rust 侧只有网格语义语料~~ | `crates/iris-core/src/commands.rs`；`src/editor/tableGrid.ts`；`src/editor/__tests__/tableGrid.test.ts` | **已修（v0.12.0 收口）**：注册表 `fail_closed_test` 支持 `ts:` 前缀，指向 TS 侧既有 fail-closed 测试「存在合并时拒绝降格 GFM（丢合并的转换必须拒绝）」；门禁按前缀扫 `src/**/__tests__/*.test.ts`，`table` 移出待办清单 |
 | A68 | **CRLF 保存后索引 size 与磁盘不一致**：写盘编码为 CRLF，索引记录 LF 长度，下次开库被误判为已变更并重索引 | `crates/iris-core/src/write.rs:388-401`、`session.rs:424-429`、`index.rs:1059`、`vault.rs:241-246`、`index.rs:3050` | **待修（M5.5 B3 / v0.12.10）**：`WriteResult` 带实际落盘尺寸/字节，`after_write` 使用真实值；补 CRLF 保存→重开不重索引测试 |
 | A69 | **`editorText` 成为第二文档真相**：外部重载文本与旧 prop 等值时 `DocEditor` 不替换缓冲；`returnToView` 可能用旧文本渲染视图 | `src/App.tsx:221,790,893-897,2172-2174`、`src/editor/DocEditor.tsx:728-745`、`src/shell/ViewPane.tsx:190` | **待修（M5.5 B5 / v0.12.12）**：加显式 `docRevision` 令牌；`returnToView` 前用最新缓冲同步；补相等文本重载/视图往返测试 |
 | A70 | **长异步后无会话复检即 `attachDoc`**：冻结/属性写回/改链在 await 后可能切回旧文档 | `src/App.tsx:1076-1090,1232-1261`、`src/ipc/commands.ts:145-153` | **待修（M5.5 B5 / v0.12.12）**：await 后按 `docSession.isCurrent`/导航序号复检；不满足只更新磁盘/索引；补暂挂 promise 切档测试 |
 
-## B 类 · 文档漂移型（48 项；B47–B48 为 M5.5 新增，状态以表内为准）
+## B 类 · 文档漂移型（49 项；B47–B49 为 M5.5 新增，状态以表内为准）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -235,6 +235,7 @@
 | B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在 | **作废**（M4 按 §0.18 以 v0.11.23 收口）：需求并入 `docs/m5/` 验收档案 |
 | B47 | **M5.5 开档盘账：文档/计数/状态漂移 + 历史 tag 缺失** | `docs/roadmap.md` §1.3、`docs/m5/`、`docs/debt.md`、`docs/architecture.md`、`docs/design/README.md`、`git tag` | **已修（v0.12.7 B0）**：状态/计数/链接对齐；21 个有历史依据的 tag 已按发布提交补打并推送；审计见 [tags.txt](m5/evidence/v0.12.7/tags.txt)；v0.12.6 无独立 evidence 作为历史缺口接受，不回填假证据 |
 | B48 | **v0.12.7 的 GUI 三项与帧预算代理未在基线机取得数值**（冷启动到可输入、内存、3 万字输入 P95、`perf_frame`） | `scripts/perf-gui.sh` 仅支持 macOS（`osascript` / `ps -axo`）；本机 Windows 的 Tauri 构建因钉住的 arm64 Pandoc 不可用（[platforms.md](platforms.md)） | **接受后置（2026-12-15 用户决定，B0 先合入）**：在 macOS 基线机运行 `bash scripts/perf-gui.sh --strict`，证据补入 `docs/m5/evidence/v0.12.7/`；理由：B0 无 macOS 可用且 Windows 非验收平台；代价/收益：一次短跑即可拿到 release 口径三项与代理值，缺它只能沿用 v0.11.8 旧输入/冷启动/内存值且无代理基线；可观测触发：v0.12.9 输入性能批前或下一次 macOS 基线构建；复核点：v0.12.9 输入性能批 |
+| B49 | **TS IR 的脚注定义体与 comrak FootnoteDefinition 边缘不完全同构**：`[^n]:` 空首行 + 缩进内容被 TS 子解析为 `code_indented` 而 Rust 为 `paragraph`；定义体内的方言构造（交叉引用/脚注引用等）未投影 | `src/editor/ir.ts` 的脚注体子文档解析；B1 双侧语料只覆盖普通/多行纯文本与内联样式脚注体 | **待修（M5.5 B2 / v0.12.9）**：移除旧装饰层前按脚注缩进规范化子解析，并补定义体方言/缩进块双侧语料；若保留差异，须登记 allowlist 与重估触发 | 脚注/长文装饰迁移前或视觉对拍回归 |
 
 ## C 类 · 结构型（40 项；C38–C40 为 M5.5 新增，记台账、按批次处理）
 

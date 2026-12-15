@@ -1,0 +1,1992 @@
+{
+  "version": 1,
+  "syntax_version": 3,
+  "cases": [
+    {
+      "name": "block-id-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 13,
+            "start_utf16": 0,
+            "end_utf16": 9,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "block_id",
+            "start_byte": 7,
+            "end_byte": 13,
+            "start_utf16": 3,
+            "end_utf16": 9,
+            "owner": null,
+            "payload": {
+              "type": "block_id",
+              "value": "k7f2a",
+              "placement": "trailer"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "block-ref-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 30,
+            "start_utf16": 0,
+            "end_utf16": 22,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "block_ref",
+            "start_byte": 3,
+            "end_byte": 26,
+            "start_utf16": 1,
+            "end_utf16": 20,
+            "owner": 0,
+            "payload": {
+              "type": "block_ref",
+              "target": "doc.md#^k7f2a"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "embed-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "embed",
+            "start_byte": 0,
+            "end_byte": 16,
+            "start_utf16": 0,
+            "end_utf16": 12,
+            "owner": 1,
+            "payload": {
+              "type": "embed",
+              "target": "doc.md"
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 16,
+            "start_utf16": 0,
+            "end_utf16": 12,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "figure-caption-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "image",
+            "start_byte": 0,
+            "end_byte": 18,
+            "start_utf16": 0,
+            "end_utf16": 14,
+            "owner": 2,
+            "payload": {
+              "type": "image",
+              "target": "img.png",
+              "alt": "题注"
+            }
+          },
+          {
+            "id": "figure_caption",
+            "start_byte": 0,
+            "end_byte": 27,
+            "start_utf16": 0,
+            "end_utf16": 23,
+            "owner": null,
+            "payload": {
+              "type": "figure_caption",
+              "id": "id",
+              "caption": "题注",
+              "number": 1
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 27,
+            "start_utf16": 0,
+            "end_utf16": 23,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "table-caption-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 23,
+            "start_utf16": 0,
+            "end_utf16": 19,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "table_caption",
+            "start_byte": 0,
+            "end_byte": 23,
+            "start_utf16": 0,
+            "end_utf16": 19,
+            "owner": null,
+            "payload": {
+              "type": "table_caption",
+              "id": "id",
+              "caption": "题注",
+              "number": 1
+            }
+          },
+          {
+            "id": "table",
+            "start_byte": 25,
+            "end_byte": 54,
+            "start_utf16": 21,
+            "end_utf16": 50,
+            "owner": null,
+            "payload": {
+              "type": "table",
+              "align": [
+                "none",
+                "none"
+              ]
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "crossref-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 20,
+            "start_utf16": 0,
+            "end_utf16": 14,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "crossref",
+            "start_byte": 4,
+            "end_byte": 13,
+            "start_utf16": 2,
+            "end_utf16": 11,
+            "owner": null,
+            "payload": {
+              "type": "crossref",
+              "kind": "fig",
+              "target": "id",
+              "dangling": true,
+              "number": null
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "heading-attr-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "heading_atx",
+            "start_byte": 0,
+            "end_byte": 22,
+            "start_utf16": 0,
+            "end_utf16": 18,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "heading_attr",
+            "start_byte": 10,
+            "end_byte": 22,
+            "start_utf16": 6,
+            "end_utf16": 18,
+            "owner": null,
+            "payload": {
+              "type": "heading_attrs",
+              "sec_id": "intro",
+              "unnumbered": false,
+              "number": "1"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "callout-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "blockquote",
+            "start_byte": 0,
+            "end_byte": 25,
+            "start_utf16": 0,
+            "end_utf16": 17,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "callout",
+            "start_byte": 2,
+            "end_byte": 25,
+            "start_utf16": 2,
+            "end_utf16": 17,
+            "owner": null,
+            "payload": {
+              "type": "callout",
+              "kind": "note",
+              "title": "标题",
+              "known": true
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 2,
+            "end_byte": 25,
+            "start_utf16": 2,
+            "end_utf16": 17,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "soft_break",
+            "start_byte": 16,
+            "end_byte": 17,
+            "start_utf16": 12,
+            "end_utf16": 13,
+            "owner": 2,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "math-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "math",
+            "start_byte": 0,
+            "end_byte": 9,
+            "start_utf16": 0,
+            "end_utf16": 9,
+            "owner": null,
+            "payload": {
+              "type": "math",
+              "display": true,
+              "closed": true
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "math",
+            "start_byte": 0,
+            "end_byte": 9,
+            "start_utf16": 0,
+            "end_utf16": 9
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "mermaid-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "mermaid",
+            "start_byte": 0,
+            "end_byte": 37,
+            "start_utf16": 0,
+            "end_utf16": 37,
+            "owner": null,
+            "payload": {
+              "type": "mermaid"
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "code",
+            "start_byte": 0,
+            "end_byte": 37,
+            "start_utf16": 0,
+            "end_utf16": 37
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "html-table-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "html_table",
+            "start_byte": 0,
+            "end_byte": 36,
+            "start_utf16": 0,
+            "end_utf16": 36,
+            "owner": null,
+            "payload": {
+              "type": "html_block",
+              "block_type": 6
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "html",
+            "start_byte": 0,
+            "end_byte": 36,
+            "start_utf16": 0,
+            "end_utf16": 36
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "footnote-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 10,
+            "start_utf16": 0,
+            "end_utf16": 6,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "footnote",
+            "start_byte": 6,
+            "end_byte": 10,
+            "start_utf16": 2,
+            "end_utf16": 6,
+            "owner": null,
+            "payload": {
+              "type": "footnote",
+              "label": "n",
+              "kind": "reference",
+              "number": 1
+            }
+          },
+          {
+            "id": "footnote",
+            "start_byte": 12,
+            "end_byte": 24,
+            "start_utf16": 8,
+            "end_utf16": 16,
+            "owner": null,
+            "payload": {
+              "type": "footnote",
+              "label": "n",
+              "kind": "definition",
+              "number": 1
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 18,
+            "end_byte": 24,
+            "start_utf16": 14,
+            "end_utf16": 16,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "paragraph-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 12,
+            "start_utf16": 0,
+            "end_utf16": 4,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "heading-atx-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "heading_atx",
+            "start_byte": 0,
+            "end_byte": 8,
+            "start_utf16": 0,
+            "end_utf16": 4,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "heading-setext-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "heading_setext",
+            "start_byte": 0,
+            "end_byte": 10,
+            "start_utf16": 0,
+            "end_utf16": 6,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "emphasis-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "emphasis",
+            "start_byte": 0,
+            "end_byte": 7,
+            "start_utf16": 0,
+            "end_utf16": 5,
+            "owner": 1,
+            "payload": {
+              "type": "emphasis",
+              "strong": true
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 17,
+            "start_utf16": 0,
+            "end_utf16": 11,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "emphasis",
+            "start_byte": 12,
+            "end_byte": 17,
+            "start_utf16": 8,
+            "end_utf16": 11,
+            "owner": 1,
+            "payload": {
+              "type": "emphasis",
+              "strong": false
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "strikethrough-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 10,
+            "start_utf16": 0,
+            "end_utf16": 6,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "strikethrough",
+            "start_byte": 0,
+            "end_byte": 10,
+            "start_utf16": 0,
+            "end_utf16": 6,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "code-inline-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 20,
+            "start_utf16": 0,
+            "end_utf16": 12,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "code_inline",
+            "start_byte": 7,
+            "end_byte": 13,
+            "start_utf16": 3,
+            "end_utf16": 9,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "code",
+            "start_byte": 7,
+            "end_byte": 13,
+            "start_utf16": 3,
+            "end_utf16": 9
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "code-fenced-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "code_fenced",
+            "start_byte": 0,
+            "end_byte": 22,
+            "start_utf16": 0,
+            "end_utf16": 22,
+            "owner": null,
+            "payload": {
+              "type": "code_fence",
+              "info": "rust"
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "code",
+            "start_byte": 0,
+            "end_byte": 22,
+            "start_utf16": 0,
+            "end_utf16": 22
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "code-indented-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "code_indented",
+            "start_byte": 4,
+            "end_byte": 12,
+            "start_utf16": 4,
+            "end_utf16": 12,
+            "owner": null,
+            "payload": {
+              "type": "code_fence",
+              "info": ""
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "code",
+            "start_byte": 4,
+            "end_byte": 12,
+            "start_utf16": 4,
+            "end_utf16": 12
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "blockquote-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "blockquote",
+            "start_byte": 0,
+            "end_byte": 8,
+            "start_utf16": 0,
+            "end_utf16": 4,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 2,
+            "end_byte": 8,
+            "start_utf16": 2,
+            "end_utf16": 4,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "list-bullet-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "list_bullet",
+            "start_byte": 0,
+            "end_byte": 8,
+            "start_utf16": 0,
+            "end_utf16": 4,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 2,
+            "end_byte": 8,
+            "start_utf16": 2,
+            "end_utf16": 4,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "list-ordered-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "list_ordered",
+            "start_byte": 0,
+            "end_byte": 9,
+            "start_utf16": 0,
+            "end_utf16": 5,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 3,
+            "end_byte": 9,
+            "start_utf16": 3,
+            "end_utf16": 5,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "task-list-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "list_bullet",
+            "start_byte": 0,
+            "end_byte": 12,
+            "start_utf16": 0,
+            "end_utf16": 8,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "task_list",
+            "start_byte": 0,
+            "end_byte": 12,
+            "start_utf16": 0,
+            "end_utf16": 8,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 6,
+            "end_byte": 12,
+            "start_utf16": 6,
+            "end_utf16": 8,
+            "owner": 1,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "thematic-break-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "thematic_break",
+            "start_byte": 0,
+            "end_byte": 3,
+            "start_utf16": 0,
+            "end_utf16": 3,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": [
+          {
+            "severity": "warning",
+            "code": "frontmatter",
+            "message": "frontmatter 未闭合（缺结束定界符）",
+            "start_utf16": 0,
+            "end_utf16": 4
+          }
+        ]
+      }
+    },
+    {
+      "name": "link-inline-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 37,
+            "start_utf16": 0,
+            "end_utf16": 29,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "link_inline",
+            "start_byte": 4,
+            "end_byte": 33,
+            "start_utf16": 2,
+            "end_utf16": 27,
+            "owner": 0,
+            "payload": {
+              "type": "link",
+              "target": "https://example.com",
+              "text": "链接"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "image-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 23,
+            "start_utf16": 0,
+            "end_utf16": 19,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "image",
+            "start_byte": 4,
+            "end_byte": 19,
+            "start_utf16": 2,
+            "end_utf16": 17,
+            "owner": 0,
+            "payload": {
+              "type": "image",
+              "target": "img.png",
+              "alt": "alt"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "table-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "table",
+            "start_byte": 0,
+            "end_byte": 27,
+            "start_utf16": 0,
+            "end_utf16": 27,
+            "owner": null,
+            "payload": {
+              "type": "table",
+              "align": [
+                "left",
+                "right"
+              ]
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "link-ref-def-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "link_reference_definition",
+            "start_byte": 0,
+            "end_byte": 26,
+            "start_utf16": 0,
+            "end_utf16": 26,
+            "owner": null,
+            "payload": {
+              "type": "reference_def",
+              "label": "ref"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "link-ref-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 20,
+            "start_utf16": 0,
+            "end_utf16": 12,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "link_reference",
+            "start_byte": 3,
+            "end_byte": 16,
+            "start_utf16": 1,
+            "end_utf16": 10,
+            "owner": 0,
+            "payload": {
+              "type": "reference",
+              "label": "ref",
+              "image": false
+            }
+          },
+          {
+            "id": "link_reference_definition",
+            "start_byte": 22,
+            "end_byte": 48,
+            "start_utf16": 14,
+            "end_utf16": 40,
+            "owner": null,
+            "payload": {
+              "type": "reference_def",
+              "label": "ref"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "image-ref-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 19,
+            "start_utf16": 0,
+            "end_utf16": 15,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "image_reference",
+            "start_byte": 4,
+            "end_byte": 15,
+            "start_utf16": 2,
+            "end_utf16": 13,
+            "owner": 0,
+            "payload": {
+              "type": "reference",
+              "label": "img",
+              "image": true
+            }
+          },
+          {
+            "id": "link_reference_definition",
+            "start_byte": 21,
+            "end_byte": 35,
+            "start_utf16": 17,
+            "end_utf16": 31,
+            "owner": null,
+            "payload": {
+              "type": "reference_def",
+              "label": "img"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "html-comment-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "html_comment",
+            "start_byte": 0,
+            "end_byte": 15,
+            "start_utf16": 0,
+            "end_utf16": 11,
+            "owner": null,
+            "payload": {
+              "type": "html_block",
+              "block_type": 2
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "html",
+            "start_byte": 0,
+            "end_byte": 15,
+            "start_utf16": 0,
+            "end_utf16": 11
+          },
+          {
+            "kind": "comment",
+            "start_byte": 0,
+            "end_byte": 15,
+            "start_utf16": 0,
+            "end_utf16": 11
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "html-block-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "html_block",
+            "start_byte": 0,
+            "end_byte": 14,
+            "start_utf16": 0,
+            "end_utf16": 12,
+            "owner": null,
+            "payload": {
+              "type": "html_block",
+              "block_type": 6
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "html",
+            "start_byte": 0,
+            "end_byte": 14,
+            "start_utf16": 0,
+            "end_utf16": 12
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "html-inline-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 28,
+            "start_utf16": 0,
+            "end_utf16": 20,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "html_inline",
+            "start_byte": 7,
+            "end_byte": 13,
+            "start_utf16": 3,
+            "end_utf16": 9,
+            "owner": 0,
+            "payload": {
+              "type": "html_inline"
+            }
+          },
+          {
+            "id": "html_inline",
+            "start_byte": 14,
+            "end_byte": 21,
+            "start_utf16": 10,
+            "end_utf16": 17,
+            "owner": 0,
+            "payload": {
+              "type": "html_inline"
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "html",
+            "start_byte": 7,
+            "end_byte": 13,
+            "start_utf16": 3,
+            "end_utf16": 9
+          },
+          {
+            "kind": "html",
+            "start_byte": 14,
+            "end_byte": 21,
+            "start_utf16": 10,
+            "end_utf16": 17
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "autolink-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 44,
+            "start_utf16": 0,
+            "end_utf16": 38,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "autolink",
+            "start_byte": 7,
+            "end_byte": 26,
+            "start_utf16": 3,
+            "end_utf16": 22,
+            "owner": 0,
+            "payload": {
+              "type": "autolink",
+              "url": "https://example.com",
+              "kind": "bare"
+            }
+          },
+          {
+            "id": "autolink",
+            "start_byte": 31,
+            "end_byte": 44,
+            "start_utf16": 25,
+            "end_utf16": 38,
+            "owner": 0,
+            "payload": {
+              "type": "autolink",
+              "url": "https://x.y",
+              "kind": "angle"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "soft-break-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 19,
+            "start_utf16": 0,
+            "end_utf16": 7,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "soft_break",
+            "start_byte": 9,
+            "end_byte": 10,
+            "start_utf16": 3,
+            "end_utf16": 4,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "hard-break-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 21,
+            "start_utf16": 0,
+            "end_utf16": 9,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "hard_break",
+            "start_byte": 9,
+            "end_byte": 12,
+            "start_utf16": 3,
+            "end_utf16": 6,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "entity-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "entity",
+            "start_byte": 0,
+            "end_byte": 5,
+            "start_utf16": 0,
+            "end_utf16": 5,
+            "owner": null,
+            "payload": {
+              "type": "entity",
+              "raw": "&amp;",
+              "known": true
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 15,
+            "start_utf16": 0,
+            "end_utf16": 13,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "entity",
+            "start_byte": 10,
+            "end_byte": 15,
+            "start_utf16": 8,
+            "end_utf16": 13,
+            "owner": null,
+            "payload": {
+              "type": "entity",
+              "raw": "&#35;",
+              "known": true
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "escape-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 13,
+            "start_utf16": 0,
+            "end_utf16": 7,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "escape",
+            "start_byte": 7,
+            "end_byte": 9,
+            "start_utf16": 3,
+            "end_utf16": 5,
+            "owner": 0,
+            "payload": {
+              "type": "escape",
+              "text": "\\*"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "frontmatter-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "frontmatter",
+            "start_byte": 0,
+            "end_byte": 17,
+            "start_utf16": 0,
+            "end_utf16": 17,
+            "owner": null,
+            "payload": {
+              "type": "frontmatter",
+              "body_offset_utf16": 17
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 17,
+            "end_byte": 23,
+            "start_utf16": 17,
+            "end_utf16": 19,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "frontmatter",
+            "start_byte": 0,
+            "end_byte": 17,
+            "start_utf16": 0,
+            "end_utf16": 17
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "iris-query-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "code_fenced",
+            "start_byte": 0,
+            "end_byte": 24,
+            "start_utf16": 0,
+            "end_utf16": 24,
+            "owner": null,
+            "payload": {
+              "type": "code_fence",
+              "info": "iris"
+            }
+          },
+          {
+            "id": "iris_query_block",
+            "start_byte": 0,
+            "end_byte": 24,
+            "start_utf16": 0,
+            "end_utf16": 24,
+            "owner": null,
+            "payload": {
+              "type": "iris_query",
+              "query": "where: a = 1"
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "code",
+            "start_byte": 0,
+            "end_byte": 24,
+            "start_utf16": 0,
+            "end_utf16": 24
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "view-note-basic",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "frontmatter",
+            "start_byte": 0,
+            "end_byte": 46,
+            "start_utf16": 0,
+            "end_utf16": 42,
+            "owner": null,
+            "payload": {
+              "type": "frontmatter",
+              "body_offset_utf16": 42
+            }
+          },
+          {
+            "id": "view_note",
+            "start_byte": 0,
+            "end_byte": 46,
+            "start_utf16": 0,
+            "end_utf16": 42,
+            "owner": null,
+            "payload": {
+              "type": "view_note",
+              "view_type": "view"
+            }
+          },
+          {
+            "id": "code_fenced",
+            "start_byte": 47,
+            "end_byte": 71,
+            "start_utf16": 43,
+            "end_utf16": 67,
+            "owner": null,
+            "payload": {
+              "type": "code_fence",
+              "info": "iris"
+            }
+          },
+          {
+            "id": "iris_query_block",
+            "start_byte": 47,
+            "end_byte": 71,
+            "start_utf16": 43,
+            "end_utf16": 67,
+            "owner": null,
+            "payload": {
+              "type": "iris_query",
+              "query": "where: a = 1"
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "frontmatter",
+            "start_byte": 0,
+            "end_byte": 46,
+            "start_utf16": 0,
+            "end_utf16": 42
+          },
+          {
+            "kind": "code",
+            "start_byte": 47,
+            "end_byte": 71,
+            "start_utf16": 43,
+            "end_utf16": 67
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "callout-with-www",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "blockquote",
+            "start_byte": 0,
+            "end_byte": 33,
+            "start_utf16": 0,
+            "end_utf16": 31,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "callout",
+            "start_byte": 2,
+            "end_byte": 33,
+            "start_utf16": 2,
+            "end_utf16": 31,
+            "owner": null,
+            "payload": {
+              "type": "callout",
+              "kind": "note",
+              "title": "t",
+              "known": true
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 2,
+            "end_byte": 33,
+            "start_utf16": 2,
+            "end_utf16": 31,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "soft_break",
+            "start_byte": 11,
+            "end_byte": 12,
+            "start_utf16": 11,
+            "end_utf16": 12,
+            "owner": 2,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "autolink",
+            "start_byte": 18,
+            "end_byte": 33,
+            "start_utf16": 16,
+            "end_utf16": 31,
+            "owner": 2,
+            "payload": {
+              "type": "autolink",
+              "url": "http://www.example.com",
+              "kind": "bare"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "callout-with-bare-url",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "blockquote",
+            "start_byte": 0,
+            "end_byte": 40,
+            "start_utf16": 0,
+            "end_utf16": 36,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "callout",
+            "start_byte": 2,
+            "end_byte": 40,
+            "start_utf16": 2,
+            "end_utf16": 36,
+            "owner": null,
+            "payload": {
+              "type": "callout",
+              "kind": "note",
+              "title": "t",
+              "known": true
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 2,
+            "end_byte": 40,
+            "start_utf16": 2,
+            "end_utf16": 36,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "soft_break",
+            "start_byte": 11,
+            "end_byte": 12,
+            "start_utf16": 11,
+            "end_utf16": 12,
+            "owner": 2,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "autolink",
+            "start_byte": 21,
+            "end_byte": 40,
+            "start_utf16": 17,
+            "end_utf16": 36,
+            "owner": 2,
+            "payload": {
+              "type": "autolink",
+              "url": "https://example.com",
+              "kind": "bare"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "table-caption-with-url",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 39,
+            "start_utf16": 0,
+            "end_utf16": 37,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "table_caption",
+            "start_byte": 0,
+            "end_byte": 39,
+            "start_utf16": 0,
+            "end_utf16": 37,
+            "owner": null,
+            "payload": {
+              "type": "table_caption",
+              "id": "t",
+              "caption": "见 https://example.com",
+              "number": 1
+            }
+          },
+          {
+            "id": "autolink",
+            "start_byte": 11,
+            "end_byte": 30,
+            "start_utf16": 9,
+            "end_utf16": 28,
+            "owner": 0,
+            "payload": {
+              "type": "autolink",
+              "url": "https://example.com",
+              "kind": "bare"
+            }
+          },
+          {
+            "id": "table",
+            "start_byte": 41,
+            "end_byte": 58,
+            "start_utf16": 39,
+            "end_utf16": 56,
+            "owner": null,
+            "payload": {
+              "type": "table",
+              "align": [
+                "none"
+              ]
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "figure-in-blockquote",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "blockquote",
+            "start_byte": 0,
+            "end_byte": 46,
+            "start_utf16": 0,
+            "end_utf16": 34,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 2,
+            "end_byte": 14,
+            "start_utf16": 2,
+            "end_utf16": 6,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "image",
+            "start_byte": 19,
+            "end_byte": 37,
+            "start_utf16": 11,
+            "end_utf16": 25,
+            "owner": 4,
+            "payload": {
+              "type": "image",
+              "target": "img.png",
+              "alt": "题注"
+            }
+          },
+          {
+            "id": "figure_caption",
+            "start_byte": 19,
+            "end_byte": 46,
+            "start_utf16": 11,
+            "end_utf16": 34,
+            "owner": null,
+            "payload": {
+              "type": "figure_caption",
+              "id": "id",
+              "caption": "题注",
+              "number": 1
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 19,
+            "end_byte": 46,
+            "start_utf16": 11,
+            "end_utf16": 34,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "callout-with-inline-fence",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "blockquote",
+            "start_byte": 0,
+            "end_byte": 46,
+            "start_utf16": 0,
+            "end_utf16": 34,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "callout",
+            "start_byte": 2,
+            "end_byte": 46,
+            "start_utf16": 2,
+            "end_utf16": 34,
+            "owner": null,
+            "payload": {
+              "type": "callout",
+              "kind": "note",
+              "title": "标题",
+              "known": true
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 2,
+            "end_byte": 46,
+            "start_utf16": 2,
+            "end_utf16": 34,
+            "owner": 0,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "soft_break",
+            "start_byte": 16,
+            "end_byte": 17,
+            "start_utf16": 12,
+            "end_utf16": 13,
+            "owner": 2,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "code_inline",
+            "start_byte": 23,
+            "end_byte": 36,
+            "start_utf16": 17,
+            "end_utf16": 30,
+            "owner": 2,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "code",
+            "start_byte": 23,
+            "end_byte": 36,
+            "start_utf16": 17,
+            "end_utf16": 30
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "www-with-gt",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 27,
+            "start_utf16": 0,
+            "end_utf16": 23,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "autolink",
+            "start_byte": 4,
+            "end_byte": 23,
+            "start_utf16": 2,
+            "end_utf16": 21,
+            "owner": 0,
+            "payload": {
+              "type": "autolink",
+              "url": "http://www.example.com/a>b",
+              "kind": "bare"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "bad-yaml-frontmatter",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "frontmatter",
+            "start_byte": 0,
+            "end_byte": 31,
+            "start_utf16": 0,
+            "end_utf16": 31,
+            "owner": null,
+            "payload": {
+              "type": "frontmatter",
+              "body_offset_utf16": 31
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 32,
+            "end_byte": 38,
+            "start_utf16": 32,
+            "end_utf16": 34,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "frontmatter",
+            "start_byte": 0,
+            "end_byte": 31,
+            "start_utf16": 0,
+            "end_utf16": 31
+          }
+        ],
+        "diagnostics": []
+      }
+    }
+  ]
+}

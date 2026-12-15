@@ -1,4 +1,4 @@
-import { findLongformRanges } from "./longform";
+import { findLongformRanges, type LongformRange } from "./longform";
 
 // M3 S1 方言语义镜像（AGENTS 铁律 6）：与 `crates/iris-core/src/parser.rs` 的
 // DialectDoc 对拍同一份 `tests/corpus/m3-dialect-structure.json`（编号/锚点/
@@ -145,7 +145,7 @@ const XREF = /\[@(fig|tbl|sec):([A-Za-z0-9_-]+)\]/g;
 const FN_REF = /\[\^([^[\]]+)\]/g;
 
 /** 与内核 `split_trailing_attrs` 同语义：行尾 `{…}`，且 `{` 前必须是行首/空白。 */
-function splitTrailingAttrs(s: string): { before: string; inner: string | null } {
+export function splitTrailingAttrs(s: string): { before: string; inner: string | null } {
   const trimmed = s.replace(/\s+$/, "");
   const open = trimmed.lastIndexOf("{");
   if (!trimmed.endsWith("}") || open < 0) return { before: trimmed, inner: null };
@@ -156,7 +156,7 @@ function splitTrailingAttrs(s: string): { before: string; inner: string | null }
 }
 
 /** 与内核 `strip_trailing_block_id` 同语义：行尾 ` ^id`（5 位 base36）。 */
-function stripTrailingBlockId(s: string): string {
+export function stripTrailingBlockId(s: string): string {
   const trimmed = s.replace(/[ \t\r\n]+$/, "");
   let cut = -1;
   for (let i = trimmed.length - 1; i >= 0; i--) {
@@ -323,7 +323,7 @@ const HTML_TYPE7 = new RegExp(`^<(?:${HTML_OPEN_TAG}|${HTML_CLOSE_TAG})[\\t\\n\\
  * （未以换行结束的末行按 comrak 的哨兵处理：类型 1/6 的尾随字符不匹配）。
  * 类型 7 不能打断段落（`paraOpen`）。
  */
-function htmlBlockStartType(s: string, eol: boolean, paraOpen: boolean): number | null {
+export function htmlBlockStartType(s: string, eol: boolean, paraOpen: boolean): number | null {
   if (s.charCodeAt(0) !== 0x3c) return null;
   const tail = eol ? `${s}\n` : s;
   if (HTML_TYPE1.test(tail)) return 1;
@@ -924,7 +924,10 @@ export function detectFrontmatter(source: string): {
   return { text, hasBom, range, unclosed, begin };
 }
 
-export function analyzeDialect(source: string): DialectStructure {
+export function analyzeDialect(
+  source: string,
+  precomputedMathRanges?: LongformRange[],
+): DialectStructure {
   // `parse_doc` 的契约是「调用方已去 BOM / 归一 LF」（坐标按原文对拍，见 parser.rs::parse_doc）。
   // 编辑器缓冲可能带 BOM，这里做防御性剥离；语料不锁 BOM——那会与原文坐标契约冲突。
   const fm = detectFrontmatter(source);
@@ -939,11 +942,15 @@ export function analyzeDialect(source: string): DialectStructure {
   // 公式区间（块级/行内/展示式）内的 `[@…]` / `[^…]` / `![…]` 不是方言：
   // 内核启用 comrak math 后 Math/MathBlock 节点不含 Text 子节点，这里必须同口径。
   // 只在文本含 `$` 时做整篇扫描，避免无公式文档的额外开销。
-  const mathRanges = text.includes("$")
-    ? findLongformRanges(text).filter(
+  const mathRanges = precomputedMathRanges
+    ? precomputedMathRanges.filter(
         (r) => r.kind === "math-inline" || r.kind === "math-display" || r.kind === "math-block",
       )
-    : [];
+    : text.includes("$")
+      ? findLongformRanges(text).filter(
+          (r) => r.kind === "math-inline" || r.kind === "math-display" || r.kind === "math-block",
+        )
+      : [];
   const inMath = (pos: number) =>
     mathRanges.some((r) => pos >= r.from && pos < r.to);
 
