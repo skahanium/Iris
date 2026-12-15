@@ -1,0 +1,91 @@
+视图查询与 tag: 过滤性能门（spec §4.1：2k p95<50ms / 20k p95<200ms）
+date=2026-12-15T07:45:13Z
+head=a710385
+branch=branch-v0.12.7
+tree=f22d19d
+dirty=no
+loadavg=unknown
+profile=release
+threads=1
+    Finished `release` profile [optimized] target(s) in 0.92s
+     Running tests\view_perf.rs (D:\.appdata\rust\target\release\deps\view_perf-1352244dbc9a84de.exe)
+
+running 1 test
+test view_query_2k_p50_p95 ... view_query_2k index=2.7344255s cold=5.9629ms p50=1.0963ms p95=1.5937ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 3.67s
+
+    Finished `release` profile [optimized] target(s) in 0.90s
+     Running tests\view_perf.rs (D:\.appdata\rust\target\release\deps\view_perf-1352244dbc9a84de.exe)
+
+running 1 test
+test tag_filter_2k_p50_p95 ... tag_filter_2k index=2.7579556s p50=5.0088ms p95=6.5585ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 3.71s
+
+    Finished `release` profile [optimized] target(s) in 0.93s
+     Running tests\view_perf.rs (D:\.appdata\rust\target\release\deps\view_perf-1352244dbc9a84de.exe)
+
+running 1 test
+test view_query_full_dsl_2k_p50_p95 ... view_query_full_dsl_2k index=2.7758727s p50=1.0046ms p95=1.9054ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 3.72s
+
+    Finished `release` profile [optimized] target(s) in 0.94s
+     Running tests\view_perf.rs (D:\.appdata\rust\target\release\deps\view_perf-1352244dbc9a84de.exe)
+
+running 1 test
+test view_query_backlinks_2k_p50_p95 ... view_query_backlinks_2k index=2.7860742s cold=8.8252ms p50=2.2314ms p95=2.5839ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 3.76s
+
+    Finished `release` profile [optimized] target(s) in 0.90s
+     Running tests\view_perf.rs (D:\.appdata\rust\target\release\deps\view_perf-1352244dbc9a84de.exe)
+
+running 1 test
+test view_query_no_limit_2k_p50_p95 ... view_query_no_limit_2k index=2.8552211s cold=7.517ms p50=3.5825ms p95=4.3692ms rows=2000 truncated=false
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 3.80s
+
+    Finished `release` profile [optimized] target(s) in 0.91s
+     Running tests\view_perf.rs (D:\.appdata\rust\target\release\deps\view_perf-1352244dbc9a84de.exe)
+
+running 1 test
+test view_query_20k_p50_p95 ... view_query_20k index=30.989177s cold=54.2187ms p50=9.4893ms p95=9.8161ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 38.67s
+
+    Finished `release` profile [optimized] target(s) in 1.04s
+     Running tests\view_perf.rs (D:\.appdata\rust\target\release\deps\view_perf-1352244dbc9a84de.exe)
+
+running 1 test
+test view_query_backlinks_20k_p50_p95 ... view_query_backlinks_20k index=32.1329263s cold=92.9053ms p50=27.5406ms p95=28.0562ms rows=200
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 40.53s
+
+    Finished `release` profile [optimized] target(s) in 1.11s
+     Running tests\view_perf.rs (D:\.appdata\rust\target\release\deps\view_perf-1352244dbc9a84de.exe)
+
+running 1 test
+test view_query_no_limit_20k_p50_p95 ... view_query_no_limit_20k index=33.2137762s cold=74.914ms p50=27.4811ms p95=28.5954ms rows=5000 truncated=true
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 41.95s
+
+    Finished `release` profile [optimized] target(s) in 1.18s
+     Running tests\view_perf.rs (D:\.appdata\rust\target\release\deps\view_perf-1352244dbc9a84de.exe)
+
+running 1 test
+test open_20k_and_verify_baseline ... open_20k_first=34.6945219s open_20k_existing=271.0125ms verify_20k=3.0776753s rebuild_20k=6.5061457s docs=20001 blocks=20001 verified_docs=20001 rebuilt_docs=20001
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 57.19s
+
+ok=observed

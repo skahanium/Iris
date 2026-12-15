@@ -183,7 +183,7 @@
 | A69 | **`editorText` 成为第二文档真相**：外部重载文本与旧 prop 等值时 `DocEditor` 不替换缓冲；`returnToView` 可能用旧文本渲染视图 | `src/App.tsx:221,790,893-897,2172-2174`、`src/editor/DocEditor.tsx:728-745`、`src/shell/ViewPane.tsx:190` | **待修（M5.5 B5 / v0.12.12）**：加显式 `docRevision` 令牌；`returnToView` 前用最新缓冲同步；补相等文本重载/视图往返测试 |
 | A70 | **长异步后无会话复检即 `attachDoc`**：冻结/属性写回/改链在 await 后可能切回旧文档 | `src/App.tsx:1076-1090,1232-1261`、`src/ipc/commands.ts:145-153` | **待修（M5.5 B5 / v0.12.12）**：await 后按 `docSession.isCurrent`/导航序号复检；不满足只更新磁盘/索引；补暂挂 promise 切档测试 |
 
-## B 类 · 文档漂移型（47 项；B47 为 M5.5 开档盘账新增，状态以表内为准）
+## B 类 · 文档漂移型（48 项；B47–B48 为 M5.5 新增，状态以表内为准）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -233,7 +233,8 @@
 | B44 | 规则 26 名不符实：对拍的是脚本基线而非 spec §3.5 | `scripts/check-design-consistency.sh:1646,1658,1671` | **待修**（见 G5：真正的 §3.5 解析对拍） |
 | B45 | `platforms.md:56` 承诺的「字体加载失败时在状态栏提示」零实现 | `src/shell/bundledFonts.ts` 只 `console.warn`；`src/` 与 `crates/` 无字体回退的状态栏文案 | **待修**（需新增状态栏提示，属用户可见能力面 → 小版本） |
 | B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在 | **作废**（M4 按 §0.18 以 v0.11.23 收口）：需求并入 `docs/m5/` 验收档案 |
-| B47 | **M5.5 开档盘账：文档/计数/状态漂移**——roadmap v0.12.6 写「进行中」而 tag 已存在、M5 状态停在 v0.12.0、M5 README 缺 v0.12.6/PDF 矛盾、debt C1–C3/ADR 计数/architecture Session 数/design 154 张过期、`v0.12.0` 与旧 tag 事实待远端核实 | `docs/roadmap.md:111,207-209`、`docs/m5/README.md`、`docs/debt.md:237-239,303`、`docs/architecture.md:208`、`docs/design/README.md:268,359,391`、`git tag` | **部分修（v0.12.7 B0）**：M5/M5.5 状态、v0.12.6 行、debt 计数、architecture/design 计数已订正；**tag 事实未决**——本地 clone 只有部分 tag（缺 `v0.12.0`、`v0.11.13–18`），`git ls-remote` 在离线环境失败，待基线机核实后补 tag 或订正；不回填假证据，v0.12.6 无独立 evidence 作为历史缺口接受 |
+| B47 | **M5.5 开档盘账：文档/计数/状态漂移 + 历史 tag 缺失** | `docs/roadmap.md` §1.3、`docs/m5/`、`docs/debt.md`、`docs/architecture.md`、`docs/design/README.md`、`git tag` | **已修（v0.12.7 B0）**：状态/计数/链接对齐；21 个有历史依据的 tag 已按发布提交补打并推送；审计见 [tags.txt](m5/evidence/v0.12.7/tags.txt)；v0.12.6 无独立 evidence 作为历史缺口接受，不回填假证据 |
+| B48 | **v0.12.7 的 GUI 三项与帧预算代理未在基线机取得数值**（冷启动到可输入、内存、3 万字输入 P95、`perf_frame`） | `scripts/perf-gui.sh` 仅支持 macOS（`osascript` / `ps -axo`）；本机 Windows 的 Tauri 构建因钉住的 arm64 Pandoc 不可用（[platforms.md](platforms.md)） | **待补（B0 环境限制）**：在 macOS 基线机运行 `bash scripts/perf-gui.sh --strict`，证据补入 `docs/m5/evidence/v0.12.7/`；理由：B0 无 macOS 可用且 Windows 非验收平台；代价/收益：一次短跑即可拿到 release 口径三项与代理值，缺它只能沿用 v0.11.8 旧输入/冷启动/内存值且无代理基线；可观测触发：B0 合入前或下一次 macOS 构建；复核点：v0.12.9 输入性能批 |
 
 ## C 类 · 结构型（40 项；C38–C40 为 M5.5 新增，记台账、按批次处理）
 
@@ -280,7 +281,7 @@
 | C39 | **`parser ↔ syntax::build ↔ properties` 生产环；索引路径白算 IR** | `crates/iris-core/src/parser.rs:108-109,193-204`、`syntax/build.rs:15,826`、`properties.rs:134`；30k parse P50 3.78ms / IR 0.86ms | **待修（M5.5 B1/B3 按实测决定）**：索引/rename/session 不消费 `parsed.syntax`；若 20k rebuild 回退明显，拆 core parse 与按需 IR；不为此搬大模块 |
 | C40 | **watcher/reconcile/rename 重复读/解析 + 全量链接 pass** | `crates/iris-core/src/watcher.rs:258-260,276,278-282`、`index.rs:3045-3075,3107-3111`、`session.rs:848-894` | **待修（M5.5 B3 / v0.12.10）**：watcher 复用已读 bytes/hash、emit 移锁外；reconcile 去冗余全量 pass（测试锁定）；rename 双遍按实测纳入/延后 |
 
-## 门禁覆盖盲区（25 项；G19–G20 为 M5.5 新增，状态以表内为准）
+## 门禁覆盖盲区（26 项；G19–G21 为 M5.5 新增，状态以表内为准）
 
 | # | 契约 | 现状 | 处置 |
 |---|---|---|---|
@@ -309,6 +310,7 @@
 | G18 | ~~**语法注册表 / 双侧一致 / 禁止自 parse 无门禁**~~ | 全仓零检查（GFM 审计 §4.3） | **已修（v0.12.0 S6）**：注册表完备性（`tests/syntax_registry.rs`：构造 ↔ spec 两表）、逐构造语料与导出断言（`tests/syntax_corpus.rs` / `tests/syntax_filtered.rs`）、双侧影子对拍（`tests/syntax_shadow.rs`）、`check-boundaries` **R7** 语法识别入口白名单（含自检夹具）。全部挂进既有 commit/behavior 步骤，未新增 28 步 |
 | G19 | **R4 漏 `api/core` / `api/event`；R6/R7 门禁盲区** | `scripts/check-boundaries.sh:184`（R4 只含 window/menu/path/plugin-dialog）；`src/editor/longformViews.ts:27` 直连 `convertFileSrc`；R6 只匹配双引号相对路径、只覆盖 3 个目录；R7 只匹配 3 种调用串，别名可绕过 | **待修（M5.5 B7 / v0.12.14）**：R4 收编 `api/core`/`api/event`；R6 清理值依赖并补动态/别名认识；R7 随 ADR-0048 换代；不新增 28 步 |
 | G20 | **只读 IPC 表 / 事件 payload / registry→execute 完备性无机械对拍** | `src-tauri/src/main.rs:50-76` 的 26 个 handler、`docs/commands.md` 只读 IPC 表、`ipc.rs:812-853` 事件桥、`commands.rs:614-977` 静态 match；新增项需改 5 处 | **待修（M5.5 B7 / v0.12.14）**：挂进现有 doc-sync/boundaries 步骤（只读 IPC 表 ↔ handler；事件名/载荷键 ↔ docs/前端；registry 每条非 NotImplemented）；不新增步骤；参数键对拍按收益取舍 |
+| G21 | **CI 的 behavior 路由把 `behavior=true` 当裸布尔再拼前缀，行为层恒被跳过** | `.github/workflows/ci.yml:69-74`（`behavior="$(changed-tier.sh)"` 后 `echo "behavior=${behavior}"`，再比较 `"$behavior" != "true"`）；本次 B0 的 `force_behavior=true` run 实测缓存/行为步骤仍为 `-` | **已修（v0.12.7 B0）**：按 changed-tier 的输出合约解析并 fail-closed；以修复后的 CI run 验证 behavior 步骤实际执行 |
 
 ## ADR 重估触发（50 个 ADR，逐条判定）
 
@@ -381,7 +383,7 @@
 | 只跑 commit 层的路径 | G10 | 门禁分层是 ADR-0032 的设计取舍 |
 | `check-doc-links.sh` 不覆盖反引号内路径 | B43 | 规划文档合法引用未来产物；需先区分「验收清单」与「计划」两类文档 |
 | `FileTree` 的 `entries` prop 不稳定化 | G15 | 收益与代价不对等；`memo(FileTree)` 与 10 个 `useCallback` 一并搁置 |
-| `v0.12.6` 无独立 evidence / `v0.12.0` 与旧 tag 事实待远端核实 | B47 | 历史缺口不回填假证据；v0.12.7+ 每版至少 `result.md`；tag 事实以 B0 核实结果为准 |
+| `v0.12.6` 无独立 evidence | B47（已修；此项仍接受） | 历史缺口不回填假证据；v0.12.7+ 每版至少 `result.md` |
 
 ## v0.10.2 收口记录（2026-12-09）
 

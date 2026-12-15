@@ -21,31 +21,26 @@
 4. 文档/门禁全绿；无重复事实；`roadmap`/`README`/`debt`/`decisions`/`evidence` 对齐。
 5. 下一阶段入口确定；`docs/m5/` 按规则 8 删除，`CURRENT_MILESTONE_DIR` 与 `docs/README` 同步。
 
-## 3. 基线（v0.12.6 / 2026-12-15）
+## 3. 基线（B0 / 2026-12-15）
 
-> 口径：release、单机同夹具、记录 OS/arch/commit/loadavg；输入延迟（keydown→rAF）与帧预算/绘制（keydown→paint）**分开记**；不合格的代用指标不得冒充。B0 重新实测后更新本节与 `evidence/v0.12.7/`。
+> 口径：release、单机同夹具、记录平台/commit/负载；输入延迟（keydown→rAF）与帧预算/绘制（keydown→paint）**分开记**；不合格的代用指标不得冒充。原始数值与命令在 [evidence/v0.12.7/](evidence/v0.12.7/)（`perf-headless.txt` / `views-perf.txt` / `open-20k-rerun.txt` / `scale-20k-500mb.txt` / `platform.txt`）；本节只摘要，不替代原始输出。
 
-**已有证据（只作对照，不作当前版本判定）**：
+**B0 实测**（Windows 11 家庭版 x86_64 / 14 核 / 32GB；release；代码提交 `a710385`；`loadavg=unknown`——Windows 无 `vm.loadavg`，测量前 3 次 CPU 忙采样均值 8.96–10.41%，见 `platform.txt`）：
 
-- 2k 无头（[v0.12.5 gates](evidence/v0.12.5/gates.txt)）：`index_2k_cold` 504ms（3000 篇，rebuild）；`save_30k` p95 14.6ms；`save_hub_1000_inbound` p95 20.7ms；`file_list` p95 26.5ms；`search_2k` p95 1.44–2.29ms；`view_query_2k` p95 0.71–2.38ms；`parse_doc` 30k P50 3.78ms、IR 0.86ms。**该次 loadavg=9.40，数字仅作趋势。**
-- B0 实测（2026-12-15，Windows x86_64，release，20k 小文档语料 / 20,001 篇）：`open_20k=23.35s`、`verify_20k=1.80s`（`view_perf::open_20k_and_verify_baseline`）；这是 20k 首开/全量 verify 的首个基线，**不是** 20k/500MB 的 rebuild 口径。首开仍走串行 `reconcile`，B3（v0.12.10）以它为 before/after。
-- GUI 三项（v0.11.8 记录，[roadmap](../roadmap.md)）：输入 P95 22.0ms/50ms、冷启动 887ms/1000ms、内存 149.5MB/600MB。**不是 v0.12.x 证据，需 B0 重测。**
-- 20k：v0.11.10 rebuild 51.3s、FTS 下限约 45.7s；v0.12.0 加入 IR 后未复测；**20k 首次打开/对账/verify 无发布证据**。
-- 帧预算（keydown→paint）：**当前无任何测量**（B40）；现有 `perf-gui.sh` 的 keydown→rAF 是输入延迟，不是帧预算。
-- 静态事实：v0.12.6 编辑器常态路径 9 处全文 `toString()`、含 `$` 文档最多 5 次全量 `gfmParser.parse`；R7 旧白名单 10 文件；这些由 v0.12.8/9 收敛。
+- **2k 无头**（`perf-headless.txt`，单线程，3000 篇）：`index_2k_cold` 1.07s；`save_30k` p95 18.4ms；`save_hub_1000_inbound` p95 25.0ms；`file_list_2k` p95 9.3ms；`search_2k` p95（long/short/mixed）1.04 / 0.62 / 1.19ms；2k 视图五项 p95 2.08–6.49ms；`parse_doc` P50 3.23ms / P95 4.12ms，IR 构建 P50 849µs / P95 1.15ms。
+- **20k 小文档**（`views-perf.txt`、`open-20k-rerun.txt`；20,001 篇）：空索引首开 `open_20k_first` 两次复核 34.69s / 34.33s；已有索引重开 271ms / 266ms；`verify_20k` 3.08s / 3.06s；显式 `rebuild_20k` 6.51s / 6.41s；`view_query_20k` p95 9.82ms。**B0 首次单跑曾记 23.35s，未在复核中复现；原因未定位，B3 的 before/after 必须同场次交替复测。** 首开仍走串行 `reconcile`。
+- **20k/500MB**（`scale-20k-500mb.txt`，另一夹具，不与上面的小文档混杂）：生成 9.95s、scan 69.2ms、`index_20k` 61.24s；索引 1.382GB / 文本 515.9MB = 2.68×（<3.0×）。
+- **帧/绘制**：`perf_frame`（keydown→double-rAF 代理）装置已接线；本机无 macOS/可用图形会话，**未取得代理数值**，真实 keydown→paint 仍未采样。B40 保持开启；代理不得冒充 paint。
+- **GUI 三项**（冷启动到可输入、内存、输入 P95）：B0 未在基线机复测，见 [debt.md](../debt.md) B48。v0.11.8 的旧值只作历史对照，不是 v0.12.x 证据。
+- **旧证据对照**（不作当前判定）：v0.12.5 gates 的 2k 数值（loadavg=9.40）、v0.11.10 的 20k rebuild 51.3s、v0.11.8 的 GUI 三项；均因负载/代码版本不同不能直接对比。
 
-**B0 要补齐的测量**：
+**测量命令**：`bash scripts/perf-headless.sh`、`bash scripts/perf-views.sh --full`、`cargo test --release -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture`、`bash scripts/perf-gui.sh --strict`（需 macOS 基线机）。帧/绘制按平台工具（WebView2 CDP Performance/trace 或 WKWebView Timelines）另记；脚本不得写死证据路径。
 
-1. **20k 首次打开**：空库/已有索引两种，`Session::open_vault` 计时，记录 `reconcile` 与 `rebuild` 两条路径；同时记录 20k verify。B0 在 `view_perf` 增加 `open_20k_and_verify_baseline`（`perf-views.sh --full` 调用）；20k/500MB 仍由 `scale_20k_docs_500mb_budget` 单独观测。
-2. **帧/绘制**：WebView2 用 CDP Performance/trace（或可复现的手动 trace），WKWebView 用 Web Inspector/Timelines；记录 keydown→paint 的 P50/P95 与样本数；与 keydown→rAF 分栏。B0 在 `DocEditor` 增加 **keydown→double-rAF 帧预算代理**（`perf_frame`，仅 `IRIS_TEST_PERF=1` 时采集，`perf-gui.sh` 输出 `frame_proxy_p95_ms`），**代理不是 paint**，不得声称帧预算达标；真实 paint 证据仍按上述平台工具补，`B40` 保持开启。
-3. **当前 GUI 三项**：冷启动到可输入、内存、输入 P95，release 口径，记录平台/负载。
-4. **20k 首开与 2k 基线**：同一机器、同一夹具；运行命令写入 `evidence/v0.12.7/result.md`。
-
-**测量命令**：`bash scripts/perf-headless.sh`、`bash scripts/perf-views.sh --full`、`bash scripts/perf-gui.sh --strict`、`cargo test --release -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture`；帧/绘制按上条平台工具执行，脚本不得写死证据路径。
+**静态事实（B1/B2 收敛）**：v0.12.6 编辑器常态路径 9 处全文 `toString()`、含 `$` 文档最多 5 次全量 `gfmParser.parse`；R7 旧白名单 10 文件。这些由 v0.12.8/9 处理。
 
 ## 4. 债务政策
 
-- **唯一台账**：技术债只写 [debt.md](../debt.md)；`plan.md` 只引用 ID；本文件不复述条目与根因。新增 ID 从下一可用号起（A68+ / B47+ / C38+ / G19+，以 B0 盘账时现有最大号为准）。
+- **唯一台账**：技术债只写 [debt.md](../debt.md)；`plan.md` 只引用 ID；本文件不复述条目与根因。新增 ID 从下一可用号起（A71+ / B49+ / C41+ / G22+，以 B0 盘账结果为准）。
 - **冻结**：M5.5 期间新债以 **A（契约违反）/ B（文档漂移）/ G（门禁盲区）** 为主；新 C 类（结构/性能）必须绑定本阶段某批次，或给出「可观测触发 + 代价/收益估计」，禁止「以后优化」空条目。
 - **闭合**：每条闭合须有测试/提交/evidence/`file:line`；闭合后在主表压成一句并保留 ID 锚点；`result.md` 列出本批闭合 ID。
 - **接受/延后**：必须写四元组——理由 / 代价与收益 / 可观测触发 / 复核点；写在 `debt.md`（或 ADR 重估触发），阶段收口复核一次，不搬运到其他文档。
