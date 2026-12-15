@@ -310,7 +310,7 @@
 | G18 | ~~**语法注册表 / 双侧一致 / 禁止自 parse 无门禁**~~ | 全仓零检查（GFM 审计 §4.3） | **已修（v0.12.0 S6）**：注册表完备性（`tests/syntax_registry.rs`：构造 ↔ spec 两表）、逐构造语料与导出断言（`tests/syntax_corpus.rs` / `tests/syntax_filtered.rs`）、双侧影子对拍（`tests/syntax_shadow.rs`）、`check-boundaries` **R7** 语法识别入口白名单（含自检夹具）。全部挂进既有 commit/behavior 步骤，未新增 28 步 |
 | G19 | **R4 漏 `api/core` / `api/event`；R6/R7 门禁盲区** | `scripts/check-boundaries.sh:184`（R4 只含 window/menu/path/plugin-dialog）；`src/editor/longformViews.ts:27` 直连 `convertFileSrc`；R6 只匹配双引号相对路径、只覆盖 3 个目录；R7 只匹配 3 种调用串，别名可绕过 | **待修（M5.5 B7 / v0.12.14）**：R4 收编 `api/core`/`api/event`；R6 清理值依赖并补动态/别名认识；R7 随 ADR-0048 换代；不新增 28 步 |
 | G20 | **只读 IPC 表 / 事件 payload / registry→execute 完备性无机械对拍** | `src-tauri/src/main.rs:50-76` 的 26 个 handler、`docs/commands.md` 只读 IPC 表、`ipc.rs:812-853` 事件桥、`commands.rs:614-977` 静态 match；新增项需改 5 处 | **待修（M5.5 B7 / v0.12.14）**：挂进现有 doc-sync/boundaries 步骤（只读 IPC 表 ↔ handler；事件名/载荷键 ↔ docs/前端；registry 每条非 NotImplemented）；不新增步骤；参数键对拍按收益取舍 |
-| G21 | **CI 的 behavior 路由把 `behavior=true` 当裸布尔再拼前缀，行为层恒被跳过** | `.github/workflows/ci.yml:69-74`（`behavior="$(changed-tier.sh)"` 后 `echo "behavior=${behavior}"`，再比较 `"$behavior" != "true"`）；本次 B0 的 `force_behavior=true` run 实测缓存/行为步骤仍为 `-` | **已修（v0.12.7 B0）**：按 changed-tier 的输出合约解析并 fail-closed；以修复后的 CI run 验证 behavior 步骤实际执行 |
+| G21 | **CI 的 behavior 路由把 `behavior=true` 当裸布尔再拼前缀，行为层恒被跳过** | `.github/workflows/ci.yml:69-74`（`behavior="$(changed-tier.sh)"` 后 `echo "behavior=${behavior}"`，再比较 `"$behavior" != "true"`）；本次 B0 的 `force_behavior=true` run 实测缓存/行为步骤仍为 `-` | **已修（v0.12.7 B0）**：按 changed-tier 的输出合约解析并 fail-closed；修复后 CI run 49494044099 实际执行 behavior 9 步并全绿（证据见 [v0.12.7 result](m5/evidence/v0.12.7/result.md)） |
 
 ## ADR 重估触发（50 个 ADR，逐条判定）
 
