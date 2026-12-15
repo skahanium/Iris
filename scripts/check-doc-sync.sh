@@ -6,7 +6,7 @@
 # 「文档同步」标 PASS。本脚本把「入口文档必须与 spec/阶段状态一致」变成门禁：
 #
 # 1. spec.md 头部版本号必须出现在入口文档与**当前里程碑**入口/计划文档中
-#    （README.md、docs/README.md、$CURRENT_MILESTONE_DIR/README.md、plan.md）；
+#    （README.md、docs/README.md、$CURRENT_MILESTONE_DIR/README.md、plan.md、hardening.md）；
 #    且当前里程碑两份文档的「契约行」必须指向当前 spec 版本（1b）
 # 2. 入口与当前里程碑文档不得停留在已完成的里程碑状态
 #    （"S0 施工中" / "分支待从 main 新建" / "待评审确认" 等过期措辞）
@@ -44,6 +44,7 @@ usage() {
       6) 契约指针行（spec.md 紧邻版本）与引用块/表格行的 `spec vX.YY` 必须等于当前版本
       7) 命令注册表 ↔ commands.md（id/可见性/参数/里程碑 + 公共命令术语黑名单）
       8) spec §3.5 ↔ §6 双向完整性  9) 导出依赖版本三处对拍  10) mock 命令桩 ↔ 注册表
+      25) 事件登记 ↔ commands.md  26) 命令面板必填参数归类  27) roadmap §1.3 分支状态 ↔ git tag
 当前里程碑由脚本内 CURRENT_MILESTONE_DIR 决定；历史里程碑档案不参与 1/1b/2/5/6。
 EOF
 }
@@ -526,6 +527,7 @@ check() {
     "$root/README.md"
     "$cur/README.md"
     "$cur/plan.md"
+    "$cur/hardening.md"
   )
   # 过期阶段措辞：入口文档（含 platforms）+ 当前里程碑入口/计划文档
   local -a stale_docs=(
@@ -534,6 +536,7 @@ check() {
     "$root/docs/platforms.md"
     "$cur/README.md"
     "$cur/plan.md"
+    "$cur/hardening.md"
   )
 
   # 1) spec 版本号必须出现在上述文档里
@@ -624,6 +627,7 @@ check() {
     "$root/docs/README.md"
     "$cur/README.md"
     "$cur/plan.md"
+    "$cur/hardening.md"
     "$cur/acceptance.md"
     "$root/docs/design/README.md"
   )

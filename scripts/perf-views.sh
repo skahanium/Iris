@@ -83,7 +83,8 @@ evidence_guard_machine_idle || exit 2
   if [ "$FULL" = "1" ]; then
     cargo test --release -p iris-core --test view_perf view_query_20k_p50_p95 -- --ignored --nocapture --test-threads=1
     cargo test --release -p iris-core --test view_perf view_query_backlinks_20k_p50_p95 -- --ignored --nocapture --test-threads=1
-    cargo test --release -p iris-core --test view_perf view_query_no_limit_20k_p50_p95 -- --ignored --nocapture --test-threads=1
+cargo test --release -p iris-core --test view_perf view_query_no_limit_20k_p50_p95 -- --ignored --nocapture --test-threads=1
+cargo test --release -p iris-core --test view_perf open_20k_and_verify_baseline -- --ignored --nocapture --test-threads=1
   else
     echo "20k: 未运行（加 --full 运行规模观测）"
   fi

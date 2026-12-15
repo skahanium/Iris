@@ -81,6 +81,8 @@ export interface DocEditorProps {
   onReady?: (view: EditorView) => void;
   /** 测试构建专用：keydown → 下一帧的耗时样本。 */
   onPerf?: (ms: number) => void;
+  /** 测试构建专用：keydown → double-rAF（帧预算代理，不是 paint；见 hardening.md）。 */
+  onPerfFrame?: (ms: number) => void;
   /** 测试构建专用：长文组件渲染稳定后的计数（E1 渲染证据的机器断言来源）。 */
   onLongformRendered?: (counts: LongformRenderCounts) => void;
   /** 测试构建专用：长文组件（S4）渲染稳定后的计数（E1 渲染证据的机器断言来源）。 */
@@ -464,6 +466,7 @@ export function DocEditor({
   onBlur,
   onReady,
   onPerf,
+  onPerfFrame,
   onLongformRendered,
   onLongformViewsRendered,
   onSyntaxRendered,
@@ -476,6 +479,7 @@ export function DocEditor({
   const onBlurRef = useRef(onBlur);
   const onReadyRef = useRef(onReady);
   const onPerfRef = useRef(onPerf);
+  const onPerfFrameRef = useRef(onPerfFrame);
   const keyAtRef = useRef<number | null>(null);
   const compositionStartRef = useRef<string | null>(null);
   const onCopyBlockLinkRef = useRef(onCopyBlockLink);
@@ -485,6 +489,7 @@ export function DocEditor({
   onBlurRef.current = onBlur;
   onReadyRef.current = onReady;
   onPerfRef.current = onPerf;
+  onPerfFrameRef.current = onPerfFrame;
   const onLongformRef = useRef(onLongformRendered);
   onLongformRef.current = onLongformRendered;
   const onLongformViewsRef = useRef(onLongformViewsRendered);
@@ -572,6 +577,13 @@ export function DocEditor({
             if (keyAt !== null && onPerfRef.current) {
               const sample = onPerfRef.current;
               requestAnimationFrame(() => sample(performance.now() - keyAt));
+            }
+            // 帧预算代理：第一帧绘制完成后的下一个 rAF；只用于趋势，不得当 paint。
+            if (keyAt !== null && onPerfFrameRef.current) {
+              const sampleFrame = onPerfFrameRef.current;
+              requestAnimationFrame(() => {
+                requestAnimationFrame(() => sampleFrame(performance.now() - keyAt));
+              });
             }
           }
           if (!u.docChanged && u.selectionSet) {
