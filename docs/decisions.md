@@ -969,6 +969,6 @@
   - A. 把编辑器/图表渲染迁到 WebGL/WebGPU，提高 GPU 占用：会破坏 IME、选区、CJK 排版、CM6 语义与无障碍，包体/功耗/显存/跨平台风险高；否决。
   - B. 为“更精细”引入大量 `will-change`/`translateZ`/`backdrop-filter`/着色器动效：造成层爆炸、重栅格化与设计契约违反；否决。
   - C. 分三层：P0 测量（keydown→paint 与帧基线）；P1 合成层卫生（`contain`/`content-visibility` 精准使用、替换 box-shadow/width 过渡、修页边注布局抖动、图片 async，保持零全局 `will-change`）；P2 仅在**图谱/大图/PDF 预览**业务立项时评估 Canvas2D→WebGL2，WebGPU 仅特性检测后可选并保留回退；选定。
-- 决定：C。M5.5 不做 WebGL/WebGPU 编辑器、不做着色器/弹跳动效、不做 `backdrop-filter`/vibrancy、不为 GPU 占用率而优化、不在发布版使用 `--disable-gpu`；P0 在 B0 落地测量，P1 在 B5 落地并做视觉回归。未来 WebGL2/WebGPU 场景须先满足：真实大图元/图谱/PDF 预览需求、CPU/Canvas 回退、无障碍替代、跨平台特性检测；macOS 13 基线不依赖 WebGPU（WKWebView 的 WebGPU 自 Safari 26 才提供；WebView2 受运行时/驱动影响）。外部依据见下。
+- 决定：C。M5.5 不做 WebGL/WebGPU 编辑器、不做着色器/弹跳动效、不做 `backdrop-filter`/vibrancy、不为 GPU 占用率而优化、不在发布版使用 `--disable-gpu`；P0 的测量装置与基线在 B0 落地（20k 首开/verify + double-rAF 帧预算**代理**；真实 paint 仍待 CDP/Timelines），P1 在 B5 落地并做视觉回归。未来 WebGL2/WebGPU 场景须先满足：真实大图元/图谱/PDF 预览需求、CPU/Canvas 回退、无障碍替代、跨平台特性检测；macOS 13 基线不依赖 WebGPU（WKWebView 的 WebGPU 自 Safari 26 才提供；WebView2 受运行时/驱动影响）。外部依据见下。
 - 后果：正面是保持文本编辑器可靠性与省电，避免为 GPU 而 GPU；负面是暂不获得“GPU 深度利用”的潜力，未来图谱/PDF 预览需另立批次。可逆性：边界是“默认不做”，出现真实场景即按 P2 触发重评。
 - 参考（外部资料，2025–2026）：[WebKit Features in Safari 26.0](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/)；[Microsoft WebView2 browser flags](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/webview-features-flags)；[Tauri config reference](https://tauri.app/reference/config/)。

@@ -27,7 +27,7 @@
 
 | 版本 | 批次 | 对应 M5 | 范围（问题 / 债 ID 引用） | 验收 / 证据 |
 |---|---|---|---|---|
-| **v0.12.7** | B0 盘账与基线 | — | ADR-0047/0050；spec 版本指针订正；roadmap/M5 文档/README/架构/设计计数对齐；tag 事实核实；debt 盘账与新 ID；`hardening.md` 基线；帧/绘制与 20k 首开测量装置。**不改应用行为**。 | 文档/门禁全绿；基线证据记录平台/commit/loadavg；无产品行为变化；`v0.12.7/result.md` |
+| **v0.12.7** | B0 盘账与基线 | — | ADR-0047/0050；spec 版本指针订正；roadmap/M5 文档/README/架构/设计计数对齐；tag 事实核实；debt 盘账与新 ID；`hardening.md` 基线；20k 首开/verify 测量 + 帧预算 double-rAF 代理（真实 paint 待平台 trace）。**不改应用行为**。 | 文档/门禁全绿；基线证据记录平台/commit/loadavg；无产品行为变化；`v0.12.7/result.md` |
 | **v0.12.8** | B1 编辑器 IR 构建器与双侧语料 | 原 v0.12.1 前半 | ADR-0048；TS IR 构建器（唯一允许解析原文的入口）；R7 换代（旧装饰白名单暂存）；Rust/TS 同语料断言。 | 双侧 IR 对拍；R7 自检证明仅构建器可 parse；无装饰层新增 parse；视觉/行为不回归；`v0.12.8/result.md` |
 | **v0.12.9** | B2 装饰层迁移与输入性能 | 原 v0.12.1 后半 | 10 个装饰文件/StateField 改消费 IR；删手写扫描；R7 旧白名单清零；闭合 A66、G17；3 万字输入延迟与 parse/toString 计数断言；帧基线对比。 | `gfmParser.parse` 装饰层=0；每击键 count 达标；视觉 154 张零差异；输入 P95 不回归；`v0.12.9/result.md` |
 | **v0.12.10** | B3 首开、CRLF 与 watcher/reconcile | — | 20k 空库/大增量首开走批量+并行；reconcile 去冗余全量链接 pass；CRLF 保存后索引 size 修复；watcher 复用已读 bytes/hash 并移 emit 出锁；rename 重复扫描按实测纳入/延后；闭合 A68、C40。 | 20k 首开/对账 before/after；incremental≡rebuild；CRLF 保存→重开不重索引；保存/查询预算不回归；`v0.12.10/result.md` |
