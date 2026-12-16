@@ -67,6 +67,7 @@ fn main() {
             ipc::types_get,
             ipc::views_list,
             ipc::view_query,
+            ipc::view_note_model,
             ipc::view_state_get,
             ipc::search_full_text,
             ipc::index_status,

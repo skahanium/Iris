@@ -1374,6 +1374,11 @@ impl Session {
     }
 
     /// 视图查询所需的最小状态：索引句柄与 vault 根（v0.4.1 锁外求值）。
+    /// `view_note_model` 的最小状态：只要 vault 根（纯文件读，不要求索引可用）。
+    pub fn view_note_root(&self) -> Result<String, CoreError> {
+        Ok(self.vault()?.root_string())
+    }
+
     pub fn view_query_parts(&self) -> Result<(Arc<Mutex<Indexer>>, String), CoreError> {
         let index = self.index()?;
         let root = self.vault()?.root_string();
@@ -1522,6 +1527,31 @@ impl Session {
 ///
 /// 只依赖索引句柄与 vault 根：读视图笔记走 `vault::read_doc`（自由函数），
 /// 注册表按 root 重新装载，行集按查询的必要条件收窄装配。
+/// 只读：视图笔记模型（v0.12.15 / B6b，ADR-0043 决定 7）。纯文件读，不需要索引句柄；
+/// 路径校验与错误映射同 `view_query_with`。非视图且正文无 `iris` 块 → `NotFound`；
+/// 疑似视图（frontmatter 坏 + 有块）照常返回带 `errors` 的模型。
+pub fn view_note_model_with(root: &str, view_path: &str) -> Result<crate::view::ViewNoteModel, CoreError> {
+    if view_path.trim().is_empty() || !view_path.ends_with(".md") {
+        return Err(CoreError::InvalidParams);
+    }
+    let doc = crate::vault::read_doc(root, view_path).map_err(|e| match e {
+        CoreError::DocNotFound => CoreError::NotFound,
+        CoreError::InvalidPath => CoreError::InvalidParams,
+        other => other,
+    })?;
+    let model = crate::view::view_note_model(&doc.text);
+    if !crate::view::is_view_note(&doc.text) {
+        let (iris_src, block_errors, _) = crate::view::extract_iris_block(&doc.text);
+        let has_iris = !iris_src.is_empty() || !block_errors.is_empty();
+        let fm_broken = crate::parser::parse_doc(&doc.text).frontmatter_error.is_some()
+            || crate::properties::parse_doc_frontmatter(&doc.text).error.is_some();
+        if !(fm_broken && has_iris) {
+            return Err(CoreError::NotFound);
+        }
+    }
+    Ok(model)
+}
+
 pub fn view_query_with(
     index: &Arc<Mutex<Indexer>>,
     root: &str,

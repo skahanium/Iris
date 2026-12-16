@@ -646,6 +646,24 @@ pub async fn view_query(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：视图笔记模型（M5.5 B6b，ADR-0043 决定 7）。纯文件读，不要求索引可用。
+#[tauri::command]
+pub async fn view_note_model(
+    state: tauri::State<'_, AppState>,
+    view_path: String,
+) -> Result<iris_core::view::ViewNoteModel, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = {
+            let session = state.session.lock().map_err(|_| lock_error())?;
+            session.view_note_root()?
+        };
+        Ok(iris_core::session::view_note_model_with(&root, &view_path)?)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：视图本地状态（M2 S3）。坏文件/缺失回默认。
 #[tauri::command]
 pub async fn view_state_get(

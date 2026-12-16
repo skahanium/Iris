@@ -17,6 +17,7 @@ import type { SearchHit } from "./bindings/SearchHit";
 import type { TypesSnapshot } from "./bindings/TypesSnapshot";
 import type { ViewListItem } from "./bindings/ViewListItem";
 import type { ViewQueryResult } from "./bindings/ViewQueryResult";
+import type { ViewNoteModel } from "./bindings/ViewNoteModel";
 import type { ViewStateStore } from "./bindings/ViewStateStore";
 import type { ViewSort } from "./bindings/ViewSort";
 
@@ -221,6 +222,11 @@ export async function viewsList(): Promise<ViewListItem[]> {
 /** 只读：视图查询（M2 S2）；查询语法错误经 `errors` 返回，不抛错。 */
 export async function viewQuery(viewPath: string): Promise<ViewQueryResult> {
   return invoke<ViewQueryResult>("view_query", { viewPath });
+}
+
+/** 只读：视图笔记模型（M5.5 B6b，ADR-0043 决定 7）；结构化错误经 `errors` 返回，不抛错。 */
+export async function viewNoteModel(viewPath: string): Promise<ViewNoteModel> {
+  return invoke<ViewNoteModel>("view_note_model", { viewPath });
 }
 
 /** 只读：视图本地状态（M2 S3）；坏文件/缺失回默认。 */

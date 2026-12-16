@@ -9,9 +9,11 @@ import {
 } from "@testing-library/react";
 import { ViewPane } from "../ViewPane";
 import type { ViewQueryResult } from "../../ipc/bindings/ViewQueryResult";
+import type { ViewNoteModel } from "../../ipc/bindings/ViewNoteModel";
 import type { PropValue } from "../properties";
 
 const h = vi.hoisted(() => ({
+  viewNoteModel: vi.fn(),
   viewQuery: vi.fn(),
   viewStateGet: vi.fn(),
   setViewState: vi.fn(),
@@ -19,27 +21,35 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../../ipc/commands", () => ({
+  viewNoteModel: h.viewNoteModel,
   viewQuery: h.viewQuery,
   viewStateGet: h.viewStateGet,
   setViewState: h.setViewState,
   typesGet: h.typesGet,
 }));
 
-const TEXT = `---
-type: view
-name: 文献库
-layout: table
----
-# 文献库
-
-\`\`\`iris
-where: type = "source" and rating >= 4
-sort: rating desc, title asc
-columns: [title, rating, status, tags]
-\`\`\`
-
-评分 ≥4 的文献。
-`;
+/** 内核 `view_note_model` 对同一份视图笔记的输出（v0.12.15 / B6b：外壳不再解析原文）。 */
+function note(overrides: Partial<ViewNoteModel> = {}): ViewNoteModel {
+  return {
+    name: "文献库",
+    layout: "table",
+    folder: "library/",
+    row_type: null,
+    iris: {
+      query: 'where: type = "source" and rating >= 4\nsort: rating desc, title asc\ncolumns: [title, rating, status, tags]',
+      start_line: 8,
+      end_line: 12,
+    },
+    explanation: "评分 ≥4 的文献。",
+    sort: [
+      ["rating", true],
+      ["title", false],
+    ],
+    errors: [],
+    warnings: [],
+    ...overrides,
+  };
+}
 
 function result(overrides: Partial<ViewQueryResult> = {}): ViewQueryResult {
   return {
@@ -102,7 +112,6 @@ const TYPES = {
 function renderPane(overrides: Partial<Parameters<typeof ViewPane>[0]> = {}) {
   const props = {
     docPath: "文献库.md",
-    text: TEXT,
     refreshKey: 0,
     onOpenDoc: vi.fn(),
     onMarker: vi.fn(),
@@ -113,11 +122,13 @@ function renderPane(overrides: Partial<Parameters<typeof ViewPane>[0]> = {}) {
 }
 
 beforeEach(() => {
+  h.viewNoteModel.mockReset();
   h.viewQuery.mockReset();
   h.viewStateGet.mockReset();
   h.setViewState.mockReset();
   h.typesGet.mockReset();
   h.viewQuery.mockResolvedValue(result());
+  h.viewNoteModel.mockResolvedValue(note());
   h.viewStateGet.mockResolvedValue({ version: 1, views: {} });
   h.setViewState.mockResolvedValue({ version: 1, views: {} });
   h.typesGet.mockResolvedValue(TYPES);
@@ -360,6 +371,38 @@ describe("ViewPane", () => {
         collapse: { query: true },
       }),
     );
+  });
+
+  it("B6b：多 iris 块 → 摘要区显示有误且不出源码，说明文字照常（内核语义）", async () => {
+    h.viewNoteModel.mockResolvedValue(
+      note({
+        iris: null,
+        errors: ["存在多个 iris 查询块"],
+        sort: [],
+      }),
+    );
+    renderPane();
+    await screen.findByRole("table");
+    expect(screen.queryByTestId("view-query-details")).toBeNull();
+    expect(screen.getByText("iris 查询块有误")).toBeTruthy();
+    expect(screen.getByText("评分 ≥4 的文献。")).toBeTruthy();
+  });
+
+  it("B6b：缺 iris 块 → 提示缺块，不渲染摘要", async () => {
+    h.viewNoteModel.mockResolvedValue(
+      note({ iris: null, errors: ["缺少 iris 查询块"], sort: [] }),
+    );
+    renderPane();
+    await screen.findByRole("table");
+    expect(screen.queryByTestId("view-query-details")).toBeNull();
+    expect(screen.getByText("iris 查询块有误")).toBeTruthy();
+  });
+
+  it("B6b：fileSort 来自内核模型（表头初始排序指示）", async () => {
+    renderPane();
+    await screen.findByRole("table");
+    const rating = screen.getByRole("columnheader", { name: /评分/ });
+    expect(rating.getAttribute("aria-sort")).toBe("descending");
   });
 
   it("IPC 失败显示错误与重试", async () => {

@@ -22,6 +22,8 @@ const h = vi.hoisted(() => {
   };
   type FakeCoordinatorOptions = {
     onStatus?: (status: FakeStatus) => void;
+    /** App 传入的真实保存执行器（→ `doc.save`）；fake 在 `requestSave` 里调用它。 */
+    save?: (content: string, expectedHash: string) => Promise<{ hash: string }>;
   };
   type CloseHandler = (event: { preventDefault: () => void }) => unknown;
 
@@ -46,6 +48,7 @@ const h = vi.hoisted(() => {
   const searchFullText = vi.fn();
   const viewsList = vi.fn();
   const viewQuery = vi.fn();
+  const viewNoteModel = vi.fn();
   const viewStateGet = vi.fn();
   const setViewState = vi.fn();
   const renameDoc = vi.fn();
@@ -133,9 +136,14 @@ const h = vi.hoisted(() => {
     }
 
     async requestSave(): Promise<void> {
+      if (!this.dirty) return;
+      // v0.12.15 / B6b：走 App 传入的真实 `save`（→ executeCommand("doc.save")），与生产
+      // SaveCoordinator 一致——此前 fake 直接改状态不落盘，视图「返回表格」后重新读盘拿不到
+      // 编辑后的源码（内核 `view_note_model` 读盘，不再读编辑器缓冲）。
+      const { hash } = (await this.opts.save?.(this.latest, "h0")) ?? { hash: "h1" };
       this.savedText = this.latest;
       this.dirty = false;
-      this.emit({ kind: "saved", baselineHash: "h1" });
+      this.emit({ kind: "saved", baselineHash: hash });
     }
 
     isDirty(): boolean {
@@ -222,6 +230,7 @@ const h = vi.hoisted(() => {
     searchFullText,
     viewsList,
     viewQuery,
+    viewNoteModel,
     viewStateGet,
     setViewState,
     renameDoc,
@@ -292,6 +301,7 @@ vi.mock("../ipc/commands", () => ({
   searchFullText: h.searchFullText,
   viewsList: h.viewsList,
   viewQuery: h.viewQuery,
+  viewNoteModel: h.viewNoteModel,
   viewStateGet: h.viewStateGet,
   setViewState: h.setViewState,
   renameDoc: h.renameDoc,
@@ -331,6 +341,55 @@ const vaultInfo = {
   docs: [{ rel_path: "a.md", title: "a", size: 5, mtime_ms: 0 }],
   warnings: [],
 };
+
+/**
+ * 测试夹具：从 mocked 磁盘文本派生 `view_note_model` 的返回（v0.12.15 / B6b）。
+ * 生产实现是内核 `view::view_note_model`；这里只复刻两个用例需要的字段。
+ */
+function noteModelOf(text: string) {
+  const m = /^---\n[\s\S]*?\n---\n/.exec(text);
+  const body = m ? text.slice(m[0].length) : text;
+  const iris = /```iris\n([\s\S]*?)\n```/.exec(body);
+  const explanation = body
+    .replace(/```iris\n[\s\S]*?\n```\n?/, "")
+    .replace(/^\s*# .*\n/m, "")
+    .trim();
+  return {
+    name: "文献库",
+    layout: "table" as const,
+    folder: null,
+    row_type: null,
+    iris: iris ? { query: iris[1], start_line: 0, end_line: 0 } : null,
+    explanation,
+    sort: [] as Array<[string, boolean]>,
+    errors: iris ? [] : ["缺少 iris 查询块"],
+    warnings: [],
+  };
+}
+
+function defaultExecute(id: string) {
+  return (async () => {  if (id === "app.about")
+    return {
+      name: "Iris",
+      version: "0.1.0",
+      build: "debug",
+      platform: "macos-aarch64",
+    };
+  if (id === "app.openSettings") return { action: "openSettings" };
+  if (id === "app.openVault") return vaultInfo;
+  if (id === "doc.reload") return docContent;
+  if (id === "doc.create")
+    return { rel_path: "new.md", hash: "h-new", mtime_ms: 0 };
+  if (id === "folder.create") return { rel_path: "新夹" };
+  if (id === "doc.save") return { hash: "h-save", mtime_ms: 0 };
+  if (id === "editor.toggleSource") return { action: "toggleSource" };
+  if (id === "editor.focusMode") return { action: "toggleFocusMode" };
+  if (id === "panel.toggleBacklinks") return { action: "toggleBacklinks" };
+  if (id === "block.copyLink") return { markdown: "[alpha](#^a1b2c)" };
+  if (id === "block.freeze") return { block_id: "abc12" };
+  return {};
+  })();
+}
 
 const docContent = {
   rel_path: "a.md",
@@ -522,28 +581,7 @@ beforeEach(() => {
   h.confirm.mockResolvedValue(false);
   h.listCommands.mockResolvedValue(commands);
   h.readDoc.mockResolvedValue(docContent);
-  h.executeCommand.mockImplementation(async (id: string) => {
-    if (id === "app.about")
-      return {
-        name: "Iris",
-        version: "0.1.0",
-        build: "debug",
-        platform: "macos-aarch64",
-      };
-    if (id === "app.openSettings") return { action: "openSettings" };
-    if (id === "app.openVault") return vaultInfo;
-    if (id === "doc.reload") return docContent;
-    if (id === "doc.create")
-      return { rel_path: "new.md", hash: "h-new", mtime_ms: 0 };
-    if (id === "folder.create") return { rel_path: "新夹" };
-    if (id === "doc.save") return { hash: "h-save", mtime_ms: 0 };
-    if (id === "editor.toggleSource") return { action: "toggleSource" };
-    if (id === "editor.focusMode") return { action: "toggleFocusMode" };
-    if (id === "panel.toggleBacklinks") return { action: "toggleBacklinks" };
-    if (id === "block.copyLink") return { markdown: "[alpha](#^a1b2c)" };
-    if (id === "block.freeze") return { block_id: "abc12" };
-    return {};
-  });
+  h.executeCommand.mockImplementation(defaultExecute);
 });
 
 async function mountWithDoc() {
@@ -1606,6 +1644,9 @@ describe("App 导航守卫与关窗", () => {
       warnings: [],
       truncated: false,
     });
+    h.viewNoteModel.mockImplementation(async () =>
+      noteModelOf((await h.readDoc("文献库.md")).text),
+    );
 
     render(<App />);
     await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
@@ -2063,24 +2104,34 @@ describe("B5 E · A69 docRevision：editorText 不再是第二真相", () => {
     expect(coordinator.getStatus().baselineHash).toBe("h-disk-same");
   });
 
-  it("视图源码模式编辑后返回表格：ViewPane 拿到最新缓冲文本", async () => {
+  it("视图源码模式编辑后返回表格：说明文字来自读盘的 view_note_model，不是编辑器缓冲", async () => {
     const viewText =
       '---\ntype: view\nname: 文献库\nlayout: table\n---\n# 文献库\n\n```iris\nwhere: type = "source"\nsort: rating desc\ncolumns: [title, rating]\n```\n\n评分 ≥4 的文献。\n';
     h.fileList.mockResolvedValue({
       entries: [{ rel_path: "文献库.md", kind: "md", size: 10 }],
       warnings: [],
     });
+    // 模拟磁盘：doc.save 落盘后 readDoc 才返回新文本（v0.12.15 / B6b：`view_note_model`
+    // 读盘，不再读编辑器缓冲——returnToView 先 ensureSaved，再由内核重新解析）。
+    let diskText = viewText;
     h.readDoc.mockImplementation(async (path: string) =>
       path === "文献库.md"
         ? {
             rel_path: "文献库.md",
-            text: viewText,
+            text: diskText,
             hash: "hv",
             mtime_ms: 0,
             original_line_ending: "lf",
           }
         : { ...docContent, rel_path: path },
     );
+    h.executeCommand.mockImplementation(async (id: string, params: unknown) => {
+      if (id === "doc.save") {
+        diskText = (params as { content: string }).content;
+        return { hash: "h-save", mtime_ms: 0 };
+      }
+      return defaultExecute(id);
+    });
     h.viewsList.mockResolvedValue([{ path: "文献库.md", name: "文献库", layout: "table" }]);
     h.viewQuery.mockResolvedValue({
       name: "文献库",
@@ -2092,6 +2143,9 @@ describe("B5 E · A69 docRevision：editorText 不再是第二真相", () => {
       warnings: [],
       truncated: false,
     });
+    // v0.12.15 / B6b：说明文字来自只读 IPC `view_note_model`（读盘），不再是外壳解析缓冲。
+    // returnToView 先 ensureSaved 再切回 → 第二次读盘拿到编辑后的源码。
+    h.viewNoteModel.mockImplementation(async () => noteModelOf((await h.readDoc("文献库.md")).text));
 
     render(<App />);
     await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
@@ -2105,6 +2159,11 @@ describe("B5 E · A69 docRevision：editorText 不再是第二真相", () => {
     const dom = document.querySelector<HTMLElement>(".cm-editor");
     const view = dom ? EditorView.findFromDOM(dom) : null;
     expect(view).toBeTruthy();
+    // onChange 在导航锁未回到 idle 时会被忽略（selectDoc 的 finally 才复位）；等它复位
+    // 再编辑，这次编辑才会进协调器 → 落盘 → 返回表格时内核重新解析到新说明。
+    await waitFor(() =>
+      expect(document.querySelector("[data-nav-lock]")?.getAttribute("data-nav-lock")).toBe("idle"),
+    );
     const before = view!.state.doc.toString();
     const from = before.indexOf("评分 ≥4 的文献。");
     expect(from).toBeGreaterThanOrEqual(0);
@@ -2117,9 +2176,13 @@ describe("B5 E · A69 docRevision：editorText 不再是第二真相", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "返回表格" }));
     await screen.findByRole("table");
-    // 若 returnToView 仍拿旧的 editorText，ViewPane 会显示「≥4」而非新缓冲里的「≥5」。
+    // v0.12.15 / B6b：视图说明来自只读 IPC `view_note_model`（读盘）。returnToView 先
+    // `ensureSaved` 再切回；编辑经 onChange 进入协调器 → 落盘 → 内核重新解析。
+    // 若返回表格仍显示旧说明，说明保存没有先于重读发生。
+    expect(h.viewNoteModel).toHaveBeenCalled();
     expect(await screen.findByText("评分 ≥5 的文献。")).toBeTruthy();
     expect(screen.queryByText("评分 ≥4 的文献。")).toBeNull();
+    expect(diskText).toContain("评分 ≥5 的文献。");
   });
 });
 

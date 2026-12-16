@@ -18,6 +18,7 @@ import { AlertIcon, ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./icons";
 import {
   setViewState,
   typesGet,
+  viewNoteModel,
   viewQuery,
   viewStateGet,
 } from "../ipc/commands";
@@ -26,16 +27,15 @@ import type { RowOut } from "../ipc/bindings/RowOut";
 import type { TypesSnapshot } from "../ipc/bindings/TypesSnapshot";
 import type { ViewQueryResult } from "../ipc/bindings/ViewQueryResult";
 import type { ViewSort } from "../ipc/bindings/ViewSort";
+import type { ViewNoteModel } from "../ipc/bindings/ViewNoteModel";
 import { CellEditor } from "./CellEditor";
 import { BoardPane } from "./BoardPane";
 import type { PropValue } from "./properties";
-import { parseViewNote, sortRows } from "./viewNote";
+import { sortRows } from "./viewNote";
 import styles from "./ViewPane.module.css";
 
 export interface ViewPaneProps {
   docPath: string;
-  /** 视图笔记原文（App 已读盘）；说明文字与 iris 摘要从这里解析。 */
-  text: string;
   /** 文档/索引/链接变化时递增，触发行集重查。 */
   refreshKey: number;
   onOpenDoc: (relPath: string) => void;
@@ -141,7 +141,6 @@ function rectOf(el: Element | null) {
 
 export function ViewPane({
   docPath,
-  text,
   refreshKey,
   onOpenDoc,
   onEditSource,
@@ -151,6 +150,7 @@ export function ViewPane({
   onMarker,
 }: ViewPaneProps) {
   const [result, setResult] = useState<ViewQueryResult | null>(null);
+  const [note, setNote] = useState<ViewNoteModel | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -187,7 +187,6 @@ export function ViewPane({
   } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const parsed = useMemo(() => parseViewNote(text), [text]);
   // 新建行需要 folder（落点）与 row_type（行类型，commands.md / ADR-0015）；
   // 两者任一缺失时内核会返回 INVALID_PARAMS，界面必须提前禁用并说明原因。
   const canAddRow = Boolean(onAddRow) && Boolean(result?.folder) && Boolean(result?.row_type);
@@ -202,10 +201,11 @@ export function ViewPane({
     setLoading(true);
     setLoadError(null);
     const started = performance.now();
-    void viewQuery(docPath)
-      .then((value) => {
+    void Promise.all([viewQuery(docPath), viewNoteModel(docPath)])
+      .then(([value, model]) => {
         if (cancelled || seq !== seqRef.current) return;
         setResult(value);
+        setNote(model);
         setLoading(false);
         markerRef.current?.("view_loaded", {
           path: docPath,
@@ -230,7 +230,7 @@ export function ViewPane({
     return () => {
       cancelled = true;
     };
-  }, [docPath, text, refreshKey, retry]);
+  }, [docPath, refreshKey, retry]);
 
   // 本地状态与字段标签：视图路径变化时载入一次；查询刷新不重读。
   useEffect(() => {
@@ -326,12 +326,25 @@ export function ViewPane({
     return set;
   }, [columns, result]);
 
+  /** 一行摘要（与编辑器 `irisBlockDecor.irisSummary` 同口径）。 */
+  const querySummary = useMemo(() => {
+    const text = (note?.iris?.query ?? "")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .join(" · ");
+    if (!text) return "（空查询）";
+    return text.length > 120 ? `${text.slice(0, 117)}…` : text;
+  }, [note]);
+
   const displaySort = useMemo(() => {
     const map = new Map<string, "asc" | "desc">();
     if (effectiveSort) map.set(effectiveSort.field, effectiveSort.dir);
-    else for (const sort of parsed.fileSort) map.set(sort.field, sort.dir);
+    else if (note) {
+      for (const [field, desc] of note.sort) map.set(field, desc ? "desc" : "asc");
+    }
     return map;
-  }, [effectiveSort, parsed.fileSort]);
+  }, [effectiveSort, note]);
 
   const saveState = useCallback(
     async (patch: {
@@ -641,7 +654,7 @@ export function ViewPane({
           {name} · {rows.length} 行
           {result?.truncated ? "（已截断）" : ""}
         </span>
-        {parsed.summary ? (
+        {note?.iris ? (
           <details
             className={styles.query}
             open={!queryCollapsed}
@@ -653,15 +666,15 @@ export function ViewPane({
             }}
             data-testid="view-query-details"
           >
-            <summary className={styles.querySummary} title={parsed.summary}>
-              {parsed.summary}
+            <summary className={styles.querySummary} title={querySummary}>
+              {querySummary}
             </summary>
-            {parsed.query !== null && (
-              <pre className={styles.querySource}>{parsed.query}</pre>
-            )}
+            <pre className={styles.querySource}>{note.iris.query}</pre>
           </details>
         ) : (
-          <span className={styles.querySummary}>缺少 iris 查询块</span>
+          <span className={styles.querySummary}>
+            {note?.errors.length ? "iris 查询块有误" : "缺少 iris 查询块"}
+          </span>
         )}
         {onEditSource && (
           <button
@@ -958,8 +971,8 @@ export function ViewPane({
         </div>
       )}
 
-      {parsed.explanation && (
-        <div className={styles.explanation}>{parsed.explanation}</div>
+      {note?.explanation && (
+        <div className={styles.explanation}>{note.explanation}</div>
       )}
     </div>
   );

@@ -3113,7 +3113,6 @@ export default function App() {
                   <ViewPane
                     key={selected}
                     docPath={selected}
-                    text={editorText}
                     refreshKey={viewRefresh}
                     onOpenDoc={(relPath) => void selectDoc(relPath, true)}
                     onEditSource={editViewSource}
