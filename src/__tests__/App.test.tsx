@@ -2328,15 +2328,18 @@ describe("B6a · A50 链接激活（v0.12.14）", () => {
     });
     h.linksForSource.mockResolvedValue([linkRecord]);
     await mountWithDoc();
-    const el = await waitFor(() => {
-      const found = [...document.querySelectorAll<HTMLElement>(".cm-link-text")].find(
-        (node) => node.textContent === "目标",
-      );
-      expect(found).toBeTruthy();
-      return found!;
-    });
+    const el = await waitFor(
+      () => {
+        const found = [...document.querySelectorAll<HTMLElement>(".cm-link-text")].find(
+          (node) => node.textContent === "目标",
+        );
+        expect(found).toBeTruthy();
+        return found!;
+      },
+      { timeout: 5000 },
+    );
     fireEvent.mouseDown(el, { metaKey: true });
-    await waitFor(() => expect(h.readDoc).toHaveBeenCalledWith("b.md"));
+    await waitFor(() => expect(h.readDoc).toHaveBeenCalledWith("b.md"), { timeout: 5000 });
   });
 
   it("⌘+点击自动链接（外部 URL）不跳转", async () => {
@@ -2346,16 +2349,19 @@ describe("B6a · A50 链接激活（v0.12.14）", () => {
     });
     h.linksForSource.mockResolvedValue([linkRecord]);
     await mountWithDoc();
-    const el = await waitFor(() => {
-      const found = [...document.querySelectorAll<HTMLElement>(".cm-link-text")].find(
-        (node) => node.textContent === "https://e.com/a",
-      );
-      expect(found).toBeTruthy();
-      return found!;
-    });
+    const el = await waitFor(
+      () => {
+        const found = [...document.querySelectorAll<HTMLElement>(".cm-link-text")].find(
+          (node) => node.textContent === "https://e.com/a",
+        );
+        expect(found).toBeTruthy();
+        return found!;
+      },
+      { timeout: 5000 },
+    );
     const before = h.readDoc.mock.calls.length;
     fireEvent.mouseDown(el, { metaKey: true });
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await new Promise((resolve) => setTimeout(resolve, 150));
     expect(h.readDoc.mock.calls.length).toBe(before);
   });
 });

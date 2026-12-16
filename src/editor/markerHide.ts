@@ -270,8 +270,11 @@ function ownerOf(node: SyntaxNode): Span | null {
 function collect(state: EditorState): Marker[] {
   const doc = state.doc;
   // B2：读 EditorModel 的同一次 parse 树（全文；不再 ensureSyntaxTree）。
-  const tree = editorModelOf(state).tree;
+  const model = editorModelOf(state);
+  const tree = model.tree;
   const out: Marker[] = [];
+  /** 树里已有的 HorizontalRule 区间（A52：IR 合成的分割线不能与之重复）。 */
+  const treeThematic: Span[] = [];
 
   const pushRaw = (
     from: number,
@@ -437,6 +440,7 @@ function collect(state: EditorState): Marker[] {
       if (name === "HorizontalRule") {
         // 所属结构取自身且**不设原子**（spec §3.1 v0.44）：否则光标永远进不去，
         // 源码模式下也只剩边界可停。
+        treeThematic.push({ from: ref.from, to: ref.to });
         pushRaw(ref.from, ref.to, { from: ref.from, to: ref.to }, false, "marker", false, "", false);
         return;
       }
@@ -478,6 +482,16 @@ function collect(state: EditorState): Marker[] {
       push(ref.from, ref.to, owner, name);
     },
   });
+  // A52（v0.12.14）：表后紧跟的 `---` 在解析树里被等长掩码（否则 Lezer 把整块当
+  // Setext 标题），IR 合成了 `thematic_break` 构造——这里按同一口径补上标记显隐，
+  // 否则该行会漏成裸文本，与普通分割线不一致。
+  for (const c of model.syntax.constructs) {
+    if (c.id !== "thematic_break") continue;
+    const from = c.start_utf16;
+    const to = c.end_utf16;
+    if (treeThematic.some((r) => r.from < to && r.to > from)) continue;
+    pushRaw(from, to, { from, to }, false, "marker", false, "", false);
+  }
   return out;
 }
 

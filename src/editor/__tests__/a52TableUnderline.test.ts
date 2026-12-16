@@ -5,7 +5,7 @@
 // toEqual）；本文件锁编辑器各消费层（IR / 方言 / 块表 / 装饰层）与「不误伤真 Setext」。
 
 import { describe, expect, it } from "vitest";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { buildSyntaxModel } from "../ir";
 import { buildEditorModel } from "../editorModel";
@@ -88,22 +88,35 @@ describe("A52 · 表后下划线（v0.12.14）", () => {
     expect(tableUnderlineAt(["段落", "---"], 1)).toBeNull();
   });
 
-  it("装饰层：`---` 行保持源码可见（不再被当 Setext 下划线折叠）", () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const view = new EditorView({
-      state: EditorState.create({
-        doc: TABLE_DASH,
-        extensions: [
-          markerHideExtension(),
-          preserveRaw.of(false),
-          sourceMode.of(false),
-        ],
-      }),
-      parent: host,
-    });
-    expect(view.dom.textContent).toContain("---");
-    view.destroy();
-    host.remove();
+  it("装饰层：表后 `---` 与普通分割线同口径（标记隐藏、源码模式原文）", () => {
+    const mount = (doc: string) => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const comp = new Compartment();
+      const view = new EditorView({
+        state: EditorState.create({
+          doc,
+          extensions: [
+            markerHideExtension(),
+            preserveRaw.of(false),
+            comp.of(sourceMode.of(false)),
+          ],
+        }),
+        parent: host,
+      });
+      return { view, host, comp };
+    };
+    // 表后 `---`：标记按分割线隐藏（与普通分割线一致，不再是 Setext 下划线整行折叠）。
+    const table = mount(TABLE_DASH);
+    const plain = mount("段落。\n\n---\n");
+    expect(table.view.dom.textContent).not.toContain("---");
+    expect(plain.view.dom.textContent).not.toContain("---");
+    // 源码模式一律原文。
+    table.view.dispatch({ effects: table.comp.reconfigure(sourceMode.of(true)) });
+    expect(table.view.dom.textContent).toContain("---");
+    table.view.destroy();
+    table.host.remove();
+    plain.view.destroy();
+    plain.host.remove();
   });
 });
