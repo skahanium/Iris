@@ -278,7 +278,8 @@ function setextContentEnd(text: string): number | null {
   return content.length;
 }
 
-function tableAlignments(text: string): Align[] {
+/** 分隔行对齐（`:--` / `:-:` / `--:`）；导出供表格组件复用，避免第二份实现（I10）。 */
+export function tableAlignments(text: string): Align[] {
   const lines = text.split("\n");
   const delim = (lines[1] ?? "").replace(/\r$/, "").trim();
   const inner = delim.replace(/^\|/, "").replace(/\|$/, "");

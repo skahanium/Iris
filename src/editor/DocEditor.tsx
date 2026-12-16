@@ -33,6 +33,7 @@ import {
 } from "./linkDisplay";
 import { linkViews as linkViewsFacet, type LinkView } from "./linkViews";
 import { linkHoverExtension } from "./linkHover";
+import { linkActivationExtension } from "./linkDisplay";
 import { linkCompletion } from "./linkCompletion";
 import styles from "./DocEditor.module.css";
 import "./editor.css";
@@ -82,6 +83,11 @@ export interface DocEditorProps {
   onCompletionOpen?: () => void;
   /** 点击块徽记复制标准块链接（S2）。 */
   onCopyBlockLink?: (blockId: string) => void;
+  /**
+   * 链接激活（v0.12.14 / A50）：⌘/Ctrl+点击或聚焦链接后回车 → 跳内部目标。
+   * 外部 URL 与索引不可用时不回调。
+   */
+  onOpenLink?: (target: { doc: string; block: string | null }) => void;
   onChange: (text: string, composing: boolean) => void;
   onBlur?: () => void;
   /** 视图创建后回调一次；测试与未来扩展用，不改变行为。 */
@@ -472,6 +478,7 @@ export function DocEditor({
   onSelectionChange,
   onCompletionOpen,
   onCopyBlockLink,
+  onOpenLink,
   onChange,
   onBlur,
   onReady,
@@ -497,6 +504,8 @@ export function DocEditor({
   const keyAtRef = useRef<number | null>(null);
   const compositionStartRef = useRef<string | null>(null);
   const onCopyBlockLinkRef = useRef(onCopyBlockLink);
+  const onOpenLinkRef = useRef(onOpenLink);
+  onOpenLinkRef.current = onOpenLink;
   const onSelectionChangeRef = useRef(onSelectionChange);
   const onCompletionOpenRef = useRef(onCompletionOpen);
   onChangeRef.current = onChange;
@@ -532,6 +541,7 @@ export function DocEditor({
           onCopyLink: (id) => onCopyBlockLinkRef.current?.(id),
         }),
         linkDisplayExtension(),
+        linkActivationExtension((target) => onOpenLinkRef.current?.(target)),
         longformExtension(),
         longformViewsExtension(),
         tableViewsExtension(),

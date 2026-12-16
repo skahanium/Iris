@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkCardDom } from "../linkHover";
+import { autolinkCardDom, linkCardDom } from "../linkHover";
 
 describe("linkCardDom 悬停卡", () => {
   it("显示目标文档/块、快照与来源", () => {
@@ -52,5 +52,15 @@ describe("linkCardDom 悬停卡", () => {
       "目标已删除",
     );
     expect(dangling.textContent).toContain("历史快照");
+  });
+});
+
+describe("autolinkCardDom 自动链接悬停卡（v0.12.14 / A50）", () => {
+  it("只显示「外部链接」与规范化 URL，不承诺打开", () => {
+    const dom = autolinkCardDom("https://e.com/a");
+    expect(dom.className).toContain("cm-link-card");
+    expect(dom.textContent).toContain("外部链接");
+    expect(dom.textContent).toContain("https://e.com/a");
+    expect(dom.textContent).not.toContain("目标已删除");
   });
 });
