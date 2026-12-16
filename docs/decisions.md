@@ -815,7 +815,7 @@
   4. **掩码一等公民**（code / math / html / comment / frontmatter）：消灭两套行内代码掩码（A48）与围栏缩进分歧（A47）。
   5. **呈现层只读 IR**：自 v0.12.1 起编辑器装饰层只消费 IR，不得自行 parse / scan；迁移期例外按 `check-boundaries.sh` 白名单登记，白名单只减不增，v0.12.1 起为空。
   6. **导出口径显式化**：`EXPORT_READER` 常量取代隐式 `-f markdown`；不切 `-f gfm`（filter 依赖 fenced_divs / raw_attribute / attributes / REF 域，实测会破坏 callout、题注与 docx 交叉引用）；围栏 info string 含空白时按 GFM 语义归一化为 `{.首词}`；一次导出只做一次语法解析。
-  7. **视图 / 属性接入**：`iris` 查询块、`type: view` 键集、frontmatter 进注册表与语料；新增只读 IPC `view.note_model`（先登记 [commands.md](commands.md)），外壳不再自解析视图笔记。
+  7. **视图 / 属性接入**：`iris` 查询块、`type: view` 键集、frontmatter 进注册表与语料；新增只读 IPC `view.note_model`（先登记 [commands.md](commands.md)），外壳不再自解析视图笔记。（**v0.12.15 兑现**：只读 IPC 按表惯例命名 `view_note_model`，外壳手写扫描已删，见 [v0.12.15/result.md](m5/evidence/v0.12.15/result.md)）
   8. **符合度看守**：共享语料升级为双侧断言（同一 corpus，Rust 与 TS 断言同一 IR）；引入 **GFM 块级子集**外部 oracle（pinned commit + 生成脚本 + allowlist + CC-BY-SA 4.0 登记，挂 behavior 层）；门禁不新增 28 步，全部挂进既有步骤。
   9. **版本与里程碑**：插入 **M5「语法体系地基」/ v0.12.0**（[roadmap.md](roadmap.md) §1.3 已增行）；v0.12.0 交付契约 + 注册表 + IR + 内核 + 导出（含用户可见的导出保真修正）；编辑器迁移、呈现正确性、视图 / 属性、看守与收口依次落 v0.12.1–v0.12.4；**终点是 v0.12.4，不进入 v1.0.0**（v1.0.0 仍按 roadmap §2 独立决定）。
 - 后果：
