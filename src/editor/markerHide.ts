@@ -45,6 +45,7 @@ import { viewsReplacedRanges } from "./longformViews";
 import { tablesReplacedRanges } from "./tableViews";
 import { linkDisplayReplacedRanges } from "./linkDisplay";
 import { longformReplacedRanges } from "./longformDecor";
+import { irisBlockReplacedRanges } from "./irisBlockDecor";
 import { replacedRangesOf } from "./replacedRanges";
 
 /** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
@@ -232,6 +233,7 @@ export function claimedRanges(state: EditorState): Span[] {
     tablesReplacedRanges,
     linkDisplayReplacedRanges,
     longformReplacedRanges,
+    irisBlockReplacedRanges,
   ]) {
     for (const r of accessor(state)) out.push(r);
   }

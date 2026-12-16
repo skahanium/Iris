@@ -34,6 +34,7 @@ import {
 import { linkViews as linkViewsFacet, type LinkView } from "./linkViews";
 import { linkHoverExtension } from "./linkHover";
 import { linkActivationExtension } from "./linkDisplay";
+import { irisBlockExtension } from "./irisBlockDecor";
 import { linkCompletion } from "./linkCompletion";
 import styles from "./DocEditor.module.css";
 import "./editor.css";
@@ -542,6 +543,7 @@ export function DocEditor({
         }),
         linkDisplayExtension(),
         linkActivationExtension((target) => onOpenLinkRef.current?.(target)),
+        irisBlockExtension(),
         longformExtension(),
         longformViewsExtension(),
         tableViewsExtension(),
