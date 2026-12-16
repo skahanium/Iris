@@ -10,6 +10,9 @@
 // 覆盖的续格与锚点同引用）。操作只改矩阵；序列化时按锚点左上角输出 tr/td。
 
 import { decodeEntitiesStrict } from "./htmlEntities";
+import { tableAlignments, type Align } from "./ir";
+
+export type { Align } from "./ir";
 
 /** 真实单元格（锚点）。text 为纯文本（HTML 侧已剥标签/解实体）。 */
 export interface Anchor {
@@ -31,6 +34,8 @@ export interface Grid {
   rows: number;
   cols: number;
   slot: Slot[][];
+  /** 列对齐（spec §2.7.1 表格行，v0.49）：长度 = cols；HTML 子集无对齐 → 全 none。 */
+  align: Align[];
 }
 
 // ==================== 解析 ====================
@@ -38,6 +43,7 @@ export interface Grid {
 /** 解析 GFM 表格块文本 → 网格（无合并；首行为表头）。 */
 export function parseGfm(text: string): Grid {
   const rows: Slot[][] = [];
+  let delimiterSeen = false;
   let offset = 0;
   let lineIndex = 0;
   for (const line of text.split("\n")) {
@@ -47,7 +53,10 @@ export function parseGfm(text: string): Grid {
     // 第 2 行是分隔行（|---|---|），只跳这一行；正文里的 --- 行不误杀
     const isSecond = lineIndex === 1;
     lineIndex += 1;
-    if (isSecond && isDelimiterRow(line)) continue;
+    if (isSecond && isDelimiterRow(line)) {
+      delimiterSeen = true;
+      continue;
+    }
     rows.push(
       splitGfmRow(line).map((cell) => ({
         anchor: {
@@ -62,7 +71,8 @@ export function parseGfm(text: string): Grid {
     );
   }
   if (rows.length === 0) throw new Error("GFM 表格无可解析行");
-  const cols = Math.max(...rows.map((r) => r.length), 1);
+  // 列数由表头决定（spec §2.7.1 v0.49）：数据行多出的单元格丢弃，少的补空。
+  const cols = rows[0].length;
   for (const r of rows) {
     while (r.length < cols) {
       r.push({ anchor: { text: "", colspan: 1, rowspan: 1, header: false } });
@@ -70,7 +80,13 @@ export function parseGfm(text: string): Grid {
     r.length = cols;
   }
   for (const c of rows[0]) c.anchor.header = true;
-  return { rows: rows.length, cols, slot: rows };
+  // 对齐复用 ir.ts 的 tableAlignments（不写第二份解析）；分隔行没有的列补 none。
+  const headerStart = text.split("\n").findIndex((l) => l.trim() !== "");
+  const alignedText =
+    headerStart > 0 ? text.split("\n").slice(headerStart).join("\n") : text;
+  const parsedAlign = delimiterSeen ? tableAlignments(alignedText) : [];
+  const align: Align[] = Array.from({ length: cols }, (_, c) => parsedAlign[c] ?? "none");
+  return { rows: rows.length, cols, slot: rows, align };
 }
 
 function isDelimiterRow(line: string): boolean {
@@ -362,7 +378,10 @@ export function layout(rowsOfCells: Anchor[][]): Grid {
       line.push({ anchor: { text: "", colspan: 1, rowspan: 1, header: false } });
     }
   }
-  return { rows: slot.length, cols: Math.max(columns, 1), slot };
+  const cols = Math.max(columns, 1);
+  // HTML table 子集没有列对齐表达（`<td align>` 属子集外，见 htmlSubsetViolation）。
+  const align: Align[] = Array.from({ length: cols }, () => "none");
+  return { rows: slot.length, cols, slot, align };
 }
 
 // ==================== 序列化 ====================
@@ -371,6 +390,18 @@ export function layout(rowsOfCells: Anchor[][]): Grid {
 export function toGfm(grid: Grid): string {
   if (hasMerges(grid)) throw new Error("存在合并单元格，无法降格为 GFM（合并不丢）");
   if (!canDowngrade(grid)) throw new Error("含 GFM 无法表达的表头属性（合并不丢）");
+  const delimiterOf = (a: Align | undefined): string => {
+    switch (a) {
+      case "left":
+        return ":--";
+      case "center":
+        return ":-:";
+      case "right":
+        return "--:";
+      default:
+        return "---";
+    }
+  };
   const lines: string[] = [];
   for (let r = 0; r < grid.rows; r++) {
     const cells: string[] = [];
@@ -378,13 +409,22 @@ export function toGfm(grid: Grid): string {
       cells.push(grid.slot[r][c].anchor.text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|"));
     }
     lines.push(`| ${cells.join(" | ")} |`);
-    if (r === 0) lines.push(`|${cells.map(() => "---").join("|")}|`);
+    if (r === 0) {
+      const delimiter = Array.from({ length: grid.cols }, (_, c) =>
+        delimiterOf(grid.align?.[c]),
+      );
+      lines.push(`|${delimiter.join("|")}|`);
+    }
   }
   return lines.join("\n");
 }
 
 /** 网格 → HTML table 子集（组件升格形态；导出侧同一解析口径）。 */
 export function toHtml(grid: Grid): string {
+  // HTML table 子集（只有 colspan/rowspan）无法表达列对齐；升格会静默丢对齐 → 拒绝。
+  if ((grid.align ?? []).some((a) => a !== "none")) {
+    throw new Error("含列对齐的表格无法升格为 HTML table 子集（对齐不丢）");
+  }
   const parts: string[] = ["<table>"];
   for (let r = 0; r < grid.rows; r++) {
     const cells: string[] = [];
@@ -435,9 +475,12 @@ export function canDowngrade(grid: Grid): boolean {
   return true;
 }
 
-/** 形态等价（结构 + 文本 + 表头），语料与往返测试用。 */
+/** 形态等价（结构 + 文本 + 表头 + 列对齐），语料与往返测试用。 */
 export function gridEquals(a: Grid, b: Grid): boolean {
   if (a.rows !== b.rows || a.cols !== b.cols) return false;
+  for (let c = 0; c < a.cols; c++) {
+    if ((a.align?.[c] ?? "none") !== (b.align?.[c] ?? "none")) return false;
+  }
   for (let r = 0; r < a.rows; r++) {
     for (let c = 0; c < a.cols; c++) {
       const x = a.slot[r][c].anchor;
@@ -517,7 +560,7 @@ function cloneGrid(grid: Grid): Grid {
     return hit;
   };
   const slot = grid.slot.map((row) => row.map((s) => ({ anchor: get(s.anchor) })));
-  return { rows: grid.rows, cols: grid.cols, slot };
+  return { rows: grid.rows, cols: grid.cols, slot, align: [...(grid.align ?? [])] };
 }
 
 /**
@@ -696,6 +739,7 @@ export function insertCol(grid: Grid, at: number): Grid {
     );
   }
   g.cols += 1;
+  g.align.splice(index, 0, "none");
   return normalize(g);
 }
 
@@ -713,6 +757,7 @@ export function deleteCol(grid: Grid, at: number): Grid {
   }
   for (const line of g.slot) line.splice(index, 1);
   g.cols -= 1;
+  g.align.splice(index, 1);
   return normalize(g);
 }
 
@@ -763,5 +808,9 @@ function normalize(grid: Grid): Grid {
       }
     }
   }
-  return { rows: grid.rows, cols: grid.cols, slot: out };
+  const align: Align[] = Array.from(
+    { length: grid.cols },
+    (_, c) => grid.align[c] ?? "none",
+  );
+  return { rows: grid.rows, cols: grid.cols, slot: out, align };
 }

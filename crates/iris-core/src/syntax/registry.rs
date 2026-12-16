@@ -163,7 +163,7 @@ pub enum ExportPolicy {
 pub fn fail_closed_test(id: ConstructId) -> &'static str {
     match id {
         ConstructId::HtmlTable => "html_table_subset_outside_constructs_fail_explicitly",
-        ConstructId::Table => "ts:存在合并时拒绝降格 GFM（丢合并的转换必须拒绝）",
+        ConstructId::Table => "ts:存在合并或列对齐时拒绝降格/升格（丢合并或对齐的转换必须拒绝）",
         _ => "",
     }
 }

@@ -260,6 +260,8 @@
      只画 border-bottom + border-right（无四边全网格）——与视图表格同语言。 */
   border-bottom: var(--hairline);
   border-right: var(--hairline);
+  /* v0.49 列对齐：组件按列写 inline text-align（对齐的列覆盖此值）；
+     本规则只是分隔行全为 `---`（对齐 none）时的回退。 */
   text-align: left;
   font-weight: var(--fw-regular);
   vertical-align: middle;
