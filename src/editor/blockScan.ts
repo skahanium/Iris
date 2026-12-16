@@ -12,6 +12,8 @@ const ID_BODY = "[a-z0-9]{5}";
 /** 行尾 ID：一个 ASCII 空格/制表符 + `^` + 5 位 base36，后接可选行尾空白。 */
 const ID_RE = new RegExp(`[ \\t](\\^${ID_BODY})[ \\t]*$`);
 const TEXT_BLOCK_RE = /^(ATXHeading[1-6]|SetextHeading[12])$/;
+/** 列表项节点（comrak 把带 `[ ]` / `[x]` 的 Item 就地改写为 TaskItem；两者同处理）。 */
+const LIST_ITEM_RE = /^(ListItem|Task)$/;
 /** Lezer 默认语法不含脚注扩展；按 comrak 口径排除脚注定义段。 */
 const FOOTNOTE_DEF_RE = /^ {0,3}\[\^[^\]]+\]:/;
 
@@ -41,6 +43,8 @@ export function isValidBlockId(id: string): boolean {
 }
 
 export type TextBlock = {
+  /** 块种类（v0.12.15 / C31）：与内核 `BlockKind` 的 api 名同口径（heading / paragraph / list_item）。 */
+  kind: "heading" | "paragraph" | "list_item";
   /** 0 基行号，含 */
   startLine: number;
   /** 0 基行号，含；块范围最后一行（setext 标题为下划线行） */
@@ -197,13 +201,55 @@ export function scanBlocksFromTree(
   const blocks: TextBlock[] = [];
   const trailers: TrailerId[] = [];
   const stack: string[] = [];
+  /** 列表项分段时登记的子段落起点：其后的 Paragraph enter 跳过（不重复成块）。 */
+  const inListItem = new Set<number>();
+  // 预扫：所有列表项内部直接子节点（段落 / 任务节点）登记为「属于列表项」。
+  tree.iterate({
+    enter: (n) => {
+      if (!LIST_ITEM_RE.test(n.name)) return;
+      for (let c = n.node.firstChild; c; c = c.nextSibling) {
+        if (c.name === "Paragraph") inListItem.add(c.from);
+        // 任务项：Lezer 把 Task 套在 ListItem 内（Task 不再包含 Paragraph）。以 Task 为
+        // 分段单元，外层 ListItem 作为容器跳过，避免同一项产两块。
+        if (c.name === "Task") inListItem.add(n.from);
+      }
+    },
+  });
+  /** 内核 `push_item_segment`：trim 后非空才成块；ID 落在段末行。 */
+  const pushItemSegment = (from: number, to: number): void => {
+    let start = from;
+    let end = Math.min(to, text.length);
+    while (start < end && /\s/.test(text[start] ?? "")) start += 1;
+    while (end > start && /\s/.test(text[end - 1] ?? "")) end -= 1;
+    if (start >= end) return;
+    const startLine = lineIndexAt(starts, start);
+    const endLine = lineIndexAt(starts, Math.max(start, end - 1));
+    const found = findTerminalId(lines[endLine] ?? "");
+    blocks.push({ kind: "list_item", startLine, endLine, idLine: endLine, id: found?.id ?? null });
+  };
   tree.iterate({
     enter: (node) => {
       const insideNonText = stack.some((name) => NON_TEXT_ANCESTORS.has(name));
       stack.push(node.name);
       if (insideNonText) return;
       if (node.from < fmEnd) return;
+      // C31（v0.12.15）：列表项按内核 `visit_item` 分段——每个嵌套 List 之外的内容段各成一块
+      // （父项被子列表切开、尾段不丢）；loose 项内的空行**不**切段；整项（含任务项）按
+      // 内核口径一块。子段落与子列表项由分段后的游标跳过，不重复产出。
+      if (LIST_ITEM_RE.test(node.name)) {
+        if (inListItem.has(node.from)) return;
+        let cursor = node.from;
+        for (let child = node.node.firstChild; child; child = child.nextSibling) {
+          if (child.name !== "BulletList" && child.name !== "OrderedList") continue;
+          pushItemSegment(cursor, Math.min(child.from, node.to));
+          cursor = Math.max(child.to, cursor);
+        }
+        pushItemSegment(cursor, node.to);
+        // 子段落已由 inListItem 登记跳过；子列表项由其自身 enter 产出（不下钻本节点）。
+        return;
+      }
       if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) return;
+      if (inListItem.has(node.from)) return;
       const startLine = lineIndexAt(starts, node.from);
       // 公式块内的 Paragraph 不是文本块（内核是 BlockKind::Math）。
       // 无空行时 Lezer 会把闭合 `$$` 与 `^id` 留在同一段落里：段落起点在
@@ -238,7 +284,13 @@ export function scanBlocksFromTree(
         while (idLine > startLine && /^\s*[=-]+\s*$/.test(lines[idLine] ?? "")) idLine -= 1;
       }
       const found = findTerminalId(lines[idLine] ?? "");
-      blocks.push({ startLine, endLine, idLine, id: found?.id ?? null });
+      blocks.push({
+        kind: TEXT_BLOCK_RE.test(node.name) ? "heading" : "paragraph",
+        startLine,
+        endLine,
+        idLine,
+        id: found?.id ?? null,
+      });
     },
     leave: () => {
       stack.pop();
