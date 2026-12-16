@@ -62,6 +62,36 @@ pub fn null_sink() -> EventSink {
     Arc::new(|_| {})
 }
 
+/// v0.12.11 / B4：把 `IndexProgress` 事件放到独立转发线程。
+///
+/// 长任务（open 对账 / verify / watcher reconcile）在持 index 锁期间调用 progress
+/// 闭包；若闭包直接 `sink(...)`，`emit` 就在 index 锁内（B3 遗留残余）。本函数让闭包
+/// 只做 channel send，由转发线程调 sink；`run` 返回后 drop sender 并 join，保证所有
+/// 进度事件先于调用方随后发出的 `IndexReady`/`IndexError`。
+pub fn with_progress_forwarder<R>(
+    sink: EventSink,
+    run: impl FnOnce(&mut dyn FnMut(usize, usize)) -> R,
+) -> R {
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
+    let handle = std::thread::Builder::new()
+        .name("iris-progress".into())
+        .spawn(move || {
+            while let Ok((done, total)) = rx.recv() {
+                sink(KernelEvent::IndexProgress { done, total });
+            }
+        })
+        .ok();
+    let mut progress = move |done: usize, total: usize| {
+        let _ = tx.send((done, total));
+    };
+    let result = run(&mut progress);
+    drop(progress);
+    if let Some(h) = handle {
+        let _ = h.join();
+    }
+    result
+}
+
 /// 自写过滤记录：`rel_path → hash`（写入成功后登记）。
 /// watcher 事件到达时 hash 相同 → 自写，丢弃；不同 → 外部修改，照常处理。
 #[derive(Default)]

@@ -392,6 +392,24 @@
       "construct": "footnote",
       "source": "- x[^n]\n\n  [^n]:\n      缩进内容\n",
       "expect_filtered": "- x[^n]\n\n  [^n]:\n      缩进内容\n"
+    },
+    {
+      "name": "footnote-empty-first-tail-word",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n   缩行\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n   缩行\n"
+    },
+    {
+      "name": "footnote-empty-first-tail-text",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]:\n   后续 段落\n",
+      "expect_filtered": "正文[^n]\n\n[^n]:\n   后续 段落\n"
+    },
+    {
+      "name": "footnote-ordered-list-tail",
+      "construct": "footnote",
+      "source": "正文[^n]\n\n[^n]: 1. 有序\n   2. 列表\n",
+      "expect_filtered": "正文[^n]\n\n[^n]: 1. 有序\n   2. 列表\n"
     }
   ]
 }

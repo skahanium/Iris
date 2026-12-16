@@ -10,7 +10,9 @@ use serde::Serialize;
 
 use crate::error::CoreError;
 use crate::event::{EventSink, KernelEvent, SelfWriteLog, null_sink};
-use crate::index::{BlockRecord, IndexStatus, Indexer, LinkCandidate, LinkRecord, OutlineItem};
+use crate::index::{
+    BATCH_FILES, BlockRecord, IndexStatus, Indexer, LinkCandidate, LinkRecord, OutlineItem,
+};
 use crate::model::Actor;
 use crate::parser::{Block, BlockKind, is_valid_block_id, parse_doc};
 use crate::rename::{
@@ -77,24 +79,22 @@ impl Session {
         self.self_writes.clone().unwrap_or_default()
     }
 
-    /// 打开并替换当前 vault。
+    /// 打开并替换当前 vault（同步组合；测试 / 内嵌调用）。
     ///
-    /// 先停旧 watcher，避免同一 vault 重开时双 watcher；失败时尽量重启旧 watcher。
+    /// v0.12.11 / B4：开库对账拆成三段——`open_vault_begin`（session 锁内：扫描 +
+    /// 设状态，返回待对账任务）→ `run_open_vault_reconcile`（session 锁外跑 index
+    /// reconcile）→ `open_vault_finish`（发 IndexReady/IndexError）。IPC `app.openVault`
+    /// 走三段式，开库对账期间不持 session 锁，`doc_read` 等只读命令不被阻塞；本函数
+    /// 保持旧同步语义（测试与内嵌调用）。
     pub fn open_vault(&mut self, root: &str) -> Result<VaultInfo, CoreError> {
-        // v0.11.9：旧 watcher 只**置停止位**并挪进 retired_watchers，不在这里 drop。
-        //
-        // 此前 `drop(self.watcher.take())` 会在 session 锁内 join 监听线程——而监听线程
-        // 可能正在 `reconcile_all`（持 index 锁、O(vault)，20k 下数十秒），于是 session 锁
-        // 持有者死等那次对账，全部 IPC 跟着冻结。join 改由调用方在锁外触发。
-        if let Some(old) = self.watcher.take() {
-            old.signal_stop();
-            self.retired_watchers.push(old);
+        let (info, pending) = self.open_vault_begin(root)?;
+        if let Some(job) = pending {
+            let result = run_open_vault_reconcile(job);
+            self.open_vault_finish(result);
+            let retired = self.take_retired_watchers();
+            drop(retired);
         }
-        let result = self.open_vault_impl(root);
-        if result.is_err() {
-            self.restart_watcher();
-        }
-        result
+        Ok(info)
     }
 
     /// 取走待回收的旧 watcher（v0.11.9）。调用方**必须在释放 session 锁之后**再让返回值
@@ -123,9 +123,57 @@ impl Session {
         }
     }
 
-    /// 索引是缓存：只读 vault、`.iris` symlink 等只让索引降级为 unavailable，
-    /// 不阻止 vault 打开。vault 扫描/目录错误仍是致命错误。
-    fn open_vault_impl(&mut self, root: &str) -> Result<VaultInfo, CoreError> {
+    /// v0.12.11 / B4：开库第一段（session 锁内）。
+    ///
+    /// 停止旧 watcher → 校验/扫描 vault → 建立 index/watcher → 设置 session 状态；
+    /// **不做 index 对账**。返回 `(info, Some(待对账任务))`；索引不可用时为 `None`
+    /// （发 IndexError、vault 照常打开）。调用方释放 session 锁后跑
+    /// `run_open_vault_reconcile`，再调 `open_vault_finish`。
+    pub fn open_vault_begin(
+        &mut self,
+        root: &str,
+    ) -> Result<(VaultInfo, Option<PendingVaultReconcile>), CoreError> {
+        if let Some(old) = self.watcher.take() {
+            old.signal_stop();
+            self.retired_watchers.push(old);
+        }
+        let result = self.open_vault_begin_impl(root);
+        if result.is_err() {
+            self.restart_watcher();
+        }
+        result
+    }
+
+    /// B4：开库对账结束后的收尾（session 锁内；调用方已在锁外跑完 reconcile）。
+    /// 成功 → IndexReady；失败 → 清空 index/watcher、记 unavailable、发 IndexError
+    /// （索引是缓存，vault 仍视为已打开——与旧 `open_vault_impl` 一致）。
+    pub fn open_vault_finish(&mut self, result: Result<IndexStatus, String>) {
+        match result {
+            Ok(s) => {
+                self.sink()(KernelEvent::IndexReady {
+                    docs: s.docs,
+                    blocks: s.blocks,
+                });
+            }
+            Err(message) => {
+                self.index = None;
+                if let Some(w) = self.watcher.take() {
+                    w.signal_stop();
+                    self.retired_watchers.push(w);
+                }
+                self.index_unavailable_reason = Some(message.clone());
+                self.sink()(KernelEvent::IndexError {
+                    rel_path: String::new(),
+                    message,
+                });
+            }
+        }
+    }
+
+    fn open_vault_begin_impl(
+        &mut self,
+        root: &str,
+    ) -> Result<(VaultInfo, Option<PendingVaultReconcile>), CoreError> {
         crate::vault::validate_root(root)?;
         // 崩溃恢复：由 session 统一清理 .iris/tmp/；索引不可用时也要执行。
         crate::write::cleanup_temp_files(root);
@@ -133,9 +181,9 @@ impl Session {
         let root_path = PathBuf::from(root);
         let self_writes = SelfWriteLog::new();
         let mut unavailable: Option<String> = None;
-        let mut status = None;
         let mut index = None;
         let mut watcher = None;
+        let mut pending: Option<PendingVaultReconcile> = None;
         let opened: (VaultSession, crate::vault::VaultInfo);
 
         match Indexer::open(&root_path) {
@@ -143,32 +191,21 @@ impl Session {
                 let arc = Arc::new(Mutex::new(indexer));
                 // 先启动监听、再扫描；扫描期间持 index 锁，让 watcher 事件排队，
                 // 消除“扫描完成 → 开始监听”的漏事件窗口。
-                let pending = crate::watcher::start(
+                let pending_watcher = crate::watcher::start(
                     root_path.clone(),
                     arc.clone(),
                     self_writes.clone(),
                     sink.clone(),
                 )?;
-                let mut idx = arc
-                    .lock()
-                    .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
                 let (vault, info) = VaultSession::open(root)?;
-                let mut progress = |done: usize, total: usize| {
-                    sink(KernelEvent::IndexProgress { done, total });
-                };
-                let result = idx.reconcile(&root_path, &info.docs, &mut progress);
-                drop(idx);
-                match result {
-                    Ok(s) => {
-                        index = Some(arc);
-                        watcher = Some(pending);
-                        status = Some(s);
-                    }
-                    Err(e) => {
-                        // 索引是缓存：对账失败降级，vault 仍可打开。
-                        unavailable = Some(e.to_string());
-                    }
-                }
+                pending = Some(PendingVaultReconcile {
+                    root: root_path.clone(),
+                    index: arc.clone(),
+                    docs: info.docs.clone(),
+                    sink: sink.clone(),
+                });
+                index = Some(arc);
+                watcher = Some(pending_watcher);
                 opened = (vault, info);
             }
             Err(e) if e.is_index_unavailable() => {
@@ -217,24 +254,24 @@ impl Session {
             }
         }
 
-        if let Some(s) = status {
-            sink(KernelEvent::IndexReady {
-                docs: s.docs,
-                blocks: s.blocks,
-            });
-        } else if let Some(reason) = &unavailable {
-            sink(KernelEvent::IndexError {
-                rel_path: String::new(),
-                message: reason.clone(),
-            });
-        }
-
+        // 先把状态落到 session：IPC 路径随后释锁并在锁外对账，此时 doc_read 需要
+        // vault root；依赖索引的读会被 index 锁挡住（B4 的边界）。
         self.vault = Some(vault);
         self.index = index;
         self.index_unavailable_reason = unavailable;
         self.watcher = watcher;
         self.self_writes = Some(self_writes);
-        Ok(info)
+
+        if pending.is_none() {
+            // 索引不可用：旧实现在此处发 IndexError；没有对账任务可跑。
+            if let Some(reason) = &self.index_unavailable_reason {
+                sink(KernelEvent::IndexError {
+                    rel_path: String::new(),
+                    message: reason.clone(),
+                });
+            }
+        }
+        Ok((info, pending))
     }
 
     pub fn vault(&self) -> Result<&VaultSession, CoreError> {
@@ -309,6 +346,12 @@ impl Session {
         Ok(full)
     }
 
+    /// `export.*` 长任务所需的最小状态（v0.12.11 / B4）：vault root + 事件汇。
+    /// IPC 在 session 锁内取它，随即释放锁；导出本体走 `export_doc_with`。
+    pub fn export_parts(&self) -> Result<(String, EventSink), CoreError> {
+        Ok((self.vault()?.root_string(), self.sink()))
+    }
+
     /// `export.docx` / `export.pdf` / `export.typst`（commands M3 冻结）。
     /// 导出输入是磁盘文本；vault 零写入（图片与 SVG 落临时目录，Drop 清理）；
     /// 成功发 `export.progress`（单调）与 `export.done`，失败不发 done。
@@ -320,15 +363,36 @@ impl Session {
         assets: Vec<crate::export::ExportAsset>,
         numbering: bool,
     ) -> Result<(String, String), CoreError> {
+        let root = self.vault()?.root_string();
+        Self::export_doc_with(
+            &root,
+            self.sink(),
+            rel_path,
+            dest,
+            format,
+            assets,
+            numbering,
+        )
+    }
+
+    /// 导出本体（v0.12.11 / B4）：只依赖 vault root 与事件汇，供 session 锁外执行；
+    /// `Session::export_doc` 与 IPC 长任务路径共用。
+    #[allow(clippy::too_many_arguments)]
+    pub fn export_doc_with(
+        root: &str,
+        sink: EventSink,
+        rel_path: &str,
+        dest: &str,
+        format: &str,
+        assets: Vec<crate::export::ExportAsset>,
+        numbering: bool,
+    ) -> Result<(String, String), CoreError> {
         if !matches!(format, "docx" | "pdf" | "typst") {
             return Err(CoreError::InvalidParams);
         }
-        let vault = self.vault()?;
-        let root = vault.root_string();
-        let root_path = Path::new(&root);
+        let root_path = Path::new(root);
         let dest_path = Self::validate_export_dest(root_path, dest, format)?;
-        let doc = vault.read_doc(rel_path)?;
-        let sink = self.sink();
+        let doc = crate::vault::read_doc(root, rel_path)?;
         // 临时目录守卫：任何返回路径都清理（含 Pandoc 校验失败）
         let res_dir = crate::export::ExportTempDir::new("iris-export")?;
         // 随包 Pandoc 版本校验（spec §2.8：失败显式 + 可执行修复指引）
@@ -1872,17 +1936,67 @@ pub fn doc_list_with(
 // （search / outline / backlinks）仍会等；本项解放的是不依赖索引的那批——文件树、
 // 文档读取、命令面板——它们恰好是首屏要的东西。
 
+/// v0.12.11 / B4：开库对账的待执行任务（`Session::open_vault_begin` 返回）。
+/// 字段不透明；调用方只需在 session 锁外交给 `run_open_vault_reconcile`。
+pub struct PendingVaultReconcile {
+    root: PathBuf,
+    index: Arc<Mutex<Indexer>>,
+    docs: Vec<crate::vault::DocMeta>,
+    sink: EventSink,
+}
+
+/// v0.12.11 / B4：在 session 锁外执行开库对账。仍持 index 锁跑 reconcile（依赖索引
+/// 的读在首开对账期间会等），但 `doc_read`/`file_list` 等只读不需要 index 的路径可用；
+/// 进度事件经转发线程 emit，不在 index 锁内调 sink。
+pub fn run_open_vault_reconcile(job: PendingVaultReconcile) -> Result<IndexStatus, String> {
+    let PendingVaultReconcile {
+        root,
+        index,
+        docs,
+        sink,
+    } = job;
+    iris_core_progress_forwarder(sink, |progress| {
+        let mut idx = index.lock().map_err(|_| "索引锁损坏".to_string())?;
+        idx.reconcile(&root, &docs, progress)
+            .map_err(|e| e.to_string())
+    })
+}
+
+fn iris_core_progress_forwarder<R>(
+    sink: EventSink,
+    run: impl FnOnce(&mut dyn FnMut(usize, usize)) -> R,
+) -> R {
+    crate::event::with_progress_forwarder(sink, run)
+}
+
 pub fn rebuild_index_with(
     index: &Arc<Mutex<Indexer>>,
     root: &str,
     sink: EventSink,
 ) -> Result<IndexStatus, CoreError> {
-    let mut progress = |done: usize, total: usize| {
-        sink(KernelEvent::IndexProgress { done, total });
+    // v0.12.11 / B4：按批释放 index 锁。
+    //
+    // v0.11.10 起 rebuild 已是 200 篇/事务 + rayon；但 `Indexer::rebuild` 全程持
+    // `Mutex<Indexer>`，期间任何依赖索引的读（search / outline / backlinks / view）
+    // 仍冻结。现在锁内只做 prepare / 每批 apply / finish，批间释放 index 锁并 emit
+    // 进度（emit 也不再发生在锁内）。
+    let root_path = Path::new(root);
+    let docs = {
+        let mut idx = lock_index(index)?;
+        idx.rebuild_prepare(root_path)?
     };
+    for chunk in docs.chunks(BATCH_FILES) {
+        let (done, total) = {
+            let mut idx = lock_index(index)?;
+            idx.rebuild_apply_chunk(root_path, chunk)?
+        };
+        if done.is_multiple_of(50) || done == total {
+            sink(KernelEvent::IndexProgress { done, total });
+        }
+    }
     let status = {
         let mut idx = lock_index(index)?;
-        idx.rebuild(Path::new(root), &mut progress)?
+        idx.rebuild_finish()?
     };
     sink(KernelEvent::IndexReady {
         docs: status.docs,
@@ -1899,13 +2013,12 @@ pub fn verify_index_with(
     root: &str,
     sink: EventSink,
 ) -> Result<IndexStatus, CoreError> {
-    let mut progress = |done: usize, total: usize| {
-        sink(KernelEvent::IndexProgress { done, total });
-    };
-    let status = {
+    // v0.12.11 / B4：verify 仍持 index 锁跑全量 hash 校验，但进度事件经转发线程
+    // emit，不在 index 锁内调 sink。
+    let status = crate::event::with_progress_forwarder(sink.clone(), |progress| {
         let mut idx = lock_index(index)?;
-        idx.verify_hashes(Path::new(root), &mut progress)?
-    };
+        idx.verify_hashes(Path::new(root), progress)
+    })?;
     sink(KernelEvent::IndexReady {
         docs: status.docs,
         blocks: status.blocks,
@@ -2534,6 +2647,95 @@ mod tests {
         let status = idx.reconcile(&root, &info.docs, &mut |_, _| {}).unwrap();
         assert_eq!(status.verified_docs, 1, "freeze 后重开对账不应重索引");
         drop(idx);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// v0.12.11 / B4：开库两段式——begin 之后 session 状态已可用（doc_read 可读），
+    /// 对账在锁外执行；open 对账的 IndexProgress 不在持锁调用线程上 emit。
+    #[test]
+    fn open_vault_begin_exposes_state_and_progress_off_lock_thread() {
+        let root = temp_vault();
+        let events: Arc<Mutex<Vec<(KernelEvent, std::thread::ThreadId)>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let events2 = events.clone();
+        let sink: crate::event::EventSink = Arc::new(move |ev| {
+            events2
+                .lock()
+                .unwrap()
+                .push((ev, std::thread::current().id()));
+        });
+        let mut session = Session::new();
+        session.attach_sink(sink);
+        let (info, pending) = session.open_vault_begin(root.to_str().unwrap()).unwrap();
+        assert_eq!(info.docs.len(), 1);
+        assert!(session.vault().is_ok(), "begin 后 vault 应可用");
+        let (index, root_str) = session.read_parts().unwrap();
+        assert!(index.is_some(), "begin 后 index 状态已挂上");
+        assert_eq!(
+            session.vault().unwrap().read_doc("a.md").unwrap().text,
+            "# a",
+            "对账前 doc_read 路径（只读 vault）应可用"
+        );
+        let _ = root_str;
+        let pending = pending.expect("索引可用时应有待对账任务");
+        let status = crate::session::run_open_vault_reconcile(pending).unwrap();
+        assert_eq!(status.docs, 1);
+        session.open_vault_finish(Ok(status));
+
+        let evs = events.lock().unwrap();
+        let progress: Vec<_> = evs
+            .iter()
+            .filter(|(e, _)| matches!(e, KernelEvent::IndexProgress { .. }))
+            .collect();
+        assert!(!progress.is_empty(), "应发 IndexProgress");
+        let caller = std::thread::current().id();
+        assert!(
+            progress.iter().all(|(_, tid)| *tid != caller),
+            "对账进度应由转发线程 emit，不得在持锁的调用线程上调 sink"
+        );
+        assert!(
+            evs.iter()
+                .any(|(e, _)| matches!(e, KernelEvent::IndexReady { .. })),
+            "finish 后应发 IndexReady"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// v0.12.11 / B4：`rebuild_index_with` 按批释放 index 锁——批间 emit 进度时
+    /// `try_lock` 成功；旧实现全程持锁时该断言失败。
+    #[test]
+    fn rebuild_index_with_releases_lock_between_batches() {
+        use crate::session::rebuild_index_with;
+        let root = std::env::temp_dir().join(format!("iris-rebuild-lock-{}", unique_suffix()));
+        fs::create_dir_all(&root).unwrap();
+        for i in 0..(crate::index::BATCH_FILES + 5) {
+            fs::write(
+                root.join(format!("d{i:04}.md")),
+                format!("# D{i}\n\n正文 {i}。\n"),
+            )
+            .unwrap();
+        }
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let (index, root_str) = session.read_parts().unwrap();
+        let index = index.unwrap();
+        let flags: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));
+        let flags2 = flags.clone();
+        let index2 = index.clone();
+        let sink: crate::event::EventSink = Arc::new(move |ev| {
+            if matches!(ev, KernelEvent::IndexProgress { .. }) {
+                flags2.lock().unwrap().push(index2.try_lock().is_ok());
+            }
+        });
+        let status = rebuild_index_with(&index, &root_str, sink).unwrap();
+        assert_eq!(status.docs, crate::index::BATCH_FILES + 5);
+        let flags = flags.lock().unwrap().clone();
+        assert!(!flags.is_empty(), "应收到 rebuild 进度事件");
+        assert!(
+            flags.iter().all(|f| *f),
+            "rebuild 进度必须在批间释放 index 锁之后 emit：try_lock 结果={flags:?}"
+        );
+        drop(session);
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -22,7 +22,7 @@ function cmd(
     shortcut: null,
     when: null,
     params: [],
-    cancelable: false,
+    cancelable: false, long_running: false,
   };
 }
 

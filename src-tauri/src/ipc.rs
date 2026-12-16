@@ -113,62 +113,138 @@ impl From<CoreError> for IpcError {
 }
 
 /// 同步执行入口：测试与异步包装共用。
-/// 长任务命令（v0.11.9）：在 session 锁外执行。
 ///
-/// 判据是「执行它需不需要 `&mut Session`」——`index.rebuild` / `index.verify` 只读
-/// root + index Arc + sink，不改 Session 任何字段。20k 重建实测 72s，此前那 72s 内
-/// 全部 IPC（含首屏要的 `doc_read` / `file_list` / `command_list`）都冻结在 session 锁上。
-///
-/// **S2「命令是唯一功能入口」不变**：这两个命令的 `when` 校验仍走注册表
-/// （`commands::registry()` + `when_satisfied`），IPC 只决定**怎么执行**，不决定
-/// 命令是否存在、是否可用。
-const LONG_OPS: [&str; 2] = ["index.rebuild", "index.verify"];
-
+/// v0.12.11 / B4（ADR-0049）：长任务由 `CommandDescriptor.long_running` 声明，IPC 不再
+/// 维护 `LONG_OPS` 名单。锁内只做 `when` 校验 + 取最小 parts（`index.rebuild/verify`
+/// 取索引句柄/root/sink，`export.*` 取 root/sink，`app.openVault` 只做 begin），随后
+/// 释放 session 锁执行慢工作：
+/// - `index.rebuild`：`rebuild_index_with` 按批拿 index 锁，批间释放（见 session.rs）；
+/// - `export.*`：Pandoc/Typst 在 session 锁外执行；
+/// - `app.openVault`：开库对账在 session 锁外执行，对账期间 `doc_read` 可用。
+/// 不为长任务引入 `&mut Session` 路径；锁作用域测试见 tests/lock_scope.rs 与本文件 tests。
 pub fn execute_request(
     state: &AppState,
     request: CommandRequest,
 ) -> Result<CommandResult, IpcError> {
     let context = request.context.unwrap_or(Value::Null);
-
-    if LONG_OPS.contains(&request.id.as_str()) {
-        // 锁内只取 parts 与两个 bool，随即释放。
-        let (parts, has_vault, has_index) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
-            (
-                session.long_op_parts(),
-                session.has_vault(),
-                session.has_index(),
-            )
+    let Some(desc) = commands::registry().iter().find(|d| d.id == request.id) else {
+        return Err(CoreError::InvalidCommand.into());
+    };
+    if !desc.long_running {
+        // 普通命令：写分发仍在 session 锁内（`commands::execute` 需要 `&mut Session`），
+        // 旧 watcher 的 join 移到锁外。
+        let (value, retired) = {
+            let mut session = state.session.lock().map_err(|_| lock_error())?;
+            let value = commands::execute(&mut session, &request.id, request.params, &context)?;
+            (value, session.take_retired_watchers())
         };
-        // 注册表校验（S2）：未注册 → InvalidCommand；when 不满足 → Unavailable。
-        let Some(desc) = commands::registry().iter().find(|d| d.id == request.id) else {
-            return Err(CoreError::InvalidCommand.into());
-        };
-        if !commands::when_satisfied(desc.when, has_vault, has_index, &context) {
-            return Err(CoreError::Unavailable.into());
-        }
-        let (index, root, sink) = parts?;
-        let status = match request.id.as_str() {
-            "index.rebuild" => iris_core::session::rebuild_index_with(&index, &root, sink),
-            _ => iris_core::session::verify_index_with(&index, &root, sink),
-        }?;
+        drop(retired);
         return Ok(CommandResult {
             ok: true,
-            value: Some(
-                serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))?,
-            ),
+            value: Some(value),
         });
     }
 
-    // v0.11.9：写分发仍在 session 锁内（`commands::execute` 需要 `&mut Session`），但旧
-    // watcher 的 join 必须移到锁外——`open_vault` 只置停止位并把 handle 交给
-    // `take_retired_watchers`，这里取出来后随返回值一起 drop（那时已不持锁）。
-    let (value, retired) = {
+    enum LongAction {
+        IndexRebuild(
+            Arc<Mutex<iris_core::index::Indexer>>,
+            String,
+            iris_core::event::EventSink,
+        ),
+        IndexVerify(
+            Arc<Mutex<iris_core::index::Indexer>>,
+            String,
+            iris_core::event::EventSink,
+        ),
+        Export {
+            root: String,
+            sink: iris_core::event::EventSink,
+            args: commands::ExportArgs,
+        },
+        OpenVault {
+            info: iris_core::vault::VaultInfo,
+            pending: Option<iris_core::session::PendingVaultReconcile>,
+        },
+    }
+
+    // 锁内：when 校验 + 取 parts（或 openVault 的 begin）。任何错误也在锁外返回，
+    // 旧 watcher handle 在锁外 drop/join。
+    let (action_res, retired) = {
         let mut session = state.session.lock().map_err(|_| lock_error())?;
-        let value = commands::execute(&mut session, &request.id, request.params, &context)?;
-        (value, session.take_retired_watchers())
+        let has_vault = session.has_vault();
+        let has_index = session.has_index();
+        let res: Result<LongAction, CoreError> =
+            if !commands::when_satisfied(desc.when, has_vault, has_index, &context) {
+                Err(CoreError::Unavailable)
+            } else {
+                match request.id.as_str() {
+                    "index.rebuild" => {
+                        let (index, root, sink) = session.long_op_parts()?;
+                        Ok(LongAction::IndexRebuild(index, root, sink))
+                    }
+                    "index.verify" => {
+                        let (index, root, sink) = session.long_op_parts()?;
+                        Ok(LongAction::IndexVerify(index, root, sink))
+                    }
+                    "export.docx" | "export.pdf" | "export.typst" => {
+                        let (root, sink) = session.export_parts()?;
+                        let args = commands::export_args(&request.params)?;
+                        Ok(LongAction::Export { root, sink, args })
+                    }
+                    "app.openVault" => {
+                        let path = request
+                            .params
+                            .get("path")
+                            .and_then(Value::as_str)
+                            .ok_or(CoreError::InvalidParams)?;
+                        let (info, pending) = session.open_vault_begin(path)?;
+                        Ok(LongAction::OpenVault { info, pending })
+                    }
+                    other => Err(CoreError::Internal(format!(
+                        "long_running 命令未接入锁外分派：{other}"
+                    ))),
+                }
+            };
+        (res, session.take_retired_watchers())
     };
     drop(retired);
+    let action = action_res.map_err(IpcError::from)?;
+
+    let value = match action {
+        LongAction::IndexRebuild(index, root, sink) => {
+            let status = iris_core::session::rebuild_index_with(&index, &root, sink)?;
+            serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))?
+        }
+        LongAction::IndexVerify(index, root, sink) => {
+            let status = iris_core::session::verify_index_with(&index, &root, sink)?;
+            serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))?
+        }
+        LongAction::Export { root, sink, args } => {
+            let format = request.id.rsplit('.').next().unwrap_or_default();
+            let (path, format) = iris_core::session::Session::export_doc_with(
+                &root,
+                sink,
+                &args.doc,
+                &args.dest,
+                format,
+                args.assets,
+                args.numbering,
+            )?;
+            serde_json::json!({ "path": path, "format": format })
+        }
+        LongAction::OpenVault { info, pending } => {
+            if let Some(job) = pending {
+                let result = iris_core::session::run_open_vault_reconcile(job);
+                let retired2 = {
+                    let mut session = state.session.lock().map_err(|_| lock_error())?;
+                    session.open_vault_finish(result);
+                    session.take_retired_watchers()
+                };
+                drop(retired2);
+            }
+            serde_json::to_value(&info).map_err(|e| CoreError::Internal(e.to_string()))?
+        }
+    };
     Ok(CommandResult {
         ok: true,
         value: Some(value),
@@ -858,6 +934,7 @@ mod tests {
         AppState, CommandRequest, CommandResult, IpcError, execute_request, read_doc_request,
     };
     use iris_core::error::CoreError;
+    use std::sync::Arc;
     use ts_rs::TS;
 
     #[test]
@@ -1053,5 +1130,161 @@ mod tests {
                 "capabilities 不应包含 {forbidden}"
             );
         }
+    }
+
+    fn temp_docs_vault(tag: &str, docs: usize) -> std::path::PathBuf {
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "iris-b4-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        for i in 0..docs {
+            std::fs::write(
+                root.join(format!("doc{i:04}.md")),
+                format!("# doc{i}\n\nB4 body {i}\n"),
+            )
+            .unwrap();
+        }
+        root
+    }
+
+    /// v0.12.11 / B4：`app.openVault` 的开库对账在 session 锁外执行——
+    /// 对账进度 sink 故意阻塞时，`doc_read` 仍须在锁外完成（旧实现持 session 锁对账会卡住）。
+    #[test]
+    fn open_vault_reconcile_does_not_block_doc_read() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let root = temp_docs_vault("open", 60);
+        let state = AppState::default();
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        let first = Arc::new(AtomicBool::new(true));
+        state
+            .session
+            .lock()
+            .unwrap()
+            .attach_sink(Arc::new(move |ev| {
+                if matches!(ev, iris_core::event::KernelEvent::IndexProgress { .. })
+                    && first.swap(false, Ordering::SeqCst)
+                {
+                    let _ = started_tx.send(());
+                    let _ = release_rx.lock().unwrap().recv();
+                }
+            }));
+        let state2 = state.clone();
+        let path = root.to_string_lossy().to_string();
+        let opener = std::thread::spawn(move || {
+            execute_request(
+                &state2,
+                CommandRequest {
+                    id: "app.openVault".into(),
+                    params: serde_json::json!({ "path": path }),
+                    context: None,
+                },
+            )
+        });
+        started_rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("openVault 应发出 IndexProgress");
+        // 此刻 sink 在进度转发线程上阻塞；openVault 已释放 session 锁。
+        let (doc_tx, doc_rx) = mpsc::channel();
+        let state3 = state.clone();
+        let reader = std::thread::spawn(move || {
+            let _ = doc_tx.send(read_doc_request(&state3, "doc0000.md"));
+        });
+        let doc_res = doc_rx.recv_timeout(Duration::from_secs(4));
+        let _ = release_tx.send(());
+        drop(release_tx);
+        let joined = opener.join().unwrap();
+        reader.join().unwrap();
+        match doc_res {
+            Ok(Ok(doc)) => assert!(doc.text.contains("B4 body 0"), "{}", doc.text),
+            Ok(Err(e)) => panic!("doc_read 失败：{e:?}"),
+            Err(_) => panic!("openVault 对账阻塞了 doc_read（4s 内未返回）"),
+        }
+        assert!(joined.is_ok(), "openVault 应成功：{joined:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// v0.12.11 / B4：`export.*` 在 session 锁外执行——导出进度 sink 阻塞时
+    /// `doc_read` 仍可完成（旧实现 `commands::execute` 持 session 锁跑 Pandoc/Typst）。
+    #[test]
+    fn export_runs_outside_session_lock() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let root = temp_docs_vault("export", 1);
+        let state = AppState::default();
+        execute_request(
+            &state,
+            CommandRequest {
+                id: "app.openVault".into(),
+                params: serde_json::json!({ "path": root.to_string_lossy() }),
+                context: None,
+            },
+        )
+        .unwrap();
+        let dest = std::env::temp_dir().join(format!(
+            "iris-b4-export-{}-{}.typst",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        let first = Arc::new(AtomicBool::new(true));
+        state
+            .session
+            .lock()
+            .unwrap()
+            .attach_sink(Arc::new(move |ev| {
+                if matches!(ev, iris_core::event::KernelEvent::ExportProgress { .. })
+                    && first.swap(false, Ordering::SeqCst)
+                {
+                    let _ = started_tx.send(());
+                    let _ = release_rx.lock().unwrap().recv();
+                }
+            }));
+        let state2 = state.clone();
+        let dest_string = dest.to_string_lossy().to_string();
+        let exporter = std::thread::spawn(move || {
+            execute_request(
+                &state2,
+                CommandRequest {
+                    id: "export.typst".into(),
+                    params: serde_json::json!({ "doc": "doc0000.md", "dest": dest_string }),
+                    context: None,
+                },
+            )
+        });
+        started_rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("export 应发出 ExportProgress");
+        let (doc_tx, doc_rx) = mpsc::channel();
+        let state3 = state.clone();
+        let reader = std::thread::spawn(move || {
+            let _ = doc_tx.send(read_doc_request(&state3, "doc0000.md"));
+        });
+        let doc_res = doc_rx.recv_timeout(Duration::from_secs(4));
+        let _ = release_tx.send(());
+        drop(release_tx);
+        let joined = exporter.join().unwrap();
+        reader.join().unwrap();
+        match doc_res {
+            Ok(Ok(doc)) => assert!(doc.text.contains("B4 body 0")),
+            Ok(Err(e)) => panic!("doc_read 失败：{e:?}"),
+            Err(_) => panic!("export 阻塞了 doc_read（4s 内未返回）"),
+        }
+        assert!(joined.is_ok(), "export.typst 应成功：{joined:?}");
+        assert!(dest.is_file(), "应生成 .typst 文件");
+        let _ = std::fs::remove_file(&dest);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

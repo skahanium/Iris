@@ -3231,6 +3231,219 @@
         "masks": [],
         "diagnostics": []
       }
+    },
+    {
+      "name": "footnote-empty-first-tail-word",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 10,
+            "start_utf16": 0,
+            "end_utf16": 6,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "footnote",
+            "start_byte": 6,
+            "end_byte": 10,
+            "start_utf16": 2,
+            "end_utf16": 6,
+            "owner": null,
+            "payload": {
+              "type": "footnote",
+              "label": "n",
+              "kind": "reference",
+              "number": 1
+            }
+          },
+          {
+            "id": "footnote",
+            "start_byte": 12,
+            "end_byte": 17,
+            "start_utf16": 8,
+            "end_utf16": 13,
+            "owner": null,
+            "payload": {
+              "type": "footnote",
+              "label": "n",
+              "kind": "definition",
+              "number": 1
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 21,
+            "end_byte": 27,
+            "start_utf16": 17,
+            "end_utf16": 19,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "footnote-empty-first-tail-text",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 10,
+            "start_utf16": 0,
+            "end_utf16": 6,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "footnote",
+            "start_byte": 6,
+            "end_byte": 10,
+            "start_utf16": 2,
+            "end_utf16": 6,
+            "owner": null,
+            "payload": {
+              "type": "footnote",
+              "label": "n",
+              "kind": "reference",
+              "number": 1
+            }
+          },
+          {
+            "id": "footnote",
+            "start_byte": 12,
+            "end_byte": 17,
+            "start_utf16": 8,
+            "end_utf16": 13,
+            "owner": null,
+            "payload": {
+              "type": "footnote",
+              "label": "n",
+              "kind": "definition",
+              "number": 1
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 21,
+            "end_byte": 34,
+            "start_utf16": 17,
+            "end_utf16": 22,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "footnote-ordered-list-tail",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "paragraph",
+            "start_byte": 0,
+            "end_byte": 10,
+            "start_utf16": 0,
+            "end_utf16": 6,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "footnote",
+            "start_byte": 6,
+            "end_byte": 10,
+            "start_utf16": 2,
+            "end_utf16": 6,
+            "owner": null,
+            "payload": {
+              "type": "footnote",
+              "label": "n",
+              "kind": "reference",
+              "number": 1
+            }
+          },
+          {
+            "id": "footnote",
+            "start_byte": 12,
+            "end_byte": 27,
+            "start_utf16": 8,
+            "end_utf16": 19,
+            "owner": null,
+            "payload": {
+              "type": "footnote",
+              "label": "n",
+              "kind": "definition",
+              "number": 1
+            }
+          },
+          {
+            "id": "list_ordered",
+            "start_byte": 18,
+            "end_byte": 27,
+            "start_utf16": 14,
+            "end_utf16": 19,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 21,
+            "end_byte": 27,
+            "start_utf16": 17,
+            "end_utf16": 19,
+            "owner": 3,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "list_ordered",
+            "start_byte": 31,
+            "end_byte": 40,
+            "start_utf16": 23,
+            "end_utf16": 28,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "paragraph",
+            "start_byte": 34,
+            "end_byte": 40,
+            "start_utf16": 26,
+            "end_utf16": 28,
+            "owner": 5,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
     }
   ]
 }

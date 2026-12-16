@@ -18,4 +18,9 @@ params: Array<ParamSpec>,
 /**
  * 是否可取消（M0 全部 false；S11 起 API 全异步可取消）
  */
-cancelable: boolean, };
+cancelable: boolean, 
+/**
+ * 长任务执行元数据（v0.12.11 / B4 / ADR-0049）：`true` 表示该命令的慢工作
+ * 可在 session 锁外执行（IPC 只按本字段分派，不再维护 `LONG_OPS` 名单）。
+ */
+long_running: boolean, };
