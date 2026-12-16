@@ -455,7 +455,7 @@ columns: [title, authors, year, rating, status]
 | 单文档属性读取 | P95 < 16ms（2k 笔记 vault；M1b 起记录，不判缺陷） |
 
 - 输入延迟口径：keydown 到下一帧（requestAnimationFrame）；与 16ms 帧预算分开测量，不能互相替代。
-- **帧预算当前无任何测量**（v0.11.4 订正）：全仓没有 keydown→paint 的采样。v0.11.0 曾加 `assert p95 < 16`，但它拿**输入延迟**（keydown→rAF）冒充帧预算（keydown→paint）——正是本条禁止的互相替代；v0.11.3 已移除该断言。本表头此前写「M4 为发布门」，与同节回归规则「目标线项只记录趋势，不阻断」自相矛盾，现统一为后者。缺口登记于 [debt.md](debt.md)。
+- **帧预算测量（v0.12.11 起）**：`scripts/perf-gui.sh` 以 Event Timing API（`name=keydown` 的 `event` entry `duration`）采样 keydown→paint，输出 `paint_p95_ms`；`durationThreshold=16ms`（规范最小值）只上报 ≥16ms 的交互，故它是有下限的趋势值、不是全量分布，且 `--strict` 不判它（目标线只记录趋势）。macOS release 基线见 [v0.12.11/perf-gui.txt](m5/evidence/v0.12.11/perf-gui.txt)。历史：v0.11.4 曾订正「全仓无任何测量」；v0.11.0 的 `assert p95 < 16` 曾拿**输入延迟**（keydown→rAF）冒充帧预算并于 v0.11.3 移除——本条始终禁止互相替代；`keydown→rAF` 与 `frame_proxy`（double-rAF）都不得冒充 paint。缺口记录见 [debt.md](debt.md)（B40 已关闭）。
 - 基准机：macOS（M1 级）与 Windows（v1.1 前指定），见 [platforms.md](platforms.md) §5。
 - 测量：release 构建 + 固定基准脚本（`crates/iris-core/benches/m0.rs`），每次发布记录分平台数值。
 - 口径：
