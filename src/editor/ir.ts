@@ -780,7 +780,7 @@ class Builder {
         const baseIndex = this.constructs.length;
         for (const c of model.constructs) {
           let start = tailStart + c.start_utf16;
-          let end = tailStart + c.end_utf16;
+          const end = tailStart + c.end_utf16;
           if (c.id === "list_bullet" || c.id === "list_ordered") {
             while (start < end && (this.base[start] === " " || this.base[start] === "\t")) {
               start += 1;
