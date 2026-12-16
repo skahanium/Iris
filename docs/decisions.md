@@ -975,3 +975,16 @@
 - 后果：正面是保持文本编辑器可靠性与省电，避免为 GPU 而 GPU；负面是暂不获得“GPU 深度利用”的潜力，未来图谱/PDF 预览需另立批次。可逆性：边界是“默认不做”，出现真实场景即按 P2 触发重评。
 - **v0.12.12 B5 澄清（P1 落地口径）**：宽度过渡**只保留侧栏收起**（`App.module.css` 的 `.sidebar`）——它是离散用户动作、必须真实布局变宽；两条进度条（StatusBar / ExportDialog）改 `transform: scaleX`。`content-visibility` 只保留既有的 BoardPane 卡片（真实长卡片流）；BacklinksPanel 行候选**测量后不加**（见 [v0.12.12/result.md](m5/evidence/v0.12.12/result.md)）。零全局 `will-change`/`backdrop-filter`，CM6 编辑器不加 `contain:paint`。
 - 参考（外部资料，2025–2026）：[WebKit Features in Safari 26.0](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/)；[Microsoft WebView2 browser flags](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/webview-features-flags)；[Tauri config reference](https://tauri.app/reference/config/)。
+
+## ADR-0051 · GFM 外部符合度 oracle 降级为延后项
+
+- 日期：2026-12-16
+- 状态：接受（v0.12.14 起；修订 [ADR-0043](decisions.md) 决定 8 的外部 oracle 承诺）
+- 背景：ADR-0043 决定 8 承诺用外部 GFM 符合度语料（13 类块级 oracle）看守语法符合度。M5.5 B6 复核时确认：该语料需要持续跟随 GFM 规范与 CC-BY-SA 授权语料维护，而 Iris 已用「固定夹具 + 内核自生成 expected + 注册表完备性门禁 + 双侧 IR 对拍」覆盖了本项目实际使用的语法面；继续承诺外部 oracle 等于在没有第二维护者的情况下挂一个不会兑现的验收项。
+- 选项：
+  - A. 按原承诺引入 13 类外部 oracle 并纳入 28 步门禁：维护成本与授权风险都由单人承担，且与固定夹具大量重复；否决。
+  - B. 保留承诺但把「未做」写成含糊的「后续」：债务表会失真（看起来像已排期）；否决。
+  - C. 明确降级为延后项：把现有覆盖写实（固定夹具 / 注册表完备性 / 双侧对拍），外部 oracle 记为延后并给出四元组与触发条件；选定。
+- 决定：C。外部 13 类块级 oracle **延后**；不伪造覆盖报告，现有门禁继续承担符合度看守。
+- 四元组（延后登记）：**理由**——单人维护 ROI 低、与固定夹具重复、授权语料需持续跟踪规范；**代价收益**——放弃「第三方独立看守」，换取把 B6 的时间盒用在呈现正确性（A50–A52 / C29）等确定缺口上；**可观测触发**——出现第二维护者，或出现 GFM 升级争议（lezer / comrak 行为差异无法由固定夹具判定）；**复核点**——B7（v0.12.16）阶段验收时复核一次。
+- 后果：债务 A54 状态由「B6 降级」改为「延后（ADR-0051）」；28 步门禁不变。可逆性：触发条件出现时按新批次引入，范围即 13 类块级 oracle。
