@@ -67,6 +67,52 @@ describe("DocEditor", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  // v0.12.12 / A69：editorText 曾是第二真相——外部重载文本与旧 prop 等值时，
+  // 只比 text 的换文 effect 会跳过，缓冲保留用户输入；docRevision 令牌补上这一维。
+  it("等值文本 + docRevision 递增仍整块替换；同 text 同 revision 不清用户输入", async () => {
+    let view: EditorView | null = null;
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <DocEditor
+        text="同文"
+        docRevision={0}
+        onChange={onChange}
+        onReady={(v) => {
+          view = v;
+        }}
+      />,
+    );
+    await waitFor(() => expect(view).not.toBeNull());
+    act(() => {
+      view!.dispatch({ changes: { from: 0, insert: "用户改的" } });
+    });
+    expect(view!.state.doc.toString()).toBe("用户改的同文");
+    onChange.mockClear();
+    rerender(
+      <DocEditor
+        text="同文"
+        docRevision={0}
+        onChange={onChange}
+        onReady={(v) => {
+          view = v;
+        }}
+      />,
+    );
+    expect(view!.state.doc.toString()).toBe("用户改的同文");
+    rerender(
+      <DocEditor
+        text="同文"
+        docRevision={1}
+        onChange={onChange}
+        onReady={(v) => {
+          view = v;
+        }}
+      />,
+    );
+    expect(view!.state.doc.toString()).toBe("同文");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("程序化换文不进入撤销栈", async () => {
     let view: EditorView | null = null;
     const onChange = vi.fn();

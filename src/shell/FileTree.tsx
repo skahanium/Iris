@@ -140,7 +140,7 @@ function messageOf(error: unknown): string {
 }
 
 /** 单窗格递归树：文件夹与其下文件同级，层级只由缩进表达（v0.9.0）。 */
-export function FileTree({
+function FileTreeImpl({
   entries,
   folders = [],
   warnings,
@@ -1302,6 +1302,9 @@ export function FileTree({
     }
   }
 }
+
+export const FileTree = memo(FileTreeImpl);
+FileTree.displayName = "FileTree";
 
 const FolderRow = memo(function FolderRow({
   id,

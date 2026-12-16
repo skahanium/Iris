@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
 import {
   act,
   cleanup,
@@ -10,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { linkViews } from "../editor/linkViews";
+import { danglingLinks, invalidLinks, missingAssets } from "../editor/linkDisplay";
 
 const h = vi.hoisted(() => {
   type FakeStatus = {
@@ -1966,5 +1968,323 @@ describe("C5 命令分支回归", () => {
     );
     // 宿主副作用：进入专注模式后状态栏不再渲染。
     await waitFor(() => expect(screen.queryByText("专注模式")).toBeTruthy());
+  });
+});
+
+describe("B5 A · 大纲偏移下沉（选区不再重渲染 App 外壳）", () => {
+  async function mountProfiled() {
+    const commits: number[] = [];
+    render(
+      <Profiler
+        id="app-shell"
+        onRender={(_id, _phase, actualDuration) => commits.push(actualDuration)}
+      >
+        <App />
+      </Profiler>,
+    );
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    await screen.findByTitle("a.md");
+    fireEvent.click(screen.getByTitle("a.md"));
+    await waitFor(() => expect(h.instances).toHaveLength(1));
+    await waitFor(() => expect(document.querySelector('[data-nav-lock="idle"]')).toBeTruthy());
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    return { commits, view: view! };
+  }
+
+  it("面板关闭时，选区变化不触发 App 重渲染", async () => {
+    const { commits, view } = await mountProfiled();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    commits.length = 0;
+    for (const anchor of [1, 2, 3]) {
+      view.dispatch({ selection: { anchor } });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    if (process.env.IRIS_B5_PROFILE === "1") {
+      console.log("B5_A_RENDER_COUNT_AFTER", commits.length);
+    }
+    expect(commits).toEqual([]);
+  });
+
+  it("大纲 tab 打开时高亮随选区更新，但 App 外壳仍不重渲染", async () => {
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "# 一\n\n正文段落\n\n## 二\n\n更多正文\n",
+    });
+    h.outline.mockResolvedValue([
+      { level: 1, text: "一", block_id: null, address: "#1/¶1", start_utf16: 0 },
+      { level: 2, text: "二", block_id: "e2e2e", address: "#2/¶1", start_utf16: 14 },
+    ]);
+    const { commits, view } = await mountProfiled();
+    fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "大纲" }));
+    await screen.findByRole("button", { name: "跳转到 二" });
+    // 打开大纲时用当前选区（文首）初始化高亮——此前只在后续选区变化才有值。
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "跳转到 一" }).getAttribute("data-current")).toBe(
+        "true",
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    commits.length = 0;
+    view.dispatch({ selection: { anchor: 14 } });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "跳转到 二" }).getAttribute("data-current")).toBe(
+        "true",
+      ),
+    );
+    // 注：React.Profiler 量的是整棵子树；大纲自身因 store 通知而重渲染是预期的，
+    // 故这里只断言高亮行为；「App 外壳不因选区重渲染」由上面面板关闭用例（该子树
+    // 此时无任何后代会更新）与 App.tsx 只写 store 不 setState 共同锁定。
+    expect(commits.length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("B5 E · A69 docRevision：editorText 不再是第二真相", () => {
+  it("外部重载文本与旧 prop 等值：仍替换被改脏的缓冲", async () => {
+    const coordinator = await mountWithDoc();
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    act(() => {
+      view!.dispatch({ changes: { from: 0, insert: "!" } });
+    });
+    await waitFor(() => expect(coordinator.getLatestText()).toBe("!hello"));
+    // 模拟磁盘可被采纳（例如冲突已解决后）：缓冲 != editorText，但磁盘文本 == editorText。
+    coordinator.dirty = false;
+    h.readDoc.mockResolvedValue({ ...docContent, text: "hello", hash: "h-disk-same" });
+    await act(async () => {
+      await h.emit("doc.changed", { relPath: "a.md", change: "modified" });
+    });
+    await waitFor(() => expect(coordinator.getLatestText()).toBe("hello"));
+    await waitFor(() => expect(view!.state.doc.toString()).toBe("hello"));
+    expect(coordinator.getStatus().baselineHash).toBe("h-disk-same");
+  });
+
+  it("视图源码模式编辑后返回表格：ViewPane 拿到最新缓冲文本", async () => {
+    const viewText =
+      '---\ntype: view\nname: 文献库\nlayout: table\n---\n# 文献库\n\n```iris\nwhere: type = "source"\nsort: rating desc\ncolumns: [title, rating]\n```\n\n评分 ≥4 的文献。\n';
+    h.fileList.mockResolvedValue({
+      entries: [{ rel_path: "文献库.md", kind: "md", size: 10 }],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "文献库.md"
+        ? {
+            rel_path: "文献库.md",
+            text: viewText,
+            hash: "hv",
+            mtime_ms: 0,
+            original_line_ending: "lf",
+          }
+        : { ...docContent, rel_path: path },
+    );
+    h.viewsList.mockResolvedValue([{ path: "文献库.md", name: "文献库", layout: "table" }]);
+    h.viewQuery.mockResolvedValue({
+      name: "文献库",
+      layout: "table",
+      group: null,
+      columns: ["title", "rating"],
+      rows: [{ path: "lit-000.md", fields: { title: "注意力机制", rating: 5 } }],
+      errors: [],
+      warnings: [],
+      truncated: false,
+    });
+
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    fireEvent.click(await screen.findByTitle("文献库（table）"));
+    await waitFor(() => expect(h.viewQuery).toHaveBeenCalledWith("文献库.md"));
+    await screen.findByRole("table");
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑源码" }));
+    expect(await screen.findByText(/正在编辑视图源码/)).toBeTruthy();
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    const before = view!.state.doc.toString();
+    const from = before.indexOf("评分 ≥4 的文献。");
+    expect(from).toBeGreaterThanOrEqual(0);
+    act(() => {
+      view!.dispatch({
+        changes: { from, to: from + "评分 ≥4 的文献。".length, insert: "评分 ≥5 的文献。" },
+      });
+    });
+    await waitFor(() => expect(view!.state.doc.toString()).toContain("评分 ≥5 的文献。"));
+
+    fireEvent.click(screen.getByRole("button", { name: "返回表格" }));
+    await screen.findByRole("table");
+    // 若 returnToView 仍拿旧的 editorText，ViewPane 会显示「≥4」而非新缓冲里的「≥5」。
+    expect(await screen.findByText("评分 ≥5 的文献。")).toBeTruthy();
+    expect(screen.queryByText("评分 ≥4 的文献。")).toBeNull();
+  });
+});
+
+describe("B5 F · A70 异步 attachDoc 的会话复检", () => {
+  type Gate<T> = { promise: Promise<T>; resolve: (value: T) => void };
+  function gate<T>(): Gate<T> {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  it("冻结当前块在途时切到 b.md：a 的迟到结果不切回（A70）", async () => {
+    h.fileList.mockResolvedValue({
+      entries: [
+        { rel_path: "a.md", kind: "md", size: 5 },
+        { rel_path: "b.md", kind: "md", size: 4 },
+      ],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "b.md"
+        ? { rel_path: "b.md", text: "beta", hash: "hb", mtime_ms: 0, original_line_ending: "lf" }
+        : { ...docContent },
+    );
+    h.blockAt.mockResolvedValue({
+      doc: "a.md",
+      address: "#1/¶1",
+      block_id: null,
+      kind: "paragraph",
+      start_byte: 0,
+      end_byte: 5,
+      start_utf16: 0,
+      end_utf16: 5,
+      text: "hello",
+    });
+    const freeze = gate<{ block_id: string }>();
+    const original = h.executeCommand.getMockImplementation()!;
+    h.executeCommand.mockImplementation(async (id: string, params: unknown, ctx: unknown) => {
+      if (id === "block.freeze") return await freeze.promise;
+      return original(id, params, ctx);
+    });
+
+    const coordinatorA = await mountWithDoc();
+    await openPalette();
+    fireEvent.click(screen.getByText(/内部命令（\d+）/));
+    fireEvent.click(screen.getByText("冻结当前块"));
+    await waitFor(() =>
+      expect(h.executeCommand.mock.calls.some(([id]) => id === "block.freeze")).toBe(true),
+    );
+
+    // 冻结在途 → 用户切到 b.md
+    fireEvent.click(await screen.findByTitle("b.md"));
+    await waitFor(() => expect(h.instances).toHaveLength(2));
+    const coordinatorB = h.instances[1];
+    await waitFor(() => expect(coordinatorB.getLatestText()).toBe("beta"));
+
+    await act(async () => {
+      freeze.resolve({ block_id: "abc12" });
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /b\.md/ }).getAttribute("aria-selected")).toBe("true"),
+    );
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view?.state.doc.toString()).toBe("beta");
+    expect(coordinatorB.disposed).toBe(false);
+    expect(h.instances).toHaveLength(2);
+    expect(coordinatorA.disposed).toBe(true);
+    // 写操作本身已落盘/有成功提示；只是不碰 UI 活动文档。
+    expect(h.executeCommand.mock.calls.some(([id]) => id === "block.freeze")).toBe(true);
+  });
+
+  it("属性写回在途时切到 b.md：迟到的 attachDoc 不切回 a（A70）", async () => {
+    h.fileList.mockResolvedValue({
+      entries: [
+        { rel_path: "a.md", kind: "md", size: 5 },
+        { rel_path: "b.md", kind: "md", size: 4 },
+      ],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "b.md"
+        ? { rel_path: "b.md", text: "beta", hash: "hb", mtime_ms: 0, original_line_ending: "lf" }
+        : { ...docContent },
+    );
+    let captured: { attachDoc: (path: string, text: string, hash: string) => void } | null = null;
+    const write = gate<{ hash: string; key: string; value: unknown }>();
+    h.setPropertyAndSync.mockImplementationOnce((opts: { attachDoc: (p: string, t: string, h: string) => void }) => {
+      captured = opts;
+      return write.promise;
+    });
+
+    await mountWithDoc();
+    fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+    await screen.findByRole("tab", { name: "属性" });
+    fireEvent.click(screen.getByRole("tab", { name: "属性" }));
+    const title = await screen.findByLabelText("标题");
+    fireEvent.change(title, { target: { value: "新标题" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalled());
+
+    fireEvent.click(await screen.findByTitle("b.md"));
+    await waitFor(() => expect(h.instances).toHaveLength(2));
+    const coordinatorB = h.instances[1];
+    await waitFor(() => expect(coordinatorB.getLatestText()).toBe("beta"));
+
+    await act(async () => {
+      // 真实 setPropertyAndSync 在 await 后回调 attachDoc；此时会话已变成 b.md。
+      captured!.attachDoc("a.md", "stale text from a", "h-stale");
+      write.resolve({ hash: "h-stale", key: "title", value: "新标题" });
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /b\.md/ }).getAttribute("aria-selected")).toBe("true"),
+    );
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view?.state.doc.toString()).toBe("beta");
+    expect(coordinatorB.disposed).toBe(false);
+    expect(h.instances).toHaveLength(2);
+  });
+});
+
+describe("B5 C · 链接派生数据引用稳定", () => {
+  it("links.changed 后数据未变：四个链接 facet 的引用全部保持", async () => {
+    h.linksForSource.mockResolvedValue([
+      {
+        source_doc: "a.md",
+        source_block: "#1/¶1",
+        source_text: "见 [历史快照](missing.md)。",
+        target_doc: "missing.md",
+        target_block: null,
+        kind: "doc",
+        raw: "[历史快照](missing.md)",
+        snapshot: "历史快照",
+        status: "dangling",
+      },
+    ]);
+    h.missingAssets.mockResolvedValue([{ raw: "![](asset.png)", path: "asset.png" }]);
+    h.invalidLinks.mockResolvedValue([{ raw: "[逃逸](../out.md)", path: "../out.md" }]);
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "见 [历史快照](missing.md) 与 ![](asset.png) 与 [逃逸](../out.md)。",
+    });
+    await mountWithDoc();
+    await waitFor(() =>
+      expect(document.querySelector(".cm-link-dangling-note")?.textContent).toBe("目标已删除"),
+    );
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    const before = {
+      views: view!.state.facet(linkViews),
+      dangling: view!.state.facet(danglingLinks),
+      missing: view!.state.facet(missingAssets),
+      invalid: view!.state.facet(invalidLinks),
+    };
+    await act(async () => {
+      await h.emit("links.changed", { relPath: "a.md" });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(view!.state.facet(linkViews)).toBe(before.views);
+    expect(view!.state.facet(danglingLinks)).toBe(before.dangling);
+    expect(view!.state.facet(missingAssets)).toBe(before.missing);
+    expect(view!.state.facet(invalidLinks)).toBe(before.invalid);
   });
 });

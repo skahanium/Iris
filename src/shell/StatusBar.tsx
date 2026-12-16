@@ -110,7 +110,9 @@ export function StatusBar({
                 >
                   <span
                     className={styles.indexFill}
-                    style={{ width: `${Math.round((index.done / index.total) * 100)}%` }}
+                    style={{
+                      transform: `scaleX(${Math.round((index.done / index.total) * 100) / 100})`,
+                    }}
                   />
                 </span>
               )}

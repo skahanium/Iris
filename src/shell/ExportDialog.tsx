@@ -388,7 +388,7 @@ export function ExportDialog({
             aria-valuenow={pct}
             aria-valuetext={`${phaseText} ${pct}%`}
           >
-            <div className={styles.progressFill} style={{ width: `${pct}%` }} />
+            <div className={styles.progressFill} style={{ transform: `scaleX(${pct / 100})` }} />
           </div>
           <div className={styles.actions}>
             {/* 取消 = 关闭浮层、任务继续（commands.md M3 冻结）；副文案说明任务不会中止 */}

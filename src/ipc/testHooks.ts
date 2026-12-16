@@ -24,20 +24,29 @@ export interface TestConfig {
   export_drive?: string | null;
 }
 
-/** 测试构建专用；未启用 IRIS_TEST_HOOK=1 时返回 null。 */
+// v0.12.12 / B5-G：前端唯一门。Rust 侧 test_hook_enabled（debug/perf-probe + IRIS_TEST_HOOK=1）
+// 仍是真门；这里再加一道模块级开关，`testMarker` 不再依赖每个调用点记得写 `?.hook` 检查。
+// 未调用过成功的 testConfig(hook=true) 前，testMarker 连 invoke 都不发（零 IPC 噪音）。
+let enabled = false;
+
+/** 测试构建专用；未启用 IRIS_TEST_HOOK=1 时返回 null。成功后按 hook 值打开/关闭标记出口。 */
 export async function testConfig(): Promise<TestConfig | null> {
   try {
-    return await invoke<TestConfig>("test_config");
+    const config = await invoke<TestConfig>("test_config");
+    enabled = config?.hook === true;
+    return config;
   } catch {
+    enabled = false;
     return null;
   }
 }
 
-/** 追加一行证据标记；失败不应影响应用行为。 */
+/** 追加一行证据标记；未启用或失败时静默，不影响应用行为。 */
 export async function testMarker(
   step: string,
   data?: unknown,
 ): Promise<void> {
+  if (!enabled) return;
   try {
     await invoke("test_marker", { step, data: data ?? null });
   } catch {

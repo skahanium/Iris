@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LinkRecord } from "../../ipc/bindings/LinkRecord";
 import type { OutlineItem } from "../../ipc/bindings/OutlineItem";
 import { BacklinksPanel, type BacklinksState } from "../BacklinksPanel";
+import { createOutlineOffsetStore } from "../outlineOffset";
 
 function outline(level: number, text: string, start: number, address: string): OutlineItem {
   return { level, text, block_id: null, address, start_utf16: start };
@@ -25,7 +26,12 @@ function link(overrides: Partial<LinkRecord> = {}): LinkRecord {
 
 const ready: BacklinksState = { kind: "ready" };
 
-function renderPanel(overrides: Partial<Parameters<typeof BacklinksPanel>[0]> = {}) {
+function renderPanel(
+  overrides: Partial<Parameters<typeof BacklinksPanel>[0]> & { currentOffset?: number | null } = {},
+) {
+  const { currentOffset, ...rest } = overrides;
+  const offsetStore = createOutlineOffsetStore();
+  offsetStore.set(currentOffset ?? null);
   return render(
     <BacklinksPanel
       doc="target.md"
@@ -47,11 +53,11 @@ function renderPanel(overrides: Partial<Parameters<typeof BacklinksPanel>[0]> = 
       titles={{ "lit.md": "文献", "dangling.md": "悬空源" }}
       outlineItems={[]}
       outlineState={ready}
-      currentOffset={null}
+      offsetStore={offsetStore}
       onTab={vi.fn()}
       onGoTo={vi.fn()}
       onGoToOutline={vi.fn()}
-      {...overrides}
+      {...rest}
     />,
   );
 }
@@ -102,7 +108,7 @@ describe("BacklinksPanel", () => {
         titles={{}}
         outlineItems={[]}
         outlineState={ready}
-        currentOffset={null}
+        offsetStore={createOutlineOffsetStore()}
         onTab={vi.fn()}
         onGoTo={vi.fn()}
         onGoToOutline={vi.fn()}
@@ -189,7 +195,7 @@ describe("BacklinksPanel", () => {
         titles={{}}
         outlineItems={items}
         outlineState={ready}
-        currentOffset={null}
+        offsetStore={createOutlineOffsetStore()}
         onTab={vi.fn()}
         onGoTo={vi.fn()}
         onGoToOutline={vi.fn()}
@@ -212,7 +218,7 @@ describe("BacklinksPanel", () => {
         titles={{}}
         outlineItems={[]}
         outlineState={{ kind: "error", message: "INDEX_UNAVAILABLE" }}
-        currentOffset={null}
+        offsetStore={createOutlineOffsetStore()}
         onTab={vi.fn()}
         onGoTo={vi.fn()}
         onGoToOutline={vi.fn()}

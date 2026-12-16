@@ -50,7 +50,7 @@
 
 ## 5. 渲染/GPU 边界
 
-见 [ADR-0050](../decisions.md)。摘要：WebView 合成器自动 GPU 化是现状，Iris 的瓶颈在 CPU/布局；本阶段只做 **P0 测量**（B0）与 **P1 合成层卫生**（B5：`contain`/`content-visibility` 精准使用、替换 box-shadow/width 过渡、修页边注布局抖动、图片 `decoding="async"`、保持零全局 `will-change`，不给 CM6 编辑器乱加 `contain:paint`）。**不做** WebGL/WebGPU 编辑器、着色器/弹跳动效、`backdrop-filter`/vibrancy、GPU 占用率目标、发布版 `--disable-gpu`。WebGL2/WebGPU 只在未来图谱/大图/PDF 预览业务立项时按特性检测 + 回退评估；macOS 13 基线不依赖 WebGPU。
+见 [ADR-0050](../decisions.md)。摘要：WebView 合成器自动 GPU 化是现状，Iris 的瓶颈在 CPU/布局；本阶段只做 **P0 测量**（B0）与 **P1 合成层卫生**（B5：`contain`/`content-visibility` 精准使用、替换 box-shadow/width 过渡、修页边注布局抖动、图片 `decoding="async"`、保持零全局 `will-change`，不给 CM6 编辑器乱加 `contain:paint`）。**v0.12.12 落地口径**：宽度过渡只保留侧栏收起（进度条改 `transform: scaleX`）；`content-visibility` 只保留既有的 BoardPane 卡片，BacklinksPanel 行候选测量后不加；`FileTree` 移除 `box-shadow` 过渡；页边注 read 测高 / write 零布局读 + 滚动 rAF 合并；插图 `decoding="async"`；零 `will-change`/`backdrop-filter`。**不做** WebGL/WebGPU 编辑器、着色器/弹跳动效、`backdrop-filter`/vibrancy、GPU 占用率目标、发布版 `--disable-gpu`。WebGL2/WebGPU 只在未来图谱/大图/PDF 预览业务立项时按特性检测 + 回退评估；macOS 13 基线不依赖 WebGPU。
 
 ## 6. 平衡取舍与停止规则
 

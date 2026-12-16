@@ -1,0 +1,22 @@
+
+ RUN  v5.1.1 /Users/skahanium/Iris
+
+stdout | src/shell/__tests__/b5Profile.test.tsx > B5-B G15 FileTree Profiler A/B（20k） > 同一次运行对比 fresh vs stable 两臂
+B5_FILETREE_PROFILE entries=20000 repeat=20 env=jsdom
+B5_FILETREE_PROFILE arm=fresh {"commits":20,"total_ms":3757.91,"mean_ms":187.896,"median_ms":181.569,"p95_ms":223.187,"min_ms":176.499,"max_ms":223.187}
+B5_FILETREE_PROFILE arm=entries {"commits":20,"total_ms":3463.85,"mean_ms":173.193,"median_ms":163.34,"p95_ms":232.342,"min_ms":158.256,"max_ms":232.342}
+B5_FILETREE_PROFILE arm=stable {"commits":20,"total_ms":0.01,"mean_ms":0.001,"median_ms":0,"p95_ms":0.004,"min_ms":0,"max_ms":0.004}
+B5_FILETREE_PROFILE saved_entries_only_ms=14.703
+B5_FILETREE_PROFILE saved_memo_ms=187.895
+B5_FILETREE_PROFILE saved_entries_only_pct=7.8
+B5_FILETREE_PROFILE saved_memo_pct=100.0
+
+ ✓ src/shell/__tests__/b5Profile.test.tsx (1 test) 20384ms
+   ✓ B5-B G15 FileTree Profiler A/B（20k） (1)
+     ✓ 同一次运行对比 fresh vs stable 两臂 20383ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  13:47:05
+   Duration  20.91s (tests 98%, environment 2%)
+

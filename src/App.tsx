@@ -33,6 +33,9 @@ import {
 import { imeGraceActive } from "./shared/ime";
 import { UI_COPY } from "./shell/copy";
 import { BacklinksPanel, type PanelTab } from "./shell/BacklinksPanel";
+import { createOutlineOffsetStore, type OutlineOffsetStore } from "./shell/outlineOffset";
+import { createDanglingScheduler, type DanglingScheduler } from "./shell/danglingRefresh";
+import { sameLinkViewMap, sameStringMap, sameStringSet } from "./shell/linkRefs";
 import { ScopedErrorBoundary } from "./shell/ScopedErrorBoundary";
 import {
   COMPACT_MAX,
@@ -63,7 +66,7 @@ import { FileTree } from "./shell/FileTree";
 import { Resizer } from "./shell/Resizer";
 import { motionMs } from "./shell/motion";
 import { useMediaQuery } from "./shell/useMediaQuery";
-import { useDocSession } from "./shell/useDocumentSession";
+import { useDocSession, type DocSession } from "./shell/useDocumentSession";
 import { usePanelQueries } from "./shell/usePanelQueries";
 import { loadNumberPref, saveNumberPref } from "./shell/prefs";
 import type { FileEntry } from "./ipc/bindings/FileEntry";
@@ -158,7 +161,6 @@ export default function App() {
   const [linkViewMap, setLinkViewMap] = useState<ReadonlyMap<string, LinkView>>(
     () => new Map(),
   );
-  const [currentOffset, setCurrentOffset] = useState<number | null>(null);
   const [missingAssetMap, setMissingAssetMap] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
   );
@@ -219,6 +221,9 @@ export default function App() {
   >([]);
   const [viewRefresh, setViewRefresh] = useState(0);
   const [editorText, setEditorText] = useState("");
+  // v0.12.12 / A69：权威文本替换令牌。`editorText` 只在权威替换时推进；普通打字
+  // 不碰它（权威是编辑器缓冲），所以光看 text 等值无法区分「缓冲被改脏」。
+  const [docRevision, setDocRevision] = useState(0);
   const [editorFocus, setEditorFocus] = useState(false);
   const [sourceMode, setSourceMode] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -261,6 +266,15 @@ export default function App() {
     setToastKind(text === null ? "info" : kind);
   }, []);
 
+  // v0.12.12 / A69：权威文本替换的唯一入口——同时推进 revision，保证等值重载也能整块替换。
+  const commitEditorText = useCallback((next: string) => {
+    setEditorText(next);
+    setDocRevision((revision) => revision + 1);
+  }, []);
+  // v0.12.12 / B5：大纲偏移 store（按 App 实例；选区变化只通知 BacklinksPanel，不重渲染 App）。
+  const outlineOffsetRef = useRef<OutlineOffsetStore | null>(null);
+  if (outlineOffsetRef.current === null) outlineOffsetRef.current = createOutlineOffsetStore();
+  const outlineOffsetStore = outlineOffsetRef.current;
   const docSession = useDocSession();
   const editorViewRef = useRef<EditorView | null>(null);
   const vaultRef = useRef<VaultInfo | null>(null);
@@ -279,7 +293,6 @@ export default function App() {
     offset: number;
     step?: "search_located";
   } | null>(null);
-  const danglingSeqRef = useRef(0);
   const externalModifiedSeqRef = useRef(0);
   const docTitlesRef = useRef<Record<string, string>>({});
   const epochRef = useRef(0);
@@ -424,131 +437,83 @@ export default function App() {
     [bumpViewRefresh],
   );
 
+  // v0.12.12 / B5-C/D：链接派生数据（Set/Map）引用稳定 + 单飞/合并调度（shell/danglingRefresh）。
+  const danglingSchedulerRef = useRef<DanglingScheduler | null>(null);
+  const getDanglingScheduler = useCallback((): DanglingScheduler => {
+    if (danglingSchedulerRef.current) return danglingSchedulerRef.current;
+    const scheduler = createDanglingScheduler({
+      deps: {
+        linksForSource,
+        missingAssets,
+        invalidLinks,
+        readDoc,
+        blockGetById,
+        titleFor: (path) =>
+          docTitlesRef.current[path] ?? path.replace(/\.md$/, "").split("/").pop() ?? path,
+        truncate: truncateEmbed,
+      },
+      onApply: (snap) => {
+        // 内容相等时保留旧引用：DocEditor 的 facet 短路是引用比较，否则装饰每次刷新都重建。
+        setDanglingRaws((prev) => (sameStringSet(prev, snap.dangling) ? prev : snap.dangling));
+        setLinkViewMap((prev) => (sameLinkViewMap(prev, snap.views) ? prev : snap.views));
+        setMissingAssetMap((prev) => (sameStringMap(prev, snap.missing) ? prev : snap.missing));
+        setInvalidLinkMap((prev) => (sameStringMap(prev, snap.invalid) ? prev : snap.invalid));
+        if (testRef.current?.hook) {
+          void testMarker("missing_assets", {
+            doc: snap.doc,
+            count: snap.missing.size,
+            assets: [...snap.missing].map(([raw, path]) => ({ raw, path })),
+          });
+          void testMarker("invalid_links", {
+            doc: snap.doc,
+            count: snap.invalid.size,
+            links: [...snap.invalid].map(([raw, path]) => ({ raw, path })),
+          });
+          void testMarker("dangling_links", {
+            doc: snap.doc,
+            count: snap.dangling.size,
+            raws: [...snap.dangling],
+          });
+          const embeds = [...snap.views.values()].filter((v) => v.kind === "embed");
+          void testMarker("embed_views", {
+            doc: snap.doc,
+            count: embeds.length,
+            embeds: embeds.map((v) => ({
+              raw: v.raw,
+              status: v.status,
+              content_len: v.content?.length ?? 0,
+            })),
+          });
+        }
+      },
+      onError: () => {
+        // 索引不可用/查询失败：保留原文（S4 §4.4），不隐藏内容。
+        setDanglingRaws((prev) => (prev.size === 0 ? prev : new Set()));
+        setLinkViewMap((prev) => (prev.size === 0 ? prev : new Map()));
+        setMissingAssetMap((prev) => (prev.size === 0 ? prev : new Map()));
+        setInvalidLinkMap((prev) => (prev.size === 0 ? prev : new Map()));
+        setPreserveRaw(true);
+      },
+    });
+    danglingSchedulerRef.current = scheduler;
+    return scheduler;
+  }, []);
+
   const refreshDanglingLinks = useCallback(async () => {
-    const doc = (docSession.ref.current?.path ?? null);
+    const doc = docSession.ref.current?.path ?? null;
+    const scheduler = getDanglingScheduler();
     if (!doc) {
-      setDanglingRaws(new Set());
-      setLinkViewMap(new Map());
-      setMissingAssetMap(new Map());
-      setInvalidLinkMap(new Map());
+      scheduler.reset();
+      setDanglingRaws((prev) => (prev.size === 0 ? prev : new Set()));
+      setLinkViewMap((prev) => (prev.size === 0 ? prev : new Map()));
+      setMissingAssetMap((prev) => (prev.size === 0 ? prev : new Map()));
+      setInvalidLinkMap((prev) => (prev.size === 0 ? prev : new Map()));
       setPreserveRaw(false);
       return;
     }
-    const seq = ++danglingSeqRef.current;
-    try {
-      const links = await linksForSource(doc);
-      if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
-      setPreserveRaw(false);
-      // 缺失附件（S4 §4.4）：独立只读查询，不依赖索引。
-      try {
-        const assets = await missingAssets(doc);
-        if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
-        setMissingAssetMap(new Map(assets.map((a) => [a.raw, a.path])));
-        if (testRef.current?.hook) {
-          void testMarker("missing_assets", {
-            doc,
-            count: assets.length,
-            assets: assets.map((a) => ({ raw: a.raw, path: a.path })),
-          });
-        }
-      } catch {
-        setMissingAssetMap(new Map());
-      }
-      try {
-        const invalid = await invalidLinks(doc);
-        if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
-        setInvalidLinkMap(new Map(invalid.map((a) => [a.raw, a.path])));
-        if (testRef.current?.hook) {
-          void testMarker("invalid_links", {
-            doc,
-            count: invalid.length,
-            links: invalid.map((a) => ({ raw: a.raw, path: a.path })),
-          });
-        }
-      } catch {
-        setInvalidLinkMap(new Map());
-      }
-      const raws = new Set(
-        links
-          .filter((link) => link.status === "dangling")
-          .map((link) => link.raw),
-      );
-      setDanglingRaws(raws);
-      // 链接视图（S4 悬停卡/嵌入）：同 raw 同目标；任一出现是嵌入则按嵌入
-      // 视图（装饰层按行判独占，行内的同 raw 仍按普通链接渲染）。
-      const views = new Map<string, LinkView>();
-      for (const link of links) {
-        const prev = views.get(link.raw);
-        if (prev) {
-          if (prev.kind !== "embed" && link.kind === "embed") {
-            prev.kind = "embed";
-          }
-          continue;
-        }
-        const fallbackTitle = (path: string) =>
-          docTitlesRef.current[path] ??
-          path.replace(/\.md$/, "").split("/").pop() ??
-          path;
-        views.set(link.raw, {
-          raw: link.raw,
-          kind: link.kind,
-          status: link.status,
-          snapshot: link.snapshot,
-          sourceDoc: link.source_doc,
-          sourceBlock: link.source_block,
-          sourceTitle: fallbackTitle(link.source_doc),
-          targetDoc: link.target_doc,
-          targetBlock: link.target_block,
-          title: link.target_doc ? fallbackTitle(link.target_doc) : "",
-        });
-      }
-      for (const view of views.values()) {
-        if (view.kind !== "embed" || view.status !== "ok" || !view.targetDoc) {
-          continue;
-        }
-        try {
-          const content = view.targetBlock
-            ? (await blockGetById(view.targetBlock)).text
-            : (await readDoc(view.targetDoc)).text;
-          if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
-          view.content = truncateEmbed(content);
-        } catch {
-          // 目标解析失败按悬空呈现，保留快照。
-          view.status = "dangling";
-          raws.add(view.raw);
-        }
-      }
-      if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
-      setDanglingRaws(new Set(raws));
-      setLinkViewMap(views);
-      if (testRef.current?.hook) {
-        void testMarker("dangling_links", {
-          doc,
-          count: raws.size,
-          raws: [...raws],
-        });
-        const embeds = [...views.values()].filter((v) => v.kind === "embed");
-        void testMarker("embed_views", {
-          doc,
-          count: embeds.length,
-          embeds: embeds.map((v) => ({
-            raw: v.raw,
-            status: v.status,
-            content_len: v.content?.length ?? 0,
-          })),
-        });
-      }
-    } catch {
-      // 索引不可用/查询失败：保留原文（S4 §4.4），不隐藏内容。
-      if (seq === danglingSeqRef.current) {
-        setDanglingRaws(new Set());
-        setLinkViewMap(new Map());
-        setMissingAssetMap(new Map());
-        setInvalidLinkMap(new Map());
-        setPreserveRaw(true);
-      }
-    }
-  }, []);
+    // 单飞 + 尾随合并、切档旧轮丢弃、并行查询与嵌入并发都在 scheduler 内（有单测）。
+    scheduler.request(doc);
+  }, [getDanglingScheduler]);
   const refreshDanglingLinksRef = useRef(refreshDanglingLinks);
   refreshDanglingLinksRef.current = refreshDanglingLinks;
 
@@ -787,7 +752,7 @@ export default function App() {
               }
               // 干净文档：自动采纳磁盘内容，不显示可丢数据的“重新载入”横幅。
               coordinator.resolveConflict(content.text, content.hash);
-              setEditorText(content.text);
+              commitEditorText(content.text);
               setConflictPath(null);
               setMissingPath(null);
               if (testRef.current?.hook) {
@@ -892,9 +857,13 @@ export default function App() {
 
   const returnToView = useCallback(async () => {
     if (!(await ensureSaved())) return;
+    // v0.12.12 / A69：源码模式下缓冲才是权威；返回表格前把最新文本同步回 editorText
+    // 并推进 revision，否则 ViewPane 会拿进入源码模式前的旧文本渲染。
+    const latest = editorViewRef.current?.state.doc.toString() ?? editorText;
+    commitEditorText(latest);
     setViewSourceMode(false);
     if (testRef.current?.hook) void testMarker("view_source_mode", { mode: "view" });
-  }, [ensureSaved]);
+  }, [ensureSaved, commitEditorText, editorText]);
 
   const currentBlock = useCallback(async () => {
     const path = (docSession.ref.current?.path ?? null);
@@ -955,7 +924,7 @@ export default function App() {
         setFileFolders([]);
         setFileWarnings([]);
         setSelected(null);
-        setEditorText("");
+        commitEditorText("");
         setDocStatus(null);
         setConflictPath(null);
         setMissingPath(null);
@@ -1005,7 +974,17 @@ export default function App() {
   }, []);
 
   const attachDoc = useCallback(
-    (relPath: string, text: string, hash: string, focus = false) => {
+    (
+      relPath: string,
+      text: string,
+      hash: string,
+      focus = false,
+      // v0.12.12 / A70：异步调用方在 await 前捕获会话身份；`undefined` = 不设防。
+      expected?: DocSession | null,
+    ) => {
+      // await 期间用户可能已切档：不得用旧文档的迟到结果 dispose 当前 coordinator、
+      // 改 setSelected/editorText（A70）。文件/索引写回照常，只是不碰 UI 活动文档。
+      if (expected !== undefined && docSession.ref.current !== expected) return;
       if (pendingLocateRef.current && pendingLocateRef.current.doc !== relPath) {
         pendingLocateRef.current = null;
       }
@@ -1044,13 +1023,13 @@ export default function App() {
       }
       setSelected(relPath);
       setViewSourceMode(false);
-      setEditorText(text);
+      commitEditorText(text);
       setEditorFocus(focus);
       setDocStatus(coordinator.getStatus());
       setConflictPath(null);
       setMissingPath(null);
     },
-    [],
+    [commitEditorText],
   );
 
   const remapOpenPath = useCallback((oldPath: string, newPath: string) => {
@@ -1080,14 +1059,15 @@ export default function App() {
       rewritten: string[],
       kind: "rename" | "move",
     ) => {
-      const active = docSession.ref.current?.path ?? null;
+      const session = docSession.ref.current;
+      const active = session?.path ?? null;
       let target: string | null = null;
       if (active === oldPath) target = newPath;
       else if (active && rewritten.includes(active)) target = active;
       if (!target) return;
       try {
         const content = await readDoc(target);
-        attachDoc(target, content.text, content.hash, true);
+        attachDoc(target, content.text, content.hash, true, session);
         if (testRef.current?.hook) {
           void testMarker("doc_reattached", {
             from: oldPath,
@@ -1230,7 +1210,8 @@ export default function App() {
   );
 
   const freezeCurrentBlock = useCallback(async () => {
-    const path = (docSession.ref.current?.path ?? null);
+    const session = docSession.ref.current;
+    const path = session?.path ?? null;
     if (!path) {
       setToast(UI_COPY.needDoc);
       return;
@@ -1246,7 +1227,7 @@ export default function App() {
       );
       const id = (value as { block_id?: string } | null)?.block_id ?? "";
       const content = await readDoc(path);
-      attachDoc(path, content.text, content.hash, false);
+      attachDoc(path, content.text, content.hash, false, session);
       setToast(`已冻结 ^${id}`);
       if (testRef.current?.hook) {
         void testMarker("block_freeze", {
@@ -1269,16 +1250,19 @@ export default function App() {
         // 而活动文档是视图笔记本身；无条件 attachDoc 会 setSelected(行笔记)、开新标签，
         // 把视图整个切走（v0.4.1）。setPropertyAndSync 的注释本就要求
         // 「非活动文档无缓冲时传空回调」。
-        const isActiveDoc = docSession.ref.current?.path === doc;
+        const session = docSession.ref.current;
+        const isActiveDoc = session?.path === doc;
         const result = await setPropertyAndSync({
           doc,
           key,
           value,
           ensureSaved,
           readDoc,
-          attachDoc: isActiveDoc
-            ? (path, text, hash) => attachDoc(path, text, hash, false)
-            : () => {},
+          // await 后先验证仍是同一个会话才允许重挂（A70）；否则行笔记写回不得切走视图。
+          attachDoc:
+            isActiveDoc && session
+              ? (path, text, hash) => attachDoc(path, text, hash, false, session)
+              : () => {},
         });
         if (result && testRef.current?.hook) {
           const latest = docSession.ref.current?.coordinator?.getLatestText() ?? "";
@@ -1469,7 +1453,8 @@ export default function App() {
         }
         return true;
       }
-      const previous = (docSession.ref.current?.path ?? null);
+      const sessionBefore = docSession.ref.current;
+      const previous = (sessionBefore?.path ?? null);
       const seq = ++navSeqRef.current;
       setNav("selecting");
       try {
@@ -1494,7 +1479,7 @@ export default function App() {
         }
         const content = await readDoc(relPath);
         if (seq !== navSeqRef.current) return false;
-        attachDoc(relPath, content.text, content.hash, focus);
+        attachDoc(relPath, content.text, content.hash, focus, sessionBefore);
         if (testRef.current?.hook) {
           void testMarker("tab_activated", { path: relPath, previous });
         }
@@ -1682,11 +1667,14 @@ export default function App() {
 
   const handleSelectionChange = useCallback(
     (offset: number) => {
-      // 大纲当前标题高亮（S4）：任何 tab 都需要光标偏移，防抖避免逐键重渲染。
+      // 大纲当前标题高亮（S4）：只在右栏开着大纲 tab 时更新；偏移写入面板订阅的 store，
+      // 不再 setState → 不再因选区变化重渲染 App / 文件树（v0.12.12 / B5）。
       if (offsetTimerRef.current !== null) clearTimeout(offsetTimerRef.current);
       offsetTimerRef.current = setTimeout(() => {
         offsetTimerRef.current = null;
-        setCurrentOffset(offset);
+        outlineOffsetStore.set(
+          panelOpenRef.current && panelTabRef.current === "outline" ? offset : null,
+        );
       }, 120);
       if (!panelOpenRef.current || panelTabRef.current !== "backlinks") return;
       if (currentBlockTimerRef.current !== null) {
@@ -1697,7 +1685,7 @@ export default function App() {
         void panel.syncCurrentBlock(offset);
       }, 120);
     },
-    [panel.syncCurrentBlock],
+    [panel.syncCurrentBlock, outlineOffsetStore],
   );
 
   /** 大纲点击：同文档 reveal 到标题块起点（S4 §4.2）。 */
@@ -1950,14 +1938,21 @@ export default function App() {
     };
   }, [openVaultPath, selectDoc]);
 
+  // 面板打开或切回「大纲」tab 时，用当前选区初始化高亮（此前只在后续选区变化才有值）。
   useEffect(() => {
-    setDanglingRaws(new Set());
-    setLinkViewMap(new Map());
-    setMissingAssetMap(new Map());
-    setInvalidLinkMap(new Map());
+    if (!panelOpen || panelTab !== "outline") return;
+    const head = editorViewRef.current?.state.selection.main.head ?? null;
+    outlineOffsetStore.set(head);
+  }, [panelOpen, panelTab, selected, outlineOffsetStore]);
+
+  useEffect(() => {
+    setDanglingRaws((prev) => (prev.size === 0 ? prev : new Set()));
+    setLinkViewMap((prev) => (prev.size === 0 ? prev : new Map()));
+    setMissingAssetMap((prev) => (prev.size === 0 ? prev : new Map()));
+    setInvalidLinkMap((prev) => (prev.size === 0 ? prev : new Map()));
     setPreserveRaw(false);
-    // 打开文档时光标在文首，大纲先有一个当前标题（S4）。
-    setCurrentOffset(0);
+    // 打开文档时光标在文首，大纲先有一个当前标题（S4）。偏移在 store 里，不触发 App 重渲染。
+    outlineOffsetStore.set(null);
     externalModifiedSeqRef.current += 1;
     for (const timer of [offsetTimerRef.current, currentBlockTimerRef.current]) {
       if (timer !== null) clearTimeout(timer);
@@ -1965,7 +1960,7 @@ export default function App() {
     offsetTimerRef.current = null;
     currentBlockTimerRef.current = null;
     void refreshDanglingLinks();
-  }, [selected, refreshDanglingLinks]);
+  }, [selected, refreshDanglingLinks, outlineOffsetStore]);
 
   // 打开 vault 后立即刷文件清单（S5）；后续由 docs/doc 事件驱动。
   useEffect(() => {
@@ -1977,7 +1972,7 @@ export default function App() {
     docSession.clear();
     editorViewRef.current = null;
     setSelected(null);
-    setEditorText("");
+    commitEditorText("");
     setDocStatus(null);
     setConflictPath(null);
     setMissingPath(null);
@@ -2037,6 +2032,7 @@ export default function App() {
       return;
     }
     if (navLockRef.current === "opening") return;
+    const sessionBefore = docSession.ref.current;
     const seq = ++navSeqRef.current;
     setNav("selecting");
     try {
@@ -2083,7 +2079,7 @@ export default function App() {
       setVault((v) =>
         v ? { ...v, docs: [...v.docs, meta].sort((a, b) => (a.rel_path < b.rel_path ? -1 : 1)) } : v,
       );
-      attachDoc(created.rel_path, "", created.hash, true);
+      attachDoc(created.rel_path, "", created.hash, true, sessionBefore);
       void refreshFilesRef.current();
       if (testRef.current?.hook) {
         void testMarker("doc_created", { path: created.rel_path, folder });
@@ -2170,7 +2166,7 @@ export default function App() {
           attachDoc(path, content.text, content.hash, true);
         } else {
           coordinator?.resolveConflict(content.text, content.hash);
-          setEditorText(content.text);
+          commitEditorText(content.text);
         }
         setConflictPath(null);
         setMissingPath(null);
@@ -2225,6 +2221,7 @@ export default function App() {
 
   const saveAsCopy = useCallback(async () => {
     if (!selected || !docSession.ref.current?.coordinator || !vault) return;
+    const session = docSession.ref.current;
     try {
       const text = docSession.ref.current?.coordinator.getLatestText();
       const folder = selected.split("/").slice(0, -1).join("/") || "";
@@ -2256,7 +2253,7 @@ export default function App() {
             }
           : v,
       );
-      attachDoc(result.rel_path, text, result.hash);
+      attachDoc(result.rel_path, text, result.hash, false, session);
       setToast(`已另存副本：${result.rel_path}`);
     } catch (e: unknown) {
       setToast(errorText(e), "error");
@@ -2792,23 +2789,112 @@ export default function App() {
     };
   }, [openTabs.length, selected, sidebarCollapsed, panelOpen, narrow]);
 
-  // —— v0.11.16：每次渲染都新建的数组，改 useMemo ——
+  // —— v0.12.12 B5-B（G15 重估）：FileTree 身份稳定化 ——
   //
-  // `treeWarnings` / `docPaths` 已证无渲染影响（各自单独上时视觉回归 3/3 全过）。
-  // `docPaths` 每次渲染要 `.map()` 全库（2 万篇 = 2 万个字符串），是实打实的省。
+  // v0.11.16 曾因「稳定化 entries 后 19-hover-selected-view 行背景确定性漂移、机制未明」
+  // 而放弃，连 `memo(FileTree)` 与 10 个 useCallback 也没上。本版用 20k entries 的
+  // React Profiler（IRIS_B5_PROFILE=1，src/shell/__tests__/b5Profile.test.tsx）重新度量：
+  // 现状每次父级重渲染 ~185ms；只稳定 entries 仍 ~173ms（内部 memo 大多不命中）；
+  // 完整稳定化（entries + 全部 props + memo(FileTree)）~0ms。收益成立，故全部落地。
+  // 稳定化后按规则复跑 17/18/19 视觉状态并查明/记录漂移机制（见 v0.12.12 result）。
   //
-  // **`entries` 刻意不 memo**：实测稳定化 `entries` 会让侧栏某一行的背景色发生确定性偏移
-  // （rgb(232,228,220) → rgb(212,208,201)，像素数相同），19-hover-selected-view 4/5 复现；
-  // 已排除 rows 的 memo、JS hover 状态（纯 CSS :hover）与脏数据，机制未查明。
-  // 详见 docs/m4/evidence/v0.11.16/result.md。连带 `memo(FileTree)` 与那 10 个 useCallback
-  // 也不上——它们必须配合 `entries` 稳定才有效。
+  // `treeWarnings` / `docPaths` 自 v0.11.16 已 memo（各自单独上时视觉回归 3/3 全过）。
   const treeWarnings = useMemo(
     () => [...(vault?.warnings ?? []), ...fileWarnings],
-    [vault, fileWarnings],
+    [vault?.warnings, fileWarnings],
   );
   const docPaths = useMemo(
     () => (vault?.docs ?? []).map((d) => d.rel_path),
     [vault],
+  );
+
+  // v0.12.12 B5-B / G15：FileTree 的 20k 每次 App 渲染重建（Profiler ~185ms）要消失，
+  // entries 与所有回调的引用都必须稳定，否则 memo(FileTree) 不会命中。
+  const treeEntries = useMemo(
+    () => fileEntries.filter((e) => !viewPaths.has(e.rel_path)),
+    [fileEntries, viewPaths],
+  );
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const runCommandRef = useRef(runCommand);
+  runCommandRef.current = runCommand;
+
+  const onOpenEntry = useCallback(
+    (entry: FileEntry) => void selectDoc(entry.rel_path),
+    [selectDoc],
+  );
+  const onCreateDocFromTree = useCallback(
+    (folder: string) => void createDoc(folder),
+    [createDoc],
+  );
+  const onOpenSearchFromTree = useCallback(() => {
+    void runCommandRef.current("doc.openQuickly");
+  }, []);
+  const onCreateFolderFromTree = useCallback(async (folder: string, name: string) => {
+    const result = (await executeCommand(
+      "folder.create",
+      { folder, name },
+      buildCommandContext(
+        selectedRef.current,
+        docSession.ref.current?.coordinator?.isDirty() ?? false,
+      ),
+    )) as { rel_path: string };
+    await refreshFilesRef.current();
+    if (testRef.current?.hook) {
+      void testMarker("folder_created", { path: result.rel_path });
+    }
+    return result.rel_path;
+  }, []);
+  const onSelectAttachmentFromTree = useCallback((relPath: string) => {
+    if (testRef.current?.hook) {
+      void testMarker("asset_selected", { rel: relPath });
+    }
+  }, []);
+  const onRequestRenameFromTree = useCallback(
+    (relPath: string) => openRelocateDialog("rename", relPath),
+    [openRelocateDialog],
+  );
+  const onRequestMoveFromTree = useCallback(
+    (relPath: string) => openRelocateDialog("move", relPath),
+    [openRelocateDialog],
+  );
+  const onRequestExportFromTree = useCallback((relPath: string) => {
+    setExportOpen({ doc: relPath, format: "docx" });
+  }, []);
+  const onRequestDeleteFromTree = useCallback((relPath: string) => {
+    void dialogConfirm(
+      `确定要删除「${relPath}」吗？此操作不可恢复。`,
+      { title: "Iris", okLabel: "删除", cancelLabel: "取消" },
+    ).then((ok) => {
+      if (!ok) return;
+      void (async () => {
+        try {
+          // spec I9：删除也是写入，必须声明调用方看到的那一版。活动文档直接用
+          // 保存协调器的 baselineHash；非活动文档先 readDoc 取磁盘 hash。
+          // 外部改写后删除返回 WRITE_CONFLICT，而不是静默销毁较新内容。
+          const session = docSession.ref.current;
+          const expectedHash =
+            session?.path === relPath
+              ? session.coordinator.getStatus().baselineHash
+              : (await readDoc(relPath)).hash;
+          await executeCommand("doc.delete", {
+            path: relPath,
+            expectedHash,
+          });
+          setToast(`已删除 ${relPath}`);
+          void refreshFilesRef.current();
+          void docList().then((docs) => setVault((v) => (v ? { ...v, docs } : v)));
+        } catch (e: unknown) {
+          setToast(errorText(e), "error");
+        }
+      })();
+    });
+  }, []);
+  const onTestMarkerFromTree = useCallback(
+    (step: string, data?: Record<string, unknown>) => {
+      if (testRef.current?.hook) void testMarker(step, data);
+    },
+    [],
   );
 
   return (
@@ -2856,74 +2942,25 @@ export default function App() {
           {vault ? (
             <FileTree
               key={vault.root}
-              entries={fileEntries.filter((e) => !viewPaths.has(e.rel_path))}
+              entries={treeEntries}
               folders={fileFolders}
               warnings={treeWarnings}
               rootName={vault.name}
               vaultRoot={vault.root}
               selected={selected}
-              onOpen={(entry) => void selectDoc(entry.rel_path)}
-              onCreateDoc={(folder) => void createDoc(folder)}
+              onOpen={onOpenEntry}
+              onCreateDoc={onCreateDocFromTree}
               views={viewItems}
               onCreateView={createView}
-              onOpenSearch={() => void runCommand("doc.openQuickly")}
+              onOpenSearch={onOpenSearchFromTree}
               searchHint={hintKey("P")}
-              onCreateFolder={async (folder, name) => {
-                const result = (await executeCommand(
-                  "folder.create",
-                  { folder, name },
-                  buildCommandContext(selected, docSession.ref.current?.coordinator?.isDirty() ?? false),
-                )) as { rel_path: string };
-                await refreshFilesRef.current();
-                if (testRef.current?.hook) {
-                  void testMarker("folder_created", { path: result.rel_path });
-                }
-                return result.rel_path;
-              }}
-              onSelectAttachment={(relPath) => {
-                if (testRef.current?.hook) {
-                  void testMarker("asset_selected", { rel: relPath });
-                }
-              }}
-              onRequestRename={(relPath) => openRelocateDialog("rename", relPath)}
-              onRequestMove={(relPath) => openRelocateDialog("move", relPath)}
-              onRequestExport={(relPath) =>
-                setExportOpen({ doc: relPath, format: "docx" })
-              }
-              onRequestDelete={(relPath) => {
-                void dialogConfirm(
-                  `确定要删除「${relPath}」吗？此操作不可恢复。`,
-                  { title: "Iris", okLabel: "删除", cancelLabel: "取消" },
-                ).then((ok) => {
-                  if (!ok) return;
-                  void (async () => {
-                    try {
-                      // spec I9：删除也是写入，必须声明调用方看到的那一版。活动文档直接用
-                      // 保存协调器的 baselineHash；非活动文档先 readDoc 取磁盘 hash。
-                      // 外部改写后删除返回 WRITE_CONFLICT，而不是静默销毁较新内容。
-                      const session = docSession.ref.current;
-                      const expectedHash =
-                        session?.path === relPath
-                          ? session.coordinator.getStatus().baselineHash
-                          : (await readDoc(relPath)).hash;
-                      await executeCommand("doc.delete", {
-                        path: relPath,
-                        expectedHash,
-                      });
-                      setToast(`已删除 ${relPath}`);
-                      void refreshFilesRef.current();
-                      void docList().then((docs) =>
-                        setVault((v) => (v ? { ...v, docs } : v)),
-                      );
-                    } catch (e: unknown) {
-                      setToast(errorText(e), "error");
-                    }
-                  })();
-                });
-              }}
-              onTestMarker={(step, data) => {
-                if (testRef.current?.hook) void testMarker(step, data);
-              }}
+              onCreateFolder={onCreateFolderFromTree}
+              onSelectAttachment={onSelectAttachmentFromTree}
+              onRequestRename={onRequestRenameFromTree}
+              onRequestMove={onRequestMoveFromTree}
+              onRequestExport={onRequestExportFromTree}
+              onRequestDelete={onRequestDeleteFromTree}
+              onTestMarker={onTestMarkerFromTree}
             />
           ) : (
             <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
@@ -3063,6 +3100,7 @@ export default function App() {
                 <DocEditor
                   key={selected}
                   text={editorText}
+                  docRevision={docRevision}
                   readOnly={
                     docStatus?.kind === "conflict" ||
                     selectedReadOnly ||
@@ -3249,7 +3287,7 @@ export default function App() {
             titles={docTitles}
             outlineItems={panel.outlineItems}
             outlineState={panel.outlineState}
-            currentOffset={currentOffset}
+            offsetStore={outlineOffsetStore}
             propertiesBody={
               <PropertiesPanel
                 doc={properties.doc}
@@ -3320,7 +3358,7 @@ export default function App() {
       {unifiedOpen && vault && (
         <UnifiedSearch
           docs={vault.docs}
-          entries={fileEntries.filter((e) => !viewPaths.has(e.rel_path))}
+          entries={treeEntries}
           recent={recentRef.current}
           anchor={unifiedAnchor}
           onPickDoc={(rel) => {

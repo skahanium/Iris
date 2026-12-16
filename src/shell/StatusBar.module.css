@@ -52,9 +52,13 @@
 
 .indexFill {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--accent);
-  transition: width var(--dur-base) var(--ease);
+  /* v0.12.12 / B5-H：进度用合成层 transform（width 过渡触发布局/重绘）；
+     内联 style 给 `transform: scaleX(...)`，视觉几何与旧的 width 百分比等价。 */
+  transform-origin: left center;
+  transition: transform var(--dur-base) var(--ease);
 }
 
 .vault {

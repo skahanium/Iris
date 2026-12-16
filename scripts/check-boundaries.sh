@@ -9,6 +9,8 @@
 #   R7  语法识别单入口：`gfmParser.parse(` / `syntaxTree(` / `ensureSyntaxTree(`
 #       只允许唯一 TS IR 构建器 `editor/ir.ts` 与旧装饰层冻结白名单
 #       （spec §2.7.2 / I11；ADR-0048，v0.12.8 换代；冻结白名单只减不增，v0.12.9 清零）
+#   R8  测试钩子单一出口：`invoke(... "test_marker" | "test_config")` 只允许出现在
+#       `ipc/testHooks.ts`（其余生产 src 文件出现即失败；v0.12.12 / B5-G，debt G22）
 # 用法：bash scripts/check-boundaries.sh [--self-test]
 set -eu
 
@@ -47,7 +49,9 @@ editor->shell|DocEditor.tsx|../shell/motion
 shell->editor|navigation.ts|../editor/autosave
 shell->editor|useDocumentSession.ts|../editor/autosave
 shell->editor|ViewPane.tsx|../editor/autosave
-ipc->editor|exportAssets.ts|../editor/renderMermaid"
+ipc->editor|exportAssets.ts|../editor/renderMermaid
+shell->editor|danglingRefresh.ts|../editor/linkViews
+shell->editor|linkRefs.ts|../editor/linkViews"
 
 # 把 `$dir/<from>` 里指向 `$to` 的 import 逐条比对登记表；未登记的计入 violations。
 check_layers() {
@@ -136,6 +140,30 @@ $hits
 EOF
 }
 
+# R8 测试钩子单一出口（v0.12.12 / B5-G，debt G22）。
+# Rust 侧 test_hook_enabled 已是唯一真门，但前端 100+ 处 testMarker 调用原本只靠各调用点
+# 自己 `if (testRef.current?.hook)` 守卫——没有任何机械断言，新增一处忘了就静默漏。
+# 现在门收进 ipc/testHooks.ts 的模块级 enabled；本规则禁止别处直接 invoke 这两个命令。
+TEST_HOOK_IMPL="ipc/testHooks.ts"
+
+check_test_hooks() {
+  local dir="$1"
+  local hits line f rel
+  hits="$(grep -rnE 'invoke.*test_(marker|config)' "$dir" --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ || true)"
+  [ -z "$hits" ] && return
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    f="${line%%:*}"
+    rel="${f#"$dir"/}"
+    if [ "$rel" != "$TEST_HOOK_IMPL" ]; then
+      report "R8 测试钩子 invoke 只能经 ${TEST_HOOK_IMPL}：${f}" "$line"
+      violations=$((violations + 1))
+    fi
+  done <<EOF
+$hits
+EOF
+}
+
 check_dir() {
   dir="$1"
   violations=0
@@ -195,6 +223,7 @@ check_dir() {
 
   check_layers "$dir"
   check_parse_entries "$dir"
+  check_test_hooks "$dir"
 
   if [ "$violations" -gt 0 ]; then
     echo "边界检查失败：${violations} 处违规（${dir}）" >&2
@@ -407,6 +436,15 @@ editor/newParse.ts"
     echo "自检通过：R7 携带构建器的白名单扩项被正确拦截"
   fi
   R7_ALLOW="$r7_saved"
+
+  mkdir -p "$tmp/r8/ipc"
+  echo 'invoke("test_marker", { step: "x" })' >"$tmp/r8/ipc/leak.ts"
+  expect_fail "R8 测试钩子 invoke 逃出 testHooks" "$tmp/r8"
+  rm -f "$tmp/r8/ipc/leak.ts"
+  echo 'invoke<TestConfig>("test_config")' >"$tmp/r8/ipc/testHooks.ts"
+  expect_pass "R8 testHooks 内 test_config 放行" "$tmp/r8"
+  echo 'export async function testMarker() { await invoke("test_marker", { step: "x" }); }' >"$tmp/r8/ipc/testHooks.ts"
+  expect_pass "R8 testHooks 内 test_marker 放行" "$tmp/r8"
 
   mkdir -p "$tmp/clean"
   echo 'export const a = 1' >"$tmp/clean/a.ts"

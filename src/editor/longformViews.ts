@@ -387,6 +387,8 @@ class FigureWidget extends WidgetType {
     const frame = document.createElement("div");
     frame.className = "cm-figure-frame";
     const img = document.createElement("img");
+  // v0.12.12 / B5-H：插图解码离开主线程（不阻塞输入/滚动帧）；几何由 figure 的尺寸预留。
+  img.decoding = "async";
     img.className = "cm-figure-img";
     img.alt = this.image.alt;
     img.draggable = false;
@@ -970,6 +972,29 @@ function collectMarginNotes(
   return out;
 }
 
+/** 页边注堆叠：把 read 阶段测得的 top/height 变为不重叠的最终 top（gap=8）。
+ *  write 阶段只消费结果、不再读 offsetHeight（v0.12.12 / B5-H）。 */
+export interface MarginNoteBox {
+  show: boolean;
+  top: number;
+  height: number;
+}
+
+export function stackMarginNotes(notes: readonly MarginNoteBox[], gap = 8): number[] {
+  const tops: number[] = [];
+  let lastBottom = -Infinity;
+  for (const note of notes) {
+    if (!note.show) {
+      tops.push(0);
+      continue;
+    }
+    const top = Math.max(note.top, lastBottom + gap);
+    tops.push(top);
+    lastBottom = top + note.height;
+  }
+  return tops;
+}
+
 const marginPlugin = ViewPlugin.fromClass(
   class {
     root: HTMLElement;
@@ -980,6 +1005,8 @@ const marginPlugin = ViewPlugin.fromClass(
     onMove: ((e: MouseEvent) => void) | null = null;
     onLeave: (() => void) | null = null;
     hoveredLabel: string | null = null;
+    raf = 0;
+    contentSignature = "";
     constructor(readonly view: EditorView) {
       lastView = view;
       this.root = document.createElement("div");
@@ -998,11 +1025,14 @@ const marginPlugin = ViewPlugin.fromClass(
       this.position();
       // 构造期的 measure 请求可能被丢弃：补一次 rAF 后的重测，确保首帧后
       // 页边注按 coordsAtPos 定位（否则绝对定位元素会堆在编辑器左上角）
-      requestAnimationFrame(() => {
+      this.raf = requestAnimationFrame(() => {
+        this.raf = 0;
         this.position();
       });
-      // 滚动会改变引用的视口坐标 → 重新定位
-      this.onScroll = () => this.position();
+      // 滚动会改变引用的视口坐标 → 重新定位（rAF 合并：每帧最多一次 requestMeasure）。
+      this.onScroll = () => {
+        this.schedulePosition();
+      };
       view.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
       // 悬停预览：target 命中（hoverTooltip 的 posAtCoords 边界判定对行内
       // 替换 widget 不可靠——映射到区间端点后盒模型校验常失败）
@@ -1065,8 +1095,22 @@ const marginPlugin = ViewPlugin.fromClass(
       this.preview.style.display = "";
     }
 
+    /** 内容签名：文档/facet/mode 未变则不重建 DOM（viewport/geometry 变化只重新定位）。 */
+    contentSignatureOf(): string {
+      const st = this.view.state;
+      return JSON.stringify([
+        st.facet(sourceMode),
+        st.facet(preserveRaw),
+        st.field(modeField),
+        this.notes.map((n) => [n.label, n.number, n.body]),
+      ]);
+    }
+
     /** 只建元素、不读布局。 */
     renderContent() {
+      const signature = this.contentSignatureOf();
+      if (signature === this.contentSignature) return;
+      this.contentSignature = signature;
       this.root.replaceChildren();
       // 源码模式 / 索引不可用：页边注层必须回退（spec §3.1「源码模式全部可见」）。
       // 此前 renderContent 与 update 都不读这两个 facet——切源码模式时页边注保持旧
@@ -1079,6 +1123,9 @@ const marginPlugin = ViewPlugin.fromClass(
       for (const note of this.notes) {
         const el = tagRendered(document.createElement("div"), "fn-margin");
         el.className = "cm-margin-note";
+        // 先隐藏（保留布局可测高度），position 的 write 再揭示——比 display:none 的
+        // 离屏测量方案少一次「write 后读 offsetHeight」的强制回流。
+        el.style.visibility = "hidden";
         const num = document.createElement("span");
         num.className = "cm-margin-note-num";
         // 编号在正文标记处已播报，页边注里再念一遍是冗余
@@ -1092,18 +1139,28 @@ const marginPlugin = ViewPlugin.fromClass(
         this.root.appendChild(el);
       }
     }
+    /** 滚动/事件里的定位请求用 rAF 合并（每帧至多一次 requestMeasure）。 */
+    schedulePosition() {
+      if (this.raf !== 0) return;
+      this.raf = requestAnimationFrame(() => {
+        this.raf = 0;
+        this.position();
+      });
+    }
     /**
      * 定位走 `requestMeasure({read, write})`：CM6 的 ViewPlugin 没有 `measure()`
      * 方法（写了也不会被调），布局读取只允许发生在 measure 请求的 read/write 阶段。
+     * v0.12.12 / B5-H：高度在 read 阶段一次量完，write 阶段只写样式、零布局读。
+     * 离屏页边注用 `visibility:hidden` 而非 `display:none`，高度才可测。
      */
     position() {
-      const elements = Array.from(this.root.children) as HTMLElement[];
-      if (elements.length === 0) return;
+      if (this.root.children.length === 0) return;
       this.view.requestMeasure({
         read: () => {
           const view = this.view;
           const editorRect = view.dom.getBoundingClientRect();
           const contentRect = view.contentDOM.getBoundingClientRect();
+          const elements = Array.from(this.root.children) as HTMLElement[];
           // 悬停预览：锚定被悬停脚注的首个引用位置
           let preview = null;
           if (this.hoveredLabel) {
@@ -1119,17 +1176,19 @@ const marginPlugin = ViewPlugin.fromClass(
           }
           return {
             preview,
-            notes: this.notes.map((note) => {
-            const coords = view.coordsAtPos(note.pos);
-            // 引用不在可视区内（滚过 / 在折叠下方）→ 不显示该条页边注
-            if (!coords || coords.bottom < editorRect.top || coords.top > editorRect.bottom) {
-              return { show: false, top: 0, left: 0 };
-            }
-            return {
-              show: true,
-              top: coords.top - editorRect.top,
-              left: contentRect.right - editorRect.left + 12,
-            };
+            notes: this.notes.map((note, i) => {
+              const coords = view.coordsAtPos(note.pos);
+              const height = elements[i]?.offsetHeight ?? 0;
+              // 引用不在可视区内（滚过 / 在折叠下方）→ 不显示该条页边注
+              if (!coords || coords.bottom < editorRect.top || coords.top > editorRect.bottom) {
+                return { show: false, top: 0, left: 0, height };
+              }
+              return {
+                show: true,
+                top: coords.top - editorRect.top,
+                left: contentRect.right - editorRect.left + 12,
+                height,
+              };
             }),
           };
         },
@@ -1140,27 +1199,26 @@ const marginPlugin = ViewPlugin.fromClass(
           } else if (!this.hoveredLabel) {
             this.preview.style.display = "none";
           }
-          const noteLayout = layout.notes;
-          let lastBottom = -Infinity;
+          const elements = Array.from(this.root.children) as HTMLElement[];
+          const tops = stackMarginNotes(layout.notes);
           for (let i = 0; i < elements.length; i++) {
             const el = elements[i];
-            const l = noteLayout[i];
+            const l = layout.notes[i];
             if (!l) break;
             if (!l.show) {
-              el.style.display = "none";
+              el.style.visibility = "hidden";
               continue;
             }
-            el.style.display = "";
-            let top = l.top;
-            if (top < lastBottom + 8) top = lastBottom + 8;
-            el.style.top = `${top}px`;
+            el.style.visibility = "visible";
+            el.style.top = `${tops[i]}px`;
             el.style.left = `${l.left}px`;
-            lastBottom = top + el.offsetHeight;
           }
         },
       });
     }
     destroy() {
+      if (this.raf !== 0) cancelAnimationFrame(this.raf);
+      this.raf = 0;
       this.mediaCleanup?.();
       if (this.onScroll) this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
       if (this.onMove) this.view.contentDOM.removeEventListener("mousemove", this.onMove);
