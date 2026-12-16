@@ -172,6 +172,24 @@
       "expect_filtered": "| a | b |\n|:-|-:|\n| 1 | 2 |\n"
     },
     {
+      "name": "table-then-thematic-break",
+      "construct": "table",
+      "source": "| a | b |\n|:-|-:|\n| 1 | 2 |\n---\n",
+      "expect_filtered": "| a | b |\n|:-|-:|\n| 1 | 2 |\n---\n"
+    },
+    {
+      "name": "table-then-blank-thematic-break",
+      "construct": "table",
+      "source": "| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n",
+      "expect_filtered": "| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n"
+    },
+    {
+      "name": "table-then-equals-line",
+      "construct": "table",
+      "source": "| a | b |\n|---|---|\n| 1 | 2 |\n===\n",
+      "expect_filtered": "| a | b |\n|---|---|\n| 1 | 2 |\n===\n"
+    },
+    {
       "name": "link-ref-def-basic",
       "construct": "link_reference_definition",
       "source": "[ref]: https://example.com\n",
