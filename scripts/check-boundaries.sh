@@ -9,8 +9,10 @@
 #   R7  语法识别单入口：`gfmParser.parse(` / `syntaxTree(` / `ensureSyntaxTree(`
 #       只允许唯一 TS IR 构建器 `editor/ir.ts` 与旧装饰层冻结白名单
 #       （spec §2.7.2 / I11；ADR-0048，v0.12.8 换代；冻结白名单只减不增，v0.12.9 清零）
-#   R8  测试钩子单一出口：`invoke(... "test_marker" | "test_config")` 只允许出现在
-#       `ipc/testHooks.ts`（其余生产 src 文件出现即失败；v0.12.12 / B5-G，debt G22）
+#   R8  测试钩子单一出口：命令名字面量 `"test_marker"` / `"test_config"` 只允许出现在
+#       `ipc/testHooks.ts`（其余生产 src 文件出现即失败；v0.12.12 / B5-G，debt G22；
+#       v0.12.13 由「同一行 invoke + 命令名」收紧为**字面量本身**——别名与多行写法
+#       都能躲过原来的单行正则，字面量则绕不开）
 # 用法：bash scripts/check-boundaries.sh [--self-test]
 set -eu
 
@@ -149,14 +151,17 @@ TEST_HOOK_IMPL="ipc/testHooks.ts"
 check_test_hooks() {
   local dir="$1"
   local hits line f rel
-  hits="$(grep -rnE 'invoke.*test_(marker|config)' "$dir" --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ || true)"
+  # 按**命令名字面量**判定（单/双/反引号），而不是「invoke 与命令名同行」：
+  # `const cmd = "test_marker"; invoke(cmd)` 与跨行 `invoke(\n "test_config")` 都能
+  # 躲过同行正则，却躲不过字面量。生产 src 里这两个名字只应出现在唯一出口里。
+  hits="$(grep -rnE "['\"\`]test_(marker|config)['\"\`]" "$dir" --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ || true)"
   [ -z "$hits" ] && return
   while IFS= read -r line; do
     [ -z "$line" ] && continue
     f="${line%%:*}"
     rel="${f#"$dir"/}"
     if [ "$rel" != "$TEST_HOOK_IMPL" ]; then
-      report "R8 测试钩子 invoke 只能经 ${TEST_HOOK_IMPL}：${f}" "$line"
+      report "R8 测试钩子命令只能经 ${TEST_HOOK_IMPL}：${f}" "$line"
       violations=$((violations + 1))
     fi
   done <<EOF
@@ -441,6 +446,13 @@ editor/newParse.ts"
   echo 'invoke("test_marker", { step: "x" })' >"$tmp/r8/ipc/leak.ts"
   expect_fail "R8 测试钩子 invoke 逃出 testHooks" "$tmp/r8"
   rm -f "$tmp/r8/ipc/leak.ts"
+  # v0.12.13：别名与跨行写法此前能躲过「invoke + 命令名同行」正则
+  printf 'const cmd = "test_marker";\nexport const f = () => invoke(cmd);\n' >"$tmp/r8/ipc/alias.ts"
+  expect_fail "R8 别名写法被拦截" "$tmp/r8"
+  rm -f "$tmp/r8/ipc/alias.ts"
+  printf 'export const f = () => invoke(\n  "test_config",\n);\n' >"$tmp/r8/ipc/multi.ts"
+  expect_fail "R8 跨行写法被拦截" "$tmp/r8"
+  rm -f "$tmp/r8/ipc/multi.ts"
   echo 'invoke<TestConfig>("test_config")' >"$tmp/r8/ipc/testHooks.ts"
   expect_pass "R8 testHooks 内 test_config 放行" "$tmp/r8"
   echo 'export async function testMarker() { await invoke("test_marker", { step: "x" }); }' >"$tmp/r8/ipc/testHooks.ts"

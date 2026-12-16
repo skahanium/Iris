@@ -765,17 +765,22 @@ export function DocEditor({
     if (!view) return;
     if (text !== lastEmitted.current || docRevision !== appliedRevisionRef.current) {
       appliedRevisionRef.current = docRevision;
-      programmatic.current = true;
       lastEmitted.current = text;
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: text },
-        // 程序化换文不进入撤销栈、不参与 ID 仲裁；文档切换由父层 key 重建状态
-        annotations: [programmaticEdit.of(true), Transaction.addToHistory.of(false)],
-        // 重挂即重置撤销栈（spec §3.1）：旧栈的逆操作会映射到新文档偏移上，
-        // ⌘Z 可能破坏 frontmatter。属性编辑用单步撤销提示补偿。
-        effects: historyComp.reconfigure(history()),
-      });
-      programmatic.current = false;
+      // v0.12.13 复核修补：权威文本与缓冲**已经一致**时不必整块替换。revision 令牌是为了
+      // 覆盖「prop 等值但缓冲被改脏」（A69），不是为了让干净缓冲也重放一次事务——那会
+      // 白丢撤销栈、把光标甩到文末，并多发一次选区通知（大纲高亮跟着跳）。
+      if (view.state.doc.toString() !== text) {
+        programmatic.current = true;
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: text },
+          // 程序化换文不进入撤销栈、不参与 ID 仲裁；文档切换由父层 key 重建状态
+          annotations: [programmaticEdit.of(true), Transaction.addToHistory.of(false)],
+          // 重挂即重置撤销栈（spec §3.1）：旧栈的逆操作会映射到新文档偏移上，
+          // ⌘Z 可能破坏 frontmatter。属性编辑用单步撤销提示补偿。
+          effects: historyComp.reconfigure(history()),
+        });
+        programmatic.current = false;
+      }
     }
     if (autoFocus) view.focus();
   }, [text, docRevision, autoFocus]);

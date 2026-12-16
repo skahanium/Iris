@@ -29,7 +29,7 @@
 - `src/shell/linkRefs.ts`：`sameStringSet` / `sameStringMap` / `sameLinkViewMap`（含 `content`）；App 用函数式 setState 在内容相等时复用旧引用（空集/空 Map 也复用）。
 - `src/shell/danglingRefresh.ts`：generation 令牌调度器——同文档在飞时只置 pending（≤1 在飞 + ≤1 尾随）；切文档立即开新轮、旧轮按 gen 丢弃；`missingAssets` 与 `invalidLinks` 用 `Promise.allSettled` 并行（失败按空 Map）；嵌入内容读取固定并发 ≤4；只有当前轮可 apply/onError。App 的 `refreshDanglingLinks` 改为 `scheduler.request(doc)`，删除 `danglingSeqRef` 的逐处手写检查。
 - 测试：`src/shell/__tests__/danglingRefresh.test.ts`（6 条：10 连突发 2 轮、并行、嵌入并发 ≤4、切档丢弃旧结果/旧错误、失败降级）；`linkRefs.test.ts`；`App.test.tsx`「B5 C」（links.changed 后四个 facet 引用不变）。
-- 证据：[ipc-counts.txt](ipc-counts.txt)（同 deps、同 10 触发：无合并 10 条 linksForSource → scheduler 2 条）。
+- 证据：[ipc-counts.txt](ipc-counts.txt)（同 deps、同 10 触发：无合并 10 条 linksForSource → scheduler 2 条）。**口径订正（v0.12.13）**：before 臂不是把旧实现回放一遍，而是「每次触发各起一条独立管线」的**等价模型**（旧实现的 4 段顺序 await 每次调用都会真的发出 `linksForSource`，seq 守卫只丢结果、不省 IPC）；它证明的是「合并后 IPC 次数从 N 降到 2」，不是旧代码的实测读数。
 
 ### 5. G · 测试钩子门控（G22）
 
@@ -62,6 +62,16 @@
 - 提交层 / 行为层 / 发布层：见 [gates-commit.txt](gates-commit.txt)、[gates-behavior.txt](gates-behavior.txt)、[gates.txt](gates.txt)（9/9 behavior 无 SKIP；release 28 步含 154 视觉）。
 - 帧基线：见 [perf-gui.txt](perf-gui.txt)（`ok=strict`；head/loadavg/夹具/样本数/已知偏差见文件头）。三次 strict 尝试见 [perf-gui-attempts.md](perf-gui-attempts.md)：release 构建后的首跑冷启动超预算被 strict 拒绝（未落 perf-gui.txt），同构建两次复跑通过；入库的是最后一次。保留失败记录，避免只报成功。
 - 本批未改 Rust 源码、未改数据/spec 契约面。
+
+## 交付后复核（v0.12.13 追加）
+
+v0.12.12 合入后按 plan 的 B5 验收项逐条自查，发现并已在 **v0.12.13** 修补（详见 [v0.12.13/result.md](../v0.12.13/result.md)）：
+
+- **B5-D 漏掉 `preserveRaw` 复位**：成功轮没有 `setPreserveRaw(false)`（旧实现在 `linksForSource` 成功后立刻复位）。同一文档内「索引瞬时失败 → 下一次成功」后，链接/frontmatter 会一直按原文渲染直到切档。
+- **B5-E 多余事务**：`DocEditor` 只看 `text !== lastEmitted || revision 变了` 就整块替换；等值重载且缓冲干净时也会 dispatch，白丢撤销栈、把光标甩走、多发一次选区通知。
+- **两条新增 exhaustive-deps 警告**（45 → 47），来自 B5-B 新增的两个 FileTree 回调。
+- **R8 可被别名/跨行绕过**（只影响 `src/ipc/**`，R1 已禁止该目录外直接 `invoke`）。
+- **GPU 卫生的 scaleX 几何差未入档**：视觉状态 `28-export-progress` 的 `pct` 恒为 0，154 张门禁覆盖不到中间值。实测（同一页面、wide 视口、DPR 2）40% 时新旧填充差 **24 个设备像素**、85% 时 **16 个**（`maxDelta` 102/67），全部落在 3px 高的进度条圆角上（`transform: scaleX` 把圆角横向压扁）；不到画面的 0.001%，低于 0.1% 阈值，判定为可接受并记录，不回退 transform。
 
 ## 闭合与残余
 

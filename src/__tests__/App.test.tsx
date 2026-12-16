@@ -11,7 +11,7 @@ import {
 } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { linkViews } from "../editor/linkViews";
-import { danglingLinks, invalidLinks, missingAssets } from "../editor/linkDisplay";
+import { danglingLinks, invalidLinks, missingAssets, preserveRaw } from "../editor/linkDisplay";
 
 const h = vi.hoisted(() => {
   type FakeStatus = {
@@ -2286,5 +2286,24 @@ describe("B5 C · 链接派生数据引用稳定", () => {
     expect(view!.state.facet(danglingLinks)).toBe(before.dangling);
     expect(view!.state.facet(missingAssets)).toBe(before.missing);
     expect(view!.state.facet(invalidLinks)).toBe(before.invalid);
+  });
+});
+
+describe("B5 复核 · preserveRaw 在成功轮复位（v0.12.13）", () => {
+  it("索引报错后再成功：preserveRaw 从 true 回到 false", async () => {
+    // 全部调用先失败：模拟索引瞬时不可用，逃生舱打开（原文可见）。
+    h.linksForSource.mockRejectedValue(new Error("index down"));
+    await mountWithDoc();
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    await waitFor(() => expect(view!.state.facet(preserveRaw)).toBe(true));
+
+    // 索引恢复：下一轮成功必须撤销逃生舱，否则同一文档被钉在「全部原文」直到切档。
+    h.linksForSource.mockResolvedValue([]);
+    await act(async () => {
+      await h.emit("links.changed", { relPath: "a.md" });
+    });
+    await waitFor(() => expect(view!.state.facet(preserveRaw)).toBe(false));
   });
 });
