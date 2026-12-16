@@ -387,8 +387,8 @@ class FigureWidget extends WidgetType {
     const frame = document.createElement("div");
     frame.className = "cm-figure-frame";
     const img = document.createElement("img");
-  // v0.12.12 / B5-H：插图解码离开主线程（不阻塞输入/滚动帧）；几何由 figure 的尺寸预留。
-  img.decoding = "async";
+    // v0.12.12 / B5-H：插图解码离开主线程（不阻塞输入/滚动帧）；几何由 figure 的尺寸预留。
+    img.decoding = "async";
     img.className = "cm-figure-img";
     img.alt = this.image.alt;
     img.draggable = false;

@@ -453,6 +453,10 @@ export default function App() {
         truncate: truncateEmbed,
       },
       onApply: (snap) => {
+        // 成功轮必须撤销「索引不可用」的逃生舱：旧实现在 linksForSource 成功后立刻
+        // setPreserveRaw(false)，漏掉这一步会让一次瞬时失败把同一文档钉在「全部原文」
+        // 直到切档（v0.12.13 复核修补）。
+        setPreserveRaw(false);
         // 内容相等时保留旧引用：DocEditor 的 facet 短路是引用比较，否则装饰每次刷新都重建。
         setDanglingRaws((prev) => (sameStringSet(prev, snap.dangling) ? prev : snap.dangling));
         setLinkViewMap((prev) => (sameLinkViewMap(prev, snap.views) ? prev : snap.views));
@@ -2844,7 +2848,9 @@ export default function App() {
       void testMarker("folder_created", { path: result.rel_path });
     }
     return result.rel_path;
-  }, []);
+    // docSession.ref 是稳定引用（useRef 对象），列出来只为消掉 exhaustive-deps 警告，
+    // 不影响 memo(FileTree) 命中。
+  }, [docSession.ref]);
   const onSelectAttachmentFromTree = useCallback((relPath: string) => {
     if (testRef.current?.hook) {
       void testMarker("asset_selected", { rel: relPath });
@@ -2889,7 +2895,8 @@ export default function App() {
         }
       })();
     });
-  }, []);
+    // 同上：稳定引用，仅为消掉 exhaustive-deps 警告。
+  }, [docSession.ref, setToast]);
   const onTestMarkerFromTree = useCallback(
     (step: string, data?: Record<string, unknown>) => {
       if (testRef.current?.hook) void testMarker(step, data);

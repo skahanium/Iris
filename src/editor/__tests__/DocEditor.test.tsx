@@ -113,6 +113,48 @@ describe("DocEditor", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  // v0.12.13 复核修补：revision 令牌是为「prop 等值但缓冲被改脏」（A69）准备的，
+  // 不是为了让干净缓冲也重放一次整块事务——那会白丢撤销栈、把光标甩到文末。
+  it("缓冲已等于权威文本 + docRevision 递增：不重放事务（撤销栈与光标保持）", async () => {
+    let view: EditorView | null = null;
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <DocEditor
+        text="同文"
+        docRevision={0}
+        onChange={onChange}
+        onReady={(v) => {
+          view = v;
+        }}
+      />,
+    );
+    await waitFor(() => expect(view).not.toBeNull());
+    act(() => {
+      view!.dispatch({ changes: { from: 0, insert: "用户改的" } });
+    });
+    act(() => {
+      view!.dispatch({ selection: { anchor: 2 } });
+    });
+    expect(view!.state.doc.toString()).toBe("用户改的同文");
+    // 权威文本与缓冲一致（returnToView 同步最新缓冲 / 等值重载且缓冲干净）。
+    rerender(
+      <DocEditor
+        text="用户改的同文"
+        docRevision={1}
+        onChange={onChange}
+        onReady={(v) => {
+          view = v;
+        }}
+      />,
+    );
+    expect(view!.state.doc.toString()).toBe("用户改的同文");
+    expect(view!.state.selection.main.head).toBe(2);
+    act(() => {
+      undo(view!);
+    });
+    expect(view!.state.doc.toString()).toBe("同文");
+  });
+
   it("程序化换文不进入撤销栈", async () => {
     let view: EditorView | null = null;
     const onChange = vi.fn();

@@ -1,5 +1,6 @@
 // v0.12.12 / B5-D：突发触发下的管线计数（环境变量门控，仅作证据）。
-// before 臂 = 老行为等价物：每次触发各自起一条完整管线（无单飞/合并）；
+// before 臂 = **等价模型**（不是把旧实现回放一遍）：每次触发各自起一条完整管线，
+// 对应旧实现「每次调用都真的发 linksForSource、seq 守卫只丢结果」的行为；
 // after 臂 = createDanglingScheduler 的 10 连触发。
 import { describe, expect, it } from "vitest";
 import { createDanglingScheduler } from "../danglingRefresh";
@@ -58,7 +59,7 @@ describe.skipIf(!enabled)("B5-D IPC burst counts", () => {
       one.request("a.md");
       await flush();
     }
-    console.log(`B5_IPC_COUNTS before_legacy linksForSource=${legacyCalls} triggers=10 pipelines=${legacyCalls}`);
+    console.log(`B5_IPC_COUNTS before_model linksForSource=${legacyCalls} triggers=10 pipelines=${legacyCalls}`);
     expect(calls).toBe(2);
     expect(legacyCalls).toBe(10);
   });
