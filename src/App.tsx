@@ -33,6 +33,7 @@ import {
 import { imeGraceActive } from "./shared/ime";
 import { UI_COPY } from "./shell/copy";
 import { BacklinksPanel, type PanelTab } from "./shell/BacklinksPanel";
+import { createOutlineOffsetStore, type OutlineOffsetStore } from "./shell/outlineOffset";
 import { ScopedErrorBoundary } from "./shell/ScopedErrorBoundary";
 import {
   COMPACT_MAX,
@@ -158,7 +159,6 @@ export default function App() {
   const [linkViewMap, setLinkViewMap] = useState<ReadonlyMap<string, LinkView>>(
     () => new Map(),
   );
-  const [currentOffset, setCurrentOffset] = useState<number | null>(null);
   const [missingAssetMap, setMissingAssetMap] = useState<ReadonlyMap<string, string>>(
     () => new Map(),
   );
@@ -261,6 +261,10 @@ export default function App() {
     setToastKind(text === null ? "info" : kind);
   }, []);
 
+  // v0.12.12 / B5：大纲偏移 store（按 App 实例；选区变化只通知 BacklinksPanel，不重渲染 App）。
+  const outlineOffsetRef = useRef<OutlineOffsetStore | null>(null);
+  if (outlineOffsetRef.current === null) outlineOffsetRef.current = createOutlineOffsetStore();
+  const outlineOffsetStore = outlineOffsetRef.current;
   const docSession = useDocSession();
   const editorViewRef = useRef<EditorView | null>(null);
   const vaultRef = useRef<VaultInfo | null>(null);
@@ -1682,11 +1686,14 @@ export default function App() {
 
   const handleSelectionChange = useCallback(
     (offset: number) => {
-      // 大纲当前标题高亮（S4）：任何 tab 都需要光标偏移，防抖避免逐键重渲染。
+      // 大纲当前标题高亮（S4）：只在右栏开着大纲 tab 时更新；偏移写入面板订阅的 store，
+      // 不再 setState → 不再因选区变化重渲染 App / 文件树（v0.12.12 / B5）。
       if (offsetTimerRef.current !== null) clearTimeout(offsetTimerRef.current);
       offsetTimerRef.current = setTimeout(() => {
         offsetTimerRef.current = null;
-        setCurrentOffset(offset);
+        outlineOffsetStore.set(
+          panelOpenRef.current && panelTabRef.current === "outline" ? offset : null,
+        );
       }, 120);
       if (!panelOpenRef.current || panelTabRef.current !== "backlinks") return;
       if (currentBlockTimerRef.current !== null) {
@@ -1697,7 +1704,7 @@ export default function App() {
         void panel.syncCurrentBlock(offset);
       }, 120);
     },
-    [panel.syncCurrentBlock],
+    [panel.syncCurrentBlock, outlineOffsetStore],
   );
 
   /** 大纲点击：同文档 reveal 到标题块起点（S4 §4.2）。 */
@@ -1950,14 +1957,21 @@ export default function App() {
     };
   }, [openVaultPath, selectDoc]);
 
+  // 面板打开或切回「大纲」tab 时，用当前选区初始化高亮（此前只在后续选区变化才有值）。
+  useEffect(() => {
+    if (!panelOpen || panelTab !== "outline") return;
+    const head = editorViewRef.current?.state.selection.main.head ?? null;
+    outlineOffsetStore.set(head);
+  }, [panelOpen, panelTab, selected, outlineOffsetStore]);
+
   useEffect(() => {
     setDanglingRaws(new Set());
     setLinkViewMap(new Map());
     setMissingAssetMap(new Map());
     setInvalidLinkMap(new Map());
     setPreserveRaw(false);
-    // 打开文档时光标在文首，大纲先有一个当前标题（S4）。
-    setCurrentOffset(0);
+    // 打开文档时光标在文首，大纲先有一个当前标题（S4）。偏移在 store 里，不触发 App 重渲染。
+    outlineOffsetStore.set(null);
     externalModifiedSeqRef.current += 1;
     for (const timer of [offsetTimerRef.current, currentBlockTimerRef.current]) {
       if (timer !== null) clearTimeout(timer);
@@ -1965,7 +1979,7 @@ export default function App() {
     offsetTimerRef.current = null;
     currentBlockTimerRef.current = null;
     void refreshDanglingLinks();
-  }, [selected, refreshDanglingLinks]);
+  }, [selected, refreshDanglingLinks, outlineOffsetStore]);
 
   // 打开 vault 后立即刷文件清单（S5）；后续由 docs/doc 事件驱动。
   useEffect(() => {
@@ -3249,7 +3263,7 @@ export default function App() {
             titles={docTitles}
             outlineItems={panel.outlineItems}
             outlineState={panel.outlineState}
-            currentOffset={currentOffset}
+            offsetStore={outlineOffsetStore}
             propertiesBody={
               <PropertiesPanel
                 doc={properties.doc}

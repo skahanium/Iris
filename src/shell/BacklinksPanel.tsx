@@ -13,6 +13,7 @@ import { indexErrorText } from "./copy";
 import { Button } from "./components/Button";
 import { ChevronRightIcon } from "./icons";
 import { currentOutlineIndex, outlineRows, toggleCollapsed } from "./outline";
+import { useOutlineOffset, type OutlineOffsetStore } from "./outlineOffset";
 import styles from "./BacklinksPanel.module.css";
 import { UI_COPY } from "./copy";
 
@@ -34,8 +35,8 @@ export interface BacklinksPanelProps {
   /** 大纲（S4）：与文档同源的标题清单。 */
   outlineItems: OutlineItem[];
   outlineState: BacklinksState;
-  /** 光标 UTF-16 偏移；大纲据此高亮当前标题。 */
-  currentOffset: number | null;
+  /** 大纲当前标题高亮的光标偏移 store（v0.12.12：状态下沉，App 不因选区重渲染）。 */
+  offsetStore: OutlineOffsetStore;
   /** 属性面板内容（M1b S3）：tab=properties 时渲染。 */
   propertiesBody?: React.ReactNode;
   /** 右栏宽度由宿主拖拽/记忆。 */
@@ -56,7 +57,7 @@ export function BacklinksPanel({
   titles,
   outlineItems,
   outlineState,
-  currentOffset,
+  offsetStore,
   propertiesBody,
   width,
   closing,
@@ -72,6 +73,7 @@ export function BacklinksPanel({
     setCollapsed(new Set());
   }, [doc]);
   const rows = outlineRows(outlineItems, collapsed);
+  const currentOffset = useOutlineOffset(offsetStore);
   const currentIndex = currentOutlineIndex(outlineItems, currentOffset);
 
   const tabOrder: PanelTab[] = ["outline", "backlinks", "properties"];

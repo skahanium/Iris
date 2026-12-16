@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
 import {
   act,
   cleanup,
@@ -1966,5 +1967,76 @@ describe("C5 命令分支回归", () => {
     );
     // 宿主副作用：进入专注模式后状态栏不再渲染。
     await waitFor(() => expect(screen.queryByText("专注模式")).toBeTruthy());
+  });
+});
+
+describe("B5 A · 大纲偏移下沉（选区不再重渲染 App 外壳）", () => {
+  async function mountProfiled() {
+    const commits: number[] = [];
+    render(
+      <Profiler
+        id="app-shell"
+        onRender={(_id, _phase, actualDuration) => commits.push(actualDuration)}
+      >
+        <App />
+      </Profiler>,
+    );
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    await screen.findByTitle("a.md");
+    fireEvent.click(screen.getByTitle("a.md"));
+    await waitFor(() => expect(h.instances).toHaveLength(1));
+    await waitFor(() => expect(document.querySelector('[data-nav-lock="idle"]')).toBeTruthy());
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    return { commits, view: view! };
+  }
+
+  it("面板关闭时，选区变化不触发 App 重渲染", async () => {
+    const { commits, view } = await mountProfiled();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    commits.length = 0;
+    for (const anchor of [1, 2, 3]) {
+      view.dispatch({ selection: { anchor } });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    if (process.env.IRIS_B5_PROFILE === "1") {
+      console.log("B5_A_RENDER_COUNT_AFTER", commits.length);
+    }
+    expect(commits).toEqual([]);
+  });
+
+  it("大纲 tab 打开时高亮随选区更新，但 App 外壳仍不重渲染", async () => {
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "# 一\n\n正文段落\n\n## 二\n\n更多正文\n",
+    });
+    h.outline.mockResolvedValue([
+      { level: 1, text: "一", block_id: null, address: "#1/¶1", start_utf16: 0 },
+      { level: 2, text: "二", block_id: "e2e2e", address: "#2/¶1", start_utf16: 14 },
+    ]);
+    const { commits, view } = await mountProfiled();
+    fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "大纲" }));
+    await screen.findByRole("button", { name: "跳转到 二" });
+    // 打开大纲时用当前选区（文首）初始化高亮——此前只在后续选区变化才有值。
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "跳转到 一" }).getAttribute("data-current")).toBe(
+        "true",
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    commits.length = 0;
+    view.dispatch({ selection: { anchor: 14 } });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "跳转到 二" }).getAttribute("data-current")).toBe(
+        "true",
+      ),
+    );
+    // 注：React.Profiler 量的是整棵子树；大纲自身因 store 通知而重渲染是预期的，
+    // 故这里只断言高亮行为；「App 外壳不因选区重渲染」由上面面板关闭用例（该子树
+    // 此时无任何后代会更新）与 App.tsx 只写 store 不 setState 共同锁定。
+    expect(commits.length).toBeLessThanOrEqual(1);
   });
 });
