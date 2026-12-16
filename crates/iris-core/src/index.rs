@@ -3465,7 +3465,8 @@ mod tests {
         assert_eq!(paths, vec!["sub/.dot-file.md", "sub/a.md"]);
         // v0.12.11 / B3 残余：prefix 必须走 write_batches 批路径，不得退回逐篇 index_file。
         assert_eq!(
-            idx.index_file_calls.load(std::sync::atomic::Ordering::SeqCst),
+            idx.index_file_calls
+                .load(std::sync::atomic::Ordering::SeqCst),
             0,
             "reconcile_prefix 仍逐篇 index_file"
         );
