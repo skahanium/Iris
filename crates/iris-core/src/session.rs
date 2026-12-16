@@ -1530,7 +1530,10 @@ impl Session {
 /// 只读：视图笔记模型（v0.12.15 / B6b，ADR-0043 决定 7）。纯文件读，不需要索引句柄；
 /// 路径校验与错误映射同 `view_query_with`。非视图且正文无 `iris` 块 → `NotFound`；
 /// 疑似视图（frontmatter 坏 + 有块）照常返回带 `errors` 的模型。
-pub fn view_note_model_with(root: &str, view_path: &str) -> Result<crate::view::ViewNoteModel, CoreError> {
+pub fn view_note_model_with(
+    root: &str,
+    view_path: &str,
+) -> Result<crate::view::ViewNoteModel, CoreError> {
     if view_path.trim().is_empty() || !view_path.ends_with(".md") {
         return Err(CoreError::InvalidParams);
     }
@@ -1543,8 +1546,12 @@ pub fn view_note_model_with(root: &str, view_path: &str) -> Result<crate::view::
     if !crate::view::is_view_note(&doc.text) {
         let (iris_src, block_errors, _) = crate::view::extract_iris_block(&doc.text);
         let has_iris = !iris_src.is_empty() || !block_errors.is_empty();
-        let fm_broken = crate::parser::parse_doc(&doc.text).frontmatter_error.is_some()
-            || crate::properties::parse_doc_frontmatter(&doc.text).error.is_some();
+        let fm_broken = crate::parser::parse_doc(&doc.text)
+            .frontmatter_error
+            .is_some()
+            || crate::properties::parse_doc_frontmatter(&doc.text)
+                .error
+                .is_some();
         if !(fm_broken && has_iris) {
             return Err(CoreError::NotFound);
         }

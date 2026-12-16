@@ -1089,7 +1089,9 @@ pub fn view_note_model(text: &str) -> ViewNoteModel {
     let body_offset = crate::parser::parse_doc(text).body_offset;
     let iris = scan.block.as_ref().map(|b| {
         // 块总行数（含两行围栏）= 区间内换行数 + 1；开栏行 = 内容首行 - 1。
-        let fence_lines = text[b.start_byte..b.end_byte.min(text.len())].matches('\n').count();
+        let fence_lines = text[b.start_byte..b.end_byte.min(text.len())]
+            .matches('\n')
+            .count();
         IrisBlockModel {
             query: b.query.clone(),
             start_line: b.content_start_line.saturating_sub(1).max(1),
@@ -1120,7 +1122,11 @@ pub fn view_note_model(text: &str) -> ViewNoteModel {
         row_type: spec.row_type,
         iris,
         explanation,
-        sort: if errors.is_empty() { spec.query.sort.clone() } else { Vec::new() },
+        sort: if errors.is_empty() {
+            spec.query.sort.clone()
+        } else {
+            Vec::new()
+        },
         errors,
         warnings,
     }
@@ -1684,7 +1690,8 @@ mod tests {
 
     #[test]
     fn note_model_tilde_fence_and_leading_h1_only() {
-        let m = view_note_model("---\ntype: view\n---\n\n~~~iris\nwhere: a = 1\n~~~\n\n# 标题\n正文");
+        let m =
+            view_note_model("---\ntype: view\n---\n\n~~~iris\nwhere: a = 1\n~~~\n\n# 标题\n正文");
         assert!(m.iris.is_some(), "~~~ 是合法围栏");
         // 口径与 v0.12.14 之前的外壳一致：去 H1 看的是「去块之后」正文的首个非空行。
         assert_eq!(m.explanation, "正文", "去块后开头若是 H1 则去（既有口径）");
@@ -1692,7 +1699,9 @@ mod tests {
 
     #[test]
     fn note_model_multiple_blocks_is_error_not_first_block() {
-        let m = view_note_model("---\ntype: view\n---\n```iris\nwhere: a = 1\n```\n说明\n```iris\nwhere: b = 2\n```\n");
+        let m = view_note_model(
+            "---\ntype: view\n---\n```iris\nwhere: a = 1\n```\n说明\n```iris\nwhere: b = 2\n```\n",
+        );
         assert!(m.iris.is_none(), "多块不取第一块");
         assert!(!m.errors.is_empty());
         assert!(m.sort.is_empty());
@@ -1712,13 +1721,17 @@ mod tests {
 
     #[test]
     fn note_model_other_fences_stay_in_explanation() {
-        let m = view_note_model("---\ntype: view\n---\n```iris\nwhere: a = 1\n```\n\n```ts\nconst a = 1\n```\n");
+        let m = view_note_model(
+            "---\ntype: view\n---\n```iris\nwhere: a = 1\n```\n\n```ts\nconst a = 1\n```\n",
+        );
         assert_eq!(m.explanation, "```ts\nconst a = 1\n```");
     }
 
     #[test]
     fn note_model_query_syntax_error_clears_sort() {
-        let m = view_note_model("---\ntype: view\n---\n```iris\nsort: rating desc\nwhere: type ==\n```\n");
+        let m = view_note_model(
+            "---\ntype: view\n---\n```iris\nsort: rating desc\nwhere: type ==\n```\n",
+        );
         assert!(!m.errors.is_empty());
         assert!(m.sort.is_empty(), "解析失败不暴露半截 sort");
     }

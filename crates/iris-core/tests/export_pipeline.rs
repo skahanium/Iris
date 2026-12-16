@@ -462,17 +462,31 @@ fn golden_view_note_two_outputs() {
     let res = temp_dir("golden-view-res");
     fs::create_dir_all(&res).unwrap();
 
-    export_typst_to(&pandoc(), &root, "fixture-view.md", &fixture, &out_dir.join("fixture-view.typst"), ExportInputs {
-        assets: &assets,
-        resource_dir: &res,
-        numbering: false,
-    })
+    export_typst_to(
+        &pandoc(),
+        &root,
+        "fixture-view.md",
+        &fixture,
+        &out_dir.join("fixture-view.typst"),
+        ExportInputs {
+            assets: &assets,
+            resource_dir: &res,
+            numbering: false,
+        },
+    )
     .unwrap();
-    export_docx_to(&pandoc(), &root, "fixture-view.md", &fixture, &out_dir.join("fixture-view.docx"), ExportInputs {
-        assets: &assets,
-        resource_dir: &res,
-        numbering: false,
-    })
+    export_docx_to(
+        &pandoc(),
+        &root,
+        "fixture-view.md",
+        &fixture,
+        &out_dir.join("fixture-view.docx"),
+        ExportInputs {
+            assets: &assets,
+            resource_dir: &res,
+            numbering: false,
+        },
+    )
     .unwrap();
 
     if update {
@@ -484,7 +498,10 @@ fn golden_view_note_two_outputs() {
             docx_text_layer(&out_dir.join("fixture-view.docx")),
         )
         .unwrap();
-        eprintln!("视图笔记导出金样已更新（人工复核后再提交）：{}", expected.display());
+        eprintln!(
+            "视图笔记导出金样已更新（人工复核后再提交）：{}",
+            expected.display()
+        );
         return;
     }
 
@@ -496,12 +513,22 @@ fn golden_view_note_two_outputs() {
         .replace("\r\n", "\n");
     assert_eq!(want, got, "视图笔记 Typst 源与黄金样例不一致");
     let want_txt = fs::read_to_string(expected.join("fixture-view.docx.txt")).unwrap();
-    assert_eq!(want_txt, docx_text_layer(&out_dir.join("fixture-view.docx")), "视图笔记 docx 文本层与黄金样例不一致");
+    assert_eq!(
+        want_txt,
+        docx_text_layer(&out_dir.join("fixture-view.docx")),
+        "视图笔记 docx 文本层与黄金样例不一致"
+    );
 
     // 结构断言：iris 块以代码块形态进入产物（raw 块），而不是被执行 / 被剥离。
-    assert!(got.contains("where: type = \"source\" and rating >= 4"), "iris 查询源码必须进入 typst 产物");
+    assert!(
+        got.contains("where: type = \"source\" and rating >= 4"),
+        "iris 查询源码必须进入 typst 产物"
+    );
     assert!(got.contains("评分 ≥4 的文献。"), "说明文字必须照常导出");
-    assert!(!got.contains("row_type: source"), "frontmatter 键集不得进入正文");
+    assert!(
+        !got.contains("row_type: source"),
+        "frontmatter 键集不得进入正文"
+    );
 }
 
 fn docx_text_layer(docx: &Path) -> String {
