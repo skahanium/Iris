@@ -55,7 +55,7 @@ diff、逐个 `attachDoc`/`setEditorText` 调用点、复核 result.md 的每条
   （[ipc-counts.txt](ipc-counts.txt)）。
 - 导出进度条 `width`→`scaleX` 的几何差实测入档：[progress-geometry.txt](progress-geometry.txt)。
   视觉状态 `28-export-progress` 的 `pct` 恒为 0，154 张门禁覆盖不到中间值；单独实测 40%/85%
-  分别为 24/16 个设备像素（3px 高的圆角被横向压扁），约占画面 0.0006%，低于 0.1% 阈值——保留
+  分别为 24/16 个设备像素（3px 高的圆角被横向压扁），不到画面的 0.001%，低于 0.1% 阈值——保留
   transform，判定可接受。
 
 ### 6. G23 记账（与 B5 无关）

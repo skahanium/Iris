@@ -14,6 +14,6 @@ pct=85  threshold=0  changed=16  maxDelta=67   bbox=[672,808,1569,813]
 pct=85  threshold=8  changed=12  maxDelta=67
 
 读法：差异全部落在 3 CSS px 高的进度条圆角上——transform: scaleX 把填充的 border-radius
-横向压扁（旧实现是 width 百分比，圆角不变）。24/16 个设备像素约占 2400x1600 画面的 0.0006%，
+横向压扁（旧实现是 width 百分比，圆角不变）。24/16 个设备像素不到 2400x1600 画面的 0.001%，
 远低于视觉门禁 0.1% 阈值；状态 28 的 pct 恒为 0，154 张门禁覆盖不到中间值，故单独实测。
 结论：保留 transform（合成层动画、零布局），几何差判定可接受并入档；不回退。
