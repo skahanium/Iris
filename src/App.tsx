@@ -64,7 +64,7 @@ import { FileTree } from "./shell/FileTree";
 import { Resizer } from "./shell/Resizer";
 import { motionMs } from "./shell/motion";
 import { useMediaQuery } from "./shell/useMediaQuery";
-import { useDocSession } from "./shell/useDocumentSession";
+import { useDocSession, type DocSession } from "./shell/useDocumentSession";
 import { usePanelQueries } from "./shell/usePanelQueries";
 import { loadNumberPref, saveNumberPref } from "./shell/prefs";
 import type { FileEntry } from "./ipc/bindings/FileEntry";
@@ -1021,7 +1021,17 @@ export default function App() {
   }, []);
 
   const attachDoc = useCallback(
-    (relPath: string, text: string, hash: string, focus = false) => {
+    (
+      relPath: string,
+      text: string,
+      hash: string,
+      focus = false,
+      // v0.12.12 / A70：异步调用方在 await 前捕获会话身份；`undefined` = 不设防。
+      expected?: DocSession | null,
+    ) => {
+      // await 期间用户可能已切档：不得用旧文档的迟到结果 dispose 当前 coordinator、
+      // 改 setSelected/editorText（A70）。文件/索引写回照常，只是不碰 UI 活动文档。
+      if (expected !== undefined && docSession.ref.current !== expected) return;
       if (pendingLocateRef.current && pendingLocateRef.current.doc !== relPath) {
         pendingLocateRef.current = null;
       }
@@ -1096,14 +1106,15 @@ export default function App() {
       rewritten: string[],
       kind: "rename" | "move",
     ) => {
-      const active = docSession.ref.current?.path ?? null;
+      const session = docSession.ref.current;
+      const active = session?.path ?? null;
       let target: string | null = null;
       if (active === oldPath) target = newPath;
       else if (active && rewritten.includes(active)) target = active;
       if (!target) return;
       try {
         const content = await readDoc(target);
-        attachDoc(target, content.text, content.hash, true);
+        attachDoc(target, content.text, content.hash, true, session);
         if (testRef.current?.hook) {
           void testMarker("doc_reattached", {
             from: oldPath,
@@ -1246,7 +1257,8 @@ export default function App() {
   );
 
   const freezeCurrentBlock = useCallback(async () => {
-    const path = (docSession.ref.current?.path ?? null);
+    const session = docSession.ref.current;
+    const path = session?.path ?? null;
     if (!path) {
       setToast(UI_COPY.needDoc);
       return;
@@ -1262,7 +1274,7 @@ export default function App() {
       );
       const id = (value as { block_id?: string } | null)?.block_id ?? "";
       const content = await readDoc(path);
-      attachDoc(path, content.text, content.hash, false);
+      attachDoc(path, content.text, content.hash, false, session);
       setToast(`已冻结 ^${id}`);
       if (testRef.current?.hook) {
         void testMarker("block_freeze", {
@@ -1285,16 +1297,19 @@ export default function App() {
         // 而活动文档是视图笔记本身；无条件 attachDoc 会 setSelected(行笔记)、开新标签，
         // 把视图整个切走（v0.4.1）。setPropertyAndSync 的注释本就要求
         // 「非活动文档无缓冲时传空回调」。
-        const isActiveDoc = docSession.ref.current?.path === doc;
+        const session = docSession.ref.current;
+        const isActiveDoc = session?.path === doc;
         const result = await setPropertyAndSync({
           doc,
           key,
           value,
           ensureSaved,
           readDoc,
-          attachDoc: isActiveDoc
-            ? (path, text, hash) => attachDoc(path, text, hash, false)
-            : () => {},
+          // await 后先验证仍是同一个会话才允许重挂（A70）；否则行笔记写回不得切走视图。
+          attachDoc:
+            isActiveDoc && session
+              ? (path, text, hash) => attachDoc(path, text, hash, false, session)
+              : () => {},
         });
         if (result && testRef.current?.hook) {
           const latest = docSession.ref.current?.coordinator?.getLatestText() ?? "";
@@ -1485,7 +1500,8 @@ export default function App() {
         }
         return true;
       }
-      const previous = (docSession.ref.current?.path ?? null);
+      const sessionBefore = docSession.ref.current;
+      const previous = (sessionBefore?.path ?? null);
       const seq = ++navSeqRef.current;
       setNav("selecting");
       try {
@@ -1510,7 +1526,7 @@ export default function App() {
         }
         const content = await readDoc(relPath);
         if (seq !== navSeqRef.current) return false;
-        attachDoc(relPath, content.text, content.hash, focus);
+        attachDoc(relPath, content.text, content.hash, focus, sessionBefore);
         if (testRef.current?.hook) {
           void testMarker("tab_activated", { path: relPath, previous });
         }
@@ -2063,6 +2079,7 @@ export default function App() {
       return;
     }
     if (navLockRef.current === "opening") return;
+    const sessionBefore = docSession.ref.current;
     const seq = ++navSeqRef.current;
     setNav("selecting");
     try {
@@ -2109,7 +2126,7 @@ export default function App() {
       setVault((v) =>
         v ? { ...v, docs: [...v.docs, meta].sort((a, b) => (a.rel_path < b.rel_path ? -1 : 1)) } : v,
       );
-      attachDoc(created.rel_path, "", created.hash, true);
+      attachDoc(created.rel_path, "", created.hash, true, sessionBefore);
       void refreshFilesRef.current();
       if (testRef.current?.hook) {
         void testMarker("doc_created", { path: created.rel_path, folder });
@@ -2251,6 +2268,7 @@ export default function App() {
 
   const saveAsCopy = useCallback(async () => {
     if (!selected || !docSession.ref.current?.coordinator || !vault) return;
+    const session = docSession.ref.current;
     try {
       const text = docSession.ref.current?.coordinator.getLatestText();
       const folder = selected.split("/").slice(0, -1).join("/") || "";
@@ -2282,7 +2300,7 @@ export default function App() {
             }
           : v,
       );
-      attachDoc(result.rel_path, text, result.hash);
+      attachDoc(result.rel_path, text, result.hash, false, session);
       setToast(`已另存副本：${result.rel_path}`);
     } catch (e: unknown) {
       setToast(errorText(e), "error");

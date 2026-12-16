@@ -2121,3 +2121,124 @@ describe("B5 E · A69 docRevision：editorText 不再是第二真相", () => {
     expect(screen.queryByText("评分 ≥4 的文献。")).toBeNull();
   });
 });
+
+describe("B5 F · A70 异步 attachDoc 的会话复检", () => {
+  type Gate<T> = { promise: Promise<T>; resolve: (value: T) => void };
+  function gate<T>(): Gate<T> {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  it("冻结当前块在途时切到 b.md：a 的迟到结果不切回（A70）", async () => {
+    h.fileList.mockResolvedValue({
+      entries: [
+        { rel_path: "a.md", kind: "md", size: 5 },
+        { rel_path: "b.md", kind: "md", size: 4 },
+      ],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "b.md"
+        ? { rel_path: "b.md", text: "beta", hash: "hb", mtime_ms: 0, original_line_ending: "lf" }
+        : { ...docContent },
+    );
+    h.blockAt.mockResolvedValue({
+      doc: "a.md",
+      address: "#1/¶1",
+      block_id: null,
+      kind: "paragraph",
+      start_byte: 0,
+      end_byte: 5,
+      start_utf16: 0,
+      end_utf16: 5,
+      text: "hello",
+    });
+    const freeze = gate<{ block_id: string }>();
+    const original = h.executeCommand.getMockImplementation()!;
+    h.executeCommand.mockImplementation(async (id: string, params: unknown, ctx: unknown) => {
+      if (id === "block.freeze") return await freeze.promise;
+      return original(id, params, ctx);
+    });
+
+    const coordinatorA = await mountWithDoc();
+    await openPalette();
+    fireEvent.click(screen.getByText(/内部命令（\d+）/));
+    fireEvent.click(screen.getByText("冻结当前块"));
+    await waitFor(() =>
+      expect(h.executeCommand.mock.calls.some(([id]) => id === "block.freeze")).toBe(true),
+    );
+
+    // 冻结在途 → 用户切到 b.md
+    fireEvent.click(await screen.findByTitle("b.md"));
+    await waitFor(() => expect(h.instances).toHaveLength(2));
+    const coordinatorB = h.instances[1];
+    await waitFor(() => expect(coordinatorB.getLatestText()).toBe("beta"));
+
+    await act(async () => {
+      freeze.resolve({ block_id: "abc12" });
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /b\.md/ }).getAttribute("aria-selected")).toBe("true"),
+    );
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view?.state.doc.toString()).toBe("beta");
+    expect(coordinatorB.disposed).toBe(false);
+    expect(h.instances).toHaveLength(2);
+    expect(coordinatorA.disposed).toBe(true);
+    // 写操作本身已落盘/有成功提示；只是不碰 UI 活动文档。
+    expect(h.executeCommand.mock.calls.some(([id]) => id === "block.freeze")).toBe(true);
+  });
+
+  it("属性写回在途时切到 b.md：迟到的 attachDoc 不切回 a（A70）", async () => {
+    h.fileList.mockResolvedValue({
+      entries: [
+        { rel_path: "a.md", kind: "md", size: 5 },
+        { rel_path: "b.md", kind: "md", size: 4 },
+      ],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "b.md"
+        ? { rel_path: "b.md", text: "beta", hash: "hb", mtime_ms: 0, original_line_ending: "lf" }
+        : { ...docContent },
+    );
+    let captured: { attachDoc: (path: string, text: string, hash: string) => void } | null = null;
+    const write = gate<{ hash: string; key: string; value: unknown }>();
+    h.setPropertyAndSync.mockImplementationOnce((opts: { attachDoc: (p: string, t: string, h: string) => void }) => {
+      captured = opts;
+      return write.promise;
+    });
+
+    await mountWithDoc();
+    fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
+    await screen.findByRole("tab", { name: "属性" });
+    fireEvent.click(screen.getByRole("tab", { name: "属性" }));
+    const title = await screen.findByLabelText("标题");
+    fireEvent.change(title, { target: { value: "新标题" } });
+    fireEvent.keyDown(title, { key: "Enter" });
+    await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalled());
+
+    fireEvent.click(await screen.findByTitle("b.md"));
+    await waitFor(() => expect(h.instances).toHaveLength(2));
+    const coordinatorB = h.instances[1];
+    await waitFor(() => expect(coordinatorB.getLatestText()).toBe("beta"));
+
+    await act(async () => {
+      // 真实 setPropertyAndSync 在 await 后回调 attachDoc；此时会话已变成 b.md。
+      captured!.attachDoc("a.md", "stale text from a", "h-stale");
+      write.resolve({ hash: "h-stale", key: "title", value: "新标题" });
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /b\.md/ }).getAttribute("aria-selected")).toBe("true"),
+    );
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view?.state.doc.toString()).toBe("beta");
+    expect(coordinatorB.disposed).toBe(false);
+    expect(h.instances).toHaveLength(2);
+  });
+});
