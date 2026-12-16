@@ -1,0 +1,16 @@
+
+ RUN  v5.1.1 /Users/skahanium/Iris
+
+stdout | src/shell/__tests__/b5IpcCounts.test.ts > B5-D IPC burst counts > 10 触发：legacy 10 条管线 vs scheduler 2 条
+B5_IPC_COUNTS after_scheduler linksForSource=2 triggers=10 pipelines=2
+
+stdout | src/shell/__tests__/b5IpcCounts.test.ts > B5-D IPC burst counts > 10 触发：legacy 10 条管线 vs scheduler 2 条
+B5_IPC_COUNTS before_model linksForSource=10 triggers=10 pipelines=10
+
+ ✓ src/shell/__tests__/b5IpcCounts.test.ts (1 test) 17ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  19:56:23
+   Duration  326ms (environment 88%, tests 7%, transform 2%, setup 1%, import 1%, worker 1%)
+

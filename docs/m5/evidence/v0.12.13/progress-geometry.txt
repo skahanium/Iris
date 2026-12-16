@@ -1,0 +1,19 @@
+v0.12.13 · 导出进度条 width→scaleX 的几何差实测
+date=2026-12-16
+head=branch-v0.12.13（工作树，含 v0.12.13 修补）
+viewport=wide 1200x800 @ DPR2
+方法：临时在 scripts/visual-regression/states.mjs 追加 4 个一次性状态（已还原，git status 干净），
+      复用 28-export-progress 的动作序列，最后一步把 [role="progressbar"] > div 的内联样式
+      分别置为旧几何（width: N%; transform: none）与新几何（width: 100%; transform: scaleX(N/100)），
+      VR_BASELINE_DIR 指向临时目录 --update 拍图，再用 scripts/visual-regression/png.mjs 的 diffPng 对拍。
+      真实 CSS（.progressTrack 3px + overflow:hidden + radius 6px；.progressFill radius 6px）未改。
+
+pct=40  threshold=0  changed=24  maxDelta=102  bbox=[672,808,1094,813]
+pct=40  threshold=8  changed=20  maxDelta=102
+pct=85  threshold=0  changed=16  maxDelta=67   bbox=[672,808,1569,813]
+pct=85  threshold=8  changed=12  maxDelta=67
+
+读法：差异全部落在 3 CSS px 高的进度条圆角上——transform: scaleX 把填充的 border-radius
+横向压扁（旧实现是 width 百分比，圆角不变）。24/16 个设备像素约占 2400x1600 画面的 0.0006%，
+远低于视觉门禁 0.1% 阈值；状态 28 的 pct 恒为 0，154 张门禁覆盖不到中间值，故单独实测。
+结论：保留 transform（合成层动画、零布局），几何差判定可接受并入档；不回退。
