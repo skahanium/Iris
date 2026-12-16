@@ -2040,3 +2040,84 @@ describe("B5 A · 大纲偏移下沉（选区不再重渲染 App 外壳）", () 
     expect(commits.length).toBeLessThanOrEqual(1);
   });
 });
+
+describe("B5 E · A69 docRevision：editorText 不再是第二真相", () => {
+  it("外部重载文本与旧 prop 等值：仍替换被改脏的缓冲", async () => {
+    const coordinator = await mountWithDoc();
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    act(() => {
+      view!.dispatch({ changes: { from: 0, insert: "!" } });
+    });
+    await waitFor(() => expect(coordinator.getLatestText()).toBe("!hello"));
+    // 模拟磁盘可被采纳（例如冲突已解决后）：缓冲 != editorText，但磁盘文本 == editorText。
+    coordinator.dirty = false;
+    h.readDoc.mockResolvedValue({ ...docContent, text: "hello", hash: "h-disk-same" });
+    await act(async () => {
+      await h.emit("doc.changed", { relPath: "a.md", change: "modified" });
+    });
+    await waitFor(() => expect(coordinator.getLatestText()).toBe("hello"));
+    await waitFor(() => expect(view!.state.doc.toString()).toBe("hello"));
+    expect(coordinator.getStatus().baselineHash).toBe("h-disk-same");
+  });
+
+  it("视图源码模式编辑后返回表格：ViewPane 拿到最新缓冲文本", async () => {
+    const viewText =
+      '---\ntype: view\nname: 文献库\nlayout: table\n---\n# 文献库\n\n```iris\nwhere: type = "source"\nsort: rating desc\ncolumns: [title, rating]\n```\n\n评分 ≥4 的文献。\n';
+    h.fileList.mockResolvedValue({
+      entries: [{ rel_path: "文献库.md", kind: "md", size: 10 }],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "文献库.md"
+        ? {
+            rel_path: "文献库.md",
+            text: viewText,
+            hash: "hv",
+            mtime_ms: 0,
+            original_line_ending: "lf",
+          }
+        : { ...docContent, rel_path: path },
+    );
+    h.viewsList.mockResolvedValue([{ path: "文献库.md", name: "文献库", layout: "table" }]);
+    h.viewQuery.mockResolvedValue({
+      name: "文献库",
+      layout: "table",
+      group: null,
+      columns: ["title", "rating"],
+      rows: [{ path: "lit-000.md", fields: { title: "注意力机制", rating: 5 } }],
+      errors: [],
+      warnings: [],
+      truncated: false,
+    });
+
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    fireEvent.click(await screen.findByTitle("文献库（table）"));
+    await waitFor(() => expect(h.viewQuery).toHaveBeenCalledWith("文献库.md"));
+    await screen.findByRole("table");
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑源码" }));
+    expect(await screen.findByText(/正在编辑视图源码/)).toBeTruthy();
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    const before = view!.state.doc.toString();
+    const from = before.indexOf("评分 ≥4 的文献。");
+    expect(from).toBeGreaterThanOrEqual(0);
+    act(() => {
+      view!.dispatch({
+        changes: { from, to: from + "评分 ≥4 的文献。".length, insert: "评分 ≥5 的文献。" },
+      });
+    });
+    await waitFor(() => expect(view!.state.doc.toString()).toContain("评分 ≥5 的文献。"));
+
+    fireEvent.click(screen.getByRole("button", { name: "返回表格" }));
+    await screen.findByRole("table");
+    // 若 returnToView 仍拿旧的 editorText，ViewPane 会显示「≥4」而非新缓冲里的「≥5」。
+    expect(await screen.findByText("评分 ≥5 的文献。")).toBeTruthy();
+    expect(screen.queryByText("评分 ≥4 的文献。")).toBeNull();
+  });
+});

@@ -219,6 +219,9 @@ export default function App() {
   >([]);
   const [viewRefresh, setViewRefresh] = useState(0);
   const [editorText, setEditorText] = useState("");
+  // v0.12.12 / A69：权威文本替换令牌。`editorText` 只在权威替换时推进；普通打字
+  // 不碰它（权威是编辑器缓冲），所以光看 text 等值无法区分「缓冲被改脏」。
+  const [docRevision, setDocRevision] = useState(0);
   const [editorFocus, setEditorFocus] = useState(false);
   const [sourceMode, setSourceMode] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -261,6 +264,11 @@ export default function App() {
     setToastKind(text === null ? "info" : kind);
   }, []);
 
+  // v0.12.12 / A69：权威文本替换的唯一入口——同时推进 revision，保证等值重载也能整块替换。
+  const commitEditorText = useCallback((next: string) => {
+    setEditorText(next);
+    setDocRevision((revision) => revision + 1);
+  }, []);
   // v0.12.12 / B5：大纲偏移 store（按 App 实例；选区变化只通知 BacklinksPanel，不重渲染 App）。
   const outlineOffsetRef = useRef<OutlineOffsetStore | null>(null);
   if (outlineOffsetRef.current === null) outlineOffsetRef.current = createOutlineOffsetStore();
@@ -791,7 +799,7 @@ export default function App() {
               }
               // 干净文档：自动采纳磁盘内容，不显示可丢数据的“重新载入”横幅。
               coordinator.resolveConflict(content.text, content.hash);
-              setEditorText(content.text);
+              commitEditorText(content.text);
               setConflictPath(null);
               setMissingPath(null);
               if (testRef.current?.hook) {
@@ -896,9 +904,13 @@ export default function App() {
 
   const returnToView = useCallback(async () => {
     if (!(await ensureSaved())) return;
+    // v0.12.12 / A69：源码模式下缓冲才是权威；返回表格前把最新文本同步回 editorText
+    // 并推进 revision，否则 ViewPane 会拿进入源码模式前的旧文本渲染。
+    const latest = editorViewRef.current?.state.doc.toString() ?? editorText;
+    commitEditorText(latest);
     setViewSourceMode(false);
     if (testRef.current?.hook) void testMarker("view_source_mode", { mode: "view" });
-  }, [ensureSaved]);
+  }, [ensureSaved, commitEditorText, editorText]);
 
   const currentBlock = useCallback(async () => {
     const path = (docSession.ref.current?.path ?? null);
@@ -959,7 +971,7 @@ export default function App() {
         setFileFolders([]);
         setFileWarnings([]);
         setSelected(null);
-        setEditorText("");
+        commitEditorText("");
         setDocStatus(null);
         setConflictPath(null);
         setMissingPath(null);
@@ -1048,13 +1060,13 @@ export default function App() {
       }
       setSelected(relPath);
       setViewSourceMode(false);
-      setEditorText(text);
+      commitEditorText(text);
       setEditorFocus(focus);
       setDocStatus(coordinator.getStatus());
       setConflictPath(null);
       setMissingPath(null);
     },
-    [],
+    [commitEditorText],
   );
 
   const remapOpenPath = useCallback((oldPath: string, newPath: string) => {
@@ -1991,7 +2003,7 @@ export default function App() {
     docSession.clear();
     editorViewRef.current = null;
     setSelected(null);
-    setEditorText("");
+    commitEditorText("");
     setDocStatus(null);
     setConflictPath(null);
     setMissingPath(null);
@@ -2184,7 +2196,7 @@ export default function App() {
           attachDoc(path, content.text, content.hash, true);
         } else {
           coordinator?.resolveConflict(content.text, content.hash);
-          setEditorText(content.text);
+          commitEditorText(content.text);
         }
         setConflictPath(null);
         setMissingPath(null);
@@ -3077,6 +3089,7 @@ export default function App() {
                 <DocEditor
                   key={selected}
                   text={editorText}
+                  docRevision={docRevision}
                   readOnly={
                     docStatus?.kind === "conflict" ||
                     selectedReadOnly ||

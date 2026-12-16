@@ -49,6 +49,12 @@ import { motionMs } from "../shell/motion";
 
 export interface DocEditorProps {
   text: string;
+  /**
+   * 权威文本替换令牌（v0.12.12 / A69）：App 每次用外部权威文本整体替换（attach /
+   * 外部重载 / 冲突解决 / 回到视图前同步）就 +1。可能 `text` 与上次完全相同（等值重载）
+   * 而缓冲已被改脏——只有令牌变化才保证整块替换。
+   */
+  docRevision?: number;
   readOnly?: boolean;
   autoFocus?: boolean;
   /** 源码模式：显示 `^id` 原文（只改装饰，不改文档）。 */
@@ -452,6 +458,7 @@ const themeWatcher = ViewPlugin.fromClass(
 /** 文档编辑器（S2）：CM6 可编辑 + 历史 + 「砚」prose 主题。外部换文时重建内容。 */
 export function DocEditor({
   text,
+  docRevision = 0,
   readOnly = false,
   autoFocus = false,
   sourceMode = false,
@@ -478,6 +485,7 @@ export function DocEditor({
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lastEmitted = useRef(text);
+  const appliedRevisionRef = useRef(docRevision);
   const programmatic = useRef(false);
   const onChangeRef = useRef(onChange);
   const onBlurRef = useRef(onBlur);
@@ -749,11 +757,14 @@ export function DocEditor({
     return () => window.clearInterval(timer);
   }, []);
 
-  // 外部换文（重新载入 / 打开文档）：整体替换，保留视图实例
+  // 外部换文（重新载入 / 打开文档）：整体替换，保留视图实例。
+  // v0.12.12 / A69：除 text 变化外，`docRevision` 递増也强制整块替换——等值外部重载
+  // （磁盘内容与旧 prop 相同、但缓冲已被改脏）必须覆盖缓冲，否则 `editorText` 就是第二真相。
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    if (text !== lastEmitted.current) {
+    if (text !== lastEmitted.current || docRevision !== appliedRevisionRef.current) {
+      appliedRevisionRef.current = docRevision;
       programmatic.current = true;
       lastEmitted.current = text;
       view.dispatch({
@@ -767,7 +778,7 @@ export function DocEditor({
       programmatic.current = false;
     }
     if (autoFocus) view.focus();
-  }, [text, autoFocus]);
+  }, [text, docRevision, autoFocus]);
 
   // 只读切换（冲突期间）
   useEffect(() => {
