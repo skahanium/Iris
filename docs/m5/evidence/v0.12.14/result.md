@@ -1,6 +1,6 @@
 # v0.12.14 验收结论（M5.5 B6a 呈现正确性）
 
-> 状态：**进行中**（本文件在门禁与视觉重拍完成后更新为最终结论）。
+> 状态：**已完成**（perf-gui 输入 P95 一项记为阻塞，见「性能」）。
 > 结论只引用证据文件，不手抄性能数字（[docs/README 维护规则 1/9](../../../README.md)）。
 
 ## 起因
@@ -23,12 +23,27 @@ hardening §6 的时间盒拆成两批：**B6a 呈现正确性（v0.12.14）** �
 
 ## 门禁
 
-（待填：commit / behavior / release 三层门禁输出与 `gates*.txt`。）
+- commit 层 18 步：全绿（`failed=0 skipped=0`）。
+- behavior 层 9 步：`failed=0 skipped=1`（skip = PDF 文本层对拍，见下）。
+- release 层 28 步：`failed=0 skipped=1`，原始输出见 [gates.txt](gates.txt)（含视觉回归 154 张 OK、
+  30k 字 IR P95 0.83ms ≤ 8ms、2k 搜索 P95 0.69ms ≤ 预算）。
+- **skip 的那一步**：`accept-m3-export.sh` 的 PDF 文本层对拍需要 pypdf，本机没有该模块 → exit 77
+  SKIP（不计通过）。typst 源 / docx 文本层 / docx 结构三件套对拍已通过；本批**未改导出路径**
+  （C29 的对齐保留由 Pandoc 原样交 reader，内核与过滤器零改动），PDF 金样不受影响。补跑方式：
+  `MIMO_PYTHON=<含 pypdf 的解释器> bash scripts/accept-m3-export.sh`。
 
 ## 视觉
 
-（待填：受影响状态重拍清单与 before/after。）
+见 [visual-before-after.md](visual-before-after.md)：16 个状态 72 张重拍（均有意改动），其余 82 张保持原基线；
+重拍后全量对拍 `OK=154`。
 
 ## 性能
 
-（待填：`perf-gui.sh --strict` 结果；`b2InputCount` 不回归。）
+- 无头：`parse_perf`（30k 字）IR 构建 P95 0.83ms、`search_2k_p95_budget` 均在预算内（gates.txt）。
+  呈现层新增的三处扫描（`linkDisplay` 的构造区间、`tableUnderline` 的纯函数行扫描、`irisBlockDecor`）
+  只在文档变化时重算；`b2InputCount.test.ts` 的 3 万字 parse/toString 计数用例未变。
+- `perf-gui.sh --strict`：**阻塞，未采到输入 P95**。应用构建成功、冷启动 `cold_start_input_ms=1333`、
+  `memory_rss_kb=172080` 已测到，但输入采样靠 osascript 发按键，macOS 拒绝
+  「osascript 不允许发送按键」（辅助功能权限未授予运行脚本的宿主应用），`perf 样本不足：0`。
+  用户裁决：先交付、证据记阻塞。补跑方式：在「系统设置 → 隐私与安全性 → 辅助功能」授权后
+  `bash scripts/perf-gui.sh --strict --out docs/m5/evidence/v0.12.14`。

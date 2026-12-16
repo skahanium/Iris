@@ -498,6 +498,8 @@ export function linkDisplayReplacedRanges(state: EditorState): Span[] {
  */
 export function linkActivationExtension(onOpen: (target: LinkTarget) => void): Extension {
   const activate = (view: EditorView, node: EventTarget | null): boolean => {
+    // IME 组合期间不响应（与 blockIds 的键处理同口径）；组合中的 Enter 属于候选确认。
+    if (view.composing) return false;
     const el = node instanceof HTMLElement ? node.closest(".cm-link-text") : null;
     if (!el) return false;
     const pos = view.posAtDOM(el);
