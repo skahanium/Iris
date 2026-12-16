@@ -60,7 +60,7 @@
 
 - 视觉：`node scripts/visual-regression.mjs` 154 张；17/18/19 复跑 0.000%（详见 [gates.txt](gates.txt) 的视觉段；实际图 `.actual.png` 为 gitignore，不留库）。
 - 提交层 / 行为层 / 发布层：见 [gates-commit.txt](gates-commit.txt)、[gates-behavior.txt](gates-behavior.txt)、[gates.txt](gates.txt)（9/9 behavior 无 SKIP；release 28 步含 154 视觉）。
-- 帧基线：见 [perf-gui.txt](perf-gui.txt)（`ok=strict`；head/loadavg/夹具/样本数/已知偏差见文件头）。
+- 帧基线：见 [perf-gui.txt](perf-gui.txt)（`ok=strict`；head/loadavg/夹具/样本数/已知偏差见文件头）。三次 strict 尝试见 [perf-gui-attempts.md](perf-gui-attempts.md)：release 构建后的首跑冷启动超预算被 strict 拒绝（未落 perf-gui.txt），同构建两次复跑通过；入库的是最后一次。保留失败记录，避免只报成功。
 - 本批未改 Rust 源码、未改数据/spec 契约面。
 
 ## 闭合与残余
