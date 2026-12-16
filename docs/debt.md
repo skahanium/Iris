@@ -282,7 +282,7 @@
 | C39 | **`parser ↔ syntax::build ↔ properties` 生产环；索引路径白算 IR** | `crates/iris-core/src/parser.rs:108-109,193-204`、`syntax/build.rs:15,826`、`properties.rs:134`；30k parse P50 3.78ms / IR 0.86ms | **待修（M5.5 B1/B3 按实测决定）**：索引/rename/session 不消费 `parsed.syntax`；若 20k rebuild 回退明显，拆 core parse 与按需 IR；不为此搬大模块 |
 | C40 | ~~**watcher/reconcile/rename 重复读/解析 + 全量链接 pass**~~ | `crates/iris-core/src/watcher.rs:258-260,276,278-282`、`index.rs:3045-3075,3107-3111`、`session.rs:848-894` | **已修（v0.12.10 B3）**：watcher 外部 md 变更复用已读 bytes/hash（`index_file_with`，测试计数器锁 `index_file_calls` 不增）、`IndexError/DocChanged` 移出 index 锁（`try_lock` 测试）；reconcile 两阶段批写（`write_batches`，20k 空库/大增量）+ 不再跑 `resolve_all_links`（计数器锁 0），补 `old_ids` 块链接收集；rename 20k 实测超过 1.0s 决策线 → `link_source_docs` 全库扫描改 rayon 并行（仍以磁盘为准），after 低于决策线。见 [v0.12.10/result.md](m5/evidence/v0.12.10/result.md) |
 
-## 门禁覆盖盲区（26 项；G19–G21 为 M5.5 新增，状态以表内为准）
+## 门禁覆盖盲区（27 项；G19–G22 为 M5.5 新增，状态以表内为准）
 
 | # | 契约 | 现状 | 处置 |
 |---|---|---|---|
@@ -312,6 +312,7 @@
 | G19 | **R4 漏 `api/core` / `api/event`；R6/R7 门禁盲区** | `scripts/check-boundaries.sh:184`（R4 只含 window/menu/path/plugin-dialog）；`src/editor/longformViews.ts:27` 直连 `convertFileSrc`；R6 只匹配双引号相对路径、只覆盖 3 个目录；R7 只匹配 3 种调用串，别名可绕过 | **待修（M5.5 B7 / v0.12.14）**：R4 收编 `api/core`/`api/event`；R6 清理值依赖并补动态/别名认识；R7 随 ADR-0048 换代；不新增 28 步 |
 | G20 | **只读 IPC 表 / 事件 payload / registry→execute 完备性无机械对拍** | `src-tauri/src/main.rs:50-76` 的 26 个 handler、`docs/commands.md` 只读 IPC 表、`ipc.rs:812-853` 事件桥、`commands.rs:614-977` 静态 match；新增项需改 5 处 | **待修（M5.5 B7 / v0.12.14）**：挂进现有 doc-sync/boundaries 步骤（只读 IPC 表 ↔ handler；事件名/载荷键 ↔ docs/前端；registry 每条非 NotImplemented）；不新增步骤；参数键对拍按收益取舍 |
 | G21 | **CI 的 behavior 路由把 `behavior=true` 当裸布尔再拼前缀，行为层恒被跳过** | `.github/workflows/ci.yml:68-86`（`behavior="$(changed-tier.sh)"` 后 `echo "behavior=${behavior}"`，再比较 `"$behavior" != "true"`）；本次 B0 的 `force_behavior=true` run 实测缓存/行为步骤仍为 `-` | **已修（v0.12.7 B0）**：按 changed-tier 的输出合约解析并 fail-closed；修复后 CI run 49494044099 实际执行 behavior 9 步并全绿（证据见 [v0.12.7 result](m5/evidence/v0.12.7/result.md)） |
+| G22 | **前端测试钩子没有机械门控**：100+ 处 `testMarker` 调用点各自写 `if (testRef.current?.hook)`，漏一处就静默 `invoke("test_marker")` | `src/ipc/testHooks.ts`（模块级 `enabled` 仅由成功的 `testConfig(hook=true)` 打开）；`scripts/check-boundaries.sh` R8 + 自检夹具；`src/ipc/__tests__/testHooks.test.ts` | **已修（v0.12.12 B5-G）**：R8 只允许 `ipc/testHooks.ts` 直接 `invoke` 两个测试命令；单测覆盖未启用零 invoke；Rust 侧 `test_hook_enabled` 真门不动（证据见 [v0.12.12 result](m5/evidence/v0.12.12/result.md)） |
 
 ## ADR 重估触发（50 个 ADR，逐条判定）
 
