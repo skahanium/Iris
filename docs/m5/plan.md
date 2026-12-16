@@ -1,4 +1,4 @@
-# M5.5 计划：0.12.x 收口与硬化（v0.12.7–v0.12.14）
+# M5.5 计划：0.12.x 收口与硬化（v0.12.7–v0.12.15）
 
 > 契约：[spec.md](../spec.md)（v0.50）· [commands.md](../commands.md) · [roadmap §M5 / §M5.5 / §1.3](../roadmap.md) · [debt.md](../debt.md) · [hardening.md](hardening.md)（范围 / 基线 / 债务政策 / 退出）· ADR-0047 / ADR-0048 / ADR-0049 / ADR-0050（[decisions.md](../decisions.md)）
 > 本文件是 **M5.5 唯一现行计划**；进度状态见 [m5/README.md](README.md) 与 [roadmap §1.3](../roadmap.md)，基线数字见 [hardening.md](hardening.md) 与 [evidence/](evidence/)，债条目与触发见 [debt.md](../debt.md)。本文件不复述基线数字、不写债条目细节。
@@ -36,8 +36,9 @@
 | **v0.12.10** | B3 首开、CRLF 与 watcher/reconcile | — | 20k 空库/大增量首开走批量+并行；reconcile 去冗余全量链接 pass；CRLF 保存后索引 size 修复；watcher 复用已读 bytes/hash 并移 emit 出锁；rename 重复扫描按实测纳入/延后；闭合 A68、C40。 | 20k 首开/对账 before/after；incremental≡rebuild；CRLF 保存→重开不重索引；保存/查询预算不回归；`v0.12.10/result.md` |
 | **v0.12.11** | B4 长任务锁边界 + B3/B40/IR 残余收口 | — | ADR-0049；`CommandDescriptor` 执行元数据替代 `LONG_OPS`；`export.*` 锁外；`index.rebuild` 按批释放 index 锁；开库对账不阻塞 `doc_read`；闭合 C38；锁作用域测试。同时收口：`reconcile_prefix` 批量化与进度出锁；B40 真实 keydown→paint（Event Timing）；IR-ALLOW-1/2/3 脚注 tail 清零。 | 导出中并发只读不阻塞；rebuild 期间保存不拖死其他 IPC；无死锁/毒化回归；`perf-gui.txt` 有 `paint_p95_ms`；IR allowlist 清零；视觉 154 零差异 + release 28 步全绿；`v0.12.11/result.md` |
 | **v0.12.12** | B5 前端渲染/IPC/第二真相 + GPU 卫生 | — | `currentOffset` 仅大纲打开时更新/下沉面板状态；`FileTree` 身份稳定化 + Profiler A/B（重估 G15）；链接 Map/Set 引用稳定；`refreshDanglingLinks` 并发/合并；`docRevision` 修第二真相与回到视图陈旧；异步 `attachDoc` 复检；测试钩子门控；GPU 合成层卫生（`content-visibility`/`contain`、去 box-shadow/width 过渡、页边注布局抖动、图片 async；不加 `will-change`/`backdrop-filter`）；闭合 A69、A70，复核 G15/G16。 | React Profiler/提交次数、IPC 计数 before/after；视觉基线零差异或逐条 before/after；帧基线不回归；`v0.12.12/result.md` |
-| **v0.12.13** | B6 M5 呈现与视图收口 | 原 v0.12.2 + v0.12.3 + 最小 v0.12.4 | 引用式链接/自动链接/实体验证/表格对齐 C29/列数/表后 `---`/`iris` 块呈现；`view.note_model` 只读 IPC（先登记 commands.md）；`mermaid`/`iris` 围栏渲染器最小分派；viewNote 去手写扫描；frontmatter 契约互引；闭合 A50–A54、C29、C31/C32 中可闭合项；外部 13 类 oracle 明确延后。 | 新增语料/导出断言；view golden；视觉与导出对拍；门禁全绿；M5 契约义务完成或 ADR 记录延后；`v0.12.13/result.md` |
-| **v0.12.14** | B7 契约/门禁/债务与阶段验收 | — | R4 收编 `api/core`/`api/event`；R6/R7 值依赖与旧白名单收口；只读 IPC/事件 payload/registry 分发完备性门禁（不新增 28 步）；debt 收口/接受/延后四元组；ADR 重估表复核；M5.5 总验收，随后按规则 8 删除 `docs/m5/`。 | 全量门禁 + 最终证据；A/B/G 待修清零或转接受/延后；M5.5 exit 清单；`v0.12.14/result.md` |
+| **v0.12.13** | B5 复核修补（v0.12.12 交付后自查） | — | 成功轮复位 `preserveRaw`（B5-D 漏掉，旧实现在 `linksForSource` 成功后即复位）；`DocEditor` 在缓冲已等于权威文本时不重放整块事务（保撤销栈与光标，A69 保证不变）；两条新增 exhaustive-deps 警告；R8 由「invoke 与命令名同行」收紧为命令名字面量（别名/跨行不再绕过）；`ipc-counts` before 臂措辞改为等价模型；scaleX 圆角几何差实测入档；`blockIds` 墙钟断言在并发负载下必挂，记 G23。 | 两条新回归用例（先红后绿）；R8 自检含别名/跨行夹具；commit/behavior/release 门禁与 154 视觉；`v0.12.13/result.md` |
+| **v0.12.14** | B6 M5 呈现与视图收口 | 原 v0.12.2 + v0.12.3 + 最小 v0.12.4 | 引用式链接/自动链接/实体验证/表格对齐 C29/列数/表后 `---`/`iris` 块呈现；`view.note_model` 只读 IPC（先登记 commands.md）；`mermaid`/`iris` 围栏渲染器最小分派；viewNote 去手写扫描；frontmatter 契约互引；闭合 A50–A54、C29、C31/C32 中可闭合项；外部 13 类 oracle 明确延后。 | 新增语料/导出断言；view golden；视觉与导出对拍；门禁全绿；M5 契约义务完成或 ADR 记录延后；`v0.12.14/result.md` |
+| **v0.12.15** | B7 契约/门禁/债务与阶段验收 | — | R4 收编 `api/core`/`api/event`；R6/R7 值依赖与旧白名单收口；只读 IPC/事件 payload/registry 分发完备性门禁（不新增 28 步）；debt 收口/接受/延后四元组；ADR 重估表复核；M5.5 总验收，随后按规则 8 删除 `docs/m5/`。 | 全量门禁 + 最终证据；A/B/G 待修清零或转接受/延后；M5.5 exit 清单；`v0.12.15/result.md` |
 
 ## 4. 依赖、拆分与顺序
 
@@ -50,7 +51,7 @@
 
 M5.5 在 B7 通过后结束，M5 一并关闭。退出清单：
 
-1. M5 契约义务：编辑器 IR 迁移 + 双侧语料（v0.12.8/9）、呈现正确性 + 视图/属性接入（v0.12.13）完成；外部 13 类 oracle 等延后项有 ADR/债务记录与触发；`v0.12.1–4` 退役说明齐备。
+1. M5 契约义务：编辑器 IR 迁移 + 双侧语料（v0.12.8/9）、呈现正确性 + 视图/属性接入（v0.12.14）完成；外部 13 类 oracle 等延后项有 ADR/债务记录与触发；`v0.12.1–4` 退役说明齐备。
 2. 硬化：20k 首开、帧预算、锁边界、前端重复解析/第二真相、CRLF/watcher、GPU 卫生各有 before/after 与证据；硬门槛不回归。
 3. 债务：A/B/G 待修清零或转接受/延后；C 类保留触发；每条闭合/接受有证据/四元组。
 4. 文档/门禁：全绿；`docs/m5/README`、`plan`、`hardening`、`roadmap`、`debt`、`decisions` 对齐；无重复事实。
