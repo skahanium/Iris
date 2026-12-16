@@ -2307,3 +2307,61 @@ describe("B5 复核 · preserveRaw 在成功轮复位（v0.12.13）", () => {
     await waitFor(() => expect(view!.state.facet(preserveRaw)).toBe(false));
   });
 });
+
+describe("B6a · A50 链接激活（v0.12.14）", () => {
+  const linkRecord = {
+    source_doc: "a.md",
+    source_block: "#1/¶1",
+    source_text: "见 [目标](b.md)。",
+    target_doc: "b.md",
+    target_block: null,
+    kind: "doc",
+    raw: "[目标](b.md)",
+    snapshot: "目标",
+    status: "ok",
+  };
+
+  it("⌘+点击内部链接跳到目标文档", async () => {
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "见 [目标](b.md) 与 <https://e.com/a>。",
+    });
+    h.linksForSource.mockResolvedValue([linkRecord]);
+    await mountWithDoc();
+    const el = await waitFor(
+      () => {
+        const found = [...document.querySelectorAll<HTMLElement>(".cm-link-text")].find(
+          (node) => node.textContent === "目标",
+        );
+        expect(found).toBeTruthy();
+        return found!;
+      },
+      { timeout: 5000 },
+    );
+    fireEvent.mouseDown(el, { metaKey: true });
+    await waitFor(() => expect(h.readDoc).toHaveBeenCalledWith("b.md"), { timeout: 5000 });
+  });
+
+  it("⌘+点击自动链接（外部 URL）不跳转", async () => {
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "见 [目标](b.md) 与 <https://e.com/a>。",
+    });
+    h.linksForSource.mockResolvedValue([linkRecord]);
+    await mountWithDoc();
+    const el = await waitFor(
+      () => {
+        const found = [...document.querySelectorAll<HTMLElement>(".cm-link-text")].find(
+          (node) => node.textContent === "https://e.com/a",
+        );
+        expect(found).toBeTruthy();
+        return found!;
+      },
+      { timeout: 5000 },
+    );
+    const before = h.readDoc.mock.calls.length;
+    fireEvent.mouseDown(el, { metaKey: true });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(h.readDoc.mock.calls.length).toBe(before);
+  });
+});

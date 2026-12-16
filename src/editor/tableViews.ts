@@ -179,6 +179,12 @@ class TableBlockWidget extends WidgetType {
         if (a.header) td.setAttribute("scope", "col");
         if (a.colspan > 1) td.colSpan = a.colspan;
         if (a.rowspan > 1) td.rowSpan = a.rowspan;
+        // v0.49 表格列对齐：按列设 inline text-align（样式表 .cm-table td, th 的
+        // text-align:left 是无 inline 对齐时的回退）；none 不设。
+        const align = g.align?.[c];
+        if (align === "left" || align === "center" || align === "right") {
+          td.style.textAlign = align;
+        }
         td.dataset.r = String(r);
         td.dataset.c = String(c);
         tr.appendChild(td);
@@ -660,8 +666,10 @@ export function runTableAction(view: EditorView, action: TableAction): boolean {
   let text: string;
   try {
     text = serializeAfter(block.kind, before, after);
-  } catch {
+  } catch (e) {
     // 合并不丢：结果无法安全落盘 → 拒绝执行、保持原形态
+    const reason = e instanceof Error ? e.message : String(e);
+    lastActionError = `表格无法安全改写（${reason}）；请切源码模式手动编辑`;
     return false;
   }
   view.dispatch({

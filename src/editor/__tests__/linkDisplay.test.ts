@@ -4,9 +4,11 @@ import { EditorView } from "@codemirror/view";
 import {
   danglingLinks,
   invalidLinks,
+  linkActivationExtension,
   linkDisplayExtension,
   missingAssets,
   preserveRaw,
+  type LinkTarget,
 } from "../linkDisplay";
 import { sourceMode } from "../blockIds";
 import { linkViews, type LinkView } from "../linkViews";
@@ -297,5 +299,184 @@ describe("linkDisplay", () => {
     expect(view.dom.textContent).toContain("[显示](b.md#^a1b2c)");
     view.destroy();
     host.remove();
+  });
+});
+
+describe("linkDisplay · A51 引用式链接按 IR 构造门控（v0.12.14）", () => {
+  it("无定义的引用式链接原文呈现：不隐藏括号、不染色、无 role=link", () => {
+    const { view, host } = makeView("见 [foo] 与 [bar][baz]。");
+    expect(view.dom.querySelector(".cm-link-text")).toBeNull();
+    expect(view.dom.querySelector('[role="link"]')).toBeNull();
+    expect(view.dom.textContent).toContain("[foo]");
+    expect(view.dom.textContent).toContain("[bar][baz]");
+    view.destroy();
+    host.remove();
+  });
+
+  it("有定义的引用式链接与内联链接同一呈现", () => {
+    const { view, host } = makeView("见 [显示][ref]。\n\n[ref]: b.md\n");
+    const el = view.dom.querySelector(".cm-link-text");
+    expect(el?.textContent).toBe("显示");
+    expect(el?.getAttribute("role")).toBe("link");
+    expect(el?.getAttribute("tabindex")).toBe("0");
+    // 链接语法（`[显示][ref]`）被隐藏；定义行按 spec 保持源码可见，所以 b.md 仍出现在那一行。
+    expect(view.dom.textContent).not.toContain("[显示][ref]");
+    view.destroy();
+    host.remove();
+  });
+
+  it("[[wikilink]] 原文呈现（C34 推 1.x，不得画成假链接）", () => {
+    const { view, host } = makeView("见 [[知识图谱]]。");
+    expect(view.dom.querySelector(".cm-link-text")).toBeNull();
+    expect(view.dom.textContent).toContain("[[知识图谱]]");
+    view.destroy();
+    host.remove();
+  });
+
+  it("未解析的引用式图片：alt 文本 + 显式提示", () => {
+    const { view, host } = makeView("![示意图][missing]\n");
+    const el = view.dom.querySelector(".cm-asset-missing");
+    expect(el?.textContent).toContain("示意图");
+    expect(el?.textContent).toContain("引用定义缺失");
+    expect(view.state.doc.toString()).toBe("![示意图][missing]\n");
+    view.destroy();
+    host.remove();
+  });
+
+  it("引用定义行保持源码可见、不被装饰", () => {
+    const { view, host } = makeView("见 [显示][ref]。\n\n[ref]: b.md\n");
+    expect(view.dom.textContent).toContain("[ref]: b.md");
+    view.destroy();
+    host.remove();
+  });
+});
+
+describe("linkDisplay · A50 自动链接呈现（v0.12.14）", () => {
+  it("尖括号自动链接：内层文字按链接呈现（role=link + tabindex）", () => {
+    const { view, host } = makeView("见 <https://e.com/a> 后");
+    const el = view.dom.querySelector(".cm-link-text");
+    expect(el?.textContent).toBe("https://e.com/a");
+    expect(el?.getAttribute("role")).toBe("link");
+    expect(el?.getAttribute("tabindex")).toBe("0");
+    view.destroy();
+    host.remove();
+  });
+
+  it("裸 URL / www. / 邮箱：整段按链接呈现", () => {
+    for (const doc of [
+      "见 https://bare.example.com/x 后",
+      "见 www.example.com 后",
+      "见 a@b.com 后",
+    ]) {
+      const { view, host } = makeView(doc);
+      const el = view.dom.querySelector(".cm-link-text");
+      expect(el, doc).toBeTruthy();
+      expect(el?.getAttribute("role"), doc).toBe("link");
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("行内代码掩码内的 URL 不装饰", () => {
+    const { view, host } = makeView("见 `https://e.com/a` 后");
+    expect(view.dom.querySelector(".cm-link-text")).toBeNull();
+    view.destroy();
+    host.remove();
+  });
+
+  it("源码模式与 preserveRaw 下不装饰", () => {
+    const raw = makeView("见 <https://e.com/a> 后", [], [], [], true);
+    expect(raw.view.dom.querySelector(".cm-link-text")).toBeNull();
+    raw.view.destroy();
+    raw.host.remove();
+    const src = makeView("见 <https://e.com/a> 后");
+    src.view.dispatch({ effects: src.comp.reconfigure(sourceMode.of(true)) });
+    expect(src.view.dom.querySelector(".cm-link-text")).toBeNull();
+    src.view.destroy();
+    src.host.remove();
+  });
+});
+
+describe("linkDisplay · A50 链接激活（v0.12.14）", () => {
+  function activationView(doc: string, views: LinkView[], invalid: Array<[string, string]> = []) {
+    const opened: LinkTarget[] = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        extensions: [
+          linkDisplayExtension(),
+          linkActivationExtension((t) => opened.push(t)),
+          danglingLinks.of(new Set()),
+          linkViews.of(new Map(views.map((v) => [v.raw, v]))),
+          missingAssets.of(new Map()),
+          invalidLinks.of(new Map(invalid)),
+          preserveRaw.of(false),
+          sourceMode.of(false),
+        ],
+      }),
+      parent: host,
+    });
+    return { view, host, opened };
+  }
+
+  it("⌘+点击内部链接 → 回调目标；普通点击不回调", () => {
+    const { view, host, opened } = activationView("见 [目标](b.md) 后", [
+      viewOf({ raw: "[目标](b.md)", targetDoc: "b.md" }),
+    ]);
+    const el = view.dom.querySelector<HTMLElement>(".cm-link-text")!;
+    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(opened).toHaveLength(0);
+    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, metaKey: true }));
+    expect(opened).toEqual([{ doc: "b.md", block: null }]);
+    view.destroy();
+    host.remove();
+  });
+
+  it("块引用带 targetBlock 时透传块 ID", () => {
+    const { view, host, opened } = activationView("见 [快照](b.md#^k7f2a) 后", [
+      viewOf({ raw: "[快照](b.md#^k7f2a)", targetDoc: "b.md", targetBlock: "k7f2a" }),
+    ]);
+    const el = view.dom.querySelector<HTMLElement>(".cm-link-text")!;
+    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, ctrlKey: true }));
+    expect(opened).toEqual([{ doc: "b.md", block: "k7f2a" }]);
+    view.destroy();
+    host.remove();
+  });
+
+  it("聚焦链接后回车 → 回调", () => {
+    const { view, host, opened } = activationView("见 [目标](b.md) 后", [
+      viewOf({ raw: "[目标](b.md)", targetDoc: "b.md" }),
+    ]);
+    const el = view.dom.querySelector<HTMLElement>(".cm-link-text")!;
+    el.focus();
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(opened).toEqual([{ doc: "b.md", block: null }]);
+    view.destroy();
+    host.remove();
+  });
+
+  it("自动链接（外部 URL）与非法链接不回调", () => {
+    const auto = activationView("见 <https://e.com/a> 后", []);
+    const autoEl = auto.view.dom.querySelector<HTMLElement>(".cm-link-text")!;
+    autoEl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, metaKey: true }));
+    expect(auto.opened).toHaveLength(0);
+    auto.view.destroy();
+    auto.host.remove();
+
+    // 非法/逃逸链接按既有口径整节点替换为占位（没有 .cm-link-text），激活扩展无从触发；
+    // 这里额外断言占位本身也不回调。
+    const bad = activationView(
+      "见 [逃逸](../out.md) 后",
+      [viewOf({ raw: "[逃逸](../out.md)", targetDoc: "../out.md" })],
+      [["[逃逸](../out.md)", "../out.md"]],
+    );
+    expect(bad.view.dom.querySelector(".cm-link-text")).toBeNull();
+    const placeholder = bad.view.dom.querySelector<HTMLElement>(".cm-invalid-link")!;
+    placeholder.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, metaKey: true }));
+    expect(bad.opened).toHaveLength(0);
+    bad.view.destroy();
+    bad.host.remove();
   });
 });

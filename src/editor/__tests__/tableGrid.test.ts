@@ -182,6 +182,84 @@ describe("表格网格：升格/降格往返", () => {
   });
 });
 
+describe("表格网格：列对齐与列数（spec §2.7.1 / v0.49）", () => {
+  const ALIGNED = `| 左 | 中 | 右 | 无 |
+|:--|:-:|--:|---|
+| a | b | c | d |
+| e | f | g | h |`;
+
+  it("解析分隔行四种对齐，toGfm 按列写回 canonical 分隔单元格并往返", () => {
+    const g = parseGfm(ALIGNED);
+    expect(g.align).toEqual(["left", "center", "right", "none"]);
+    const out = toGfm(g);
+    // 写回用 canonical 形态（不要求字节级保留原分隔单元格）
+    expect(out.split("\n")[1]).toBe("|:--|:-:|--:|---|");
+    const again = parseGfm(out);
+    expect(again.align).toEqual(["left", "center", "right", "none"]);
+    expect(gridEquals(g, again)).toBe(true);
+    // 组件内编辑写回后再写一次逐字节稳定：对齐与列数都不变
+    expect(toGfm(again)).toBe(out);
+  });
+
+  it("无对齐 / 无分隔行：align 全 none，写回仍为 --- canonical 形态", () => {
+    const g = parseGfm(GFM);
+    expect(g.align).toEqual(["none", "none"]);
+    expect(toGfm(g).split("\n")[1]).toBe("|---|---|");
+    // 只有表头、缺分隔行：不误判对齐
+    const noDelim = parseGfm("| a | b |\n| c | d |");
+    expect(noDelim.align).toEqual(["none", "none"]);
+    expect(noDelim.rows).toBe(2);
+  });
+
+  it("列数由表头决定：数据行多出单元格丢弃、少则补空", () => {
+    const g = parseGfm("| a | b |\n|---|---|\n| 1 | 2 | 多 |\n| 3 |");
+    expect(g.cols).toBe(2);
+    expect(g.rows).toBe(3);
+    expect(g.slot[1].map((s) => s.anchor.text)).toEqual(["1", "2"]);
+    expect(g.slot[2].map((s) => s.anchor.text)).toEqual(["3", ""]);
+    // 写回按 GFM 丢弃语义：多出的单元格不落盘
+    const out = toGfm(g);
+    expect(out).not.toContain("多");
+    expect(out.split("\n")[2]).toBe("| 1 | 2 |");
+    // 表头比数据短时也不会被数据行撑宽
+    const wider = parseGfm("| a |\n|---|\n| 1 | 2 | 3 |");
+    expect(wider.cols).toBe(1);
+    expect(toGfm(wider)).toBe("| a |\n|---|\n| 1 |");
+  });
+
+  it("对齐无法用 HTML table 子集表达：toHtml 拒绝升格（防御性）", () => {
+    const g = parseGfm(ALIGNED);
+    expect(() => toHtml(g)).toThrow(/对齐/);
+    // 无对齐的网格仍可升格
+    expect(toHtml(parseGfm(GFM))).toContain("<table>");
+  });
+
+  it("行/列命令存活对齐：插列默认 none、删列丢掉对应 align；合并/拆分保留", () => {
+    const g = parseGfm(ALIGNED);
+    expect(insertCol(g, 1).align).toEqual(["left", "none", "center", "right", "none"]);
+    expect(insertCol(g, 4).align).toEqual(["left", "center", "right", "none", "none"]);
+    expect(deleteCol(g, 1).align).toEqual(["left", "right", "none"]);
+    expect(deleteCol(g, 3).align).toEqual(["left", "center", "right"]);
+    expect(insertRow(g, 1).align).toEqual(["left", "center", "right", "none"]);
+    expect(deleteRow(g, 2).align).toEqual(["left", "center", "right", "none"]);
+    const merged = mergeCells(g, 1, 0, 2, 0);
+    expect(merged.align).toEqual(["left", "center", "right", "none"]);
+    expect(splitCell(merged, 1, 0).align).toEqual(["left", "center", "right", "none"]);
+  });
+
+  it("存在合并或列对齐时拒绝降格/升格（丢合并或对齐的转换必须拒绝）", () => {
+    // 合并 → 不能降格 GFM（旧用例保留其普通测试地位）
+    const merged = mergeCells(parseGfm(GFM), 0, 0, 0, 1);
+    expect(() => toGfm(merged)).toThrow(/合并不丢/);
+    // 列对齐 → 不能升格 HTML table 子集（子集外构造拒绝改写口径）
+    const aligned = parseGfm(ALIGNED);
+    expect(() => toHtml(aligned)).toThrow(/对齐/);
+    // 无合并且无对齐才允许两种转换
+    expect(toHtml(parseGfm(GFM))).toContain("<table>");
+    expect(toGfm(parseGfm(GFM))).toContain("|---|");
+  });
+});
+
 describe("表格网格：行列操作不劈开合并", () => {
   it("在合并中段插行：合并长入新行而不是被劈开", () => {
     const g = parseGfm(GFM);

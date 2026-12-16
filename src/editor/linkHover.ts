@@ -13,6 +13,9 @@ const LINK_IDS: ReadonlySet<string> = new Set([
   "embed",
   "crossref",
   "footnote",
+  // v0.12.14 / A50：自动链接没有 `linkViews` 条目（内核 links 索引只收文档链接），
+  // 悬停卡直接用 IR payload 的规范化 URL。
+  "autolink",
 ]);
 
 /**
@@ -20,18 +23,53 @@ const LINK_IDS: ReadonlySet<string> = new Set([
  * ensureSyntaxTree / gfmParser.parse。取包含 pos 的最内层 Link 构造（最大 start、
  * 同 start 取更小 end）。
  */
-function linkRawAt(view: EditorView, pos: number): { raw: string; from: number; to: number } | null {
+function linkRawAt(
+  view: EditorView,
+  pos: number,
+): { raw: string; from: number; to: number; autolinkUrl: string | null } | null {
   const model = editorModelOf(view.state);
-  let best: { from: number; to: number } | null = null;
+  let best: { from: number; to: number; url: string | null } | null = null;
   for (const c of model.syntax.constructs) {
     if (!LINK_IDS.has(c.id)) continue;
     const from = c.start_utf16;
     const to = c.end_utf16;
     if (pos < from || pos >= to) continue;
-    if (!best || from > best.from || (from === best.from && to < best.to)) best = { from, to };
+    if (!best || from > best.from || (from === best.from && to < best.to)) {
+      best = {
+        from,
+        to,
+        url: c.id === "autolink" && c.payload.type === "autolink" ? c.payload.url : null,
+      };
+    }
   }
   if (!best) return null;
-  return { raw: model.raw.slice(best.from, best.to), from: best.from, to: best.to };
+  return {
+    raw: model.raw.slice(best.from, best.to),
+    from: best.from,
+    to: best.to,
+    autolinkUrl: best.url,
+  };
+}
+
+/** 自动链接悬停卡：只有「外部链接 + 规范化 URL」两行（不承诺打开）。 */
+export function autolinkCardDom(url: string): HTMLElement {
+  const dom = document.createElement("div");
+  dom.className = "cm-link-card";
+  const head = document.createElement("div");
+  head.className = "cm-link-card-title";
+  head.textContent = "外部链接";
+  dom.appendChild(head);
+  const row = document.createElement("div");
+  row.className = "cm-link-card-row";
+  const label = document.createElement("span");
+  label.className = "cm-link-card-label";
+  label.textContent = "地址";
+  const value = document.createElement("span");
+  value.className = "cm-link-card-value";
+  value.textContent = url;
+  row.append(label, value);
+  dom.appendChild(row);
+  return dom;
 }
 
 /** 悬停卡 DOM（可单测）：目标文档/块、快照、来源；悬空补标记。 */
@@ -80,6 +118,15 @@ export function linkCardDom(info: {
 function card(view: EditorView, pos: number): Tooltip | null {
   const found = linkRawAt(view, pos);
   if (!found) return null;
+  if (found.autolinkUrl !== null) {
+    const url = found.autolinkUrl;
+    return {
+      pos: found.from,
+      end: found.to,
+      above: true,
+      create: () => ({ dom: autolinkCardDom(url) }),
+    };
+  }
   const info = view.state.facet(linkViews).get(found.raw);
   if (!info) return null;
   return {

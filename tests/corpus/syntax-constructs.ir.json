@@ -980,6 +980,103 @@
       }
     },
     {
+      "name": "table-then-thematic-break",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "table",
+            "start_byte": 0,
+            "end_byte": 27,
+            "start_utf16": 0,
+            "end_utf16": 27,
+            "owner": null,
+            "payload": {
+              "type": "table",
+              "align": [
+                "left",
+                "right"
+              ]
+            }
+          },
+          {
+            "id": "thematic_break",
+            "start_byte": 28,
+            "end_byte": 31,
+            "start_utf16": 28,
+            "end_utf16": 31,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "table-then-blank-thematic-break",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "table",
+            "start_byte": 0,
+            "end_byte": 29,
+            "start_utf16": 0,
+            "end_utf16": 29,
+            "owner": null,
+            "payload": {
+              "type": "table",
+              "align": [
+                "none",
+                "none"
+              ]
+            }
+          },
+          {
+            "id": "thematic_break",
+            "start_byte": 31,
+            "end_byte": 34,
+            "start_utf16": 31,
+            "end_utf16": 34,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "table-then-equals-line",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "table",
+            "start_byte": 0,
+            "end_byte": 33,
+            "start_utf16": 0,
+            "end_utf16": 33,
+            "owner": null,
+            "payload": {
+              "type": "table",
+              "align": [
+                "none",
+                "none"
+              ]
+            }
+          }
+        ],
+        "masks": [],
+        "diagnostics": []
+      }
+    },
+    {
       "name": "link-ref-def-basic",
       "syntax": {
         "dialect_version": 1,

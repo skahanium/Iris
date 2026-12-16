@@ -1,4 +1,5 @@
 import type { LongformRange } from "./longform";
+import { tableUnderlineAt } from "./tableUnderline";
 
 // M3 S1 方言语义镜像（AGENTS 铁律 6）：与 `crates/iris-core/src/parser.rs` 的
 // DialectDoc 对拍同一份 `tests/corpus/m3-dialect-structure.json`（编号/锚点/
@@ -830,8 +831,32 @@ function classifyLines(lines: string[], begin: number): LineInfo[] {
     const underline =
       !code && !html && !blank && !inList && defId === null ? isSetextUnderline(content) : null;
     if (underline !== null && quoteDepth === 0 && paraOpenBefore && paraLines.length > 0) {
-      setext = { level: underline, text: paraLines.map((k) => infos[k].rest).join("\n") };
-      for (const k of paraLines) infos[k].inSetext = true;
+      // A52（v0.12.14）：紧跟 GFM 表块的 `=` / `-` 行**不是** Setext 标题——GFM/comrak 口径下
+      // `-` 是分割线、`=` 并入表行。表块每行都含 `|`、第 2 行是分隔行，且不在引用/列表/
+      // 代码/HTML/定义块内时才成立；否则保持既有 Setext 语义。
+      const tableHit = tableUnderlineAt(lines, i);
+      let repaired = tableHit !== null;
+      if (repaired && tableHit !== null) {
+        for (let k = tableHit.start; k < i; k++) {
+          const inf = infos[k];
+          if (
+            inf.skip ||
+            inf.code ||
+            inf.html ||
+            inf.blank ||
+            inf.quoteDepth !== 0 ||
+            inf.inList ||
+            inf.defId !== null
+          ) {
+            repaired = false;
+            break;
+          }
+        }
+      }
+      if (!repaired) {
+        setext = { level: underline, text: paraLines.map((k) => infos[k].rest).join("\n") };
+        for (const k of paraLines) infos[k].inSetext = true;
+      }
     }
 
     const atx =

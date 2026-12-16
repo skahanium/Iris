@@ -18,6 +18,36 @@ import { linkViews, type LinkView } from "./linkViews";
 /** callout 标记 `[!type]`：与 `dialect.ts` 的 `CALLOUT_LINE` 同口径（仅小写）。 */
 const CALLOUT_MARKER = /^\[![a-z0-9]+\]$/;
 
+/**
+ * IR 中「已经是链接」的构造 id（v0.12.14 / A51）。
+ *
+ * 树投影 `EditorModel.links` 收的是**全部** Lezer `Link` / `Image` 节点——Lezer 不校验引用
+ * 定义，无定义的 `[foo]`、`[[wikilink]]` 也会成节点。IR 只在 `linkInfo` 解析出目标时才产
+ * construct（`ir.ts` 的 `refMap`），所以「有没有覆盖同区间的 IR 构造」就是「能不能按链接
+ * 呈现」的单一判据：没有 → 原文呈现（spec §2.7.1「解析失败 → 原文呈现，不得画成链接」）。
+ */
+const LINK_CONSTRUCT_IDS: ReadonlySet<string> = new Set([
+  "link_inline",
+  "link_reference",
+  "block_ref",
+  "embed",
+  "image",
+  "image_reference",
+]);
+
+/** 可点击跳转的构造（内部目标）：嵌入是卡片、自动链接是外部 URL，都不在此列。 */
+const LINK_ACTIVATION_IDS: ReadonlySet<string> = new Set([
+  "link_inline",
+  "link_reference",
+  "block_ref",
+]);
+
+/** 跳转目标：doc 为 vault 相对路径（内核 `links_for_source` 已解析），block 为裸块 ID。 */
+export interface LinkTarget {
+  doc: string;
+  block: string | null;
+}
+
 type LinkDisplay = {
   decorations: DecorationSet;
   hidden: DecorationSet;
@@ -82,6 +112,30 @@ class InvalidLinkPlaceholder extends WidgetType {
     span.textContent = `〔非法链接 · ${this.path}〕`;
     return span;
   }
+}
+
+/** 未解析的引用式图片：spec §2.7.1 → alt 文本 + 显式提示（不静默改写）。 */
+class UnresolvedImageRefPlaceholder extends WidgetType {
+  constructor(readonly alt: string) {
+    super();
+  }
+  eq(other: UnresolvedImageRefPlaceholder): boolean {
+    return other instanceof UnresolvedImageRefPlaceholder && other.alt === this.alt;
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    // 复用缺失附件的既有样式（不新增 CSS 规则）；提示文案区分「引用定义缺失」。
+    span.className = "cm-asset-missing";
+    span.title = "引用定义缺失，图片未解析（不跳转）";
+    span.textContent = `〔图片 · ${this.alt || "无 alt"} · 引用定义缺失〕`;
+    return span;
+  }
+}
+
+/** `![alt][ref]` / `![alt][]` / `![ref]` 的 alt 文本（取首个 `]` 之前）。 */
+function imageAltOf(raw: string): string {
+  const m = /^!\[([^\]]*)\]/.exec(raw);
+  return m ? m[1] : "";
 }
 
 class DanglingNote extends WidgetType {
@@ -223,6 +277,15 @@ function build(state: EditorState): LinkDisplay {
   //
   // 与 longformViews.ts:424-433 的 coveredByLinkDisplay 是同一类「让位」判据，
   // 方向相反：那边是 longformViews 让给 linkDisplay，这边是 linkDisplay 让给方言。
+  // A51：IR 构造区间（source 坐标，与 model.links 同坐标；dialect 数组才是剥 BOM 坐标）。
+  const constructRanges: Array<{ from: number; to: number }> = [];
+  for (const c of model.syntax.constructs) {
+    if (!LINK_CONSTRUCT_IDS.has(c.id)) continue;
+    constructRanges.push({ from: c.start_utf16, to: c.end_utf16 });
+  }
+  const hasLinkConstruct = (from: number, to: number): boolean =>
+    constructRanges.some((r) => r.from <= from && r.to >= to);
+
   const bom = model.bom;
   const claimedByDialect = (from: number, to: number): boolean => {
     const a = from - bom;
@@ -251,6 +314,21 @@ function build(state: EditorState): LinkDisplay {
       stopped.push({ from, to });
       continue;
     }
+    // A51：没有覆盖同区间的 IR 构造 = 解析不出目标（无定义的引用式链接 / `[[wikilink]]` /
+    // 未解析的引用式图片）。链接按原文呈现；图片按 spec 给 alt + 显式提示。
+    if (!hasLinkConstruct(from, to)) {
+      if (isImage) {
+        ranges.push({
+          from,
+          to,
+          deco: Decoration.replace({ widget: new UnresolvedImageRefPlaceholder(imageAltOf(raw)) }),
+        });
+        hiddenRanges.push({ from, to });
+        stopped.push({ from, to });
+      }
+      continue;
+    }
+
     const missing = missingMap.get(raw);
     const invalid = invalidMap.get(raw);
 
@@ -341,6 +419,34 @@ function build(state: EditorState): LinkDisplay {
     }
   }
 
+  // —— A50：自动链接（v0.12.14）——
+  //
+  // Lezer 把 `<https://…>` 解析成 `Autolink`、裸 URL / `www.` / 邮箱解析成 `URL` 节点，
+  // **都不在 `model.links` 树投影里**，所以此前只有 typography 的 `.cm-ink-url` 染色。
+  // 这里按 IR 的 `autolink` 构造补上与内联链接同一套呈现（role=link + tabindex），
+  // 尖括号仍由 markerHide 显隐；裸 URL 没有可隐藏的标记。
+  for (const c of model.syntax.constructs) {
+    if (c.id !== "autolink") continue;
+    const from = c.start_utf16;
+    const to = c.end_utf16;
+    if (c.payload.type !== "autolink") continue;
+    // 已被链接 / 让位区间覆盖的自动链接不再重复装饰（避免嵌套 role=link）。
+    if (stopped.some((r) => r.from <= from && r.to >= to)) continue;
+    if (hiddenRanges.some((r) => r.from <= from && r.to >= to)) continue;
+    // 掩码（代码 / 公式 / HTML / 注释 / frontmatter）内不装饰。
+    if (model.syntax.masks.some((m) => m.start_utf16 < to && m.end_utf16 > from)) continue;
+    const inner = c.payload.kind === "angle" ? { from: from + 1, to: to - 1 } : { from, to };
+    if (inner.to <= inner.from) continue;
+    ranges.push({
+      from: inner.from,
+      to: inner.to,
+      deco: Decoration.mark({
+        class: "cm-link-text cm-ink-url",
+        attributes: { role: "link", tabindex: "0" },
+      }),
+    });
+  }
+
   ranges.sort((a, b) => a.from - b.from || a.to - b.to);
   const decorations = Decoration.set(
     ranges.map((r) => r.deco.range(r.from, r.to)),
@@ -381,4 +487,49 @@ export function linkDisplayExtension(): Extension {
 export function linkDisplayReplacedRanges(state: EditorState): Span[] {
   const v = state.field(linkDisplayField, false);
   return v ? replacedRangesOf(v.decorations, state.doc.length) : [];
+}
+
+/**
+ * 链接激活（v0.12.14 / A50）：⌘/Ctrl+点击，或聚焦链接（`tabindex=0`）后回车 → 跳内部目标。
+ *
+ * - 只在 `linkViews`（内核 `links_for_source` 已解析的 vault 相对目标）给出 `targetDoc` 时跳转；
+ *   外部 URL、索引不可用、非法/逃逸链接一律不动作（spec §3.2「运行时不跳转」）。
+ * - 普通点击不改行为（光标仍可落进链接文字编辑）；不修改文档字节。
+ */
+export function linkActivationExtension(onOpen: (target: LinkTarget) => void): Extension {
+  const activate = (view: EditorView, node: EventTarget | null): boolean => {
+    // IME 组合期间不响应（与 blockIds 的键处理同口径）；组合中的 Enter 属于候选确认。
+    if (view.composing) return false;
+    const el = node instanceof HTMLElement ? node.closest(".cm-link-text") : null;
+    if (!el) return false;
+    const pos = view.posAtDOM(el);
+    const model = editorModelOf(view.state);
+    let best: { from: number; to: number } | null = null;
+    for (const c of model.syntax.constructs) {
+      if (!LINK_ACTIVATION_IDS.has(c.id)) continue;
+      if (pos < c.start_utf16 || pos >= c.end_utf16) continue;
+      if (!best || c.start_utf16 > best.from) best = { from: c.start_utf16, to: c.end_utf16 };
+    }
+    if (!best) return false;
+    const raw = model.raw.slice(best.from, best.to);
+    if (view.state.facet(invalidLinks).has(raw)) return false;
+    const info = view.state.facet(linkViews).get(raw);
+    if (!info || !info.targetDoc) return false;
+    onOpen({ doc: info.targetDoc, block: info.targetBlock ?? null });
+    return true;
+  };
+  return EditorView.domEventHandlers({
+    mousedown(event, view) {
+      if (!(event.metaKey || event.ctrlKey)) return false;
+      if (!activate(view, event.target)) return false;
+      event.preventDefault();
+      return true;
+    },
+    keydown(event, view) {
+      if (event.key !== "Enter") return false;
+      if (!activate(view, document.activeElement)) return false;
+      event.preventDefault();
+      return true;
+    },
+  });
 }

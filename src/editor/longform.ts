@@ -1,4 +1,5 @@
 import type { ParseTree } from "./ir";
+import { fenceRendererFor } from "./fenceRenderers";
 
 // M3 S3：长文组件（公式 / mermaid）的区间识别（编辑器装饰层共用）。
 //
@@ -97,7 +98,8 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
             mark,
             from: lineStart,
             contentFrom: lineStart + line.length + 1,
-            mermaid: info.startsWith("mermaid"),
+            // 围栏渲染器注册表（spec §2.7.2）：mermaid 前缀匹配，与导出侧同口径。
+            mermaid: fenceRendererFor(info)?.id === "mermaid",
           };
         } else if (
           mark[0] === fence.mark[0] &&

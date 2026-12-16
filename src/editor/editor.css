@@ -260,6 +260,8 @@
      只画 border-bottom + border-right（无四边全网格）——与视图表格同语言。 */
   border-bottom: var(--hairline);
   border-right: var(--hairline);
+  /* v0.49 列对齐：组件按列写 inline text-align（对齐的列覆盖此值）；
+     本规则只是分隔行全为 `---`（对齐 none）时的回退。 */
   text-align: left;
   font-weight: var(--fw-regular);
   vertical-align: middle;
@@ -413,6 +415,29 @@
 .cm-margin-note-num {
   color: var(--accent);
   margin-right: var(--sp-1);
+}
+
+/* —— iris 查询块（v0.12.14 / B6a 围栏渲染器注册表首批注册项） —— */
+.cm-iris-query {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border-left: var(--hairline);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+}
+
+.cm-iris-query-title {
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+}
+
+.cm-iris-query-summary {
+  overflow-wrap: anywhere;
 }
 
 /* —— 窄屏退化：文末脚注列表 —— */

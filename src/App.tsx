@@ -1549,6 +1549,27 @@ export default function App() {
     [locatePending, selectDoc],
   );
 
+  // v0.12.14 / A50：⌘/Ctrl+点击或聚焦回车跳内部链接目标；外部 URL 不动作（不引入 opener 能力）。
+  const openLinkTarget = useCallback(
+    async (target: { doc: string; block: string | null }) => {
+      let doc = target.doc;
+      let offset: number | null = null;
+      if (target.block) {
+        try {
+          const record = await blockGetById(target.block);
+          doc = record.doc;
+          offset = record.start_utf16;
+        } catch {
+          // 块已不存在（悬空）：只打开文档，不定位。
+        }
+      }
+      pendingLocateRef.current = offset === null ? null : { doc, offset };
+      const opened = await selectDoc(doc, true);
+      if (!opened && pendingLocateRef.current?.doc === doc) pendingLocateRef.current = null;
+    },
+    [selectDoc],
+  );
+
   const openSearchHit = useCallback(
     async (hit: SearchHit) => {
       setUnifiedOpen(false);
@@ -3129,6 +3150,7 @@ export default function App() {
                   docPath={selected}
                   onSelectionChange={handleSelectionChange}
                   onCopyBlockLink={(id) => void copyBlockLink(id)}
+                  onOpenLink={(target) => void openLinkTarget(target)}
                   onChange={handleEditorChange}
                   onBlur={handleEditorBlur}
                   onReady={(view) => {

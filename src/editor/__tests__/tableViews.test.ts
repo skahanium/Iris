@@ -398,3 +398,80 @@ describe("表格组件：子集外构造拒绝改写（v0.5.1 S2-2）", () => {
     expect(lastTableActionError()).toBeNull();
   });
 });
+
+describe("表格组件：列对齐（spec §2.7.1 / v0.49）", () => {
+  const ALIGNED_DOC = `前言段落。
+
+| 左 | 中 | 右 | 无 |
+|:--|:-:|--:|---|
+| 1 | 2 | 3 | 4 |
+| 5 | 6 | 7 | 8 |
+
+后记段落。`;
+
+  it("渲染的单元格按列设 textAlign（left/center/right；none 不设 inline）", () => {
+    const view = mount(ALIGNED_DOC);
+    const table = view.contentDOM.querySelector(".cm-table") as HTMLTableElement;
+    expect(table).toBeTruthy();
+    const rows = [...table.querySelectorAll("tr")];
+    const headerCells = [...rows[0].querySelectorAll<HTMLElement>("th")];
+    expect(headerCells.map((el) => el.style.textAlign)).toEqual([
+      "left",
+      "center",
+      "right",
+      "",
+    ]);
+    const dataCells = [...rows[1].querySelectorAll<HTMLElement>("td")];
+    expect(dataCells.map((el) => el.style.textAlign)).toEqual([
+      "left",
+      "center",
+      "right",
+      "",
+    ]);
+  });
+
+  it("有列对齐的表 + 触发合并（需升格 HTML）：拒绝执行、文档不变、显式提示", () => {
+    const view = mount(ALIGNED_DOC);
+    const before = view.state.doc.toString();
+    const block = blockOf(view);
+    view.dispatch({ selection: { anchor: block.from } });
+    view.dispatch({
+      effects: tableUiEffect({
+        blockFrom: block.from,
+        sel: { r0: 1, c0: 0, r1: 2, c1: 0 },
+        active: { r: 1, c: 0 },
+      }),
+    });
+    expect(runTableAction(view, { type: "mergeCells" })).toBe(false);
+    expect(view.state.doc.toString()).toBe(before);
+    const err = lastTableActionError();
+    expect(err).toContain("对齐");
+    expect(err).toContain("请切源码模式手动编辑");
+  });
+
+  it("对齐表内结构命令写回后对齐与列数不丢：插列默认 none、删列丢对应 align", () => {
+    const view = mount(ALIGNED_DOC);
+    const at = view.state.doc.toString().indexOf("| 1 | 2 | 3 | 4 |") + 2;
+    view.dispatch({ selection: { anchor: at } });
+    expect(runTableAction(view, { type: "insertCol", where: "right" })).toBe(true);
+    let text = view.state.doc.toString();
+    const g1 = parseGfm(text.slice(blockOf(view).from, blockOf(view).to));
+    expect(g1.cols).toBe(5);
+    expect(g1.align).toEqual(["left", "none", "center", "right", "none"]);
+    expect(text).toContain("|:--|---|:-:|--:|---|");
+    // 删掉中间列（原 center 列现在第 3 列）：对应 align 一并丢弃
+    view.dispatch({
+      effects: tableUiEffect({
+        blockFrom: blockOf(view).from,
+        sel: null,
+        active: { r: 1, c: 2 },
+      }),
+    });
+    expect(runTableAction(view, { type: "deleteCol" })).toBe(true);
+    text = view.state.doc.toString();
+    const g2 = parseGfm(text.slice(blockOf(view).from, blockOf(view).to));
+    expect(g2.cols).toBe(4);
+    expect(g2.align).toEqual(["left", "none", "right", "none"]);
+    expect(text).toContain("|:--|---|--:|---|");
+  });
+});

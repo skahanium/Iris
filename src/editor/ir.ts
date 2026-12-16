@@ -19,6 +19,7 @@ import {
 } from "./dialect";
 import { decodeEntity } from "./htmlEntities";
 import { findLongformRanges, type LongformRange } from "./longform";
+import { repairTableUnderlines, type RepairedUnderline } from "./tableUnderline";
 import { gfmParser } from "./markdownParser";
 
 export type IdPlacement = "inline" | "trailer";
@@ -278,7 +279,8 @@ function setextContentEnd(text: string): number | null {
   return content.length;
 }
 
-function tableAlignments(text: string): Align[] {
+/** 分隔行对齐（`:--` / `:-:` / `--:`）；导出供表格组件复用，避免第二份实现（I10）。 */
+export function tableAlignments(text: string): Align[] {
   const lines = text.split("\n");
   const delim = (lines[1] ?? "").replace(/\r$/, "").trim();
   const inner = delim.replace(/^\|/, "").replace(/\|$/, "");
@@ -393,6 +395,7 @@ class Builder {
   private readonly footnoteRegions: Array<{ from: number; to: number }>;
   private readonly skipIris: boolean;
   private readonly skipReferenceDefinitions: boolean;
+  private readonly repaired: RepairedUnderline[];
   private refMap = new Map<string, string>();
   private readonly claimed = new Set<string>();
   private readonly taskNodes: TreeNode[] = [];
@@ -424,10 +427,13 @@ class Builder {
       seedRefMap?: Map<string, string>;
       /** 脚注定义体子解析：内核块扫描不进入 FootnoteDefinition 子节点，故不产出块 ID */
       skipBlockIds?: boolean;
+      /** A52：表后下划线行的修复区间（base 坐标）；仅整篇解析传。 */
+      repaired?: RepairedUnderline[];
     } = {},
   ) {
     this.skipIris = options.skipIris ?? false;
     this.skipReferenceDefinitions = options.skipReferenceDefinitions ?? false;
+    this.repaired = options.repaired ?? [];
     if (options.seedRefMap) this.refMap = new Map(options.seedRefMap);
     this.footnoteRegions = dialect.footnotes.map((f) => ({
       from: f.from,
@@ -1467,6 +1473,22 @@ class Builder {
   }
 
   build(): SyntaxModel {
+    // —— A52（v0.12.14）：表后下划线行的 GFM 口径修复 ——
+    // `-` 行：解析时已掩码为空行（Lezer 正确解析出表），这里合成 `thematic_break`；
+    // `=` 行：comrak 把紧跟表的非空行并入表（实测 `table` span 覆盖该行），把 table 构造
+    // 延到该行行尾。两者都以 GFM/comrak 为准（spec §2.7.1 表格行补条款）。
+    for (const r of this.repaired) {
+      if (r.kind === "thematic_break") {
+        this.pushRaw("thematic_break", r.from, r.to, null, { type: "none" });
+        continue;
+      }
+      let target: { end: number } | null = null;
+      for (const c of this.constructs) {
+        if (c.id !== "table" || c.end > r.from) continue;
+        if (target === null || c.end > target.end) target = c;
+      }
+      if (target) target.end = r.to;
+    }
     const indexed = this.constructs.map((c, index) => ({ ...c, index }));
     indexed.sort(
       (a, b) =>
@@ -1521,6 +1543,8 @@ export interface ParsedEditorSource {
   dialect: DialectStructure;
   frontier: ReturnType<typeof detectFrontmatter>;
   bodyOffset: number;
+  /** A52（v0.12.14）：表后下划线行的修复区间（base 坐标），供 Builder 合成/延长构造。 */
+  repaired: RepairedUnderline[];
 }
 
 /** 唯一解析入口的 parse 阶段（B2：editorModel 复用同一次 parse 的树与方言）。 */
@@ -1528,17 +1552,19 @@ export function parseEditorSource(source: string): ParsedEditorSource {
   const hasBom = source.charCodeAt(0) === 0xfeff;
   const offset = hasBom ? 1 : 0;
   const base = hasBom ? source.slice(1) : source;
-  const tree = gfmParser.parse(base);
+  // A52：表后紧跟的 `=` / `-` 行按 GFM/comrak 口径修复后再交给 Lezer（等长掩码，保偏移）。
+  const { parseText, repaired } = repairTableUnderlines(base);
+  const tree = gfmParser.parse(parseText);
   const mathAll = base.includes("$") ? findLongformRanges(base, tree) : [];
   const dialect = analyzeDialect(source, mathAll);
   const frontier = detectFrontmatter(source);
   const bodyOffset = frontier.range?.to ?? 0;
-  return { source, base, offset, tree, mathAll, dialect, frontier, bodyOffset };
+  return { source, base, offset, tree, mathAll, dialect, frontier, bodyOffset, repaired };
 }
 
 /** 只取一份原文的 Lezer 树（BOM 文档的装饰投影需要 source 坐标；仍在本模块内 parse）。 */
 export function parseSourceTree(source: string): ParseTree {
-  return gfmParser.parse(source);
+  return gfmParser.parse(repairTableUnderlines(source).parseText);
 }
 
 /** 用已解析的源构造 IR（唯一解析入口的第二阶段）。 */
@@ -1552,6 +1578,7 @@ export function syntaxModelFromSource(parsed: ParsedEditorSource): SyntaxModel {
     parsed.mathAll,
     parsed.frontier,
     parsed.bodyOffset,
+    { repaired: parsed.repaired },
   ).build();
 }
 
