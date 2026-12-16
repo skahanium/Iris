@@ -2789,23 +2789,112 @@ export default function App() {
     };
   }, [openTabs.length, selected, sidebarCollapsed, panelOpen, narrow]);
 
-  // —— v0.11.16：每次渲染都新建的数组，改 useMemo ——
+  // —— v0.12.12 B5-B（G15 重估）：FileTree 身份稳定化 ——
   //
-  // `treeWarnings` / `docPaths` 已证无渲染影响（各自单独上时视觉回归 3/3 全过）。
-  // `docPaths` 每次渲染要 `.map()` 全库（2 万篇 = 2 万个字符串），是实打实的省。
+  // v0.11.16 曾因「稳定化 entries 后 19-hover-selected-view 行背景确定性漂移、机制未明」
+  // 而放弃，连 `memo(FileTree)` 与 10 个 useCallback 也没上。本版用 20k entries 的
+  // React Profiler（IRIS_B5_PROFILE=1，src/shell/__tests__/b5Profile.test.tsx）重新度量：
+  // 现状每次父级重渲染 ~185ms；只稳定 entries 仍 ~173ms（内部 memo 大多不命中）；
+  // 完整稳定化（entries + 全部 props + memo(FileTree)）~0ms。收益成立，故全部落地。
+  // 稳定化后按规则复跑 17/18/19 视觉状态并查明/记录漂移机制（见 v0.12.12 result）。
   //
-  // **`entries` 刻意不 memo**：实测稳定化 `entries` 会让侧栏某一行的背景色发生确定性偏移
-  // （rgb(232,228,220) → rgb(212,208,201)，像素数相同），19-hover-selected-view 4/5 复现；
-  // 已排除 rows 的 memo、JS hover 状态（纯 CSS :hover）与脏数据，机制未查明。
-  // 详见 docs/m4/evidence/v0.11.16/result.md。连带 `memo(FileTree)` 与那 10 个 useCallback
-  // 也不上——它们必须配合 `entries` 稳定才有效。
+  // `treeWarnings` / `docPaths` 自 v0.11.16 已 memo（各自单独上时视觉回归 3/3 全过）。
   const treeWarnings = useMemo(
     () => [...(vault?.warnings ?? []), ...fileWarnings],
-    [vault, fileWarnings],
+    [vault?.warnings, fileWarnings],
   );
   const docPaths = useMemo(
     () => (vault?.docs ?? []).map((d) => d.rel_path),
     [vault],
+  );
+
+  // v0.12.12 B5-B / G15：FileTree 的 20k 每次 App 渲染重建（Profiler ~185ms）要消失，
+  // entries 与所有回调的引用都必须稳定，否则 memo(FileTree) 不会命中。
+  const treeEntries = useMemo(
+    () => fileEntries.filter((e) => !viewPaths.has(e.rel_path)),
+    [fileEntries, viewPaths],
+  );
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const runCommandRef = useRef(runCommand);
+  runCommandRef.current = runCommand;
+
+  const onOpenEntry = useCallback(
+    (entry: FileEntry) => void selectDoc(entry.rel_path),
+    [selectDoc],
+  );
+  const onCreateDocFromTree = useCallback(
+    (folder: string) => void createDoc(folder),
+    [createDoc],
+  );
+  const onOpenSearchFromTree = useCallback(() => {
+    void runCommandRef.current("doc.openQuickly");
+  }, []);
+  const onCreateFolderFromTree = useCallback(async (folder: string, name: string) => {
+    const result = (await executeCommand(
+      "folder.create",
+      { folder, name },
+      buildCommandContext(
+        selectedRef.current,
+        docSession.ref.current?.coordinator?.isDirty() ?? false,
+      ),
+    )) as { rel_path: string };
+    await refreshFilesRef.current();
+    if (testRef.current?.hook) {
+      void testMarker("folder_created", { path: result.rel_path });
+    }
+    return result.rel_path;
+  }, []);
+  const onSelectAttachmentFromTree = useCallback((relPath: string) => {
+    if (testRef.current?.hook) {
+      void testMarker("asset_selected", { rel: relPath });
+    }
+  }, []);
+  const onRequestRenameFromTree = useCallback(
+    (relPath: string) => openRelocateDialog("rename", relPath),
+    [openRelocateDialog],
+  );
+  const onRequestMoveFromTree = useCallback(
+    (relPath: string) => openRelocateDialog("move", relPath),
+    [openRelocateDialog],
+  );
+  const onRequestExportFromTree = useCallback((relPath: string) => {
+    setExportOpen({ doc: relPath, format: "docx" });
+  }, []);
+  const onRequestDeleteFromTree = useCallback((relPath: string) => {
+    void dialogConfirm(
+      `确定要删除「${relPath}」吗？此操作不可恢复。`,
+      { title: "Iris", okLabel: "删除", cancelLabel: "取消" },
+    ).then((ok) => {
+      if (!ok) return;
+      void (async () => {
+        try {
+          // spec I9：删除也是写入，必须声明调用方看到的那一版。活动文档直接用
+          // 保存协调器的 baselineHash；非活动文档先 readDoc 取磁盘 hash。
+          // 外部改写后删除返回 WRITE_CONFLICT，而不是静默销毁较新内容。
+          const session = docSession.ref.current;
+          const expectedHash =
+            session?.path === relPath
+              ? session.coordinator.getStatus().baselineHash
+              : (await readDoc(relPath)).hash;
+          await executeCommand("doc.delete", {
+            path: relPath,
+            expectedHash,
+          });
+          setToast(`已删除 ${relPath}`);
+          void refreshFilesRef.current();
+          void docList().then((docs) => setVault((v) => (v ? { ...v, docs } : v)));
+        } catch (e: unknown) {
+          setToast(errorText(e), "error");
+        }
+      })();
+    });
+  }, []);
+  const onTestMarkerFromTree = useCallback(
+    (step: string, data?: Record<string, unknown>) => {
+      if (testRef.current?.hook) void testMarker(step, data);
+    },
+    [],
   );
 
   return (
@@ -2853,74 +2942,25 @@ export default function App() {
           {vault ? (
             <FileTree
               key={vault.root}
-              entries={fileEntries.filter((e) => !viewPaths.has(e.rel_path))}
+              entries={treeEntries}
               folders={fileFolders}
               warnings={treeWarnings}
               rootName={vault.name}
               vaultRoot={vault.root}
               selected={selected}
-              onOpen={(entry) => void selectDoc(entry.rel_path)}
-              onCreateDoc={(folder) => void createDoc(folder)}
+              onOpen={onOpenEntry}
+              onCreateDoc={onCreateDocFromTree}
               views={viewItems}
               onCreateView={createView}
-              onOpenSearch={() => void runCommand("doc.openQuickly")}
+              onOpenSearch={onOpenSearchFromTree}
               searchHint={hintKey("P")}
-              onCreateFolder={async (folder, name) => {
-                const result = (await executeCommand(
-                  "folder.create",
-                  { folder, name },
-                  buildCommandContext(selected, docSession.ref.current?.coordinator?.isDirty() ?? false),
-                )) as { rel_path: string };
-                await refreshFilesRef.current();
-                if (testRef.current?.hook) {
-                  void testMarker("folder_created", { path: result.rel_path });
-                }
-                return result.rel_path;
-              }}
-              onSelectAttachment={(relPath) => {
-                if (testRef.current?.hook) {
-                  void testMarker("asset_selected", { rel: relPath });
-                }
-              }}
-              onRequestRename={(relPath) => openRelocateDialog("rename", relPath)}
-              onRequestMove={(relPath) => openRelocateDialog("move", relPath)}
-              onRequestExport={(relPath) =>
-                setExportOpen({ doc: relPath, format: "docx" })
-              }
-              onRequestDelete={(relPath) => {
-                void dialogConfirm(
-                  `确定要删除「${relPath}」吗？此操作不可恢复。`,
-                  { title: "Iris", okLabel: "删除", cancelLabel: "取消" },
-                ).then((ok) => {
-                  if (!ok) return;
-                  void (async () => {
-                    try {
-                      // spec I9：删除也是写入，必须声明调用方看到的那一版。活动文档直接用
-                      // 保存协调器的 baselineHash；非活动文档先 readDoc 取磁盘 hash。
-                      // 外部改写后删除返回 WRITE_CONFLICT，而不是静默销毁较新内容。
-                      const session = docSession.ref.current;
-                      const expectedHash =
-                        session?.path === relPath
-                          ? session.coordinator.getStatus().baselineHash
-                          : (await readDoc(relPath)).hash;
-                      await executeCommand("doc.delete", {
-                        path: relPath,
-                        expectedHash,
-                      });
-                      setToast(`已删除 ${relPath}`);
-                      void refreshFilesRef.current();
-                      void docList().then((docs) =>
-                        setVault((v) => (v ? { ...v, docs } : v)),
-                      );
-                    } catch (e: unknown) {
-                      setToast(errorText(e), "error");
-                    }
-                  })();
-                });
-              }}
-              onTestMarker={(step, data) => {
-                if (testRef.current?.hook) void testMarker(step, data);
-              }}
+              onCreateFolder={onCreateFolderFromTree}
+              onSelectAttachment={onSelectAttachmentFromTree}
+              onRequestRename={onRequestRenameFromTree}
+              onRequestMove={onRequestMoveFromTree}
+              onRequestExport={onRequestExportFromTree}
+              onRequestDelete={onRequestDeleteFromTree}
+              onTestMarker={onTestMarkerFromTree}
             />
           ) : (
             <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
@@ -3318,7 +3358,7 @@ export default function App() {
       {unifiedOpen && vault && (
         <UnifiedSearch
           docs={vault.docs}
-          entries={fileEntries.filter((e) => !viewPaths.has(e.rel_path))}
+          entries={treeEntries}
           recent={recentRef.current}
           anchor={unifiedAnchor}
           onPickDoc={(rel) => {

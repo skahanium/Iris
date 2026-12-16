@@ -542,6 +542,18 @@ async function captureState(cdp, state, viewport, theme = "light") {
     // 浮层进入动画 160ms + 末态落定
     await delay(500);
 
+    /*
+     * v0.12.12 B5-G15：截图必须拿到「动作完成后的当前帧」。hover（CDP mouseMoved）之后
+     * 若页面已无动画/无新帧调度，headless Chrome 可能仍用上一帧合成结果：实测
+     * 19-hover-selected-view 的 large/medium 会截到旧帧里上一处鼠标位置的 row hover
+     * （DOM 探测显示 :hover 已在 dbItem 上、像素却是旧帧的 知识图谱 行）。强制两帧
+     * rAF 让被丢弃的旧 hover 帧先提交，截图即与当前 DOM/样式一致（3/3 0.000%）。
+     */
+    await evaluate(
+      cdp,
+      sessionId,
+      `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`,
+    );
     const shot = await cdp.send(
       "Page.captureScreenshot",
       { format: "png", captureBeyondViewport: false },
