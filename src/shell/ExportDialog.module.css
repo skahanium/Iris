@@ -113,11 +113,13 @@
 }
 
 .progressFill {
+  width: 100%;
   height: 100%;
   background: var(--accent);
   border-radius: var(--r-1);
-  /* v0.6.0 S3：此前宽度跳变（阶段推进时 pct 直接换值），加过渡让推进可读。 */
-  transition: width var(--dur-base) var(--ease);
+  /* v0.12.12 / B5-H：进度改合成层 transform（width 过渡触发布局/重绘）。 */
+  transform-origin: left center;
+  transition: transform var(--dur-base) var(--ease);
 }
 
 .failTitle {
