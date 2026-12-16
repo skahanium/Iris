@@ -34,6 +34,8 @@ import { imeGraceActive } from "./shared/ime";
 import { UI_COPY } from "./shell/copy";
 import { BacklinksPanel, type PanelTab } from "./shell/BacklinksPanel";
 import { createOutlineOffsetStore, type OutlineOffsetStore } from "./shell/outlineOffset";
+import { createDanglingScheduler, type DanglingScheduler } from "./shell/danglingRefresh";
+import { sameLinkViewMap, sameStringMap, sameStringSet } from "./shell/linkRefs";
 import { ScopedErrorBoundary } from "./shell/ScopedErrorBoundary";
 import {
   COMPACT_MAX,
@@ -291,7 +293,6 @@ export default function App() {
     offset: number;
     step?: "search_located";
   } | null>(null);
-  const danglingSeqRef = useRef(0);
   const externalModifiedSeqRef = useRef(0);
   const docTitlesRef = useRef<Record<string, string>>({});
   const epochRef = useRef(0);
@@ -436,131 +437,83 @@ export default function App() {
     [bumpViewRefresh],
   );
 
+  // v0.12.12 / B5-C/D：链接派生数据（Set/Map）引用稳定 + 单飞/合并调度（shell/danglingRefresh）。
+  const danglingSchedulerRef = useRef<DanglingScheduler | null>(null);
+  const getDanglingScheduler = useCallback((): DanglingScheduler => {
+    if (danglingSchedulerRef.current) return danglingSchedulerRef.current;
+    const scheduler = createDanglingScheduler({
+      deps: {
+        linksForSource,
+        missingAssets,
+        invalidLinks,
+        readDoc,
+        blockGetById,
+        titleFor: (path) =>
+          docTitlesRef.current[path] ?? path.replace(/\.md$/, "").split("/").pop() ?? path,
+        truncate: truncateEmbed,
+      },
+      onApply: (snap) => {
+        // 内容相等时保留旧引用：DocEditor 的 facet 短路是引用比较，否则装饰每次刷新都重建。
+        setDanglingRaws((prev) => (sameStringSet(prev, snap.dangling) ? prev : snap.dangling));
+        setLinkViewMap((prev) => (sameLinkViewMap(prev, snap.views) ? prev : snap.views));
+        setMissingAssetMap((prev) => (sameStringMap(prev, snap.missing) ? prev : snap.missing));
+        setInvalidLinkMap((prev) => (sameStringMap(prev, snap.invalid) ? prev : snap.invalid));
+        if (testRef.current?.hook) {
+          void testMarker("missing_assets", {
+            doc: snap.doc,
+            count: snap.missing.size,
+            assets: [...snap.missing].map(([raw, path]) => ({ raw, path })),
+          });
+          void testMarker("invalid_links", {
+            doc: snap.doc,
+            count: snap.invalid.size,
+            links: [...snap.invalid].map(([raw, path]) => ({ raw, path })),
+          });
+          void testMarker("dangling_links", {
+            doc: snap.doc,
+            count: snap.dangling.size,
+            raws: [...snap.dangling],
+          });
+          const embeds = [...snap.views.values()].filter((v) => v.kind === "embed");
+          void testMarker("embed_views", {
+            doc: snap.doc,
+            count: embeds.length,
+            embeds: embeds.map((v) => ({
+              raw: v.raw,
+              status: v.status,
+              content_len: v.content?.length ?? 0,
+            })),
+          });
+        }
+      },
+      onError: () => {
+        // 索引不可用/查询失败：保留原文（S4 §4.4），不隐藏内容。
+        setDanglingRaws((prev) => (prev.size === 0 ? prev : new Set()));
+        setLinkViewMap((prev) => (prev.size === 0 ? prev : new Map()));
+        setMissingAssetMap((prev) => (prev.size === 0 ? prev : new Map()));
+        setInvalidLinkMap((prev) => (prev.size === 0 ? prev : new Map()));
+        setPreserveRaw(true);
+      },
+    });
+    danglingSchedulerRef.current = scheduler;
+    return scheduler;
+  }, []);
+
   const refreshDanglingLinks = useCallback(async () => {
-    const doc = (docSession.ref.current?.path ?? null);
+    const doc = docSession.ref.current?.path ?? null;
+    const scheduler = getDanglingScheduler();
     if (!doc) {
-      setDanglingRaws(new Set());
-      setLinkViewMap(new Map());
-      setMissingAssetMap(new Map());
-      setInvalidLinkMap(new Map());
+      scheduler.reset();
+      setDanglingRaws((prev) => (prev.size === 0 ? prev : new Set()));
+      setLinkViewMap((prev) => (prev.size === 0 ? prev : new Map()));
+      setMissingAssetMap((prev) => (prev.size === 0 ? prev : new Map()));
+      setInvalidLinkMap((prev) => (prev.size === 0 ? prev : new Map()));
       setPreserveRaw(false);
       return;
     }
-    const seq = ++danglingSeqRef.current;
-    try {
-      const links = await linksForSource(doc);
-      if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
-      setPreserveRaw(false);
-      // 缺失附件（S4 §4.4）：独立只读查询，不依赖索引。
-      try {
-        const assets = await missingAssets(doc);
-        if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
-        setMissingAssetMap(new Map(assets.map((a) => [a.raw, a.path])));
-        if (testRef.current?.hook) {
-          void testMarker("missing_assets", {
-            doc,
-            count: assets.length,
-            assets: assets.map((a) => ({ raw: a.raw, path: a.path })),
-          });
-        }
-      } catch {
-        setMissingAssetMap(new Map());
-      }
-      try {
-        const invalid = await invalidLinks(doc);
-        if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
-        setInvalidLinkMap(new Map(invalid.map((a) => [a.raw, a.path])));
-        if (testRef.current?.hook) {
-          void testMarker("invalid_links", {
-            doc,
-            count: invalid.length,
-            links: invalid.map((a) => ({ raw: a.raw, path: a.path })),
-          });
-        }
-      } catch {
-        setInvalidLinkMap(new Map());
-      }
-      const raws = new Set(
-        links
-          .filter((link) => link.status === "dangling")
-          .map((link) => link.raw),
-      );
-      setDanglingRaws(raws);
-      // 链接视图（S4 悬停卡/嵌入）：同 raw 同目标；任一出现是嵌入则按嵌入
-      // 视图（装饰层按行判独占，行内的同 raw 仍按普通链接渲染）。
-      const views = new Map<string, LinkView>();
-      for (const link of links) {
-        const prev = views.get(link.raw);
-        if (prev) {
-          if (prev.kind !== "embed" && link.kind === "embed") {
-            prev.kind = "embed";
-          }
-          continue;
-        }
-        const fallbackTitle = (path: string) =>
-          docTitlesRef.current[path] ??
-          path.replace(/\.md$/, "").split("/").pop() ??
-          path;
-        views.set(link.raw, {
-          raw: link.raw,
-          kind: link.kind,
-          status: link.status,
-          snapshot: link.snapshot,
-          sourceDoc: link.source_doc,
-          sourceBlock: link.source_block,
-          sourceTitle: fallbackTitle(link.source_doc),
-          targetDoc: link.target_doc,
-          targetBlock: link.target_block,
-          title: link.target_doc ? fallbackTitle(link.target_doc) : "",
-        });
-      }
-      for (const view of views.values()) {
-        if (view.kind !== "embed" || view.status !== "ok" || !view.targetDoc) {
-          continue;
-        }
-        try {
-          const content = view.targetBlock
-            ? (await blockGetById(view.targetBlock)).text
-            : (await readDoc(view.targetDoc)).text;
-          if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
-          view.content = truncateEmbed(content);
-        } catch {
-          // 目标解析失败按悬空呈现，保留快照。
-          view.status = "dangling";
-          raws.add(view.raw);
-        }
-      }
-      if (seq !== danglingSeqRef.current || (docSession.ref.current?.path ?? null) !== doc) return;
-      setDanglingRaws(new Set(raws));
-      setLinkViewMap(views);
-      if (testRef.current?.hook) {
-        void testMarker("dangling_links", {
-          doc,
-          count: raws.size,
-          raws: [...raws],
-        });
-        const embeds = [...views.values()].filter((v) => v.kind === "embed");
-        void testMarker("embed_views", {
-          doc,
-          count: embeds.length,
-          embeds: embeds.map((v) => ({
-            raw: v.raw,
-            status: v.status,
-            content_len: v.content?.length ?? 0,
-          })),
-        });
-      }
-    } catch {
-      // 索引不可用/查询失败：保留原文（S4 §4.4），不隐藏内容。
-      if (seq === danglingSeqRef.current) {
-        setDanglingRaws(new Set());
-        setLinkViewMap(new Map());
-        setMissingAssetMap(new Map());
-        setInvalidLinkMap(new Map());
-        setPreserveRaw(true);
-      }
-    }
-  }, []);
+    // 单飞 + 尾随合并、切档旧轮丢弃、并行查询与嵌入并发都在 scheduler 内（有单测）。
+    scheduler.request(doc);
+  }, [getDanglingScheduler]);
   const refreshDanglingLinksRef = useRef(refreshDanglingLinks);
   refreshDanglingLinksRef.current = refreshDanglingLinks;
 
@@ -1993,10 +1946,10 @@ export default function App() {
   }, [panelOpen, panelTab, selected, outlineOffsetStore]);
 
   useEffect(() => {
-    setDanglingRaws(new Set());
-    setLinkViewMap(new Map());
-    setMissingAssetMap(new Map());
-    setInvalidLinkMap(new Map());
+    setDanglingRaws((prev) => (prev.size === 0 ? prev : new Set()));
+    setLinkViewMap((prev) => (prev.size === 0 ? prev : new Map()));
+    setMissingAssetMap((prev) => (prev.size === 0 ? prev : new Map()));
+    setInvalidLinkMap((prev) => (prev.size === 0 ? prev : new Map()));
     setPreserveRaw(false);
     // 打开文档时光标在文首，大纲先有一个当前标题（S4）。偏移在 store 里，不触发 App 重渲染。
     outlineOffsetStore.set(null);

@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { linkViews } from "../editor/linkViews";
+import { danglingLinks, invalidLinks, missingAssets } from "../editor/linkDisplay";
 
 const h = vi.hoisted(() => {
   type FakeStatus = {
@@ -2240,5 +2241,50 @@ describe("B5 F · A70 异步 attachDoc 的会话复检", () => {
     expect(view?.state.doc.toString()).toBe("beta");
     expect(coordinatorB.disposed).toBe(false);
     expect(h.instances).toHaveLength(2);
+  });
+});
+
+describe("B5 C · 链接派生数据引用稳定", () => {
+  it("links.changed 后数据未变：四个链接 facet 的引用全部保持", async () => {
+    h.linksForSource.mockResolvedValue([
+      {
+        source_doc: "a.md",
+        source_block: "#1/¶1",
+        source_text: "见 [历史快照](missing.md)。",
+        target_doc: "missing.md",
+        target_block: null,
+        kind: "doc",
+        raw: "[历史快照](missing.md)",
+        snapshot: "历史快照",
+        status: "dangling",
+      },
+    ]);
+    h.missingAssets.mockResolvedValue([{ raw: "![](asset.png)", path: "asset.png" }]);
+    h.invalidLinks.mockResolvedValue([{ raw: "[逃逸](../out.md)", path: "../out.md" }]);
+    h.readDoc.mockResolvedValue({
+      ...docContent,
+      text: "见 [历史快照](missing.md) 与 ![](asset.png) 与 [逃逸](../out.md)。",
+    });
+    await mountWithDoc();
+    await waitFor(() =>
+      expect(document.querySelector(".cm-link-dangling-note")?.textContent).toBe("目标已删除"),
+    );
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    const before = {
+      views: view!.state.facet(linkViews),
+      dangling: view!.state.facet(danglingLinks),
+      missing: view!.state.facet(missingAssets),
+      invalid: view!.state.facet(invalidLinks),
+    };
+    await act(async () => {
+      await h.emit("links.changed", { relPath: "a.md" });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(view!.state.facet(linkViews)).toBe(before.views);
+    expect(view!.state.facet(danglingLinks)).toBe(before.dangling);
+    expect(view!.state.facet(missingAssets)).toBe(before.missing);
+    expect(view!.state.facet(invalidLinks)).toBe(before.invalid);
   });
 });
