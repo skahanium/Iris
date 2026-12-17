@@ -73,17 +73,27 @@ function enclosing(state: EditorState, pos: number, name: string): Node | null {
  * - **一串连续空行只折叠第一个**：一次 Enter 写出的规范块分隔折叠；在段首 / 段尾
  *   再按 Enter 追加的空行保留可见——空行可无限叠加（spec §3.1 / §3.5）；
  * - 源码模式与 `preserveRaw`（索引不可用时的降级呈现）保持原文，不折叠；
- * - 光标或选区触碰该行时展开：0 高行没有光标位置，必须落上去能看见；
  * - **顶层**：空行不是任何块节点的内容——两侧最近节点都不得跨过该行。代码块、
  *   列表项、引用、表格、HTML / 公式块内部的空行是内容或结构，不能折叠。
+ *
+ * v0.12.16 拆成两半：`isCollapsibleGapLine` 只管「这一行**是不是**可折叠的块分隔」
+ * （与光标无关，供 `blockGapCaret` 的光标守卫复用）；`isBlockGapLine` 再叠加
+ * 「选区未触碰」——0 高行没有光标位置，万一光标落上去（程序化定位、编辑后恰好落在
+ * 空行上）必须展开成看得见的行。
  */
-function isBlockGapLine(state: EditorState, lineFrom: number, lineTo: number): boolean {
+export function isCollapsibleGapLine(
+  state: EditorState,
+  lineFrom: number,
+  lineTo: number,
+): boolean {
   if (state.facet(sourceMode) || state.facet(preserveRaw)) return false;
   if (!/^[ \t]*$/.test(state.doc.sliceString(lineFrom, lineTo))) return false;
+  // frontmatter 区间不参与正文排版（与 `classesFor` 同口径）：其中的空行是属性内容。
+  const fm = state.field(dialectField, false)?.frontmatter ?? null;
+  if (fm && lineFrom >= fm.from && lineFrom < fm.to) return false;
   // 只折叠连串空行的第一个（规范块分隔）。上一个文档行也是空行 → 这是用户追加的空行，
   // 必须看得见；每个空行都要显示（不再受「不叠加」守卫影响）。
   if (lineFrom > 0 && /^[ \t]*$/.test(state.doc.lineAt(lineFrom - 1).text)) return false;
-  if (state.selection.ranges.some((r) => r.from <= lineTo && r.to >= lineFrom)) return false;
   const tree = editorModelOf(state).tree;
   // 空行不是任何块节点的**内容**：两侧最近节点都不得跨过该行（`from <= lineFrom < to`）。
   // 只查父节点不够——loose list 的空行被 BulletList 整体包住、两侧父节点都是 Document，
@@ -92,6 +102,13 @@ function isBlockGapLine(state: EditorState, lineFrom: number, lineTo: number): b
   const spanning = (node: Node) =>
     node.name !== "Document" && node.from <= lineFrom && node.to > lineFrom;
   return !spanning(tree.resolveInner(lineFrom, -1)) && !spanning(tree.resolveInner(lineTo, 1));
+}
+
+function isBlockGapLine(state: EditorState, lineFrom: number, lineTo: number): boolean {
+  if (!isCollapsibleGapLine(state, lineFrom, lineTo)) return false;
+  // 光标或选区触碰该行时展开（v0.12.16 起方向键不再落进来，这条只兜底程序化定位与
+  // 编辑后恰好落在空行上的情况）。
+  return !state.selection.ranges.some((r) => r.from <= lineTo && r.to >= lineFrom);
 }
 
 /** 该行在视口内的排版类名与行内样式（列表标记列的 `--li-depth`）。 */

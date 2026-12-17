@@ -40,6 +40,7 @@ import styles from "./DocEditor.module.css";
 import "./editor.css";
 import { longformExtension } from "./longformDecor";
 import { inkHighlighting, typography } from "./typography";
+import { blockGapCaretGuard } from "./blockGapCaret";
 import { longformViewsExtension } from "./longformViews";
 import { tableViewsExtension } from "./tableViews";
 import { markerHideExtension } from "./markerHide";
@@ -584,6 +585,10 @@ export function DocEditor({
         // 只装饰视口内行；inkHighlighting 把 Lezer tag 映射到「墨/次要/朱砂」三档。
         typography,
         inkHighlighting,
+        // v0.12.16：块分隔光标守卫——方向键 / 词级移动 / 指针定位不得把光标放到折叠为
+        // 零高的块分隔行上（否则该行被「触碰即展开」撑成整行高，内容下移一行）。只拦
+        // 纯选择集事务，删除语义零改动（见 blockGapCaret.ts 头部的实测依据）。
+        blockGapCaretGuard,
         /*
          * v0.6.0 S10：`drawSelection()` 此前**全仓零命中**——`.cm-cursor` /
          * `.cm-cursorLayer` / `.cm-selectionBackground` 从不在 DOM 里，
