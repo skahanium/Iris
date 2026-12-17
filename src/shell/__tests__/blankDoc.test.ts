@@ -8,7 +8,6 @@ import {
   UNTITLED_NAME_RE,
   discardBlankDoc,
   isBlankText,
-  isDiscardable,
   isUntitledPath,
   untitledName,
 } from "../blankDoc";
@@ -61,11 +60,13 @@ describe("isBlankText", () => {
   });
 });
 
-describe("isDiscardable", () => {
+describe("两条判据的组合（销毁条件）", () => {
   it("默认名 + 空白才可销毁", () => {
-    expect(isDiscardable("未命名.md", "")).toBe(true);
-    expect(isDiscardable("未命名.md", "正文")).toBe(false);
-    expect(isDiscardable("笔记.md", "")).toBe(false);
+    const discardable = (path: string, text: string) =>
+      isUntitledPath(path) && isBlankText(text);
+    expect(discardable("未命名.md", "")).toBe(true);
+    expect(discardable("未命名.md", "正文")).toBe(false);
+    expect(discardable("笔记.md", "")).toBe(false);
   });
 });
 
