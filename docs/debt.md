@@ -106,6 +106,7 @@
 - B46（M4 验收清单三件交付物不存在）**作废**：需求并入 M5 验收档案（`docs/m5/`），不单独立项。
 - `docs/m4/**`（README / plan / dogfood / evidence）按 [docs/README.md](README.md) 维护规则 8 删除（历史在 tag `v0.11.19`–`v0.11.23` 与提交信息中）；`CURRENT_MILESTONE_DIR` 切到 `docs/m5`。
 - M5（语法体系地基，v0.12.0）为插入里程碑：v1.0.0 的位置与发布门不变；本阶段**不以进入 v1.0.0 为目标**（用户 2026-12-13 明确）。
+  - **后续（2026-12-17，[ADR-0053](decisions.md)）**：本条「v1.0.0 的位置与发布门不变」已被推翻——v1.0.0 与阶段序列解绑，改为**独立立项**的发布门槛（阶段收口、债务清零、门禁全绿都不是准入条件）；原句保留为历史记录，不改写。
 
 ## A 类 · 契约违反型（71 项；A68–A70 为 M5.5 新增，状态以表内为准）
 
@@ -188,7 +189,7 @@
 | A75 | **手动创建的空 `未命名.md` 也会被销毁**：关闭标签的判定是「默认名 + 磁盘仅 ASCII 空白」，无从区分文件由外壳创建还是用户手动创建 | `src/shell/blankDoc.ts`（`isUntitledPath` / `isBlankText`）；`src/App.tsx`（`discardBlank`） | **接受（v0.12.16）**：理由——内容为空意味着没有数据损失，且名字与自动生成口径完全一致；代价收益——放弃「来源可区分」，换取判定可跨重启成立（记录来源的方案在重启后必然丢失）；可观测触发——用户反馈空白文档被误删；复核点——出现误删反馈时改为记录自动创建来源（vault 内可再生标记） |
 | A76 | **门禁在 CPU 争用下有两处时间敏感用例偶发失败**：①`blockIds.test.ts`「800 块文档的单次输入仲裁保持低耗时」（性能预算用例，三路并发全量运行时 3 次里 2 次失败）；②`App.test.tsx`「编辑区右缘悬浮按钮列承载命令面板与导出」（v0.12.16 一次发布门运行中 Escape 关闭命令面板的 `waitFor` 未通过）。空闲机器单独运行与全量运行均稳定通过 | `src/editor/__tests__/blockIds.test.ts`、`src/__tests__/App.test.tsx` | **延后（v0.12.16）**：理由——两处都是时间敏感断言，失败与本批改动无关（守卫在 `tr.docChanged` 处早退，不进输入路径；命令面板与关闭流程无交互）；代价收益——发布门偶发红需要重跑，换取不把性能预算与 UI 时序断言改成更松的口径；可观测触发——空闲机器上单次全量运行也失败，或发布门连续两次因同一用例失败；复核点——B7 阶段验收 |
 
-## B 类 · 文档漂移型（49 项；B47–B49 为 M5.5 新增，状态以表内为准）
+## B 类 · 文档漂移型（51 项；B47–B51 为 M5.5 新增，状态以表内为准）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -233,7 +234,7 @@
 | B39 | **尺寸阶梯 token 仍不存在**（`width/height/max/min` 无 token 可走） | `src/design/tokens.css`（只有 `--sp-*` / `--lh-*` / `--fw-*` / `--row-h` / `--control-*`）；`scripts/check-design-consistency.sh:239-253` 不含这些属性 | **待修**（处置原写「推 0.11.0」，当前已 v0.11.23，**已逾期**） |
 | B40 | **帧预算（keydown→paint）无任何测量** | 此前全仓 `PerformanceObserver` / `first-paint` / `long-animation-frame` / `INP` 零命中；`scripts/perf-gui.sh` 注释自陈「全仓仍无任何采样」 | **已修（v0.12.11）**：真实 keydown→paint 由 Event Timing API（`name=keydown` 的 `event` entry `duration`）采样：`src/editor/perfPaint.ts:27`（helper；`durationThreshold=16ms`，仅 ≥16ms 有 entry，故为有下限的趋势值）、`src/editor/DocEditor.tsx:510`（仅测试构建挂 observer）、`src/App.tsx:3188`（`perf_paint` marker）、`scripts/perf-gui.sh:225`（p95 输出）。macOS release 基线机 [perf-gui.txt](m5/evidence/v0.12.11/perf-gui.txt) 记录 `paint_p95_ms`（`source=event_timing`、样本数/`ok=strict`/head/loadavg 见文件头）；`frame_proxy` 仍单独保留且不冒充。§4.2 16ms 目标线只记趋势、不阻断 | 已复核（v0.12.11）；每次 release GUI 性能复测沿用同口径（WebKit 不支持 Event Timing 时输出 unavailable，不得回退代理冒充） |
 | B41 | ~~**黄金样例 PDF 未随字体栈变更重生成**~~ | `tests/golden/m3-export/expected/fixture.pdf`（现嵌入 `NotoSerifSC-ExtraLight` / `NewCMMath-Book` / `DejaVuSansMono`） | **已修**（v0.11.4 `faf46fd`「B41 收口」）。台账此前仍写「字体就位后跑 `accept-m3-export.sh --update`」 |
-| B42 | 随包字体的**打包端到端未实测** | `src/shell/bundledFonts.ts:25-38`；`src-tauri/tauri.conf.json:31,39-42` | **待修**：打包后实测 `asset://` 响应码 + `document.fonts` 实际加载；Windows 随 v1.1 |
+| B42 | 随包字体的**打包端到端未实测** | `src/shell/bundledFonts.ts:25-38`；`src-tauri/tauri.conf.json:31,39-42` | **待修**：打包后实测 `asset://` 响应码 + `document.fonts` 实际加载；Windows 随真机验收（未立项） |
 | B43 | `check-doc-links.sh` 不覆盖**反引号内**的仓库路径 | `scripts/check-doc-links.sh:32-36`（先剥行内代码再匹配 `](target)`；脚本头 `:8-10` 明写排除） | **不做**（规划文档合法引用未来产物，一刀切「路径必须存在」会产假阳性；需先区分「验收清单」与「计划」两类文档） |
 | B44 | 规则 26 名不符实：对拍的是脚本基线而非 spec §3.5 | `scripts/check-design-consistency.sh:1646,1658,1671` | **待修**（见 G5：真正的 §3.5 解析对拍） |
 | B45 | `platforms.md:56` 承诺的「字体加载失败时在状态栏提示」零实现 | `src/shell/bundledFonts.ts` 只 `console.warn`；`src/` 与 `crates/` 无字体回退的状态栏文案 | **待修**（需新增状态栏提示，属用户可见能力面 → 小版本） |
@@ -241,6 +242,8 @@
 | B47 | **M5.5 开档盘账：文档/计数/状态漂移 + 历史 tag 缺失** | `docs/roadmap.md` §1.3、`docs/m5/`、`docs/debt.md`、`docs/architecture.md`、`docs/design/README.md`、`git tag` | **已修（v0.12.7 B0）**：状态/计数/链接对齐；21 个有历史依据的 tag 已按发布提交补打并推送；审计见 [tags.txt](m5/evidence/v0.12.7/tags.txt)；v0.12.6 无独立 evidence 作为历史缺口接受，不回填假证据 |
 | B48 | **v0.12.7 的 GUI 三项与帧预算代理未在基线机取得数值**（冷启动到可输入、内存、3 万字输入 P95、`perf_frame`） | `scripts/perf-gui.sh` 仅支持 macOS（`osascript` / `ps -axo`）；本机 Windows 的 Tauri 构建因钉住的 arm64 Pandoc 不可用（[platforms.md](platforms.md)） | **已修（v0.12.9）**：macOS 基线机 release 口径 `bash scripts/perf-gui.sh --strict` 通过，原始输出 [perf-gui.txt](m5/evidence/v0.12.7/perf-gui.txt)（`ok=strict`；head/loadavg/样本数见文件头）；输入 P95 由 CUA 注入（本机 osascript 被 TCC 拒绝 1002），见 [v0.12.9/result.md](m5/evidence/v0.12.9/result.md) | 已复核（v0.12.9 输入性能批前）；B40 真实 keydown→paint 已于 v0.12.11 由 Event Timing 补上，`frame_proxy` 仍仅代理 |
 | B49 | **TS IR 的脚注定义体与 comrak FootnoteDefinition 边缘不完全同构**：`[^n]:` 空首行 + 缩进内容被 TS 子解析为 `code_indented` 而 Rust 为 `paragraph`；定义体内的方言构造（交叉引用/脚注引用等）未投影 | `src/editor/ir.ts` 的脚注体子文档解析；B1 双侧语料只覆盖普通/多行纯文本与内联样式脚注体 | **已修（v0.12.9）**：子解析前按 comrak 容器前缀规范化（续行剥引用前缀 + 4 列/列表内容缩进），坐标双表回映；定义体公式/块 ID/引用定义/方言投影对齐；footnote span 起点对齐 `contentOffset`，嵌套引用/列表/HTML/列表续行修正；+16 条双侧语料（footnote 共 17 条）。残余 3 类曾登记于 [ir-allowlist.md](m5/ir-allowlist.md)；**已修（v0.12.11）**：IR-ALLOW-1/2/3 脚注定义边界 tail 已对齐（`src/editor/ir.ts:743` `pushFootnoteTails` + `:1333` `isFootnoteBoundaryNode`），3 条最小样例已入双侧语料（全语料 68 条）、Rust IR 快照重生成、TS 全量严格对拍通过，allowlist 清零；见 [ir-allowlist.md](m5/ir-allowlist.md) 与 [v0.12.11/result.md](m5/evidence/v0.12.11/result.md) | 已复核（v0.12.11）；Lezer 支持 FootnoteDefinition 或 B2 迁移消费 tail 时再评估是否删重切代码 |
+| B50 | **散文状态行与 tag 事实的漂移无门禁**：规则 27 只覆盖 roadmap §1.3 的分支名列（`scripts/check-doc-sync.sh` 规则 27 自陈「散文状态行不在范围」），`docs/README.md` / 根 `README.md` / 当前里程碑 README 的散文状态行不在检查面 | 本轮实测漂移：`docs/README.md:25-26`（已交付只到 v0.12.13、M5.5 区间写 –v0.12.14）、`docs/m5/README.md:3/35/36`（状态行仍写「v0.12.16 进行中」、已交付只到 v0.12.13、退役义务重编入 `8/9/13`）、`docs/m5/plan.md:1/42`（标题 –v0.12.16、B7 证据列写 `v0.12.16/result.md`）、`docs/m5/hardening.md:14`（范围末尾写 v0.12.16）、根 `README.md:7`（已交付只到 v0.12.13） | **部分修**（2026-12-17 纯文档批次）：上述漂移全部订正并与 tag 事实对齐。**机械断言不做**——理由：散文解析脆弱、误报风险高于收益；代价与收益：接受散文状态行仍可能漂移，换取不引入脆弱正则；可观测触发：再次出现同类漂移并造成评审误判；复核点：B7c 阶段验收 |
+| B51 | **裸 `v1` 范围措辞未解绑**：spec §2.5 / §2.7 / §2.8 / §3.5（「v1 不做…」「编号样式 v1 固定」「v1 不引入第二套 JS 引擎」）、architecture §7 缺口表（「v1 仅应用内导出」「v1 不做」）、`docs/commands.md` 的「v1 命令目录」标题、debt C9 / ADR 0003（「v1 后启用」「插件运行时排 v1 后」）仍以 v1 作范围限定词 | 上述各行 | **延后**（2026-12-17）：理由——本批只解绑 v1.0.0 / v1.1 的发布门槛与阶段推导关系；裸 `v1` 是范围限定词而非推导关系，逐条改写会触及 spec 多条正文并需逐条登记 §6；代价与收益：文档里仍留有以 v1 为范围的措辞（可能被误读为「v1 范围已定」），换取不扩大本批 spec 改动面；可观测触发：v1.0.0 立项（届时按立项 ADR 统一改写）或第二维护者加入；复核点：B7c 阶段验收 |
 
 ## C 类 · 结构型（40 项；C38–C40 为 M5.5 新增，记台账、按批次处理）
 
@@ -289,7 +292,7 @@
 | C41 | **docx 文本层抽取对多行代码块不断行**：Pandoc 把围栏代码块写成同一段落内的 `<w:br/>`，`docx_text_layer` 只拼 `<w:t>` 不插行，`fixture-view.docx.txt` 里三行 `iris` 查询粘成一行（导出产物本身正确） | `crates/iris-core/tests/export_pipeline.rs`（`docx_text_layer`）；`tests/golden/m3-export/expected/fixture-view.docx.txt` | 推后续补丁：`docx_text_layer` 遇 `<w:br/>` 插行后重生成全部 `.docx.txt` 基线（三件套 + view）；触发：下次导出金样重拍 |
 | C42 | **视觉回归 runner 的 CDP 调用无超时**：发布门在 2026-12-17 01:33 跑视觉步骤时静默挂起 6 小时（128/154 捕获完成、medium 视口未跑完、无任何输出）；`waitFor` 的 15s 死线依赖 `evaluate` 返回，若 CDP 响应永不回来（renderer 卡死 / Target 创建无响应）则死线永不检查。单独重跑同命令 154/154 正常，属偶发 | `scripts/visual-regression.mjs`（`cdp.send` / `evaluate` / `captureState`） | 推后续补丁：给 `cdp.send` 加统一超时（超时按 ERROR 记入汇总并重试一次）+ 汇总后强制 `process.exit`；触发：下次视觉门挂起或发布门超时 |
 
-## 门禁覆盖盲区（28 项；G19–G23 为 M5.5 新增，状态以表内为准）
+## 门禁覆盖盲区（29 项；G19–G24 为 M5.5 新增，状态以表内为准）
 
 | # | 契约 | 现状 | 处置 |
 |---|---|---|---|
@@ -321,8 +324,9 @@
 | G21 | **CI 的 behavior 路由把 `behavior=true` 当裸布尔再拼前缀，行为层恒被跳过** | `.github/workflows/ci.yml:68-86`（`behavior="$(changed-tier.sh)"` 后 `echo "behavior=${behavior}"`，再比较 `"$behavior" != "true"`）；本次 B0 的 `force_behavior=true` run 实测缓存/行为步骤仍为 `-` | **已修（v0.12.7 B0）**：按 changed-tier 的输出合约解析并 fail-closed；修复后 CI run 49494044099 实际执行 behavior 9 步并全绿（证据见 [v0.12.7 result](m5/evidence/v0.12.7/result.md)） |
 | G22 | **前端测试钩子没有机械门控**：100+ 处 `testMarker` 调用点各自写 `if (testRef.current?.hook)`，漏一处就静默 `invoke("test_marker")` | `src/ipc/testHooks.ts`（模块级 `enabled` 仅由成功的 `testConfig(hook=true)` 打开）；`scripts/check-boundaries.sh` R8 + 自检夹具；`src/ipc/__tests__/testHooks.test.ts` | **已修（v0.12.12 B5-G）**：R8 只允许 `ipc/testHooks.ts` 直接 `invoke` 两个测试命令；单测覆盖未启用零 invoke；Rust 侧 `test_hook_enabled` 真门不动（证据见 [v0.12.12 result](m5/evidence/v0.12.12/result.md)）。**v0.12.13 收紧**：原规则只匹配「`invoke` 与命令名同行」，`const cmd = "test_marker"; invoke(cmd)` 与跨行 `invoke(\n "test_config")` 都能绕过；改为按**命令名字面量**判定，自检补两枚反例夹具（证据见 [v0.12.13 result](m5/evidence/v0.12.13/result.md)） |
 | G23 | **`blockIds` 单测用墙钟断言，机器负载下必挂**：「800 块文档的单次输入仲裁保持低耗时」断言 `<100ms`；三路并发跑整套时实测 204ms，9/9 次失败（v0.12.13 复核时实测） | `src/editor/__tests__/blockIds.test.ts:131` | **待修（M5.5 B7 / v0.12.16）**：改成计数/复杂度断言（不依赖墙钟），或移出默认门禁只在基线机单独跑；与 B5 无关，先记账 |
+| G24 | **v1.0.0 与阶段序列的解绑无机械断言** | ADR-0053 的禁止措辞（`进入 v1.0.0` / `v1.0.0 待开|进行中` / `终点是 v1.0.0`）、roadmap §1.3 的 v1.0.0 行与 §2 标题、AGENTS 铁律 11 此前无任何检查 | **已修**（2026-12-17 纯文档批次）：`scripts/check-doc-sync.sh` 规则 28——v1.0.0 行分支名不得写回 `branch-v1.0.0`、该行与 §2 两个标题须含「未立项」、AGENTS 须含铁律 11 锚点、禁止三类绑定措辞；自检含一致态与三条负向夹具；挂进既有步骤，28 步不变 |
 
-## ADR 重估触发（50 个 ADR，逐条判定）
+## ADR 重估触发（51 个 ADR，逐条判定；0051 / 0052 待 B7c 复核补入）
 
 > 判定：**未触发**（条件不成立）/ **已触发·已兑现**（条件成立且已有版本兑现）/ **已触发·未处置**（条件成立但未做）。
 > 「触发条件」列用分号分隔同一 ADR 的多条触发。
@@ -334,7 +338,7 @@
 | 0003 | 插件运行时落地、多窗口、共享 vault 竞态 | 未触发 | 插件运行时排 v1 后 |
 | 0004 | 系统性 ID 错配且语料无法收敛 | 未触发 | 语料全绿 |
 | 0005 | 必须支持符号链接别名；平台归一化改变 | 未触发 | |
-| 0006 | Windows 发布前需 ACL 承诺；元数据丢失报告 | 未触发 | v1.1 前 |
+| 0006 | Windows 发布前需 ACL 承诺；元数据丢失报告 | 未触发 | Windows 真机验收前（未立项） |
 | 0007 | 插件运行时开工、多窗口、非宿主调用者 | 未触发 | |
 | 0008 | 必须保留旧时间戳；对账改全量 hash | 未触发 | `index.verify` 是显式命令，不改常态对账 |
 | 0009 | M2 注册表编辑 UI 开工；跨 vault 共享 | 已触发·已兑现 | 后移由 ADR-0013 / ADR-0019 承接 |
@@ -354,7 +358,7 @@
 | 0023 | `<Button>` 组件层落地后可收敛图标清单 | 已触发·已兑现 | v0.6.0 S4 删除手维护 `ICON_BUTTON_SELECTORS` |
 | 0024 | mermaid `htmlLabels` 语义变化；新 foreignObject 形态 | 未触发 | |
 | 0025 | v0.6.0 后 M4 发现某条 §3.5 不可实现 | 未触发 | |
-| 0026 | v1.1 真机 8 向缩放/最大化异常 | 未触发 | v1.1 未开始 |
+| 0026 | Windows 真机 8 向缩放/最大化异常 | 未触发 | Windows 真机验收未立项 |
 | 0027 | v0.7.0 发现 §3.1/§3.5 条款不可实现；M4 dogfood 暴露语法呈现问题 | 未触发 | |
 | 0028 | M4 dogfood 暴露语法问题；v0.44 条款不可实现 | 未触发 | |
 | 0029 | 需要「整篇文档级」章节编号开关；关闭态与 `{-}` 分歧 | 未触发 | 应用级开关已够 |
@@ -377,6 +381,7 @@
 | 0048 | TS IR 与 Rust 无法在语料上对齐；视觉回归无法解释；需要第二解析入口 | 未触发 | 见 A66 / G17 / B2 |
 | 0049 | 多窗口/插件/真实取消需求出现；锁测试证明批间一致性无法保持 | 未触发 | 见 C38 / M5.5 B4 |
 | 0050 | 图谱/大图/PDF 预览业务立项；真实 GPU 渲染收益被证明 | 未触发 | 见 ADR-0050；M5.5 只做测量与合成层卫生 |
+| 0053 | 用户决定立项 v1.0.0 / v1.1；出现对外分发硬需求（签名与公证、安装包分发、许可决定）；第二维护者加入需要 semver 承诺 | 未触发 | v1.0.0 与阶段序列解绑（ADR-0053）；每次阶段收口复核「是否有立项依据」 |
 
 ## 已接受的债（不再追踪）
 

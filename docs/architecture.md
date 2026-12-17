@@ -6,7 +6,7 @@
 
 一句话：**一个无头文本内核 + 一个可选外壳。内核管真相与结构，外壳管呈现与输入。**
 
-目标平台与验收：见 [platforms.md](platforms.md)（macOS 为 v1 门槛，Windows 为 v1.1 门槛；Linux/UOS 不作承诺）。外壳固定 Tauri 2，Electron 仅后备。
+目标平台与验收：见 [platforms.md](platforms.md)（macOS 与 Windows 均为一级平台，发布门槛未立项——见 ADR-0053；Linux/UOS 不作承诺）。外壳固定 Tauri 2，Electron 仅后备。
 
 ```
 ┌─────────────────────── 外壳（Tauri WebView，TS/React） ───────────────────────┐
@@ -271,7 +271,7 @@ sequenceDiagram
   - 外壳：Playwright 冒烟（打开/编辑/保存/引用/视图）+ 关键界面截图基线。
   - 导出：固定文档 → docx/pdf 快照对比（人工抽检 + 文本层 diff）。
 - **性能**：`benches/` 固定脚本；每次发布记录全部预算数值；回归 >10% 阻断。
-- **构建**：GitHub Actions；**当前只有 `macos-latest`（arm64）单矩阵**（`ci.yml` / `nightly.yml`），windows-latest x64 矩阵随 v1.1 真机验收加入；Linux 不承诺。
+- **构建**：GitHub Actions；**当前只有 `macos-latest`（arm64）单矩阵**（`ci.yml` / `nightly.yml`），windows-latest x64 矩阵随 Windows 真机验收加入（未立项）；Linux 不承诺。
 - **门禁输出**：门禁原始输出必须落盘为证据文件（`docs/<阶段>/evidence/<版本>/gates.txt`），验收档案只引用该文件，不手抄数字（v0.4.0 的 fmt/clippy 记录与实测不符即由此产生）。
 - **签名**：macOS 签名与公证；Windows 暂不签名，安装说明标注 SmartScreen 提示。
 - **更新**：无自动更新（离线原则）；手动下载覆盖。

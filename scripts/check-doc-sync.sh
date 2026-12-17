@@ -16,6 +16,9 @@
 # 5. 已合入的版本分支不得写成活分支
 # 6. 契约指针行（6a：spec.md 紧邻版本）与引用块/表格行的 `spec vX.YY`（6b）
 #    必须等于当前版本
+# 28. v1.0.0 与阶段序列解绑（ADR-0053）：§1.3 的 v1.0.0 行不得写回版本分支、
+#    §2 两个标题与该行须标「未立项」、AGENTS 铁律 11 锚点须在、禁止把阶段进度
+#    绑定到 v1.0.0 的措辞
 #
 # **当前里程碑**由下面的 CURRENT_MILESTONE_DIR 单一变量决定（v0.7.1 起）。
 # 历史里程碑（m1a / m1b / m2 / m3 / m3c / m3d）的入口、计划、验收、结果档案写的是**当时**的
@@ -45,6 +48,7 @@ usage() {
       7) 命令注册表 ↔ commands.md（id/可见性/参数/里程碑 + 公共命令术语黑名单）
       8) spec §3.5 ↔ §6 双向完整性  9) 导出依赖版本三处对拍  10) mock 命令桩 ↔ 注册表
       25) 事件登记 ↔ commands.md  26) 命令面板必填参数归类  27) roadmap §1.3 分支状态 ↔ git tag
+      28) v1.0.0 与阶段序列解绑（ADR-0053）
 当前里程碑由脚本内 CURRENT_MILESTONE_DIR 决定；历史里程碑档案不参与 1/1b/2/5/6。
 EOF
 }
@@ -502,6 +506,77 @@ PYRULE27
 }
 }
 
+# —— 14) v1.0.0 与阶段序列解绑（ADR-0053；纯文档批次）——
+#
+# 判据（全部机械可解析，不解析散文语义）：
+#   · roadmap §1.3 必须保留 v1.0.0 行；其分支名列**不得**写回 `branch-v1.0.0`，
+#     整行须含「未立项」
+#   · roadmap §2 的 `### v1.0` 与 `### v1.1` 两个标题须各含「未立项」
+#   · 根 AGENTS.md 须含铁律 11 的锚点串（防铁律被删）
+#   · 根 README / docs/README / roadmap 不得出现把阶段进度绑定到 v1.0.0 的措辞：
+#     `v1.0.0 待开|进行中`、`终点是 v1.0.0`、`进入 v1.0.0`——最后一条用负向
+#     lookbehind 放行「不以进入 v1.0.0 为目标」这类历史否定式
+# 立项时按 ADR-0053 的可逆性条款撤销本规则（不在本脚本里做隐式豁免）。
+check_v1_decoupling() {
+  local root="$1"
+  [ -f "$root/docs/roadmap.md" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$root" <<'PYRULE28'
+import re, sys, pathlib
+
+root = pathlib.Path(sys.argv[1])
+roadmap = (root / "docs/roadmap.md").read_text(encoding="utf-8")
+problems = []
+
+rows = [ln for ln in roadmap.splitlines() if ln.startswith("| v1.0.0 |")]
+if not rows:
+    problems.append("roadmap §1.3 缺少 v1.0.0 行（未立项前必须保留；立项时按 ADR-0053 撤销本规则）")
+for ln in rows:
+    cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+    branch = cells[2] if len(cells) > 2 else ""
+    if re.match(r"`(branch-)?v1\.0\.0`", branch):
+        problems.append(f"v1.0.0 行的分支名列写回了版本分支（必须保持「未立项」）：{ln}")
+    if "未立项" not in ln:
+        problems.append(f"v1.0.0 行未标「未立项」：{ln}")
+
+for head in ("v1.0", "v1.1"):
+    hits = [ln for ln in roadmap.splitlines() if re.match(rf"^### {re.escape(head)}\b", ln)]
+    if not hits:
+        problems.append(f"roadmap §2 缺少 `### {head}` 标题")
+    elif not any("未立项" in ln for ln in hits):
+        problems.append(f"roadmap §2 的 `### {head}` 标题未标「未立项」")
+
+agents = root / "AGENTS.md"
+if not agents.is_file():
+    problems.append("缺少 AGENTS.md（铁律 11 无处落地）")
+elif "阶段收口不构成 v1.0.0 准入" not in agents.read_text(encoding="utf-8"):
+    problems.append("AGENTS.md 缺少铁律 11 锚点「阶段收口不构成 v1.0.0 准入」")
+
+FORBIDDEN = (
+    (r"v1\.0\.0\s*(?:待开|进行中)", "「v1.0.0 待开 / 进行中」"),
+    (r"终点是 v1\.0\.0", "「终点是 v1.0.0」"),
+    (r"(?<![以不])进入 v1\.0\.0", "「进入 v1.0.0」"),
+)
+for rel in ("README.md", "docs/README.md", "docs/roadmap.md"):
+    p = root / rel
+    if not p.is_file():
+        continue
+    text = p.read_text(encoding="utf-8")
+    for pat, label in FORBIDDEN:
+        m = re.search(pat, text)
+        if m:
+            line = text.count("\n", 0, m.start()) + 1
+            problems.append(f"{rel}:{line} 出现把阶段进度绑定到 v1.0.0 的措辞 {label}")
+
+print(f"v1.0.0 与阶段序列解绑：{len(rows)} 行 v1.0.0 / 2 个 §2 标题已核对（规则 28）", file=sys.stderr)
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE28
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 28 · $line"; done <<<"$out"; }
+}
+
 check() {
   local root="$1"
   FAILED=0   # 每次调用独立计数（自检会连续跑多轮）
@@ -679,6 +754,8 @@ check() {
   check_palette_classification "$root"
   # 13) roadmap §1.3 分支状态 ↔ git tag（v0.11.4 新增；维护规则 10 此前无门禁）
   check_status_lines "$root"
+  # 14) v1.0.0 与阶段序列解绑（ADR-0053）
+  check_v1_decoupling "$root"
 
   # （v0.11.18：原规则 4「归档 banner」随维护规则 8 改「历史即删，不归档」移除——
   #   归档目录与历史里程碑目录已整体删除，规则失去检查面，留着即死代码。）
@@ -700,7 +777,8 @@ reset_tree() { # reset_tree <根>
   printf '# docs\n\n| [spec.md](spec.md) | 契约（v9.99） |\n' >"$tmp/docs/README.md"
   printf '# root\n\n- spec v9.99\n- 当前阶段入口：M3d（v0.8.0）S0–S2 完成\n' >"$tmp/README.md"
   printf '# platforms\n\n> 交付状态：v0.7.1 施工中\n' >"$tmp/docs/platforms.md"
-  printf '# roadmap\n\n| v0.5.0 | M3 | `v0.5.0`（已合入，tag 保留） |\n' >"$tmp/docs/roadmap.md"
+  printf '# roadmap\n\n### 1.3 版本与里程碑映射\n\n| 产品版本 | 阶段 | 分支名 |\n|---|---|---|\n| v0.5.0 | M3 | `v0.5.0`（已合入，tag 保留） |\n| v1.0.0 | macOS 发布（未立项） | 未立项，不由 0.x 序列推导 |\n\n## 2. 发布标准\n\n### v1.0 · macOS（未立项）\n\n### v1.1 · Windows（未立项）\n' >"$tmp/docs/roadmap.md"
+  printf '# AGENTS\n\n## 铁律\n\n11. 阶段收口不构成 v1.0.0 准入：v1.0.0 与 v1.1 未立项。\n' >"$tmp/AGENTS.md"
   # 历史里程碑：旧 spec 版本，必须放行
   printf '# m3 入口\n\n> **归档说明**：历史记录\n> 状态：S0–S7 完成（spec v9.90）\n> 契约：[spec.md](../spec.md)（v9.90）\n> 分支：`v0.5.0`\n' >"$tmp/docs/m3/README.md"
   printf '# m3 计划\n\n> **归档说明**：历史记录\n> 契约：[spec.md](../spec.md)（v9.90）· 分支：`v0.5.0`\n' >"$tmp/docs/m3/plan.md"
@@ -999,6 +1077,37 @@ MD
   sed_i_7 's/（未打 tag）/（已合入，tag 保留）/' "$r27/docs/roadmap.md"
   FAILED=0; check_status_lines "$r27" || true
   if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 27「tag 保留」但 tag 不存在被拦截"; else echo "自检失败：规则 27「tag 保留 + tag 不存在」未被拦截" >&2; exit 1; fi
+
+  # —— 规则 28：v1.0.0 与阶段序列解绑（ADR-0053）——
+  sed_i_28() { sed "$1" "$2" >"$2.t" && mv "$2.t" "$2"; }
+  reset_tree "$tmp"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28 一致态放行"; else echo "自检失败：规则 28 一致态被误拦" >&2; exit 1; fi
+  # 负向 1：分支名写回版本分支
+  sed_i_28 's/| 未立项，不由 0.x 序列推导 |/| `branch-v1.0.0`（待开） |/' "$tmp/docs/roadmap.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28 分支名写回 branch-v1.0.0 被拦截"; else echo "自检失败：规则 28 分支名写回未被拦截" >&2; exit 1; fi
+  reset_tree "$tmp"
+  # 负向 2：§2 标题去掉「未立项」
+  sed_i_28 's/^### v1.1 · Windows（未立项）$/### v1.1 · Windows/' "$tmp/docs/roadmap.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28 §2 标题缺「未立项」被拦截"; else echo "自检失败：规则 28 §2 标题缺「未立项」未被拦截" >&2; exit 1; fi
+  reset_tree "$tmp"
+  # 负向 3：出现「v1.0.0 待开」
+  printf '\n下一站：v1.0.0 待开。\n' >>"$tmp/docs/README.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28「v1.0.0 待开」被拦截"; else echo "自检失败：规则 28「v1.0.0 待开」未被拦截" >&2; exit 1; fi
+  reset_tree "$tmp"
+  # 负向 4：AGENTS 缺铁律 11 锚点
+  printf '# AGENTS\n\n## 铁律\n\n1. 文件是唯一真相。\n' >"$tmp/AGENTS.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28 AGENTS 缺铁律 11 锚点被拦截"; else echo "自检失败：规则 28 AGENTS 缺铁律 11 锚点未被拦截" >&2; exit 1; fi
+  reset_tree "$tmp"
+  # 正向：历史否定式「不以进入 v1.0.0 为目标」必须放行
+  printf '\n| v0.12.0 | M5 | 终点 v0.12.4，不以进入 v1.0.0 为目标 |\n' >>"$tmp/docs/roadmap.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28 历史否定式放行"; else echo "自检失败：规则 28 历史否定式被误拦" >&2; exit 1; fi
+  reset_tree "$tmp"
 
   trap - EXIT
   rm -rf "$tmp"

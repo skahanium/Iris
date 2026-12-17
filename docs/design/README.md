@@ -212,7 +212,7 @@
 - **确定性（v0.5.2 修）**：mock 注入脚本**冻结整个 `Date`**（固定 2026-01-01 09:30:00）。根因：状态栏保存态显示「已保存 HH:MM:SS」（`autosave.ts` 的 `formatTime()` 取 `new Date()`），而 `16-link-completion` 是唯一会输入文字（→ 脏 → 自动保存）的状态，墙钟让它的基线每次运行都不同——实测两次运行间抖动 0.042% / 0.031%，用 `--threshold 0` 逼出实际图后逐像素定位到状态栏右下角 153×22 的 save-state 文本（**不是**补全弹窗）。冻结是安全的：`src` 内**零** `Date.now()` 使用（防抖/节流走 `setTimeout` 与 `performance.now()`），`new Date()` 仅 3 处且都是显示/命名用途。**基线不是零容差可复现的**——见下。**操作口径：`--update` 后必须跑一次 `--threshold 0` 复验，不通过就再 `--update` 一次**（v0.6.0 S6 实测：dev server 冷启动后的首帧与后续帧有 0.002–0.05% 的文字抗锯齿差异，裁图放大对比视觉上完全相同；两次连续 `--update` 只差 `16-link-completion` 一张，说明 `--update` 本身自洽、差异来自冷/热启动）。**v0.11.20 补**：浮层输入框的原生光标按 500ms 眨眼，而 runner 固定在最后一个动作后约 500ms 截图——落在眨眼边界上，`09-palette` / `10-unified-search` / `11-unified-search-query` / `11b-unified-search-anchor` 实测各 80 像素（1×20 CSS 像素）的一列在基线与复验之间相位不同（基线是输入框底色、复验是墨色）。四个状态加 `STABILIZE_CARET` 动作（截图会话内注入 `input, textarea { caret-animation: manual !important; }`，不进产品代码）后光标常亮，零容差复验稳定；光标的眨眼相位不属于任何设计断言。
 - **mock 版本号用中性占位 `0.0.0-vr`**（v0.5.2 修）：`app.about` 此前写死 `version: "0.5.1"`，基线图状态栏显示「Iris 0.5.1」而树是 0.5.2，且视觉回归永远测不出版本漂移。写真实版本又会让每次版本号提升都强制重建全部基线，把像素对拍与发版流程耦在一起——版本一致性由 `scripts/check-version.sh` 管。
 - **平台判据来自 `app.about`（v0.6.2）**：Windows 顶栏自绘的分支由 `app.about` 的 `platform` 驱动（`windows-x86_64` / `macos-aarch64`）；视觉回归的 mock 跟随 runner 平台注入对应值（见下条）。禁用 `navigator.userAgent` 判据——它会让基线随运行机器的 OS 漂移。
-- **平台维度（v0.6.2）**：像素由「字体 + 光栅化器」决定，跨平台不可比（macOS 的 SF Pro/苹方 + CoreText vs Windows 的 Segoe UI/微软雅黑 + DirectWrite；harness 已用 `--hide-scrollbars` / `--force-color-profile=srgb` / `--disable-lcd-text` 排除滚动条、色彩与次像素干扰）。故基线按平台分目录：darwin 用既有 `docs/design/visual-baseline/`，其他平台用 `docs/design/visual-baseline-<process.platform>/`；mock IPC 的 `platform` 随之切换，**Windows 基线拍到的是 Windows 分支**（含自绘标题栏的窗口控制簇）。该平台基线目录不存在时 runner 显式 SKIP（exit 77，gates 记 SKIP 不记 FAIL），生成方式是在该平台设 `CHROME_PATH` 后跑 `--update`；若该 Chromium 的沙箱访问不到可执行文件（报 `Sandbox cannot access executable … 拒绝访问`），再设 `VR_CHROME_ARGS=--no-sandbox`。代价：维护翻倍（每次视觉改动需在两个平台各跑一次 `--update`），且 CI 只有 `macos-latest`，Windows 基线只能靠本地跑——属 v1.1 Windows 验收要补的口子。
+- **平台维度（v0.6.2）**：像素由「字体 + 光栅化器」决定，跨平台不可比（macOS 的 SF Pro/苹方 + CoreText vs Windows 的 Segoe UI/微软雅黑 + DirectWrite；harness 已用 `--hide-scrollbars` / `--force-color-profile=srgb` / `--disable-lcd-text` 排除滚动条、色彩与次像素干扰）。故基线按平台分目录：darwin 用既有 `docs/design/visual-baseline/`，其他平台用 `docs/design/visual-baseline-<process.platform>/`；mock IPC 的 `platform` 随之切换，**Windows 基线拍到的是 Windows 分支**（含自绘标题栏的窗口控制簇）。该平台基线目录不存在时 runner 显式 SKIP（exit 77，gates 记 SKIP 不记 FAIL），生成方式是在该平台设 `CHROME_PATH` 后跑 `--update`；若该 Chromium 的沙箱访问不到可执行文件（报 `Sandbox cannot access executable … 拒绝访问`），再设 `VR_CHROME_ARGS=--no-sandbox`。代价：维护翻倍（每次视觉改动需在两个平台各跑一次 `--update`），且 CI 只有 `macos-latest`，Windows 基线只能靠本地跑——属 Windows 真机验收（未立项）要补的口子。
 - **发布门** `scripts/accept-visual-baseline.sh`：真实应用 + WKWebView，窗口级截图（`CGWindowListCopyWindowInfo` + `screencapture -l`）+ marker 机器断言，补 headless Chromium 与 WKWebView 的渲染差异（[architecture.md](../architecture.md) R8）。
 - 状态清单含此前从未被窗口级验证过的**看板**与**单元格编辑态**。
 - **v0.7.1 新语法进基线（此前是零证据）**：v0.7.0 把加粗 / 斜体 / 行内代码 / 删除线 / 任务列表 / HTML 注释 / 原生 HTML 追加到 mock 文档**末尾**，而 `03-editor` 只拍顶部、没有任何状态滚到文末——「视觉基线覆盖新语法」在 v0.7.0 并不成立（审查 P1-5）。v0.7.1 把这批构造**移到 `文献/注意力机制.md` 的顶部可见区**，于是 `03-editor`（wide + narrow × light + dark 共 4 张）直接拍到：frontmatter 徽记、标记全部隐身后的加粗 / 斜体 / 行内代码 / 删除线、任务复选框、注释徽记、原生 HTML 标签。
@@ -255,7 +255,7 @@
 
 ### 已知残余（v0.5.0 未处理）
 
-- **顶栏 `data-tauri-drag-region="deep"`**：由 Tauri 原生侧处理，仓库内无法验证其语义；本轮用真实 CDP 指针事件驱动过顶栏按钮，响应正常，故不作为缺陷改。需真机 E1 复核。**Windows 无边框下的拖拽区、双击最大化与 8 向缩放同样无法在仓库内验证**（v0.6.2 起需 Windows 真机复核，属 v1.1 验收项）。**Snap Layout 已评估后放弃**：命中测试落在 WebView2 另一线程的 `Chrome_RenderWidgetHostHWND` 上，`SetWindowSubclass` 在该窗口返回 false，父窗口与可子类化的中间窗口都收不到 `WM_NCHITTEST`，无法返回 `HTMAXBUTTON`（ADR-0026）。
+- **顶栏 `data-tauri-drag-region="deep"`**：由 Tauri 原生侧处理，仓库内无法验证其语义；本轮用真实 CDP 指针事件驱动过顶栏按钮，响应正常，故不作为缺陷改。需真机 E1 复核。**Windows 无边框下的拖拽区、双击最大化与 8 向缩放同样无法在仓库内验证**（v0.6.2 起需 Windows 真机复核，属 Windows 真机验收项；未立项）。**Snap Layout 已评估后放弃**：命中测试落在 WebView2 另一线程的 `Chrome_RenderWidgetHostHWND` 上，`SetWindowSubclass` 在该窗口返回 false，父窗口与可子类化的中间窗口都收不到 `WM_NCHITTEST`，无法返回 `HTMAXBUTTON`（ADR-0026）。
 - **`select` 原生下拉箭头**：箭头粗细/位置与 4px 圆角输入框不完全匹配；选项列表是系统菜单，与「砚」浮层语言脱节。移除箭头需自绘（v0.6.0 组件层）。
 - **`MathWidget` pending 态是空元素**（MermaidWidget 有「渲染中…」占位）：真实使用中公式渲染是毫秒级，但极端慢机上会出现短暂空白。v0.6.0 随 `estimatedHeight` 一并处理。
 - **窄屏顶栏 tab 横向滚动无渐隐遮罩/箭头**：`mask-image` 在未溢出时会裁掉最后一个 tab 的右缘，无法纯 CSS 判定。
@@ -347,7 +347,7 @@ token 误判为非法。每条新规则配一条 `expect_fail`，规则 16 另�
 - **正文衬线仍走系统回退**：`platforms.md` §4 已把状态写实；随包子集与导出一致性归 M4（原写 v0.10.0，已改期）
   （导出链路把 typst warning 转成 Err，family 名写错会让所有 PDF 导出硬失败；且运行时
   `@font-face` 通路在仓库里不存在）。
-- **`visual-baseline-win32/` 随重拍失效**（v1.1 补）。
+- **`visual-baseline-win32/` 随重拍失效**（Windows 真机验收时补；未立项）。
 - **当前块标记是行粒度**（`highlightActiveLine`），不是块粒度；多行块只标光标所在行。
 - **mockup 是结构稿**：1-shell 的侧栏与 6-settings 的控件已按新设计重画，其余 8 屏靠
   `shared.css` 继承新 token；像素真相仍是视觉基线与 E1 截图。

@@ -29,7 +29,7 @@
 | I13 | 语法层不写盘：识别不产生写入；任何改写 GFM 语义的写盘策略必须登记且 fail-closed | 注册表 `writes` 字段 + 写路径审计 |
 | I14 | 呈现方言边界：方言只改变呈现，不改写磁盘语义；任何呈现替换必须可经光标或源码模式回退到原文，且不得把 GFM 可表达的结构改写掉 | 语料退化断言 + 写盘往返测试 |
 
-- 每条不变量在测试套件中有对应用例编号；v1.0 前建立并维护映射表。
+- 每条不变量在测试套件中有对应用例编号；映射表须在任何对外发布前建立并维护（发布尚未立项，见 [decisions.md](decisions.md) ADR-0053）。
 - I9 当前是乐观并发：写入前校验 `expectedHash`，提交前复检；单写者锁或平台原子交换属于未来强化，不改变本条语义，也不允许把文档真相迁入数据库（[decisions.md](decisions.md) ADR-0003）。
 - I6 的「三形态」自 v0.49 起由语法注册表逐项承载（§2.7.2）：构造表每行都有注册表主键，注册表与构造表 id 集合必须相等。
 - I12 的「双侧语料」在 v0.12.0 为迁移期例外（与 I11 同构）：TS 侧只断言 `syntax_version` 与数组形状，IR 断言仅 Rust 侧；**接入 IR 的版本（M5.5，v0.12.7 起）**必须补齐双侧对拍，重估触发见 [debt.md](debt.md) A66。
@@ -295,7 +295,7 @@ columns: [title, authors, year, rating, status]
 - 视图笔记导出：`type: view` 的 `iris` 查询块导出为**代码块**，说明文字照常；行集不做静态渲染（缺口表：多文件/视图静态导出）。
 - 分发：Pandoc 随安装包捆绑并由内核校验版本，不要求用户自装；缺失视为安装损坏。字体（`scripts/export-pins.json` 的 `fonts` 键当前声明 `NotoSansSC-VF.ttf` 与 `NotoSerifSC-VF.ttf` 两款，均为 OFL）同样随包；正文衬线子集与导出一致性已由 M4（v0.11.0）交付（原写 v0.10.0，v0.10.0 定为 M3f 后改期，见 [debt.md](debt.md) B14；[platforms.md](platforms.md) §4）；`tauri.conf.json` 的 `bundle.resources` 负责打包，`beforeBuildCommand` 先跑 `scripts/fetch-export-deps.sh`。
 - 当前锁定：Pandoc 3.14（首行精确匹配 `pandoc 3.14`）、typst crate 0.15.x；升级必须通过黄金样例（docx / typst 源 / PDF）后才能进入发布。
-- PDF/A 与 PDF/UA 不作为 v1 保证；作为 v1.1 的可选导出目标评估。
+- PDF/A 与 PDF/UA 不在当前承诺内；作为未来可选导出目标评估（发布门槛未立项，见 ADR-0053）。
 - 失败必须显式：Pandoc/Typst 版本不符或校验失败时给出可执行的修复指引，不静默降级。**typst 告警一律按失败处理**（缺 CJK 字形、未知字体族、未解析 label 等都不允许产出「看起来成功但内容坏了」的 PDF）。
 - 导出输入永远是磁盘文本，不是编辑器截图。
 - **导出 reader 显式声明（v0.50，[decisions.md](decisions.md) ADR-0044）**：导出使用的 Pandoc reader 方言必须写成显式常量并锁定（当前值：`markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+autolink_bare_uris+lists_without_preceding_blankline`），**不得依赖 Pandoc 的默认 reader**。禁止开启 Iris 方言不含的扩展：上下标、emoji 短码、智能标点（smart）、隐式 figure。**裸自动链接分工**：scheme URL 与邮箱由 reader（`autolink_bare_uris`）转换——实测其尾部标点边界比内核 IR span 更准；`www.` 形态 reader 不处理，由过滤器按语法模型的 `autolink` span **窄重写**为显式内联链接（destination 做百分号转义；已被整块替换覆盖的 span 不重写）。不切 `-f gfm`：filter 依赖 fenced_divs / raw_attribute / attributes / REF 域，gfm reader 不支持。
@@ -354,7 +354,7 @@ columns: [title, authors, year, rating, status]
 
 - `⌘P` 统一搜索（文档名 + 全文内容，同屏分区）；`⌘K` 命令面板；`⌘⇧F` 统一搜索（别名，打开同一浮层并锚定内容分区）；`[[` 链接补全；反链面板 `⌘⇧B`。
 - 一切功能注册为命令：稳定 ID、标题、快捷键、可用条件。命令表即未来的插件 API 面。
-- 命令表分公共与内部两栏：公共命令自 v1 起 semver 兼容；插件命令必须以 `pluginId.` 为前缀；只读查询不受命令层限制。
+- 命令表分公共与内部两栏：公共命令自首次对外发布起按 semver 兼容（发布尚未立项，见 ADR-0053）；插件命令必须以 `pluginId.` 为前缀；只读查询不受命令层限制。
 - 纯宿主界面动作可作为内部命令注册（如 `doc.openQuickly`）：执行结果是宿主意图对象，由外壳继续呈现；此类命令不承诺插件可用的产品语义。
 - 打开即：左文件树 + 大纲/反链切换；中间文档；右侧可收起的属性/反链面板。
 - **窗口顶栏**：唯一一条顶栏，承载侧栏开关、文档标签、`+` 与面板开关；**不存在第二条正文顶栏**。macOS 使用 titlebar overlay（红绿灯与顶栏同层；首个控件与红绿灯之间留一档间距）；Windows 使用自绘标题栏——不绘制原生标题栏与原生菜单栏，最小化/最大化·还原/关闭按钮位于顶栏右侧。顶栏的非控件区是窗口拖拽区（双击切换最大化），窗口四边与四角可拖拽缩放，最大化不得遮挡任务栏。侧栏不设独立 vault 头，树根即库名。顶栏**不设**搜索按钮与命令入口胶囊（v0.11.19 修订）。
@@ -460,7 +460,7 @@ columns: [title, authors, year, rating, status]
 
 - 输入延迟口径：keydown 到下一帧（requestAnimationFrame）；与 16ms 帧预算分开测量，不能互相替代。
 - **帧预算测量（v0.12.11 起）**：`scripts/perf-gui.sh` 以 Event Timing API（`name=keydown` 的 `event` entry `duration`）采样 keydown→paint，输出 `paint_p95_ms`；`durationThreshold=16ms`（规范最小值）只上报 ≥16ms 的交互，故它是有下限的趋势值、不是全量分布，且 `--strict` 不判它（目标线只记录趋势）。macOS release 基线见 [v0.12.11/perf-gui.txt](m5/evidence/v0.12.11/perf-gui.txt)。历史：v0.11.4 曾订正「全仓无任何测量」；v0.11.0 的 `assert p95 < 16` 曾拿**输入延迟**（keydown→rAF）冒充帧预算并于 v0.11.3 移除——本条始终禁止互相替代；`keydown→rAF` 与 `frame_proxy`（double-rAF）都不得冒充 paint。缺口记录见 [debt.md](debt.md)（B40 已关闭）。
-- 基准机：macOS（M1 级）与 Windows（v1.1 前指定），见 [platforms.md](platforms.md) §5。
+- 基准机：macOS（M1 级）；Windows 基准机未指定，见 [platforms.md](platforms.md) §5。
 - 测量：release 构建 + 固定基准脚本（`crates/iris-core/benches/m0.rs`），每次发布记录分平台数值。
 - 口径：
   - **冷启动（2k 笔记 <1s 到可输入）**：从应用进程入口到编辑器已挂载、获得焦点且首个输入事务被接受；不是“窗口出现”。
@@ -559,3 +559,4 @@ columns: [title, authors, year, rating, status]
 | 2026-12-16 | v0.50 | v0.12.14 补丁（B6a 呈现正确性，**修订呈现条款，补丁不改 spec 版本号**）：①§2.7.1 `autolink` / `link_inline` 行补链接点击口径——内部目标 ⌘/Ctrl+点击或聚焦后回车跳转，外部 URL 只悬停显示地址、不打开（打开需 opener 能力，见 [debt.md](debt.md) A71）；②§2.7.1 新增「表格后的 `---` / `===`」条款：`---` = 分割线、`===` 并入表，以 GFM/comrak 为准并由三条语料双侧对拍。命令、数据模型、视图格式、导出映射零变化 |
 | 2026-12-17 | v0.50 | v0.12.15 补丁（B6b 视图接入与块身份，**修订呈现条款，补丁不改 spec 版本号**；兑现 [decisions.md](decisions.md) ADR-0043 决定 7；frontmatter 的导出策略仍按 ADR-0044，本批未改）：①§2.5 核心保留键补 `row_type`（与 §2.6 一致）并加互引段（→ §2.6 / §2.7.1 / §2.8 / §3.1）；②§2.6 新增「视图笔记模型」条：结构经只读 IPC `view_note_model` 暴露，外壳不再自行扫描；③§2.8 标题块条回指 §2.5。命令：只读 IPC 表新增 `view_note_model`（见 commands.md）；数据模型、视图格式、导出映射零变化 |
 | 2026-12-17 | v0.50 | v0.12.16 补丁（B7 交互修补，**修订呈现与标签条款，补丁不改 spec 版本号**；[ADR-0052](decisions.md)）：①§3.5「块分隔」补「光标不会停留在被折叠的分隔行上」——方向键 / 词级移动 / 指针定位跨过分隔行（此前只有上下方向键按坐标跳过，左右 / 词级移动会把光标放到零高行上，随即触发「触碰即展开」把空行撑成整行高，内容下移一行，并伴随光标层滞后一帧）；选区跨越、程序化定位与编辑后光标落在该行时仍展开。②§3.2「文档标签」新增「关闭时销毁空白文档」——实质空白（仅 ASCII 空白）且文件名仍是自动生成默认名的文档，关闭标签即物理删除（不进回收站、无确认）；磁盘有内容或已改名一律保留，退出应用时对默认名标签做 best-effort 销毁。命令注册表零变化（复用既有 `doc.delete`）；内核与导出零改动 |
+| 2026-12-17 | v0.50 | 发布门槛解绑（**只改版本锚点措辞，不改任何契约条款，补丁不改 spec 版本号**；[ADR-0053](decisions.md)）：①§1 不变量映射表义务由「v1.0 前建立」改为「任何对外发布前建立（发布尚未立项）」；②§2.8「PDF/A 与 PDF/UA」由「不作为 v1 保证 / v1.1 可选目标」改为「不在当前承诺内 / 未来可选导出目标」；③§2.8「基准机」去掉「Windows（v1.1 前指定）」；④§3.2「公共命令自 v1 起 semver」改为「自首次对外发布起」。数据模型、链接语法、扩展方言、视图格式、命令与事件语义、导出映射零变化 |
