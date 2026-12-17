@@ -89,6 +89,7 @@ import {
 } from "./editor/autosave";
 import { bindShortcuts } from "./shell/keymap";
 import { flushBeforeNavigate } from "./shell/navigation";
+import { discardBlankDoc, isUntitledPath, untitledName } from "./shell/blankDoc";
 import { invalidNamePaths } from "./shell/readonly";
 import {
   backlinksFor,
@@ -2003,6 +2004,30 @@ export default function App() {
     setMissingPath(null);
   }, []);
 
+  /**
+   * 关闭标签后调用：默认名 + 磁盘实质空白的文档直接物理删除（v0.12.16，spec §3.2）。
+   * 不弹确认、不进回收站；读盘 / 删除失败一律静默放行——关闭流程绝不因此阻塞。
+   */
+  const discardBlank = useCallback(
+    async (relPath: string): Promise<boolean> => {
+      const discarded = await discardBlankDoc(relPath, {
+        read: async (path) => {
+          const doc = await readDoc(path);
+          return { text: doc.text, hash: doc.hash };
+        },
+        remove: (path, expectedHash) => executeCommand("doc.delete", { path, expectedHash }),
+      });
+      if (!discarded) return false;
+      void refreshFilesRef.current();
+      void docList().then((docs) => setVault((v) => (v ? { ...v, docs } : v)));
+      if (testRef.current?.hook) {
+        void testMarker("doc_discarded", { path: relPath });
+      }
+      return true;
+    },
+    [],
+  );
+
   const closeTab = useCallback(
     async (relPath: string) => {
       if (navLockRef.current !== "idle") return;
@@ -2013,6 +2038,7 @@ export default function App() {
         if (testRef.current?.hook) {
           void testMarker("tab_closed", { path: relPath, next: result.next });
         }
+        void discardBlank(relPath);
         return;
       }
       // 文件已在外部删除/移动时缓冲区只是本机副本，允许直接关闭（横幅另有另存副本）。
@@ -2042,8 +2068,9 @@ export default function App() {
         void testMarker("tab_closed", { path: relPath, next: result.next });
       }
       if (!result.next) closeDoc();
+      void discardBlank(relPath);
     },
-    [closeDoc, confirmDiscard, missingPath, selectDoc],
+    [closeDoc, confirmDiscard, discardBlank, missingPath, selectDoc],
   );
 
   menuActionsRef.current.closeTab = () => {
@@ -2074,7 +2101,7 @@ export default function App() {
       type CreateResult = { rel_path: string; hash: string; mtime_ms: number };
       let created: CreateResult | null = null;
       for (let n = 1; n <= 100 && !created; n += 1) {
-        const name = n === 1 ? "未命名" : `未命名 ${n}`;
+        const name = untitledName(n);
         try {
           created = (await executeCommand(
             "doc.create",
@@ -2594,34 +2621,51 @@ export default function App() {
       .catch(() => undefined);
   }, [vault?.root, selected, missingPath, docStatus?.kind, docStatus?.baselineHash]);
 
+  // 关窗流程里要调 discardBlank（稳定引用），走 ref 以免给这个 effect 增依赖。
+  const discardBlankRef = useRef(discardBlank);
+  discardBlankRef.current = discardBlank;
+
   // 关闭前冲刷
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
       if (closingRef.current) return;
-      const coordinator = docSession.ref.current?.coordinator;
-      if (!coordinator) return;
-      if (!coordinator.isDirty()) return; // 默认放行
+      const coordinator = docSession.ref.current?.coordinator ?? null;
+      // 退出时同样销毁「默认名 + 磁盘空白」的标签（v0.12.16）：否则这些文件会在下次
+      // 启动时留在库里、却没有标签指向它们。存在候选标签才需要拦下关窗流程。
+      const candidates = openTabsRef.current.filter((t) => isUntitledPath(t.relPath));
+      if (!coordinator?.isDirty() && candidates.length === 0) return; // 默认放行
       event.preventDefault();
       closingRef.current = true;
       try {
-        await saveBeforeClose(
-          coordinator,
-          async (message) => {
+        const finish = () => {
+          void (async () => {
             try {
-              return await dialogConfirm(message, {
-                title: "Iris",
-                okLabel: "关闭",
-                cancelLabel: "取消",
-              });
-            } catch {
-              // 对话框失败按取消处理，不能把关窗流程卡在未处理拒绝上。
-              return false;
+              for (const tab of candidates) await discardBlankRef.current(tab.relPath);
+            } finally {
+              void getCurrentWindow().close();
             }
-          },
-          () => {
-            void getCurrentWindow().close();
-          },
-        );
+          })();
+        };
+        if (coordinator) {
+          await saveBeforeClose(
+            coordinator,
+            async (message) => {
+              try {
+                return await dialogConfirm(message, {
+                  title: "Iris",
+                  okLabel: "关闭",
+                  cancelLabel: "取消",
+                });
+              } catch {
+                // 对话框失败按取消处理，不能把关窗流程卡在未处理拒绝上。
+                return false;
+              }
+            },
+            finish,
+          );
+        } else {
+          finish();
+        }
       } finally {
         closingRef.current = false;
       }

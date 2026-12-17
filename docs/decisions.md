@@ -988,3 +988,31 @@
 - 决定：C。外部 13 类块级 oracle **延后**；不伪造覆盖报告，现有门禁继续承担符合度看守。
 - 四元组（延后登记）：**理由**——单人维护 ROI 低、与固定夹具重复、授权语料需持续跟踪规范；**代价收益**——放弃「第三方独立看守」，换取把 B6 的时间盒用在呈现正确性（A50–A52 / C29）等确定缺口上；**可观测触发**——出现第二维护者，或出现 GFM 升级争议（lezer / comrak 行为差异无法由固定夹具判定）；**复核点**——B7（v0.12.16）阶段验收时复核一次。
 - 后果：债务 A54 状态由「B6 降级」改为「延后（ADR-0051）」；28 步门禁不变。可逆性：触发条件出现时按新批次引入，范围即 13 类块级 oracle。
+
+## ADR-0052 · 块分隔光标不落入 + 空白文档关闭即销毁
+
+- 日期：2026-12-17
+- 状态：接受（v0.12.16 补丁）
+- 背景：两件用户实机反馈，都属于「实现与既有决策意图不符」或「无意义残留」：
+  1. **块分隔**：ADR-0045 决定 B 的后果写明「折叠空行不能点击、也不会被上下方向键停留（**光标不会掉进看不见的行**，段间空白靠块首 Backspace 或源码模式）」。实测：垂直移动按坐标走、确实跳过零高行；但**左右 / 词级移动与指针定位走逻辑位置**，会把光标放到分隔行上，`typography.ts` 的「触碰即展开」随即把空行撑成整行高（实测 h0→h31，后续内容下移一行），并伴随 `drawSelection` 光标层滞后一帧（+0ms 仍在旧坐标、+16ms 才更新）——两条竖线即「旧坐标 + 新坐标」同帧可见。这正是 ADR-0045 的重估触发条件（真机发现折叠造成光标异常）。
+  2. **空白文档**：`createDoc` 在点「+」时就 `doc.create` 落盘（`未命名` / `未命名 N`，content `""`），而关闭标签只清 tab 与 session、从不碰文件 → 无意义空白文件永久累积，且退出后没有标签指向它们。
+- 选项（块分隔）：
+  - A. `EditorView.atomicRanges` 把分隔整体声明为原子。**实测否决**：移动修好了（1→3 / 3→1），但 `@codemirror/commands` 的 `deleteBy` 会把落在原子内的端点扩到原子边界 —— Backspace@3 / Delete@1 / 词删@3 全部把 `A\n\nB` 变成 `AB`（列表项、标题结构被破坏，且绕过 `mergeBlockBackward` 的 ID 仲裁）。要保删除语义就得再接管 7 个删除命令（`deleteCharBackward/Forward`、`deleteGroupBackward/Forward`(+Win)、`deleteToLineStart/End`、`deleteLineBoundaryBackward/Forward`）。
+  - B. 两个相邻单换行原子 `[1,2]+[2,3]`。**实测否决**：删除语义保住了，但空行位置正好是两个原子的公共边界，`skipAtomicRanges` 只在**严格内部**外推 → 移动完全不跳。
+  - C. 只在 keymap 层让方向键跨过分隔。零删除风险，但要枚举 char / word / Shift / 指针等入口，漏一条就还有一条掉进去的路。
+  - D. **纯选择集事务守卫**（`EditorState.transactionFilter`，选定）：只拦**不改文档**的事务，把落在可折叠分隔行上的**折叠光标**推到行进方向的边界；非空选区不动；文档变更事务（删除、输入法组合、编辑后光标留在被清空的行上）一律放行 → 删除语义零改动，一处实现覆盖方向键 / 词级 / 指针 / 拖拽 / 程序化定位。
+- 决定：D。`src/editor/blockGapCaret.ts` 装 `blockGapCaretGuard`；`typography.ts` 拆出 `isCollapsibleGapLine`（与选区无关的判据，含 frontmatter 排除）供守卫复用，`isBlockGapLine` 叠加「选区未触碰」作为兜底（spec §3.5 同步）。删除语义与 `mergeBlockBackward` / `insertBlockBreak` 零改动。
+  - 两个 CM6 契约坑（均实测）：`transactionExtender` **改不了选择集**（运行时固定用 `tr.changes` / `tr.selection` 重建事务）；`transactionFilter` 的**放行值是 `tr` 本身**——返回 `null` 会被 `asArray(null) → []` 当成空 spec 重放，事务的变更与选择集会被全部丢掉。因此放行一律 `return tr`，改动时返回带 `selection` 的完整 spec 并用 `blockIds.carryAnnotations` 搬运注解（time / userEvent / addToHistory / remote / isolateHistory）。
+- 选项（空白文档）：
+  - A. 判定放在内核（新命令 / 新只读 IPC）。否决：默认名 `未命名 N` 是**外壳**命名口径（`doc.create` 的 `name` 由外壳给），内核不该知道「默认名」；且要新增命令面。
+  - B. 按会话记录「自动创建」的路径。否决：跨重启丢失，恰恰是最需要清理的场景（重启后无标签指向）。
+  - C. **名字 + 磁盘内容双判据，销毁复用既有 `doc.delete`**（选定）：默认名正则与 `untitledName` 同源同文件（命名方案改动时判定自动跟随）；内容判据取**磁盘**文本仅 ASCII 空白——U+3000 / NBSP / BOM / 任何输入都算内容（与 `isBlockGapLine` 的 blank line 判据同口径，宁可留着也不误删）；磁盘有内容（哪怕缓冲是空的）一律保留，不吞外部写入；读盘 / 删除失败放行，绝不阻塞关闭。覆盖活动标签、非活动标签与退出（best-effort）。
+- 版本号：取 **v0.12.16**（M5.5 · B7 的第一批；补丁，契约面不变——无新增命令、无数据模型 / 方言 / 导出改动）。
+- 后果：
+  - 正面：光标不再落入看不见的行，ADR-0045 的意图在所有移动方式上成立；「方向键撑开空行 + 一帧双光标」消失；空白文档不再堆积。删除语义、块身份、内核、导出零改动。
+  - 负面：文首 / 文末空行只能单向前推（到头时该方向键无操作）；用户手动建的空 `未命名.md` 同样会被销毁（按名字 + 内容无从区分来源，内容为空故无数据损失）；退出流程因此变成异步（`preventDefault` → 销毁 → `close`，`finally` 保证一定关窗）。均登记 [debt.md](debt.md)。
+  - 可逆性：移除 `blockGapCaretGuard` 扩展与 `discardBlank` 调用即回到 v0.12.15 行为，无数据迁移。
+- 重估触发：
+  - 出现「需要把光标停在块分隔空行上」的编辑需求（如用空行制造留白）→ 评估「显示块分隔空行」应用级开关（与 ADR-0045 同一条触发）；
+  - 真机（WKWebView）仍见两条竖线 → 说明原生 caret 可见（`hideNativeSelection` 的 `.cm-content :focus { caret-color: initial }`），届时单独处理光标层与原生 caret 的同步；
+  - 用户反馈「空白文档被误删」→ 改为记录自动创建来源（vault 内可再生标记）或增加「保留空文档」偏好。

@@ -678,7 +678,7 @@ export const headingNumbering = Facet.define<boolean, boolean>({
 });
 
 /** 搬运过滤后仍需保留的核心注解（撤销分组、用户事件、来源标记）。 */
-function carryAnnotations(
+export function carryAnnotations(
   tr: Transaction,
 ): Array<Annotation<number> | Annotation<string> | Annotation<boolean> | Annotation<null>> {
   const out: Array<Annotation<number> | Annotation<string> | Annotation<boolean> | Annotation<null>> = [];
