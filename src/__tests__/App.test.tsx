@@ -858,11 +858,14 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.click(rail!.querySelector("[data-chrome-palette]")!);
     expect(await screen.findByLabelText("命令过滤")).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByLabelText("命令过滤")).toBeNull());
+    // v0.12.18 B7a（debt A76 ②）：关闭命令面板走退场动画，CPU 争用下 1s 默认死线偶发不够
+    // （v0.12.16 一次发布门实测 Escape 关闭的 waitFor 未通过）。判据不变，只把死线放宽到 5s。
+    await waitFor(() => expect(screen.queryByLabelText("命令过滤")).toBeNull(), { timeout: 5000 });
 
     fireEvent.click(rail!.querySelector("[data-chrome-export]")!);
     await waitFor(() =>
       expect(document.getElementById("export-dialog-title")).toBeTruthy(),
+      { timeout: 5000 },
     );
   });
 

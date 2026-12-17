@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
+import { gfmParser } from "../markdownParser";
 import {
   blockIdExtension,
   findTerminalId,
@@ -133,7 +134,31 @@ describe("blockIds 纯函数", () => {
     expect(reconcileAfterEdit("alpha ^a1b2c", "alpha ^a1b2c")).toBe("alpha ^a1b2c");
   });
 
-  it("800 块文档的单次输入仲裁保持低耗时", () => {
+  it("800 块文档的单次输入仲裁只解析两次（不随块数增长）", () => {
+    const lines = Array.from(
+      { length: 800 },
+      (_, i) => `中文段落 with emoji 😀 and **bold** ^${i.toString(36).padStart(5, "0")}`,
+    );
+    const before = lines.join("\n\n");
+    const after = [lines[0] + "X", ...lines.slice(1)].join("\n\n");
+    // v0.12.18 B7a（debt G23 / A76 ①）：墙钟断言改为**确定性计数断言**——一次仲裁只建
+    // before / after 两个模型（= 两次 parse），调用次数不随块数增长；机器负载不再影响结果。
+    const parseSpy = vi.spyOn(gfmParser, "parse");
+    try {
+      const result = reconcileAfterEdit(before, after);
+      const id0 = (0).toString(36).padStart(5, "0");
+      expect(result.startsWith(`${lines[0].split(" ^")[0]} X ^${id0}\n\n`)).toBe(true);
+      expect(parseSpy.mock.calls.length).toBe(2);
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  // 墙钟断言移出默认门禁（debt G23 / A76 ①）：三路并发跑整套时实测 204ms / 9 次全挂，
+  // 失败与实现无关（守卫在 `tr.docChanged` 处早退，不进输入路径）。基线机按需跑：
+  // `IRIS_PERF_TESTS=1 pnpm test`。
+  const perfIt = process.env.IRIS_PERF_TESTS === "1" ? it : it.skip;
+  perfIt("800 块文档的单次输入仲裁保持低耗时（仅基线机：IRIS_PERF_TESTS=1）", () => {
     const lines = Array.from(
       { length: 800 },
       (_, i) => `中文段落 with emoji 😀 and **bold** ^${i.toString(36).padStart(5, "0")}`,

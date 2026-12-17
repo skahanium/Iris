@@ -24,8 +24,7 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view";
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { assetUrl } from "../ipc/commands";
+import { assetUrl, toAssetSrc } from "../ipc/commands";
 import { NARROW_MAX } from "../shell/breakpoints";
 import { headingNumbering, sourceMode } from "./blockIds";
 import { CALLOUT_TYPES, type ImageDialect } from "./dialect";
@@ -558,8 +557,9 @@ function resolveAsset(rel: string): Promise<string | null> {
         const abs = await assetUrl(rel);
         if (!abs) return null;
         // 已是 URL（视觉回归 mock 返回 dev server / data URL）则直通；
-        // 真实应用返回文件系统绝对路径，经 convertFileSrc 转 asset URL
-        return /^(?:https?:|data:|asset:)/.test(abs) ? abs : convertFileSrc(abs);
+        // 真实应用返回文件系统绝对路径，经 IPC 边界模块的 toAssetSrc 转 asset URL
+        // （v0.12.18 B7a：editor 层不再直连 @tauri-apps/api/core）。
+        return toAssetSrc(abs);
       } catch {
         return null;
       }

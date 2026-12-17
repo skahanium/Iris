@@ -63,6 +63,15 @@ const VIEWPORTS = process.env.VR_VIEWPORTS
 const DEV_PORT = 5173;
 const DEV_URL = `http://localhost:${DEV_PORT}/`;
 
+/*
+ * v0.12.18 B7a（debt C42）：CDP 调用统一超时。2026-12-17 01:33 发布门跑视觉步骤时
+ * 静默挂起 6 小时（128/154 捕获完成、medium 视口未跑完、无任何输出）——`waitFor` 的
+ * 15s 死线依赖 `evaluate` 返回，若 CDP 响应永不回来（renderer 卡死 / Target 创建无响应）
+ * 死线永不检查。单条 CDP 调用 30s 无响应即 reject（`VR_CDP_TIMEOUT_MS` 可调），按 ERROR
+ * 记入汇总并走既有的「重试一次」；汇总后强制 `process.exit`，残留句柄不再挂住进程。
+ */
+const CDP_TIMEOUT_MS = Number(process.env.VR_CDP_TIMEOUT_MS ?? 30000);
+
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 const opt = (name, fallback) => {
@@ -249,8 +258,19 @@ class Cdp {
     this.pending = new Map();
     this.listeners = new Map();
     this.ready = new Promise((resolvePromise, rejectPromise) => {
-      this.ws.addEventListener("open", () => resolvePromise());
-      this.ws.addEventListener("error", (e) => rejectPromise(new Error(`CDP 连接失败：${e.message ?? e}`)));
+      // v0.12.18 B7a：连接本身也要有死线（socket 永不 open 时旧实现会一直等）。
+      const timer = setTimeout(
+        () => rejectPromise(new Error(`CDP 连接超时（${CDP_TIMEOUT_MS}ms）：${wsUrl}`)),
+        CDP_TIMEOUT_MS,
+      );
+      this.ws.addEventListener("open", () => {
+        clearTimeout(timer);
+        resolvePromise();
+      });
+      this.ws.addEventListener("error", (e) => {
+        clearTimeout(timer);
+        rejectPromise(new Error(`CDP 连接失败：${e.message ?? e}`));
+      });
     });
     this.ws.addEventListener("message", (ev) => {
       const msg = JSON.parse(typeof ev.data === "string" ? ev.data : Buffer.from(ev.data).toString());
@@ -274,8 +294,32 @@ class Cdp {
     const payload = { id, method, params };
     if (sessionId) payload.sessionId = sessionId;
     return new Promise((ok, fail) => {
-      this.pending.set(id, { resolve: ok, reject: fail, method });
-      this.ws.send(JSON.stringify(payload));
+      // v0.12.18 B7a（debt C42）：每条调用自带超时；超时即 reject 并从 pending 移除，
+      // 之后迟到的响应找不到条目即被忽略（见 message 监听器）。
+      const timer = setTimeout(() => {
+        if (!this.pending.delete(id)) return;
+        fail(
+          new Error(`CDP 调用超时（${CDP_TIMEOUT_MS}ms）：${method}${sessionId ? ` @ ${sessionId}` : ""}`),
+        );
+      }, CDP_TIMEOUT_MS);
+      this.pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          ok(value);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          fail(err);
+        },
+        method,
+      });
+      try {
+        this.ws.send(JSON.stringify(payload));
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        fail(err instanceof Error ? err : new Error(String(err)));
+      }
     });
   }
 
@@ -386,7 +430,18 @@ async function waitGone(cdp, sessionId, selector, timeoutMs = 15000) {
 /** 跑一个状态，返回 PNG Buffer。 */
 async function captureState(cdp, state, viewport, theme = "light") {
   const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+  let sessionId;
+  try {
+    ({ sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }));
+  } catch (err) {
+    // v0.12.18 B7a：attach 失败（含超时）也要回收 target，否则泄漏的 target 让后续状态越来越慢。
+    try {
+      await cdp.send("Target.closeTarget", { targetId });
+    } catch {
+      /* 已关闭 / 连接已断：忽略 */
+    }
+    throw err;
+  }
   const pageErrors = [];
   cdp.on(sessionId, "Runtime.exceptionThrown", (p) => {
     pageErrors.push(p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text ?? "unknown");
@@ -561,7 +616,12 @@ async function captureState(cdp, state, viewport, theme = "light") {
     );
     return { png: Buffer.from(shot.data, "base64"), pageErrors };
   } finally {
-    await cdp.send("Target.closeTarget", { targetId });
+    // v0.12.18 B7a：关闭失败（超时 / 连接已断）不得掩盖原始错误。
+    try {
+      await cdp.send("Target.closeTarget", { targetId });
+    } catch {
+      /* 忽略 */
+    }
   }
 }
 
@@ -686,7 +746,12 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(`[vr] ${err.message}`);
-  process.exitCode = 1;
-});
+main()
+  .then(() => {
+    // v0.12.18 B7a（debt C42）：汇总后强制退出——残留的 ws / 定时器 / vite 句柄不得再挂住进程。
+    process.exit(process.exitCode ?? 0);
+  })
+  .catch((err) => {
+    console.error(`[vr] ${err.message}`);
+    process.exit(1);
+  });

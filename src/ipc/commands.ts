@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { BlockRecord } from "./bindings/BlockRecord";
 import type { CommandDescriptor } from "./bindings/CommandDescriptor";
 import type { CommandResult } from "./bindings/CommandResult";
@@ -262,6 +262,17 @@ export type ExportAsset = { key: string; svg: string };
 /** 只读 IPC：vault 相对附件路径 → 绝对路径（前端经 convertFileSrc 转 asset URL）。 */
 export async function assetUrl(rel: string): Promise<string | null> {
   return invoke<string | null>("asset_url", { rel });
+}
+
+/**
+ * 文件系统绝对路径 → Tauri asset URL（v0.12.18 B7a / debt G19）。
+ *
+ * 平台 API（`@tauri-apps/api/core` 的 `convertFileSrc`）只允许在登记的入口导入；编辑器层
+ * 此前在 `longformViews.ts` 直连，本函数把调用点收进 IPC 边界模块，editor 不再直连平台 API。
+ * 已是 URL（视觉回归 mock 返回 dev server / data URL）时直通。
+ */
+export function toAssetSrc(abs: string): string {
+  return /^(?:https?:|data:|asset:)/.test(abs) ? abs : convertFileSrc(abs);
 }
 
 export async function exportAssetsGet(

@@ -49,6 +49,7 @@ usage() {
       8) spec §3.5 ↔ §6 双向完整性  9) 导出依赖版本三处对拍  10) mock 命令桩 ↔ 注册表
       25) 事件登记 ↔ commands.md  26) 命令面板必填参数归类  27) roadmap §1.3 分支状态 ↔ git tag
       28) v1.0.0 与阶段序列解绑（ADR-0053）
+      28a) 只读 IPC 表 ↔ main.rs handler  28b) 事件桥 ↔ 事件表 ↔ 前端订阅  28c) registry ↔ execute 臂
 当前里程碑由脚本内 CURRENT_MILESTONE_DIR 决定；历史里程碑档案不参与 1/1b/2/5/6。
 EOF
 }
@@ -577,6 +578,169 @@ PYRULE28
 )" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 28 · $line"; done <<<"$out"; }
 }
 
+# —— 15) G20 三项机械对拍（v0.12.18 B7a；挂进既有步骤，不新增 28 步）——
+#
+# 此前新增一条只读 IPC / 一个事件 / 一条命令要改 5 处（main.rs handler、ipc.rs 事件桥、
+# commands.rs 注册表与 execute 臂、docs/commands.md、前端订阅），没有任何机械对拍：
+#
+#   28a 只读 IPC 表（+ 测试专用 IPC 表）↔ main.rs 的 `generate_handler!` 列表
+#   28b ipc.rs 事件桥的逻辑事件名与 payload 键 ↔ commands.md 事件表；前端 `listenKernel("…")`
+#       订阅名必须是文档事件表的子集（不要求全订阅）
+#   28c commands.rs 的 `registry()` id 集合 ↔ `execute` 的 `match id` 臂字面量（按 `|` 拆分）
+check_ipc_handlers() {
+  local root="$1"
+  [ -f "$root/src-tauri/src/main.rs" ] || return 0
+  [ -f "$root/docs/commands.md" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$root" <<'PYRULE28A'
+import re, sys, pathlib
+
+root = pathlib.Path(sys.argv[1])
+main_rs = (root / "src-tauri/src/main.rs").read_text(encoding="utf-8")
+doc = (root / "docs/commands.md").read_text(encoding="utf-8")
+
+m = re.search(r"generate_handler!\s*\[(.*?)\]", main_rs, re.S)
+handlers = set(re.findall(r"ipc::([A-Za-z_][A-Za-z0-9_]*)", m.group(1))) if m else set()
+
+def table_ids(title: str) -> set:
+    sec = re.search(rf"^## {re.escape(title)}.*?$(.*?)(?=^## |\Z)", doc, re.S | re.M)
+    if not sec:
+        return set()
+    ids = set()
+    for line in sec.group(1).splitlines():
+        if not line.startswith("| `"):
+            continue
+        first = line.strip().strip("|").split("|")[0]
+        ids.update(re.findall(r"`([A-Za-z_][A-Za-z0-9_]*)`", first))
+    return ids
+
+doc_ids = table_ids("只读 IPC（不注册为命令）") | table_ids("测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）")
+
+problems = []
+if not handlers:
+    problems.append("main.rs 的 generate_handler! 列表为空或无法解析")
+for name in sorted(handlers - doc_ids):
+    problems.append(f"main.rs 注册了 handler `{name}`，但 docs/commands.md 的只读 IPC / 测试专用 IPC 表没有它")
+for name in sorted(doc_ids - handlers):
+    problems.append(f"docs/commands.md 登记了 `{name}`，但 main.rs 的 generate_handler! 没有它")
+
+print(f"只读 IPC ↔ handler：{len(handlers)} 个 handler / {len(doc_ids)} 条文档登记已核对（规则 28a）", file=sys.stderr)
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE28A
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 28a · $line"; done <<<"$out"; }
+}
+
+check_event_bridge() {
+  local root="$1"
+  [ -f "$root/src-tauri/src/ipc.rs" ] || return 0
+  [ -f "$root/docs/commands.md" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$root" <<'PYRULE28B'
+import re, sys, pathlib
+
+root = pathlib.Path(sys.argv[1])
+ipc_rs = (root / "src-tauri/src/ipc.rs").read_text(encoding="utf-8")
+doc = (root / "docs/commands.md").read_text(encoding="utf-8")
+
+bridge = re.search(r"pub fn attach_event_bridge\(.*?\n\}\n", ipc_rs, re.S)
+body = bridge.group(0) if bridge else ""
+code = {}
+for name, payload in re.findall(r'\(\s*"([a-z]+\.[a-z]+)",\s*serde_json::json!\(\{(.*?)\}\)', body, re.S):
+    code[name] = set(re.findall(r'"([A-Za-z_][A-Za-z0-9_]*)"\s*:', payload))
+
+sec = re.search(r"^## 事件（初版）.*?$(.*?)(?=^## |\Z)", doc, re.S | re.M)
+docs = {}
+if sec:
+    for line in sec.group(1).splitlines():
+        if not line.startswith("| `"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        names = re.findall(r"`([^`]+)`", cells[0])
+        if not names:
+            continue
+        payload = cells[1] if len(cells) > 1 else ""
+        keys = set() if payload in ("", "—", "-") else {k.strip() for k in payload.split(",") if k.strip()}
+        docs[names[0]] = keys
+
+frontend = set()
+src = root / "src"
+if src.is_dir():
+    for p in src.rglob("*.ts*"):
+        if "__tests__" in p.parts:
+            continue
+        frontend.update(re.findall(r'listenKernel(?:<[^>]*>)?\(\s*"([^"]+)"', p.read_text(encoding="utf-8")))
+
+problems = []
+if not code:
+    problems.append("ipc.rs 的 attach_event_bridge 未解析出任何逻辑事件名")
+for name in sorted(set(code) - set(docs)):
+    problems.append(f"事件桥发射 `{name}`，但 docs/commands.md 事件表没有它")
+for name in sorted(set(docs) - set(code)):
+    problems.append(f"docs/commands.md 登记了事件 `{name}`，但事件桥没有发射它")
+for name in sorted(set(code) & set(docs)):
+    if code[name] != docs[name]:
+        problems.append(
+            f"事件 `{name}` 的 payload 键不一致：事件桥 {sorted(code[name])} / 文档 {sorted(docs[name])}"
+        )
+for name in sorted(frontend - set(docs)):
+    problems.append(f"前端订阅了 `{name}`（listenKernel），但它不在 docs/commands.md 事件表里")
+
+print(f"事件桥 ↔ 文档 ↔ 前端：{len(code)} 个事件 / {len(frontend)} 个前端订阅已核对（规则 28b）", file=sys.stderr)
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE28B
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 28b · $line"; done <<<"$out"; }
+}
+
+check_registry_execute() {
+  local root="$1"
+  [ -f "$root/crates/iris-core/src/commands.rs" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local out
+  out="$(python3 - "$root" <<'PYRULE28C'
+import re, sys, pathlib
+
+rs = (pathlib.Path(sys.argv[1]) / "crates/iris-core/src/commands.rs").read_text(encoding="utf-8")
+
+registry = set()
+for m in re.finditer(r"CommandDescriptor\s*\{(.*?)\n\s*\}", rs, re.S):
+    mm = re.search(r'id:\s*"([^"]+)"', m.group(1))
+    if mm:
+        registry.add(mm.group(1))
+
+arms = set()
+start = rs.find("match id {")
+if start >= 0:
+    for line in rs[start:].splitlines()[1:]:
+        if re.match(r"\s*_ =>", line):
+            break
+        m = re.match(r'\s*((?:"[^"]+"\s*\|\s*)*"[^"]+")\s*=>', line)
+        if m:
+            arms.update(re.findall(r'"([^"]+)"', m.group(1)))
+
+problems = []
+if not registry:
+    problems.append("commands.rs 的 registry() 未解析出任何 CommandDescriptor id")
+if not arms:
+    problems.append("commands.rs 的 execute 未解析出任何 match id 臂")
+for cid in sorted(registry - arms):
+    problems.append(f"注册表登记了 `{cid}`，但 execute 的 match id 没有对应臂（会落到 NotImplemented）")
+for cid in sorted(arms - registry):
+    problems.append(f"execute 有 `{cid}` 臂，但注册表没有登记它")
+
+print(f"registry ↔ execute：{len(registry)} 条注册 / {len(arms)} 个臂已核对（规则 28c）", file=sys.stderr)
+for p in problems:
+    print(p)
+sys.exit(1 if problems else 0)
+PYRULE28C
+)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 28c · $line"; done <<<"$out"; }
+}
+
 check() {
   local root="$1"
   FAILED=0   # 每次调用独立计数（自检会连续跑多轮）
@@ -756,6 +920,10 @@ check() {
   check_status_lines "$root"
   # 14) v1.0.0 与阶段序列解绑（ADR-0053）
   check_v1_decoupling "$root"
+  # 15) G20 三项机械对拍（v0.12.18 B7a）
+  check_ipc_handlers "$root"
+  check_event_bridge "$root"
+  check_registry_execute "$root"
 
   # （v0.11.18：原规则 4「归档 banner」随维护规则 8 改「历史即删，不归档」移除——
   #   归档目录与历史里程碑目录已整体删除，规则失去检查面，留着即死代码。）
@@ -1108,6 +1276,102 @@ MD
   FAILED=0; check_v1_decoupling "$tmp" || true
   if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28 历史否定式放行"; else echo "自检失败：规则 28 历史否定式被误拦" >&2; exit 1; fi
   reset_tree "$tmp"
+
+  # —— 规则 28a/28b/28c：G20 三项机械对拍（v0.12.18 B7a）——
+  local r28="$tmp/r28"
+  mkdir -p "$r28/src-tauri/src" "$r28/docs" "$r28/crates/iris-core/src" "$r28/src/shell"
+  cat >"$r28/src-tauri/src/main.rs" <<'RS'
+fn main() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            ipc::doc_read,
+            ipc::test_marker
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Iris");
+}
+RS
+  cat >"$r28/docs/commands.md" <<'MD'
+## 只读 IPC（不注册为命令）
+
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `doc_read` | relPath | 读取文档正文 | M0 |
+
+## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
+
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `test_marker` | step | 标记 | M0 测试 |
+
+## 事件（初版）
+
+| 事件 | 载荷 | 说明 |
+|---|---|---|
+| `doc.changed` | relPath, change | 文档变更 |
+MD
+  cat >"$r28/src-tauri/src/ipc.rs" <<'RS'
+pub fn attach_event_bridge(app_handle: tauri::AppHandle) {
+    let sink = move |ev: KernelEvent| {
+        let (name, payload) = match &ev {
+            KernelEvent::DocChanged { rel_path, change } => (
+                "doc.changed",
+                serde_json::json!({ "relPath": rel_path, "change": change }),
+            ),
+        };
+        let _ = app_handle.emit("iris:kernel", serde_json::json!({ "name": name, "payload": payload }));
+    };
+}
+RS
+  cat >"$r28/crates/iris-core/src/commands.rs" <<'RS'
+pub fn registry() -> Vec<CommandDescriptor> {
+    vec![
+        CommandDescriptor {
+            id: "doc.save".into(),
+            title: "保存".into(),
+        },
+        CommandDescriptor {
+            id: "doc.reload".into(),
+            title: "重载".into(),
+        },
+    ]
+}
+
+pub fn execute(session: &mut Session, id: &str) -> Result<Value, CoreError> {
+    match id {
+        "doc.save" => Ok(serde_json::json!({})),
+        "doc.reload" => Ok(serde_json::json!({})),
+        _ => Err(CoreError::NotImplemented),
+    }
+}
+RS
+  printf 'listenKernel("doc.changed", () => {});\n' >"$r28/src/shell/x.ts"
+  FAILED=0; check_ipc_handlers "$r28" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28a 一致态放行"; else echo "自检失败：规则 28a 一致态被误拦" >&2; exit 1; fi
+  FAILED=0; check_event_bridge "$r28" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28b 一致态放行"; else echo "自检失败：规则 28b 一致态被误拦" >&2; exit 1; fi
+  FAILED=0; check_registry_execute "$r28" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28c 一致态放行"; else echo "自检失败：规则 28c 一致态被误拦" >&2; exit 1; fi
+
+  # 负向：handler 未登记 / 事件名漂移 / 前端订阅未登记事件 / 注册表缺 execute 臂
+  sed_i_28 's/ipc::test_marker/ipc::test_marker, ipc::doc_list/' "$r28/src-tauri/src/main.rs"
+  FAILED=0; check_ipc_handlers "$r28" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28a handler 未登记被拦截"; else echo "自检失败：规则 28a handler 未登记未被拦截" >&2; exit 1; fi
+  sed_i_28 's/ipc::test_marker, ipc::doc_list/ipc::test_marker/' "$r28/src-tauri/src/main.rs"
+
+  sed_i_28 's/"doc.changed",/"doc.changed2",/' "$r28/src-tauri/src/ipc.rs"
+  FAILED=0; check_event_bridge "$r28" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28b 事件名漂移被拦截"; else echo "自检失败：规则 28b 事件名漂移未被拦截" >&2; exit 1; fi
+  sed_i_28 's/"doc.changed2",/"doc.changed",/' "$r28/src-tauri/src/ipc.rs"
+
+  printf 'listenKernel("ghost.event", () => {});\n' >>"$r28/src/shell/x.ts"
+  FAILED=0; check_event_bridge "$r28" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28b 前端订阅未登记事件被拦截"; else echo "自检失败：规则 28b 前端订阅未登记事件未被拦截" >&2; exit 1; fi
+  printf 'listenKernel("doc.changed", () => {});\n' >"$r28/src/shell/x.ts"
+
+  sed_i_28 '/"doc.reload" => Ok(serde_json::json!({})),/d' "$r28/crates/iris-core/src/commands.rs"
+  FAILED=0; check_registry_execute "$r28" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28c 注册表缺 execute 臂被拦截"; else echo "自检失败：规则 28c 注册表缺 execute 臂未被拦截" >&2; exit 1; fi
 
   trap - EXIT
   rm -rf "$tmp"

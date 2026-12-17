@@ -3,12 +3,19 @@
 #   R1  src/ 内除 src/ipc/ 外不得出现 `invoke(`
 #   R2  src/ 内不得导入 @tauri-apps/plugin-fs、@tauri-apps/plugin-http、node:*
 #   R3  src/ 内不得出现 `fetch(`、`XMLHttpRequest`、`WebSocket`
-#   R4  @tauri-apps/api/window|menu|path、plugin-dialog 只允许在登记的入口导入
+#   R4  @tauri-apps/api/window|menu|path|core|event、plugin-dialog 只允许在登记的入口导入
+#       （v0.12.18 B7a / debt G19：补 `api/core` 与 `api/event`——此前这两个族不在正则里，
+#        等于未登记也能静默通过；editor 层直连 `convertFileSrc` 即由此漏出）
 #   R5  crates/iris-core/src 内不得出现网络客户端符号（铁律 2「核心零网络」）
-#   R6  跨层 import 只允许 R6_ALLOW 登记表里的既有条目（debt C4「先加门禁再拆」）
+#   R6  跨层 import 只允许登记表里的既有条目（debt C4「先加门禁再拆」）；登记表分
+#       **值依赖**（R6_ALLOW_VALUE，逐条带理由，只减不增）与**类型依赖**（R6_ALLOW_TYPE，
+#        `import type` / `export type`）两栏；判据覆盖单引号、动态 `import("…")` 与
+#        re-export（v0.12.18 B7a / debt G19：此前只匹配双引号相对路径）
 #   R7  语法识别单入口：`gfmParser.parse(` / `syntaxTree(` / `ensureSyntaxTree(`
 #       只允许唯一 TS IR 构建器 `editor/ir.ts` 与旧装饰层冻结白名单
 #       （spec §2.7.2 / I11；ADR-0048，v0.12.8 换代；冻结白名单只减不增，v0.12.9 清零）
+#       v0.12.18 B7a / debt G19：另按**导入点**断言——生产代码只有 `editor/ir.ts` 可从
+#       `markdownParser` 导入，且 `gfmParser` 标识符不得出现在其它生产文件（别名绕过）。
 #   R8  测试钩子单一出口：命令名字面量 `"test_marker"` / `"test_config"` 只允许出现在
 #       `ipc/testHooks.ts`（其余生产 src 文件出现即失败；v0.12.12 / B5-G，debt G22；
 #       v0.12.13 由「同一行 invoke + 命令名」收紧为**字面量本身**——别名与多行写法
@@ -33,7 +40,7 @@ report() {
   echo "$2" | sed 's/^/    /'
 }
 
-# R6 层级方向（debt C4「先加门禁再拆」，v0.11.13）。
+# R6 层级方向（debt C4「先加门禁再拆」，v0.11.13；v0.12.18 B7a 分栏 + 判据加固）。
 #
 # 现状是 editor / shell / ipc 三层之间存在**双向** import（值依赖与类型依赖都有）。
 # 本条**只立断言、不拆**——把既有条目逐条登记，新增跨层 import 未登记即构建失败；
@@ -41,42 +48,78 @@ report() {
 #
 # `shell → ipc` 是**预期主方向**（外壳经 IPC 与内核通信，42 处），不设限。
 # 格式：`方向|文件名|import 说明符`（文件名取 basename，说明符取 import 语句里的原串）。
-R6_ALLOW="editor->ipc|longformViews.ts|../ipc/commands
+#
+# v0.12.18 B7a：分两栏——
+#   · R6_ALLOW_VALUE：值依赖（运行时真的用到对方的值）。**只减不增**；清零需要搬模块
+#     （`NARROW_MAX` / `motionMs` / `errorText` / `renderMermaidSvg` / `assetUrl` 等），
+#     按 hardening §6 停止规则不在补丁里做，登记为 debt C43。
+#   · R6_ALLOW_TYPE：类型依赖（`import type` / `export type`），编译期擦除、无运行时耦合。
+R6_ALLOW_VALUE="editor->ipc|longformViews.ts|../ipc/commands
 editor->ipc|linkCompletion.ts|../ipc/commands
-editor->ipc|linkCompletion.ts|../ipc/bindings/LinkCandidate
-editor->ipc|linkViews.ts|../ipc/bindings/LinkKind
-editor->ipc|ir.ts|../ipc/bindings/ConstructId
 editor->shell|longformViews.ts|../shell/breakpoints
 editor->shell|DocEditor.tsx|../shell/motion
+shell->editor|ViewPane.tsx|../editor/autosave
+ipc->editor|exportAssets.ts|../editor/renderMermaid"
+R6_ALLOW_TYPE="editor->ipc|linkCompletion.ts|../ipc/bindings/LinkCandidate
+editor->ipc|linkViews.ts|../ipc/bindings/LinkKind
+editor->ipc|ir.ts|../ipc/bindings/ConstructId
 shell->editor|navigation.ts|../editor/autosave
 shell->editor|useDocumentSession.ts|../editor/autosave
-shell->editor|ViewPane.tsx|../editor/autosave
-ipc->editor|exportAssets.ts|../editor/renderMermaid
 shell->editor|danglingRefresh.ts|../editor/linkViews
 shell->editor|linkRefs.ts|../editor/linkViews"
 
 # 把 `$dir/<from>` 里指向 `$to` 的 import 逐条比对登记表；未登记的计入 violations。
+# v0.12.18 B7a：匹配面从「双引号相对路径的 `from`」扩到单引号、动态 `import("…")`、
+# 无绑定 side-effect import 与 re-export（`export … from "…"` 仍含 `from`）。
 check_layers() {
   local dir="$1"
-  local pair from to hits line f mod key
+  local pair from to hits line f rest mod cand key type_only q
+  # 引号字符集放进变量：未加引号的 `case` 模式里写 `[\"']` 会让 `'` 开启单引号串
+  # （v0.12.18 B7a 首版即因此报 `syntax error near unexpected token '>'`）。
+  q="\"'"
   for pair in editor:ipc editor:shell shell:editor ipc:editor ipc:shell; do
     from="${pair%%:*}"
     to="${pair##*:}"
     [ -d "$dir/$from" ] || continue
     # 测试文件豁免：层级规则管的是**生产**依赖方向，而测试要引用被测模块的类型
     # （`shell/__tests__/navigation.test.ts` 需要 `editor/autosave` 的 `SaveCoordinator`）。
-    hits="$(grep -rnE "from \"(\.\.?/)*${to}/" "$dir/$from" --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ || true)"
+    hits="$(grep -rnE "(from|import)[[:space:]]*\(?[[:space:]]*[\"'](\.\.?/)*${to}/" "$dir/$from" --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ || true)"
     [ -z "$hits" ] && continue
     while IFS= read -r line; do
       [ -z "$line" ] && continue
       f="${line%%:*}"
-      mod="$(printf '%s' "$line" | sed -n 's/.*from "\([^"]*\)".*/\1/p')"
+      rest="${line#*:*:}"
+      # 取本行第一个**含 `${to}/`** 的引号串（说明符）。用参数展开逐个引号串扫，
+      # 不用 sed——说明符里含 `/`，与 `s/…/…/` 分隔符冲突（v0.12.18 B7a 首版即栽在这里）。
+      mod=""
+      cand="$rest"
+      while [ -n "$cand" ]; do
+        case "$cand" in
+          *[$q]*) ;;
+          *) break ;;
+        esac
+        cand="${cand#*[$q]}"
+        mod="${cand%%[$q]*}"
+        case "$mod" in
+          *"${to}/"*) break ;;
+        esac
+        mod=""
+        cand="${cand#*[$q]}"
+      done
       [ -z "$mod" ] && continue
       key="${from}->${to}|$(basename "$f")|${mod}"
-      if ! printf '%s\n' "$R6_ALLOW" | grep -qxF "$key"; then
-        report "R6 未登记的跨层 import（${from} → ${to}）：${f}" "$line"
-        violations=$((violations + 1))
+      type_only=0
+      case "$rest" in
+        *"import type "* | *"export type "*) type_only=1 ;;
+      esac
+      if [ "$type_only" -eq 1 ]; then
+        printf '%s\n' "$R6_ALLOW_TYPE" | grep -qxF "$key" && continue
+        report "R6 未登记的跨层**类型** import（${from} → ${to}）：${f}" "$line"
+      else
+        printf '%s\n' "$R6_ALLOW_VALUE" | grep -qxF "$key" && continue
+        report "R6 未登记的跨层**值** import（${from} → ${to}）：${f}" "$line"
       fi
+      violations=$((violations + 1))
     done <<EOF
 $hits
 EOF
@@ -140,6 +183,74 @@ EOF
   done <<EOF
 $hits
 EOF
+}
+
+# R7 导入点断言（v0.12.18 B7a / debt G19）。
+#
+# 原判据只匹配三种**调用串**（`gfmParser.parse(` / `syntaxTree(` / `ensureSyntaxTree(`），
+# 别名写法（`const p = gfmParser.parse; p(x)`）与「从 markdownParser 导入但换个名字调用」
+# 都能绕过。改为按导入点 + 标识符断言：
+#   · 生产代码里只有唯一 IR 构建器 `editor/ir.ts` 可从 `markdownParser` 导入
+#     （`editor/markdownParser.ts` 是定义处本身）；
+#   · `gfmParser` 标识符不得出现在其它生产文件（测试文件豁免）。
+# `blockScan.ts` 此前为取 `ReturnType<typeof gfmParser.parse>` 而导入 `gfmParser`，
+# 已改为从 `ir.ts` 导入 `ParseTree` 类型。
+check_parser_imports() {
+  local dir="$1"
+  local hits line f rel rest code
+  # 注释行不算：`gfmParser` / `markdownParser` 常出现在说明性注释里（blockIds.ts:36、
+  # linkHover.ts:23 等），断言的是**代码**里的导入点与标识符。
+  strip_comment() { # strip_comment <file:line:content> → stdout 代码部分
+    local raw="${1#*:*:}" trimmed
+    trimmed="${raw#"${raw%%[![:space:]]*}"}"
+    case "$trimmed" in
+      //* | \** | /\**) printf '' ;;
+      *) printf '%s' "${raw%%//*}" ;;
+    esac
+  }
+  hits="$(grep -rnE "(from|import)[[:space:]]*\(?[[:space:]]*[\"'][^\"']*markdownParser[\"']" "$dir" \
+    --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ || true)"
+  if [ -n "$hits" ]; then
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      f="${line%%:*}"
+      rel="${f#"$dir"/}"
+      code="$(strip_comment "$line")"
+      [ -n "$code" ] || continue
+      case "$code" in
+        *markdownParser*) ;;
+        *) continue ;;
+      esac
+      if [ "$rel" != "$R7_IR_BUILDER" ] && [ "$rel" != "editor/markdownParser.ts" ]; then
+        report "R7 markdownParser 导入点未登记（只有唯一 IR 构建器 ${R7_IR_BUILDER} 可导入）：${f}" "$line"
+        violations=$((violations + 1))
+      fi
+    done <<EOF
+$hits
+EOF
+  fi
+
+  hits="$(grep -rnE "\bgfmParser\b" "$dir" \
+    --include='*.ts' --include='*.tsx' --exclude-dir=__tests__ || true)"
+  if [ -n "$hits" ]; then
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      f="${line%%:*}"
+      rel="${f#"$dir"/}"
+      code="$(strip_comment "$line")"
+      [ -n "$code" ] || continue
+      case "$code" in
+        *gfmParser*) ;;
+        *) continue ;;
+      esac
+      if [ "$rel" != "$R7_IR_BUILDER" ] && [ "$rel" != "editor/markdownParser.ts" ]; then
+        report "R7 gfmParser 标识符只允许出现在唯一 IR 构建器与定义处（别名绕过）：${f}" "$line"
+        violations=$((violations + 1))
+      fi
+    done <<EOF
+$hits
+EOF
+  fi
 }
 
 # R8 测试钩子单一出口（v0.12.12 / B5-G，debt G22）。
@@ -214,12 +325,16 @@ check_dir() {
   #   shell/bundledFonts.ts  —— 随包字体注册（resourceDir → 绝对路径 → convertFileSrc；
   #                            v0.11.4 登记。api/path 是文件系统路径 API，此前不在
   #                            R4 的正则里，等于未登记也能静默通过——本条把它收进来）
+  #   ipc/commands.ts        —— 唯一 invoke 入口 + convertFileSrc 封装（v0.12.18 B7a）
+  #   ipc/testHooks.ts       —— 测试钩子 invoke（v0.12.18 B7a）
+  #   ipc/events.ts          —— 唯一 listen 入口（v0.12.18 B7a）
+  # v0.12.18 B7a（debt G19）：正则补 `api/core` 与 `api/event`，并覆盖动态 import。
   while IFS= read -r f; do
     [ -z "$f" ] && continue
     case "$f" in
-      "$dir/App.tsx"|"$dir/shell/appMenu.ts"|"$dir/shell/ExportDialog.tsx"|"$dir/shell/bundledFonts.ts") continue ;;
+      "$dir/App.tsx"|"$dir/shell/appMenu.ts"|"$dir/shell/ExportDialog.tsx"|"$dir/shell/bundledFonts.ts"|"$dir/ipc/commands.ts"|"$dir/ipc/testHooks.ts"|"$dir/ipc/events.ts") continue ;;
     esac
-    hits=$(grep -n -E "from [\"']@tauri-apps/(api/(window|menu|path)|plugin-dialog)" "${f}" || true)
+    hits=$(grep -n -E "(from[[:space:]]+|import[[:space:]]*\()[\"']@tauri-apps/(api/(window|menu|path|core|event)|plugin-dialog)" "${f}" || true)
     if [ -n "$hits" ]; then
       report "R4 Tauri 平台 API 未登记：${f}" "$hits"
       violations=$((violations + 1))
@@ -228,6 +343,7 @@ check_dir() {
 
   check_layers "$dir"
   check_parse_entries "$dir"
+  check_parser_imports "$dir"
   check_test_hooks "$dir"
 
   if [ "$violations" -gt 0 ]; then
@@ -317,6 +433,23 @@ self_test() {
   echo 'import { resourceDir } from "@tauri-apps/api/path"' >"$tmp/r4ok/shell/bundledFonts.ts"
   expect_pass "R4 已登记入口放行" "$tmp/r4ok"
 
+  # v0.12.18 B7a（debt G19）：api/core 与 api/event 此前不在 R4 正则里，等于未登记也能通过。
+  mkdir -p "$tmp/r4core/shell"
+  echo 'import { convertFileSrc } from "@tauri-apps/api/core"' >"$tmp/r4core/shell/x.ts"
+  expect_fail "R4 api/core 未登记被拦截" "$tmp/r4core"
+
+  mkdir -p "$tmp/r4event/shell"
+  echo 'import { listen } from "@tauri-apps/api/event"' >"$tmp/r4event/shell/x.ts"
+  expect_fail "R4 api/event 未登记被拦截" "$tmp/r4event"
+
+  mkdir -p "$tmp/r4coreok/ipc"
+  echo 'import { invoke } from "@tauri-apps/api/core"' >"$tmp/r4coreok/ipc/commands.ts"
+  expect_pass "R4 ipc/commands.ts 登记放行" "$tmp/r4coreok"
+
+  mkdir -p "$tmp/r4dyn/shell"
+  echo 'const m = await import("@tauri-apps/api/core");' >"$tmp/r4dyn/shell/x.ts"
+  expect_fail "R4 动态 import 平台 API 未登记被拦截" "$tmp/r4dyn"
+
   mkdir -p "$tmp/core-bad"
   echo 'use reqwest::Client;' >"$tmp/core-bad/a.rs"
   if check_core "$tmp/core-bad" >/dev/null 2>&1; then
@@ -346,6 +479,32 @@ self_test() {
   mkdir -p "$tmp/r6shell/shell"
   echo 'import { errorText } from "../editor/autosave";' >"$tmp/r6shell/shell/NotRegistered.tsx"
   expect_fail "R6 shell→editor 未登记" "$tmp/r6shell"
+
+  # v0.12.18 B7a（debt G19）：单引号 / 动态 import / re-export 此前都绕得过「双引号 from」判据；
+  # 值依赖与类型依赖分栏后，两张表不得互相命中。
+  mkdir -p "$tmp/r6sq/editor"
+  printf "import { x } from '../ipc/commands';\n" >"$tmp/r6sq/editor/brandNew.ts"
+  expect_fail "R6 单引号未登记跨层 import" "$tmp/r6sq"
+
+  mkdir -p "$tmp/r6dyn/editor"
+  printf 'const m = await import("../ipc/commands");\n' >"$tmp/r6dyn/editor/brandNew.ts"
+  expect_fail "R6 动态 import 未登记跨层 import" "$tmp/r6dyn"
+
+  mkdir -p "$tmp/r6reexport/editor"
+  printf 'export { x } from "../ipc/commands";\n' >"$tmp/r6reexport/editor/brandNew.ts"
+  expect_fail "R6 re-export 未登记跨层 import" "$tmp/r6reexport"
+
+  mkdir -p "$tmp/r6type/editor"
+  printf 'import type { X } from "../ipc/commands";\n' >"$tmp/r6type/editor/brandNew.ts"
+  expect_fail "R6 未登记的类型 import" "$tmp/r6type"
+
+  mkdir -p "$tmp/r6typeok/shell"
+  printf 'import type { SaveCoordinator } from "../editor/autosave";\n' >"$tmp/r6typeok/shell/navigation.ts"
+  expect_pass "R6 已登记的类型 import 放行" "$tmp/r6typeok"
+
+  mkdir -p "$tmp/r6valuemis/shell"
+  printf 'import { SaveCoordinator } from "../editor/autosave";\n' >"$tmp/r6valuemis/shell/navigation.ts"
+  expect_fail "R6 值 import 不得命中类型登记表" "$tmp/r6valuemis"
 
   mkdir -p "$tmp/r7/editor"
   echo 'const t = gfmParser.parse("x");' >"$tmp/r7/editor/brandNew.ts"
@@ -412,6 +571,24 @@ $R7_IR_BUILDER"
     SELF_FAILED=1
   fi
   R7_ALLOW="$r7_saved"
+
+  # v0.12.18 B7a（debt G19）：导入点与标识符断言——别名写法（`const p = gfmParser.parse`）
+  # 与「换个名字从 markdownParser 导入」此前都绕得过三种调用串判据。
+  mkdir -p "$tmp/r7imp/editor"
+  printf 'import { gfmParser } from "./markdownParser";\nconst p = gfmParser.parse;\nexport const t = p("x");\n' >"$tmp/r7imp/editor/brandNew.ts"
+  expect_fail "R7 markdownParser 导入点 / 别名写法被拦截" "$tmp/r7imp"
+
+  mkdir -p "$tmp/r7comment/editor"
+  printf '// 旧实现调用 gfmParser.parse；现已改消费 IR\nexport const noop = 1;\n' >"$tmp/r7comment/editor/brandNew.ts"
+  expect_pass "R7 注释里的 gfmParser 不算违规" "$tmp/r7comment"
+
+  mkdir -p "$tmp/r7def/editor"
+  printf 'export const gfmParser = baseParser.configure([]);\n' >"$tmp/r7def/editor/markdownParser.ts"
+  expect_pass "R7 定义处（markdownParser.ts）放行" "$tmp/r7def"
+
+  mkdir -p "$tmp/r7typeonly/editor"
+  printf 'import type { ParseTree } from "./ir";\nexport type T = ParseTree;\n' >"$tmp/r7typeonly/editor/blockScan.ts"
+  expect_pass "R7 类型导入 ir.ts 放行" "$tmp/r7typeonly"
 
   # 白名单扩项必须失败（只减不增）
   mkdir -p "$tmp/r7expand/editor"
