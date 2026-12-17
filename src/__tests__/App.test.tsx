@@ -858,15 +858,13 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.click(rail!.querySelector("[data-chrome-palette]")!);
     expect(await screen.findByLabelText("命令过滤")).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
-    // v0.12.18 B7a（debt A76 ②）：关闭命令面板走退场动画，CPU 争用下 1s 默认死线偶发不够
-    // （v0.12.16 一次发布门实测 Escape 关闭的 waitFor 未通过）。判据不变，只把死线放宽到 5s。
-    await waitFor(() => expect(screen.queryByLabelText("命令过滤")).toBeNull(), { timeout: 5000 });
+    // v0.12.18 B7a 复核（debt A76 ②）：Escape 是同步状态迁移（App 立刻卸载浮层），
+    // 直接断言 DOM；不再用墙钟 waitFor 等 5s 兜底。
+    expect(screen.queryByLabelText("命令过滤")).toBeNull();
 
     fireEvent.click(rail!.querySelector("[data-chrome-export]")!);
-    await waitFor(() =>
-      expect(document.getElementById("export-dialog-title")).toBeTruthy(),
-      { timeout: 5000 },
-    );
+    // 同理：rail click 同步打开导出浮层，直接断言。
+    expect(document.getElementById("export-dialog-title")).toBeTruthy();
   });
 
   it("无文档时右缘导出按钮禁用并提示先打开文档", async () => {

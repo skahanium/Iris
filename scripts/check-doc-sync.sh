@@ -557,12 +557,24 @@ elif "阶段收口不构成 v1.0.0 准入" not in agents.read_text(encoding="utf
 FORBIDDEN = (
     (r"v1\.0\.0\s*(?:待开|进行中)", "「v1.0.0 待开 / 进行中」"),
     (r"终点是 v1\.0\.0", "「终点是 v1.0.0」"),
-    (r"(?<![以不])进入 v1\.0\.0", "「进入 v1.0.0」"),
+    # 放过「不以 / 不 / 不得 / 不能 / 不再 / 无需 / 无须 / 禁止 / 不要进入」这类
+    # 否定式；只拦把阶段进度正面绑定到 v1.0.0 的措辞。
+    (r"(?<!以)(?<!不)(?<!不得)(?<!不能)(?<!不再)(?<!无需)(?<!无须)(?<!禁止)(?<!不要)进入 v1\.0\.0", "「进入 v1.0.0」"),
 )
-for rel in ("README.md", "docs/README.md", "docs/roadmap.md"):
-    p = root / rel
-    if not p.is_file():
+
+# 扫描面：除 decisions.md（ADR-0053 定义并列举禁止措辞、历史 ADR 行）与 debt.md
+# （G24 复述禁止措辞）及 evidence/（历史证据）外的全部活文档；新增 docs/*.md
+# 自动纳入。v0.12.18 B7a 复核修复：此前只扫 3 个文件，m5/platforms/spec 等写回
+# 「v1.0.0 待开」不会被抓。
+SCAN = [root / "README.md", root / "THIRD_PARTY_LICENSES.md", root / "AGENTS.md"]
+SCAN += [p for p in (root / "docs").glob("*.md") if p.name not in {"decisions.md", "debt.md"}]
+SCAN += [root / "docs/design/README.md"] + sorted((root / "docs/m5").glob("*.md"))
+seen = set()
+for p in SCAN:
+    if p in seen or not p.is_file():
         continue
+    seen.add(p)
+    rel = p.relative_to(root).as_posix()
     text = p.read_text(encoding="utf-8")
     for pat, label in FORBIDDEN:
         m = re.search(pat, text)
@@ -570,7 +582,21 @@ for rel in ("README.md", "docs/README.md", "docs/roadmap.md"):
             line = text.count("\n", 0, m.start()) + 1
             problems.append(f"{rel}:{line} 出现把阶段进度绑定到 v1.0.0 的措辞 {label}")
 
-print(f"v1.0.0 与阶段序列解绑：{len(rows)} 行 v1.0.0 / 2 个 §2 标题已核对（规则 28）", file=sys.stderr)
+# platforms.md 的「发布门槛」列不得写回版本号（v0.12.18 B7a 复核修复）。
+platforms = root / "docs/platforms.md"
+if platforms.is_file():
+    for i, line in enumerate(platforms.read_text(encoding="utf-8").splitlines(), 1):
+        if re.match(r"^\|\s*(macOS|Windows)\s*\|", line):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) >= 5 and "未立项" not in cells[4]:
+                problems.append(
+                    f"docs/platforms.md:{i} 平台「{cells[0]}」的发布门槛列未标「未立项」：{line}"
+                )
+
+print(
+    f"v1.0.0 与阶段序列解绑：{len(rows)} 行 v1.0.0 / 2 个 §2 标题 / {len(seen)} 个文档 / 平台门槛已核对（规则 28）",
+    file=sys.stderr,
+)
 for p in problems:
     print(p)
 sys.exit(1 if problems else 0)
@@ -1275,6 +1301,21 @@ MD
   printf '\n| v0.12.0 | M5 | 终点 v0.12.4，不以进入 v1.0.0 为目标 |\n' >>"$tmp/docs/roadmap.md"
   FAILED=0; check_v1_decoupling "$tmp" || true
   if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28 历史否定式放行"; else echo "自检失败：规则 28 历史否定式被误拦" >&2; exit 1; fi
+  reset_tree "$tmp"
+  # 正向：另一类否定式「不得进入 / 禁止进入」同样放行（B7a 复核修复）
+  printf '\n- 未立项前不得进入 v1.0.0；本阶段只做文档解绑。\n' >>"$tmp/docs/README.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28「不得进入」否定式放行"; else echo "自检失败：规则 28「不得进入」否定式被误拦" >&2; exit 1; fi
+  reset_tree "$tmp"
+  # 负向 5：扫描面扩面后，当前里程碑 plan 写回绑定措辞要被拦截
+  printf '\n下一站：v1.0.0 待开。\n' >>"$tmp/$CURRENT_MILESTONE_DIR/plan.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28 m5/plan.md 写回绑定措辞被拦截"; else echo "自检失败：规则 28 m5/plan.md 写回绑定措辞未被拦截" >&2; exit 1; fi
+  reset_tree "$tmp"
+  # 负向 6：platforms 发布门槛列写回版本号要被拦截
+  printf '%s\n' '# platforms' '' '| 平台 | 架构 | 最低版本 | 等级 | 发布门槛 | WebView | 安装包 | 签名 |' '|---|---|---|---|---|---|---|---|' '| macOS | arm64 | 13.0 | 一级 | v1.0 | WKWebView | .dmg | 公证 |' '| Windows | x64 | 10 22H2 | 一级 | 未立项（ADR-0053） | WebView2 | NSIS | 暂不签名 |' >"$tmp/docs/platforms.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28 platforms 发布门槛写回 v1.0 被拦截"; else echo "自检失败：规则 28 platforms 发布门槛写回 v1.0 未被拦截" >&2; exit 1; fi
   reset_tree "$tmp"
 
   # —— 规则 28a/28b/28c：G20 三项机械对拍（v0.12.18 B7a）——

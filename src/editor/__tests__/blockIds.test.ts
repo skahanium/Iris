@@ -3,6 +3,7 @@ import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, redo, undo } from "@codemirror/commands";
 import { gfmParser } from "../markdownParser";
+import { clearEditorModelCache } from "../editorModel";
 import {
   blockIdExtension,
   findTerminalId,
@@ -143,6 +144,8 @@ describe("blockIds 纯函数", () => {
     const after = [lines[0] + "X", ...lines.slice(1)].join("\n\n");
     // v0.12.18 B7a（debt G23 / A76 ①）：墙钟断言改为**确定性计数断言**——一次仲裁只建
     // before / after 两个模型（= 两次 parse），调用次数不随块数增长；机器负载不再影响结果。
+    // 先清 LRU：前一用例的 before/after 内容可能仍在缓存里，命中会让 parse 计数小于 2。
+    clearEditorModelCache();
     const parseSpy = vi.spyOn(gfmParser, "parse");
     try {
       const result = reconcileAfterEdit(before, after);

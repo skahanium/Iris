@@ -48,6 +48,11 @@ export interface EditorModel extends DialectStructure {
 
 const cache: { key: string; value: EditorModel }[] = [];
 
+/** 测试用：清空模型 LRU，避免跨用例命中缓存影响 parse 调用计数断言。 */
+export function clearEditorModelCache(): void {
+  cache.length = 0;
+}
+
 export function buildEditorModel(source: string): EditorModel {
   for (const entry of cache) if (entry.key === source) return entry.value;
   const value = buildEditorModelUncached(source);
