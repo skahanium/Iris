@@ -64,7 +64,7 @@ export function mockIpcSource(platform = "darwin") {
     "文献/知识图谱.md": "---\\ntype: source\\ntitle: 知识图谱\\nyear: 2019\\nrating: 4.5\\nstatus: 待读\\ntags: [图, 知识]\\n---\\n\\n# 知识图谱\\n\\n图结构知识表示。参见 [[注意力机制]]。\\n",
     "文献/强化学习基础.md": "---\\ntype: source\\ntitle: 强化学习基础\\nyear: 2015\\nrating: 4\\nstatus: 在读\\ntags: [强化]\\n---\\n\\n# 强化学习基础\\n\\nMDP 与策略梯度。\\n",
     "我的笔记/长上下文方法综述.md": "# 长上下文方法综述\\n\\n这是一篇较长的笔记。\\n\\n## 背景\\n\\n上下文窗口的扩展方法。\\n",
-    "文献库.md": "---\\ntype: view\\nlayout: table\\nfolder: 文献\\nrow_type: source\\nwhere: type = \\"source\\" and rating >= 4\\nsort: rating desc, title asc\\ncolumns: [title, authors, year, rating, status, tags]\\n---\\n\\n评分 ≥4 的文献。\\n",
+    "文献库.md": "---\\ntype: view\\nname: 文献库\\nlayout: table\\nfolder: 文献\\nrow_type: source\\n---\\n\\n# 文献库\\n\\n\`\`\`iris\\nwhere: type = \\"source\\" and rating >= 4\\nsort: rating desc, title asc\\ncolumns: [title, authors, year, rating, status, tags]\\n\`\`\`\\n\\n评分 ≥4 的文献。\\n",
   };
   const outline = (path) => {
     const items = [];
@@ -304,6 +304,26 @@ export function mockIpcSource(platform = "darwin") {
       errors: [],
       warnings: [],
       truncated: false,
+    }),
+    // v0.12.15 / B6b：视图笔记模型（与 view_query 同源）
+    view_note_model: () => ({
+      name: "文献库",
+      layout: MODE === "board" ? "board" : "table",
+      folder: "文献",
+      row_type: "source",
+      iris: {
+        query:
+          'where: type = "source" and rating >= 4\\nsort: rating desc, title asc\\ncolumns: [title, authors, year, rating, status, tags]',
+        start_line: 9,
+        end_line: 13,
+      },
+      explanation: "评分 ≥4 的文献。",
+      sort: [
+        ["rating", true],
+        ["title", false],
+      ],
+      errors: [],
+      warnings: [],
     }),
     view_state_get: () => ({ version: 1, views: {} }),
     outline: (a) => outline(a.doc),

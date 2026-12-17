@@ -96,6 +96,7 @@
 | `export_assets_get` | doc | 导出待预渲染资源清单（mermaid 围栏：key + 源码） | M3 S0 |
 | `view_query` | viewPath | 单视图查询（行/列/结构化错误与警告）；非视图 `NOT_FOUND` | M2 S2 |
 | `view_state_get` | — | 视图本地状态（`.iris/view_state.json`；坏文件回默认） | M2 S3 |
+| `view_note_model` | viewPath | 视图笔记模型：frontmatter 键集 + `iris` 块源码/行号 + 说明文字 + 解析后 `sort`；非视图 `NOT_FOUND`（ADR-0043 决定 7 的 `view.note_model`，只读 IPC 命名按本表惯例） | M5.5 B6b |
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
 | `command_list` | context? | 可用命令清单（按 `when` 谓词过滤；可见性不约束宿主） | M0 |
 | `command_execute` | id, params, context? | **唯一写通道**：执行注册表命令，返回 `{ok, code, value}` 封套 | M0 |
@@ -258,6 +259,19 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 - 参数：无。
 - 返回：同 `view.state` 的 store 形状；文件缺失/坏 JSON 回默认空状态，不报错。
 - 错误：`VAULT_NOT_FOUND`。
+
+### `view_note_model`（只读 IPC · M5.5 B6b · 已实现）
+
+- 状态：兑现 [decisions.md](decisions.md) ADR-0043 决定 7（`view.note_model`）；外壳不再自行扫描视图笔记（`src/shell/viewNote.ts` 的手写解析已删）。
+- 参数：`viewPath: string`（vault 相对 `.md`）。
+- 返回：`{name, layout, folder, row_type, iris: {query, start_line, end_line} | null, explanation, sort: Array<[字段, 是否降序]>, errors, warnings}`（字段与 `src/ipc/bindings/ViewNoteModel.ts` 逐字对应）。
+  - `name`：frontmatter 无 `name` 键时为空串（工具行标题仍以 `view_query.name` 为准，本字段只供外壳做视图笔记自身展示）。
+  - `iris` 来自内核 `syntax::iris::scan`（唯一实现）：`~~~`/反引号、散 info、顶层判定与 A60 已知残余同口径；**缺块/多块/未闭合时整体为 `null`** 且 `errors` 非空（不取第一块、不返回半截块）。`start_line` / `end_line` 为视图笔记全文 **1-based 绝对行号**，分别指向开栏行与闭栏行（`query` 不含围栏行）。
+  - `explanation`：去 frontmatter、去 `iris` 块（含围栏行）、去开头 H1 后的正文（trim）；其它围栏是正文的一部分，不剥。
+  - `sort` = 内核 `Query.sort`（解析成功才有值；`errors` 非空时为空数组）——外壳 `fileSort` 的唯一来源。
+  - `errors` / `warnings` 口径同 `view_query`（结构化错误不清 IPC 成功）。
+- 错误：`NOT_FOUND`（非 `type: view` 且正文无 `iris` 块；疑似视图照常返回带 `errors` 的模型）、`INVALID_PARAMS`（空路径/非 `.md`）、`VAULT_NOT_FOUND`、`IO`。纯文件读，不依赖索引句柄。
+- 与 `view_query` 的关系：同一 `parse_view_note` 的两个只读投影——`view_query` 产行集，`view_note_model` 产笔记结构；两者 `errors` 一致。
 
 ### `tag:` 文件树过滤（宿主能力 · M2 S4 · 已实现；v0.11.19 起在统一搜索浮层）
 

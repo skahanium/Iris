@@ -445,6 +445,92 @@ fn unzip_entry(docx: &Path, entry: &str) -> String {
 }
 
 /// docx 文本层：`word/document.xml` + `word/footnotes.xml` 去标签 + 实体还原。
+/// C32（v0.12.15 / B6b）：视图笔记导出金样——`iris` 块退化为代码块（spec §2.8）、说明
+/// 文字照常、frontmatter 作为元数据（`type: view` 的键集不进正文）。只对拍 typst 源与
+/// docx 文本层两件；**不进** PDF 三件套与 accept 脚本基线（无 mermaid / 图片 / 脚注）。
+#[test]
+fn golden_view_note_two_outputs() {
+    require_deps();
+    let golden = repo_root().join("tests/golden/m3-export");
+    let fixture = fs::read_to_string(golden.join("fixture-view.md")).unwrap();
+    let root = golden.clone();
+    let out_dir = temp_dir("golden-view");
+    fs::create_dir_all(&out_dir).unwrap();
+    let expected = golden.join("expected");
+    let update = std::env::var("IRIS_UPDATE_GOLDEN").is_ok();
+    let assets: Vec<ExportAsset> = Vec::new();
+    let res = temp_dir("golden-view-res");
+    fs::create_dir_all(&res).unwrap();
+
+    export_typst_to(
+        &pandoc(),
+        &root,
+        "fixture-view.md",
+        &fixture,
+        &out_dir.join("fixture-view.typst"),
+        ExportInputs {
+            assets: &assets,
+            resource_dir: &res,
+            numbering: false,
+        },
+    )
+    .unwrap();
+    export_docx_to(
+        &pandoc(),
+        &root,
+        "fixture-view.md",
+        &fixture,
+        &out_dir.join("fixture-view.docx"),
+        ExportInputs {
+            assets: &assets,
+            resource_dir: &res,
+            numbering: false,
+        },
+    )
+    .unwrap();
+
+    if update {
+        for f in ["fixture-view.typst", "fixture-view.docx"] {
+            fs::copy(out_dir.join(f), expected.join(f)).unwrap();
+        }
+        fs::write(
+            expected.join("fixture-view.docx.txt"),
+            docx_text_layer(&out_dir.join("fixture-view.docx")),
+        )
+        .unwrap();
+        eprintln!(
+            "视图笔记导出金样已更新（人工复核后再提交）：{}",
+            expected.display()
+        );
+        return;
+    }
+
+    let want = fs::read_to_string(expected.join("fixture-view.typst"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let got = fs::read_to_string(out_dir.join("fixture-view.typst"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(want, got, "视图笔记 Typst 源与黄金样例不一致");
+    let want_txt = fs::read_to_string(expected.join("fixture-view.docx.txt")).unwrap();
+    assert_eq!(
+        want_txt,
+        docx_text_layer(&out_dir.join("fixture-view.docx")),
+        "视图笔记 docx 文本层与黄金样例不一致"
+    );
+
+    // 结构断言：iris 块以代码块形态进入产物（raw 块），而不是被执行 / 被剥离。
+    assert!(
+        got.contains("where: type = \"source\" and rating >= 4"),
+        "iris 查询源码必须进入 typst 产物"
+    );
+    assert!(got.contains("评分 ≥4 的文献。"), "说明文字必须照常导出");
+    assert!(
+        !got.contains("row_type: source"),
+        "frontmatter 键集不得进入正文"
+    );
+}
+
 fn docx_text_layer(docx: &Path) -> String {
     let mut text = String::new();
     for entry in ["word/document.xml", "word/footnotes.xml"] {

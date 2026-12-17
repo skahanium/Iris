@@ -164,6 +164,32 @@ struct TransactionCase {
     /// trailer 段落必须被两侧同时移出块表（v0.11.4 起语料显式声明；缺省 false）。
     #[serde(default)]
     trailer_paragraph_removed: bool,
+    /// 块边界对拍（v0.12.15 / C31）：期望输出里的块种类与 0-based 行区间（含首尾）。
+    /// 两侧读同一字段——内核 `parse_doc(expected).blocks` 与编辑器 `scanBlocks(expected).blocks`
+    /// 必须逐块一致（列表项按内核 `visit_item` 分段口径）。
+    #[serde(default)]
+    expected_blocks: Vec<BlockSpan>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BlockSpan {
+    kind: String,
+    start_line: usize,
+    end_line: usize,
+}
+
+fn kind_name(kind: BlockKind) -> &'static str {
+    match kind {
+        BlockKind::Heading => "heading",
+        BlockKind::Paragraph => "paragraph",
+        BlockKind::QuoteParagraph => "quote_paragraph",
+        BlockKind::ListItem => "list_item",
+        BlockKind::Code => "code",
+        BlockKind::Math => "math",
+        BlockKind::Table => "table",
+        BlockKind::Html => "html",
+        BlockKind::Footnote => "footnote",
+    }
 }
 
 /// R1 无头事务语料（AGENTS 规则 6）：编辑器仲裁的期望输出必须能被 Rust
@@ -208,6 +234,31 @@ fn block_id_transaction_corpus_is_parser_consistent() {
         }
         if !case.expected.is_empty() {
             assert!(!parsed.blocks.is_empty(), "{}：期望输出无块", case.name);
+        }
+        // 块边界对拍（v0.12.15 / C31）：种类 + 0-based 行区间（闭区间，按字节→行换算）。
+        if !case.expected_blocks.is_empty() {
+            let src = &case.expected;
+            let starts: Vec<usize> = std::iter::once(0)
+                .chain(src.match_indices('\n').map(|(i, _)| i + 1))
+                .collect();
+            let line_of = |b: usize| starts.iter().rposition(|&s| s <= b).unwrap();
+            let got: Vec<(String, usize, usize)> = parsed
+                .blocks
+                .iter()
+                .map(|b| {
+                    (
+                        kind_name(b.kind).to_string(),
+                        line_of(b.start_byte),
+                        line_of(b.end_byte.saturating_sub(1).max(b.start_byte)),
+                    )
+                })
+                .collect();
+            let want: Vec<(String, usize, usize)> = case
+                .expected_blocks
+                .iter()
+                .map(|e| (e.kind.clone(), e.start_line, e.end_line))
+                .collect();
+            assert_eq!(got, want, "{}：块边界与语料不符", case.name);
         }
 
         // 块归属对拍（v0.11.4，AGENTS 铁律 6）：内核把非文本块之后独立成行的 `^id`

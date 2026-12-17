@@ -1374,6 +1374,21 @@ impl Session {
     }
 
     /// 视图查询所需的最小状态：索引句柄与 vault 根（v0.4.1 锁外求值）。
+    ///
+    /// `view_note_model` 的最小状态：只要 vault 根（纯文件读，不要求索引可用）。
+    pub fn view_note_root(&self) -> Result<String, CoreError> {
+        Ok(self.vault()?.root_string())
+    }
+
+    /// 视图笔记模型（v0.12.15 / B6b，ADR-0043 决定 7）：与 `view_query` 同级的只读入口。
+    pub fn view_note_model(
+        &self,
+        view_path: &str,
+    ) -> Result<crate::view::ViewNoteModel, CoreError> {
+        let root = self.view_note_root()?;
+        view_note_model_with(&root, view_path)
+    }
+
     pub fn view_query_parts(&self) -> Result<(Arc<Mutex<Indexer>>, String), CoreError> {
         let index = self.index()?;
         let root = self.vault()?.root_string();
@@ -1522,11 +1537,12 @@ impl Session {
 ///
 /// 只依赖索引句柄与 vault 根：读视图笔记走 `vault::read_doc`（自由函数），
 /// 注册表按 root 重新装载，行集按查询的必要条件收窄装配。
-pub fn view_query_with(
-    index: &Arc<Mutex<Indexer>>,
-    root: &str,
-    view_path: &str,
-) -> Result<crate::view::ViewQueryResult, CoreError> {
+/// 读视图笔记并判定准入（`view_query_with` / `view_note_model_with` 共用，v0.12.15 / B6b）。
+///
+/// 路径校验、读盘错误映射、非视图 `NOT_FOUND`、疑似视图放行四处**必须**只有一个实现：
+/// 两个只读投影（行集 / 笔记结构）的准入语义与 `errors` 口径不允许分叉。
+/// 返回 `(全文, 是否疑似视图)`。
+fn read_view_note(root: &str, view_path: &str) -> Result<(String, bool), CoreError> {
     if view_path.trim().is_empty() || !view_path.ends_with(".md") {
         return Err(CoreError::InvalidParams);
     }
@@ -1535,7 +1551,6 @@ pub fn view_query_with(
         CoreError::InvalidPath => CoreError::InvalidParams,
         other => other,
     })?;
-    let (spec, mut errors, mut warnings) = crate::view::parse_view_note(&doc.text);
     if !crate::view::is_view_note(&doc.text) {
         // 疑似视图（spec v0.31）：frontmatter 无法解析但正文含 `iris` 块时，返回结构化
         // `errors`（行集为空）而不是 `NOT_FOUND`——否则用户只会看到「视图不存在」，
@@ -1548,10 +1563,38 @@ pub fn view_query_with(
         if !(fm_broken && has_iris) {
             return Err(CoreError::NotFound);
         }
-        if errors.is_empty() {
-            errors.push("frontmatter 无法解析，无法确认 `type: view`".to_string());
-        }
+        return Ok((doc.text, true));
     }
+    Ok((doc.text, false))
+}
+
+/// 疑似视图时保证 `errors` 里有可读原因（与 `view_query` 同一句文案，v0.12.15 / B6b）。
+fn ensure_suspected_error(errors: &mut Vec<String>, suspected: bool) {
+    if suspected && errors.is_empty() {
+        errors.push("frontmatter 无法解析，无法确认 `type: view`".to_string());
+    }
+}
+
+/// 只读：视图笔记模型（v0.12.15 / B6b，ADR-0043 决定 7）。纯文件读，不需要索引句柄；
+/// 准入与错误映射走 `read_view_note`，与 `view_query_with` 完全同源。
+pub fn view_note_model_with(
+    root: &str,
+    view_path: &str,
+) -> Result<crate::view::ViewNoteModel, CoreError> {
+    let (text, suspected) = read_view_note(root, view_path)?;
+    let mut model = crate::view::view_note_model(&text);
+    ensure_suspected_error(&mut model.errors, suspected);
+    Ok(model)
+}
+
+pub fn view_query_with(
+    index: &Arc<Mutex<Indexer>>,
+    root: &str,
+    view_path: &str,
+) -> Result<crate::view::ViewQueryResult, CoreError> {
+    let (text, suspected) = read_view_note(root, view_path)?;
+    let (spec, mut errors, mut warnings) = crate::view::parse_view_note(&text);
+    ensure_suspected_error(&mut errors, suspected);
     let narrowing = crate::view::derive_row_narrowing(&spec.query);
     let rows = {
         let mut idx = index

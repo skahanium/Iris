@@ -126,6 +126,35 @@ pub struct ViewQueryResult {
     pub truncated: bool,
 }
 
+/// `view_note_model` 的 `iris` 块（v0.12.15 / B6b）：源码 + 围栏行的绝对行号。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct IrisBlockModel {
+    /// 围栏内源码（不含围栏行）。
+    pub query: String,
+    /// 开栏行（1-based 全文行号）。
+    pub start_line: usize,
+    /// 闭栏行（1-based 全文行号；未闭合时等于开栏行）。
+    pub end_line: usize,
+}
+
+/// `view_note_model` 返回（ADR-0043 决定 7）：视图笔记的结构模型，供外壳渲染
+/// 摘要 / 说明 / 折叠态，不再由外壳自行扫描。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct ViewNoteModel {
+    pub name: String,
+    pub layout: Layout,
+    pub folder: Option<String>,
+    pub row_type: Option<String>,
+    /// `syntax::iris::scan` 的块；缺块/多块/未闭合时为 `None`（`errors` 非空）。
+    pub iris: Option<IrisBlockModel>,
+    /// 去 frontmatter、去 `iris` 块、去开头 H1 后的正文。
+    pub explanation: String,
+    /// 解析后的 `sort` 子句；解析失败为空。
+    pub sort: Vec<(String, bool)>,
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
 /// 行集收窄的「必要条件」（v0.4.1 下推）。
 ///
 /// 只取**顶层 `and` 链**上的字符串等值 / `in` 谓词：它们是行必须满足的条件，
@@ -1050,6 +1079,76 @@ pub fn parse_view_note(text: &str) -> (ViewSpec, Vec<String>, Vec<String>) {
     )
 }
 
+/// 视图笔记模型（v0.12.15 / B6b）：与 `parse_view_note` 共用同一份 frontmatter 与 `iris`
+/// 扫描，另给出块源码 / 行号 / 说明文字。说明文字口径沿用既有外壳行为：去 frontmatter、
+/// 去 `iris` 块（含围栏行）、去开头 H1（视图名已在工具行）；其它围栏是正文，不剥。
+pub fn view_note_model(text: &str) -> ViewNoteModel {
+    let (spec, errors, warnings) = parse_view_note(text);
+    let scan = crate::syntax::iris::scan(text);
+    // frontmatter 之后的正文（`split_frontmatter` 与 parser 同口径）。
+    let body_offset = crate::parser::parse_doc(text).body_offset;
+    let iris = scan.block.as_ref().map(|b| {
+        // 块总行数（含两行围栏）= 区间内换行数 + 1；开栏行 = 内容首行 - 1。
+        let fence_lines = text[b.start_byte..b.end_byte.min(text.len())]
+            .matches('\n')
+            .count();
+        IrisBlockModel {
+            query: b.query.clone(),
+            start_line: b.content_start_line.saturating_sub(1).max(1),
+            end_line: b.content_start_line + fence_lines.saturating_sub(1),
+        }
+    });
+    // 去 iris 块：按字节区间精确切除（闭栏行后的换行一并切除）。
+    let body = &text[body_offset.min(text.len())..];
+    let explanation_src = match scan.block.as_ref() {
+        Some(b) => {
+            let s = b.start_byte.saturating_sub(body_offset).min(body.len());
+            let mut e = b.end_byte.saturating_sub(body_offset).min(body.len());
+            if body[e..].starts_with('\n') {
+                e += 1;
+            }
+            if body[e..].starts_with('\r') {
+                e += 1;
+            }
+            format!("{}{}", &body[..s], &body[e..])
+        }
+        None => body.to_string(),
+    };
+    let explanation = strip_leading_h1(&explanation_src);
+    ViewNoteModel {
+        name: spec.name.unwrap_or_default(),
+        layout: spec.layout,
+        folder: spec.folder,
+        row_type: spec.row_type,
+        iris,
+        explanation,
+        sort: if errors.is_empty() {
+            spec.query.sort.clone()
+        } else {
+            Vec::new()
+        },
+        errors,
+        warnings,
+    }
+}
+
+/// 去掉开头首个 H1（视图名已在工具行，不重复占位）。只看「首个非空行」：是 H1 才去。
+fn strip_leading_h1(body: &str) -> String {
+    let lines: Vec<&str> = body.split('\n').collect();
+    match lines.iter().position(|l| !l.trim().is_empty()) {
+        Some(i) if lines[i].trim_start().starts_with("# ") => {
+            let mut out = String::new();
+            if i > 0 {
+                out.push_str(&lines[..i].join("\n"));
+                out.push('\n');
+            }
+            out.push_str(&lines[i + 1..].join("\n"));
+            out.trim().to_string()
+        }
+        _ => body.trim().to_string(),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 求值（三值逻辑）
 // ---------------------------------------------------------------------------
@@ -1569,6 +1668,73 @@ pub fn result_columns(query: &Query, rows: &[RowOut]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const VIEW: &str = "---\ntype: view\nlayout: table\nfolder: 文献\nrow_type: source\n---\n\n# 文献库\n\n```iris\nwhere: type = \"source\"\nsort: rating desc\n```\n\n评分 ≥4 的文献。\n";
+
+    #[test]
+    fn note_model_exposes_iris_block_explanation_and_sort() {
+        let m = view_note_model(VIEW);
+        assert_eq!(m.name, "");
+        assert_eq!(m.layout, Layout::Table);
+        assert_eq!(m.folder.as_deref(), Some("文献"));
+        assert_eq!(m.row_type.as_deref(), Some("source"));
+        let iris = m.iris.expect("iris block");
+        assert_eq!(iris.query, "where: type = \"source\"\nsort: rating desc");
+        // 行号 1-based 绝对：frontmatter 6 行 + 空行 + H1 + 空行 → 开栏在第 10 行。
+        assert_eq!(iris.start_line, 10, "开栏行 1-based");
+        assert_eq!(iris.end_line, 13, "闭栏行 1-based");
+        assert_eq!(m.explanation, "评分 ≥4 的文献。", "去 H1、去 iris 块");
+        assert_eq!(m.sort, vec![("rating".to_string(), true)]);
+        assert!(m.errors.is_empty());
+    }
+
+    #[test]
+    fn note_model_tilde_fence_and_leading_h1_only() {
+        let m =
+            view_note_model("---\ntype: view\n---\n\n~~~iris\nwhere: a = 1\n~~~\n\n# 标题\n正文");
+        assert!(m.iris.is_some(), "~~~ 是合法围栏");
+        // 口径与 v0.12.14 之前的外壳一致：去 H1 看的是「去块之后」正文的首个非空行。
+        assert_eq!(m.explanation, "正文", "去块后开头若是 H1 则去（既有口径）");
+    }
+
+    #[test]
+    fn note_model_multiple_blocks_is_error_not_first_block() {
+        let m = view_note_model(
+            "---\ntype: view\n---\n```iris\nwhere: a = 1\n```\n说明\n```iris\nwhere: b = 2\n```\n",
+        );
+        assert!(m.iris.is_none(), "多块不取第一块");
+        assert!(!m.errors.is_empty());
+        assert!(m.sort.is_empty());
+    }
+
+    #[test]
+    fn note_model_missing_block_and_empty_block() {
+        let none = view_note_model("---\ntype: view\n---\n只有说明。\n");
+        assert!(none.iris.is_none());
+        assert!(!none.errors.is_empty(), "缺块是结构化错误");
+        assert_eq!(none.explanation, "只有说明。");
+        let empty = view_note_model("---\ntype: view\n---\n```iris\n```\n说明\n");
+        assert!(empty.iris.is_some());
+        assert_eq!(empty.iris.unwrap().query, "");
+        assert!(empty.errors.is_empty(), "空块合法");
+    }
+
+    #[test]
+    fn note_model_other_fences_stay_in_explanation() {
+        let m = view_note_model(
+            "---\ntype: view\n---\n```iris\nwhere: a = 1\n```\n\n```ts\nconst a = 1\n```\n",
+        );
+        assert_eq!(m.explanation, "```ts\nconst a = 1\n```");
+    }
+
+    #[test]
+    fn note_model_query_syntax_error_clears_sort() {
+        let m = view_note_model(
+            "---\ntype: view\n---\n```iris\nsort: rating desc\nwhere: type ==\n```\n",
+        );
+        assert!(!m.errors.is_empty());
+        assert!(m.sort.is_empty(), "解析失败不暴露半截 sort");
+    }
 
     fn fields(pairs: &[(&str, serde_json::Value)]) -> BTreeMap<String, serde_json::Value> {
         pairs
@@ -2591,5 +2757,7 @@ mod tests {
         Layout::export_all_to(&dir).unwrap();
         RowOut::export_all_to(&dir).unwrap();
         ViewQueryResult::export_all_to(&dir).unwrap();
+        ViewNoteModel::export_all_to(&dir).unwrap();
+        IrisBlockModel::export_all_to(&dir).unwrap();
     }
 }

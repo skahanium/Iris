@@ -7,6 +7,8 @@
 ```
 tests/golden/m3-export/
   fixture.md            # 基准文档（feature-complete、自包含；本文件同目录）
+  fixture-view.md       # 视图笔记导出样例（v0.12.15 / C32）：type: view + iris 块 + 说明；
+                        #   iris 块导出为代码块（spec §2.8），frontmatter 键集不进正文
   assets/               # fixture 引用的图片资产（自包含，不跨目录引用 dogfood）
   notes/mha.md          # 跨文档嵌入目标（独占段落 {.embed} → 导出展开）
   res/mermaid.svg       # mermaid 预渲染夹具（真实 SVG；CI 无 WebView 的降级理由）
@@ -17,6 +19,10 @@ tests/golden/m3-export/
     fixture.pdf         # PDF 产物（参考；文本层基线见下）
     fixture.pdf.txt     # PDF 文本层**人工复核记录**（由 accept 脚本 --update 生成；
                         #   抽取依赖 pypdf 版本，**不是门禁判据**）
+    fixture-view.typst     # 视图笔记 Typst 源；逐行 diff（export_pipeline::golden_view_note）
+    fixture-view.docx      # 视图笔记 docx；文本层对拍
+    fixture-view.docx.txt  # 视图笔记 docx 文本层；多行代码块在 docx 里是同段 <w:br/>，
+                           #   文本层抽取不断行（见 debt C41），复核时以 typst 源为准
   README.md             # 本文件
 ```
 

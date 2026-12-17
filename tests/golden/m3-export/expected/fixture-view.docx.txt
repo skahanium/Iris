@@ -1,0 +1,3 @@
+文献库
+where: type = "source" and rating = 4sort: rating desc, title asccolumns: [title, rating]
+评分 ≥4 的文献。视图笔记导出时 iris 块退化为代码块（spec §2.8），说明文字照常。

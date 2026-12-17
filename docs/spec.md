@@ -120,7 +120,8 @@
 - frontmatter 定界：文件首行必须是 `---`，到下一个 `---` 或 `...` 结束；此后的 `---` 是分隔线。无闭合时整篇按正文处理并在索引标错。
 - frontmatter 严格子集：顶层 mapping、字符串键；值为标量或字符串元素的列表（单层 flow/block）。锚点/别名/自定义 tag/多行块读取时保留原文并标记 `unsupported`，写回时拒绝（`INVALID_FRONTMATTER`）。
 - `type` 是普通属性（`view` 为保留值）。
-- 核心保留键：`type / name / layout / folder`；插件自有数据必须置于顶层键 `ext.<pluginId>` 下；`iris.yaml` 的 `types` 与 `dialect` 为核心命名空间。
+- 核心保留键：`type / name / layout / folder / row_type`（`row_type` 为视图专属，与 §2.6 一致；v0.12.15 补齐）；插件自有数据必须置于顶层键 `ext.<pluginId>` 下；`iris.yaml` 的 `types` 与 `dialect` 为核心命名空间。
+- **互引（v0.12.15）**：视图笔记是 frontmatter 的特殊消费者（`type: view` 键集与 `iris` 块见 §2.6，视图笔记模型经只读 IPC `view_note_model` 暴露）；frontmatter 在编辑器折叠为徽记（§3.1）；`title / authors / date` 进入导出产物（§2.8）；本节定界之后的 `---` 是分隔线，表格后紧跟的 `---` 亦然（§2.7.1）。
 - 属性编辑器负责写入、校验、补全；用户无需手敲 YAML。
 - 类型注册表在 vault 根 `iris.yaml`（纯文本、git 版本化）：
 
@@ -194,6 +195,7 @@ columns: [title, authors, year, rating, status]
   - 查询块：正文恰好一个 `iris` 块；缺失或多个 → 结构化查询错误（视图顶部就地显示，不丢笔记）。**空 `iris` 块合法**，等价于无 `where / sort / columns / limit / group`，即列出 vault 内全部非 `view` 的带 frontmatter 笔记。
   - 错误与警告分级：查询语法错误、缺查询块、多查询块、frontmatter 无法解析 → `errors`（返回空行集，`truncated` 清零）；未知 `layout` 回退 `table`、未知子句以外的可降级情形 → `warnings`（行集照常返回，不因警告清空）。行级类型不符进 `rows[i].error`，行保留。结构化错误文案中的行号为**视图笔记全文的 1-based 绝对行号**（非 `iris` 块内相对行号）。
   - **frontmatter 无法解析的笔记不进行集**（含视图笔记自身）：它既不作为行出现，也不进入 `views_list`；`view_query` 对疑似视图（正文含 `iris` 块）返回结构化 `errors` 而非 `NOT_FOUND`。
+- **视图笔记模型（v0.12.15）**：视图笔记的结构（`type: view` 键集、`iris` 块源码与行号、说明文字、解析后 `sort`）经只读 IPC `view_note_model` 暴露（[commands.md](commands.md)）；外壳不得自行扫描视图笔记（手写解析已删，[decisions.md](decisions.md) ADR-0043 决定 7 兑现）。键集属于 §2.5 的核心保留键。
 - **`iris` 查询块的三形态（v0.49，[decisions.md](decisions.md) ADR-0043）**：磁盘形态 = **顶层**围栏代码块，info string（trim 后）为 `iris`，围栏字符可为反引号或 `~`（GFM 合法形态），全文恰好一个；空块合法。CommonMark 退化 = 普通代码块（任何渲染器可原样读取）。Iris 渲染 = 视图打开时以查询结果替代正文、`iris` 块折叠为一行摘要并可展开源码，另有「编辑源码」逃生入口直通编辑器。导出 = 代码块（§2.8）。识别口径与注册表见 §2.7.2；本条的构造 id 为 `iris_query_block`；`type: view` 的 frontmatter 键集（`name / layout / folder / row_type`）为 `view_note`。
 - 视图行 = 带 frontmatter 的非 `view` 笔记（字段缺失取空值），允许正文为空；无 frontmatter 的纯正文笔记不入行集。
 - 视图本地状态：列宽/排序/折叠为本地状态，落 `.iris/view_state.json`（可丢弃、删 `.iris/` 回默认），不写 vault、不写视图笔记（ADR-0014）。文件格式 `{version:1, views:{<viewPath>:{columns:{<field>:<px>}, sort:{field, dir:"asc"|"desc"}|null, collapse:{query:boolean}}}}`；`collapse.query` 为查询摘要折叠态（默认 `true` = 折叠为一行摘要，与屏 7 基线一致）；列宽 60–800px 钳制（越界钳制，不报错）；字段名非法在写入命令报 `INVALID_PARAMS`，读盘时对坏文件做清理（丢非法键、钳制宽度）或整文件回默认；坏文件/缺失/版本不符回默认。
@@ -305,7 +307,7 @@ columns: [title, authors, year, rating, status]
 - **导出目标（v0.35）**：`dest` 必须在 vault 外、扩展名与格式一致、父目录存在；落盘一律「同目录临时文件 + rename」，失败不留半截产物。
 - **mermaid 资源通道（v0.35 细化）**：`export_assets_get` 基于**展开嵌入后**的文本列出围栏（跨文档嵌入的 mermaid 也要预渲染），`source` 为**剥掉围栏的裸源码**，`key` 为裸源码的内容哈希 `mm-<fnv1a64>`（同源码第 n 次出现带 `-n`）——位置型块地址在嵌入展开后会漂移，不能作为通道 key。
 - **嵌入展开的编号口径（v0.35）**：编号按**展开后的编译稿**计算，被嵌入文档的标题会参与章计数；块级嵌入（`note.md#^id`）只内联该块。
-- **标题块与文档元数据（v0.36）**：frontmatter 的 `title` / `authors`（或 `author`）/ `date` 进入导出产物——PDF 在正文前渲染标题块并写 `#set document(title/author/date)`（`date` 仅接受 `YYYY-MM-DD`，否则只渲染不写元数据）；docx 由 Pandoc 生成 Title/Author 段（过滤器把 `authors` 键改名为 `author` 以对齐 Pandoc 口径）。标题块与正文 H1 并存（正文 H1 仍是第一章）。
+- **标题块与文档元数据（v0.36）**：frontmatter（定界与键集见 §2.5）的 `title` / `authors`（或 `author`）/ `date` 进入导出产物——PDF 在正文前渲染标题块并写 `#set document(title/author/date)`（`date` 仅接受 `YYYY-MM-DD`，否则只渲染不写元数据）；docx 由 Pandoc 生成 Title/Author 段（过滤器把 `authors` 键改名为 `author` 以对齐 Pandoc 口径）。标题块与正文 H1 并存（正文 H1 仍是第一章）。
 
 ### 2.9 跨平台路径与文件名规范
 
@@ -554,3 +556,4 @@ columns: [title, authors, year, rating, status]
 | 2026-12-14 | v0.50 | v0.12.5 补丁（**修订呈现条款，补丁不改 spec 版本号，沿用 v0.9.1 先例**；[ADR-0045](decisions.md)）：①§3.5「正文」新增「块分隔」类——块之间的空行在渲染视图折叠为**零高**、不占整行，一次 Enter 只表现为一次换行 + 段距（Word / Obsidian 段间观感）；光标或选区进入该行、源码模式与 `preserveRaw` 时展开；只折叠顶层块之间的空行，代码块 / 表格 / 引用 / 列表项（含 loose list）内部保持原样；段距仍只由段落末行 0.75em 表达。②§3.1「拆分 / 合并」补交叉引用。③用户走查修订：**空行可无限叠加**——Enter 在光标前后已有空行时不再吞键、再按一次再写一个换行；§3.5 改为只折叠一串连续空行里的**第一个**（规范分隔），其余空行逐行可见。命令、数据模型、导出映射、内核零变化 |
 | 2026-12-15 | v0.50 | v0.12.7 补丁（M5.5 开档，[decisions.md](decisions.md) ADR-0047 / ADR-0048；**只订正版本指针与迁移期口径，不改语义**）：① I11/I12 与 §2.7.2 的「v0.12.1 起」改为「接入 IR 的版本（M5.5，v0.12.7 起）」；② I11 明确唯一允许解析原文的是 IR 构建器，装饰层零 parse；旧装饰白名单 v0.12.9 起为空；③ v0.12.1–v0.12.4 未发布退役，M5 剩余义务重编入 v0.12.7+ 批次。命令、数据模型、视图格式、导出映射零变化 |
 | 2026-12-16 | v0.50 | v0.12.14 补丁（B6a 呈现正确性，**修订呈现条款，补丁不改 spec 版本号**）：①§2.7.1 `autolink` / `link_inline` 行补链接点击口径——内部目标 ⌘/Ctrl+点击或聚焦后回车跳转，外部 URL 只悬停显示地址、不打开（打开需 opener 能力，见 [debt.md](debt.md) A71）；②§2.7.1 新增「表格后的 `---` / `===`」条款：`---` = 分割线、`===` 并入表，以 GFM/comrak 为准并由三条语料双侧对拍。命令、数据模型、视图格式、导出映射零变化 |
+| 2026-12-17 | v0.50 | v0.12.15 补丁（B6b 视图接入与块身份，**修订呈现条款，补丁不改 spec 版本号**；兑现 [decisions.md](decisions.md) ADR-0043 决定 7）：①§2.5 核心保留键补 `row_type`（与 §2.6 一致）并加互引段（→ §2.6 / §2.7.1 / §2.8 / §3.1）；②§2.6 新增「视图笔记模型」条：结构经只读 IPC `view_note_model` 暴露，外壳不再自行扫描；③§2.8 标题块条回指 §2.5。命令：只读 IPC 表新增 `view_note_model`（见 commands.md）；数据模型、视图格式、导出映射零变化 |

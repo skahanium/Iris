@@ -23,6 +23,8 @@ type CorpusCase = {
   expected_ids: string[];
   /** trailer 段落必须被两侧同时移出块表（v0.11.4 起语料显式声明）。 */
   trailer_paragraph_removed?: boolean;
+  /** 块边界对拍（v0.12.15 / C31）：种类 + 0-based 行区间（闭区间），与 Rust corpus.rs 读同一字段。 */
+  expected_blocks?: Array<{ kind: string; start_line: number; end_line: number }>;
 };
 
 const corpus = JSON.parse(corpusRaw) as { version: number; cases: CorpusCase[] };
@@ -50,6 +52,21 @@ describe("blockIds 纯函数", () => {
     for (const c of corpus.cases) {
       expect(reconcileAfterEdit(c.before, c.after), c.name).toBe(c.expected);
       for (const id of c.expected_ids) expect(isValidBlockId(id), c.name).toBe(true);
+    }
+  });
+
+  // 块边界对拍（v0.12.15 / C31）：列表项按内核 `visit_item` 分段——嵌套子列表把父项
+  // 切段、loose 项内空行不切段、任务项整段一块。此前编辑器只认 Paragraph/标题，
+  // `- [ ] 待办 ^id` 产出 0 块、loose 项产出 2 块，与内核分叉。
+  it("列表项块边界与内核对拍（expected_blocks）", () => {
+    const cases = corpus.cases.filter((c) => c.expected_blocks);
+    expect(cases.length).toBeGreaterThanOrEqual(6);
+    for (const c of cases) {
+      const scan = scanBlocks(c.expected);
+      expect(
+        scan.blocks.map((b) => ({ kind: b.kind, start_line: b.startLine, end_line: b.endLine })),
+        c.name,
+      ).toEqual(c.expected_blocks);
     }
   });
 

@@ -349,6 +349,235 @@
       "expected_ids": [
         "abc12"
       ]
+    },
+    {
+      "name": "list-enter-split-item",
+      "before": "- 列表项续段 ^a1b2c",
+      "after": "- 列表项\n\n  续段 ^a1b2c",
+      "expected": "- 列表项\n\n  续段 ^a1b2c",
+      "expected_ids": [
+        "a1b2c"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 2
+        }
+      ]
+    },
+    {
+      "name": "list-backspace-merge-items",
+      "before": "- 甲 ^a1b2c\n- 乙 ^b2c3d",
+      "after": "- 甲 ^a1b2c乙 ^b2c3d",
+      "expected": "- 甲 乙 ^a1b2c",
+      "expected_ids": [
+        "a1b2c"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 0
+        }
+      ]
+    },
+    {
+      "name": "task-item-keeps-id",
+      "before": "- [ ] 待办 ^c3d4e",
+      "after": "- [x] 待办 ^c3d4e",
+      "expected": "- [x] 待办 ^c3d4e",
+      "expected_ids": [
+        "c3d4e"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 0
+        }
+      ]
+    },
+    {
+      "name": "nested-list-splits-parent",
+      "before": "- 父项 ^p1p1p\n  - 子项 ^c1c1c\n- 第二项",
+      "after": "- 父项\n  - 子项 ^c1c1c\n- 第二项",
+      "expected": "- 父项\n  - 子项 ^c1c1c\n- 第二项",
+      "expected_ids": [
+        "c1c1c"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 0
+        },
+        {
+          "kind": "list_item",
+          "start_line": 1,
+          "end_line": 1
+        },
+        {
+          "kind": "list_item",
+          "start_line": 2,
+          "end_line": 2
+        }
+      ]
+    },
+    {
+      "name": "loose-item-is-one-block",
+      "before": "- 第一段\n\n  第二 ^a1b2c",
+      "after": "- 第一段\n\n  第二段 ^a1b2c",
+      "expected": "- 第一段\n\n  第二段 ^a1b2c",
+      "expected_ids": [
+        "a1b2c"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 2
+        }
+      ]
+    },
+    {
+      "name": "ordered-item",
+      "before": "1. 第一项 ^b2c3d",
+      "after": "1) 第一项 ^b2c3d",
+      "expected": "1) 第一项 ^b2c3d",
+      "expected_ids": [
+        "b2c3d"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 0
+        }
+      ]
+    },
+    {
+      "name": "loose-task-item-is-one-block",
+      "before": "- [ ] 第一段\n\n  第二 ^a1b2c",
+      "after": "- [ ] 第一段\n\n  第二段 ^a1b2c",
+      "expected": "- [ ] 第一段\n\n  第二段 ^a1b2c",
+      "expected_ids": [
+        "a1b2c"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 2
+        }
+      ]
+    },
+    {
+      "name": "task-item-with-nested-list",
+      "before": "- [ ] 父\n  - 子 ^c1c1c",
+      "after": "- [ ] 父项\n  - 子 ^c1c1c",
+      "expected": "- [ ] 父项\n  - 子 ^c1c1c",
+      "expected_ids": [
+        "c1c1c"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 0
+        },
+        {
+          "kind": "list_item",
+          "start_line": 1,
+          "end_line": 1
+        }
+      ]
+    },
+    {
+      "name": "blockquote-in-item-is-item-block",
+      "before": "- > 引用 ^a1b2c",
+      "after": "- > 引文 ^a1b2c",
+      "expected": "- > 引文 ^a1b2c",
+      "expected_ids": [
+        "a1b2c"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 0
+        }
+      ]
+    },
+    {
+      "name": "fenced-code-in-item-is-item-block",
+      "before": "- 项\n\n  ```\n  code\n  ```\n",
+      "after": "- 项目\n\n  ```\n  code\n  ```\n",
+      "expected": "- 项目\n\n  ```\n  code\n  ```\n",
+      "expected_ids": [],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 4
+        }
+      ]
+    },
+    {
+      "name": "heading-in-item-is-item-block",
+      "before": "- # 标题 ^a1b2c",
+      "after": "- # 标题二 ^a1b2c",
+      "expected": "- # 标题二 ^a1b2c",
+      "expected_ids": [
+        "a1b2c"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 0
+        }
+      ]
+    },
+    {
+      "name": "item-trailing-segment-after-nested",
+      "before": "- 父\n  - 子\n\n  尾 ^a1b2c",
+      "after": "- 父\n  - 子\n\n  尾段 ^a1b2c",
+      "expected": "- 父\n  - 子\n\n  尾段 ^a1b2c",
+      "expected_ids": [
+        "a1b2c"
+      ],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 0
+        },
+        {
+          "kind": "list_item",
+          "start_line": 1,
+          "end_line": 1
+        },
+        {
+          "kind": "list_item",
+          "start_line": 3,
+          "end_line": 3
+        }
+      ]
+    },
+    {
+      "name": "table-in-item-is-item-block",
+      "before": "- 项\n\n  | a | b |\n  | - | - |\n  | 1 | 2 |\n",
+      "after": "- 项目\n\n  | a | b |\n  | - | - |\n  | 1 | 2 |\n",
+      "expected": "- 项目\n\n  | a | b |\n  | - | - |\n  | 1 | 2 |\n",
+      "expected_ids": [],
+      "expected_blocks": [
+        {
+          "kind": "list_item",
+          "start_line": 0,
+          "end_line": 4
+        }
+      ]
     }
   ],
   "comment": "R1 无头事务语料（Rust parser 与编辑器 blockIds 共享）。v0.4.1 增补 trailer 类用例：围栏代码 / 公式 / 表格 / HTML / 脚注定义块后的独立 `^id` 行——此前 30 例全是纯段落，trailer 语义零覆盖（AGENTS 铁律 6）。"

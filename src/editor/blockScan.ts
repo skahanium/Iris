@@ -41,6 +41,8 @@ export function isValidBlockId(id: string): boolean {
 }
 
 export type TextBlock = {
+  /** 块种类（v0.12.15 / C31）：与内核 `BlockKind` 的 api 名同口径（heading / paragraph / list_item）。 */
+  kind: "heading" | "paragraph" | "list_item";
   /** 0 基行号，含 */
   startLine: number;
   /** 0 基行号，含；块范围最后一行（setext 标题为下划线行） */
@@ -197,13 +199,68 @@ export function scanBlocksFromTree(
   const blocks: TextBlock[] = [];
   const trailers: TrailerId[] = [];
   const stack: string[] = [];
+  /** 列表项内部（非嵌套子列表里）的块节点起点：其后的 enter 跳过（已由项分段覆盖）。 */
+  const inListItem = new Set<number>();
+  // 预扫（v0.12.15 / C31 复核修补）：内核把**整个列表项**当一个文本块——项内的段落、任务
+  // 标记、引用、围栏代码、表格、标题全部并入项段，只在**嵌套子列表**处切段。因此凡是
+  // 「位于列表项内、且不在嵌套子列表里」的块节点都要登记跳过，否则会重复成块或（任务项
+  // 里 Task 之外的段落）整段丢失。
+  const isNestedList = (name: string): boolean =>
+    name === "BulletList" || name === "OrderedList";
+  type WalkNode = {
+    name: string;
+    from: number;
+    firstChild: WalkNode | null;
+    nextSibling: WalkNode | null;
+  };
+  tree.iterate({
+    enter: (n) => {
+      if (n.name !== "ListItem") return;
+      const walk = (node: WalkNode): void => {
+        for (let c = node.firstChild; c; c = c.nextSibling) {
+          if (isNestedList(c.name)) continue; // 子列表的项各自成块，不并入父项
+          if (c.name === "Paragraph" || TEXT_BLOCK_RE.test(c.name)) inListItem.add(c.from);
+          walk(c);
+        }
+      };
+      walk(n.node as unknown as WalkNode);
+    },
+  });
+  /** 内核 `push_item_segment`：trim 后非空才成块；ID 落在段末行。 */
+  const pushItemSegment = (from: number, to: number): void => {
+    let start = from;
+    let end = Math.min(to, text.length);
+    while (start < end && /\s/.test(text[start] ?? "")) start += 1;
+    while (end > start && /\s/.test(text[end - 1] ?? "")) end -= 1;
+    if (start >= end) return;
+    const startLine = lineIndexAt(starts, start);
+    const endLine = lineIndexAt(starts, Math.max(start, end - 1));
+    const found = findTerminalId(lines[endLine] ?? "");
+    blocks.push({ kind: "list_item", startLine, endLine, idLine: endLine, id: found?.id ?? null });
+  };
   tree.iterate({
     enter: (node) => {
       const insideNonText = stack.some((name) => NON_TEXT_ANCESTORS.has(name));
       stack.push(node.name);
       if (insideNonText) return;
       if (node.from < fmEnd) return;
+      // C31（v0.12.15）：列表项按内核 `visit_item` 分段——只在**嵌套子列表**处切段
+      // （父项被子列表切开、尾段不丢）；loose 项内的空行**不**切段；项内的段落 / 任务
+      // 标记 / 引用 / 围栏代码 / 表格 / 标题全部并入项段（内核 `is_text_block` 口径）。
+      // 分段单元恒为 `ListItem`：Lezer 把任务项的 `Task` 套在 `ListItem` 内，`Task` 只是
+      // 项内内容（不是分段单元），否则 loose 任务项里 `Task` 之外的段落会整段丢失。
+      if (node.name === "ListItem") {
+        let cursor = node.from;
+        for (let child = node.node.firstChild; child; child = child.nextSibling) {
+          if (!isNestedList(child.name)) continue;
+          pushItemSegment(cursor, Math.min(child.from, node.to));
+          cursor = Math.max(child.to, cursor);
+        }
+        pushItemSegment(cursor, node.to);
+        // 不 return：继续下钻——项内块节点由 inListItem 跳过，嵌套子列表的项各自成块。
+      }
       if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) return;
+      if (inListItem.has(node.from)) return;
       const startLine = lineIndexAt(starts, node.from);
       // 公式块内的 Paragraph 不是文本块（内核是 BlockKind::Math）。
       // 无空行时 Lezer 会把闭合 `$$` 与 `^id` 留在同一段落里：段落起点在
@@ -238,7 +295,13 @@ export function scanBlocksFromTree(
         while (idLine > startLine && /^\s*[=-]+\s*$/.test(lines[idLine] ?? "")) idLine -= 1;
       }
       const found = findTerminalId(lines[idLine] ?? "");
-      blocks.push({ startLine, endLine, idLine, id: found?.id ?? null });
+      blocks.push({
+        kind: TEXT_BLOCK_RE.test(node.name) ? "heading" : "paragraph",
+        startLine,
+        endLine,
+        idLine,
+        id: found?.id ?? null,
+      });
     },
     leave: () => {
       stack.pop();
@@ -248,4 +311,3 @@ export function scanBlocksFromTree(
   trailers.sort((a, b) => a.idLine - b.idLine);
   return { blocks, trailers };
 }
-
