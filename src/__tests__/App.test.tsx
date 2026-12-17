@@ -1695,6 +1695,59 @@ describe("App 导航守卫与关窗", () => {
     await waitFor(() => expect(screen.getByRole("tab", { name: /new\.md/ })).toBeTruthy());
   });
 
+  it("关闭实质空白且文件名未改的标签 → 物理删除该文件（v0.12.16）", async () => {
+    h.executeCommand.mockImplementation(async (id: string) => {
+      if (id === "doc.create") return { rel_path: "未命名.md", hash: "h-new", mtime_ms: 0 };
+      return defaultExecute(id);
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "未命名.md"
+        ? { ...docContent, rel_path: path, text: "", hash: "h-blank" }
+        : docContent,
+    );
+    await mountWithDoc();
+    const topbar = document.querySelector<HTMLElement>("[data-shell-topbar]")!;
+    fireEvent.click(within(topbar).getByRole("button", { name: "新建笔记" }));
+    await screen.findByRole("tab", { name: /未命名/ });
+    fireEvent.click(screen.getByRole("button", { name: "关闭 未命名.md" }));
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(
+          ([id, args]) =>
+            id === "doc.delete" &&
+            (args as { path?: string } | undefined)?.path === "未命名.md" &&
+            (args as { expectedHash?: string } | undefined)?.expectedHash === "h-blank",
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("默认名但磁盘有内容 → 保留文件（不吞外部写入）", async () => {
+    h.executeCommand.mockImplementation(async (id: string) => {
+      if (id === "doc.create") return { rel_path: "未命名.md", hash: "h-new", mtime_ms: 0 };
+      return defaultExecute(id);
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "未命名.md"
+        ? { ...docContent, rel_path: path, text: "外部写入", hash: "h-ext" }
+        : docContent,
+    );
+    await mountWithDoc();
+    const topbar = document.querySelector<HTMLElement>("[data-shell-topbar]")!;
+    fireEvent.click(within(topbar).getByRole("button", { name: "新建笔记" }));
+    await screen.findByRole("tab", { name: /未命名/ });
+    fireEvent.click(screen.getByRole("button", { name: "关闭 未命名.md" }));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /未命名/ })).toBeNull());
+    expect(h.executeCommand.mock.calls.some(([id]) => id === "doc.delete")).toBe(false);
+  });
+
+  it("关闭有内容的标签不删除文件", async () => {
+    await mountWithDoc();
+    fireEvent.click(screen.getByRole("button", { name: "关闭 a.md" }));
+    await waitFor(() => expect(screen.getByText("未选择文档")).toBeTruthy());
+    expect(h.executeCommand.mock.calls.some(([id]) => id === "doc.delete")).toBe(false);
+  });
+
   it("文件浏览器列出 md 与附件；附件只显示路径不打开", async () => {
     await mountWithDoc();
     // 一级文件夹默认展开：assets 下的附件直接可见，附件行带格式徽标
