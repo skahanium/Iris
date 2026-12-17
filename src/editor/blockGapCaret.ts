@@ -77,7 +77,9 @@ export const blockGapCaretGuard: Extension = EditorState.transactionFilter.of(
       const target = gapTarget(state, line.number, pos >= from);
       if (target === null || target === pos) return range;
       moved = true;
-      return EditorSelection.cursor(target, target < pos ? -1 : 1);
+      // assoc 与 CM6 自己的跨行移动一致（`moveByChar`：前进到下一行首用 -1、后退到上一行末
+      // 用 +1），保证推出后的光标在边界编辑与折行渲染上与原生方向键完全同构。
+      return EditorSelection.cursor(target, target > pos ? -1 : 1);
     });
     if (!moved) return tr;
     return {
