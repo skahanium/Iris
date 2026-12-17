@@ -3,7 +3,7 @@
 // 在 CM6 事务层锁定；②（IME）见同文件「组合输入」例与 E1 实机证据。
 
 import { describe, expect, it, afterEach } from "vitest";
-import { EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { history, undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 
@@ -41,6 +41,7 @@ function mount(doc: string, opts: { source?: boolean } = {}): EditorView {
       missingAssets.of(new Map()),
       invalidLinks.of(new Map()),
       preserveRaw.of(false),
+      EditorState.allowMultipleSelections.of(true),
       EditorView.editable.of(true),
     ],
   });
@@ -74,6 +75,19 @@ describe("表格组件：渲染与双态", () => {
     const view = mount(DOC);
     const block = blockOf(view);
     view.dispatch({ selection: { anchor: block.from + 2 } });
+    expect(view.contentDOM.querySelector(".cm-table")).toBeNull();
+    expect(view.contentDOM.textContent).toContain("| 甲 | 乙 |");
+  });
+
+  it("多光标：非主选区进入表块也显源码（A44）", () => {
+    const view = mount(DOC);
+    const block = blockOf(view);
+    view.dispatch({
+      selection: EditorSelection.create(
+        [EditorSelection.cursor(DOC.length), EditorSelection.cursor(block.from + 2)],
+        0,
+      ),
+    });
     expect(view.contentDOM.querySelector(".cm-table")).toBeNull();
     expect(view.contentDOM.textContent).toContain("| 甲 | 乙 |");
   });

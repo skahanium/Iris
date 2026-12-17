@@ -70,6 +70,14 @@ describe("linkDisplay", () => {
     host.remove();
   });
 
+  it("表块内的链接不产出嵌套替换（A45）", () => {
+    const { view, host } = makeView("| 链接 |\n|---|\n| [显示](b.md) |\n");
+    expect(view.dom.querySelector(".cm-link-text")).toBeNull();
+    expect(view.dom.textContent ?? "").toContain("[显示](b.md)");
+    view.destroy();
+    host.remove();
+  });
+
   it("悬空链接显示目标已删除标记，保持快照文字", () => {
     const { view, host } = makeView("见 [历史快照](missing.md)。", [
       "[历史快照](missing.md)",

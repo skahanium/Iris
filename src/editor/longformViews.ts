@@ -621,8 +621,12 @@ function viewsRawCache(state: EditorState): { raw: string; bom: number } | undef
   return v ? { raw: v.raw, bom: v.bom } : undefined;
 }
 
-function overlaps(sel: { from: number; to: number }, from: number, to: number): boolean {
-  return sel.from < to && sel.to > from;
+function overlaps(
+  sel: readonly { from: number; to: number }[],
+  from: number,
+  to: number,
+): boolean {
+  return sel.some((r) => r.from < to && r.to > from);
 }
 
 function coveredByLinkDisplay(
@@ -649,7 +653,7 @@ function buildViews(
   }
   const mode = state.field(modeField);
   const d = state.field(dialectField);
-  const sel = state.selection.main;
+  const sel = state.selection.ranges;
   const missing = state.facet(missingAssets);
   const invalid = state.facet(invalidLinks);
   const ranges: Array<{ from: number; to: number; deco: Range<Decoration> }> = [];
@@ -831,6 +835,8 @@ function buildViews(
   // 可点按的徽记；光标进入（或源码模式 / preserveRaw，buildViews 已早退）时展开源码。
   // spec §3.5「页边槽」条款已按 ADR-0021 先例新增登记（只补未覆盖情况，不改既有条款）。
   for (const f of d.footnotes) {
+    // A42：无引用定义没有页边注承载；折叠会把它从正文和页边同时抹掉。保持源码可见。
+    if (f.number === null) continue;
     const from = at(f.from);
     const to = at(f.to);
     const firstLine = lineAt(from);
@@ -871,8 +877,9 @@ function buildViews(
   }
 
   // —— 窄屏：文末脚注列表（页边注层在窄屏隐藏） ——
-  if (mode === "end" && d.footnotes.length > 0) {
-    const items = d.footnotes.map((f) => ({
+  const endFootnotes = d.footnotes.filter((f) => f.number !== null);
+  if (mode === "end" && endFootnotes.length > 0) {
+    const items = endFootnotes.map((f) => ({
       number: f.number,
       label: f.label,
       body: raw.slice(at(f.bodyFrom), at(f.bodyTo)).trim(),

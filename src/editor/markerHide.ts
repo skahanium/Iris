@@ -35,7 +35,7 @@ import {
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
-import { sourceMode } from "./blockIds";
+import { blockIdsReplacedRanges, sourceMode } from "./blockIds";
 import { editorModelField, editorModelOf } from "./editorModel";
 import { preserveRaw } from "./linkDisplay";
 import { decodeEntity } from "./htmlEntities";
@@ -229,6 +229,7 @@ interface Span {
 export function claimedRanges(state: EditorState): Span[] {
   const out: Span[] = [];
   for (const accessor of [
+    blockIdsReplacedRanges,
     viewsReplacedRanges,
     tablesReplacedRanges,
     linkDisplayReplacedRanges,

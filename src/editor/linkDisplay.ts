@@ -13,6 +13,7 @@ import {
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
 import { editorModelField, editorModelOf } from "./editorModel";
+import { structuralClaimRanges } from "./structuralClaims";
 import { linkViews, type LinkView } from "./linkViews";
 
 /** callout 标记 `[!type]`：与 `dialect.ts` 的 `CALLOUT_LINE` 同口径（仅小写）。 */
@@ -287,7 +288,11 @@ function build(state: EditorState): LinkDisplay {
     constructRanges.some((r) => r.from <= from && r.to >= to);
 
   const bom = model.bom;
+  const structural = structuralClaimRanges(model);
   const claimedByDialect = (from: number, to: number): boolean => {
+    // A45：表格块 / HTML 块 / frontmatter 整块由其它层接管，链接不得在其内
+    // 再产出 `[` / `](目标)` 的 replace，否则会与表格整块 block replace 嵌套。
+    for (const r of structural) if (from < r.to && to > r.from) return true;
     const a = from - bom;
     const b = to - bom;
     // 严格重叠（与 longformViews.ts:420-422 的 overlaps 同口径）

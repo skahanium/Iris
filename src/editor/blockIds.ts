@@ -31,6 +31,7 @@ import { imeGraceActive } from "../shared/ime";
 import { buildEditorModel, editorModelField } from "./editorModel";
 import { completionStatus } from "@codemirror/autocomplete";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
+import { replacedRangesOf, type Span } from "./replacedRanges";
 
 // R7：块扫描的解析入口已收归唯一 IR 构建器（editor/ir.ts）。本模块消费
 // `editorModelField`（一个 doc 版本一次模型），不再调用 gfmParser.parse / syntaxTree。
@@ -810,6 +811,11 @@ function buildDecorations(
     }
   }
   return builder.finish();
+}
+
+/** A46：当前被块 ID 徽记替换的区间（供 markerHide / htmlBlocks 让位）。 */
+export function blockIdsReplacedRanges(state: EditorState): Span[] {
+  return replacedRangesOf(buildDecorations(state), state.doc.length);
 }
 
 /** CM6 扩展：隐藏块末徽记、阻止光标进入，并仲裁全部文本变化。 */

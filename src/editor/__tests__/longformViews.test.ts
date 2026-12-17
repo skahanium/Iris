@@ -2,7 +2,7 @@
 // 脚注标记与页边注、窄屏退文末、标记显隐（spec §3.1）、语料驱动的渲染一致性。
 
 import { describe, expect, it, afterEach } from "vitest";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { headingNumbering, sourceMode } from "../blockIds";
@@ -83,6 +83,7 @@ function mount(
         missingAssets.of(new Map()),
         invalidLinks.of(new Map()),
         preserveRaw.of(false),
+        EditorState.allowMultipleSelections.of(true),
         EditorView.editable.of(true),
       ],
     });
@@ -296,6 +297,31 @@ describe("S4 渲染：脚注", () => {
     // 脚注正文只出现在页边注，正文流里不再重复（此前两种视口下各出现两次）
     expect(texts(view)).not.toContain("甲——第一条脚注。");
     expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(2);
+  });
+
+  it("未引用脚注定义不折叠（A42：无页边注承载，保持源码可见）", () => {
+    const doc = "正文[^a]。\n\n[^a]: 有引用。\n\n[^b]: 无引用定义。\n";
+    const view = mount(doc);
+    expect(texts(view)).toContain("无引用定义。");
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def-collapsed").length).toBe(1);
+    expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(1);
+    // 窄屏文末注只列被引用的定义，未引用定义仍在正文里出现一次
+    const narrow = mount(doc, { narrow: true });
+    expect(narrow.contentDOM.querySelectorAll(".cm-fn-end").length).toBe(1);
+    expect(texts(narrow).split("无引用定义。").length - 1).toBe(1);
+  });
+
+  it("多光标：非主选区进入脚注定义也展开（A44）", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const f = d.footnotes[0];
+    view.dispatch({
+      selection: EditorSelection.create(
+        [EditorSelection.cursor(0), EditorSelection.cursor(f.from + 2)],
+        0,
+      ),
+    });
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def").length).toBeGreaterThan(0);
   });
 
   it("光标进入定义块 → 展开源码", () => {

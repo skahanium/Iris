@@ -481,14 +481,15 @@ function buildTables(
     return { deco: Decoration.none, raw, parsed };
   }
   const d = state.field(dialectField);
-  const sel = state.selection.main;
   const ui = state.field(tableUiField);
   const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
   const at = (p: number) => p + bom;
   const ranges: Array<{ from: number; to: number; deco: Range<Decoration> }> = [];
   for (const block of d.tableBlocks) {
     // 标记显隐：光标进入表块 → 显源码（严格重叠才算「进入」）
-    if (sel.from < at(block.to) && sel.to > at(block.from)) continue;
+    if (state.selection.ranges.some((r) => r.from < at(block.to) && r.to > at(block.from))) {
+      continue;
+    }
     let grid = parsed.get(block.from);
     if (grid === undefined) {
       try {
@@ -615,7 +616,9 @@ export function runTableAction(view: EditorView, action: TableAction): boolean {
     d.tableBlocks.find(
       (b) =>
         ui?.blockFrom === b.from ||
-        (sel.from <= at(b.to) && sel.to >= at(b.from)),
+        state.selection.ranges.some(
+          (r) => r.from <= at(b.to) && r.to >= at(b.from),
+        ),
     ) ?? null;
   if (!block) return false;
   // 子集闸门：结构合法但超出建模子集的 HTML 表，任何结构命令都会整块重写并静默丢弃

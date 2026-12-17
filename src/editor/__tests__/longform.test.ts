@@ -129,4 +129,13 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(four).toHaveLength(1);
     expect(four[0]).toMatchObject({ kind: "mermaid", source: "flowchart LR\n  A --> B" });
   });
+
+  it("围栏起始缩进 ≥4 是缩进代码块，不是 mermaid（A47）", () => {
+    expect(findLongformRanges("    ```mermaid\nflowchart LR\n    ```\n")).toEqual([]);
+  });
+
+  it("行内代码与 dialect 共用状态机：跨空行的反引号不吞公式（A48）", () => {
+    const rs = findLongformRanges("`a\n\n$x$\n`");
+    expect(rs.some((r) => r.kind === "math-inline" && r.tex === "x")).toBe(true);
+  });
 });

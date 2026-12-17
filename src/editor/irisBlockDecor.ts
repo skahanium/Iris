@@ -59,14 +59,13 @@ function build(state: EditorState): IrisBlockState {
     return { decos: Decoration.none };
   }
   const model = editorModelOf(state);
-  const sel = state.selection.main;
   const decos: Array<Range<Decoration>> = [];
   for (const c of model.syntax.constructs) {
     if (c.id !== "iris_query_block" || c.payload.type !== "iris_query") continue;
     const from = c.start_utf16;
     const to = c.end_utf16;
     // 标记显隐：严格重叠才算「进入」——光标紧贴区间边界不塌陷（与长文组件同口径）。
-    if (sel.from < to && sel.to > from) continue;
+    if (state.selection.ranges.some((r) => r.from < to && r.to > from)) continue;
     // block widget 吸附到整行，避免前导/尾随空白多渲染一条空行。
     const blockFrom = state.doc.lineAt(from).from;
     const blockTo = state.doc.lineAt(to).to;
