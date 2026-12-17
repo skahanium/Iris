@@ -134,6 +134,12 @@ import styles from "./App.module.css";
 
 type ToastKind = "info" | "error";
 
+/**
+ * 退出前 best-effort 销毁空白文档的时序上限（v0.12.17）：读盘 / 删除的 IPC 万一挂住，
+ * 也绝不能把关窗卡住——超时即放行去关窗，剩余删除随进程退出自然中止（文件留着，下次启动仍可清理）。
+ */
+const DISCARD_BEFORE_QUIT_MS = 1500;
+
 /** 嵌入只读预览的内容上限：超出截断并标注（S4 已知边界，完整内容回目标文档看）。 */
 function truncateEmbed(text: string, maxLines = 80, maxChars = 2000): string {
   // 行尾 ID 是徽记（spec §2.3），不进嵌入正文。
@@ -2636,12 +2642,23 @@ export default function App() {
       if (!coordinator?.isDirty() && candidates.length === 0) return; // 默认放行
       event.preventDefault();
       closingRef.current = true;
+      // 交出异步收尾后不再立刻复位（否则二次关窗请求会重入）；收尾结束才复位，
+      // 这样 `close()` 真的失败时用户仍能再次发起关窗。
+      let handedOff = false;
       try {
         const finish = () => {
+          handedOff = true;
           void (async () => {
             try {
-              for (const tab of candidates) await discardBlankRef.current(tab.relPath);
+              // best-effort 销毁设时序上限：读盘 / 删除的 IPC 万一挂住，也绝不能把关窗卡住。
+              await Promise.race([
+                (async () => {
+                  for (const tab of candidates) await discardBlankRef.current(tab.relPath);
+                })(),
+                new Promise((resolve) => setTimeout(resolve, DISCARD_BEFORE_QUIT_MS)),
+              ]);
             } finally {
+              closingRef.current = false;
               void getCurrentWindow().close();
             }
           })();
@@ -2667,7 +2684,7 @@ export default function App() {
           finish();
         }
       } finally {
-        closingRef.current = false;
+        if (!handedOff) closingRef.current = false;
       }
     });
     return () => {

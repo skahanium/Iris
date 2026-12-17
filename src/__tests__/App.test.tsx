@@ -693,6 +693,81 @@ describe("App 导航守卫与关窗", () => {
     expect(h.close).toHaveBeenCalledTimes(1);
   });
 
+  it("关窗：默认名空白标签被销毁后关窗（v0.12.16 / v0.12.17）", async () => {
+    h.executeCommand.mockImplementation(async (id: string) => {
+      if (id === "doc.create") return { rel_path: "未命名.md", hash: "h-new", mtime_ms: 0 };
+      return defaultExecute(id);
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "未命名.md"
+        ? { ...docContent, rel_path: path, text: "", hash: "h-blank" }
+        : docContent,
+    );
+    await mountWithDoc();
+    const topbar = document.querySelector<HTMLElement>("[data-shell-topbar]")!;
+    fireEvent.click(within(topbar).getByRole("button", { name: "新建笔记" }));
+    await screen.findByRole("tab", { name: /未命名/ });
+    await waitFor(() => expect(h.getCloseHandler()).not.toBeNull());
+
+    const event = { preventDefault: vi.fn() };
+    await act(async () => {
+      await h.getCloseHandler()!(event);
+    });
+
+    expect(event.preventDefault).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(
+          ([id, args]) =>
+            id === "doc.delete" &&
+            (args as { path?: string } | undefined)?.path === "未命名.md",
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(h.close).toHaveBeenCalledTimes(1));
+  });
+
+  it("关窗：销毁读盘挂住也按时关窗（时序上限，v0.12.17）", async () => {
+    h.executeCommand.mockImplementation(async (id: string) => {
+      if (id === "doc.create") return { rel_path: "未命名.md", hash: "h-new", mtime_ms: 0 };
+      return defaultExecute(id);
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "未命名.md"
+        ? new Promise<typeof docContent>(() => {}) // 永不 resolve：模拟 IPC 挂住
+        : docContent,
+    );
+    await mountWithDoc();
+    const topbar = document.querySelector<HTMLElement>("[data-shell-topbar]")!;
+    fireEvent.click(within(topbar).getByRole("button", { name: "新建笔记" }));
+    await screen.findByRole("tab", { name: /未命名/ });
+    await waitFor(() => expect(h.getCloseHandler()).not.toBeNull());
+
+    const event = { preventDefault: vi.fn() };
+    await act(async () => {
+      await h.getCloseHandler()!(event);
+    });
+
+    expect(event.preventDefault).toHaveBeenCalled();
+    // 销毁循环被时序上限截断 → 仍然关窗（文件留着，下次启动仍可清理）
+    await waitFor(() => expect(h.close).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    expect(h.executeCommand.mock.calls.some(([id]) => id === "doc.delete")).toBe(false);
+  });
+
+  it("关窗：无默认名标签且不脏 → 默认放行（不拦关窗）", async () => {
+    await mountWithDoc();
+    await waitFor(() => expect(h.getCloseHandler()).not.toBeNull());
+
+    const event = { preventDefault: vi.fn() };
+    await act(async () => {
+      await h.getCloseHandler()!(event);
+    });
+
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(h.saveBeforeClose).not.toHaveBeenCalled();
+    expect(h.close).not.toHaveBeenCalled();
+  });
+
   it("关窗：保存失败且用户取消确认则不关闭", async () => {
     const coordinator = await mountWithDoc();
     coordinator.dirty = true;

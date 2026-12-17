@@ -37,11 +37,6 @@ export function isUntitledPath(relPath: string): boolean {
   return UNTITLED_NAME_RE.test(base);
 }
 
-/** 默认名 + 磁盘内容空白 → 关闭时可以销毁。 */
-export function isDiscardable(relPath: string, diskText: string): boolean {
-  return isUntitledPath(relPath) && isBlankText(diskText);
-}
-
 export interface DiscardDeps {
   /** 读盘（返回磁盘文本与 hash）；失败由调用方兜底。 */
   read: (relPath: string) => Promise<{ text: string; hash: string }>;
