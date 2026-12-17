@@ -1,0 +1,14 @@
+﻿C42 CDP 超时夹具（v0.12.18 B7a 复核修复）
+command=node scripts/test-visual-cdp-timeout.mjs
+exit=0
+node=v26.13.0
+captured=2026-12-18T00:08:53+08:00
+
+--- raw output ---
+PASS parseCdpTimeoutMs：非法/缺失回退 30000，正数原样保留
+PASS 连接超时 reject（40ms）
+PASS 连接 error reject
+PASS 调用超时 reject、pending 清理、迟到响应忽略
+PASS 正常响应 resolve、send 抛错清理
+PASS 事件监听路由
+C42 CDP 超时夹具：全部 PASS（7 组断言）
