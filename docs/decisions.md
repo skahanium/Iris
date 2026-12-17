@@ -815,7 +815,7 @@
   4. **掩码一等公民**（code / math / html / comment / frontmatter）：消灭两套行内代码掩码（A48）与围栏缩进分歧（A47）。
   5. **呈现层只读 IR**：自 v0.12.1 起编辑器装饰层只消费 IR，不得自行 parse / scan；迁移期例外按 `check-boundaries.sh` 白名单登记，白名单只减不增，v0.12.1 起为空。
   6. **导出口径显式化**：`EXPORT_READER` 常量取代隐式 `-f markdown`；不切 `-f gfm`（filter 依赖 fenced_divs / raw_attribute / attributes / REF 域，实测会破坏 callout、题注与 docx 交叉引用）；围栏 info string 含空白时按 GFM 语义归一化为 `{.首词}`；一次导出只做一次语法解析。
-  7. **视图 / 属性接入**：`iris` 查询块、`type: view` 键集、frontmatter 进注册表与语料；新增只读 IPC `view.note_model`（先登记 [commands.md](commands.md)），外壳不再自解析视图笔记。（**v0.12.15 兑现**：只读 IPC 按表惯例命名 `view_note_model`，外壳手写扫描已删，见 [v0.12.15/result.md](m5/evidence/v0.12.15/result.md)）
+  7. **视图 / 属性接入**：`iris` 查询块、`type: view` 键集、frontmatter 进注册表与语料；新增只读 IPC `view.note_model`（先登记 [commands.md](commands.md)），外壳不再自解析视图笔记。（**v0.12.15 兑现**：只读 IPC 按表惯例命名 `view_note_model`，外壳手写扫描已删，见 `m5/evidence/v0.12.15/result.md`）
   8. **符合度看守**：共享语料升级为双侧断言（同一 corpus，Rust 与 TS 断言同一 IR）；引入 **GFM 块级子集**外部 oracle（pinned commit + 生成脚本 + allowlist + CC-BY-SA 4.0 登记，挂 behavior 层）；门禁不新增 28 步，全部挂进既有步骤。
   9. **版本与里程碑**：插入 **M5「语法体系地基」/ v0.12.0**（[roadmap.md](roadmap.md) §1.3 已增行）；v0.12.0 交付契约 + 注册表 + IR + 内核 + 导出（含用户可见的导出保真修正）；编辑器迁移、呈现正确性、视图 / 属性、看守与收口依次落 v0.12.1–v0.12.4；**终点是 v0.12.4，不进入 v1.0.0**（v1.0.0 仍按 roadmap §2 独立决定）。
 - 后果：
@@ -974,7 +974,7 @@
   - C. 分三层：P0 测量（keydown→paint 与帧基线）；P1 合成层卫生（`contain`/`content-visibility` 精准使用、替换 box-shadow/width 过渡、修页边注布局抖动、图片 async，保持零全局 `will-change`）；P2 仅在**图谱/大图/PDF 预览**业务立项时评估 Canvas2D→WebGL2，WebGPU 仅特性检测后可选并保留回退；选定。
 - 决定：C。M5.5 不做 WebGL/WebGPU 编辑器、不做着色器/弹跳动效、不做 `backdrop-filter`/vibrancy、不为 GPU 占用率而优化、不在发布版使用 `--disable-gpu`；P0 的测量装置与基线在 B0 落地（20k 首开/verify + double-rAF 帧预算**代理**；真实 paint 仍待 CDP/Timelines），P1 在 B5 落地并做视觉回归。未来 WebGL2/WebGPU 场景须先满足：真实大图元/图谱/PDF 预览需求、CPU/Canvas 回退、无障碍替代、跨平台特性检测；macOS 13 基线不依赖 WebGPU（WKWebView 的 WebGPU 自 Safari 26 才提供；WebView2 受运行时/驱动影响）。外部依据见下。
 - 后果：正面是保持文本编辑器可靠性与省电，避免为 GPU 而 GPU；负面是暂不获得“GPU 深度利用”的潜力，未来图谱/PDF 预览需另立批次。可逆性：边界是“默认不做”，出现真实场景即按 P2 触发重评。
-- **v0.12.12 B5 澄清（P1 落地口径）**：宽度过渡**只保留侧栏收起**（`App.module.css` 的 `.sidebar`）——它是离散用户动作、必须真实布局变宽；两条进度条（StatusBar / ExportDialog）改 `transform: scaleX`。`content-visibility` 只保留既有的 BoardPane 卡片（真实长卡片流）；BacklinksPanel 行候选**测量后不加**（见 [v0.12.12/result.md](m5/evidence/v0.12.12/result.md)）。零全局 `will-change`/`backdrop-filter`，CM6 编辑器不加 `contain:paint`。
+- **v0.12.12 B5 澄清（P1 落地口径）**：宽度过渡**只保留侧栏收起**（`App.module.css` 的 `.sidebar`）——它是离散用户动作、必须真实布局变宽；两条进度条（StatusBar / ExportDialog）改 `transform: scaleX`。`content-visibility` 只保留既有的 BoardPane 卡片（真实长卡片流）；BacklinksPanel 行候选**测量后不加**（见 `m5/evidence/v0.12.12/result.md`）。零全局 `will-change`/`backdrop-filter`，CM6 编辑器不加 `contain:paint`。
 - 参考（外部资料，2025–2026）：[WebKit Features in Safari 26.0](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/)；[Microsoft WebView2 browser flags](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/webview-features-flags)；[Tauri config reference](https://tauri.app/reference/config/)。
 
 ## ADR-0051 · GFM 外部符合度 oracle 降级为延后项

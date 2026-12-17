@@ -33,8 +33,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAILED=0
 
 # 当前里程碑目录（相对仓库根）。里程碑收口后改为下一个，**不要**把历史里程碑加回来。
-# v0.12.0：M4（v0.11.x）已收口为历史档案，当前里程碑为 M5。
-CURRENT_MILESTONE_DIR="docs/m5"
+# v0.12.20：M5.5 收口，M5 档案已按维护规则 8 删除；当前无活跃里程碑。
+# 空字符串即「无里程碑」fail-closed 模式：仍校验入口文档与通用规则，但
+# 若 docs/m* 阶段目录残留则判失败，且不允许把空值当作根目录（见 check()）。
+CURRENT_MILESTONE_DIR=""
 
 usage() {
   cat <<'EOF'
@@ -51,6 +53,7 @@ usage() {
       28) v1.0.0 与阶段序列解绑（ADR-0053）
       28a) 只读 IPC 表 ↔ main.rs handler  28b) 事件桥 ↔ 事件表 ↔ 前端订阅  28c) registry ↔ execute 臂
 当前里程碑由脚本内 CURRENT_MILESTONE_DIR 决定；历史里程碑档案不参与 1/1b/2/5/6。
+当前无活跃里程碑时该变量为空（fail-closed：残留 docs/m* 目录会被判失败）。
 EOF
 }
 
@@ -523,10 +526,11 @@ check_v1_decoupling() {
   [ -f "$root/docs/roadmap.md" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
   local out
-  out="$(python3 - "$root" <<'PYRULE28'
+  out="$(python3 - "$root" "${CURRENT_MILESTONE_DIR:-}" <<'PYRULE28'
 import re, sys, pathlib
 
 root = pathlib.Path(sys.argv[1])
+milestone = sys.argv[2] if len(sys.argv) > 2 else ""
 roadmap = (root / "docs/roadmap.md").read_text(encoding="utf-8")
 problems = []
 
@@ -568,7 +572,9 @@ FORBIDDEN = (
 # 「v1.0.0 待开」不会被抓。
 SCAN = [root / "README.md", root / "THIRD_PARTY_LICENSES.md", root / "AGENTS.md"]
 SCAN += [p for p in (root / "docs").glob("*.md") if p.name not in {"decisions.md", "debt.md"}]
-SCAN += [root / "docs/design/README.md"] + sorted((root / "docs/m5").glob("*.md"))
+SCAN += [root / "docs/design/README.md"]
+if milestone:
+    SCAN += sorted((root / milestone).glob("*.md"))
 seen = set()
 for p in SCAN:
     if p in seen or not p.is_file():
@@ -783,7 +789,17 @@ check() {
     return 1
   }
 
-  local cur="$root/$CURRENT_MILESTONE_DIR"
+  local cur
+  if [ -n "$CURRENT_MILESTONE_DIR" ]; then
+    cur="$root/$CURRENT_MILESTONE_DIR"
+  else
+    cur="$root"
+    local stale_milestone
+    stale_milestone="$(find "$root/docs" -maxdepth 1 -type d -name 'm*' -print 2>/dev/null | head -1 || true)"
+    if [ -n "$stale_milestone" ]; then
+      fail "无里程碑模式：CURRENT_MILESTONE_DIR 为空，但残留阶段目录 ${stale_milestone#"$root"/}（按维护规则 8 删除过期阶段档案）"
+    fi
+  fi
 
   # spec 版本号一致性：入口文档 + 当前里程碑入口/计划文档
   # （缺失则跳过；历史里程碑与归档文档不在此列）
@@ -994,6 +1010,9 @@ self_test() {
   local tmp
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
+  # 夹具固定用一个当前里程碑；真实仓库允许 CURRENT_MILESTONE_DIR 为空
+  # （无里程碑 fail-closed 另有专门用例，见本函数末尾）。
+  if [ -z "$CURRENT_MILESTONE_DIR" ]; then CURRENT_MILESTONE_DIR="docs/m3d"; fi
   reset_tree "$tmp"
 
   expect() { # expect <说明> <pass|fail>
@@ -1413,6 +1432,16 @@ RS
   sed_i_28 '/"doc.reload" => Ok(serde_json::json!({})),/d' "$r28/crates/iris-core/src/commands.rs"
   FAILED=0; check_registry_execute "$r28" || true
   if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28c 注册表缺 execute 臂被拦截"; else echo "自检失败：规则 28c 注册表缺 execute 臂未被拦截" >&2; exit 1; fi
+
+  # 无里程碑 fail-closed：删除全部 docs/m* 后一致态放行；残留阶段目录被拦。
+  CURRENT_MILESTONE_DIR="docs/m3d"
+  reset_tree "$tmp"
+  rm -rf "$tmp/docs/m3" "$tmp/docs/m3c" "$tmp/docs/m3d"
+  CURRENT_MILESTONE_DIR=""
+  expect "无里程碑模式：无 docs/m* 放行" pass
+  mkdir -p "$tmp/docs/m5"
+  printf '# 残留阶段目录\n' >"$tmp/docs/m5/README.md"
+  expect "无里程碑模式：残留 docs/m* 被拦" fail
 
   trap - EXIT
   rm -rf "$tmp"

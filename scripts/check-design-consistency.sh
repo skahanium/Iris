@@ -61,6 +61,17 @@
 # 标签色、脚注热区）、S5（--danger 死 token、表格无 hover/cursor）、S6（--muted
 # 回归、ExportDialog 零 token）各复发一次。
 #
+# ── v0.12.20（B7c）：规则 26 由「脚本硬编码基线」升级为「spec §3.5 ↔ tokens.css」──
+# 26. 从 docs/spec.md 的 `### 3.5` 解析声明值，再与 tokens.css 浅/深主题值对拍：
+#     界面字号六档（含 17（正文）→ --fs-prose）、动效三档 + enter/exit 120–200ms
+#     窗口 + --ease/--ease-in/--ease-caret、界面尺度（顶栏 44 / 标签 120–230 /
+#     右栏 tab 38 / 树行 32 / 状态栏 30 / 侧栏 272 / 右栏 264 / 图标按钮 ≥24）、
+#     边框简写（--hairline / --border-control / --quote-bar）、焦点环
+#     （--focus-outline = 2px solid --focus-color，--focus-color 由 --ink 派生）与
+#     对比度门槛（--text-secondary ≥4.5:1、--muted ≥3:1、--border-control ≥3:1、
+#     焦点环叠面 ≥3:1；浅/深双档）。覆盖 debt B38（规则 4/8 值盲区）与
+#     B44/G5（规则 26 名不符实、38 与 120–230 无断言）。
+#
 # ── v0.5.2 修：本脚本此前有三处死代码，「门禁存在但打不中」──
 #   a) `HAIRLINE_PROPS`（border/outline/box-shadow）：`check_value()` 只在
 #      `prop in SPACING_PROPS` 时调用，两者交集为空 → 这五类属性的 px 字面量
@@ -846,6 +857,12 @@ def resolve_color(value: str, block: str, depth: int = 0):
 
     规则 13 的 `parse_hex` 只认字面色值（那是它**故意**的严格），而状态 token 全是派生值，
     所以这里另写一个能解析派生的版本——否则新规则会把 `--hover` 这类 token 误判为非法。
+
+    v0.12.20（规则 26 焦点环对比度）：`color-mix` 按 CSS Color 5 在**预乘 alpha** 空间
+    插值后再反预乘——`color-mix(in srgb, var(--ink) 60%, transparent)` 的结果是
+    「--ink 的 60% 不透明度」，而不是「60% 墨 + 40% 透明黑」。旧实现把 transparent
+    当 (0,0,0,0) 做非预乘混合，会把焦点环的 alpha 颜色算成已预乘的暗色、进而高估
+    对比度；修正后 `--focus-outline` 叠 paper / shell 的比值才与浏览器一致。
     """
     if depth > 4:
         return None
@@ -863,8 +880,14 @@ def resolve_color(value: str, block: str, depth: int = 0):
         if a is None or b is None:
             return None
         pct = float(m.group(2)) / 100
-        rgb = tuple(pct * a[0][i] + (1 - pct) * b[0][i] for i in range(3))
-        return rgb, pct * a[1] + (1 - pct) * b[1]
+        q = 1 - pct
+        alpha = pct * a[1] + q * b[1]
+        if alpha == 0:
+            return (0.0, 0.0, 0.0), 0.0
+        rgb = tuple(
+            (pct * a[1] * a[0][i] + q * b[1] * b[0][i]) / alpha for i in range(3)
+        )
+        return rgb, alpha
     return parse_rgb(v)
 
 
@@ -1432,7 +1455,10 @@ def resolve_shorthand(value: str, depth: int = 0) -> str:
     return re.sub(r"var\(\s*(--[\w-]+)\s*\)", sub, value)
 
 
-light_block = block_of(r':root\s*,\s*\[data-theme="light"\]')
+# v0.12.20：此前这里的选择器正则漏了 `\{`——`block_of` 从深度 1 起算，实际把后面的
+# 深色块（以及更多内容）一并吞进了「浅色块」，只是恰好浅色值在前才没出错。改用
+# `THEME_BLOCKS` 里带 `\{` 的同一正则，保证规则 26 的浅/深双主题对拍边界正确。
+light_block = block_of(THEME_BLOCKS[0][1])
 shorthand_hits = 0
 for path in css_paths:
     rel = path.relative_to(root).as_posix()
@@ -1697,52 +1723,599 @@ if callout_labels_corpus and callout_types_ts and callout_labels_ts:
 callout_checked = sum(1 for x in [callout_types_ts, callout_types_rs, callout_types_corpus, callout_labels_corpus, callout_labels_ts] if x)
 print(f"  CALLOUT_TYPES 对拍：{callout_checked}/5 处已核对（规则 24）")
 
-# ── 规则 26：字号/时长 token 值级对拍（脚本基线 ↔ tokens.css）─────────────
-# 此前规则 4/8 只查 token **名字**对不对，不查值。
+# ── 规则 26：spec §3.5 ↔ tokens.css 值级对拍（v0.12.20：B38 + B44/G5）────────
+# 此前本规则对拍的是**脚本硬编码基线**与 tokens.css；spec 只做「整份 spec.md 含不含
+# 44px/32px/30px」的子串检查，不定位 §3.5、不与任何 token 值对拍（debt B44/G5）。
+# 同时规则 4/8 只查 token **名字**，以下值完全无人查（debt B38）：`--text-secondary`
+# 的 ≥4.5:1、`--border-control` 的 ≥3:1、`--focus-outline`、`--dur-*`（enter/exit/
+# ease）、尺度类（38、120–230 等）。
 #
-# **v0.11.4 订正名实**：本规则对拍的是**本脚本硬编码的基线字典**与 tokens.css 的实际值，
-# **不是** spec §3.5 ↔ tokens.css。`spec_src` 只在 ③ 里做「整份 spec.md 含不含
-# 44px/32px/30px 这几个字符串」的子串存在性检查，不定位 §3.5、不与任何 CSS 值对拍。
-# 因此：把 spec §3.5 的 17px 改成 18px 并同步改 tokens.css，本规则仍绿；反向只改
-# tokens.css 则会以「脚本基线=17px」报错——此前那个 spec= 其实是脚本字面量。
-# 真正的 spec §3.5 解析对拍（以及 debt.md G5 里 38 / 120–230 这两个从未被断言的尺度值）
-# 仍待补，见 debt.md G5。
+# 现在这里从 `docs/spec.md` 的 `### 3.5` 小节**解析声明值**，再与 tokens.css 的
+# 浅/深主题值对拍：数值（六档字号、动效三档、尺度 38 / 120–230 等）与阈值
+# （≥4.5:1 / ≥3:1）全部以 spec 为唯一来源，脚本只保留「声明位置」与 token 映射。
+#  ① 界面字号六档 ↔ `--fs-*`（17（正文）→ `--fs-prose`；多/缺档也拦）
+#  ② 动效：`--dur-fast/base/slow` 精确值；`--dur-enter/exit` 落在「进场 120–200ms」
+#     窗口；`--ease` = spec 进场缓动（ease-out）；`--ease-in`/`--ease-caret` 不得是
+#     steps(n) 硬切；`--dur-caret` 为正时长（光标闪烁 1200ms 不属 120–200ms 窗口，
+#     spec §3.5「光标与当前行」只要求渐隐渐显、不得硬切）
+#  ③ 界面尺度：顶栏 44 / 标签 120–230 / 右栏 tab 38 / 树行 32 / 状态栏 30 /
+#     侧栏 272 / 右栏 264 / 图标按钮视觉尺寸 ≥ 命中区下限 24
+#  ④ 边框简写：`--hairline`、`--border-control`（1px solid var(--text-secondary)）、
+#     `--quote-bar` 的值与 spec 声明一致；`--border-control` 必须引用 spec 指定的
+#     `--text-secondary`（不是 `--line`）
+#  ⑤ 焦点：`--focus-outline` = 2px solid `--focus-color`，`--focus-color` 必须由
+#     spec 指定的 `--ink` 派生（不是 `--accent`）；焦点环叠在 paper/shell 上的有效
+#     对比度 ≥ WCAG 1.4.11 非文本门槛（spec §3.5 的 ≥3:1）
+#  ⑥ 对比度：`--text-secondary` 作文字在 shell/paper ≥4.5:1；`--muted` ≥3:1；
+#     `--border-control` 边界色叠在 paper/shell ≥3:1（浅/深双档）
 spec_path = root / "docs/spec.md"
 spec_checked = 0
-if spec_path.exists():
+spec_contrast_notes: list[str] = []
+spec_35 = ""
+if not spec_path.exists():
+    failures.append("规则 26 · 找不到 docs/spec.md（无法对拍 spec §3.5 ↔ tokens.css）")
+else:
     spec_src = spec_path.read_text(encoding="utf-8")
+    sec_m = re.search(r"(?m)^### 3\.5[^\n]*\n", spec_src)
+    if not sec_m:
+        failures.append("规则 26 · docs/spec.md 找不到 `### 3.5` 小节（无法解析视觉契约声明值）")
+    else:
+        rest = spec_src[sec_m.end():]
+        next_m = re.search(r"(?m)^#{2,3} ", rest)
+        spec_35 = rest[: next_m.start()] if next_m else rest
+        if not spec_35.strip():
+            failures.append("规则 26 · docs/spec.md §3.5 小节为空（无法解析）")
+
+dark_block = block_of(THEME_BLOCKS[1][1])
+if not dark_block:
+    failures.append('tokens.css 找不到深色块 [data-theme="dark"]（规则 26 无法做浅/深双档对拍）')
+THEME_DEFS = {"浅色": light_block, "深色": dark_block + "\n" + light_block}
+
+
+def spec_fail(msg: str) -> None:
+    failures.append(f"规则 26 · {msg}")
+
+
+def theme_value(theme: str, name: str) -> str | None:
+    """取该主题的最终 token 值：深色块优先，未重定义则继承浅色块（THEME_DEFS 已拼接）。"""
+    return token_value(THEME_DEFS[theme], name)
+
+
+def shorthand_parts(value: str) -> tuple[float, str, str] | None:
+    m = re.fullmatch(
+        r"(\d+(?:\.\d+)?)px\s+(solid|dashed|dotted|double|groove|ridge|inset|outset)\s+(.+)",
+        norm(value),
+    )
+    if not m:
+        return None
+    return float(m.group(1)), m.group(2), norm(m.group(3))
+
+
+def spec_shorthand(value: str, label: str) -> tuple[float, str, str] | None:
+    parts = shorthand_parts(value)
+    if parts is None:
+        spec_fail(
+            f"spec §3.5 {label} 的声明 {value!r} 不是可解析的 border 简写"
+            f"（<宽度> <线型> <颜色>）"
+        )
+    return parts
+
+
+def check_shorthand(
+    token: str, expected_w: float, expected_style: str, expected_color: str, what: str
+) -> bool:
+    ok = True
+    for theme in ("浅色", "深色"):
+        raw = theme_value(theme, token)
+        if raw is None:
+            spec_fail(f"tokens.css 缺少 {token}（spec §3.5 {what}）")
+            ok = False
+            continue
+        parts = shorthand_parts(raw)
+        if parts is None:
+            spec_fail(f"{token}={raw!r} 不是可解析的 border 简写（{what}）")
+            ok = False
+            continue
+        w, style, color = parts
+        if abs(w - expected_w) > 1e-9 or style != expected_style or color != norm(expected_color):
+            spec_fail(
+                f"{token} 值漂移：spec §3.5 要求 {expected_w:g}px {expected_style} "
+                f"{expected_color}，tokens.css={raw}（{theme}档；{what}）"
+            )
+            ok = False
+    return ok
+
+
+def check_px_token(token: str, expected: float, what: str) -> None:
+    for theme in ("浅色", "深色"):
+        raw = theme_value(theme, token)
+        if raw is None:
+            spec_fail(f"tokens.css 缺少 {token}（spec §3.5 {what} 声明 {expected:g}px）")
+            continue
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)px", norm(raw))
+        if not m:
+            spec_fail(f"{token} 不是 px 值：{raw!r}（spec §3.5 {what} 要求 {expected:g}px）")
+            continue
+        if abs(float(m.group(1)) - expected) > 1e-9:
+            spec_fail(
+                f"{token} 值漂移：spec §3.5={expected:g}px / tokens.css={raw}（{theme}档；{what}）"
+            )
+
+
+def color_contrast(theme: str, raw_color: str | None, surface_token: str) -> float | None:
+    """把 token 颜色（按 alpha 合成）叠到指定面上，返回 WCAG 对比度；解析失败返回 None。"""
+    if raw_color is None:
+        return None
+    fg = resolve_color(raw_color, THEME_DEFS[theme])
+    bg_raw = theme_value(theme, surface_token)
+    bg = resolve_color(bg_raw, THEME_DEFS[theme]) if bg_raw else None
+    if fg is None or bg is None:
+        return None
+    return contrast(over(fg, bg[0]), bg[0])
+
+
+def check_spec_35() -> None:
+    global spec_checked
+    if not spec_35:
+        return  # spec 缺失 / 找不到 §3.5 / 小节为空：失败已在上方登记，不再逐条刷屏
 
     # ① 界面字号六档（spec §3.5「界面字号」）
-    expected_fs = {"--fs-12": "12px", "--fs-13": "13px", "--fs-14": "14px", "--fs-prose": "17px", "--fs-28": "28px", "--fs-40": "40px"}
-    for token, expected in expected_fs.items():
-        m = re.search(re.escape(token) + r'\s*:\s*([^;]+);', light_block)
-        if m:
-            actual = m.group(1).strip()
-            if actual != expected:
-                failures.append(f"规则 26 · {token} 值漂移：脚本基线={expected} / tokens.css={actual}")
+    font_line_m = re.search(r"界面字号[^\n]*", spec_35)
+    font_decl: dict[str, str] = {}
+    if not font_line_m:
+        spec_fail("spec §3.5 找不到「界面字号」条款（无法对拍六档字号）")
+    else:
+        font_line = font_line_m.group(0)
+        body_m = re.search(r"六档[^\n]*?——(.+?)。", font_line)
+        pairs = re.findall(r"(\d+)\s*（([^）]+)）", body_m.group(1)) if body_m else []
+        if len(pairs) != 6:
+            spec_fail(
+                f"spec §3.5 界面字号解析出 {len(pairs)} 档（应为六档）：{[p[0] for p in pairs]}"
+            )
+        for num, desc in pairs:
+            desc = desc.strip()
+            # 「17（正文）」是正文档，token 名为 --fs-prose；其余 N 档按 --fs-N 命名。
+            token = "--fs-prose" if desc == "正文" else f"--fs-{num}"
+            if token in font_decl:
+                spec_fail(f"spec §3.5 界面字号重复映射到 {token}")
+            font_decl[token] = f"{num}px"
+        # UI 基准是同一数值的第二处声明——核对它与「UI 基准」档一致，避免只改一处
+        # 时静默漂移（单一来源仍是六档 token 映射表）。
+        ui_m = re.search(r"UI 基准\s*(\d+)px", spec_35)
+        base_pair = next((num for num, desc in pairs if "UI 基准" in desc), None)
+        if ui_m is None:
+            spec_fail("spec §3.5 界面字号条款缺「UI 基准 Npx」声明")
+        elif base_pair is None:
+            spec_fail("spec §3.5 界面字号六档找不到「UI 基准」档")
+        elif ui_m.group(1) != base_pair:
+            spec_fail(
+                f"spec §3.5 界面字号内部不一致：UI 基准 {ui_m.group(1)}px vs "
+                f"六档中 UI 基准档 {base_pair}px"
+            )
+        defined_fs = sorted(set(re.findall(r"(--fs-[a-z0-9-]+)\s*:", tokens_css)))
+        for token in sorted(font_decl):
+            expected = font_decl[token]
+            for theme in ("浅色", "深色"):
+                actual = theme_value(theme, token)
+                if actual is None:
+                    spec_fail(f"tokens.css 缺少 {token}（spec §3.5 界面字号声明 {expected}）")
+                elif norm(actual) != expected:
+                    spec_fail(
+                        f"{token} 值漂移：spec §3.5={expected} / tokens.css={actual}（{theme}档）"
+                    )
             spec_checked += 1
+        extra_fs = sorted(set(defined_fs) - set(font_decl))
+        missing_fs = sorted(set(font_decl) - set(defined_fs))
+        if extra_fs:
+            spec_fail(
+                f"tokens.css 多出 spec §3.5 未声明的字号 token：{extra_fs}（界面字号只有六档）"
+            )
+        if missing_fs:
+            spec_fail(f"tokens.css 缺少 spec §3.5 声明的字号 token：{missing_fs}")
+
+    # ② 动效（spec §3.5「动效」：--dur-fast/base/slow = 120/160/200ms）
+    motion_m = re.search(
+        r"((?:`--dur-[a-z0-9-]+`(?:\s*/\s*)?)+)\s*（对应\s*([^）]+)）", spec_35
+    )
+    if not motion_m:
+        spec_fail("spec §3.5 动效条款找不到「--dur-*（对应 N / N / Nms）」声明")
+    else:
+        motion_tokens = re.findall(r"`(--dur-[a-z0-9-]+)`", motion_m.group(1))
+        # spec 写「120 / 160 / 200ms」——单位 ms 只跟最后一个数，按数字逐个取。
+        motion_ms = re.findall(r"\d+(?:\.\d+)?", motion_m.group(2))
+        if not motion_tokens or len(motion_tokens) != len(motion_ms):
+            spec_fail(
+                f"spec §3.5 动效 token 与时长数量不匹配：{motion_tokens} vs {motion_ms}"
+            )
         else:
-            failures.append(f"规则 26 · tokens.css 浅色块缺 {token}（脚本基线期望 {expected}）")
+            for token, num in zip(motion_tokens, motion_ms):
+                expected = f"{num}ms"
+                for theme in ("浅色", "深色"):
+                    actual = theme_value(theme, token)
+                    if actual is None:
+                        spec_fail(f"tokens.css 缺少 {token}（spec §3.5 动效声明 {expected}）")
+                    elif norm(actual) != expected:
+                        spec_fail(
+                            f"{token} 值漂移：spec §3.5={expected} / tokens.css={actual}（{theme}档）"
+                        )
+                spec_checked += 1
 
-    # ② 动效时长（spec §3.5「动效」：--dur-fast/base/slow = 120/160/200ms）
-    expected_dur = {"--dur-fast": "120ms", "--dur-base": "160ms", "--dur-slow": "200ms"}
-    for token, expected in expected_dur.items():
-        m = re.search(re.escape(token) + r'\s*:\s*([^;]+);', light_block)
-        if m:
-            actual = m.group(1).strip()
-            if actual != expected:
-                failures.append(f"规则 26 · {token} 值漂移：脚本基线={expected} / tokens.css={actual}")
+    enter_m = re.search(r"`--dur-enter`\s*/\s*`--dur-exit`", spec_35)
+    range_m = re.search(r"进场\s*(\d+)\s*[–—\-~～]\s*(\d+)\s*ms\s+([a-z-]+)", spec_35)
+    if not enter_m:
+        spec_fail("spec §3.5 动效条款找不到「--dur-enter / --dur-exit」声明")
+    if not range_m:
+        spec_fail("spec §3.5 动效条款找不到「进场 N–Nms ease」窗口")
+    if enter_m and range_m:
+        lo, hi = float(range_m.group(1)), float(range_m.group(2))
+        ease_expected = range_m.group(3)
+        for token in ("--dur-enter", "--dur-exit"):
+            for theme in ("浅色", "深色"):
+                actual = theme_value(theme, token)
+                if actual is None:
+                    spec_fail(f"tokens.css 缺少 {token}（spec §3.5 动效进场/退场声明）")
+                    continue
+                ms_m = re.fullmatch(r"(\d+(?:\.\d+)?)ms", norm(actual))
+                if not ms_m:
+                    spec_fail(f"{token} 不是 ms 时长：{actual!r}（{theme}档）")
+                elif not (lo <= float(ms_m.group(1)) <= hi):
+                    spec_fail(
+                        f"{token}={actual} 超出 spec §3.5 动效窗口 {lo:g}–{hi:g}ms（{theme}档）"
+                    )
+            spec_checked += 1
+        # --ease 必须等于 spec 的进场缓动（ease-out）；--ease-in 是退场缓动，
+        # 只要求存在且不是 steps(n) 硬切。
+        for theme in ("浅色", "深色"):
+            ease_actual = theme_value(theme, "--ease")
+            if ease_actual is None:
+                spec_fail("tokens.css 缺少 --ease（spec §3.5 动效缓动 token）")
+            elif norm(ease_actual) != ease_expected:
+                spec_fail(
+                    f"--ease 值漂移：spec §3.5={ease_expected} / tokens.css={ease_actual}（{theme}档）"
+                )
+            ease_in_actual = theme_value(theme, "--ease-in")
+            if ease_in_actual is None:
+                spec_fail("tokens.css 缺少 --ease-in（spec §3.5 动效缓动 token）")
+            elif "steps(" in norm(ease_in_actual):
+                spec_fail(f"--ease-in={ease_in_actual} 是台阶式硬切；spec §3.5 要求渐隐渐显")
+        spec_checked += 1
+
+    # --dur-caret / --ease-caret：光标闪烁不属 120–200ms 进场/退场窗口（当前 1200ms），
+    # 但必须是正时长且缓动不得 steps(n) 硬切（spec §3.5「光标与当前行」）。
+    caret_ok = False
+    for theme in ("浅色", "深色"):
+        caret_dur = theme_value(theme, "--dur-caret")
+        if caret_dur is None:
+            spec_fail(f"tokens.css {theme}块缺少 --dur-caret（光标闪烁时长 token）")
+            continue
+        cd = re.fullmatch(r"(\d+(?:\.\d+)?)ms", norm(caret_dur))
+        if not cd or float(cd.group(1)) <= 0:
+            spec_fail(
+                f"--dur-caret={caret_dur!r} 必须是正的 ms 时长（光标闪烁不得为 0 或非时长；{theme}档）"
+            )
+        else:
+            caret_ok = True
+    if caret_ok:
+        spec_checked += 1
+    for theme in ("浅色", "深色"):
+        caret_ease = theme_value(theme, "--ease-caret")
+        if caret_ease is None:
+            spec_fail("tokens.css 缺少 --ease-caret（光标闪烁缓动 token）")
+        elif "steps(" in norm(caret_ease):
+            spec_fail(f"--ease-caret={caret_ease} 是台阶式硬切；spec §3.5 光标要求渐隐渐显")
+    spec_checked += 1
+
+    # ③ 界面尺度（spec §3.5「界面尺度」）：44 / 120–230 / 38 / 32 / 30 / 272 / 264 / ≥24
+    topbar_m = re.search(r"窗口顶栏\s*(\d+)px", spec_35)
+    if not topbar_m:
+        spec_fail("spec §3.5 界面尺度找不到「窗口顶栏 Npx」")
+    else:
+        topbar_px = float(topbar_m.group(1))
+        check_px_token("--topbar-h", topbar_px, "窗口顶栏")
+        spec_checked += 1
+        win_m = re.search(r"窗口控制按钮占满顶栏内容高度（(\d+)px）", spec_35)
+        if win_m and float(win_m.group(1)) != topbar_px:
+            spec_fail(
+                f"spec §3.5 界面尺度内部不一致：窗口顶栏 {topbar_px:g}px vs "
+                f"Windows 窗口控制按钮 {win_m.group(1)}px"
+            )
+
+    tab_m = re.search(r"自适应宽度\s*(\d+)\s*[–—\-~～]\s*(\d+)\s*px", spec_35)
+    if not tab_m:
+        spec_fail("spec §3.5 界面尺度找不到「文档标签自适应宽度 N–Npx」")
+    else:
+        check_px_token("--tab-min-w", float(tab_m.group(1)), "文档标签自适应宽度下限")
+        check_px_token("--tab-max-w", float(tab_m.group(2)), "文档标签自适应宽度上限")
+        spec_checked += 2
+
+    panel_tab_m = re.search(r"右栏\s*tab\s*(\d+)px", spec_35)
+    if not panel_tab_m:
+        spec_fail("spec §3.5 界面尺度找不到「右栏 tab Npx」（38 无断言）")
+    else:
+        check_px_token("--panel-tab-h", float(panel_tab_m.group(1)), "右栏 tab 高")
+        spec_checked += 1
+
+    row_m = re.search(r"树行/文件行\s*(\d+)px", spec_35)
+    if not row_m:
+        spec_fail("spec §3.5 界面尺度找不到「树行/文件行 Npx」")
+    else:
+        check_px_token("--row-h", float(row_m.group(1)), "树行/文件行高")
+        spec_checked += 1
+
+    statusbar_m = re.search(r"状态栏\s*(\d+)px", spec_35)
+    if not statusbar_m:
+        spec_fail("spec §3.5 界面尺度找不到「状态栏 Npx」")
+    else:
+        check_px_token("--statusbar-h", float(statusbar_m.group(1)), "状态栏高")
+        spec_checked += 1
+
+    sidebar_m = re.search(r"`--sidebar-w`\s*（\s*(\d+)px\s*）", spec_35)
+    panel_w_m = re.search(r"`--panel-w`\s*（\s*(\d+)px\s*）", spec_35)
+    if not sidebar_m:
+        spec_fail("spec §3.5 界面尺度找不到「--sidebar-w（Npx）」")
+    else:
+        check_px_token("--sidebar-w", float(sidebar_m.group(1)), "侧栏缺省宽度")
+        spec_checked += 1
+    if not panel_w_m:
+        spec_fail("spec §3.5 界面尺度找不到「--panel-w（Npx）」")
+    else:
+        check_px_token("--panel-w", float(panel_w_m.group(1)), "右栏缺省宽度")
+        spec_checked += 1
+
+    icon_m = re.search(r"命中区\s*≥\s*(\d+)\s*×\s*(\d+)\s*px", spec_35)
+    if not icon_m:
+        spec_fail("spec §3.5 界面尺度找不到「命中区 ≥N×Npx」")
+    else:
+        icon_min = min(float(icon_m.group(1)), float(icon_m.group(2)))
+        # spec 只给命中区下限；tokens.css 用 --icon-btn 表达图标按钮视觉尺寸（token 注释
+        # 即「命中区 ≥24×24」），故断言视觉尺寸不低于该下限；实际命中区仍由规则 6 兜底。
+        for theme in ("浅色", "深色"):
+            raw = theme_value(theme, "--icon-btn")
+            if raw is None:
+                spec_fail(
+                    f"tokens.css 缺少 --icon-btn（spec §3.5 图标按钮命中区下限 {icon_min:g}px）"
+                )
+                continue
+            m = re.fullmatch(r"(\d+(?:\.\d+)?)px", norm(raw))
+            if not m:
+                spec_fail(f"--icon-btn 不是 px 值：{raw!r}（{theme}档）")
+            elif float(m.group(1)) < icon_min:
+                spec_fail(
+                    f"--icon-btn={raw} < spec §3.5 命中区下限 {icon_min:g}px（{theme}档）"
+                )
+        spec_checked += 1
+
+    # ④ 边框简写（spec §3.5「结构」「正文·引用」）：值级对拍
+    hair_m = re.search(r"文档层与区域线\s*`(--hairline)`\s*（\s*`([^`]+)`\s*）", spec_35)
+    if not hair_m:
+        spec_fail("spec §3.5 结构条款找不到「文档层与区域线 --hairline（...）」")
+    else:
+        hair_parts = spec_shorthand(hair_m.group(2), "--hairline")
+        if hair_parts is not None:
+            check_shorthand("--hairline", *hair_parts, what="文档层与区域线")
+        spec_checked += 1
+
+    quote_m = re.search(r"`--quote-bar`\s*（\s*`([^`]+)`\s*）", spec_35)
+    if not quote_m:
+        spec_fail("spec §3.5 正文·引用条款找不到「--quote-bar（...）」")
+    else:
+        quote_parts = spec_shorthand(quote_m.group(1), "--quote-bar")
+        if quote_parts is not None:
+            check_shorthand("--quote-bar", *quote_parts, what="引用条")
+        spec_checked += 1
+
+    bc_tok_m = re.search(r"控件边界\s*`(--[a-z0-9-]+)`", spec_35)
+    bc_color_m = re.search(
+        r"边界用\s*`(--[a-z0-9-]+)`\s*以满足\s*WCAG\s*1\.4\.11\s*的\s*≥\s*([\d.]+):1", spec_35
+    )
+    hair_w_m = re.search(r"(\d+)px\s+发丝线", spec_35)
+    bc_token: str | None = None
+    bc_color_token: str | None = None
+    non_text_min: float | None = None
+    if not bc_tok_m:
+        spec_fail("spec §3.5 结构条款找不到「控件边界 --border-control」")
+    if not bc_color_m:
+        spec_fail("spec §3.5 结构条款找不到「边界用 --text-secondary ... WCAG 1.4.11 的 ≥3:1」")
+    if not hair_w_m:
+        spec_fail("spec §3.5 结构条款找不到「1px 发丝线」宽度声明")
+    if bc_tok_m and bc_color_m and hair_w_m:
+        bc_token = bc_tok_m.group(1)
+        bc_color_token = bc_color_m.group(1)
+        non_text_min = float(bc_color_m.group(2))
+        check_shorthand(
+            bc_token,
+            float(hair_w_m.group(1)),
+            "solid",
+            f"var({bc_color_token})",
+            "功能性控件边界",
+        )
+        spec_checked += 1
+
+    # ⑤ 对比度门槛（spec §3.5「界面尺度」「色」「结构」）
+    ts_m = re.search(r"`--text-secondary`\s*，\s*≥\s*([\d.]+):1", spec_35)
+    surf_m = re.search(
+        r"可读次要文本在\s*([a-z]+)/([a-z]+)\s*上对比度\s*≥\s*([\d.]+):1", spec_35
+    )
+    muted_m = re.search(r"`--muted`\s*，\s*≥\s*([\d.]+):1", spec_35)
+    surfaces = ["--paper", "--shell"]
+    text_min: float | None = None
+    if surf_m:
+        surfaces = [f"--{surf_m.group(1)}", f"--{surf_m.group(2)}"]
+    if not ts_m:
+        spec_fail("spec §3.5 色条款找不到「--text-secondary，≥N:1」阈值")
+    if not surf_m:
+        spec_fail("spec §3.5 界面尺度找不到「可读次要文本在 shell/paper 上对比度 ≥N:1」")
+    if not muted_m:
+        spec_fail("spec §3.5 色条款找不到「--muted，≥N:1」阈值")
+    if ts_m:
+        text_min = float(ts_m.group(1))
+        if surf_m and abs(float(surf_m.group(3)) - text_min) > 1e-9:
+            spec_fail(
+                f"spec §3.5 次要文字门槛两处不一致：--text-secondary {text_min:g}:1 vs "
+                f"可读次要文本 {surf_m.group(3)}:1"
+            )
+
+    if text_min is not None:
+        ts_ratios: list[str] = []
+        for theme in ("浅色", "深色"):
+            raw_ts = theme_value(theme, "--text-secondary")
+            if raw_ts is None:
+                spec_fail(f"tokens.css {theme}块缺少 --text-secondary（spec §3.5 色）")
+                continue
+            for surf in surfaces:
+                ratio = color_contrast(theme, raw_ts, surf)
+                if ratio is None:
+                    spec_fail(
+                        f"{theme}档 --text-secondary 或 {surf} 无法解析为颜色"
+                        f"（无法校验 ≥{text_min:g}:1）"
+                    )
+                    continue
+                ts_ratios.append(f"{theme} {surf.lstrip('-')} {ratio:.2f}:1")
+                if ratio < text_min:
+                    spec_fail(
+                        f"--text-secondary 在 {surf.lstrip('-')} 上对比度 {ratio:.2f}:1 < "
+                        f"{text_min:g}:1（{theme}档）——spec §3.5 要求可读次要文本 ≥{text_min:g}:1"
+                    )
+        if ts_ratios:
+            spec_contrast_notes.append(
+                "--text-secondary " + "、".join(ts_ratios) + f"（≥{text_min:g}:1）"
+            )
+        spec_checked += 1
+
+    if muted_m:
+        muted_min = float(muted_m.group(1))
+        muted_ratios: list[str] = []
+        for theme in ("浅色", "深色"):
+            raw_muted = theme_value(theme, "--muted")
+            if raw_muted is None:
+                spec_fail(f"tokens.css {theme}块缺少 --muted（spec §3.5 色）")
+                continue
+            for surf in ("--paper", "--shell"):
+                ratio = color_contrast(theme, raw_muted, surf)
+                if ratio is None:
+                    spec_fail(
+                        f"{theme}档 --muted 或 {surf} 无法解析为颜色"
+                        f"（无法校验 ≥{muted_min:g}:1）"
+                    )
+                    continue
+                muted_ratios.append(f"{theme} {surf.lstrip('-')} {ratio:.2f}:1")
+                if ratio < muted_min:
+                    spec_fail(
+                        f"--muted 在 {surf.lstrip('-')} 上对比度 {ratio:.2f}:1 < "
+                        f"{muted_min:g}:1（{theme}档）——spec §3.5 要求图标与装饰 ≥{muted_min:g}:1"
+                    )
+        if muted_ratios:
+            spec_contrast_notes.append(
+                "--muted " + "、".join(muted_ratios) + f"（≥{muted_min:g}:1）"
+            )
+        spec_checked += 1
+
+    if non_text_min is not None and bc_token is not None:
+        bc_ratios: list[str] = []
+        for theme in ("浅色", "深色"):
+            raw_bc = theme_value(theme, bc_token)
+            if raw_bc is None:
+                spec_fail(f"tokens.css {theme}块缺少 {bc_token}（spec §3.5 结构）")
+                continue
+            parts = shorthand_parts(raw_bc)
+            if parts is None:
+                continue  # 值漂移/缺失已由 check_shorthand 报
+            border_color = parts[2]
+            for surf in surfaces:
+                ratio = color_contrast(theme, border_color, surf)
+                if ratio is None:
+                    spec_fail(
+                        f"{theme}档 {bc_token} 边界色 {border_color!r} 或 {surf} 无法解析为颜色"
+                        f"（无法校验 ≥{non_text_min:g}:1）"
+                    )
+                    continue
+                bc_ratios.append(f"{theme} {surf.lstrip('-')} {ratio:.2f}:1")
+                if ratio < non_text_min:
+                    spec_fail(
+                        f"{bc_token} 边界色在 {surf.lstrip('-')} 上对比度 {ratio:.2f}:1 < "
+                        f"{non_text_min:g}:1（{theme}档）——spec §3.5 功能边界 WCAG 1.4.11 "
+                        f"要求 ≥{non_text_min:g}:1"
+                    )
+        if bc_ratios:
+            spec_contrast_notes.append(
+                f"{bc_token} " + "、".join(bc_ratios) + f"（≥{non_text_min:g}:1）"
+            )
+        spec_checked += 1
+
+    # ⑥ 焦点环（spec §3.5「界面尺度」：焦点环统一 2px --focus-color，--ink 派生）
+    # spec 只给宽度与颜色 token；焦点环 token 名 --focus-outline 由 B38 / tokens.css 固定，
+    # 宽度与颜色断言均从 spec 解析，避免把 2px / --focus-color 再次写死在脚本里。
+    focus_m = re.search(r"焦点环统一\s*(\d+)px\s*`(--[a-z0-9-]+)`", spec_35)
+    focus_base_m = re.search(r"焦点环统一[^\n]*?（\s*`(--[a-z0-9-]+)`\s*派生", spec_35)
+    if not focus_m:
+        spec_fail("spec §3.5 界面尺度找不到「焦点环统一 Npx --focus-color」")
+    else:
+        focus_w = float(focus_m.group(1))
+        focus_color_token = focus_m.group(2)
+        check_shorthand(
+            "--focus-outline", focus_w, "solid", f"var({focus_color_token})", "焦点环"
+        )
+        spec_checked += 1
+        if not focus_base_m:
+            spec_fail("spec §3.5 界面尺度找不到「焦点环 --focus-color 由 --ink 派生」")
+        else:
+            focus_base_token = focus_base_m.group(1)
+            for theme in ("浅色", "深色"):
+                raw_fc = theme_value(theme, focus_color_token)
+                if raw_fc is None:
+                    spec_fail(
+                        f"tokens.css {theme}块缺少 {focus_color_token}（spec §3.5 焦点环颜色）"
+                    )
+                    continue
+                if not re.search(
+                    rf"var\(\s*{re.escape(focus_base_token)}\s*\)", raw_fc
+                ):
+                    spec_fail(
+                        f"{focus_color_token}={raw_fc!r} 未由 {focus_base_token} 派生"
+                        f"（{theme}档）——spec §3.5 要求焦点环为 --ink 派生"
+                    )
+                if "--accent" in raw_fc:
+                    spec_fail(
+                        f"{focus_color_token}={raw_fc!r} 引用了 --accent（{theme}档）——"
+                        f"spec §3.5 要求焦点环去朱砂、由 {focus_base_token} 派生"
+                    )
             spec_checked += 1
 
-    # ③ 界面尺度关键值（spec §3.5「界面尺度」）
-    # 顶栏 44px / 树行 32px / 状态栏 30px —— 这些在 CSS 中硬编码，
-    # 检查 tokens.css 是否有对应 token 或 CSS 中是否有这些字面量。
-    # 由于这些是布局值（非 token），此处只验证 spec 文本包含这些数字。
-    for val in ["44px", "32px", "30px"]:
-        if val not in spec_src:
-            failures.append(f"规则 26 · spec.md 全文缺界面尺度值 {val}（仅子串存在性检查，不定位 §3.5）")
+        # 焦点环可见度：把 --focus-outline 的颜色（含 alpha）合成到各面后算对比度。
+        if non_text_min is not None:
+            focus_ratios: list[str] = []
+            for theme in ("浅色", "深色"):
+                raw_fo = theme_value(theme, "--focus-outline")
+                parts = shorthand_parts(raw_fo) if raw_fo else None
+                if parts is None:
+                    continue  # 值漂移/缺失已由 check_shorthand 报
+                focus_color_raw = parts[2]
+                for surf in surfaces:
+                    ratio = color_contrast(theme, focus_color_raw, surf)
+                    if ratio is None:
+                        spec_fail(
+                            f"{theme}档 --focus-outline 颜色 {focus_color_raw!r} 或 {surf} "
+                            f"无法解析为颜色（无法校验焦点环 ≥{non_text_min:g}:1）"
+                        )
+                        continue
+                    focus_ratios.append(f"{theme} {surf.lstrip('-')} {ratio:.2f}:1")
+                    if ratio < non_text_min:
+                        spec_fail(
+                            f"--focus-outline 叠在 {surf.lstrip('-')} 上有效对比度 "
+                            f"{ratio:.2f}:1 < {non_text_min:g}:1（{theme}档）——"
+                            f"spec §3.5 焦点环须可见（WCAG 1.4.11 非文本 ≥{non_text_min:g}:1）"
+                        )
+            if focus_ratios:
+                spec_contrast_notes.append(
+                    "--focus-outline " + "、".join(focus_ratios) + f"（≥{non_text_min:g}:1）"
+                )
+            spec_checked += 1
 
-print(f"  字号/时长 token 值级对拍（脚本基线 ↔ tokens.css）：{spec_checked} 项已核对（规则 26）")
+
+check_spec_35()
+print(f"  spec §3.5 ↔ tokens.css 值级对拍：{spec_checked} 项已核对（规则 26）")
+for _note in spec_contrast_notes:
+    print(f"    · {_note}")
 
 # ── 规则 27：随包字体族名必须在 tokens.css 的某个 --font-* 栈里 ───────────────
 # v0.11.0 的实现把随包字体的族名写成 `Noto Serif SC`（@font-face / typst-template.typ /
@@ -1796,24 +2369,37 @@ if [ "${1:-}" = "--self-test" ]; then
   --accent: #a8352a;
   --line: rgba(27, 26, 24, 0.2);
   --hairline: 1px solid var(--line);
+  --border-control: 1px solid var(--text-secondary);
+  --quote-bar: 2px solid var(--line);
   --muted: #827d75;
   --text-secondary: #57534c;
   --text-marker: #3a3835;
+  --focus-color: color-mix(in srgb, var(--ink) 60%, transparent);
+  --focus-outline: 2px solid var(--focus-color);
   --fs-12: 12px;
   --fs-13: 13px;
   --fs-14: 14px;
   --fs-prose: 17px;
   --fs-28: 28px;
   --fs-40: 40px;
-  --fs-sm: 12px;
   --sp-2: 8px;
   --radius-sm: 6px;
   --row-h: 32px;
+  --topbar-h: 44px;
+  --tab-min-w: 120px;
+  --tab-max-w: 230px;
+  --panel-tab-h: 38px;
+  --statusbar-h: 30px;
+  --icon-btn: 28px;
   --dur-fast: 120ms;
   --dur-base: 160ms;
   --dur-slow: 200ms;
   --dur-enter: 160ms;
   --dur-exit: 120ms;
+  --dur-caret: 1200ms;
+  --ease: ease-out;
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-caret: ease-in-out;
   --border: 1px solid var(--hairline);
   --fw-semibold: 600;
   --lh-relaxed: 1.5;
@@ -1830,6 +2416,7 @@ if [ "${1:-}" = "--self-test" ]; then
   --cursor-ring: inset 0 0 0 1px var(--text-secondary);
   --text-secondary: #b7b2a8;
   --text-marker: #ece8e0;
+  --muted: #8d887f;
 }
 CSS
   cat >"$TMP/src/editor/renderMermaid.ts" <<'TS'
@@ -1867,9 +2454,14 @@ TS
 
 ### 3.5 视觉与排版契约「砚」
 
-- **界面字号**：六档——12、13、14、17、28、40。
-- **动效**：--dur-fast 120ms、--dur-base 160ms、--dur-slow 200ms。
-- **界面尺度**：窗口顶栏 44px；树行 32px；状态栏 30px。
+- **结构**：... 输入框 / 下拉 / 复选框 / 单选，边界用 `--text-secondary` 以满足 WCAG 1.4.11 的 ≥3:1。**边框一律走简写 token**——文档层与区域线 `--hairline`（`1px solid var(--line)`）、控件边界 `--border-control`、引用条 `--quote-bar`；**1px 发丝线只保留在文档层**。
+- **界面尺度**：窗口顶栏 44px；文档标签**自适应宽度 120–230px**（标题溢出省略，完整路径在 `title`）；右栏 tab 38px；树行/文件行 32px；状态栏 30px；可交互图标按钮命中区 ≥24×24px。**侧栏 / 右栏缺省宽度以 `tokens.css` 的 `--sidebar-w`（272px）/ `--panel-w`（264px）为唯一来源**。Windows 窗口控制按钮占满顶栏内容高度（44px）。可读次要文本在 shell/paper 上对比度 ≥4.5:1；焦点环统一 2px `--focus-color`（`--ink` 派生，v0.11.0 去朱砂）。
+- **界面字号**：六档，UI 基准 13px——12（kbd / 徽标 / 元信息 / 状态栏）、13（UI 基准：侧栏行、按钮、标签）、14（面板标题、列表强调）、17（正文）、28（空态标题 / 文档标题）、40（首次启动标题）。
+- **正文**：
+  - **引用**：左 2px `--quote-bar`（`2px solid var(--line)`）+ `--text-secondary` 文字 + 左内边距 `--sp-3`；不缩进、不加底色。
+- **色**：次要文字（`--text-secondary`，≥4.5:1）、图标与装饰（`--muted`，≥3:1，**只给图标与装饰，不得作可读文字色**）。
+- **动效**：时长与缓动一律走 token——`--dur-fast` / `--dur-base` / `--dur-slow`（对应 120 / 160 / 200ms）、`--dur-enter` / `--dur-exit`（进场 / 退场）、`--ease` / `--ease-in`；组件不得写字面量时长或缓动。进场 120–200ms ease-out。
+- **光标与当前行**：光标闪烁必须是渐隐渐显（不得硬切 `steps(1)`），且尊重「减少动态效果」。
 MD
   mkdir -p "$TMP/docs/design/mockups"
   cat >"$TMP/docs/design/mockups/shared.css" <<'CSS'
@@ -1904,7 +2496,7 @@ TS
   min-height: 24px;
   min-height: var(--row-h);
   padding: var(--sp-2);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-13);
   border-radius: var(--radius-sm);
   border: var(--border);
   box-shadow: inset 0 -1px 0 var(--hairline);
@@ -1939,6 +2531,18 @@ TS
 .durfast { transition-duration: var(--dur-fast); }
 .durbase { transition-duration: var(--dur-base); }
 .durslow { transition-duration: var(--dur-slow); }
+/* 规则 26 夹具：焦点环 / 边框简写 / 尺度 / 缓动 token 的消费点（规则 8 禁死 token） */
+.focusRing { outline: var(--focus-outline); }
+.input { border: var(--border-control); }
+.quote { border-left: var(--quote-bar); }
+.topbar { height: var(--topbar-h); }
+.tab { min-width: var(--tab-min-w); max-width: var(--tab-max-w); }
+.panelTab { height: var(--panel-tab-h); }
+.statusbar { height: var(--statusbar-h); }
+.iconSize { width: var(--icon-btn); height: var(--icon-btn); }
+.fade { transition: opacity var(--dur-fast) var(--ease); }
+.fadeOut { animation: fadeOut var(--dur-exit) var(--ease-in); }
+.caret { animation-timing-function: var(--ease-caret); }
 CSS
   # 文档层发丝线的消费点（规则 16 白名单：数据表格行）
   cat >"$TMP/src/editor/editor.css" <<'CSS'
@@ -1970,6 +2574,7 @@ CSS
 export const MOTION_TOKEN_FALLBACK: Readonly<Record<string, string>> = {
   "--dur-enter": "160ms",
   "--dur-exit": "120ms",
+  "--dur-caret": "1200ms",
 };
 TS
   cat >"$TMP/src/shell/Icon.tsx" <<'TSX'
@@ -2022,7 +2627,7 @@ TSX
   expect_fail "未登记断点" \
     'printf "@media (max-width: 700px) { .d { color: red; } }\n" >>"$TMP/src/app/App.module.css"'
   expect_fail "字面量 font-size" \
-    'sed_i "s/font-size: var(--fs-sm);/font-size: 12px;/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/font-size: var(--fs-13);/font-size: 12px;/" "$TMP/src/app/App.module.css"'
   expect_fail "字面量 padding" \
     'sed_i "s/padding: var(--sp-2);/padding: 8px;/" "$TMP/src/app/App.module.css"'
   expect_fail "字面量 border-radius" \
@@ -2079,7 +2684,7 @@ TSX
   expect_fail "hover 可见度 < 1.15:1（规则 15）" \
     'sed_i "s/--hover: rgba(0, 0, 0, 0.15)/--hover: rgba(255, 255, 255, 0.08)/" "$TMP/src/design/tokens.css"'
   expect_fail "字号 token < 12px（规则 17）" \
-    'sed_i "s/--fs-sm: 12px/--fs-sm: 11px/" "$TMP/src/design/tokens.css"'
+    'sed_i "s/--fs-12: 12px/--fs-12: 11px/" "$TMP/src/design/tokens.css"'
   expect_fail "状态 token 派生自 --accent（规则 18）" \
     'sed_i "s|--hover: rgba(0, 0, 0, 0.15)|--hover: color-mix(in srgb, var(--accent) 4%, transparent)|" "$TMP/src/design/tokens.css"'
   expect_fail "外壳结构线用 --line（规则 16）" \
@@ -2172,6 +2777,64 @@ TSX
     'sed_i "s/--fs-13: 13px/--fs-13: 14px/" "$TMP/src/design/tokens.css"'
   expect_pass "spec §3.5 值一致态放行（规则 26）" \
     'true'
+  # v0.12.20 B44/G5：真正解析 docs/spec.md §3.5（不再对拍脚本硬编码基线）
+  expect_fail "spec §3.5 字号漂移（规则 26：spec 改 17（正文）→18，tokens 未改）" \
+    'sed_i "s|17（正文）|18（正文）|" "$TMP/docs/spec.md"'
+  expect_fail "spec §3.5 动效漂移（规则 26：spec 改 160→180ms，tokens 未改）" \
+    'sed_i "s|120 / 160 / 200ms|120 / 180 / 200ms|" "$TMP/docs/spec.md"'
+  expect_fail "spec §3.5 右栏 tab 38px 漂移（规则 26：tokens 未改）" \
+    'sed_i "s|tab 38px|tab 36px|" "$TMP/docs/spec.md"'
+  expect_fail "spec §3.5 标签宽度 120–230px 漂移（规则 26：tokens 未改）" \
+    'sed_i "s|120–230px|110–230px|" "$TMP/docs/spec.md"'
+  expect_fail "spec §3.5 侧栏宽度 272px 漂移（规则 26：tokens/App 未改）" \
+    'sed_i "s|272px|260px|" "$TMP/docs/spec.md"'
+  expect_fail "spec §3.5 焦点环 2px 漂移（规则 26：tokens 未改）" \
+    'sed_i "s|焦点环统一 2px|焦点环统一 1px|" "$TMP/docs/spec.md"'
+  expect_fail "spec §3.5 次要文字门槛漂移（规则 26：4.5→8:1，tokens 未改）" \
+    'sed_i "s|≥4.5:1|≥8:1|g" "$TMP/docs/spec.md"'
+  expect_fail "spec §3.5 非文本门槛漂移（规则 26：3→8:1，tokens 未改）" \
+    'sed_i "s|WCAG 1.4.11 的 ≥3:1|WCAG 1.4.11 的 ≥8:1|" "$TMP/docs/spec.md"'
+  expect_fail "spec §3.5 小节缺失（规则 26 只解析 §3.5，不做全文子串检查）" \
+    'sed_i "s|### 3.5 |### 3.6 |" "$TMP/docs/spec.md"'
+  # v0.12.20 B38：值级检查（规则 4/8 此前只查名字）
+  expect_fail "动效 --dur-enter 超出 spec 的 120–200ms 窗口（规则 26）" \
+    'sed_i "s|--dur-enter: 160ms|--dur-enter: 400ms|" "$TMP/src/design/tokens.css"; sed_i "s|\"--dur-enter\": \"160ms\"|\"--dur-enter\": \"400ms\"|" "$TMP/src/shell/motion.ts"'
+  expect_fail "动效 --dur-base 值漂移（规则 26：spec 160ms / tokens 200ms）" \
+    'sed_i "s|--dur-base: 160ms|--dur-base: 200ms|" "$TMP/src/design/tokens.css"'
+  expect_fail "动效 --ease 不是 spec 的 ease-out（规则 26）" \
+    'sed_i "s|--ease: ease-out|--ease: ease-in|" "$TMP/src/design/tokens.css"'
+  expect_fail "光标缓动 --ease-caret 为 steps(1) 硬切（规则 26）" \
+    'sed_i "s|--ease-caret: ease-in-out|--ease-caret: steps(1)|" "$TMP/src/design/tokens.css"'
+  expect_fail "界面尺度 --panel-tab-h 不是 spec 的 38px（规则 26）" \
+    'sed_i "s|--panel-tab-h: 38px|--panel-tab-h: 36px|" "$TMP/src/design/tokens.css"'
+  expect_fail "界面尺度 --tab-max-w 不是 spec 的 230px（规则 26）" \
+    'sed_i "s|--tab-max-w: 230px|--tab-max-w: 240px|" "$TMP/src/design/tokens.css"'
+  expect_fail "界面尺度 --topbar-h 不是 spec 的 44px（规则 26）" \
+    'sed_i "s|--topbar-h: 44px|--topbar-h: 40px|" "$TMP/src/design/tokens.css"'
+  expect_fail "界面尺度 --row-h 不是 spec 的 32px（规则 26）" \
+    'sed_i "s|--row-h: 32px|--row-h: 30px|" "$TMP/src/design/tokens.css"'
+  expect_fail "图标按钮 --icon-btn < 命中区下限 24px（规则 26）" \
+    'sed_i "s|--icon-btn: 28px|--icon-btn: 20px|" "$TMP/src/design/tokens.css"'
+  expect_fail "边框简写 --hairline 值漂移（规则 26）" \
+    'sed_i "s|--hairline: 1px solid var(--line)|--hairline: 2px solid var(--line)|" "$TMP/src/design/tokens.css"'
+  expect_fail "引用条 --quote-bar 值漂移（规则 26）" \
+    'sed_i "s|--quote-bar: 2px solid var(--line)|--quote-bar: 1px solid var(--line)|" "$TMP/src/design/tokens.css"'
+  expect_fail "控件边界 --border-control 用了 --line 而非 --text-secondary（规则 26）" \
+    'sed_i "s|--border-control: 1px solid var(--text-secondary)|--border-control: 1px solid var(--line)|" "$TMP/src/design/tokens.css"'
+  expect_fail "控件边界 --border-control 线宽不是 spec 的 1px（规则 26）" \
+    'sed_i "s|--border-control: 1px solid var(--text-secondary)|--border-control: 2px solid var(--text-secondary)|" "$TMP/src/design/tokens.css"'
+  expect_fail "控件边界 --border-control 对比度 < 3:1（规则 26）" \
+    'sed_i "s|--border-control: 1px solid var(--text-secondary)|--border-control: 1px solid #9a958c|" "$TMP/src/design/tokens.css"'
+  expect_fail "--text-secondary 对比度 < 4.5:1（规则 26）" \
+    'sed_i "s|--text-secondary: #57534c|--text-secondary: #7a756d|" "$TMP/src/design/tokens.css"'
+  expect_fail "--muted 对比度 < 3:1（规则 26）" \
+    'sed_i "s|--muted: #827d75|--muted: #a8a39a|" "$TMP/src/design/tokens.css"'
+  expect_fail "焦点环 --focus-outline 不是 spec 的 2px（规则 26）" \
+    'sed_i "s|--focus-outline: 2px solid var(--focus-color)|--focus-outline: 1px solid var(--focus-color)|" "$TMP/src/design/tokens.css"'
+  expect_fail "焦点环 --focus-color 未由 --ink 派生（规则 26）" \
+    'sed_i "s|--focus-color: color-mix(in srgb, var(--ink) 60%, transparent)|--focus-color: #1b1a18|" "$TMP/src/design/tokens.css"'
+  expect_fail "焦点环 --focus-outline 叠面可见度 < 3:1（规则 26）" \
+    'sed_i "s|var(--ink) 60%, transparent|var(--ink) 10%, transparent|" "$TMP/src/design/tokens.css"'
 
   # —— 规则 8b：setProperty 写入的 token 必须有 CSS var() 消费者 ——
   # v0.11.4 新增：设置面板的「段首缩进」开关写入 --paragraph-indent 却零 CSS 消费者，

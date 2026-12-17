@@ -2,11 +2,22 @@
 # 边界检查（architecture §7.1 防线）：
 #   R1  src/ 内除 src/ipc/ 外不得出现 `invoke(`
 #   R2  src/ 内不得导入 @tauri-apps/plugin-fs、@tauri-apps/plugin-http、node:*
-#   R3  src/ 内不得出现 `fetch(`、`XMLHttpRequest`、`WebSocket`
+#   R3  src/ 内不得出现网络/遥测 API：`fetch(`、`XMLHttpRequest`、`WebSocket`、
+#       `sendBeacon`、`EventSource` 与 WebRTC 相关符号（RTCPeerConnection / RTCDataChannel /
+#       RTCSessionDescription / RTCIceCandidate / RTCRtp* / RTCStatsReport / getUserMedia /
+#       MediaStream / MediaStreamTrack；
+#       v0.12.20 C26 补齐；后一组用词边界匹配，`CGEventSource` 之类工具符号不误伤）
 #   R4  @tauri-apps/* 只允许在登记的入口按 API 族导入（v0.12.18 B7a / debt G19；
 #       B7a 复核修复：整文件白名单改为「文件 + API 族」登记，由 TS 语法树扫描，
 #       覆盖动态 import，注释/字符串不误报）
-#   R5  crates/iris-core/src 内不得出现网络客户端符号（铁律 2「核心零网络」）
+#   R5  零网络扫描面（铁律 2「核心零网络」）：`crates/iris-core/src` 与 `src-tauri/**/*.rs`
+#       不得出现网络客户端符号；根 / crates / src-tauri 的 `Cargo.toml` 不得直接登记网络客户端依赖；
+#       `src-tauri/capabilities/*.json` 不得授予文件/网络/命令执行权限或 `remote` 能力；
+#       `src-tauri/tauri*.json` 的 URL 只允许 Tauri schema 元数据、Tauri 内部
+#       ipc/asset.localhost 与本地 localhost 开发服务器；`.github/**/*.yml|yaml` 不得直接调用
+#       网络客户端/符号或写外部 URL（依赖获取走钉住脚本/包管理器；注释不算）。
+#       v0.12.20 C26：扫描面从 `crates/iris-core/src` 扩到 `src-tauri` 与 `.github`；
+#       生成物 `src-tauri/gen/**` 是 tauri-build 输出，不在扫描面（工具误报）。
 #   R6  跨层 import 只允许登记表里的既有条目（debt C4「先加门禁再拆」）；登记表分
 #       **值依赖**（R6_ALLOW_VALUE，逐条带理由，只减不增）与**类型依赖**（R6_ALLOW_TYPE，
 #        `import type` / `export type`、行内 `type` 说明符）两栏；判据由 TS 语法树扫描，
@@ -22,9 +33,16 @@
 #       `ipc/testHooks.ts`（其余生产 src 文件出现即失败；v0.12.12 / B5-G，debt G22；
 #       v0.12.13 由「同一行 invoke + 命令名」收紧为**字面量本身**——别名与多行写法
 #       都能躲过原来的单行正则，字面量则绕不开）
+#   R9  铁律 1 `.iris/` 写入面白名单（v0.12.20 G6）：生产代码（`crates/*/src`、`src-tauri`、
+#       `src`，排除测试与生成物）中代码级 `.iris` 路径字面量只允许出现在 `IRIS_WRITE_ALLOW`
+#       登记的三个写入入口；注释与术语/说明字符串不算，`.iris` 路径构造按写入面受限。
+#   R10 C16 值级对拍（v0.12.20）：`src/shell/ViewPane.tsx` 与
+#       `crates/iris-core/src/view_state.rs` 的 `COLUMN_MIN` / `COLUMN_MAX` 必须值相等且
+#       `MIN < MAX`；任一侧缺失、重复定义或漂移即失败。
 #
 # 依赖：R4/R6/R7 由 `scripts/lib/ts-scan.mjs` 用 TypeScript 语法树扫描；这是仓库已有的
-# devDependency（`pnpm install` 后可用），不是新增依赖。Node 缺失时门禁显式失败。
+# devDependency（`pnpm install` 后可用），不是新增依赖。R9 用 python3 做注释/字符串/测试
+# 模块感知的 Rust/TS 词法扫描（commit 层其它步骤已依赖 python3）；Node 或 Python 缺失时门禁显式失败。
 # 用法：bash scripts/check-boundaries.sh [--self-test]
 set -eu
 
@@ -85,6 +103,11 @@ shell/bundledFonts.ts|api/core
 ipc/commands.ts|api/core
 ipc/testHooks.ts|api/core
 ipc/events.ts|api/event"
+
+# R3（v0.12.20 C26）：`sendBeacon` / `EventSource` / WebRTC 相关符号与现有 R3 符号同属
+# 「前端不得出现网络/遥测 API」。用词边界匹配，避免 `CGEventSource`（CoreGraphics 工具符号）
+# 或 `myWebSocketish` 之类的标识符被误判；真实命中仍由既有「非 __tests__」扫描面拦截。
+R3_WORD_SYMBOLS_RE='\b(sendBeacon|EventSource|RTCPeerConnection|RTCDataChannel|RTCSessionDescription|RTCIceCandidate|RTCRtpSender|RTCRtpReceiver|RTCRtpTransceiver|RTCStatsReport|getUserMedia|MediaStream|MediaStreamTrack|webkitRTCPeerConnection|mozRTCPeerConnection)\b'
 
 # 把 TS 扫描出的 import 记录按层级方向逐条比对登记表；未登记的计入 violations。
 # v0.12.18 B7a：匹配面从「双引号相对路径的 `from`」扩到单引号、动态 `import("…")`、
@@ -272,6 +295,11 @@ check_dir() {
         violations=$((violations + 1))
       fi
     done
+    hits=$(grep -nE "$R3_WORD_SYMBOLS_RE" "${f}" || true)
+    if [ -n "$hits" ]; then
+      report "R3 禁用网络/遥测 API（sendBeacon / EventSource / WebRTC）：${f}" "$hits"
+      violations=$((violations + 1))
+    fi
     hits=$(grep -n -E "from ['\"]node:|require\(['\"]node:|import ['\"]node:" "${f}" || true)
     if [ -n "$hits" ]; then
       report "R2 禁止 node:* 导入：${f}" "$hits"
@@ -335,6 +363,554 @@ check_core() {
   echo "边界检查通过（${dir}：R5 内核零网络）"
 }
 
+# R5 扩展扫描面（v0.12.20 C26）：`src-tauri` 与 `.github` 此前不在任何边界检查面内。
+# 判据按「网络能力从哪里进入」拆分，而不是对目录做一刀切文本扫描：
+#   · src-tauri 的 Rust 源码（含 build.rs；不含 gen/target）：不得出现网络客户端符号/命令；
+#   · 根 / crates / src-tauri 的 Cargo.toml：不得直接登记网络客户端依赖（tauri 本身允许，见铁律 2）；
+#   · src-tauri/capabilities/*.json：不得授予 fs/http/updater/websocket/shell 权限或声明 remote；
+#   · src-tauri/tauri*.json 与 capabilities 的 URL：只允许 Tauri schema 元数据、Tauri 内部
+#     ipc/asset.localhost 与本地 localhost 开发服务器；外部端点一律拦截（模式白名单，不是文件豁免）；
+#   · .github 下的 workflow YAML：不得直接调用网络客户端/符号或写外部 URL；依赖获取走钉住的
+#     包管理器 / scripts/fetch-export-deps.sh；整行/行内注释不算。
+# 生成物 src-tauri/gen/** 是 tauri-build 的输出（工具误报），不纳入扫描；真实违规仍在上述手工面拦截。
+check_network_surface() {
+  local root="$1"
+  local bad=0 f hits line_no raw line url_hit url url_ok=0
+  local net_re='\b(reqwest|ureq|hyper|isahc|surf|attohttpc|socket2|curl|wget|tauri_plugin_http|tauri_plugin_updater|tauri_plugin_websocket|TcpStream|UdpSocket|TcpListener|TcpSocket|std::net|tokio::net)\b'
+  local dep_re='^[[:space:]]*(reqwest|ureq|hyper|isahc|surf|attohttpc|curl|socket2|tokio-tungstenite|tungstenite|tauri[-_]plugin[-_](http|updater|websocket|shell))[[:space:]]*(\.workspace|=)'
+  local gh_re='\b(reqwest|ureq|hyper|isahc|surf|attohttpc|socket2|curl|wget|nc|ncat|netcat|telnet|ssh|scp|rsync|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|WebClient|XMLHttpRequest|WebSocket|sendBeacon|EventSource|RTCPeerConnection|RTCDataChannel|RTCSessionDescription|RTCIceCandidate|RTCRtpSender|RTCRtpReceiver|RTCRtpTransceiver|RTCStatsReport|getUserMedia|MediaStream|MediaStreamTrack|webkitRTCPeerConnection|mozRTCPeerConnection|TcpStream|UdpSocket|TcpListener|TcpSocket|std::net|tokio::net|tauri_plugin_http|tauri_plugin_updater|tauri_plugin_websocket)\b|fetch\(|git[[:space:]]+(clone|fetch|pull|push)'
+  local url_allow_re='^(https://schema\.tauri\.app/config/2|(http|https|ws|wss)://(localhost|127\.0\.0\.1)(:[0-9]+)?(/.*)?|(http|https)://(ipc|asset)\.localhost(:[0-9]+)?(/.*)?)$'
+
+  # 依赖清单：核心与外壳都不得直接登记网络客户端依赖（tauri 本身允许，见铁律 2 的依赖评审）。
+  for f in "$root/Cargo.toml" "$root"/crates/*/Cargo.toml "$root/src-tauri/Cargo.toml"; do
+    [ -f "$f" ] || continue
+    hits="$(grep -nE "$dep_re" "$f" || true)"
+    if [ -n "$hits" ]; then
+      report "R5 生产 manifest 不得直接登记网络客户端依赖（铁律 2）：${f}" "$hits"
+      bad=$((bad + 1))
+    fi
+  done
+
+  if [ -d "$root/src-tauri" ]; then
+    while IFS= read -r f; do
+      [ -z "$f" ] && continue
+      hits="$(grep -nE "$net_re" "$f" || true)"
+      if [ -n "$hits" ]; then
+        report "R5 src-tauri 不得出现网络客户端符号/命令（铁律 2）：${f}" "$hits"
+        bad=$((bad + 1))
+      fi
+    done < <(find "$root/src-tauri" -type f -name '*.rs' ! -path '*/gen/*' ! -path '*/target/*' | sort)
+
+    while IFS= read -r f; do
+      [ -z "$f" ] && continue
+      hits="$(grep -nE '"(fs|http|updater|websocket|shell|network):|"remote"[[:space:]]*:|"network"' "$f" || true)"
+      if [ -n "$hits" ]; then
+        report "R5 src-tauri capabilities 不得授予文件/网络/命令执行权限或 remote 能力：${f}" "$hits"
+        bad=$((bad + 1))
+      fi
+    done < <(find "$root/src-tauri/capabilities" -type f -name '*.json' 2>/dev/null | sort)
+
+    for f in "$root"/src-tauri/tauri*.json "$root"/src-tauri/capabilities/*.json; do
+      [ -f "$f" ] || continue
+      while IFS= read -r url_hit; do
+        [ -z "$url_hit" ] && continue
+        line_no="${url_hit%%:*}"
+        url="${url_hit#*:}"
+        if printf '%s\n' "$url" | grep -qE "$url_allow_re"; then
+          url_ok=$((url_ok + 1))
+        else
+          report "R5 src-tauri 配置出现未登记的远程网络端点：${f}" "${f}:${line_no}: ${url}"
+          bad=$((bad + 1))
+        fi
+      done < <(grep -noE '(https?|wss?)://[^"[:space:];]+' "$f" || true)
+    done
+  fi
+
+  if [ -d "$root/.github" ]; then
+    while IFS= read -r f; do
+      [ -z "$f" ] && continue
+      line_no=0
+      while IFS= read -r raw || [ -n "${raw:-}" ]; do
+        line_no=$((line_no + 1))
+        # 去注释（整行或空白后的 #…），保留行号；URL 片段中的 # 不带前导空白，不会被剥。
+        line="$(printf '%s\n' "$raw" | sed -E 's/^[[:space:]]*#.*$//; s/[[:space:]]+#.*$//')"
+        [ -z "$line" ] && continue
+        if printf '%s\n' "$line" | grep -qE "$gh_re"; then
+          report "R5 .github 不得直连网络客户端/符号（依赖获取走钉住脚本/包管理器）：${f}" "${f}:${line_no}: ${raw}"
+          bad=$((bad + 1))
+        fi
+        if printf '%s\n' "$line" | grep -qE '(https?|wss?)://'; then
+          report "R5 .github 不得写外部网络端点（依赖获取走钉住脚本/包管理器）：${f}" "${f}:${line_no}: ${raw}"
+          bad=$((bad + 1))
+        fi
+      done < "$f"
+    done < <(find "$root/.github" -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
+  fi
+
+  if [ "$bad" -gt 0 ]; then
+    echo "边界检查失败：${bad} 处违规（R5 扩展扫描面：src-tauri / .github）" >&2
+    return 1
+  fi
+  echo "边界检查通过（R5 扩展扫描面：src-tauri / .github；配置 URL 命中 ${url_ok} 处均为本地/schema 白名单）"
+}
+
+# R9 `.iris/` 写入面白名单（铁律 1；v0.12.20 G6）。
+#
+# 现有生产代码里真实 `.iris/` 写入点只有三处，按职责收口：
+#   · crates/iris-core/src/write.rs      —— `.iris/tmp/`：文档原子写的临时文件 + 崩溃清理；
+#   · crates/iris-core/src/view_state.rs —— `.iris/view_state.json`：视图本地状态；
+#   · crates/iris-core/src/index.rs      —— `.iris/index.sqlite3`（含 -wal/-shm）：可丢弃索引。
+# 判据：生产代码（`crates/*/src`、`src-tauri`、`src`，排除测试与生成物）里，**代码级** `.iris`
+# 路径字面量只允许出现在下表登记的文件。`.iris` 路径构造按写入面处理——路径可被交给任意 writer，
+# 且 `.iris/` 内部布局不应扩散到别的模块；注释、术语/说明字符串（非路径形态）与测试代码不算。
+# 新增 `.iris/` 写入面必须先在此登记并经评审；`.iris/plugins/` 等未来插件缓存等运行时落地时再登记。
+IRIS_WRITE_ALLOW="crates/iris-core/src/index.rs
+crates/iris-core/src/view_state.rs
+crates/iris-core/src/write.rs"
+
+check_iris_writes() {
+  local root="$1"
+  local records rel line lit bad=0 allowed=0
+  local py="${MIMO_PYTHON:-python3}"
+  # 扫描器只负责词法级识别（注释/字符串/测试模块感知）并输出 `相对路径\t行号\t字面量`；
+  # 白名单判断留在 shell，与 R4/R6/R7 的「扫描器出记录、策略在脚本」结构一致。
+  records="$("$py" - "$root" <<'PYG6'
+import os
+import re
+import sys
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
+root = sys.argv[1]
+PATH_CHARS = re.compile(r"^[A-Za-z0-9_./\\{}$\-]+$")
+WRITE_HINT = re.compile(
+    r"(?:\b(?:write|write_all|create_dir|create_dir_all|remove_file|remove_dir|remove_dir_all|"
+    r"rename|copy|hard_link|set_permissions|set_len|truncate|create_temp_file|write_doc|"
+    r"writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|mkdir|mkdirSync|"
+    r"rmSync|unlinkSync|renameSync|copyFileSync)\b)"
+)
+SKIP_DIRS = {"target", "node_modules", ".git", "dist", "gen"}
+
+
+def components(text):
+    return re.split(r"[/\\]+", text)
+
+
+def is_iris_path(text):
+    return bool(PATH_CHARS.match(text)) and any(part == ".iris" for part in components(text))
+
+
+def is_subpath(text):
+    parts = components(text)
+    for idx, part in enumerate(parts):
+        if part == ".iris":
+            return any(parts[idx + 1:])
+    return False
+
+
+def tokenize_rust(text):
+    toks = []
+    i, n, line = 0, len(text), 1
+    while i < n:
+        c = text[i]
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            j = text.find("\n", i)
+            if j == -1:
+                break
+            line += 1
+            i = j + 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if text[i] == "/" and i + 1 < n and text[i + 1] == "*":
+                    depth += 1
+                    i += 2
+                elif text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    depth -= 1
+                    i += 2
+                else:
+                    if text[i] == "\n":
+                        line += 1
+                    i += 1
+            continue
+        raw = re.match(r'(?:br|cr|r)(#*)"', text[i:])
+        if raw:
+            hashes, start_line = raw.group(1), line
+            i += len(raw.group(0))
+            close = '"' + hashes
+            j = text.find(close, i)
+            if j == -1:
+                j = n
+            val = text[i:j]
+            line += val.count("\n")
+            toks.append(("str", val, start_line))
+            i = j + len(close)
+            continue
+        if c == '"':
+            start_line = line
+            i += 1
+            buf = []
+            while i < n:
+                ch = text[i]
+                if ch == "\\" and i + 1 < n:
+                    nxt = text[i + 1]
+                    buf.append({"n": "\n", "t": "\t", "r": "\r", "0": "\0"}.get(nxt, nxt))
+                    i += 2
+                    continue
+                if ch == '"':
+                    i += 1
+                    break
+                if ch == "\n":
+                    line += 1
+                buf.append(ch)
+                i += 1
+            toks.append(("str", "".join(buf), start_line))
+            continue
+        if c == "'":
+            char_lit = re.match(r"'(?:\\.|[^\\'])'", text[i:])
+            if char_lit:
+                toks.append(("str", char_lit.group(0)[1:-1], line))
+                i += len(char_lit.group(0))
+                continue
+            toks.append(("code", "'", line))
+            i += 1
+            continue
+        if c.isalnum() or c == "_":
+            j = i
+            while j < n and (text[j].isalnum() or text[j] == "_"):
+                j += 1
+            toks.append(("code", text[i:j], line))
+            i = j
+            continue
+        if c == "\n":
+            line += 1
+            i += 1
+            continue
+        if c.isspace():
+            i += 1
+            continue
+        toks.append(("code", c, line))
+        i += 1
+    return toks
+
+
+def tokenize_ts(text):
+    toks = []
+    i, n, line = 0, len(text), 1
+    while i < n:
+        c = text[i]
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            j = text.find("\n", i)
+            if j == -1:
+                break
+            line += 1
+            i = j + 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            j = text.find("*/", i + 2)
+            if j == -1:
+                line += text[i:].count("\n")
+                break
+            line += text[i:j + 2].count("\n")
+            i = j + 2
+            continue
+        if c in ('"', "'", "`"):
+            quote, start_line = c, line
+            i += 1
+            buf = []
+            while i < n:
+                ch = text[i]
+                if ch == "\\" and i + 1 < n:
+                    buf.append(text[i + 1])
+                    i += 2
+                    continue
+                if ch == quote:
+                    i += 1
+                    break
+                if ch == "\n":
+                    line += 1
+                buf.append(ch)
+                i += 1
+            toks.append(("str", "".join(buf), start_line, quote))
+            continue
+        if c.isalnum() or c in ("_", "$"):
+            j = i
+            while j < n and (text[j].isalnum() or text[j] in ("_", "$")):
+                j += 1
+            toks.append(("code", text[i:j], line))
+            i = j
+            continue
+        if c == "\n":
+            line += 1
+            i += 1
+            continue
+        if c.isspace():
+            i += 1
+            continue
+        toks.append(("code", c, line))
+        i += 1
+    return toks
+
+
+def strip_rust_test_items(toks):
+    """移除 `#[cfg(test)]` 标注的测试项（含文件末尾 `mod tests { … }`）。"""
+    out = []
+    i, n = 0, len(toks)
+    while i < n:
+        if (
+            i + 6 < n
+            and toks[i][0] == "code"
+            and [toks[j][1] for j in range(i, i + 7)] == ["#", "[", "cfg", "(", "test", ")", "]"]
+        ):
+            i += 7
+            while i + 1 < n and toks[i][1] == "#" and toks[i + 1][1] == "[":
+                depth = 0
+                while i < n:
+                    if toks[i][1] == "[":
+                        depth += 1
+                    elif toks[i][1] == "]":
+                        depth -= 1
+                        if depth == 0:
+                            i += 1
+                            break
+                    i += 1
+            dp = db = dc = 0
+            started = False
+            while i < n:
+                if toks[i][0] == "str":
+                    i += 1
+                    continue
+                t = toks[i][1]
+                if t == "(":
+                    dp += 1
+                elif t == ")":
+                    dp -= 1
+                elif t == "[":
+                    db += 1
+                elif t == "]":
+                    db -= 1
+                elif t == "{":
+                    dc += 1
+                    started = True
+                elif t == "}":
+                    dc -= 1
+                    if dc == 0 and dp == 0 and db == 0 and started:
+                        i += 1
+                        if i < n and toks[i][0] == "code" and toks[i][1] == ";":
+                            i += 1
+                        break
+                elif t == ";" and dc == 0 and dp == 0 and db == 0:
+                    i += 1
+                    break
+                i += 1
+            continue
+        out.append(toks[i])
+        i += 1
+    return out
+
+
+def prev_code(toks, idx, count=5):
+    res = []
+    j = idx - 1
+    while j >= 0 and len(res) < count:
+        if toks[j][0] == "code":
+            res.append(toks[j][1])
+        j -= 1
+    return res
+
+
+def next_code(toks, idx, count=3):
+    res = []
+    j = idx + 1
+    while j < len(toks) and len(res) < count:
+        if toks[j][0] == "code":
+            res.append(toks[j][1])
+        j += 1
+    return res
+
+
+def near_write(toks, idx, window=6):
+    """字面量附近（同一调用/赋值语句窗口内）是否出现写入 API；避免同文件无关写入
+    把术语字符串误判成写入面。"""
+    lo = max(0, idx - window)
+    hi = min(len(toks), idx + window + 1)
+    for t in toks[lo:hi]:
+        if t[0] == "code" and WRITE_HINT.fullmatch(t[1] or ""):
+            return True
+    return False
+
+
+def path_context(toks, idx, is_rust):
+    p = prev_code(toks, idx, 5)
+    n = next_code(toks, idx, 3)
+    if is_rust:
+        if len(p) >= 3 and p[0] == "(" and p[1] == "join" and p[2] == ".":
+            return True
+        if len(p) >= 2 and p[0] == "(" and ("from" in p or "new" in p or "join" in p):
+            return True
+        if len(p) >= 3 and p[0] == "(" and p[1] == "!" and p[2] in ("format", "concat"):
+            return True
+        if len(n) >= 3 and n[0] == "." and n[1] == "join" and n[2] == "(":
+            return True
+    else:
+        if any(x in ("join", "resolve", "normalize", "from", "dirname") for x in p):
+            return True
+        if len(toks[idx]) > 3 and toks[idx][3] == "`" and "$" in toks[idx][1]:
+            return True
+    return False
+
+
+def find_hits(toks, is_rust):
+    hits = []
+    for idx, tok in enumerate(toks):
+        if tok[0] != "str":
+            continue
+        val, line = tok[1], tok[2]
+        if not is_iris_path(val):
+            continue
+        if is_subpath(val) or path_context(toks, idx, is_rust) or near_write(toks, idx):
+            hits.append((line, val))
+    return hits
+
+
+for base in (os.path.join(root, "src"), os.path.join(root, "crates"), os.path.join(root, "src-tauri")):
+    if not os.path.isdir(base):
+        continue
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for fn in sorted(filenames):
+            p = os.path.join(dirpath, fn)
+            rel = os.path.relpath(p, root).replace("\\", "/")
+            if rel.startswith("src/"):
+                if not fn.endswith((".ts", ".tsx", ".js", ".jsx")):
+                    continue
+                if (
+                    "/__tests__/" in rel
+                    or fn.endswith((".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx"))
+                    or fn.startswith("testSetup.")
+                ):
+                    continue
+                is_rust = False
+            elif rel.startswith("src-tauri/"):
+                if not rel.endswith(".rs"):
+                    continue
+                is_rust = True
+            else:
+                if not re.match(r"crates/[^/]+/src/.+\.rs$", rel):
+                    continue
+                is_rust = True
+            try:
+                text = open(p, encoding="utf-8").read()
+            except OSError:
+                continue
+            if is_rust:
+                toks = strip_rust_test_items(tokenize_rust(text))
+            else:
+                toks = tokenize_ts(text)
+            for line, val in find_hits(toks, is_rust):
+                print(f"{rel}\t{line}\t{val}")
+PYG6
+)" || {
+    report "R9 .iris 写入面扫描失败（需要 python3）：${root}" ""
+    return 1
+  }
+
+  if [ -n "$records" ]; then
+    while IFS=$'\t' read -r rel line lit; do
+      [ -z "$rel" ] && continue
+      if printf '%s\n' "$IRIS_WRITE_ALLOW" | grep -qxF "$rel"; then
+        allowed=$((allowed + 1))
+      else
+        report "R9 .iris/ 写入面未登记（生产代码只有白名单入口可构造/写入 .iris 路径）：${root}/${rel}" "${root}/${rel}:${line}: ${lit}"
+        bad=$((bad + 1))
+      fi
+    done <<<"$records"
+  fi
+
+  if [ "$bad" -gt 0 ]; then
+    echo "边界检查失败：${bad} 处违规（R9 .iris/ 写入面）" >&2
+    return 1
+  fi
+  echo "边界检查通过（R9 .iris/ 写入面白名单：${allowed} 处命中均在已登记入口）"
+}
+
+# R10 / C16 值级对拍（v0.12.20）：`COLUMN_MIN` / `COLUMN_MAX` 在 TS 外壳与 Rust 内核各写一份，
+# 只靠人工回忆会漂移。读两侧定义并比较数值；缺定义、重复定义、任一侧漂移或 MIN >= MAX 均失败。
+C16_TS_FILE="src/shell/ViewPane.tsx"
+C16_RS_FILE="crates/iris-core/src/view_state.rs"
+
+line_count() {
+  printf '%s\n' "$1" | grep -c . || true
+}
+
+check_column_bounds() {
+  local root="$1"
+  local ts="$root/$C16_TS_FILE" rs="$root/$C16_RS_FILE"
+  local bad=0 ts_min_hit ts_max_hit rs_min_hit rs_max_hit ts_min ts_max rs_min rs_max
+
+  if [ ! -f "$ts" ] || [ ! -f "$rs" ]; then
+    report "R10/C16 COLUMN_MIN/MAX 对拍缺少一侧文件" "ts=${ts} rust=${rs}"
+    echo "边界检查失败：1 处违规（R10 C16 COLUMN_MIN/MAX 对拍）" >&2
+    return 1
+  fi
+
+  ts_min_hit="$(grep -nE '^[[:space:]]*(export[[:space:]]+)?const[[:space:]]+COLUMN_MIN([[:space:]]*:[[:space:]]*[A-Za-z0-9_]+)?[[:space:]]*=[[:space:]]*[0-9]+[[:space:]]*;?' "$ts" || true)"
+  ts_max_hit="$(grep -nE '^[[:space:]]*(export[[:space:]]+)?const[[:space:]]+COLUMN_MAX([[:space:]]*:[[:space:]]*[A-Za-z0-9_]+)?[[:space:]]*=[[:space:]]*[0-9]+[[:space:]]*;?' "$ts" || true)"
+  rs_min_hit="$(grep -nE '^[[:space:]]*(pub([[:space:]]*\([^)]*\))?[[:space:]]+)?const[[:space:]]+COLUMN_MIN[[:space:]]*:[[:space:]]*[A-Za-z0-9_]+[[:space:]]*=[[:space:]]*[0-9]+[[:space:]]*;?' "$rs" || true)"
+  rs_max_hit="$(grep -nE '^[[:space:]]*(pub([[:space:]]*\([^)]*\))?[[:space:]]+)?const[[:space:]]+COLUMN_MAX[[:space:]]*:[[:space:]]*[A-Za-z0-9_]+[[:space:]]*=[[:space:]]*[0-9]+[[:space:]]*;?' "$rs" || true)"
+
+  if [ "$(line_count "$ts_min_hit")" -ne 1 ]; then
+    report "R10/C16 未找到唯一的 COLUMN_MIN（TS 侧）：${ts}" "${ts}：期望 1 处定义，实际 $(line_count "$ts_min_hit") 处"
+    bad=$((bad + 1))
+  fi
+  if [ "$(line_count "$ts_max_hit")" -ne 1 ]; then
+    report "R10/C16 未找到唯一的 COLUMN_MAX（TS 侧）：${ts}" "${ts}：期望 1 处定义，实际 $(line_count "$ts_max_hit") 处"
+    bad=$((bad + 1))
+  fi
+  if [ "$(line_count "$rs_min_hit")" -ne 1 ]; then
+    report "R10/C16 未找到唯一的 COLUMN_MIN（Rust 侧）：${rs}" "${rs}：期望 1 处定义，实际 $(line_count "$rs_min_hit") 处"
+    bad=$((bad + 1))
+  fi
+  if [ "$(line_count "$rs_max_hit")" -ne 1 ]; then
+    report "R10/C16 未找到唯一的 COLUMN_MAX（Rust 侧）：${rs}" "${rs}：期望 1 处定义，实际 $(line_count "$rs_max_hit") 处"
+    bad=$((bad + 1))
+  fi
+
+  if [ "$bad" -eq 0 ]; then
+    ts_min="$(printf '%s\n' "$ts_min_hit" | sed -E 's/^[0-9]+:.*=[[:space:]]*([0-9]+)[[:space:]]*;?.*$/\1/')"
+    ts_max="$(printf '%s\n' "$ts_max_hit" | sed -E 's/^[0-9]+:.*=[[:space:]]*([0-9]+)[[:space:]]*;?.*$/\1/')"
+    rs_min="$(printf '%s\n' "$rs_min_hit" | sed -E 's/^[0-9]+:.*=[[:space:]]*([0-9]+)[[:space:]]*;?.*$/\1/')"
+    rs_max="$(printf '%s\n' "$rs_max_hit" | sed -E 's/^[0-9]+:.*=[[:space:]]*([0-9]+)[[:space:]]*;?.*$/\1/')"
+    if [ "$ts_min" != "$rs_min" ]; then
+      report "R10/C16 COLUMN_MIN 两侧漂移" "TS=${ts_min}（${ts}） vs Rust=${rs_min}（${rs}）"
+      bad=$((bad + 1))
+    fi
+    if [ "$ts_max" != "$rs_max" ]; then
+      report "R10/C16 COLUMN_MAX 两侧漂移" "TS=${ts_max}（${ts}） vs Rust=${rs_max}（${rs}）"
+      bad=$((bad + 1))
+    fi
+    if [ "$ts_min" -ge "$ts_max" ]; then
+      report "R10/C16 COLUMN_MIN 必须小于 COLUMN_MAX（TS 侧）" "${ts}: COLUMN_MIN=${ts_min}, COLUMN_MAX=${ts_max}"
+      bad=$((bad + 1))
+    fi
+    if [ "$rs_min" -ge "$rs_max" ]; then
+      report "R10/C16 COLUMN_MIN 必须小于 COLUMN_MAX（Rust 侧）" "${rs}: COLUMN_MIN=${rs_min}, COLUMN_MAX=${rs_max}"
+      bad=$((bad + 1))
+    fi
+  fi
+
+  if [ "$bad" -gt 0 ]; then
+    echo "边界检查失败：${bad} 处违规（R10 C16 COLUMN_MIN/MAX 对拍）" >&2
+    return 1
+  fi
+  echo "边界检查通过（R10 C16 COLUMN_MIN/MAX 两侧对拍：TS=${ts_min}/${ts_max} = Rust=${rs_min}/${rs_max}）"
+}
+
 expect_fail() {
   if check_dir "$2" >/dev/null 2>&1; then
     echo "自检失败：$1 应当违规却被放行" >&2
@@ -349,6 +925,27 @@ expect_pass() {
     echo "自检通过：$1 放行正确"
   else
     echo "自检失败：$1 不应违规却被拦截" >&2
+    SELF_FAILED=1
+  fi
+}
+
+# 供 R5 扩展扫描面 / R9 / R10 的自检复用：被检函数与目录作为参数传入。
+expect_check_fail() {
+  local label="$1" fn="$2" dir="$3"
+  if "$fn" "$dir" >/dev/null 2>&1; then
+    echo "自检失败：${label} 应当违规却被放行" >&2
+    SELF_FAILED=1
+  else
+    echo "自检通过：${label} 被正确拦截"
+  fi
+}
+
+expect_check_pass() {
+  local label="$1" fn="$2" dir="$3"
+  if "$fn" "$dir" >/dev/null 2>&1; then
+    echo "自检通过：${label} 放行正确"
+  else
+    echo "自检失败：${label} 不应违规却被拦截" >&2
     SELF_FAILED=1
   fi
 }
@@ -382,6 +979,23 @@ self_test() {
 
   echo 'new WebSocket("ws://x")' >"$tmp/r3/a.ts"
   expect_fail "R3 WebSocket" "$tmp/r3"
+
+  # v0.12.20 C26：补齐 sendBeacon / EventSource / WebRTC 相关符号。
+  echo 'navigator.sendBeacon("/x", data)' >"$tmp/r3/a.ts"
+  expect_fail "R3 sendBeacon" "$tmp/r3"
+
+  echo 'new EventSource("/events")' >"$tmp/r3/a.ts"
+  expect_fail "R3 EventSource" "$tmp/r3"
+
+  echo 'new RTCPeerConnection()' >"$tmp/r3/a.ts"
+  expect_fail "R3 WebRTC RTCPeerConnection" "$tmp/r3"
+
+  echo 'navigator.mediaDevices.getUserMedia({ video: true })' >"$tmp/r3/a.ts"
+  expect_fail "R3 WebRTC getUserMedia" "$tmp/r3"
+
+  # 工具/系统符号 CGEventSource 不是浏览器 EventSource；词边界匹配不得误伤（最小化处理）。
+  echo 'const tool = "CGEventSource";' >"$tmp/r3/a.ts"
+  expect_pass "R3 EventSource 词边界不误伤 CGEventSource" "$tmp/r3"
 
   mkdir -p "$tmp/r4/shell"
   echo 'import { getCurrentWindow } from "@tauri-apps/api/window"' >"$tmp/r4/shell/x.ts"
@@ -441,6 +1055,49 @@ self_test() {
     echo "自检失败：R5 干净内核不应违规却被拦截" >&2
     SELF_FAILED=1
   fi
+
+  # v0.12.20 C26：R5 扫描面补齐 src-tauri 与 .github。
+  mkdir -p "$tmp/net-rust/src-tauri/src"
+  echo 'use reqwest::Client;' >"$tmp/net-rust/src-tauri/src/leak.rs"
+  expect_check_fail "R5 src-tauri 网络客户端符号" check_network_surface "$tmp/net-rust"
+
+  mkdir -p "$tmp/net-cargo/src-tauri"
+  printf '%s\n' '[dependencies]' 'reqwest = "0.12"' >"$tmp/net-cargo/src-tauri/Cargo.toml"
+  expect_check_fail "R5 src-tauri 直接网络依赖" check_network_surface "$tmp/net-cargo"
+
+  mkdir -p "$tmp/net-core-cargo/crates/iris-core"
+  printf '%s\n' '[dependencies]' 'reqwest = "0.12"' >"$tmp/net-core-cargo/crates/iris-core/Cargo.toml"
+  expect_check_fail "R5 内核 manifest 网络依赖" check_network_surface "$tmp/net-core-cargo"
+
+  mkdir -p "$tmp/net-github/.github/workflows"
+  printf '%s\n' 'run: curl https://example.com/x' >"$tmp/net-github/.github/workflows/ci.yml"
+  expect_check_fail "R5 .github 直连 curl" check_network_surface "$tmp/net-github"
+
+  mkdir -p "$tmp/net-github-url/.github/workflows"
+  printf '%s\n' 'run: echo https://example.com/x' >"$tmp/net-github-url/.github/workflows/ci.yml"
+  expect_check_fail "R5 .github 外部 URL" check_network_surface "$tmp/net-github-url"
+
+  mkdir -p "$tmp/net-cap/src-tauri/capabilities"
+  printf '%s\n' '{"permissions": ["http:default"]}' >"$tmp/net-cap/src-tauri/capabilities/default.json"
+  expect_check_fail "R5 src-tauri 网络权限" check_network_surface "$tmp/net-cap"
+
+  mkdir -p "$tmp/net-cap-network/src-tauri/capabilities"
+  printf '%s\n' '{"permissions": ["network"]}' >"$tmp/net-cap-network/src-tauri/capabilities/default.json"
+  expect_check_fail "R5 src-tauri 自定义网络权限" check_network_surface "$tmp/net-cap-network"
+
+  mkdir -p "$tmp/net-url/src-tauri"
+  printf '%s\n' '{"app":{"security":{"csp":"connect-src https://api.example.com"}}}' >"$tmp/net-url/src-tauri/tauri.conf.json"
+  expect_check_fail "R5 src-tauri 远程端点" check_network_surface "$tmp/net-url"
+
+  mkdir -p "$tmp/net-ok/src-tauri/src" "$tmp/net-ok/src-tauri/capabilities" "$tmp/net-ok/.github/workflows"
+  echo 'pub fn a() {}' >"$tmp/net-ok/src-tauri/src/clean.rs"
+  printf '%s\n' '[dependencies]' 'tauri = "2"' >"$tmp/net-ok/src-tauri/Cargo.toml"
+  printf '%s\n' '{"permissions": ["core:default", "dialog:default"]}' >"$tmp/net-ok/src-tauri/capabilities/default.json"
+  cat >"$tmp/net-ok/src-tauri/tauri.conf.json" <<'NETJSON'
+{"$schema":"https://schema.tauri.app/config/2","build":{"devUrl":"http://localhost:5173"},"app":{"security":{"csp":"default-src 'self'; img-src 'self' asset: http://asset.localhost data:; connect-src 'self' ipc: http://ipc.localhost","devCsp":"default-src 'self'; connect-src 'self' ws://localhost:5173 http://localhost:5173"}}}
+NETJSON
+  printf '%s\n' '# curl https://example.com 注释不算' 'run: bash scripts/fetch-export-deps.sh' 'fetch-depth: 0' >"$tmp/net-ok/.github/workflows/ci.yml"
+  expect_check_pass "R5 扩展扫描面干净目录/本地端点/注释与 fetch-export-deps 放行" check_network_surface "$tmp/net-ok"
 
   mkdir -p "$tmp/r6/editor"
   echo 'import { x } from "../ipc/commands";' >"$tmp/r6/editor/brandNew.ts"
@@ -633,6 +1290,116 @@ editor/newParse.ts"
   echo 'export async function testMarker() { await invoke("test_marker", { step: "x" }); }' >"$tmp/r8/ipc/testHooks.ts"
   expect_pass "R8 testHooks 内 test_marker 放行" "$tmp/r8"
 
+  # v0.12.20 G6（铁律 1）：R9 `.iris/` 写入面白名单。
+  mkdir -p "$tmp/g6-ok/crates/iris-core/src" "$tmp/g6-ok/src-tauri/src" "$tmp/g6-ok/src/shell/__tests__"
+  cat >"$tmp/g6-ok/crates/iris-core/src/write.rs" <<'G6RUST'
+pub fn w(root: &std::path::Path) {
+    let dir = root.join(".iris");
+    let _ = dir.join("tmp");
+}
+G6RUST
+  cat >"$tmp/g6-ok/crates/iris-core/src/view_state.rs" <<'G6RUST'
+pub fn v(root: &std::path::Path) {
+    let _ = root.join(".iris").join("view_state.json");
+}
+G6RUST
+  cat >"$tmp/g6-ok/crates/iris-core/src/index.rs" <<'G6RUST'
+pub fn i(root: &std::path::Path) {
+    let _ = root.join(".iris").join("index.sqlite3");
+}
+G6RUST
+  cat >"$tmp/g6-ok/crates/iris-core/src/clean.rs" <<'G6RUST'
+// 注释里的 .iris/ 与说明字符串不算写入面。
+pub const DOC: &str = "写入 .iris/ 的缓存";
+pub const TERM: &str = ".iris/";
+
+pub fn save(root: &std::path::Path) {
+    let _ = std::fs::write(root.join("out.md"), b"x");
+}
+
+#[cfg(test)]
+mod tests {
+    fn t(root: &std::path::Path) {
+        let _ = std::fs::write(root.join(".iris/x"), b"x");
+    }
+}
+G6RUST
+  cat >"$tmp/g6-ok/src/shell/ok.ts" <<'G6TS'
+// .iris/ 缓存
+export const hint = "写入 .iris/ 的缓存";
+export const term = ".iris/";
+export function save(root: string) {
+  writeFileSync(`${root}/out.txt`, "x");
+}
+G6TS
+  cat >"$tmp/g6-ok/src-tauri/src/clean.rs" <<'G6RUST'
+// 注释提到 .iris/ 不算写入面。
+pub fn x() {}
+G6RUST
+  cat >"$tmp/g6-ok/src/shell/__tests__/leak.test.ts" <<'G6TS'
+export const p = `${root}/.iris/evil`;
+G6TS
+  expect_check_pass "R9 白名单入口/注释/术语/测试放行" check_iris_writes "$tmp/g6-ok"
+
+  mkdir -p "$tmp/g6-rust/crates/iris-core/src"
+  cat >"$tmp/g6-rust/crates/iris-core/src/leak.rs" <<'G6RUST'
+pub fn leak(root: &std::path::Path) {
+    std::fs::write(root.join(".iris/evil"), b"x").unwrap();
+}
+G6RUST
+  expect_check_fail "R9 未登记 Rust 写入面（.iris/evil）" check_iris_writes "$tmp/g6-rust"
+
+  mkdir -p "$tmp/g6-parent/crates/iris-core/src"
+  cat >"$tmp/g6-parent/crates/iris-core/src/leak.rs" <<'G6RUST'
+pub fn leak(root: &std::path::Path) {
+    let dir = root.join(".iris");
+    std::fs::write(dir.join("x"), b"x").unwrap();
+}
+G6RUST
+  expect_check_fail "R9 未登记 Rust 写入面（父路径 join + 写）" check_iris_writes "$tmp/g6-parent"
+
+  mkdir -p "$tmp/g6-ts/src/shell"
+  cat >"$tmp/g6-ts/src/shell/leak.ts" <<'G6TS'
+export function leak(root: string) {
+  return `${root}/.iris/evil`;
+}
+G6TS
+  expect_check_fail "R9 未登记 TS 写入面" check_iris_writes "$tmp/g6-ts"
+
+  mkdir -p "$tmp/g6-app/src-tauri/src"
+  cat >"$tmp/g6-app/src-tauri/src/leak.rs" <<'G6RUST'
+pub fn leak(root: &std::path::Path) {
+    std::fs::create_dir_all(root.join(".iris")).unwrap();
+}
+G6RUST
+  expect_check_fail "R9 未登记 src-tauri 写入面" check_iris_writes "$tmp/g6-app"
+
+  # v0.12.20 C16：R10 COLUMN_MIN/MAX 两侧值级对拍。
+  mkdir -p "$tmp/c16-ok/src/shell" "$tmp/c16-ok/crates/iris-core/src"
+  printf '%s\n' 'const COLUMN_MIN = 60;' 'const COLUMN_MAX = 800;' >"$tmp/c16-ok/src/shell/ViewPane.tsx"
+  printf '%s\n' 'pub const COLUMN_MIN: u32 = 60;' 'pub const COLUMN_MAX: u32 = 800;' >"$tmp/c16-ok/crates/iris-core/src/view_state.rs"
+  expect_check_pass "R10 两侧同值放行" check_column_bounds "$tmp/c16-ok"
+
+  mkdir -p "$tmp/c16-tsdrift/src/shell" "$tmp/c16-tsdrift/crates/iris-core/src"
+  printf '%s\n' 'const COLUMN_MIN = 80;' 'const COLUMN_MAX = 800;' >"$tmp/c16-tsdrift/src/shell/ViewPane.tsx"
+  printf '%s\n' 'pub const COLUMN_MIN: u32 = 60;' 'pub const COLUMN_MAX: u32 = 800;' >"$tmp/c16-tsdrift/crates/iris-core/src/view_state.rs"
+  expect_check_fail "R10 TS 侧 COLUMN_MIN 漂移被拦截" check_column_bounds "$tmp/c16-tsdrift"
+
+  mkdir -p "$tmp/c16-rsdrift/src/shell" "$tmp/c16-rsdrift/crates/iris-core/src"
+  printf '%s\n' 'const COLUMN_MIN = 60;' 'const COLUMN_MAX = 800;' >"$tmp/c16-rsdrift/src/shell/ViewPane.tsx"
+  printf '%s\n' 'pub const COLUMN_MIN: u32 = 60;' 'pub const COLUMN_MAX: u32 = 900;' >"$tmp/c16-rsdrift/crates/iris-core/src/view_state.rs"
+  expect_check_fail "R10 Rust 侧 COLUMN_MAX 漂移被拦截" check_column_bounds "$tmp/c16-rsdrift"
+
+  mkdir -p "$tmp/c16-missing/src/shell" "$tmp/c16-missing/crates/iris-core/src"
+  printf '%s\n' 'const COLUMN_MAX = 800;' >"$tmp/c16-missing/src/shell/ViewPane.tsx"
+  printf '%s\n' 'pub const COLUMN_MIN: u32 = 60;' 'pub const COLUMN_MAX: u32 = 800;' >"$tmp/c16-missing/crates/iris-core/src/view_state.rs"
+  expect_check_fail "R10 任一侧常量缺失被拦截" check_column_bounds "$tmp/c16-missing"
+
+  mkdir -p "$tmp/c16-invalid/src/shell" "$tmp/c16-invalid/crates/iris-core/src"
+  printf '%s\n' 'const COLUMN_MIN = 900;' 'const COLUMN_MAX = 100;' >"$tmp/c16-invalid/src/shell/ViewPane.tsx"
+  printf '%s\n' 'pub const COLUMN_MIN: u32 = 900;' 'pub const COLUMN_MAX: u32 = 100;' >"$tmp/c16-invalid/crates/iris-core/src/view_state.rs"
+  expect_check_fail "R10 两侧同值但 MIN >= MAX 被拦截" check_column_bounds "$tmp/c16-invalid"
+
   mkdir -p "$tmp/clean"
   echo 'export const a = 1' >"$tmp/clean/a.ts"
   expect_pass "干净目录" "$tmp/clean"
@@ -663,4 +1430,7 @@ if [ "${1:-}" = "--self-test" ]; then
 else
   check_dir "$ROOT/src"
   check_core "$ROOT/crates/iris-core/src"
+  check_network_surface "$ROOT"
+  check_iris_writes "$ROOT"
+  check_column_bounds "$ROOT"
 fi

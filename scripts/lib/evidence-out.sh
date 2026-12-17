@@ -36,7 +36,10 @@ evidence_version_dir() {
   [ -n "$ver" ] || ver="unknown"
   milestone="$(sed -n 's/^CURRENT_MILESTONE_DIR="\([^"]*\)".*/\1/p' \
     "$root/scripts/check-doc-sync.sh" 2>/dev/null | head -1)"
-  [ -n "$milestone" ] || milestone="docs/m3"
+  if [ -z "$milestone" ]; then
+    echo "无当前里程碑：CURRENT_MILESTONE_DIR 为空，拒绝推导证据目录（fail-closed；先立里程碑或显式 --out）" >&2
+    return 2
+  fi
   printf '%s\n' "$root/$milestone/evidence/v${ver}"
 }
 

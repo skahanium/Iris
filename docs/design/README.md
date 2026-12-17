@@ -94,7 +94,7 @@
 - **状态语言**：hover 4%；键盘 cursor 7% + 1px 内描边；selected 12% + 2px 朱砂左线。可读次要文本用 `--text-secondary`（实测 5.46:1 on shell / 6.14:1 on paper）；`--muted` 只用于图标、装饰线、禁用态。**语法标记用专用 token `--text-marker`（v0.43，spec §3.5：标记与注释的染色必须可区分，不得复用 `--text-secondary`）**。
 - **浮层**：portal + 焦点陷阱 + 背景 `inert`；统一 8px 圆角、**无阴影**（v0.6.0 S2：靠 `--overlay` 遮罩 + 纸白底 + 发丝描边表达层级；`--shadow-modal` 已删）、标题 14/600、正文 13、按钮 12；命令面板/统一搜索/冲突/新建文件夹同一语言。
 - **窄屏与调宽**：窗口 ≤880px 右栏自动收起且开关禁用；左栏 160–480px、右栏 200–420px 可拖拽并记忆；文件树上下分隔条可键盘调整。
-- **动效**：hover/状态 120ms；浮层进入 160ms；右栏进入 200ms、退出 120ms；toast 退出 120ms；`prefers-reduced-motion` 全局生效。条件卸载模态保持即时关闭，避免关闭动画期间焦点/惰性悬空；此取舍是有意的。
+- **动效**：hover/状态 120ms；浮层进入 160ms；右栏进入 200ms、退出 120ms；toast 退出 120ms（v0.2.4 时口径；现行时长以 `src/design/tokens.css` 的 `--dur-*` 与 spec §3.5「动效」为准）；`prefers-reduced-motion` 全局生效。条件卸载模态保持即时关闭，避免关闭动画期间焦点/惰性悬空；此取舍是有意的。
 - 静态 mockup 1/2/4 不再逐像素维护；当前视觉真相是 `docs/design/visual-baseline/` 的视觉基线（E1 截图证据已按 docs/README 维护规则 8 删除）。
 - 子层引导竖线、编辑器标题 1.5/1.3/1.15、语法标记显隐留 M4；v0.2.4 只保证树层级、行高与缩进可读。（后续变更：编辑器标题排版已在 v0.6.0 S8 落地；语法标记显隐改归 M3c / v0.7.0——[ADR-0027](../decisions.md)）
 
@@ -140,7 +140,7 @@
 - **脚注**：正文上标引用 + 页边槽小号内容与编号，悬停预览；≤880px 退化为文末脚注（与编辑器页边槽同一降级口径）。
 - **表格合并态** = HTML table 块，组件内管理；全量编辑或保底只读，待 R3 spike 后裁定，S0 稿只定发丝线与 32px 行高带。
 - **公式**：行内与块级均为渲染态（KaTeX，非源码）；块级居中。**Mermaid**：本地渲染，导出预渲染 SVG。
-- **导出浮层**沿 `--overlay` 语言（半透明墨色遮罩、无模糊；纸白浮层、发丝描边、无阴影）；格式选择沿「朱砂侧线 + 淡朱砂底」选中语言；失败态必须给可执行修复指引（说清下一步做什么），不许只报错；mermaid 渲染失败同样显式报错，不落空图；进度态「取消」按命令契约（v0.5.0 不承诺中途取消，「取消」= 关闭浮层、任务继续，以 `export.done` 为准）；焦点环统一 2px 朱砂 45%（`--focus-outline`）。
+- **导出浮层**沿 `--overlay` 语言（半透明墨色遮罩、无模糊；纸白浮层、发丝描边、无阴影）；格式选择沿「朱砂侧线 + 淡朱砂底」选中语言；失败态必须给可执行修复指引（说清下一步做什么），不许只报错；mermaid 渲染失败同样显式报错，不落空图；进度态「取消」按命令契约（v0.5.0 不承诺中途取消，「取消」= 关闭浮层、任务继续，以 `export.done` 为准）；焦点环统一 2px 朱砂 45%（`--focus-outline`；v0.5.0 时口径，现行见 spec §3.5「界面尺度」）。
 
 ### 状态矩阵（M3 增补）
 
@@ -206,7 +206,7 @@
 
 ### 视觉回归
 
-- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**36 个状态**（各带 `viewports` 白名单，见 `scripts/visual-regression/states.mjs`）× **4 档视口**（wide 1200×800 / narrow 800×560 / large 1440×900 / medium 1024×768，v0.11.0 补的后两档）→ light 与 dark 两套基线图，**磁盘上实测 154 张**（light 115 + dark 39；张数由 `visual-regression.mjs` 自己打印，本行不复述算式——复述就会再次漂移，见 debt.md B29），逐像素对拍 `docs/design/visual-baseline/`。**dark 维度是 v0.6.0 S7 新增**——深色主题此前从未被视觉验证过，而 S7 让首启跟随 `prefers-color-scheme`；把未验证的主题变成首启默认是不可接受的，故同版本内补上。dark 由 `Emulation.setEmulatedMedia` 仿真`prefers-color-scheme: dark`（**不**预置 localStorage），因此连「system 跟随系统」这条路径本身也被验证，而不只是「存了深色」。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.2 新增 3 个主按钮状态**（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）——S6 统一的 4 处主按钮此前不在任何状态里，「视觉回归全绿」对那次改动是零证据。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。**v0.9.1 起只在发布层执行**（`gates.sh --tier release`）：基线绑定单台开发机（字体 + 光栅化器跨机器不可比），在 `macos-latest` 上结构性必红（实测 60/60 DIFF，自 v0.5.1 引入起从未绿过），故 **CI 不跑视觉回归**，发布门是基线机本地的验收动作（[ADR-0032](../decisions.md)）。
+- **内环** `scripts/visual-regression.mjs`：headless Chrome + mock Tauri IPC，**36 个状态**（各带 `viewports` 白名单，见 `scripts/visual-regression/states.mjs`）× **4 档视口**（wide 1200×800 / narrow 800×560 / large 1440×900 / medium 1024×768，v0.11.0 补的后两档）→ light 与 dark 两套基线图，逐像素对拍 `docs/design/visual-baseline/`。**当前基线张数以 `docs/design/visual-baseline/` 的磁盘文件数为准**（当前 154 张；实拍张数由 `visual-regression.mjs` 运行时自己打印；本行是唯一声明处，其它 live 文档不复述——复述就会再次漂移，见 [debt.md](../debt.md) B29）。**dark 维度是 v0.6.0 S7 新增**——深色主题此前从未被视觉验证过，而 S7 让首启跟随 `prefers-color-scheme`；把未验证的主题变成首启默认是不可接受的，故同版本内补上。dark 由 `Emulation.setEmulatedMedia` 仿真`prefers-color-scheme: dark`（**不**预置 localStorage），因此连「system 跟随系统」这条路径本身也被验证，而不只是「存了深色」。零新增依赖（PNG 解码用 `node:zlib`，CDP 走 Node 内置 WebSocket）。v0.5.1 新增导出浮层三态（`27-export-form` / `28-export-progress` / `29-export-error`）——此前 26 个状态无 export，浮层改动无回归保护。**v0.5.2 新增 3 个主按钮状态**（`30-property-type-confirm` / `31-new-folder-dialog` / `32-relocate-dialog`）——S6 统一的 4 处主按钮此前不在任何状态里，「视觉回归全绿」对那次改动是零证据。**v0.5.1 起进 `gates.sh`**（`CHROME_OK` 守卫，无 Chrome 时显式 SKIP）。**v0.9.1 起只在发布层执行**（`gates.sh --tier release`）：基线绑定单台开发机（字体 + 光栅化器跨机器不可比），在 `macos-latest` 上结构性必红（实测 60/60 DIFF，自 v0.5.1 引入起从未绿过），故 **CI 不跑视觉回归**，发布门是基线机本地的验收动作（[ADR-0032](../decisions.md)）。
 **v0.9.0 S9 三处升级**：①`__vr.click` 由 `el.click()` 改为 runner 经 CDP 派发**真实指针**（mouseMoved → mousePressed → mouseReleased），并加**遮挡断言 fail-closed**——合成点击不走命中测试、不触发 `:hover` / `:active` / `:focus-visible`，「死控件」与被遮挡元素在截图里与正常控件一模一样；②新增 `gone` 负向就绪判据，`ready` / `gone` 存在时 `wait` 退化为判据满足后的稳定时间；③**每个状态开拍前清空 localStorage**——`Target.createTarget` 复用同一 browser context，应用级偏好跨状态共享，`34-heading-numbering-on` 的 light 跑把开关打开后 dark 跑再点一次会把它关掉（既有 dark 基线拍的其实是「编号关闭」）；④新增 `35-sidebar-no-views`（mock-ipc 加 `no-views` 模式）覆盖「0 视图时视图区整段隐藏」这条新行为。另加两个逃生舱 `VR_BASELINE_DIR` / `VR_VIEWPORTS`，供 1440 / 1024 两档人工复核拍到临时目录（基线只覆盖 1200×800 与 800×560）。
 - **v0.11.19（ADR-0038）状态改道**：`10-quickopen` / `11-search` 两个互不相干的状态换成统一搜索三态——`10-unified-search`（空查询：文档区最近打开 + 内容区提示）、`11-unified-search-query`（⌘P 打开后输入：内容结果异步到达不抢游标，选中项仍在文档区）、`11b-unified-search-anchor`（⌘⇧F 打开后输入：锚定内容区，选中项落进内容结果）。导出三态（`27` / `28` / `29`）的驱动由「⌘K → 输入「导出」→ 点「导出 Word」」改为**真实指针点击右缘悬浮按钮列的导出按钮**（`[data-chrome-export]`）——导出不再经命令面板，旧驱动会找不到条目。
 - **确定性（v0.5.2 修）**：mock 注入脚本**冻结整个 `Date`**（固定 2026-01-01 09:30:00）。根因：状态栏保存态显示「已保存 HH:MM:SS」（`autosave.ts` 的 `formatTime()` 取 `new Date()`），而 `16-link-completion` 是唯一会输入文字（→ 脏 → 自动保存）的状态，墙钟让它的基线每次运行都不同——实测两次运行间抖动 0.042% / 0.031%，用 `--threshold 0` 逼出实际图后逐像素定位到状态栏右下角 153×22 的 save-state 文本（**不是**补全弹窗）。冻结是安全的：`src` 内**零** `Date.now()` 使用（防抖/节流走 `setTimeout` 与 `performance.now()`），`new Date()` 仅 3 处且都是显示/命名用途。**基线不是零容差可复现的**——见下。**操作口径：`--update` 后必须跑一次 `--threshold 0` 复验，不通过就再 `--update` 一次**（v0.6.0 S6 实测：dev server 冷启动后的首帧与后续帧有 0.002–0.05% 的文字抗锯齿差异，裁图放大对比视觉上完全相同；两次连续 `--update` 只差 `16-link-completion` 一张，说明 `--update` 本身自洽、差异来自冷/热启动）。**v0.11.20 补**：浮层输入框的原生光标按 500ms 眨眼，而 runner 固定在最后一个动作后约 500ms 截图——落在眨眼边界上，`09-palette` / `10-unified-search` / `11-unified-search-query` / `11b-unified-search-anchor` 实测各 80 像素（1×20 CSS 像素）的一列在基线与复验之间相位不同（基线是输入框底色、复验是墨色）。四个状态加 `STABILIZE_CARET` 动作（截图会话内注入 `input, textarea { caret-animation: manual !important; }`，不进产品代码）后光标常亮，零容差复验稳定；光标的眨眼相位不属于任何设计断言。
@@ -232,7 +232,7 @@
 
 > 状态（v0.9.0 复核）：下列各项在 v0.6.0–v0.8.1 已实现；其中「统一选中语言」「elevation」
 > 「字号阶梯」三项在 **v0.9.0（M3e）被重新定义**（选中由面表达、模态浮层一级投影、字号六档
-> 最小 12px）——见下方「v0.9.0 设计兑现」章节。**字体**一项仍未闭合：随包衬线子集归 M4（原写 v0.10.0，已改期，见 [debt.md](../debt.md) B14）。
+> 最小 12px）——见下方「v0.9.0 设计兑现」章节。**字体**一项在 v0.9.0 复核时仍未闭合（随包衬线子集归 M4；原写 v0.10.0，改期历史见 [debt.md](../debt.md) B14），**已由 M4（v0.11.0）交付**，现行口径见 [spec §3.5](../spec.md)「字体栈」与 [platforms.md](../platforms.md) §4。
 
 以下项**不在 v0.5.0 范围**（需要新增 token、动效语言或组件层，属契约变更）：
 
@@ -251,7 +251,7 @@
   - `font-weight` 字面量 **31** 处（600×24 / 500×5 / 400×2）→ `--fw-regular:400` / `--fw-medium:500` / `--fw-semibold:600`。这是唯一可机械替换的一类。
 - **统一「选中」语言**为「12% 底 + 2px 朱砂左线」（面板 tab、大纲当前项、反链、数据库项各有各的）。
 - **`prefers-color-scheme` 首启兜底**（改 `appearance.ts` 默认值逻辑）。
-- **字体**：`docs/platforms.md:49` 已承诺「正文与标题随包捆绑思源宋体/黑体子集」，但 `deps/fonts/` 当前只有 `NotoSansCJKsc-Regular.otf`（无衬线，导出用）——契约缺口，属 M4。
+- **字体**（v0.5.0 时缺口）：[platforms.md](../platforms.md) §4 已承诺「正文与标题随包捆绑思源宋体/黑体子集」，但当时 `deps/fonts/` 只有 `NotoSansCJKsc-Regular.otf`（无衬线，导出用）——契约缺口，属 M4；**已由 M4（v0.11.0）交付**（现行字体清单见 spec §2.8 与 `scripts/export-pins.json`）。
 
 ### 已知残余（v0.5.0 未处理）
 
@@ -259,13 +259,13 @@
 - **`select` 原生下拉箭头**：箭头粗细/位置与 4px 圆角输入框不完全匹配；选项列表是系统菜单，与「砚」浮层语言脱节。移除箭头需自绘（v0.6.0 组件层）。
 - **`MathWidget` pending 态是空元素**（MermaidWidget 有「渲染中…」占位）：真实使用中公式渲染是毫秒级，但极端慢机上会出现短暂空白。v0.6.0 随 `estimatedHeight` 一并处理。
 - **窄屏顶栏 tab 横向滚动无渐隐遮罩/箭头**：`mask-image` 在未溢出时会裁掉最后一个 tab 的右缘，无法纯 CSS 判定。
-- **编辑器无焦点环**：`&.cm-focused { outline: none }` 是有意的（焦点由光标表达）。这与 spec §3.5「焦点环统一 2px 朱砂 45%」不冲突——后者约束的是**可聚焦控件**（按钮/输入/菜单项），编辑区的焦点由光标与当前行高亮表达（v0.6.0 S10 起还有 `--state-active-line`）。
+- **编辑器无焦点环**：`&.cm-focused { outline: none }` 是有意的（焦点由光标表达）。这与 spec §3.5「界面尺度」的焦点环条款不冲突（v0.5.0 时口径为 2px 朱砂 45%；v0.11.0 起改用 `--focus-color`，现行以 spec §3.5 为准）——后者约束的是**可聚焦控件**（按钮/输入/菜单项），编辑区的焦点由光标与当前行高亮表达（v0.6.0 S10 起还有 `--state-active-line`）。
 
 ## v0.9.0 设计兑现（M3e · [ADR-0030](../decisions.md) · spec v0.46）
 
 > 准入判据：以下项**不是**「修 bug」，而是把「砚」从「只兑现了外壳底色」做成一套真的设计语言。
 > 目标态方向稿：[direction-v0.9.html](direction-v0.9.html)（**不是实现规格**——实现以 spec §3.5 与门禁为准）。
-> 像素真相仍是 `docs/design/visual-baseline/`（当时 60 张；当前基线 154 张，见该目录）与 E1 截图；mockup 是结构稿。
+> 像素真相仍是 `docs/design/visual-baseline/`（当时 60 张；当前张数见本文「视觉回归」节）与 E1 截图；mockup 是结构稿。
 
 ### 为什么此前门禁全绿而界面依然难看
 
@@ -344,7 +344,7 @@ token 误判为非法。每条新规则配一条 `expect_fail`，规则 16 另�
 
 ### 已知残余
 
-- **正文衬线仍走系统回退**：`platforms.md` §4 已把状态写实；随包子集与导出一致性归 M4（原写 v0.10.0，已改期）
+- **正文衬线仍走系统回退（v0.9.0 时）**：`platforms.md` §4 已把状态写实；随包子集与导出一致性归 M4（原写 v0.10.0，已改期；**v0.11.0 起已交付**，现行见 spec §3.5「字体栈」）
   （导出链路把 typst warning 转成 Err，family 名写错会让所有 PDF 导出硬失败；且运行时
   `@font-face` 通路在仓库里不存在）。
 - **`visual-baseline-win32/` 随重拍失效**（Windows 真机验收时补；未立项）。
@@ -356,7 +356,7 @@ token 误判为非法。每条新规则配一条 `expect_fail`，规则 16 另�
 
 > 准入判据：这不是「加几条线」，而是补上 v0.9.0 判据的盲区——**面差为 0 的相邻区域没有结构表达手段**。
 > 方向稿 [direction-v0.9.html](direction-v0.9.html) 的两处相关表述已就地标注 v0.47 修订；mockup 的
-> `shared.css` 已补区域线。像素真相仍是 `docs/design/visual-baseline/`（当时 60 张，需在基线机重拍；当前基线 154 张）与 E1 截图。
+> `shared.css` 已补区域线。像素真相仍是 `docs/design/visual-baseline/`（当时 60 张，需在基线机重拍；当前张数见本文「视觉回归」节）与 E1 截图。
 
 ### 加线位置（面差为 0 且确为不同区域）
 
@@ -388,7 +388,7 @@ v0.10.0：渲染按父分组包一层 `.kids`（`role="group"`），引导线画
 
 ### 已知残余
 
-- **当时 60 张基线需在基线机重拍** + `--threshold 0` 复验（线是全局像素变化；当前基线 154 张）。
+- **当时 60 张基线需在基线机重拍** + `--threshold 0` 复验（线是全局像素变化；当前张数见本文「视觉回归」节）。
 - E1 验收脚本与 `states.mjs` 选择器需同步（`.kids` 分组改变了树的 DOM 形状）。
 - 高密度视图（视图表格 / 看板）的专属结构线不在本里程碑——ADR-0030 的重估触发仍适用。
 

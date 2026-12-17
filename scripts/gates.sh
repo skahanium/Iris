@@ -341,9 +341,14 @@ self_test() {
   #    证据尚未入库时跳过（发布门自己就是产出它的那一步）。
   # shellcheck source=lib/evidence-out.sh
   . "$ROOT/scripts/lib/evidence-out.sh"
-  local ev
-  ev="$(evidence_version_dir)/gates.txt"
-  if [ -f "$ev" ]; then
+  local evdir ev
+  if ! evdir="$(evidence_version_dir 2>/dev/null)"; then
+    note "无当前里程碑：evidence_version_dir fail-closed，跳过已入库 gates 序列对拍"
+    ev=""
+  else
+    ev="$evdir/gates.txt"
+  fi
+  if [ -n "$ev" ] && [ -f "$ev" ]; then
     local want
     want="$(grep '^=== ' "$ev" | sed 's/^=== //; s/ ===$//' | grep -v '^汇总$')"
     if [ "$want" = "$rel" ]; then
@@ -353,7 +358,9 @@ self_test() {
       diff <(printf '%s\n' "$want") <(printf '%s\n' "$rel") >&2 || true
     fi
   else
-    note "跳过段名对拍（${ev#"$ROOT"/} 尚未入库）"
+    if [ -n "$ev" ]; then
+      note "跳过段名对拍（${ev#"$ROOT"/} 尚未入库）"
+    fi
   fi
 
   # 3) 划分性质：commit ∩ behavior = ∅，且 commit ∪ behavior ∪ {视觉回归} = release
@@ -583,7 +590,11 @@ if [ "$TIER" = "release" ]; then
     # 与 scripts/lib/evidence-out.sh 的 evidence_version_dir 同源。
     # shellcheck source=lib/evidence-out.sh
     . "$ROOT/scripts/lib/evidence-out.sh"
-    OUT="$(evidence_version_dir)/gates.txt"
+    if ! EV_DIR="$(evidence_version_dir)"; then
+      echo "无当前里程碑，无法推导发布证据目录（fail-closed）：先立里程碑并设置 CURRENT_MILESTONE_DIR，或显式 --out" >&2
+      exit 2
+    fi
+    OUT="$EV_DIR/gates.txt"
   fi
   case "$OUT" in
     *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)

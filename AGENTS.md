@@ -14,7 +14,7 @@
 8. 导出依赖锁定：Pandoc 与 Typst 版本固定；升级必须通过黄金样例（docx / typst 源 / PDF）。
 9. 命令与事件先登记在 docs/commands.md，再实现；公共与内部命令分栏维护。
 10. 门禁分层，按改动风险取舍：提交只跑「会被本次改动破坏的机械检查」（版本一致性、编译/类型检查）；行为与视觉门禁仅在触及对应契约时跑；证据入库仅在版本验收时做。超出本次改动风险的检查只降低开发效率，不提高质量。版本验收的发布门（`scripts/gates.sh` 与里程碑证据）不因此降低。
-    - 可执行入口（v0.9.1，[ADR-0032](docs/decisions.md)）：`bash scripts/gates.sh --tier commit`（18 步机械检查，秒级，脏树可跑）· `--tier behavior`（9 步编译与行为，含黄金样例对拍）· `--tier release`（**缺省**，28 步发布门：写证据、拒脏树）。CI 只在 `branch-v*` push 与手动 `workflow_dispatch` 触发（`main` push 不触发；v0.12.10 起），跑 commit + 按变更集决定的 behavior（路由唯一来源 `scripts/lib/changed-tier.sh`），**不跑 release**——视觉回归基线绑定单台开发机，跨机器不可比，发布门是基线机本地的验收动作。CI 是**异步兜底，不是合入前置条件**：合入前以本地证据为准，不要等 CI 才合入。
+    - 可执行入口（v0.9.1，[ADR-0032](docs/decisions.md)）：`bash scripts/gates.sh --tier commit`（18 步机械检查，秒级，脏树可跑）· `--tier behavior`（9 步编译与行为，含黄金样例对拍）· `--tier release`（**缺省**，28 步发布门：写证据、拒脏树；步数与顺序以 `scripts/gates.sh --self-test` 断言为准，本处是唯一活声明）。CI 只在 `branch-v*` push 与手动 `workflow_dispatch` 触发（`main` push 不触发；v0.12.10 起），跑 commit + 按变更集决定的 behavior（路由唯一来源 `scripts/lib/changed-tier.sh`），**不跑 release**——视觉回归基线绑定单台开发机，跨机器不可比，发布门是基线机本地的验收动作。CI 是**异步兜底，不是合入前置条件**：合入前以本地证据为准，不要等 CI 才合入。
 11. 阶段收口不构成 v1.0.0 准入：v1.0.0 与 v1.1 是**未立项**的发布门槛，不由 0.x 序列推导——阶段收口、债务清零、门禁全绿、版本数量累积都不是准入条件；立项须另立 ADR 并独立验收；文档不得把阶段进度绑定到 v1.0.0（[ADR-0053](docs/decisions.md)；由 `scripts/check-doc-sync.sh` 规则 28 机械断言）。
 
 ## 版本与分支纪律
@@ -32,7 +32,7 @@
 
 ### 版本级别怎么定（v0.9.1 起，评审时按此核对）
 
-**判据是「改动的性质」，不是「改动的规模」。** 跨 30 个文件、跑满 28 步门禁、重拍 60 张基线，只要契约面不变就仍是补丁。
+**判据是「改动的性质」，不是「改动的规模」。** 跨 30 个文件、跑满发布门、重拍全部视觉基线（张数口径见 [docs/design/README.md](docs/design/README.md)「视觉回归」节），只要契约面不变就仍是补丁。
 
 | 级别 | 判据 | 典型内容 |
 |---|---|---|
