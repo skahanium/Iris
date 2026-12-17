@@ -58,16 +58,23 @@ export const blockGapCaretGuard: Extension = EditorState.transactionFilter.of(
     if (tr.docChanged) return tr;
     const sel = tr.selection;
     if (!sel || sel.ranges.length === 0) return tr;
-    const doc = tr.state.doc;
-    const old = tr.startState.selection;
+    // 只读 `startState`：纯选择集事务不改文档，判据读的 facets（sourceMode / preserveRaw）、
+    // 语法树与方言字段都与新状态一致——除非事务**重配置**了这些 compartment（切源码模式
+    // 等），那种事务放行，判定交给装饰层兜底。在过滤器里读 `tr.state` 会**额外物化一次
+    // 完整状态**（本编辑器状态字段很多，等于每次按方向键多建一遍），故不读。
+    // 带 effects 的选择集事务（跳转到块、退出表格 UI 等）不受影响：那些 effect 不改上述判据。
+    if (tr.reconfigured) return tr;
+    const state = tr.startState;
+    const doc = state.doc;
+    const old = state.selection;
     let moved = false;
     const ranges = sel.ranges.map((range, i) => {
       if (!range.empty) return range;
       const pos = range.head;
       const line = doc.lineAt(pos);
-      if (!isCollapsibleGapLine(tr.state, line.from, line.to)) return range;
+      if (!isCollapsibleGapLine(state, line.from, line.to)) return range;
       const from = old.ranges[i]?.head ?? old.main.head;
-      const target = gapTarget(tr.state, line.number, pos >= from);
+      const target = gapTarget(state, line.number, pos >= from);
       if (target === null || target === pos) return range;
       moved = true;
       return EditorSelection.cursor(target, target < pos ? -1 : 1);
