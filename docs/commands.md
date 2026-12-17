@@ -264,8 +264,9 @@ M1b 不新增 `properties.changed`：`property.set` 为自写，面板用返回�
 
 - 状态：兑现 [decisions.md](decisions.md) ADR-0043 决定 7（`view.note_model`）；外壳不再自行扫描视图笔记（`src/shell/viewNote.ts` 的手写解析已删）。
 - 参数：`viewPath: string`（vault 相对 `.md`）。
-- 返回：`{name, layout, folder, row_type, iris: {query, start_line, end_line} | null, explanation, sort: [{field, dir}], errors, warnings}`。
-  - `iris` 来自内核 `syntax::iris::scan`（唯一实现）：`~~~`/反引号、散 info、顶层判定与 A60 已知残余同口径；缺块/多块/未闭合时为 `null` 且 `errors` 非空。`start_line` / `end_line` 为视图笔记全文 **1-based 绝对行号**（含围栏行）。
+- 返回：`{name, layout, folder, row_type, iris: {query, start_line, end_line} | null, explanation, sort: Array<[字段, 是否降序]>, errors, warnings}`（字段与 `src/ipc/bindings/ViewNoteModel.ts` 逐字对应）。
+  - `name`：frontmatter 无 `name` 键时为空串（工具行标题仍以 `view_query.name` 为准，本字段只供外壳做视图笔记自身展示）。
+  - `iris` 来自内核 `syntax::iris::scan`（唯一实现）：`~~~`/反引号、散 info、顶层判定与 A60 已知残余同口径；**缺块/多块/未闭合时整体为 `null`** 且 `errors` 非空（不取第一块、不返回半截块）。`start_line` / `end_line` 为视图笔记全文 **1-based 绝对行号**，分别指向开栏行与闭栏行（`query` 不含围栏行）。
   - `explanation`：去 frontmatter、去 `iris` 块（含围栏行）、去开头 H1 后的正文（trim）；其它围栏是正文的一部分，不剥。
   - `sort` = 内核 `Query.sort`（解析成功才有值；`errors` 非空时为空数组）——外壳 `fileSort` 的唯一来源。
   - `errors` / `warnings` 口径同 `view_query`（结构化错误不清 IPC 成功）。

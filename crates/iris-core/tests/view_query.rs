@@ -547,6 +547,31 @@ fn suspected_view_with_broken_frontmatter_returns_errors() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// v0.12.15 / B6b：`view_note_model` 与 `view_query` 的准入语义同源——疑似视图放行并带
+/// 同一句 `errors`，普通非视图笔记仍 `NOT_FOUND`（两个只读投影不允许分叉）。
+#[test]
+fn note_model_suspected_view_matches_view_query() {
+    let (root, session) = corpus_vault("suspect-note-model");
+    fs::write(
+        root.join("坏视图.md"),
+        "---\ntype: view\ntype: view\n---\n```iris\nwhere: type = \"source\"\n```\n",
+    )
+    .unwrap();
+    session.rebuild_index().unwrap();
+
+    let query = session.view_query("坏视图.md").expect("view_query 放行");
+    let model = session
+        .view_note_model("坏视图.md")
+        .expect("view_note_model 不得返回 NOT_FOUND");
+    assert!(!model.errors.is_empty(), "应带结构化 errors");
+    assert_eq!(model.errors, query.errors, "两个投影的 errors 必须一致");
+    assert!(model.iris.is_some(), "正文 iris 块照常给出源码");
+
+    let err = session.view_note_model("综述.md").unwrap_err();
+    assert_eq!(err.code(), "NOT_FOUND");
+    let _ = fs::remove_dir_all(&root);
+}
+
 /// v0.4.1：`view_query` 返回 `folder` / `row_type`（界面据此禁用「新建行」）。
 #[test]
 fn view_query_returns_folder_and_row_type() {
