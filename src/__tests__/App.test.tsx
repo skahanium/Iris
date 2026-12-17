@@ -367,8 +367,8 @@ function noteModelOf(text: string) {
   };
 }
 
-function defaultExecute(id: string) {
-  return (async () => {  if (id === "app.about")
+async function defaultExecute(id: string) {
+  if (id === "app.about")
     return {
       name: "Iris",
       version: "0.1.0",
@@ -388,7 +388,6 @@ function defaultExecute(id: string) {
   if (id === "block.copyLink") return { markdown: "[alpha](#^a1b2c)" };
   if (id === "block.freeze") return { block_id: "abc12" };
   return {};
-  })();
 }
 
 const docContent = {

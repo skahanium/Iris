@@ -207,17 +207,23 @@ export function scanBlocksFromTree(
   // 里 Task 之外的段落）整段丢失。
   const isNestedList = (name: string): boolean =>
     name === "BulletList" || name === "OrderedList";
+  type WalkNode = {
+    name: string;
+    from: number;
+    firstChild: WalkNode | null;
+    nextSibling: WalkNode | null;
+  };
   tree.iterate({
     enter: (n) => {
       if (n.name !== "ListItem") return;
-      const walk = (node: { name: string; from: number; firstChild: unknown; nextSibling: unknown }): void => {
-        for (let c = node.firstChild as typeof node | null; c; c = c.nextSibling as typeof node | null) {
+      const walk = (node: WalkNode): void => {
+        for (let c = node.firstChild; c; c = c.nextSibling) {
           if (isNestedList(c.name)) continue; // 子列表的项各自成块，不并入父项
           if (c.name === "Paragraph" || TEXT_BLOCK_RE.test(c.name)) inListItem.add(c.from);
           walk(c);
         }
       };
-      walk(n.node as unknown as Parameters<typeof walk>[0]);
+      walk(n.node as unknown as WalkNode);
     },
   });
   /** 内核 `push_item_segment`：trim 后非空才成块；ID 落在段末行。 */
@@ -305,4 +311,3 @@ export function scanBlocksFromTree(
   trailers.sort((a, b) => a.idLine - b.idLine);
   return { blocks, trailers };
 }
-
