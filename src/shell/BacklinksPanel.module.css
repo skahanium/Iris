@@ -123,6 +123,11 @@
   background: var(--raised);
 }
 
+.item[data-current="true"]:hover,
+.item[data-current="true"]:focus-visible {
+  box-shadow: var(--cursor-ring);
+}
+
 .item[data-dangling="true"] {
   border-left-style: dashed;
 }
@@ -262,6 +267,11 @@
 .outlineItem[data-current="true"] {
   color: var(--ink);
   background: var(--raised);
+}
+
+.outlineItem[data-current="true"]:hover,
+.outlineItem[data-current="true"]:focus-visible {
+  box-shadow: var(--cursor-ring);
 }
 
 .error {

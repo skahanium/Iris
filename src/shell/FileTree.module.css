@@ -478,12 +478,15 @@
   color: var(--ink);
 }
 
-.dbItemSelected,
-.dbItemSelected:hover,
-.dbItemSelected:focus-visible {
+.dbItemSelected {
   background: var(--raised);
   color: var(--ink);
   font-weight: var(--fw-medium);
+}
+
+.dbItemSelected:hover,
+.dbItemSelected:focus-visible {
+  box-shadow: var(--cursor-ring);
 }
 
 .dbIcon {

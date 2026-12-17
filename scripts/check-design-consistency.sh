@@ -1302,6 +1302,71 @@ for path in ts_paths:
             f"纸面选中改用 var(--selection) / var(--shell)（规则 22 / spec §3.5 v0.46 / ADR-0034）",
         )
 
+# —— 23) 选中项 hover 必须有可见反馈（v0.12.19 B7b / A19–A22）——
+# spec §3.5「选中语言」：选中是 `--raised` 面；hover 必须在该面上仍可感知。
+# 不能只靠另一条同特异度 hover 规则先写（会被后写的选中规则吃掉），也不能把
+# hover 写成与选中完全相同的底色。当前口径：选中规则之后必须有命中该选中选择器
+# 的 `:hover`，且改底色或加 `box-shadow`。四类已知选中态由实际仓库覆盖；
+# 未来新增同类选中面也应沿用这一口径。
+SELECTED_MARKERS = (
+    '[data-current="true"]',
+    '[aria-current="page"]',
+    ".dbItemSelected",
+)
+
+
+def selected_base(sel: str) -> str:
+    return re.sub(r'\[(?:data-current|aria-current)="[^"]+"\]', "", sel)
+
+
+selected_hover_checked = 0
+for path in css_paths:
+    rel = path.relative_to(root).as_posix()
+    css_nc = strip_comments(path.read_text(encoding="utf-8"))
+    rules: list[tuple[list[str], str, int]] = []
+    for m in RULE_RE.finditer(css_nc):
+        sels = [norm(s) for s in m.group(1).split(",") if norm(s)]
+        line_no = css_nc[: m.start()].count("\n") + 1
+        rules.append((sels, m.group(2), line_no))
+    for idx, (sels, body, line_no) in enumerate(rules):
+        for sel in sels:
+            if not any(mark in sel for mark in SELECTED_MARKERS):
+                continue
+            bg = None
+            for dm in DECL_RE.finditer(body):
+                if dm.group(1) in ("background", "background-color"):
+                    bg = dm.group(2).strip()
+            if bg is None:
+                continue
+            base = selected_base(sel)
+            visible = False
+            for later_sels, later_body, _ in rules[idx + 1 :]:
+                matching = False
+                for hs in later_sels:
+                    if ":hover" not in hs:
+                        continue
+                    hb = re.sub(r":hover(?:\([^)]*\))?", "", hs).strip()
+                    if hb in (base, sel):
+                        matching = True
+                if not matching:
+                    continue
+                for dm in DECL_RE.finditer(later_body):
+                    prop = dm.group(1)
+                    value = dm.group(2).strip()
+                    if prop in ("background", "background-color") and value != bg:
+                        visible = True
+                    elif prop == "box-shadow" and value != "none":
+                        visible = True
+            selected_hover_checked += 1
+            if not visible:
+                report(
+                    rel,
+                    line_no,
+                    f"{sel} 选中态 hover 无可见反馈（选中规则之后需有命中该选择器的 :hover，"
+                    f"改底色或加 box-shadow；规则 23 / spec §3.5「选中语言」）",
+                )
+print(f"选中态 hover 反馈：{selected_hover_checked} 处已核对（规则 23）")
+
 # PENDING_FIX 腐化检测：条目必须仍然命中——修完实现却不删条目 = 清单在掩盖新违规。
 # 只在**真实仓库**上判：自检在临时假根上跑，条目指向的仓库文件不存在，
 # 那种「未命中」是夹具的正常结果（与 LEGACY_ALLOW 由 argv[2] 注入空清单同源）。
@@ -1727,6 +1792,7 @@ if [ "${1:-}" = "--self-test" ]; then
   --shell: #e6e2da;
   --raised: #f2f0ea;
   --hover: rgba(0, 0, 0, 0.15);
+  --cursor-ring: inset 0 0 0 1px var(--text-secondary);
   --accent: #a8352a;
   --line: rgba(27, 26, 24, 0.2);
   --hairline: 1px solid var(--line);
@@ -1761,6 +1827,7 @@ if [ "${1:-}" = "--self-test" ]; then
   --shell: #17181a;
   --raised: #34353a;
   --hover: rgba(255, 255, 255, 0.08);
+  --cursor-ring: inset 0 0 0 1px var(--text-secondary);
   --text-secondary: #b7b2a8;
   --text-marker: #ece8e0;
 }
@@ -1888,6 +1955,8 @@ CSS
 CSS
   cat >"$TMP/src/shell/FileTree.module.css" <<'CSS'
 .selectedDoc { background: var(--raised); }
+.dbItemSelected { background: var(--raised); }
+.dbItemSelected:hover { box-shadow: var(--cursor-ring); }
 CSS
   # 图标按钮豁免夹具：14×14 视觉盒 + <Button size="icon">（组件保证 24×24 命中区）
   cat >"$TMP/src/shell/Icon.module.css" <<'CSS'
@@ -2064,6 +2133,8 @@ TSX
     'printf ".chip { border: 1px solid var(--line); }\n.chip:hover { border-color: var(--text-secondary); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
   expect_pass "外壳 hover 放行（规则 22 白名单）" \
     'printf ".iconButton:focus-visible { background: var(--hover); }\n" >>"$TMP/src/shell/TopBar.module.css"'
+  expect_fail "选中项 hover 零反馈（规则 23）" \
+    'printf ".item[data-current=\"true\"] { background: var(--raised); }\n.item[data-current=\"true\"]:hover { box-shadow: none; }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
   expect_pass "组件局部变量放行（规则 4b 只判 :root/html/body）" \
     'printf ".row { --depth: 0; padding-left: calc(var(--sp-2) * var(--depth)); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
   expect_fail "border 简写只给颜色（规则 19）" \
