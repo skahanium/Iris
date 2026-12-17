@@ -12,8 +12,6 @@ const ID_BODY = "[a-z0-9]{5}";
 /** 行尾 ID：一个 ASCII 空格/制表符 + `^` + 5 位 base36，后接可选行尾空白。 */
 const ID_RE = new RegExp(`[ \\t](\\^${ID_BODY})[ \\t]*$`);
 const TEXT_BLOCK_RE = /^(ATXHeading[1-6]|SetextHeading[12])$/;
-/** 列表项节点（comrak 把带 `[ ]` / `[x]` 的 Item 就地改写为 TaskItem；两者同处理）。 */
-const LIST_ITEM_RE = /^(ListItem|Task)$/;
 /** Lezer 默认语法不含脚注扩展；按 comrak 口径排除脚注定义段。 */
 const FOOTNOTE_DEF_RE = /^ {0,3}\[\^[^\]]+\]:/;
 
@@ -201,18 +199,25 @@ export function scanBlocksFromTree(
   const blocks: TextBlock[] = [];
   const trailers: TrailerId[] = [];
   const stack: string[] = [];
-  /** 列表项分段时登记的子段落起点：其后的 Paragraph enter 跳过（不重复成块）。 */
+  /** 列表项内部（非嵌套子列表里）的块节点起点：其后的 enter 跳过（已由项分段覆盖）。 */
   const inListItem = new Set<number>();
-  // 预扫：所有列表项内部直接子节点（段落 / 任务节点）登记为「属于列表项」。
+  // 预扫（v0.12.15 / C31 复核修补）：内核把**整个列表项**当一个文本块——项内的段落、任务
+  // 标记、引用、围栏代码、表格、标题全部并入项段，只在**嵌套子列表**处切段。因此凡是
+  // 「位于列表项内、且不在嵌套子列表里」的块节点都要登记跳过，否则会重复成块或（任务项
+  // 里 Task 之外的段落）整段丢失。
+  const isNestedList = (name: string): boolean =>
+    name === "BulletList" || name === "OrderedList";
   tree.iterate({
     enter: (n) => {
-      if (!LIST_ITEM_RE.test(n.name)) return;
-      for (let c = n.node.firstChild; c; c = c.nextSibling) {
-        if (c.name === "Paragraph") inListItem.add(c.from);
-        // 任务项：Lezer 把 Task 套在 ListItem 内（Task 不再包含 Paragraph）。以 Task 为
-        // 分段单元，外层 ListItem 作为容器跳过，避免同一项产两块。
-        if (c.name === "Task") inListItem.add(n.from);
-      }
+      if (n.name !== "ListItem") return;
+      const walk = (node: { name: string; from: number; firstChild: unknown; nextSibling: unknown }): void => {
+        for (let c = node.firstChild as typeof node | null; c; c = c.nextSibling as typeof node | null) {
+          if (isNestedList(c.name)) continue; // 子列表的项各自成块，不并入父项
+          if (c.name === "Paragraph" || TEXT_BLOCK_RE.test(c.name)) inListItem.add(c.from);
+          walk(c);
+        }
+      };
+      walk(n.node as unknown as Parameters<typeof walk>[0]);
     },
   });
   /** 内核 `push_item_segment`：trim 后非空才成块；ID 落在段末行。 */
@@ -233,20 +238,20 @@ export function scanBlocksFromTree(
       stack.push(node.name);
       if (insideNonText) return;
       if (node.from < fmEnd) return;
-      // C31（v0.12.15）：列表项按内核 `visit_item` 分段——每个嵌套 List 之外的内容段各成一块
-      // （父项被子列表切开、尾段不丢）；loose 项内的空行**不**切段；整项（含任务项）按
-      // 内核口径一块。子段落与子列表项由分段后的游标跳过，不重复产出。
-      if (LIST_ITEM_RE.test(node.name)) {
-        if (inListItem.has(node.from)) return;
+      // C31（v0.12.15）：列表项按内核 `visit_item` 分段——只在**嵌套子列表**处切段
+      // （父项被子列表切开、尾段不丢）；loose 项内的空行**不**切段；项内的段落 / 任务
+      // 标记 / 引用 / 围栏代码 / 表格 / 标题全部并入项段（内核 `is_text_block` 口径）。
+      // 分段单元恒为 `ListItem`：Lezer 把任务项的 `Task` 套在 `ListItem` 内，`Task` 只是
+      // 项内内容（不是分段单元），否则 loose 任务项里 `Task` 之外的段落会整段丢失。
+      if (node.name === "ListItem") {
         let cursor = node.from;
         for (let child = node.node.firstChild; child; child = child.nextSibling) {
-          if (child.name !== "BulletList" && child.name !== "OrderedList") continue;
+          if (!isNestedList(child.name)) continue;
           pushItemSegment(cursor, Math.min(child.from, node.to));
           cursor = Math.max(child.to, cursor);
         }
         pushItemSegment(cursor, node.to);
-        // 子段落已由 inListItem 登记跳过；子列表项由其自身 enter 产出（不下钻本节点）。
-        return;
+        // 不 return：继续下钻——项内块节点由 inListItem 跳过，嵌套子列表的项各自成块。
       }
       if (node.name !== "Paragraph" && !TEXT_BLOCK_RE.test(node.name)) return;
       if (inListItem.has(node.from)) return;
