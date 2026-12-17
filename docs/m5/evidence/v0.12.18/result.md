@@ -22,6 +22,7 @@
 ## 门禁
 
 - 上一轮在 Git Bash 的 commit 层原始输出见 [gates-commit.txt](gates-commit.txt)（修复前）：`head=f3c0e79`、`dirty=yes`；`cargo fmt` / `pnpm install` / `check-version` / `pnpm typecheck` / `pnpm lint` / `check-evidence-writes` / `check-boundaries` / `git diff --check` PASS；cargo clippy 因 ustc 镜像超时 FAIL；`check-doc-links` / `check-doc-sync` / 设计一致性因该环境缺少 `python3` FAIL。该文件作为历史原始输出保留。
+- 修复后在**干净树**、Git Bash + bundled Python 下重跑 `gates.sh --tier commit`，原始输出见 [gates-commit-clean.txt](gates-commit-clean.txt)：`head=0e26e8b`、`dirty=no`；18 步中 17 步 PASS，唯一 FAIL 仍是 `cargo clippy`（ustc 镜像 `blake3` 下载超时，exit 101）。`check-doc-links` / `check-doc-sync` / 设计一致性 / 证据守卫本次均在同一环境 PASS。
 - 本轮修复后的验证：
   - `bash scripts/check-boundaries.sh --self-test`：通过（Git Bash；62 条「自检通过」）；`bash scripts/check-boundaries.sh`：真实仓库通过。
   - `bash scripts/check-doc-sync.sh --self-test`：通过；`bash scripts/check-doc-sync.sh`：真实仓库通过（规则 28 核对 17 个文档 / 平台门槛；28a 27 handler、28b 8 事件、28c 36 注册）。
