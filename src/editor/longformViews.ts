@@ -30,6 +30,7 @@ import { headingNumbering, sourceMode } from "./blockIds";
 import { CALLOUT_TYPES, type ImageDialect } from "./dialect";
 import { dialectField, editorModelOf, type DialectStructure } from "./dialectField";
 import { invalidLinks, missingAssets, preserveRaw } from "./linkDisplay";
+import { overlapsStructural, structuralClaimRanges } from "./structuralClaims";
 
 // 解析层缓存的宿主是 ./dialectField（linkDisplay 也要读它，放这里会成环）。
 // 此处 re-export 以保持 App.tsx / tableViews.ts / 测试的既有 import 不变。
@@ -653,6 +654,9 @@ function buildViews(
   }
   const mode = state.field(modeField);
   const d = state.field(dialectField);
+  // v0.12.20：模型层结构占位（表格块 / 表题注 / HTML 块 / frontmatter）。图片循环用
+  // 它让位；**表题注循环不用**——表题注 widget 是本层自有实现，由本层自己接管。
+  const structural = structuralClaimRanges(model);
   const sel = state.selection.ranges;
   const missing = state.facet(missingAssets);
   const invalid = state.facet(invalidLinks);
@@ -746,6 +750,10 @@ function buildViews(
   for (const img of d.images) {
     const from = at(img.from);
     const to = at(img.to);
+    // v0.12.20 / A45：结构占位内的图片不再由 FigureWidget 整段替换——表格 / HTML
+    // 块 / 表题注 / frontmatter 由对应层接管（或整块显示源码），否则会与整块
+    // block replace 形成嵌套替换。
+    if (overlapsStructural(structural, from, to)) continue;
     const imgRaw = raw.slice(from, to);
     // linkDisplay 已接管缺失/非法附件
     if (coveredByLinkDisplay(imgRaw, missing) || coveredByLinkDisplay(imgRaw, invalid)) continue;

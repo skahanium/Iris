@@ -110,6 +110,16 @@
   background: var(--shell);
 }
 
+/*
+ * 规则 23：选中项只挂 `.selected`（不挂 `.item`），通用 `.item:hover` 不命中；
+ * 选中态 hover 显式重申选中底色（`--shell`）并叠加 cursor 环。
+ */
+.selected:hover,
+.selected:focus-visible {
+  background: var(--shell);
+  box-shadow: var(--cursor-ring);
+}
+
 .title {
   overflow: hidden;
   text-overflow: ellipsis;

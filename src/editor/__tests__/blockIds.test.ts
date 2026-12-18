@@ -6,6 +6,7 @@ import { gfmParser } from "../markdownParser";
 import { clearEditorModelCache } from "../editorModel";
 import {
   blockIdExtension,
+  blockIdsReplacedRanges,
   findTerminalId,
   isValidBlockId,
   programmaticEdit,
@@ -174,6 +175,26 @@ describe("blockIds 纯函数", () => {
     const id0 = (0).toString(36).padStart(5, "0");
     expect(result.startsWith(`${lines[0].split(" ^")[0]} X ^${id0}\n\n`)).toBe(true);
     expect(elapsed).toBeLessThan(100);
+  });
+});
+
+describe("blockIdsReplacedRanges：复用已建装饰集（v0.12.20 性能）", () => {
+  it("已装 blockIdField 时直接读 field，不再逐块 doc.line 重建", () => {
+    const { view, host } = makeView("alpha beta ^a1b2c\n\n第二段 ^d4e5f\n");
+    const spy = vi.spyOn(view.state.doc, "line");
+    const ranges = blockIdsReplacedRanges(view.state);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    expect(ranges).toEqual([
+      { from: 11, to: 17 },
+      { from: 23, to: 29 },
+    ]);
+    destroy(view, host);
+  });
+
+  it("field 缺失的极简 state 回退现场构建（editorModelField 也缺席时不抛错）", () => {
+    const state = EditorState.create({ doc: "alpha beta ^a1b2c\n" });
+    expect(blockIdsReplacedRanges(state)).toEqual([{ from: 11, to: 17 }]);
   });
 });
 

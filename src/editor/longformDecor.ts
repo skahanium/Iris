@@ -36,7 +36,7 @@ import { preserveRaw } from "./linkDisplay";
 import { LONGFORM_COPY } from "./copy";
 import type { LongformRange } from "./longform";
 import { editorModelField, editorModelOf } from "./editorModel";
-import { structuralClaimRanges } from "./structuralClaims";
+import { overlapsStructural, structuralClaimRanges } from "./structuralClaims";
 import { preloadMathRenderer, renderMathTex } from "./renderMath";
 import {
   clearMermaidCache,
@@ -163,7 +163,8 @@ function buildState(
   for (const r of ranges) {
     // A43：表格块 / HTML 块 / frontmatter 内的 `$…$`、mermaid 不进入公式层；
     // 结构性占位来自模型，表格即使暂时以源码显示也不会嵌套替换。
-    if (claims.some((c) => r.from < c.to && r.to > c.from)) continue;
+    // v0.12.20：`claims` 已按 from 升序且互不重叠 → 二分判定，避免 O(n·m)。
+    if (overlapsStructural(claims, r.from, r.to)) continue;
     // 标记显隐：严格重叠才算「进入」——光标紧贴区间边界不塌陷
     if (entered(r.from, r.to)) continue;
     const block = r.kind === "math-block" || r.kind === "mermaid";

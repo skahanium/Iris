@@ -13,7 +13,7 @@ import {
   missingAssets,
   preserveRaw,
 } from "../linkDisplay";
-import { longformViewsExtension } from "../longformViews";
+import { longformViewsExtension, viewsReplacedRanges } from "../longformViews";
 
 const FIXTURE = `---
 type: report
@@ -628,5 +628,38 @@ describe("S1-2 linkDisplay 与长文方言的让位", () => {
     const c = d.callouts[0];
     view.dispatch({ selection: { anchor: c.from + 2 } });
     expect(texts(view)).toContain("[!note]");
+  });
+});
+
+describe("S4 结构占位让位补全（A43/A45，v0.12.20）", () => {
+  it("表块内的图片不由 FigureWidget 整段替换", () => {
+    const doc = "| 图 | 说明 |\n|---|---|\n| ![图](a.png) | x |\n";
+    const view = mount(doc);
+    expect(view.contentDOM.querySelector(".cm-figure")).toBeNull();
+    expect(viewsReplacedRanges(view.state)).toEqual([]);
+    expect(texts(view)).toContain("![图](a.png)");
+  });
+
+  it("HTML 注释内的图片不由 FigureWidget 接管（避免与注释整块 replace 嵌套）", () => {
+    const doc = "前 <!-- ![图](a.png) --> 后\n";
+    const view = mount(doc);
+    expect(view.contentDOM.querySelector(".cm-figure")).toBeNull();
+    expect(viewsReplacedRanges(view.state)).toEqual([]);
+    expect(texts(view)).toContain("<!-- ![图](a.png) -->");
+  });
+
+  it("表题注内的图片不由 FigureWidget 接管；表题注 widget 本身仍由本层渲染", () => {
+    const doc =
+      "Table: 图 ![图](a.png) {#tbl:cmp}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+    const view = mount(doc);
+    // 表题注循环不被结构占位抑制（它是本层自有 widget）
+    expect(count(view, "table-caption")).toBe(1);
+    expect(view.contentDOM.querySelector(".cm-figure")).toBeNull();
+    const d = analyzeDialect(doc);
+    expect(d.images).toHaveLength(1);
+    // 唯一被 replace 的区间就是表题注整行（图片未额外产出一段 replace）
+    expect(viewsReplacedRanges(view.state)).toEqual([
+      { from: d.tables[0].from, to: d.tables[0].to },
+    ]);
   });
 });

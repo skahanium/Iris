@@ -84,7 +84,10 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
       const indent = indentColumns(line.slice(0, line.length - trimmed.length));
       const fenceMark = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0];
       // A47：围栏起始缩进 < 4；≥4 是缩进代码块，不能在这里渲染成 mermaid。
-      if (fenceMark && (fence || indent < 4)) {
+      // v0.12.20 / A47 补：闭合分支同样要求 indent < 4——`fence ||` 短路曾让已开栏
+      // 时任意缩进（含 ≥4 空格）的空 info 围栏行被当作闭栏，而 CommonMark / comrak
+      // 只允许 ≤3 缩进闭合（`    ``` ` 在内核里是内容、不闭合）。
+      if (fenceMark && indent < 4) {
         const mark = fenceMark;
         const info = trimmed.slice(mark.length).trim().toLowerCase();
         if (!fence) {

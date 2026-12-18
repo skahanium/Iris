@@ -12,6 +12,7 @@ import { missingAssets, invalidLinks, preserveRaw } from "../linkDisplay";
 import { dialectField } from "../longformViews";
 import { parseGfm, parseHtml, hasMerges, gridEquals } from "../tableGrid";
 import {
+  hasTableTarget,
   lastTableActionError,
   runTableAction,
   tableUiEffect,
@@ -235,6 +236,56 @@ describe("表格组件：命令重写（ADR-0017③ 撤销不污染正文 / ④ 
     );
     expect(grid.rows).toBe(2);
     expect(view.state.doc.toString()).not.toContain("| 3 | 4 |");
+  });
+});
+
+describe("表格组件：多光标目标统一走 selection.ranges（A44 补全，v0.12.20）", () => {
+  it("非主选区在表内：hasTableTarget 为 true；主选区单独在表外为 false", () => {
+    const view = mount(DOC);
+    expect(hasTableTarget(view.state)).toBe(false);
+    const at = DOC.indexOf("| 3 | 4 |") + 2;
+    view.dispatch({
+      selection: EditorSelection.create(
+        [EditorSelection.cursor(DOC.length), EditorSelection.cursor(at)],
+        0,
+      ),
+    });
+    expect(hasTableTarget(view.state)).toBe(true);
+  });
+
+  it("非主选区在表内：runTableAction 不再因主选区在表外而落空", () => {
+    const view = mount(DOC);
+    const at = DOC.indexOf("| 3 | 4 |") + 2;
+    view.dispatch({
+      selection: EditorSelection.create(
+        [EditorSelection.cursor(DOC.length), EditorSelection.cursor(at)],
+        0,
+      ),
+    });
+    expect(runTableAction(view, { type: "deleteRow" })).toBe(true);
+    const text = view.state.doc.toString();
+    expect(text).not.toContain("| 3 | 4 |");
+    expect(text).toContain("| 1 | 2 |");
+  });
+
+  it("多个表内选区：取首个落在表块内的 range 作为目标（不是最后一个，也不是主选区）", () => {
+    const view = mount(DOC);
+    const at1 = DOC.indexOf("| 1 | 2 |") + 2;
+    const at3 = DOC.indexOf("| 3 | 4 |") + 2;
+    view.dispatch({
+      selection: EditorSelection.create(
+        [
+          EditorSelection.cursor(DOC.length),
+          EditorSelection.cursor(at1),
+          EditorSelection.cursor(at3),
+        ],
+        0,
+      ),
+    });
+    expect(runTableAction(view, { type: "deleteRow" })).toBe(true);
+    const text = view.state.doc.toString();
+    expect(text).not.toContain("| 1 | 2 |");
+    expect(text).toContain("| 3 | 4 |");
   });
 });
 

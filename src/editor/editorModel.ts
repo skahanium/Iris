@@ -48,7 +48,10 @@ export interface EditorModel extends DialectStructure {
 
 const cache: { key: string; value: EditorModel }[] = [];
 
-/** 测试用：清空模型 LRU，避免跨用例命中缓存影响 parse 调用计数断言。 */
+/**
+ * 测试用：清空模型 LRU，避免跨用例命中缓存影响 parse 调用计数断言。
+ * 不进入生产路径——`blockIds.test.ts` 的 parse 计数断言依赖它。
+ */
 export function clearEditorModelCache(): void {
   cache.length = 0;
 }

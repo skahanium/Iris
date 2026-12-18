@@ -588,14 +588,39 @@ export function lastTableActionError(): string | null {
  * 光标是否落在可操作的表格上（widget 交互态或源码态光标在表块区间内）。
  * v0.10.2：命令面板用它把 `table.*` 标成 aria-disabled——此前这 8 条命令
  * 恒可点，点了只弹「不在可编辑表格中」，看起来像坏控件（debt C5 的入口侧）。
+ *
+ * v0.12.20 / A44：判据统一走 `selection.ranges`（与 `runTableAction` 同口径）；
+ * 多光标下非主选区在表里时不得把命令置灰。
  */
 export function hasTableTarget(state: EditorState): boolean {
   if (state.field(tableUiField, false)) return true;
-  const pos = state.selection.main.head;
-  if (tablesReplacedRanges(state).some((r) => pos >= r.from && pos <= r.to)) return true;
+  const raw = editorModelOf(state).raw;
+  const bom = raw.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const ranges = state.selection.ranges;
+  if (
+    tablesReplacedRanges(state).some((tr) =>
+      ranges.some((r) => r.from <= tr.to && r.to >= tr.from),
+    )
+  ) {
+    return true;
+  }
   // 光标在表块源码内时表块可能未被替换；runTableAction 仍可用，面板不得误禁用。
-  const d = state.field(dialectField);
-  return d.tableBlocks.some((b) => pos >= b.from && pos <= b.to);
+  const d = state.field(dialectField, false) ?? editorModelOf(state);
+  return d.tableBlocks.some((b) => selectionRangeInBlock(state, b, bom) !== null);
+}
+
+/**
+ * 首个落在表块内（含端点，与 `runTableAction` 的块判据同口径）的选区，doc 坐标。
+ * 多光标下「非主选区在表里」也返回它——调用方不能再看 `selection.main`。
+ */
+function selectionRangeInBlock(
+  state: EditorState,
+  block: TableBlockDialect,
+  bom: number,
+): { from: number; to: number } | null {
+  const from = block.from + bom;
+  const to = block.to + bom;
+  return state.selection.ranges.find((r) => r.from <= to && r.to >= from) ?? null;
 }
 
 /**
@@ -611,14 +636,9 @@ export function runTableAction(view: EditorView, action: TableAction): boolean {
   const at = (p: number) => p + bom;
   const d = state.field(dialectField);
   const ui = state.field(tableUiField);
-  const sel = state.selection.main;
   const block =
     d.tableBlocks.find(
-      (b) =>
-        ui?.blockFrom === b.from ||
-        state.selection.ranges.some(
-          (r) => r.from <= at(b.to) && r.to >= at(b.from),
-        ),
+      (b) => ui?.blockFrom === b.from || selectionRangeInBlock(state, b, bom) !== null,
     ) ?? null;
   if (!block) return false;
   // 子集闸门：结构合法但超出建模子集的 HTML 表，任何结构命令都会整块重写并静默丢弃
@@ -637,7 +657,9 @@ export function runTableAction(view: EditorView, action: TableAction): boolean {
   } catch {
     return false; // 坏表 fail-closed：不改写
   }
-  const target = resolveCell(grid, block, ui, sel.from, bom);
+  // A44：取首个落在表块内的 range 作为目标（非主选区进入表格时也按它解析单元格）。
+  const targetRange = selectionRangeInBlock(state, block, bom) ?? state.selection.main;
+  const target = resolveCell(grid, block, ui, targetRange.from, bom);
   if (!target) return false;
 
   const before = grid;
@@ -680,7 +702,8 @@ export function runTableAction(view: EditorView, action: TableAction): boolean {
     // 操作后光标留在表块内（可连续操作）；UI 选区清空
     selection: {
       anchor:
-        at(block.from) + Math.max(0, Math.min(sel.from - at(block.from), text.length)),
+        at(block.from) +
+        Math.max(0, Math.min(targetRange.from - at(block.from), text.length)),
     },
     effects: setTableUi.of(null),
   });

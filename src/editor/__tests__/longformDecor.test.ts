@@ -181,4 +181,14 @@ describe("longform 装饰层（M3 S3）", () => {
     expect(view.dom.querySelector(".cm-mermaid")).toBeNull();
     view.destroy();
   });
+
+  it("表题注内的公式不由公式层渲染（v0.12.20 结构占位含表题注）", () => {
+    const view = makeView(
+      "Table: 对比 $x$ {#tbl:cmp}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
+    );
+    expect(view.dom.querySelector(".cm-math-inline")).toBeNull();
+    expect(view.dom.querySelector(".cm-math-block")).toBeNull();
+    expect(view.dom.textContent).toContain("$x$");
+    view.destroy();
+  });
 });

@@ -54,6 +54,12 @@
   border-bottom-color: var(--text-secondary);
 }
 
+/* 规则 23：无底色的选中态（靠字色 + 激活线表达）也要有同选择器 hover 的可见反馈。 */
+.tab[aria-selected="true"]:hover,
+.tab[aria-selected="true"]:focus-visible {
+  box-shadow: var(--cursor-ring);
+}
+
 .body {
   flex: 1;
   min-height: 0;
@@ -125,6 +131,8 @@
 
 .item[data-current="true"]:hover,
 .item[data-current="true"]:focus-visible {
+  /* 规则 23：重申选中底色（`.item:hover` 的 `--hover` 不得吃掉 `--raised`）。 */
+  background: var(--raised);
   box-shadow: var(--cursor-ring);
 }
 
@@ -271,6 +279,8 @@
 
 .outlineItem[data-current="true"]:hover,
 .outlineItem[data-current="true"]:focus-visible {
+  /* 规则 23：同上，选中底色显式重申。 */
+  background: var(--raised);
   box-shadow: var(--cursor-ring);
 }
 

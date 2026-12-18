@@ -138,4 +138,33 @@ describe("longform 区间识别（M3 S3）", () => {
     const rs = findLongformRanges("`a\n\n$x$\n`");
     expect(rs.some((r) => r.kind === "math-inline" && r.tex === "x")).toBe(true);
   });
+
+  it("A47 补：已开栏时缩进 ≥4 的空 info 围栏行不闭栏（与 comrak 同口径）", () => {
+    // 4 空格缩进的 ``` 在 CommonMark 里是围栏内容、不是闭栏 → 后续 `$y$` 仍被遮罩。
+    const rs = findLongformRanges("```\n$x$\n    ```\n$y$\n```\n\n后 $z$。\n");
+    expect(rs.map((r) => ("tex" in r ? r.tex : ""))).toEqual(["z"]);
+    // 3 空格闭合合法 → 之后恢复解析
+    expect(
+      findLongformRanges("```\n$x$\n   ```\n\n$q$\n").map((r) => ("tex" in r ? r.tex : "")),
+    ).toEqual(["q"]);
+  });
+
+  it("A48 补：围栏外的单反引号不跨围栏与围栏后的单反引号配对", () => {
+    // 旧正则扫原文，会把围栏外两处单反引号配对、吞掉围栏后的 `$x$`；现在围栏先遮罩，
+    // 围栏行变为空白（空行边界切断行内代码配对）→ `$x$` 仍由公式层解析。
+    const rs = findLongformRanges("`a\n```\ncode\n```\n$x$ b`\n");
+    expect(rs.map((r) => ("tex" in r ? r.tex : ""))).toEqual(["x"]);
+  });
+
+  it("跨标题 / 列表边界仍会配对（A40 延后：只以空行判块边界，本批不改语义）", () => {
+    // A40 仍按台账延后：inlineCodeRanges 只把空行当块边界，标题行开出的反引号会与
+    // 列表项里的反引号配对，吞掉中间的 `$x$`。此处钉住当前已知行为，修 A40 时更新。
+    expect(
+      findLongformRanges("# 标题 `a $x$\n- 项 `b $y$\n").map((r) => ("tex" in r ? r.tex : "")),
+    ).toEqual(["y"]);
+    // 空行仍是块边界：两段各自闭合 → 两个公式都解析
+    expect(
+      findLongformRanges("# 标题 `a` $x$\n\n- 项 `b` $y$\n").map((r) => ("tex" in r ? r.tex : "")),
+    ).toEqual(["x", "y"]);
+  });
 });

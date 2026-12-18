@@ -310,8 +310,16 @@
  * 与键盘光标同一语言（语义都是「这一行正被注意」），且不派生自 `--accent`（规则 18）。
  * 少了这四条，选中行与光标行在鼠标悬停时零反馈。
  */
+/* 规则 23：显式重申选中底色，不能被前面的 `.folder:hover` / `.doc:hover`
+ * （同特异度、写入在前）或任何后续通用 hover 覆盖成 `--hover`。 */
 .selectedFolder:hover,
-.selectedDoc:hover,
+.selectedDoc:hover {
+  background: var(--raised);
+  box-shadow: var(--cursor-ring);
+  color: var(--ink);
+}
+
+/* 键盘光标（`--hover` 底）与选中态不是同一语义：单独一条，不改底色、不用 `--raised`。 */
 .treeScroll:focus-within .cursorFolder:hover,
 .treeScroll:focus-within .cursorDoc:hover {
   box-shadow: var(--cursor-ring);
@@ -486,6 +494,9 @@
 
 .dbItemSelected:hover,
 .dbItemSelected:focus-visible {
+  /* 规则 23：`.dbItem:hover`（0,2,0）在源码中位于本条之前；选中态 hover 必须
+   * 重申 `--raised` 并叠加 cursor 环，不能只剩通用 hover 的 `--hover` 底。 */
+  background: var(--raised);
   box-shadow: var(--cursor-ring);
 }
 
