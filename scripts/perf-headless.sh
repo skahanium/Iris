@@ -73,8 +73,22 @@ echo "--- parse / IR 成本（30k 字；IR P95 ≤ 8ms 断言）---"
 cargo test --locked --release -p iris-core --test parse_perf -- \
   --ignored --nocapture --test-threads=1
 
+# —— 5. 视觉回归 CDP 超时夹具（C42；v0.12.20 接线）——
+# 该夹具此前不在任何门禁里（git grep 确认无人调用）。放进本 perf 步骤而非新增
+# 门禁步骤名（release 28 步 / behavior 9 步的活断言不变）。
 echo
-echo "无头性能门完成（2k 规模全绿）"
+echo "--- 视觉回归 CDP 超时夹具（scripts/test-visual-cdp-timeout.mjs）---"
+node "$ROOT/scripts/test-visual-cdp-timeout.mjs"
+
+# —— 6. 块身份 800 块墙钟判据（v0.12.20 接线）——
+# blockIds.test.ts 的墙钟用例只在 IRIS_PERF_TESTS=1 时运行（默认 it.skip）；
+# 此前全仓无人设置该变量 → 实际停跑。放回 perf 步骤，不拖慢普通层的 `pnpm test`。
+echo
+echo "--- blockIds 800 块墙钟（IRIS_PERF_TESTS=1）---"
+IRIS_PERF_TESTS=1 pnpm vitest run src/editor/__tests__/blockIds.test.ts
+
+echo
+echo "无头性能门完成（2k 规模 + C42 CDP 夹具 + blockIds 800 块墙钟全绿）"
 echo "20k 与 GUI 三项不在本步骤范围：bash scripts/perf-views.sh --full /"
 echo "  cargo test --release -p iris-core --lib scale_20k_docs_500mb_budget -- --ignored --nocapture /"
 echo "  bash scripts/perf-gui.sh --strict（debug 或 IRIS_PERF_PROFILE=release）"

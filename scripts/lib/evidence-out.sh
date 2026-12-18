@@ -8,21 +8,34 @@
 #   OUT="$(evidence_guard_file "$OUT")" # 只写**单个文件**的脚本（gates.sh）：按文件粒度校验
 #
 # 拒绝条件（exit 2，且在任何 mkdir/写入之前）：
-#   1. 路径命中历史里程碑证据目录 docs/m1a|m1b|m2/evidence
-#   2. 目录内已有 git 已跟踪文件（已入库证据）
+#   1. 路径命中 docs/m*/evidence 区域，但不是**当前里程碑**自己的证据目录：
+#      · CURRENT_MILESTONE_DIR 为空 → 任何 docs/m*/evidence 一律拒（不能重建已删里程碑目录）；
+#      · 有当前里程碑 → 只允许该里程碑的 evidence 子树，其余里程碑（含历史）一律拒。
+#   2. 目录内已有 git 已跟踪文件 / 文件本身已入库（已入库证据）
 # IRIS_EVIDENCE_FORCE=1 可绕过（仅用于有意重跑并覆盖）。
 #
 # v0.9.0 S9：新增 evidence_guard_file。目录粒度对 gates.sh 是错的——发布顺序是
 # 「E1 证据先入库 → 再跑 gates」，于是版本目录里必然已有已跟踪文件，gates.txt 永远
 # 写不进去。gates 要防的是「静默覆盖**已入库的 gates.txt**」，不是「目录里已有别的东西」。
 #
-# 当前里程碑（docs/m5/evidence，按 CURRENT_MILESTONE_DIR 推导）不在拒绝之列：那是本阶段要落的证据。
+# 当前里程碑自己的 evidence（按 CURRENT_MILESTONE_DIR 推导）不在拒绝之列：那是本阶段要落的证据。
+# v0.12.20（WP1）：此前只硬编码拒 docs/m1a|m1b|m2/evidence，于是
+# `gates.sh --tier release --out docs/m5/evidence/vX.Y.Z/gates.txt` 在 CURRENT_MILESTONE_DIR
+# 为空（里程碑已删）时仍能重建已删里程碑目录——见下方 evidence_guard_milestone_path。
 #
 # v0.5.3 自查 D5：8 个脚本曾把缺省输出写死成 docs/m3/evidence/v0.5.1（v0.5.1 期间从
 # v0.5.0 改过来后没再跟版本走）。v0.5.2 的 S4 把 v0.5.1/gates.txt 入库后这个写死路径
 # 就成了「指向已入库历史证据」——跑起来被守卫拒，而脚本自己的提示还引导
 # `--force` 覆盖历史证据。**证据目录必须按版本推导，不得写死**（本文件末尾的
 # evidence_version_dir），并由 scripts/check-evidence-writes.sh 门禁拦截写死形态。
+
+# 当前里程碑目录（相对仓库根，如 docs/m5）；未设置时输出空串。
+# 与 evidence_version_dir 同源：唯一来源是 check-doc-sync.sh 的 CURRENT_MILESTONE_DIR。
+evidence_current_milestone_dir() {
+  local root="${ROOT:-.}"
+  sed -n 's/^CURRENT_MILESTONE_DIR="\([^"]*\)".*/\1/p' \
+    "$root/scripts/check-doc-sync.sh" 2>/dev/null | head -1
+}
 
 evidence_version_dir() {
   # 与 gates.sh 同口径：从版本分支名 branch-vX.Y.Z 推导，非版本分支回退 Cargo 版本。
@@ -34,13 +47,44 @@ evidence_version_dir() {
   local ver milestone
   ver="$(bash "$root/scripts/check-version.sh" --print-expected 2>/dev/null || true)"
   [ -n "$ver" ] || ver="unknown"
-  milestone="$(sed -n 's/^CURRENT_MILESTONE_DIR="\([^"]*\)".*/\1/p' \
-    "$root/scripts/check-doc-sync.sh" 2>/dev/null | head -1)"
+  milestone="$(evidence_current_milestone_dir)"
   if [ -z "$milestone" ]; then
     echo "无当前里程碑：CURRENT_MILESTONE_DIR 为空，拒绝推导证据目录（fail-closed；先立里程碑或显式 --out）" >&2
     return 2
   fi
   printf '%s\n' "$root/$milestone/evidence/v${ver}"
+}
+
+# ── 里程碑证据路径守卫（v0.12.20 WP1）──────────────────────────────────────
+#
+# evidence_guard_file 与 evidence_guard_dir 共用；返回 0=放行，1=已打印原因并拒绝
+# （调用方把它映射为 return/exit 2）。只在 IRIS_EVIDENCE_FORCE!=1 时调用。
+#
+#   · 路径不落在任何 docs/m*/evidence 区域 → 放行（如 /tmp/... 临时证据）；
+#   · CURRENT_MILESTONE_DIR 为空 → 一律拒绝（fail-closed；不得重建已删里程碑目录）；
+#   · 有当前里程碑 → 只允许 <root>/<CURRENT_MILESTONE_DIR>/evidence 子树，
+#     其余 docs/m*/evidence（历史里程碑、其它里程碑）一律拒绝。
+evidence_guard_milestone_path() {
+  local abs="${1:-}" milestone allow root_abs
+  case "$abs" in
+    *docs/m*/evidence | *docs/m*/evidence/*) ;;
+    *) return 0 ;;
+  esac
+  milestone="$(evidence_current_milestone_dir)"
+  if [ -z "$milestone" ]; then
+    echo "拒绝执行：$abs 命中里程碑证据目录，但当前未设置 CURRENT_MILESTONE_DIR（fail-closed：任何 docs/m*/evidence 均不可写；docs/README 维护规则 8）。" >&2
+    return 1
+  fi
+  root_abs="$(cd "${ROOT:-.}" 2>/dev/null && pwd || printf '%s' "${ROOT:-.}")"
+  case "$milestone" in
+    /*) allow="${milestone%/}/evidence" ;;
+    *) allow="${root_abs%/}/${milestone#./}"; allow="${allow%/}/evidence" ;;
+  esac
+  case "$abs" in
+    "$allow" | "$allow"/*) return 0 ;;
+  esac
+  echo "拒绝执行：$abs 位于当前里程碑证据目录之外（只允许 ${allow}；其余 docs/m*/evidence 一律拒绝；docs/README 维护规则 8）。" >&2
+  return 1
 }
 
 evidence_guard_file() {
@@ -57,12 +101,7 @@ evidence_guard_file() {
     abs="$file"
   fi
   if [ "${IRIS_EVIDENCE_FORCE:-0}" != "1" ]; then
-    case "$abs" in
-      *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)
-        echo "拒绝执行：$abs 命中历史里程碑证据目录（docs/README 维护规则 8）。" >&2
-        return 2
-        ;;
-    esac
+    evidence_guard_milestone_path "$abs" || return 2
     if command -v git >/dev/null 2>&1 && git -C "${ROOT:-.}" rev-parse --git-dir >/dev/null 2>&1; then
       if git -C "${ROOT:-.}" ls-files --error-unmatch -- "$abs" >/dev/null 2>&1; then
         echo "拒绝执行：$abs 已是 git 已跟踪文件（已入库证据）。" >&2
@@ -87,13 +126,10 @@ evidence_guard_dir() {
     abs="$dir"
   fi
   if [ "${IRIS_EVIDENCE_FORCE:-0}" != "1" ]; then
-    case "$abs" in
-      *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)
-        echo "拒绝执行：$abs 命中历史里程碑证据目录（docs/README 维护规则 8）。" >&2
-        echo "  可执行做法：不指定输出目录（写临时目录）/ IRIS_EVIDENCE_OUT=<新目录> / 确需覆盖时 IRIS_EVIDENCE_FORCE=1" >&2
-        return 2
-        ;;
-    esac
+    if ! evidence_guard_milestone_path "$abs"; then
+      echo "  可执行做法：不指定输出目录（写临时目录）/ IRIS_EVIDENCE_OUT=<新目录> / 确需覆盖时 IRIS_EVIDENCE_FORCE=1" >&2
+      return 2
+    fi
     if command -v git >/dev/null 2>&1 && git -C "${ROOT:-.}" rev-parse --git-dir >/dev/null 2>&1; then
       local tracked
       tracked="$(git -C "${ROOT:-.}" ls-files -- "$abs" 2>/dev/null | wc -l | tr -d ' ')"

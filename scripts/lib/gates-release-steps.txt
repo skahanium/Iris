@@ -1,0 +1,28 @@
+导出依赖（前置：Pandoc + OFL 字体）
+cargo fmt
+cargo clippy
+cargo test
+bindings 漂移
+pnpm install
+check-version 自检
+check-version
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+Tauri 构建（debug --no-bundle）
+证据写入守卫 自检
+证据写入守卫
+check-boundaries 自检
+check-boundaries
+check-doc-links 自检
+check-doc-links
+check-doc-sync 自检
+check-doc-sync
+设计一致性检查 自检
+设计一致性检查
+视觉回归（states.mjs × VIEWPORTS 全集）
+黄金样例对拍（accept-m3-export.sh）
+内核崩溃烟测
+基准可编译
+git diff --check

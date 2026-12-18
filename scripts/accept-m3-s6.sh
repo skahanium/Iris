@@ -26,11 +26,13 @@ EV="$WORK/evidence"
 # v0.6.0 S12 修：lib 必须在首次使用 evidence_version_dir 之前 source
 # （v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但 source 在其后——
 #  函数还不存在，`command not found` 后 set -e 退出；脚本此前未实跑故未暴露）。
+# v0.12.20：参数解析与脏树守卫必须早于 evidence_version_dir——否则
+#   CURRENT_MILESTONE_DIR 为空时连 --help / 显式 --out 都先 exit 2（CI 的
+#   --out "$RUNNER_TEMP/…" 步骤因此必然失败）。仅未给 --out 时才推导里程碑目录。
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
-OUT="$(evidence_version_dir)"
+OUT=""
 # 进度截图口径：skipped = 导出过快未截到进度态（显式 SKIP，不复制 form 图冒充）。
-evidence_guard_clean_tree || exit 2
 # 必须初始化：set -u 下若 A1 段未执行，summary 引用它会崩。
 PROGRESS_CAPTURE="not-run"
 FORCE=0
@@ -66,6 +68,13 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# 先解析参数（--help 在任何守卫/里程碑推导前生效），再跑脏树守卫；
+# 仅未显式给出 --out 时才推导当前里程碑证据目录（fail-closed 语义与错误文案不变）。
+evidence_guard_clean_tree || exit 2
+if [ -z "$OUT" ]; then
+  OUT="$(evidence_version_dir)"
+fi
 
 # v0.5.3 自查 D5：改走 lib/evidence-out.sh 的守卫。原内联 case 只拒
 # docs/(m1a|m1b|m2)/evidence，**不拒「目录内已有 git 已跟踪文件」**——v0.5.2 的 S4

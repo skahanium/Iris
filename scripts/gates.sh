@@ -35,7 +35,8 @@
 #   release  28 步 = commit ∪ behavior ∪ {视觉回归}：**发布门，步骤集合与顺序一步不动**
 #            （「28 步全绿零 SKIP」是 roadmap / m3e 验收 / AGENTS.md 的活断言）。
 # 三层的步骤名与顺序由本文件的 main() 单一定义，--list 打印计划、--self-test 断言
-# 「release 恰为 28 步且段名序列与已入库 gates.txt 一致」+ 分层划分性质。
+# 「release 恰为 28 步且段名序列与 scripts/lib/gates-release-steps.txt 快照及已入库
+# gates.txt 一致」+ 分层划分性质。**步骤集合改动必须同时改这个快照与 AGENTS.md 活文档断言。**
 # 证据与守卫按层收窄：只有 release 走缺省证据路径、脏树守卫与 evidence_guard_file；
 # commit / behavior 缺省只输出到终端（--out 仍可用，供 CI 上传 artifact）。
 set -uo pipefail
@@ -54,10 +55,10 @@ usage() {
                     commit / behavior 缺省只输出到终端）
   --version <X.Y.Z> 显式指定版本（缺省从版本分支名 branch-vX.Y.Z 推导，非版本分支回退 Cargo）
   --list            只打印该层的步骤计划（不执行），供 --self-test 与人工核对
-  --self-test       断言分层不变量（release 恰 28 步且段名与已入库 gates.txt 一致等）
+  --self-test       断言分层不变量（release 恰 28 步且段名与步骤名快照/已入库 gates.txt 一致等）
   --help            显示本帮助
 退出码：0 全绿；1 有 FAIL；3 无 FAIL 但有 SKIP（除非 GATES_ALLOW_SKIP=1）；2 参数/守卫拒绝
-拒绝写入 docs/m1a|m1b|m2 的 evidence 目录（历史证据不重写）。
+拒绝写入非当前里程碑的 docs/m*/evidence 目录（当前里程碑为空时任何 docs/m*/evidence 都拒绝）。
 EOF
 }
 
@@ -291,7 +292,12 @@ step_deps() {
     echo "--- 导出依赖: FAIL（导出相关门禁标 SKIP，不静默通过）"
     FAILED=1
   fi
-  echo "pandoc=$("$PY" - "$ROOT/scripts/export-pins.json" "$ROOT" <<'PY' || echo unknown
+  # v0.12.20：这里原先在命令替换里嵌 heredoc（`pandoc="$(python3 - … <<'PY' …)"`）。
+  # macOS 系统 bash 3.2 的词法器在「命令替换内 heredoc + heredoc 体含引号」上失配，
+  # 整份 gates.sh 连 `bash -n` 都过不了（bash 4/5 却正常）。改为先落临时文件再读。
+  local pin_log pin_out
+  pin_log="$(mktemp)"
+  "$PY" - "$ROOT/scripts/export-pins.json" "$ROOT" >"$pin_log" 2>/dev/null <<'PY' || true
 import json, pathlib, subprocess, sys
 pins, root = sys.argv[1], pathlib.Path(sys.argv[2])
 try:
@@ -300,7 +306,9 @@ try:
 except Exception:
     print("unknown")
 PY
-)"
+  pin_out="$(cat "$pin_log" 2>/dev/null || true)"
+  rm -f "$pin_log"
+  echo "pandoc=${pin_out:-unknown}"
   echo
 }
 
@@ -326,6 +334,16 @@ self_test() {
   com="$(bash "$self" --tier commit --list 2>/dev/null)"
   beh="$(bash "$self" --tier behavior --list 2>/dev/null)"
 
+  # 0) 脚本可移植性预检（与 main() 同源；失败走 bad()，但**不中止**其余断言，
+  #    便于并行修复期仍能定位「步骤数 28 / 快照对拍 / 分层不变量」是否成立）。
+  local port_out
+  if port_out="$(python3 "$ROOT/scripts/lib/shell_portability.py" "$ROOT" 2>&1)"; then
+    note "脚本可移植性预检通过"
+  else
+    printf '%s\n' "$port_out"
+    bad "脚本可移植性预检失败（门禁路径脚本 bash -n 失败或命令替换内 heredoc）"
+  fi
+
   # 1) 发布层恰为 28 步（「28 步全绿零 SKIP」是 roadmap / m3e 验收 / AGENTS.md 的活断言）
   local n
   n="$(printf '%s\n' "$rel" | grep -c .)"
@@ -335,15 +353,33 @@ self_test() {
     bad "发布层应为 28 步，实测 ${n}（改步骤集合必须先改活文档断言并重拍证据）"
   fi
 
-  # 2) 发布层段名序列与**当前版本已入库**的 gates.txt 逐字一致。版本目录由
-  #    evidence_version_dir() 推导（它内部走 check-version.sh --print-expected），
-  #    不在本脚本写死 docs/m3/evidence/vX.Y.Z（check-evidence-writes.sh 规则 2）。
-  #    证据尚未入库时跳过（发布门自己就是产出它的那一步）。
+  # 2) 发布层段名序列**无条件**与脚本快照 scripts/lib/gates-release-steps.txt 对拍。
+  #    v0.12.20：此前只在「当前版本 gates.txt 已入库」时对拍，无当前里程碑 / gates.txt
+  #    未入库就直接打印「跳过」——v0.11.14 的 31 vs 28 正是靠这条断言抓住的，跳过等于
+  #    让它永久失效（本轮回归里 gates.txt 长期未入库）。**步骤集合改动必须同时改这个
+  #    快照与 AGENTS.md 的活文档断言**（以及下面对已入库 gates.txt 的额外对拍）。
+  local snap want_snap
+  snap="$ROOT/scripts/lib/gates-release-steps.txt"
+  if [ ! -f "$snap" ]; then
+    bad "缺少发布层步骤名快照 scripts/lib/gates-release-steps.txt"
+  else
+    want_snap="$(cat "$snap")"
+    if [ "$want_snap" = "$rel" ]; then
+      note "发布层段名序列与 scripts/lib/gates-release-steps.txt 快照一致"
+    else
+      bad "发布层段名序列与 scripts/lib/gates-release-steps.txt 快照不一致（发布门步骤集合被改动）"
+      diff <(printf '%s\n' "$want_snap") <(printf '%s\n' "$rel") >&2 || true
+    fi
+  fi
+
+  # 2b) 有已入库 gates.txt 时**再额外**对拍一次。版本目录由 evidence_version_dir()
+  #     推导（它内部走 check-version.sh --print-expected），不在本脚本写死
+  #     docs/m3/evidence/vX.Y.Z（check-evidence-writes.sh 规则 2）。
+  #     无当前里程碑或 gates.txt 尚未入库时不再打印「跳过自检通过」——快照断言已兜底。
   # shellcheck source=lib/evidence-out.sh
   . "$ROOT/scripts/lib/evidence-out.sh"
   local evdir ev
   if ! evdir="$(evidence_version_dir 2>/dev/null)"; then
-    note "无当前里程碑：evidence_version_dir fail-closed，跳过已入库 gates 序列对拍"
     ev=""
   else
     ev="$evdir/gates.txt"
@@ -356,10 +392,6 @@ self_test() {
     else
       bad "发布层段名序列与 ${ev#"$ROOT"/} 不一致（发布门步骤集合被改动）"
       diff <(printf '%s\n' "$want") <(printf '%s\n' "$rel") >&2 || true
-    fi
-  else
-    if [ -n "$ev" ]; then
-      note "跳过段名对拍（${ev#"$ROOT"/} 尚未入库）"
     fi
   fi
 
@@ -442,6 +474,7 @@ main() {
       echo "Iris 门禁原始输出（v${VERSION} · ${TIER} 层）"
     fi
     echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "bash=$(bash --version 2>/dev/null | head -1 || echo unknown)"
     echo "branch=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
     echo "head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     echo "tree=$(git -C "$ROOT" rev-parse --short 'HEAD^{tree}' 2>/dev/null || echo unknown)"
@@ -449,6 +482,19 @@ main() {
     echo "rustc=$(rustc --version 2>/dev/null || echo unknown)"
     echo "node=$(node --version 2>/dev/null || echo unknown)"
     echo "pnpm=$(pnpm --version 2>/dev/null || echo unknown)"
+    echo
+  fi
+
+  # ── 预检：脚本可移植性（不占步骤名、不进 --list、DRY_RUN 跳过）────────────
+  # 子脚本连 `bash -n` 都过不了时后续步骤没有意义：fail-fast exit 2。
+  # 段名对拍靠 `=== ` 前缀提取，预检输出一律用 `--- ` 前缀，不得用 `=== `。
+  if [ "$DRY_RUN" -eq 0 ]; then
+    echo "--- 脚本可移植性预检 ---"
+    if ! python3 "$ROOT/scripts/lib/shell_portability.py" "$ROOT"; then
+      echo "--- 脚本可移植性预检: FAIL（门禁路径脚本存在 bash -n 失败或命令替换内 heredoc；fail-fast，未执行后续步骤）"
+      exit 2
+    fi
+    echo "--- 脚本可移植性预检: PASS"
     echo
   fi
 
@@ -596,12 +642,6 @@ if [ "$TIER" = "release" ]; then
     fi
     OUT="$EV_DIR/gates.txt"
   fi
-  case "$OUT" in
-    *docs/m1a/evidence* | *docs/m1b/evidence* | *docs/m2/evidence*)
-      echo "拒绝写入历史里程碑证据目录（docs/README 维护规则 8）：${OUT}" >&2
-      exit 2
-      ;;
-  esac
   # 默认输出走守卫：此前直接写 docs/m3/evidence/v<版本>/gates.txt（已入库），
   # 会静默覆盖历史证据；守卫只拒 m1a/m1b/m2，缺「已有 git 跟踪文件」这条。
   #
@@ -618,7 +658,7 @@ if [ "$TIER" = "release" ]; then
   # 改为对 release 的任何 OUT 都过守卫（含显式 --out：新文件不受影响，已入库文件被拒）。
   if [ -z "${IRIS_EVIDENCE_OUT:-}" ]; then
     OUT="$(evidence_guard_file "$OUT")" || {
-      echo "证据输出文件被守卫拒绝（gates.txt 已入库；用 --out 指定别处或 IRIS_EVIDENCE_FORCE=1）" >&2
+      echo "证据输出文件被守卫拒绝（已入库或不在当前里程碑证据目录；用 --out 指定别处或 IRIS_EVIDENCE_FORCE=1）" >&2
       exit 2
     }
   fi
@@ -629,7 +669,7 @@ else
     # shellcheck source=lib/evidence-out.sh
     . "$ROOT/scripts/lib/evidence-out.sh"
     OUT="$(evidence_guard_file "$OUT")" || {
-      echo "输出文件被守卫拒绝（已入库或命中历史里程碑证据目录）" >&2
+      echo "输出文件被守卫拒绝（已入库或不在当前里程碑证据目录）" >&2
       exit 2
     }
     mkdir -p "$(dirname "$OUT")"

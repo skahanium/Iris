@@ -1212,21 +1212,187 @@ for path in css_paths:
             # 单纯按值判会把控件语言全部误报；结构性 box-shadow 已在规则 16 的
             # `background` / `border*` 侧被覆盖。见 docs/debt.md B34。
 
+# ── 选中态选择器的单一识别口径（v0.12.20 B7c：规则 22 / 23 共用）──────────────
+# 规则 23 的旧版另立了一份 `SELECTED_MARKERS`（只认 3 个标记），规则 22 的
+# `RAISED_OK` 又逐条列了 6 个选中态——两份清单互不引用，结果 `.selected` /
+# `[aria-selected]` / `[data-active]` / `.selectedFolder` / `.selectedDoc` 等真实
+# 选中态全部漏检。现在选中态只有这一份定义（属性与类名都按 marker 识别，不逐条枚举）：
+#   - 属性选择器：[data-current] / [aria-current] / [aria-selected] / [data-active] /
+#     [data-selected]（带值或裸属性均可）；
+#   - 类名：`selected` 开头（`.selected` / `.selectedDoc` / `.selectedFolder`）、
+#     `(^|[-_])selected`（`.is-selected` / `.foo_selected`）与 `.dbItemSelected`。
+# 只认**主体复合选择器**（selector_subject）：`.tabShell[data-active="true"]::after`
+# 是伪元素指示线、`.selectedFolder > svg` 是图标、`.selectedDoc:hover .rowAction` 是
+# 行内按钮——它们不是「选中项」本身，不算选中态规则 R（否则会要求 `::after:hover`
+# 重申底色，纯属误报）。
+SELECTED_STATE_ATTRS = (
+    "data-current",
+    "aria-current",
+    "aria-selected",
+    "data-active",
+    "data-selected",
+)
+SELECTED_STATE_ATTR_RE = re.compile(
+    r"\[(?:" + "|".join(SELECTED_STATE_ATTRS) + r")(?:[~|^$*]?=[^\]]*)?\]"
+)
+SELECTED_STATE_RE = re.compile(
+    r"\[(?:" + "|".join(SELECTED_STATE_ATTRS) + r")(?:[~|^$*]?=[^\]]*)?\]"
+    r"|\.(?:selected[A-Za-z0-9_-]*|[A-Za-z0-9_-]*[-_]selected[A-Za-z0-9_-]*"
+    r"|dbItemSelected[A-Za-z0-9_-]*)"
+)
+# 悬停 / 焦点这类交互态伪类：带它们的选择器是 hover 规则（H），不是静止的选中态 R。
+INTERACTION_PSEUDO_RE = re.compile(
+    r":(?:hover|focus-visible|focus|active|focus-within)(?:\([^)]*\))?"
+)
+# 伪元素（`::after` 指示线等）：主体是生成盒，不是被选中的元素，不参与规则 23。
+PSEUDO_ELEMENT_RE = re.compile(r"::[A-Za-z-]+|:(?:before|after|first-line|first-letter)\b")
+
+
+def selector_subject(sel: str) -> str:
+    """取选择器最后一个 compound（主体），跳过属性值 / :not(...) 内的空格与组合符。"""
+    depth = 0
+    quote = ""
+    start = 0
+    i = 0
+    n = len(sel)
+    while i < n:
+        ch = sel[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+        elif ch in "[(":
+            depth += 1
+        elif ch in "])":
+            depth = max(0, depth - 1)
+        elif depth == 0 and (ch.isspace() or ch in ">+~"):
+            j = i
+            while j < n and (sel[j].isspace() or sel[j] in ">+~"):
+                j += 1
+            start = j
+            i = j - 1
+        i += 1
+    return sel[start:].strip()
+
+
+def is_selected_selector(sel: str) -> bool:
+    """规则 22 / 23 共用的选中态识别：主体 compound 含选中 marker。"""
+    return bool(SELECTED_STATE_RE.search(selector_subject(sel)))
+
+
+# CodeMirror 内部类（`cm-` 前缀）是编辑器库的呈现类，不是应用的「选中项 = --raised 面」
+# 语言：`.cm-searchMatch-selected` 的朱砂底反白属于 spec §3.5「搜索命中属可跳转的引用」
+# 条款，给它加 `:hover` 反馈既无意义、也会改动编辑器像素（v0.12.20 B7c 明确豁免）。
+# 豁免只按**主体 compound 里的类名前缀 `cm-`** 判定，不按文件路径——`src/editor/editor.css`
+# 里也有应用自己的类（如 `.cm-ink-code`），不能整文件豁免。
+CM_INTERNAL_CLASS_RE = re.compile(r"\.cm-[A-Za-z0-9_]+")
+
+
+def is_resting_selected_rule(sel: str) -> bool:
+    """规则 23 的 R：静止态选中选择器（主体含 marker、非伪元素、无 hover/focus 态）。"""
+    if PSEUDO_ELEMENT_RE.search(sel):
+        return False
+    if INTERACTION_PSEUDO_RE.search(sel):
+        return False
+    if CM_INTERNAL_CLASS_RE.search(selector_subject(sel)):
+        return False
+    return is_selected_selector(sel)
+
+
+def _selected_class_base(token: str) -> str | None:
+    """把含 selected 的类名还原成通用类名（`.selectedFolder`→`folder`、
+    `.dbItemSelected`→`dbItem`）；`.selected` 本身没有可还原的 base，返回 None。"""
+    if token == "selected":
+        return None
+    m = re.match(r"^selected([A-Za-z0-9_-]+)$", token)
+    if m:
+        rest = m.group(1)
+        return rest[0].lower() + rest[1:]
+    m = re.match(r"^(.+?)(?:[-_])selected([A-Za-z0-9_-]*)$", token)
+    if m:
+        return m.group(1) + (m.group(2) or "")
+    m = re.match(r"^(.+?)Selected$", token)
+    if m:
+        return m.group(1)
+    return None
+
+
+def selected_base(sel: str) -> str | None:
+    """选中态的「通用 base」选择器（判据 3 用来找同 base 的通用 :hover）。
+
+    `.item[data-current="true"]` → `.item`；`.selectedFolder` → `.folder`；
+    `.selectedDoc` → `.doc`；`.dbItemSelected` → `.dbItem`；`.selected` → None
+    （`.selected` 没有可对应的通用类，不把 `.item:hover` 冒充成它的 base）。
+    """
+    b = norm(SELECTED_STATE_ATTR_RE.sub("", sel))
+    removed = bool(SELECTED_STATE_ATTR_RE.search(sel))
+
+    def repl(m: re.Match) -> str:
+        nonlocal removed
+        token = m.group(1)
+        base = _selected_class_base(token)
+        if base is None:
+            if token == "selected":
+                removed = True
+                return ""
+            return m.group(0)
+        removed = True
+        return "." + base
+
+    b = norm(re.sub(r"\.([A-Za-z_][A-Za-z0-9_-]*)", repl, b))
+    if removed and b and b != ".":
+        return b
+    return None
+
+
+# H 的 `:hover` 可插在 R 的选择器任意位置，也可与 `:focus-visible` 等状态伪类并列。
+# 但去掉这些状态伪类后必须**逐字等于 R 的选择器本身**——不再接受「base + :hover」
+# （否则 `.folder:hover` 这类通用规则会被当成 `.selectedFolder` 的合规实现，假通过）。
+HOVER_STATE_RE = re.compile(r":(?:hover|focus-visible|focus|active)(?:\([^)]*\))?")
+
+
+def css_value(value: str) -> str:
+    """归一化 CSS 值：折叠空白、去 `!important`（值比较 / `none` 判断用）。"""
+    return norm(re.sub(r"\s*!important\s*$", "", value.strip(), flags=re.I))
+
+
+def hover_base(hs: str) -> str:
+    """去掉 `:hover` 与并列状态伪类后的选择器（判据 3 找同 base 的通用 :hover 用）。"""
+    return norm(HOVER_STATE_RE.sub("", hs))
+
+
+def hover_selector_matches_r(hs: str, rsel: str) -> bool:
+    """H 的选择器是否为「R 的选择器 + :hover」（可与 :focus-visible 并列）？"""
+    if ":hover" not in hs:
+        return False
+    return norm(HOVER_STATE_RE.sub("", hs)) == norm(rsel)
+
+
 # —— 22) --raised / --hover 只允许出现在外壳层（v0.10.1 新增，ADR-0034）——
 # spec §3.5「选中语言」：`--raised` 与 `--paper` 同值，在 `--paper` 底上 `--raised`
 # 是空操作，此时选中改用 `--shell`（与「外壳上提亮到 --raised」互为镜像）。
 # 浅色下 `--raised` == `--paper` == #fefdfb——纸面上任何 `--raised` 都是 1.00:1 的
 # 空操作；`--hover`（白 65% 叠壳）在纸面上是 1.01:1。规则 14/15 只判外壳那一层，
 # 于是这 18 处缺陷（含编辑器文本选区不可见）活过了 v0.9.0–v0.10.0。
+# v0.12.20 B7c：`--raised` 的合法**选中态**不再在这里逐条列举——选中态选择器一律由
+# 与规则 23 共用的 SELECTED_STATE_RE 识别，只有壳面文件（底面是 --shell，选中面本来
+# 就是 --raised）上的选中态可以用 --raised。非选中态的例外（EditorRail 的 .rail 是
+# 编辑区右缘悬浮按钮列的 --raised 面）仍逐条列出。
+# 这样规则 22 与规则 23 不会再各维护一份选中态清单而互相漏检。
 RAISED_OK = {
-    ("src/shell/FileTree.module.css", ".selectedFolder"),
-    ("src/shell/FileTree.module.css", ".selectedDoc"),
-    ("src/shell/FileTree.module.css", ".dbItemSelected"),
-    ("src/shell/SettingsPanel.module.css", '.navItem[aria-current="page"]'),
-    ("src/shell/BacklinksPanel.module.css", '.item[data-current="true"]'),
-    ("src/shell/BacklinksPanel.module.css", '.outlineItem[data-current="true"]'),
     # v0.11.19（ADR-0038）：编辑区右缘悬浮按钮列的 --raised 面（纸面上 1.12:1）
     ("src/shell/EditorRail.module.css", ".rail"),
+}
+RAISED_SELECTED_OK_FILES = {
+    "src/shell/TopBar.module.css",
+    "src/shell/StatusBar.module.css",
+    "src/shell/FileTree.module.css",
+    "src/shell/BacklinksPanel.module.css",
+    "src/shell/SettingsPanel.module.css",
 }
 # v0.11.0（ADR-0036）：hover 由「提亮」改「压暗」后，纸面 hover 合法——
 # `rgba(0,0,0,0.06)` 叠纸 = 1.15:1（可见），叠壳 = 1.17:1（可见）。
@@ -1286,7 +1452,11 @@ for path in css_paths:
     rel = path.relative_to(root).as_posix()
     css_nc = strip_comments(path.read_text(encoding="utf-8"))
     for m in RULE_RE.finditer(css_nc):
-        sel = norm(m.group(1)).split(",")[0].strip()
+        sels = [norm(s) for s in m.group(1).split(",") if norm(s)]
+        sel = sels[0] if sels else ""
+        # 与规则 23 同一识别口径（SELECTED_STATE_RE）：整条规则的选择器都是选中态时，
+        # 壳面文件里的 `--raised` 才合法（选中面 = --raised）。
+        all_selected = bool(sels) and all(is_selected_selector(s) for s in sels)
         for dm in DECL_RE.finditer(m.group(2)):
             value = dm.group(2)
             decl_line = css_nc[: m.start(2) + dm.start()].count("\n") + 1
@@ -1294,6 +1464,8 @@ for path in css_paths:
                 if not re.search(rf"var\(\s*{re.escape(token)}\b", value):
                     continue
                 if (rel, sel) in allowed:
+                    continue
+                if token == "--raised" and all_selected and rel in RAISED_SELECTED_OK_FILES:
                     continue
                 if note_pending((rel, sel, token)):
                     continue
@@ -1325,23 +1497,42 @@ for path in ts_paths:
             f"纸面选中改用 var(--selection) / var(--shell)（规则 22 / spec §3.5 v0.46 / ADR-0034）",
         )
 
-# —— 23) 选中项 hover 必须有可见反馈（v0.12.19 B7b / A19–A22）——
-# spec §3.5「选中语言」：选中是 `--raised` 面；hover 必须在该面上仍可感知。
-# 不能只靠另一条同特异度 hover 规则先写（会被后写的选中规则吃掉），也不能把
-# hover 写成与选中完全相同的底色。当前口径：选中规则之后必须有命中该选中选择器
-# 的 `:hover`，且改底色或加 `box-shadow`。四类已知选中态由实际仓库覆盖；
-# 未来新增同类选中面也应沿用这一口径。
-SELECTED_MARKERS = (
-    '[data-current="true"]',
-    '[aria-current="page"]',
-    ".dbItemSelected",
-)
-
-
-def selected_base(sel: str) -> str:
-    return re.sub(r'\[(?:data-current|aria-current)="[^"]+"\]', "", sel)
-
-
+# —— 23) 选中项 hover 必须级联安全且有可见反馈（v0.12.20 B7c 重写；前身 v0.12.19 B7b）——
+# spec §3.5「选中语言」：选中的面表达是 --raised（壳面）或 --shell（纸面）；hover 必须
+# 在该面上仍可感知，且**不能被级联里更早/更晚的通用 hover 规则吃掉**。
+#
+# v0.12.19 的初版规则 23 只做文本匹配（选中规则之后有命中该选择器的 :hover，改底色
+# 或加 box-shadow 即通过），判不出级联，给了 FileTree 假绿：
+#   - `.dbItem` 与 `.dbItemSelected` 同时挂在同一个按钮上（FileTree.tsx:1116）。
+#     `.dbItem:hover`（0,2,0）源序在前但特异度高于 `.dbItemSelected`（0,1,0），把
+#     选中底色 `--raised` 覆盖成 `--hover`；`.dbItemSelected:hover`（0,2,0）只加了
+#     box-shadow，没有重申底色——hover 时底色其实不是 `--raised`，与 debt A22 相反。
+#     旧判据看到 box-shadow 就判通过。
+#   - 旧 SELECTED_MARKERS 只认 3 个标记，漏了 `.selected` / `[aria-selected]` /
+#     `[data-active]` / `.selectedFolder` / `.selectedDoc` 等真实选中态（现在统一走
+#     SELECTED_STATE_RE，见规则 22 前的单一识别口径）。
+#   - 旧判据在选中规则没有 background 时直接跳过，靠 color / border-color 表达的选中态
+#     （TopBar / Backlinks 的 `.tab[aria-selected="true"]`）完全不在检查面内。
+#
+# 新口径：
+#   R = 静止态选中规则：主体复合选择器含选中 marker、不是伪元素、不带 :hover 等交互态。
+#   H = 同一文件、源码位置在 R 之后的 hover 规则，其选择器必须逐字等于「R 的选择器 +
+#       :hover」（允许与 :focus-visible 并列；**不接受** base + :hover 的通用规则冒充）。
+#   2) 若 R 声明了 background / background-color（取规则体里最后一次）：
+#      H 必须显式声明 background / background-color 且与 R 的底色**字符串相同**——
+#      这就是级联安全：同特异度、源序更后的 H 显式重申选中底色，通用 hover 盖不住它；
+#      同时 H 还必须叠加可见反馈：box-shadow ≠ none、outline ≠ none/0，或 border-color
+#      相对 R 发生变化。
+#   3) 若 R 没有 background（靠 color / border-color 表达）：同样识别为选中态，同样要求
+#      R 之后有 H 且 H 有上述可见反馈（只是不要求重申不存在的底色）。
+#   4) H 之后不得再有同 base 的通用 :hover 规则改 background（如后置的
+#      `.dbItem:hover { background: var(--hover) }`），否则会把 H 的选中底色吃掉。
+#      base 由 selected_base() 从 R 还原（`.selectedFolder`→`.folder`、
+#      `.dbItemSelected`→`.dbItem`、`.item[data-current]`→`.item`）。
+#
+# 多个同选择器的 H 规则在 CSS 里会按源序级联合并，这里同样按源序合并它们声明的
+# background / box-shadow / outline / border-color（后者覆盖前者）再判定，不强制所有
+# 声明挤在一条规则里；但 base + `:hover` 的通用规则不算 H。
 selected_hover_checked = 0
 for path in css_paths:
     rel = path.relative_to(root).as_posix()
@@ -1349,45 +1540,119 @@ for path in css_paths:
     rules: list[tuple[list[str], str, int]] = []
     for m in RULE_RE.finditer(css_nc):
         sels = [norm(s) for s in m.group(1).split(",") if norm(s)]
-        line_no = css_nc[: m.start()].count("\n") + 1
+        sel_off = m.start() + (len(m.group(1)) - len(m.group(1).lstrip()))
+        line_no = css_nc[:sel_off].count("\n") + 1
         rules.append((sels, m.group(2), line_no))
     for idx, (sels, body, line_no) in enumerate(rules):
         for sel in sels:
-            if not any(mark in sel for mark in SELECTED_MARKERS):
+            if not is_resting_selected_rule(sel):
                 continue
-            bg = None
+            r_bg = None
             for dm in DECL_RE.finditer(body):
                 if dm.group(1) in ("background", "background-color"):
-                    bg = dm.group(2).strip()
-            if bg is None:
-                continue
-            base = selected_base(sel)
-            visible = False
-            for later_sels, later_body, _ in rules[idx + 1 :]:
-                matching = False
-                for hs in later_sels:
-                    if ":hover" not in hs:
-                        continue
-                    hb = re.sub(r":hover(?:\([^)]*\))?", "", hs).strip()
-                    if hb in (base, sel):
-                        matching = True
-                if not matching:
-                    continue
-                for dm in DECL_RE.finditer(later_body):
-                    prop = dm.group(1)
-                    value = dm.group(2).strip()
-                    if prop in ("background", "background-color") and value != bg:
-                        visible = True
-                    elif prop == "box-shadow" and value != "none":
-                        visible = True
+                    r_bg = css_value(dm.group(2))
+            # 收集 R 之后、选择器 = R + :hover 的规则下标（源码顺序）
+            hover_idxs = [
+                j
+                for j in range(idx + 1, len(rules))
+                if any(hover_selector_matches_r(hs, sel) for hs in rules[j][0])
+            ]
             selected_hover_checked += 1
-            if not visible:
+            if not hover_idxs:
                 report(
                     rel,
                     line_no,
-                    f"{sel} 选中态 hover 无可见反馈（选中规则之后需有命中该选择器的 :hover，"
-                    f"改底色或加 box-shadow；规则 23 / spec §3.5「选中语言」）",
+                    f"{sel} 选中态 hover 无可见反馈（R 之后必须有选择器一致的同选择器 :hover，"
+                    f"显式重申选中底色 + 叠加可见反馈；规则 23 / spec §3.5「选中语言」）",
                 )
+                continue
+            # 多个同选择器的 H 规则按源序合并（CSS 级联：后写声明覆盖先写）
+            last_bg: str | None = None
+            h_box_shadow: str | None = None
+            h_outline: str | None = None
+            border_props = (
+                "border-color",
+                "border-top-color",
+                "border-right-color",
+                "border-bottom-color",
+                "border-left-color",
+            )
+            h_border: dict[str, str] = {}
+            for j in hover_idxs:
+                for dm in DECL_RE.finditer(rules[j][1]):
+                    prop = dm.group(1).strip()
+                    val = css_value(dm.group(2))
+                    if prop in ("background", "background-color"):
+                        last_bg = val
+                    elif prop == "box-shadow":
+                        h_box_shadow = val
+                    elif prop == "outline":
+                        h_outline = val
+                    elif prop in border_props:
+                        h_border[prop] = val
+            r_border: dict[str, str] = {}
+            for dm in DECL_RE.finditer(body):
+                prop = dm.group(1).strip()
+                if prop in border_props:
+                    r_border[prop] = css_value(dm.group(2))
+            border_changed = any(
+                v.lower() not in ("transparent", "none") and r_border.get(p) != v
+                for p, v in h_border.items()
+            )
+            feedback = (
+                (h_box_shadow is not None and h_box_shadow.lower() != "none")
+                or (h_outline is not None and h_outline.lower() not in ("none", "0", "0px"))
+                or border_changed
+            )
+            bg_ok = True
+            if r_bg is not None:
+                bg_ok = last_bg is not None and last_bg == r_bg
+            if not bg_ok:
+                report(
+                    rel,
+                    line_no,
+                    f"{sel} 选中态 hover 未显式重申选中底色（R 之后需有同选择器的 :hover，"
+                    f"background/background-color 与 R 相同（{r_bg}）+ 叠加可见反馈："
+                    f"必须显式重申选中底色 + 叠加可见反馈；规则 23 / spec §3.5「选中语言」）",
+                )
+            elif not feedback:
+                report(
+                    rel,
+                    line_no,
+                    f"{sel} 选中态 hover 无可见反馈（R 之后需有同选择器的 :hover，"
+                    f"提供 box-shadow ≠ none / outline ≠ none/0 / border-color 变化；"
+                    f"无 background 的选中态同样适用；有 background 时必须"
+                    f"显式重申选中底色 + 叠加可见反馈；规则 23 / spec §3.5「选中语言」）",
+                )
+            # 判据 3：取最后一个命中 H 的源序位置，之后不得再有同 base 的通用 :hover 改 background
+            last_hover_idx = hover_idxs[-1]
+            base_sel = selected_base(sel)
+            if base_sel:
+                for j in range(last_hover_idx + 1, len(rules)):
+                    later_sels, later_body, later_line = rules[j]
+                    generic_hit = any(
+                        ":hover" in hs
+                        and not is_selected_selector(hover_base(hs))
+                        and hover_base(hs) == base_sel
+                        for hs in later_sels
+                    )
+                    if not generic_hit:
+                        continue
+                    later_bg = [
+                        css_value(dm.group(2))
+                        for dm in DECL_RE.finditer(later_body)
+                        if dm.group(1) in ("background", "background-color")
+                    ]
+                    if later_bg:
+                        report(
+                            rel,
+                            later_line,
+                            f"{sel} 的选中 hover 规则（第 {rules[last_hover_idx][2]} 行）之后，"
+                            f"又有同 base 的通用 :hover 规则（{base_sel}:hover）改 background"
+                            f"（{later_bg[-1]}）——会以同特异度后写吃掉刚重申的选中底色；"
+                            f"把通用 hover 移到 H 之前或去掉 background；"
+                            f"规则 23 / spec §3.5「选中语言」",
+                        )
 print(f"选中态 hover 反馈：{selected_hover_checked} 处已核对（规则 23）")
 
 # PENDING_FIX 腐化检测：条目必须仍然命中——修完实现却不删条目 = 清单在掩盖新违规。
@@ -1404,6 +1669,17 @@ if len(sys.argv) < 3:
 # 「tokens.css 是唯一来源」这条契约不受保护。这里把判据收窄到**全局作用域**：
 # `:root` / `html` / `body` 上的自定义属性必须在 tokens.css 里定义；
 # 组件局部变量（如 FileTree 的 `--depth`）仍允许。
+# v0.12.20 B7c：`first_compound(":root")` 会按冒号切空，导致 `:root` 分支此前是死代码
+# （夹具其实是被规则 8 的死 token 判红，新加的失败归属关键字断言把它揪了出来）。
+# 这里改成直接按选择器首段是否以 `:root` / `html` / `body` 开头判断。
+GLOBAL_SCOPE_RE = re.compile(r"^(?::root|html|body)(?![\w-])")
+
+
+def in_global_scope(sel: str) -> bool:
+    """选择器是否直接落在 `:root` / `html` / `body` 上（selector list 任一命中即可）。"""
+    return any(GLOBAL_SCOPE_RE.match(norm(part)) for part in sel.split(","))
+
+
 global_token_hits = 0
 for path in css_paths:
     rel = path.relative_to(root).as_posix()
@@ -1412,7 +1688,7 @@ for path in css_paths:
     css_nc = strip_comments(path.read_text(encoding="utf-8"))
     for m in RULE_RE.finditer(css_nc):
         sel = norm(m.group(1))
-        if first_compound(sel) not in (":root", "html", "body"):
+        if not in_global_scope(sel):
             continue
         for dm in DECL_RE.finditer(m.group(2)):
             name = dm.group(1).strip()
@@ -2559,8 +2835,9 @@ CSS
 CSS
   cat >"$TMP/src/shell/FileTree.module.css" <<'CSS'
 .selectedDoc { background: var(--raised); }
+.selectedDoc:hover { background: var(--raised); box-shadow: var(--cursor-ring); }
 .dbItemSelected { background: var(--raised); }
-.dbItemSelected:hover { box-shadow: var(--cursor-ring); }
+.dbItemSelected:hover { background: var(--raised); box-shadow: var(--cursor-ring); }
 CSS
   # 图标按钮豁免夹具：14×14 视觉盒 + <Button size="icon">（组件保证 24×24 命中区）
   cat >"$TMP/src/shell/Icon.module.css" <<'CSS'
@@ -2600,9 +2877,13 @@ TSX
     sed "$expr" "$file" >"$file.tmp" && mv "$file.tmp" "$file"
   }
 
-  # expect_fail <说明> <改动函数> [存量债 JSON]
+  # expect_fail <说明> <改动函数> <期望失败关键字> [存量债 JSON]
+  # v0.12.20 B7c：第 3 参数是**失败归属关键字**——run_main 非 0 还不够，输出里必须出现
+  # 该关键字，否则可能是被别的规则判红而假通过（例如规则 23 的夹具被规则 16 拦下，
+  # 旧实现只看非 0 就会报「✓ 被拦下」）。关键字要取自该规则报错文案本身。
   expect_fail() {
-    local name="$1" mutate="$2" legacy="${3:-$TMP/legacy-empty.json}"
+    local name="$1" mutate="$2" want="${3:?expect_fail 需要期望失败关键字}"
+    local legacy="${4:-$TMP/legacy-empty.json}"
     local snap="$TMP/.snap"
     rm -rf "$snap"
     mkdir -p "$snap"
@@ -2610,8 +2891,13 @@ TSX
     cp -R "$TMP/src" "$snap/src"
     [ -d "$TMP/docs" ] && cp -R "$TMP/docs" "$snap/docs"
     eval "$mutate"
-    if run_main "$TMP" "$legacy" >/dev/null 2>&1; then
+    local out=""
+    if out=$(run_main "$TMP" "$legacy" 2>&1); then
       echo "  ✗ ${name}：应当失败却通过"
+      fail=1
+    elif [[ "$out" != *"$want"* ]]; then
+      echo "  ✗ ${name}：被拦下但失败归属不符（输出里没有「${want}」——可能被别的规则判红）"
+      printf '%s\n' "$out" | sed 's/^/      /' | tail -n 8
       fail=1
     else
       echo "  ✓ $name 被拦下"
@@ -2623,38 +2909,54 @@ TSX
   }
 
   expect_fail "mermaid 兜底值漂移" \
-    'sed_i "s/--ink: #1b1a18/--ink: #000000/" "$TMP/src/design/tokens.css"'
+    'sed_i "s/--ink: #1b1a18/--ink: #000000/" "$TMP/src/design/tokens.css"' \
+    "兜底值与 tokens.css 不一致"
   expect_fail "未登记断点" \
-    'printf "@media (max-width: 700px) { .d { color: red; } }\n" >>"$TMP/src/app/App.module.css"'
+    'printf "@media (max-width: 700px) { .d { color: red; } }\n" >>"$TMP/src/app/App.module.css"' \
+    "未登记断点"
   expect_fail "字面量 font-size" \
-    'sed_i "s/font-size: var(--fs-13);/font-size: 12px;/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/font-size: var(--fs-13);/font-size: 12px;/" "$TMP/src/app/App.module.css"' \
+    "含字面量"
   expect_fail "字面量 padding" \
-    'sed_i "s/padding: var(--sp-2);/padding: 8px;/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/padding: var(--sp-2);/padding: 8px;/" "$TMP/src/app/App.module.css"' \
+    "含字面量"
   expect_fail "字面量 border-radius" \
-    'sed_i "s/border-radius: var(--radius-sm);/border-radius: 4px;/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/border-radius: var(--radius-sm);/border-radius: 4px;/" "$TMP/src/app/App.module.css"' \
+    "含字面量"
   expect_fail "未定义的自定义属性" \
-    'sed_i "s/color: var(--text-secondary);/color: var(--danger, red);/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/color: var(--text-secondary);/color: var(--danger, red);/" "$TMP/src/app/App.module.css"' \
+    "引用未定义的自定义属性"
   expect_fail "--muted 作文字色" \
-    'sed_i "s/color: var(--text-secondary);/color: var(--muted);/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/color: var(--text-secondary);/color: var(--muted);/" "$TMP/src/app/App.module.css"' \
+    "用 --muted 作 color"
   expect_fail "热区 < 24×24" \
-    'sed_i "s/min-width: 24px;/min-width: 16px;/" "$TMP/src/app/App.module.css"'
+    'sed_i "s/min-width: 24px;/min-width: 16px;/" "$TMP/src/app/App.module.css"' \
+    "未给 ≥24×24 命中区"
   # —— v0.5.2 新增负向断言 ——
   expect_fail "发丝类字面量 outline: 2px（HAIRLINE_PROPS 此前是死代码）" \
-    'printf ".focus { outline: 2px solid red; }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".focus { outline: 2px solid red; }\n" >>"$TMP/src/app/App.module.css"' \
+    "含字面量"
   expect_fail "发丝类字面量 border-left: 3px" \
-    'printf ".bar { border-left: 3px solid red; }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".bar { border-left: 3px solid red; }\n" >>"$TMP/src/app/App.module.css"' \
+    "含字面量"
   expect_fail "负 px 字面量 margin: -4px（PX_RE 负向先行漏检）" \
-    'printf ".pull { margin: -4px; }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".pull { margin: -4px; }\n" >>"$TMP/src/app/App.module.css"' \
+    "含字面量"
   expect_fail "TS 侧引用未定义的自定义属性（规则 4 此前只扫 CSS）" \
-    'printf "export const s = { color: \"var(--nope)\" };\n" >>"$TMP/src/shell/breakpoints.ts"'
+    'printf "export const s = { color: \"var(--nope)\" };\n" >>"$TMP/src/shell/breakpoints.ts"' \
+    "引用未定义的自定义属性"
   expect_fail "死 token（定义但零消费）" \
-    'printf "  --z-modal: 50;\n" >>"$TMP/src/design/tokens.css"'
+    'printf "  --z-modal: 50;\n" >>"$TMP/src/design/tokens.css"' \
+    "死 token"
   expect_fail "标记与注释染色不可区分（规则 13）" \
-    'sed_i "s|--text-marker: #3a3835;|--text-marker: #5f5b55;|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--text-marker: #3a3835;|--text-marker: #5f5b55;|" "$TMP/src/design/tokens.css"' \
+    "对比度"
   expect_fail "标记色为派生值（规则 13）" \
-    'sed_i "s|--text-marker: #3a3835;|--text-marker: color-mix(in srgb, var(--ink) 35%, var(--text-secondary));|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--text-marker: #3a3835;|--text-marker: color-mix(in srgb, var(--ink) 35%, var(--text-secondary));|" "$TMP/src/design/tokens.css"' \
+    "必须是字面色值"
   expect_fail "存量债清单腐化（条目已失效）" \
     ':' \
+    "LEGACY_ALLOW 条目已失效" \
     "$(printf '[["src/app/App.module.css",".btn","border","1px solid var(--hairline)","自检：故意失效"]]' >"$TMP/legacy-stale.json"; printf '%s' "$TMP/legacy-stale.json")"
 
   # —— v0.5.2 新增正向断言：发丝线 1px / -1px 与存量债豁免必须放行 ——
@@ -2662,7 +2964,11 @@ TSX
     local name="$1" mutate="$2" legacy="${3:-$TMP/legacy-empty.json}"
     local snap="$TMP/.snap"
     rm -rf "$snap"
-    cp -R "$TMP/src" "$snap"
+    mkdir -p "$snap"
+    cp -R "$TMP/src" "$snap/src"
+    # v0.12.20 B7c：docs 也要快照/还原——此前的 expect_pass 只快照 src，一条往
+    # docs/design/mockups/shared.css 追加内容的夹具会污染后续所有用例（规则 21）。
+    [ -d "$TMP/docs" ] && cp -R "$TMP/docs" "$snap/docs"
     eval "$mutate"
     if run_main "$TMP" "$legacy" >/dev/null 2>&1; then
       echo "  ✓ $name 放行"
@@ -2671,92 +2977,165 @@ TSX
       run_main "$TMP" "$legacy" || true
       fail=1
     fi
-    rm -rf "$TMP/src"
-    cp -R "$snap" "$TMP/src"
+    rm -rf "$TMP/src" "$TMP/docs"
+    cp -R "$snap/src" "$TMP/src"
+    [ -d "$snap/docs" ] && cp -R "$snap/docs" "$TMP/docs"
     rm -rf "$snap"
   }
 
   expect_fail "未用组件的 14×14 图标按钮（组件豁免只覆盖 size=\"icon\"）" \
-    'sed_i "s/<Button size=\"icon\" className={styles.chipRemove} aria-label=\"移除\" \/>/<span className={styles.chipRemove} \/>/" "$TMP/src/shell/Icon.tsx"'
+    'sed_i "s/<Button size=\"icon\" className={styles.chipRemove} aria-label=\"移除\" \/>/<span className={styles.chipRemove} \/>/" "$TMP/src/shell/Icon.tsx"' \
+    "未给 ≥24×24 命中区"
 
   expect_fail "相邻面差 < 1.2:1（规则 14）" \
-    'sed_i "s/--shell: #e6e2da/--shell: #f7f4ee/" "$TMP/src/design/tokens.css"'
+    'sed_i "s/--shell: #e6e2da/--shell: #f7f4ee/" "$TMP/src/design/tokens.css"' \
+    "相邻面"
   expect_fail "hover 可见度 < 1.15:1（规则 15）" \
-    'sed_i "s/--hover: rgba(0, 0, 0, 0.15)/--hover: rgba(255, 255, 255, 0.08)/" "$TMP/src/design/tokens.css"'
+    'sed_i "s/--hover: rgba(0, 0, 0, 0.15)/--hover: rgba(255, 255, 255, 0.08)/" "$TMP/src/design/tokens.css"' \
+    "hover 叠在"
   expect_fail "字号 token < 12px（规则 17）" \
-    'sed_i "s/--fs-12: 12px/--fs-12: 11px/" "$TMP/src/design/tokens.css"'
+    'sed_i "s/--fs-12: 12px/--fs-12: 11px/" "$TMP/src/design/tokens.css"' \
+    "规则 17"
   expect_fail "状态 token 派生自 --accent（规则 18）" \
-    'sed_i "s|--hover: rgba(0, 0, 0, 0.15)|--hover: color-mix(in srgb, var(--accent) 4%, transparent)|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--hover: rgba(0, 0, 0, 0.15)|--hover: color-mix(in srgb, var(--accent) 4%, transparent)|" "$TMP/src/design/tokens.css"' \
+    "规则 18"
   expect_fail "外壳结构线用 --line（规则 16）" \
-    'printf ".side { border-bottom: var(--line); }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".side { border-bottom: var(--line); }\n" >>"$TMP/src/app/App.module.css"' \
+    "规则 16"
   # 规则 16 对 src/editor/ 整目录跳过，所以白名单要在**外壳**文件里验：
   # `.cm-table th` 命中 CHROME_LINE_OK，规则 19 也要求它用简写 token（--hairline）。
   expect_pass "数据表格行发丝线放行（规则 16 白名单）" \
     'printf ".cm-table th { border-bottom: var(--hairline); }\n" >>"$TMP/src/shell/StatusBar.module.css"'
   # —— v0.47：区域线白名单 + 三个漏洞（ADR-0033）——
   expect_fail "外壳结构线用 --hairline（规则 16 漏洞①：原正则不匹配 --hairline）" \
-    'printf ".side { border-bottom: var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".side { border-bottom: var(--hairline); }\n" >>"$TMP/src/app/App.module.css"' \
+    "规则 16"
   expect_pass "区域线白名单放行（规则 16）" \
     'printf ".bar { border-bottom: var(--hairline); }\n" >>"$TMP/src/shell/StatusBar.module.css"'
   expect_fail "区域线用更重的线（规则 16：区域线必须 --hairline）" \
-    'printf ".bar { border-bottom: var(--border-control); }\n" >>"$TMP/src/shell/StatusBar.module.css"'
+    'printf ".bar { border-bottom: var(--border-control); }\n" >>"$TMP/src/shell/StatusBar.module.css"' \
+    "规则 16"
   expect_fail "background 画外壳线（规则 16 漏洞②）" \
-    'printf ".side { height: 1px; background: var(--line); }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".side { height: 1px; background: var(--line); }\n" >>"$TMP/src/app/App.module.css"' \
+    "规则 16"
   expect_pass "树父子引导竖线放行（规则 16）" \
     'printf ".kids::before { width: 2px; background: var(--line); }\n" >>"$TMP/src/shell/StatusBar.module.css"'
   expect_fail "字面色值 1px 边框（规则 16 漏洞③）" \
-    'printf ".side { border-bottom: 1px solid #d0ccc4; }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".side { border-bottom: 1px solid #d0ccc4; }\n" >>"$TMP/src/app/App.module.css"' \
+    "规则 16"
   expect_fail "边框字面量 1px solid var(--hairline)（规则 9）" \
-    'printf ".b { border: 1px solid var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".b { border: 1px solid var(--hairline); }\n" >>"$TMP/src/app/App.module.css"' \
+    "边框必须走 var(--hairline)"
   expect_fail "字面量 font-weight（规则 10）" \
-    'printf ".b { font-weight: 600; }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".b { font-weight: 600; }\n" >>"$TMP/src/app/App.module.css"' \
+    "font-weight 必须走"
   expect_fail "字面量 line-height（规则 11）" \
-    'printf ".b { line-height: 1.7; }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".b { line-height: 1.7; }\n" >>"$TMP/src/app/App.module.css"' \
+    "line-height 必须走"
   expect_fail "字面量控件高 28px（规则 12）" \
-    'printf ".b { height: 28px; }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".b { height: 28px; }\n" >>"$TMP/src/app/App.module.css"' \
+    "控件高必须走"
   expect_pass "line-height 0 / 1 豁免（规则 11）" \
     'printf ".b { line-height: 0; } .c { line-height: 1; }\n" >>"$TMP/src/app/App.module.css"'
   expect_pass "1px dashed 落区虚线放行（规则 9 只管 1px solid；规则 16 白名单含 .emptyColumn）" \
     'printf ".emptyColumn { border: 1px dashed var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
   # v0.47：虚线是功能性的（落区），但**位置**仍受规则 16 白名单约束——白名单外画虚线照样拦
   expect_fail "白名单外的 1px dashed（规则 16：虚线不是结构线，但位置仍受约束）" \
-    'printf ".b { border: 1px dashed var(--hairline); }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ".b { border: 1px dashed var(--hairline); }\n" >>"$TMP/src/app/App.module.css"' \
+    "规则 16"
   # —— 规则 19：border 简写只给颜色 = 隐形边框（v0.9.0 S3 的真实缺陷）——
   # 放在 src/editor/ 下：规则 16 整目录跳过，只有规则 19 能拦它。
   # —— v0.10.1 新增：规则 16b / 22 / 4b ——
+  # 注意：v0.10.2 起 16b 主动豁免状态选择器（`aria-selected` 等是动态指示线，不是静态
+  # 结构线）；夹具须用**非状态**属性才能命中 16b 本体。旧夹具用 `aria-selected`，其实
+  # 只是被规则 7 的 `2px` 字面量判红（新加的失败归属关键字断言把它揪了出来）。
   expect_fail "border-*-color 在 2px 基线边框上画结构线（规则 16b）" \
-    'printf ".tab { border-bottom: 2px solid transparent; }\n.tab[aria-selected=\"true\"] { border-bottom-color: var(--ink); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
+    'printf ".tab { border-bottom: 2px solid transparent; }\n.tab[data-probe=\"1\"] { border-bottom-color: var(--ink); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"' \
+    "规则 16b"
   expect_fail "纸面 hover 用 --hover（规则 22）" \
-    'printf ".paperRow:hover { background: var(--hover); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
+    'printf ".paperRow:hover { background: var(--hover); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"' \
+    "规则 22"
   expect_fail "纸面选中用 --raised（规则 22）" \
-    'printf ".paperSel { background: var(--raised); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
+    'printf ".paperSel { background: var(--raised); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"' \
+    "规则 22"
   expect_fail "TS 侧纸面用 --raised（规则 22 TS）" \
-    'printf "export const theme = {\n  \".cm-paper-probe\": {\n    backgroundColor: \"var(--raised)\"\n  }\n};\n" >>"$TMP/src/shell/breakpoints.ts"'
+    'printf "export const theme = {\n  \".cm-paper-probe\": {\n    backgroundColor: \"var(--raised)\"\n  }\n};\n" >>"$TMP/src/shell/breakpoints.ts"' \
+    "规则 22"
   expect_fail "tokens.css 之外定义全局 token（规则 4b）" \
-    'printf ":root { --my-global: #123456; }\n" >>"$TMP/src/app/App.module.css"'
+    'printf ":root { --my-global: #123456; }\n" >>"$TMP/src/app/App.module.css"' \
+    "规则 4b"
   expect_pass "1px 控件边框换色放行（规则 16b 只判 ≥2px 结构线）" \
     'printf ".chip { border: 1px solid var(--line); }\n.chip:hover { border-color: var(--text-secondary); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
   expect_pass "外壳 hover 放行（规则 22 白名单）" \
     'printf ".iconButton:focus-visible { background: var(--hover); }\n" >>"$TMP/src/shell/TopBar.module.css"'
   expect_fail "选中项 hover 零反馈（规则 23）" \
-    'printf ".item[data-current=\"true\"] { background: var(--raised); }\n.item[data-current=\"true\"]:hover { box-shadow: none; }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
+    'printf ".item[data-current=\"true\"] { background: var(--raised); }\n.item[data-current=\"true\"]:hover { box-shadow: none; }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"' \
+    "规则 23"
+  # —— v0.12.20 B7c：规则 23 级联安全判据的负向夹具（每条都校验失败归属关键字）——
+  # 新 marker：`.selected` / `[aria-selected="true"]` / `[data-active="true"]`——旧
+  # SELECTED_MARKERS 只认 3 个标记，这三种此前完全不进检查面。
+  expect_fail "新 marker .selected 缺 hover 反馈（规则 23）" \
+    'printf ".selected { background: var(--shell); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"' \
+    "规则 23"
+  expect_fail "新 marker [aria-selected=true] 缺 hover 反馈（规则 23）" \
+    'printf ".tab[aria-selected=\"true\"] { background: var(--shell); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"' \
+    "规则 23"
+  expect_fail "新 marker [data-active=true] 缺 hover 反馈（规则 23）" \
+    'printf ".tabShell[data-active=\"true\"] { background: var(--shell); }\n" >>"$TMP/src/shell/TopBar.module.css"' \
+    "规则 23"
+  # 「通用 hover 覆盖选中底色」= FileTree 现状：.dbItem:hover 与选中底色竞争，
+  # 选中 hover 只加 box-shadow、不重申底色 → hover 时底色其实是 --hover 而非 --raised。
+  expect_fail "通用 hover 覆盖选中底色（FileTree 现状，规则 23）" \
+    'printf ".probe:hover { background: var(--shell); }\n.probe-selected { background: var(--raised); }\n.probe-selected:hover { box-shadow: var(--cursor-ring); }\n" >>"$TMP/src/shell/FileTree.module.css"' \
+    "规则 23"
+  expect_fail "选中 hover 只加 box-shadow 不重申底色（规则 23）" \
+    'printf ".tone-selected { background: var(--raised); }\n.tone-selected:hover { box-shadow: var(--cursor-ring); }\n" >>"$TMP/src/shell/FileTree.module.css"' \
+    "规则 23"
+  expect_fail "选中 hover 重申底色但无可见反馈（规则 23）" \
+    'printf ".flat-selected { background: var(--raised); }\n.flat-selected:hover { background: var(--raised); box-shadow: none; }\n" >>"$TMP/src/shell/FileTree.module.css"' \
+    "规则 23"
+  expect_fail "H 之后同 base 通用 hover 再改 background（规则 23 判据 3）" \
+    'printf ".late-selected { background: var(--raised); }\n.late-selected:hover { background: var(--raised); box-shadow: var(--cursor-ring); }\n.late:hover { background: var(--shell); }\n" >>"$TMP/src/shell/FileTree.module.css"' \
+    "规则 23"
+  expect_fail "base + :hover 不算 R 的 H（规则 23 收紧）" \
+    'printf ".baseonly-selected { background: var(--raised); }\n.baseonly:hover { background: var(--raised); box-shadow: var(--cursor-ring); }\n" >>"$TMP/src/shell/FileTree.module.css"' \
+    "规则 23"
+  # 选中态靠 color 表达（无 background）也必须被识别为 R，不能跳过。
+  expect_fail "选中态靠 color 表达（无 background）仍须被识别（规则 23）" \
+    'printf ".tone[data-current=\"true\"] { color: var(--ink); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"' \
+    "规则 23"
+  # 正向：R 有底色、H 显式重申同值底色 + 可见反馈。
+  expect_pass "选中 hover 显式重申底色 + box-shadow 反馈放行（规则 23）" \
+    'printf ".ok-selected { background: var(--raised); }\n.ok-selected:hover { background: var(--raised); box-shadow: var(--cursor-ring); }\n" >>"$TMP/src/shell/FileTree.module.css"'
+  expect_pass "无底色选中态 hover 有可见反馈放行（规则 23）" \
+    'printf ".ok-tone[aria-selected=\"true\"] { color: var(--ink); }\n.ok-tone[aria-selected=\"true\"]:hover { box-shadow: var(--cursor-ring); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
+  # CodeMirror 内部 `cm-*` 呈现类豁免（spec §3.5「搜索命中属可跳转的引用」）：
+  # `.cm-searchMatch-selected` 的朱砂底反白不是应用「选中项 = --raised 面」语言。
+  expect_pass "CodeMirror 内部 cm-* 选中类豁免（规则 23）" \
+    'printf ".cm-editor .cm-searchMatch.cm-searchMatch-selected { background-color: var(--accent); }\n" >>"$TMP/src/editor/editor.css"'
   expect_pass "组件局部变量放行（规则 4b 只判 :root/html/body）" \
     'printf ".row { --depth: 0; padding-left: calc(var(--sp-2) * var(--depth)); }\n" >>"$TMP/src/shell/BacklinksPanel.module.css"'
   expect_fail "border 简写只给颜色（规则 19）" \
-    'printf ".x { border-bottom: var(--line); }\n" >>"$TMP/src/editor/editor.css"'
+    'printf ".x { border-bottom: var(--line); }\n" >>"$TMP/src/editor/editor.css"' \
+    "规则 19"
   expect_pass "border 简写 token 放行（规则 19）" \
     'printf ".x { border-bottom: var(--hairline); }\n" >>"$TMP/src/editor/editor.css"'
   expect_fail "TS border 简写只给颜色（规则 19）" \
-    'printf "export const T = { border: \"var(--line)\" };\n" >>"$TMP/src/shell/motion.ts"'
+    'printf "export const T = { border: \"var(--line)\" };\n" >>"$TMP/src/shell/motion.ts"' \
+    "规则 19"
   expect_fail "侧栏缺省宽度与 token 不一致（规则 20）" \
-    'sed_i "s/loadNumberPref(\"sidebarWidth\", 272/loadNumberPref(\"sidebarWidth\", 260/" "$TMP/src/app/App.tsx"'
+    'sed_i "s/loadNumberPref(\"sidebarWidth\", 272/loadNumberPref(\"sidebarWidth\", 260/" "$TMP/src/app/App.tsx"' \
+    "规则 20"
   # —— 规则 21：设计资产与实现脱节 ——
   expect_fail "设计资产引用不存在的 token（规则 21）" \
-    'printf ".x { color: var(--well); }\n" >>"$TMP/docs/design/mockups/shared.css"'
+    'printf ".x { color: var(--well); }\n" >>"$TMP/docs/design/mockups/shared.css"' \
+    "规则 21"
   expect_fail "设计资产出现 <12px 字号（规则 21）" \
-    'printf ".x { font-size: 11px; }\n" >>"$TMP/docs/design/mockups/shared.css"'
+    'printf ".x { font-size: 11px; }\n" >>"$TMP/docs/design/mockups/shared.css"' \
+    "规则 21"
   expect_fail "mockup 断点不在 spec 三档内（规则 21）" \
-    'printf "@media (max-width: 900px) { .x { color: red; } }\n" >>"$TMP/docs/design/mockups/shared.css"'
+    'printf "@media (max-width: 900px) { .x { color: red; } }\n" >>"$TMP/docs/design/mockups/shared.css"' \
+    "规则 21"
   expect_pass "演示页自身 --page- 前缀 token 放行（规则 21）" \
     'printf ".x { background: var(--page-bg); }\n" >>"$TMP/docs/design/mockups/shared.css"'
 
@@ -2768,79 +3147,110 @@ TSX
 
   # —— 规则 24：CALLOUT_TYPES 5 处对拍 ——
   expect_fail "CALLOUT_TYPES 漂移（规则 24：dialect.ts 与 parser.rs 不一致）" \
-    'sed_i "s/\"quote\"/\"citation\"/" "$TMP/src/editor/dialect.ts"'
+    'sed_i "s/\"quote\"/\"citation\"/" "$TMP/src/editor/dialect.ts"' \
+    "规则 24"
   expect_pass "CALLOUT_TYPES 一致态放行（规则 24）" \
     'true'
 
   # —— 规则 26：spec §3.5 值级对拍 ——
   expect_fail "字号 token 值漂移（规则 26：--fs-13 不是 13px）" \
-    'sed_i "s/--fs-13: 13px/--fs-13: 14px/" "$TMP/src/design/tokens.css"'
+    'sed_i "s/--fs-13: 13px/--fs-13: 14px/" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_pass "spec §3.5 值一致态放行（规则 26）" \
     'true'
   # v0.12.20 B44/G5：真正解析 docs/spec.md §3.5（不再对拍脚本硬编码基线）
   expect_fail "spec §3.5 字号漂移（规则 26：spec 改 17（正文）→18，tokens 未改）" \
-    'sed_i "s|17（正文）|18（正文）|" "$TMP/docs/spec.md"'
+    'sed_i "s|17（正文）|18（正文）|" "$TMP/docs/spec.md"' \
+    "规则 26"
   expect_fail "spec §3.5 动效漂移（规则 26：spec 改 160→180ms，tokens 未改）" \
-    'sed_i "s|120 / 160 / 200ms|120 / 180 / 200ms|" "$TMP/docs/spec.md"'
+    'sed_i "s|120 / 160 / 200ms|120 / 180 / 200ms|" "$TMP/docs/spec.md"' \
+    "规则 26"
   expect_fail "spec §3.5 右栏 tab 38px 漂移（规则 26：tokens 未改）" \
-    'sed_i "s|tab 38px|tab 36px|" "$TMP/docs/spec.md"'
+    'sed_i "s|tab 38px|tab 36px|" "$TMP/docs/spec.md"' \
+    "规则 26"
   expect_fail "spec §3.5 标签宽度 120–230px 漂移（规则 26：tokens 未改）" \
-    'sed_i "s|120–230px|110–230px|" "$TMP/docs/spec.md"'
+    'sed_i "s|120–230px|110–230px|" "$TMP/docs/spec.md"' \
+    "规则 26"
   expect_fail "spec §3.5 侧栏宽度 272px 漂移（规则 26：tokens/App 未改）" \
-    'sed_i "s|272px|260px|" "$TMP/docs/spec.md"'
+    'sed_i "s|272px|260px|" "$TMP/docs/spec.md"' \
+    "规则 26"
   expect_fail "spec §3.5 焦点环 2px 漂移（规则 26：tokens 未改）" \
-    'sed_i "s|焦点环统一 2px|焦点环统一 1px|" "$TMP/docs/spec.md"'
+    'sed_i "s|焦点环统一 2px|焦点环统一 1px|" "$TMP/docs/spec.md"' \
+    "规则 26"
   expect_fail "spec §3.5 次要文字门槛漂移（规则 26：4.5→8:1，tokens 未改）" \
-    'sed_i "s|≥4.5:1|≥8:1|g" "$TMP/docs/spec.md"'
+    'sed_i "s|≥4.5:1|≥8:1|g" "$TMP/docs/spec.md"' \
+    "规则 26"
   expect_fail "spec §3.5 非文本门槛漂移（规则 26：3→8:1，tokens 未改）" \
-    'sed_i "s|WCAG 1.4.11 的 ≥3:1|WCAG 1.4.11 的 ≥8:1|" "$TMP/docs/spec.md"'
+    'sed_i "s|WCAG 1.4.11 的 ≥3:1|WCAG 1.4.11 的 ≥8:1|" "$TMP/docs/spec.md"' \
+    "规则 26"
   expect_fail "spec §3.5 小节缺失（规则 26 只解析 §3.5，不做全文子串检查）" \
-    'sed_i "s|### 3.5 |### 3.6 |" "$TMP/docs/spec.md"'
+    'sed_i "s|### 3.5 |### 3.6 |" "$TMP/docs/spec.md"' \
+    "规则 26"
   # v0.12.20 B38：值级检查（规则 4/8 此前只查名字）
   expect_fail "动效 --dur-enter 超出 spec 的 120–200ms 窗口（规则 26）" \
-    'sed_i "s|--dur-enter: 160ms|--dur-enter: 400ms|" "$TMP/src/design/tokens.css"; sed_i "s|\"--dur-enter\": \"160ms\"|\"--dur-enter\": \"400ms\"|" "$TMP/src/shell/motion.ts"'
+    'sed_i "s|--dur-enter: 160ms|--dur-enter: 400ms|" "$TMP/src/design/tokens.css"; sed_i "s|\"--dur-enter\": \"160ms\"|\"--dur-enter\": \"400ms\"|" "$TMP/src/shell/motion.ts"' \
+    "规则 26"
   expect_fail "动效 --dur-base 值漂移（规则 26：spec 160ms / tokens 200ms）" \
-    'sed_i "s|--dur-base: 160ms|--dur-base: 200ms|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--dur-base: 160ms|--dur-base: 200ms|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "动效 --ease 不是 spec 的 ease-out（规则 26）" \
-    'sed_i "s|--ease: ease-out|--ease: ease-in|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--ease: ease-out|--ease: ease-in|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "光标缓动 --ease-caret 为 steps(1) 硬切（规则 26）" \
-    'sed_i "s|--ease-caret: ease-in-out|--ease-caret: steps(1)|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--ease-caret: ease-in-out|--ease-caret: steps(1)|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "界面尺度 --panel-tab-h 不是 spec 的 38px（规则 26）" \
-    'sed_i "s|--panel-tab-h: 38px|--panel-tab-h: 36px|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--panel-tab-h: 38px|--panel-tab-h: 36px|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "界面尺度 --tab-max-w 不是 spec 的 230px（规则 26）" \
-    'sed_i "s|--tab-max-w: 230px|--tab-max-w: 240px|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--tab-max-w: 230px|--tab-max-w: 240px|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "界面尺度 --topbar-h 不是 spec 的 44px（规则 26）" \
-    'sed_i "s|--topbar-h: 44px|--topbar-h: 40px|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--topbar-h: 44px|--topbar-h: 40px|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "界面尺度 --row-h 不是 spec 的 32px（规则 26）" \
-    'sed_i "s|--row-h: 32px|--row-h: 30px|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--row-h: 32px|--row-h: 30px|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "图标按钮 --icon-btn < 命中区下限 24px（规则 26）" \
-    'sed_i "s|--icon-btn: 28px|--icon-btn: 20px|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--icon-btn: 28px|--icon-btn: 20px|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "边框简写 --hairline 值漂移（规则 26）" \
-    'sed_i "s|--hairline: 1px solid var(--line)|--hairline: 2px solid var(--line)|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--hairline: 1px solid var(--line)|--hairline: 2px solid var(--line)|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "引用条 --quote-bar 值漂移（规则 26）" \
-    'sed_i "s|--quote-bar: 2px solid var(--line)|--quote-bar: 1px solid var(--line)|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--quote-bar: 2px solid var(--line)|--quote-bar: 1px solid var(--line)|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "控件边界 --border-control 用了 --line 而非 --text-secondary（规则 26）" \
-    'sed_i "s|--border-control: 1px solid var(--text-secondary)|--border-control: 1px solid var(--line)|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--border-control: 1px solid var(--text-secondary)|--border-control: 1px solid var(--line)|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "控件边界 --border-control 线宽不是 spec 的 1px（规则 26）" \
-    'sed_i "s|--border-control: 1px solid var(--text-secondary)|--border-control: 2px solid var(--text-secondary)|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--border-control: 1px solid var(--text-secondary)|--border-control: 2px solid var(--text-secondary)|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "控件边界 --border-control 对比度 < 3:1（规则 26）" \
-    'sed_i "s|--border-control: 1px solid var(--text-secondary)|--border-control: 1px solid #9a958c|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--border-control: 1px solid var(--text-secondary)|--border-control: 1px solid #9a958c|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "--text-secondary 对比度 < 4.5:1（规则 26）" \
-    'sed_i "s|--text-secondary: #57534c|--text-secondary: #7a756d|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--text-secondary: #57534c|--text-secondary: #7a756d|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "--muted 对比度 < 3:1（规则 26）" \
-    'sed_i "s|--muted: #827d75|--muted: #a8a39a|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--muted: #827d75|--muted: #a8a39a|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "焦点环 --focus-outline 不是 spec 的 2px（规则 26）" \
-    'sed_i "s|--focus-outline: 2px solid var(--focus-color)|--focus-outline: 1px solid var(--focus-color)|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--focus-outline: 2px solid var(--focus-color)|--focus-outline: 1px solid var(--focus-color)|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "焦点环 --focus-color 未由 --ink 派生（规则 26）" \
-    'sed_i "s|--focus-color: color-mix(in srgb, var(--ink) 60%, transparent)|--focus-color: #1b1a18|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|--focus-color: color-mix(in srgb, var(--ink) 60%, transparent)|--focus-color: #1b1a18|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
   expect_fail "焦点环 --focus-outline 叠面可见度 < 3:1（规则 26）" \
-    'sed_i "s|var(--ink) 60%, transparent|var(--ink) 10%, transparent|" "$TMP/src/design/tokens.css"'
+    'sed_i "s|var(--ink) 60%, transparent|var(--ink) 10%, transparent|" "$TMP/src/design/tokens.css"' \
+    "规则 26"
 
   # —— 规则 8b：setProperty 写入的 token 必须有 CSS var() 消费者 ——
   # v0.11.4 新增：设置面板的「段首缩进」开关写入 --paragraph-indent 却零 CSS 消费者，
   # 而规则 8 的消费面把 TS 字符串字面量也算消费，故一路全绿。
   expect_fail "setProperty 写入的 token 无 CSS 消费者（规则 8b）" \
-    'printf "\nexport const probe = () => document.documentElement.style.setProperty(\"--probe-dead\", \"1\");\n" >>"$TMP/src/editor/dialect.ts"'
+    'printf "\nexport const probe = () => document.documentElement.style.setProperty(\"--probe-dead\", \"1\");\n" >>"$TMP/src/editor/dialect.ts"' \
+    "setProperty 写入的"
   expect_pass "setProperty 写入的 token 有 CSS 消费者（规则 8b）" \
     'printf "\nexport const probe = () => document.documentElement.style.setProperty(\"--probe-live\", \"1\");\n" >>"$TMP/src/editor/dialect.ts"; printf "\n:root { --probe-live: 1px; }\n.probe { width: var(--probe-live); }\n" >>"$TMP/src/design/tokens.css"'
 
@@ -2848,7 +3258,8 @@ TSX
   # 夹具树本身没有 bundledFonts.ts（规则 27 跳过）；两条夹具各写一份进去。
   # 正向夹具同时补上 --font-prose 的定义与一个 var() 消费者，避免撞上规则 8（死 token）。
   expect_fail "随包字体族名不在 --font-* 栈里（规则 27）" \
-    'printf "export const BUNDLED_FONTS = [{ family: \"Probe Serif\", file: \"p.ttf\" }];\n" >"$TMP/src/shell/bundledFonts.ts"'
+    'printf "export const BUNDLED_FONTS = [{ family: \"Probe Serif\", file: \"p.ttf\" }];\n" >"$TMP/src/shell/bundledFonts.ts"' \
+    "规则 27"
   expect_pass "随包字体族名在 --font-* 栈里（规则 27）" \
     'printf "export const BUNDLED_FONTS = [{ family: \"Probe Serif\", file: \"p.ttf\" }];\n" >"$TMP/src/shell/bundledFonts.ts"; printf "\n:root { --font-prose: \"Probe Serif\", serif; }\n.probe { font-family: var(--font-prose); }\n" >>"$TMP/src/design/tokens.css"'
 

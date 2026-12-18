@@ -56,11 +56,13 @@ PY
 # v0.6.0 S12 修：lib 必须在首次使用 evidence_version_dir 之前 source
 # （v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但 source 在其后——
 #  函数还不存在，`command not found` 后 set -e 退出；脚本此前未实跑故未暴露）。
+# v0.12.20：参数解析与脏树守卫必须早于 evidence_version_dir——否则
+#   CURRENT_MILESTONE_DIR 为空时连 --help / 显式 --out 都先 exit 2（CI 的
+#   --out "$RUNNER_TEMP/…" 步骤因此必然失败）。仅未给 --out 时才推导里程碑目录。
 # shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
-OUT="$(evidence_version_dir)"
+OUT=""
 FORCE=0
-evidence_guard_clean_tree || exit 2
 SKIP_BUILD=0
 
 usage() {
@@ -93,6 +95,13 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# 先解析参数（--help 在任何守卫/里程碑推导前生效），再跑脏树守卫；
+# 仅未显式给出 --out 时才推导当前里程碑证据目录（fail-closed 语义与错误文案不变）。
+evidence_guard_clean_tree || exit 2
+if [ -z "$OUT" ]; then
+  OUT="$(evidence_version_dir)"
+fi
 
 # 证据输出守卫（维护规则 8）：--out 指向历史/已入库证据目录时拒绝
 # 历史里程碑证据目录（docs/m1a|m1b|m2/evidence）不得覆盖（维护规则 8）；
