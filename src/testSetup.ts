@@ -1,3 +1,12 @@
+// v0.12.20：IME 组合态是模块级 wall-clock 状态（src/shared/ime.ts）——跨用例残留会让
+// 后续用例的 Esc / 快捷键被宽限窗口吞掉（实测全量跑偶发红、单跑绿）。每个用例前归零。
+import { beforeEach } from "vitest";
+import { resetImeStateForTests } from "./shared/ime";
+
+beforeEach(() => {
+  resetImeStateForTests();
+});
+
 // Vitest 全局设置：补齐 jsdom 未实现的文本度量 API。
 // CM6 的 widget 测量会调用 Range.getClientRects；jsdom 缺省实现会抛错，
 // 污染无关测试。这里返回空矩形集合，只影响纯 DOM 测试，不影响真实应用。

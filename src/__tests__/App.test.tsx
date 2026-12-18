@@ -858,13 +858,17 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.click(rail!.querySelector("[data-chrome-palette]")!);
     expect(await screen.findByLabelText("命令过滤")).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
-    // v0.12.18 B7a 复核（debt A76 ②）：Escape 是同步状态迁移（App 立刻卸载浮层），
-    // 直接断言 DOM；不再用墙钟 waitFor 等 5s 兜底。
-    expect(screen.queryByLabelText("命令过滤")).toBeNull();
+    // v0.12.20（debt A76 ②）：不再用 5s 墙钟死线；用 waitFor 默认窗口吸收 React 的
+    // 异步 flush。IME 组合态由 src/testSetup.ts 的 beforeEach 归零——否则跨用例残留的
+    // 宽限窗口会吞掉这次 Esc（实测全量跑偶发红、单跑绿）。
+    await waitFor(() => {
+      expect(screen.queryByLabelText("命令过滤")).toBeNull();
+    });
 
     fireEvent.click(rail!.querySelector("[data-chrome-export]")!);
-    // 同理：rail click 同步打开导出浮层，直接断言。
-    expect(document.getElementById("export-dialog-title")).toBeTruthy();
+    await waitFor(() => {
+      expect(document.getElementById("export-dialog-title")).toBeTruthy();
+    });
   });
 
   it("无文档时右缘导出按钮禁用并提示先打开文档", async () => {
