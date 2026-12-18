@@ -1,0 +1,370 @@
+Iris 门禁原始输出（v0.12.18 · commit 层）
+date=2026-12-17T15:19:33Z
+branch=branch-v0.12.18
+head=f3c0e79
+tree=b6fd094
+dirty=yes
+rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
+node=v26.13.0
+pnpm=12.26.0
+
+=== cargo fmt ===
+$ cargo fmt --check
+--- cargo fmt: PASS
+
+=== cargo clippy ===
+$ cargo clippy -p iris-core --locked --all-targets -- -D warnings
+    Updating `ustc` index
+warning: spurious network error (3 tries remaining): [28] Timeout was reached (Connection timed out after 30001 milliseconds)
+warning: spurious network error (3 tries remaining): [28] Timeout was reached (Operation timed out after 30000 milliseconds with 0 bytes received)
+warning: spurious network error (3 tries remaining): [28] Timeout was reached (Operation timed out after 30000 milliseconds with 0 bytes received)
+warning: spurious network error (3 tries remaining): [28] Timeout was reached (Operation timed out after 30000 milliseconds with 0 bytes received)
+warning: spurious network error (3 tries remaining): [28] Timeout was reached (Operation timed out after 30000 milliseconds with 0 bytes received)
+warning: spurious network error (3 tries remaining): [28] Timeout was reached (Operation timed out after 30000 milliseconds with 0 bytes received)
+warning: spurious network error (2 tries remaining): [28] Timeout was reached (Connection timed out after 30003 milliseconds)
+warning: spurious network error (2 tries remaining): [28] Timeout was reached (Connection timed out after 30009 milliseconds)
+warning: spurious network error (2 tries remaining): [28] Timeout was reached (Operation timed out after 30008 milliseconds with 0 bytes received)
+warning: spurious network error (2 tries remaining): [28] Timeout was reached (Operation timed out after 30008 milliseconds with 0 bytes received)
+warning: spurious network error (2 tries remaining): [28] Timeout was reached (Operation timed out after 30008 milliseconds with 0 bytes received)
+warning: spurious network error (2 tries remaining): [28] Timeout was reached (Operation timed out after 30008 milliseconds with 0 bytes received)
+warning: spurious network error (1 try remaining): [28] Timeout was reached (Connection timed out after 30011 milliseconds)
+warning: spurious network error (1 try remaining): [28] Timeout was reached (Connection timed out after 30002 milliseconds)
+warning: spurious network error (1 try remaining): [28] Timeout was reached (Operation timed out after 30001 milliseconds with 0 bytes received)
+warning: spurious network error (1 try remaining): [28] Timeout was reached (Operation timed out after 30001 milliseconds with 0 bytes received)
+warning: spurious network error (1 try remaining): [28] Timeout was reached (Operation timed out after 30001 milliseconds with 0 bytes received)
+warning: spurious network error (1 try remaining): [28] Timeout was reached (Operation timed out after 30001 milliseconds with 0 bytes received)
+error: failed to get `blake3` as a dependency of package `iris-core v0.12.18 (D:\Iris\crates\iris-core)`
+
+Caused by:
+  failed to query replaced source registry `crates-io`
+
+Caused by:
+  download of bl/ak/blake3 failed
+
+Caused by:
+  failed to download from `https://mirrors.ustc.edu.cn/crates.io-index/bl/ak/blake3`
+
+Caused by:
+  [28] Timeout was reached (Connection timed out after 30001 milliseconds)
+--- cargo clippy: FAIL (exit 101)
+
+=== pnpm install ===
+$ pnpm install --frozen-lockfile
+
+✓ Lockfile passes supply-chain policies
+· Lockfile is up to date, resolution step is skipped
+
+Done in 44ms using pnpm v12.26.0
+--- pnpm install: PASS
+
+=== check-version 自检 ===
+$ bash /d/Iris/scripts/check-version.sh --self-test
+自检通过：五处一致 + 显式期望版本（pass）
+自检通过：非版本分支回退 Cargo（pass）
+自检通过：main 分支回退 Cargo（pass）
+自检通过：版本分支 branch-v1.2.3 与配置不符（fail）
+自检通过：版本分支 branch-v1.2.3 与配置一致（pass）
+自检通过：旧式裸分支名 v1.2.3 硬失败（不回退 Cargo）（fail）
+自检通过：CI GITHUB_REF_NAME=branch-v1.2.3 推导（pass）
+自检通过：CI GITHUB_HEAD_REF=branch-v1.2.3 推导（pass）
+自检通过：CI tag 事件回退 Cargo（不推导裸名）（pass）
+自检通过：CI 环境变量污染下自检仍通过（回归）
+自检通过：显式期望版本不符（fail）
+自检通过：AGENTS.md 当前版本漂移（fail）
+自检通过：AGENTS.md 缺当前版本行（fail）
+自检通过：Cargo.lock iris-core 版本漂移（fail）
+自检通过：Cargo.lock 缺 iris-core（fail）
+自检通过：Cargo.lock iris-app 版本漂移（fail）
+自检通过：Cargo.lock 缺 iris-app（fail）
+版本一致性脚本自检全部通过
+--- check-version 自检: PASS
+
+=== check-version ===
+$ bash /d/Iris/scripts/check-version.sh 0.12.18
+版本一致：0.12.18（期望来源：参数；cargo/package.json/tauri.conf.json/AGENTS.md/Cargo.lock[iris-core iris-app] 全部同步）
+--- check-version: PASS
+
+=== pnpm typecheck ===
+$ pnpm typecheck
+$ tsc --noEmit
+--- pnpm typecheck: PASS
+
+=== pnpm lint ===
+$ pnpm lint
+$ eslint .
+
+D:\Iris\src\App.tsx
+   527:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                                     react-hooks/exhaustive-deps
+   551:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                                     react-hooks/exhaustive-deps
+   850:6  warning  React Hook useEffect has missing dependencies: 'commitEditorText', 'docSession', 'scheduleRefresh', and 'setToast'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+   861:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+   909:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+   959:5  warning  React Hook useCallback has missing dependencies: 'commitEditorText', 'docSession', 'setNav', and 'setToast'. Either include them or remove the dependency array         react-hooks/exhaustive-deps
+   974:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                                           react-hooks/exhaustive-deps
+  1043:5  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                                         react-hooks/exhaustive-deps
+  1094:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  1146:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                                           react-hooks/exhaustive-deps
+  1177:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                                           react-hooks/exhaustive-deps
+  1188:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                                           react-hooks/exhaustive-deps
+  1253:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  1296:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  1323:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                                             react-hooks/exhaustive-deps
+  1371:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                                             react-hooks/exhaustive-deps
+  1440:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  1454:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  1512:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array                         react-hooks/exhaustive-deps
+  1556:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  1627:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  1665:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  1698:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                                           react-hooks/exhaustive-deps
+  1720:5  warning  React Hook useCallback has a missing dependency: 'panel'. Either include it or remove the dependency array                                                              react-hooks/exhaustive-deps
+  1737:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                                     react-hooks/exhaustive-deps
+  1971:6  warning  React Hook useEffect has a missing dependency: 'updateAppearance'. Either include it or remove the dependency array                                                     react-hooks/exhaustive-deps
+  2011:6  warning  React Hook useCallback has missing dependencies: 'commitEditorText' and 'docSession'. Either include them or remove the dependency array                                react-hooks/exhaustive-deps
+  2079:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  2151:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array                         react-hooks/exhaustive-deps
+  2190:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  2250:5  warning  React Hook useCallback has missing dependencies: 'commitEditorText', 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2278:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  2319:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  2333:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                                     react-hooks/exhaustive-deps
+  2339:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                                     react-hooks/exhaustive-deps
+  2346:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                                     react-hooks/exhaustive-deps
+  2358:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                                           react-hooks/exhaustive-deps
+  2393:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  2414:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  2432:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                                           react-hooks/exhaustive-deps
+  2608:6  warning  React Hook useEffect has missing dependencies: 'docSession.ref' and 'runCommand'. Either include them or remove the dependency array                                    react-hooks/exhaustive-deps
+  2628:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                                       react-hooks/exhaustive-deps
+  2693:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                                       react-hooks/exhaustive-deps
+  2756:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                                             react-hooks/exhaustive-deps
+
+D:\Iris\src\editor\DocEditor.tsx
+  697:6  warning  React Hook useEffect has missing dependencies: 'danglingLinks', 'docPath', 'headingNumbering', 'invalidLinks', 'linkViews', 'missingAssets', 'preserveRaw', 'readOnly', 'sourceMode', and 'text'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+
+✖ 45 problems (0 errors, 45 warnings)
+
+--- pnpm lint: PASS
+
+=== 证据写入守卫 自检 ===
+$ bash /d/Iris/scripts/check-evidence-writes.sh --self-test
+自检通过：写死历史证据路径被拦截（含 .mjs）
+自检通过：规则 2 写死具体版本的 m3 证据目录被拦截
+自检通过：守卫形态、版本推导与注释放行
+证据写入门禁自检全部通过
+--- 证据写入守卫 自检: PASS
+
+=== 证据写入守卫 ===
+$ bash /d/Iris/scripts/check-evidence-writes.sh
+证据写入检查通过（无脚本写死历史里程碑证据目录，也无写死具体版本的里程碑证据目录；扫描面含 src / crates / src-tauri / .github）
+--- 证据写入守卫: PASS
+
+=== check-boundaries 自检 ===
+$ bash /d/Iris/scripts/check-boundaries.sh --self-test
+自检通过：R1 ipc 外 invoke( 被正确拦截
+自检通过：R1 ipc 内 invoke( 放行正确
+自检通过：R2 plugin-fs 导入 被正确拦截
+自检通过：R2 node:* 导入 被正确拦截
+自检通过：R3 fetch( 被正确拦截
+自检通过：R3 XMLHttpRequest 被正确拦截
+自检通过：R3 WebSocket 被正确拦截
+自检通过：R4 平台 API 未登记 被正确拦截
+自检通过：R4 文件系统路径 API 未登记 被正确拦截
+自检通过：R4 已登记入口放行 放行正确
+自检通过：R4 api/core 未登记被拦截 被正确拦截
+自检通过：R4 api/event 未登记被拦截 被正确拦截
+自检通过：R4 ipc/commands.ts 登记放行 放行正确
+自检通过：R4 动态 import 平台 API 未登记被拦截 被正确拦截
+自检通过：R5 内核网络客户端被正确拦截
+自检通过：R5 干净内核放行正确
+自检通过：R6 未登记的跨层 import 被正确拦截
+自检通过：R6 已登记条目放行 放行正确
+自检通过：R6 shell→editor 未登记 被正确拦截
+自检通过：R6 单引号未登记跨层 import 被正确拦截
+自检通过：R6 动态 import 未登记跨层 import 被正确拦截
+自检通过：R6 re-export 未登记跨层 import 被正确拦截
+自检通过：R6 未登记的类型 import 被正确拦截
+自检通过：R6 已登记的类型 import 放行 放行正确
+自检通过：R6 值 import 不得命中类型登记表 被正确拦截
+自检通过：R7 未登记的语法识别入口 被正确拦截
+自检通过：R7 旧白名单已清零（typography 再 parse 失败） 被正确拦截
+自检通过：R7 editorModel 不得成为第二解析入口 被正确拦截
+自检通过：R7 syntaxTree 未登记 被正确拦截
+自检通过：R7 测试文件豁免 放行正确
+自检通过：R7 ensureSyntaxTree 未登记 被正确拦截
+自检通过：R7 同名不同目录不得放行 被正确拦截
+自检通过：R7 IR 构建器 parse 放行 放行正确
+自检通过：R7 旧白名单外新增装饰层 parse 被正确拦截
+自检通过：R7 第二个构建器路径不得放行 被正确拦截
+自检通过：R7 构建器同名不同目录不得放行 被正确拦截
+自检通过：R7 IR 构建器 ensureSyntaxTree 放行 放行正确
+自检通过：R7 构建器登记不算白名单扩项
+自检通过：R7 markdownParser 导入点 / 别名写法被拦截 被正确拦截
+自检通过：R7 注释里的 gfmParser 不算违规 放行正确
+自检通过：R7 定义处（markdownParser.ts）放行 放行正确
+自检通过：R7 类型导入 ir.ts 放行 放行正确
+自检通过：R7 白名单扩项被正确拦截
+自检通过：R7 携带构建器的白名单扩项被正确拦截
+自检通过：R8 测试钩子 invoke 逃出 testHooks 被正确拦截
+自检通过：R8 别名写法被拦截 被正确拦截
+自检通过：R8 跨行写法被拦截 被正确拦截
+自检通过：R8 testHooks 内 test_config 放行 放行正确
+自检通过：R8 testHooks 内 test_marker 放行 放行正确
+自检通过：干净目录 放行正确
+自检通过：空格文件名放行 放行正确
+自检通过：空格文件名违规拦截 被正确拦截
+自检通过：S4 features/shell 目录 invoke 拦截 被正确拦截
+边界脚本自检全部通过
+--- check-boundaries 自检: PASS
+
+=== check-boundaries ===
+$ bash /d/Iris/scripts/check-boundaries.sh
+边界检查通过（/d/Iris/src）
+边界检查通过（/d/Iris/crates/iris-core/src：R5 内核零网络）
+--- check-boundaries: PASS
+
+=== check-doc-links 自检 ===
+$ bash /d/Iris/scripts/check-doc-links.sh --self-test
+自检通过：有效链接放行
+自检失败：断链被放行
+--- check-doc-links 自检: FAIL (exit 1)
+
+=== check-doc-links ===
+$ bash /d/Iris/scripts/check-doc-links.sh
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+--- check-doc-links: FAIL (exit 49)
+
+=== check-doc-sync 自检 ===
+$ bash /d/Iris/scripts/check-doc-sync.sh --self-test
+自检通过：一致状态放行（含历史里程碑旧 spec 版本）（pass）
+自检通过：入口文档 spec 版本号过期被拦截（fail）
+自检通过：当前里程碑 README spec 版本号过期被拦截（fail）
+自检通过：当前里程碑 plan spec 版本号过期被拦截（fail）
+自检通过：当前里程碑 plan 契约行 spec 版本过期被拦截（fail）
+自检通过：规则 6a 当前里程碑 acceptance.md 契约指针行过期被拦截（fail）
+自检通过：规则 6a design/README.md 契约指针行过期被拦截（fail）
+自检通过：规则 6a 历史里程碑 acceptance.md 旧 spec 版本放行（pass）
+自检通过：规则 1/1b/6a 历史里程碑 README 旧 spec 版本放行（pass）
+自检通过：规则 6a 历史里程碑 m3c acceptance.md 旧 spec 版本放行（pass）
+自检通过：规则 1/1b/6a 历史里程碑 m3c README 旧 spec 版本放行（pass）
+自检通过：规则 6b 引用块 spec 版本声明过期被拦截（fail）
+自检通过：规则 6b 表格行 spec 版本声明过期被拦截（fail）
+自检通过：规则 6b 历史步骤记录 bullet 放行（pass）
+自检通过：根 README「S0 施工中」被拦截（fail）
+自检通过：当前里程碑 README「分支待从 main 新建」被拦截（fail）
+自检通过：当前里程碑 plan「待评审确认」被拦截（fail）
+自检通过：docs/platforms.md「规划完成，待分步施工文档评审」被拦截（fail）
+自检通过：规则 2 历史里程碑过期措辞放行（pass）
+自检通过：规则 2 历史里程碑 m3c 过期措辞放行（pass）
+自检通过：规则 5 已合入分支写成活分支（fail）
+自检通过：规则 5 已合入分支（branch- 前缀）写成活分支（fail）
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+自检通过：规则 7 一致态放行
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+自检失败：规则 7 可见性漂移未被拦截
+--- check-doc-sync 自检: FAIL (exit 1)
+
+=== check-doc-sync ===
+$ bash /d/Iris/scripts/check-doc-sync.sh
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+--- check-doc-sync: FAIL (exit 1)
+
+=== 设计一致性检查 自检 ===
+$ bash /d/Iris/scripts/check-design-consistency.sh --self-test
+== 设计一致性检查自检
+  ✗ 一致态应当通过却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ mermaid 兜底值漂移 被拦下
+  ✓ 未登记断点 被拦下
+  ✓ 字面量 font-size 被拦下
+  ✓ 字面量 padding 被拦下
+  ✓ 字面量 border-radius 被拦下
+  ✓ 未定义的自定义属性 被拦下
+  ✓ --muted 作文字色 被拦下
+  ✓ 热区 < 24×24 被拦下
+  ✓ 发丝类字面量 outline: 2px（HAIRLINE_PROPS 此前是死代码） 被拦下
+  ✓ 发丝类字面量 border-left: 3px 被拦下
+  ✓ 负 px 字面量 margin: -4px（PX_RE 负向先行漏检） 被拦下
+  ✓ TS 侧引用未定义的自定义属性（规则 4 此前只扫 CSS） 被拦下
+  ✓ 死 token（定义但零消费） 被拦下
+  ✓ 标记与注释染色不可区分（规则 13） 被拦下
+  ✓ 标记色为派生值（规则 13） 被拦下
+  ✓ 存量债清单腐化（条目已失效） 被拦下
+  ✓ 未用组件的 14×14 图标按钮（组件豁免只覆盖 size="icon"） 被拦下
+  ✓ 相邻面差 < 1.2:1（规则 14） 被拦下
+  ✓ hover 可见度 < 1.15:1（规则 15） 被拦下
+  ✓ 字号 token < 12px（规则 17） 被拦下
+  ✓ 状态 token 派生自 --accent（规则 18） 被拦下
+  ✓ 外壳结构线用 --line（规则 16） 被拦下
+  ✗ 数据表格行发丝线放行（规则 16 白名单）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ 外壳结构线用 --hairline（规则 16 漏洞①：原正则不匹配 --hairline） 被拦下
+  ✗ 区域线白名单放行（规则 16）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ 区域线用更重的线（规则 16：区域线必须 --hairline） 被拦下
+  ✓ background 画外壳线（规则 16 漏洞②） 被拦下
+  ✗ 树父子引导竖线放行（规则 16）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ 字面色值 1px 边框（规则 16 漏洞③） 被拦下
+  ✓ 边框字面量 1px solid var(--hairline)（规则 9） 被拦下
+  ✓ 字面量 font-weight（规则 10） 被拦下
+  ✓ 字面量 line-height（规则 11） 被拦下
+  ✓ 字面量控件高 28px（规则 12） 被拦下
+  ✗ line-height 0 / 1 豁免（规则 11）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✗ 1px dashed 落区虚线放行（规则 9 只管 1px solid；规则 16 白名单含 .emptyColumn）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ 白名单外的 1px dashed（规则 16：虚线不是结构线，但位置仍受约束） 被拦下
+  ✓ border-*-color 在 2px 基线边框上画结构线（规则 16b） 被拦下
+  ✓ 纸面 hover 用 --hover（规则 22） 被拦下
+  ✓ 纸面选中用 --raised（规则 22） 被拦下
+  ✓ TS 侧纸面用 --raised（规则 22 TS） 被拦下
+  ✓ tokens.css 之外定义全局 token（规则 4b） 被拦下
+  ✗ 1px 控件边框换色放行（规则 16b 只判 ≥2px 结构线）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✗ 外壳 hover 放行（规则 22 白名单）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✗ 组件局部变量放行（规则 4b 只判 :root/html/body）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ border 简写只给颜色（规则 19） 被拦下
+  ✗ border 简写 token 放行（规则 19）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ TS border 简写只给颜色（规则 19） 被拦下
+  ✓ 侧栏缺省宽度与 token 不一致（规则 20） 被拦下
+  ✓ 设计资产引用不存在的 token（规则 21） 被拦下
+  ✓ 设计资产出现 <12px 字号（规则 21） 被拦下
+  ✓ mockup 断点不在 spec 三档内（规则 21） 被拦下
+  ✗ 演示页自身 --page- 前缀 token 放行（规则 21）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✗ 发丝线 1px / -1px 放行（边框走 --border，负向发丝线仍豁免）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✗ 存量债具名豁免放行：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ CALLOUT_TYPES 漂移（规则 24：dialect.ts 与 parser.rs 不一致） 被拦下
+  ✗ CALLOUT_TYPES 一致态放行（规则 24）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ 字号 token 值漂移（规则 26：--fs-13 不是 13px） 被拦下
+  ✗ spec §3.5 值一致态放行（规则 26）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ setProperty 写入的 token 无 CSS 消费者（规则 8b） 被拦下
+  ✗ setProperty 写入的 token 有 CSS 消费者（规则 8b）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+  ✓ 随包字体族名不在 --font-* 栈里（规则 27） 被拦下
+  ✗ 随包字体族名在 --font-* 栈里（规则 27）：应当放行却失败
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+设计一致性检查自检失败
+--- 设计一致性检查 自检: FAIL (exit 1)
+
+=== 设计一致性检查 ===
+$ bash /d/Iris/scripts/check-design-consistency.sh
+== 设计一致性检查
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+--- 设计一致性检查: FAIL (exit 49)
+
+=== git diff --check ===
+$ git -C /d/Iris diff --check
+--- git diff --check: PASS
+
+=== 汇总 ===
+failed=1 skipped=0
+ok=failed

@@ -33,10 +33,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAILED=0
 
 # 当前里程碑目录（相对仓库根）。里程碑收口后改为下一个，**不要**把历史里程碑加回来。
-# v0.12.20：M5.5 收口，M5 档案已按维护规则 8 删除；当前无活跃里程碑。
+# v0.12.20（reopen）：M5.5 的删档前置条件（DoD「文档/门禁全绿」）此前不成立——
+# commit 层两个门禁脚本在 macOS bash 3.2 下无法解析、CI 三条分支全红、behavior 与
+# 视觉回归未跑。docs/m5 已恢复，验收与修复进行中；全绿后再按维护规则 8 删除并置空。
 # 空字符串即「无里程碑」fail-closed 模式：仍校验入口文档与通用规则，但
 # 若 docs/m* 阶段目录残留则判失败，且不允许把空值当作根目录（见 check()）。
-CURRENT_MILESTONE_DIR=""
+CURRENT_MILESTONE_DIR="docs/m5"
 
 usage() {
   cat <<'EOF'

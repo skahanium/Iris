@@ -1,0 +1,1026 @@
+Iris 门禁原始输出（v0.12.8 · commit 层）
+date=2026-12-15T09:47:28Z
+branch=branch-v0.12.8
+head=4e8661f
+tree=ceb742a
+dirty=no
+rustc=rustc 1.94.0 (4a4ef493e 2026-03-02)
+node=v26.15.0
+pnpm=12.26.0
+
+=== cargo fmt ===
+$ cargo fmt --check
+--- cargo fmt: PASS
+
+=== cargo clippy ===
+$ cargo clippy -p iris-core --locked --all-targets -- -D warnings
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded approx v0.5.1
+  Downloaded hayro-jbig2 v0.3.1
+  Downloaded simplecss v0.2.2
+  Downloaded proc-macro-hack v0.5.20+deprecated
+  Downloaded zerofrom-derive v0.1.8
+  Downloaded percent-encoding v2.3.2
+  Downloaded polycool v0.4.0
+  Downloaded linebender_resource_handle v0.1.1
+  Downloaded krilla-svg v0.8.1
+  Downloaded num-conv v0.2.2
+  Downloaded num-integer v0.1.47
+  Downloaded num-traits v0.2.19
+  Downloaded miniz_oxide v0.8.9
+  Downloaded miniz_oxide v0.9.1
+  Downloaded portable-atomic v1.15.0
+  Downloaded idna v1.1.0
+  Downloaded num-bigint v0.4.8
+  Downloaded kurbo v0.13.1
+  Downloaded zlib-rs v0.6.9
+  Downloaded objc2-core-foundation v0.3.2
+  Downloaded notify v9.0.0
+  Downloaded hayro-interpret v0.7.0
+  Downloaded memchr-n v0.1.10
+  Downloaded typst-library v0.15.1
+  Downloaded image v0.25.10
+  Downloaded regex-syntax v0.8.12
+  Downloaded icu_collator_data v2.4.0
+  Downloaded hayagriva v0.10.1
+  Downloaded fearless_simd v1.3.0
+  Downloaded object v0.39.1
+  Downloaded comrak v1.2.0
+  Downloaded moxcms v0.8.1
+  Downloaded wasmi v1.1.0
+  Downloaded syntect v5.3.0
+  Downloaded read-fonts v0.39.2
+  Downloaded icu_normalizer v2.4.0
+  Downloaded palette v0.7.7
+  Downloaded quick-xml v0.42.0
+  Downloaded regex-automata v0.4.19
+  Downloaded quick-xml v0.38.4
+  Downloaded zerocopy v0.8.66
+  Downloaded krilla v0.8.2
+  Downloaded icu_properties_data v2.4.0
+  Downloaded pic-scale v0.7.14
+  Downloaded wasmparser v0.239.0
+  Downloaded libm v0.2.16
+  Downloaded regex v1.13.2
+  Downloaded hypher v0.1.8
+  Downloaded icu_properties v2.4.0
+  Downloaded csv v1.4.0
+  Downloaded rayon v1.12.0
+  Downloaded write-fonts v0.48.1
+  Downloaded tracing v0.1.44
+  Downloaded libc v0.2.191
+  Downloaded hayro-cmap v0.1.1
+  Downloaded memchr v2.8.3
+  Downloaded pxfm v0.1.30
+  Downloaded indexmap v2.14.2
+  Downloaded memmap2 v0.9.12
+  Downloaded log v0.4.35
+  Downloaded litemap v0.8.3
+  Downloaded lipsum v0.9.1
+  Downloaded image-webp v0.2.5
+  Downloaded zune-jpeg v0.5.15
+  Downloaded rand v0.8.8
+  Downloaded objc2-core-services v0.3.2
+  Downloaded fearless_simd v0.4.1
+  Downloaded icu_collator v2.4.1
+  Downloaded notify-types v2.3.1
+  Downloaded lock_api v0.4.14
+  Downloaded kamadak-exif v0.6.2
+  Downloaded icu_provider v2.4.0
+  Downloaded icu_normalizer_data v2.4.0
+  Downloaded icu_locale_core v2.4.0
+  Downloaded resvg v0.47.0
+  Downloaded png v0.18.1
+  Downloaded mutate_once v0.1.2
+  Downloaded linked-hash-map v0.5.6
+  Downloaded icu_locale v2.4.0
+  Downloaded wasmi_core v1.1.0
+  Downloaded rayon-core v1.13.0
+  Downloaded winnow v0.5.40
+  Downloaded syn v2.0.119
+  Downloaded blake3 v1.8.7
+  Downloaded itoa v1.0.19
+  Downloaded infer v0.19.0
+  Downloaded imagesize v0.14.0
+  Downloaded icu_provider_blob v2.4.0
+  Downloaded icu_locale_fallback v2.4.0
+  Downloaded zune-core v0.5.4
+  Downloaded zmij v1.0.23
+  Downloaded zerovec-derive v0.11.7
+  Downloaded wasmi_ir v1.1.0
+  Downloaded wasmi_collections v1.1.0
+  Downloaded walkdir v2.5.1
+  Downloaded rgb v0.8.53
+  Downloaded rand_core v0.6.4
+  Downloaded quote v1.0.47
+  Downloaded psm v0.1.32
+  Downloaded zerocopy-derive v0.8.66
+  Downloaded hashbrown v0.17.2
+  Downloaded cc v1.11.3
+  Downloaded lazy_static v1.5.1
+  Downloaded idna_adapter v1.2.2
+  Downloaded ident_case v1.0.1
+  Downloaded icu_locale_fallback_data v2.4.0
+  Downloaded icu_locale_data v2.4.0
+  Downloaded rand_chacha v0.3.1
+  Downloaded quick-error v2.0.1
+  Downloaded pdf-writer v0.15.0
+  Downloaded phf_generator v0.14.0
+  Downloaded tiny-skia v0.12.0
+  Downloaded time v0.3.55
+  Downloaded fancy-regex v0.16.2
+  Downloaded pkg-config v0.3.34
+  Downloaded pin-project-lite v0.2.18
+  Downloaded pico-args v0.5.0
+  Downloaded phf_shared v0.14.0
+  Downloaded phf_shared v0.13.1
+  Downloaded phf_macros v0.13.1
+  Downloaded phf_generator v0.13.1
+  Downloaded phf_codegen v0.14.0
+  Downloaded phf v0.14.0
+  Downloaded phf v0.13.1
+  Downloaded peniko v0.6.1
+  Downloaded paste v1.0.15
+  Downloaded parking_lot_core v0.9.12
+  Downloaded parking_lot v0.12.5
+  Downloaded palette_math v0.7.7
+  Downloaded palette_derive v0.7.7
+  Downloaded once_cell v1.21.4
+  Downloaded zerovec v0.11.9
+  Downloaded zerotrie v0.2.5
+  Downloaded prettyplease v0.3.0
+  Downloaded vello_cpu v0.0.8
+  Downloaded vello_common v0.0.9
+  Downloaded vello_common v0.0.8
+  Downloaded vcpkg v0.2.15
+  Downloaded usvg v0.47.0
+  Downloaded url v2.5.9
+  Downloaded unicode-segmentation v1.13.3
+  Downloaded unicode-normalization v0.1.26
+  Downloaded typst-syntax v0.15.1
+  Downloaded typst-layout v0.15.1
+  Downloaded typst-html v0.15.1
+  Downloaded toml_edit v0.20.2
+  Downloaded syn v3.0.10
+  Downloaded hayro-syntax v0.7.2
+  Downloaded hayro-jpeg2000 v0.3.5
+  Downloaded fontdb v0.23.0
+  Downloaded flate2 v1.1.11
+  Downloaded finl_unicode v1.5.1
+  Downloaded euclid v0.22.14
+  Downloaded bon-macros v3.10.3
+  Downloaded biblatex v0.12.0
+  Downloaded yoke v0.8.4
+  Downloaded libsqlite3-sys v0.40.0
+  Downloaded yaml-rust v0.4.5
+  Downloaded xxhash-rust v0.8.21
+  Downloaded xmp-writer v0.3.3
+  Downloaded writeable v0.6.4
+  Downloaded weezl v0.1.12
+  Downloaded proc-macro2 v1.0.107
+  Downloaded ppv-lite86 v0.2.21
+  Downloaded postcard v1.2.0
+  Downloaded plist v1.10.4
+  Downloaded unsafe-libyaml v0.2.11
+  Downloaded unicode-script v0.5.9
+  Downloaded unicode-properties v0.1.5
+  Downloaded unicode-ident v1.0.27
+  Downloaded typst-eval v0.15.1
+  Downloaded two-face v0.4.5
+  Downloaded ts-rs v10.1.0
+  Downloaded tracing-core v0.1.36
+  Downloaded tracing-attributes v0.1.31
+  Downloaded toml v0.8.2
+  Downloaded icu_segmenter_data v2.4.0
+  Downloaded tinyvec v1.13.3
+  Downloaded tiny-skia-path v0.12.0
+  Downloaded time-macros v0.2.32
+  Downloaded thiserror v2.0.21
+  Downloaded termcolor v1.4.1
+  Downloaded siphasher v1.0.4
+  Downloaded serde_derive v1.0.229
+  Downloaded serde_core v1.0.229
+  Downloaded glifo v0.1.1
+  Downloaded entities v1.0.1
+  Downloaded crc32fast v1.5.6
+  Downloaded constant_time_eq v0.4.2
+  Downloaded color v0.3.3
+  Downloaded citationberg v0.7.0
+  Downloaded bon v3.10.3
+  Downloaded bitflags v2.13.2
+  Downloaded base64 v0.23.1
+  Downloaded base64 v0.22.1
+  Downloaded arrayvec v0.7.8
+  Downloaded ar_archive_writer v0.5.5
+  Downloaded zerofrom v0.1.8
+  Downloaded yoke-derive v0.8.4
+  Downloaded xmlwriter v0.1.0
+  Downloaded write16 v1.0.0
+  Downloaded version_check v0.9.5
+  Downloaded utf_types v1.0.0
+  Downloaded utf8_iter v1.1.0
+  Downloaded utf16_iter v1.1.0
+  Downloaded unscanny v0.1.0
+  Downloaded unicode-vo v0.1.0
+  Downloaded unicode-ccc v0.4.0
+  Downloaded unicode-bidi v0.3.18
+  Downloaded unic-langid-macros v0.9.6
+  Downloaded typst-utils v0.15.1
+  Downloaded typst-svg v0.15.1
+  Downloaded typst-realize v0.15.1
+  Downloaded typst-macros v0.15.1
+  Downloaded typst v0.15.1
+  Downloaded typed-arena v2.0.2
+  Downloaded tinystr v0.8.5
+  Downloaded time-core v0.1.9
+  Downloaded thin-vec v0.2.21
+  Downloaded synstructure v0.14.0
+  Downloaded svgtypes v0.16.2
+  Downloaded subsetter v0.2.6
+  Downloaded strum v0.27.2
+  Downloaded strsim v0.11.1
+  Downloaded strict-num v0.1.1
+  Downloaded stacker v0.1.25
+  Downloaded hayro v0.7.1
+  Downloaded hashlink v0.12.2
+  Downloaded guillotiere v0.7.0
+  Downloaded font-types v0.11.3
+  Downloaded foldhash v0.2.0
+  Downloaded find-msvc-tools v0.1.15
+  Downloaded fdeflate v0.3.7
+  Downloaded displaydoc v0.2.7
+  Downloaded data-url v0.3.2
+  Downloaded darling v0.24.1
+  Downloaded comemo-macros v0.5.1
+  Downloaded ciborium-ll v0.2.2
+  Downloaded ciborium-io v0.2.2
+  Downloaded bytemuck_derive v1.12.1
+  Downloaded bytemuck v1.25.2
+  Downloaded bit-vec v0.8.0
+  Downloaded bit-set v0.8.0
+  Downloaded bincode v1.3.3
+  Downloaded powerfmt v0.2.1
+  Downloaded potential_utf v0.1.6
+  Downloaded unicode-math-class v0.1.0
+  Downloaded icu_segmenter v2.4.0
+  Downloaded unicode-bidi-mirroring v0.4.0
+  Downloaded unic-langid-macros-impl v0.9.6
+  Downloaded unic-langid-impl v0.9.6
+  Downloaded unic-langid v0.9.6
+  Downloaded typst-timing v0.15.1
+  Downloaded typst-pdf v0.15.1
+  Downloaded ttf-parser v0.25.1
+  Downloaded ts-rs-macros v10.1.0
+  Downloaded toml_datetime v0.6.3
+  Downloaded thiserror-impl v2.0.21
+  Downloaded strum_macros v0.27.2
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded spin v0.9.9
+  Downloaded smallvec v1.16.6
+  Downloaded slotmap v1.1.1
+  Downloaded slab v0.4.12
+  Downloaded skrifa v0.42.1
+  Downloaded simd-adler32 v0.3.10
+  Downloaded shlex v2.0.1
+  Downloaded serde_yaml v0.9.34+deprecated
+  Downloaded serde_spanned v0.6.9
+  Downloaded serde_path_to_error v0.1.20
+  Downloaded serde_json v1.0.154
+  Downloaded serde v1.0.229
+  Downloaded semver v1.0.28
+  Downloaded scopeguard v1.2.0
+  Downloaded ryu v1.0.23
+  Downloaded rustybuzz v0.20.1
+  Downloaded rustc-hash v2.1.3
+  Downloaded rust_decimal v1.43.0
+  Downloaded rusqlite v0.43.0
+  Downloaded roxmltree v0.21.2
+  Downloaded roman-numerals-rs v3.1.0
+  Downloaded icu_collections v2.4.0
+  Downloaded heck v0.5.0
+  Downloaded hayro-write v0.7.0
+  Downloaded hayro-svg v0.7.0
+  Downloaded hayro-postscript v0.2.0
+  Downloaded hayro-ccitt v0.3.0
+  Downloaded gif v0.14.2
+  Downloaded form_urlencoded v1.2.3
+  Downloaded fearless_simd_macros v0.1.0
+  Downloaded fastrand v2.5.0
+  Downloaded fallible-iterator v0.3.0
+  Downloaded equivalent v1.0.3
+  Downloaded enum-ordinalize-derive v4.4.2
+  Downloaded darling_macro v0.24.1
+  Downloaded csv-core v0.1.13
+  Downloaded crossbeam-deque v0.8.8
+  Downloaded color_quant v1.1.0
+  Downloaded cobs v0.3.0
+  Downloaded ciborium v0.2.2
+  Downloaded cfg-if v1.0.5
+  Downloaded caseless v0.2.2
+  Downloaded by_address v1.2.1
+  Downloaded bumpalo v3.20.4
+  Downloaded autocfg v1.5.1
+  Downloaded arrayref v0.3.9
+  Downloaded same-file v1.0.6
+  Downloaded glidesort v0.1.2
+  Downloaded fnv v1.0.7
+  Downloaded float-cmp v0.9.0
+  Downloaded fallible-streaming-iterator v0.1.9
+  Downloaded enum-ordinalize v4.4.2
+  Downloaded either v1.19.0
+  Downloaded deranged v0.5.9
+  Downloaded crossbeam-utils v0.8.23
+  Downloaded crossbeam-epoch v0.9.21
+  Downloaded core_maths v0.1.1
+  Downloaded comemo v0.5.1
+  Downloaded codex v0.3.0
+  Downloaded chinese-variant v1.1.6
+  Downloaded chinese-number v0.7.8
+  Downloaded aho-corasick v1.1.5
+  Downloaded adler2 v2.0.1
+  Downloaded hayro-ccitt v0.4.0
+  Downloaded half v2.7.1
+  Downloaded ecow v0.2.6
+  Downloaded darling_core v0.24.1
+  Downloaded byteorder-lite v0.1.0
+  Downloaded az v1.3.0
+  Downloaded typst-assets v0.15.1
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+    Checking smallvec v1.16.6
+    Checking cfg-if v1.0.5
+    Checking stable_deref_trait v1.2.1
+   Compiling autocfg v1.5.1
+   Compiling num-traits v0.2.19
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+    Checking memchr v2.8.3
+    Checking bitflags v2.13.2
+   Compiling thiserror v2.0.21
+   Compiling crossbeam-utils v0.8.23
+    Checking simd-adler32 v0.3.10
+   Compiling crc32fast v1.5.6
+    Checking foldhash v0.2.0
+    Checking adler2 v2.0.1
+   Compiling crossbeam-epoch v0.9.21
+    Checking hashbrown v0.17.2
+   Compiling synstructure v0.14.0
+   Compiling libm v0.2.16
+    Checking arrayvec v0.7.8
+   Compiling crossbeam-deque v0.8.8
+   Compiling serde_derive v1.0.229
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling displaydoc v0.2.7
+    Checking zerofrom v0.1.8
+    Checking yoke v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling bytemuck_derive v1.12.1
+   Compiling thiserror-impl v2.0.21
+    Checking bytemuck v1.25.2
+    Checking zerovec v0.11.9
+    Checking miniz_oxide v0.9.1
+    Checking zlib-rs v0.6.9
+    Checking tinystr v0.8.5
+   Compiling rayon-core v1.13.0
+   Compiling libc v0.2.191
+    Checking siphasher v1.0.4
+    Checking flate2 v1.1.11
+    Checking writeable v0.6.4
+    Checking either v1.19.0
+    Checking polycool v0.4.0
+    Checking rayon v1.12.0
+    Checking litemap v0.8.3
+    Checking itoa v1.0.19
+    Checking log v0.4.35
+    Checking kurbo v0.13.1
+    Checking cobs v0.3.0
+    Checking equivalent v1.0.3
+    Checking postcard v1.2.0
+    Checking icu_locale_core v2.4.0
+    Checking zerotrie v0.2.5
+    Checking indexmap v2.14.2
+    Checking rustc-hash v2.1.3
+    Checking utf_types v1.0.0
+    Checking potential_utf v0.1.6
+    Checking icu_provider v2.4.0
+   Compiling fastrand v2.5.0
+    Checking utf8_iter v1.1.0
+    Checking miniz_oxide v0.8.9
+    Checking fdeflate v0.3.7
+    Checking fearless_simd v0.4.1
+    Checking fearless_simd v1.3.0
+    Checking zune-core v0.5.4
+    Checking zune-jpeg v0.5.15
+    Checking png v0.18.1
+    Checking icu_collections v2.4.0
+   Compiling zerocopy v0.8.66
+    Checking tinyvec v1.13.3
+    Checking core_maths v0.1.1
+   Compiling zerocopy-derive v0.8.66
+   Compiling find-msvc-tools v0.1.15
+   Compiling icu_properties_data v2.4.0
+    Checking hayro-ccitt v0.4.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling parking_lot_core v0.9.12
+   Compiling shlex v2.0.1
+   Compiling cc v1.11.3
+    Checking hayro-jbig2 v0.3.1
+    Checking hayro-jpeg2000 v0.3.5
+    Checking float-cmp v0.9.0
+    Checking quick-error v2.0.1
+   Compiling version_check v0.9.5
+    Checking scopeguard v1.2.0
+    Checking hayro-ccitt v0.3.0
+   Compiling proc-macro-hack v0.5.20+deprecated
+   Compiling icu_locale_fallback_data v2.4.0
+    Checking weezl v0.1.12
+    Checking ryu v1.0.23
+   Compiling zmij v1.0.23
+    Checking byteorder-lite v0.1.0
+    Checking color_quant v1.1.0
+    Checking image-webp v0.2.5
+    Checking gif v0.14.2
+    Checking hayro-syntax v0.7.2
+   Compiling slotmap v1.1.1
+    Checking lock_api v0.4.14
+    Checking strict-num v0.1.1
+    Checking ttf-parser v0.25.1
+    Checking utf16_iter v1.1.0
+   Compiling phf_shared v0.13.1
+    Checking font-types v0.11.3
+   Compiling serde_json v1.0.154
+    Checking pxfm v0.1.30
+    Checking arrayref v0.3.9
+    Checking unicode-script v0.5.9
+    Checking once_cell v1.21.4
+    Checking write16 v1.0.0
+    Checking icu_normalizer v2.4.0
+    Checking tiny-skia-path v0.12.0
+   Compiling unic-langid-impl v0.9.6
+    Checking read-fonts v0.39.2
+   Compiling phf_generator v0.13.1
+    Checking parking_lot v0.12.5
+    Checking icu_properties v2.4.0
+    Checking aho-corasick v1.1.5
+    Checking unicode-properties v0.1.5
+    Checking regex-syntax v0.8.12
+    Checking base64 v0.22.1
+    Checking unicode-ccc v0.4.0
+   Compiling num-conv v0.2.2
+   Compiling heck v0.5.0
+   Compiling time-core v0.1.9
+    Checking unicode-bidi-mirroring v0.4.0
+    Checking rustybuzz v0.20.1
+    Checking regex-automata v0.4.19
+   Compiling time-macros v0.2.32
+    Checking icu_locale_fallback v2.4.0
+   Compiling unic-langid-macros-impl v0.9.6
+    Checking moxcms v0.8.1
+   Compiling phf_macros v0.13.1
+    Checking unicode-normalization v0.1.26
+    Checking memmap2 v0.9.12
+    Checking deranged v0.5.9
+   Compiling portable-atomic v1.15.0
+   Compiling paste v1.0.15
+    Checking powerfmt v0.2.1
+    Checking xmlwriter v0.1.0
+    Checking imagesize v0.14.0
+   Compiling icu_locale_data v2.4.0
+    Checking bit-vec v0.8.0
+   Compiling icu_collator_data v2.4.0
+    Checking same-file v1.0.6
+    Checking walkdir v2.5.1
+    Checking bit-set v0.8.0
+    Checking time v0.3.55
+    Checking unic-langid-macros v0.9.6
+    Checking phf v0.13.1
+    Checking fontdb v0.23.0
+    Checking skrifa v0.42.1
+   Compiling strum_macros v0.27.2
+    Checking idna_adapter v1.2.2
+    Checking half v2.7.1
+    Checking svgtypes v0.16.2
+    Checking simplecss v0.2.2
+    Checking toml_datetime v0.6.3
+    Checking serde_spanned v0.6.9
+   Compiling enum-ordinalize-derive v4.4.2
+   Compiling comemo-macros v0.5.1
+    Checking num-integer v0.1.47
+    Checking quick-xml v0.42.0
+    Checking roxmltree v0.21.2
+    Checking linked-hash-map v0.5.6
+    Checking ciborium-io v0.2.2
+    Checking base64 v0.23.1
+    Checking pico-args v0.5.0
+   Compiling wasmparser v0.239.0
+    Checking unicode-bidi v0.3.18
+    Checking winnow v0.5.40
+    Checking data-url v0.3.2
+    Checking unscanny v0.1.0
+   Compiling typst-utils v0.15.1
+    Checking slab v0.4.12
+    Checking rand_core v0.6.4
+    Checking unicode-vo v0.1.0
+    Checking percent-encoding v2.3.2
+    Checking usvg v0.47.0
+    Checking form_urlencoded v1.2.3
+    Checking comemo v0.5.1
+    Checking toml_edit v0.20.2
+    Checking plist v1.10.4
+    Checking ciborium-ll v0.2.2
+    Checking yaml-rust v0.4.5
+    Checking enum-ordinalize v4.4.2
+    Checking num-bigint v0.4.8
+    Checking strum v0.27.2
+    Checking idna v1.1.0
+    Checking image v0.25.10
+    Checking unic-langid v0.9.6
+    Checking fancy-regex v0.16.2
+    Checking ppv-lite86 v0.2.21
+    Checking serde_path_to_error v0.1.20
+    Checking wasmi_core v1.1.0
+    Checking bincode v1.3.3
+    Checking quick-xml v0.38.4
+   Compiling rust_decimal v1.43.0
+    Checking unicode-segmentation v1.13.3
+   Compiling by_address v1.2.1
+    Checking fnv v1.0.7
+    Checking unicode-math-class v0.1.0
+   Compiling codex v0.3.0
+    Checking roman-numerals-rs v3.1.0
+    Checking bumpalo v3.20.4
+    Checking semver v1.0.28
+    Checking unsafe-libyaml v0.2.11
+    Checking chinese-variant v1.1.6
+    Checking thin-vec v0.2.21
+    Checking chinese-number v0.7.8
+    Checking citationberg v0.7.0
+    Checking serde_yaml v0.9.34+deprecated
+    Checking biblatex v0.12.0
+    Checking syntect v5.3.0
+   Compiling palette_derive v0.7.7
+    Checking wasmi_ir v1.1.0
+    Checking rand_chacha v0.3.1
+    Checking icu_locale v2.4.0
+    Checking icu_collator v2.4.1
+    Checking toml v0.8.2
+    Checking url v2.5.9
+    Checking ciborium v0.2.2
+    Checking rand v0.8.8
+    Checking typst-timing v0.15.1
+    Checking palette_math v0.7.7
+    Checking ecow v0.2.6
+    Checking approx v0.5.1
+    Checking csv-core v0.1.13
+    Checking typed-arena v2.0.2
+   Compiling icu_segmenter_data v2.4.0
+   Compiling object v0.39.1
+    Checking spin v0.9.9
+    Checking wasmi_collections v1.1.0
+    Checking mutate_once v0.1.2
+    Checking kamadak-exif v0.6.2
+    Checking typst-syntax v0.15.1
+    Checking csv v1.4.0
+    Checking palette v0.7.7
+    Checking wasmi v1.1.0
+    Checking lipsum v0.9.1
+    Checking hayagriva v0.10.1
+    Checking two-face v0.4.5
+    Checking regex v1.13.2
+   Compiling typst-macros v0.15.1
+    Checking color v0.3.3
+    Checking typst-assets v0.15.1
+    Checking euclid v0.22.14
+    Checking linebender_resource_handle v0.1.1
+    Checking az v1.3.0
+    Checking glidesort v0.1.2
+    Checking hayro-postscript v0.2.0
+    Checking typst-library v0.15.1
+    Checking hayro-cmap v0.1.1
+    Checking guillotiere v0.7.0
+    Checking peniko v0.6.1
+    Checking icu_segmenter v2.4.0
+    Checking vello_common v0.0.8
+    Checking hayro-interpret v0.7.0
+   Compiling ar_archive_writer v0.5.5
+    Checking icu_provider_blob v2.4.0
+   Compiling ident_case v1.0.1
+    Checking hypher v0.1.8
+   Compiling strsim v0.11.1
+   Compiling psm v0.1.32
+   Compiling darling_core v0.24.1
+    Checking vello_cpu v0.0.8
+    Checking pic-scale v0.7.14
+   Compiling phf_shared v0.14.0
+   Compiling prettyplease v0.3.0
+   Compiling phf_generator v0.14.0
+   Compiling darling_macro v0.24.1
+    Checking hayro v0.7.1
+    Checking hayro-svg v0.7.0
+    Checking write-fonts v0.48.1
+    Checking pdf-writer v0.15.0
+   Compiling stacker v0.1.25
+   Compiling vcpkg v0.2.15
+   Compiling pkg-config v0.3.34
+    Checking hayro-write v0.7.0
+    Checking subsetter v0.2.6
+   Compiling libsqlite3-sys v0.40.0
+   Compiling darling v0.24.1
+   Compiling phf_codegen v0.14.0
+    Checking tiny-skia v0.12.0
+    Checking rgb v0.8.53
+   Compiling entities v1.0.1
+    Checking xmp-writer v0.3.3
+   Compiling comrak v1.2.0
+    Checking krilla v0.8.2
+    Checking resvg v0.47.0
+   Compiling bon-macros v3.10.3
+    Checking typst-layout v0.15.1
+   Compiling blake3 v1.8.7
+   Compiling fearless_simd_macros v0.1.0
+    Checking objc2-core-foundation v0.3.2
+    Checking typst-svg v0.15.1
+   Compiling notify v9.0.0
+   Compiling termcolor v1.4.1
+    Checking typst-html v0.15.1
+   Compiling ts-rs-macros v10.1.0
+    Checking objc2-core-services v0.3.2
+    Checking memchr-n v0.1.10
+    Checking phf v0.14.0
+    Checking bon v3.10.3
+    Checking typst-realize v0.15.1
+    Checking typst-eval v0.15.1
+    Checking krilla-svg v0.8.1
+    Checking caseless v0.2.2
+    Checking tracing-core v0.1.36
+   Compiling tracing-attributes v0.1.31
+    Checking hashlink v0.12.2
+    Checking notify-types v2.3.1
+    Checking fallible-streaming-iterator v0.1.9
+    Checking infer v0.19.0
+    Checking finl_unicode v1.5.1
+    Checking fallible-iterator v0.3.0
+    Checking constant_time_eq v0.4.2
+    Checking lazy_static v1.5.1
+    Checking xxhash-rust v0.8.21
+    Checking pin-project-lite v0.2.18
+    Checking ts-rs v10.1.0
+    Checking tracing v0.1.44
+    Checking rusqlite v0.43.0
+    Checking typst-pdf v0.15.1
+    Checking typst v0.15.1
+    Checking iris-core v0.12.8 (/Users/runner/work/Iris/Iris/crates/iris-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 05s
+--- cargo clippy: PASS（零 warning）
+
+=== pnpm install ===
+$ pnpm install --frozen-lockfile
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Progress: resolved 364, reused 364, downloaded 0, added 364, done
+Packages: +364 (100% reused)
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+✓ Lockfile passes supply-chain policies
+· Lockfile is up to date, resolution step is skipped
+
+Done in 3.3s using pnpm v12.26.0
+--- pnpm install: PASS
+
+=== check-version 自检 ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-version.sh --self-test
+自检通过：五处一致 + 显式期望版本（pass）
+自检通过：非版本分支回退 Cargo（pass）
+自检通过：main 分支回退 Cargo（pass）
+自检通过：版本分支 branch-v1.2.3 与配置不符（fail）
+自检通过：版本分支 branch-v1.2.3 与配置一致（pass）
+自检通过：旧式裸分支名 v1.2.3 硬失败（不回退 Cargo）（fail）
+自检通过：CI GITHUB_REF_NAME=branch-v1.2.3 推导（pass）
+自检通过：CI GITHUB_HEAD_REF=branch-v1.2.3 推导（pass）
+自检通过：CI tag 事件回退 Cargo（不推导裸名）（pass）
+自检通过：CI 环境变量污染下自检仍通过（回归）
+自检通过：显式期望版本不符（fail）
+自检通过：AGENTS.md 当前版本漂移（fail）
+自检通过：AGENTS.md 缺当前版本行（fail）
+自检通过：Cargo.lock iris-core 版本漂移（fail）
+自检通过：Cargo.lock 缺 iris-core（fail）
+自检通过：Cargo.lock iris-app 版本漂移（fail）
+自检通过：Cargo.lock 缺 iris-app（fail）
+版本一致性脚本自检全部通过
+--- check-version 自检: PASS
+
+=== check-version ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-version.sh 0.12.8
+版本一致：0.12.8（期望来源：参数；cargo/package.json/tauri.conf.json/AGENTS.md/Cargo.lock[iris-core iris-app] 全部同步）
+--- check-version: PASS
+
+=== pnpm typecheck ===
+$ pnpm typecheck
+$ tsc --noEmit
+--- pnpm typecheck: PASS
+
+=== pnpm lint ===
+$ pnpm lint
+$ eslint .
+
+/Users/runner/work/Iris/Iris/src/App.tsx
+   551:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+   575:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+   874:6  warning  React Hook useEffect has missing dependencies: 'docSession', 'scheduleRefresh', and 'setToast'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+   885:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+   929:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+   979:5  warning  React Hook useCallback has missing dependencies: 'docSession', 'setNav', and 'setToast'. Either include them or remove the dependency array         react-hooks/exhaustive-deps
+   994:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1053:5  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
+  1103:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1155:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1186:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1197:5  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1261:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1301:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1328:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+  1376:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+  1445:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1459:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1516:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  1560:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1610:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1648:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  1681:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  1700:5  warning  React Hook useCallback has a missing dependency: 'panel'. Either include it or remove the dependency array                                          react-hooks/exhaustive-deps
+  1717:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  1951:6  warning  React Hook useEffect has a missing dependency: 'updateAppearance'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  1984:6  warning  React Hook useCallback has a missing dependency: 'docSession'. Either include it or remove the dependency array                                     react-hooks/exhaustive-deps
+  2026:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2097:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2136:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2196:5  warning  React Hook useCallback has missing dependencies: 'docSession.ref', 'setNav', and 'setToast'. Either include them or remove the dependency array     react-hooks/exhaustive-deps
+  2224:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2264:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2278:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2284:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2291:6  warning  React Hook useCallback has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                 react-hooks/exhaustive-deps
+  2303:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  2338:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2359:6  warning  React Hook useCallback has missing dependencies: 'docSession.ref' and 'setToast'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2377:6  warning  React Hook useCallback has a missing dependency: 'setToast'. Either include it or remove the dependency array                                       react-hooks/exhaustive-deps
+  2553:6  warning  React Hook useEffect has missing dependencies: 'docSession.ref' and 'runCommand'. Either include them or remove the dependency array                react-hooks/exhaustive-deps
+  2573:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
+  2610:6  warning  React Hook useEffect has a missing dependency: 'docSession.ref'. Either include it or remove the dependency array                                   react-hooks/exhaustive-deps
+  2673:6  warning  React Hook useEffect has a missing dependency: 'setToast'. Either include it or remove the dependency array                                         react-hooks/exhaustive-deps
+
+/Users/runner/work/Iris/Iris/src/editor/DocEditor.tsx
+  659:6  warning  React Hook useEffect has missing dependencies: 'danglingLinks', 'docPath', 'headingNumbering', 'invalidLinks', 'linkViews', 'missingAssets', 'preserveRaw', 'readOnly', 'sourceMode', and 'text'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+
+✖ 45 problems (0 errors, 45 warnings)
+
+--- pnpm lint: PASS
+
+=== 证据写入守卫 自检 ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-evidence-writes.sh --self-test
+自检通过：写死历史证据路径被拦截（含 .mjs）
+自检通过：规则 2 写死具体版本的 m3 证据目录被拦截
+自检通过：守卫形态、版本推导与注释放行
+证据写入门禁自检全部通过
+--- 证据写入守卫 自检: PASS
+
+=== 证据写入守卫 ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-evidence-writes.sh
+证据写入检查通过（无脚本写死历史里程碑证据目录，也无写死具体版本的里程碑证据目录；扫描面含 src / crates / src-tauri / .github）
+--- 证据写入守卫: PASS
+
+=== check-boundaries 自检 ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-boundaries.sh --self-test
+自检通过：R1 ipc 外 invoke( 被正确拦截
+自检通过：R1 ipc 内 invoke( 放行正确
+自检通过：R2 plugin-fs 导入 被正确拦截
+自检通过：R2 node:* 导入 被正确拦截
+自检通过：R3 fetch( 被正确拦截
+自检通过：R3 XMLHttpRequest 被正确拦截
+自检通过：R3 WebSocket 被正确拦截
+自检通过：R4 平台 API 未登记 被正确拦截
+自检通过：R4 文件系统路径 API 未登记 被正确拦截
+自检通过：R4 已登记入口放行 放行正确
+自检通过：R5 内核网络客户端被正确拦截
+自检通过：R5 干净内核放行正确
+自检通过：R6 未登记的跨层 import 被正确拦截
+自检通过：R6 已登记条目放行 放行正确
+自检通过：R6 shell→editor 未登记 被正确拦截
+自检通过：R7 未登记的语法识别入口 被正确拦截
+自检通过：R7 已登记入口放行 放行正确
+自检通过：R7 syntaxTree 未登记 被正确拦截
+自检通过：R7 测试文件豁免 放行正确
+自检通过：R7 ensureSyntaxTree 未登记 被正确拦截
+自检通过：R7 同名不同目录不得放行 被正确拦截
+自检通过：R7 IR 构建器 parse 放行 放行正确
+自检通过：R7 旧白名单外新增装饰层 parse 被正确拦截
+自检通过：R7 第二个构建器路径不得放行 被正确拦截
+自检通过：R7 构建器同名不同目录不得放行 被正确拦截
+自检通过：R7 IR 构建器 ensureSyntaxTree 放行 放行正确
+自检通过：R7 构建器登记不算白名单扩项
+自检通过：R7 白名单扩项被正确拦截
+自检通过：R7 携带构建器的白名单扩项被正确拦截
+自检通过：干净目录 放行正确
+自检通过：空格文件名放行 放行正确
+自检通过：空格文件名违规拦截 被正确拦截
+自检通过：S4 features/shell 目录 invoke 拦截 被正确拦截
+边界脚本自检全部通过
+--- check-boundaries 自检: PASS
+
+=== check-boundaries ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-boundaries.sh
+边界检查通过（/Users/runner/work/Iris/Iris/src）
+边界检查通过（/Users/runner/work/Iris/Iris/crates/iris-core/src：R5 内核零网络）
+--- check-boundaries: PASS
+
+=== check-doc-links 自检 ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-doc-links.sh --self-test
+自检通过：有效链接放行
+自检通过：断链被拦截
+自检通过：代码内链接示例放行
+文档链接脚本自检全部通过
+--- check-doc-links 自检: PASS
+
+=== check-doc-links ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-doc-links.sh
+文档链接检查通过（/Users/runner/work/Iris/Iris/docs）
+根级文档链接检查通过
+--- check-doc-links: PASS
+
+=== check-doc-sync 自检 ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-doc-sync.sh --self-test
+自检通过：一致状态放行（含历史里程碑旧 spec 版本）（pass）
+自检通过：入口文档 spec 版本号过期被拦截（fail）
+自检通过：当前里程碑 README spec 版本号过期被拦截（fail）
+自检通过：当前里程碑 plan spec 版本号过期被拦截（fail）
+自检通过：当前里程碑 plan 契约行 spec 版本过期被拦截（fail）
+自检通过：规则 6a 当前里程碑 acceptance.md 契约指针行过期被拦截（fail）
+自检通过：规则 6a design/README.md 契约指针行过期被拦截（fail）
+自检通过：规则 6a 历史里程碑 acceptance.md 旧 spec 版本放行（pass）
+自检通过：规则 1/1b/6a 历史里程碑 README 旧 spec 版本放行（pass）
+自检通过：规则 6a 历史里程碑 m3c acceptance.md 旧 spec 版本放行（pass）
+自检通过：规则 1/1b/6a 历史里程碑 m3c README 旧 spec 版本放行（pass）
+自检通过：规则 6b 引用块 spec 版本声明过期被拦截（fail）
+自检通过：规则 6b 表格行 spec 版本声明过期被拦截（fail）
+自检通过：规则 6b 历史步骤记录 bullet 放行（pass）
+自检通过：根 README「S0 施工中」被拦截（fail）
+自检通过：当前里程碑 README「分支待从 main 新建」被拦截（fail）
+自检通过：当前里程碑 plan「待评审确认」被拦截（fail）
+自检通过：docs/platforms.md「规划完成，待分步施工文档评审」被拦截（fail）
+自检通过：规则 2 历史里程碑过期措辞放行（pass）
+自检通过：规则 2 历史里程碑 m3c 过期措辞放行（pass）
+自检通过：规则 5 已合入分支写成活分支（fail）
+自检通过：规则 5 已合入分支（branch- 前缀）写成活分支（fail）
+自检通过：规则 7 一致态放行
+文档同步检查失败：规则 7 · doc.create 可见性不一致：commands.md=internal / registry=public
+自检通过：规则 7 可见性漂移被拦截
+文档同步检查失败：规则 7 · doc.create 里程碑不一致：commands.md=M1a / registry=M0
+自检通过：规则 7 里程碑漂移被拦截
+文档同步检查失败：规则 7 · doc.create 参数不一致：commands.md=[('folder', True), ('name', True)] / registry=[('folder', True), ('name', True), ('content', False)]
+自检通过：规则 7 参数漂移被拦截
+文档同步检查失败：规则 7 · doc.create 参数不一致：commands.md=[('folder', True), ('name', True)] / registry=[('folder', True), ('name', True), ('content', False)]
+文档同步检查失败：规则 7 · doc.create 的用户可见文案含内核术语 ['folder']（命令面板直接渲染 description）
+自检通过：规则 7 公共命令术语泄漏被拦截
+自检通过：规则 8 一致态放行
+文档同步检查失败：规则 8 · §3.5 提到 ['v0.47'] 但 §6 变更记录无对应行
+自检通过：规则 8 §6 缺行被拦截
+文档同步检查失败：规则 8 · §3.5 缺少必须条款：区域线相邻性（--resizer-overlap）
+文档同步检查失败：规则 8 · §3.5 缺少必须条款：侧栏/右栏缺省宽度（--sidebar-w / --panel-w）
+自检通过：规则 8 正文字段缺失被拦截
+自检通过：规则 9 一致态放行
+文档同步检查失败：规则 9 · Pandoc 版本不一致：export-pins.json=3.14 / PANDOC_VERSION_PIN=3.13
+自检通过：规则 9 Pandoc 版本漂移被拦截
+文档同步检查失败：规则 9 · typst 版本不一致：export-pins.json=0.15.1 / Cargo.toml=0.15.0
+自检通过：规则 9 typst 版本漂移被拦截
+自检通过：规则 10 一致态放行
+文档同步检查失败：规则 10 · doc.create 标题不一致：registry='新建文档' / mock='新建笔记'
+自检通过：规则 10 标题漂移被拦截
+文档同步检查失败：规则 10 · mock-ipc.mjs 有未注册的命令桩：['ghost.cmd']
+自检通过：规则 10 未注册桩被拦截
+自检通过：规则 25 一致态放行
+文档同步检查失败：规则 25 · event.rs 有变体未登记 commands.md：['doc_changed']
+自检通过：规则 25 事件缺失被拦截
+roadmap §1.3 分支状态 ↔ git tag：1 行已核对（规则 27）
+自检通过：规则 27 一致态放行
+roadmap §1.3 分支状态 ↔ git tag：1 行已核对（规则 27）
+文档同步检查失败：规则 27 · v0.5.0 标为「进行中」但仓库里已有 tag v0.5.0（状态行过期，应写「已合入，tag 保留」）
+自检通过：规则 27「进行中」但 tag 已存在被拦截
+roadmap §1.3 分支状态 ↔ git tag：1 行已核对（规则 27）
+文档同步检查失败：规则 27 · v0.5.0 标为「未打 tag」但仓库里已有 tag v0.5.0
+自检通过：规则 27「未打 tag」但 tag 已存在被拦截
+roadmap §1.3 分支状态 ↔ git tag：1 行已核对（规则 27）
+文档同步检查失败：规则 27 · v0.5.0 标为「已打 tag / tag 保留」但仓库里没有 tag v0.5.0
+自检通过：规则 27「tag 保留」但 tag 不存在被拦截
+文档同步脚本自检全部通过
+--- check-doc-sync 自检: PASS
+
+=== check-doc-sync ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-doc-sync.sh
+命令面板必填参数归类：20 条已核对（规则 26）
+roadmap §1.3 分支状态 ↔ git tag：56 行已核对（规则 27）
+文档同步检查通过（spec v0.50）
+--- check-doc-sync: PASS
+
+=== 设计一致性检查 自检 ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-design-consistency.sh --self-test
+== 设计一致性检查自检
+  ✓ 一致态通过
+  ✓ mermaid 兜底值漂移 被拦下
+  ✓ 未登记断点 被拦下
+  ✓ 字面量 font-size 被拦下
+  ✓ 字面量 padding 被拦下
+  ✓ 字面量 border-radius 被拦下
+  ✓ 未定义的自定义属性 被拦下
+  ✓ --muted 作文字色 被拦下
+  ✓ 热区 < 24×24 被拦下
+  ✓ 发丝类字面量 outline: 2px（HAIRLINE_PROPS 此前是死代码） 被拦下
+  ✓ 发丝类字面量 border-left: 3px 被拦下
+  ✓ 负 px 字面量 margin: -4px（PX_RE 负向先行漏检） 被拦下
+  ✓ TS 侧引用未定义的自定义属性（规则 4 此前只扫 CSS） 被拦下
+  ✓ 死 token（定义但零消费） 被拦下
+  ✓ 标记与注释染色不可区分（规则 13） 被拦下
+  ✓ 标记色为派生值（规则 13） 被拦下
+  ✓ 存量债清单腐化（条目已失效） 被拦下
+  ✓ 未用组件的 14×14 图标按钮（组件豁免只覆盖 size="icon"） 被拦下
+  ✓ 相邻面差 < 1.2:1（规则 14） 被拦下
+  ✓ hover 可见度 < 1.15:1（规则 15） 被拦下
+  ✓ 字号 token < 12px（规则 17） 被拦下
+  ✓ 状态 token 派生自 --accent（规则 18） 被拦下
+  ✓ 外壳结构线用 --line（规则 16） 被拦下
+  ✓ 数据表格行发丝线放行（规则 16 白名单） 放行
+  ✓ 外壳结构线用 --hairline（规则 16 漏洞①：原正则不匹配 --hairline） 被拦下
+  ✓ 区域线白名单放行（规则 16） 放行
+  ✓ 区域线用更重的线（规则 16：区域线必须 --hairline） 被拦下
+  ✓ background 画外壳线（规则 16 漏洞②） 被拦下
+  ✓ 树父子引导竖线放行（规则 16） 放行
+  ✓ 字面色值 1px 边框（规则 16 漏洞③） 被拦下
+  ✓ 边框字面量 1px solid var(--hairline)（规则 9） 被拦下
+  ✓ 字面量 font-weight（规则 10） 被拦下
+  ✓ 字面量 line-height（规则 11） 被拦下
+  ✓ 字面量控件高 28px（规则 12） 被拦下
+  ✓ line-height 0 / 1 豁免（规则 11） 放行
+  ✓ 1px dashed 落区虚线放行（规则 9 只管 1px solid；规则 16 白名单含 .emptyColumn） 放行
+  ✓ 白名单外的 1px dashed（规则 16：虚线不是结构线，但位置仍受约束） 被拦下
+  ✓ border-*-color 在 2px 基线边框上画结构线（规则 16b） 被拦下
+  ✓ 纸面 hover 用 --hover（规则 22） 被拦下
+  ✓ 纸面选中用 --raised（规则 22） 被拦下
+  ✓ TS 侧纸面用 --raised（规则 22 TS） 被拦下
+  ✓ tokens.css 之外定义全局 token（规则 4b） 被拦下
+  ✓ 1px 控件边框换色放行（规则 16b 只判 ≥2px 结构线） 放行
+  ✓ 外壳 hover 放行（规则 22 白名单） 放行
+  ✓ 组件局部变量放行（规则 4b 只判 :root/html/body） 放行
+  ✓ border 简写只给颜色（规则 19） 被拦下
+  ✓ border 简写 token 放行（规则 19） 放行
+  ✓ TS border 简写只给颜色（规则 19） 被拦下
+  ✓ 侧栏缺省宽度与 token 不一致（规则 20） 被拦下
+  ✓ 设计资产引用不存在的 token（规则 21） 被拦下
+  ✓ 设计资产出现 <12px 字号（规则 21） 被拦下
+  ✓ mockup 断点不在 spec 三档内（规则 21） 被拦下
+  ✓ 演示页自身 --page- 前缀 token 放行（规则 21） 放行
+  ✓ 发丝线 1px / -1px 放行（边框走 --border，负向发丝线仍豁免） 放行
+  ✓ 存量债具名豁免放行 放行
+  ✓ CALLOUT_TYPES 漂移（规则 24：dialect.ts 与 parser.rs 不一致） 被拦下
+  ✓ CALLOUT_TYPES 一致态放行（规则 24） 放行
+  ✓ 字号 token 值漂移（规则 26：--fs-13 不是 13px） 被拦下
+  ✓ spec §3.5 值一致态放行（规则 26） 放行
+  ✓ setProperty 写入的 token 无 CSS 消费者（规则 8b） 被拦下
+  ✓ setProperty 写入的 token 有 CSS 消费者（规则 8b） 放行
+  ✓ 随包字体族名不在 --font-* 栈里（规则 27） 被拦下
+  ✓ 随包字体族名在 --font-* 栈里（规则 27） 放行
+设计一致性检查自检通过
+--- 设计一致性检查 自检: PASS
+
+=== 设计一致性检查 ===
+$ bash /Users/runner/work/Iris/Iris/scripts/check-design-consistency.sh
+== 设计一致性检查
+  mermaid 兜底表：7 项已对拍
+  motion 兜底表：3 项已对拍
+  断点：880px × 2 文件、520px × 3 文件；已扫描 24 个 CSS
+  token 纪律：字面量 0 处、未定义 token 0 处、--muted 文字色 0 处、热区不足 0/52 个可交互选择器
+  硬编码收敛：0 处（--border / --fw-* / --lh-* / 控件高；豁免 line-height 0 与 1）
+  图标按钮：<Button size="icon"> 覆盖 10 个 class（6 个 CSS module）；命中区由组件 .icon::after 保证 ≥24×24
+  发丝类属性：受检 29 个属性（含 border/outline/box-shadow）；存量债豁免 10/10 条命中
+  死 token：定义 102 个、零消费 0 个（消费面含 CSS/TS var()、TS 字符串、index.html、mockup）
+  标记染色：--text-marker vs --text-secondary 对比度 浅色 1.53:1、深色 1.73:1（门槛 ≥ 1.5:1）
+  面差：浅色 --paper↔--shell 1.25:1、浅色 --raised↔--shell 1.11:1、浅色 --paper↔--raised 1.12:1、深色 --paper↔--shell 1.26:1、深色 --raised↔--shell 1.45:1、深色 --paper↔--raised 1.15:1（门槛 ≥ 1.2:1）
+  hover 可见度：浅色 --shell 1.40:1、浅色 --paper 1.41:1、深色 --shell 1.42:1、深色 --paper 1.46:1（门槛 ≥ 1.15:1）；外壳结构线违规 0 处（白名单：区域线 5 处 + 数据表格 / chips / 落区虚线 / 窗口边缘）
+  border 简写：只给颜色的隐形边框 0 处（规则 19）
+  侧栏 / 右栏缺省宽度：2 项已对拍（规则 20）
+  设计资产：1086 处 token / 断点已对拍，违规 0 处（规则 21）
+  CALLOUT_TYPES 对拍：5/5 处已核对（规则 24）
+  字号/时长 token 值级对拍（脚本基线 ↔ tokens.css）：9 项已核对（规则 26）
+  随包字体族名对拍：1 款已核对（规则 27）
+设计一致性检查通过
+--- 设计一致性检查: PASS
+
+=== git diff --check ===
+$ git -C /Users/runner/work/Iris/Iris diff --check
+--- git diff --check: PASS
+
+=== 汇总 ===
+failed=0 skipped=0
+ok=gates

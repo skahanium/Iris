@@ -1,0 +1,76 @@
+Iris tag 盘账（v0.12.7 B0，2026-12-15）
+======================================
+repo=https://github.com/skahanium/Iris.git
+local_tags_before=25
+origin_tags_before=25
+local_tags_after=46
+origin_tags_after=46
+restored=21（m0-macos + 20 个版本 tag）
+snapshot=2026-12-15 B0 补打完成时点（v0.12.7 发布 tag 之前）
+
+口径
+----
+- 只补打「文档/历史记录明确声称存在，且能定位发布收口提交」的 annotated tag。
+- 目标提交取该版本在 main 上的发布收口提交/版本最终合并提交；原 tag ref 在本地与 origin
+  均缺失，本地对象库也没有对应 tag 对象，无法校验与原 tag 对象的 tagger/说明/日期逐字节一致。
+- 新 tag 的 tagger 日期为 2026-12-15（补打日），不是原始发布日期；消息中标注「v0.12.7 B0：
+  原 tag 在本地与 origin 均缺失；按历史发布收口提交补打，对象 <commit>」。
+- 补打前本地与 origin 均只有 25 个 tag；补打后均为 46 个。目标提交均为 origin/main 祖先。
+- 本表是 B0 补打完成时点的快照：本地/远端各 46 个。`v0.12.7` 自身的 annotated tag 在合入
+  main 后按正常发布流程另打，不计入本表；加上 `v0.12.7` 后总数为 47。
+
+补打的 tag（tag | 目标提交 | 版本最终提交/合并提交标题）
+-----------------------------------------------------------
+m0-macos  | 0a876d8 | m0/macos: 完成 macOS 验收并修复事件传输与 IME
+v0.2.0    | 1154d08 | m1a: 合入 v0.2.0 自查完善（错误矩阵补全与规模实测）
+v0.2.1    | 2534665 | m1a: 合入 v0.2.1（M1a 收口与 M1b 准备）
+v0.2.2    | 25b7e98 | m1a: 合入 v0.2.2（主壳 tab 栏与布局修正）
+v0.2.3    | de21929 | m1a: 合入 v0.2.3（titlebar overlay 与文件树能力）
+v0.2.4    | c86e2aa | m1a: 合入 v0.2.4（视觉与交互精修）
+v0.2.5    | 82f3128 | m1a: 合入 v0.2.5（路径/写入/会话地基收口）
+v0.2.6    | f225419 | m1a: 合入 v0.2.6（自检补丁）
+v0.3.0    | 10a1fbc | merge v0.3.0：M1b 属性、搜索与改链
+v0.4.0    | d83f735 | merge v0.4.0：M2 视图与设置（S0–S6）
+v0.4.1    | 8b23281 | merge v0.4.1：M2 收口补丁（门禁 / 契约 / 8 个 P0 / 视图查询性能 / 验证补强）
+v0.11.13  | ec5e4d9 | v0.11.13/d-closeout: 状态行订正（合入 main 前的最后一步）
+v0.11.14  | 9b596ba | v0.11.14/b-evidence: 28 步发布门证据 + result.md + 状态行订正
+v0.11.15  | aac9954 | v0.11.15/c-evidence: 28 步发布门证据 + result.md + 状态行订正
+v0.11.16  | f4b9506 | v0.11.16/b-evidence: 28 步发布门证据 + result.md + 状态行订正
+v0.11.17  | 4a7514d | v0.11.17/a-g15-decision: debt G15 定案「不做」+ 追加证据
+v0.11.18  | 6f9b4fe | v0.11.18/c-selfcheck: 自查轮修正——数字口径、脚本 usage 文案、台账处置状态
+v0.11.21  | b2da851 | v0.11.21/c-evidence: 28 步发布门全绿 + 证据入库 + v0.11.20 状态行
+v0.11.22  | d3a4a54 | v0.11.22/b-evidence: 28 步发布门全绿 + 状态行
+v0.11.23  | bb6a4e8 | v0.11.23/h-gfm-audit: GFM 符合度审查记录 + debt 台账压缩
+v0.12.0   | 024b0b5 | v0.12.0/s8-release: 状态行与 planning 收口
+
+依据
+----
+- v0.11.13 / v0.11.16 的门禁证据（652622a / f4b9506：
+  docs/m4/evidence/v0.11.13/gates.txt、docs/m4/evidence/v0.11.16/gates.txt）中
+  check-doc-sync 为 PASS，规则 27 核对了当时的分支状态 ↔ tag。
+- v0.11.19（ef6ea18）、v0.11.21（b2da851）、v0.11.22（d3a4a54）、v0.11.23（dd6656d）、
+  v0.12.0（b24bd07）的 gates 均记录 check-doc-sync PASS；这些检查要求此时
+  v0.11.17/18/21 等「tag 保留」行的 tag 存在。
+- v0.11.17/18/21 的版本最终提交本身在 roadmap 仍写「进行中」（状态分别在后续的
+  v0.11.18、v0.11.19、v0.11.22 提交中才改为「tag 保留」）；故这三个 tag 目标取版本最终
+  提交，存在性由上述后续 gate 记录支撑，而不是由那三个提交自身的状态行支撑。
+- v0.3.0/v0.4.0/v0.4.1 的 annotated tag 目标与 v0.2.0–v0.2.6 tag 的存在，见历史
+  m1b/m2 results 的「版本、合并与 tag」章节；v0.5.0 results 还记录了 tag 对象
+  e0cab3528bf590b0a0ecce880f4506d8f9668c30。
+- m0-macos 在当前 roadmap 的状态行与已删除 M0 档案的指针中均作为历史证据 tag 出现。
+
+未补打（按原文档保持未打 tag）
+------------------------------
+v0.11.0 / v0.11.1 / v0.11.2 / v0.11.3：无独立 release 证据。
+v0.11.7–v0.11.12：各自证据存在，但随 v0.11.13 一并收口；原文档标「未打 tag」。
+v0.11.20：随 v0.11.21 一并合入，无独立 release 证据。
+
+未补打（无 tag 历史的版本）
+--------------------------
+v0.3.1 / v0.4.2：没有找到「曾打 tag」的文档或门禁证据；不臆造。
+
+验证
+----
+- git ls-remote --tags origin：46 个唯一 tag（92 个 refs，含 peeled ^{}）。
+- 所有补打目标均为 origin/main 的祖先（git merge-base --is-ancestor 通过）。
+- 本地 git tag --list 同样为 46。

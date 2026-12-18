@@ -1,7 +1,7 @@
 # Iris 文档
 
-> 文档只保留**活契约**与（若已立项的）**当前阶段**的施工/验收记录；当前无活跃里程碑（M5 / M5.5 已收口）。
-> 已收口阶段的施工、总结与历史证据**直接删除，不归档**（维护规则 8）；历史完整保存在 git tag 与提交信息中，需要时从 git 历史检出。任何事实只在一处定义，其余引用。
+> 文档只保留**活契约**与（若已立项的）**当前阶段**的施工/验收记录；当前阶段为 M5 / M5.5（v0.12.20 修复与验收进行中）。
+> 已收口阶段的施工、总结与历史证据**直接删除，不归档**（维护规则 8）；历史完整保存在 git 提交历史与 tag 中，需要时按 `git show <commit>:<path>` 检出。任何事实只在一处定义，其余引用。
 
 ## 活文档（当前有效）
 
@@ -20,11 +20,11 @@
 
 ## 当前阶段
 
-**当前无活跃里程碑**：M5（含 M5.5）已于 v0.12.20 收口；按维护规则 8，`docs/m5/` 与历史证据已删除，档案内容见 git 提交历史。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。
+**M5 / M5.5（0.12.x 补丁序列）**：v0.12.20 的删档前置条件（DoD「文档/门禁全绿」）此前不成立，`docs/m5/` 已恢复，验收与修复进行中。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)；阶段入口见 [m5/README.md](m5/README.md)。
 
-门禁处于**无里程碑 fail-closed 模式**：`scripts/check-doc-sync.sh` 的 `CURRENT_MILESTONE_DIR=""`；若 `docs/m*` 阶段目录残留则失败；`scripts/lib/evidence-out.sh` 的 `evidence_version_dir` 不再回退 `docs/m3`，无当前里程碑时拒绝推导证据目录；release 门禁不写证据。下一阶段须先按 roadmap/ADR 立项并新建 `docs/m*/` 后再更新本表与 `CURRENT_MILESTONE_DIR`。
+门禁里程碑变量 `scripts/check-doc-sync.sh` 的 `CURRENT_MILESTONE_DIR="docs/m5"`；无里程碑时的 fail-closed 行为保持不变（`evidence_version_dir` 不回退 `docs/m3`、无当前里程碑时拒绝推导证据目录、release 门禁不写证据、残留 `docs/m*` 判失败）。下一阶段须先按 roadmap/ADR 立项并新建 `docs/m*/` 后再更新本表与 `CURRENT_MILESTONE_DIR`。
 
-历史阶段（M0–M5）的入口、计划、验收、结果文档与历史证据已按维护规则 8 删除；版本史实见 roadmap §1.3 与 git tag，档案内容见 git 提交历史。
+历史阶段（M0–M4）的入口、计划、验收、结果文档与历史证据已按维护规则 8 删除；版本史实见 roadmap §1.3 与 git tag，档案内容按 `git show <commit>:<path>` 检出。
 
 ## 推荐阅读顺序
 
@@ -33,7 +33,7 @@
 3. **spec**：不可妥协的契约。
 4. **architecture**：内核与选型。
 5. **roadmap**：节奏与版本。
-6. **当前阶段入口**：当前无活跃里程碑；下一阶段立项后在本表与 roadmap 增补入口。
+6. **当前阶段入口**：[m5/README.md](m5/README.md)（M5 / M5.5）；阶段收口后按维护规则 8 删除，并在本表与 roadmap 增补下一阶段入口。
 7. **decisions / debt / glossary**：决策、债与术语。
 
 ## 维护规则
