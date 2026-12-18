@@ -69,6 +69,13 @@
   font-weight: var(--fw-medium);
 }
 
+.navItem[aria-current="page"]:hover,
+.navItem[aria-current="page"]:focus-visible {
+  /* 规则 23：`.navItem:hover` 在前；选中态 hover 必须重申 `--raised` 底色。 */
+  background: var(--raised);
+  box-shadow: var(--cursor-ring);
+}
+
 .body {
   min-width: 0;
   min-height: 0;

@@ -31,6 +31,7 @@ import { imeGraceActive } from "../shared/ime";
 import { buildEditorModel, editorModelField } from "./editorModel";
 import { completionStatus } from "@codemirror/autocomplete";
 import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
+import { replacedRangesOf, type Span } from "./replacedRanges";
 
 // R7：块扫描的解析入口已收归唯一 IR 构建器（editor/ir.ts）。本模块消费
 // `editorModelField`（一个 doc 版本一次模型），不再调用 gfmParser.parse / syntaxTree。
@@ -779,7 +780,10 @@ function buildDecorations(
   onCopyLink?: (id: string) => void,
 ): DecorationSet {
   const source = state.facet(sourceMode);
-  const scan = state.field(editorModelField).blockScan;
+  // v0.12.20：模型字段缺席（极简测试组合）时现场构建，不抛错。生产路径上
+  // `blockIdExtension` 总是先装 editorModelField，读到的仍是同一次 parse 的模型。
+  const scan = (state.field(editorModelField, false) ?? buildEditorModel(state.doc.toString()))
+    .blockScan;
   // 文本块 ID 与非文本块 trailer ID 都要画徽记，且 RangeSetBuilder 要求按位置升序
   // 添加——先收集再排序，不能分两趟 add。
   const ranges: Array<{ from: number; to: number; id: string }> = [];
@@ -812,27 +816,54 @@ function buildDecorations(
   return builder.finish();
 }
 
+/**
+ * A46：当前被块 ID 徽记替换的区间（供 markerHide / htmlBlocks 让位）。
+ *
+ * v0.12.20：优先复用 `blockIdField` 已建好的 DecorationSet——此前每次调用都重跑
+ * `buildDecorations`（遍历全部 blocks / trailers + 逐块 `state.doc.line` + 排序 +
+ * RangeSetBuilder），而本 accessor 被 `markerHide.claimedRanges` 引用，任何选区变化
+ * 都会让 markerHide 与 htmlBlocks 各多出一次全文档块装饰重建。仅在 field 缺失的
+ * 极简测试组合里回退现场构建。
+ */
+export function blockIdsReplacedRanges(state: EditorState): Span[] {
+  const decos = state.field(blockIdField, false) ?? buildDecorations(state);
+  return replacedRangesOf(decos, state.doc.length);
+}
+
+/** `blockIdExtension(options)` 的 onCopyLink 配置入口（模块级 field 读它）。 */
+const blockIdCopyLink = Facet.define<
+  ((id: string) => void) | undefined,
+  ((id: string) => void) | undefined
+>({
+  combine: (values) => values.find((v) => v !== undefined),
+});
+
+/**
+ * 块 ID 徽记的装饰集（模块级 field：`blockIdsReplacedRanges` 要读已建好的实例）。
+ * 回调经 `blockIdCopyLink` facet 注入，避免每个扩展实例各建一个 field。
+ */
+const blockIdField = StateField.define<DecorationSet>({
+  create: (state) => buildDecorations(state, state.facet(blockIdCopyLink)),
+  update: (value, tr) => {
+    // P2-3：重扫触发条件——docChanged / sourceMode 切换。
+    //
+    // v0.11.4：不按语法树身份变化触发重建（本层从不读增量树）。
+    // B2：buildDecorations 读 EditorModel.blockScan（唯一一次 parse 的产物）；
+    // docChanged 为 false 时文档文本不变 → 同一份 blocks → 重建出的 DecorationSet
+    // 内容等价（BlockIdBadge.eq 只比 id），不白重建。
+    return tr.docChanged || tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode)
+      ? buildDecorations(tr.state, tr.state.facet(blockIdCopyLink))
+      : value;
+  },
+});
+
 /** CM6 扩展：隐藏块末徽记、阻止光标进入，并仲裁全部文本变化。 */
 export function blockIdExtension(options: {
   onCopyLink?: (id: string) => void;
 } = {}): Extension {
-  const blockIdField = StateField.define<DecorationSet>({
-    create: (state) => buildDecorations(state, options.onCopyLink),
-    update: (value, tr) => {
-      // P2-3：重扫触发条件——docChanged / sourceMode 切换。
-      //
-      // v0.11.4：不按语法树身份变化触发重建（本层从不读增量树）。
-      // B2：buildDecorations 读 EditorModel.blockScan（唯一一次 parse 的产物）；
-      // docChanged 为 false 时文档文本不变 → 同一份 blocks → 重建出的 DecorationSet
-      // 内容等价（BlockIdBadge.eq 只比 id），不白重建。
-      return tr.docChanged ||
-        tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode)
-        ? buildDecorations(tr.state, options.onCopyLink)
-        : value;
-    },
-  });
   return [
     editorModelField,
+    blockIdCopyLink.of(options.onCopyLink),
     idArbiter,
     Prec.highest(
       keymap.of([

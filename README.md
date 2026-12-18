@@ -4,9 +4,9 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：M0–M4 已收口；M5 的 v0.12.0/v0.12.5/v0.12.6 与 M5.5 的 v0.12.7/v0.12.8/v0.12.9/v0.12.10/v0.12.11/v0.12.12/v0.12.13/v0.12.14/v0.12.15/v0.12.16/v0.12.17 已交付，v0.12.1–4 未发布退役；M5.5（收口与硬化，0.12.x 补丁序列）进行中；v1.0.0 未立项（不由 0.x 序列推导，见 [docs/decisions.md](docs/decisions.md) ADR-0053）；spec v0.50。版本与里程碑状态的唯一记载见 [docs/roadmap.md §1.3](docs/roadmap.md)
+- 状态：版本与阶段状态见 [docs/roadmap.md §1.3](docs/roadmap.md)；spec v0.50。
 - 文档入口：[docs/README.md](docs/README.md)
-- 当前阶段入口：M5 / M5.5——[docs/m5/README.md](docs/m5/README.md) · [hardening](docs/m5/hardening.md) · [plan](docs/m5/plan.md) · [dogfood](docs/m5/dogfood.md)
+- 当前阶段入口：当前无活跃里程碑（M5 / M5.5 已收口）；下一阶段立项后由 [docs/README.md](docs/README.md) 与 [docs/roadmap.md](docs/roadmap.md) 增补。
 - 协作须知：[AGENTS.md](AGENTS.md)
 
 ## 是什么

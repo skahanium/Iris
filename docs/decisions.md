@@ -815,7 +815,7 @@
   4. **掩码一等公民**（code / math / html / comment / frontmatter）：消灭两套行内代码掩码（A48）与围栏缩进分歧（A47）。
   5. **呈现层只读 IR**：自 v0.12.1 起编辑器装饰层只消费 IR，不得自行 parse / scan；迁移期例外按 `check-boundaries.sh` 白名单登记，白名单只减不增，v0.12.1 起为空。
   6. **导出口径显式化**：`EXPORT_READER` 常量取代隐式 `-f markdown`；不切 `-f gfm`（filter 依赖 fenced_divs / raw_attribute / attributes / REF 域，实测会破坏 callout、题注与 docx 交叉引用）；围栏 info string 含空白时按 GFM 语义归一化为 `{.首词}`；一次导出只做一次语法解析。
-  7. **视图 / 属性接入**：`iris` 查询块、`type: view` 键集、frontmatter 进注册表与语料；新增只读 IPC `view.note_model`（先登记 [commands.md](commands.md)），外壳不再自解析视图笔记。（**v0.12.15 兑现**：只读 IPC 按表惯例命名 `view_note_model`，外壳手写扫描已删，见 [v0.12.15/result.md](m5/evidence/v0.12.15/result.md)）
+  7. **视图 / 属性接入**：`iris` 查询块、`type: view` 键集、frontmatter 进注册表与语料；新增只读 IPC `view.note_model`（先登记 [commands.md](commands.md)），外壳不再自解析视图笔记。（**v0.12.15 兑现**：只读 IPC 按表惯例命名 `view_note_model`，外壳手写扫描已删，见 `m5/evidence/v0.12.15/result.md`）
   8. **符合度看守**：共享语料升级为双侧断言（同一 corpus，Rust 与 TS 断言同一 IR）；引入 **GFM 块级子集**外部 oracle（pinned commit + 生成脚本 + allowlist + CC-BY-SA 4.0 登记，挂 behavior 层）；门禁不新增 28 步，全部挂进既有步骤。
   9. **版本与里程碑**：插入 **M5「语法体系地基」/ v0.12.0**（[roadmap.md](roadmap.md) §1.3 已增行）；v0.12.0 交付契约 + 注册表 + IR + 内核 + 导出（含用户可见的导出保真修正）；编辑器迁移、呈现正确性、视图 / 属性、看守与收口依次落 v0.12.1–v0.12.4；**终点是 v0.12.4，不进入 v1.0.0**（v1.0.0 仍按 roadmap §2 独立决定）。
 - 后果：
@@ -974,7 +974,7 @@
   - C. 分三层：P0 测量（keydown→paint 与帧基线）；P1 合成层卫生（`contain`/`content-visibility` 精准使用、替换 box-shadow/width 过渡、修页边注布局抖动、图片 async，保持零全局 `will-change`）；P2 仅在**图谱/大图/PDF 预览**业务立项时评估 Canvas2D→WebGL2，WebGPU 仅特性检测后可选并保留回退；选定。
 - 决定：C。M5.5 不做 WebGL/WebGPU 编辑器、不做着色器/弹跳动效、不做 `backdrop-filter`/vibrancy、不为 GPU 占用率而优化、不在发布版使用 `--disable-gpu`；P0 的测量装置与基线在 B0 落地（20k 首开/verify + double-rAF 帧预算**代理**；真实 paint 仍待 CDP/Timelines），P1 在 B5 落地并做视觉回归。未来 WebGL2/WebGPU 场景须先满足：真实大图元/图谱/PDF 预览需求、CPU/Canvas 回退、无障碍替代、跨平台特性检测；macOS 13 基线不依赖 WebGPU（WKWebView 的 WebGPU 自 Safari 26 才提供；WebView2 受运行时/驱动影响）。外部依据见下。
 - 后果：正面是保持文本编辑器可靠性与省电，避免为 GPU 而 GPU；负面是暂不获得“GPU 深度利用”的潜力，未来图谱/PDF 预览需另立批次。可逆性：边界是“默认不做”，出现真实场景即按 P2 触发重评。
-- **v0.12.12 B5 澄清（P1 落地口径）**：宽度过渡**只保留侧栏收起**（`App.module.css` 的 `.sidebar`）——它是离散用户动作、必须真实布局变宽；两条进度条（StatusBar / ExportDialog）改 `transform: scaleX`。`content-visibility` 只保留既有的 BoardPane 卡片（真实长卡片流）；BacklinksPanel 行候选**测量后不加**（见 [v0.12.12/result.md](m5/evidence/v0.12.12/result.md)）。零全局 `will-change`/`backdrop-filter`，CM6 编辑器不加 `contain:paint`。
+- **v0.12.12 B5 澄清（P1 落地口径）**：宽度过渡**只保留侧栏收起**（`App.module.css` 的 `.sidebar`）——它是离散用户动作、必须真实布局变宽；两条进度条（StatusBar / ExportDialog）改 `transform: scaleX`。`content-visibility` 只保留既有的 BoardPane 卡片（真实长卡片流）；BacklinksPanel 行候选**测量后不加**（见 `m5/evidence/v0.12.12/result.md`）。零全局 `will-change`/`backdrop-filter`，CM6 编辑器不加 `contain:paint`。
 - 参考（外部资料，2025–2026）：[WebKit Features in Safari 26.0](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/)；[Microsoft WebView2 browser flags](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/webview-features-flags)；[Tauri config reference](https://tauri.app/reference/config/)。
 
 ## ADR-0051 · GFM 外部符合度 oracle 降级为延后项
@@ -1021,7 +1021,7 @@
 ## ADR-0053 · v1.0.0 与阶段序列解耦：发布门槛改为独立立项
 
 - 日期：2026-12-17
-- 状态：接受（纯文档/规则批次；推翻 [debt.md](debt.md) §0.18 与 ADR-0047 决定 9 中「v1.0.0 的位置与发布门不变」的隐含推导，不改写其历史原文）
+- 状态：接受（纯文档/规则批次；推翻 [debt.md](debt.md) §0.18「v1.0.0 的位置与发布门不变」的旧口径；ADR-0043 决定 9 的「不进入 v1.0.0（v1.0.0 仍按 roadmap §2 独立决定）」原文保留，本 ADR 将其落地为「不由阶段序列推导、独立立项」；不改写历史原文）
 - 背景：
   - M0–M5.5 的 0.x 序列已推进到 v0.12.17，而 roadmap §1.3 的下一行是 `v1.0.0 | macOS 发布 | branch-v1.0.0`，§2 的「v1.0 · macOS」七条读起来像当前序列的终点验收清单；AGENTS.md 的版本级别表把「大版本」直接写成 `v1.0.0`。
   - 用户 2026-12-17 明确：按当前实际建设情况，**无论再更进多少个 0.x 版本，都没有把握进入 v1.0.0**——阶段推进与 v1.0.0 之间不存在「做到哪一步就可以发」的累积关系。
@@ -1036,6 +1036,7 @@
   - **禁止措辞**：未立项前，文档不得出现把阶段进度绑定到 v1.0.0 的表述（`进入 v1.0.0`、`v1.0.0 待开` / `进行中`、`终点是 v1.0.0`）；由 `scripts/check-doc-sync.sh` 规则 28 机械断言（挂进既有步骤，28 步不变）。
   - **v1.1 随之悬置**：v1.1 锚定于 v1.0.0，故同批改为「未立项」表述；`docs/platforms.md` 的平台等级、最低版本、WebView、安装包、签名与「Linux/UOS 不作承诺」**一字不变**（铁律 7）。
   - **版本级别判据不变**：「大版本 = 破坏性变更」仍是版本级别判据，只是版本号不再预设 `v1.0.0`（AGENTS.md 版本级别表同步）。
+  - **范围限定词同批收口**：live 文档中的裸 `v1` 范围措辞（spec §2.2 / §2.5 / §2.7 / §2.8、architecture §7、commands 命令目录标题、roadmap §3 标题、debt C9 与 ADR 表 0003 摘要，另含 design/README 的「编号样式」「不进本地状态」）同批改为「当前」/「首个对外发布后」；历史 ADR-0001 / ADR-0002 原文、本 ADR 背景引文与 spec §6 变更记录中的引述按维护规则 8 保留原句；design/README 的「设计基线 v1 / v1 结构稿」是设计稿版本号，不属发布范围措辞，保留。
 - 后果：
   - 正面：文档不再暗示「再做完 X 就能发 v1.0.0」；阶段收口的验收口径回到阶段自身（plan §5 退出清单）；平台承诺与发布门槛解耦后不会被误读为「平台承诺已兑现」。
   - 负面：roadmap 失去「下一个大目标」的叙事锚点；每次阶段收口需人工复核「是否出现立项依据」（无机械判据可代）。

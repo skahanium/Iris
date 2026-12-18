@@ -6,7 +6,9 @@
 
 import { detectFrontmatter } from "./dialect";
 import { findLongformRanges } from "./longform";
-import { gfmParser } from "./markdownParser";
+// v0.12.18 B7a（debt G19）：本模块只用解析树的**类型**，不再从 markdownParser 导入
+// `gfmParser`（R7 改按导入点断言：生产代码里只有唯一 IR 构建器 editor/ir.ts 可导入它）。
+import type { ParseTree } from "./ir";
 
 const ID_BODY = "[a-z0-9]{5}";
 /** 行尾 ID：一个 ASCII 空格/制表符 + `^` + 5 位 base36，后接可选行尾空白。 */
@@ -181,7 +183,7 @@ export type BlockScan = { blocks: TextBlock[]; trailers: TrailerId[] };
 /** 同一扫描的预解析入口（IR 构建器传入唯一一次 parse 的树，避免二次解析）。 */
 export function scanBlocksFromTree(
   text: string,
-  tree: ReturnType<typeof gfmParser.parse>,
+  tree: ParseTree,
   options: { frontmatterEnd?: number; mathRanges?: ReturnType<typeof findLongformRanges> } = {},
 ): BlockScan {
   const lines = text.split("\n");

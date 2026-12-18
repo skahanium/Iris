@@ -1,5 +1,6 @@
 import type { ParseTree } from "./ir";
 import { fenceRendererFor } from "./fenceRenderers";
+import { inlineCodeRanges } from "./dialect";
 
 // M3 S3：长文组件（公式 / mermaid）的区间识别（编辑器装饰层共用）。
 //
@@ -43,15 +44,6 @@ function isEscaped(text: string, index: number): boolean {
   return backslashes % 2 === 1;
 }
 
-/** 行内代码 `…` 掩码（支持多反引号定界）。 */
-function maskInlineCode(chars: string[], text: string): void {
-  const re = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    maskRange(chars, m.index, m.index + m[0].length);
-  }
-}
-
 /**
  * 识别公式与 mermaid 区间（按文档顺序）。
  * math-block / mermaid 的 from/to 为整行区间（块级 widget 需块对齐）。
@@ -89,8 +81,13 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
       null;
     for (const line of lines) {
       const trimmed = line.trimStart();
+      const indent = indentColumns(line.slice(0, line.length - trimmed.length));
       const fenceMark = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0];
-      if (fenceMark) {
+      // A47：围栏起始缩进 < 4；≥4 是缩进代码块，不能在这里渲染成 mermaid。
+      // v0.12.20 / A47 补：闭合分支同样要求 indent < 4——`fence ||` 短路曾让已开栏
+      // 时任意缩进（含 ≥4 空格）的空 info 围栏行被当作闭栏，而 CommonMark / comrak
+      // 只允许 ≤3 缩进闭合（`    ``` ` 在内核里是内容、不闭合）。
+      if (fenceMark && indent < 4) {
         const mark = fenceMark;
         const info = trimmed.slice(mark.length).trim().toLowerCase();
         if (!fence) {
@@ -134,7 +131,11 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
   // 不再用“4 空格”启发式（缩进代码不能打断段落，见 v0.11.23 复审）。
   for (const [from, to] of codeBlocks) maskRange(chars, from, to);
 
-  maskInlineCode(chars, text);
+  // A48：行内代码掩码与 dialect 共用同一个状态机（含转义 / 空片段 / 跨行规则）。
+  // 传入已掩码文本，避免把围栏 / 缩进代码块里的反引号当作行内代码。
+  for (const [from, to] of inlineCodeRanges(chars.join(""))) {
+    maskRange(chars, from, to);
+  }
 
   // —— 第二遍：块级/行内展示公式（掩码文本上定位，回原文取 tex）——
   const masked1 = chars.join("");

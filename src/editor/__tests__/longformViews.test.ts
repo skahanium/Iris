@@ -2,7 +2,7 @@
 // 脚注标记与页边注、窄屏退文末、标记显隐（spec §3.1）、语料驱动的渲染一致性。
 
 import { describe, expect, it, afterEach } from "vitest";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
 import { headingNumbering, sourceMode } from "../blockIds";
@@ -13,7 +13,7 @@ import {
   missingAssets,
   preserveRaw,
 } from "../linkDisplay";
-import { longformViewsExtension } from "../longformViews";
+import { longformViewsExtension, viewsReplacedRanges } from "../longformViews";
 
 const FIXTURE = `---
 type: report
@@ -83,6 +83,7 @@ function mount(
         missingAssets.of(new Map()),
         invalidLinks.of(new Map()),
         preserveRaw.of(false),
+        EditorState.allowMultipleSelections.of(true),
         EditorView.editable.of(true),
       ],
     });
@@ -296,6 +297,31 @@ describe("S4 渲染：脚注", () => {
     // 脚注正文只出现在页边注，正文流里不再重复（此前两种视口下各出现两次）
     expect(texts(view)).not.toContain("甲——第一条脚注。");
     expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(2);
+  });
+
+  it("未引用脚注定义不折叠（A42：无页边注承载，保持源码可见）", () => {
+    const doc = "正文[^a]。\n\n[^a]: 有引用。\n\n[^b]: 无引用定义。\n";
+    const view = mount(doc);
+    expect(texts(view)).toContain("无引用定义。");
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def-collapsed").length).toBe(1);
+    expect(view.dom.querySelectorAll(".cm-margin-note").length).toBe(1);
+    // 窄屏文末注只列被引用的定义，未引用定义仍在正文里出现一次
+    const narrow = mount(doc, { narrow: true });
+    expect(narrow.contentDOM.querySelectorAll(".cm-fn-end").length).toBe(1);
+    expect(texts(narrow).split("无引用定义。").length - 1).toBe(1);
+  });
+
+  it("多光标：非主选区进入脚注定义也展开（A44）", () => {
+    const view = mount(FIXTURE);
+    const d = analyzeDialect(FIXTURE);
+    const f = d.footnotes[0];
+    view.dispatch({
+      selection: EditorSelection.create(
+        [EditorSelection.cursor(0), EditorSelection.cursor(f.from + 2)],
+        0,
+      ),
+    });
+    expect(view.contentDOM.querySelectorAll(".cm-fn-def").length).toBeGreaterThan(0);
   });
 
   it("光标进入定义块 → 展开源码", () => {
@@ -602,5 +628,38 @@ describe("S1-2 linkDisplay 与长文方言的让位", () => {
     const c = d.callouts[0];
     view.dispatch({ selection: { anchor: c.from + 2 } });
     expect(texts(view)).toContain("[!note]");
+  });
+});
+
+describe("S4 结构占位让位补全（A43/A45，v0.12.20）", () => {
+  it("表块内的图片不由 FigureWidget 整段替换", () => {
+    const doc = "| 图 | 说明 |\n|---|---|\n| ![图](a.png) | x |\n";
+    const view = mount(doc);
+    expect(view.contentDOM.querySelector(".cm-figure")).toBeNull();
+    expect(viewsReplacedRanges(view.state)).toEqual([]);
+    expect(texts(view)).toContain("![图](a.png)");
+  });
+
+  it("HTML 注释内的图片不由 FigureWidget 接管（避免与注释整块 replace 嵌套）", () => {
+    const doc = "前 <!-- ![图](a.png) --> 后\n";
+    const view = mount(doc);
+    expect(view.contentDOM.querySelector(".cm-figure")).toBeNull();
+    expect(viewsReplacedRanges(view.state)).toEqual([]);
+    expect(texts(view)).toContain("<!-- ![图](a.png) -->");
+  });
+
+  it("表题注内的图片不由 FigureWidget 接管；表题注 widget 本身仍由本层渲染", () => {
+    const doc =
+      "Table: 图 ![图](a.png) {#tbl:cmp}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+    const view = mount(doc);
+    // 表题注循环不被结构占位抑制（它是本层自有 widget）
+    expect(count(view, "table-caption")).toBe(1);
+    expect(view.contentDOM.querySelector(".cm-figure")).toBeNull();
+    const d = analyzeDialect(doc);
+    expect(d.images).toHaveLength(1);
+    // 唯一被 replace 的区间就是表题注整行（图片未额外产出一段 replace）
+    expect(viewsReplacedRanges(view.state)).toEqual([
+      { from: d.tables[0].from, to: d.tables[0].to },
+    ]);
   });
 });

@@ -1,11 +1,17 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Modal } from "../Modal";
 
-afterEach(() => {
+afterEach(async () => {
+  // 退场走真实定时器（--dur-exit ≈ 200ms）：先把上一用例遗留的退场定时器跑完，
+  // 否则 popInert / 焦点还原会落到下一个用例里，把模块级 inertDepth 弄偏
+  // （实测全量跑偶发红）。同时清掉**全部** #root，避免 getElementById 命中旧容器。
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 260));
+  });
   cleanup();
-  document.getElementById("root")?.remove();
+  document.querySelectorAll("#root").forEach((node) => node.remove());
 });
 
 function Harness({ onClose }: { onClose?: () => void }) {

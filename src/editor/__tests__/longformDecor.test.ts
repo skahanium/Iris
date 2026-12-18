@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { longformExtension } from "../longformDecor";
 import { sourceMode } from "../blockIds";
@@ -24,7 +24,11 @@ function makeView(doc: string, rawMode = false, anchor?: number) {
       doc,
       // 光标默认落在区间外（区间内会触发标记显隐显示源码——另一个测试覆盖）
       selection: { anchor: anchor ?? doc.length },
-      extensions: [longformExtension(), sourceMode.of(rawMode)],
+      extensions: [
+        longformExtension(),
+        sourceMode.of(rawMode),
+        EditorState.allowMultipleSelections.of(true),
+      ],
     }),
     parent: host,
   });
@@ -152,6 +156,39 @@ describe("longform 装饰层（M3 S3）", () => {
   it("源码模式：全部原文（无 widget）", () => {
     const view = makeView("前 $x^2$ 后", true);
     expect(view.dom.querySelector(".cm-math-inline")).toBeNull();
+    view.destroy();
+  });
+
+  it("多光标：非主选区进入公式也显示源码（A44）", () => {
+    const doc = "前 $x^2$ 后";
+    const view = makeView(doc);
+    view.dispatch({
+      selection: EditorSelection.create(
+        [EditorSelection.cursor(doc.length), EditorSelection.cursor(4)],
+        0,
+      ),
+    });
+    expect(view.dom.querySelector(".cm-math-inline")).toBeNull();
+    view.destroy();
+  });
+
+  it("表格 / HTML 块内的公式与 mermaid 不由公式层渲染（A43）", async () => {
+    const view = makeView(
+      "| a | b |\n|---|---|\n| $x$ | y |\n\n<div>\n```mermaid\nflowchart LR\n```\n</div>\n",
+    );
+    await tick();
+    expect(view.dom.querySelector(".cm-math-inline")).toBeNull();
+    expect(view.dom.querySelector(".cm-mermaid")).toBeNull();
+    view.destroy();
+  });
+
+  it("表题注内的公式不由公式层渲染（v0.12.20 结构占位含表题注）", () => {
+    const view = makeView(
+      "Table: 对比 $x$ {#tbl:cmp}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
+    );
+    expect(view.dom.querySelector(".cm-math-inline")).toBeNull();
+    expect(view.dom.querySelector(".cm-math-block")).toBeNull();
+    expect(view.dom.textContent).toContain("$x$");
     view.destroy();
   });
 });

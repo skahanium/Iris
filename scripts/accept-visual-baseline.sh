@@ -30,16 +30,15 @@ APP="$ROOT/target/debug/iris-app"
 WORK="$(mktemp -d)"
 VAULT="$WORK/vault"
 EV="$WORK/evidence"
-# shellcheck source=lib/evidence-out.sh
+# v0.12.20：参数解析与脏树守卫必须早于 evidence_version_dir——否则
+#   CURRENT_MILESTONE_DIR 为空时连 --help / 显式 --out 都先 exit 2（CI 的
+#   --out "$RUNNER_TEMP/…" 步骤因此必然失败）。仅未给 --out 时才推导里程碑目录。
 # v0.6.0 S12 修：v0.5.3 的 S1 把 OUT 改成 evidence_version_dir，但本脚本的 lib source
 # 在**落盘处**（:330）——OUT 赋值时函数还不存在，`command not found` 后 set -e 退出。
 # 该脚本此前一直没被实跑，所以这个 bug 活了三个版本。lib 必须在首次使用前 source。
+# shellcheck source=lib/evidence-out.sh
 . "$ROOT/scripts/lib/evidence-out.sh"
-# 专用子目录：gates.sh 缺省落 docs/m3/evidence/v<版本>/gates.txt，该目录一旦入库，
-# evidence-out.sh 守卫会拒绝写入；子目录是本脚本自己的落点。
-OUT="$(evidence_version_dir)/visual-baseline"
-# v0.6.0 S11：脏树守卫（此前本脚本无守卫、无 head=）。
-evidence_guard_clean_tree || exit 2
+OUT=""
 FORCE=0
 SKIP_BUILD=0
 APP_PID=""
@@ -90,6 +89,15 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# 先解析参数（--help 在任何守卫/里程碑推导前生效），再跑脏树守卫；
+# 仅未显式给出 --out 时才推导当前里程碑证据目录（保留 visual-baseline 后缀）。
+evidence_guard_clean_tree || exit 2
+if [ -z "$OUT" ]; then
+  # 专用子目录：gates.sh 缺省落 docs/<当前里程碑>/evidence/v<版本>/gates.txt，该目录
+  # 一旦入库，evidence-out.sh 守卫会拒绝写入；子目录是本脚本自己的落点。
+  OUT="$(evidence_version_dir)/visual-baseline"
+fi
 
 command -v swiftc >/dev/null 2>&1 || die "需要 Xcode 命令行工具（swiftc）"
 command -v osascript >/dev/null 2>&1 || die "需要 osascript"

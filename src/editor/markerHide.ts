@@ -15,6 +15,11 @@
 // - 让位：表格块 / 表题注 / 脚注定义块 / callout / 图片 / 交叉引用 / 脚注引用（dialect）
 //   与公式 / mermaid（longform）已由既有 widget 替换，本层不叠加装饰，避免同一区间被
 //   两个 replace 装饰覆盖。
+//   **本层不消费模型层结构占位**（`structuralClaims.structuralClaimRanges`）：那是
+//   公式层 / 链接层 / 图片 widget 的让位口径（spec §3.1「模型层结构占位优先」）。
+//   标记显隐仍按「光标所在结构」判（spec §3.1 v0.44：所属结构取标题 / 强调 / 行内代码 /
+//   围栏 / 引用 / 列表项 / 分割线），表格不在其中——若让位给结构占位，光标进入表格
+//   源码态时单元格内的 `**` 会从隐身变成可见，是用户可见的渲染变化且无契约依据。
 // - 原子性：隐身标记进 `atomicRanges`，光标不可落入。
 // - 性能：标记区间只在 docChanged / 模式切换时重扫语法树；选区变化只重排既有区间，
 //   不重新解析全文（与 longformDecor / tableViews 的三阶段口径一致）。
@@ -35,7 +40,7 @@ import {
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
-import { sourceMode } from "./blockIds";
+import { blockIdsReplacedRanges, sourceMode } from "./blockIds";
 import { editorModelField, editorModelOf } from "./editorModel";
 import { preserveRaw } from "./linkDisplay";
 import { decodeEntity } from "./htmlEntities";
@@ -210,25 +215,22 @@ interface Span {
 }
 
 /**
- * 已被既有装饰层替换的区间（本层必须让位）。
+ * 其它层**当前实际替换**的区间 + frontmatter，按 `from` 升序（「装饰层实际 replace」
+ * 口径，本层必须让位）。
  *
- * v0.7.1 S3：改为从各层**自己的装饰集**里取「当前真正 replace 的区间」，不再 claim
- * dialect 数组的整段——callout 只替换每行 `> ` 前缀与首行 `[!type]`、链接只替换 `[`
- * 与 `](目标)`、脚注定义块光标在外才整块折叠；callout 正文 / 链接 label / 脚注正文
- * 因此恢复显隐（spec §3.1 v0.44 让位规则）。
+ * v0.7.1 S3：从各层**自己的装饰集**里取「当前真正 replace 的区间」，不再 claim dialect
+ * 数组的整段——callout 只替换每行 `> ` 前缀与首行 `[!type]`、链接只替换 `[` 与
+ * `](目标)`、脚注定义块光标在外才整块折叠；callout 正文 / 链接 label / 脚注正文因此
+ * 恢复显隐（spec §3.1 v0.44 让位规则）。
  *
  * 依赖扩展顺序：这些 field 在 DocEditor 里都排在 `markerHideExtension()` 之前，CM6 按
  * 字段创建顺序更新，故 `tr.state.field(...)` 读到的是本事务的新值。
- */
-/**
- * 其它层**当前实际替换**的区间 + frontmatter，按 `from` 升序。
- *
- * 导出让 `htmlBlocks` 复用——后者此前逐字复制了这段四 accessor + frontmatter 的逻辑
- * （`htmlBlocks.ts:126-136`），两份会随任一侧改动而漂移。
+ * 导出让 `htmlBlocks` 复用——此前那里逐字复制了同一段四 accessor + frontmatter 逻辑。
  */
 export function claimedRanges(state: EditorState): Span[] {
   const out: Span[] = [];
   for (const accessor of [
+    blockIdsReplacedRanges,
     viewsReplacedRanges,
     tablesReplacedRanges,
     linkDisplayReplacedRanges,

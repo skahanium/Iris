@@ -27,14 +27,16 @@
 # 正是本变量要根治的问题：作用域跟着里程碑走，而不是把历史档案拖到当前版本。
 #
 # 用法：bash scripts/check-doc-sync.sh [--self-test | --help]
-set -eu
+set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAILED=0
 
 # 当前里程碑目录（相对仓库根）。里程碑收口后改为下一个，**不要**把历史里程碑加回来。
-# v0.12.0：M4（v0.11.x）已收口为历史档案，当前里程碑为 M5。
-CURRENT_MILESTONE_DIR="docs/m5"
+# v0.12.20：M5.5 已收口（发布门 28 步全绿零 SKIP），docs/m5 已按维护规则 8 删除。
+# 空字符串即「无里程碑」fail-closed 模式：仍校验入口文档与通用规则，但
+# 若 docs/m* 阶段目录残留则判失败，且不允许把空值当作根目录（见 check()）。
+CURRENT_MILESTONE_DIR=""
 
 usage() {
   cat <<'EOF'
@@ -49,7 +51,9 @@ usage() {
       8) spec §3.5 ↔ §6 双向完整性  9) 导出依赖版本三处对拍  10) mock 命令桩 ↔ 注册表
       25) 事件登记 ↔ commands.md  26) 命令面板必填参数归类  27) roadmap §1.3 分支状态 ↔ git tag
       28) v1.0.0 与阶段序列解绑（ADR-0053）
+      28a) 只读 IPC 表 ↔ main.rs handler  28b) 事件桥 ↔ 事件表 ↔ 前端订阅  28c) registry ↔ execute 臂
 当前里程碑由脚本内 CURRENT_MILESTONE_DIR 决定；历史里程碑档案不参与 1/1b/2/5/6。
+当前无活跃里程碑时该变量为空（fail-closed：残留 docs/m* 目录会被判失败）。
 EOF
 }
 
@@ -84,96 +88,7 @@ check_registry_sync() {
   [ -f "$doc" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
   local out
-  out="$(python3 - "$reg" "$doc" <<'PYRULE7'
-import re, sys
-reg_text = open(sys.argv[1], encoding="utf-8").read()
-doc_text = open(sys.argv[2], encoding="utf-8").read()
-
-entries = {}
-for m in re.finditer(r"CommandDescriptor\s*\{(.*?)\n\s*\}", reg_text, re.S):
-    body = m.group(1)
-    def one(pat):
-        mm = re.search(pat, body, re.S)
-        return mm.group(1) if mm else ""
-    cid = one(r'id:\s*"([^"]+)"')
-    if not cid:
-        continue
-    entries[cid] = {
-        "title": one(r'title:\s*"([^"]*)"'),
-        "description": one(r'description:\s*"([^"]*)"'),
-        "visibility": "internal" if "Internal" in one(r"visibility:\s*CommandVisibility::(\w+)") else "public",
-        "milestone": one(r'milestone:\s*"([^"]*)"'),
-        "params": [(n, req == "true") for n, req in
-                   re.findall(r'param\("([^"]+)",\s*"[^"]*",\s*(true|false)\)', body)],
-    }
-
-body = doc_text.split("| ID | 参数 | 作用 | 可见性 | 里程碑 |", 1)
-table = body[1].split("\n\n说明：", 1)[0] if len(body) > 1 else ""
-doc_rows = {}
-for line in table.splitlines():
-    line = line.strip()
-    if not line.startswith("| `"):
-        continue
-    cells = [c.strip() for c in line.strip("|").split("|")]
-    if len(cells) < 5:
-        continue
-    cid = cells[0].strip("` ")
-    params_cell = cells[1]
-    params = []
-    if params_cell and params_cell != "—":
-        for p in params_cell.split(","):
-            p = p.strip()
-            if p:
-                params.append((p.rstrip("?"), not p.endswith("?")))
-    doc_rows[cid] = {
-        "visibility": "internal" if cells[3] == "内部" else "public",
-        "milestone": cells[4],
-        "params": params,
-    }
-
-problems = []
-for cid, row in doc_rows.items():
-    if cid not in entries:
-        problems.append(f"commands.md 登记了未注册的命令 {cid}（计划中的命令请放进「计划中（未注册）」表）")
-        continue
-    reg = entries[cid]
-    if row["visibility"] != reg["visibility"]:
-        problems.append(f"{cid} 可见性不一致：commands.md={row['visibility']} / registry={reg['visibility']}")
-    if row["milestone"] != reg["milestone"]:
-        problems.append(f"{cid} 里程碑不一致：commands.md={row['milestone']} / registry={reg['milestone']}")
-    if sorted(row["params"]) != sorted(reg["params"]):
-        problems.append(f"{cid} 参数不一致：commands.md={row['params']} / registry={reg['params']}")
-for cid in entries:
-    if cid not in doc_rows:
-        problems.append(f"注册表有命令 {cid} 但 commands.md 未登记")
-
-BANNED = ["宿主 UI", "内部：", "spec §", "spec v", "frontmatter", "hash 必填",
-          "黄金样例", "GFM", ".iris/", "vault", "（单层）", "row_type", "块级",
-          "块 ID", "冻结 ID", "#^id", "升格为", "降格", "folder", "doc.rename", "type: view"]
-PENDING_COPY = {}  # v0.10.2 S1-6 已重写全部公共命令文案，清单清零
-pending_hits = set()
-for cid, reg in entries.items():
-    if reg["visibility"] != "public":
-        continue
-    blob = reg["title"] + " " + reg["description"]
-    hit = [t for t in BANNED if t in blob]
-    if not hit:
-        continue
-    if cid in PENDING_COPY:
-        pending_hits.add(cid)
-        continue
-    problems.append(f"{cid} 的用户可见文案含内核术语 {hit}（命令面板直接渲染 description）")
-# 腐化检测只在**真实注册表**上判（以 app.about 为哨兵）：自检假仓库只有 1 条命令，
-# 拿真实仓库的待改清单去对必然全军覆没——那是夹具的正常结果，不是清单腐化。
-if "app.about" in entries:
-    for cid in sorted(set(PENDING_COPY) - pending_hits):
-        problems.append(f"PENDING_COPY 条目已失效（必须删除）：{cid}")
-
-for p in problems:
-    print(p)
-sys.exit(1 if problems else 0)
-PYRULE7
-)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 7 · $line"; done <<<"$out"; }
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule7 "$reg" "$doc")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 7 · $line"; done <<<"$out"; }
 }
 
 # —— 8) spec §3.5 ↔ §6 完整性（v0.10.1）——
@@ -185,30 +100,7 @@ check_spec_sections() {
   [ -f "$spec" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
   local out
-  out="$(python3 - "$spec" <<'PYRULE8'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r"### 3\.5 [^\n]*\n(.*?)(?=\n## 4)", text, re.S)
-if not m:
-    sys.exit(0)
-sec35 = m.group(1)
-m6 = re.search(r"## 6\.[^\n]*\n(.*)$", text, re.S)
-sec6 = m6.group(1) if m6 else ""
-problems = []
-versions_35 = set(re.findall(r"v0\.\d+", sec35))
-versions_6 = set(re.findall(r"v0\.\d+", sec6))
-missing = sorted(versions_35 - versions_6)
-if missing:
-    problems.append(f"§3.5 提到 {missing} 但 §6 变更记录无对应行")
-for needle, label in (("--resizer-overlap", "区域线相邻性（--resizer-overlap）"),
-                      ("--sidebar-w", "侧栏/右栏缺省宽度（--sidebar-w / --panel-w）")):
-    if needle not in sec35:
-        problems.append(f"§3.5 缺少必须条款：{label}")
-for p in problems:
-    print(p)
-sys.exit(1 if problems else 0)
-PYRULE8
-)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 8 · $line"; done <<<"$out"; }
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule8 "$spec")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 8 · $line"; done <<<"$out"; }
 }
 
 # —— 9) 导出依赖版本三处对拍（v0.10.1）——
@@ -221,31 +113,7 @@ check_export_pins() {
   [ -f "$mod" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
   local out
-  out="$(python3 - "$pins" "$mod" "$cargo" <<'PYRULE9'
-import json, re, sys
-pins = json.load(open(sys.argv[1], encoding="utf-8"))
-mod = open(sys.argv[2], encoding="utf-8").read()
-problems = []
-pin_pandoc = pins.get("pandoc", {}).get("version", "")
-m = re.search(r'PANDOC_VERSION_PIN:\s*&str\s*=\s*"([^"]+)"', mod)
-if not m:
-    problems.append("export/mod.rs 找不到 PANDOC_VERSION_PIN")
-elif pin_pandoc and m.group(1) != pin_pandoc:
-    problems.append(f"Pandoc 版本不一致：export-pins.json={pin_pandoc} / PANDOC_VERSION_PIN={m.group(1)}")
-pin_typst = pins.get("typst", {}).get("crate", "")
-if len(sys.argv) > 3:
-    try:
-        cargo = open(sys.argv[3], encoding="utf-8").read()
-    except OSError:
-        cargo = ""
-    m = re.search(r'typst\s*=\s*"=([0-9.]+)"', cargo)
-    if m and pin_typst and m.group(1) != pin_typst:
-        problems.append(f"typst 版本不一致：export-pins.json={pin_typst} / Cargo.toml={m.group(1)}")
-for p in problems:
-    print(p)
-sys.exit(1 if problems else 0)
-PYRULE9
-)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 9 · $line"; done <<<"$out"; }
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule9 "$pins" "$mod" "$cargo")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 9 · $line"; done <<<"$out"; }
 }
 
 # —— 10) 视觉回归 mock 的命令桩必须镜像注册表（v0.10.1）——
@@ -260,36 +128,7 @@ check_mock_commands() {
   [ -f "$mock" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
   local out
-  out="$(python3 - "$reg" "$mock" <<'PYRULE10'
-import re, sys
-reg_text = open(sys.argv[1], encoding="utf-8").read()
-mock = open(sys.argv[2], encoding="utf-8").read()
-reg = {}
-for m in re.finditer(r"CommandDescriptor\s*\{(.*?)\n\s*\}", reg_text, re.S):
-    b = m.group(1)
-    cid = re.search(r'id:\s*"([^"]+)"', b)
-    title = re.search(r'title:\s*"([^"]*)"', b)
-    if cid:
-        reg[cid.group(1)] = title.group(1) if title else ""
-block = mock.split("const COMMANDS = [", 1)[1].split("];", 1)[0] if "const COMMANDS = [" in mock else ""
-mocks = {}
-for m in re.finditer(r'id:\s*"([^"]+)"\s*,\s*title:\s*"([^"]*)"', block):
-    mocks[m.group(1)] = m.group(2)
-problems = []
-missing = sorted(set(reg) - set(mocks))
-extra = sorted(set(mocks) - set(reg))
-if missing:
-    problems.append(f"mock-ipc.mjs 缺命令桩：{missing}")
-if extra:
-    problems.append(f"mock-ipc.mjs 有未注册的命令桩：{extra}")
-for cid in sorted(set(reg) & set(mocks)):
-    if reg[cid] != mocks[cid]:
-        problems.append(f"{cid} 标题不一致：registry={reg[cid]!r} / mock={mocks[cid]!r}")
-for p in problems:
-    print(p)
-sys.exit(1 if problems else 0)
-PYRULE10
-)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 10 · $line"; done <<<"$out"; }
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule10 "$reg" "$mock")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 10 · $line"; done <<<"$out"; }
 }
 
 # —— 11) 事件登记 ↔ commands.md 对拍（M4/规则 25）——
@@ -303,59 +142,8 @@ check_event_registry() {
   [ -f "$cmd_md" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
   local out
-  out="$(python3 - "$event_rs" "$cmd_md" <<'PYRULE11'
-import re, sys
-event_src = open(sys.argv[1], encoding="utf-8").read()
-cmd_md = open(sys.argv[2], encoding="utf-8").read()
-
-# 从 event.rs 提取 KernelEvent 变体 → snake_case 标签
-# enum KernelEvent { IndexProgress { .. }, DocChanged { .. }, DocsChanged, .. }
-# serde tag = "type", rename_all = "snake_case" → IndexProgress → index_progress
-variants = []
-m = re.search(r'enum\s+KernelEvent\s*\{(.*?)\n\}', event_src, re.S)
-if m:
-    body = m.group(1)
-    # 匹配三种变体形态：Name { .. } / Name(..) / Name（单元变体，逗号或行尾）
-    for vm in re.finditer(r'^\s+(\w+)\s*(?:\{|\(|,|\n)', body, re.M):
-        variants.append(vm.group(1))
-
-# snake_case 转换（与 serde rename_all = "snake_case" 一致）
-def to_snake(name):
-    return re.sub(r'([A-Z])', lambda m: '_' + m.group(1).lower(), name).lstrip('_')
-
-kernel_events = sorted(to_snake(v) for v in variants)
-
-# 从 commands.md 事件表提取逻辑名（点分格式）
-# | `index.ready` | docs, blocks | ... |
-# 事件表在 "## 事件（初版）" 节
-doc_events = []
-in_event_section = False
-for line in cmd_md.splitlines():
-    if '## 事件' in line:
-        in_event_section = True
-        continue
-    if in_event_section and line.startswith('## '):
-        break
-    if in_event_section and line.startswith('|'):
-        m = re.search(r'\|\s*`(\w+\.\w+)`\s*\|', line)
-        if m:
-            doc_events.append(m.group(1))
-
-# 点分格式 → snake_case（index.ready → index_ready）
-doc_events_snake = sorted(e.replace('.', '_') for e in doc_events)
-
-problems = []
-missing_in_doc = sorted(set(kernel_events) - set(doc_events_snake))
-missing_in_kernel = sorted(set(doc_events_snake) - set(kernel_events))
-if missing_in_doc:
-    problems.append(f"event.rs 有变体未登记 commands.md：{missing_in_doc}")
-if missing_in_kernel:
-    problems.append(f"commands.md 有事件不在 event.rs：{missing_in_kernel}")
-for p in problems:
-    print(p)
-sys.exit(1 if problems else 0)
-PYRULE11
-)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 25 · $line"; done <<<"$out"; }
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule11 "$event_rs" "$cmd_md")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 25 · $line"; done <<<"$out"; }
+}
 
 # —— 12) 命令面板的必填参数命令必须归类（M4/规则 26）——
 # 命令面板隐藏「点了必报错」的命令（缺必填参数且 runCommand 没有专属分支）。这个分类
@@ -372,59 +160,7 @@ check_palette_classification() {
   [ -f "$root/src/shell/commandPaletteModel.ts" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
   local out
-  out="$(python3 - "$root" <<'PYRULE26'
-import re, sys, pathlib
-
-root = pathlib.Path(sys.argv[1])
-reg = (root / "crates/iris-core/src/commands.rs").read_text(encoding="utf-8")
-model = (root / "src/shell/commandPaletteModel.ts").read_text(encoding="utf-8")
-
-def id_set(name):
-    m = re.search(name + r"[^=]*=\s*new Set\(\[(.*?)\]\)", model, re.S)
-    if not m:
-        sys.exit(f"commandPaletteModel.ts 找不到 {name}")
-    return set(re.findall(r'"([^"]+)"', m.group(1)))
-
-hidden = id_set("PALETTE_HIDDEN_IDS")
-dialog = id_set("PALETTE_DIALOG_IDS")
-host_ui = id_set("HOST_UI_INTERNAL")
-
-problems = []
-required_cmds = []
-for m in re.finditer(r"CommandDescriptor\s*\{(.*?)\n\s*\}", reg, re.S):
-    body = m.group(1)
-    cid = re.search(r'id:\s*"([^"]+)"', body)
-    if not cid:
-        continue
-    params = re.findall(r'param\("([^"]+)",\s*"[^"]*",\s*(true|false)\)', body)
-    req = [n for n, r in params if r == "true"]
-    if not req:
-        continue
-    required_cmds.append(cid.group(1))
-    if cid.group(1) not in (hidden | dialog | host_ui):
-        problems.append(
-            f"{cid.group(1)}（必填 {', '.join(req)}）未归类：面板会展示它但点了必报错。"
-            f"加入 PALETTE_HIDDEN_IDS（面板给不出参数）或 PALETTE_DIALOG_IDS"
-            f"（runCommand 有专属分支可弹对话框补齐）"
-        )
-
-# 反向：归类集合里不得有注册表不存在的命令（清单腐化）
-known = set()
-for m in re.finditer(r'id:\s*"([^"]+)"', reg):
-    known.add(m.group(1))
-for name, ids in (("PALETTE_HIDDEN_IDS", hidden), ("PALETTE_DIALOG_IDS", dialog),
-                  ("HOST_UI_INTERNAL", host_ui)):
-    for cid in sorted(ids - known):
-        problems.append(f"{name} 里的 {cid} 不在注册表中（清单腐化，必须删除该条）")
-
-# 摘要走 stderr：stdout 只放 problems（shell 侧逐行 fail），且必须 sys.exit(1) 才会
-# 触发 `|| { … }`——v0.11.4 首版漏了 sys.exit，规则只打印不失败。
-print(f"命令面板必填参数归类：{len(required_cmds)} 条已核对（规则 26）", file=sys.stderr)
-for p in problems:
-    print(p)
-sys.exit(1 if problems else 0)
-PYRULE26
-)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 26 · $line"; done <<<"$out"; }
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule26 "$root")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 26 · $line"; done <<<"$out"; }
 }
 
 # —— 13) roadmap §1.3 的分支状态 ↔ git tag 事实（M4/规则 27）——
@@ -452,58 +188,7 @@ check_status_lines() {
     return 0
   fi
   local out
-  out="$(python3 - "$root" <<'PYRULE27'
-import re, subprocess, sys, pathlib
-
-root = pathlib.Path(sys.argv[1])
-roadmap = (root / "docs/roadmap.md").read_text(encoding="utf-8")
-
-sec = re.search(r"### 1\.3[^\n]*\n(.*?)(?=\n## |\Z)", roadmap, re.S)
-if not sec:
-    sys.exit(0)
-
-tags = set(
-    subprocess.run(
-        ["git", "-C", str(root), "tag", "--list"],
-        capture_output=True, text=True, check=False,
-    ).stdout.split()
-)
-
-problems = []
-checked = 0
-for line in sec.group(1).split("\n"):
-    if not line.startswith("|"):
-        continue
-    cols = [c.strip() for c in line.strip().strip("|").split("|")]
-    if len(cols) < 3:
-        continue
-    ver, _phase, branch_col = cols[0], cols[1], cols[2]
-    m = re.match(r"`(branch-)?(v\d+\.\d+\.\d+)`(.*)$", branch_col)
-    if not m:
-        continue
-    if m.group(2) != ver:
-        problems.append(f"§1.3 行首版本 {ver} 与分支名 {m.group(2)} 不一致")
-        continue
-    status = m.group(3)
-    checked += 1
-    has_tag = ver in tags
-    # v0.11.4：只按 **tag 措辞**判。tag 存在性 ≠ 合并状态——「已合入，未打 tag」是合法
-    # 状态（v0.11.0–v0.11.3 随 v0.11.4 一起进 main，但从未独立跑过 release 门，故不打 tag）。
-    # 首版把「已合入」也当作 tag 存在的依据，会把这种合法状态判成红。
-    if ("tag 保留" in status or "已打 tag" in status) and not has_tag:
-        problems.append(f"{ver} 标为「已打 tag / tag 保留」但仓库里没有 tag {ver}")
-    elif "未打 tag" in status and has_tag:
-        problems.append(f"{ver} 标为「未打 tag」但仓库里已有 tag {ver}")
-    elif "进行中" in status and has_tag:
-        problems.append(f"{ver} 标为「进行中」但仓库里已有 tag {ver}（状态行过期，应写「已合入，tag 保留」）")
-
-print(f"roadmap §1.3 分支状态 ↔ git tag：{checked} 行已核对（规则 27）", file=sys.stderr)
-for p in problems:
-    print(p)
-sys.exit(1 if problems else 0)
-PYRULE27
-)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 27 · $line"; done <<<"$out"; }
-}
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule27 "$root")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 27 · $line"; done <<<"$out"; }
 }
 
 # —— 14) v1.0.0 与阶段序列解绑（ADR-0053；纯文档批次）——
@@ -513,68 +198,58 @@ PYRULE27
 #     整行须含「未立项」
 #   · roadmap §2 的 `### v1.0` 与 `### v1.1` 两个标题须各含「未立项」
 #   · 根 AGENTS.md 须含铁律 11 的锚点串（防铁律被删）
-#   · 根 README / docs/README / roadmap 不得出现把阶段进度绑定到 v1.0.0 的措辞：
-#     `v1.0.0 待开|进行中`、`终点是 v1.0.0`、`进入 v1.0.0`——最后一条用负向
-#     lookbehind 放行「不以进入 v1.0.0 为目标」这类历史否定式
+#   · 根入口文档 + 递归 docs/**/*.md（排除 decisions.md / debt.md / 任何 evidence/ 目录）
+#     不得出现把阶段进度绑定到 v1.0.0 的措辞：`v1.0.0 待开|进行中`、`终点是 v1.0.0`、
+#     `进入 v1.0.0`（负向 lookbehind 放行「不以 / 尚未 / 仍未 / 无法 / 未 / 没有 /
+#     不再进入 v1.0.0」等否定式）、`下一站|下一步|升级到|交付|启动 + v1.0.0`
+#   · roadmap 的 `| v1.0.0 |` 行与 platforms 表格行解析容忍前导空白与列数变化
+#   · 缺 roadmap.md 或 python3 即失败（fail-closed）
 # 立项时按 ADR-0053 的可逆性条款撤销本规则（不在本脚本里做隐式豁免）。
 check_v1_decoupling() {
   local root="$1"
-  [ -f "$root/docs/roadmap.md" ] || return 0
-  command -v python3 >/dev/null 2>&1 || return 0
+  # fail-closed：边界文档或 python3 缺失即判失败（删文件不能规避规则）。
+  [ -f "$root/docs/roadmap.md" ] || { fail "规则 28：缺少 docs/roadmap.md"; return 0; }
+  command -v python3 >/dev/null 2>&1 || { fail "规则 28：缺少 python3"; return 0; }
   local out
-  out="$(python3 - "$root" <<'PYRULE28'
-import re, sys, pathlib
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule28 "$root" "${CURRENT_MILESTONE_DIR:-}")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 28 · $line"; done <<<"$out"; }
+}
 
-root = pathlib.Path(sys.argv[1])
-roadmap = (root / "docs/roadmap.md").read_text(encoding="utf-8")
-problems = []
+# —— 15) G20 三项机械对拍（v0.12.18 B7a；挂进既有步骤，不新增 28 步）——
+#
+# 此前新增一条只读 IPC / 一个事件 / 一条命令要改 5 处（main.rs handler、ipc.rs 事件桥、
+# commands.rs 注册表与 execute 臂、docs/commands.md、前端订阅），没有任何机械对拍：
+#
+#   28a 只读 IPC 表（+ 测试专用 IPC 表）↔ main.rs 的 `generate_handler!` 列表
+#   28b ipc.rs 事件桥的逻辑事件名与 payload 键 ↔ commands.md 事件表；前端 `listenKernel("…")`
+#       订阅名必须是文档事件表的子集（不要求全订阅）
+#   28c commands.rs 的 `registry()` id 集合 ↔ `execute` 的 `match id` 臂字面量（按 `|` 拆分）
+check_ipc_handlers() {
+  local root="$1"
+  # fail-closed：源文件或 python3 缺失即判失败（删文件不能规避规则）。
+  [ -f "$root/src-tauri/src/main.rs" ] || { fail "规则 28a：缺少 src-tauri/src/main.rs"; return 0; }
+  [ -f "$root/docs/commands.md" ] || { fail "规则 28a：缺少 docs/commands.md"; return 0; }
+  command -v python3 >/dev/null 2>&1 || { fail "规则 28a：缺少 python3"; return 0; }
+  local out
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule28a "$root")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 28a · $line"; done <<<"$out"; }
+}
 
-rows = [ln for ln in roadmap.splitlines() if ln.startswith("| v1.0.0 |")]
-if not rows:
-    problems.append("roadmap §1.3 缺少 v1.0.0 行（未立项前必须保留；立项时按 ADR-0053 撤销本规则）")
-for ln in rows:
-    cells = [c.strip() for c in ln.strip().strip("|").split("|")]
-    branch = cells[2] if len(cells) > 2 else ""
-    if re.match(r"`(branch-)?v1\.0\.0`", branch):
-        problems.append(f"v1.0.0 行的分支名列写回了版本分支（必须保持「未立项」）：{ln}")
-    if "未立项" not in ln:
-        problems.append(f"v1.0.0 行未标「未立项」：{ln}")
+check_event_bridge() {
+  local root="$1"
+  # fail-closed：源文件或 python3 缺失即判失败（删文件不能规避规则）。
+  [ -f "$root/src-tauri/src/ipc.rs" ] || { fail "规则 28b：缺少 src-tauri/src/ipc.rs"; return 0; }
+  [ -f "$root/docs/commands.md" ] || { fail "规则 28b：缺少 docs/commands.md"; return 0; }
+  command -v python3 >/dev/null 2>&1 || { fail "规则 28b：缺少 python3"; return 0; }
+  local out
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule28b "$root")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 28b · $line"; done <<<"$out"; }
+}
 
-for head in ("v1.0", "v1.1"):
-    hits = [ln for ln in roadmap.splitlines() if re.match(rf"^### {re.escape(head)}\b", ln)]
-    if not hits:
-        problems.append(f"roadmap §2 缺少 `### {head}` 标题")
-    elif not any("未立项" in ln for ln in hits):
-        problems.append(f"roadmap §2 的 `### {head}` 标题未标「未立项」")
-
-agents = root / "AGENTS.md"
-if not agents.is_file():
-    problems.append("缺少 AGENTS.md（铁律 11 无处落地）")
-elif "阶段收口不构成 v1.0.0 准入" not in agents.read_text(encoding="utf-8"):
-    problems.append("AGENTS.md 缺少铁律 11 锚点「阶段收口不构成 v1.0.0 准入」")
-
-FORBIDDEN = (
-    (r"v1\.0\.0\s*(?:待开|进行中)", "「v1.0.0 待开 / 进行中」"),
-    (r"终点是 v1\.0\.0", "「终点是 v1.0.0」"),
-    (r"(?<![以不])进入 v1\.0\.0", "「进入 v1.0.0」"),
-)
-for rel in ("README.md", "docs/README.md", "docs/roadmap.md"):
-    p = root / rel
-    if not p.is_file():
-        continue
-    text = p.read_text(encoding="utf-8")
-    for pat, label in FORBIDDEN:
-        m = re.search(pat, text)
-        if m:
-            line = text.count("\n", 0, m.start()) + 1
-            problems.append(f"{rel}:{line} 出现把阶段进度绑定到 v1.0.0 的措辞 {label}")
-
-print(f"v1.0.0 与阶段序列解绑：{len(rows)} 行 v1.0.0 / 2 个 §2 标题已核对（规则 28）", file=sys.stderr)
-for p in problems:
-    print(p)
-sys.exit(1 if problems else 0)
-PYRULE28
-)" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 28 · $line"; done <<<"$out"; }
+check_registry_execute() {
+  local root="$1"
+  # fail-closed：源文件或 python3 缺失即判失败（删文件不能规避规则）。
+  [ -f "$root/crates/iris-core/src/commands.rs" ] || { fail "规则 28c：缺少 crates/iris-core/src/commands.rs"; return 0; }
+  command -v python3 >/dev/null 2>&1 || { fail "规则 28c：缺少 python3"; return 0; }
+  local out
+  out="$(python3 "$ROOT/scripts/lib/doc_sync_rules.py" rule28c "$root")" || { while IFS= read -r line; do [ -n "$line" ] && fail "规则 28c · $line"; done <<<"$out"; }
 }
 
 check() {
@@ -593,7 +268,17 @@ check() {
     return 1
   }
 
-  local cur="$root/$CURRENT_MILESTONE_DIR"
+  local cur
+  if [ -n "$CURRENT_MILESTONE_DIR" ]; then
+    cur="$root/$CURRENT_MILESTONE_DIR"
+  else
+    cur="$root"
+    local stale_milestone
+    stale_milestone="$(find "$root/docs" -maxdepth 1 -type d -name 'm*' -print 2>/dev/null | head -1 || true)"
+    if [ -n "$stale_milestone" ]; then
+      fail "无里程碑模式：CURRENT_MILESTONE_DIR 为空，但残留阶段目录 ${stale_milestone#"$root"/}（按维护规则 8 删除过期阶段档案）"
+    fi
+  fi
 
   # spec 版本号一致性：入口文档 + 当前里程碑入口/计划文档
   # （缺失则跳过；历史里程碑与归档文档不在此列）
@@ -756,6 +441,10 @@ check() {
   check_status_lines "$root"
   # 14) v1.0.0 与阶段序列解绑（ADR-0053）
   check_v1_decoupling "$root"
+  # 15) G20 三项机械对拍（v0.12.18 B7a）
+  check_ipc_handlers "$root"
+  check_event_bridge "$root"
+  check_registry_execute "$root"
 
   # （v0.11.18：原规则 4「归档 banner」随维护规则 8 改「历史即删，不归档」移除——
   #   归档目录与历史里程碑目录已整体删除，规则失去检查面，留着即死代码。）
@@ -770,7 +459,7 @@ check() {
 # 历史里程碑（docs/m3）故意写**旧** spec 版本（v9.90），用于证明历史档案豁免。
 reset_tree() { # reset_tree <根>
   local tmp="$1"
-  rm -rf "$tmp/docs"
+  rm -rf "$tmp/docs" "$tmp/src-tauri" "$tmp/crates" "$tmp/src"
   mkdir -p "$tmp/docs/m3" "$tmp/docs/m3c" "$tmp/$CURRENT_MILESTONE_DIR"
   # 与真实 spec.md 同构：第 1 行标题、第 2 行空行、第 3 行版本行
   printf '# 设计规约\n\n> v9.99 · 2026-12-04 · 状态：冻结\n' >"$tmp/docs/spec.md"
@@ -794,12 +483,94 @@ reset_tree() { # reset_tree <根>
   printf '# M3d 结果\n\n## 1. 性能基线\n' >"$tmp/$CURRENT_MILESTONE_DIR/results.md"
   mkdir -p "$tmp/docs/design"
   printf '# 砚\n\n> 依据 [spec §3.5](../spec.md) 视觉契约（v9.99）\n' >"$tmp/docs/design/README.md"
+
+  # 规则 7/10/28a/28b/28c 的基线夹具：最小的一致状态。
+  # 28a/28b/28c 已改为 fail-closed（缺源文件即失败），所以「一致状态」必须自带
+  # 这些源文件——否则期望放行的用例会因缺文件而失败，或负向用例因别的原因失败。
+  mkdir -p "$tmp/src-tauri/src" "$tmp/crates/iris-core/src"
+  cat >"$tmp/docs/commands.md" <<'MD'
+## 命令目录（初版）
+
+| ID | 参数 | 作用 | 可见性 | 里程碑 |
+|---|---|---|---|---|
+| `app.about` | — | 关于 | 公共 | M0 |
+
+说明：自检夹具。
+
+## 只读 IPC（不注册为命令）
+
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `doc_read` | relPath | 读取文档 | M0 |
+
+## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
+
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `test_marker` | step | 标记 | M0 测试 |
+
+## 事件（初版）
+
+| 事件 | 载荷 | 说明 |
+|---|---|---|
+| `doc.changed` | relPath | 文档变更 |
+MD
+  cat >"$tmp/src-tauri/src/main.rs" <<'RS'
+fn main() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            ipc::doc_read,
+            ipc::test_marker
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Iris");
+}
+RS
+  cat >"$tmp/src-tauri/src/ipc.rs" <<'RS'
+pub fn attach_event_bridge(app_handle: tauri::AppHandle) {
+    let sink = move |ev: KernelEvent| {
+        let (name, payload) = match &ev {
+            KernelEvent::DocChanged { rel_path } => (
+                "doc.changed",
+                serde_json::json!({ "relPath": rel_path }),
+            ),
+        };
+        let _ = app_handle.emit("iris:kernel", serde_json::json!({ "name": name, "payload": payload }));
+    };
+}
+RS
+  cat >"$tmp/crates/iris-core/src/commands.rs" <<'RS'
+pub fn registry() -> Vec<CommandDescriptor> {
+    vec![
+        CommandDescriptor {
+            id: "app.about".into(),
+            title: "关于".into(),
+            description: "关于".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M0".into(),
+            params: vec![],
+        },
+    ]
+}
+
+pub fn execute(session: &mut Session, id: &str) -> Result<Value, CoreError> {
+    match id {
+        "app.about" => Ok(serde_json::json!({})),
+        _ => Err(CoreError::NotImplemented),
+    }
+}
+RS
 }
 
 self_test() {
   local tmp
+  local saved_milestone="$CURRENT_MILESTONE_DIR"
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
+  # 自检与真实里程碑模式无关：进入时**无条件**把夹具里程碑固定为 docs/m3d
+  # （保存原值，结束前恢复）。真实仓库的 docs/m5 或空值都不应影响夹具结果；
+  # 无里程碑 fail-closed 另有专门用例（见本函数末尾），那里再临时置空。
+  CURRENT_MILESTONE_DIR="docs/m3d"
   reset_tree "$tmp"
 
   expect() { # expect <说明> <pass|fail>
@@ -812,6 +583,37 @@ self_test() {
       exit 1
     fi
   }
+
+  # 直接调某一条规则（不经过 check 汇总），按 FAILED 断言拦截/放行。
+  expect_fn() { # expect_fn <说明> <函数名> <目录> <pass|fail>
+    local label="$1" fn="$2" root="$3" want="$4" got
+    FAILED=0
+    "$fn" "$root" >/dev/null 2>&1 || true
+    if [ "$FAILED" -eq 0 ]; then got=pass; else got=fail; fi
+    if [ "$got" = "$want" ]; then
+      echo "自检通过：${label}（${got}）"
+    else
+      echo "自检失败：${label}（期望 ${want}，实际 ${got}）" >&2
+      exit 1
+    fi
+  }
+
+  # 在 PATH 里拿掉 python3，验证规则仍然 fail-closed（不能因缺解释器而放行）。
+  expect_no_python3() { # expect_no_python3 <说明> <函数名> <目录>
+    local label="$1" fn="$2" root="$3" got saved_path="$PATH"
+    PATH="$tmp/nopy"
+    FAILED=0
+    "$fn" "$root" >/dev/null 2>&1 || true
+    got="$FAILED"
+    PATH="$saved_path"
+    if [ "$got" -eq 1 ]; then
+      echo "自检通过：${label}（fail）"
+    else
+      echo "自检失败：${label}（期望 fail，实际 pass）" >&2
+      exit 1
+    fi
+  }
+  mkdir -p "$tmp/nopy"
 
   local cur="$tmp/$CURRENT_MILESTONE_DIR"
 
@@ -1108,7 +910,419 @@ MD
   FAILED=0; check_v1_decoupling "$tmp" || true
   if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28 历史否定式放行"; else echo "自检失败：规则 28 历史否定式被误拦" >&2; exit 1; fi
   reset_tree "$tmp"
+  # 正向：另一类否定式「不得进入 / 禁止进入」同样放行（B7a 复核修复）
+  printf '\n- 未立项前不得进入 v1.0.0；本阶段只做文档解绑。\n' >>"$tmp/docs/README.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28「不得进入」否定式放行"; else echo "自检失败：规则 28「不得进入」否定式被误拦" >&2; exit 1; fi
+  reset_tree "$tmp"
+  # 负向 5：扫描面扩面后，当前里程碑 plan 写回绑定措辞要被拦截
+  printf '\n下一站：v1.0.0 待开。\n' >>"$tmp/$CURRENT_MILESTONE_DIR/plan.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28 当前里程碑 plan.md 写回绑定措辞被拦截"; else echo "自检失败：规则 28 当前里程碑 plan.md 写回绑定措辞未被拦截" >&2; exit 1; fi
+  reset_tree "$tmp"
+  # 负向 6：platforms 发布门槛列写回版本号要被拦截
+  printf '%s\n' '# platforms' '' '| 平台 | 架构 | 最低版本 | 等级 | 发布门槛 | WebView | 安装包 | 签名 |' '|---|---|---|---|---|---|---|---|' '| macOS | arm64 | 13.0 | 一级 | v1.0 | WKWebView | .dmg | 公证 |' '| Windows | x64 | 10 22H2 | 一级 | 未立项（ADR-0053） | WebView2 | NSIS | 暂不签名 |' >"$tmp/docs/platforms.md"
+  FAILED=0; check_v1_decoupling "$tmp" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28 platforms 发布门槛写回 v1.0 被拦截"; else echo "自检失败：规则 28 platforms 发布门槛写回 v1.0 未被拦截" >&2; exit 1; fi
+  reset_tree "$tmp"
 
+  # —— 规则 28a/28b/28c：G20 三项机械对拍（v0.12.18 B7a）——
+  local r28="$tmp/r28"
+  mkdir -p "$r28/src-tauri/src" "$r28/docs" "$r28/crates/iris-core/src" "$r28/src/shell"
+  cat >"$r28/src-tauri/src/main.rs" <<'RS'
+fn main() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            ipc::doc_read,
+            ipc::test_marker
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Iris");
+}
+RS
+  cat >"$r28/docs/commands.md" <<'MD'
+## 只读 IPC（不注册为命令）
+
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `doc_read` | relPath | 读取文档正文 | M0 |
+
+## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
+
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `test_marker` | step | 标记 | M0 测试 |
+
+## 事件（初版）
+
+| 事件 | 载荷 | 说明 |
+|---|---|---|
+| `doc.changed` | relPath, change | 文档变更 |
+MD
+  cat >"$r28/src-tauri/src/ipc.rs" <<'RS'
+pub fn attach_event_bridge(app_handle: tauri::AppHandle) {
+    let sink = move |ev: KernelEvent| {
+        let (name, payload) = match &ev {
+            KernelEvent::DocChanged { rel_path, change } => (
+                "doc.changed",
+                serde_json::json!({ "relPath": rel_path, "change": change }),
+            ),
+        };
+        let _ = app_handle.emit("iris:kernel", serde_json::json!({ "name": name, "payload": payload }));
+    };
+}
+RS
+  cat >"$r28/crates/iris-core/src/commands.rs" <<'RS'
+pub fn registry() -> Vec<CommandDescriptor> {
+    vec![
+        CommandDescriptor {
+            id: "doc.save".into(),
+            title: "保存".into(),
+        },
+        CommandDescriptor {
+            id: "doc.reload".into(),
+            title: "重载".into(),
+        },
+    ]
+}
+
+pub fn execute(session: &mut Session, id: &str) -> Result<Value, CoreError> {
+    match id {
+        "doc.save" => Ok(serde_json::json!({})),
+        "doc.reload" => Ok(serde_json::json!({})),
+        _ => Err(CoreError::NotImplemented),
+    }
+}
+RS
+  printf 'listenKernel("doc.changed", () => {});\n' >"$r28/src/shell/x.ts"
+  FAILED=0; check_ipc_handlers "$r28" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28a 一致态放行"; else echo "自检失败：规则 28a 一致态被误拦" >&2; exit 1; fi
+  FAILED=0; check_event_bridge "$r28" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28b 一致态放行"; else echo "自检失败：规则 28b 一致态被误拦" >&2; exit 1; fi
+  FAILED=0; check_registry_execute "$r28" || true
+  if [ "$FAILED" -eq 0 ]; then echo "自检通过：规则 28c 一致态放行"; else echo "自检失败：规则 28c 一致态被误拦" >&2; exit 1; fi
+
+  # 负向：handler 未登记 / 事件名漂移 / 前端订阅未登记事件 / 注册表缺 execute 臂
+  sed_i_28 's/ipc::test_marker/ipc::test_marker, ipc::doc_list/' "$r28/src-tauri/src/main.rs"
+  FAILED=0; check_ipc_handlers "$r28" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28a handler 未登记被拦截"; else echo "自检失败：规则 28a handler 未登记未被拦截" >&2; exit 1; fi
+  sed_i_28 's/ipc::test_marker, ipc::doc_list/ipc::test_marker/' "$r28/src-tauri/src/main.rs"
+
+  sed_i_28 's/"doc.changed",/"doc.changed2",/' "$r28/src-tauri/src/ipc.rs"
+  FAILED=0; check_event_bridge "$r28" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28b 事件名漂移被拦截"; else echo "自检失败：规则 28b 事件名漂移未被拦截" >&2; exit 1; fi
+  sed_i_28 's/"doc.changed2",/"doc.changed",/' "$r28/src-tauri/src/ipc.rs"
+
+  printf 'listenKernel("ghost.event", () => {});\n' >>"$r28/src/shell/x.ts"
+  FAILED=0; check_event_bridge "$r28" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28b 前端订阅未登记事件被拦截"; else echo "自检失败：规则 28b 前端订阅未登记事件未被拦截" >&2; exit 1; fi
+  printf 'listenKernel("doc.changed", () => {});\n' >"$r28/src/shell/x.ts"
+
+  sed_i_28 '/"doc.reload" => Ok(serde_json::json!({})),/d' "$r28/crates/iris-core/src/commands.rs"
+  FAILED=0; check_registry_execute "$r28" || true
+  if [ "$FAILED" -eq 1 ]; then echo "自检通过：规则 28c 注册表缺 execute 臂被拦截"; else echo "自检失败：规则 28c 注册表缺 execute 臂未被拦截" >&2; exit 1; fi
+
+  # —— v0.12.20 WP1：fail-closed 与解析加固的夹具 ——
+  # fail-closed：缺源文件 / 缺 python3 都必须判失败（删文件不能规避规则）。
+  reset_tree "$tmp"
+  rm -f "$tmp/docs/roadmap.md"
+  expect_fn "规则 28 fail-closed：缺 docs/roadmap.md" check_v1_decoupling "$tmp" fail
+  reset_tree "$tmp"
+  expect_no_python3 "规则 28 fail-closed：缺 python3" check_v1_decoupling "$tmp"
+
+  reset_tree "$tmp"
+  rm -f "$tmp/src-tauri/src/main.rs"
+  expect_fn "规则 28a fail-closed：缺 src-tauri/src/main.rs" check_ipc_handlers "$tmp" fail
+  reset_tree "$tmp"
+  rm -f "$tmp/docs/commands.md"
+  expect_fn "规则 28a fail-closed：缺 docs/commands.md" check_ipc_handlers "$tmp" fail
+
+  reset_tree "$tmp"
+  rm -f "$tmp/src-tauri/src/ipc.rs"
+  expect_fn "规则 28b fail-closed：缺 src-tauri/src/ipc.rs" check_event_bridge "$tmp" fail
+  reset_tree "$tmp"
+  rm -f "$tmp/docs/commands.md"
+  expect_fn "规则 28b fail-closed：缺 docs/commands.md" check_event_bridge "$tmp" fail
+
+  reset_tree "$tmp"
+  rm -f "$tmp/crates/iris-core/src/commands.rs"
+  expect_fn "规则 28c fail-closed：缺 crates/iris-core/src/commands.rs" check_registry_execute "$tmp" fail
+
+  reset_tree "$tmp"
+  expect_no_python3 "规则 28a fail-closed：缺 python3" check_ipc_handlers "$tmp"
+  expect_no_python3 "规则 28b fail-closed：缺 python3" check_event_bridge "$tmp"
+  expect_no_python3 "规则 28c fail-closed：缺 python3" check_registry_execute "$tmp"
+
+  # 规则 28 否定式白名单：新增的「尚未 / 仍未 / 无法 / 未 / 没有 / 不再」必须放行。
+  for phrase in "尚未进入 v1.0.0" "仍未进入 v1.0.0" "无法进入 v1.0.0" "未进入 v1.0.0" "没有进入 v1.0.0" "不再进入 v1.0.0"; do
+    reset_tree "$tmp"
+    printf '\n- %s。\n' "$phrase" >>"$tmp/docs/README.md"
+    FAILED=0
+    check_v1_decoupling "$tmp" >/dev/null 2>&1 || true
+    if [ "$FAILED" -eq 0 ]; then
+      echo "自检通过：规则 28 否定式放行（${phrase}）"
+    else
+      echo "自检失败：规则 28 否定式被误拦（${phrase}）" >&2
+      exit 1
+    fi
+  done
+
+  # 规则 28 正向绑定词：下一站 / 下一步 / 升级到 / 交付 / 启动 + v1.0.0 必须拦截。
+  for phrase in "下一站：v1.0.0" "下一步 v1.0.0" "升级到 v1.0.0" "交付 v1.0.0" "启动 v1.0.0"; do
+    reset_tree "$tmp"
+    printf '\n- %s。\n' "$phrase" >>"$tmp/docs/README.md"
+    FAILED=0
+    check_v1_decoupling "$tmp" >/dev/null 2>&1 || true
+    if [ "$FAILED" -eq 1 ]; then
+      echo "自检通过：规则 28 正向绑定词被拦截（${phrase}）"
+    else
+      echo "自检失败：规则 28 正向绑定词未被拦截（${phrase}）" >&2
+      exit 1
+    fi
+  done
+
+  # 规则 28 递归扫描 docs/**/*.md：深层文档的绑定措辞必须被拦截。
+  reset_tree "$tmp"
+  mkdir -p "$tmp/docs/notes/deep"
+  printf '\n- 下一站：v1.0.0。\n' >"$tmp/docs/notes/deep/extra.md"
+  expect_fn "规则 28 递归扫描 docs/**/*.md：深层文档写回绑定措辞被拦截" check_v1_decoupling "$tmp" fail
+
+  # 规则 28 排除面：decisions.md / debt.md / 任何 evidence/ 目录里的禁止措辞不参与。
+  reset_tree "$tmp"
+  mkdir -p "$tmp/docs/notes/evidence"
+  printf '\n- 下一站：v1.0.0。\n' >"$tmp/docs/notes/evidence/snap.md"
+  printf '\n- 下一站：v1.0.0。\n' >"$tmp/docs/decisions.md"
+  printf '\n- 下一站：v1.0.0。\n' >"$tmp/docs/debt.md"
+  expect_fn "规则 28 排除 decisions.md / debt.md / 任何 evidence/ 目录" check_v1_decoupling "$tmp" pass
+
+  # 规则 28 roadmap v1.0.0 行：容忍前导空白与列数变化。
+  reset_tree "$tmp"
+  printf '%s\n' '# roadmap' '' '### 1.3 版本与里程碑映射' '' '| 产品版本 | 阶段 | 分支名 | 备注 |' '|---|---|---|---|' '| v0.5.0 | M3 | `v0.5.0`（已合入，tag 保留） | — |' '  | v1.0.0 | macOS 发布（未立项） | 未立项，不由 0.x 序列推导 | 新增列 |' '' '## 2. 发布标准' '' '### v1.0 · macOS（未立项）' '' '### v1.1 · Windows（未立项）' >"$tmp/docs/roadmap.md"
+  expect_fn "规则 28 roadmap v1.0.0 行：前导空白与列数变化放行" check_v1_decoupling "$tmp" pass
+
+  # 负向：分支列后移（列数变化）时仍必须拦截写回版本分支。
+  reset_tree "$tmp"
+  printf '%s\n' '# roadmap' '' '### 1.3 版本与里程碑映射' '' '| 产品版本 | 阶段 | 备注 | 分支名 |' '|---|---|---|---|' '| v0.5.0 | M3 | — | `v0.5.0`（已合入，tag 保留） |' '| v1.0.0 | macOS 发布（未立项） | 备注：未立项 | `branch-v1.0.0`（待开） |' '' '## 2. 发布标准' '' '### v1.0 · macOS（未立项）' '' '### v1.1 · Windows（未立项）' >"$tmp/docs/roadmap.md"
+  expect_fn "规则 28 roadmap v1.0.0 行：分支列后移仍拦截版本分支写回" check_v1_decoupling "$tmp" fail
+
+  # 规则 28 platforms：按表头定位发布门槛列（列数/顺序变化），容忍前导空白。
+  reset_tree "$tmp"
+  printf '%s\n' '# platforms' '' '| 平台 | 架构 | 发布门槛 | 等级 | 备注 |' '|---|---|---|---|---|' '| macOS | arm64 | 未立项 | 一级 | 无 |' '| Windows | x64 | 未立项 | 一级 | 无 |' >"$tmp/docs/platforms.md"
+  expect_fn "规则 28 platforms：列顺序/列数变化（表头定位）放行" check_v1_decoupling "$tmp" pass
+
+  # 负向：列数变化后发布门槛列写回 v1.0 仍必须拦截（旧固定第 5 列会漏）。
+  reset_tree "$tmp"
+  printf '%s\n' '# platforms' '' '| 平台 | 架构 | 发布门槛 | 等级 | 备注 |' '|---|---|---|---|---|' '| macOS | arm64 | v1.0 | 一级 | 未立项 |' '| Windows | x64 | 未立项 | 一级 | 无 |' >"$tmp/docs/platforms.md"
+  expect_fn "规则 28 platforms：列顺序变化后发布门槛写回 v1.0 被拦截" check_v1_decoupling "$tmp" fail
+
+  # 负向：行首有前导空白的 macOS 行同样要检查，写回 v1.0 被拦截。
+  reset_tree "$tmp"
+  printf '%s\n' '# platforms' '' '| 平台 | 架构 | 最低版本 | 等级 | 发布门槛 | 签名 |' '|---|---|---|---|---|---|' '  | macOS | arm64 | 13.0 | 一级 | v1.0 | 公证 |' '| Windows | x64 | 10 22H2 | 一级 | 未立项 | 暂不签名 |' >"$tmp/docs/platforms.md"
+  expect_fn "规则 28 platforms：前导空白行的发布门槛写回 v1.0 被拦截" check_v1_decoupling "$tmp" fail
+
+  # 规则 28a：去掉 ipc:: 前缀限制；表格解析容忍缩进与非反引号 id。
+  reset_tree "$tmp"
+  sed_i_28 's/ipc::doc_read/doc_read/' "$tmp/src-tauri/src/main.rs"
+  sed_i_28 's/ipc::test_marker/test_marker/' "$tmp/src-tauri/src/main.rs"
+  cat >"$tmp/docs/commands.md" <<'MD'
+## 只读 IPC（不注册为命令）
+
+  | IPC | 参数 | 作用 | 里程碑 |
+  |---|---|---|---|
+  | doc_read | relPath | 读取文档正文 | M0 |
+
+## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
+
+  | IPC | 参数 | 作用 | 里程碑 |
+  |---|---|---|---|
+  | test_marker | step | 标记 | M0 测试 |
+MD
+  expect_fn "规则 28a：无 ipc:: 前缀 + 缩进/非反引号表格放行" check_ipc_handlers "$tmp" pass
+
+  # 负向：无前缀的未登记 handler 必须被拦截（旧解析器只认 ipc:: 前缀会漏）。
+  reset_tree "$tmp"
+  sed_i_28 's/ipc::test_marker/ipc::test_marker, ghost_handler/' "$tmp/src-tauri/src/main.rs"
+  expect_fn "规则 28a：无 ipc:: 前缀的未登记 handler 被拦截" check_ipc_handlers "$tmp" fail
+
+  # 负向：缩进且非反引号的文档行登记了未注册 IPC，必须被拦截（旧表格解析会漏）。
+  reset_tree "$tmp"
+  cat >"$tmp/docs/commands.md" <<'MD'
+## 只读 IPC（不注册为命令）
+
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `doc_read` | relPath | 读取文档正文 | M0 |
+  | ghost_doc | x | 幽灵登记 | M0 |
+
+## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）
+
+| IPC | 参数 | 作用 | 里程碑 |
+|---|---|---|---|
+| `test_marker` | step | 标记 | M0 测试 |
+MD
+  expect_fn "规则 28a：缩进非反引号表格登记未注册 IPC 被拦截" check_ipc_handlers "$tmp" fail
+
+  # 规则 28b：事件名允许下划线/数字，payload 支持 json!({ key }) 简写。
+  reset_tree "$tmp"
+  cat >"$tmp/src-tauri/src/ipc.rs" <<'RS'
+pub fn attach_event_bridge(app_handle: tauri::AppHandle) {
+    let (name, payload) = match &ev {
+        KernelEvent::DocChanged { rel_path, change } => (
+            "doc.changed_2",
+            serde_json::json!({ relPath: rel_path, change }),
+        ),
+    };
+    let _ = app_handle.emit("iris:kernel", serde_json::json!({ "name": name, "payload": payload }));
+}
+RS
+  cat >"$tmp/docs/commands.md" <<'MD'
+## 事件（初版）
+
+| 事件 | 载荷 | 说明 |
+|---|---|---|
+| `doc.changed_2` | relPath, change | 文档变更 |
+MD
+  expect_fn "规则 28b：下划线/数字事件名 + json 简写 payload 放行" check_event_bridge "$tmp" pass
+
+  # 负向：下划线/数字事件名未登记必须被拦截（旧 [a-z]+\\.[a-z]+ 正则看不到它）。
+  reset_tree "$tmp"
+  cat >"$tmp/src-tauri/src/ipc.rs" <<'RS'
+pub fn attach_event_bridge(app_handle: tauri::AppHandle) {
+    let (name, payload) = match &ev {
+        KernelEvent::A => ("doc.changed", serde_json::json!({ "relPath": rel_path })),
+        KernelEvent::B => ("doc.changed_2", serde_json::json!({ "extra": x })),
+    };
+    let _ = app_handle.emit("iris:kernel", serde_json::json!({ "name": name, "payload": payload }));
+}
+RS
+  cat >"$tmp/docs/commands.md" <<'MD'
+## 事件（初版）
+
+| 事件 | 载荷 | 说明 |
+|---|---|---|
+| `doc.changed` | relPath | 文档变更 |
+MD
+  expect_fn "规则 28b：下划线/数字事件名未登记被拦截" check_event_bridge "$tmp" fail
+
+  # 负向：json 简写多出的 payload 键必须被拦截（旧解析器只认 "key": 会漏）。
+  reset_tree "$tmp"
+  cat >"$tmp/src-tauri/src/ipc.rs" <<'RS'
+pub fn attach_event_bridge(app_handle: tauri::AppHandle) {
+    let (name, payload) = match &ev {
+        KernelEvent::DocChanged { rel_path, change } => (
+            "doc.changed",
+            serde_json::json!({ "relPath": rel_path, "change": change, extra }),
+        ),
+    };
+    let _ = app_handle.emit("iris:kernel", serde_json::json!({ "name": name, "payload": payload }));
+}
+RS
+  cat >"$tmp/docs/commands.md" <<'MD'
+## 事件（初版）
+
+| 事件 | 载荷 | 说明 |
+|---|---|---|
+| `doc.changed` | relPath, change | 文档变更 |
+MD
+  expect_fn "规则 28b：json 简写多出的 payload 键被拦截" check_event_bridge "$tmp" fail
+
+  # 规则 28b：前端订阅认单引号与模板字面量。
+  reset_tree "$tmp"
+  mkdir -p "$tmp/src/shell"
+  printf "%s\n" "listenKernel('doc.changed', () => {});" 'listenKernel(`doc.changed`, () => {});' >"$tmp/src/shell/x.ts"
+  expect_fn "规则 28b 前端订阅：单引号/模板字面量合法订阅放行" check_event_bridge "$tmp" pass
+
+  reset_tree "$tmp"
+  mkdir -p "$tmp/src/shell"
+  printf "%s\n" "listenKernel('ghost.event', () => {});" >"$tmp/src/shell/x.ts"
+  expect_fn "规则 28b 前端订阅：单引号未登记事件被拦截" check_event_bridge "$tmp" fail
+
+  reset_tree "$tmp"
+  mkdir -p "$tmp/src/shell"
+  printf '%s\n' 'listenKernel(`ghost.event`, () => {});' >"$tmp/src/shell/x.ts"
+  expect_fn "规则 28b 前端订阅：模板字面量未登记事件被拦截" check_event_bridge "$tmp" fail
+
+  # 规则 28c：多行臂（含跨行 |）必须能被解析。
+  reset_tree "$tmp"
+  cat >"$tmp/crates/iris-core/src/commands.rs" <<'RS'
+pub fn registry() -> Vec<CommandDescriptor> {
+    vec![
+        CommandDescriptor {
+            id: "app.about".into(),
+            title: "关于".into(),
+        },
+        CommandDescriptor {
+            id: "doc.save".into(),
+            title: "保存".into(),
+        },
+    ]
+}
+
+pub fn execute(session: &mut Session, id: &str) -> Result<Value, CoreError> {
+    match id {
+        "app.about"
+            | "doc.save" => Ok(serde_json::json!({})),
+        _ => Err(CoreError::NotImplemented),
+    }
+}
+RS
+  expect_fn "规则 28c：多行臂（含跨行 |）放行" check_registry_execute "$tmp" pass
+
+  # 负向：块注释里伪造的 execute 臂必须被拦截（旧实现会把注释行当成真臂）。
+  reset_tree "$tmp"
+  cat >"$tmp/crates/iris-core/src/commands.rs" <<'RS'
+pub fn registry() -> Vec<CommandDescriptor> {
+    vec![
+        CommandDescriptor {
+            id: "app.about".into(),
+            title: "关于".into(),
+        },
+    ]
+}
+
+pub fn execute(session: &mut Session, id: &str) -> Result<Value, CoreError> {
+    match id {
+        /*
+        "app.about" => Ok(serde_json::json!({})),
+        */
+        _ => Err(CoreError::NotImplemented),
+    }
+}
+RS
+  expect_fn "规则 28c：块注释里伪造的 execute 臂被拦截" check_registry_execute "$tmp" fail
+
+  # 负向：行注释里伪造的 execute 臂同样不算数。
+  reset_tree "$tmp"
+  cat >"$tmp/crates/iris-core/src/commands.rs" <<'RS'
+pub fn registry() -> Vec<CommandDescriptor> {
+    vec![
+        CommandDescriptor {
+            id: "app.about".into(),
+            title: "关于".into(),
+        },
+    ]
+}
+
+pub fn execute(session: &mut Session, id: &str) -> Result<Value, CoreError> {
+    match id {
+        // "app.about" => Ok(serde_json::json!({})),
+        _ => Err(CoreError::NotImplemented),
+    }
+}
+RS
+  expect_fn "规则 28c：行注释里伪造的 execute 臂被拦截" check_registry_execute "$tmp" fail
+
+  # 无里程碑 fail-closed：删除全部 docs/m* 后一致态放行；残留阶段目录被拦。
+  CURRENT_MILESTONE_DIR="docs/m3d"
+  reset_tree "$tmp"
+  rm -rf "$tmp"/docs/m*
+  CURRENT_MILESTONE_DIR=""
+  expect "无里程碑模式：无 docs/m* 放行" pass
+  mkdir -p "$tmp/docs/m5"
+  printf '# 残留阶段目录\n' >"$tmp/docs/m5/README.md"
+  expect "无里程碑模式：残留 docs/m* 被拦" fail
+
+  CURRENT_MILESTONE_DIR="$saved_milestone"
   trap - EXIT
   rm -rf "$tmp"
   echo "文档同步脚本自检全部通过"

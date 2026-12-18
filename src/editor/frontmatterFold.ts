@@ -77,10 +77,9 @@ interface FmState {
   decos: DecorationSet;
 }
 
-/** 严格 overlap（与 longformViews 的脚注定义块同口径，用 main range）。 */
+/** 严格 overlap（与 longformViews 的脚注定义块同口径，任一选区）。 */
 function entered(state: EditorState, range: Span): boolean {
-  const sel = state.selection.main;
-  return sel.from < range.to && sel.to > range.from;
+  return state.selection.ranges.some((r) => r.from < range.to && r.to > range.from);
 }
 
 function build(state: EditorState): FmState {

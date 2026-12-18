@@ -11,7 +11,7 @@ import { EditorView } from "@codemirror/view";
 import { markdown } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { afterEach, describe, expect, it } from "vitest";
-import { markerHideExtension, markerReplacedRanges } from "../markerHide";
+import { claimedRanges, markerHideExtension, markerReplacedRanges } from "../markerHide";
 import { htmlBlocksExtension } from "../htmlBlocks";
 import { frontmatterFoldExtension } from "../frontmatterFold";
 import { linkDisplayExtension } from "../linkDisplay";
@@ -19,7 +19,7 @@ import { longformExtension } from "../longformDecor";
 import { longformViewsExtension } from "../longformViews";
 import { tableViewsExtension } from "../tableViews";
 import { inkHighlighting, typography } from "../typography";
-import { sourceMode } from "../blockIds";
+import { blockIdExtension, sourceMode } from "../blockIds";
 import { invalidLinks, missingAssets, preserveRaw } from "../linkDisplay";
 
 const views: EditorView[] = [];
@@ -338,5 +338,16 @@ describe("长文档：EditorModel 同步全文解析，远端标记首帧即隐�
     const far = doc.lastIndexOf("## 第 29 节");
     expect(far).toBeGreaterThan(0);
     expect(markerReplacedRanges(view.state).some((r) => r.from === far)).toBe(true);
+  });
+});
+
+describe("claimedRanges 包含块 ID 徽记（A46）", () => {
+  it("块 ID 的 replace 区间进入 claimedRanges，供其它层让位", () => {
+    const doc = "正文 ^a1b2c\n";
+    const state = EditorState.create({
+      doc,
+      extensions: [blockIdExtension(), markerHideExtension()],
+    });
+    expect(claimedRanges(state)).toContainEqual({ from: 3, to: 9 });
   });
 });

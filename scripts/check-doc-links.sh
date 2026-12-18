@@ -11,7 +11,7 @@
 # - 外部 URL、纯锚点、<...> 占位
 #
 # 用法：bash scripts/check-doc-links.sh [--self-test]
-set -eu
+set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -21,35 +21,7 @@ check_dir() {
   while IFS= read -r f; do
     [ -z "$f" ] && continue
     local hits
-    hits="$(python3 - "$f" <<'PY'
-import re, sys, pathlib
-
-path = pathlib.Path(sys.argv[1])
-fence = re.compile(r"^```")
-inline = re.compile(r"`[^`]*`")
-link = re.compile(r"\]\(([^)#][^)]*)\)")
-
-inside = False
-bad = []
-for i, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
-    if fence.match(line.strip()):
-        inside = not inside
-        continue
-    if inside:
-        continue
-    stripped = inline.sub("", line)
-    for target in link.findall(stripped):
-        if target.startswith(("http://", "https://", "mailto:", "#", "<")):
-            continue
-        t = target.split("#")[0]
-        if not t:
-            continue
-        if not (path.parent / t).exists():
-            bad.append(f"{i}: {target}")
-for b in bad:
-    print(b)
-PY
-)"
+    hits="$(python3 "$ROOT/scripts/lib/doc_links_scan.py" scan-doc "$f")"
     if [ -n "$hits" ]; then
       echo "断链：$f"
       echo "$hits" | sed 's/^/    /'
@@ -110,27 +82,7 @@ else
   # 根级入口文档
   for f in "$ROOT/README.md" "$ROOT/AGENTS.md"; do
     [ -f "$f" ] || continue
-    hits="$(python3 - "$f" <<'PY'
-import re, sys, pathlib
-path = pathlib.Path(sys.argv[1])
-fence = re.compile(r"^```")
-inline = re.compile(r"`[^`]*`")
-link = re.compile(r"\]\(([^)#][^)]*)\)")
-inside = False
-for i, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
-    if fence.match(line.strip()):
-        inside = not inside
-        continue
-    if inside:
-        continue
-    for target in link.findall(inline.sub("", line)):
-        if target.startswith(("http://", "https://", "mailto:", "#", "<")):
-            continue
-        t = target.split("#")[0]
-        if t and not (path.parent / t).exists():
-            print(f"{i}: {target}")
-PY
-)"
+    hits="$(python3 "$ROOT/scripts/lib/doc_links_scan.py" scan-entry "$f")"
     if [ -n "$hits" ]; then
       echo "断链：$f"
       echo "$hits" | sed 's/^/    /'

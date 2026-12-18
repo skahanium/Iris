@@ -33,6 +33,7 @@ import { fileURLToPath } from "node:url";
 import { mockIpcSource } from "./visual-regression/mock-ipc.mjs";
 import { decodePng, diffPng } from "./visual-regression/png.mjs";
 import { DRIVER_SOURCE, STATES, VIEWPORTS as DEFAULT_VIEWPORTS } from "./visual-regression/states.mjs";
+import { Cdp, parseCdpTimeoutMs } from "./visual-regression/cdp.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PLATFORM = process.platform;
@@ -62,6 +63,15 @@ const VIEWPORTS = process.env.VR_VIEWPORTS
 
 const DEV_PORT = 5173;
 const DEV_URL = `http://localhost:${DEV_PORT}/`;
+
+/*
+ * v0.12.18 B7a（debt C42）：CDP 调用统一超时。2026-12-17 01:33 发布门跑视觉步骤时
+ * 静默挂起 6 小时（128/154 捕获完成、medium 视口未跑完、无任何输出）——`waitFor` 的
+ * 15s 死线依赖 `evaluate` 返回，若 CDP 响应永不回来（renderer 卡死 / Target 创建无响应）
+ * 死线永不检查。单条 CDP 调用 30s 无响应即 reject（`VR_CDP_TIMEOUT_MS` 可调），按 ERROR
+ * 记入汇总并走既有的「重试一次」；汇总后强制 `process.exit`，残留句柄不再挂住进程。
+ */
+const CDP_TIMEOUT_MS = parseCdpTimeoutMs(process.env.VR_CDP_TIMEOUT_MS);
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -241,55 +251,6 @@ async function startChrome() {
   };
 }
 
-/** 极简 CDP 客户端：只实现 send/on。 */
-class Cdp {
-  constructor(wsUrl) {
-    this.ws = new WebSocket(wsUrl);
-    this.seq = 0;
-    this.pending = new Map();
-    this.listeners = new Map();
-    this.ready = new Promise((resolvePromise, rejectPromise) => {
-      this.ws.addEventListener("open", () => resolvePromise());
-      this.ws.addEventListener("error", (e) => rejectPromise(new Error(`CDP 连接失败：${e.message ?? e}`)));
-    });
-    this.ws.addEventListener("message", (ev) => {
-      const msg = JSON.parse(typeof ev.data === "string" ? ev.data : Buffer.from(ev.data).toString());
-      if (msg.id !== undefined && this.pending.has(msg.id)) {
-        const { resolve: ok, reject: fail, method: failedMethod } = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        if (msg.error) fail(new Error(`${msg.error.message}（${msg.error.code}）@ ${failedMethod ?? "?"}`));
-        else ok(msg.result);
-        return;
-      }
-      if (msg.method) {
-        const key = msg.sessionId ? `${msg.sessionId}:${msg.method}` : msg.method;
-        for (const fn of this.listeners.get(key) ?? []) fn(msg.params);
-      }
-    });
-  }
-
-  async send(method, params = {}, sessionId) {
-    await this.ready;
-    const id = ++this.seq;
-    const payload = { id, method, params };
-    if (sessionId) payload.sessionId = sessionId;
-    return new Promise((ok, fail) => {
-      this.pending.set(id, { resolve: ok, reject: fail, method });
-      this.ws.send(JSON.stringify(payload));
-    });
-  }
-
-  on(sessionId, method, fn) {
-    const key = `${sessionId}:${method}`;
-    if (!this.listeners.has(key)) this.listeners.set(key, []);
-    this.listeners.get(key).push(fn);
-  }
-
-  close() {
-    this.ws.close();
-  }
-}
-
 async function evaluate(cdp, sessionId, expression) {
   const res = await cdp.send(
     "Runtime.evaluate",
@@ -386,7 +347,18 @@ async function waitGone(cdp, sessionId, selector, timeoutMs = 15000) {
 /** 跑一个状态，返回 PNG Buffer。 */
 async function captureState(cdp, state, viewport, theme = "light") {
   const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+  let sessionId;
+  try {
+    ({ sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }));
+  } catch (err) {
+    // v0.12.18 B7a：attach 失败（含超时）也要回收 target，否则泄漏的 target 让后续状态越来越慢。
+    try {
+      await cdp.send("Target.closeTarget", { targetId });
+    } catch {
+      /* 已关闭 / 连接已断：忽略 */
+    }
+    throw err;
+  }
   const pageErrors = [];
   cdp.on(sessionId, "Runtime.exceptionThrown", (p) => {
     pageErrors.push(p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text ?? "unknown");
@@ -561,7 +533,12 @@ async function captureState(cdp, state, viewport, theme = "light") {
     );
     return { png: Buffer.from(shot.data, "base64"), pageErrors };
   } finally {
-    await cdp.send("Target.closeTarget", { targetId });
+    // v0.12.18 B7a：关闭失败（超时 / 连接已断）不得掩盖原始错误。
+    try {
+      await cdp.send("Target.closeTarget", { targetId });
+    } catch {
+      /* 忽略 */
+    }
   }
 }
 
@@ -573,7 +550,8 @@ async function main() {
     console.log(
       "[vr] SKIP（exit 77）：在该平台上设 CHROME_PATH 后跑一次 `node scripts/visual-regression.mjs --update` 生成",
     );
-    process.exit(77);
+    process.exitCode = 77;
+    return;
   }
 
   const states = ONLY ? STATES.filter((s) => s.name === ONLY) : STATES;
@@ -584,7 +562,7 @@ async function main() {
   mkdirSync(BASELINE_DIR, { recursive: true });
   const stopVite = await startVite();
   const chrome = await startChrome();
-  const cdp = new Cdp(chrome.wsUrl);
+  const cdp = new Cdp(chrome.wsUrl, CDP_TIMEOUT_MS);
   const failures = [];
   const summary = [];
 
@@ -686,7 +664,22 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(`[vr] ${err.message}`);
-  process.exitCode = 1;
-});
+/** 在强制退出前把 stdout/stderr 写回调排空（Windows 管道下防尾部截断；B7a 复核修复）。 */
+function flushStreams() {
+  return Promise.all([
+    new Promise((resolveFlush) => process.stdout.write("", resolveFlush)),
+    new Promise((resolveFlush) => process.stderr.write("", resolveFlush)),
+  ]);
+}
+
+main()
+  .then(async () => {
+    await flushStreams();
+    // v0.12.18 B7a（debt C42）：汇总后强制退出——残留的 ws / 定时器 / vite 句柄不得再挂住进程。
+    process.exit(process.exitCode ?? 0);
+  })
+  .catch(async (err) => {
+    console.error(`[vr] ${err.message}`);
+    await flushStreams();
+    process.exit(1);
+  });

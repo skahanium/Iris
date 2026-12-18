@@ -13,6 +13,7 @@ import {
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { sourceMode } from "./blockIds";
 import { editorModelField, editorModelOf } from "./editorModel";
+import { overlapsStructural, structuralClaimRanges } from "./structuralClaims";
 import { linkViews, type LinkView } from "./linkViews";
 
 /** callout 标记 `[!type]`：与 `dialect.ts` 的 `CALLOUT_LINE` 同口径（仅小写）。 */
@@ -287,7 +288,12 @@ function build(state: EditorState): LinkDisplay {
     constructRanges.some((r) => r.from <= from && r.to >= to);
 
   const bom = model.bom;
+  const structural = structuralClaimRanges(model);
   const claimedByDialect = (from: number, to: number): boolean => {
+    // A45：表格块 / 表题注 / HTML 块 / frontmatter 整块由其它层接管，链接（以及
+    // 图片）不得在其内再产出 `[` / `](目标)` 的 replace，否则会与整块 block replace 嵌套。
+    // v0.12.20：`structural` 按 from 升序且已合并重叠——用二分，不再逐项线性扫。
+    if (overlapsStructural(structural, from, to)) return true;
     const a = from - bom;
     const b = to - bom;
     // 严格重叠（与 longformViews.ts:420-422 的 overlaps 同口径）
@@ -308,9 +314,12 @@ function build(state: EditorState): LinkDisplay {
     const to = c.to;
     if (stopped.some((s) => from >= s.from && to <= s.to)) continue;
     const raw = text.slice(from, to);
-    // 方言已接管的 Link 整节点跳过：脚注引用 / 交叉引用由 longformViews 的 widget
+    // 方言已接管的整节点跳过：脚注引用 / 交叉引用由 longformViews 的 widget
     // 渲染，callout 标记由 CalloutTagWidget 渲染。
-    if (!isImage && (claimedByDialect(from, to) || CALLOUT_MARKER.test(raw))) {
+    // A45（v0.12.20 修全）：**结构占位判定在 isImage 之前**——图片节点同样要结构
+    // 让位；否则表格 / HTML 块 / 表题注内的未解析图片、缺失 / 非法图片仍会产出
+    // 嵌套 replace。callout 标记只对链接节点生效（图片 raw 以 `![` 开头）。
+    if (claimedByDialect(from, to) || (!isImage && CALLOUT_MARKER.test(raw))) {
       stopped.push({ from, to });
       continue;
     }
@@ -433,8 +442,9 @@ function build(state: EditorState): LinkDisplay {
     // 已被链接 / 让位区间覆盖的自动链接不再重复装饰（避免嵌套 role=link）。
     if (stopped.some((r) => r.from <= from && r.to >= to)) continue;
     if (hiddenRanges.some((r) => r.from <= from && r.to >= to)) continue;
-    // 掩码（代码 / 公式 / HTML / 注释 / frontmatter）内不装饰。
-    if (model.syntax.masks.some((m) => m.start_utf16 < to && m.end_utf16 > from)) continue;
+    // v0.12.20 占位口径归一：自动链接与方言分支共用模型层结构占位 accessor
+    // （表格块 / 表题注 / HTML 块 / frontmatter），不再单独消费 `syntax.masks`。
+    if (overlapsStructural(structural, from, to)) continue;
     const inner = c.payload.kind === "angle" ? { from: from + 1, to: to - 1 } : { from, to };
     if (inner.to <= inner.from) continue;
     ranges.push({

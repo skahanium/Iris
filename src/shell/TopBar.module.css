@@ -121,6 +121,12 @@
   outline-offset: var(--focus-offset-inset);
 }
 
+/* 规则 23：激活标签无底色（字色 + 激活线），hover 仍需同选择器的可见反馈。 */
+.tab[aria-selected="true"]:hover,
+.tab[aria-selected="true"]:focus-visible {
+  box-shadow: var(--cursor-ring);
+}
+
 /* 激活指示线：两端内缩一个间距，避免贴到相邻标签 */
 /* v0.10.2：指示线由 `--ink`（13.46:1）改为 `--text-secondary`（5.92:1）——2px 纯近黑
  * 是全界面最重的元素，且压在顶栏 1px 区域线上；减重后仍是面语言的一部分，不改几何。 */

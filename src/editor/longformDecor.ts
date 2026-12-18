@@ -36,6 +36,7 @@ import { preserveRaw } from "./linkDisplay";
 import { LONGFORM_COPY } from "./copy";
 import type { LongformRange } from "./longform";
 import { editorModelField, editorModelOf } from "./editorModel";
+import { overlapsStructural, structuralClaimRanges } from "./structuralClaims";
 import { preloadMathRenderer, renderMathTex } from "./renderMath";
 import {
   clearMermaidCache,
@@ -154,12 +155,18 @@ function buildState(
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { ranges, decos: Decoration.none, atomic: Decoration.none, theme };
   }
-  const sel = state.selection.main;
+  const claims = structuralClaimRanges(editorModelOf(state));
+  const entered = (from: number, to: number): boolean =>
+    state.selection.ranges.some((r) => r.from < to && r.to > from);
   const decos: Array<Range<Decoration>> = [];
   const atomic: Array<Range<Decoration>> = [];
   for (const r of ranges) {
+    // A43：表格块 / HTML 块 / frontmatter 内的 `$…$`、mermaid 不进入公式层；
+    // 结构性占位来自模型，表格即使暂时以源码显示也不会嵌套替换。
+    // v0.12.20：`claims` 已按 from 升序且互不重叠 → 二分判定，避免 O(n·m)。
+    if (overlapsStructural(claims, r.from, r.to)) continue;
     // 标记显隐：严格重叠才算「进入」——光标紧贴区间边界不塌陷
-    if (sel.from < r.to && sel.to > r.from) continue;
+    if (entered(r.from, r.to)) continue;
     const block = r.kind === "math-block" || r.kind === "mermaid";
     // block widget 必须吸附到整行，否则前导/尾随空白会多渲染一条空行。
     const from = block ? state.doc.lineAt(r.from).from : r.from;

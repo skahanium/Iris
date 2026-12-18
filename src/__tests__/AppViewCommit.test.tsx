@@ -20,7 +20,12 @@ const h = vi.hoisted(() => ({
   eventHandlers: new Map<string, (payload: unknown) => void>(),
 }));
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: h.invoke }));
+// v0.12.18 B7a：`src/ipc/commands.ts` 现在也从 core 取 `convertFileSrc`（toAssetSrc 封装），
+// 只 mock `invoke` 会让命名导入失败。
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: h.invoke,
+  convertFileSrc: (p: string) => `asset://localhost/${p}`,
+}));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: (name: string, handler: (e: { payload: unknown }) => void) => {
     h.eventHandlers.set(name, (payload) => handler({ payload }));

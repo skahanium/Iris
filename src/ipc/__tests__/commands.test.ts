@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
+const convertFileSrc = vi.hoisted(() => vi.fn((p: string) => `asset://localhost/${p}`));
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+// v0.12.18 B7a：`toAssetSrc` 封装了 core 的 `convertFileSrc`，mock 必须同时提供它。
+vi.mock("@tauri-apps/api/core", () => ({ invoke, convertFileSrc }));
 
 import {
   backlinksFor,
@@ -13,11 +15,27 @@ import {
   linksForSource,
   listCommands,
   setPropertyAndSync,
+  toAssetSrc,
 } from "../commands";
 import { SaveCoordinator } from "../../editor/autosave";
 
 afterEach(() => {
   invoke.mockReset();
+  convertFileSrc.mockClear();
+});
+
+describe("toAssetSrc（v0.12.18 B7a / debt G19）", () => {
+  it("文件系统绝对路径经 convertFileSrc 转 asset URL", () => {
+    expect(toAssetSrc("/vault/assets/fig.png")).toBe("asset://localhost//vault/assets/fig.png");
+    expect(convertFileSrc).toHaveBeenCalledWith("/vault/assets/fig.png");
+  });
+
+  it("已是 URL（视觉回归 mock 的 dev server / data / asset URL）时直通，不调 convertFileSrc", () => {
+    for (const url of ["http://localhost:5173/fig.png", "data:image/png;base64,AAA", "asset://x"]) {
+      expect(toAssetSrc(url)).toBe(url);
+    }
+    expect(convertFileSrc).not.toHaveBeenCalled();
+  });
 });
 
 describe("docSaveExecutor", () => {

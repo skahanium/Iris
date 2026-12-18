@@ -244,14 +244,14 @@ sequenceDiagram
 | 落盘保证（macOS `fsync` ≠ `F_FULLFSYNC`） | `sync_all` + 父目录 `sync_all`；`kill -9` 无半截文件已验证 | 断电级数据安全诉求 | `cfg(target_os="macos")` 下用 `fcntl(fd, F_FULLFSYNC)`；watcher 的 `with_follow_symlinks(false)` 在 macOS 后端不生效，需在 `process_batch` 的 `symlink_metadata` 分支补测试 | S–M |
 | 跨进程写锁 | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 多窗口 / 多 vault / 共享 vault 出现真实竞态 | 单实例锁 → 跨进程 advisory lock（不迁数据库真相） | M–L |
 | 大库渲染（FileTree / 表格无虚拟化） | 20k 文件下每次光标移动 O(n) 重建树 | M4 性能发布门 | 虚拟化 + `entries` 身份稳定化（`useMemo`）；**FileTree 已完成**（v0.11.2：per-row 引导线 + 窗口化 + scrollIntoView），**表格已完成**（v0.11.3：`<tbody>` spacer `<tr>` 窗口化），**BoardPane 已完成**（v0.11.3：`content-visibility: auto` 浏览器原生虚拟化） | — |
-| 前端每击键多次全文档解析 | 见 [debt.md](debt.md) G17（v0.12.6 仍为多入口全量 parse/物化） | 3 万字文档的 16ms 帧预算 | **M5.5 B2（v0.12.9）**：编辑器只读 IR 单入口 + 性能断言；细节以 debt G17 与 [m5/plan.md](m5/plan.md) 为准 | M |
+| 前端每击键多次全文档解析 | 见 [debt.md](debt.md) G17（v0.12.6 仍为多入口全量 parse/物化） | 3 万字文档的 16ms 帧预算 | **M5.5 B2（v0.12.9）**：编辑器只读 IR 单入口 + 性能断言；细节以 debt G17 与 `docs/m5/plan.md` 为准（阶段收口后按规则 8 删除，历史按 `git show <commit>:<path>` 检出） | M |
 | ⌘P 在 20k 候选下的 fuzzy 耗时 | 每次调用 `new Intl.Segmenter`（实测 20k 约 200ms/击键） | 大库 dogfood | 模块级 Segmenter + 防抖 + 候选截断 | S–M |
 | 导出管线（铁律 8 零基础设施） | **M3 S2 已落地**：pin 文件 + 黄金样例三件套 + `accept-m3-export.sh`；自检修复补 bundle 随包、vault 边界、图片预物化与告警即失败；**S7 收口**：黄金对拍已入 CI/nightly（`ci.yml` / `nightly.yml`；v0.9.1 起 CI 侧按变更集路由，仅当触及行为层契约时执行，见 [ADR-0032](decisions.md)），S7 补「表题注 + HTML 合并表」与真实报告 DoD 回归 | 依赖升级 / 模板漂移 | 升级必须重跑三件套（README 流程） | 已关闭 |
 | 表格单元格内公式 | 编辑器表格组件按纯文本显示 `$…$` 源码（S5 明确「不做公式单元格」）；导出映射正确 | 真实写作需要表内公式渲染 | 单元格 Markdown 子集（需三形态）——已入 spec §2.7.1（v0.43），v0.7.1 收口实现（子集外构造原文 + 提示、公式按语法树判定） | M |
 | mermaid 深色主题导出 | 导出 SVG 使用当前应用主题；浅色 PDF 下的深色主题对比度未验证 | M4 深色收口 | 导出固定浅色主题或按目标纸张重映射 token | S |
 | 视图行集静态导出 | `iris` 块导出为代码块 + 说明文字（spec §2.8 / ADR-0018） | 用户要「把视图当表格交出去」 | 导出时按 `view_query` 渲染静态表 | M |
 | 图片宽度 / 对齐控制 | Markdown 无标准写法，导出按原尺寸 | 真实排版需求出现（dogfood P-01 邻近） | 扩展属性块（需三形态） | S–M |
-| 无头 / CLI 导出 | v1 仅应用内导出（R9：mermaid 依赖 WebView） | 需要脚本化批量导出 | 自带 mermaid 渲染器或预渲染通道 | M |
+| 无头 / CLI 导出 | 当前仅应用内导出（R9：mermaid 依赖 WebView） | 需要脚本化批量导出 | 自带 mermaid 渲染器或预渲染通道 | M |
 | 两侧镜像未覆盖边界（M3 自检二轮后残余） | 语料 **94 例**双侧对拍；HTML 块（类型 1–7）/ 多反引号行内代码 / 引用块内列表续行 / 图片 src 括号 / 引用块内 Setext / BOM 契约均已收口。**仍未对齐**：跨行代码片段（TS 按行掩码，会多识别）、图片 title 内的 `)`、脚注定义标记后的 HTML 块、引用深度变深时类型 7 的段落判定 | 上述边界在真实文档里出现编号漂移 | 段落感知的文档级掩码 + destination 扫描器重写（风险高于收益，先观察） | S–M |
 | 长文装饰层区间重扫（R4 趋势） | 区间识别缓存进 StateField，仅 doc 变更重算；但 doc 变更仍是全文档重扫 | 公式内编辑口径 widget 开销 16.7%（超 R4 的 10% 回归线；硬门槛 50ms 仍 PASS，实测 p95 21ms）——**v0.11.7 订正：该 PASS 是在旧夹具（1 个文件 / 24k 字符 / 零公式零表格）上得到的，与预算口径「3 万字、含公式表格」不符**；新夹具见 `scripts/gen-vault.mjs` | 3 万字以上文档的公式内编辑成为瓶颈 | 按 `tr.changes` 做区间增量重算（只重扫受影响行区间）；M3c 标记显隐层不得破此约束 | M |
 | note_ref 状态变更通知 | **自检修复二轮已关闭**：`index_file` / `remove_file` 显式补集 note_ref 来源与目标文档并入 `links.changed`（`note_ref_links.rs` 8 例） | — | — | 已关闭 |
@@ -270,12 +270,12 @@ sequenceDiagram
   - 内核：语料 golden tests（输入 → 期望块/链接/属性 JSON）、索引重建一致性、kill -9 写入恢复、property-based 的文件事件乱序。
   - 外壳：Playwright 冒烟（打开/编辑/保存/引用/视图）+ 关键界面截图基线。
   - 导出：固定文档 → docx/pdf 快照对比（人工抽检 + 文本层 diff）。
-- **性能**：`benches/` 固定脚本；每次发布记录全部预算数值；回归 >10% 阻断。
+- **性能**：`crates/iris-core/benches/` 固定脚本；每次发布记录全部预算数值；回归 >10% 阻断。
 - **构建**：GitHub Actions；**当前只有 `macos-latest`（arm64）单矩阵**（`ci.yml` / `nightly.yml`），windows-latest x64 矩阵随 Windows 真机验收加入（未立项）；Linux 不承诺。
 - **门禁输出**：门禁原始输出必须落盘为证据文件（`docs/<阶段>/evidence/<版本>/gates.txt`），验收档案只引用该文件，不手抄数字（v0.4.0 的 fmt/clippy 记录与实测不符即由此产生）。
 - **签名**：macOS 签名与公证；Windows 暂不签名，安装说明标注 SmartScreen 提示。
 - **更新**：无自动更新（离线原则）；手动下载覆盖。
-- **依赖**：Pandoc 随包分发；Pandoc 与 Typst crate 均锁定版本；字体随包（思源子集，OFL）；供应链最小化。
+- **依赖**：Pandoc 随包分发；Pandoc 与 Typst crate 均锁定版本；字体随包（OFL；清单与分发口径见 [spec.md](spec.md) §2.8，屏内消费见 §3.5「字体栈」）；供应链最小化。
 
 ## 9. 风险登记
 
@@ -286,7 +286,7 @@ sequenceDiagram
 | R3 | 表格组件 HTML 往返手感差 | 长文场景受损 | M3 单独排期；保底方案：只读渲染 + 源码编辑 |
 | R4 | 大量 widget 拖垮大文档性能 | 违反预算 | 视口渲染 + widget 惰性实例化 |
 | R5 | Pandoc 模板漂移与 Typst 0.x 升级 | 导出保真回退 | 锁定版本 + 黄金样例（docx / typst 源 / PDF）；升级需回归 |
-| R6 | 学术功能黑洞（引用管理、PDF、多文件） | 范围失控 | 全部列入 §7 缺口表，v1 不做 |
+| R6 | 学术功能黑洞（引用管理、PDF、多文件） | 范围失控 | 全部列入 §7 缺口表，当前不做 |
 | R7 | 单人维护倦怠 | 项目停摆 | 复杂度预算 + AI 协作 + 里程碑即发布 |
 | R8 | 跨平台 WebView 差异 | 体验不一致 | 平台优先序 + 截图基线 |
-| R9 | 导出依赖 WebView 渲染 mermaid | 无头导出受限 | v1 仅应用内导出；未来 headless 需自带渲染器 |
+| R9 | 导出依赖 WebView 渲染 mermaid | 无头导出受限 | 当前仅应用内导出；未来 headless 需自带渲染器 |

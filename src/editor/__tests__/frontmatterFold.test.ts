@@ -3,7 +3,7 @@
 // 复现的缺陷：v0.7.0 把 frontmatter 的 `---` 当 `HorizontalRule` / `SetextHeading`
 // 隐藏，YAML 首行被套 H2（v0.6.2 起 YAML 就被当正文排版）。本文件锁住修后的行为。
 
-import { EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
@@ -39,6 +39,7 @@ function mount(doc: string, opts: { source?: boolean; raw?: boolean } = {}): Edi
         frontmatterFoldExtension(),
         sourceMode.of(opts.source ?? false),
         preserveRaw.of(opts.raw ?? false),
+        EditorState.allowMultipleSelections.of(true),
       ],
     }),
     parent,
@@ -94,6 +95,18 @@ describe("frontmatter 折叠", () => {
     const text = view.dom.textContent ?? "";
     expect(text).toContain("type: source");
     expect(text).toContain("---");
+  });
+
+  it("多光标：非主选区进入 frontmatter 也展开（A44）", () => {
+    const view = mount(DOC);
+    view.dispatch({
+      selection: EditorSelection.create(
+        [EditorSelection.cursor(DOC.length), EditorSelection.cursor(DOC.indexOf("type: source") + 2)],
+        0,
+      ),
+    });
+    expect(view.dom.querySelector(".cm-fm-badge")).toBeNull();
+    expect(view.dom.textContent ?? "").toContain("type: source");
   });
 
   it("frontmatter 行不套正文排版类（无 hr / 标题类）", () => {

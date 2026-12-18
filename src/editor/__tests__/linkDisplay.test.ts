@@ -5,6 +5,7 @@ import {
   danglingLinks,
   invalidLinks,
   linkActivationExtension,
+  linkDisplayReplacedRanges,
   linkDisplayExtension,
   missingAssets,
   preserveRaw,
@@ -66,6 +67,14 @@ describe("linkDisplay", () => {
     expect(view.dom.textContent).not.toContain("b.md");
     expect(view.dom.textContent).toContain("显示");
     expect(view.dom.textContent).not.toContain("[显示");
+    view.destroy();
+    host.remove();
+  });
+
+  it("表块内的链接不产出嵌套替换（A45）", () => {
+    const { view, host } = makeView("| 链接 |\n|---|\n| [显示](b.md) |\n");
+    expect(view.dom.querySelector(".cm-link-text")).toBeNull();
+    expect(view.dom.textContent ?? "").toContain("[显示](b.md)");
     view.destroy();
     host.remove();
   });
@@ -299,6 +308,85 @@ describe("linkDisplay", () => {
     expect(view.dom.textContent).toContain("[显示](b.md#^a1b2c)");
     view.destroy();
     host.remove();
+  });
+});
+
+describe("linkDisplay · 结构占位让位（A43/A45 补全，v0.12.20）", () => {
+  it("表题注内的链接不被链接层改写", () => {
+    const doc = "Table: 见 [链接](b.md) {#tbl:cmp}\n\n| a |\n|---|\n| 1 |\n";
+    const { view, host } = makeView(doc);
+    expect(view.dom.querySelector(".cm-link-text")).toBeNull();
+    expect(linkDisplayReplacedRanges(view.state)).toEqual([]);
+    expect(view.dom.textContent ?? "").toContain("[链接](b.md)");
+    view.destroy();
+    host.remove();
+  });
+
+  it("表块 / 表题注内的自动链接不产出嵌套 mark（归一用 structuralClaimRanges）", () => {
+    for (const doc of [
+      "| 地址 |\n|---|\n| https://bare.example/x |\n",
+      "Table: 见 https://bare.example/x {#tbl:cmp}\n\n| a |\n|---|\n| 1 |\n",
+    ]) {
+      const { view, host } = makeView(doc);
+      expect(view.dom.querySelector(".cm-link-text"), doc).toBeNull();
+      expect(view.dom.textContent ?? "").toContain("https://bare.example/x");
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("代码 / 行内代码内的自动链接仍不装饰（去掉 syntax.masks 分支未回退）", () => {
+    for (const doc of [
+      "`https://bare.example/x`\n",
+      "```\nhttps://bare.example/x\n```\n",
+      "数学 $https://bare.example/x$\n",
+    ]) {
+      const { view, host } = makeView(doc);
+      expect(view.dom.querySelector(".cm-link-text"), doc).toBeNull();
+      view.destroy();
+      host.remove();
+    }
+  });
+
+  it("表内的未解析 / 缺失 / 非法图片均不产出嵌套 replace", () => {
+    // 未解析的引用式图片（原会产出 UnresolvedImageRefPlaceholder）
+    const unresolved = "![x][missing]";
+    const u = makeView(`| 图 |\n|---|\n| ${unresolved} |\n`);
+    expect(u.view.dom.querySelector(".cm-asset-missing")).toBeNull();
+    expect(linkDisplayReplacedRanges(u.view.state)).toEqual([]);
+    expect(u.view.dom.textContent ?? "").toContain(unresolved);
+    u.view.destroy();
+    u.host.remove();
+
+    // 缺失附件（原会产出 AssetPlaceholder）
+    const missing = "![缺图](assets/missing.png)";
+    const m = makeView(
+      `| 图 |\n|---|\n| ${missing} |\n`,
+      [],
+      [],
+      [[missing, "assets/missing.png"]],
+    );
+    expect(m.view.dom.querySelector(".cm-asset-missing")).toBeNull();
+    expect(linkDisplayReplacedRanges(m.view.state)).toEqual([]);
+    expect(m.view.dom.textContent ?? "").toContain(missing);
+    m.view.destroy();
+    m.host.remove();
+
+    // 非法 / 逃逸链接（原会产出 InvalidLinkPlaceholder）
+    const invalid = "![逃逸](../out.png)";
+    const i = makeView(
+      `| 图 |\n|---|\n| ${invalid} |\n`,
+      [],
+      [],
+      [],
+      false,
+      [[invalid, "../out.png"]],
+    );
+    expect(i.view.dom.querySelector(".cm-invalid-link")).toBeNull();
+    expect(linkDisplayReplacedRanges(i.view.state)).toEqual([]);
+    expect(i.view.dom.textContent ?? "").toContain(invalid);
+    i.view.destroy();
+    i.host.remove();
   });
 });
 
