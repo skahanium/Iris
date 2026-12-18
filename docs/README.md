@@ -20,9 +20,9 @@
 
 ## 当前阶段
 
-**M5 / M5.5（0.12.x 补丁序列）**：v0.12.20 的删档前置条件（DoD「文档/门禁全绿」）此前不成立，`docs/m5/` 已恢复，验收与修复进行中。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)；阶段入口见 [m5/README.md](m5/README.md)。
+**M5 / M5.5（0.12.x 补丁序列）**：M5 / M5.5 验收与修复进行中；v0.12.18/19/20 实现完成，未合入、未打 tag，behavior 与视觉回归待跑。`docs/m5/` 已恢复（删档前置条件此前不成立）。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)；阶段入口见 [m5/README.md](m5/README.md)。
 
-门禁里程碑变量 `scripts/check-doc-sync.sh` 的 `CURRENT_MILESTONE_DIR="docs/m5"`；无里程碑时的 fail-closed 行为保持不变（`evidence_version_dir` 不回退 `docs/m3`、无当前里程碑时拒绝推导证据目录、release 门禁不写证据、残留 `docs/m*` 判失败）。下一阶段须先按 roadmap/ADR 立项并新建 `docs/m*/` 后再更新本表与 `CURRENT_MILESTONE_DIR`。
+门禁里程碑变量 `scripts/check-doc-sync.sh` 的 `CURRENT_MILESTONE_DIR="docs/m5"`；无里程碑时的 fail-closed 行为保持不变（`evidence_version_dir` 不回退 `docs/m3`；无当前里程碑且未显式 `--out` 时 fail-closed 拒绝推导证据目录；残留 `docs/m*` 判失败）。下一阶段须先按 roadmap/ADR 立项并新建 `docs/m*/` 后再更新本表与 `CURRENT_MILESTONE_DIR`。
 
 历史阶段（M0–M4）的入口、计划、验收、结果文档与历史证据已按维护规则 8 删除；版本史实见 roadmap §1.3 与 git tag，档案内容按 `git show <commit>:<path>` 检出。
 
