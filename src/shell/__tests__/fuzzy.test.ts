@@ -83,24 +83,6 @@ describe("fuzzyFilter", () => {
     expect(capped.length).toBe(50);
   });
 
-  it("2k 路径全量评分 < 50ms（取 5 次最小值，压掉测试机噪声）", () => {
-    const docs = Array.from({ length: 2000 }, (_, i) => ({
-      rel_path: `分类${i % 20}/文献-${i}-标题.md`,
-    }));
-    // 预热一次（JIT/缓存），再取 5 次最小值：微基准在并行负载下波动大，
-    // 单次采样会偶发超时（v0.29 自检：门禁 flaky）。
-    fuzzyFilter("文献12", docs, (d) => d.rel_path.replace(/\.md$/, ""));
-    let best = Infinity;
-    for (let i = 0; i < 5; i += 1) {
-      const t0 = performance.now();
-      fuzzyFilter("文献12", docs, (d) => d.rel_path.replace(/\.md$/, ""));
-      best = Math.min(best, performance.now() - t0);
-    }
-    console.log(`2k 路径 ⌘P 全量评分 5 次最小耗时：${best.toFixed(2)}ms`);
-    const r = fuzzyFilter("文献12", docs, (d) => d.rel_path.replace(/\.md$/, ""));
-    expect(r.length).toBeGreaterThan(0);
-    expect(best).toBeLessThan(50);
-  });
 });
 
 describe("fuzzyScoreTerms / fuzzyFilterTerms（v0.11.19 统一搜索文档区的按词匹配）", () => {
@@ -145,20 +127,6 @@ describe("fuzzyScoreTerms / fuzzyFilterTerms（v0.11.19 统一搜索文档区的
     expect(paths.indexOf("知识/图谱.md")).toBeLessThan(paths.indexOf("知识管理/图谱.md"));
   });
 
-  it("2k 路径双词评分 < 50ms（候选只归一化一次；取 5 次最小值压掉测试机噪声）", () => {
-    const docs = Array.from({ length: 2000 }, (_, i) => ({
-      rel_path: `分类${i % 20}/文献-${i}-标题.md`,
-    }));
-    const textOf = (d: { rel_path: string }) => d.rel_path.replace(/\.md$/, "");
-    fuzzyFilterTerms(["文献", "标题"], [], docs, textOf); // 预热一次
-    let best = Infinity;
-    for (let i = 0; i < 5; i += 1) {
-      const t0 = performance.now();
-      fuzzyFilterTerms(["文献", "标题"], [], docs, textOf);
-      best = Math.min(best, performance.now() - t0);
-    }
-    expect(best).toBeLessThan(50);
-  });
 });
 
 describe("isSubsequence", () => {

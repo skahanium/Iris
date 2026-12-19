@@ -213,7 +213,7 @@
 | B11 | ~~M3e 已收口（`roadmap.md:78` 仍写「进行中」）~~ | `docs/roadmap.md:78` | **已修**（v0.10.1 D1） |
 | B12 | ~~当前里程碑 M3f（注释写 M3e）~~ | `scripts/check-doc-sync.sh:34`；`docs/README.md:39` | **已修**（v0.10.1 D1；当前里程碑为 M4） |
 | B13 | ~~`visual-baseline-win32/` 已删（两处暗示仍存在）~~ | `docs/roadmap.md:75` | **已修（v0.10.1 D1）；历史残余接受（v0.12.20 B7c）**：`docs/design/README.md`、`docs/roadmap.md` 的历史里程碑段仍提及 `visual-baseline-win32/`（v0.9.0 已删）；理由——按维护规则 8 不重写历史段；代价/收益——历史段可能被误读为现行事实，换取历史不重写；可观测触发——历史段被当作现行基线依据；复核点——下一阶段收口复核；现行基线口径以 `docs/design/README.md`「视觉回归」节为准 |
-| B14 | ~~字体三项承诺 15 处指向 v0.10.0、0 处承接~~ | `docs/spec.md:266` / `:387`、`docs/platforms.md:51`、`src/design/tokens.css:125-137`、`docs/roadmap.md:72,75` | **已修（v0.10.1 D1：改期至 M4/v0.11.0 并已交付）；残余已收口（v0.12.20 B7c）**：design README 235/254 标为 v0.9.0 / v0.5.0 时口径并指向现行 spec §2.8 与 `scripts/export-pins.json`（两款字体）；platforms/spec/architecture 的复述已历史化 |
+| B14 | ~~字体三项承诺 15 处指向 v0.10.0、0 处承接~~ | `docs/spec.md:266` / `:387`、`docs/platforms.md:51`、`src/design/tokens.css:125-137`、`docs/roadmap.md:72,75` | **已修（v0.10.1 D1：改期至 M4/v0.11.0 并已交付）；残余已收口（v0.12.20 B7c）**：design README 235/254 标为 v0.9.0 / v0.5.0 时口径并指向现行 spec §2.8 与 `export-pins.json`（两款字体）；platforms/spec/architecture 的复述已历史化 |
 | B15 | ~~`platforms.md:53` 引用 `m3e/results.md` §4（实际 §6）~~ | `docs/platforms.md:53` | **已修**（v0.10.1 D1；已改为指向 git tag） |
 | B16 | ~~spec §6 正向缺口：区域线判据在 §6 无对应行~~ | `docs/spec.md:365` / `:508①` | **已修**（v0.10.1 D1；规则 8 机械拦后续漂移） |
 | B17 | ~~spec §6 反向缺口：`--sidebar-w`/`--panel-w` 在正文不存在~~ | `docs/spec.md:366` / `:508②` | **已修**（v0.10.1 D1） |

@@ -24,7 +24,8 @@ fn m3_table_corpus_dual_side() {
     let raw = read_json(&repo_file("tests/corpus/m3-table-roundtrip.json"));
     assert_eq!(raw["version"], 1, "语料版本");
     let cases = raw["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 8, "表格语料例数（缩水必须被拦）");
+    let expected = raw["case_count"].as_u64().expect("语料必须声明 case_count");
+    assert_eq!(cases.len() as u64, expected, "表格语料例数（缩水必须被拦）");
 
     for case in cases {
         let name = case["name"].as_str().unwrap();

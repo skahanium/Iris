@@ -29,7 +29,7 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 # 版本锁定（§6 第 7 条）；不是插件能力，S12「零插件可完整运行」不受影响。
 rayon = "1.10"
 libc = "0.2"
-# 导出（M3 S2，ADR-0016）：PDF 进程内编译；版本由 scripts/export-pins.json 同源锁定。
+# 导出（M3 S2，ADR-0016）：PDF 进程内编译；版本由 export-pins.json 同源锁定。
 # 由 `export-pdf` 特性门控（默认开，ADR-0020）：关掉后内核是纯文本内核，不含排版引擎
 # 与 ~19MB 内嵌字体，编译时间与体积都显著下降（docx / typst 源导出仍可用）。
 typst = { version = "=0.15.1", optional = true }

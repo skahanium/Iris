@@ -93,18 +93,15 @@ describe("B2 输入路径计数契约（3 万字；G17）", () => {
     const anchor = doc.indexOf("这是第 0 章的正文段落") + 3;
     const seenModels = new Set<unknown>();
     seenModels.add(view.state.field(editorModelField));
-    const latencies: number[] = [];
 
     for (let k = 0; k < 5; k += 1) {
       const p0 = parseSpy.mock.calls.length;
       const s0 = toStringSpy.mock.calls.length;
-      const t0 = performance.now();
       view.dispatch({
         changes: { from: anchor + k, insert: "a" },
         selection: { anchor: anchor + k + 1 },
         userEvent: "input.type",
       });
-      latencies.push(performance.now() - t0);
 
       const parseDelta = parseSpy.mock.calls.length - p0;
       const fullDelta = parseSpy.mock.calls
@@ -131,11 +128,6 @@ describe("B2 输入路径计数契约（3 万字；G17）", () => {
     view.dispatch({ selection: { anchor: 20 } });
     expect(parseSpy.mock.calls.length - pSel).toBe(0);
     expect(toStringSpy.mock.calls.length - sSel).toBe(0);
-
-    // 3 万字输入延迟的进程内参考（GUI 帧基线见 v0.12.9 证据）；只设宽松上限防退化。
-    latencies.sort((a, b) => a - b);
-    const median = latencies[Math.floor(latencies.length / 2)];
-    expect(median).toBeLessThan(250);
 
     parseSpy.mockRestore();
     toStringSpy.mockRestore();

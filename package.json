@@ -1,7 +1,7 @@
 {
   "name": "iris",
   "private": true,
-  "version": "0.12.20",
+  "version": "0.12.21",
   "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=26",
@@ -14,7 +14,7 @@
     "tauri": "tauri",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "version:check": "bash scripts/check-version.sh",
+    "version:check": "cargo run -p xtask -- version-check",
     "test": "vitest run"
   },
   "dependencies": {

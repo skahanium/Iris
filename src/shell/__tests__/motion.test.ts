@@ -56,7 +56,7 @@ describe("motionMs", () => {
 
   // v0.11.4：本用例此前名为「兜底表与 tokens.css 对拍（规则 1 语义）」，但**完全不读
   // tokens.css**——只断言兜底值形如 `\d+ms` 且 motionMs > 0。真正的对拍在
-  // `scripts/check-design-consistency.sh` 规则 1b（已核实存在），所以没有实际缺口，
+  // `xtask design-check` 规则 1b（已核实存在），所以没有实际缺口，
   // 但名字让读者以为单测已覆盖 token 漂移。改为名实相符。
   it("兜底表的值形态合法（与 tokens.css 的真对拍在 check-design-consistency 规则 1b）", () => {
     for (const [token, value] of Object.entries(MOTION_TOKEN_FALLBACK)) {

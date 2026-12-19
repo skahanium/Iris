@@ -1,7 +1,7 @@
 //! parse / IR 成本（v0.12.0 收口）。
 //!
 //! ADR-0043 的重估触发线：**IR 重建在 3 万字文档上 P95 > 8ms**。这条线此前只是口头约定，
-//! 本测试把它变成机械断言——超线即红，由 `scripts/perf-headless.sh`（发布门「基准可编译」
+//! 本测试把它变成机械断言——超线即红，由 `xtask perf`（发布门「基准可编译」
 //! 步骤）显式运行。
 //!
 //! 显式运行：`cargo test --locked --release -p iris-core --test parse_perf -- --ignored --nocapture --test-threads=1`
@@ -32,7 +32,7 @@ fn percentile(xs: &mut [Duration], p: f64) -> Duration {
 }
 
 #[test]
-#[ignore = "30k 字 parse / IR 成本；由 scripts/perf-headless.sh 显式运行"]
+#[ignore = "30k 字 parse / IR 成本；由 xtask perf 显式运行"]
 fn parse_and_ir_cost_on_30k_doc() {
     let doc = doc_30k();
     let rounds = 20usize;

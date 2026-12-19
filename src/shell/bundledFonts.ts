@@ -15,7 +15,7 @@
 // `config.rs` 的路径变量清单）。
 //
 // 族名必须与 `src/design/tokens.css` 的 `--font-*` 栈**逐字一致**——由
-// `scripts/check-design-consistency.sh` 规则 27 断言。v0.11.0 的实现把栈写成
+// `xtask design-check` 规则 27 断言。v0.11.0 的实现把栈写成
 // `Noto Serif CJK SC`，而随包文件与 `typst-template.typ` 都是 `Noto Serif SC`，
 // 两个族名都不在栈里，随包字体在屏内零消费。
 

@@ -251,7 +251,7 @@
   - `font-weight` 字面量 **31** 处（600×24 / 500×5 / 400×2）→ `--fw-regular:400` / `--fw-medium:500` / `--fw-semibold:600`。这是唯一可机械替换的一类。
 - **统一「选中」语言**为「12% 底 + 2px 朱砂左线」（面板 tab、大纲当前项、反链、数据库项各有各的）。
 - **`prefers-color-scheme` 首启兜底**（改 `appearance.ts` 默认值逻辑）。
-- **字体**（v0.5.0 时缺口）：[platforms.md](../platforms.md) §4 已承诺「正文与标题随包捆绑思源宋体/黑体子集」，但当时 `deps/fonts/` 只有 `NotoSansCJKsc-Regular.otf`（无衬线，导出用）——契约缺口，属 M4；**已由 M4（v0.11.0）交付**（现行字体清单见 spec §2.8 与 `scripts/export-pins.json`）。
+- **字体**（v0.5.0 时缺口）：[platforms.md](../platforms.md) §4 已承诺「正文与标题随包捆绑思源宋体/黑体子集」，但当时 `deps/fonts/` 只有 `NotoSansCJKsc-Regular.otf`（无衬线，导出用）——契约缺口，属 M4；**已由 M4（v0.11.0）交付**（现行字体清单见 spec §2.8 与 `export-pins.json`）。
 
 ### 已知残余（v0.5.0 未处理）
 

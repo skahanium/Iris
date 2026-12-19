@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Iris",
-  "version": "0.12.20",
+  "version": "0.12.21",
   "identifier": "app.iris.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "bash scripts/fetch-export-deps.sh && pnpm build",
+    "beforeBuildCommand": "cargo run -p xtask -- export-deps && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {

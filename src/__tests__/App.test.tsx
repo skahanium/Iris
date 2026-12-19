@@ -2175,9 +2175,6 @@ describe("B5 A · 大纲偏移下沉（选区不再重渲染 App 外壳）", () 
       view.dispatch({ selection: { anchor } });
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    if (process.env.IRIS_B5_PROFILE === "1") {
-      console.log("B5_A_RENDER_COUNT_AFTER", commits.length);
-    }
     expect(commits).toEqual([]);
   });
 

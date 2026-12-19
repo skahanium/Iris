@@ -1046,3 +1046,88 @@
   - 出现对外分发硬需求（签名与公证、安装包分发、许可决定）；
   - 第二维护者加入，需要对公共命令给出 semver 承诺（`docs/commands.md` 的「自首次对外发布起」口径）。
 - 复核点：每次阶段收口（M5.5 B7c 起）复核一次「是否有立项依据」；无依据则维持解绑。
+
+## ADR-0054 · 门禁与证据机制重构：删载体、留判据
+
+- 日期：2026-12-19
+- 状态：接受（v0.12.21 补丁）
+- 背景：门禁体系在 2026 年 12 月已积累 55 个 shell 脚本（19323 行）、8 个 `scripts/lib/` 共享文件与 31 个 `scripts/archive/` 历史脚本；其中 `scripts/check-design-consistency.sh` 单文件 3275 行、`check-doc-sync.sh` 1343 行、`check-boundaries.sh` 1334 行，内嵌 Python 与 bash 自检夹具各占一半。壳层解析器（`grep`/`sed`/`awk`）的判据与实现同在脚本里，跨语言（bash → python → node）合作靠管道拼接，导致：
+  1. **载体比判据重**：`scripts/lib/evidence-out.sh` 的里程碑目录推导、`check-evidence-writes.sh` 的历史路径白名单、`gates.sh` 的 28 步数断言与步骤名快照、`gates.sh --self-test` 用来锁步骤名的夹具——这些只服务于「证明旧流程没变」，而不是「证明代码对」。
+  2. **自检与诊断重叠**：`gates` 的 18 步 commit 层里有 6 个 `--self-test` 步骤，CI 实测 5 次失败来自 self-test 断言的步骤名快照（改一行注释即红），而不是产品缺陷。
+  3. **历史证据路径硬编码**：4 个脚本各自实现「拒绝写历史证据目录」的白名单；证据目录推导依赖 `CURRENT_MILESTONE_DIR`，无当前里程碑时回退逻辑容易写错。
+  4. **负载守卫是经验值**：`evidence-out.sh` 的机器负载守卫（`loadavg` 阈值）来源是 2025-11 一次 Spotlight 扫描的偶发慢 10–20%，不是可复现判据。
+- 选项：
+  - A. 维持现状：55 个脚本 + 7 层门禁继续累积；否决，脚本规模已超过产品代码的一半。
+  - B. **统一到 `crates/xtask`（选定）**：所有门禁与工具（版本、边界、文档、设计、导出依赖、性能/规模、gen-vault、门禁编排）迁入一个新 workspace crate，唯一入口 `cargo run -p xtask -- <cmd>`；零新外部依赖（复用锁里的 `regex` / `sha2` / `walkdir`）。旧脚本在双跑对拍一致后删除（不归档）。
+  - C. 保留 shell 只做「薄包装」：减少但不消除载体；否决，仍要维护两套解析器。
+- 决定：B。具体处置：
+  - **`crates/xtask`**：`version-check`、`boundaries`、`doc-check`、`design-check`、`export-deps`、`gates`、`perf`、`scale`、`gen-vault`、`verify-merge` 十个子命令；门禁规则的正/负夹具以 Rust 单测存在（`cargo test -p xtask`），不再有 `--self-test` 步骤。
+  - **门禁三层改名**：`--tier commit`（机械检查）· `--tier behavior`（编译与行为）· `--tier release`（commit ∪ behavior ∪ 视觉回归）。**删除**「发布门恰 28 步」的步数断言、步骤名快照、`gates.txt` 活断言、里程碑证据目录推导、历史路径白名单（4 份）、机器负载守卫、SKIP 计数报表。
+  - **保留**：`--out <file>` 写原始输出（缺省写 `target/iris-evidence/`；拒绝覆盖 git 已跟踪文件，除非 `--force`）、release 层的脏树守卫、strict 的 `^warning:` 零容忍（cargo/xtask 步骤）、SKIP 在非 `IRIS_ALLOW_SKIP=1` 时以 exit 3 失败（fail-closed）。
+  - **证据**：`behavior` 层缺省把自己的原始输出写入 `target/iris-evidence/behavior-<tree>.txt`（`<tree>` = `git rev-parse HEAD^{tree}`）；合入前 `cargo run -p xtask -- verify-merge` 校验当前树的 evidence 存在且 `failed=0 skipped=0 ok=gates`。**不再维护 `docs/<里程碑>/evidence/` 历史证据目录**（按维护规则 8 已删）。
+  - **CI**：见 ADR-0057。
+- 后果：
+  - 正面：判据可单测、可复用、可组合（规则报告带路径:行号）；门禁自身的维护成本大幅下降；跨语言解析器（`node`+`typescript`）仍保留，但只作为 `xtask` 的一个扫描库，不再暴露为待维护脚本。
+  - 负面：`crates/xtask` 增加了约 4000 行 Rust；首次 `cargo run -p xtask -- ...` 需要先编译此 crate（Cargo 缓存命中后秒级）。旧脚本删除后，历史命令 `bash scripts/gates.sh` 不再可用——这是用户明确要求（删载体），不计入兼容性负担。
+  - 可逆性：旧脚本全部可从 `87e8695` 检出；Rust 规则逐条对应旧脚本的规则编号与文案，必要时可平行比对。
+- 重估触发：
+  - `crates/xtask` 的行数超过它替代的脚本 + Python 行数 → 说明 Rust 载体也不比脚本轻，应重新评估哪些规则应由 `xtask` 承担、哪些由产品内的测试承担；
+  - `xtask` 成为需要频繁修改的「业务逻辑」而非规则载体 → 把规则迁回产品 crate 的 `#[test]`。
+
+## ADR-0055 · PDF 导出黄金口径：删除 pypdf 对拍，保留 Typst 源与 docx 黄金
+
+- 日期：2026-12-19
+- 状态：接受（v0.12.21 补丁；**修订 AGENTS 铁律 8 的「PDF」一项**）
+- 背景：
+  - AGENTS 铁律 8 写「导出依赖锁定：Pandoc 与 Typst 版本固定；升级必须通过黄金样例（docx / typst 源 / PDF）」。
+  - 实际实现里 PDF 的「黄金」由 `scripts/accept-m3-export.sh` 调用 `pypdf` 抽取 `tests/golden/m3-export/expected/fixture.pdf.txt` 的文本做对拍。这引入了一个 Python 依赖（`pypdf`），并且该期望文件只是文本抽取结果，不校验版式、字体嵌入或页面几何——它不是真正的 PDF 黄金。
+  - 用户 2026-12-19 明确：**删除 `pypdf` 与 `tests/golden/m3-export/expected/fixture.pdf.txt`**。
+- 选项：
+  - A. 保留 pypdf 对拍（原计划建议）：与用户决定冲突，且引入 Python 依赖。
+  - B. **删 PDF 文本对拍，保留 Typst 源与 docx 两件黄金**（选定）：Typst 源与 docx 由 `export_pipeline.rs` 的黄金断言覆盖；PDF 的编译成功与嵌入字体仍由 `export_pipeline.rs` 的 typst 断言（编译产出非空 PDF、字体嵌入）覆盖。
+  - C. 把 pypdf 换成 Rust 的 PDF 文本抽取：没有现成依赖，且文本抽取不是版式黄金；否决。
+- 决定：B。
+  - 删除 `tests/golden/m3-export/expected/fixture.pdf.txt` 与 `pypdf` 相关安装/调用（CI 的 `pip install pypdf`、`scripts/accept-m3-export.sh` 里的 `pypdf` 分支）。
+  - **铁律 8 修订为**：「导出依赖锁定：Pandoc 与 Typst 版本固定；升级必须通过黄金样例（docx / typst 源）。PDF 的文本抽取不作为黄金判据（见 ADR-0055）；PDF 编译成功、非空与字体嵌入由导出流水线测试覆盖。」
+  - `docs/spec.md` §6 的 PDF 断言与相关条目同步（如仍有 pypdf 引用）。
+- 后果：
+  - 正面：CI 少装一个 Python 包；黄金样例回到「源码与结构」这一可维护的层面；不伪造「PDF 版式已校验」的假覆盖。
+  - 负面：PDF 的**文本内容**（例如换行、分页后的文字顺序）没有黄金对拍；版式（字距、断行、字体）仍无自动化判据。登记为已知残余（见 [debt.md](debt.md)）。
+  - 可逆性：从 `87e8695` 检出 `fixture.pdf.txt` 与旧脚本分支即可恢复 pypdf 对拍。
+- 重估触发：
+  - 需要验证 PDF 版式（字体嵌入、分页、断行）的回归 → 引入真正的版式黄金（比 `pypdf` 文本抽取更重）；
+  - PDF 文本内容出现用户可见错乱 → 先补最小文本对拍。
+
+## ADR-0056 · spec §6 变更记录压缩为每版本一行
+
+- 日期：2026-12-19
+- 状态：接受（v0.12.21 补丁；修订维护规则 3 的「§6 登记」粒度）
+- 背景：`docs/spec.md` §6 现为 77 行、约 60 条逐次补丁的变更记录，每条含 200–600 字的背景与实测数字。这些是**历史**，第一手事实在 git 提交与 Adr 中；§6 的职责只是「让读者看到契约被谁改过、改到哪一版」。
+- 选项：
+  - A. 保持现状：继续随每次契约变更追加长段。
+  - B. **压缩为每版本一行**（选定）：`| 日期 | 版本 | 摘要 |`，一行说明该版本对 spec 的修订要点；详细理由链回 ADR 或 git 提交。
+  - C. 删除 §6：失去「契约变更清单」这一索引；否决。
+- 决定：B。
+  - §6 保留标题「变更记录」与表头；每版本（v0.xx）一行，列 `日期 | 版本 | 摘要`；摘要不超过两句。
+  - 同步修订 `docs/README.md` 维护规则 3：「修改必须在 spec §6 登记」改为「修改必须在 spec §6 以**每版本一行**登记（日期 / 版本 / 摘要），详细理由写进 ADR 或提交信息」。
+  - **版本级别判据不变**（AGENTS「版本级别怎么定」）：小版本仍要求「spec 有实质修订（§6 登记为新版本）」；压缩行不改变这一判据。
+  - 铁律 3（数据模型改动须先更新 spec 并记录变更）不变，仍指 §6 的登记。
+- 后果：§6 从 77 行降到约 12 行；契约变更的**来龙去脉**需要从 ADR/提交信息找，§6 只提供索引。可逆性：从 git 历史恢复旧文本。
+- 重估触发：§6 再次超过 30 行（说明逐版本一行仍不够）→ 改为只列版本号与「见 git log」。
+
+## ADR-0057 · GUI / E1 与 GUI 性能门禁的处置
+
+- 日期：2026-12-19
+- 状态：接受（v0.12.21 补丁）
+- 背景：`scripts/perf-gui.sh`、`scripts/perf-release-blackbox.sh` 是 GUI 性能的显式验收脚本（E1 证据），需要显示会话与发布构建；它们从未进入 CI 或 behavior 层。`src/__tests__/App.test.tsx` 与若干 tsx 测试在 jsdom 里覆盖了「选区变化不重渲染」等交互不变量；视觉回归由保留的 `scripts/visual-regression.mjs` 承担（唯一非 Rust 工具，不进 CI）。
+- 选项：
+  - A. 把 GUI 性能迁进 `xtask` 并纳入 CI：CI runner 无显示会话，成本高且不稳（历史 nightly 已多次因 runner 环境失败）；否决。
+  - B. **删除两个 GUI 性能脚本的载体，保留对应判据于测试与文档**（选定）：`perf-gui.sh` 的「选区变化不触发 App 重渲染」判据已在 `App.test.tsx`；`perf-release-blackbox.sh` 无调用方、无判据唯一来源，直接删除；GUI 性能的 E1 验收口径保留在 spec §4.1（作为「发布前显式验收」的口径，不设自动门）。
+  - C. 保留脚本不删：与「删载体」目标冲突。
+- 决定：B。
+  - 删除 `scripts/perf-gui.sh`、`scripts/perf-release-blackbox.sh`、`scripts/perf-headless.sh`（后者判据并入 `xtask perf`）及 `scripts/lib` 的 `changed-tier.sh` 等全部共享库。
+  - **不设** GUI 性能自动门；`xtask perf`只覆盖无头可测的 2k 性能与墙钟（见 xtask）。发布前的 GUI/E1 验收仍是人工显式动作，写入验收记录（不随版本入库）。
+  - **视觉回归**保留 `scripts/visual-regression*.mjs` + 154 张基线作为唯一非 Rust 工具，**不进 CI**（基线绑定单台开发机，跨机器不可比），由 release 层调用。
+  - CI 不再执行 GUI 性能；`heavy` job 只跑 `xtask scale`（20k/500MB 规模）与全量 `#[ignore]`。
+- 后果：GUI 性能回归没有自动门（依赖发布前显式验收与 App.test 的交互不变量）；`perf-release-blackbox.sh` 的判据若曾有价值，其历史文本可从 `87e8695` 检出。
+- 重估触发：出现可稳定在 CI runner 上复现的 GUI 性能判据 → 以 `xtask` 子命令 + 受控 runnable 重新引入。

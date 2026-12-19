@@ -293,7 +293,7 @@ columns: [title, authors, year, rating, status]
 - 过滤器：将文档内被引用的块 ID 转为导出锚点、其余块 ID 剥离、展开嵌入、callout → fenced div、mermaid 预渲染、交叉引用映射（题注/编号取解析层计数，与编辑器一致；同文档块引用 → 内部锚点，跨文档 → 快照 + 出处括注）。
 - mermaid 预渲染由外壳完成：编辑器 WebView 用本地打包的 mermaid 渲染为 SVG（无网络），内核接收资源并嵌入；当前不引入第二套 JS 引擎。**资源通道**：只读 IPC `export_assets_get(doc)` 列出待渲染围栏（key + 源码），外壳渲染 SVG 后随 `export.docx` / `export.pdf` / `export.typst` 的 `assets` 参数提交；缺失资源或渲染失败时导出**显式失败**，不落空图、不静默降级为代码块。
 - 视图笔记导出：`type: view` 的 `iris` 查询块导出为**代码块**，说明文字照常；行集不做静态渲染（缺口表：多文件/视图静态导出）。
-- 分发：Pandoc 随安装包捆绑并由内核校验版本，不要求用户自装；缺失视为安装损坏。字体（`scripts/export-pins.json` 的 `fonts` 键当前声明 `NotoSansSC-VF.ttf` 与 `NotoSerifSC-VF.ttf` 两款，均为 OFL）同样随包；正文衬线子集的交付与屏内消费见 §3.5「字体栈」（改期历史见 [debt.md](debt.md) B14；平台侧承诺见 [platforms.md](platforms.md) §4）；`tauri.conf.json` 的 `bundle.resources` 负责打包，`beforeBuildCommand` 先跑 `scripts/fetch-export-deps.sh`。
+- 分发：Pandoc 随安装包捆绑并由内核校验版本，不要求用户自装；缺失视为安装损坏。字体（`export-pins.json` 的 `fonts` 键当前声明 `NotoSansSC-VF.ttf` 与 `NotoSerifSC-VF.ttf` 两款，均为 OFL）同样随包；正文衬线子集的交付与屏内消费见 §3.5「字体栈」（改期历史见 [debt.md](debt.md) B14；平台侧承诺见 [platforms.md](platforms.md) §4）；`tauri.conf.json` 的 `bundle.resources` 负责打包，`beforeBuildCommand` 先跑 `scripts/fetch-export-deps.sh`。
 - 当前锁定：Pandoc 3.14（首行精确匹配 `pandoc 3.14`）、typst crate 0.15.x；升级必须通过黄金样例（docx / typst 源 / PDF）后才能进入发布。
 - PDF/A 与 PDF/UA 不在当前承诺内；作为未来可选导出目标评估（发布门槛未立项，见 ADR-0053）。
 - 失败必须显式：Pandoc/Typst 版本不符或校验失败时给出可执行的修复指引，不静默降级。**typst 告警一律按失败处理**（缺 CJK 字形、未知字体族、未解析 label 等都不允许产出「看起来成功但内容坏了」的 PDF）。

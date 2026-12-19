@@ -3,9 +3,9 @@
 //!
 //! 这不是黄金样例的替代：黄金样例锁 format 级回归；本测试锁「真实报告在
 //! 发布管线里可无手工修补地导出」这一 DoD 前提。GUI E1 见
-//! `scripts/accept-m3-s7.sh`，人工抽检见 `docs/m3/evidence/v0.5.0/m3-s7-manual-check.md`。
+//! `xtask gates --tier behavior`，人工抽检见 `docs/m3/evidence/v0.5.0/m3-s7-manual-check.md`。
 //!
-//! 依赖随包物：`bash scripts/fetch-export-deps.sh`。
+//! 依赖随包物：`cargo run -p xtask -- export-deps`。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,12 +22,12 @@ fn require_deps() {
     let pandoc = repo_root().join("deps/pandoc/pandoc-3.14-arm64/bin/pandoc");
     assert!(
         pandoc.is_file(),
-        "缺少随包 Pandoc：{}（先运行 bash scripts/fetch-export-deps.sh）",
+        "缺少随包 Pandoc：{}（先运行 cargo run -p xtask -- export-deps）",
         pandoc.display()
     );
     assert!(
         repo_root().join("deps/fonts/NotoSansSC-VF.ttf").is_file(),
-        "缺少随包字体（先运行 bash scripts/fetch-export-deps.sh）"
+        "缺少随包字体（先运行 cargo run -p xtask -- export-deps）"
     );
 }
 

@@ -2879,7 +2879,7 @@ export default function App() {
   //
   // v0.11.16 曾因「稳定化 entries 后 19-hover-selected-view 行背景确定性漂移、机制未明」
   // 而放弃，连 `memo(FileTree)` 与 10 个 useCallback 也没上。本版用 20k entries 的
-  // React Profiler（IRIS_B5_PROFILE=1，src/shell/__tests__/b5Profile.test.tsx）重新度量：
+  // 用 20k entries 的 React Profiler 重新度量（v0.12.12，装置已随 B5 诊断测试删除）：
   // 现状每次父级重渲染 ~185ms；只稳定 entries 仍 ~173ms（内部 memo 大多不命中）；
   // 完整稳定化（entries + 全部 props + memo(FileTree)）~0ms。收益成立，故全部落地。
   // 稳定化后按规则复跑 17/18/19 视觉状态并查明/记录漂移机制（见 v0.12.12 result）。

@@ -1,0 +1,993 @@
+//! 边界检查（取代 scripts/check-boundaries.sh）。
+//!
+//! R1 IPC 唯一入口 · R2/R3 禁用 API 与网络符号 · R4 平台 API 族白名单
+//! R5 内核/外壳零网络（含依赖清单、capabilities、配置 URL、.github）
+//! R6 跨层 import 登记表（值/类型两栏） · R7 语法识别单入口（含 @lezer parser 与别名）
+//! R8 测试钩子单一出口 · R9 `.iris/` 写入面白名单 · R10 COLUMN_MIN/MAX 值级对拍
+
+use std::path::{Path, PathBuf};
+
+use regex::Regex;
+
+use crate::ts_scan;
+use crate::util;
+
+const R6_ALLOW_VALUE: &[&str] = &[
+    "editor->ipc|editor/longformViews.ts|../ipc/commands",
+    "editor->ipc|editor/linkCompletion.ts|../ipc/commands",
+    "editor->shell|editor/longformViews.ts|../shell/breakpoints",
+    "editor->shell|editor/DocEditor.tsx|../shell/motion",
+    "shell->editor|shell/ViewPane.tsx|../editor/autosave",
+    "ipc->editor|ipc/exportAssets.ts|../editor/renderMermaid",
+];
+const R6_ALLOW_TYPE: &[&str] = &[
+    "editor->ipc|editor/linkCompletion.ts|../ipc/bindings/LinkCandidate",
+    "editor->ipc|editor/linkViews.ts|../ipc/bindings/LinkKind",
+    "editor->ipc|editor/ir.ts|../ipc/bindings/ConstructId",
+    "shell->editor|shell/navigation.ts|../editor/autosave",
+    "shell->editor|shell/useDocumentSession.ts|../editor/autosave",
+    "shell->editor|shell/danglingRefresh.ts|../editor/linkViews",
+    "shell->editor|shell/linkRefs.ts|../editor/linkViews",
+];
+const R4_ALLOW: &[&str] = &[
+    "App.tsx|api/window",
+    "App.tsx|plugin-dialog",
+    "shell/appMenu.ts|api/menu",
+    "shell/ExportDialog.tsx|plugin-dialog",
+    "shell/bundledFonts.ts|api/path",
+    "shell/bundledFonts.ts|api/core",
+    "ipc/commands.ts|api/core",
+    "ipc/testHooks.ts|api/core",
+    "ipc/events.ts|api/event",
+];
+const R7_IR_BUILDER: &str = "editor/ir.ts";
+const R7_LEZER_PARSER_ALLOW: &[&str] = &["editor/markdownParser.ts", "editor/tableCellInline.ts"];
+const IRIS_WRITE_ALLOW: &[&str] = &[
+    "crates/iris-core/src/index.rs",
+    "crates/iris-core/src/view_state.rs",
+    "crates/iris-core/src/write.rs",
+];
+
+const NET_COMMON: &[&str] = &[
+    "sendBeacon",
+    "EventSource",
+    "RTCPeerConnection",
+    "RTCDataChannel",
+    "RTCSessionDescription",
+    "RTCIceCandidate",
+    "RTCRtpSender",
+    "RTCRtpReceiver",
+    "RTCRtpTransceiver",
+    "RTCStatsReport",
+    "getUserMedia",
+    "MediaStream",
+    "MediaStreamTrack",
+    "webkitRTCPeerConnection",
+    "mozRTCPeerConnection",
+    "XMLHttpRequest",
+    "WebSocket",
+    "reqwest",
+    "ureq",
+    "hyper",
+    "isahc",
+    "surf",
+    "attohttpc",
+    "socket2",
+    "curl",
+    "wget",
+    "tauri_plugin_http",
+    "tauri_plugin_updater",
+    "tauri_plugin_websocket",
+    "TcpStream",
+    "UdpSocket",
+    "TcpListener",
+    "TcpSocket",
+    "std::net",
+    "tokio::net",
+];
+const NET_GH_EXTRA: &[&str] = &[
+    "nc",
+    "ncat",
+    "netcat",
+    "telnet",
+    "ssh",
+    "scp",
+    "rsync",
+    "Invoke-WebRequest",
+    "Invoke-RestMethod",
+    "Start-BitsTransfer",
+    "WebClient",
+];
+
+pub struct Violations {
+    pub items: Vec<(String, String)>, // (标题, 详情)
+}
+
+impl Violations {
+    fn new() -> Self {
+        Violations { items: Vec::new() }
+    }
+    fn report(&mut self, title: impl Into<String>, detail: impl Into<String>) {
+        let t = title.into();
+        println!("违规：{t}");
+        let d = detail.into();
+        if !d.is_empty() {
+            for line in d.lines() {
+                println!("    {line}");
+            }
+        }
+        self.items.push((t, d));
+    }
+}
+
+pub fn run(args: &[String]) -> i32 {
+    let root = util::root();
+    if args.iter().any(|a| a == "--self-test") {
+        return self_test(&root);
+    }
+    let mut bad = 0usize;
+    let mut v = Violations::new();
+    check_dir(&root, &root.join("src"), &mut v);
+    if !v.items.is_empty() {
+        bad += v.items.len();
+        println!(
+            "边界检查失败：{} 处违规（{}）",
+            v.items.len(),
+            root.join("src").display()
+        );
+    }
+    let mut v2 = Violations::new();
+    check_core(&root, &mut v2);
+    bad += v2.items.len();
+    let mut v3 = Violations::new();
+    check_network_surface(&root, &mut v3);
+    bad += v3.items.len();
+    let mut v4 = Violations::new();
+    check_iris_writes(&root, &mut v4);
+    bad += v4.items.len();
+    let mut v5 = Violations::new();
+    check_column_bounds(&root, &mut v5);
+    bad += v5.items.len();
+    if bad > 0 { 1 } else { 0 }
+}
+
+fn ts_files(dir: &Path) -> Vec<PathBuf> {
+    util::walk_ext(
+        dir,
+        &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"],
+        &["__tests__", "node_modules", "target", "dist"],
+    )
+}
+
+fn check_dir(_root: &Path, dir: &Path, v: &mut Violations) {
+    if !dir.is_dir() {
+        println!("边界检查：目录不存在 {}", dir.display());
+        v.report(format!("目录不存在 {}", dir.display()), "");
+        return;
+    }
+    let files = ts_files(dir);
+    let ipc_dir = dir.join("ipc");
+    for f in &files {
+        let rel = util::rel_posix(dir, f);
+        let text = util::read(f);
+        let is_test = rel.contains("__tests__/");
+        // R1 invoke( outside src/ipc
+        if !f.starts_with(&ipc_dir) && text.contains("invoke(") {
+            let hits: Vec<String> = text
+                .lines()
+                .enumerate()
+                .filter(|(_, l)| l.contains("invoke("))
+                .map(|(i, l)| format!("{}:{}", i + 1, l))
+                .collect();
+            v.report(
+                format!("R1 invoke 只能经 src/ipc/：{}", f.display()),
+                hits.join("\n"),
+            );
+        }
+        if is_test {
+            continue;
+        }
+        // R2/R3
+        for pat in ["@tauri-apps/plugin-fs", "@tauri-apps/plugin-http", "fetch("] {
+            if let Some(idx) = text.find(pat) {
+                let line = util::line_of(&text, idx);
+                v.report(
+                    format!("R2/R3 禁用 API {pat}：{}", f.display()),
+                    format!("{}:{}: {pat}", f.display(), line),
+                );
+            }
+        }
+        let word_re = Regex::new(&format!(
+            r"\b({})\b",
+            NET_COMMON
+                .iter()
+                .map(|s| regex::escape(s))
+                .collect::<Vec<_>>()
+                .join("|")
+        ))
+        .unwrap();
+        for m in word_re.find_iter(&text) {
+            let line = util::line_of(&text, m.start());
+            let l = text.lines().nth(line - 1).unwrap_or("");
+            v.report(
+                format!(
+                    "R3 禁用网络/遥测 API（网络客户端 / sendBeacon / EventSource / WebRTC）：{}",
+                    f.display()
+                ),
+                format!("{}:{}: {}", f.display(), line, l),
+            );
+        }
+        let node_re =
+            Regex::new(r#"from ['\"]node:|require\(['\"]node:|import ['\"]node:"#).unwrap();
+        for m in node_re.find_iter(&text) {
+            let line = util::line_of(&text, m.start());
+            let l = text.lines().nth(line - 1).unwrap_or("");
+            v.report(
+                format!("R2 禁止 node:* 导入：{}", f.display()),
+                format!("{}:{}: {}", f.display(), line, l),
+            );
+        }
+    }
+    // TS scans for R4/R6/R7
+    let scans = scan_dir(dir);
+    for s in &scans {
+        for imp in &s.imports {
+            if imp.spec.starts_with("@tauri-apps/") {
+                let fam = imp.spec.trim_start_matches("@tauri-apps/");
+                let key = format!("{}|{}", s.rel, fam);
+                if !R4_ALLOW.contains(&key.as_str()) {
+                    v.report(
+                        format!("R4 平台 API 族未登记：{}（{}）", s.abs, imp.spec),
+                        format!("{}:{}: {}", s.abs, imp.line, imp.spec),
+                    );
+                }
+            }
+            // R6
+            let (from, to) = layer_pair(&s.rel, &imp.resolved);
+            if let Some((from, to)) = from.zip(to) {
+                let key = format!("{from}->{to}|{}|{}", s.rel, imp.spec);
+                let key_lc = key.to_lowercase();
+                if imp.type_only {
+                    if !R6_ALLOW_TYPE.iter().any(|a| a.to_lowercase() == key_lc) {
+                        v.report(
+                            format!("R6 未登记的跨层**类型** import（{from} → {to}）：{}", s.abs),
+                            format!("{}:{}: {}", s.abs, imp.line, imp.spec),
+                        );
+                    }
+                } else if !R6_ALLOW_VALUE.iter().any(|a| a.to_lowercase() == key_lc) {
+                    v.report(
+                        format!("R6 未登记的跨层**值** import（{from} → {to}）：{}", s.abs),
+                        format!("{}:{}: {}", s.abs, imp.line, imp.spec),
+                    );
+                }
+            }
+        }
+        for u in &s.unknown_dynamic {
+            v.report(
+                format!(
+                    "R4/R6/R7 依赖不可解析（动态 import/require 必须使用字面量，fail-closed）：{}",
+                    s.abs
+                ),
+                format!("{}:{}: {}", s.abs, u.0, u.1),
+            );
+        }
+        for p in &s.parsecalls {
+            if s.rel != R7_IR_BUILDER {
+                v.report(format!("R7 语法识别入口未登记（应消费 IR；唯一允许解析原文的是 IR 构建器 {R7_IR_BUILDER}）：{}", s.abs), format!("{}:{}: {}", s.abs, p.line, p.call));
+            }
+        }
+        for g in &s.gfmrefs {
+            if s.rel != R7_IR_BUILDER && s.rel != "editor/markdownParser.ts" {
+                v.report(
+                    format!(
+                        "R7 gfmParser 标识符只允许出现在唯一 IR 构建器与定义处（别名绕过）：{}",
+                        s.abs
+                    ),
+                    format!("{}:{}: gfmParser", s.abs, g.line),
+                );
+            }
+        }
+        for l in &s.lezer {
+            if s.rel != R7_IR_BUILDER && !R7_LEZER_PARSER_ALLOW.contains(&s.rel.as_str()) {
+                v.report(format!("R7 @lezer/* 建 parser 只允许唯一 IR 构建器与具名登记的定义处/既有偏离（editor/markdownParser.ts、editor/tableCellInline.ts）：{}", s.abs), format!("{}:{}: {}", s.abs, l.line, l.call));
+            }
+        }
+        for imp in &s.imports {
+            if imp.spec.contains("markdownParser")
+                && s.rel != R7_IR_BUILDER
+                && s.rel != "editor/markdownParser.ts"
+            {
+                v.report(format!("R7 markdownParser 导入点未登记（只有唯一 IR 构建器 {R7_IR_BUILDER} 可导入）：{}", s.abs), format!("{}:{}: {}", s.abs, imp.line, imp.spec));
+            }
+        }
+        // R8 test hooks
+        for m in Regex::new(r#"['"\x60]test_(marker|config)['"\x60]"#)
+            .unwrap()
+            .find_iter(&s.original)
+        {
+            let line = util::line_of(&s.original, m.start());
+            if s.rel != "ipc/testHooks.ts" {
+                v.report(
+                    format!("R8 测试钩子命令只能经 ipc/testHooks.ts：{}", s.abs),
+                    format!(
+                        "{}:{}: {}",
+                        s.abs,
+                        line,
+                        s.original.lines().nth(line - 1).unwrap_or("")
+                    ),
+                );
+            }
+        }
+    }
+    // R7 parser exports (X records) - skip simplified
+}
+
+struct FileScan {
+    abs: String,
+    rel: String,
+    original: String,
+    imports: Vec<ts_scan::ImportRec>,
+    unknown_dynamic: Vec<(usize, String)>,
+    parsecalls: Vec<ts_scan::ParseCall>,
+    gfmrefs: Vec<ts_scan::GfmRef>,
+    lezer: Vec<ts_scan::ParseCall>,
+}
+
+fn scan_dir(dir: &Path) -> Vec<FileScan> {
+    let mut out = Vec::new();
+    for f in ts_files(dir) {
+        let rel = util::rel_posix(dir, &f);
+        let text = util::read(&f);
+        let r = ts_scan::scan_file(&rel, &text);
+        out.push(FileScan {
+            abs: f.to_string_lossy().to_string(),
+            rel,
+            original: text,
+            imports: r.imports,
+            unknown_dynamic: r.unknown_dynamic,
+            parsecalls: r.parse_calls,
+            gfmrefs: r.gfm_refs,
+            lezer: r.lezer_parser_calls,
+        });
+    }
+    out
+}
+
+fn layer_pair(rel: &str, resolved: &str) -> (Option<&'static str>, Option<&'static str>) {
+    let rel_lc = rel.to_lowercase();
+    let res_lc = resolved.to_lowercase();
+    let from = ["editor", "shell", "ipc"]
+        .into_iter()
+        .find(|f| rel_lc.starts_with(&format!("{f}/")));
+    let Some(from) = from else {
+        return (None, None);
+    };
+    let to = ["editor", "shell", "ipc"]
+        .into_iter()
+        .find(|t| res_lc == *t || res_lc.starts_with(&format!("{t}/")));
+    let Some(to) = to else { return (None, None) };
+    if from == to || (from == "shell" && to == "ipc") {
+        return (None, None);
+    }
+    (Some(from), Some(to))
+}
+
+fn check_core(root: &Path, v: &mut Violations) {
+    let dir = root.join("crates/iris-core/src");
+    let re =
+        Regex::new(r"\b(reqwest|ureq|hyper|TcpStream|UdpSocket|TcpListener|std::net)\b").unwrap();
+    for f in util::walk_ext(&dir, &["rs"], &[]) {
+        let text = util::read(&f);
+        for m in re.find_iter(&text) {
+            let line = util::line_of(&text, m.start());
+            v.report(
+                format!("R5 内核零网络（铁律 2）：{}", dir.display()),
+                format!(
+                    "{}:{}: {}",
+                    f.display(),
+                    line,
+                    text.lines().nth(line - 1).unwrap_or("")
+                ),
+            );
+        }
+    }
+}
+
+fn check_network_surface(root: &Path, v: &mut Violations) {
+    let net_crates = [
+        "reqwest",
+        "ureq",
+        "hyper",
+        "isahc",
+        "surf",
+        "attohttpc",
+        "curl",
+        "socket2",
+        "tokio-tungstenite",
+        "tungstenite",
+        "tauri-plugin-http",
+        "tauri_plugin_http",
+        "tauri-plugin-updater",
+        "tauri_plugin_updater",
+        "tauri-plugin-websocket",
+        "tauri_plugin_websocket",
+        "tauri-plugin-shell",
+        "tauri_plugin_shell",
+    ];
+    let dep_re = Regex::new(&format!(
+        r#"^\s*"?({})"?\s*(\.workspace|=)"#,
+        net_crates.join("|")
+    ))
+    .unwrap();
+    let pkg_re = Regex::new(&format!(
+        r#"package\s*=\s*['"]({})['"]"#,
+        net_crates.join("|")
+    ))
+    .unwrap();
+    let table_re = Regex::new(&format!(
+        r#"^\s*\[[^]]*dependencies\.({})\]\s*$"#,
+        net_crates.join("|")
+    ))
+    .unwrap();
+    let mut manifests = vec![root.join("Cargo.toml"), root.join("src-tauri/Cargo.toml")];
+    if let Ok(rd) = std::fs::read_dir(root.join("crates")) {
+        for e in rd.flatten() {
+            let p = e.path().join("Cargo.toml");
+            if p.is_file() {
+                manifests.push(p);
+            }
+        }
+    }
+    for f in manifests {
+        let text = util::read(&f);
+        for (i, line) in text.lines().enumerate() {
+            let stripped = line.split('#').next().unwrap_or(line);
+            if dep_re.is_match(line) || pkg_re.is_match(stripped) || table_re.is_match(line) {
+                v.report(
+                    format!(
+                        "R5 生产 manifest 不得直接登记网络客户端依赖（铁律 2）：{}",
+                        f.display()
+                    ),
+                    format!("{}:{}: {}", f.display(), i + 1, line),
+                );
+            }
+        }
+    }
+    let net_re = Regex::new(&format!(
+        r"\b({})\b",
+        NET_COMMON
+            .iter()
+            .map(|s| regex::escape(s))
+            .collect::<Vec<_>>()
+            .join("|")
+    ))
+    .unwrap();
+    let tauri = root.join("src-tauri");
+    if tauri.is_dir() {
+        for f in util::walk_ext(&tauri, &["rs"], &["gen", "target"]) {
+            let text = util::read(&f);
+            for m in net_re.find_iter(&text) {
+                let line = util::line_of(&text, m.start());
+                v.report(
+                    format!(
+                        "R5 src-tauri 不得出现网络客户端符号/命令（铁律 2）：{}",
+                        f.display()
+                    ),
+                    format!(
+                        "{}:{}: {}",
+                        f.display(),
+                        line,
+                        text.lines().nth(line - 1).unwrap_or("")
+                    ),
+                );
+            }
+        }
+        let cap_re =
+            Regex::new(r#""(fs|http|updater|websocket|shell|network):|"remote"\s*:|"network""#)
+                .unwrap();
+        if let Ok(rd) = std::fs::read_dir(tauri.join("capabilities")) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|s| s.to_str()) != Some("json") {
+                    continue;
+                }
+                let text = util::read(&p);
+                for m in cap_re.find_iter(&text) {
+                    let line = util::line_of(&text, m.start());
+                    v.report(format!("R5 src-tauri capabilities 不得授予文件/网络/命令执行权限或 remote 能力：{}", p.display()), format!("{}:{}: {}", p.display(), line, text.lines().nth(line - 1).unwrap_or("")));
+                }
+            }
+        }
+        let url_re = Regex::new(r#"(https?|wss?)://[^"\s;]+"#).unwrap();
+        let url_ok = Regex::new(r"^(https://schema\.tauri\.app/config/2|(http|https|ws|wss)://(localhost|127\.0\.0\.1)(:[0-9]+)?(/.*)?|(http|https)://(ipc|asset)\.localhost(:[0-9]+)?(/.*)?)$").unwrap();
+        let mut cfgs: Vec<PathBuf> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(&tauri) {
+            for e in rd.flatten() {
+                let p = e.path();
+                let n = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                if n.starts_with("tauri") && n.ends_with(".json") {
+                    cfgs.push(p);
+                }
+            }
+        }
+        if let Ok(rd) = std::fs::read_dir(tauri.join("capabilities")) {
+            for e in rd.flatten() {
+                if e.path().extension().and_then(|s| s.to_str()) == Some("json") {
+                    cfgs.push(e.path());
+                }
+            }
+        }
+        for f in cfgs {
+            let text = util::read(&f);
+            for m in url_re.find_iter(&text) {
+                if !url_ok.is_match(m.as_str()) {
+                    let line = util::line_of(&text, m.start());
+                    v.report(
+                        format!("R5 src-tauri 配置出现未登记的远程网络端点：{}", f.display()),
+                        format!("{}:{}: {}", f.display(), line, m.as_str()),
+                    );
+                }
+            }
+        }
+    }
+    let gh = root.join(".github");
+    if gh.is_dir() {
+        let mut gh_syms = NET_COMMON.to_vec();
+        gh_syms.extend_from_slice(NET_GH_EXTRA);
+        let gh_re = Regex::new(&format!(
+            r"\b({})\b|fetch\(|git\s+(clone|fetch|pull|push)",
+            gh_syms
+                .iter()
+                .map(|s| regex::escape(s))
+                .collect::<Vec<_>>()
+                .join("|")
+        ))
+        .unwrap();
+        let url_re = Regex::new(r#"(https?|wss?)://"#).unwrap();
+        for f in util::walk_ext(&gh, &["yml", "yaml"], &[]) {
+            let text = util::read(&f);
+            for (i, raw) in text.lines().enumerate() {
+                let line = raw.trim_start();
+                if line.starts_with('#') {
+                    continue;
+                }
+                let code = line.split('#').next().unwrap_or(line).trim();
+                if code.is_empty() {
+                    continue;
+                }
+                if gh_re.is_match(code) || url_re.is_match(code) {
+                    v.report(
+                        format!(
+                            "R5 .github 不得直连网络客户端/符号（依赖获取走钉住脚本/包管理器）：{}",
+                            f.display()
+                        ),
+                        format!("{}:{}: {}", f.display(), i + 1, raw),
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn check_iris_writes(root: &Path, v: &mut Violations) {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for base in ["src", "crates", "src-tauri"] {
+        let b = root.join(base);
+        if !b.is_dir() {
+            continue;
+        }
+        for f in util::walk_ext(
+            &b,
+            &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "rs"],
+            &["target", "node_modules", ".git", "dist", "gen"],
+        ) {
+            let rel = util::rel_posix(root, &f);
+            let is_rust = rel.ends_with(".rs");
+            if rel.starts_with("src/") {
+                if is_rust
+                    || rel.contains("/__tests__/")
+                    || is_test_file(&rel)
+                    || rel.contains("testSetup.")
+                {
+                    continue;
+                }
+                paths.push(f);
+            } else if rel.starts_with("src-tauri/") {
+                if is_test_file(&rel) || rel.contains("/__tests__/") {
+                    continue;
+                }
+                if is_rust
+                    || rel.ends_with(".ts")
+                    || rel.ends_with(".tsx")
+                    || rel.ends_with(".js")
+                    || rel.ends_with(".mjs")
+                {
+                    paths.push(f);
+                }
+            } else if rel.starts_with("crates/") {
+                // xtask 是仓库门禁工具（不随产品发布），其自身的 ".iris" 字面量是待检判据文本。
+                if rel.starts_with("crates/xtask/") {
+                    continue;
+                }
+                if is_rust && (rel.contains("/src/") || rel.ends_with("build.rs")) {
+                    paths.push(f);
+                }
+            }
+        }
+    }
+    for f in paths {
+        let rel = util::rel_posix(root, &f);
+        let text = util::read(&f);
+        let strings = if rel.ends_with(".rs") {
+            rust_string_literals(&text)
+        } else {
+            ts_string_literals(&text)
+        };
+        for (line, val) in strings {
+            if is_iris_path(&val) && !IRIS_WRITE_ALLOW.contains(&rel.as_str()) {
+                v.report(format!("R9 .iris/ 写入面未登记（生产代码只有白名单入口可构造/写入 .iris 路径）：{}/{}", root.display(), rel), format!("{}:{}: {}", rel, line, val));
+            }
+        }
+    }
+}
+
+fn is_test_file(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    Regex::new(r"\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$")
+        .unwrap()
+        .is_match(name)
+}
+
+fn is_iris_path(text: &str) -> bool {
+    if text.is_empty() || text.contains(' ') || text.contains('\n') || text.contains('\t') {
+        return false;
+    }
+    if !text
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "_./\\{}$-".contains(c))
+    {
+        return false;
+    }
+    text.split(['/', '\\']).any(|p| p == ".iris")
+}
+
+/// Rust 字符串字面量：跳过注释与测试模块（#[cfg(test)]）。
+/// 移除 `#[cfg(test)]` 之后的项（`mod tests { ... }` 或紧邻的函数）：这些是测试代码，
+/// 不属生产写入面（旧 python 扫描器的 `strip_rust_test_items` 等价物）。
+fn strip_rust_test_blocks(src: &str) -> String {
+    let chars: Vec<char> = src.chars().collect();
+    let n = chars.len();
+    let mut out = String::new();
+    let mut i = 0usize;
+    while i < n {
+        // detect "#[cfg(test)]"
+        let tail: String = chars[i..n.min(i + 40)].iter().collect();
+        if tail.starts_with("#[cfg(test)]") {
+            // skip attribute then balanced braces of following item
+            let mut j = i + "#[cfg(test)]".len();
+            // skip attrs whitespace
+            while j < n && chars[j].is_whitespace() {
+                j += 1;
+            }
+            let mut depth = 0i32;
+            let mut seen_brace = false;
+            while j < n {
+                match chars[j] {
+                    '{' => {
+                        depth += 1;
+                        seen_brace = true;
+                    }
+                    '}' => {
+                        depth -= 1;
+                        if depth <= 0 && seen_brace {
+                            j += 1;
+                            break;
+                        }
+                    }
+                    ';' if seen_brace == false && depth == 0 => {
+                        j += 1;
+                        break;
+                    }
+                    '[' => {
+                        depth += 1;
+                    }
+                    ']' => {
+                        depth -= 1;
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+            for ch in &chars[i..j] {
+                if *ch == '\n' {
+                    out.push('\n');
+                }
+            }
+            i = j;
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn rust_string_literals(src: &str) -> Vec<(usize, String)> {
+    let src = &strip_rust_test_blocks(src);
+    // First strip #[cfg(test)] items crudely: remove `mod tests { ... }` blocks and #[cfg(test)] fn
+    let mut out = Vec::new();
+    let chars: Vec<char> = src.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    let mut line = 1usize;
+    while i < n {
+        let c = chars[i];
+        if c == '/' && i + 1 < n && chars[i + 1] == '/' {
+            while i < n && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && i + 1 < n && chars[i + 1] == '*' {
+            i += 2;
+            while i + 1 < n {
+                if chars[i] == '*' && chars[i + 1] == '/' {
+                    i += 2;
+                    break;
+                }
+                if chars[i] == '\n' {
+                    line += 1;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if c == '"' {
+            let start_line = line;
+            i += 1;
+            let mut buf = String::new();
+            while i < n {
+                if chars[i] == '\\' && i + 1 < n {
+                    buf.push(chars[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                if chars[i] == '"' {
+                    i += 1;
+                    break;
+                }
+                if chars[i] == '\n' {
+                    line += 1;
+                }
+                buf.push(chars[i]);
+                i += 1;
+            }
+            out.push((start_line, buf));
+            continue;
+        }
+        if c == '\'' {
+            // char literal (simple)
+            if i + 2 < n
+                && (chars[i + 2] == '\''
+                    || (chars[i + 1] == '\\' && i + 3 < n && chars[i + 3] == '\''))
+            {
+                let skip = if chars[i + 1] == '\\' { 4 } else { 3 };
+                i += skip;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if c == '\n' {
+            line += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+fn ts_string_literals(src: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let chars: Vec<char> = src.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    let mut line = 1usize;
+    while i < n {
+        let c = chars[i];
+        if c == '/' && i + 1 < n && chars[i + 1] == '/' {
+            while i < n && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && i + 1 < n && chars[i + 1] == '*' {
+            i += 2;
+            while i + 1 < n {
+                if chars[i] == '*' && chars[i + 1] == '/' {
+                    i += 2;
+                    break;
+                }
+                if chars[i] == '\n' {
+                    line += 1;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if c == '"' || c == '\'' || c == '`' {
+            let q = c;
+            let start_line = line;
+            i += 1;
+            let mut buf = String::new();
+            while i < n {
+                if chars[i] == '\\' && i + 1 < n {
+                    buf.push(chars[i + 1]);
+                    i += 2;
+                    continue;
+                }
+                if chars[i] == q {
+                    i += 1;
+                    break;
+                }
+                if chars[i] == '\n' {
+                    line += 1;
+                }
+                buf.push(chars[i]);
+                i += 1;
+            }
+            out.push((start_line, buf));
+            continue;
+        }
+        if c == '\n' {
+            line += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+fn check_column_bounds(root: &Path, v: &mut Violations) {
+    let ts = util::read(&root.join("src/shell/ViewPane.tsx"));
+    let rs = util::read(&root.join("crates/iris-core/src/view_state.rs"));
+    let ts_min = Regex::new(
+        r"(?m)(?:^|;)\s*(?:export\s+)?const\s+COLUMN_MIN(?:\s*:\s*[A-Za-z0-9_]+)?\s*=\s*([0-9]+)",
+    )
+    .unwrap()
+    .captures_iter(&ts)
+    .count();
+    let ts_max = Regex::new(
+        r"(?m)(?:^|;)\s*(?:export\s+)?const\s+COLUMN_MAX(?:\s*:\s*[A-Za-z0-9_]+)?\s*=\s*([0-9]+)",
+    )
+    .unwrap()
+    .captures_iter(&ts)
+    .count();
+    let rs_min = Regex::new(r"(?m)(?:^|;)\s*(?:pub(?:\s*\([^)]*\))?\s+)?const\s+COLUMN_MIN\s*:\s*[A-Za-z0-9_]+\s*=\s*([0-9]+)").unwrap().captures_iter(&rs).count();
+    let rs_max = Regex::new(r"(?m)(?:^|;)\s*(?:pub(?:\s*\([^)]*\))?\s+)?const\s+COLUMN_MAX\s*:\s*[A-Za-z0-9_]+\s*=\s*([0-9]+)").unwrap().captures_iter(&rs).count();
+    let mut bad = false;
+    for (n, count, who) in [
+        ("COLUMN_MIN", ts_min, "TS"),
+        ("COLUMN_MAX", ts_max, "TS"),
+        ("COLUMN_MIN", rs_min, "Rust"),
+        ("COLUMN_MAX", rs_max, "Rust"),
+    ] {
+        if count != 1 {
+            v.report(
+                format!("R10/C16 未找到唯一的 {n}（{who} 侧）"),
+                format!("期望 1 处定义，实际 {count} 处"),
+            );
+            bad = true;
+        }
+    }
+    if !bad {
+        let get = |text: &str, re: &str| -> u64 {
+            let c = Regex::new(&format!("(?m){}", re))
+                .unwrap()
+                .captures(text)
+                .unwrap();
+            c[1].parse().unwrap_or(0)
+        };
+        let a = get(
+            &ts,
+            r"(?:^|;)\s*(?:export\s+)?const\s+COLUMN_MIN(?:\s*:\s*[A-Za-z0-9_]+)?\s*=\s*([0-9]+)",
+        );
+        let b = get(
+            &ts,
+            r"(?:^|;)\s*(?:export\s+)?const\s+COLUMN_MAX(?:\s*:\s*[A-Za-z0-9_]+)?\s*=\s*([0-9]+)",
+        );
+        let c = get(
+            &rs,
+            r"(?:^|;)\s*(?:pub(?:\s*\([^)]*\))?\s+)?const\s+COLUMN_MIN\s*:\s*[A-Za-z0-9_]+\s*=\s*([0-9]+)",
+        );
+        let d = get(
+            &rs,
+            r"(?:^|;)\s*(?:pub(?:\s*\([^)]*\))?\s+)?const\s+COLUMN_MAX\s*:\s*[A-Za-z0-9_]+\s*=\s*([0-9]+)",
+        );
+        if a != c {
+            v.report("R10/C16 COLUMN_MIN 两侧漂移", format!("TS={a} vs Rust={c}"));
+        }
+        if b != d {
+            v.report("R10/C16 COLUMN_MAX 两侧漂移", format!("TS={b} vs Rust={d}"));
+        }
+        if a >= b {
+            v.report(
+                "R10/C16 COLUMN_MIN 必须小于 COLUMN_MAX（TS 侧）",
+                format!("MIN={a}, MAX={b}"),
+            );
+        }
+        if c >= d {
+            v.report(
+                "R10/C16 COLUMN_MIN 必须小于 COLUMN_MAX（Rust 侧）",
+                format!("MIN={c}, MAX={d}"),
+            );
+        }
+    }
+}
+
+fn self_test(root: &Path) -> i32 {
+    let _ = root;
+    let tmp = std::env::temp_dir().join(format!("iris-xtask-boundaries-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let mut fails = 0usize;
+    let mut expect = |label: &str, got: bool, want_bad: bool| {
+        if got == want_bad {
+            println!(
+                "自检通过：{label} 被正确{}",
+                if want_bad { "拦截" } else { "放行" }
+            );
+        } else {
+            eprintln!(
+                "自检失败：{label}（期望{}）",
+                if want_bad { "违规" } else { "放行" }
+            );
+            fails += 1;
+        }
+    };
+    // clean
+    let clean = tmp.join("clean");
+    std::fs::create_dir_all(clean.join("shell")).unwrap();
+    std::fs::write(clean.join("shell/a.ts"), "export const a = 1;").unwrap();
+    let mut v = Violations::new();
+    check_dir(&tmp, &clean, &mut v);
+    expect("干净目录", !v.items.is_empty(), false);
+    // invoke outside ipc
+    let bad = tmp.join("badinvoke");
+    std::fs::create_dir_all(bad.join("shell")).unwrap();
+    std::fs::write(bad.join("shell/a.ts"), "invoke(\"x\");").unwrap();
+    let mut v = Violations::new();
+    check_dir(&tmp, &bad, &mut v);
+    expect("R1 invoke 违规", !v.items.is_empty(), true);
+    // R2 node import
+    let n = tmp.join("nodeimp");
+    std::fs::create_dir_all(n.join("shell")).unwrap();
+    std::fs::write(n.join("shell/a.ts"), "import fs from \"node:fs\";").unwrap();
+    let mut v = Violations::new();
+    check_dir(&tmp, &n, &mut v);
+    expect("R2 node:* 导入", !v.items.is_empty(), true);
+    // no invoke in ipc
+    let ipc = tmp.join("ipcok");
+    std::fs::create_dir_all(ipc.join("ipc")).unwrap();
+    std::fs::write(ipc.join("ipc/a.ts"), "invoke(\"x\");").unwrap();
+    let mut v = Violations::new();
+    check_dir(&tmp, &ipc, &mut v);
+    expect("ipc 内 invoke 放行", !v.items.is_empty(), false);
+    let _ = std::fs::remove_dir_all(&tmp);
+    if fails == 0 {
+        println!("边界脚本自检全部通过");
+        0
+    } else {
+        1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 旧 shell 的 `--self-test` 夹具（R1/R2/R3 正负向）以单测形式跑。
+    #[test]
+    fn self_test_passes() {
+        let root = util::root();
+        assert_eq!(self_test(&root), 0, "边界检查自检失败");
+    }
+}

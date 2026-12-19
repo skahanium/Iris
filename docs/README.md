@@ -20,9 +20,9 @@
 
 ## 当前阶段
 
-**当前无活跃里程碑**：M5（含 M5.5）已于 v0.12.20 收口（发布门 28 步全绿零 SKIP）；按维护规则 8，`docs/m5/` 与历史证据已删除，档案内容按 `git show <commit>:<path>` 从 git 提交历史检出。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。
+**当前无活跃里程碑**：M5（含 M5.5）已于 v0.12.20 收口；按维护规则 8，`docs/m5/` 与历史证据已删除，档案内容按 `git show <commit>:<path>` 从 git 提交历史检出。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。
 
-门禁处于**无里程碑 fail-closed 模式**：`scripts/check-doc-sync.sh` 的 `CURRENT_MILESTONE_DIR=""`；残留 `docs/m*` 阶段目录判失败；`evidence_version_dir` 不回退 `docs/m3`，无当前里程碑且未显式 `--out` 时拒绝推导证据目录。下一阶段须先按 roadmap/ADR 立项并新建 `docs/m*/` 后再更新本表与 `CURRENT_MILESTONE_DIR`。
+门禁处于**无里程碑模式**：`xtask` 不再维护 `CURRENT_MILESTONE_DIR` 与证据目录推导（[ADR-0054](decisions.md)）；`xtask doc-check` 仍对残留 `docs/m*` 阶段目录判失败。下一阶段须先按 roadmap/ADR 立项并新建 `docs/m*/`。
 
 历史阶段（M0–M5）的入口、计划、验收、结果文档与历史证据已按维护规则 8 删除；版本史实见 roadmap §1.3 与 git tag，档案内容按 `git show <commit>:<path>` 检出。
 
@@ -40,12 +40,12 @@
 
 1. **单一事实来源**：事实只定义一处；看到重复即缺陷。验收结论只在验收档案、性能/残余只在结果档案，版本状态只在 roadmap §1.3。
 2. **改动顺序**：vision → platforms → spec → architecture → roadmap → decisions → glossary / AGENTS；实施文档最后同步。
-3. **冻结项**：修改必须在 spec §6 登记；命令变化先更新 [commands.md](commands.md)；重大取舍进 architecture 或 decisions。
+3. **冻结项**：修改必须在 spec §6 登记——**每版本一行**（日期 / 版本 / 摘要，[ADR-0056](decisions.md)），详细理由写进 ADR 或提交信息；命令变化先更新 [commands.md](commands.md)；重大取舍进 architecture 或 decisions。
 4. **可验证**：文档中的“必须”都要有测试、bench 或 E1 证据对应。
 5. **文档中文，标识符英文**；不引入 UI 组件库默认皮肤。
 6. **阶段文档不覆盖契约**：与 spec 冲突时以 spec 为准，先修 spec 再修阶段文档。
-7. **版本隔离**：每次开发从 `main` 新建 `branch-vMAJOR.MINOR.PATCH` 分支（v0.9.1 起带 `branch-` 前缀；裸 `vX.Y.Z` 与同名 tag 冲突 → `refname is ambiguous`）；版本号五处同步（`Cargo.toml` / `package.json` / `src-tauri/tauri.conf.json` / `AGENTS.md` / `Cargo.lock` 的全部 workspace 成员），规则见 [AGENTS.md](../AGENTS.md)，由 `scripts/check-version.sh` 门禁校验。**例外（v0.12.10 起）**：不改应用运行时行为的纯文档/规则/门禁/CI 改动可直接在 `main` 提交（不新建版本分支、不 bump、不写 evidence、不打 tag）；commit 门禁照跑。
-8. **历史即删，不归档**：阶段收口后（或不再是当前阶段时），该阶段的施工、验收、总结文档与历史证据**直接删除**——不移 `archive/`、不加归档 banner；历史完整保存在 git tag 与提交信息中，需要时从 tag 检出，不以文档形态囤积。存活文档中残留的旧 `docs/m*/…` 路径是历史指针，不再改写（`check-doc-links` 只校验真实链接，反引号路径不检查——见 [debt.md](debt.md) B43 的定案）。**当前阶段**的证据仍按版本目录入库（`docs/<当前里程碑>/evidence/vX.Y.Z`），已入库证据不用新脚本覆盖，脚本侧由 `scripts/lib/evidence-out.sh` 守卫（缺省写临时目录；显式指向已入库证据目录时拒绝执行），并由 `scripts/check-evidence-writes.sh` 门禁禁止任何脚本写死证据路径（已入 `gates.sh` 与 CI）。
+7. **版本隔离**：每次开发从 `main` 新建 `branch-vMAJOR.MINOR.PATCH` 分支（v0.9.1 起带 `branch-` 前缀；裸 `vX.Y.Z` 与同名 tag 冲突 → `refname is ambiguous`）；版本号五处同步（`Cargo.toml` / `package.json` / `src-tauri/tauri.conf.json` / `AGENTS.md` / `Cargo.lock` 的全部 workspace 成员），规则见 [AGENTS.md](../AGENTS.md)，由 `xtask version-check` 门禁校验。**例外（v0.12.10 起）**：不改应用运行时行为的纯文档/规则/门禁/CI 改动可直接在 `main` 提交（不新建版本分支、不 bump、不写 evidence、不打 tag）；commit 门禁照跑。
+8. **历史即删，不归档**：阶段收口后（或不再是当前阶段时），该阶段的施工、验收、总结文档与历史证据**直接删除**——不移 `archive/`、不加归档 banner；历史完整保存在 git tag 与提交信息中，需要时从 tag 检出，不以文档形态囤积。存活文档中残留的旧 `docs/m*/…` 路径是历史指针，不再改写（`check-doc-links` 只校验真实链接，反引号路径不检查——见 [debt.md](debt.md) B43 的定案）。**门禁与工具的唯一入口是 `cargo run -p xtask -- <cmd>`**（[ADR-0054](decisions.md)）；`scripts/` 下只保留视觉回归（`scripts/visual-regression*.mjs`，不进 CI）。**行为层证据**由 `xtask gates --tier behavior` 写到 `target/iris-evidence/behavior-<tree>.txt`（gitignore，不入库）；不再维护 `docs/<里程碑>/evidence/` 目录。
 9. **债只记一处**：技术债（含「已知残余」「待办」「重估触发」的判定结果）**只记在 [debt.md](debt.md)**；其余文档提到残余时一律引用该文件、不复述细节与数字。这一条把设计文档已自认但未推广的自律（`docs/design/README.md`「复述就会再次漂移…改为只指向该节、不复述数字」）落成全局规则——历史上曾因重复记录视觉基线张数与发布门步骤数产生漂移（详见 [debt.md](debt.md) B29），现行单一出处见 B29。
 10. **状态行与 tag 一致**：版本分支合入前，`docs/README.md` 与本里程碑 README 的「状态」行必须与 `git tag` 的事实一致（已合入 / 已打 tag / 未合入 / 未打 tag 四种表述二选一并写日期）。**补丁 tag 合入后补打、不阻塞合入**（v0.12.10 起）：合入时写「已合入，未打 tag」，补打后在合入提交上打 annotated tag 并改「已合入，tag 保留」。v0.9.1 曾出现「三处文档写『待验收合入』、tag 里没有 v0.9.1、证据却已入库」的错位，没有任何门禁发现；v0.11.17 又出现反向同型（tag 已打、roadmap 仍写「进行中」）。规则 27 对 roadmap §1.3 的分支名列双向对拍 tag 事实，含「进行中但 tag 已存在」。
-11. **阶段收口不构成 v1.0.0 准入**：v1.0.0 与 v1.1 是**未立项**的发布门槛，不由 0.x 序列推导（[ADR-0053](decisions.md)）；阶段文档、状态行与 roadmap 不得把阶段进度绑定到 v1.0.0（禁止措辞清单与机械断言见 `scripts/check-doc-sync.sh` 规则 28 与 [ADR-0053](decisions.md)），立项须另立 ADR 并独立验收。
+11. **阶段收口不构成 v1.0.0 准入**：v1.0.0 与 v1.1 是**未立项**的发布门槛，不由 0.x 序列推导（[ADR-0053](decisions.md)）；阶段文档、状态行与 roadmap 不得把阶段进度绑定到 v1.0.0（禁止措辞清单与机械断言见 `xtask doc-check` 规则 28 与 [ADR-0053](decisions.md)），立项须另立 ADR 并独立验收。

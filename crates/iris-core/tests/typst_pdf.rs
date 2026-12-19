@@ -7,7 +7,7 @@
 //!   不允许悄悄落一份豆腐块 PDF——spec §2.8「失败必须显式」）；
 //! - 失败路径（非法源 → Err，诊断含位置/描述）。
 //!
-//! 依赖随包字体：`bash scripts/fetch-export-deps.sh`。
+//! 依赖随包字体：`cargo run -p xtask -- export-deps`。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ fn require_fonts() -> PathBuf {
     let dir = font_dir();
     assert!(
         dir.join("NotoSansSC-VF.ttf").is_file(),
-        "缺少随包字体（先运行 bash scripts/fetch-export-deps.sh）：{}",
+        "缺少随包字体（先运行 cargo run -p xtask -- export-deps）：{}",
         dir.display()
     );
     dir

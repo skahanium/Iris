@@ -6,7 +6,7 @@
  * `--dur-fast` / `--dur-base` 只靠人工对齐。
  *
  * jsdom（vitest）不加载 CSS Modules，自定义属性取不到，故留兜底表；兜底值与
- * tokens.css 的一致性由 `scripts/check-design-consistency.sh` 规则 1 对拍
+ * tokens.css 的一致性由 `xtask design-check` 规则 1 对拍
  * （与 `MERMAID_TOKEN_FALLBACK` 同一范式）。
  *
  * `prefers-reduced-motion` 下返回 0：spec §3.5「尊重减少动态效果」——退场时长归零
