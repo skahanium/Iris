@@ -660,7 +660,7 @@ fn failure_injection_explicit() {
     }
     let err = check_pandoc(&fake).unwrap_err();
     assert_eq!(err.code(), "EXPORT_DEPENDENCY");
-    assert!(err.to_string().contains("fetch-export-deps.sh"), "{err}");
+    assert!(err.to_string().contains("cargo run -p xtask -- export-deps"), "{err}");
     let missing = check_pandoc(&root.join("no-such-pandoc")).unwrap_err();
     assert_eq!(missing.code(), "EXPORT_DEPENDENCY");
 

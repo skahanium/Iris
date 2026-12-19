@@ -92,7 +92,7 @@ describe("TopBar", () => {
   it("空 tab 仍保留 tablist 与新建入口", () => {
     renderBar({ tabs: [], active: null, dirty: false });
     expect(screen.getByRole("tablist", { name: "打开的文档" }).children).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "新建笔记" })).toBeTruthy();
+    screen.getByRole("button", { name: "新建笔记" });
   });
 });
 
@@ -121,7 +121,7 @@ describe("TopBar · Windows 自绘标题栏（ADR-0026）", () => {
   it("最大化态把按钮可访问名换成还原", () => {
     const c = { ...controls(), maximized: true };
     renderBar({ platform: "windows", windowControls: c });
-    expect(screen.getByRole("button", { name: "还原" })).toBeTruthy();
+    screen.getByRole("button", { name: "还原" });
     expect(screen.queryByRole("button", { name: "最大化" })).toBeNull();
   });
 

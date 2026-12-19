@@ -36,9 +36,9 @@ describe("ConflictDialog", () => {
       />,
     );
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.getByRole("alertdialog", { name: "写入冲突" })).toBeTruthy();
+    screen.getByRole("alertdialog", { name: "写入冲突" });
     fireEvent.mouseDown(screen.getByTestId("conflict-backdrop"));
-    expect(screen.getByRole("alertdialog", { name: "写入冲突" })).toBeTruthy();
+    screen.getByRole("alertdialog", { name: "写入冲突" });
   });
 
   it("展示冲突路径", () => {
@@ -50,6 +50,6 @@ describe("ConflictDialog", () => {
         onSaveAs={vi.fn()}
       />,
     );
-    expect(screen.getByText(/论文\.md/)).toBeTruthy();
+    screen.getByText(/论文\.md/);
   });
 });

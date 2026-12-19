@@ -140,15 +140,15 @@ describe("ViewPane", () => {
   it("渲染列/行、注册表 label、数组与空值，并展示说明文字", async () => {
     renderPane();
     await screen.findByRole("table");
-    expect(screen.getByText("标题")).toBeTruthy();
-    expect(screen.getByText("评分")).toBeTruthy();
-    expect(screen.getByText("注意力机制")).toBeTruthy();
-    expect(screen.getByText("注意力、架构")).toBeTruthy();
+    screen.getByText("标题");
+    screen.getByText("评分");
+    screen.getByText("注意力机制");
+    screen.getByText("注意力、架构");
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
-    expect(screen.getByText("评分 ≥4 的文献。")).toBeTruthy();
+    screen.getByText("评分 ≥4 的文献。");
     expect(screen.getByTestId("view-meta").textContent).toContain("3 行");
     // 图标已换成 PlusIcon（aria-hidden），可见文本只剩「新建行」。
-    expect(screen.getByRole("button", { name: /新建行/ })).toBeTruthy();
+    screen.getByRole("button", { name: /新建行/ });
     expect(
       (screen.getByRole("button", { name: /新建行/ }) as HTMLButtonElement).disabled,
     ).toBe(
@@ -174,7 +174,7 @@ describe("ViewPane", () => {
     const props = renderPane();
     await screen.findByRole("table");
     const button = screen.getByRole("button", { name: "按「评分」排序" });
-    expect(screen.getByText("评分")).toBeTruthy();
+    screen.getByText("评分");
     // 文件 sort=rating desc，初始指示在评分列。
     expect(
       screen.getByText("评分").closest("th")?.getAttribute("aria-sort"),
@@ -384,8 +384,8 @@ describe("ViewPane", () => {
     renderPane();
     await screen.findByRole("table");
     expect(screen.queryByTestId("view-query-details")).toBeNull();
-    expect(screen.getByText("iris 查询块有误")).toBeTruthy();
-    expect(screen.getByText("评分 ≥4 的文献。")).toBeTruthy();
+    screen.getByText("iris 查询块有误");
+    screen.getByText("评分 ≥4 的文献。");
   });
 
   it("B6b：缺 iris 块 → 提示缺块，不渲染摘要", async () => {
@@ -395,7 +395,7 @@ describe("ViewPane", () => {
     renderPane();
     await screen.findByRole("table");
     expect(screen.queryByTestId("view-query-details")).toBeNull();
-    expect(screen.getByText("iris 查询块有误")).toBeTruthy();
+    screen.getByText("iris 查询块有误");
   });
 
   it("B6b：fileSort 来自内核模型（表头初始排序指示）", async () => {
@@ -435,7 +435,7 @@ describe("ViewPane", () => {
     );
     renderPane();
     await screen.findByTestId("view-board");
-    expect(screen.getByText("已读")).toBeTruthy();
+    screen.getByText("已读");
     expect(screen.queryByRole("table")).toBeNull();
     void first;
   });
