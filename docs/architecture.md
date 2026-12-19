@@ -209,6 +209,8 @@ sequenceDiagram
 
 ### 7.2 缺口表
 
+只登记**现在不做、但今天的选择不能堵死**的缺口。已完成或已关闭的条目移出本表（细节在 git 历史）；已成债的引用 [debt.md](debt.md) 编号。
+
 | 缺口 | 今天的预留 | 补充触发 | 方向 | 规模 |
 |---|---|---|---|---|
 | 插件运行时 | 命令注册表 + 事件总线 + 权限清单（`fs-read / fs-write / network`） | 出现第三个真实插件需求 | JS 沙箱 + 能力网关，插件只写文件 | L |
@@ -224,30 +226,22 @@ sequenceDiagram
 | 版本历史 | 文件可用 git | 用户需要 | Git 插件或快照 | M |
 | 多窗口 / 多 vault | vault 抽象干净 | 需求出现 | 窗口管理 | S |
 | i18n / 无障碍 | 文案集中、语义化组件 | 开源用户增多 | 抽取字符串、键盘全覆盖 | S–M |
-| 写入协调（单写者 / 原子交换） | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 插件写入、多窗口/多 vault、共享 vault 或真实竞态报告 | 单实例锁 → 跨进程 advisory lock / 平台原子交换；**不把文档真相迁入数据库** | M–L |
+| 写入协调（单写者 / 原子交换） | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 插件写入、多窗口 / 多 vault、共享 vault 或真实竞态报告 | 单实例锁 → 跨进程 advisory lock / 平台原子交换；**不把文档真相迁入数据库** | M–L |
 | 持久化审计 | `Actor::label` + `tracing` 的 write 事件（stderr） | 需要事后追查或插件 actor 归因 | 滚动 JSONL 到 app 日志目录（非 vault），保留期可配；后续升级为结构化 AuditEvent | S–M |
-| 编辑器 ↔ 内核块边界对拍（铁律 6 缺口） | 共享 R1 事务语料 `tests/corpus/block-id-transactions.json` 已含 trailer 类用例（v0.4.1 起 35 例，M3 S1 补至 39 例两侧全绿） | **已完成**（v0.11.4） | `scanBlocks()` 用 Lezer `prevSibling` + 与 `parser.rs:544-593` 同构的四条判据（前一块是 trailer 块且尚无 block_id / 行首无缩进 / 块间只有空白 / 整段 `^id`）跳过 trailer 段落，覆盖 Code·Math·Table·Html·Footnote 五类；语料新增 `trailer_paragraph_removed` 字段，两侧各断言一次。**v0.11.2 的实现用扁平 `prevSiblingName` 跟踪「DFS 先序上一个进入的节点」，5 类里只有 HTML 会触发，却已记为已完成** | — |
-| frontmatter `note_ref` 随 rename 改链（spec §2.4 契约缺口） | **M3 S1 已关闭**：`rename.rs` 改写 `note_ref`/`note_refs`（canonical 化失败时退化为逐项定点替换）+ 反链三处取数；自检修复补「候选无法改写时显式记 failed」 | 悬空 note_ref 的展示出口 | `links_for_source` 并入 note_ref 出链并按目标存在性置 `Dangling` | S |
 | BOM 保留策略（spec §3.1 未定） | 读取时剥离 BOM，写回不恢复 | 出现带 BOM 的 vault（Windows 记事本 / Excel 导出） | `DocContent` 增 `had_bom`，写回时前置；spec §3.1 明确「保留」或「首次保存提示剥离」 | S |
 | 落盘保证（macOS `fsync` ≠ `F_FULLFSYNC`） | `sync_all` + 父目录 `sync_all`；`kill -9` 无半截文件已验证 | 断电级数据安全诉求 | `cfg(target_os="macos")` 下用 `fcntl(fd, F_FULLFSYNC)`；watcher 的 `with_follow_symlinks(false)` 在 macOS 后端不生效，需在 `process_batch` 的 `symlink_metadata` 分支补测试 | S–M |
 | 跨进程写锁 | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 多窗口 / 多 vault / 共享 vault 出现真实竞态 | 单实例锁 → 跨进程 advisory lock（不迁数据库真相） | M–L |
-| 大库渲染（FileTree / 表格无虚拟化） | 20k 文件下每次光标移动 O(n) 重建树 | M4 性能发布门 | 虚拟化 + `entries` 身份稳定化（`useMemo`）；**FileTree 已完成**（v0.11.2：per-row 引导线 + 窗口化 + scrollIntoView），**表格已完成**（v0.11.3：`<tbody>` spacer `<tr>` 窗口化），**BoardPane 已完成**（v0.11.3：`content-visibility: auto` 浏览器原生虚拟化） | — |
-| 前端每击键多次全文档解析 | 见 [debt.md](debt.md) G17（v0.12.6 仍为多入口全量 parse/物化） | 3 万字文档的 16ms 帧预算 | **M5.5 B2（v0.12.9）**：编辑器只读 IR 单入口 + 性能断言；细节以 debt G17 与 `docs/m5/plan.md` 为准（阶段收口后按规则 8 删除，历史按 `git show <commit>:<path>` 检出） | M |
-| ⌘P 在 20k 候选下的 fuzzy 耗时 | 每次调用 `new Intl.Segmenter`（实测 20k 约 200ms/击键） | 大库 dogfood | 模块级 Segmenter + 防抖 + 候选截断 | S–M |
-| 表格单元格内公式 | 编辑器表格组件按纯文本显示 `$…$` 源码（S5 明确「不做公式单元格」）；导出映射正确 | 真实写作需要表内公式渲染 | 单元格 Markdown 子集（需三形态）——已入 spec §2.7.1（v0.43），v0.7.1 收口实现（子集外构造原文 + 提示、公式按语法树判定） | M |
-| mermaid 深色主题导出 | 导出 SVG 使用当前应用主题；浅色 PDF 下的深色主题对比度未验证 | M4 深色收口 | 导出固定浅色主题或按目标纸张重映射 token | S |
-| 视图行集静态导出 | `iris` 块导出为代码块 + 说明文字（spec §2.8 / ADR-0018） | 用户要「把视图当表格交出去」 | 导出时按 `view_query` 渲染静态表 | M |
-| 图片宽度 / 对齐控制 | Markdown 无标准写法，导出按原尺寸 | 真实排版需求出现（dogfood P-01 邻近） | 扩展属性块（需三形态） | S–M |
-| 无头 / CLI 导出 | 当前仅应用内导出（R9：mermaid 依赖 WebView） | 需要脚本化批量导出 | 自带 mermaid 渲染器或预渲染通道 | M |
-| 两侧镜像未覆盖边界（M3 自检二轮后残余） | 语料 **94 例**双侧对拍；HTML 块（类型 1–7）/ 多反引号行内代码 / 引用块内列表续行 / 图片 src 括号 / 引用块内 Setext / BOM 契约均已收口。**仍未对齐**：跨行代码片段（TS 按行掩码，会多识别）、图片 title 内的 `)`、脚注定义标记后的 HTML 块、引用深度变深时类型 7 的段落判定 | 上述边界在真实文档里出现编号漂移 | 段落感知的文档级掩码 + destination 扫描器重写（风险高于收益，先观察） | S–M |
-| 长文装饰层区间重扫（R4 趋势） | 区间识别缓存进 StateField，仅 doc 变更重算；但 doc 变更仍是全文档重扫 | 公式内编辑口径 widget 开销 16.7%（超 R4 的 10% 回归线；硬门槛 50ms 仍 PASS，实测 p95 21ms）——**v0.11.7 订正：该 PASS 是在旧夹具（1 个文件 / 24k 字符 / 零公式零表格）上得到的，与预算口径「3 万字、含公式表格」不符**；新夹具见 `xtask gen-vault` | 3 万字以上文档的公式内编辑成为瓶颈 | 按 `tr.changes` 做区间增量重算（只重扫受影响行区间）；M3c 标记显隐层不得破此约束 | M |
-| PDF 标题页与文档元数据 | **自检修复二轮已关闭**：PDF 标题块 + `#set document(title/author/date)`；docx 侧 `authors`→`author` 对齐 Pandoc 的 Title/Author 段 | 需要更完整的封面（机构/摘要页） | 模板扩封面样式 | S |
-| release 长文输入延迟待补测 | M3 的长文延迟证据是 **debug** 口径（`longform-input-latency-s7.txt` 自述「与 spec §4.1 的 release 口径存在偏差，数字仅作对照」），却仍记 `hard_gate_50ms=PASS` | **v0.11.7 已打通 release 口径**：`src-tauri/Cargo.toml` 加 `perf-probe` 特性，`ipc.rs::test_hook_enabled` 改为 `(cfg!(debug_assertions) \|\| cfg!(feature = "perf-probe")) && env`——默认 release 仍零钩子，`perf-gui.sh` 以 `IRIS_PERF_PROFILE=release` 走该特性；`perf-release-blackbox.sh` 已从 `scripts/archive/` 移回（零钩子 release 的外部 AX/CGEvent 交叉验证） | 补 release 实测后重判 | S |
-| PDF 中 mermaid 标签字号偏小 | 导出侧把 foreignObject 改写为 `text/tspan`（`sanitizeMermaidSvgForExport`，硬编码 `font = 13`），字号随整图缩放 | 真实报告里图内文字偏小 | 字号改走 token / 按图宽换算 | S |
-| 页边注长内容越出槽宽 | 页边注固定 116px 宽（屏 9），长脚注 / 长 URL 不换行会溢出；`isNarrow()` 只看窗口 ≤880px，**不检查编辑器右侧是否还有 116px 空间** | 窄窗口 + 侧栏打开时页边注被裁 | 加「槽宽不足 → 退化为文末注」判据（`s4-longform-render.md:82` 曾声称已做，实际未实现） | S |
+| ⌘P 在 20k 候选下的 fuzzy 耗时 | 每次调用 `new Intl.Segmenter`（实测 20k 约 200ms / 击键） | 大库 dogfood | 模块级 Segmenter + 防抖 + 候选截断 | S–M |
+| mermaid 深色主题导出 | 导出 SVG 使用当前应用主题；浅色 PDF 下的深色主题对比度未验证 | 深色主题用户导出 | 导出固定浅色主题或按目标纸张重映射 token | S |
+| 视图行集静态导出 | `iris` 块导出为代码块 + 说明文字（spec §2.8） | 用户要「把视图当表格交出去」 | 导出时按 `view_query` 渲染静态表 | M |
+| 图片宽度 / 对齐控制 | Markdown 无标准写法，导出按原尺寸 | 真实排版需求出现 | 扩展属性块（需三形态） | S–M |
+| 无头 / CLI 导出 | 当前仅应用内导出（mermaid 依赖 WebView） | 需要脚本化批量导出 | 自带 mermaid 渲染器或预渲染通道 | M |
+| 长文装饰层区间重扫 | 区间识别缓存进 StateField，仅 doc 变更重算；doc 变更仍是全文档重扫 | 3 万字以上文档的公式内编辑成为瓶颈 | 按 `tr.changes` 做区间增量重算（只重扫受影响行区间） | M |
+| PDF 中 mermaid 标签字号偏小 | 导出侧把 foreignObject 改写为 `text/tspan`（硬编码 `font = 13`），字号随整图缩放 | 真实报告里图内文字偏小 | 字号改走 token / 按图宽换算 | S |
+| 页边注长内容越出槽宽 | 页边注固定 116px 宽；`isNarrow()` 只看窗口 ≤880px，**不检查编辑器右侧是否还有 116px 空间** | 窄窗口 + 侧栏打开时页边注被裁 | 加「槽宽不足 → 退化为文末注」判据 | S |
 | 协作 | **明确不做** | 永不（除非另立产品） | 需重审数据模型 | XL |
 
-> “事务型存储”在本项目中只允许指**写入协调或恢复日志**（且必须可丢弃）；把文档正文迁入数据库会违反公理 2 与 spec I1–I3，已由 [decisions.md](decisions.md) ADR-0003 排除。
+> 「事务型存储」在本项目中只允许指**写入协调或恢复日志**（且必须可丢弃）；把文档正文迁入数据库会违反公理 2 与 spec I1–I3，已由 [decisions.md](decisions.md) ADR-0003 排除。
 
 ## 8. 质量、构建与分发
 
