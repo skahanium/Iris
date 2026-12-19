@@ -1,4 +1,4 @@
-//! 崩溃注入（取代 scripts/crash-write.sh）。
+//! 崩溃注入（取代 crash-write.sh）。
 //!
 //! 随机 50–450ms `kill -9` 写入循环，重复 N 轮（默认 10；heavy 用 `IRIS_CRASH_ROUNDS=50`）。
 //! 每轮校验：目标文件要么不存在（首轮未写完），要么是完整的固定内容（1MB 全 'A'）；

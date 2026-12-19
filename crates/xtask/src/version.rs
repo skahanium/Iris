@@ -1,4 +1,4 @@
-//! 版本一致性检查：`v0.12.21` 起取代 `scripts/check-version.sh`。
+//! 版本一致性检查：`v0.12.21` 起取代 `check-version.sh`。
 //!
 //! 校验对象：Cargo.toml `[workspace.package].version`、package.json、
 //! src-tauri/tauri.conf.json、AGENTS.md「当前版本：**X.Y.Z**」、Cargo.lock 的全部

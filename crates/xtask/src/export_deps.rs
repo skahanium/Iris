@@ -1,4 +1,4 @@
-//! 导出依赖获取（取代 scripts/fetch-export-deps.sh）。
+//! 导出依赖获取（取代 fetch-export-deps.sh）。
 //!
 //! 版本真相：export-pins.json。deps/ 为随包物（gitignore）。
 //! 幂等：已就位必须满足完整性标记（zip sha + exe sha）与 `pandoc --version` 首行精确匹配。

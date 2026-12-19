@@ -1,4 +1,4 @@
-//! 门禁编排（取代 scripts/gates.sh，v0.12.21 大清理）。
+//! 门禁编排（取代 gates.sh，v0.12.21 大清理）。
 //!
 //! 三层：
 //!   commit   机械检查（xtask 自测、版本、fmt、clippy、pnpm install/typecheck/lint、

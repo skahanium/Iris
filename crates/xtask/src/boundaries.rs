@@ -1,4 +1,4 @@
-//! 边界检查（取代 scripts/check-boundaries.sh）。
+//! 边界检查（取代 check-boundaries.sh）。
 //!
 //! R1 IPC 唯一入口 · R2/R3 禁用 API 与网络符号 · R4 平台 API 族白名单
 //! R5 内核/外壳零网络（含依赖清单、capabilities、配置 URL、.github）

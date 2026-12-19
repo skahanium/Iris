@@ -1,4 +1,4 @@
-//! 磁盘满（模拟小卷）写入闸门（取代 scripts/disk-full-check.sh + archive/disk-full-inner.sh）。
+//! 磁盘满（模拟小卷）写入闸门（取代 disk-full-check.sh + archive/disk-full-inner.sh）。
 //!
 //!  macOS：8MB HFS+ 小卷 —— 小写入成功 → 16MB 写入失败 → 原文件 hash 不变 →
 //!  `.iris/tmp` 无残留。

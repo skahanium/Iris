@@ -1,4 +1,4 @@
-//! 设计一致性检查（取代 `scripts/check-design-consistency.sh` 的内嵌 Python）。
+//! 设计一致性检查（取代 `check-design-consistency.sh` 的内嵌 Python）。
 //!
 //! 规则编号沿用旧脚本注释：
 //!   1 / 1b / 1c  mermaid、motion 兜底表与导出墨色对拍 tokens.css

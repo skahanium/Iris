@@ -108,7 +108,7 @@ pub fn run_perf(_args: &[String]) -> i32 {
     {
         bad += 1;
     }
-    // 3b. 崩溃注入 + 磁盘满（原 scripts/crash-write.sh + disk-full-check.sh）
+    // 3b. 崩溃注入 + 磁盘满（原 crash-write.sh + disk-full-check.sh）
     println!("--- crash_recovery（kill -9 注入，默认 10 轮）---");
     if std::env::var("IRIS_CRASH_ROUNDS").is_err() {
         unsafe { std::env::set_var("IRIS_CRASH_ROUNDS", "10") };
