@@ -73,10 +73,7 @@ fn relative_link(from_rel: &str, to_rel: &str) -> String {
         common += 1;
     }
     let ups = from_dir.len() - common;
-    let mut segs: Vec<&str> = Vec::new();
-    for _ in 0..ups {
-        segs.push("..");
-    }
+    let mut segs: Vec<&str> = vec![".."; ups];
     segs.extend_from_slice(&to_parts[common..]);
     segs.join("/")
 }

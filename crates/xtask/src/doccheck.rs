@@ -41,14 +41,14 @@ pub fn run(_args: &[String]) -> i32 {
     }
     for name in ["README.md", "AGENTS.md"] {
         let p = root.join(name);
-        if p.is_file() {
-            if let Some(msgs) = check_links(&p, &root) {
-                for m in msgs {
-                    println!("断链：{}", p.display());
-                    println!("    {m}");
-                }
-                link_bad += 1;
+        if p.is_file()
+            && let Some(msgs) = check_links(&p, &root)
+        {
+            for m in msgs {
+                println!("断链：{}", p.display());
+                println!("    {m}");
             }
+            link_bad += 1;
         }
     }
     if link_bad > 0 {
@@ -78,6 +78,7 @@ pub fn run(_args: &[String]) -> i32 {
 fn check_links(path: &Path, root: &Path) -> Option<Vec<String>> {
     let text = util::read(path);
     let link = Regex::new(r"\]\(([^)#][^)]*)\)").unwrap();
+    let inline_code = Regex::new(r"`[^`]*`").unwrap();
     let mut inside = false;
     let mut bad = Vec::new();
     for (i, line) in text.lines().enumerate() {
@@ -90,7 +91,7 @@ fn check_links(path: &Path, root: &Path) -> Option<Vec<String>> {
             continue;
         }
         // 剔除行内代码
-        let stripped = Regex::new(r"`[^`]*`").unwrap().replace_all(line, "");
+        let stripped = inline_code.replace_all(line, "");
         for cap in link.captures_iter(&stripped) {
             let target = cap.get(1).unwrap().as_str();
             if target.starts_with("http://")
@@ -126,6 +127,7 @@ fn parse_registry(reg: &str) -> BTreeMap<String, RegEntry> {
     let mut out = BTreeMap::new();
     let block_re = Regex::new(r"CommandDescriptor\s*\{(?s:(.*?))\n\s*\}").unwrap();
     let id_re = Regex::new(r#"id:\s*"([^"]+)""#).unwrap();
+    let pre = Regex::new(r#"param\("([^"]+)",\s*"[^"]*",\s*(true|false)\)"#).unwrap();
     for cap in block_re.captures_iter(reg) {
         let body = cap.get(1).unwrap().as_str();
         let Some(id) = id_re.captures(body).map(|c| c[1].to_string()) else {
@@ -144,7 +146,6 @@ fn parse_registry(reg: &str) -> BTreeMap<String, RegEntry> {
             "public".to_string()
         };
         let mut params = Vec::new();
-        let pre = Regex::new(r#"param\("([^"]+)",\s*"[^"]*",\s*(true|false)\)"#).unwrap();
         for c in pre.captures_iter(body) {
             params.push((c[1].to_string(), &c[2] == "true"));
         }
@@ -174,7 +175,8 @@ fn check_rule7(root: &Path, f: &mut impl FnMut(String)) {
     } else {
         ""
     };
-    let mut doc_rows: BTreeMap<String, (String, String, Vec<(String, bool)>)> = BTreeMap::new();
+    type DocRow = (String, String, Vec<(String, bool)>);
+    let mut doc_rows: BTreeMap<String, DocRow> = BTreeMap::new();
     for line in table.lines() {
         let l = line.trim();
         if !l.starts_with("| `") {
@@ -340,13 +342,13 @@ fn check_rule9(root: &Path, f: &mut impl FnMut(String)) {
     if let Some(c) = Regex::new(r#"typst\s*=\s*"=([0-9.]+)""#)
         .unwrap()
         .captures(&cargo)
+        && &c[1] != pin_typst
+        && !pin_typst.is_empty()
     {
-        if &c[1] != pin_typst && !pin_typst.is_empty() {
-            f(format!(
-                "规则 9 · typst 版本不一致：export-pins.json={pin_typst} / Cargo.toml={}",
-                &c[1]
-            ));
-        }
+        f(format!(
+            "规则 9 · typst 版本不一致：export-pins.json={pin_typst} / Cargo.toml={}",
+            &c[1]
+        ));
     }
 }
 
@@ -375,13 +377,13 @@ fn check_rule10(root: &Path, f: &mut impl FnMut(String)) {
         ));
     }
     for k in entries.keys() {
-        if let Some(t) = mocks.get(k) {
-            if &entries[k].title != t {
-                f(format!(
-                    "规则 10 · {k} 标题不一致：registry={:?} / mock={:?}",
-                    entries[k].title, t
-                ));
-            }
+        if let Some(t) = mocks.get(k)
+            && &entries[k].title != t
+        {
+            f(format!(
+                "规则 10 · {k} 标题不一致：registry={:?} / mock={:?}",
+                entries[k].title, t
+            ));
         }
     }
 }
@@ -417,6 +419,7 @@ fn check_rule11(root: &Path, f: &mut impl FnMut(String)) {
     let kernel: BTreeSet<String> = variants.iter().map(|v| snake(v)).collect();
     let mut doc_events = Vec::new();
     let mut in_section = false;
+    let event_row = Regex::new(r"\|\s*`(\w+\.\w+)`\s*\|").unwrap();
     for line in md.lines() {
         if line.contains("## 事件") {
             in_section = true;
@@ -425,13 +428,11 @@ fn check_rule11(root: &Path, f: &mut impl FnMut(String)) {
         if in_section && line.starts_with("## ") {
             break;
         }
-        if in_section && line.starts_with('|') {
-            if let Some(c) = Regex::new(r"\|\s*`(\w+\.\w+)`\s*\|")
-                .unwrap()
-                .captures(line)
-            {
-                doc_events.push(c[1].to_string());
-            }
+        if in_section
+            && line.starts_with('|')
+            && let Some(c) = event_row.captures(line)
+        {
+            doc_events.push(c[1].to_string());
         }
     }
     let doc_snake: BTreeSet<String> = doc_events.iter().map(|e| e.replace('.', "_")).collect();
@@ -472,6 +473,7 @@ fn check_rule27(root: &Path, f: &mut impl FnMut(String)) {
     let tags = git_tags(root);
     let mut checked = 0usize;
     let row_re = Regex::new(r"^\|\s*(\S+)\s*\|(.*)$").unwrap();
+    let branch_re = Regex::new(r"^`(branch-)?(v\d+\.\d+\.\d+)`(.*)$").unwrap();
     for line in body.lines() {
         if !line.starts_with('|') {
             continue;
@@ -487,9 +489,7 @@ fn check_rule27(root: &Path, f: &mut impl FnMut(String)) {
         }
         let ver = cols[0];
         let branch_col = cols[2];
-        let m = Regex::new(r"^`(branch-)?(v\d+\.\d+\.\d+)`(.*)$")
-            .unwrap()
-            .captures(branch_col);
+        let m = branch_re.captures(branch_col);
         let Some(m) = m else { continue };
         let ver2 = &m[2];
         if ver2 != ver {
@@ -559,21 +559,19 @@ fn check_rule28a(root: &Path, f: &mut impl FnMut(String)) {
         }
         let body: String = bytes[..j.saturating_sub(1)].iter().collect();
         let body = strip_rust_comments(&body);
+        let attr_re = Regex::new(r"#\s*\[[^\]]*\]").unwrap();
+        let ident_re = Regex::new(r"[A-Za-z_][A-Za-z0-9_]*").unwrap();
         for item in split_top_level(&body) {
-            let item = Regex::new(r"#\s*\[[^\]]*\]")
-                .unwrap()
-                .replace_all(&item, " ");
-            let ids: Vec<&str> = Regex::new(r"[A-Za-z_][A-Za-z0-9_]*")
-                .unwrap()
-                .find_iter(&item)
-                .map(|m| m.as_str())
-                .collect();
+            let item = attr_re.replace_all(&item, " ");
+            let ids: Vec<&str> = ident_re.find_iter(&item).map(|m| m.as_str()).collect();
             if let Some(last) = ids.last() {
                 handlers.insert(last.to_string());
             }
         }
     }
     // table ids
+    let tick_ident = Regex::new(r"`([A-Za-z_][A-Za-z0-9_]*)`").unwrap();
+    let ident_re = Regex::new(r"[A-Za-z_][A-Za-z0-9_]*").unwrap();
     let mut doc_ids: BTreeSet<String> = BTreeSet::new();
     for title in [
         "只读 IPC（不注册为命令）",
@@ -607,17 +605,11 @@ fn check_rule28a(root: &Path, f: &mut impl FnMut(String)) {
                     continue;
                 }
                 if first.contains('`') {
-                    for c in Regex::new(r"`([A-Za-z_][A-Za-z0-9_]*)`")
-                        .unwrap()
-                        .captures_iter(first)
-                    {
+                    for c in tick_ident.captures_iter(first) {
                         doc_ids.insert(c[1].to_string());
                     }
                 } else {
-                    for c in Regex::new(r"[A-Za-z_][A-Za-z0-9_]*")
-                        .unwrap()
-                        .find_iter(first)
-                    {
+                    for c in ident_re.find_iter(first) {
                         doc_ids.insert(c.as_str().to_string());
                     }
                 }
@@ -657,6 +649,8 @@ fn check_rule28b(root: &Path, f: &mut impl FnMut(String)) {
         r#"\(\s*"([a-z0-9_]+(?:\.[a-z0-9_]+)+)",\s*(?:serde_json::)?json!\(\{(.*?)\}\)"#,
     )
     .unwrap();
+    let quoted_key = Regex::new(r#"^"([A-Za-z_][A-Za-z0-9_]*)"\s*:"#).unwrap();
+    let bare_key = Regex::new(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?::|$)").unwrap();
     for c in re.captures_iter(&body) {
         let name = c[1].to_string();
         let payload = &c[2];
@@ -666,16 +660,10 @@ fn check_rule28b(root: &Path, f: &mut impl FnMut(String)) {
             if item.is_empty() {
                 continue;
             }
-            let k = Regex::new(r#"^"([A-Za-z_][A-Za-z0-9_]*)"\s*:"#)
-                .unwrap()
+            let k = quoted_key
                 .captures(item)
                 .map(|m| m[1].to_string())
-                .or_else(|| {
-                    Regex::new(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?::|$)")
-                        .unwrap()
-                        .captures(item)
-                        .map(|m| m[1].to_string())
-                });
+                .or_else(|| bare_key.captures(item).map(|m| m[1].to_string()));
             if let Some(k) = k {
                 keys.insert(k);
             }
@@ -683,6 +671,7 @@ fn check_rule28b(root: &Path, f: &mut impl FnMut(String)) {
         code.insert(name, keys);
     }
     let mut docs: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let tick_any = Regex::new(r"`([^`]+)`").unwrap();
     if let Some(sec) = section_after(&doc, "## 事件（初版）", "\n## ") {
         for line in sec.lines() {
             if !line.trim_start().starts_with("| `") {
@@ -694,8 +683,7 @@ fn check_rule28b(root: &Path, f: &mut impl FnMut(String)) {
                 .split('|')
                 .map(|s| s.trim())
                 .collect();
-            let names: Vec<String> = Regex::new(r"`([^`]+)`")
-                .unwrap()
+            let names: Vec<String> = tick_any
                 .find_iter(cells[0])
                 .map(|m| m.as_str().trim_matches('`').to_string())
                 .collect();
@@ -717,14 +705,15 @@ fn check_rule28b(root: &Path, f: &mut impl FnMut(String)) {
         }
     }
     let mut frontend: BTreeSet<String> = BTreeSet::new();
+    let listen_re =
+        Regex::new(r#"listenKernel(?:<[^>]*>)?\(\s*(?:"([^"]+)"|'([^']+)'|`([^`]+)`)"#).unwrap();
     for p in util::walk_ext(
         &root.join("src"),
         &["ts", "tsx"],
         &["__tests__", "node_modules"],
     ) {
         let text = util::read(&p);
-        let re = Regex::new(r#"listenKernel(?:<[^>]*>)?\(\s*(?:"([^"]+)"|'([^']+)'|`([^`]+)`)"#)
-            .unwrap();
+        let re = &listen_re;
         for c in re.captures_iter(&text) {
             let name = c
                 .get(1)
@@ -751,12 +740,12 @@ fn check_rule28b(root: &Path, f: &mut impl FnMut(String)) {
         ));
     }
     for (n, keys) in &code {
-        if let Some(dk) = docs.get(n) {
-            if dk != keys {
-                f(format!(
-                    "规则 28b · 事件 `{n}` 的 payload 键不一致：事件桥 {keys:?} / 文档 {dk:?}"
-                ));
-            }
+        if let Some(dk) = docs.get(n)
+            && dk != keys
+        {
+            f(format!(
+                "规则 28b · 事件 `{n}` 的 payload 键不一致：事件桥 {keys:?} / 文档 {dk:?}"
+            ));
         }
     }
     for n in frontend.difference(&docs.keys().cloned().collect()) {
@@ -790,6 +779,10 @@ fn check_rule28c(root: &Path, f: &mut impl FnMut(String)) {
             j += 1;
         }
         let block: String = chars[..j.saturating_sub(1)].iter().collect();
+        let string_alt =
+            Regex::new(r#"(?s)((?:"(?:\\.|[^"\\])*"\s*(?:\|\s*"(?:\\.|[^"\\])*"\s*)*))\s*$"#)
+                .unwrap();
+        let quoted = Regex::new(r#""([^"]+)""#).unwrap();
         // top-level => positions
         let bc: Vec<char> = block.chars().collect();
         let mut depth = 0i32;
@@ -810,11 +803,8 @@ fn check_rule28c(root: &Path, f: &mut impl FnMut(String)) {
         }
         for pos in arrows {
             let before: String = bc[..pos].iter().collect();
-            let re =
-                Regex::new(r#"(?s)((?:"(?:\\.|[^"\\])*"\s*(?:\|\s*"(?:\\.|[^"\\])*"\s*)*))\s*$"#)
-                    .unwrap();
-            if let Some(c) = re.captures(&before) {
-                for m in Regex::new(r#""([^"]+)""#).unwrap().find_iter(&c[1]) {
+            if let Some(c) = string_alt.captures(&before) {
+                for m in quoted.find_iter(&c[1]) {
                     arms.insert(m.as_str().trim_matches('"').to_string());
                 }
             }

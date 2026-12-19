@@ -13,10 +13,10 @@ pub fn repo_root() -> PathBuf {
 
 /// 显式 `--root` 覆盖（测试夹具用），否则仓库根。
 pub fn root() -> PathBuf {
-    if let Ok(r) = std::env::var("IRIS_XTASK_ROOT") {
-        if !r.is_empty() {
-            return PathBuf::from(r);
-        }
+    if let Ok(r) = std::env::var("IRIS_XTASK_ROOT")
+        && !r.is_empty()
+    {
+        return PathBuf::from(r);
     }
     repo_root()
 }

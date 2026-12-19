@@ -1,10 +1,12 @@
 //! 性能与规模测试集驱动（取代 perf-headless.sh / perf-views.sh 的测试名单）。
 //!
-//! `perf`（behavior 层，release 口径，单线程）：blockIds 800 块的**计数**断言已并入
+//! `perf`（behavior 层，release 口径，单线程）。blockIds 800 块的**计数**断言已并入
 //! 默认 `pnpm test`（v0.12.18 把墙钟改为确定性计数，debt G23），不再在此重复。
+//!
 //!   - cargo bench m0（save_30k / save_id_2k / save_hub_1000_inbound 的 p95 断言）
 //!   - view_perf 2k 五项（limit:200 / 无 limit / backlinks / full DSL / tag）
 //!   - search_2k_p95_budget + parse_perf（IR P95 ≤ 8ms）
+//!
 //! `scale`（heavy）：20k 规模 + 20k 视图三项 + 全量 #[ignore]。
 
 use std::process::Command;

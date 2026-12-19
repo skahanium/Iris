@@ -18,13 +18,11 @@ fn cargo_version(root: &Path) -> Option<String> {
             in_section = t == "[workspace.package]";
             continue;
         }
-        if in_section {
-            if let Some(rest) = t.strip_prefix("version") {
-                let rest = rest.trim_start().strip_prefix('=')?.trim();
-                let v = rest.trim_matches('"').trim_matches('\'').to_string();
-                if !v.is_empty() {
-                    return Some(v);
-                }
+        if in_section && let Some(rest) = t.strip_prefix("version") {
+            let rest = rest.trim_start().strip_prefix('=')?.trim();
+            let v = rest.trim_matches('"').trim_matches('\'').to_string();
+            if !v.is_empty() {
+                return Some(v);
             }
         }
     }
@@ -50,6 +48,7 @@ pub fn workspace_members(root: &Path) -> Vec<String> {
     let text = util::read(&root.join("Cargo.toml"));
     let re = regex::Regex::new(r"(?s)\[workspace\][^\[]*?members\s*=\s*\[(.*?)\]").unwrap();
     let mut out = Vec::new();
+    let name_re = regex::Regex::new(r#"(?m)^\s*name\s*=\s*"([^"]+)""#).unwrap();
     if let Some(cap) = re.captures(&text) {
         for m in cap.get(1).unwrap().as_str().split(',') {
             let dir = m.trim().trim_matches('"').trim();
@@ -58,7 +57,6 @@ pub fn workspace_members(root: &Path) -> Vec<String> {
             }
             let manifest = root.join(dir).join("Cargo.toml");
             let t = util::read(&manifest);
-            let name_re = regex::Regex::new(r#"(?m)^\s*name\s*=\s*"([^"]+)""#).unwrap();
             if let Some(n) = name_re.captures(&t) {
                 out.push(n.get(1).unwrap().as_str().to_string());
             }
@@ -76,11 +74,11 @@ pub fn lock_versions(root: &Path) -> std::collections::BTreeMap<String, String> 
         let t = line.trim();
         if let Some(rest) = t.strip_prefix("name = ") {
             name = Some(rest.trim_matches('"').to_string());
-        } else if let Some(rest) = t.strip_prefix("version = ") {
-            if let Some(n) = name.take() {
-                out.entry(n)
-                    .or_insert_with(|| rest.trim_matches('"').to_string());
-            }
+        } else if let Some(rest) = t.strip_prefix("version = ")
+            && let Some(n) = name.take()
+        {
+            out.entry(n)
+                .or_insert_with(|| rest.trim_matches('"').to_string());
         }
     }
     out
@@ -124,18 +122,16 @@ fn expected_version(root: &Path, explicit: Option<String>) -> Result<(String, St
             }
         }
     }
+    let re_new = regex::Regex::new(r"^branch-v([0-9]+\.[0-9]+\.[0-9]+)$").unwrap();
+    let re_bare = regex::Regex::new(r"^v[0-9]+\.[0-9]+\.[0-9]+$").unwrap();
     for r in refs {
-        let re_new = regex::Regex::new(r"^branch-v([0-9]+\.[0-9]+\.[0-9]+)$").unwrap();
         if let Some(c) = re_new.captures(&r) {
             return Ok((
                 c.get(1).unwrap().as_str().to_string(),
                 format!("branch branch-v{}", &c[1]),
             ));
         }
-        if regex::Regex::new(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
-            .unwrap()
-            .is_match(&r)
-        {
+        if re_bare.is_match(&r) {
             return Err(format!(
                 "版本检查失败：分支名 \"{r}\" 是旧式裸版本名，与同名 tag 冲突——请改名为 branch-{r}"
             ));
@@ -251,10 +247,7 @@ pub fn run(args: &[String]) -> i32 {
 
 fn self_test_version(root: &Path) -> i32 {
     let _ = root;
-    let tmp = match std::env::temp_dir().join(format!("iris-xtask-version-{}", std::process::id()))
-    {
-        p => p,
-    };
+    let tmp = std::env::temp_dir().join(format!("iris-xtask-version-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
     // 自检：只验证核心函数在临时夹具上的行为。

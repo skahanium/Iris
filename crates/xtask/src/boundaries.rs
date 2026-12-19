@@ -167,6 +167,16 @@ fn check_dir(_root: &Path, dir: &Path, v: &mut Violations) {
     }
     let files = ts_files(dir);
     let ipc_dir = dir.join("ipc");
+    let word_re = Regex::new(&format!(
+        r"\b({})\b",
+        NET_COMMON
+            .iter()
+            .map(|s| regex::escape(s))
+            .collect::<Vec<_>>()
+            .join("|")
+    ))
+    .unwrap();
+    let node_re = Regex::new(r#"from ['\"]node:|require\(['\"]node:|import ['\"]node:"#).unwrap();
     for f in &files {
         let rel = util::rel_posix(dir, f);
         let text = util::read(f);
@@ -197,15 +207,6 @@ fn check_dir(_root: &Path, dir: &Path, v: &mut Violations) {
                 );
             }
         }
-        let word_re = Regex::new(&format!(
-            r"\b({})\b",
-            NET_COMMON
-                .iter()
-                .map(|s| regex::escape(s))
-                .collect::<Vec<_>>()
-                .join("|")
-        ))
-        .unwrap();
         for m in word_re.find_iter(&text) {
             let line = util::line_of(&text, m.start());
             let l = text.lines().nth(line - 1).unwrap_or("");
@@ -217,8 +218,6 @@ fn check_dir(_root: &Path, dir: &Path, v: &mut Violations) {
                 format!("{}:{}: {}", f.display(), line, l),
             );
         }
-        let node_re =
-            Regex::new(r#"from ['\"]node:|require\(['\"]node:|import ['\"]node:"#).unwrap();
         for m in node_re.find_iter(&text) {
             let line = util::line_of(&text, m.start());
             let l = text.lines().nth(line - 1).unwrap_or("");
@@ -230,6 +229,7 @@ fn check_dir(_root: &Path, dir: &Path, v: &mut Violations) {
     }
     // TS scans for R4/R6/R7
     let scans = scan_dir(dir);
+    let r8_test_hook = Regex::new(r#"['"\x60]test_(marker|config)['"\x60]"#).unwrap();
     for s in &scans {
         for imp in &s.imports {
             if imp.spec.starts_with("@tauri-apps/") {
@@ -301,10 +301,7 @@ fn check_dir(_root: &Path, dir: &Path, v: &mut Violations) {
             }
         }
         // R8 test hooks
-        for m in Regex::new(r#"['"\x60]test_(marker|config)['"\x60]"#)
-            .unwrap()
-            .find_iter(&s.original)
-        {
+        for m in r8_test_hook.find_iter(&s.original) {
             let line = util::line_of(&s.original, m.start());
             if s.rel != "ipc/testHooks.ts" {
                 v.report(
@@ -684,7 +681,7 @@ fn strip_rust_test_blocks(src: &str) -> String {
                             break;
                         }
                     }
-                    ';' if seen_brace == false && depth == 0 => {
+                    ';' if !seen_brace && depth == 0 => {
                         j += 1;
                         break;
                     }

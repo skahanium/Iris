@@ -154,14 +154,15 @@ pub fn run(args: &[String]) -> i32 {
         .or_else(|| crate::version::print_expected(&root))
         .unwrap_or_else(|| "0.0.0".into());
 
-    if let Some(ref p) = out {
-        if !force && is_git_tracked(&root, p) {
-            eprintln!(
-                "拒绝覆盖已入库文件：{}（用 --force 显式覆盖，或指定新路径）",
-                p.display()
-            );
-            return 2;
-        }
+    if let Some(ref p) = out
+        && !force
+        && is_git_tracked(&root, p)
+    {
+        eprintln!(
+            "拒绝覆盖已入库文件：{}（用 --force 显式覆盖，或指定新路径）",
+            p.display()
+        );
+        return 2;
     }
 
     if tier == Tier::Release && !force && has_dirty_code(&root) {
@@ -173,13 +174,14 @@ pub fn run(args: &[String]) -> i32 {
 
     // behavior 层缺省落 target/iris-evidence/behavior-<tree>.txt（verify-merge 读它）
     let mut out_file = out.clone();
-    if out_file.is_none() && tier == Tier::Behavior {
-        if let Some(tree) = git_tree(&root) {
-            out_file = Some(
-                root.join("target/iris-evidence")
-                    .join(format!("behavior-{tree}.txt")),
-            );
-        }
+    if out_file.is_none()
+        && tier == Tier::Behavior
+        && let Some(tree) = git_tree(&root)
+    {
+        out_file = Some(
+            root.join("target/iris-evidence")
+                .join(format!("behavior-{tree}.txt")),
+        );
     }
     if let Some(raw) = &out_file {
         let abs = if raw.is_absolute() {

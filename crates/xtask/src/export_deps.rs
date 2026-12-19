@@ -168,11 +168,11 @@ fn download(url: &str, dest: &Path) -> bool {
                 .arg(&tmp)
                 .arg(&shown)
                 .status();
-            if let Ok(s) = status {
-                if s.success() {
-                    let _ = std::fs::rename(&tmp, dest);
-                    return true;
-                }
+            if let Ok(s) = status
+                && s.success()
+            {
+                let _ = std::fs::rename(&tmp, dest);
+                return true;
             }
             let after = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
             if after <= before {
