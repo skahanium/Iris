@@ -63,9 +63,10 @@ export const HOST_UI_INTERNAL: ReadonlySet<string> = new Set(["app.openVault"]);
  * 有必填参数、但 `runCommand` 有专属分支（弹对话框 / 用当前上下文补齐）因而**可以**
  * 从面板触发的命令。
  *
- * 导出供门禁核对：`xtask doc-check` 规则 26 断言「注册表里每条有必填参数的
- * 命令，都必须出现在 `PALETTE_HIDDEN_IDS` / `PALETTE_DIALOG_IDS` / `HOST_UI_INTERNAL`
- * 三者之一」——新增带必填参数的命令若忘了归类，门禁会红。这比「从 descriptor 推导
+ * 导出供单测核对：`src/shell/__tests__/commandPaletteModel.test.ts` 的「命令面板必填参数
+ * 归类（规则 26）」断言「注册表里每条有必填参数的命令，都必须出现在
+ * `PALETTE_HIDDEN_IDS` / `PALETTE_DIALOG_IDS` / `HOST_UI_INTERNAL` 三者之一」——新增带
+ * 必填参数的命令若忘了归类，`pnpm test` 会红（v0.12.21 起由 `xtask doc-check` 规则 26 迁来）。这比「从 descriptor 推导
  * `params.some(p => p.required)` 就隐藏」更准确：`doc.create` / `doc.reload` / `block.*` /
  * `link.insert` 都有必填参数，却都能由面板用当前上下文补齐（v0.11.19 前
  * `doc.rename` / `doc.move` / `view.create` / `export.*` / `search.fullText` 也在此列，

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import registrySrc from "../../../crates/iris-core/src/commands.rs?raw";
 import type { CommandDescriptor } from "../../ipc/bindings/CommandDescriptor";
 import {
   groupCommands,
@@ -122,5 +123,57 @@ describe("命令面板模型（v0.10.2）", () => {
   it("未登记的命名空间不丢（未来功能域按字母序追加）", () => {
     const groups = groupCommands([cmd("future.doThing"), cmd("app.openVault")]);
     expect(groups.map((g) => g.key)).toEqual(["app", "future"]);
+  });
+});
+
+/**
+ * 原 `check-doc-sync.sh` 规则 26（v0.12.21 大清理迁入 TS 单测，ADR-0054）：
+ * 「注册表里每条有必填参数的命令，必须出现在 PALETTE_HIDDEN_IDS / PALETTE_DIALOG_IDS /
+ * HOST_UI_INTERNAL 三者之一」+「归类集合里不得有注册表不存在的命令（清单腐化）」。
+ * 注册表用 `?raw` 读源码（src 内禁 node:*，见 boundaries R2）。
+ */
+describe("命令面板必填参数归类（规则 26）", () => {
+  const bodies = [...registrySrc.matchAll(/CommandDescriptor\s*\{([\s\S]*?)\n\s*\}/g)].map(
+    (m) => m[1],
+  );
+  const registryIds = bodies
+    .map((b) => b.match(/id:\s*"([^"]+)"/)?.[1])
+    .filter((id): id is string => Boolean(id));
+  const required = bodies
+    .map((body) => {
+      const id = body.match(/id:\s*"([^"]+)"/)?.[1];
+      const req = [...body.matchAll(/param\("([^"]+)",\s*"[^"]*",\s*(true|false)\)/g)]
+        .filter((p) => p[2] === "true")
+        .map((p) => p[1]);
+      return { id, req };
+    })
+    .filter((x): x is { id: string; req: string[] } => Boolean(x.id) && x.req.length > 0);
+
+  it("解析非空（正则失效即红，避免断言空转）", () => {
+    expect(registryIds.length).toBeGreaterThan(0);
+    expect(required.length).toBeGreaterThan(0);
+  });
+
+  it("注册表里每条有必填参数的命令都已归类", () => {
+    const classified = new Set([
+      ...PALETTE_HIDDEN_IDS,
+      ...PALETTE_DIALOG_IDS,
+      ...HOST_UI_INTERNAL,
+    ]);
+    const missing = required.filter((x) => !classified.has(x.id));
+    expect(
+      missing.map((x) => `${x.id}（必填 ${x.req.join(", ")}）`),
+      "未归类：面板会展示它但点了必报错——加入 PALETTE_HIDDEN_IDS 或 PALETTE_DIALOG_IDS",
+    ).toEqual([]);
+  });
+
+  it("三个归类集合里没有注册表不存在的命令（清单腐化）", () => {
+    const known = new Set(registryIds);
+    const stale = [
+      ...PALETTE_HIDDEN_IDS,
+      ...PALETTE_DIALOG_IDS,
+      ...HOST_UI_INTERNAL,
+    ].filter((id) => !known.has(id));
+    expect(stale).toEqual([]);
   });
 });
