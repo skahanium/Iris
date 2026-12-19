@@ -988,3 +988,283 @@ mod tests {
         assert_eq!(self_test(&root), 0, "边界检查自检失败");
     }
 }
+
+#[cfg(test)]
+mod rule_fixtures {
+    //! R1–R10 的正/负夹具（每条保留规则一组）：现场构造最小目录树，
+    //! 负向断言「必须报出该规则」，正向断言「一致态不得误报」。
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+
+    fn root_with(files: &[(&str, &str)]) -> PathBuf {
+        let n = SEQ.fetch_add(1, Ordering::SeqCst);
+        let root = std::env::temp_dir().join(format!(
+            "iris-boundaries-fixture-{}-{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        for (rel, content) in files {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, content).unwrap();
+        }
+        root
+    }
+
+    fn titles(v: &Violations) -> Vec<String> {
+        v.items.iter().map(|(t, _)| t.clone()).collect()
+    }
+
+    fn dir_titles(root: &Path) -> Vec<String> {
+        let mut v = Violations::new();
+        check_dir(root, &root.join("src"), &mut v);
+        titles(&v)
+    }
+
+    fn assert_blocked(name: &str, got: &[String], want: &str) {
+        assert!(
+            got.iter().any(|t| t.contains(want)),
+            "{name}: 应报出含「{want}」的违规，实际：{got:#?}"
+        );
+    }
+
+    fn assert_clean(name: &str, got: &[String]) {
+        assert!(got.is_empty(), "{name}: 一致态不得误报，实际：{got:#?}");
+    }
+
+    const CLEAN_TS: &str = "export const ok = 1;\n";
+
+    #[test]
+    fn r1_invoke_only_via_ipc_dir() {
+        let bad = root_with(&[("src/shell/a.ts", "invoke(\"doc.save\");\n")]);
+        assert_blocked("R1 负向", &dir_titles(&bad), "R1 invoke 只能经 src/ipc/");
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ok = root_with(&[("src/ipc/a.ts", "invoke(\"doc.save\");\n")]);
+        assert_clean("R1 正向（ipc/ 内放行）", &dir_titles(&ok));
+        let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    #[test]
+    fn r2_forbidden_apis_and_node_imports() {
+        let bad = root_with(&[(
+            "src/shell/a.ts",
+            "import fs from \"@tauri-apps/plugin-fs\";\nimport net from \"node:net\";\n",
+        )]);
+        let got = dir_titles(&bad);
+        assert_blocked("R2 负向（plugin-fs）", &got, "R2/R3 禁用 API");
+        assert_blocked("R2 负向（node:*）", &got, "R2 禁止 node:* 导入");
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ok = root_with(&[("src/shell/a.ts", CLEAN_TS)]);
+        assert_clean("R2 正向", &dir_titles(&ok));
+        let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    #[test]
+    fn r3_network_and_telemetry_symbols() {
+        let bad = root_with(&[("src/shell/a.ts", "navigator.sendBeacon(\"/x\", \"\");\n")]);
+        assert_blocked("R3 负向", &dir_titles(&bad), "R3 禁用网络/遥测 API");
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ok = root_with(&[("src/shell/a.ts", CLEAN_TS)]);
+        assert_clean("R3 正向", &dir_titles(&ok));
+        let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    #[test]
+    fn r4_platform_api_allowlist() {
+        let bad = root_with(&[(
+            "src/shell/bad.ts",
+            "import { getCurrentWindow } from \"@tauri-apps/api/window\";\n",
+        )]);
+        assert_blocked("R4 负向", &dir_titles(&bad), "R4 平台 API 族未登记");
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ok = root_with(&[(
+            "src/App.tsx",
+            "import { getCurrentWindow } from \"@tauri-apps/api/window\";\n",
+        )]);
+        assert_clean("R4 正向（白名单入口）", &dir_titles(&ok));
+        let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    #[test]
+    fn r5_core_zero_network() {
+        let bad = root_with(&[("crates/iris-core/src/bad.rs", "use std::net::TcpStream;\n")]);
+        let mut v = Violations::new();
+        check_core(&bad, &mut v);
+        assert_blocked("R5 内核负向", &titles(&v), "R5 内核零网络");
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ok = root_with(&[("crates/iris-core/src/ok.rs", "pub fn ok() {}\n")]);
+        let mut v = Violations::new();
+        check_core(&ok, &mut v);
+        assert_clean("R5 内核正向", &titles(&v));
+        let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    #[test]
+    fn r5_manifest_must_not_register_network_client() {
+        let bad = root_with(&[("Cargo.toml", "[dependencies]\nreqwest = \"0.11\"\n")]);
+        let mut v = Violations::new();
+        check_network_surface(&bad, &mut v);
+        assert_blocked("R5 manifest 负向", &titles(&v), "R5 生产 manifest");
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ok = root_with(&[("Cargo.toml", "[dependencies]\nserde = \"1\"\n")]);
+        let mut v = Violations::new();
+        check_network_surface(&ok, &mut v);
+        assert_clean("R5 manifest 正向", &titles(&v));
+        let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    #[test]
+    fn r6_cross_layer_import_registry() {
+        let bad = root_with(&[(
+            "src/editor/bad.ts",
+            "import { NARROW_MAX } from \"../shell/breakpoints\";\n",
+        )]);
+        assert_blocked(
+            "R6 值依赖负向",
+            &dir_titles(&bad),
+            "R6 未登记的跨层**值** import",
+        );
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ok = root_with(&[(
+            "src/editor/longformViews.ts",
+            "import { NARROW_MAX } from \"../shell/breakpoints\";\n",
+        )]);
+        assert_clean("R6 值依赖正向（已登记）", &dir_titles(&ok));
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let bad_type = root_with(&[(
+            "src/editor/other.ts",
+            "import type { LinkKind } from \"../ipc/bindings/LinkKind\";\n",
+        )]);
+        assert_blocked(
+            "R6 类型依赖负向",
+            &dir_titles(&bad_type),
+            "R6 未登记的跨层**类型** import",
+        );
+        let _ = std::fs::remove_dir_all(&bad_type);
+
+        let ok_type = root_with(&[(
+            "src/editor/linkViews.ts",
+            "import type { LinkKind } from \"../ipc/bindings/LinkKind\";\n",
+        )]);
+        assert_clean("R6 类型依赖正向（已登记）", &dir_titles(&ok_type));
+        let _ = std::fs::remove_dir_all(&ok_type);
+    }
+
+    #[test]
+    fn r7_single_parser_entry() {
+        let bad = root_with(&[("src/editor/bad.ts", "const tree = gfmParser.parse(doc);\n")]);
+        let got = dir_titles(&bad);
+        assert_blocked("R7 解析调用负向", &got, "R7 语法识别入口未登记");
+        assert_blocked("R7 gfmParser 负向", &got, "R7 gfmParser 标识符");
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let bad_lezer = root_with(&[(
+            "src/editor/bad2.ts",
+            "import { parser } from \"@lezer/markdown\";\n",
+        )]);
+        assert_blocked(
+            "R7 @lezer 负向",
+            &dir_titles(&bad_lezer),
+            "R7 @lezer/* 建 parser 只允许",
+        );
+        let _ = std::fs::remove_dir_all(&bad_lezer);
+
+        let bad_import = root_with(&[(
+            "src/editor/bad3.ts",
+            "import { x } from \"./markdownParser\";\n",
+        )]);
+        assert_blocked(
+            "R7 markdownParser 导入负向",
+            &dir_titles(&bad_import),
+            "R7 markdownParser 导入点未登记",
+        );
+        let _ = std::fs::remove_dir_all(&bad_import);
+
+        let ok = root_with(&[("src/editor/ir.ts", "const tree = gfmParser.parse(doc);\n")]);
+        assert_clean("R7 正向（唯一 IR 构建器）", &dir_titles(&ok));
+        let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    #[test]
+    fn r8_test_hooks_single_exit() {
+        let bad = root_with(&[("src/shell/bad.ts", "const k = \"test_marker\";\n")]);
+        assert_blocked(
+            "R8 负向",
+            &dir_titles(&bad),
+            "R8 测试钩子命令只能经 ipc/testHooks.ts",
+        );
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ok = root_with(&[("src/ipc/testHooks.ts", "const k = \"test_marker\";\n")]);
+        assert_clean("R8 正向（唯一出口）", &dir_titles(&ok));
+        let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    #[test]
+    fn r9_iris_write_surface_allowlist() {
+        let bad = root_with(&[("src/shell/bad.ts", "const p = \".iris/index.sqlite3\";\n")]);
+        let mut v = Violations::new();
+        check_iris_writes(&bad, &mut v);
+        assert_blocked("R9 负向", &titles(&v), "R9 .iris/ 写入面未登记");
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ok = root_with(&[(
+            "crates/iris-core/src/index.rs",
+            "let p = \".iris/index.sqlite3\";\n",
+        )]);
+        let mut v = Violations::new();
+        check_iris_writes(&ok, &mut v);
+        assert_clean("R9 正向（白名单入口）", &titles(&v));
+        let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    #[test]
+    fn r10_column_bounds_must_match_both_sides() {
+        let ts = "export const COLUMN_MIN = 120;\nexport const COLUMN_MAX = 480;\n";
+        let rs = "pub const COLUMN_MIN: u32 = 120;\npub const COLUMN_MAX: u32 = 480;\n";
+
+        let ok = root_with(&[
+            ("src/shell/ViewPane.tsx", ts),
+            ("crates/iris-core/src/view_state.rs", rs),
+        ]);
+        let mut v = Violations::new();
+        check_column_bounds(&ok, &mut v);
+        assert_clean("R10 正向", &titles(&v));
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let drift = root_with(&[
+            ("src/shell/ViewPane.tsx", ts),
+            (
+                "crates/iris-core/src/view_state.rs",
+                "pub const COLUMN_MIN: u32 = 100;\npub const COLUMN_MAX: u32 = 480;\n",
+            ),
+        ]);
+        let mut v = Violations::new();
+        check_column_bounds(&drift, &mut v);
+        assert_blocked("R10 漂移负向", &titles(&v), "R10/C16 COLUMN_MIN 两侧漂移");
+        let _ = std::fs::remove_dir_all(&drift);
+
+        let missing = root_with(&[
+            ("src/shell/ViewPane.tsx", "export const other = 1;\n"),
+            ("crates/iris-core/src/view_state.rs", rs),
+        ]);
+        let mut v = Violations::new();
+        check_column_bounds(&missing, &mut v);
+        assert_blocked(
+            "R10 缺定义负向",
+            &titles(&v),
+            "R10/C16 未找到唯一的 COLUMN_MIN（TS 侧）",
+        );
+        let _ = std::fs::remove_dir_all(&missing);
+    }
+}

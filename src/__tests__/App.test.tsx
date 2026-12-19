@@ -1213,7 +1213,7 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.keyDown(window, { key: "b", metaKey: true, shiftKey: true });
 
     await waitFor(() =>
-      expect(screen.getByText(/反向链接 · 2/)).toBeTruthy(),
+      screen.getByText(/反向链接 · 2/),
     );
     expect(
       h.executeCommand.mock.calls.some(([id]) => id === "panel.toggleBacklinks"),
@@ -1255,14 +1255,14 @@ describe("App 导航守卫与关窗", () => {
     h.backlinksFor.mockResolvedValue([first]);
     await mountWithDoc();
     fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
-    await waitFor(() => expect(screen.getByText(/反向链接 · 1/)).toBeTruthy());
+    await waitFor(() => screen.getByText(/反向链接 · 1/));
 
     h.backlinksFor.mockResolvedValue([first, second]);
     await act(async () => {
       await h.emit("links.changed", { relPath: "a.md" });
     });
     await waitFor(
-      () => expect(screen.getByText(/反向链接 · 2/)).toBeTruthy(),
+      () => screen.getByText(/反向链接 · 2/),
       { timeout: 1000 },
     );
     expect(document.querySelector(".cm-content")).toBeTruthy();
@@ -1548,7 +1548,7 @@ describe("App 导航守卫与关窗", () => {
     coordinator.requestSave = vi.fn(async () => {});
     fireEvent.click(screen.getByTitle("b.md"));
     await waitFor(() =>
-      expect(screen.getByText("有未保存的更改，请先处理冲突或重试保存")).toBeTruthy(),
+      screen.getByText("有未保存的更改，请先处理冲突或重试保存"),
     );
     expect(screen.getByRole("tab", { name: /a\.md/ }).getAttribute("aria-selected")).toBe("true");
     expect(screen.queryByRole("tab", { name: /b\.md/ })).toBeNull();
@@ -1736,7 +1736,7 @@ describe("App 导航守卫与关窗", () => {
       expect(h.viewQuery).toHaveBeenCalledWith("文献库.md"),
     );
     const table = await screen.findByRole("table");
-    expect(within(table).getByText("注意力机制")).toBeTruthy();
+    within(table).getByText("注意力机制");
     screen.getByText("评分 ≥4 的文献。");
 
     fireEvent.click(screen.getByRole("button", { name: "编辑源码" }));
@@ -1756,7 +1756,7 @@ describe("App 导航守卫与关窗", () => {
     coordinator.requestSave = vi.fn(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "关闭 a.md" }));
     await waitFor(() =>
-      expect(screen.getByText("有未保存的更改，请先处理冲突或重试保存")).toBeTruthy(),
+      screen.getByText("有未保存的更改，请先处理冲突或重试保存"),
     );
     screen.getByRole("tab", { name: /a\.md/ });
   });
@@ -1764,7 +1764,7 @@ describe("App 导航守卫与关窗", () => {
   it("关闭最后一个标签回到未选择文档", async () => {
     await mountWithDoc();
     fireEvent.click(screen.getByRole("button", { name: "关闭 a.md" }));
-    await waitFor(() => expect(screen.getByText("未选择文档")).toBeTruthy());
+    await waitFor(() => screen.getByText("未选择文档"));
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
   });
 
@@ -1772,7 +1772,7 @@ describe("App 导航守卫与关窗", () => {
     await mountWithDoc();
     const topbar = document.querySelector<HTMLElement>("[data-shell-topbar]")!;
     fireEvent.click(within(topbar).getByRole("button", { name: "新建笔记" }));
-    await waitFor(() => expect(screen.getByRole("tab", { name: /new\.md/ })).toBeTruthy());
+    await waitFor(() => screen.getByRole("tab", { name: /new\.md/ }));
   });
 
   it("关闭实质空白且文件名未改的标签 → 物理删除该文件（v0.12.16）", async () => {
@@ -1824,7 +1824,7 @@ describe("App 导航守卫与关窗", () => {
   it("关闭有内容的标签不删除文件", async () => {
     await mountWithDoc();
     fireEvent.click(screen.getByRole("button", { name: "关闭 a.md" }));
-    await waitFor(() => expect(screen.getByText("未选择文档")).toBeTruthy());
+    await waitFor(() => screen.getByText("未选择文档"));
     expect(h.executeCommand.mock.calls.some(([id]) => id === "doc.delete")).toBe(false);
   });
 

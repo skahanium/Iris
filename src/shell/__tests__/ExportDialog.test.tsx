@@ -107,7 +107,7 @@ describe("导出浮层：成功与进度", () => {
       (c) => c[0] === "export.progress",
     )?.[1] as (p: { phase: string; pct: number }) => void;
     progressHandler({ phase: "typst", pct: 62 });
-    await waitFor(() => expect(screen.getByText("编译 PDF · Typst")).toBeTruthy());
+    await waitFor(() => screen.getByText("编译 PDF · Typst"));
     screen.getByText("62%");
     resolveExport({ path: "/tmp/out/综述.docx", format: "docx" });
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("/tmp/out/综述.docx"));
@@ -129,7 +129,7 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
       target: { value: "/tmp/out/综述.pdf" },
     });
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "重试" })).toBeTruthy());
+    await waitFor(() => screen.getByRole("button", { name: "重试" }));
   }
 
   it("EXPORT_DEPENDENCY：标题+修复指引来自错误消息", async () => {
@@ -157,7 +157,7 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
       target: { value: "/tmp/out/综述.pdf" },
     });
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
-    await waitFor(() => expect(screen.getByText("导出失败")).toBeTruthy());
+    await waitFor(() => screen.getByText("导出失败"));
     screen.getByText(/mermaid 渲染失败（#1\/¶3）/);
     expect(exportMock).not.toHaveBeenCalled();
   });
@@ -171,7 +171,7 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
     // 此前抛 code:"IO" 被归到「无法写入目标」（指引指向改路径/磁盘，与真实修复动作
     // 无关）且被本测试锁死。
-    await waitFor(() => expect(screen.getByText("保存未完成")).toBeTruthy());
+    await waitFor(() => screen.getByText("保存未完成"));
     expect(screen.queryByText("无法写入目标")).toBeNull();
     screen.getByText(/先解决保存失败/);
     expect(exportMock).not.toHaveBeenCalled();
@@ -189,7 +189,7 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
       target: { value: "/tmp/out/综述.pdf" },
     });
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
-    await waitFor(() => expect(screen.getByText("导出失败")).toBeTruthy());
+    await waitFor(() => screen.getByText("导出失败"));
     const guidance = document.querySelector("[id='export-dialog-fail']");
     expect(guidance?.textContent ?? "").not.toContain("HasCallStack");
     expect(guidance?.textContent ?? "").not.toContain("ghc-internal");
@@ -256,7 +256,7 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
       target: { value: "/tmp/out/综述.pdf" },
     });
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+    await waitFor(() => screen.getByRole("alert"));
     screen.getByRole("alertdialog");
   });
 
@@ -268,7 +268,7 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
       target: { value: "/tmp/out/综述.pdf" },
     });
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "重试" })).toBeTruthy());
+    await waitFor(() => screen.getByRole("button", { name: "重试" }));
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(exportMock).toHaveBeenCalledTimes(2);

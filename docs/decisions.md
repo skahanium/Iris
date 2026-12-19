@@ -4,220 +4,322 @@
 
 ## 索引（ADR-0001 – ADR-0053）
 
-> 每条 ADR 只留一行：编号 · 标题 · 决定。完整推理链（背景 / 选项 / 后果 / 重估触发）在 git 历史里：`git show <tag>:docs/decisions.md`。
-> 流程类规则（版本纪律 / 门禁分层 / 工具链钉版 / v1.0.0 解绑）以 [AGENTS.md](../AGENTS.md) 为准。
+> 每条旧 ADR 压成三字段存根（**状态 / 取代 / 决定** + 重估触发指针）；完整推理链（背景 / 选项 / 后果）在 git 历史里：`git show <tag>:docs/decisions.md`。
+> **重估触发与判定结果只记在 [debt.md](debt.md)「ADR 重估触发」表**（维护规则 9），本文件只给指针、不复述条件。
+> 流程 / 版本类规则（版本纪律、门禁分层、工具链钉版、v1.0.0 解绑）以 [AGENTS.md](../AGENTS.md) 为准。
+> 零引用者整条删除（已删：ADR-0013——无 `ADR-0013` 字面引用，debt 重估表的已兑现行也已移除）；ADR-0031 虽零引用，但属流程类、按计划保留存根以指向 AGENTS.md 的现行版本纪律。
 
 ### ADR-0001 · 放弃 UOS 20 arm64 与 Linux 承诺
 
-放弃 UOS 与 Linux 承诺，只做 macOS + Windows；macOS 为 v1 门槛，Windows 为 v1.1 门槛；Linux/UOS 列为社区方向，不作承诺。
+- 状态：接受 · 取代：无
+- 决定：放弃 UOS 与 Linux 承诺，只做 macOS + Windows；macOS 为 v1 门槛，Windows 为 v1.1 门槛；Linux/UOS 列为社区方向，不作承诺。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0001）
 
 ### ADR-0002 · PDF 导出改用 Typst，删除 LaTeX/TeX
 
-Typst 为唯一 PDF 后端；docx 仍走 Pandoc；删除 LaTeX/TeX 导出。
+- 状态：接受 · 取代：无
+- 决定：Typst 为唯一 PDF 后端；docx 仍走 Pandoc；删除 LaTeX/TeX 导出。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0002）
 
 ### ADR-0003 · 文件仍是唯一真相，事务型存储只用于写入协调
 
-A 的渐进路线；B 明确拒绝；C 作为当前基线。
+- 状态：接受 · 取代：无
+- 决定：A 的渐进路线；B 明确拒绝；C 作为当前基线。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0003）
 
 ### ADR-0004 · R1 回退预案不启用
 
-R1 回退预案保留为历史风险记录，不再作为实现路线；后续 ID 问题在现行块级模型内修复。
+- 状态：接受 · 取代：无
+- 决定：R1 回退预案保留为历史风险记录，不再作为实现路线；后续 ID 问题在现行块级模型内修复。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0004）
 
 ### ADR-0005 · 路径身份用 NFC，磁盘原形只用于 IO
 
-NFC 只作身份键，磁盘原形用于 IO；重复 NFC 视为歧义；路径以 NFC 比较与索引；读写使用磁盘原形；同一 NFC 键对应多个真实文件时，相关链接标为悬空并记录扫描警告，禁止静默选一行。
+- 状态：接受 · 取代：无
+- 决定：NFC 只作身份键，磁盘原形用于 IO；重复 NFC 视为歧义；路径以 NFC 比较与索引；读写使用磁盘原形；同一 NFC 键对应多个真实文件时，相关链接标为悬空并记录扫描警告，禁止静默选一行。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0005）
 
 ### ADR-0006 · 原子写保留权限位，ACL/xattr 尽力而为
 
-Unix mode 必须保留；macOS ACL/xattr 尽力复制；其他平台只承诺 mode；写入前记录目标 mode，临时文件设置相同 mode，失败则保存失败；macOS 用 `copyfile` 尽力复制 ACL/xattr，失败记录警告但不阻断保存；非 Unix 平台不承诺 ACL/xattr。
+- 状态：接受 · 取代：无
+- 决定：Unix mode 必须保留；macOS ACL/xattr 尽力复制；其他平台只承诺 mode；写入前记录目标 mode，临时文件设置相同 mode，失败则保存失败；macOS 用 `copyfile` 尽力复制 ACL/xattr，失败记录警告但不阻断保存；非 Unix 平台不承诺 ACL/xattr。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0006）
 
 ### ADR-0007 · 插件 caller/capability 延后到运行时落地
 
-只做参数类型严格校验与文档写入范围收紧，运行时落地时再冻结鉴权契约；可选参数存在但类型错误一律 `INVALID_PARAMS`；`doc.save`、`doc.create`、`block.freeze`、`doc.reload` 统一文档路径闸门；`link.insert` 目标歧义返回悬空而不是假成功。
+- 状态：接受 · 取代：无
+- 决定：只做参数类型严格校验与文档写入范围收紧，运行时落地时再冻结鉴权契约；可选参数存在但类型错误一律 `INVALID_PARAMS`；`doc.save`、`doc.create`、`block.freeze`、`doc.reload` 统一文档路径闸门；`link.insert` 目标歧义返回悬空而不是假成功。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0007）
 
 ### ADR-0008 · 原子写不复制旧文件时间戳
 
-只复制 ACL/xattr，不复制 stat/时间戳；mode 已单独保留；`copy_macos_metadata` 只传 `COPYFILE_ACL | COPYFILE_XATTR`；Unix mode 继续通过 `set_permissions` 保留；新文件 mtime 由本次写入自然产生。
+- 状态：接受 · 取代：无
+- 决定：只复制 ACL/xattr，不复制 stat/时间戳；mode 已单独保留；`copy_macos_metadata` 只传 `COPYFILE_ACL | COPYFILE_XATTR`；Unix mode 继续通过 `set_permissions` 保留；新文件 mtime 由本次写入自然产生。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0008）
 
 ### ADR-0009 · 类型注册表：`iris.yaml` 是身份来源，M1b 只读，`label` 入契约
 
-`iris.yaml` 文件为唯一身份；属性定义 `key: <type>` 简写或 `{type,label?,options?}`；M1b 只读；malformed 降级；与 spec §2.5「`types`/`dialect`/`plugins.enabled` 是 vault 数据 schema，随文件迁移」一致：`iris…。
+- 状态：接受 · 取代：无
+- 决定：`iris.yaml` 文件为唯一身份；属性定义 `key: <type>` 简写或 `{type,label?,options?}`；M1b 只读；malformed 降级；与 spec §2.5「`types`/`dialect`/`plugins.enabled` 是 vault 数据 schema，随文件迁移」一致：`iris…。
+- 重估触发：已触发·已兑现（判定记录见 git 历史：v0.12.20 版 debt.md）
 
 ### ADR-0010 · FTS5 与文件真相：块行存储、标题走 documents、短查询回退
 
-B（tokenizer 沿用 architecture §5 的 FTS5 trigram 选型）。
+- 状态：接受 · 取代：无
+- 决定：B（tokenizer 沿用 architecture §5 的 FTS5 trigram 选型）。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0010）
 
 ### ADR-0011 · 插件 caller/capability 契约冻结（细化 ADR-0007）
 
-只冻结契约轮廓（调用方身份、能力声明、委托写入归因），不实现；契约轮廓：① 调用方分宿主（`Actor::User` / `Actor::Editor`）与插件（`pluginId`）两类；② 能力由命令可见性分栏（公共/内部）+ 插件 manifest 声明，插件只能调用公共命令，宿主不受限；③ 委托写入（`link.insert`…。
+- 状态：接受 · 取代：无
+- 决定：只冻结契约轮廓（调用方身份、能力声明、委托写入归因），不实现；契约轮廓：① 调用方分宿主（`Actor::User` / `Actor::Editor`）与插件（`pluginId`）两类；② 能力由命令可见性分栏（公共/内部）+ 插件 manifest 声明，插件只能调用公共命令，宿主不受限；③ 委托写入（`link.insert`…。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0011）
 
 ### ADR-0012 · 反向链接关联查询：扩展保留字段，不做图查询 DSL
 
-扩展保留计算字段：`backlinks`（引用来源路径列表）+ `backlinks_count`（数量）；保留字段集增补 `backlinks`（`note_refs` 形态的来源路径列表，数据源 = 既有 links 索引的反链）与 `backlinks_count`（number）；`contains/in/is_empty` 等既有算子直接适用，`sort: backlinks_count desc` 可表达「高被引」。
-
-### ADR-0013 · 注册表编辑 UI 后移（修订 ADR-0009 的 M2 预期）
-
-后移（M3 评估或 M2 后续补丁），M2 保持注册表只读；手编 `iris.yaml` 是当期工作流；M2 不交付注册表编辑 UI；`iris.yaml` 维持 M1b 的只读/校验/`INVALID_REGISTRY` 降级口径，手编 + 校验提示为当期工作流。
+- 状态：接受 · 取代：无
+- 决定：扩展保留计算字段：`backlinks`（引用来源路径列表）+ `backlinks_count`（数量）；保留字段集增补 `backlinks`（`note_refs` 形态的来源路径列表，数据源 = 既有 links 索引的反链）与 `backlinks_count`（number）；`contains/in/is_empty` 等既有算子直接适用，`sort: backlinks_count desc` 可表达「高被引」。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0012）
 
 ### ADR-0014 · 视图本地状态落 `.iris/view_state.json`
 
-`.iris/view_state.json`（键 = 视图路径 → 列/排序状态；可丢弃、删 `.iris/` 回默认）；列宽/排序/折叠跟随 vault 与视图路径，属 spec §2.1 的「本地状态」；落 `.iris/view_state.json`，删除可重建（铁律 1：可再生数据）。
+- 状态：接受 · 取代：无
+- 决定：`.iris/view_state.json`（键 = 视图路径 → 列/排序状态；可丢弃、删 `.iris/` 回默认）；列宽/排序/折叠跟随 vault 与视图路径，属 spec §2.1 的「本地状态」；落 `.iris/view_state.json`，删除可重建（铁律 1：可再生数据）。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0014）
 
 ### ADR-0015 · 视图行字段投影含 `group`，行创建引入 `row_type`
 
-修订契约：投影键集含 `group`；新增视图键 `row_type`（缺省从 where 的 `type =` 唯一候选推导），推导不出则 `INVALID_PARAMS`；`view.addRow` 预填可确定的等值条件并返回 `visible`。
+- 状态：接受 · 取代：无
+- 决定：修订契约：投影键集含 `group`；新增视图键 `row_type`（缺省从 where 的 `type =` 唯一候选推导），推导不出则 `INVALID_PARAMS`；`view.addRow` 预填可确定的等值条件并返回 `visible`。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0015）
 
 ### ADR-0016 · 导出过滤器：内核预处理 + 自有过滤器，不引入 pandoc-crossref
 
-内核预处理 + 自有过滤器（Rust 侧完成锚点/剥离/展开/callout/交叉引用映射，编号取解析层计数）；过滤器语义在内核一次定义（与编辑器渲染共享 S1 的解析层计数，铁律 6 的一致性顺带成立）；Pandoc 只承担格式转换，不承担语义；不引入 pandoc-crossref 二进制（依赖最小化，架构 §5「依赖最小化」）。
+- 状态：接受 · 取代：无
+- 决定：内核预处理 + 自有过滤器（Rust 侧完成锚点/剥离/展开/callout/交叉引用映射，编号取解析层计数）；过滤器语义在内核一次定义（与编辑器渲染共享 S1 的解析层计数，铁律 6 的一致性顺带成立）；Pandoc 只承担格式转换，不承担语义；不引入 pandoc-crossref 二进制（依赖最小化，架构 §5「依赖最小化」）。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0016）
 
 ### ADR-0017 · 表格组件（R3）保底触发口径
 
-冻结客观失败判据（丢合并/IME 破坏/撤销污染）+ 一条主观收敛时限；**客观判据**（任一命中即保底，不再投入全量）：① 合并/拆分往返丢数据（20 次随机合并/拆分后合并结构不一致）；② IME 组合输入破坏表结构或丢字；③ 表格内撤销污染正文（撤销跨出表格写坏其他字节）；④ 升格/降格违反「合并不丢」（spec §2.7）。
+- 状态：接受 · 取代：无
+- 决定：冻结客观失败判据（丢合并/IME 破坏/撤销污染）+ 一条主观收敛时限；**客观判据**（任一命中即保底，不再投入全量）：① 合并/拆分往返丢数据（20 次随机合并/拆分后合并结构不一致）；② IME 组合输入破坏表结构或丢字；③ 表格内撤销污染正文（撤销跨出表格写坏其他字节）；④ 升格/降格违反「合并不丢」（spec §2.7）。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0017）
 
 ### ADR-0018 · 视图/看板导出呈现：退化形态，行集不静态渲染
 
-退化形态：说明文字照常，`iris` 块导出为代码块；行集不渲染；与「未知围栏退化为代码块」同一哲学（spec §2.7 S7 条）：`iris` 块是代码块，退化形态即自身；行集是可重建的派生数据，冻结进导出物会造成「文档与真相漂移」（vault 里查询已变、导出物还是旧表）。
+- 状态：接受 · 取代：无
+- 决定：退化形态：说明文字照常，`iris` 块导出为代码块；行集不渲染；与「未知围栏退化为代码块」同一哲学（spec §2.7 S7 条）：`iris` 块是代码块，退化形态即自身；行集是可重建的派生数据，冻结进导出物会造成「文档与真相漂移」（vault 里查询已变、导出物还是旧表）。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0018）
 
 ### ADR-0019 · 注册表编辑 UI 后移 M4+（消费 ADR-0013 的 M3 重估点）
 
-后移 M4+，维持手编 + `INVALID_REGISTRY` 校验提示工作流；判据是「真实阻塞痛点」（plan §2 既定），本次未命中；M3 主线是导出，不为想象需求设计。
+- 状态：接受 · 取代：无
+- 决定：后移 M4+，维持手编 + `INVALID_REGISTRY` 校验提示工作流；判据是「真实阻塞痛点」（plan §2 既定），本次未命中；M3 主线是导出，不为想象需求设计。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0019）
 
 ### ADR-0020 · 导出引擎留在 iris-core，typst 依赖由 `export-pdf` 特性门控（完整拆 crate 后移）
 
-typst 依赖由 cargo 特性门控（默认开），完整拆 crate 后移；理由：拆 crate 需要把 `session.export_doc` / `export_assets_get` 与 `commands.rs` 的导出臂一并搬出内核（session 依赖 export，export 依赖 parser/path/erro…。
+- 状态：接受 · 取代：无
+- 决定：typst 依赖由 cargo 特性门控（默认开），完整拆 crate 后移；理由：拆 crate 需要把 `session.export_doc` / `export_assets_get` 与 `commands.rs` 的导出臂一并搬出内核（session 依赖 export，export 依赖 parser/path/erro…。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0020）
 
 ### ADR-0021 · 视觉基线重建分两段：v0.5.0 修缺陷、v0.6.0 改契约（含 520px 紧凑档的 spec-first 例外）
 
-先补 spec §3.5 紧凑档条款（v0.37）再实现，偏离 S3.5 判据的字面；理由：S3.5 的「不改 spec §3.5」是**本次修复方案自定的收口规则**，目的是把需要改契约的工作集中到 v0.6.0 以便一次性评审；而 `docs/spec.md:11` 与铁律 3 是**仓库既有规则**，且 B 只**新增**一条未…。
+- 状态：接受 · 取代：无
+- 决定：先补 spec §3.5 紧凑档条款（v0.37）再实现，偏离 S3.5 判据的字面；理由：S3.5 的「不改 spec §3.5」是**本次修复方案自定的收口规则**，目的是把需要改契约的工作集中到 v0.6.0 以便一次性评审；而 `docs/spec.md:11` 与铁律 3 是**仓库既有规则**，且 B 只**新增**一条未…。
+- 重估触发：已触发·已兑现（判定记录见 git 历史：v0.12.20 版 debt.md）
 
 ### ADR-0022 · 插图显示走 Tauri asset 协议，scope 按附件目录动态放行
 
-启用 asset 协议，静态 scope 为空，`asset_url` 在返回路径前只把该附件所在目录加入运行时 scope；路径已由 `resolve_read_target` 做过 vault 边界/符号链接校验；`asset_url` 只放行该附件的父目录（递归），其他路径仍不可读。
+- 状态：接受 · 取代：无
+- 决定：启用 asset 协议，静态 scope 为空，`asset_url` 在返回路径前只把该附件所在目录加入运行时 scope；路径已由 `resolve_read_target` 做过 vault 边界/符号链接校验；`asset_url` 只放行该附件的父目录（递归），其他路径仍不可读。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0022）
 
 ### ADR-0023 · v0.5.1 收口：把 S3.5 的硬纪律变成门禁
 
-加门禁并**立即硬失败**，同一分支内清完全部存量（129 处）。
+- 状态：已被 ADR-0054（门禁载体） 取代 · 取代：ADR-0054（门禁载体）
+- 决定：加门禁并**立即硬失败**，同一分支内清完全部存量（129 处）。
+- 重估触发：已触发·已兑现（判定记录见 git 历史：v0.12.20 版 debt.md）
 
 ### ADR-0024 · mermaid `htmlLabels` 退回编辑器侧，导出侧改写保留
 
-退回该开关，只保留导出侧 `sanitizeMermaidSvgForExport`；；导出侧 Typst 对 foreignObject 出告警的问题由 `sanitizeMermaidSvgForExport` 解决（改写为 `text`/`tspan`，含 0×0 的退化分支，并有 `exportAssets.test.ts` 三项单测护航），不需要在编辑器侧关标签——关标签既没达到提交信息声称的效果，又引入了未被察觉的编辑器几何
+- 状态：接受 · 取代：无
+- 决定：退回该开关，只保留导出侧 `sanitizeMermaidSvgForExport`；；导出侧 Typst 对 foreignObject 出告警的问题由 `sanitizeMermaidSvgForExport` 解决（改写为 `text`/`tspan`，含 0×0 的退化分支，并有 `exportAssets.test.ts` 三项单测护航），不需要在编辑器侧关标签——关标签既没达到提交信息声称的效果，又引入了未被察觉的编辑器几何
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0024）
 
 ### ADR-0025 · v0.6.0 视觉契约重写：契约层先行，M4 只做实现层收口
 
-先做 v0.6.0（M3b）契约层重写，M4 保持 v0.9.0 只做实现层收口。
+- 状态：接受 · 取代：无
+- 决定：先做 v0.6.0（M3b）契约层重写，M4 保持 v0.9.0 只做实现层收口。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0025）
 
 ### ADR-0026 · Windows 顶栏自绘：应用 chrome 拥有顶边（v0.6.2）
 
-Windows 自绘标题栏（`decorations: false`）：应用 chrome 拥有顶边，窗口控制按钮画进 TopBar；去掉原生菜单栏，打开文件夹入口并入 TopBar。
+- 状态：接受 · 取代：无
+- 决定：Windows 自绘标题栏（`decorations: false`）：应用 chrome 拥有顶边，窗口控制按钮画进 TopBar；去掉原生菜单栏，打开文件夹入口并入 TopBar。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0026）
 
 ### ADR-0027 · 语法标记显隐与 Markdown 语法体系从 M4 拆出：新建 v0.7.0（M3c），契约先行
 
-新建 v0.7.0（M3c），契约先行（先 ADR + spec 条款，再实现），M4 范围相应缩减。
+- 状态：接受 · 取代：无
+- 决定：新建 v0.7.0（M3c），契约先行（先 ADR + spec 条款，再实现），M4 范围相应缩减。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0027）
 
 ### ADR-0028 · v0.7.1 收口：门禁历史档案豁免、spec v0.43 自相矛盾收口与 frontmatter 呈现
 
-从 `main` 开 `v0.7.1` 补丁分支，按「门禁 → spec → 实现 → 证据 → 验收」顺序收口全部发现项。
+- 状态：已被 ADR-0054（门禁历史档案豁免）/ ADR-0056（spec §6 口径） 取代 · 取代：ADR-0054（门禁历史档案豁免）/ ADR-0056（spec §6 口径）
+- 决定：从 `main` 开 `v0.7.1` 补丁分支，按「门禁 → spec → 实现 → 证据 → 验收」顺序收口全部发现项。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0028）
 
 ### ADR-0029 · v0.8.0 章节编号改为应用级偏好（默认关）
 
-在设置面板加应用级开关，**解析层继续计数**、呈现与导出按偏好决定是否使用（导出经新增可选参数 `numbering?`）。
+- 状态：接受 · 取代：无
+- 决定：在设置面板加应用级开关，**解析层继续计数**、呈现与导出按偏好决定是否使用（导出经新增可选参数 `numbering?`）。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0029）
 
 ### ADR-0030 · v0.9.0「砚」设计兑现：结构靠面不靠线、选中靠面不靠色、浮层拿回一级投影
 
-换 token 取值与层级策略 + 把质量判据写进门禁 + 合并侧栏为单窗格——机制不动，判据从「一致」扩到「可感知」。
+- 状态：接受 · 取代：无
+- 决定：换 token 取值与层级策略 + 把质量判据写进门禁 + 合并侧栏为单窗格——机制不动，判据从「一致」扩到「可感知」。
+- 重估触发：已触发·已兑现（判定记录见 git 历史：v0.12.20 版 debt.md）
 
 ### ADR-0031 · 版本级别判据成文 + 版本分支名改 `branch-` 前缀
 
-成文三档判据（补丁 / 小版本 / 大版本，判据是契约面而非规模）+ 列明三条反模式 + 分支名加 `branch-` 前缀从结构上消除同名冲突，并让 `check-version.sh` 对旧式裸名**硬失败**（不静默回退 Cargo 版本）。
+- 状态：已被 ADR-0054（门禁入口）；版本判据现行文本在 AGENTS.md 取代 · 取代：ADR-0054（门禁入口）；版本判据现行文本在 AGENTS.md
+- 决定：成文三档判据（补丁 / 小版本 / 大版本，判据是契约面而非规模）+ 列明三条反模式 + 分支名加 `branch-` 前缀从结构上消除同名冲突，并让 `check-version.sh` 对旧式裸名**硬失败**（不静默回退 Cargo 版本）。
+- 重估触发：已触发·已兑现（判定记录见 git 历史：v0.12.20 版 debt.md）
 
 ### ADR-0032 · 门禁三层化 + CI 触发收敛
 
-三层化：`gates.sh --tier commit|behavior|release`（缺省 release，发布层 28 步一步不动）；CI 总是跑 commit、按变更集决定是否跑 behavior；不跑 release；修三处红。
+- 状态：已被 ADR-0054（三层与 CI 触发） 取代 · 取代：ADR-0054（三层与 CI 触发）
+- 决定：三层化：`gates.sh --tier commit|behavior|release`（缺省 release，发布层 28 步一步不动）；CI 总是跑 commit、按变更集决定是否跑 behavior；不跑 release；修三处红。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0032）
 
 ### ADR-0033 · 区域结构线：面差为 0 的相邻区域用 1px 线划分
 
-**只在面差为 0 的相邻区域之间加 1px 线**：顶栏底边、状态栏顶边、侧栏右边、右栏左边、侧栏视图分区顶边，线一律走 `--hairline`（`--line` 叠在 `--shell` 上实测 1.5:1——可见但安静）；已有纸白面 / `--raised` 面分隔处**不再加线**。
+- 状态：接受 · 取代：无
+- 决定：**只在面差为 0 的相邻区域之间加 1px 线**：顶栏底边、状态栏顶边、侧栏右边、右栏左边、侧栏视图分区顶边，线一律走 `--hairline`（`--line` 叠在 `--shell` 上实测 1.5:1——可见但安静）；已有纸白面 / `--raised` 面分隔处**不再加线**。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0033）
 
 ### ADR-0034 · v0.10.x 补丁口径：纸面层可感知判据 + 债台账 + 流程偏离
 
-**拆成两个补丁**：v0.10.1 只改文档与门禁脚本（只跑 commit 层，秒级、零应用代码风险）；v0.10.2 改实现（commit + behavior），门禁成为它的安全网。
+- 状态：已被 ADR-0054（门禁载体）；补丁口径现行文本在 AGENTS.md 取代 · 取代：ADR-0054（门禁载体）；补丁口径现行文本在 AGENTS.md
+- 决定：**拆成两个补丁**：v0.10.1 只改文档与门禁脚本（只跑 commit 层，秒级、零应用代码风险）；v0.10.2 改实现（commit + behavior），门禁成为它的安全网。
+- 重估触发：已触发·已兑现（判定记录见 git 历史：v0.12.20 版 debt.md）
 
 ### ADR-0035 · 0.10.x 不做设计语言修订：纸面层的「土」推 M4
 
-**0.10.x 只做「契约已写、实现未达标」的修正**（纸面层 18 处 token 空操作、焦点环纪律、LEGACY_ALLOW 收口），**设计语言修订全部推 M4 并登记为 M4 首批条目**。
+- 状态：接受 · 取代：无
+- 决定：**0.10.x 只做「契约已写、实现未达标」的修正**（纸面层 18 处 token 空操作、焦点环纪律、LEGACY_ALLOW 收口），**设计语言修订全部推 M4 并登记为 M4 首批条目**。
+- 重估触发：已触发·已兑现（判定记录见 git 历史：v0.12.20 版 debt.md）
 
 ### ADR-0036 · M4 设计语言修订：面差判据 / hover 极性 / 焦点环 / 壳色 / 数据表格结构线
 
-**按依赖链分组**：面差判据 → hover 极性 → 壳色提亮（三者强依赖）；焦点环与数据表格结构线独立。
+- 状态：接受 · 取代：无
+- 决定：**按依赖链分组**：面差判据 → hover 极性 → 壳色提亮（三者强依赖）；焦点环与数据表格结构线独立。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0036）
 
 ### ADR-0037 · M4 新能力面契约：删除笔记 / ⌘F / 视图空态 / editor.focusMode
 
-合写一篇，分四段。
+- 状态：接受 · 取代：无
+- 决定：合写一篇，分四段。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0037）
 
 ### ADR-0038 · 搜索与顶栏入口整合：三搜索面合一 / 顶栏右簇拆分 / 命令面板精简 / 文件行日期列撤销
 
-入口整合：统一搜索浮层（文档名 + 全文内容同屏分区）收编 ⌘P / ⌘⇧F / 侧栏筛选，侧栏留唯一搜索入口（假输入框 + ⌘P 角标）；顶栏右簇拆分（搜索按钮砍、导出与命令面板移到编辑区右缘竖直悬浮按钮列）；命令面板逐条精简；文件行日期列撤销。
+- 状态：接受 · 取代：无
+- 决定：入口整合：统一搜索浮层（文档名 + 全文内容同屏分区）收编 ⌘P / ⌘⇧F / 侧栏筛选，侧栏留唯一搜索入口（假输入框 + ⌘P 角标）；顶栏右簇拆分（搜索按钮砍、导出与命令面板移到编辑区右缘竖直悬浮按钮列）；命令面板逐条精简；文件行日期列撤销。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0038）
 
 ### ADR-0039 · 列表呈现与缩进：渲染显示符号 / 编号 + Tab / Shift+Tab + 行首全角空格输入辅助
 
-B（用户裁定：`（一）` 只是列表项正文，不做 C）。
+- 状态：接受 · 取代：无
+- 决定：B（用户裁定：`（一）` 只是列表项正文，不做 C）。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0039）
 
 ### ADR-0040 · Wikilink 写入策略：保留原文，转换归 1.x
 
-保留已闭合 wikilink 原文，只剥未闭合补全触发符；读取识别与转换留 1.x 迁移。
+- 状态：接受 · 取代：无
+- 决定：保留已闭合 wikilink 原文，只剥未闭合补全触发符；读取识别与转换留 1.x 迁移。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0040）
 
 ### ADR-0041 · Math 块边界与 HTML 表导出门禁
 
-B；表题注按“单行段落”同口径收紧编辑器；HTML 表导出对子集外构造显式失败（不静默丢内容）。
+- 状态：接受 · 取代：无
+- 决定：B；表题注按“单行段落”同口径收紧编辑器；HTML 表导出对子集外构造显式失败（不静默丢内容）。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0041）
 
 ### ADR-0042 · v0.11.22 回归收口：代码区间、行内公式、表单基线、属性 tokenizer
 
-。
+- 状态：接受 · 取代：无
+- 决定：。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0042）
 
 ### ADR-0043 · M5 语法体系地基：注册表 + 语法模型 + 双侧一致 + 门禁看守
 
-。
+- 状态：接受 · 取代：无
+- 决定：。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0043）
 
 ### ADR-0044 · v0.12.0 收口修订：导出 reader 分工、frontmatter 导出策略与 I12 迁移期例外
 
-。
+- 状态：接受 · 取代：无
+- 决定：。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0044）
 
 ### ADR-0045 · 块分隔的呈现：保留空行、渲染折叠（拒绝 Enter 单换行）
 
-保留 `\n\n`，渲染视图把顶层块间空行折叠为零高；光标/选区进入该行、源码模式与 `preserveRaw` 时展开：零数据风险，与 Word / Obsidian 一致（**选定**）。
+- 状态：接受 · 取代：无
+- 决定：保留 `\n\n`，渲染视图把顶层块间空行折叠为零高；光标/选区进入该行、源码模式与 `preserveRaw` 时展开：零数据风险，与 Word / Obsidian 一致（**选定**）。
+- 重估触发：已触发·已兑现（判定记录见 git 历史：v0.12.20 版 debt.md）
 
 ### ADR-0046 · 开发环境钉版本 + AppleDouble 口径收口
 
-全面收口：`.nvmrc` + `.npmrc`（engine-strict）+ `packageManager` 钉 pnpm + CI 改读 `.nvmrc` + `.gitignore` 补 `._*` / `__MACOSX/` + `reconcile_prefix` 补调 `is_ignored_file_name` + …。
+- 状态：接受（规则现行文本在 [AGENTS.md](../AGENTS.md) 或仓库文件） · 取代：无
+- 决定：全面收口：`.nvmrc` + `.npmrc`（engine-strict）+ `packageManager` 钉 pnpm + CI 改读 `.nvmrc` + `.gitignore` 补 `._*` / `__MACOSX/` + `reconcile_prefix` 补调 `is_ignored_file_name` + …。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0046）
 
 ### ADR-0047 · M5.5 收口与硬化：v0.12.1–4 退役、0.12.x 补丁序列重编与文档/债策略
 
-。
+- 状态：接受（规则现行文本在 [AGENTS.md](../AGENTS.md) 或仓库文件） · 取代：无
+- 决定：。
+- 重估触发：已触发·已兑现（判定记录见 git 历史：v0.12.20 版 debt.md）
 
 ### ADR-0048 · 编辑器 IR 单解析入口与 R7 换代
 
-。
+- 状态：接受 · 取代：无
+- 决定：。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0048）
 
 ### ADR-0049 · 长任务执行与索引锁边界
 
-命令执行元数据（`long_running`）+ 既有 `parts` 范式扩展：导出改吃 `parts` 锁外执行；`rebuild` 按批释放 index 锁；`open_vault` 的索引对账移出 session 锁；写路径逐步改 parts；不拆 Session、不引连接池；选定。
+- 状态：接受 · 取代：无
+- 决定：命令执行元数据（`long_running`）+ 既有 `parts` 范式扩展：导出改吃 `parts` 锁外执行；`rebuild` 按批释放 index 锁；`open_vault` 的索引对账移出 session 锁；写路径逐步改 parts；不拆 Session、不引连接池；选定。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0049）
 
 ### ADR-0050 · GPU 利用边界：合成层卫生优先，WebGL/WebGPU 按场景引入
 
-分三层：P0 测量（keydown→paint 与帧基线）；P1 合成层卫生（`contain`/`content-visibility` 精准使用、替换 box-shadow/width 过渡、修页边注布局抖动、图片 async，保持零全局 `will-change`）；P2 仅在**图谱/大图/PDF 预览**业务立项时评估 Ca…。
+- 状态：接受 · 取代：无
+- 决定：分三层：P0 测量（keydown→paint 与帧基线）；P1 合成层卫生（`contain`/`content-visibility` 精准使用、替换 box-shadow/width 过渡、修页边注布局抖动、图片 async，保持零全局 `will-change`）；P2 仅在**图谱/大图/PDF 预览**业务立项时评估 Ca…。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0050）
 
 ### ADR-0051 · GFM 外部符合度 oracle 降级为延后项
 
-明确降级为延后项：把现有覆盖写实（固定夹具 / 注册表完备性 / 双侧对拍），外部 oracle 记为延后并给出四元组与触发条件；选定。
+- 状态：接受 · 取代：无
+- 决定：明确降级为延后项：把现有覆盖写实（固定夹具 / 注册表完备性 / 双侧对拍），外部 oracle 记为延后并给出四元组与触发条件；选定。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0051）
 
 ### ADR-0052 · 块分隔光标不落入 + 空白文档关闭即销毁
 
-**纯选择集事务守卫**（`EditorState.transactionFilter`，选定）：只拦**不改文档**的事务，把落在可折叠分隔行上的**折叠光标**推到行进方向的边界；非空选区不动；文档变更事务（删除、输入法组合、编辑后光标留在被清空的行上）一律放行 → 删除语义零改动，一处实现覆盖方向键 / 词级 / 指针 / 拖拽…。
+- 状态：接受 · 取代：无
+- 决定：**纯选择集事务守卫**（`EditorState.transactionFilter`，选定）：只拦**不改文档**的事务，把落在可折叠分隔行上的**折叠光标**推到行进方向的边界；非空选区不动；文档变更事务（删除、输入法组合、编辑后光标留在被清空的行上）一律放行 → 删除语义零改动，一处实现覆盖方向键 / 词级 / 指针 / 拖拽…。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0052）
 
 ### ADR-0053 · v1.0.0 与阶段序列解耦：发布门槛改为独立立项
 
-**解绑但保留**：v1.0.0 / v1.1 改为**未立项的发布门槛**，与阶段序列无推导关系；必要条件清单保留并标明「必要非充分、非进度清单」；立项须另立 ADR 并独立验收；平台承诺本身不变；选定。
+- 状态：接受（规则现行文本在 [AGENTS.md](../AGENTS.md) 或仓库文件） · 取代：无
+- 决定：**解绑但保留**：v1.0.0 / v1.1 改为**未立项的发布门槛**，与阶段序列无推导关系；必要条件清单保留并标明「必要非充分、非进度清单」；立项须另立 ADR 并独立验收；平台承诺本身不变；选定。
+- 重估触发：见 [debt.md](debt.md)「ADR 重估触发」表（0053）
 
 ---
 

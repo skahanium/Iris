@@ -1071,3 +1071,596 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+#[cfg(test)]
+mod rule_fixtures {
+    //! 保留规则（7 / 8 / 9 / 10 / 11 / 27 / 28a / 28b / 28c / spec 版本指针 / 悬空债务编号）
+    //! 的正/负夹具：每条规则一组「必须报出」与「一致态不得误报」。
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+
+    fn root_with(files: &[(&str, &str)]) -> std::path::PathBuf {
+        let n = SEQ.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("iris-doccheck-fixture-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (rel, content) in files {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, content).unwrap();
+        }
+        root
+    }
+
+    fn assert_blocked(name: &str, msgs: &[String], want: &str) {
+        assert!(
+            msgs.iter().any(|m| m.contains(want)),
+            "{name}: 应报出含「{want}」的失败，实际：{msgs:#?}"
+        );
+    }
+
+    fn assert_clean(name: &str, msgs: &[String]) {
+        assert!(msgs.is_empty(), "{name}: 一致态不得误报，实际：{msgs:#?}");
+    }
+
+    const REGISTRY_ONE: &str = r#"pub fn registry() -> Vec<CommandDescriptor> {
+    vec![
+        CommandDescriptor {
+            id: "app.about".into(),
+            title: "关于 Iris".into(),
+            description: "版本与构建信息".into(),
+            visibility: CommandVisibility::Public,
+            milestone: "M0".into(),
+            params: vec![],
+        },
+    ]
+}
+"#;
+
+    const DOC_ROW_OK: &str = "| ID | 参数 | 作用 | 可见性 | 里程碑 |\n|---|---|---|---|---|\n| `app.about` | — | 显示版本与构建信息 | 公共 | M0 |\n";
+
+    #[test]
+    fn rule7_registry_vs_commands_doc() {
+        let ok = root_with(&[
+            ("crates/iris-core/src/commands.rs", REGISTRY_ONE),
+            ("docs/commands.md", DOC_ROW_OK),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule7(&ok, &mut |m| msgs.push(m));
+        assert_clean("规则 7 正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let unregistered = root_with(&[
+            ("crates/iris-core/src/commands.rs", REGISTRY_ONE),
+            (
+                "docs/commands.md",
+                "| ID | 参数 | 作用 | 可见性 | 里程碑 |\n|---|---|---|---|---|\n| `app.other` | — | 别的 | 公共 | M0 |\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule7(&unregistered, &mut |m| msgs.push(m));
+        assert_blocked(
+            "规则 7 未登记",
+            &msgs,
+            "注册表有命令 app.about 但 commands.md 未登记",
+        );
+        let _ = std::fs::remove_dir_all(&unregistered);
+
+        let vis = root_with(&[
+            ("crates/iris-core/src/commands.rs", REGISTRY_ONE),
+            (
+                "docs/commands.md",
+                "| ID | 参数 | 作用 | 可见性 | 里程碑 |\n|---|---|---|---|---|\n| `app.about` | — | 显示版本与构建信息 | 内部 | M0 |\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule7(&vis, &mut |m| msgs.push(m));
+        assert_blocked("规则 7 可见性", &msgs, "可见性不一致");
+        let _ = std::fs::remove_dir_all(&vis);
+
+        let reg = REGISTRY_ONE.replace(
+            "params: vec![],",
+            "params: vec![param(\"path\", \"string\", true)],",
+        );
+        let params = root_with(&[
+            ("crates/iris-core/src/commands.rs", reg.as_str()),
+            ("docs/commands.md", DOC_ROW_OK),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule7(&params, &mut |m| msgs.push(m));
+        assert_blocked("规则 7 参数", &msgs, "参数不一致");
+        let _ = std::fs::remove_dir_all(&params);
+
+        let reg = REGISTRY_ONE.replace("版本与构建信息", "读取 vault 索引");
+        let jargon = root_with(&[
+            ("crates/iris-core/src/commands.rs", reg.as_str()),
+            ("docs/commands.md", DOC_ROW_OK),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule7(&jargon, &mut |m| msgs.push(m));
+        assert_blocked("规则 7 内核术语", &msgs, "用户可见文案含内核术语");
+        let _ = std::fs::remove_dir_all(&jargon);
+    }
+
+    fn spec_fixture(s35: &str, s6: &str) -> String {
+        format!(
+            "> v0.50 · 2026-12-19 · 状态：冻结\n\n### 3.5 视觉与排版契约「砚」\n\n{s35}\n\n## 4. 性能预算\n\n预算正文。\n\n## 6. 变更记录\n\n{s6}\n"
+        )
+    }
+
+    #[test]
+    fn rule8_spec_35_versions_must_be_registered_in_section6() {
+        let spec = spec_fixture(
+            "- 区域线相邻性 `--resizer-overlap`；侧栏宽度 `--sidebar-w`（v0.50 修订）。",
+            "| 日期 | 版本 | 摘要 |\n|---|---|---|\n| 2026-12-19 | v0.50 | 视觉契约 |",
+        );
+        let ok = root_with(&[("docs/spec.md", spec.as_str())]);
+        let mut msgs = Vec::new();
+        check_rule8(&ok, &mut |m| msgs.push(m));
+        assert_clean("规则 8 正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let spec = spec_fixture(
+            "- 区域线相邻性 `--resizer-overlap`；侧栏宽度 `--sidebar-w`（v0.99 修订）。",
+            "| 日期 | 版本 | 摘要 |\n|---|---|---|\n| 2026-12-19 | v0.50 | 视觉契约 |",
+        );
+        let missing_version = root_with(&[("docs/spec.md", spec.as_str())]);
+        let mut msgs = Vec::new();
+        check_rule8(&missing_version, &mut |m| msgs.push(m));
+        assert_blocked("规则 8 版本未登记", &msgs, "但 §6 变更记录无对应行");
+        let _ = std::fs::remove_dir_all(&missing_version);
+
+        let spec = spec_fixture(
+            "- 侧栏宽度 `--sidebar-w`（v0.50 修订）。",
+            "| 日期 | 版本 | 摘要 |\n|---|---|---|\n| 2026-12-19 | v0.50 | 视觉契约 |",
+        );
+        let missing_clause = root_with(&[("docs/spec.md", spec.as_str())]);
+        let mut msgs = Vec::new();
+        check_rule8(&missing_clause, &mut |m| msgs.push(m));
+        assert_blocked("规则 8 缺必须条款", &msgs, "缺少必须条款");
+        let _ = std::fs::remove_dir_all(&missing_clause);
+    }
+
+    #[test]
+    fn rule9_export_pins_three_way() {
+        let ok = root_with(&[
+            (
+                "export-pins.json",
+                r#"{"pandoc":{"version":"3.14"},"typst":{"crate":"0.15.1"}}"#,
+            ),
+            (
+                "crates/iris-core/src/export/mod.rs",
+                "pub const PANDOC_VERSION_PIN: &str = \"3.14\";\n",
+            ),
+            ("crates/iris-core/Cargo.toml", "typst = \"=0.15.1\"\n"),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule9(&ok, &mut |m| msgs.push(m));
+        assert_clean("规则 9 正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let pandoc = root_with(&[
+            (
+                "export-pins.json",
+                r#"{"pandoc":{"version":"3.14"},"typst":{"crate":"0.15.1"}}"#,
+            ),
+            (
+                "crates/iris-core/src/export/mod.rs",
+                "pub const PANDOC_VERSION_PIN: &str = \"3.13\";\n",
+            ),
+            ("crates/iris-core/Cargo.toml", "typst = \"=0.15.1\"\n"),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule9(&pandoc, &mut |m| msgs.push(m));
+        assert_blocked("规则 9 Pandoc", &msgs, "Pandoc 版本不一致");
+        let _ = std::fs::remove_dir_all(&pandoc);
+
+        let typst = root_with(&[
+            (
+                "export-pins.json",
+                r#"{"pandoc":{"version":"3.14"},"typst":{"crate":"0.15.1"}}"#,
+            ),
+            (
+                "crates/iris-core/src/export/mod.rs",
+                "pub const PANDOC_VERSION_PIN: &str = \"3.14\";\n",
+            ),
+            ("crates/iris-core/Cargo.toml", "typst = \"=0.14.0\"\n"),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule9(&typst, &mut |m| msgs.push(m));
+        assert_blocked("规则 9 typst", &msgs, "typst 版本不一致");
+        let _ = std::fs::remove_dir_all(&typst);
+
+        let broken = root_with(&[("export-pins.json", "{ not json")]);
+        let mut msgs = Vec::new();
+        check_rule9(&broken, &mut |m| msgs.push(m));
+        assert_blocked("规则 9 无法解析", &msgs, "export-pins.json 无法解析");
+        let _ = std::fs::remove_dir_all(&broken);
+    }
+
+    #[test]
+    fn rule10_mock_ipc_stubs_vs_registry() {
+        let ok = root_with(&[
+            ("crates/iris-core/src/commands.rs", REGISTRY_ONE),
+            (
+                "scripts/visual-regression/mock-ipc.mjs",
+                "const COMMANDS = [\n  { id: \"app.about\", title: \"关于 Iris\" },\n];\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule10(&ok, &mut |m| msgs.push(m));
+        assert_clean("规则 10 正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let missing = root_with(&[
+            ("crates/iris-core/src/commands.rs", REGISTRY_ONE),
+            (
+                "scripts/visual-regression/mock-ipc.mjs",
+                "const COMMANDS = [\n];\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule10(&missing, &mut |m| msgs.push(m));
+        assert_blocked("规则 10 缺桩", &msgs, "mock-ipc.mjs 缺命令桩");
+        let _ = std::fs::remove_dir_all(&missing);
+
+        let extra = root_with(&[
+            ("crates/iris-core/src/commands.rs", REGISTRY_ONE),
+            (
+                "scripts/visual-regression/mock-ipc.mjs",
+                "const COMMANDS = [\n  { id: \"app.about\", title: \"关于 Iris\" },\n  { id: \"app.ghost\", title: \"幽灵\" },\n];\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule10(&extra, &mut |m| msgs.push(m));
+        assert_blocked("规则 10 多桩", &msgs, "有未注册的命令桩");
+        let _ = std::fs::remove_dir_all(&extra);
+
+        let title = root_with(&[
+            ("crates/iris-core/src/commands.rs", REGISTRY_ONE),
+            (
+                "scripts/visual-regression/mock-ipc.mjs",
+                "const COMMANDS = [\n  { id: \"app.about\", title: \"关于\" },\n];\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule10(&title, &mut |m| msgs.push(m));
+        assert_blocked("规则 10 标题", &msgs, "标题不一致");
+        let _ = std::fs::remove_dir_all(&title);
+    }
+
+    const EVENT_RS: &str = "pub enum KernelEvent {\n    IndexReady { docs: u32 },\n    DocChanged { rel_path: String },\n}\n";
+    const EVENT_DOC: &str = "## 事件（初版）\n\n| 事件 | 载荷 | 说明 |\n|---|---|---|\n| `index.ready` | docs, blocks | 索引可用 |\n| `doc.changed` | relPath, change | 文档变更 |\n";
+
+    #[test]
+    fn rule11_kernel_events_vs_commands_doc() {
+        let ok = root_with(&[
+            ("crates/iris-core/src/event.rs", EVENT_RS),
+            ("docs/commands.md", EVENT_DOC),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule11(&ok, &mut |m| msgs.push(m));
+        assert_clean("规则 11 正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let missing = root_with(&[
+            ("crates/iris-core/src/event.rs", EVENT_RS),
+            (
+                "docs/commands.md",
+                "## 事件（初版）\n\n| 事件 | 载荷 | 说明 |\n|---|---|---|\n| `index.ready` | docs, blocks | 索引可用 |\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule11(&missing, &mut |m| msgs.push(m));
+        assert_blocked("规则 11 未登记", &msgs, "event.rs 有变体未登记 commands.md");
+        let _ = std::fs::remove_dir_all(&missing);
+
+        let extra = root_with(&[
+            ("crates/iris-core/src/event.rs", EVENT_RS),
+            (
+                "docs/commands.md",
+                "## 事件（初版）\n\n| 事件 | 载荷 | 说明 |\n|---|---|---|\n| `index.ready` | docs, blocks | 索引可用 |\n| `doc.changed` | relPath, change | 文档变更 |\n| `ghost.event` | x | 不存在 |\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule11(&extra, &mut |m| msgs.push(m));
+        assert_blocked("规则 11 多登记", &msgs, "commands.md 有事件不在 event.rs");
+        let _ = std::fs::remove_dir_all(&extra);
+    }
+
+    fn git(root: &std::path::Path, args: &[&str]) {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .expect("git 可用");
+        assert!(
+            out.status.success(),
+            "git {args:?} 失败：{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn roadmap_fixture(rows: &str) -> String {
+        format!(
+            "## 1. 里程碑\n\n### 1.3 版本与里程碑映射\n\n| 产品版本 | 阶段 | 分支名 |\n|---|---|---|\n{rows}\n\n## 2. 发布标准\n"
+        )
+    }
+
+    #[test]
+    fn rule27_roadmap_branch_status_vs_git_tag() {
+        let roadmap = roadmap_fixture(
+            "| v0.1.0 | M0 | `branch-v0.1.0`（已合入，tag 保留） |\n| v0.2.0 | M1a | `v0.2.0`（已合入，未打 tag） |\n",
+        );
+        let root = root_with(&[("docs/roadmap.md", roadmap.as_str())]);
+        git(&root, &["init", "-q"]);
+        git(
+            &root,
+            &[
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+        );
+        git(&root, &["tag", "v0.1.0"]);
+        let mut msgs = Vec::new();
+        check_rule27(&root, &mut |m| msgs.push(m));
+        assert_clean("规则 27 正向", &msgs);
+
+        git(&root, &["tag", "v0.2.0"]);
+        let mut msgs = Vec::new();
+        check_rule27(&root, &mut |m| msgs.push(m));
+        assert_blocked(
+            "规则 27 未打 tag 却已有",
+            &msgs,
+            "标为「未打 tag」但仓库里已有 tag v0.2.0",
+        );
+
+        git(&root, &["tag", "-d", "v0.1.0"]);
+        let mut msgs = Vec::new();
+        check_rule27(&root, &mut |m| msgs.push(m));
+        assert_blocked(
+            "规则 27 tag 保留却无 tag",
+            &msgs,
+            "标为「已打 tag / tag 保留」但仓库里没有 tag v0.1.0",
+        );
+        let _ = std::fs::remove_dir_all(&root);
+
+        let roadmap = roadmap_fixture("| v0.3.0 | M1b | `branch-v0.9.9`（已合入，未打 tag） |\n");
+        let mismatch = root_with(&[("docs/roadmap.md", roadmap.as_str())]);
+        git(&mismatch, &["init", "-q"]);
+        git(
+            &mismatch,
+            &[
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+        );
+        let mut msgs = Vec::new();
+        check_rule27(&mismatch, &mut |m| msgs.push(m));
+        assert_blocked(
+            "规则 27 版本与分支名不一致",
+            &msgs,
+            "与分支名 v0.9.9 不一致",
+        );
+        let _ = std::fs::remove_dir_all(&mismatch);
+    }
+
+    const MAIN_RS: &str = "fn main() {\n    tauri::generate_handler![\n        view_note_model,\n        test_config,\n    ];\n}\n";
+    const IPC_DOC: &str = "## 只读 IPC（不注册为命令）\n\n| IPC | 参数 | 作用 |\n|---|---|---|\n| `view_note_model` | viewPath | 视图笔记模型 |\n\n## 测试专用 IPC（仅 `IRIS_TEST_HOOK=1` 时可用）\n\n| IPC | 参数 | 作用 |\n|---|---|---|\n| `test_config` | — | 测试配置 |\n";
+
+    #[test]
+    fn rule28a_readonly_ipc_table_vs_generate_handler() {
+        let ok = root_with(&[
+            ("src-tauri/src/main.rs", MAIN_RS),
+            ("docs/commands.md", IPC_DOC),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule28a(&ok, &mut |m| msgs.push(m));
+        assert_clean("规则 28a 正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let missing = root_with(&[
+            ("src-tauri/src/main.rs", MAIN_RS),
+            (
+                "docs/commands.md",
+                "## 只读 IPC（不注册为命令）\n\n| IPC | 参数 | 作用 |\n|---|---|---|\n| `view_note_model` | viewPath | 视图笔记模型 |\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule28a(&missing, &mut |m| msgs.push(m));
+        assert_blocked(
+            "规则 28a handler 未登记",
+            &msgs,
+            "但 docs/commands.md 的只读 IPC",
+        );
+        let _ = std::fs::remove_dir_all(&missing);
+
+        let doc = format!("{IPC_DOC}| `ghost_ipc` | — | 不存在 |\n");
+        let extra = root_with(&[
+            ("src-tauri/src/main.rs", MAIN_RS),
+            ("docs/commands.md", doc.as_str()),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule28a(&extra, &mut |m| msgs.push(m));
+        assert_blocked(
+            "规则 28a 文档多登记",
+            &msgs,
+            "但 main.rs 的 generate_handler! 没有它",
+        );
+        let _ = std::fs::remove_dir_all(&extra);
+
+        let empty = root_with(&[
+            ("src-tauri/src/main.rs", "fn main() {}\n"),
+            ("docs/commands.md", IPC_DOC),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule28a(&empty, &mut |m| msgs.push(m));
+        assert_blocked(
+            "规则 28a 空列表",
+            &msgs,
+            "generate_handler! 列表为空或无法解析",
+        );
+        let _ = std::fs::remove_dir_all(&empty);
+    }
+
+    const BRIDGE_RS: &str = "pub fn attach_event_bridge(app: &App) {\n    let _ = (\n        (\"index.ready\", json!({ \"docs\": 1, \"blocks\": 2 })),\n        (\"doc.changed\", serde_json::json!({ \"relPath\": \"a.md\", \"change\": \"modified\" })),\n    );\n}\n";
+
+    #[test]
+    fn rule28b_event_bridge_vs_doc_and_frontend() {
+        let ok = root_with(&[
+            ("src-tauri/src/ipc.rs", BRIDGE_RS),
+            ("docs/commands.md", EVENT_DOC),
+            (
+                "src/ipc/events.ts",
+                "listenKernel(\"index.ready\", () => {});\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule28b(&ok, &mut |m| msgs.push(m));
+        assert_clean("规则 28b 正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let bridge = BRIDGE_RS.replace(
+            "\"docs\": 1, \"blocks\": 2",
+            "\"docs\": 1, \"blocks\": 2, \"extra\": 3",
+        );
+        let keys = root_with(&[
+            ("src-tauri/src/ipc.rs", bridge.as_str()),
+            ("docs/commands.md", EVENT_DOC),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule28b(&keys, &mut |m| msgs.push(m));
+        assert_blocked("规则 28b payload 键", &msgs, "payload 键不一致");
+        let _ = std::fs::remove_dir_all(&keys);
+
+        let frontend = root_with(&[
+            ("src-tauri/src/ipc.rs", BRIDGE_RS),
+            ("docs/commands.md", EVENT_DOC),
+            (
+                "src/ipc/events.ts",
+                "listenKernel(\"ghost.event\", () => {});\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule28b(&frontend, &mut |m| msgs.push(m));
+        assert_blocked(
+            "规则 28b 前端订阅",
+            &msgs,
+            "但它不在 docs/commands.md 事件表里",
+        );
+        let _ = std::fs::remove_dir_all(&frontend);
+    }
+
+    #[test]
+    fn rule28c_registry_vs_execute_arms() {
+        let execute = "\npub fn execute(id: &str) {\n    match id {\n        \"app.about\" => {},\n        _ => {},\n    }\n}\n";
+        let rs = format!("{REGISTRY_ONE}{execute}");
+        let ok = root_with(&[("crates/iris-core/src/commands.rs", rs.as_str())]);
+        let mut msgs = Vec::new();
+        check_rule28c(&ok, &mut |m| msgs.push(m));
+        assert_clean("规则 28c 正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let rs = format!(
+            "{REGISTRY_ONE}\npub fn execute(id: &str) {{\n    match id {{\n        _ => {{}},\n    }}\n}}\n"
+        );
+        let no_arm = root_with(&[("crates/iris-core/src/commands.rs", rs.as_str())]);
+        let mut msgs = Vec::new();
+        check_rule28c(&no_arm, &mut |m| msgs.push(m));
+        assert_blocked("规则 28c 缺臂", &msgs, "但 execute 的 match id 没有对应臂");
+        let _ = std::fs::remove_dir_all(&no_arm);
+
+        let rs = format!(
+            "{REGISTRY_ONE}\npub fn execute(id: &str) {{\n    match id {{\n        \"app.about\" => {{}},\n        \"app.ghost\" => {{}},\n        _ => {{}},\n    }}\n}}\n"
+        );
+        let extra_arm = root_with(&[("crates/iris-core/src/commands.rs", rs.as_str())]);
+        let mut msgs = Vec::new();
+        check_rule28c(&extra_arm, &mut |m| msgs.push(m));
+        assert_blocked("规则 28c 多臂", &msgs, "但注册表没有登记它");
+        let _ = std::fs::remove_dir_all(&extra_arm);
+    }
+
+    #[test]
+    fn spec_version_pointer_must_appear_in_entry_docs() {
+        let ok = root_with(&[
+            ("docs/spec.md", "> v0.50 · 2026-12-19 · 状态：冻结\n"),
+            ("docs/README.md", "当前 spec v0.50\n"),
+            ("README.md", "契约见 spec v0.50\n"),
+        ]);
+        let mut msgs = Vec::new();
+        check_spec_version_pointer(&ok, &mut |m| msgs.push(m));
+        assert_clean("spec 版本指针正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let missing = root_with(&[
+            ("docs/spec.md", "> v0.50 · 2026-12-19 · 状态：冻结\n"),
+            ("docs/README.md", "当前 spec v0.50\n"),
+            ("README.md", "没有版本指针\n"),
+        ]);
+        let mut msgs = Vec::new();
+        check_spec_version_pointer(&missing, &mut |m| msgs.push(m));
+        assert_blocked(
+            "spec 版本指针缺失",
+            &msgs,
+            "README.md 未出现当前 spec 版本 v0.50",
+        );
+        let _ = std::fs::remove_dir_all(&missing);
+
+        let no_version = root_with(&[
+            ("docs/spec.md", "> 状态：冻结\n"),
+            ("docs/README.md", "x\n"),
+            ("README.md", "x\n"),
+        ]);
+        let mut msgs = Vec::new();
+        check_spec_version_pointer(&no_version, &mut |m| msgs.push(m));
+        assert_blocked("spec 头部无版本", &msgs, "头部找不到 spec 版本");
+        let _ = std::fs::remove_dir_all(&no_version);
+    }
+
+    #[test]
+    fn dangling_debt_id_is_reported_and_known_is_not() {
+        // 悬空编号动态构造：源码里不能出现字面「debt + 编号」，否则本仓库的
+        // doc-check 会把这行当成真引用而误报。
+        let base = |ref_line: &str| {
+            root_with(&[
+                ("docs/debt.md", "| A1 | 测试 | x | 延后 |\n"),
+                ("docs/decisions.md", "## ADR-0001 · 测试\n"),
+                ("docs/other.md", ref_line),
+            ])
+        };
+        let ok = base("见 debt A1 的处置。\n");
+        let mut msgs = Vec::new();
+        check_dangling_refs(&ok, &mut |m| msgs.push(m));
+        assert_clean("债务编号正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let bogus = format!("A{}", 99);
+        let line = format!("见 debt {bogus} 的处置。\n");
+        let bad = base(line.as_str());
+        let mut msgs = Vec::new();
+        check_dangling_refs(&bad, &mut |m| msgs.push(m));
+        assert_blocked(
+            "债务编号悬空",
+            &msgs,
+            &format!("引用了不存在的债务编号 {bogus}"),
+        );
+        let _ = std::fs::remove_dir_all(&bad);
+    }
+}
