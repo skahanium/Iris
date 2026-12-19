@@ -16,8 +16,6 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 
 > M0 完成仅指 macOS；Windows 真机验收未立项，不以 macOS 证据替代。
 >
-> 交付状态（2026-12-06）：M0 与 M1a 均为 **macOS-only 验收**；M1a 以 v0.2.1 技术收口、v0.2.3 主壳与文件树补丁、v0.2.4 视觉与交互精修、v0.2.5 地基收口、v0.2.6 自检补丁；v0.3.0 为 M1b 版本（S0–S6 完成，技术验收通过；DoD 真实文献 PARTIAL/curated）+ v0.3.1 自检补丁；v0.4.0 为 M2 版本（S0–S6 完成，技术验收通过，已合入 `main` 并打 annotated tag）+ v0.4.1/v0.4.2 收口/自检补丁；**v0.5.0 为 M3 版本（S0–S7 完成，macOS 技术验收通过：真实报告导出 docx + PDF 无手工修补、黄金样例三件套、表格组件全量路径）**。真实个人 dogfood 顺延 M4；Windows 未实测（真机验收未立项）。v0.6.2 起 Windows 可 dev 且顶栏自绘（`icon.ico` 与 `windows-schema` 入库）；`tauri build` 仍不可用——`beforeBuildCommand` 要执行钉住的 arm64 macOS Pandoc（`fetch-export-deps.sh --check` 在 Windows 上 exit 1）；**不含 Windows 验收**。平台承诺不因阶段验收自动扩大到 Windows。
->
 > 文件元数据承诺：Unix 权限位在保存时保留；macOS 额外尽力保留 ACL/xattr，失败记录警告；Windows 只承诺权限位语义，不承诺 ACL/xattr 复制（见 spec §2.9）。
 
 ## 2. 每平台验收清单
@@ -50,9 +48,7 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 
 ## 4. 字体与排版
 
-- **正文与标题：衬线**（spec §3.5「字体栈」，v0.46；v0.11.4 修订）。**随包衬线子集与导出一致性已由 M4（v0.11.0）交付**（改期历史见 [debt.md](debt.md) B14；屏内消费口径见 [spec.md](spec.md) §3.5「字体栈」）：`NotoSerifSC-VF.ttf` 随包，屏内经 `src/shell/bundledFonts.ts` 运行时注册（资源目录绝对路径 → `convertFileSrc` → `FontFace`）。**两平台排版一致在本版本仍未成立**——macOS 打包产物里的实际加载未在真机验收，Windows 随包与视觉基线都还在 Windows 真机验收（未立项）；加载失败时回退系统衬线（macOS `Songti SC`、Windows 落系统衬线）。此处按实现写实，不做超前承诺。
-  - v0.5.1 订正：此前写「思源宋体/黑体子集」，但 `export-pins.json` 的 `fonts` 只有 `NotoSansSC-VF.ttf`（黑体），**无宋体**——承诺与实现不符（铁律 7「平台承诺以 docs/platforms.md 为准」）。补宋体或维持本条，二选一后不回退。
-  - v0.9.0 裁定：**维持「补宋体」这一支，但拆到后续版本**（v0.10.0 定为 M3f 后顺延至 M4）——导出链路把 typst warning 转成 Err（`crates/iris-core/src/export/pdf.rs`），family 名写错会让所有 PDF 导出硬失败；且运行时 `@font-face` 通路在仓库里不存在（无字体资源、CSP `font-src` 不含 `asset:`、`assetProtocol.scope` 为空）。把它与视觉改版绑在同一版本会让视觉发布被字体链路阻塞。交付物清单见 `m3e/results.md` §6（档案已按 docs/README 维护规则 8 删除，见 git tag `v0.9.0`）。
+- **正文与标题：衬线**（spec §3.5「字体栈」）。随包衬线子集与导出一致：`NotoSerifSC-VF.ttf` 随包，屏内经 `src/shell/bundledFonts.ts` 运行时注册（资源目录绝对路径 → `convertFileSrc` → `FontFace`）。**两平台排版一致在本版本仍未成立**——macOS 打包产物里的实际加载未在真机验收，Windows 随包与视觉基线都还在 Windows 真机验收（未立项）；加载失败时回退系统衬线（macOS `Songti SC`、Windows 落系统衬线）。此处按实现写实，不做超前承诺。
 - 界面：系统字体栈。
 - 安装包内含 Pandoc 与 Typst（crate 内嵌），不依赖 TeX。
 - 字体加载失败时回退系统 CJK 字体，并在状态栏提示。**回退已实现**（v0.11.4：`bundledFonts.ts` 的 `FontFace.load()` 失败即 `console.warn` 并交给 CSS 回退链）；**状态栏提示仍零实现**——`src/` 与 `crates/` 无任何字体回退的状态栏文案代码。在此之前本条**不构成可验收承诺**（登记于 [debt.md](debt.md)）。
