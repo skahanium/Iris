@@ -21,7 +21,7 @@ review_when: 平台承诺或验收边界变更时
 
 Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 
-「发布门槛」列自 2026-12-17（[ADR-0053](decisions.md)）起不再绑定版本号：原 v1.0 / v1.1 是**未立项**的发布门槛，不由阶段序列推导（阶段收口、债务清零、门禁全绿都不是准入条件）；平台等级、最低版本、WebView、安装包与签名承诺**不变**。
+「发布门槛」列不绑定版本号（[ADR-0053](decisions.md)）：发布门槛**未立项**，不由阶段序列推导（阶段收口、债务清零、门禁全绿都不是准入条件）。平台等级、最低版本、WebView、安装包与签名承诺不受影响。
 
 > M0 完成仅指 macOS；Windows 真机验收未立项，不以 macOS 证据替代。
 >
@@ -45,8 +45,8 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 - 安装包：NSIS；未签名导致的首启 SmartScreen 提示写入安装说明。
 - 导出：docx 与 PDF 与 macOS 同一黄金样例，输出一致。
 - 性能：Windows 基准机实测（具体机型未指定）。
-- 窗口 chrome：自绘标题栏（无原生标题栏与原生菜单栏）、顶栏拖拽与双击最大化、8 向拖边缩放、最大化不遮挡任务栏、1px 窗口描边；v0.6.2 起实现，真机验收未立项（Snap Layout 已评估后放弃，见 ADR-0026）。
-- 快捷键文案按平台呈现：Windows 显示 Ctrl（不出现 ⌘ / Cmd+），绑定本身平台无关（keymap 用 metaKey || ctrlKey 等价匹配）；v0.6.2 起实现。
+- 窗口 chrome：自绘标题栏（无原生标题栏与原生菜单栏）、顶栏拖拽与双击最大化、8 向拖边缩放、最大化不遮挡任务栏、1px 窗口描边；真机验收未立项（Snap Layout 已评估后放弃，见 ADR-0026）。
+- 快捷键文案按平台呈现：Windows 显示 Ctrl（不出现 ⌘ / Cmd+），绑定本身平台无关（keymap 用 metaKey || ctrlKey 等价匹配）。
 
 ## 3. 测试环境
 
@@ -60,7 +60,7 @@ Linux/UOS 的放弃理由与后果见 [decisions.md](decisions.md) ADR-0001。
 - **正文与标题：衬线**（spec §3.5「字体栈」）。随包衬线子集与导出一致：`NotoSerifSC-VF.ttf` 随包，屏内经 `src/shell/bundledFonts.ts` 运行时注册（资源目录绝对路径 → `convertFileSrc` → `FontFace`）。**两平台排版一致在本版本仍未成立**——macOS 打包产物里的实际加载未在真机验收，Windows 随包与视觉基线都还在 Windows 真机验收（未立项）；加载失败时回退系统衬线（macOS `Songti SC`、Windows 落系统衬线）。此处按实现写实，不做超前承诺。
 - 界面：系统字体栈。
 - 安装包内含 Pandoc 与 Typst（crate 内嵌），不依赖 TeX。
-- 字体加载失败时回退系统 CJK 字体，并在状态栏提示。**回退已实现**（v0.11.4：`bundledFonts.ts` 的 `FontFace.load()` 失败即 `console.warn` 并交给 CSS 回退链）；**状态栏提示仍零实现**——`src/` 与 `crates/` 无任何字体回退的状态栏文案代码。在此之前本条**不构成可验收承诺**（登记于 [debt.md](debt.md)）。
+- 字体加载失败时回退系统 CJK 字体，并在状态栏提示。回退已实现（`bundledFonts.ts` 的 `FontFace.load()` 失败即 `console.warn` 并交给 CSS 回退链）；**状态栏提示仍零实现**——`src/` 与 `crates/` 无任何字体回退的状态栏文案代码。因此本条**不构成可验收承诺**（登记于 [debt.md](debt.md)）。
 
 ## 5. 性能基准
 

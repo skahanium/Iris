@@ -6,7 +6,8 @@ review_when: 产品定位、用户或非目标变更时
 
 # 产品愿景
 
-> 本文回答"为什么"。数据与交互契约见 [spec.md](spec.md)，实现与选型见 [architecture.md](architecture.md)。
+本文回答：为什么做、给谁、什么算成功。
+本文不回答：数据与交互契约（见 [spec.md](spec.md)）；实现与选型（见 [architecture.md](architecture.md)）。
 
 ## 1. 电梯陈述
 

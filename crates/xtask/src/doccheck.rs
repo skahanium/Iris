@@ -1031,10 +1031,27 @@ fn check_dangling_refs(root: &Path, f: &mut impl FnMut(String)) {
     // 收集债务编号与 ADR 编号
     let debt = util::read(&root.join("docs/debt.md"));
     let decisions = util::read(&root.join("docs/decisions.md"));
-    let known_debt: BTreeSet<String> = Regex::new(r"(?m)^\|\s*(A\d+|B\d+|C\d+|G\d+[a-z]?)\s*\|")
-        .unwrap()
-        .captures_iter(&debt)
-        .map(|c| c[1].to_string())
+    // 债务编号从两张表的**第一列**收集：开放表每行一个编号；已了结锚点按状态分组，
+    // 一组一行、编号用顿号分隔（`- **已修 · vX**：A1、A2`）。两处都只认行首编号，
+    // 免得把正文里的 `A100 显卡` 之类当成编号。
+    let debt_id_re = Regex::new(r"\b(A\d+|B\d+|C\d+|G\d+[a-z]?)\b").unwrap();
+    let known_debt: BTreeSet<String> = debt
+        .lines()
+        .filter_map(|l| {
+            if let Some(rest) = l.strip_prefix('|') {
+                rest.split('|').next().map(|s| s.to_string())
+            } else if l.starts_with("- **已修") {
+                l.split_once('：').map(|(_, ids)| ids.to_string())
+            } else {
+                None
+            }
+        })
+        .flat_map(|cell| {
+            debt_id_re
+                .find_iter(&cell)
+                .map(|m| m.as_str().to_string())
+                .collect::<Vec<_>>()
+        })
         .collect();
     let known_adr: BTreeSet<String> = Regex::new(r"(?m)^#{2,3} ADR-(\d{4})")
         .unwrap()
@@ -1987,6 +2004,23 @@ mod rule_fixtures {
         check_dangling_refs(&ignored, &mut |m| msgs.push(m));
         assert_clean("D3 显式豁免", &msgs);
         let _ = std::fs::remove_dir_all(&ignored);
+    }
+
+    #[test]
+    fn d3_grouped_closed_anchor_lines_still_count_as_known_ids() {
+        // 已了结锚点按状态分组（一组一行、顿号分隔）：组内编号仍是已知编号。
+        let root = root_with(&[
+            ("docs/decisions.md", "### ADR-0001 · 甲\n"),
+            (
+                "docs/debt.md",
+                "| A1 | 项 | x | 延后 |\n\n## 已了结条目\n\n- **已修 · v0.1**：A2、A3、C4、G5\n",
+            ),
+            ("docs/other.md", "见 debt.md A2 与 C4。\n"),
+        ]);
+        let mut msgs = Vec::new();
+        check_dangling_refs(&root, &mut |m| msgs.push(m));
+        assert_clean("D3 分组锚点", &msgs);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
