@@ -93,7 +93,7 @@ function failInfoOf(e: unknown): FailInfo {
       return {
         title: "导出依赖不可用",
         guidance:
-          "随包的 Pandoc 或字体缺失。请运行 scripts/fetch-export-deps.sh 补齐后重试；" +
+          "随包的 Pandoc 或字体缺失。开发环境可运行 cargo run -p xtask -- export-deps 补齐后重试；" +
           "若仍失败，重新安装 Iris 以恢复随包组件。",
         detail,
       };

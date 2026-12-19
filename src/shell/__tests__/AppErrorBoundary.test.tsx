@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { AppErrorBoundary } from "../AppErrorBoundary";
 
@@ -19,8 +19,8 @@ describe("AppErrorBoundary", () => {
         <Boom />
       </AppErrorBoundary>,
     );
-    expect(screen.getByRole("alert")).toBeTruthy();
-    expect(screen.getByText("界面暂时无法渲染")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "清除界面偏好并重载" })).toBeTruthy();
+    screen.getByRole("alert");
+    screen.getByText("界面暂时无法渲染");
+    screen.getByRole("button", { name: "清除界面偏好并重载" });
   });
 });

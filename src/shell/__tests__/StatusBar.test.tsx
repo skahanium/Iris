@@ -83,8 +83,8 @@ describe("StatusBar", () => {
     );
     expect(screen.getByTestId("parse-errors").textContent).toBe("解析错误 1 条");
     fireEvent.click(screen.getByTestId("parse-errors"));
-    expect(screen.getByText("bad.md")).toBeTruthy();
-    expect(screen.getByText("frontmatter 未闭合")).toBeTruthy();
+    screen.getByText("bad.md");
+    screen.getByText("frontmatter 未闭合");
   });
 
   it("零解析错误时不显示该段", () => {
@@ -144,7 +144,7 @@ describe("StatusBar", () => {
         onOpenSettings={() => undefined}
       />,
     );
-    expect(screen.getByText("Iris 0.1.0")).toBeTruthy();
+    screen.getByText("Iris 0.1.0");
     expect(screen.getByTestId("index-state").textContent).toBe("—");
     expect(screen.queryByText(/篇/)).toBeNull();
   });

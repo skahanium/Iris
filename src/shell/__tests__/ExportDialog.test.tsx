@@ -61,9 +61,9 @@ afterEach(() => {
 describe("导出浮层：常规态", () => {
   it("渲染格式单选与目标输入；目标为空时导出禁用", () => {
     setup();
-    expect(screen.getByRole("radio", { name: "docx" })).toBeTruthy();
-    expect(screen.getByRole("radio", { name: "PDF" })).toBeTruthy();
-    expect(screen.getByPlaceholderText("选择导出目标（须在库外）")).toBeTruthy();
+    screen.getByRole("radio", { name: "docx" });
+    screen.getByRole("radio", { name: "PDF" });
+    screen.getByPlaceholderText("选择导出目标（须在库外）");
     expect(
       (screen.getByRole("button", { name: "导出" }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -108,7 +108,7 @@ describe("导出浮层：成功与进度", () => {
     )?.[1] as (p: { phase: string; pct: number }) => void;
     progressHandler({ phase: "typst", pct: 62 });
     await waitFor(() => expect(screen.getByText("编译 PDF · Typst")).toBeTruthy());
-    expect(screen.getByText("62%")).toBeTruthy();
+    screen.getByText("62%");
     resolveExport({ path: "/tmp/out/综述.docx", format: "docx" });
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("/tmp/out/综述.docx"));
     expect(ensureSaved).toHaveBeenCalled();
@@ -134,20 +134,20 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
 
   it("EXPORT_DEPENDENCY：标题+修复指引来自错误消息", async () => {
     await failCase("EXPORT_DEPENDENCY", "需要 Pandoc 3.14，当前未找到。请重新安装 Iris。");
-    expect(screen.getByText("导出依赖不可用")).toBeTruthy();
-    expect(screen.getByText(/请重新安装 Iris/)).toBeTruthy();
+    screen.getByText("导出依赖不可用");
+    screen.getByText(/请重新安装 Iris/);
   });
 
   it("EXPORT_FAILED：导出失败 + 明细", async () => {
     await failCase("EXPORT_FAILED", "Typst 编译失败：未定义的标签 x");
-    expect(screen.getByText("导出失败")).toBeTruthy();
-    expect(screen.getByText(/未定义的标签/)).toBeTruthy();
+    screen.getByText("导出失败");
+    screen.getByText(/未定义的标签/);
   });
 
   it("IO：无法写入目标 + 可执行指引", async () => {
     await failCase("IO", "Permission denied");
-    expect(screen.getByText("无法写入目标")).toBeTruthy();
-    expect(screen.getByText(/检查目标路径是否可写/)).toBeTruthy();
+    screen.getByText("无法写入目标");
+    screen.getByText(/检查目标路径是否可写/);
   });
 
   it("mermaid 渲染失败显式中断，不落空图", async () => {
@@ -158,7 +158,7 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
     });
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
     await waitFor(() => expect(screen.getByText("导出失败")).toBeTruthy());
-    expect(screen.getByText(/mermaid 渲染失败（#1\/¶3）/)).toBeTruthy();
+    screen.getByText(/mermaid 渲染失败（#1\/¶3）/);
     expect(exportMock).not.toHaveBeenCalled();
   });
 
@@ -173,7 +173,7 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
     // 无关）且被本测试锁死。
     await waitFor(() => expect(screen.getByText("保存未完成")).toBeTruthy());
     expect(screen.queryByText("无法写入目标")).toBeNull();
-    expect(screen.getByText(/先解决保存失败/)).toBeTruthy();
+    screen.getByText(/先解决保存失败/);
     expect(exportMock).not.toHaveBeenCalled();
   });
 
@@ -249,15 +249,15 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
 
   it("a11y：radiogroup / label / progressbar / alert", async () => {
     setup();
-    expect(screen.getByRole("radiogroup")).toBeTruthy();
-    expect(screen.getByLabelText("目标")).toBeTruthy();
+    screen.getByRole("radiogroup");
+    screen.getByLabelText("目标");
     exportMock.mockRejectedValueOnce({ code: "IO", message: "disk full" });
     fireEvent.change(screen.getByPlaceholderText("选择导出目标（须在库外）"), {
       target: { value: "/tmp/out/综述.pdf" },
     });
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    screen.getByRole("alertdialog");
   });
 
   it("失败态可重试（重试再次执行导出）", async () => {

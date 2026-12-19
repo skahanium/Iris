@@ -138,7 +138,7 @@ describe("CommandPalette", () => {
     expect(options[0].getAttribute("data-command-id")).toBe("editor.focusMode");
   });
 
-  it("组合态与 compositionend 宽限内 Esc 不关闭", () => {
+  it("命令面板：组合态与 compositionend 宽限内 Esc 不关闭", () => {
     const { input, onClose } = setup();
     fireEvent.compositionStart(input);
     fireEvent.keyDown(input, { key: "Escape" });

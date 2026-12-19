@@ -1,9 +1,9 @@
 //! M3 S2 导出管线集成（黄金样例 + 失败注入；E2/E3）。
 //!
-//! 依赖随包物：`bash scripts/fetch-export-deps.sh`（Pandoc 3.14 + OFL 字体）。
+//! 依赖随包物：`cargo run -p xtask -- export-deps`（Pandoc 3.14 + OFL 字体）。
 //! 黄金三件套再生成：`IRIS_UPDATE_GOLDEN=1 cargo test -p iris-core --test export_pipeline`
 //! （生成后人工复核再提交；升级 Pandoc/typst 必须重跑，铁律 8）。
-//! 现场产物同时写到 `<repo>/target/m3-golden/`（`scripts/accept-m3-export.sh` 用它做
+//! 现场产物同时写到 `<repo>/target/m3-golden/`（`xtask gates --tier behavior` 用它做
 //! 「现场 PDF vs 入库文本基线」的真对拍）。
 
 use std::fs;
@@ -32,7 +32,7 @@ fn require_deps() -> PathBuf {
     let p = pandoc();
     assert!(
         p.is_file(),
-        "缺少随包 Pandoc：{}（先运行 bash scripts/fetch-export-deps.sh）",
+        "缺少随包 Pandoc：{}（先运行 cargo run -p xtask -- export-deps）",
         p.display()
     );
     check_pandoc(&p).expect("Pandoc 版本校验");
@@ -40,8 +40,8 @@ fn require_deps() -> PathBuf {
     // v0.11.0 把 `Noto Serif SC` 加进 `typst-template.typ` 的首选族名并加入 pins，
     // 而这里只断言无衬线一款——缺衬线时测试照常进入 PDF 编译，再以「未知字体族告警
     // 按失败处理」的形式炸在 compile_pdf 里，而不是这条可执行的前置提示。
-    let pins = fs::read_to_string(repo_root().join("scripts/export-pins.json"))
-        .expect("读取 scripts/export-pins.json");
+    let pins =
+        fs::read_to_string(repo_root().join("export-pins.json")).expect("读取 export-pins.json");
     let pins: serde_json::Value =
         serde_json::from_str(&pins).expect("export-pins.json 不是合法 JSON");
     let fonts = pins
@@ -56,7 +56,7 @@ fn require_deps() -> PathBuf {
         let path = repo_root().join("deps/fonts").join(name);
         assert!(
             path.is_file(),
-            "缺少随包字体 {name}：{}（先运行 bash scripts/fetch-export-deps.sh）",
+            "缺少随包字体 {name}：{}（先运行 cargo run -p xtask -- export-deps）",
             path.display()
         );
     }
@@ -360,7 +360,7 @@ fn golden_fixture_three_outputs() {
         let docx_text = docx_text_layer(&out_dir.join("fixture.docx"));
         fs::write(expected.join("fixture.docx.txt"), docx_text).unwrap();
         eprintln!(
-            "黄金三件套已更新：{}（PDF 文本层请跑 `bash scripts/accept-m3-export.sh --update`；人工复核后再提交）",
+            "黄金三件套已更新：{}（PDF 文本层请跑 `bash IRIS_UPDATE_GOLDEN=1 cargo test -p iris-core --test export_pipeline`；人工复核后再提交）",
             expected.display()
         );
         return;
@@ -428,10 +428,19 @@ fn golden_fixture_three_outputs() {
         "重复引用不得生成额外脚注：{real_footnotes}"
     );
 
-    // pdf 存在且 %PDF 头（文本层 diff 由 accept-m3-export.sh 用现场 PDF 做）
+    // PDF 断言（v0.12.21：文本层对拍已删除，[ADR-0055]；保留编译成功 / 非空 / 字体嵌入）
     let pdf = fs::read(out_dir.join("fixture.pdf")).unwrap();
     assert_eq!(&pdf[..4], b"%PDF");
     assert!(pdf.len() > 20_000, "PDF 过小：{}", pdf.len());
+    let pdf_text = String::from_utf8_lossy(&pdf);
+    assert!(
+        pdf_text.contains("/FontFile"),
+        "PDF 必须嵌入字体（/FontFile）——否则换机器会缺字形"
+    );
+    assert!(
+        pdf_text.contains("/ToUnicode"),
+        "PDF 必须带 ToUnicode 映射——否则文本层不可复制/检索"
+    );
 }
 
 fn unzip_entry(docx: &Path, entry: &str) -> String {
@@ -651,7 +660,11 @@ fn failure_injection_explicit() {
     }
     let err = check_pandoc(&fake).unwrap_err();
     assert_eq!(err.code(), "EXPORT_DEPENDENCY");
-    assert!(err.to_string().contains("fetch-export-deps.sh"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("cargo run -p xtask -- export-deps"),
+        "{err}"
+    );
     let missing = check_pandoc(&root.join("no-such-pandoc")).unwrap_err();
     assert_eq!(missing.code(), "EXPORT_DEPENDENCY");
 
@@ -768,7 +781,7 @@ fn asset_url_resolves_within_vault_only() {
 /// 显式运行：`cargo test --release -p iris-core --test export_pipeline perf_export_budget -- --ignored`。
 #[test]
 #[cfg(feature = "export-pdf")]
-#[ignore = "perf：显式运行（scripts/archive/perf-export.sh，v0.11.0 的 C24 归档已移入 archive/）"]
+#[ignore = "perf：显式运行（xtask perf，v0.11.0 的 C24 归档已移入 archive/）"]
 fn perf_export_budget() {
     require_deps();
     let root = temp_dir("perf");

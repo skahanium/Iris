@@ -126,14 +126,14 @@ describe("frontmatter 折叠", () => {
     }
   });
 
-  it("源码模式一律原文（无徽记）", () => {
+  it("frontmatter 折叠：源码模式一律原文（无徽记）", () => {
     const view = mount(DOC, { source: true });
     view.dispatch({ selection: { anchor: view.state.doc.length } });
     expect(view.dom.querySelector(".cm-fm-badge")).toBeNull();
     expect(view.dom.textContent ?? "").toContain("type: source");
   });
 
-  it("preserveRaw 一律原文", () => {
+  it("frontmatter 折叠：preserveRaw 一律原文", () => {
     const view = mount(DOC, { raw: true });
     view.dispatch({ selection: { anchor: view.state.doc.length } });
     expect(view.dom.querySelector(".cm-fm-badge")).toBeNull();

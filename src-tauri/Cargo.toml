@@ -29,7 +29,7 @@ tauri-build = { version = "2", features = [] }
 #
 # 用途：spec §4.1 的冷启动 / 常驻内存 / 输入 P95 三项此前只有 debug 口径（`perf-gui.sh`
 # 拒绝非 debug 档，因为钩子被 `cfg!(debug_assertions)` 硬门），而 spec 明确 release 才是
-# 判定口径。`scripts/perf-gui.sh` 以 `IRIS_PERF_PROFILE=release` 走本特性。
+# 判定口径。手动 GUI E1 验收（`perf-probe` 特性，见 spec §4.1） 以 `IRIS_PERF_PROFILE=release` 走本特性。
 #
 # 不得在发布构建里打开：它让 `IRIS_TEST_HOOK=1` 的进程能把 marker 写进 `IRIS_EVIDENCE_DIR`。
 perf-probe = []

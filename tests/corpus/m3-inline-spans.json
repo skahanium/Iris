@@ -1,6 +1,7 @@
 {
   "syntax_version": 3,
   "version": 1,
+  "case_count": 6,
   "comment": "P1/P2/D2 的源坐标与转义奇偶；源文本只用 ASCII，Rust 字节偏移与 JS UTF-16 偏移可直接对拍。",
   "cases": [
     {

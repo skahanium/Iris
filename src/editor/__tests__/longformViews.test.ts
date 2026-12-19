@@ -526,6 +526,7 @@ describe("S4 渲染：语料一致性（渲染侧）", () => {
   it("全量结构语料过渲染层（101 例）", async () => {
     const raw = await import("../../../tests/corpus/m3-dialect-structure.json?raw");
     const corpus = JSON.parse(raw.default as string) as {
+      case_count: number;
       cases: Array<{ name: string; source: string }>;
     };
     for (const c of corpus.cases) {
@@ -546,7 +547,7 @@ describe("S4 渲染：语料一致性（渲染侧）", () => {
       );
       view.destroy();
     }
-    expect(corpus.cases.length).toBe(101);
+    expect(corpus.cases.length).toBe(corpus.case_count);
   });
 
   for (const c of cases) {

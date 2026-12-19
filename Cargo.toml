@@ -1,9 +1,9 @@
 [workspace]
-members = ["crates/iris-core", "src-tauri"]
+members = ["crates/iris-core", "crates/xtask", "src-tauri"]
 resolver = "2"
 
 [workspace.package]
-version = "0.12.20"
+version = "0.12.21"
 edition = "2024"
 
 [workspace.dependencies]

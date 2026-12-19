@@ -140,10 +140,10 @@ fn matrix_symlinked_iris_degrades_without_writing_outside() {
 
 /// 磁盘满（模拟小卷）：保存失败、原文件不变、临时文件清理。
 /// 用 hdiutil 挂载 8MB 小卷验证；挂载在受限环境可能阻塞，故显式 opt-in。
-/// 验收记录见 docs/m0/results.md 与 scripts/disk-full-check.sh。
+/// 验收记录见 docs/m0/results.md 与 cargo test -p iris-core --test disk_full -- --ignored。
 #[cfg(target_os = "macos")]
 #[test]
-#[ignore = "需 hdiutil 挂载小卷；用 scripts/disk-full-check.sh 或 --ignored 显式运行"]
+#[ignore = "需 hdiutil 挂载小卷；用 cargo test -p iris-core --test disk_full -- --ignored 或 --ignored 显式运行"]
 fn matrix_disk_full_save_fails_and_cleans_temp() {
     use std::process::Command;
     let work = TempVault::new();

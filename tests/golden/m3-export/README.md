@@ -16,9 +16,7 @@ tests/golden/m3-export/
     fixture.docx        # docx 产物；文本层 + 结构断言
     fixture.docx.txt    # docx 文本层基线（document.xml + footnotes.xml）
     fixture.typst       # Typst 源；逐行 diff
-    fixture.pdf         # PDF 产物（参考；文本层基线见下）
-    fixture.pdf.txt     # PDF 文本层**人工复核记录**（由 accept 脚本 --update 生成；
-                        #   抽取依赖 pypdf 版本，**不是门禁判据**）
+    fixture.pdf         # PDF 产物（参考；版本锁定与编译由 export_pipeline 断言覆盖）
     fixture-view.typst     # 视图笔记 Typst 源；逐行 diff（export_pipeline::golden_view_note）
     fixture-view.docx      # 视图笔记 docx；文本层对拍
     fixture-view.docx.txt  # 视图笔记 docx 文本层；多行代码块在 docx 里是同段 <w:br/>，
@@ -26,7 +24,7 @@ tests/golden/m3-export/
   README.md             # 本文件
 ```
 
-- **性能基准文档**（3 万字 + 20 图）不入库：由 `perf_export_budget`（`scripts/perf-export.sh`）现场生成，
+- **性能基准文档**（3 万字 + 20 图）不入库：由 `perf_export_budget`（`xtask perf`）现场生成，
   图片取本目录 `assets/` 的真实尺寸资产，并覆盖 callout/交叉引用/脚注/mermaid/HTML 合并表分支。
 - mermaid 资源：fixture 的 mermaid 围栏在对拍时由 `res/mermaid.svg` 提交（CI 无 WebView 的降级理由）；
   key 为**裸源码内容哈希** `mm-<fnv1a64>`（与 `export_assets_get` 同口径），不是块地址。
@@ -38,17 +36,16 @@ tests/golden/m3-export/
 | `fixture.typst` | 现场生成 vs 入库基线逐行 diff（规范化行尾） | 零 diff |
 | `fixture.docx` | 现场生成 vs 入库 `fixture.docx.txt`（`document.xml` + `footnotes.xml` 去标签） | 文本层零 diff |
 | `fixture.docx` 结构 | Rust 断言：REF 域数量、书签名唯一、`gridSpan`/`vMerge`（含续格）、真实脚注条数 | 全部通过 |
-| `fixture.pdf` | `scripts/accept-m3-export.sh` 用**现场生成**的 `target/m3-golden/fixture.pdf` 与入库 `fixture.pdf` **各自抽文本后比对**（同一 pypdf，排除工具版本差异） | 归一空白后零 diff |
+| `fixture.pdf` | 由 `export_pipeline` 生成并断言非空 + 字体嵌入（[ADR-0055](../../../docs/decisions.md)） | 编译成功、非空、字体嵌入 |
 
 - 现场产物由 `golden_fixture_three_outputs` 写到 `<repo>/target/m3-golden/` 并打印 `GOLDEN_OUT_DIR=`；
   accept 脚本据此做真对拍（两侧必须有一侧是现场产物——**禁止**拿入库 PDF 与入库文本互相比对）。
-- 基线缺失即失败（不自愈）；pypdf 缺失以退出码 77 结束（SKIP，不计入通过）。
+- 基线缺失即失败（不自愈）。**PDF 文本层对拍已删除**（pypdf 与 `fixture.pdf.txt` 随 v0.12.21 清理，[ADR-0055](../../../docs/decisions.md)）；PDF 只保留编译成功 / 非空 / 字体嵌入的断言。
 - 人工抽检清单（S6 全量回归 + S7 增补）：图表题注与编号、交叉引用、callout（含内部交叉引用）、脚注页底与
   重复引用同号、公式、合并单元格（含纵向合并）、**合并表的 `Table:` 题注与 `<tbl:id>` label**、mermaid SVG、
   块锚点/剥离、跨文档展开、悬空占位、图片占位（无法解析时）。
 - 基线更新流程：`IRIS_UPDATE_GOLDEN=1 cargo test -p iris-core --test export_pipeline` 更新
-  `fixture.typst` / `fixture.docx` / `fixture.docx.txt`；再跑 `bash scripts/accept-m3-export.sh --update`
-  同步 `fixture.pdf` 并用现场 PDF 重算 `fixture.pdf.txt`；**人工复核后**一并提交（禁止无记录覆盖基线）。
+  `fixture.typst` / `fixture.docx` / `fixture.docx.txt`；**人工复核后**一并提交（禁止无记录覆盖基线）。
 
 ## v0.12.0 收口重拍与人工抽检记录（2026-12-13）
 
@@ -69,5 +66,4 @@ fixture 新增 `## 导出回归场景（v0.12.0 收口）` 一节，逐项覆盖
 
 - 表编号顺延（新增 `{#tbl:regress}` → 后续表号 +1，交叉引用同步），图编号同理；属解析层顺序计数的预期结果。
 - 裸链接由字面变为链接（v0.11.23 基线不转裸链接，debt A50 一直未兑现），属本版新能力面。
-- **未完成的抽检项**：本机缺 `pypdf`，`expected/fixture.pdf.txt` 未刷新、PDF 文本层未逐页抽检；
-  `expected/fixture.pdf` 已与现场 PDF 同步。基线机需补跑 `bash scripts/accept-m3-export.sh --update` 刷新文本层记录。
+- **PDF 文本层**：v0.12.21 起不再对拍（pypdf 与 `fixture.pdf.txt` 已删除，[ADR-0055](../../../docs/decisions.md)）；`expected/fixture.pdf` 由 `export_pipeline` 现场重生成并断言。

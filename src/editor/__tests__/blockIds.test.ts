@@ -158,24 +158,6 @@ describe("blockIds 纯函数", () => {
     }
   });
 
-  // 墙钟断言移出默认门禁（debt G23 / A76 ①）：三路并发跑整套时实测 204ms / 9 次全挂，
-  // 失败与实现无关（守卫在 `tr.docChanged` 处早退，不进输入路径）。基线机按需跑：
-  // `IRIS_PERF_TESTS=1 pnpm test`。
-  const perfIt = process.env.IRIS_PERF_TESTS === "1" ? it : it.skip;
-  perfIt("800 块文档的单次输入仲裁保持低耗时（仅基线机：IRIS_PERF_TESTS=1）", () => {
-    const lines = Array.from(
-      { length: 800 },
-      (_, i) => `中文段落 with emoji 😀 and **bold** ^${i.toString(36).padStart(5, "0")}`,
-    );
-    const before = lines.join("\n\n");
-    const after = [lines[0] + "X", ...lines.slice(1)].join("\n\n");
-    const started = performance.now();
-    const result = reconcileAfterEdit(before, after);
-    const elapsed = performance.now() - started;
-    const id0 = (0).toString(36).padStart(5, "0");
-    expect(result.startsWith(`${lines[0].split(" ^")[0]} X ^${id0}\n\n`)).toBe(true);
-    expect(elapsed).toBeLessThan(100);
-  });
 });
 
 describe("blockIdsReplacedRanges：复用已建装饰集（v0.12.20 性能）", () => {

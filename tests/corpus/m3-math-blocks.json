@@ -1,6 +1,7 @@
 {
   "syntax_version": 3,
   "version": 1,
+  "case_count": 23,
   "comment": "P7 公式块区间/块 ID（ASCII 源，Rust 字节偏移与 JS UTF-16 偏移可直接对拍）。",
   "cases": [
     {

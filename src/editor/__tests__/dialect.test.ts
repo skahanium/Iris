@@ -18,7 +18,7 @@ type CorpusCase = {
   expect: unknown;
 };
 
-const corpus = JSON.parse(corpusRaw) as { version: number; cases: CorpusCase[] };
+const corpus = JSON.parse(corpusRaw) as { version: number; case_count: number; cases: CorpusCase[] };
 
 /** TS 语义形状 → 与 Rust `dialect_shape` 相同的 snake_case JSON（对拍用）。 */
 function toShape(d: DialectStructure): unknown {
@@ -58,8 +58,8 @@ function toShape(d: DialectStructure): unknown {
 describe("dialect 语义镜像（铁律 6，与内核对拍 m3-dialect-structure.json）", () => {
   it("语料版本与规模", () => {
     expect(corpus.version).toBe(1);
-    // 例数精确锁定：语料缩水必须被拦（与 m3_corpus.rs 同值）
-    expect(corpus.cases.length).toBe(101);
+    // 例数精确锁定：语料缩水必须被拦（期望值来自语料自声明的 case_count，Rust 侧同源）。
+    expect(corpus.cases.length).toBe(corpus.case_count);
   });
 
   for (const c of corpus.cases) {

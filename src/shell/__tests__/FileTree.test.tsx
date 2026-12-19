@@ -73,12 +73,12 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     setup();
     // v0.9.0：库根不再是一行（它恒为「展开」且 caret 点了没反应）——一级文件夹直接是首行
     expect(screen.queryByRole("treeitem", { name: /vault/ })).toBeNull();
-    expect(screen.getByText("sub")).toBeTruthy();
+    screen.getByText("sub");
     expect(screen.getByText("sub").closest('[role="treeitem"]')?.getAttribute("aria-level")).toBe("1");
-    expect(screen.getByText("a")).toBeTruthy();
+    screen.getByText("a");
     // sub 默认展开 → 其下文件直接可见，无需先「选中文件夹」
-    expect(screen.getByText("x")).toBeTruthy();
-    expect(screen.getByText("png")).toBeTruthy();
+    screen.getByText("x");
+    screen.getByText("png");
   });
 
   it("entries 刷新保留用户折叠状态，首次异步清单仍默认展开一级", () => {
@@ -111,10 +111,10 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
 
   it("当前文件夹被删除后回退到根", () => {
     const { rerender } = setup();
-    expect(screen.getByText("x")).toBeTruthy();
+    screen.getByText("x");
     rerender({ entries: entries.filter((e) => !e.rel_path.startsWith("sub/")) });
     expect(screen.queryByText("x")).toBeNull();
-    expect(screen.getByText("a")).toBeTruthy();
+    screen.getByText("a");
   });
 
   it("点击 md 触发 onOpen；点击附件只显示路径，不打开", () => {
@@ -211,7 +211,7 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     expect(screen.queryByText("x")).toBeNull();
     fireEvent.click(screen.getByText("sub"));
     expect(sub.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("x")).toBeTruthy();
+    screen.getByText("x");
   });
 
   it("双击文件夹进入聚焦（只看该夹），再返回", () => {
@@ -232,19 +232,19 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
 
   it("空库显示空态", () => {
     setup({ entries: [] });
-    expect(screen.getByText("这个库里还没有笔记。")).toBeTruthy();
+    screen.getByText("这个库里还没有笔记。");
   });
 
   it("单窗格结构：库头 + 搜索入口 + 一棵树，无分隔条与第二工具栏", () => {
     setup({ folders: ["empty"] });
-    expect(screen.getByRole("button", { name: "搜索笔记与内容" })).toBeTruthy();
+    screen.getByRole("button", { name: "搜索笔记与内容" });
     // v0.11.19（ADR-0038）：行内筛选框已撤销——筛选语法并入统一搜索浮层
     expect(screen.queryByRole("searchbox")).toBeNull();
-    expect(screen.getByRole("tree", { name: "文件树" })).toBeTruthy();
+    screen.getByRole("tree", { name: "文件树" });
     expect(screen.queryByRole("toolbar", { name: "文件夹工具" })).toBeNull();
     expect(screen.queryByRole("toolbar", { name: "文件工具" })).toBeNull();
     expect(document.querySelector("[data-tree-divider]")).toBeNull();
-    expect(screen.getByText("empty")).toBeTruthy();
+    screen.getByText("empty");
   });
 
   it("全部折叠/展开与文件夹排序都在「更多」菜单里", () => {
@@ -258,7 +258,7 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     expect(sub.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "排序与更多" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "文件夹 条目数 多→少" }));
-    expect(screen.getByText("sub")).toBeTruthy();
+    screen.getByText("sub");
   });
 
   it("文件排序可达：菜单里选「文件 名称 A→Z」后文件行按名称排（v0.9.0 S9 修死控件）", () => {
@@ -342,7 +342,7 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     expect(screen.queryByText("x")).toBeNull();
     fireEvent.keyDown(tree, { key: "ArrowRight" });
     expect(sub.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("x")).toBeTruthy();
+    screen.getByText("x");
   });
 
   it("嵌套：展开文件夹即见其下文件，折叠后隐藏", () => {
@@ -354,12 +354,12 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
       folders: ["sub/deep"],
     });
     // 默认展开一级：sub 展开 → 其下文件与子文件夹可见
-    expect(screen.getByText("x")).toBeTruthy();
-    expect(screen.getByText("deep")).toBeTruthy();
+    screen.getByText("x");
+    screen.getByText("deep");
     // deep 默认折叠 → 其下文件不可见
     expect(screen.queryByText("y")).toBeNull();
     fireEvent.click(screen.getByText("deep"));
-    expect(screen.getByText("y")).toBeTruthy();
+    screen.getByText("y");
   });
 
   it("新建笔记使用当前文件夹；新建文件夹走回调", async () => {
@@ -411,15 +411,15 @@ describe("FileTree 单窗格递归树（v0.9.0）", () => {
     cleanup();
     localStorage.setItem("iris.fileTree.v2", JSON.stringify({ schema: 2, expanded: 42 }));
     setup({ vaultRoot: "v2", folders: ["sub/child"] });
-    expect(screen.getByText("sub")).toBeTruthy();
+    screen.getByText("sub");
   });
 
   it("扫描警告可展开查看，并显示中文类别", () => {
     setup({ warnings });
-    expect(screen.getByText("扫描警告（1）")).toBeTruthy();
+    screen.getByText("扫描警告（1）");
     fireEvent.click(screen.getByText("扫描警告（1）"));
-    expect(screen.getByText("大小写冲突")).toBeTruthy();
-    expect(screen.getByText("A.md")).toBeTruthy();
+    screen.getByText("大小写冲突");
+    screen.getByText("A.md");
   });
 });
 

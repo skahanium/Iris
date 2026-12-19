@@ -40,8 +40,8 @@ function applyOps(grid: Grid, ops: NonNullable<CorpusCase["ops"]>): Grid {
 describe("表格语料：m3-table-roundtrip 双侧共享期望", () => {
   it("逐例对拍（含升格/降格变换与坏表容错）", async () => {
     const raw = await import("../../../tests/corpus/m3-table-roundtrip.json?raw");
-    const corpus = JSON.parse(raw.default as string) as { cases: CorpusCase[] };
-    expect(corpus.cases.length).toBe(8);
+    const corpus = JSON.parse(raw.default as string) as { case_count: number; cases: CorpusCase[] };
+    expect(corpus.cases.length).toBe(corpus.case_count);
     for (const c of corpus.cases) {
       if (c.kind === "grid") {
         const shape = toGridShape(parseHtml(c.html!));

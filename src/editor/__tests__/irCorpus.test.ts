@@ -89,7 +89,13 @@ describe("编辑器 IR · 双侧语料", () => {
     expect(fixture.version).toBe(1);
     expect(fixture.syntax_version).toBe(3);
     expect(fixture.cases.map((c) => c.name)).toEqual(cases.map((c) => c.name));
-    expect(new Set(cases.map((c) => c.construct)).size).toBe(42);
+    // 构造集合精确锁定：语料声明的 construct 必须与 Rust 生成的 IR 快照里出现的
+    // 构造 id 集合一致（注册表规模由 Rust 侧 syntax_registry 测试锁定），不再抄数字。
+    const declared = new Set(cases.map((c) => c.construct));
+    const produced = new Set(
+      fixture.cases.flatMap((c) => c.syntax.constructs.map((x) => x.id as string)),
+    );
+    expect([...declared].sort()).toEqual([...produced].sort());
 
     for (const c of cases) {
       const entry = fixture.cases.find((x) => x.name === c.name);

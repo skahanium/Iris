@@ -35,14 +35,13 @@ cargo test --workspace   # 内核测试 + 生成 TS 绑定（src/ipc/bindings/�
 pnpm tauri dev      # 启动应用
 ```
 
-一条命令跑完全部检查（与 CI 同序）：
+门禁入口是 `xtask`（`crates/xtask`，取代旧 `scripts/` 门禁；[ADR-0054](docs/decisions.md)）：
 
 ```bash
-cargo fmt --check \
-  && cargo clippy --all-targets -- -D warnings \
-  && cargo test --workspace \
-  && pnpm install --frozen-lockfile \
-  && pnpm typecheck && pnpm lint && pnpm test \
-  && bash scripts/check-boundaries.sh --self-test \
-  && bash scripts/check-boundaries.sh
+cargo run -p xtask -- gates --tier commit     # 机械检查（脏树可跑）
+cargo run -p xtask -- gates --tier behavior   # 编译 / 测试 / 黄金样例对拍
+cargo run -p xtask -- gates --tier release    # commit ∪ behavior ∪ 视觉回归（缺省；拒脏树）
 ```
+
+常用子命令：`version-check` · `boundaries` · `doc-check` · `design-check` · `export-deps` · `perf` · `scale` · `gen-vault` · `verify-merge`。
+`scripts/` 下只保留视觉回归（`scripts/visual-regression*.mjs`，唯一非 Rust 工具，不进 CI）。

@@ -67,10 +67,10 @@ afterEach(cleanup);
 describe("BacklinksPanel", () => {
   it("按来源分组，显示上下文与当前块朱砂线，悬空保留快照", () => {
     const { container } = renderPanel();
-    expect(screen.getByText("文献")).toBeTruthy();
-    expect(screen.getByText("悬空源")).toBeTruthy();
-    expect(screen.getByText("［历史快照］")).toBeTruthy();
-    expect(screen.getByText(/目标已删除/)).toBeTruthy();
+    screen.getByText("文献");
+    screen.getByText("悬空源");
+    screen.getByText("［历史快照］");
+    screen.getByText(/目标已删除/);
 
     const current = screen.getByRole("button", { name: /跳转到 文献/ });
     expect(current.getAttribute("data-current")).toBe("true");
@@ -96,7 +96,7 @@ describe("BacklinksPanel", () => {
       items: [],
       state: { kind: "ready" },
     });
-    expect(screen.getByText("还没有反向链接。")).toBeTruthy();
+    screen.getByText("还没有反向链接。");
 
     rerender(
       <BacklinksPanel
@@ -135,9 +135,9 @@ describe("BacklinksPanel", () => {
     fireEvent.click(screen.getByRole("tab", { name: "反链" }));
     expect(onTab).toHaveBeenCalledWith("backlinks");
     fireEvent.click(screen.getByRole("tab", { name: "大纲" }));
-    expect(screen.getByText("一")).toBeTruthy();
-    expect(screen.getByText("1.1")).toBeTruthy();
-    expect(screen.getByText("1.2")).toBeTruthy();
+    screen.getByText("一");
+    screen.getByText("1.1");
+    screen.getByText("1.2");
     // 光标 12 落在 1.1 区间 → 高亮 1.1
     const current = screen.getByText("1.1").getAttribute("data-current");
     expect(current).toBe("true");
@@ -163,10 +163,10 @@ describe("BacklinksPanel", () => {
     fireEvent.click(screen.getAllByTitle("折叠")[0]);
     expect(screen.queryByText("1.1")).toBeNull();
     expect(screen.queryByText("1.1.1")).toBeNull();
-    expect(screen.getByText("二")).toBeTruthy();
+    screen.getByText("二");
     fireEvent.click(screen.getByTitle("展开"));
-    expect(screen.getByText("1.1")).toBeTruthy();
-    expect(screen.getByText("1.1.1")).toBeTruthy();
+    screen.getByText("1.1");
+    screen.getByText("1.1.1");
   });
 
   it("换文档重置折叠状态（地址跨文档不通用）", () => {
@@ -201,12 +201,12 @@ describe("BacklinksPanel", () => {
         onGoToOutline={vi.fn()}
       />,
     );
-    expect(screen.getByText("1.1")).toBeTruthy();
+    screen.getByText("1.1");
   });
 
   it("大纲空态与错误态", () => {
     const { rerender } = renderPanel({ tab: "outline", outlineItems: [], outlineState: ready });
-    expect(screen.getByText("这篇文档还没有标题。")).toBeTruthy();
+    screen.getByText("这篇文档还没有标题。");
 
     rerender(
       <BacklinksPanel

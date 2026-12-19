@@ -22,12 +22,12 @@ describe("PathDialog", () => {
     );
     const input = screen.getByLabelText("新文件名") as HTMLInputElement;
     expect(input.value).toBe("a.md");
-    expect(screen.getByText("名称非法")).toBeTruthy();
+    screen.getByText("名称非法");
     fireEvent.change(input, { target: { value: "b.md" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith("b.md"));
     // 对话框仍显示（父组件决定关闭）
-    expect(screen.getByLabelText("新文件名")).toBeTruthy();
+    screen.getByLabelText("新文件名");
   });
 
   it("提交成功后由父组件卸载，不自行关闭", async () => {

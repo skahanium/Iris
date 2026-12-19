@@ -57,7 +57,7 @@
 | `event` | 内核事件定义、事件汇、`SelfWriteLog` 自写登记 | 不含业务逻辑 |
 | `commands` | 命令注册表、`when` 校验、命令分发 | 不含业务逻辑 |
 
-> 表与 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单一一对应（19 个模块，M3 S2 增 `export`，v0.12.0 增 `syntax`）。历史表中的 `identity` / `query` 两个模块名**在代码中不存在**：块身份逻辑落在 `parser`（地址/ID 落点）与 `index`（唯一性），DSL 落在 `view`。v0.4.1 修订本表以消除「按表找模块」的误导；`export` 为 M3 S2 新增（此前注记的「导出管线尚未实现」已兑现）。
+> 表与 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单一一对应（19 个模块）。
 
 **文件系统职责**：`path` 是身份与路径安全的单一入口；`write` 只接受文档路径并负责元数据，不负责扫描；`vault` / `index` 只读文件系统，不调用写入层，也不清理临时文件。`.iris/` 临时文件的清理只在 `Session::open_vault_impl` 触发一次，且清理对象必须可丢弃。
 
@@ -68,15 +68,12 @@
 3. **可复用**：未来的移动端、CLI、插件运行时都只依赖内核。
 4. **决策可逆**：选型错了，换外层比换数据模型便宜得多。
 
-**内核不变量**：见 [spec.md](spec.md) §1（I1–I14）。内核每次**行为层**（`gates.sh --tier behavior`）都跑完整语料回归——提交层只跑机械检查（铁律 10；本句与铁律 10 的口径冲突由 [ADR-0032](decisions.md) 裁定）。
+**内核不变量**：见 [spec.md](spec.md) §1（I1–I14）。内核每次**行为层**（`cargo run -p xtask -- gates --tier behavior`）都跑完整语料回归——提交层只跑机械检查（铁律 10）。
 
 ## 3. 外壳
 
 - **UI 结构**：shell（树、面板、⌘K、状态栏）/ editor（CM6 + 装饰层 + 组件）/ views（表格、看板）/ properties（属性编辑）。
-- **共享组件层（v0.6.0 新增，`src/shell/components/`）**：只收编**已有多处使用**的抽象，不做「第二套设计系统」——组件只收编 token 与语义，不新增视觉语言。
-  - 当前唯一候选是 `<Button>`：实测 **80 个 `<button>` 实例**、**30 个（文件, class）按钮样式组合 / 27 个去重 class 名**，其中 **16 个实例连 `className` 都没有**（靠 `.actions button` 之类父选择器）。组件须提供 `variant`（primary / secondary / danger / ghost）/ `size` / `icon`，样式走 CSS Modules + 「砚」token。
-  - **准入判据**（§6 复杂度预算第 6 条「每个抽象至少两处使用才允许引入」）：`<Tooltip>` 全仓**零**使用点 → 不引入；`<Menu>` 只有 **2 个文件**用 `role="menu"`、键盘支持成熟度差异大 → 留 M4。
-  - **边界**：CM6 装饰层内的按钮类（`.cm-fn-marker` / `.cm-fn-end-num` / `.cm-crossref`）**不在组件层范围**——它们由装饰层自己管，热区规则仍按 [ADR-0023](decisions.md) 的「已知图标按钮清单」判。
+- **共享组件层（`src/shell/components/`）**：只收编**已有多处使用**的抽象（§6 第 6 条），不做「第二套设计系统」。`<Button>` 提供 `variant`（primary / secondary / danger / ghost）/ `size` / `icon`，样式走 CSS Modules + 「砚」token。**边界**：CM6 装饰层内的按钮类（`.cm-fn-marker` / `.cm-fn-end-num` / `.cm-crossref`）不在组件层范围——热区规则按 [ADR-0023](decisions.md) 的「已知图标按钮清单」判。
 - **状态**：界面状态用轻量 store；文档状态只在 CM6 内；不复制第二份文档真相。
 - **CM6 装饰层**（工作量集中地）：
   - 标记显隐：按语法节点计算 decoration range，光标进入时展开。
@@ -156,7 +153,7 @@ sequenceDiagram
 
 ## 6. 复杂度预算（单人可维护）
 
-1. 内核模块数以 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单为准，当前 19 个；新增模块须先在 §2 表登记并说明为何不能并入既有模块（历史条款「≤ 10」在写下时即已被违反，v0.4.1 改为可执行判据：新增模块必须登记 + 给出不可合并的理由）。
+1. 内核模块数以 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单为准，当前 19 个；新增模块须先在 §2 表登记并说明为何不能并入既有模块（新增模块必须先在 §2 表登记 + 给出不可合并的理由）。
 2. 不引入 DI 框架、事件框架、状态框架带来的大抽象。
 3. 派生数据只做"重建"，不做迁移。
 4. 两种语言之间只有一个契约（IPC schema）。
@@ -164,22 +161,13 @@ sequenceDiagram
 6. 每个抽象至少两处使用才允许引入。
 7. 依赖最小化：能不引就不引；引入即锁定版本。
 
-### 6.1 并发原语豁免（v0.11.10）
+### 6.1 并发原语豁免
 
 第 6 条「每个抽象至少两处使用才允许引入」与第 2 条「不引入大抽象」**不适用于并发原语**
 （线程池 / 读写锁 / 分批事务）。理由：
 
-- 它们**替换的是一把全局锁，不是增加一层抽象**。v0.11.9 之前 25 处 `session.lock()`、
-  28 个 command 全串行；并发原语把这个「一把锁」拆成「锁内只取 handle、重活放锁外」，
-  是减法。
-- spec §4.1 的 20k 规模预算（2 万篇 / 500MB）**要求**并发：单线程建索引实测 99.35s
-  （v0.11.7 基线），v0.11.8 的索引调优降到 72.39s。按第 6 条字面判据，线程池会因
-  「只有一处使用」被拒——那会让克制原则挡住性能工作，与 §6「单人可维护」的初衷相反。
-  **注意**：并行 parse 把 v0.11.10 带到 51.3s，而本条原写的「压到 20–30s」经实测**不成立**——
-  剩余成本是 FTS5 trigram 逐块插入（20k 语料约 2.18 亿条 posting），与 parse 无关：
-  带 FTS 49.8s / 去 FTS 17.0s / 末尾 `VALUES('rebuild')` 批量构建 28.7s，即**下限 ≈45.7s**。
-  并发的正当性来自「去掉单线程这一段」，不是来自一个达不到的目标。
-- 第 7 条「依赖最小化」仍然生效：`rayon` 是唯一新增依赖，版本锁定，且**不是插件能力**
+- 它们**替换的是一把全局锁，不是增加一层抽象**（锁内只取 handle、重活放锁外），是减法。
+- spec §4.1 的 20k 规模预算**要求**并发；`rayon` 是唯一新增依赖，版本锁定，且**不是插件能力**
   （S12「零插件可完整运行」不受影响）。
 
 **判据**：引入并发原语须在 §6 记一行说明它替换了什么锁；不得用它包装已经够用的同步代码。
@@ -205,18 +193,11 @@ sequenceDiagram
 | S11 | 宿主 API 全异步、带超时、可取消；长任务不得阻塞内核与 UI | 同步 API 将来无法在沙箱里限流，且会卡死界面 | API 风格从第一天定死 |
 | S12 | 零插件可完整运行；插件启用在 `iris.yaml` 可审计；提供"安全模式"（禁用全部插件启动） | 插件永远是可选的；故障时用户能自救 | 启停状态落在 vault 配置 |
 
-**S11 尚未落地（v0.11.13 订正）**：本表 S11 的「现在的最小成本」一栏写「API 风格从第一天定死」，
-但**内核 API 至今是全同步的**——`Session` 50 个公开方法、0 个 `async fn`。v0.11.9 的锁分层
-（`read_parts` / `long_op_parts` / 23 个锁外自由函数 / `index.rebuild` 与 `index.verify` 走
-`LONG_OPS` 旁路）是**朝 S11 走的前置，不是 S11 本身**：它让只读路径与长任务不再阻塞 UI，但
-没有异步 API、没有超时、没有取消点。`commands.rs` 的 `cancelable` 字段因此继续**不承诺**
-不存在的取消点。真正的异步 API + 超时 + 取消需单独评估，不在本轮序列内。
-
-**M5.5 进展（2026-12-15）**：v0.12.11 拟按 [ADR-0049](decisions.md) 把长任务执行元数据化（`CommandDescriptor` 的 `long_running`），把 `export.*`、`index.rebuild` 与开库对账移出 session 锁的持有范围；仍不承诺完整异步/取消，`cancelable` 保持诚实 `false`。锁边界与 S11 的差距以 ADR-0049 为准。
+**S11 尚未落地**：内核 API 至今是全同步的（`Session` 50 个公开方法、0 个 `async fn`）。[ADR-0049](decisions.md) 的 `CommandDescriptor.long_running` 只把 `export.*`、`index.rebuild` 与开库对账移出 session 锁的持有范围，没有异步 API、超时或取消点，`cancelable` 字段继续诚实为 `false`。真正的异步 API + 超时 + 取消需单独评估。
 
 **现在明确不做**：插件运行时与沙箱、官方市场、签名与自动更新、插件 UI 框架、热重载。触发条件见 §7.2。
 
-**防线靠工具，不靠自觉**：CI 中加依赖规则——UI 层禁止导入文件系统/网络模块；功能代码不得直接调用 IPC，只能经命令注册表；编辑区不得缓存第二份文档真相。违反即构建失败。这些断言由 `scripts/check-boundaries.sh` 机械执行：R1 IPC 入口、R2/R3 禁用 API、R4 平台 API 入口白名单、R5 内核零网络、R6 跨层 import 登记（只加断言不拆，debt C4）、**R7 语法识别单入口**（v0.49 / spec §2.7.2 I11；ADR-0048，v0.12.8 换代：生产代码只允许唯一 TS IR 构建器 `editor/ir.ts` 解析原文；旧装饰层 10 文件仅作为冻结白名单暂存，只减不增，v0.12.9 清零；测试文件豁免）。
+**防线靠工具，不靠自觉**：CI 中加依赖规则——UI 层禁止导入文件系统/网络模块；功能代码不得直接调用 IPC，只能经命令注册表；编辑区不得缓存第二份文档真相。违反即构建失败。这些断言由 `xtask boundaries` 机械执行：R1 IPC 入口、R2/R3 禁用 API、R4 平台 API 入口白名单、R5 内核零网络、R6 跨层 import 登记（只加断言不拆，debt C4）、**R7 语法识别单入口**（v0.49 / spec §2.7.2 I11；ADR-0048，v0.12.8 换代：生产代码只允许唯一 TS IR 构建器 `editor/ir.ts` 解析原文；旧装饰层 10 文件仅作为冻结白名单暂存，只减不增，v0.12.9 清零；测试文件豁免）。
 
 ### 7.2 缺口表
 
@@ -238,7 +219,6 @@ sequenceDiagram
 | 写入协调（单写者 / 原子交换） | 单进程 `Session` 互斥 + `expectedHash` + 提交前复检 | 插件写入、多窗口/多 vault、共享 vault 或真实竞态报告 | 单实例锁 → 跨进程 advisory lock / 平台原子交换；**不把文档真相迁入数据库** | M–L |
 | 持久化审计 | `Actor::label` + `tracing` 的 write 事件（stderr） | 需要事后追查或插件 actor 归因 | 滚动 JSONL 到 app 日志目录（非 vault），保留期可配；后续升级为结构化 AuditEvent | S–M |
 | 编辑器 ↔ 内核块边界对拍（铁律 6 缺口） | 共享 R1 事务语料 `tests/corpus/block-id-transactions.json` 已含 trailer 类用例（v0.4.1 起 35 例，M3 S1 补至 39 例两侧全绿） | **已完成**（v0.11.4） | `scanBlocks()` 用 Lezer `prevSibling` + 与 `parser.rs:544-593` 同构的四条判据（前一块是 trailer 块且尚无 block_id / 行首无缩进 / 块间只有空白 / 整段 `^id`）跳过 trailer 段落，覆盖 Code·Math·Table·Html·Footnote 五类；语料新增 `trailer_paragraph_removed` 字段，两侧各断言一次。**v0.11.2 的实现用扁平 `prevSiblingName` 跟踪「DFS 先序上一个进入的节点」，5 类里只有 HTML 会触发，却已记为已完成** | — |
-| `dialect` 只读模式（spec §2.7 已知偏差） | **M3 S1 关闭，自检修复二轮补 fail-closed**：`dialect` 键存在但无法解析为整数时按未知方言只读 + 告警（`tests/dialect_readonly.rs` 7 例） | — | — | 已关闭 |
 | frontmatter `note_ref` 随 rename 改链（spec §2.4 契约缺口） | **M3 S1 已关闭**：`rename.rs` 改写 `note_ref`/`note_refs`（canonical 化失败时退化为逐项定点替换）+ 反链三处取数；自检修复补「候选无法改写时显式记 failed」 | 悬空 note_ref 的展示出口 | `links_for_source` 并入 note_ref 出链并按目标存在性置 `Dangling` | S |
 | BOM 保留策略（spec §3.1 未定） | 读取时剥离 BOM，写回不恢复 | 出现带 BOM 的 vault（Windows 记事本 / Excel 导出） | `DocContent` 增 `had_bom`，写回时前置；spec §3.1 明确「保留」或「首次保存提示剥离」 | S |
 | 落盘保证（macOS `fsync` ≠ `F_FULLFSYNC`） | `sync_all` + 父目录 `sync_all`；`kill -9` 无半截文件已验证 | 断电级数据安全诉求 | `cfg(target_os="macos")` 下用 `fcntl(fd, F_FULLFSYNC)`；watcher 的 `with_follow_symlinks(false)` 在 macOS 后端不生效，需在 `process_batch` 的 `symlink_metadata` 分支补测试 | S–M |
@@ -246,7 +226,6 @@ sequenceDiagram
 | 大库渲染（FileTree / 表格无虚拟化） | 20k 文件下每次光标移动 O(n) 重建树 | M4 性能发布门 | 虚拟化 + `entries` 身份稳定化（`useMemo`）；**FileTree 已完成**（v0.11.2：per-row 引导线 + 窗口化 + scrollIntoView），**表格已完成**（v0.11.3：`<tbody>` spacer `<tr>` 窗口化），**BoardPane 已完成**（v0.11.3：`content-visibility: auto` 浏览器原生虚拟化） | — |
 | 前端每击键多次全文档解析 | 见 [debt.md](debt.md) G17（v0.12.6 仍为多入口全量 parse/物化） | 3 万字文档的 16ms 帧预算 | **M5.5 B2（v0.12.9）**：编辑器只读 IR 单入口 + 性能断言；细节以 debt G17 与 `docs/m5/plan.md` 为准（阶段收口后按规则 8 删除，历史按 `git show <commit>:<path>` 检出） | M |
 | ⌘P 在 20k 候选下的 fuzzy 耗时 | 每次调用 `new Intl.Segmenter`（实测 20k 约 200ms/击键） | 大库 dogfood | 模块级 Segmenter + 防抖 + 候选截断 | S–M |
-| 导出管线（铁律 8 零基础设施） | **M3 S2 已落地**：pin 文件 + 黄金样例三件套 + `accept-m3-export.sh`；自检修复补 bundle 随包、vault 边界、图片预物化与告警即失败；**S7 收口**：黄金对拍已入 CI/nightly（`ci.yml` / `nightly.yml`；v0.9.1 起 CI 侧按变更集路由，仅当触及行为层契约时执行，见 [ADR-0032](decisions.md)），S7 补「表题注 + HTML 合并表」与真实报告 DoD 回归 | 依赖升级 / 模板漂移 | 升级必须重跑三件套（README 流程） | 已关闭 |
 | 表格单元格内公式 | 编辑器表格组件按纯文本显示 `$…$` 源码（S5 明确「不做公式单元格」）；导出映射正确 | 真实写作需要表内公式渲染 | 单元格 Markdown 子集（需三形态）——已入 spec §2.7.1（v0.43），v0.7.1 收口实现（子集外构造原文 + 提示、公式按语法树判定） | M |
 | mermaid 深色主题导出 | 导出 SVG 使用当前应用主题；浅色 PDF 下的深色主题对比度未验证 | M4 深色收口 | 导出固定浅色主题或按目标纸张重映射 token | S |
 | 视图行集静态导出 | `iris` 块导出为代码块 + 说明文字（spec §2.8 / ADR-0018） | 用户要「把视图当表格交出去」 | 导出时按 `view_query` 渲染静态表 | M |
@@ -254,12 +233,10 @@ sequenceDiagram
 | 无头 / CLI 导出 | 当前仅应用内导出（R9：mermaid 依赖 WebView） | 需要脚本化批量导出 | 自带 mermaid 渲染器或预渲染通道 | M |
 | 两侧镜像未覆盖边界（M3 自检二轮后残余） | 语料 **94 例**双侧对拍；HTML 块（类型 1–7）/ 多反引号行内代码 / 引用块内列表续行 / 图片 src 括号 / 引用块内 Setext / BOM 契约均已收口。**仍未对齐**：跨行代码片段（TS 按行掩码，会多识别）、图片 title 内的 `)`、脚注定义标记后的 HTML 块、引用深度变深时类型 7 的段落判定 | 上述边界在真实文档里出现编号漂移 | 段落感知的文档级掩码 + destination 扫描器重写（风险高于收益，先观察） | S–M |
 | 长文装饰层区间重扫（R4 趋势） | 区间识别缓存进 StateField，仅 doc 变更重算；但 doc 变更仍是全文档重扫 | 公式内编辑口径 widget 开销 16.7%（超 R4 的 10% 回归线；硬门槛 50ms 仍 PASS，实测 p95 21ms）——**v0.11.7 订正：该 PASS 是在旧夹具（1 个文件 / 24k 字符 / 零公式零表格）上得到的，与预算口径「3 万字、含公式表格」不符**；新夹具见 `scripts/gen-vault.mjs` | 3 万字以上文档的公式内编辑成为瓶颈 | 按 `tr.changes` 做区间增量重算（只重扫受影响行区间）；M3c 标记显隐层不得破此约束 | M |
-| note_ref 状态变更通知 | **自检修复二轮已关闭**：`index_file` / `remove_file` 显式补集 note_ref 来源与目标文档并入 `links.changed`（`note_ref_links.rs` 8 例） | — | — | 已关闭 |
 | PDF 标题页与文档元数据 | **自检修复二轮已关闭**：PDF 标题块 + `#set document(title/author/date)`；docx 侧 `authors`→`author` 对齐 Pandoc 的 Title/Author 段 | 需要更完整的封面（机构/摘要页） | 模板扩封面样式 | S |
-| release 长文输入延迟待补测 | M3 的长文延迟证据是 **debug** 口径（`longform-input-latency-s7.txt` 自述「与 spec §4.1 的 release 口径存在偏差，数字仅作对照」），却仍记 `hard_gate_50ms=PASS` | **v0.11.7 已打通 release 口径**：`src-tauri/Cargo.toml` 加 `perf-probe` 特性，`ipc.rs::test_hook_enabled` 改为 `(cfg!(debug_assertions) \|\| cfg!(feature = "perf-probe")) && env`——默认 release 仍零钩子，`scripts/perf-gui.sh` 以 `IRIS_PERF_PROFILE=release` 走该特性；`scripts/perf-release-blackbox.sh` 已从 `scripts/archive/` 移回（零钩子 release 的外部 AX/CGEvent 交叉验证） | 补 release 实测后重判 | S |
+| release 长文输入延迟待补测 | M3 的长文延迟证据是 **debug** 口径（`longform-input-latency-s7.txt` 自述「与 spec §4.1 的 release 口径存在偏差，数字仅作对照」），却仍记 `hard_gate_50ms=PASS` | **v0.11.7 已打通 release 口径**：`src-tauri/Cargo.toml` 加 `perf-probe` 特性，`ipc.rs::test_hook_enabled` 改为 `(cfg!(debug_assertions) \|\| cfg!(feature = "perf-probe")) && env`——默认 release 仍零钩子，`perf-gui.sh` 以 `IRIS_PERF_PROFILE=release` 走该特性；`perf-release-blackbox.sh` 已从 `scripts/archive/` 移回（零钩子 release 的外部 AX/CGEvent 交叉验证） | 补 release 实测后重判 | S |
 | PDF 中 mermaid 标签字号偏小 | 导出侧把 foreignObject 改写为 `text/tspan`（`sanitizeMermaidSvgForExport`，硬编码 `font = 13`），字号随整图缩放 | 真实报告里图内文字偏小 | 字号改走 token / 按图宽换算 | S |
 | 页边注长内容越出槽宽 | 页边注固定 116px 宽（屏 9），长脚注 / 长 URL 不换行会溢出；`isNarrow()` 只看窗口 ≤880px，**不检查编辑器右侧是否还有 116px 空间** | 窄窗口 + 侧栏打开时页边注被裁 | 加「槽宽不足 → 退化为文末注」判据（`s4-longform-render.md:82` 曾声称已做，实际未实现） | S |
-| pypdf CJK / Noto VF BaseFont | 黄金样例的 PDF 文本层抽取依赖 pypdf 版本（ci.yml 固定 7.2.0）；CJK 与可变字体的 BaseFont 抽取口径未冻结 | 升级 pypdf 后 `.txt` 基线漂移 | 冻结抽取口径或改用 PDF-vs-PDF 对拍（已改）+ 记录版本 | S |
 | 协作 | **明确不做** | 永不（除非另立产品） | 需重审数据模型 | XL |
 
 > “事务型存储”在本项目中只允许指**写入协调或恢复日志**（且必须可丢弃）；把文档正文迁入数据库会违反公理 2 与 spec I1–I3，已由 [decisions.md](decisions.md) ADR-0003 排除。
@@ -270,9 +247,9 @@ sequenceDiagram
   - 内核：语料 golden tests（输入 → 期望块/链接/属性 JSON）、索引重建一致性、kill -9 写入恢复、property-based 的文件事件乱序。
   - 外壳：Playwright 冒烟（打开/编辑/保存/引用/视图）+ 关键界面截图基线。
   - 导出：固定文档 → docx/pdf 快照对比（人工抽检 + 文本层 diff）。
-- **性能**：`crates/iris-core/benches/` 固定脚本；每次发布记录全部预算数值；回归 >10% 阻断。
-- **构建**：GitHub Actions；**当前只有 `macos-latest`（arm64）单矩阵**（`ci.yml` / `nightly.yml`），windows-latest x64 矩阵随 Windows 真机验收加入（未立项）；Linux 不承诺。
-- **门禁输出**：门禁原始输出必须落盘为证据文件（`docs/<阶段>/evidence/<版本>/gates.txt`），验收档案只引用该文件，不手抄数字（v0.4.0 的 fmt/clippy 记录与实测不符即由此产生）。
+- **性能**：`xtask perf`（2k）/ `xtask scale`（20k）跑 `crates/iris-core/benches/` 与 `#[ignore]` 预算测试；回归 >10% 阻断。
+- **构建**：GitHub Actions；**当前只有 `macos-latest`（arm64）单矩阵**（`ci.yml` 三 job：commit / behavior / heavy），windows-latest x64 矩阵随 Windows 真机验收加入（未立项）；Linux 不承诺。
+- **门禁输出**：`xtask gates --tier behavior` 把原始输出写到 `target/iris-evidence/behavior-<tree>.txt`（gitignore，不入库）；合入前用 `xtask verify-merge` 校验当前 tree 的证据为全绿。
 - **签名**：macOS 签名与公证；Windows 暂不签名，安装说明标注 SmartScreen 提示。
 - **更新**：无自动更新（离线原则）；手动下载覆盖。
 - **依赖**：Pandoc 随包分发；Pandoc 与 Typst crate 均锁定版本；字体随包（OFL；清单与分发口径见 [spec.md](spec.md) §2.8，屏内消费见 §3.5「字体栈」）；供应链最小化。

@@ -1,0 +1,12 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+description = "Iris 仓库门禁与工具（唯一 Rust 入口；无第三方网络依赖）"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex = "1"
+sha2 = "0.10"
+walkdir = "2"

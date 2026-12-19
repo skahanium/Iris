@@ -56,7 +56,12 @@ fn m3_dialect_corpus_covers_checklist_with_all_forms() {
     );
 
     let cases = raw["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 19, "三形态语料例数（缩水必须被拦）");
+    let expected = raw["case_count"].as_u64().expect("语料必须声明 case_count");
+    assert_eq!(
+        cases.len() as u64,
+        expected,
+        "三形态语料例数（缩水必须被拦）"
+    );
 
     let mut covered = std::collections::BTreeSet::new();
     for case in cases {
@@ -221,8 +226,9 @@ fn m3_dialect_structure_corpus_matches() {
     let mut raw: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     let update = std::env::var("IRIS_UPDATE_CORPUS").is_ok();
+    let expected = raw["case_count"].as_u64().expect("语料必须声明 case_count");
     let cases = raw["cases"].as_array_mut().unwrap();
-    assert_eq!(cases.len(), 101, "结构语料例数（缩水必须被拦）");
+    assert_eq!(cases.len() as u64, expected, "结构语料例数（缩水必须被拦）");
     for case in cases.iter_mut() {
         let name = case["name"].as_str().unwrap().to_string();
         let source = case["source"].as_str().unwrap().to_string();

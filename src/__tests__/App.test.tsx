@@ -799,7 +799,7 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.click(screen.getByText("覆盖"));
 
     await waitFor(() => expect(h.readDoc).toHaveBeenCalled());
-    expect(screen.getByText("写入冲突")).toBeTruthy();
+    screen.getByText("写入冲突");
   });
 
   it("⌘P 经 doc.openQuickly 命令后再打开统一搜索", async () => {
@@ -839,10 +839,10 @@ describe("App 导航守卫与关窗", () => {
     // 内部组展开后同样没有：砍的是面板可见性，不是把它挪进折叠组
     fireEvent.click(screen.getByText(/内部命令（\d+）/));
     expect(screen.queryByText("切换反链面板")).toBeNull();
-    expect(screen.getByText("重新载入")).toBeTruthy();
+    screen.getByText("重新载入");
     // 真正的命令型动作仍在
-    expect(screen.getByText("新建文档")).toBeTruthy();
-    expect(screen.getByText("打开文件夹…")).toBeTruthy();
+    screen.getByText("新建文档");
+    screen.getByText("打开文件夹…");
   });
 
   it("编辑区右缘悬浮按钮列承载命令面板与导出；无文档时导出禁用（v0.11.19）", async () => {
@@ -882,11 +882,11 @@ describe("App 导航守卫与关窗", () => {
   it("命令面板列出插入链接/复制块链接；冻结点在「内部」组（v0.10.2 分组）", async () => {
     await mountWithDoc();
     await openPalette();
-    expect(screen.getByText("插入链接")).toBeTruthy();
-    expect(screen.getByText("复制块链接")).toBeTruthy();
+    screen.getByText("插入链接");
+    screen.getByText("复制块链接");
     // 内部命令默认折叠：先展开（有搜索词时也会自动展开）
     fireEvent.click(screen.getByText(/内部命令（\d+）/));
-    expect(screen.getByText("冻结当前块")).toBeTruthy();
+    screen.getByText("冻结当前块");
   });
 
   it("点击块徽记复制标准块链接", async () => {
@@ -1218,7 +1218,7 @@ describe("App 导航守卫与关窗", () => {
     expect(
       h.executeCommand.mock.calls.some(([id]) => id === "panel.toggleBacklinks"),
     ).toBe(true);
-    expect(screen.getByText("历史快照", { exact: false })).toBeTruthy();
+    screen.getByText("历史快照", { exact: false });
     const current = await waitFor(() => {
       const item = document.querySelector<HTMLElement>(
         'button[data-current="true"]',
@@ -1230,7 +1230,7 @@ describe("App 导航守卫与关窗", () => {
     expect(document.querySelector('button[data-dangling="true"]')?.textContent).toContain(
       "目标已删除",
     );
-    expect(screen.getByText(/悬空 1/)).toBeTruthy();
+    screen.getByText(/悬空 1/);
   });
 
   it("links.changed 在 1 秒内刷新反链面板且不打断编辑", async () => {
@@ -1389,7 +1389,7 @@ describe("App 导航守卫与关窗", () => {
     // v0.7.0 S2 起排版契约不再给标题文本加 span（cm-ink-h1-text 等死类已删）；
     // 这里仍按大纲项的 aria-label 定位——语义更准，且不依赖编辑器内部 DOM 结构。
     expect(await screen.findByRole("button", { name: "跳转到 一" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "跳转到 二" })).toBeTruthy();
+    screen.getByRole("button", { name: "跳转到 二" });
 
     fireEvent.click(screen.getByRole("button", { name: "跳转到 二" }));
     await waitFor(() => {
@@ -1737,10 +1737,10 @@ describe("App 导航守卫与关窗", () => {
     );
     const table = await screen.findByRole("table");
     expect(within(table).getByText("注意力机制")).toBeTruthy();
-    expect(screen.getByText("评分 ≥4 的文献。")).toBeTruthy();
+    screen.getByText("评分 ≥4 的文献。");
 
     fireEvent.click(screen.getByRole("button", { name: "编辑源码" }));
-    expect(screen.getByText(/正在编辑视图源码/)).toBeTruthy();
+    screen.getByText(/正在编辑视图源码/);
     fireEvent.click(screen.getByRole("button", { name: "返回表格" }));
     const tableAgain = await screen.findByRole("table");
 
@@ -1758,7 +1758,7 @@ describe("App 导航守卫与关窗", () => {
     await waitFor(() =>
       expect(screen.getByText("有未保存的更改，请先处理冲突或重试保存")).toBeTruthy(),
     );
-    expect(screen.getByRole("tab", { name: /a\.md/ })).toBeTruthy();
+    screen.getByRole("tab", { name: /a\.md/ });
   });
 
   it("关闭最后一个标签回到未选择文档", async () => {
@@ -1834,7 +1834,7 @@ describe("App 导航守卫与关窗", () => {
     expect(await screen.findByText("assets")).toBeTruthy();
     expect(await screen.findByText("png")).toBeTruthy();
     fireEvent.click(screen.getByText("png"));
-    expect(screen.getByText(/只读附件 · assets\/fig\.png/)).toBeTruthy();
+    screen.getByText(/只读附件 · assets\/fig\.png/);
     // 文档区仍是 a.md（附件不抢焦点/不打开）
     expect(document.querySelector(".cm-content")).toBeTruthy();
   });
@@ -1842,9 +1842,9 @@ describe("App 导航守卫与关窗", () => {
   it("侧栏可收起与恢复", async () => {
     await mountWithDoc();
     fireEvent.click(screen.getByLabelText("收起侧栏"));
-    expect(screen.getByLabelText("展开侧栏")).toBeTruthy();
+    screen.getByLabelText("展开侧栏");
     fireEvent.click(screen.getByLabelText("展开侧栏"));
-    expect(screen.getByLabelText("收起侧栏")).toBeTruthy();
+    screen.getByLabelText("收起侧栏");
   });
 
   it("缺失附件渲染占位框 + 路径", async () => {
@@ -2031,7 +2031,7 @@ describe("属性面板（M1b S3 集成）", () => {
     fireEvent.keyDown(title, { key: "Enter" });
     await waitFor(() => expect(h.setPropertyAndSync).toHaveBeenCalled());
     // 面板仍在（tab 可见），错误 toast 出现
-    expect(screen.getByRole("tab", { name: "属性" })).toBeTruthy();
+    screen.getByRole("tab", { name: "属性" });
     expect(await screen.findByText(/写入冲突/)).toBeTruthy();
   });
 });
@@ -2090,12 +2090,12 @@ describe("Windows 自绘标题栏（ADR-0026）", () => {
     try {
       render(<App />);
       await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
-      expect(screen.getByRole("button", { name: "最小化" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "最大化" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "关闭" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "打开文件夹…" })).toBeTruthy();
+      screen.getByRole("button", { name: "最小化" });
+      screen.getByRole("button", { name: "最大化" });
+      screen.getByRole("button", { name: "关闭" });
+      screen.getByRole("button", { name: "打开文件夹…" });
       // 空态提示按平台呈现快捷键：Windows 不应出现 ⌘。
-      expect(screen.getByText(/Ctrl\+O/)).toBeTruthy();
+      screen.getByText(/Ctrl\+O/);
       await waitFor(() => expect(h.isMaximized).toHaveBeenCalled());
       expect(h.onResized).toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "最小化" }));
@@ -2118,7 +2118,7 @@ describe("C5 命令分支回归", () => {
     fireEvent.keyDown(document.body, { key: "k", metaKey: true });
     await screen.findByTestId("palette-backdrop");
     // 面板应显示过滤输入框
-    expect(screen.getByLabelText("命令过滤")).toBeTruthy();
+    screen.getByLabelText("命令过滤");
   });
 
   // v0.11.4：`editor.focusMode` 是 M4 新能力面，此前**零用例**（提交自述「C5 命令分支
@@ -2174,9 +2174,6 @@ describe("B5 A · 大纲偏移下沉（选区不再重渲染 App 外壳）", () 
     for (const anchor of [1, 2, 3]) {
       view.dispatch({ selection: { anchor } });
       await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-    if (process.env.IRIS_B5_PROFILE === "1") {
-      console.log("B5_A_RENDER_COUNT_AFTER", commits.length);
     }
     expect(commits).toEqual([]);
   });

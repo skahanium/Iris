@@ -12,7 +12,7 @@ type Case = {
   forms: Record<string, string>;
 };
 
-const corpus = JSON.parse(corpusRaw) as { version: number; cases: Case[] };
+const corpus = JSON.parse(corpusRaw) as { version: number; case_count: number; cases: Case[] };
 
 const ITEMS = [
   "图题注",
@@ -30,7 +30,8 @@ const ITEMS = [
 
 describe("m3-dialect 覆盖矩阵", () => {
   it("规模与四形态键不缩水", () => {
-    expect(corpus.cases.length).toBe(19);
+    // 期望例数由语料自声明（case_count）给出。
+    expect(corpus.cases.length).toBe(corpus.case_count);
     for (const c of corpus.cases) {
       expect(c.source.length, c.name).toBeGreaterThan(0);
       for (const key of ["degrade", "render", "export_typst", "export_docx"]) {

@@ -121,6 +121,7 @@ impl From<CoreError> for IpcError {
 /// - `index.rebuild`：`rebuild_index_with` 按批拿 index 锁，批间释放（见 session.rs）；
 /// - `export.*`：Pandoc/Typst 在 session 锁外执行；
 /// - `app.openVault`：开库对账在 session 锁外执行，对账期间 `doc_read` 可用。
+///
 /// 不为长任务引入 `&mut Session` 路径；锁作用域测试见 tests/lock_scope.rs 与本文件 tests。
 pub fn execute_request(
     state: &AppState,
@@ -820,7 +821,7 @@ pub async fn index_errors(
 /// 这条不变量**保持不变**：默认 release 构建仍然零钩子。新增的 `perf-probe` 特性是
 /// 唯一例外，且必须显式开启（`cargo build --release --features perf-probe` /
 /// `pnpm tauri build --release --no-bundle --features perf-probe`），用于让
-/// `scripts/perf-gui.sh` 拿到 spec §4.1 要求的 release 口径冷启动 / 内存 / 输入 P95。
+/// 手动 GUI E1 验收（`perf-probe` 特性，见 spec §4.1） 拿到 spec §4.1 要求的 release 口径冷启动 / 内存 / 输入 P95。
 ///
 /// **发布构建不得带本特性**：它让 `IRIS_TEST_HOOK=1` 的进程能把 marker 写进
 /// `IRIS_EVIDENCE_DIR`（`test_marker`）并让 `test_config` 返回驱动配置。

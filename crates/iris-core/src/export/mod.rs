@@ -5,8 +5,8 @@
 //! - typst = 过滤后 Markdown → Pandoc → Typst 源（调试与黄金样例）。
 //!
 //! 版本锁定：Pandoc `PANDOC_VERSION_PIN`（= 3.14）/ typst 0.15.x。
-//! **版本真相是 `scripts/export-pins.json`**；本文件的 `PANDOC_VERSION_PIN` 与
-//! `Cargo.toml` 的 typst 版本由 `scripts/check-doc-sync.sh` 规则 9 逐处对拍
+//! **版本真相是 `export-pins.json`**；本文件的 `PANDOC_VERSION_PIN` 与
+//! `Cargo.toml` 的 typst 版本由 `xtask doc-check` 规则 9 逐处对拍
 //! （v0.10.2 订正：原注释写「同源」，但常量是独立字面量、并不读 JSON，属注释失真）；
 //! 缺失或版本不符 → `EXPORT_DEPENDENCY`，携带可执行修复指引（spec §2.8）。
 //! 导出输入永远是磁盘文本；vault 零写入（图片与 mermaid SVG 全部物化到导出
@@ -30,7 +30,7 @@ pub use filter::{
     filter_document_with_pre, mermaid_sources, mermaid_sources_in, mermaid_sources_of,
 };
 
-/// Pandoc 版本 pin（spec §2.8；与 scripts/export-pins.json 同源）。
+/// Pandoc 版本 pin（spec §2.8；与 export-pins.json 同源）。
 pub const PANDOC_VERSION_PIN: &str = "3.14";
 
 /// 导出使用的 Pandoc reader 方言（spec §2.8 v0.50）：**显式声明并锁定**，不依赖
@@ -81,7 +81,7 @@ pub struct ExportPre<'a> {
 
 fn repair_hint(detail: &str) -> String {
     format!(
-        "{detail}。需要 Pandoc {PANDOC_VERSION_PIN}（随安装包捆绑）：请重新安装 Iris 恢复随包组件；开发环境可运行 `bash scripts/fetch-export-deps.sh`。"
+        "{detail}。需要 Pandoc {PANDOC_VERSION_PIN}（随安装包捆绑）：请重新安装 Iris 恢复随包组件；开发环境可运行 `cargo run -p xtask -- export-deps`。"
     )
 }
 

@@ -63,13 +63,13 @@ afterEach(cleanup);
 describe("PropertiesPanel", () => {
   it("字段行：label + 键名小字 + 值；注册表未赋值空行占位", () => {
     renderPanel();
-    expect(screen.getByText("标题")).toBeTruthy();
-    expect(screen.getByText("title")).toBeTruthy();
+    screen.getByText("标题");
+    screen.getByText("title");
     // year 已赋值 2017
     const year = screen.getByLabelText("year") as HTMLInputElement;
     expect(year.value).toBe("2017");
     // 注册表 status 未赋值 → 空行占位
-    expect(screen.getByLabelText("status")).toBeTruthy();
+    screen.getByLabelText("status");
   });
 
   it("type 行是类型选择器；只读行不提供删除入口", () => {
@@ -84,7 +84,7 @@ describe("PropertiesPanel", () => {
     });
     const typeSelect = screen.getByLabelText("类型") as HTMLSelectElement;
     expect(typeSelect.value).toBe("source");
-    expect(screen.getByLabelText("删除字段 标题")).toBeTruthy();
+    screen.getByLabelText("删除字段 标题");
     expect(screen.queryByLabelText("删除字段 类型")).toBeNull();
     expect(screen.queryByLabelText("删除字段 my_note")).toBeNull();
 
@@ -98,7 +98,7 @@ describe("PropertiesPanel", () => {
     const { onChooseType } = renderPanel({
       snapshot: snap({ type: null, properties: [] }),
     });
-    expect(screen.getByText(/还没有信息字段/)).toBeTruthy();
+    screen.getByText(/还没有信息字段/);
     const select = screen.getByLabelText("类型") as HTMLSelectElement;
     fireEvent.change(select, { target: { value: "source" } });
     fireEvent.click(screen.getByText("设置"));
@@ -123,7 +123,7 @@ describe("PropertiesPanel", () => {
     fireEvent.change(year, { target: { value: "abc" } });
     fireEvent.keyDown(year, { key: "Enter" });
     expect(onCommit).not.toHaveBeenCalled();
-    expect(screen.getByText("请输入数字")).toBeTruthy();
+    screen.getByText("请输入数字");
   });
 
   it("checkbox 立即提交；删除字段提交 null；清空输入提交空串（保留键）", () => {
@@ -178,7 +178,7 @@ describe("PropertiesPanel", () => {
     });
     fireEvent.click(screen.getByText("添加字段"));
     // 未赋值的注册表字段在菜单中
-    expect(screen.getByRole("menuitem", { name: /year/ })).toBeTruthy();
+    screen.getByRole("menuitem", { name: /year/ });
     // 未知属性只读：控件禁用而非隐藏（s3 §4.4）
     const unknown = screen.getByLabelText("my_note") as HTMLInputElement;
     expect(unknown.disabled).toBe(true);
@@ -193,16 +193,16 @@ describe("PropertiesPanel", () => {
         warnings: ["属性解析失败：…"],
       }),
     });
-    expect(screen.getByText("无法读取属性")).toBeTruthy();
-    expect(screen.getByText(/只读处理/)).toBeTruthy();
+    screen.getByText("无法读取属性");
+    screen.getByText(/只读处理/);
   });
 
   it("加载失败与加载中状态", () => {
     renderPanel({ state: "loading", snapshot: null });
-    expect(screen.getByText("正在读取属性…")).toBeTruthy();
+    screen.getByText("正在读取属性…");
     cleanup();
     renderPanel({ state: "error", snapshot: null, loadError: "索引不可用" });
-    expect(screen.getByText("索引不可用")).toBeTruthy();
+    screen.getByText("索引不可用");
   });
 
   it("note_ref 缺失目标标「未找到」", () => {
@@ -213,7 +213,7 @@ describe("PropertiesPanel", () => {
     });
     const input = screen.getByLabelText("advisor") as HTMLInputElement;
     expect(input.value).toBe("ghost.md");
-    expect(screen.getByText("未找到")).toBeTruthy();
+    screen.getByText("未找到");
   });
 
   it("busy 时控件禁用", () => {

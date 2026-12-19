@@ -2,1047 +2,307 @@
 
 > 只记录对架构或范围产生实质影响、且推翻过先前假设的决策。常规冻结项见 [spec.md](spec.md)，选型理由见 [architecture.md](architecture.md) §5。
 
-## ADR-0001 · 放弃 UOS 20 arm64 与 Linux 承诺
+## 索引（ADR-0001 – ADR-0053）
 
-- 日期：2026-11-24
-- 状态：接受
-- 背景：项目最初把统信 UOS 20（arm64）列为第三目标平台。UOS 基于较老的 Debian 基线，WebView、glibc、输入法与打包链路均不受项目控制；单人 + AI 的维护预算无法覆盖这条长尾。
+> 每条 ADR 只留一行：编号 · 标题 · 决定。完整推理链（背景 / 选项 / 后果 / 重估触发）在 git 历史里：`git show <tag>:docs/decisions.md`。
+> 流程类规则（版本纪律 / 门禁分层 / 工具链钉版 / v1.0.0 解绑）以 [AGENTS.md](../AGENTS.md) 为准。
+
+### ADR-0001 · 放弃 UOS 20 arm64 与 Linux 承诺
+
+放弃 UOS 与 Linux 承诺，只做 macOS + Windows；macOS 为 v1 门槛，Windows 为 v1.1 门槛；Linux/UOS 列为社区方向，不作承诺。
+
+### ADR-0002 · PDF 导出改用 Typst，删除 LaTeX/TeX
+
+Typst 为唯一 PDF 后端；docx 仍走 Pandoc；删除 LaTeX/TeX 导出。
+
+### ADR-0003 · 文件仍是唯一真相，事务型存储只用于写入协调
+
+A 的渐进路线；B 明确拒绝；C 作为当前基线。
+
+### ADR-0004 · R1 回退预案不启用
+
+R1 回退预案保留为历史风险记录，不再作为实现路线；后续 ID 问题在现行块级模型内修复。
+
+### ADR-0005 · 路径身份用 NFC，磁盘原形只用于 IO
+
+NFC 只作身份键，磁盘原形用于 IO；重复 NFC 视为歧义；路径以 NFC 比较与索引；读写使用磁盘原形；同一 NFC 键对应多个真实文件时，相关链接标为悬空并记录扫描警告，禁止静默选一行。
+
+### ADR-0006 · 原子写保留权限位，ACL/xattr 尽力而为
+
+Unix mode 必须保留；macOS ACL/xattr 尽力复制；其他平台只承诺 mode；写入前记录目标 mode，临时文件设置相同 mode，失败则保存失败；macOS 用 `copyfile` 尽力复制 ACL/xattr，失败记录警告但不阻断保存；非 Unix 平台不承诺 ACL/xattr。
+
+### ADR-0007 · 插件 caller/capability 延后到运行时落地
+
+只做参数类型严格校验与文档写入范围收紧，运行时落地时再冻结鉴权契约；可选参数存在但类型错误一律 `INVALID_PARAMS`；`doc.save`、`doc.create`、`block.freeze`、`doc.reload` 统一文档路径闸门；`link.insert` 目标歧义返回悬空而不是假成功。
+
+### ADR-0008 · 原子写不复制旧文件时间戳
+
+只复制 ACL/xattr，不复制 stat/时间戳；mode 已单独保留；`copy_macos_metadata` 只传 `COPYFILE_ACL | COPYFILE_XATTR`；Unix mode 继续通过 `set_permissions` 保留；新文件 mtime 由本次写入自然产生。
+
+### ADR-0009 · 类型注册表：`iris.yaml` 是身份来源，M1b 只读，`label` 入契约
+
+`iris.yaml` 文件为唯一身份；属性定义 `key: <type>` 简写或 `{type,label?,options?}`；M1b 只读；malformed 降级；与 spec §2.5「`types`/`dialect`/`plugins.enabled` 是 vault 数据 schema，随文件迁移」一致：`iris…。
+
+### ADR-0010 · FTS5 与文件真相：块行存储、标题走 documents、短查询回退
+
+B（tokenizer 沿用 architecture §5 的 FTS5 trigram 选型）。
+
+### ADR-0011 · 插件 caller/capability 契约冻结（细化 ADR-0007）
+
+只冻结契约轮廓（调用方身份、能力声明、委托写入归因），不实现；契约轮廓：① 调用方分宿主（`Actor::User` / `Actor::Editor`）与插件（`pluginId`）两类；② 能力由命令可见性分栏（公共/内部）+ 插件 manifest 声明，插件只能调用公共命令，宿主不受限；③ 委托写入（`link.insert`…。
+
+### ADR-0012 · 反向链接关联查询：扩展保留字段，不做图查询 DSL
+
+扩展保留计算字段：`backlinks`（引用来源路径列表）+ `backlinks_count`（数量）；保留字段集增补 `backlinks`（`note_refs` 形态的来源路径列表，数据源 = 既有 links 索引的反链）与 `backlinks_count`（number）；`contains/in/is_empty` 等既有算子直接适用，`sort: backlinks_count desc` 可表达「高被引」。
+
+### ADR-0013 · 注册表编辑 UI 后移（修订 ADR-0009 的 M2 预期）
+
+后移（M3 评估或 M2 后续补丁），M2 保持注册表只读；手编 `iris.yaml` 是当期工作流；M2 不交付注册表编辑 UI；`iris.yaml` 维持 M1b 的只读/校验/`INVALID_REGISTRY` 降级口径，手编 + 校验提示为当期工作流。
+
+### ADR-0014 · 视图本地状态落 `.iris/view_state.json`
+
+`.iris/view_state.json`（键 = 视图路径 → 列/排序状态；可丢弃、删 `.iris/` 回默认）；列宽/排序/折叠跟随 vault 与视图路径，属 spec §2.1 的「本地状态」；落 `.iris/view_state.json`，删除可重建（铁律 1：可再生数据）。
+
+### ADR-0015 · 视图行字段投影含 `group`，行创建引入 `row_type`
+
+修订契约：投影键集含 `group`；新增视图键 `row_type`（缺省从 where 的 `type =` 唯一候选推导），推导不出则 `INVALID_PARAMS`；`view.addRow` 预填可确定的等值条件并返回 `visible`。
+
+### ADR-0016 · 导出过滤器：内核预处理 + 自有过滤器，不引入 pandoc-crossref
+
+内核预处理 + 自有过滤器（Rust 侧完成锚点/剥离/展开/callout/交叉引用映射，编号取解析层计数）；过滤器语义在内核一次定义（与编辑器渲染共享 S1 的解析层计数，铁律 6 的一致性顺带成立）；Pandoc 只承担格式转换，不承担语义；不引入 pandoc-crossref 二进制（依赖最小化，架构 §5「依赖最小化」）。
+
+### ADR-0017 · 表格组件（R3）保底触发口径
+
+冻结客观失败判据（丢合并/IME 破坏/撤销污染）+ 一条主观收敛时限；**客观判据**（任一命中即保底，不再投入全量）：① 合并/拆分往返丢数据（20 次随机合并/拆分后合并结构不一致）；② IME 组合输入破坏表结构或丢字；③ 表格内撤销污染正文（撤销跨出表格写坏其他字节）；④ 升格/降格违反「合并不丢」（spec §2.7）。
+
+### ADR-0018 · 视图/看板导出呈现：退化形态，行集不静态渲染
+
+退化形态：说明文字照常，`iris` 块导出为代码块；行集不渲染；与「未知围栏退化为代码块」同一哲学（spec §2.7 S7 条）：`iris` 块是代码块，退化形态即自身；行集是可重建的派生数据，冻结进导出物会造成「文档与真相漂移」（vault 里查询已变、导出物还是旧表）。
+
+### ADR-0019 · 注册表编辑 UI 后移 M4+（消费 ADR-0013 的 M3 重估点）
+
+后移 M4+，维持手编 + `INVALID_REGISTRY` 校验提示工作流；判据是「真实阻塞痛点」（plan §2 既定），本次未命中；M3 主线是导出，不为想象需求设计。
+
+### ADR-0020 · 导出引擎留在 iris-core，typst 依赖由 `export-pdf` 特性门控（完整拆 crate 后移）
+
+typst 依赖由 cargo 特性门控（默认开），完整拆 crate 后移；理由：拆 crate 需要把 `session.export_doc` / `export_assets_get` 与 `commands.rs` 的导出臂一并搬出内核（session 依赖 export，export 依赖 parser/path/erro…。
+
+### ADR-0021 · 视觉基线重建分两段：v0.5.0 修缺陷、v0.6.0 改契约（含 520px 紧凑档的 spec-first 例外）
+
+先补 spec §3.5 紧凑档条款（v0.37）再实现，偏离 S3.5 判据的字面；理由：S3.5 的「不改 spec §3.5」是**本次修复方案自定的收口规则**，目的是把需要改契约的工作集中到 v0.6.0 以便一次性评审；而 `docs/spec.md:11` 与铁律 3 是**仓库既有规则**，且 B 只**新增**一条未…。
+
+### ADR-0022 · 插图显示走 Tauri asset 协议，scope 按附件目录动态放行
+
+启用 asset 协议，静态 scope 为空，`asset_url` 在返回路径前只把该附件所在目录加入运行时 scope；路径已由 `resolve_read_target` 做过 vault 边界/符号链接校验；`asset_url` 只放行该附件的父目录（递归），其他路径仍不可读。
+
+### ADR-0023 · v0.5.1 收口：把 S3.5 的硬纪律变成门禁
+
+加门禁并**立即硬失败**，同一分支内清完全部存量（129 处）。
+
+### ADR-0024 · mermaid `htmlLabels` 退回编辑器侧，导出侧改写保留
+
+退回该开关，只保留导出侧 `sanitizeMermaidSvgForExport`；；导出侧 Typst 对 foreignObject 出告警的问题由 `sanitizeMermaidSvgForExport` 解决（改写为 `text`/`tspan`，含 0×0 的退化分支，并有 `exportAssets.test.ts` 三项单测护航），不需要在编辑器侧关标签——关标签既没达到提交信息声称的效果，又引入了未被察觉的编辑器几何
+
+### ADR-0025 · v0.6.0 视觉契约重写：契约层先行，M4 只做实现层收口
+
+先做 v0.6.0（M3b）契约层重写，M4 保持 v0.9.0 只做实现层收口。
+
+### ADR-0026 · Windows 顶栏自绘：应用 chrome 拥有顶边（v0.6.2）
+
+Windows 自绘标题栏（`decorations: false`）：应用 chrome 拥有顶边，窗口控制按钮画进 TopBar；去掉原生菜单栏，打开文件夹入口并入 TopBar。
+
+### ADR-0027 · 语法标记显隐与 Markdown 语法体系从 M4 拆出：新建 v0.7.0（M3c），契约先行
+
+新建 v0.7.0（M3c），契约先行（先 ADR + spec 条款，再实现），M4 范围相应缩减。
+
+### ADR-0028 · v0.7.1 收口：门禁历史档案豁免、spec v0.43 自相矛盾收口与 frontmatter 呈现
+
+从 `main` 开 `v0.7.1` 补丁分支，按「门禁 → spec → 实现 → 证据 → 验收」顺序收口全部发现项。
+
+### ADR-0029 · v0.8.0 章节编号改为应用级偏好（默认关）
+
+在设置面板加应用级开关，**解析层继续计数**、呈现与导出按偏好决定是否使用（导出经新增可选参数 `numbering?`）。
+
+### ADR-0030 · v0.9.0「砚」设计兑现：结构靠面不靠线、选中靠面不靠色、浮层拿回一级投影
+
+换 token 取值与层级策略 + 把质量判据写进门禁 + 合并侧栏为单窗格——机制不动，判据从「一致」扩到「可感知」。
+
+### ADR-0031 · 版本级别判据成文 + 版本分支名改 `branch-` 前缀
+
+成文三档判据（补丁 / 小版本 / 大版本，判据是契约面而非规模）+ 列明三条反模式 + 分支名加 `branch-` 前缀从结构上消除同名冲突，并让 `check-version.sh` 对旧式裸名**硬失败**（不静默回退 Cargo 版本）。
+
+### ADR-0032 · 门禁三层化 + CI 触发收敛
+
+三层化：`gates.sh --tier commit|behavior|release`（缺省 release，发布层 28 步一步不动）；CI 总是跑 commit、按变更集决定是否跑 behavior；不跑 release；修三处红。
+
+### ADR-0033 · 区域结构线：面差为 0 的相邻区域用 1px 线划分
+
+**只在面差为 0 的相邻区域之间加 1px 线**：顶栏底边、状态栏顶边、侧栏右边、右栏左边、侧栏视图分区顶边，线一律走 `--hairline`（`--line` 叠在 `--shell` 上实测 1.5:1——可见但安静）；已有纸白面 / `--raised` 面分隔处**不再加线**。
+
+### ADR-0034 · v0.10.x 补丁口径：纸面层可感知判据 + 债台账 + 流程偏离
+
+**拆成两个补丁**：v0.10.1 只改文档与门禁脚本（只跑 commit 层，秒级、零应用代码风险）；v0.10.2 改实现（commit + behavior），门禁成为它的安全网。
+
+### ADR-0035 · 0.10.x 不做设计语言修订：纸面层的「土」推 M4
+
+**0.10.x 只做「契约已写、实现未达标」的修正**（纸面层 18 处 token 空操作、焦点环纪律、LEGACY_ALLOW 收口），**设计语言修订全部推 M4 并登记为 M4 首批条目**。
+
+### ADR-0036 · M4 设计语言修订：面差判据 / hover 极性 / 焦点环 / 壳色 / 数据表格结构线
+
+**按依赖链分组**：面差判据 → hover 极性 → 壳色提亮（三者强依赖）；焦点环与数据表格结构线独立。
+
+### ADR-0037 · M4 新能力面契约：删除笔记 / ⌘F / 视图空态 / editor.focusMode
+
+合写一篇，分四段。
+
+### ADR-0038 · 搜索与顶栏入口整合：三搜索面合一 / 顶栏右簇拆分 / 命令面板精简 / 文件行日期列撤销
+
+入口整合：统一搜索浮层（文档名 + 全文内容同屏分区）收编 ⌘P / ⌘⇧F / 侧栏筛选，侧栏留唯一搜索入口（假输入框 + ⌘P 角标）；顶栏右簇拆分（搜索按钮砍、导出与命令面板移到编辑区右缘竖直悬浮按钮列）；命令面板逐条精简；文件行日期列撤销。
+
+### ADR-0039 · 列表呈现与缩进：渲染显示符号 / 编号 + Tab / Shift+Tab + 行首全角空格输入辅助
+
+B（用户裁定：`（一）` 只是列表项正文，不做 C）。
+
+### ADR-0040 · Wikilink 写入策略：保留原文，转换归 1.x
+
+保留已闭合 wikilink 原文，只剥未闭合补全触发符；读取识别与转换留 1.x 迁移。
+
+### ADR-0041 · Math 块边界与 HTML 表导出门禁
+
+B；表题注按“单行段落”同口径收紧编辑器；HTML 表导出对子集外构造显式失败（不静默丢内容）。
+
+### ADR-0042 · v0.11.22 回归收口：代码区间、行内公式、表单基线、属性 tokenizer
+
+。
+
+### ADR-0043 · M5 语法体系地基：注册表 + 语法模型 + 双侧一致 + 门禁看守
+
+。
+
+### ADR-0044 · v0.12.0 收口修订：导出 reader 分工、frontmatter 导出策略与 I12 迁移期例外
+
+。
+
+### ADR-0045 · 块分隔的呈现：保留空行、渲染折叠（拒绝 Enter 单换行）
+
+保留 `\n\n`，渲染视图把顶层块间空行折叠为零高；光标/选区进入该行、源码模式与 `preserveRaw` 时展开：零数据风险，与 Word / Obsidian 一致（**选定**）。
+
+### ADR-0046 · 开发环境钉版本 + AppleDouble 口径收口
+
+全面收口：`.nvmrc` + `.npmrc`（engine-strict）+ `packageManager` 钉 pnpm + CI 改读 `.nvmrc` + `.gitignore` 补 `._*` / `__MACOSX/` + `reconcile_prefix` 补调 `is_ignored_file_name` + …。
+
+### ADR-0047 · M5.5 收口与硬化：v0.12.1–4 退役、0.12.x 补丁序列重编与文档/债策略
+
+。
+
+### ADR-0048 · 编辑器 IR 单解析入口与 R7 换代
+
+。
+
+### ADR-0049 · 长任务执行与索引锁边界
+
+命令执行元数据（`long_running`）+ 既有 `parts` 范式扩展：导出改吃 `parts` 锁外执行；`rebuild` 按批释放 index 锁；`open_vault` 的索引对账移出 session 锁；写路径逐步改 parts；不拆 Session、不引连接池；选定。
+
+### ADR-0050 · GPU 利用边界：合成层卫生优先，WebGL/WebGPU 按场景引入
+
+分三层：P0 测量（keydown→paint 与帧基线）；P1 合成层卫生（`contain`/`content-visibility` 精准使用、替换 box-shadow/width 过渡、修页边注布局抖动、图片 async，保持零全局 `will-change`）；P2 仅在**图谱/大图/PDF 预览**业务立项时评估 Ca…。
+
+### ADR-0051 · GFM 外部符合度 oracle 降级为延后项
+
+明确降级为延后项：把现有覆盖写实（固定夹具 / 注册表完备性 / 双侧对拍），外部 oracle 记为延后并给出四元组与触发条件；选定。
+
+### ADR-0052 · 块分隔光标不落入 + 空白文档关闭即销毁
+
+**纯选择集事务守卫**（`EditorState.transactionFilter`，选定）：只拦**不改文档**的事务，把落在可折叠分隔行上的**折叠光标**推到行进方向的边界；非空选区不动；文档变更事务（删除、输入法组合、编辑后光标留在被清空的行上）一律放行 → 删除语义零改动，一处实现覆盖方向键 / 词级 / 指针 / 拖拽…。
+
+### ADR-0053 · v1.0.0 与阶段序列解耦：发布门槛改为独立立项
+
+**解绑但保留**：v1.0.0 / v1.1 改为**未立项的发布门槛**，与阶段序列无推导关系；必要条件清单保留并标明「必要非充分、非进度清单」；立项须另立 ADR 并独立验收；平台承诺本身不变；选定。
+
+---
+
+## ADR-0054 · 门禁与证据机制重构：删载体、留判据
+
+- 日期：2026-12-19
+- 状态：接受（v0.12.21 补丁）
+- 背景：门禁体系在 2026 年 12 月已积累 55 个 shell 脚本（19323 行）、8 个 `scripts/lib/` 共享文件与 31 个 `scripts/archive/` 历史脚本；其中 `check-design-consistency.sh` 单文件 3275 行、`check-doc-sync.sh` 1343 行、`check-boundaries.sh` 1334 行，内嵌 Python 与 bash 自检夹具各占一半。壳层解析器（`grep`/`sed`/`awk`）的判据与实现同在脚本里，跨语言（bash → python → node）合作靠管道拼接，导致：
+  1. **载体比判据重**：`scripts/lib/evidence-out.sh` 的里程碑目录推导、`check-evidence-writes.sh` 的历史路径白名单、`gates.sh` 的 28 步数断言与步骤名快照、`gates.sh --self-test` 用来锁步骤名的夹具——这些只服务于「证明旧流程没变」，而不是「证明代码对」。
+  2. **自检与诊断重叠**：`gates` 的 18 步 commit 层里有 6 个 `--self-test` 步骤，CI 实测 5 次失败来自 self-test 断言的步骤名快照（改一行注释即红），而不是产品缺陷。
+  3. **历史证据路径硬编码**：4 个脚本各自实现「拒绝写历史证据目录」的白名单；证据目录推导依赖 `CURRENT_MILESTONE_DIR`，无当前里程碑时回退逻辑容易写错。
+  4. **负载守卫是经验值**：`evidence-out.sh` 的机器负载守卫（`loadavg` 阈值）来源是 2025-11 一次 Spotlight 扫描的偶发慢 10–20%，不是可复现判据。
 - 选项：
-  - A. 三平台同时支持，UOS 作为 v1.1 门槛
-  - B. 架构全平台约束、发布分级，UOS 后置
-  - C. 放弃 UOS 与 Linux 承诺，只做 macOS + Windows
-- 决定：C。macOS 为 v1 门槛，Windows 为 v1.1 门槛；Linux/UOS 列为社区方向，不作承诺。
+  - A. 维持现状：55 个脚本 + 7 层门禁继续累积；否决，脚本规模已超过产品代码的一半。
+  - B. **统一到 `crates/xtask`（选定）**：所有门禁与工具（版本、边界、文档、设计、导出依赖、性能/规模、gen-vault、门禁编排）迁入一个新 workspace crate，唯一入口 `cargo run -p xtask -- <cmd>`；零新外部依赖（复用锁里的 `regex` / `sha2` / `walkdir`）。旧脚本在双跑对拍一致后删除（不归档）。
+  - C. 保留 shell 只做「薄包装」：减少但不消除载体；否决，仍要维护两套解析器。
+- 决定：B。具体处置：
+  - **`crates/xtask`**：`version-check`、`boundaries`、`doc-check`、`design-check`、`export-deps`、`gates`、`perf`、`scale`、`gen-vault`、`verify-merge` 十个子命令；门禁规则的正/负夹具以 Rust 单测存在（`cargo test -p xtask`），不再有 `--self-test` 步骤。
+  - **门禁三层改名**：`--tier commit`（机械检查）· `--tier behavior`（编译与行为）· `--tier release`（commit ∪ behavior ∪ 视觉回归）。**删除**「发布门恰 28 步」的步数断言、步骤名快照、`gates.txt` 活断言、里程碑证据目录推导、历史路径白名单（4 份）、机器负载守卫、SKIP 计数报表。
+  - **保留**：`--out <file>` 写原始输出（缺省写 `target/iris-evidence/`；拒绝覆盖 git 已跟踪文件，除非 `--force`）、release 层的脏树守卫、strict 的 `^warning:` 零容忍（cargo/xtask 步骤）、SKIP 在非 `IRIS_ALLOW_SKIP=1` 时以 exit 3 失败（fail-closed）。
+  - **证据**：`behavior` 层缺省把自己的原始输出写入 `target/iris-evidence/behavior-<tree>.txt`（`<tree>` = `git rev-parse HEAD^{tree}`）；合入前 `cargo run -p xtask -- verify-merge` 校验当前树的 evidence 存在且 `failed=0 skipped=0 ok=gates`。**不再维护 `docs/<里程碑>/evidence/` 历史证据目录**（按维护规则 8 已删）。
+  - **CI**：见 ADR-0057。
 - 后果：
-  - 正面：外壳回到 Tauri，跨平台风险收敛到两个成熟平台；导出链不再受 Debian 老库约束；CI 与测试矩阵减半。
-  - 负面：信创/政企用户不可用；开源受众缩小到 macOS/Windows。
-  - 可逆性：内核无头、数据格式为普通 Markdown；若未来需要 Linux 外壳，可在不重写内核的前提下补，但须重估 WebView 与输入法。
-- 重估触发：出现明确的信创用户需求，且有人愿意承担 Linux 平台维护。
+  - 正面：判据可单测、可复用、可组合（规则报告带路径:行号）；门禁自身的维护成本大幅下降；跨语言解析器（`node`+`typescript`）仍保留，但只作为 `xtask` 的一个扫描库，不再暴露为待维护脚本。
+  - 负面：`crates/xtask` 增加了约 4000 行 Rust；首次 `cargo run -p xtask -- ...` 需要先编译此 crate（Cargo 缓存命中后秒级）。旧脚本删除后，历史命令 `bash gates.sh` 不再可用——这是用户明确要求（删载体），不计入兼容性负担。
+  - 可逆性：旧脚本全部可从 `87e8695` 检出；Rust 规则逐条对应旧脚本的规则编号与文案，必要时可平行比对。
+  - **实测（2026-12-19）**：本地 warm `gates --tier commit` 11 步 28.8s；GitHub CI `commit` job 3m45s（含 checkout / pnpm / 缓存恢复）。SLA 目标（本地 warm ≤90s、CI ≤3 min）只作参考，不是硬验收门。
+- 重估触发：
+  - `crates/xtask` 的行数超过它替代的脚本 + Python 行数 → 说明 Rust 载体也不比脚本轻，应重新评估哪些规则应由 `xtask` 承担、哪些由产品内的测试承担；
+  - `xtask` 成为需要频繁修改的「业务逻辑」而非规则载体 → 把规则迁回产品 crate 的 `#[test]`。
 
-## ADR-0002 · PDF 导出改用 Typst，删除 LaTeX/TeX
+## ADR-0055 · PDF 导出黄金口径：删除 pypdf 对拍，保留 Typst 源与 docx 黄金
 
-- 日期：2026-11-24
-- 状态：接受
-- 背景与选项：见 [architecture.md](architecture.md) §5.1 的"PDF：Typst vs LaTeX"；本 ADR 只记录决定与后果。
-- 决定：Typst 为唯一 PDF 后端；docx 仍走 Pandoc；删除 LaTeX/TeX 导出。
-- 后果：
-  - PDF 编译在进程内完成，Markdown→Typst 仍由随包 Pandoc 转换；整体无 TeX 依赖。
-  - 版本以 spec §2.8 为准；升级需黄金样例（docx / typst 源 / PDF）。
-  - 交叉引用由自有过滤器映射为 Typst 标签；方言第三形态改为导出映射（Typst / docx）。
-- 重估触发：Typst 1.0 发布或破坏性升级；真实文档出现无法绕过的 CJK 或表格问题。
-
-## ADR-0003 · 文件仍是唯一真相，事务型存储只用于写入协调
-
-- 日期：2026-11-26
-- 状态：接受
-- 背景：写入闸门已做到 `expectedHash` + 提交前复检，但检查与 rename 之间仍有极小竞态窗口（TOCTOU）。未来可能有人提出“把文档放进数据库事务里”来彻底解决。
+- 日期：2026-12-19
+- 状态：接受（v0.12.21 补丁；**修订 AGENTS 铁律 8 的「PDF」一项**）
+- 背景：
+  - AGENTS 铁律 8 写「导出依赖锁定：Pandoc 与 Typst 版本固定；升级必须通过黄金样例（docx / typst 源 / PDF）」。
+  - 实际实现里 PDF 的「黄金」由 `accept-m3-export.sh` 调用 `pypdf` 抽取 `tests/golden/m3-export/expected/fixture.pdf.txt` 的文本做对拍。这引入了一个 Python 依赖（`pypdf`），并且该期望文件只是文本抽取结果，不校验版式、字体嵌入或页面几何——它不是真正的 PDF 黄金。
+  - 用户 2026-12-19 明确：**删除 `pypdf` 与 `tests/golden/m3-export/expected/fixture.pdf.txt`**。
 - 选项：
-  - A. 继续文件真相；按需增加单实例锁、跨进程写锁或平台原子交换
-  - B. 把文档正文迁入 SQLite/事务型存储，以事务解决写入竞态
-  - C. 接受当前乐观并发，仅记录残留
-- 决定：A 的渐进路线；B 明确拒绝；C 作为当前基线。
-- 后果：
-  - 文件的 git/Pandoc/AI 可读性与终身可迁移性不变。
-  - 彻底消除静默覆盖需要外部编辑器协作或 OS 级原子交换，v1 不作承诺；单写者锁只能消除 Iris 进程之间的竞态，不能约束外部编辑器。
-  - “恢复日志/写前日志”可以放在 `.iris/`，但必须可丢弃、可从 vault 重建；不得成为第二份真相。
-- 重估触发：插件运行时落地、多窗口/多 vault 开放、共享 vault 出现真实竞态报告。
-- 后续修正（M1b S0）：rename → 改链之间的崩溃残留**不**引入 journal——old→new 映射在 rename 之后无法从 vault 重建，属不可再生数据（铁律 1），不在上文“可放在 `.iris/` 的恢复日志”豁免范围内；悬空链接由索引如实呈现，M1b 不自动重放，M2 评估 repair。
-
-
-## ADR-0004 · R1 回退预案不启用
-
-- 日期：2026-11-29
-- 状态：接受
-- 背景：M1a S0 曾把“段落级 ID 全域”作为 R1（块拆分/合并仲裁）失败时的回退方案。S0 完成后，块级 Lezer 解析、transactionFilter、共享事务语料与 E1 均通过。
-- 决定：R1 回退预案保留为历史风险记录，不再作为实现路线；后续 ID 问题在现行块级模型内修复。
-- 后果：数据模型维持块级身份；若未来出现当前模型无法覆盖的编辑器语义，需另立 ADR 重估，而不是静默切回段落级。
-- 重估触发：真实使用中出现系统性 ID 错配，且共享语料 + 仲裁修复无法收敛。
-
-## ADR-0005 · 路径身份用 NFC，磁盘原形只用于 IO
-
-- 日期：2026-11-30
-- 状态：接受
-- 背景：macOS 磁盘可能给出 NFD，Windows 与 git 更常见 NFC。旧实现一边把链接规范化为 NFC，一边用 NFC 直接读盘；磁盘为 NFD 时会出现“树里看得见、链接打不开”。索引对重复 NFC 又用 `LIMIT 1` 静默取第一行，使反链与链接状态不确定。内部符号链接在“创建允许、读取拒绝”之间也自相矛盾。
-- 选项：
-  - A. 全库强制 NFC 文件名，导入时改名
-  - B. NFC 只作身份键，磁盘原形用于 IO；重复 NFC 视为歧义
-  - C. 保持原样，按平台分支打补丁
-- 决定：B。路径以 NFC 比较与索引；读写使用磁盘原形；同一 NFC 键对应多个真实文件时，相关链接标为悬空并记录扫描警告，禁止静默选一行。扫描、索引、监听、读取、写入一律不跟随符号链接；`doc.create` / `folder.create` 拒绝经过符号链接目录。链接路径段的 `#`、`%` 编码为 `%23`、`%25`，解析侧解码，保证 format/parse 往返。
-- 后果：
-  - 正面：NFD 文件可正常打开与引用；链接目标确定；不会产生“创建成功但读不开/索引没有”的幽灵文档；含 `#` 的合法文件名可安全链接。
-  - 负面：重复 NFC 的 vault 中，相关链接会显式悬空而不是“碰巧可用”；用户需处理重名文件。
-  - 可逆性：身份键策略集中在 `path` 与索引层，未来若要迁移可整体替换；但已写出的 `%23` 链接需保持兼容。
-- 重估触发：出现必须支持符号链接别名的真实需求；或平台文件系统归一化行为改变导致现有键策略失效。
-
-## ADR-0006 · 原子写保留权限位，ACL/xattr 尽力而为
-
-- 日期：2026-11-30
-- 状态：接受
-- 背景：原子替换通过“临时文件 + rename”实现，新临时文件默认 mode 会覆盖原文件权限；0600 笔记一次保存后可能变成 0644。macOS 的 ACL/xattr 也会随替换丢失，但跨平台完整复制成本高、语义不一致。
-- 选项：
-  - A. 只保证内容原子性，不承诺元数据
-  - B. Unix mode 必须保留；macOS ACL/xattr 尽力复制；其他平台只承诺 mode
-  - C. 所有平台完整复制全部元数据
-- 决定：B。写入前记录目标 mode，临时文件设置相同 mode，失败则保存失败；macOS 用 `copyfile` 尽力复制 ACL/xattr，失败记录警告但不阻断保存；非 Unix 平台不承诺 ACL/xattr。
-- 后续修正：v0.2.6 的 ADR-0008 明确只复制 `COPYFILE_ACL | COPYFILE_XATTR`，不复制 `COPYFILE_METADATA`，以免旧 mtime 被带到新文件。
-- 后果：
-  - 正面：私有笔记不会因保存被放宽权限；macOS 常见扩展属性可保留；失败可见。
-  - 负面：ACL/xattr 不是硬保证；跨平台行为仍有差异。
-  - 可逆性：`write::apply_metadata` 是单一入口，未来可替换为平台专用实现。
-- 重估触发：Windows 发布前需要明确 ACL 承诺；或真实用户报告元数据丢失造成数据/权限问题。
-
-## ADR-0007 · 插件 caller/capability 延后到运行时落地
-
-- 日期：2026-11-30
-- 状态：接受
-- 背景：当前只有宿主 UI 调用命令，没有第三方插件运行时。若现在引入 caller 身份与 capability 鉴权，只会得到一套没有真实调用方的抽象，并可能把命令层与未来的权限模型锁死。
-- 选项：
-  - A. 现在实现完整 caller/capability 网关
-  - B. 只做参数类型严格校验与文档写入范围收紧，运行时落地时再冻结鉴权契约
-  - C. 不做任何约束
-- 决定：B。可选参数存在但类型错误一律 `INVALID_PARAMS`；`doc.save`、`doc.create`、`block.freeze`、`doc.reload` 统一文档路径闸门；`link.insert` 目标歧义返回悬空而不是假成功。插件授权契约在 M1b 入口评审，插件运行时实现时落地。
-- 后果：
-  - 正面：不制造未使用抽象；当前攻击面收敛到宿主调用与参数校验。
-  - 负面：插件通道启用前必须补齐 caller/capability；委托写入在插件通道启用前仍记 `Actor::User`。
-  - 可逆性：命令表已预留可见性分栏与插件前缀，鉴权可在网关层增量加入。
-- 重估触发：插件运行时开工、多窗口/多 vault 开放、或出现非宿主调用者。
-
-## ADR-0008 · 原子写不复制旧文件时间戳
-
-- 日期：2026-11-30
-- 状态：接受
-- 背景：v0.2.5 为保留 macOS ACL/xattr 使用 `COPYFILE_ACL | COPYFILE_XATTR | COPYFILE_METADATA`。`COPYFILE_METADATA` 同时复制了旧文件的 mtime；保存后新文件仍带旧时间戳。索引对账以 size + mtime 为快速判据，因此“内容变了但字节长度相同”的保存会在重启/重建时被误判为未修改，留下旧索引。
-- 选项：
-  - A. 保留完整元数据复制，另在 rename 后强制刷新 mtime
-  - B. 只复制 ACL/xattr，不复制 stat/时间戳；mode 已单独保留
-  - C. 放弃 ACL/xattr，只保留 mode
-- 决定：B。`copy_macos_metadata` 只传 `COPYFILE_ACL | COPYFILE_XATTR`；Unix mode 继续通过 `set_permissions` 保留；新文件 mtime 由本次写入自然产生。回归测试 `write_advances_mtime_on_save` 断言保存后 mtime 前进。
-- 后果：
-  - 正面：保存时间戳语义正确；索引对账不会因同长度保存而漏检；ACL/xattr 能力不变。
-  - 负面：不再复制旧文件的创建时间等 stat 元数据；这些本来也不是写入契约的一部分。
-  - 可逆性：`copy_macos_metadata` 是单一入口，未来若需保留额外 stat 字段，必须显式排除 mtime。
-- 重估触发：出现必须保留旧时间戳的真实需求；或索引对账改为内容 hash 全量校验。
-
-## ADR-0009 · 类型注册表：`iris.yaml` 是身份来源，M1b 只读，`label` 入契约
-
-- 日期：2026-11-30
-- 状态：接受
-- 背景：M1b 属性读写需要类型注册表（spec §2.5）。三个待决点：① 注册表身份——vault 数据 schema、应用偏好还是索引缓存；② 属性定义形态——是否携带界面显示名（设计屏 5 要求中文标签 + 键名小字）；③ 演化策略——malformed、未知键、版本升级怎么办。
-- 选项：
-  - A. 注册表进 `.iris/` 数据库，随索引重建生成
-  - B. `iris.yaml` 文件为唯一身份；属性定义 `key: <type>` 简写或 `{type,label?,options?}`；M1b 只读；malformed 降级
-  - C. 应用级注册表（设置面板管理，不进 vault）
-- 决定：B。与 spec §2.5「`types`/`dialect`/`plugins.enabled` 是 vault 数据 schema，随文件迁移」一致：`iris.yaml` 是注册表的唯一身份来源，git 可版本化；`label` 是界面显示名的唯一来源，缺失回退键名；未知键保留不删；malformed 时 vault 照常打开，`types_get` 返回 `INVALID_REGISTRY`，类型化写入禁用并告警；注册表编辑 UI 归 M2，M1b 不写 `iris.yaml`。
-- 后果：
-  - 正面：注册表随 vault 迁移与版本化；读取/校验路径在 M1b 就能收口；label 契约一次定型，屏 5 可实现。
-  - 负面：M1b 不能从界面维护注册表，需手编 YAML；label 表达能力受 YAML 限制（纯文本）。
-  - 可逆性：M2 编辑 UI 只是新增写路径（加审计与写回边界），契约形态不变；`.iris/` 中不产生注册表副本。
-- 重估触发：M2 注册表编辑 UI 开工；出现跨 vault 注册表共享/继承需求。
-- 后续修正（2026-12-01）：注册表编辑 UI 不进 M2——ADR-0013 后移到 M3 评估；M2 维持只读 + 手编 `iris.yaml` 工作流。
-
-## ADR-0010 · FTS5 与文件真相：块行存储、标题走 documents、短查询回退
-
-- 日期：2026-11-30
-- 状态：接受
-- 背景：全文检索需定 FTS 形态。三个待决点：① 行粒度——按文档一行（正文拼接）还是按块一行；② 文档标题是否进 FTS；③ trigram 对 1–2 字符无索引时的口径。索引必须仍是可丢弃缓存（I1/I2），不得成为第二真相。
-- 选项：
-  - A. 按文档一行、正文拼接（行数少，但块级 `address`/`ranges` 需命中后二次扫描）
-  - B. 按块一行（`doc_id`/`address`/`block_id`/`text`），标题走 `documents.title` 单独匹配，不重复入 FTS
-  - C. 外部搜索引擎（Tantivy + jieba）
-- 决定：B（tokenizer 沿用 architecture §5 的 FTS5 trigram 选型）。frontmatter 与 Markdown 语法标记不入索引，代码内容入索引；标题命中 `address` 为 `null`；索引可丢弃、损坏从 vault 重建、重建不写任何文件。短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并在结果标 `short_query`：2k 笔记 vault <100ms 为硬门槛，20k 只记录不判缺陷（spec §4.1）。
-- 实现修订（2026-12-01，S4）：B 的物理形态收敛为 external-content 单列 `text`（rowid=`blocks.id`），doc/address 通过 `blocks` 关联，不重复存储；`detail=none` 不存位置，换取 20k/500MB 索引体积。代价是 FTS5 不支持 phrase，且 `bm25()` 每次查询扫描 docsize 表（20k 实测 >200ms），因此查询改用 trigram 表上的 `LIKE` 下推 + `instr` 精确复核（`ESCAPE` 会关闭 LIKE 索引优化，故不转义通配符），排序改为有限候选窗口内命中密度；标题仍单独匹配并置顶。语法标记（fence/`$$`/结构前缀）不在结果层产生命中：索引与 content 同源存原文（保证 FTS5 external-content 删除一致），命中判定/snippet 用剥离文本（`resolver::indexable_text`）。
-- 后果：
-  - 正面：结果天然按块返回（`address`/`ranges` 直出，无需二次扫描）；标题不重复膨胀索引；中文可查、零新增依赖；换形态 = 删库重建，不触碰 vault。
-  - 负面：行数约等于块数，索引体积偏大，受 `.iris/` < 文本 ×3 约束（含属性表），20k 实测兜底；短查询退化为全表扫描，性能按独立预算记录，不冒充 FTS 达标。
-  - 可逆性：FTS 是纯派生表（schema v5），任何形态调整都是重建问题；文件真相与属性表（v4）不受影响。
-- 重估触发：20k 索引体积破 ×3 且裁字段无效；短查询 20k 观测值不可接受；出现正则/模糊/语义搜索需求。
-
-## ADR-0011 · 插件 caller/capability 契约冻结（细化 ADR-0007）
-
-- 日期：2026-11-30
-- 状态：接受
-- 背景：ADR-0007 决定「插件授权契约在 M1b 入口评审、运行时落地」。S0 兑现该评审：M1b 仍无插件运行时，但命令表即未来的插件 API 面，若不冻结调用方身份与能力轮廓，实现期容易发明出与未来鉴权冲突的形状。
-- 选项：
-  - A. 现在实现 caller/capability 网关
-  - B. 只冻结契约轮廓（调用方身份、能力声明、委托写入归因），不实现
-  - C. 不记录，插件运行时再说
-- 决定：B。契约轮廓：① 调用方分宿主（`Actor::User` / `Actor::Editor`）与插件（`pluginId`）两类；② 能力由命令可见性分栏（公共/内部）+ 插件 manifest 声明，插件只能调用公共命令，宿主不受限；③ 委托写入（`link.insert` 首次引用委托 `block.freeze`）在插件通道启用前记 `Actor::User`，启用后随调用方归因；④ M1b 全部命令仍只由宿主调用。本 ADR 只记录，不实现。
-- 后果：
-  - 正面：命令可见性、错误码、写入闸门（I9 的 `actor` 归因）按此轮廓设计，插件运行时落地时不推翻现有形状；不造半套鉴权。
-  - 负面：M1b 无法验证轮廓的可实现性；委托写入归因在插件通道启用前不精确。
-  - 可逆性：轮廓是文档约束，无代码耦合；网关可在命令层增量加入（同 ADR-0007）。
-- 重估触发：插件运行时开工；出现非宿主调用者；多窗口/多 vault 开放。
-
-## ADR-0012 · 反向链接关联查询：扩展保留字段，不做图查询 DSL
-
-- 日期：2026-12-01
-- 状态：接受
-- 背景：M2 DoD 要求复现「反向链接关联」类查询（如「哪些笔记引用了本文献」），但 spec §2.6 的 DSL v0.5 字段集（frontmatter 键 + `title/path/created/modified`）没有反链谓词。不裁定则 DoD 缺一项。
-- 选项：
-  - A. 扩展保留计算字段：`backlinks`（引用来源路径列表）+ `backlinks_count`（数量）
-  - B. 用 note_ref 关联视图表达（正向引用近似，语义不对）
-  - C. 改 DoD 表述，删去反向链接关联类查询
-- 决定：A。保留字段集增补 `backlinks`（`note_refs` 形态的来源路径列表，数据源 = 既有 links 索引的反链）与 `backlinks_count`（number）；`contains/in/is_empty` 等既有算子直接适用，`sort: backlinks_count desc` 可表达「高被引」。数据源为索引（派生可重建），不引入图查询语法。
-- 后果：
-  - 正面：反链关联查询可表达且与 DSL 现有算子同构；「高被引」排序成为文献库的代表性查询；不扩语法产生第二种查询语言。
-  - 负面：字段集从「属性 + 少量虚字段」变为含派生关系字段；`backlinks` 值依赖索引新鲜度（与反链面板同口径）。
-  - 可逆性：保留字段是查询层投影，不改真相层格式；删除字段只影响视图查询。
-- 重估触发：出现多跳关联/图遍历需求（那属于 M4+ 的查询语言，不塞进 v0.5）。
-
-## ADR-0013 · 注册表编辑 UI 后移（修订 ADR-0009 的 M2 预期）
-
-- 日期：2026-12-01
-- 状态：接受
-- 背景：ADR-0009 记「注册表编辑 UI 归 M2」，但 roadmap M2 范围（设置薄壳/视图/看板）未列该项；design README 又明确「设置面板只放跨 vault 的应用级偏好；types/dialect/plugins.enabled 属 vault schema，不在设置面板」——注册表编辑不能挂设置面板。
-- 选项：
-  - A. M2 内为 `iris.yaml` 新造独立编辑面（工作量大，且 M2 已满）
-  - B. 后移（M3 评估或 M2 后续补丁），M2 保持注册表只读；手编 `iris.yaml` 是当期工作流
-  - C. 挂设置面板（违反设计分界，否决）
-- 决定：B。M2 不交付注册表编辑 UI；`iris.yaml` 维持 M1b 的只读/校验/`INVALID_REGISTRY` 降级口径，手编 + 校验提示为当期工作流。ADR-0009 的「归 M2」预期由本 ADR 修订，真正落地时点在 M3 评估（导出/长文阶段顺带评估 schema 编辑）。
-- 后果：
-  - 正面：M2 范围收敛到视图主线；不违反偏好/schema 分界；无半套编辑器。
-  - 负面：注册表变更仍需手编 YAML；malformed 只能靠校验提示修复。
-  - 可逆性：M3 可随时补编辑 UI；只读读取契约（types_get）不变。
-- 重估触发：M3 评估、或用户手编 `iris.yaml` 出现真实痛点。
-
-## ADR-0014 · 视图本地状态落 `.iris/view_state.json`
-
-- 日期：2026-12-01
-- 状态：接受
-- 背景：列宽/排序/折叠是视图本地状态（spec §3.3「排序为视图本地状态」），需定存储位置：应用级 prefs（localStorage，跨 vault）还是 vault 内 `.iris/`。
-- 选项：
-  - A. `.iris/view_state.json`（键 = 视图路径 → 列/排序状态；可丢弃、删 `.iris/` 回默认）
-  - B. 应用级 prefs（与 panelWidth 等同处 localStorage）
-  - C. 写入视图笔记（会污染真相层，否决）
-- 决定：A。列宽/排序/折叠跟随 vault 与视图路径，属 spec §2.1 的「本地状态」；落 `.iris/view_state.json`，删除可重建（铁律 1：可再生数据）。应用级 prefs 继续只管跨 vault 偏好（主题/字号/栏宽等）。
-- 后果：
-  - 正面：状态与视图同 vault 迁移；`.iris/` 语义不变（索引 + 本地状态）；换机器同步 vault 时不带 UI 状态。
-  - 负面：`.iris/` 多一个文件；多窗口同 vault 的状态写入需简单互斥/后写覆盖。
-  - 可逆性：文件是纯 JSON 布局状态，随时可迁到 prefs；删除即默认。
-- 重估触发：出现跨 vault 共享视图状态的真实需求（迁 prefs）。
-- 补记（2026-12-03 · spec v0.29）：S0 时正文承诺「折叠」但冻结格式漏了字段，自检补齐。schema 为 `{version:1, views:{<viewPath>:{columns, sort, collapse:{query:boolean}}}}`；`collapse.query` 持久化查询摘要折叠态（默认折叠，屏 7 基线）。
-
-## ADR-0015 · 视图行字段投影含 `group`，行创建引入 `row_type`
-
-- 日期：2026-12-04
-- 状态：接受
-- 背景：v0.4.0 验收后复审发现两处 M2 主功能在真实路径不可用，且根因都在冻结契约而非实现细节。其一，`commands.md` 把 `view_query` 的 `fields` 键集冻结为「`columns` ∪ where/sort 涉及字段」，漏了 `group`；实现忠实执行后，仓库自带 fixture `状态看板.md`（`group: status` + `columns: [title, rating]`）返回的行不含 `status`，看板把所有卡片归入「未分组」，把卡片拖回「未分组」又写 `null` 删键，静默丢数据。其二，`view.addRow` 冻结为写入 `type: note`：带 `type` 过滤的视图（spec §2.6 自己的示例就是 `where: type = "source" and …`）里新行**根本不出现在行集**，且 `note` 通常不在 `iris.yaml` 注册表内，按 §2.5「未知类型拒绝类型化写入」导致该行每个单元格编辑都返回 `INVALID_PROPERTY`。验收之所以全绿，是因为 `accept-m2-edit.sh` 在 fixture 里专门注册了 `note` 类型并把 where 写成 `type = "note" or type = "source"`，而唯一看板金样 `q6-status-board` 无 `columns` 子句、走「保留全部字段」分支侥幸通过。
-- 选项：
-  - A. 只改实现：投影里补 `group`；`view.addRow` 继续写 `type: note`，另加提示让用户手动改类型。
-  - B. 放宽 §2.5：允许对未注册类型做类型化写入，使 `type: note` 的新行可编辑。
-  - C. 修订契约：投影键集含 `group`；新增视图键 `row_type`（缺省从 where 的 `type =` 唯一候选推导），推导不出则 `INVALID_PARAMS`；`view.addRow` 预填可确定的等值条件并返回 `visible`。
-- 决定：C。`fields` 键集 = `columns` ∪ where ∪ sort ∪ **`group`**（`group` 是看板分组的必要输入，不是可选展示列）。行类型由视图显式声明（`row_type`）或从 where 推导，**绝不创建类型未注册、因而不可编辑的行**；无法确定时显式失败。`view.addRow` 返回 `visible`，界面在 `false` 时提示并提供打开入口——`where` 的范围条件（`rating >= 4`）无法自动满足，隐藏这个事实只会让用户以为功能坏了。
-- 后果：
-  - 正面：看板分组与单元格编辑在真实路径可用；`view_query` 返回 `folder`/`row_type` 后前端能正确禁用「新建行」（消除 `ViewPane` 里的死代码）；`visible` 把「新建行不一定可见」变成显式契约而非意外。
-  - 负面：`row_type` 是新增视图键，既有手写视图缺省走 where 推导，推导失败时 `view.addRow` 由「成功但不可用」变为「显式报错」——这是有意的行为变更，需要在迁移说明里写清；`fields` 键集扩大使无 `columns` 的视图响应体略增。
-  - 可逆性：投影键集是查询层投影，`row_type` 是可选键，删除只影响新建行与看板分组；不改真相层格式。
-- 重估触发：出现「一个视图混合多种行类型」的真实需求（那时 `row_type` 应升级为映射或按 where 分支）；或看板需要按多个字段分组。
-
-## ADR-0016 · 导出过滤器：内核预处理 + 自有过滤器，不引入 pandoc-crossref
-
-- 日期：2026-12-04
-- 状态：接受
-- 背景：spec §2.7 的题注/交叉引用采用 pandoc-crossref **记法**，但过滤器实现路线未定：① 引入 pandoc-crossref 二进制（记法原生支持，docx/Typst 映射现成）；② 内核预处理（comrak AST）+ 自有过滤器生成目标 Markdown/Typst，Pandoc 只做 docx 与 Markdown→Typst 两段转换；③ Pandoc Lua filter（随包脚本，依赖 Pandoc 运行时行为）。
-- 选项：
-  - A. 随包 pandoc-crossref 二进制（版本需与 Pandoc 3.14 严格配对）
-  - B. 内核预处理 + 自有过滤器（Rust 侧完成锚点/剥离/展开/callout/交叉引用映射，编号取解析层计数）
-  - C. Pandoc Lua filter
-- 决定：B。过滤器语义在内核一次定义（与编辑器渲染共享 S1 的解析层计数，铁律 6 的一致性顺带成立）；Pandoc 只承担格式转换，不承担语义；不引入 pandoc-crossref 二进制（依赖最小化，架构 §5「依赖最小化」）。docx 交叉引用域、Typst label 由自有过滤器映射。
-- 后果：
-  - 正面：依赖面收敛为「随包 Pandoc + 内嵌 typst crate」两个锁定件；过滤器可单测、可对拍黄金样例；编号在编辑器与导出天然一致。
-  - 负面：pandoc-crossref 的记法兼容性由我们自己保证（语法面已冻结在 spec §2.7，负担可控）；Lua filter 生态的经验用不上。
-  - 可逆性：过滤器是纯函数式转换（Markdown/AST → 目标源），无状态；若未来确需 pandoc-crossref，可在过滤器层替换而不改契约。
-- 重估触发：黄金样例出现记法映射无法覆盖的期刊模板需求；或 Pandoc 侧出现必须用 Lua filter 才能触达的内部结构。
-
-## ADR-0017 · 表格组件（R3）保底触发口径
-
-- 日期：2026-12-04
-- 状态：接受
-- 背景：R3（表格组件 HTML 往返手感差）是 M3 最大不确定项，architecture §9 给出保底方案（只读渲染 + 源码编辑），但「什么算手感不成立」没有可执行判据，S5 spike 结束时容易各执一词。
-- 选项：
-  - A. 不定判据，S5 结束时主观评审
-  - B. 冻结客观失败判据（丢合并/IME 破坏/撤销污染）+ 一条主观收敛时限
-  - C. 直接走保底，不做全量组件
-- 决定：B。**客观判据**（任一命中即保底，不再投入全量）：① 合并/拆分往返丢数据（20 次随机合并/拆分后合并结构不一致）；② IME 组合输入破坏表结构或丢字；③ 表格内撤销污染正文（撤销跨出表格写坏其他字节）；④ 升格/降格违反「合并不丢」（spec §2.7）。**主观判据**：spike 交付后评审认为基础编辑（选中/录入/行列增删）不可接受，且 2 人日内无法收敛 → 保底。保底 = 只读渲染 + 源码编辑，导出保真不受影响。
-- 后果：
-  - 正面：S5 有了可执行的止损点；保底不再是「失败」而是合法交付形态；DoD（导出保真）与编辑手感解耦。
-  - 负面：判据覆盖不了所有手感问题（如视觉密度），主观判据仍占一席。
-  - 可逆性：全量与保底共享同一磁盘形态（GFM/HTML table），后补全量不迁移数据。
-- 重估触发：真实长文 dogfood 中表格使用频率显著超出预期（说明保底不够用）；或 CM6 表格生态出现可复用的成熟方案。
-
-## ADR-0018 · 视图/看板导出呈现：退化形态，行集不静态渲染
-
-- 日期：2026-12-04
-- 状态：接受
-- 背景：M2 results §4 把「表格/看板的导出呈现」留给 M3 定。视图是 `type: view` 笔记（说明文字 + `iris` 查询块），导出时行集是查询结果（派生数据），是否渲染为静态表需要裁定。
-- 选项：
-  - A. 退化形态：说明文字照常，`iris` 块导出为代码块；行集不渲染
-  - B. 行集快照：导出时执行查询并渲染为静态表格/列表
-  - C. 视图笔记不导出（整篇跳过）
-- 决定：A。与「未知围栏退化为代码块」同一哲学（spec §2.7 S7 条）：`iris` 块是代码块，退化形态即自身；行集是可重建的派生数据，冻结进导出物会造成「文档与真相漂移」（vault 里查询已变、导出物还是旧表）。B 记入 architecture 缺口表，按真实需求（写报告要贴结果表）再评估。
-- 后果：
-  - 正面：导出物与真相层语义一致；过滤器不需要查询执行权限；零新增范围。
-  - 负面：写报告要贴「查询结果表」时用户需手动复制（真实需求出现时再评 B）。
-  - 可逆性：A 是最小行为；升级到 B 只在导出层增加渲染，不改数据模型。
-- 重估触发：S6 全链路彩排或真实写作中出现「报告需要贴视图结果」的实际需求。
-
-## ADR-0019 · 注册表编辑 UI 后移 M4+（消费 ADR-0013 的 M3 重估点）
-
-- 日期：2026-12-04
-- 状态：接受
-- 背景：ADR-0013 把注册表编辑 UI 的重估时点定在 M3。S0 的真实长文 dogfood（痛点清单 `m3/evidence/v0.5.0/s0-dogfood-painlog.md`，档案已按 docs/README 维护规则 8 删除，见 git tag `v0.5.0`）写完整篇综述，`iris.yaml` 一次写定（report/source/term 三类型）后未再修改，未出现手编阻塞痛点。
-- 选项：
-  - A. 仍排期薄壳（防患未然）
-  - B. 后移 M4+，维持手编 + `INVALID_REGISTRY` 校验提示工作流
-  - C. 彻底删除该需求
-- 决定：B。判据是「真实阻塞痛点」（plan §2 既定），本次未命中；M3 主线是导出，不为想象需求设计。ADR-0013 的重估点由本 ADR 消费并关闭；ADR-0009 的「归 M2」预期早已由 0013 修订，至此彻底落到 M4+。
-- 后果：
-  - 正面：M3 范围保持导出主线；注册表契约（`iris.yaml` 形态/`types_get`）不动，未来补 UI 只是新增写路径。
-  - 负面：用户改类型仍需手编 YAML（有校验提示兜底）。
-  - 可逆性：UI 可随时补；只读契约不变。
-- 重估触发：真实使用中手编 `iris.yaml` 出现阻塞痛点（改类型/加字段频率高、malformed 难修复），或 M4 dogfood 提出。
-
-## ADR-0020 · 导出引擎留在 iris-core，typst 依赖由 `export-pdf` 特性门控（完整拆 crate 后移）
-
-- 日期：2026-12-05
-- 状态：接受（自检修复）
-- 背景：M3 S2 把 typst/typst-pdf/typst-assets/typst-layout（`=0.15.1`）直接加进 `iris-core`，传递引入 typst-html/svg/realize、hayro-syntax 等未用组件，`typst-assets` 还把约 19MB 字体 `include_bytes` 进二进制。评审指出这与「文本内核」的定位冲突（编译时间、二进制体积、依赖面）。
-- 选项：
-  - A. 立即拆出 `iris-export` crate（内核不含排版引擎）
-  - B. 维持现状，只记缺口
-  - C. typst 依赖由 cargo 特性门控（默认开），完整拆 crate 后移
-- 决定：C。理由：拆 crate 需要把 `session.export_doc` / `export_assets_get` 与 `commands.rs` 的导出臂一并搬出内核（session 依赖 export，export 依赖 parser/path/error，直接搬会成环），属于跨模块重构，应在 S6/S7 或 M4 作为独立步骤做；特性门控是零风险、可验证的中间态：`cargo build --no-default-features` 得到不含排版引擎的纯文本内核（285 单测全绿），默认构建行为不变。
-- 后果：
-  - 正面：内核可选「无排版引擎」形态；`export.pdf` 在未启用特性时返回显式 `EXPORT_DEPENDENCY`（不静默降级）；PDF 相关测试按特性门控。
-  - 负面：仍是同一 crate，模块边界没有物理隔离；`export` 模块仍可访问 parser/path（这是它能安全读盘的前提）。
-  - 可逆性：拆 crate 时特性门控可直接删除。
-- 重估触发：内核编译时间/体积成为开发或发布瓶颈；或需要独立发布「无导出版」内核（CLI/移动端）；届时按 `iris-export` 拆出并把 session 的导出编排上移到外壳或独立 facade。
-
-## ADR-0021 · 视觉基线重建分两段：v0.5.0 修缺陷、v0.6.0 改契约（含 520px 紧凑档的 spec-first 例外）
-
-- 日期：2026-12-05
-- 状态：接受
-- 背景：2026-12-05 的前端审计认定「砚」设计语言只兑现了外壳底色，排版/层级/控件/动效均未落地，根因是视觉基线自 v0.2.4（2026-11-30）后冻结、纯外观被 roadmap §1.1 定为最低缺陷等级 S4。修复方案定为两段：v0.5.0（M3 S3.5）只做「实现与已写契约冲突」与「明确 bug」，v0.6.0（M3b）承接需要改 spec §3.5 的部分（语义色、elevation、动效 token、共享组件层、排版契约兑现）。**S3.5 的准入判据因此写成「不新增 token、不新增动效能力、不改 spec §3.5 任何条款」。**
-  但 A2-16 的 520px 紧凑档与该判据冲突：左栏下限 160 + 正文下限 360 = 520px，窗口更窄时三栏**必然横向溢出**，而 spec §3.5 的「窄屏与调宽」只写了 ≤880px 一档，未覆盖此情况。`docs/spec.md:11` 规定「本文未覆盖的情况：先补本文，再写实现」。
-- 选项：
-  - A. 严格守 S3.5 判据：520px 断点推迟到 v0.6.0，v0.5.0 不动 spec
-  - B. 先补 spec §3.5 紧凑档条款（v0.37）再实现，偏离 S3.5 判据的字面
-  - C. 实现 520px 但不写 spec（既违反 S3.5 判据，也违反 `docs/spec.md:11` 与铁律 3）
-- 决定：B。理由：S3.5 的「不改 spec §3.5」是**本次修复方案自定的收口规则**，目的是把需要改契约的工作集中到 v0.6.0 以便一次性评审；而 `docs/spec.md:11` 与铁律 3 是**仓库既有规则**，且 B 只**新增**一条未覆盖情况的条款，不改动 §3.5 任何既有条款（顶栏 38px、标签 168×30、≤880px 右栏收起、17px/1.8/68ch、120–200ms ease-out、反模式红线等全部原样保留）。自定规则让位于仓库规则，且不产生契约改动面的扩大。选 A 会把一个已定位的横向溢出缺陷留到下一个版本；选 C 会制造「实现与契约不一致」，按 `docs/README.md:46` 属缺陷。
-- 后果：
-  - 正面：<520px 的横向溢出在 v0.5.0 内修掉；spec 保持「实现与契约一致」；`check-doc-sync` 的四份契约文档同步口径不变（只升版本号，v0.36 → v0.37）。
-  - 负面：S3.5 的准入判据出现一处例外，后续步骤若照抄「v0.5.0 不改 spec」会漏掉这一条；spec 版本在 M3 中途多升一次（v0.36 → v0.37），`docs/m3/plan.md` 的契约行需同步。
-  - 可逆性：条款与实现都是新增，可整体回退（删 §3.5 紧凑档条款 + 删 `@media (max-width: 520px)` 与 `compact` 逻辑）；回退后 <520px 恢复横向溢出，需同时记为已知缺陷。
-- 重估触发：v0.6.0（M3b）重写 §3.5 视觉契约时，把紧凑档与 ≤880px 窄屏档合并为一节「响应式分档」，并评估是否需要第三档（<400px）；或真实用户报告 <520px 仍有可用性问题。
-
-## ADR-0022 · 插图显示走 Tauri asset 协议，scope 按附件目录动态放行
-
-- 日期：2026-12-06
-- 状态：接受（S7 收口自检）
-- 背景：S4 的图题注渲染用 `asset_url` 返回绝对路径，前端再经 `convertFileSrc` 转 asset URL 显示插图。M3 收口前真实应用实测：所有插图都落「〔插图不可用〕」——Tauri 的 asset 协议默认未启用（`protocol-asset` 特性未开、`assetProtocol` 未配置），`convertFileSrc` 生成的 `asset://` 请求必然失败；S4 的 E1 截图没有一张落在插图上，因此该缺口直到 S7 的 DoD 报告截图才暴露。
-- 选项：
-  - A. `asset_url` 直接返回图片 data URL（内核读文件 + base64）：实现最小，但大图会放大 IPC/DOM 内存，且把二进制塞进路径语义里；
-  - B. 启用 asset 协议并给静态宽 scope（如 `**`）：实现简单，但 WebView 获得任意文件读取能力，违背最小授权；
-  - C. 启用 asset 协议，静态 scope 为空，`asset_url` 在返回路径前只把该附件所在目录加入运行时 scope
-- 决定：C。路径已由 `resolve_read_target` 做过 vault 边界/符号链接校验；`asset_url` 只放行该附件的父目录（递归），其他路径仍不可读。CSP 已允许 `asset:`，无需放宽脚本/连接来源。
-- 后果：
-  - 正面：真实应用插图正常显示（S7 E1 截图与人工抽检）；不需要 data URL 的内存放大；scope 最小化到实际被请求的附件目录；
-  - 负面：scope 在会话内按目录累积（同一 vault 的附件目录通常很少）；asset 协议启用后发布二进制包含该协议实现（Tauri 内置，无新增依赖）；
-  - 可逆性：移除 `protocol-asset` 特性与 `assetProtocol` 配置、把 `asset_url` 改回 data URL 或自定义协议即可；前端 `resolveAsset` 已兼容 `data:`/`http(s):`/`asset:` 三种形态。
-- 重估触发：出现需要把附件显示限制到单文件的场景（当前按目录放行）；或 Tauri asset 协议在 Windows 上行为不一致（v1.1 实测时复核）。
-
-## ADR-0023 · v0.5.1 收口：把 S3.5 的硬纪律变成门禁
-
-- 日期：2026-12-06
-- 状态：接受（v0.5.1 收口补丁）
-- 背景：S4–S7 审视确认「门禁全绿，但绿门禁盖在坏功能上」。贯穿根因是 S3.5 建立的三条硬纪律（三态约定、`--muted` 不当正文、可交互热区 24×24）加设计 token 纪律**都没有门禁**，只靠人工评审把关——于是 S4（figure 状态、quote 标签色、脚注热区）、S5（`--danger` 死 token、表格无 hover/cursor）、S6（`--muted` 回归、ExportDialog 零 token）各自复发一次。证据方法论另有一个系统性盲区：`data-longform-state` 计数无法区分「渲染成功」与「已落定但失败」，这个盲区让插图全链路故障（asset 协议未启用，全显示「〔插图不可用〕」）在三步验收全绿的情况下存活了三个阶段，直到 S7 一次人工看图才发现（ADR-0022 背景节自述）。
-- 选项：
-  - A. 只修缺陷，不动门禁——治标，下一个里程碑会再复发；
-  - B. 加门禁但先 warn + 白名单基线，存量分批清——分支 diff 小、风险低，但门禁在存量清完前不构成实际约束；
-  - C. 加门禁并**立即硬失败**，同一分支内清完全部存量（129 处）。
-- 决定：C。`scripts/check-design-consistency.sh` 增四条规则（字面量字号/圆角/间距、未定义 token、`--muted` 作文字色、热区 ≥24×24），并先把它的 `--self-test` 从「只建夹具、无条件 `exit 0`」改成真跑主体 + 9 条断言（1 正 8 负）——**不先修假自检，新增规则也会带假自检**。同时把三态约定落成 spec §3.5 条款与 E1 断言（`figure_error=0`）。
-- 后果：
-  - 正面：S3.5 的纪律从「评审记忆」变成「门禁」；存量 129 → 0；自检 9 条断言可证每条规则真的会 FAIL。
-  - 负面：本分支 diff 显著变大（86 条声明改写 + 视觉基线重建）；token 阶梯外间距按「就近吸附、并列取大」收敛，视觉上有 ±2px 变化。
-  - 可逆性：四条规则各自独立，可逐条从 `check-design-consistency.sh` 移除；token 化改动可按文件回退。
-  - 规则边界：热区规则只拦三类（显式声明 <24px 的尺寸 / 上标类标记 / 已知图标按钮清单），行与 tab 这类高度来自 `--row-h` 等父级约定的容器不静态判——初版把它们全判为违规，约 50 处误报。
-- 重估触发：`docs/design/README.md` 的 v0.6.0「共享组件层 `<Button>`」落地后，主按钮语义与热区规则可收敛到组件层，届时本 ADR 的「已知图标按钮清单」可由组件契约替代。
-
-## ADR-0024 · mermaid `htmlLabels` 退回编辑器侧，导出侧改写保留
-
-- 日期：2026-12-06
-- 状态：接受（v0.5.1 收口补丁）
-- 背景：`e95ec19`（S6）给 mermaid 加了 `flowchart: { htmlLabels: false }`，提交信息称「标签走 SVG `<text>` 而非 foreignObject」「编辑器渲染不变」。实测两者都不成立：同一张 flowchart 在 true / false 两种模式下节点标签都是 32×24 / 27.92×24 的**正尺寸** foreignObject，该开关只移除了 0×0 的 `labelBkg`、并把根 SVG 的 `height` 从 `0` 改成 `54`——那 1px 几何变化正是 23/24/25 三个视觉基线转红的原因（基线最后更新于 S5 的 `1173d1b`，早于 S6 的 `e95ec19`）。
-- 选项：
-  - A. 退回该开关，只保留导出侧 `sanitizeMermaidSvgForExport`；
-  - B. 保留开关并 `--update` 重生成 3 个基线；
-  - C. 编辑器与导出各持一份 mermaid 配置（`renderMermaidSvg` 按用途切换）。
-- 决定：A。导出侧 Typst 对 foreignObject 出告警的问题由 `sanitizeMermaidSvgForExport` 解决（改写为 `text`/`tspan`，含 0×0 的退化分支，并有 `exportAssets.test.ts` 三项单测护航），不需要在编辑器侧关标签——关标签既没达到提交信息声称的效果，又引入了未被察觉的编辑器几何变化。`htmlLabels` 仍留在 `PROTECTED_DIRECTIVE_KEYS`：图内 init 指令不得改写它（开/关都会让编辑器几何漂移）。
-- 后果：
-  - 正面：23/24/25 三个基线自动恢复绿（无需 `--update`）；编辑器渲染与 S5 基线一致；导出侧行为不变。
-  - 负面：`e95ec19` 的提交信息与实测不符，历史提交不重写，只在本 ADR 记明反证。
-  - 可逆性：把 `flowchart: { htmlLabels: false }` 加回 `ensureInit` 即可（代价是 1px 位移与基线重生成）。
-  - 验证：位移特征检测显示正文区变化中仅 15.7% 可由「1px 下移」解释（修复前该比例为主导）。
-- 重估触发：mermaid 升级后 `htmlLabels` 的语义变化；或导出侧出现 sanitize 无法处理的新 foreignObject 形态。
-
-## ADR-0025 · v0.6.0 视觉契约重写：契约层先行，M4 只做实现层收口
-
-- 日期：2026-12-06
-- 状态：接受（v0.6.0 / M3b）
-- 背景：v0.5.1–v0.5.3 三个补丁把「门禁存在但打不中」修了一轮（假自检 → 死代码 → 拒绝面漏一类路径），但**门禁只能守住已写下的契约**。前端审计认定「砚」设计语言只兑现了外壳底色，排版/层级/控件/动效均未落地，根因是视觉基线自 v0.2.4（2026-11-30）后冻结、纯外观被 roadmap §1.1 定为最低缺陷。实测契约层的空洞：语义色由 `--accent` 兼 danger/warning（约 24 个规则块、40+ 处声明）；elevation 只有 2 个 ad-hoc token 且菜单用错级别、拖拽抬起零阴影；动效无退场 token、左栏收起走 `display: none` 不可过渡；选中语言 5 种；硬编码 `1px solid var(--hairline)` 71 处、选中左线 11 处、`28px` 15 处、`line-height` 23 处（八档）、`font-weight` 32 处；排版契约 8 类全未实现，其中代码块/引用/列表/hr 连 mockup 基线都没有。
-- 选项：
-  - A. 直接进 M4（v0.9.0）——M4 的范围是「动效收口、深色主题、可访问性、截图回归」，全是**实现层**；在未定契约上做，返工不可避免。
-  - B. 先做 v0.6.0（M3b）契约层重写，M4 保持 v0.9.0 只做实现层收口。
-  - C. 把契约层塞进 M4——M4 的 DoD 是「连续一周只使用 Iris」的真实 dogfood，契约未定时 dogfood 发现的视觉问题没有判据。
-- 决定：B。**v0.6.0 = 契约层（token + spec §3.5 条款），M4 = 实现层全量收口。** 与 [ADR-0021](decisions.md) 的两段划分一致（v0.5.0 修缺陷、v0.6.0 改契约），本 ADR 把它升为阶段边界。
-- 后果：
-  - 正面：M4 的动效/深色/可访问性有契约可依；dogfood 发现的视觉问题有判据；硬编码收敛与选中语言统一在契约层一次做完。
-  - 负面：v0.6.0 自身不含新功能，DoD 是「契约与实现一致」而非用户可见能力；需要额外一轮视觉基线重建（v0.5.2 已把基线扩到 32 状态 / 42 张；v0.6.0 会大面积改像素。注：v0.5.2 声称的「零容差可复现」经 S2 实测不成立，见 results.md §3 第 15 行）。
-  - 可逆性：spec §3.5 的每条修订独立可回退；token 新增可逐个移除（`check-design-consistency.sh` 规则 8 会拦「定义但零消费」的死 token，回退时须同步删 token）。
-- 归属冲突裁定（本 ADR 的直接产物）：
-  - `docs/m3/acceptance.md` §6「v0.5.1 明确不做」把「共享 `<Button>` 组件层」列为留 M4，与 `docs/design/README.md` 的「v0.6.0 待办」和 [ADR-0023](decisions.md) 的重估触发（都指向 v0.6.0）冲突。**裁定：`<Button>` 归 v0.6.0**——它收编的是 token 与语义，属契约层；M4 只做组件层之内的实现收口。`acceptance.md` §6 是 v0.5.1 的历史记录，按纪律不改写历史，由本 ADR 记明裁定。
-  - `docs/roadmap.md` §1.2 把「动效收口」放在 M4，与 `design/README.md` 的 v0.6.0 待办（含动效 token）冲突。**裁定：动效 token 语言与退场/过渡契约归 v0.6.0；M4 做「减少动态效果」的全量落地与真机验收。**
-- 重估触发：若 v0.6.0 完成后 M4 的实现层收口发现某条 §3.5 条款不可实现，须回到本 ADR 修订该条款，而不是在实现里绕过（spec §0「与本文冲突的实现是缺陷」）。
-
-## ADR-0026 · Windows 顶栏自绘：应用 chrome 拥有顶边（v0.6.2）
-
-- 日期：2026-12-07
-- 状态：接受（v0.6.2）
-- 背景：Windows 上实测叠了三层横栏——原生标题栏、原生菜单栏（文件/Edit/Window/Help）、应用自己的 TopBar。根因：`titleBarStyle` / `hiddenTitle` / `trafficLightPosition` 是 macOS 专属（`tauri-utils` 的 config 注释与 `tauri-runtime-wry` 的读取/setter 全在 `#[cfg(target_os = "macos")]` 内）；`src/shell/appMenu.ts` 无条件 `setAsAppMenu()`；`TopBar.module.css` 为红绿灯留的 `--traffic-lights-w: 78px` 在 Windows 是死白边。三层叠加与 spec §3.2「不存在第二条正文顶栏」冲突。
-- 选项：
-  - A. Windows 自绘标题栏（`decorations: false`）：应用 chrome 拥有顶边，窗口控制按钮画进 TopBar；去掉原生菜单栏，打开文件夹入口并入 TopBar。
-  - B. 保留原生标题栏，去掉原生菜单栏，TopBar 降级为标签栏：零窗口管理风险，但与 macOS 视觉不一致。
-  - C. 引入 `tauri-plugin-decorum`：省掉缩放与 Snap Layout 的坑，但新增第三方插件运行时，与 [ADR-0007](decisions.md) / [ADR-0011](decisions.md)「M1–M3 不引入插件运行时」和 architecture 的「依赖最小化」相悖。
-- 决定：A，不引入插件。缩放与最大化修正复用 tao 已内置的能力（`shadow: false` 换 8 向拖边缩放；无边框 `WM_NCCALCSIZE` 已按 `rcWork` 修正，不会盖住任务栏）。菜单：Windows 不 `setAsAppMenu()`，入口并入 TopBar。平台判据用 `app.about` 的 `platform`（`windows-x86_64` / `macos-aarch64` / 视觉回归 mock 的 `darwin`），不用 `navigator.userAgent`——保证视觉回归稳定停在 macOS 分支、55 张基线不重拍。**Snap Layout 不做**（见「实现修订」）。
-- 后果：
-  - 正面：Windows 只剩一条顶栏，与 spec §3.2 一致；macOS 路径零改动（视觉基线不重拍）；无第三方插件运行时。
-  - 负面：`shadow: false` 失去 1px 边与 Win11 圆角（由前端 1px 发丝描边补偿，圆角暂缺）；无 Snap Layout（Win11 布局菜单缺失，窗口控制仍可用拖拽缩放与系统快捷键）；`decorations: false` 与窗口控制按钮必须同一提交落地。
-  - 可逆性：删除 `src-tauri/tauri.windows.conf.json` 与 capabilities 的两条窗口权限即可回到原生标题栏；前端分支由 `data-platform` 单点控制。
-- 实现修订（v0.6.2）：**Snap Layout 放弃**。实测：鼠标在网页上方时 `WM_NCHITTEST` 落在 WebView2 的 `Chrome_RenderWidgetHostHWND` 上，该窗口属于另一线程——`SetWindowSubclass` 在它上面返回 `false`；同批可子类化的 `WRY_WEBVIEW` / `Chrome_WidgetWin_0` 与父窗口都收不到命中测试。两条路（只装父窗口；父窗口 + 全部子窗口）都无法返回 `HTMAXBUTTON`，故不引入命中测试子类与矩形上报 IPC，最大化按钮保持普通 DOM 按钮（前端 `toggleMaximize` + CSS hover）。
-- 重估触发：若 v1.1 真机验收发现 8 向缩放或最大化行为异常，须回到本 ADR 修订，而不是在实现里绕过（spec §0「与本文冲突的实现是缺陷」）；若 WebView2 未来提供可命中测试的窗口或 Tauri 改为合成承载，可重估 Snap Layout。
-
-## ADR-0027 · 语法标记显隐与 Markdown 语法体系从 M4 拆出：新建 v0.7.0（M3c），契约先行
-
-- 日期：2026-12-07
-- 状态：接受（v0.7.0 / M3c）
-- 背景：spec §3.1「标记显隐」自始就是既有条款（标题的 `#`、强调符、链接语法、表格源码；离开即隐身；源码模式全部可见），但 [ADR-0025](decisions.md) 把 v0.6.0 定为「契约层」、M4 定为「实现层全量收口」，标记显隐因此被归入实现层并推到 M4（roadmap §M4 范围、m3/acceptance §9「明确不做」、design/README 三处）。v0.6.2 收口时实测（2026-12-07）：
-  - 标准 Markdown 标记**永不隐藏**，只被染成 `--text-secondary`（`typography.ts` 把 `tags.processingInstruction` 映射到 `cm-ink-tok-comment`）；
-  - 强调（strong / em）有实现（`cm-ink-strong` / `cm-ink-em`）但 §3.5 八类里没有「强调」，样式**无契约**；
-  - HTML 注释与原生 HTML 的显示口径在全部文档中**零覆盖**，且不在 M4 推迟清单里（无排期）；
-  - 编辑器 `markdown()` 裸调 → CommonMark 基座：无 GFM 删除线 / 任务列表，围栏代码块无内部高亮；
-  - 表格单元格内联语法未验证（architecture §7.2 缺口表、m3/results §3 第 4 行）；
-  - 测试与视觉基线对强调 / 注释**零覆盖**（无任何测试装 `typography` / `inkHighlighting`；55 张基线的 mock 文档零 `**` / `*` / `<!--`），门禁全绿也发现不了。
-
-  这是核心写作体验而非打磨项：M4 的 DoD 是「连续一周真实个人 dogfood」，而 dogfood 的判据依赖编辑器呈现正确。
-- 选项：
-  - A. 维持 M4（v0.9.0）——与 ADR-0025 一致，但把核心语法呈现留到最后一轮，且 M4 的 DoD（dogfood）会在呈现缺口上做判断。
-  - B. 塞进 v0.6.2——v0.6.2 的门禁与 E1 证据已绑定发布树（`head=035dd63`），追加提交会使证据失效需重跑；且违反「不同目标版本的工作不混在同一分支」。
-  - C. 新建 v0.7.0（M3c），契约先行（先 ADR + spec 条款，再实现），M4 范围相应缩减。
-- 决定：C。**v0.7.0 = M3c · 编辑器语法体系**；顺序固定为「ADR → spec 条款 → 文档同步 → 实现 → 测试与基线」。M4 保留动效收口、深色主题、可访问性、截图回归、CJK / 页边槽 / 字体栈、字体 / 强调色 / 段首缩进、16ms 帧预算发布门与连续一周 dogfood；**语法标记显隐从 M4 移除**。「块 trailer 徽记」在 v0.7.0 复核——`blockIds.ts` 已用 `Decoration.replace` + `atomicRanges` 实现行尾 ID 徽记，确认完整后一并从 M4 关闭。依赖口径：只把 `@lezer/markdown` 提为直接依赖并锁版本（`typography.ts` 记录过 isolated 下非直接依赖不可解析的坑），**不引** `@codemirror/language-data`；围栏高亮只接仓库已装语言包。
-- 归属冲突裁定：
-  - `docs/m3/acceptance.md` §9「v0.6.0 明确不做（留 M4 / v0.9.0）」列了「语法标记显隐（标题 `#` / 强调符 / 代码围栏）」，与本 ADR 冲突。**裁定：该项改归 v0.7.0**；`acceptance.md` §9 是 v0.6.0 的历史记录，按 `docs/README.md` 维护规则 8 不改写历史，由本 ADR 记明裁定（同 ADR-0025 对 §6 的处理）。
-  - `docs/m1a/acceptance.md`、`docs/m1a/results.md`、`docs/m1a/archive/*`、`docs/m3/archive/*` 中「语法标记显隐留 M4」的表述同属历史记录，不改写。
-  - `docs/roadmap.md` §M4 范围、§1.2 M4 行、§1.3 映射表，与 `docs/design/README.md` 的三处 M4 待办、`docs/m3/results.md` §4 M4 输入、`docs/architecture.md` §7.2 缺口表的时点，是活文档，随本 ADR 同步改为 v0.7.0。
-- 后果：
-  - 正面：核心语法呈现有独立版本与验收门；契约缺口（强调类、标准 Markdown 构造清单、HTML 注释 / 原生 HTML、单元格内联子集）先补 spec 再实现，符合 spec §0「本文未覆盖的情况：先补本文」与铁律 3 / 4；测试与视觉基线补齐后，此类问题不再静默通过全绿门禁。
-  - 负面：v0.7.0 会大面积改变正文像素，55 张 macOS 视觉基线需重拍（`visual-baseline-win32/` 同步失效，Windows 验收仍在 v1.1）；M4 范围缩小但版本号不变（v0.9.0）；新增 `@lezer/markdown` 直接依赖，须满足 architecture §6「依赖最小化 / 每个抽象至少两处使用」——本 ADR 记为引入理由：GFM 基座与标记显隐装饰层共用同一棵语法树，两处使用。
-  - 可逆性：spec 条款逐条可回退（§6 登记）；标记显隐装饰层是独立扩展，可整体移除回到「标记常显」；GFM 基座可退回 `markdown()` 裸调（代价是删除线 / 任务列表失去样式）。
-- 重估触发：若 v0.7.0 发现某条 §3.1 / §3.5 条款不可实现，须回到本 ADR 修订该条款，而不是在实现里绕过（spec §0）；若 M4 的真实 dogfood 暴露语法呈现问题，按版本纪律开 `v0.7.x` 补丁分支，不回填 M4。
-
-## ADR-0028 · v0.7.1 收口：门禁历史档案豁免、spec v0.43 自相矛盾收口与 frontmatter 呈现
-
-- 日期：2026-12-08
-- 状态：接受（v0.7.1 / M3c 收口补丁）
-- 背景：v0.7.0（M3c）合入后经审查与自查，确认「机械门禁全绿 ≠ 契约验收」：
-  - frontmatter 的 `---` 被标记显隐层当 `HorizontalRule` / `SetextHeading` 隐藏，YAML 首行被套 H2（v0.6.2 起 YAML 就被当正文排版，v0.7.0 把定界符也藏了）；编辑器侧完全没有 frontmatter 概念，而内核 `parser.rs::split_frontmatter` 单独剥离。
-  - 让位规则 claim 了 7 个 dialect 数组的**整段**，而各层实际替换的区间窄得多（callout 只替换每行 `> ` 前缀与首行 `[!type]`；链接只替换 `[` 与 `](目标)`，label 是 `cm-link-text` mark），导致 callout 正文 / 链接 label / 页边注里的标记永不隐身；页边注与悬停预览更是 `textContent = 原始源码切片`，完全没有内联渲染。
-  - `ensureSyntaxTree(state, doc.length, 50)` 超时后回退到部分树，而两个 StateField 只在 docChanged / 模式切换 / 选区变化时重建，后台解析完成不触发重扫 → 长文档静默失效。
-  - 验收链未闭环：无 M3c acceptance/results；README / roadmap 状态滞后；spec §6 的 v0.43 行仍写「本版本只改契约，不改实现」；perf 只在终端跑过、无证据文件；视觉与 E1 未覆盖新语法（构造被追加到 mock 文档末尾，没有任何状态滚到那里）。
-  - spec v0.43 自身四处自相矛盾：实体「可见 vs 解码」、让位把 callout 当整块 widget、原子性对 HR / entity / autolink 不一致、标记清单漏 `~~`、`--text-marker` 无判据。
-  - 自查另发现两处：内核 `parser.rs` 无 `NodeValue::TaskItem` 分支（任务列表项不产生任何 Block，无块 ID / 无 FTS）；`dialect.ts` 剥 BOM 后判 frontmatter，而内核 `parse_doc` **不剥** BOM（`parser.rs:2326-2333` 锁定）→ 两侧判定相反（铁律 6 漂移）。
-- 选项：
-  - A. 直接在 v0.7.0 上追加提交并重打 tag——违反「版本号只在对应版本分支上提升」与「合入打 tag 后删同名分支」，且 tag 不可变。
-  - B. 只修 P1（frontmatter / 让位 / 长文档），把验收链与 P2/P3 留给 M4——M3c 的 DoD 要求「测试与视觉基线覆盖强调、注释与标记显隐」，不补证据等于再次以「门禁全绿」冒充验收。
-  - C. 从 `main` 开 `v0.7.1` 补丁分支，按「门禁 → spec → 实现 → 证据 → 验收」顺序收口全部发现项。
-- 决定：C。**v0.7.1 = M3c 收口补丁**，顺序固定为「先改门禁 → 再改 spec（v0.44）→ 实现 → 测试 / 语料 / 视觉 / E1 / perf 证据 → `docs/m3c/` 验收闭环 → 最终门禁绑定发布树」。
-- 归属冲突裁定：
-  - `check-doc-sync.sh` 规则 6a 曾把 `docs/m3/acceptance.md` 这类**历史验收档案**纳入「必须指向当前 spec」的作用域，与 `docs/README.md` 维护规则 8「历史不重写」冲突；v0.7.0 为过门禁改写了该文件的版本号。**裁定：门禁作用域改为跟随「当前里程碑」单一变量（`CURRENT_MILESTONE_DIR`），历史里程碑档案一律豁免；v0.7.0 改写的版本号已还原为 v0.42。** 同 ADR-0025 的处理：不改写历史，由本 ADR 记明裁定。
-  - 「让位规则」的归属：v0.43 的契约文本把 callout 写成「已被 widget 替换的区间」，与 `longformViews.ts:8`「callout 卡片用行装饰绘制（不是块替换）」冲突。**裁定：以实现事实为准收窄契约**——只对其它层**当前实际替换**的区间让位。
-  - 实体口径：v0.43 同时写了「实体保持可见」与「实体解码为字符」。**裁定：统一为「解码为字符」，转义符保持可见**（WYSIWYM；隐藏转义会让 `\*` 与 `*` 无法区分）。
-  - frontmatter 呈现归属：**归 M3c（v0.7.1）**——折叠为徽记并纳入 §2.7.1 构造清单；编辑器侧的 frontmatter 区间判定必须与内核 `split_frontmatter` / `body_offset` 同口径（含「内核不剥 BOM」这一条）。
-- 后果：
-  - 正面：契约与实现重新一致；历史档案不再被门禁拖到当前版本；frontmatter / 让位 / 长文档 / 单元格 / 实体 / 语法统一六类缺陷有明确验收项；M3c 首次有 acceptance / results 与 perf 证据。
-  - 负面：视觉基线会再次大面积变化（frontmatter 折叠 + 让位收窄），需重拍并零容差复验；`--text-marker` 改为字面色值后与 `--text-secondary` 的对比度由 1.2x 提到 1.66–1.73:1，源码模式下标记更醒目；内核补 `TaskItem` 分支会改变块提取（任务列表项从「无块」变为「有块 + 块 ID」）。
-  - 可逆性：门禁作用域是单一变量，改回 `docs/m3` 即可；spec v0.44 的每条修订独立可回退（§6 登记）；frontmatter 折叠组件是独立 StateField，可整体移除回到「原文可见」。
-- 重估触发：若 M4 的真实 dogfood 暴露语法呈现问题，按版本纪律开 `v0.7.x` 补丁分支；若发现某条 v0.44 条款不可实现，回本 ADR 修订该条款而不是在实现里绕过（spec §0）。
-
-## ADR-0029 · v0.8.0 章节编号改为应用级偏好（默认关）
-
-- 日期：2026-12-08
-- 状态：接受（v0.8.0 / M3d 偏好与呈现开关）
-- 背景：spec §2.7 自 v0.32/v0.33 起写死「默认对 H1–H3 自动编号」，编号由解析层计算、不落盘，编辑器用 `cm-heading-number` widget 渲染，导出（Typst/docx）写同一计数。真实使用暴露三个问题：
-  - 用户正文自带「第X章」文字时出现「1.5 第五章」**双重编号**；契约只给了逐标题写 `{-}` 的出口，用户明确拒绝这种写法。
-  - 大纲走内核 `outline`（`OutlineItem` 只有 `level/text/block_id/address/start_utf16`，**无编号字段**），与正文呈现不一致。
-  - 编号默认开启且无任何开关，属于「不可关闭的呈现行为」，与 §2.5「一切偏好（…编辑器行为…）由设置面板管理」的分界不符。
-- 选项：
-  - A. 只把默认改为关、不加开关——无法按文档/项目需要重新开启，且默认变更本身已动契约。
-  - B. 在设置面板加应用级开关，**解析层继续计数**、呈现与导出按偏好决定是否使用（导出经新增可选参数 `numbering?`）。
-  - C. 让解析层按偏好不算 `number`——偏好是前端 localStorage 的应用级状态、内核解析无状态，需把偏好注入 `parse_doc`，会波及 94 例结构语料、索引与两侧对拍。
-- 决定：B。**v0.8.0 = M3d 偏好与呈现开关**，顺序固定为「门禁作用域（`docs/m3d`）→ spec v0.45 → commands 登记 `numbering?` → 实现（偏好 / 设置面板 / 编辑器 facet / 导出参数）→ 测试 / 语料 / 黄金样例 / 视觉基线 / E1 → 验收闭环」。
-  - 默认值：**关**（spec §2.7 由「默认自动编号」改为「默认不编号；应用级偏好开启时自动编号」）。
-  - 范围：仅应用级（设置面板、跨 vault、落 localStorage、不写 vault）；**不做** frontmatter 文档级覆盖。
-  - 边界：**只作用于「章」编号线**——图/表题注编号与 `[@fig:id]` / `[@tbl:id]` 不受影响。
-  - 关闭时的口径：编辑器不渲染章节编号；`[@sec:id]` 渲染为目标标题文字（与现有 `{-}` 目标**同一分支**，不造第三种口径）；导出经 `numbering?`（缺省 `false`）同源不写编号。
-  - `{-}` 语义保留：开启编号时用于个别标题不编号、不占序号。
-- 归属冲突裁定：
-  - 与 ADR-0016「过滤器语义在内核一次定义，编辑器渲染与导出共享解析层计数」：本 ADR **不推翻同源**，只把「是否呈现」抽成应用级偏好——计数仍在解析层单一来源，呈现与导出读同一偏好。
-  - 与 ADR-0025「v0.6.0 = 契约层、M4 = 实现层全量收口」：章节编号开关属外观偏好，原计划在 M4 交付；**裁定：提前到 M3d（v0.8.0）**，因为它修的是「不可关闭的呈现行为」这一实际缺陷，而非新外观能力；M4 的字体/强调色/段首缩进范围不变。
-  - 与 ADR-0013「设置面板只放跨 vault 应用级偏好、不承载 vault schema」：章节编号是应用级偏好（§2.5 已把「编辑器行为」列入），放设置面板不违反分界；**不做** frontmatter 覆盖正是为守住这条分界。
-  - 与 commands.md「M3 S0 导出参数已冻结」：**裁定：先登记后实现**——`numbering?: boolean` 先进 `docs/commands.md`（命令目录表 + 冻结节参数行），再改内核与 IPC；类型错返回 `INVALID_PARAMS`，不得静默视为缺省。
-- 后果：
-  - 正面：双重编号消失；「不可关闭的呈现行为」变为可关闭的应用级偏好；解析层与 94 例结构语料零改动，回归面收敛在渲染层与导出参数；编辑器/解析/导出仍同源。
-  - 负面：默认改关会改变导出产物与视觉基线——**57 张基线需重拍并零容差复验**、导出黄金样例需重生成并人工复核（铁律 8）；开启编号时**大纲仍不显示编号**（既有不一致，不在本次范围）；导出参数表新增一项，插件侧需知晓缺省为 `false`。
-  - 可逆性：开关是 `Appearance` 的一个布尔字段 + 一个编辑器 facet + 一个导出可选参数，三处均可独立回退；spec v0.45 的每条修订在 §6 登记。
-- 重估触发：若真实使用要求「整篇文档级」开关（frontmatter 覆盖），按版本纪律另开版本分支并先改 spec；若发现关闭态与 `{-}` 目标口径出现分歧，回本 ADR 修订而不是在实现里造第三种口径。
-
-## ADR-0030 · v0.9.0「砚」设计兑现：结构靠面不靠线、选中靠面不靠色、浮层拿回一级投影
-
-- 日期：2026-12-08
-- 状态：接受（v0.9.0 / M3e 设计兑现）
-- 背景：v0.6.0 把散落的字面量登记成 token 时采取「像素中性」口径（值与原字面量完全相同，只为收敛），`check-design-consistency.sh` 的 13 条规则全部是**一致性**判据（不许写死 px、不许引用未定义 token、不许死 token、热区 ≥24×24……），没有一条管**感知质量**。二者叠加的结果是：v0.8.1 的界面在门禁全绿的同时，实测相邻面（paper/shell/panel）只差 1.06–1.12:1（肉眼不可分辨）、外壳层 78 处 1px 发丝线（1.44:1）、hover 态 1.06:1（等于没有反馈）、116 处字号集中在 11/12px（全应用没有「大的东西」）、五个状态 token 全是 `--accent` 的 4%–16% 派生（暖米底上的脏粉色）。ADR-0021 与 ADR-0025 的背景已记「『砚』设计语言只兑现了外壳底色」，而 `roadmap.md` §1.1 把「纯外观」定为最低缺陷等级 S4、M4 写明「不再第一次认真设计」——**这条路线图把「不设计」制度化了**，任何 token 改动都会被下一次「像素中性收敛」抹回去。
-- 选项：
-  - A. 继续在现有 token 上做增量修补（调亮 `--shell`、加几个新 token）——不解决「面不可分辨」这个根因；每改一处都要与 78 处发丝线逐条对账，且门禁仍然拦不住回归。
-  - B. 推倒前端重写——机制层（token 单一来源、门禁强制、a11y 达标、命中区 24×24、动效有节制）是好且贵的；重写会丢掉它们，而问题在取值与层级策略，不在机制。
-  - C. 换 token 取值与层级策略 + 把质量判据写进门禁 + 合并侧栏为单窗格——机制不动，判据从「一致」扩到「可感知」。
-- 决定：C。**v0.9.0 = M3e 设计兑现**，顺序固定为「ADR → spec v0.46 → 方向稿与 mockup → token → 组件 → 门禁质量规则 → 验收脚本与视觉基线 → 清理」。
-  - **结构**：外壳内部零 1px 结构线；层级由相邻面对比度 ≥ 1.2:1 表达；发丝线只留在文档层与功能性控件边界。
-  - **墨**：三档，第三档（`--muted`）只给图标与装饰，不得作可读文字色。
-  - **朱砂**：用途收敛为两类——可跳转的引用（链接、脚注标记、交叉引用、搜索命中）与当前块左槽线；除此之外每屏最多一处。
-  - **选中**：外壳选中由一块 `--raised` 面表达，不再用朱砂左线 + 粉底；状态 token 不得派生自 `--accent`。
-  - **浮层**：模态浮层一级投影（新增 `--shadow-overlay`）；**卡片与面板仍然禁止投影**。
-  - **尺度**：顶栏 44 / 行 32 / 面板 tab 38 / 状态栏 30；字号七档，最小 12px；圆角两档（6 / 10）+ pill。
-  - **侧栏**：两个窗格合并为单窗格递归树，工具栏 9 个无标签图标收为 2 个。
-  - **正文衬线**：契约落定 `--font-prose` 为衬线；**随包子集与导出一致性归 M4（v0.11.0）**（原写 v0.10.0；v0.10.0 定为 M3f 后按本条的重估触发改期，见 [debt.md](debt.md) B14）。
-- 归属冲突裁定：
-  - 与 `roadmap.md` §1.1「S3 稀有边界 / S4 纯外观——记录留复现 / 设计阶段统一处理」：**本 ADR 推翻该定级在视觉层的适用**。纯外观缺陷不是最低等级——它是「每天要用的界面是否看得下去」，与 S2 常见体验同级；「设计阶段统一处理」在 M4 已被写死为「不再第一次认真设计」，等于永不处理。裁定：视觉层的可感知判据（面差、hover 可见度、最小字号、状态不派生自强调色、外壳零结构线）自 v0.9.0 起**入门禁**，违反即与 S2 同级。
-  - 与 ADR-0021「视觉基线重建分两段」与 ADR-0025「v0.6.0 = 契约层、M4 = 实现层全量收口」：本 ADR **不推翻两段式**，但把「设计」从 M4 抽出来单独成里程碑——M4 的「不再第一次认真设计」保持有效，因为第一次认真设计已在 M3e 完成。
-  - 与 spec §3.5 v0.41 的 elevation「模态浮层无阴影」：**本 ADR 推翻该条**（v0.46 修订）。理由：那条把「卡片/面板不堆阴影」与「浮层不投影」当成一件事；前者防的是层层叠叠的浮夸感，后者剥夺的是浮层唯一可用的「我比背景更近」信号。反模式红线（卡片/面板禁止投影）**不变**。
-  - 与 spec §3.5 v0.41 的「朱砂用于链接、选中、当前项」：**本 ADR 推翻「选中用朱砂」**（v0.46 修订）。理由：选中是外壳上最高频的状态，用色表达会让朱砂铺满全屏而失去强调能力。
-  - 与 `docs/commands.md` 的 `app.openSettings`「五项」：**项数不变**（只改控件形态），无需改命令目录；验收脚本的 `data-settings-control` 键随控件形态同步。
-- 后果：
-  - 正面：面差、hover、字号层级、浮层纵深四项从「不可见」变为「可测」；朱砂从 6 种形态收敛为 2 类用途；侧栏不再有 40% 的空窗格；质量判据入门禁后，下一次「像素中性收敛」抹不回去。
-  - 负面：**60 张视觉基线全量重拍**（`--update` 后必须 `--threshold 0` 零容差复验）、验收脚本（`accept-shell-tree` / `accept-shell-tabs` / `accept-m2-settings` 两脚本）与 `visual-regression/states.mjs` 的状态选择器需同步；`check-design-consistency.sh` 需先扩展 `parse_hex`（当前只认字面色值）才能判派生 token；**正文衬线在本版本仍走系统回退**——Windows 上会落到系统衬线，与 `platforms.md` 的「两平台排版一致」承诺在 v0.10.0 之前不成立（已在 platforms.md 写实）。
-  - 可逆性：token 取值、组件样式、门禁规则三者可独立回退；spec v0.46 的每条修订在 §6 登记；侧栏合并涉及 `FileTree` 的持久化偏好，需带 schema 版本或忽略未知键，旧偏好不会导致启动失败。
-- 重估触发：若真实使用表明「外壳零结构线」在某个高密度视图（视图表格 / 看板）下失去结构感，则按版本纪律另开版本分支，为**数据表格**单独开一类结构线（不是恢复外壳发丝线）；**字体随包已触发**：原定 v0.10.0，而 v0.10.0 被 M3f 占用、字体未交付——按本条回修字体条款：交付顺延 M4（v0.11.0），不改变「不做第三种字体栈」的裁定（见 [debt.md](debt.md) B14）。
-
-## ADR-0031 · 版本级别判据成文 + 版本分支名改 `branch-` 前缀
-
-- 日期：2026-12-09
-- 状态：接受（v0.9.1 / M3e 补丁）
-- 背景：两条版本纪律此前只有「怎么做」、没有「怎么定级别」，也没有消除分支与 tag 的同名冲突。
-  - **级别判据缺位**：v0.9.0 交付 M3e（里程碑）之后，同一条分支里又做了 22 个提交的 S9 收口——修 31 处隐形边框（`--border` 简写被换成纯颜色 `--line`，CSS 简写省略 `border-style` 取初值 `none`，实测 `width: 0px / style: none`）、新增门禁规则 19–21、视觉回归改真实指针、修 B/C 类既有缺陷、对齐设计资产——**全部是补丁级工作，却被捆进里程碑一起发布**。原因是「这轮改动很大 / 缺陷很重」被当成了升级理由，而纪律里没有一条说「判据是改动的性质、不是规模」。
-  - **分支与 tag 同名**：裸 `vX.Y.Z` 分支与同名 tag 冲突，所有裸引用都报 `refname is ambiguous`。v0.4.0 即如此，v0.4.1 起靠「打完 tag 删分支」绕开——但那只是回避：v0.9.0 发布时删 `v0.6.2` 仍实测报 `dst refspec v0.6.2 matches more than one`，打 `v0.9.0` tag 时也报 `refname 'v0.9.0' is ambiguous`，最后只能用完整 refspec `refs/heads/…` / `refs/tags/…` 逐个绕。
-- 选项：
-  - A. 只在 AGENTS.md 写一句「小改动用补丁版本」——没有判据表，评审时无从核对；下次仍可能因为「改动大」升级。
-  - B. 引入「规模阈值」（改 N 个文件 / 跑满门禁就升级）——**与判据相反**：31 处隐形边框跨 10 个文件、逼出 3 条新门禁规则，按规模该升级，按性质它只是缺陷修复。规模阈值会把「修得重」误判为「加得多」。
-  - C. 成文三档判据（补丁 / 小版本 / 大版本，判据是契约面而非规模）+ 列明三条反模式 + 分支名加 `branch-` 前缀从结构上消除同名冲突，并让 `check-version.sh` 对旧式裸名**硬失败**（不静默回退 Cargo 版本）。
-- 决定：C。
-  - **补丁（默认档）**：契约面不变（数据模型、链接语法、扩展方言、视图格式、公共命令语义、用户可见能力面都不新增）。含修缺陷、补门禁、契约与实现/脚本/文档对齐、清理死资产、重拍基线、证据链与验收档案订正、性能与交互打磨、文档与工具脚本。
-  - **小版本**：交付 roadmap 的一个 `M*` 里程碑，且 spec 有实质修订（§6 登记）+ 对应用户可见的新能力面或新设计语言。
-  - **大版本**：破坏性变更（数据模型 / 块身份 / 链接语法 / 插件 API / 导出格式）。
-  - **三条反模式**：里程碑之后的收口捆进同一版本一起发；因为「改动大 / 缺陷重」升级；因为「走完整流程有开销」攒成大版本。
-  - **分支名**：`branch-vX.Y.Z`；tag 仍为 `vX.Y.Z`（不带前缀）。`check-version.sh` 的 `derive_from_branch` 返回码新增 `2` 表示命中旧式裸名，三个入口（默认 / `--from-branch` / `--print-expected`）都硬失败并给出 `git branch -m` 修法；`check-doc-sync.sh` 规则 5 的正则同时认两种形态（历史行不重写）。合入打 tag 后删分支的规则保留，但降级为「减少堆积」而非正确性前提。
-  - roadmap §1.3 新开版本分支时必须先加一行声明级别与所属里程碑，评审者据此核对。
-- 后果：
-  - 正面：版本级别成为可核对项（roadmap 行 + AGENTS.md 判据表）；同名歧义从结构上消失，`git push origin :refs/heads/vX.Y.Z` 这类绕法不再需要；`check-version.sh` 的自检新增「旧式裸名硬失败（不回退 Cargo）」用例，规则不会形同虚设。
-  - 负面：**v0.9.0 已经按里程碑发出去了**，S9 收口没能拆成 v0.9.1——本 ADR 是向前生效的，不追溯改 tag（tag 不可变）。历史分支名不改写，roadmap 表里旧行仍是裸名，读者可能误以为裸名仍可用（已在表头注明）。任何外部脚本/CI 若假设分支名等于版本号，需要改成读 `--print-expected`。
-  - 可逆性：分支改名是纯机械操作（`git branch -m`）；判据表是文档约定，不影响构建。`derive_from_branch` 若要重新接受裸名，删掉返回码 `2` 分支即可。
-- 重估触发：若实际执行中「补丁」被频繁用来装本该是小版本的能力（判据被绕过），说明「用户可见能力面」这条线画得太松，回本 ADR 收紧补丁定义；若 `branch-` 前缀与某些 CI/工具的分支名假设冲突（例如按 `v*` glob 匹配分支），优先改工具而不是回退命名。
-- **v0.12.10 修订（用户确认）**：纯文档/规则/门禁/CI 改动可直接在 `main` 提交（不建版本分支、不 bump、不 tag、不写 evidence）；版本分支仍保留，但 **tag 改为合入后补打、不阻塞合入**（roadmap 先写「已合入，未打 tag」，补打后改「已合入，tag 保留」）。规则正文以 AGENTS.md「版本与分支纪律」为准。
-
-## ADR-0032 · 门禁三层化 + CI 触发收敛
-
-- 日期：2026-12-09
-- 状态：接受（v0.9.1 / M3e 补丁）
-- 背景：铁律 10 早就写了门禁分层，但**没有可执行入口**——`scripts/gates.sh` 只有 28 步全量一种跑法，而 `ci.yml` 又把 27 个逐条步骤与 `gates.sh` 各跑一遍（fmt / clippy / cargo test / typecheck / lint / build / tauri build / 视觉回归 / 黄金对拍 / 崩溃烟测 / bench 每推一次跑两遍）；`on: push` + `pull_request` 无分支与路径过滤、无 `concurrency` 取消，合入一次至少触发两轮。结果是「随便改点什么都触发全量」，而且信号已经失效：最近 30 次 CI 运行只有 2 次成功。三处红的性质各不相同：
-  - **版本分支必红（真 bug）**：`check-version.sh --self-test` 的「非版本分支回退 Cargo」用例没设 `IRIS_BRANCH`，而 `derive_from_branch` 会读 `GITHUB_HEAD_REF` / `GITHUB_REF_NAME`；CI 上那是 `branch-v0.9.1`，自检在临时假仓库（0.5.0）上期望 0.9.1 → 失败。第 8 步就死，**后面的 20 步（含 gates.sh 全量、视觉回归、黄金对拍）在版本分支上一次都没跑过**。
-  - **视觉回归 60/60 全红（结构性，改代码修不了）**：60 张像素对拍全部超阈值（0.785%–7.938%，阈值 0.100%），连零动作的 `01-empty` 都差 1.104%，差异随文本密度单调上升且 light/dark 成对同值。基线由单台开发机拍摄（`docs/m3/evidence/v0.9.1/gates.txt` 里 60 张 `0.000%`），而 CI 是 `macos-26-arm64` + 浮动 Chrome + 系统衬线回退（`tokens.css` 自陈「本版本运行时走系统衬线回退」）。该步骤自 v0.5.1 引入起**从未绿过**（DIFF=39→55→57→59→59+ERROR）。其中夹着一件真缺陷：`35-sidebar-no-views` 是唯一 `actions:[OPEN_VAULT, OPEN_DOC]` 而未垫 `OPEN_FOLDER` 的状态，一级文件夹的默认展开写在 `useEffect` 里，而 `OPEN_VAULT.ready` 被折叠首帧满足 → `OPEN_DOC` 找不到目标，`<1s` 抛「目标元素不存在」。
-  - **nightly 每晚红（真失败）**：`dod_sample.rs` 的 dod-q7 期望 10 行、实测 11 行——M3 S1 起 frontmatter `note_ref` 计入反链（spec §2.4），而 `dogfood/m1b/iris.yaml` 把 `related` 声明为 `note_ref`，6 篇文献指向 `lit-000`。连带黄金对拍与 release bench 连续三晚被跳过。
-- 选项：
-  - A. 只把 `ci.yml` 的重复步骤删掉（去重），保留「每次推送跑全量 28 步」。省一半时间，但 VR 仍必红、版本分支仍必红，信号依旧失效。
-  - B. 给 `ci.yml` 加路径过滤，让纯文档改动完全不触发。**错**：文档改动恰恰最容易破坏 `check-doc-links` / `check-doc-sync` / `check-design-consistency` / `check-evidence-writes`——这些都在机械层，不该被跳过。
-  - C. 三层化：`gates.sh --tier commit|behavior|release`（缺省 release，发布层 28 步一步不动）；CI 总是跑 commit、按变更集决定是否跑 behavior；不跑 release；修三处红。
-- 决定：C。
-  - **三层划分**（步骤名与顺序由 `gates.sh` 单一定义，`--list` 打印计划，`--self-test` 断言不变量）：
-    - `commit` 18 步：cargo fmt、cargo clippy（strict）、pnpm install、check-version（+自检）、pnpm typecheck、pnpm lint、证据写入守卫（+自检）、check-boundaries（+自检）、check-doc-links（+自检）、check-doc-sync（+自检）、设计一致性（+自检）、`git diff --check`。**不含任何可 SKIP 的步骤**，秒级，脏树可跑。
-    - `behavior` 9 步：导出依赖（前置）、cargo test（strict）、bindings 漂移、pnpm test、pnpm build、Tauri 构建（strict）、黄金样例对拍、内核崩溃烟测（strict）、基准可编译（strict）。
-    - `release` 28 步 = commit ∪ behavior ∪ {视觉回归}：唯一写证据（`docs/m3/evidence/v<版本>/gates.txt`）、唯一拒脏树、唯一过 `evidence_guard_file` 的层。**「28 步全绿零 SKIP」是 roadmap / m3e 验收 / AGENTS.md 的活断言，故步骤集合与顺序不得改动**——分层只能新增子集。
-  - **CI 口径**：`on: push`（`branch-v*` 与 main）+ `workflow_dispatch`；**移除 `pull_request`**（本仓库合入靠本地 merge + push，保留只会双跑）；`concurrency: ci-${{ github.ref }}` + `cancel-in-progress`。`gates.sh` 是唯一执行体（不再逐条步骤 + 全量双跑）。路由唯一来源是 `scripts/lib/changed-tier.sh`（命中内核 / 外壳 / 语料 / 依赖清单 / 行为层依赖脚本即 `behavior=true`；无法解析基准时保守判 true）。**v0.12.10 修订（用户确认）**：`on.push` 改为仅 `branch-v*`；`main` push 不再触发 CI（CI 是异步兜底，不是合入前置条件）；`workflow_dispatch` 保留。
-  - **视觉回归退出 CI**：基线绑定单台开发机，跨机器不可比。发布门因此是**基线机本地的验收动作**（本来就由它产出 `gates.txt`）。代价是 CI 从此不提供任何视觉回归信号。
-  - **SKIP 口径不变**：环境性 SKIP 不计入通过数（glossary）。`ci.yml` 原先把黄金对拍的 77 转成 `exit 0`、靠后面 `gates.sh` 复跑返回 3 兜底——那个兜底随去重消失，故改为由 `gates.sh --tier behavior` 的 exit 3 直接 fail-closed。commit 层不含可 SKIP 步骤，behavior 层的 SKIP 会让 job 变红。
-  - **v0.9.1 的证据落点**：`docs/m3/evidence/v0.9.1/gates.txt` 已在 `head=fb6cbaa` 入库，而 `evidence_guard_file` 按**文件粒度**拒绝覆盖已入库证据；本分支最终验收的发布门输出需 `--out docs/m3/evidence/v0.9.1/gates-final.txt`，或 `IRIS_EVIDENCE_FORCE=1` 显式接受覆盖——所选做法在验收档案里记明，不静默覆盖。
-  - **分层不变量进 CI**：`gates.sh --self-test`（release 恰 28 步且段名序列与当前版本已入库 `gates.txt` 一致 / commit ∩ behavior = ∅ / commit 层不含可 SKIP 步骤 / 未知层 exit 2）作为**独立步骤**进 `ci.yml`——它不能进 28 步（加一步即破坏「28 步」断言），但也不能没人跑。`workflow_dispatch` 新增 `force_behavior` 输入，路由脚本对应新增 `--force`（自检断言其输出 `behavior=true`）。
-  - **`architecture.md` 的口径冲突**：「内核每次提交都跑完整语料回归」与铁律 10「提交只跑会被本次改动破坏的机械检查」长期不一致且无交叉引用。裁定：cargo test 归行为层，该句改为「内核每次**行为层**跑完整语料回归」。
-  - **dod-q7 期望值订正**：`crates/iris-core/tests/dod_sample.rs` 的 dod-q7 由 10 改为 11（依据 spec §2.4 与 M3 S1 的 `note_ref` 入链；实测 11 行，q8–q10 不受影响）。`docs/m2/evidence/v0.4.0|m2-dod-report.txt` 记的 rows=10 是 M3 S1 之前的口径，**历史证据不改写**（docs/README 规则 8）。
-  - **顺带修门禁死代码**：`gates.sh` 的 `run_chrome()` 零调用（视觉回归实际走 `run_vr`），删除并修正引用它的注释；bindings 漂移在 cargo test 被 SKIP 时于干净树恒绿（假绿），改为与 cargo test 同进退地 SKIP。
-- 后果：
-  - 正面：提交层从「全量 28 步 + 双跑」降到分钟级；文档改动只跑机械层；同一分支连推不再堆积运行；CI 从「必红」恢复成有信号；三处红清零。`gates.sh --self-test` 把「发布层 28 步且段名序列与已入库 gates.txt 一致」变成机械可验的不变量。
-  - 负面：**CI 不再验证视觉回归**（改为完全依赖基线机本地的发布门）；behavior 层的环境性 SKIP 现在会让 CI 变红（此前黄金对拍 77 被转成绿），需保证 runner 上 pypdf 与导出依赖就位；`OPEN_VAULT.ready` 的竞态只修了状态 35 一个点，根因（就绪判据被折叠首帧满足）仍在，彻底修需重拍基线。
-  - 可逆性：tier 是单一变量——`--tier release`（缺省）即旧行为，`ci.yml` 若要恢复全量只需把 `--tier` 改回 release 并去掉 `if:`；路由模式表在 `scripts/lib/changed-tier.sh` 单处。
-- 重估触发：若改用 PR 流程，需加回 `pull_request` 触发并避免与 `push` 双跑（同一分支开 PR 后仍可能双跑）；若要在 CI 恢复视觉回归信号，前提是「CI 专用基线 + 固定 runner 镜像与 Chrome 版本」，与 v1.1 的 `windows-latest` 矩阵一并评估（platforms.md 当前明确 CI 只有 macos-latest）；若发布层的步骤集合确需变更，必须先改 roadmap / m3e 验收 / AGENTS.md 的「28 步」断言并重拍证据，`gates.sh --self-test` 会拦住绕过。
-
-## ADR-0033 · 区域结构线：面差为 0 的相邻区域用 1px 线划分
-
-- 日期：2026-12-09
-- 状态：接受（v0.10.0 / M3f 区域结构线）
-- 背景：[ADR-0030](decisions.md)（v0.9.0）把外壳 78 处 1px 发丝线全删，改为「层级由相邻面对比度 ≥ 1.2:1 表达」，并把「外壳零 1px 结构线」写进 spec §3.5「结构」与「反模式」、入门禁规则 16。面差确实上去了（paper ↔ shell 实测 1.27:1），但**该判据只覆盖「外壳 ↔ 正文」这一种相邻关系**：顶栏 / 侧栏 / 状态栏三者同为 `--shell`，彼此面差为 **0**——实测顶栏↔侧栏、侧栏↔状态栏之间没有任何边界像素，整个 L 形外框读成一整块米色。真实使用反馈（v0.9.1 期间）：「区域、板块之间缺少必要的线条勾勒——线条太繁复很难看，但没有线条划分区域也很难看」。这不是要求恢复 78 处发丝线，而是指出 v0.9.0 判据的盲区：**面差为 0 的相邻区域没有任何结构表达手段**。另有两处同源问题：树内父子引导竖线在 mockup（`docs/design/mockups/shared.css` 的 `.folder-pane .kids::before`）里早有设计（2px `--line`），实现从未落地；门禁规则 16 只匹配字面 `var(--line)`，用 `var(--hairline)` / `background: var(--line)` / 字面色值画外壳线**全部不被拦**——「外壳零结构线」在门禁层不是语义封闭的。
-- 选项：
-  - A. 恢复 v0.8.1 的外壳发丝线。ADR-0030 已明确否决（「不是恢复外壳发丝线」），且那 78 处 1.44:1 的线正是「面不可分辨」的产物。
-  - B. 引入第三种面（顶栏 / 状态栏用比侧栏更暗一档的 `--shell-2`）。违反「面只有两层」（tokens.css 头注释与 spec §3.5「结构」），且要重调 `--muted` / `--text-secondary` 在新面上的对比度（规则 5/6）。
-  - C. **只在面差为 0 的相邻区域之间加 1px 线**：顶栏底边、状态栏顶边、侧栏右边、右栏左边、侧栏视图分区顶边，线一律走 `--hairline`（`--line` 叠在 `--shell` 上实测 1.5:1——可见但安静）；已有纸白面 / `--raised` 面分隔处**不再加线**。树内父子引导竖线按 mockup 落地。规则 16 由「零结构线」改为**位置白名单**判据并堵三个漏洞。
-- 决定：C。
-  - **加线位置**（面差为 0 且确为不同区域）：TopBar `.bar` 的 `border-bottom`；StatusBar `.bar` 的 `border-top`；`.sidebar` 的 `border-right`（**折叠态必须 `border-right: 0`**——`width: 0` + `box-sizing: border-box` 仍会画出一条 1px 线）；右栏 `.panel` 的 `border-left`；侧栏视图分区 `.dbSection` 的 `border-top`。**明确不加线**：库头 ↔ 筛选框（筛选框是纸白面，面差已足够）、其余外壳 ↔ 正文边界（1.27:1 面差保留，线只补零面差处）。
-  - **树内父子引导竖线**：渲染改为按父分组包一层 `.kids`（`role="group"`，与 mockup 同构），引导线画在 `.kids::before`——一条线覆盖该父的**全部后代**（含嵌套子树），任意深度连续；`bottom: var(--sp-2)` 让线止于最后一个子行的文字中线附近（mockup 口径）。行的 `depth` 仍由 `--depth` 驱动缩进，键盘导航仍按扁平索引 + `aria-activedescendant`。
-  - **门禁规则 16 改写**：由「外壳层不得用 `var(--line)` 画结构线」改为「**外壳层 1px 结构线只允许出现在区域线白名单选择器上，且必须用 `--hairline`**」。同时堵三个漏洞：①正则补 `var(--hairline)`（原正则 `var\(\s*--line\b` 不匹配它，而规则 19 的报错文案恰恰推荐用它）；②`background: var(--line)` 画的 1–2px 块纳入检查（现存的 `.menuSep` 属浮层内部分隔，白名单显式放行）；③字面色值的 1px 边框纳入检查（此前完全不受约束）。自检补对应 `expect_fail` / `expect_pass`。
-  - **spec 修订**：§3.5「结构」改为「外壳内部**只在面差为 0 的相邻区域之间**使用 1px 结构线…已有纸白面或 `--raised` 面分隔处不再加线」；「反模式」的「外壳层 1px 结构线」改为「外壳层**无差别**的 1px 结构线」；§6 登记 spec v0.47。
-  - **版本级别**：设计语言修订 + spec 实质修订 → **小版本 v0.10.0 / 新里程碑 M3f**，M4 顺延 v0.11.0（roadmap §1.3 已声明）。不塞进 v0.9.1 补丁分支（AGENTS.md 版本级别判据）。
-- 后果：
-  - 正面：L 形外框从一整块米色变回三块（顶栏 / 侧栏 / 状态栏），区域结构可辨；树层级多一条与 mockup 一致的引导线；规则 16 从「字面禁令」变成「位置白名单」，三个漏洞关闭——下一次有人在外壳里画线，门禁会拦。
-  - 负面：线是全局像素变化，**60 张视觉基线必须重拍**（基线机本地，`--update` 后 `--threshold 0` 复验）；加线位置选错会从「无线」跳到「线太繁复」，故判据写死为「面差为 0 才加」；`.kids` 分组改变了树的 DOM 形状（行不再是 `role="tree"` 的直接子元素，而是被 `role="group"` 包住），a11y 树形状变化，须复核 `FileTree.test.tsx` 与 E1 验收脚本。
-  - 可逆性：加线是 5 条 CSS 声明 + 一个渲染分组；回退只需删掉它们并把规则 16 的 `REGION_LINE_OK` 置空（等价于 v0.46 判据）。
-- 重估触发：若加线后仍读不出区域结构（说明 1.5:1 的 `--line` 在 shell 上不够），应**加深 `--line` 的 alpha**（token 取值问题）而不是继续加线；若反馈「线又太多」，按同一判据反向删线（面差已足够处）而不是整体回退；若高密度视图（视图表格 / 看板）需要自己的结构线，ADR-0030 的重估触发仍然适用——为**数据表格**单开一类结构线，不恢复外壳发丝线。
-
-## ADR-0034 · v0.10.x 补丁口径：纸面层可感知判据 + 债台账 + 流程偏离
-
-- 日期：2026-12-09
-- 状态：接受（v0.10.1 / M3f 补丁，纯文档）
-- 背景：v0.10.1 规划期做了一次全仓债盘点（结果见 [debt.md](debt.md)），发现三类事实：
-  1. **v0.9.0 的五条可感知判据只覆盖外壳层**。规则 14 只判 `paper↔shell` 与 `raised↔shell`（注释 `:839-841` 自陈「raised 只出现在 shell 上，故不判」——与实现不符）；规则 15 只判 `--hover` 叠 `--shell`；规则 18 的 `STATE_TOKENS` 不含 `--focus-outline`。后果：`--raised` 在 `--paper` 上 6 处是 1.00:1 空操作（**编辑器文本选区在浅色下完全不可见**），`--hover` 在 `--paper` 上 12 处是 1.01:1 空操作，全部逃过门禁。
-  2. **同一类缺陷已复发三次**（v0.5.1 回填 / v0.5.2 回填 / 本轮），根因在 `docs/design/README.md:184-190` 已被写下：「没有门禁，只靠人工评审把关」。解法也已写下：「同时修掉实现与门禁」。
-  3. **「已知残余」散落 13 个文档、约 70 条，无单一台账**——要回答「还有哪些没做」必须通读 13 个文档（本轮用户提问「哪些功能建好了没展示」正是这个问题）。
-- 选项：
-  - A. 直接修 18 处 token 调用点，不补门禁。快，但按 v0.5.1/v0.5.2 的先例会第四次复发。
-  - B. 同时修实现与门禁，但把两者塞进同一个补丁版本。可以，但「纯文档补丁」的独立可验收性消失（`src/**` 改动会让 commit 层升级为 commit+behavior）。
-  - C. **拆成两个补丁**：v0.10.1 只改文档与门禁脚本（只跑 commit 层，秒级、零应用代码风险）；v0.10.2 改实现（commit + behavior），门禁成为它的安全网。补丁版本改 spec 沿用 v0.9.1 先例（§6 行的版本列写当前 `v0.47`，不 bump）。
-- 决定：C。
-  - **规则 22（新增）**：`--raised` / `--hover` 的使用点必须在「文件::选择器」白名单上——`--raised` 只允许外壳选中（`FileTree` 的 `.selectedFolder`/`.selectedDoc`/`.dbItemSelected`、`SettingsPanel` 的 `.navItem[aria-current="page"]`、`BacklinksPanel` 的 `.item[data-current="true"]`/`.outlineItem[data-current="true"]`），`--hover` 只允许外壳 hover；白名单外一律阻断，报错文案指向 `spec.md:381` 的「纸面上用 `--shell`」。与规则 16 同构（文件+选择器双键 + 腐化检测）。**存量违规以 `LEGACY_ALLOW` 登记，v0.10.2 清零后移除豁免。**
-  - **规则 16 补三处结构盲区**：`BORDER_PROPS` 扩 `border-*-width` / `border-*-color` / `border-*-style`；`background` 分支补 `var(--hairline)`；`box-shadow` 画的 1px 线纳入检查。已被触发的实例：`BacklinksPanel.module.css:54`（**右栏 tab 激活态 2px 墨线**，v0.10.0 刚立的区域线白名单被同一批改动绕过）、`:127`、`ViewPane.module.css:225`。
-  - **自检夹具补齐**：`roadmap.md:76` 的 DoD 断言「每条规则至少一条 `expect_fail` + 一条 `expect_pass`」在 v0.10.0 实测**不成立**（37 `expect_fail` + 9 `expect_pass`，15 条规则无正向夹具，规则 1b/5b/3-TS/9–12-TS 无负向夹具）；本轮补齐。`scripts/lib/changed-tier.sh --self-test`（34+1 条断言）此前**无人调用**，接进 `gates.sh --self-test`。
-  - **新增文档对拍**：`check-doc-sync.sh` 规则 7（registry ↔ `commands.md`：id / 可见性 / 参数 / 里程碑 / 术语黑名单）、规则 8（§3.5 的「vX.YY 修订」标记 ↔ §6 行，双向）、规则 9（`export-pins.json` ↔ `PANDOC_VERSION_PIN` ↔ `Cargo.toml` typst 版本）；`check-design-consistency.sh` 规则 23（`mock-ipc.mjs` ↔ registry，否则 60 张基线对命令面板文案层永久失效）。
-  - **流程偏离（record，已收口 2026-12-10）**：v0.9.1 的 8 个提交当时从未合入 `main`、从未打 tag。**收口方式（用户确认）**：`main` 从 `v0.9.0` 线性快进到 `v0.10.2`，在四个版本末端提交上打 annotated tag——`v0.9.1` @ `35e86d1`、`v0.10.0` @ `756d897`、`v0.10.1` @ `5fdc1ae`、`v0.10.2` @ 收口提交。验收依据如实记录：v0.10.2 跑过完整 28 步 release 门，v0.9.1–v0.10.1 是其祖先树、没有独立 release 证据（详见 [debt.md](debt.md) §0.1）。`branch-v0.10.1` 当初从 `branch-v0.10.0` HEAD 新建，与「合入后再开分支」内容等价，线性顺序未破坏。
-  - **合规**：仓库补 `LICENSE` 与 `THIRD_PARTY_LICENSES.md`（OFL-1.1 Noto Sans SC / GPL-2.0-or-later Pandoc 3.14 / typst crate 的 MIT 与 Apache-2.0）。`m3e/results.md:77` 早已把「OFL 许可证文本」列为待办，而 v0.10.0 是 M3f、不含它。
-- 后果：
-  - 正面：纸面层可见性从「零机械检查」变成「选择器级白名单」；同一类缺陷的复发路径被堵死；「哪些是历史、哪些是契约」在单个文件内可读（38 个已收口里程碑文档补归档 banner，规则 4 扩到这些目录）；债第一次有单一台账；命令注册表与文档的漂移不再靠人眼（`commands.md:27` 与 `commands.rs:274` 已实际不一致而 28 步全绿）；visual mock 与 registry 对拍后，基线对命令面板文案层恢复有效。
-  - 负面：规则 22 是选择器级白名单，每次新增选中 / hover 样式都要登记（与规则 16 同源的腐化风险，靠腐化检测兜底）；`CHECKED_PROPS` 扩项与规则 16 补盲区会立即拦下 20+ 处存量字面量，故必须以「登记 + 存量豁免」形式落地，v0.10.2 清零前 commit 层保持绿；补丁仍要改 spec §6（新增一行，版本列不 bump）。
-  - 可逆性：规则 22/23 与 doc-sync 规则 7–9 都是独立函数，删除即可回到 v0.10.0 判据；`--tier commit` 与 `--tier release` 的步骤集合未变（新检查在既有脚本内，不增加 28 步）。
-- 重估触发：若规则 22 的豁免清单在两次版本内未下降（说明白名单机制在掩盖新增违规而不是收敛存量），改为「按 token 消费计数」的定量判据；若规则 7 的术语黑名单误拦合法描述（如 `view.state` 必须提到 `.iris/view_state.json`），把该条从黑名单降级为「仅公共命令受检」；若 M4 完成设计语言修订（面差判据 / hover 极性 / 焦点环 / 壳色），规则 22 的白名单必须随新 token 语义重写而不是简单删豁免。
-
-## ADR-0035 · 0.10.x 不做设计语言修订：纸面层的「土」推 M4
-
-- 日期：2026-12-09
-- 状态：接受（v0.10.2 / M3f 补丁）
-- 背景：v0.10.1 规划期的设计评审（用户实机截图 + 60 张基线 + 全仓实现）给出五个色彩 / 结构层面的判断：浅色 `--raised` 与 `--paper` 同值（只有两层半的面）、壳色 `#e6e2da` 偏黄（牛皮纸观感）、hover 对选中只差 1.07:1、焦点环用朱砂 45%（红色焦点环在通用语义里等于错误）、冷暖轴在深浅主题之间翻转。这些都能改善观感，但**每一条都要改 spec §3.5 正文条款**：hover 极性写在 `spec.md:380`（「hover 为向外壳**提亮**半档」）与 `:381`（「与『hover 向纸面提亮半档』构成同一套层级语言」）；焦点环写在 `:361`（「焦点环统一 2px 朱砂 45%」）；壳色与第三层面牵动规则 14 的两对判据。按 [ADR-0033](decisions.md) 的先例（「设计语言修订 + spec 实质修订 → 小版本」），它们属小版本，用户明确要求本轮不开 0.11.x 分支。
-- 选项：
-  - A. 在 0.10.x 里改 spec 正文并登记，接受被判为小版本的风险。违反用户对版本级别的约束。
-  - B. 全部不动、也不记录。观感问题继续存在且无人知道为什么。
-  - C. **0.10.x 只做「契约已写、实现未达标」的修正**（纸面层 18 处 token 空操作、焦点环纪律、LEGACY_ALLOW 收口），**设计语言修订全部推 M4 并登记为 M4 首批条目**。判据：`spec.md:381` / `:384` 已经写好了纸面选中的修法（「此时选中改用 `--shell`」；「`.cm-selectionBackground` 与 `::selection` 必须同色」），这类修改是「实现对齐契约」，不新增能力面、不改判据，属补丁。
-- 决定：C。
-  - **0.10.x 内做**：6 处纸面选中 → `--shell`、12 处纸面 hover → `--shell`、4 处「选中项 hover 被后置同特异度规则吃掉」、`.cm-selectionBackground` → `--selection`、筛选框补焦点环、`outline-offset` 11 处 → token、`LEGACY_ALLOW` 6 条挂账 4 个版本的收口、toast 退场缓动、光标闪烁 token、callout 去原始类型关键字、死 export 清理、命令面板兑现（统一取数 / 剔除 6 条死入口 / 分组 / 危险确认 / 术语清理）、能力面入口（顶栏导出与检索、视图落点弹窗、文件行修改时间、筛选框语法提示、状态栏去冗余）。
-  - **推 M4（登记在 roadmap §1.3 的 v0.11.0 行与 [debt.md](debt.md)）**：面差判据修订（引入第三层面）、hover 极性、焦点环去朱砂、壳色提亮、设置面板扩项、视图 0 视图空态、删除笔记、⌘F 文档内查找、字体随包、数据表格专属结构线。
-  - **明确不可行并说明原因**：第三层面在当前规则 14 下数学不可能——它要求同时比 shell 亮 1.2:1（L ≥ 0.9254）又比 paper 暗 1.2:1（L ≤ 0.8123），两条件互斥；除非先改判据（M4 的面差判据修订），否则不重试。
-  - **命令面板的边界**：`command_list` 的 IPC 契约不动、`CommandVisibility` 的内核语义不动；分组只读 `visibility` + 命令 ID 命名空间（`docs/commands.md:7` 已定义的功能域），剔除只针对「点了必报错」的 6 条（依据 `docs/commands.md:53` 自述的「避免出现看似可用但执行报错」）。
-- 后果：
-  - 正面：0.10.x 保持契约面不变；纸面层从「看不见」恢复为「看得见」；设计语言的欠账有明确归属（M4）与理由，不再散落。
-  - 负面：浅色「牛皮纸感」与「选中不突出」在 0.10.x 内不会消失（壳色最多只能提到规则 14 允许的 `#ece8e0`，只轻 6%）；焦点环仍是朱砂（与「状态不派生自 `--accent`」的张力留到 M4 一并解）。
-  - 可逆性：M4 的每一条都是独立 token / 判据改动，可逐条评审、逐条回退；本轮只加了「纸面用 `--shell`」的选择器级约束，回退即删规则 22。
-- 重估触发：若真实 dogfood 反馈「浅色下依然读不出层级」优先于其它 M4 项，先把面差判据修订提为 M4 第一项；若 M4 决定保留 hover 提亮极性，则规则 22 的 `--hover` 白名单必须改为「按底面白名单」（提亮在 shell 上、压暗在 paper 上不可同时成立，需二选一）；若字体随包在 M4 受阻，回 ADR-0030 的字体条款而不是在本 ADR 造第三种回退口径。
-
-## ADR-0036 · M4 设计语言修订：面差判据 / hover 极性 / 焦点环 / 壳色 / 数据表格结构线
-
-- 日期：2026-12-10
-- 状态：接受（v0.11.0 / M4 打磨）
-- 背景：v0.10.x 的 ADR-0035 把四项设计语言修订推到 M4，每条都要改 spec §3.5 正文条款：
-  1. **面差判据（第三层面）**：`spec.md:380`「两层面」措辞 + `:381`「`--raised` 与 `--paper` 同值」；规则 14 的 `SURFACE_PAIRS` 只判 `paper↔shell` 与 `raised↔shell`，第三层面在现判据下**数学不可能**（比 shell 亮 1.2:1 要求 L≥0.9254，比 paper 暗 1.2:1 要求 L≤0.8123，互斥）。
-  2. **hover 极性**：`spec.md:380`「hover 为向外壳**提亮**半档」+ `:381`「与『hover 向纸面提亮半档』构成同一套层级语言」。实测浅色下 `--hover`（白 65% 叠壳）叠 `--paper` 只有 1.01:1（12 处纸面空操作），叠 `--shell` 1.18:1（刚好过规则 15）。
-  3. **焦点环去朱砂**：`spec.md:361`「焦点环统一 2px 朱砂 45%」与 `:380`「状态与选中一律由面表达，不得派生自 `--accent`」自相矛盾。
-  4. **壳色提亮**：`--shell` 浅色 `#e6e2da` 偏黄（牛皮纸观感），但规则 14 限值下最多提到 `#ece8e0`（只轻 6%）。
-  5. **数据表格专属结构线**：ADR-0030 重估触发（`decisions.md:535`）——高密度视图失去结构感时，为数据表格单开一类结构线（不是恢复外壳发丝线）。
-- 选项：
-  - A. 逐项独立改。每项单独评审、单独提交。面差判据与 hover 极性互相依赖（hover 判据要重算），拆开会让中间态不可验收。
-  - B. 一次性改完所有 token 与判据，再全量重拍基线。回归面最大，但中间态无不可验收的窗口。
-  - C. **按依赖链分组**：面差判据 → hover 极性 → 壳色提亮（三者强依赖）；焦点环与数据表格结构线独立。分两步提交，中间态各自可验收。
-- 决定：C。
-  - **面差判据**：规则 14 的 `SURFACE_PAIRS` 加 `paper↔raised`；浅色 `--raised` 改独立值（≠ `--paper`）；spec §3.5「色」与「选中语言」措辞修订。
-  - **hover 极性**：`--hover` 浅/深改「压暗」（`rgba(0,0,0,0.06)` / `rgba(0,0,0,0.12)` 之类）；规则 15 判据改「叠 shell 与叠 paper 都 ≥1.15:1」；规则 22 `HOVER_OK` 按底面重写（shell/paper 双白名单）。
-  - **焦点环**：`--focus-outline` → 新 token `--focus-color`（`--ink` 或 `--info` 派生）；规则 18 `STATE_TOKENS` 补入 `--focus-color`；spec §3.5「界面尺度」修订。
-  - **壳色**：`--shell` 浅 `#e6e2da` → `#ece8e0`；`renderMermaid.ts:102` 同步；60 张基线全量重拍。
-  - **数据表格结构线**：文档层与视图表加列分隔线；规则 16 `REGION_LINES` 扩展数据表格类；spec §3.5「结构」补数据表格条款。
-- 后果：
-  - 正面：浅色「牛皮纸感」减轻（壳色提亮）；hover 与选中不再撞车（压暗 vs 提亮）；焦点环不再与「错误」语义混淆；第三层面落地（选中在浅色下有独立面）；数据表格在高密度视图下可辨列界。
-  - 负面：60 张视觉基线全量重拍（全局像素变化）；hover 极性改动牵动 16 处消费点（8 文件）+ 规则 15/22 判据；壳色提亮使 `renderMermaid.ts` 兜底表必须同步（规则 1 逐字对拍）；规则 22 白名单从「选择器级」升级为「选择器 × 底面」级，维护成本增加。
-  - 可逆性：每项是独立 token / 判据改动，可逐条回退；规则 22 的白名单机制保留，回退只需恢复 token 值与白名单条目。
-- 重估触发：若 dogfood 反馈「压暗 hover 在浅色下不够明显」，回到提亮极性但改用「深灰 4%」而非「白 65%」；若第三层面在深色下失衡（深色 `--raised` 已独立），只改浅色 `--raised` 而不动深色；若数据表格列线在窄屏太密，按 `--hairline` 密度阈值收窄。
-
-## ADR-0037 · M4 新能力面契约：删除笔记 / ⌘F / 视图空态 / editor.focusMode
-
-- 日期：2026-12-10
-- 状态：接受（v0.11.0 / M4 打磨）
-- 背景：M4 要交付四件新能力面（`roadmap.md:170` 首批条目），每件都涉及契约面变更（小版本判据要求 spec 实质修订 + 新能力面）：
-  1. **删除笔记**：当前 33 个注册命令 / 26 个 IPC handler **无任何删除面**（`commands.rs` 无 `doc.delete`，`write.rs` 无 `delete_doc`）。笔记应用不能删笔记，只能去 Finder。
-  2. **⌘F 文档内查找**：无 `@codemirror/search` 依赖；全局快捷键只有 7 条（⌘K/⌘P/⌘⇧F/⌘O/⌘N/⌘⇧B/⌘S）。⌘⇧F 是全库检索（FTS5），⌘F 是文档内查找（CodeMirror）——语义完全不同但用户找不到。
-  3. **视图 0 视图空态**：`spec.md:336` 明文「0 个视图时整段不渲染——不占位、不显示『暂无视图』」。v0.10.x 把「视图落点选择弹窗」做了，但 0 视图时侧栏分区整段消失，用户不知道有视图系统。
-  4. **`editor.focusMode`**：`commands.md:58` 登记为「计划中（未注册）」，registry 无此命令。
-- 选项：
-  - A. 每项单独写 ADR。四件能力面各自独立、互相无依赖，合写一篇会让 ADR 过长。
-  - B. 合写一篇，分四段。四件都是「新能力面」类变更，共享同一批契约面影响（commands.md / spec §3.5 / 命令注册表），合写便于对照。
+  - A. 保留 pypdf 对拍（原计划建议）：与用户决定冲突，且引入 Python 依赖。
+  - B. **删 PDF 文本对拍，保留 Typst 源与 docx 两件黄金**（选定）：Typst 源与 docx 由 `export_pipeline.rs` 的黄金断言覆盖；PDF 的编译成功与嵌入字体仍由 `export_pipeline.rs` 的 typst 断言（编译产出非空 PDF、字体嵌入）覆盖。
+  - C. 把 pypdf 换成 Rust 的 PDF 文本抽取：没有现成依赖，且文本抽取不是版式黄金；否决。
 - 决定：B。
-  - **删除笔记**：`write.rs` 加 `delete_doc`（同 `rename_doc_path` 的原子性：同目录临时 + rename）；`session.rs` 加 `delete_doc`（含 actor / expectedHash 写入闸门）；`commands.rs` registry 加 `doc.delete` + execute 分支；IPC handler + `docs/commands.md` 登记；UI 入口（FileTree 右键菜单 + ⌘K 命令面板）；确认对话框（防误删）。**删除语义**：物理删除（不可恢复），与 `doc.move` / `doc.rename` 的路径闸门语义分开。
-  - **⌘F**：加 `@codemirror/search` 依赖（走铁律 8 锁定）；`DocEditor` 集成 `search()` + `searchKeymap`；⌘F 全局快捷键（与 ⌘⇧F 全文检索语义分界登记 `commands.md`）。
-  - **视图空态**：`spec.md:336` 修订为「0 个视图时显示空态（一行说明 + 新建视图入口）」；`FileTree.tsx` 空态渲染。
-  - **`editor.focusMode`**：注册进 `commands.rs` registry + `docs/commands.md` 从「计划中」移到正式表；UI 入口（⌘K 命令面板）。
+  - 删除 `tests/golden/m3-export/expected/fixture.pdf.txt` 与 `pypdf` 相关安装/调用（CI 的 `pip install pypdf`、`accept-m3-export.sh` 里的 `pypdf` 分支）。
+  - **铁律 8 修订为**：「导出依赖锁定：Pandoc 与 Typst 版本固定；升级必须通过黄金样例（docx / typst 源）。PDF 的文本抽取不作为黄金判据（见 ADR-0055）；PDF 编译成功、非空与字体嵌入由导出流水线测试覆盖。」
+  - `docs/spec.md` §6 的 PDF 断言与相关条目同步（如仍有 pypdf 引用）。
 - 后果：
-  - 正面：笔记应用终于能删笔记；文档内查找不再依赖 ⌘⇧F 的全库语义；视图系统从「0 项不显示」变成「有引导入口」；`editor.focusMode` 从计划变成注册。
-  - 负面：删除笔记是不可恢复操作（物理删除），确认框是唯一防线——若用户误删无撤销；⌘F 与 ⌘⇧F 的语义分界需要在 UI 上说清楚（tooltip / 命令描述）；视图空态改变了 `spec.md:336` 的既有契约（v0.10.x ADR-0035 曾以此为由推迟）；`@codemirror/search` 是新依赖（铁律 8 锁定 + 黄金样例不受影响，但包体积略增）。
-  - 可逆性：`doc.delete` 是新增命令（不改既有命令语义），回退即删 registry 条目 + UI 入口；⌘F 是新增快捷键（不改既有快捷键），回退即删 `@codemirror/search` 依赖；视图空态是 spec 条款修订，回退即恢复「0 项不渲染」；`editor.focusMode` 同 `doc.delete`。
-- 重估触发：若 dogfood 反馈「删除需要撤销」，加回收站（`.trash/` 目录 + `doc.restore`）而不是堆 undo 栈；若 ⌘F 与 ⌘⇧F 的语义分界在 dogfood 中造成混淆，把 ⌘F 改为「搜索当前文档」而 ⌘⇧F 保持「全库检索」（措辞调整，不改命令语义）；若视图空态的引导入口在 0 视图时仍不够醒目，加首次引导气泡（但不引入 onboarding 流程）。
+  - 正面：CI 少装一个 Python 包；黄金样例回到「源码与结构」这一可维护的层面；不伪造「PDF 版式已校验」的假覆盖。
+  - 负面：PDF 的**文本内容**（例如换行、分页后的文字顺序）没有黄金对拍；版式（字距、断行、字体）仍无自动化判据。登记为已知残余（见 [debt.md](debt.md)）。
+  - 可逆性：从 `87e8695` 检出 `fixture.pdf.txt` 与旧脚本分支即可恢复 pypdf 对拍。
+- 重估触发：
+  - 需要验证 PDF 版式（字体嵌入、分页、断行）的回归 → 引入真正的版式黄金（比 `pypdf` 文本抽取更重）；
+  - PDF 文本内容出现用户可见错乱 → 先补最小文本对拍。
 
-## ADR-0038 · 搜索与顶栏入口整合：三搜索面合一 / 顶栏右簇拆分 / 命令面板精简 / 文件行日期列撤销
+## ADR-0056 · spec §6 变更记录压缩为每版本一行
 
-- 日期：2026-12-11
-- 状态：接受（v0.11.19 / M4 打磨）
-- 背景：实机走查发现四处交互问题（用户报告）：① 顶栏左侧「收起侧栏」按钮与 macOS 红绿灯贴得过近；② 顶栏右侧的全文搜索按钮、导出按钮不该常驻顶栏；③ 顶栏 ⌘K 胶囊与侧栏「筛选笔记…」是两套并行的搜索入口——顶栏胶囊存在意义不大，侧栏行内筛选的形式也不好；④ 文件树行内日期列挤占文件名宽度。当前有**四个搜索/筛选面**（⌘K 命令面板、⌘P 快速打开 `QuickOpen.tsx`、⌘⇧F 全文检索 `SearchPanel.tsx`、侧栏行内筛选 `FileTree.tsx` + `tree.ts` 迷你语法），入口重复且形态各异。
+- 日期：2026-12-19
+- 状态：接受（v0.12.21 补丁；修订维护规则 3 的「§6 登记」粒度）
+- 背景：`docs/spec.md` §6 现为 77 行、约 60 条逐次补丁的变更记录，每条含 200–600 字的背景与实测数字。这些是**历史**，第一手事实在 git 提交与 Adr 中；§6 的职责只是「让读者看到契约被谁改过、改到哪一版」。
 - 选项：
-  - A. 逐点修补：拉开间距、移动两个按钮、两个搜索框各留各的。改动小，但「四套搜索面」的结构性问题原样保留。
-  - B. 入口整合：统一搜索浮层（文档名 + 全文内容同屏分区）收编 ⌘P / ⌘⇧F / 侧栏筛选，侧栏留唯一搜索入口（假输入框 + ⌘P 角标）；顶栏右簇拆分（搜索按钮砍、导出与命令面板移到编辑区右缘竖直悬浮按钮列）；命令面板逐条精简；文件行日期列撤销。
+  - A. 保持现状：继续随每次契约变更追加长段。
+  - B. **压缩为每版本一行**（选定）：`| 日期 | 版本 | 摘要 |`，一行说明该版本对 spec 的修订要点；详细理由链回 ADR 或 git 提交。
+  - C. 删除 §6：失去「契约变更清单」这一索引；否决。
 - 决定：B。
-  - **统一搜索**：新 `UnifiedSearch.tsx`（`Modal variant="palette"`）单输入框 + 同屏分区「文档 · N」（文件名按词模糊匹配 `fuzzyFilterTerms` + 空查询 recents；沿用 `tree.ts` 的 `parseSearchQuery` 迷你语法——按空白拆词、各词 AND、`-词` 排除、`~词` 子序列，含 `all:`/`tag:` 的查询走文件树的子串匹配语义，筛选能力不丢失）与「内容 · M」（`search_full_text` IPC + 片段高亮 + stale 守卫，自 `SearchPanel.tsx` 迁移）。↑↓ 是跨两区的统一游标；文档区只列笔记（附件不进），内容查询只收自由词（`tag:` 段、`all:` 前缀、`-` 取反词不进全文检索）。⌘P 打开（替换原快速打开）；⌘⇧F 保留为别名——打开同一浮层并以内容区为游标的「家」（每次改写查询回内容区首条；用户已手动移动则新结果不抢游标）。两条命令的注册表条目均保留（契约不动），但触发路径不同：`doc.openQuickly` 是返回宿主意图的命令，⌘P 与侧栏入口仍经命令层（`runCommand` → `executeCommand` → 开浮层，与改动前一致）；`search.fullText` 是「执行检索」的命令（必填 `query`），⌘⇧F 直接开浮层——开浮层的时机没有查询词可传，检索在浮层内按 IPC 发起。`QuickOpen.tsx` / `SearchPanel.tsx` 删除。
-  - **侧栏入口**：「筛选笔记…」行内输入框改为假输入框按钮（SearchIcon + 「搜索笔记与内容」+ ⌘P 角标），点击经 `doc.openQuickly` 弹统一搜索；行内过滤不再存在。
-  - **顶栏**：右簇删搜索图标（能力并入统一搜索）与 ⌘K 胶囊（入口移右缘悬浮列）；导出图标移右缘悬浮列；左簇 `padding-left` 由 `var(--traffic-lights-w)` 改 `calc(var(--traffic-lights-w) + var(--sp-2))` 缓解红绿灯拥挤。
-  - **右缘竖直悬浮按钮列**（新 `EditorRail.tsx`）：[⌘K 命令面板][导出当前文档] 两枚图标按钮，悬浮于编辑区右缘垂直居中；`--raised` 面 + hover/press token，不加投影不加结构线（反模式红线 + 规则 16）。
-  - **命令面板精简**：11 条砍入 `PALETTE_HIDDEN_IDS`（`app.about`→设置面板关于页 / `app.openSettings`→状态栏齿轮 / `doc.save`→自动保存 + ⌘S / `doc.rename`·`doc.move`→文件行 ⋯ 菜单 / `doc.openQuickly`·`search.fullText`→统一搜索 / `panel.toggleBacklinks`→顶栏右栏开关 + ⌘⇧B / `view.create`→侧栏视图分区 / `export.docx`·`export.pdf`→右缘导出按钮）。注册表 ID/参数/可见性不动——面板可见性是宿主展示策略（`commands.md` 既有约定），命令与事件公共语义零变化。随之删除 `App.tsx` `runCommand` 里 8 个再无调用方的分支（`app.openSettings` / `doc.save` / `doc.rename` / `doc.move` / `panel.toggleBacklinks` / `export.docx` / `export.pdf` / `view.create`——各自的常驻入口直接调对应函数，不经命令层），以及只为 ⌘K `view.create` 服务的 `FileTree.onFolderChange` 上报通道；`PALETTE_DIALOG_IDS` 收缩到 6 条、`HOST_UI_INTERNAL` 只剩 `app.openVault`。
-  - **文件行日期列撤销**：删 `FileTree.tsx` 的 `.mtime` 列（`recentLabel` 保留给最近打开列表），mtime 排序菜单不动；完整文件名靠省略号 + `title` tooltip。
-  - **分支内自查修正（`g-selfcheck`，合入前发现并订正）**：首版实现与上面「统一搜索」一条有两处落差，按铁律「与契约冲突的实现视为缺陷」订正。① 文档区只在命中 `all:`/`tag:`/`-`/`~` 时走文件树语义，普通查询整串交给 `fuzzyFilter`——空格被当成要逐字命中的字符，`知识 图谱` 搜不到「知识图谱」，原筛选框「各词 AND」的能力实际丢了。改为 `fuzzy.ts` 新增 `fuzzyScoreTerms` / `fuzzyFilterTerms`（各词子序列 AND、分数相加、高亮取并集；排除词沿用文件树的子串判据；候选只归一化一次，2k 路径双词评分 < 50ms 有单测护栏）。② ⌘⇧F 的锚定只消费一次，而每次查询变化又把游标重置回文档区——⌘⇧F 之后只要再改一个字（或中文输入法组词途中有一次查询返回了结果），游标就回不到内容区，回车打开的成了文档名匹配。改为「游标的家」模型：⌘P 家在文档区首行、⌘⇧F 家在内容区首条；改写查询即回家，家的位置随结果到达而变化时跟着落位（结果未到先落在仍在渲染的上一轮结果上占位，stale 守卫禁止打开），用户已用方向键或指针移动过则不抢。
-- 后果：
-  - 正面：搜索入口从 4 个收敛到 1 个（+2 个快捷键别名），文档名与内容检索同屏可达；顶栏右簇从 4 项减到 1 项（右栏开关）；命令面板只剩真命令；文件名显示宽度大幅增加。
-  - 负面：三个测试面合并为一个（`UnifiedSearch.test.tsx` 迁移两套用例）；视觉回归 10/11/27/28/29 状态改驱动路径、全量基线重拍（顶栏与树行全局变化）；v0.10.2 交付的文件行修改时间（debt A.5）被撤销——排序仍可用但行内不可见；侧栏行内「边输边筛树」的形态消失（能力由统一搜索文档分区承接，形态不同）。
-  - 可逆性：统一搜索是新增组件，两旧组件删除但 git 历史可恢复；命令面板精简改的是 `PALETTE_HIDDEN_IDS` 集合，恢复某条的面板条目需同时恢复其 `runCommand` 分支（git 历史可取）；日期列与顶栏按钮是独立小改。
-- 重估触发：若 dogfood 反馈「同屏两分区结果互相挤压」，改为文档/内容标签切换（形态调整，不改入口）；若「边输边筛树」被怀念，评估统一搜索文档分区加实时树内预览；若命令面板砍项中出现高频手发（dogfood 计数），按「入口已在但手感差」修入口而非加回面板；若文件行无日期影响「最近改了什么」的感知，评估在 ⋯ 菜单或状态栏补修改时间展示。
+  - §6 保留标题「变更记录」与表头；每版本（v0.xx）一行，列 `日期 | 版本 | 摘要`；摘要不超过两句。
+  - 同步修订 `docs/README.md` 维护规则 3：「修改必须在 spec §6 登记」改为「修改必须在 spec §6 以**每版本一行**登记（日期 / 版本 / 摘要），详细理由写进 ADR 或提交信息」。
+  - **版本级别判据不变**（AGENTS「版本级别怎么定」）：小版本仍要求「spec 有实质修订（§6 登记为新版本）」；压缩行不改变这一判据。
+  - 铁律 3（数据模型改动须先更新 spec 并记录变更）不变，仍指 §6 的登记。
+- 后果：§6 从 77 行降到约 12 行；契约变更的**来龙去脉**需要从 ADR/提交信息找，§6 只提供索引。可逆性：从 git 历史恢复旧文本。
+- 重估触发：§6 再次超过 30 行（说明逐版本一行仍不够）→ 改为只列版本号与「见 git log」。
 
-## ADR-0039 · 列表呈现与缩进：渲染显示符号 / 编号 + Tab / Shift+Tab + 行首全角空格输入辅助
+## ADR-0057 · GUI / E1 与 GUI 性能门禁的处置
 
-- 日期：2026-12-12
-- 状态：接受（v0.11.20 / M4 打磨）
-- 背景：用户实机走查报告三处问题：① 输入 `+ （一）……` 不渲染成无序列表，有序列表同样；② 没有 Tab 整体缩进 / Shift+Tab 取消缩进。沿编辑器 / 内核 / 契约三条线排查得到三条事实：
-  - 列表标记在渲染视图里被**整体隐藏且没有替代物**（`markerHide.ts` 用不带 widget 的 `Decoration.replace()`；`.cm-ink-li` 只有左内边距 1.5em），光标离开后列表项就是一段缩进的文字，有序列表连编号都没有。spec §2.7.1「列表」行只写「列表标记按 §3.1 显隐」、§3.5「列表」类只写「左内边距 1.5em；项间距 0.25em；标记沿用正文色」——**契约从未规定要显示符号或编号**，实现按 §3.1 隐身，列表语义在渲染视图里不可见。
-  - 截图那一行没有 1.5em 左内边距，说明当时它不是列表项。`+` 本身被 Lezer 与内核 comrak 都支持（`-` `*` `+` / `1.` `1)`），但标记后必须是 ASCII 空格 / 制表符（Lezer `space()` = 32/9/10/13；comrak 同）；中文输入法按空格键得到全角空格 U+3000，整行成为段落，`#　` / `1.　` / `>　` 同理。**空格类型未经用户确认**——实现前先用测试复现两种输入，不据截图改解析口径。
-  - Tab / Shift+Tab 在编辑器里**没有绑定**（`DocEditor.tsx` 只挂 `defaultKeymap` / `historyKeymap` / `searchKeymap`），现在按 Tab 是浏览器默认行为（焦点移出编辑器）；契约、命令表、台账零命中。`defaultKeymap` 里的 ⌘] / ⌘[ 是纯文本缩进，不懂列表层级（`1. ` 的内容列是 3，加 2 个空格不成子项）。
+- 日期：2026-12-19
+- 状态：接受（v0.12.21 补丁）
+- 背景：`perf-gui.sh`、`perf-release-blackbox.sh` 是 GUI 性能的显式验收脚本（E1 证据），需要显示会话与发布构建；它们从未进入 CI 或 behavior 层。`src/__tests__/App.test.tsx` 与若干 tsx 测试在 jsdom 里覆盖了「选区变化不重渲染」等交互不变量；视觉回归由保留的 `scripts/visual-regression.mjs` 承担（唯一非 Rust 工具，不进 CI）。
 - 选项：
-  - A. 只修输入：把全角空格当合法分隔，其余不动。列表在渲染视图里仍不可见，Tab 仍缺位。
-  - B. 三件一起做：渲染视图显示符号 / 编号；Tab / Shift+Tab 按列表层级嵌套；行首块标记后的全角空格转半角（输入辅助）。
-  - C. 把中文序号 `（一）` / `一、` 也做成有序列表标记。新增方言：内核解析（comrak 不认中文序号，需等字节长度改写或自研块解析）、编辑器 Lezer 扩展、导出映射、语料全部要动。
-- 决定：B（用户裁定：`（一）` 只是列表项正文，不做 C）。
-  - **列表呈现**：渲染视图里列表标记隐身时以**标记列**呈现——无序 `•`；有序按列表起始号连续编号并沿用首项的 `.` / `)` 分隔符；任务列表以复选框代替符号。标记列宽 1.5em（即 §3.5 原「左内边距 1.5em」，正文从列右缘起），每嵌套一层追加 1.5em，续行与首行正文左对齐；符号 / 编号 / 复选框沿用正文色。光标进入该项或源码模式时显示源码标记（§3.1 显隐规则不变）；续行的行首缩进在渲染模式恒隐、仅源码模式 / `preserveRaw` 显形（它是结构空白，不是语法标记）。纯视觉呈现（`aria-hidden`），磁盘形态与导出映射不变。
-  - **Tab / Shift+Tab**：编辑器行为，**不新增命令**（沿用 `commands.md` 对 Enter / Backspace 的口径）。Tab：列表项缩进到上一兄弟项的内容列（成为其子项，列号口径同 CommonMark：标记宽 + 标记后空白；空白 ≥ 标记宽 + 5 或空项时按 1 计）；已是上一项子项则不动；无上一项时——顶层列表的首项按缩进单位（2 空格）缩进、上限 3 列（CommonMark：列表项相对容器基列最多 3 列，再深即缩进代码块），嵌套列表的首项已是外层项的子项、不动；非列表行——**普通段落行首加 / 减两个全角空格（U+3000×2，两个汉字宽）**：不用半角空格，行首 4 个及以上半角空格会把段落变成缩进代码块（CommonMark），而两个汉字宽需要 8 个半角空格；全角空格是正文内容，解析器不当作缩进，导出（docx / PDF）同样保留。作用范围：**无选区时作用于光标所在的整个块**（段落全部源行 / 列表项含续行，续行随标记行平移同样的列数），有选区时按选区逐行（首版只缩进光标所在的那一行，实机走查后按用户反馈改为整块）；围栏 / 缩进代码块内走 `indentMore`。Shift+Tab：列表项退到父项标记列（成为父项的同级），顶层项退到所在列表首项列；普通段落退掉两个全角空格（不足两个退掉已有的一个；没有全角空格时回退为退最多两个半角空格）。⌘] / ⌘[ 改用同一对命令。不改写有序列表的源序号（渲染编号按起始号连续计算，导出由 Pandoc 按首项起始号处理）。组合输入期间与只读态不响应；无变化也吞掉按键——键盘焦点遍历靠 `defaultKeymap` 已有的 Ctrl-m（`toggleTabFocusMode`）。
-  - **行首块标记后的全角空格（输入辅助）**：行首块标记（`#`–`######` / `-` `*` `+` / `N.` `N)` / `>`，可带引用前缀与缩进）之后**紧跟**输入的全角空格 U+3000 替换为半角空格；组合事务期间不重写（§3.1「输入法」条），围栏 / 缩进代码块与 frontmatter 内不处理，粘贴不处理。**这不是方言扩展**：磁盘形态仍是标准 CommonMark / GFM，不触发铁律 4 的三形态；内核与导出零改动。行首全角空格在标记**之前**（`　+ x`）不处理。
-  - **不做**（登记进 [debt.md](debt.md) C29–C33）：表格列对齐（编辑器不渲染、导出保留）；内核保留有序列表信息（`parser.rs` 丢弃 `NodeList`）；列表项块身份两侧口径对拍；导出黄金样例补列表；表格内 Tab 跳格。任务复选框仍只读（§2.7.1 冻结）、围栏代码块内语法高亮仍是既有残余，均不重复记。
-- 后果：
-  - 正面：列表在渲染视图里可辨（符号 / 编号 / 层级 / 续行对齐）；Tab / Shift+Tab 符合 Markdown 列表的层级语义；中文输入法下 `+ ` / `1. ` / `# ` 不再因全角空格失效。
-  - 负面：视觉基线变化（夹具文档新增列表样例，受影响状态重拍）；Tab 在编辑区被吞掉，键盘焦点遍历改走 Ctrl-m；非列表行不设上限，表格行缩到 4 空格会变成缩进代码块；有序列表缩进 / 退层后源序号可能重复（渲染与导出不受影响）；渲染视图的符号 / 编号是纯视觉，读屏仍按纯文本读。
-  - 可逆性：标记列 widget 与 `--li-depth` 是独立装饰层，可整体移除回到「标记完全隐身」；`listIndent.ts` / `markerSpace.ts` 是独立模块，移除即恢复原状；spec 条款逐条可回退（§6 登记）。
-- 重估触发：若全角空格输入辅助被抱怨（误转了想保留的全角空格）→ 加应用级开关而不是删掉辅助；若 Tab 吞掉造成键盘可达性问题 → 评估 Esc 后放行 Tab；若用户开始需要中文序号列表 → 另开版本按 C 方案做方言扩展（先改 spec §2.7 并给齐三形态）；若有序列表需要保留源序号 → 缩进 / 退层时同步重排源序号。
-
-## ADR-0040 · Wikilink 写入策略：保留原文，转换归 1.x
-
-- 日期：2026-12-12
-- 状态：接受（v0.11.21 / M4 打磨补丁）
-- 背景：v0.11.21 的 Markdown 语法审计确认，`sanitizeTransientWikilinks` 在每个编辑事务里把整篇文档过一遍状态机，**已闭合的 `[[Note]]` 也被剥成 `Note`**。外部 Obsidian vault 一经编辑就丢失链接；同一份审计还确认 `[[wikilink]]` 读取未被内核/编辑器识别。契约自身亦冲突：§3.1 要求磁盘不得出现 `[[...]]`，§5 要求读取识别并写标准链接，而批量转换在 roadmap 中属 1.x。
-- 选项：
-  - A. 补丁内实现完整读取/转换：需要目标路径解析、别名 / fragment、缺失目标、嵌入、反链、编辑器装饰与迁移命令，属新能力面。
-  - B. 保留已闭合 wikilink 原文，只剥未闭合补全触发符；读取识别与转换留 1.x 迁移。
-  - C. 保持现状（继续剥离）。
-- 决定：B。已闭合的 `[[...]]`（含 `|别名`、`#标题`）在保存序列化时按原文保留；只有未闭合的 `[[` 触发符被剥离。完整读取与批量转换登记 debt C34，归 1.x 迁移命令。
-- 后果：
-  - 正面：编辑外部 Obsidian 文档不再丢链接；数据安全优先于一次未实现的转换承诺。
-  - 负面：磁盘可以暂时包含已闭合 `[[...]]`；编辑器仍按普通文本显示它们，直到 1.x 读取实现。§3.1/§5 已同步为可兑现表述。
-  - 可逆性：`sanitizeTransientWikilinks` 是独立函数；若 1.x 提前实现转换，改回“保留 + 转换”即可。
-- 重估触发：1.x 迁移命令开工，或用户要求立即读取/转换 wikilink。
-
-## ADR-0041 · Math 块边界与 HTML 表导出门禁
-
-- 日期：2026-12-12
-- 状态：接受（v0.11.22 / M4 打磨补丁）
-- 背景：v0.11.21 审计确认三处分叉：①内核只把“单段落首尾 `$$`”当 Math 块，含空行或列表行的多行公式被拆成 Paragraph/ListItem，`^id` trailer 静默失效，而编辑器按行扫描仍渲染公式；②表题注在段落续行时编辑器计数、内核不认；③导出侧对 HTML 表子集外构造（`<caption>`/内嵌标签/属性）静默剥掉，编辑器却拒绝改写。
-- 选项：
-  - A. 内核自研行扫描 Math 块。
-  - B. 用 comrak 1.2 原生 `math_dollars` + `math_dollars_block`，编辑器 ranges 对齐。
-  - C. 保持单段落，编辑器降到同口径（会破坏已有空行公式）。
-- 决定：B；表题注按“单行段落”同口径收紧编辑器；HTML 表导出对子集外构造显式失败（不静默丢内容）。
-- 后果：正面 — 多行 Math 块/块 ID 两侧一致；空行公式不再被拆；导出不再产出缺 caption 的表。负面 — `math_dollars` 同时启用行内 `$…$`，需用 `findLongformRanges` 在方言扫描里掩码 math 区间；带 `<caption>` 的旧表会导出失败，需用户精简或等后续保真。
-- 可逆性：关闭两个 comrak 选项并恢复旧 `is_math_block` 即回退 Math 块；导出闸门是独立函数。
-- 重估触发：用户需要 `<caption>` 保真时扩展 HCell/表模型；comrak math 行为升级时重跑语料。
-
-## ADR-0042 · v0.11.22 回归收口：代码区间、行内公式、表单基线、属性 tokenizer
-
-- 日期：2026-12-12
-- 状态：接受（v0.11.23 / M4 打磨补丁）
-- 背景：v0.11.22 交付后复审发现四处新问题：①`inlineCodeRanges` 遇未闭合反引号 run 直接终止全篇扫描，后面的合法代码片段不再掩码；②编辑器行内公式规则与 comrak 分叉（闭 `$` 后数字、单 `$` 空白、`$$$` run）；③单行 `$$x$$` 的块级归属与 v0.11.22 新写的 spec 细则冲突；④导出 HTML 表属性闸门与编辑器 `htmlSubsetViolation` 的 tokenizer 不一致。
-- 决定：
-  - A1：未闭合反引号 run 只跳过自身，继续扫描；转义反引号按 CommonMark 只跳 1 字符（Lezer 的 InlineCode 在转义邻接处不是 oracle）；用 GFM 对非转义邻接做小字母表枚举，并用 `m3-dialect-structure` 的 comrak 双侧语料锁转义形态。
-  - A3：基线定为「独占一个段落（可带 trailer）且整行仅一个 `$$…$$` 展示式也是 Math 块」，改 spec 措辞，不改块模型；用 GFM Paragraph 边界判定，补单行/两个 display/段落中间/分隔线/Setext 语料。
-  - A2：编辑器行内公式按 comrak `scan_to_closing_dollar` 的规则对齐；`$$$` 及以上整段字面量；不跨行。
-  - A4：Rust 与 TS 共用同一套属性 tokenizer；空白只认 ASCII，值只认纯十进制数字；允许 `colspan = 2`，拒绝 `colspan="1 2"`/裸属性/`+2`/`1-2`/NBSP 分隔。
-- 后果：正面 — 修复 v0.11.22 引入的回归，行内公式/属性判定两侧一致；负面 — 行内公式仍限单行（与 comrak 的跨行能力存在已知残余）；`$$$x$$$` 等非规范写法按字面量处理。
-- 可逆性：四项均为独立提交；A1 可回退到旧扫描器，A3 只动 spec，A2/A4 各自可单独 revert。
-- 重估触发：需要行内公式跨行渲染时，先解决 inline widget 跨行装饰限制；需要严格 HTML 属性保真时扩展 HCell。
-
-## ADR-0043 · M5 语法体系地基：注册表 + 语法模型 + 双侧一致 + 门禁看守
-
-- 日期：2026-12-13
-- 状态：接受（v0.12.0 / M5）
-- 背景：
-  - GFM 符合度审计及其复审确认：问题不在"缺功能"，而在**语法这个基础层被十几个地方各自实现**——编辑器内 10 个文件各自 `gfmParser.parse` / `syntaxTree` / 行扫描（`blockIds` / `htmlBlocks` / `linkCompletion` / `linkDisplay` / `linkHover` / `listIndent` / `longform` / `markerHide` / `markerSpace` / `typography`），外壳 `viewNote.ts` 再手写一套 `iris` 围栏扫描；内核 `parser.rs` 与导出 `filter.rs` 也各自解析同一份文本。
-  - 后果不是"缺功能"，而是**同一类缺陷反复出现**：v0.11.20–23 三个连续补丁修的全是掩码 / 让位 / 容器 / 坐标一族（debt A39–A48）；`gfmParser.parse` 在装饰层重复（G17）、悬停卡全文物化（G16）是同一病根的性能面。
-  - 自洽 golden 语料（由内核自己生成）只能防回归，防不了"两侧一起读错 spec"；导出黄金样例对列表 / 任务列表 / 删除线 / 自动链接 / 实体 / 硬换行 / 引用定义零覆盖（C32）。
-  - 视图与属性的语法载体（`iris` 查询块、`type: view` 的 frontmatter 键集）不在方言表、不在构造清单、没有三形态登记；`iris` 块被内核与外壳各扫描一次，spec §2.7 宣称的「围栏渲染器注册表」实现零命中（A53）。
-  - 版本与里程碑：用户 2026-12-13 明确**进入 v0.12.x**、**不以进入 v1.0.0 为目标**；M4 以 v0.11.23 收口（DoD 的"连续一周 dogfood"为 PARTIAL，义务转入 M5 持续执行并作为 v0.12.x 证据，见 [debt.md](debt.md) §0.18）。
-- 选项：
-  - A. 维持现状，按缺陷逐个打补丁。成本最低，但每次补丁都要在 10 处入口之间手工对齐；v0.11.20–23 已证明它持续产生新缺陷，且性能债务（G17）无法收敛。
-  - B. 引入第三套统一解析器（或更换解析引擎）。能获得单一口径，但增加一个实现、违反铁律 6（共享语料防止语义漂移）与 [architecture.md](architecture.md) §6「依赖最小化 / 每个抽象至少两处使用」，且 comrak / lezer 的大版本迁移风险不可控。
-  - C. **注册表 + 语法模型（IR）+ 两侧执行同一模型 + 语料 / 门禁看守**（选定）。不新增解析引擎，只把"识别与呈现"从各入口收敛到一层：注册表定义构造与三形态，IR 承载识别结果（含掩码），内核与编辑器各自用同一份定义产出同一模型，双侧用同一份语料对拍，门禁看守完备性。
-- 决定：
-  1. **新增不变量 I10–I14**（spec §1）：单一语法源、呈现只读 IR、语料即契约、语法层不写盘且写盘策略登记、呈现方言边界（磁盘兼容 + 退化可读 + 不改写 GFM 可表达语义，**不承诺渲染等价**）。
-  2. **语法注册表**：`crates/iris-core/src/syntax/registry.rs` 定义 `ConstructDef`（id / name / spec_anchor / disk / degrade / render / export / writes / corpus / dialect_from），由 ts-rs 导出构造标识；内核与编辑器的识别分支不得手写第二份。构造表（spec §2.7 / §2.7.1）首列 `id` 即注册表主键，共 40 个构造 + 2 个结构构造（`iris_query_block` / `view_note`，§2.6）= 42 项。
-  3. **语法模型（IR）**：`ParsedDoc` 增补 `syntax`（构造 span + 掩码 + 诊断），既有 `blocks` 字段原样保留；跨侧坐标统一为 UTF-16 半开区间，字节区间仅内核内部使用。
-  4. **掩码一等公民**（code / math / html / comment / frontmatter）：消灭两套行内代码掩码（A48）与围栏缩进分歧（A47）。
-  5. **呈现层只读 IR**：自 v0.12.1 起编辑器装饰层只消费 IR，不得自行 parse / scan；迁移期例外按 `check-boundaries.sh` 白名单登记，白名单只减不增，v0.12.1 起为空。
-  6. **导出口径显式化**：`EXPORT_READER` 常量取代隐式 `-f markdown`；不切 `-f gfm`（filter 依赖 fenced_divs / raw_attribute / attributes / REF 域，实测会破坏 callout、题注与 docx 交叉引用）；围栏 info string 含空白时按 GFM 语义归一化为 `{.首词}`；一次导出只做一次语法解析。
-  7. **视图 / 属性接入**：`iris` 查询块、`type: view` 键集、frontmatter 进注册表与语料；新增只读 IPC `view.note_model`（先登记 [commands.md](commands.md)），外壳不再自解析视图笔记。（**v0.12.15 兑现**：只读 IPC 按表惯例命名 `view_note_model`，外壳手写扫描已删，见 `m5/evidence/v0.12.15/result.md`）
-  8. **符合度看守**：共享语料升级为双侧断言（同一 corpus，Rust 与 TS 断言同一 IR）；引入 **GFM 块级子集**外部 oracle（pinned commit + 生成脚本 + allowlist + CC-BY-SA 4.0 登记，挂 behavior 层）；门禁不新增 28 步，全部挂进既有步骤。
-  9. **版本与里程碑**：插入 **M5「语法体系地基」/ v0.12.0**（[roadmap.md](roadmap.md) §1.3 已增行）；v0.12.0 交付契约 + 注册表 + IR + 内核 + 导出（含用户可见的导出保真修正）；编辑器迁移、呈现正确性、视图 / 属性、看守与收口依次落 v0.12.1–v0.12.4；**终点是 v0.12.4，不进入 v1.0.0**（v1.0.0 仍按 roadmap §2 独立决定）。
-- 后果：
-  - 正面：语法定义收敛为一处，新增构造的接入成本从"3–5 个文件"降为"1 个注册表条目 + 1 组语料"；掩码 / 坐标 / 让位类缺陷有了结构性防线；导出保真可对拍、可断言；视图与属性首次获得三形态与语料；性能上击键不再多次全量解析、导出不再多次解析。
-  - 负面：v0.12.0 体量 L（契约 + 新模块 + 导出口径 + 黄金重拍）；v0.12.0 结束前编辑器仍走旧扫描器（**临时双实现，期限一个版本，v0.12.1 必须清零**）；导出产物会变（上下标 / 智能标点 / 隐式 figure 消失、围栏恢复为代码块），黄金三件套需重拍并人工抽检；M4 文档与证据按维护规则 8 删除（历史在 tag 与提交信息中）。
-  - 可逆性：注册表与 IR 是纯增量（`ParsedDoc` 旧字段保留，IR 可整体移除即回旧路径）；`EXPORT_READER` 是单常量，回退即改一处；spec 修订逐条可在 §6 反向登记；v0.12.0 影子期可停在"内核产出 IR 但无人消费"的状态而不影响功能。
-- 重估触发：
-  - IR 重建在 3 万字文档上 P95 > 8ms，或击键延迟硬门槛（50ms）回归 → 重新评估增量策略或退回逐层缓存方案；
-  - lezer / comrak 大版本升级改变语法树形状 → 重跑双侧语料；若无法在语料层消化，回到本 ADR 修订；
-  - 编辑器迁移（v0.12.1）出现无法解释的视觉差异 → 按 [ADR-0028](decisions.md) 纪律先查根因，禁止重拍掩盖；
-  - 需要行内 GFM 全量 oracle 或引入第二套解析引擎 → 另立 ADR。
-- 附：本 ADR 涉及的既有决策关系
-  - **修订 / 收窄**：ADR-0016（过滤器语义在内核一次定义）——本 ADR 把「一次定义」从过滤器扩展到语法识别本身；ADR-0027（GFM 基座与标记显隐）——本 ADR 把「共享 parser」推进为「共享模型」；ADR-0028（门禁全绿 ≠ 契约验收）——语料双侧断言与外部 oracle 是它的延续。
-  - **不改变**：数据模型（块身份、链接语法、扩展方言、视图格式）、IPC 公共语义（只做加法）、ADR-0040（wikilink 归 1.x）、ADR-0041 / ADR-0042（math 与 HTML 表边界）。
-  - **新增依赖**：无（ts-rs 已是既有工具；外部 oracle 只是测试夹具）。
-  - **决定 6 的导出 reader 与 frontmatter 口径经 ADR-0044 修订**（裸自动链接分工、frontmatter 坏 YAML 降级）。
-
-## ADR-0044 · v0.12.0 收口修订：导出 reader 分工、frontmatter 导出策略与 I12 迁移期例外
-
-- 日期：2026-12-13
-- 状态：接受（v0.12.0 / M5；修订 ADR-0043 决定 6）
-- 背景：
-  - ADR-0043 决定 6 把裸自动链接交给过滤器按 IR span 全量重写，并禁用 reader 的 `autolink_bare_uris`。S5 落地后实测出三类回归：callout / 表题注内的裸链接与整块替换区间重叠，`apply_replacements` 直接硬失败（整篇无法导出）；URL 含 `>` 时产出畸形 angle destination；尾部 CJK 标点边界比 Pandoc 更差（内核 IR 把 `。` 吞进 span，Pandoc 会剔除）。
-  - 同时实测：v0.11.23 的裸 `markdown` reader 根本不转裸链接（[debt.md](debt.md) A50 一直未兑现）；Pandoc 的 `+autolink_bare_uris` 能转 scheme URL 与邮箱，但**不转 `www.`**。
-  - frontmatter：spec §2.7.1 写「剥离」，实现却整块透传给 Pandoc 当元数据（docx 标题块依赖它）。实测 Iris 严格子集之外的 YAML（锚点 / 别名 / 自定义 tag / 块标量）Pandoc 能正常吃掉，但 Iris 自己判为「坏 YAML」的文档会让 Pandoc 直接报错、整篇导出失败。
-  - I12 与 §2.7.2「双侧一致」要求 Rust 与 TS 断言同一 IR，而 v0.12.0 编辑器尚无 IR 构建器；同一节里 I11 有明确的迁移期豁免，I12 没有 → 冻结契约与实现直接冲突。
-- 选项：
-  - 裸自动链接：A. 保持 ADR-0043 原口径，只补重叠保护与转义（保留标点边界劣化与全部重叠面）；B. 完全交给 reader，删掉过滤器重写（`www.` 导出后不可点，与 §2.7.1 导出映射不符）；**C. reader 接管 scheme URL 与邮箱 + 过滤器只保留 `www.` 窄重写**（选定）。
-  - frontmatter：A. 保持透传并接受坏 YAML 硬失败；B. 全面剥离并显式注入元数据（需重做 docx 标题块路径）；**C. 透传 + 坏 YAML 降级**（选定）。
-  - I12：A. 补 v0.12.0 迁移期豁免；B. 补 TS 侧最小 schema 断言（不等于双侧对拍）；C. 提前做编辑器 IR 构建器（范围显著扩大）。**选 A**。
-- 决定：
-  1. **裸自动链接分工**：`EXPORT_READER` 加回 `+autolink_bare_uris`，scheme URL 与邮箱由 reader 转；过滤器只对源切片以 `www.` 开头的 `autolink`（Bare）span 做显式重写，destination 对 `<` `>` `"` 与空白做百分号转义。
-  2. **覆盖守卫**：过滤器对裸自动链接与围栏 info 归一化一律跳过「已被整块替换完全覆盖」的 span；两项处理移到 callout 整块替换**之前**，由 callout 现有的内部替换吸收机制承接；callout 正文不再逐行按「含三反引号」扫描改写。
-  3. **frontmatter 导出**：保持透传给 reader 当元数据；frontmatter 解析出错时由过滤器剥离该区间（不进入 reader），docx 的 `authors`→`author` 改名随之跳过；spec §2.7.1 导出列同步订正。
-  4. **I12 迁移期例外**：spec §1 I12 与 §2.7.2「双侧一致」补 v0.12.0 迁移期例外（与 I11 同构），TS 侧只断言语料 schema；真双侧对拍归 v0.12.1（[debt.md](debt.md) A66）。
-  5. **语料坐标口径**：双侧语料只写 UTF-16 坐标，字节区间不进 expected JSON（§2.7.2 既有条款的落地）；字节坐标的内部一致性由影子对拍（读 md 现算）继续覆盖。
-- 后果：
-  - 正面：消除三类导出回归与「坏 YAML 文档无法导出」；裸链接导出首次真正兑现（scheme / 邮箱 / `www.` 全覆盖），尾部标点边界取 Pandoc 的更准口径；契约与实现不再冲突。
-  - 负面：导出产物会变（裸链接从字面变为链接），黄金三件套需重拍并人工抽检；`www.` 重写仍是过滤器路径，必须保留覆盖守卫与转义。
-  - 可逆性：`EXPORT_READER` 是单常量；`www.` 窄重写可整段删除即退回「`www.` 不转」；frontmatter 降级是过滤器内一处分支；spec 修订逐条可在 §6 反向登记。
-- 重估触发：
-  - Pandoc 升级改变 `autolink_bare_uris` 的边界口径（尤其 CJK 标点）→ 重跑裸链接语料并回到本 ADR 修订；
-  - 编辑器接入 IR（v0.12.1）后 `www.` 呈现与导出口径分叉 → 补双侧语料并复核决定 1；
-  - frontmatter 严格子集扩展到能覆盖坏 YAML 的情形 → 复核决定 3 是否仍需降级。
-
-## ADR-0045 · 块分隔的呈现：保留空行、渲染折叠（拒绝 Enter 单换行）
-
-- 日期：2026-12-14
-- 状态：接受（v0.12.5 补丁）
-- 背景：用户实机走查反馈「一次 Enter 把一句分成两段，还空了一整行」。排查确认：普通段落的 Enter 写入块分隔 `\n\n`（[spec §3.1](spec.md)，R1 收口 v0.14 起的口径），**数据层正确**；问题在呈现——块间空行按整行行高渲染，再叠加段落末行的 0.75em 段距，实测断点间距 2.4 个行距（65px 行距 → 156px）。此前的 v0.11.20 修的是「行尾 Enter 叠成两个空行」，目标值恰好是现在这个空行，因此对句中 Enter 零效果。
-  - 方案 A（Enter 只写单个换行）曾被认为能消除空行，但代价是四件事：① 块粒度变粗——条内所有行成为一个块，块引用/快照/反链都指向整块；② spec §2.3 的「拆分（Enter）」状态机要重写；③ 行尾 ID 可能独占一行，而内核 `find_inline_id` 明确不认（`parser.rs::id_requires_space_or_tab_separator_not_newline`，独立 ID 行留给非文本块 trailer），冻结 ID 会静默变成正文/导出里的可见文本；④ 软换行在 §2.7.1 冻结为「导出为行内空格」，段内换行在 docx/PDF 里会并回一行。
-  - Obsidian 的默认行为与 Iris 的**数据行为相同**（Enter 写空行，块引用用 `^id`）；差别只在 Live Preview 不把段落间空行画成一整行（折叠为段距），源码模式仍显示空行。Word 的「回车=新段落」同理：段落间距由样式表达，不出现整行空白。
-- 选项：
-  - A. Enter 改单换行（软换行），拆块改由空行 / 二次 Enter 触发：契约面改动大，块粒度、ID 落点、导出语义三个成本。
-  - B. 保留 `\n\n`，渲染视图把顶层块间空行折叠为零高；光标/选区进入该行、源码模式与 `preserveRaw` 时展开：零数据风险，与 Word / Obsidian 一致（**选定**）。
-  - C. 引入「行 = 块」方言：写不进标准 Markdown，内核 / 导出 / 块地址三方分叉，违反铁律 4 与 6（否决）。
-- 版本号：取 **v0.12.5**。v0.12.1–v0.12.4 已由 M5 计划预定（[roadmap](roadmap.md) §M5 / spec I11–I12 / [ADR-0043](decisions.md)），本补丁不占用其编号，也不改写 v0.12.0 历史证据里的既有编号。
-- 决定：B。`src/editor/typography.ts` 识别「顶层块之间的空行」并加 `cm-ink-block-gap`（四条判据：CommonMark blank line——仅空格 U+0020 与制表符，U+3000 全角空格是正文不计 / 非源码模式与 `preserveRaw` / 光标或选区不触碰 / 两侧最近节点都不跨过该行）；`src/editor/editor.css` 把该类折叠为 `height: 0`。只折叠顶层空行——代码块、表格、引用、列表项（含 loose list）内部的空行是内容或结构，保持原样。段距仍只由段落末行的 0.75em 表达。
-- 后果：
-  - 正面：一次 Enter 的观感 = 一次换行 + 段距；数据模型、块身份、内核、导出映射零改动；磁盘仍是标准 Markdown；一个类 + 一条 CSS 规则即可整体回滚。
-  - 负面：渲染视图里「块切分」不再用整行空白提示，改由段距 / 段首缩进 / 当前行标记辨认；折叠空行不能点击、也不会被上下方向键停留（光标不会掉进看不见的行，段间空白靠块首 Backspace 或源码模式，登记 [debt.md](debt.md)）；loose list 项间空行不折叠（保守，登记 debt）；段内硬换行仍无键位（登记 debt）。
-  - 可逆性：删除 `isBlockGapLine` 分支与 `.cm-ink-block-gap` 规则即回到 v0.12.0 行为，无数据迁移。
-- 重估触发：
-  - 用户要求「导出保留段内手动断行」→ 另立硬换行键位 / 导出映射决策（硬换行标记按 §3.1 不隐藏）；
-  - 出现依赖「空行可见 / 可点击」的工作流（如用空行制造留白）→ 评估「显示块分隔空行」应用级开关；
-  - 真机或视觉回归发现折叠造成光标 / 滚动异常 → 改用 block widget 零高方案，或整体回滚本 ADR。
-- 后续修正（v0.12.5 用户实机走查，2026-12-14）：段首 Enter 无反应。根因是 v0.11.20 的「不叠加」守卫——`insertBlockBreak` 在行首 `before >= 2` / 行尾 `gap.newlines >= 2` 时 `return true` 却**不 dispatch 任何事务**（空操作）；v0.12.5 把空行折叠成 0 高后，它防的那个空行看不见了，空操作显形。修订：
-  - **Enter 永不吞键、空行可无限叠加**：行首 / 行尾已有空行时再插入一个换行（`Math.max(1, 2 - n)`）；撤销「光标后面已有空行时不叠加、只把光标移到下一块开头」旧口径（spec §3.1 同步）。
-  - **渲染只折叠一串连续空行里的第一个**（规范分隔），其余空行逐行可见（`isBlockGapLine` 加「上一行也是空行 → 不折」判据）；「一次 Enter 只表现为一次换行」不变。
-  - **光标不落入（v0.12.16，[ADR-0052](#adr-0052--块分隔光标不落入--空白文档关闭即销毁)）**：本 ADR 后果里写的「光标不会掉进看不见的行」此前只对上下方向键成立——左右 / 词级移动与指针定位走逻辑位置，会把光标放到零高行上并触发「触碰即展开」（撑开一整行 + 光标层滞后一帧）。现由 `blockGapCaret` 的纯选择集事务守卫补齐；删除语义零改动，「触碰即展开」保留为选区跨越 / 程序化定位 / 编辑后光标落在空行上的兜底。
-
-## ADR-0046 · 开发环境钉版本 + AppleDouble 口径收口
-
-- 日期：2026-12-15
-- 状态：接受（v0.12.6 补丁）
-- 背景：pnpm 12 `audit engines` 暴露两个长期漂移。① 仓库 engines 要求 Node ≥26、CI 三处硬编码 `node-version: 26`，但本机 24.14.1、仓库无 `.nvmrc` / `packageManager` / `engine-strict`——装错版本只是警告，无人拦截；一开发机在 macOS 上恰好装了 26 未触发，换 Windows 机器立刻暴露。② AppleDouble（`._*`）防线两处缺口：`.gitignore` 只有 `.DS_Store`，而 `gates.sh` 脏树守卫把未跟踪文件算脏——macOS 拷入伴生文件会卡住发布门；`reconcile_prefix`（`index.rs`，v0.11.10 新增的前缀对账）WalkDir 只查 `is_md` 不查 `is_ignored_file_name`，`._x.md` 会以 parse_error 行漏进 documents 表，与 spec §2.2「扫描 / 监听 / `file_list` 一律跳过」相悖。实测全树 0 个 `._*` 文件，「清理」实为防再来 + 口径收口。
-- 选项：
-  - A. 只加 `.nvmrc` + `.gitignore`，不动代码与 CI：治标——CI 仍硬编码 26、pnpm 仍靠自觉、`reconcile_prefix` 缺口依旧。
-  - B. 全面收口：`.nvmrc` + `.npmrc`（engine-strict）+ `packageManager` 钉 pnpm + CI 改读 `.nvmrc` + `.gitignore` 补 `._*` / `__MACOSX/` + `reconcile_prefix` 补调 `is_ignored_file_name` + 测试锁定（**选定**）。
-  - C. B + 把 `__MACOSX` 目录也加进 `is_skipped_dir_name`：目录级跳过让 `file_list` 不再露出 `__MACOSX`，但 spec §2.2 现有条款只覆盖文件名级——契约面变化，留待后续按需登记（否决，本次不做）。
+  - A. 把 GUI 性能迁进 `xtask` 并纳入 CI：CI runner 无显示会话，成本高且不稳（历史 nightly 已多次因 runner 环境失败）；否决。
+  - B. **删除两个 GUI 性能脚本的载体，保留对应判据于测试与文档**（选定）：`perf-gui.sh` 的「选区变化不触发 App 重渲染」判据已在 `App.test.tsx`；`perf-release-blackbox.sh` 无调用方、无判据唯一来源，直接删除；GUI 性能的 E1 验收口径保留在 spec §4.1（作为「发布前显式验收」的口径，不设自动门）。
+  - C. 保留脚本不删：与「删载体」目标冲突。
 - 决定：B。
-  - **工具链单一来源**：`.nvmrc` 内容 `26`（nvm / fnm / setup-node 均认）；`.npmrc` 内容 `engine-strict=true`（engines 从可忽略警告变成硬约束）；`package.json` 加 `"packageManager": "pnpm@12.26.0"`（corepack / pnpm/action-setup 自动用对版本）；CI 三处 `setup-node` 改 `node-version-file: .nvmrc`、`pnpm/action-setup` 删 `version: 12`（与 `packageManager` 并存会报错）。
-  - **AppleDouble 防线**：`.gitignore` 补 `._*` 与 `__MACOSX/`；`reconcile_prefix` 的 WalkDir 过滤补调 `crate::path::is_ignored_file_name`（复用唯一谓词，与 `vault.rs` / `watcher.rs` 同口径），新增测试 `reconcile_prefix_skips_appledouble_and_ds_store` 锁定；`path.rs` 失效注释引用（`docs/m0/s3-index.md` 已删）改指 `docs/spec.md` §2.2。
-- 后果：
-  - 正面：换机器 / 换系统 `nvm use` 一条命令对齐，CI 与本地版本同源不再漂移；装错 Node 直接硬失败而非静默警告；AppleDouble 三入口（scan / list_files / is_watched）+ 前缀对账四口径一致；macOS 拷入伴生文件不再卡发布门。
-  - 负面：`packageManager` 钉死后升级 pnpm 需同步改 `package.json`（这正是钉版本的代价）；engine-strict 对所有依赖的 engines 生效——若某依赖 engines 区间不含 26（区间写法陈旧），install 会失败，需对该依赖用 `pnpm.peerDependencyRules` / `overrides` 放宽（本次实测无碍）。
-  - 可逆性：`.nvmrc` / `.npmrc` / `packageManager` 三个文件级改动可整体回退；`reconcile_prefix` 的过滤只加了一个 `continue` 分支，删掉即回到旧行为。
-- 重估触发：pnpm / Node 升级节奏加快导致 `packageManager` 频繁冲突 → 改用 `packageManager` 范围约束或回退到 CI 硬编码 + `.nvmrc` 双源；`__MACOSX` 目录在 file_list 中造成实际困扰 → 补 spec §2.2 目录级条款并落 `is_skipped_dir_name`。
-
-## ADR-0047 · M5.5 收口与硬化：v0.12.1–4 退役、0.12.x 补丁序列重编与文档/债策略
-
-- 日期：2026-12-15
-- 状态：接受（M5.5 / v0.12.7 起；修改 ADR-0043 / ADR-0045 的版本排期，不改写其历史）
-- 背景：
-  - M5 计划把 v0.12.1–v0.12.4 预留给「编辑器接入 IR / 呈现正确性 / 视图与属性 / 符合度看守」，但实际先发布了独立补丁 v0.12.5（块分隔呈现）与 v0.12.6（工具链与 AppleDouble），四个预留号至今未发布。
-  - 一次只读审计确认：v0.12.1 仍未落地（R7 白名单 10 文件、每击键最多 5 次全量 parse + 9 处 `doc.toString()`）；v0.12.2/3/4 也基本未交付；同时查出 20k 首次打开未测、导出/重建/开库持锁、索引白名单白算 IR、前端 App 状态/第二真相、CRLF 索引 size 不一致、门禁盲区等问题。
-  - 若在 v0.12.6 之后补发 v0.12.1–4，会造成 tag 顺序倒挂，并使 spec I11/I12/§2.7.2 的「自 v0.12.1 起」失真；若另立 M6，则把一个补丁级硬化阶段包装成里程碑（违反 AGENTS.md 版本级别判据），且 M5 尚未收口，按规则 8 会迫使删除仍在使用的 v0.12.0/v0.12.5 证据。
-  - 单人维护的现实约束：不能再开一套与 M5 并行的阶段文档/目录/门禁，也不能把「彻底解耦」「债清零」当作阶段目标。
-- 选项：
-  - A. 保留 v0.12.1–4 编号并在 v0.12.6 之后补发：版本顺序倒挂，spec 指针失真；否决。
-  - B. 新建 M6（v0.13.0）承接：补丁级工作升格为里程碑；M5 未收口却被新阶段覆盖；文档/证据删除与迁移成本高；否决。
-  - C. **在 M5 下开 M5.5「收口与硬化」子阶段**：保留 `docs/m5` 为当前阶段目录，新增 `docs/m5/hardening.md`；`v0.12.1–4` 未发布退役，剩余 M5 义务重编进 `v0.12.7+` 批次；先做审计收益最高的 IR/性能/锁/前端批次，再以独立批次完成 M5 呈现与视图收口；M5.5 收口时 M5 一并关闭（**选定**）。
-- 决定：
-  - **版本**：`v0.12.1–v0.12.4` 未发布退役，不创建 tag、不写 §1.3 行、不补证据；剩余 M5 义务重编入 `v0.12.7–v0.12.14` 批次。`v0.12.5/v0.12.6` 保持不动。`v0.12.0` 的 tag 事实在 Batch 0 以远端为准核实；若文档写「tag 保留」而远端确无，则补 annotated tag 或订正文档，二者不得并存矛盾。
-  - **阶段**：`M5.5` 是 M5 的子阶段，不是新里程碑；版本级别全部为补丁（契约面不变，无新用户能力面；唯一新增只读 IPC 为 M5 已承诺的 `view.note_model`）。`docs/m5` 保留为当前阶段目录，`CURRENT_MILESTONE_DIR` 不变；新增 `docs/m5/hardening.md` 承担范围/基线/债政策/退出/边界；`docs/m5/plan.md` 改为唯一现行计划；`README.md` 保留入口/状态/链接，不写债明细与基线数字。
-  - **M5 义务**：编辑器 IR 迁移（原 v0.12.1）拆为 v0.12.8（TS IR 构建器 + 双侧语料）与 v0.12.9（装饰层迁移 + 性能验收）；呈现正确性（原 v0.12.2）与视图/属性接入（原 v0.12.3）合并为 v0.12.13 收口批次；原 v0.12.4 的「外部 13 类块级 oracle」对单人维护 ROI 低，降级为固定夹具 + 明确延后，不伪造覆盖报告；M5 关联债务在该批收口，全库 debt 不清零。
-  - **文档/债**：技术债只记 `debt.md`，`plan.md` 只引用 ID；基线数字只记 `hardening.md` 与 `evidence/`；决策只进 `decisions.md`；版本状态只以 `roadmap §1.3` 为准。硬化期新债以 A（契约违反）/B（文档漂移）/G（门禁盲区）为主；新 C 类须绑定批次或给出可观测触发与代价估计。每批闭合必须有测试/提交/证据/`file:line`；接受/延后写四元组（理由 / 代价收益 / 可观测触发 / 复核点）。不设独立 audit/findings 文档，不新增门禁步骤。
-  - **关联决策**：ADR-0048（编辑器 IR 单解析入口 + R7 换代）、ADR-0049（长任务锁边界）、ADR-0050（GPU 利用边界）。
-- 后果：
-  - 正面：版本序列恢复单调；M5 欠账不被静默丢弃；审计收益最高的 IR/性能/锁/前端批次先落地；文档只增加一份 `hardening.md`，不迁移目录/证据/门禁；M5 关闭时按规则 8 整删 `docs/m5`。
-  - 负面：原 v0.12.1–4 的编号与排期作废，需要同步 M5 README/plan、roadmap、debt 与 spec 指针；M5 收口延后到 v0.12.13/14；M5.5 期间 `docs/m5/plan.md` 与 `hardening.md` 需要保持职责边界，防止再次漂移。
-  - 可逆性：若后续决定提前收口 M5，可将 v0.12.13 的呈现/视图收口移到任意后续补丁；若认为 M5.5 过重，可把 B5/B6 拆分，版本号顺延，不改变已退役的 v0.12.1–4。
-- 重估触发：
-  - 若 v0.12.0/v0.12.5 证据需要按规则 8 删除而下一里程碑尚未确定 → 先定下一阶段与 `CURRENT_MILESTONE_DIR` 再收口；
-  - 若 IR 迁移无法在 v0.12.8/9 内保持视觉零差异 → 按 ADR-0043 重估触发处理，拆批或回退，不静默重拍基线；
-  - 若 M5.5 期间出现新的契约面能力需求 → 停线，另立 ADR/spec，不塞进补丁批次。
-
-## ADR-0048 · 编辑器 IR 单解析入口与 R7 换代
-
-- 日期：2026-12-15
-- 状态：接受（M5.5 / v0.12.8 起；修订 spec I11 的迁移期口径）
-- 背景：spec I11 要求「编辑器装饰层只消费 IR，不得自行解析原文；迁移期例外白名单只减不增，v0.12.1 起为空」。但当前 10 个装饰文件直接调用 `gfmParser.parse` / `ensureSyntaxTree`；若按字面把白名单清零，就必须有**一个**允许解析原文的 IR 构建器，否则无法产出 IR。R7 现有实现把所有生产文件的解析调用一律视为例外，新构建器会被冻结集合拒绝或被迫藏进旧文件，二者都会让门禁失真。
-- 选项：
-  - A. 继续把解析入口留在旧装饰文件里，只删调用：无 IR 构建器，v0.12.1 目标不可达；否决。
-  - B. 新增 `editor/ir.ts` 并把 10 个旧文件移出白名单：R7 从「白名单」改为「唯一构建器允许 + 装饰层零 parse」，自检必须覆盖正反两面；选定。
-  - C. 把解析放到 Rust 内核，编辑器通过 IPC 取 IR：会改变编辑器实时语义与 IPC 体积/延迟，且 v0.12.x 已有 TS 语料对拍目标；否决。
-- 决定：
-  - 新增唯一 TS IR 构建器（模块名在 B1 开工时定，建议 `src/editor/ir.ts`）；只有它可调用 `gfmParser.parse` / `ensureSyntaxTree` 等原文解析入口，并产出与 Rust `SyntaxModel` 同构的 IR（构造 span / 掩码 / 诊断，UTF-16 坐标）。
-  - R7 改为两条断言：① 旧装饰层白名单只减不增，v0.12.9 清零；② 除唯一 IR 构建器外，生产代码不得出现解析调用。自检必须证明「构建器放行、旧白名单新增失败、装饰层新增 parse 失败」。
-  - spec I11/I12/§2.7.2 的「v0.12.1 起」改为「接入 IR 的版本（M5.5，v0.12.7 起）」；I11 明确「唯一允许解析原文的是 IR 构建器，装饰层零 parse」，不再把构建器称为白名单例外。
-- 后果：正面是 IR 单入口可实现、门禁语义与 I11 一致、装饰层迁移可逐文件验收；负面是 R7 断言需要一次谨慎改写并补自检，TS IR 需与 Rust 影子对拍，B1/B2 体量可能需拆批。
-- 重估触发：TS IR 与 Rust IR 无法在语料上对齐；视觉回归出现无法解释的像素差异；需要第二个解析入口（例如独立导出/预览）时，回本 ADR 重评，不得绕过 R7。
-- 落地（v0.12.8 B1）：模块定为 `src/editor/ir.ts`；R7 已换成「唯一 IR 构建器 + 冻结旧白名单」，旧 10 个装饰文件暂存至 B2；`syntax-constructs.ir.json` + md 语料 expected 双侧对拍；A66 闭合，B49（脚注定义体边缘）留待 B2 复核。
-
-## ADR-0049 · 长任务执行与索引锁边界
-
-- 日期：2026-12-15
-- 状态：接受（M5.5 / v0.12.11 起；朝 architecture S11 走的前置）
-- 背景：v0.11.9 已把只读命令与 `index.rebuild/verify` 移出 session 锁，但导出仍持 session 锁执行 Pandoc/Typst；`rebuild` 全程持 index 锁，保存会先拿 session 锁再等 index 锁，把其他 IPC 一起拖住；`open_vault` 仍在 session 锁内持 index 锁跑对账。`ipc.rs` 以 `LONG_OPS` 硬编码决定哪两条命令可锁外执行，新增长任务需改壳层。
-- 选项：
-  - A. 全量异步 API + 连接池 + 取消点：单维护者成本过高，且无真实多窗口/插件需求；否决。
-  - B. 只把 `LONG_OPS` 扩成更长名单、继续在壳层特判：新增命令仍需改 `ipc.rs`，锁边界仍不可审计；否决。
-  - C. 命令执行元数据（`long_running`）+ 既有 `parts` 范式扩展：导出改吃 `parts` 锁外执行；`rebuild` 按批释放 index 锁；`open_vault` 的索引对账移出 session 锁；写路径逐步改 parts；不拆 Session、不引连接池；选定。
-- 决定：C。执行策略归 `CommandDescriptor`，`ipc.rs` 只按元数据分派；长任务不得进入 `&mut Session` 路径；锁作用域测试作为验收项。S11 的完整异步 API + 超时 + 取消仍不承诺，`cancelable` 保持诚实 false。
-- 后果：正面是导出/重建/开库不再拖死首屏与只读命令，后续加长任务只需改描述符；负面是批间一致性与锁测试复杂度上升，需要保留可回退路径。
-- 重估触发：出现多窗口/插件/真实取消需求，或锁测试证明批间一致性无法保持；届时另立 ADR，不把 `LONG_OPS` 名单继续扩大。
-
-## ADR-0050 · GPU 利用边界：合成层卫生优先，WebGL/WebGPU 按场景引入
-
-- 日期：2026-12-15
-- 状态：接受（M5.5 / v0.12.7 起，长期边界）
-- 背景：用户询问是否可更精细/更深入利用 GPU。代码审计确认：Iris 是 DOM/CSS 文本应用，WebView 合成器已自动使用 GPU；全仓无 canvas/WebGL/WebGPU/filter/backdrop-filter/will-change；动画基本为 opacity/transform；真实瓶颈在 Lezer/React/布局、Mermaid 布局、SQLite/FTS、Typst/Pandoc 等 CPU 路径。空闲 GPU 占用低是本地优先写作工具的省电优点，不是缺陷。
-- 选项：
-  - A. 把编辑器/图表渲染迁到 WebGL/WebGPU，提高 GPU 占用：会破坏 IME、选区、CJK 排版、CM6 语义与无障碍，包体/功耗/显存/跨平台风险高；否决。
-  - B. 为“更精细”引入大量 `will-change`/`translateZ`/`backdrop-filter`/着色器动效：造成层爆炸、重栅格化与设计契约违反；否决。
-  - C. 分三层：P0 测量（keydown→paint 与帧基线）；P1 合成层卫生（`contain`/`content-visibility` 精准使用、替换 box-shadow/width 过渡、修页边注布局抖动、图片 async，保持零全局 `will-change`）；P2 仅在**图谱/大图/PDF 预览**业务立项时评估 Canvas2D→WebGL2，WebGPU 仅特性检测后可选并保留回退；选定。
-- 决定：C。M5.5 不做 WebGL/WebGPU 编辑器、不做着色器/弹跳动效、不做 `backdrop-filter`/vibrancy、不为 GPU 占用率而优化、不在发布版使用 `--disable-gpu`；P0 的测量装置与基线在 B0 落地（20k 首开/verify + double-rAF 帧预算**代理**；真实 paint 仍待 CDP/Timelines），P1 在 B5 落地并做视觉回归。未来 WebGL2/WebGPU 场景须先满足：真实大图元/图谱/PDF 预览需求、CPU/Canvas 回退、无障碍替代、跨平台特性检测；macOS 13 基线不依赖 WebGPU（WKWebView 的 WebGPU 自 Safari 26 才提供；WebView2 受运行时/驱动影响）。外部依据见下。
-- 后果：正面是保持文本编辑器可靠性与省电，避免为 GPU 而 GPU；负面是暂不获得“GPU 深度利用”的潜力，未来图谱/PDF 预览需另立批次。可逆性：边界是“默认不做”，出现真实场景即按 P2 触发重评。
-- **v0.12.12 B5 澄清（P1 落地口径）**：宽度过渡**只保留侧栏收起**（`App.module.css` 的 `.sidebar`）——它是离散用户动作、必须真实布局变宽；两条进度条（StatusBar / ExportDialog）改 `transform: scaleX`。`content-visibility` 只保留既有的 BoardPane 卡片（真实长卡片流）；BacklinksPanel 行候选**测量后不加**（见 `m5/evidence/v0.12.12/result.md`）。零全局 `will-change`/`backdrop-filter`，CM6 编辑器不加 `contain:paint`。
-- 参考（外部资料，2025–2026）：[WebKit Features in Safari 26.0](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/)；[Microsoft WebView2 browser flags](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/webview-features-flags)；[Tauri config reference](https://tauri.app/reference/config/)。
-
-## ADR-0051 · GFM 外部符合度 oracle 降级为延后项
-
-- 日期：2026-12-16
-- 状态：接受（v0.12.14 起；修订 [ADR-0043](decisions.md) 决定 8 的外部 oracle 承诺）
-- 背景：ADR-0043 决定 8 承诺用外部 GFM 符合度语料（13 类块级 oracle）看守语法符合度。M5.5 B6 复核时确认：该语料需要持续跟随 GFM 规范与 CC-BY-SA 授权语料维护，而 Iris 已用「固定夹具 + 内核自生成 expected + 注册表完备性门禁 + 双侧 IR 对拍」覆盖了本项目实际使用的语法面；继续承诺外部 oracle 等于在没有第二维护者的情况下挂一个不会兑现的验收项。
-- 选项：
-  - A. 按原承诺引入 13 类外部 oracle 并纳入 28 步门禁：维护成本与授权风险都由单人承担，且与固定夹具大量重复；否决。
-  - B. 保留承诺但把「未做」写成含糊的「后续」：债务表会失真（看起来像已排期）；否决。
-  - C. 明确降级为延后项：把现有覆盖写实（固定夹具 / 注册表完备性 / 双侧对拍），外部 oracle 记为延后并给出四元组与触发条件；选定。
-- 决定：C。外部 13 类块级 oracle **延后**；不伪造覆盖报告，现有门禁继续承担符合度看守。
-- 四元组（延后登记）：**理由**——单人维护 ROI 低、与固定夹具重复、授权语料需持续跟踪规范；**代价收益**——放弃「第三方独立看守」，换取把 B6 的时间盒用在呈现正确性（A50–A52 / C29）等确定缺口上；**可观测触发**——出现第二维护者，或出现 GFM 升级争议（lezer / comrak 行为差异无法由固定夹具判定）；**复核点**——B7（v0.12.16）阶段验收时复核一次。
-- 后果：债务 A54 状态由「B6 降级」改为「延后（ADR-0051）」；28 步门禁不变。可逆性：触发条件出现时按新批次引入，范围即 13 类块级 oracle。
-
-## ADR-0052 · 块分隔光标不落入 + 空白文档关闭即销毁
-
-- 日期：2026-12-17
-- 状态：接受（v0.12.16 补丁）
-- 背景：两件用户实机反馈，都属于「实现与既有决策意图不符」或「无意义残留」：
-  1. **块分隔**：ADR-0045 决定 B 的后果写明「折叠空行不能点击、也不会被上下方向键停留（**光标不会掉进看不见的行**，段间空白靠块首 Backspace 或源码模式）」。实测：垂直移动按坐标走、确实跳过零高行；但**左右 / 词级移动与指针定位走逻辑位置**，会把光标放到分隔行上，`typography.ts` 的「触碰即展开」随即把空行撑成整行高（实测 h0→h31，后续内容下移一行），并伴随 `drawSelection` 光标层滞后一帧（+0ms 仍在旧坐标、+16ms 才更新）——两条竖线即「旧坐标 + 新坐标」同帧可见。这正是 ADR-0045 的重估触发条件（真机发现折叠造成光标异常）。
-  2. **空白文档**：`createDoc` 在点「+」时就 `doc.create` 落盘（`未命名` / `未命名 N`，content `""`），而关闭标签只清 tab 与 session、从不碰文件 → 无意义空白文件永久累积，且退出后没有标签指向它们。
-- 选项（块分隔）：
-  - A. `EditorView.atomicRanges` 把分隔整体声明为原子。**实测否决**：移动修好了（1→3 / 3→1），但 `@codemirror/commands` 的 `deleteBy` 会把落在原子内的端点扩到原子边界 —— Backspace@3 / Delete@1 / 词删@3 全部把 `A\n\nB` 变成 `AB`（列表项、标题结构被破坏，且绕过 `mergeBlockBackward` 的 ID 仲裁）。要保删除语义就得再接管 7 个删除命令（`deleteCharBackward/Forward`、`deleteGroupBackward/Forward`(+Win)、`deleteToLineStart/End`、`deleteLineBoundaryBackward/Forward`）。
-  - B. 两个相邻单换行原子 `[1,2]+[2,3]`。**实测否决**：删除语义保住了，但空行位置正好是两个原子的公共边界，`skipAtomicRanges` 只在**严格内部**外推 → 移动完全不跳。
-  - C. 只在 keymap 层让方向键跨过分隔。零删除风险，但要枚举 char / word / Shift / 指针等入口，漏一条就还有一条掉进去的路。
-  - D. **纯选择集事务守卫**（`EditorState.transactionFilter`，选定）：只拦**不改文档**的事务，把落在可折叠分隔行上的**折叠光标**推到行进方向的边界；非空选区不动；文档变更事务（删除、输入法组合、编辑后光标留在被清空的行上）一律放行 → 删除语义零改动，一处实现覆盖方向键 / 词级 / 指针 / 拖拽 / 程序化定位。
-- 决定：D。`src/editor/blockGapCaret.ts` 装 `blockGapCaretGuard`；`typography.ts` 拆出 `isCollapsibleGapLine`（与选区无关的判据，含 frontmatter 排除）供守卫复用，`isBlockGapLine` 叠加「选区未触碰」作为兜底（spec §3.5 同步）。删除语义与 `mergeBlockBackward` / `insertBlockBreak` 零改动。
-  - 两个 CM6 契约坑（均实测）：`transactionExtender` **改不了选择集**（运行时固定用 `tr.changes` / `tr.selection` 重建事务）；`transactionFilter` 的**放行值是 `tr` 本身**——返回 `null` 会被 `asArray(null) → []` 当成空 spec 重放，事务的变更与选择集会被全部丢掉。因此放行一律 `return tr`，改动时返回带 `selection` 的完整 spec 并用 `blockIds.carryAnnotations` 搬运注解（time / userEvent / addToHistory / remote / isolateHistory）。
-- 选项（空白文档）：
-  - A. 判定放在内核（新命令 / 新只读 IPC）。否决：默认名 `未命名 N` 是**外壳**命名口径（`doc.create` 的 `name` 由外壳给），内核不该知道「默认名」；且要新增命令面。
-  - B. 按会话记录「自动创建」的路径。否决：跨重启丢失，恰恰是最需要清理的场景（重启后无标签指向）。
-  - C. **名字 + 磁盘内容双判据，销毁复用既有 `doc.delete`**（选定）：默认名正则与 `untitledName` 同源同文件（命名方案改动时判定自动跟随）；内容判据取**磁盘**文本仅 ASCII 空白——U+3000 / NBSP / BOM / 任何输入都算内容（与 `isBlockGapLine` 的 blank line 判据同口径，宁可留着也不误删）；磁盘有内容（哪怕缓冲是空的）一律保留，不吞外部写入；读盘 / 删除失败放行，绝不阻塞关闭。覆盖活动标签、非活动标签与退出（best-effort）。
-- 版本号：取 **v0.12.16**（M5.5 · B7 的第一批；补丁，契约面不变——无新增命令、无数据模型 / 方言 / 导出改动）。
-- 后果：
-  - 正面：光标不再落入看不见的行，ADR-0045 的意图在所有移动方式上成立；「方向键撑开空行 + 一帧双光标」消失；空白文档不再堆积。删除语义、块身份、内核、导出零改动。
-  - 负面：文首 / 文末空行只能单向前推（到头时该方向键无操作）；用户手动建的空 `未命名.md` 同样会被销毁（按名字 + 内容无从区分来源，内容为空故无数据损失）；退出流程因此变成异步（`preventDefault` → 销毁 → `close`，`finally` 保证一定关窗）。均登记 [debt.md](debt.md)。
-  - 可逆性：移除 `blockGapCaretGuard` 扩展与 `discardBlank` 调用即回到 v0.12.15 行为，无数据迁移。
-- 重估触发：
-  - 出现「需要把光标停在块分隔空行上」的编辑需求（如用空行制造留白）→ 评估「显示块分隔空行」应用级开关（与 ADR-0045 同一条触发）；
-  - 真机（WKWebView）仍见两条竖线 → 说明原生 caret 可见（`hideNativeSelection` 的 `.cm-content :focus { caret-color: initial }`），届时单独处理光标层与原生 caret 的同步；
-  - 用户反馈「空白文档被误删」→ 改为记录自动创建来源（vault 内可再生标记）或增加「保留空文档」偏好。
-
-## ADR-0053 · v1.0.0 与阶段序列解耦：发布门槛改为独立立项
-
-- 日期：2026-12-17
-- 状态：接受（纯文档/规则批次；推翻 [debt.md](debt.md) §0.18「v1.0.0 的位置与发布门不变」的旧口径；ADR-0043 决定 9 的「不进入 v1.0.0（v1.0.0 仍按 roadmap §2 独立决定）」原文保留，本 ADR 将其落地为「不由阶段序列推导、独立立项」；不改写历史原文）
-- 背景：
-  - M0–M5.5 的 0.x 序列已推进到 v0.12.17，而 roadmap §1.3 的下一行是 `v1.0.0 | macOS 发布 | branch-v1.0.0`，§2 的「v1.0 · macOS」七条读起来像当前序列的终点验收清单；AGENTS.md 的版本级别表把「大版本」直接写成 `v1.0.0`。
-  - 用户 2026-12-17 明确：按当前实际建设情况，**无论再更进多少个 0.x 版本，都没有把握进入 v1.0.0**——阶段推进与 v1.0.0 之间不存在「做到哪一步就可以发」的累积关系。
-  - v1.1（Windows 门槛）在 platforms.md / architecture.md / spec.md / commands.md / design 文档里都以 v1.0.0 为锚（「v1.1 前决定」「自 v1 起 semver」）。只切 v1.0.0 会留下「v1.1 依赖一个未立项的 v1.0.0」的悬空推导。
-- 选项：
-  - A. 保留 v1.0.0 为序列终点，只在 roadmap 加一句「不保证」：表格结构仍把它读成下一站，后续每次收口都会被拿来对照；否决。
-  - B. 删掉 v1.0.0 行与 §2 发布标准：丢失「若将来要发布，必要条件是什么」这一事实；否决。
-  - C. **解绑但保留**：v1.0.0 / v1.1 改为**未立项的发布门槛**，与阶段序列无推导关系；必要条件清单保留并标明「必要非充分、非进度清单」；立项须另立 ADR 并独立验收；平台承诺本身不变；选定。
-- 决定：C。
-  - **无推导关系**：阶段收口、债务清零、门禁全绿、0.x 版本数量累积，**都不构成** v1.0.0 的准入条件；反之，立项也不需要先完成某个阶段。
-  - **独立立项**：立项须另立 ADR（记录范围、验收、发布形态与风险）并按该 ADR 独立验收。roadmap §2 的七条是**必要条件、非充分条件、非进度清单**；已知缺口（用户手册 / 迁移指南、issue 模板与发布流程、签名与公证、项目自身许可决定）闭合前不构成「可发布」。
-  - **禁止措辞**：未立项前，文档不得出现把阶段进度绑定到 v1.0.0 的表述（`进入 v1.0.0`、`v1.0.0 待开` / `进行中`、`终点是 v1.0.0`）；由 `scripts/check-doc-sync.sh` 规则 28 机械断言（挂进既有步骤，28 步不变）。
-  - **v1.1 随之悬置**：v1.1 锚定于 v1.0.0，故同批改为「未立项」表述；`docs/platforms.md` 的平台等级、最低版本、WebView、安装包、签名与「Linux/UOS 不作承诺」**一字不变**（铁律 7）。
-  - **版本级别判据不变**：「大版本 = 破坏性变更」仍是版本级别判据，只是版本号不再预设 `v1.0.0`（AGENTS.md 版本级别表同步）。
-  - **范围限定词同批收口**：live 文档中的裸 `v1` 范围措辞（spec §2.2 / §2.5 / §2.7 / §2.8、architecture §7、commands 命令目录标题、roadmap §3 标题、debt C9 与 ADR 表 0003 摘要，另含 design/README 的「编号样式」「不进本地状态」）同批改为「当前」/「首个对外发布后」；历史 ADR-0001 / ADR-0002 原文、本 ADR 背景引文与 spec §6 变更记录中的引述按维护规则 8 保留原句；design/README 的「设计基线 v1 / v1 结构稿」是设计稿版本号，不属发布范围措辞，保留。
-- 后果：
-  - 正面：文档不再暗示「再做完 X 就能发 v1.0.0」；阶段收口的验收口径回到阶段自身（plan §5 退出清单）；平台承诺与发布门槛解耦后不会被误读为「平台承诺已兑现」。
-  - 负面：roadmap 失去「下一个大目标」的叙事锚点；每次阶段收口需人工复核「是否出现立项依据」（无机械判据可代）。
-  - 可逆性：立项时另立 ADR 记录范围与验收，并同步撤销本 ADR 的禁止措辞与规则 28；历史阶段状态行与历史 ADR 行按 docs/README 维护规则 8 不重写。
-- 重估触发：
-  - 用户明确决定立项 v1.0.0（或 v1.1）；
-  - 出现对外分发硬需求（签名与公证、安装包分发、许可决定）；
-  - 第二维护者加入，需要对公共命令给出 semver 承诺（`docs/commands.md` 的「自首次对外发布起」口径）。
-- 复核点：每次阶段收口（M5.5 B7c 起）复核一次「是否有立项依据」；无依据则维持解绑。
+  - 删除 `perf-gui.sh`、`perf-release-blackbox.sh`、`perf-headless.sh`（后者判据并入 `xtask perf`）及 `scripts/lib` 的 `changed-tier.sh` 等全部共享库。
+  - **不设** GUI 性能自动门；`xtask perf`只覆盖无头可测的 2k 性能与墙钟（见 xtask）。发布前的 GUI/E1 验收仍是人工显式动作，写入验收记录（不随版本入库）。
+  - **视觉回归**保留 `scripts/visual-regression*.mjs` + 154 张基线作为唯一非 Rust 工具，**不进 CI**（基线绑定单台开发机，跨机器不可比），由 release 层调用。
+  - CI 不再执行 GUI 性能；`heavy` job 只跑 `xtask scale`（20k/500MB 规模）与全量 `#[ignore]`。
+- 后果：GUI 性能回归没有自动门（依赖发布前显式验收与 App.test 的交互不变量）；`perf-release-blackbox.sh` 的判据若曾有价值，其历史文本可从 `87e8695` 检出。
+- 重估触发：出现可稳定在 CI runner 上复现的 GUI 性能判据 → 以 `xtask` 子命令 + 受控 runnable 重新引入。

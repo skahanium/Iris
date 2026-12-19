@@ -18,7 +18,10 @@ fn inline_span_corpus_matches_kernel() {
     let raw = fs::read_to_string(repo_file("tests/corpus/m3-inline-spans.json")).unwrap();
     let corpus: serde_json::Value = serde_json::from_str(&raw).unwrap();
     let cases = corpus["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 6, "语料缩水必须被拦");
+    let expected = corpus["case_count"]
+        .as_u64()
+        .expect("语料必须声明 case_count");
+    assert_eq!(cases.len() as u64, expected, "语料缩水必须被拦");
 
     for case in cases {
         let name = case["name"].as_str().unwrap();

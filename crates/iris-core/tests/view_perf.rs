@@ -1,7 +1,7 @@
 //! 视图查询性能门（spec §4.1「视图查询」：2k p95 < 50ms 硬门槛；20k p95 < 200ms 记录线）。
 //!
 //! 这些用例默认 `#[ignore]`（与 M1b 搜索预算同一纪律），由
-//! `scripts/perf-views.sh` 显式运行并把观测值写入
+//! `xtask perf` 显式运行并把观测值写入
 //! `docs/m2/evidence/v0.4.1/`。
 //!
 //! v0.4.1：阈值从「防退化宽松上界」（1s / 5s，比实测宽 60 倍、10× 回归也不会红）
@@ -147,7 +147,7 @@ fn measure_backlinks(session: &Session, rounds: usize) -> (Duration, Duration, D
 }
 
 #[test]
-#[ignore = "2k 视图查询观测；由 scripts/perf-views.sh 显式运行"]
+#[ignore = "2k 视图查询观测；由 xtask perf 显式运行"]
 fn view_query_2k_p50_p95() {
     let root = temp_dir("2k");
     build_vault(&root, 2_000);
@@ -169,7 +169,7 @@ fn view_query_2k_p50_p95() {
 }
 
 #[test]
-#[ignore = "20k 视图查询观测；由 scripts/perf-views.sh 显式运行"]
+#[ignore = "20k 视图查询观测；由 xtask perf 显式运行"]
 fn view_query_20k_p50_p95() {
     let root = temp_dir("20k");
     build_vault(&root, 20_000);
@@ -191,7 +191,7 @@ fn view_query_20k_p50_p95() {
 ///
 /// 2k 命中 2000 行 < `MAX_VIEW_ROWS`（5000），不截断。
 #[test]
-#[ignore = "2k 无 limit 视图观测；由 scripts/perf-views.sh 显式运行"]
+#[ignore = "2k 无 limit 视图观测；由 xtask perf 显式运行"]
 fn view_query_no_limit_2k_p50_p95() {
     let root = temp_dir("nolimit-2k");
     build_vault(&root, 2_000);
@@ -223,7 +223,7 @@ fn view_query_no_limit_2k_p50_p95() {
 /// 截断发生在投影**之后**（`session.rs:1562-1568`），所以本用例会暴露「为 20000 行
 /// 建 `RowOut` 再丢 15000 个」的浪费——数字预期明显差于 `limit: 200` 形态。
 #[test]
-#[ignore = "20k 无 limit 视图观测；由 scripts/perf-views.sh --full 显式运行"]
+#[ignore = "20k 无 limit 视图观测；由 xtask scale 显式运行"]
 fn view_query_no_limit_20k_p50_p95() {
     let root = temp_dir("nolimit-20k");
     build_vault(&root, 20_000);
@@ -254,7 +254,7 @@ fn view_query_no_limit_20k_p50_p95() {
 
 /// `tag:` 过滤装配（file_list + tags_by_path）2k 观测（M2 S4）。
 #[test]
-#[ignore = "2k tag: 过滤观测；由 scripts/perf-views.sh 显式运行"]
+#[ignore = "2k tag: 过滤观测；由 xtask perf 显式运行"]
 fn tag_filter_2k_p50_p95() {
     let root = temp_dir("tag-2k");
     build_vault(&root, 2_000);
@@ -290,7 +290,7 @@ fn tag_filter_2k_p50_p95() {
 
 /// DSL 全量算子（contains/in/or/not）2k 观测（M2 S4）。
 #[test]
-#[ignore = "2k DSL 全量观测；由 scripts/perf-views.sh 显式运行"]
+#[ignore = "2k DSL 全量观测；由 xtask perf 显式运行"]
 fn view_query_full_dsl_2k_p50_p95() {
     let root = temp_dir("dsl-2k");
     build_vault(&root, 2_000);
@@ -327,7 +327,7 @@ fn view_query_full_dsl_2k_p50_p95() {
 /// 该路径要全量装载 `links` 与 `note_ref_links`；冷启动与缓存命中都纳入门槛，
 /// 否则行集缓存会把新增开销整个摊掉，门禁形同虚设。
 #[test]
-#[ignore = "2k 反链视图查询观测；由 scripts/perf-views.sh 显式运行"]
+#[ignore = "2k 反链视图查询观测；由 xtask perf 显式运行"]
 fn view_query_backlinks_2k_p50_p95() {
     let root = temp_dir("backlinks-2k");
     build_vault(&root, 2_000);
@@ -353,7 +353,7 @@ fn view_query_backlinks_2k_p50_p95() {
 
 /// 引用 `backlinks_count` / `backlinks` 的 20k 视图查询（记录线 200ms）。
 #[test]
-#[ignore = "20k 反链视图查询观测；由 scripts/perf-views.sh --full 显式运行"]
+#[ignore = "20k 反链视图查询观测；由 xtask scale 显式运行"]
 fn view_query_backlinks_20k_p50_p95() {
     let root = temp_dir("backlinks-20k");
     build_vault(&root, 20_000);
@@ -387,7 +387,7 @@ fn view_query_backlinks_20k_p50_p95() {
 ///
 /// 给 B3（首开批处理 / reconcile）提供 before/after 口径。只记录观测，不设硬断言。
 #[test]
-#[ignore = "20k 首开/verify 基线；由 scripts/perf-views.sh --full 或显式运行"]
+#[ignore = "20k 首开/verify 基线；由 xtask scale 或显式运行"]
 fn open_20k_and_verify_baseline() {
     let root = temp_dir("open-20k");
     build_vault(&root, 20_000);
