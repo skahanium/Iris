@@ -155,7 +155,9 @@ sequenceDiagram
 
 **索引器：Rust vs TypeScript。** TS 索引器（Node 子进程或 Web Worker）可以让全项目单语言，但文件监听、解析、SQLite、全文索引在后台的稳定性与性能不如 Rust，且生命周期更复杂。Rust 的代价是双语言与解析器一致性风险。缓解：语义只在内核定义一次，外壳只消费 IPC 结果；Rust 解析器与编辑器共享一致性语料（`tests/corpus/`：同一份 Markdown，两种实现，同一份期望 JSON）；IPC 契约只有一个文件。
 
-**PDF：Typst vs LaTeX。** 原方案是 Pandoc + LaTeX，覆盖面最广，但 TeX 分发数百 MB、离线安装与版本检测都难；确认完全不需要 `.tex` 源文件与期刊模板后，LaTeX 的唯一优势消失。Typst 0.15 提供页底脚注、图表交叉引用、表格合并、CJK 断行与 PDF/A，且能以 Rust crate 嵌入内核、在进程内完成 PDF 编译（Markdown→Typst 仍由随包 Pandoc 转换）——依赖从"外部 TeX 工具链"降为"一个锁版本的库 + 随包 Pandoc"。代价是 0.x 版本与 CJK 边缘缺口；用锁定版本 + 黄金样例 + 模板兜底控制。
+**PDF：Typst vs LaTeX。** 原方案是 Pandoc + LaTeX，覆盖面最广，但 TeX 分发数百 MB、离线安装与版本检测都难；确认完全不需要 `.tex` 源文件与期刊模板后，LaTeX 的唯一优势消失。Typst 0.15 提供页底脚注、图表交叉引用、表格合并、CJK 断行与 PDF/A，且能以 Rust crate 嵌入内核、在进程内完成 PDF 编译（Markdown→Typst 仍由随包 Pandoc 转换）——依赖从"外部 TeX 工具链"降为"一个锁版本的库 + 随包 Pandoc"。代价是 0.x 版本与 CJK 边缘缺口；用锁定版本 + 黄金样例 + 模板兜底控制。结论：Typst 是唯一 PDF 后端，docx 仍走 Pandoc，**不提供 LaTeX / TeX 导出**。
+
+**全文检索：FTS5 trigram vs Tantivy + jieba。** 全文索引**按块一行**（块文本与原文同源），文档标题走 `documents.title` 单独匹配、不重复入 FTS；frontmatter 与 Markdown 语法标记不入索引，代码内容入索引；标题命中的 `address` 为 `null`。短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并标 `short_query`：2k 笔记 vault <100ms 是硬门槛，20k 只记录不判缺陷（[spec.md](spec.md) §4.1）。索引是可丢弃的派生表——损坏或换形态就删库重建，重建不写任何文件。
 
 ## 6. 复杂度预算（单人可维护）
 
