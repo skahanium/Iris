@@ -6,6 +6,9 @@ review_when: 平台承诺或验收边界变更时
 
 # 平台矩阵
 
+本文回答：支持哪些平台、各自承诺到什么程度、如何验收。
+本文不回答：路径与文件规则（见 [spec.md](spec.md) §2.9）；选型理由（见 [decisions.md](decisions.md)）。
+
 > 平台承诺的唯一事实来源。契约见 [spec.md](spec.md)，决策背景见 [decisions.md](decisions.md)。
 
 ## 1. 支持等级
