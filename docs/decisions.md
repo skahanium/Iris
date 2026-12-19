@@ -19,7 +19,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 
 ## 索引
 
-- 编号 0001–0057。**已删除**（零引用）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。
+- 编号 0001–0057。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
 - **合并**：ADR-0008 → ADR-0006；ADR-0011 → ADR-0007；ADR-0025、ADR-0035 → ADR-0021。
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。

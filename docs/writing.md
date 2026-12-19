@@ -32,7 +32,7 @@ review_when: <触发条件，不是日期>
 ---
 ```
 
-- `transient` 必须写 `review_when`，且条件满足后文档必须删除（由 `xtask doc-check` D1 判定）。
+- `transient` 必须写 `review_when`，且条件满足后文档必须删除；D1 机械校验 frontmatter 齐备与 `kind` 合法，到期与否由维护者按 `review_when` 判定。
 - 标题之后写三行导读：**本文回答** / **本文不回答**（指向去处）/ **何时更新**。
 
 ## 3. 写作规范 8 条
@@ -48,7 +48,11 @@ review_when: <触发条件，不是日期>
 
 ## 4. 判据
 
-- 阻断（`xtask doc-check`）：frontmatter 齐备、`kind` 合法、`transient` 到期未删、契约类行数上限、ADR 存根完整。
+- 阻断（`xtask doc-check`，规则编号 D1–D4）：
+  - **D1 生命周期**：`docs/**/*.md` 必须有 frontmatter，`kind` 只允许三值，`owner` / `review_when` 非空。
+  - **D2 ADR 完整性**：每条 ADR 有非空且无省略号的「决定」；状态只四种；`已被取代` 必须写 `取代：ADR-xxxx`；断号须在索引的「已删除」行声明。
+  - **D3 悬空引用**：扫描面含 decisions.md 与 debt.md 自身；同一行写 `doc-check:ignore` 可显式豁免（只用于索引里声明已删除的编号）。
+  - **D4 文档规模**：`contract` ≤600 行、`transient` ≤300 行。
 - 报告（`xtask doc-report`，不阻断）：句长、历史叙述词、「必须」无反例、术语使用、跨篇重复数字。
 
 报告里的项目不是门禁：先看趋势，口径稳定后再决定是否升级为阻断。

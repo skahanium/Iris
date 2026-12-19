@@ -10,8 +10,14 @@
 //!   28a 只读 IPC 表 ↔ main.rs generate_handler!
 //!   28b 事件桥 ↔ commands.md 事件表 ↔ 前端 listenKernel 订阅
 //!   28c registry ↔ execute 的 match id 臂
-//!   新增：悬空 ADR/债务编号引用检查（docs/AGENTS/README/src/crates）
+//!   悬空 ADR/债务编号引用检查（docs/AGENTS/README/src/crates，含 decisions/debt 自身）
 //!   链接检查：docs/**/*.md 与 README.md/AGENTS.md 的相对链接
+//!
+//! v0.13.0 新增的文档治理判据（docs/writing.md §4）：
+//!   D1  文档生命周期：docs/**/*.md 必须有 frontmatter（kind / owner / review_when），kind 合法
+//!   D2  ADR 完整性：决定非空且无省略号、状态四态、已被取代须写取代、断号须在索引声明
+//!   D3  悬空引用：扫描面含 decisions.md 与 debt.md 自身；行内 `doc-check:ignore` 豁免
+//!   D4  文档规模：contract >600 行、transient >300 行阻断
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -66,6 +72,9 @@ pub fn run(_args: &[String]) -> i32 {
     check_rule28c(&root, &mut f);
     check_spec_version_pointer(&root, &mut f);
     check_dangling_refs(&root, &mut f);
+    check_d1_lifecycle(&root, &mut f);
+    check_d2_adr(&root, &mut f);
+    check_d4_size(&root, &mut f);
 
     if failed > 0 {
         1
@@ -833,6 +842,191 @@ fn check_rule28c(root: &Path, f: &mut impl FnMut(String)) {
     );
 }
 
+/// 取 YAML frontmatter 的字段（首个 `---` 到下一个 `---` 之间）。没有 frontmatter 返回 None。
+fn frontmatter_fields(text: &str) -> Option<Vec<(String, String)>> {
+    let mut lines = text.lines();
+    if lines.next()?.trim_end() != "---" {
+        return None;
+    }
+    let mut fields = Vec::new();
+    for line in lines {
+        let l = line.trim_end();
+        if l == "---" {
+            return Some(fields);
+        }
+        if l.trim().is_empty() || l.trim_start().starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = l.split_once(':') {
+            fields.push((
+                k.trim().to_string(),
+                v.trim().trim_matches('"').trim_matches('\'').to_string(),
+            ));
+        }
+    }
+    None
+}
+
+fn fm_get<'a>(fields: &'a [(String, String)], key: &str) -> &'a str {
+    fields
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
+        .unwrap_or("")
+}
+
+/// D1 · 文档生命周期：每篇 docs/**/*.md 有 frontmatter，三个字段齐备，kind 合法。
+fn check_d1_lifecycle(root: &Path, f: &mut impl FnMut(String)) {
+    let mut checked = 0usize;
+    for p in util::walk_ext(&root.join("docs"), &["md"], &[]) {
+        let rel = util::rel_posix(root, &p);
+        let text = util::read(&p);
+        let Some(fields) = frontmatter_fields(&text) else {
+            f(format!(
+                "D1 · {rel} 缺少 frontmatter（首行须是 ---，三个字段 kind / owner / review_when）"
+            ));
+            continue;
+        };
+        let kind = fm_get(&fields, "kind");
+        if !["contract", "record", "transient"].contains(&kind) {
+            f(format!(
+                "D1 · {rel} 的 kind 非法：{kind:?}（只允许 contract / record / transient）"
+            ));
+        }
+        if fm_get(&fields, "owner").is_empty() {
+            f(format!("D1 · {rel} 缺 owner"));
+        }
+        if fm_get(&fields, "review_when").is_empty() {
+            f(format!("D1 · {rel} 缺 review_when"));
+        }
+        checked += 1;
+    }
+    eprintln!("  D1 文档生命周期：{checked} 篇文档已核对");
+}
+
+/// D2 · ADR 完整性：决定非空且无省略号、状态只四种、已被取代必须有取代目标、断号须声明。
+fn check_d2_adr(root: &Path, f: &mut impl FnMut(String)) {
+    let text = util::read(&root.join("docs/decisions.md"));
+    let lines: Vec<&str> = text.lines().collect();
+    let head_re = Regex::new(r"^### ADR-(\d{4}) · (.+)$").unwrap();
+    let mut starts: Vec<(usize, String)> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if let Some(c) = head_re.captures(line) {
+            starts.push((i, c[1].to_string()));
+        }
+    }
+    if starts.is_empty() {
+        f("D2 · decisions.md 找不到任何 ADR 条目（### ADR-xxxx · 标题）".into());
+        return;
+    }
+    let mut present: BTreeSet<u32> = BTreeSet::new();
+    let sup_re = Regex::new(r"^ADR-\d{4}$").unwrap();
+    let adr_id_re = Regex::new(r"ADR-(\d{4})").unwrap();
+    let mut checked = 0usize;
+    for (idx, (start, num)) in starts.iter().enumerate() {
+        present.insert(num.parse().unwrap_or(0));
+        let next_adr = starts.get(idx + 1).map(|(i, _)| *i).unwrap_or(lines.len());
+        let next_h2 = lines
+            .iter()
+            .enumerate()
+            .skip(*start + 1)
+            .find(|(_, l)| l.starts_with("## "))
+            .map(|(i, _)| i)
+            .unwrap_or(lines.len());
+        let end = next_adr.min(next_h2);
+        let body = lines[*start..end].join("\n");
+        checked += 1;
+        let decision = body
+            .lines()
+            .find(|l| l.trim_start().starts_with("- 决定："))
+            .map(|l| l.trim_start().trim_start_matches("- 决定：").trim());
+        match decision {
+            None => f(format!("D2 · ADR-{num} 缺「决定」行")),
+            Some("") => f(format!("D2 · ADR-{num} 的「决定」为空")),
+            Some(d) if d.contains('…') || d.contains("...") => {
+                f(format!("D2 · ADR-{num} 的「决定」含省略号（截断存根）"))
+            }
+            _ => {}
+        }
+        let status = body
+            .lines()
+            .find(|l| l.trim_start().starts_with("- 状态："))
+            .map(|l| l.trim_start().trim_start_matches("- 状态：").trim());
+        match status {
+            None => f(format!("D2 · ADR-{num} 缺「状态」行")),
+            Some(s) if !["接受", "已兑现", "已被取代", "撤回"].contains(&s) => f(
+                format!("D2 · ADR-{num} 的状态 {s:?} 不在四态（接受 / 已兑现 / 已被取代 / 撤回）"),
+            ),
+            Some("已被取代") => {
+                let sup = body
+                    .lines()
+                    .find(|l| l.trim_start().starts_with("- 取代："))
+                    .map(|l| l.trim_start().trim_start_matches("- 取代：").trim());
+                match sup {
+                    None | Some("") => f(format!("D2 · ADR-{num} 已被取代但没有「取代：」行")),
+                    Some(s) if !sup_re.is_match(s) => f(format!(
+                        "D2 · ADR-{num} 的「取代：」必须是 ADR-xxxx，实际 {s:?}"
+                    )),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    // 断号声明：索引里带「已删除」的行所列 ADR 编号视为已声明。
+    let mut declared: BTreeSet<u32> = BTreeSet::new();
+    for line in &lines {
+        if line.contains("已删除") {
+            for c in adr_id_re.captures_iter(line) {
+                declared.insert(c[1].parse().unwrap_or(0));
+            }
+        }
+    }
+    let max = *present.iter().max().unwrap_or(&0);
+    for n in 1..=max {
+        if !present.contains(&n) && !declared.contains(&n) {
+            f(format!(
+                "D2 · 编号断号未在索引声明：ADR-{n:04}（索引须有「已删除」行列出它）"
+            ));
+        }
+        if present.contains(&n) && declared.contains(&n) {
+            f(format!(
+                "D2 · ADR-{n:04} 已在索引声明「已删除」，但条目仍然存在"
+            ));
+        }
+    }
+    eprintln!(
+        "  D2 ADR 完整性：{checked} 条 ADR 已核对（断号已声明 {} 个）",
+        declared.len()
+    );
+}
+
+/// D4 · 文档规模：契约类 ≤600 行、阶段类 ≤300 行。
+fn check_d4_size(root: &Path, f: &mut impl FnMut(String)) {
+    let mut checked = 0usize;
+    for p in util::walk_ext(&root.join("docs"), &["md"], &[]) {
+        let rel = util::rel_posix(root, &p);
+        let text = util::read(&p);
+        let Some(fields) = frontmatter_fields(&text) else {
+            continue;
+        };
+        let kind = fm_get(&fields, "kind");
+        let n = text.lines().count();
+        if kind == "contract" && n > 600 {
+            f(format!(
+                "D4 · {rel} 是 contract，{n} 行超过上限 600（拆篇或压缩）"
+            ));
+        }
+        if kind == "transient" && n > 300 {
+            f(format!(
+                "D4 · {rel} 是 transient，{n} 行超过上限 300（阶段类必须短命）"
+            ));
+        }
+        checked += 1;
+    }
+    eprintln!("  D4 文档规模：{checked} 篇文档已核对（contract ≤600 行 / transient ≤300 行）");
+}
+
 fn check_dangling_refs(root: &Path, f: &mut impl FnMut(String)) {
     // 收集债务编号与 ADR 编号
     let debt = util::read(&root.join("docs/debt.md"));
@@ -865,19 +1059,20 @@ fn check_dangling_refs(root: &Path, f: &mut impl FnMut(String)) {
     files.extend(util::walk_ext(&root.join("crates"), &["rs"], &["target"]));
     for p in files {
         let rel = util::rel_posix(root, &p);
-        if rel == "docs/debt.md" || rel == "docs/decisions.md" {
-            continue;
-        }
         let text = util::read(&p);
-        for c in adr_re.captures_iter(&text) {
-            let id = c[0].to_string();
-            if !known_adr.contains(&id) {
-                f(format!("悬空引用 · {} 引用了不存在的 {id}", rel));
-            }
-        }
-        // 债务编号：只在同一行提到 debt 的引用里检查（`debt.md) B43` / `debt G17`），
-        // 避免把「A100 显卡」之类普通文本当真。
         for (i, line) in text.lines().enumerate() {
+            // 显式豁免：同一行写 `doc-check:ignore`（用于索引里声明「已删除」的编号）。
+            if line.contains("doc-check:ignore") {
+                continue;
+            }
+            for c in adr_re.captures_iter(line) {
+                let id = c[0].to_string();
+                if !known_adr.contains(&id) {
+                    f(format!("悬空引用 · {}:{} 引用了不存在的 {id}", rel, i + 1));
+                }
+            }
+            // 债务编号：只在同一行提到 debt 的引用里检查（`debt.md) B43` / `debt G17`），
+            // 避免把「A100 显卡」之类普通文本当真。
             if !line.contains("debt") {
                 continue;
             }
@@ -1662,5 +1857,168 @@ mod rule_fixtures {
             &format!("引用了不存在的债务编号 {bogus}"),
         );
         let _ = std::fs::remove_dir_all(&bad);
+    }
+
+    // ---- v0.13.0 文档治理判据 D1–D4 的正/负夹具 ----
+
+    const FM_OK: &str =
+        "---\nkind: contract\nowner: skahanium\nreview_when: 变更时\n---\n\n# 文档\n";
+
+    #[test]
+    fn d1_lifecycle_requires_frontmatter_kind_and_fields() {
+        let ok = root_with(&[
+            ("docs/a.md", FM_OK),
+            (
+                "docs/b.md",
+                "---\nkind: record\nowner: x\nreview_when: 新增时\n---\n\n# B\n",
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_d1_lifecycle(&ok, &mut |m| msgs.push(m));
+        assert_clean("D1 正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let no_fm = root_with(&[("docs/a.md", "# 没有 frontmatter\n")]);
+        let mut msgs = Vec::new();
+        check_d1_lifecycle(&no_fm, &mut |m| msgs.push(m));
+        assert_blocked("D1 缺 frontmatter", &msgs, "缺少 frontmatter");
+        let _ = std::fs::remove_dir_all(&no_fm);
+
+        let bad_kind = root_with(&[(
+            "docs/a.md",
+            "---\nkind: note\nowner: x\nreview_when: y\n---\n\n# A\n",
+        )]);
+        let mut msgs = Vec::new();
+        check_d1_lifecycle(&bad_kind, &mut |m| msgs.push(m));
+        assert_blocked("D1 kind 非法", &msgs, "kind 非法");
+        let _ = std::fs::remove_dir_all(&bad_kind);
+
+        let missing = root_with(&[("docs/a.md", "---\nkind: contract\nowner: x\n---\n\n# A\n")]);
+        let mut msgs = Vec::new();
+        check_d1_lifecycle(&missing, &mut |m| msgs.push(m));
+        assert_blocked("D1 缺 review_when", &msgs, "缺 review_when");
+        let _ = std::fs::remove_dir_all(&missing);
+    }
+
+    const ADR_OK: &str = "## 索引\n\n- 编号 0001–0002。\n\n### ADR-0001 · 甲\n\n- 决定：做甲。\n- 现行文本：x\n- 重估触发：无（未触发）\n- 状态：接受\n\n### ADR-0002 · 乙\n\n- 决定：做乙。\n- 现行文本：x\n- 重估触发：无（未触发）\n- 状态：已被取代\n- 取代：ADR-0001\n";
+
+    fn d2(text: &str) -> Vec<String> {
+        let root = root_with(&[("docs/decisions.md", text)]);
+        let mut msgs = Vec::new();
+        check_d2_adr(&root, &mut |m| msgs.push(m));
+        let _ = std::fs::remove_dir_all(&root);
+        msgs
+    }
+
+    #[test]
+    fn d2_adr_units_must_be_complete_and_status_four_states() {
+        assert_clean("D2 正向", &d2(ADR_OK));
+
+        let empty = ADR_OK.replace("- 决定：做甲。", "- 决定：");
+        assert_blocked("D2 空决定", &d2(&empty), "的「决定」为空");
+
+        let ellipsis = ADR_OK.replace("- 决定：做甲。", "- 决定：做甲…");
+        assert_blocked("D2 截断", &d2(&ellipsis), "含省略号");
+
+        let status = ADR_OK.replace("- 状态：接受", "- 状态：有效");
+        assert_blocked("D2 状态非四态", &d2(&status), "不在四态");
+
+        let no_sup = ADR_OK.replace("- 状态：已被取代\n- 取代：ADR-0001\n", "- 状态：已被取代\n");
+        assert_blocked("D2 缺取代", &d2(&no_sup), "没有「取代：」行");
+
+        let gap = ADR_OK.replace("### ADR-0002 · 乙", "### ADR-0003 · 乙");
+        assert_blocked("D2 断号未声明", &d2(&gap), "编号断号未在索引声明");
+    }
+
+    #[test]
+    fn d2_declared_gap_is_clean_and_stale_declaration_is_blocked() {
+        // 断号：只有 ADR-0001 与 ADR-0003，索引声明 0002 已删除 → 不得误报。
+        let gap_only = ADR_OK
+            .replace("### ADR-0002 · 乙", "### ADR-0003 · 乙")
+            .replace(
+                "- 编号 0001–0002。",
+                "- 编号 0001–0003。**已删除**：ADR-0002。",
+            );
+        assert_clean("D2 断号已声明", &d2(&gap_only));
+
+        // 声明已删除但条目仍在 → 必须报出。
+        let stale = ADR_OK.replace(
+            "- 编号 0001–0002。",
+            "- 编号 0001–0002。**已删除**：ADR-0002。",
+        );
+        assert_blocked("D2 声明与条目并存", &d2(&stale), "条目仍然存在");
+    }
+
+    #[test]
+    fn d3_self_scan_reports_dangling_refs_and_honors_ignore() {
+        let base = |dec: &str, debt: &str| {
+            root_with(&[
+                ("docs/decisions.md", dec),
+                ("docs/debt.md", debt),
+                ("docs/other.md", "见 [spec](decisions.md)。\n"),
+            ])
+        };
+        let ok = base("### ADR-0001 · 甲\n\n正文。\n", "| A1 | 项 | x | 延后 |\n");
+        let mut msgs = Vec::new();
+        check_dangling_refs(&ok, &mut |m| msgs.push(m));
+        assert_clean("D3 正向", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        // decisions.md 自身引用了不存在的 ADR：此前被跳过，D3 必须报出。
+        let bogus = format!("ADR-{:04}", 99);
+        let bad = base(
+            &format!("### ADR-0001 · 甲\n\n- 决定：见 {bogus}。\n"),
+            "| A1 | 项 | x | 延后 |\n",
+        );
+        let mut msgs = Vec::new();
+        check_dangling_refs(&bad, &mut |m| msgs.push(m));
+        assert_blocked(
+            "D3 decisions 自身悬空",
+            &msgs,
+            &format!("引用了不存在的 {bogus}"),
+        );
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ignored = base(
+            &format!("### ADR-0001 · 甲\n\n- 已删除：{bogus}。`doc-check:ignore`\n"),
+            "| A1 | 项 | x | 延后 |\n",
+        );
+        let mut msgs = Vec::new();
+        check_dangling_refs(&ignored, &mut |m| msgs.push(m));
+        assert_clean("D3 显式豁免", &msgs);
+        let _ = std::fs::remove_dir_all(&ignored);
+    }
+
+    #[test]
+    fn d4_size_limits_contract_and_transient() {
+        let big_contract = format!(
+            "---\nkind: contract\nowner: x\nreview_when: y\n---\n\n{}",
+            "# 行\n".repeat(600)
+        );
+        let root = root_with(&[("docs/a.md", &big_contract)]);
+        let mut msgs = Vec::new();
+        check_d4_size(&root, &mut |m| msgs.push(m));
+        assert_blocked("D4 contract 超限", &msgs, "超过上限 600");
+        let _ = std::fs::remove_dir_all(&root);
+
+        let ok_contract = format!(
+            "---\nkind: contract\nowner: x\nreview_when: y\n---\n\n{}",
+            "# 行\n".repeat(594)
+        );
+        let root = root_with(&[("docs/a.md", &ok_contract)]);
+        let mut msgs = Vec::new();
+        check_d4_size(&root, &mut |m| msgs.push(m));
+        assert_clean("D4 contract 边界", &msgs);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let big_transient = format!(
+            "---\nkind: transient\nowner: x\nreview_when: y\n---\n\n{}",
+            "# 行\n".repeat(300)
+        );
+        let root = root_with(&[("docs/a.md", &big_transient)]);
+        let mut msgs = Vec::new();
+        check_d4_size(&root, &mut |m| msgs.push(m));
+        assert_blocked("D4 transient 超限", &msgs, "超过上限 300");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
