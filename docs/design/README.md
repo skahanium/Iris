@@ -184,7 +184,7 @@
 > **v0.5.1 回填**：下表三行此前标「已修」但实际未修——S4/S5/S6 各自复发了一次
 > （S4 figure 状态 + quote 标签色 + 脚注热区；S5 `--danger` 死 token + 表格无
 > hover/cursor；S6 `--muted` 回归 + ExportDialog 零 token）。根因是这三条**没有门禁**，
-> 只靠人工评审把关。v0.5.1 起由 `scripts/check-design-consistency.sh` 的四条规则
+> 只靠人工评审把关。v0.5.1 起由 `xtask design-check` 的四条规则
 > （字面量字号/圆角/间距、未定义 token、`--muted` 作文字色、热区 ≥24×24）硬失败拦截，
 > 存量 129 处已清零。
 
@@ -210,14 +210,14 @@
 **v0.9.0 S9 三处升级**：①`__vr.click` 由 `el.click()` 改为 runner 经 CDP 派发**真实指针**（mouseMoved → mousePressed → mouseReleased），并加**遮挡断言 fail-closed**——合成点击不走命中测试、不触发 `:hover` / `:active` / `:focus-visible`，「死控件」与被遮挡元素在截图里与正常控件一模一样；②新增 `gone` 负向就绪判据，`ready` / `gone` 存在时 `wait` 退化为判据满足后的稳定时间；③**每个状态开拍前清空 localStorage**——`Target.createTarget` 复用同一 browser context，应用级偏好跨状态共享，`34-heading-numbering-on` 的 light 跑把开关打开后 dark 跑再点一次会把它关掉（既有 dark 基线拍的其实是「编号关闭」）；④新增 `35-sidebar-no-views`（mock-ipc 加 `no-views` 模式）覆盖「0 视图时视图区整段隐藏」这条新行为。另加两个逃生舱 `VR_BASELINE_DIR` / `VR_VIEWPORTS`，供 1440 / 1024 两档人工复核拍到临时目录（基线只覆盖 1200×800 与 800×560）。
 - **v0.11.19（ADR-0038）状态改道**：`10-quickopen` / `11-search` 两个互不相干的状态换成统一搜索三态——`10-unified-search`（空查询：文档区最近打开 + 内容区提示）、`11-unified-search-query`（⌘P 打开后输入：内容结果异步到达不抢游标，选中项仍在文档区）、`11b-unified-search-anchor`（⌘⇧F 打开后输入：锚定内容区，选中项落进内容结果）。导出三态（`27` / `28` / `29`）的驱动由「⌘K → 输入「导出」→ 点「导出 Word」」改为**真实指针点击右缘悬浮按钮列的导出按钮**（`[data-chrome-export]`）——导出不再经命令面板，旧驱动会找不到条目。
 - **确定性（v0.5.2 修）**：mock 注入脚本**冻结整个 `Date`**（固定 2026-01-01 09:30:00）。根因：状态栏保存态显示「已保存 HH:MM:SS」（`autosave.ts` 的 `formatTime()` 取 `new Date()`），而 `16-link-completion` 是唯一会输入文字（→ 脏 → 自动保存）的状态，墙钟让它的基线每次运行都不同——实测两次运行间抖动 0.042% / 0.031%，用 `--threshold 0` 逼出实际图后逐像素定位到状态栏右下角 153×22 的 save-state 文本（**不是**补全弹窗）。冻结是安全的：`src` 内**零** `Date.now()` 使用（防抖/节流走 `setTimeout` 与 `performance.now()`），`new Date()` 仅 3 处且都是显示/命名用途。**基线不是零容差可复现的**——见下。**操作口径：`--update` 后必须跑一次 `--threshold 0` 复验，不通过就再 `--update` 一次**（v0.6.0 S6 实测：dev server 冷启动后的首帧与后续帧有 0.002–0.05% 的文字抗锯齿差异，裁图放大对比视觉上完全相同；两次连续 `--update` 只差 `16-link-completion` 一张，说明 `--update` 本身自洽、差异来自冷/热启动）。**v0.11.20 补**：浮层输入框的原生光标按 500ms 眨眼，而 runner 固定在最后一个动作后约 500ms 截图——落在眨眼边界上，`09-palette` / `10-unified-search` / `11-unified-search-query` / `11b-unified-search-anchor` 实测各 80 像素（1×20 CSS 像素）的一列在基线与复验之间相位不同（基线是输入框底色、复验是墨色）。四个状态加 `STABILIZE_CARET` 动作（截图会话内注入 `input, textarea { caret-animation: manual !important; }`，不进产品代码）后光标常亮，零容差复验稳定；光标的眨眼相位不属于任何设计断言。
-- **mock 版本号用中性占位 `0.0.0-vr`**（v0.5.2 修）：`app.about` 此前写死 `version: "0.5.1"`，基线图状态栏显示「Iris 0.5.1」而树是 0.5.2，且视觉回归永远测不出版本漂移。写真实版本又会让每次版本号提升都强制重建全部基线，把像素对拍与发版流程耦在一起——版本一致性由 `scripts/check-version.sh` 管。
+- **mock 版本号用中性占位 `0.0.0-vr`**（v0.5.2 修）：`app.about` 此前写死 `version: "0.5.1"`，基线图状态栏显示「Iris 0.5.1」而树是 0.5.2，且视觉回归永远测不出版本漂移。写真实版本又会让每次版本号提升都强制重建全部基线，把像素对拍与发版流程耦在一起——版本一致性由 `xtask version-check` 管。
 - **平台判据来自 `app.about`（v0.6.2）**：Windows 顶栏自绘的分支由 `app.about` 的 `platform` 驱动（`windows-x86_64` / `macos-aarch64`）；视觉回归的 mock 跟随 runner 平台注入对应值（见下条）。禁用 `navigator.userAgent` 判据——它会让基线随运行机器的 OS 漂移。
 - **平台维度（v0.6.2）**：像素由「字体 + 光栅化器」决定，跨平台不可比（macOS 的 SF Pro/苹方 + CoreText vs Windows 的 Segoe UI/微软雅黑 + DirectWrite；harness 已用 `--hide-scrollbars` / `--force-color-profile=srgb` / `--disable-lcd-text` 排除滚动条、色彩与次像素干扰）。故基线按平台分目录：darwin 用既有 `docs/design/visual-baseline/`，其他平台用 `docs/design/visual-baseline-<process.platform>/`；mock IPC 的 `platform` 随之切换，**Windows 基线拍到的是 Windows 分支**（含自绘标题栏的窗口控制簇）。该平台基线目录不存在时 runner 显式 SKIP（exit 77，gates 记 SKIP 不记 FAIL），生成方式是在该平台设 `CHROME_PATH` 后跑 `--update`；若该 Chromium 的沙箱访问不到可执行文件（报 `Sandbox cannot access executable … 拒绝访问`），再设 `VR_CHROME_ARGS=--no-sandbox`。代价：维护翻倍（每次视觉改动需在两个平台各跑一次 `--update`），且 CI 只有 `macos-latest`，Windows 基线只能靠本地跑——属 Windows 真机验收（未立项）要补的口子。
 - **发布门** `scripts/accept-visual-baseline.sh`：真实应用 + WKWebView，窗口级截图（`CGWindowListCopyWindowInfo` + `screencapture -l`）+ marker 机器断言，补 headless Chromium 与 WKWebView 的渲染差异（[architecture.md](../architecture.md) R8）。
 - 状态清单含此前从未被窗口级验证过的**看板**与**单元格编辑态**。
 - **v0.7.1 新语法进基线（此前是零证据）**：v0.7.0 把加粗 / 斜体 / 行内代码 / 删除线 / 任务列表 / HTML 注释 / 原生 HTML 追加到 mock 文档**末尾**，而 `03-editor` 只拍顶部、没有任何状态滚到文末——「视觉基线覆盖新语法」在 v0.7.0 并不成立（审查 P1-5）。v0.7.1 把这批构造**移到 `文献/注意力机制.md` 的顶部可见区**，于是 `03-editor`（wide + narrow × light + dark 共 4 张）直接拍到：frontmatter 徽记、标记全部隐身后的加粗 / 斜体 / 行内代码 / 删除线、任务复选框、注释徽记、原生 HTML 标签。
 - **v0.8.0 新增 `34-heading-numbering-on`（wide × light/dark = 2 张）**：章节编号偏好**默认关**（v0.8.0 起其余状态拍到的都是无编号正文），该状态经设置面板真实点击开关把编号打开，锁住开启路径的呈现（编号 widget 与「N 节」交叉引用）；同时**全量重拍**——默认改关会改动 `03-editor` 等含编号的状态。
-- **v0.7.1 新增 `33-source-mode`（wide × light/dark = 2 张）**：经命令面板执行 `editor.toggleSource`（mock 补了该命令桩与 `{action:"toggleSource"}` 宿主意图）进入源码模式，锁两件事——① 标记与注释的染色**可区分**（spec §3.5 的数值判据由 `check-design-consistency.sh` 规则 13 机械校验，这里给视觉证据）；② 源码模式下 frontmatter 徽记 / 标记 / 任务复选框 / 注释徽记一律原文（§3.1）。
+- **v0.7.1 新增 `33-source-mode`（wide × light/dark = 2 张）**：经命令面板执行 `editor.toggleSource`（mock 补了该命令桩与 `{action:"toggleSource"}` 宿主意图）进入源码模式，锁两件事——① 标记与注释的染色**可区分**（spec §3.5 的数值判据由 `xtask design-check` 规则 13 机械校验，这里给视觉证据）；② 源码模式下 frontmatter 徽记 / 标记 / 任务复选框 / 注释徽记一律原文（§3.1）。
 - **v0.11.20 列表呈现进基线（[ADR-0039](../decisions.md)）**：mock 文档 `文献/注意力机制.md` 顶部（任务列表之后）加一段列表样例——无序 `-` / `+`、起始号为 3 的有序列表、`1)` 嵌套子项、带续行的列表项。`03-editor` / `33-source-mode` / `34-heading-numbering-on` 等拍到文档顶部的状态直接拍到渲染视图的标记列（符号 / 编号、嵌套每层 1.5em、续行与首行正文对齐），源码模式状态给出原文对照。受影响状态重拍（`--update` → `--threshold 0` 复验）；状态数与张数不变。
 
 ### 状态与文案
@@ -269,7 +269,7 @@
 
 ### 为什么此前门禁全绿而界面依然难看
 
-`check-design-consistency.sh` 的 13 条规则全是**一致性**判据（不许写死 px、不许引用未定义 token、
+`xtask design-check` 的 13 条规则全是**一致性**判据（不许写死 px、不许引用未定义 token、
 不许死 token、热区 ≥24×24……），**没有一条管「看不看得见」**。叠加 `tokens.css` 的「像素中性」
 收敛口径（值与原字面量完全相同，只为收敛），结果是 v0.8.1 实测：
 
@@ -316,7 +316,7 @@
 
 ### 机械门禁（v0.9.0 新增）
 
-`scripts/check-design-consistency.sh` 新增规则 14–18（相邻面 / hover 可见度 / 外壳结构线位置 /
+`xtask design-check` 新增规则 14–18（相邻面 / hover 可见度 / 外壳结构线位置 /
 最小字号 / 状态不得派生自强调色），并新增 `resolve_color`（解析 `var()` 与 `color-mix`）与
 `over`（alpha 合成）——规则 13 的 `parse_hex` 只认字面色值是它故意的严格，直接复用会把派生
 token 误判为非法。每条新规则配一条 `expect_fail`，规则 16 另配一条白名单 `expect_pass`。

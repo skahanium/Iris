@@ -68,7 +68,7 @@
 3. **可复用**：未来的移动端、CLI、插件运行时都只依赖内核。
 4. **决策可逆**：选型错了，换外层比换数据模型便宜得多。
 
-**内核不变量**：见 [spec.md](spec.md) §1（I1–I14）。内核每次**行为层**（`gates.sh --tier behavior`）都跑完整语料回归——提交层只跑机械检查（铁律 10；本句与铁律 10 的口径冲突由 [ADR-0032](decisions.md) 裁定）。
+**内核不变量**：见 [spec.md](spec.md) §1（I1–I14）。内核每次**行为层**（`cargo run -p xtask -- gates --tier behavior`）都跑完整语料回归——提交层只跑机械检查（铁律 10；本句与铁律 10 的口径冲突由 [ADR-0032](decisions.md) 裁定）。
 
 ## 3. 外壳
 
@@ -216,7 +216,7 @@ sequenceDiagram
 
 **现在明确不做**：插件运行时与沙箱、官方市场、签名与自动更新、插件 UI 框架、热重载。触发条件见 §7.2。
 
-**防线靠工具，不靠自觉**：CI 中加依赖规则——UI 层禁止导入文件系统/网络模块；功能代码不得直接调用 IPC，只能经命令注册表；编辑区不得缓存第二份文档真相。违反即构建失败。这些断言由 `scripts/check-boundaries.sh` 机械执行：R1 IPC 入口、R2/R3 禁用 API、R4 平台 API 入口白名单、R5 内核零网络、R6 跨层 import 登记（只加断言不拆，debt C4）、**R7 语法识别单入口**（v0.49 / spec §2.7.2 I11；ADR-0048，v0.12.8 换代：生产代码只允许唯一 TS IR 构建器 `editor/ir.ts` 解析原文；旧装饰层 10 文件仅作为冻结白名单暂存，只减不增，v0.12.9 清零；测试文件豁免）。
+**防线靠工具，不靠自觉**：CI 中加依赖规则——UI 层禁止导入文件系统/网络模块；功能代码不得直接调用 IPC，只能经命令注册表；编辑区不得缓存第二份文档真相。违反即构建失败。这些断言由 `xtask boundaries` 机械执行：R1 IPC 入口、R2/R3 禁用 API、R4 平台 API 入口白名单、R5 内核零网络、R6 跨层 import 登记（只加断言不拆，debt C4）、**R7 语法识别单入口**（v0.49 / spec §2.7.2 I11；ADR-0048，v0.12.8 换代：生产代码只允许唯一 TS IR 构建器 `editor/ir.ts` 解析原文；旧装饰层 10 文件仅作为冻结白名单暂存，只减不增，v0.12.9 清零；测试文件豁免）。
 
 ### 7.2 缺口表
 
@@ -259,7 +259,7 @@ sequenceDiagram
 | release 长文输入延迟待补测 | M3 的长文延迟证据是 **debug** 口径（`longform-input-latency-s7.txt` 自述「与 spec §4.1 的 release 口径存在偏差，数字仅作对照」），却仍记 `hard_gate_50ms=PASS` | **v0.11.7 已打通 release 口径**：`src-tauri/Cargo.toml` 加 `perf-probe` 特性，`ipc.rs::test_hook_enabled` 改为 `(cfg!(debug_assertions) \|\| cfg!(feature = "perf-probe")) && env`——默认 release 仍零钩子，`scripts/perf-gui.sh` 以 `IRIS_PERF_PROFILE=release` 走该特性；`scripts/perf-release-blackbox.sh` 已从 `scripts/archive/` 移回（零钩子 release 的外部 AX/CGEvent 交叉验证） | 补 release 实测后重判 | S |
 | PDF 中 mermaid 标签字号偏小 | 导出侧把 foreignObject 改写为 `text/tspan`（`sanitizeMermaidSvgForExport`，硬编码 `font = 13`），字号随整图缩放 | 真实报告里图内文字偏小 | 字号改走 token / 按图宽换算 | S |
 | 页边注长内容越出槽宽 | 页边注固定 116px 宽（屏 9），长脚注 / 长 URL 不换行会溢出；`isNarrow()` 只看窗口 ≤880px，**不检查编辑器右侧是否还有 116px 空间** | 窄窗口 + 侧栏打开时页边注被裁 | 加「槽宽不足 → 退化为文末注」判据（`s4-longform-render.md:82` 曾声称已做，实际未实现） | S |
-| pypdf CJK / Noto VF BaseFont | 黄金样例的 PDF 文本层抽取依赖 pypdf 版本（ci.yml 固定 7.2.0）；CJK 与可变字体的 BaseFont 抽取口径未冻结 | 升级 pypdf 后 `.txt` 基线漂移 | 冻结抽取口径或改用 PDF-vs-PDF 对拍（已改）+ 记录版本 | S |
+| pypdf CJK / Noto VF BaseFont | ~~黄金样例的 PDF 文本层抽取依赖 pypdf 版本~~（v0.12.21 已删除 pypdf 与文本层对拍，[ADR-0055](decisions.md)） | — | 已处置 | — |
 | 协作 | **明确不做** | 永不（除非另立产品） | 需重审数据模型 | XL |
 
 > “事务型存储”在本项目中只允许指**写入协调或恢复日志**（且必须可丢弃）；把文档正文迁入数据库会违反公理 2 与 spec I1–I3，已由 [decisions.md](decisions.md) ADR-0003 排除。

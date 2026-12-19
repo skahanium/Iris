@@ -428,10 +428,19 @@ fn golden_fixture_three_outputs() {
         "重复引用不得生成额外脚注：{real_footnotes}"
     );
 
-    // pdf 存在且 %PDF 头（文本层 diff 由 accept-m3-export.sh 用现场 PDF 做）
+    // PDF 断言（v0.12.21：文本层对拍已删除，[ADR-0055]；保留编译成功 / 非空 / 字体嵌入）
     let pdf = fs::read(out_dir.join("fixture.pdf")).unwrap();
     assert_eq!(&pdf[..4], b"%PDF");
     assert!(pdf.len() > 20_000, "PDF 过小：{}", pdf.len());
+    let pdf_text = String::from_utf8_lossy(&pdf);
+    assert!(
+        pdf_text.contains("/FontFile"),
+        "PDF 必须嵌入字体（/FontFile）——否则换机器会缺字形"
+    );
+    assert!(
+        pdf_text.contains("/ToUnicode"),
+        "PDF 必须带 ToUnicode 映射——否则文本层不可复制/检索"
+    );
 }
 
 fn unzip_entry(docx: &Path, entry: &str) -> String {

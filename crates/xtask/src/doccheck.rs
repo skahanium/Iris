@@ -852,7 +852,7 @@ fn check_dangling_refs(root: &Path, f: &mut impl FnMut(String)) {
         .captures_iter(&debt)
         .map(|c| c[1].to_string())
         .collect();
-    let known_adr: BTreeSet<String> = Regex::new(r"(?m)^## ADR-(\d{4})")
+    let known_adr: BTreeSet<String> = Regex::new(r"(?m)^#{2,3} ADR-(\d{4})")
         .unwrap()
         .captures_iter(&decisions)
         .map(|c| format!("ADR-{}", &c[1]))
