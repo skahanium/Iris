@@ -164,8 +164,10 @@ jobs:
       - name: 规模门（xtask scale：20k/500MB + 20k 视图）
         run: cargo run -p xtask -- scale
 
-      - name: 全量 #[ignore]（含 error_matrix 磁盘满 opt-in）
-        run: cargo test --workspace --locked -- --ignored --nocapture
+      # 性能预算测试（parse_perf / view_perf / search）必须在 release 口径 + 单线程下跑
+      # （xtask perf / scale 同样口径）；debug 下 parse_perf 的 IR P95 断言必红。
+      - name: 全量 #[ignore]（release 口径，单线程；含 error_matrix 磁盘满 opt-in）
+        run: cargo test --workspace --locked --release -- --ignored --nocapture --test-threads=1
 
       - name: 上传 heavy 原始输出（保留 30 天）
         if: always()
