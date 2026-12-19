@@ -49,5 +49,9 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["./src/testSetup.ts"],
+    // v0.12.21 复核轮：默认 5s 用例预算与 App.test.tsx 内层 waitFor 的 5s 预算相同——
+    // 机器有负载时「等满 5s」必然撞上「整体 5s」，表现为全量偶发红（2026-12-19 实测
+    // 「⌘+点击内部链接跳到目标文档」超时）。内层等待各自仍 5s 封顶，这里只放宽用例总预算。
+    testTimeout: 15000,
   },
 });

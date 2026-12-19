@@ -12,6 +12,7 @@ import {
 import { EditorView } from "@codemirror/view";
 import { linkViews } from "../editor/linkViews";
 import { danglingLinks, invalidLinks, missingAssets, preserveRaw } from "../editor/linkDisplay";
+import { resetImeStateForTests } from "../shared/ime";
 
 const h = vi.hoisted(() => {
   type FakeStatus = {
@@ -857,10 +858,13 @@ describe("App 导航守卫与关窗", () => {
 
     fireEvent.click(rail!.querySelector("[data-chrome-palette]")!);
     expect(await screen.findByLabelText("命令过滤")).toBeTruthy();
-    fireEvent.keyDown(document, { key: "Escape" });
     // v0.12.20（debt A76 ②）：不再用 5s 墙钟死线；用 waitFor 默认窗口吸收 React 的
-    // 异步 flush。IME 组合态由 src/testSetup.ts 的 beforeEach 归零——否则跨用例残留的
-    // 宽限窗口会吞掉这次 Esc（实测全量跑偶发红、单跑绿）。
+    // 异步 flush。v0.12.21（debt C45）：beforeEach 的归零挡不住**本用例内**迟到的异步
+    // compositionend——CI run 50476250338 实测复发，Modal 的 Esc 守卫被宽限窗口吞掉。
+    // 派发前再归零一次；「Esc 必须能关面板」这一断言不变，IME 守卫本身由 Modal /
+    // CommandPalette 的 isComposing 用例覆盖。
+    resetImeStateForTests();
+    fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => {
       expect(screen.queryByLabelText("命令过滤")).toBeNull();
     });
@@ -1612,6 +1616,7 @@ describe("App 导航守卫与关窗", () => {
       ).toBe("70ch"),
     );
 
+    resetImeStateForTests(); // 同 debt C45：Esc 不落在 IME 宽限窗口里
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() =>
       expect(screen.queryByTestId("settings-panel")).toBeNull(),

@@ -38,7 +38,7 @@
 | B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在 | **作废**（M4 按 §0.18 以 v0.11.23 收口）：需求并入 `docs/m5/` 验收档案 |
 | B50 | **散文状态行与 tag 事实的漂移无门禁**：规则 27 只覆盖 roadmap §1.3 的分支名列（`xtask doc-check` 规则 27 只覆盖 roadmap §1.3 的分支名列），`docs/README.md` / 根 `README.md` / 当前里程碑 README 的散文状态行不在检查面 | 本轮实测漂移（行号为订正前）：`docs/README.md:25-26`（已交付只到 v0.12.13、M5.5 区间写 –v0.12.14）、`docs/m5/README.md:3/35/36`（状态行仍写「v0.12.16 进行中」、已交付只到 v0.12.13、退役义务重编入 `8/9/13`）、`docs/m5/plan.md:1/42`（标题 –v0.12.16、B7 证据列写 `v0.12.16/result.md`）、`docs/m5/hardening.md:14`（范围末尾写 v0.12.16）、根 `README.md:7`（已交付只到 v0.12.13） | **接受残余（v0.12.20 B7c 复核）**：上述漂移已订正；机械断言不做——理由：散文解析脆弱、误报风险高于收益；代价/收益：接受散文状态行仍可能漂移，换取不引入脆弱正则；可观测触发：再次出现同类漂移并造成评审误判；复核点——下一阶段收口复核 |
 
-## C 类 · 结构型（开放 24 项）
+## C 类 · 结构型（开放 25 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -66,6 +66,8 @@
 | C41 | **docx 文本层抽取对多行代码块不断行**：Pandoc 把围栏代码块写成同一段落内的 `<w:br/>`，`docx_text_layer` 只拼 `<w:t>` 不插行，`fixture-view.docx.txt` 里三行 `iris` 查询粘成一行（导出产物本身正确） | `crates/iris-core/tests/export_pipeline.rs`（`docx_text_layer`）；`tests/golden/m3-export/expected/fixture-view.docx.txt` | 推后续补丁：`docx_text_layer` 遇 `<w:br/>` 插行后重生成全部 `.docx.txt` 基线（三件套 + view）；触发：下次导出金样重拍 |
 | C43 | **R6 值依赖未清零**（v0.12.18 B7a 收窄 C4）：`editor→shell` 的 `NARROW_MAX`（longformViews）/ `motionMs`（DocEditor）、`shell→editor` 的 `errorText`（ViewPane）、`ipc→editor` 的 `renderMermaidSvg`（exportAssets）、`editor→ipc` 的 `assetUrl` / `executeCommand` / `linkCandidates` 仍是运行时值依赖 | `check-boundaries.sh` 的 `R6_ALLOW_VALUE`（6 条） | **延后（v0.12.18）**：理由——清零需把值下沉到公共模块或改模块归属（`errorText` 在 `usePanelQueries.ts` 已有第二份实现），属搬模块而非补丁；代价与收益——接受三层仍有 6 条值依赖，换取不引入新抽象、不动模块边界；可观测触发——出现第二处消费同一值依赖，或层级方向造成真实缺陷（循环 import / 初始化顺序）；复核点——B7c 阶段验收 |
 | C44 | **`src/editor/tableCellInline.ts` 自建第二解析器（登记放行，待拆）** | `src/editor/tableCellInline.ts:14,18`：`import { GFM, parser as baseParser } from "@lezer/markdown";` / `const cellParser = baseParser.configure([GFM]);` —— 违反「语法识别单入口」（spec I11 / R7 精神），属**既有偏离**；`check-boundaries.sh` R7 将它（`src/editor/tableCellInline.ts`）与唯一 parser 定义处（`src/editor/markdownParser.ts`）一起具名登记放行，其余文件禁止从 `@lezer/markdown` 取 `parser` 或调用 `.configure(...)` 构造解析器 | **登记放行，待拆（v0.12.20 B7c）**：先加门禁再拆（同 C4 处置范式）——理由：本轮收口不做行为面改动，迁移单元格解析器需双侧语料与视觉复验；代价：「单入口」在表格单元格内联这一支上仍不成立；可观测触发：单元格内联语法与 IR/内核出现语义漂移，或下次触碰 `tableCellInline.ts` / R7 判据时；复核点：下一阶段收口复核（与 C4 同批复核） |
+
+| C45 | **IME 模块级组合态可被迟到的异步事件翻转**：`src/shared/ime.ts` 的 `composing` / `compositionEndedAt` 是模块级 wall-clock 状态，`src/testSetup.ts` 的 beforeEach 只挡跨用例残留；本用例内迟到的 `compositionend` 仍会让 `Modal` 的 Esc 守卫（`event.isComposing` 或 `imeGraceActive()`）吞掉 Esc，表现为「单跑绿、全量偶发红」 | `src/__tests__/App.test.tsx`（v0.12.21 已在两处 Esc 派发前再归零）；CI run 50476250338 的 `pnpm test` 实测复发 | 延后：给 `ime.ts` 换可注入时钟，或统一给所有按 Esc 的用例加派发前归零（Modal / CommandPalette / UnifiedSearch / SettingsPanel / ViewPane / PropertiesPanel / ConflictDialog 共 7 个文件） |
 
 ## 门禁覆盖盲区（开放 4 项）
 
