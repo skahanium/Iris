@@ -1,3 +1,9 @@
+---
+kind: contract
+owner: skahanium
+review_when: 术语增删改时
+---
+
 # 术语表
 
 术语的唯一解释。其他文档引用此处，不再复述。

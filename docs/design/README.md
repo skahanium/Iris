@@ -1,3 +1,9 @@
+---
+kind: contract
+owner: skahanium
+review_when: 设计资产、视觉基线或门禁变更时
+---
+
 # 「砚」设计基线
 
 > 视觉契约以 [spec.md](../spec.md) §3.5 为唯一真相；本文件记设计资产、已定决策与视觉回归的**当前**口径。

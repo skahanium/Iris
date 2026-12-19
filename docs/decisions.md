@@ -1,3 +1,9 @@
+---
+kind: record
+owner: skahanium
+review_when: 新增决策或决策被取代时
+---
+
 # 决策记录（ADR）
 
 > 只记录对架构或范围产生实质影响、且推翻过先前假设的决策。常规冻结项见 [spec.md](spec.md)，选型理由见 [architecture.md](architecture.md) §5。

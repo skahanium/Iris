@@ -1,3 +1,9 @@
+---
+kind: contract
+owner: skahanium
+review_when: 版本状态变化时（§1.3 与 git tag 对拍）
+---
+
 # 路线图
 
 > 本文回答"先做什么、怎样算做完"。契约见 [spec.md](spec.md)，架构见 [architecture.md](architecture.md)。

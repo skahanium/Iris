@@ -1,3 +1,9 @@
+---
+kind: record
+owner: skahanium
+review_when: 债务条目新增、闭合或判定时
+---
+
 # 技术债台账
 
 > 唯一维护处（`docs/README.md` 维护规则 9）。其余文档的「已知残余」一律改为引用本文件，不复述。

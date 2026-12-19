@@ -1,3 +1,9 @@
+---
+kind: contract
+owner: skahanium
+review_when: 平台承诺或验收边界变更时
+---
+
 # 平台矩阵
 
 > 平台承诺的唯一事实来源。契约见 [spec.md](spec.md)，决策背景见 [decisions.md](decisions.md)。

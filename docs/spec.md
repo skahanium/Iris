@@ -1,3 +1,9 @@
+---
+kind: contract
+owner: skahanium
+review_when: 契约条款增删改时（§6 登记）
+---
+
 # 设计规约：数据与交互契约
 
 > v0.50 · 2026-12-13 · 状态：冻结

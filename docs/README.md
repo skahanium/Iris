@@ -1,30 +1,37 @@
+---
+kind: contract
+owner: skahanium
+review_when: 文档增删、分类或维护规则变更时
+---
+
 # Iris 文档
 
-> 文档只保留**活契约**与（若已立项的）**当前阶段**的施工/验收记录；当前无活跃里程碑（M5 / M5.5 已于 v0.12.20 收口）。
-> 已收口阶段的施工、总结与历史证据**直接删除，不归档**（维护规则 8）；历史完整保存在 git 提交历史与 tag 中，需要时按 `git show <commit>:<path>` 检出。任何事实只在一处定义，其余引用。
+本文回答：有哪些文档、每篇回答什么、不回答什么、何时更新，以及文档的维护规则。
+本文不回答：怎么写文档（见 [writing.md](writing.md)）；版本与分支纪律（见 [AGENTS.md](../AGENTS.md)）。
 
-## 活文档（当前有效）
+文档分三类：**契约类**（只能更正）、**记录类**（只增不改）、**阶段类**（到期删除）。分类与写法见 [writing.md](writing.md)。
 
-| 文档 | 回答的问题 | 读者 |
-|---|---|---|
-| [vision.md](vision.md) | 为什么做、给谁、什么算成功 | 作者、贡献者 |
-| [platforms.md](platforms.md) | 支持哪些平台、如何验收 | 作者、贡献者 |
-| [spec.md](spec.md) | 数据/交互契约、预算、兼容性（v0.50） | 实现者、AI |
-| [architecture.md](architecture.md) | 内核边界、选型与缺口 | 实现者、评审者 |
-| [roadmap.md](roadmap.md) | 里程碑、版本、发布标准 | 作者、贡献者 |
-| [commands.md](commands.md) | 命令/事件目录、可见性 | 实现者、插件作者 |
-| [decisions.md](decisions.md) | 被推翻的假设与重估时点 | 作者、贡献者 |
-| [debt.md](debt.md) | 技术债的唯一台账（A/B/C 三类、门禁盲区、ADR 重估触发逐条判定） | 作者、评审者 |
-| [glossary.md](glossary.md) | 术语的唯一解释 | 所有人 |
-| [design/README.md](design/README.md) | 「砚」设计基线与视觉契约边界（mockup / 视觉基线是门禁输入） | 实现者、评审者 |
+## 文档地图
+
+| 文档 | 类别 | 回答的问题 | 不回答什么（去哪里看） |
+|---|---|---|---|
+| [vision.md](vision.md) | contract | 为什么做、给谁、什么算成功 | 数据与交互细节（spec）；选型（architecture） |
+| [platforms.md](platforms.md) | contract | 支持哪些平台、如何验收 | 路径与文件规则（spec §2.9）；选型理由（architecture §5） |
+| [spec.md](spec.md) | contract | 数据与交互契约、预算、兼容性（当前 v0.50） | 理由与历史（decisions）；模块边界（architecture） |
+| [architecture.md](architecture.md) | contract | 模块边界、管线、选型与开放缺口 | 契约条款（spec）；为什么这样选（decisions） |
+| [roadmap.md](roadmap.md) | contract | 版本状态（§1.3）与发布门槛 | 逐版变更理由（decisions）；债务（debt） |
+| [commands.md](commands.md) | contract | 命令与事件目录、可见性 | 交互行为（spec §3.2） |
+| [decisions.md](decisions.md) | record | 被推翻的假设、决定、重估触发 | 技术债（debt）；现行文本（spec / architecture） |
+| [debt.md](debt.md) | record | 技术债与门禁盲区的唯一台账 | 决策理由（decisions） |
+| [glossary.md](glossary.md) | contract | 术语的唯一解释 | 实现细节（spec） |
+| [design/README.md](design/README.md) | contract | 「砚」设计资产与视觉回归的当前口径 | 视觉契约条款（spec §3.5） |
+| [writing.md](writing.md) | contract | 文档分类、frontmatter 与写作规范 | 文档清单（本文件） |
 
 ## 当前阶段
 
-**当前无活跃里程碑**：M5（含 M5.5）已于 v0.12.20 收口；按维护规则 8，`docs/m5/` 与历史证据已删除，档案内容按 `git show <commit>:<path>` 从 git 提交历史检出。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。
+**当前无活跃里程碑**：M5（含 M5.5）已于 v0.12.20 收口。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。门禁处于无里程碑模式（[ADR-0054](decisions.md)）；下一阶段须先按 roadmap/ADR 立项，再新建 `docs/m*/` 阶段目录。
 
-门禁处于**无里程碑模式**：`xtask` 不再维护 `CURRENT_MILESTONE_DIR` 与证据目录推导（[ADR-0054](decisions.md)）；`xtask doc-check` 仍对残留 `docs/m*` 阶段目录判失败。下一阶段须先按 roadmap/ADR 立项并新建 `docs/m*/`。
-
-历史阶段（M0–M5）的入口、计划、验收、结果文档与历史证据已按维护规则 8 删除；版本史实见 roadmap §1.3 与 git tag，档案内容按 `git show <commit>:<path>` 检出。
+历史阶段的文档与证据已按维护规则 8 删除。需要时从 git 检出：`git show <tag>:docs/<path>`。
 
 ## 推荐阅读顺序
 
@@ -33,19 +40,19 @@
 3. **spec**：不可妥协的契约。
 4. **architecture**：内核与选型。
 5. **roadmap**：节奏与版本。
-6. **当前阶段入口**：当前无活跃里程碑；下一阶段立项后在本表与 roadmap 增补入口。
-7. **decisions / debt / glossary**：决策、债与术语。
+6. **decisions / debt / glossary**：决策、债与术语。
 
 ## 维护规则
 
-1. **单一事实来源**：事实只定义一处；看到重复即缺陷。验收结论只在验收档案、性能/残余只在结果档案，版本状态只在 roadmap §1.3。
+1. **单一事实来源**：事实只定义一处；看到重复即缺陷。版本状态只在 roadmap §1.3，债务只在 debt.md，术语只在 glossary.md。
 2. **改动顺序**：vision → platforms → spec → architecture → roadmap → decisions → glossary / AGENTS；实施文档最后同步。
-3. **冻结项**：修改必须在 spec §6 登记——**每版本一行**（日期 / 版本 / 摘要，[ADR-0056](decisions.md)），详细理由写进 ADR 或提交信息；命令变化先更新 [commands.md](commands.md)；重大取舍进 architecture 或 decisions。
-4. **可验证**：文档中的“必须”都要有测试、bench 或 E1 证据对应。
+3. **冻结项**：修改必须在 spec §6 登记——每版本一行（日期 / 版本 / 摘要，[ADR-0056](decisions.md)），详细理由写进 ADR 或提交信息；命令变化先更新 [commands.md](commands.md)；重大取舍进 architecture 或 decisions。
+4. **可验证**：文档中的「必须」都要有测试、bench 或 E1 证据对应。
 5. **文档中文，标识符英文**；不引入 UI 组件库默认皮肤。
 6. **阶段文档不覆盖契约**：与 spec 冲突时以 spec 为准，先修 spec 再修阶段文档。
-7. **版本隔离**：每次开发从 `main` 新建 `branch-vMAJOR.MINOR.PATCH` 分支（v0.9.1 起带 `branch-` 前缀；裸 `vX.Y.Z` 与同名 tag 冲突 → `refname is ambiguous`）；版本号五处同步（`Cargo.toml` / `package.json` / `src-tauri/tauri.conf.json` / `AGENTS.md` / `Cargo.lock` 的全部 workspace 成员），规则见 [AGENTS.md](../AGENTS.md)，由 `xtask version-check` 门禁校验。**例外（v0.12.10 起）**：不改应用运行时行为的纯文档/规则/门禁/CI 改动可直接在 `main` 提交（不新建版本分支、不 bump、不写 evidence、不打 tag）；commit 门禁照跑。
-8. **历史即删，不归档**：阶段收口后（或不再是当前阶段时），该阶段的施工、验收、总结文档与历史证据**直接删除**——不移 `archive/`、不加归档 banner；历史完整保存在 git tag 与提交信息中，需要时从 tag 检出，不以文档形态囤积。存活文档中残留的旧 `docs/m*/…` 路径是历史指针，不再改写（`xtask doc-check` 的链接检查只校验真实链接，反引号路径不检查——见 [debt.md](debt.md) B43 的定案）。**门禁与工具的唯一入口是 `cargo run -p xtask -- <cmd>`**（[ADR-0054](decisions.md)）；`scripts/` 下只保留视觉回归（`scripts/visual-regression*.mjs`，不进 CI）。**行为层证据**由 `xtask gates --tier behavior` 写到 `target/iris-evidence/behavior-<tree>.txt`（gitignore，不入库）；不再维护 `docs/<里程碑>/evidence/` 目录。
-9. **债只记一处**：技术债（含「已知残余」「待办」「重估触发」的判定结果）**只记在 [debt.md](debt.md)**；其余文档提到残余时一律引用该文件、不复述细节与数字。这一条把设计文档已自认但未推广的自律（`docs/design/README.md`「视觉回归」节：「本行是唯一声明处，其它文档不复述数字」）落成全局规则——历史上曾因重复记录视觉基线张数与发布门步骤数产生漂移（详见 [debt.md](debt.md) B29），现行单一出处见 B29。
-10. **状态行与 tag 一致**：版本分支合入前，`docs/README.md` 与本里程碑 README 的「状态」行必须与 `git tag` 的事实一致（已合入 / 已打 tag / 未合入 / 未打 tag 四种表述二选一并写日期）。**补丁 tag 合入后补打、不阻塞合入**（v0.12.10 起）：合入时写「已合入，未打 tag」，补打后在合入提交上打 annotated tag 并改「已合入，tag 保留」。v0.9.1 曾出现「三处文档写『待验收合入』、tag 里没有 v0.9.1、证据却已入库」的错位，没有任何门禁发现；v0.11.17 又出现反向同型（tag 已打、roadmap 仍写「进行中」）。规则 27 对 roadmap §1.3 的分支名列双向对拍 tag 事实，含「进行中但 tag 已存在」。
-11. **阶段收口不构成 v1.0.0 准入**：v1.0.0 与 v1.1 是**未立项**的发布门槛，不由 0.x 序列推导（[ADR-0053](decisions.md)）；阶段文档、状态行与 roadmap 不得把阶段进度绑定到 v1.0.0（禁止措辞清单与机械断言见 `xtask doc-check` 规则 28 与 [ADR-0053](decisions.md)），立项须另立 ADR 并独立验收。
+7. **版本隔离**：每次开发从 `main` 新建 `branch-vMAJOR.MINOR.PATCH` 分支；版本号五处同步，规则见 [AGENTS.md](../AGENTS.md)，由 `xtask version-check` 门禁校验。**例外**：不改应用运行时行为的纯文档/规则/门禁/CI 改动可直接在 `main` 提交（不新建版本分支、不 bump、不写 evidence、不打 tag）；commit 门禁照跑。
+8. **阶段文档到期即删，不归档**：阶段收口后（或不再是当前阶段时），该阶段的施工、验收、总结文档与历史证据直接删除——不移 `archive/`、不加归档标记。历史完整保存在 git tag 与提交信息中，需要时从 tag 检出。**删除提交必须声明结论归宿**（结论已写入哪篇契约文档或哪条 ADR）；无归宿声明不得删。
+9. **债只记一处**：技术债（含「已知残余」「待办」「重估触发」的判定结果）只记在 [debt.md](debt.md)；其余文档提到残余时一律引用该文件、不复述细节与数字。
+10. **状态行与 tag 一致**：版本分支合入前，状态行必须与 `git tag` 的事实一致。**补丁 tag 合入后补打、不阻塞合入**（v0.12.10 起）：合入时写「已合入，未打 tag」，补打后改「已合入，tag 保留」。规则 27 对 roadmap §1.3 的分支名列双向对拍 tag 事实。
+11. **阶段收口不构成 v1.0.0 准入**：v1.0.0 与 v1.1 是未立项的发布门槛，不由 0.x 序列推导（[ADR-0053](decisions.md)）；阶段文档、状态行与 roadmap 不得把阶段进度绑定到 v1.0.0。
+12. **每篇文档有生命周期**：头部必须有 `kind` / `owner` / `review_when` 三个字段（[writing.md](writing.md)）。`transient` 的 `review_when` 满足后必须删除。违反由 `xtask doc-check` D1 阻断。

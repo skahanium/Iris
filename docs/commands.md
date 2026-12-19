@@ -1,3 +1,9 @@
+---
+kind: contract
+owner: skahanium
+review_when: 命令或事件增删改时
+---
+
 # 命令与事件目录
 
 > 活文档：先登记后实现。命令 ID 稳定；公共命令自首次对外发布起按 semver（发布尚未立项，见 [decisions.md](decisions.md) ADR-0053），内部命令不承诺兼容。契约见 [spec.md](spec.md) §3.2，插件边界见 [architecture.md](architecture.md) §7.1。

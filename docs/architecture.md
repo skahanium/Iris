@@ -1,3 +1,9 @@
+---
+kind: contract
+owner: skahanium
+review_when: 模块边界、管线或选型变更时
+---
+
 # 技术架构
 
 > 本文回答"如何拼装、为何这样选"。产品为什么见 [vision.md](vision.md)，契约见 [spec.md](spec.md)，节奏见 [roadmap.md](roadmap.md)。

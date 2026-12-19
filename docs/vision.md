@@ -1,3 +1,9 @@
+---
+kind: contract
+owner: skahanium
+review_when: 产品定位、用户或非目标变更时
+---
+
 # 产品愿景
 
 > 本文回答"为什么"。数据与交互契约见 [spec.md](spec.md)，实现与选型见 [architecture.md](architecture.md)。
