@@ -1,10 +1,10 @@
 //! 性能与规模测试集驱动（取代 perf-headless.sh / perf-views.sh 的测试名单）。
 //!
-//! `perf`（behavior 层，release 口径，单线程）：
+//! `perf`（behavior 层，release 口径，单线程）：blockIds 800 块的**计数**断言已并入
+//! 默认 `pnpm test`（v0.12.18 把墙钟改为确定性计数，debt G23），不再在此重复。
 //!   - cargo bench m0（save_30k / save_id_2k / save_hub_1000_inbound 的 p95 断言）
 //!   - view_perf 2k 五项（limit:200 / 无 limit / backlinks / full DSL / tag）
 //!   - search_2k_p95_budget + parse_perf（IR P95 ≤ 8ms）
-//!   - blockIds 800 块墙钟（IRIS_PERF_TESTS=1 的 vitest 用例）
 //! `scale`（heavy）：20k 规模 + 20k 视图三项 + 全量 #[ignore]。
 
 use std::process::Command;
@@ -18,21 +18,6 @@ fn cargo(root: &std::path::Path, args: &[&str]) -> i32 {
         Ok(s) => s.code().unwrap_or(1),
         Err(e) => {
             eprintln!("启动 cargo 失败：{e}");
-            1
-        }
-    }
-}
-
-fn pnpm(root: &std::path::Path, args: &[&str], extra_env: &[(&str, &str)]) -> i32 {
-    let mut c = Command::new("pnpm");
-    c.current_dir(root).args(args);
-    for (k, v) in extra_env {
-        c.env(k, v);
-    }
-    match c.status() {
-        Ok(s) => s.code().unwrap_or(1),
-        Err(e) => {
-            eprintln!("启动 pnpm 失败：{e}");
             1
         }
     }
@@ -161,18 +146,8 @@ pub fn run_perf(_args: &[String]) -> i32 {
     {
         bad += 1;
     }
-    // 4. blockIds 800 块墙钟（原 IRIS_PERF_TESTS=1）
-    println!("--- blockIds 800 块墙钟 ---");
-    if pnpm(
-        &root,
-        &["vitest", "run", "src/editor/__tests__/blockIds.test.ts"],
-        &[("IRIS_PERF_TESTS", "1")],
-    ) != 0
-    {
-        bad += 1;
-    }
     if bad == 0 {
-        println!("无头性能门完成（2k 规模 + blockIds 800 块墙钟全绿）");
+        println!("无头性能门完成（2k 规模 + search + parse + 崩溃注入 + 磁盘满全绿）");
         0
     } else {
         eprintln!("性能门失败：{bad} 项");
