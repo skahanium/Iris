@@ -229,7 +229,7 @@
 | v0.12.18 | **M5.5 · B7a 门禁可靠性与完备性**（补丁：契约面不变；视觉 runner CDP 超时（C42）；`blockIds` 墙钟断言改计数（G23 / A76）；R4 收编 `api/core` / `api/event`、R6 值/类型分栏与判据加固、R7 改按导入点（G19 / C4）；只读 IPC ↔ handler、事件名/载荷 ↔ 文档、registry ↔ execute 臂三项对拍（G20）；不新增发布门步骤（步数与顺序见 [AGENTS.md](../AGENTS.md) 铁律 10）） | `branch-v0.12.18`（已合入，未打 tag） |
 | v0.12.19 | **M5.5 · B7b 范围内 A 类处理完成**（补丁：契约面不变；A19–A22 选中态 hover 零反馈 + 新门禁判据；A42 未引用脚注定义块；A43 公式/mermaid 层读模型结构占位（表格 / HTML / frontmatter）；A44 光标进入判据统一 `selection.ranges`（先改 spec §3.1）；A45 `linkDisplay` 让位读模型结构占位；A46 行尾 ID 让位；A47 围栏缩进 < 4；A48 行内代码掩码单一实现；A39–A41、A54、A71、A73、A74 仍延后或接受） | `branch-v0.12.19`（已合入，未打 tag） |
 | v0.12.20 | **M5.5 · B7c 债务收口、阶段验收与文档收口**（补丁：契约面不变；A/B/G 逐条判定修或转接受/延后；ADR 重估表复核并补 0045 / 0046 / 0051 / 0052（0053 已登记；同步修正表头与待补清单）；M5.5 总验收与门禁证据待补；**删档已回退**——`docs/m5/` 已按维护规则 8 删除，门禁切「无里程碑」fail-closed 模式；发布门 28 步全绿零 SKIP（证据 `docs/m5/evidence/v0.12.20/gates.txt`，随删档进入 git 历史）；下一阶段未立项） | `branch-v0.12.20`（已合入，未打 tag） |
-| v0.12.21 | **大清理（修订版）**（补丁：契约面不变；门禁与工具统一迁入 `crates/xtask`、删除全部 shell/Python 门禁脚本、删旧测试载体、删已修债务与旧 ADR 的史、CI 三 job 重写；[ADR-0054](decisions.md)–[ADR-0057](decisions.md)） | `branch-v0.12.21`（进行中） |
+| v0.12.21 | **大清理（修订版）**（补丁：契约面不变；门禁与工具统一迁入 `crates/xtask`、删除全部 shell/Python 门禁脚本、删旧测试载体、删已修债务与旧 ADR 的史、CI 三 job 重写；[ADR-0054](decisions.md)–[ADR-0057](decisions.md)） | `branch-v0.12.21`（已合入，未打 tag） |
 | v1.0.0 | macOS 发布（**未立项**） | 未立项，不由 0.x 序列推导（[ADR-0053](decisions.md)） |
 
 （与 AGENTS.md 版本分支纪律一致：每分支即目标版本；具体号可再议，但 M1 拆两个版本分支保证“每阶段可独立验收”。）
