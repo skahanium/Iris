@@ -516,7 +516,7 @@ describe("ViewPane", () => {
     const onCommitProperty = vi.fn(async () => true);
     renderPane({ onCommitProperty });
     const board = await screen.findByTestId("view-board");
-    expect(within(board).getByText("已读")).toBeTruthy();
+    within(board).getByText("已读");
     // 键盘 ←/→ 换列（拖拽的键盘等价）：已读（末列）← 移到 在读
     const card = within(board).getByRole("button", { name: /注意力机制/ });
     fireEvent.keyDown(card, { key: "ArrowLeft" });
@@ -583,6 +583,6 @@ describe("ViewPane", () => {
     await screen.findByRole("table");
     const row = screen.getByText("坏值").closest("tr")!;
     expect(row.getAttribute("data-error")).toBe("true");
-    expect(within(row).getByLabelText("字段类型不符")).toBeTruthy();
+    within(row).getByLabelText("字段类型不符");
   });
 });

@@ -230,6 +230,7 @@ pub fn scan_file(rel: &str, original: &str) -> ScanResult {
 
     // 找 import / export ... from "spec"：在 masked 中找 from 后的引号
     let from_re = Regex::new(r#"\bfrom\s*(?:"|')"#).unwrap();
+    let parser_word = Regex::new(r"\bparser\b").unwrap();
     for m in from_re.find_iter(&masked) {
         // 找到该引号位置对应的 string_span
         let qpos = m.end() - 1;
@@ -246,8 +247,18 @@ pub fn scan_file(rel: &str, original: &str) -> ScanResult {
         } else {
             spec.clone()
         };
+        let lezer_parser = spec.starts_with("@lezer/") && parser_word.is_match(&stmt_prefix);
+        let imp_line = line_no(&masked, m.start());
+        if lezer_parser {
+            // masked 会抹掉字符串内容，故 @lezer/* 的 spec 只能从 ImportRec 取；
+            // 「具名 parser」在 masked 的语句前缀里判定（代码部分未被抹）。
+            res.lezer_parser_calls.push(ParseCall {
+                line: imp_line,
+                call: format!("import {{ parser }} from \"{spec}\""),
+            });
+        }
         res.imports.push(ImportRec {
-            line: line_no(&masked, m.start()),
+            line: imp_line,
             spec,
             resolved,
             type_only: is_type,
@@ -336,18 +347,8 @@ pub fn scan_file(rel: &str, original: &str) -> ScanResult {
             call: m.as_str().trim().to_string(),
         });
     }
-    // parser construction: import parser from "@lezer/..." / parser.configure(
-    let lezer_import =
-        Regex::new(r#"\bimport\s*\{[^}]*\bparser\b[^}]*\}\s*from\s*["']@lezer/"#).unwrap();
-    if lezer_import.is_match(&masked) {
-        // approximate: record line
-        if let Some(m) = lezer_import.find(&masked) {
-            res.lezer_parser_calls.push(ParseCall {
-                line: line_no(&masked, m.start()),
-                call: "import parser from @lezer/*".into(),
-            });
-        }
-    }
+    // parser construction: import { parser } from "@lezer/..."（见上方 from-import 收集，
+    // masked 会抹掉 spec 字符串，故不能用 masked 直接匹配 @lezer/）/ parser.configure(
     for m in Regex::new(r"\.\s*configure\s*\(")
         .unwrap()
         .find_iter(&masked)

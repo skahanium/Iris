@@ -25,23 +25,20 @@
 | A81 | **引用块 / 列表内表格编辑器无组件**：GFM 允许容器内表格，编辑器只渲染顶层表格 | `src/editor/dialect.ts`（顶层判定）；`src/editor/tableView.ts` | **延后**：理由——容器内表格需嵌套组件与嵌套表格的布局支持；代价/收益——改动大、收益低；可观测触发——用户在引用块 / 列表内写表格；复核点——下次 GFM 符合度复核 |
 
 
-## B 类 · 文档漂移型（开放 11 项）
+## B 类 · 文档漂移型（开放 8 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
 | B36 | `GATES_ALLOW_SKIP=1` 时 SKIP 不计入失败 | `xtask gates`（默认 SKIP 返回 **3**，不静默通过；`IRIS_ALLOW_SKIP=1` 才放行） | **接受（v0.12.20 B7c 复核）**：理由——默认 SKIP 返回 3，只有显式 `GATES_ALLOW_SKIP=1` 才放行；代价/收益——CI 偶发 SKIP 仍可放行，换取不把环境噪声当失败；可观测触发——证据出现 `skipped>0` 仍被当绿；复核点——M5.5 收口（v0.12.20）复核保留 |
 | B37 | 已入库证据早于当前脚本 | 证据是历史快照 | **接受（v0.12.20 B7c 复核）**：理由——按维护规则 8 不重写已入库证据；代价/收益——老证据与现脚本口径可能不同，换取历史可追溯；可观测触发——需要用旧证据复核新结论；复核点——M5.5 收口（v0.12.20）复核保留 |
 | B39 | **尺寸阶梯 token 仍不存在**（`width/height/max/min` 无 token 可走） | `src/design/tokens.css`（只有 `--sp-*` / `--lh-*` / `--fw-*` / `--row-h` / `--control-*`）；`xtask design-check`（尺寸阶梯无 token 判据） 不含这些属性 | **延后（v0.12.20 B7c 复核）**：理由——现有尺寸由 `--sp-*` / `--control-*` 表达，新增完整 `width/height` token 阶梯属设计语言扩展；代价/收益——无 token 可走，换取不新增一层未充分消费的 token；可观测触发——出现控件尺寸漂移或设计评审要求统一尺寸阶梯；复核点——下一阶段设计语言立项时 |
-| B40 | **帧预算（keydown→paint）无任何测量** | 此前全仓 `PerformanceObserver` / `first-paint` / `long-animation-frame` / `INP` 零命中；`perf-gui.sh` 注释自陈「全仓仍无任何采样」 | **已修（v0.12.11）**：真实 keydown→paint 由 Event Timing API（`name=keydown` 的 `event` entry `duration`）采样：`src/editor/perfPaint.ts:27`（helper；`durationThreshold=16ms`，仅 ≥16ms 有 entry，故为有下限的趋势值）、`src/editor/DocEditor.tsx:510`（仅测试构建挂 observer）、`src/App.tsx:3188`（`perf_paint` marker）、`perf-gui.sh:225`（p95 输出）。macOS release 基线机 `m5/evidence/v0.12.11/perf-gui.txt` 记录 `paint_p95_ms`（`source=event_timing`、样本数/`ok=strict`/head/loadavg 见文件头）；`frame_proxy` 仍单独保留且不冒充。§4.2 16ms 目标线只记趋势、不阻断 | 已复核（v0.12.11）；每次 release GUI 性能复测沿用同口径（WebKit 不支持 Event Timing 时输出 unavailable，不得回退代理冒充） |
 | B42 | 随包字体的**打包端到端未实测** | `src/shell/bundledFonts.ts:25-38`；`src-tauri/tauri.conf.json:31,39-42` | **延后（v0.12.20 B7c 复核）**：理由——需打包后 Windows 真机验收，平台发布未立项；代价/收益——打包端 `asset://` 与 `document.fonts` 加载未被实测，换取不伪造跨平台证据；可观测触发——Windows 真机验收立项或字体加载反馈；复核点——平台发布立项时 |
 | B43 | `check-doc-links.sh` 不覆盖**反引号内**的仓库路径 | `xtask doc-check` 的链接检查（先剥行内代码再匹配 `](target)`） | **不做（v0.12.20 B7c 复核）**：理由——规划文档合法引用未来产物，一刀切「路径必须存在」会产假阳性，需先区分「验收清单」与「计划」两类文档；代价/收益——反引号内断链无机械看守，换取不误杀计划引用；可观测触发——反引号内路径造成实际断链/评审误判；复核点——需要文档类别标注时另立 |
 | B45 | `platforms.md:56` 承诺的「字体加载失败时在状态栏提示」零实现 | `src/shell/bundledFonts.ts` 只 `console.warn`；`src/` 与 `crates/` 无字体回退的状态栏文案 | **延后（v0.12.20 B7c 复核）**：理由——补状态栏提示属新增用户可见能力面，需小版本；代价/收益——字体失败仅控制台告警，换取不越补丁契约面；可观测触发——字体加载失败反馈成为用户问题或状态栏入口设计落定；复核点——下一功能批次 |
 | B46 | M4 验收清单的三件交付物不存在 | `scripts/manual-acceptance-v0.11.0.mjs` / `docs/m4/results.md` / `docs/m4/evidence/v0.11.0/` 全部不存在 | **作废**（M4 按 §0.18 以 v0.11.23 收口）：需求并入 `docs/m5/` 验收档案 |
-| B48 | **v0.12.7 的 GUI 三项与帧预算代理未在基线机取得数值**（冷启动到可输入、内存、3 万字输入 P95、`perf_frame`） | `perf-gui.sh` 仅支持 macOS（`osascript` / `ps -axo`）；本机 Windows 的 Tauri 构建因钉住的 arm64 Pandoc 不可用（[platforms.md](platforms.md)） | **已修（v0.12.9）**：macOS 基线机 release 口径 `bash perf-gui.sh --strict` 通过，原始输出 `m5/evidence/v0.12.7/perf-gui.txt`（`ok=strict`；head/loadavg/样本数见文件头）；输入 P95 由 CUA 注入（本机 osascript 被 TCC 拒绝 1002），见 `m5/evidence/v0.12.9/result.md` | 已复核（v0.12.9 输入性能批前）；B40 真实 keydown→paint 已于 v0.12.11 由 Event Timing 补上，`frame_proxy` 仍仅代理 |
-| B49 | **TS IR 的脚注定义体与 comrak FootnoteDefinition 边缘不完全同构**：`[^n]:` 空首行 + 缩进内容被 TS 子解析为 `code_indented` 而 Rust 为 `paragraph`；定义体内的方言构造（交叉引用/脚注引用等）未投影 | `src/editor/ir.ts` 的脚注体子文档解析；B1 双侧语料只覆盖普通/多行纯文本与内联样式脚注体 | **已修（v0.12.9）**：子解析前按 comrak 容器前缀规范化（续行剥引用前缀 + 4 列/列表内容缩进），坐标双表回映；定义体公式/块 ID/引用定义/方言投影对齐；footnote span 起点对齐 `contentOffset`，嵌套引用/列表/HTML/列表续行修正；+16 条双侧语料（footnote 共 17 条）。残余 3 类曾登记于 `m5/ir-allowlist.md`；**已修（v0.12.11）**：IR-ALLOW-1/2/3 脚注定义边界 tail 已对齐（`src/editor/ir.ts:743` `pushFootnoteTails` + `:1333` `isFootnoteBoundaryNode`），3 条最小样例已入双侧语料（全语料 68 条）、Rust IR 快照重生成、TS 全量严格对拍通过，allowlist 清零；见 `m5/ir-allowlist.md` 与 `m5/evidence/v0.12.11/result.md` | 已复核（v0.12.11）；Lezer 支持 FootnoteDefinition 或 B2 迁移消费 tail 时再评估是否删重切代码 |
 | B50 | **散文状态行与 tag 事实的漂移无门禁**：规则 27 只覆盖 roadmap §1.3 的分支名列（`xtask doc-check` 规则 27 只覆盖 roadmap §1.3 的分支名列），`docs/README.md` / 根 `README.md` / 当前里程碑 README 的散文状态行不在检查面 | 本轮实测漂移（行号为订正前）：`docs/README.md:25-26`（已交付只到 v0.12.13、M5.5 区间写 –v0.12.14）、`docs/m5/README.md:3/35/36`（状态行仍写「v0.12.16 进行中」、已交付只到 v0.12.13、退役义务重编入 `8/9/13`）、`docs/m5/plan.md:1/42`（标题 –v0.12.16、B7 证据列写 `v0.12.16/result.md`）、`docs/m5/hardening.md:14`（范围末尾写 v0.12.16）、根 `README.md:7`（已交付只到 v0.12.13） | **接受残余（v0.12.20 B7c 复核）**：上述漂移已订正；机械断言不做——理由：散文解析脆弱、误报风险高于收益；代价/收益：接受散文状态行仍可能漂移，换取不引入脆弱正则；可观测触发：再次出现同类漂移并造成评审误判；复核点——下一阶段收口复核 |
 
-## C 类 · 结构型（开放 25 项）
+## C 类 · 结构型（开放 24 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -65,13 +62,12 @@
 | C35 | 折叠后的块分隔空行**不能点击、也不会被上下方向键停留**（0 高行没有可命中的高度，光标不会掉进看不见的行；段间空白靠块首 Backspace 合并或源码模式编辑） | `src/editor/editor.css` 的 `.cm-ink-block-gap`；`src/editor/typography.ts::isBlockGapLine` | 接受（v0.12.5，ADR-0045）；触发：用户要求“鼠标点进段间空行”或需要可见的空行作为留白时，评估“显示块分隔空行”开关或 1px 命中区 |
 | C36 | **loose list 项间空行不折叠**（与顶层空行不同，它是列表结构；折叠会抹掉 tight / loose 的呈现差异） | `src/editor/typography.ts::isBlockGapLine`（两侧节点跨行即不折） | 保守不做（v0.12.5）；触发：用户要求“列表项之间也只显示一行”时，先确认 loose 语义呈现是否可接受 |
 | C37 | **段内硬换行无键位**：Shift+Enter 是软换行（导出并回一行）；硬换行要行尾 `\` 或两空格，且 §3.1 要求标记可见 | `src/editor/blockIds.ts` 的 Enter 绑定；`@codemirror/lang-markdown` 的 Enter 命令会吃掉尾随空格 | 不做（v0.12.5）；触发：用户要求“导出保留手动断行”→ 另立硬换行键位 / 导出映射决策 |
-| C38 | **单 `Mutex<Indexer>` + 长任务持锁**：export 在 session 锁内跑 Pandoc/Typst；rebuild 全程持 index 锁；保存先拿 session 锁再等 index 锁；open_vault 持双锁对账 | 旧 `src-tauri/src/ipc.rs:125-170`、`crates/iris-core/src/session.rs:152-160,977-989,1881-1884`、`commands.rs:963-974` | **已修（v0.12.11，ADR-0049）**：`CommandDescriptor.long_running`（`commands.rs:33`；index.rebuild/verify、export.*、app.openVault）替代 `LONG_OPS`；`ipc.rs:133` 按元数据只锁内取 parts、锁外执行；`session.rs:381` `export_doc_with`、`:1972` `rebuild_index_with` 按批释放 index 锁、`:132/:150/:1951` openVault begin/run/finish 把对账移出 session 锁；进度经 `event.rs::with_progress_forwarder` 不在 index 锁内 emit（rebuild 批间直接 emit）。锁作用域测试：`session.rs::tests::open_vault_begin_exposes_state_and_progress_off_lock_thread`、`rebuild_index_with_releases_lock_between_batches`，`src-tauri/src/ipc.rs::tests::open_vault_reconcile_does_not_block_doc_read`、`export_runs_outside_session_lock`；不拆 Session/不引连接池。见 `m5/evidence/v0.12.11/result.md` / `m5/evidence/v0.12.11/gates.txt` | 已复核（v0.12.11）；后续多窗口/插件/真实取消需求出现时按 ADR-0049 重估 |
 | C39 | **`parser ↔ syntax::build ↔ properties` 生产环；索引路径白算 IR** | `crates/iris-core/src/parser.rs:108-109,193-204`、`syntax/build.rs:15,826`、`properties.rs:134`；30k parse P50 3.78ms / IR 0.86ms | **待修（M5.5 B1/B3 按实测决定）**：索引/rename/session 不消费 `parsed.syntax`；若 20k rebuild 回退明显，拆 core parse 与按需 IR；不为此搬大模块 |
 | C41 | **docx 文本层抽取对多行代码块不断行**：Pandoc 把围栏代码块写成同一段落内的 `<w:br/>`，`docx_text_layer` 只拼 `<w:t>` 不插行，`fixture-view.docx.txt` 里三行 `iris` 查询粘成一行（导出产物本身正确） | `crates/iris-core/tests/export_pipeline.rs`（`docx_text_layer`）；`tests/golden/m3-export/expected/fixture-view.docx.txt` | 推后续补丁：`docx_text_layer` 遇 `<w:br/>` 插行后重生成全部 `.docx.txt` 基线（三件套 + view）；触发：下次导出金样重拍 |
 | C43 | **R6 值依赖未清零**（v0.12.18 B7a 收窄 C4）：`editor→shell` 的 `NARROW_MAX`（longformViews）/ `motionMs`（DocEditor）、`shell→editor` 的 `errorText`（ViewPane）、`ipc→editor` 的 `renderMermaidSvg`（exportAssets）、`editor→ipc` 的 `assetUrl` / `executeCommand` / `linkCandidates` 仍是运行时值依赖 | `check-boundaries.sh` 的 `R6_ALLOW_VALUE`（6 条） | **延后（v0.12.18）**：理由——清零需把值下沉到公共模块或改模块归属（`errorText` 在 `usePanelQueries.ts` 已有第二份实现），属搬模块而非补丁；代价与收益——接受三层仍有 6 条值依赖，换取不引入新抽象、不动模块边界；可观测触发——出现第二处消费同一值依赖，或层级方向造成真实缺陷（循环 import / 初始化顺序）；复核点——B7c 阶段验收 |
 | C44 | **`src/editor/tableCellInline.ts` 自建第二解析器（登记放行，待拆）** | `src/editor/tableCellInline.ts:14,18`：`import { GFM, parser as baseParser } from "@lezer/markdown";` / `const cellParser = baseParser.configure([GFM]);` —— 违反「语法识别单入口」（spec I11 / R7 精神），属**既有偏离**；`check-boundaries.sh` R7 将它（`src/editor/tableCellInline.ts`）与唯一 parser 定义处（`src/editor/markdownParser.ts`）一起具名登记放行，其余文件禁止从 `@lezer/markdown` 取 `parser` 或调用 `.configure(...)` 构造解析器 | **登记放行，待拆（v0.12.20 B7c）**：先加门禁再拆（同 C4 处置范式）——理由：本轮收口不做行为面改动，迁移单元格解析器需双侧语料与视觉复验；代价：「单入口」在表格单元格内联这一支上仍不成立；可观测触发：单元格内联语法与 IR/内核出现语义漂移，或下次触碰 `tableCellInline.ts` / R7 判据时；复核点：下一阶段收口复核（与 C4 同批复核） |
 
-## 门禁覆盖盲区（开放 5 项）
+## 门禁覆盖盲区（开放 4 项）
 
 | # | 契约 | 现状 | 处置 |
 |---|---|---|---|
@@ -79,7 +75,6 @@
 | G4 | 平台承诺（铁律 7）只查过期措辞 | `xtask doc-check`（规则 2 已删——平台承诺只查过期措辞）；`docs/platforms.md` 在检查面内但只查措辞 | **延后（M5.5 不扩门禁）**：需要真实平台承诺漂移事件再评估；基线已覆盖 spec §4 平台口径 |
 | G10 | 只跑 commit 层的路径无行为验证 | （v0.12.21 已删：CI 重写为三 job，不再有变更集路由——见 ADR-0054） | **接受（v0.12.20 B7c 复核）**：理由——门禁分层是 ADR-0032 的设计取舍，改动风险由人工评审承担；代价/收益——纯 commit 路径不自动跑行为验证，换取秒级反馈；可观测触发——commit 层路径连续引入行为回归；复核点——下一阶段复核分层路由 |
 | G13 | **M4 DoD「连续一周只使用 Iris」未达成** | `docs/m4/dogfood.md` 只有第 1 天；`docs/m5/dogfood.md` 目前仅 1 条开档记录 | **PARTIAL / 接受（v0.12.20 M5.5 收口）**：理由——M4 未达成，M5.5 期间仅 1 条开档记录，不能补写、不能伪造；代价/收益——接受连续使用证据缺失，保留如实记录；可观测触发——后续里程碑要求 dogfood 证据；复核点——下一阶段收口 |
-| G20 | **只读 IPC 表 / 事件 payload / registry→execute 完备性无机械对拍** | `src-tauri/src/main.rs:50-76` 的 27 个 handler、`docs/commands.md` 只读 IPC 表、`ipc.rs:812-853` 事件桥、`commands.rs:614-977` 静态 match；新增项需改 5 处 | **已修（v0.12.18 B7a）**：`check-doc-sync.sh` 规则 28a/28b/28c（挂进既有步骤，不新增发布门步骤；步数与顺序见 `AGENTS.md` 铁律 10）——28a 只读 IPC 表 ∪ 测试专用 IPC 表 ↔ `main.rs` 的 `generate_handler!`（实测 27 ↔ 27）；28b `ipc.rs::attach_event_bridge` 的事件名与 payload 键 ↔ commands.md 事件表（8 ↔ 8），前端 `listenKernel("…")` 订阅名 ⊆ 事件表（7 条）；28c `registry()` id ↔ `execute` 的 `match id` 臂（按 `|` 拆分，36 ↔ 36）。自检各含一致态 + 负向夹具。**未做**：参数键对拍（按收益取舍） |
 
 ## ADR 重估触发（仍可能触发的 47 个 ADR）
 
@@ -247,9 +242,12 @@
 | B34 | 已修 · v0.10.1 |
 | B35 | 已修 · v0.10.1 |
 | B38 | 已修 · v0.12.20 |
+| B40 | 已修 · v0.12.11 |
 | B41 | 已修 · v0.11.4 |
 | B44 | 已修 · v0.12.20 |
 | B47 | 已修 · v0.12.7 |
+| B48 | 已修 · v0.12.9 |
+| B49 | 已修 · v0.12.9 |
 | B51 | 已修 |
 | C7 | 已修 |
 | C12 | 已修 · v0.11.8 |
@@ -268,6 +266,7 @@
 | C29 | 已修 · v0.12.14 |
 | C31 | 已修 · v0.12.15 |
 | C32 | 已修 · v0.12.0 |
+| C38 | 已修 · v0.12.11 |
 | C40 | 已修 · v0.12.10 |
 | C42 | 已修 · v0.12.18 |
 | G0b | 已修 · v0.11.7 |
@@ -290,6 +289,7 @@
 | G17 | 已修 · v0.12.9 |
 | G18 | 已修 · v0.12.0 |
 | G19 | 已修 · v0.12.18 |
+| G20 | 已修 · v0.12.18 |
 | G21 | 已修 · v0.12.7 |
 | G22 | 已修 · v0.12.12 |
 | G23 | 已修 · v0.12.18 |

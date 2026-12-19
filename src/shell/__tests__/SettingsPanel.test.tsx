@@ -26,9 +26,9 @@ describe("SettingsPanel", () => {
   it("外观五项可达：主题色块、字号滑杆、栏宽滑杆、章节编号开关", async () => {
     const props = renderPanel();
     const dialog = screen.getByTestId("settings-panel");
-    expect(within(dialog).getByRole("heading", { name: "外观" })).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "浅色" })).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: "深色" })).toBeTruthy();
+    within(dialog).getByRole("heading", { name: "外观" });
+    within(dialog).getByRole("button", { name: "浅色" });
+    within(dialog).getByRole("button", { name: "深色" });
     expect(within(dialog).getByTestId("font-size-value").textContent).toBe(
       "17 px",
     );
@@ -41,8 +41,8 @@ describe("SettingsPanel", () => {
     // v0.9.0：不再把「某项暂不可调」写进界面（未完成的功能不开空位）
     expect(within(dialog).queryByText(/暂不可调/)).toBeNull();
     expect(within(dialog).queryByText(/M4/)).toBeNull();
-    expect(within(dialog).getByRole("slider", { name: "正文字号" })).toBeTruthy();
-    expect(within(dialog).getByRole("slider", { name: "正文栏宽" })).toBeTruthy();
+    within(dialog).getByRole("slider", { name: "正文字号" });
+    within(dialog).getByRole("slider", { name: "正文栏宽" });
     await waitFor(() => {
       const marker = props.onMarker as ReturnType<typeof vi.fn>;
       const call = marker.mock.calls.find(

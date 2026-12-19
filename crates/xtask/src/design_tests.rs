@@ -592,3 +592,272 @@ fn builtin_legacy_rows_all_hit_on_fixture() {
         "夹具上真实存量债清单必然失效（与旧脚本自检同口径）：{failures:#?}"
     );
 }
+
+// ── 补齐其余保留规则的正/负夹具（1 / 1b / 1c / 2 / 5 / 6 / 9 / 10 / 11 / 12 /
+//    17 / 18 / 19 / 20 / 21 / 22 / 23 / 27）。正向由 `clean_fixture_passes` 统一保证
+//    （一致态夹具不得误报），这里逐条给负向变异。
+
+fn write_new(root: &Path, rel: &str, content: &str) {
+    let p = root.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, content).unwrap();
+}
+
+#[test]
+fn rule1_mermaid_fallback_must_match_tokens() {
+    assert_blocked(
+        "mermaid-fallback",
+        |root| {
+            replace_in(
+                root,
+                "src/editor/renderMermaid.ts",
+                "\"--ink\": \"#1b1a18\"",
+                "\"--ink\": \"#000000\"",
+            )
+        },
+        "--ink 兜底值与 tokens.css 不一致",
+    );
+}
+
+#[test]
+fn rule1b_motion_fallback_must_match_tokens() {
+    assert_blocked(
+        "motion-fallback",
+        |root| {
+            replace_in(
+                root,
+                "src/shell/motion.ts",
+                "\"--dur-enter\": \"160ms\"",
+                "\"--dur-enter\": \"150ms\"",
+            )
+        },
+        "--dur-enter 兜底值与 tokens.css 不一致",
+    );
+}
+
+#[test]
+fn rule1c_export_ink_must_match_light_ink() {
+    assert_blocked(
+        "export-ink",
+        |root| {
+            write_new(
+                root,
+                "src/ipc/exportAssets.ts",
+                "export const EXPORT_INK = \"#000000\";\n",
+            )
+        },
+        "规则 1c",
+    );
+}
+
+#[test]
+fn rule2_breakpoints_must_exist() {
+    assert_blocked(
+        "breakpoints-missing",
+        |root| {
+            replace_in(
+                root,
+                "src/shell/breakpoints.ts",
+                "export const NARROW_MAX = 880;",
+                "",
+            )
+        },
+        "breakpoints.ts 缺少 NARROW_MAX / COMPACT_MAX",
+    );
+}
+
+#[test]
+fn rule5_muted_must_not_be_text_color() {
+    assert_blocked(
+        "muted-as-text",
+        |root| {
+            append_to(
+                root,
+                "src/app/App.module.css",
+                ".mutedText { color: var(--muted); }\n",
+            )
+        },
+        "用 --muted 作 color",
+    );
+}
+
+#[test]
+fn rule6_hit_area_must_be_at_least_24() {
+    assert_blocked(
+        "hit-area",
+        |root| {
+            append_to(
+                root,
+                "src/app/App.module.css",
+                ".tinyToggle { width: 12px; height: 12px; cursor: pointer; }\n",
+            )
+        },
+        "命中区，也无 ::after/::before 负 inset 外扩",
+    );
+}
+
+#[test]
+fn rule9_border_must_use_shorthand_token() {
+    assert_blocked(
+        "border-literal",
+        |root| {
+            append_to(
+                root,
+                "src/app/App.module.css",
+                ".x { border: 1px solid var(--hairline); }\n",
+            )
+        },
+        "边框必须走 var(--hairline)",
+    );
+}
+
+#[test]
+fn rule10_font_weight_must_use_token() {
+    assert_blocked(
+        "font-weight-literal",
+        |root| append_to(root, "src/app/App.module.css", ".x { font-weight: 600; }\n"),
+        "font-weight 必须走 var(--fw-*)",
+    );
+}
+
+#[test]
+fn rule11_line_height_must_use_token() {
+    assert_blocked(
+        "line-height-literal",
+        |root| append_to(root, "src/app/App.module.css", ".x { line-height: 1.5; }\n"),
+        "line-height 必须走 var(--lh-*)",
+    );
+}
+
+#[test]
+fn rule12_control_height_must_use_token() {
+    assert_blocked(
+        "control-height-literal",
+        |root| append_to(root, "src/app/App.module.css", ".x { height: 30px; }\n"),
+        "控件高必须走",
+    );
+}
+
+#[test]
+fn rule17_font_size_token_must_be_at_least_12px() {
+    assert_blocked(
+        "font-size-below-12",
+        |root| {
+            replace_in(
+                root,
+                "src/design/tokens.css",
+                "--fs-12: 12px;",
+                "--fs-12: 11px;",
+            )
+        },
+        "规则 17",
+    );
+}
+
+#[test]
+fn rule18_state_token_must_not_derive_from_accent() {
+    assert_blocked(
+        "state-from-accent",
+        |root| {
+            replace_in(
+                root,
+                "src/design/tokens.css",
+                "--hover: rgba(0, 0, 0, 0.15);",
+                "--hover: color-mix(in srgb, var(--accent) 15%, transparent);",
+            )
+        },
+        "派生自 --accent",
+    );
+}
+
+#[test]
+fn rule19_border_shorthand_must_carry_width_and_style() {
+    assert_blocked(
+        "border-color-only",
+        |root| {
+            append_to(
+                root,
+                "src/app/App.module.css",
+                ".x { border: var(--line); }\n",
+            )
+        },
+        "规则 19",
+    );
+}
+
+#[test]
+fn rule20_sidebar_default_width_must_match_tokens() {
+    assert_blocked(
+        "sidebar-width-drift",
+        |root| {
+            replace_in(
+                root,
+                "src/app/App.tsx",
+                "loadNumberPref(\"sidebarWidth\", 272",
+                "loadNumberPref(\"sidebarWidth\", 260",
+            )
+        },
+        "规则 20",
+    );
+}
+
+#[test]
+fn rule21_design_assets_must_not_drift_from_tokens() {
+    assert_blocked(
+        "design-asset-token",
+        |root| {
+            append_to(
+                root,
+                "docs/design/mockups/shared.css",
+                ".x { color: var(--nope-asset); }\n",
+            )
+        },
+        "设计资产引用了实现里不存在的 token",
+    );
+}
+
+#[test]
+fn rule22_raised_and_hover_only_on_shell_layer() {
+    assert_blocked(
+        "paper-raised",
+        |root| {
+            append_to(
+                root,
+                "src/editor/editor.css",
+                ".paperSel { background: var(--raised); }\n",
+            )
+        },
+        "在纸面/浮层上用 var(--raised)",
+    );
+}
+
+#[test]
+fn rule23_selected_hover_must_have_visible_feedback() {
+    assert_blocked(
+        "selected-hover-no-feedback",
+        |root| {
+            replace_in(
+                root,
+                "src/shell/FileTree.module.css",
+                ".selectedDoc:hover { background: var(--raised); box-shadow: var(--cursor-ring); }",
+                ".selectedDoc:hover { background: var(--raised); }",
+            )
+        },
+        "规则 23",
+    );
+}
+
+#[test]
+fn rule27_bundled_font_family_must_be_consumed() {
+    assert_blocked(
+        "bundled-font-unused",
+        |root| {
+            write_new(
+                root,
+                "src/shell/bundledFonts.ts",
+                "export const BUNDLED_FONTS = [{ family: \"Noto Serif SC\" }];\n",
+            )
+        },
+        "规则 27",
+    );
+}

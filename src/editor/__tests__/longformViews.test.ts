@@ -521,12 +521,12 @@ describe("S4 渲染：语料一致性（渲染侧）", () => {
     },
   ];
 
-  // 全量结构语料（101 例，与内核双侧对拍过）逐例过渲染层：不得抛错，
-  // 且渲染出的编号/标签必须与解析层一致（编号同源）。
-  it("全量结构语料过渲染层（101 例）", async () => {
+  // 全量结构语料（与内核双侧对拍过；例数由语料 case_count 自声明，规模由
+  // dialect.test.ts 的「语料版本与规模」唯一锁定，本文件不复述数字）逐例过渲染层：
+  // 不得抛错，且渲染出的编号/标签必须与解析层一致（编号同源）。
+  it("全量结构语料过渲染层", async () => {
     const raw = await import("../../../tests/corpus/m3-dialect-structure.json?raw");
     const corpus = JSON.parse(raw.default as string) as {
-      case_count: number;
       cases: Array<{ name: string; source: string }>;
     };
     for (const c of corpus.cases) {
@@ -547,7 +547,6 @@ describe("S4 渲染：语料一致性（渲染侧）", () => {
       );
       view.destroy();
     }
-    expect(corpus.cases.length).toBe(corpus.case_count);
   });
 
   for (const c of cases) {

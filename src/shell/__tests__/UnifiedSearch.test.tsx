@@ -76,8 +76,8 @@ describe("UnifiedSearch（v0.11.19 统一搜索浮层）", () => {
     expect(document.activeElement).toBe(input);
     const options = within(docList()).getAllByRole("option");
     expect(options[0].textContent).toBe("gamma");
-    expect(within(docList()).getByText("dir/alpha")).toBeTruthy();
-    expect(within(docList()).getByText("beta")).toBeTruthy();
+    within(docList()).getByText("dir/alpha");
+    within(docList()).getByText("beta");
     // 单个 combobox 同时控制两个 listbox（文档 / 内容）
     expect(input.getAttribute("aria-controls")).toBe("unified-doc-list unified-hit-list");
     expect(contentStatus().textContent).toBe("输入关键词开始搜索");
@@ -128,7 +128,7 @@ describe("UnifiedSearch（v0.11.19 统一搜索浮层）", () => {
     fireEvent.change(input, { target: { value: "新的查询" } });
     // 上一轮结果**继续渲染**（此前每次按键都清空，连续打字时列表反复
     // 「清空 → 150ms 空白 → 弹出」闪烁），但列表标记 stale 且禁止打开旧命中。
-    expect(within(hitList()).getByText("注意力")).toBeTruthy();
+    within(hitList()).getByText("注意力");
     expect(hitList().getAttribute("data-stale")).toBe("true");
     expect(contentStatus().textContent).toBe("搜索中…");
 
@@ -203,7 +203,7 @@ describe("UnifiedSearch（v0.11.19 统一搜索浮层）", () => {
     expect(within(docList()).getAllByRole("option")).toHaveLength(1);
     expect(hitList().getAttribute("data-stale")).toBe("true");
     expect(activeId(input)).toBe("unified-hit-0"); // 先落在仍在渲染的上一轮结果上
-    await waitFor(() => expect(within(hitList()).getByText("新命中")).toBeTruthy());
+    await waitFor(() => within(hitList()).getByText("新命中"));
     expect(hitList().hasAttribute("data-stale")).toBe(false);
     expect(activeId(input)).toBe("unified-hit-0");
     fireEvent.keyDown(input, { key: "Enter" });
@@ -320,7 +320,7 @@ describe("UnifiedSearch（v0.11.19 统一搜索浮层）", () => {
   it("两区都空：Enter 不选择任何东西；点击背景关闭", async () => {
     const { input, onPickDoc, onPickHit, onClose } = setup();
     fireEvent.change(input, { target: { value: "zzz" } });
-    expect(within(docList()).getByText("没有匹配的文档。")).toBeTruthy();
+    within(docList()).getByText("没有匹配的文档。");
     expect(await within(hitList()).findByText("没有匹配的内容。")).toBeTruthy();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onPickDoc).not.toHaveBeenCalled();
