@@ -69,7 +69,8 @@ jobs:
           if-no-files-found: warn
 
   behavior:
-    if: github.event_name != 'pull_request'
+    # 仅在 main push / 每周 schedule / 手动 dispatch 跑；分支 push 与 PR 不跑 behavior（ADR-0054）
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: macos-latest
     timeout-minutes: 45
     env:
