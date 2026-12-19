@@ -6,6 +6,7 @@
 pub mod boundaries;
 pub mod design;
 pub mod doccheck;
+pub mod docreport;
 pub mod export_deps;
 pub mod gates;
 pub mod gen_vault;
@@ -27,6 +28,10 @@ pub fn boundaries(args: &[String]) -> i32 {
 
 pub fn doc_check(args: &[String]) -> i32 {
     doccheck::run(args)
+}
+
+pub fn doc_report(args: &[String]) -> i32 {
+    docreport::run(args)
 }
 
 pub fn design_check(args: &[String]) -> i32 {

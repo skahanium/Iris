@@ -6,6 +6,7 @@
 //!   version-check [expected]
 //!   boundaries
 //!   doc-check
+//!   doc-report [--limit N]
 //!   design-check
 //!   export-deps [--check|--force|--self-test]
 //!   perf / scale / gen-vault / verify-merge
@@ -25,6 +26,7 @@ fn main() -> ExitCode {
         "gates" => xtask::gates(rest),
         "boundaries" => xtask::boundaries(rest),
         "doc-check" => xtask::doc_check(rest),
+        "doc-report" => xtask::doc_report(rest),
         "design-check" => xtask::design_check(rest),
         "export-deps" => xtask::export_deps(rest),
         "perf" => xtask::perf(rest),
@@ -50,6 +52,7 @@ fn print_help() {
          \x20 version-check [expected]\n\
          \x20 boundaries\n\
          \x20 doc-check\n\
+         \x20 doc-report [--limit N]\n\
          \x20 design-check\n\
          \x20 export-deps [--check|--force|--self-test]\n\
          \x20 perf | scale | gen-vault | verify-merge\n"
