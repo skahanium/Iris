@@ -4,19 +4,19 @@
 >
 > 依据：OFL-1.1 要求许可证文本随字体分发；GPL-2.0-or-later 要求分发二进制时提供对应许可文本与源码获取方式；MIT / Apache-2.0 要求保留版权声明与许可声明。项目自身的许可见 [LICENSE](LICENSE)。
 
-## 1. 随安装包分发的组件（`deps/`，由 `scripts/fetch-export-deps.sh` 获取）
+## 1. 随安装包分发的组件（`deps/`，由 `cargo run -p xtask -- export-deps` 获取）
 
 | 组件 | 许可 | 分发形态 | 义务 | 许可文本来源 |
 |---|---|---|---|---|
-| **Pandoc** 3.14（arm64 macOS） | GPL-2.0-or-later | `deps/pandoc/pandoc-3.14-arm64/bin/pandoc`，`tauri.conf.json` 的 `bundle.resources` 随包 | 随包提供 GPL-2.0 全文与源码获取方式（Pandoc 官方发布页 / Hackage） | 官方 zip 内附 `COPYING`（`fetch-export-deps.sh` 解压后保留） |
+| **Pandoc** 3.14（arm64 macOS） | GPL-2.0-or-later | `deps/pandoc/pandoc-3.14-arm64/bin/pandoc`，`tauri.conf.json` 的 `bundle.resources` 随包 | 随包提供 GPL-2.0 全文与源码获取方式（Pandoc 官方发布页 / Hackage） | 官方 zip 内附 `COPYING`（`xtask export-deps` 解压后保留） |
 | **Noto Sans SC**（可变字体，`NotoSansSC-VF.ttf`） | SIL Open Font License 1.1 | `deps/fonts/`，导出与屏内渲染共用 | **必须随包分发 OFL-1.1 全文与版权声明**；不得单独售卖字体；衍生字体不得使用保留字体名 | 上游仓库 `notofonts/noto-cjk` 的 `LICENSE`（OFL.txt）；下载后须与字体同目录保留 |
 | **Noto Serif SC**（可变字体，`NotoSerifSC-VF.ttf`） | SIL Open Font License 1.1 | `deps/fonts/`，导出与屏内渲染共用（屏内经 `src/shell/bundledFonts.ts` 运行时注册；v0.11.0 加入 pins） | 同上 | 上游仓库 `notofonts/noto-cjk` 的 `LICENSE`（OFL.txt）；下载后须与字体同目录保留 |
 
 ### 打包义务（当前状态）
 
-- `fetch-export-deps.sh` 校验 zip / 可执行文件的 sha256 与 `pandoc --version` 首行，但**尚未把许可文本纳入校验或复制**。
+- `xtask export-deps` 校验 zip / 可执行文件的 sha256 与 `pandoc --version` 首行，但**尚未把许可文本纳入校验或复制**。
 - 发布前必须确认：安装包内同时存在 `OFL-1.1` 全文（随 Noto Sans SC）与 `GPL-2.0` 全文（随 Pandoc）。缺一即不满足分发条件。
-- 该义务记录在 [docs/debt.md](docs/debt.md) 的「合规债」与发布标准（`docs/roadmap.md` §2 第 6 条，发布门槛未立项）中；补齐方式（扩展 `fetch-export-deps.sh` 或打包脚本显式复制）在任何对外发布前完成。
+- 该义务记录在 [docs/debt.md](docs/debt.md) 的「合规债」与发布标准（`docs/roadmap.md` §2 第 6 条，发布门槛未立项）中；补齐方式（扩展 `xtask export-deps` 或打包脚本显式复制）在任何对外发布前完成。
 
 ## 2. 编译期内嵌的组件（Cargo / npm）
 

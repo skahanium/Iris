@@ -17,7 +17,7 @@
     - 可执行入口：[ADR-0054](docs/decisions.md)。**唯一入口是 `cargo run -p xtask -- <cmd>`**（`crates/xtask`，零新外部依赖）；`scripts/` 下只保留视觉回归（`scripts/visual-regression*.mjs`，唯一非 Rust 工具，不进 CI）。
     - 三层：`xtask gates --tier commit`（机械检查，脏树可跑）· `--tier behavior`（编译与行为，含黄金样例对拍；原始输出落 `target/iris-evidence/behavior-<tree>.txt`）· `--tier release`（**缺省**：commit ∪ behavior ∪ 视觉回归；写证据、拒脏树）。**不再有步数断言与步骤名快照**——步骤可自由增删。
     - 各检查子命令：`xtask version-check` / `boundaries` / `doc-check` / `design-check` / `export-deps` / `perf` / `scale` / `gen-vault` / `verify-merge`。规则的正/负夹具是 `cargo test -p xtask` 的单测，不再是独立 `--self-test` 步骤。
-    - **合入门槛**：合并前运行 `xtask gates --tier behavior` 并 `xtask verify-merge`（校验当前 tree 的 behavior 证据为全绿）。**不设 branch protection**。
+    - **合入门槛**：合并前运行 `xtask gates --tier behavior` 并 `xtask verify-merge`（校验当前 tree 的 behavior 证据为全绿）。**不设 branch protection**。旧 `scripts/gates.sh`、`scripts/check-*.sh`、`scripts/lib/**`、`scripts/archive/**` 已按「删载体、留判据」整批删除（不归档；历史从 `87e8695` 检出）。
     - CI 见 `.github/workflows/ci.yml`：`commit`（push 含 main / branch-v*、pull_request；唯一带 concurrency cancel-in-progress 的 job）· `behavior`（仅 main push / schedule / workflow_dispatch；不取消）· `heavy`（schedule 每周 + workflow_dispatch；`xtask scale` 与全量 `#[ignore]`）。CI 是**异步兜底，不是合入前置条件**：合入前以本地证据为准。
 11. 阶段收口不构成 v1.0.0 准入：v1.0.0 与 v1.1 是**未立项**的发布门槛，不由 0.x 序列推导——阶段收口、债务清零、门禁全绿、版本数量累积都不是准入条件；立项须另立 ADR 并独立验收；文档不得把阶段进度绑定到 v1.0.0（[ADR-0053](docs/decisions.md)；由 `xtask doc-check` 规则 28 机械断言）。
 
