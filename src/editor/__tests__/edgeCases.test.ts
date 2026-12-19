@@ -19,7 +19,7 @@ type CorpusCase = {
 const corpus = JSON.parse(corpusRaw) as { version: number; case_count: number; cases: CorpusCase[] };
 
 describe("方言 span 双侧对拍（m3-inline-spans.json）", () => {
-  it("语料规模", () => {
+  it("边界用例语料规模", () => {
     expect(corpus.version).toBe(1);
     // 期望例数由语料自声明（case_count）给出，避免在测试里再抄一份数字。
     expect(corpus.cases.length).toBe(corpus.case_count);

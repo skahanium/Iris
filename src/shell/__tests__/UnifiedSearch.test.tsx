@@ -369,7 +369,7 @@ describe("UnifiedSearch（v0.11.19 统一搜索浮层）", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("组合态与 compositionend 宽限内 Esc 不关闭", () => {
+  it("统一搜索：组合态与 compositionend 宽限内 Esc 不关闭", () => {
     const { input, onClose } = setup();
     fireEvent.compositionStart(input);
     fireEvent.keyDown(input, { key: "Escape" });

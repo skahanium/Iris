@@ -87,13 +87,13 @@ describe("HTML 注释与原生 HTML", () => {
     expect(view.dom.querySelector(".cm-ink-comment-badge")).toBeNull();
   });
 
-  it("源码模式一律原文（无徽记）", () => {
+  it("HTML 块：源码模式一律原文（无徽记）", () => {
     const view = mount("<!-- 注释内容 -->\n", { source: true });
     expect(textOutside(view)).toContain("注释内容");
     expect(view.dom.querySelector(".cm-ink-comment-badge")).toBeNull();
   });
 
-  it("preserveRaw 一律原文", () => {
+  it("HTML 块：preserveRaw 一律原文", () => {
     const view = mount("<!-- 注释内容 -->\n", { raw: true });
     expect(textOutside(view)).toContain("注释内容");
     expect(view.dom.querySelector(".cm-ink-comment-badge")).toBeNull();

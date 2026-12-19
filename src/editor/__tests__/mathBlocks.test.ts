@@ -19,7 +19,7 @@ type CorpusCase = {
 const corpus = JSON.parse(corpusRaw) as { version: number; case_count: number; cases: CorpusCase[] };
 
 describe("公式块双侧对拍（m3-math-blocks.json）", () => {
-  it("语料规模", () => {
+  it("数学块语料规模", () => {
     expect(corpus.version).toBe(1);
     // 期望例数由语料自声明（case_count）给出。
     expect(corpus.cases.length).toBe(corpus.case_count);
