@@ -121,6 +121,7 @@ impl From<CoreError> for IpcError {
 /// - `index.rebuild`：`rebuild_index_with` 按批拿 index 锁，批间释放（见 session.rs）；
 /// - `export.*`：Pandoc/Typst 在 session 锁外执行；
 /// - `app.openVault`：开库对账在 session 锁外执行，对账期间 `doc_read` 可用。
+///
 /// 不为长任务引入 `&mut Session` 路径；锁作用域测试见 tests/lock_scope.rs 与本文件 tests。
 pub fn execute_request(
     state: &AppState,
