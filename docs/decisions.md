@@ -24,379 +24,273 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。
 - **版本收口记录**（已兑现，细节在 git 历史）：ADR-0023、ADR-0028、ADR-0042、ADR-0047。
-
 ### ADR-0001 · 放弃 UOS 20 arm64 与 Linux 承诺
-
 - 决定：只做 macOS + Windows：macOS 是 v1 门槛，Windows 是 v1.1 门槛；Linux / UOS 只列为社区方向，不作承诺。
 - 现行文本：[platforms.md](platforms.md) §1；[AGENTS.md](../AGENTS.md) 铁律 7
 - 重估触发：出现信创用户需求，且有人愿承担 Linux 维护（未触发）
 - 状态：接受
-
 ### ADR-0002 · PDF 导出改用 Typst，删除 LaTeX/TeX
-
 - 决定：已并入契约文本：Typst 是唯一 PDF 后端，docx 仍走 Pandoc，不提供 LaTeX / TeX 导出。
 - 现行文本：[architecture.md](architecture.md) §5 导出 · PDF
 - 重估触发：见 [architecture.md](architecture.md) §5「重估触发」列
 - 状态：已兑现
-
 ### ADR-0003 · 文件仍是唯一真相，事务型存储只用于写入协调
-
 - 决定：文件是唯一真相：拒绝把正文迁入 SQLite 事务型存储；用乐观并发 + 写入闸门（`actor` + `expectedHash`）协调写入，必要时再加单实例锁或平台原子交换。rename → 改链的崩溃残留不引入 journal（不可再生），悬空链接如实呈现。
 - 现行文本：[spec.md](spec.md) §1 I1/I2；§2.1
 - 重估触发：插件运行时落地；多窗口 / 多 vault；共享 vault 出现真实竞态报告（未触发）
 - 状态：接受
-
 ### ADR-0004 · R1 回退预案不启用
-
 - 决定：R1 回退预案（段落级 ID 全域）不启用，块级身份是唯一模型；后续 ID 问题在现行模型内修复。
 - 现行文本：[spec.md](spec.md) §2.3；[architecture.md](architecture.md) §9 R1
 - 重估触发：系统性 ID 错配且共享语料 + 仲裁修复无法收敛（未触发）
 - 状态：已兑现
-
 ### ADR-0005 · 路径身份用 NFC，磁盘原形只用于 IO
-
 - 决定：路径以 NFC 比较与索引，读写使用磁盘原形；同一 NFC 键对应多个文件时相关链接悬空并记录扫描警告，禁止静默选一行；扫描 / 索引 / 监听 / 读写一律不跟随符号链接。
 - 现行文本：[spec.md](spec.md) §2.9
 - 重估触发：必须支持符号链接别名；平台归一化行为改变（未触发）
 - 状态：已兑现
-
 ### ADR-0006 · 原子写保留权限位与元数据：mode 保留、ACL/xattr 尽力、不复制时间戳
-
 - 决定：原子写必须保留 Unix mode（临时文件设相同 mode，失败则保存失败）；macOS 用 `copyfile` 尽力复制 ACL / xattr，失败只记警告。只复制 `COPYFILE_ACL | COPYFILE_XATTR`，不复制旧时间戳（新文件 mtime 由本次写入产生）。非 Unix 平台不承诺 ACL / xattr。
 - 现行文本：[spec.md](spec.md) §2.9「写入元数据」「写入时间戳」
 - 重估触发：Windows 发布前需 ACL 承诺；元数据丢失报告（未触发）
 - 状态：接受
-
 ### ADR-0007 · 插件 caller/capability：参数校验与写入范围先收口，鉴权契约延后
-
 - 决定：先收口能机械判定的部分：可选参数类型错误一律 `INVALID_PARAMS`；`doc.save` / `doc.create` / `block.freeze` / `doc.reload` 共用文档路径闸门；`link.insert` 目标歧义返回悬空。插件调用方与能力契约只冻结轮廓（宿主 / 插件两类调用方、按命令可见性分栏的能力、委托写入归因），不实现；运行时落地时再冻结鉴权。
 - 现行文本：[commands.md](commands.md)「约定」；[spec.md](spec.md) §2.5、§2.9
 - 重估触发：插件运行时开工；出现非宿主调用者；多窗口（未触发）
 - 状态：接受
-
 ### ADR-0008 · 原子写不复制旧文件时间戳
-
 - 决定：并入 ADR-0006：只复制 ACL / xattr，不复制旧时间戳；新文件 mtime 由本次写入产生。
 - 现行文本：[spec.md](spec.md) §2.9「写入时间戳」；[ADR-0006](decisions.md)
 - 重估触发：随 [ADR-0006](decisions.md)
 - 状态：已被取代
 - 取代：ADR-0006
-
 ### ADR-0009 · 类型注册表：`iris.yaml` 是身份来源，`label` 入契约
-
 - 决定：`iris.yaml` 是类型注册表的唯一身份来源（`key: <type>` 或 `{type,label?,options?}`）；`label` 是界面显示名唯一来源，缺失回退键名；未知键保留不删。malformed 时 vault 照常打开、`types_get` 返回 `INVALID_REGISTRY`、类型化写入禁用并告警。
 - 现行文本：[spec.md](spec.md) §2.5
 - 重估触发：需要跨 vault 共享 / 继承注册表；需要注册表编辑 UI（未触发）
 - 状态：已兑现
-
 ### ADR-0010 · FTS5 与文件真相：块行存储、标题走 documents、短查询回退
-
 - 决定：全文索引按块一行；标题走 `documents.title` 单独匹配；frontmatter 与语法标记不入索引，代码内容入索引；短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并标 `short_query`；索引是可丢弃的派生表。
 - 现行文本：[architecture.md](architecture.md) §5 全文检索；[spec.md](spec.md) §4.2 检索口径
 - 重估触发：20k 索引体积破 ×3 且裁字段无效；短查询 20k 不可接受；出现正则 / 模糊 / 语义搜索需求（未触发）
 - 状态：已兑现
-
 ### ADR-0011 · 插件 caller/capability 契约冻结（细化 ADR-0007）
-
 - 决定：并入 ADR-0007：调用方分宿主与插件两类，能力由命令可见性分栏与 manifest 声明，委托写入随调用方归因；只冻结轮廓，不实现。
 - 现行文本：[ADR-0007](decisions.md)
 - 重估触发：随 [ADR-0007](decisions.md)
 - 状态：已被取代
 - 取代：ADR-0007
-
 ### ADR-0012 · 反向链接关联查询：扩展保留字段，不做图查询 DSL
-
 - 决定：保留字段集增补 `backlinks`（来源路径列表）与 `backlinks_count`（数量），数据源是既有 links 索引；既有算子直接适用，`sort: backlinks_count desc` 可表达高被引。不引入图查询 DSL。
 - 现行文本：[spec.md](spec.md) §2.6
 - 重估触发：多跳关联 / 图遍历需求（未触发）
 - 状态：接受
-
 ### ADR-0014 · 视图本地状态落 `.iris/view_state.json`
-
 - 决定：视图的列宽 / 排序 / 折叠是本地状态，落 `.iris/view_state.json`（键为视图路径）；可丢弃，删 `.iris/` 回默认，不写 vault、不写视图笔记。
 - 现行文本：[spec.md](spec.md) §2.6「视图本地状态」
 - 重估触发：跨 vault 共享视图状态（未触发）
 - 状态：接受
-
 ### ADR-0015 · 视图行字段投影含 `group`，行创建引入 `row_type`
-
 - 决定：视图行字段投影键集含 `group`；新增视图键 `row_type`（缺省从 `where` 的 `type =` 唯一候选推导，推导不出返回 `INVALID_PARAMS`，不得创建类型未注册的行）；`view.addRow` 返回 `visible`。
 - 现行文本：[spec.md](spec.md) §2.6
 - 重估触发：一视图混合多行类型；多看板分组字段（未触发）
 - 状态：接受
-
 ### ADR-0016 · 导出过滤器：内核预处理 + 自有过滤器，不引入 pandoc-crossref
-
 - 决定：导出语义在内核一次定义：内核预处理 + 自有过滤器完成锚点、剥离、展开、callout 与交叉引用映射，编号取解析层计数；Pandoc 只做格式转换。不引入 pandoc-crossref。
 - 现行文本：[spec.md](spec.md) §2.8；[architecture.md](architecture.md) §2 导出
 - 重估触发：期刊模板记法；必须用 Lua filter（未触发）
 - 状态：接受
-
 ### ADR-0017 · 表格组件（R3）保底触发口径
-
 - 决定：表格组件（R3）的保底触发是客观失败判据：合并 / 拆分往返丢数据、IME 组合输入破坏表结构或丢字、表格内撤销污染正文、升格 / 降格违反「合并不丢」。命中任一即退回保底（只读渲染 + 源码编辑，导出保真不受影响）。
 - 现行文本：[spec.md](spec.md) §2.7「表格升格/降格」
 - 重估触发：长文表格频率超预期；CM6 表格成熟方案（未触发）
 - 状态：接受
-
 ### ADR-0018 · 视图/看板导出呈现：退化形态，行集不静态渲染
-
 - 决定：视图 / 看板导出取退化形态：说明文字照常，`iris` 查询块导出为代码块，行集不静态渲染（行集是可重建的派生数据）。
 - 现行文本：[spec.md](spec.md) §2.8「视图笔记导出」
 - 重估触发：报告需要贴视图结果（未触发）
 - 状态：接受
-
 ### ADR-0020 · 导出引擎留在 iris-core，typst 依赖由 `export-pdf` 特性门控
-
 - 决定：导出引擎留在 iris-core，typst 依赖由 `export-pdf` 特性门控（默认开）；完整拆 crate 后移。
 - 现行文本：[commands.md](commands.md) `export.pdf` 说明；[architecture.md](architecture.md) §5 导出 · PDF
 - 重估触发：编译时间 / 体积瓶颈；需要独立发布无导出版内核（未触发）
 - 状态：接受
-
 ### ADR-0021 · 视觉契约演进节奏：契约层先行（v0.6.0），实现层后收（M4）
-
 - 决定：视觉契约按「契约层 → 实现层」两段推进：先在 spec §3.5 改契约（v0.6.0），再在后续版本做实现收口；为已定位的 <520px 横向溢出开一次 spec-first 例外，先补紧凑档条款再实现。0.10.x 只修「契约已写、实现未达标」项，设计语言修订统一推后。
 - 现行文本：[spec.md](spec.md) §3.5「响应式分档」
 - 重估触发：真实用户报告 <520px 仍有可用性问题；需要新增响应式档位（如 <400px）（未触发）
 - 状态：已兑现
-
 ### ADR-0022 · 插图显示走 Tauri asset 协议，scope 按附件目录动态放行
-
 - 决定：插图走 Tauri asset 协议：静态 scope 为空，`asset_url` 在返回路径前只把该附件所在目录加入运行时 scope（递归）；路径先经 `resolve_read_target` 做 vault 边界与符号链接校验。
 - 现行文本：[commands.md](commands.md) `asset_url`
 - 重估触发：附件显示限单文件；Windows asset 行为不一致（未触发）
 - 状态：接受
-
 ### ADR-0023 · v0.5.1 收口：把 S3.5 的硬纪律变成门禁
-
 - 决定：v0.5.1 收口记录：把 §3.5 的硬纪律落成设计门禁并清零存量（版本收口记录，细节在 git 历史与 roadmap §1.3 v0.5.1）。
 - 现行文本：`xtask design-check`（规则现行载体）
 - 重估触发：无（一次性收口记录，已兑现）
 - 状态：已兑现
-
 ### ADR-0025 · v0.6.0 视觉契约重写：契约层先行，M4 只做实现层收口
-
 - 决定：并入 ADR-0021：v0.6.0 做契约层（token + spec §3.5），M4 做实现层全量收口。
 - 现行文本：[ADR-0021](decisions.md)
 - 重估触发：随 [ADR-0021](decisions.md)
 - 状态：已被取代
 - 取代：ADR-0021
-
 ### ADR-0026 · Windows 顶栏自绘：应用 chrome 拥有顶边
-
 - 决定：Windows 自绘标题栏（`decorations: false`）：应用 chrome 拥有顶边，窗口控制按钮画进顶栏；去掉原生菜单栏，打开文件夹入口并入顶栏。缩放与最大化复用 tao 能力，不做 Snap Layout。平台判据用 `app.about` 的 `platform`，不用 userAgent。
 - 现行文本：[spec.md](spec.md) §3.2「窗口顶栏」；[platforms.md](platforms.md) §2
 - 重估触发：Windows 真机 8 向缩放 / 最大化异常（未触发）
 - 状态：接受
-
 ### ADR-0027 · 语法标记显隐与 Markdown 语法体系从 M4 拆出：新建 v0.7.0（M3c），契约先行
-
 - 决定：把「语法标记显隐与 Markdown 语法体系」从 M4 拆出为 v0.7.0（M3c），契约先行：先 ADR 与 spec 条款，再实现。只把 `@lezer/markdown` 提为直接依赖并锁版本，不引 `@codemirror/language-data`。
 - 现行文本：[spec.md](spec.md) §3.1、§2.7.1
 - 重估触发：spec §3.1 / §3.5 条款在实现中不可实现；用户报告语法呈现问题（未触发）
 - 状态：已兑现
-
 ### ADR-0028 · v0.7.1 收口：门禁历史档案豁免、spec v0.43 自相矛盾收口与 frontmatter 呈现
-
 - 决定：v0.7.1 收口记录：门禁作用域跟随当前里程碑、历史档案豁免，并收口 frontmatter 呈现、让位、实体等六类缺陷（细节在 git 历史与 roadmap §1.3 v0.7.1）。
 - 现行文本：git 历史；[roadmap.md](roadmap.md) §1.3 v0.7.1
 - 重估触发：无（一次性收口记录，已兑现）
 - 状态：已兑现
-
 ### ADR-0029 · v0.8.0 章节编号改为应用级偏好（默认关）
-
 - 决定：章节编号改为应用级偏好（默认关）：解析层继续计数，编辑器呈现与导出按同一偏好决定是否使用；导出新增可选参数 `numbering?: boolean`（缺省 false）。只作用于章编号线，图 / 表题注与交叉引用不受影响；不做 frontmatter 文档级覆盖。
 - 现行文本：[spec.md](spec.md) §2.7「章节编号」、§2.8、§3.5
 - 重估触发：需要整篇文档级章节编号开关；关闭态与 `{-}` 分歧（未触发）
 - 状态：已兑现
-
 ### ADR-0030 · v0.9.0「砚」设计兑现：结构靠面不靠线、选中靠面不靠色、浮层拿回一级投影
-
 - 决定：「砚」设计兑现：结构靠面不靠线（相邻面对比度 ≥1.2:1）、选中靠 `--raised` 面不靠朱砂、模态浮层拿回一级投影；朱砂只用于可跳转引用与当前块左槽线。第三档墨（`--muted`）只给图标与装饰。侧栏两窗格合并为单窗格递归树。
 - 现行文本：[spec.md](spec.md) §3.5
 - 重估触发：用户报告外壳零结构线在高密度视图失去结构感；需要第三种字体栈（未触发）
 - 状态：已兑现
-
 ### ADR-0032 · 流程类决定：版本级别判据、门禁三层化与补丁口径（现行文本已迁 AGENTS.md / ADR-0054）
-
 - 决定：版本级别按「改动性质」分三档（补丁 / 小版本 / 大版本），并列三条反模式；门禁三层化为 commit / behavior / release，CI 不再跑 release 层；补丁可拆批交付。这些规则的现行文本在 [AGENTS.md](../AGENTS.md) 与 [ADR-0054](decisions.md)。
 - 现行文本：[AGENTS.md](../AGENTS.md)「版本级别怎么定」；[ADR-0054](decisions.md)
 - 重估触发：无（规则已迁 AGENTS.md 与 ADR-0054）
 - 状态：已被取代
 - 取代：ADR-0054
-
 ### ADR-0033 · 区域结构线：面差为 0 的相邻区域用 1px 线划分
-
 - 决定：外壳内部只在面差为 0 的相邻区域之间画 1px 结构线（顶栏底边、状态栏顶边、侧栏右边、右栏左边、侧栏视图分区顶边），线一律用 `--hairline`；已有面差处不再加线。树内父子引导竖线画在 `.kids::before`。
 - 现行文本：[spec.md](spec.md) §3.5「结构」
 - 重估触发：决定为数据表格单开一类结构线（未触发）
 - 状态：接受
-
 ### ADR-0034 · v0.10.x 补丁口径：纸面层可感知判据 + 债台账 + 流程偏离
-
 - 决定：并入 ADR-0032：v0.10.x 只修「契约已写、实现未达标」项；纸面层可感知判据（规则 22）与债台账按补丁交付。
 - 现行文本：[ADR-0032](decisions.md)
 - 重估触发：随 [ADR-0032](decisions.md)
 - 状态：已被取代
 - 取代：ADR-0054
-
 ### ADR-0035 · 0.10.x 不做设计语言修订：纸面层的「土」推 M4
-
 - 决定：并入 ADR-0021：0.10.x 只修契约已写、实现未达标的项，设计语言修订统一推后。
 - 现行文本：[ADR-0021](decisions.md)
 - 重估触发：随 [ADR-0021](decisions.md)
 - 状态：已被取代
 - 取代：ADR-0021
-
 ### ADR-0036 · M4 设计语言修订：面差判据 / hover 极性 / 焦点环 / 壳色 / 数据表格结构线
-
 - 决定：M4 设计语言修订：面差判据加 `paper↔raised`；hover 极性改压暗；焦点环改用 `--focus-color`（不派生自强调色）；壳色提亮；数据表格加列分隔线。
 - 现行文本：[spec.md](spec.md) §3.5
 - 重估触发：用户报告：压暗 hover 不够明显、第三层面在深色下失衡、数据表格列线在窄屏太密（未触发）
 - 状态：接受
-
 ### ADR-0037 · M4 新能力面契约：删除笔记 / ⌘F / 视图空态 / editor.focusMode
-
 - 决定：M4 新能力面：物理删除笔记（`doc.delete`，确认对话框）、⌘F 文档内查找、视图空态引导、`editor.focusMode` 命令。
 - 现行文本：[spec.md](spec.md) §2.6、§3.2；[commands.md](commands.md)
 - 重估触发：用户报告：删除需要撤销、⌘F 与 ⌘⇧F 语义分界混淆、视图空态引导入口不够醒目（未触发）
 - 状态：接受
-
 ### ADR-0038 · 搜索与顶栏入口整合：三搜索面合一 / 顶栏右簇拆分 / 命令面板精简 / 文件行日期列撤销
-
 - 决定：搜索入口整合：统一搜索浮层（文档区 + 内容区同屏）收编 ⌘P / ⌘⇧F / 侧栏筛选；侧栏留唯一搜索入口（假输入框）；顶栏右簇拆分，导出与命令面板移到编辑区右缘悬浮按钮列；命令面板精简；文件行日期列撤销。
 - 现行文本：[spec.md](spec.md) §3.2；[commands.md](commands.md)
 - 重估触发：用户报告：同屏两区结果互相挤压、怀念边输边筛树、命令面板砍项出现高频手发、文件行无日期影响「最近改了什么」的感知（未触发）
 - 状态：接受
-
 ### ADR-0039 · 列表呈现与缩进：渲染显示符号 / 编号 + Tab / Shift+Tab + 行首全角空格输入辅助
-
 - 决定：列表呈现与缩进：渲染视图以标记列呈现列表标记（无序 `•`、有序连续编号、任务复选框）；Tab / Shift+Tab 走列表缩进，非列表段落行首加减两个全角空格；行首块标记后的全角空格替换为半角空格作为输入辅助。不新增命令，磁盘形态与导出映射不变。
 - 现行文本：[spec.md](spec.md) §3.1
 - 重估触发：用户报告：全角空格输入辅助被抱怨、Tab 吞掉造成键盘可达性问题、需要中文序号列表、有序列表需要保留源序号（未触发）
 - 状态：接受
-
 ### ADR-0040 · Wikilink 写入策略：保留原文，转换归迁移命令
-
 - 决定：已闭合的 `[[wikilink]]` 保留原文，只剥未闭合补全触发符；读取识别与转换归迁移命令（[debt.md](debt.md) C34）。
 - 现行文本：[spec.md](spec.md) §5
 - 重估触发：迁移命令开工；用户要求立即读取 / 转换 wikilink（未触发）
 - 状态：接受
-
 ### ADR-0041 · Math 块边界与 HTML 表导出门禁
-
 - 决定：Math 块边界按「独占一个段落且整行仅一个 `$$x$$` 展示式也是 Math 块」；表题注按单行段落同口径收紧编辑器；HTML 表导出对子集外构造显式失败，不静默丢内容。
 - 现行文本：[spec.md](spec.md) §2.7
 - 重估触发：用户需要 `<caption>` 保真时扩展 HCell / 表模型；comrak math 行为升级时重跑语料（未触发）
 - 状态：接受
-
 ### ADR-0042 · v0.11.22 回归收口：代码区间、行内公式、表单基线、属性 tokenizer
-
 - 决定：v0.11.22 回归收口记录：未闭合反引号 run 只跳过自身；单行 `$$x$$` 展示式按 Math 块；编辑器行内公式对齐 comrak 规则；Rust / TS 共用属性 tokenizer（细节在 git 历史）。
 - 现行文本：git 历史；[roadmap.md](roadmap.md) §1.3 v0.11.22
 - 重估触发：无（一次性收口记录，已兑现）
 - 状态：已兑现
-
 ### ADR-0043 · M5 语法体系地基：注册表 + 语法模型 + 双侧一致 + 门禁看守
-
 - 决定：M5 语法体系地基：新增不变量 I10–I14；语法注册表（40 个构造 + 2 个结构构造）是构造识别与导出的唯一来源；`ParsedDoc` 增补 `syntax`（构造 span + 掩码 + 诊断，跨侧 UTF-16 坐标）；呈现层只读 IR；导出显式 `EXPORT_READER`；视图 / 属性接入注册表与只读 IPC `view_note_model`；符合度看守由双侧语料承担（外部 oracle 的降级见 ADR-0051）。
 - 现行文本：[spec.md](spec.md) §1 I10–I14；§2.7.2
 - 重估触发：IR 重建 3 万字 P95 > 8ms 或输入延迟硬门槛回归；lezer / comrak 大版本改变语法树形状且语料无法消化；需要行内全量 oracle 或第二套解析引擎（未触发）
 - 状态：接受
-
 ### ADR-0044 · v0.12.0 收口修订：导出 reader 分工、frontmatter 导出策略与 I12 迁移期例外
-
 - 决定：v0.12.0 收口修订：`EXPORT_READER` 加回 `+autolink_bare_uris`（reader 负责裸自动链接，过滤器只重写 `www.` 开头者并转义）；过滤器跳过被整块替换覆盖的 span；frontmatter 保持透传给 reader，解析出错时剥离该区间；I12 迁移期例外按「接入 IR 的版本」计；双侧语料只写 UTF-16 坐标。
 - 现行文本：[spec.md](spec.md) §2.7.2、§2.8
 - 重估触发：Pandoc 升级改变 `autolink_bare_uris` 边界口径（尤其 CJK 标点）；编辑器 `www.` 呈现与导出口径分叉；frontmatter 严格子集扩展到能覆盖坏 YAML（未触发）
 - 状态：接受
-
 ### ADR-0045 · 块分隔的呈现：保留空行、渲染折叠（拒绝 Enter 单换行）
-
 - 决定：块分隔保留 `\n\n`，渲染视图把顶层块间第一个空行折叠为零高；光标 / 选区进入、源码模式与 `preserveRaw` 时展开。空行可无限叠加，其余空行逐行可见。
 - 现行文本：[spec.md](spec.md) §3.5「块分隔」
 - 重估触发：用户要求导出保留段内手动断行；出现依赖空行可见 / 可点击的工作流；真机或视觉回归发现折叠造成光标 / 滚动异常（未触发）
 - 状态：已兑现
-
 ### ADR-0046 · 开发环境钉版本 + AppleDouble 口径收口
-
 - 决定：开发环境钉版本：`.nvmrc`（Node 26）、`.npmrc` 的 `engine-strict=true`、`package.json` 的 `packageManager: pnpm@12.26.0`，CI 读 `.nvmrc`。AppleDouble 防线：`.gitignore` 补 `._*` 与 `__MACOSX/`，`reconcile_prefix` 复用 `is_ignored_file_name`。
 - 现行文本：[AGENTS.md](../AGENTS.md) 技术约定；[spec.md](spec.md) §2.2
 - 重估触发：pnpm / Node 升级节奏加快导致 `packageManager` 频繁冲突；`__MACOSX` 目录在 `file_list` 中造成实际困扰（未触发）
 - 状态：接受
-
 ### ADR-0047 · M5.5 收口与硬化：v0.12.1–4 退役、0.12.x 补丁序列重编与文档/债策略
-
 - 决定：v0.12.1–v0.12.4 未发布退役，剩余 M5 义务重编入 v0.12.7+ 批次；M5.5 是 M5 的子阶段，版本级别全为补丁（细节在 git 历史与 roadmap §1.3）。
 - 现行文本：git 历史；[roadmap.md](roadmap.md) §1.3 v0.12.7
 - 重估触发：无（一次性收口记录，已兑现）
 - 状态：已兑现
-
 ### ADR-0048 · 编辑器 IR 单解析入口与 R7 换代
-
 - 决定：新增唯一 TS IR 构建器 `editor/ir.ts`（只有它可调用原文解析入口）；R7 改为两条断言：旧装饰层白名单只减不增并在 v0.12.9 清零；除构建器外生产代码不得出现解析调用。I11 明确「唯一允许解析原文的是 IR 构建器，装饰层零 parse」。
 - 现行文本：[spec.md](spec.md) §2.7.2 I11；[architecture.md](architecture.md) §7.2 R7
 - 重估触发：TS IR 与 Rust 无法在语料上对齐；视觉回归无法解释；需要第二解析入口（未触发）
 - 状态：接受
-
 ### ADR-0049 · 长任务执行与索引锁边界
-
 - 决定：执行策略归 `CommandDescriptor`（`long_running`），`ipc.rs` 只按元数据分派；长任务不得进入 `&mut Session` 路径，改吃 `parts` 锁外执行；`rebuild` 按批释放 index 锁；`open_vault` 的索引对账移出 session 锁；写路径逐步改 parts。不拆 Session、不引连接池；S11 的完整异步 API + 超时 + 取消仍不承诺，`cancelable` 保持 false。
 - 现行文本：[architecture.md](architecture.md) §2；§7.1 S11
 - 重估触发：多窗口 / 插件 / 真实取消需求出现；锁测试证明批间一致性无法保持（未触发）
 - 状态：接受
-
 ### ADR-0050 · GPU 利用边界：合成层卫生优先，WebGL/WebGPU 按场景引入
-
 - 决定：GPU 利用分三层：P0 测量与基线；P1 合成层卫生（`contain` / `content-visibility` 精准使用、去 layout / paint 过渡、保持零全局 `will-change`）；P2 仅在真实业务立项时评估 WebGL / WebGPU。不做 WebGL/WebGPU 编辑器、不做着色器 / 弹跳动效、不做 `backdrop-filter` / vibrancy、不在发布版用 `--disable-gpu`。
 - 现行文本：[architecture.md](architecture.md) §3「渲染 / GPU 边界」；[spec.md](spec.md) §4.1
 - 重估触发：图谱 / 大图 / PDF 预览业务立项；真实 GPU 渲染收益被证明（未触发）
 - 状态：接受
-
 ### ADR-0051 · GFM 外部符合度 oracle 降级为延后项
-
 - 决定：GFM 外部符合度 oracle 降级为延后项：不伪造覆盖报告，现有固定夹具 + 注册表完备性门禁 + 双侧 IR 对拍继续承担看守。
 - 现行文本：[spec.md](spec.md) §2.7.2；[debt.md](debt.md) A54
 - 重估触发：出现第二维护者；出现 GFM 升级争议（lezer / comrak 行为差异无法由固定夹具判定）（未触发）
 - 状态：接受
-
 ### ADR-0052 · 块分隔光标不落入 + 空白文档关闭即销毁
-
 - 决定：块分隔行上的折叠光标由纯选择集事务守卫（`EditorState.transactionFilter`）推到行进方向的边界，不改文档；非空选区不动。空白文档关闭时，按「默认名 + 磁盘仅 ASCII 空白」销毁，复用 `doc.delete`。
 - 现行文本：[spec.md](spec.md) §3.5「块分隔」；§3.2「关闭时销毁空白文档」
 - 重估触发：需要把光标停在块分隔空行上；真机仍见两条竖线；用户反馈空白文档被误删（未触发）
 - 状态：接受
-
 ### ADR-0053 · v1.0.0 与阶段序列解耦：发布门槛改为独立立项
-
 - 决定：v1.0.0 / v1.1 是未立项的发布门槛，与阶段序列无推导关系；立项须另立 ADR 并独立验收。roadmap §2 的必要条件是非充分、非进度清单。文档不得把阶段进度绑定到 v1.0.0。
 - 现行文本：[AGENTS.md](../AGENTS.md) 铁律 11；[roadmap.md](roadmap.md) §2
 - 重估触发：用户决定立项 v1.0.0 / v1.1；出现对外分发硬需求（签名与公证、安装包分发、许可决定）；第二维护者加入需要 semver 承诺（未触发）
 - 状态：接受
-
 ### ADR-0054 · 门禁与证据机制重构：删载体、留判据
-
 - 决定：门禁与证据机制重构：判据迁入 `crates/xtask`（唯一入口 `cargo run -p xtask -- <cmd>`），旧 shell / Python 脚本在双跑对拍后删除；门禁三层为 commit / behavior / release；删步数断言、步骤名快照、证据目录推导、历史路径白名单、负载守卫；保留 `--out` 证据写入、脏树守卫、SKIP fail-closed。
 - 现行文本：[AGENTS.md](../AGENTS.md) 铁律 10；`crates/xtask`
 - 重估触发：`crates/xtask` 行数超过它替代的脚本 + Python 行数；xtask 成为需频繁修改的业务逻辑（未触发）
 - 状态：接受
-
 ### ADR-0055 · PDF 导出黄金口径：删除 pypdf 对拍，保留 Typst 源与 docx 黄金
-
 - 决定：删除 pypdf 对拍与 `fixture.pdf.txt`，保留 Typst 源与 docx 两件黄金；PDF 的编译成功、非空与字体嵌入由导出流水线测试覆盖。铁律 8 同步修订：PDF 文本抽取不作为黄金判据。
 - 现行文本：[AGENTS.md](../AGENTS.md) 铁律 8
 - 重估触发：需要验证 PDF 版式（字体嵌入、分页、断行）的回归；PDF 文本内容出现用户可见错乱（未触发）
 - 状态：接受
-
 ### ADR-0056 · spec §6 变更记录压缩为每版本一行
-
 - 决定：spec §6 变更记录压为每版本一行（日期 / 版本 / 摘要，摘要不超过两句）；详细理由写进 ADR 或提交信息。维护规则 3 同步；版本级别判据不变。
 - 现行文本：[spec.md](spec.md) §6；[docs/README.md](README.md) 维护规则 3
 - 重估触发：spec §6 再次超过 30 行（未触发）
 - 状态：接受
-
 ### ADR-0057 · GUI / E1 与 GUI 性能门禁的处置
-
 - 决定：删除 GUI 性能脚本载体（`perf-gui.sh` / `perf-release-blackbox.sh` / `perf-headless.sh`），判据留在测试与 spec §4.1；不设 GUI 性能自动门，发布前显式人工验收。视觉回归保留 `scripts/visual-regression*.mjs` + 154 张基线，不进 CI，由 release 层调用。
 - 现行文本：[spec.md](spec.md) §4.1；`scripts/visual-regression`
 - 重估触发：出现可稳定在 CI runner 上复现的 GUI 性能判据（未触发）
