@@ -143,14 +143,40 @@ thread_local! {
     };
 }
 
-/// 解析整篇文档，不构建语法模型（索引、rename、session 等不消费 IR 的路径）。
-pub fn parse_doc(source: &str) -> ParsedDoc {
-    parse_inner(source, false)
+/// 语法模型构建的输入：借用 parser 的中间结果（含 comrak AST 与 frontmatter）。
+///
+/// 定义在 parser，`syntax::build::build` 消费它——依赖方向单向
+/// `parser → properties → syntax::build`，parser 不调用 syntax::build。
+pub struct SyntaxCtx<'a, 'n> {
+    pub source: &'a str,
+    pub body: &'a str,
+    pub body_offset: usize,
+    pub line_starts: &'a [usize],
+    pub root: &'n AstNode<'n>,
+    pub blocks: &'a [Block],
+    pub links: &'a [BlockLink],
+    pub dialect: &'a DialectDoc,
+    pub frontmatter_error: Option<&'a str>,
+    pub frontmatter: &'a crate::properties::Frontmatter,
 }
 
-/// 解析骨架：`want_syntax` 决定是否构建语法模型。带语法模型的唯一公开入口是
-/// `syntax::build::parse_document`。
-pub(crate) fn parse_inner(source: &str, want_syntax: bool) -> ParsedDoc {
+/// 语法模型构建函数指针：由 `syntax::build::build` 提供。
+pub type SyntaxBuilder = for<'a, 'n> fn(&SyntaxCtx<'a, 'n>) -> crate::syntax::SyntaxModel;
+
+/// 解析整篇文档，不构建语法模型（索引、rename、session 等不消费 IR 的路径）。
+pub fn parse_doc(source: &str) -> ParsedDoc {
+    parse_inner(source, None)
+}
+
+/// 带语法模型的解析：唯一调用方是 `syntax::build::parse_document`。
+/// builder 由 build 模块传入（parser 不依赖 syntax::build）。
+pub fn parse_with_syntax(source: &str, builder: SyntaxBuilder) -> ParsedDoc {
+    parse_inner(source, Some(builder))
+}
+
+/// 解析骨架：`builder` 为 `Some` 时，在 comrak AST 仍存活期调用它构建语法模型，
+/// 结果放 `ParsedDoc.syntax`；为 `None` 时只产出块 / 链接 / 资产 / 方言。
+pub(crate) fn parse_inner(source: &str, builder: Option<SyntaxBuilder>) -> ParsedDoc {
     PARSE_STATS.with(|s| {
         let mut v = s.get();
         v.parse_doc_calls += 1;
@@ -198,9 +224,9 @@ pub(crate) fn parse_inner(source: &str, want_syntax: bool) -> ParsedDoc {
     }
     let links = attach_links(&blocks, doc_links);
     let dialect = collect_dialect(source, body_offset, &line_starts, root, &blocks);
-    let syntax = if want_syntax {
-        let ir_started = std::time::Instant::now();
-        let syntax = crate::syntax::build::build(&crate::syntax::build::BuildInput {
+    let syntax = builder.map(|build| {
+        let frontmatter = crate::properties::parse(source, body_offset);
+        let ctx = SyntaxCtx {
             source,
             body,
             body_offset,
@@ -210,17 +236,18 @@ pub(crate) fn parse_inner(source: &str, want_syntax: bool) -> ParsedDoc {
             links: &links,
             dialect: &dialect,
             frontmatter_error: frontmatter_error.as_deref(),
-        });
+            frontmatter: &frontmatter,
+        };
+        let ir_started = std::time::Instant::now();
+        let syntax = build(&ctx);
         let ir_elapsed = ir_started.elapsed().as_nanos() as u64;
         PARSE_STATS.with(|s| {
             let mut v = s.get();
             v.syntax_build_nanos += ir_elapsed;
             s.set(v);
         });
-        Some(syntax)
-    } else {
-        None
-    };
+        syntax
+    });
 
     ParsedDoc {
         body_offset,

@@ -1014,7 +1014,8 @@ pub fn is_view_note(text: &str) -> bool {
 /// 解析视图笔记全文（frontmatter + iris 块）。
 /// `errors` 为结构化查询错误（非空时行集应清空）；`warnings` 为可降级说明（不清行集）。
 pub fn parse_view_note(text: &str) -> (ViewSpec, Vec<String>, Vec<String>) {
-    let fm = crate::properties::parse_doc_frontmatter(text);
+    let parsed_doc = crate::parser::parse_doc(text);
+    let fm = crate::properties::parse_doc_frontmatter(text, &parsed_doc);
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     if fm.error.is_some() {

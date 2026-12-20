@@ -130,8 +130,10 @@ pub fn parse(source: &str, body_offset: usize) -> Frontmatter {
 }
 
 /// 供调用方复用：整篇文档 → frontmatter 属性（定界错误时不解析）。
-pub fn parse_doc_frontmatter(source: &str) -> Frontmatter {
-    let parsed = crate::parser::parse_doc(source);
+///
+/// `parsed` 由调用方用 `parser::parse_doc(source)`（或带语法模型的入口）产出；
+/// properties 不再自己调用 `parse_doc`（生产环单向）。
+pub fn parse_doc_frontmatter(source: &str, parsed: &crate::parser::ParsedDoc) -> Frontmatter {
     if parsed.frontmatter_error.is_some() {
         return Frontmatter {
             entries: Vec::new(),
@@ -1356,10 +1358,10 @@ pub fn canonical_flow_list(items: &[String]) -> String {
 /// 只改目标键的值区/独占行，其余字节原样保留；无 frontmatter 且需插入时在文首建块。
 pub fn apply_property(
     source: &str,
+    parsed: &crate::parser::ParsedDoc,
     key: &str,
     new_value: Option<&str>,
 ) -> Result<String, CoreError> {
-    let parsed = crate::parser::parse_doc(source);
     if parsed.frontmatter_error.is_some() {
         return Err(CoreError::InvalidFrontmatter);
     }
@@ -1560,50 +1562,56 @@ mod tests {
     #[test]
     fn apply_property_replaces_span_only() {
         let src = "---\ntype: source        # c\nrating: 5\n---\n正文\n";
-        let out = apply_property(src, "rating", Some("4")).unwrap();
+        let out = apply_property(src, &crate::parser::parse_doc(src), "rating", Some("4")).unwrap();
         assert_eq!(out, "---\ntype: source        # c\nrating: 4\n---\n正文\n");
         // 值替换不动行尾注释
-        let out = apply_property(src, "type", Some("diary")).unwrap();
+        let out =
+            apply_property(src, &crate::parser::parse_doc(src), "type", Some("diary")).unwrap();
         assert_eq!(out, "---\ntype: diary        # c\nrating: 5\n---\n正文\n");
     }
 
     #[test]
     fn apply_property_insert_before_both_closers() {
         let src = "---\nk: v\n---\n正文\n";
-        let out = apply_property(src, "note", Some("x")).unwrap();
+        let out = apply_property(src, &crate::parser::parse_doc(src), "note", Some("x")).unwrap();
         assert_eq!(out, "---\nk: v\nnote: x\n---\n正文\n");
         let src = "---\nk: v\n...\n正文\n";
-        let out = apply_property(src, "note", Some("x")).unwrap();
+        let out = apply_property(src, &crate::parser::parse_doc(src), "note", Some("x")).unwrap();
         assert_eq!(out, "---\nk: v\nnote: x\n...\n正文\n");
     }
 
     #[test]
     fn apply_property_deletes_line_including_comment() {
         let src = "---\na: 1\nb: 2   # 删我\nc: 3\n---\n";
-        let out = apply_property(src, "b", None).unwrap();
+        let out = apply_property(src, &crate::parser::parse_doc(src), "b", None).unwrap();
         assert_eq!(out, "---\na: 1\nc: 3\n---\n");
         // 删除缺失键为 no-op
-        assert_eq!(apply_property(src, "zz", None).unwrap(), src);
+        assert_eq!(
+            apply_property(src, &crate::parser::parse_doc(src), "zz", None).unwrap(),
+            src
+        );
     }
 
     #[test]
     fn apply_property_deletes_block_value_lines() {
         let src = "---\ntags:\n  - a\n  - b\nk: v\n---\n";
-        let out = apply_property(src, "tags", None).unwrap();
+        let out = apply_property(src, &crate::parser::parse_doc(src), "tags", None).unwrap();
         assert_eq!(out, "---\nk: v\n---\n");
     }
 
     #[test]
     fn apply_property_block_value_replace_is_inline() {
         let src = "---\ntags:\n  - a\n  - b\nk: v\n---\n";
-        let out = apply_property(src, "tags", Some("[a, b]")).unwrap();
+        let out =
+            apply_property(src, &crate::parser::parse_doc(src), "tags", Some("[a, b]")).unwrap();
         assert_eq!(out, "---\ntags: [a, b]\nk: v\n---\n");
     }
 
     #[test]
     fn apply_property_creates_frontmatter_block() {
         let src = "正文。\n";
-        let out = apply_property(src, "type", Some("source")).unwrap();
+        let out =
+            apply_property(src, &crate::parser::parse_doc(src), "type", Some("source")).unwrap();
         assert_eq!(out, "---\ntype: source\n---\n正文。\n");
     }
 
@@ -1611,17 +1619,23 @@ mod tests {
     fn apply_property_rejects_unsupported_and_broken() {
         let src = "---\ntitle: &t x\n---\n";
         assert_eq!(
-            apply_property(src, "title", Some("y")).unwrap_err().code(),
+            apply_property(src, &crate::parser::parse_doc(src), "title", Some("y"))
+                .unwrap_err()
+                .code(),
             "INVALID_FRONTMATTER"
         );
         let src = "---\nk: [a\n---\n";
         assert_eq!(
-            apply_property(src, "k", Some("y")).unwrap_err().code(),
+            apply_property(src, &crate::parser::parse_doc(src), "k", Some("y"))
+                .unwrap_err()
+                .code(),
             "INVALID_FRONTMATTER"
         );
         let src = "---\nk: v\n"; // 未闭合
         assert_eq!(
-            apply_property(src, "k", Some("y")).unwrap_err().code(),
+            apply_property(src, &crate::parser::parse_doc(src), "k", Some("y"))
+                .unwrap_err()
+                .code(),
             "INVALID_FRONTMATTER"
         );
     }

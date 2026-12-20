@@ -1503,7 +1503,8 @@ impl Session {
                 (Some(text), normalized)
             }
         };
-        let new_text = crate::properties::apply_property(&doc.text, key, canonical.as_deref())?;
+        let new_text =
+            crate::properties::apply_property(&doc.text, &parsed, key, canonical.as_deref())?;
         if new_text == doc.text {
             // 幂等：目标已是该值（或删除缺失键）→ 不重写磁盘
             return Ok(PropertySetResult {
@@ -1556,7 +1557,7 @@ fn read_view_note(root: &str, view_path: &str) -> Result<(String, bool), CoreErr
         // `errors`（行集为空）而不是 `NOT_FOUND`——否则用户只会看到「视图不存在」，
         // 无从得知是 frontmatter 坏了。
         let parsed = crate::parser::parse_doc(&doc.text);
-        let fm = crate::properties::parse_doc_frontmatter(&doc.text);
+        let fm = crate::properties::parse_doc_frontmatter(&doc.text, &parsed);
         let fm_broken = parsed.frontmatter_error.is_some() || fm.error.is_some();
         let (iris_src, block_errors, _line) = crate::view::extract_iris_block(&doc.text);
         let has_iris = !iris_src.is_empty() || !block_errors.is_empty();
