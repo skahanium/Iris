@@ -56,6 +56,7 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
   const tree = parsedTree;
   const paragraphs: Array<{ from: number; to: number }> = [];
   const blockquotes: Array<{ from: number; to: number }> = [];
+  const listItems: Array<{ from: number; to: number }> = [];
   const codeBlocks: Array<[number, number]> = [];
   const inlineCode: Array<[number, number]> = [];
   if (tree) {
@@ -63,6 +64,7 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
       enter: (node) => {
         if (node.name === "Paragraph") paragraphs.push({ from: node.from, to: node.to });
         else if (node.name === "Blockquote") blockquotes.push({ from: node.from, to: node.to });
+        else if (node.name === "ListItem") listItems.push({ from: node.from, to: node.to });
         else if (node.name === "InlineCode") inlineCode.push([node.from, node.to]);
         else if (
           node.name === "FencedCode" ||
@@ -222,6 +224,20 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
       // 未闭合块级公式：按源码处理
       maskRange(chars, open.from, text.length);
     }
+  }
+
+  // A39 容器内 Math（列表缩进）：ListItem 里的段落以 `$$` 起止 → 块级公式
+  // （tree 的 Paragraph 已剥掉列表标记与续行缩进；顶层同形已由上一遍消费，故按重叠跳过）。
+  for (const p of paragraphs) {
+    if (!listItems.some((li) => li.from <= p.from && p.to <= li.to)) continue;
+    if (out.some((r) => r.from < p.to && p.from < r.to)) continue;
+    const seg = text.slice(p.from, p.to).trimEnd();
+    if (!seg.startsWith("$$") || !seg.endsWith("$$") || seg.length < 4) continue;
+    if (seg.startsWith("$$$")) continue;
+    const inner = seg.slice(2, seg.length - 2);
+    if (inner.includes("$$")) continue;
+    out.push({ kind: "math-block", from: p.from, to: p.from + seg.length, tex: inner.trim() });
+    maskRange(chars, p.from, p.from + seg.length);
   }
 
   // —— 第三遍：行内公式（按 comrak `handle_dollars` 的规则，v0.11.23）——

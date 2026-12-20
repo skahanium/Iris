@@ -3654,6 +3654,48 @@
         ],
         "diagnostics": []
       }
+    },
+    {
+      "name": "math-list-block",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "list_bullet",
+            "start_byte": 0,
+            "end_byte": 13,
+            "start_utf16": 0,
+            "end_utf16": 13,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "math",
+            "start_byte": 2,
+            "end_byte": 13,
+            "start_utf16": 2,
+            "end_utf16": 13,
+            "owner": 0,
+            "payload": {
+              "type": "math",
+              "display": true,
+              "closed": true
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "math",
+            "start_byte": 2,
+            "end_byte": 13,
+            "start_utf16": 2,
+            "end_utf16": 13
+          }
+        ],
+        "diagnostics": []
+      }
     }
   ]
 }

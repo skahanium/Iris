@@ -175,4 +175,11 @@ describe("longform 区间识别（M3 S3）", () => {
     // 顶层多行块不受影响（内容里的 `>` 是原文）
     expect(findLongformRanges("$$\n> x\n$$\n")[0]).toMatchObject({ tex: "> x" });
   });
-})
+
+  it("A39 容器内 Math：列表项里的多行 $$ 块判 math-block（ListItem 段落）", () => {
+    const rs = findLongformRanges("- $$\n  x\n  $$\n");
+    expect(rs).toHaveLength(1);
+    expect(rs[0]).toMatchObject({ kind: "math-block", from: 2, to: 13, tex: "x" });
+    expect(findLongformRanges("1. $$\n   x\n   $$\n")[0]).toMatchObject({ kind: "math-block", tex: "x" });
+  });
+});
