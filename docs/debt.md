@@ -19,7 +19,7 @@ review_when: 债务条目新增、闭合或判定时
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
-| A41 | **v0.11.23 后剩余非阻塞 Math 边界**：缩进 trailer `$$x$$⏎  ^abcde` 两侧不一致；容器内 fenced math 内核有 MathBlock、编辑器无 range；无管道表头单列表 / 脚注定义内 link-ref 等 Lezer 与 comrak 扩展差异；fenced math 在段落行后 + trailer 的 blockIds 徽记丢失 | `src/editor/longform.ts` / `blockIds.ts` / `dialect.ts`；`crates/iris-core/src/parser.rs` | **部分修 + 其余声明不做**：已修（v0.13.0 M6-3）——段落行后 fenced math + trailer 的 blockIds 徽记（blockScan math 判定合并）；已修（v0.13.1 复检）——容器内整行 `$$` 的开 / 闭 / 未闭合口径与掩码区判定（见 A39 锚点）。声明不做（spec §2.7.1「已知差异」）——只有前导管道、无尾随管道的单列表（Lezer 不识别，需改 grammar）；脚注定义内 link-ref 的两侧 IR 形状差异；容器内 math 吞掉后续围栏时的 IR 掩码 / owner 差异。复核点：M6-3 收口（[ADR-0058](decisions.md)） |
+| A41 | **v0.11.23 后剩余非阻塞 Math 边界**：缩进 trailer `$$x$$⏎  ^abcde` 两侧不一致；容器内 fenced math 内核有 MathBlock、编辑器无 range；无管道表头单列表 / 脚注定义内 link-ref 等 Lezer 与 comrak 扩展差异；fenced math 在段落行后 + trailer 的 blockIds 徽记丢失 | `src/editor/longform.ts` / `blockIds.ts` / `dialect.ts`；`crates/iris-core/src/parser.rs` | **部分修 + 其余声明不做**：已修（v0.13.0 M6-3）——段落行后 fenced math + trailer 的 blockIds 徽记（blockScan math 判定合并）；已修（v0.13.0 复检）——容器内整行 `$$` 的开 / 闭 / 未闭合口径与掩码区判定（见 A39 锚点）。声明不做（spec §2.7.1「已知差异」）——只有前导管道、无尾随管道的单列表（Lezer 不识别，需改 grammar）；脚注定义内 link-ref 的两侧 IR 形状差异；容器内 math 吞掉后续围栏时的 IR 掩码 / owner 差异。复核点：M6-3 收口（[ADR-0058](decisions.md)） |
 | A54 | **GFM 符合度无外部看守**：语料 expected 由内核自生成，发布门无 Markdown 检查（步数与顺序见 `AGENTS.md` 铁律 10） | [decisions.md](decisions.md) ADR-0051 | **延后（ADR-0051）**：固定夹具 + 注册表完备性 + 双侧 IR 对拍继续承担看守，外部 oracle 明确不引入；M6-3（v0.13.0）把已知差异清单写进 spec §2.7.1。触发：第二维护者 / GFM 升级争议；复核点：M6-3 收口（[ADR-0058](decisions.md)） |
 | A71 | **外部 URL 点击打开未兑现**：spec §2.7.1 写「可点」，v0.12.14 起内部目标可跳转、外部 URL 只悬停不打开（用户裁决：不引入系统 opener 能力） | `src/editor/linkDisplay.ts`（`linkActivationExtension`）；`docs/spec.md` §2.7.1 点击口径 | **延后（v0.12.14）**：理由——打开外部 URL 需要系统 opener 能力，与「核心零网络 / 能力只属于插件」的铁律 2 与 I5 决策耦合，需先定能力边界；代价收益——放弃一键打开外链的便利，换取不引入新的系统能力面；可观测触发——用户明确要求打开外链，或插件能力面（I5）落地；复核点——M5.5 收口（v0.12.20）复核，仍延后 |
 | A74 | **文首 / 文末空行只能单向前推**：块分隔光标守卫（v0.12.16）在文首空行上只能把光标推向前进方向、文末空行只能推向后退方向，于是「文首按 ←」「文末按 →」成为无操作 | `src/editor/blockGapCaret.ts`（`gapTarget`）；`src/editor/typography.ts` | **延后（v0.12.16）**：理由——零高行没有可停靠的落点，推向另一侧是唯一自洽的选择；代价收益——到头时该方向键不移动（与「文档开头 / 结尾」的心智一致）；可观测触发——用户要求在文首 / 文末空行上停靠编辑；复核点——M5.5 收口（v0.12.20）复核，仍延后 |
@@ -29,7 +29,7 @@ review_when: 债务条目新增、闭合或判定时
 | A79 | **`_www.a.com` 自动链接两侧分叉**：comrak 认（GFM 允许 `*_~([` 前缀），lezer 因 `\w` 含下划线不认 | `src/editor/markdownParser.ts`；`crates/iris-core/src/parser.rs`（autolink 开） | **不做（v0.13.0 M6-3 判定）**：`_www.` 自动链接已写进 spec §2.7.1「已知差异」，编辑器按原文呈现、导出以 Pandoc / Typst 为准；不再作为开放缺陷。复核点：下一次 GFM 符合度复核 |
 | A80 | **实体判据编辑器比 comrak 宽**：`&notanentity;` 被 lezer 包成 `Entity`，comrak 视为字面文本 | `src/editor/htmlEntities.ts`；`src/editor/markdownParser.ts` | **不做（v0.13.0 M6-3 判定）**：实体判据已写进 spec §2.7.1「已知差异」，编辑器按原文呈现、导出以 Pandoc / Typst 为准；不再作为开放缺陷。复核点：下一次 GFM 符合度复核 |
 | A81 | **引用块 / 列表内表格编辑器无组件**：GFM 允许容器内表格，编辑器只渲染顶层表格 | `src/editor/dialect.ts`（顶层判定）；`src/editor/tableView.ts` | **不做（v0.13.0 M6-3 判定）**：容器内表格已写进 spec §2.7.1「已知差异」，编辑器按原文呈现、导出以 Pandoc / Typst 为准；不再作为开放缺陷。复核点：下一次 GFM 符合度复核 |
-| A82 | **列表项末行 trailer 的 block_id 两侧不一致**：编辑器 `pushItemSegment` 用 `findTerminalId` 取段末行 ID，列表项内单独一行 `  ^abcde` 也算；内核列表项只认行内 ID（`- a ^abcde` 有、`- a` 后续行 `  ^abcde` 无） | `src/editor/blockScan.ts::pushItemSegment`；`crates/iris-core/src/parser.rs`（visit_item / find_inline_id） | **登记（v0.13.1 复检发现，先于 M6-3 存在）**：理由——改列表项 ID 语义会动 blockIds 仲裁与既有语料，超出本轮复检范围；可观测触发——用户在列表项末行写 `^id` 时徽记与内核块表不一致，或双语料新增该样本；复核点：M6-4 / M6-5（v0.13.1） |
+| A82 | **列表项末行 trailer 的 block_id 两侧不一致**：编辑器 `pushItemSegment` 用 `findTerminalId` 取段末行 ID，列表项内单独一行 `  ^abcde` 也算；内核列表项只认行内 ID（`- a ^abcde` 有、`- a` 后续行 `  ^abcde` 无） | `src/editor/blockScan.ts::pushItemSegment`；`crates/iris-core/src/parser.rs`（visit_item / find_inline_id） | **登记（v0.13.0 复检发现，先于 M6-3 存在）**：理由——改列表项 ID 语义会动 blockIds 仲裁与既有语料，超出本轮复检范围；可观测触发——用户在列表项末行写 `^id` 时徽记与内核块表不一致，或双语料新增该样本；复核点：M6-4 / M6-5（v0.13.1） |
 
 
 ## B 类 · 文档漂移型（开放 8 项）
@@ -91,8 +91,7 @@ review_when: 债务条目新增、闭合或判定时
 
 ## 已了结条目（编号锚点，细节见 git 历史）
 
-- **已修 · v0.13.0**：A40、A73
-- **已修 · v0.13.1**：A39（v0.13.0 起分批修，v0.13.1 复检 150 例双侧对拍归零）
+- **已修 · v0.13.0**：A39（分批修 + 复检 150 例双侧对拍归零）、A40、A73
 > 以下编号已了结，只留编号锚点：`docs/` 与源码注释里仍有按编号的引用，删号会打断它们。细节（证据、修复内容、实测数字）在 git 历史（`git log -S` / `git show`）。
 
 - **已修 · v0.11.13**：A0

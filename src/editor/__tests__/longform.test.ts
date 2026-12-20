@@ -194,7 +194,7 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(findLongformRanges("> $$\n> x\n> $$\n")[0]).toMatchObject({ kind: "math-block", from: 2, to: 13 });
   });
 
-  it("v0.13.1 复检：容器内整行 $$ 的开/闭/未闭合与掩码区（comrak 实测口径）", () => {
+  it("v0.13.0 复检：容器内整行 $$ 的开/闭/未闭合与掩码区（comrak 实测口径）", () => {
     const shape = (src: string) =>
       findLongformRanges(src).map((r) => [r.kind, r.from, r.to, "closed" in r ? (r.closed ?? true) : null]);
     // 引用块围栏里的 `$$` 行不是公式（旧实现按裸文本扫，会误报一个 closed:false）
