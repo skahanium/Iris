@@ -6,7 +6,7 @@ review_when: 契约条款增删改时（在 spec-history.md 登记）
 
 # 设计规约：数据与交互契约
 
-> v0.50 · 2026-12-13 · 状态：冻结
+> v0.51 · 2026-12-20 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -500,6 +500,7 @@ columns: [title, authors, year, rating, status]
 | 规模 | vault | 2 万篇 / 500MB |
 | 资源 | 常驻内存（2k 笔记） | < 600MB |
 | 资源 | `.iris/` 索引体积 | **按语料形状分档**：**≥ 10 KB/篇（长文库）< ×3.0** · **1–10 KB/篇（常规笔记库）< ×3.5** · **< 1 KB/篇（碎片 / 卡片库）< ×6.5**。**口径**：主库逻辑字节，**不含 WAL**；文本与索引均按文件逻辑字节求和，不得把 `du` 的分配块体积当作文本体积。**驱动项是「字节 / 篇」**（每篇的 `documents` / `properties` / `links` / `note_ref_links` 固定开销摊在多短的文档上），**不是链接密度**（`xtask gen-vault` 的 sparse / dense 两档实测相差不到 0.05）。**小库不适用 ratio**：固定开销（schema + FTS5 表）约 300KB，库小于约 1MB 文本时它主导，小库改看绝对体积。**WAL 不计入**：瞬态，自动检查点搬回主库后即无用，`rebuild` 末尾 `wal_checkpoint(TRUNCATE)`。残余：保存路径不截断 WAL，`benches/m0` 语料连续保存后 `.iris/` 合计可达主库的 2.2 倍（见 [debt.md](debt.md)） |
+| 结构 | 单文档解析次数 | 一次 open、save、export 对同一文档解析原文不超过 1 次（`parse_stats().parse_doc_calls` 增量）。反例：同一次导出对同一源文档解析两次 |
 
 ### 4.2 目标线（记录趋势，不判缺陷、不阻断发布）
 
