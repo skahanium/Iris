@@ -47,12 +47,7 @@ import {
   SIDEBAR_MIN,
 } from "./shell/breakpoints";
 import { AlertIcon, FolderIcon } from "./shell/icons";
-import {
-  loadRecentVaults,
-  recentLabel,
-  rememberVault,
-  type RecentVault,
-} from "./shell/recentVaults";
+import { recentLabel, rememberVault } from "./shell/recentVaults";
 import { PropertiesPanel } from "./shell/PropertiesPanel";
 import { usePropertiesPanel } from "./shell/usePropertiesPanel";
 import type { PropValue } from "./shell/properties";
@@ -68,6 +63,9 @@ import { Resizer } from "./shell/Resizer";
 import { motionMs } from "./shell/motion";
 import { useMediaQuery } from "./shell/useMediaQuery";
 import { useDocSession, type DocSession } from "./shell/useDocumentSession";
+import { useDocumentState } from "./shell/useDocumentState";
+import { usePanelState } from "./shell/usePanelState";
+import { useViewState } from "./shell/useViewState";
 import { usePanelQueries } from "./shell/usePanelQueries";
 import { loadNumberPref, saveNumberPref } from "./shell/prefs";
 import type { FileEntry } from "./ipc/bindings/FileEntry";
@@ -83,11 +81,7 @@ import {
   hasTableTarget,
   type TableAction,
 } from "./editor/tableViews";
-import {
-  SaveCoordinator,
-  saveBeforeClose,
-  type DocStatus,
-} from "./editor/autosave";
+import { SaveCoordinator, saveBeforeClose } from "./editor/autosave";
 import { errorText } from "./shared/errorText";
 import { bindShortcuts } from "./shell/keymap";
 import { flushBeforeNavigate } from "./shell/navigation";
@@ -132,7 +126,6 @@ import type { VaultInfo } from "./ipc/bindings/VaultInfo";
 import type { ScanWarning } from "./ipc/bindings/ScanWarning";
 import type { SearchHit } from "./ipc/bindings/SearchHit";
 import type { RenameResult } from "./ipc/bindings/RenameResult";
-import type { LinkView } from "./editor/linkViews";
 import { EditorView } from "@codemirror/view";
 import styles from "./App.module.css";
 
@@ -174,23 +167,28 @@ export default function App() {
   const [paletteUnavailable, setPaletteUnavailable] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [panelMounted, setPanelMounted] = useState(false);
-  const [panelClosing, setPanelClosing] = useState(false);
-  const [panelTab, setPanelTab] = useState<PanelTab>("backlinks");
-  const [danglingRaws, setDanglingRaws] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [linkViewMap, setLinkViewMap] = useState<ReadonlyMap<string, LinkView>>(
-    () => new Map(),
-  );
-  const [missingAssetMap, setMissingAssetMap] = useState<ReadonlyMap<string, string>>(
-    () => new Map(),
-  );
-  const [invalidLinkMap, setInvalidLinkMap] = useState<ReadonlyMap<string, string>>(
-    () => new Map(),
-  );
-  const [preserveRaw, setPreserveRaw] = useState(false);
+  const {
+    panelOpen,
+    setPanelOpen,
+    panelMounted,
+    setPanelMounted,
+    panelClosing,
+    setPanelClosing,
+    panelTab,
+    setPanelTab,
+    danglingRaws,
+    setDanglingRaws,
+    linkViewMap,
+    setLinkViewMap,
+    missingAssetMap,
+    setMissingAssetMap,
+    invalidLinkMap,
+    setInvalidLinkMap,
+    preserveRaw,
+    setPreserveRaw,
+    propertyWriting,
+    setPropertyWriting,
+  } = usePanelState();
   const [fileEntries, setFileEntries] = useState<FileEntry[]>([]);
   const [fileFolders, setFileFolders] = useState<string[]>([]);
   const [fileWarnings, setFileWarnings] = useState<ScanWarning[]>([]);
@@ -211,9 +209,6 @@ export default function App() {
   const narrowRef = useRef(narrow);
   narrowRef.current = narrow;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [openTabs, setOpenTabs] = useState<DocTab[]>([]);
-  const openTabsRef = useRef<DocTab[]>([]);
-  openTabsRef.current = openTabs;
   const [toastText, setToastText] = useState<string | null>(null);
   const [toastKind, setToastKind] = useState<ToastKind>("info");
   const [toastLeaving, setToastLeaving] = useState(false);
@@ -230,28 +225,52 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
-  const [vault, setVault] = useState<VaultInfo | null>(null);
-  /** 最近打开的库（应用级缓存）：首次启动空态的入口。 */
-  const [recentVaults, setRecentVaults] = useState<RecentVault[]>(() =>
-    loadRecentVaults(),
-  );
-  const [selected, setSelected] = useState<string | null>(null);
-  const [viewPaths, setViewPaths] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [viewItems, setViewItems] = useState<
-    { path: string; name: string; layout: "table" | "board" }[]
-  >([]);
-  const [viewRefresh, setViewRefresh] = useState(0);
-  const [editorText, setEditorText] = useState("");
-  // v0.12.12 / A69：权威文本替换令牌。`editorText` 只在权威替换时推进；普通打字
-  // 不碰它（权威是编辑器缓冲），所以光看 text 等值无法区分「缓冲被改脏」。
-  const [docRevision, setDocRevision] = useState(0);
-  const [editorFocus, setEditorFocus] = useState(false);
-  const [sourceMode, setSourceMode] = useState(false);
-  const [focusMode, setFocusMode] = useState(false);
-  const [docStatus, setDocStatus] = useState<DocStatus | null>(null);
-  const [conflictPath, setConflictPath] = useState<string | null>(null);
+  const {
+    vault,
+    setVault,
+    recentVaults,
+    setRecentVaults,
+    selected,
+    setSelected,
+    openTabs,
+    setOpenTabs,
+    editorText,
+    setEditorText,
+    docRevision,
+    setDocRevision,
+    editorFocus,
+    setEditorFocus,
+    sourceMode,
+    setSourceMode,
+    focusMode,
+    setFocusMode,
+    docStatus,
+    setDocStatus,
+    conflictPath,
+    setConflictPath,
+    missingPath,
+    setMissingPath,
+    navLock,
+    setNavLock,
+  } = useDocumentState();
+  const {
+    viewPaths,
+    setViewPaths,
+    viewItems,
+    setViewItems,
+    viewRefresh,
+    setViewRefresh,
+    viewSourceMode,
+    setViewSourceMode,
+    viewUndo,
+    setViewUndo,
+    viewFolderDialog,
+    setViewFolderDialog,
+    relocateDialog,
+    setRelocateDialog,
+  } = useViewState();
+  const openTabsRef = useRef<DocTab[]>([]);
+  openTabsRef.current = openTabs;
   // v0.11.19（ADR-0038）：QuickOpen + SearchPanel 收敛为单一统一搜索浮层；
   // anchor="content" 是 ⌘⇧F 别名（锚定内容分区）。
   const [unifiedOpen, setUnifiedOpen] = useState(false);
@@ -259,20 +278,6 @@ export default function App() {
   const recentRef = useRef<string[]>([]);
   const [indexInfo, setIndexInfo] = useState<IndexStatus | null>(null);
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
-  const [missingPath, setMissingPath] = useState<string | null>(null);
-  const [navLock, setNavLock] = useState<"idle" | "opening" | "selecting" | "reloading">("idle");
-  // 属性写回期间锁编辑器：写前 ensureSaved、写后 attachDoc；若异步窗口内继续
-  // 输入，attachDoc 会覆盖未保存字节（spec §3.1 活动缓冲自写）。
-  const [propertyWriting, setPropertyWriting] = useState(false);
-  /** 新建视图缺少落点时的选择弹窗（v0.10.2）：此前只弹一句 toast 就结束。 */
-  const [viewFolderDialog, setViewFolderDialog] = useState<{ error: string | null } | null>(
-    null,
-  );
-  const [relocateDialog, setRelocateDialog] = useState<{
-    mode: "rename" | "move";
-    path: string;
-    error: string | null;
-  } | null>(null);
   const [exportOpen, setExportOpen] = useState<{
     doc: string;
     format: "docx" | "pdf";
@@ -293,7 +298,7 @@ export default function App() {
   const commitEditorText = useCallback((next: string) => {
     setEditorText(next);
     setDocRevision((revision) => revision + 1);
-  }, []);
+  }, [setDocRevision, setEditorText]);
   // v0.12.12 / B5：大纲偏移 store（按 App 实例；选区变化只通知 BacklinksPanel，不重渲染 App）。
   const outlineOffsetRef = useRef<OutlineOffsetStore | null>(null);
   if (outlineOffsetRef.current === null) outlineOffsetRef.current = createOutlineOffsetStore();
@@ -416,12 +421,12 @@ export default function App() {
         );
       })
       .catch(() => undefined);
-  }, []);
+  }, [setViewItems, setViewPaths]);
   const refreshViewsRef = useRef(refreshViews);
   refreshViewsRef.current = refreshViews;
   const bumpViewRefresh = useCallback(() => {
     setViewRefresh((n) => n + 1);
-  }, []);
+  }, [setViewRefresh]);
 
   // 批量事件合并（v0.4.1）：内核在批量变更时仍逐文件发 doc.changed（外壳的外部修改
   // 检测依赖 relPath），但重查询必须合并——否则 N 个文件会打出约 5N 次 IPC，其中含
@@ -524,7 +529,7 @@ export default function App() {
     });
     danglingSchedulerRef.current = scheduler;
     return scheduler;
-  }, []);
+  }, [setDanglingRaws, setInvalidLinkMap, setLinkViewMap, setMissingAssetMap, setPreserveRaw]);
 
   const refreshDanglingLinks = useCallback(async () => {
     const doc = docSession.ref.current?.path ?? null;
@@ -540,7 +545,7 @@ export default function App() {
     }
     // 单飞 + 尾随合并、切档旧轮丢弃、并行查询与嵌入并发都在 scheduler 内（有单测）。
     scheduler.request(doc);
-  }, [getDanglingScheduler]);
+  }, [getDanglingScheduler, setDanglingRaws, setInvalidLinkMap, setLinkViewMap, setMissingAssetMap, setPreserveRaw]);
   const refreshDanglingLinksRef = useRef(refreshDanglingLinks);
   refreshDanglingLinksRef.current = refreshDanglingLinks;
 
@@ -582,10 +587,9 @@ export default function App() {
   );
   const selectedReadOnly = selected ? readOnlyPaths.has(selected) : false;
   const selectedIsView = selected !== null && viewPaths.has(selected);
-  const [viewSourceMode, setViewSourceMode] = useState(false);
   useEffect(() => {
     setViewSourceMode(false);
-  }, [selected]);
+  }, [selected, setViewSourceMode]);
 
   // 顶部文档头已移除：文档状态统一在底部状态栏展示。
   const saveStateText = missingPath
@@ -863,7 +867,7 @@ export default function App() {
     return () => {
       for (const u of unlisteners) void u.then((f) => f()).catch(() => undefined);
     };
-  }, []);
+  }, [setConflictPath, setDocStatus, setMissingPath, setToast, setVault]);
 
   const ensureSaved = useCallback(async (): Promise<boolean> => {
     const coordinator = docSession.ref.current?.coordinator;
@@ -874,13 +878,13 @@ export default function App() {
       return false;
     }
     return true;
-  }, []);
+  }, [setToast]);
 
   const editViewSource = useCallback(() => {
     setViewSourceMode(true);
     setEditorFocus(true);
     if (testRef.current?.hook) void testMarker("view_source_mode", { mode: "edit" });
-  }, []);
+  }, [setEditorFocus, setViewSourceMode]);
 
   const returnToView = useCallback(async () => {
     if (!(await ensureSaved())) return;
@@ -890,7 +894,7 @@ export default function App() {
     commitEditorText(latest);
     setViewSourceMode(false);
     if (testRef.current?.hook) void testMarker("view_source_mode", { mode: "view" });
-  }, [ensureSaved, commitEditorText, editorText]);
+  }, [ensureSaved, commitEditorText, editorText, setViewSourceMode]);
 
   const currentBlock = useCallback(async () => {
     const path = (docSession.ref.current?.path ?? null);
@@ -922,7 +926,7 @@ export default function App() {
       }
       return null;
     }
-  }, []);
+  }, [setToast]);
 
   const openVaultPath = useCallback(
     async (picked: string, flush = true): Promise<boolean> => {
@@ -972,7 +976,7 @@ export default function App() {
         if (navLockRef.current !== "idle") setNav("idle");
       }
     },
-    [confirmDiscard],
+    [confirmDiscard, setConflictPath, setDocStatus, setMissingPath, setNav, setOpenTabs, setRecentVaults, setSelected, setToast, setVault, setViewPaths],
   );
 
   const openVault = useCallback(async () => {
@@ -987,7 +991,7 @@ export default function App() {
     } finally {
       vaultPickerOpenRef.current = false;
     }
-  }, [openVaultPath]);
+  }, [openVaultPath, setToast]);
 
   menuActionsRef.current.openVault = () => {
     if (imeGraceActive() || navLockRef.current !== "idle") return;
@@ -1056,7 +1060,7 @@ export default function App() {
       setConflictPath(null);
       setMissingPath(null);
     },
-    [commitEditorText],
+    [commitEditorText, setConflictPath, setDocStatus, setEditorFocus, setMissingPath, setOpenTabs, setSelected, setViewSourceMode],
   );
 
   const remapOpenPath = useCallback((oldPath: string, newPath: string) => {
@@ -1067,7 +1071,7 @@ export default function App() {
       return next;
     });
     recentRef.current = recentRef.current.map((p) => (p === oldPath ? newPath : p));
-  }, []);
+  }, [setOpenTabs]);
 
   const refreshAfterRelocate = useCallback(() => {
     void refreshFilesRef.current();
@@ -1076,7 +1080,7 @@ export default function App() {
       .catch(() => undefined);
     refreshIndexRef.current();
     void indexErrors().then(setParseErrors).catch(() => undefined);
-  }, []);
+  }, [setVault]);
 
   /** 活动文档被移动或改链后：readDoc → attachDoc 重挂（spec §3.1）。 */
   const reattachIfNeeded = useCallback(
@@ -1107,7 +1111,7 @@ export default function App() {
         setToast(errorText(e), "error");
       }
     },
-    [attachDoc],
+    [attachDoc, setToast],
   );
 
   const retryRewriteRef = useRef<(oldPath: string, newPath: string) => Promise<void>>(
@@ -1159,7 +1163,7 @@ export default function App() {
         }
       }
     },
-    [reattachIfNeeded, refreshAfterRelocate],
+    [reattachIfNeeded, refreshAfterRelocate, setToast],
   );
   retryRewriteRef.current = retryRewrite;
 
@@ -1190,7 +1194,7 @@ export default function App() {
         setToast(`已${verb}为 ${result.path}（改链 ${result.rewritten.length} 篇）`);
       }
     },
-    [remapOpenPath, reattachIfNeeded, refreshAfterRelocate, retryRewrite],
+    [remapOpenPath, reattachIfNeeded, refreshAfterRelocate, retryRewrite, setToast],
   );
 
   const openRelocateDialog = useCallback(
@@ -1201,7 +1205,7 @@ export default function App() {
       }
       setRelocateDialog({ mode, path, error: null });
     },
-    [],
+    [setRelocateDialog, setToast],
   );
 
   const submitRelocate = useCallback(
@@ -1233,7 +1237,7 @@ export default function App() {
         return false;
       }
     },
-    [applyRelocate, ensureSaved, relocateDialog],
+    [applyRelocate, ensureSaved, relocateDialog, setRelocateDialog],
   );
 
   const freezeCurrentBlock = useCallback(async () => {
@@ -1266,7 +1270,7 @@ export default function App() {
     } catch (e: unknown) {
       setToast(errorText(e), "error");
     }
-  }, [attachDoc, currentBlock, ensureSaved]);
+  }, [attachDoc, currentBlock, ensureSaved, setToast]);
 
   // 属性写回（spec §3.1 自写协议）：冲刷 → 写 → 重挂缓冲；错误 toast 不吞
   const syncPropertyWrite = useCallback(
@@ -1309,7 +1313,7 @@ export default function App() {
         setPropertyWriting(false);
       }
     },
-    [attachDoc, ensureSaved],
+    [attachDoc, ensureSaved, setPropertyWriting, setToast],
   );
   const properties = usePropertiesPanel({
     doc: selected,
@@ -1336,14 +1340,7 @@ export default function App() {
         void propertiesRef.current.undoLast();
       },
     });
-  }, [properties.undo]);
-
-  // 视图写回的单步撤销槽位（spec §3.3：单元格与看板拖拽写后必须提供撤销提示）。
-  const [viewUndo, setViewUndo] = useState<{
-    doc: string;
-    key: string;
-    previous: PropValue | null;
-  } | null>(null);
+  }, [properties.undo, setToast]);
 
   // S5 单元格/看板写回：同一 property.set 活动缓冲协议（syncPropertyWrite）。
   const commitViewCell = useCallback(
@@ -1365,7 +1362,7 @@ export default function App() {
         return false; // 错误 toast 已由 syncPropertyWrite 弹出
       }
     },
-    [syncPropertyWrite, bumpViewRefresh],
+    [syncPropertyWrite, bumpViewRefresh, setViewUndo],
   );
 
   // 视图单步撤销 toast（与属性面板同一语言）。
@@ -1384,7 +1381,7 @@ export default function App() {
         });
       },
     });
-  }, [viewUndo, syncPropertyWrite, bumpViewRefresh]);
+  }, [viewUndo, syncPropertyWrite, bumpViewRefresh, setToast, setViewUndo]);
 
   // S5 行创建：view.addRow → 刷新行集与文件清单。
 
@@ -1453,7 +1450,7 @@ export default function App() {
         }
       }
     },
-    [currentBlock],
+    [currentBlock, setToast],
   );
 
   const startLinkInsert = useCallback(() => {
@@ -1467,7 +1464,7 @@ export default function App() {
     if (testRef.current?.hook) {
       void testMarker("link_insert_started", { doc: path });
     }
-  }, []);
+  }, [setToast]);
 
   const selectDoc = useCallback(
     async (relPath: string, focus = false): Promise<boolean> => {
@@ -1525,7 +1522,7 @@ export default function App() {
      * 重跑 → cleanup 把 `cancelled` 置真，而新 run 被 testStartedRef 挡掉，
      * 于是 `doc_opened` marker **永远不会发出**（S3.5 期间实测确认）。
      */
-    [attachDoc, confirmDiscard],
+    [attachDoc, confirmDiscard, setNav, setToast],
   );
 
   const openBacklink = useCallback(
@@ -1569,7 +1566,7 @@ export default function App() {
       }
       if (offset === null) setToast("来源块已不存在，已打开来源文档");
     },
-    [locatePending, selectDoc],
+    [locatePending, selectDoc, setToast],
   );
 
   // v0.12.14 / A50：⌘/Ctrl+点击或聚焦回车跳内部链接目标；外部 URL 不动作（不引入 opener 能力）。
@@ -1640,7 +1637,7 @@ export default function App() {
         });
       }
     },
-    [locatePending, selectDoc],
+    [locatePending, selectDoc, setToast],
   );
 
   const toggleBacklinks = useCallback(async () => {
@@ -1678,7 +1675,7 @@ export default function App() {
     } catch (e: unknown) {
       setToast(errorText(e), "error");
     }
-  }, []);
+  }, [setPanelOpen, setPanelTab, setToast]);
 
   const addViewRow = useCallback(async () => {
     if (!selected) return;
@@ -1711,7 +1708,7 @@ export default function App() {
       setToast(errorText(e), "error");
       setToastAction(null);
     }
-  }, [selected, bumpViewRefresh, selectDoc]);
+  }, [selected, bumpViewRefresh, selectDoc, setToast]);
 
   const handleSelectionChange = useCallback(
     (offset: number) => {
@@ -2008,7 +2005,7 @@ export default function App() {
     offsetTimerRef.current = null;
     currentBlockTimerRef.current = null;
     void refreshDanglingLinks();
-  }, [selected, refreshDanglingLinks, outlineOffsetStore]);
+  }, [selected, refreshDanglingLinks, outlineOffsetStore, setDanglingRaws, setInvalidLinkMap, setLinkViewMap, setMissingAssetMap, setPreserveRaw]);
 
   // 打开 vault 后立即刷文件清单（S5）；后续由 docs/doc 事件驱动。
   useEffect(() => {
@@ -2024,7 +2021,7 @@ export default function App() {
     setDocStatus(null);
     setConflictPath(null);
     setMissingPath(null);
-  }, []);
+  }, [setConflictPath, setDocStatus, setMissingPath, setSelected]);
 
   /**
    * 关闭标签后调用：默认名 + 磁盘实质空白的文档直接物理删除（v0.12.16，spec §3.2）。
@@ -2047,7 +2044,7 @@ export default function App() {
       }
       return true;
     },
-    [],
+    [setVault],
   );
 
   const closeTab = useCallback(
@@ -2092,7 +2089,7 @@ export default function App() {
       if (!result.next) closeDoc();
       void discardBlank(relPath);
     },
-    [closeDoc, confirmDiscard, discardBlank, missingPath, selectDoc],
+    [closeDoc, confirmDiscard, discardBlank, missingPath, selectDoc, setOpenTabs, setToast],
   );
 
   menuActionsRef.current.closeTab = () => {
@@ -2164,7 +2161,7 @@ export default function App() {
     } finally {
       if (seq === navSeqRef.current) setNav("idle");
     }
-  }, [vault, selected, attachDoc, confirmDiscard]);
+  }, [vault, selected, attachDoc, confirmDiscard, setNav, setToast, setVault]);
 
   /**
    * 新建视图（v0.9.0）：落点由调用方给定，不再硬编码 `folder: "library"`。
@@ -2203,7 +2200,7 @@ export default function App() {
         return null;
       }
     },
-    [selected, selectDoc],
+    [selected, selectDoc, setToast, setViewFolderDialog],
   );
 
   const reloadFromDisk = useCallback(
@@ -2263,7 +2260,7 @@ export default function App() {
         if (seq === navSeqRef.current) setNav("idle");
       }
     },
-    [confirmDiscard, missingPath, attachDoc],
+    [confirmDiscard, missingPath, attachDoc, setConflictPath, setMissingPath, setNav, setToast],
   );
 
   const overwrite = useCallback(async () => {
@@ -2291,7 +2288,7 @@ export default function App() {
       }
       // 保留冲突对话框，用户仍可选另存副本
     }
-  }, [selected]);
+  }, [selected, setConflictPath, setToast]);
 
   const saveAsCopy = useCallback(async () => {
     if (!selected || !docSession.ref.current?.coordinator || !vault) return;
@@ -2332,7 +2329,7 @@ export default function App() {
     } catch (e: unknown) {
       setToast(errorText(e), "error");
     }
-  }, [selected, vault, attachDoc]);
+  }, [selected, vault, attachDoc, setToast, setVault]);
 
   const handleEditorChange = useCallback((text: string, composing: boolean) => {
     if (navLockRef.current !== "idle") return;
@@ -2371,7 +2368,7 @@ export default function App() {
     setUnifiedAnchor(anchor);
     setUnifiedOpen(true);
     if (testRef.current?.hook) void testMarker("search_opened");
-  }, []);
+  }, [setToast]);
 
   const closeSearch = useCallback(() => {
     setUnifiedOpen(false);
@@ -2406,7 +2403,7 @@ export default function App() {
     }
     setUnifiedOpen(false);
     setPaletteOpen(true);
-  }, []);
+  }, [setToast]);
 
   // app.openSettings 是宿主 UI 意图；设置面板由外壳渲染（无 vault 亦可开）。
   const openSettings = useCallback(async () => {
@@ -2427,7 +2424,7 @@ export default function App() {
     } catch (e: unknown) {
       setToast(errorText(e), "error");
     }
-  }, [selected]);
+  }, [selected, setToast]);
 
   // 改一项即写 prefs + 即时生效；写失败提示并回退默认（spec §3.5）。
   const updateAppearance = useCallback((patch: Partial<Appearance>) => {
@@ -2445,7 +2442,7 @@ export default function App() {
     setAppearance(next);
     setAppearanceError(null);
     if (testRef.current?.hook) void testMarker("settings_changed", next);
-  }, []);
+  }, [setToast]);
 
   const runCommand = async (id: string) => {
     setPaletteOpen(false);
@@ -2769,7 +2766,7 @@ export default function App() {
       clearTimeout(fade);
       clearTimeout(clear);
     };
-  }, [toastText, toastAction]);
+  }, [toastText, toastAction, setToast]);
 
   const docTitles = useMemo(() => {
     const map: Record<string, string> = {};
@@ -2826,7 +2823,7 @@ export default function App() {
     if (testRef.current?.hook) {
       void testMarker("panel_toggled", { open: false, reason: "narrow" });
     }
-  }, [narrow]);
+  }, [narrow, setPanelOpen]);
 
   // ≤520px：侧栏自动收起（此前只有右栏会，窄屏下用户必须手动收左栏）。
   // 收起后仍可用顶栏按钮手动展开——这里只在进入紧凑档时收一次，不锁死。
@@ -2854,7 +2851,7 @@ export default function App() {
       setPanelClosing(false);
     }, motionMs("--dur-exit")); // v0.6.0 S3：不再写死 160
     return () => clearTimeout(timer);
-  }, [panelOpen, panelMounted]);
+  }, [panelOpen, panelMounted, setPanelClosing, setPanelMounted]);
 
   useEffect(() => {
     if (!testRef.current?.hook) return;
@@ -2994,7 +2991,7 @@ export default function App() {
       })();
     });
     // 同上：稳定引用，仅为消掉 exhaustive-deps 警告。
-  }, [docSession.ref, setToast]);
+  }, [docSession.ref, setToast, setVault]);
   const onTestMarkerFromTree = useCallback(
     (step: string, data?: Record<string, unknown>) => {
       if (testRef.current?.hook) void testMarker(step, data);
