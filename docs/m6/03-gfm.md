@@ -23,7 +23,8 @@ review_when: M6-3 收口时（验收通过并写入结论归宿后删除）
 - 已完成：A73（mermaid 前缀统一 + 语料）、A40（行内代码掩码取树 InlineCode 区间）、A39 部分（跨行行内 Math 段内跨行 + 语料 math-multiline-inline）、A77–A81 声明（spec §2.7.1 已知差异）、A54（已知差异清单）、C48。
 - 已完成（续）：A39 容器内 Math 的引用块多行形态（math-block + tex 剥 `>` 前缀 + 语料 math-blockquote-block）。
 - 已完成（续）：A39 列表项内多行 $$ 块（ListItem 段落 → math-block，语料 math-list-block）。
-- 未完成（留债）：A39 无前缀 `> $$` 续行的 closed:false 形态；A41（剩余 Math 边界）。
+- 已完成（续）：A39 顶层未闭合 display Math（closed:false 建模；语料 math-unclosed-block）。
+- 未完成（留债）：A39 无前缀 `> $$` 续行的两个 closed:false 记号形态；A41（剩余 Math 边界）。
 
 ## 2. 现状（开工时核验）
 

@@ -14,9 +14,9 @@ import { inlineCodeRanges } from "./dialect";
 // 文件是真相：这里只做识别，不改任何文档字节。
 
 export type LongformRange =
-  | { kind: "math-inline"; from: number; to: number; tex: string }
-  | { kind: "math-display"; from: number; to: number; tex: string }
-  | { kind: "math-block"; from: number; to: number; tex: string }
+  | { kind: "math-inline"; from: number; to: number; tex: string; closed?: boolean }
+  | { kind: "math-display"; from: number; to: number; tex: string; closed?: boolean }
+  | { kind: "math-block"; from: number; to: number; tex: string; closed?: boolean }
   | { kind: "mermaid"; from: number; to: number; source: string };
 
 /** 等长掩码：把 [start,end) 换成空格（保留换行），偏移不漂移。 */
@@ -145,6 +145,7 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
     for (const [from, to] of inlineCodeRanges(chars.join(""))) maskRange(chars, from, to);
   }
 
+  let unclosedMath: LongformRange | null = null;
   // —— 第二遍：块级/行内展示公式（掩码文本上定位，回原文取 tex）——
   const masked1 = chars.join("");
   {
@@ -221,8 +222,19 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
       lineStart += line.length + 1;
     }
     if (open) {
-      // 未闭合块级公式：按源码处理
+      // 未闭合块级公式：按源码处理（A39：IR 发 closed:false 的 Math，装饰层跳过它）。
+      // 候选延后加：若已被段落级块（列表 / 引用）覆盖则不重复。
       maskRange(chars, open.from, text.length);
+      const to = text.trimEnd().length;
+      if (to > open.from) {
+        unclosedMath = {
+          kind: "math-block",
+          from: open.from,
+          to,
+          tex: text.slice(open.contentFrom, to).trim(),
+          closed: false,
+        };
+      }
     }
   }
 
@@ -335,6 +347,9 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
   }
   scanInlineMath();
 
+  if (unclosedMath && !out.some((r) => r.from < unclosedMath!.to && unclosedMath!.from < r.to)) {
+    out.push(unclosedMath);
+  }
   out.sort((a, b) => a.from - b.from || a.to - b.to);
   // 排除重叠（块级公式区间内的行内误报已被掩码链路排除；此处兜底）
   const merged: LongformRange[] = [];

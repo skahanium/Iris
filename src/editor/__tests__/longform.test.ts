@@ -50,7 +50,8 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(findLongformRanges("$a\nb$").map((r) => r.kind)).toEqual(["math-inline"]);
     expect(findLongformRanges("$a\n\nb$")).toEqual([]);
     const rs = findLongformRanges("$$\nnever closed\n");
-    expect(rs.filter((r) => r.kind === "math-block")).toHaveLength(0);
+    expect(rs.filter((r) => r.kind === "math-block" && r.closed !== false)).toHaveLength(0);
+    expect(rs.find((r) => r.kind === "math-block")).toMatchObject({ from: 0, to: 15, closed: false });
   });
 
   it("整行展示式只在独占段落时才是 Math 块（A3）", () => {

@@ -196,7 +196,7 @@ export function scanBlocksFromTree(
   const mathRanges =
     options.mathRanges ?? (text.includes("$$") ? findLongformRanges(text, tree) : []);
   const mathBlocks = mathRanges
-    .filter((r) => r.kind === "math-block")
+    .filter((r) => r.kind === "math-block" && r.closed !== false)
     .map((r) => ({ from: r.from, to: r.to }));
   const blocks: TextBlock[] = [];
   const trailers: TrailerId[] = [];

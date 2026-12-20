@@ -28,7 +28,7 @@ describe("公式块双侧对拍（m3-math-blocks.json）", () => {
   for (const c of corpus.cases) {
     it(c.name, () => {
       const math = findLongformRangesWithTree(c.source, gfmParser.parse(c.source))
-        .filter((r) => r.kind === "math-block")
+        .filter((r) => r.kind === "math-block" && r.closed !== false)
         .map((r) => ({ from: r.from, to: r.to }));
       expect(math).toEqual(c.expect.math_blocks);
 

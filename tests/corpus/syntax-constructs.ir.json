@@ -3696,6 +3696,37 @@
         ],
         "diagnostics": []
       }
+    },
+    {
+      "name": "math-unclosed-block",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "math",
+            "start_byte": 0,
+            "end_byte": 15,
+            "start_utf16": 0,
+            "end_utf16": 15,
+            "owner": null,
+            "payload": {
+              "type": "math",
+              "display": true,
+              "closed": false
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "math",
+            "start_byte": 0,
+            "end_byte": 15,
+            "start_utf16": 0,
+            "end_utf16": 15
+          }
+        ],
+        "diagnostics": []
+      }
     }
   ]
 }

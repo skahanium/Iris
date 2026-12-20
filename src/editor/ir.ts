@@ -983,7 +983,7 @@ class Builder {
         start: r.from,
         end: r.to,
         owner: null,
-        payload: { type: "math", display: r.kind !== "math-inline", closed: true },
+        payload: { type: "math", display: r.kind !== "math-inline", closed: "closed" in r ? (r.closed ?? true) : true },
       });
     }
   }
@@ -1363,7 +1363,7 @@ class Builder {
         start: r.from,
         end: r.to,
         owner,
-        payload: { type: "math", display: r.kind !== "math-inline", closed: true },
+        payload: { type: "math", display: r.kind !== "math-inline", closed: "closed" in r ? (r.closed ?? true) : true },
       });
     }
   }

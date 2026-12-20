@@ -448,6 +448,11 @@
       "name": "math-list-block",
       "construct": "math",
       "source": "- $$\n  x\n  $$\n"
+    },
+    {
+      "name": "math-unclosed-block",
+      "construct": "math",
+      "source": "$$\nnever closed\n"
     }
   ]
 }
