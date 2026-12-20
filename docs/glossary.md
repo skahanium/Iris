@@ -78,3 +78,13 @@ review_when: 术语增删改时
 | 语义唯一性 | 同一事实只定义一处；实现与文档均从该处派生（如语法注册表之于识别分支） |
 | 单解析入口 | 一次导出只解析同一源文档一次，过滤器消费内核 IR（spec §2.8） |
 | Typst | PDF 导出后端，以 Rust crate 内嵌；版本以 spec §2.8 为准 |
+| 插件运行时 | 宿主加载插件 manifest、按权限清单代理能力并运行插件代码的运行时；M6-8 交付 |
+| 能力网关 | 宿主代理插件的敏感操作（读写文件、网络、secure-storage），按权限清单放行或拒绝 |
+| 权限清单 | 插件在 manifest 中声明的能力集合（`fs-read`、`fs-write`、`network`、`ui:slot`、`editor:decorate`、`secure-storage`）；默认拒绝 |
+| manifest | 插件的声明文件：身份、版本、`apiVersion`、权限清单与入口 |
+| apiVersion | 插件声明的宿主 API 版本；宿主按它拒绝不兼容的插件 |
+| SDK | 插件唯一可导入的公共 API 面；M6-11 冻结（绑 v1.0.0 立项） |
+| 安全模式 | 禁用全部插件启动的运行模式；零插件可完整运行（architecture §7.1 S12） |
+| 解析次数 | 一次 open、save、export 对同一文档解析原文的次数；上限 1（M6-1 约束） |
+| coord | 持有 `Session` 锁与 index handle 的内核模块；领域函数签名不出现锁类型（M6-2） |
+| 视觉可解释性 | 把视觉回归的像素差异定位到具体层（DOM 签名、几何签名、逐帧对拍）的能力；M6-4 |

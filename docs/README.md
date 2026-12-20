@@ -30,7 +30,7 @@ review_when: 文档增删、分类或维护规则变更时
 
 ## 当前阶段
 
-**当前无活跃里程碑**：M5（含 M5.5）已于 v0.12.20 收口。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。门禁处于无里程碑模式（[ADR-0054](decisions.md)）；下一阶段须先按 roadmap/ADR 立项，再新建 `docs/m*/` 阶段目录。
+**当前里程碑 M6**（已立项，[ADR-0058](decisions.md)）：十二阶段与依赖见 [m6/README.md](m6/README.md)，各阶段施工文档在 `docs/m6/`，按维护规则 8 到期删除。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。M6 收口不构成 v1.0.0 准入（[ADR-0053](decisions.md)）。
 
 历史阶段的文档与证据已按维护规则 8 删除。需要时从 git 检出：`git show <tag>:docs/<path>`。
 

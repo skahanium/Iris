@@ -19,7 +19,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 
 ## 索引
 
-- 编号 0001–0057。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
+- 编号 0001–0058。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
 - **合并**：ADR-0008 → ADR-0006；ADR-0011 → ADR-0007；ADR-0025、ADR-0035 → ADR-0021。
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。
@@ -248,4 +248,9 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 决定：删除 GUI 性能脚本载体（`perf-gui.sh` / `perf-release-blackbox.sh` / `perf-headless.sh`），判据留在测试与 spec §4.1；不设 GUI 性能自动门，发布前显式人工验收。视觉回归保留 `scripts/visual-regression*.mjs` + 154 张基线，不进 CI，由 release 层调用。
 - 现行文本：[spec.md](spec.md) §4.1；`scripts/visual-regression`
 - 重估触发：出现可稳定在 CI runner 上复现的 GUI 性能判据（未触发）
+- 状态：接受
+### ADR-0058 · M6 立项：十二阶段与依赖
+- 决定：M6 立项为十二阶段，编号 M6-0 至 M6-11。依赖顺序：M6-1 是 M6-2、M6-3、M6-4、M6-5、M6-6、M6-9 的前置；M6-2 是 M6-7 的前置；M6-4 是 M6-5 的前置；M6-6 与 M6-7 是 M6-8 的前置；M6-8 与 v1.0.0 立项是 M6-11 的前置。版本级别：M6-1、M6-2、M6-3 与 M6-7、M6-8 为小版本（spec 实质修订）；M6-4、M6-5、M6-6、M6-9、M6-10 为补丁；M6-11 为大版本（判据含插件 API）。semver 口径：公共命令对插件开放但不承诺兼容，起点仍是首次对外发布（未立项）。不做：官方市场、签名与自动更新、插件 UI 框架、热重载、磁盘契约变更、新增公共命令。M6 收口不构成 v1.0.0 准入。
+- 现行文本：[roadmap.md](roadmap.md) §1.2 与 §1.3；[architecture.md](architecture.md) §4、§7.1 与 §7.2
+- 重估触发：某一阶段超出提交上限两倍仍无法收口；M6-3 全部改为「声明不支持」使 v0.13.0 失去小版本判据；第三个真实插件需求早于 M6-8 出现；v1.0.0 立项（触发 M6-11）（未触发）
 - 状态：接受
