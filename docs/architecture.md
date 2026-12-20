@@ -131,6 +131,8 @@ sequenceDiagram
 
 四条管线各有唯一入口与显式阶段：**读**（打开 → 扫描 → 解析 → 建索引）、**写**（意图 → 写入闸门 → 原子落盘 → 索引更新）、**渲染**（外壳消费 IR，不解析原文）、**导出**（过滤器消费内核 IR）。解析的唯一编排入口是 `syntax::build::parse_document`，依赖方向单向：parser → properties → syntax::build。一次 open、save、export 对同一文档解析原文不超过 1 次（spec §4.1）。
 
+锁边界：**两把锁**——Session 锁只保护会话状态，取到 handle / 快照即释放；索引锁只保护 `Indexer`。领域函数不持锁、签名不出现锁类型；锁内只取 handle，重活放锁外（[ADR-0049](decisions.md)）。
+
 ## 5. 技术选型与取舍
 
 | 层 | 选择 | 主要备选 | 决定性理由 | 接受的代价 | 重估触发 |
