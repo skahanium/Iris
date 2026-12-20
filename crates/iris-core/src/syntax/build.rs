@@ -257,7 +257,7 @@ impl<'a, 'n> Builder<'a, 'n> {
                     NodeValue::CodeBlock(cb) => {
                         if let Some(s) = span {
                             let info = cb.info.trim().to_string();
-                            if info == "mermaid" {
+                            if info.to_lowercase().starts_with("mermaid") {
                                 self.push(
                                     ConstructId::Mermaid,
                                     s,

@@ -3541,6 +3541,35 @@
         "masks": [],
         "diagnostics": []
       }
+    },
+    {
+      "name": "mermaid-info-prefix",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "mermaid",
+            "start_byte": 0,
+            "end_byte": 43,
+            "start_utf16": 0,
+            "end_utf16": 43,
+            "owner": null,
+            "payload": {
+              "type": "mermaid"
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "code",
+            "start_byte": 0,
+            "end_byte": 43,
+            "start_utf16": 0,
+            "end_utf16": 43
+          }
+        ],
+        "diagnostics": []
+      }
     }
   ]
 }

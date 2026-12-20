@@ -428,6 +428,11 @@
       "construct": "footnote",
       "source": "正文[^n]\n\n[^n]: 1. 有序\n   2. 列表\n",
       "expect_filtered": "正文[^n]\n\n[^n]: 1. 有序\n   2. 列表\n"
+    },
+    {
+      "name": "mermaid-info-prefix",
+      "construct": "mermaid",
+      "source": "```mermaid title\nflowchart LR\n  A --> B\n```\n"
     }
   ]
 }
