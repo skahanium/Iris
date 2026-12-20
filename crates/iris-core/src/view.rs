@@ -1000,7 +1000,7 @@ pub fn extract_iris_block(text: &str) -> (String, Vec<String>, usize) {
 /// 是否 `type: view` 笔记（用于 view_query 的 `NOT_FOUND` 判定）。
 ///
 /// v0.12.0 S3：改由语法模型判定（`view_note` 构造），与内核 IR 单一来源一致；
-/// 仍是同一份 frontmatter 解析（`parse_doc` 内部完成），不额外解析。
+/// 走带语法模型的解析入口 `syntax::build::parse_document(text, true)`，一次解析，不额外解析。
 pub fn is_view_note(text: &str) -> bool {
     crate::syntax::build::parse_document(text, true)
         .syntax

@@ -22,6 +22,9 @@ use crate::syntax::registry::ConstructId;
 
 /// 唯一编排入口：source → `ParsedDoc`（`want_syntax` 决定是否带语法模型）。
 ///
+/// 编排顺序固定：parser（块 / 链接 / 方言）→ properties（frontmatter）→ syntax::build。
+/// 本模块只消费 `SyntaxCtx.frontmatter`，不回调 `properties::parse`；properties 也不回调
+/// `parse_doc`——无递归路径。
 /// `want_syntax = false` 时等价于 `parser::parse_doc`：只解析块、链接、资产与方言。
 pub fn parse_document(source: &str, want_syntax: bool) -> crate::parser::ParsedDoc {
     if want_syntax {

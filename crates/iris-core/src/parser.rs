@@ -124,7 +124,7 @@ pub struct ParsedDoc {
 /// 「这一条路径解析了几次 / IR 构建花了多久」的断言稳定。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ParseStats {
-    /// `parse_doc` 调用次数。
+    /// 进入解析骨架的次数（`parse_doc` 与带语法模型的 `parse_document` 各计 1）。
     pub parse_doc_calls: u64,
     /// `syntax::build::build` 累计耗时（纳秒）。
     pub syntax_build_nanos: u64,
