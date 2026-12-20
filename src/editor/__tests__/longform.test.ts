@@ -167,4 +167,12 @@ describe("longform 区间识别（M3 S3）", () => {
       findLongformRanges("# 标题 `a` $x$\n\n- 项 `b` $y$\n").map((r) => ("tex" in r ? r.tex : "")),
     ).toEqual(["x", "y"]);
   });
-});
+
+  it("A39 容器内 Math：引用块里的多行 $$ 块判 math-block，tex 剥掉 `>` 前缀", () => {
+    const rs = findLongformRanges("> $$\n> x\n> $$\n");
+    expect(rs).toHaveLength(1);
+    expect(rs[0]).toMatchObject({ kind: "math-block", from: 2, to: 13, tex: "x" });
+    // 顶层多行块不受影响（内容里的 `>` 是原文）
+    expect(findLongformRanges("$$\n> x\n$$\n")[0]).toMatchObject({ tex: "> x" });
+  });
+})

@@ -55,12 +55,14 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
   // 纯 mermaid 文档也由调用方决定是否传树（B2 editorModel 总是传）。
   const tree = parsedTree;
   const paragraphs: Array<{ from: number; to: number }> = [];
+  const blockquotes: Array<{ from: number; to: number }> = [];
   const codeBlocks: Array<[number, number]> = [];
   const inlineCode: Array<[number, number]> = [];
   if (tree) {
     tree.iterate({
       enter: (node) => {
         if (node.name === "Paragraph") paragraphs.push({ from: node.from, to: node.to });
+        else if (node.name === "Blockquote") blockquotes.push({ from: node.from, to: node.to });
         else if (node.name === "InlineCode") inlineCode.push([node.from, node.to]);
         else if (
           node.name === "FencedCode" ||
@@ -299,12 +301,19 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
         i += n;
         continue;
       }
-      out.push({
-        kind: n === 1 ? "math-inline" : "math-display",
-        from: i,
-        to: closed,
-        tex: text.slice(i + n, closed - n).trim(),
-      });
+      let kind: LongformRange["kind"] = n === 1 ? "math-inline" : "math-display";
+      let tex = text.slice(i + n, closed - n).trim();
+      // A39 容器内 Math：引用块里的多行 `$$…$$` 是块级；tex 取内容时要剥掉每行的 `>` 前缀
+      // （comrak 给的是 Math 2..13 closed:true，内容 "x"）。
+      if (n === 2 && tex.includes("\n") && blockquotes.some((q) => q.from <= i && closed <= q.to)) {
+        tex = tex
+          .split("\n")
+          .map((l) => l.replace(/^(?:[ \t]*>[ \t]?)+/, ""))
+          .join("\n")
+          .trim();
+        kind = "math-block";
+      }
+      out.push({ kind, from: i, to: closed, tex });
       i = closed;
     }
   }

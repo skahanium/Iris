@@ -438,6 +438,11 @@
       "name": "math-multiline-inline",
       "construct": "math",
       "source": "见 $a\nb$ 处\n"
+    },
+    {
+      "name": "math-blockquote-block",
+      "construct": "math",
+      "source": "> $$\n> x\n> $$\n"
     }
   ]
 }
