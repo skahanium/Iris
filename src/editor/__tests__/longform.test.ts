@@ -156,12 +156,11 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(rs.map((r) => ("tex" in r ? r.tex : ""))).toEqual(["x"]);
   });
 
-  it("跨标题 / 列表边界仍会配对（A40 延后：只以空行判块边界，本批不改语义）", () => {
-    // A40 仍按台账延后：inlineCodeRanges 只把空行当块边界，标题行开出的反引号会与
-    // 列表项里的反引号配对，吞掉中间的 `$x$`。此处钉住当前已知行为，修 A40 时更新。
+  it("A40 修：跨标题 / 列表边界的行内代码不再互配（树 InlineCode 边界）", () => {
+    // A40 修：行内代码掩码改取 GFM 树的 InlineCode 区间——标题 / 列表各自成块，不再互配。
     expect(
       findLongformRanges("# 标题 `a $x$\n- 项 `b $y$\n").map((r) => ("tex" in r ? r.tex : "")),
-    ).toEqual(["y"]);
+    ).toEqual(["x", "y"]);
     // 空行仍是块边界：两段各自闭合 → 两个公式都解析
     expect(
       findLongformRanges("# 标题 `a` $x$\n\n- 项 `b` $y$\n").map((r) => ("tex" in r ? r.tex : "")),

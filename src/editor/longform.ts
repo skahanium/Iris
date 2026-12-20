@@ -56,10 +56,12 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
   const tree = parsedTree;
   const paragraphs: Array<{ from: number; to: number }> = [];
   const codeBlocks: Array<[number, number]> = [];
+  const inlineCode: Array<[number, number]> = [];
   if (tree) {
     tree.iterate({
       enter: (node) => {
         if (node.name === "Paragraph") paragraphs.push({ from: node.from, to: node.to });
+        else if (node.name === "InlineCode") inlineCode.push([node.from, node.to]);
         else if (
           node.name === "FencedCode" ||
           node.name === "CodeBlock" ||
@@ -131,10 +133,12 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
   // 不再用“4 空格”启发式（缩进代码不能打断段落，见 v0.11.23 复审）。
   for (const [from, to] of codeBlocks) maskRange(chars, from, to);
 
-  // A48：行内代码掩码与 dialect 共用同一个状态机（含转义 / 空片段 / 跨行规则）。
-  // 传入已掩码文本，避免把围栏 / 缩进代码块里的反引号当作行内代码。
-  for (const [from, to] of inlineCodeRanges(chars.join(""))) {
-    maskRange(chars, from, to);
+  // A40：行内代码掩码取 GFM 树的 InlineCode 区间——块边界由树决定（标题 / 列表 /
+  // 引用不会互配）；树缺席时退回 dialect 的全文状态机（测试夹具路径）。
+  if (tree) {
+    for (const [from, to] of inlineCode) maskRange(chars, from, to);
+  } else {
+    for (const [from, to] of inlineCodeRanges(chars.join(""))) maskRange(chars, from, to);
   }
 
   // —— 第二遍：块级/行内展示公式（掩码文本上定位，回原文取 tex）——
