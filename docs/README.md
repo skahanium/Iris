@@ -55,4 +55,4 @@ review_when: 文档增删、分类或维护规则变更时
 9. **各记一处**：技术债（含「已知残余」「待办」的处置与判定结果）只记在 [debt.md](debt.md)；每条 ADR 的决定、现行文本与**重估触发**只记在 [decisions.md](decisions.md)。其余文档提到残余时一律引用 debt.md，不复述细节与数字。
 10. **状态行与 tag 一致**：版本分支合入前，状态行必须与 `git tag` 的事实一致。**补丁 tag 合入后补打、不阻塞合入**（v0.12.10 起）：合入时写「已合入，未打 tag」，补打后改「已合入，tag 保留」。规则 27 对 roadmap §1.3 的分支名列双向对拍 tag 事实。
 11. **阶段收口不构成 v1.0.0 准入**：v1.0.0 与 v1.1 是未立项的发布门槛，不由 0.x 序列推导（[ADR-0053](decisions.md)）；阶段文档、状态行与 roadmap 不得把阶段进度绑定到 v1.0.0。
-12. **每篇文档有生命周期**：头部必须有 `kind` / `owner` / `review_when` 三个字段（[writing.md](writing.md)）。`transient` 的 `review_when` 满足后必须删除。违反由 `xtask doc-check` D1 阻断。
+12. **每篇文档有生命周期**：`docs/**` 下每篇文档头部必须有 `kind` / `owner` / `review_when` 三个字段（[writing.md](writing.md)）。根 `README.md` 与 `AGENTS.md` 是流程入口，不写 frontmatter、不进 D1。`transient` 的 `review_when` 满足后必须删除。违反由 `xtask doc-check` D1 阻断。

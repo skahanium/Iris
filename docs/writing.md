@@ -13,7 +13,7 @@ review_when: 写作规范或文档分类规则变更时
 
 | 类别 | `kind` | 更新语义 | 规模控制 | 归属 |
 |---|---|---|---|---|
-| 契约类 | `contract` | 只能更正，禁止整篇否决；过期条款标「已作废，见 ADR-xxxx」并缩为一行 | 单篇 ≤600 行 | spec / architecture / platforms / commands / vision / glossary / design/README / AGENTS / README / 本文件 |
+| 契约类 | `contract` | 只能更正，禁止整篇否决；过期条款标「已作废，见 ADR-xxxx」并缩为一行 | 单篇 ≤600 行 | spec / architecture / platforms / commands / vision / glossary / design/README / 本文件（均在 `docs/` 下）；根 `README.md` 与 `AGENTS.md` 同属契约类，但是流程入口，不写 frontmatter、不进 D1 |
 | 记录类 | `record` | 只增不改（历史不可篡改）；失效条目折叠为一行摘要 + 链接 | 定期压缩 | decisions / debt |
 | 阶段类 | `transient` | 到期删除（不归档）；删除提交必须声明结论归宿 | 单篇 ≤300 行 | 里程碑计划、阶段目录 `docs/m*/` |
 
@@ -32,7 +32,7 @@ review_when: <触发条件，不是日期>
 ---
 ```
 
-- `transient` 必须写 `review_when`，且条件满足后文档必须删除；D1 机械校验 frontmatter 齐备与 `kind` 合法，到期与否由维护者按 `review_when` 判定。
+- 三个字段对三类文档都必填，D1 机械校验齐备与 `kind` 合法。`transient` 的 `review_when` 条件满足后文档必须删除，到期与否由维护者判定。
 - 标题之后写两行导读：**本文回答** / **本文不回答**（指向去处）。「何时更新」只写在 frontmatter 的 `review_when` 里，不在正文重复。
 
 ## 3. 写作规范 8 条
@@ -53,6 +53,6 @@ review_when: <触发条件，不是日期>
   - **D2 ADR 完整性**：每条 ADR 有非空且无省略号的「决定」；状态只四种；`已被取代` 必须写 `取代：ADR-xxxx`；断号须在索引的「已删除」行声明。
   - **D3 悬空引用**：扫描面含 decisions.md 与 debt.md 自身；同一行写 `doc-check:ignore` 可显式豁免（只用于索引里声明已删除的编号）。
   - **D4 文档规模**：`contract` ≤600 行、`transient` ≤300 行。
-- 报告（`xtask doc-report`，不阻断）：句长、历史叙述词、「必须」无反例、术语使用、跨篇重复数字。
+- 报告（`xtask doc-report`，不阻断）：句长、历史叙述词、「必须」无反例、术语使用、跨篇重复数字、阶段类文档清单、`review_when` 写成日期、文档内 `文件:行号` 引用（无法解析 / 越界 / 指向 `docs/` 自身）。
 
 报告里的项目不是门禁：先看趋势，口径稳定后再决定是否升级为阻断。
