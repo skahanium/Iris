@@ -86,6 +86,13 @@ describe("blockIds 纯函数", () => {
     }
   });
 
+  it("A41：段落行后 fenced math + trailer 的徽记不丢（math 在段落内也认）", () => {
+    const scan = scanBlocks("段\n$$\nx\n$$\n^abcde\n");
+    expect(scan.trailers.map((t) => t.id)).toEqual(["abcde"]);
+    // 无 trailer 时同样不产生文本块
+    expect(scanBlocks("段\n$$\nx\n$$\n").blocks).toEqual([]);
+  });
+
   it("多行公式块后的 ^id 按 trailer 处理（v0.11.22 / comrak MathBlock）", () => {
     const src = "$$\na\n\nb\n$$\n^m4th5\n";
     const scan = scanBlocks(src);

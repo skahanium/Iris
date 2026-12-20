@@ -25,7 +25,8 @@ review_when: M6-3 收口时（验收通过并写入结论归宿后删除）
 - 已完成（续）：A39 列表项内多行 $$ 块（ListItem 段落 → math-block，语料 math-list-block）。
 - 已完成（续）：A39 顶层未闭合 display Math（closed:false 建模；语料 math-unclosed-block）。
 - 已完成（续）：A39 引用块无前缀形态（`> $$` 行 + 顶层 `$$` 各发 closed:false 的 Math，2–4、7–9）。
-- 未完成（留债）：A41（剩余 Math 边界）；另：该源 blockquote 节点 span 的 Lezer/comrak 差异未入语料。
+- 已完成（续）：A41 的「段落行后 fenced math + trailer 的 blockIds 徽记」——blockScan math 判定合并条件，trailer 恢复。
+- 未完成（留债）：A41 的无管道表头单列表 / 脚注定义内 link-ref 等 Lezer 与 comrak 扩展差异；该源 blockquote 节点 span 差异未入语料。
 
 ## 2. 现状（开工时核验）
 
