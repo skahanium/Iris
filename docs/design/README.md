@@ -58,6 +58,20 @@ review_when: 设计资产、视觉基线或门禁变更时
 - **平台维度**：darwin 用 `docs/design/visual-baseline/`，其他平台用 `docs/design/visual-baseline-<platform>/`；目录不存在时显式 SKIP（exit 77）。Windows 基线属 Windows 真机验收（未立项）。
 - **窗口级（WKWebView）基线门禁已删**：`accept-visual-baseline.sh` 随 v0.12.21 大清理删除（ADR-0057）；现存基线全部来自上述 headless 内环。
 
+### 差异报告（v0.13.1 / M6-4）
+
+视觉差异不再只报一个像素百分比，而要能回答「**哪一层、哪个 token、哪一行**」：
+
+- **三层**（逐帧：state × viewport × theme）
+  1. **像素层**：变化比例 + **变化区域 bbox**（`png.mjs::diffPng` 返回 `bbox`：`{x,y,w,h}`，无变化时 `null`）。
+  2. **几何层**：与 bbox 相交的元素（稳定选择器路径 + 整数化 box，按相交面积排序取前 N）。
+  3. **样式层**：对候选元素取命中规则；对含 `var(--x)` 的声明报告 **token 名 + `src/design/tokens.css` 中的定义行 + 规则来源文件与行号**（headless 下取不到规则来源时，降级为「不可得」并在报告标注）。
+- **结论二选一**：**可解释**（归因到具体元素 / 规则 / token / 行）或 **不可解释**（如字体光栅化、抗锯齿）——必须显式标注，不得把不可解释伪装成可解释。
+- **同帧稳定性自检**：每帧采集两次 DOM / 几何签名，不一致则标注「页面不稳定」（动画 / 异步未落定），不引入新的失败判据。
+- **产物**：`target/vr-report.json`（不跟踪）+ 控制台摘要；`.actual.png` 行为不变；退出码语义不变（工具不进 CI）。
+- **标志**：`--explain`（对所有帧强制归因，默认只对超阈值帧）、`--report <path>`。
+- **边界**：不新增 154 个跟踪的签名基线——归因针对「当前帧」而非「基线拍摄当时的 DOM / 几何」；因此不承诺对历史 DOM 漂移做差分。
+
 ## 机械门禁
 
 `cargo run -p xtask -- design-check`（规则编号沿用旧脚本注释）：
