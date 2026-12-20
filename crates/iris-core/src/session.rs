@@ -388,6 +388,21 @@ impl Session {
         assets: Vec<crate::export::ExportAsset>,
         numbering: bool,
     ) -> Result<(String, String), CoreError> {
+        Self::export_doc_with_cancel(root, sink, rel_path, dest, format, assets, numbering, None)
+    }
+
+    /// M6-7：带取消令牌的导出版本。令牌只在真正提交目标文件前抢占终态。
+    #[allow(clippy::too_many_arguments)]
+    pub fn export_doc_with_cancel(
+        root: &str,
+        sink: EventSink,
+        rel_path: &str,
+        dest: &str,
+        format: &str,
+        assets: Vec<crate::export::ExportAsset>,
+        numbering: bool,
+        cancel: Option<&crate::run::CancelToken>,
+    ) -> Result<(String, String), CoreError> {
         if !matches!(format, "docx" | "pdf" | "typst") {
             return Err(CoreError::InvalidParams);
         }
@@ -438,6 +453,7 @@ impl Session {
                 compiled: &compiled,
                 parsed: pre_parsed.as_ref(),
             }),
+            cancel,
         };
         let result = match format {
             "docx" => crate::export::export_docx(job, &mut progress),

@@ -474,7 +474,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 // v0.8.0（spec v0.45 §2.8）：是否写章节编号；缺省 false。
                 param("numbering", "boolean", false),
             ],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         CommandDescriptor {
@@ -492,7 +492,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 // v0.8.0（spec v0.45 §2.8）：是否写章节编号；缺省 false。
                 param("numbering", "boolean", false),
             ],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         CommandDescriptor {
@@ -510,7 +510,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 // v0.8.0（spec v0.45 §2.8）：是否写章节编号；缺省 false。
                 param("numbering", "boolean", false),
             ],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         // M3 S5 表格组件（commands.md M3 登记）：内核无 UI，一律返回宿主意图，
@@ -1331,12 +1331,12 @@ mod tests {
                 "{} 可见性非法",
                 d.id
             );
-            // `execute` 是同步函数：不存在可取消窗口。声明 cancelable 等于向未来的插件
-            // SDK 承诺一个不存在的取消点（v0.11.4：doc.delete 曾是 35 条里唯一一条 true，
-            // 而它是同步不可逆的物理删除）。
+            // M6-7：只有走异步取消入口、在提交前有真实检查点的导出命令能声明可取消。
             assert!(
-                !d.cancelable,
-                "{} 声明了 cancelable，但 execute 是同步的",
+                !d.cancelable
+                    || (d.long_running
+                        && matches!(d.id.as_str(), "export.docx" | "export.pdf" | "export.typst")),
+                "{} 声明了 cancelable，但没有可取消的长任务路径",
                 d.id
             );
         }
@@ -2661,13 +2661,13 @@ mod tests {
             "long_running 元数据只能声明真正走锁外/分片执行的慢命令"
         );
         for d in registry() {
-            if d.long_running {
-                assert!(
-                    !d.cancelable,
-                    "{} 尚无取消点，cancelable 必须为 false",
-                    d.id
-                );
-            }
+            let should_cancel =
+                matches!(d.id.as_str(), "export.docx" | "export.pdf" | "export.typst");
+            assert_eq!(
+                d.cancelable, should_cancel,
+                "{} 的取消能力声明与真实检查点不一致",
+                d.id
+            );
         }
     }
 

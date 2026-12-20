@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { BlockRecord } from "./bindings/BlockRecord";
 import type { CommandDescriptor } from "./bindings/CommandDescriptor";
+import type { CommandCancelResult } from "./bindings/CommandCancelResult";
 import type { CommandResult } from "./bindings/CommandResult";
 import type { DocContent } from "./bindings/DocContent";
 import type { DocMeta } from "./bindings/DocMeta";
@@ -41,11 +42,25 @@ export async function executeCommand(
   id: string,
   params: unknown = null,
   context?: CommandContext | null,
+  runId?: string,
 ): Promise<unknown> {
   const result = await invoke<CommandResult>("command_execute", {
-    request: { id, params, context: context ?? null },
+    request: { id, params, context: context ?? null, ...(runId ? { runId } : {}) },
   });
   return result.value;
+}
+
+/** 可取消长任务使用调用方生成的随机标识；只有持有该标识的发起方能请求取消。 */
+export function newRunId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `run-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+/** 请求取消一个长任务；受理不等于已经停住，原调用会以 CANCELLED 或更早的成功为准。 */
+export async function cancelCommand(runId: string): Promise<CommandCancelResult> {
+  return invoke<CommandCancelResult>("command_cancel", { runId });
 }
 
 /** 只读：读取当前 vault 中的文档（S1）。 */
@@ -295,8 +310,9 @@ export async function exportDoc(
   dest: string,
   assets: ExportAsset[] = [],
   numbering = false,
+  runId?: string,
 ): Promise<{ path: string; format: string }> {
-  return (await executeCommand(id, { doc, dest, assets, numbering })) as {
+  return (await executeCommand(id, { doc, dest, assets, numbering }, null, runId)) as {
     path: string;
     format: string;
   };

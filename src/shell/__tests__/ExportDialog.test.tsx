@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 const listenMock = vi.fn();
 const collectMock = vi.fn();
 const exportMock = vi.fn();
+const cancelMock = vi.fn();
 const saveMock = vi.fn();
 
 vi.mock("../../ipc/events", () => ({
@@ -20,6 +21,8 @@ vi.mock("../../ipc/exportAssets", () => ({
 }));
 vi.mock("../../ipc/commands", () => ({
   exportDoc: (...args: unknown[]) => exportMock(...args),
+  newRunId: () => "run-test",
+  cancelCommand: (...args: unknown[]) => cancelMock(...args),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   save: (...args: unknown[]) => saveMock(...args),
@@ -273,5 +276,23 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(exportMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("取消导出：请求取消当前运行，受理后按终态 CANCELLED 关闭", async () => {
+    let rejectExport!: (e: unknown) => void;
+    exportMock.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectExport = reject;
+      }),
+    );
+    cancelMock.mockResolvedValue({ accepted: true, reason: "cancelling" });
+    const { onClose } = setup({ initialDest: "/tmp/out.docx" });
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    await waitFor(() => screen.getByRole("button", { name: "取消导出" }));
+    fireEvent.click(screen.getByRole("button", { name: "取消导出" }));
+    await waitFor(() => expect(cancelMock).toHaveBeenCalledWith("run-test"));
+    expect(exportMock.mock.calls[0]?.[5]).toBe("run-test");
+    rejectExport({ code: "CANCELLED", message: "操作已取消" });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });

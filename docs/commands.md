@@ -106,7 +106,8 @@ review_when: 命令或事件增删改时
 | `view_note_model` | viewPath | 视图笔记模型：frontmatter 键集 + `iris` 块源码/行号 + 说明文字 + 解析后 `sort`；非视图 `NOT_FOUND`（ADR-0043 决定 7 的 `view.note_model`，只读 IPC 命名按本表惯例） | M5.5 B6b |
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
 | `command_list` | context? | 可用命令清单（按 `when` 谓词过滤；可见性不约束宿主） | M0 |
-| `command_execute` | id, params, context? | **唯一写通道**：执行注册表命令，返回 `{ok, code, value}` 封套 | M0 |
+| `command_execute` | id, params, context?, runId? | **唯一写通道**：执行注册表命令，返回 `{ok, code, value}` 封套；可取消命令用调用方生成的 `runId` 关联 | M0 / M6-7 |
+| `command_cancel` | runId | 控制面：请求取消自己发起的长任务；返回 `{accepted, reason}`，原调用仍以 `CANCELLED` 或更早的成功为准 | M6-7 |
 | `asset_url` | path | 附件显示 URL（Tauri asset 协议，scope 按附件目录动态放行；ADR-0022） | v0.5.0 |
 
 ## 窗口 chrome（宿主 UI，不新增 IPC）

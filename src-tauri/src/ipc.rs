@@ -3,11 +3,13 @@
 //! `CommandDescriptor` 在 iris-core 定义，此处只 re-export。
 //! 唯一写入口 `command_execute`；会话由 `AppState` 持有，不再使用进程全局 vault。
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use iris_core::commands;
 use iris_core::error::CoreError;
 use iris_core::index::IndexStatus;
+use iris_core::run::{CancelDisposition, CancelToken};
 use iris_core::session::Session;
 use iris_core::vault::DocContent;
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,7 @@ pub struct AppState {
     session: Arc<Mutex<Session>>,
     /// 仅测试钩子使用：进程启动时刻，用于冷启动计时。
     started: std::time::Instant,
+    runs: RunRegistry,
 }
 
 impl Default for AppState {
@@ -27,6 +30,7 @@ impl Default for AppState {
         Self {
             session: Arc::new(Mutex::new(Session::new())),
             started: std::time::Instant::now(),
+            runs: RunRegistry::default(),
         }
     }
 }
@@ -48,6 +52,91 @@ pub struct CommandRequest {
     pub params: Value,
     #[ts(type = "unknown")]
     pub context: Option<Value>,
+    /// M6-7：可取消命令由调用方生成的随机运行标识；不提供则只执行、不能从界面取消。
+    #[serde(default, rename = "runId")]
+    #[ts(optional)]
+    pub run_id: Option<String>,
+}
+
+#[derive(Clone)]
+struct ActiveRun {
+    token: CancelToken,
+    cancelable: bool,
+}
+
+#[derive(Clone, Default)]
+struct RunRegistry {
+    active: Arc<Mutex<HashMap<String, ActiveRun>>>,
+}
+
+impl RunRegistry {
+    fn register(&self, run_id: &str, run: ActiveRun) -> bool {
+        let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        if active.contains_key(run_id) {
+            return false;
+        }
+        active.insert(run_id.to_string(), run);
+        true
+    }
+
+    fn finish(&self, run_id: &str) {
+        self.active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(run_id);
+    }
+
+    fn cancel(&self, run_id: &str) -> CommandCancelResult {
+        let active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(run) = active.get(run_id) else {
+            return CommandCancelResult {
+                accepted: false,
+                reason: "not_found".into(),
+            };
+        };
+        if !run.cancelable {
+            return CommandCancelResult {
+                accepted: false,
+                reason: "not_cancelable".into(),
+            };
+        }
+        match run.token.cancel() {
+            CancelDisposition::Accepted => CommandCancelResult {
+                accepted: true,
+                reason: "cancelling".into(),
+            },
+            CancelDisposition::AlreadyFinishing => CommandCancelResult {
+                accepted: false,
+                reason: "already_finishing".into(),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct CommandCancelResult {
+    pub accepted: bool,
+    pub reason: String,
+}
+
+fn execution_budget_ms(id: &str) -> Option<u64> {
+    match id {
+        "export.docx" | "export.pdf" | "export.typst" => Some(300_000),
+        _ => None,
+    }
+}
+
+fn auto_run_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "run-{}-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 /// 命令结果信封：成功恒为 `{ ok: true, value }`。
@@ -135,6 +224,15 @@ impl From<CoreError> for IpcError {
 pub fn execute_request(
     state: &AppState,
     request: CommandRequest,
+) -> Result<CommandResult, IpcError> {
+    execute_request_with(state, request, None)
+}
+
+/// M6-7：带取消令牌的同步执行体；宿主异步包装把长任务令牌传到这里。
+pub fn execute_request_with(
+    state: &AppState,
+    request: CommandRequest,
+    cancel: Option<&CancelToken>,
 ) -> Result<CommandResult, IpcError> {
     let context = request.context.unwrap_or(Value::Null);
     let Some(desc) = commands::registry().iter().find(|d| d.id == request.id) else {
@@ -231,7 +329,7 @@ pub fn execute_request(
         }
         LongAction::Export { root, sink, args } => {
             let format = request.id.rsplit('.').next().unwrap_or_default();
-            let (path, format) = iris_core::session::Session::export_doc_with(
+            let (path, format) = iris_core::session::Session::export_doc_with_cancel(
                 &root,
                 sink,
                 &args.doc,
@@ -239,6 +337,7 @@ pub fn execute_request(
                 format,
                 args.assets,
                 args.numbering,
+                cancel,
             )?;
             serde_json::json!({ "path": path, "format": format })
         }
@@ -280,9 +379,55 @@ pub async fn command_execute(
     request: CommandRequest,
 ) -> Result<CommandResult, IpcError> {
     let state = (*state).clone();
-    tauri::async_runtime::spawn_blocking(move || execute_request(&state, request))
-        .await
-        .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+    let desc = commands::registry().iter().find(|d| d.id == request.id);
+    let run = desc.and_then(|d| {
+        let budget = execution_budget_ms(&d.id)?;
+        let run_id = request.run_id.clone().unwrap_or_else(auto_run_id);
+        let token = CancelToken::new();
+        let cancelable = d.long_running && d.cancelable;
+        if !state.runs.register(
+            &run_id,
+            ActiveRun {
+                token: token.clone(),
+                cancelable,
+            },
+        ) {
+            return None;
+        }
+        // 计时线程用通道做可唤醒等待；任务结束 drop sender 后立刻退出。
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let timer_token = token.clone();
+        std::thread::Builder::new()
+            .name("iris-run-deadline".into())
+            .spawn(move || {
+                if done_rx
+                    .recv_timeout(std::time::Duration::from_millis(budget))
+                    .is_err()
+                {
+                    timer_token.timeout();
+                }
+            })
+            .ok();
+        Some((run_id, token, done_tx))
+    });
+    let worker_token = run.as_ref().map(|(_, token, _)| token.clone());
+    let state_for_worker = state.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        execute_request_with(&state_for_worker, request, worker_token.as_ref())
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?;
+    if let Some((run_id, _, _done_tx)) = run {
+        state.runs.finish(&run_id);
+    }
+    result
+}
+
+/// M6-7 控制面：请求取消自己发起的可取消运行。受理不等于已经停住，
+/// 原 `command_execute` 仍会以 `CANCELLED` 或更早的成功结果为准。
+#[tauri::command]
+pub fn command_cancel(state: tauri::State<'_, AppState>, run_id: String) -> CommandCancelResult {
+    state.runs.cancel(&run_id)
 }
 
 /// 按 `when` 过滤命令（纯函数，便于测试）：内部命令对宿主可见。
@@ -959,7 +1104,8 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
 #[cfg(test)]
 mod tests {
     use super::{
-        AppState, CommandRequest, CommandResult, IpcError, execute_request, read_doc_request,
+        AppState, CommandCancelResult, CommandRequest, CommandResult, IpcError, execute_request,
+        read_doc_request,
     };
     use iris_core::error::CoreError;
     use iris_core::model::{Capability, PluginDenyReason};
@@ -991,6 +1137,7 @@ mod tests {
                 id: "app.about".into(),
                 params: serde_json::Value::Null,
                 context: None,
+                run_id: None,
             },
         )
         .unwrap();
@@ -1029,6 +1176,7 @@ mod tests {
                 id: "app.openSettings".into(),
                 params: serde_json::Value::Null,
                 context: None,
+                run_id: None,
             },
         )
         .unwrap();
@@ -1042,6 +1190,7 @@ mod tests {
                 id: "app.nope".into(),
                 params: serde_json::Value::Null,
                 context: None,
+                run_id: None,
             },
         )
         .unwrap_err();
@@ -1112,6 +1261,7 @@ mod tests {
                 id: "app.openVault".into(),
                 params: serde_json::json!({ "path": root.to_str().unwrap() }),
                 context: None,
+                run_id: None,
             },
         )
         .unwrap();
@@ -1128,6 +1278,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         CommandRequest::export_all_to(&dir).unwrap();
         CommandResult::export_all_to(&dir).unwrap();
+        CommandCancelResult::export_all_to(&dir).unwrap();
         IpcError::export_all_to(&dir).unwrap();
     }
 
@@ -1228,6 +1379,7 @@ mod tests {
                     id: "app.openVault".into(),
                     params: serde_json::json!({ "path": path }),
                     context: None,
+                    run_id: None,
                 },
             )
         });
@@ -1269,6 +1421,7 @@ mod tests {
                 id: "app.openVault".into(),
                 params: serde_json::json!({ "path": root.to_string_lossy() }),
                 context: None,
+                run_id: None,
             },
         )
         .unwrap();
@@ -1305,6 +1458,7 @@ mod tests {
                     id: "export.typst".into(),
                     params: serde_json::json!({ "doc": "doc0000.md", "dest": dest_string }),
                     context: None,
+                    run_id: None,
                 },
             )
         });

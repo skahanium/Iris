@@ -43,6 +43,10 @@ pub enum CoreError {
         command: String,
         capabilities: Vec<Capability>,
     },
+    /// 长任务被调用方取消，且取消在提交前赢得终态。
+    RunCancelled,
+    /// 长任务超过宿主声明的上限，且超时在提交前赢得终态。
+    RunTimedOut,
     // 通用
     InvalidPath,
     InvalidParams,
@@ -75,6 +79,8 @@ impl CoreError {
             CoreError::ExportFailed(_) => "EXPORT_FAILED",
             CoreError::ExportDependency(_) => "EXPORT_DEPENDENCY",
             CoreError::PluginAccessDenied { .. } => "PLUGIN_ACCESS_DENIED",
+            CoreError::RunCancelled => "CANCELLED",
+            CoreError::RunTimedOut => "TIMED_OUT",
             CoreError::InvalidPath => "INVALID_PATH",
             CoreError::InvalidParams => "INVALID_PARAMS",
             CoreError::NotFound => "NOT_FOUND",
@@ -130,6 +136,8 @@ impl fmt::Display for CoreError {
             } => {
                 write!(f, "插件无权调用命令 `{command}`（{}）", reason.as_str())
             }
+            CoreError::RunCancelled => write!(f, "操作已取消"),
+            CoreError::RunTimedOut => write!(f, "操作超时"),
             CoreError::PartialRewrite { rewritten, failed } => write!(
                 f,
                 "改链部分失败：已改写 {} 篇，失败 {} 篇",

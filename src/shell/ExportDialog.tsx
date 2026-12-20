@@ -30,7 +30,7 @@ import {
   collectExportAssets,
   type MermaidRenderer,
 } from "../ipc/exportAssets";
-import { exportDoc } from "../ipc/commands";
+import { cancelCommand, exportDoc, newRunId } from "../ipc/commands";
 import { loadAppearance } from "./appearance";
 import styles from "./ExportDialog.module.css";
 
@@ -176,6 +176,8 @@ export function ExportDialog({
   const [phaseText, setPhaseText] = useState("准备");
   const [pct, setPct] = useState(0);
   const [fail, setFail] = useState<FailInfo | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [runId, setRunId] = useState<string | null>(null);
   const exportButtonRef = useRef<HTMLButtonElement>(null);
   const pickButtonRef = useRef<HTMLButtonElement>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
@@ -254,6 +256,8 @@ export function ExportDialog({
     if (!docPath || dest === "") return;
     const seq = ++runSeqRef.current;
     setFail(null);
+    setCancelling(false);
+    setRunId(null);
     setPhase("progress");
     setPct(0);
     setPhaseText("准备");
@@ -270,6 +274,8 @@ export function ExportDialog({
         // mermaid 渲染失败显式中断（不落空图，spec §2.8）
         throw { code: "EXPORT_FAILED", message: collected.message };
       }
+      const activeRunId = newRunId();
+      setRunId(activeRunId);
       const result = await exportDoc(
         format === "docx" ? "export.docx" : "export.pdf",
         docPath,
@@ -277,19 +283,40 @@ export function ExportDialog({
         collected.assets,
         // v0.8.0：导出与编辑器同源——章节编号开关的当前偏好值（默认关）。
         loadAppearance().prefs.headingNumbering,
+        activeRunId,
       );
+      setRunId(null);
       if (seq !== runSeqRef.current) return;
       onMarker?.("export_ui_done", { path: result.path, format: result.format });
       onDone?.(result.path);
       onClose();
     } catch (e) {
       if (seq !== runSeqRef.current) return;
+      setRunId(null);
+      setCancelling(false);
+      if (typeof e === "object" && e !== null && "code" in e && e.code === "CANCELLED") {
+        onMarker?.("export_ui_cancelled", { doc: docPath, dest, format });
+        onClose();
+        return;
+      }
       const info = failInfoOf(e);
       setFail(info);
       setPhase("error");
       onMarker?.("export_ui_failed", { title: info.title, guidance: info.guidance });
       // 关闭浮层后组件已卸载：setFail 无效，必须经 onFail 让宿主弹 error toast
       onFail?.(info.title, info.guidance);
+    }
+  };
+
+  const requestCancel = async () => {
+    if (!runId || cancelling) return;
+    setCancelling(true);
+    setPhaseText("正在取消…");
+    try {
+      const result = await cancelCommand(runId);
+      if (!result.accepted) setPhaseText("无法取消：任务已进入提交或已完成");
+    } catch {
+      setCancelling(false);
     }
   };
 
@@ -397,9 +424,15 @@ export function ExportDialog({
             <div className={styles.progressFill} style={{ transform: `scaleX(${pct / 100})` }} />
           </div>
           <div className={styles.actions}>
-            {/* 取消 = 关闭浮层、任务继续（commands.md M3 冻结）；副文案说明任务不会中止 */}
+            <Button
+              variant="ghost"
+              disabled={cancelling || runId === null}
+              onClick={() => void requestCancel()}
+            >
+              {cancelling ? "正在取消…" : "取消导出"}
+            </Button>
             <Button variant="ghost" onClick={onClose}>
-              关闭（导出继续）
+              后台继续
             </Button>
           </div>
         </div>

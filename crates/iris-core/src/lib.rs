@@ -15,6 +15,7 @@ pub mod path;
 pub mod properties;
 pub mod rename;
 pub mod resolver;
+pub mod run;
 pub mod search;
 pub mod session;
 pub mod syntax;

@@ -49,6 +49,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             ipc::command_execute,
+            ipc::command_cancel,
             ipc::command_list,
             ipc::doc_read,
             ipc::export_assets_get,

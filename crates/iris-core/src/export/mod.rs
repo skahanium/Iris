@@ -70,6 +70,33 @@ pub struct ExportJob<'a> {
     pub numbering: bool,
     /// 会话级导出复用的一次解析结果（spec §2.8「单一解析」）；None = 导出自行解析。
     pub pre: Option<ExportPre<'a>>,
+    /// M6-7：取消/超时检查点；None = 不可取消的同步调用方。
+    pub cancel: Option<&'a crate::run::CancelToken>,
+}
+
+fn cancelled(job: &ExportJob<'_>) -> Result<(), CoreError> {
+    if let Some(token) = job.cancel {
+        token.check()?;
+    }
+    Ok(())
+}
+
+fn commit_export<T>(
+    job: &ExportJob<'_>,
+    write: impl FnOnce() -> Result<T, CoreError>,
+) -> Result<T, CoreError> {
+    if let Some(token) = job.cancel {
+        token.begin_commit()?;
+    }
+    let result = write();
+    if let Some(token) = job.cancel {
+        if result.is_ok() {
+            token.commit_done();
+        } else {
+            token.fail();
+        }
+    }
+    result
 }
 
 /// 一次解析的复用载体：嵌入展开后的编译稿 + 无嵌入时的顶层解析结果。
@@ -317,12 +344,14 @@ pub fn export_docx_to(
             resource_dir: inputs.resource_dir,
             numbering: inputs.numbering,
             pre: None,
+            cancel: None,
         },
         &mut |_, _| {},
     )
 }
 
 pub fn export_docx(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), CoreError> {
+    cancelled(&job)?;
     progress("filter", 20);
     let (filtered, _) = filter_document_with_pre(
         job.root,
@@ -334,6 +363,7 @@ pub fn export_docx(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Cor
         job.numbering,
         job.pre.map(|p| (p.compiled, p.parsed)),
     )?;
+    cancelled(&job)?;
     progress("pandoc", 60);
     let tmp = temp_sibling(job.dest)?;
     let out = run_pandoc(job.pandoc, &docx_args(job.resource_dir, &tmp), &filtered);
@@ -348,8 +378,12 @@ pub fn export_docx(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Cor
     if !tmp.is_file() {
         return Err(CoreError::ExportFailed("docx 未落盘".into()));
     }
+    if let Err(e) = cancelled(&job) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     progress("write", 90);
-    commit_tmp(&tmp, job.dest)
+    commit_export(&job, || commit_tmp(&tmp, job.dest))
 }
 
 /// `export.typst`：产 Typst 源写 `dest`（原子写）。
@@ -372,12 +406,14 @@ pub fn export_typst_to(
             resource_dir: inputs.resource_dir,
             numbering: inputs.numbering,
             pre: None,
+            cancel: None,
         },
         &mut |_, _| {},
     )
 }
 
 pub fn export_typst(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), CoreError> {
+    cancelled(&job)?;
     progress("filter", 20);
     let source = export_typst_source(
         job.pandoc,
@@ -389,8 +425,9 @@ pub fn export_typst(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Co
         job.numbering,
         job.pre,
     )?;
+    cancelled(&job)?;
     progress("pandoc", 70);
-    atomic_write(job.dest, source.as_bytes())
+    commit_export(&job, || atomic_write(job.dest, source.as_bytes()))
 }
 
 /// 解析随包字体目录：`IRIS_FONTS` → exe 旁 / macOS Resources → 开发环境 `deps/fonts`。
@@ -483,6 +520,7 @@ pub fn export_pdf_to(
             resource_dir: inputs.resource_dir,
             numbering: inputs.numbering,
             pre: None,
+            cancel: None,
         },
         &mut |_, _| {},
     )
@@ -490,6 +528,7 @@ pub fn export_pdf_to(
 
 #[cfg(feature = "export-pdf")]
 pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), CoreError> {
+    cancelled(&job)?;
     progress("filter", 20);
     let (source, filtered, filtered_parsed) = typst_source(
         job.pandoc,
@@ -501,13 +540,15 @@ pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Core
         job.numbering,
         job.pre,
     )?;
+    cancelled(&job)?;
     progress("pandoc", 50);
     let resources = collect_resources(&filtered_parsed, job.resource_dir, &filtered);
     progress("typst", 70);
     let bytes = pdf::compile_pdf(&source, &resources, &resolve_font_dirs())
         .map_err(CoreError::ExportFailed)?;
+    cancelled(&job)?;
     progress("write", 90);
-    atomic_write(job.dest, &bytes)
+    commit_export(&job, || atomic_write(job.dest, &bytes))
 }
 
 /// 导出临时目录：Drop 时清理（含失败路径），物化资源只落在这里（vault 零写入）。
