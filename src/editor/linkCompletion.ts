@@ -9,10 +9,26 @@ import {
 } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
-import { executeCommand, linkCandidates } from "../ipc/commands";
 import type { LinkCandidate } from "../ipc/bindings/LinkCandidate";
 import { editorModelOf } from "./dialectField";
 import { parseEditorSource } from "./ir";
+
+/**
+ * 补全的跨层依赖（architecture §3 外壳模块边界）：命令执行与候选查询由 App 注入，
+ * editor 不直接 import ipc 的值。`LinkCandidate` 是已登记的类型依赖。
+ */
+export interface LinkCompletionDeps {
+  executeCommand: (
+    id: string,
+    params?: unknown,
+    context?: { hasDoc: boolean; isDirty: boolean } | null,
+  ) => Promise<unknown>;
+  linkCandidates: (
+    doc: string,
+    query: string,
+    limit?: number,
+  ) => Promise<LinkCandidate[]>;
+}
 
 const TRIGGER_RE = /\[\[([^[\]\n]*)$/;
 
@@ -107,10 +123,11 @@ async function insertCandidate(
   to: number,
   candidate: LinkCandidate,
   sourceDoc: string,
+  deps: LinkCompletionDeps,
 ): Promise<void> {
   const expected = view.state.sliceDoc(from, to);
   try {
-    const value = await executeCommand(
+    const value = await deps.executeCommand(
       "link.insert",
       {
         sourceDoc,
@@ -133,7 +150,7 @@ async function insertCandidate(
   }
 }
 
-function sourceFor(doc: string) {
+function sourceFor(doc: string, deps: LinkCompletionDeps) {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
     const before = ctx.state.sliceDoc(Math.max(0, ctx.pos - 500), ctx.pos);
     const match = TRIGGER_RE.exec(before);
@@ -144,7 +161,7 @@ function sourceFor(doc: string) {
 
     let candidates: LinkCandidate[];
     try {
-      candidates = await linkCandidates(doc, query, 20);
+      candidates = await deps.linkCandidates(doc, query, 20);
     } catch {
       return null;
     }
@@ -160,15 +177,19 @@ function sourceFor(doc: string) {
           : candidate.doc,
         type: candidate.block_id ? "variable" : "text",
         apply: (view, _completion, applyFrom, applyTo) => {
-          void insertCandidate(view, applyFrom, applyTo, candidate, doc);
+          void insertCandidate(view, applyFrom, applyTo, candidate, doc, deps);
         },
       })),
     };
   };
 }
 
-/** 编辑器补全扩展；`doc` 为当前文档的 vault 相对路径。 */
-export function linkCompletion(doc: string, onOpen?: () => void): Extension {
+/** 编辑器补全扩展；`doc` 为当前文档的 vault 相对路径，`deps` 由 App 注入。 */
+export function linkCompletion(
+  doc: string,
+  deps: LinkCompletionDeps,
+  onOpen?: () => void,
+): Extension {
   // WebView 的输入事务不总是带 `input.type` 注解；显式观察光标前的 `[[`，
   // 让补全不依赖平台输入事件的 userEvent 细节。
   const trigger = EditorView.updateListener.of((update) => {
@@ -200,7 +221,7 @@ export function linkCompletion(doc: string, onOpen?: () => void): Extension {
   });
   return [
     autocompletion({
-      override: [sourceFor(doc)],
+      override: [sourceFor(doc, deps)],
       activateOnTyping: true,
       icons: false,
       maxRenderedOptions: 20,

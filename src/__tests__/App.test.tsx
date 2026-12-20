@@ -204,11 +204,6 @@ const h = vi.hoisted(() => {
     },
   );
 
-  const errorText = (e: unknown): string =>
-    e && typeof e === "object" && "message" in e
-      ? String((e as { message: unknown }).message)
-      : String(e);
-
   return {
     open,
     confirm,
@@ -254,7 +249,6 @@ const h = vi.hoisted(() => {
     instances,
     FakeSaveCoordinator,
     saveBeforeClose,
-    errorText,
   };
 });
 
@@ -283,6 +277,8 @@ vi.mock("../shell/appMenu", () => ({
 }));
 
 vi.mock("../ipc/commands", () => ({
+  assetUrl: async () => null,
+  toAssetSrc: (abs: string) => abs,
   listCommands: h.listCommands,
   executeCommand: h.executeCommand,
   readDoc: h.readDoc,
@@ -331,7 +327,6 @@ vi.mock("../ipc/commands", () => ({
 vi.mock("../editor/autosave", () => ({
   SaveCoordinator: h.FakeSaveCoordinator,
   saveBeforeClose: h.saveBeforeClose,
-  errorText: h.errorText,
 }));
 
 import App from "../App";

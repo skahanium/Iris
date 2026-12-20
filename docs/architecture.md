@@ -82,6 +82,7 @@ review_when: 模块边界、管线或选型变更时
 - **UI 结构**：shell（树、面板、⌘K、状态栏）/ editor（CM6 + 装饰层 + 组件）/ views（表格、看板）/ properties（属性编辑）。
 - **共享组件层（`src/shell/components/`）**：只收编**已有多处使用**的抽象（§6 第 6 条），不做「第二套设计系统」。`<Button>` 提供 `variant`（primary / secondary / danger / ghost）/ `size` / `icon`，样式走 CSS Modules + 「砚」token。**边界**：CM6 装饰层内的按钮类（`.cm-fn-marker` / `.cm-fn-end-num` / `.cm-crossref`）不在组件层范围——热区规则按 [ADR-0023](decisions.md) 的「已知图标按钮清单」判。
 - **状态**：界面状态用轻量 store；文档状态只在 CM6 内；不复制第二份文档真相。
+- **外壳模块边界**：editor 内按职责三分——**识别**（把原文解析为方言/IR 模型，不依赖 CM6）、**装饰**（CM6 装饰与 widget）、**组件**（表格、公式、mermaid、图片等可替换视图）；同层按内聚拆文件，既有入口文件保留为门面 re-export，对外导出路径不变。跨层（editor / shell / ipc）的**值**依赖不直接 import：纯函数下沉 `src/shared/`，其余由 `App.tsx` 在根组件注入；类型依赖仍走 R6 类型登记。
 - **CM6 装饰层**（工作量集中地）：
   - 标记显隐：按语法节点计算 decoration range，光标进入时展开。
   - 块徽记：行尾 ID 渲染为 widget，禁止光标进入。

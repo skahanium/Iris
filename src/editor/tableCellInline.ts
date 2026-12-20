@@ -6,18 +6,20 @@
 // 单元格内公式仍不渲染，但必须显式提示而非静默显示源码。
 // 单元格内**注释**按「不进入正文呈现」折叠为徽记（spec §3.1 v0.44）。
 //
-// 用 `@lezer/markdown` 的解析器而不是正则：转义（`\*`）、嵌套、代码片段内的标记都由
-// 同一套语法判定，与编辑器正文一致——不在两处各写一套语义。公式判定同样走语法树：
-// 行内代码与转义里的 `$` 不算公式（v0.7.0 用纯文本正则，`` `$x$` `` 与 `\$5 到 \$10`
-// 会被误判）。
+// 语法树来自唯一 IR 构建器（`ir.ts` 的 `parseInlineFragment`，v0.13.1 M6-5 C44）：
+// 转义（`\*`）、嵌套、代码片段内的标记由同一套 CommonMark + GFM 语法判定，本模块
+// 不再自建第二个 parser（R7 白名单只剩 `markdownParser.ts` 定义处）。公式判定同样
+// 走语法树：行内代码与转义里的 `$` 不算公式（v0.7.0 用纯文本正则，`` `$x$` `` 与
+// `\$5 到 \$10` 会被误判）。
+//
+// 为什么是**片段**入口而不是文档树子树：单元格只解析内联，`# 标题` 在文档树里是标题、
+// 在单元格里必须按「子集外构造」判；反之单链接整段在文档 IR 里是 `embed`。见 `ir.ts`
+// `parseInlineFragment` 的注释。
 
-import { GFM, parser as baseParser } from "@lezer/markdown";
+import { parseInlineFragment, type ParseTree } from "./ir";
 import { decodeEntity } from "./htmlEntities";
 
-/** 单元格解析器：CommonMark + GFM（删除线 / 任务列表 / 表格 / 自动链接）。 */
-const cellParser = baseParser.configure([GFM]);
-
-type CellTree = ReturnType<typeof cellParser.parse>;
+type CellTree = ParseTree;
 
 /** 子集外构造：出现即整格按原文显示 + 显式提示。 */
 const BLOCK_NAMES: ReadonlySet<string> = new Set([
@@ -197,7 +199,7 @@ function walk(node: CellTree["topNode"], out: Node, text: string): void {
  */
 export function renderCellInline(text: string): DocumentFragment {
   const out = document.createDocumentFragment();
-  const tree = cellParser.parse(text);
+  const tree = parseInlineFragment(text);
   const formula = FORMULA.test(maskedForFormula(tree, text));
   const outOfSubset = formula || hasBlockNode(tree) || hasUnsupportedLink(tree, text);
   if (outOfSubset) {

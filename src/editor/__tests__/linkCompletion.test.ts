@@ -41,7 +41,10 @@ function makeView(doc = "", withBlockKeys = false) {
               markdown(),
             ]
           : []),
-        linkCompletion("note.md"),
+        linkCompletion("note.md", {
+          executeCommand: h.executeCommand,
+          linkCandidates: h.linkCandidates,
+        }),
       ],
     }),
     parent: host,

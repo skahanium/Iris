@@ -34,6 +34,7 @@ import { mockIpcSource } from "./visual-regression/mock-ipc.mjs";
 import { decodePng, diffPng } from "./visual-regression/png.mjs";
 import { DRIVER_SOURCE, STATES, VIEWPORTS as DEFAULT_VIEWPORTS } from "./visual-regression/states.mjs";
 import { Cdp, parseCdpTimeoutMs } from "./visual-regression/cdp.mjs";
+import { explainFrame, parseTokensCss, summarizeFrame } from "./visual-regression/explain.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PLATFORM = process.platform;
@@ -84,6 +85,11 @@ const UPDATE = flag("--update");
 const ONLY = opt("--only", null);
 const THRESHOLD = Number(opt("--threshold", "0.001"));
 const KEEP = flag("--keep");
+// v0.13.1 / M6-4：差异归因。--explain 对所有帧强制归因（默认只对超阈值帧）；
+// --report 指定报告路径（默认 target/vr-report.json，不跟踪）。
+const EXPLAIN = flag("--explain");
+const REPORT_PATH = resolve(opt("--report", join(ROOT, "target/vr-report.json")));
+const TOKENS_CSS_PATH = join(ROOT, "src/design/tokens.css");
 
 // VR_CHROME_ARGS：追加给 headless Chrome 的参数（空格分隔）。默认空，macOS 行为不变。
 const EXTRA_CHROME_ARGS = (process.env.VR_CHROME_ARGS ?? "").split(/\s+/).filter(Boolean);
@@ -345,7 +351,7 @@ async function waitGone(cdp, sessionId, selector, timeoutMs = 15000) {
 }
 
 /** 跑一个状态，返回 PNG Buffer。 */
-async function captureState(cdp, state, viewport, theme = "light") {
+async function captureState(cdp, state, viewport, theme = "light", onShot = null) {
   const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
   let sessionId;
   try {
@@ -531,7 +537,11 @@ async function captureState(cdp, state, viewport, theme = "light") {
       { format: "png", captureBeyondViewport: false },
       sessionId,
     );
-    return { png: Buffer.from(shot.data, "base64"), pageErrors };
+    const png = Buffer.from(shot.data, "base64");
+    // v0.13.1 / M6-4：归因必须在页面关闭前做（explainFrame 要同会话的 DOM / CSS）。
+    // onShot 拿到截图字节，返回调用方需要的附加结果（如差异报告）。
+    const shotResult = onShot ? await onShot(png, sessionId) : null;
+    return { png, pageErrors, sessionId, shotResult };
   } finally {
     // v0.12.18 B7a：关闭失败（超时 / 连接已断）不得掩盖原始错误。
     try {
@@ -565,6 +575,13 @@ async function main() {
   const cdp = new Cdp(chrome.wsUrl, CDP_TIMEOUT_MS);
   const failures = [];
   const summary = [];
+  const reports = [];
+  let tokens = { light: new Map(), dark: new Map() };
+  try {
+    tokens = parseTokensCss(readFileSync(TOKENS_CSS_PATH, "utf8"));
+  } catch (err) {
+    console.log(`[vr] tokens.css 读取失败：${err.message}`);
+  }
 
   try {
     for (const viewport of VIEWPORTS) {
@@ -587,9 +604,39 @@ async function main() {
          */
         let captured;
         let captureError = null;
+        // v0.13.1 / M6-4：差异计算与三层归因都在 captureState 的 onShot 里做——页面还活着，
+        // 归因要用同一会话的 DOM / CSS。onShot 只返回数据，不写 failures（失败口径仍在外层）。
+        const onShot = UPDATE
+          ? null
+          : async (png, sessionId) => {
+              const actual = decodePng(png);
+              if (!existsSync(basePath)) return { missing: true };
+              const expected = decodePng(readFileSync(basePath));
+              const d = diffPng(actual, expected);
+              if (!d.comparable) return { size: true, expected, actual };
+              let report = null;
+              if (d.bbox && (d.ratio > THRESHOLD || EXPLAIN)) {
+                report = await explainFrame({
+                  cdp,
+                  sessionId,
+                  bbox: d.bbox,
+                  deviceScaleFactor: viewport.deviceScaleFactor,
+                  theme,
+                  tokens,
+                  evaluate,
+                }).catch((err) => ({
+                  conclusion: "unexplained",
+                  reasons: [`归因失败：${err.message}`],
+                  candidates: [],
+                  tokens: [],
+                  stable: null,
+                }));
+              }
+              return { d, report };
+            };
         for (let attempt = 0; attempt < 2; attempt += 1) {
           try {
-            captured = await captureState(cdp, state, viewport, theme);
+            captured = await captureState(cdp, state, viewport, theme, onShot);
             captureError = null;
             break;
           } catch (err) {
@@ -614,24 +661,23 @@ async function main() {
           continue;
         }
 
-        if (!existsSync(basePath)) {
+        const shot = captured.shotResult;
+        if (!shot || shot.missing) {
           failures.push(`${label}：基线缺失（先跑 --update）`);
           summary.push({ label, status: "MISSING" });
           console.log(`✗ ${label}：基线缺失`);
           continue;
         }
-
-        const actual = decodePng(captured.png);
-        const expected = decodePng(readFileSync(basePath));
-        const d = diffPng(actual, expected);
-        if (!d.comparable) {
+        if (shot.size) {
           failures.push(
-            `${label}：尺寸不可比（基线 ${expected.width}×${expected.height}，实际 ${actual.width}×${actual.height}）`,
+            `${label}：尺寸不可比（基线 ${shot.expected.width}×${shot.expected.height}，实际 ${shot.actual.width}×${shot.actual.height}）`,
           );
           summary.push({ label, status: "SIZE" });
           console.log(`✗ ${label}：尺寸不可比`);
           continue;
         }
+
+        const d = shot.d;
         const pct = (d.ratio * 100).toFixed(3);
         if (d.ratio > THRESHOLD) {
           const diffPath = join(BASELINE_DIR, `${state.name}.${viewport.name}${suffix}.actual.png`);
@@ -643,6 +689,19 @@ async function main() {
           summary.push({ label, status: "OK", detail: pct });
           console.log(`✓ ${label}：${pct}% 变化`);
         }
+        // v0.13.1 / M6-4：超阈值帧（或 --explain 全部帧）的三层归因结果写进报告。
+        if (shot.report) {
+          reports.push({
+            state: state.name,
+            viewport: viewport.name,
+            theme,
+            label,
+            ratio: pct,
+            bbox: d.bbox,
+            ...shot.report,
+          });
+          console.log(`  ↳ ${summarizeFrame(label, shot.report)}`);
+        }
         } // for theme
       }
     }
@@ -650,6 +709,18 @@ async function main() {
     cdp.close();
     await chrome.stop();
     await stopVite();
+  }
+
+  // v0.13.1 / M6-4：报告落盘（不跟踪；--report 可改路径）。
+  try {
+    mkdirSync(dirname(REPORT_PATH), { recursive: true });
+    writeFileSync(
+      REPORT_PATH,
+      JSON.stringify({ generatedAt: new Date().toISOString(), threshold: THRESHOLD, frames: reports }, null, 2),
+    );
+    console.log(`\n[vr] 差异报告：${REPORT_PATH}（${reports.length} 帧归因）`);
+  } catch (err) {
+    console.log(`[vr] 报告写入失败：${err.message}`);
   }
 
   const counts = summary.reduce((acc, s) => {

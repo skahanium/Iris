@@ -35,20 +35,22 @@ import { linkViews as linkViewsFacet, type LinkView } from "./linkViews";
 import { linkHoverExtension } from "./linkHover";
 import { linkActivationExtension } from "./linkDisplay";
 import { irisBlockExtension } from "./irisBlockDecor";
-import { linkCompletion } from "./linkCompletion";
+import { linkCompletion, type LinkCompletionDeps } from "./linkCompletion";
 import styles from "./DocEditor.module.css";
 import "./editor.css";
 import { longformExtension } from "./longformDecor";
 import { inkHighlighting, typography } from "./typography";
 import { blockGapCaretGuard } from "./blockGapCaret";
-import { longformViewsExtension } from "./longformViews";
+import {
+  longformViewsExtension,
+  type AssetResolver,
+} from "./longformViews";
 import { tableViewsExtension } from "./tableViews";
 import { markerHideExtension } from "./markerHide";
 import { listIndentKeymap } from "./listIndent";
 import { markerSpaceHandler } from "./markerSpace";
 import { htmlBlocksExtension } from "./htmlBlocks";
 import { frontmatterFoldExtension } from "./frontmatterFold";
-import { motionMs } from "../shell/motion";
 
 export interface DocEditorProps {
   text: string;
@@ -79,6 +81,17 @@ export interface DocEditorProps {
   preserveRaw?: boolean;
   /** 当前文档 vault 相对路径；用于 `[[` 补全。 */
   docPath?: string;
+  /**
+   * `[[` 补全的跨层依赖（architecture §3 外壳模块边界）：命令执行与候选查询由 App
+   * 注入，editor 不直接 import ipc 的值。未注入时不挂补全扩展。
+   */
+  linkCompletionDeps?: LinkCompletionDeps;
+  /** 窄屏断点（px），由 App 从 shell/breakpoints 注入；缺省 880（与 NARROW_MAX 同值）。 */
+  narrowMax?: number;
+  /** 图片资源解析器，由 App 注入（经 ipc/commands）；缺省恒 null。 */
+  resolveAsset?: AssetResolver;
+  /** 光标闪烁周期（ms），由 App 从 motion token 注入；缺省 1200（CM6 默认、= --dur-caret）。 */
+  caretBlinkMs?: number;
   /** 光标/选区变化；反链面板用它同步当前块（S3）。 */
   onSelectionChange?: (offset: number) => void;
   /** 测试钩子：`[[` 触发补全时回调。 */
@@ -477,6 +490,10 @@ export function DocEditor({
   invalidLinks,
   preserveRaw = false,
   docPath,
+  linkCompletionDeps,
+  narrowMax,
+  resolveAsset,
+  caretBlinkMs = 1200,
   onSelectionChange,
   onCompletionOpen,
   onCopyBlockLink,
@@ -546,7 +563,7 @@ export function DocEditor({
         linkActivationExtension((target) => onOpenLinkRef.current?.(target)),
         irisBlockExtension(),
         longformExtension(),
-        longformViewsExtension(),
+        longformViewsExtension({ narrowMax, resolveAsset }),
         tableViewsExtension(),
         // v0.7.0 S1：标准 Markdown 语法标记显隐（spec §3.1 v0.43）。让位给既有 widget
         // （表格 / 公式 / 图 / callout / 交叉引用 / 脚注 / 行尾 ID），源码模式一律原文。
@@ -566,8 +583,12 @@ export function DocEditor({
           invalidLinksFacet.of(invalidLinks ?? new Map()),
           preserveRawFacet.of(preserveRaw),
         ]),
-        ...(docPath
-          ? [linkCompletion(docPath, () => onCompletionOpenRef.current?.())]
+        ...(docPath && linkCompletionDeps
+          ? [
+              linkCompletion(docPath, linkCompletionDeps, () =>
+                onCompletionOpenRef.current?.(),
+              ),
+            ]
           : []),
         sourceComp.of(sourceModeFacet.of(sourceMode)),
         numberingComp.of(headingNumberingFacet.of(headingNumbering)),
@@ -598,7 +619,7 @@ export function DocEditor({
          * 所以 CSS 只能覆盖 animation-name / timing-function，不能覆盖 duration。
          */
         // v0.10.2：时长走 `--dur-caret` token（减少动态效果下 motionMs 返回 0 = 常亮）。
-        drawSelection({ cursorBlinkRate: motionMs("--dur-caret") }),
+        drawSelection({ cursorBlinkRate: caretBlinkMs }),
         // 当前行高亮：CM6 base 色是青蓝 #cceeff44，**违反「唯一强调色朱砂」**——
         // 必须同时给 token 覆盖（见 editor.css 的 .cm-activeLine）。
         highlightActiveLine(),

@@ -4,6 +4,10 @@
 import { useCallback, useRef } from "react";
 import type { SaveCoordinator } from "../editor/autosave";
 
+// 文档域状态 hook（useDocumentState.ts）需要保存状态类型；沿用本文件已登记的
+// shell→editor 类型依赖，不新增 R6 登记。
+export type { DocStatus } from "../editor/autosave";
+
 export interface DocSession {
   path: string;
   coordinator: SaveCoordinator;
