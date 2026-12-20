@@ -5,7 +5,6 @@
 // 块地址 key（来自 export_assets_get），不靠文本匹配。
 
 import { exportAssetsGet, type ExportAsset } from "./commands";
-import { renderMermaidSvg, type MermaidRenderResult } from "../editor/renderMermaid";
 
 export type { ExportAsset };
 
@@ -13,7 +12,15 @@ export type CollectAssetsResult =
   | { ok: true; assets: ExportAsset[] }
   | { ok: false; message: string };
 
-type MermaidRenderer = (source: string) => Promise<MermaidRenderResult>;
+/**
+ * mermaid 渲染结果与渲染器（architecture §3 外壳模块边界）：ipc 不 import editor 的
+ * 值；结构上等同 `editor/renderMermaid` 的 `MermaidRenderResult`，由 App 注入实现。
+ */
+export type MermaidRenderResult =
+  | { ok: true; svg: string }
+  | { ok: false; message: string };
+
+export type MermaidRenderer = (source: string) => Promise<MermaidRenderResult>;
 
 /**
  * 导出用 SVG 改写：mermaid 11 的标签是零尺寸 `foreignObject`（浏览器照常渲染），
@@ -91,10 +98,13 @@ function escapeSvgText(s: string): string {
     .replace(/>/g, "&gt;");
 }
 
-/** 组装一次导出的 mermaid 资源（默认用真实渲染器；测试可注入 mock）。 */
+/**
+ * 组装一次导出的 mermaid 资源。`render` 由 App 注入真实渲染器（测试可注入 mock）——
+ * ipc 不直接 import editor 的值（architecture §3 外壳模块边界）。
+ */
 export async function collectExportAssets(
   relPath: string,
-  render: MermaidRenderer = renderMermaidSvg,
+  render: MermaidRenderer,
   list: (doc: string) => Promise<Array<{ key: string; source: string }>> = exportAssetsGet,
 ): Promise<CollectAssetsResult> {
   let sources: Array<{ key: string; source: string }>;

@@ -1,6 +1,8 @@
 // 自动保存协调器（S2 §4.3/4.4）：防抖 500ms、串行化、冲突显式停机。
 // 纯逻辑、无框架依赖，便于 Vitest 模拟时钟测试。
 
+import { errorText } from "../shared/errorText";
+
 export interface SaveOk {
   hash: string;
 }
@@ -202,13 +204,6 @@ export function isConflict(e: unknown): boolean {
     "code" in e &&
     (e as { code: unknown }).code === "WRITE_CONFLICT"
   );
-}
-
-export function errorText(e: unknown): string {
-  if (e && typeof e === "object" && "message" in e) {
-    return String((e as { message: unknown }).message);
-  }
-  return String(e);
 }
 
 /** 关闭前冲刷（S2 §4.5）：先保存；失败/冲突则确认。 */

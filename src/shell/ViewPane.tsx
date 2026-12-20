@@ -13,7 +13,7 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
-import { errorText } from "../editor/autosave";
+import { errorText } from "../shared/errorText";
 import { AlertIcon, ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./icons";
 import {
   setViewState,

@@ -39,6 +39,7 @@ function setup(overrides: Partial<Parameters<typeof ExportDialog>[0]> = {}) {
       docPath="论文/综述.md"
       initialFormat="docx"
       ensureSaved={ensureSaved}
+      renderMermaid={async () => ({ ok: true, svg: "<svg/>" })}
       onClose={onClose}
       onDone={onDone}
       onFail={onFail}

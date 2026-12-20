@@ -12,14 +12,12 @@ use regex::Regex;
 use crate::ts_scan;
 use crate::util;
 
-const R6_ALLOW_VALUE: &[&str] = &[
-    "editor->ipc|editor/longformViews.ts|../ipc/commands",
-    "editor->ipc|editor/linkCompletion.ts|../ipc/commands",
-    "editor->shell|editor/longformViews.ts|../shell/breakpoints",
-    "editor->shell|editor/DocEditor.tsx|../shell/motion",
-    "shell->editor|shell/ViewPane.tsx|../editor/autosave",
-    "ipc->editor|ipc/exportAssets.ts|../editor/renderMermaid",
-];
+/// R6 跨层**值**依赖白名单（v0.13.1 M6-5 R6 清零）。
+///
+/// 已全部清零：errorText 下沉 `src/shared/`；其余（断点、motion token、资源解析、
+/// `[[` 补全命令、mermaid 渲染器）由 `App.tsx` 根组件注入（architecture §3「外壳模块边界」）。
+/// 新增跨层值依赖不得重新登记——先按该节把纯函数下沉 shared 或改由 App 注入。
+const R6_ALLOW_VALUE: &[&str] = &[];
 const R6_ALLOW_TYPE: &[&str] = &[
     "editor->ipc|editor/linkCompletion.ts|../ipc/bindings/LinkCandidate",
     "editor->ipc|editor/linkViews.ts|../ipc/bindings/LinkKind",
@@ -1134,11 +1132,22 @@ mod rule_fixtures {
         );
         let _ = std::fs::remove_dir_all(&bad);
 
-        let ok = root_with(&[(
-            "src/editor/longformViews.ts",
-            "import { NARROW_MAX } from \"../shell/breakpoints\";\n",
-        )]);
-        assert_clean("R6 值依赖正向（已登记）", &dir_titles(&ok));
+        // 值依赖白名单已清零（v0.13.1 M6-5）：editor → shared 不构成跨层；shell → ipc
+        // 本就豁免（layer_pair）。二者都不得触发 R6。
+        let ok = root_with(&[
+            (
+                "src/editor/ok.ts",
+                "import { errorText } from \"../shared/errorText\";\n",
+            ),
+            (
+                "src/shell/ok.ts",
+                "import { executeCommand } from \"../ipc/commands\";\n",
+            ),
+        ]);
+        assert_clean(
+            "R6 值依赖正向（shared 非层 / shell→ipc 豁免）",
+            &dir_titles(&ok),
+        );
         let _ = std::fs::remove_dir_all(&ok);
 
         let bad_type = root_with(&[(

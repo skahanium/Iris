@@ -8,6 +8,7 @@ import type { LinkRecord } from "../ipc/bindings/LinkRecord";
 import type { OutlineItem } from "../ipc/bindings/OutlineItem";
 import { backlinksFor, blockAt, outline } from "../ipc/commands";
 import type { BacklinksState, PanelTab } from "./BacklinksPanel";
+import { errorText } from "../shared/errorText";
 
 export interface PanelQueriesOptions {
   doc: string | null;
@@ -261,11 +262,4 @@ export function usePanelQueries({
     scheduleOutlineRefresh,
     syncCurrentBlock,
   };
-}
-
-function errorText(e: unknown): string {
-  if (e && typeof e === "object" && "message" in e) {
-    return String((e as { message: unknown }).message);
-  }
-  return String(e);
 }

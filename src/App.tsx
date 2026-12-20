@@ -61,6 +61,7 @@ import { paletteCommands } from "./shell/commandPaletteModel";
 import {
   openLinkCompletion,
   sanitizeTransientWikilinks,
+  type LinkCompletionDeps,
 } from "./editor/linkCompletion";
 import { FileTree } from "./shell/FileTree";
 import { Resizer } from "./shell/Resizer";
@@ -72,6 +73,7 @@ import { loadNumberPref, saveNumberPref } from "./shell/prefs";
 import type { FileEntry } from "./ipc/bindings/FileEntry";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
+import { renderMermaidSvg } from "./editor/renderMermaid";
 import { dialectField } from "./editor/longformViews";
 import {
   lastTableActionError,
@@ -83,15 +85,16 @@ import {
 } from "./editor/tableViews";
 import {
   SaveCoordinator,
-  errorText,
   saveBeforeClose,
   type DocStatus,
 } from "./editor/autosave";
+import { errorText } from "./shared/errorText";
 import { bindShortcuts } from "./shell/keymap";
 import { flushBeforeNavigate } from "./shell/navigation";
 import { discardBlankDoc, isUntitledPath, untitledName } from "./shell/blankDoc";
 import { invalidNamePaths } from "./shell/readonly";
 import {
+  assetUrl,
   backlinksFor,
   blockAt,
   blockGet,
@@ -113,6 +116,7 @@ import {
   renameDoc,
   rewriteLinks,
   setPropertyAndSync,
+  toAssetSrc,
   viewQuery,
   viewsList,
 } from "./ipc/commands";
@@ -150,6 +154,18 @@ function truncateEmbed(text: string, maxLines = 80, maxChars = 2000): string {
   const body = kept.length > maxChars ? kept.slice(0, maxChars) : kept;
   return `${body}\n…（嵌入内容已截断）`;
 }
+
+/**
+ * 图片资源解析（architecture §3 外壳模块边界）：editor 不 import ipc 的值，由根组件
+ * 注入。模块级稳定身份——longformViews 的资源缓存按解析器分桶，换身份会清空缓存。
+ */
+async function resolveAssetForEditor(rel: string): Promise<string | null> {
+  const abs = await assetUrl(rel);
+  return abs ? toAssetSrc(abs) : null;
+}
+
+/** `[[` 补全的跨层依赖：同一组引用按次传入，供 DocEditor 构造补全扩展。 */
+const LINK_COMPLETION_DEPS: LinkCompletionDeps = { executeCommand, linkCandidates };
 
 export default function App() {
   const [commands, setCommands] = useState<CommandDescriptor[]>([]);
@@ -3208,6 +3224,10 @@ export default function App() {
                   invalidLinks={invalidLinkMap}
                   preserveRaw={preserveRaw}
                   docPath={selected}
+                  linkCompletionDeps={LINK_COMPLETION_DEPS}
+                  narrowMax={NARROW_MAX}
+                  resolveAsset={resolveAssetForEditor}
+                  caretBlinkMs={motionMs("--dur-caret")}
                   onSelectionChange={handleSelectionChange}
                   onCopyBlockLink={(id) => void copyBlockLink(id)}
                   onOpenLink={(target) => void openLinkTarget(target)}
@@ -3474,6 +3494,7 @@ export default function App() {
           initialFormat={exportOpen.format}
           initialDest={exportOpen.dest}
           ensureSaved={ensureSaved}
+          renderMermaid={renderMermaidSvg}
           onClose={() => setExportOpen(null)}
           onDone={(path) => setToast(`已导出：${path}`)}
           // 关闭浮层后组件已卸载，失败若只走 setFail 会完全静默（spec §2.8「失败必须

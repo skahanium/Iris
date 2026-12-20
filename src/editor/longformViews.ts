@@ -11,6 +11,7 @@ import { renderCellInline } from "./tableCellInline";
 import { replacedRangesOf, type Span } from "./replacedRanges";
 import {
   EditorState,
+  Facet,
   StateEffect,
   StateField,
   type Extension,
@@ -24,8 +25,6 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view";
-import { assetUrl, toAssetSrc } from "../ipc/commands";
-import { NARROW_MAX } from "../shell/breakpoints";
 import { headingNumbering, sourceMode } from "./blockIds";
 import { CALLOUT_TYPES, type ImageDialect } from "./dialect";
 import { dialectField, editorModelOf, type DialectStructure } from "./dialectField";
@@ -39,20 +38,54 @@ export { dialectField };
 /** 页边槽模式：rail = 右侧页边注；end = 窄屏退化为文末脚注列表。 */
 export type MarginMode = "rail" | "end";
 
+/** 图片资源解析器：vault 相对路径 → 可加载 URL；不可解析时返回 null。 */
+export type AssetResolver = (rel: string) => Promise<string | null>;
+
+/**
+ * 注入项（architecture §3 外壳模块边界）：editor 不直接 import shell/ipc 的值，
+ * 由 App 在根组件注入。
+ */
+export interface LongformViewsOptions {
+  /** 窄屏断点（px）。缺省 880——与 `shell/breakpoints.ts` 的 `NARROW_MAX` 同值，生产由 App 注入。 */
+  narrowMax?: number;
+  /** 图片资源解析。缺省恒 null（图注落「不可用」）；生产由 App 注入（经 ipc/commands）。 */
+  resolveAsset?: AssetResolver;
+}
+
+interface ViewsConfig {
+  narrowMax: number;
+  resolveAsset: AssetResolver;
+}
+
+/** 缺省断点：与 shell/breakpoints.ts 的 NARROW_MAX 同值（生产路径由 App 注入真实值）。 */
+const DEFAULT_NARROW_MAX = 880;
+
+/** 缺省解析器：模块级稳定身份，既作 facet 缺省也作资源缓存分桶键。 */
+const NO_ASSET_RESOLVER: AssetResolver = async () => null;
+
+const viewsConfig = Facet.define<ViewsConfig, ViewsConfig>({
+  combine: (values) =>
+    values[values.length - 1] ?? {
+      narrowMax: DEFAULT_NARROW_MAX,
+      resolveAsset: NO_ASSET_RESOLVER,
+    },
+});
+
 const modeChanged = StateEffect.define<null>();
 const modeField = StateField.define<MarginMode>({
-  create: () => (isNarrow() ? "end" : "rail"),
+  create: (state) => (isNarrow(state) ? "end" : "rail"),
   update: (value, tr) => {
-    for (const e of tr.effects) if (e.is(modeChanged)) return isNarrow() ? "end" : "rail";
+    for (const e of tr.effects) if (e.is(modeChanged)) return isNarrow(tr.state) ? "end" : "rail";
     return value;
   },
 });
 
-function isNarrow(): boolean {
+function isNarrow(state: EditorState): boolean {
+  const narrowMax = state.facet(viewsConfig).narrowMax;
   return (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
-    window.matchMedia(`(max-width: ${NARROW_MAX}px)`).matches
+    window.matchMedia(`(max-width: ${narrowMax}px)`).matches
   );
 }
 
@@ -356,18 +389,20 @@ class FigureWidget extends WidgetType {
   constructor(
     readonly image: ImageDialect,
     readonly number: number | null,
+    readonly resolveAsset: AssetResolver,
   ) {
     super();
   }
   eq(other: FigureWidget): boolean {
     // src / alt / to 必须参与身份：原地换图或改 alt（长度不变时 from 不变）此前
-    // 不重建 widget，题注与图片都不刷新。
+    // 不重建 widget，题注与图片都不刷新。解析器身份同参：注入不同解析器必须重建。
     return (
       other.image.from === this.image.from &&
       other.image.to === this.image.to &&
       other.image.src === this.image.src &&
       other.image.alt === this.image.alt &&
-      other.number === this.number
+      other.number === this.number &&
+      other.resolveAsset === this.resolveAsset
     );
   }
   // 刻意不给 estimatedHeight：图片高度取决于自然尺寸，而 asset URL 是异步解析的
@@ -420,7 +455,7 @@ class FigureWidget extends WidgetType {
       frame.classList.add("cm-figure-missing");
       frame.textContent = "〔插图不可用〕";
     };
-    void resolveAsset(this.image.src).then((url) => {
+    void resolveAssetWith(this.resolveAsset, this.image.src).then((url) => {
       if (url) {
         // 有固有尺寸记录时先按宽高预留占位（width/height 属性推导 aspect-ratio），
         // 图片解码完成前布局不塌缩——widget 重建时不再跳动（CLS）
@@ -536,7 +571,8 @@ class FootnoteEndListWidget extends WidgetType {
 
 // ==================== 资源解析（图题注用） ====================
 
-const assetCache = new Map<string, Promise<string | null>>();
+// 缓存按解析器分桶：注入不同 resolver（测试 / 多编辑器）不得互相污染。
+const assetCache = new WeakMap<AssetResolver, Map<string, Promise<string | null>>>();
 // 图片固有尺寸缓存：toDOM 重建时先按固有宽高占位，避免异步加载完成后的布局跳动（CLS）
 const figureDimCache = new Map<string, { width: number; height: number }>();
 
@@ -548,25 +584,28 @@ const figureDimCache = new Map<string, { width: number; height: number }>();
  */
 const ASSET_CACHE_LIMIT = 256;
 
-function resolveAsset(rel: string): Promise<string | null> {
-  let hit = assetCache.get(rel);
+function resolveAssetWith(
+  resolver: AssetResolver,
+  rel: string,
+): Promise<string | null> {
+  let cache = assetCache.get(resolver);
+  if (!cache) {
+    cache = new Map();
+    assetCache.set(resolver, cache);
+  }
+  let hit = cache.get(rel);
   if (!hit) {
     // 同步异常也要吞掉（测试 mock 缺导出、非 Tauri 环境等）：图题注渲染不能
     // 因资源解析失败而抛进组件树
     hit = (async () => {
       try {
-        const abs = await assetUrl(rel);
-        if (!abs) return null;
-        // 已是 URL（视觉回归 mock 返回 dev server / data URL）则直通；
-        // 真实应用返回文件系统绝对路径，经 IPC 边界模块的 toAssetSrc 转 asset URL
-        // （v0.12.18 B7a：editor 层不再直连 @tauri-apps/api/core）。
-        return toAssetSrc(abs);
+        return await resolver(rel);
       } catch {
         return null;
       }
     })();
-    if (assetCache.size >= ASSET_CACHE_LIMIT) assetCache.clear();
-    assetCache.set(rel, hit);
+    if (cache.size >= ASSET_CACHE_LIMIT) cache.clear();
+    cache.set(rel, hit);
   }
   return hit;
 }
@@ -760,7 +799,7 @@ function buildViews(
     if (overlaps(sel, from, to)) continue;
     const number = figNumbers.get(img.from) ?? null;
     const figDeco = Decoration.replace({
-      widget: new FigureWidget(img, number),
+      widget: new FigureWidget(img, number, state.facet(viewsConfig).resolveAsset),
     }).range(from, to);
     ranges.push({ from, to, deco: figDeco });
     atomic.push(figDeco);
@@ -942,7 +981,8 @@ const viewsField = StateField.define<ViewsResult>({
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw) ||
       tr.startState.facet(headingNumbering) !== tr.state.facet(headingNumbering) ||
       tr.startState.facet(missingAssets) !== tr.state.facet(missingAssets) ||
-      tr.startState.facet(invalidLinks) !== tr.state.facet(invalidLinks);
+      tr.startState.facet(invalidLinks) !== tr.state.facet(invalidLinks) ||
+      tr.startState.facet(viewsConfig) !== tr.state.facet(viewsConfig);
     if (modeTouched || facetTouched || !tr.startState.selection.eq(tr.state.selection)) {
       return buildViews(tr.state, { raw: value.raw, bom: value.bom });
     }
@@ -1067,7 +1107,9 @@ const marginPlugin = ViewPlugin.fromClass(
       view.contentDOM.addEventListener("mouseleave", this.onLeave);
       // 窗口跨断点（≤880px ↔ 宽屏）时切换 rail/end 模式（spec §3.5 窄屏退化）
       if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-        const mq = window.matchMedia(`(max-width: ${NARROW_MAX}px)`);
+        const mq = window.matchMedia(
+          `(max-width: ${view.state.facet(viewsConfig).narrowMax}px)`,
+        );
         const onChange = () => {
           this.view.dispatch({ effects: modeChanged.of(null) });
         };
@@ -1290,8 +1332,13 @@ const revealOnPointer = EditorView.domEventHandlers({
   },
 });
 
-export function longformViewsExtension(): Extension {
+export function longformViewsExtension(options: LongformViewsOptions = {}): Extension {
+  const config: ViewsConfig = {
+    narrowMax: options.narrowMax ?? DEFAULT_NARROW_MAX,
+    resolveAsset: options.resolveAsset ?? NO_ASSET_RESOLVER,
+  };
   return [
+    viewsConfig.of(config),
     modeField,
     dialectField,
     viewsField,

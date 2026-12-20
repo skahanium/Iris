@@ -26,7 +26,10 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { Modal } from "./Modal";
 import { Button } from "./components/Button";
 import { listenKernel } from "../ipc/events";
-import { collectExportAssets } from "../ipc/exportAssets";
+import {
+  collectExportAssets,
+  type MermaidRenderer,
+} from "../ipc/exportAssets";
 import { exportDoc } from "../ipc/commands";
 import { loadAppearance } from "./appearance";
 import styles from "./ExportDialog.module.css";
@@ -43,6 +46,8 @@ export interface ExportDialogProps {
   initialDest?: string;
   /** 导出前保存（活动文档按 spec §3.1）；false = 保存失败，中止导出 */
   ensureSaved: () => Promise<boolean>;
+  /** mermaid 渲染器，由 App 注入（ipc 不 import editor 的值）。 */
+  renderMermaid: MermaidRenderer;
   onClose: () => void;
   /** 导出成功（用于宿主 toast） */
   onDone?: (path: string) => void;
@@ -159,6 +164,7 @@ export function ExportDialog({
   initialFormat,
   initialDest,
   ensureSaved,
+  renderMermaid,
   onClose,
   onDone,
   onFail,
@@ -259,7 +265,7 @@ export function ExportDialog({
         throw { code: "SAVE_FAILED", message: "保存未完成，导出已中止。" };
       }
       setPhaseText("渲染插图");
-      const collected = await collectExportAssets(docPath);
+      const collected = await collectExportAssets(docPath, renderMermaid);
       if (!collected.ok) {
         // mermaid 渲染失败显式中断（不落空图，spec §2.8）
         throw { code: "EXPORT_FAILED", message: collected.message };
