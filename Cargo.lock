@@ -2423,7 +2423,7 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 
 [[package]]
 name = "iris-app"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "iris-core",
  "serde",
@@ -2439,7 +2439,7 @@ dependencies = [
 
 [[package]]
 name = "iris-core"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "blake3",
  "comrak",
@@ -6985,7 +6985,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "regex",
  "serde",
