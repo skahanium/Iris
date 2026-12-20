@@ -95,7 +95,7 @@ M6-10：无前置，可与 M6-4 至 M6-9 任一并行
 ## 7. 门禁与工具预算（硬约束）
 
 - 不新增 doc-check 规则、boundaries 规则、CI job 或步骤、xtask 子命令。
-- 全 M6 新增常驻断言不超过 5 条：M6-1 解析次数 1 条、M6-6 接缝 2 条、M6-7 取消点 2 条；每条须在施工文档写明理由。
+- 全 M6 新增常驻断言不超过 5 条：M6-1 解析次数 1 条、M6-6 接缝 2 条、M6-7 取消点 2 条；每条须在施工文档写明理由（阶段文档删除后在此留档）。M6-6 的两条：内核 `plugin_capability_gate_is_checked_before_any_effect`（未授权 / 非公共 / 未登记 / 未启用一律在副作用前拒绝，授权写入确实带 `Actor::Plugin` 过闸门）与 `zero_plugin_host_flow_remains_complete`（零插件下宿主完整流程不依赖插件策略），外壳侧对应 `fenceRenderers.test.ts` 的「未获批能力或未启用时不进入注册表」与「零插件贡献时宿主加载器仍只准入两个内建项」；理由是这正是 S4 默认拒绝与 S12 零插件可用的可执行形式。其余（分类表完备性、写契约不被绕过、配置状态、命名空间与来源）属普通单元测试，不占预算。
 - 内核单向依赖用 architecture §4 条款加一次 grep 人工核对，不新增 boundaries 规则（R8 已被「测试钩子单一出口」占用）。
 - 视觉可解释性工具扩 `scripts/visual-regression*.mjs`（AGENTS 已豁免 CI）。
 - 性能测量扩现有 `xtask perf` 与 `xtask scale` 的记录口径，不新增子命令、不进发布门。

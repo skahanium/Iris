@@ -56,9 +56,9 @@ review_when: 债务条目新增、闭合或判定时
 | C5 | 命令分支测试**部分覆盖**：`view.addRow` / `doc.rename` / `doc.move` / `folder.create` 已有；`view.create` / `doc.delete` / `export.*` 仍零测试 | `src/__tests__/AppViewCommit.test.tsx:139,170`、`src/__tests__/App.test.tsx:375,383,1438-1450` | 推 M4（补剩余 3 组） |
 | C6 | 零测试模块**部分收口**：`motion.ts` / `recentVaults.ts` 已有测试；`BoardPane.tsx` / `usePropertiesPanel.ts` 仍无 | `src/shell/__tests__/motion.test.ts`、`recentVaults.test.ts` | 推 M4 |
 | C8 | `ViewPane` 列宽防抖**已覆盖**、**竞态仍无测试** | `src/shell/__tests__/ViewPane.test.tsx:280-308`（`it("C8：列宽防抖合并…")`） | 推 M4（补落盘期间再调宽 / 卸载后落盘 / 响应乱序） |
-| C9 | `Registry.plugins_enabled` 只写不读 | `crates/iris-core/src/properties.rs` | **已修（v0.13.2 M6-6）**：插件命令入口每次分发读取当前 vault 的 `plugins_enabled`；未启用即拒绝，零插件路径不受影响。渲染器加载消费同一份内核准入结论（M6-8 接入运行时） |
-| C10 | `Actor::Plugin` 零生产构造 | `crates/iris-core/src/model.rs` | **已修（v0.13.2 M6-6）**：经宿主准入的 `doc.delete` 路径从调用身份产生 `Actor::Plugin`，进入既有 `expectedHash` 写入闸门；请求参数不能指定写入者 |
-| C11 | `CommandVisibility` 从不校验 | `crates/iris-core/src/commands.rs`；`src-tauri/src/ipc.rs` | **已修（v0.13.2 M6-6）**：插件分发在 `when` 与处理分支前校验可见性、显式可达性与能力；宿主仍可执行全部命令。拒绝返回结构化错误，不代表插件运行时或沙箱已实现 |
+| C9 | `Registry.plugins_enabled` 只写不读 | `crates/iris-core/src/properties.rs` | **已修（v0.13.2 M6-6）**：内核插件入口每次分发重读当前 vault 的 `plugins_enabled`；未启用、缺失或损坏配置一律拒绝，宿主路径不读它。围栏加载器的准入快照由宿主构造，M6-8 接入运行时后与内核结论同源 |
+| C10 | `Actor::Plugin` 零生产构造 | `crates/iris-core/src/model.rs` | **已修（v0.13.2 M6-6）**：内核插件入口的写路径从调用身份产生 `Actor::Plugin`，`doc.delete` 经既有 `expectedHash` 闸门落地；请求参数不能指定写入者。尚无插件运行时，故无外部调用方 |
+| C11 | `CommandVisibility` 从不校验 | `crates/iris-core/src/commands.rs`；`src-tauri/src/ipc.rs` | **已修（v0.13.2 M6-6）**：插件分发在 `when` 与处理分支前校验可见性、显式可达性与能力，拒绝为结构化错误；宿主仍可执行全部命令。这不代表插件运行时或沙箱已实现 |
 | C14 | 4 个零引用 binding | `src/ipc/bindings/` | 接受（ts-rs 镜像，删除会与漂移门禁脱钩） |
 | C24 | 脚本无自动化调用方 | `scripts/` 非 archive 脚本 32 个；真零执行点仅 `perf-release-blackbox.sh`（其余三处引用都是注释） | 推 M4（版本收口时归档；`scripts/archive/` 已归档 30 个） |
 | C25 | `dogfood/` 146 文件已跟踪，与验收语料耦合 | `.gitignore`、5 处脚本 | 接受 |

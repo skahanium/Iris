@@ -649,6 +649,11 @@ fn build_registry() -> Vec<CommandDescriptor> {
 
 /// 公共命令的插件可达性分类。默认拒绝：每条公共命令必须在此明确登记。
 /// 这个表不是 IPC 契约，不改变 `CommandDescriptor`；M6-8 扩展插件面时逐条补齐。
+///
+/// 两条硬约束由测试守住：
+/// - `Allowed` 不得是空能力表——那等于给插件一条零门槛命令；
+/// - 不得登记 `long_running` 命令——插件入口在 session 锁内执行，长任务的锁外分派
+///   由 IPC 按 `long_running` 单独处理，异步化属 M6-7。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PluginExposure {
     HostOnly,
@@ -700,6 +705,9 @@ fn plugin_denied(
 }
 
 /// 授权在 `when` 与处理分支之前完成：拒绝不读取可用性、不产生副作用。
+///
+/// 每次分发都重读 `iris.yaml` 的 `plugins.enabled`：插件调用不是热路径，用一次读盘换
+/// 「禁用立即生效」，缓存的授权不能替代这一步。
 fn authorize_plugin(
     session: &Session,
     access: &PluginAccess,
@@ -728,19 +736,16 @@ fn authorize_plugin(
             Vec::new(),
         ));
     }
-    let Some(exposure) = plugin_exposure(&desc.id) else {
-        return Err(plugin_denied(
-            PluginDenyReason::CommandNotExposed,
-            &desc.id,
-            Vec::new(),
-        ));
-    };
-    let PluginExposure::Allowed(required) = exposure else {
-        return Err(plugin_denied(
-            PluginDenyReason::CommandNotExposed,
-            &desc.id,
-            Vec::new(),
-        ));
+    // 走到这里必然是公共命令：宿主专用与未登记一律拒绝（未登记由完备性测试挡住）。
+    let required = match plugin_exposure(&desc.id) {
+        Some(PluginExposure::Allowed(required)) => required,
+        Some(PluginExposure::HostOnly) | None => {
+            return Err(plugin_denied(
+                PluginDenyReason::CommandNotExposed,
+                &desc.id,
+                Vec::new(),
+            ));
+        }
     };
     let missing: Vec<Capability> = required
         .iter()
@@ -837,7 +842,8 @@ fn execute_inner(
                 .and_then(|v| v.as_str())
                 .ok_or(CoreError::InvalidParams)?;
             let expected = str_param(&params, "expectedHash")?;
-            let result = session.save_doc(path, content, expected, &crate::model::Actor::Editor)?;
+            let actor = write_actor(plugin, Actor::Editor);
+            let result = session.save_doc(path, content, expected, &actor)?;
             Ok(serde_json::json!({ "hash": result.hash, "mtime_ms": result.mtime_ms }))
         }
         "doc.create" => {
@@ -2676,6 +2682,18 @@ mod tests {
                 "公共命令未登记插件可达性：{}",
                 desc.id
             );
+            if let Some(PluginExposure::Allowed(required)) = plugin_exposure(&desc.id) {
+                assert!(
+                    !required.is_empty(),
+                    "{} 对插件开放却不需要任何能力",
+                    desc.id
+                );
+                assert!(
+                    !desc.long_running,
+                    "{} 是长任务，插件入口在 session 锁内执行，不得对插件开放",
+                    desc.id
+                );
+            }
         }
         assert!(matches!(
             plugin_exposure("search.fullText"),
@@ -2686,6 +2704,110 @@ mod tests {
             Some(PluginExposure::Allowed([Capability::FsWrite]))
         ));
         assert_eq!(plugin_exposure("doc.save"), None);
+    }
+
+    #[test]
+    fn plugin_admission_does_not_bypass_the_write_contract() {
+        let root = temp_root("write-contract");
+        let file = root.join("a.md");
+        std::fs::write(&file, "原始内容").unwrap();
+        write_enabled_plugins(&root, "com.example.plugin");
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let writer = plugin([Capability::FsWrite]);
+        let ctx = serde_json::json!({ "hasDoc": true });
+
+        // 缺 expectedHash：授权通过后仍按原契约失败
+        let err = execute_for_plugin(
+            &mut session,
+            &writer,
+            "doc.delete",
+            serde_json::json!({ "path": "a.md" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
+
+        // hash 不符：冲突显式失败，不静默销毁较新内容
+        let err = execute_for_plugin(
+            &mut session,
+            &writer,
+            "doc.delete",
+            serde_json::json!({ "path": "a.md", "expectedHash": "deadbeef" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "WRITE_CONFLICT");
+        assert!(file.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_entry_is_closed_unless_the_vault_says_enabled() {
+        let writer = plugin([Capability::FsWrite]);
+        let ctx = serde_json::json!({ "hasDoc": true });
+        let params = serde_json::json!({ "path": "a.md", "expectedHash": "x" });
+
+        // 没有 vault：插件入口不成立
+        let mut no_vault = Session::new();
+        let err = execute_for_plugin(&mut no_vault, &writer, "doc.delete", params.clone(), &ctx)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::PluginDisabled,
+                ..
+            }
+        ));
+
+        // 空身份：即使配置里出现空项也不成立（解析器本就拒绝空元素，这里锁住性质）
+        let blank = PluginAccess::new("  ", [Capability::FsWrite]);
+        let err = execute_for_plugin(&mut no_vault, &blank, "doc.delete", params.clone(), &ctx)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::PluginDisabled,
+                ..
+            }
+        ));
+
+        // 没有 iris.yaml：等价于「没有启用的插件」
+        let root = temp_root("no-config");
+        std::fs::write(root.join("a.md"), "内容").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let err = execute_for_plugin(&mut session, &writer, "doc.delete", params.clone(), &ctx)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::PluginDisabled,
+                ..
+            }
+        ));
+
+        // 损坏的 iris.yaml：插件入口关闭，宿主照常可用
+        std::fs::write(root.join("iris.yaml"), "plugins:\n  enabled: [a\n").unwrap();
+        let err =
+            execute_for_plugin(&mut session, &writer, "doc.delete", params, &ctx).unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::PluginDisabled,
+                ..
+            }
+        ));
+        assert!(root.join("a.md").exists());
+        execute(
+            &mut session,
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "host", "content": "宿主仍可写" }),
+            &ctx,
+        )
+        .unwrap();
+        assert!(root.join("host.md").exists(), "宿主路径不受插件配置影响");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

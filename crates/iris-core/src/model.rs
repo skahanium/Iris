@@ -36,7 +36,9 @@ pub enum CommandVisibility {
 }
 
 /// 插件能力词汇（architecture §7.1 S4）。这里只定义名字，不实现对应能力。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
+///
+/// 只序列化、不反序列化：能力由宿主认定，不能从命令请求或插件声明里读回来。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, TS)]
 pub enum Capability {
     #[serde(rename = "fs-read")]
     FsRead,
@@ -84,7 +86,8 @@ impl PluginAccess {
 }
 
 /// 插件入口拒绝的结构化原因。命令与渲染器共用能力/启用相关词汇。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// 同 `Capability`：只出现在错误详情里，不接受外部输入。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum PluginDenyReason {
     PluginDisabled,

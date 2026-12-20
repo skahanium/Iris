@@ -2,5 +2,7 @@
 
 /**
  * 插件能力词汇（architecture §7.1 S4）。这里只定义名字，不实现对应能力。
+ *
+ * 只序列化、不反序列化：能力由宿主认定，不能从命令请求或插件声明里读回来。
  */
 export type Capability = "fs-read" | "fs-write" | "network" | "ui:slot" | "editor:decorate" | "secure-storage";

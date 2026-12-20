@@ -51,7 +51,7 @@ describe("围栏渲染器注册表（spec §2.7.2 / v0.12.14）", () => {
     expect(missing.renderers.map((d) => d.id)).toEqual(["mermaid", "iris"]);
     expect(missing.refusals).toMatchObject([
       {
-        rendererId: "com.example.chart",
+        rendererId: "com.example.plugin.chart",
         pluginId: "com.example.plugin",
         reason: "capability_not_granted",
         missingCapabilities: ["editor:decorate"],
@@ -76,7 +76,7 @@ describe("围栏渲染器注册表（spec §2.7.2 / v0.12.14）", () => {
     );
     expect(loaded.refusals).toEqual([]);
     expect(fenceRendererFor("  CHART  ", loaded.renderers)?.id).toBe(
-      "com.example.chart",
+      "com.example.plugin.chart",
     );
   });
 
@@ -90,13 +90,45 @@ describe("围栏渲染器注册表（spec §2.7.2 / v0.12.14）", () => {
     expect(loaded.refusals[0]?.reason).toBe("renderer_conflict");
     expect(fenceRendererFor("mermaid", loaded.renderers)?.id).toBe("mermaid");
   });
+
+  it("贡献不能自证宿主身份，也不能用别人的命名空间", () => {
+    const admitted = admission(["com.example.plugin"], [
+      ["com.example.plugin", ["editor:decorate"]],
+    ]);
+
+    const impostor = loadFenceRendererRegistry(
+      [pluginRenderer({ id: "com.example.plugin.chart", owner: { kind: "host" } })],
+      admitted,
+    );
+    expect(impostor.renderers.map((d) => d.id)).toEqual(["mermaid", "iris"]);
+    expect(impostor.refusals[0]?.reason).toBe("invalid_declaration");
+
+    const foreign = loadFenceRendererRegistry(
+      [pluginRenderer({ id: "com.other.chart" })],
+      admitted,
+    );
+    expect(foreign.renderers.map((d) => d.id)).toEqual(["mermaid", "iris"]);
+    expect(foreign.refusals[0]?.reason).toBe("id_not_namespaced");
+    expect(fenceRendererFor("chart", foreign.renderers)).toBeNull();
+  });
+
+  it("空能力声明不能绕开能力校验", () => {
+    const loaded = loadFenceRendererRegistry(
+      [pluginRenderer({ requires: [] })],
+      admission(["com.example.plugin"], [
+        ["com.example.plugin", ["editor:decorate"]],
+      ]),
+    );
+    expect(loaded.renderers.map((d) => d.id)).toEqual(["mermaid", "iris"]);
+    expect(loaded.refusals[0]?.reason).toBe("invalid_declaration");
+  });
 });
 
 function pluginRenderer(
   overrides: Partial<FenceRendererDef> = {},
 ): FenceRendererDef {
   return {
-    id: "com.example.chart",
+    id: "com.example.plugin.chart",
     info: "chart",
     match: "prefix",
     caseSensitive: false,
