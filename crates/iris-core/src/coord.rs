@@ -20,6 +20,7 @@ impl IndexHandle {
         Self(Arc::new(Mutex::new(indexer)))
     }
 
+    /// 从既有 `Arc<Mutex<Indexer>>` 建句柄（迁移期与测试夹具用；当前生产路径都走 `from_indexer`）。
     pub fn from_arc(arc: Arc<Mutex<Indexer>>) -> Self {
         Self(arc)
     }
