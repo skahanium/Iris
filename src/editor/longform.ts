@@ -14,9 +14,9 @@ import { inlineCodeRanges } from "./dialect";
 // 文件是真相：这里只做识别，不改任何文档字节。
 
 export type LongformRange =
-  | { kind: "math-inline"; from: number; to: number; tex: string }
-  | { kind: "math-display"; from: number; to: number; tex: string }
-  | { kind: "math-block"; from: number; to: number; tex: string }
+  | { kind: "math-inline"; from: number; to: number; tex: string; closed?: boolean }
+  | { kind: "math-display"; from: number; to: number; tex: string; closed?: boolean }
+  | { kind: "math-block"; from: number; to: number; tex: string; closed?: boolean }
   | { kind: "mermaid"; from: number; to: number; source: string };
 
 /** 等长掩码：把 [start,end) 换成空格（保留换行），偏移不漂移。 */
@@ -55,11 +55,17 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
   // 纯 mermaid 文档也由调用方决定是否传树（B2 editorModel 总是传）。
   const tree = parsedTree;
   const paragraphs: Array<{ from: number; to: number }> = [];
+  const blockquotes: Array<{ from: number; to: number }> = [];
+  const listItems: Array<{ from: number; to: number }> = [];
   const codeBlocks: Array<[number, number]> = [];
+  const inlineCode: Array<[number, number]> = [];
   if (tree) {
     tree.iterate({
       enter: (node) => {
         if (node.name === "Paragraph") paragraphs.push({ from: node.from, to: node.to });
+        else if (node.name === "Blockquote") blockquotes.push({ from: node.from, to: node.to });
+        else if (node.name === "ListItem") listItems.push({ from: node.from, to: node.to });
+        else if (node.name === "InlineCode") inlineCode.push([node.from, node.to]);
         else if (
           node.name === "FencedCode" ||
           node.name === "CodeBlock" ||
@@ -131,12 +137,15 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
   // 不再用“4 空格”启发式（缩进代码不能打断段落，见 v0.11.23 复审）。
   for (const [from, to] of codeBlocks) maskRange(chars, from, to);
 
-  // A48：行内代码掩码与 dialect 共用同一个状态机（含转义 / 空片段 / 跨行规则）。
-  // 传入已掩码文本，避免把围栏 / 缩进代码块里的反引号当作行内代码。
-  for (const [from, to] of inlineCodeRanges(chars.join(""))) {
-    maskRange(chars, from, to);
+  // A40：行内代码掩码取 GFM 树的 InlineCode 区间——块边界由树决定（标题 / 列表 /
+  // 引用不会互配）；树缺席时退回 dialect 的全文状态机（测试夹具路径）。
+  if (tree) {
+    for (const [from, to] of inlineCode) maskRange(chars, from, to);
+  } else {
+    for (const [from, to] of inlineCodeRanges(chars.join(""))) maskRange(chars, from, to);
   }
 
+  let unclosedMath: LongformRange | null = null;
   // —— 第二遍：块级/行内展示公式（掩码文本上定位，回原文取 tex）——
   const masked1 = chars.join("");
   {
@@ -213,9 +222,34 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
       lineStart += line.length + 1;
     }
     if (open) {
-      // 未闭合块级公式：按源码处理
+      // 未闭合块级公式：按源码处理（A39：IR 发 closed:false 的 Math，装饰层跳过它）。
+      // 候选延后加：若已被段落级块（列表 / 引用）覆盖则不重复。
       maskRange(chars, open.from, text.length);
+      const to = text.trimEnd().length;
+      if (to > open.from) {
+        unclosedMath = {
+          kind: "math-block",
+          from: open.from,
+          to,
+          tex: text.slice(open.contentFrom, to).trim(),
+          closed: false,
+        };
+      }
     }
+  }
+
+  // A39 容器内 Math（列表缩进）：ListItem 里的段落以 `$$` 起止 → 块级公式
+  // （tree 的 Paragraph 已剥掉列表标记与续行缩进；顶层同形已由上一遍消费，故按重叠跳过）。
+  for (const p of paragraphs) {
+    if (!listItems.some((li) => li.from <= p.from && p.to <= li.to)) continue;
+    if (out.some((r) => r.from < p.to && p.from < r.to)) continue;
+    const seg = text.slice(p.from, p.to).trimEnd();
+    if (!seg.startsWith("$$") || !seg.endsWith("$$") || seg.length < 4) continue;
+    if (seg.startsWith("$$$")) continue;
+    const inner = seg.slice(2, seg.length - 2);
+    if (inner.includes("$$")) continue;
+    out.push({ kind: "math-block", from: p.from, to: p.from + seg.length, tex: inner.trim() });
+    maskRange(chars, p.from, p.from + seg.length);
   }
 
   // —— 第三遍：行内公式（按 comrak `handle_dollars` 的规则，v0.11.23）——
@@ -250,8 +284,15 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
       let j = i + n;
       let closed = -1;
       let aborted = false;
+      // A39：行内公式可跨行，但不得跨段落（comrak 的 inline 解析在段落内进行）。
+      const para = paragraphs.find((q) => q.from <= i && i < q.to);
+      const paraEnd = para ? para.to : -1;
       while (j < masked.length) {
-        if (masked[j] === "\n") break; // 编辑器不支持跨行行内公式（见下方契约）
+        if (masked[j] === "\n") {
+          if (paraEnd < 0 || j >= paraEnd) break;
+          j += 1;
+          continue;
+        }
         if (masked[j] !== "$") {
           j += 1;
           continue;
@@ -288,17 +329,50 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
         i += n;
         continue;
       }
-      out.push({
-        kind: n === 1 ? "math-inline" : "math-display",
-        from: i,
-        to: closed,
-        tex: text.slice(i + n, closed - n).trim(),
-      });
+      let kind: LongformRange["kind"] = n === 1 ? "math-inline" : "math-display";
+      let tex = text.slice(i + n, closed - n).trim();
+      // A39 容器内 Math：引用块里的多行 `$$…$$` 是块级；tex 取内容时要剥掉每行的 `>` 前缀
+      // （comrak 给的是 Math 2..13 closed:true，内容 "x"）。
+      if (n === 2 && tex.includes("\n") && blockquotes.some((q) => q.from <= i && closed <= q.to)) {
+        tex = tex
+          .split("\n")
+          .map((l) => l.replace(/^(?:[ \t]*>[ \t]?)+/, ""))
+          .join("\n")
+          .trim();
+        kind = "math-block";
+      }
+      out.push({ kind, from: i, to: closed, tex });
       i = closed;
     }
   }
   scanInlineMath();
 
+  // A39：引用块里单独一行 `$$`（内容就是 `$$`、未闭合）——comrak 给一个 closed:false 的 Math
+  // （display:true）。引用块多行 `$$…$$` 已由上面的块级/内联路径覆盖，所以按重叠跳过。
+  {
+    let ls = 0;
+    for (const line of text.split("\n")) {
+      const m = /^(?:[ \t]*>[ \t]?)+/.exec(line);
+      if (m) {
+        const rest = line.slice(m[0].length);
+        const restTrim = rest.trim();
+        if (restTrim === "$$") {
+          const lead = rest.length - rest.trimStart().length;
+          const from = ls + m[0].length + lead;
+          const to = from + 2;
+          if (!out.some((r) => r.from < to && from < r.to)) {
+            out.push({ kind: "math-block", from, to, tex: "", closed: false });
+            maskRange(chars, from, to);
+          }
+        }
+      }
+      ls += line.length + 1;
+    }
+  }
+
+  if (unclosedMath && !out.some((r) => r.from < unclosedMath!.to && unclosedMath!.from < r.to)) {
+    out.push(unclosedMath);
+  }
   out.sort((a, b) => a.from - b.from || a.to - b.to);
   // 排除重叠（块级公式区间内的行内误报已被掩码链路排除；此处兜底）
   const merged: LongformRange[] = [];

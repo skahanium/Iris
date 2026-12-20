@@ -161,6 +161,8 @@ function buildState(
   const decos: Array<Range<Decoration>> = [];
   const atomic: Array<Range<Decoration>> = [];
   for (const r of ranges) {
+    // A39：未闭合的 display Math（closed:false）按源码呈现，不做 widget。
+    if (r.kind !== "mermaid" && r.closed === false) continue;
     // A43：表格块 / HTML 块 / frontmatter 内的 `$…$`、mermaid 不进入公式层；
     // 结构性占位来自模型，表格即使暂时以源码显示也不会嵌套替换。
     // v0.12.20：`claims` 已按 from 升序且互不重叠 → 二分判定，避免 O(n·m)。

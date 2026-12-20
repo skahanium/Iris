@@ -8,9 +8,14 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use iris_core::parser::parse_doc;
 use iris_core::syntax::SyntaxModel;
+use iris_core::syntax::build::parse_document;
 use iris_core::syntax::registry::{self, ConstructId};
+
+/// 本文件全部断言都需要语法模型。
+fn parse_doc(src: &str) -> iris_core::parser::ParsedDoc {
+    parse_document(src, true)
+}
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -94,6 +99,8 @@ fn every_construct_case_actually_emits_the_construct() {
                 .unwrap_or_else(|_| panic!("未知 construct id：{}", case.construct));
         let spans: Vec<_> = doc
             .syntax
+            .as_ref()
+            .unwrap()
             .constructs
             .iter()
             .filter(|c| c.id == id)
@@ -136,8 +143,8 @@ fn filtered_expectations_are_consistent_when_present() {
 fn syntax_corpus_is_deterministic() {
     let corpus = load();
     for case in &corpus.cases {
-        let a = parse_doc(&case.source).syntax;
-        let b = parse_doc(&case.source).syntax;
+        let a = parse_doc(&case.source).syntax.unwrap();
+        let b = parse_doc(&case.source).syntax.unwrap();
         assert_eq!(a, b, "语料 {} 的 IR 不确定", case.name);
     }
 }
@@ -170,7 +177,7 @@ fn syntax_ir_fixture_matches_rust() {
             .iter()
             .map(|case| IrCase {
                 name: case.name.clone(),
-                syntax: parse_doc(&case.source).syntax,
+                syntax: parse_doc(&case.source).syntax.unwrap(),
             })
             .collect(),
     };

@@ -1,8 +1,13 @@
 //! 掩码单测（v0.12.0 S3）：code / math / html / comment / frontmatter 五类各覆盖
 //! 容器内、嵌套与未闭合边界。掩码是呈现层与方言扫描共用的唯一口径（spec §2.7.2）。
 
-use iris_core::parser::parse_doc;
+use iris_core::syntax::build::parse_document;
 use iris_core::syntax::model::{MaskKind, SyntaxModel};
+
+/// 本文件全部断言都需要语法模型。
+fn parse_doc(src: &str) -> iris_core::parser::ParsedDoc {
+    parse_document(src, true)
+}
 
 fn masks(model: &SyntaxModel, kind: MaskKind) -> Vec<(usize, usize)> {
     model
@@ -17,7 +22,7 @@ fn contains(source: &str, needle: &str, kind: MaskKind) -> bool {
     let start = source
         .find(needle)
         .unwrap_or_else(|| panic!("fixture 缺 {needle}"));
-    masks(&parse_doc(source).syntax, kind)
+    masks(parse_doc(source).syntax.as_ref().unwrap(), kind)
         .iter()
         .any(|(a, b)| *a <= start && *b > start)
 }
@@ -86,16 +91,16 @@ fn html_masks_cover_block_inline_comment_and_containers() {
 fn frontmatter_mask_exact_range_and_absent_without_frontmatter() {
     let src = "---\ntitle: x\n---\n正文\n";
     let doc = parse_doc(src);
-    let fm = masks(&doc.syntax, MaskKind::Frontmatter);
+    let fm = masks(doc.syntax.as_ref().unwrap(), MaskKind::Frontmatter);
     assert_eq!(fm, vec![(0, doc.body_offset)]);
     assert!(doc.body_offset > 0);
 
     let none = parse_doc("正文\n");
-    assert!(masks(&none.syntax, MaskKind::Frontmatter).is_empty());
+    assert!(masks(none.syntax.as_ref().unwrap(), MaskKind::Frontmatter).is_empty());
 
     // 未闭合 frontmatter：整篇按正文处理，不产生掩码。
     let unclosed = parse_doc("---\ntitle: x\n正文\n");
-    assert!(masks(&unclosed.syntax, MaskKind::Frontmatter).is_empty());
+    assert!(masks(unclosed.syntax.as_ref().unwrap(), MaskKind::Frontmatter).is_empty());
     assert!(unclosed.frontmatter_error.is_some());
 }
 
@@ -107,7 +112,7 @@ fn masks_are_within_bounds_and_sorted() {
         "<div>x</div>\n",
         "---\na: 1\n---\n`x` $y$ <!-- z -->\n",
     ] {
-        let model = parse_doc(src).syntax;
+        let model = parse_doc(src).syntax.unwrap();
         for m in &model.masks {
             assert!(m.start_byte <= m.end_byte);
             assert!(m.end_byte <= src.len());
@@ -122,7 +127,7 @@ fn masks_are_within_bounds_and_sorted() {
 #[test]
 fn syntax_model_serde_roundtrip() {
     let src = "---\ntitle: t\n---\n# H\n\n> [!note] t\n\n| a | b |\n|:-|-:|\n|1|2|\n";
-    let model = parse_doc(src).syntax;
+    let model = parse_doc(src).syntax.unwrap();
     let json = serde_json::to_string(&model).unwrap();
     let back: SyntaxModel = serde_json::from_str(&json).unwrap();
     assert_eq!(model, back);

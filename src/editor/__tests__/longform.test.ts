@@ -46,10 +46,12 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(rs[0]).toMatchObject({ kind: "math-inline", tex: "z" });
   });
 
-  it("行内公式不跨行；块级未闭合按源码", () => {
-    expect(findLongformRanges("$a\nb$")).toEqual([]);
+  it("行内公式可跨行（段内，A39 修）；不跨段落；块级未闭合按源码", () => {
+    expect(findLongformRanges("$a\nb$").map((r) => r.kind)).toEqual(["math-inline"]);
+    expect(findLongformRanges("$a\n\nb$")).toEqual([]);
     const rs = findLongformRanges("$$\nnever closed\n");
-    expect(rs.filter((r) => r.kind === "math-block")).toHaveLength(0);
+    expect(rs.filter((r) => r.kind === "math-block" && r.closed !== false)).toHaveLength(0);
+    expect(rs.find((r) => r.kind === "math-block")).toMatchObject({ from: 0, to: 15, closed: false });
   });
 
   it("整行展示式只在独占段落时才是 Math 块（A3）", () => {
@@ -156,15 +158,39 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(rs.map((r) => ("tex" in r ? r.tex : ""))).toEqual(["x"]);
   });
 
-  it("跨标题 / 列表边界仍会配对（A40 延后：只以空行判块边界，本批不改语义）", () => {
-    // A40 仍按台账延后：inlineCodeRanges 只把空行当块边界，标题行开出的反引号会与
-    // 列表项里的反引号配对，吞掉中间的 `$x$`。此处钉住当前已知行为，修 A40 时更新。
+  it("A40 修：跨标题 / 列表边界的行内代码不再互配（树 InlineCode 边界）", () => {
+    // A40 修：行内代码掩码改取 GFM 树的 InlineCode 区间——标题 / 列表各自成块，不再互配。
     expect(
       findLongformRanges("# 标题 `a $x$\n- 项 `b $y$\n").map((r) => ("tex" in r ? r.tex : "")),
-    ).toEqual(["y"]);
+    ).toEqual(["x", "y"]);
     // 空行仍是块边界：两段各自闭合 → 两个公式都解析
     expect(
       findLongformRanges("# 标题 `a` $x$\n\n- 项 `b` $y$\n").map((r) => ("tex" in r ? r.tex : "")),
     ).toEqual(["x", "y"]);
   });
-});
+
+  it("A39 容器内 Math：引用块里的多行 $$ 块判 math-block，tex 剥掉 `>` 前缀", () => {
+    const rs = findLongformRanges("> $$\n> x\n> $$\n");
+    expect(rs).toHaveLength(1);
+    expect(rs[0]).toMatchObject({ kind: "math-block", from: 2, to: 13, tex: "x" });
+    // 顶层多行块不受影响（内容里的 `>` 是原文）
+    expect(findLongformRanges("$$\n> x\n$$\n")[0]).toMatchObject({ tex: "> x" });
+  });
+
+  it("A39 容器内 Math：列表项里的多行 $$ 块判 math-block（ListItem 段落）", () => {
+    const rs = findLongformRanges("- $$\n  x\n  $$\n");
+    expect(rs).toHaveLength(1);
+    expect(rs[0]).toMatchObject({ kind: "math-block", from: 2, to: 13, tex: "x" });
+    expect(findLongformRanges("1. $$\n   x\n   $$\n")[0]).toMatchObject({ kind: "math-block", tex: "x" });
+  });
+
+  it("A39 引用块无前缀形态：`> $$` 行与顶层 `$$` 各发一个 closed:false 的 Math", () => {
+    const rs = findLongformRanges("> $$\nx\n$$\n");
+    expect(rs.map((r) => ({ kind: r.kind, from: r.from, to: r.to, closed: "closed" in r ? r.closed : undefined }))).toEqual([
+      { kind: "math-block", from: 2, to: 4, closed: false },
+      { kind: "math-block", from: 7, to: 9, closed: false },
+    ]);
+    // 带前缀的完整引用块仍是 closed:true 的一块（不受影响）
+    expect(findLongformRanges("> $$\n> x\n> $$\n")[0]).toMatchObject({ kind: "math-block", from: 2, to: 13 });
+  });
+})

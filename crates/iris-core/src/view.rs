@@ -1000,18 +1000,22 @@ pub fn extract_iris_block(text: &str) -> (String, Vec<String>, usize) {
 /// 是否 `type: view` 笔记（用于 view_query 的 `NOT_FOUND` 判定）。
 ///
 /// v0.12.0 S3：改由语法模型判定（`view_note` 构造），与内核 IR 单一来源一致；
-/// 仍是同一份 frontmatter 解析（`parse_doc` 内部完成），不额外解析。
+/// 走带语法模型的解析入口 `syntax::build::parse_document(text, true)`，一次解析，不额外解析。
 pub fn is_view_note(text: &str) -> bool {
-    crate::parser::parse_doc(text)
+    crate::syntax::build::parse_document(text, true)
         .syntax
-        .first(crate::syntax::registry::ConstructId::ViewNote)
-        .is_some()
+        .as_ref()
+        .is_some_and(|s| {
+            s.first(crate::syntax::registry::ConstructId::ViewNote)
+                .is_some()
+        })
 }
 
 /// 解析视图笔记全文（frontmatter + iris 块）。
 /// `errors` 为结构化查询错误（非空时行集应清空）；`warnings` 为可降级说明（不清行集）。
 pub fn parse_view_note(text: &str) -> (ViewSpec, Vec<String>, Vec<String>) {
-    let fm = crate::properties::parse_doc_frontmatter(text);
+    let parsed_doc = crate::parser::parse_doc(text);
+    let fm = crate::properties::parse_doc_frontmatter(text, &parsed_doc);
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     if fm.error.is_some() {

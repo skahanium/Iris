@@ -196,7 +196,7 @@ export function scanBlocksFromTree(
   const mathRanges =
     options.mathRanges ?? (text.includes("$$") ? findLongformRanges(text, tree) : []);
   const mathBlocks = mathRanges
-    .filter((r) => r.kind === "math-block")
+    .filter((r) => r.kind === "math-block" && r.closed !== false)
     .map((r) => ({ from: r.from, to: r.to }));
   const blocks: TextBlock[] = [];
   const trailers: TrailerId[] = [];
@@ -268,7 +268,9 @@ export function scanBlocksFromTree(
       // 无空行时 Lezer 会把闭合 `$$` 与 `^id` 留在同一段落里：段落起点在
       // math 区间内、终点越界，尾部 trailer 仍要交给徽记。
       if (node.name === "Paragraph") {
-        const math = mathBlocks.find((r) => node.from >= r.from && node.from < r.to);
+        const math = mathBlocks.find(
+          (r) => (node.from >= r.from && node.from < r.to) || (r.from >= node.from && r.from < node.to),
+        );
         if (math) {
           if (node.to > math.to) {
             const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;

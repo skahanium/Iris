@@ -5,17 +5,17 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use notify::{Config, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
+use crate::coord::IndexHandle;
 use crate::error::CoreError;
 use crate::event::{ChangeKind, EventSink, KernelEvent, SelfWriteLog};
-use crate::index::Indexer;
 use crate::path::is_md;
 
 const DEBOUNCE: Duration = Duration::from_millis(200);
@@ -54,7 +54,7 @@ impl Drop for WatcherHandle {
 /// 启动监听。`index` 与会话共享；自写记录用于过滤自身写入事件。
 pub fn start(
     root: PathBuf,
-    index: Arc<Mutex<Indexer>>,
+    index: IndexHandle,
     self_writes: Arc<SelfWriteLog>,
     sink: EventSink,
 ) -> Result<WatcherHandle, CoreError> {
@@ -88,7 +88,7 @@ pub fn start(
 fn run_loop(
     root: PathBuf,
     rx: Receiver<notify::Result<notify::Event>>,
-    index: Arc<Mutex<Indexer>>,
+    index: IndexHandle,
     self_writes: Arc<SelfWriteLog>,
     sink: EventSink,
     stop: Arc<AtomicBool>,
@@ -193,7 +193,7 @@ fn process_batch(
     root: &Path,
     paths: &[PathBuf],
     do_rescan: bool,
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     self_writes: &Arc<SelfWriteLog>,
     sink: &EventSink,
 ) {
@@ -425,6 +425,7 @@ fn process_batch(
 #[cfg(test)]
 mod tests {
     use super::start;
+    use crate::coord::IndexHandle;
     use crate::event::{ChangeKind, EventSink, KernelEvent, SelfWriteLog};
     use crate::index::Indexer;
     use crate::model::Actor;
@@ -446,7 +447,7 @@ mod tests {
 
     struct Env {
         root: PathBuf,
-        index: Arc<Mutex<Indexer>>,
+        index: IndexHandle,
         self_writes: Arc<SelfWriteLog>,
         events: Arc<Mutex<Vec<KernelEvent>>>,
         _handle: super::WatcherHandle,
@@ -456,7 +457,7 @@ mod tests {
         fn new() -> Self {
             let root = std::env::temp_dir().join(format!("iris-watch-{}", unique_suffix()));
             fs::create_dir_all(&root).unwrap();
-            let index = Arc::new(Mutex::new(Indexer::open(&root).unwrap()));
+            let index = IndexHandle::from_indexer(Indexer::open(&root).unwrap());
             let self_writes = SelfWriteLog::new();
             let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
             let events2 = events.clone();
@@ -1000,7 +1001,7 @@ mod tests {
     fn watcher_emits_events_outside_index_lock() {
         let root = std::env::temp_dir().join(format!("iris-watch-lockfree-{}", unique_suffix()));
         fs::create_dir_all(&root).unwrap();
-        let index = Arc::new(Mutex::new(Indexer::open(&root).unwrap()));
+        let index = IndexHandle::from_indexer(Indexer::open(&root).unwrap());
         let self_writes = SelfWriteLog::new();
         let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
         let lock_free: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));

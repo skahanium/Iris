@@ -106,7 +106,8 @@ pub struct ParsedDoc {
     /// M3 S1 方言识别与计数（spec §2.7 / v0.33）
     pub dialect: DialectDoc,
     /// 语法模型（spec §2.7.2，v0.12.0）：构造 span + 掩码 + 诊断。
-    pub syntax: crate::syntax::SyntaxModel,
+    /// 只有需要 IR 的路径（渲染、导出）才构建；`parse_doc` 返回 `None`。
+    pub syntax: Option<crate::syntax::SyntaxModel>,
 }
 
 /// 解析整篇文档（source 为磁盘文本，含 frontmatter；**调用方必须已去 BOM、归一行为 LF**）。
@@ -123,7 +124,7 @@ pub struct ParsedDoc {
 /// 「这一条路径解析了几次 / IR 构建花了多久」的断言稳定。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ParseStats {
-    /// `parse_doc` 调用次数。
+    /// 进入解析骨架的次数（`parse_doc` 与带语法模型的 `parse_document` 各计 1）。
     pub parse_doc_calls: u64,
     /// `syntax::build::build` 累计耗时（纳秒）。
     pub syntax_build_nanos: u64,
@@ -142,7 +143,40 @@ thread_local! {
     };
 }
 
+/// 语法模型构建的输入：借用 parser 的中间结果（含 comrak AST 与 frontmatter）。
+///
+/// 定义在 parser，`syntax::build::build` 消费它——依赖方向单向
+/// `parser → properties → syntax::build`，parser 不调用 syntax::build。
+pub struct SyntaxCtx<'a, 'n> {
+    pub source: &'a str,
+    pub body: &'a str,
+    pub body_offset: usize,
+    pub line_starts: &'a [usize],
+    pub root: &'n AstNode<'n>,
+    pub blocks: &'a [Block],
+    pub links: &'a [BlockLink],
+    pub dialect: &'a DialectDoc,
+    pub frontmatter_error: Option<&'a str>,
+    pub frontmatter: &'a crate::properties::Frontmatter,
+}
+
+/// 语法模型构建函数指针：由 `syntax::build::build` 提供。
+pub type SyntaxBuilder = for<'a, 'n> fn(&SyntaxCtx<'a, 'n>) -> crate::syntax::SyntaxModel;
+
+/// 解析整篇文档，不构建语法模型（索引、rename、session 等不消费 IR 的路径）。
 pub fn parse_doc(source: &str) -> ParsedDoc {
+    parse_inner(source, None)
+}
+
+/// 带语法模型的解析：唯一调用方是 `syntax::build::parse_document`。
+/// builder 由 build 模块传入（parser 不依赖 syntax::build）。
+pub fn parse_with_syntax(source: &str, builder: SyntaxBuilder) -> ParsedDoc {
+    parse_inner(source, Some(builder))
+}
+
+/// 解析骨架：`builder` 为 `Some` 时，在 comrak AST 仍存活期调用它构建语法模型，
+/// 结果放 `ParsedDoc.syntax`；为 `None` 时只产出块 / 链接 / 资产 / 方言。
+pub(crate) fn parse_inner(source: &str, builder: Option<SyntaxBuilder>) -> ParsedDoc {
     PARSE_STATS.with(|s| {
         let mut v = s.get();
         v.parse_doc_calls += 1;
@@ -190,23 +224,29 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
     }
     let links = attach_links(&blocks, doc_links);
     let dialect = collect_dialect(source, body_offset, &line_starts, root, &blocks);
-    let ir_started = std::time::Instant::now();
-    let syntax = crate::syntax::build::build(&crate::syntax::build::BuildInput {
-        source,
-        body,
-        body_offset,
-        line_starts: &line_starts,
-        root,
-        blocks: &blocks,
-        links: &links,
-        dialect: &dialect,
-        frontmatter_error: frontmatter_error.as_deref(),
-    });
-    let ir_elapsed = ir_started.elapsed().as_nanos() as u64;
-    PARSE_STATS.with(|s| {
-        let mut v = s.get();
-        v.syntax_build_nanos += ir_elapsed;
-        s.set(v);
+    let syntax = builder.map(|build| {
+        let frontmatter = crate::properties::parse(source, body_offset);
+        let ctx = SyntaxCtx {
+            source,
+            body,
+            body_offset,
+            line_starts: &line_starts,
+            root,
+            blocks: &blocks,
+            links: &links,
+            dialect: &dialect,
+            frontmatter_error: frontmatter_error.as_deref(),
+            frontmatter: &frontmatter,
+        };
+        let ir_started = std::time::Instant::now();
+        let syntax = build(&ctx);
+        let ir_elapsed = ir_started.elapsed().as_nanos() as u64;
+        PARSE_STATS.with(|s| {
+            let mut v = s.get();
+            v.syntax_build_nanos += ir_elapsed;
+            s.set(v);
+        });
+        syntax
     });
 
     ParsedDoc {

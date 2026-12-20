@@ -21,9 +21,9 @@ review_when: 版本状态、发布门槛或里程碑范围变更时（§1.3 与 
 
 十二阶段与依赖见 [ADR-0058](decisions.md)。下列六条方向是 M6 的分组，每条附完成判据方向；逐阶段施工文档在 `docs/m6/`，按维护规则 8 到期删除。
 
-- **内核管线与解耦**（M6-1、M6-2）：生产环 `parser ↔ syntax::build ↔ properties`、索引路径白算 IR（[debt.md](debt.md) C39）、Session 锁边界与异步 API（[architecture.md](architecture.md) §7.1 S11）。完成判据方向：一次 open、save、export 对同一文档解析次数不超过 1；`parser → syntax::build → properties` 单向；领域函数签名不出现锁类型；R6 值依赖白名单归零。
+- **内核管线与解耦**（M6-1、M6-2）：生产环 `parser ↔ syntax::build ↔ properties`、索引路径白算 IR（[debt.md](debt.md) C39）、Session 锁边界与异步 API（[architecture.md](architecture.md) §7.1 S11）。完成判据方向：一次 open、save、export 对同一文档解析次数不超过 1；`parser → syntax::build → properties` 单向；领域函数签名不出现锁类型。
 - **GFM 符合度**（M6-3）：Math 容器 / 跨行边界、GFM 边角（tagfilter、单波浪线删除线、实体判据、容器内表格）、外部 oracle 的取舍（[debt.md](debt.md) A39–A41、A54、A77–A81）。完成判据方向：逐条「统一到内核 IR」或「写进 spec 声明不支持并关闭」；A54 改固定夹具加双侧对拍加已知差异清单。
-- **外壳复杂度**（M6-4、M6-5）：App.tsx 状态与第二真相、超长组件、R6 值依赖（[debt.md](debt.md) C1–C3、C43）。完成判据方向：视觉差异可定位到层；C44 改消费内核 IR（R7 白名单 2 减为 1）；`App.tsx` 状态按面板、文档、视图三域下沉。
+- **外壳复杂度**（M6-4、M6-5）：App.tsx 状态与第二真相、超长组件、R6 值依赖（[debt.md](debt.md) C1–C3、C43）。完成判据方向：视觉差异可定位到层；C44 改消费内核 IR（R7 白名单 2 减为 1）；`App.tsx` 状态按面板、文档、视图三域下沉；R6 值依赖白名单归零（C43 自 M6-1 顺延）。
 - **插件接缝与运行时**（M6-6、M6-8）：接缝最小闭环与插件运行时；caller 契约按 [ADR-0007](decisions.md) 兑现（[debt.md](debt.md) C9–C11）。完成判据方向：未声明能力即拒绝；零插件可完整运行；公共命令对插件开放但不承诺兼容。
 - **性能与规模测量**（M6-9）：20k 与 GUI 测量装置缺口（[debt.md](debt.md) G0）、帧预算、IR 性能。完成判据方向：20k 与 GUI 测量可复现并留档；不进发布门；G25 口径若要转硬门槛须另立 ADR。
 - **产品化**（M6-10）：用户手册、迁移指南、issue 模板、签名与公证、许可决定（§2 v1.0 必要条件）。完成判据方向：手册、迁移指南、issue 模板、发布流程与许可决定齐备；G13 如实记录，不得补写或伪造。
@@ -107,7 +107,7 @@ review_when: 版本状态、发布门槛或里程碑范围变更时（§1.3 与 
 | v0.12.21 | 补丁 · 大清理：门禁迁 xtask、删 shell / Python 脚本（[ADR-0054](decisions.md)–[ADR-0057](decisions.md)） | `branch-v0.12.21`（已合入，未打 tag） |
 | v1.0.0 | macOS 发布（未立项） | 未立项（[ADR-0053](decisions.md)） |
 | M6 | 治理后首个里程碑（已立项，[ADR-0058](decisions.md)） | 见下列 v0.13.x 行 |
-| v0.13.0 | M6-1、M6-2、M6-3（小版本：spec 实质修订） | 待建（阶段 M6-1 至 M6-3） |
+| v0.13.0 | M6-1、M6-2、M6-3（小版本：spec 实质修订） | `branch-v0.13.0`（进行中） |
 | v0.13.1 | M6-4、M6-5（补丁） | 待建（阶段 M6-4 至 M6-5） |
 | v0.13.2 | M6-6（补丁） | 待建（阶段 M6-6） |
 | v0.13.3 | M6-7、M6-8（小版本：spec 实质修订与新能力面） | 待建（阶段 M6-7 至 M6-8） |

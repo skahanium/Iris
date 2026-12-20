@@ -4,7 +4,7 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：版本与阶段状态见 [docs/roadmap.md §1.3](docs/roadmap.md)；spec v0.50。
+- 状态：版本与阶段状态见 [docs/roadmap.md §1.3](docs/roadmap.md)；spec v0.51。
 - 文档入口：[docs/README.md](docs/README.md)
 - 当前阶段入口：当前无活跃里程碑（M5 / M5.5 已收口）；下一阶段立项后由 [docs/README.md](docs/README.md) 与 [docs/roadmap.md](docs/roadmap.md) 增补。
 - 协作须知：[AGENTS.md](AGENTS.md)

@@ -9,12 +9,18 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use iris_core::parser::{BlockKind, CrossrefKind, ParsedDoc, parse_doc};
+use iris_core::parser::{BlockKind, CrossrefKind, ParsedDoc};
 use iris_core::syntax::SyntaxModel;
+use iris_core::syntax::build::parse_document;
 use iris_core::syntax::model::{
     ConstructPayload, CrossrefKind as IrCrossrefKind, IdPlacement, MaskKind,
 };
 use iris_core::syntax::registry::ConstructId;
+
+/// 本文件全部断言都需要语法模型：走带语法模型的解析入口。
+fn parse_doc(source: &str) -> ParsedDoc {
+    parse_document(source, true)
+}
 
 fn corpus_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
@@ -88,7 +94,7 @@ fn first_span(model: &SyntaxModel, id: ConstructId) -> Option<(usize, usize)> {
 
 /// 既有识别结果逐项投影到 IR。
 fn assert_projection_matches(source: &str, doc: &ParsedDoc) {
-    let model = &doc.syntax;
+    let model = doc.syntax.as_ref().unwrap();
 
     // frontmatter 掩码
     if doc.body_offset > 0 {
@@ -328,7 +334,7 @@ fn assert_projection_matches(source: &str, doc: &ParsedDoc) {
 fn ir_is_consistent_on_shared_corpus() {
     for (name, source) in corpus_docs() {
         let doc = parse_doc(&source);
-        assert_coordinates_are_consistent(&source, &doc.syntax);
+        assert_coordinates_are_consistent(&source, doc.syntax.as_ref().unwrap());
         assert_projection_matches(&source, &doc);
         // 确定性：同一输入两次解析结果一致。
         assert_eq!(
@@ -348,8 +354,15 @@ fn ir_emits_all_construct_families_on_fixture() {
 ```mermaid\nflowchart LR\n```\n\n$$\nx+y\n$$\n\nTable: cap {#tbl:t}\n\n| a | b |\n|:-|-:|\n| 1 | 2 |\n\n\
 ![cap](img.png){#fig:f}\n\n[@fig:f] 与 [^n]\n\n[ref]: https://e.com\n[imgref]: img.png\n\n[^n]: def\n";
     let doc = parse_doc(source);
-    assert_coordinates_are_consistent(source, &doc.syntax);
-    let ids: BTreeSet<ConstructId> = doc.syntax.constructs.iter().map(|c| c.id).collect();
+    assert_coordinates_are_consistent(source, doc.syntax.as_ref().unwrap());
+    let ids: BTreeSet<ConstructId> = doc
+        .syntax
+        .as_ref()
+        .unwrap()
+        .constructs
+        .iter()
+        .map(|c| c.id)
+        .collect();
 
     for id in [
         ConstructId::Frontmatter,
@@ -390,6 +403,8 @@ fn ir_emits_all_construct_families_on_fixture() {
     // 表格列对齐来自分隔行（左 / 右）。
     let table = doc
         .syntax
+        .as_ref()
+        .unwrap()
         .constructs
         .iter()
         .find(|c| c.id == ConstructId::Table)
@@ -412,20 +427,32 @@ fn ir_emits_all_construct_families_on_fixture() {
 fn ir_registers_view_structures() {
     let source = "---\ntype: view\nname: v\nlayout: table\nfolder: library/\n---\n\n```iris\nwhere: a = 1\n```\n";
     let doc = parse_doc(source);
-    assert_coordinates_are_consistent(source, &doc.syntax);
-    let ids: BTreeSet<ConstructId> = doc.syntax.constructs.iter().map(|c| c.id).collect();
+    assert_coordinates_are_consistent(source, doc.syntax.as_ref().unwrap());
+    let ids: BTreeSet<ConstructId> = doc
+        .syntax
+        .as_ref()
+        .unwrap()
+        .constructs
+        .iter()
+        .map(|c| c.id)
+        .collect();
     assert!(ids.contains(&ConstructId::ViewNote), "缺 view_note");
     assert!(
         ids.contains(&ConstructId::IrisQueryBlock),
         "缺 iris_query_block"
     );
-    let iris = doc.syntax.first(ConstructId::IrisQueryBlock).unwrap();
+    let iris = doc
+        .syntax
+        .as_ref()
+        .unwrap()
+        .first(ConstructId::IrisQueryBlock)
+        .unwrap();
     assert_eq!(
         &source[iris.start_byte..iris.end_byte],
         "```iris\nwhere: a = 1\n```"
     );
     assert_eq!(
-        first_span(&doc.syntax, ConstructId::Frontmatter),
+        first_span(doc.syntax.as_ref().unwrap(), ConstructId::Frontmatter),
         Some((0, doc.body_offset))
     );
 }
@@ -433,7 +460,7 @@ fn ir_registers_view_structures() {
 #[test]
 fn ir_contains_no_out_of_bounds_spans() {
     for (name, source) in corpus_docs() {
-        let model = parse_doc(&source).syntax;
+        let model = parse_doc(&source).syntax.unwrap();
         for c in &model.constructs {
             assert!(
                 source.is_char_boundary(c.start_byte) && source.is_char_boundary(c.end_byte),

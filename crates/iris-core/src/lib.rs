@@ -4,6 +4,7 @@
 //! S1 起包含 vault 读取（`path` / `vault`）；S2 起包含写入闸门（`write`）。
 
 pub mod commands;
+pub mod coord;
 pub mod error;
 pub mod event;
 pub mod export;

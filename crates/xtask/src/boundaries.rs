@@ -43,7 +43,7 @@ const R4_ALLOW: &[&str] = &[
 const R7_IR_BUILDER: &str = "editor/ir.ts";
 const R7_LEZER_PARSER_ALLOW: &[&str] = &["editor/markdownParser.ts", "editor/tableCellInline.ts"];
 const IRIS_WRITE_ALLOW: &[&str] = &[
-    "crates/iris-core/src/index.rs",
+    "crates/iris-core/src/index/mod.rs",
     "crates/iris-core/src/view_state.rs",
     "crates/iris-core/src/write.rs",
 ];
@@ -1219,7 +1219,7 @@ mod rule_fixtures {
         let _ = std::fs::remove_dir_all(&bad);
 
         let ok = root_with(&[(
-            "crates/iris-core/src/index.rs",
+            "crates/iris-core/src/index/mod.rs",
             "let p = \".iris/index.sqlite3\";\n",
         )]);
         let mut v = Violations::new();

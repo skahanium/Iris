@@ -12,24 +12,26 @@ use std::collections::HashSet;
 
 use comrak::nodes::{AstNode, ListType, NodeValue, TableAlignment};
 
-use crate::parser::{Block, BlockKind, BlockLink, CrossrefKind as ParserCrossrefKind, DialectDoc};
+use crate::parser::SyntaxCtx as BuildInput;
+use crate::parser::{BlockKind, CrossrefKind as ParserCrossrefKind};
 use crate::syntax::model::{
     Align, AutolinkKind, ConstructPayload, ConstructSpan, CrossrefKind, Diagnostic, FootnoteKind,
     IdPlacement, MaskKind, MaskRange, Severity, SyntaxModel,
 };
 use crate::syntax::registry::ConstructId;
 
-/// 构建输入（全部借用，零拷贝）。
-pub struct BuildInput<'a, 'n> {
-    pub source: &'a str,
-    pub body: &'a str,
-    pub body_offset: usize,
-    pub line_starts: &'a [usize],
-    pub root: &'n AstNode<'n>,
-    pub blocks: &'a [Block],
-    pub links: &'a [BlockLink],
-    pub dialect: &'a DialectDoc,
-    pub frontmatter_error: Option<&'a str>,
+/// 唯一编排入口：source → `ParsedDoc`（`want_syntax` 决定是否带语法模型）。
+///
+/// 编排顺序固定：parser（块 / 链接 / 方言）→ properties（frontmatter）→ syntax::build。
+/// 本模块只消费 `SyntaxCtx.frontmatter`，不回调 `properties::parse`；properties 也不回调
+/// `parse_doc`——无递归路径。
+/// `want_syntax = false` 时等价于 `parser::parse_doc`：只解析块、链接、资产与方言。
+pub fn parse_document(source: &str, want_syntax: bool) -> crate::parser::ParsedDoc {
+    if want_syntax {
+        crate::parser::parse_with_syntax(source, build)
+    } else {
+        crate::parser::parse_doc(source)
+    }
 }
 
 /// 构建整篇文档的语法模型。
@@ -255,7 +257,7 @@ impl<'a, 'n> Builder<'a, 'n> {
                     NodeValue::CodeBlock(cb) => {
                         if let Some(s) = span {
                             let info = cb.info.trim().to_string();
-                            if info == "mermaid" {
+                            if info.to_lowercase().starts_with("mermaid") {
                                 self.push(
                                     ConstructId::Mermaid,
                                     s,
@@ -821,9 +823,8 @@ impl<'a, 'n> Builder<'a, 'n> {
     /// 视图结构构造：`view_note`（frontmatter `type: view`）与 `iris_query_block`。
     fn push_view_constructs(&mut self) {
         let source = self.input.source;
-        // 注意：不能用 `properties::parse_doc_frontmatter`——它会回调 `parse_doc`（本函数正在
-        // parse_doc 内部运行），递归爆栈。直接用底层 `parse(source, body_offset)`。
-        let fm = crate::properties::parse(source, self.input.body_offset);
+        // frontmatter 由编排层（parser）解析后经 `SyntaxCtx` 传入；本模块不调用 properties。
+        let fm = self.input.frontmatter;
         let is_view = fm.entries.iter().any(|e| {
             e.key == "type"
                 && matches!(

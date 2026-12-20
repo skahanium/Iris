@@ -3,13 +3,18 @@
 //! 这些是 S3 影子对拍**测不到**的语义缺陷：影子对拍只校验坐标自洽与投影等价，
 //! 不校验 `owner` 指向、诊断是否产出、引用定义是否被 comrak 交叉校验。
 
-use iris_core::parser::parse_doc;
+use iris_core::syntax::build::parse_document;
 use iris_core::syntax::model::{ConstructPayload, Severity};
 use iris_core::syntax::registry::ConstructId;
 
+/// 本文件全部断言都需要语法模型：走带语法模型的解析入口。
+fn parse_doc(src: &str) -> iris_core::parser::ParsedDoc {
+    parse_document(src, true)
+}
+
 /// owner 必须指向**包含它**的容器构造，且不得自指（排序后重映射是 S3 漏掉的一环）。
 fn assert_owner_invariants(src: &str) {
-    let model = parse_doc(src).syntax;
+    let model = parse_doc(src).syntax.unwrap();
     for (i, c) in model.constructs.iter().enumerate() {
         let Some(owner) = c.owner else { continue };
         let owner = owner as usize;
@@ -44,6 +49,8 @@ fn unclosed_frontmatter_emits_diagnostic() {
     assert!(doc.frontmatter_error.is_some());
     let d = doc
         .syntax
+        .as_ref()
+        .unwrap()
         .diagnostics
         .iter()
         .find(|d| d.code == "frontmatter")
@@ -58,6 +65,8 @@ fn reference_definition_rejects_paragraph_continuation() {
     let doc = parse_doc("正文\n[foo]: /url\n");
     assert!(
         doc.syntax
+            .as_ref()
+            .unwrap()
             .constructs
             .iter()
             .all(|c| c.id != ConstructId::LinkReferenceDefinition),
@@ -65,6 +74,8 @@ fn reference_definition_rejects_paragraph_continuation() {
     );
     assert!(
         doc.syntax
+            .as_ref()
+            .unwrap()
             .diagnostics
             .iter()
             .any(|d| d.code == "refdef_ambiguous"),
@@ -77,6 +88,8 @@ fn reference_definition_rejects_missing_destination() {
     let doc = parse_doc("[foo]:\n");
     assert!(
         doc.syntax
+            .as_ref()
+            .unwrap()
             .constructs
             .iter()
             .all(|c| c.id != ConstructId::LinkReferenceDefinition),
@@ -90,6 +103,8 @@ fn reference_definition_spans_continuation_lines() {
     let doc = parse_doc(src);
     let def = doc
         .syntax
+        .as_ref()
+        .unwrap()
         .constructs
         .iter()
         .find(|c| c.id == ConstructId::LinkReferenceDefinition)
@@ -108,6 +123,8 @@ fn reference_definition_inside_blockquote_is_registered() {
     let doc = parse_doc(src);
     let def = doc
         .syntax
+        .as_ref()
+        .unwrap()
         .constructs
         .iter()
         .find(|c| c.id == ConstructId::LinkReferenceDefinition)
@@ -120,6 +137,8 @@ fn entity_known_flag_distinguishes_unknown_named_entities() {
     let doc = parse_doc("&amp; 与 &foo; 与 &#35;\n");
     let entities: Vec<(String, bool)> = doc
         .syntax
+        .as_ref()
+        .unwrap()
         .constructs
         .iter()
         .filter(|c| c.id == ConstructId::Entity)
@@ -145,6 +164,8 @@ fn nested_image_reference_link_is_not_misclassified() {
     let doc = parse_doc(src);
     let outer = doc
         .syntax
+        .as_ref()
+        .unwrap()
         .constructs
         .iter()
         .find(|c| c.start_byte == "见 ".len())

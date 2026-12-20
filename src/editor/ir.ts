@@ -983,7 +983,7 @@ class Builder {
         start: r.from,
         end: r.to,
         owner: null,
-        payload: { type: "math", display: r.kind !== "math-inline", closed: true },
+        payload: { type: "math", display: r.kind !== "math-inline", closed: "closed" in r ? (r.closed ?? true) : true },
       });
     }
   }
@@ -1106,7 +1106,7 @@ class Builder {
         }
         if (infoNode) info = this.base.slice(infoNode.from, infoNode.to).trim();
         const codeEnd = this.blockEnd(node);
-        if (info === "mermaid") this.pushRaw("mermaid", node.from, codeEnd, owner, { type: "mermaid" });
+        if (info.toLowerCase().startsWith("mermaid")) this.pushRaw("mermaid", node.from, codeEnd, owner, { type: "mermaid" });
         else {
           this.pushRaw(
             name === "FencedCode" ? "code_fenced" : "code_indented",
@@ -1363,7 +1363,7 @@ class Builder {
         start: r.from,
         end: r.to,
         owner,
-        payload: { type: "math", display: r.kind !== "math-inline", closed: true },
+        payload: { type: "math", display: r.kind !== "math-inline", closed: "closed" in r ? (r.closed ?? true) : true },
       });
     }
   }

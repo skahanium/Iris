@@ -419,7 +419,7 @@ fn expand_embeds_inner(
     depth: usize,
 ) -> Result<(String, Option<crate::parser::ParsedDoc>), CoreError> {
     const MAX_DEPTH: usize = 4;
-    let parsed = parse_doc(text);
+    let parsed = crate::syntax::build::parse_document(text, true);
     let mut repls = Vec::new();
     for link in &parsed.links {
         if !link.embed {
@@ -548,11 +548,12 @@ fn filter_markdown_with(
     let parsed = match pre {
         Some(p) => p,
         None => {
-            owned = parse_doc(text);
+            owned = crate::syntax::build::parse_document(text, true);
             &owned
         }
     };
     let dialect = &parsed.dialect;
+    let syntax = parsed.syntax.as_ref().expect("filter 需要语法模型");
 
     // 同文档块引用集合（`#^id` 形态）
     let mut referenced: BTreeSet<String> = BTreeSet::new();
@@ -893,8 +894,7 @@ fn filter_markdown_with(
     // scheme URL 与邮箱交给 reader（`autolink_bare_uris`）：实测其尾部标点边界比内核
     // IR span 更准；reader 不处理 `www.`，由过滤器按语法模型的 `autolink`（Bare）span
     // 窄重写。已被整块替换（图题注 / 表题注 / HTML 表 / mermaid）覆盖的 span 跳过。
-    for c in parsed
-        .syntax
+    for c in syntax
         .constructs
         .iter()
         .filter(|c| c.id == ConstructId::Autolink)
@@ -923,8 +923,7 @@ fn filter_markdown_with(
     // —— (11b) 围栏 info string 归一化（spec §2.8 v0.50）——
     // 用语法模型的 CodeFenced span 定位开栏行；已被整块替换覆盖的区间跳过（否则区间
     // 重叠）。callout 内部的围栏由 (11) 的内部替换机制吸收本步产出的重写。
-    for c in parsed
-        .syntax
+    for c in syntax
         .constructs
         .iter()
         .filter(|c| c.id == ConstructId::CodeFenced)
@@ -1012,8 +1011,7 @@ fn filter_markdown_with(
     // HTML 注释「不导出」；未被引用的链接引用定义「不得以字面行进入产物」。用 IR span
     // 定位（不扫原文）；与既有替换有任何重叠就跳过——那些区间会被整块重写或交给 reader
     // 消费，再叠加剥离只会让 `apply_replacements` 判定重叠而硬失败。
-    let referenced_labels: BTreeSet<String> = parsed
-        .syntax
+    let referenced_labels: BTreeSet<String> = syntax
         .constructs
         .iter()
         .filter_map(|c| match &c.payload {
@@ -1021,7 +1019,7 @@ fn filter_markdown_with(
             _ => None,
         })
         .collect();
-    for c in &parsed.syntax.constructs {
+    for c in &syntax.constructs {
         let strip = match c.id {
             ConstructId::HtmlComment => true,
             ConstructId::LinkReferenceDefinition => match &c.payload {

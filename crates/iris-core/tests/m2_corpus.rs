@@ -89,7 +89,7 @@ fn view_fixtures_parse_and_registry_covers_fields() {
             continue;
         }
         let text = fs::read_to_string(entry.path()).unwrap();
-        let parsed = parse_doc_frontmatter(&text);
+        let parsed = parse_doc_frontmatter(&text, &parse_doc(&text));
         assert!(
             parsed.error.is_none(),
             "{name}：frontmatter 应可解析（{:?}）",
@@ -351,7 +351,7 @@ fn query_golden_self_consistency() {
         if parse_doc(&text).body_offset == 0 {
             continue;
         }
-        let fm = parse_doc_frontmatter(&text);
+        let fm = parse_doc_frontmatter(&text, &parse_doc(&text));
         if fm.entries.iter().any(|e| {
             e.key == "type"
                 && matches!(&e.value, iris_core::properties::PropertyValue::Text(t) if t == "view")
