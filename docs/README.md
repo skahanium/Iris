@@ -27,6 +27,7 @@ review_when: 文档增删、分类或维护规则变更时
 | [glossary.md](glossary.md) | contract | 术语的唯一解释 | 实现细节（spec） |
 | [design/README.md](design/README.md) | contract | 「砚」设计资产与视觉回归的当前口径 | 视觉契约条款（spec §3.5） |
 | [writing.md](writing.md) | contract | 文档分类、frontmatter 与写作规范 | 文档清单（本文件） |
+| [m6/](m6/README.md) | transient | M6 十二阶段规划与各阶段施工文档 | 契约条款（spec / architecture / commands）；债项判定（debt） |
 
 ## 当前阶段
 

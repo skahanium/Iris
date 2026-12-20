@@ -12,7 +12,8 @@ review_when: M6-5 收口时（验收通过并写入结论归宿后删除）
 ## 1. 范围
 
 - C44：`src/editor/tableCellInline.ts` 改消费内核 IR，R7 白名单由 2 条减为 1 条。
-- `dialect.ts`、`longformViews.ts`、`blockIds.ts`、`tableGrid.ts`、`tableViews.ts` 按「识别、装饰、组件」内聚拆分，对外导出不变。
+- `dialect.ts`、`longformViews.ts`、`blockIds.ts`、`tableGrid.ts`、`tableViews.ts` 按「识别、装饰、组件」内聚拆分。
+- 拆分对外导出不变。
 - `App.tsx`（3466 行、55 个 `useState`）按面板、文档、视图三域下沉状态。
 
 ## 2. 依赖

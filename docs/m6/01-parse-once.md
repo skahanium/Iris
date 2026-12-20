@@ -13,7 +13,8 @@ review_when: M6-1 收口时（验收通过并写入结论归宿后删除）
 
 - `ParsedDoc.syntax` 要么被消费、要么不构建：索引、rename、session 路径不再白算 IR（debt C39）。
 - `parser → syntax::build → properties` 改单向，`build::parse_document` 是唯一入口。
-- `crates/iris-core/src/index.rs`（4914 行）按 schema、增量写入、全量重建、行集装配、对账内聚拆分；对外 API 不变。
+- `crates/iris-core/src/index.rs`（4914 行）按 schema、增量写入、全量重建、行集装配、对账内聚拆分。
+- 拆分对外 API 不变。
 - R6 值依赖白名单 6 条清零：值下沉 `src/shared/`（debt C43）。
 
 ## 2. 依赖

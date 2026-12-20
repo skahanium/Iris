@@ -218,7 +218,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | 插件运行时 | 命令注册表 + 事件总线 + 权限清单（`fs-read / fs-write / network`） | M6 立项（[ADR-0058](decisions.md)）；原触发「出现第三个真实插件需求」保留为提前触发 | JS 沙箱 + 能力网关，插件只写文件 | L |
 | 视觉可解释性工具 | 视觉回归 runner 与基线对拍 | 外壳解耦（M6-5）开工前 | DOM 签名、几何签名与逐帧对拍，把像素差异定位到层 | S |
-| 内核异步 API | `CommandDescriptor.long_running` 移出锁 | 插件运行时（M6-8）需要超时与取消 | 长任务路径 async 化，加超时与取消点（[debt.md](debt.md) C46） | M |
+| 内核异步 API | `CommandDescriptor.long_running` 移出锁 | M6-7 开工（插件运行时 M6-8 依赖超时与取消） | 长任务路径 async 化，加超时与取消点（[debt.md](debt.md) C46） | M |
 | 同步 | 文件层保持普通、ID 内嵌在文本 | 多设备需求出现 | 先 Syncthing/Git 指南，再评估 CRDT | L–XL |
 | 移动端 | 内核无头、格式简单 | 需要随手捕获 | 轻壳：阅读 + 捕获，编辑降级 | L |
 | 剪藏 / PDF 批注 | 插件写文件通道 | 用户 1 提出 | 插件 + 标注文件格式 | M |

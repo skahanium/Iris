@@ -13,8 +13,11 @@ review_when: M6-8 收口时（验收通过并写入结论归宿后删除）
 
 - manifest 加载：`pluginId`、`apiVersion`、权限清单与入口；`apiVersion` 不匹配即拒绝加载。
 - 权限清单默认拒绝：未声明的能力一律拒绝；冲突的 ID 拒绝加载。
-- 能力网关：`fs-read`、`fs-write`、`network` 域名白名单、`ui:slot`、`editor:decorate`、`secure-storage`；敏感操作由宿主代理。
-- 插件数据位置：vault 纯文本 `ext.<pluginId>` 或 `plugins/<id>/`；缓存 `.iris/plugins/<id>/`；密钥走宿主 secure-storage，不落 vault。
+- 能力网关：`fs-read`、`fs-write`、`network` 域名白名单、`ui:slot`、`editor:decorate`、`secure-storage`。
+- 敏感操作由宿主代理，插件不直接触碰文件系统、网络与密钥存储。
+- 插件数据位置（vault）：纯文本 `ext.<pluginId>` 或 `plugins/<id>/`。
+- 插件缓存位置：`.iris/plugins/<id>/`，可丢弃、可重建。
+- 插件密钥：走宿主 secure-storage，不落 vault。
 - 围栏渲染器注册表对插件开放；插件不得新增语法。
 - 插件命令注册：`pluginId.` 前缀，只能调用公共命令。
 - 事件消费：事件是失效信号，不保证顺序、不重放、不携带完整数据。
@@ -29,7 +32,7 @@ review_when: M6-8 收口时（验收通过并写入结论归宿后删除）
 
 | 文档 | 小节 | 改什么 |
 |---|---|---|
-| spec.md | 新条款域 | 权限清单、manifest、能力网关、数据位置、插件命令与冲突、事件消费、安全模式；每条补反例 |
+| spec.md | §2.5、§2.7、§2.7.2、§3.2 与新增条款域 | 权限清单、manifest、能力网关、数据位置、插件命令与冲突、事件消费、安全模式；每条补反例 |
 | commands.md | 约定与分栏 | 新增「插件命令」分栏；不新增公共命令 |
 | architecture.md | §7.1 | 「现在明确不做」清单同步；S5、S8、S10 的落地口径 |
 | spec-history.md | — | 登记 v0.52 |
