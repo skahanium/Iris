@@ -9,7 +9,8 @@
 //! 口径：IR 成本取 `parser::parse_stats().syntax_build_nanos` 的**本线程差值**（parse_doc
 //! 内部对 `syntax::build::build` 计时累加），因此不受其它线程与测试并行污染。
 
-use iris_core::parser::{parse_doc, parse_stats};
+use iris_core::parser::parse_stats;
+use iris_core::syntax::build::parse_document;
 use std::time::{Duration, Instant};
 
 /// 与 perf 探针同构的 3 万字文档（标题 / 段落 / 强调 / 行内代码 / 链接 / 实体 / 列表 / 任务 / 引用 / 围栏）。
@@ -44,14 +45,14 @@ fn parse_and_ir_cost_on_30k_doc() {
     for _ in 0..rounds {
         let before = parse_stats();
         let started = Instant::now();
-        let parsed = parse_doc(&doc);
+        let parsed = parse_document(&doc, true);
         parse_times.push(started.elapsed());
         let after = parse_stats();
         ir_times.push(Duration::from_nanos(
             after.syntax_build_nanos - before.syntax_build_nanos,
         ));
-        constructs = parsed.syntax.constructs.len();
-        masks = parsed.syntax.masks.len();
+        constructs = parsed.syntax.as_ref().unwrap().constructs.len();
+        masks = parsed.syntax.as_ref().unwrap().masks.len();
     }
 
     let parse_p50 = percentile(&mut parse_times, 0.50);

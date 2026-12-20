@@ -1002,10 +1002,13 @@ pub fn extract_iris_block(text: &str) -> (String, Vec<String>, usize) {
 /// v0.12.0 S3：改由语法模型判定（`view_note` 构造），与内核 IR 单一来源一致；
 /// 仍是同一份 frontmatter 解析（`parse_doc` 内部完成），不额外解析。
 pub fn is_view_note(text: &str) -> bool {
-    crate::parser::parse_doc(text)
+    crate::syntax::build::parse_document(text, true)
         .syntax
-        .first(crate::syntax::registry::ConstructId::ViewNote)
-        .is_some()
+        .as_ref()
+        .is_some_and(|s| {
+            s.first(crate::syntax::registry::ConstructId::ViewNote)
+                .is_some()
+        })
 }
 
 /// 解析视图笔记全文（frontmatter + iris 块）。

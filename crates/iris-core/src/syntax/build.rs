@@ -32,6 +32,13 @@ pub struct BuildInput<'a, 'n> {
     pub frontmatter_error: Option<&'a str>,
 }
 
+/// 唯一编排入口：source → `ParsedDoc`（`want_syntax` 决定是否带语法模型）。
+///
+/// `want_syntax = false` 时等价于 `parser::parse_doc`：只解析块、链接、资产与方言。
+pub fn parse_document(source: &str, want_syntax: bool) -> crate::parser::ParsedDoc {
+    crate::parser::parse_inner(source, want_syntax)
+}
+
 /// 构建整篇文档的语法模型。
 pub fn build(input: &BuildInput<'_, '_>) -> SyntaxModel {
     let mut b = Builder {

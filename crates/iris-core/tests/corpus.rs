@@ -6,6 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use iris_core::parser::{Block, BlockIdSpan, BlockKind, parse_doc};
+use iris_core::syntax::build::parse_document;
 use serde::{Deserialize, Serialize};
 
 /// v3 语料：块模型（原样）+ 语法模型（IR：构造 span、掩码）。
@@ -90,6 +91,8 @@ fn to_expected(doc: &iris_core::parser::ParsedDoc) -> Expected {
         syntax_version: CORPUS_SCHEMA_VERSION,
         constructs: doc
             .syntax
+            .as_ref()
+            .unwrap()
             .constructs
             .iter()
             .map(|c| ExpectedConstruct {
@@ -102,6 +105,8 @@ fn to_expected(doc: &iris_core::parser::ParsedDoc) -> Expected {
             .collect(),
         masks: doc
             .syntax
+            .as_ref()
+            .unwrap()
             .masks
             .iter()
             .map(|m| ExpectedMask {
@@ -324,7 +329,7 @@ fn corpus_matches_expected_json() {
         }
         cases += 1;
         let source = fs::read_to_string(&path).unwrap();
-        let parsed = parse_doc(&source);
+        let parsed = parse_document(&source, true);
         let actual = to_expected(&parsed);
         let expected_path = path.with_extension("expected.json");
 

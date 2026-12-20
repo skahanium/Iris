@@ -106,7 +106,8 @@ pub struct ParsedDoc {
     /// M3 S1 方言识别与计数（spec §2.7 / v0.33）
     pub dialect: DialectDoc,
     /// 语法模型（spec §2.7.2，v0.12.0）：构造 span + 掩码 + 诊断。
-    pub syntax: crate::syntax::SyntaxModel,
+    /// 只有需要 IR 的路径（渲染、导出）才构建；`parse_doc` 返回 `None`。
+    pub syntax: Option<crate::syntax::SyntaxModel>,
 }
 
 /// 解析整篇文档（source 为磁盘文本，含 frontmatter；**调用方必须已去 BOM、归一行为 LF**）。
@@ -142,7 +143,14 @@ thread_local! {
     };
 }
 
+/// 解析整篇文档，不构建语法模型（索引、rename、session 等不消费 IR 的路径）。
 pub fn parse_doc(source: &str) -> ParsedDoc {
+    parse_inner(source, false)
+}
+
+/// 解析骨架：`want_syntax` 决定是否构建语法模型。带语法模型的唯一公开入口是
+/// `syntax::build::parse_document`。
+pub(crate) fn parse_inner(source: &str, want_syntax: bool) -> ParsedDoc {
     PARSE_STATS.with(|s| {
         let mut v = s.get();
         v.parse_doc_calls += 1;
@@ -190,24 +198,29 @@ pub fn parse_doc(source: &str) -> ParsedDoc {
     }
     let links = attach_links(&blocks, doc_links);
     let dialect = collect_dialect(source, body_offset, &line_starts, root, &blocks);
-    let ir_started = std::time::Instant::now();
-    let syntax = crate::syntax::build::build(&crate::syntax::build::BuildInput {
-        source,
-        body,
-        body_offset,
-        line_starts: &line_starts,
-        root,
-        blocks: &blocks,
-        links: &links,
-        dialect: &dialect,
-        frontmatter_error: frontmatter_error.as_deref(),
-    });
-    let ir_elapsed = ir_started.elapsed().as_nanos() as u64;
-    PARSE_STATS.with(|s| {
-        let mut v = s.get();
-        v.syntax_build_nanos += ir_elapsed;
-        s.set(v);
-    });
+    let syntax = if want_syntax {
+        let ir_started = std::time::Instant::now();
+        let syntax = crate::syntax::build::build(&crate::syntax::build::BuildInput {
+            source,
+            body,
+            body_offset,
+            line_starts: &line_starts,
+            root,
+            blocks: &blocks,
+            links: &links,
+            dialect: &dialect,
+            frontmatter_error: frontmatter_error.as_deref(),
+        });
+        let ir_elapsed = ir_started.elapsed().as_nanos() as u64;
+        PARSE_STATS.with(|s| {
+            let mut v = s.get();
+            v.syntax_build_nanos += ir_elapsed;
+            s.set(v);
+        });
+        Some(syntax)
+    } else {
+        None
+    };
 
     ParsedDoc {
         body_offset,
