@@ -23,7 +23,7 @@
 
 ## 版本与分支纪律
 
-- 当前版本：**0.13.0**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`xtask version-check` 负责校验五处（及 `iris-app` / `iris-xtask` 的 lock 条目）。
+- 当前版本：**0.13.1**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`xtask version-check` 负责校验五处（及 `iris-app` / `iris-xtask` 的 lock 条目）。
 - **每一次新建分支都必须是版本分支**，命名 **`branch-vMAJOR.MINOR.PATCH`**（v0.9.1 起；此前是裸 `vMAJOR.MINOR.PATCH`）；禁止 `feature/*`、`fix/*`、`m1/*` 等主题分支。版本与里程碑的映射见 [docs/roadmap.md](docs/roadmap.md) §1.3。
 - **例外（v0.12.10 起）：纯文档/规则/门禁/CI 改动可直接在 `main` 提交**——只动 `docs/**`、`*.md`、`.github/**`、`crates/xtask/**` 等不参与应用构建与测试的规则面时，不新建版本分支、不 bump 版本、不打 tag、不写 evidence；`cargo run -p xtask -- gates --tier commit` 照跑。只要触及 `src/**`、`crates/**`、`src-tauri/**`、`tests/**`、依赖清单/锁文件等被编译或被测试的行为面，就必须走版本分支。
 - **为什么带 `branch-` 前缀**：裸 `vX.Y.Z` 与同名 tag 冲突，**所有**裸引用都会报 `refname is ambiguous`——v0.4.0 即如此，v0.4.1 起靠「打完 tag 删分支」绕开；但删分支只是回避，v0.9.0 发布时删 `v0.6.2` 仍实测报 `dst refspec v0.6.2 matches more than one`，打 tag 时也报 `refname 'v0.9.0' is ambiguous`。前缀从结构上消除歧义，`xtask version-check` 对旧式裸名**硬失败**（不再静默回退到 Cargo 版本——那会让规则形同虚设）。
