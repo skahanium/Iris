@@ -109,15 +109,21 @@ function paeth(a, b, c) {
  * @param {DecodedPng} a
  * @param {DecodedPng} b
  * @param {number} threshold 单通道差值超过它才算变化（抗锯齿噪声容差）
- * @returns {{ comparable: boolean, changed: number, total: number, ratio: number, maxDelta: number }}
+ * @returns {{ comparable: boolean, changed: number, total: number, ratio: number, maxDelta: number, bbox: { x: number, y: number, w: number, h: number } | null }}
  */
 export function diffPng(a, b, threshold = 8) {
   if (a.width !== b.width || a.height !== b.height || a.channels !== b.channels) {
-    return { comparable: false, changed: 0, total: 0, ratio: 1, maxDelta: 255 };
+    return { comparable: false, changed: 0, total: 0, ratio: 1, maxDelta: 255, bbox: null };
   }
   const total = a.width * a.height;
   let changed = 0;
   let maxDelta = 0;
+  // v0.13.1 / M6-4：变化区域外接矩形（图片像素坐标；无变化 → null）。
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -1;
+  let maxY = -1;
+  const width = a.width;
   for (let i = 0; i < total; i += 1) {
     const base = i * a.channels;
     let delta = 0;
@@ -128,7 +134,16 @@ export function diffPng(a, b, threshold = 8) {
       if (d > delta) delta = d;
     }
     if (delta > maxDelta) maxDelta = delta;
-    if (delta > threshold) changed += 1;
+    if (delta > threshold) {
+      changed += 1;
+      const x = i % width;
+      const y = (i - x) / width;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
   }
-  return { comparable: true, changed, total, ratio: total === 0 ? 0 : changed / total, maxDelta };
+  const bbox = changed > 0 ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } : null;
+  return { comparable: true, changed, total, ratio: total === 0 ? 0 : changed / total, maxDelta, bbox };
 }
