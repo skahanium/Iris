@@ -4,10 +4,11 @@
 //! 事件经 `EventSink` 汇出（外壳桥接到 Tauri 事件）。
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::coord::IndexHandle;
 use crate::error::CoreError;
 use crate::event::{EventSink, KernelEvent, SelfWriteLog, null_sink};
 use crate::index::{
@@ -41,12 +42,12 @@ pub struct FreezeResult {
 }
 
 /// 只读命令所需的最小状态（v0.11.9 拆锁）：索引句柄（`None` = 索引降级）与 vault 根。
-pub type ReadParts = (Option<Arc<Mutex<Indexer>>>, String);
+pub type ReadParts = (Option<IndexHandle>, String);
 
 #[derive(Default)]
 pub struct Session {
     vault: Option<VaultSession>,
-    index: Option<Arc<Mutex<Indexer>>>,
+    index: Option<IndexHandle>,
     index_unavailable_reason: Option<String>,
     watcher: Option<WatcherHandle>,
     /// 待回收的旧 watcher（v0.11.9）：`open_vault` 只置停止位并挪到这里，
@@ -188,7 +189,7 @@ impl Session {
 
         match Indexer::open(&root_path) {
             Ok(indexer) => {
-                let arc = Arc::new(Mutex::new(indexer));
+                let arc = IndexHandle::from_indexer(indexer);
                 // 先启动监听、再扫描；扫描期间持 index 锁，让 watcher 事件排队，
                 // 消除“扫描完成 → 开始监听”的漏事件窗口。
                 let pending_watcher = crate::watcher::start(
@@ -461,7 +462,7 @@ impl Session {
         Ok((path, format.to_string()))
     }
 
-    fn index(&self) -> Result<Arc<Mutex<Indexer>>, CoreError> {
+    fn index(&self) -> Result<IndexHandle, CoreError> {
         if self.vault.is_none() {
             return Err(CoreError::VaultNotFound);
         }
@@ -1389,7 +1390,7 @@ impl Session {
         view_note_model_with(&root, view_path)
     }
 
-    pub fn view_query_parts(&self) -> Result<(Arc<Mutex<Indexer>>, String), CoreError> {
+    pub fn view_query_parts(&self) -> Result<(IndexHandle, String), CoreError> {
         let index = self.index()?;
         let root = self.vault()?.root_string();
         Ok((index, root))
@@ -1398,7 +1399,7 @@ impl Session {
     /// 长任务（重建 / 校验索引）所需的最小状态（v0.11.9 拆锁）：索引句柄、vault 根、事件汇。
     ///
     /// 与 `read_parts` 同范式，差别是**要求索引可用**（这两个命令的 `when` 就是 `HasIndex`）。
-    pub fn long_op_parts(&self) -> Result<(Arc<Mutex<Indexer>>, String, EventSink), CoreError> {
+    pub fn long_op_parts(&self) -> Result<(IndexHandle, String, EventSink), CoreError> {
         Ok((self.index()?, self.vault()?.root_string(), self.sink()))
     }
 
@@ -1589,7 +1590,7 @@ pub fn view_note_model_with(
 }
 
 pub fn view_query_with(
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     root: &str,
     view_path: &str,
 ) -> Result<crate::view::ViewQueryResult, CoreError> {
@@ -1700,58 +1701,42 @@ fn auto_row_name() -> String {
 // ── 锁外只读查询（v0.11.9 拆锁）──────────────────────────────────────────
 //
 // 与 `view_query_with` 同范式：调用方在 session 锁内用 `Session::read_parts()` 取
-// `(Option<Arc<Mutex<Indexer>>>, String)`，重活（索引锁内的查询、磁盘读、注册表解析）
+// `(Option<IndexHandle>, String)`，重活（索引锁内的查询、磁盘读、注册表解析）
 // 全部在 session 锁外做。此前每个只读命令都「持 session 锁 → 取 index Arc → 持 index 锁
 // → 查询」，冷开库期间（`open_vault_impl` 全程持 session 锁跑 reconcile）全部阻塞——
 // 而 spec §4.1 的冷启动口径本身就要求 `doc.read` 可用。
 //
 // `Session` 上的同名方法保留（内部委托到这些自由函数），既有调用点与测试不受影响。
 
-/// 索引句柄取用：锁毒化统一报 `CoreError::Internal`（v0.11.9：此前部分路径
-/// `let … && let Ok(idx) = index.lock()` 在毒化时**静默跳过**，错误被吞）。
-fn lock_index(
-    index: &Arc<Mutex<Indexer>>,
-) -> Result<std::sync::MutexGuard<'_, Indexer>, CoreError> {
-    index
-        .lock()
-        .map_err(|_| CoreError::Internal("索引锁损坏".into()))
-}
-
 pub fn block_get_with(
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     rel_path: &str,
     address: &str,
 ) -> Result<BlockRecord, CoreError> {
     let (heading, ordinal) = parse_block_address(address)?;
-    lock_index(index)?.block_get(rel_path, heading, ordinal)
+    index.lock()?.block_get(rel_path, heading, ordinal)
 }
 
-pub fn block_get_by_id_with(
-    index: &Arc<Mutex<Indexer>>,
-    id: &str,
-) -> Result<BlockRecord, CoreError> {
+pub fn block_get_by_id_with(index: &IndexHandle, id: &str) -> Result<BlockRecord, CoreError> {
     let id = id.strip_prefix('^').unwrap_or(id);
     if !is_valid_block_id(id) {
         return Err(CoreError::InvalidParams);
     }
-    lock_index(index)?.block_get_by_id(id)
+    index.lock()?.block_get_by_id(id)
 }
 
 pub fn block_at_with(
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     rel_path: &str,
     offset: usize,
 ) -> Result<BlockRecord, CoreError> {
-    lock_index(index)?.block_at(rel_path, offset)
+    index.lock()?.block_at(rel_path, offset)
 }
 
 /// 大纲：文档不存在报 `NotFound`（与 `Session::outline` 同语义，但 `doc_exists` 与
 /// `outline` 在**同一次** index 锁内完成，避免两次加锁之间状态变化）。
-pub fn outline_with(
-    index: &Arc<Mutex<Indexer>>,
-    rel_path: &str,
-) -> Result<Vec<OutlineItem>, CoreError> {
-    let idx = lock_index(index)?;
+pub fn outline_with(index: &IndexHandle, rel_path: &str) -> Result<Vec<OutlineItem>, CoreError> {
+    let idx = index.lock()?;
     if !idx.doc_exists(rel_path)? {
         return Err(CoreError::NotFound);
     }
@@ -1759,60 +1744,56 @@ pub fn outline_with(
 }
 
 pub fn link_candidates_with(
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     source_doc: &str,
     query: &str,
     limit: usize,
 ) -> Result<Vec<LinkCandidate>, CoreError> {
-    lock_index(index)?.link_candidates(source_doc, query, limit)
+    index.lock()?.link_candidates(source_doc, query, limit)
 }
 
 pub fn links_for_source_with(
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     rel_path: &str,
 ) -> Result<Vec<LinkRecord>, CoreError> {
-    lock_index(index)?.links_for_source(rel_path)
+    index.lock()?.links_for_source(rel_path)
 }
 
 pub fn backlinks_for_with(
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     rel_path: &str,
     block_id: Option<&str>,
 ) -> Result<Vec<LinkRecord>, CoreError> {
-    lock_index(index)?.backlinks_for(rel_path, block_id)
+    index.lock()?.backlinks_for(rel_path, block_id)
 }
 
-pub fn views_list_with(
-    index: &Arc<Mutex<Indexer>>,
-) -> Result<Vec<crate::index::ViewListItem>, CoreError> {
-    lock_index(index)?.views_list()
+pub fn views_list_with(index: &IndexHandle) -> Result<Vec<crate::index::ViewListItem>, CoreError> {
+    index.lock()?.views_list()
 }
 
 pub fn search_with(
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     query: &str,
     limit: usize,
 ) -> Result<Vec<crate::search::SearchHit>, CoreError> {
-    lock_index(index)?.search(query, limit)
+    index.lock()?.search(query, limit)
 }
 
-pub fn parse_errors_with(
-    index: Option<&Arc<Mutex<Indexer>>>,
-) -> Result<Vec<(String, String)>, CoreError> {
+pub fn parse_errors_with(index: Option<&IndexHandle>) -> Result<Vec<(String, String)>, CoreError> {
     match index {
         None => Ok(Vec::new()),
-        Some(index) => lock_index(index)?.parse_errors(),
+        Some(index) => index.lock()?.parse_errors(),
     }
 }
 
 /// 属性快照：文档不存在报 `DocNotFound`；注册表按 vault 根加载（不碰索引）。
 pub fn properties_get_with(
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     root: &str,
     rel_path: &str,
 ) -> Result<crate::properties::PropertiesSnapshot, CoreError> {
     let props = {
-        let idx = lock_index(index)?;
+        let idx = index.lock()?;
         if !idx.doc_exists(rel_path)? {
             return Err(CoreError::DocNotFound);
         }
@@ -1918,12 +1899,12 @@ pub fn types_get_with(root: &str) -> Result<crate::properties::TypesSnapshot, Co
 /// 而文件树是首屏就要的东西。
 pub fn file_list_with(
     root: &str,
-    index: Option<&Arc<Mutex<Indexer>>>,
+    index: Option<&IndexHandle>,
     folder: Option<&str>,
 ) -> Result<crate::vault::FileList, CoreError> {
     let mut list = crate::vault::list_files(Path::new(root), folder)?;
     if let Some(index) = index {
-        let idx = lock_index(index)?;
+        let idx = index.lock()?;
         if let Ok(tags_map) = idx.tags_by_path() {
             for entry in &mut list.entries {
                 let nfc = crate::path::normalize_nfc(&entry.rel_path);
@@ -1939,7 +1920,7 @@ pub fn file_list_with(
 /// 索引状态（v0.11.9 锁外）。索引不可用时回退全量扫描。
 pub fn index_status_with(
     root: &str,
-    index: Option<&Arc<Mutex<Indexer>>>,
+    index: Option<&IndexHandle>,
     unavailable_reason: Option<String>,
 ) -> Result<IndexStatus, CoreError> {
     let Some(index) = index else {
@@ -1956,17 +1937,14 @@ pub fn index_status_with(
             verify_partial: false,
         });
     };
-    Ok(lock_index(index)?.status())
+    Ok(index.lock()?.status())
 }
 
 /// 文档清单（v0.11.9 锁外）。索引不可用时回退全量扫描。
-pub fn doc_list_with(
-    root: &str,
-    index: Option<&Arc<Mutex<Indexer>>>,
-) -> Result<Vec<DocMeta>, CoreError> {
+pub fn doc_list_with(root: &str, index: Option<&IndexHandle>) -> Result<Vec<DocMeta>, CoreError> {
     match index {
         None => Ok(crate::vault::scan_vault(Path::new(root))?.docs),
-        Some(index) => lock_index(index)?.doc_list(),
+        Some(index) => index.lock()?.doc_list(),
     }
 }
 
@@ -1984,7 +1962,7 @@ pub fn doc_list_with(
 /// 字段不透明；调用方只需在 session 锁外交给 `run_open_vault_reconcile`。
 pub struct PendingVaultReconcile {
     root: PathBuf,
-    index: Arc<Mutex<Indexer>>,
+    index: IndexHandle,
     docs: Vec<crate::vault::DocMeta>,
     sink: EventSink,
 }
@@ -2014,7 +1992,7 @@ fn iris_core_progress_forwarder<R>(
 }
 
 pub fn rebuild_index_with(
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     root: &str,
     sink: EventSink,
 ) -> Result<IndexStatus, CoreError> {
@@ -2026,12 +2004,12 @@ pub fn rebuild_index_with(
     // 进度（emit 也不再发生在锁内）。
     let root_path = Path::new(root);
     let docs = {
-        let mut idx = lock_index(index)?;
+        let mut idx = index.lock()?;
         idx.rebuild_prepare(root_path)?
     };
     for chunk in docs.chunks(BATCH_FILES) {
         let (done, total) = {
-            let mut idx = lock_index(index)?;
+            let mut idx = index.lock()?;
             idx.rebuild_apply_chunk(root_path, chunk)?
         };
         if done.is_multiple_of(50) || done == total {
@@ -2039,7 +2017,7 @@ pub fn rebuild_index_with(
         }
     }
     let status = {
-        let mut idx = lock_index(index)?;
+        let mut idx = index.lock()?;
         idx.rebuild_finish()?
     };
     sink(KernelEvent::IndexReady {
@@ -2053,14 +2031,14 @@ pub fn rebuild_index_with(
 }
 
 pub fn verify_index_with(
-    index: &Arc<Mutex<Indexer>>,
+    index: &IndexHandle,
     root: &str,
     sink: EventSink,
 ) -> Result<IndexStatus, CoreError> {
     // v0.12.11 / B4：verify 仍持 index 锁跑全量 hash 校验，但进度事件经转发线程
     // emit，不在 index 锁内调 sink。
     let status = crate::event::with_progress_forwarder(sink.clone(), |progress| {
-        let mut idx = lock_index(index)?;
+        let mut idx = index.lock()?;
         idx.verify_hashes(Path::new(root), progress)
     })?;
     sink(KernelEvent::IndexReady {

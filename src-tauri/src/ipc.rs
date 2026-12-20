@@ -37,10 +37,6 @@ impl AppState {
     }
 }
 
-fn lock_error() -> IpcError {
-    CoreError::Internal("会话锁损坏".into()).into()
-}
-
 // 命令描述符的唯一定义在 iris-core；re-export 供本模块签名与前端绑定使用。
 pub use iris_core::commands::CommandDescriptor;
 
@@ -135,7 +131,7 @@ pub fn execute_request(
         // 普通命令：写分发仍在 session 锁内（`commands::execute` 需要 `&mut Session`），
         // 旧 watcher 的 join 移到锁外。
         let (value, retired) = {
-            let mut session = state.session.lock().map_err(|_| lock_error())?;
+            let mut session = iris_core::coord::lock_session(&state.session)?;
             let value = commands::execute(&mut session, &request.id, request.params, &context)?;
             (value, session.take_retired_watchers())
         };
@@ -148,12 +144,12 @@ pub fn execute_request(
 
     enum LongAction {
         IndexRebuild(
-            Arc<Mutex<iris_core::index::Indexer>>,
+            iris_core::coord::IndexHandle,
             String,
             iris_core::event::EventSink,
         ),
         IndexVerify(
-            Arc<Mutex<iris_core::index::Indexer>>,
+            iris_core::coord::IndexHandle,
             String,
             iris_core::event::EventSink,
         ),
@@ -171,7 +167,7 @@ pub fn execute_request(
     // 锁内：when 校验 + 取 parts（或 openVault 的 begin）。任何错误也在锁外返回，
     // 旧 watcher handle 在锁外 drop/join。
     let (action_res, retired) = {
-        let mut session = state.session.lock().map_err(|_| lock_error())?;
+        let mut session = iris_core::coord::lock_session(&state.session)?;
         let has_vault = session.has_vault();
         let has_index = session.has_index();
         let res: Result<LongAction, CoreError> =
@@ -237,7 +233,7 @@ pub fn execute_request(
             if let Some(job) = pending {
                 let result = iris_core::session::run_open_vault_reconcile(job);
                 let retired2 = {
-                    let mut session = state.session.lock().map_err(|_| lock_error())?;
+                    let mut session = iris_core::coord::lock_session(&state.session)?;
                     session.open_vault_finish(result);
                     session.take_retired_watchers()
                 };
@@ -258,7 +254,7 @@ pub fn read_doc_request(state: &AppState, rel_path: &str) -> Result<DocContent, 
     // `&str` 的自由函数（`vault::read_doc`）——所以锁内只取 root 字符串即可，
     // `resolve_read_target` + `fs::read` + `blake3` + UTF-8 归一全在锁外。
     let root = {
-        let session = state.session.lock().map_err(|_| lock_error())?;
+        let session = iris_core::coord::lock_session(&state.session)?;
         session.vault()?.root_string()
     };
     Ok(iris_core::vault::read_doc(&root, rel_path)?)
@@ -305,7 +301,7 @@ pub async fn command_list(
         // v0.11.9 拆锁：锁内只取两个 bool，`filter_available`（克隆 36 个描述符）
         // 在锁外做——⌘K 面板取数不该在索引重建期间阻塞。
         let (has_vault, has_index) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             (session.has_vault(), session.has_index())
         };
         Ok(filter_available(has_vault, has_index, context))
@@ -338,7 +334,7 @@ pub async fn export_assets_get(
     tauri::async_runtime::spawn_blocking(move || {
         // v0.11.9 拆锁：只碰 vault 磁盘的只读命令，锁内只取 root 字符串。
         let root = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.vault()?.root_string()
         };
         let items = iris_core::session::export_assets_get_with(&root, &doc)?;
@@ -368,7 +364,7 @@ pub async fn asset_url(
     let state = (*state).clone();
     let path = tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, IpcError> {
         let root = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.vault()?.root_string()
         };
         Ok(iris_core::session::asset_url_with(&root, &rel)?)
@@ -395,7 +391,7 @@ pub async fn block_get(
         // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
         // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
         let (index, _root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
@@ -416,7 +412,7 @@ pub async fn block_get_by_id(
         // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
         // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
         let (index, _root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
@@ -438,7 +434,7 @@ pub async fn block_at(
         // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
         // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
         let (index, _root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
@@ -459,7 +455,7 @@ pub async fn outline(
         // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
         // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
         let (index, _root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
@@ -479,7 +475,7 @@ pub async fn missing_assets(
     tauri::async_runtime::spawn_blocking(move || {
         // v0.11.9 拆锁：只碰 vault 磁盘的只读命令，锁内只取 root 字符串。
         let root = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.vault()?.root_string()
         };
         Ok(iris_core::session::missing_assets_with(&root, &doc)?)
@@ -498,7 +494,7 @@ pub async fn invalid_links(
     tauri::async_runtime::spawn_blocking(move || {
         // v0.11.9 拆锁：只碰 vault 磁盘的只读命令，锁内只取 root 字符串。
         let root = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.vault()?.root_string()
         };
         Ok(iris_core::session::invalid_links_with(&root, &doc)?)
@@ -517,7 +513,7 @@ pub async fn file_list(
     tauri::async_runtime::spawn_blocking(move || {
         // v0.11.9 拆锁：锁内只取 (索引句柄, vault 根)，重活放锁外。
         let (index, root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         Ok(iris_core::session::file_list_with(
@@ -542,7 +538,7 @@ pub async fn link_candidates(
     tauri::async_runtime::spawn_blocking(move || {
         // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
         let (index, _root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
@@ -568,7 +564,7 @@ pub async fn links_for_source(
         // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
         // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
         let (index, _root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
@@ -590,7 +586,7 @@ pub async fn backlinks_for(
         // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
         // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
         let (index, _root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
@@ -614,7 +610,7 @@ pub async fn views_list(
         // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
         // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
         let (index, _root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
@@ -636,7 +632,7 @@ pub async fn view_query(
         // 装配 + 求值）在锁外做——此前整段持锁会阻塞 doc.save 等全部 IPC，
         // 威胁 spec §4.1「单文档修改 <100ms 落盘」。
         let (index, root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.view_query_parts()?
         };
         Ok(iris_core::session::view_query_with(
@@ -656,7 +652,7 @@ pub async fn view_note_model(
     let state = (*state).clone();
     tauri::async_runtime::spawn_blocking(move || {
         let root = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.view_note_root()?
         };
         Ok(iris_core::session::view_note_model_with(&root, &view_path)?)
@@ -674,7 +670,7 @@ pub async fn view_state_get(
     tauri::async_runtime::spawn_blocking(move || {
         // v0.11.9 拆锁：只碰 vault 磁盘的只读命令，锁内只取 root 字符串。
         let root = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.vault()?.root_string()
         };
         Ok(iris_core::session::view_state_get_with(&root)?)
@@ -695,7 +691,7 @@ pub async fn properties_get(
         // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
         // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
         let (index, root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
@@ -717,7 +713,7 @@ pub async fn types_get(
     tauri::async_runtime::spawn_blocking(move || {
         // v0.11.9 拆锁：只碰 vault 磁盘的只读命令，锁内只取 root 字符串。
         let root = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.vault()?.root_string()
         };
         Ok(iris_core::session::types_get_with(&root)?)
@@ -738,7 +734,7 @@ pub async fn search_full_text(
         // v0.11.9 拆锁：session 锁内只取 (索引句柄, vault 根)，重活放锁外。
         // 冷开库期间（open_vault_impl 全程持 session 锁跑 reconcile）只读命令因此可用。
         let (index, _root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let index = index.ok_or_else(|| CoreError::IndexUnavailable("索引不可用".into()))?;
@@ -759,11 +755,11 @@ pub async fn index_status(state: tauri::State<'_, AppState>) -> Result<IndexStat
     tauri::async_runtime::spawn_blocking(move || {
         // v0.11.9 拆锁：锁内只取 (索引句柄, vault 根)，重活放锁外。
         let (index, root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         let unavailable_reason = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.index_unavailable_reason().map(str::to_string)
         };
         Ok(iris_core::session::index_status_with(
@@ -785,7 +781,7 @@ pub async fn doc_list(
     tauri::async_runtime::spawn_blocking(move || {
         // v0.11.9 拆锁：锁内只取 (索引句柄, vault 根)，重活放锁外。
         let (index, root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         Ok(iris_core::session::doc_list_with(&root, index.as_ref())?)
@@ -803,7 +799,7 @@ pub async fn index_errors(
     tauri::async_runtime::spawn_blocking(move || {
         // v0.11.9 拆锁：锁内只取 (索引句柄, vault 根)。
         let (index, _root) = {
-            let session = state.session.lock().map_err(|_| lock_error())?;
+            let session = iris_core::coord::lock_session(&state.session)?;
             session.read_parts()?
         };
         Ok(iris_core::session::parse_errors_with(index.as_ref())?
@@ -907,7 +903,7 @@ pub fn test_marker(
 pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
     use iris_core::event::KernelEvent;
     use tauri::Emitter;
-    let mut session = state.session.lock().unwrap_or_else(|e| e.into_inner());
+    let mut session = iris_core::coord::lock_session_ignoring_poison(&state.session);
     session.attach_sink(std::sync::Arc::new(move |ev: KernelEvent| {
         let (name, payload) = match &ev {
             KernelEvent::IndexProgress { done, total } => (

@@ -269,7 +269,7 @@ impl Indexer {
     /// | `synchronous` | `FULL` | 每次 commit 一次 fsync（实测 52µs vs NORMAL 的 12µs）。20k 文件重建 = 2 万次 commit ≈ 1s 纯 fsync。WAL 下 NORMAL 只丢**断电窗口**内的事务、库仍一致，而索引按铁律 1 是可丢弃缓存——vault 真相走 `write.rs` 自己的 fsync，不经这里 |
     /// | `cache_size` | `-2000`（2MB） | 对 500MB vault 的 1.3GB 索引，每次全表扫描都重读磁盘 |
     /// | `mmap_size` | `0` | 同上；mmap 让扫描走页缓存而非 read 系统调用 |
-    /// | `busy_timeout` | `0` | 争用时立即 `SQLITE_BUSY` 而非等待。本版不引入第二连接，但 watcher 线程与命令线程共享同一 `Arc<Mutex<Indexer>>`，未来若加只读连接，这项是前置 |
+    /// | `busy_timeout` | `0` | 争用时立即 `SQLITE_BUSY` 而非等待。本版不引入第二连接，但 watcher 线程与命令线程共享同一 `IndexHandle`，未来若加只读连接，这项是前置 |
     ///
     /// 全部用 `.ok()`：PRAGMA 失败不应让索引不可用（沿用既有两项的处置）。
     fn connect(db_path: &Path) -> Result<Connection, CoreError> {
