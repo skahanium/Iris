@@ -193,4 +193,25 @@ describe("longform 区间识别（M3 S3）", () => {
     // 带前缀的完整引用块仍是 closed:true 的一块（不受影响）
     expect(findLongformRanges("> $$\n> x\n> $$\n")[0]).toMatchObject({ kind: "math-block", from: 2, to: 13 });
   });
+
+  it("v0.13.1 复检：容器内整行 $$ 的开/闭/未闭合与掩码区（comrak 实测口径）", () => {
+    const shape = (src: string) =>
+      findLongformRanges(src).map((r) => [r.kind, r.from, r.to, "closed" in r ? (r.closed ?? true) : null]);
+    // 引用块围栏里的 `$$` 行不是公式（旧实现按裸文本扫，会误报一个 closed:false）
+    expect(findLongformRanges("> ```\n> $$\n> ```\n")).toEqual([]);
+    // 未闭合：其后各行都带前缀 → 跨到最后一个有内容的行（尾随空引用行不算）
+    expect(shape("> $$\n> 未闭合\n")).toEqual([["math-block", 2, 10, false]]);
+    expect(shape("> x\n> $$\n> y\n> \n")).toEqual([["math-block", 6, 12, false]]);
+    // lazy 续行（无前缀）→ 只到该行末；顶层那个 `$$` 由块级扫描另行发
+    expect(shape("> $$\nx\n$$\n")).toEqual([
+      ["math-block", 2, 4, false],
+      ["math-block", 7, 9, false],
+    ]);
+    // 闭合行可以在后面的兄弟块 / math 起点之后才开的围栏里
+    expect(shape("> $$\n> ```\n> x\n> ```\n> $$\n")).toEqual([["math-block", 2, 25, true]]);
+    // 列表项同口径
+    expect(shape("- $$\n  未闭合\n")).toEqual([["math-block", 2, 10, false]]);
+    // 段中整行 `$$` 也开块
+    expect(shape("> x\n> $$\n> y\n")).toEqual([["math-block", 6, 12, false]]);
+  });
 })

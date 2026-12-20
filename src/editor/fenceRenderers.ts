@@ -13,8 +13,8 @@
 // - `iris`：**全等**（大小写敏感）。spec §2.6 写死「info string（trim 后）为 `iris`」，
 //   内核 `syntax::iris::scan` 亦为 `info.trim() == "iris"`。
 //
-// 已知分叉（不在本批修，记 A73）：IR（Rust `syntax/build.rs` 与 TS `ir.ts`）对 mermaid 用
-// **全等**，` ```mermaid foo ` 在 IR 里是 `code_fenced`、在编辑器与导出里按 mermaid 处理。
+// A73 已修（v0.13.0 M6-3）：IR（Rust `syntax/build.rs` 与 TS `ir.ts`）也改成 mermaid 前缀
+// 匹配，与本注册表、导出侧 `export::mermaid_body` 同口径；`iris` 仍全等。
 
 export type FenceRendererId = "mermaid" | "iris";
 
