@@ -432,27 +432,32 @@
     {
       "name": "mermaid-info-prefix",
       "construct": "mermaid",
-      "source": "```mermaid title\nflowchart LR\n  A --> B\n```\n"
+      "source": "```mermaid title\nflowchart LR\n  A --> B\n```\n",
+      "expect_filtered": "![](mm-711fa0241b962a98.svg)\n"
     },
     {
       "name": "math-multiline-inline",
       "construct": "math",
-      "source": "见 $a\nb$ 处\n"
+      "source": "见 $a\nb$ 处\n",
+      "expect_filtered": "见 $a\nb$ 处\n"
     },
     {
       "name": "math-blockquote-block",
       "construct": "math",
-      "source": "> $$\n> x\n> $$\n"
+      "source": "> $$\n> x\n> $$\n",
+      "expect_filtered": "> $$\n> x\n> $$\n"
     },
     {
       "name": "math-list-block",
       "construct": "math",
-      "source": "- $$\n  x\n  $$\n"
+      "source": "- $$\n  x\n  $$\n",
+      "expect_filtered": "- $$\n  x\n  $$\n"
     },
     {
       "name": "math-unclosed-block",
       "construct": "math",
-      "source": "$$\nnever closed\n"
+      "source": "$$\nnever closed\n",
+      "expect_filtered": "$$\nnever closed\n"
     }
   ]
 }
