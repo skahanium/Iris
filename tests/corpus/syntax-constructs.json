@@ -433,6 +433,11 @@
       "name": "mermaid-info-prefix",
       "construct": "mermaid",
       "source": "```mermaid title\nflowchart LR\n  A --> B\n```\n"
+    },
+    {
+      "name": "math-multiline-inline",
+      "construct": "math",
+      "source": "见 $a\nb$ 处\n"
     }
   ]
 }

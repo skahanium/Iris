@@ -254,8 +254,15 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
       let j = i + n;
       let closed = -1;
       let aborted = false;
+      // A39：行内公式可跨行，但不得跨段落（comrak 的 inline 解析在段落内进行）。
+      const para = paragraphs.find((q) => q.from <= i && i < q.to);
+      const paraEnd = para ? para.to : -1;
       while (j < masked.length) {
-        if (masked[j] === "\n") break; // 编辑器不支持跨行行内公式（见下方契约）
+        if (masked[j] === "\n") {
+          if (paraEnd < 0 || j >= paraEnd) break;
+          j += 1;
+          continue;
+        }
         if (masked[j] !== "$") {
           j += 1;
           continue;

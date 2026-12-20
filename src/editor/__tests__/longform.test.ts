@@ -46,8 +46,9 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(rs[0]).toMatchObject({ kind: "math-inline", tex: "z" });
   });
 
-  it("行内公式不跨行；块级未闭合按源码", () => {
-    expect(findLongformRanges("$a\nb$")).toEqual([]);
+  it("行内公式可跨行（段内，A39 修）；不跨段落；块级未闭合按源码", () => {
+    expect(findLongformRanges("$a\nb$").map((r) => r.kind)).toEqual(["math-inline"]);
+    expect(findLongformRanges("$a\n\nb$")).toEqual([]);
     const rs = findLongformRanges("$$\nnever closed\n");
     expect(rs.filter((r) => r.kind === "math-block")).toHaveLength(0);
   });
