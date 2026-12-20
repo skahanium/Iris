@@ -1567,6 +1567,22 @@ export function parseSourceTree(source: string): ParseTree {
   return gfmParser.parse(repairTableUnderlines(source).parseText);
 }
 
+/**
+ * 内联片段（表格单元格 / 脚注正文 / 页边注正文）的 Lezer 树。
+ *
+ * 这些输入是**独立片段**，不是某篇文档的子树：GFM 的表格单元格只解析内联，文档树里
+ * `# 标题` 只是普通文本；而 spec §2.7.1 要求单元格内出现块级构造时「按原文显示并给
+ * 显式提示」，片段解析才认得出 `heading_atx` / `list_bullet` / `blockquote`。反过来，
+ * 单独一个 `[文字](target.md)` 在整篇 IR 里会被判成 `embed`（整段只有一个链接），
+ * 片段里必须是 `link_inline`；`[[双链]]` 在整篇 IR 里没有构造，片段渲染仍按链接呈现。
+ * 两边语义不等价，所以这里给片段一条独立的解析入口，而不是复用文档树子树。
+ *
+ * R7：解析仍只发生在本模块（唯一 IR 构建器）内；调用方不得自行 import `@lezer/*`。
+ */
+export function parseInlineFragment(text: string): ParseTree {
+  return gfmParser.parse(text);
+}
+
 /** 用已解析的源构造 IR（唯一解析入口的第二阶段）。 */
 export function syntaxModelFromSource(parsed: ParsedEditorSource): SyntaxModel {
   return new Builder(

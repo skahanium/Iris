@@ -41,7 +41,7 @@ const R4_ALLOW: &[&str] = &[
     "ipc/events.ts|api/event",
 ];
 const R7_IR_BUILDER: &str = "editor/ir.ts";
-const R7_LEZER_PARSER_ALLOW: &[&str] = &["editor/markdownParser.ts", "editor/tableCellInline.ts"];
+const R7_LEZER_PARSER_ALLOW: &[&str] = &["editor/markdownParser.ts"];
 const IRIS_WRITE_ALLOW: &[&str] = &[
     "crates/iris-core/src/index/mod.rs",
     "crates/iris-core/src/view_state.rs",
@@ -289,7 +289,7 @@ fn check_dir(_root: &Path, dir: &Path, v: &mut Violations) {
         }
         for l in &s.lezer {
             if s.rel != R7_IR_BUILDER && !R7_LEZER_PARSER_ALLOW.contains(&s.rel.as_str()) {
-                v.report(format!("R7 @lezer/* 建 parser 只允许唯一 IR 构建器与具名登记的定义处/既有偏离（editor/markdownParser.ts、editor/tableCellInline.ts）：{}", s.abs), format!("{}:{}: {}", s.abs, l.line, l.call));
+                v.report(format!("R7 @lezer/* 建 parser 只允许唯一 IR 构建器与具名登记的定义处（editor/markdownParser.ts）：{}", s.abs), format!("{}:{}: {}", s.abs, l.line, l.call));
             }
         }
         for imp in &s.imports {

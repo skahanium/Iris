@@ -2,7 +2,8 @@
 //
 // 口径（旧 v0.12.6 静态事实：9 处全文 toString()、含 `$` 文档最多 5 次全量 parse）：
 //   · 每次击键：**全量** gfmParser.parse 恰好 1 次（唯一 IR 构建器 editor/ir.ts 的 parse 阶段）；
-//     脚注体是子文档（每个定义体 ≤1 次子解析），不是全文 parse。
+//     脚注体是子文档（每个定义体 ≤1 次子解析）、视口内表格单元格是片段（C44 起
+//     `parseInlineFragment` 走同一解析器，每格 ≤1 次），都不是全文 parse。
 //   · 每次击键：Text.prototype.toString（全文物化）≤ 3 次（idArbiter 前后文 + 模型字段 1 次）。
 //   · 仅选区变化：0 次 parse、0 次全文物化（文档未变，模型与装饰不重建）。
 // 3 万字文档含标题 / 段落 / 公式 / 表格 / mermaid / callout / 脚注 / block id。
@@ -25,6 +26,8 @@ import { gfmParser } from "../markdownParser";
 import { editorModelField } from "../editorModel";
 
 const FOOTNOTES = 20;
+/** 3 万字文档首屏只有 1 张表可见：2×2 = 4 个单元格各一次片段解析（C44）。 */
+const CELL_FRAGMENTS = 4;
 
 function threeMyriadDoc(): string {
   const blocks: string[] = ["---\ntype: report\ntitle: 输入性能\n---\n"];
@@ -109,9 +112,10 @@ describe("B2 输入路径计数契约（3 万字；G17）", () => {
         .filter(([s]) => (s as string).length > doc.length / 2).length;
       const toStringDelta = toStringSpy.mock.calls.length - s0;
 
-      // 唯一 IR 构建器一次全文 parse；其余仅脚注体子文档解析（每个定义体 ≤1 次）。
+      // 唯一 IR 构建器一次全文 parse；其余是子文档 / 片段解析：脚注体（每个定义体 ≤1 次）
+      // 与视口内表格单元格（C44：首屏 1 张 2×2 表 = 4 格，每格 ≤1 次片段解析）。
       expect(fullDelta, `第 ${k} 次击键：全量 parse`).toBe(1);
-      expect(parseDelta, `第 ${k} 次击键：parse 总数`).toBeLessThanOrEqual(1 + FOOTNOTES);
+      expect(parseDelta, `第 ${k} 次击键：parse 总数`).toBeLessThanOrEqual(1 + FOOTNOTES + CELL_FRAGMENTS);
       // 全文 toString：idArbiter 前/后文 + editorModelField 更新（3 次，旧口径 9 处）。
       expect(toStringDelta, `第 ${k} 次击键：全文 toString`).toBeLessThanOrEqual(3);
 
