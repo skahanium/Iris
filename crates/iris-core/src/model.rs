@@ -2,6 +2,8 @@
 //!
 //! 可见性只约束未来的插件通道，不约束宿主 UI（见 commands.md 约定）。
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -33,9 +35,81 @@ pub enum CommandVisibility {
     Internal,
 }
 
+/// 插件能力词汇（architecture §7.1 S4）。这里只定义名字，不实现对应能力。
+///
+/// 只序列化、不反序列化：能力由宿主认定，不能从命令请求或插件声明里读回来。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, TS)]
+pub enum Capability {
+    #[serde(rename = "fs-read")]
+    FsRead,
+    #[serde(rename = "fs-write")]
+    FsWrite,
+    #[serde(rename = "network")]
+    Network,
+    #[serde(rename = "ui:slot")]
+    UiSlot,
+    #[serde(rename = "editor:decorate")]
+    EditorDecorate,
+    #[serde(rename = "secure-storage")]
+    SecureStorage,
+}
+
+/// 宿主持有的插件调用身份与授权。
+///
+/// 故意不实现反序列化：它不是 `CommandRequest` 的一部分，不能由插件参数或前端声称。
+/// 启用状态也不在这里：调用时仍须核对当前 vault 的 `plugins.enabled`。
+#[derive(Debug, Clone)]
+pub struct PluginAccess {
+    plugin_id: String,
+    capabilities: BTreeSet<Capability>,
+}
+
+impl PluginAccess {
+    /// 只应由宿主在完成身份与授权判定后调用；测试也用它模拟宿主。
+    pub fn new(
+        plugin_id: impl Into<String>,
+        capabilities: impl IntoIterator<Item = Capability>,
+    ) -> Self {
+        Self {
+            plugin_id: plugin_id.into(),
+            capabilities: capabilities.into_iter().collect(),
+        }
+    }
+
+    pub fn plugin_id(&self) -> &str {
+        &self.plugin_id
+    }
+
+    pub fn has(&self, capability: Capability) -> bool {
+        self.capabilities.contains(&capability)
+    }
+}
+
+/// 插件入口拒绝的结构化原因。命令与渲染器共用能力/启用相关词汇。
+/// 同 `Capability`：只出现在错误详情里，不接受外部输入。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginDenyReason {
+    PluginDisabled,
+    CommandNotPublic,
+    CommandNotExposed,
+    CapabilityNotGranted,
+}
+
+impl PluginDenyReason {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::PluginDisabled => "plugin_disabled",
+            Self::CommandNotPublic => "command_not_public",
+            Self::CommandNotExposed => "command_not_exposed",
+            Self::CapabilityNotGranted => "capability_not_granted",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Actor, CommandVisibility};
+    use super::{Actor, Capability, CommandVisibility, PluginDenyReason};
 
     #[test]
     fn visibility_serializes_lowercase() {
@@ -63,5 +137,33 @@ mod tests {
         assert_eq!(Actor::Editor.label(), "editor");
         assert_eq!(Actor::User.label(), "user");
         assert_eq!(Actor::Plugin("com.x".into()).label(), "plugin:com.x");
+    }
+
+    #[test]
+    fn capability_and_deny_reason_have_exact_wire_names() {
+        let capabilities = serde_json::to_value([
+            Capability::FsRead,
+            Capability::FsWrite,
+            Capability::Network,
+            Capability::UiSlot,
+            Capability::EditorDecorate,
+            Capability::SecureStorage,
+        ])
+        .unwrap();
+        assert_eq!(
+            capabilities,
+            serde_json::json!([
+                "fs-read",
+                "fs-write",
+                "network",
+                "ui:slot",
+                "editor:decorate",
+                "secure-storage"
+            ])
+        );
+        assert_eq!(
+            serde_json::to_value(PluginDenyReason::CapabilityNotGranted).unwrap(),
+            serde_json::json!("capability_not_granted")
+        );
     }
 }

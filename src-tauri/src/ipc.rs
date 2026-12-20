@@ -98,6 +98,19 @@ impl From<CoreError> for IpcError {
             CoreError::PartialRewrite { rewritten, failed } => {
                 Some(serde_json::json!({ "rewritten": rewritten, "failed": failed }))
             }
+            CoreError::PluginAccessDenied {
+                reason,
+                command,
+                capabilities,
+            } => {
+                let mut details = serde_json::Map::new();
+                details.insert("reason".into(), serde_json::json!(reason.as_str()));
+                details.insert("command".into(), serde_json::json!(command));
+                if !capabilities.is_empty() {
+                    details.insert("capabilities".into(), serde_json::json!(capabilities));
+                }
+                Some(serde_json::Value::Object(details))
+            }
             _ => None,
         };
         IpcError {
@@ -949,6 +962,7 @@ mod tests {
         AppState, CommandRequest, CommandResult, IpcError, execute_request, read_doc_request,
     };
     use iris_core::error::CoreError;
+    use iris_core::model::{Capability, PluginDenyReason};
     use std::sync::Arc;
     use ts_rs::TS;
 
@@ -989,6 +1003,21 @@ mod tests {
         assert_eq!(err_json["code"], "NOT_IMPLEMENTED");
         assert!(err_json["message"].is_string());
         assert!(err_json.get("details").is_none());
+    }
+
+    #[test]
+    fn plugin_denial_is_a_structured_ipc_error() {
+        let err: IpcError = CoreError::PluginAccessDenied {
+            reason: PluginDenyReason::CapabilityNotGranted,
+            command: "doc.delete".into(),
+            capabilities: vec![Capability::FsWrite],
+        }
+        .into();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        let details = err.details.unwrap();
+        assert_eq!(details["reason"], "capability_not_granted");
+        assert_eq!(details["command"], "doc.delete");
+        assert_eq!(details["capabilities"], serde_json::json!(["fs-write"]));
     }
 
     #[test]
