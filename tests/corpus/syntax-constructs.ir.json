@@ -3727,6 +3727,131 @@
         ],
         "diagnostics": []
       }
+    },
+    {
+      "name": "math-blockquote-unclosed",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "blockquote",
+            "start_byte": 0,
+            "end_byte": 16,
+            "start_utf16": 0,
+            "end_utf16": 10,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "math",
+            "start_byte": 2,
+            "end_byte": 16,
+            "start_utf16": 2,
+            "end_utf16": 10,
+            "owner": 0,
+            "payload": {
+              "type": "math",
+              "display": true,
+              "closed": false
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "math",
+            "start_byte": 2,
+            "end_byte": 16,
+            "start_utf16": 2,
+            "end_utf16": 10
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "math-list-unclosed",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "list_bullet",
+            "start_byte": 0,
+            "end_byte": 16,
+            "start_utf16": 0,
+            "end_utf16": 10,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "math",
+            "start_byte": 2,
+            "end_byte": 16,
+            "start_utf16": 2,
+            "end_utf16": 10,
+            "owner": 0,
+            "payload": {
+              "type": "math",
+              "display": true,
+              "closed": false
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "math",
+            "start_byte": 2,
+            "end_byte": 16,
+            "start_utf16": 2,
+            "end_utf16": 10
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "code-fenced-in-blockquote",
+      "syntax": {
+        "dialect_version": 1,
+        "constructs": [
+          {
+            "id": "blockquote",
+            "start_byte": 0,
+            "end_byte": 16,
+            "start_utf16": 0,
+            "end_utf16": 16,
+            "owner": null,
+            "payload": {
+              "type": "none"
+            }
+          },
+          {
+            "id": "code_fenced",
+            "start_byte": 2,
+            "end_byte": 16,
+            "start_utf16": 2,
+            "end_utf16": 16,
+            "owner": 0,
+            "payload": {
+              "type": "code_fence",
+              "info": ""
+            }
+          }
+        ],
+        "masks": [
+          {
+            "kind": "code",
+            "start_byte": 2,
+            "end_byte": 16,
+            "start_utf16": 2,
+            "end_utf16": 16
+          }
+        ],
+        "diagnostics": []
+      }
     }
   ]
 }

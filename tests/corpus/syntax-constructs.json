@@ -458,6 +458,24 @@
       "construct": "math",
       "source": "$$\nnever closed\n",
       "expect_filtered": "$$\nnever closed\n"
+    },
+    {
+      "name": "math-blockquote-unclosed",
+      "construct": "math",
+      "source": "> $$\n> 未闭合\n",
+      "expect_filtered": "> $$\n> 未闭合\n"
+    },
+    {
+      "name": "math-list-unclosed",
+      "construct": "math",
+      "source": "- $$\n  未闭合\n",
+      "expect_filtered": "- $$\n  未闭合\n"
+    },
+    {
+      "name": "code-fenced-in-blockquote",
+      "construct": "code_fenced",
+      "source": "> ```\n> $$\n> ```\n",
+      "expect_filtered": "> ```\n> $$\n> ```\n"
     }
   ]
 }

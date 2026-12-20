@@ -238,6 +238,89 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
     }
   }
 
+  // A39 / A41 复检：容器（引用块 / 列表项）内**整行 `$$`** 的块级公式，含未闭合与跨块形态。
+  // comrak 实测口径（150 例双侧对拍）：
+  // - 整行 `$$`（去容器前缀后 trim 恰为 `$$`）开块，`$$x` / `$$ x` 不开块；
+  // - 其后**带容器前缀**的整行 `$$` 闭合——闭合行可以在后面的兄弟块里，也可以落在
+  //   math 起点之后才开的围栏里（math 块把围栏当内容）；
+  // - 未闭合时：其后各行都带容器前缀 → 跨到容器内容末；出现无前缀（lazy 续行）→ 只到该行末；
+  // - 开块行若落在掩码区（围栏 / 缩进代码 / 行内代码）内则不算——旧实现按裸文本扫，会在
+  //   `> ```\n> $$\n> ``` ` 这类引用块围栏里误报一个 closed:false 的 Math。
+  for (const p of paragraphs) {
+    const quotes = blockquotes.filter((q) => q.from <= p.from && p.to <= q.to);
+    const items = listItems.filter((li) => li.from <= p.from && p.to <= li.to);
+    if (quotes.length === 0 && items.length === 0) continue;
+    const needQuote = quotes.length > 0;
+    const needList = items.length > 0;
+    const containerEnd = Math.min(...quotes.map((q) => q.to), ...items.map((li) => li.to));
+    const lineInfo = (ls: number, raw: string, isFirst: boolean) => {
+      const inContainer =
+        isFirst ||
+        ((!needQuote || /^[ \t]*>/.test(raw)) && (!needList || /^[ \t]+/.test(raw)));
+      const stripped = needQuote ? raw.replace(/^(?:[ \t]*>[ \t]?)+/, "") : raw;
+      return { inContainer, content: stripped.trim(), dollar: ls + raw.indexOf("$$") };
+    };
+    const lines: Array<{ start: number; end: number; raw: string; inContainer: boolean; content: string; dollar: number }> = [];
+    let ls = p.from;
+    for (const [i, raw] of text.slice(p.from, p.to).split("\n").entries()) {
+      lines.push({ start: ls, end: ls + raw.length, raw, ...lineInfo(ls, raw, i === 0) });
+      ls += raw.length + 1;
+    }
+    for (let i = 0; i < lines.length; i += 1) {
+      const open = lines[i];
+      if (!open.inContainer || open.content !== "$$") continue;
+      const from = open.dollar;
+      if (from < 0 || chars[from] !== "$" || chars[from + 1] !== "$") continue;
+      if (out.some((r) => r.from <= from && from < r.to)) continue;
+      // 闭合行：从开块行之后一直扫到容器末（跨段落 / 跨围栏都算内容）。
+      let closeStart = -1;
+      let closeEnd = -1;
+      let closeDollar = -1;
+      let allIn = true;
+      // 未闭合时跨到「最后一个有内容的容器行」——尾随的空引用行（`> `）不算内容
+      // （comrak：`> x\n> $$\n> y\n> \n` 的 Math 到 `y` 行末，不是容器末）。
+      let lastContentEnd = open.end;
+      let cursor = open.end + 1;
+      while (cursor <= containerEnd) {
+        const nl = text.indexOf("\n", cursor);
+        const end = nl < 0 || nl > containerEnd ? containerEnd : nl;
+        const raw = text.slice(cursor, end);
+        const info = lineInfo(cursor, raw, false);
+        if (!info.inContainer) allIn = false;
+        else if (closeStart < 0 && info.content === "$$") {
+          closeStart = cursor;
+          closeEnd = end;
+          closeDollar = info.dollar;
+        } else if (info.content !== "") {
+          lastContentEnd = end;
+        }
+        cursor = end + 1;
+      }
+      let to: number;
+      let innerTo: number;
+      const closed = closeStart >= 0;
+      if (closed) {
+        to = closeEnd;
+        innerTo = closeDollar;
+      } else if (allIn) {
+        to = lastContentEnd;
+        innerTo = to;
+      } else {
+        to = open.end;
+        innerTo = to;
+      }
+      if (out.some((r) => r.from < to && from < r.to)) continue;
+      const tex = text
+        .slice(from + 2, innerTo)
+        .split("\n")
+        .map((l) => (needQuote ? l.replace(/^(?:[ \t]*>[ \t]?)+/, "") : l.replace(/^[ \t]+/, "")))
+        .join("\n")
+        .trim();
+      out.push({ kind: "math-block", from, to, tex, closed });
+      maskRange(chars, from, to);
+    }
+  }
+
   // A39 容器内 Math（列表缩进）：ListItem 里的段落以 `$$` 起止 → 块级公式
   // （tree 的 Paragraph 已剥掉列表标记与续行缩进；顶层同形已由上一遍消费，故按重叠跳过）。
   for (const p of paragraphs) {
@@ -346,29 +429,6 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
     }
   }
   scanInlineMath();
-
-  // A39：引用块里单独一行 `$$`（内容就是 `$$`、未闭合）——comrak 给一个 closed:false 的 Math
-  // （display:true）。引用块多行 `$$…$$` 已由上面的块级/内联路径覆盖，所以按重叠跳过。
-  {
-    let ls = 0;
-    for (const line of text.split("\n")) {
-      const m = /^(?:[ \t]*>[ \t]?)+/.exec(line);
-      if (m) {
-        const rest = line.slice(m[0].length);
-        const restTrim = rest.trim();
-        if (restTrim === "$$") {
-          const lead = rest.length - rest.trimStart().length;
-          const from = ls + m[0].length + lead;
-          const to = from + 2;
-          if (!out.some((r) => r.from < to && from < r.to)) {
-            out.push({ kind: "math-block", from, to, tex: "", closed: false });
-            maskRange(chars, from, to);
-          }
-        }
-      }
-      ls += line.length + 1;
-    }
-  }
 
   if (unclosedMath && !out.some((r) => r.from < unclosedMath!.to && unclosedMath!.from < r.to)) {
     out.push(unclosedMath);
