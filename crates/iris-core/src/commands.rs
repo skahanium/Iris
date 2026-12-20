@@ -7,7 +7,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::error::CoreError;
-use crate::model::CommandVisibility;
+use crate::model::{Actor, Capability, CommandVisibility, PluginAccess, PluginDenyReason};
 use crate::parser::is_valid_block_id;
 use crate::path::{is_md, normalize_nfc, validate_link_rel};
 use crate::resolver::{block_snapshot, format_block_link, format_doc_link};
@@ -647,11 +647,149 @@ fn build_registry() -> Vec<CommandDescriptor> {
     ]
 }
 
-/// 执行命令。未注册的 ID 报 `InvalidCommand`；`when` 不满足报 `Unavailable`；
-/// 已注册未实现报 `NotImplemented`。后端对 `when` 再校验一次（S4 §4.1）。
-/// 会话由调用方（外壳）持有，内核不再使用进程全局 vault。
+/// 公共命令的插件可达性分类。默认拒绝：每条公共命令必须在此明确登记。
+/// 这个表不是 IPC 契约，不改变 `CommandDescriptor`；M6-8 扩展插件面时逐条补齐。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PluginExposure {
+    HostOnly,
+    Allowed(&'static [Capability]),
+}
+
+fn plugin_exposure(command: &str) -> Option<PluginExposure> {
+    use Capability::{FsRead, FsWrite};
+    use PluginExposure::HostOnly;
+
+    Some(match command {
+        "search.fullText" => PluginExposure::Allowed(&[FsRead]),
+        "doc.delete" => PluginExposure::Allowed(&[FsWrite]),
+        // 公共但尚未给插件开放：明确列为宿主专用，新增公共命令漏登记时测试失败。
+        "app.about"
+        | "doc.create"
+        | "doc.rename"
+        | "doc.move"
+        | "editor.toggleSource"
+        | "editor.focusMode"
+        | "link.insert"
+        | "block.copyLink"
+        | "view.create"
+        | "view.addRow"
+        | "export.docx"
+        | "export.pdf"
+        | "table.mergeCells"
+        | "table.splitCell"
+        | "table.insertRowAbove"
+        | "table.insertRowBelow"
+        | "table.deleteRow"
+        | "table.insertColLeft"
+        | "table.insertColRight"
+        | "table.deleteCol" => HostOnly,
+        _ => return None,
+    })
+}
+
+fn plugin_denied(
+    reason: PluginDenyReason,
+    command: &str,
+    capabilities: Vec<Capability>,
+) -> CoreError {
+    CoreError::PluginAccessDenied {
+        reason,
+        command: command.to_string(),
+        capabilities,
+    }
+}
+
+/// 授权在 `when` 与处理分支之前完成：拒绝不读取可用性、不产生副作用。
+fn authorize_plugin(
+    session: &Session,
+    access: &PluginAccess,
+    desc: &CommandDescriptor,
+) -> Result<(), CoreError> {
+    let enabled = session
+        .vault()
+        .map(|vault| {
+            crate::properties::load_registry(vault.root())
+                .plugins_enabled
+                .iter()
+                .any(|id| id == access.plugin_id())
+        })
+        .unwrap_or(false);
+    if !enabled {
+        return Err(plugin_denied(
+            PluginDenyReason::PluginDisabled,
+            &desc.id,
+            Vec::new(),
+        ));
+    }
+    if desc.visibility != CommandVisibility::Public {
+        return Err(plugin_denied(
+            PluginDenyReason::CommandNotPublic,
+            &desc.id,
+            Vec::new(),
+        ));
+    }
+    let Some(exposure) = plugin_exposure(&desc.id) else {
+        return Err(plugin_denied(
+            PluginDenyReason::CommandNotExposed,
+            &desc.id,
+            Vec::new(),
+        ));
+    };
+    let PluginExposure::Allowed(required) = exposure else {
+        return Err(plugin_denied(
+            PluginDenyReason::CommandNotExposed,
+            &desc.id,
+            Vec::new(),
+        ));
+    };
+    let missing: Vec<Capability> = required
+        .iter()
+        .copied()
+        .filter(|capability| !access.has(*capability))
+        .collect();
+    if !missing.is_empty() {
+        return Err(plugin_denied(
+            PluginDenyReason::CapabilityNotGranted,
+            &desc.id,
+            missing,
+        ));
+    }
+    Ok(())
+}
+
+/// 写入者只由经准入的调用身份产生；宿主保留原有的 Editor/User 语义。
+fn write_actor(plugin: Option<&PluginAccess>, host_default: Actor) -> Actor {
+    match plugin {
+        Some(access) => Actor::Plugin(access.plugin_id().to_string()),
+        None => host_default,
+    }
+}
+
+/// 宿主执行入口：宿主可列出并执行全部命令，可见性约束的是下方插件入口。
 pub fn execute(
     session: &mut Session,
+    id: &str,
+    params: Value,
+    context: &Value,
+) -> Result<Value, CoreError> {
+    execute_inner(session, None, id, params, context)
+}
+
+/// 插件执行入口：身份与授权由宿主直接传入，绝不从命令请求或参数反序列化。
+/// 未登记的公共命令同样拒绝；能力检查先于 `when` 和任何处理分支。
+pub fn execute_for_plugin(
+    session: &mut Session,
+    access: &PluginAccess,
+    id: &str,
+    params: Value,
+    context: &Value,
+) -> Result<Value, CoreError> {
+    execute_inner(session, Some(access), id, params, context)
+}
+
+fn execute_inner(
+    session: &mut Session,
+    plugin: Option<&PluginAccess>,
     id: &str,
     params: Value,
     context: &Value,
@@ -659,6 +797,9 @@ pub fn execute(
     let Some(desc) = registry().iter().find(|d| d.id == id) else {
         return Err(CoreError::InvalidCommand);
     };
+    if let Some(access) = plugin {
+        authorize_plugin(session, access, desc)?;
+    }
     if !when_satisfied(desc.when, session.has_vault(), session.has_index(), context) {
         return Err(CoreError::Unavailable);
     }
@@ -729,7 +870,8 @@ pub fn execute(
             validate_md_path(path)?;
             // expectedHash 必填（commands.md / spec I9）：删除不可恢复，必须声明看到的那一版。
             let expected = str_param(&params, "expectedHash")?;
-            session.delete_doc(path, expected, &crate::model::Actor::User)?;
+            let actor = write_actor(plugin, Actor::User);
+            session.delete_doc(path, expected, &actor)?;
             Ok(Value::Null)
         }
         "editor.focusMode" => {
@@ -1119,13 +1261,39 @@ fn doc_title(session: &Session, target: &str) -> Result<String, CoreError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CommandDescriptor, WhenPredicate, execute, is_valid_command_id, registry, when_satisfied,
+        CommandDescriptor, PluginExposure, WhenPredicate, execute, execute_for_plugin,
+        is_valid_command_id, plugin_exposure, registry, when_satisfied, write_actor,
     };
     use crate::error::CoreError;
-    use crate::model::{Actor, CommandVisibility};
+    use crate::model::{Actor, Capability, CommandVisibility, PluginAccess, PluginDenyReason};
     use crate::session::Session;
     use serde_json::Value;
     use ts_rs::TS;
+
+    fn temp_root(label: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "iris-plugin-seam-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn plugin(capabilities: impl IntoIterator<Item = Capability>) -> PluginAccess {
+        PluginAccess::new("com.example.plugin", capabilities)
+    }
+
+    fn write_enabled_plugins(root: &std::path::Path, ids: &str) {
+        std::fs::write(
+            root.join("iris.yaml"),
+            format!("plugins:\n  enabled: [{ids}]\n"),
+        )
+        .unwrap();
+    }
 
     #[test]
     fn registry_ids_are_unique() {
@@ -2497,6 +2665,143 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_public_command_is_classified_for_plugins() {
+        for desc in registry()
+            .iter()
+            .filter(|d| d.visibility == CommandVisibility::Public)
+        {
+            assert!(
+                plugin_exposure(&desc.id).is_some(),
+                "公共命令未登记插件可达性：{}",
+                desc.id
+            );
+        }
+        assert!(matches!(
+            plugin_exposure("search.fullText"),
+            Some(PluginExposure::Allowed([Capability::FsRead]))
+        ));
+        assert!(matches!(
+            plugin_exposure("doc.delete"),
+            Some(PluginExposure::Allowed([Capability::FsWrite]))
+        ));
+        assert_eq!(plugin_exposure("doc.save"), None);
+    }
+
+    #[test]
+    fn plugin_capability_gate_is_checked_before_any_effect() {
+        let root = temp_root("gate");
+        let file = root.join("a.md");
+        std::fs::write(&file, "原始内容").unwrap();
+        write_enabled_plugins(&root, "com.example.plugin");
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let doc = crate::vault::read_doc(root.to_str().unwrap(), "a.md").unwrap();
+        let params = serde_json::json!({ "path": "a.md", "expectedHash": doc.hash });
+        let ctx = serde_json::json!({ "hasDoc": true });
+
+        let read_only = plugin([Capability::FsRead]);
+        let err = execute_for_plugin(&mut session, &read_only, "doc.delete", params.clone(), &ctx)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::CapabilityNotGranted,
+                ref capabilities,
+                ..
+            } if capabilities == &vec![Capability::FsWrite]
+        ));
+        assert!(file.exists(), "能力不足的插件不得删除文件");
+
+        let writer = plugin([Capability::FsRead, Capability::FsWrite]);
+        let err = execute_for_plugin(
+            &mut session,
+            &writer,
+            "doc.save",
+            serde_json::json!({}),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::CommandNotPublic,
+                ..
+            }
+        ));
+
+        let err = execute_for_plugin(
+            &mut session,
+            &writer,
+            "app.about",
+            serde_json::json!({}),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::CommandNotExposed,
+                ..
+            }
+        ));
+
+        write_enabled_plugins(&root, "");
+        let err = execute_for_plugin(&mut session, &writer, "doc.delete", params.clone(), &ctx)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::PluginDisabled,
+                ..
+            }
+        ));
+        assert!(file.exists(), "禁用后的插件不得使用之前持有的授权");
+
+        write_enabled_plugins(&root, "com.example.plugin");
+        execute_for_plugin(&mut session, &writer, "doc.delete", params, &ctx).unwrap();
+        assert!(!file.exists(), "已授权且启用的插件通过真实写入闸门");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_write_actor_is_derived_only_from_admitted_access() {
+        let access = plugin([Capability::FsWrite]);
+        assert_eq!(
+            write_actor(Some(&access), Actor::User),
+            Actor::Plugin("com.example.plugin".into())
+        );
+        assert_eq!(write_actor(None, Actor::User), Actor::User);
+        assert_eq!(write_actor(None, Actor::Editor), Actor::Editor);
+    }
+
+    #[test]
+    fn zero_plugin_host_flow_remains_complete() {
+        let root = temp_root("zero");
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({ "hasDoc": true });
+
+        let created = execute(
+            &mut session,
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "zero", "content": "# 零插件\n" }),
+            &ctx,
+        )
+        .unwrap();
+        let path = created["rel_path"].as_str().unwrap().to_string();
+        let hash = created["hash"].as_str().unwrap().to_string();
+        execute(
+            &mut session,
+            "doc.delete",
+            serde_json::json!({ "path": path, "expectedHash": hash }),
+            &ctx,
+        )
+        .unwrap();
+        assert!(!root.join(path).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// ts-rs 导出：`cargo test` 生成 `src/ipc/bindings/`，供前端 typecheck。
     #[test]
     fn export_ts_bindings() {
@@ -2504,6 +2809,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         CommandVisibility::export_all_to(&dir).unwrap();
         Actor::export_all_to(&dir).unwrap();
+        Capability::export_all_to(&dir).unwrap();
+        PluginDenyReason::export_all_to(&dir).unwrap();
         CommandDescriptor::export_all_to(&dir).unwrap();
         use super::{ParamSpec, WhenPredicate};
         WhenPredicate::export_all_to(&dir).unwrap();

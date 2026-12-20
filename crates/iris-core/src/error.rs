@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::model::{Capability, PluginDenyReason};
+
 #[derive(Debug)]
 pub enum CoreError {
     // S1：vault 与文档访问
@@ -35,6 +37,12 @@ pub enum CoreError {
     ExportFailed(String),
     /// 导出依赖不可用（Pandoc 缺失/版本不符、typst 依赖异常）；`String` 为可执行修复指引
     ExportDependency(String),
+    /// 插件入口准入拒绝（M6-6）：身份、可见性或能力不足；详情由 IPC details 给出
+    PluginAccessDenied {
+        reason: PluginDenyReason,
+        command: String,
+        capabilities: Vec<Capability>,
+    },
     // 通用
     InvalidPath,
     InvalidParams,
@@ -66,6 +74,7 @@ impl CoreError {
             CoreError::ReadOnly(_) => "READ_ONLY",
             CoreError::ExportFailed(_) => "EXPORT_FAILED",
             CoreError::ExportDependency(_) => "EXPORT_DEPENDENCY",
+            CoreError::PluginAccessDenied { .. } => "PLUGIN_ACCESS_DENIED",
             CoreError::InvalidPath => "INVALID_PATH",
             CoreError::InvalidParams => "INVALID_PARAMS",
             CoreError::NotFound => "NOT_FOUND",
@@ -116,6 +125,11 @@ impl fmt::Display for CoreError {
             CoreError::ReadOnly(reason) => write!(f, "vault 只读：{reason}"),
             CoreError::ExportFailed(reason) => write!(f, "导出失败：{reason}"),
             CoreError::ExportDependency(reason) => write!(f, "导出依赖不可用：{reason}"),
+            CoreError::PluginAccessDenied {
+                reason, command, ..
+            } => {
+                write!(f, "插件无权调用命令 `{command}`（{}）", reason.as_str())
+            }
             CoreError::PartialRewrite { rewritten, failed } => write!(
                 f,
                 "改链部分失败：已改写 {} 篇，失败 {} 篇",
