@@ -347,6 +347,29 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
   }
   scanInlineMath();
 
+  // A39：引用块里单独一行 `$$`（内容就是 `$$`、未闭合）——comrak 给一个 closed:false 的 Math
+  // （display:true）。引用块多行 `$$…$$` 已由上面的块级/内联路径覆盖，所以按重叠跳过。
+  {
+    let ls = 0;
+    for (const line of text.split("\n")) {
+      const m = /^(?:[ \t]*>[ \t]?)+/.exec(line);
+      if (m) {
+        const rest = line.slice(m[0].length);
+        const restTrim = rest.trim();
+        if (restTrim === "$$") {
+          const lead = rest.length - rest.trimStart().length;
+          const from = ls + m[0].length + lead;
+          const to = from + 2;
+          if (!out.some((r) => r.from < to && from < r.to)) {
+            out.push({ kind: "math-block", from, to, tex: "", closed: false });
+            maskRange(chars, from, to);
+          }
+        }
+      }
+      ls += line.length + 1;
+    }
+  }
+
   if (unclosedMath && !out.some((r) => r.from < unclosedMath!.to && unclosedMath!.from < r.to)) {
     out.push(unclosedMath);
   }

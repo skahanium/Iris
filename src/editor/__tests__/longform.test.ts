@@ -183,4 +183,14 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(rs[0]).toMatchObject({ kind: "math-block", from: 2, to: 13, tex: "x" });
     expect(findLongformRanges("1. $$\n   x\n   $$\n")[0]).toMatchObject({ kind: "math-block", tex: "x" });
   });
-});
+
+  it("A39 引用块无前缀形态：`> $$` 行与顶层 `$$` 各发一个 closed:false 的 Math", () => {
+    const rs = findLongformRanges("> $$\nx\n$$\n");
+    expect(rs.map((r) => ({ kind: r.kind, from: r.from, to: r.to, closed: "closed" in r ? r.closed : undefined }))).toEqual([
+      { kind: "math-block", from: 2, to: 4, closed: false },
+      { kind: "math-block", from: 7, to: 9, closed: false },
+    ]);
+    // 带前缀的完整引用块仍是 closed:true 的一块（不受影响）
+    expect(findLongformRanges("> $$\n> x\n> $$\n")[0]).toMatchObject({ kind: "math-block", from: 2, to: 13 });
+  });
+})
