@@ -2,7 +2,7 @@
 //!
 //! 保留的规则（v0.12.21 清理：规则 2/5/28 删除，1/1b/6a/6b 合并为版本指针，26 迁 TS 单测）：
 //!   7   命令注册表 ↔ docs/commands.md（id / 可见性 / 参数 / 里程碑 / 公共文案术语黑名单）
-//!   8   spec §3.5 ↔ §6 变更记录完整性
+//!   8   spec §3.5 ↔ 变更记录完整性（docs/spec-history.md，缺失时回退 spec §6）
 //!   9   导出依赖版本三处对拍（export-pins.json ↔ PANDOC_VERSION_PIN ↔ Cargo.toml typst）
 //!   10  mock-ipc.mjs 命令桩 ↔ 注册表
 //!   11  KernelEvent ↔ commands.md 事件表
@@ -15,8 +15,8 @@
 //!
 //! v0.13.0 新增的文档治理判据（docs/writing.md §4）：
 //!   D1  文档生命周期：docs/**/*.md 必须有 frontmatter（kind / owner / review_when），kind 合法
-//!   D2  ADR 完整性：决定非空且无省略号、状态四态、已被取代须写取代、断号须在索引声明
-//!   D3  悬空引用：扫描面含 decisions.md 与 debt.md 自身；行内 `doc-check:ignore` 豁免
+//!   D2  ADR 完整性：决定非空且无省略号、状态四态、已被取代须写取代、断号须在索引声明（已删除 / 已折叠）
+//!   D3  悬空引用：扫描面含 decisions.md 与 debt.md 自身；行内 `doc-check:ignore` 豁免；索引声明「已折叠」的编号视为已知锚点
 //!   D4  文档规模：contract >600 行、transient >300 行阻断
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -296,19 +296,24 @@ fn check_rule8(root: &Path, f: &mut impl FnMut(String)) {
     let Some(s35) = section_after(&text, "### 3.5", "## 4.") else {
         return;
     };
-    let s6 = Regex::new(r"(?s)## 6\.[^\n]*\n(.*)$")
+    let s6_inline = Regex::new(r"(?s)## 6\.[^\n]*\n(.*)$")
         .unwrap()
         .captures(&text)
         .map(|c| c.get(1).unwrap().as_str().to_string())
         .unwrap_or_default();
+    // 变更记录已迁出为独立记录类文档；存在时以它为准，缺失时回退 spec §6（历史形态）。
+    let history = root.join("docs/spec-history.md");
+    let s6 = if history.is_file() {
+        util::read(&history)
+    } else {
+        s6_inline
+    };
     let vre = Regex::new(r"v0\.\d+").unwrap();
     let v35: BTreeSet<String> = vre.find_iter(s35).map(|m| m.as_str().to_string()).collect();
     let v6: BTreeSet<String> = vre.find_iter(&s6).map(|m| m.as_str().to_string()).collect();
     let missing: Vec<_> = v35.difference(&v6).cloned().collect();
     if !missing.is_empty() {
-        f(format!(
-            "规则 8 · §3.5 提到 {missing:?} 但 §6 变更记录无对应行"
-        ));
+        f(format!("规则 8 · §3.5 提到 {missing:?} 但变更记录无对应行"));
     }
     for (needle, label) in [
         ("--resizer-overlap", "区域线相邻性（--resizer-overlap）"),
@@ -973,10 +978,10 @@ fn check_d2_adr(root: &Path, f: &mut impl FnMut(String)) {
             _ => {}
         }
     }
-    // 断号声明：索引里带「已删除」的行所列 ADR 编号视为已声明。
+    // 断号声明：索引里带「已删除」或「已折叠」的行所列 ADR 编号视为已声明。
     let mut declared: BTreeSet<u32> = BTreeSet::new();
     for line in &lines {
-        if line.contains("已删除") {
+        if line.contains("已删除") || line.contains("已折叠") {
             for c in adr_id_re.captures_iter(line) {
                 declared.insert(c[1].parse().unwrap_or(0));
             }
@@ -986,12 +991,12 @@ fn check_d2_adr(root: &Path, f: &mut impl FnMut(String)) {
     for n in 1..=max {
         if !present.contains(&n) && !declared.contains(&n) {
             f(format!(
-                "D2 · 编号断号未在索引声明：ADR-{n:04}（索引须有「已删除」行列出它）"
+                "D2 · 编号断号未在索引声明：ADR-{n:04}（索引须有「已删除」或「已折叠」行列出它）"
             ));
         }
         if present.contains(&n) && declared.contains(&n) {
             f(format!(
-                "D2 · ADR-{n:04} 已在索引声明「已删除」，但条目仍然存在"
+                "D2 · ADR-{n:04} 已在索引声明（已删除 / 已折叠），但条目仍然存在"
             ));
         }
     }
@@ -1053,13 +1058,22 @@ fn check_dangling_refs(root: &Path, f: &mut impl FnMut(String)) {
                 .collect::<Vec<_>>()
         })
         .collect();
-    let known_adr: BTreeSet<String> = Regex::new(r"(?m)^#{2,3} ADR-(\d{4})")
+    let mut known_adr: BTreeSet<String> = Regex::new(r"(?m)^#{2,3} ADR-(\d{4})")
         .unwrap()
         .captures_iter(&decisions)
         .map(|c| format!("ADR-{}", &c[1]))
         .collect();
     let adr_re = Regex::new(r"ADR-\d{4}").unwrap();
     let debt_re = Regex::new(r"\b(A\d+|B\d+|C\d+|G\d+[a-z]?)\b").unwrap();
+    // 已折叠的编号仍是有效锚点（内容并入索引行），引用必须能解析；已删除的编号不算。
+    for line in decisions.lines() {
+        if line.contains("已折叠") {
+            for c in adr_re.captures_iter(line) {
+                known_adr.insert(c[0].to_string());
+            }
+        }
+    }
+
     let mut files: Vec<std::path::PathBuf> = Vec::new();
     for pat in ["AGENTS.md", "README.md"] {
         let p = root.join(pat);
@@ -1421,7 +1435,7 @@ mod rule_fixtures {
         let missing_version = root_with(&[("docs/spec.md", spec.as_str())]);
         let mut msgs = Vec::new();
         check_rule8(&missing_version, &mut |m| msgs.push(m));
-        assert_blocked("规则 8 版本未登记", &msgs, "但 §6 变更记录无对应行");
+        assert_blocked("规则 8 版本未登记", &msgs, "但变更记录无对应行");
         let _ = std::fs::remove_dir_all(&missing_version);
 
         let spec = spec_fixture(
@@ -1433,6 +1447,53 @@ mod rule_fixtures {
         check_rule8(&missing_clause, &mut |m| msgs.push(m));
         assert_blocked("规则 8 缺必须条款", &msgs, "缺少必须条款");
         let _ = std::fs::remove_dir_all(&missing_clause);
+    }
+
+    #[test]
+    fn rule8_reads_spec_history_when_present() {
+        let spec = r#"> v0.50 · 2026-12-19 · 状态：冻结
+
+### 3.5 视觉与排版契约「砚」
+
+- 区域线相邻性 `--resizer-overlap`；侧栏宽度 `--sidebar-w`（v0.50 修订）。
+
+## 4. 性能预算
+
+预算正文。
+
+## 6. 变更记录
+
+> 变更记录已迁出为独立记录类文档 spec-history.md。
+"#;
+        let ok = root_with(&[
+            ("docs/spec.md", spec),
+            (
+                "docs/spec-history.md",
+                r#"| 日期 | 版本 | 摘要 |
+|---|---|---|
+| 2026-12-19 | v0.50 | 视觉契约 |
+"#,
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule8(&ok, &mut |m| msgs.push(m));
+        assert_clean("规则 8 读 spec-history", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let bad = root_with(&[
+            ("docs/spec.md", spec),
+            (
+                "docs/spec-history.md",
+                r#"| 日期 | 版本 | 摘要 |
+|---|---|---|
+| 2026-12-01 | v0.49 | 旧 |
+"#,
+            ),
+        ]);
+        let mut msgs = Vec::new();
+        check_rule8(&bad, &mut |m| msgs.push(m));
+        assert_blocked("规则 8 spec-history 缺版本", &msgs, "但变更记录无对应行");
+        let _ = std::fs::remove_dir_all(&bad);
     }
 
     #[test]
@@ -2021,6 +2082,90 @@ mod rule_fixtures {
         check_dangling_refs(&root, &mut |m| msgs.push(m));
         assert_clean("D3 分组锚点", &msgs);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn d2_folded_declaration_is_clean_and_stale_folding_is_blocked() {
+        // 已折叠：条目移出正文、编号在索引声明 → 不得误报。
+        let folded = r#"## 索引
+
+- 编号 0001–0002。**已折叠**：ADR-0002。
+
+### ADR-0001 · 甲
+
+- 决定：做甲。
+- 现行文本：x
+- 重估触发：无（未触发）
+- 状态：接受
+"#;
+        assert_clean("D2 已折叠声明", &d2(folded));
+
+        // 声明已折叠但条目仍在 → 必须报出。
+        let stale = r#"## 索引
+
+- 编号 0001–0002。**已折叠**：ADR-0002。
+
+### ADR-0001 · 甲
+
+- 决定：做甲。
+- 现行文本：x
+- 重估触发：无（未触发）
+- 状态：接受
+
+### ADR-0002 · 乙
+
+- 决定：做乙。
+- 现行文本：x
+- 重估触发：无（未触发）
+- 状态：已被取代
+- 取代：ADR-0001
+"#;
+        assert_blocked("D2 折叠声明与条目并存", &d2(stale), "条目仍然存在");
+    }
+
+    #[test]
+    fn d3_folded_id_is_known_and_deleted_id_is_not() {
+        // 编号用 format! 构造：夹具源码本身也在 D3 扫描面内，写死已删除编号会自触发悬空。
+        let folded_id = format!("ADR-{:04}", 8);
+        let deleted_id = format!("ADR-{:04}", 13);
+        let dec = r#"## 索引
+
+- 编号 0001–0013。**已删除**：__DELETED__。`doc-check:ignore`
+- **已折叠**：__FOLDED__。
+
+### ADR-0001 · 甲
+
+- 决定：做甲。
+- 状态：接受
+"#
+        .replace("__DELETED__", &deleted_id)
+        .replace("__FOLDED__", &folded_id);
+
+        let ok_doc = format!("见 {folded_id}（已折叠）与 ADR-0001。");
+        let ok = root_with(&[
+            ("docs/decisions.md", dec.as_str()),
+            ("docs/debt.md", r#"| A1 | 项 | x | 延后 |"#),
+            ("docs/other.md", ok_doc.as_str()),
+        ]);
+        let mut msgs = Vec::new();
+        check_dangling_refs(&ok, &mut |m| msgs.push(m));
+        assert_clean("D3 已折叠编号可解析", &msgs);
+        let _ = std::fs::remove_dir_all(&ok);
+
+        let bad_doc = format!("见 {deleted_id}（已删除）。");
+        let bad = root_with(&[
+            ("docs/decisions.md", dec.as_str()),
+            ("docs/debt.md", r#"| A1 | 项 | x | 延后 |"#),
+            ("docs/other.md", bad_doc.as_str()),
+        ]);
+        let mut msgs = Vec::new();
+        check_dangling_refs(&bad, &mut |m| msgs.push(m));
+        assert_blocked(
+            "D3 已删除编号仍悬空",
+            &msgs,
+            &format!("引用了不存在的 {deleted_id}"),
+        );
+        let _ = std::fs::remove_dir_all(&bad);
     }
 
     #[test]

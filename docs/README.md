@@ -23,6 +23,7 @@ review_when: 文档增删、分类或维护规则变更时
 | [commands.md](commands.md) | contract | 命令与事件目录、可见性 | 交互行为（spec §3.2） |
 | [decisions.md](decisions.md) | record | 被推翻的假设、决定、重估触发 | 技术债（debt）；现行文本（spec / architecture） |
 | [debt.md](debt.md) | record | 技术债与门禁盲区的唯一台账 | 决策理由（decisions） |
+| [spec-history.md](spec-history.md) | record | spec 每版改了什么（日期 / 版本 / 摘要） | 契约条款（spec）；理由链（decisions） |
 | [glossary.md](glossary.md) | contract | 术语的唯一解释 | 实现细节（spec） |
 | [design/README.md](design/README.md) | contract | 「砚」设计资产与视觉回归的当前口径 | 视觉契约条款（spec §3.5） |
 | [writing.md](writing.md) | contract | 文档分类、frontmatter 与写作规范 | 文档清单（本文件） |
@@ -46,7 +47,7 @@ review_when: 文档增删、分类或维护规则变更时
 
 1. **单一事实来源**：事实只定义一处；看到重复即缺陷。版本状态只在 roadmap §1.3，债务只在 debt.md，术语只在 glossary.md。
 2. **改动顺序**：vision → platforms → spec → architecture → roadmap → decisions → glossary / AGENTS；实施文档最后同步。
-3. **冻结项**：修改必须在 spec §6 登记——每版本一行（日期 / 版本 / 摘要，[ADR-0056](decisions.md)），详细理由写进 ADR 或提交信息；命令变化先更新 [commands.md](commands.md)；重大取舍进 architecture 或 decisions。
+3. **冻结项**：修改必须在 [spec-history.md](spec-history.md) 登记——每版本一行（日期 / 版本 / 摘要，[ADR-0056](decisions.md)），详细理由写进 ADR 或提交信息；命令变化先更新 [commands.md](commands.md)；重大取舍进 architecture 或 decisions。
 4. **可验证**：文档中的「必须」都要有测试、bench 或 E1 证据对应。
 5. **文档中文，标识符英文**；不引入 UI 组件库默认皮肤。
 6. **阶段文档不覆盖契约**：与 spec 冲突时以 spec 为准，先修 spec 再修阶段文档。
