@@ -27,11 +27,11 @@ review_when: 文档增删、分类或维护规则变更时
 | [glossary.md](glossary.md) | contract | 术语的唯一解释 | 实现细节（spec） |
 | [design/README.md](design/README.md) | contract | 「砚」设计资产与视觉回归的当前口径 | 视觉契约条款（spec §3.5） |
 | [writing.md](writing.md) | contract | 文档分类、frontmatter 与写作规范 | 文档清单（本文件） |
-| [m6/](m6/README.md) | transient | M6 十二阶段规划与各阶段施工文档 | 契约条款（spec / architecture / commands）；债项判定（debt） |
+| [m6/](m6/README.md) | transient | M6 阶段规划（含 M6-7、M6-8 子阶段）与施工文档 | 契约条款（spec / architecture / commands）；债项判定（debt） |
 
 ## 当前阶段
 
-**当前里程碑 M6**（已立项，[ADR-0058](decisions.md)）：M6-0 至 M6-6 已完成（v0.13.2 已合入 `main`）；下一阶段 M6-7（尚未建分支）。十二阶段与依赖见 [m6/README.md](m6/README.md)，各阶段施工文档在 `docs/m6/`，按维护规则 8 到期删除。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。M6 收口不构成 v1.0.0 准入（[ADR-0053](decisions.md)）。
+**当前里程碑 M6**（已立项，[ADR-0058](decisions.md)）：M6-0 至 M6-6 已完成（v0.13.2 已合入 `main`）；M6-7 进行中（`branch-v0.13.3`），M6-7A 已完成，下一子阶段 M6-7B。阶段、子阶段与依赖见 [m6/README.md](m6/README.md)，施工文档在 `docs/m6/`，按维护规则 8 到期删除。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。M6 收口不构成 v1.0.0 准入（[ADR-0053](decisions.md)）。
 
 历史阶段的文档与证据已按维护规则 8 删除。需要时从 git 检出：`git show <tag>:docs/<path>`。
 
