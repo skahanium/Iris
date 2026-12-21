@@ -11,10 +11,12 @@ review_when: M6-8B 收口时（验收通过并写入结论归宿后删除）
 
 ## 1. 范围
 
-- `plugins/<id>/manifest.json` 静态校验：id 反向域名、`apiVersion` 恒为 1、entry、权限枚举、commands / renderers / slots / events 声明。
+- `plugins/<id>/manifest.json` 静态校验：id 反向域名、`apiVersion` 恒为 1、entry、权限枚举。
+- commands / renderers / slots / events 声明同样校验。
 - 校验 → 原子准入；任一错误整插件拒绝；冲突 ID 拒绝加载。
 - `iris.yaml` 的 `plugins.enabled` 可审计。
-- 授权存宿主 app data，键为 vault 身份 + pluginId + 能力；effective = manifest ∩ grant ∩ enabled。
+- 授权存宿主 app data（不进 vault、不进 `.iris`），键为 vault 身份 + pluginId + 能力；effective = manifest ∩ grant ∩ enabled。
+- 围栏加载器的准入快照与内核结论同源（debt C9 尾句）：外壳不再自建快照。
 - 撤权在下一次网关调用前生效；禁用 / 撤权取消未提交在途；无热重载。
 
 ## 2. 依赖
@@ -39,7 +41,7 @@ review_when: M6-8B 收口时（验收通过并写入结论归宿后删除）
 ## 5. 验收清单
 
 - 未声明能力、`apiVersion` 不匹配、ID 冲突：整插件拒绝。
-- 撤权后下一次网关调用即拒绝；禁用取消在途。
+- 撤权后下一次网关调用即拒绝；禁用取消在途；外壳围栏加载器与内核结论一致。
 - `gates --tier commit` 通过；不新增常驻断言。
 
 ## 6. 不做

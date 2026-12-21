@@ -13,8 +13,12 @@ review_when: M6-7B 收口时（验收通过并写入结论归宿后删除）
 
 - 契约先行：spec §3.2 补「长任务异步可取消」条款与反例；commands 约定补「长任务命令的取消与超时」；spec 升 v0.52（首次登记）。
 - 影子索引：`index.rebuild` / `index.verify` 在 `.iris/` 下的影子库上执行，成功后原子换入；取消或失败清理影子，现库不动。
-- 两个命令 `cancelable: true`，预算 600s；取消 / 超时分别以 `CANCELLED` / `TIMED_OUT` 结束；`verify` 的 `verified_docs` 口径保留。
-- Pandoc 子进程：取消即终止并清临时目录。
+- 两个命令 `cancelable: true`，预算 600s；取消 / 超时分别以 `CANCELLED` / `TIMED_OUT` 结束；`verified_docs` 口径保留。
+- Pandoc 子进程：取消即终止并清临时目录；`typst_source` / `export_typst_source` 一并接取消（当前未接）。
+- 连带改动一：rusqlite 补 `backup` 特性（`crates/iris-core/Cargo.toml` 现为 `["bundled"]`）。
+- 连带改动二：`src-tauri/src/ipc.rs` 的 `execution_budget_ms` 补两条 index 命令。
+- 连带改动三：`commands.rs` 的 `long_running_metadata_declares_exact_slow_commands` 断言同步（现只允许 export 三条可取消）。
+- 影子路径的 `.iris` 字面量若落在 `index/mod.rs` 之外，需在 boundaries 既有 R9 白名单登记写入面（登记不算新增规则）。
 - 不做：事件带 runId、外壳取消入口（M6-7D）；开库对账（M6-7C）。
 
 ## 2. 依赖
@@ -34,8 +38,8 @@ review_when: M6-7B 收口时（验收通过并写入结论归宿后删除）
 ## 4. 实施步骤（分提交计划）
 
 1. 契约先行：spec §3.2 与 commands 约定，v0.52 首登记。
-2. 影子索引：rusqlite `backup` 生成影子库；`rebuild_index_with` / `verify_index_with` 接受取消与超时，循环内检查点；提交点前取消即清理影子，`verified_docs` 不丢。
-3. 取消点补全：Pandoc 子进程取消即终止；清理临时文件。
+2. 影子索引：rusqlite `backup` 生成影子库。`rebuild_index_with` / `verify_index_with` 接受取消与超时，循环内检查点。提交点前取消即清理影子，`verified_docs` 不丢。同步 budget 与 `cancelable` 断言。
+3. 取消点补全：Pandoc 子进程取消即终止并清临时文件；typst 源路径接取消。
 
 上限 3 次提交。
 
@@ -43,7 +47,8 @@ review_when: M6-7B 收口时（验收通过并写入结论归宿后删除）
 
 - `index.rebuild` / `index.verify` 取消后现库不变、影子被清理；超时同。
 - 导出中取消 Pandoc 阶段：无半截产物、临时目录清理。
-- `cargo test --workspace` 全绿；`xtask doc-check` 通过。
+- `long_running_metadata_declares_exact_slow_commands` 与新预算表一致。
+- `cargo test --workspace` 全绿；`xtask doc-check` 通过（含 spec 版本指针 v0.52）。
 - 本子阶段不新增常驻断言（断言归 M6-7E）。
 
 ## 6. 不做

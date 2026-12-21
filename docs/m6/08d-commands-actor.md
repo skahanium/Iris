@@ -14,6 +14,9 @@ review_when: M6-8D 收口时（验收通过并写入结论归宿后删除）
 - 插件命令以 `<pluginId>.` 前缀在加载后并入注册表；只返回数据；插件间不可互调。
 - 公共命令按能力开放：读走 fs-read；写命令走 fs-write 且带 `expectedHash` 与 `Actor::Plugin`；导出读 + 写。
 - 无 UI 上下文也可用；UI 上下文命令仍宿主专属。
+- 改写 `commands.rs` 的 `plugin_exposure` 硬约束（`long_running` 命令不登记给插件）与 `every_public_command_is_classified_for_plugins` 断言。
+- 插件长任务走锁外分派 + 超时 + 取消；现 `execute_for_plugin` 在 session 锁内同步执行。
+- 公共命令可达性逐条补齐（现仅 `search.fullText`、`doc.delete` 两条 `Allowed`）。
 - 导出等长任务对插件开放，受超时与取消约束。
 
 ## 2. 依赖
@@ -39,6 +42,7 @@ review_when: M6-8D 收口时（验收通过并写入结论归宿后删除）
 
 - 插件写入带 `Actor::Plugin` 与 `expectedHash` 过闸门；越权命令被拒。
 - 插件间不能互调；无 UI 上下文的公共命令可用。
+- 分类表断言按新口径更新；开放的长任务命令仍受超时与取消约束。
 - 不新增常驻断言。
 
 ## 6. 不做

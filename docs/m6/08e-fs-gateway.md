@@ -16,6 +16,7 @@ review_when: M6-8E 收口时（验收通过并写入结论归宿后删除）
 - 缓存 `.iris/plugins/<id>/` 可丢弃、可重建。
 - 插件数据不进扫描、索引、搜索、链接与改链。
 - 文件访问一律宿主代理；插件不触文件系统。
+- `.iris/plugins/<id>/` 路径若在 `index/mod.rs`、`view_state.rs`、`write.rs` 之外构造，需在 boundaries 既有 R9 白名单登记写入面。
 
 ## 2. 依赖
 

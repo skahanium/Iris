@@ -11,11 +11,13 @@ review_when: M6-7D 收口时（验收通过并写入结论归宿后删除）
 
 ## 1. 范围
 
-- `KernelEvent` 的 `IndexProgress` / `IndexReady` / `ExportProgress` / `ExportDone` / `IndexError` 带 `runId`；进度转发器带 runId（watcher 传 `None`）。
-- 事件桥 JSON 键与 commands 事件载荷表同步；前端 `listenKernel` 按 runId 过滤。
+- `KernelEvent` 的 `IndexProgress` / `IndexReady` / `ExportProgress` / `ExportDone` / `IndexError` 带 `runId`。
+- `with_progress_forwarder` 带 runId；watcher 调用点传 `None`。
+- `src-tauri/src/ipc.rs` 的 `attach_event_bridge` 按变体解构，字段与 JSON 键同步。规则 28b 比对桥、commands 事件表与前端三处 payload 键，三处要一起改。
+- 前端 `src/ipc/events.ts` 的 `listenKernel` 按 runId 过滤。
 - ExportDialog 按 runId 过滤进度并处理 `TIMED_OUT`。
 - `index.rebuild` / `index.verify` 的确认 → 进度 → 取消入口；开库进度条移到顶层（不依赖已选文档）。
-- 重复 runId 拒绝。
+- 重复 runId 显式拒绝（`INVALID_PARAMS`）。现状：`RunRegistry::register` 失败后 `command_execute` 静默降级为无 token 执行，本阶段修掉。
 
 ## 2. 依赖
 
@@ -34,13 +36,14 @@ review_when: M6-7D 收口时（验收通过并写入结论归宿后删除）
 1. 内核事件带 `runId`；转发器与 watcher 调用点同步。
 2. 事件桥 JSON 与 commands 表、前端 `listenKernel` 对齐（规则 28b/28c）。
 3. 外壳：ExportDialog 按 runId 过滤并处理 `TIMED_OUT`；index.rebuild / index.verify 取消入口；开库进度条移到顶层。
-4. 重复 runId 拒绝并返回既有错误码。
+4. 重复 runId 返回 `INVALID_PARAMS`；静默降级为不可取消执行算违反。
 
 上限 3 次提交。
 
 ## 5. 验收清单
 
 - 两个并发导出的进度互不串线；取消一个不影响另一个。
+- 重复 runId 被显式拒绝，不再静默降级。
 - `xtask doc-check`（事件表 ↔ bridge ↔ 前端三方一致）通过；前端相关测试通过。
 - 不新增常驻断言。
 

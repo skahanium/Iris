@@ -11,10 +11,11 @@ review_when: M6-8H 收口时（验收通过并写入结论归宿后删除）
 
 ## 1. 范围
 
-- 设置页插件管理：启停、授权、撤权、状态。
+- 设置页插件管理（`src/shell/SettingsPanel.tsx`）：启停、授权、撤权、状态；新增平台 API 导入需在 boundaries 既有 R4 白名单登记。
 - 安全模式：启动标志、「下次以安全模式启动」、「立即卸载全部」。
 - 真实 fixture 插件端到端测试与视觉验收。
-- 验收：`gates --tier behavior`、`gates --tier release`（视觉回归）与 `xtask verify-merge`；v0.13.3 合入 `main`、打 tag、删分支、roadmap 状态。
+- 验收：`gates --tier behavior`、`gates --tier release`（视觉回归）与 `xtask verify-merge`。
+- v0.13.3 合入 `main`、打 tag、删分支、roadmap 状态。
 - 收口：删 08a–08h 并声明归宿；README 进度与计数。
 
 ## 2. 依赖
