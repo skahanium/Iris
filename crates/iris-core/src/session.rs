@@ -3140,6 +3140,172 @@ mod tests {
         let _ = fs::remove_dir_all(&root_b);
     }
 
+    /// M6-7E 夹具：在提交点前抢占终态（超时或用户取消），跑完四条长任务并断言
+    /// 「终态正确 + 零副作用」——影子库、导出目标、候选 vault 一个都不落。
+    fn assert_long_tasks_preempted_before_commit(
+        expected_code: &'static str,
+        preempt: impl Fn(&crate::run::CancelToken),
+    ) {
+        use crate::run::CancelToken;
+        use crate::session::{rebuild_index_with, verify_index_with};
+
+        fn err_of<T>(result: Result<T, crate::error::CoreError>) -> crate::error::CoreError {
+            match result {
+                Ok(_) => panic!("抢占终态的长任务不得成功"),
+                Err(e) => e,
+            }
+        }
+
+        // 1) index.rebuild / 2) index.verify：影子不得换入现库、不得残留影子文件。
+        for verify in [false, true] {
+            let root = vault_with_docs("preempt-index", 60);
+            let mut session = Session::new();
+            session.open_vault(root.to_str().unwrap()).unwrap();
+            let (index, root_str, _sink) = session.long_op_parts().unwrap();
+            // 现库打标记：抢占终态后它必须仍然缺席。
+            index.lock().unwrap().remove_file("d0000.md").unwrap();
+            let token = CancelToken::new();
+            preempt(&token);
+            let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+            let events2 = events.clone();
+            let sink: crate::event::EventSink =
+                Arc::new(move |ev| events2.lock().unwrap().push(ev));
+            let err = if verify {
+                verify_index_with(&index, &root_str, sink, Some(&token), None)
+            } else {
+                rebuild_index_with(&index, &root_str, sink, Some(&token), None)
+            }
+            .unwrap_err();
+            assert_eq!(err.code(), expected_code);
+            assert!(
+                !index.lock().unwrap().contains("d0000.md"),
+                "影子不得换入现库"
+            );
+            assert!(shadow_leftovers(&root).is_empty(), "不得残留影子库");
+            assert!(
+                !events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| matches!(e, KernelEvent::IndexReady { .. })),
+                "抢占终态不得发 IndexReady"
+            );
+            drop(session);
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        // 3) export.docx：目标文件不落盘，临时目录不留残余。
+        {
+            let root = vault_with_docs("preempt-export", 3);
+            let dest_dir =
+                std::env::temp_dir().join(format!("iris-preempt-dest-{}", unique_suffix()));
+            fs::create_dir_all(&dest_dir).unwrap();
+            let dest = dest_dir.join("out.docx");
+            let token = CancelToken::new();
+            preempt(&token);
+            let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+            let events2 = events.clone();
+            let sink: crate::event::EventSink =
+                Arc::new(move |ev| events2.lock().unwrap().push(ev));
+            let err = Session::export_doc_with_cancel(
+                root.to_str().unwrap(),
+                sink,
+                "d0000.md",
+                dest.to_str().unwrap(),
+                "docx",
+                Vec::new(),
+                false,
+                Some(&token),
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(err.code(), expected_code);
+            assert!(!dest.exists(), "抢占终态不得落目标文件");
+            let leftovers: Vec<String> = fs::read_dir(&dest_dir)
+                .map(|rd| {
+                    rd.flatten()
+                        .map(|e| e.file_name().to_string_lossy().to_string())
+                        .filter(|n| n.contains(".iris-tmp-"))
+                        .collect()
+                })
+                .unwrap_or_default();
+            assert!(leftovers.is_empty(), "不得残留导出临时文件：{leftovers:?}");
+            assert!(
+                !events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| matches!(e, KernelEvent::ExportDone { .. })),
+                "抢占终态不得发 ExportDone"
+            );
+            let _ = fs::remove_dir_all(&root);
+            let _ = fs::remove_dir_all(&dest_dir);
+        }
+
+        // 4) app.openVault：旧库不动；首次开库不留半成品 vault。
+        {
+            let old_root = temp_vault();
+            let new_root = vault_with_docs("preempt-open", 4);
+            let mut session = Session::new();
+            session.open_vault(old_root.to_str().unwrap()).unwrap();
+            let token = CancelToken::new();
+            preempt(&token);
+            let epoch = session.begin_open();
+            let err = err_of(crate::session::PendingVault::prepare(
+                new_root.to_str().unwrap(),
+                epoch,
+                Some(&token),
+            ));
+            assert_eq!(err.code(), expected_code);
+            assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+            assert_eq!(
+                session.vault().unwrap().read_doc("a.md").unwrap().text,
+                "# a"
+            );
+            drop(session);
+
+            // 首次开库：抢占终态后仍无 vault。
+            let mut fresh = Session::new();
+            let token = CancelToken::new();
+            preempt(&token);
+            let epoch = fresh.begin_open();
+            let err = err_of(crate::session::PendingVault::prepare(
+                new_root.to_str().unwrap(),
+                epoch,
+                Some(&token),
+            ));
+            assert_eq!(err.code(), expected_code);
+            assert!(!fresh.has_vault(), "首次开库被抢占后不得留下半成品 vault");
+            let _ = fs::remove_dir_all(&old_root);
+            let _ = fs::remove_dir_all(&new_root);
+        }
+    }
+
+    /// M6-7E 常驻断言（1/2 · 超时取消）：四条长任务在提交点前被超时打断时，一律以
+    /// `TIMED_OUT` 结束且不留半成品。
+    ///
+    /// 理由：spec §3.2 的「提交点前被抢占终态不得留下副作用」在超时一侧的可执行形式——
+    /// 超时与用户取消同走一台状态机，宿主计时器到点即抢占；影子库、导出目标、候选 vault
+    /// 都不允许因超时落地。
+    #[test]
+    fn long_tasks_time_out_before_commit_without_side_effects() {
+        assert_long_tasks_preempted_before_commit("TIMED_OUT", |token| {
+            assert!(token.timeout(), "超时必须赢得终态");
+        });
+    }
+
+    /// M6-7E 常驻断言（2/2 · 用户取消）：四条长任务在提交点前被用户取消时，一律以
+    /// `CANCELLED` 结束且不留半成品。
+    ///
+    /// 理由：与超时同一台状态机的取消一侧——`command_cancel` 受理不等于已停住，命令仍以
+    /// `CANCELLED` 或更早的成功为准；这条断言把「取消必达终态 + 零副作用」钉在四条长任务上。
+    #[test]
+    fn long_tasks_cancel_before_commit_without_side_effects() {
+        assert_long_tasks_preempted_before_commit("CANCELLED", |token| {
+            token.cancel();
+        });
+    }
+
     /// M6-7B：重建在提交点前被取消——现库不动、影子被清理、不发 IndexReady。
     #[test]
     fn rebuild_cancel_before_commit_keeps_live_index_and_drops_shadow() {
