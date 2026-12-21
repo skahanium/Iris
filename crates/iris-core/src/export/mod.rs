@@ -176,8 +176,24 @@ pub fn check_pandoc(pandoc: &Path) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn run_pandoc(pandoc: &Path, args: &[String], input: &str) -> Result<Vec<u8>, CoreError> {
-    use std::io::Write;
+/// 轮询间隔：取消 / 超时的响应上限（正常路径每轮多等这么久，Pandoc 本身以秒计）。
+const PANDOC_POLL: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// 跑一次 Pandoc（M6-7B：取消感知）。
+///
+/// stdin / stdout / stderr 各由独立线程处理（避免管道写满互相死锁），主线程轮询子进程
+/// 与取消令牌：取消 / 超时立刻 `kill` 并回收子进程，不留僵尸、不留半截输出。写入 stdin
+/// 失败仍按既有口径回收子进程并返回 `IO`。
+fn run_pandoc(
+    pandoc: &Path,
+    args: &[String],
+    input: &str,
+    cancel: Option<&crate::run::CancelToken>,
+) -> Result<Vec<u8>, CoreError> {
+    use std::io::{Read, Write};
+    if let Some(token) = cancel {
+        token.check()?;
+    }
     let mut child = Command::new(pandoc)
         .args(args)
         .stdin(std::process::Stdio::piped())
@@ -187,23 +203,78 @@ fn run_pandoc(pandoc: &Path, args: &[String], input: &str) -> Result<Vec<u8>, Co
         .map_err(|e| {
             CoreError::ExportDependency(repair_hint(&format!("Pandoc 启动失败（{e}）")))
         })?;
-    {
-        let mut stdin = child.stdin.take().expect("stdin");
-        if let Err(e) = stdin.write_all(input.as_bytes()) {
-            // 写入失败必须回收子进程，避免僵尸
-            let _ = child.kill();
-            let _ = child.wait();
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut stdout = child.stdout.take().expect("stdout");
+    let mut stderr = child.stderr.take().expect("stderr");
+    let input = input.to_string();
+    // 通道只传「写入是否失败」的早停信号；真正的 io::Error 从 join 拿。
+    let (wrote_tx, wrote_rx) = std::sync::mpsc::channel::<bool>();
+    let writer = std::thread::spawn(move || {
+        let result = stdin.write_all(input.as_bytes());
+        let _ = wrote_tx.send(result.is_err());
+        result // 闭包结束即 drop(stdin)：子进程读到 EOF
+    });
+    let out_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf);
+        buf
+    });
+    let reap = |child: &mut std::process::Child| {
+        let _ = child.kill();
+        let _ = child.wait();
+    };
+    // 异常路径只回收子进程，不 join 读写线程：孙进程若仍握着管道，join 会把「立刻返回」
+    // 变成挂起；线程在管道关闭后自行结束。
+    let status = loop {
+        if let Some(token) = cancel
+            && let Err(interruption) = token.check()
+        {
+            reap(&mut child);
+            return Err(interruption.into());
+        }
+        // 写入失败必须立刻回收子进程，避免僵尸（沿用既有口径）。
+        if let Ok(true) = wrote_rx.try_recv() {
+            reap(&mut child);
+            let e = writer
+                .join()
+                .ok()
+                .and_then(|r| r.err())
+                .unwrap_or_else(|| std::io::Error::other("Pandoc stdin 写入失败"));
             return Err(CoreError::Io(e));
         }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(PANDOC_POLL),
+            Err(e) => {
+                reap(&mut child);
+                return Err(CoreError::Io(e));
+            }
+        }
+    };
+    let wrote = writer
+        .join()
+        .map_err(|_| CoreError::Internal("Pandoc stdin 线程异常退出".into()))?;
+    let out = out_reader
+        .join()
+        .map_err(|_| CoreError::Internal("Pandoc stdout 线程异常退出".into()))?;
+    let err = err_reader
+        .join()
+        .map_err(|_| CoreError::Internal("Pandoc stderr 线程异常退出".into()))?;
+    if let Err(e) = wrote {
+        return Err(CoreError::Io(e));
     }
-    let out = child.wait_with_output().map_err(CoreError::Io)?;
-    if !out.status.success() {
+    if !status.success() {
         return Err(CoreError::ExportFailed(format!(
             "Pandoc 转换失败：{}",
-            String::from_utf8_lossy(&out.stderr).trim()
+            String::from_utf8_lossy(&err).trim()
         )));
     }
-    Ok(out.stdout)
+    Ok(out)
 }
 
 /// Pandoc 只允许在导出临时目录里找资源（图片与 SVG 已全部物化到那里），
@@ -251,7 +322,11 @@ fn typst_source(
     resource_dir: &Path,
     numbering: bool,
     pre: Option<ExportPre<'_>>,
+    cancel: Option<&crate::run::CancelToken>,
 ) -> Result<(String, String, crate::parser::ParsedDoc), CoreError> {
+    if let Some(token) = cancel {
+        token.check()?;
+    }
     let (filtered, filtered_parsed) = filter_document_with_pre(
         root,
         doc_path,
@@ -262,7 +337,10 @@ fn typst_source(
         numbering,
         pre.map(|p| (p.compiled, p.parsed)),
     )?;
-    let out = run_pandoc(pandoc, &typst_args(resource_dir), &filtered)?;
+    if let Some(token) = cancel {
+        token.check()?;
+    }
+    let out = run_pandoc(pandoc, &typst_args(resource_dir), &filtered, cancel)?;
     let source =
         String::from_utf8(out).map_err(|_| CoreError::ExportFailed("Typst 源非 UTF-8".into()))?;
     Ok((source, filtered, filtered_parsed))
@@ -279,6 +357,7 @@ pub fn export_typst_source(
     resource_dir: &Path,
     numbering: bool,
     pre: Option<ExportPre<'_>>,
+    cancel: Option<&crate::run::CancelToken>,
 ) -> Result<String, CoreError> {
     typst_source(
         pandoc,
@@ -289,6 +368,7 @@ pub fn export_typst_source(
         resource_dir,
         numbering,
         pre,
+        cancel,
     )
     .map(|(s, ..)| s)
 }
@@ -366,7 +446,12 @@ pub fn export_docx(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Cor
     cancelled(&job)?;
     progress("pandoc", 60);
     let tmp = temp_sibling(job.dest)?;
-    let out = run_pandoc(job.pandoc, &docx_args(job.resource_dir, &tmp), &filtered);
+    let out = run_pandoc(
+        job.pandoc,
+        &docx_args(job.resource_dir, &tmp),
+        &filtered,
+        job.cancel,
+    );
     let out = match out {
         Ok(o) => o,
         Err(e) => {
@@ -424,6 +509,7 @@ pub fn export_typst(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Co
         job.resource_dir,
         job.numbering,
         job.pre,
+        job.cancel,
     )?;
     cancelled(&job)?;
     progress("pandoc", 70);
@@ -539,6 +625,7 @@ pub fn export_pdf(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Core
         job.resource_dir,
         job.numbering,
         job.pre,
+        job.cancel,
     )?;
     cancelled(&job)?;
     progress("pandoc", 50);
@@ -620,6 +707,134 @@ mod tests {
                 .windows(2)
                 .any(|w| w[0] == "-f" && w[1] == EXPORT_READER)
         );
+    }
+
+    /// 假 Pandoc：启动即落标记文件，然后睡 30s（`exec` 让 sh 把自己换成 sleep，
+    /// 避免孙进程握着管道）。取消时它必须被 kill。
+    #[cfg(unix)]
+    fn fake_pandoc(dir: &Path, marker: &Path) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join("fake-pandoc");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch \"{}\"\nexec sleep 30\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    #[cfg(unix)]
+    fn wait_for(path: &Path) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !path.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "假 Pandoc 未在 20s 内启动"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[cfg(unix)]
+    fn temp_siblings(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .map(|rd| {
+                rd.filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .filter(|n| n.contains(".iris-tmp-"))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// M6-7B：docx 导出在 Pandoc 阶段被取消——子进程被终止、无产物、无同目录临时文件。
+    #[cfg(unix)]
+    #[test]
+    fn docx_export_cancel_kills_pandoc_and_leaves_no_product() {
+        let dir = std::env::temp_dir().join(format!("iris-export-cancel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("started");
+        let script = fake_pandoc(&dir, &marker);
+        let res_dir = super::ExportTempDir::new("iris-export-cancel").unwrap();
+        let dest = dir.join("out.docx");
+        let token = crate::run::CancelToken::new();
+        let started = std::time::Instant::now();
+        let result = std::thread::scope(|scope| {
+            let handle = scope.spawn(|| {
+                super::export_docx(
+                    super::ExportJob {
+                        pandoc: &script,
+                        root: &dir,
+                        doc_path: "a.md",
+                        text: "# a\n\n正文。\n",
+                        dest: &dest,
+                        assets: &[],
+                        resource_dir: res_dir.path(),
+                        numbering: false,
+                        pre: None,
+                        cancel: Some(&token),
+                    },
+                    &mut |_, _| {},
+                )
+            });
+            wait_for(&marker);
+            token.cancel();
+            handle.join().unwrap()
+        });
+        assert_eq!(result.unwrap_err().code(), "CANCELLED");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "取消必须立刻终止子进程，不能等它跑完"
+        );
+        assert!(!dest.exists(), "取消不得留下产物");
+        assert!(
+            temp_siblings(&dir).is_empty(),
+            "取消不得留下同目录临时文件：{:?}",
+            temp_siblings(&dir)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// M6-7B：Typst 源导出同样接取消（`export_typst_source` 的 cancel 透传到 Pandoc）。
+    #[cfg(unix)]
+    #[test]
+    fn typst_export_cancel_kills_pandoc_and_leaves_no_product() {
+        let dir = std::env::temp_dir().join(format!("iris-typst-cancel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("started");
+        let script = fake_pandoc(&dir, &marker);
+        let res_dir = super::ExportTempDir::new("iris-typst-cancel").unwrap();
+        let dest = dir.join("out.typ");
+        let token = crate::run::CancelToken::new();
+        let result = std::thread::scope(|scope| {
+            let handle = scope.spawn(|| {
+                super::export_typst(
+                    super::ExportJob {
+                        pandoc: &script,
+                        root: &dir,
+                        doc_path: "a.md",
+                        text: "# a\n\n正文。\n",
+                        dest: &dest,
+                        assets: &[],
+                        resource_dir: res_dir.path(),
+                        numbering: false,
+                        pre: None,
+                        cancel: Some(&token),
+                    },
+                    &mut |_, _| {},
+                )
+            });
+            wait_for(&marker);
+            token.cancel();
+            handle.join().unwrap()
+        });
+        assert_eq!(result.unwrap_err().code(), "CANCELLED");
+        assert!(!dest.exists(), "取消不得留下产物");
+        assert!(temp_siblings(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// reader 常量 ↔ spec §2.8 逐字对拍：常量漂移而 spec 未同步时必须红。

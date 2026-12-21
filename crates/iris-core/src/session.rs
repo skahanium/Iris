@@ -407,6 +407,10 @@ impl Session {
             return Err(CoreError::InvalidParams);
         }
         let root_path = Path::new(root);
+        // M6-7B：读盘与预解析之前先看取消 / 超时，别为已作废的运行白干。
+        if let Some(token) = cancel {
+            token.check()?;
+        }
         let dest_path = Self::validate_export_dest(root_path, dest, format)?;
         let doc = crate::vault::read_doc(root, rel_path)?;
         // 临时目录守卫：任何返回路径都清理（含 Pandoc 校验失败）
@@ -418,6 +422,9 @@ impl Session {
         // `expand_embeds_parsed`，避免同一份源文档被解析两次（旧实现预检一次、导出再一次）。
         let (compiled, pre_parsed) =
             crate::export::expand_embeds_parsed(root_path, rel_path, &doc.text)?;
+        if let Some(token) = cancel {
+            token.check()?;
+        }
         // 资源 key 必须覆盖展开稿的全部 mermaid 围栏（与 export_assets_get 同口径）
         let mermaid_keys = match &pre_parsed {
             Some(parsed) => crate::export::mermaid_sources_of(parsed),
