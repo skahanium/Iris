@@ -444,7 +444,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             shortcut: None,
             when: Some(WhenPredicate::HasIndex),
             params: vec![],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         CommandDescriptor {
@@ -456,7 +456,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             shortcut: None,
             when: Some(WhenPredicate::HasIndex),
             params: vec![],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         CommandDescriptor {
@@ -1331,11 +1331,19 @@ mod tests {
                 "{} 可见性非法",
                 d.id
             );
-            // M6-7：只有走异步取消入口、在提交前有真实检查点的导出命令能声明可取消。
+            // M6-7：只有走异步取消入口、在提交前有真实检查点的长任务能声明可取消——
+            // 导出在提交点前检查；index.rebuild / index.verify 在影子库上执行，提交点前可整体丢弃。
             assert!(
                 !d.cancelable
                     || (d.long_running
-                        && matches!(d.id.as_str(), "export.docx" | "export.pdf" | "export.typst")),
+                        && matches!(
+                            d.id.as_str(),
+                            "export.docx"
+                                | "export.pdf"
+                                | "export.typst"
+                                | "index.rebuild"
+                                | "index.verify"
+                        )),
                 "{} 声明了 cancelable，但没有可取消的长任务路径",
                 d.id
             );
@@ -2661,8 +2669,10 @@ mod tests {
             "long_running 元数据只能声明真正走锁外/分片执行的慢命令"
         );
         for d in registry() {
-            let should_cancel =
-                matches!(d.id.as_str(), "export.docx" | "export.pdf" | "export.typst");
+            let should_cancel = matches!(
+                d.id.as_str(),
+                "export.docx" | "export.pdf" | "export.typst" | "index.rebuild" | "index.verify"
+            );
             assert_eq!(
                 d.cancelable, should_cancel,
                 "{} 的取消能力声明与真实检查点不一致",

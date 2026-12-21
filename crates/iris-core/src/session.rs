@@ -1111,11 +1111,21 @@ impl Session {
     /// `documents.hash`，不一致即重索引。用于「怀疑索引与文件真相分叉」时的一次性校正，
     /// 以及 nightly 规模门。
     pub fn verify_index(&self) -> Result<IndexStatus, CoreError> {
-        verify_index_with(&self.index()?, &self.vault()?.root_string(), self.sink())
+        verify_index_with(
+            &self.index()?,
+            &self.vault()?.root_string(),
+            self.sink(),
+            None,
+        )
     }
 
     pub fn rebuild_index(&self) -> Result<IndexStatus, CoreError> {
-        rebuild_index_with(&self.index()?, &self.vault()?.root_string(), self.sink())
+        rebuild_index_with(
+            &self.index()?,
+            &self.vault()?.root_string(),
+            self.sink(),
+            None,
+        )
     }
 
     pub fn index_status(&self) -> Result<IndexStatus, CoreError> {
@@ -2007,35 +2017,63 @@ fn iris_core_progress_forwarder<R>(
     crate::event::with_progress_forwarder(sink, run)
 }
 
+/// 提交点：把影子库换入现库，并做一次有预算的对账校正。
+///
+/// 换入用 `begin_commit` 做线性化点——之后的取消 / 超时都不能再撤下。校正的必要性：
+/// 影子运行期间 watcher 可能已把新写入索引进现库，整库换入会覆盖它们；用与开库同口径
+/// 的对账把「磁盘与索引不一致」的文档补回来（零变更时不写库）。
+fn commit_shadow(
+    index: &IndexHandle,
+    shadow: crate::index::ShadowIndex,
+    root_path: &Path,
+    cancel: Option<&crate::run::CancelToken>,
+) -> Result<IndexStatus, CoreError> {
+    if let Some(token) = cancel {
+        token.begin_commit()?;
+    }
+    let result = (|| {
+        let mut live = index.lock()?;
+        let _ = live.adopt_shadow(&shadow)?;
+        let reconciled = live.reconcile_all(root_path, &mut |_, _| {})?;
+        Ok(reconciled)
+    })();
+    if let Some(token) = cancel {
+        match &result {
+            Ok(_) => token.commit_done(),
+            Err(_) => token.fail(),
+        }
+    }
+    result
+}
+
+/// 全量重建（`index.rebuild`，M6-7B 起在影子库上执行）。
+///
+/// 影子库让重建期间依赖索引的读（search / outline / backlinks / view）不再冻结：锁只在
+/// 提交点被取一次。取消 / 超时发生在提交点之前时，影子被丢弃、现库一个字节都不动。
 pub fn rebuild_index_with(
     index: &IndexHandle,
     root: &str,
     sink: EventSink,
+    cancel: Option<&crate::run::CancelToken>,
 ) -> Result<IndexStatus, CoreError> {
-    // v0.12.11 / B4：按批释放 index 锁。
-    //
-    // v0.11.10 起 rebuild 已是 200 篇/事务 + rayon；但 `Indexer::rebuild` 全程持
-    // `Mutex<Indexer>`，期间任何依赖索引的读（search / outline / backlinks / view）
-    // 仍冻结。现在锁内只做 prepare / 每批 apply / finish，批间释放 index 锁并 emit
-    // 进度（emit 也不再发生在锁内）。
     let root_path = Path::new(root);
-    let docs = {
-        let mut idx = index.lock()?;
-        idx.rebuild_prepare(root_path)?
-    };
+    crate::index::checkpoint(cancel)?;
+    let mut shadow = Indexer::open_shadow_empty(root_path)?;
+    let docs = shadow.indexer_mut().rebuild_prepare(root_path)?;
+    crate::index::checkpoint(cancel)?;
     for chunk in docs.chunks(BATCH_FILES) {
-        let (done, total) = {
-            let mut idx = index.lock()?;
-            idx.rebuild_apply_chunk(root_path, chunk)?
-        };
+        let (done, total) = shadow.indexer_mut().rebuild_apply_chunk(root_path, chunk)?;
         if done.is_multiple_of(50) || done == total {
             sink(KernelEvent::IndexProgress { done, total });
         }
+        crate::index::checkpoint(cancel)?;
     }
-    let status = {
-        let mut idx = index.lock()?;
-        idx.rebuild_finish()?
-    };
+    let _ = shadow.indexer_mut().rebuild_finish()?;
+    crate::index::checkpoint(cancel)?;
+    let mut status = commit_shadow(index, shadow, root_path, cancel)?;
+    // 重建不做内容校验：提交后的校正对账只补回影子运行期间的变化，不计入 verified_docs。
+    status.verified_docs = 0;
+    status.verify_partial = false;
     sink(KernelEvent::IndexReady {
         docs: status.docs,
         blocks: status.blocks,
@@ -2046,17 +2084,31 @@ pub fn rebuild_index_with(
     Ok(status)
 }
 
+/// 全量内容 hash 校验（`index.verify`，M6-7B 起在现库副本影子上执行）。
+///
+/// `verified_docs` / `verify_partial` 取自影子上的全量校验（不受对账时间预算限制），
+/// 换入后的校正对账不覆盖这两个字段。
 pub fn verify_index_with(
     index: &IndexHandle,
     root: &str,
     sink: EventSink,
+    cancel: Option<&crate::run::CancelToken>,
 ) -> Result<IndexStatus, CoreError> {
-    // v0.12.11 / B4：verify 仍持 index 锁跑全量 hash 校验，但进度事件经转发线程
-    // emit，不在 index 锁内调 sink。
-    let status = crate::event::with_progress_forwarder(sink.clone(), |progress| {
-        let mut idx = index.lock()?;
-        idx.verify_hashes(Path::new(root), progress)
+    let root_path = Path::new(root);
+    crate::index::checkpoint(cancel)?;
+    let mut shadow = {
+        let live = index.lock()?;
+        Indexer::open_shadow_from(root_path, &live)?
+    };
+    let verified = crate::event::with_progress_forwarder(sink.clone(), |progress| {
+        shadow
+            .indexer_mut()
+            .verify_hashes_with(root_path, progress, cancel)
     })?;
+    crate::index::checkpoint(cancel)?;
+    let mut status = commit_shadow(index, shadow, root_path, cancel)?;
+    status.verified_docs = verified.verified_docs;
+    status.verify_partial = verified.verify_partial;
     sink(KernelEvent::IndexReady {
         docs: status.docs,
         blocks: status.blocks,
@@ -2765,7 +2817,7 @@ mod tests {
                 flags2.lock().unwrap().push(index2.try_lock().is_ok());
             }
         });
-        let status = rebuild_index_with(&index, &root_str, sink).unwrap();
+        let status = rebuild_index_with(&index, &root_str, sink, None).unwrap();
         assert_eq!(status.docs, crate::index::BATCH_FILES + 5);
         let flags = flags.lock().unwrap().clone();
         assert!(!flags.is_empty(), "应收到 rebuild 进度事件");
@@ -2773,6 +2825,143 @@ mod tests {
             flags.iter().all(|f| *f),
             "rebuild 进度必须在批间释放 index 锁之后 emit：try_lock 结果={flags:?}"
         );
+        drop(session);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7B：`.iris/tmp/` 里残留的影子库文件名（取消 / 成功路径都必须为空）。
+    fn shadow_leftovers(root: &std::path::Path) -> Vec<String> {
+        let dir = root.join(".iris").join("tmp");
+        let mut out = Vec::new();
+        if let Ok(rd) = fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with("index-shadow-") {
+                    out.push(name);
+                }
+            }
+        }
+        out
+    }
+
+    fn vault_with_docs(tag: &str, n: usize) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("iris-{tag}-{}", unique_suffix()));
+        fs::create_dir_all(&root).unwrap();
+        for i in 0..n {
+            fs::write(
+                root.join(format!("d{i:04}.md")),
+                format!("# D{i}\n\n正文 {i}。\n"),
+            )
+            .unwrap();
+        }
+        root
+    }
+
+    /// M6-7B：重建在提交点前被取消——现库不动、影子被清理、不发 IndexReady。
+    #[test]
+    fn rebuild_cancel_before_commit_keeps_live_index_and_drops_shadow() {
+        use crate::run::CancelToken;
+        use crate::session::rebuild_index_with;
+        let root = vault_with_docs("rebuild-cancel", 120);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let (index, root_str, _sink) = session.long_op_parts().unwrap();
+        // 现库打标记：删掉一篇的索引行；提交前取消时它必须仍然缺席。
+        index.lock().unwrap().remove_file("d0000.md").unwrap();
+        assert!(!index.lock().unwrap().contains("d0000.md"));
+
+        let token = CancelToken::new();
+        let cancel_token = token.clone();
+        let ready = Arc::new(Mutex::new(false));
+        let ready2 = ready.clone();
+        let sink: crate::event::EventSink = Arc::new(move |ev| match ev {
+            KernelEvent::IndexProgress { .. } => {
+                cancel_token.cancel();
+            }
+            KernelEvent::IndexReady { .. } => {
+                *ready2.lock().unwrap() = true;
+            }
+            _ => {}
+        });
+        let err = rebuild_index_with(&index, &root_str, sink, Some(&token)).unwrap_err();
+        assert_eq!(err.code(), "CANCELLED");
+        assert!(
+            !index.lock().unwrap().contains("d0000.md"),
+            "取消后现库不得被影子覆盖"
+        );
+        assert!(!*ready.lock().unwrap(), "取消不得发 IndexReady");
+        assert!(shadow_leftovers(&root).is_empty(), "取消后不得残留影子库");
+        drop(session);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7B：超时与取消走同一台状态机——超时同样不动现库、清影子、不发 IndexReady。
+    #[test]
+    fn rebuild_timeout_before_commit_keeps_live_index_and_drops_shadow() {
+        use crate::run::CancelToken;
+        use crate::session::rebuild_index_with;
+        let root = vault_with_docs("rebuild-timeout", 120);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let (index, root_str, _sink) = session.long_op_parts().unwrap();
+        index.lock().unwrap().remove_file("d0000.md").unwrap();
+
+        let token = CancelToken::new();
+        let timeout_token = token.clone();
+        let ready = Arc::new(Mutex::new(false));
+        let ready2 = ready.clone();
+        let sink: crate::event::EventSink = Arc::new(move |ev| match ev {
+            KernelEvent::IndexProgress { .. } => {
+                timeout_token.timeout();
+            }
+            KernelEvent::IndexReady { .. } => {
+                *ready2.lock().unwrap() = true;
+            }
+            _ => {}
+        });
+        let err = rebuild_index_with(&index, &root_str, sink, Some(&token)).unwrap_err();
+        assert_eq!(err.code(), "TIMED_OUT");
+        assert!(!index.lock().unwrap().contains("d0000.md"));
+        assert!(!*ready.lock().unwrap());
+        assert!(shadow_leftovers(&root).is_empty());
+        drop(session);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7B：校验的入口检查点——已超时的运行不得建影子、不得动现库。
+    #[test]
+    fn verify_timeout_at_entry_keeps_live_index_and_drops_shadow() {
+        use crate::run::CancelToken;
+        use crate::session::verify_index_with;
+        let root = vault_with_docs("verify-timeout", 40);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let (index, root_str, _sink) = session.long_op_parts().unwrap();
+        index.lock().unwrap().remove_file("d0000.md").unwrap();
+
+        let token = CancelToken::new();
+        assert!(token.timeout());
+        let err = verify_index_with(&index, &root_str, crate::event::null_sink(), Some(&token))
+            .unwrap_err();
+        assert_eq!(err.code(), "TIMED_OUT");
+        assert!(!index.lock().unwrap().contains("d0000.md"));
+        assert!(shadow_leftovers(&root).is_empty());
+        drop(session);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7B：成功路径同样不留影子（重建与校验各跑一次）。
+    #[test]
+    fn shadow_index_is_removed_after_success() {
+        let root = vault_with_docs("shadow-success", 30);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let rebuilt = session.rebuild_index().unwrap();
+        assert_eq!(rebuilt.docs, 30);
+        assert!(shadow_leftovers(&root).is_empty(), "重建后不得残留影子库");
+        let verified = session.verify_index().unwrap();
+        assert_eq!(verified.docs, 30);
+        assert!(shadow_leftovers(&root).is_empty(), "校验后不得残留影子库");
         drop(session);
         let _ = fs::remove_dir_all(&root);
     }

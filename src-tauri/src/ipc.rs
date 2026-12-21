@@ -122,6 +122,7 @@ pub struct CommandCancelResult {
 fn execution_budget_ms(id: &str) -> Option<u64> {
     match id {
         "export.docx" | "export.pdf" | "export.typst" => Some(300_000),
+        "index.rebuild" | "index.verify" => Some(600_000),
         _ => None,
     }
 }
@@ -320,11 +321,11 @@ pub fn execute_request_with(
 
     let value = match action {
         LongAction::IndexRebuild(index, root, sink) => {
-            let status = iris_core::session::rebuild_index_with(&index, &root, sink)?;
+            let status = iris_core::session::rebuild_index_with(&index, &root, sink, cancel)?;
             serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))?
         }
         LongAction::IndexVerify(index, root, sink) => {
-            let status = iris_core::session::verify_index_with(&index, &root, sink)?;
+            let status = iris_core::session::verify_index_with(&index, &root, sink, cancel)?;
             serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))?
         }
         LongAction::Export { root, sink, args } => {

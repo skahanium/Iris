@@ -22,7 +22,7 @@ walkdir = "2"
 # （v0.4.1；金样语料全绿即证）。
 comrak = { version = "1.2.0", default-features = false, features = ["bon"] }
 notify = "9.0.0"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "backup"] }
 # v0.11.10（architecture §6.1 并发原语豁免）：并行 parse。`parse_one` 是纯函数
 # （读 + blake3 + UTF-8 + parse_doc + properties::parse，ParsedDoc/Frontmatter 全 owned、
 # Send + Sync），写入仍串行（单 SQLite 连接）。20k 建索引 72.39s → 目标 20-30s。
