@@ -227,14 +227,17 @@ pub fn execute_request(
     state: &AppState,
     request: CommandRequest,
 ) -> Result<CommandResult, IpcError> {
-    execute_request_with(state, request, None)
+    execute_request_with(state, request, None, None)
 }
 
 /// M6-7：带取消令牌的同步执行体；宿主异步包装把长任务令牌传到这里。
+/// `run_id` 是本次运行的生效标识（调用方提供或宿主生成），长任务发出的
+/// `index.*` / `export.*` 事件带它，订阅方据此过滤并发运行。
 pub fn execute_request_with(
     state: &AppState,
     request: CommandRequest,
     cancel: Option<&CancelToken>,
+    run_id: Option<&str>,
 ) -> Result<CommandResult, IpcError> {
     let context = request.context.unwrap_or(Value::Null);
     let Some(desc) = commands::registry().iter().find(|d| d.id == request.id) else {
@@ -324,11 +327,13 @@ pub fn execute_request_with(
 
     let value = match action {
         LongAction::IndexRebuild(index, root, sink) => {
-            let status = iris_core::session::rebuild_index_with(&index, &root, sink, cancel)?;
+            let status =
+                iris_core::session::rebuild_index_with(&index, &root, sink, cancel, run_id)?;
             serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))?
         }
         LongAction::IndexVerify(index, root, sink) => {
-            let status = iris_core::session::verify_index_with(&index, &root, sink, cancel)?;
+            let status =
+                iris_core::session::verify_index_with(&index, &root, sink, cancel, run_id)?;
             serde_json::to_value(&status).map_err(|e| CoreError::Internal(e.to_string()))?
         }
         LongAction::Export { root, sink, args } => {
@@ -342,6 +347,7 @@ pub fn execute_request_with(
                 args.assets,
                 args.numbering,
                 cancel,
+                run_id,
             )?;
             serde_json::json!({ "path": path, "format": format })
         }
@@ -350,7 +356,7 @@ pub fn execute_request_with(
             let reconciled = pending.reconcile(cancel)?;
             let (info, retired2) = {
                 let mut session = iris_core::coord::lock_session(&state.session)?;
-                let info = pending.commit(&mut session, reconciled, cancel)?;
+                let info = pending.commit(&mut session, reconciled, cancel, run_id)?;
                 (info, session.take_retired_watchers())
             };
             drop(retired2);
@@ -375,6 +381,62 @@ pub fn read_doc_request(state: &AppState, rel_path: &str) -> Result<DocContent, 
     Ok(iris_core::vault::read_doc(&root, rel_path)?)
 }
 
+/// 一次已登记的长任务运行：令牌 + 生效 runId + 计时线程的结束信号。
+#[derive(Debug)]
+struct PreparedRun {
+    run_id: String,
+    token: CancelToken,
+    /// 计时线程用通道做可唤醒等待；任务结束 drop sender 后立刻退出。
+    _done_tx: std::sync::mpsc::Sender<()>,
+}
+
+/// 登记一次长任务运行（M6-7D）。
+///
+/// 没有预算的普通命令不登记，返回 `Ok(None)`。**重复 runId 显式拒绝**（`INVALID_PARAMS`）
+/// ——旧实现登记失败后静默降级为不可取消执行，取消入口失灵且无人察觉。
+fn prepare_run(
+    state: &AppState,
+    request: &CommandRequest,
+) -> Result<Option<PreparedRun>, IpcError> {
+    let Some((desc, budget)) = commands::registry()
+        .iter()
+        .find(|d| d.id == request.id)
+        .and_then(|d| execution_budget_ms(&d.id).map(|b| (d, b)))
+    else {
+        return Ok(None);
+    };
+    let run_id = request.run_id.clone().unwrap_or_else(auto_run_id);
+    let token = CancelToken::new();
+    let cancelable = desc.long_running && desc.cancelable;
+    if !state.runs.register(
+        &run_id,
+        ActiveRun {
+            token: token.clone(),
+            cancelable,
+        },
+    ) {
+        return Err(IpcError::from(CoreError::InvalidParams));
+    }
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let timer_token = token.clone();
+    std::thread::Builder::new()
+        .name("iris-run-deadline".into())
+        .spawn(move || {
+            if done_rx
+                .recv_timeout(std::time::Duration::from_millis(budget))
+                .is_err()
+            {
+                timer_token.timeout();
+            }
+        })
+        .ok();
+    Ok(Some(PreparedRun {
+        run_id,
+        token,
+        _done_tx: done_tx,
+    }))
+}
+
 /// 唯一写命令：在阻塞线程执行，fsync 不占用 IPC 主线程。
 #[tauri::command]
 pub async fn command_execute(
@@ -382,46 +444,22 @@ pub async fn command_execute(
     request: CommandRequest,
 ) -> Result<CommandResult, IpcError> {
     let state = (*state).clone();
-    let desc = commands::registry().iter().find(|d| d.id == request.id);
-    let run = desc.and_then(|d| {
-        let budget = execution_budget_ms(&d.id)?;
-        let run_id = request.run_id.clone().unwrap_or_else(auto_run_id);
-        let token = CancelToken::new();
-        let cancelable = d.long_running && d.cancelable;
-        if !state.runs.register(
-            &run_id,
-            ActiveRun {
-                token: token.clone(),
-                cancelable,
-            },
-        ) {
-            return None;
-        }
-        // 计时线程用通道做可唤醒等待；任务结束 drop sender 后立刻退出。
-        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-        let timer_token = token.clone();
-        std::thread::Builder::new()
-            .name("iris-run-deadline".into())
-            .spawn(move || {
-                if done_rx
-                    .recv_timeout(std::time::Duration::from_millis(budget))
-                    .is_err()
-                {
-                    timer_token.timeout();
-                }
-            })
-            .ok();
-        Some((run_id, token, done_tx))
-    });
-    let worker_token = run.as_ref().map(|(_, token, _)| token.clone());
+    let run = prepare_run(&state, &request)?;
+    let worker_token = run.as_ref().map(|r| r.token.clone());
+    let worker_run_id = run.as_ref().map(|r| r.run_id.clone());
     let state_for_worker = state.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        execute_request_with(&state_for_worker, request, worker_token.as_ref())
+        execute_request_with(
+            &state_for_worker,
+            request,
+            worker_token.as_ref(),
+            worker_run_id.as_deref(),
+        )
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?;
-    if let Some((run_id, _, _done_tx)) = run {
-        state.runs.finish(&run_id);
+    if let Some(run) = run {
+        state.runs.finish(&run.run_id);
     }
     result
 }
@@ -1067,17 +1105,29 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
     let mut session = iris_core::coord::lock_session_ignoring_poison(&state.session);
     session.attach_sink(std::sync::Arc::new(move |ev: KernelEvent| {
         let (name, payload) = match &ev {
-            KernelEvent::IndexProgress { done, total } => (
+            KernelEvent::IndexProgress {
+                done,
+                total,
+                run_id,
+            } => (
                 "index.progress",
-                serde_json::json!({ "done": done, "total": total }),
+                serde_json::json!({ "done": done, "total": total, "runId": run_id }),
             ),
-            KernelEvent::IndexReady { docs, blocks } => (
+            KernelEvent::IndexReady {
+                docs,
+                blocks,
+                run_id,
+            } => (
                 "index.ready",
-                serde_json::json!({ "docs": docs, "blocks": blocks }),
+                serde_json::json!({ "docs": docs, "blocks": blocks, "runId": run_id }),
             ),
-            KernelEvent::IndexError { rel_path, message } => (
+            KernelEvent::IndexError {
+                rel_path,
+                message,
+                run_id,
+            } => (
                 "index.error",
-                serde_json::json!({ "relPath": rel_path, "message": message }),
+                serde_json::json!({ "relPath": rel_path, "message": message, "runId": run_id }),
             ),
             KernelEvent::DocChanged { rel_path, change } => (
                 "doc.changed",
@@ -1087,13 +1137,17 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
                 ("links.changed", serde_json::json!({ "relPath": rel_path }))
             }
             KernelEvent::DocsChanged => ("docs.changed", serde_json::json!({})),
-            KernelEvent::ExportProgress { phase, pct } => (
+            KernelEvent::ExportProgress { phase, pct, run_id } => (
                 "export.progress",
-                serde_json::json!({ "phase": phase, "pct": pct }),
+                serde_json::json!({ "phase": phase, "pct": pct, "runId": run_id }),
             ),
-            KernelEvent::ExportDone { path, format } => (
+            KernelEvent::ExportDone {
+                path,
+                format,
+                run_id,
+            } => (
                 "export.done",
-                serde_json::json!({ "path": path, "format": format }),
+                serde_json::json!({ "path": path, "format": format, "runId": run_id }),
             ),
         };
         // Tauri 事件名不允许点号；传输层用单一合法事件，逻辑名保留在载荷内。
@@ -1108,11 +1162,12 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
 mod tests {
     use super::{
         AppState, CommandCancelResult, CommandRequest, CommandResult, IpcError, execute_request,
-        execute_request_with, read_doc_request,
+        execute_request_with, prepare_run, read_doc_request,
     };
     use iris_core::error::CoreError;
     use iris_core::model::{Capability, PluginDenyReason};
     use iris_core::run::CancelToken;
+    use serde_json::Value;
     use std::sync::Arc;
     use ts_rs::TS;
 
@@ -1374,7 +1429,7 @@ mod tests {
         let token2 = token.clone();
         let request = open_vault_request(&new_root);
         let opener =
-            std::thread::spawn(move || execute_request_with(&state2, request, Some(&token2)));
+            std::thread::spawn(move || execute_request_with(&state2, request, Some(&token2), None));
 
         // 等候选索引文件出现：命令已过锁内阶段，候选正在锁外构建 / 对账。
         let index_db = new_root.join(".iris").join("index.sqlite3");
@@ -1406,6 +1461,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&new_root);
     }
 
+    /// M6-7D：重复 runId 被显式拒绝（不再静默降级为不可取消执行）；无预算命令不登记。
+    #[test]
+    fn duplicate_run_id_is_rejected() {
+        let state = AppState::default();
+        let request = CommandRequest {
+            id: "index.rebuild".into(),
+            params: Value::Null,
+            context: None,
+            run_id: Some("dup-run".into()),
+        };
+        let first = prepare_run(&state, &request).unwrap();
+        assert!(first.is_some(), "首次登记应成功");
+        let err = prepare_run(&state, &request).unwrap_err();
+        assert_eq!(err.code, "INVALID_PARAMS");
+        // 登记被拒绝时不得留下可取消的运行
+        assert!(state.runs.cancel("dup-run").accepted);
+        drop(first);
+        let plain = CommandRequest {
+            id: "doc.create".into(),
+            params: Value::Null,
+            context: None,
+            run_id: Some("dup-run".into()),
+        };
+        assert!(
+            prepare_run(&state, &plain).unwrap().is_none(),
+            "无预算的普通命令不登记运行"
+        );
+    }
+
     /// M6-7C：已取消的运行不得构建候选——旧库原封不动，新库从未安装。
     #[test]
     fn open_vault_cancel_before_candidate_keeps_previous_vault() {
@@ -1415,8 +1499,8 @@ mod tests {
         execute_request(&state, open_vault_request(&old_root)).unwrap();
         let token = CancelToken::new();
         token.cancel();
-        let err =
-            execute_request_with(&state, open_vault_request(&new_root), Some(&token)).unwrap_err();
+        let err = execute_request_with(&state, open_vault_request(&new_root), Some(&token), None)
+            .unwrap_err();
         assert_eq!(err.code, "CANCELLED");
         let session = state.session.lock().unwrap();
         assert_eq!(session.vault().unwrap().root(), old_root.as_path());

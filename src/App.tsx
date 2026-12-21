@@ -93,6 +93,7 @@ import {
   blockAt,
   blockGet,
   blockGetById,
+  cancelCommand,
   docList,
   docSaveExecutor,
   executeCommand,
@@ -105,6 +106,7 @@ import {
   listCommands,
   missingAssets,
   moveDoc,
+  newRunId,
   outline,
   readDoc,
   renameDoc,
@@ -2444,6 +2446,82 @@ export default function App() {
     if (testRef.current?.hook) void testMarker("settings_changed", next);
   }, [setToast]);
 
+  // M6-7D：index.rebuild / index.verify 走「确认 → 进度 → 取消」的可取消长任务路径。
+  const [longTask, setLongTask] = useState<{
+    id: "index.rebuild" | "index.verify";
+    label: string;
+    runId: string;
+    done: number;
+    total: number;
+    cancelling: boolean;
+  } | null>(null);
+
+  // 进度按 runId 过滤：只有本次运行的 index.progress 驱动这条进度条。
+  useEffect(() => {
+    const runId = longTask?.runId;
+    if (!runId) return;
+    const un = listenKernel<{ done: number; total: number }>(
+      "index.progress",
+      (payload) => {
+        setLongTask((prev) =>
+          prev && prev.runId === runId
+            ? { ...prev, done: payload.done, total: payload.total }
+            : prev,
+        );
+      },
+      { runId },
+    );
+    let cancelled = false;
+    void un.then((dispose) => {
+      if (cancelled) dispose();
+    });
+    return () => {
+      cancelled = true;
+      void un.then((dispose) => dispose());
+    };
+  }, [longTask?.runId]);
+
+  const startIndexTask = useCallback(
+    async (id: "index.rebuild" | "index.verify", label: string) => {
+      const runId = newRunId();
+      setLongTask({ id, label, runId, done: 0, total: 0, cancelling: false });
+      try {
+        const context = buildCommandContext(
+          selected,
+          docSession.ref.current?.coordinator?.isDirty() ?? false,
+        );
+        const value = (await executeCommand(id, null, context, runId)) as
+          | { docs?: number; blocks?: number }
+          | null;
+        setToast(`${label}完成：${value?.docs ?? 0} 篇文档`);
+        refreshIndexRef.current();
+      } catch (e: unknown) {
+        const code = (e as { code?: string } | null)?.code;
+        if (code === "CANCELLED") {
+          setToast(`${label}已取消，索引未改动`);
+        } else if (code === "TIMED_OUT") {
+          setToast(`${label}超时（超过 600 秒预算），索引未改动`, "error");
+        } else {
+          setToast(errorText(e), "error");
+        }
+      } finally {
+        setLongTask((prev) => (prev && prev.runId === runId ? null : prev));
+      }
+    },
+    [selected, setToast],
+  );
+
+  const cancelLongTask = useCallback(async () => {
+    if (!longTask || longTask.cancelling) return;
+    setLongTask((prev) => (prev ? { ...prev, cancelling: true } : prev));
+    try {
+      const result = await cancelCommand(longTask.runId);
+      if (!result.accepted) setToast("无法取消：任务已进入提交或已完成");
+    } catch {
+      setLongTask((prev) => (prev ? { ...prev, cancelling: false } : prev));
+    }
+  }, [longTask, setToast]);
+
   const runCommand = async (id: string) => {
     setPaletteOpen(false);
     if (id === "app.openVault") return void openVault();
@@ -2466,14 +2544,16 @@ export default function App() {
     }
     if (id === "doc.create") return void createDoc();
     if (id === "index.rebuild" || id === "index.verify") {
-      // v0.10.2：这两条参数为空，兜底分支会**直接执行**全库重索引/校验——没有确认、
-      // 没有进度、没有其它入口。重建期间保存与检索会变慢，必须先问一次。
+      // 重建 / 校验期间保存与检索会变慢，必须先问一次；确认后走可取消的长任务路径
+      // （M6-7D：进度条 + 取消入口，不再由兜底分支裸调命令）。
       const what = id === "index.rebuild" ? "全量重建索引" : "全量校验索引与文件一致";
       const ok = await dialogConfirm(
         `${what}？期间保存与检索会变慢；文件本身不会被修改。`,
         { title: "Iris", okLabel: "继续", cancelLabel: "取消" },
       );
       if (!ok) return;
+      await startIndexTask(id, what);
+      return;
     }
     /*
      * v0.11.19（ADR-0038）：`app.openSettings` / `doc.save` / `doc.rename` / `doc.move` /
@@ -3032,6 +3112,26 @@ export default function App() {
         }}
         onTogglePanel={() => void toggleBacklinks()}
       />
+      {navLock === "opening" && (
+        <div className={styles.indexingBar} role="status">
+          正在打开文件夹并建立索引…
+        </div>
+      )}
+      {longTask && (
+        <div className={styles.indexingBar} role="status">
+          <span>
+            {longTask.label}
+            {longTask.total > 0 ? `：${longTask.done}/${longTask.total}` : "…"}
+          </span>
+          <button
+            type="button"
+            onClick={() => void cancelLongTask()}
+            disabled={longTask.cancelling}
+          >
+            {longTask.cancelling ? "正在取消…" : "取消"}
+          </button>
+        </div>
+      )}
       <div className={styles.main}>
         <aside
           id="file-sidebar"
@@ -3168,11 +3268,6 @@ export default function App() {
                     <button type="button" onClick={() => void closeTab(selected)}>
                       关闭文档
                     </button>
-                  </div>
-                )}
-                {navLock === "opening" && (
-                  <div className={styles.indexingBar} role="status">
-                    正在打开文件夹并建立索引…
                   </div>
                 )}
                 {selectedIsView && viewSourceMode && (

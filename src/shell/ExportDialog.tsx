@@ -1,8 +1,8 @@
 // M3 S6 导出浮层（屏 10）：格式/目标 → 进度 → 完成/失败。
 //
-// 取消语义（commands.md M3 冻结）：v0.5.0 不承诺中途取消——「取消」= 关闭浮层、
-// 任务继续，结果以 export.done 为准。失败态必须给可执行修复指引（spec §2.8，
-// 不静默降级）；mermaid 渲染失败同样显式报错，不落空图。
+// 取消语义（M6-7 起）：「取消」真的终止 Pandoc / Typst——内核 kill 子进程、清临时文件，
+// 原调用以 CANCELLED 返回；超时以 TIMED_OUT 返回。进度事件按 runId 过滤，并发导出互不串线。
+// 失败态必须给可执行修复指引（spec §2.8，不静默降级）；mermaid 渲染失败同样显式报错，不落空图。
 // 视觉语言按屏 10 评审结论：--overlay 遮罩（无模糊）+ 纸白浮层（发丝描边、
 // 无阴影）；格式选中 = 朱砂侧线 + 淡朱砂底；焦点环 --focus-outline。
 //
@@ -102,6 +102,14 @@ function failInfoOf(e: unknown): FailInfo {
           "若仍失败，重新安装 Iris 以恢复随包组件。",
         detail,
       };
+    case "TIMED_OUT":
+      return {
+        title: "导出超时",
+        guidance:
+          "导出超过 300 秒预算，已中止且未写入目标文件。" +
+          "可减少插图 / 缩小文档后重试，或改用 docx 格式。",
+        detail,
+      };
     case "SAVE_FAILED":
       return {
         title: "保存未完成",
@@ -185,9 +193,10 @@ export function ExportDialog({
   /** 已上报的进度阶段（按 phase 去重，不是「只报首个」）。 */
   const markedPhasesRef = useRef<Set<string>>(new Set());
 
-  // 进度事件：只在打开期间订阅（取消=关浮层后不再更新界面，任务继续）
+  // 进度事件：只在本次运行期间订阅，并按 runId 过滤（M6-7D）——并发导出互不串线；
+  // 关浮层即退订，任务继续但不再驱动界面。
   useEffect(() => {
-    if (!open) return;
+    if (!open || !runId) return;
     const un = listenKernel<{ phase: string; pct: number }>(
       "export.progress",
       (payload) => {
@@ -199,6 +208,7 @@ export function ExportDialog({
         setPhaseText(PHASE_LABELS[payload.phase] ?? payload.phase);
         setPct(payload.pct);
       },
+      { runId },
     );
     let cancelled = false;
     void un.then((dispose) => {
@@ -210,7 +220,7 @@ export function ExportDialog({
     };
     // onMarker 稳定引用（App 侧每次渲染重建会重订阅；忽略以保持订阅稳定）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, runId]);
 
   useEffect(() => {
     if (open) {
@@ -255,6 +265,7 @@ export function ExportDialog({
   const runExport = async () => {
     if (!docPath || dest === "") return;
     const seq = ++runSeqRef.current;
+    markedPhasesRef.current = new Set();
     setFail(null);
     setCancelling(false);
     setRunId(null);

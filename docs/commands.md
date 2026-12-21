@@ -130,14 +130,14 @@ review_when: 命令或事件增删改时
 
 | 事件 | 载荷 | 说明 |
 |---|---|---|
-| `index.ready` | docs, blocks | 索引可用（首建 / 重建 / 全量对账完成） |
-| `index.progress` | done, total | 索引进度 |
+| `index.ready` | docs, blocks, runId | 索引可用（首建 / 重建 / 全量对账完成）；`runId` 为发起该运行的标识，watcher 等非命令来源为 `null` |
+| `index.progress` | done, total, runId | 索引进度；`runId` 语义同 `index.ready` |
 | `doc.changed` | relPath, change | change = modified / created / deleted。**始终逐文件发**——外壳的外部修改/冲突检测依赖 `relPath`，合并会漏掉对活动文档的检测 |
 | `docs.changed` | — | 文档集合可能变化（目录移动/删除、need_rescan、**批量变更**）；订阅者回查 `doc_list`。同一批次 ≥2 个文件变更时内核在批次末尾**追加一次**，供外壳做一次批量刷新 |
-| `index.error` | relPath, message | 单文件解析/索引失败；relPath 可为空表示全局索引不可用 |
+| `index.error` | relPath, message, runId | 单文件解析/索引失败；relPath 可为空表示全局索引不可用；`runId` 语义同 `index.ready` |
 | `links.changed` | relPath | 链接 / 反链失效（M1a）；空字符串表示全库失效（目录移动 / need_rescan / 重建）。**同一批次内合并为一次**：≥2 个来源时只发一次 `relPath: ""`（v0.4.1，防事件风暴） |
-| `export.progress` | phase, pct | 导出进度（M3） |
-| `export.done` | path, format | 导出完成（M3） |
+| `export.progress` | phase, pct, runId | 导出进度（M3）；`runId` 用于并发导出互不串线 |
+| `export.done` | path, format, runId | 导出完成（M3）；`runId` 同 `export.progress` |
 
 ## 命令细节
 
@@ -297,8 +297,10 @@ review_when: 命令或事件增删改时
 
 ### 事件载荷
 
-- `export.progress`：`{phase: "prepare"|"filter"|"pandoc"|"typst"|"write", pct: number}`（pct 0–100 单调；phase 语义随实现可缺省阶段，不得回退）。`render` 不在内核发射（mermaid 预渲染在外壳侧）。
-- `export.done`：`{path, format: "docx"|"pdf"|"typst"}`。失败不发 `export.done`，以命令错误返回为准。
+- `export.progress`：`{phase: "prepare"|"filter"|"pandoc"|"typst"|"write", pct: number, runId: string|null}`（pct 0–100 单调；phase 语义随实现可缺省阶段，不得回退）。`render` 不在内核发射（mermaid 预渲染在外壳侧）。
+- `export.done`：`{path, format: "docx"|"pdf"|"typst", runId: string|null}`。失败不发 `export.done`，以命令错误返回为准。
+- `runId`（M6-7D）：`index.progress` / `index.ready` / `index.error` / `export.progress` / `export.done` 五个事件都带它，取值是发起该次运行的标识（调用方在 `CommandRequest.runId` 给出，或宿主生成）；订阅方按它过滤并发运行。watcher、保存后重索引等**非命令来源**为 `null`。重复 `runId` 由 IPC 以 `INVALID_PARAMS` 显式拒绝（不得静默降级为不可取消执行）。
+- 长任务的终态：取消以命令错误 `CANCELLED` 返回、超时以 `TIMED_OUT` 返回；`command_cancel` 受理（`accepted: true`）不等于已停住，原调用仍以这两个终态之一或更早的成功为准。
 - 不设 `properties.changed`：`property.set` 为自写，面板用返回值刷新；链接 / 文档集合变化沿用 `doc.changed` / `docs.changed` / `links.changed`。
 - 不设 `view.changed`：设置变更即时生效（prefs 本地）；视图 / 表格在文档切换、`doc.changed`、编辑写回后由宿主重查 `view_query`。
 

@@ -252,11 +252,12 @@ impl PendingVault {
         session: &mut Session,
         reconciled: Option<IndexStatus>,
         cancel: Option<&crate::run::CancelToken>,
+        run_id: Option<&str>,
     ) -> Result<VaultInfo, CoreError> {
         if let Some(token) = cancel {
             token.begin_commit()?;
         }
-        let outcome = self.install(session, reconciled);
+        let outcome = self.install(session, reconciled, run_id);
         if let Some(token) = cancel {
             match &outcome {
                 Ok(_) => token.commit_done(),
@@ -270,6 +271,7 @@ impl PendingVault {
         &mut self,
         session: &mut Session,
         reconciled: Option<IndexStatus>,
+        run_id: Option<&str>,
     ) -> Result<VaultInfo, CoreError> {
         if session.open_epoch != self.epoch {
             return Err(CoreError::Unavailable);
@@ -294,16 +296,19 @@ impl PendingVault {
         session.read_only_reason = self.read_only_reason.take();
         self.gate.open(session.sink());
         let sink = session.sink();
+        let event_run_id = run_id.map(str::to_string);
         match reconciled {
             Some(status) => sink(KernelEvent::IndexReady {
                 docs: status.docs,
                 blocks: status.blocks,
+                run_id: event_run_id,
             }),
             None => {
                 if let Some(reason) = session.index_unavailable_reason.clone() {
                     sink(KernelEvent::IndexError {
                         rel_path: String::new(),
                         message: reason,
+                        run_id: event_run_id,
                     });
                 }
             }
@@ -352,7 +357,7 @@ impl Session {
         let epoch = self.begin_open();
         let mut pending = PendingVault::prepare(root, epoch, None)?;
         let reconciled = pending.reconcile(None)?;
-        let info = pending.commit(self, reconciled, None)?;
+        let info = pending.commit(self, reconciled, None, None)?;
         let retired = self.take_retired_watchers();
         drop(retired);
         Ok(info)
@@ -485,7 +490,9 @@ impl Session {
         assets: Vec<crate::export::ExportAsset>,
         numbering: bool,
     ) -> Result<(String, String), CoreError> {
-        Self::export_doc_with_cancel(root, sink, rel_path, dest, format, assets, numbering, None)
+        Self::export_doc_with_cancel(
+            root, sink, rel_path, dest, format, assets, numbering, None, None,
+        )
     }
 
     /// M6-7：带取消令牌的导出版本。令牌只在真正提交目标文件前抢占终态。
@@ -499,6 +506,7 @@ impl Session {
         assets: Vec<crate::export::ExportAsset>,
         numbering: bool,
         cancel: Option<&crate::run::CancelToken>,
+        run_id: Option<&str>,
     ) -> Result<(String, String), CoreError> {
         if !matches!(format, "docx" | "pdf" | "typst") {
             return Err(CoreError::InvalidParams);
@@ -534,14 +542,17 @@ impl Session {
                 )));
             }
         }
+        let event_run_id = run_id.map(str::to_string);
         sink(KernelEvent::ExportProgress {
             phase: "prepare".into(),
             pct: 10,
+            run_id: event_run_id.clone(),
         });
         let mut progress = |phase: &str, pct: u8| {
             sink(KernelEvent::ExportProgress {
                 phase: phase.to_string(),
                 pct,
+                run_id: event_run_id.clone(),
             });
         };
         let job = crate::export::ExportJob {
@@ -573,11 +584,13 @@ impl Session {
         sink(KernelEvent::ExportProgress {
             phase: "write".into(),
             pct: 100,
+            run_id: event_run_id.clone(),
         });
         let path = dest_path.to_string_lossy().to_string();
         sink(KernelEvent::ExportDone {
             path: path.clone(),
             format: format.to_string(),
+            run_id: event_run_id,
         });
         Ok((path, format.to_string()))
     }
@@ -769,11 +782,13 @@ impl Session {
                     message: format!(
                         "文档已删除，但索引行未移除（索引锁损坏：{e}）；下一次对账会补上"
                     ),
+                    run_id: None,
                 }),
             },
             Err(e) => self.sink()(KernelEvent::IndexError {
                 rel_path: path.to_string(),
                 message: format!("文档已删除，但索引行未移除（{e}）；下一次对账会补上"),
+                run_id: None,
             }),
         }
         Ok(())
@@ -880,6 +895,7 @@ impl Session {
                 Err(e) => self.sink()(KernelEvent::IndexError {
                     rel_path: path.to_string(),
                     message: format!("改链已落盘，但旧路径索引行未移除（索引锁损坏：{e}）"),
+                    run_id: None,
                 }),
             }
         }
@@ -911,6 +927,7 @@ impl Session {
                         self.sink()(KernelEvent::IndexError {
                             rel_path: new_path.to_string(),
                             message,
+                            run_id: None,
                         });
                     }
                     for rel in outcome.links_changed {
@@ -920,6 +937,7 @@ impl Session {
                 Err(()) => self.sink()(KernelEvent::IndexError {
                     rel_path: new_path.to_string(),
                     message: "重命名已落盘，但索引更新失败（索引锁损坏或索引不可用）".into(),
+                    run_id: None,
                 }),
             }
         }
@@ -1071,11 +1089,13 @@ impl Session {
                     Err(e) => self.sink()(KernelEvent::IndexError {
                         rel_path: target_nfc.to_string(),
                         message: format!("改链候选的索引补充失败（{e}）"),
+                        run_id: None,
                     }),
                 },
                 Err(e) => self.sink()(KernelEvent::IndexError {
                     rel_path: target_nfc.to_string(),
                     message: format!("改链候选的索引补充失败（索引锁损坏：{e}）"),
+                    run_id: None,
                 }),
             }
         }
@@ -1175,6 +1195,7 @@ impl Session {
                     sink(KernelEvent::IndexError {
                         rel_path: rel_path.to_string(),
                         message: format!("索引锁损坏：{e}"),
+                        run_id: None,
                     });
                     return;
                 }
@@ -1187,6 +1208,7 @@ impl Session {
                     sink(KernelEvent::IndexError {
                         rel_path: rel_path.to_string(),
                         message,
+                        run_id: None,
                     });
                 }
                 // S3 强化：与 watcher 路径同口径合并——≥2 个受影响文档时发一条空 relPath，
@@ -1205,6 +1227,7 @@ impl Session {
                 sink(KernelEvent::IndexError {
                     rel_path: rel_path.to_string(),
                     message: format!("保存已落盘，但索引更新失败：{e}"),
+                    run_id: None,
                 });
             }
         }
@@ -1220,6 +1243,7 @@ impl Session {
             &self.vault()?.root_string(),
             self.sink(),
             None,
+            None,
         )
     }
 
@@ -1228,6 +1252,7 @@ impl Session {
             &self.index()?,
             &self.vault()?.root_string(),
             self.sink(),
+            None,
             None,
         )
     }
@@ -2126,6 +2151,7 @@ pub fn rebuild_index_with(
     root: &str,
     sink: EventSink,
     cancel: Option<&crate::run::CancelToken>,
+    run_id: Option<&str>,
 ) -> Result<IndexStatus, CoreError> {
     let root_path = Path::new(root);
     crate::index::checkpoint(cancel)?;
@@ -2135,7 +2161,11 @@ pub fn rebuild_index_with(
     for chunk in docs.chunks(BATCH_FILES) {
         let (done, total) = shadow.indexer_mut().rebuild_apply_chunk(root_path, chunk)?;
         if done.is_multiple_of(50) || done == total {
-            sink(KernelEvent::IndexProgress { done, total });
+            sink(KernelEvent::IndexProgress {
+                done,
+                total,
+                run_id: run_id.map(str::to_string),
+            });
         }
         crate::index::checkpoint(cancel)?;
     }
@@ -2148,6 +2178,7 @@ pub fn rebuild_index_with(
     sink(KernelEvent::IndexReady {
         docs: status.docs,
         blocks: status.blocks,
+        run_id: run_id.map(str::to_string),
     });
     sink(KernelEvent::LinksChanged {
         rel_path: String::new(),
@@ -2164,6 +2195,7 @@ pub fn verify_index_with(
     root: &str,
     sink: EventSink,
     cancel: Option<&crate::run::CancelToken>,
+    run_id: Option<&str>,
 ) -> Result<IndexStatus, CoreError> {
     let root_path = Path::new(root);
     crate::index::checkpoint(cancel)?;
@@ -2171,7 +2203,7 @@ pub fn verify_index_with(
         let live = index.lock()?;
         Indexer::open_shadow_from(root_path, &live)?
     };
-    let verified = crate::event::with_progress_forwarder(sink.clone(), |progress| {
+    let verified = crate::event::with_progress_forwarder(sink.clone(), run_id, |progress| {
         shadow
             .indexer_mut()
             .verify_hashes_with(root_path, progress, cancel)
@@ -2183,6 +2215,7 @@ pub fn verify_index_with(
     sink(KernelEvent::IndexReady {
         docs: status.docs,
         blocks: status.blocks,
+        run_id: run_id.map(str::to_string),
     });
     sink(KernelEvent::LinksChanged {
         rel_path: String::new(),
@@ -2844,7 +2877,9 @@ mod tests {
         );
         assert_eq!(session.vault().unwrap().root(), old_root.as_path());
 
-        let info = pending.commit(&mut session, reconciled, None).unwrap();
+        let info = pending
+            .commit(&mut session, reconciled, None, None)
+            .unwrap();
         assert_eq!(info.docs.len(), 3);
         assert_eq!(session.vault().unwrap().root(), new_root.as_path());
         assert!(session.vault().unwrap().read_doc("d0000.md").is_ok());
@@ -2884,7 +2919,7 @@ mod tests {
         let token = CancelToken::new();
         token.cancel();
         let err = pending
-            .commit(&mut session, reconciled, Some(&token))
+            .commit(&mut session, reconciled, Some(&token), None)
             .unwrap_err();
         assert_eq!(err.code(), "CANCELLED");
         assert_eq!(session.vault().unwrap().root(), old_root.as_path());
@@ -2913,7 +2948,7 @@ mod tests {
         let token = CancelToken::new();
         assert!(token.timeout());
         let err = pending
-            .commit(&mut session, reconciled, Some(&token))
+            .commit(&mut session, reconciled, Some(&token), None)
             .unwrap_err();
         assert_eq!(err.code(), "TIMED_OUT");
         assert_eq!(session.vault().unwrap().root(), old_root.as_path());
@@ -2935,7 +2970,7 @@ mod tests {
         let token = CancelToken::new();
         token.cancel();
         let err = pending
-            .commit(&mut session, reconciled, Some(&token))
+            .commit(&mut session, reconciled, Some(&token), None)
             .unwrap_err();
         assert_eq!(err.code(), "CANCELLED");
         assert!(!session.has_vault(), "首次开库取消后不得留下半成品 vault");
@@ -2956,7 +2991,9 @@ mod tests {
                 .unwrap();
         let reconciled = pending.reconcile(None).unwrap();
         let _newer = session.begin_open();
-        let err = pending.commit(&mut session, reconciled, None).unwrap_err();
+        let err = pending
+            .commit(&mut session, reconciled, None, None)
+            .unwrap_err();
         assert_eq!(err.code(), "UNAVAILABLE");
         assert_eq!(session.vault().unwrap().root(), old_root.as_path());
         drop(session);
@@ -2990,7 +3027,7 @@ mod tests {
                 flags2.lock().unwrap().push(index2.try_lock().is_ok());
             }
         });
-        let status = rebuild_index_with(&index, &root_str, sink, None).unwrap();
+        let status = rebuild_index_with(&index, &root_str, sink, None, None).unwrap();
         assert_eq!(status.docs, crate::index::BATCH_FILES + 5);
         let flags = flags.lock().unwrap().clone();
         assert!(!flags.is_empty(), "应收到 rebuild 进度事件");
@@ -3030,6 +3067,79 @@ mod tests {
         root
     }
 
+    /// M6-7D：事件带 runId 归属；取消一个运行不影响另一个。
+    #[test]
+    fn events_carry_run_id_and_cancel_is_per_run() {
+        use crate::run::CancelToken;
+        use crate::session::rebuild_index_with;
+        let root_a = vault_with_docs("runid-a", 120);
+        let root_b = vault_with_docs("runid-b", 40);
+        let mut session_a = Session::new();
+        session_a.open_vault(root_a.to_str().unwrap()).unwrap();
+        let (index_a, root_a_str, _sink_a) = session_a.long_op_parts().unwrap();
+        let mut session_b = Session::new();
+        session_b.open_vault(root_b.to_str().unwrap()).unwrap();
+        let (index_b, root_b_str, _sink_b) = session_b.long_op_parts().unwrap();
+
+        fn run_id_of(ev: &KernelEvent) -> Option<&str> {
+            match ev {
+                KernelEvent::IndexProgress { run_id, .. }
+                | KernelEvent::IndexReady { run_id, .. }
+                | KernelEvent::IndexError { run_id, .. } => run_id.as_deref(),
+                _ => None,
+            }
+        }
+
+        // A：进度一到就取消——A 必须在提交点前停下。
+        let seen_a: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_a2 = seen_a.clone();
+        let token_a = CancelToken::new();
+        let cancel_on_progress = token_a.clone();
+        let sink_a: crate::event::EventSink = Arc::new(move |ev| {
+            if matches!(ev, KernelEvent::IndexProgress { .. }) {
+                cancel_on_progress.cancel();
+            }
+            seen_a2.lock().unwrap().push(ev);
+        });
+        let err = rebuild_index_with(&index_a, &root_a_str, sink_a, Some(&token_a), Some("run-a"))
+            .unwrap_err();
+        assert_eq!(err.code(), "CANCELLED");
+
+        // B：不带令牌，照常跑完——A 的取消不影响它。
+        let seen_b: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_b2 = seen_b.clone();
+        let sink_b: crate::event::EventSink = Arc::new(move |ev| seen_b2.lock().unwrap().push(ev));
+        let status =
+            rebuild_index_with(&index_b, &root_b_str, sink_b, None, Some("run-b")).unwrap();
+        assert_eq!(status.docs, 40);
+
+        let evs_a = seen_a.lock().unwrap();
+        assert!(!evs_a.is_empty(), "A 应发出过进度事件");
+        assert!(
+            evs_a.iter().all(|e| run_id_of(e) != Some("run-b")),
+            "A 的事件里不得出现 B 的 runId"
+        );
+        assert!(
+            evs_a.iter().any(|e| run_id_of(e) == Some("run-a")),
+            "A 的事件应带 run-a"
+        );
+        let evs_b = seen_b.lock().unwrap();
+        assert!(
+            evs_b
+                .iter()
+                .filter(|e| matches!(
+                    e,
+                    KernelEvent::IndexProgress { .. } | KernelEvent::IndexReady { .. }
+                ))
+                .all(|e| run_id_of(e) == Some("run-b")),
+            "B 的进度 / 完成事件都应带 run-b"
+        );
+        drop(session_a);
+        drop(session_b);
+        let _ = fs::remove_dir_all(&root_a);
+        let _ = fs::remove_dir_all(&root_b);
+    }
+
     /// M6-7B：重建在提交点前被取消——现库不动、影子被清理、不发 IndexReady。
     #[test]
     fn rebuild_cancel_before_commit_keeps_live_index_and_drops_shadow() {
@@ -3056,7 +3166,7 @@ mod tests {
             }
             _ => {}
         });
-        let err = rebuild_index_with(&index, &root_str, sink, Some(&token)).unwrap_err();
+        let err = rebuild_index_with(&index, &root_str, sink, Some(&token), None).unwrap_err();
         assert_eq!(err.code(), "CANCELLED");
         assert!(
             !index.lock().unwrap().contains("d0000.md"),
@@ -3092,7 +3202,7 @@ mod tests {
             }
             _ => {}
         });
-        let err = rebuild_index_with(&index, &root_str, sink, Some(&token)).unwrap_err();
+        let err = rebuild_index_with(&index, &root_str, sink, Some(&token), None).unwrap_err();
         assert_eq!(err.code(), "TIMED_OUT");
         assert!(!index.lock().unwrap().contains("d0000.md"));
         assert!(!*ready.lock().unwrap());
@@ -3114,8 +3224,14 @@ mod tests {
 
         let token = CancelToken::new();
         assert!(token.timeout());
-        let err = verify_index_with(&index, &root_str, crate::event::null_sink(), Some(&token))
-            .unwrap_err();
+        let err = verify_index_with(
+            &index,
+            &root_str,
+            crate::event::null_sink(),
+            Some(&token),
+            None,
+        )
+        .unwrap_err();
         assert_eq!(err.code(), "TIMED_OUT");
         assert!(!index.lock().unwrap().contains("d0000.md"));
         assert!(shadow_leftovers(&root).is_empty());

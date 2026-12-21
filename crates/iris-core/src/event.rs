@@ -14,23 +14,27 @@ pub enum KernelEvent {
     IndexProgress {
         done: usize,
         total: usize,
+        /// M6-7D：发起该运行的 runId；watcher / 保存后重索引等非命令来源为 `None`。
+        run_id: Option<String>,
     },
     IndexReady {
         docs: usize,
         blocks: usize,
+        /// M6-7D：同 `IndexProgress::run_id`。
+        run_id: Option<String>,
     },
     IndexError {
         rel_path: String,
         message: String,
+        /// M6-7D：同 `IndexProgress::run_id`。
+        run_id: Option<String>,
     },
     DocChanged {
         rel_path: String,
         change: ChangeKind,
     },
     /// 链接/反链失效（S1）；rel_path 为来源或受影响目标，订阅者回查。
-    LinksChanged {
-        rel_path: String,
-    },
+    LinksChanged { rel_path: String },
     /// 文档集合可能变化（目录移动/删除、need_rescan）；订阅者回查 doc_list。
     DocsChanged,
     /// 导出进度（M3 S2；phase = prepare/filter/pandoc/typst/write，pct 0–100 单调）。
@@ -39,11 +43,15 @@ pub enum KernelEvent {
     ExportProgress {
         phase: String,
         pct: u8,
+        /// M6-7D：发起该导出的 runId；并发导出靠它互不串线。
+        run_id: Option<String>,
     },
     /// 导出完成（M3 S2）；失败不发本事件，以命令错误为准。
     ExportDone {
         path: String,
         format: String,
+        /// M6-7D：同 `ExportProgress::run_id`。
+        run_id: Option<String>,
     },
 }
 
@@ -70,14 +78,20 @@ pub fn null_sink() -> EventSink {
 /// 进度事件先于调用方随后发出的 `IndexReady`/`IndexError`。
 pub fn with_progress_forwarder<R>(
     sink: EventSink,
+    run_id: Option<&str>,
     run: impl FnOnce(&mut dyn FnMut(usize, usize)) -> R,
 ) -> R {
     let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
+    let owned_run_id = run_id.map(str::to_string);
     let handle = std::thread::Builder::new()
         .name("iris-progress".into())
         .spawn(move || {
             while let Ok((done, total)) = rx.recv() {
-                sink(KernelEvent::IndexProgress { done, total });
+                sink(KernelEvent::IndexProgress {
+                    done,
+                    total,
+                    run_id: owned_run_id.clone(),
+                });
             }
         })
         .ok();
@@ -155,6 +169,45 @@ mod tests {
         let log = SelfWriteLog::new();
         log.note("a.md", "h1");
         assert!(!log.consume_if_match("a.md", "h2"));
+    }
+
+    /// M6-7D：转发器按传入的 runId 发进度；watcher 等非命令来源传 `None`。
+    #[test]
+    fn progress_forwarder_carries_run_id() {
+        use super::{EventSink, with_progress_forwarder};
+        use std::sync::{Arc, Mutex};
+
+        type Seen = Vec<(usize, usize, Option<String>)>;
+
+        fn collect(run_id: Option<&str>) -> Seen {
+            let seen: Arc<Mutex<Seen>> = Arc::new(Mutex::new(Vec::new()));
+            let seen2 = seen.clone();
+            let sink: EventSink = Arc::new(move |ev| {
+                if let KernelEvent::IndexProgress {
+                    done,
+                    total,
+                    run_id,
+                } = ev
+                {
+                    seen2.lock().unwrap().push((done, total, run_id));
+                }
+            });
+            with_progress_forwarder(sink, run_id, |progress| {
+                progress(1, 2);
+                progress(2, 2);
+            });
+            seen.lock().unwrap().clone()
+        }
+
+        let scoped = collect(Some("run-a"));
+        assert_eq!(scoped.len(), 2);
+        assert!(
+            scoped
+                .iter()
+                .all(|(_, _, id)| id.as_deref() == Some("run-a"))
+        );
+        let watcher = collect(None);
+        assert!(watcher.iter().all(|(_, _, id)| id.is_none()));
     }
 
     #[test]

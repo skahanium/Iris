@@ -222,6 +222,7 @@ fn process_batch(
             sink(KernelEvent::IndexError {
                 rel_path: rel.to_string_lossy().to_string(),
                 message: "路径不是合法 UTF-8，已跳过".into(),
+                run_id: None,
             });
             continue;
         };
@@ -279,6 +280,7 @@ fn process_batch(
                             sink(KernelEvent::IndexError {
                                 rel_path: rel_str.clone(),
                                 message: format!("索引锁损坏：{e}"),
+                                run_id: None,
                             });
                             continue;
                         }
@@ -298,6 +300,7 @@ fn process_batch(
                             sink(KernelEvent::IndexError {
                                 rel_path: rel_str.clone(),
                                 message,
+                                run_id: None,
                             });
                         }
                         let change = if existed {
@@ -316,6 +319,7 @@ fn process_batch(
                         sink(KernelEvent::IndexError {
                             rel_path: rel_str,
                             message: e.to_string(),
+                            run_id: None,
                         });
                         continue;
                     }
@@ -355,6 +359,7 @@ fn process_batch(
                 sink(KernelEvent::IndexError {
                     rel_path: rel_str,
                     message: format!("无法读取元数据：{e}"),
+                    run_id: None,
                 });
             }
         }
@@ -381,7 +386,7 @@ fn process_batch(
     if any_reconcile {
         // v0.12.11 / B4：reconcile 仍在 index 锁内跑，但进度事件经转发线程 emit
         // （不再在持 index 锁时调 sink）。
-        let result = crate::event::with_progress_forwarder(sink.clone(), |progress| {
+        let result = crate::event::with_progress_forwarder(sink.clone(), None, |progress| {
             let mut idx = match index.lock() {
                 Ok(i) => i,
                 Err(e) => {
@@ -407,6 +412,7 @@ fn process_batch(
                 sink(KernelEvent::IndexReady {
                     docs: status.docs,
                     blocks: status.blocks,
+                    run_id: None,
                 });
                 sink(KernelEvent::DocsChanged);
                 // 目录移动/need_rescan 可能改变任意链接：全局失效，订阅者回查。
@@ -417,6 +423,7 @@ fn process_batch(
             Err(e) => sink(KernelEvent::IndexError {
                 rel_path: String::new(),
                 message: format!("全量对账失败：{e}"),
+                run_id: None,
             }),
         }
     }
