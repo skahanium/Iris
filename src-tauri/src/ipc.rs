@@ -449,12 +449,16 @@ pub async fn command_execute(
     let worker_run_id = run.as_ref().map(|r| r.run_id.clone());
     let state_for_worker = state.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        execute_request_with(
-            &state_for_worker,
-            request,
-            worker_token.as_ref(),
-            worker_run_id.as_deref(),
-        )
+        // 有预算的长任务带令牌与 runId；普通命令走同步入口（无令牌、无 runId）。
+        match worker_token.as_ref() {
+            Some(token) => execute_request_with(
+                &state_for_worker,
+                request,
+                Some(token),
+                worker_run_id.as_deref(),
+            ),
+            None => execute_request(&state_for_worker, request),
+        }
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?;
