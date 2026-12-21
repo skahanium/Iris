@@ -15,6 +15,7 @@ review_when: 命令或事件增删改时
 
 - ID 形如 `namespace.verbNoun`；核心用功能域（app / doc / folder / editor / view / export / search），插件命令必须以 `pluginId.` 为前缀。
 - 本表登记 ID、参数、作用、可见性与里程碑；返回、`when`、可取消性在实现时于代码中定义。
+- 长任务命令的取消与超时：`long_running` 命令按声明的预算超时（`export.*` 300s、`index.rebuild` / `index.verify` 600s）。调用方用 `runId` 关联一次运行，`command_cancel` 只取消自己发起的运行并返回 `{accepted, reason}`。取消或超时后原调用以 `CANCELLED` / `TIMED_OUT` 结束，或以更早的成功为准；已过提交点返回 `accepted: false`。取消与超时不留半截产物，也不改动现库。
 - 只读查询不强制走命令；事件只作失效信号，订阅者必须回查（spec §3.2 与 S3）。
 - 命令表分公共与内部两栏；插件只能调用公共命令。**可见性只约束插件通道，不约束宿主 UI**：宿主可列出并执行全部命令。
 - 参数类型严格：可选参数若存在但类型错误，返回 `INVALID_PARAMS`，不得静默视为缺省。写入类命令只接受文档路径（`.md`、非 `.iris`、非 dot 缓存目录）。
@@ -30,8 +31,8 @@ review_when: 命令或事件增删改时
 | `doc.openQuickly` | query? | 宿主 UI：请求打开统一搜索浮层（文档区），返回 `{action:"quickOpen",query?}`；候选来自 `doc_list` | 内部 | M0 |
 | `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
-| `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
-| `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制） | 内部 | v0.4.1 |
+| `index.rebuild` | — | 全量重建索引（影子库执行，成功后换入；可取消，预算 600s） | 内部 | M0 |
+| `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制；影子库执行，可取消，预算 600s） | 内部 | v0.4.1 |
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；八项：主题/字号/栏宽/章节编号/字体/强调色/段首缩进/关于） | 内部 | M2 |
 | `editor.toggleSource` | — | 切换源码模式（显示/隐藏块 ID 等语法标记；只改装饰，不改文档） | 公共 | M1a |
 | `editor.focusMode` | — | 专注模式（隐藏侧栏/右栏/状态栏，只留正文；宿主 UI 意图，返回 `{action:"toggleFocusMode"}`） | 公共 | M4 |
@@ -48,9 +49,9 @@ review_when: 命令或事件增删改时
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 S5 |
 | `view.state` | viewPath, columns?, sort?, clearSort?, collapse? | 写视图本地状态（列宽/排序/折叠，落 `.iris/view_state.json`） | 内部 | M2 S3 |
 | `property.set` | doc, key, value, expectedHash | 写回属性 | 内部 | M1b |
-| `export.docx` | doc, dest, assets?, numbering? | 导出 docx（assets 为 mermaid SVG 资源；`numbering` 见命令细节） | 公共 | M3 S2 |
+| `export.docx` | doc, dest, assets?, numbering? | 导出 docx（assets 为 mermaid SVG 资源；`numbering` 见命令细节；可取消，预算 300s） | 公共 | M3 S2 |
 | `export.pdf` | doc, dest, assets?, numbering? | 导出 PDF（同上） | 公共 | M3 S2 |
-| `export.typst` | doc, dest, assets?, numbering? | 导出 Typst 源（调试与黄金样例） | 内部 | M3 S2 |
+| `export.typst` | doc, dest, assets?, numbering? | 导出 Typst 源（调试与黄金样例；可取消，预算 300s） | 内部 | M3 S2 |
 | `table.mergeCells` | — | 合并表格组件中当前选中的连续单元格；产生合并时升格为 HTML table 块（spec §2.7，合并不丢） | 公共 | M3 |
 | `table.splitCell` | — | 拆分当前单元格的合并；全部合并拆除且可由 GFM 表达时降格回 GFM 表格 | 公共 | M3 |
 | `table.insertRowAbove` | — | 在当前行上方插入空行 | 公共 | M3 |
@@ -271,8 +272,8 @@ review_when: 命令或事件增删改时
 - 语义：导出输入永远是磁盘文本——调用方须先 `ensureSaved`（活动文档按 spec §3.1 处理）；管线与产物见 spec §2.8（docx = Pandoc；PDF = Pandoc→Typst 源→typst crate；`export.typst` 只产 Typst 源）。vault 与源文档零写入；图片与 mermaid SVG 全部物化到导出临时目录（Drop 清理），Pandoc 的 `--resource-path` 只指向该目录。
 - `assets` 口径：`key` 必须来自 `export_assets_get` 的返回（同一请求内配对）；`svg` 非 `<svg` 开头、含 mermaid 围栏但缺对应资源、或 SVG 无法被 typst / Pandoc 消费 → 一律 `EXPORT_FAILED` 显式失败，不落空图、不静默降级为代码块（spec §2.8）。
 - 返回：`{path, format: "docx"|"pdf"|"typst"}`（`path` = 规范化绝对路径）。
-- 错误：`INVALID_PARAMS`（含 `dest` 校验失败）、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失 / 版本不符、typst 编译依赖异常、本构建未启用 `export-pdf` 特性时的 `export.pdf`；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器 / 编译 / 资源渲染失败；携带结构化 detail）、`IO`（目标只读 / 写失败）。失败不产生半截产物（同目录临时文件 + rename）。
-- 进度与事件：执行中发射 `export.progress`（在真实阶段边界）；成功发射 `export.done`。导出为同步长任务，不承诺中途取消；浮层可关闭但任务继续，结果以 `export.done` 为准。
+- 错误：`INVALID_PARAMS`（含 `dest` 校验失败）、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失 / 版本不符、typst 编译依赖异常、本构建未启用 `export-pdf` 特性时的 `export.pdf`；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器 / 编译 / 资源渲染失败；携带结构化 detail）、`IO`（目标只读 / 写失败）、`CANCELLED`（调用方经 `command_cancel` 取消）、`TIMED_OUT`（预算 300s 到点）。失败不产生半截产物（同目录临时文件 + rename）；取消与超时同样不留半截产物，Pandoc 子进程被终止、导出临时目录被清理。
+- 进度与事件：执行中发射 `export.progress`（在真实阶段边界）；成功发射 `export.done`。导出为可取消长任务：调用方带 `runId` 发起，取消后原调用以 `CANCELLED` / `TIMED_OUT` 结束；浮层可关闭但任务继续，结果以 `export.done` 或命令返回为准。
 - 外壳消费：导出浮层经命令返回值 + 宿主回调（`onDone` / `onFail`）消费结果，两者都从 `runExport` 的闭包发出，浮层卸载后仍能调用；`export.done` 事件供其他消费者（插件）使用。失败经 `onFail` 显式提示（spec §2.8「失败必须显式」）。
 - `render` 阶段不发射：mermaid 预渲染在外壳侧（`collectExportAssets`）完成，不产生内核进度事件；外壳显示「渲染插图」文案但不伪造 `export.progress`（pct 不动）。
 - 入口：编辑区右缘悬浮导出按钮（活动文档）与文件行 ⋯ 菜单「导出…」→ 导出浮层（格式在浮层内选）；⌘K 命令面板不列导出条目（[ADR-0038](decisions.md)）。
