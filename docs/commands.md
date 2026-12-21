@@ -15,7 +15,7 @@ review_when: 命令或事件增删改时
 
 - ID 形如 `namespace.verbNoun`；核心用功能域（app / doc / folder / editor / view / export / search），插件命令必须以 `pluginId.` 为前缀。
 - 本表登记 ID、参数、作用、可见性与里程碑；返回、`when`、可取消性在实现时于代码中定义。
-- 长任务命令的取消与超时：`long_running` 命令按声明的预算超时（`export.*` 300s、`index.rebuild` / `index.verify` 600s）。调用方用 `runId` 关联一次运行，`command_cancel` 只取消自己发起的运行并返回 `{accepted, reason}`。取消或超时后原调用以 `CANCELLED` / `TIMED_OUT` 结束，或以更早的成功为准；已过提交点返回 `accepted: false`。取消与超时不留半截产物，也不改动现库。
+- 长任务命令的取消与超时：`long_running` 命令按声明的预算超时（`export.*` 与 `app.openVault` 300s、`index.rebuild` / `index.verify` 600s）。调用方用 `runId` 关联一次运行，`command_cancel` 只取消自己发起的运行并返回 `{accepted, reason}`。取消或超时后原调用以 `CANCELLED` / `TIMED_OUT` 结束，或以更早的成功为准；已过提交点返回 `accepted: false`。取消与超时不留半截产物，也不改动现库。
 - 只读查询不强制走命令；事件只作失效信号，订阅者必须回查（spec §3.2 与 S3）。
 - 命令表分公共与内部两栏；插件只能调用公共命令。**可见性只约束插件通道，不约束宿主 UI**：宿主可列出并执行全部命令。
 - 参数类型严格：可选参数若存在但类型错误，返回 `INVALID_PARAMS`，不得静默视为缺省。写入类命令只接受文档路径（`.md`、非 `.iris`、非 dot 缓存目录）。
@@ -24,7 +24,7 @@ review_when: 命令或事件增删改时
 
 | ID | 参数 | 作用 | 可见性 | 里程碑 |
 |---|---|---|---|---|
-| `app.openVault` | path | 打开文件夹为 vault | 内部 | M0 |
+| `app.openVault` | path | 打开文件夹为 vault（候选在锁外构建、提交点才安装；可取消，预算 300s） | 内部 | M0 |
 | `app.about` | — | 显示版本与构建信息 | 公共 | M0 |
 | `doc.create` | folder, name, content? | 新建文档 | 公共 | M0 |
 | `folder.create` | folder?, name | 在当前文件夹下新建单层文件夹；must-not-exist | 内部 | M1a |

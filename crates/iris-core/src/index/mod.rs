@@ -2779,6 +2779,18 @@ impl Indexer {
         self.reconcile_with_budget(root, docs, progress, VERIFY_BUDGET)
     }
 
+    /// 带取消检查点的开库对账（M6-7C）：预算与 `reconcile` 相同，额外在检测循环、批写入
+    /// 与消失行清理处检查取消 / 超时。
+    pub fn reconcile_with_cancel(
+        &mut self,
+        root: &Path,
+        docs: &[DocMeta],
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&CancelToken>,
+    ) -> Result<IndexStatus, CoreError> {
+        self.reconcile_with_budget_with(root, docs, progress, VERIFY_BUDGET, cancel)
+    }
+
     /// 带 hash 校验预算的对账（`budget` 为 `None` 时不校验）。
     pub fn reconcile_with_budget(
         &mut self,

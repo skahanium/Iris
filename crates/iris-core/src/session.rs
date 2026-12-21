@@ -4,7 +4,7 @@
 //! 事件经 `EventSink` 汇出（外壳桥接到 Tauri 事件）。
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
@@ -57,10 +57,273 @@ pub struct Session {
     sink: Option<EventSink>,
     /// dialect 只读模式原因（spec §2.7）：Some 时全部 vault 写命令拒绝
     read_only_reason: Option<String>,
+    /// 开库代数（M6-7C）：每次开库尝试 +1；候选提交时必须与当前代数一致。
+    open_epoch: u64,
 }
 
 /// 应用支持的方言版本（spec §2.7 `dialect` 字段；v0.5.0 = dialect 1）。
 pub const SUPPORTED_DIALECT: i64 = 1;
+
+/// 候选期事件闸门（M6-7C）：提交前丢弃候选库的事件，提交后转发到会话事件汇。
+///
+/// 候选监听器在提交点之前就在跑（消除「扫描完成 → 开始监听」的漏事件窗口），但它的事件
+/// 讲的是一个还没安装的库——闸门把它们丢掉，提交时再打开。
+#[derive(Clone, Default)]
+struct EventGate {
+    target: Arc<Mutex<Option<EventSink>>>,
+}
+
+impl EventGate {
+    fn sink(&self) -> EventSink {
+        let gate = self.clone();
+        Arc::new(move |ev: KernelEvent| {
+            let target = gate
+                .target
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            if let Some(sink) = target {
+                sink(ev);
+            }
+        })
+    }
+
+    fn open(&self, sink: EventSink) {
+        *self.target.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+    }
+}
+
+/// dialect 只读判定（spec §2.7 / M3 S1）：高于支持 → 只读打开 + 告警；低于支持 → 提示迁移。
+/// 返回 `Some(原因)` 即只读。纯函数：候选期算好，提交时才装进 session。
+fn dialect_read_only(root: &Path, info: &mut VaultInfo) -> Option<String> {
+    let registry = crate::properties::load_registry(root);
+    if registry.dialect_unparsed {
+        // fail-closed：dialect 键存在但无法解析 → 未知方言，按只读打开并告警
+        let reason =
+            "iris.yaml 的 dialect 无法解析（未知方言版本）：只读模式，修正 iris.yaml 后再写入"
+                .to_string();
+        info.warnings.push(crate::vault::ScanWarning {
+            kind: crate::vault::ScanWarningKind::Dialect,
+            path: "iris.yaml".to_string(),
+            message: reason.clone(),
+        });
+        return Some(reason);
+    }
+    if let Some(d) = registry.dialect {
+        if d > SUPPORTED_DIALECT {
+            let reason = format!(
+                "vault dialect {d} 高于应用支持 {SUPPORTED_DIALECT}：只读模式，升级 Iris 后再写入"
+            );
+            info.warnings.push(crate::vault::ScanWarning {
+                kind: crate::vault::ScanWarningKind::Dialect,
+                path: "iris.yaml".to_string(),
+                message: reason.clone(),
+            });
+            return Some(reason);
+        }
+        if d < SUPPORTED_DIALECT {
+            info.warnings.push(crate::vault::ScanWarning {
+                kind: crate::vault::ScanWarningKind::Dialect,
+                path: "iris.yaml".to_string(),
+                message: format!(
+                    "vault dialect {d} 低于应用支持 {SUPPORTED_DIALECT}，建议迁移；不自动改写"
+                ),
+            });
+        }
+    }
+    None
+}
+
+/// 开库候选（M6-7C）：候选 vault / 索引 / 监听器全部在 session 锁外构建，提交点前一个
+/// 字节都不进 session。
+///
+/// `Drop` 停候选监听器：取消、超时、失败都不留候选；旧库与首次开库的「无 vault」状态
+/// 都不受影响。
+pub struct PendingVault {
+    root: PathBuf,
+    epoch: u64,
+    vault: Option<VaultSession>,
+    info: Option<VaultInfo>,
+    index: Option<IndexHandle>,
+    unavailable_reason: Option<String>,
+    watcher: Option<WatcherHandle>,
+    self_writes: Option<Arc<SelfWriteLog>>,
+    gate: EventGate,
+    read_only_reason: Option<String>,
+    docs: Vec<DocMeta>,
+}
+
+impl PendingVault {
+    /// 构建候选（锁外）：校验 → 清临时文件 → 开索引 → 起监听 → 扫描。
+    ///
+    /// 监听先于扫描启动：扫描期间候选索引锁住排队事件，消除漏事件窗口；候选期事件走闸门，
+    /// 不进会话。
+    pub fn prepare(
+        root: &str,
+        epoch: u64,
+        cancel: Option<&crate::run::CancelToken>,
+    ) -> Result<Self, CoreError> {
+        crate::index::checkpoint(cancel)?;
+        crate::vault::validate_root(root)?;
+        // 崩溃恢复：由 session 统一清理 .iris/tmp/；索引不可用时也要执行。
+        crate::write::cleanup_temp_files(root);
+        let root_path = PathBuf::from(root);
+        let self_writes = SelfWriteLog::new();
+        let gate = EventGate::default();
+        let mut me = PendingVault {
+            root: root_path.clone(),
+            epoch,
+            vault: None,
+            info: None,
+            index: None,
+            unavailable_reason: None,
+            watcher: None,
+            self_writes: Some(self_writes.clone()),
+            gate,
+            read_only_reason: None,
+            docs: Vec::new(),
+        };
+        match Indexer::open(&root_path) {
+            Ok(indexer) => {
+                let arc = IndexHandle::from_indexer(indexer);
+                let watcher = crate::watcher::start(
+                    root_path.clone(),
+                    arc.clone(),
+                    self_writes,
+                    me.gate.sink(),
+                )?;
+                let (vault, mut info) = VaultSession::open(root)?;
+                crate::index::checkpoint(cancel)?;
+                me.read_only_reason = dialect_read_only(&root_path, &mut info);
+                me.docs = info.docs.clone();
+                me.index = Some(arc);
+                me.watcher = Some(watcher);
+                me.vault = Some(vault);
+                me.info = Some(info);
+            }
+            Err(e) if e.is_index_unavailable() => {
+                let (vault, mut info) = VaultSession::open(root)?;
+                me.read_only_reason = dialect_read_only(&root_path, &mut info);
+                me.unavailable_reason = Some(e.to_string());
+                me.docs = info.docs.clone();
+                me.vault = Some(vault);
+                me.info = Some(info);
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(me)
+    }
+
+    /// 候选对账（锁外，带取消检查点）。索引不可用时返回 `Ok(None)`。
+    ///
+    /// 取消 / 超时以 `Err` 返回——调用方必须丢弃候选、不得提交。其它失败按既有口径降级：
+    /// 索引是缓存，vault 照常打开。
+    pub fn reconcile(
+        &mut self,
+        cancel: Option<&crate::run::CancelToken>,
+    ) -> Result<Option<IndexStatus>, CoreError> {
+        let Some(index) = self.index.clone() else {
+            return Ok(None);
+        };
+        let outcome = {
+            let mut idx = index.lock()?;
+            idx.reconcile_with_cancel(&self.root, &self.docs, &mut |_, _| {}, cancel)
+        };
+        match outcome {
+            Ok(status) => Ok(Some(status)),
+            Err(e) if matches!(e, CoreError::RunCancelled | CoreError::RunTimedOut) => Err(e),
+            Err(e) => {
+                self.unavailable_reason = Some(e.to_string());
+                self.index = None;
+                if let Some(w) = self.watcher.take() {
+                    w.signal_stop();
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// 提交点（session 锁内）：`begin_commit` 做线性化点，然后安装候选。
+    ///
+    /// 代数不符（更新的开库已开始）时拒绝安装并返回 `UNAVAILABLE`；取消 / 超时在提交点
+    /// 之前已经赢得终态时返回 `CANCELLED` / `TIMED_OUT`，候选随 Drop 清理。
+    pub fn commit(
+        mut self,
+        session: &mut Session,
+        reconciled: Option<IndexStatus>,
+        cancel: Option<&crate::run::CancelToken>,
+    ) -> Result<VaultInfo, CoreError> {
+        if let Some(token) = cancel {
+            token.begin_commit()?;
+        }
+        let outcome = self.install(session, reconciled);
+        if let Some(token) = cancel {
+            match &outcome {
+                Ok(_) => token.commit_done(),
+                Err(_) => token.fail(),
+            }
+        }
+        outcome
+    }
+
+    fn install(
+        &mut self,
+        session: &mut Session,
+        reconciled: Option<IndexStatus>,
+    ) -> Result<VaultInfo, CoreError> {
+        if session.open_epoch != self.epoch {
+            return Err(CoreError::Unavailable);
+        }
+        let vault = self
+            .vault
+            .take()
+            .ok_or_else(|| CoreError::Internal("开库候选缺少 vault".into()))?;
+        let info = self
+            .info
+            .take()
+            .ok_or_else(|| CoreError::Internal("开库候选缺少扫描结果".into()))?;
+        if let Some(old) = session.watcher.take() {
+            old.signal_stop();
+            session.retired_watchers.push(old);
+        }
+        session.vault = Some(vault);
+        session.index = self.index.take();
+        session.index_unavailable_reason = self.unavailable_reason.take();
+        session.watcher = self.watcher.take();
+        session.self_writes = self.self_writes.take();
+        session.read_only_reason = self.read_only_reason.take();
+        self.gate.open(session.sink());
+        let sink = session.sink();
+        match reconciled {
+            Some(status) => sink(KernelEvent::IndexReady {
+                docs: status.docs,
+                blocks: status.blocks,
+            }),
+            None => {
+                if let Some(reason) = session.index_unavailable_reason.clone() {
+                    sink(KernelEvent::IndexError {
+                        rel_path: String::new(),
+                        message: reason,
+                    });
+                }
+            }
+        }
+        // 换库即全库失效：候选期被闸门丢掉的事件由这两条补上。
+        sink(KernelEvent::LinksChanged {
+            rel_path: String::new(),
+        });
+        sink(KernelEvent::DocsChanged);
+        Ok(info)
+    }
+}
+
+impl Drop for PendingVault {
+    fn drop(&mut self) {
+        if let Some(w) = self.watcher.take() {
+            w.signal_stop();
+        }
+    }
+}
 
 impl Session {
     pub fn new() -> Self {
@@ -82,197 +345,31 @@ impl Session {
 
     /// 打开并替换当前 vault（同步组合；测试 / 内嵌调用）。
     ///
-    /// v0.12.11 / B4：开库对账拆成三段——`open_vault_begin`（session 锁内：扫描 +
-    /// 设状态，返回待对账任务）→ `run_open_vault_reconcile`（session 锁外跑 index
-    /// reconcile）→ `open_vault_finish`（发 IndexReady/IndexError）。IPC `app.openVault`
-    /// 走三段式，开库对账期间不持 session 锁，`doc_read` 等只读命令不被阻塞；本函数
-    /// 保持旧同步语义（测试与内嵌调用）。
+    /// M6-7C：开库分三段——`begin_open`（session 锁内只登记代数）→ `PendingVault::prepare`
+    /// 与 `reconcile`（全部在 session 锁外）→ `commit`（提交点才安装）。候选期 session
+    /// 保持原状：旧库仍可读，首次开库时仍无 vault。
     pub fn open_vault(&mut self, root: &str) -> Result<VaultInfo, CoreError> {
-        let (info, pending) = self.open_vault_begin(root)?;
-        if let Some(job) = pending {
-            let result = run_open_vault_reconcile(job);
-            self.open_vault_finish(result);
-            let retired = self.take_retired_watchers();
-            drop(retired);
-        }
+        let epoch = self.begin_open();
+        let mut pending = PendingVault::prepare(root, epoch, None)?;
+        let reconciled = pending.reconcile(None)?;
+        let info = pending.commit(self, reconciled, None)?;
+        let retired = self.take_retired_watchers();
+        drop(retired);
         Ok(info)
+    }
+
+    /// 登记一次开库尝试（session 锁内）：代数 +1，旧库一个字节都不动。
+    ///
+    /// 代数是提交点的护栏：候选携带它，提交时与当前代数不符即拒绝安装（更新的开库已开始）。
+    pub fn begin_open(&mut self) -> u64 {
+        self.open_epoch = self.open_epoch.wrapping_add(1);
+        self.open_epoch
     }
 
     /// 取走待回收的旧 watcher（v0.11.9）。调用方**必须在释放 session 锁之后**再让返回值
     /// drop——那时才 join 监听线程。
     pub fn take_retired_watchers(&mut self) -> Vec<crate::watcher::WatcherHandle> {
         std::mem::take(&mut self.retired_watchers)
-    }
-
-    fn restart_watcher(&mut self) {
-        if self.watcher.is_some() {
-            return;
-        }
-        let Some(vault) = self.vault.as_ref() else {
-            return;
-        };
-        let Some(index) = self.index.clone() else {
-            return;
-        };
-        if let Ok(watcher) = crate::watcher::start(
-            vault.root().to_path_buf(),
-            index,
-            self.self_writes(),
-            self.sink(),
-        ) {
-            self.watcher = Some(watcher);
-        }
-    }
-
-    /// v0.12.11 / B4：开库第一段（session 锁内）。
-    ///
-    /// 停止旧 watcher → 校验/扫描 vault → 建立 index/watcher → 设置 session 状态；
-    /// **不做 index 对账**。返回 `(info, Some(待对账任务))`；索引不可用时为 `None`
-    /// （发 IndexError、vault 照常打开）。调用方释放 session 锁后跑
-    /// `run_open_vault_reconcile`，再调 `open_vault_finish`。
-    pub fn open_vault_begin(
-        &mut self,
-        root: &str,
-    ) -> Result<(VaultInfo, Option<PendingVaultReconcile>), CoreError> {
-        if let Some(old) = self.watcher.take() {
-            old.signal_stop();
-            self.retired_watchers.push(old);
-        }
-        let result = self.open_vault_begin_impl(root);
-        if result.is_err() {
-            self.restart_watcher();
-        }
-        result
-    }
-
-    /// B4：开库对账结束后的收尾（session 锁内；调用方已在锁外跑完 reconcile）。
-    /// 成功 → IndexReady；失败 → 清空 index/watcher、记 unavailable、发 IndexError
-    /// （索引是缓存，vault 仍视为已打开——与旧 `open_vault_impl` 一致）。
-    pub fn open_vault_finish(&mut self, result: Result<IndexStatus, String>) {
-        match result {
-            Ok(s) => {
-                self.sink()(KernelEvent::IndexReady {
-                    docs: s.docs,
-                    blocks: s.blocks,
-                });
-            }
-            Err(message) => {
-                self.index = None;
-                if let Some(w) = self.watcher.take() {
-                    w.signal_stop();
-                    self.retired_watchers.push(w);
-                }
-                self.index_unavailable_reason = Some(message.clone());
-                self.sink()(KernelEvent::IndexError {
-                    rel_path: String::new(),
-                    message,
-                });
-            }
-        }
-    }
-
-    fn open_vault_begin_impl(
-        &mut self,
-        root: &str,
-    ) -> Result<(VaultInfo, Option<PendingVaultReconcile>), CoreError> {
-        crate::vault::validate_root(root)?;
-        // 崩溃恢复：由 session 统一清理 .iris/tmp/；索引不可用时也要执行。
-        crate::write::cleanup_temp_files(root);
-        let sink = self.sink();
-        let root_path = PathBuf::from(root);
-        let self_writes = SelfWriteLog::new();
-        let mut unavailable: Option<String> = None;
-        let mut index = None;
-        let mut watcher = None;
-        let mut pending: Option<PendingVaultReconcile> = None;
-        let opened: (VaultSession, crate::vault::VaultInfo);
-
-        match Indexer::open(&root_path) {
-            Ok(indexer) => {
-                let arc = IndexHandle::from_indexer(indexer);
-                // 先启动监听、再扫描；扫描期间持 index 锁，让 watcher 事件排队，
-                // 消除“扫描完成 → 开始监听”的漏事件窗口。
-                let pending_watcher = crate::watcher::start(
-                    root_path.clone(),
-                    arc.clone(),
-                    self_writes.clone(),
-                    sink.clone(),
-                )?;
-                let (vault, info) = VaultSession::open(root)?;
-                pending = Some(PendingVaultReconcile {
-                    root: root_path.clone(),
-                    index: arc.clone(),
-                    docs: info.docs.clone(),
-                    sink: sink.clone(),
-                });
-                index = Some(arc);
-                watcher = Some(pending_watcher);
-                opened = (vault, info);
-            }
-            Err(e) if e.is_index_unavailable() => {
-                unavailable = Some(e.to_string());
-                opened = VaultSession::open(root)?;
-            }
-            Err(e) => return Err(e),
-        }
-
-        let (vault, mut info) = opened;
-
-        // dialect 只读模式（spec §2.7 / M3 S1）：高于支持 → 只读打开 + 告警；
-        // 低于支持 → 提示迁移，不自动改写。
-        self.read_only_reason = None;
-        let registry = crate::properties::load_registry(&root_path);
-        if registry.dialect_unparsed {
-            // fail-closed：dialect 键存在但无法解析 → 未知方言，按只读打开并告警
-            let reason =
-                "iris.yaml 的 dialect 无法解析（未知方言版本）：只读模式，修正 iris.yaml 后再写入"
-                    .to_string();
-            info.warnings.push(crate::vault::ScanWarning {
-                kind: crate::vault::ScanWarningKind::Dialect,
-                path: "iris.yaml".to_string(),
-                message: reason.clone(),
-            });
-            self.read_only_reason = Some(reason);
-        } else if let Some(d) = registry.dialect {
-            if d > SUPPORTED_DIALECT {
-                let reason = format!(
-                    "vault dialect {d} 高于应用支持 {SUPPORTED_DIALECT}：只读模式，升级 Iris 后再写入"
-                );
-                info.warnings.push(crate::vault::ScanWarning {
-                    kind: crate::vault::ScanWarningKind::Dialect,
-                    path: "iris.yaml".to_string(),
-                    message: reason.clone(),
-                });
-                self.read_only_reason = Some(reason);
-            } else if d < SUPPORTED_DIALECT {
-                info.warnings.push(crate::vault::ScanWarning {
-                    kind: crate::vault::ScanWarningKind::Dialect,
-                    path: "iris.yaml".to_string(),
-                    message: format!(
-                        "vault dialect {d} 低于应用支持 {SUPPORTED_DIALECT}，建议迁移；不自动改写"
-                    ),
-                });
-            }
-        }
-
-        // 先把状态落到 session：IPC 路径随后释锁并在锁外对账，此时 doc_read 需要
-        // vault root；依赖索引的读会被 index 锁挡住（B4 的边界）。
-        self.vault = Some(vault);
-        self.index = index;
-        self.index_unavailable_reason = unavailable;
-        self.watcher = watcher;
-        self.self_writes = Some(self_writes);
-
-        if pending.is_none() {
-            // 索引不可用：旧实现在此处发 IndexError；没有对账任务可跑。
-            if let Some(reason) = &self.index_unavailable_reason {
-                sink(KernelEvent::IndexError {
-                    rel_path: String::new(),
-                    message: reason.clone(),
-                });
-            }
-        }
-        Ok((info, pending))
     }
 
     pub fn vault(&self) -> Result<&VaultSession, CoreError> {
@@ -1991,39 +2088,6 @@ pub fn doc_list_with(root: &str, index: Option<&IndexHandle>) -> Result<Vec<DocM
 // （search / outline / backlinks）仍会等；本项解放的是不依赖索引的那批——文件树、
 // 文档读取、命令面板——它们恰好是首屏要的东西。
 
-/// v0.12.11 / B4：开库对账的待执行任务（`Session::open_vault_begin` 返回）。
-/// 字段不透明；调用方只需在 session 锁外交给 `run_open_vault_reconcile`。
-pub struct PendingVaultReconcile {
-    root: PathBuf,
-    index: IndexHandle,
-    docs: Vec<crate::vault::DocMeta>,
-    sink: EventSink,
-}
-
-/// v0.12.11 / B4：在 session 锁外执行开库对账。仍持 index 锁跑 reconcile（依赖索引
-/// 的读在首开对账期间会等），但 `doc_read`/`file_list` 等只读不需要 index 的路径可用；
-/// 进度事件经转发线程 emit，不在 index 锁内调 sink。
-pub fn run_open_vault_reconcile(job: PendingVaultReconcile) -> Result<IndexStatus, String> {
-    let PendingVaultReconcile {
-        root,
-        index,
-        docs,
-        sink,
-    } = job;
-    iris_core_progress_forwarder(sink, |progress| {
-        let mut idx = index.lock().map_err(|_| "索引锁损坏".to_string())?;
-        idx.reconcile(&root, &docs, progress)
-            .map_err(|e| e.to_string())
-    })
-}
-
-fn iris_core_progress_forwarder<R>(
-    sink: EventSink,
-    run: impl FnOnce(&mut dyn FnMut(usize, usize)) -> R,
-) -> R {
-    crate::event::with_progress_forwarder(sink, run)
-}
-
 /// 提交点：把影子库换入现库，并做一次有预算的对账校正。
 ///
 /// 换入用 `begin_commit` 做线性化点——之后的取消 / 超时都不能再撤下。校正的必要性：
@@ -2747,55 +2811,157 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// v0.12.11 / B4：开库两段式——begin 之后 session 状态已可用（doc_read 可读），
-    /// 对账在锁外执行；open 对账的 IndexProgress 不在持锁调用线程上 emit。
+    /// M6-7C：候选在提交点前不安装——旧库仍可读、候选事件不进会话；提交后才换库。
     #[test]
-    fn open_vault_begin_exposes_state_and_progress_off_lock_thread() {
-        let root = temp_vault();
-        let events: Arc<Mutex<Vec<(KernelEvent, std::thread::ThreadId)>>> =
-            Arc::new(Mutex::new(Vec::new()));
+    fn open_vault_candidate_is_not_installed_until_commit() {
+        let old_root = temp_vault();
+        let new_root = vault_with_docs("staged-new", 3);
+        let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
         let events2 = events.clone();
-        let sink: crate::event::EventSink = Arc::new(move |ev| {
-            events2
-                .lock()
-                .unwrap()
-                .push((ev, std::thread::current().id()));
-        });
+        let sink: crate::event::EventSink = Arc::new(move |ev| events2.lock().unwrap().push(ev));
         let mut session = Session::new();
         session.attach_sink(sink);
-        let (info, pending) = session.open_vault_begin(root.to_str().unwrap()).unwrap();
-        assert_eq!(info.docs.len(), 1);
-        assert!(session.vault().is_ok(), "begin 后 vault 应可用");
-        let (index, root_str) = session.read_parts().unwrap();
-        assert!(index.is_some(), "begin 后 index 状态已挂上");
+        session.open_vault(old_root.to_str().unwrap()).unwrap();
+        events.lock().unwrap().clear();
+
+        let epoch = session.begin_open();
+        let mut pending =
+            crate::session::PendingVault::prepare(new_root.to_str().unwrap(), epoch, None).unwrap();
+        assert_eq!(
+            session.vault().unwrap().root(),
+            old_root.as_path(),
+            "候选期旧库必须仍可读"
+        );
         assert_eq!(
             session.vault().unwrap().read_doc("a.md").unwrap().text,
-            "# a",
-            "对账前 doc_read 路径（只读 vault）应可用"
+            "# a"
         );
-        let _ = root_str;
-        let pending = pending.expect("索引可用时应有待对账任务");
-        let status = crate::session::run_open_vault_reconcile(pending).unwrap();
-        assert_eq!(status.docs, 1);
-        session.open_vault_finish(Ok(status));
-
-        let evs = events.lock().unwrap();
-        let progress: Vec<_> = evs
-            .iter()
-            .filter(|(e, _)| matches!(e, KernelEvent::IndexProgress { .. }))
-            .collect();
-        assert!(!progress.is_empty(), "应发 IndexProgress");
-        let caller = std::thread::current().id();
+        let reconciled = pending.reconcile(None).unwrap();
+        assert!(reconciled.is_some(), "索引可用时候选对账应产出状态");
         assert!(
-            progress.iter().all(|(_, tid)| *tid != caller),
-            "对账进度应由转发线程 emit，不得在持锁的调用线程上调 sink"
+            events.lock().unwrap().is_empty(),
+            "候选期不得向会话发事件（闸门关闭）"
+        );
+        assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+
+        let info = pending.commit(&mut session, reconciled, None).unwrap();
+        assert_eq!(info.docs.len(), 3);
+        assert_eq!(session.vault().unwrap().root(), new_root.as_path());
+        assert!(session.vault().unwrap().read_doc("d0000.md").is_ok());
+        let evs = events.lock().unwrap();
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, KernelEvent::IndexReady { .. })),
+            "提交后应发 IndexReady"
         );
         assert!(
             evs.iter()
-                .any(|(e, _)| matches!(e, KernelEvent::IndexReady { .. })),
-            "finish 后应发 IndexReady"
+                .any(|e| matches!(e, KernelEvent::LinksChanged { .. })),
+            "换库即全库链接失效"
         );
+        assert!(
+            evs.iter().any(|e| matches!(e, KernelEvent::DocsChanged)),
+            "换库即文档集合失效"
+        );
+        drop(evs);
+        drop(session);
+        let _ = fs::remove_dir_all(&old_root);
+        let _ = fs::remove_dir_all(&new_root);
+    }
+
+    /// M6-7C：提交点前取消——旧库原封不动，候选随 Drop 清理。
+    #[test]
+    fn open_vault_cancel_before_commit_keeps_previous_vault() {
+        use crate::run::CancelToken;
+        let old_root = temp_vault();
+        let new_root = vault_with_docs("staged-cancel", 5);
+        let mut session = Session::new();
+        session.open_vault(old_root.to_str().unwrap()).unwrap();
+        let epoch = session.begin_open();
+        let mut pending =
+            crate::session::PendingVault::prepare(new_root.to_str().unwrap(), epoch, None).unwrap();
+        let reconciled = pending.reconcile(None).unwrap();
+        let token = CancelToken::new();
+        token.cancel();
+        let err = pending
+            .commit(&mut session, reconciled, Some(&token))
+            .unwrap_err();
+        assert_eq!(err.code(), "CANCELLED");
+        assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+        assert_eq!(
+            session.vault().unwrap().read_doc("a.md").unwrap().text,
+            "# a",
+            "取消后旧库仍可读写"
+        );
+        drop(session);
+        let _ = fs::remove_dir_all(&old_root);
+        let _ = fs::remove_dir_all(&new_root);
+    }
+
+    /// M6-7C：超时与取消同口径——提交点前超时同样不动旧库。
+    #[test]
+    fn open_vault_timeout_before_commit_keeps_previous_vault() {
+        use crate::run::CancelToken;
+        let old_root = temp_vault();
+        let new_root = vault_with_docs("staged-timeout", 5);
+        let mut session = Session::new();
+        session.open_vault(old_root.to_str().unwrap()).unwrap();
+        let epoch = session.begin_open();
+        let mut pending =
+            crate::session::PendingVault::prepare(new_root.to_str().unwrap(), epoch, None).unwrap();
+        let reconciled = pending.reconcile(None).unwrap();
+        let token = CancelToken::new();
+        assert!(token.timeout());
+        let err = pending
+            .commit(&mut session, reconciled, Some(&token))
+            .unwrap_err();
+        assert_eq!(err.code(), "TIMED_OUT");
+        assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+        drop(session);
+        let _ = fs::remove_dir_all(&old_root);
+        let _ = fs::remove_dir_all(&new_root);
+    }
+
+    /// M6-7C：首次开库在提交点前取消——不留半成品 vault。
+    #[test]
+    fn first_open_cancel_leaves_no_vault() {
+        use crate::run::CancelToken;
+        let root = vault_with_docs("staged-first-cancel", 4);
+        let mut session = Session::new();
+        let epoch = session.begin_open();
+        let mut pending =
+            crate::session::PendingVault::prepare(root.to_str().unwrap(), epoch, None).unwrap();
+        let reconciled = pending.reconcile(None).unwrap();
+        let token = CancelToken::new();
+        token.cancel();
+        let err = pending
+            .commit(&mut session, reconciled, Some(&token))
+            .unwrap_err();
+        assert_eq!(err.code(), "CANCELLED");
+        assert!(!session.has_vault(), "首次开库取消后不得留下半成品 vault");
+        assert!(session.vault().is_err());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7C：代数护栏——被更新的开库取代的候选不得安装。
+    #[test]
+    fn stale_candidate_cannot_install() {
+        let old_root = temp_vault();
+        let new_root = vault_with_docs("staged-stale", 2);
+        let mut session = Session::new();
+        session.open_vault(old_root.to_str().unwrap()).unwrap();
+        let stale_epoch = session.begin_open();
+        let mut pending =
+            crate::session::PendingVault::prepare(new_root.to_str().unwrap(), stale_epoch, None)
+                .unwrap();
+        let reconciled = pending.reconcile(None).unwrap();
+        let _newer = session.begin_open();
+        let err = pending.commit(&mut session, reconciled, None).unwrap_err();
+        assert_eq!(err.code(), "UNAVAILABLE");
+        assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+        drop(session);
+        let _ = fs::remove_dir_all(&old_root);
+        let _ = fs::remove_dir_all(&new_root);
     }
 
     /// v0.12.11 / B4：`rebuild_index_with` 按批释放 index 锁——批间 emit 进度时

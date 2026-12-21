@@ -123,6 +123,7 @@ fn execution_budget_ms(id: &str) -> Option<u64> {
     match id {
         "export.docx" | "export.pdf" | "export.typst" => Some(300_000),
         "index.rebuild" | "index.verify" => Some(600_000),
+        "app.openVault" => Some(300_000),
         _ => None,
     }
 }
@@ -271,8 +272,8 @@ pub fn execute_request_with(
             args: commands::ExportArgs,
         },
         OpenVault {
-            info: iris_core::vault::VaultInfo,
-            pending: Option<iris_core::session::PendingVaultReconcile>,
+            path: String,
+            epoch: u64,
         },
     }
 
@@ -305,9 +306,11 @@ pub fn execute_request_with(
                             .params
                             .get("path")
                             .and_then(Value::as_str)
-                            .ok_or(CoreError::InvalidParams)?;
-                        let (info, pending) = session.open_vault_begin(path)?;
-                        Ok(LongAction::OpenVault { info, pending })
+                            .ok_or(CoreError::InvalidParams)?
+                            .to_string();
+                        // M6-7C：锁内只登记开库代数；候选构建与对账全部在锁外，提交点才安装。
+                        let epoch = session.begin_open();
+                        Ok(LongAction::OpenVault { path, epoch })
                     }
                     other => Err(CoreError::Internal(format!(
                         "long_running 命令未接入锁外分派：{other}"
@@ -342,16 +345,15 @@ pub fn execute_request_with(
             )?;
             serde_json::json!({ "path": path, "format": format })
         }
-        LongAction::OpenVault { info, pending } => {
-            if let Some(job) = pending {
-                let result = iris_core::session::run_open_vault_reconcile(job);
-                let retired2 = {
-                    let mut session = iris_core::coord::lock_session(&state.session)?;
-                    session.open_vault_finish(result);
-                    session.take_retired_watchers()
-                };
-                drop(retired2);
-            }
+        LongAction::OpenVault { path, epoch } => {
+            let mut pending = iris_core::session::PendingVault::prepare(&path, epoch, cancel)?;
+            let reconciled = pending.reconcile(cancel)?;
+            let (info, retired2) = {
+                let mut session = iris_core::coord::lock_session(&state.session)?;
+                let info = pending.commit(&mut session, reconciled, cancel)?;
+                (info, session.take_retired_watchers())
+            };
+            drop(retired2);
             serde_json::to_value(&info).map_err(|e| CoreError::Internal(e.to_string()))?
         }
     };
@@ -1106,10 +1108,11 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
 mod tests {
     use super::{
         AppState, CommandCancelResult, CommandRequest, CommandResult, IpcError, execute_request,
-        read_doc_request,
+        execute_request_with, read_doc_request,
     };
     use iris_core::error::CoreError;
     use iris_core::model::{Capability, PluginDenyReason};
+    use iris_core::run::CancelToken;
     use std::sync::Arc;
     use ts_rs::TS;
 
@@ -1346,65 +1349,80 @@ mod tests {
         root
     }
 
-    /// v0.12.11 / B4：`app.openVault` 的开库对账在 session 锁外执行——
-    /// 对账进度 sink 故意阻塞时，`doc_read` 仍须在锁外完成（旧实现持 session 锁对账会卡住）。
-    #[test]
-    fn open_vault_reconcile_does_not_block_doc_read() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::mpsc;
-        use std::time::Duration;
-        let root = temp_docs_vault("open", 60);
-        let state = AppState::default();
-        let (started_tx, started_rx) = mpsc::channel::<()>();
-        let (release_tx, release_rx) = mpsc::channel::<()>();
-        let release_rx = std::sync::Mutex::new(release_rx);
-        let first = Arc::new(AtomicBool::new(true));
-        state
-            .session
-            .lock()
-            .unwrap()
-            .attach_sink(Arc::new(move |ev| {
-                if matches!(ev, iris_core::event::KernelEvent::IndexProgress { .. })
-                    && first.swap(false, Ordering::SeqCst)
-                {
-                    let _ = started_tx.send(());
-                    let _ = release_rx.lock().unwrap().recv();
-                }
-            }));
-        let state2 = state.clone();
-        let path = root.to_string_lossy().to_string();
-        let opener = std::thread::spawn(move || {
-            execute_request(
-                &state2,
-                CommandRequest {
-                    id: "app.openVault".into(),
-                    params: serde_json::json!({ "path": path }),
-                    context: None,
-                    run_id: None,
-                },
-            )
-        });
-        started_rx
-            .recv_timeout(Duration::from_secs(20))
-            .expect("openVault 应发出 IndexProgress");
-        // 此刻 sink 在进度转发线程上阻塞；openVault 已释放 session 锁。
-        let (doc_tx, doc_rx) = mpsc::channel();
-        let state3 = state.clone();
-        let reader = std::thread::spawn(move || {
-            let _ = doc_tx.send(read_doc_request(&state3, "doc0000.md"));
-        });
-        let doc_res = doc_rx.recv_timeout(Duration::from_secs(4));
-        let _ = release_tx.send(());
-        drop(release_tx);
-        let joined = opener.join().unwrap();
-        reader.join().unwrap();
-        match doc_res {
-            Ok(Ok(doc)) => assert!(doc.text.contains("B4 body 0"), "{}", doc.text),
-            Ok(Err(e)) => panic!("doc_read 失败：{e:?}"),
-            Err(_) => panic!("openVault 对账阻塞了 doc_read（4s 内未返回）"),
+    fn open_vault_request(root: &std::path::Path) -> CommandRequest {
+        CommandRequest {
+            id: "app.openVault".into(),
+            params: serde_json::json!({ "path": root.to_string_lossy() }),
+            context: None,
+            run_id: None,
         }
-        assert!(joined.is_ok(), "openVault 应成功：{joined:?}");
-        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// M6-7C：`app.openVault` 的候选构建与对账在 session 锁外——候选索引出现后，测试线程
+    /// 取得 session 锁并取消令牌：会话仍是旧库（提交点前不安装），放锁后命令以 `CANCELLED`
+    /// 结束、旧库原封不动。
+    #[test]
+    fn open_vault_candidate_runs_off_session_lock_and_commit_needs_it() {
+        use std::time::{Duration, Instant};
+        let old_root = temp_docs_vault("open-old", 3);
+        let new_root = temp_docs_vault("open-new", 1500);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&old_root)).unwrap();
+
+        let token = CancelToken::new();
+        let state2 = state.clone();
+        let token2 = token.clone();
+        let request = open_vault_request(&new_root);
+        let opener =
+            std::thread::spawn(move || execute_request_with(&state2, request, Some(&token2)));
+
+        // 等候选索引文件出现：命令已过锁内阶段，候选正在锁外构建 / 对账。
+        let index_db = new_root.join(".iris").join("index.sqlite3");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !index_db.exists() {
+            assert!(Instant::now() < deadline, "候选索引未在 30s 内出现");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // 持 session 锁：会话必须仍是旧库；此刻取消，提交点不可能成功。
+        let guard = state.session.lock().unwrap();
+        assert_eq!(
+            guard.vault().unwrap().root(),
+            old_root.as_path(),
+            "提交点前不得安装候选"
+        );
+        token.cancel();
+        drop(guard);
+
+        let err = opener.join().unwrap().unwrap_err();
+        assert_eq!(err.code, "CANCELLED");
+        let session = state.session.lock().unwrap();
+        assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+        assert!(
+            session.vault().unwrap().read_doc("doc0000.md").is_ok(),
+            "取消后旧库仍可读"
+        );
+        drop(session);
+        let _ = std::fs::remove_dir_all(&old_root);
+        let _ = std::fs::remove_dir_all(&new_root);
+    }
+
+    /// M6-7C：已取消的运行不得构建候选——旧库原封不动，新库从未安装。
+    #[test]
+    fn open_vault_cancel_before_candidate_keeps_previous_vault() {
+        let old_root = temp_docs_vault("open-cancel-old", 2);
+        let new_root = temp_docs_vault("open-cancel-new", 20);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&old_root)).unwrap();
+        let token = CancelToken::new();
+        token.cancel();
+        let err =
+            execute_request_with(&state, open_vault_request(&new_root), Some(&token)).unwrap_err();
+        assert_eq!(err.code, "CANCELLED");
+        let session = state.session.lock().unwrap();
+        assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+        drop(session);
+        let _ = std::fs::remove_dir_all(&old_root);
+        let _ = std::fs::remove_dir_all(&new_root);
     }
 
     /// v0.12.11 / B4：`export.*` 在 session 锁外执行——导出进度 sink 阻塞时
