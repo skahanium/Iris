@@ -5,3 +5,6 @@ edition.workspace = true
 description = "Iris 插件宿主：运行时与能力网关（M6-8A 骨架；运行时 M6-8C、网络网关 M6-8F 落地）"
 
 [dependencies]
+rquickjs = { version = "=0.15.0", features = ["loader", "parallel"] }
+serde.workspace = true
+serde_json.workspace = true
