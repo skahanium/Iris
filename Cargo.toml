@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/iris-core", "crates/xtask", "src-tauri"]
+members = ["crates/iris-core", "crates/iris-plugin-host", "crates/xtask", "src-tauri"]
 resolver = "2"
 
 [workspace.package]

@@ -32,7 +32,7 @@ review_when: 文档增删、分类或维护规则变更时
 
 ## 当前阶段
 
-**当前里程碑 M6**（已立项，[ADR-0058](decisions.md)）：M6-0 至 M6-6 已完成（v0.13.2 已合入 `main`）；M6-7 已完成（`branch-v0.13.3`，A–E 五个子阶段），下一阶段 M6-8A。阶段、子阶段与依赖见 [m6/README.md](m6/README.md)，施工文档在 `docs/m6/`，按维护规则 8 到期删除。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。M6 收口不构成 v1.0.0 准入（[ADR-0053](decisions.md)）。
+**当前里程碑 M6**（已立项，[ADR-0058](decisions.md)）：M6-0 至 M6-6 已完成（v0.13.2 已合入 `main`）；M6-7 已完成（`branch-v0.13.3`，A–E 五个子阶段）；M6-8A 已完成（契约条款域与 `iris-plugin-host` 骨架），下一子阶段 M6-8B。阶段、子阶段与依赖见 [m6/README.md](m6/README.md)，施工文档在 `docs/m6/`，按维护规则 8 到期删除。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。M6 收口不构成 v1.0.0 准入（[ADR-0053](decisions.md)）。
 
 历史阶段的文档与证据已按维护规则 8 删除。需要时从 git 检出：`git show <tag>:docs/<path>`。
 
