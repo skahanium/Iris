@@ -930,10 +930,26 @@ export default function App() {
     }
   }, [setToast]);
 
+  // M6-7 复核：开库带 runId 并给取消入口——命令声明可取消（预算 300s），外壳此前既不传
+  // runId 也没有入口，能力在界面上不可达。
+  const [openRunId, setOpenRunId] = useState<string | null>(null);
+
+  const cancelOpenVault = useCallback(async () => {
+    if (!openRunId) return;
+    try {
+      const result = await cancelCommand(openRunId);
+      if (!result.accepted) setToast("无法取消：开库已进入提交或已完成");
+    } catch {
+      // 取消通道失败不影响终态：原调用仍以 CANCELLED / TIMED_OUT 或成功为准。
+    }
+  }, [openRunId, setToast]);
+
   const openVaultPath = useCallback(
     async (picked: string, flush = true): Promise<boolean> => {
       if (navLockRef.current !== "idle") return false;
       setNav("opening");
+      const runId = newRunId();
+      setOpenRunId(runId);
       try {
         if (flush) {
           const canProceed = await flushBeforeNavigate(
@@ -943,7 +959,7 @@ export default function App() {
           );
           if (!canProceed) return false;
         }
-        const value = await executeCommand("app.openVault", { path: picked });
+        const value = await executeCommand("app.openVault", { path: picked }, null, runId);
         const info = value as VaultInfo;
         epochRef.current += 1;
         docSession.ref.current?.coordinator?.dispose();
@@ -970,15 +986,23 @@ export default function App() {
         return true;
       } catch (e: unknown) {
         // 失败保留当前 vault；把失败尝试写过的进度状态回查成旧 vault 真相。
-        setToast(errorText(e), "error");
+        const code = (e as { code?: string } | null)?.code;
+        if (code === "CANCELLED") {
+          setToast("已取消打开文件夹，当前库保持不变");
+        } else if (code === "TIMED_OUT") {
+          setToast("打开超时（超过 300 秒预算），已中止，当前库保持不变", "error");
+        } else {
+          setToast(errorText(e), "error");
+        }
         void indexStatus().then(setIndexInfo).catch(() => undefined);
         void indexErrors().then(setParseErrors).catch(() => undefined);
         return false;
       } finally {
+        setOpenRunId(null);
         if (navLockRef.current !== "idle") setNav("idle");
       }
     },
-    [confirmDiscard, setConflictPath, setDocStatus, setMissingPath, setNav, setOpenTabs, setRecentVaults, setSelected, setToast, setVault, setViewPaths],
+    [confirmDiscard, setConflictPath, setDocStatus, setMissingPath, setNav, setOpenTabs, setOpenRunId, setRecentVaults, setSelected, setToast, setVault, setViewPaths],
   );
 
   const openVault = useCallback(async () => {
@@ -2483,6 +2507,11 @@ export default function App() {
 
   const startIndexTask = useCallback(
     async (id: "index.rebuild" | "index.verify", label: string) => {
+      if (longTask) {
+        // 已有索引任务在跑：再起一个会让先前的运行失去取消入口，直接拒绝。
+        setToast(`已有${longTask.label}在进行，请先取消或等待完成`, "error");
+        return;
+      }
       const runId = newRunId();
       setLongTask({ id, label, runId, done: 0, total: 0, cancelling: false });
       try {
@@ -2505,10 +2534,12 @@ export default function App() {
           setToast(errorText(e), "error");
         }
       } finally {
+        // 取消 / 超时不会发 index.ready，状态栏可能停在「索引中」——回查一次真实状态。
+        refreshIndexRef.current();
         setLongTask((prev) => (prev && prev.runId === runId ? null : prev));
       }
     },
-    [selected, setToast],
+    [longTask, selected, setToast],
   );
 
   const cancelLongTask = useCallback(async () => {
@@ -3114,7 +3145,12 @@ export default function App() {
       />
       {navLock === "opening" && (
         <div className={styles.indexingBar} role="status">
-          正在打开文件夹并建立索引…
+          <span>正在打开文件夹并建立索引…</span>
+          {openRunId && (
+            <button type="button" onClick={() => void cancelOpenVault()}>
+              取消
+            </button>
+          )}
         </div>
       )}
       {longTask && (

@@ -277,6 +277,7 @@ pub fn execute_request_with(
         OpenVault {
             path: String,
             epoch: u64,
+            same_root: bool,
         },
     }
 
@@ -312,8 +313,14 @@ pub fn execute_request_with(
                             .ok_or(CoreError::InvalidParams)?
                             .to_string();
                         // M6-7C：锁内只登记开库代数；候选构建与对账全部在锁外，提交点才安装。
+                        // 同 root 重开不另起候选监听器（现有监听器已覆盖它）。
                         let epoch = session.begin_open();
-                        Ok(LongAction::OpenVault { path, epoch })
+                        let same_root = session.is_same_root(&path);
+                        Ok(LongAction::OpenVault {
+                            path,
+                            epoch,
+                            same_root,
+                        })
                     }
                     other => Err(CoreError::Internal(format!(
                         "long_running 命令未接入锁外分派：{other}"
@@ -351,8 +358,13 @@ pub fn execute_request_with(
             )?;
             serde_json::json!({ "path": path, "format": format })
         }
-        LongAction::OpenVault { path, epoch } => {
-            let mut pending = iris_core::session::PendingVault::prepare(&path, epoch, cancel)?;
+        LongAction::OpenVault {
+            path,
+            epoch,
+            same_root,
+        } => {
+            let mut pending =
+                iris_core::session::PendingVault::prepare_with(&path, epoch, cancel, same_root)?;
             let reconciled = pending.reconcile(cancel)?;
             let (info, retired2) = {
                 let mut session = iris_core::coord::lock_session(&state.session)?;
@@ -405,6 +417,10 @@ fn prepare_run(
     else {
         return Ok(None);
     };
+    // 空 runId 会让互不相关的运行撞在一起（登记失败即被拒），按调用方错误拒绝。
+    if request.run_id.as_deref().is_some_and(str::is_empty) {
+        return Err(IpcError::from(CoreError::InvalidParams));
+    }
     let run_id = request.run_id.clone().unwrap_or_else(auto_run_id);
     let token = CancelToken::new();
     let cancelable = desc.long_running && desc.cancelable;
@@ -448,7 +464,7 @@ pub async fn command_execute(
     let worker_token = run.as_ref().map(|r| r.token.clone());
     let worker_run_id = run.as_ref().map(|r| r.run_id.clone());
     let state_for_worker = state.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let joined = tauri::async_runtime::spawn_blocking(move || {
         // 有预算的长任务带令牌与 runId；普通命令走同步入口（无令牌、无 runId）。
         match worker_token.as_ref() {
             Some(token) => execute_request_with(
@@ -460,12 +476,13 @@ pub async fn command_execute(
             None => execute_request(&state_for_worker, request),
         }
     })
-    .await
-    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?;
+    .await;
+    // 无论 worker 是正常返回、报错还是 panic，都必须注销运行——否则 runId 永久占位
+    // （重复即被拒），取消入口也会指向一个已经不存在的运行。
     if let Some(run) = run {
         state.runs.finish(&run.run_id);
     }
-    result
+    joined.map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
 /// M6-7 控制面：请求取消自己发起的可取消运行。受理不等于已经停住，
@@ -1166,8 +1183,9 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
 mod tests {
     use super::{
         AppState, CommandCancelResult, CommandRequest, CommandResult, IpcError, execute_request,
-        execute_request_with, prepare_run, read_doc_request,
+        execute_request_with, execution_budget_ms, prepare_run, read_doc_request,
     };
+    use iris_core::commands;
     use iris_core::error::CoreError;
     use iris_core::model::{Capability, PluginDenyReason};
     use iris_core::run::CancelToken;
@@ -1465,6 +1483,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&new_root);
     }
 
+    /// M6-7D：每个 `long_running` 命令都必须有预算——漏配会静默走无令牌、无超时的同步分支。
+    #[test]
+    fn every_long_running_command_has_a_budget() {
+        for d in commands::registry().iter().filter(|d| d.long_running) {
+            assert!(
+                execution_budget_ms(&d.id).is_some(),
+                "{} 是 long_running 但没有预算：会静默失去超时与取消",
+                d.id
+            );
+        }
+    }
+
     /// M6-7D：重复 runId 被显式拒绝（不再静默降级为不可取消执行）；无预算命令不登记。
     #[test]
     fn duplicate_run_id_is_rejected() {
@@ -1482,6 +1512,17 @@ mod tests {
         // 登记被拒绝时不得留下可取消的运行
         assert!(state.runs.cancel("dup-run").accepted);
         drop(first);
+        let empty = CommandRequest {
+            id: "index.rebuild".into(),
+            params: Value::Null,
+            context: None,
+            run_id: Some(String::new()),
+        };
+        assert_eq!(
+            prepare_run(&state, &empty).unwrap_err().code,
+            "INVALID_PARAMS",
+            "空 runId 同样拒绝"
+        );
         let plain = CommandRequest {
             id: "doc.create".into(),
             params: Value::Null,

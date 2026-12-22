@@ -26,7 +26,7 @@ pub struct CommandDescriptor {
     pub when: Option<WhenPredicate>,
     /// 参数 schema（仅描述，M0 不生成表单）
     pub params: Vec<ParamSpec>,
-    /// 是否可取消（M0 全部 false；S11 起 API 全异步可取消）
+    /// 是否可取消（M6-7 起：提交点前有真实取消检查点的长任务为 true；内核签名仍同步）
     pub cancelable: bool,
     /// 长任务执行元数据（v0.12.11 / B4 / ADR-0049）：`true` 表示该命令的慢工作
     /// 可在 session 锁外执行（IPC 只按本字段分派，不再维护 `LONG_OPS` 名单）。

@@ -281,6 +281,9 @@ vi.mock("../ipc/commands", () => ({
   toAssetSrc: (abs: string) => abs,
   listCommands: h.listCommands,
   executeCommand: h.executeCommand,
+  // M6-7：开库与索引长任务都带 runId / 取消入口，mock 需与真实模块同形。
+  newRunId: () => "run-test",
+  cancelCommand: async () => ({ accepted: true, reason: "cancelling" }),
   readDoc: h.readDoc,
   docList: h.docList,
   blockAt: h.blockAt,

@@ -153,16 +153,25 @@ pub fn resolve_pandoc() -> Result<PathBuf, CoreError> {
 
 /// 校验随包 Pandoc 版本（`pandoc --version` 首行必须精确等于 `pandoc 3.14`）。
 pub fn check_pandoc(pandoc: &Path) -> Result<(), CoreError> {
-    let out = Command::new(pandoc)
-        .arg("--version")
-        .output()
-        .map_err(|e| CoreError::ExportDependency(repair_hint(&format!("Pandoc 不可用（{e}）"))))?;
-    if !out.status.success() {
-        return Err(CoreError::ExportDependency(repair_hint(
-            "Pandoc --version 异常退出",
-        )));
-    }
-    let first = String::from_utf8_lossy(&out.stdout)
+    check_pandoc_with(pandoc, None)
+}
+
+/// M6-7 复核：带取消 / 超时的版本校验。`check_pandoc` 走阻塞的 `Command::output()`，
+/// 损坏的 Pandoc 会把整条导出挂到预算之外；这里改走 `run_pandoc`（轮询令牌、到点 kill）。
+pub fn check_pandoc_with(
+    pandoc: &Path,
+    cancel: Option<&crate::run::CancelToken>,
+) -> Result<(), CoreError> {
+    let out = match run_pandoc(pandoc, &["--version".to_string()], "", cancel) {
+        Ok(out) => out,
+        Err(e @ (CoreError::RunCancelled | CoreError::RunTimedOut)) => return Err(e),
+        Err(e) => {
+            return Err(CoreError::ExportDependency(repair_hint(&format!(
+                "Pandoc 不可用（{e}）"
+            ))));
+        }
+    };
+    let first = String::from_utf8_lossy(&out)
         .lines()
         .next()
         .unwrap_or("")
@@ -380,10 +389,19 @@ fn temp_sibling(dest: &Path) -> Result<PathBuf, CoreError> {
         .filter(|p| !p.as_os_str().is_empty())
         .ok_or(CoreError::InvalidParams)?;
     let name = dest.file_name().ok_or(CoreError::InvalidParams)?;
+    // 进程号之外再加时间与序号：并发导出到同一目标时不得共用临时路径（会互相截断 / 抢 rename）。
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Ok(dir.join(format!(
-        ".{}.iris-tmp-{}",
+        ".{}.iris-tmp-{}-{}-{}",
         name.to_string_lossy(),
-        std::process::id()
+        std::process::id(),
+        nanos,
+        seq
     )))
 }
 
@@ -468,7 +486,15 @@ pub fn export_docx(job: ExportJob<'_>, progress: Progress<'_>) -> Result<(), Cor
         return Err(e);
     }
     progress("write", 90);
-    commit_export(&job, || commit_tmp(&tmp, job.dest))
+    // 提交点前被取消 / 超时抢占时 `commit_export` 直接返回错误——临时文件必须一并清掉，
+    // 否则目标目录会留下半截产物（spec §3.2「取消与超时不留半截产物」）。
+    match commit_export(&job, || commit_tmp(&tmp, job.dest)) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
 }
 
 /// `export.typst`：产 Typst 源写 `dest`（原子写）。

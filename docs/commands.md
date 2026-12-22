@@ -15,7 +15,7 @@ review_when: 命令或事件增删改时
 
 - ID 形如 `namespace.verbNoun`；核心用功能域（app / doc / folder / editor / view / export / search），插件命令必须以 `pluginId.` 为前缀。
 - 本表登记 ID、参数、作用、可见性与里程碑；返回、`when`、可取消性在实现时于代码中定义。
-- 长任务命令的取消与超时：`long_running` 命令按声明的预算超时（`export.*` 与 `app.openVault` 300s、`index.rebuild` / `index.verify` 600s）。调用方用 `runId` 关联一次运行，`command_cancel` 只取消自己发起的运行并返回 `{accepted, reason}`。取消或超时后原调用以 `CANCELLED` / `TIMED_OUT` 结束，或以更早的成功为准；已过提交点返回 `accepted: false`。取消与超时不留半截产物，也不改动现库。
+- 长任务命令的取消与超时：`long_running` 命令按宿主为该命令 ID 维护的预算超时（`export.*` 与 `app.openVault` 300s、`index.rebuild` / `index.verify` 600s；唯一来源是 IPC 的 `execution_budget_ms`，每个 `long_running` 命令都必须有预算）。调用方用 `runId` 关联一次运行，`command_cancel` 取消以该 `runId` 登记的运行并返回 `{accepted, reason}`——`runId` 即取消凭据，宿主内不做调用者鉴权。取消或超时后原调用以 `CANCELLED` / `TIMED_OUT` 结束，或以更早的成功为准；已过提交点返回 `accepted: false`。取消与超时不留半截产物，也不改动现库。
 - 只读查询不强制走命令；事件只作失效信号，订阅者必须回查（spec §3.2 与 S3）。
 - 命令表分公共与内部两栏；插件只能调用公共命令。**可见性只约束插件通道，不约束宿主 UI**：宿主可列出并执行全部命令。
 - 参数类型严格：可选参数若存在但类型错误，返回 `INVALID_PARAMS`，不得静默视为缺省。写入类命令只接受文档路径（`.md`、非 `.iris`、非 dot 缓存目录）。
@@ -108,7 +108,7 @@ review_when: 命令或事件增删改时
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
 | `command_list` | context? | 可用命令清单（按 `when` 谓词过滤；可见性不约束宿主） | M0 |
 | `command_execute` | id, params, context?, runId? | **唯一写通道**：执行注册表命令，返回 `{ok, code, value}` 封套；可取消命令用调用方生成的 `runId` 关联 | M0 / M6-7 |
-| `command_cancel` | runId | 控制面：请求取消自己发起的长任务；返回 `{accepted, reason}`，原调用仍以 `CANCELLED` 或更早的成功为准 | M6-7 |
+| `command_cancel` | runId | 控制面：请求取消以该 `runId` 登记的长任务（`runId` 即凭据）；返回 `{accepted, reason}`，原调用仍以 `CANCELLED` / `TIMED_OUT` 或更早的成功为准 | M6-7 |
 | `asset_url` | path | 附件显示 URL（Tauri asset 协议，scope 按附件目录动态放行；ADR-0022） | v0.5.0 |
 
 ## 窗口 chrome（宿主 UI，不新增 IPC）
@@ -301,6 +301,7 @@ review_when: 命令或事件增删改时
 - `export.done`：`{path, format: "docx"|"pdf"|"typst", runId: string|null}`。失败不发 `export.done`，以命令错误返回为准。
 - `runId`（M6-7D）：`index.progress` / `index.ready` / `index.error` / `export.progress` / `export.done` 五个事件都带它，取值是发起该次运行的标识（调用方在 `CommandRequest.runId` 给出，或宿主生成）；订阅方按它过滤并发运行。watcher、保存后重索引等**非命令来源**为 `null`。重复 `runId` 由 IPC 以 `INVALID_PARAMS` 显式拒绝（不得静默降级为不可取消执行）。
 - 长任务的终态：取消以命令错误 `CANCELLED` 返回、超时以 `TIMED_OUT` 返回；`command_cancel` 受理（`accepted: true`）不等于已停住，原调用仍以这两个终态之一或更早的成功为准。
+- 取消 / 超时的响应上界（已知残余）：Pandoc 子进程阶段与版本校验可即时 kill；**不可中断阶段**（整库扫描、影子库整库复制、PDF 进程内编译）内被抢占的终态在该阶段结束后才生效——期间不产生半截产物，提交点之后的产物照常落盘。Pandoc 取消只回收直接子进程；包装脚本派生的孙进程不在保证内。
 - 不设 `properties.changed`：`property.set` 为自写，面板用返回值刷新；链接 / 文档集合变化沿用 `doc.changed` / `docs.changed` / `links.changed`。
 - 不设 `view.changed`：设置变更即时生效（prefs 本地）；视图 / 表格在文档切换、`doc.changed`、编辑写回后由宿主重查 `view_query`。
 

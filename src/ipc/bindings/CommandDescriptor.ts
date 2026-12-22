@@ -16,7 +16,7 @@ when: WhenPredicate | null,
  */
 params: Array<ParamSpec>, 
 /**
- * 是否可取消（M0 全部 false；S11 起 API 全异步可取消）
+ * 是否可取消（M6-7 起：提交点前有真实取消检查点的长任务为 true；内核签名仍同步）
  */
 cancelable: boolean, 
 /**

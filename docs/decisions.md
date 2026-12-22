@@ -205,8 +205,9 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 状态：接受
 ### ADR-0049 · 长任务执行与索引锁边界
 - 决定：执行策略归 `CommandDescriptor`（`long_running`），`ipc.rs` 只按元数据分派；长任务不得进入 `&mut Session` 路径，改吃 `parts` 锁外执行；`rebuild` 按批释放 index 锁；`open_vault` 的索引对账移出 session 锁；写路径逐步改 parts。不拆 Session、不引连接池；S11 的完整异步 API + 超时 + 取消仍不承诺，`cancelable` 保持 false。
+- 修正（v0.13.3 M6-7，只追加）：长任务的预算超时、取消令牌与 `runId` 已交付，六条长任务命令（`export.docx` / `export.pdf` / `export.typst` / `index.rebuild` / `index.verify` / `app.openVault`）`cancelable: true`；上段末句「超时 + 取消仍不承诺，`cancelable` 保持 false」不再有效。仍有效的是锁边界、`long_running` 分派与 `parts` 锁外执行；未兑现的是内核签名 async 化（留 M6-8）。
 - 现行文本：[architecture.md](architecture.md) §2；§7.1 S11
-- 重估触发：多窗口 / 插件 / 真实取消需求出现；锁测试证明批间一致性无法保持（未触发）
+- 重估触发：多窗口 / 插件 / 真实取消需求出现（**已触发**——M6-7 已按此交付）；锁测试证明批间一致性无法保持（未触发）
 - 状态：接受
 ### ADR-0050 · GPU 利用边界：合成层卫生优先，WebGL/WebGPU 按场景引入
 - 决定：GPU 利用分三层：P0 测量与基线；P1 合成层卫生（`contain` / `content-visibility` 精准使用、去 layout / paint 过渡、保持零全局 `will-change`）；P2 仅在真实业务立项时评估 WebGL / WebGPU。不做 WebGL/WebGPU 编辑器、不做着色器 / 弹跳动效、不做 `backdrop-filter` / vibrancy、不在发布版用 `--disable-gpu`。

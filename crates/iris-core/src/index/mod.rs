@@ -226,8 +226,13 @@ fn copy_database(from: &Connection, to: &mut Connection) -> Result<(), CoreError
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            // `StepResult` 是 non_exhaustive：未知变体按「还没拷完」继续。
-            Ok(_) => continue,
+            // `StepResult` 是 non_exhaustive：未知变体不能「继续重试」——那可能无限循环，
+            // 而此刻已在提交点之后（取消 / 超时都赢不了），挂死等于整条运行卡住。按失败处理。
+            Ok(_) => {
+                return Err(CoreError::IndexUnavailable(
+                    "索引影子库复制返回未知状态".into(),
+                ));
+            }
             Err(e) => {
                 return Err(CoreError::IndexUnavailable(format!(
                     "索引影子库复制失败：{e}"
