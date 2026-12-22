@@ -194,6 +194,10 @@ export function mockIpcSource(platform = "darwin") {
     { id: "table.insertColLeft", title: "左插一列", description: "在左侧插入一列", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
     { id: "table.insertColRight", title: "右插一列", description: "在右侧插入一列", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
     { id: "table.deleteCol", title: "删除列", description: "删除当前列", visibility: "public", milestone: "M3", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "app.pluginList", title: "插件列表", description: "列出已发现的插件及其启用、准入与授权状态", visibility: "internal", milestone: "M6-8", shortcut: null, when: "hasVault", params: [], cancelable: false },
+    { id: "app.pluginSetEnabled", title: "启用或停用插件", description: "写 vault 根 iris.yaml 的 plugins.enabled（经写入闸门）", visibility: "internal", milestone: "M6-8", shortcut: null, when: "hasVault", params: [{ name: "pluginId", type: "string", required: true }, { name: "enabled", type: "boolean", required: true }], cancelable: false },
+    { id: "app.pluginGrant", title: "授予插件能力", description: "授予某插件一项能力（写宿主 app data，不进 vault）", visibility: "internal", milestone: "M6-8", shortcut: null, when: "hasVault", params: [{ name: "pluginId", type: "string", required: true }, { name: "capability", type: "string", required: true }], cancelable: false },
+    { id: "app.pluginRevoke", title: "撤销插件能力", description: "撤销某插件的一项能力（下一次网关调用前生效）", visibility: "internal", milestone: "M6-8", shortcut: null, when: "hasVault", params: [{ name: "pluginId", type: "string", required: true }, { name: "capability", type: "string", required: true }], cancelable: false },
   ];
 
   const TYPES = {

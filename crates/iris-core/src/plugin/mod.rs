@@ -9,6 +9,9 @@ pub mod manifest;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use serde::Serialize;
+use ts_rs::TS;
+
 use crate::model::{Capability, PluginAccess};
 
 pub use manifest::{
@@ -38,6 +41,96 @@ pub fn all_capabilities() -> Vec<Capability> {
         .iter()
         .filter_map(|w| manifest::parse_capability(w).ok())
         .collect()
+}
+
+/// 外壳准入快照里的一项授权。
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginGrantEntry {
+    pub plugin_id: String,
+    pub capabilities: Vec<Capability>,
+}
+
+/// 外壳围栏加载器的准入快照：**与内核结论同源，外壳不自建**（debt C9 尾句）。
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginAdmission {
+    pub enabled_plugin_ids: Vec<String>,
+    pub grants: Vec<PluginGrantEntry>,
+}
+
+/// `app.pluginList` / 设置页的条目：声明、授权与有效授权分列，未准入给原因。
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginListEntry {
+    pub plugin_id: String,
+    pub enabled: bool,
+    pub admitted: bool,
+    pub declared: Vec<Capability>,
+    pub granted: Vec<Capability>,
+    pub effective: Vec<Capability>,
+    pub refusal: Option<String>,
+}
+
+/// 生成外壳准入快照（启用列表来自 `iris.yaml`，授权来自宿主 app data）。
+pub fn admission_snapshot(vault_root: &Path, grants_dir: Option<&Path>) -> PluginAdmission {
+    let registry = crate::properties::load_registry(vault_root);
+    let grants = grants_dir
+        .map(|dir| grants::GrantStore::new(dir).all(vault_root))
+        .unwrap_or_default();
+    PluginAdmission {
+        enabled_plugin_ids: registry.plugins_enabled,
+        grants: grants
+            .into_iter()
+            .map(|(plugin_id, caps)| PluginGrantEntry {
+                plugin_id,
+                capabilities: caps.into_iter().collect(),
+            })
+            .collect(),
+    }
+}
+
+/// 列出 vault 内全部候选插件（已准入 + 被拒），供 `app.pluginList` 与设置页使用。
+pub fn list_plugins(vault_root: &Path, grants_dir: Option<&Path>) -> Vec<PluginListEntry> {
+    let admission = manifest::admit_all(vault_root);
+    let registry = crate::properties::load_registry(vault_root);
+    let store = grants_dir.map(grants::GrantStore::new);
+    let granted = |id: &str| {
+        store
+            .as_ref()
+            .map(|s| s.granted(vault_root, id))
+            .unwrap_or_default()
+    };
+    let enabled = |id: &str| registry.plugins_enabled.iter().any(|e| e == id);
+
+    let mut out: Vec<PluginListEntry> = Vec::new();
+    for m in &admission.admitted {
+        let g = granted(&m.id);
+        out.push(PluginListEntry {
+            plugin_id: m.id.clone(),
+            enabled: enabled(&m.id),
+            admitted: true,
+            declared: m.permissions.iter().copied().collect(),
+            effective: effective(&m.permissions, &g, enabled(&m.id))
+                .into_iter()
+                .collect(),
+            granted: g.into_iter().collect(),
+            refusal: None,
+        });
+    }
+    for r in &admission.refused {
+        out.push(PluginListEntry {
+            plugin_id: r.plugin_id.clone(),
+            enabled: enabled(&r.plugin_id),
+            admitted: false,
+            declared: Vec::new(),
+            granted: granted(&r.plugin_id).into_iter().collect(),
+            effective: Vec::new(),
+            refusal: Some(r.reason.clone()),
+        });
+    }
+    out.sort_by(|a, b| a.plugin_id.cmp(&b.plugin_id));
+    out
 }
 
 /// 准入失败原因（映射到 `PluginDenyReason` / 宿主错误）。

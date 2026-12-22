@@ -942,6 +942,33 @@ pub async fn types_get(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// 只读接口：插件准入快照（M6-8B）。启用列表来自 `iris.yaml`，授权来自宿主 app data；
+/// 外壳围栏加载器据此准入，**不自建快照**（debt C9 尾句）。未打开 vault 时返回空快照。
+#[tauri::command]
+pub async fn plugin_admission(
+    state: tauri::State<'_, AppState>,
+) -> Result<iris_core::plugin::PluginAdmission, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = {
+            let session = iris_core::coord::lock_session(&state.session)?;
+            session.vault().ok().map(|v| v.root_string())
+        };
+        Ok(match root {
+            Some(root) => iris_core::plugin::admission_snapshot(
+                std::path::Path::new(&root),
+                iris_core::plugin::grants::app_data_dir(),
+            ),
+            None => iris_core::plugin::PluginAdmission {
+                enabled_plugin_ids: Vec::new(),
+                grants: Vec::new(),
+            },
+        })
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// 只读接口：全文检索（M1b S4）。索引不可用 `INDEX_UNAVAILABLE`。
 #[tauri::command]
 pub async fn search_full_text(

@@ -143,10 +143,11 @@ function admission(
   grants: [string, FenceRendererDef["requires"]][],
 ): FencePluginAdmission {
   return {
-    enabledPluginIds,
+    enabledPluginIds: [...enabledPluginIds],
+    // 绑定类型（PluginAdmission）用可变数组；这里复制一份，避免 readonly 不兼容。
     grants: grants.map(([pluginId, capabilities]) => ({
       pluginId,
-      capabilities,
+      capabilities: [...capabilities],
     })),
   };
 }

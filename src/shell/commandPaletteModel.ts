@@ -49,6 +49,11 @@ export const PALETTE_HIDDEN_IDS: ReadonlySet<string> = new Set([
   "view.create", // 侧栏视图分区「＋ 新建视图」
   "export.docx", // 编辑区右缘悬浮导出按钮 → 导出浮层
   "export.pdf", // 同上（格式在导出浮层内选）
+  // —— M6-8B 宿主管理面：入口是设置页的插件管理，不进 ⌘K（隐藏后不改面板内部命令计数）——
+  "app.pluginList",
+  "app.pluginSetEnabled",
+  "app.pluginGrant",
+  "app.pluginRevoke",
 ]);
 
 /**

@@ -30,6 +30,7 @@
 //   `loadFenceRendererRegistry`；`FENCE_RENDERERS` 只是内建项的冻结结果。
 
 import type { Capability } from "../ipc/bindings/Capability";
+import type { PluginAdmission } from "../ipc/bindings/PluginAdmission";
 import type { PluginDenyReason } from "../ipc/bindings/PluginDenyReason";
 
 export type FenceRendererId = string;
@@ -50,17 +51,17 @@ export interface FenceRendererDef {
   requires: readonly Capability[];
 }
 
-/** 宿主内核生成的准入快照。前端不读 iris.yaml，也不能凭它扩大权限。 */
-export interface FencePluginAdmission {
-  readonly enabledPluginIds: readonly string[];
-  readonly grants: readonly {
-    readonly pluginId: string;
-    readonly capabilities: readonly Capability[];
-  }[];
-}
+/**
+ * 宿主内核生成的准入快照：**与内核同源**（ts-rs 绑定 `PluginAdmission`，
+ * 由只读 IPC `plugin_admission` 提供）。前端不读 iris.yaml，也不能凭它扩大权限。
+ */
+export type FencePluginAdmission = PluginAdmission;
 
 export type FenceRendererRefusalReason =
-  | Extract<PluginDenyReason, "plugin_disabled" | "capability_not_granted">
+  | Extract<
+      PluginDenyReason,
+      "plugin_disabled" | "not_admitted" | "capability_not_granted"
+    >
   | "renderer_conflict"
   | "id_not_namespaced"
   | "invalid_declaration";

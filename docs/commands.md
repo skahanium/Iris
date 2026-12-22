@@ -60,6 +60,10 @@ review_when: 命令或事件增删改时
 | `table.insertColLeft` | — | 在当前列左侧插入空列 | 公共 | M3 |
 | `table.insertColRight` | — | 在当前列右侧插入空列 | 公共 | M3 |
 | `table.deleteCol` | — | 删除当前列 | 公共 | M3 |
+| `app.pluginList` | — | 列出已发现的插件及其启用、准入与授权状态 | 内部 | M6-8 |
+| `app.pluginSetEnabled` | pluginId, enabled | 启停插件（写 vault 根 `iris.yaml` 的 `plugins.enabled`，经写入闸门） | 内部 | M6-8 |
+| `app.pluginGrant` | pluginId, capability | 授予某插件一项能力（写宿主 app data，不进 vault） | 内部 | M6-8 |
+| `app.pluginRevoke` | pluginId, capability | 撤销某插件的一项能力（下一次网关调用前生效） | 内部 | M6-8 |
 
 说明：`app.openSettings` 在 M0 不注册；M2 薄壳实现时登记并出现在命令面板，避免提前出现“看似可用但执行报错”。
 
@@ -69,10 +73,6 @@ review_when: 命令或事件增删改时
 
 | ID | 参数 | 作用 | 可见性 | 里程碑 |
 |---|---|---|---|---|
-| `app.pluginList` | — | 列出已发现的插件及其启用 / 准入 / 已授权能力状态 | 内部 | M6-8 |
-| `app.pluginSetEnabled` | pluginId, enabled | 启停插件（写 `iris.yaml` 的 `plugins.enabled`，经单一写入闸门） | 内部 | M6-8 |
-| `app.pluginGrant` | pluginId, capability | 授予某插件一项能力（写宿主 app data，不进 vault） | 内部 | M6-8 |
-| `app.pluginRevoke` | pluginId, capability | 撤销某插件的一项能力（写宿主 app data，下一次网关调用前生效） | 内部 | M6-8 |
 
 > 未注册的命令不得出现在命令面板（`command_list` 走 `registry()`），否则与「宿主可列出并执行全部命令」冲突（[debt.md](debt.md) B7）。
 
@@ -103,6 +103,7 @@ review_when: 命令或事件增删改时
 | `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空；note_ref 记录的 `status` 按目标是否存在计算） | S1 |
 | `properties_get` | doc | 文档属性快照 `{doc,type,properties:[{key,type,value}],warnings}` | M1b S1 |
 | `types_get` | — | 类型注册表快照（`iris.yaml`）；malformed 返回 `INVALID_REGISTRY` | M1b S1 |
+| `plugin_admission` | — | 插件准入快照（启用列表 + 各插件已授权能力），供外壳围栏加载器使用；未开库返回空快照 | M6-8B |
 | `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
 | `views_list` | — | `type: view` 笔记清单（path/name/layout） | M2 S2 |
 | `export_assets_get` | doc | 导出待预渲染资源清单（mermaid 围栏：key + 源码） | M3 S0 |

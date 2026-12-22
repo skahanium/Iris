@@ -17,6 +17,12 @@ fn main() {
                 Some(dir) => Ok(dir),
                 None => app.path().app_log_dir(),
             };
+            // 插件授权存宿主 app data（M6-8B）：绝不进 vault、不进 .iris。
+            if let Ok(dir) = app.path().app_data_dir()
+                && let Err(e) = iris_core::plugin::grants::init_app_data_dir(dir)
+            {
+                eprintln!("插件授权目录初始化失败：{e}");
+            }
             match log_dir {
                 Ok(log_dir) => {
                     if std::fs::create_dir_all(&log_dir).is_ok()
@@ -66,6 +72,7 @@ fn main() {
             ipc::backlinks_for,
             ipc::properties_get,
             ipc::types_get,
+            ipc::plugin_admission,
             ipc::views_list,
             ipc::view_query,
             ipc::view_note_model,

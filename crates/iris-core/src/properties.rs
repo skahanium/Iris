@@ -988,6 +988,15 @@ fn is_sequence_item(text: &str) -> bool {
     text == "-" || text.starts_with("- ") || text.starts_with("-\t")
 }
 
+/// 去掉行尾注释（` #` / `\t#` 之后）。插件 ID 不含 `#`，引号内也不允许，
+/// 因此这里不做引号感知——与 `set_plugin_enabled` 的写回口径一致。
+fn strip_inline_comment(text: &str) -> &str {
+    match text.find(" #").or_else(|| text.find("\t#")) {
+        Some(idx) => &text[..idx],
+        None => text,
+    }
+}
+
 /// 解析 `plugins:` 块。返回下一个顶层行的下标。
 ///
 /// 与 `types` 块不同：这里的任何语法错误都**不冒泡**——只记警告并清空
@@ -1029,7 +1038,7 @@ fn parse_plugins_block(
             let seq = is_sequence_item(t);
             if *ind > child_indent || (*ind == child_indent && seq) {
                 if seq {
-                    let raw = t.trim_start_matches('-').trim();
+                    let raw = strip_inline_comment(t.trim_start_matches('-').trim());
                     match parse_scalar(raw) {
                         Ok(PropertyValue::Text(s)) => items.push(s),
                         Ok(PropertyValue::Number(n)) => items.push(n.to_string()),
@@ -1050,8 +1059,9 @@ fn parse_plugins_block(
             }
         }
         if key == "enabled" {
+            let inline = strip_inline_comment(&inline);
             if !inline.is_empty() {
-                match parse_flow_list(&inline) {
+                match parse_flow_list(inline) {
                     Ok(v) => enabled = v,
                     Err(FlowErr::Malformed(e)) => {
                         error.get_or_insert(format!("`plugins.enabled`：{e}"));
@@ -2089,6 +2099,17 @@ mod plugins_block_tests {
     }
 
     #[test]
+    fn trailing_comments_do_not_break_enabled() {
+        let reg = parse_registry(&format!("{TYPES}plugins:\n  enabled: [com.a.x] # 备注\n"));
+        assert!(!reg.malformed, "{:?}", reg.warnings);
+        assert_eq!(reg.plugins_enabled, vec!["com.a.x"]);
+        let reg = parse_registry(&format!(
+            "{TYPES}plugins:\n  enabled:\n    - com.a.x # 备注\n"
+        ));
+        assert_eq!(reg.plugins_enabled, vec!["com.a.x"], "{:?}", reg.warnings);
+    }
+
+    #[test]
     fn plugins_syntax_error_is_fail_closed_for_plugins_only() {
         let reg = parse_registry(&format!("{TYPES}plugins:\n  - oops\n"));
         assert!(!reg.malformed, "plugins 块错误不得使注册表 malformed");
@@ -2118,5 +2139,270 @@ mod plugins_block_tests {
         assert!(!reg.malformed);
         assert_eq!(reg.plugins_enabled, vec!["com.a.x"]);
         assert!(reg.raw_keys.iter().any(|k| k == "plugins.grants"));
+    }
+}
+
+/// 在 `iris.yaml` 文本里增删 `plugins.enabled` 的一个插件 ID。
+///
+/// **只改该键的值**：注释、顺序、未知键、行尾（LF / CRLF）按原字节保留；
+/// 没有 `plugins` 块时在末尾追加最小块。M6-8B 的 `app.pluginSetEnabled` 用它生成新文本，
+/// 再经写入闸门落盘。
+pub fn set_plugin_enabled(text: &str, plugin_id: &str, enabled: bool) -> String {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    // (内容不含行尾, 行尾)
+    let parsed: Vec<(String, String)> = lines
+        .iter()
+        .map(|l| {
+            let content = l.trim_end_matches(['\r', '\n']).to_string();
+            let ending = l[content.len()..].to_string();
+            (content, ending)
+        })
+        .collect();
+
+    let plugins_at = parsed.iter().position(|(c, _)| {
+        !c.starts_with([' ', '\t'])
+            && c.trim_end().starts_with("plugins:")
+            && c.trim_end() == "plugins:"
+    });
+
+    let mut out: Vec<String> = parsed.iter().map(|(c, e)| format!("{c}{e}")).collect();
+
+    match plugins_at {
+        None => {
+            // 末尾追加最小块（保证前一行有换行）。
+            if !out.is_empty() && !out.last().map(|l| l.ends_with('\n')).unwrap_or(false) {
+                let last = out.len() - 1;
+                out[last].push_str(eol);
+            }
+            out.push(format!("plugins:{eol}"));
+            out.push(format!(
+                "  enabled: [{}]{eol}",
+                if enabled { plugin_id } else { "" }
+            ));
+        }
+        Some(p) => {
+            // 在 plugins 块内找 enabled: 行（缩进 > 0）。
+            let mut enabled_at: Option<usize> = None;
+            let mut block_end = parsed.len();
+            for (i, (c, _)) in parsed.iter().enumerate().skip(p + 1) {
+                if c.trim().is_empty() || c.trim_start().starts_with('#') {
+                    continue;
+                }
+                let indent = c.len() - c.trim_start().len();
+                if indent == 0 {
+                    block_end = i;
+                    break;
+                }
+                if c.trim_start().starts_with("enabled:") && enabled_at.is_none() {
+                    enabled_at = Some(i);
+                }
+            }
+            match enabled_at {
+                None => {
+                    // plugins 块存在但没有 enabled：紧随其后插入一行。
+                    let child_indent = parsed
+                        .get(p + 1)
+                        .map(|(c, _)| {
+                            let ind = c.len() - c.trim_start().len();
+                            if ind > 0 { ind } else { 2 }
+                        })
+                        .unwrap_or(2);
+                    out.insert(
+                        p + 1,
+                        format!(
+                            "{:indent$}enabled: [{}]{}",
+                            "",
+                            if enabled { plugin_id } else { "" },
+                            eol,
+                            indent = child_indent
+                        ),
+                    );
+                }
+                Some(e) => {
+                    let (content, ending) = &parsed[e];
+                    let indent = content.len() - content.trim_start().len();
+                    let rest = content.trim_start();
+                    let inline = rest["enabled:".len()..].trim();
+                    if !inline.is_empty() {
+                        // 内联 flow 列表：只替换方括号内的内容，保留行尾注释。
+                        let (list_part, tail) = match inline.find(']') {
+                            Some(idx) => (&inline[..=idx], &inline[idx + 1..]),
+                            None => (inline, ""),
+                        };
+                        let inner = list_part.trim_start_matches('[').trim_end_matches(']');
+                        let mut items: Vec<String> = inner
+                            .split(',')
+                            .map(|s| strip_inline_comment(s.trim()).trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        items = toggle_item(items, plugin_id, enabled);
+                        let rendered = format!("[{}]", items.join(", "));
+                        let new_line = format!(
+                            "{:indent$}enabled: {rendered}{tail}{ending}",
+                            "",
+                            indent = indent
+                        );
+                        out[e] = new_line;
+                    } else {
+                        // block 序列：收集紧随其后的序列项行（更深缩进或同缩进）。
+                        let mut item_idx: Vec<usize> = Vec::new();
+                        let mut j = e + 1;
+                        while j < parsed.len() && j < block_end {
+                            let (c, _) = &parsed[j];
+                            let ind = c.len() - c.trim_start().len();
+                            let is_item = c.trim_start().starts_with("- ") || c.trim_start() == "-";
+                            if is_item && ind >= indent {
+                                item_idx.push(j);
+                                j += 1;
+                            } else if c.trim().is_empty() {
+                                j += 1;
+                            } else {
+                                break;
+                            }
+                        }
+                        let mut items: Vec<String> = item_idx
+                            .iter()
+                            .map(|&i| {
+                                strip_inline_comment(
+                                    parsed[i].0.trim_start().trim_start_matches('-').trim(),
+                                )
+                                .trim()
+                                .to_string()
+                            })
+                            .collect();
+                        let before = items.len();
+                        items = toggle_item(items, plugin_id, enabled);
+                        let mut rendered: Vec<String> = items
+                            .iter()
+                            .map(|it| {
+                                format!(
+                                    "{:indent$}- {it}{}",
+                                    "",
+                                    parsed[*item_idx.first().unwrap_or(&e)].1,
+                                    indent = indent.max(2)
+                                )
+                            })
+                            .collect();
+                        if items.is_empty() && before > 0 {
+                            // 删空：保留 enabled: 行，序列项全部移除。
+                            rendered.clear();
+                        }
+                        // 替换：先删掉旧项行，再在 enabled: 行之后插入新项行。
+                        for &i in item_idx.iter().rev() {
+                            out.remove(i);
+                        }
+                        let insert_at = e + 1;
+                        for (k, line) in rendered.into_iter().enumerate() {
+                            out.insert(insert_at + k, line);
+                        }
+                        if items.is_empty() && before == 0 && enabled {
+                            out.insert(
+                                insert_at,
+                                format!("{:indent$}- {plugin_id}{eol}", "", indent = indent.max(2)),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out.concat()
+}
+
+fn toggle_item(items: Vec<String>, plugin_id: &str, enabled: bool) -> Vec<String> {
+    let unquoted = |s: &str| s.trim_matches(['"', '\'']).to_string();
+    let present = items.iter().any(|i| unquoted(i) == plugin_id);
+    if enabled && !present {
+        let mut out = items;
+        out.push(plugin_id.to_string());
+        out
+    } else if !enabled && present {
+        items
+            .into_iter()
+            .filter(|i| unquoted(i) != plugin_id)
+            .collect()
+    } else {
+        items
+    }
+}
+
+#[cfg(test)]
+mod set_enabled_tests {
+    use super::{parse_registry, set_plugin_enabled};
+
+    #[test]
+    fn flow_list_add_and_remove_preserve_comment_and_other_lines() {
+        let yaml = "# 头部注释\ndialect: 1\ntypes:\n  source:\n    properties:\n      a: text\nplugins:\n  enabled: [com.a.x] # 尾部注释\nunknown: keep\n";
+        let added = set_plugin_enabled(yaml, "com.b.y", true);
+        assert!(
+            added.contains("enabled: [com.a.x, com.b.y] # 尾部注释"),
+            "{added}"
+        );
+        assert!(added.contains("# 头部注释"));
+        assert!(added.contains("unknown: keep"));
+        assert_eq!(
+            parse_registry(&added).plugins_enabled,
+            vec!["com.a.x", "com.b.y"]
+        );
+
+        let removed = set_plugin_enabled(&added, "com.a.x", false);
+        assert_eq!(parse_registry(&removed).plugins_enabled, vec!["com.b.y"]);
+        assert!(removed.contains("# 尾部注释"));
+    }
+
+    #[test]
+    fn block_sequence_add_and_remove() {
+        let yaml = "dialect: 1\nplugins:\n  enabled:\n    - com.a.x\n";
+        let added = set_plugin_enabled(yaml, "com.b.y", true);
+        assert_eq!(
+            parse_registry(&added).plugins_enabled,
+            vec!["com.a.x", "com.b.y"]
+        );
+        let removed = set_plugin_enabled(&added, "com.a.x", false);
+        assert_eq!(parse_registry(&removed).plugins_enabled, vec!["com.b.y"]);
+    }
+
+    #[test]
+    fn same_indent_block_sequence_is_supported() {
+        let yaml = "dialect: 1\nplugins:\n  enabled:\n  - com.a.x\n";
+        let added = set_plugin_enabled(yaml, "com.b.y", true);
+        assert_eq!(
+            parse_registry(&added).plugins_enabled,
+            vec!["com.a.x", "com.b.y"]
+        );
+    }
+
+    #[test]
+    fn missing_enabled_and_missing_plugins_block_are_created() {
+        let with_block = "dialect: 1\nplugins:\n  grants: {}\n";
+        let out = set_plugin_enabled(with_block, "com.a.x", true);
+        assert_eq!(parse_registry(&out).plugins_enabled, vec!["com.a.x"]);
+
+        let no_block = "dialect: 1\ntypes:\n  source:\n    properties:\n      a: text\n";
+        let out = set_plugin_enabled(no_block, "com.a.x", true);
+        assert_eq!(parse_registry(&out).plugins_enabled, vec!["com.a.x"]);
+        assert!(out.contains("types:"), "既有内容必须保留：{out}");
+    }
+
+    #[test]
+    fn crlf_is_preserved() {
+        let yaml = "dialect: 1\r\nplugins:\r\n  enabled: [com.a.x]\r\n";
+        let out = set_plugin_enabled(yaml, "com.b.y", true);
+        assert!(out.contains("\r\n"));
+        assert!(
+            !out.replace("\r\n", "").contains('\n'),
+            "不得混入 LF：{out:?}"
+        );
+        assert_eq!(
+            parse_registry(&out).plugins_enabled,
+            vec!["com.a.x", "com.b.y"]
+        );
+    }
+
+    #[test]
+    fn disabling_absent_plugin_is_a_no_op() {
+        let yaml = "dialect: 1\nplugins:\n  enabled: [com.a.x]\n";
+        assert_eq!(set_plugin_enabled(yaml, "com.z.z", false), yaml);
     }
 }

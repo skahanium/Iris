@@ -61,6 +61,11 @@ describe("命令面板模型（v0.10.2）", () => {
       "view.create",
       "export.docx",
       "export.pdf",
+      // M6-8B 宿主管理面（入口是设置页）
+      "app.pluginList",
+      "app.pluginSetEnabled",
+      "app.pluginGrant",
+      "app.pluginRevoke",
     ];
     for (const id of pruned) expect(PALETTE_HIDDEN_IDS.has(id), id).toBe(true);
     expect(PALETTE_HIDDEN_IDS.size).toBe(7 + pruned.length);

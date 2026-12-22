@@ -644,6 +644,65 @@ fn build_registry() -> Vec<CommandDescriptor> {
             cancelable: false,
             long_running: false,
         },
+        // M6-8B 宿主管理面（commands.md「插件命令」节）：内部命令，不进 ⌘K 面板，
+        // 入口是设置页；插件不可调用（内部命令对插件不可达）。
+        CommandDescriptor {
+            id: "app.pluginList".into(),
+            title: "插件列表".into(),
+            description: "列出已发现的插件及其启用、准入与授权状态".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M6-8".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![],
+            cancelable: false,
+            long_running: false,
+        },
+        CommandDescriptor {
+            id: "app.pluginSetEnabled".into(),
+            title: "启用或停用插件".into(),
+            description: "写 vault 根 iris.yaml 的 plugins.enabled（经写入闸门）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M6-8".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("pluginId", "string", true),
+                param("enabled", "boolean", true),
+            ],
+            cancelable: false,
+            long_running: false,
+        },
+        CommandDescriptor {
+            id: "app.pluginGrant".into(),
+            title: "授予插件能力".into(),
+            description: "授予某插件一项能力（写宿主 app data，不进 vault）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M6-8".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("pluginId", "string", true),
+                param("capability", "string", true),
+            ],
+            cancelable: false,
+            long_running: false,
+        },
+        CommandDescriptor {
+            id: "app.pluginRevoke".into(),
+            title: "撤销插件能力".into(),
+            description: "撤销某插件的一项能力（下一次网关调用前生效）".into(),
+            visibility: CommandVisibility::Internal,
+            milestone: "M6-8".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("pluginId", "string", true),
+                param("capability", "string", true),
+            ],
+            cancelable: false,
+            long_running: false,
+        },
     ]
 }
 
@@ -849,6 +908,68 @@ fn execute_inner(
         return Err(CoreError::Unavailable);
     }
     match id {
+        // M6-8B 宿主管理面（内部命令；插件不可调用）。
+        "app.pluginList" => {
+            let root = session.vault()?.root_string();
+            let dir = crate::plugin::grants::app_data_dir();
+            let entries = crate::plugin::list_plugins(std::path::Path::new(&root), dir);
+            serde_json::to_value(entries).map_err(|e| CoreError::Internal(e.to_string()))
+        }
+        "app.pluginSetEnabled" => {
+            let plugin_id = str_param(&params, "pluginId")?;
+            if !is_valid_command_id(plugin_id) {
+                return Err(CoreError::InvalidParams);
+            }
+            let enabled = params
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .ok_or(CoreError::InvalidParams)?;
+            let root = session.vault()?.root_string();
+            let path = std::path::Path::new(&root).join("iris.yaml");
+            let current = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(CoreError::Io(e)),
+            };
+            // 条件写：文件存在则必须等于刚读到的那一版；不存在则必须仍不存在。
+            let expected = if path.exists() {
+                Some(blake3::hash(current.as_bytes()).to_hex().to_string())
+            } else {
+                None
+            };
+            let next = crate::properties::set_plugin_enabled(&current, plugin_id, enabled);
+            crate::write::write_registry_file(&root, &next, expected.as_deref(), &Actor::User)?;
+            Ok(serde_json::json!({ "pluginId": plugin_id, "enabled": enabled }))
+        }
+        "app.pluginGrant" | "app.pluginRevoke" => {
+            let plugin_id = str_param(&params, "pluginId")?;
+            let wire = str_param(&params, "capability")?;
+            let capability = crate::plugin::manifest::parse_capability(wire)
+                .map_err(|_| CoreError::InvalidParams)?;
+            let root = session.vault()?.root_string();
+            let root_path = std::path::Path::new(&root);
+            if !crate::plugin::manifest::discover(root_path)
+                .iter()
+                .any(|id| id == plugin_id)
+            {
+                return Err(CoreError::NotFound);
+            }
+            let Some(dir) = crate::plugin::grants::app_data_dir() else {
+                return Err(CoreError::Unavailable);
+            };
+            let store = crate::plugin::grants::GrantStore::new(dir);
+            let granting = id == "app.pluginGrant";
+            if granting {
+                store.grant(root_path, plugin_id, capability)?;
+            } else {
+                store.revoke(root_path, plugin_id, capability)?;
+            }
+            Ok(serde_json::json!({
+                "pluginId": plugin_id,
+                "capability": wire,
+                "granted": granting,
+            }))
+        }
         "app.about" => {
             let _ = &params;
             // 构建信息只描述构建形态，不含机器/用户信息；M2 设置「关于」消费。
@@ -2995,6 +3116,9 @@ mod tests {
         use super::{ParamSpec, WhenPredicate};
         WhenPredicate::export_all_to(&dir).unwrap();
         ParamSpec::export_all_to(&dir).unwrap();
+        crate::plugin::PluginAdmission::export_all_to(&dir).unwrap();
+        crate::plugin::PluginGrantEntry::export_all_to(&dir).unwrap();
+        crate::plugin::PluginListEntry::export_all_to(&dir).unwrap();
     }
 
     /// 装一个带插件的 vault：a.md + iris.yaml（启用）+ plugins/<id>/manifest.json + entry.js。
@@ -3152,5 +3276,102 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// 进程级 app data 目录只初始化一次；各测试用不同 vault（授权按 vault 身份隔离）。
+    fn ensure_app_data_dir() -> &'static std::path::Path {
+        static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            let p = temp_root("appdata");
+            crate::plugin::grants::init_app_data_dir(p.clone()).expect("app data 目录只初始化一次");
+            p
+        })
+        .as_path()
+    }
+
+    #[test]
+    fn plugin_management_commands_round_trip() {
+        let (root, _unused) = plugin_vault("mgmt", GOOD_MANIFEST);
+        let _ = ensure_app_data_dir();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({});
+
+        // 列表：已准入、已启用、尚无授权 → effective 为空。
+        let list = execute(&mut session, "app.pluginList", serde_json::json!({}), &ctx).unwrap();
+        let entries = list.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["pluginId"], "com.example.plugin");
+        assert_eq!(entries[0]["admitted"], true);
+        assert_eq!(entries[0]["enabled"], true);
+        assert_eq!(entries[0]["effective"], serde_json::json!([]));
+
+        // 授权 → effective 出现该能力；撤销 → 下一次列表即失效。
+        execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap();
+        let list = execute(&mut session, "app.pluginList", serde_json::json!({}), &ctx).unwrap();
+        assert_eq!(list[0]["effective"], serde_json::json!(["fs-read"]));
+        execute(
+            &mut session,
+            "app.pluginRevoke",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap();
+        let list = execute(&mut session, "app.pluginList", serde_json::json!({}), &ctx).unwrap();
+        assert_eq!(list[0]["effective"], serde_json::json!([]));
+
+        // 停用：写回 iris.yaml，其余内容按原字节保留。
+        std::fs::write(
+            root.join("iris.yaml"),
+            "dialect: 1\nplugins:\n  enabled: [com.example.plugin] # 备注\nunknown: keep\n",
+        )
+        .unwrap();
+        execute(
+            &mut session,
+            "app.pluginSetEnabled",
+            serde_json::json!({ "pluginId": "com.example.plugin", "enabled": false }),
+            &ctx,
+        )
+        .unwrap();
+        let yaml = std::fs::read_to_string(root.join("iris.yaml")).unwrap();
+        assert!(yaml.contains("# 备注"), "注释必须保留：{yaml}");
+        assert!(yaml.contains("unknown: keep"), "未知键必须保留：{yaml}");
+        assert!(yaml.contains("enabled: []"), "{yaml}");
+        let list = execute(&mut session, "app.pluginList", serde_json::json!({}), &ctx).unwrap();
+        assert_eq!(list[0]["enabled"], false);
+
+        // 未知能力 / 未知插件 / 非法 ID 一律拒绝。
+        let err = execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs_read" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidParams));
+        let err = execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.nope.nope", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::NotFound));
+        let err = execute(
+            &mut session,
+            "app.pluginSetEnabled",
+            serde_json::json!({ "pluginId": "not-an-id", "enabled": true }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidParams));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

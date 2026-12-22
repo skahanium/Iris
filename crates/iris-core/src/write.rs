@@ -143,6 +143,67 @@ pub fn write_doc(
     Ok(result)
 }
 
+/// 写 vault 根的 `iris.yaml`（M6-8B）：**唯一**允许的非 `.md` 写入面。
+///
+/// 与 [`write_doc`] 同一套算法（条件校验 → `.iris/tmp/` 临时文件 + fsync → rename），
+/// 只是路径固定为 vault 根的 `iris.yaml`；其余非 `.md` 路径与嵌套路径一律拒绝。
+pub fn write_registry_file(
+    root: &str,
+    content: &str,
+    expected_hash: Option<&str>,
+    actor: &Actor,
+) -> Result<WriteResult, CoreError> {
+    const REL: &str = "iris.yaml";
+    let target = resolve_write_target(root, REL)?;
+    let target_meta = std::fs::metadata(&target).ok();
+    let current_raw = match std::fs::read(&target) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let current_hash = current_raw
+        .as_ref()
+        .map(|b| blake3::hash(b).to_hex().to_string());
+    match expected_hash {
+        Some(h) => {
+            if current_hash.as_deref() != Some(h) {
+                return Err(CoreError::WriteConflict {
+                    current: current_hash,
+                });
+            }
+        }
+        None => {
+            if current_hash.is_some() {
+                return Err(CoreError::DocExists);
+            }
+        }
+    }
+    let bytes = encode_content(content, current_raw.as_deref());
+    let hash = write_bytes_atomic(root, &target, &bytes, expected_hash, target_meta.as_ref())?;
+    let mtime_ms = std::fs::metadata(&target)
+        .map(|m| mtime_ms(&m))
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => CoreError::DocNotFound,
+            std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+            _ => CoreError::Io(e),
+        })?;
+    let result = WriteResult {
+        hash,
+        mtime_ms,
+        bytes,
+    };
+    tracing::debug!(
+        actor = %actor.label(),
+        vault = %root,
+        path = REL,
+        hash = %result.hash,
+        pid = std::process::id(),
+        op = "commit",
+        "registry write commit"
+    );
+    Ok(result)
+}
+
 /// 重命名/移动文档路径（S5）。文件已改名即成功；调用方负责随后改链。
 ///
 /// - 源必须存在且是普通 `.md`；目标父目录必须已存在且在 vault 内；
