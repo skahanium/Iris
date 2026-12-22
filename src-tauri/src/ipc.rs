@@ -30,13 +30,15 @@ pub struct AppState {
 
 impl Default for AppState {
     fn default() -> Self {
+        let session = Arc::new(Mutex::new(Session::new()));
+        let plugin_host = Arc::new(iris_plugin_host::PluginHost::new(Arc::new(KernelHostApi {
+            session: session.clone(),
+        })));
         Self {
-            session: Arc::new(Mutex::new(Session::new())),
+            session,
             started: std::time::Instant::now(),
             runs: RunRegistry::default(),
-            plugin_host: Arc::new(iris_plugin_host::PluginHost::new(Arc::new(
-                iris_plugin_host::DenyAllHostApi,
-            ))),
+            plugin_host,
         }
     }
 }
@@ -49,6 +51,134 @@ impl AppState {
     /// 插件运行时宿主（M6-8C）。
     pub fn plugin_host(&self) -> &Arc<iris_plugin_host::PluginHost> {
         &self.plugin_host
+    }
+}
+
+/// M6-8D：`iris.call(method, params)` 的内核执行端。
+///
+/// 方法名就是命令 ID。插件**只能调用公共命令**：
+/// - 非长任务：`execute_for_plugin_id`（准入 → 启用 → 公共 → 可达性 → 能力 → `when` →
+///   执行）在 session 锁内完成，插件调用没有 UI 上下文（`context = null`）；
+/// - 长任务（`export.*`）：与宿主同一套锁外分派——锁内授权 + 取 parts，锁外执行，
+///   带预算超时（到点 `CancelToken::timeout`）与取消令牌。预算到点 / 取消的终态口径
+///   与宿主一致（`TIMED_OUT` / `CANCELLED`、提交点前零副作用）。
+pub struct KernelHostApi {
+    session: Arc<Mutex<Session>>,
+}
+
+impl KernelHostApi {
+    fn dispatch(&self, request: &iris_plugin_host::HostRequest) -> Result<Value, CoreError> {
+        let id = request.method.as_str();
+        let Some(desc) = commands::registry().iter().find(|d| d.id == id) else {
+            return Err(CoreError::InvalidCommand);
+        };
+        if !desc.long_running {
+            let mut session = iris_core::coord::lock_session(&self.session)?;
+            return commands::execute_for_plugin_id(
+                &mut session,
+                &request.plugin_id,
+                iris_core::plugin::grants::app_data_dir(),
+                id,
+                request.params.clone(),
+                &Value::Null,
+            );
+        }
+
+        // —— 长任务：锁外分派（与宿主 export 同一管线）——
+        let budget_ms = execution_budget_ms(id).unwrap_or(300_000);
+        let token = CancelToken::new();
+        // 预算超时：与宿主 command_execute 的计时线程同构（到点抢占终态）。
+        let timer_token = token.clone();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        std::thread::Builder::new()
+            .name("iris-plugin-run-deadline".into())
+            .spawn(move || {
+                if done_rx
+                    .recv_timeout(std::time::Duration::from_millis(budget_ms))
+                    .is_err()
+                {
+                    timer_token.timeout();
+                }
+            })
+            .ok();
+        let result = dispatch_plugin_long(
+            &self.session,
+            &request.plugin_id,
+            desc,
+            &request.params,
+            &token,
+            None,
+        );
+        drop(done_tx);
+        result
+    }
+}
+
+/// M6-8D：插件对长任务（`export.*`）的锁外分派。
+///
+/// 锁内只做「授权（准入 + 启用 + 公共 + 可达性 + 能力）→ `when`（插件调用没有
+/// UI 上下文）→ 取 parts」，锁外跑与宿主相同的导出管线。`token` 由调用方持有：
+/// `KernelHostApi` 用预算计时线程到点 `timeout()`；取消与超时在检查点生效，
+/// 提交点前被抢占一律零副作用（与宿主同口径）。
+fn dispatch_plugin_long(
+    session: &Arc<Mutex<Session>>,
+    plugin_id: &str,
+    desc: &CommandDescriptor,
+    params: &Value,
+    token: &CancelToken,
+    run_id: Option<&str>,
+) -> Result<Value, CoreError> {
+    let (root, sink, args) = {
+        let session = iris_core::coord::lock_session(session)?;
+        commands::authorize_plugin_command(
+            &session,
+            plugin_id,
+            iris_core::plugin::grants::app_data_dir(),
+            &desc.id,
+        )?;
+        if !commands::when_satisfied(
+            desc.when,
+            session.has_vault(),
+            session.has_index(),
+            &Value::Null,
+        ) {
+            return Err(CoreError::Unavailable);
+        }
+        let (root, sink) = session.export_parts()?;
+        let args = commands::export_args(params)?;
+        (root, sink, args)
+    };
+    let format = desc.id.rsplit('.').next().unwrap_or_default();
+    let (path, format) = Session::export_doc_with_cancel(
+        &root,
+        sink,
+        &args.doc,
+        &args.dest,
+        format,
+        args.assets,
+        args.numbering,
+        Some(token),
+        run_id,
+    )?;
+    Ok(serde_json::json!({ "path": path, "format": format }))
+}
+
+impl iris_plugin_host::HostApi for KernelHostApi {
+    fn call(
+        &self,
+        request: iris_plugin_host::HostRequest,
+    ) -> Result<Value, iris_plugin_host::HostCallError> {
+        self.dispatch(&request)
+            .map_err(|e| iris_plugin_host::HostCallError {
+                code: e.code().to_string(),
+                message: e.to_string(),
+            })
+    }
+
+    /// 长任务用宿主为该命令维护的执行预算（并留 5s 余量，让命令自己的预算先裁决并
+    /// 回 `TIMED_OUT`），其余用运行时的默认 `call_timeout`。
+    fn timeout_for(&self, method: &str) -> Option<std::time::Duration> {
+        execution_budget_ms(method).map(|ms| std::time::Duration::from_millis(ms + 5_000))
     }
 }
 
@@ -250,8 +380,12 @@ pub fn execute_request_with(
     cancel: Option<&CancelToken>,
     run_id: Option<&str>,
 ) -> Result<CommandResult, IpcError> {
-    let context = request.context.unwrap_or(Value::Null);
+    let context = request.context.clone().unwrap_or(Value::Null);
     let Some(desc) = commands::registry().iter().find(|d| d.id == request.id) else {
+        // M6-8D：不是静态注册表里的宿主命令 → 看是不是活动插件贡献的插件命令。
+        if let Some(result) = execute_plugin_command(state, &request) {
+            return result;
+        }
         return Err(CoreError::InvalidCommand.into());
     };
     if !desc.long_running {
@@ -503,6 +637,72 @@ pub fn command_cancel(state: tauri::State<'_, AppState>, run_id: String) -> Comm
     state.runs.cancel(&run_id)
 }
 
+/// M6-8D：活动插件贡献的命令 → `CommandDescriptor`（动态，不写进静态注册表）。
+///
+/// 插件命令在加载后并入命令清单、卸载（停用）后消失。manifest 只声明命令 ID，
+/// 描述字段由宿主生成（title = 命令 ID，description = 插件命令）。
+fn plugin_command_descriptors(state: &AppState) -> Vec<CommandDescriptor> {
+    let mut out = Vec::new();
+    for (plugin_id, contributions) in state.plugin_host().contributions() {
+        for id in contributions.commands {
+            out.push(CommandDescriptor {
+                id,
+                title: format!("插件命令 · {plugin_id}"),
+                description: "插件命令".into(),
+                visibility: iris_core::model::CommandVisibility::Public,
+                milestone: "M6-8".into(),
+                shortcut: None,
+                when: None,
+                params: Vec::new(),
+                cancelable: false,
+                long_running: false,
+            });
+        }
+    }
+    out
+}
+
+/// M6-8D：插件命令的宿主执行路径。
+///
+/// 命令 ID 由活动实例的贡献认领（`<pluginId>.` 前缀在 manifest 准入时已校验）；经
+/// `PluginHost::invoke` 进插件线程，返回值即命令值（只返回数据，宿主不把返回值当作
+/// UI 意图）。找不到认领者返回 `None`。**插件之间不能互调**：插件侧调用走
+/// [`KernelHostApi`]，只认静态注册表的公共命令，到不了这里。
+fn execute_plugin_command(
+    state: &AppState,
+    request: &CommandRequest,
+) -> Option<Result<CommandResult, IpcError>> {
+    let owner = state
+        .plugin_host()
+        .contributions()
+        .into_iter()
+        .find(|(_, c)| c.commands.iter().any(|id| id == &request.id))
+        .map(|(id, _)| id)?;
+    let result = state
+        .plugin_host()
+        .invoke(&owner, &request.id, request.params.clone());
+    Some(match result {
+        Ok(value) => Ok(CommandResult {
+            ok: true,
+            value: Some(value),
+        }),
+        Err(e) => Err(plugin_runtime_error(e)),
+    })
+}
+
+/// `PluginRuntimeError` → `CoreError` 的 IPC 错误码映射。
+fn plugin_runtime_error(e: iris_plugin_host::PluginRuntimeError) -> IpcError {
+    use iris_plugin_host::PluginRuntimeError as E;
+    let core = match e {
+        E::Timeout => CoreError::RunTimedOut,
+        E::Cancelled => CoreError::RunCancelled,
+        E::NotActive(_) => CoreError::Unavailable,
+        E::InvokeUnavailable(_) => CoreError::NotImplemented,
+        other => CoreError::Internal(other.to_string()),
+    };
+    IpcError::from(core)
+}
+
 /// 按 `when` 过滤命令（纯函数，便于测试）：内部命令对宿主可见。
 ///
 /// v0.11.8：`registry()` 返回 `&'static [CommandDescriptor]`（`OnceLock` 缓存），所以
@@ -535,7 +735,10 @@ pub async fn command_list(
             let session = iris_core::coord::lock_session(&state.session)?;
             (session.has_vault(), session.has_index())
         };
-        Ok(filter_available(has_vault, has_index, context))
+        let mut commands = filter_available(has_vault, has_index, context);
+        // M6-8D：活动插件贡献的命令动态并入命令清单（未加载时不出现）。
+        commands.extend(plugin_command_descriptors(&state));
+        Ok(commands)
     })
     .await
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
@@ -1220,8 +1423,9 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
 #[cfg(test)]
 mod tests {
     use super::{
-        AppState, CommandCancelResult, CommandRequest, CommandResult, IpcError, execute_request,
-        execute_request_with, execution_budget_ms, prepare_run, read_doc_request,
+        AppState, CommandCancelResult, CommandRequest, CommandResult, IpcError, KernelHostApi,
+        dispatch_plugin_long, execute_request, execute_request_with, execution_budget_ms,
+        plugin_command_descriptors, prepare_run, read_doc_request,
     };
     use iris_core::commands;
     use iris_core::error::CoreError;
@@ -1669,6 +1873,303 @@ mod tests {
         assert!(joined.is_ok(), "export.typst 应成功：{joined:?}");
         assert!(dest.is_file(), "应生成 .typst 文件");
         let _ = std::fs::remove_file(&dest);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // —— M6-8D：公共命令开放、Actor::Plugin、插件命令命名空间 ——
+
+    /// 进程级插件授权目录（`init_app_data_dir` 只成功一次）。授权按 vault 身份隔离。
+    fn ensure_plugin_app_data() -> &'static std::path::Path {
+        static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            let p =
+                std::env::temp_dir().join(format!("iris-plugin-appdata-{}", std::process::id()));
+            std::fs::create_dir_all(&p).unwrap();
+            let _ = iris_core::plugin::grants::init_app_data_dir(p.clone());
+            p
+        })
+        .as_path()
+    }
+
+    const PLUGIN_ID: &str = "com.example.plugin";
+    const PLUGIN_MANIFEST: &str = r#"{"id":"com.example.plugin","apiVersion":1,"entry":"entry.js","permissions":["fs-read","fs-write"],"commands":[{"id":"com.example.plugin.hello"}]}"#;
+
+    fn plugin_fixture(root: &std::path::Path) {
+        std::fs::write(
+            root.join("iris.yaml"),
+            "plugins:\n  enabled: [com.example.plugin]\n",
+        )
+        .unwrap();
+        let dir = root.join("plugins").join(PLUGIN_ID);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("entry.js"),
+            "export function invoke(method, params) { return { method, params }; }\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("manifest.json"), PLUGIN_MANIFEST).unwrap();
+    }
+
+    #[test]
+    fn kernel_host_api_runs_public_commands_as_the_plugin() {
+        use iris_plugin_host::{HostApi, HostRequest};
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-api", 2);
+        plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let api = KernelHostApi {
+            session: state.session.clone(),
+        };
+        let request = |method: &str, params: Value| HostRequest {
+            plugin_id: PLUGIN_ID.to_string(),
+            method: method.to_string(),
+            params,
+        };
+
+        // 未授权 → 结构化拒绝；无副作用。
+        let err = api
+            .call(request(
+                "doc.create",
+                serde_json::json!({ "folder": "", "name": "x.md" }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        assert!(!root.join("x.md").exists());
+
+        let store = iris_core::plugin::grants::GrantStore::new(app_data);
+        store.grant(&root, PLUGIN_ID, Capability::FsRead).unwrap();
+        // 读命令（fs-read）可用；没有 UI 上下文（context = null）也能用。
+        let out = api
+            .call(request(
+                "search.fullText",
+                serde_json::json!({ "query": "B4" }),
+            ))
+            .unwrap();
+        assert!(out.is_array(), "search.fullText 应返回结果数组：{out}");
+
+        // 写命令需要 fs-write。
+        let err = api
+            .call(request(
+                "doc.create",
+                serde_json::json!({ "folder": "", "name": "x.md" }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        store.grant(&root, PLUGIN_ID, Capability::FsWrite).unwrap();
+        api.call(request(
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "来自插件.md", "content": "hi" }),
+        ))
+        .unwrap();
+        assert!(root.join("来自插件.md").is_file());
+
+        // UI 上下文命令仍宿主专属（doc.rename 的 when 需要 HasDoc，且不在可达性表）。
+        let err = api
+            .call(request(
+                "doc.rename",
+                serde_json::json!({ "path": "doc0000.md", "newName": "renamed" }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        assert!(root.join("doc0000.md").exists());
+
+        // 内部命令对插件不可达。
+        let err = api
+            .call(request("app.pluginList", serde_json::json!({})))
+            .unwrap_err();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_long_task_is_preempted_before_commit_without_side_effects() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-long", 2);
+        plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let store = iris_core::plugin::grants::GrantStore::new(app_data);
+        for cap in [Capability::FsRead, Capability::FsWrite] {
+            store.grant(&root, PLUGIN_ID, cap).unwrap();
+        }
+        let desc = commands::registry()
+            .iter()
+            .find(|d| d.id == "export.docx")
+            .unwrap()
+            .clone();
+        type Preempt = Box<dyn Fn(&CancelToken)>;
+        let preempts: Vec<(&str, Preempt)> = vec![
+            (
+                "CANCELLED",
+                Box::new(|token: &CancelToken| {
+                    let _ = token.cancel();
+                }),
+            ),
+            (
+                "TIMED_OUT",
+                Box::new(|token: &CancelToken| {
+                    let _ = token.timeout();
+                }),
+            ),
+        ];
+        for (expected, preempt) in preempts {
+            let dest_dir = std::env::temp_dir().join(format!(
+                "iris-plugin-long-dest-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            std::fs::create_dir_all(&dest_dir).unwrap();
+            let dest = dest_dir.join("out.docx");
+            let params = serde_json::json!({
+                "doc": "doc0000.md",
+                "dest": dest.to_string_lossy(),
+            });
+            let token = CancelToken::new();
+            preempt(&token);
+            let err = dispatch_plugin_long(&state.session, PLUGIN_ID, &desc, &params, &token, None)
+                .unwrap_err();
+            assert_eq!(err.code(), expected, "preempt 终态：{err:?}");
+            assert!(!dest.exists(), "抢占终态不得落导出目标");
+            let leftovers: Vec<String> = std::fs::read_dir(&dest_dir)
+                .map(|rd| {
+                    rd.flatten()
+                        .map(|e| e.file_name().to_string_lossy().to_string())
+                        .filter(|n| n.contains(".iris-tmp-"))
+                        .collect()
+                })
+                .unwrap_or_default();
+            assert!(leftovers.is_empty(), "不得残留临时文件：{leftovers:?}");
+            let _ = std::fs::remove_dir_all(&dest_dir);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_can_export_through_the_off_lock_path() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-long-ok", 1);
+        plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let store = iris_core::plugin::grants::GrantStore::new(app_data);
+        for cap in [Capability::FsRead, Capability::FsWrite] {
+            store.grant(&root, PLUGIN_ID, cap).unwrap();
+        }
+        let desc = commands::registry()
+            .iter()
+            .find(|d| d.id == "export.docx")
+            .unwrap()
+            .clone();
+        let dest_dir = std::env::temp_dir().join(format!(
+            "iris-plugin-long-ok-dest-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dest_dir).unwrap();
+        let dest = dest_dir.join("out.docx");
+        let params = serde_json::json!({
+            "doc": "doc0000.md",
+            "dest": dest.to_string_lossy(),
+            "assets": [],
+        });
+        let token = CancelToken::new();
+        let out = dispatch_plugin_long(&state.session, PLUGIN_ID, &desc, &params, &token, None)
+            .expect("插件长任务应走锁外分派成功");
+        assert!(dest.is_file(), "应生成导出目标：{out}");
+        assert_eq!(out["format"], "docx");
+        let _ = std::fs::remove_dir_all(&dest_dir);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_commands_join_the_command_list_while_loaded_and_retract_on_deactivate() {
+        let root = temp_docs_vault("plugin-cmd", 1);
+        plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+
+        // 未加载时：插件命令不在清单里，也不可执行。
+        assert!(plugin_command_descriptors(&state).is_empty());
+        let missing = execute_request(
+            &state,
+            CommandRequest {
+                id: "com.example.plugin.hello".into(),
+                params: serde_json::json!({ "x": 1 }),
+                context: None,
+                run_id: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(missing.code, "INVALID_COMMAND");
+
+        // 激活插件（贡献命令），命令动态并入清单并可由宿主执行（返回值即命令值）。
+        let plugin_dir = root.join("plugins").join(PLUGIN_ID);
+        state
+            .plugin_host()
+            .activate(iris_plugin_host::PluginSpec {
+                plugin_id: PLUGIN_ID.to_string(),
+                plugin_root: plugin_dir.clone(),
+                entry: plugin_dir.join("entry.js"),
+                contributions: iris_plugin_host::ContributionSet {
+                    commands: vec!["com.example.plugin.hello".to_string()],
+                    ..iris_plugin_host::ContributionSet::default()
+                },
+            })
+            .unwrap();
+        let descriptors = plugin_command_descriptors(&state);
+        assert_eq!(descriptors.len(), 1);
+        assert_eq!(descriptors[0].id, "com.example.plugin.hello");
+
+        let result = execute_request(
+            &state,
+            CommandRequest {
+                id: "com.example.plugin.hello".into(),
+                params: serde_json::json!({ "x": 1 }),
+                context: None,
+                run_id: None,
+            },
+        )
+        .unwrap();
+        assert!(result.ok);
+        assert_eq!(result.value.unwrap()["params"]["x"], 1);
+
+        // 插件之间不能互调：其它插件以 HostApi 调这条命令被拒（不在静态公共命令面）。
+        use iris_plugin_host::{HostApi, HostRequest};
+        let api = KernelHostApi {
+            session: state.session.clone(),
+        };
+        let err = api
+            .call(HostRequest {
+                plugin_id: "com.example.other".to_string(),
+                method: "com.example.plugin.hello".to_string(),
+                params: serde_json::json!({}),
+            })
+            .unwrap_err();
+        assert_eq!(err.code, "INVALID_COMMAND");
+
+        // 停用后贡献撤回：清单里消失、执行回到 INVALID_COMMAND。
+        state.plugin_host().deactivate(PLUGIN_ID).unwrap();
+        assert!(plugin_command_descriptors(&state).is_empty());
+        let gone = execute_request(
+            &state,
+            CommandRequest {
+                id: "com.example.plugin.hello".into(),
+                params: serde_json::json!({ "x": 1 }),
+                context: None,
+                run_id: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(gone.code, "INVALID_COMMAND");
+
         let _ = std::fs::remove_dir_all(&root);
     }
 }
