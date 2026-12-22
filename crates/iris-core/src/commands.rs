@@ -780,8 +780,10 @@ pub fn execute(
     execute_inner(session, None, id, params, context)
 }
 
-/// 插件执行入口：身份与授权由宿主直接传入，绝不从命令请求或参数反序列化。
+/// 插件执行入口（已准入身份）：身份与授权由宿主直接传入，绝不从命令请求或参数反序列化。
 /// 未登记的公共命令同样拒绝；能力检查先于 `when` 和任何处理分支。
+/// 外部调用方拿不到可伪造的 `PluginAccess`（构造函数是 crate 内可见），应改用
+/// [`execute_for_plugin_id`] 现场准入。
 pub fn execute_for_plugin(
     session: &mut Session,
     access: &PluginAccess,
@@ -790,6 +792,44 @@ pub fn execute_for_plugin(
     context: &Value,
 ) -> Result<Value, CoreError> {
     execute_inner(session, Some(access), id, params, context)
+}
+
+/// 插件执行入口（推荐）：**每次调用现场准入**——`plugin::admit` 重读启用状态、manifest
+/// 与授权，因此撤权 / 禁用在下一次网关调用前生效；`PluginAccess` 只能由此产生。
+pub fn execute_for_plugin_id(
+    session: &mut Session,
+    plugin_id: &str,
+    grants_dir: Option<&std::path::Path>,
+    id: &str,
+    params: Value,
+    context: &Value,
+) -> Result<Value, CoreError> {
+    let Ok(vault) = session.vault() else {
+        return Err(plugin_denied(
+            PluginDenyReason::PluginDisabled,
+            id,
+            Vec::new(),
+        ));
+    };
+    let root = vault.root().to_path_buf();
+    let access = match crate::plugin::admit(&root, plugin_id, grants_dir) {
+        Ok(access) => access,
+        Err(crate::plugin::AdmitError::Disabled) => {
+            return Err(plugin_denied(
+                PluginDenyReason::PluginDisabled,
+                id,
+                Vec::new(),
+            ));
+        }
+        Err(crate::plugin::AdmitError::NotAdmitted(reason)) => {
+            tracing::warn!(plugin = plugin_id, %reason, "插件未通过准入");
+            return Err(plugin_denied(PluginDenyReason::NotAdmitted, id, Vec::new()));
+        }
+        Err(crate::plugin::AdmitError::GrantsUnavailable) => {
+            return Err(CoreError::Unavailable);
+        }
+    };
+    execute_for_plugin(session, &access, id, params, context)
 }
 
 fn execute_inner(
@@ -1268,7 +1308,8 @@ fn doc_title(session: &Session, target: &str) -> Result<String, CoreError> {
 mod tests {
     use super::{
         CommandDescriptor, PluginExposure, WhenPredicate, execute, execute_for_plugin,
-        is_valid_command_id, plugin_exposure, registry, when_satisfied, write_actor,
+        execute_for_plugin_id, is_valid_command_id, plugin_exposure, registry, when_satisfied,
+        write_actor,
     };
     use crate::error::CoreError;
     use crate::model::{Actor, Capability, CommandVisibility, PluginAccess, PluginDenyReason};
@@ -1290,7 +1331,7 @@ mod tests {
     }
 
     fn plugin(capabilities: impl IntoIterator<Item = Capability>) -> PluginAccess {
-        PluginAccess::new("com.example.plugin", capabilities)
+        PluginAccess::from_admitted("com.example.plugin", capabilities)
     }
 
     fn write_enabled_plugins(root: &std::path::Path, ids: &str) {
@@ -2778,7 +2819,7 @@ mod tests {
         ));
 
         // 空身份：即使配置里出现空项也不成立（解析器本就拒绝空元素，这里锁住性质）
-        let blank = PluginAccess::new("  ", [Capability::FsWrite]);
+        let blank = PluginAccess::from_admitted("  ", [Capability::FsWrite]);
         let err = execute_for_plugin(&mut no_vault, &blank, "doc.delete", params.clone(), &ctx)
             .unwrap_err();
         assert!(matches!(
@@ -2954,5 +2995,162 @@ mod tests {
         use super::{ParamSpec, WhenPredicate};
         WhenPredicate::export_all_to(&dir).unwrap();
         ParamSpec::export_all_to(&dir).unwrap();
+    }
+
+    /// 装一个带插件的 vault：a.md + iris.yaml（启用）+ plugins/<id>/manifest.json + entry.js。
+    fn plugin_vault(label: &str, manifest: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let root = temp_root(label);
+        let app_data = temp_root(&format!("{label}-appdata"));
+        std::fs::write(root.join("a.md"), "原始内容").unwrap();
+        std::fs::write(
+            root.join("iris.yaml"),
+            "plugins:\n  enabled: [com.example.plugin]\n",
+        )
+        .unwrap();
+        let dir = root.join("plugins").join("com.example.plugin");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("entry.js"), "// noop\n").unwrap();
+        std::fs::write(dir.join("manifest.json"), manifest).unwrap();
+        (root, app_data)
+    }
+
+    const GOOD_MANIFEST: &str = r#"{"id":"com.example.plugin","apiVersion":1,"entry":"entry.js","permissions":["fs-read","fs-write"]}"#;
+
+    #[test]
+    fn admit_computes_manifest_grant_intersection() {
+        let (root, app_data) = plugin_vault("admit", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin", Capability::FsRead)
+            .unwrap();
+        let access = crate::plugin::admit(&root, "com.example.plugin", Some(&app_data)).unwrap();
+        assert!(access.has(Capability::FsRead));
+        assert!(!access.has(Capability::FsWrite), "未授予的能力不得出现");
+        assert_eq!(access.plugin_id(), "com.example.plugin");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    #[test]
+    fn plugin_gateway_reads_grants_on_every_call() {
+        let (root, app_data) = plugin_vault("gateway", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin", Capability::FsRead)
+            .unwrap();
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let doc = crate::vault::read_doc(root.to_str().unwrap(), "a.md").unwrap();
+        let params = serde_json::json!({ "path": "a.md", "expectedHash": doc.hash });
+        let ctx = serde_json::json!({ "hasDoc": true });
+
+        // 撤权后**下一次**调用即拒：每次现场准入，没有缓存的授权。
+        store
+            .revoke(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.delete",
+            params.clone(),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::CapabilityNotGranted,
+                ref capabilities,
+                ..
+            } if capabilities == &vec![Capability::FsWrite]
+        ));
+        assert!(root.join("a.md").exists(), "撤权后不得删除文件");
+
+        // 重新授予后同一路径放行（授权与调用之间没有陈旧状态）。
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.delete",
+            params,
+            &ctx,
+        )
+        .unwrap();
+        assert!(!root.join("a.md").exists());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    #[test]
+    fn disabled_not_admitted_and_missing_grants_are_distinct() {
+        let (root, app_data) = plugin_vault("reasons", GOOD_MANIFEST);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({});
+
+        // 未初始化授权存储：宿主侧 UNAVAILABLE，不是插件拒绝。
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            None,
+            "search.fullText",
+            serde_json::json!({ "query": "x" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::Unavailable));
+
+        // manifest 坏 → not_admitted（与「没启用」区分）。
+        std::fs::write(
+            root.join("plugins")
+                .join("com.example.plugin")
+                .join("manifest.json"),
+            r#"{"id":"com.example.plugin","apiVersion":2,"entry":"entry.js"}"#,
+        )
+        .unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "search.fullText",
+            serde_json::json!({ "query": "x" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::NotAdmitted,
+                ..
+            }
+        ));
+
+        // 禁用 → plugin_disabled。
+        std::fs::write(root.join("iris.yaml"), "plugins:\n  enabled: []\n").unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "search.fullText",
+            serde_json::json!({ "query": "x" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::PluginDisabled,
+                ..
+            }
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
     }
 }

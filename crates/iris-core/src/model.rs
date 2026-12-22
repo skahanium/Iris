@@ -65,8 +65,9 @@ pub struct PluginAccess {
 }
 
 impl PluginAccess {
-    /// 只应由宿主在完成身份与授权判定后调用；测试也用它模拟宿主。
-    pub fn new(
+    /// 唯一的公开构造途径是 `crate::plugin::admit`（现场计算
+    /// `effective = manifest ∩ grant ∩ enabled`）；能力集合不得由宿主或插件伪造。
+    pub(crate) fn from_admitted(
         plugin_id: impl Into<String>,
         capabilities: impl IntoIterator<Item = Capability>,
     ) -> Self {
@@ -91,6 +92,8 @@ impl PluginAccess {
 #[serde(rename_all = "snake_case")]
 pub enum PluginDenyReason {
     PluginDisabled,
+    /// manifest 缺失 / 无效 / 未通过准入（plugins.md §2）。
+    NotAdmitted,
     CommandNotPublic,
     CommandNotExposed,
     CapabilityNotGranted,
@@ -100,6 +103,7 @@ impl PluginDenyReason {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::PluginDisabled => "plugin_disabled",
+            Self::NotAdmitted => "not_admitted",
             Self::CommandNotPublic => "command_not_public",
             Self::CommandNotExposed => "command_not_exposed",
             Self::CapabilityNotGranted => "capability_not_granted",
@@ -164,6 +168,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(PluginDenyReason::CapabilityNotGranted).unwrap(),
             serde_json::json!("capability_not_granted")
+        );
+        assert_eq!(
+            serde_json::to_value(PluginDenyReason::NotAdmitted).unwrap(),
+            serde_json::json!("not_admitted")
         );
     }
 }
