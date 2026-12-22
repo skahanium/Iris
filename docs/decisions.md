@@ -19,7 +19,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 
 ## 索引
 
-- 编号 0001–0058。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
+- 编号 0001–0059。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
 - **合并**：ADR-0008 → ADR-0006；ADR-0011 → ADR-0007；ADR-0025、ADR-0035 → ADR-0021。
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。
@@ -256,3 +256,8 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 重估触发：某一阶段超出提交上限两倍仍无法收口；M6-3 全部改为「声明不支持」使 v0.13.0 失去小版本判据；第三个真实插件需求早于 M6-8 出现；v1.0.0 立项（触发 M6-11）（未触发）
 - 状态：接受
 - 修正：M6-7、M6-8 各拆为子阶段（M6-7A–E、M6-8A–H），组级提交上限 6、8 作废，改为每子阶段不超过 3 次；前置链改为 M6-7A→…→M6-7E，M6-8A 前置 M6-7E；版本级别、v0.13.3 一次合入与 tag、契约归宿不变。阶段划分见 [m6/README.md](m6/README.md)。
+### ADR-0059 · 插件运行时选型与宿主 crate 边界
+- 决定：插件运行时用 `rquickjs =0.15.0`，启用 `loader` 与 `parallel` 特性（版本与特性名已对 crates.io 核实，0.15.0 为当前最新稳定版）；每插件一线程一运行时，插件之间不共享运行时；插件宿主是根工作区 crate `iris-plugin-host`（`version.workspace = true`），`iris-core` 不依赖它、保持零网络与零 JS 运行时，`src-tauri` 对它的依赖在运行时落地（M6-8C）时引入；网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内，`xtask boundaries` 的 R5 manifest 扫描覆盖 `crates/*/Cargo.toml` 全部成员，为 `iris-plugin-host` 开具名豁免的口径由本 ADR 记录、由 M6-8F 随依赖落地，`iris-core`、`src-tauri` 与外壳仍全检；M6-8 交付的是插件宿主侧的全异步与超时，内核 `Session` 签名 async 化不在 M6-8 范围（debt C46 余项保留）；不做 Node 兼容、原生插件、热重载、官方市场、签名与自动更新。
+- 现行文本：[plugins.md](plugins.md) §7 与 §9；[architecture.md](architecture.md) §2、§7.1 与 §7.2；[AGENTS.md](../AGENTS.md) 铁律 2；[commands.md](commands.md) 插件命令节；延续 ADR-0007 的插件 caller / capability 轮廓与 ADR-0058 的 M6 立项口径
+- 重估触发：rquickjs 0.15.0 的版本或 `loader` / `parallel` 特性名与实际不符；M6-8B 冻结鉴权模型时复核本 ADR 的能力网关口径；`iris-core` 出现对 `iris-plugin-host` 的依赖（未触发）
+- 状态：接受

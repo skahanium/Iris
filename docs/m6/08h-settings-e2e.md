@@ -27,7 +27,7 @@ review_when: M6-8H 收口时（验收通过并写入结论归宿后删除）
 
 | 文档 | 小节 | 改什么 |
 |---|---|---|
-| spec.md | 安全模式条款 | 若 M6-8A 未写全，此处补齐（不新增条款域） |
+| — | — | 安全模式条款已在 M6-8A 落定（`docs/plugins.md`），本阶段不改契约文档 |
 | docs/m6/README.md | §3、§8 | M6-8 各子阶段标已完成；计数回填 |
 | roadmap.md | §1.3 | v0.13.3 状态改「已合入，tag 保留」 |
 
@@ -53,6 +53,6 @@ review_when: M6-8H 收口时（验收通过并写入结论归宿后删除）
 
 ## 7. 结论归宿（收口时填写）
 
-- 契约：spec 插件条款域、commands 插件命令分栏、architecture §7.1 / §7.2、新 ADR（M6-8A 登记）、spec-history v0.52。
+- 契约：`docs/plugins.md` 插件条款域、spec 指针与反例、commands 插件命令分栏、architecture §7.1 / §7.2、新 ADR（M6-8A 登记）、spec-history v0.52、AGENTS 铁律 2。
 - 债项：无新增。
 - 删除本文件时在提交信息声明上述归宿。

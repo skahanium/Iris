@@ -69,6 +69,10 @@ review_when: 命令或事件增删改时
 
 | ID | 参数 | 作用 | 可见性 | 里程碑 |
 |---|---|---|---|---|
+| `app.pluginList` | — | 列出已发现的插件及其启用 / 准入 / 已授权能力状态 | 内部 | M6-8 |
+| `app.pluginSetEnabled` | pluginId, enabled | 启停插件（写 `iris.yaml` 的 `plugins.enabled`，经单一写入闸门） | 内部 | M6-8 |
+| `app.pluginGrant` | pluginId, capability | 授予某插件一项能力（写宿主 app data，不进 vault） | 内部 | M6-8 |
+| `app.pluginRevoke` | pluginId, capability | 撤销某插件的一项能力（写宿主 app data，下一次网关调用前生效） | 内部 | M6-8 |
 
 > 未注册的命令不得出现在命令面板（`command_list` 走 `registry()`），否则与「宿主可列出并执行全部命令」冲突（[debt.md](debt.md) B7）。
 
@@ -305,9 +309,22 @@ review_when: 命令或事件增删改时
 - 不设 `properties.changed`：`property.set` 为自写，面板用返回值刷新；链接 / 文档集合变化沿用 `doc.changed` / `docs.changed` / `links.changed`。
 - 不设 `view.changed`：设置变更即时生效（prefs 本地）；视图 / 表格在文档切换、`doc.changed`、编辑写回后由宿主重查 `view_query`。
 
+## 插件命令（M6-8）
+
+条款本体见 [plugins.md](plugins.md)（§1 命名与冲突、§2 启用与授权、§5 命令）；本节只写与命令目录相关的口径。
+
+- **命名与并入**：插件命令 ID 必须以 `<pluginId>.` 为前缀，插件加载后并入注册表；插件命令**只返回数据**，不产生宿主 UI 副作用；插件之间不可互调。 反例：插件命令不带前缀，或插件 A 调用插件 B 的命令。
+- **与公共 / 内部两栏的关系**：插件只能调用**公共**命令（公共命令对插件开放但不承诺兼容）；内部命令对插件不可达。插件命令本身不占上表两栏——它们在加载后动态并入，未加载时不出现。 反例：把内部命令登记为对插件可达。
+- **能力标注与可达性**：公共命令对插件的可达性逐条登记所需能力，**不得出现所需能力为空的可达命令**；可达性表是宿主侧私有表，不是 `CommandDescriptor` 字段。 反例：一条写命令对插件开放却不要求 `fs-write`。
+- **写入**：插件写命令必须带 `expectedHash` 前置条件，写入者由宿主准入身份产生（`Actor::Plugin`），不能由请求参数指定。 反例：插件写文档不带 `expectedHash`，覆盖用户刚改的内容。
+- **长任务**：对插件开放的长任务走 session 锁外分派 + 预算超时 + 取消令牌，终态口径与宿主一致（`CANCELLED` / `TIMED_OUT`、提交点前零副作用）。 反例：插件触发的导出在 session 锁内同步等待。
+- **UI 上下文**：UI 上下文命令仍宿主专属；无 UI 上下文的公共命令对插件可用。 反例：插件调用 `doc.openQuickly` 打开宿主浮层。
+- **拒绝原因**（结构化，命令与渲染器共用）：`plugin_disabled` / `not_admitted` / `command_not_public` / `command_not_exposed` / `capability_not_granted`。
+- **宿主管理面**：`app.pluginList` / `app.pluginSetEnabled` / `app.pluginGrant` / `app.pluginRevoke` 四条内部命令（见上「计划中」表，M6-8B 实现），**不进 ⌘K 命令面板**，入口是设置页。
+
 ## 维护
 
-- 新命令先登记再实现；删除或改名视为破坏性变更。插件命令以 `pluginId.` 为前缀，权限在 manifest 声明（architecture §7.1）。
+- 新命令先登记再实现；删除或改名视为破坏性变更。插件命令以 `pluginId.` 为前缀，权限在 manifest 声明（architecture §7.1）；插件条款本体在 [plugins.md](plugins.md)。
 - 本目录是契约与评审视图；代码注册表必须与这里同步，不以代码生成替代评审。`xtask doc-check` 规则 7 / 11 / 28 机械对拍注册表、事件与只读 IPC。
 - 命令细节只写契约（参数 / 返回 / 错误 / 写入语义 / 入口）；实现状态与施工记录按维护规则 8 删除，不在此复述。
 - 里程碑列与 roadmap 的里程碑对齐；新命令的里程碑填首次登记时的所属阶段。

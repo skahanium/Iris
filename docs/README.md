@@ -18,6 +18,7 @@ review_when: 文档增删、分类或维护规则变更时
 | [vision.md](vision.md) | contract | 为什么做、给谁、什么算成功 | 数据与交互细节（spec）；选型（architecture） |
 | [platforms.md](platforms.md) | contract | 支持哪些平台、如何验收 | 路径与文件规则（spec §2.9）；选型理由（architecture §5） |
 | [spec.md](spec.md) | contract | 数据与交互契约、预算、兼容性（当前 v0.52） | 理由与历史（decisions）；模块边界（architecture） |
+| [plugins.md](plugins.md) | contract | 插件契约：身份与 manifest、启用与授权、能力网关、数据位置、命令、UI、运行时、安全模式 | 选型与 crate 边界（architecture / ADR-0059）；交互交叉条款（spec §2.5、§3.2） |
 | [architecture.md](architecture.md) | contract | 模块边界、管线、选型与开放缺口 | 契约条款（spec）；为什么这样选（decisions） |
 | [roadmap.md](roadmap.md) | contract | 版本状态（§1.3）与发布门槛 | 逐版变更理由（decisions）；债务（debt） |
 | [commands.md](commands.md) | contract | 命令与事件目录、可见性 | 交互行为（spec §3.2） |

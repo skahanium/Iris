@@ -5,7 +5,7 @@
 ## 铁律
 
 1. 文件是唯一真相，索引是可丢弃缓存；`.iris/` 中不得存放不可再生数据。
-2. 核心零网络：不引入任何 HTTP 客户端、遥测、更新检查。网络能力只属于 M6-8 起的插件（显式声明权限）。
+2. 核心零网络：不引入任何 HTTP 客户端、遥测、更新检查。网络能力只属于 M6-8 起的插件（显式声明权限）；网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内，`iris-core` 保持零网络（[ADR-0059](docs/decisions.md)）。
 3. 数据模型（块身份、链接语法、扩展方言、视图格式）已冻结；改动必须先更新 spec 并记录变更。
 4. 每个语法扩展必须给出三形态：CommonMark 退化、编辑器渲染、导出映射（Typst / docx）。缺一不可。
 5. 超出性能预算（spec §4）视为缺陷，不是"以后优化"。
@@ -19,11 +19,11 @@
     - 各检查子命令：`xtask version-check` / `boundaries` / `doc-check` / `doc-report` / `design-check` / `export-deps` / `perf` / `scale` / `gen-vault` / `verify-merge`。`doc-check` 含 D1–D4 文档治理阻断判据（生命周期 / ADR 完整性 / 悬空引用 / 规模）；`doc-report` 只报趋势、不阻断。规则的正/负夹具是 `cargo test -p xtask` 的单测，不再是独立 `--self-test` 步骤。
     - **合入门槛**：合并前运行 `xtask gates --tier behavior` 并 `xtask verify-merge`（校验当前 tree 的 behavior 证据为全绿）。**不设 branch protection**。旧 `gates.sh`、`scripts/check-*.sh`、`scripts/lib/**`、`scripts/archive/**` 已按「删载体、留判据」整批删除（不归档；历史从 `87e8695` 检出）。
     - CI 见 `.github/workflows/ci.yml`：`commit`（push 含 main / branch-v*、pull_request；唯一带 concurrency cancel-in-progress 的 job）· `behavior`（仅 main push / schedule / workflow_dispatch；不取消）· `heavy`（schedule 每周 + workflow_dispatch；`xtask scale` 与全量 `#[ignore]`）。CI 是**异步兜底，不是合入前置条件**：合入前以本地证据为准。
-11. 阶段收口不构成 v1.0.0 准入：v1.0.0 与 v1.1 是**未立项**的发布门槛，不由 0.x 序列推导——阶段收口、债务清零、门禁全绿、版本数量累积都不是准入条件；立项须另立 ADR 并独立验收；文档不得把阶段进度绑定到 v1.0.0（[ADR-0053](docs/decisions.md)；由 `xtask doc-check` 规则 28 机械断言）。
+11. 阶段收口不构成 v1.0.0 准入：v1.0.0 与 v1.1 是**未立项**的发布门槛，不由 0.x 序列推导——阶段收口、债务清零、门禁全绿、版本数量累积都不是准入条件；立项须另立 ADR 并独立验收；文档不得把阶段进度绑定到 v1.0.0（[ADR-0053](docs/decisions.md)；当前无机械断言，靠评审把关）。
 
 ## 版本与分支纪律
 
-- 当前版本：**0.13.3**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`xtask version-check` 负责校验五处（及 `iris-app` / `iris-xtask` 的 lock 条目）。
+- 当前版本：**0.13.3**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`xtask version-check` 负责校验五处，以及 workspace 各成员在 `Cargo.lock` 中的条目（包名以各自 `Cargo.toml` 为准，当前为 `iris-app` / `iris-core` / `xtask`）。
 - **每一次新建分支都必须是版本分支**，命名 **`branch-vMAJOR.MINOR.PATCH`**（v0.9.1 起；此前是裸 `vMAJOR.MINOR.PATCH`）；禁止 `feature/*`、`fix/*`、`m1/*` 等主题分支。版本与里程碑的映射见 [docs/roadmap.md](docs/roadmap.md) §1.3。
 - **例外（v0.12.10 起）：纯文档/规则/门禁/CI 改动可直接在 `main` 提交**——只动 `docs/**`、`*.md`、`.github/**`、`crates/xtask/**` 等不参与应用构建与测试的规则面时，不新建版本分支、不 bump 版本、不打 tag、不写 evidence；`cargo run -p xtask -- gates --tier commit` 照跑。只要触及 `src/**`、`crates/**`、`src-tauri/**`、`tests/**`、依赖清单/锁文件等被编译或被测试的行为面，就必须走版本分支。
 - **为什么带 `branch-` 前缀**：裸 `vX.Y.Z` 与同名 tag 冲突，**所有**裸引用都会报 `refname is ambiguous`——v0.4.0 即如此，v0.4.1 起靠「打完 tag 删分支」绕开；但删分支只是回避，v0.9.0 发布时删 `v0.6.2` 仍实测报 `dst refspec v0.6.2 matches more than one`，打 tag 时也报 `refname 'v0.9.0' is ambiguous`。前缀从结构上消除歧义，`xtask version-check` 对旧式裸名**硬失败**（不再静默回退到 Cargo 版本——那会让规则形同虚设）。

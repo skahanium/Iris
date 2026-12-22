@@ -1,0 +1,112 @@
+---
+kind: contract
+owner: skahanium
+review_when: 插件条款增删改时（在 spec-history.md 登记）
+---
+
+# 插件契约
+
+> 本文是**插件条款域的唯一契约**。[spec.md](spec.md) §3.2 与 §2.5 只保留指针与交叉反例；实现分期见 §10。
+
+## 0. 职责与权威
+
+- 插件的一切可观测行为（身份、manifest、启用与授权、能力网关、数据位置、命令、UI、运行时、安全模式）以本文为准；与本文冲突的实现视为缺陷。
+- 本文只写**必须成立什么**，不写怎么实现；实现状态按 §10 的分期登记，未兑现的条款不得在别处声称已落地。
+- 每条硬约束配反例。条款里的「必须 / 不得」是硬约束。
+- 插件是可选能力：**零插件时宿主必须完整可用**（§8）。
+
+## 1. 身份与 manifest
+
+- 插件位于 vault 内 `plugins/<id>/`，清单文件固定为 `plugins/<id>/manifest.json`（UTF-8 JSON 对象）。反例：把清单放在 vault 外、放在 `.iris/` 下，或用 `plugin.json` / `manifest.yaml` 之类的别的名字。
+- manifest 字段（wire 名固定，大小写敏感）：`id`（字符串）、`apiVersion`（整数）、`entry`（字符串）、`permissions`（字符串数组）、`commands` / `renderers` / `slots` / `events`（声明数组，缺省为空数组）。**未知字段一律拒绝**。反例：manifest 带 `version` / `author` / `enabled` 等未登记字段仍被加载。
+- `id` 是反向域名，且**必须满足命令 ID 前缀规则**（`crates/iris-core/src/commands.rs::is_valid_command_id`：首段全小写字母加数字，后续段以小写字母开头且仅含字母数字）。反例：`com.my-plugin.x`、`com.Example.plugin`、`my_plugin` 通过校验——它们无法作为 `<pluginId>.<命令>` 注册进命令表。
+- `apiVersion` 恒为 `1`；其他值整插件拒绝。反例：`apiVersion: 2` 的插件被加载。
+- `entry` 是相对 `plugins/<id>/` 的路径：不得逃逸出该目录、不得是符号链接、必须存在。扩展名约定为 `.js` / `.mjs`（M6-8C 加载）。反例：`entry: "../../../etc/passwd"` 或指向不存在的文件仍通过校验。
+- `permissions` 的取值必须与内核 `Capability` 的 wire 名**逐字一致**：`fs-read` / `fs-write` / `network` / `ui:slot` / `editor:decorate` / `secure-storage`。未知取值整插件拒绝。反例：manifest 写 `fs_read` 或 `fs:read` 被当作 `fs-read` 接受。
+- 声明项的贡献 ID 一律落在 `<pluginId>.` 之下：`commands[].id`、`renderers[].id`、`slots[].contributionId`（以及任何其他贡献 ID）。反例：插件声明 `commands[].id = "export"`（无前缀）被注册。
+- `events` 声明的是**订阅**内核已有事件（事件名与 [commands.md](commands.md) 事件表逐字一致，不带前缀）；插件**不贡献**新事件名。反例：manifest 订阅一个内核不存在的事件名，或声明要自己发一个新事件。
+- **原子准入**：一个插件的任一校验失败 → 整插件拒绝，不留半加载状态（部分命令已注册、部分渲染器已准入）。反例：manifest 的 `renderers` 合法但 `entry` 缺失，宿主仍加载了它的命令。
+- **冲突拒绝加载**：插件声明的 ID 与宿主内建项或其他已准入插件冲突（命令 ID、渲染器 ID 或其 info 匹配集合、插槽贡献 ID）→ 拒绝加载冲突方。反例：插件注册 info 为 `mermaid` 的渲染器遮蔽内建项。
+- **贡献不能自证宿主身份**：贡献里的 owner / source 字段不能声明为宿主；写入者由宿主准入身份产生，不能由请求参数指定。反例：插件在声明里写 `owner: "host"` 后被当作内建项信任。
+- **可达性逐条登记且不得为零能力命令**：插件能触达的每条公共命令都必须在宿主的可达性表里登记所需能力；不得出现「需要能力集合为空」的可达命令（否则等于无授权即可调用）。反例：把一条写命令登记为对插件开放但所需能力为空。
+
+## 2. 启用与授权
+
+- **启用**状态存 vault 根 `iris.yaml` 的 `plugins.enabled`（可审计、随 vault 迁移）；启用**不等于**授权。反例：把启用当作授权，启用即获得 manifest 声明的全部能力。
+- `plugins.enabled` 必须同时接受内联 flow 列表与两种 block 序列写法（缩进 / 与键同缩进）；`plugins` 块的语法错误只让插件侧 fail-closed 并告警，**不得使整份注册表 malformed、不得清空 `types`**；重复项去重；非字符串项告警。反例：用户写 block 序列后插件被静默禁用且无任何告警；或写错 `plugins` 块导致类型化写入全部失效。
+- **授权**存**宿主 app data**（不进 vault、不进 `.iris`）；键 = vault 身份 + pluginId + 能力；vault 身份取 canonical vault root 的稳定标识，移动 vault 即失效、需重新授权。反例：把授权写进 vault 的 `iris.yaml` 或 `.iris/plugins/<id>/`——授权会随文件同步泄漏到其他设备。
+- 授权文件损坏或缺失 = **无授权**（fail-closed）并告警。反例：授权文件解析失败时沿用上一次内存里的能力集合。
+- **effective = manifest ∩ grant ∩ enabled**，在**每一次网关调用现场计算**（重读授权与 `iris.yaml`）。反例：进程启动时算一次 effective 后长期缓存。
+- **撤权 / 禁用在下一次网关调用前生效**，并取消该插件未提交的在途运行；不做热重载（撤权不重新加载插件代码）。反例：撤权后同一进程内的后续调用仍按旧授权放行。
+- 能力集合**不得由宿主或插件伪造**：准入身份只能由内核按 `effective` 现场产生，请求参数与插件声明都不能指定能力。反例：宿主把请求里的 `capabilities` 字段直接当作准入能力。
+- 拒绝原因是结构化的，词表固定为：`plugin_disabled` / `not_admitted`（manifest 缺失、无效或未通过准入）/ `command_not_public` / `command_not_exposed` / `capability_not_granted`；命令与渲染器共用同一词表。反例：manifest 无效时返回 `plugin_disabled`，让外壳无法区分「没启用」与「装了但坏了」。
+
+## 3. 能力网关
+
+- 权限**默认拒绝**：manifest 声明 ≠ 获得能力；敏感操作一律由宿主代理执行。反例：插件声明 `fs-write` 后直接调用内核写接口。
+- 插件**不得**直接触文件系统、网络、密钥库或 Tauri API；文件访问一律经宿主代理。反例：插件运行时里 `import fs` 或直接 `invoke` Tauri 命令。
+- `fs-read` 面 = vault 文档、文档列表、搜索、链接、插件自有数据；`fs-write` 面 = 公共写命令、`ext.<pluginId>` 命名空间、`plugins/<id>/data/`；导出等长任务需读 + 写。反例：`fs-read` 插件通过搜索接口拿到 `plugins/<other>/data/` 的内容。
+- **network**：单一 HTTPS 网关，按 manifest 的域名白名单放行；重定向**逐跳复检**；阻断 localhost、私网、link-local 与 DNS rebinding；不走环境代理；大小 / 时间 / 次数有上限。反例：白名单域 302 到 `http://127.0.0.1` 后被放行。
+- **secure-storage**：走 OS keychain，按 vault + plugin 隔离，**无文件回退**；卸载或停用某个插件不得清理其他插件的密钥。反例：密钥明文落进 `.iris/plugins/<id>/`，或卸载插件时清空整个 keychain 条目。
+- 网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内；`iris-core` 保持零网络。反例：内核直接依赖 HTTP 客户端。
+
+## 4. 数据位置
+
+- 用户数据只有两处，均为 vault 纯文本：frontmatter 顶层键 `ext.<pluginId>`，或 `plugins/<id>/` 下的文件。**不新增数据位置、不改磁盘契约**。反例：插件把自有数据写成顶层 `myKey`，或写进 `iris.yaml` 的 `types`。
+- 缓存只允许落在 `.iris/plugins/<id>/`，且必须**可丢弃、可重建**。反例：把不可再生的插件状态写进 `.iris/`。
+- 密钥只走宿主 secure-storage（§3），不进 vault、不进 `.iris`、不落文件。
+- 插件数据**不进扫描、索引、搜索、链接与改链**：`plugins/` 顶层目录在扫描与监听的跳过集合内。反例：插件自带的 `.md` 出现在全文检索结果或反链面板里。
+- `plugins/` 是否出现在文件清单（`file_list`）由实现阶段决定，但不得因此让插件数据进入索引或搜索。
+
+## 5. 命令
+
+- 插件命令 ID 必须以 `<pluginId>.` 为前缀；加载后并入命令注册表；**只返回数据**（不产生宿主 UI 副作用）；插件之间不可互调。反例：插件命令直接 `execute` 另一个插件的命令。
+- 插件**只能调用公共命令**；公共命令对插件开放但**不承诺兼容**（semver 起点仍是首次对外发布，见 [ADR-0058](decisions.md)）。反例：把内部命令登记为对插件可达。
+- 读走 `fs-read`；写命令走 `fs-write`，且必须带 `expectedHash` 前置条件与 `Actor::Plugin`（写入可审计、可冲突检测）。反例：插件写文档时不带 `expectedHash`，覆盖了用户刚改的内容。
+- **UI 上下文命令仍宿主专属**；无 UI 上下文的公共命令对插件可用。反例：插件调用 `doc.openQuickly` 打开宿主浮层。
+- **长任务对插件开放**：走 session 锁外分派 + 预算超时 + 取消令牌，受与宿主相同的终态口径约束（`CANCELLED` / `TIMED_OUT`、提交点前零副作用）。反例：插件触发导出后在 session 锁内同步等待。
+- **宿主管理面**是四条内部命令（`app.pluginList` / `app.pluginSetEnabled` / `app.pluginGrant` / `app.pluginRevoke`），**不进 ⌘K 命令面板**，入口是设置页；它们不是公共命令，插件不可调用。反例：把 `app.pluginGrant` 登记为公共命令，插件给自己授权。
+- 插件命令与宿主命令在注册表里同名冲突时按 §1 拒绝加载。
+
+## 6. UI：渲染器、插槽与事件
+
+- 插件**不得新增语法**，只能注册围栏渲染器（按 info string 分派；未知 info string 一律退化为代码块）。反例：插件新增一种围栏语法并自行注册解析。
+- 渲染器 ID 必须落在 `<pluginId>.` 之下；**与内建项走同一条准入路径**；不带前缀的贡献不进注册表；插件不得抢占内建 ID 或与其匹配集合相交。反例：插件注册 `iris` 或 `mermaid` 的同匹配渲染器。
+- 渲染器调用是**异步沙箱调用**，返回**有界声明式树**；宿主**先校验后渲染**；校验失败不渲染并显式呈现错误态；**迟到结果丢弃**（文档已变更或渲染器已停用）。反例：把未经校验的树直接注入 DOM，或旧结果覆盖新内容。
+- 插件**不得注入任意 DOM / CSS**；样式只走「砚」的设计 token，由宿主注入容器。反例：渲染器返回带 `<style>` 或内联 `style` 的节点。
+- **插槽只由宿主命名**（首个 = 状态栏项）；插件只贡献声明式描述，不决定布局。反例：插件声明一个新插槽名并要求宿主开一个面板。
+- `editor:decorate` 能力只限围栏渲染器，不得用于编辑器正文装饰。
+- **事件**按 manifest 订阅；载荷是**最小失效信号**（不携带完整数据、不保证顺序、不重放）；插件侧邮箱**有界**，洪泛时合并或丢弃；事件投递**不得阻塞内核**。反例：插件订阅 `index.progress` 后把事件当数据流逐条落盘，或事件回调阻塞索引线程。
+
+## 7. 运行时
+
+- 宿主 API **全异步、带超时**；插件入口**不得阻塞内核与 UI 线程**。反例：插件同步调用占住 session 锁。
+- **每插件一线程一运行时**（QuickJS，`rquickjs =0.15.0`，`loader` + `parallel` 特性，见 [ADR-0059](decisions.md)）；插件之间不共享运行时。
+- 激活与停用是显式生命周期：停用**撤回全部贡献**（命令、渲染器、插槽、订阅）并**取消在途调用**；不得泄漏运行时与线程。反例：停用后线程仍在跑、渲染器仍能响应。
+- 不做 Node 兼容、不做原生插件、不做热重载。反例：插件里 `require("fs")` 可用，或改 manifest 后自动重载。
+
+## 8. 安全模式与零插件
+
+- 提供**安全模式**：启动标志、「下次以安全模式启动」、「立即卸载全部」三种入口；安全模式下**禁用全部插件**（不加载、不执行、不贡献）。反例：安全模式下仍加载已启用的插件。
+- **零插件可完整运行**：宿主不依赖任何插件配置，`iris.yaml` 缺失或损坏时宿主照常打开 vault。反例：无 `iris.yaml` 的 vault 打不开，或类型化写入因插件配置缺失而失效。
+
+## 9. 边界与门禁口径
+
+- `iris-core` 保持零网络、零 JS 运行时；插件宿主是独立 crate `iris-plugin-host`，**`iris-core` 不得依赖它**；宿主（`src-tauri`）对它的依赖在运行时落地时引入。反例：内核 `Cargo.toml` 出现 `rquickjs` 或网络客户端。
+- 网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内；`xtask boundaries` 的 R5 manifest 扫描覆盖 `crates/*/Cargo.toml` 全部成员，**具名豁免口径由 [ADR-0059](decisions.md) 记录、由 M6-8F 随依赖落地**，`iris-core`、`src-tauri` 与外壳仍全检。
+- 插件宿主不得引入 `.iris` 路径字面量（R9 白名单只覆盖内核三个写入面）。
+- 插件条款不新增门禁规则；既有门禁的登记与范围修订（如 R4 / R9 白名单、R5 具名豁免）不算新增规则。
+
+## 10. 分期落地（契约先行）
+
+| 条款域 | 契约 | 实现 |
+|---|---|---|
+| §1 manifest 与原子准入、§2 启用与授权 | M6-8A（本文） | M6-8B |
+| §3 能力网关（fs） | M6-8A | M6-8E |
+| §3 能力网关（network / secure-storage） | M6-8A | M6-8F |
+| §5 命令（插件命令、公共命令开放、写入 Actor、长任务） | M6-8A | M6-8D |
+| §6 UI（渲染器 / 插槽 / 事件） | M6-8A | M6-8G |
+| §7 运行时 | M6-8A | M6-8C |
+| §8 安全模式与设置页 | M6-8A | M6-8H |
+
+未落地前，任何文档都不得声称对应能力已交付。
