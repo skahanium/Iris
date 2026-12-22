@@ -6,6 +6,8 @@ description = "Iris 外壳（Tauri）：IPC 与命令分发"
 
 [dependencies]
 iris-core = { path = "../crates/iris-core" }
+# M6-8C：插件运行时（QuickJS，每插件一线程一运行时）在运行时落地时引入（ADR-0059）。
+iris-plugin-host = { path = "../crates/iris-plugin-host" }
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true

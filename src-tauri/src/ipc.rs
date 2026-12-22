@@ -23,6 +23,9 @@ pub struct AppState {
     /// 仅测试钩子使用：进程启动时刻，用于冷启动计时。
     started: std::time::Instant,
     runs: RunRegistry,
+    /// M6-8C：插件运行时宿主。本阶段只落宿主对象与生命周期 API（激活 / 停用 / invoke），
+    /// 真实能力网关（08D / 08E / 08F）与设置页入口（08H）后续接入。
+    plugin_host: Arc<iris_plugin_host::PluginHost>,
 }
 
 impl Default for AppState {
@@ -31,6 +34,9 @@ impl Default for AppState {
             session: Arc::new(Mutex::new(Session::new())),
             started: std::time::Instant::now(),
             runs: RunRegistry::default(),
+            plugin_host: Arc::new(iris_plugin_host::PluginHost::new(Arc::new(
+                iris_plugin_host::DenyAllHostApi,
+            ))),
         }
     }
 }
@@ -38,6 +44,11 @@ impl Default for AppState {
 impl AppState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 插件运行时宿主（M6-8C）。
+    pub fn plugin_host(&self) -> &Arc<iris_plugin_host::PluginHost> {
+        &self.plugin_host
     }
 }
 
