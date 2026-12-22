@@ -709,10 +709,14 @@ fn build_registry() -> Vec<CommandDescriptor> {
 /// 公共命令的插件可达性分类。默认拒绝：每条公共命令必须在此明确登记。
 /// 这个表不是 IPC 契约，不改变 `CommandDescriptor`；M6-8 扩展插件面时逐条补齐。
 ///
-/// 两条硬约束由测试守住：
-/// - `Allowed` 不得是空能力表——那等于给插件一条零门槛命令；
-/// - 不得登记 `long_running` 命令——插件入口在 session 锁内执行，长任务的锁外分派
-///   由 IPC 按 `long_running` 单独处理，异步化属 M6-7。
+/// 口径（`docs/plugins.md` §5 / commands.md「插件命令」节）：
+/// - **能力**：读走 `fs-read`；写走 `fs-write`；导出读源文档 + 写导出目标（`fs-read` + `fs-write`）；
+/// - **不得是空能力表**（那等于给插件一条零门槛命令）；
+/// - **UI 上下文命令仍宿主专属**：`when` 需要 `HasDoc` / `IsDirty`（外壳上下文）的一律
+///   `HostOnly`，插件调用没有 UI 上下文；
+/// - **写**：删除带 `expectedHash` 前置条件；创建类（`doc.create` / `view.create` /
+///   `view.addRow`）以 must-not-exist 为前置条件（不会覆盖既有内容），写入者记 `Actor::Plugin`；
+/// - **长任务**：M6-8D 起对插件开放（`export.*`），走锁外分派 + 预算超时 + 取消令牌。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PluginExposure {
     HostOnly,
@@ -724,21 +728,26 @@ fn plugin_exposure(command: &str) -> Option<PluginExposure> {
     use PluginExposure::HostOnly;
 
     Some(match command {
+        // 读：fs-read。
         "search.fullText" => PluginExposure::Allowed(&[FsRead]),
-        "doc.delete" => PluginExposure::Allowed(&[FsWrite]),
-        // 公共但尚未给插件开放：明确列为宿主专用，新增公共命令漏登记时测试失败。
+        // 写：fs-write。删除带 expectedHash；创建类以 must-not-exist 保护（不会覆盖）。
+        "doc.delete" | "doc.create" | "view.create" | "view.addRow" => {
+            PluginExposure::Allowed(&[FsWrite])
+        }
+        // 导出：读源文档 + 写导出目标。长任务，锁外分派、超时与取消与宿主同口径。
+        "export.docx" | "export.pdf" => PluginExposure::Allowed(&[FsRead, FsWrite]),
+        // 公共但对插件不可达——逐条列出：
+        // - UI 上下文命令（`when` 需要 HasDoc）：doc.rename / doc.move / editor.* /
+        //   link.insert / block.copyLink / table.*
+        // - 无对应能力的宿主信息命令：app.about
+        // - 写命令缺 expectedHash 前置条件：doc.rename / doc.move（与上面的 UI 上下文重叠）
         "app.about"
-        | "doc.create"
         | "doc.rename"
         | "doc.move"
         | "editor.toggleSource"
         | "editor.focusMode"
         | "link.insert"
         | "block.copyLink"
-        | "view.create"
-        | "view.addRow"
-        | "export.docx"
-        | "export.pdf"
         | "table.mergeCells"
         | "table.splitCell"
         | "table.insertRowAbove"
@@ -863,32 +872,58 @@ pub fn execute_for_plugin_id(
     params: Value,
     context: &Value,
 ) -> Result<Value, CoreError> {
+    let access = plugin_access(session, plugin_id, grants_dir, id)?;
+    execute_for_plugin(session, &access, id, params, context)
+}
+
+/// 现场准入（M6-8B）：`manifest ∩ grant ∩ enabled` → 不可伪造的 `PluginAccess`。
+/// 拒绝原因映射到 `CoreError::PluginAccessDenied`（`command` 用于错误详情）。
+fn plugin_access(
+    session: &Session,
+    plugin_id: &str,
+    grants_dir: Option<&std::path::Path>,
+    command: &str,
+) -> Result<PluginAccess, CoreError> {
     let Ok(vault) = session.vault() else {
         return Err(plugin_denied(
             PluginDenyReason::PluginDisabled,
-            id,
+            command,
             Vec::new(),
         ));
     };
     let root = vault.root().to_path_buf();
-    let access = match crate::plugin::admit(&root, plugin_id, grants_dir) {
-        Ok(access) => access,
-        Err(crate::plugin::AdmitError::Disabled) => {
-            return Err(plugin_denied(
-                PluginDenyReason::PluginDisabled,
-                id,
-                Vec::new(),
-            ));
-        }
+    match crate::plugin::admit(&root, plugin_id, grants_dir) {
+        Ok(access) => Ok(access),
+        Err(crate::plugin::AdmitError::Disabled) => Err(plugin_denied(
+            PluginDenyReason::PluginDisabled,
+            command,
+            Vec::new(),
+        )),
         Err(crate::plugin::AdmitError::NotAdmitted(reason)) => {
             tracing::warn!(plugin = plugin_id, %reason, "插件未通过准入");
-            return Err(plugin_denied(PluginDenyReason::NotAdmitted, id, Vec::new()));
+            Err(plugin_denied(
+                PluginDenyReason::NotAdmitted,
+                command,
+                Vec::new(),
+            ))
         }
-        Err(crate::plugin::AdmitError::GrantsUnavailable) => {
-            return Err(CoreError::Unavailable);
-        }
+        Err(crate::plugin::AdmitError::GrantsUnavailable) => Err(CoreError::Unavailable),
+    }
+}
+
+/// 只做「准入 + 授权」检查、不执行命令（M6-8D）：长任务插件调用在锁外分派前先过这道闸。
+/// 顺序与 [`execute_for_plugin_id`] 相同：准入 → 启用 → 公共 → 可达性 → 能力。
+pub fn authorize_plugin_command(
+    session: &Session,
+    plugin_id: &str,
+    grants_dir: Option<&std::path::Path>,
+    command_id: &str,
+) -> Result<(), CoreError> {
+    let Some(desc) = registry().iter().find(|d| d.id == command_id) else {
+        return Err(CoreError::InvalidCommand);
     };
-    execute_for_plugin(session, &access, id, params, context)
+    let access = plugin_access(session, plugin_id, grants_dir, command_id)?;
+    authorize_plugin(session, &access, desc)
 }
 
 fn execute_inner(
@@ -906,6 +941,14 @@ fn execute_inner(
     }
     if !when_satisfied(desc.when, session.has_vault(), session.has_index(), context) {
         return Err(CoreError::Unavailable);
+    }
+    // M6-8D：长任务对插件开放，但必须走锁外分派（IPC 的 `dispatch_plugin_long`：
+    // 授权 → 取 parts → 释放 session 锁 → 超时 / 取消令牌）。本入口是锁内同步执行，
+    // 插件调它等于把长任务占在 session 锁上——到达这里说明调用路径错了，显式拒绝。
+    if plugin.is_some() && desc.long_running {
+        return Err(CoreError::Internal(format!(
+            "long_running 命令 `{id}` 对插件的调用须走锁外分派"
+        )));
     }
     match id {
         // M6-8B 宿主管理面（内部命令；插件不可调用）。
@@ -1011,7 +1054,9 @@ fn execute_inner(
             let folder = str_param(&params, "folder")?;
             let name = str_param(&params, "name")?;
             let content = optional_str(&params, "content")?.unwrap_or("");
-            let (rel_path, result) = session.create_doc(folder, name, content)?;
+            let actor = write_actor(plugin, Actor::User);
+            let (rel_path, result) =
+                session.create_doc_with_actor(folder, name, content, &actor)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
                 "hash": result.hash,
@@ -1277,7 +1322,9 @@ fn execute_inner(
             let folder = str_param(&params, "folder")?;
             let name = str_param(&params, "name")?;
             let row_type = optional_str(&params, "row_type")?;
-            let (rel_path, result) = session.view_create(folder, name, row_type)?;
+            let actor = write_actor(plugin, Actor::User);
+            let (rel_path, result) =
+                session.view_create_with_actor(folder, name, row_type, &actor)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
                 "hash": result.hash,
@@ -1286,7 +1333,8 @@ fn execute_inner(
         "view.addRow" => {
             let view_path = str_param(&params, "viewPath")?;
             validate_md_path(view_path)?;
-            let (rel_path, result, visible) = session.view_add_row(view_path)?;
+            let actor = write_actor(plugin, Actor::User);
+            let (rel_path, result, visible) = session.view_add_row_with_actor(view_path, &actor)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
                 "hash": result.hash,
@@ -2867,9 +2915,24 @@ mod tests {
                     "{} 对插件开放却不需要任何能力",
                     desc.id
                 );
+                // M6-8D：长任务对插件开放（锁外分派 + 超时 + 取消）。长任务需要「读 + 写」
+                // 两种能力——导出读源文档、写导出目标。
+                if desc.long_running {
+                    assert!(
+                        required.contains(&Capability::FsRead)
+                            && required.contains(&Capability::FsWrite),
+                        "{} 是长任务且对插件开放，需同时要求 fs-read + fs-write",
+                        desc.id
+                    );
+                }
+                // UI 上下文命令仍宿主专属：when 需要外壳上下文（HasDoc / IsDirty）的命令
+                // 不得对插件开放——插件调用没有 UI 上下文。
                 assert!(
-                    !desc.long_running,
-                    "{} 是长任务，插件入口在 session 锁内执行，不得对插件开放",
+                    !matches!(
+                        desc.when,
+                        Some(WhenPredicate::HasDoc) | Some(WhenPredicate::IsDirty)
+                    ),
+                    "{} 需要 UI 上下文（when = HasDoc / IsDirty），不得对插件开放",
                     desc.id
                 );
             }
@@ -2882,6 +2945,42 @@ mod tests {
             plugin_exposure("doc.delete"),
             Some(PluginExposure::Allowed([Capability::FsWrite]))
         ));
+        for id in ["doc.create", "view.create", "view.addRow"] {
+            assert!(
+                matches!(
+                    plugin_exposure(id),
+                    Some(PluginExposure::Allowed([Capability::FsWrite]))
+                ),
+                "{id} 应作为 fs-write 写命令对插件开放"
+            );
+        }
+        for id in ["export.docx", "export.pdf"] {
+            assert!(
+                matches!(
+                    plugin_exposure(id),
+                    Some(PluginExposure::Allowed([
+                        Capability::FsRead,
+                        Capability::FsWrite
+                    ]))
+                ),
+                "{id} 应作为长任务对插件开放（读 + 写）"
+            );
+        }
+        for id in [
+            "doc.rename",
+            "doc.move",
+            "editor.toggleSource",
+            "editor.focusMode",
+            "link.insert",
+            "block.copyLink",
+            "table.mergeCells",
+            "app.about",
+        ] {
+            assert!(
+                matches!(plugin_exposure(id), Some(PluginExposure::HostOnly)),
+                "{id} 应保持宿主专属"
+            );
+        }
         assert_eq!(plugin_exposure("doc.save"), None);
     }
 
@@ -3373,5 +3472,151 @@ mod tests {
         assert!(matches!(err, CoreError::InvalidParams));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// M6-8D：创建类写命令对插件开放（FsWrite）且写入者记 `Actor::Plugin`。
+    #[test]
+    fn plugin_can_create_doc_with_fs_write_and_is_denied_without_it() {
+        let (root, app_data) = plugin_vault("d8-write", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({});
+
+        // 只有 FsRead：写命令被拒（能力不足），且不产生副作用。
+        store
+            .grant(&root, "com.example.plugin", Capability::FsRead)
+            .unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "来自插件.md", "content": "hi" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::CapabilityNotGranted,
+                ref capabilities,
+                ..
+            } if capabilities == &vec![Capability::FsWrite]
+        ));
+        assert!(!root.join("来自插件.md").exists(), "越权命令不得产生副作用");
+
+        // 加 FsWrite：创建成功（无 UI 上下文也可用）。
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let value = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "来自插件.md", "content": "hi" }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(value["rel_path"], "来自插件.md");
+        assert!(root.join("来自插件.md").is_file());
+        assert_eq!(
+            std::fs::read_to_string(root.join("来自插件.md")).unwrap(),
+            "hi"
+        );
+
+        // 视图的创建 / 加行同样按 fs-write 开放（视图必须位于已存在的文件夹）。
+        std::fs::create_dir_all(root.join("views")).unwrap();
+        let v = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "view.create",
+            serde_json::json!({ "folder": "views", "name": "插件视图" }),
+            &ctx,
+        )
+        .unwrap();
+        assert!(v["rel_path"].as_str().unwrap().ends_with(".md"));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// M6-8D：UI 上下文命令（when 需要 HasDoc）仍宿主专属。
+    #[test]
+    fn plugin_cannot_call_ui_context_commands() {
+        let (root, app_data) = plugin_vault("d8-ui", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin", Capability::FsRead)
+            .unwrap();
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        for (id, params) in [
+            (
+                "doc.rename",
+                serde_json::json!({ "path": "a.md", "newName": "b" }),
+            ),
+            (
+                "doc.move",
+                serde_json::json!({ "path": "a.md", "newFolder": "" }),
+            ),
+            ("editor.toggleSource", serde_json::json!({})),
+            (
+                "link.insert",
+                serde_json::json!({ "sourceDoc": "a.md", "targetDoc": "a.md" }),
+            ),
+            ("table.deleteRow", serde_json::json!({})),
+        ] {
+            let err = execute_for_plugin_id(
+                &mut session,
+                "com.example.plugin",
+                Some(&app_data),
+                id,
+                params,
+                &serde_json::json!({ "hasDoc": true }),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    CoreError::PluginAccessDenied {
+                        reason: PluginDenyReason::CommandNotExposed,
+                        ..
+                    }
+                ),
+                "{id} 应保持宿主专属（CommandNotExposed）：{err:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// M6-8D：长任务对插件开放，但不能走锁内同步入口（须走 IPC 的锁外分派）。
+    #[test]
+    fn plugin_long_running_call_is_refused_by_the_in_lock_entry() {
+        let (root, app_data) = plugin_vault("d8-long", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        for cap in [Capability::FsRead, Capability::FsWrite] {
+            store.grant(&root, "com.example.plugin", cap).unwrap();
+        }
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "export.docx",
+            serde_json::json!({ "doc": "a.md", "dest": "/tmp/never.docx" }),
+            &serde_json::json!({}),
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::Internal(_)), "{err:?}");
+        assert!(err.to_string().contains("锁外分派"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
     }
 }

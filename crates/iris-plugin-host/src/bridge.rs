@@ -52,6 +52,14 @@ impl std::fmt::Display for HostCallError {
 /// - 超时 / 取消由运行时侧统一裁决：宿主调用返回得太晚，其结果被丢弃。
 pub trait HostApi: Send + Sync + 'static {
     fn call(&self, request: HostRequest) -> Result<Value, HostCallError>;
+
+    /// 该方法一次调用的响应期限（M6-8D）。
+    ///
+    /// 缺省 `None` → 用 `PluginHost` 的 `call_timeout`（默认 10s）。长任务（如导出）
+    /// 用宿主为该命令维护的执行预算，而不是通用超时。
+    fn timeout_for(&self, _method: &str) -> Option<std::time::Duration> {
+        None
+    }
 }
 
 /// 默认的宿主 API：**全部拒绝**（本阶段没有任何真实能力网关）。

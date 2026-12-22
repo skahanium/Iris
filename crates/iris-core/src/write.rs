@@ -332,6 +332,18 @@ pub fn create_doc(
     name: &str,
     content: &str,
 ) -> Result<(String, WriteResult), CoreError> {
+    create_doc_with_actor(root, folder, name, content, &Actor::User)
+}
+
+/// 同 [`create_doc`]，但写入者由调用方给出（M6-8D：插件创建文档记 `Actor::Plugin`）。
+/// 前置条件仍是 must-not-exist：不可能覆盖既有内容。
+pub fn create_doc_with_actor(
+    root: &str,
+    folder: &str,
+    name: &str,
+    content: &str,
+    actor: &Actor,
+) -> Result<(String, WriteResult), CoreError> {
     let file_name = validate_new_name(name)?;
     let folder = folder.trim_end_matches('/');
     if !folder.is_empty() {
@@ -348,7 +360,7 @@ pub fn create_doc(
         format!("{folder}/{file_name}")
     };
     check_no_case_duplicate(root, folder, &file_name)?;
-    let result = write_doc(root, &rel_path, content, None, &Actor::User)?;
+    let result = write_doc(root, &rel_path, content, None, actor)?;
     Ok((rel_path, result))
 }
 

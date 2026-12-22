@@ -908,12 +908,14 @@ fn make_host_call<'js>(
         move |ctx: Ctx<'js>, method: String, params_json: String| -> rquickjs::Result<Value<'js>> {
             let (promise, resolve, reject) = ctx.promise()?;
             let call_id = CALL_ID.fetch_add(1, Ordering::SeqCst);
+            // M6-8D：长任务用宿主给的执行预算（`timeout_for`），其余用默认 call_timeout。
+            let timeout = api.timeout_for(&method).unwrap_or(call_timeout);
             pending.borrow_mut().insert(
                 call_id,
                 PendingCall {
                     resolve: Persistent::save(&ctx, resolve),
                     reject: Persistent::save(&ctx, reject),
-                    deadline: Instant::now() + call_timeout,
+                    deadline: Instant::now() + timeout,
                 },
             );
             let params: serde_json::Value =

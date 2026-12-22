@@ -768,16 +768,29 @@ impl Session {
         })
     }
 
-    /// 新建：must-not-exist 语义 + 自写登记 + 立即索引。
+    /// 新建：must-not-exist 语义 + 自写登记 + 立即索引（写入者缺省 `Actor::User`）。
     pub fn create_doc(
         &self,
         folder: &str,
         name: &str,
         content: &str,
     ) -> Result<(String, WriteResult), CoreError> {
+        self.create_doc_with_actor(folder, name, content, &Actor::User)
+    }
+
+    /// 同 [`Session::create_doc`]，但写入者由调用方给出（M6-8D：插件创建文档记
+    /// `Actor::Plugin`）。
+    pub fn create_doc_with_actor(
+        &self,
+        folder: &str,
+        name: &str,
+        content: &str,
+        actor: &Actor,
+    ) -> Result<(String, WriteResult), CoreError> {
         self.ensure_writable()?;
         let root = self.vault()?.root_string();
-        let (rel_path, result) = crate::write::create_doc(&root, folder, name, content)?;
+        let (rel_path, result) =
+            crate::write::create_doc_with_actor(&root, folder, name, content, actor)?;
         self.after_write(
             &rel_path,
             &result.hash,
@@ -1487,6 +1500,17 @@ impl Session {
         name: &str,
         row_type: Option<&str>,
     ) -> Result<(String, crate::write::WriteResult), CoreError> {
+        self.view_create_with_actor(folder, name, row_type, &Actor::User)
+    }
+
+    /// 同 [`Session::view_create`]，但写入者由调用方给出（M6-8D：插件记 `Actor::Plugin`）。
+    pub fn view_create_with_actor(
+        &self,
+        folder: &str,
+        name: &str,
+        row_type: Option<&str>,
+        actor: &Actor,
+    ) -> Result<(String, crate::write::WriteResult), CoreError> {
         self.ensure_writable()?;
         let folder = folder.trim().trim_end_matches('/');
         if folder.is_empty() || name.trim().is_empty() {
@@ -1514,7 +1538,7 @@ impl Session {
         }
         fm.push_str("---\n\n```iris\n");
         let content = format!("{fm}{iris}```\n");
-        self.create_doc(folder, name, &content)
+        self.create_doc_with_actor(folder, name, &content, actor)
     }
 
     /// 按视图 `folder` 新建行笔记（M2 S5；v0.4.1 起按 ADR-0015 定行类型）。
@@ -1526,6 +1550,15 @@ impl Session {
     pub fn view_add_row(
         &self,
         view_path: &str,
+    ) -> Result<(String, crate::write::WriteResult, bool), CoreError> {
+        self.view_add_row_with_actor(view_path, &Actor::User)
+    }
+
+    /// 同 [`Session::view_add_row`]，但写入者由调用方给出（M6-8D）。
+    pub fn view_add_row_with_actor(
+        &self,
+        view_path: &str,
+        actor: &Actor,
     ) -> Result<(String, crate::write::WriteResult, bool), CoreError> {
         self.ensure_writable()?;
         if view_path.trim().is_empty() || !view_path.ends_with(".md") {
@@ -1576,7 +1609,7 @@ impl Session {
         content.push_str("---\n");
 
         let name = auto_row_name();
-        let (rel, write) = self.create_doc(folder, &name, &content)?;
+        let (rel, write) = self.create_doc_with_actor(folder, &name, &content, actor)?;
         // visible：新建行不保证满足 where 的范围条件（如 rating >= 4），如实回报。
         let visible = self
             .view_query(view_path)
