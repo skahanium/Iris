@@ -63,6 +63,34 @@ pub enum ChangeKind {
     Deleted,
 }
 
+impl KernelEvent {
+    /// 事件 wire 名（与 docs/commands.md 事件表、IPC 事件桥逐字一致）。
+    pub fn wire_name(&self) -> &'static str {
+        match self {
+            Self::IndexProgress { .. } => "index.progress",
+            Self::IndexReady { .. } => "index.ready",
+            Self::IndexError { .. } => "index.error",
+            Self::DocChanged { .. } => "doc.changed",
+            Self::LinksChanged { .. } => "links.changed",
+            Self::DocsChanged => "docs.changed",
+            Self::ExportProgress { .. } => "export.progress",
+            Self::ExportDone { .. } => "export.done",
+        }
+    }
+}
+
+/// 全部事件 wire 名：插件 manifest 的 `events` 只能订阅这些（plugins.md §1）。
+pub const KERNEL_EVENT_NAMES: &[&str] = &[
+    "index.progress",
+    "index.ready",
+    "index.error",
+    "doc.changed",
+    "links.changed",
+    "docs.changed",
+    "export.progress",
+    "export.done",
+];
+
 /// 事件汇：由外壳注入（Tauri emit）或测试收集。
 pub type EventSink = Arc<dyn Fn(KernelEvent) + Send + Sync>;
 
@@ -226,5 +254,55 @@ mod tests {
         let json = serde_json::to_value(&ev).unwrap();
         assert_eq!(json["type"], "links_changed");
         assert_eq!(json["rel_path"], "b.md");
+    }
+}
+
+#[cfg(test)]
+mod wire_name_tests {
+    use super::*;
+
+    /// 变体与 `KERNEL_EVENT_NAMES` 必须一一对应：manifest 的 `events` 校验依赖它。
+    #[test]
+    fn every_variant_has_a_registered_wire_name() {
+        let samples = [
+            KernelEvent::IndexProgress {
+                done: 0,
+                total: 0,
+                run_id: None,
+            },
+            KernelEvent::IndexReady {
+                docs: 0,
+                blocks: 0,
+                run_id: None,
+            },
+            KernelEvent::IndexError {
+                rel_path: String::new(),
+                message: String::new(),
+                run_id: None,
+            },
+            KernelEvent::DocChanged {
+                rel_path: String::new(),
+                change: ChangeKind::Modified,
+            },
+            KernelEvent::LinksChanged {
+                rel_path: String::new(),
+            },
+            KernelEvent::DocsChanged,
+            KernelEvent::ExportProgress {
+                phase: String::new(),
+                pct: 0,
+                run_id: None,
+            },
+            KernelEvent::ExportDone {
+                path: String::new(),
+                format: String::new(),
+                run_id: None,
+            },
+        ];
+        let mut names: Vec<&str> = samples.iter().map(|e| e.wire_name()).collect();
+        names.sort_unstable();
+        let mut expected: Vec<&str> = KERNEL_EVENT_NAMES.to_vec();
+        expected.sort_unstable();
+        assert_eq!(names, expected);
     }
 }

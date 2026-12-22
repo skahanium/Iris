@@ -12,6 +12,7 @@ pub mod index;
 pub mod model;
 pub mod parser;
 pub mod path;
+pub mod plugin;
 pub mod properties;
 pub mod rename;
 pub mod resolver;

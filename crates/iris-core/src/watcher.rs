@@ -165,7 +165,12 @@ fn is_watched(root: &Path, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(root) else {
         return false;
     };
-    if rel.components().next().is_none() {
+    let mut comps = rel.components();
+    let Some(first) = comps.next() else {
+        return false;
+    };
+    // 顶层 `plugins/` 不监听（plugins.md §4）：与扫描同口径，避免插件文件产生无意义事件。
+    if first.as_os_str().to_string_lossy() == crate::plugin::PLUGIN_DIR {
         return false;
     }
     for comp in rel.parent().into_iter().flat_map(|p| p.components()) {
@@ -1045,5 +1050,24 @@ mod tests {
         );
         drop(handle);
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod plugins_watch_tests {
+    use super::is_watched;
+    use std::path::Path;
+
+    #[test]
+    fn top_level_plugins_dir_is_not_watched() {
+        let root = Path::new("/vault");
+        assert!(!is_watched(
+            root,
+            &root.join("plugins/com.example.alpha/entry.js")
+        ));
+        assert!(!is_watched(root, &root.join("plugins/x.md")));
+        // 嵌套同名目录仍是用户内容
+        assert!(is_watched(root, &root.join("notes/plugins/keep.md")));
+        assert!(is_watched(root, &root.join("a.md")));
     }
 }

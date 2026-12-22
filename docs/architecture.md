@@ -65,8 +65,9 @@ review_when: 模块边界、管线或选型变更时
 | `commands` | 命令注册表、`when` 校验、命令分发 | 不含业务逻辑 |
 | `coord` | 会话锁与索引句柄的协调（v0.13.0 / M6-2）：锁内只取 handle，重活放锁外 | 不含业务逻辑、不持锁跨函数 |
 | `run` | 长任务运行控制（M6-7）：取消 / 超时 / 成功的单写状态机与取消令牌 | 不序列化令牌、不从命令参数构造令牌 |
+| `plugin` | 插件 manifest 静态校验、原子准入与授权计算（M6-8B） | 不加载插件代码、不执行插件、不注册任何贡献 |
 
-> 表与 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单一一对应（21 个模块）。
+> 表与 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单一一对应（22 个模块）。
 
 **workspace crate**：除 `iris-core` 外还有 `xtask`（门禁与工具）与 `iris-app`（`src-tauri`，宿主）。插件宿主是独立 crate **`iris-plugin-host`**（M6-8A 建骨架，M6-8C 落地运行时）：`iris-core` **不依赖它**、保持零网络与零 JS 运行时；`src-tauri` 对它的依赖在运行时落地时引入；网络客户端依赖只允许出现在它的能力网关内（[ADR-0059](decisions.md)）。它**不在上表**——上表只对应 `iris-core` 的 `pub mod`。
 
@@ -171,7 +172,7 @@ sequenceDiagram
 
 ## 6. 复杂度预算（单人可维护）
 
-1. 内核模块数以 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单为准，当前 21 个；新增模块须先在 §2 表登记并说明为何不能并入既有模块（新增模块必须先在 §2 表登记 + 给出不可合并的理由）。
+1. 内核模块数以 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单为准，当前 22 个；新增模块须先在 §2 表登记并说明为何不能并入既有模块（新增模块必须先在 §2 表登记 + 给出不可合并的理由）。
 2. 不引入 DI 框架、事件框架、状态框架带来的大抽象。
 3. 派生数据只做"重建"，不做迁移。
 4. 两种语言之间只有一个契约（IPC schema）。

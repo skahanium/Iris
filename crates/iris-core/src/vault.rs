@@ -151,9 +151,12 @@ pub fn scan_vault(root: &Path) -> Result<VaultInfo, CoreError> {
         .follow_links(false)
         .into_iter()
         .filter_entry(|e| {
-            e.depth() == 0
-                || !(e.file_type().is_dir()
-                    && is_skipped_dir_name(&e.file_name().to_string_lossy()))
+            if e.depth() == 0 || !e.file_type().is_dir() {
+                return true;
+            }
+            let name = e.file_name().to_string_lossy();
+            // 顶层 `plugins/` 不进扫描与索引（plugins.md §4）；嵌套同名目录仍是用户内容。
+            !(is_skipped_dir_name(&name) || (e.depth() == 1 && name == crate::plugin::PLUGIN_DIR))
         });
 
     for entry in walker {
@@ -1116,5 +1119,42 @@ mod tests {
             elapsed < std::time::Duration::from_millis(500),
             "2k 扫描超预算（500ms）：{elapsed:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod plugins_exclusion_tests {
+    use super::*;
+    use std::fs;
+
+    /// 顶层 `plugins/` 不进扫描（plugins.md §4）；嵌套同名目录仍是用户内容。
+    #[test]
+    fn scan_skips_top_level_plugins_dir_only() {
+        let root = std::env::temp_dir().join(format!(
+            "iris-scan-plugins-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(root.join("plugins/com.example.alpha")).unwrap();
+        fs::write(
+            root.join("plugins/com.example.alpha/readme.md"),
+            b"# plugin",
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("notes/plugins")).unwrap();
+        fs::write(root.join("notes/plugins/keep.md"), b"# keep").unwrap();
+        fs::write(root.join("a.md"), b"# a").unwrap();
+
+        let info = scan_vault(&root).unwrap();
+        let rels: Vec<&str> = info.docs.iter().map(|d| d.rel_path.as_str()).collect();
+        assert!(rels.contains(&"a.md"));
+        assert!(rels.contains(&"notes/plugins/keep.md"), "{rels:?}");
+        assert!(
+            !rels.iter().any(|r| r.starts_with("plugins/")),
+            "顶层 plugins/ 不得进扫描：{rels:?}"
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }

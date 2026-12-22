@@ -850,10 +850,16 @@ fn parse_registry_rows(lines: &[&str], reg: &mut Registry) -> Result<(), String>
                 i = parse_level_block(&rows, i + 1, *indent, reg, parse_type_level)?;
             }
             "plugins" => {
+                // 插件块的语法错误只让插件侧 fail-closed（清空 enabled + 告警），
+                // 不得使整份注册表 malformed、不得清空 `types`（plugins.md §2）。
                 if !inline.is_empty() {
-                    return Err("plugins 应为映射".into());
+                    reg.warnings
+                        .push("`plugins` 应为映射（已忽略）".to_string());
+                    reg.plugins_enabled.clear();
+                    i += 1;
+                } else {
+                    i = parse_plugins_block(&rows, i + 1, *indent, reg);
                 }
-                i = parse_level_block(&rows, i + 1, *indent, reg, parse_plugin_level)?;
             }
             other => {
                 // 未知顶层键是数据，不是错误：跳过它的整个缩进块（子配置
@@ -978,24 +984,113 @@ fn parse_type_level(
     Ok(())
 }
 
-fn parse_plugin_level(
-    key: &str,
-    inline: &str,
-    _grand: &[Row],
+fn is_sequence_item(text: &str) -> bool {
+    text == "-" || text.starts_with("- ") || text.starts_with("-\t")
+}
+
+/// 解析 `plugins:` 块。返回下一个顶层行的下标。
+///
+/// 与 `types` 块不同：这里的任何语法错误都**不冒泡**——只记警告并清空
+/// `plugins.enabled`（插件侧 fail-closed），`types` 与 `malformed` 不受影响。
+/// `enabled` 同时接受内联 flow 列表与两种 block 序列（缩进 / 与键同缩进）。
+fn parse_plugins_block(
+    rows: &[Row],
+    start: usize,
+    parent_indent: usize,
     reg: &mut Registry,
-) -> Result<(), String> {
-    if key == "enabled" {
-        if !inline.is_empty() {
-            match parse_flow_list(inline) {
-                Ok(items) => reg.plugins_enabled = items,
-                Err(FlowErr::Malformed(e)) => return Err(format!("`plugins.enabled`：{e}")),
-                Err(FlowErr::Unsupported) => return Err("`plugins.enabled` 超出子集".into()),
+) -> usize {
+    let mut i = start;
+    let mut error: Option<String> = None;
+    let mut enabled: Vec<String> = Vec::new();
+    while i < rows.len() {
+        let (ln, indent, text) = &rows[i];
+        if *indent <= parent_indent {
+            break;
+        }
+        if is_sequence_item(text) {
+            error.get_or_insert(format!("`plugins` 第 {ln} 行的序列项没有所属键"));
+            i += 1;
+            continue;
+        }
+        let (key, inline) = match split_entry(text, *ln) {
+            Ok(v) => v,
+            Err(e) => {
+                error.get_or_insert(e);
+                i += 1;
+                continue;
+            }
+        };
+        let child_indent = *indent;
+        // 该键的子块：更深缩进的行，或与键同缩进的序列项（YAML 允许两种写法）。
+        let mut items: Vec<String> = Vec::new();
+        let mut k = i + 1;
+        while k < rows.len() {
+            let (item_ln, ind, t) = &rows[k];
+            let seq = is_sequence_item(t);
+            if *ind > child_indent || (*ind == child_indent && seq) {
+                if seq {
+                    let raw = t.trim_start_matches('-').trim();
+                    match parse_scalar(raw) {
+                        Ok(PropertyValue::Text(s)) => items.push(s),
+                        Ok(PropertyValue::Number(n)) => items.push(n.to_string()),
+                        Ok(PropertyValue::Bool(b)) => items.push(b.to_string()),
+                        Ok(_) => {
+                            error.get_or_insert(format!(
+                                "`plugins` 第 {item_ln} 行的序列项超出子集"
+                            ));
+                        }
+                        Err(e) => {
+                            error.get_or_insert(format!("`plugins` 第 {item_ln} 行：{e}"));
+                        }
+                    }
+                }
+                k += 1;
+            } else {
+                break;
             }
         }
-    } else {
-        reg.raw_keys.push(format!("plugins.{key}"));
+        if key == "enabled" {
+            if !inline.is_empty() {
+                match parse_flow_list(&inline) {
+                    Ok(v) => enabled = v,
+                    Err(FlowErr::Malformed(e)) => {
+                        error.get_or_insert(format!("`plugins.enabled`：{e}"));
+                    }
+                    Err(FlowErr::Unsupported) => {
+                        error.get_or_insert("`plugins.enabled` 超出子集".to_string());
+                    }
+                }
+            } else {
+                enabled = items;
+            }
+        } else {
+            reg.raw_keys.push(format!("plugins.{key}"));
+        }
+        i = k;
     }
-    Ok(())
+    if let Some(e) = error {
+        reg.warnings.push(e);
+        reg.plugins_enabled.clear();
+    } else {
+        reg.plugins_enabled = normalize_enabled(enabled, reg);
+    }
+    i
+}
+
+/// 去重（保序）并对不像插件 ID 的条目告警（含被字符串化的数字 / 布尔）。
+fn normalize_enabled(items: Vec<String>, reg: &mut Registry) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for id in items {
+        if !crate::commands::is_valid_command_id(&id) {
+            reg.warnings.push(format!(
+                "`plugins.enabled` 的 `{id}` 不是合法插件 ID（不会匹配任何插件）"
+            ));
+        }
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
 }
 
 /// flow 映射：`{ type: select, label: 状态, options: [a, b] }`
@@ -1957,5 +2052,71 @@ mod tests {
                 .iter()
                 .any(|w| w.contains("类型 `weird` 非法"))
         );
+    }
+}
+
+#[cfg(test)]
+mod plugins_block_tests {
+    use super::parse_registry;
+
+    const TYPES: &str = "dialect: 1\ntypes:\n  source:\n    properties:\n      a: text\n";
+
+    #[test]
+    fn enabled_accepts_flow_and_both_block_forms() {
+        for (name, yaml, expect) in [
+            (
+                "flow",
+                format!("{TYPES}plugins:\n  enabled: [com.a.x]\n"),
+                vec!["com.a.x"],
+            ),
+            (
+                "block-indented",
+                format!("{TYPES}plugins:\n  enabled:\n    - com.a.x\n"),
+                vec!["com.a.x"],
+            ),
+            (
+                "block-same-indent",
+                format!("{TYPES}plugins:\n  enabled:\n  - com.a.x\n  - com.b.y\n"),
+                vec!["com.a.x", "com.b.y"],
+            ),
+            ("empty", format!("{TYPES}plugins:\n  enabled:\n"), vec![]),
+        ] {
+            let reg = parse_registry(&yaml);
+            assert!(!reg.malformed, "{name} 不应 malformed：{:?}", reg.warnings);
+            assert_eq!(reg.types.len(), 1, "{name} 不得清空 types");
+            assert_eq!(reg.plugins_enabled, expect, "{name}");
+        }
+    }
+
+    #[test]
+    fn plugins_syntax_error_is_fail_closed_for_plugins_only() {
+        let reg = parse_registry(&format!("{TYPES}plugins:\n  - oops\n"));
+        assert!(!reg.malformed, "plugins 块错误不得使注册表 malformed");
+        assert_eq!(reg.types.len(), 1, "plugins 块错误不得清空 types");
+        assert!(reg.plugins_enabled.is_empty(), "插件侧必须 fail-closed");
+        assert!(reg.warnings.iter().any(|w| w.contains("plugins")));
+    }
+
+    #[test]
+    fn enabled_dedupes_and_warns_on_non_id_entries() {
+        let reg = parse_registry(&format!(
+            "{TYPES}plugins:\n  enabled: [1, true, com.a.x, com.a.x]\n"
+        ));
+        assert_eq!(reg.plugins_enabled, vec!["1", "true", "com.a.x"]);
+        assert!(
+            reg.warnings.iter().any(|w| w.contains("`1`")),
+            "非字符串项应告警：{:?}",
+            reg.warnings
+        );
+    }
+
+    #[test]
+    fn unknown_plugins_key_keeps_enabled() {
+        let reg = parse_registry(&format!(
+            "{TYPES}plugins:\n  grants:\n    x: 1\n  enabled: [com.a.x]\n"
+        ));
+        assert!(!reg.malformed);
+        assert_eq!(reg.plugins_enabled, vec!["com.a.x"]);
+        assert!(reg.raw_keys.iter().any(|k| k == "plugins.grants"));
     }
 }
