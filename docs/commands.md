@@ -29,7 +29,7 @@ review_when: 命令或事件增删改时
 | `doc.create` | folder, name, content? | 新建文档 | 公共 | M0 |
 | `folder.create` | folder?, name | 在当前文件夹下新建单层文件夹；must-not-exist | 内部 | M1a |
 | `doc.openQuickly` | query? | 宿主 UI：请求打开统一搜索浮层（文档区），返回 `{action:"quickOpen",query?}`；候选来自 `doc_list` | 内部 | M0 |
-| `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
+| `doc.save` | path, content, expectedHash | 保存当前文档（带 expectedHash 前置条件） | 公共 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
 | `index.rebuild` | — | 全量重建索引（影子库执行，成功后换入；可取消，预算 600s） | 内部 | M0 |
 | `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制；影子库执行，可取消，预算 600s） | 内部 | v0.4.1 |
@@ -67,7 +67,7 @@ review_when: 命令或事件增删改时
 
 说明：`app.openSettings` 在 M0 不注册；M2 薄壳实现时登记并出现在命令面板，避免提前出现“看似可用但执行报错”。
 
-说明（[ADR-0038](decisions.md)）：**面板可见性是宿主展示策略，不是命令契约**。以下 11 条已登记命令砍出 ⌘K 命令面板——它们不是死入口，而是各有更直接的常驻入口：`app.about`（设置面板「关于」页）· `app.openSettings`（状态栏齿轮）· `doc.save`（自动保存 + ⌘S）· `doc.rename` / `doc.move`（文件行 ⋯ 菜单）· `doc.openQuickly`（统一搜索：⌘P 与侧栏搜索入口，仍经命令层）· `search.fullText`（统一搜索内容分区：⌘⇧F 直接开浮层）· `panel.toggleBacklinks`（顶栏右栏开关 + ⌘⇧B）· `view.create`（侧栏视图分区）· `export.docx` / `export.pdf`（编辑区右缘导出按钮 → 导出浮层）。注册表 ID / 参数 / 可见性均不变。
+说明（[ADR-0038](decisions.md)）：**面板可见性是宿主展示策略，不是命令契约**。以下 11 条已登记命令砍出 ⌘K 命令面板——它们不是死入口，而是各有更直接的常驻入口：`app.about`（设置面板「关于」页）· `app.openSettings`（状态栏齿轮）· `doc.save`（自动保存 + ⌘S）· `doc.rename` / `doc.move`（文件行 ⋯ 菜单）· `doc.openQuickly`（统一搜索：⌘P 与侧栏搜索入口，仍经命令层）· `search.fullText`（统一搜索内容分区：⌘⇧F 直接开浮层）· `panel.toggleBacklinks`（顶栏右栏开关 + ⌘⇧B）· `view.create`（侧栏视图分区）· `export.docx` / `export.pdf`（编辑区右缘导出按钮 → 导出浮层）。该轮不改注册表 ID / 参数 / 可见性（`doc.save` 的可见性在 M6-8D 复核后续升为公共，见上表；面板仍不列它）。
 
 **计划中（未注册，不进 `command_list`）**：**当前为空**。保留表头是为了让「先登记后实现」有落点；新增未注册命令时填入本表。
 
@@ -316,9 +316,10 @@ review_when: 命令或事件增删改时
 
 - **命名与并入**：插件命令 ID 必须以 `<pluginId>.` 为前缀，插件加载后并入注册表；插件命令**只返回数据**，不产生宿主 UI 副作用；插件之间不可互调。 反例：插件命令不带前缀，或插件 A 调用插件 B 的命令。
 - **与公共 / 内部两栏的关系**：插件只能调用**公共**命令（公共命令对插件开放但不承诺兼容）；内部命令对插件不可达。插件命令本身不占上表两栏——它们在加载后动态并入，未加载时不出现。 反例：把内部命令登记为对插件可达。
+- **来源字段**：`CommandDescriptor.origin` 为 `host` 或 `plugin`，标明这条命令来自宿主注册表还是活动插件贡献。它是数据来源的显式声明，不是可见性字段；外壳据此决定展示策略——**插件命令不进 ⌘K 命令面板**（manifest 只声明命令 ID，没有参数 schema 与可读说明），但 `command_list` 仍包含它们。 反例：靠命令 ID 的前缀猜测来源，或把 `origin: plugin` 当成权限。
 - **能力标注与可达性**：公共命令对插件的可达性逐条登记所需能力，**不得出现所需能力为空的可达命令**；可达性表是宿主侧私有表，不是 `CommandDescriptor` 字段。 反例：一条写命令对插件开放却不要求 `fs-write`。
-- **写入**：插件写命令必须带前置条件，写入者由宿主准入身份产生（`Actor::Plugin`），不能由请求参数指定；改写 / 删除既有内容带 `expectedHash`，创建类命令以 must-not-exist 为前置条件（已存在即拒绝）。 反例：插件写文档不带 `expectedHash`，覆盖用户刚改的内容。
-- **长任务**：对插件开放的长任务走 session 锁外分派 + 预算超时 + 取消令牌，终态口径与宿主一致（`CANCELLED` / `TIMED_OUT`、提交点前零副作用）。 反例：插件触发的导出在 session 锁内同步等待。
+- **写入**：插件写命令必须带前置条件，写入者由宿主准入身份产生（`Actor::Plugin`），不能由请求参数指定；改写 / 删除既有内容带 `expectedHash`，创建类命令以 must-not-exist 为前置条件（已存在即拒绝）。`view.addRow` 先读视图笔记再以 must-not-exist 建行，故要求 **`fs-read` + `fs-write` 两项**。 反例：插件写文档不带 `expectedHash`，覆盖用户刚改的内容；或只要求 `fs-write` 就让它读视图笔记。
+- **长任务**：对插件开放的长任务走 session 锁外分派 + 预算超时 + 取消令牌，终态口径与宿主一致（`CANCELLED` / `TIMED_OUT`、提交点前零副作用）。插件长任务与宿主长任务**共用同一张 `RunRegistry`**：`runId` 由宿主生成并出现在事件里，`command_cancel(runId)` 可取消；撤权 / 禁用 / 停用仍按插件取消其全部在途令牌。 反例：插件触发的导出在 session 锁内同步等待；或插件长任务不登记 `runId`，只能靠停用插件来打断。
 - **UI 上下文**：UI 上下文命令仍宿主专属；无 UI 上下文的公共命令对插件可用。 反例：插件调用 `doc.openQuickly` 打开宿主浮层。
 - **拒绝原因**（结构化，命令与渲染器共用）：`plugin_disabled` / `not_admitted` / `command_not_public` / `command_not_exposed` / `capability_not_granted`。
 - **宿主管理面**：`app.pluginList` / `app.pluginSetEnabled` / `app.pluginGrant` / `app.pluginRevoke` 四条内部命令（见上「命令目录」主表，内部栏，M6-8B 实现），**不进 ⌘K 命令面板**，入口是设置页。

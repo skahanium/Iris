@@ -19,7 +19,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 
 ## 索引
 
-- 编号 0001–0059。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
+- 编号 0001–0060。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
 - **合并**：ADR-0008 → ADR-0006；ADR-0011 → ADR-0007；ADR-0025、ADR-0035 → ADR-0021。
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。
@@ -260,4 +260,9 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 决定：插件运行时用 `rquickjs =0.15.0`，启用 `loader` 与 `parallel` 特性（版本与特性名已对 crates.io 核实，0.15.0 为当前最新稳定版）；每插件一线程一运行时，插件之间不共享运行时；插件宿主是根工作区 crate `iris-plugin-host`（`version.workspace = true`），`iris-core` 不依赖它、保持零网络与零 JS 运行时，`src-tauri` 对它的依赖在运行时落地（M6-8C）时引入；网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内，`xtask boundaries` 的 R5 manifest 扫描覆盖 `crates/*/Cargo.toml` 全部成员，为 `iris-plugin-host` 开具名豁免的口径由本 ADR 记录、由 M6-8F 随依赖落地，`iris-core`、`src-tauri` 与外壳仍全检；M6-8 交付的是插件宿主侧的全异步与超时，内核 `Session` 签名 async 化不在 M6-8 范围（debt C46 余项保留）；不做 Node 兼容、原生插件、热重载、官方市场、签名与自动更新。
 - 现行文本：[plugins.md](plugins.md) §7 与 §9；[architecture.md](architecture.md) §2、§7.1 与 §7.2；[AGENTS.md](../AGENTS.md) 铁律 2；[commands.md](commands.md) 插件命令节；延续 ADR-0007 的插件 caller / capability 轮廓与 ADR-0058 的 M6 立项口径
 - 重估触发：rquickjs 0.15.0 的版本或 `loader` / `parallel` 特性名与实际不符；M6-8B 冻结鉴权模型时复核本 ADR 的能力网关口径；`iris-core` 出现对 `iris-plugin-host` 的依赖（未触发）
+- 状态：接受
+### ADR-0060 · M6-8 复核后续：来源字段、长任务登记、激活接线与安全模式启动标志
+- 决定：`CommandDescriptor` 加 `origin`（`host` / `plugin`）显式标明来源，外壳据此把插件命令挡在 ⌘K 外而保留 `command_list`；`doc.save` 升为公共命令（`when` 为 HasVault，带 `expectedHash` 条件写）；`view.addRow` 读后写，要求 `fs-read` + `fs-write`；插件长任务与宿主共用 `RunRegistry`（`runId` 随事件发出、`command_cancel` 可取消，撤权 / 禁用 / 停用仍按插件取消）；激活接线落地（开库成功锁释放后按 `plugins.enabled` + 准入激活、启停触发激活 / 停用、切库先停用旧库实例、激活失败只告警）；安全模式先落启动标志 `--safe-mode` / `IRIS_SAFE_MODE=1`，不改写启用状态，设置页与其两个入口（「下次以安全模式启动」「立即卸载全部」）留 M6-8H。
+- 现行文本：[commands.md](commands.md) 插件命令节；[plugins.md](plugins.md) §5、§8、§10；[architecture.md](architecture.md) §7.1、§7.2
+- 重估触发：插件命令出现参数 schema 与可读说明（面板展示策略可改）；设置页提交后复评安全模式的三个入口是否齐备；`RunRegistry` 语义扩展到非命令来源（未触发）
 - 状态：接受
