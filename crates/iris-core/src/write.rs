@@ -284,8 +284,10 @@ fn map_rename_error(e: std::io::Error) -> CoreError {
     }
 }
 
+/// 目录 fsync：rename 之后调用，保证目录项（新文件名）也落到稳定存储。
+/// 插件授权存储（`plugin/grants.rs`）复用它，与文档写入同一个耐久口径。
 #[cfg(unix)]
-fn sync_dir(dir: &Path) {
+pub(crate) fn sync_dir(dir: &Path) {
     if let Ok(file) = std::fs::File::open(dir) {
         let _ = file.sync_all();
     }
@@ -293,7 +295,7 @@ fn sync_dir(dir: &Path) {
 
 /// 非 Unix 平台没有目录 fsync 语义（spec §2.9 只承诺权限位语义）。
 #[cfg(not(unix))]
-fn sync_dir(_dir: &Path) {}
+pub(crate) fn sync_dir(_dir: &Path) {}
 
 /// 文档写入范围：只允许 `.md`，且中间目录不得是 dot 缓存或 node_modules。
 /// 附件/未来 `iris.yaml` 需要独立 API，不能复用文档闸门。

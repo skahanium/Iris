@@ -20,6 +20,10 @@ pub struct CommandDescriptor {
     pub title: String,
     pub description: String,
     pub visibility: CommandVisibility,
+    /// 命令来源：宿主静态注册表，还是活动插件贡献的动态命令（M6-8D 复核补齐）。
+    /// 插件命令在加载后并入命令清单、停用即撤回；它们没有宿主侧的用户可见元数据
+    /// （无参数 schema、无说明），外壳据此把它们与宿主命令分开处理。
+    pub origin: CommandOrigin,
     pub milestone: String,
     pub shortcut: Option<String>,
     /// 简单上下文谓词；不满足时面板隐藏、后端拒绝（UNAVAILABLE）
@@ -31,6 +35,14 @@ pub struct CommandDescriptor {
     /// 长任务执行元数据（v0.12.11 / B4 / ADR-0049）：`true` 表示该命令的慢工作
     /// 可在 session 锁外执行（IPC 只按本字段分派，不再维护 `LONG_OPS` 名单）。
     pub long_running: bool,
+}
+
+/// 命令来源。宿主静态命令与插件贡献的动态命令共用同一个 `CommandDescriptor` 形状。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum CommandOrigin {
+    Host,
+    Plugin,
 }
 
 /// 命令可用性谓词（S4 §4.1）。
@@ -136,6 +148,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "关于 Iris".into(),
             description: "版本与构建信息".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: None,
             when: None,
@@ -149,6 +162,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             description:
                 "打开设置（主题 / 字号 / 栏宽 / 章节编号 / 字体 / 强调色 / 段首缩进 / 关于）".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M2".into(),
             shortcut: None,
             when: None,
@@ -161,6 +175,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "打开文件夹…".into(),
             description: "选择一个文件夹作为库".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: Some("Cmd+O".into()),
             when: None,
@@ -173,6 +188,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "新建文档".into(),
             description: "新建一篇文档".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: Some("Cmd+N".into()),
             when: Some(WhenPredicate::HasVault),
@@ -189,6 +205,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "新建文件夹".into(),
             description: "在当前文件夹下新建文件夹".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -204,6 +221,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "快速打开".into(),
             description: "按标题打开文档".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: Some("Cmd+P".into()),
             when: Some(WhenPredicate::HasVault),
@@ -216,6 +234,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "全文检索".into(),
             description: "全库检索正文与标题".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1b".into(),
             shortcut: Some("Cmd+Shift+F".into()),
             // 有 vault 即可调用；索引不可用时由 session 返回 INDEX_UNAVAILABLE。
@@ -232,6 +251,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "重命名".into(),
             description: "重命名并更新引用它的链接".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1b".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -247,6 +267,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "移动".into(),
             description: "移动到别的文件夹并更新链接".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1b".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -262,6 +283,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "重写链接".into(),
             description: "把指向旧路径的链接改为新路径".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M1b".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -276,10 +298,14 @@ fn build_registry() -> Vec<CommandDescriptor> {
             id: "doc.save".into(),
             title: "保存".into(),
             description: "保存当前文档".into(),
-            visibility: CommandVisibility::Internal,
+            visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: Some("Cmd+S".into()),
-            when: Some(WhenPredicate::HasDoc),
+            // M6-8D 复核补齐：`doc.save` 升为公共命令后对插件开放。它的前置条件
+            // （path + expectedHash）自足，不需要 UI 上下文——`when` 不能是 HasDoc，
+            // 否则插件（context = null）永远不可达。
+            when: Some(WhenPredicate::HasVault),
             params: vec![
                 param("path", "string", true),
                 param("content", "string", true),
@@ -293,6 +319,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "重新载入".into(),
             description: "放弃未保存修改，从磁盘重新读取".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -305,6 +332,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "切换源码模式".into(),
             description: "显示或隐藏语法标记（只改显示）".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -317,6 +345,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "插入链接".into(),
             description: "插入指向文档或段落的链接".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -334,6 +363,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "复制段链".into(),
             description: "复制指向当前段落的链接".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -350,6 +380,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "固定段落编号".into(),
             description: "给段落分配一个可被引用的固定编号".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -365,6 +396,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "切换反链面板".into(),
             description: "打开或关闭右侧面板".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: Some("Cmd+Shift+B".into()),
             when: Some(WhenPredicate::HasDoc),
@@ -377,6 +409,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "写入属性".into(),
             description: "修改笔记的属性字段".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M1b".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -394,6 +427,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "保存视图状态".into(),
             description: "记住列宽、排序与折叠".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M2 S3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -412,6 +446,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "新建视图".into(),
             description: "在所选文件夹新建视图（表格或看板）".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M2 S5".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -428,6 +463,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "新建行".into(),
             description: "在视图所属文件夹新建一行笔记".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M2 S5".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -440,6 +476,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "重建索引".into(),
             description: "重新扫描全库并重建索引".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasIndex),
@@ -452,6 +489,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "校验索引".into(),
             description: "核对索引与文件是否一致".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "v0.4.1".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasIndex),
@@ -464,6 +502,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "导出 Word".into(),
             description: "导出为 .docx".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3 S2".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -482,6 +521,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "导出 PDF".into(),
             description: "导出为 .pdf".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3 S2".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -500,6 +540,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "导出 Typst 源".into(),
             description: "导出排版源文件（调试用）".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M3 S2".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -520,6 +561,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "合并单元格".into(),
             description: "合并选中的单元格".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -532,6 +574,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "拆分单元格".into(),
             description: "拆开合并的单元格".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -544,6 +587,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "上方插入行".into(),
             description: "在上方插入一行".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -556,6 +600,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "下方插入行".into(),
             description: "在下方插入一行".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -568,6 +613,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "删除行".into(),
             description: "删除当前行".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -580,6 +626,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "左插一列".into(),
             description: "在左侧插入一列".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -592,6 +639,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "右插一列".into(),
             description: "在右侧插入一列".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -604,6 +652,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "删除列".into(),
             description: "删除当前列".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -617,6 +666,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "删除笔记".into(),
             description: "物理删除指定笔记（不可恢复；写入闸门 actor/expectedHash）".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M4".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -637,6 +687,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "专注模式".into(),
             description: "隐藏侧栏/右栏/状态栏，只留正文".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M4".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -651,6 +702,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "插件列表".into(),
             description: "列出已发现的插件及其启用、准入与授权状态".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M6-8".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -663,6 +715,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "启用或停用插件".into(),
             description: "写 vault 根 iris.yaml 的 plugins.enabled（经写入闸门）".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M6-8".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -678,6 +731,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "授予插件能力".into(),
             description: "授予某插件一项能力（写宿主 app data，不进 vault）".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M6-8".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -693,6 +747,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "撤销插件能力".into(),
             description: "撤销某插件的一项能力（下一次网关调用前生效）".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M6-8".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -714,8 +769,10 @@ fn build_registry() -> Vec<CommandDescriptor> {
 /// - **不得是空能力表**（那等于给插件一条零门槛命令）；
 /// - **UI 上下文命令仍宿主专属**：`when` 需要 `HasDoc` / `IsDirty`（外壳上下文）的一律
 ///   `HostOnly`，插件调用没有 UI 上下文；
-/// - **写**：删除带 `expectedHash` 前置条件；创建类（`doc.create` / `view.create` /
-///   `view.addRow`）以 must-not-exist 为前置条件（不会覆盖既有内容），写入者记 `Actor::Plugin`；
+/// - **写**：改写与删除带 `expectedHash` 前置条件（`doc.save` / `doc.delete`）；创建类
+///   （`doc.create` / `view.create` / `view.addRow`）以 must-not-exist 为前置条件
+///   （不会覆盖既有内容），写入者记 `Actor::Plugin`；`view.addRow` 先读视图笔记再
+///   写新行，故同时要求 `fs-read`；
 /// - **长任务**：M6-8D 起对插件开放（`export.*`），走锁外分派 + 预算超时 + 取消令牌。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PluginExposure {
@@ -730,10 +787,12 @@ fn plugin_exposure(command: &str) -> Option<PluginExposure> {
     Some(match command {
         // 读：fs-read。
         "search.fullText" => PluginExposure::Allowed(&[FsRead]),
-        // 写：fs-write。删除带 expectedHash；创建类以 must-not-exist 保护（不会覆盖）。
-        "doc.delete" | "doc.create" | "view.create" | "view.addRow" => {
+        // 写：fs-write。改写与删除带 expectedHash；创建类以 must-not-exist 保护（不会覆盖）。
+        "doc.save" | "doc.delete" | "doc.create" | "view.create" => {
             PluginExposure::Allowed(&[FsWrite])
         }
+        // view.addRow 先读视图笔记（folder / row_type）再以 must-not-exist 建行：读写都要。
+        "view.addRow" => PluginExposure::Allowed(&[FsRead, FsWrite]),
         // 导出：读源文档 + 写导出目标。长任务，锁外分派、超时与取消与宿主同口径。
         "export.docx" | "export.pdf" => PluginExposure::Allowed(&[FsRead, FsWrite]),
         // 公共但对插件不可达——逐条列出：
@@ -2785,8 +2844,8 @@ mod tests {
         // hasDoc 谓词未满足 → UNAVAILABLE（后端再校验）
         let err = execute(
             &mut session,
-            "doc.save",
-            serde_json::json!({ "path": "a.md", "content": "x", "expectedHash": "h" }),
+            "doc.rename",
+            serde_json::json!({ "path": "a.md", "newName": "b" }),
             &Value::Null,
         )
         .unwrap_err();
@@ -2969,7 +3028,14 @@ mod tests {
             plugin_exposure("doc.delete"),
             Some(PluginExposure::Allowed([Capability::FsWrite]))
         ));
-        for id in ["doc.create", "view.create", "view.addRow"] {
+        assert!(
+            matches!(
+                plugin_exposure("doc.save"),
+                Some(PluginExposure::Allowed([Capability::FsWrite]))
+            ),
+            "doc.save 应以 fs-write 对插件开放（带 expectedHash 的改写）"
+        );
+        for id in ["doc.create", "view.create"] {
             assert!(
                 matches!(
                     plugin_exposure(id),
@@ -2978,6 +3044,16 @@ mod tests {
                 "{id} 应作为 fs-write 写命令对插件开放"
             );
         }
+        assert!(
+            matches!(
+                plugin_exposure("view.addRow"),
+                Some(PluginExposure::Allowed([
+                    Capability::FsRead,
+                    Capability::FsWrite
+                ]))
+            ),
+            "view.addRow 读视图笔记再建行，应同时要求 fs-read + fs-write"
+        );
         for id in ["export.docx", "export.pdf"] {
             assert!(
                 matches!(
@@ -3005,7 +3081,6 @@ mod tests {
                 "{id} 应保持宿主专属"
             );
         }
-        assert_eq!(plugin_exposure("doc.save"), None);
     }
 
     #[test]
@@ -3138,6 +3213,8 @@ mod tests {
         assert!(file.exists(), "能力不足的插件不得删除文件");
 
         let writer = plugin([Capability::FsRead, Capability::FsWrite]);
+        // doc.save 自 M6-8D 复核起对插件开放：缺 expectedHash 是参数错误（不是权限拒绝），
+        // 且不得产生任何写入。
         let err = execute_for_plugin(
             &mut session,
             &writer,
@@ -3146,14 +3223,46 @@ mod tests {
             &ctx,
         )
         .unwrap_err();
-        assert!(matches!(
-            err,
-            CoreError::PluginAccessDenied {
-                reason: PluginDenyReason::CommandNotPublic,
-                ..
-            }
-        ));
-
+        assert_eq!(err.code(), "INVALID_PARAMS");
+        // 带 expectedHash 的改写成功，写入者由准入身份产生（Actor::Plugin）。
+        execute_for_plugin(
+            &mut session,
+            &writer,
+            "doc.save",
+            serde_json::json!({
+                "path": "a.md",
+                "content": "插件改写",
+                "expectedHash": doc.hash,
+            }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(
+            crate::vault::read_doc(root.to_str().unwrap(), "a.md")
+                .unwrap()
+                .text,
+            "插件改写"
+        );
+        // 旧 hash 的插件写回被拒（WRITE_CONFLICT），且不覆盖较新内容。
+        let err = execute_for_plugin(
+            &mut session,
+            &writer,
+            "doc.save",
+            serde_json::json!({
+                "path": "a.md",
+                "content": "基于旧版本的改写",
+                "expectedHash": doc.hash,
+            }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "WRITE_CONFLICT");
+        assert_eq!(
+            crate::vault::read_doc(root.to_str().unwrap(), "a.md")
+                .unwrap()
+                .text,
+            "插件改写"
+        );
         let err = execute_for_plugin(
             &mut session,
             &writer,
@@ -3183,7 +3292,16 @@ mod tests {
         assert!(file.exists(), "禁用后的插件不得使用之前持有的授权");
 
         write_enabled_plugins(&root, "com.example.plugin");
-        execute_for_plugin(&mut session, &writer, "doc.delete", params, &ctx).unwrap();
+        // 内容已被上面的插件改写，删除要用当前 hash。
+        let current = crate::vault::read_doc(root.to_str().unwrap(), "a.md").unwrap();
+        execute_for_plugin(
+            &mut session,
+            &writer,
+            "doc.delete",
+            serde_json::json!({ "path": "a.md", "expectedHash": current.hash }),
+            &ctx,
+        )
+        .unwrap();
         assert!(!file.exists(), "已授权且启用的插件通过真实写入闸门");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -3236,7 +3354,8 @@ mod tests {
         Capability::export_all_to(&dir).unwrap();
         PluginDenyReason::export_all_to(&dir).unwrap();
         CommandDescriptor::export_all_to(&dir).unwrap();
-        use super::{ParamSpec, WhenPredicate};
+        use super::{CommandOrigin, ParamSpec, WhenPredicate};
+        CommandOrigin::export_all_to(&dir).unwrap();
         WhenPredicate::export_all_to(&dir).unwrap();
         ParamSpec::export_all_to(&dir).unwrap();
         crate::plugin::PluginAdmission::export_all_to(&dir).unwrap();
