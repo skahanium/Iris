@@ -115,9 +115,17 @@ function namespaceOf(id: string): string {
   return dot < 0 ? id : id.slice(0, dot);
 }
 
-/** 过滤掉面板不该展示的命令。 */
+/**
+ * 过滤掉面板不该展示的命令。
+ *
+ * 插件贡献的命令（`origin === "plugin"`）不进 ⌘K：它们加载后动态并入命令清单，但
+ * manifest 只声明命令 ID，没有参数 schema 与用户可读的说明（descriptor 的 title /
+ * description 是宿主兜底生成的），面板既给不出参数也无从判断是否可裸调——把死入口
+ * 放回用户面前。它们的正式入口随 M6-8G 的声明式 UI 落地；在此之前外壳不展示。
+ * 这是外壳展示策略，不改命令清单契约（`command_list` 仍包含它们）。
+ */
 export function paletteCommands(commands: readonly CommandDescriptor[]): CommandDescriptor[] {
-  return commands.filter((c) => !PALETTE_HIDDEN_IDS.has(c.id));
+  return commands.filter((c) => c.origin !== "plugin" && !PALETTE_HIDDEN_IDS.has(c.id));
 }
 
 /** 是否属于「内部」折叠组。 */

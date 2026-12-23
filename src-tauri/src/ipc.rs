@@ -23,8 +23,10 @@ pub struct AppState {
     /// 仅测试钩子使用：进程启动时刻，用于冷启动计时。
     started: std::time::Instant,
     runs: RunRegistry,
+    /// 安全模式：进程以 `--safe-mode` 或 `IRIS_SAFE_MODE=1` 启动时置真，开库不激活任何插件。
+    safe_mode: bool,
     /// 插件运行时宿主（M6-8C 运行时；M6-8D 的 `KernelHostApi` 作为宿主 API 执行端）。
-    /// 生产环境的激活入口随设置页与安全模式（M6-8H）接入；此前不加载任何插件。
+    /// 激活入口：开库与 `app.pluginSetEnabled` 成功后接线（见 `activate_admitted_plugins`）。
     plugin_host: Arc<iris_plugin_host::PluginHost>,
     /// 插件宿主的内核执行端（与 `plugin_host` 共用同一个实例）。
     host_api: Arc<KernelHostApi>,
@@ -33,12 +35,14 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let session = Arc::new(Mutex::new(Session::new()));
-        let host_api = Arc::new(KernelHostApi::new(session.clone()));
+        let runs = RunRegistry::default();
+        let host_api = Arc::new(KernelHostApi::with_runs(session.clone(), runs.clone()));
         let plugin_host = Arc::new(iris_plugin_host::PluginHost::new(host_api.clone()));
         Self {
             session,
             started: std::time::Instant::now(),
-            runs: RunRegistry::default(),
+            runs,
+            safe_mode: false,
             plugin_host,
             host_api,
         }
@@ -47,7 +51,12 @@ impl Default for AppState {
 
 impl AppState {
     pub fn new() -> Self {
-        Self::default()
+        let safe_mode = std::env::var("IRIS_SAFE_MODE").is_ok_and(|v| v == "1")
+            || std::env::args().any(|a| a == "--safe-mode");
+        Self {
+            safe_mode,
+            ..Self::default()
+        }
     }
 
     /// 插件运行时宿主（M6-8C）。
@@ -74,6 +83,9 @@ impl AppState {
 /// [`KernelHostApi::cancel_plugin`] 取消该插件全部未提交的在途令牌。
 pub struct KernelHostApi {
     session: Arc<Mutex<Session>>,
+    /// 与 `AppState::runs` 共享的长任务登记表：插件长任务同样可经 `command_cancel(runId)`
+    /// 取消（`runId` 由宿主生成，随导出事件发出）。
+    runs: RunRegistry,
     /// plugin_id → 在途长任务的取消令牌（按登记号索引；任务结束即移除）。
     inflight: std::sync::Mutex<
         std::collections::HashMap<String, std::collections::HashMap<u64, CancelToken>>,
@@ -83,9 +95,15 @@ pub struct KernelHostApi {
 }
 
 impl KernelHostApi {
+    #[cfg(test)]
     pub fn new(session: Arc<Mutex<Session>>) -> Self {
+        Self::with_runs(session, RunRegistry::default())
+    }
+
+    fn with_runs(session: Arc<Mutex<Session>>, runs: RunRegistry) -> Self {
         Self {
             session,
+            runs,
             inflight: std::sync::Mutex::new(std::collections::HashMap::new()),
             next_run: std::sync::atomic::AtomicU64::new(1),
         }
@@ -170,9 +188,34 @@ impl KernelHostApi {
                 }
             })
             .map_err(|e| CoreError::Internal(format!("无法启动预算计时线程：{e}")))?;
-        // 事件带本次运行的 runId（`export.progress` / `export.done` 可按运行区分）；它不登记
-        // 进 `RunRegistry`——`runId` 是外壳调用方的取消凭据，插件运行由撤权 / 禁用 / 停用取消。
+        // 插件长任务与宿主长任务共用同一张 `RunRegistry`：`runId` 随事件发出，
+        // `command_cancel(runId)` 可取消；撤权 / 禁用 / 停用仍按插件取消全部在途令牌。
         let run_id = auto_run_id();
+        if !self.runs.register(
+            &run_id,
+            ActiveRun {
+                token: token.clone(),
+                cancelable: desc.long_running && desc.cancelable,
+            },
+        ) {
+            return Err(CoreError::Internal(format!(
+                "插件长任务的 runId `{run_id}` 与在途运行冲突"
+            )));
+        }
+        // 无论成功、报错、取消还是 panic unwind，登记都要在本次分派结束时注销。
+        struct RunFinish<'a> {
+            runs: &'a RunRegistry,
+            run_id: String,
+        }
+        impl Drop for RunFinish<'_> {
+            fn drop(&mut self) {
+                self.runs.finish(&self.run_id);
+            }
+        }
+        let _finish = RunFinish {
+            runs: &self.runs,
+            run_id: run_id.clone(),
+        };
         dispatch_plugin_long(
             &self.session,
             &request.plugin_id,
@@ -181,7 +224,7 @@ impl KernelHostApi {
             &token,
             Some(&run_id),
         )
-        // `_guard` 在此之后 drop：注销登记并让计时线程随 `done_tx` 一起退出。
+        // `_finish` / `_guard` 在此之后 drop：注销登记并让计时线程随 `done_tx` 一起退出。
     }
 }
 
@@ -514,6 +557,24 @@ pub fn execute_request_with(
         // 普通命令：写分发仍在 session 锁内（`commands::execute` 需要 `&mut Session`），
         // 旧 watcher 的 join 移到锁外。
         let cancel_inflight = plugin_to_cancel_after(&request);
+        // 启停成功后的运行时同步要在锁外做（激活会阻塞到插件就绪或超时）。
+        let plugin_enable_sync = if request.id == "app.pluginSetEnabled" {
+            request
+                .params
+                .get("pluginId")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .map(|id| {
+                    let enabled = request
+                        .params
+                        .get("enabled")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    (id, enabled)
+                })
+        } else {
+            None
+        };
         let (value, retired) = {
             let mut session = iris_core::coord::lock_session(&state.session)?;
             let value = commands::execute(&mut session, &request.id, request.params, &context)?;
@@ -523,6 +584,9 @@ pub fn execute_request_with(
         // 契约 §2：撤权 / 禁用在下一次网关调用前生效，并取消该插件未提交的在途运行。
         if let Some(plugin_id) = cancel_inflight {
             state.host_api().cancel_plugin(&plugin_id);
+        }
+        if let Some((plugin_id, enabled)) = plugin_enable_sync {
+            sync_plugin_runtime_after_set_enabled(state, &plugin_id, enabled);
         }
         return Ok(CommandResult {
             ok: true,
@@ -644,6 +708,9 @@ pub fn execute_request_with(
                 (info, session.take_retired_watchers())
             };
             drop(retired2);
+            // 新库（或同库重开）的运行时接线：换库先停用旧活动实例，再激活新库已启用且已准入的插件；
+            // 同库重开不必停用（在途长任务继续跑，已活动的实例按幂等忽略）。
+            reload_plugins_after_vault_open(state, same_root);
             serde_json::to_value(&info).map_err(|e| CoreError::Internal(e.to_string()))?
         }
     };
@@ -777,6 +844,7 @@ fn plugin_command_descriptors(state: &AppState) -> Vec<CommandDescriptor> {
                 title: format!("插件命令 · {plugin_id}"),
                 description: "插件命令".into(),
                 visibility: iris_core::model::CommandVisibility::Public,
+                origin: iris_core::commands::CommandOrigin::Plugin,
                 milestone: "M6-8".into(),
                 shortcut: None,
                 when: None,
@@ -873,6 +941,93 @@ fn plugin_to_cancel_after(request: &CommandRequest) -> Option<String> {
         _ => false,
     };
     cancels.then(|| plugin_id.to_string())
+}
+
+/// 按当前 vault 的 `plugins.enabled` 与静态准入结论，把该激活的插件接上运行时。
+///
+/// 只在开库成功与 `app.pluginSetEnabled(enabled = true)` 成功之后调用，且调用时
+/// session 锁已释放：读 manifest / 准入走磁盘，激活会阻塞到插件就绪或超时。
+/// **激活失败只记日志、不冒泡**——启停状态已由注册表决定，插件自身的问题不得让开库失败。
+/// 安全模式下不激活任何插件（契约 §8：不加载、不执行、不贡献）。
+///
+/// `only` 用于单插件启停：只处理该插件；`None` 处理全部已启用且已准入的插件。
+fn activate_admitted_plugins(state: &AppState, only: Option<&str>) {
+    if state.safe_mode {
+        return;
+    }
+    let root = {
+        let Ok(session) = iris_core::coord::lock_session(&state.session) else {
+            return;
+        };
+        let Ok(vault) = session.vault() else {
+            return;
+        };
+        vault.root().to_path_buf()
+    };
+    let admission = iris_core::plugin::manifest::admit_all(&root);
+    let enabled = iris_core::properties::load_registry(&root).plugins_enabled;
+    let desired: Vec<_> = admission
+        .admitted
+        .into_iter()
+        .filter(|m| enabled.iter().any(|id| id == &m.id))
+        .collect();
+    // 全量对账时，不再“已启用且已准入”的活动实例要停掉（外部改了 `iris.yaml` 后同库重开）。
+    if only.is_none() {
+        for active in state.plugin_host().active_plugins() {
+            if !desired.iter().any(|m| m.id == active) {
+                let _ = state.plugin_host().deactivate(&active);
+            }
+        }
+    }
+    for manifest in desired {
+        if only.is_some_and(|id| id != manifest.id) {
+            continue;
+        }
+        let plugin_root = root.join("plugins").join(&manifest.id);
+        let spec = iris_plugin_host::PluginSpec {
+            plugin_id: manifest.id.clone(),
+            entry: plugin_root.join(&manifest.entry),
+            plugin_root,
+            contributions: iris_plugin_host::ContributionSet {
+                commands: manifest.commands.clone(),
+                renderers: manifest.renderers.iter().map(|r| r.id.clone()).collect(),
+                slots: manifest
+                    .slots
+                    .iter()
+                    .map(|s| s.contribution_id.clone())
+                    .collect(),
+                events: manifest.events.clone(),
+            },
+        };
+        match state.plugin_host().activate(spec) {
+            Ok(()) => {}
+            // 同一插件已在活动（同库重开 / 重复启用）：激活是幂等的。
+            Err(iris_plugin_host::PluginRuntimeError::AlreadyActive(_)) => {}
+            Err(e) => tracing::warn!("插件 {} 激活失败：{e}", manifest.id),
+        }
+    }
+}
+
+/// 开库成功后的运行时接线：换库时先停用上一份活动实例（可能属于旧库），再按新库的
+/// `plugins.enabled` 与准入结论激活。`deactivate_all` 会取消在途长任务，所以必须等
+/// 提交完成后、session 锁已释放时调用；同库重开（`same_root`）不重复停用。
+fn reload_plugins_after_vault_open(state: &AppState, same_root: bool) {
+    if !same_root {
+        state.plugin_host().deactivate_all();
+    }
+    activate_admitted_plugins(state, None);
+}
+
+/// `app.pluginSetEnabled` 成功后的运行时同步：
+/// 停用即撤掉活动实例（撤回贡献并取消在途运行）；启用则在仍准入时重新激活。
+fn sync_plugin_runtime_after_set_enabled(state: &AppState, plugin_id: &str, enabled: bool) {
+    if enabled {
+        activate_admitted_plugins(state, Some(plugin_id));
+    } else if let Err(e) = state.plugin_host().deactivate(plugin_id)
+        && !matches!(e, iris_plugin_host::PluginRuntimeError::NotActive(_))
+    {
+        tracing::warn!("停用插件 {plugin_id} 失败：{e}");
+    }
 }
 
 /// 按 `when` 过滤命令（纯函数，便于测试）：内部命令对宿主可见。
@@ -2360,18 +2515,6 @@ mod tests {
         let state = AppState::default();
         execute_request(&state, open_vault_request(&root)).unwrap();
         let plugin_dir = root.join("plugins").join(PLUGIN_ID);
-        state
-            .plugin_host()
-            .activate(iris_plugin_host::PluginSpec {
-                plugin_id: PLUGIN_ID.to_string(),
-                plugin_root: plugin_dir.clone(),
-                entry: plugin_dir.join("entry.js"),
-                contributions: iris_plugin_host::ContributionSet {
-                    commands: vec!["com.example.plugin.hello".into()],
-                    ..Default::default()
-                },
-            })
-            .unwrap();
         let run = |state: &AppState| {
             execute_request(
                 state,
@@ -2395,14 +2538,34 @@ mod tests {
             )
             .unwrap()
         };
+        // 开库已按 `plugins.enabled` + 准入自动激活。
+        assert!(state.plugin_host().is_active(PLUGIN_ID));
         assert!(run(&state).is_ok());
+        // 停用撤回活动实例：命令从清单消失、执行回到 INVALID_COMMAND。
         set_enabled(&state, false);
+        assert!(!state.plugin_host().is_active(PLUGIN_ID));
+        assert!(plugin_command_descriptors(&state).is_empty());
+        assert_eq!(run(&state).unwrap_err().code, "INVALID_COMMAND");
+        // 即便实例仍在活动（早于禁用生效的旧实例），执行前现场复核也拒绝。
+        state
+            .plugin_host()
+            .activate(iris_plugin_host::PluginSpec {
+                plugin_id: PLUGIN_ID.to_string(),
+                plugin_root: plugin_dir.clone(),
+                entry: plugin_dir.join("entry.js"),
+                contributions: iris_plugin_host::ContributionSet {
+                    commands: vec!["com.example.plugin.hello".into()],
+                    ..Default::default()
+                },
+            })
+            .unwrap();
         let err = run(&state).unwrap_err();
         assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
         assert_eq!(err.details.unwrap()["reason"], "plugin_disabled");
         // manifest 失效同样使命令不可执行（与网关同一条准入路径）。
         std::fs::write(plugin_dir.join("manifest.json"), "{ not json").unwrap();
         set_enabled(&state, true);
+        // 准入失败只告警、不激活；旧的坏实例仍在，但复核把它挡在 not_admitted。
         let err = run(&state).unwrap_err();
         assert_eq!(err.details.unwrap()["reason"], "not_admitted");
 
@@ -2416,37 +2579,18 @@ mod tests {
         let state = AppState::default();
         execute_request(&state, open_vault_request(&root)).unwrap();
 
-        // 未加载时：插件命令不在清单里，也不可执行。
-        assert!(plugin_command_descriptors(&state).is_empty());
-        let missing = execute_request(
-            &state,
-            CommandRequest {
-                id: "com.example.plugin.hello".into(),
-                params: serde_json::json!({ "x": 1 }),
-                context: None,
-                run_id: None,
-            },
-        )
-        .unwrap_err();
-        assert_eq!(missing.code, "INVALID_COMMAND");
-
-        // 激活插件（贡献命令），命令动态并入清单并可由宿主执行（返回值即命令值）。
-        let plugin_dir = root.join("plugins").join(PLUGIN_ID);
-        state
-            .plugin_host()
-            .activate(iris_plugin_host::PluginSpec {
-                plugin_id: PLUGIN_ID.to_string(),
-                plugin_root: plugin_dir.clone(),
-                entry: plugin_dir.join("entry.js"),
-                contributions: iris_plugin_host::ContributionSet {
-                    commands: vec!["com.example.plugin.hello".to_string()],
-                    ..iris_plugin_host::ContributionSet::default()
-                },
-            })
-            .unwrap();
+        // 开库自动激活（按 `plugins.enabled` + 准入）：贡献已并入清单。
+        assert!(
+            state.plugin_host().is_active("com.example.plugin"),
+            "已启用且已准入的插件应在开库后自动激活"
+        );
         let descriptors = plugin_command_descriptors(&state);
         assert_eq!(descriptors.len(), 1);
         assert_eq!(descriptors[0].id, "com.example.plugin.hello");
+        assert_eq!(
+            descriptors[0].origin,
+            iris_core::commands::CommandOrigin::Plugin
+        );
 
         let result = execute_request(
             &state,
@@ -2488,6 +2632,201 @@ mod tests {
         .unwrap_err();
         assert_eq!(gone.code, "INVALID_COMMAND");
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 开库按 `plugins.enabled` + 准入自动激活；`pluginSetEnabled` 停用即撤回、启用即重新激活。
+    #[test]
+    fn plugin_enable_state_drives_runtime_activation() {
+        let root = temp_docs_vault("plugin-activate", 1);
+        plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        assert!(state.plugin_host().is_active(PLUGIN_ID));
+
+        let set_enabled = |state: &AppState, enabled: bool| {
+            execute_request(
+                state,
+                CommandRequest {
+                    id: "app.pluginSetEnabled".into(),
+                    params: serde_json::json!({ "pluginId": PLUGIN_ID, "enabled": enabled }),
+                    context: None,
+                    run_id: None,
+                },
+            )
+            .unwrap()
+        };
+        set_enabled(&state, false);
+        assert!(
+            !state.plugin_host().is_active(PLUGIN_ID),
+            "停用应撤掉活动实例"
+        );
+        assert!(plugin_command_descriptors(&state).is_empty());
+        set_enabled(&state, true);
+        assert!(
+            state.plugin_host().is_active(PLUGIN_ID),
+            "重新启用应激活插件"
+        );
+        assert_eq!(plugin_command_descriptors(&state).len(), 1);
+
+        // 重新启用一个从没启用过的插件：写回注册表后同一条激活路径生效。
+        let disabled_root = temp_docs_vault("plugin-enable-new", 1);
+        std::fs::write(disabled_root.join("iris.yaml"), "plugins:\n  enabled: []\n").unwrap();
+        let dir = disabled_root.join("plugins").join(PLUGIN_ID);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("entry.js"),
+            "export function invoke() { return 1; }\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("manifest.json"), PLUGIN_MANIFEST).unwrap();
+        let state2 = AppState::default();
+        execute_request(&state2, open_vault_request(&disabled_root)).unwrap();
+        assert!(!state2.plugin_host().is_active(PLUGIN_ID));
+        set_enabled(&state2, true);
+        assert!(state2.plugin_host().is_active(PLUGIN_ID));
+
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&disabled_root);
+    }
+
+    /// 切库：先停用旧库的活动插件（贡献撤回），再激活新库已启用且已准入的插件。
+    #[test]
+    fn switching_vault_retracts_the_old_vaults_plugins() {
+        let old = temp_docs_vault("plugin-switch-old", 1);
+        plugin_fixture(&old);
+        let new = temp_docs_vault("plugin-switch-new", 1);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&old)).unwrap();
+        assert!(state.plugin_host().is_active(PLUGIN_ID));
+        execute_request(&state, open_vault_request(&new)).unwrap();
+        assert!(
+            !state.plugin_host().is_active(PLUGIN_ID),
+            "切到未启用插件的库后旧库实例必须停用"
+        );
+        assert!(plugin_command_descriptors(&state).is_empty());
+        execute_request(&state, open_vault_request(&old)).unwrap();
+        assert!(state.plugin_host().is_active(PLUGIN_ID));
+        let _ = std::fs::remove_dir_all(&old);
+        let _ = std::fs::remove_dir_all(&new);
+    }
+
+    /// 插件激活失败（入口语法错误）不得让开库失败；其余插件照常激活。
+    #[test]
+    fn plugin_activation_failure_does_not_block_vault_open() {
+        let root = temp_docs_vault("plugin-bad-entry", 2);
+        plugin_fixture(&root);
+        std::fs::write(
+            root.join("plugins").join(PLUGIN_ID).join("entry.js"),
+            "export function ( broken\n",
+        )
+        .unwrap();
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        assert!(!state.plugin_host().is_active(PLUGIN_ID));
+        assert!(plugin_command_descriptors(&state).is_empty());
+        // 库仍可用。
+        assert!(read_doc_request(&state, "doc0000.md").is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 安全模式：开库不激活任何插件（不加载、不执行、不贡献）。
+    #[test]
+    fn safe_mode_opens_the_vault_without_activating_plugins() {
+        let root = temp_docs_vault("plugin-safe-mode", 1);
+        plugin_fixture(&root);
+        let state = AppState {
+            safe_mode: true,
+            ..AppState::default()
+        };
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        assert!(!state.plugin_host().is_active(PLUGIN_ID));
+        assert!(plugin_command_descriptors(&state).is_empty());
+        let err = execute_request(
+            &state,
+            CommandRequest {
+                id: "com.example.plugin.hello".into(),
+                params: serde_json::json!({}),
+                context: None,
+                run_id: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "INVALID_COMMAND");
+        assert!(read_doc_request(&state, "doc0000.md").is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 插件长任务与宿主共用 `RunRegistry`：`runId` 可见于事件、`command_cancel` 可取消，
+    /// 终态 `CANCELLED` 且提交点前零副作用。
+    #[test]
+    fn plugin_long_task_is_registered_and_cancelable_by_run_id() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-cancel-run", 1);
+        plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let store = iris_core::plugin::grants::GrantStore::new(app_data);
+        for cap in [Capability::FsRead, Capability::FsWrite] {
+            store.grant(&root, PLUGIN_ID, cap).unwrap();
+        }
+        let api = state.host_api().clone();
+        let dest_dir = std::env::temp_dir().join(format!(
+            "iris-plugin-cancel-run-dest-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dest_dir).unwrap();
+        let dest = dest_dir.join("out.docx");
+        let dest_string = dest.to_string_lossy().to_string();
+        let worker = std::thread::spawn(move || {
+            use iris_plugin_host::{HostApi, HostRequest};
+            api.call(HostRequest {
+                plugin_id: PLUGIN_ID.to_string(),
+                method: "export.docx".to_string(),
+                params: serde_json::json!({ "doc": "doc0000.md", "dest": dest_string }),
+            })
+        });
+        // 等到任务已登记在 `RunRegistry`（登记发生在任何副作用之前）。
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let run_id = loop {
+            let active = state
+                .runs
+                .active
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .keys()
+                .next()
+                .cloned();
+            if let Some(id) = active {
+                break id;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "插件长任务应已登记运行"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let accepted = state.runs.cancel(&run_id);
+        assert!(accepted.accepted, "runId 应可取消：{accepted:?}");
+        assert_eq!(accepted.reason, "cancelling");
+        let err = worker.join().unwrap().unwrap_err();
+        assert_eq!(err.code, "CANCELLED", "runId 取消应抢占插件长任务：{err:?}");
+        assert!(!dest.exists(), "提交点前被取消不得落导出目标");
+        // 终态后登记已注销（runId 可复用）。
+        assert!(
+            !state
+                .runs
+                .active
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key(&run_id)
+        );
+
+        let _ = std::fs::remove_dir_all(&dest_dir);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

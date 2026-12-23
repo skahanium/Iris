@@ -4,6 +4,11 @@ mod audit;
 mod ipc;
 
 fn main() {
+    if std::env::var("IRIS_SAFE_MODE").is_ok_and(|v| v == "1")
+        || std::env::args().any(|a| a == "--safe-mode")
+    {
+        eprintln!("安全模式：本次启动不激活任何插件（--safe-mode / IRIS_SAFE_MODE=1）");
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(ipc::AppState::new())
