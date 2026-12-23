@@ -153,6 +153,17 @@ impl KernelHostApi {
 
     fn dispatch(&self, request: &iris_plugin_host::HostRequest) -> Result<Value, CoreError> {
         let id = request.method.as_str();
+        // M6-8E 文件网关：固定方法面（fs / ext / data / cache）不是公共命令，先于注册表分派；
+        // 未知方法仍落到下方的 `INVALID_COMMAND`。
+        if iris_core::plugin::gateway::is_method(id) {
+            return iris_core::plugin::gateway::call(
+                &self.session,
+                &request.plugin_id,
+                iris_core::plugin::grants::app_data_dir(),
+                id,
+                &request.params,
+            );
+        }
         let Some(desc) = commands::registry().iter().find(|d| d.id == id) else {
             return Err(CoreError::InvalidCommand);
         };
@@ -320,6 +331,14 @@ impl iris_plugin_host::HostApi for KernelHostApi {
                     Some(details),
                 )
             }
+            // 写前提冲突（M6-8E）：`details.currentHash` = 当前磁盘 hash 或 `null`（目标已消失），
+            // 与 IPC 的 `WRITE_CONFLICT` 同形，插件据此重读再写。
+            CoreError::WriteConflict { ref current } => iris_plugin_host::HostCallError {
+                code: e.code().to_string(),
+                message: e.to_string(),
+                reason: None,
+                details: Some(serde_json::json!({ "currentHash": current })),
+            },
             other => iris_plugin_host::HostCallError {
                 code: other.code().to_string(),
                 message: other.to_string(),
@@ -2309,6 +2328,318 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // —— M6-8E：文件网关（fs / ext / data / cache）经同一 HostApi 分派 ——
+
+    #[test]
+    fn kernel_host_api_serves_gateway_methods_as_the_plugin() {
+        use iris_plugin_host::{HostApi, HostRequest};
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-gateway", 1);
+        plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let api = KernelHostApi::new(state.session.clone());
+        let request = |method: &str, params: Value| HostRequest {
+            plugin_id: PLUGIN_ID.to_string(),
+            method: method.to_string(),
+            params,
+        };
+        let store = iris_core::plugin::grants::GrantStore::new(app_data);
+        let doc = iris_core::vault::read_doc(root.to_str().unwrap(), "doc0000.md").unwrap();
+
+        // 网关方法不进命令清单（静态注册表与插件贡献都不含）。
+        for d in commands::registry() {
+            assert!(!iris_core::plugin::gateway::is_method(&d.id));
+        }
+        assert!(
+            plugin_command_descriptors(&state)
+                .iter()
+                .all(|d| !iris_core::plugin::gateway::is_method(&d.id))
+        );
+
+        // 未授权：读面也拒，command = 方法名，capabilities 只列缺的能力。
+        let err = api
+            .call(request(
+                "fs.read",
+                serde_json::json!({ "path": "doc0000.md" }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        assert_eq!(err.reason.as_deref(), Some("capability_not_granted"));
+        assert_eq!(err.details.as_ref().unwrap()["command"], "fs.read");
+        assert_eq!(
+            err.details.as_ref().unwrap()["capabilities"],
+            serde_json::json!(["fs-read"])
+        );
+
+        // fs-read：读文档 / 列表 / ext.get / data.list。
+        store.grant(&root, PLUGIN_ID, Capability::FsRead).unwrap();
+        let out = api
+            .call(request(
+                "fs.read",
+                serde_json::json!({ "path": "doc0000.md" }),
+            ))
+            .unwrap();
+        assert_eq!(out["text"], "# doc0\n\nB4 body 0\n");
+        assert_eq!(out["hash"], doc.hash);
+        let out = api.call(request("fs.list", serde_json::json!({}))).unwrap();
+        let paths: Vec<&str> = out["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["rel_path"].as_str().unwrap())
+            .collect();
+        assert_eq!(paths, vec!["doc0000.md"], "顶层 plugins/ 不在 fs.list 里");
+        let out = api
+            .call(request(
+                "ext.get",
+                serde_json::json!({ "doc": "doc0000.md" }),
+            ))
+            .unwrap();
+        assert!(out["value"].is_null());
+        assert_eq!(out["hash"], doc.hash);
+        assert_eq!(
+            api.call(request("data.list", serde_json::json!({})))
+                .unwrap(),
+            serde_json::json!({ "entries": [] })
+        );
+        // 写面仍被拒且零副作用。
+        let err = api
+            .call(request(
+                "ext.set",
+                serde_json::json!({ "doc": "doc0000.md", "value": 1, "expectedHash": doc.hash }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.reason.as_deref(), Some("capability_not_granted"));
+        assert_eq!(
+            err.details.as_ref().unwrap()["capabilities"],
+            serde_json::json!(["fs-write"])
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("doc0000.md")).unwrap(),
+            "# doc0\n\nB4 body 0\n"
+        );
+
+        // fs-write：ext.set → ext.get；data.write/read/delete；cache.write；冲突带 currentHash。
+        store.grant(&root, PLUGIN_ID, Capability::FsWrite).unwrap();
+        let out = api
+            .call(request(
+                "ext.set",
+                serde_json::json!({ "doc": "doc0000.md", "value": ["a", "b"], "expectedHash": doc.hash }),
+            ))
+            .unwrap();
+        assert_eq!(out["written"], true);
+        let disk = iris_core::vault::read_doc(root.to_str().unwrap(), "doc0000.md").unwrap();
+        assert_eq!(out["hash"], disk.hash);
+        assert!(disk.text.contains(&format!("ext.{PLUGIN_ID}: [a, b]")));
+        assert!(disk.text.contains("# doc0\n\nB4 body 0\n"), "正文原样保留");
+        let out = api
+            .call(request(
+                "ext.get",
+                serde_json::json!({ "doc": "doc0000.md" }),
+            ))
+            .unwrap();
+        assert_eq!(out["value"], serde_json::json!(["a", "b"]));
+        let out = api
+            .call(request(
+                "data.write",
+                serde_json::json!({ "path": "k.txt", "text": "v" }),
+            ))
+            .unwrap();
+        let hash = out["hash"].as_str().unwrap().to_string();
+        assert_eq!(
+            std::fs::read_to_string(root.join("plugins").join(PLUGIN_ID).join("data/k.txt"))
+                .unwrap(),
+            "v"
+        );
+        assert_eq!(
+            api.call(request(
+                "data.write",
+                serde_json::json!({ "path": "k.txt", "text": "w" })
+            ))
+            .unwrap_err()
+            .code,
+            "DOC_EXISTS"
+        );
+        let err = api
+            .call(request(
+                "data.write",
+                serde_json::json!({ "path": "k.txt", "text": "w", "expectedHash": "stale" }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.code, "WRITE_CONFLICT");
+        assert_eq!(err.details.as_ref().unwrap()["currentHash"], hash);
+        assert_eq!(
+            api.call(request("data.read", serde_json::json!({ "path": "k.txt" })))
+                .unwrap(),
+            serde_json::json!({ "text": "v", "hash": hash })
+        );
+        let out = api
+            .call(request(
+                "data.write",
+                serde_json::json!({ "path": "k.txt", "text": "w", "expectedHash": hash }),
+            ))
+            .unwrap();
+        assert_eq!(
+            api.call(request(
+                "data.delete",
+                serde_json::json!({ "path": "k.txt", "expectedHash": &out["hash"] })
+            ))
+            .unwrap(),
+            serde_json::json!({ "deleted": true })
+        );
+        assert_eq!(
+            api.call(request("data.read", serde_json::json!({ "path": "k.txt" })))
+                .unwrap_err()
+                .code,
+            "NOT_FOUND"
+        );
+        api.call(request(
+            "cache.write",
+            serde_json::json!({ "path": "c/idx", "text": "c" }),
+        ))
+        .unwrap();
+        assert_eq!(
+            api.call(request("cache.list", serde_json::json!({})))
+                .unwrap()["entries"][0]["path"],
+            "c/idx"
+        );
+
+        // 未知方法 / 大小写不符仍是 INVALID_COMMAND；参数错误 INVALID_PARAMS；越界 INVALID_PATH。
+        for m in ["fs.write", "FS.READ", "data"] {
+            assert_eq!(
+                api.call(request(m, serde_json::json!({})))
+                    .unwrap_err()
+                    .code,
+                "INVALID_COMMAND",
+                "{m}"
+            );
+        }
+        assert_eq!(
+            api.call(request("fs.read", serde_json::json!({})))
+                .unwrap_err()
+                .code,
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            api.call(request(
+                "data.read",
+                serde_json::json!({ "path": "../iris.yaml" })
+            ))
+            .unwrap_err()
+            .code,
+            "INVALID_PATH"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_javascript_reaches_the_gateway_through_iris_call() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-gateway-js", 1);
+        plugin_fixture(&root);
+        // 真实入口：每个 method 走一条 iris.call；拒绝以 {code, reason, details} 回传。
+        std::fs::write(
+            root.join("plugins").join(PLUGIN_ID).join("entry.js"),
+            r#"
+async function attempt(method, params) {
+  try { return { ok: true, value: await iris.call(method, params) }; }
+  catch (e) { return { ok: false, code: e.code, reason: e.reason ?? null, details: e.details ?? null }; }
+}
+export async function invoke(method, params) {
+  switch (method) {
+    case "read": return attempt("fs.read", { path: "doc0000.md" });
+    case "ext": {
+      const got = await attempt("ext.get", { doc: "doc0000.md" });
+      if (!got.ok) return got;
+      return attempt("ext.set", { doc: "doc0000.md", value: 7, expectedHash: got.value.hash });
+    }
+    case "put": {
+      const w = await attempt("data.write", { path: params.path, text: params.text });
+      if (!w.ok) return w;
+      return attempt("data.read", { path: params.path });
+    }
+    case "conflict": return attempt("data.write", { path: "k.txt", text: "x", expectedHash: "stale" });
+    case "unknown": return attempt("fs.write", { path: "doc0000.md" });
+    default: return { method, params };
+  }
+}
+"#,
+        )
+        .unwrap();
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        assert!(state.plugin_host().is_active(PLUGIN_ID), "开库后自动激活");
+        let run = |method: &str, params: Value| {
+            state
+                .plugin_host()
+                .invoke(PLUGIN_ID, method, params)
+                .expect("插件 JS 应正常返回")
+        };
+
+        // 未授权：JS 侧拿到结构化拒绝。
+        let out = run("read", serde_json::json!({}));
+        assert_eq!(out["ok"], serde_json::json!(false));
+        assert_eq!(out["code"], serde_json::json!("PLUGIN_ACCESS_DENIED"));
+        assert_eq!(out["reason"], serde_json::json!("capability_not_granted"));
+        assert_eq!(out["details"]["command"], serde_json::json!("fs.read"));
+
+        let store = iris_core::plugin::grants::GrantStore::new(app_data);
+        store.grant(&root, PLUGIN_ID, Capability::FsRead).unwrap();
+        let out = run("read", serde_json::json!({}));
+        assert_eq!(out["ok"], serde_json::json!(true));
+        assert_eq!(
+            out["value"]["text"],
+            serde_json::json!("# doc0\n\nB4 body 0\n")
+        );
+        let out = run("ext", serde_json::json!({}));
+        assert_eq!(
+            out["code"],
+            serde_json::json!("PLUGIN_ACCESS_DENIED"),
+            "ext.set 需要 fs-write"
+        );
+        assert_eq!(
+            out["details"]["capabilities"],
+            serde_json::json!(["fs-write"])
+        );
+
+        store.grant(&root, PLUGIN_ID, Capability::FsWrite).unwrap();
+        let out = run("ext", serde_json::json!({}));
+        assert_eq!(out["ok"], serde_json::json!(true));
+        assert_eq!(out["value"]["written"], serde_json::json!(true));
+        assert!(
+            std::fs::read_to_string(root.join("doc0000.md"))
+                .unwrap()
+                .contains(&format!("ext.{PLUGIN_ID}: 7"))
+        );
+        let out = run(
+            "put",
+            serde_json::json!({ "path": "s/note.txt", "text": "hello" }),
+        );
+        assert_eq!(out["value"]["text"], serde_json::json!("hello"));
+        assert!(
+            root.join("plugins")
+                .join(PLUGIN_ID)
+                .join("data/s/note.txt")
+                .is_file()
+        );
+        // 冲突带 currentHash；未知方法仍是 INVALID_COMMAND。
+        std::fs::write(root.join("plugins").join(PLUGIN_ID).join("data/k.txt"), "x").unwrap();
+        let out = run("conflict", serde_json::json!({}));
+        assert_eq!(out["code"], serde_json::json!("WRITE_CONFLICT"));
+        assert!(out["details"]["currentHash"].is_string());
+        let out = run("unknown", serde_json::json!({}));
+        assert_eq!(out["code"], serde_json::json!("INVALID_COMMAND"));
+        // 网关写入不产生索引副作用：文档清单仍只有用户文档。
+        let docs = iris_core::coord::lock_session(&state.session)
+            .unwrap()
+            .doc_list()
+            .unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].rel_path, "doc0000.md");
         let _ = std::fs::remove_dir_all(&root);
     }
 
