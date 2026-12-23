@@ -23,22 +23,24 @@ pub struct AppState {
     /// 仅测试钩子使用：进程启动时刻，用于冷启动计时。
     started: std::time::Instant,
     runs: RunRegistry,
-    /// M6-8C：插件运行时宿主。本阶段只落宿主对象与生命周期 API（激活 / 停用 / invoke），
-    /// 真实能力网关（08D / 08E / 08F）与设置页入口（08H）后续接入。
+    /// 插件运行时宿主（M6-8C 运行时；M6-8D 的 `KernelHostApi` 作为宿主 API 执行端）。
+    /// 生产环境的激活入口随设置页与安全模式（M6-8H）接入；此前不加载任何插件。
     plugin_host: Arc<iris_plugin_host::PluginHost>,
+    /// 插件宿主的内核执行端（与 `plugin_host` 共用同一个实例）。
+    host_api: Arc<KernelHostApi>,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         let session = Arc::new(Mutex::new(Session::new()));
-        let plugin_host = Arc::new(iris_plugin_host::PluginHost::new(Arc::new(KernelHostApi {
-            session: session.clone(),
-        })));
+        let host_api = Arc::new(KernelHostApi::new(session.clone()));
+        let plugin_host = Arc::new(iris_plugin_host::PluginHost::new(host_api.clone()));
         Self {
             session,
             started: std::time::Instant::now(),
             runs: RunRegistry::default(),
             plugin_host,
+            host_api,
         }
     }
 }
@@ -52,6 +54,11 @@ impl AppState {
     pub fn plugin_host(&self) -> &Arc<iris_plugin_host::PluginHost> {
         &self.plugin_host
     }
+
+    /// `iris.call` 的内核执行端（M6-8D）：在途长任务按插件登记，可按插件取消。
+    pub fn host_api(&self) -> &Arc<KernelHostApi> {
+        &self.host_api
+    }
 }
 
 /// M6-8D：`iris.call(method, params)` 的内核执行端。
@@ -62,11 +69,70 @@ impl AppState {
 /// - 长任务（`export.*`）：与宿主同一套锁外分派——锁内授权 + 取 parts，锁外执行，
 ///   带预算超时（到点 `CancelToken::timeout`）与取消令牌。预算到点 / 取消的终态口径
 ///   与宿主一致（`TIMED_OUT` / `CANCELLED`、提交点前零副作用）。
+///
+/// 在途长任务按插件登记（契约 §2 / §7：撤权、禁用、停用都要「取消在途运行」）：
+/// [`KernelHostApi::cancel_plugin`] 取消该插件全部未提交的在途令牌。
 pub struct KernelHostApi {
     session: Arc<Mutex<Session>>,
+    /// plugin_id → 在途长任务的取消令牌（按登记号索引；任务结束即移除）。
+    inflight: std::sync::Mutex<
+        std::collections::HashMap<String, std::collections::HashMap<u64, CancelToken>>,
+    >,
+    /// 在途登记号。
+    next_run: std::sync::atomic::AtomicU64,
 }
 
 impl KernelHostApi {
+    pub fn new(session: Arc<Mutex<Session>>) -> Self {
+        Self {
+            session,
+            inflight: std::sync::Mutex::new(std::collections::HashMap::new()),
+            next_run: std::sync::atomic::AtomicU64::new(1),
+        }
+    }
+
+    /// 登记一个在途令牌；返回的守卫在 drop 时注销登记。
+    fn track(&self, plugin_id: &str, token: &CancelToken) -> InflightGuard<'_> {
+        let run = self
+            .next_run
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.inflight
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(plugin_id.to_string())
+            .or_default()
+            .insert(run, token.clone());
+        InflightGuard {
+            inflight: &self.inflight,
+            plugin_id: plugin_id.to_string(),
+            run,
+        }
+    }
+
+    /// 该插件当前在途（已登记未注销）的长任务数（测试用）。
+    #[cfg(test)]
+    fn inflight_count(&self, plugin_id: &str) -> usize {
+        self.inflight
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(plugin_id)
+            .map_or(0, std::collections::HashMap::len)
+    }
+
+    /// 取消该插件全部在途长任务（下一个检查点以 `CANCELLED` 结束；提交点前零副作用）。
+    pub fn cancel_plugin(&self, plugin_id: &str) {
+        if let Some(tokens) = self
+            .inflight
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(plugin_id)
+        {
+            for (_, token) in tokens {
+                let _ = token.cancel();
+            }
+        }
+    }
+
     fn dispatch(&self, request: &iris_plugin_host::HostRequest) -> Result<Value, CoreError> {
         let id = request.method.as_str();
         let Some(desc) = commands::registry().iter().find(|d| d.id == id) else {
@@ -85,11 +151,14 @@ impl KernelHostApi {
         }
 
         // —— 长任务：锁外分派（与宿主 export 同一管线）——
-        let budget_ms = execution_budget_ms(id).unwrap_or(300_000);
+        // 每条 long_running 命令都必须有预算：漏配是缺陷，不静默兜底。
+        let budget_ms = execution_budget_ms(id)
+            .ok_or_else(|| CoreError::Internal(format!("long_running 命令 `{id}` 没有执行预算")))?;
         let token = CancelToken::new();
+        let _guard = self.track(&request.plugin_id, &token);
         // 预算超时：与宿主 command_execute 的计时线程同构（到点抢占终态）。
         let timer_token = token.clone();
-        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let (_done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         std::thread::Builder::new()
             .name("iris-plugin-run-deadline".into())
             .spawn(move || {
@@ -100,17 +169,40 @@ impl KernelHostApi {
                     timer_token.timeout();
                 }
             })
-            .ok();
-        let result = dispatch_plugin_long(
+            .map_err(|e| CoreError::Internal(format!("无法启动预算计时线程：{e}")))?;
+        // 事件带本次运行的 runId（`export.progress` / `export.done` 可按运行区分）；它不登记
+        // 进 `RunRegistry`——`runId` 是外壳调用方的取消凭据，插件运行由撤权 / 禁用 / 停用取消。
+        let run_id = auto_run_id();
+        dispatch_plugin_long(
             &self.session,
             &request.plugin_id,
             desc,
             &request.params,
             &token,
-            None,
-        );
-        drop(done_tx);
-        result
+            Some(&run_id),
+        )
+        // `_guard` 在此之后 drop：注销登记并让计时线程随 `done_tx` 一起退出。
+    }
+}
+
+/// 在途令牌的登记守卫：drop 时把令牌从登记表移除。
+struct InflightGuard<'a> {
+    inflight: &'a std::sync::Mutex<
+        std::collections::HashMap<String, std::collections::HashMap<u64, CancelToken>>,
+    >,
+    plugin_id: String,
+    run: u64,
+}
+
+impl Drop for InflightGuard<'_> {
+    fn drop(&mut self) {
+        let mut inflight = self.inflight.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(tokens) = inflight.get_mut(&self.plugin_id) {
+            tokens.remove(&self.run);
+            if tokens.is_empty() {
+                inflight.remove(&self.plugin_id);
+            }
+        }
     }
 }
 
@@ -118,8 +210,8 @@ impl KernelHostApi {
 ///
 /// 锁内只做「授权（准入 + 启用 + 公共 + 可达性 + 能力）→ `when`（插件调用没有
 /// UI 上下文）→ 取 parts」，锁外跑与宿主相同的导出管线。`token` 由调用方持有：
-/// `KernelHostApi` 用预算计时线程到点 `timeout()`；取消与超时在检查点生效，
-/// 提交点前被抢占一律零副作用（与宿主同口径）。
+/// `KernelHostApi` 用预算计时线程到点 `timeout()`，撤权 / 禁用 / 停用时 `cancel()`；
+/// 取消与超时在检查点生效，提交点前被抢占一律零副作用（与宿主同口径）。
 fn dispatch_plugin_long(
     session: &Arc<Mutex<Session>>,
     plugin_id: &str,
@@ -168,18 +260,48 @@ impl iris_plugin_host::HostApi for KernelHostApi {
         &self,
         request: iris_plugin_host::HostRequest,
     ) -> Result<Value, iris_plugin_host::HostCallError> {
-        self.dispatch(&request)
-            .map_err(|e| iris_plugin_host::HostCallError {
-                code: e.code().to_string(),
-                message: e.to_string(),
-            })
+        self.dispatch(&request).map_err(|e| match e {
+            // 准入拒绝带结构化原因（契约 §2 词表）：插件按 `e.reason` 分支，不解析 message。
+            CoreError::PluginAccessDenied {
+                reason,
+                ref command,
+                ref capabilities,
+            } => {
+                let mut details = serde_json::json!({ "command": command });
+                if !capabilities.is_empty() {
+                    details["capabilities"] = serde_json::json!(capabilities);
+                }
+                iris_plugin_host::HostCallError::denied(
+                    reason.as_str(),
+                    e.to_string(),
+                    Some(details),
+                )
+            }
+            other => iris_plugin_host::HostCallError {
+                code: other.code().to_string(),
+                message: other.to_string(),
+                reason: None,
+                details: None,
+            },
+        })
+    }
+
+    /// 撤权 / 禁用 / 停用：取消该插件在宿主侧的全部在途长任务。
+    fn cancel_plugin(&self, plugin_id: &str) {
+        KernelHostApi::cancel_plugin(self, plugin_id)
     }
 
     /// 长任务用宿主为该命令维护的执行预算（并留 5s 余量，让命令自己的预算先裁决并
     /// 回 `TIMED_OUT`），其余用运行时的默认 `call_timeout`。
     fn timeout_for(&self, method: &str) -> Option<std::time::Duration> {
-        execution_budget_ms(method).map(|ms| std::time::Duration::from_millis(ms + 5_000))
+        execution_budget_ms(method)
+            .map(|ms| std::time::Duration::from_millis(budget_with_margin(ms)))
     }
+}
+
+/// 预算 + 余量：运行时侧的期限略晚于命令自身的预算，让 `TIMED_OUT` 由命令裁决。
+fn budget_with_margin(budget_ms: u64) -> u64 {
+    budget_ms + 5_000
 }
 
 // 命令描述符的唯一定义在 iris-core；re-export 供本模块签名与前端绑定使用。
@@ -391,12 +513,17 @@ pub fn execute_request_with(
     if !desc.long_running {
         // 普通命令：写分发仍在 session 锁内（`commands::execute` 需要 `&mut Session`），
         // 旧 watcher 的 join 移到锁外。
+        let cancel_inflight = plugin_to_cancel_after(&request);
         let (value, retired) = {
             let mut session = iris_core::coord::lock_session(&state.session)?;
             let value = commands::execute(&mut session, &request.id, request.params, &context)?;
             (value, session.take_retired_watchers())
         };
         drop(retired);
+        // 契约 §2：撤权 / 禁用在下一次网关调用前生效，并取消该插件未提交的在途运行。
+        if let Some(plugin_id) = cancel_inflight {
+            state.host_api().cancel_plugin(&plugin_id);
+        }
         return Ok(CommandResult {
             ok: true,
             value: Some(value),
@@ -678,6 +805,15 @@ fn execute_plugin_command(
         .into_iter()
         .find(|(_, c)| c.commands.iter().any(|id| id == &request.id))
         .map(|(id, _)| id)?;
+    // 执行前现场复核「启用 + 准入」（与网关同一条准入路径）：插件被禁用或 manifest
+    // 失效后，它的命令即便仍出现在活动实例的贡献里也不得执行。
+    if let Err(reason) = plugin_still_admitted(state, &owner) {
+        return Some(Err(IpcError::from(CoreError::PluginAccessDenied {
+            reason,
+            command: request.id.clone(),
+            capabilities: Vec::new(),
+        })));
+    }
     let result = state
         .plugin_host()
         .invoke(&owner, &request.id, request.params.clone());
@@ -688,6 +824,28 @@ fn execute_plugin_command(
         }),
         Err(e) => Err(plugin_runtime_error(e)),
     })
+}
+
+/// 插件当前是否仍「已启用 + 已准入」；拒绝时给出契约 §2 词表里的原因。
+fn plugin_still_admitted(
+    state: &AppState,
+    plugin_id: &str,
+) -> Result<(), iris_core::model::PluginDenyReason> {
+    use iris_core::model::PluginDenyReason as R;
+    let session = iris_core::coord::lock_session(&state.session).map_err(|_| R::NotAdmitted)?;
+    let Ok(vault) = session.vault() else {
+        return Err(R::PluginDisabled);
+    };
+    match iris_core::plugin::admit(
+        vault.root(),
+        plugin_id,
+        iris_core::plugin::grants::app_data_dir(),
+    ) {
+        Ok(_) => Ok(()),
+        Err(iris_core::plugin::AdmitError::Disabled) => Err(R::PluginDisabled),
+        Err(iris_core::plugin::AdmitError::NotAdmitted(_)) => Err(R::NotAdmitted),
+        Err(iris_core::plugin::AdmitError::GrantsUnavailable) => Err(R::NotAdmitted),
+    }
 }
 
 /// `PluginRuntimeError` → `CoreError` 的 IPC 错误码映射。
@@ -701,6 +859,20 @@ fn plugin_runtime_error(e: iris_plugin_host::PluginRuntimeError) -> IpcError {
         other => CoreError::Internal(other.to_string()),
     };
     IpcError::from(core)
+}
+
+/// 管理命令成功后需要取消在途运行的插件：`app.pluginRevoke`，或 `app.pluginSetEnabled`
+/// 且 `enabled = false`。其余命令（含授权、启用）返回 `None`。
+fn plugin_to_cancel_after(request: &CommandRequest) -> Option<String> {
+    let plugin_id = request.params.get("pluginId")?.as_str()?;
+    let cancels = match request.id.as_str() {
+        "app.pluginRevoke" => true,
+        "app.pluginSetEnabled" => {
+            request.params.get("enabled").and_then(Value::as_bool) == Some(false)
+        }
+        _ => false,
+    };
+    cancels.then(|| plugin_id.to_string())
 }
 
 /// 按 `when` 过滤命令（纯函数，便于测试）：内部命令对宿主可见。
@@ -720,7 +892,7 @@ pub fn filter_available(
         .collect()
 }
 
-/// 只读接口：返回当前可用命令（宿主视角；可见性只约束未来的插件通道）。
+/// 只读接口：返回当前可用命令（宿主视角；可见性只约束插件通道，宿主可列出全部命令）。
 /// `context` 供 `when` 谓词评估：只含可用命令（S4 §4.1）。
 #[tauri::command]
 pub async fn command_list(
@@ -1175,6 +1347,7 @@ pub async fn plugin_admission(
             ),
             None => iris_core::plugin::PluginAdmission {
                 enabled_plugin_ids: Vec::new(),
+                admitted_plugin_ids: Vec::new(),
                 grants: Vec::new(),
             },
         })
@@ -1425,7 +1598,7 @@ mod tests {
     use super::{
         AppState, CommandCancelResult, CommandRequest, CommandResult, IpcError, KernelHostApi,
         dispatch_plugin_long, execute_request, execute_request_with, execution_budget_ms,
-        plugin_command_descriptors, prepare_run, read_doc_request,
+        plugin_command_descriptors, plugin_to_cancel_after, prepare_run, read_doc_request,
     };
     use iris_core::commands;
     use iris_core::error::CoreError;
@@ -1918,16 +2091,14 @@ mod tests {
         plugin_fixture(&root);
         let state = AppState::default();
         execute_request(&state, open_vault_request(&root)).unwrap();
-        let api = KernelHostApi {
-            session: state.session.clone(),
-        };
+        let api = KernelHostApi::new(state.session.clone());
         let request = |method: &str, params: Value| HostRequest {
             plugin_id: PLUGIN_ID.to_string(),
             method: method.to_string(),
             params,
         };
 
-        // 未授权 → 结构化拒绝；无副作用。
+        // 未授权 → 结构化拒绝（code + 契约词表的 reason + details）；无副作用。
         let err = api
             .call(request(
                 "doc.create",
@@ -1935,6 +2106,9 @@ mod tests {
             ))
             .unwrap_err();
         assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        assert_eq!(err.reason.as_deref(), Some("capability_not_granted"));
+        assert_eq!(err.details.as_ref().unwrap()["command"], "doc.create");
+        assert!(err.details.as_ref().unwrap()["capabilities"].is_array());
         assert!(!root.join("x.md").exists());
 
         let store = iris_core::plugin::grants::GrantStore::new(app_data);
@@ -2089,6 +2263,152 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// 契约 §2：撤权 / 禁用取消该插件在途未提交的运行——宿主侧的长任务令牌按插件登记，
+    /// 管理命令成功后立即取消；提交点前被取消零副作用。
+    #[test]
+    fn revoke_or_disable_cancels_the_plugins_inflight_long_task() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-cancel", 1);
+        plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let store = iris_core::plugin::grants::GrantStore::new(app_data);
+        for cap in [Capability::FsRead, Capability::FsWrite] {
+            store.grant(&root, PLUGIN_ID, cap).unwrap();
+        }
+        let api = state.host_api().clone();
+        let dest_dir = std::env::temp_dir().join(format!(
+            "iris-plugin-cancel-dest-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dest_dir).unwrap();
+        let dest = dest_dir.join("out.docx");
+        let api2 = api.clone();
+        let dest_string = dest.to_string_lossy().to_string();
+        let worker = std::thread::spawn(move || {
+            use iris_plugin_host::{HostApi, HostRequest};
+            api2.call(HostRequest {
+                plugin_id: PLUGIN_ID.to_string(),
+                method: "export.docx".to_string(),
+                params: serde_json::json!({ "doc": "doc0000.md", "dest": dest_string }),
+            })
+        });
+        // 等到任务已登记在途（登记发生在任何副作用之前）。
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while api.inflight_count(PLUGIN_ID) == 0 {
+            assert!(std::time::Instant::now() < deadline, "长任务应已登记在途");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        execute_request(
+            &state,
+            CommandRequest {
+                id: "app.pluginRevoke".into(),
+                params: serde_json::json!({ "pluginId": PLUGIN_ID, "capability": "fs-read" }),
+                context: None,
+                run_id: None,
+            },
+        )
+        .unwrap();
+        let err = worker.join().unwrap().unwrap_err();
+        assert_eq!(err.code, "CANCELLED", "撤权应取消在途导出：{err:?}");
+        assert!(!dest.exists(), "提交点前被取消不得落导出目标");
+        assert_eq!(api.inflight_count(PLUGIN_ID), 0, "结束后登记应清空");
+
+        // 禁用同样取消在途运行；启用与授权不取消。
+        let req = |id: &str, params: Value| CommandRequest {
+            id: id.into(),
+            params,
+            context: None,
+            run_id: None,
+        };
+        assert_eq!(
+            plugin_to_cancel_after(&req(
+                "app.pluginSetEnabled",
+                serde_json::json!({ "pluginId": PLUGIN_ID, "enabled": false })
+            ))
+            .as_deref(),
+            Some(PLUGIN_ID)
+        );
+        assert!(
+            plugin_to_cancel_after(&req(
+                "app.pluginSetEnabled",
+                serde_json::json!({ "pluginId": PLUGIN_ID, "enabled": true })
+            ))
+            .is_none()
+        );
+        assert!(
+            plugin_to_cancel_after(&req(
+                "app.pluginGrant",
+                serde_json::json!({ "pluginId": PLUGIN_ID, "capability": "fs-read" })
+            ))
+            .is_none()
+        );
+
+        let _ = std::fs::remove_dir_all(&dest_dir);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 插件命令执行前现场复核「启用 + 准入」：禁用后即便实例仍在活动，命令也不得执行。
+    #[test]
+    fn plugin_command_execution_rechecks_enabled_state() {
+        let root = temp_docs_vault("plugin-recheck", 1);
+        plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let plugin_dir = root.join("plugins").join(PLUGIN_ID);
+        state
+            .plugin_host()
+            .activate(iris_plugin_host::PluginSpec {
+                plugin_id: PLUGIN_ID.to_string(),
+                plugin_root: plugin_dir.clone(),
+                entry: plugin_dir.join("entry.js"),
+                contributions: iris_plugin_host::ContributionSet {
+                    commands: vec!["com.example.plugin.hello".into()],
+                    ..Default::default()
+                },
+            })
+            .unwrap();
+        let run = |state: &AppState| {
+            execute_request(
+                state,
+                CommandRequest {
+                    id: "com.example.plugin.hello".into(),
+                    params: serde_json::json!({}),
+                    context: None,
+                    run_id: None,
+                },
+            )
+        };
+        let set_enabled = |state: &AppState, enabled: bool| {
+            execute_request(
+                state,
+                CommandRequest {
+                    id: "app.pluginSetEnabled".into(),
+                    params: serde_json::json!({ "pluginId": PLUGIN_ID, "enabled": enabled }),
+                    context: None,
+                    run_id: None,
+                },
+            )
+            .unwrap()
+        };
+        assert!(run(&state).is_ok());
+        set_enabled(&state, false);
+        let err = run(&state).unwrap_err();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        assert_eq!(err.details.unwrap()["reason"], "plugin_disabled");
+        // manifest 失效同样使命令不可执行（与网关同一条准入路径）。
+        std::fs::write(plugin_dir.join("manifest.json"), "{ not json").unwrap();
+        set_enabled(&state, true);
+        let err = run(&state).unwrap_err();
+        assert_eq!(err.details.unwrap()["reason"], "not_admitted");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn plugin_commands_join_the_command_list_while_loaded_and_retract_on_deactivate() {
         let root = temp_docs_vault("plugin-cmd", 1);
@@ -2143,9 +2463,7 @@ mod tests {
 
         // 插件之间不能互调：其它插件以 HostApi 调这条命令被拒（不在静态公共命令面）。
         use iris_plugin_host::{HostApi, HostRequest};
-        let api = KernelHostApi {
-            session: state.session.clone(),
-        };
+        let api = KernelHostApi::new(state.session.clone());
         let err = api
             .call(HostRequest {
                 plugin_id: "com.example.other".to_string(),

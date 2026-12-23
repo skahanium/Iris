@@ -55,14 +55,14 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 - 用户数据只有两处，均为 vault 纯文本：frontmatter 顶层键 `ext.<pluginId>`，或 `plugins/<id>/` 下的文件。**不新增数据位置、不改磁盘契约**。反例：插件把自有数据写成顶层 `myKey`，或写进 `iris.yaml` 的 `types`。
 - 缓存只允许落在 `.iris/plugins/<id>/`，且必须**可丢弃、可重建**。反例：把不可再生的插件状态写进 `.iris/`。
 - 密钥只走宿主 secure-storage（§3），不进 vault、不进 `.iris`、不落文件。
-- 插件数据**不进扫描、索引、搜索、链接与改链**：`plugins/` 顶层目录在扫描与监听的跳过集合内。反例：插件自带的 `.md` 出现在全文检索结果或反链面板里。
+- 插件数据**不进扫描、索引、搜索、链接与改链**：`plugins/` 顶层目录在扫描与监听的跳过集合内；文档命令（新建、保存、删除、改名、移动）不得作用于 `plugins/` 下的路径，插件自有数据只经能力网关读写；`plugins` 目录名不分大小写（大小写不敏感的文件系统上 `Plugins/` 就是同一目录）。反例：插件自带的 `.md` 出现在全文检索结果或反链面板里；或一条带 `fs-write` 的插件用 `doc.create` 把 `.md` 建进另一个插件的目录。
 - `plugins/` 是否出现在文件清单（`file_list`）由实现阶段决定，但不得因此让插件数据进入索引或搜索。
 
 ## 5. 命令
 
 - 插件命令 ID 必须以 `<pluginId>.` 为前缀；加载后并入命令注册表；**只返回数据**（不产生宿主 UI 副作用）；插件之间不可互调。反例：插件命令直接 `execute` 另一个插件的命令。
 - 插件**只能调用公共命令**；公共命令对插件开放但**不承诺兼容**（semver 起点仍是首次对外发布，见 [ADR-0058](decisions.md)）。反例：把内部命令登记为对插件可达。
-- 读走 `fs-read`；写命令走 `fs-write`，且必须带 `expectedHash` 前置条件与 `Actor::Plugin`（写入可审计、可冲突检测）。反例：插件写文档时不带 `expectedHash`，覆盖了用户刚改的内容。
+- 读走 `fs-read`；写命令走 `fs-write`，且必须带前置条件与 `Actor::Plugin`（写入可审计、可冲突检测）：改写或删除既有内容带 `expectedHash`；创建类命令（如新建文档）以 must-not-exist 为前置条件——目标已存在即拒绝，不可能覆盖既有内容。反例：插件写文档时不带 `expectedHash`，覆盖了用户刚改的内容。
 - **UI 上下文命令仍宿主专属**；无 UI 上下文的公共命令对插件可用。反例：插件调用 `doc.openQuickly` 打开宿主浮层。
 - **长任务对插件开放**：走 session 锁外分派 + 预算超时 + 取消令牌，受与宿主相同的终态口径约束（`CANCELLED` / `TIMED_OUT`、提交点前零副作用）。反例：插件触发导出后在 session 锁内同步等待。
 - **宿主管理面**是四条内部命令（`app.pluginList` / `app.pluginSetEnabled` / `app.pluginGrant` / `app.pluginRevoke`），**不进 ⌘K 命令面板**，入口是设置页；它们不是公共命令，插件不可调用。反例：把 `app.pluginGrant` 登记为公共命令，插件给自己授权。

@@ -87,7 +87,8 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Iris")
         .run(|app, event| {
-            // M6-8C：退出时显式停用全部插件——取消在途调用、join 线程、回收运行时。
+            // 退出时显式停用全部插件——取消插件侧在途调用与宿主侧在途长任务
+            // （`HostApi::cancel_plugin`）、join 线程、回收运行时。
             if let tauri::RunEvent::Exit = event {
                 use tauri::Manager;
                 let state = app.state::<ipc::AppState>();
