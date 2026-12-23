@@ -170,7 +170,7 @@ fn is_watched(root: &Path, path: &Path) -> bool {
         return false;
     };
     // 顶层 `plugins/` 不监听（plugins.md §4）：与扫描同口径，避免插件文件产生无意义事件。
-    if first.as_os_str().to_string_lossy() == crate::plugin::PLUGIN_DIR {
+    if crate::plugin::is_plugin_dir_name(&first.as_os_str().to_string_lossy()) {
         return false;
     }
     for comp in rel.parent().into_iter().flat_map(|p| p.components()) {

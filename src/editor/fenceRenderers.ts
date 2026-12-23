@@ -98,7 +98,11 @@ const BUILTIN_FENCE_RENDERERS: readonly FenceRendererDef[] = [
   },
 ];
 
-const EMPTY_ADMISSION: FencePluginAdmission = { enabledPluginIds: [], grants: [] };
+const EMPTY_ADMISSION: FencePluginAdmission = {
+  enabledPluginIds: [],
+  admittedPluginIds: [],
+  grants: [],
+};
 
 /** 准入输入：可信与否由调用来源决定，不看声明自己怎么说。 */
 interface AdmitInput {
@@ -147,6 +151,8 @@ function admitDeclarations(
   const refusals: FenceRendererRefusal[] = [];
   // 快照由宿主构造；这里仍按规范形式比对，避免空白差异造成「看起来已授权却拒绝」。
   const enabled = new Set(admission.enabledPluginIds.map((id) => id.trim()));
+  // 准入结论来自内核（manifest 有效且未与其他已准入插件冲突）：外壳只消费，不自行判定。
+  const admittedIds = new Set(admission.admittedPluginIds.map((id) => id.trim()));
   const grants = new Map(
     admission.grants.map((grant) => [
       grant.pluginId.trim(),
@@ -197,6 +203,11 @@ function admitDeclarations(
       }
       if (!enabled.has(pluginId)) {
         refusals.push(refusal(definition, "plugin_disabled"));
+        continue;
+      }
+      if (!admittedIds.has(pluginId)) {
+        // 已启用但 manifest 无效 / 与其他插件冲突：与命令侧共用 `not_admitted` 词。
+        refusals.push(refusal(definition, "not_admitted"));
         continue;
       }
       const granted = grants.get(pluginId) ?? new Set<Capability>();

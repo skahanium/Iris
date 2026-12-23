@@ -967,7 +967,17 @@ fn execute_inner(
                 .get("enabled")
                 .and_then(|v| v.as_bool())
                 .ok_or(CoreError::InvalidParams)?;
+            // 只读 vault（dialect 无法解析 / 高于支持版）下全部 vault 写命令 `READ_ONLY`；
+            // `plugins.enabled` 的写回例外只是「注册表只读」的例外，不是只读闸门的例外。
+            session.ensure_writable()?;
             let root = session.vault()?.root_string();
+            // 只能启停 vault 内真实存在的插件：否则会写入永不生效的幽灵启用项。
+            if !crate::plugin::manifest::discover(std::path::Path::new(&root))
+                .iter()
+                .any(|id| id == plugin_id)
+            {
+                return Err(CoreError::NotFound);
+            }
             let path = std::path::Path::new(&root).join("iris.yaml");
             let current = match std::fs::read_to_string(&path) {
                 Ok(text) => text,
@@ -996,6 +1006,20 @@ fn execute_inner(
                 .any(|id| id == plugin_id)
             {
                 return Err(CoreError::NotFound);
+            }
+            if id == "app.pluginGrant" {
+                // 授权只给「已通过准入」且「manifest 声明了该能力」的插件：effective 本就是
+                // manifest ∩ grant ∩ enabled，其余授权永远不会生效，只会留下误导性记录。
+                // 撤销不设前提——撤权永远应当成功。
+                let admission = crate::plugin::manifest::admit_all(root_path);
+                let declared = admission
+                    .admitted
+                    .iter()
+                    .find(|m| m.id == plugin_id)
+                    .map(|m| m.permissions.contains(&capability));
+                if declared != Some(true) {
+                    return Err(CoreError::InvalidParams);
+                }
             }
             let Some(dir) = crate::plugin::grants::app_data_dir() else {
                 return Err(CoreError::Unavailable);
@@ -3616,6 +3640,310 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, CoreError::Internal(_)), "{err:?}");
         assert!(err.to_string().contains("锁外分派"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// M6-8 复核：被跨插件冲突「拒绝加载」的插件，网关现场准入同样拒绝（同一条准入路径）。
+    #[test]
+    fn plugin_refused_by_cross_plugin_conflict_cannot_use_the_gateway() {
+        let (root, app_data) = plugin_vault(
+            "review-conflict",
+            r#"{"id":"com.example.plugin","apiVersion":1,"entry":"entry.js","permissions":["fs-write"],"commands":[{"id":"com.example.plugin.sub.shared"}]}"#,
+        );
+        let other = root.join("plugins").join("com.example.plugin.sub");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("entry.js"), "// noop\n").unwrap();
+        std::fs::write(
+            other.join("manifest.json"),
+            r#"{"id":"com.example.plugin.sub","apiVersion":1,"entry":"entry.js","permissions":["fs-write"],"commands":[{"id":"com.example.plugin.sub.shared"}]}"#,
+        )
+        .unwrap();
+        let _ = std::fs::write(
+            root.join("iris.yaml"),
+            "plugins:\n  enabled: [com.example.plugin, com.example.plugin.sub]\n",
+        );
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin.sub", Capability::FsWrite)
+            .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin.sub",
+            Some(&app_data),
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "by-refused.md", "content": "" }),
+            &serde_json::json!({}),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                CoreError::PluginAccessDenied {
+                    reason: PluginDenyReason::NotAdmitted,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert!(
+            !root.join("by-refused.md").exists(),
+            "被拒插件不得产生副作用"
+        );
+        // 快照与列表口径一致：只有先到者算已准入。
+        let snap = crate::plugin::admission_snapshot(&root, Some(&app_data));
+        assert_eq!(snap.admitted_plugin_ids, vec!["com.example.plugin"]);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// 非法插件 ID（含路径段）在任何读盘之前被拒。
+    #[test]
+    fn malformed_plugin_id_is_refused_before_any_io() {
+        let (root, app_data) = plugin_vault("review-bad-id", GOOD_MANIFEST);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        for bad in ["../../etc", "com/example/plugin", "a..b"] {
+            let err = execute_for_plugin_id(
+                &mut session,
+                bad,
+                Some(&app_data),
+                "doc.create",
+                serde_json::json!({ "folder": "", "name": "x.md" }),
+                &serde_json::json!({}),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    CoreError::PluginAccessDenied {
+                        reason: PluginDenyReason::NotAdmitted,
+                        ..
+                    }
+                ),
+                "{bad}: {err:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// 指向 vault 外的符号链接插件目录：网关准入与 `discover` 同口径（不认）。
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_plugin_dir_is_not_admitted_at_the_gateway() {
+        let (root, app_data) = plugin_vault("review-symlink", GOOD_MANIFEST);
+        let real = root.join("plugins").join("com.example.plugin");
+        let outside = app_data.join("outside-plugin");
+        std::fs::rename(&real, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &real).unwrap();
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "x.md" }),
+            &serde_json::json!({}),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                CoreError::PluginAccessDenied {
+                    reason: PluginDenyReason::NotAdmitted,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// `plugins/` 是插件数据目录：文档命令（宿主与插件）不得在其中建、改、删 `.md`，
+    /// 否则写后立即索引会把插件数据带进搜索与反链（`plugins.md` §4）。
+    #[test]
+    fn document_commands_cannot_touch_the_plugins_dir() {
+        let (root, app_data) = plugin_vault("review-plugins-write", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({});
+        for folder in [
+            "plugins/com.example.plugin",
+            "Plugins/com.example.plugin",
+            "plugins",
+        ] {
+            for plugin in [Some("com.example.plugin"), None] {
+                let err = match plugin {
+                    Some(id) => execute_for_plugin_id(
+                        &mut session,
+                        id,
+                        Some(&app_data),
+                        "doc.create",
+                        serde_json::json!({ "folder": folder, "name": "leak.md", "content": "" }),
+                        &ctx,
+                    )
+                    .unwrap_err(),
+                    None => execute(
+                        &mut session,
+                        "doc.create",
+                        serde_json::json!({ "folder": folder, "name": "leak.md", "content": "" }),
+                        &ctx,
+                    )
+                    .unwrap_err(),
+                };
+                assert!(
+                    matches!(err, CoreError::InvalidPath),
+                    "{folder} / {plugin:?}: {err:?}"
+                );
+            }
+        }
+        // 视图同样不得建进插件目录；删除也不得指向插件目录里的 .md。
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "view.create",
+            serde_json::json!({ "folder": "plugins/com.example.plugin", "name": "视图" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidPath), "{err:?}");
+        let secret = root
+            .join("plugins")
+            .join("com.example.plugin")
+            .join("secret.md");
+        std::fs::write(&secret, "插件私有数据").unwrap();
+        let hash = blake3::hash("插件私有数据".as_bytes()).to_hex().to_string();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.delete",
+            serde_json::json!({ "path": "plugins/com.example.plugin/secret.md", "expectedHash": hash }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidPath), "{err:?}");
+        assert!(secret.is_file(), "插件目录里的文件不得被文档命令删除");
+        assert!(!root.join("plugins").join("leak.md").exists());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// 只读 vault（dialect 高于支持版）下 `app.pluginSetEnabled` 是 vault 写命令：`READ_ONLY`。
+    #[test]
+    fn plugin_set_enabled_respects_the_read_only_gate() {
+        let (root, app_data) = plugin_vault("review-readonly", GOOD_MANIFEST);
+        std::fs::write(
+            root.join("iris.yaml"),
+            "dialect: 2\nplugins:\n  enabled: [com.example.plugin]\n",
+        )
+        .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let err = execute(
+            &mut session,
+            "app.pluginSetEnabled",
+            serde_json::json!({ "pluginId": "com.example.plugin", "enabled": false }),
+            &serde_json::json!({}),
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::ReadOnly(_)), "{err:?}");
+        assert!(
+            std::fs::read_to_string(root.join("iris.yaml"))
+                .unwrap()
+                .contains("com.example.plugin"),
+            "只读态下 iris.yaml 不得被改写"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// 管理面的前提校验：只能启停真实存在的插件；授权只给已准入且声明了该能力的插件；
+    /// 撤销不设前提（撤权永远应当成功）。
+    #[test]
+    fn plugin_management_commands_reject_ghost_and_undeclared_targets() {
+        let (root, app_data) = plugin_vault("review-mgmt", GOOD_MANIFEST);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({});
+        let err = execute(
+            &mut session,
+            "app.pluginSetEnabled",
+            serde_json::json!({ "pluginId": "com.nope.nope", "enabled": true }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::NotFound), "{err:?}");
+        assert!(
+            !std::fs::read_to_string(root.join("iris.yaml"))
+                .unwrap()
+                .contains("com.nope.nope"),
+            "不存在的插件不得进入 plugins.enabled"
+        );
+
+        // 未声明的能力不能授权；已声明的可以；撤销总能执行。授权写在进程级 app data
+        // （管理命令用的是宿主初始化的目录），所以用 `app.pluginList` 的 granted 列核对。
+        let granted = |session: &mut Session| {
+            execute(session, "app.pluginList", serde_json::json!({}), &ctx).unwrap()[0]["granted"]
+                .clone()
+        };
+        let err = execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "network" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidParams), "{err:?}");
+        assert_eq!(granted(&mut session), serde_json::json!([]));
+        execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(granted(&mut session), serde_json::json!(["fs-read"]));
+
+        // manifest 坏掉的插件：不能授权，但撤销不受影响。
+        std::fs::write(
+            root.join("plugins")
+                .join("com.example.plugin")
+                .join("manifest.json"),
+            "{ not json",
+        )
+        .unwrap();
+        let err = execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidParams), "{err:?}");
+        execute(
+            &mut session,
+            "app.pluginRevoke",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(granted(&mut session), serde_json::json!([]));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&app_data);
     }

@@ -4,4 +4,9 @@ import type { PluginGrantEntry } from "./PluginGrantEntry";
 /**
  * 外壳围栏加载器的准入快照：**与内核结论同源，外壳不自建**（debt C9 尾句）。
  */
-export type PluginAdmission = { enabledPluginIds: Array<string>, grants: Array<PluginGrantEntry>, };
+export type PluginAdmission = { enabledPluginIds: Array<string>, 
+/**
+ * 通过静态准入（manifest 有效且未与已准入插件冲突）的插件——与网关现场准入同源；
+ * 外壳据此产出 `not_admitted`，不再只看「启用 + 授权」。
+ */
+admittedPluginIds: Array<string>, grants: Array<PluginGrantEntry>, };

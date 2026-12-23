@@ -709,30 +709,116 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// 跨插件命令 ID 冲突：两个插件都能各自通过前缀校验（嵌套 ID），后到者被拒。
+    /// （旧用例里 beta 声明的是 `com.example.alpha.shared`——先因「不带自身前缀」被拒，
+    /// 根本没走到冲突分支。）
     #[test]
     fn cross_plugin_id_conflict_refuses_the_later_one() {
-        let root = vault_with_plugin("com.example.alpha", &minimal("com.example.alpha"));
-        let beta = root.join(PLUGIN_DIR).join("com.example.beta");
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            r#"{"id":"com.example.alpha","apiVersion":1,"entry":"entry.js","commands":[{"id":"com.example.alpha.beta.shared"}]}"#,
+        );
+        let beta = root.join(PLUGIN_DIR).join("com.example.alpha.beta");
         fs::create_dir_all(&beta).unwrap();
         fs::write(beta.join("entry.js"), "// noop\n").unwrap();
-        // 两个插件声明同一个命令 ID：alpha 先准入，beta 被拒。
-        fs::write(
-            root.join(PLUGIN_DIR)
-                .join("com.example.alpha")
-                .join(MANIFEST_FILE),
-            r#"{"id":"com.example.alpha","apiVersion":1,"entry":"entry.js","commands":[{"id":"com.example.alpha.shared"}]}"#,
-        )
-        .unwrap();
         fs::write(
             beta.join(MANIFEST_FILE),
-            r#"{"id":"com.example.beta","apiVersion":1,"entry":"entry.js","commands":[{"id":"com.example.alpha.shared"}]}"#,
+            r#"{"id":"com.example.alpha.beta","apiVersion":1,"entry":"entry.js","commands":[{"id":"com.example.alpha.beta.shared"}]}"#,
         )
         .unwrap();
         let admission = admit_all(&root);
         assert_eq!(admission.admitted.len(), 1);
         assert_eq!(admission.admitted[0].id, "com.example.alpha");
         assert_eq!(admission.refused.len(), 1);
-        assert_eq!(admission.refused[0].plugin_id, "com.example.beta");
+        assert_eq!(admission.refused[0].plugin_id, "com.example.alpha.beta");
+        assert!(
+            admission.refused[0].reason.contains("冲突"),
+            "{}",
+            admission.refused[0].reason
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 渲染器匹配集合跨插件相交 → 后到者被拒（`chart` 与前缀匹配 `chart` 相交）。
+    #[test]
+    fn cross_plugin_renderer_match_overlap_refuses_the_later_one() {
+        let renderer = |id: &str, info: &str, prefix: &str| {
+            format!(
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","renderers":[{{"id":"{id}.chart","info":"{info}","match":"{prefix}","caseSensitive":true,"requires":["editor:decorate"]}}]}}"#
+            )
+        };
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &renderer("com.example.alpha", "chart", "prefix"),
+        );
+        let beta = root.join(PLUGIN_DIR).join("com.example.beta");
+        fs::create_dir_all(&beta).unwrap();
+        fs::write(beta.join("entry.js"), "// noop\n").unwrap();
+        fs::write(
+            beta.join(MANIFEST_FILE),
+            renderer("com.example.beta", "chart-extra", "exact"),
+        )
+        .unwrap();
+        let admission = admit_all(&root);
+        assert_eq!(admission.admitted.len(), 1);
+        assert_eq!(admission.refused.len(), 1, "{:?}", admission.refused);
+        assert!(
+            admission.refused[0].reason.contains("相交"),
+            "{}",
+            admission.refused[0].reason
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 插槽贡献 ID 跨插件冲突 → 后到者被拒。
+    #[test]
+    fn cross_plugin_slot_conflict_refuses_the_later_one() {
+        let slot = |id: &str, contribution: &str| {
+            format!(
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","slots":[{{"contributionId":"{contribution}","slot":"statusbar"}}]}}"#
+            )
+        };
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &slot("com.example.alpha", "com.example.alpha.beta.item"),
+        );
+        let beta = root.join(PLUGIN_DIR).join("com.example.alpha.beta");
+        fs::create_dir_all(&beta).unwrap();
+        fs::write(beta.join("entry.js"), "// noop\n").unwrap();
+        fs::write(
+            beta.join(MANIFEST_FILE),
+            slot("com.example.alpha.beta", "com.example.alpha.beta.item"),
+        )
+        .unwrap();
+        let admission = admit_all(&root);
+        assert_eq!(admission.admitted.len(), 1);
+        assert_eq!(admission.refused.len(), 1, "{:?}", admission.refused);
+        assert!(
+            admission.refused[0].reason.contains("插槽"),
+            "{}",
+            admission.refused[0].reason
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 指向 vault 外的符号链接插件目录不是「vault 内的插件目录」：`discover` 不认。
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_plugin_dir_is_not_discovered() {
+        let root = vault_with_plugin("com.example.alpha", &minimal("com.example.alpha"));
+        let outside = std::env::temp_dir().join(format!(
+            "iris-manifest-outside-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let real = root.join(PLUGIN_DIR).join("com.example.alpha");
+        fs::rename(&real, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &real).unwrap();
+        assert!(discover(&root).is_empty(), "符号链接目录不得被发现");
+        assert!(admit_all(&root).admitted.is_empty());
+        let _ = fs::remove_dir_all(&outside);
         let _ = fs::remove_dir_all(&root);
     }
 

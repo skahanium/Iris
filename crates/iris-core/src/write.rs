@@ -297,9 +297,16 @@ fn sync_dir(_dir: &Path) {}
 
 /// 文档写入范围：只允许 `.md`，且中间目录不得是 dot 缓存或 node_modules。
 /// 附件/未来 `iris.yaml` 需要独立 API，不能复用文档闸门。
+///
+/// 顶层 `plugins/` 是插件数据目录（`plugins.md` §4）：文档命令不得在其中建、改、删 `.md`
+/// ——否则写后立即索引会把插件数据带进搜索与反链，而扫描重建时又把它排除。
+/// 插件自有数据走后续的能力网关，不经文档闸门。
 fn validate_doc_rel(rel: &str) -> Result<(), CoreError> {
     validate_rel_path(rel)?;
     if !is_md(rel) {
+        return Err(CoreError::InvalidPath);
+    }
+    if crate::plugin::is_plugin_data_path(rel) {
         return Err(CoreError::InvalidPath);
     }
     let parts: Vec<&str> = rel.split('/').collect();
@@ -316,9 +323,10 @@ fn validate_writable_parent(rel: &str) -> Result<(), CoreError> {
         return Ok(());
     }
     validate_rel_path(rel)?;
-    if rel
-        .split('/')
-        .any(|comp| comp.starts_with('.') || comp == "node_modules")
+    if crate::plugin::is_plugin_data_path(rel)
+        || rel
+            .split('/')
+            .any(|comp| comp.starts_with('.') || comp == "node_modules")
     {
         return Err(CoreError::InvalidPath);
     }

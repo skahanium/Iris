@@ -22,6 +22,17 @@ pub use manifest::{
 /// vault 内插件目录名（**顶层**；`plugins/` 不参与扫描、索引与监听）。
 pub const PLUGIN_DIR: &str = "plugins";
 
+/// 目录名是否是插件目录：**不分大小写**（macOS / Windows 默认大小写不敏感，
+/// `Plugins/` 与 `plugins/` 是同一目录；扫描、监听与写入闸门共用这一口径）。
+pub fn is_plugin_dir_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(PLUGIN_DIR)
+}
+
+/// vault 相对路径是否落在顶层插件目录 `plugins/` 之下（按 [`is_plugin_dir_name`]）。
+pub fn is_plugin_data_path(rel: &str) -> bool {
+    rel.split('/').next().is_some_and(is_plugin_dir_name)
+}
+
 /// 宿主命名的插槽集合（`plugins.md` §6；首个 = 状态栏项）。
 pub const HOST_SLOTS: &[&str] = &["statusbar"];
 
@@ -56,6 +67,9 @@ pub struct PluginGrantEntry {
 #[serde(rename_all = "camelCase")]
 pub struct PluginAdmission {
     pub enabled_plugin_ids: Vec<String>,
+    /// 通过静态准入（manifest 有效且未与已准入插件冲突）的插件——与网关现场准入同源；
+    /// 外壳据此产出 `not_admitted`，不再只看「启用 + 授权」。
+    pub admitted_plugin_ids: Vec<String>,
     pub grants: Vec<PluginGrantEntry>,
 }
 
@@ -72,7 +86,7 @@ pub struct PluginListEntry {
     pub refusal: Option<String>,
 }
 
-/// 生成外壳准入快照（启用列表来自 `iris.yaml`，授权来自宿主 app data）。
+/// 生成外壳准入快照（启用列表来自 `iris.yaml`，准入来自 `admit_all`，授权来自宿主 app data）。
 pub fn admission_snapshot(vault_root: &Path, grants_dir: Option<&Path>) -> PluginAdmission {
     let registry = crate::properties::load_registry(vault_root);
     let grants = grants_dir
@@ -80,6 +94,11 @@ pub fn admission_snapshot(vault_root: &Path, grants_dir: Option<&Path>) -> Plugi
         .unwrap_or_default();
     PluginAdmission {
         enabled_plugin_ids: registry.plugins_enabled,
+        admitted_plugin_ids: manifest::admit_all(vault_root)
+            .admitted
+            .into_iter()
+            .map(|m| m.id)
+            .collect(),
         grants: grants
             .into_iter()
             .map(|(plugin_id, caps)| PluginGrantEntry {
@@ -175,6 +194,12 @@ pub fn admit(
     plugin_id: &str,
     grants_dir: Option<&Path>,
 ) -> Result<PluginAccess, AdmitError> {
+    // 先验 ID：非法 ID（含路径分隔符 / `..`）不得进入任何路径拼接。
+    if !crate::commands::is_valid_command_id(plugin_id) {
+        return Err(AdmitError::NotAdmitted(format!(
+            "插件 ID 不合法：`{plugin_id}`"
+        )));
+    }
     let enabled = crate::properties::load_registry(vault_root)
         .plugins_enabled
         .iter()
@@ -182,9 +207,22 @@ pub fn admit(
     if !enabled {
         return Err(AdmitError::Disabled);
     }
-    let plugin_dir = vault_root.join(PLUGIN_DIR).join(plugin_id);
-    let manifest = manifest::load_manifest(&plugin_dir, plugin_id)
-        .map_err(|e| AdmitError::NotAdmitted(e.to_string()))?;
+    // 与 `list_plugins` 走同一条准入路径（`admit_all`）：单插件原子校验 + 跨插件冲突
+    // 「拒绝加载」必须在这里同样成立——否则被冲突拒绝的插件仍能经网关执行命令。
+    // 符号链接的插件目录不在 `discover` 结果里（只认真实目录），因此同样被拒。
+    let admission = manifest::admit_all(vault_root);
+    let manifest = match admission.admitted.iter().find(|m| m.id == plugin_id) {
+        Some(m) => m,
+        None => {
+            let reason = admission
+                .refused
+                .iter()
+                .find(|r| r.plugin_id == plugin_id)
+                .map(|r| r.reason.clone())
+                .unwrap_or_else(|| format!("未发现插件目录 `plugins/{plugin_id}/`"));
+            return Err(AdmitError::NotAdmitted(reason));
+        }
+    };
     let Some(dir) = grants_dir else {
         return Err(AdmitError::GrantsUnavailable);
     };

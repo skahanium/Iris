@@ -112,6 +112,18 @@ describe("围栏渲染器注册表（spec §2.7.2 / v0.12.14）", () => {
     expect(fenceRendererFor("chart", foreign.renderers)).toBeNull();
   });
 
+  it("已启用但未通过准入的插件渲染器被拒（not_admitted）", () => {
+    const snapshot = admission(["com.example.plugin"], [
+      ["com.example.plugin", ["editor:decorate"]],
+    ]);
+    const loaded = loadFenceRendererRegistry([pluginRenderer()], {
+      ...snapshot,
+      admittedPluginIds: [],
+    });
+    expect(loaded.renderers.map((d) => d.id)).toEqual(["mermaid", "iris"]);
+    expect(loaded.refusals[0]?.reason).toBe("not_admitted");
+  });
+
   it("空能力声明不能绕开能力校验", () => {
     const loaded = loadFenceRendererRegistry(
       [pluginRenderer({ requires: [] })],
@@ -144,6 +156,8 @@ function admission(
 ): FencePluginAdmission {
   return {
     enabledPluginIds: [...enabledPluginIds],
+    // 缺省：已启用的插件也已通过准入；需要「启用但未准入」的用例单独覆盖这个字段。
+    admittedPluginIds: [...enabledPluginIds],
     // 绑定类型（PluginAdmission）用可变数组；这里复制一份，避免 readonly 不兼容。
     grants: grants.map(([pluginId, capabilities]) => ({
       pluginId,

@@ -156,7 +156,9 @@ pub fn scan_vault(root: &Path) -> Result<VaultInfo, CoreError> {
             }
             let name = e.file_name().to_string_lossy();
             // 顶层 `plugins/` 不进扫描与索引（plugins.md §4）；嵌套同名目录仍是用户内容。
-            !(is_skipped_dir_name(&name) || (e.depth() == 1 && name == crate::plugin::PLUGIN_DIR))
+            // 目录名不分大小写：大小写不敏感文件系统上 `Plugins/` 就是同一目录。
+            !(is_skipped_dir_name(&name)
+                || (e.depth() == 1 && crate::plugin::is_plugin_dir_name(&name)))
         });
 
     for entry in walker {
@@ -1155,6 +1157,26 @@ mod plugins_exclusion_tests {
             !rels.iter().any(|r| r.starts_with("plugins/")),
             "顶层 plugins/ 不得进扫描：{rels:?}"
         );
+        // 目录名不分大小写：大小写不敏感文件系统上 `Plugins/` 就是同一目录。
+        let mixed =
+            std::env::temp_dir().join(format!("iris-scan-plugins-mixed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&mixed);
+        fs::create_dir_all(mixed.join("Plugins/com.example.alpha")).unwrap();
+        fs::write(
+            mixed.join("Plugins/com.example.alpha/readme.md"),
+            b"# readme",
+        )
+        .unwrap();
+        let mixed_info = scan_vault(&mixed).unwrap();
+        assert!(
+            mixed_info
+                .docs
+                .iter()
+                .all(|d| !d.rel_path.to_ascii_lowercase().starts_with("plugins/")),
+            "顶层 Plugins/ 同样不得进扫描：{:?}",
+            mixed_info.docs
+        );
+        let _ = fs::remove_dir_all(&mixed);
         let _ = fs::remove_dir_all(&root);
     }
 }
