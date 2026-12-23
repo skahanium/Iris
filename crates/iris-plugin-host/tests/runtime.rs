@@ -1,13 +1,16 @@
-//! M6-8C 运行时与异步桥测试（每插件一线程一运行时；宿主 API 全异步带超时）。
+//! M6-8C 运行时与异步桥测试（每插件一线程一运行时；宿主 API 全异步带超时）；
+//! M6-8D 复核补齐：invoke 期限打断同步死循环、长宿主调用不被外层期限截断、
+//! 在途宿主调用上限、结构化拒绝原因、停用取消宿主在途调用、贡献前缀防御。
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use iris_plugin_host::{
-    ContributionSet, HostApi, HostCallError, HostRequest, PluginHost, PluginRuntimeError,
-    PluginSpec,
+    ContributionSet, HostApi, HostCallError, HostRequest, MAX_IN_FLIGHT_HOST_CALLS, PluginHost,
+    PluginRuntimeError, PluginSpec,
 };
 use serde_json::{Value, json};
 
@@ -596,5 +599,234 @@ fn activate_deactivate_cycles_reclaim_threads() {
         assert!(!h.is_active("com.example.cycle"));
     }
     assert!(h.active_plugins().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 记录 `cancel_plugin` 调用的宿主 API。
+#[derive(Default)]
+struct RecordingApi {
+    cancelled: Mutex<Vec<String>>,
+    in_flight: AtomicUsize,
+    max_in_flight: AtomicUsize,
+}
+
+impl HostApi for RecordingApi {
+    fn call(&self, request: HostRequest) -> Result<Value, HostCallError> {
+        let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_in_flight.fetch_max(now, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(150));
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        Ok(json!({ "method": request.method }))
+    }
+
+    fn cancel_plugin(&self, plugin_id: &str) {
+        self.cancelled.lock().unwrap().push(plugin_id.to_string());
+    }
+}
+
+/// 同步死循环的 `invoke`：到期限必须被打断并回 `Timeout`，且插件线程之后仍可用
+/// （而不是一直空转到被停用）。
+#[test]
+fn invoke_deadline_interrupts_a_synchronous_busy_loop() {
+    let dir = temp_plugin("busy-deadline");
+    let spec = spec_for(
+        &dir,
+        "com.example.busy",
+        "entry.js",
+        r#"
+export function invoke(method) {
+  if (method === "spin") { while (true) {} }
+  return "alive";
+}
+"#,
+    );
+    let h = host();
+    h.activate(spec).unwrap();
+    let started = Instant::now();
+    let err = h
+        .invoke_with_timeout(
+            "com.example.busy",
+            "spin",
+            json!({}),
+            Duration::from_millis(300),
+        )
+        .unwrap_err();
+    assert_eq!(err, PluginRuntimeError::Timeout, "{err:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "超时后应尽快返回：{:?}",
+        started.elapsed()
+    );
+    assert!(
+        h.invoke("com.example.busy", "ping", json!({})).is_ok(),
+        "期限打断后插件线程应仍可服务后续 invoke"
+    );
+    assert_eq!(
+        h.invoke("com.example.busy", "alive", json!({})).unwrap(),
+        json!("alive")
+    );
+    h.deactivate("com.example.busy").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 插件 `await` 一个比 invoke 默认期限更长的宿主调用：外层期限不得先到期
+/// （否则调用方拿到 TIMED_OUT，宿主侧却还在继续执行并可能落盘）。
+#[test]
+fn invoke_wait_for_a_host_call_longer_than_the_invoke_deadline() {
+    struct SlowApi;
+    impl HostApi for SlowApi {
+        fn call(&self, _request: HostRequest) -> Result<Value, HostCallError> {
+            std::thread::sleep(Duration::from_millis(400));
+            Ok(json!({ "done": true }))
+        }
+        fn timeout_for(&self, _method: &str) -> Option<Duration> {
+            Some(Duration::from_secs(5))
+        }
+    }
+    let dir = temp_plugin("long-host-call");
+    let spec = spec_for(
+        &dir,
+        "com.example.long",
+        "entry.js",
+        r#"
+export async function invoke(method, params) {
+  if (method === "export") return await iris.call("export.docx", params);
+  return null;
+}
+"#,
+    );
+    // invoke 默认期限 100ms，宿主调用期限 5s：以宿主调用为准。
+    let h = PluginHost::new(Arc::new(SlowApi)).with_call_timeout(Duration::from_millis(100));
+    h.activate(spec).unwrap();
+    let out = h
+        .invoke("com.example.long", "export", json!({ "doc": "a.md" }))
+        .unwrap();
+    assert_eq!(out, json!({ "done": true }));
+    h.deactivate("com.example.long").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 不 `await` 的循环不能无限起宿主线程：超过在途上限的调用立即以 `UNAVAILABLE` 拒绝。
+#[test]
+fn in_flight_host_calls_are_capped_per_plugin() {
+    let api = Arc::new(RecordingApi::default());
+    let dir = temp_plugin("cap");
+    let spec = spec_for(
+        &dir,
+        "com.example.cap",
+        "entry.js",
+        r#"
+export async function invoke(method, params) {
+  if (method !== "flood") return null;
+  const calls = [];
+  for (let i = 0; i < 64; i++) calls.push(iris.call("slow", { i }));
+  const settled = await Promise.allSettled(calls);
+  let unavailable = 0, ok = 0;
+  for (const r of settled) {
+    if (r.status === "fulfilled") ok++;
+    else if (r.reason && r.reason.code === "UNAVAILABLE") unavailable++;
+  }
+  return { ok, unavailable };
+}
+"#,
+    );
+    let h = PluginHost::new(api.clone());
+    h.activate(spec).unwrap();
+    let out = h.invoke("com.example.cap", "flood", json!({})).unwrap();
+    assert_eq!(
+        out["ok"].as_u64().unwrap() as usize,
+        MAX_IN_FLIGHT_HOST_CALLS,
+        "恰好放行到上限：{out}"
+    );
+    assert_eq!(
+        out["unavailable"].as_u64().unwrap(),
+        64 - MAX_IN_FLIGHT_HOST_CALLS as u64
+    );
+    assert!(
+        api.max_in_flight.load(Ordering::SeqCst) <= MAX_IN_FLIGHT_HOST_CALLS,
+        "宿主侧并发不得超过上限：{}",
+        api.max_in_flight.load(Ordering::SeqCst)
+    );
+    h.deactivate("com.example.cap").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 拒绝原因是结构化的：插件按 `e.reason`（契约 §2 词表）分支，不解析 message。
+#[test]
+fn host_denial_exposes_the_structured_reason() {
+    struct DenyingApi;
+    impl HostApi for DenyingApi {
+        fn call(&self, _request: HostRequest) -> Result<Value, HostCallError> {
+            Err(HostCallError::denied(
+                "capability_not_granted",
+                "缺少能力",
+                Some(json!({ "capabilities": ["fs-write"] })),
+            ))
+        }
+    }
+    let dir = temp_plugin("denied");
+    let spec = spec_for(
+        &dir,
+        "com.example.denied",
+        "entry.js",
+        r#"
+export async function invoke() {
+  try { await iris.call("doc.create", {}); return { code: "none" }; }
+  catch (e) {
+    return { code: e.code, reason: e.reason, capabilities: e.details && e.details.capabilities };
+  }
+}
+"#,
+    );
+    let h = PluginHost::new(Arc::new(DenyingApi));
+    h.activate(spec).unwrap();
+    let out = h.invoke("com.example.denied", "x", json!({})).unwrap();
+    assert_eq!(out["code"], json!("PLUGIN_ACCESS_DENIED"));
+    assert_eq!(out["reason"], json!("capability_not_granted"));
+    assert_eq!(out["capabilities"], json!(["fs-write"]));
+    h.deactivate("com.example.denied").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 停用必须取消宿主侧在途调用（契约 §7「取消在途调用」）。
+#[test]
+fn deactivate_reaches_the_host_api_cancel_hook() {
+    let api = Arc::new(RecordingApi::default());
+    let dir = temp_plugin("cancel");
+    let spec = spec_for(
+        &dir,
+        "com.example.cancel",
+        "entry.js",
+        r#"
+export async function invoke(method) {
+  if (method === "slow") { await iris.call("slow", {}); return "done"; }
+  return "ok";
+}
+"#,
+    );
+    let h = PluginHost::new(api.clone());
+    h.activate(spec).unwrap();
+    h.deactivate("com.example.cancel").unwrap();
+    assert_eq!(
+        *api.cancelled.lock().unwrap(),
+        vec!["com.example.cancel".to_string()]
+    );
+    assert!(!h.is_active("com.example.cancel"), "deactivate 必须停用");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `activate` 的防御层：命令贡献必须带 `<pluginId>.` 前缀（宿主按贡献认领命令 ID）。
+#[test]
+fn activate_refuses_command_contributions_without_the_plugin_prefix() {
+    let dir = temp_plugin("prefix");
+    let mut spec = spec_for(
+        &dir,
+        "com.example.prefix",
+        "entry.js",
+        "export function invoke() { return 1; }",
+    );
+    spec.contributions.commands = vec!["export.docx".to_string()];
+    let err = host().activate(spec).unwrap_err();
+    assert!(matches!(err, PluginRuntimeError::InvalidSpec(_)), "{err:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

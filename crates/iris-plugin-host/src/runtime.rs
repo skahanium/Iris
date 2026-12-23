@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvError, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -177,6 +177,19 @@ impl PluginHost {
         if entry == root {
             return Err(PluginRuntimeError::InvalidSpec("entry 不是文件".into()));
         }
+        // 防御层（manifest 准入已校验过一遍）：命令贡献必须落在 `<pluginId>.` 之下——
+        // 宿主按「谁贡献了这个命令 ID」认领执行，无前缀的 ID 会冒充宿主或其他插件的命令。
+        let prefix = format!("{}.", spec.plugin_id);
+        if let Some(bad) = spec
+            .contributions
+            .commands
+            .iter()
+            .find(|id| !id.starts_with(&prefix))
+        {
+            return Err(PluginRuntimeError::InvalidSpec(format!(
+                "命令贡献 {bad} 不带 `{prefix}` 前缀"
+            )));
+        }
 
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if inner.active.contains_key(&spec.plugin_id) {
@@ -234,33 +247,50 @@ impl PluginHost {
             Err(RecvTimeoutError::Disconnected) => Err("插件线程提前退出".to_string()),
         };
 
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        match ready {
-            Ok(()) => {
-                if let Some(inst) = inner.active.get_mut(&spec.plugin_id) {
-                    inst.starting = false;
-                }
-                Ok(())
-            }
-            Err(msg) => {
-                if let Some(mut inst) = inner.active.remove(&spec.plugin_id) {
-                    inst.cancel.store(true, Ordering::SeqCst);
-                    let _ = inst.tx.send(ToPlugin::Stop);
-                    if let Some(join) = inst.join.take() {
-                        let _ = join.join();
+        // join 不在 `inner` 锁内做：插件线程退出可能要等中断回调生效，期间
+        // `contributions()` / `is_active()` / `deactivate()` 不该被阻塞。
+        let (failed, join) = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            match ready {
+                Ok(()) => {
+                    match inner.active.get_mut(&spec.plugin_id) {
+                        // 就绪前被并发停用：实例已不在，按取消处理，不谎报激活成功。
+                        None => (None, None),
+                        Some(inst) => {
+                            inst.starting = false;
+                            return Ok(());
+                        }
                     }
                 }
-                drop(inner);
-                if msg == "__TIMEOUT__" {
-                    Err(PluginRuntimeError::Timeout)
-                } else {
-                    Err(PluginRuntimeError::Activation(msg))
+                Err(msg) => {
+                    let inst = inner.active.remove(&spec.plugin_id);
+                    match inst {
+                        None => (Some(msg), None),
+                        Some(mut inst) => {
+                            inst.cancel.store(true, Ordering::SeqCst);
+                            let _ = inst.tx.send(ToPlugin::Stop);
+                            (Some(msg), inst.join.take())
+                        }
+                    }
                 }
             }
+        };
+        if let Some(join) = join {
+            let _ = join.join();
+        }
+        match failed {
+            Some(msg) if msg == "__TIMEOUT__" => Err(PluginRuntimeError::Timeout),
+            Some(msg) => Err(PluginRuntimeError::Activation(msg)),
+            // `ready` 为 `Ok` 且实例已被并发停用：不会走到这里（上面已 return），
+            // `Err` 分支实例缺失时线程已自行退出。
+            None => Err(PluginRuntimeError::Cancelled),
         }
     }
 
     /// 停用：置取消、发 Stop、等线程结束并回收（撤回贡献 = 从活动表移除）。
+    ///
+    /// 同时取消该插件在宿主侧的全部在途调用（[`HostApi::cancel_plugin`]）：插件线程停下
+    /// 不等于宿主线程里的长任务停下——契约要求停用后不留「仍在跑的在途调用」。
     pub fn deactivate(&self, plugin_id: &str) -> Result<(), PluginRuntimeError> {
         let inst = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -271,6 +301,7 @@ impl PluginHost {
         };
         inst.cancel.store(true, Ordering::SeqCst);
         let _ = inst.tx.send(ToPlugin::Stop);
+        self.api.cancel_plugin(plugin_id);
         if let Some(join) = inst.join.take() {
             let _ = join.join();
         }
@@ -322,7 +353,7 @@ impl PluginHost {
         out
     }
 
-    /// 停止某插件并返回其贡献快照（测试 / 08D 取用）。
+    /// 某活动插件的贡献快照（不停用；未激活时为 `None`）。
     pub fn contributions_of(&self, plugin_id: &str) -> Option<ContributionSet> {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner
@@ -368,10 +399,12 @@ impl PluginHost {
             deadline_ms,
             reply: reply_tx,
         });
-        match reply_rx.recv_timeout(timeout + Duration::from_millis(50)) {
+        // 调用方不在自己这边计时：期限由插件线程执行（中断回调 + settle 循环），线程总会回
+        // 一个结果。若调用方也按 `timeout` 计时，插件 `await` 一个更长的宿主调用（长任务）时
+        // 调用方会先拿到 TIMED_OUT，而宿主侧仍在执行。
+        match reply_rx.recv() {
             Ok(result) => result,
-            Err(RecvTimeoutError::Timeout) => Err(PluginRuntimeError::Timeout),
-            Err(RecvTimeoutError::Disconnected) => Err(PluginRuntimeError::Cancelled),
+            Err(RecvError) => Err(PluginRuntimeError::Cancelled),
         }
     }
 }
@@ -434,7 +467,15 @@ fn run_runtime(
     // 停用钩子（deactivate()）有一段限时宽限：宽限期内不打断它，超时则照常打断。
     let grace_until = Arc::new(AtomicU64::new(0));
     let grace_for_interrupt = grace_until.clone();
+    // 当前 invoke 的截止时刻（epoch ms；0 = 无）。到点即打断正在执行的 JS：同步死循环
+    // 也逃不过 invoke 期限——否则超时后插件线程会一直空转到被停用。
+    let invoke_deadline = Arc::new(AtomicU64::new(0));
+    let deadline_for_interrupt = invoke_deadline.clone();
     rt.set_interrupt_handler(Some(Box::new(move || {
+        let at = deadline_for_interrupt.load(Ordering::SeqCst);
+        if at != 0 && epoch_ms_now() >= at {
+            return true;
+        }
         if !cancel_for_interrupt.load(Ordering::SeqCst) {
             return false;
         }
@@ -457,8 +498,17 @@ fn run_runtime(
     let pending: PendingMap = Rc::new(RefCell::new(HashMap::new()));
 
     let engine = ctx.with(|ctx| -> Result<(), String> {
-        install_globals(&ctx, spec, &pending, to_plugin, api, cancel, call_timeout)
-            .map_err(|e| format!("安装宿主 API 失败：{}", describe_error(&ctx, e)))?;
+        install_globals(
+            &ctx,
+            spec,
+            &pending,
+            to_plugin,
+            api,
+            cancel,
+            call_timeout,
+            &invoke_deadline,
+        )
+        .map_err(|e| format!("安装宿主 API 失败：{}", describe_error(&ctx, e)))?;
 
         // —— 入口模块：声明 + 求值 ——
         let source =
@@ -524,13 +574,14 @@ fn run_runtime(
             cancel,
             &mut backlog,
             call_timeout,
+            &invoke_deadline,
         );
 
         // 退出前：取消所有未完成的宿主调用（插件看到的拒绝原因是 CANCELLED），并清理持久引用。
         {
             let expired: Vec<PendingCall> = pending.borrow_mut().drain().map(|(_, v)| v).collect();
             for call in expired {
-                reject_pending(&ctx, call, "CANCELLED", "插件已停用，调用被取消");
+                reject_pending(&ctx, call, &call_cancelled());
             }
             let _ = ctx.drain_jobs();
         }
@@ -545,7 +596,7 @@ fn run_runtime(
             // 停用钩子自己也可能发起宿主调用：同样取消并清掉，不能在运行时里留 Persistent。
             let extra: Vec<PendingCall> = pending.borrow_mut().drain().map(|(_, v)| v).collect();
             for call in extra {
-                reject_pending(&ctx, call, "CANCELLED", "插件已停用，调用被取消");
+                reject_pending(&ctx, call, &call_cancelled());
             }
             let _ = ctx.drain_jobs();
         }
@@ -563,6 +614,7 @@ fn run_runtime(
 }
 
 /// 事件循环主函数：处理 host→plugin 的 invoke、宿主 API 结果与超时。
+#[allow(clippy::too_many_arguments)]
 fn serve<'js>(
     ctx: &Ctx<'js>,
     invoke: Option<&Persistent<Function<'static>>>,
@@ -571,6 +623,7 @@ fn serve<'js>(
     cancel: &Arc<AtomicBool>,
     backlog: &mut Vec<ToPlugin>,
     call_timeout: Duration,
+    invoke_deadline: &Arc<AtomicU64>,
 ) -> Result<(), String> {
     loop {
         let _ = ctx.drain_jobs();
@@ -611,6 +664,7 @@ fn serve<'js>(
                     rx,
                     cancel,
                     backlog,
+                    invoke_deadline,
                 );
                 let _ = reply.send(result);
             }
@@ -643,7 +697,11 @@ fn expire_pending<'js>(ctx: &Ctx<'js>, pending: &PendingMap) {
     let any = !expired.is_empty();
     for id in expired {
         if let Some(call) = pending.borrow_mut().remove(&id) {
-            reject_pending(ctx, call, "TIMED_OUT", "宿主 API 调用超时");
+            reject_pending(
+                ctx,
+                call,
+                &HostCallError::new("TIMED_OUT", "宿主 API 调用超时"),
+            );
         }
     }
     if any {
@@ -671,35 +729,58 @@ fn resolve_host_result<'js>(
                     }
                 }
                 Err(e) => {
-                    reject_pending(ctx, call, "HOST_ERROR", &format!("宿主结果无法解析：{e}"));
+                    reject_pending(
+                        ctx,
+                        call,
+                        &HostCallError::new("HOST_ERROR", format!("宿主结果无法解析：{e}")),
+                    );
                 }
             }
         }
-        Err(err) => reject_pending(ctx, call, &err.code, &err.message),
+        Err(err) => reject_pending(ctx, call, &err),
     }
     let _ = ctx.drain_jobs();
 }
 
-fn reject_pending<'js>(ctx: &Ctx<'js>, call: PendingCall, code: &str, message: &str) {
-    let err = match make_error(ctx, code, message) {
-        Some(e) => e,
-        None => return,
-    };
-    if let Ok(f) = call.reject.restore(ctx) {
+fn reject_pending<'js>(ctx: &Ctx<'js>, call: PendingCall, err: &HostCallError) {
+    if let Some(err) = make_error(ctx, err)
+        && let Ok(f) = call.reject.restore(ctx)
+    {
         let _ = f.call::<_, ()>((err,));
     }
     let _ = ctx.drain_jobs();
 }
 
-/// 构造带 `code` 的 JS Error 对象。
-fn make_error<'js>(ctx: &Ctx<'js>, code: &str, message: &str) -> Option<Value<'js>> {
+/// 构造带结构化字段的 JS Error 对象：`code` 恒有；`reason` / `details` 仅宿主给出时挂上
+/// （`reason` 取契约 §2 的拒绝词表，插件按词表分支，不解析 message）。
+fn make_error<'js>(ctx: &Ctx<'js>, err: &HostCallError) -> Option<Value<'js>> {
     let factory: Function = ctx
         .eval::<Function, _>(
-            "(code, message) => { const e = new Error(message); e.code = code; return e; }",
+            r#"(code, message, reason, details) => {
+                 const e = new Error(message);
+                 e.code = code;
+                 if (reason !== null) e.reason = reason;
+                 if (details !== null) e.details = details;
+                 return e;
+               }"#,
         )
         .ok()?;
+    let reason = match &err.reason {
+        // `reason` 是裸词（如 `capability_not_granted`）：先序列化成 JSON 字符串字面量。
+        Some(reason) => ctx.json_parse(serde_json::to_string(reason).ok()?).ok()?,
+        None => Value::new_null(ctx.clone()),
+    };
+    let details = match &err.details {
+        Some(details) => ctx.json_parse(details.to_string()).ok()?,
+        None => Value::new_null(ctx.clone()),
+    };
     factory
-        .call::<_, Value>((code.to_string(), message.to_string()))
+        .call::<_, Value>((
+            err.code.to_string(),
+            err.message.to_string(),
+            reason,
+            details,
+        ))
         .ok()
 }
 
@@ -750,7 +831,14 @@ fn settle_promise<'js>(
         if cancel.load(Ordering::SeqCst) {
             return Err("插件已停用".to_string());
         }
-        if deadline.is_some_and(|d| Instant::now() >= d) {
+        // invoke 自身的期限只在「没有更晚的宿主调用在途」时裁决：插件 `await` 一个长任务
+        // （如导出，期限 = 执行预算）时，外层 invoke 的默认期限不得先于它到期——否则调用方
+        // 已拿到 TIMED_OUT，宿主侧却还在继续写盘。
+        let host_call_in_flight = pending
+            .borrow()
+            .values()
+            .any(|p| p.deadline > Instant::now());
+        if !host_call_in_flight && deadline.is_some_and(|d| Instant::now() >= d) {
             return Err("超时".to_string());
         }
         let wait = next_wait(pending, Duration::from_millis(50));
@@ -784,10 +872,21 @@ fn handle_invoke<'js>(
     rx: &Receiver<ToPlugin>,
     cancel: &Arc<AtomicBool>,
     backlog: &mut Vec<ToPlugin>,
+    invoke_deadline: &Arc<AtomicU64>,
 ) -> Result<serde_json::Value, PluginRuntimeError> {
     let Some(invoke) = invoke else {
         return Err(PluginRuntimeError::InvokeUnavailable(method.to_string()));
     };
+    // 期限 armed：中断回调到点打断 JS（同步死循环也可被打断）；离开本函数即解除。
+    invoke_deadline.store(deadline_ms, Ordering::SeqCst);
+    struct Disarm<'a>(&'a AtomicU64);
+    impl Drop for Disarm<'_> {
+        fn drop(&mut self) {
+            self.0.store(0, Ordering::SeqCst);
+        }
+    }
+    let _disarm = Disarm(invoke_deadline);
+    let timed_out = |deadline_ms: u64| deadline_ms != 0 && epoch_ms_now() >= deadline_ms;
     let f = invoke
         .clone()
         .restore(ctx)
@@ -800,6 +899,9 @@ fn handle_invoke<'js>(
         .map_err(|e| {
             if cancel.load(Ordering::SeqCst) {
                 PluginRuntimeError::Cancelled
+            } else if timed_out(deadline_ms) {
+                // 被期限打断（同步 `invoke` 超时）。
+                PluginRuntimeError::Timeout
             } else {
                 PluginRuntimeError::Plugin(describe_error(ctx, e))
             }
@@ -816,7 +918,7 @@ fn handle_invoke<'js>(
                 if cancel.load(Ordering::SeqCst) {
                     return Err(PluginRuntimeError::Cancelled);
                 }
-                if deadline_ms != 0 && epoch_ms_now() >= deadline_ms {
+                if timed_out(deadline_ms) {
                     return Err(PluginRuntimeError::Timeout);
                 }
                 return Err(PluginRuntimeError::Plugin(e));
@@ -840,6 +942,7 @@ fn handle_invoke<'js>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn install_globals<'js>(
     ctx: &Ctx<'js>,
     spec: &PluginSpec,
@@ -848,6 +951,7 @@ fn install_globals<'js>(
     api: &Arc<dyn HostApi>,
     cancel: &Arc<AtomicBool>,
     call_timeout: Duration,
+    invoke_deadline: &Arc<AtomicU64>,
 ) -> rquickjs::Result<()> {
     let globals = ctx.globals();
     let iris = Object::new(ctx.clone())?;
@@ -860,6 +964,7 @@ fn install_globals<'js>(
         api.clone(),
         cancel.clone(),
         call_timeout,
+        invoke_deadline.clone(),
     )?;
     globals.set("__irisHostCall", host_call)?;
     globals.set("iris", iris)?;
@@ -894,6 +999,34 @@ fn install_globals<'js>(
 
 static CALL_ID: AtomicU64 = AtomicU64::new(1);
 
+/// 每个插件实例的在途 `iris.call` 上限（M6-8D 复核补齐）。
+///
+/// 每次宿主调用占一个宿主线程；没有上限时，一个不 `await` 的循环就能无限起线程。
+/// 超出时立即以 `UNAVAILABLE` 拒绝（不排队、不起线程）。
+pub const MAX_IN_FLIGHT_HOST_CALLS: usize = 16;
+
+/// 把 armed 的 invoke 截止时刻抬高到不早于 `until_ms`（未 armed 时不动）。
+fn bump_invoke_deadline(invoke_deadline: &AtomicU64, until_ms: u64) {
+    let mut current = invoke_deadline.load(Ordering::SeqCst);
+    while current != 0 && current < until_ms {
+        match invoke_deadline.compare_exchange(
+            current,
+            until_ms,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => break,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
+/// 停用时拒绝全部未完成宿主调用的固定错误。
+fn call_cancelled() -> HostCallError {
+    HostCallError::new("CANCELLED", "插件已停用，调用被取消")
+}
+
+#[allow(clippy::too_many_arguments)]
 fn make_host_call<'js>(
     ctx: Ctx<'js>,
     pending: PendingMap,
@@ -902,14 +1035,38 @@ fn make_host_call<'js>(
     api: Arc<dyn HostApi>,
     cancel: Arc<AtomicBool>,
     call_timeout: Duration,
+    invoke_deadline: Arc<AtomicU64>,
 ) -> rquickjs::Result<Function<'js>> {
     Function::new(
         ctx,
         move |ctx: Ctx<'js>, method: String, params_json: String| -> rquickjs::Result<Value<'js>> {
             let (promise, resolve, reject) = ctx.promise()?;
+            if pending.borrow().len() >= MAX_IN_FLIGHT_HOST_CALLS {
+                let busy = || {
+                    HostCallError::new(
+                        "UNAVAILABLE",
+                        format!(
+                            "在途宿主调用已达上限（{MAX_IN_FLIGHT_HOST_CALLS}）：先 await 已发出的调用"
+                        ),
+                    )
+                };
+                let call = PendingCall {
+                    resolve: Persistent::save(&ctx, resolve),
+                    reject: Persistent::save(&ctx, reject),
+                    deadline: Instant::now(),
+                };
+                reject_pending(&ctx, call, &busy());
+                return Ok(promise.into_value());
+            }
             let call_id = CALL_ID.fetch_add(1, Ordering::SeqCst);
             // M6-8D：长任务用宿主给的执行预算（`timeout_for`），其余用默认 call_timeout。
             let timeout = api.timeout_for(&method).unwrap_or(call_timeout);
+            // 在途宿主调用的期限晚于 invoke 期限时，中断回调也顺延到宿主调用期限：
+            // 否则 `await` 长任务的插件会被 invoke 的默认期限提前打断。
+            bump_invoke_deadline(
+                &invoke_deadline,
+                epoch_ms_now() + timeout.as_millis() as u64,
+            );
             pending.borrow_mut().insert(
                 call_id,
                 PendingCall {
@@ -932,7 +1089,7 @@ fn make_host_call<'js>(
                 .name("iris-host-api".to_string())
                 .spawn(move || {
                     let result = if cancelled.load(Ordering::SeqCst) {
-                        Err(HostCallError::new("CANCELLED", "插件已停用"))
+                        Err(call_cancelled())
                     } else {
                         api.call(request)
                     };

@@ -1,4 +1,5 @@
-//! Iris 插件宿主（M6-8C）：**每插件一线程一运行时**的 QuickJS 运行时与异步宿主桥。
+//! Iris 插件宿主（M6-8C 运行时；M6-8D 复核补齐期限打断、在途上限、取消钩子）：
+//! **每插件一线程一运行时**的 QuickJS 运行时与异步宿主桥。
 //!
 //! 契约见 `docs/plugins.md` §7；选型与 crate 边界见 ADR-0059：
 //! - 运行时用 `rquickjs =0.15.0`（`loader` + `parallel` 特性）；每插件独立线程、独立运行时。
@@ -21,19 +22,6 @@ mod runtime;
 
 pub use bridge::{DenyAllHostApi, HostApi, HostCallError, HostRequest};
 pub use runtime::{
-    ContributionSet, DEFAULT_ACTIVATE_TIMEOUT, DEFAULT_CALL_TIMEOUT, PluginHost,
-    PluginRuntimeError, PluginSpec,
+    ContributionSet, DEFAULT_ACTIVATE_TIMEOUT, DEFAULT_CALL_TIMEOUT, MAX_IN_FLIGHT_HOST_CALLS,
+    PluginHost, PluginRuntimeError, PluginSpec,
 };
-
-/// 插件 API 版本：与 manifest 的 `apiVersion` 字段对应，恒为 1（M6-8B 校验）。
-pub const API_VERSION: u32 = 1;
-
-#[cfg(test)]
-mod tests {
-    use super::API_VERSION;
-
-    #[test]
-    fn api_version_is_pinned_to_one() {
-        assert_eq!(API_VERSION, 1);
-    }
-}
