@@ -32,6 +32,14 @@ pub struct PropertySetResult {
     pub value: crate::properties::PropertyValue,
 }
 
+/// `ext.set` / `ext.remove` 的结果（M6-8E）：`written == false` 表示文本无变化、未写盘；
+/// `hash` 为当前磁盘原始字节的 blake3。
+#[derive(Debug, Clone, Serialize)]
+pub struct PluginExtResult {
+    pub hash: String,
+    pub written: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct FreezeResult {
     pub rel_path: String,
@@ -1782,6 +1790,71 @@ impl Session {
         Ok(PropertySetResult { hash, value: echo })
     }
 
+    /// 插件扩展键单键写回（M6-8E，plugins.md §3「ext 值」）：只改自己的键 `ext.<pluginId>`。
+    ///
+    /// `value = None` 删除该键；否则只收字符串 / 数 / 布尔 / 字符串数组（对象、嵌套数组、
+    /// `null` → `InvalidProperty`），不经类型注册表。写前提与 frontmatter 口径同
+    /// [`Session::set_property`]（冲突 `WriteConflict`；坏 frontmatter / 目标键 unsupported
+    /// `InvalidFrontmatter`；文本不变不写盘）；其余字节（BOM、行尾、其他键）保持不变。
+    /// 写入者记 `Actor::Plugin`；写后自写登记并立即索引。
+    pub fn set_plugin_ext(
+        &self,
+        rel_path: &str,
+        plugin_id: &str,
+        value: Option<&serde_json::Value>,
+        expected_hash: &str,
+    ) -> Result<PluginExtResult, CoreError> {
+        self.ensure_writable()?;
+        let key = format!("ext.{plugin_id}");
+        crate::properties::validate_property_key(&key)?;
+        let root = self.vault()?.root_string();
+        let doc = self.vault()?.read_doc(rel_path)?;
+        if doc.hash != expected_hash {
+            return Err(CoreError::WriteConflict {
+                current: Some(doc.hash),
+            });
+        }
+        let parsed = parse_doc(&doc.text);
+        if parsed.frontmatter_error.is_some() {
+            return Err(CoreError::InvalidFrontmatter);
+        }
+        let fm = crate::properties::parse(&doc.text, parsed.body_offset);
+        if fm.error.is_some() || fm.entries.iter().any(|e| e.key == key && e.unsupported) {
+            return Err(CoreError::InvalidFrontmatter);
+        }
+        let canonical = match value {
+            None => None,
+            Some(v) => Some(ext_canonical_text(v)?),
+        };
+        let mut new_text =
+            crate::properties::apply_property(&doc.text, &parsed, &key, canonical.as_deref())?;
+        if new_text == doc.text {
+            // 幂等：键已是该值（或删除缺席键）→ 不重写磁盘
+            return Ok(PluginExtResult {
+                hash: doc.hash,
+                written: false,
+            });
+        }
+        // `read_doc` 已去 BOM：原文带 BOM 时补回，保证「其余字节保持不变」（行尾由
+        // `write_doc` 按原文恢复）。
+        if raw_has_bom(&root, rel_path)? {
+            new_text.insert(0, '\u{FEFF}');
+        }
+        let result = crate::write::write_doc(
+            &root,
+            rel_path,
+            &new_text,
+            Some(expected_hash),
+            &Actor::Plugin(plugin_id.to_string()),
+        )?;
+        let hash = result.hash.clone();
+        self.after_write(rel_path, &hash, result.bytes, result.mtime_ms);
+        Ok(PluginExtResult {
+            hash,
+            written: true,
+        })
+    }
+
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {
         if self.index.is_none() {
             self.vault()?;
@@ -2172,6 +2245,45 @@ pub fn file_list_with(
         }
     }
     Ok(list)
+}
+
+/// ext 值 → canonical YAML 文本（plugins.md §3：字符串 / 数 / 布尔 / 字符串数组；其余一律
+/// `InvalidProperty`——删除走 `ext.remove`，不接受 `null`）。不经类型注册表。
+fn ext_canonical_text(v: &serde_json::Value) -> Result<String, CoreError> {
+    match v {
+        serde_json::Value::Null => Err(CoreError::InvalidProperty),
+        serde_json::Value::Bool(b) => Ok(b.to_string()),
+        serde_json::Value::Number(n) => Ok(n.to_string()),
+        serde_json::Value::String(s) => Ok(crate::properties::canonical_scalar_string(s)),
+        serde_json::Value::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                match item.as_str() {
+                    Some(s) => out.push(s.to_string()),
+                    None => return Err(CoreError::InvalidProperty),
+                }
+            }
+            Ok(crate::properties::canonical_flow_list(&out))
+        }
+        serde_json::Value::Object(_) => Err(CoreError::InvalidProperty),
+    }
+}
+
+/// 磁盘原始字节是否以 UTF-8 BOM 开头（`read_doc` 已剥掉，单键写回时需补回）。
+fn raw_has_bom(root: &str, rel_path: &str) -> Result<bool, CoreError> {
+    let Some(real) = crate::path::resolve_read_target(root, rel_path)? else {
+        return Err(CoreError::DocNotFound);
+    };
+    let mut file = std::fs::File::open(&real)?;
+    let mut prefix = [0u8; 3];
+    let mut n = 0;
+    while n < 3 {
+        match std::io::Read::read(&mut file, &mut prefix[n..])? {
+            0 => break,
+            k => n += k,
+        }
+    }
+    Ok(n == 3 && prefix == [0xEF, 0xBB, 0xBF])
 }
 
 /// 索引状态（v0.11.9 锁外）。索引不可用时回退全量扫描。

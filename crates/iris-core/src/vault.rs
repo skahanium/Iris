@@ -299,7 +299,7 @@ pub struct FileEntry {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct FileList {
     pub entries: Vec<FileEntry>,
-    /// vault 相对目录（含空目录）；不含根、dot 目录、node_modules、symlink。
+    /// vault 相对目录（含空目录）；不含根、dot 目录、node_modules、顶层 `plugins/`、symlink。
     pub folders: Vec<String>,
     pub warnings: Vec<ScanWarning>,
 }
@@ -339,9 +339,13 @@ pub fn list_files(root: &Path, folder: Option<&str>) -> Result<FileList, CoreErr
         .follow_links(false)
         .into_iter()
         .filter_entry(|e| {
-            e.depth() == 0
-                || !(e.file_type().is_dir()
-                    && is_skipped_dir_name(&e.file_name().to_string_lossy()))
+            if e.depth() == 0 || !e.file_type().is_dir() {
+                return true;
+            }
+            let name = e.file_name().to_string_lossy();
+            // 与 scan_vault 同口径：顶层 `plugins/` 不进清单（plugins.md §4），嵌套同名目录仍是用户内容。
+            !(is_skipped_dir_name(&name)
+                || (e.depth() == 1 && crate::plugin::is_plugin_dir_name(&name)))
         });
 
     for entry in walker {

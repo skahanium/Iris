@@ -19,7 +19,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 
 ## 索引
 
-- 编号 0001–0060。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
+- 编号 0001–0061。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
 - **合并**：ADR-0008 → ADR-0006；ADR-0011 → ADR-0007；ADR-0025、ADR-0035 → ADR-0021。
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。
@@ -265,4 +265,9 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 决定：`CommandDescriptor` 加 `origin`（`host` / `plugin`）显式标明来源，外壳据此把插件命令挡在 ⌘K 外而保留 `command_list`；`doc.save` 升为公共命令（`when` 为 HasVault，带 `expectedHash` 条件写）；`view.addRow` 读后写，要求 `fs-read` + `fs-write`；插件长任务与宿主共用 `RunRegistry`（`runId` 随事件发出、`command_cancel` 可取消，撤权 / 禁用 / 停用仍按插件取消）；激活接线落地（开库成功锁释放后按 `plugins.enabled` + 准入激活、启停触发激活 / 停用、切库先停用旧库实例、激活失败只告警）；安全模式先落启动标志 `--safe-mode` / `IRIS_SAFE_MODE=1`，不改写启用状态，设置页与其两个入口（「下次以安全模式启动」「立即卸载全部」）留 M6-8H。
 - 现行文本：[commands.md](commands.md) 插件命令节；[plugins.md](plugins.md) §5、§8、§10；[architecture.md](architecture.md) §7.1、§7.2
 - 重估触发：插件命令出现参数 schema 与可读说明（面板展示策略可改）；设置页提交后复评安全模式的三个入口是否齐备；`RunRegistry` 语义扩展到非命令来源（未触发）
+- 状态：接受
+### ADR-0061 · M6-8E 文件网关落点：`iris-core::plugin::gateway` 与固定方法面
+- 决定：文件网关落 `iris-core` 的 `plugin::gateway`（不新增顶层模块、不新增依赖、不进 `iris-plugin-host`）：`fs.*` / `ext.*` / `data.*` / `cache.*` 是 `iris.call` 的固定方法面，**不是公共命令、不进命令注册表**，由宿主 `KernelHostApi::dispatch` 在查注册表前按方法名分支；每次调用现场准入（`plugin::admit`）并按方法要求 `fs-read` / `fs-write`，缺能力在路径校验与 IO 之前拒绝。`fs.*` / `ext.*` 用 vault 相对路径，`data.*` 相对 `plugins/<id>/data/`，`cache.*` 相对 `.iris/plugins/<id>/`（插件不能寻址他人）；`ext.<pluginId>` 只写自己的键、经 `Session` 的插件写路径（`Actor::Plugin`）走 `after_write` 进索引，data / cache 原样存取且不进索引，缓存仍可丢弃、可重建；不新增锁、数据位置、磁盘契约、`CoreError` 变体或门禁规则。
+- 现行文本：[plugins.md](plugins.md) §3「方法面」、§4、§10；[architecture.md](architecture.md) §2 的 `plugin` 行与 §7.1
+- 重估触发：出现第二个不得由方法名分派、必须进命令注册表的文件类入口；网络 / secure-storage 网关落地时复评网关落点是否仍应同在 `iris-core`（未触发）
 - 状态：接受

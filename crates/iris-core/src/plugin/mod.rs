@@ -2,7 +2,9 @@
 //!
 //! 本模块只做**静态准入与授权计算**：不加载插件代码、不执行插件、不注册任何贡献
 //! （运行时在 M6-8C，命令开放在 M6-8D，网关在 M6-8E / 08F，UI 在 M6-8G）。
+//! [`gateway`] 是 M6-8E 的文件网关：固定方法面、现场准入、宿主代理 IO。
 
+pub mod gateway;
 pub mod grants;
 pub mod manifest;
 

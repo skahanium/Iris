@@ -46,6 +46,27 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 - 权限**默认拒绝**：manifest 声明 ≠ 获得能力；敏感操作一律由宿主代理执行。反例：插件声明 `fs-write` 后直接调用内核写接口。
 - 插件**不得**直接触文件系统、网络、密钥库或 Tauri API；文件访问一律经宿主代理。反例：插件运行时里 `import fs` 或直接 `invoke` Tauri 命令。
 - `fs-read` 面 = vault 文档、文档列表、搜索、链接、插件自有数据；`fs-write` 面 = 公共写命令、`ext.<pluginId>` 命名空间、`plugins/<id>/data/`；导出等长任务需读 + 写。反例：`fs-read` 插件通过搜索接口拿到 `plugins/<other>/data/` 的内容。
+- **方法面（`iris.call` 的方法名，大小写敏感）**：网关方法固定为下表这些，不进公共命令注册表、不是公共命令、不承诺可扩展；未知方法仍按 `INVALID_COMMAND` 拒绝。每条方法每次调用现场准入并按「能力」列要求 `fs-read` / `fs-write`，**缺能力在路径校验与 IO 之前拒绝**（错误带 `command` = 方法名、`capabilities` = 缺的能力）。反例：插件未获 `fs-write` 时 `fs.read` 仍可用，而 `data.write` 被拒且不留任何文件。
+
+| 方法 | 参数 | 返回 | 能力 |
+|---|---|---|---|
+| `fs.read` | `path` | `{text, hash}` | `fs-read` |
+| `fs.list` | `folder?`（省略或 `""` = 根） | `{entries, folders, warnings}`（`file_list` 形状） | `fs-read` |
+| `fs.links` | `doc` | `LinkRecord[]` | `fs-read` |
+| `fs.backlinks` | `doc`, `blockId?` | `LinkRecord[]` | `fs-read` |
+| `ext.get` | `doc` | `{value, hash}`（键缺席 `value` 为 `null`） | `fs-read` |
+| `ext.set` | `doc`, `value`, `expectedHash` | `{hash, written}` | `fs-write` |
+| `ext.remove` | `doc`, `expectedHash` | `{hash, written}` | `fs-write` |
+| `data.list` / `cache.list` | — | `{entries:[{path, size, mtimeMs}]}`（递归，仅普通文件） | `fs-read` |
+| `data.read` / `cache.read` | `path` | `{text, hash}` | `fs-read` |
+| `data.write` / `cache.write` | `path`, `text`, `expectedHash?` | `{hash}` | `fs-write` |
+| `data.delete` / `cache.delete` | `path`, `expectedHash` | `{deleted: true}` | `fs-write` |
+
+- **路径口径**：`fs.*` / `ext.*` 的路径是 vault 相对路径；`data.*` 相对 `plugins/<id>/data/`，`cache.*` 相对 `.iris/plugins/<id>/`——插件**不复述也不得寻址**别的插件（参数里的 `..`、绝对路径、空段、dot 中间目录、Windows 保留名与非法字符一律 `INVALID_PATH`）。反例：`data.read` 传 `../other/data/x` 读到另一个插件的数据。
+- **文档范围**：`fs.read` 只接受扫描口径可见的文档——小写 `.md`、非顶层 `plugins/`、中间目录不以 `.` 开头且不是 `node_modules`、文件名不是 `._*` / `.DS_Store`；`fs.read` 的 `text` 与 `ext.get` 读到的文本沿用 `vault::read_doc` 口径（去 BOM、行尾归一为 LF），`hash` 始终是磁盘原始字节的 blake3（可直接作为 `expectedHash`）。`data` / `cache` 的字节**原样**存取（UTF-8，不做 BOM 与行尾归一）。反例：`fs.read` 读到一个 `.txt` 或顶层 `plugins/` 下的文件。
+- **ext 值**：`ext.<pluginId>` 只收字符串、数、布尔、字符串数组；对象 / 嵌套数组 / `null` 一律 `INVALID_PROPERTY`（删除走 `ext.remove`）；坏 frontmatter 或目标键 unsupported 一律 `INVALID_FRONTMATTER`。写只改自己的键，其余字节（含 BOM、行尾、其他 frontmatter 键）保持不变；文本不变则不写盘且 `written: false`。反例：`ext.set` 把别的插件的键一起重排或改成 `null`。
+- **写前提**：`ext.set` / `ext.remove` / `data.delete` / `cache.delete` 必须带 `expectedHash`；`data.write` / `cache.write` 省略 `expectedHash` 表示 must-not-exist（目标已存在 → `DOC_EXISTS`），给出则必须与当前磁盘原始字节的 blake3 一致（不符或目标消失 → `WRITE_CONFLICT`，`details.currentHash` 为当前 hash 或 `null`）。删除不存在的 data/cache 文件 → `NOT_FOUND`。反例：省略 `expectedHash` 的写覆盖了用户刚改的内容。
+- **落盘与错误**：data / cache 的写走既有原子写（临时文件 + fsync + 提交前复检 + 失败清理），按需逐段建父目录且根 / 任一段 / 目标都不得是符号链接、目标必须是普通文件；data / cache 的写不触发索引、事件与 `after_write`（不进扫描、索引、搜索、链接）。错误映射：参数缺 / 错 → `INVALID_PARAMS`；越界 / 符号链接 / 非普通 / dot / 保留名 → `INVALID_PATH`；vault 文档不存在 → `DOC_NOT_FOUND`；data / cache 不存在 → `NOT_FOUND`；非 UTF-8 → `UNSUPPORTED_ENCODING`；条件不符 → `WRITE_CONFLICT`；只读 vault 下写 → `READ_ONLY`。反例：缓存写触发索引写入或留下半截临时文件。
 - **network**：单一 HTTPS 网关，按 manifest 的域名白名单放行；重定向**逐跳复检**；阻断 localhost、私网、link-local 与 DNS rebinding；不走环境代理；大小 / 时间 / 次数有上限。反例：白名单域 302 到 `http://127.0.0.1` 后被放行。
 - **secure-storage**：走 OS keychain，按 vault + plugin 隔离，**无文件回退**；卸载或停用某个插件不得清理其他插件的密钥。反例：密钥明文落进 `.iris/plugins/<id>/`，或卸载插件时清空整个 keychain 条目。
 - 网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内；`iris-core` 保持零网络。反例：内核直接依赖 HTTP 客户端。
@@ -56,7 +77,7 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 - 缓存只允许落在 `.iris/plugins/<id>/`，且必须**可丢弃、可重建**。反例：把不可再生的插件状态写进 `.iris/`。
 - 密钥只走宿主 secure-storage（§3），不进 vault、不进 `.iris`、不落文件。
 - 插件数据**不进扫描、索引、搜索、链接与改链**：`plugins/` 顶层目录在扫描与监听的跳过集合内；文档命令（新建、保存、删除、改名、移动）不得作用于 `plugins/` 下的路径，插件自有数据只经能力网关读写；`plugins` 目录名不分大小写（大小写不敏感的文件系统上 `Plugins/` 就是同一目录）。反例：插件自带的 `.md` 出现在全文检索结果或反链面板里；或一条带 `fs-write` 的插件用 `doc.create` 把 `.md` 建进另一个插件的目录。
-- `plugins/` 是否出现在文件清单（`file_list`）由实现阶段决定，但不得因此让插件数据进入索引或搜索。
+- `plugins/` **不出现在文件清单**（`file_list` 与 `fs.list` 都不含顶层 `plugins/`，目录名不分大小写）；插件数据只能经能力网关读写。反例：文件树里露出 `Plugins/` 下的附件或 `data/` 目录。
 
 ## 5. 命令
 
@@ -112,5 +133,7 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 | §8 安全模式与设置页 | M6-8A | M6-8H（启动标志已落地，其余入口随设置页） |
 
 **激活接线与安全模式启动标志的已落地部分**（M6-8A–D 复核后续，v0.13.3）：开库成功且 session 锁释放后，按 `plugins.enabled` 与静态准入结论激活已启用且已准入的插件；`app.pluginSetEnabled(enabled=false)` 停用（撤回贡献、取消在途），`enabled=true` 重新激活；切库先停用旧库实例。激活失败只记日志、不阻塞开库。安全模式启动标志 `--safe-mode`（或环境变量 `IRIS_SAFE_MODE=1`）使本次启动跳过激活，不改写启用状态。设置页 UI 与「下次以安全模式启动」「立即卸载全部」仍是 M6-8H 的剩余。
+
+**文件网关已落地部分**（M6-8E，v0.13.3）：`fs.read` / `fs.list` / `fs.links` / `fs.backlinks` / `ext.get` / `ext.set` / `ext.remove` / `data.read|write|delete|list` / `cache.read|write|delete|list` 按上表方法面交付，每次调用现场准入与授权，`fs-read` / `fs-write` 分离，写入走原子写与条件校验；`plugins/` 不进 `file_list` 与 `fs.list`。network / secure-storage 网关仍是 M6-8F 的剩余。
 
 未落地前，任何文档都不得声称对应能力已交付。
