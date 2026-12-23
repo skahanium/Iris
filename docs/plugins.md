@@ -51,7 +51,7 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 | 方法 | 参数 | 返回 | 能力 |
 |---|---|---|---|
 | `fs.read` | `path` | `{text, hash}` | `fs-read` |
-| `fs.list` | `folder?`（省略或 `""` = 根） | `{entries, folders, warnings}`（`file_list` 形状） | `fs-read` |
+| `fs.list` | `folder?`（省略 = 全库含子目录；`""` = 根层，与 `file_list` 逐字同口径） | `{entries, folders, warnings}`（`file_list` 形状） | `fs-read` |
 | `fs.links` | `doc` | `LinkRecord[]` | `fs-read` |
 | `fs.backlinks` | `doc`, `blockId?` | `LinkRecord[]` | `fs-read` |
 | `ext.get` | `doc` | `{value, hash}`（键缺席 `value` 为 `null`） | `fs-read` |
@@ -64,7 +64,7 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 
 - **路径口径**：`fs.*` / `ext.*` 的路径是 vault 相对路径；`data.*` 相对 `plugins/<id>/data/`，`cache.*` 相对 `.iris/plugins/<id>/`——插件**不复述也不得寻址**别的插件（参数里的 `..`、绝对路径、空段、dot 中间目录、Windows 保留名与非法字符一律 `INVALID_PATH`）。反例：`data.read` 传 `../other/data/x` 读到另一个插件的数据。
 - **文档范围**：`fs.read` 只接受扫描口径可见的文档——小写 `.md`、非顶层 `plugins/`、中间目录不以 `.` 开头且不是 `node_modules`、文件名不是 `._*` / `.DS_Store`；`fs.read` 的 `text` 与 `ext.get` 读到的文本沿用 `vault::read_doc` 口径（去 BOM、行尾归一为 LF），`hash` 始终是磁盘原始字节的 blake3（可直接作为 `expectedHash`）。`data` / `cache` 的字节**原样**存取（UTF-8，不做 BOM 与行尾归一）。反例：`fs.read` 读到一个 `.txt` 或顶层 `plugins/` 下的文件。
-- **ext 值**：`ext.<pluginId>` 只收字符串、数、布尔、字符串数组；对象 / 嵌套数组 / `null` 一律 `INVALID_PROPERTY`（删除走 `ext.remove`）；坏 frontmatter 或目标键 unsupported 一律 `INVALID_FRONTMATTER`。写只改自己的键，其余字节（含 BOM、行尾、其他 frontmatter 键）保持不变；文本不变则不写盘且 `written: false`。反例：`ext.set` 把别的插件的键一起重排或改成 `null`。
+- **ext 值**：`ext.<pluginId>` 只收字符串、数、布尔、字符串数组；对象 / 嵌套数组 / `null` 一律 `INVALID_PROPERTY`（删除走 `ext.remove`）；坏 frontmatter、目标键重复出现或目标键 unsupported 一律 `INVALID_FRONTMATTER`（读与写同一套拒绝口径）。候选文本落盘前必须按 `ext.get` 的同一套解析**无损读回**——值无法原样读回（数组元素含 `,` / `[` / `{` / `]` / `}` 等 canonical flow 列表无法无损表示的形态）即 `INVALID_PROPERTY` 且不写盘。写只改自己的键，其余字节（含 BOM、行尾、其他 frontmatter 键）保持不变；文本不变则不写盘且 `written: false`。反例：`ext.set` 把别的插件的键一起重排或改成 `null`；或写入 `["a, b"]` 后 `ext.get` 读回 `["a", "b"]`，甚至把 frontmatter 写成解析错误。
 - **写前提**：`ext.set` / `ext.remove` / `data.delete` / `cache.delete` 必须带 `expectedHash`；`data.write` / `cache.write` 省略 `expectedHash` 表示 must-not-exist（目标已存在 → `DOC_EXISTS`），给出则必须与当前磁盘原始字节的 blake3 一致（不符或目标消失 → `WRITE_CONFLICT`，`details.currentHash` 为当前 hash 或 `null`）。删除不存在的 data/cache 文件 → `NOT_FOUND`。反例：省略 `expectedHash` 的写覆盖了用户刚改的内容。
 - **落盘与错误**：data / cache 的写走既有原子写（临时文件 + fsync + 提交前复检 + 失败清理），按需逐段建父目录且根 / 任一段 / 目标都不得是符号链接、目标必须是普通文件；data / cache 的写不触发索引、事件与 `after_write`（不进扫描、索引、搜索、链接）。错误映射：参数缺 / 错 → `INVALID_PARAMS`；越界 / 符号链接 / 非普通 / dot / 保留名 → `INVALID_PATH`；vault 文档不存在 → `DOC_NOT_FOUND`；data / cache 不存在 → `NOT_FOUND`；非 UTF-8 → `UNSUPPORTED_ENCODING`；条件不符 → `WRITE_CONFLICT`；只读 vault 下写 → `READ_ONLY`。反例：缓存写触发索引写入或留下半截临时文件。
 - **network**：单一 HTTPS 网关，按 manifest 的域名白名单放行；重定向**逐跳复检**；阻断 localhost、私网、link-local 与 DNS rebinding；不走环境代理；大小 / 时间 / 次数有上限。反例：白名单域 302 到 `http://127.0.0.1` 后被放行。

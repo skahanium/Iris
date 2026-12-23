@@ -160,8 +160,9 @@ fn read_method(
             Ok(json!({ "text": doc.text, "hash": doc.hash }))
         }
         "fs.list" => {
-            // 省略或 `""` = 根（全库）；否则只列该目录的直接子项（`file_list` 语义）。
-            let folder = optional_str(params, "folder")?.filter(|f| !f.is_empty());
+            // 与 `file_list` 逐字同口径：省略 / null = 全库（含子目录）；`""` = 根层；其余按
+            // `validate_rel_path` 校验后只列该目录的直接子项。
+            let folder = optional_str(params, "folder")?;
             let list = crate::session::file_list_with(root, index.as_ref(), folder)?;
             serde_json::to_value(&list).map_err(internal)
         }
@@ -294,8 +295,8 @@ fn visible_doc_path(rel: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// 读 `ext.<pluginId>`：键缺席 → `null`；坏 frontmatter / 目标键 unsupported →
-/// `InvalidFrontmatter`（与写回同一套解析）。
+/// 读 `ext.<pluginId>`：键缺席 → `null`；坏 frontmatter、目标键重复或任一条目 unsupported
+/// → `InvalidFrontmatter`（与写回同一套解析与同一套拒绝口径）。
 fn ext_read(root: &str, doc_path: &str, key: &str) -> Result<(Value, String), CoreError> {
     let doc = crate::vault::read_doc(root, doc_path)?;
     let parsed = crate::parser::parse_doc(&doc.text);
@@ -306,9 +307,12 @@ fn ext_read(root: &str, doc_path: &str, key: &str) -> Result<(Value, String), Co
     if fm.error.is_some() {
         return Err(CoreError::InvalidFrontmatter);
     }
-    let value = match fm.entries.iter().find(|e| e.key == key) {
+    let own: Vec<_> = fm.entries.iter().filter(|e| e.key == key).collect();
+    if own.len() > 1 || own.iter().any(|e| e.unsupported) {
+        return Err(CoreError::InvalidFrontmatter);
+    }
+    let value = match own.first() {
         None => Value::Null,
-        Some(e) if e.unsupported => return Err(CoreError::InvalidFrontmatter),
         Some(e) => e.value.json(),
     };
     Ok((value, doc.hash))
@@ -649,11 +653,46 @@ mod tests {
                 .any(|p| p.starts_with("Plugins") || p.starts_with("plugins"))
         );
 
-        // 省略 / null / "" 等价于根；指定目录只列直接子项。
-        for params in [json!({ "folder": "" }), json!({ "folder": null })] {
-            assert_eq!(
-                call(&session, &grants, PLUGIN_ID, "fs.list", params).unwrap(),
-                out
+        // 省略 / null = 全库（与 `file_list` 缺省同口径）；`""` = 根层；指定目录只列直接子项。
+        assert_eq!(
+            call(
+                &session,
+                &grants,
+                PLUGIN_ID,
+                "fs.list",
+                json!({ "folder": null })
+            )
+            .unwrap(),
+            out
+        );
+        let root_level = call(
+            &session,
+            &grants,
+            PLUGIN_ID,
+            "fs.list",
+            json!({ "folder": "" }),
+        )
+        .unwrap();
+        let paths: Vec<&str> = root_level["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["rel_path"].as_str().unwrap())
+            .collect();
+        assert_eq!(paths, vec!["a.md"], "空串是根层，不是全库");
+        // 顶层 plugins/（不分大小写）在任何 folder 口径下都不出现：不得经 fs.list 看到插件数据。
+        for hidden in ["plugins", "Plugins", "plugins/com.example.plugin"] {
+            let out = call(
+                &session,
+                &grants,
+                PLUGIN_ID,
+                "fs.list",
+                json!({ "folder": hidden }),
+            )
+            .unwrap();
+            assert!(
+                out["entries"].as_array().unwrap().is_empty(),
+                "{hidden}: {out}"
             );
         }
         let sub = call(
@@ -1208,6 +1247,139 @@ mod tests {
         );
         assert_eq!(hash_of("a.md"), hash, "失败的写不得改动文件");
 
+        // 无法无损读回的值一律拒写（canonical flow 列表对含 `,` / `[` / `{` / `]` / `}` 的元素
+        // 没有无损表示：轻则读回被拆成多项，重则把整篇 frontmatter 写成解析错误）。
+        let before = fs::read(root.join("a.md")).unwrap();
+        for unrepresentable in [
+            json!(["a, b"]),
+            json!(["x,y", "z"]),
+            json!(["[x]"]),
+            json!(["a[b"]),
+            json!(["a]b"]),
+            json!(["a}b"]),
+            json!(["{x}"]),
+            json!(["a{b"]),
+        ] {
+            assert_eq!(
+                call(
+                    &session,
+                    &grants,
+                    PLUGIN_ID,
+                    "ext.set",
+                    json!({ "doc": "a.md", "value": unrepresentable, "expectedHash": hash })
+                )
+                .unwrap_err()
+                .code(),
+                "INVALID_PROPERTY",
+                "{unrepresentable}"
+            );
+        }
+        assert_eq!(fs::read(root.join("a.md")).unwrap(), before, "拒写不得留痕");
+        assert_eq!(
+            call(
+                &session,
+                &grants,
+                PLUGIN_ID,
+                "ext.get",
+                json!({ "doc": "a.md" })
+            )
+            .unwrap()["value"],
+            json!(1.5),
+            "被拒的值不得影响已落盘的值"
+        );
+
+        // 目标键重复：读与写都拒（改写只能落在第一条上，读回口径也不唯一）。
+        fs::write(
+            root.join("dup.md"),
+            format!("---\next.{PLUGIN_ID}: 1\next.{PLUGIN_ID}: 2\n---\n\n# dup\n"),
+        )
+        .unwrap();
+        let dup_hash = hash_of("dup.md");
+        assert_eq!(
+            call(
+                &session,
+                &grants,
+                PLUGIN_ID,
+                "ext.get",
+                json!({ "doc": "dup.md" })
+            )
+            .unwrap_err()
+            .code(),
+            "INVALID_FRONTMATTER"
+        );
+        for (method, params) in [
+            (
+                "ext.set",
+                json!({ "doc": "dup.md", "value": 3, "expectedHash": dup_hash }),
+            ),
+            (
+                "ext.remove",
+                json!({ "doc": "dup.md", "expectedHash": dup_hash }),
+            ),
+        ] {
+            assert_eq!(
+                call(&session, &grants, PLUGIN_ID, method, params)
+                    .unwrap_err()
+                    .code(),
+                "INVALID_FRONTMATTER",
+                "{method}"
+            );
+        }
+        assert_eq!(hash_of("dup.md"), dup_hash, "重复键的拒写不得改动文件");
+
+        // 无 frontmatter 的文档：插入自己的块；删除只删自己的键行（留下的空块属于本次写入的
+        // 足迹，不去动用户原有字节），正文逐字节不变。
+        fs::write(root.join("plain.md"), "# plain\n\nbody\n").unwrap();
+        let plain_hash = hash_of("plain.md");
+        let out = call(
+            &session,
+            &grants,
+            PLUGIN_ID,
+            "ext.set",
+            json!({ "doc": "plain.md", "value": "x", "expectedHash": plain_hash }),
+        )
+        .unwrap();
+        assert_eq!(out["written"], true);
+        let plain_new = fs::read_to_string(root.join("plain.md")).unwrap();
+        assert_eq!(
+            plain_new,
+            format!("---\next.{PLUGIN_ID}: x\n---\n# plain\n\nbody\n")
+        );
+        // 写后立即可搜索（plain.md 是开库后新建的，靠网关写入的 after_write 才进索引）。
+        assert!(
+            session
+                .lock()
+                .unwrap()
+                .search("plain", 10)
+                .unwrap()
+                .iter()
+                .any(|hit| hit.path == "plain.md"),
+            "写后立即可搜索"
+        );
+        let out = call(
+            &session,
+            &grants,
+            PLUGIN_ID,
+            "ext.remove",
+            json!({ "doc": "plain.md", "expectedHash": out["hash"] }),
+        )
+        .unwrap();
+        assert_eq!(out["written"], true);
+        let plain_after = fs::read_to_string(root.join("plain.md")).unwrap();
+        assert_eq!(plain_after, "---\n---\n# plain\n\nbody\n");
+        assert!(plain_after.ends_with("# plain\n\nbody\n"), "正文逐字节不变");
+        assert!(
+            call(
+                &session,
+                &grants,
+                PLUGIN_ID,
+                "ext.get",
+                json!({ "doc": "plain.md" })
+            )
+            .unwrap()["value"]
+                .is_null()
+        );
+
         // 坏 frontmatter / 目标键 unsupported。
         fs::write(root.join("bad.md"), "---\nfoo bar\n---\n").unwrap();
         fs::write(
@@ -1622,6 +1794,73 @@ mod tests {
             call(&session, &grants, OTHER_ID, "data.list", json!({})).unwrap()["entries"],
             json!([])
         );
+
+        // 目标消失后仍带旧 expectedHash：WRITE_CONFLICT 且 currentHash 为空（不是 DOC_EXISTS /
+        // NOT_FOUND），插件据此重读。
+        let out = call(
+            &session,
+            &grants,
+            PLUGIN_ID,
+            "data.write",
+            json!({ "path": "gone.txt", "text": "v" }),
+        )
+        .unwrap();
+        let gone_hash = out["hash"].as_str().unwrap().to_string();
+        fs::remove_file(data_file("gone.txt")).unwrap();
+        let err = call(
+            &session,
+            &grants,
+            PLUGIN_ID,
+            "data.write",
+            json!({ "path": "gone.txt", "text": "w", "expectedHash": gone_hash }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "WRITE_CONFLICT");
+        assert!(
+            matches!(err, CoreError::WriteConflict { current: None }),
+            "目标消失时 currentHash 为空：{err:?}"
+        );
+        assert!(!data_file("gone.txt").exists());
+
+        // 写只落在两处：`plugins/<id>/data/` 与 `.iris/plugins/<id>/`；别处一个字节都不新增。
+        let mut plugin_files: Vec<String> = Vec::new();
+        for base in [root.join("plugins"), root.join(".iris").join("plugins")] {
+            for entry in walkdir::WalkDir::new(&base).follow_links(false) {
+                let entry = entry.unwrap();
+                if entry.file_type().is_file() {
+                    plugin_files.push(
+                        entry
+                            .path()
+                            .strip_prefix(&root)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                    );
+                }
+            }
+        }
+        plugin_files.sort();
+        assert_eq!(
+            plugin_files,
+            vec![
+                format!("plugins/{OTHER_ID}/entry.js"),
+                format!("plugins/{OTHER_ID}/manifest.json"),
+                format!("plugins/{PLUGIN_ID}/data/bin.dat"),
+                format!("plugins/{PLUGIN_ID}/data/state/a.json"),
+                format!("plugins/{PLUGIN_ID}/entry.js"),
+                format!("plugins/{PLUGIN_ID}/manifest.json"),
+            ],
+            "插件写只落在 data / cache 两处（cache 侧已删除，data 侧只剩已写文件）"
+        );
+        // vault 根只有夹具与两处插件区。
+        let mut top: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        top.sort();
+        assert_eq!(top, vec![".iris", "a.md", "iris.yaml", "plugins"]);
+
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&grants);
     }

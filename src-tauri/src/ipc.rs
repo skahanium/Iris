@@ -2497,6 +2497,39 @@ mod tests {
                 .code,
             "NOT_FOUND"
         );
+        // 目标消失后仍带旧 expectedHash：WRITE_CONFLICT 且 details.currentHash 为 null。
+        let out = api
+            .call(request(
+                "data.write",
+                serde_json::json!({ "path": "gone.txt", "text": "v" }),
+            ))
+            .unwrap();
+        let gone = out["hash"].as_str().unwrap().to_string();
+        std::fs::remove_file(root.join("plugins").join(PLUGIN_ID).join("data/gone.txt")).unwrap();
+        let err = api
+            .call(request(
+                "data.write",
+                serde_json::json!({ "path": "gone.txt", "text": "w", "expectedHash": gone }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.code, "WRITE_CONFLICT");
+        assert!(
+            err.details.as_ref().unwrap()["currentHash"].is_null(),
+            "{:?}",
+            err.details
+        );
+        // 无法无损读回的 ext 值：INVALID_PROPERTY 且文件不变。
+        let before = std::fs::read(root.join("doc0000.md")).unwrap();
+        assert_eq!(
+            api.call(request(
+                "ext.set",
+                serde_json::json!({ "doc": "doc0000.md", "value": ["a, b"], "expectedHash": disk.hash }),
+            ))
+            .unwrap_err()
+            .code,
+            "INVALID_PROPERTY"
+        );
+        assert_eq!(std::fs::read(root.join("doc0000.md")).unwrap(), before);
         api.call(request(
             "cache.write",
             serde_json::json!({ "path": "c/idx", "text": "c" }),
@@ -2563,6 +2596,11 @@ export async function invoke(method, params) {
       return attempt("data.read", { path: params.path });
     }
     case "conflict": return attempt("data.write", { path: "k.txt", text: "x", expectedHash: "stale" });
+    case "unrepresentable": {
+      const got = await attempt("ext.get", { doc: "doc0000.md" });
+      if (!got.ok) return got;
+      return attempt("ext.set", { doc: "doc0000.md", value: ["a, b"], expectedHash: got.value.hash });
+    }
     case "unknown": return attempt("fs.write", { path: "doc0000.md" });
     default: return { method, params };
   }
@@ -2633,6 +2671,11 @@ export async function invoke(method, params) {
         assert!(out["details"]["currentHash"].is_string());
         let out = run("unknown", serde_json::json!({}));
         assert_eq!(out["code"], serde_json::json!("INVALID_COMMAND"));
+        // 无法无损读回的值在插件侧也是 INVALID_PROPERTY，且文档不变。
+        let before = std::fs::read(root.join("doc0000.md")).unwrap();
+        let out = run("unrepresentable", serde_json::json!({}));
+        assert_eq!(out["code"], serde_json::json!("INVALID_PROPERTY"));
+        assert_eq!(std::fs::read(root.join("doc0000.md")).unwrap(), before);
         // 网关写入不产生索引副作用：文档清单仍只有用户文档。
         let docs = iris_core::coord::lock_session(&state.session)
             .unwrap()

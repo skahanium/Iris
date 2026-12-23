@@ -1796,8 +1796,10 @@ impl Session {
     /// `null` → `InvalidProperty`），不经类型注册表。写前提与 frontmatter 口径同
     /// [`Session::set_property`]（冲突 `WriteConflict`；坏 frontmatter / 目标键 unsupported
     /// `InvalidFrontmatter`；文本不变不写盘）；其余字节（BOM、行尾、其他键）保持不变。
+    /// 候选文本落盘前先按 `ext.get` 的同一套解析做无损读回校验（[`verify_ext_roundtrip`]）：
+    /// 无法无损表示的值一律 `InvalidProperty` 且不写盘。
     /// 写入者记 `Actor::Plugin`；写后自写登记并立即索引。
-    pub fn set_plugin_ext(
+    pub(crate) fn set_plugin_ext(
         &self,
         rel_path: &str,
         plugin_id: &str,
@@ -1819,7 +1821,9 @@ impl Session {
             return Err(CoreError::InvalidFrontmatter);
         }
         let fm = crate::properties::parse(&doc.text, parsed.body_offset);
-        if fm.error.is_some() || fm.entries.iter().any(|e| e.key == key && e.unsupported) {
+        let own = fm.entries.iter().filter(|e| e.key == key).count();
+        if fm.error.is_some() || own > 1 || fm.entries.iter().any(|e| e.key == key && e.unsupported)
+        {
             return Err(CoreError::InvalidFrontmatter);
         }
         let canonical = match value {
@@ -1828,6 +1832,9 @@ impl Session {
         };
         let mut new_text =
             crate::properties::apply_property(&doc.text, &parsed, &key, canonical.as_deref())?;
+        // 落盘前按 `ext.get` 的同一套解析校验：写进去的值必须能原样读回，且不得把 frontmatter
+        // 写坏（canonical flow 列表对含 `,` / `[` / `{` / `]` / `}` 的元素无法无损表示）。
+        verify_ext_roundtrip(&new_text, &key, value)?;
         if new_text == doc.text {
             // 幂等：键已是该值（或删除缺席键）→ 不重写磁盘
             return Ok(PluginExtResult {
@@ -2284,6 +2291,36 @@ fn raw_has_bom(root: &str, rel_path: &str) -> Result<bool, CoreError> {
         }
     }
     Ok(n == 3 && prefix == [0xEF, 0xBB, 0xBF])
+}
+
+/// ext 候选文本的无损读回校验（M6-8E）：按 `ext.get` 的同一套解析重新解析，要求
+/// frontmatter 仍可解析、目标键恰好一条（删除则缺席）、不是 unsupported、且读回值与入参
+/// 逐字相等。不满足一律 `InvalidProperty` 且不写盘——原文档在写前已通过 pre-check
+/// （可解析、目标键 ≤1 条且非 unsupported），因此这里的任何失败都源自本次的值：canonical
+/// 文本无法无损表示的形态（数组元素含 `,` / `[` / `{` / `]` / `}` 等）不会落盘，
+/// 也不会把 frontmatter 写坏。
+fn verify_ext_roundtrip(
+    text: &str,
+    key: &str,
+    value: Option<&serde_json::Value>,
+) -> Result<(), CoreError> {
+    let parsed = parse_doc(text);
+    if parsed.frontmatter_error.is_some() {
+        return Err(CoreError::InvalidProperty);
+    }
+    let fm = crate::properties::parse(text, parsed.body_offset);
+    if fm.error.is_some() {
+        return Err(CoreError::InvalidProperty);
+    }
+    let own: Vec<_> = fm.entries.iter().filter(|e| e.key == key).collect();
+    if own.iter().any(|e| e.unsupported) || own.len() > 1 {
+        return Err(CoreError::InvalidProperty);
+    }
+    match value {
+        None if own.is_empty() => Ok(()),
+        Some(v) if own.len() == 1 && &own[0].value.json() == v => Ok(()),
+        _ => Err(CoreError::InvalidProperty),
+    }
 }
 
 /// 索引状态（v0.11.9 锁外）。索引不可用时回退全量扫描。
