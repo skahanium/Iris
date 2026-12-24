@@ -15,6 +15,9 @@ ts-rs.workspace = true
 # `asset_url` 命令在返回路径前只把该附件所在目录加入 scope（最小授权）。
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
+# M6-8F secure-storage 网关（ADR-0062）：OS keychain；只开 macOS Keychain 与
+# Windows Credential Manager，Linux 不作承诺（无后端即 KEYCHAIN_UNAVAILABLE，绝不文件兜底）。
+keyring = { version = "2.3", default-features = false, features = ["platform-macos", "platform-windows"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "registry"] }
 tracing-appender = "0.2.5"

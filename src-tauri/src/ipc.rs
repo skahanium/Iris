@@ -53,9 +53,18 @@ impl AppState {
     /// 测试注入：替换网络网关（不触真网络）。
     #[cfg(test)]
     pub fn with_net(net: Arc<iris_plugin_host::NetGateway>) -> Self {
+        Self::with_gateways(net, Arc::new(crate::secrets::Secrets::os()))
+    }
+
+    /// 测试注入：替换网络网关与 secure-storage 网关（不触真网络 / 真 keychain）。
+    #[cfg(test)]
+    pub fn with_gateways(
+        net: Arc<iris_plugin_host::NetGateway>,
+        secrets: Arc<crate::secrets::Secrets>,
+    ) -> Self {
         let session = Arc::new(Mutex::new(Session::new()));
         let runs = RunRegistry::default();
-        let host_api = Arc::new(KernelHostApi::with_net(session.clone(), net));
+        let host_api = Arc::new(KernelHostApi::with_gateways(session.clone(), net, secrets));
         let plugin_host = Arc::new(iris_plugin_host::PluginHost::new(host_api.clone()));
         Self {
             session,
@@ -103,6 +112,8 @@ pub struct KernelHostApi {
     /// M6-8F 网络网关（`iris-plugin-host`）：策略与 IO 全在插件宿主 crate 内，宿主只做
     /// 现场准入并传入 `NetContext`（能力与白名单都不可由插件伪造）。
     net: Arc<iris_plugin_host::NetGateway>,
+    /// M6-8F secure-storage 网关（宿主侧 OS keychain + 键名索引）。
+    secrets: Arc<crate::secrets::Secrets>,
     /// 与 `AppState::runs` 共享的长任务登记表：插件长任务同样可经 `command_cancel(runId)`
     /// 取消（`runId` 由宿主生成，随导出事件发出）。
     runs: RunRegistry,
@@ -129,10 +140,25 @@ impl KernelHostApi {
         }
     }
 
+    /// 测试注入：替换网络网关与 secure-storage 网关（不触真网络 / 真 keychain）。
+    #[cfg(test)]
+    pub fn with_gateways(
+        session: Arc<Mutex<Session>>,
+        net: Arc<iris_plugin_host::NetGateway>,
+        secrets: Arc<crate::secrets::Secrets>,
+    ) -> Self {
+        Self {
+            net,
+            secrets,
+            ..Self::with_runs(session, RunRegistry::default())
+        }
+    }
+
     fn with_runs(session: Arc<Mutex<Session>>, runs: RunRegistry) -> Self {
         Self {
             session,
             net: Arc::new(iris_plugin_host::NetGateway::new()),
+            secrets: Arc::new(crate::secrets::Secrets::os()),
             runs,
             inflight: std::sync::Mutex::new(std::collections::HashMap::new()),
             next_run: std::sync::atomic::AtomicU64::new(1),
@@ -218,6 +244,41 @@ impl KernelHostApi {
                 .unwrap_or(iris_plugin_host::DEFAULT_CALL_TIMEOUT),
         };
         self.net.call(&ctx, id, &request.params)
+    }
+
+    /// M6-8F：`secrets.*` 的现场准入 + 网关调用。锁内只取 vault 根；准入、vault 身份与
+    /// keychain IO 在锁外。密钥与 vault 写无关，**不**过只读闸门。
+    fn call_secrets(
+        &self,
+        request: &iris_plugin_host::HostRequest,
+    ) -> Result<Value, iris_plugin_host::HostCallError> {
+        let id = request.method.as_str();
+        let root = {
+            let session = iris_core::coord::lock_session(&self.session).map_err(host_error)?;
+            match session.vault() {
+                Ok(vault) => vault.root_string(),
+                Err(_) => {
+                    return Err(iris_plugin_host::HostCallError::denied(
+                        "plugin_disabled",
+                        format!("未打开 vault：{id}"),
+                        Some(serde_json::json!({ "command": id })),
+                    ));
+                }
+            }
+        };
+        let access = iris_core::plugin::admit_with_capability(
+            std::path::Path::new(&root),
+            &request.plugin_id,
+            iris_core::plugin::grants::app_data_dir(),
+            id,
+            iris_core::model::Capability::SecureStorage,
+        )
+        .map_err(host_error)?;
+        // vault 身份不可解析即 UNAVAILABLE（与授权 fail-closed 同口径，绝不猜）。
+        let vault_id = iris_core::plugin::grants::vault_id(std::path::Path::new(&root))
+            .map_err(|e| iris_plugin_host::HostCallError::new("UNAVAILABLE", e.to_string()))?;
+        self.secrets
+            .call(&vault_id, access.plugin_id(), id, &request.params)
     }
 
     fn dispatch(&self, request: &iris_plugin_host::HostRequest) -> Result<Value, CoreError> {
@@ -383,10 +444,13 @@ impl iris_plugin_host::HostApi for KernelHostApi {
         &self,
         request: iris_plugin_host::HostRequest,
     ) -> Result<Value, iris_plugin_host::HostCallError> {
-        // M6-8F 网络网关：固定方法面（`net.*`）不是公共命令，先于注册表分派；
-        // 准入在锁外完成，网络 IO 由插件宿主 crate 的网关执行。
+        // M6-8F 网关：固定方法面（`net.*` / `secrets.*`）不是公共命令，先于注册表分派；
+        // 准入在锁外完成，网络 IO 由插件宿主 crate 的网关执行，密钥由宿主 keychain 网关执行。
         if iris_plugin_host::net::is_method(&request.method) {
             return self.call_net(&request);
+        }
+        if crate::secrets::is_method(&request.method) {
+            return self.call_secrets(&request);
         }
         self.dispatch(&request).map_err(host_error)
     }
@@ -3084,6 +3148,366 @@ export async function invoke(method, params) {
         // 未知方法仍是 INVALID_COMMAND。
         let out = run("unknown", serde_json::json!({}));
         assert_eq!(out["code"], serde_json::json!("INVALID_COMMAND"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // —— M6-8F：secure-storage 网关（secrets.*）经同一 HostApi 分派 ——
+
+    const SECRETS_PLUGIN_ID: &str = "com.example.secretsplugin";
+    const SECRETS_PLUGIN_MANIFEST: &str = r#"{"id":"com.example.secretsplugin","apiVersion":1,"entry":"entry.js","permissions":["secure-storage"],"commands":[{"id":"com.example.secretsplugin.hello"}]}"#;
+
+    /// `read_only = true` 时用 `dialect: 999` 造只读 vault（密钥与 vault 写无关，仍应可用）。
+    fn secrets_plugin_fixture(root: &std::path::Path, read_only: bool) {
+        let yaml = if read_only {
+            format!("dialect: 999\nplugins:\n  enabled: [{SECRETS_PLUGIN_ID}]\n")
+        } else {
+            format!("plugins:\n  enabled: [{SECRETS_PLUGIN_ID}]\n")
+        };
+        std::fs::write(root.join("iris.yaml"), yaml).unwrap();
+        let dir = root.join("plugins").join(SECRETS_PLUGIN_ID);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("entry.js"),
+            "export function invoke(method, params) { return { method, params }; }\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("manifest.json"), SECRETS_PLUGIN_MANIFEST).unwrap();
+    }
+
+    /// 递归扫一遍目录树，断言任何文件都不含 `needle`（密钥值不得落文件）。
+    fn assert_no_secret_in_tree(root: &std::path::Path, needle: &str) {
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                    stack.push(path);
+                } else if let Ok(text) = std::fs::read_to_string(&path) {
+                    assert!(
+                        !text.contains(needle),
+                        "密钥值不得落文件：{}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+
+    fn secrets_store() -> (
+        Arc<crate::secrets::Secrets>,
+        Arc<crate::secrets::MemoryKeychain>,
+    ) {
+        let dir = std::env::temp_dir().join(format!(
+            "iris-ipc-secrets-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let keychain = Arc::new(crate::secrets::MemoryKeychain::new());
+        (
+            Arc::new(crate::secrets::Secrets::with_keychain(
+                dir,
+                keychain.clone(),
+            )),
+            keychain,
+        )
+    }
+
+    #[test]
+    fn kernel_host_api_serves_secrets_as_the_plugin() {
+        use iris_plugin_host::{HostApi, HostRequest};
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-secrets", 1);
+        secrets_plugin_fixture(&root, false);
+        let (store, keychain) = secrets_store();
+        let state = AppState::with_gateways(
+            stub_net_gateway(StubNetTransport::new(vec![])),
+            store.clone(),
+        );
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let api = KernelHostApi::with_gateways(
+            state.session.clone(),
+            stub_net_gateway(StubNetTransport::new(vec![])),
+            store.clone(),
+        );
+        let request = |method: &str, params: Value| HostRequest {
+            plugin_id: SECRETS_PLUGIN_ID.to_string(),
+            method: method.to_string(),
+            params,
+        };
+        let grant_store = iris_core::plugin::grants::GrantStore::new(app_data);
+
+        // 网关方法不进命令清单。
+        for d in commands::registry() {
+            assert!(!crate::secrets::is_method(&d.id));
+        }
+        assert!(
+            plugin_command_descriptors(&state)
+                .iter()
+                .all(|d| !crate::secrets::is_method(&d.id))
+        );
+
+        // 未授权：零副作用（keychain 一个条目都没有）。
+        let err = api
+            .call(request(
+                "secrets.set",
+                serde_json::json!({ "key": "token", "value": "s3cret" }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        assert_eq!(err.reason.as_deref(), Some("capability_not_granted"));
+        assert_eq!(err.details.as_ref().unwrap()["command"], "secrets.set");
+        assert_eq!(
+            err.details.as_ref().unwrap()["capabilities"],
+            serde_json::json!(["secure-storage"])
+        );
+        assert_eq!(keychain.len(), 0, "未授权不得写 keychain");
+
+        // 授权后：set / get / list / delete 往返。
+        grant_store
+            .grant(
+                &root,
+                SECRETS_PLUGIN_ID,
+                iris_core::model::Capability::SecureStorage,
+            )
+            .unwrap();
+        assert_eq!(
+            api.call(request(
+                "secrets.set",
+                serde_json::json!({ "key": "token", "value": "s3cret" })
+            ))
+            .unwrap(),
+            serde_json::json!({ "stored": true })
+        );
+        assert_eq!(
+            api.call(request(
+                "secrets.get",
+                serde_json::json!({ "key": "token" })
+            ))
+            .unwrap(),
+            serde_json::json!({ "value": "s3cret" })
+        );
+        assert_eq!(
+            api.call(request("secrets.list", serde_json::json!({})))
+                .unwrap(),
+            serde_json::json!({ "keys": ["token"] })
+        );
+        assert_eq!(keychain.len(), 1);
+        // 值不落 vault、不落 `.iris`、不落任何文件：全库扫一遍不得出现密钥值。
+        assert_no_secret_in_tree(&root, "s3cret");
+
+        // 错误码。
+        assert_eq!(
+            api.call(request(
+                "secrets.get",
+                serde_json::json!({ "key": "missing" })
+            ))
+            .unwrap_err()
+            .code,
+            "SECRET_NOT_FOUND"
+        );
+        assert_eq!(
+            api.call(request(
+                "secrets.get",
+                serde_json::json!({ "key": "../escape" })
+            ))
+            .unwrap_err()
+            .code,
+            "SECRET_INVALID_KEY"
+        );
+        assert_eq!(
+            api.call(request("secrets.set", serde_json::json!({ "key": "k" })))
+                .unwrap_err()
+                .code,
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            api.call(request(
+                "secrets.set",
+                serde_json::json!({ "key": "k", "value": "x".repeat(crate::secrets::MAX_VALUE_BYTES + 1) })
+            ))
+            .unwrap_err()
+            .code,
+            "SECRET_TOO_LARGE"
+        );
+        assert_eq!(
+            api.call(request("secrets.write", serde_json::json!({})))
+                .unwrap_err()
+                .code,
+            "INVALID_COMMAND"
+        );
+
+        // 删除后 keychain 清空。
+        assert_eq!(
+            api.call(request(
+                "secrets.delete",
+                serde_json::json!({ "key": "token" })
+            ))
+            .unwrap(),
+            serde_json::json!({ "deleted": true })
+        );
+        assert_eq!(keychain.len(), 0);
+
+        // vault 隔离：另一个 vault 读不到。
+        api.call(request(
+            "secrets.set",
+            serde_json::json!({ "key": "token", "value": "vault-a" }),
+        ))
+        .unwrap();
+        let other_root = temp_docs_vault("plugin-secrets-other", 1);
+        secrets_plugin_fixture(&other_root, false);
+        let other_state = AppState::with_gateways(
+            stub_net_gateway(StubNetTransport::new(vec![])),
+            store.clone(),
+        );
+        execute_request(&other_state, open_vault_request(&other_root)).unwrap();
+        grant_store
+            .grant(
+                &other_root,
+                SECRETS_PLUGIN_ID,
+                iris_core::model::Capability::SecureStorage,
+            )
+            .unwrap();
+        let other_api = KernelHostApi::with_gateways(
+            other_state.session.clone(),
+            stub_net_gateway(StubNetTransport::new(vec![])),
+            store.clone(),
+        );
+        assert_eq!(
+            other_api
+                .call(HostRequest {
+                    plugin_id: SECRETS_PLUGIN_ID.to_string(),
+                    method: "secrets.get".to_string(),
+                    params: serde_json::json!({ "key": "token" }),
+                })
+                .unwrap_err()
+                .code,
+            "SECRET_NOT_FOUND",
+            "跨 vault 不得读到另一个 vault 的密钥"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&other_root);
+    }
+
+    #[test]
+    fn secrets_work_on_a_read_only_vault() {
+        use iris_plugin_host::{HostApi, HostRequest};
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-secrets-readonly", 1);
+        secrets_plugin_fixture(&root, true);
+        let (store, keychain) = secrets_store();
+        let state = AppState::with_gateways(
+            stub_net_gateway(StubNetTransport::new(vec![])),
+            store.clone(),
+        );
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        assert!(
+            state.session.lock().unwrap().ensure_writable().is_err(),
+            "夹具应是只读 vault"
+        );
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(
+                &root,
+                SECRETS_PLUGIN_ID,
+                iris_core::model::Capability::SecureStorage,
+            )
+            .unwrap();
+        let api = KernelHostApi::with_gateways(
+            state.session.clone(),
+            stub_net_gateway(StubNetTransport::new(vec![])),
+            store,
+        );
+        let request = |method: &str, params: Value| HostRequest {
+            plugin_id: SECRETS_PLUGIN_ID.to_string(),
+            method: method.to_string(),
+            params,
+        };
+        assert_eq!(
+            api.call(request(
+                "secrets.set",
+                serde_json::json!({ "key": "token", "value": "v" })
+            ))
+            .unwrap(),
+            serde_json::json!({ "stored": true })
+        );
+        assert_eq!(
+            api.call(request(
+                "secrets.get",
+                serde_json::json!({ "key": "token" })
+            ))
+            .unwrap(),
+            serde_json::json!({ "value": "v" })
+        );
+        assert_eq!(keychain.len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_javascript_reaches_the_secrets_gateway_through_iris_call() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-secrets-js", 1);
+        secrets_plugin_fixture(&root, false);
+        std::fs::write(
+            root.join("plugins").join(SECRETS_PLUGIN_ID).join("entry.js"),
+            r#"
+async function attempt(method, params) {
+  try { return { ok: true, value: await iris.call(method, params) }; }
+  catch (e) { return { ok: false, code: e.code, reason: e.reason ?? null, details: e.details ?? null }; }
+}
+export async function invoke(method, params) {
+  switch (method) {
+    case "set": return attempt("secrets.set", { key: params.key, value: params.value });
+    case "get": return attempt("secrets.get", { key: params.key });
+    case "list": return attempt("secrets.list", {});
+    default: return { method, params };
+  }
+}
+"#,
+        )
+        .unwrap();
+        let (store, keychain) = secrets_store();
+        let state = AppState::with_gateways(stub_net_gateway(StubNetTransport::new(vec![])), store);
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        assert!(state.plugin_host().is_active(SECRETS_PLUGIN_ID));
+        let run = |method: &str, params: Value| {
+            state
+                .plugin_host()
+                .invoke(SECRETS_PLUGIN_ID, method, params)
+                .expect("插件 JS 应正常返回")
+        };
+
+        // 未授权：结构化拒绝，keychain 零条目。
+        let out = run(
+            "set",
+            serde_json::json!({ "key": "token", "value": "s3cret" }),
+        );
+        assert_eq!(out["ok"], serde_json::json!(false));
+        assert_eq!(out["code"], serde_json::json!("PLUGIN_ACCESS_DENIED"));
+        assert_eq!(out["reason"], serde_json::json!("capability_not_granted"));
+        assert_eq!(out["details"]["command"], serde_json::json!("secrets.set"));
+        assert_eq!(keychain.len(), 0);
+
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(
+                &root,
+                SECRETS_PLUGIN_ID,
+                iris_core::model::Capability::SecureStorage,
+            )
+            .unwrap();
+        let out = run(
+            "set",
+            serde_json::json!({ "key": "token", "value": "s3cret" }),
+        );
+        assert_eq!(out["value"]["stored"], serde_json::json!(true));
+        let out = run("get", serde_json::json!({ "key": "token" }));
+        assert_eq!(out["value"]["value"], serde_json::json!("s3cret"));
+        let out = run("list", serde_json::json!({}));
+        assert_eq!(out["value"]["keys"], serde_json::json!(["token"]));
+        let out = run("get", serde_json::json!({ "key": "missing" }));
+        assert_eq!(out["code"], serde_json::json!("SECRET_NOT_FOUND"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

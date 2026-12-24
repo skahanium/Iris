@@ -2,6 +2,7 @@
 
 mod audit;
 mod ipc;
+mod secrets;
 
 fn main() {
     if std::env::var("IRIS_SAFE_MODE").is_ok_and(|v| v == "1")
