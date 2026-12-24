@@ -62,18 +62,34 @@ pub enum Capability {
 pub struct PluginAccess {
     plugin_id: String,
     capabilities: BTreeSet<Capability>,
+    /// manifest `networkAllow`（M6-8F）：`network` 能力的域名上限，已去重；
+    /// 空 = 没有任何可访问域名（fail-closed）。由 `plugin::admit` 从已准入的 manifest 带入，
+    /// 不得由宿主或插件伪造。
+    network_allow: Vec<String>,
 }
 
 impl PluginAccess {
-    /// 唯一的公开构造途径是 `crate::plugin::admit`（现场计算
-    /// `effective = manifest ∩ grant ∩ enabled`）；能力集合不得由宿主或插件伪造。
+    /// 测试便捷构造：白名单为空。生产途径只有 `crate::plugin::admit`（现场计算
+    /// `effective = manifest ∩ grant ∩ enabled` 并带入 manifest 的 `networkAllow`），
+    /// 能力集合与域名上限都不得由宿主或插件伪造。
+    #[cfg(test)]
     pub(crate) fn from_admitted(
         plugin_id: impl Into<String>,
         capabilities: impl IntoIterator<Item = Capability>,
     ) -> Self {
+        Self::from_admitted_with_network(plugin_id, capabilities, Vec::new())
+    }
+
+    /// 生产构造：带上 manifest 声明的域名上限（M6-8F）。
+    pub(crate) fn from_admitted_with_network(
+        plugin_id: impl Into<String>,
+        capabilities: impl IntoIterator<Item = Capability>,
+        network_allow: Vec<String>,
+    ) -> Self {
         Self {
             plugin_id: plugin_id.into(),
             capabilities: capabilities.into_iter().collect(),
+            network_allow,
         }
     }
 
@@ -83,6 +99,11 @@ impl PluginAccess {
 
     pub fn has(&self, capability: Capability) -> bool {
         self.capabilities.contains(&capability)
+    }
+
+    /// `network` 能力的域名上限（精确主机名，已去重）；空表示无任何可访问域名。
+    pub fn network_allow(&self) -> &[String] {
+        &self.network_allow
     }
 }
 

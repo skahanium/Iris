@@ -230,9 +230,10 @@ pub fn admit(
     };
     let granted = grants::GrantStore::new(dir).granted(vault_root, plugin_id);
     let effective = effective(&manifest.permissions, &granted, true);
-    Ok(PluginAccess::from_admitted(
+    Ok(PluginAccess::from_admitted_with_network(
         plugin_id.to_string(),
         effective,
+        manifest.network_allow.clone(),
     ))
 }
 
@@ -262,5 +263,64 @@ mod tests {
     #[test]
     fn host_slots_start_with_statusbar() {
         assert_eq!(HOST_SLOTS.first(), Some(&"statusbar"));
+    }
+
+    /// M6-8F：`admit` 把已准入 manifest 的 `networkAllow` 带进 `PluginAccess`；
+    /// 未声明时为空（网关侧 fail-closed）。
+    #[test]
+    fn admit_carries_the_declared_network_allowlist() {
+        use std::fs;
+        let id = "com.example.alpha";
+        let root = std::env::temp_dir().join(format!(
+            "iris-admit-network-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dir = root.join(PLUGIN_DIR).join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("entry.js"), "// noop\n").unwrap();
+        fs::write(
+            dir.join(manifest::MANIFEST_FILE),
+            format!(
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["network"],"networkAllow":["api.example.com"]}}"#
+            ),
+        )
+        .unwrap();
+        // `plugins.enabled` 启用 + 授权 `network`。
+        fs::write(
+            root.join("iris.yaml"),
+            format!("plugins:\n  enabled: [{id}]\n"),
+        )
+        .unwrap();
+        let grants_dir = root.join("grants");
+        fs::create_dir_all(&grants_dir).unwrap();
+        grants::GrantStore::new(&grants_dir)
+            .grant(&root, id, Capability::Network)
+            .unwrap();
+
+        let access = admit(&root, id, Some(&grants_dir)).unwrap();
+        assert!(access.has(Capability::Network));
+        assert_eq!(access.network_allow(), ["api.example.com".to_string()]);
+        assert_eq!(access.plugin_id(), id);
+
+        // 未声明白名单的插件：能力可授权，但白名单为空。
+        fs::write(
+            dir.join(manifest::MANIFEST_FILE),
+            format!(
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["network"]}}"#
+            ),
+        )
+        .unwrap();
+        let access = admit(&root, id, Some(&grants_dir)).unwrap();
+        assert!(access.has(Capability::Network));
+        assert!(access.network_allow().is_empty());
+
+        // 旧构造途径（无白名单）保持空列表。
+        let blank = PluginAccess::from_admitted(id, [Capability::Network]);
+        assert!(blank.network_allow().is_empty());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

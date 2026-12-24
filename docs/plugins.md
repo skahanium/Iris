@@ -18,11 +18,12 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 ## 1. 身份与 manifest
 
 - 插件位于 vault 内 `plugins/<id>/`，清单文件固定为 `plugins/<id>/manifest.json`（UTF-8 JSON 对象）。反例：把清单放在 vault 外、放在 `.iris/` 下，或用 `plugin.json` / `manifest.yaml` 之类的别的名字。
-- manifest 字段（wire 名固定，大小写敏感）：`id`（字符串）、`apiVersion`（整数）、`entry`（字符串）、`permissions`（字符串数组）、`commands` / `renderers` / `slots` / `events`（声明数组，缺省为空数组）。**未知字段一律拒绝**。反例：manifest 带 `version` / `author` / `enabled` 等未登记字段仍被加载。
+- manifest 字段（wire 名固定，大小写敏感）：`id`（字符串）、`apiVersion`（整数）、`entry`（字符串）、`permissions`（字符串数组）、`networkAllow`（字符串数组，缺省为空数组）、`commands` / `renderers` / `slots` / `events`（声明数组，缺省为空数组）。**未知字段一律拒绝**。反例：manifest 带 `version` / `author` / `enabled` 等未登记字段仍被加载。
 - `id` 是反向域名，且**必须满足命令 ID 前缀规则**（`crates/iris-core/src/commands.rs::is_valid_command_id`：首段全小写字母加数字，后续段以小写字母开头且仅含字母数字）。反例：`com.my-plugin.x`、`com.Example.plugin`、`my_plugin` 通过校验——它们无法作为 `<pluginId>.<命令>` 注册进命令表。
 - `apiVersion` 恒为 `1`；其他值整插件拒绝。反例：`apiVersion: 2` 的插件被加载。
 - `entry` 是相对 `plugins/<id>/` 的路径：不得逃逸出该目录、不得是符号链接、必须存在。扩展名约定为 `.js` / `.mjs`（M6-8C 加载）。反例：`entry: "../../../etc/passwd"` 或指向不存在的文件仍通过校验。
 - `permissions` 的取值必须与内核 `Capability` 的 wire 名**逐字一致**：`fs-read` / `fs-write` / `network` / `ui:slot` / `editor:decorate` / `secure-storage`。未知取值整插件拒绝。反例：manifest 写 `fs_read` 或 `fs:read` 被当作 `fs-read` 接受。
+- `networkAllow` 是 `network` 能力的**域名上限**：每项是精确主机名（小写 ASCII；标签 1–63 字符 `[a-z0-9-]`、不以 `-` 开头或结尾；总长 ≤253；允许 `xn--` punycode 标签），**不得**是 IP 字面量、不得含端口 / 路径 / scheme / userinfo / 通配符 `*`；重复项去重。`networkAllow` 非空但 `permissions` 不含 `network` → 整插件拒绝；`permissions` 含 `network` 而 `networkAllow` 为空 → 能力可被授权但**没有任何可访问域名**（fail-closed，等于没有网络）。反例：`*.example.com`、`https://api.example.com/v1`、`API.Example.com` 或 `192.0.2.1` 通过校验。
 - 声明项的贡献 ID 一律落在 `<pluginId>.` 之下：`commands[].id`、`renderers[].id`、`slots[].contributionId`（以及任何其他贡献 ID）。反例：插件声明 `commands[].id = "export"`（无前缀）被注册。
 - `events` 声明的是**订阅**内核已有事件（事件名与 [commands.md](commands.md) 事件表逐字一致，不带前缀）；插件**不贡献**新事件名。反例：manifest 订阅一个内核不存在的事件名，或声明要自己发一个新事件。
 - **原子准入**：一个插件的任一校验失败 → 整插件拒绝，不留半加载状态（部分命令已注册、部分渲染器已准入）。反例：manifest 的 `renderers` 合法但 `entry` 缺失，宿主仍加载了它的命令。
@@ -61,14 +62,20 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 | `data.read` / `cache.read` | `path` | `{text, hash}` | `fs-read` |
 | `data.write` / `cache.write` | `path`, `text`, `expectedHash?` | `{hash}` | `fs-write` |
 | `data.delete` / `cache.delete` | `path`, `expectedHash` | `{deleted: true}` | `fs-write` |
+| `net.fetch` | `url`, `method?`（缺省 `GET`）, `headers?`（`[{name, value}]`）, `body?` | `{status, headers: [{name, value}], body, finalUrl, redirects}` | `network` |
+| `secrets.get` | `key` | `{value}` | `secure-storage` |
+| `secrets.set` | `key`, `value` | `{stored: true}` | `secure-storage` |
+| `secrets.delete` | `key` | `{deleted: true}` | `secure-storage` |
+| `secrets.list` | — | `{keys: string[]}`（**只含键名**） | `secure-storage` |
 
 - **路径口径**：`fs.*` / `ext.*` 的路径是 vault 相对路径；`data.*` 相对 `plugins/<id>/data/`，`cache.*` 相对 `.iris/plugins/<id>/`——插件**不复述也不得寻址**别的插件（参数里的 `..`、绝对路径、空段、dot 中间目录、Windows 保留名与非法字符一律 `INVALID_PATH`）。反例：`data.read` 传 `../other/data/x` 读到另一个插件的数据。
 - **文档范围**：`fs.read` 只接受扫描口径可见的文档——小写 `.md`、非顶层 `plugins/`、中间目录不以 `.` 开头且不是 `node_modules`、文件名不是 `._*` / `.DS_Store`；`fs.read` 的 `text` 与 `ext.get` 读到的文本沿用 `vault::read_doc` 口径（去 BOM、行尾归一为 LF），`hash` 始终是磁盘原始字节的 blake3（可直接作为 `expectedHash`）。`data` / `cache` 的字节**原样**存取（UTF-8，不做 BOM 与行尾归一）。反例：`fs.read` 读到一个 `.txt` 或顶层 `plugins/` 下的文件。
 - **ext 值**：`ext.<pluginId>` 只收字符串、数、布尔、字符串数组；对象 / 嵌套数组 / `null` 一律 `INVALID_PROPERTY`（删除走 `ext.remove`）；坏 frontmatter、目标键重复出现或目标键 unsupported 一律 `INVALID_FRONTMATTER`（读与写同一套拒绝口径）。候选文本落盘前必须按 `ext.get` 的同一套解析**无损读回**——值无法原样读回（数组元素含 `,` / `[` / `{` / `]` / `}` 等 canonical flow 列表无法无损表示的形态）即 `INVALID_PROPERTY` 且不写盘。写只改自己的键，其余字节（含 BOM、行尾、其他 frontmatter 键）保持不变；文本不变则不写盘且 `written: false`。反例：`ext.set` 把别的插件的键一起重排或改成 `null`；或写入 `["a, b"]` 后 `ext.get` 读回 `["a", "b"]`，甚至把 frontmatter 写成解析错误。
 - **写前提**：`ext.set` / `ext.remove` / `data.delete` / `cache.delete` 必须带 `expectedHash`；`data.write` / `cache.write` 省略 `expectedHash` 表示 must-not-exist（目标已存在 → `DOC_EXISTS`），给出则必须与当前磁盘原始字节的 blake3 一致（不符或目标消失 → `WRITE_CONFLICT`，`details.currentHash` 为当前 hash 或 `null`）。删除不存在的 data/cache 文件 → `NOT_FOUND`。反例：省略 `expectedHash` 的写覆盖了用户刚改的内容。
 - **落盘与错误**：data / cache 的写走既有原子写（临时文件 + fsync + 提交前复检 + 失败清理），按需逐段建父目录且根 / 任一段 / 目标都不得是符号链接、目标必须是普通文件；data / cache 的写不触发索引、事件与 `after_write`（不进扫描、索引、搜索、链接）。错误映射：参数缺 / 错 → `INVALID_PARAMS`；越界 / 符号链接 / 非普通 / dot / 保留名 → `INVALID_PATH`；vault 文档不存在 → `DOC_NOT_FOUND`；data / cache 不存在 → `NOT_FOUND`；非 UTF-8 → `UNSUPPORTED_ENCODING`；条件不符 → `WRITE_CONFLICT`；只读 vault 下写 → `READ_ONLY`。反例：缓存写触发索引写入或留下半截临时文件。
-- **network**：单一 HTTPS 网关，按 manifest 的域名白名单放行；重定向**逐跳复检**；阻断 localhost、私网、link-local 与 DNS rebinding；不走环境代理；大小 / 时间 / 次数有上限。反例：白名单域 302 到 `http://127.0.0.1` 后被放行。
-- **secure-storage**：走 OS keychain，按 vault + plugin 隔离，**无文件回退**；卸载或停用某个插件不得清理其他插件的密钥。反例：密钥明文落进 `.iris/plugins/<id>/`，或卸载插件时清空整个 keychain 条目。
+- **网关错误码**：`net.*` / `secrets.*` 的错误经 `HostCallError` 回传，`reason` 只在准入拒绝时非空（§2 词表不变），其余用 `code` + `details`：network 为 `NETWORK_DENIED`（`details.reason` ∈ `host_not_allowed` / `scheme_not_https` / `port_not_allowed` / `address_blocked` / `redirect_denied` / `too_many_redirects` / `invalid_url`）、`NETWORK_TIMEOUT`、`NETWORK_TOO_LARGE`、`NETWORK_ERROR`（DNS / TLS / 传输）、`RATE_LIMITED`；secure-storage 为 `SECRET_NOT_FOUND`、`SECRET_TOO_LARGE`、`SECRET_INVALID_KEY`、`SECRET_LIMIT_REACHED`、`KEYCHAIN_UNAVAILABLE`；两者共用 `INVALID_PARAMS`、`UNAVAILABLE`、`CANCELLED`、`UNSUPPORTED_ENCODING`。反例：把「域名不在白名单」塞进 `PLUGIN_ACCESS_DENIED` 的 `reason`，让插件分不清「没授权」与「授权了但域名不允许」。
+- **network（`net.fetch`）**：单一 HTTPS 网关，只放行 manifest `networkAllow` 里的**精确主机名**（请求 host 小写化并去掉末尾 `.` 后逐字相等，不支持子域通配）；仅 `https://`、仅端口 443（显式 `:443` 允许）、仅 HTTP/1.1；**不读环境代理**、无压缩、无 cookie jar；证书按 OS 信任库校验且不提供跳过开关。方法固定为 `GET` / `POST` / `PUT` / `PATCH` / `DELETE` / `HEAD`（`GET` / `HEAD` 带 `body` → `INVALID_PARAMS`）；请求头禁 `host` / `content-length` / `transfer-encoding` / `connection` / `upgrade` / `te` / `trailer` / 任何 `proxy-*`，其余允许。上限：URL ≤2048 B、请求体 ≤1 MiB、响应体 ≤8 MiB、请求头 ≤32 个（单值 ≤8 KiB、总 ≤32 KiB）、响应头 ≤64 个（总 ≤64 KiB）、连接 ≤5 s、总 ≤15 s（且不超过运行时期限）、重定向 ≤5 跳、每插件并发 ≤4、令牌桶 60 次/分钟（突发 10）。DNS 由网关**解析一次**并校验**全部**返回地址，通过后把已校验地址**钉住**给连接（SNI / `Host` 仍用原主机名）以阻断 rebinding；地址策略拒绝 IPv4 `0.0.0.0/8`、`127/8`、`10/8`、`172.16/12`、`192.168/16`、`169.254/16`（含 `169.254.169.254`）、`100.64/10`、`192.0.0/24`、`192.0.2/24`、`198.18/15`、`198.51.100/24`、`203.0.113/24`、`224/4`、`240/4`、`255.255.255.255`，以及 IPv6 `::/128`、`::1/128`、`fc00::/7`、`fe80::/10`、`ff00::/8`、`2001:db8::/32` 与按内嵌 IPv4 判定的 `::ffff:0:0/96`、`::/96`、`2002::/16`、`64:ff9b::/96`、`2001::/32`（任一地址不通过即整体拒绝）。重定向由网关**跟随并逐跳复检**（每跳重做 scheme / 端口 / 白名单 / DNS + 地址策略，不允许降级到 http、不允许跳出白名单；无 `Location` 或非 3xx 原样返回；`Location` 畸形即拒）。响应体必须严格 UTF-8（非 UTF-8 → `UNSUPPORTED_ENCODING`）；超限即 `NETWORK_TOO_LARGE`，不返回半截。审计只记插件 ID + host + 拒绝原因 + 状态码，绝不记 URL 查询串、请求 / 响应体。反例：白名单域 302 到 `http://127.0.0.1` 后被放行；或先解析到公网 IP、连接时换成 `169.254.169.254`。
+- **secure-storage（`secrets.*`）**：值只存 OS keychain（macOS Keychain / Windows Credential Manager；Linux 不作承诺）；service = `iris.vault.<vault 身份>`（canonical vault root 的 blake3 摘要，与授权同一身份口径）、account = `<pluginId>/<key>` → **按 vault + plugin 隔离**，插件不复述也不得寻址他人。**无文件回退**：值永不落文件，keychain 不可用 / 被拒即 `KEYCHAIN_UNAVAILABLE`；宿主 app data 只允许存**键名索引**（vault 身份 → pluginId → 键名，**不含值**），用于 `secrets.list` 与卸载清理，索引缺失 / 损坏时 `list` 返回空、清理跳过并告警。键 1–128 B、字符集 `[A-Za-z0-9._-]`、不以 `.` 开头；值非空 UTF-8 ≤64 KiB（空串 → `INVALID_PARAMS`，删除走 `secrets.delete`）；每插件键数 ≤256。**停用不清密钥**；卸载清理是宿主函数（`purge_plugin` / `purge_vault`），只删该插件 / 该 vault 的条目，**不得**触及他人。`secrets.*` 不要求 vault 可写（密钥与 vault 写无关）；vault 身份不可解析 → `UNAVAILABLE`。反例：密钥明文落进 `.iris/plugins/<id>/`；或卸载插件时清空整个 keychain 条目。
 - 网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内；`iris-core` 保持零网络。反例：内核直接依赖 HTTP 客户端。
 
 ## 4. 数据位置
@@ -116,7 +123,7 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 ## 9. 边界与门禁口径
 
 - `iris-core` 保持零网络、零 JS 运行时；插件宿主是独立 crate `iris-plugin-host`，**`iris-core` 不得依赖它**；宿主（`src-tauri`）对它的依赖在运行时落地时引入。反例：内核 `Cargo.toml` 出现 `rquickjs` 或网络客户端。
-- 网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内；`xtask boundaries` 的 R5 manifest 扫描覆盖 `crates/*/Cargo.toml` 全部成员，**具名豁免口径由 [ADR-0059](decisions.md) 记录、由 M6-8F 随依赖落地**，`iris-core`、`src-tauri` 与外壳仍全检。
+- 网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内；`xtask boundaries` 的 R5 manifest 扫描覆盖 `crates/*/Cargo.toml` 全部成员，**具名豁免口径由 [ADR-0059](decisions.md) 记录、豁免清单由 [ADR-0062](decisions.md) 随依赖落地**（只覆盖 `crates/iris-plugin-host/Cargo.toml`），`iris-core`、`src-tauri` 与外壳仍全检（含源码符号扫描）。
 - 插件宿主不得引入 `.iris` 路径字面量（R9 白名单只覆盖内核三个写入面）。
 - 插件条款不新增门禁规则；既有门禁的登记与范围修订（如 R4 / R9 白名单、R5 具名豁免）不算新增规则。
 

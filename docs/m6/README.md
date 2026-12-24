@@ -62,7 +62,7 @@ review_when: M6 整体收口时（各阶段与子阶段验收通过并写入结�
 | M6-8C | QuickJS 运行时与异步桥（已完成） | `branch-v0.13.3` | 不变 | — | M6-8B | 已收口删除 | 3（已用） |
 | M6-8D | 插件命令、公共命令开放与写入 Actor（已完成） | `branch-v0.13.3` | 不变（08a 已落） | — | M6-8C | 已收口删除 | 2（已用） |
 | M6-8E | 文件网关与数据位置（已完成） | `branch-v0.13.3` | plugins.md §3 方法面 / §4 / §10、spec-history v0.52、ADR-0061 | — | M6-8D | 已收口删除 | 3（已用） |
-| M6-8F | 网络与 secure-storage 网关 | `branch-v0.13.3` | 不变 | — | M6-8E | `08f-network-keychain.md` | 2 |
+| M6-8F | 网络与 secure-storage 网关 | `branch-v0.13.3` | plugins.md §1 `networkAllow` / §3 方法面与网关错误码 / §9、spec-history v0.52、ADR-0062 | — | M6-8E | `08f-network-keychain.md` | 3 |
 | M6-8G | 声明式 UI 与事件 | `branch-v0.13.3` | 不变 | — | M6-8F | `08g-ui-events.md` | 3 |
 | M6-8H | 设置页、安全模式、端到端验收与收口 | `branch-v0.13.3` | 不变（08a 已落）；收口记录：README §3/§8、roadmap §1.3 | — | M6-8G | `08h-settings-e2e.md` | 3 |
 | M6-9 | 性能与规模测量 | `branch-v0.13.4` · 补丁 | 不变 | G0、G25、C41、C45 | M6-1 | `09-perf.md` | 5 |

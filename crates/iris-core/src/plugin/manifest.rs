@@ -94,6 +94,9 @@ pub struct PluginManifest {
     pub api_version: u32,
     pub entry: String,
     pub permissions: BTreeSet<Capability>,
+    /// `network` 能力的域名上限（M6-8F，plugins.md §1）：精确主机名，已去重；
+    /// 为空表示即使授权了 `network` 也没有任何可访问域名（fail-closed）。
+    pub network_allow: Vec<String>,
     pub commands: Vec<String>,
     pub renderers: Vec<RendererDecl>,
     pub slots: Vec<SlotDecl>,
@@ -143,6 +146,9 @@ struct RawManifest {
     entry: String,
     #[serde(default)]
     permissions: Vec<String>,
+    /// M6-8F：精确域名上限（缺省空数组）。
+    #[serde(default, rename = "networkAllow")]
+    network_allow: Vec<String>,
     #[serde(default)]
     commands: Vec<RawCommand>,
     #[serde(default)]
@@ -204,6 +210,8 @@ pub fn load_manifest(plugin_dir: &Path, dir_name: &str) -> Result<PluginManifest
     for p in &raw.permissions {
         permissions.insert(parse_capability(p)?);
     }
+
+    let network_allow = validate_network_allow(&raw.network_allow, &permissions)?;
 
     let prefix = format!("{}.", raw.id);
     let mut commands = Vec::new();
@@ -347,11 +355,76 @@ pub fn load_manifest(plugin_dir: &Path, dir_name: &str) -> Result<PluginManifest
         api_version: API_VERSION,
         entry: raw.entry,
         permissions,
+        network_allow,
         commands,
         renderers,
         slots,
         events,
     })
+}
+
+/// 校验 `networkAllow`（M6-8F，plugins.md §1）：每项是**精确主机名**，非空时 `permissions`
+/// 必须含 `network`；重复项去重。非法即整插件拒绝（原子准入）。
+fn validate_network_allow(
+    raw: &[String],
+    permissions: &BTreeSet<Capability>,
+) -> Result<Vec<String>, ManifestError> {
+    let mut out: Vec<String> = Vec::with_capacity(raw.len());
+    for host in raw {
+        validate_network_host(host).map_err(|detail| ManifestError::InvalidDeclaration {
+            kind: "networkAllow",
+            detail,
+        })?;
+        if !out.iter().any(|h| h == host) {
+            out.push(host.clone());
+        }
+    }
+    if !out.is_empty() && !permissions.contains(&Capability::Network) {
+        return Err(ManifestError::InvalidDeclaration {
+            kind: "networkAllow",
+            detail: "声明了域名白名单但 permissions 未含 `network`".to_string(),
+        });
+    }
+    Ok(out)
+}
+
+/// 单条白名单主机名校验：小写 ASCII、标签 1–63 字符 `[a-z0-9-]`（不以 `-` 开头 / 结尾）、
+/// 总长 ≤253、允许 `xn--` punycode 标签；不得是 IP 字面量（末段全数字即拒）、不得含端口 /
+/// 路径 / scheme / userinfo / 通配符（字符集已排除）。
+fn validate_network_host(host: &str) -> Result<(), String> {
+    if host.is_empty() {
+        return Err("空主机名".to_string());
+    }
+    if host.len() > 253 {
+        return Err(format!("主机名超过 253 字节：`{host}`"));
+    }
+    if !host
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.')
+    {
+        return Err(format!(
+            "主机名只能是小写 ASCII 字母、数字、`-` 与 `.`（不得含端口 / 路径 / scheme / 通配符 / 大写）：`{host}`"
+        ));
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    for label in &labels {
+        if label.is_empty() || label.len() > 63 {
+            return Err(format!("标签为空或超过 63 字节：`{host}`"));
+        }
+        if label.starts_with('-') || label.ends_with('-') {
+            return Err(format!("标签不得以 `-` 开头或结尾：`{host}`"));
+        }
+    }
+    // 末段全数字 = IPv4 字面量或数字 TLD（RFC 1123 不允许），一律拒绝。
+    if labels
+        .last()
+        .is_some_and(|tld| tld.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(format!(
+            "末段不得全为数字（IP 字面量 / 数字 TLD）：`{host}`"
+        ));
+    }
+    Ok(())
 }
 
 /// 列出 `plugins/` 下的候选插件目录名（升序；不存在的目录返回空）。
@@ -819,6 +892,122 @@ mod tests {
         assert!(discover(&root).is_empty(), "符号链接目录不得被发现");
         assert!(admit_all(&root).admitted.is_empty());
         let _ = fs::remove_dir_all(&outside);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-8F：`networkAllow` 的形态矩阵与「能力 ∧ 白名单」双闸。
+    #[test]
+    fn network_allow_accepts_exact_hosts_and_rejects_everything_else() {
+        let id = "com.example.alpha";
+        // 合法：精确主机名（含 punycode 标签）、去重。
+        let root = vault_with_plugin(
+            id,
+            &format!(
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["network"],"networkAllow":["api.example.com","xn--fiqs8s.example.com","api.example.com"]}}"#
+            ),
+        );
+        let admission = admit_all(&root);
+        assert_eq!(admission.admitted.len(), 1, "{:?}", admission.refused);
+        assert_eq!(
+            admission.admitted[0].network_allow,
+            vec![
+                "api.example.com".to_string(),
+                "xn--fiqs8s.example.com".to_string()
+            ],
+            "重复项去重且保持声明序"
+        );
+        let _ = fs::remove_dir_all(&root);
+
+        // 非法形态：整插件拒绝。
+        for bad in [
+            "*.example.com",
+            "API.Example.com",
+            "https://api.example.com",
+            "api.example.com/v1",
+            "api.example.com:443",
+            "user@api.example.com",
+            "192.0.2.1",
+            "1.2.3.4",
+            "example.com.",
+            ".example.com",
+            "api..example.com",
+            "-api.example.com",
+            "api-.example.com",
+            "api.example.123",
+            "",
+            "exa mple.com",
+        ] {
+            let root = vault_with_plugin(
+                id,
+                &format!(
+                    r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["network"],"networkAllow":["{bad}"]}}"#
+                ),
+            );
+            let admission = admit_all(&root);
+            assert!(
+                admission.admitted.is_empty(),
+                "{bad} 应被拒绝：{:?}",
+                admission.admitted
+            );
+            assert!(
+                admission.refused[0].reason.contains("networkAllow"),
+                "{bad}：{}",
+                admission.refused[0].reason
+            );
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        // 超长标签 / 超长主机名。
+        for bad in [
+            format!("{}.example.com", "a".repeat(64)),
+            format!("{}.com", "a".repeat(250)),
+        ] {
+            let root = vault_with_plugin(
+                id,
+                &format!(
+                    r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["network"],"networkAllow":["{bad}"]}}"#
+                ),
+            );
+            assert!(admit_all(&root).admitted.is_empty(), "{bad}");
+            let _ = fs::remove_dir_all(&root);
+        }
+    }
+
+    #[test]
+    fn network_allow_requires_the_network_permission_and_defaults_to_empty() {
+        let id = "com.example.alpha";
+        // 非空但未声明 `network` 权限 → 整插件拒绝。
+        let root = vault_with_plugin(
+            id,
+            &format!(
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["fs-read"],"networkAllow":["api.example.com"]}}"#
+            ),
+        );
+        let admission = admit_all(&root);
+        assert!(admission.admitted.is_empty());
+        assert!(admission.refused[0].reason.contains("networkAllow"));
+        let _ = fs::remove_dir_all(&root);
+
+        // 声明了 `network` 但没有白名单 → 准入通过、白名单为空（网关侧 fail-closed）。
+        let root = vault_with_plugin(
+            id,
+            &format!(
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["network"]}}"#
+            ),
+        );
+        let admission = admit_all(&root);
+        assert_eq!(admission.admitted.len(), 1, "{:?}", admission.refused);
+        assert!(admission.admitted[0].network_allow.is_empty());
+        let _ = fs::remove_dir_all(&root);
+
+        // 缺省字段与空数组等价。
+        let root = vault_with_plugin(
+            id,
+            &format!(
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["network"],"networkAllow":[]}}"#
+            ),
+        );
+        assert_eq!(admit_all(&root).admitted.len(), 1);
         let _ = fs::remove_dir_all(&root);
     }
 
