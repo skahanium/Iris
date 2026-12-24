@@ -75,6 +75,13 @@ pub enum CoreError {
     RenderBusy,
     /// 插件未激活 / 渲染器未注册。
     RenderUnavailable(String),
+    // M6-8G：插槽激活错误码（plugins.md §6「插槽调用面」）。
+    /// 插槽激活超过 5 s。
+    SlotActivateTimeout,
+    /// 插件 `slot.activate` 抛错 / 返回值不可用。
+    SlotActivateError(String),
+    /// 插件未激活或插槽贡献未注册。
+    SlotUnavailable(String),
     Io(std::io::Error),
     Internal(String),
 }
@@ -113,6 +120,9 @@ impl CoreError {
             CoreError::RenderError(_) => "RENDER_ERROR",
             CoreError::RenderBusy => "RENDER_BUSY",
             CoreError::RenderUnavailable(_) => "RENDER_UNAVAILABLE",
+            CoreError::SlotActivateTimeout => "SLOT_ACTIVATE_TIMEOUT",
+            CoreError::SlotActivateError(_) => "SLOT_ACTIVATE_ERROR",
+            CoreError::SlotUnavailable(_) => "SLOT_UNAVAILABLE",
             CoreError::Io(_) => "IO",
             CoreError::Internal(_) => "INTERNAL",
         }
@@ -183,6 +193,9 @@ impl fmt::Display for CoreError {
             CoreError::RenderError(msg) => write!(f, "渲染器出错：{msg}"),
             CoreError::RenderBusy => write!(f, "该插件的渲染调用过多（并发上限 2）"),
             CoreError::RenderUnavailable(msg) => write!(f, "渲染器不可用：{msg}"),
+            CoreError::SlotActivateTimeout => write!(f, "插槽激活超时"),
+            CoreError::SlotActivateError(msg) => write!(f, "插槽激活失败：{msg}"),
+            CoreError::SlotUnavailable(msg) => write!(f, "插槽不可用：{msg}"),
             CoreError::Io(e) => write!(f, "IO 错误：{e}"),
             CoreError::Internal(msg) => write!(f, "内部错误：{msg}"),
         }
@@ -281,6 +294,19 @@ mod tests {
         assert_eq!(
             CoreError::RenderUnavailable("x".into()).code(),
             "RENDER_UNAVAILABLE"
+        );
+        // M6-8G：插槽激活错误码（plugins.md §6）。
+        assert_eq!(
+            CoreError::SlotActivateTimeout.code(),
+            "SLOT_ACTIVATE_TIMEOUT"
+        );
+        assert_eq!(
+            CoreError::SlotActivateError("x".into()).code(),
+            "SLOT_ACTIVATE_ERROR"
+        );
+        assert_eq!(
+            CoreError::SlotUnavailable("x".into()).code(),
+            "SLOT_UNAVAILABLE"
         );
     }
 

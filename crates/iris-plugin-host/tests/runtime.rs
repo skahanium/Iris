@@ -935,3 +935,256 @@ export async function invoke(method) {
     h.deactivate("com.example.pending").unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// —— M6-8G：事件邮箱 / iris.on / 合并与投递 ——
+
+use iris_plugin_host::EventStats;
+
+fn spec_with_events(root: &Path, id: &str, source: &str, events: &[&str]) -> PluginSpec {
+    let entry = root.join("entry.js");
+    std::fs::write(&entry, source).unwrap();
+    PluginSpec {
+        plugin_id: id.to_string(),
+        plugin_root: root.to_path_buf(),
+        entry,
+        contributions: ContributionSet {
+            events: events.iter().map(|s| s.to_string()).collect(),
+            ..ContributionSet::default()
+        },
+    }
+}
+
+#[test]
+fn events_are_delivered_to_declared_subscribers_only() {
+    let dir = temp_plugin("events-deliver");
+    let dir_b = dir.join("b");
+    std::fs::create_dir_all(&dir_b).unwrap();
+    let a = spec_with_events(
+        &dir,
+        "com.example.a",
+        r#"
+const seen = [];
+export function activate() { iris.on("index.progress", (e) => { seen.push(e); }); }
+export function invoke(method) { if (method === "seen") return seen; return null; }
+"#,
+        &["index.progress"],
+    );
+    let b = spec_with_events(
+        &dir_b,
+        "com.example.b",
+        r#"
+const seen = [];
+export function activate() { iris.on("doc.changed", (e) => { seen.push(e.name); }); }
+export function invoke(method) { if (method === "seen") return seen; return null; }
+"#,
+        &["doc.changed"],
+    );
+    let h = host();
+    h.activate(a).unwrap();
+    h.activate(b).unwrap();
+    h.emit_event(
+        "index.progress",
+        &json!({"done": 1, "total": 3, "runId": "r1"}),
+    );
+    h.emit_event(
+        "doc.changed",
+        &json!({"relPath": "a.md", "change": "modified"}),
+    );
+    // A 只订阅 index.progress（收不到 doc.changed）；B 只订阅 doc.changed。
+    let a_seen = h.invoke("com.example.a", "seen", json!({})).unwrap();
+    assert_eq!(a_seen.as_array().unwrap().len(), 1, "{a_seen:?}");
+    assert_eq!(a_seen[0]["name"], "index.progress");
+    assert_eq!(a_seen[0]["payload"]["runId"], "r1");
+    assert_eq!(a_seen[0]["coalesced"], 0);
+    let b_seen = h.invoke("com.example.b", "seen", json!({})).unwrap();
+    assert_eq!(b_seen, json!(["doc.changed"]), "{b_seen:?}");
+    h.deactivate_all();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn event_flood_coalesces_per_name_and_mailbox_is_bounded() {
+    let dir = temp_plugin("events-coalesce");
+    let spec = spec_with_events(
+        &dir,
+        "com.example.flood",
+        r#"
+const seen = [];
+export function activate() { iris.on("index.progress", (e) => { seen.push(e); }); }
+export function invoke(method) {
+  if (method === "seen") return seen;
+  return null;
+}
+"#,
+        &["index.progress"],
+    );
+    let h = host();
+    h.activate(spec).unwrap();
+    // 洪泛：同一事件 1000 次（入队不执行插件代码；插件线程只会在 EventPump 时处理）。
+    for i in 0..1000u64 {
+        h.emit_event(
+            "index.progress",
+            &json!({"done": i, "total": 1000, "runId": "r"}),
+        );
+    }
+    // 再发一个别的已订阅事件制造两个名字的邮箱。
+    // 等一次 invoke 的往返把 EventPump 处理掉。
+    let seen = h.invoke("com.example.flood", "seen", json!({})).unwrap();
+    let stats = h.event_stats("com.example.flood").unwrap();
+    assert!(stats.coalesced > 0, "洪泛必须被合并：{stats:?}");
+    let arr = seen.as_array().unwrap();
+    assert!(!arr.is_empty(), "应至少投递一次");
+    assert_eq!(arr[arr.len() - 1]["payload"]["done"], 999);
+    assert!(arr[arr.len() - 1]["coalesced"].as_u64().unwrap() > 0);
+    assert_eq!(
+        h.invoke("com.example.flood", "seen", json!({}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        arr.len(),
+        "邮箱是空的：不应重复投递"
+    );
+    let again = h.event_stats("com.example.flood").unwrap();
+    assert_eq!(again.delivered, stats.delivered);
+    h.deactivate("com.example.flood").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn iris_on_rejects_undeclared_event_and_counts_handler_errors() {
+    let dir = temp_plugin("events-on");
+    let spec = spec_with_events(
+        &dir,
+        "com.example.on",
+        r#"
+export function activate() {
+  try { iris.on("doc.changed", () => {}); return "no-throw"; }
+  catch (e) { globalThis.__err = String(e && e.message || e); }
+  iris.on("index.progress", () => { throw new Error("handler boom"); });
+  iris.on("index.progress", (e) => { globalThis.__ok = (globalThis.__ok || 0) + 1; });
+}
+export function invoke(method) {
+  if (method === "err") return globalThis.__err || null;
+  if (method === "ok") return globalThis.__ok || 0;
+  return null;
+}
+"#,
+        &["index.progress"],
+    );
+    let h = host();
+    h.activate(spec).unwrap();
+    assert!(
+        h.invoke("com.example.on", "err", json!({}))
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .contains("未在 manifest.events 声明")
+    );
+    h.emit_event(
+        "index.progress",
+        &json!({"done": 1, "total": 2, "runId": "r"}),
+    );
+    let ok = h.invoke("com.example.on", "ok", json!({})).unwrap();
+    assert_eq!(ok, json!(1), "一个 handler 抛错不应影响同一事件的其他订阅");
+    let stats: EventStats = h.event_stats("com.example.on").unwrap();
+    assert_eq!(stats.handler_errors, 1);
+    assert_eq!(stats.delivered, 1);
+    assert_eq!(stats.handler_timeouts, 0);
+    h.deactivate("com.example.on").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn deactivated_plugin_mailbox_is_cleared_and_receives_no_replay() {
+    let dir = temp_plugin("events-clear");
+    let spec = spec_with_events(
+        &dir,
+        "com.example.clear",
+        r#"
+let n = 0;
+export function activate() { iris.on("index.progress", () => { n += 1; }); }
+export function invoke(method) { if (method === "n") return n; return null; }
+"#,
+        &["index.progress"],
+    );
+    let h = host();
+    h.activate(spec).unwrap();
+    h.emit_event(
+        "index.progress",
+        &json!({"done": 1, "total": 1, "runId": "r"}),
+    );
+    h.invoke("com.example.clear", "n", json!({})).unwrap();
+    h.deactivate("com.example.clear").unwrap();
+    // 停用后事件不入新实例的邮箱：新实例（同一 plugin id）的计数从 0 起。
+    h.activate(spec_with_events(
+        &dir,
+        "com.example.clear",
+        r#"
+let n = 0;
+export function activate() { iris.on("index.progress", () => { n += 1; }); }
+export function invoke(method) { if (method === "n") return n; return null; }
+"#,
+        &["index.progress"],
+    ))
+    .unwrap();
+    assert_eq!(
+        h.invoke("com.example.clear", "n", json!({})).unwrap(),
+        json!(0)
+    );
+    h.emit_event(
+        "index.progress",
+        &json!({"done": 2, "total": 2, "runId": "r2"}),
+    );
+    assert_eq!(
+        h.invoke("com.example.clear", "n", json!({})).unwrap(),
+        json!(1)
+    );
+    h.deactivate("com.example.clear").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn event_handler_timeout_is_counted_without_blocking_other_subscribers() {
+    let dir = temp_plugin("events-timeout");
+    let spec = spec_with_events(
+        &dir,
+        "com.example.slowhandler",
+        r#"
+let fast = 0;
+export function activate() {
+  iris.on("index.progress", () => { while (true) {} });
+  iris.on("index.progress", () => { fast += 1; });
+  iris.on("index.progress", () => { fast += 1; });
+}
+export function invoke(method) { if (method === "fast") return fast; return null; }
+"#,
+        &["index.progress"],
+    );
+    let h = host();
+    h.activate(spec).unwrap();
+    let started = Instant::now();
+    h.emit_event(
+        "index.progress",
+        &json!({"done": 1, "total": 1, "runId": "r"}),
+    );
+    let n = h
+        .invoke("com.example.slowhandler", "fast", json!({}))
+        .unwrap();
+    let stats = h.event_stats("com.example.slowhandler").unwrap();
+    // 第一个 handler 死循环被 1 s 期限打断；后面的两个 handler 仍执行。
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "1 s 期限应尽快生效：{:?}",
+        started.elapsed()
+    );
+    assert_eq!(stats.handler_timeouts, 1, "{stats:?}");
+    assert_eq!(
+        stats.delivered, 2,
+        "超时后同一事件的其它两个 handler 仍应收到：{stats:?}"
+    );
+    // 两个没抛错的 handler 各加 1；死循环那个被 1 s 期限打断、没有累加机会（在 while 前没加）。
+    assert_eq!(n, json!(2), "超时之后同一事件的其它 handler 仍应收到");
+    h.deactivate("com.example.slowhandler").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

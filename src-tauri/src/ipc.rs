@@ -1302,6 +1302,120 @@ pub async fn plugin_render(
     .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
+/// M6-8G：插槽贡献的现场准入（`plugins.md` §6「插槽调用面」）。
+///
+/// 一次只做「启用 + 准入 + 贡献属该插件 + `ui:slot` 已授权」四项；不做缓存。
+/// 返回该贡献的声明（调用方不再需要时可忽略）。
+fn admit_slot_call(
+    state: &AppState,
+    plugin_id: &str,
+    contribution_id: &str,
+) -> Result<iris_core::plugin::manifest::SlotDecl, IpcError> {
+    use iris_core::model::PluginDenyReason as R;
+    use iris_core::plugin::AdmitError;
+    let root = {
+        let session = iris_core::coord::lock_session(&state.session)?;
+        match session.vault() {
+            Ok(vault) => vault.root_string(),
+            Err(_) => {
+                return Err(IpcError::from(CoreError::PluginAccessDenied {
+                    reason: R::PluginDisabled,
+                    command: "plugin_slot_activate".to_string(),
+                    capabilities: Vec::new(),
+                }));
+            }
+        }
+    };
+    let access = iris_core::plugin::admit(
+        std::path::Path::new(&root),
+        plugin_id,
+        iris_core::plugin::grants::app_data_dir(),
+    )
+    .map_err(|e| match e {
+        AdmitError::Disabled => CoreError::PluginAccessDenied {
+            reason: R::PluginDisabled,
+            command: "plugin_slot_activate".to_string(),
+            capabilities: Vec::new(),
+        },
+        AdmitError::NotAdmitted(_) => CoreError::PluginAccessDenied {
+            reason: R::NotAdmitted,
+            command: "plugin_slot_activate".to_string(),
+            capabilities: Vec::new(),
+        },
+        AdmitError::GrantsUnavailable => CoreError::Unavailable,
+    })?;
+    let Some(slot) = access.slot(contribution_id) else {
+        // 不属于该插件声明的插槽贡献 = 未注册（契约：SLOT_UNAVAILABLE）。
+        return Err(
+            CoreError::SlotUnavailable(format!("插槽贡献未注册：{contribution_id}")).into(),
+        );
+    };
+    if !access.has(iris_core::model::Capability::UiSlot) {
+        return Err(CoreError::PluginAccessDenied {
+            reason: R::CapabilityNotGranted,
+            command: "plugin_slot_activate".to_string(),
+            capabilities: vec![iris_core::model::Capability::UiSlot],
+        }
+        .into());
+    }
+    Ok(slot.clone())
+}
+
+/// 插槽激活的运行时错误 → 契约错误码（`SLOT_ACTIVATE_*`）。
+fn slot_runtime_error(e: iris_plugin_host::PluginRuntimeError) -> CoreError {
+    use iris_plugin_host::PluginRuntimeError as E;
+    match e {
+        E::Timeout => CoreError::SlotActivateTimeout,
+        // 停用 / 撤权 / 禁用打断在途调用：与网关同词（CANCELLED），不是插槽自己出错。
+        E::Cancelled => CoreError::RunCancelled,
+        E::NotActive(_) => CoreError::SlotUnavailable("插件未激活".to_string()),
+        E::InvokeUnavailable(_) => CoreError::SlotUnavailable("插件未导出 invoke".to_string()),
+        E::Plugin(msg) => CoreError::SlotActivateError(msg),
+        other => CoreError::SlotActivateError(other.to_string()),
+    }
+}
+
+/// M6-8G：`plugin_slot_activate` 的实现体（同步；IPC 命令在 `spawn_blocking` 里调用它）。
+///
+/// 顺序：现场准入 → 插件活跃 → `invoke("slot.activate", {contributionId})`（5 s）→ 成功返回
+/// `null`。点击不写 vault：这条调用只走插件线程。
+fn run_plugin_slot_activate(
+    state: &AppState,
+    plugin_id: &str,
+    contribution_id: &str,
+) -> Result<Value, IpcError> {
+    let slot = admit_slot_call(state, plugin_id, contribution_id)?;
+    if !state.plugin_host().is_active(plugin_id) {
+        return Err(CoreError::SlotUnavailable(format!("插件未激活：{plugin_id}")).into());
+    }
+    let params = serde_json::json!({ "contributionId": slot.contribution_id });
+    state
+        .plugin_host()
+        .invoke_with_timeout(
+            plugin_id,
+            "slot.activate",
+            params,
+            std::time::Duration::from_secs(5),
+        )
+        .map_err(|e| IpcError::from(slot_runtime_error(e)))?;
+    Ok(Value::Null)
+}
+
+/// M6-8G：插槽激活（只读 IPC，不注册为命令）。
+#[tauri::command]
+pub async fn plugin_slot_activate(
+    state: tauri::State<'_, AppState>,
+    plugin_id: String,
+    contribution_id: String,
+) -> Result<Value, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        run_plugin_slot_activate(&state, &plugin_id, &contribution_id)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
 /// `PluginRuntimeError` → `CoreError` 的 IPC 错误码映射。
 fn plugin_runtime_error(e: iris_plugin_host::PluginRuntimeError) -> IpcError {
     use iris_plugin_host::PluginRuntimeError as E;
@@ -2080,6 +2194,9 @@ pub fn test_marker(
 pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
     use iris_core::event::KernelEvent;
     use tauri::Emitter;
+    // M6-8G：内核事件的插件侧投递走同一座桥（只 clone `Arc<PluginHost>`，不 clone AppState
+    // ——sink 存在 session 里，持有 AppState 会形成引用环）。
+    let plugin_host = state.plugin_host().clone();
     let mut session = iris_core::coord::lock_session_ignoring_poison(&state.session);
     session.attach_sink(std::sync::Arc::new(move |ev: KernelEvent| {
         let (name, payload) = match &ev {
@@ -2133,6 +2250,9 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
             "iris:kernel",
             serde_json::json!({ "name": name, "payload": payload }),
         );
+        // M6-8G：同一条事件广播给 manifest 声明了该订阅的活跃插件（入队只做非阻塞更新，
+        // 不执行插件代码；载荷是最小失效信号，与 docs/commands.md 事件表同形）。
+        plugin_host.emit_event(name, &payload);
     }));
 }
 
@@ -4544,6 +4664,194 @@ export function invoke(method, params) {
         );
 
         let _ = std::fs::remove_dir_all(&dest_dir);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // —— M6-8G：插槽激活（plugin_slot_activate）——
+
+    const SLOT_PLUGIN_ID: &str = "com.example.slot";
+    const SLOT_PLUGIN_MANIFEST: &str = r#"{
+        "id":"com.example.slot","apiVersion":1,"entry":"entry.js",
+        "permissions":["ui:slot"],
+        "slots":[
+            {"contributionId":"com.example.slot.one","slot":"statusbar","label":"项一","icon":"gear"},
+            {"contributionId":"com.example.slot.two","slot":"statusbar","label":"项二"},
+            {"contributionId":"com.example.slot.throw","slot":"statusbar","label":"抛错"},
+            {"contributionId":"com.example.slot.hang","slot":"statusbar","label":"挂死"}
+        ]
+    }"#;
+
+    const SLOT_ENTRY_JS: &str = r#"
+export function invoke(method, params) {
+  if (method !== "slot.activate") return null;
+  switch (params.contributionId) {
+    case "com.example.slot.one": return { clicked: "one" };
+    case "com.example.slot.two": return null;
+    case "com.example.slot.throw": throw new Error("slot boom");
+    case "com.example.slot.hang": while (true) {}
+    default: return null;
+  }
+}
+"#;
+
+    fn slot_plugin_fixture(root: &std::path::Path) {
+        std::fs::write(
+            root.join("iris.yaml"),
+            "plugins:\n  enabled: [com.example.slot]\n",
+        )
+        .unwrap();
+        let dir = root.join("plugins").join(SLOT_PLUGIN_ID);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("entry.js"), SLOT_ENTRY_JS).unwrap();
+        std::fs::write(dir.join("manifest.json"), SLOT_PLUGIN_MANIFEST).unwrap();
+    }
+
+    fn slot_call(state: &AppState, contribution_id: &str) -> Result<Value, IpcError> {
+        super::run_plugin_slot_activate(state, SLOT_PLUGIN_ID, contribution_id)
+    }
+
+    #[test]
+    fn plugin_slot_activate_calls_the_plugin_and_returns_null() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-slot-ok", 1);
+        slot_plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(&root, SLOT_PLUGIN_ID, Capability::UiSlot)
+            .unwrap();
+        let out = slot_call(&state, "com.example.slot.one").unwrap();
+        assert_eq!(out, Value::Null, "成功一律返回 null（插件返回值不外泄）");
+        // 点击不写 vault：文档哈希 / mtime 不变。
+        let before = read_doc_request(&state, "doc0000.md").unwrap();
+        slot_call(&state, "com.example.slot.two").unwrap();
+        let after = read_doc_request(&state, "doc0000.md").unwrap();
+        assert_eq!(before.hash, after.hash);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_slot_activate_denies_missing_grant_and_foreign_contribution() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-slot-deny", 1);
+        slot_plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        // 未授权 ui:slot → PLUGIN_ACCESS_DENIED（reason=capability_not_granted）。
+        let err = slot_call(&state, "com.example.slot.one").unwrap_err();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        assert_eq!(
+            err.details.as_ref().unwrap()["command"],
+            "plugin_slot_activate"
+        );
+        assert_eq!(
+            err.details.as_ref().unwrap()["reason"],
+            "capability_not_granted"
+        );
+
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(&root, SLOT_PLUGIN_ID, Capability::UiSlot)
+            .unwrap();
+        // 不属于该插件的贡献 → SLOT_UNAVAILABLE。
+        let err = slot_call(&state, "com.example.slot.nope").unwrap_err();
+        assert_eq!(err.code, "SLOT_UNAVAILABLE");
+        let err = slot_call(&state, "com.example.other.x").unwrap_err();
+        assert_eq!(err.code, "SLOT_UNAVAILABLE");
+        // 未激活的插件 → SLOT_UNAVAILABLE。
+        state.plugin_host().deactivate(SLOT_PLUGIN_ID).unwrap();
+        let err = slot_call(&state, "com.example.slot.one").unwrap_err();
+        assert_eq!(err.code, "SLOT_UNAVAILABLE");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_slot_activate_maps_plugin_error_and_timeout() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-slot-err", 1);
+        slot_plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(&root, SLOT_PLUGIN_ID, Capability::UiSlot)
+            .unwrap();
+        let err = slot_call(&state, "com.example.slot.throw").unwrap_err();
+        assert_eq!(err.code, "SLOT_ACTIVATE_ERROR");
+        assert!(err.message.contains("slot boom"), "{}", err.message);
+
+        let started = std::time::Instant::now();
+        let err = slot_call(&state, "com.example.slot.hang").unwrap_err();
+        assert_eq!(err.code, "SLOT_ACTIVATE_TIMEOUT");
+        assert!(
+            started.elapsed() >= std::time::Duration::from_secs(4),
+            "5 s 超时不应提前返回：{:?}",
+            started.elapsed()
+        );
+        // 超时后插件仍可服务（只打断这一次 invoke）。
+        assert!(state.plugin_host().is_active(SLOT_PLUGIN_ID));
+        let out = slot_call(&state, "com.example.slot.two").unwrap();
+        assert_eq!(out, Value::Null);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn event_bridge_fans_out_to_subscribed_plugin_mailbox_only() {
+        // 事件桥把内核事件也投给插件邮箱（只入队，不执行插件代码）。这里验证
+        // 订阅的插件能在下一次 invoke 看到合并后的事件、未订阅的事件不触发。
+        let root = temp_docs_vault("plugin-event-fanout", 1);
+        std::fs::write(
+            root.join("iris.yaml"),
+            "plugins:\n  enabled: [com.example.sub]\n",
+        )
+        .unwrap();
+        let dir = root.join("plugins").join("com.example.sub");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("manifest.json"),
+            r#"{"id":"com.example.sub","apiVersion":1,"entry":"entry.js","events":["index.ready"]}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("entry.js"),
+            r#"
+let last = null;
+let n = 0;
+export function activate() { iris.on("index.ready", (e) => { last = e; n += 1; }); }
+export function invoke(method) { if (method === "seen") return { last, n }; return null; }
+"#,
+        )
+        .unwrap();
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        assert!(state.plugin_host().is_active("com.example.sub"));
+        // 只走邮箱（不经过 Tauri 事件桥的 app handle）：直接广播一条内核事件。
+        state.plugin_host().emit_event(
+            "index.ready",
+            &serde_json::json!({ "docs": 1, "blocks": 2, "runId": "run-1" }),
+        );
+        state.plugin_host().emit_event(
+            "index.ready",
+            &serde_json::json!({ "docs": 1, "blocks": 2, "runId": "run-2" }),
+        );
+        let seen = state
+            .plugin_host()
+            .invoke("com.example.sub", "seen", Value::Null)
+            .unwrap();
+        assert_eq!(seen["n"], 1, "同一事件名合并为一条：{seen:?}");
+        assert_eq!(seen["last"]["payload"]["runId"], "run-2", "合并取最新载荷");
+        assert!(seen["last"]["coalesced"].as_u64().unwrap() >= 1, "{seen:?}");
+        // 未订阅的事件不会进邮箱 / 不调用 handler。
+        state.plugin_host().emit_event(
+            "doc.changed",
+            &serde_json::json!({"relPath":"a.md","change":"modified"}),
+        );
+        let again = state
+            .plugin_host()
+            .invoke("com.example.sub", "seen", Value::Null)
+            .unwrap();
+        assert_eq!(again["n"], 1);
+        // `attach_event_bridge` 需要 AppHandle，单测里不挂 Tauri；广播入口的形状已由上面
+        // 的 `emit_event` 走过（映射在桥里，Tauri 事件 payload 与 docs 事件表由 28b 对拍）。
+        state.plugin_host().deactivate_all();
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -14,7 +14,10 @@
 //! - 可选导出 `activate(iris)`：激活时调用一次，可返回 Promise；
 //! - 可选导出 `deactivate()`：停用时调用（尽力而为）；
 //! - 可选导出 `invoke(method, params)`：宿主 `PluginHost::invoke` 调它，可返回 Promise；
-//! - 全局 `iris` 对象：`iris.pluginId`、`iris.call(method, params) -> Promise`。
+//! - 全局 `iris` 对象：`iris.pluginId`、`iris.call(method, params) -> Promise`、
+//!   `iris.on(eventName, handler)`（M6-8G）。
+//! - 事件：宿主把内核事件按 manifest 订阅投进每插件的**有界合并邮箱**（按事件名留一条
+//!   「最新 + 合并计数」），插件线程异步唤醒投递，不阻塞内核（`docs/plugins.md` §6）。
 
 mod bridge;
 mod loader;
@@ -26,6 +29,6 @@ pub use bridge::{DenyAllHostApi, HostApi, HostCallError, HostRequest};
 pub use net::{NetContext, NetGateway};
 pub use render_tree::{RenderNode, TreeError, TreeErrorKind, validate_tree};
 pub use runtime::{
-    ContributionSet, DEFAULT_ACTIVATE_TIMEOUT, DEFAULT_CALL_TIMEOUT, MAX_IN_FLIGHT_HOST_CALLS,
-    PluginHost, PluginRuntimeError, PluginSpec,
+    ContributionSet, DEFAULT_ACTIVATE_TIMEOUT, DEFAULT_CALL_TIMEOUT, EventStats,
+    MAX_IN_FLIGHT_HOST_CALLS, PluginHost, PluginRuntimeError, PluginSpec,
 };

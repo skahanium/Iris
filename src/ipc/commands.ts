@@ -199,6 +199,18 @@ export async function pluginRender(args: {
   return invoke<RenderNode>("plugin_render", args);
 }
 
+/**
+ * M6-8G：插槽激活（只读 IPC，不是命令）。现场准入后调插件 `invoke("slot.activate",
+ * {contributionId})`，成功返回 null；失败抛出 `{code,message,details}`（`SLOT_*` /
+ * `PLUGIN_ACCESS_DENIED`）。点击不写 vault。
+ */
+export async function pluginSlotActivate(args: {
+  pluginId: string;
+  contributionId: string;
+}): Promise<null> {
+  return invoke<null>("plugin_slot_activate", args);
+}
+
 /** 只读：文档清单（查询 = 真相；树刷新与 ⌘P 数据源）。 */
 export async function docList(): Promise<DocMeta[]> {
   return invoke<DocMeta[]>("doc_list");

@@ -80,6 +80,7 @@ fn main() {
             ipc::types_get,
             ipc::plugin_admission,
             ipc::plugin_render,
+            ipc::plugin_slot_activate,
             ipc::views_list,
             ipc::view_query,
             ipc::view_note_model,

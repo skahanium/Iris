@@ -88,6 +88,7 @@ import {
 } from "./editor/tableViews";
 import { SaveCoordinator, saveBeforeClose } from "./editor/autosave";
 import { errorText } from "./shared/errorText";
+import { statusBarSlotsFromAdmission } from "./shell/pluginSlots";
 import { bindShortcuts } from "./shell/keymap";
 import { flushBeforeNavigate } from "./shell/navigation";
 import { discardBlankDoc, isUntitledPath, untitledName } from "./shell/blankDoc";
@@ -122,6 +123,7 @@ import {
   viewsList,
   pluginAdmission,
   pluginRender,
+  pluginSlotActivate,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
 import { listenKernel } from "./ipc/events";
@@ -316,6 +318,12 @@ export default function App() {
     () => ({ renderers: fenceRegistry.renderers, render: pluginRender }),
     [fenceRegistry],
   );
+  /** M6-8G：状态栏插槽项（启用 ∩ 准入 ∩ 授 `ui:slot`，按 pluginId → contributionId）。
+   *  筛选是纯函数；真正点击时内核还会现场复核一遍。 */
+  const pluginStatusSlots = useMemo(
+    () => statusBarSlotsFromAdmission(pluginAdmissionSnapshot),
+    [pluginAdmissionSnapshot],
+  );
   // 开库成功（vault 变化）→ 重新拉准入快照（宿主在开库完成前已按启用 / 准入激活插件）；
   // 启停 / 授权 / 撤权命令成功后另在 `runCommand` 里补拉（没有对应事件）。
   useEffect(() => {
@@ -342,6 +350,16 @@ export default function App() {
     setToastText(text);
     setToastKind(text === null ? "info" : kind);
   }, []);
+
+  const activatePluginSlot = useCallback(
+    (pluginId: string, contributionId: string) => {
+      void pluginSlotActivate({ pluginId, contributionId }).catch((err: unknown) => {
+        // 失败要显式可见（超时 / 插件抛错 / 准入被撤回）；成功不弹 toast（点击本身无副作用回执）。
+        setToast(errorText(err), "error");
+      });
+    },
+    [setToast],
+  );
 
   // v0.12.12 / A69：权威文本替换的唯一入口——同时推进 revision，保证等值重载也能整块替换。
   const commitEditorText = useCallback((next: string) => {
@@ -3610,6 +3628,8 @@ export default function App() {
           parseErrors={parseErrors}
           saveState={saveStateText}
           onOpenSettings={() => void openSettings()}
+          pluginSlots={pluginStatusSlots}
+          onActivateSlot={activatePluginSlot}
         />
       )}
 

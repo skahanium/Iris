@@ -225,6 +225,8 @@ function router(name: string, args: Record<string, unknown>): unknown {
         renderers: [],
         slots: [],
       };
+    case "plugin_slot_activate":
+      return null;
     case "properties_get":
       return { doc: ROW_PATH, type: "source", properties: [], warnings: [] };
     case "test_config":

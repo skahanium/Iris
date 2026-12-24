@@ -18,7 +18,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rquickjs::{Context, Ctx, Function, Module, Object, Persistent, Promise, Runtime, Value};
+use rquickjs::{
+    Context, Ctx, Exception, Function, Module, Object, Persistent, Promise, Runtime, Value,
+};
 
 use crate::bridge::{HostApi, HostCallError, HostRequest};
 use crate::loader::{PluginLoader, PluginResolver};
@@ -37,6 +39,36 @@ pub struct ContributionSet {
     pub slots: Vec<String>,
     pub events: Vec<String>,
 }
+
+/// 事件邮箱的一条：最新载荷 + 合并计数（`coalesced` = 被并入这条的旧事件数）。
+struct EventEntry {
+    payload: serde_json::Value,
+    coalesced: u64,
+}
+
+/// 一个插件实例的事件邮箱与计数（M6-8G）。邮箱**按事件名合并**：每个已订阅事件名
+/// 最多一条「最新载荷 + 合并计数」，故上限 = 该插件订阅的事件名数。
+#[derive(Default)]
+struct EventShare {
+    mailbox: HashMap<String, EventEntry>,
+    stats: EventStats,
+}
+
+/// 插件事件投递的计数（M6-8G）。
+///
+/// `delivered` = 已交付给回调的次数；`handler_errors` / `handler_timeouts` 是回调抛错 /
+/// 超过单次 1 s 期限的次数（只计数，不影响宿主与其他订阅）；`coalesced` = 被合并的
+/// 重复事件总数。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EventStats {
+    pub delivered: u64,
+    pub handler_errors: u64,
+    pub handler_timeouts: u64,
+    pub coalesced: u64,
+}
+
+/// 插件用 `iris.on(name, handler)` 注册的回调表（按事件名分组）。
+type HandlerMap = Rc<RefCell<HashMap<String, Vec<Persistent<Function<'static>>>>>>;
 
 /// 一个插件的运行时激活参数。
 #[derive(Debug, Clone)]
@@ -92,6 +124,9 @@ pub(crate) enum ToPlugin {
         call_id: u64,
         result: Result<serde_json::Value, HostCallError>,
     },
+    /// M6-8G：有事件进了邮箱（或旧事件被合并）——唤醒插件线程投递；不携带事件本体
+    /// （本体在共享邮箱里，按事件名合并）。
+    EventPump,
     /// 宿主调用插件导出的 `invoke(method, params)`。
     Invoke {
         method: String,
@@ -122,6 +157,10 @@ struct Instance {
     join: Option<JoinHandle<()>>,
     contributions: ContributionSet,
     starting: bool,
+    /// M6-8G：事件邮箱（按事件名合并，有界）与投递计数。
+    events: Arc<Mutex<EventShare>>,
+    /// 是否已有一次待处理的 `EventPump`（避免每事件一条消息撑大通道）。
+    event_pump: Arc<AtomicBool>,
 }
 
 /// 插件宿主：管理全部激活实例（每插件一个线程 + 一个 QuickJS 运行时）。
@@ -206,6 +245,11 @@ impl PluginHost {
         let cancel = Arc::new(AtomicBool::new(false));
         // M6-8G：在途 invoke 的取消代际（只打断当前 invoke，不拆运行时）。
         let invoke_cancel = Arc::new(AtomicU64::new(0));
+        // M6-8G：事件邮箱（按事件名合并，有界）与 pump 标记。
+        let events = Arc::new(Mutex::new(EventShare::default()));
+        let event_pump = Arc::new(AtomicBool::new(false));
+        let thread_events = events.clone();
+        let thread_event_pump = event_pump.clone();
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
 
         let spec = PluginSpec {
@@ -234,6 +278,8 @@ impl PluginHost {
                     thread_tx,
                     ready_tx,
                     call_timeout,
+                    thread_events,
+                    thread_event_pump,
                 );
             })
             .map_err(|e| PluginRuntimeError::Activation(format!("无法启动插件线程：{e}")))?;
@@ -247,6 +293,8 @@ impl PluginHost {
                 join: Some(join),
                 contributions,
                 starting: true,
+                events,
+                event_pump,
             },
         );
         drop(inner);
@@ -310,6 +358,14 @@ impl PluginHost {
             return Err(PluginRuntimeError::NotActive(plugin_id.to_string()));
         };
         inst.cancel.store(true, Ordering::SeqCst);
+        // M6-8G：停用即清空邮箱——再激活是一个新实例，不重放旧事件。
+        {
+            let mut share = inst
+                .events
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            share.mailbox.clear();
+        }
         let _ = inst.tx.send(ToPlugin::Stop);
         self.api.cancel_plugin(plugin_id);
         if let Some(join) = inst.join.take() {
@@ -386,6 +442,59 @@ impl PluginHost {
             .map(|i| i.contributions.clone())
     }
 
+    /// M6-8G：向所有**已订阅**该事件名的活跃插件投递一条内核事件。
+    ///
+    /// 语义（`plugins.md` §6）：只投给 manifest 声明了该事件且实例活跃的插件；按事件名
+    /// **合并**为「最新载荷 + 合并计数」，邮箱上限 = 已订阅事件名数；入队只做非阻塞更新，
+    /// **不执行插件代码**（插件线程稍后由 `EventPump` 唤醒投递）。停用即清空，不重放。
+    pub fn emit_event(&self, name: &str, payload: &serde_json::Value) {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        for inst in inner.active.values() {
+            // 与 `is_active` 同口径：`starting` 的实例尚未激活，不进邮箱。
+            if inst.starting || !inst.contributions.events.iter().any(|e| e == name) {
+                continue;
+            }
+            {
+                let mut share = inst
+                    .events
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                match share.mailbox.get_mut(name) {
+                    Some(entry) => {
+                        entry.payload = payload.clone();
+                        entry.coalesced = entry.coalesced.saturating_add(1);
+                        share.stats.coalesced = share.stats.coalesced.saturating_add(1);
+                    }
+                    None => {
+                        // 事件名必是 manifest 已声明的订阅（邮箱键受此约束 ⇒ 有界）。
+                        share.mailbox.insert(
+                            name.to_string(),
+                            EventEntry {
+                                payload: payload.clone(),
+                                coalesced: 0,
+                            },
+                        );
+                    }
+                }
+            }
+            // 已有待处理的 EventPump 就不再重复发（消息通道也不会被事件洪泛撑大）。
+            if !inst.event_pump.swap(true, Ordering::SeqCst) {
+                let _ = inst.tx.send(ToPlugin::EventPump);
+            }
+        }
+    }
+
+    /// M6-8G：某插件的投递计数（`delivered` / `handler_errors` / `handler_timeouts` / `coalesced`）。
+    pub fn event_stats(&self, plugin_id: &str) -> Option<EventStats> {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let inst = inner.active.get(plugin_id)?;
+        let share = inst
+            .events
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Some(share.stats)
+    }
+
     /// 调用插件导出的 `invoke(method, params)`（默认超时 = `call_timeout`）。
     pub fn invoke(
         &self,
@@ -457,6 +566,8 @@ fn runtime_thread(
     to_plugin: Sender<ToPlugin>,
     ready_tx: SyncSender<Result<(), String>>,
     call_timeout: Duration,
+    events: Arc<Mutex<EventShare>>,
+    event_pump: Arc<AtomicBool>,
 ) {
     let mut ready_sent = false;
     let outcome = run_runtime(
@@ -467,6 +578,8 @@ fn runtime_thread(
         &rx,
         &to_plugin,
         call_timeout,
+        &events,
+        &event_pump,
         &mut |result| {
             ready_sent = true;
             let _ = ready_tx.send(result);
@@ -489,6 +602,8 @@ fn run_runtime(
     rx: &Receiver<ToPlugin>,
     to_plugin: &Sender<ToPlugin>,
     call_timeout: Duration,
+    events: &Arc<Mutex<EventShare>>,
+    event_pump: &Arc<AtomicBool>,
     ready: &mut dyn FnMut(Result<(), String>),
 ) -> Result<(), String> {
     let rt = Runtime::new().map_err(|e| format!("Runtime::new 失败：{e}"))?;
@@ -534,6 +649,8 @@ fn run_runtime(
     let ctx = Context::full(&rt).map_err(|e| format!("Context::full 失败：{e}"))?;
 
     let pending: PendingMap = Rc::new(RefCell::new(HashMap::new()));
+    // M6-8G：`iris.on(event, handler)` 注册的回调（按事件名分组）。
+    let handlers: HandlerMap = Rc::new(RefCell::new(HashMap::new()));
 
     let engine = ctx.with(|ctx| -> Result<(), String> {
         install_globals(
@@ -545,6 +662,7 @@ fn run_runtime(
             cancel,
             call_timeout,
             &invoke_deadline,
+            &handlers,
         )
         .map_err(|e| format!("安装宿主 API 失败：{}", describe_error(&ctx, e)))?;
         // —— 入口模块：声明 + 求值 ——
@@ -624,6 +742,9 @@ fn run_runtime(
             &invoke_deadline,
             invoke_cancel,
             &invoke_base,
+            &handlers,
+            events,
+            event_pump,
         );
 
         // 退出前：取消所有未完成的宿主调用（插件看到的拒绝原因是 CANCELLED），并清理持久引用。
@@ -652,6 +773,9 @@ fn run_runtime(
         drop(invoke);
         drop(namespace);
         drop(module);
+        // M6-8G：`iris.on` 注册的回调是 Persistent——必须在运行时释放前清掉，
+        // 否则 QuickJS 在 JS_FreeRuntime 里断言 gc_obj_list 非空并 abort。
+        handlers.borrow_mut().clear();
 
         outcome
     });
@@ -675,6 +799,9 @@ fn serve<'js>(
     invoke_deadline: &Arc<AtomicU64>,
     invoke_cancel: &Arc<AtomicU64>,
     invoke_base: &Arc<AtomicU64>,
+    handlers: &HandlerMap,
+    events: &Arc<Mutex<EventShare>>,
+    event_pump: &Arc<AtomicBool>,
 ) -> Result<(), String> {
     loop {
         let _ = ctx.drain_jobs();
@@ -696,6 +823,9 @@ fn serve<'js>(
                 expire_pending(ctx, pending);
             }
             Some(ToPlugin::Stop) => return Ok(()),
+            Some(ToPlugin::EventPump) => {
+                deliver_events(ctx, handlers, events, event_pump, invoke_deadline);
+            }
             Some(ToPlugin::HostResult { call_id, result }) => {
                 resolve_host_result(ctx, pending, call_id, result);
             }
@@ -1045,6 +1175,101 @@ fn handle_invoke<'js>(
     }
 }
 
+/// M6-8G：`iris.on(eventName, handler)` 的 native 半边。
+///
+/// `eventName` 必须是 manifest 已声明的订阅（`spec.contributions.events`），否则抛错；
+/// 同一事件可注册多个 handler（按注册顺序投递）。回调只入表，不执行。
+fn make_subscribe<'js>(
+    ctx: &Ctx<'js>,
+    declared_events: Vec<String>,
+    handlers: HandlerMap,
+) -> rquickjs::Result<Function<'js>> {
+    Function::new(
+        ctx.clone(),
+        move |ctx: Ctx<'js>, name: String, handler: Function<'js>| -> rquickjs::Result<()> {
+            if !declared_events.iter().any(|e| e == &name) {
+                return Err(Exception::throw_message(
+                    &ctx,
+                    &format!("iris.on: 事件 `{name}` 未在 manifest.events 声明"),
+                ));
+            }
+            handlers
+                .borrow_mut()
+                .entry(name)
+                .or_default()
+                .push(Persistent::save(&ctx, handler));
+            Ok(())
+        },
+    )
+}
+
+/// M6-8G：把邮箱里按事件名合并好的「最新 + 合并计数」交给已注册的 `iris.on` 回调。
+///
+/// 回调**同步执行**，单次期限 1 s（超时经中断回调打断）；抛错 / 超时只计数，不影响
+/// 宿主与其他订阅。每次投递都是本轮的最新载荷，`coalesced` = 被并入该条的旧事件数。
+fn deliver_events<'js>(
+    ctx: &Ctx<'js>,
+    handlers: &HandlerMap,
+    events: &Arc<Mutex<EventShare>>,
+    event_pump: &Arc<AtomicBool>,
+    invoke_deadline: &Arc<AtomicU64>,
+) {
+    // 先清 pump 标记再排空邮箱：投递期间新入队的事件会再发一条 EventPump。
+    event_pump.store(false, Ordering::SeqCst);
+    let batch: Vec<(String, EventEntry)> = {
+        let mut share = events.lock().unwrap_or_else(|p| p.into_inner());
+        share.mailbox.drain().collect()
+    };
+    let mut delivered = 0u64;
+    let mut errors = 0u64;
+    let mut timeouts = 0u64;
+    for (name, entry) in batch {
+        let registered: Vec<Persistent<Function<'static>>> =
+            handlers.borrow().get(&name).cloned().unwrap_or_default();
+        for handler in registered {
+            let Ok(f) = handler.restore(ctx) else {
+                continue;
+            };
+            let arg = (|| -> rquickjs::Result<Value<'js>> {
+                let obj = Object::new(ctx.clone())?;
+                obj.set("name", name.clone())?;
+                let payload: Value<'js> = ctx.json_parse(entry.payload.to_string())?;
+                obj.set("payload", payload)?;
+                obj.set("coalesced", entry.coalesced)?;
+                Ok(obj.into_value())
+            })();
+            let Ok(arg) = arg else {
+                errors = errors.saturating_add(1);
+                continue;
+            };
+            // 单次 1 s 期限：到点由中断回调打断同步死循环（与 invoke 期限同一条路）。
+            let deadline = epoch_ms_now() + 1000;
+            invoke_deadline.store(deadline, Ordering::SeqCst);
+            let result: rquickjs::Result<Value<'js>> = f.call((arg,));
+            invoke_deadline.store(0, Ordering::SeqCst);
+            match result {
+                Ok(_) => delivered = delivered.saturating_add(1),
+                Err(e) => {
+                    let over = epoch_ms_now() >= deadline;
+                    // 清掉挂起的 JS 异常（describe_error 内部会 catch）。
+                    let _ = describe_error(ctx, e);
+                    if over {
+                        timeouts = timeouts.saturating_add(1);
+                    } else {
+                        errors = errors.saturating_add(1);
+                    }
+                }
+            }
+        }
+    }
+    // 回调里登记的 Promise / job 一并推进（不等待——回调是同步语义）。
+    let _ = ctx.drain_jobs();
+    let mut share = events.lock().unwrap_or_else(|p| p.into_inner());
+    share.stats.delivered = share.stats.delivered.saturating_add(delivered);
+    share.stats.handler_errors = share.stats.handler_errors.saturating_add(errors);
+    share.stats.handler_timeouts = share.stats.handler_timeouts.saturating_add(timeouts);
+}
+
 #[allow(clippy::too_many_arguments)]
 fn install_globals<'js>(
     ctx: &Ctx<'js>,
@@ -1055,6 +1280,7 @@ fn install_globals<'js>(
     cancel: &Arc<AtomicBool>,
     call_timeout: Duration,
     invoke_deadline: &Arc<AtomicU64>,
+    handlers: &HandlerMap,
 ) -> rquickjs::Result<()> {
     let globals = ctx.globals();
     let iris = Object::new(ctx.clone())?;
@@ -1070,6 +1296,9 @@ fn install_globals<'js>(
         invoke_deadline.clone(),
     )?;
     globals.set("__irisHostCall", host_call)?;
+    // M6-8G：`iris.on(eventName, handler)` 的 native 半边（只接受 manifest 已声明的订阅）。
+    let subscribe = make_subscribe(ctx, spec.contributions.events.clone(), handlers.clone())?;
+    globals.set("__irisOn", subscribe)?;
     globals.set("iris", iris)?;
     // `iris.call(method, params)` 是 JS 包装：把 params 序列化成 JSON 再进 native
     // （native 只处理字符串，避免跨语言对象绑定）。
@@ -1088,6 +1317,19 @@ fn install_globals<'js>(
               }
               if (json === undefined) json = "null";
               return native(String(method), json);
+            },
+            writable: false,
+            enumerable: true,
+            configurable: false,
+          });
+          const nativeOn = globalThis.__irisOn;
+          delete globalThis.__irisOn;
+          Object.defineProperty(globalThis.iris, "on", {
+            value: function on(eventName, handler) {
+              if (typeof handler !== "function") {
+                throw new TypeError("iris.on: handler 必须是函数");
+              }
+              nativeOn(String(eventName), handler);
             },
             writable: false,
             enumerable: true,
