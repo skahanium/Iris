@@ -2,6 +2,25 @@
 
 本仓库是 Iris。开工前先读 [docs/README.md](docs/README.md)，再读 [docs/spec.md](docs/spec.md)（数据与交互契约）、[docs/architecture.md](docs/architecture.md)（内核边界与选型）、[docs/platforms.md](docs/platforms.md)（平台承诺）、[docs/commands.md](docs/commands.md)（命令目录）与 [docs/decisions.md](docs/decisions.md)（决策历史）。与契约冲突的实现视为缺陷。
 
+## 协作纪律：阶段汇报与任务清单
+
+适用于需要工具或多步完成的任务；简单问答不强行汇报。
+
+### 阶段汇报
+
+- 开工先用一两句话说明计划、步骤和预期。
+- 每完成一个可验证阶段，或调用 5 到 8 轮工具，向用户做 2–4 行阶段总结：已完成什么、关键发现、风险或计划变化、下一步。
+- 卡住、耗时超预期、方向改变或需要用户决定时，立即汇报，不等用户追问。
+- 不得把关键进展只留到最终回复。
+
+### 任务清单
+
+- 需要 3 步以上或多次工具调用时，开始用 `todo_write` 建清单；每项必须可验证。
+- 同一时刻只保留一个 `in_progress`；每完成一项，立即调用 `todo_write` 标 `completed`，再开始下一项。
+- 计划变化时立即重写清单，替换或删除失效项，不保留过时的 `in_progress`。
+- 只要本轮建过清单，给最终答复前必须最后调用一次 `todo_write` 收尾：完成项标 `completed`，放弃项删除；只有确实在等用户输入时才允许留 `pending` 并写明等待什么。
+- todo 是进度账本，不是开场装饰；不能只在开头列一次。
+
 ## 铁律
 
 1. 文件是唯一真相，索引是可丢弃缓存；`.iris/` 中不得存放不可再生数据。
