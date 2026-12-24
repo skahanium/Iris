@@ -30,6 +30,8 @@ pub struct AppState {
     plugin_host: Arc<iris_plugin_host::PluginHost>,
     /// 插件宿主的内核执行端（与 `plugin_host` 共用同一个实例）。
     host_api: Arc<KernelHostApi>,
+    /// M6-8G：每插件并发渲染闸（上限 2；超出即 `RENDER_BUSY`，不排队）。
+    render_gate: Arc<RenderGate>,
 }
 
 impl Default for AppState {
@@ -45,6 +47,7 @@ impl Default for AppState {
             safe_mode: false,
             plugin_host,
             host_api,
+            render_gate: Arc::new(RenderGate::default()),
         }
     }
 }
@@ -73,6 +76,7 @@ impl AppState {
             safe_mode: false,
             plugin_host,
             host_api,
+            render_gate: Arc::new(RenderGate::default()),
         }
     }
 
@@ -93,6 +97,61 @@ impl AppState {
     /// `iris.call` 的内核执行端（M6-8D）：在途长任务按插件登记，可按插件取消。
     pub fn host_api(&self) -> &Arc<KernelHostApi> {
         &self.host_api
+    }
+
+    /// M6-8G：尝试占一个渲染名额（每插件 ≤2）。占不到 → `None`（调用方回 `RENDER_BUSY`）。
+    fn try_begin_render(&self, plugin_id: &str) -> Option<RenderPermit> {
+        self.render_gate.try_acquire(plugin_id)
+    }
+}
+
+/// M6-8G：每插件并发渲染闸（`plugins.md` §6：每插件并发 ≤2，超出 `RENDER_BUSY`）。
+///
+/// 只把**正在插件线程里执行的**渲染调用计数；名额随 RAII 守卫释放（含 `spawn_blocking`
+/// 任务 panic / 被丢弃的路径）。不做队列：满了立刻拒绝。
+#[derive(Default)]
+struct RenderGate {
+    counts: Mutex<HashMap<String, usize>>,
+}
+
+/// 渲染并发上限（contract 固定值）。
+const MAX_CONCURRENT_RENDERS_PER_PLUGIN: usize = 2;
+
+impl RenderGate {
+    fn try_acquire(self: &Arc<Self>, plugin_id: &str) -> Option<RenderPermit> {
+        let mut counts = self.counts.lock().unwrap_or_else(|e| e.into_inner());
+        let n = counts.entry(plugin_id.to_string()).or_insert(0);
+        if *n >= MAX_CONCURRENT_RENDERS_PER_PLUGIN {
+            return None;
+        }
+        *n += 1;
+        Some(RenderPermit {
+            gate: self.clone(),
+            plugin_id: plugin_id.to_string(),
+        })
+    }
+
+    fn release(&self, plugin_id: &str) {
+        let mut counts = self.counts.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = counts.get_mut(plugin_id) {
+            if *n > 1 {
+                *n -= 1;
+            } else {
+                counts.remove(plugin_id);
+            }
+        }
+    }
+}
+
+/// 渲染名额的 RAII 守卫。
+struct RenderPermit {
+    gate: Arc<RenderGate>,
+    plugin_id: String,
+}
+
+impl Drop for RenderPermit {
+    fn drop(&mut self) {
+        self.gate.release(&self.plugin_id);
     }
 }
 
@@ -667,6 +726,12 @@ impl From<CoreError> for IpcError {
                 }
                 Some(serde_json::Value::Object(details))
             }
+            // M6-8G：渲染树校验失败 / 超限的结构化详情（contract 固定字段）。
+            CoreError::RenderTreeInvalid { path, reason }
+            | CoreError::RenderTooLarge { path, reason } => Some(serde_json::json!({
+                "path": path,
+                "reason": reason,
+            })),
             _ => None,
         };
         IpcError {
@@ -740,9 +805,12 @@ pub fn execute_request_with(
             (value, session.take_retired_watchers())
         };
         drop(retired);
-        // 契约 §2：撤权 / 禁用在下一次网关调用前生效，并取消该插件未提交的在途运行。
+        // 契约 §2：撤权 / 禁用在下一次网关调用前生效，并取消该插件未提交的在途运行；
+        // M6-8G：同时取消该插件在途的渲染调用（§6「撤权 / 禁用 / 停用取消该插件在途的
+        // 渲染调用」）——只打断当前 invoke，不拆运行时（启用状态由本命令自己管）。
         if let Some(plugin_id) = cancel_inflight {
             state.host_api().cancel_plugin(&plugin_id);
+            state.plugin_host().cancel_inflight_invokes(&plugin_id);
         }
         if let Some((plugin_id, enabled)) = plugin_enable_sync {
             sync_plugin_runtime_after_set_enabled(state, &plugin_id, enabled);
@@ -1073,6 +1141,165 @@ fn plugin_still_admitted(
         Err(iris_core::plugin::AdmitError::NotAdmitted(_)) => Err(R::NotAdmitted),
         Err(iris_core::plugin::AdmitError::GrantsUnavailable) => Err(R::NotAdmitted),
     }
+}
+
+/// M6-8G：围栏渲染器的现场准入（`plugins.md` §6「渲染器调用面」）。
+///
+/// 一次只做「启用 + 准入 + 声明归属 + `requires` 全部已授权」四项；不做缓存——每次
+/// 渲染都要重新核对（契约反例：未复核授权就复用缓存结果）。返回已携带 manifest 声明
+/// 的 [`iris_core::model::PluginAccess`]。
+fn admit_render_call(
+    state: &AppState,
+    plugin_id: &str,
+    renderer_id: &str,
+) -> Result<iris_core::model::PluginAccess, IpcError> {
+    use iris_core::model::PluginDenyReason as R;
+    use iris_core::plugin::AdmitError;
+    let root = {
+        let session = iris_core::coord::lock_session(&state.session)?;
+        match session.vault() {
+            Ok(vault) => vault.root_string(),
+            // 未开库：与其它插件入口同一口径（无启用名单 ⇒ plugin_disabled）。
+            Err(_) => {
+                return Err(IpcError::from(CoreError::PluginAccessDenied {
+                    reason: R::PluginDisabled,
+                    command: "plugin_render".to_string(),
+                    capabilities: Vec::new(),
+                }));
+            }
+        }
+    };
+    let access = iris_core::plugin::admit(
+        std::path::Path::new(&root),
+        plugin_id,
+        iris_core::plugin::grants::app_data_dir(),
+    )
+    .map_err(|e| match e {
+        AdmitError::Disabled => CoreError::PluginAccessDenied {
+            reason: R::PluginDisabled,
+            command: "plugin_render".to_string(),
+            capabilities: Vec::new(),
+        },
+        AdmitError::NotAdmitted(_) => CoreError::PluginAccessDenied {
+            reason: R::NotAdmitted,
+            command: "plugin_render".to_string(),
+            capabilities: Vec::new(),
+        },
+        AdmitError::GrantsUnavailable => CoreError::Unavailable,
+    })?;
+    let Some(renderer) = access.renderer(renderer_id) else {
+        // 不属于该插件声明的渲染器 = 渲染器未注册（契约：RENDER_UNAVAILABLE）。
+        return Err(CoreError::RenderUnavailable(format!("渲染器未注册：{renderer_id}")).into());
+    };
+    // `requires` 必须全部已授权（渲染器声明必含 `editor:decorate`，见 manifest 校验）。
+    let missing: Vec<_> = renderer
+        .requires
+        .iter()
+        .filter(|cap| !access.has(**cap))
+        .copied()
+        .collect();
+    if !missing.is_empty() {
+        return Err(CoreError::PluginAccessDenied {
+            reason: R::CapabilityNotGranted,
+            command: "plugin_render".to_string(),
+            capabilities: missing,
+        }
+        .into());
+    }
+    Ok(access)
+}
+
+/// M6-8G：渲染调用被取消（撤权 / 禁用 / 停用）时对外回 `CANCELLED`（与网关同词）。
+///
+/// 契约的渲染错误码表没有单列取消：这不是「渲染器自己出错」，而是宿主撤下了这次调用，
+/// 与 `net.*` 的取消同口径。前端据此丢弃占位、不呈现错误态。
+fn render_runtime_error(e: iris_plugin_host::PluginRuntimeError) -> CoreError {
+    use iris_plugin_host::PluginRuntimeError as E;
+    match e {
+        E::Timeout => CoreError::RenderTimeout,
+        E::Cancelled => CoreError::RunCancelled,
+        E::NotActive(_) => CoreError::RenderUnavailable("插件未激活".to_string()),
+        E::InvokeUnavailable(_) => CoreError::RenderUnavailable("插件未导出 invoke".to_string()),
+        E::Plugin(msg) => CoreError::RenderError(msg),
+        other => CoreError::RenderError(other.to_string()),
+    }
+}
+
+/// M6-8G：`plugin_render` 的实现体（同步；IPC 命令在 `spawn_blocking` 里调用它）。
+///
+/// 顺序：现场准入 → 取渲染名额（每插件 ≤2，满则 `RENDER_BUSY`）→ 插件线程
+/// `invoke("render", {rendererId, info, source, doc})`（3 s）→ 宿主校验声明式树。
+/// 名额由 RAII 守卫持有到本次调用结束（含任何提前返回）。
+fn run_plugin_render(
+    state: &AppState,
+    plugin_id: &str,
+    renderer_id: &str,
+    doc: &str,
+    info: &str,
+    source: &str,
+) -> Result<Value, IpcError> {
+    admit_render_call(state, plugin_id, renderer_id)?;
+    // 插件必须当前活跃：未激活 = RENDER_UNAVAILABLE（与「渲染器未注册」同一个码）。
+    if !state.plugin_host().is_active(plugin_id) {
+        return Err(CoreError::RenderUnavailable(format!("插件未激活：{plugin_id}")).into());
+    }
+    let Some(_permit) = state.try_begin_render(plugin_id) else {
+        return Err(CoreError::RenderBusy.into());
+    };
+    let params = serde_json::json!({
+        "rendererId": renderer_id,
+        "info": info,
+        "source": source,
+        "doc": doc,
+    });
+    let value = state
+        .plugin_host()
+        .invoke_with_timeout(
+            plugin_id,
+            "render",
+            params,
+            std::time::Duration::from_secs(3),
+        )
+        .map_err(|e| IpcError::from(render_runtime_error(e)))?;
+    // 顶层必须是一个 JSON 对象（契约：返回值非 JSON 对象 = RENDER_ERROR，不是树校验错）。
+    if !value.is_object() {
+        return Err(CoreError::RenderError("渲染器返回值不是 JSON 对象".to_string()).into());
+    }
+    if let Err(e) = iris_plugin_host::validate_tree(&value) {
+        let core = match e.kind {
+            iris_plugin_host::TreeErrorKind::Invalid => CoreError::RenderTreeInvalid {
+                path: e.path,
+                reason: e.reason.to_string(),
+            },
+            iris_plugin_host::TreeErrorKind::TooLarge => CoreError::RenderTooLarge {
+                path: e.path,
+                reason: e.reason.to_string(),
+            },
+        };
+        return Err(core.into());
+    }
+    Ok(value)
+}
+
+/// M6-8G：围栏渲染器（只读 IPC，不注册为命令）。
+///
+/// 宿主在锁外 `spawn_blocking` 调插件线程（`invoke_with_timeout` 会阻塞等回复），
+/// session 锁只在准入时短暂持有。
+#[tauri::command]
+pub async fn plugin_render(
+    state: tauri::State<'_, AppState>,
+    plugin_id: String,
+    renderer_id: String,
+    doc: String,
+    info: String,
+    source: String,
+) -> Result<Value, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        run_plugin_render(&state, &plugin_id, &renderer_id, &doc, &info, &source)
+    })
+    .await
+    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
 /// `PluginRuntimeError` → `CoreError` 的 IPC 错误码映射。
@@ -3957,6 +4184,293 @@ export async function invoke(method, params) {
         .unwrap_err();
         assert_eq!(err.code, "INVALID_COMMAND");
         assert!(read_doc_request(&state, "doc0000.md").is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // —— M6-8G：围栏渲染器（plugin_render）——
+
+    const RENDER_PLUGIN_ID: &str = "com.example.render";
+    const RENDER_PLUGIN_MANIFEST: &str = r#"{
+        "id":"com.example.render","apiVersion":1,"entry":"entry.js",
+        "permissions":["editor:decorate"],
+        "renderers":[
+            {"id":"com.example.render.chart","info":"chart","match":"exact","caseSensitive":true,"requires":["editor:decorate"]},
+            {"id":"com.example.render.bad","info":"bad","match":"exact","caseSensitive":true,"requires":["editor:decorate"]},
+            {"id":"com.example.render.big","info":"big","match":"exact","caseSensitive":true,"requires":["editor:decorate"]},
+            {"id":"com.example.render.nonobj","info":"nonobj","match":"exact","caseSensitive":true,"requires":["editor:decorate"]},
+            {"id":"com.example.render.throw","info":"throw","match":"exact","caseSensitive":true,"requires":["editor:decorate"]},
+            {"id":"com.example.render.slow","info":"slow","match":"exact","caseSensitive":true,"requires":["editor:decorate"]},
+            {"id":"com.example.render.hang","info":"hang","match":"exact","caseSensitive":true,"requires":["editor:decorate"]}
+        ]
+    }"#;
+
+    const RENDER_ENTRY_JS: &str = r#"
+export function invoke(method, params) {
+  if (method !== "render") return null;
+  switch (params.rendererId) {
+    case "com.example.render.chart":
+      return { kind: "element", tag: "p", children: [
+        { kind: "text", value: "chart:" + params.info + ":" + params.source + ":" + params.doc }
+      ] };
+    case "com.example.render.bad":
+      return { kind: "element", tag: "script" };
+    case "com.example.render.big": {
+      const children = [];
+      for (let i = 0; i < 65; i++) children.push({ kind: "text", value: "x" });
+      return { kind: "element", tag: "p", children };
+    }
+    case "com.example.render.nonobj":
+      return "not-an-object";
+    case "com.example.render.throw":
+      throw new Error("boom");
+    case "com.example.render.slow": {
+      const end = Date.now() + 400;
+      while (Date.now() < end) {}
+      return { kind: "text", value: "done" };
+    }
+    case "com.example.render.hang":
+      while (true) {}
+    default:
+      return null;
+  }
+}
+"#;
+
+    fn render_plugin_fixture(root: &std::path::Path) {
+        std::fs::write(
+            root.join("iris.yaml"),
+            "plugins:\n  enabled: [com.example.render]\n",
+        )
+        .unwrap();
+        let dir = root.join("plugins").join(RENDER_PLUGIN_ID);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("entry.js"), RENDER_ENTRY_JS).unwrap();
+        std::fs::write(dir.join("manifest.json"), RENDER_PLUGIN_MANIFEST).unwrap();
+    }
+
+    fn render_call(
+        state: &AppState,
+        renderer_id: &str,
+        doc: &str,
+        info: &str,
+        source: &str,
+    ) -> Result<Value, IpcError> {
+        super::run_plugin_render(state, RENDER_PLUGIN_ID, renderer_id, doc, info, source)
+    }
+
+    #[test]
+    fn plugin_render_returns_the_validated_tree() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-render-ok", 1);
+        render_plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(&root, RENDER_PLUGIN_ID, Capability::EditorDecorate)
+            .unwrap();
+        let value = render_call(
+            &state,
+            "com.example.render.chart",
+            "doc0000.md",
+            "chart",
+            "a,b\n1,2",
+        )
+        .unwrap();
+        assert_eq!(value["kind"], "element");
+        assert_eq!(value["tag"], "p");
+        assert_eq!(
+            value["children"][0]["value"],
+            "chart:chart:a,b\n1,2:doc0000.md"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_render_refuses_ungranted_unknown_and_inactive() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-render-deny", 1);
+        render_plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+
+        // 未授权：PLUGIN_ACCESS_DENIED + capability_not_granted + details.command
+        let err =
+            render_call(&state, "com.example.render.chart", "d.md", "chart", "x").unwrap_err();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        let details = err.details.unwrap();
+        assert_eq!(details["reason"], "capability_not_granted");
+        assert_eq!(details["command"], "plugin_render");
+        assert_eq!(
+            details["capabilities"],
+            serde_json::json!(["editor:decorate"])
+        );
+
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(&root, RENDER_PLUGIN_ID, Capability::EditorDecorate)
+            .unwrap();
+
+        // 渲染器不属于该插件（未注册）→ RENDER_UNAVAILABLE
+        let err = render_call(&state, "com.example.render.nope", "d.md", "chart", "x").unwrap_err();
+        assert_eq!(err.code, "RENDER_UNAVAILABLE");
+        assert!(err.details.is_none());
+
+        // 停用后：RENDER_UNAVAILABLE
+        state.plugin_host().deactivate(RENDER_PLUGIN_ID).unwrap();
+        let err =
+            render_call(&state, "com.example.render.chart", "d.md", "chart", "x").unwrap_err();
+        assert_eq!(err.code, "RENDER_UNAVAILABLE");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_render_maps_tree_errors_and_plugin_failures() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-render-err", 1);
+        render_plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(&root, RENDER_PLUGIN_ID, Capability::EditorDecorate)
+            .unwrap();
+
+        // 非法树：RENDER_TREE_INVALID，details 带 path / reason。
+        let err = render_call(&state, "com.example.render.bad", "d.md", "bad", "x").unwrap_err();
+        assert_eq!(err.code, "RENDER_TREE_INVALID");
+        let details = err.details.unwrap();
+        assert_eq!(details["path"], "$");
+        assert_eq!(details["reason"], "tag_not_allowed");
+
+        // 超限（65 个子节点 > 64）：RENDER_TOO_LARGE。
+        let err = render_call(&state, "com.example.render.big", "d.md", "big", "x").unwrap_err();
+        assert_eq!(err.code, "RENDER_TOO_LARGE");
+        let details = err.details.unwrap();
+        assert_eq!(details["reason"], "too_many_children");
+
+        // 返回值不是 JSON 对象：RENDER_ERROR（不是树校验错）。
+        let err =
+            render_call(&state, "com.example.render.nonobj", "d.md", "nonobj", "x").unwrap_err();
+        assert_eq!(err.code, "RENDER_ERROR");
+        assert!(err.details.is_none());
+
+        // 插件抛错：RENDER_ERROR。
+        let err =
+            render_call(&state, "com.example.render.throw", "d.md", "throw", "x").unwrap_err();
+        assert_eq!(err.code, "RENDER_ERROR");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_render_times_out_and_busy_gate_is_per_plugin() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-render-gate", 1);
+        render_plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(&root, RENDER_PLUGIN_ID, Capability::EditorDecorate)
+            .unwrap();
+
+        // 并发闸：先占用 2 个名额（slow 渲染器 400 ms），第 3 个立刻 RENDER_BUSY、不排队。
+        let state1 = state.clone();
+        let a = std::thread::spawn(move || {
+            render_call(&state1, "com.example.render.slow", "d.md", "slow", "x")
+        });
+        let state2 = state.clone();
+        let b = std::thread::spawn(move || {
+            render_call(&state2, "com.example.render.slow", "d.md", "slow", "y")
+        });
+        // 等到两个名额都占上（渲染闸在 invoke 之前获取）。
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            let n = state
+                .render_gate
+                .counts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(RENDER_PLUGIN_ID)
+                .copied()
+                .unwrap_or(0);
+            if n == 2 {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "两个渲染名额应已占用");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let err = render_call(&state, "com.example.render.slow", "d.md", "slow", "z").unwrap_err();
+        assert_eq!(err.code, "RENDER_BUSY");
+        a.join().unwrap().unwrap();
+        b.join().unwrap().unwrap();
+        // 名额已释放：再来一次可成功。
+        let out = render_call(&state, "com.example.render.slow", "d.md", "slow", "w").unwrap();
+        assert!(out.is_object());
+
+        // 3 s 超时：同步死循环也被打断 → RENDER_TIMEOUT。
+        let started = std::time::Instant::now();
+        let err = render_call(&state, "com.example.render.hang", "d.md", "hang", "x").unwrap_err();
+        assert_eq!(err.code, "RENDER_TIMEOUT");
+        assert!(
+            started.elapsed() >= std::time::Duration::from_secs(2),
+            "超时不应立即返回：{:?}",
+            started.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_revoke_cancels_an_in_flight_render() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-render-revoke", 1);
+        render_plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(&root, RENDER_PLUGIN_ID, Capability::EditorDecorate)
+            .unwrap();
+
+        let state1 = state.clone();
+        let worker = std::thread::spawn(move || {
+            render_call(&state1, "com.example.render.hang", "d.md", "hang", "x")
+        });
+        // 等到渲染已长时间在插件线程里执行（而不是还没开始）。
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            let n = state
+                .render_gate
+                .counts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(RENDER_PLUGIN_ID)
+                .copied()
+                .unwrap_or(0);
+            if n == 1 {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "渲染应已占名额");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        execute_request(
+            &state,
+            CommandRequest {
+                id: "app.pluginRevoke".into(),
+                params: serde_json::json!({
+                    "pluginId": RENDER_PLUGIN_ID,
+                    "capability": "editor:decorate",
+                }),
+                context: None,
+                run_id: None,
+            },
+        )
+        .unwrap();
+        let started = std::time::Instant::now();
+        let err = worker.join().unwrap().unwrap_err();
+        assert_eq!(err.code, "CANCELLED");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "撤权应立刻打断在途渲染"
+        );
+        // 插件仍在运行（撤权不拆运行时），重新授权后可继续渲染。
+        assert!(state.plugin_host().is_active(RENDER_PLUGIN_ID));
         let _ = std::fs::remove_dir_all(&root);
     }
 

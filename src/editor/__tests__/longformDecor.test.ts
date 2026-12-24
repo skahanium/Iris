@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { longformExtension } from "../longformDecor";
+import { pluginFenceConfig } from "../pluginFence";
 import { sourceMode } from "../blockIds";
 
 // mermaid 渲染在 jsdom 不可靠（缺 getBBox）——装饰层测试注入确定性 mock。
@@ -189,6 +190,232 @@ describe("longform 装饰层（M3 S3）", () => {
     expect(view.dom.querySelector(".cm-math-inline")).toBeNull();
     expect(view.dom.querySelector(".cm-math-block")).toBeNull();
     expect(view.dom.textContent).toContain("$x$");
+    view.destroy();
+  });
+});
+
+// —— M6-8G：插件围栏渲染器 widget（facet 注入 / 异步 / 错误态 / 迟到丢弃 / 重配） ——
+type FenceDeps = import("../pluginFence").PluginFenceDeps;
+type FenceRenderArgs = import("../pluginFence").PluginFenceRenderArgs;
+
+function makePluginView(
+  doc: string,
+  deps: FenceDeps,
+  rawMode = false,
+  anchor?: number,
+) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const view = new EditorView({
+    state: EditorState.create({
+      doc,
+      selection: { anchor: anchor ?? doc.length },
+      extensions: [
+        longformExtension(),
+        pluginFenceConfig.of(deps),
+        sourceMode.of(rawMode),
+      ],
+    }),
+    parent: host,
+  });
+  return view;
+}
+
+const pluginDeps = (
+  render: FenceDeps["render"],
+  overrides: Partial<FenceDeps> = {},
+): FenceDeps => ({
+  renderers: [
+    {
+      id: "com.example.chart.chart",
+      info: "chart",
+      match: "prefix",
+      caseSensitive: false,
+      owner: { kind: "plugin", pluginId: "com.example.chart" },
+      requires: ["editor:decorate"],
+    },
+  ],
+  docPath: "notes/a.md",
+  render,
+  ...overrides,
+});
+
+const chartTree = (): import("../../ipc/bindings/RenderNode").RenderNode => ({
+  kind: "element",
+  tag: "p",
+  attrs: {},
+  children: [{ kind: "text", value: "图表渲染成功" }],
+});
+
+describe("M6-8G 插件围栏装饰（pluginFenceConfig facet）", () => {
+  it("已注册的插件围栏：pending → 注入声明式树；参数带上 docPath / info / source", async () => {
+    const calls: FenceRenderArgs[] = [];
+    let release!: (v: unknown) => void;
+    const pending = new Promise((r) => {
+      release = r;
+    });
+    const view = makePluginView(
+      "```chart alt\nA --> B\n```\n",
+      pluginDeps(async (args) => {
+        calls.push(args);
+        return pending as never;
+      }),
+    );
+    const box = view.dom.querySelector(".cm-plugin-fence") as HTMLElement;
+    expect(box).toBeTruthy();
+    expect(box.dataset.longformState).toBe("pending");
+    expect(calls).toEqual([
+      {
+        pluginId: "com.example.chart",
+        rendererId: "com.example.chart.chart",
+        doc: "notes/a.md",
+        info: "chart alt",
+        source: "A --> B",
+      },
+    ]);
+    release(chartTree());
+    await vi.waitFor(() => expect(box.dataset.longformState).toBe("rendered"));
+    expect(box.querySelector("p")?.textContent).toBe("图表渲染成功");
+    view.destroy();
+  });
+
+  it("未注册 info 的围栏仍是普通代码块（不发起 plugin_render）", async () => {
+    const render = vi.fn(async () => chartTree());
+    const view = makePluginView("```ts\nconst x = 1;\n```\n", pluginDeps(render));
+    expect(view.dom.querySelector(".cm-plugin-fence")).toBeNull();
+    expect(render).not.toHaveBeenCalled();
+    view.destroy();
+  });
+
+  it("校验失败的树：错误态 + 提示 + 原文 pre；不注入任何危险 DOM", async () => {
+    const view = makePluginView(
+      "```chart\nA --> B\n```\n",
+      pluginDeps(async () => ({ kind: "element", tag: "script" }) as never),
+    );
+    const box = view.dom.querySelector(".cm-plugin-fence") as HTMLElement;
+    await vi.waitFor(() => expect(box.dataset.longformState).toBe("error"));
+    expect(box.classList.contains("cm-longform-error")).toBe(true);
+    expect(box.querySelector("script")).toBeNull();
+    expect(box.querySelector("pre")?.textContent).toBe("A --> B");
+    expect(box.querySelector(".cm-longform-error-note")?.textContent).toContain(
+      "插件渲染器失败",
+    );
+    expect(box.textContent).toContain("tag_not_allowed");
+    view.destroy();
+  });
+
+  it("plugin_render 拒绝：错误态 + 提示 + 原文 pre", async () => {
+    const view = makePluginView(
+      "```chart\nA --> B\n```\n",
+      pluginDeps(async () => {
+        throw new Error("调用被拒绝");
+      }),
+    );
+    const box = view.dom.querySelector(".cm-plugin-fence") as HTMLElement;
+    await vi.waitFor(() => expect(box.dataset.longformState).toBe("error"));
+    expect(box.classList.contains("cm-longform-error")).toBe(true);
+    expect(box.textContent).toContain("调用被拒绝");
+    expect(box.querySelector("pre")?.textContent).toBe("A --> B");
+    view.destroy();
+  });
+
+  it("迟到结果丢弃：widget 移出文档后不再注入（不抛错）", async () => {
+    let release!: (v: unknown) => void;
+    const pending = new Promise((r) => {
+      release = r;
+    });
+    const view = makePluginView(
+      "```chart\nA --> B\n```\n",
+      pluginDeps(async () => pending as never),
+    );
+    const box = view.dom.querySelector(".cm-plugin-fence") as HTMLElement;
+    expect(box.dataset.longformState).toBe("pending");
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "x" } });
+    release(chartTree());
+    await tick();
+    expect(view.dom.querySelector(".cm-plugin-fence")).toBeNull();
+    // 旧节点未被注入（即使仍被外部引用）
+    expect(box.dataset.longformState).toBe("pending");
+    view.destroy();
+  });
+
+  it("点按 widget → 光标进入区间，显示源码（widget 消失）", async () => {
+    const doc = "```chart\nA --> B\n```\n";
+    const view = makePluginView(doc, pluginDeps(async () => chartTree()));
+    const box = view.dom.querySelector(".cm-plugin-fence");
+    expect(box).toBeTruthy();
+    box?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(view.dom.querySelector(".cm-plugin-fence")).toBeNull();
+    expect(view.state.selection.main.head).toBeGreaterThan(0);
+    expect(view.state.selection.main.head).toBeLessThan(doc.length);
+    view.destroy();
+  });
+
+  it("源码模式：不渲染插件围栏（不发起调用）", () => {
+    const render = vi.fn(async () => chartTree());
+    const view = makePluginView("```chart\nA --> B\n```\n", pluginDeps(render), true);
+    expect(view.dom.querySelector(".cm-plugin-fence")).toBeNull();
+    expect(render).not.toHaveBeenCalled();
+    view.destroy();
+  });
+
+  it("facet 重配：注册表撤权后旧 widget 消失；重新准入后用新 render 重渲染", async () => {
+    const doc = "```chart\nA --> B\n```\n";
+    const first = vi.fn(async () => chartTree());
+    const view = makePluginView(doc, pluginDeps(first));
+    await vi.waitFor(() =>
+      expect(view.dom.querySelector(".cm-plugin-fence")?.textContent).toContain(
+        "图表渲染成功",
+      ),
+    );
+    expect(first).toHaveBeenCalledTimes(1);
+    // 撤权：只剩内建项 → 该围栏按普通代码块呈现（无 widget，不再调用）。
+    view.dispatch({
+      effects: StateEffect.reconfigure.of([
+        longformExtension(),
+        pluginFenceConfig.of(pluginDeps(first, { renderers: [] })),
+        sourceMode.of(false),
+      ]),
+    });
+    expect(view.dom.querySelector(".cm-plugin-fence")).toBeNull();
+    // 重新准入 + 新的 render 注入 → 重新渲染
+    const second = vi.fn(async () => ({
+      kind: "element",
+      tag: "p",
+      attrs: {},
+      children: [{ kind: "text", value: "第二次" }],
+    }) as never);
+    view.dispatch({
+      effects: StateEffect.reconfigure.of([
+        longformExtension(),
+        pluginFenceConfig.of(pluginDeps(second)),
+        sourceMode.of(false),
+      ]),
+    });
+    await vi.waitFor(() =>
+      expect(view.dom.querySelector(".cm-plugin-fence")?.textContent).toContain("第二次"),
+    );
+    expect(second).toHaveBeenCalledTimes(1);
+    view.destroy();
+  });
+
+  it("docPath 变化（facet 重配）→ widget 用新路径重渲染", async () => {
+    const doc = "```chart\nA --> B\n```\n";
+    const seen: string[] = [];
+    const render = vi.fn(async (args: FenceRenderArgs) => {
+      seen.push(args.doc);
+      return chartTree();
+    });
+    const view = makePluginView(doc, pluginDeps(render, { docPath: "notes/a.md" }));
+    await vi.waitFor(() => expect(seen).toEqual(["notes/a.md"]));
+    view.dispatch({
+      effects: StateEffect.reconfigure.of([
+        longformExtension(),
+        pluginFenceConfig.of(pluginDeps(render, { docPath: "notes/b.md" })),
+        sourceMode.of(false),
+      ]),
+    });
+    await vi.waitFor(() => expect(seen).toEqual(["notes/a.md", "notes/b.md"]));
     view.destroy();
   });
 });

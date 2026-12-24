@@ -1,5 +1,5 @@
 import type { ParseTree } from "./ir";
-import { fenceRendererFor } from "./fenceRenderers";
+import { FENCE_RENDERERS, fenceRendererFor, type FenceRendererDef } from "./fenceRenderers";
 import { inlineCodeRanges } from "./dialect";
 
 // M3 S3：长文组件（公式 / mermaid）的区间识别（编辑器装饰层共用）。
@@ -17,7 +17,18 @@ export type LongformRange =
   | { kind: "math-inline"; from: number; to: number; tex: string; closed?: boolean }
   | { kind: "math-display"; from: number; to: number; tex: string; closed?: boolean }
   | { kind: "math-block"; from: number; to: number; tex: string; closed?: boolean }
-  | { kind: "mermaid"; from: number; to: number; source: string };
+  | { kind: "mermaid"; from: number; to: number; source: string }
+  // M6-8G：插件围栏渲染器（`docs/plugins.md` §6）。`info` 是 trim 后的原始 info string
+  // （大小写保留，交插件自行判断）；`source` 是围栏内容（去首尾空白，与 mermaid 同口径）。
+  | {
+      kind: "plugin-fence";
+      from: number;
+      to: number;
+      rendererId: string;
+      pluginId: string;
+      info: string;
+      source: string;
+    };
 
 /** 等长掩码：把 [start,end) 换成空格（保留换行），偏移不漂移。 */
 function maskRange(chars: string[], start: number, end: number): void {
@@ -45,10 +56,34 @@ function isEscaped(text: string, index: number): boolean {
 }
 
 /**
- * 识别公式与 mermaid 区间（按文档顺序）。
- * math-block / mermaid 的 from/to 为整行区间（块级 widget 需块对齐）。
+ * 是否需要跑长文扫描（`$` 公式、或任何围栏行）。没有 `$` 且没有围栏行的文档
+ * 一定没有任何长文区间——门控让它免于全文多遍扫描。
+ *
+ * `$$` 也是一段围栏以外的块级公式（`includes("$")` 已覆盖）；反引号 / 波浪线
+ * 围栏在渲染器为空时也不会产出区间，因此这里只看「有没有围栏候选」。
  */
-export function findLongformRanges(text: string, parsedTree: ParseTree): LongformRange[] {
+export function hasLongformCandidates(
+  text: string,
+  renderers: readonly FenceRendererDef[] = FENCE_RENDERERS,
+): boolean {
+  if (text.includes("$")) return true;
+  if (!renderers.some((r) => r.id === "mermaid" || r.owner.kind === "plugin")) return false;
+  return text.includes("```") || text.includes("~~~");
+}
+
+/**
+ * 识别公式 / mermaid / 插件围栏区间（按文档顺序）。
+ * math-block / mermaid / plugin-fence 的 from/to 为整行区间（块级 widget 需块对齐）。
+ *
+ * `renderers` 是围栏渲染器注册表（spec §2.7.2）：缺省内建项。插件项只在
+ * `owner.kind === "plugin"` 时产出 `plugin-fence` 区间——内建 `iris` 仍由
+ * irisBlockDecor 接管，`mermaid` 维持既有的 `mermaid` 区间。
+ */
+export function findLongformRanges(
+  text: string,
+  parsedTree: ParseTree,
+  renderers: readonly FenceRendererDef[] = FENCE_RENDERERS,
+): LongformRange[] {
   const chars = text.split("");
   const out: LongformRange[] = [];
   // 唯一解析入口是 editor/ir.ts：本函数不再自行 parse。调用方传入同一次 parse 的树；
@@ -79,12 +114,17 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
     });
   }
 
-  // —— 第一遍：围栏。mermaid 收集区间并对内掩码；其余整段掩码 ——
+  // —— 第一遍：围栏。mermaid / 插件渲染器收集区间并对内掩码；其余整段掩码 ——
   {
     const lines = text.split("\n");
     let lineStart = 0;
-    let fence: { mark: string; from: number; contentFrom: number; mermaid: boolean } | null =
-      null;
+    let fence: {
+      mark: string;
+      from: number;
+      contentFrom: number;
+      mermaid: boolean;
+      plugin: { rendererId: string; pluginId: string; info: string } | null;
+    } | null = null;
     for (const line of lines) {
       const trimmed = line.trimStart();
       const indent = indentColumns(line.slice(0, line.length - trimmed.length));
@@ -95,14 +135,23 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
       // 只允许 ≤3 缩进闭合（`    ``` ` 在内核里是内容、不闭合）。
       if (fenceMark && indent < 4) {
         const mark = fenceMark;
-        const info = trimmed.slice(mark.length).trim().toLowerCase();
+        const rawInfo = trimmed.slice(mark.length).trim();
+        const info = rawInfo.toLowerCase();
         if (!fence) {
+          // 围栏渲染器注册表（spec §2.7.2）：按 info string 分派。传原始 trim 后的
+          // info（`fenceRendererFor` 自按 caseSensitive 折大小写，调用方不得先 lower）。
+          const def = fenceRendererFor(rawInfo, renderers);
           fence = {
             mark,
             from: lineStart,
             contentFrom: lineStart + line.length + 1,
-            // 围栏渲染器注册表（spec §2.7.2）：mermaid 前缀匹配，与导出侧同口径。
-            mermaid: fenceRendererFor(info)?.id === "mermaid",
+            // 内建 mermaid 前缀匹配，与导出侧同口径。
+            mermaid: def?.id === "mermaid" && def.owner.kind === "host",
+            // M6-8G：只对插件贡献产出 plugin-fence；内建 iris 由 irisBlockDecor 接管。
+            plugin:
+              def && def.owner.kind === "plugin"
+                ? { rendererId: def.id, pluginId: def.owner.pluginId, info: rawInfo }
+                : null,
           };
         } else if (
           mark[0] === fence.mark[0] &&
@@ -115,6 +164,16 @@ export function findLongformRanges(text: string, parsedTree: ParseTree): Longfor
               kind: "mermaid",
               from: fence.from,
               to,
+              source: text.slice(fence.contentFrom, lineStart).trim(),
+            });
+          } else if (fence.plugin) {
+            out.push({
+              kind: "plugin-fence",
+              from: fence.from,
+              to,
+              rendererId: fence.plugin.rendererId,
+              pluginId: fence.plugin.pluginId,
+              info: fence.plugin.info,
               source: text.slice(fence.contentFrom, lineStart).trim(),
             });
           }

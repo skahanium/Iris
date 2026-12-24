@@ -18,7 +18,8 @@ import {
   type DialectStructure,
 } from "./dialect";
 import { decodeEntity } from "./htmlEntities";
-import { findLongformRanges, type LongformRange } from "./longform";
+import { findLongformRanges, hasLongformCandidates, type LongformRange } from "./longform";
+import { FENCE_RENDERERS, type FenceRendererDef } from "./fenceRenderers";
 import { repairTableUnderlines, type RepairedUnderline } from "./tableUnderline";
 import { gfmParser } from "./markdownParser";
 
@@ -1353,7 +1354,9 @@ class Builder {
 
   private pushMathWithin(from: number, to: number, owner: number | null): void {
     for (const r of this.mathRanges) {
-      if (r.kind === "mermaid") continue;
+      // M6-8G：`mathRanges` 已只含 math-*（构造器过滤），这里再兜一道——插件围栏
+      // 区间不得被当成 math 构造（它不进 IR，导出按普通代码块）。
+      if (!r.kind.startsWith("math-")) continue;
       if (r.from < from || r.to > to) continue;
       const key = `${r.kind}:${r.from}:${r.to}`;
       if (this.seenMath.has(key)) continue;
@@ -1548,14 +1551,20 @@ export interface ParsedEditorSource {
 }
 
 /** 唯一解析入口的 parse 阶段（B2：editorModel 复用同一次 parse 的树与方言）。 */
-export function parseEditorSource(source: string): ParsedEditorSource {
+export function parseEditorSource(
+  source: string,
+  renderers: readonly FenceRendererDef[] = FENCE_RENDERERS,
+): ParsedEditorSource {
   const hasBom = source.charCodeAt(0) === 0xfeff;
   const offset = hasBom ? 1 : 0;
   const base = hasBom ? source.slice(1) : source;
   // A52：表后紧跟的 `=` / `-` 行按 GFM/comrak 口径修复后再交给 Lezer（等长掩码，保偏移）。
   const { parseText, repaired } = repairTableUnderlines(base);
   const tree = gfmParser.parse(parseText);
-  const mathAll = base.includes("$") ? findLongformRanges(base, tree) : [];
+  // M6-8G：围栏候选（` 或 ~）也要进长文扫描——纯插件围栏文档没有 `$`。
+  const mathAll = hasLongformCandidates(base, renderers)
+    ? findLongformRanges(base, tree, renderers)
+    : [];
   const dialect = analyzeDialect(source, mathAll);
   const frontier = detectFrontmatter(source);
   const bodyOffset = frontier.range?.to ?? 0;

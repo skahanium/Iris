@@ -217,6 +217,14 @@ function router(name: string, args: Record<string, unknown>): unknown {
       };
     case "index_errors":
       return [];
+    case "plugin_admission":
+      return {
+        enabledPluginIds: [],
+        admittedPluginIds: [],
+        grants: [],
+        renderers: [],
+        slots: [],
+      };
     case "properties_get":
       return { doc: ROW_PATH, type: "source", properties: [], warnings: [] };
     case "test_config":

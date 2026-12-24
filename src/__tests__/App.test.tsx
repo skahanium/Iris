@@ -317,6 +317,15 @@ vi.mock("../ipc/commands", () => ({
     parse_errors: 0,
   }),
   indexErrors: async () => [],
+  // M6-8G：围栏渲染器 / 状态栏插槽的准入快照与渲染调用（mock 需与真实模块同形）。
+  pluginAdmission: async () => ({
+    enabledPluginIds: [],
+    admittedPluginIds: [],
+    grants: [],
+    renderers: [],
+    slots: [],
+  }),
+  pluginRender: async () => ({ kind: "text", value: "" }),
   docSaveExecutor: (relPath: string) => async (content: string, expectedHash: string) => {
     const value = (await h.executeCommand(
       "doc.save",

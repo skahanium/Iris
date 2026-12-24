@@ -830,3 +830,108 @@ fn activate_refuses_command_contributions_without_the_plugin_prefix() {
     assert!(matches!(err, PluginRuntimeError::InvalidSpec(_)), "{err:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// M6-8G：取消在途 invoke（撤权 / 禁用的渲染调用路径）只打断当前这次调用——同步死循环
+/// 被中断、调用方拿到 `Cancelled`，不拆运行时，插件随后仍可服务新的 invoke。
+#[test]
+fn cancel_inflight_invokes_interrupts_busy_js_without_deactivating() {
+    let dir = temp_plugin("cancel-invoke-busy");
+    let spec = spec_for(
+        &dir,
+        "com.example.busy",
+        "entry.js",
+        r#"
+export function invoke(method) {
+  if (method === "spin") { while (true) {} }
+  return "alive";
+}
+"#,
+    );
+    let h = Arc::new(host());
+    h.activate(spec).unwrap();
+    let h2 = h.clone();
+    let joiner = std::thread::spawn(move || {
+        h2.invoke_with_timeout(
+            "com.example.busy",
+            "spin",
+            json!({}),
+            Duration::from_secs(30),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    let started = Instant::now();
+    h.cancel_inflight_invokes("com.example.busy");
+    let err = joiner.join().unwrap().unwrap_err();
+    assert_eq!(err, PluginRuntimeError::Cancelled, "{err:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "取消在途 invoke 必须能打断死循环：{:?}",
+        started.elapsed()
+    );
+    assert!(
+        h.is_active("com.example.busy"),
+        "取消在途 invoke 不得停用插件"
+    );
+    assert_eq!(
+        h.invoke("com.example.busy", "alive", json!({})).unwrap(),
+        json!("alive")
+    );
+    h.deactivate("com.example.busy").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// M6-8G：取消在途 invoke 时，它尚未落定的宿主调用以 `CANCELLED` 拒绝；插件不停用，
+/// 后续 invoke 正常。
+#[test]
+fn cancel_inflight_invokes_rejects_pending_host_calls_and_plugin_stays_active() {
+    struct SlowApi;
+    impl HostApi for SlowApi {
+        fn call(&self, _request: HostRequest) -> Result<Value, HostCallError> {
+            std::thread::sleep(Duration::from_millis(500));
+            Ok(json!({ "done": true }))
+        }
+    }
+    let dir = temp_plugin("cancel-invoke-pending");
+    let spec = spec_for(
+        &dir,
+        "com.example.pending",
+        "entry.js",
+        r#"
+export async function invoke(method) {
+  if (method === "wait") { return await iris.call("slow", null); }
+  return "alive";
+}
+"#,
+    );
+    let h = Arc::new(PluginHost::new(Arc::new(SlowApi)).with_call_timeout(Duration::from_secs(30)));
+    h.activate(spec).unwrap();
+    let h2 = h.clone();
+    let joiner = std::thread::spawn(move || {
+        h2.invoke_with_timeout(
+            "com.example.pending",
+            "wait",
+            json!({}),
+            Duration::from_secs(30),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    let started = Instant::now();
+    h.cancel_inflight_invokes("com.example.pending");
+    let err = joiner.join().unwrap().unwrap_err();
+    assert_eq!(err, PluginRuntimeError::Cancelled, "{err:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "取消不得等宿主调用返回：{:?}",
+        started.elapsed()
+    );
+    assert!(
+        h.is_active("com.example.pending"),
+        "取消在途 invoke 不得停用插件"
+    );
+    assert_eq!(
+        h.invoke("com.example.pending", "alive", json!({})).unwrap(),
+        json!("alive")
+    );
+    h.deactivate("com.example.pending").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

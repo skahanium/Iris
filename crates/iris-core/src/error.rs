@@ -56,6 +56,25 @@ pub enum CoreError {
     InvalidCommand,
     /// 索引因只读 vault / `.iris` 不可用而降级；vault 本身仍可打开
     IndexUnavailable(String),
+    // M6-8G：声明式 UI（渲染器 / 插槽）的错误码；契约见 plugins.md §6。
+    /// 渲染器返回的声明式树未通过校验：`path` 指向首个问题节点、`reason` 是短词。
+    RenderTreeInvalid {
+        path: String,
+        reason: String,
+    },
+    /// 渲染树超过契约上限（不截断）。
+    RenderTooLarge {
+        path: String,
+        reason: String,
+    },
+    /// 渲染调用超过 3 s。
+    RenderTimeout,
+    /// 渲染器抛错 / 返回值不可用。
+    RenderError(String),
+    /// 每插件并发渲染超过 2。
+    RenderBusy,
+    /// 插件未激活 / 渲染器未注册。
+    RenderUnavailable(String),
     Io(std::io::Error),
     Internal(String),
 }
@@ -88,6 +107,12 @@ impl CoreError {
             CoreError::Unavailable => "UNAVAILABLE",
             CoreError::InvalidCommand => "INVALID_COMMAND",
             CoreError::IndexUnavailable(_) => "INDEX_UNAVAILABLE",
+            CoreError::RenderTreeInvalid { .. } => "RENDER_TREE_INVALID",
+            CoreError::RenderTooLarge { .. } => "RENDER_TOO_LARGE",
+            CoreError::RenderTimeout => "RENDER_TIMEOUT",
+            CoreError::RenderError(_) => "RENDER_ERROR",
+            CoreError::RenderBusy => "RENDER_BUSY",
+            CoreError::RenderUnavailable(_) => "RENDER_UNAVAILABLE",
             CoreError::Io(_) => "IO",
             CoreError::Internal(_) => "INTERNAL",
         }
@@ -148,6 +173,16 @@ impl fmt::Display for CoreError {
             CoreError::Unavailable => write!(f, "命令当前不可用"),
             CoreError::InvalidCommand => write!(f, "未知命令"),
             CoreError::IndexUnavailable(reason) => write!(f, "索引不可用：{reason}"),
+            CoreError::RenderTreeInvalid { path, reason } => {
+                write!(f, "渲染树非法（{path}）：{reason}")
+            }
+            CoreError::RenderTooLarge { path, reason } => {
+                write!(f, "渲染树超过上限（{path}）：{reason}")
+            }
+            CoreError::RenderTimeout => write!(f, "渲染超时"),
+            CoreError::RenderError(msg) => write!(f, "渲染器出错：{msg}"),
+            CoreError::RenderBusy => write!(f, "该插件的渲染调用过多（并发上限 2）"),
+            CoreError::RenderUnavailable(msg) => write!(f, "渲染器不可用：{msg}"),
             CoreError::Io(e) => write!(f, "IO 错误：{e}"),
             CoreError::Internal(msg) => write!(f, "内部错误：{msg}"),
         }
@@ -223,6 +258,30 @@ mod tests {
         );
         assert_eq!(CoreError::Io(std::io::Error::other("x")).code(), "IO");
         assert_eq!(CoreError::Internal("x".into()).code(), "INTERNAL");
+        // M6-8G：渲染器 / 插槽错误码（contract 固定词）。
+        assert_eq!(
+            CoreError::RenderTreeInvalid {
+                path: "$".into(),
+                reason: "tag_not_allowed".into()
+            }
+            .code(),
+            "RENDER_TREE_INVALID"
+        );
+        assert_eq!(
+            CoreError::RenderTooLarge {
+                path: "$".into(),
+                reason: "too_many_nodes".into()
+            }
+            .code(),
+            "RENDER_TOO_LARGE"
+        );
+        assert_eq!(CoreError::RenderTimeout.code(), "RENDER_TIMEOUT");
+        assert_eq!(CoreError::RenderError("x".into()).code(), "RENDER_ERROR");
+        assert_eq!(CoreError::RenderBusy.code(), "RENDER_BUSY");
+        assert_eq!(
+            CoreError::RenderUnavailable("x".into()).code(),
+            "RENDER_UNAVAILABLE"
+        );
     }
 
     #[test]

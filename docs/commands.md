@@ -104,6 +104,7 @@ review_when: 命令或事件增删改时
 | `properties_get` | doc | 文档属性快照 `{doc,type,properties:[{key,type,value}],warnings}` | M1b S1 |
 | `types_get` | — | 类型注册表快照（`iris.yaml`）；malformed 返回 `INVALID_REGISTRY` | M1b S1 |
 | `plugin_admission` | — | 插件准入快照（启用列表 + 已准入列表 + 各插件已授权能力 + 已准入插件的渲染器 / 插槽声明），供外壳围栏加载器与状态栏插槽使用；未开库返回空快照 | M6-8B / M6-8G |
+| `plugin_render` | pluginId, rendererId, doc, info, source | 围栏渲染器调用：现场准入（启用 + 准入 + 声明归属 + `requires` 全部已授权）→ 插件 `invoke("render", …)`（3 s，每插件并发 ≤2）→ 宿主校验声明式树后返回；错误码见 plugins.md §6（`RENDER_*` / `PLUGIN_ACCESS_DENIED`） | M6-8G |
 | `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
 | `views_list` | — | `type: view` 笔记清单（path/name/layout） | M2 S2 |
 | `export_assets_get` | doc | 导出待预渲染资源清单（mermaid 围栏：key + 源码） | M3 S0 |

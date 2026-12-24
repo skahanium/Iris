@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   Compartment,
   EditorState,
@@ -51,6 +51,12 @@ import { listIndentKeymap } from "./listIndent";
 import { markerSpaceHandler } from "./markerSpace";
 import { htmlBlocksExtension } from "./htmlBlocks";
 import { frontmatterFoldExtension } from "./frontmatterFold";
+import {
+  DEFAULT_PLUGIN_FENCE_DEPS,
+  pluginFenceConfig,
+  type PluginFenceBindings,
+  type PluginFenceDeps,
+} from "./pluginFence";
 
 export interface DocEditorProps {
   text: string;
@@ -79,8 +85,13 @@ export interface DocEditorProps {
   invalidLinks?: ReadonlyMap<string, string>;
   /** 索引不可用时保留原文：停用链接装饰，不隐藏内容。 */
   preserveRaw?: boolean;
-  /** 当前文档 vault 相对路径；用于 `[[` 补全。 */
+  /** 当前文档 vault 相对路径；用于 `[[` 补全与插件围栏渲染（`plugin_render.doc`）。 */
   docPath?: string;
+  /**
+   * 插件围栏渲染的跨层依赖（M6-8G）：准入快照派生的注册表 + `plugin_render` 调用，
+   * 由 App 注入（editor 不 import ipc 的值）。缺省只有内建注册表、不发起调用。
+   */
+  pluginFence?: PluginFenceBindings;
   /**
    * `[[` 补全的跨层依赖（architecture §3 外壳模块边界）：命令执行与候选查询由 App
    * 注入，editor 不直接 import ipc 的值。未注入时不挂补全扩展。
@@ -194,6 +205,8 @@ const numberingComp = new Compartment();
 const linkStatusComp = new Compartment();
 const linkViewsComp = new Compartment();
 const assetComp = new Compartment();
+/** M6-8G：插件围栏依赖（准入注册表 / 文档路径 / render 注入）——只重配装饰，不触碰文档。 */
+const pluginFenceComp = new Compartment();
 
 /**
  * 编辑器主题 spec（**模块级**）。
@@ -490,6 +503,7 @@ export function DocEditor({
   invalidLinks,
   preserveRaw = false,
   docPath,
+  pluginFence,
   linkCompletionDeps,
   narrowMax,
   resolveAsset,
@@ -543,6 +557,16 @@ export function DocEditor({
   onSelectionChangeRef.current = onSelectionChange;
   onCompletionOpenRef.current = onCompletionOpen;
 
+  // M6-8G：插件围栏依赖。`docPath` 用本组件已有的 prop；未注入时退化为「只有内建注册表」。
+  // 引用身份即 facet 的「是否变化」判据——App 用 useMemo 稳定 renderers / render 引用。
+  const fenceRenderers =
+    pluginFence?.renderers ?? DEFAULT_PLUGIN_FENCE_DEPS.renderers;
+  const fenceRender = pluginFence?.render ?? DEFAULT_PLUGIN_FENCE_DEPS.render;
+  const fenceDeps = useMemo<PluginFenceDeps>(
+    () => ({ renderers: fenceRenderers, docPath: docPath ?? "", render: fenceRender }),
+    [fenceRenderers, fenceRender, docPath],
+  );
+
   // B40：只有测试构建传入 onPerfPaint 时才挂 Event Timing observer（生产零 observer）。
   useEffect(() => {
     if (!paintEnabled) return;
@@ -556,6 +580,7 @@ export function DocEditor({
       extensions: [
         editableComp.of(EditorState.readOnly.of(readOnly)),
         historyComp.of(history()),
+        pluginFenceComp.of(pluginFenceConfig.of(fenceDeps)),
         blockIdExtension({
           onCopyLink: (id) => onCopyBlockLinkRef.current?.(id),
         }),
@@ -831,6 +856,17 @@ export function DocEditor({
       effects: editableComp.reconfigure(EditorState.readOnly.of(readOnly)),
     });
   }, [readOnly]);
+
+  // M6-8G：插件围栏依赖变化（准入快照刷新 / 切文档 / render 注入变化）→ 只重配 facet，
+  // 不触碰文档、不触发保存。facet 引用相等时短路（同 linkViews 的写法）。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    if (view.state.facet(pluginFenceConfig) === fenceDeps) return;
+    view.dispatch({
+      effects: pluginFenceComp.reconfigure(pluginFenceConfig.of(fenceDeps)),
+    });
+  }, [fenceDeps]);
 
   // 源码模式切换：只重配装饰，不产生文档变化，因此不触发保存。
   useEffect(() => {

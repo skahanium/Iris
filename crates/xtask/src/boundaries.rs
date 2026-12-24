@@ -25,6 +25,8 @@ const R6_ALLOW_TYPE: &[&str] = &[
     "editor->ipc|editor/fenceRenderers.ts|../ipc/bindings/Capability",
     "editor->ipc|editor/fenceRenderers.ts|../ipc/bindings/PluginDenyReason",
     "editor->ipc|editor/fenceRenderers.ts|../ipc/bindings/PluginAdmission",
+    "editor->ipc|editor/pluginTree.ts|../ipc/bindings/RenderNode",
+    "editor->ipc|editor/pluginFence.ts|../ipc/bindings/RenderNode",
     "shell->editor|shell/navigation.ts|../editor/autosave",
     "shell->editor|shell/useDocumentSession.ts|../editor/autosave",
     "shell->editor|shell/danglingRefresh.ts|../editor/linkViews",

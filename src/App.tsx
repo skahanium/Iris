@@ -72,6 +72,11 @@ import type { FileEntry } from "./ipc/bindings/FileEntry";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
 import { renderMermaidSvg } from "./editor/renderMermaid";
+import {
+  EMPTY_PLUGIN_ADMISSION,
+  loadFenceRendererRegistryFromAdmission,
+} from "./editor/fenceRenderers";
+import type { PluginFenceBindings } from "./editor/pluginFence";
 import { dialectField } from "./editor/longformViews";
 import {
   lastTableActionError,
@@ -115,10 +120,13 @@ import {
   toAssetSrc,
   viewQuery,
   viewsList,
+  pluginAdmission,
+  pluginRender,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
 import { listenKernel } from "./ipc/events";
 import type { IndexStatus } from "./ipc/bindings/IndexStatus";
+import type { PluginAdmission } from "./ipc/bindings/PluginAdmission";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
 import type { DocContent } from "./ipc/bindings/DocContent";
 import type { DocMeta } from "./ipc/bindings/DocMeta";
@@ -279,6 +287,45 @@ export default function App() {
   const [unifiedAnchor, setUnifiedAnchor] = useState<"content" | undefined>(undefined);
   const recentRef = useRef<string[]>([]);
   const [indexInfo, setIndexInfo] = useState<IndexStatus | null>(null);
+  // M6-8G：插件准入快照（宿主给，外壳不自建）。初始为空快照（只有内建围栏）。
+  const [pluginAdmissionSnapshot, setPluginAdmissionSnapshot] = useState<PluginAdmission>(
+    EMPTY_PLUGIN_ADMISSION,
+  );
+  /** 拉取序号：只接受最后一次拉取的结果（开库 / 启停的竞争调用不互相覆盖）。 */
+  const admissionSeqRef = useRef(0);
+  const refreshPluginAdmission = useCallback(() => {
+    const seq = ++admissionSeqRef.current;
+    void pluginAdmission()
+      .then((snapshot) => {
+        if (seq !== admissionSeqRef.current) return;
+        // 测试路由对未知 IPC 回 null；容错为空快照（未开库的真实回包也是空快照）。
+        setPluginAdmissionSnapshot(snapshot ?? EMPTY_PLUGIN_ADMISSION);
+      })
+      .catch(() => {
+        if (seq !== admissionSeqRef.current) return;
+        setPluginAdmissionSnapshot(EMPTY_PLUGIN_ADMISSION);
+      });
+  }, []);
+  // 外壳围栏注册表（内建 + 已准入插件贡献，走同一条准入路径）。
+  const fenceRegistry = useMemo(
+    () => loadFenceRendererRegistryFromAdmission(pluginAdmissionSnapshot),
+    [pluginAdmissionSnapshot],
+  );
+  /** DocEditor 的插件围栏跨层依赖（稳定引用：注册表变化才换身份）。 */
+  const pluginFenceDeps = useMemo<PluginFenceBindings>(
+    () => ({ renderers: fenceRegistry.renderers, render: pluginRender }),
+    [fenceRegistry],
+  );
+  // 开库成功（vault 变化）→ 重新拉准入快照（宿主在开库完成前已按启用 / 准入激活插件）；
+  // 启停 / 授权 / 撤权命令成功后另在 `runCommand` 里补拉（没有对应事件）。
+  useEffect(() => {
+    if (!vault) {
+      admissionSeqRef.current += 1;
+      setPluginAdmissionSnapshot(EMPTY_PLUGIN_ADMISSION);
+      return;
+    }
+    refreshPluginAdmission();
+  }, [vault, refreshPluginAdmission]);
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
   const [exportOpen, setExportOpen] = useState<{
     doc: string;
@@ -2688,6 +2735,8 @@ export default function App() {
       }
       const context = buildCommandContext(selected, docSession.ref.current?.coordinator?.isDirty() ?? false);
       await executeCommand(id, null, context);
+      // M6-8G：插件启停 / 授权 / 撤权成功后准入快照变了 → 围栏注册表与状态栏插槽要跟着变。
+      if (id.startsWith("app.plugin")) refreshPluginAdmission();
       setToast(describeResult(id, descriptor?.title));
     } catch (e: unknown) {
       setToast(errorText(e), "error");
@@ -3352,6 +3401,7 @@ export default function App() {
                   invalidLinks={invalidLinkMap}
                   preserveRaw={preserveRaw}
                   docPath={selected}
+                  pluginFence={pluginFenceDeps}
                   linkCompletionDeps={LINK_COMPLETION_DEPS}
                   narrowMax={NARROW_MAX}
                   resolveAsset={resolveAssetForEditor}

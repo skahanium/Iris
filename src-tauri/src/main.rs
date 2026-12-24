@@ -79,6 +79,7 @@ fn main() {
             ipc::properties_get,
             ipc::types_get,
             ipc::plugin_admission,
+            ipc::plugin_render,
             ipc::views_list,
             ipc::view_query,
             ipc::view_note_model,

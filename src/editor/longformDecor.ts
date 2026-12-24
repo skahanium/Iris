@@ -37,6 +37,9 @@ import { LONGFORM_COPY } from "./copy";
 import type { LongformRange } from "./longform";
 import { editorModelField, editorModelOf } from "./editorModel";
 import { overlapsStructural, structuralClaimRanges } from "./structuralClaims";
+import { pluginFenceConfig, type PluginFenceDeps } from "./pluginFence";
+import { validateTree, treeToDom } from "./pluginTree";
+import { errorText } from "../shared/errorText";
 import { preloadMathRenderer, renderMathTex } from "./renderMath";
 import {
   clearMermaidCache,
@@ -132,10 +135,85 @@ class MermaidWidget extends WidgetType {
   }
 }
 
-function widgetFor(r: LongformRange, theme: string): WidgetType {
-  return r.kind === "mermaid"
-    ? new MermaidWidget(r.source, theme)
-    : new MathWidget(r.tex, r.kind !== "math-inline");
+function widgetFor(r: LongformRange, theme: string, deps: PluginFenceDeps): WidgetType {
+  if (r.kind === "mermaid") return new MermaidWidget(r.source, theme);
+  if (r.kind === "plugin-fence") {
+    return new PluginFenceWidget(r.pluginId, r.rendererId, r.info, r.source, deps);
+  }
+  return new MathWidget(r.tex, r.kind !== "math-inline");
+}
+
+/** M6-8G：插件围栏渲染器 widget（异步 `plugin_render` → 声明式树 → 宿主建 DOM）。 */
+class PluginFenceWidget extends WidgetType {
+  constructor(
+    readonly pluginId: string,
+    readonly rendererId: string,
+    readonly info: string,
+    readonly source: string,
+    readonly deps: PluginFenceDeps,
+  ) {
+    super();
+  }
+  eq(other: PluginFenceWidget): boolean {
+    // deps 的引用身份编码了「文档路径 / 注册表 / render 注入」的变化：任一变都要重建。
+    return (
+      other.pluginId === this.pluginId &&
+      other.rendererId === this.rendererId &&
+      other.info === this.info &&
+      other.source === this.source &&
+      other.deps === this.deps
+    );
+  }
+  ignoreEvent(event: Event): boolean {
+    return event.type !== "mousedown";
+  }
+  toDOM(): HTMLElement {
+    const box = document.createElement("div");
+    box.className = "cm-plugin-fence";
+    box.dataset.longform = "plugin-fence";
+    box.dataset.longformState = "pending";
+    box.textContent = LONGFORM_COPY.rendering;
+    void this.deps
+      .render({
+        pluginId: this.pluginId,
+        rendererId: this.rendererId,
+        doc: this.deps.docPath,
+        info: this.info,
+        source: this.source,
+      })
+      .then((value) => {
+        // 迟到结果丢弃（spec §6）：widget 已被移出 DOM（文档变更 / 显隐 / 停用）就不再注入。
+        if (!box.isConnected) return;
+        const check = validateTree(value);
+        if (!check.ok) {
+          this.showError(
+            box,
+            `渲染树未通过校验：${check.error.path} ${check.error.reason}`,
+          );
+          return;
+        }
+        // `treeToDom` 只使用安全 DOM API（不拼 HTML）；校验已在上面做过一遍。
+        box.replaceChildren(treeToDom(check.node));
+        box.dataset.longformState = "rendered";
+      })
+      .catch((e: unknown) => {
+        if (!box.isConnected) return;
+        this.showError(box, errorText(e));
+      });
+    return box;
+  }
+  /** 失败显式呈现原文 + 提示，不改写文档（spec §6「错误态」）。 */
+  private showError(box: HTMLElement, message: string): void {
+    box.classList.add("cm-longform-error");
+    box.dataset.longformState = "error";
+    const note = document.createElement("div");
+    note.className = "cm-longform-error-note";
+    note.textContent = LONGFORM_COPY.pluginFenceError(message);
+    const pre = document.createElement("pre");
+    pre.textContent = this.source;
+    box.replaceChildren(note, pre);
+    box.title = message;
+  }
 }
 
 type LongformState = {
@@ -155,6 +233,7 @@ function buildState(
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { ranges, decos: Decoration.none, atomic: Decoration.none, theme };
   }
+  const deps = state.facet(pluginFenceConfig);
   const claims = structuralClaimRanges(editorModelOf(state));
   const entered = (from: number, to: number): boolean =>
     state.selection.ranges.some((r) => r.from < to && r.to > from);
@@ -162,19 +241,21 @@ function buildState(
   const atomic: Array<Range<Decoration>> = [];
   for (const r of ranges) {
     // A39：未闭合的 display Math（closed:false）按源码呈现，不做 widget。
-    if (r.kind !== "mermaid" && r.closed === false) continue;
+    // M6-8G：plugin-fence 区间没有 closed 字段，未闭合围栏不会产出区间（按源码处理）。
+    if (r.kind !== "mermaid" && r.kind !== "plugin-fence" && r.closed === false) continue;
     // A43：表格块 / HTML 块 / frontmatter 内的 `$…$`、mermaid 不进入公式层；
     // 结构性占位来自模型，表格即使暂时以源码显示也不会嵌套替换。
     // v0.12.20：`claims` 已按 from 升序且互不重叠 → 二分判定，避免 O(n·m)。
     if (overlapsStructural(claims, r.from, r.to)) continue;
     // 标记显隐：严格重叠才算「进入」——光标紧贴区间边界不塌陷
     if (entered(r.from, r.to)) continue;
-    const block = r.kind === "math-block" || r.kind === "mermaid";
+    const block =
+      r.kind === "math-block" || r.kind === "mermaid" || r.kind === "plugin-fence";
     // block widget 必须吸附到整行，否则前导/尾随空白会多渲染一条空行。
     const from = block ? state.doc.lineAt(r.from).from : r.from;
     const to = block ? state.doc.lineAt(r.to).to : r.to;
     const deco = Decoration.replace({
-      widget: widgetFor(r, theme),
+      widget: widgetFor(r, theme, deps),
       block,
     });
     decos.push(deco.range(from, to));
@@ -198,6 +279,20 @@ const longformField = StateField.define<LongformState>({
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode);
     if (tr.docChanged || sourceToggled) {
       return buildState(tr.state, editorModelOf(tr.state).longform);
+    }
+    // M6-8G：模型身份变化（含围栏注册表 / 准入快照重配后 editorModelField 重建）
+    // 也要按新模型的 longform 重排——否则旧装饰会继续引用已撤权的注册表。
+    if (
+      tr.startState.field(editorModelField, false) !==
+      tr.state.field(editorModelField, false)
+    ) {
+      return buildState(tr.state, editorModelOf(tr.state).longform);
+    }
+    // M6-8G：注册表 / 文档路径 / render 注入变化 → widget 需按新 deps 重建（eq 比 deps 引用）。
+    if (
+      tr.startState.facet(pluginFenceConfig) !== tr.state.facet(pluginFenceConfig)
+    ) {
+      return buildState(tr.state, value.ranges);
     }
     if (
       tr.annotation(themeChanged) !== undefined ||
@@ -241,7 +336,9 @@ const revealOnPointer = EditorView.domEventHandlers({
   mousedown(event, view) {
     const target = event.target;
     if (!(target instanceof Element)) return false;
-    const host = target.closest(".cm-math-inline, .cm-math-block, .cm-mermaid");
+    const host = target.closest(
+      ".cm-math-inline, .cm-math-block, .cm-mermaid, .cm-plugin-fence",
+    );
     if (!host) return false;
     const pos = view.posAtDOM(host);
     const range = view.state

@@ -9,6 +9,8 @@ import type { IndexStatus } from "./bindings/IndexStatus";
 import type { LinkCandidate } from "./bindings/LinkCandidate";
 import type { LinkRecord } from "./bindings/LinkRecord";
 import type { OutlineItem } from "./bindings/OutlineItem";
+import type { PluginAdmission } from "./bindings/PluginAdmission";
+import type { RenderNode } from "./bindings/RenderNode";
 import type { AssetRef } from "./bindings/AssetRef";
 import type { FileList } from "./bindings/FileList";
 import type { PropertiesSnapshot } from "./bindings/PropertiesSnapshot";
@@ -173,6 +175,28 @@ export async function setPropertyAndSync(args: {
 /** 只读：索引状态（S3）。 */
 export async function indexStatus(): Promise<IndexStatus> {
   return invoke<IndexStatus>("index_status");
+}
+
+/**
+ * M6-8G：插件准入快照（只读 IPC）——启用 / 准入 / 授权 + 已准入插件的渲染器与插槽声明。
+ * 未开库时宿主返回空快照；外壳不自建准入结论（debt C9 尾句）。
+ */
+export async function pluginAdmission(): Promise<PluginAdmission> {
+  return invoke<PluginAdmission>("plugin_admission");
+}
+
+/**
+ * M6-8G：围栏渲染器调用（只读 IPC，不是命令）。成功返回已通过宿主校验的声明式树；
+ * 失败抛出 `{code,message,details}`（`RENDER_*` / `PLUGIN_ACCESS_DENIED`）。
+ */
+export async function pluginRender(args: {
+  pluginId: string;
+  rendererId: string;
+  doc: string;
+  info: string;
+  source: string;
+}): Promise<RenderNode> {
+  return invoke<RenderNode>("plugin_render", args);
 }
 
 /** 只读：文档清单（查询 = 真相；树刷新与 ⌘P 数据源）。 */

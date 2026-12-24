@@ -12,7 +12,9 @@
 // 每次击键 1 次 parse。
 
 import { StateField, Text, type EditorState } from "@codemirror/state";
-import { findLongformRanges, type LongformRange } from "./longform";
+import type { LongformRange } from "./longform";
+import { FENCE_RENDERERS, type FenceRendererDef } from "./fenceRenderers";
+import { pluginFenceConfig } from "./pluginFence";
 import { scanBlocksFromTree, type BlockScan } from "./blockScan";
 import {
   parseEditorSource,
@@ -46,7 +48,11 @@ export interface EditorModel extends DialectStructure {
   links: LinkSpan[];
 }
 
-const cache: { key: string; value: EditorModel }[] = [];
+const cache: {
+  key: string;
+  renderers: readonly FenceRendererDef[];
+  value: EditorModel;
+}[] = [];
 
 /**
  * 测试用：清空模型 LRU，避免跨用例命中缓存影响 parse 调用计数断言。
@@ -56,16 +62,28 @@ export function clearEditorModelCache(): void {
   cache.length = 0;
 }
 
-export function buildEditorModel(source: string): EditorModel {
-  for (const entry of cache) if (entry.key === source) return entry.value;
-  const value = buildEditorModelUncached(source);
-  cache.unshift({ key: source, value });
+/**
+ * 构建编辑器模型。`renderers` 是围栏渲染器注册表（默认只有内建项）；注册表变化后
+ * 长文区间（哪些围栏算 mermaid / 插件围栏）不同，缓存按「原文 + 注册表引用」分桶。
+ */
+export function buildEditorModel(
+  source: string,
+  renderers: readonly FenceRendererDef[] = FENCE_RENDERERS,
+): EditorModel {
+  for (const entry of cache) {
+    if (entry.key === source && entry.renderers === renderers) return entry.value;
+  }
+  const value = buildEditorModelUncached(source, renderers);
+  cache.unshift({ key: source, renderers, value });
   if (cache.length > 2) cache.pop();
   return value;
 }
 
-function buildEditorModelUncached(source: string): EditorModel {
-  const parsed = parseEditorSource(source);
+function buildEditorModelUncached(
+  source: string,
+  renderers: readonly FenceRendererDef[],
+): EditorModel {
+  const parsed = parseEditorSource(source, renderers);
   const syntax = syntaxModelFromSource(parsed);
   const blockScan = scanBlocksFromTree(parsed.base, parsed.tree, {
     frontmatterEnd: parsed.bodyOffset,
@@ -89,12 +107,9 @@ function buildEditorModelUncached(source: string): EditorModel {
     bom: parsed.offset,
     tree,
     baseDoc: Text.of(source.split("\n")),
-    // 同一次 parse 的 math 扫描：有 `$` 时 parseEditorSource 已算出（含 mermaid）；
-    // 纯 mermaid 文档再扫一次（不 parse，只扫围栏）。
-    longform: shiftLongform(
-      parsed.base.includes("$") ? parsed.mathAll : findLongformRanges(parsed.base, parsed.tree),
-      parsed.offset,
-    ),
+    // 同一次 parse 的长文扫描：`parseEditorSource` 已按 `hasLongformCandidates` 门控
+    // （`$` 或围栏行）扫好，含 mermaid 与 M6-8G 的插件围栏；这里直接复用，不再另扫。
+    longform: shiftLongform(parsed.mathAll, parsed.offset),
     blockScan,
     links,
   };
@@ -106,10 +121,25 @@ function shiftLongform(ranges: LongformRange[], offset: number): LongformRange[]
   return ranges.map((r) => ({ ...r, from: r.from + offset, to: r.to + offset }));
 }
 
-/** 编辑器解析模型缓存（仅 doc 变更时重算；selection 变化只重排装饰）。 */
+/** 当前 state 的围栏注册表（facet 未注入时即内建 `FENCE_RENDERERS`）。 */
+function renderersOf(state: EditorState): readonly FenceRendererDef[] {
+  return state.facet(pluginFenceConfig).renderers;
+}
+
+/** 编辑器解析模型缓存（doc 或围栏注册表变化时重算；selection 变化只重排装饰）。 */
 export const editorModelField = StateField.define<EditorModel>({
-  create: (state) => buildEditorModel(state.doc.toString()),
-  update: (value, tr) => (tr.docChanged ? buildEditorModel(tr.state.doc.toString()) : value),
+  create: (state) => buildEditorModel(state.doc.toString(), renderersOf(state)),
+  update: (value, tr) => {
+    if (tr.docChanged) {
+      return buildEditorModel(tr.state.doc.toString(), renderersOf(tr.state));
+    }
+    // M6-8G：准入快照变化 → 注册表引用变化 → 模型须按新注册表重建（同一份原文，
+    // 哪些围栏算插件渲染器不同）。未装 facet 时为同一缺省引用，不触发。
+    if (renderersOf(tr.startState) !== renderersOf(tr.state)) {
+      return buildEditorModel(tr.state.doc.toString(), renderersOf(tr.state));
+    }
+    return value;
+  },
 });
 
 /** 兼容旧名：`dialectField` 现在承载 EditorModel（DialectStructure 字段在顶层）。 */
@@ -120,5 +150,8 @@ export const dialectField = editorModelField;
  * 生产中 DocEditor 总是安装 `editorModelField`，不会走这条回退。
  */
 export function editorModelOf(state: EditorState): EditorModel {
-  return state.field(editorModelField, false) ?? buildEditorModel(state.doc.toString());
+  return (
+    state.field(editorModelField, false) ??
+    buildEditorModel(state.doc.toString(), renderersOf(state))
+  );
 }
