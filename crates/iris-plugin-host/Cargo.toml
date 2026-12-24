@@ -8,3 +8,15 @@ description = "Iris 插件宿主：运行时与能力网关（M6-8A 骨架；运
 rquickjs = { version = "=0.15.0", features = ["loader", "parallel"] }
 serde.workspace = true
 serde_json.workspace = true
+# M6-8F 网络网关（ADR-0062）：网络客户端依赖只允许出现在本 crate 的能力网关内，
+# R5 manifest 扫描对本 manifest 开具名豁免（`crates/xtask/src/boundaries.rs`）。
+# 关默认特性：reqwest 默认带 `system-proxy`（违反「不读环境代理」）与 `http2` / `charset`；
+# 这里只要 HTTP/1.1 + rustls（OS 信任库），不开压缩 / cookie / 代理 / http2。
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+# 宿主调用在独立线程上同步执行（`HostApi::call`），网关内部用 current_thread 运行时 block_on；
+# `macros` 只为 `select!`（取消与请求竞速）。
+tokio = { version = "1", features = ["rt", "time", "net", "io-util", "macros"] }
+# URL 解析与归一化（scheme / host / port / userinfo / IDN）。
+url = "2"
+# 审计：只记插件 ID + host + 拒绝原因 + 状态码（plugins.md §3 network）。
+tracing = "0.1"

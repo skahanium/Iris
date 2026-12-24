@@ -49,6 +49,11 @@ const IRIS_WRITE_ALLOW: &[&str] = &[
     "crates/iris-core/src/write.rs",
 ];
 
+/// R5 manifest 扫描的**具名豁免清单**（M6-8F / ADR-0062）：网络客户端依赖只允许出现在
+/// `iris-plugin-host` 的能力网关内，因此只有这一个 manifest 免检；`iris-core`、`src-tauri`、
+/// 根 manifest 与全部源码符号扫描（`check_core` / src-tauri 扫描）**仍全检**。
+const R5_MANIFEST_EXEMPT: &[&str] = &["crates/iris-plugin-host/Cargo.toml"];
+
 const NET_COMMON: &[&str] = &[
     "sendBeacon",
     "EventSource",
@@ -437,6 +442,11 @@ fn check_network_surface(root: &Path, v: &mut Violations) {
         }
     }
     for f in manifests {
+        // 具名豁免（ADR-0062）：只跳过清单里的 manifest，其余成员照常全检。
+        let rel = util::rel_posix(root, &f);
+        if R5_MANIFEST_EXEMPT.contains(&rel.as_str()) {
+            continue;
+        }
         let text = util::read(&f);
         for (i, line) in text.lines().enumerate() {
             let stripped = line.split('#').next().unwrap_or(line);
@@ -1120,6 +1130,49 @@ mod rule_fixtures {
         check_network_surface(&ok, &mut v);
         assert_clean("R5 manifest 正向", &titles(&v));
         let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    /// M6-8F / ADR-0062：具名豁免**只**覆盖 `crates/iris-plugin-host/Cargo.toml`。
+    #[test]
+    fn r5_manifest_exemption_is_limited_to_the_plugin_host() {
+        // 豁免内：网络客户端依赖不再报。
+        let ok = root_with(&[(
+            "crates/iris-plugin-host/Cargo.toml",
+            "[dependencies]\nreqwest = { version = \"0.13\", default-features = false }\nhyper = \"1\"\n",
+        )]);
+        let mut v = Violations::new();
+        check_network_surface(&ok, &mut v);
+        assert_clean("R5 豁免（iris-plugin-host）", &titles(&v));
+        let _ = std::fs::remove_dir_all(&ok);
+
+        // 豁免外：内核 / 宿主 / 根 / 名字相近的 crate 一律仍报。
+        for rel in [
+            "Cargo.toml",
+            "src-tauri/Cargo.toml",
+            "crates/iris-core/Cargo.toml",
+            "crates/xtask/Cargo.toml",
+            "crates/iris-plugin-host-extra/Cargo.toml",
+        ] {
+            let bad = root_with(&[(rel, "[dependencies]\nreqwest = \"0.13\"\n")]);
+            let mut v = Violations::new();
+            check_network_surface(&bad, &mut v);
+            assert_blocked(
+                &format!("R5 豁免外仍全检（{rel}）"),
+                &titles(&v),
+                "R5 生产 manifest",
+            );
+            let _ = std::fs::remove_dir_all(&bad);
+        }
+
+        // 豁免只作用于 manifest 扫描：内核源码符号扫描不受影响。
+        let bad = root_with(&[(
+            "crates/iris-core/src/bad.rs",
+            "pub fn f() { let _ = std::net::TcpStream::connect(\"x\"); }\n",
+        )]);
+        let mut v = Violations::new();
+        check_core(&bad, &mut v);
+        assert_blocked("R5 豁免不覆盖内核源码", &titles(&v), "R5 内核零网络");
+        let _ = std::fs::remove_dir_all(&bad);
     }
 
     #[test]

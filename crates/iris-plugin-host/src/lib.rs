@@ -18,9 +18,11 @@
 
 mod bridge;
 mod loader;
+pub mod net;
 mod runtime;
 
 pub use bridge::{DenyAllHostApi, HostApi, HostCallError, HostRequest};
+pub use net::{NetContext, NetGateway};
 pub use runtime::{
     ContributionSet, DEFAULT_ACTIVATE_TIMEOUT, DEFAULT_CALL_TIMEOUT, MAX_IN_FLIGHT_HOST_CALLS,
     PluginHost, PluginRuntimeError, PluginSpec,

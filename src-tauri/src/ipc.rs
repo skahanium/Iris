@@ -50,6 +50,23 @@ impl Default for AppState {
 }
 
 impl AppState {
+    /// 测试注入：替换网络网关（不触真网络）。
+    #[cfg(test)]
+    pub fn with_net(net: Arc<iris_plugin_host::NetGateway>) -> Self {
+        let session = Arc::new(Mutex::new(Session::new()));
+        let runs = RunRegistry::default();
+        let host_api = Arc::new(KernelHostApi::with_net(session.clone(), net));
+        let plugin_host = Arc::new(iris_plugin_host::PluginHost::new(host_api.clone()));
+        Self {
+            session,
+            started: std::time::Instant::now(),
+            runs,
+            safe_mode: false,
+            plugin_host,
+            host_api,
+        }
+    }
+
     pub fn new() -> Self {
         let safe_mode = std::env::var("IRIS_SAFE_MODE").is_ok_and(|v| v == "1")
             || std::env::args().any(|a| a == "--safe-mode");
@@ -83,6 +100,9 @@ impl AppState {
 /// [`KernelHostApi::cancel_plugin`] 取消该插件全部未提交的在途令牌。
 pub struct KernelHostApi {
     session: Arc<Mutex<Session>>,
+    /// M6-8F 网络网关（`iris-plugin-host`）：策略与 IO 全在插件宿主 crate 内，宿主只做
+    /// 现场准入并传入 `NetContext`（能力与白名单都不可由插件伪造）。
+    net: Arc<iris_plugin_host::NetGateway>,
     /// 与 `AppState::runs` 共享的长任务登记表：插件长任务同样可经 `command_cancel(runId)`
     /// 取消（`runId` 由宿主生成，随导出事件发出）。
     runs: RunRegistry,
@@ -100,9 +120,19 @@ impl KernelHostApi {
         Self::with_runs(session, RunRegistry::default())
     }
 
+    /// 测试注入：替换网络网关的传输 / 解析器（不触真网络）。
+    #[cfg(test)]
+    pub fn with_net(session: Arc<Mutex<Session>>, net: Arc<iris_plugin_host::NetGateway>) -> Self {
+        Self {
+            net,
+            ..Self::with_runs(session, RunRegistry::default())
+        }
+    }
+
     fn with_runs(session: Arc<Mutex<Session>>, runs: RunRegistry) -> Self {
         Self {
             session,
+            net: Arc::new(iris_plugin_host::NetGateway::new()),
             runs,
             inflight: std::sync::Mutex::new(std::collections::HashMap::new()),
             next_run: std::sync::atomic::AtomicU64::new(1),
@@ -137,7 +167,8 @@ impl KernelHostApi {
             .map_or(0, std::collections::HashMap::len)
     }
 
-    /// 取消该插件全部在途长任务（下一个检查点以 `CANCELLED` 结束；提交点前零副作用）。
+    /// 取消该插件全部在途长任务与在途网络调用（下一个检查点以 `CANCELLED` 结束；提交点前
+    /// 零副作用）。撤权 / 禁用 / 停用三条路径都走这里，M6-8F 起网络调用一并取消。
     pub fn cancel_plugin(&self, plugin_id: &str) {
         if let Some(tokens) = self
             .inflight
@@ -149,6 +180,44 @@ impl KernelHostApi {
                 let _ = token.cancel();
             }
         }
+        self.net.cancel_plugin(plugin_id);
+    }
+
+    /// M6-8F：`net.*` 的现场准入 + 网关调用。锁内只取 vault 根；准入与网络 IO 在锁外。
+    fn call_net(
+        &self,
+        request: &iris_plugin_host::HostRequest,
+    ) -> Result<Value, iris_plugin_host::HostCallError> {
+        let id = request.method.as_str();
+        let root = {
+            let session = iris_core::coord::lock_session(&self.session).map_err(host_error)?;
+            match session.vault() {
+                Ok(vault) => vault.root_string(),
+                // 未开库：与文件网关同口径，按 plugin_disabled 拒绝。
+                Err(_) => {
+                    return Err(iris_plugin_host::HostCallError::denied(
+                        "plugin_disabled",
+                        format!("未打开 vault：{id}"),
+                        Some(serde_json::json!({ "command": id })),
+                    ));
+                }
+            }
+        };
+        let access = iris_core::plugin::admit_with_capability(
+            std::path::Path::new(&root),
+            &request.plugin_id,
+            iris_core::plugin::grants::app_data_dir(),
+            id,
+            iris_core::model::Capability::Network,
+        )
+        .map_err(host_error)?;
+        let ctx = iris_plugin_host::NetContext {
+            plugin_id: access.plugin_id().to_string(),
+            allowed_hosts: access.network_allow().to_vec(),
+            deadline: iris_plugin_host::net::timeout_for(id)
+                .unwrap_or(iris_plugin_host::DEFAULT_CALL_TIMEOUT),
+        };
+        self.net.call(&ctx, id, &request.params)
     }
 
     fn dispatch(&self, request: &iris_plugin_host::HostRequest) -> Result<Value, CoreError> {
@@ -314,50 +383,57 @@ impl iris_plugin_host::HostApi for KernelHostApi {
         &self,
         request: iris_plugin_host::HostRequest,
     ) -> Result<Value, iris_plugin_host::HostCallError> {
-        self.dispatch(&request).map_err(|e| match e {
-            // 准入拒绝带结构化原因（契约 §2 词表）：插件按 `e.reason` 分支，不解析 message。
-            CoreError::PluginAccessDenied {
-                reason,
-                ref command,
-                ref capabilities,
-            } => {
-                let mut details = serde_json::json!({ "command": command });
-                if !capabilities.is_empty() {
-                    details["capabilities"] = serde_json::json!(capabilities);
-                }
-                iris_plugin_host::HostCallError::denied(
-                    reason.as_str(),
-                    e.to_string(),
-                    Some(details),
-                )
-            }
-            // 写前提冲突（M6-8E）：`details.currentHash` = 当前磁盘 hash 或 `null`（目标已消失），
-            // 与 IPC 的 `WRITE_CONFLICT` 同形，插件据此重读再写。
-            CoreError::WriteConflict { ref current } => iris_plugin_host::HostCallError {
-                code: e.code().to_string(),
-                message: e.to_string(),
-                reason: None,
-                details: Some(serde_json::json!({ "currentHash": current })),
-            },
-            other => iris_plugin_host::HostCallError {
-                code: other.code().to_string(),
-                message: other.to_string(),
-                reason: None,
-                details: None,
-            },
-        })
+        // M6-8F 网络网关：固定方法面（`net.*`）不是公共命令，先于注册表分派；
+        // 准入在锁外完成，网络 IO 由插件宿主 crate 的网关执行。
+        if iris_plugin_host::net::is_method(&request.method) {
+            return self.call_net(&request);
+        }
+        self.dispatch(&request).map_err(host_error)
     }
-
-    /// 撤权 / 禁用 / 停用：取消该插件在宿主侧的全部在途长任务。
+    /// 撤权 / 禁用 / 停用：取消该插件在宿主侧的全部在途长任务与在途网络调用。
     fn cancel_plugin(&self, plugin_id: &str) {
-        KernelHostApi::cancel_plugin(self, plugin_id)
+        KernelHostApi::cancel_plugin(self, plugin_id);
     }
 
     /// 长任务用宿主为该命令维护的执行预算（并留 5s 余量，让命令自己的预算先裁决并
-    /// 回 `TIMED_OUT`），其余用运行时的默认 `call_timeout`。
+    /// 回 `TIMED_OUT`）；网络网关用网关自己的期限；其余用运行时的默认 `call_timeout`。
     fn timeout_for(&self, method: &str) -> Option<std::time::Duration> {
+        if let Some(timeout) = iris_plugin_host::net::timeout_for(method) {
+            return Some(timeout);
+        }
         execution_budget_ms(method)
             .map(|ms| std::time::Duration::from_millis(budget_with_margin(ms)))
+    }
+}
+
+/// `CoreError` → `HostCallError`：准入拒绝带结构化原因（契约 §2 词表），插件按 `e.reason`
+/// 分支、不解析 message；写前提冲突带 `details.currentHash`（M6-8E）。
+fn host_error(e: CoreError) -> iris_plugin_host::HostCallError {
+    match e {
+        CoreError::PluginAccessDenied {
+            reason,
+            ref command,
+            ref capabilities,
+        } => {
+            let mut details = serde_json::json!({ "command": command });
+            if !capabilities.is_empty() {
+                details["capabilities"] = serde_json::json!(capabilities);
+            }
+            iris_plugin_host::HostCallError::denied(reason.as_str(), e.to_string(), Some(details))
+        }
+        // 目标消失时 `currentHash` 为 `null`，与 IPC 的 `WRITE_CONFLICT` 同形。
+        CoreError::WriteConflict { ref current } => iris_plugin_host::HostCallError {
+            code: e.code().to_string(),
+            message: e.to_string(),
+            reason: None,
+            details: Some(serde_json::json!({ "currentHash": current })),
+        },
+        other => iris_plugin_host::HostCallError {
+            code: other.code().to_string(),
+            message: other.to_string(),
+            reason: None,
+            details: None,
+        },
     }
 }
 
@@ -2683,6 +2759,331 @@ export async function invoke(method, params) {
             .unwrap();
         assert_eq!(docs.len(), 1);
         assert_eq!(docs[0].rel_path, "doc0000.md");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // —— M6-8F：网络网关（net.fetch）经同一 HostApi 分派 ——
+
+    const NET_PLUGIN_ID: &str = "com.example.netplugin";
+    const NET_PLUGIN_MANIFEST: &str = r#"{"id":"com.example.netplugin","apiVersion":1,"entry":"entry.js","permissions":["network"],"networkAllow":["api.example.com"],"commands":[{"id":"com.example.netplugin.hello"}]}"#;
+
+    fn net_plugin_fixture(root: &std::path::Path) {
+        std::fs::write(
+            root.join("iris.yaml"),
+            format!("plugins:\n  enabled: [{NET_PLUGIN_ID}]\n"),
+        )
+        .unwrap();
+        let dir = root.join("plugins").join(NET_PLUGIN_ID);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("entry.js"),
+            "export function invoke(method, params) { return { method, params }; }\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("manifest.json"), NET_PLUGIN_MANIFEST).unwrap();
+    }
+
+    /// 脚本化响应：(状态码, 响应头, 响应体)。
+    type NetStubResponse = (u16, Vec<(String, String)>, Vec<u8>);
+
+    /// 脚本化传输：记录被请求的 URL，按脚本回放响应（不触真网络）。
+    struct StubNetTransport {
+        script: std::sync::Mutex<Vec<NetStubResponse>>,
+        calls: std::sync::Mutex<Vec<String>>,
+        delay: Option<std::time::Duration>,
+    }
+
+    impl StubNetTransport {
+        fn new(script: Vec<NetStubResponse>) -> Arc<Self> {
+            Arc::new(Self {
+                script: std::sync::Mutex::new(script),
+                calls: std::sync::Mutex::new(Vec::new()),
+                delay: None,
+            })
+        }
+
+        fn with_delay(mut self: Arc<Self>, delay: std::time::Duration) -> Arc<Self> {
+            Arc::get_mut(&mut self).unwrap().delay = Some(delay);
+            self
+        }
+
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl iris_plugin_host::net::Transport for StubNetTransport {
+        fn send(
+            &self,
+            req: &iris_plugin_host::net::PreparedRequest,
+            sink: &mut dyn iris_plugin_host::net::ResponseSink,
+        ) -> Result<(), iris_plugin_host::net::TransportError> {
+            self.calls.lock().unwrap().push(req.url.clone());
+            if let Some(delay) = self.delay {
+                std::thread::sleep(delay);
+            }
+            let next = {
+                let mut script = self.script.lock().unwrap();
+                if script.is_empty() {
+                    None
+                } else {
+                    Some(script.remove(0))
+                }
+            };
+            let Some((status, headers, body)) = next else {
+                return Err(iris_plugin_host::net::TransportError::Network(
+                    "stub 脚本已空".into(),
+                ));
+            };
+            sink.on_headers(status, &headers)
+                .map_err(iris_plugin_host::net::TransportError::Stopped)?;
+            sink.on_chunk(&body)
+                .map_err(iris_plugin_host::net::TransportError::Stopped)?;
+            Ok(())
+        }
+    }
+
+    /// 固定答案解析器（返回公网地址，避免触真 DNS）。
+    struct StubNetResolver {
+        addrs: Vec<iris_plugin_host::net::IpAddr>,
+    }
+
+    impl iris_plugin_host::net::Resolver for StubNetResolver {
+        fn resolve(&self, _host: &str) -> Result<Vec<iris_plugin_host::net::IpAddr>, String> {
+            Ok(self.addrs.clone())
+        }
+    }
+
+    fn stub_net_gateway(transport: Arc<StubNetTransport>) -> Arc<iris_plugin_host::NetGateway> {
+        let addrs = vec![
+            "93.184.216.34"
+                .parse::<iris_plugin_host::net::IpAddr>()
+                .unwrap(),
+        ];
+        Arc::new(iris_plugin_host::NetGateway::with_parts(
+            transport,
+            Arc::new(StubNetResolver { addrs }),
+        ))
+    }
+
+    fn ok_response(body: &str) -> NetStubResponse {
+        (
+            200,
+            vec![("content-type".into(), "text/plain".into())],
+            body.as_bytes().to_vec(),
+        )
+    }
+
+    #[test]
+    fn kernel_host_api_serves_net_fetch_as_the_plugin() {
+        use iris_plugin_host::{HostApi, HostRequest};
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-net", 1);
+        net_plugin_fixture(&root);
+        let transport = StubNetTransport::new(vec![ok_response("hello"), ok_response("second")]);
+        let state = AppState::with_net(stub_net_gateway(transport.clone()));
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let api =
+            KernelHostApi::with_net(state.session.clone(), stub_net_gateway(transport.clone()));
+        let request = |method: &str, params: Value| HostRequest {
+            plugin_id: NET_PLUGIN_ID.to_string(),
+            method: method.to_string(),
+            params,
+        };
+        let store = iris_core::plugin::grants::GrantStore::new(app_data);
+
+        // 网关方法不进命令清单。
+        for d in commands::registry() {
+            assert!(!iris_plugin_host::net::is_method(&d.id));
+        }
+        assert!(
+            plugin_command_descriptors(&state)
+                .iter()
+                .all(|d| !iris_plugin_host::net::is_method(&d.id))
+        );
+
+        // 未授权：零副作用（传输层一次都没被调用）。
+        let err = api
+            .call(request(
+                "net.fetch",
+                serde_json::json!({ "url": "https://api.example.com/v1" }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.code, "PLUGIN_ACCESS_DENIED");
+        assert_eq!(err.reason.as_deref(), Some("capability_not_granted"));
+        assert_eq!(err.details.as_ref().unwrap()["command"], "net.fetch");
+        assert_eq!(
+            err.details.as_ref().unwrap()["capabilities"],
+            serde_json::json!(["network"])
+        );
+        assert!(transport.calls().is_empty(), "未授权不得发出任何请求");
+
+        // 授权后：成功返回 status / headers / body / finalUrl / redirects。
+        store
+            .grant(&root, NET_PLUGIN_ID, iris_core::model::Capability::Network)
+            .unwrap();
+        let out = api
+            .call(request(
+                "net.fetch",
+                serde_json::json!({ "url": "https://api.example.com/v1", "method": "POST", "body": "payload" }),
+            ))
+            .unwrap();
+        assert_eq!(out["status"], 200);
+        assert_eq!(out["body"], "hello");
+        assert_eq!(out["finalUrl"], "https://api.example.com/v1");
+        assert_eq!(out["redirects"], 0);
+        assert_eq!(out["headers"][0]["name"], "content-type");
+        assert_eq!(transport.calls(), vec!["https://api.example.com/v1"]);
+
+        // 白名单外域名：NETWORK_DENIED + details.reason，且不发请求。
+        let err = api
+            .call(request(
+                "net.fetch",
+                serde_json::json!({ "url": "https://evil.test/" }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.code, "NETWORK_DENIED");
+        assert_eq!(err.details.as_ref().unwrap()["reason"], "host_not_allowed");
+        assert_eq!(transport.calls().len(), 1, "被拒的调用不得发出请求");
+
+        // 未知方法 / 参数错误（仍授权时验证：缺能力先于参数校验拒绝）。
+        assert_eq!(
+            api.call(request("net.write", serde_json::json!({})))
+                .unwrap_err()
+                .code,
+            "INVALID_COMMAND"
+        );
+        assert_eq!(
+            api.call(request("net.fetch", serde_json::json!({})))
+                .unwrap_err()
+                .code,
+            "INVALID_PARAMS"
+        );
+
+        // 撤权在下一次调用生效（且先于参数校验）。
+        store
+            .revoke(&root, NET_PLUGIN_ID, iris_core::model::Capability::Network)
+            .unwrap();
+        let err = api
+            .call(request(
+                "net.fetch",
+                serde_json::json!({ "url": "https://api.example.com/v1" }),
+            ))
+            .unwrap_err();
+        assert_eq!(err.reason.as_deref(), Some("capability_not_granted"));
+        assert_eq!(transport.calls().len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn host_api_cancels_in_flight_network_calls_on_plugin_cancel() {
+        use iris_plugin_host::{HostApi, HostRequest};
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-net-cancel", 1);
+        net_plugin_fixture(&root);
+        let transport = StubNetTransport::new(vec![ok_response("late")])
+            .with_delay(std::time::Duration::from_millis(200));
+        let state = AppState::with_net(stub_net_gateway(transport.clone()));
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let api = Arc::new(KernelHostApi::with_net(
+            state.session.clone(),
+            stub_net_gateway(transport.clone()),
+        ));
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(&root, NET_PLUGIN_ID, iris_core::model::Capability::Network)
+            .unwrap();
+
+        let handle = {
+            let api = api.clone();
+            std::thread::spawn(move || {
+                api.call(HostRequest {
+                    plugin_id: NET_PLUGIN_ID.to_string(),
+                    method: "net.fetch".to_string(),
+                    params: serde_json::json!({ "url": "https://api.example.com/slow" }),
+                })
+            })
+        };
+        // 等在途调用真正进入传输层再取消（避免竞态）。
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while transport.calls().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(transport.calls().len(), 1, "在途调用应已进入传输层");
+        api.cancel_plugin(NET_PLUGIN_ID);
+        let err = handle.join().unwrap().unwrap_err();
+        assert_eq!(err.code, "CANCELLED");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plugin_javascript_reaches_the_network_gateway_through_iris_call() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-net-js", 1);
+        net_plugin_fixture(&root);
+        std::fs::write(
+            root.join("plugins").join(NET_PLUGIN_ID).join("entry.js"),
+            r#"
+async function attempt(method, params) {
+  try { return { ok: true, value: await iris.call(method, params) }; }
+  catch (e) { return { ok: false, code: e.code, reason: e.reason ?? null, details: e.details ?? null }; }
+}
+export async function invoke(method, params) {
+  switch (method) {
+    case "fetch": return attempt("net.fetch", { url: params.url });
+    case "unknown": return attempt("net.write", {});
+    default: return { method, params };
+  }
+}
+"#,
+        )
+        .unwrap();
+        let transport = StubNetTransport::new(vec![ok_response("from-js")]);
+        let state = AppState::with_net(stub_net_gateway(transport.clone()));
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        assert!(
+            state.plugin_host().is_active(NET_PLUGIN_ID),
+            "开库后自动激活"
+        );
+        let run = |method: &str, params: Value| {
+            state
+                .plugin_host()
+                .invoke(NET_PLUGIN_ID, method, params)
+                .expect("插件 JS 应正常返回")
+        };
+
+        // 未授权：JS 侧拿到结构化拒绝。
+        let out = run(
+            "fetch",
+            serde_json::json!({ "url": "https://api.example.com/v1" }),
+        );
+        assert_eq!(out["ok"], serde_json::json!(false));
+        assert_eq!(out["code"], serde_json::json!("PLUGIN_ACCESS_DENIED"));
+        assert_eq!(out["reason"], serde_json::json!("capability_not_granted"));
+        assert_eq!(out["details"]["command"], serde_json::json!("net.fetch"));
+        assert!(transport.calls().is_empty());
+
+        iris_core::plugin::grants::GrantStore::new(app_data)
+            .grant(&root, NET_PLUGIN_ID, iris_core::model::Capability::Network)
+            .unwrap();
+        let out = run(
+            "fetch",
+            serde_json::json!({ "url": "https://api.example.com/v1" }),
+        );
+        assert_eq!(out["ok"], serde_json::json!(true));
+        assert_eq!(out["value"]["status"], serde_json::json!(200));
+        assert_eq!(out["value"]["body"], serde_json::json!("from-js"));
+
+        // 白名单外：NETWORK_DENIED + details.reason。
+        let out = run("fetch", serde_json::json!({ "url": "https://evil.test/" }));
+        assert_eq!(out["code"], serde_json::json!("NETWORK_DENIED"));
+        assert_eq!(
+            out["details"]["reason"],
+            serde_json::json!("host_not_allowed")
+        );
+
+        // 未知方法仍是 INVALID_COMMAND。
+        let out = run("unknown", serde_json::json!({}));
+        assert_eq!(out["code"], serde_json::json!("INVALID_COMMAND"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

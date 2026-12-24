@@ -86,8 +86,13 @@ pub fn call(
                 Err(e) => return Err(e),
             }
         };
-        let access = admit(&root, plugin_id, grants_dir, method)?;
-        require(&access, capability, method)?;
+        let access = crate::plugin::admit_with_capability(
+            Path::new(&root),
+            plugin_id,
+            grants_dir,
+            method,
+            capability,
+        )?;
         read_method(session, &index, &root, &access, method, params)
     } else {
         // 写：锁内完成（与公共写命令同构）。
@@ -96,8 +101,13 @@ pub fn call(
             Ok(vault) => vault.root_string(),
             Err(_) => return Err(denied(PluginDenyReason::PluginDisabled, method, Vec::new())),
         };
-        let access = admit(&root, plugin_id, grants_dir, method)?;
-        require(&access, capability, method)?;
+        let access = crate::plugin::admit_with_capability(
+            Path::new(&root),
+            plugin_id,
+            grants_dir,
+            method,
+            capability,
+        )?;
         session.ensure_writable()?;
         write_method(&session, &root, &access, method, params)
     }
@@ -108,39 +118,6 @@ fn denied(reason: PluginDenyReason, method: &str, capabilities: Vec<Capability>)
         reason,
         command: method.to_string(),
         capabilities,
-    }
-}
-
-/// 现场准入；拒绝原因映射与 `commands::execute_for_plugin_id` 同一套。
-fn admit(
-    root: &str,
-    plugin_id: &str,
-    grants_dir: Option<&Path>,
-    method: &str,
-) -> Result<PluginAccess, CoreError> {
-    match crate::plugin::admit(Path::new(root), plugin_id, grants_dir) {
-        Ok(access) => Ok(access),
-        Err(crate::plugin::AdmitError::Disabled) => {
-            Err(denied(PluginDenyReason::PluginDisabled, method, Vec::new()))
-        }
-        Err(crate::plugin::AdmitError::NotAdmitted(reason)) => {
-            tracing::warn!(plugin = plugin_id, %reason, "插件未通过准入");
-            Err(denied(PluginDenyReason::NotAdmitted, method, Vec::new()))
-        }
-        Err(crate::plugin::AdmitError::GrantsUnavailable) => Err(CoreError::Unavailable),
-    }
-}
-
-/// 能力检查：`capabilities` 只列缺的能力（与 `commands::authorize_plugin` 同口径）。
-fn require(access: &PluginAccess, capability: Capability, method: &str) -> Result<(), CoreError> {
-    if access.has(capability) {
-        Ok(())
-    } else {
-        Err(denied(
-            PluginDenyReason::CapabilityNotGranted,
-            method,
-            vec![capability],
-        ))
     }
 }
 

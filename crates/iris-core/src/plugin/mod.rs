@@ -14,6 +14,7 @@ use std::path::Path;
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::error::CoreError;
 use crate::model::{Capability, PluginAccess};
 
 pub use manifest::{
@@ -235,6 +236,43 @@ pub fn admit(
         effective,
         manifest.network_allow.clone(),
     ))
+}
+
+/// 网关调用的现场准入 + 单能力检查（M6-8E / M6-8F 共用）：拒绝映射与
+/// `commands::execute_for_plugin_id` 同一套——`command` 填方法名、`capabilities` 只列缺的能力；
+/// 授权存储不可用是 `UNAVAILABLE`（不是拒绝）。
+pub fn admit_with_capability(
+    vault_root: &Path,
+    plugin_id: &str,
+    grants_dir: Option<&Path>,
+    command: &str,
+    capability: Capability,
+) -> Result<PluginAccess, CoreError> {
+    let access = admit(vault_root, plugin_id, grants_dir).map_err(|e| match e {
+        AdmitError::Disabled => CoreError::PluginAccessDenied {
+            reason: crate::model::PluginDenyReason::PluginDisabled,
+            command: command.to_string(),
+            capabilities: Vec::new(),
+        },
+        AdmitError::NotAdmitted(reason) => {
+            tracing::warn!(plugin = plugin_id, %reason, "插件未通过准入");
+            CoreError::PluginAccessDenied {
+                reason: crate::model::PluginDenyReason::NotAdmitted,
+                command: command.to_string(),
+                capabilities: Vec::new(),
+            }
+        }
+        AdmitError::GrantsUnavailable => CoreError::Unavailable,
+    })?;
+    if access.has(capability) {
+        Ok(access)
+    } else {
+        Err(CoreError::PluginAccessDenied {
+            reason: crate::model::PluginDenyReason::CapabilityNotGranted,
+            command: command.to_string(),
+            capabilities: vec![capability],
+        })
+    }
 }
 
 #[cfg(test)]
