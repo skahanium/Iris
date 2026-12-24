@@ -25,15 +25,19 @@ review_when: M6-8G 收口时（验收通过并写入结论归宿后删除）
 
 | 文档 | 小节 | 改什么 |
 |---|---|---|
-| — | — | 契约已在 M6-8A 落定，本阶段不改契约文档 |
+| `plugins.md` | §1 | 补声明字段形状（`renderers[]` 五字段、`slots[]` 的 `label` / `icon`）；`requires` ⊆ `permissions`；`slots` ⇒ `ui:slot` |
+| `plugins.md` | §6 / §7 | 声明式树 schema 与上限、渲染器调用面与错误码、插槽贡献与调用面、事件投递语义与 `iris.on` |
+| `commands.md` | 只读 IPC | 新增 `plugin_render` / `plugin_slot_activate`；`plugin_admission` 扩声明 |
+| `spec-history.md` | v0.52 行尾追加 | 记录 M6-8G 契约补条款 |
 
 ## 4. 实施步骤（分提交计划）
 
-1. 围栏渲染器：异步调用、声明式树校验、宿主渲染、错误态与迟到结果丢弃。
-2. 插槽：宿主命名；状态栏项首个。
-3. 事件：订阅、邮箱合并 / 丢弃、不阻塞内核。
+1. 契约与类型面：plugins.md / commands.md 补条款，manifest 校验收紧，`PluginAdmission` 扩声明，渲染树类型与校验器。
+2. 围栏渲染器：异步调用、声明式树校验、宿主渲染、错误态与迟到结果丢弃。
+3. 插槽与事件：宿主命名；状态栏项首个；订阅、邮箱合并 / 丢弃、不阻塞内核。
+4. 收口：architecture / README / m6 README 回填，删除本文。
 
-上限 3 次提交。
+上限 4 次提交（契约缺口需先补，见 §3）。
 
 ## 5. 验收清单
 

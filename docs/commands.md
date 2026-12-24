@@ -103,7 +103,7 @@ review_when: 命令或事件增删改时
 | `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空；note_ref 记录的 `status` 按目标是否存在计算） | S1 |
 | `properties_get` | doc | 文档属性快照 `{doc,type,properties:[{key,type,value}],warnings}` | M1b S1 |
 | `types_get` | — | 类型注册表快照（`iris.yaml`）；malformed 返回 `INVALID_REGISTRY` | M1b S1 |
-| `plugin_admission` | — | 插件准入快照（启用列表 + 各插件已授权能力），供外壳围栏加载器使用；未开库返回空快照 | M6-8B |
+| `plugin_admission` | — | 插件准入快照（启用列表 + 已准入列表 + 各插件已授权能力 + 已准入插件的渲染器 / 插槽声明），供外壳围栏加载器与状态栏插槽使用；未开库返回空快照 | M6-8B / M6-8G |
 | `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
 | `views_list` | — | `type: view` 笔记清单（path/name/layout） | M2 S2 |
 | `export_assets_get` | doc | 导出待预渲染资源清单（mermaid 围栏：key + 源码） | M3 S0 |

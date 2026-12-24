@@ -66,6 +66,11 @@ pub struct PluginAccess {
     /// 空 = 没有任何可访问域名（fail-closed）。由 `plugin::admit` 从已准入的 manifest 带入，
     /// 不得由宿主或插件伪造。
     network_allow: Vec<String>,
+    /// manifest 声明的围栏渲染器（M6-8G）：渲染器调用的现场准入要核对
+    /// 「rendererId 属它声明的渲染器」与「该渲染器的 requires 全部已授权」。
+    renderers: Vec<crate::plugin::manifest::RendererDecl>,
+    /// manifest 声明的插槽贡献（M6-8G）：插槽点击的现场准入要核对贡献归属。
+    slots: Vec<crate::plugin::manifest::SlotDecl>,
 }
 
 impl PluginAccess {
@@ -77,19 +82,23 @@ impl PluginAccess {
         plugin_id: impl Into<String>,
         capabilities: impl IntoIterator<Item = Capability>,
     ) -> Self {
-        Self::from_admitted_with_network(plugin_id, capabilities, Vec::new())
+        Self::from_admitted_with_decls(plugin_id, capabilities, Vec::new(), Vec::new(), Vec::new())
     }
 
-    /// 生产构造：带上 manifest 声明的域名上限（M6-8F）。
-    pub(crate) fn from_admitted_with_network(
+    /// 生产构造（M6-8F / M6-8G）：带上 manifest 声明的域名上限、渲染器与插槽贡献。
+    pub(crate) fn from_admitted_with_decls(
         plugin_id: impl Into<String>,
         capabilities: impl IntoIterator<Item = Capability>,
         network_allow: Vec<String>,
+        renderers: Vec<crate::plugin::manifest::RendererDecl>,
+        slots: Vec<crate::plugin::manifest::SlotDecl>,
     ) -> Self {
         Self {
             plugin_id: plugin_id.into(),
             capabilities: capabilities.into_iter().collect(),
             network_allow,
+            renderers,
+            slots,
         }
     }
 
@@ -104,6 +113,28 @@ impl PluginAccess {
     /// `network` 能力的域名上限（精确主机名，已去重）；空表示无任何可访问域名。
     pub fn network_allow(&self) -> &[String] {
         &self.network_allow
+    }
+
+    /// manifest 声明的围栏渲染器（与现场准入同一份 manifest）。
+    pub fn renderers(&self) -> &[crate::plugin::manifest::RendererDecl] {
+        &self.renderers
+    }
+
+    /// manifest 声明的插槽贡献。
+    pub fn slots(&self) -> &[crate::plugin::manifest::SlotDecl] {
+        &self.slots
+    }
+
+    /// 按渲染器 ID 找声明；找不到 = 不属于该插件（渲染器未注册）。
+    pub fn renderer(&self, id: &str) -> Option<&crate::plugin::manifest::RendererDecl> {
+        self.renderers.iter().find(|r| r.id == id)
+    }
+
+    /// 按插槽贡献 ID 找声明。
+    pub fn slot(&self, contribution_id: &str) -> Option<&crate::plugin::manifest::SlotDecl> {
+        self.slots
+            .iter()
+            .find(|s| s.contribution_id == contribution_id)
     }
 }
 

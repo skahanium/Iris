@@ -1663,6 +1663,8 @@ pub async fn plugin_admission(
                 enabled_plugin_ids: Vec::new(),
                 admitted_plugin_ids: Vec::new(),
                 grants: Vec::new(),
+                renderers: Vec::new(),
+                slots: Vec::new(),
             },
         })
     })
@@ -2090,6 +2092,8 @@ mod tests {
         CommandResult::export_all_to(&dir).unwrap();
         CommandCancelResult::export_all_to(&dir).unwrap();
         IpcError::export_all_to(&dir).unwrap();
+        // M6-8G：声明式渲染树（`iris-plugin-host` 单一真相，host 类型导出到同一目录）。
+        iris_plugin_host::RenderNode::export_all_to(&dir).unwrap();
     }
 
     /// 关窗依赖的 ACL 权限必须显式授予。

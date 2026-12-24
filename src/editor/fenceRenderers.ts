@@ -102,6 +102,8 @@ const EMPTY_ADMISSION: FencePluginAdmission = {
   enabledPluginIds: [],
   admittedPluginIds: [],
   grants: [],
+  renderers: [],
+  slots: [],
 };
 
 /** 准入输入：可信与否由调用来源决定，不看声明自己怎么说。 */

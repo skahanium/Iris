@@ -3361,6 +3361,8 @@ mod tests {
         crate::plugin::PluginAdmission::export_all_to(&dir).unwrap();
         crate::plugin::PluginGrantEntry::export_all_to(&dir).unwrap();
         crate::plugin::PluginListEntry::export_all_to(&dir).unwrap();
+        crate::plugin::PluginRendererDecl::export_all_to(&dir).unwrap();
+        crate::plugin::PluginSlotDecl::export_all_to(&dir).unwrap();
     }
 
     /// 装一个带插件的 vault：a.md + iris.yaml（启用）+ plugins/<id>/manifest.json + entry.js。

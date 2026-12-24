@@ -80,12 +80,18 @@ pub struct RendererDecl {
     pub requires: BTreeSet<Capability>,
 }
 
-/// 校验后的插槽贡献声明。
+/// 校验后的插槽贡献声明（M6-8G：`label` / `icon` 是声明式描述，布局仍由宿主决定）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlotDecl {
     pub contribution_id: String,
     pub slot: String,
+    pub label: String,
+    /// 宿主图标 token（白名单见 [`SLOT_ICONS`]）；`None` = 无图标。
+    pub icon: Option<String>,
 }
+
+/// 宿主可用的插槽图标 token 白名单（`plugins.md` §6）。
+pub const SLOT_ICONS: &[&str] = &["gear", "info", "warning", "check", "clock", "link"];
 
 /// 校验后的 manifest（只含契约登记的字段）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,6 +189,11 @@ struct RawSlot {
     #[serde(rename = "contributionId")]
     contribution_id: String,
     slot: String,
+    /// 1–40 字符、无控制字符（M6-8G）。
+    label: String,
+    /// 宿主图标 token；缺席 / `null` = 无图标。
+    #[serde(default)]
+    icon: Option<String>,
 }
 
 /// 解析并校验单个插件（不含跨插件冲突检查）。
@@ -274,6 +285,23 @@ pub fn load_manifest(plugin_dir: &Path, dir_name: &str) -> Result<PluginManifest
         for p in &r.requires {
             requires.insert(parse_capability(p)?);
         }
+        // M6-8G：`requires` 必须 ⊆ `permissions`，且必须含 `editor:decorate`
+        // （`editor:decorate` 只授予围栏渲染器；零能力 / 越界声明一律拒绝）。
+        if let Some(bad) = requires.iter().find(|c| !permissions.contains(c)) {
+            return Err(ManifestError::InvalidDeclaration {
+                kind: "渲染器",
+                detail: format!(
+                    "requires 含 `{}` 但 permissions 未声明",
+                    capability_wire(*bad)
+                ),
+            });
+        }
+        if !requires.contains(&Capability::EditorDecorate) {
+            return Err(ManifestError::InvalidDeclaration {
+                kind: "渲染器",
+                detail: "requires 必须含 `editor:decorate`（该能力只限围栏渲染器）".into(),
+            });
+        }
         if !seen_renderers.insert(r.id.clone()) {
             return Err(ManifestError::InvalidDeclaration {
                 kind: "渲染器",
@@ -327,9 +355,36 @@ pub fn load_manifest(plugin_dir: &Path, dir_name: &str) -> Result<PluginManifest
                 detail: format!("重复声明 `{}`", s.contribution_id),
             });
         }
+        // M6-8G：`label` 1–40 字符、无控制字符；`icon` 必须取自宿主 token 白名单。
+        if s.label.is_empty()
+            || s.label.chars().count() > 40
+            || s.label.chars().any(|c| c.is_control())
+        {
+            return Err(ManifestError::InvalidDeclaration {
+                kind: "插槽",
+                detail: "label 必须是 1–40 个字符、不含控制字符".into(),
+            });
+        }
+        if let Some(icon) = &s.icon
+            && !SLOT_ICONS.contains(&icon.as_str())
+        {
+            return Err(ManifestError::InvalidDeclaration {
+                kind: "插槽",
+                detail: format!("icon `{icon}` 不在宿主 token 白名单"),
+            });
+        }
         slots.push(SlotDecl {
             contribution_id: s.contribution_id.clone(),
             slot: s.slot.clone(),
+            label: s.label.clone(),
+            icon: s.icon.clone(),
+        });
+    }
+    // M6-8G：声明任何插槽即要求 `permissions` 含 `ui:slot`（同 `networkAllow` ⊆ `network`）。
+    if !slots.is_empty() && !permissions.contains(&Capability::UiSlot) {
+        return Err(ManifestError::InvalidDeclaration {
+            kind: "插槽",
+            detail: "声明了插槽贡献但 permissions 未含 `ui:slot`".into(),
         });
     }
 
@@ -737,7 +792,7 @@ mod tests {
     fn renderer_overlapping_builtin_is_rejected() {
         let root = vault_with_plugin(
             "com.example.alpha",
-            r#"{"id":"com.example.alpha","apiVersion":1,"entry":"entry.js","renderers":[{"id":"com.example.alpha.chart","info":"mermaid","match":"exact","caseSensitive":false,"requires":["editor:decorate"]}]}"#,
+            r#"{"id":"com.example.alpha","apiVersion":1,"entry":"entry.js","permissions":["editor:decorate"],"renderers":[{"id":"com.example.alpha.chart","info":"mermaid","match":"exact","caseSensitive":false,"requires":["editor:decorate"]}]}"#,
         );
         let admission = admit_all(&root);
         assert!(admission.admitted.is_empty());
@@ -749,7 +804,7 @@ mod tests {
     fn empty_requires_is_rejected() {
         let root = vault_with_plugin(
             "com.example.alpha",
-            r#"{"id":"com.example.alpha","apiVersion":1,"entry":"entry.js","renderers":[{"id":"com.example.alpha.chart","info":"chart","match":"exact","caseSensitive":true,"requires":[]}]}"#,
+            r#"{"id":"com.example.alpha","apiVersion":1,"entry":"entry.js","permissions":["editor:decorate"],"renderers":[{"id":"com.example.alpha.chart","info":"chart","match":"exact","caseSensitive":true,"requires":[]}]}"#,
         );
         assert!(admit_all(&root).admitted.is_empty());
         let _ = fs::remove_dir_all(&root);
@@ -817,7 +872,7 @@ mod tests {
     fn cross_plugin_renderer_match_overlap_refuses_the_later_one() {
         let renderer = |id: &str, info: &str, prefix: &str| {
             format!(
-                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","renderers":[{{"id":"{id}.chart","info":"{info}","match":"{prefix}","caseSensitive":true,"requires":["editor:decorate"]}}]}}"#
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["editor:decorate"],"renderers":[{{"id":"{id}.chart","info":"{info}","match":"{prefix}","caseSensitive":true,"requires":["editor:decorate"]}}]}}"#
             )
         };
         let root = vault_with_plugin(
@@ -848,7 +903,7 @@ mod tests {
     fn cross_plugin_slot_conflict_refuses_the_later_one() {
         let slot = |id: &str, contribution: &str| {
             format!(
-                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","slots":[{{"contributionId":"{contribution}","slot":"statusbar"}}]}}"#
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["ui:slot"],"slots":[{{"contributionId":"{contribution}","slot":"statusbar","label":"项"}}]}}"#
             )
         };
         let root = vault_with_plugin(
@@ -1024,5 +1079,146 @@ mod tests {
             assert_eq!(parse_capability(capability_wire(cap)).unwrap(), cap);
         }
         assert!(parse_capability("fs_read").is_err());
+    }
+
+    // ── M6-8G：渲染器 / 插槽声明的新校验规则 ──────────────────────────────
+
+    fn slot_manifest(label: &str, icon: Option<&str>, permissions: &str) -> String {
+        let icon = icon
+            .map(|i| format!(r#","icon":"{i}""#))
+            .unwrap_or_default();
+        format!(
+            r#"{{"id":"com.example.alpha","apiVersion":1,"entry":"entry.js","permissions":{permissions},"slots":[{{"contributionId":"com.example.alpha.item","slot":"statusbar","label":"{label}"{icon}}}]}}"#
+        )
+    }
+
+    fn renderer_manifest(permissions: &str, requires: &str) -> String {
+        format!(
+            r#"{{"id":"com.example.alpha","apiVersion":1,"entry":"entry.js","permissions":{permissions},"renderers":[{{"id":"com.example.alpha.chart","info":"chart","match":"exact","caseSensitive":true,"requires":{requires}}}]}}"#
+        )
+    }
+
+    #[test]
+    fn slot_label_is_validated() {
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &slot_manifest("", None, r#"["ui:slot"]"#),
+        );
+        assert!(admit_all(&root).admitted.is_empty());
+        let _ = fs::remove_dir_all(&root);
+
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &slot_manifest(&"x".repeat(41), None, r#"["ui:slot"]"#),
+        );
+        assert!(admit_all(&root).admitted.is_empty());
+        let _ = fs::remove_dir_all(&root);
+
+        // 刚好 40 个字符（多字节字符按字符数，不按字节）。
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &slot_manifest(&"项".repeat(40), None, r#"["ui:slot"]"#),
+        );
+        assert_eq!(admit_all(&root).admitted.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn slot_label_rejects_control_characters() {
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &slot_manifest("a\\u0007b", None, r#"["ui:slot"]"#),
+        );
+        assert!(admit_all(&root).admitted.is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn slot_icon_must_be_a_host_token() {
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &slot_manifest("项", Some("gear"), r#"["ui:slot"]"#),
+        );
+        let admission = admit_all(&root);
+        assert_eq!(admission.admitted.len(), 1, "{:?}", admission.refused);
+        assert_eq!(admission.admitted[0].slots[0].label, "项");
+        assert_eq!(admission.admitted[0].slots[0].icon.as_deref(), Some("gear"));
+        let _ = fs::remove_dir_all(&root);
+
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &slot_manifest("项", Some("rocket"), r#"["ui:slot"]"#),
+        );
+        assert!(admit_all(&root).admitted.is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn slot_declaration_requires_ui_slot_permission() {
+        let root = vault_with_plugin("com.example.alpha", &slot_manifest("项", None, "[]"));
+        let admission = admit_all(&root);
+        assert!(admission.admitted.is_empty());
+        assert!(admission.refused[0].reason.contains("ui:slot"));
+        let _ = fs::remove_dir_all(&root);
+
+        // 有权限则通过；缺省 icon = None。
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &slot_manifest("项", None, r#"["ui:slot"]"#),
+        );
+        let admission = admit_all(&root);
+        assert_eq!(admission.admitted.len(), 1, "{:?}", admission.refused);
+        assert!(admission.admitted[0].slots[0].icon.is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn renderer_requires_must_be_a_subset_of_permissions() {
+        // requires 含未声明的 fs-read → 越界整插件拒绝。
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &renderer_manifest(r#"["editor:decorate"]"#, r#"["editor:decorate","fs-read"]"#),
+        );
+        let admission = admit_all(&root);
+        assert!(admission.admitted.is_empty(), "{:?}", admission.admitted);
+        assert!(admission.refused[0].reason.contains("fs-read"));
+        let _ = fs::remove_dir_all(&root);
+
+        // 子集成立（都声明）→ 通过。
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &renderer_manifest(
+                r#"["editor:decorate","fs-read"]"#,
+                r#"["editor:decorate","fs-read"]"#,
+            ),
+        );
+        assert_eq!(admit_all(&root).admitted.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn renderer_requires_must_include_editor_decorate() {
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            &renderer_manifest(r#"["fs-read"]"#, r#"["fs-read"]"#),
+        );
+        let admission = admit_all(&root);
+        assert!(admission.admitted.is_empty());
+        assert!(
+            admission.refused[0].reason.contains("editor:decorate"),
+            "{}",
+            admission.refused[0].reason
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn slot_declaration_requires_label() {
+        let root = vault_with_plugin(
+            "com.example.alpha",
+            r#"{"id":"com.example.alpha","apiVersion":1,"entry":"entry.js","permissions":["ui:slot"],"slots":[{"contributionId":"com.example.alpha.item","slot":"statusbar"}]}"#,
+        );
+        assert!(admit_all(&root).admitted.is_empty());
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -74,6 +74,36 @@ pub struct PluginAdmission {
     /// 外壳据此产出 `not_admitted`，不再只看「启用 + 授权」。
     pub admitted_plugin_ids: Vec<String>,
     pub grants: Vec<PluginGrantEntry>,
+    /// M6-8G：已准入插件的渲染器声明（`id/info/match/caseSensitive/requires/pluginId`），
+    /// 外壳围栏注册表据此走 `loadFenceRendererRegistry` 的同一条准入路径。
+    pub renderers: Vec<PluginRendererDecl>,
+    /// M6-8G：已准入插件的插槽贡献声明（`pluginId/contributionId/slot/label/icon`），
+    /// 状态栏按 `pluginId` 再 `contributionId` 升序渲染。
+    pub slots: Vec<PluginSlotDecl>,
+}
+
+/// 准入快照里的一条渲染器声明（M6-8G；`match` 是 wire 名 `exact` / `prefix`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginRendererDecl {
+    pub plugin_id: String,
+    pub id: String,
+    pub info: String,
+    #[serde(rename = "match")]
+    pub match_: String,
+    pub case_sensitive: bool,
+    pub requires: Vec<Capability>,
+}
+
+/// 准入快照里的一条插槽贡献声明（M6-8G）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSlotDecl {
+    pub plugin_id: String,
+    pub contribution_id: String,
+    pub slot: String,
+    pub label: String,
+    pub icon: Option<String>,
 }
 
 /// `app.pluginList` / 设置页的条目：声明、授权与有效授权分列，未准入给原因。
@@ -95,13 +125,43 @@ pub fn admission_snapshot(vault_root: &Path, grants_dir: Option<&Path>) -> Plugi
     let grants = grants_dir
         .map(|dir| grants::GrantStore::new(dir).all(vault_root))
         .unwrap_or_default();
+    let admitted = manifest::admit_all(vault_root).admitted;
+    let mut renderers = Vec::new();
+    let mut slots = Vec::new();
+    for m in &admitted {
+        for r in &m.renderers {
+            renderers.push(PluginRendererDecl {
+                plugin_id: m.id.clone(),
+                id: r.id.clone(),
+                info: r.info.clone(),
+                match_: match r.match_ {
+                    RendererMatch::Exact => "exact".to_string(),
+                    RendererMatch::Prefix => "prefix".to_string(),
+                },
+                case_sensitive: r.case_sensitive,
+                requires: r.requires.iter().copied().collect(),
+            });
+        }
+        for s in &m.slots {
+            slots.push(PluginSlotDecl {
+                plugin_id: m.id.clone(),
+                contribution_id: s.contribution_id.clone(),
+                slot: s.slot.clone(),
+                label: s.label.clone(),
+                icon: s.icon.clone(),
+            });
+        }
+    }
+    renderers.sort_by(|a, b| a.plugin_id.cmp(&b.plugin_id).then_with(|| a.id.cmp(&b.id)));
+    slots.sort_by(|a, b| {
+        a.slot
+            .cmp(&b.slot)
+            .then_with(|| a.plugin_id.cmp(&b.plugin_id))
+            .then_with(|| a.contribution_id.cmp(&b.contribution_id))
+    });
     PluginAdmission {
         enabled_plugin_ids: registry.plugins_enabled,
-        admitted_plugin_ids: manifest::admit_all(vault_root)
-            .admitted
-            .into_iter()
-            .map(|m| m.id)
-            .collect(),
+        admitted_plugin_ids: admitted.iter().map(|m| m.id.clone()).collect(),
         grants: grants
             .into_iter()
             .map(|(plugin_id, caps)| PluginGrantEntry {
@@ -109,6 +169,8 @@ pub fn admission_snapshot(vault_root: &Path, grants_dir: Option<&Path>) -> Plugi
                 capabilities: caps.into_iter().collect(),
             })
             .collect(),
+        renderers,
+        slots,
     }
 }
 
@@ -231,10 +293,12 @@ pub fn admit(
     };
     let granted = grants::GrantStore::new(dir).granted(vault_root, plugin_id);
     let effective = effective(&manifest.permissions, &granted, true);
-    Ok(PluginAccess::from_admitted_with_network(
+    Ok(PluginAccess::from_admitted_with_decls(
         plugin_id.to_string(),
         effective,
         manifest.network_allow.clone(),
+        manifest.renderers.clone(),
+        manifest.slots.clone(),
     ))
 }
 
@@ -359,6 +423,75 @@ mod tests {
         let blank = PluginAccess::from_admitted(id, [Capability::Network]);
         assert!(blank.network_allow().is_empty());
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-8G：`admission_snapshot` 带出已准入插件的渲染器 / 插槽声明（未准入不带）；
+    /// `admit` 的 `PluginAccess` 也带同一份声明。
+    #[test]
+    fn admission_snapshot_carries_renderer_and_slot_declarations() {
+        use std::fs;
+        let id = "com.example.alpha";
+        let root = std::env::temp_dir().join(format!(
+            "iris-admission-decls-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dir = root.join(PLUGIN_DIR).join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("entry.js"), "// noop\n").unwrap();
+        fs::write(
+            dir.join(manifest::MANIFEST_FILE),
+            format!(
+                r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","permissions":["editor:decorate","ui:slot"],"renderers":[{{"id":"{id}.chart","info":"chart","match":"exact","caseSensitive":true,"requires":["editor:decorate"]}}],"slots":[{{"contributionId":"{id}.item","slot":"statusbar","label":"图表","icon":"check"}}]}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(
+            root.join("iris.yaml"),
+            format!("plugins:\n  enabled: [{id}]\n"),
+        )
+        .unwrap();
+
+        let snapshot = admission_snapshot(&root, None);
+        assert_eq!(snapshot.renderers.len(), 1);
+        assert_eq!(snapshot.renderers[0].plugin_id, id);
+        assert_eq!(snapshot.renderers[0].id, format!("{id}.chart"));
+        assert_eq!(snapshot.renderers[0].match_, "exact");
+        assert_eq!(
+            snapshot.renderers[0].requires,
+            vec![Capability::EditorDecorate]
+        );
+        assert_eq!(snapshot.slots.len(), 1);
+        assert_eq!(snapshot.slots[0].contribution_id, format!("{id}.item"));
+        assert_eq!(snapshot.slots[0].label, "图表");
+        assert_eq!(snapshot.slots[0].icon.as_deref(), Some("check"));
+
+        let grants_dir = root.join("grants");
+        fs::create_dir_all(&grants_dir).unwrap();
+        for cap in [Capability::EditorDecorate, Capability::UiSlot] {
+            grants::GrantStore::new(&grants_dir)
+                .grant(&root, id, cap)
+                .unwrap();
+        }
+        let access = admit(&root, id, Some(&grants_dir)).unwrap();
+        assert_eq!(access.renderers().len(), 1);
+        assert!(access.renderer(&format!("{id}.chart")).is_some());
+        assert!(access.renderer("other.chart").is_none());
+        assert!(access.slot(&format!("{id}.item")).is_some());
+        assert!(access.slot("other.item").is_none());
+
+        // 未准入（manifest 无效）→ 不带任何声明。
+        fs::write(
+            dir.join(manifest::MANIFEST_FILE),
+            format!(r#"{{"id":"{id}","apiVersion":1,"entry":"entry.js","bad":1}}"#),
+        )
+        .unwrap();
+        let snapshot = admission_snapshot(&root, None);
+        assert!(snapshot.renderers.is_empty());
+        assert!(snapshot.slots.is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 }

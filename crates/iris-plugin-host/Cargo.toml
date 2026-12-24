@@ -8,6 +8,7 @@ description = "Iris 插件宿主：运行时与能力网关（M6-8A 骨架；运
 rquickjs = { version = "=0.15.0", features = ["loader", "parallel"] }
 serde.workspace = true
 serde_json.workspace = true
+ts-rs.workspace = true
 # M6-8F 网络网关（ADR-0062）：网络客户端依赖只允许出现在本 crate 的能力网关内，
 # R5 manifest 扫描对本 manifest 开具名豁免（`crates/xtask/src/boundaries.rs`）。
 # 关默认特性：reqwest 默认带 `system-proxy`（违反「不读环境代理」）与 `http2` / `charset`；

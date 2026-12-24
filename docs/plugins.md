@@ -24,6 +24,7 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 - `entry` 是相对 `plugins/<id>/` 的路径：不得逃逸出该目录、不得是符号链接、必须存在。扩展名约定为 `.js` / `.mjs`（M6-8C 加载）。反例：`entry: "../../../etc/passwd"` 或指向不存在的文件仍通过校验。
 - `permissions` 的取值必须与内核 `Capability` 的 wire 名**逐字一致**：`fs-read` / `fs-write` / `network` / `ui:slot` / `editor:decorate` / `secure-storage`。未知取值整插件拒绝。反例：manifest 写 `fs_read` 或 `fs:read` 被当作 `fs-read` 接受。
 - `networkAllow` 是 `network` 能力的**域名上限**：每项是精确主机名（小写 ASCII；标签 1–63 字符 `[a-z0-9-]`、不以 `-` 开头或结尾；总长 ≤253；允许 `xn--` punycode 标签），**不得**是 IP 字面量、不得含端口 / 路径 / scheme / userinfo / 通配符 `*`；重复项去重。`networkAllow` 非空但 `permissions` 不含 `network` → 整插件拒绝；`permissions` 含 `network` 而 `networkAllow` 为空 → 能力可被授权但**没有任何可访问域名**（fail-closed，等于没有网络）。反例：`*.example.com`、`https://api.example.com/v1`、`API.Example.com` 或 `192.0.2.1` 通过校验。
+- 声明的字段形状（wire 名固定）：`commands[]` 是 `{id}`；`renderers[]` 是 `{id, info, match, caseSensitive, requires}`——`match` 只取 `exact` / `prefix`，`info` trim 后非空，`requires` 是能力值数组；`slots[]` 是 `{contributionId, slot, label, icon?}`（§6）。未知字段、未知取值一律整插件拒绝。反例：`renderers[]` 写 `match: "regex"`，或 `slots[]` 漏 `label`。
 - 声明项的贡献 ID 一律落在 `<pluginId>.` 之下：`commands[].id`、`renderers[].id`、`slots[].contributionId`（以及任何其他贡献 ID）。反例：插件声明 `commands[].id = "export"`（无前缀）被注册。
 - `events` 声明的是**订阅**内核已有事件（事件名与 [commands.md](commands.md) 事件表逐字一致，不带前缀）；插件**不贡献**新事件名。反例：manifest 订阅一个内核不存在的事件名，或声明要自己发一个新事件。
 - **原子准入**：一个插件的任一校验失败 → 整插件拒绝，不留半加载状态（部分命令已注册、部分渲染器已准入）。反例：manifest 的 `renderers` 合法但 `entry` 缺失，宿主仍加载了它的命令。
@@ -101,11 +102,16 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 
 - 插件**不得新增语法**，只能注册围栏渲染器（按 info string 分派；未知 info string 一律退化为代码块）。反例：插件新增一种围栏语法并自行注册解析。
 - 渲染器 ID 必须落在 `<pluginId>.` 之下；**与内建项走同一条准入路径**；不带前缀的贡献不进注册表；插件不得抢占内建 ID 或与其匹配集合相交。反例：插件注册 `iris` 或 `mermaid` 的同匹配渲染器。
+- 渲染器的 `requires` 不得为空、必须 ⊆ manifest `permissions`（越界整插件拒绝），且必须含 `editor:decorate`。`editor:decorate` 只授予围栏渲染器调用，不得用于编辑器正文装饰。反例：渲染器声明空 `requires`，或 `requires` 里出现 `permissions` 未声明的能力。
 - 渲染器调用是**异步沙箱调用**，返回**有界声明式树**；宿主**先校验后渲染**；校验失败不渲染并显式呈现错误态；**迟到结果丢弃**（文档已变更或渲染器已停用）。反例：把未经校验的树直接注入 DOM，或旧结果覆盖新内容。
-- 插件**不得注入任意 DOM / CSS**；样式只走「砚」的设计 token，由宿主注入容器。反例：渲染器返回带 `<style>` 或内联 `style` 的节点。
-- **插槽只由宿主命名**（首个 = 状态栏项）；插件只贡献声明式描述，不决定布局。反例：插件声明一个新插槽名并要求宿主开一个面板。
+- **声明式树的形状**（不另设版本字段，随 `apiVersion = 1`）：节点只有两种——`{kind:"text", value}` 与 `{kind:"element", tag, attrs?, children?}`；未知字段、未知 kind、未知 tag、类型不符一律拒绝（`RENDER_TREE_INVALID`，`details.path` 指向首个问题节点、`details.reason` 是短词）。**tag 白名单**（17 个）：`p` `span` `strong` `em` `code` `pre` `a` `ul` `ol` `li` `table` `thead` `tbody` `tr` `th` `td` `br`。**属性白名单**：`a.href`（scheme 仅 `http` / `https` / `mailto`；`javascript:` / `data:` / 相对路径一律拒）、`a.title`、`th` / `td` 的 `colspan` / `rowspan`（十进制整数 1–16）、`code.lang`（`[a-z0-9+#.-]{1,16}`）。`style` / `class` / `id` / `on*` / `data-*` / `src` 一律拒。**上限**：深度 ≤8、节点 ≤512、单文本 ≤8 KiB、整树 JSON ≤256 KiB、每节点属性 ≤4、单属性值 ≤256 B、每节点子节点 ≤64；超限即 `RENDER_TOO_LARGE`，**不截断**。反例：渲染器返回 `<style>`、`<img src="https://…">`、`onclick`，或一个 10 MiB 的文本节点。
+- **渲染器调用面**（只读 IPC，不注册为命令）：`plugin_render({pluginId, rendererId, doc, info, source})` 成功返回校验后的树，失败是 IPC 错误。宿主→插件的方法名固定为 `render`，参数 `{rendererId, info, source, doc}`。每次调用**现场准入**：插件已启用、已准入、当前活跃，且 `rendererId` 属它声明的渲染器、该渲染器的 `requires` 全部已授权。超时 3 s；每插件并发 ≤2（超出 `RENDER_BUSY`）。错误码：`RENDER_TREE_INVALID`（`details.path` / `details.reason`）、`RENDER_TOO_LARGE`、`RENDER_TIMEOUT`、`RENDER_ERROR`（插件抛错或返回值非 JSON 对象）、`RENDER_BUSY`、`RENDER_UNAVAILABLE`（插件未激活 / 渲染器未注册）；准入拒绝仍用 `PLUGIN_ACCESS_DENIED` + §2 词表（`details.command` = `plugin_render`、`details.capabilities` = 缺的能力）。撤权 / 禁用 / 停用取消该插件在途的渲染调用。**渲染器围栏不进导出资源通道**（`export_assets_get` 只列 mermaid），导出按普通代码块（§2.7.2）。反例：把渲染器调用当 `command_execute` 执行，或未复核授权就复用缓存结果。
+- 插件**不得注入任意 DOM / CSS**；样式只走「砚」的设计 token，由宿主注入容器（宿主按白名单 tag 自建节点、文本经文本节点写入，**不用 `innerHTML`**）。反例：渲染器返回带 `<style>` 或内联 `style` 的节点。
+- **插槽只由宿主命名**（首个 = 状态栏项，`HOST_SLOTS`）；插件只贡献声明式描述，不决定布局。插槽贡献 `{contributionId, slot, label, icon?}`：`label` 1–40 字符、无控制字符；`icon` 取自宿主 token 白名单（`gear` / `info` / `warning` / `check` / `clock` / `link`），缺席即无图标。声明任何 `slots[]` 即要求 `permissions` 含 `ui:slot`（同 `networkAllow` ⊆ `network`）。反例：插件声明一个新插槽名并要求宿主开一个面板。
+- **插槽调用面**：只读 IPC `plugin_slot_activate({pluginId, contributionId})` 现场准入（`ui:slot` 已授权、该贡献属该插件）后调插件 `invoke("slot.activate", {contributionId})`；超时 5 s，成功返回 null。同插槽多个贡献按 `pluginId` 再 `contributionId` 升序。点击不写 vault。错误码：准入拒绝用 `PLUGIN_ACCESS_DENIED`（`details.command` = `plugin_slot_activate`）；其余为 `SLOT_ACTIVATE_TIMEOUT` / `SLOT_ACTIVATE_ERROR` / `SLOT_UNAVAILABLE`（未激活或贡献未注册）。
 - `editor:decorate` 能力只限围栏渲染器，不得用于编辑器正文装饰。
-- **事件**按 manifest 订阅；载荷是**最小失效信号**（不携带完整数据、不保证顺序、不重放）；插件侧邮箱**有界**，洪泛时合并或丢弃；事件投递**不得阻塞内核**。反例：插件订阅 `index.progress` 后把事件当数据流逐条落盘，或事件回调阻塞索引线程。
+- **事件**按 manifest 订阅；载荷是**最小失效信号**（不携带完整数据、不保证顺序、不重放）；插件侧邮箱**有界**，洪泛时合并或丢弃；事件投递**不得阻塞内核**。投递语义：只投给 manifest 声明了该事件且实例活跃的插件；**按事件名合并**（每个已订阅事件名最多留一条「最新 + 合并计数」，邮箱上限 = 已订阅事件名数，故有界）；入队只做非阻塞更新，**不执行插件代码**；停用即清空，再激活不重放（只收之后的事件）。反例：插件订阅 `index.progress` 后把事件当数据流逐条落盘，或事件回调阻塞索引线程。
+- **插件侧事件 API**：`iris.on(eventName, handler)`——`eventName` 必须是 manifest 已声明的订阅，否则抛错；`handler({name, payload, coalesced})` 同步执行，单次期限 1 s，抛错或超时只计数、不影响宿主与其他订阅；`payload` 与 commands.md 事件表同形（含 `runId` 的按原名）。不新增内核事件。反例：插件用 `iris.on` 订阅 manifest 未声明的事件，或回调里把事件当数据流做同步重活。
 
 ## 7. 运行时
 
@@ -113,6 +119,7 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 - **每插件一线程一运行时**（QuickJS，`rquickjs =0.15.0`，`loader` + `parallel` 特性，见 [ADR-0059](decisions.md)）；插件之间不共享运行时。
 - 激活与停用是显式生命周期：停用**撤回全部贡献**（命令、渲染器、插槽、订阅）并**取消在途调用**；不得泄漏运行时与线程。反例：停用后线程仍在跑、渲染器仍能响应。
 - 不做 Node 兼容、不做原生插件、不做热重载。反例：插件里 `require("fs")` 可用，或改 manifest 后自动重载。
+- 插件侧全局 `iris` 对象：`iris.pluginId`、`iris.call(method, params)`、`iris.on(eventName, handler)`（§6 事件）。`render` / `slot.activate` 是宿主→插件 `invoke` 的方法名，不是 `iris.call` 的方法。
 
 ## 8. 安全模式与零插件
 
@@ -142,5 +149,6 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 **激活接线与安全模式启动标志的已落地部分**（M6-8A–D 复核后续，v0.13.3）：开库成功且 session 锁释放后，按 `plugins.enabled` 与静态准入结论激活已启用且已准入的插件；`app.pluginSetEnabled(enabled=false)` 停用（撤回贡献、取消在途），`enabled=true` 重新激活；切库先停用旧库实例。激活失败只记日志、不阻塞开库。安全模式启动标志 `--safe-mode`（或环境变量 `IRIS_SAFE_MODE=1`）使本次启动跳过激活，不改写启用状态。设置页 UI 与「下次以安全模式启动」「立即卸载全部」仍是 M6-8H 的剩余。
 
 **文件网关已落地部分**（M6-8E，v0.13.3）：`fs.read` / `fs.list` / `fs.links` / `fs.backlinks` / `ext.get` / `ext.set` / `ext.remove` / `data.read|write|delete|list` / `cache.read|write|delete|list` 按上表方法面交付，每次调用现场准入与授权，`fs-read` / `fs-write` 分离，写入走原子写与条件校验；`plugins/` 不进 `file_list` 与 `fs.list`。network / secure-storage 网关仍是 M6-8F 的剩余。
+
 
 未落地前，任何文档都不得声称对应能力已交付。

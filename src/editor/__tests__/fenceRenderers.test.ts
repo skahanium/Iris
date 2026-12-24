@@ -163,5 +163,8 @@ function admission(
       pluginId,
       capabilities: [...capabilities],
     })),
+    // M6-8G：声明快照的渲染器 / 插槽字段（本文件只测渲染器准入）。
+    renderers: [],
+    slots: [],
   };
 }
