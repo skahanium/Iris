@@ -148,7 +148,10 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 
 **激活接线与安全模式启动标志的已落地部分**（M6-8A–D 复核后续，v0.13.3）：开库成功且 session 锁释放后，按 `plugins.enabled` 与静态准入结论激活已启用且已准入的插件；`app.pluginSetEnabled(enabled=false)` 停用（撤回贡献、取消在途），`enabled=true` 重新激活；切库先停用旧库实例。激活失败只记日志、不阻塞开库。安全模式启动标志 `--safe-mode`（或环境变量 `IRIS_SAFE_MODE=1`）使本次启动跳过激活，不改写启用状态。设置页 UI 与「下次以安全模式启动」「立即卸载全部」仍是 M6-8H 的剩余。
 
-**文件网关已落地部分**（M6-8E，v0.13.3）：`fs.read` / `fs.list` / `fs.links` / `fs.backlinks` / `ext.get` / `ext.set` / `ext.remove` / `data.read|write|delete|list` / `cache.read|write|delete|list` 按上表方法面交付，每次调用现场准入与授权，`fs-read` / `fs-write` 分离，写入走原子写与条件校验；`plugins/` 不进 `file_list` 与 `fs.list`。network / secure-storage 网关仍是 M6-8F 的剩余。
+**文件网关已落地部分**（M6-8E，v0.13.3）：`fs.read` / `fs.list` / `fs.links` / `fs.backlinks` / `ext.get` / `ext.set` / `ext.remove` / `data.read|write|delete|list` / `cache.read|write|delete|list` 按上表方法面交付，每次调用现场准入与授权，`fs-read` / `fs-write` 分离，写入走原子写与条件校验；`plugins/` 不进 `file_list` 与 `fs.list`。
 
+**网络与 secure-storage 网关已落地部分**（M6-8F，v0.13.3）：`net.fetch` 是 `iris.call` 的固定方法面（现场准入要求 `network`，manifest `networkAllow` 白名单由宿主 `NetContext` 传入）、`secrets.get|set|delete|list` 值只存 OS keychain 并按 vault + 插件隔离、宿主 app data 只存键名索引（不含值）；口径见 [architecture.md](architecture.md) §7.1 的 M6-8F 落地段。
+
+**声明式 UI 与事件已落地部分**（M6-8G，v0.13.3）：围栏渲染器走 `plugin_render`（现场准入 + `requires` 全部授权 + `render` 3 s 超时 + 每插件并发 ≤2），返回值经 `iris-plugin-host` 的渲染树校验器与外壳 TS 校验器**双校验**后由宿主以白名单 tag / 属性自建 DOM；插槽贡献扩 `label` / `icon` 并走 `plugin_slot_activate`（状态栏项由宿主按 `pluginId` → `contributionId` 升序渲染）；事件投递改 `iris-plugin-host` 的按名合并邮箱 + `iris.on`，内核 sink 只入队不执行插件代码。
 
 未落地前，任何文档都不得声称对应能力已交付。

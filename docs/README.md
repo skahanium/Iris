@@ -32,7 +32,7 @@ review_when: 文档增删、分类或维护规则变更时
 
 ## 当前阶段
 
-**当前里程碑 M6**（已立项，[ADR-0058](decisions.md)）：M6-0 至 M6-6 已完成（v0.13.2 已合入 `main`）；M6-7 已完成（`branch-v0.13.3`，A–E 五个子阶段）；M6-8A 已完成（契约条款域与 `iris-plugin-host` 骨架）；M6-8B 已完成（manifest 准入、授权存储与宿主管理面）；M6-8C 已完成（QuickJS 运行时、每插件一线程一运行时与异步宿主桥）；M6-8D 已完成（公共命令对插件开放、写入 Actor 与插件命令命名空间）；M6-8A–D 已回顾审视并修正（激活接线与安全模式的启动标志已落地，设置页及其余入口随 08H）；M6-8E 已完成（文件网关 fs / ext / data / cache，`iris.call` 固定方法面）；M6-8F 已完成（network 网关 `net.fetch` 与 secure-storage 网关 `secrets.*`，契约补 manifest `networkAllow` 与网关错误码），下一子阶段 M6-8G。阶段、子阶段与依赖见 [m6/README.md](m6/README.md)，施工文档在 `docs/m6/`，按维护规则 8 到期删除。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。M6 收口不构成 v1.0.0 准入（[ADR-0053](decisions.md)）。
+**当前里程碑 M6**（已立项，[ADR-0058](decisions.md)）：M6-0 至 M6-6 已完成（v0.13.2 已合入 `main`）；M6-7 已完成（`branch-v0.13.3`，A–E 五个子阶段）；M6-8A 已完成（契约条款域与 `iris-plugin-host` 骨架）；M6-8B 已完成（manifest 准入、授权存储与宿主管理面）；M6-8C 已完成（QuickJS 运行时、每插件一线程一运行时与异步宿主桥）；M6-8D 已完成（公共命令对插件开放、写入 Actor 与插件命令命名空间）；M6-8A–D 已回顾审视并修正（激活接线与安全模式的启动标志已落地，设置页及其余入口随 08H）；M6-8E 已完成（文件网关 fs / ext / data / cache，`iris.call` 固定方法面）；M6-8F 已完成（network 网关 `net.fetch` 与 secure-storage 网关 `secrets.*`，契约补 manifest `networkAllow` 与网关错误码）；M6-8G 已完成（声明式渲染树与围栏渲染器、状态栏插槽、事件邮箱与 `iris.on`），下一子阶段 M6-8H。阶段、子阶段与依赖见 [m6/README.md](m6/README.md)，施工文档在 `docs/m6/`，按维护规则 8 到期删除。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。M6 收口不构成 v1.0.0 准入（[ADR-0053](decisions.md)）。
 
 历史阶段的文档与证据已按维护规则 8 删除。需要时从 git 检出：`git show <tag>:docs/<path>`。
 
