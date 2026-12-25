@@ -10,6 +10,8 @@ import type { LinkCandidate } from "./bindings/LinkCandidate";
 import type { LinkRecord } from "./bindings/LinkRecord";
 import type { OutlineItem } from "./bindings/OutlineItem";
 import type { PluginAdmission } from "./bindings/PluginAdmission";
+import type { PluginSafeModeResult } from "./bindings/PluginSafeModeResult";
+import type { PluginSafeModeState } from "./bindings/PluginSafeModeState";
 import type { RenderNode } from "./bindings/RenderNode";
 import type { AssetRef } from "./bindings/AssetRef";
 import type { FileList } from "./bindings/FileList";
@@ -209,6 +211,27 @@ export async function pluginSlotActivate(args: {
   contributionId: string;
 }): Promise<null> {
   return invoke<null>("plugin_slot_activate", args);
+}
+
+/**
+ * M6-8H：安全模式状态（只读 IPC）。`active` 是本次会话是否处于安全模式，`nextLaunch` 是
+ * 「下次以安全模式启动」标记是否已挂起；app data 不可用时宿主回 `nextLaunch: false`。
+ */
+export async function pluginSafeModeState(): Promise<PluginSafeModeState> {
+  return invoke<PluginSafeModeState>("plugin_safe_mode");
+}
+
+/**
+ * M6-8H：安全模式的两个入口（控制面 IPC，不是命令——契约 §5 的管理面仍只有四条内部命令）。
+ * `nextLaunch` 挂起 / 取消下次启动标记；`unloadAll` = 「立即卸载全部」：停用全部实例 +
+ * 本次会话进入安全模式 + 清空该 vault 的插件密钥（不改写启用状态、不动授权）。
+ * 密钥清理失败时 `purgeError` 非空，前两步不回滚。
+ */
+export async function pluginSafeModeApply(args: {
+  action: "nextLaunch" | "unloadAll";
+  enabled?: boolean;
+}): Promise<PluginSafeModeResult> {
+  return invoke<PluginSafeModeResult>("plugin_safe_mode_apply", args);
 }
 
 /** 只读：文档清单（查询 = 真相；树刷新与 ⌘P 数据源）。 */

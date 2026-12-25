@@ -2,6 +2,7 @@
 
 mod audit;
 mod ipc;
+mod safe_mode;
 mod secrets;
 
 fn main() {
@@ -28,6 +29,13 @@ fn main() {
                 && let Err(e) = iris_core::plugin::grants::init_app_data_dir(dir)
             {
                 eprintln!("插件授权目录初始化失败：{e}");
+            }
+            // M6-8H：「下次以安全模式启动」标记在启动时一次性消费（须在 app data 就绪之后）。
+            if let Some(dir) = iris_core::plugin::grants::app_data_dir()
+                && safe_mode::consume(dir)
+            {
+                app.state::<ipc::AppState>().enter_safe_mode();
+                eprintln!("安全模式：本次启动不激活任何插件（「下次以安全模式启动」标记已消费）");
             }
             match log_dir {
                 Ok(log_dir) => {
@@ -81,6 +89,8 @@ fn main() {
             ipc::plugin_admission,
             ipc::plugin_render,
             ipc::plugin_slot_activate,
+            ipc::plugin_safe_mode,
+            ipc::plugin_safe_mode_apply,
             ipc::views_list,
             ipc::view_query,
             ipc::view_note_model,

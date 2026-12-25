@@ -350,6 +350,98 @@
   color: var(--text-secondary);
 }
 
+/* —— M6-8H：插件页签（宿主管理面）—— */
+.banner {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-1);
+  background: var(--shell);
+  color: var(--ink);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+}
+
+.plugin {
+  padding: var(--sp-3) 0;
+}
+
+.pluginHead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.pluginId {
+  font-family: var(--font-mono);
+  font-size: var(--fs-13);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.capList {
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.capRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--control-h);
+}
+
+.capLabel {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: var(--fs-13);
+  color: var(--ink);
+}
+
+.capWire {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+}
+
+.capState {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-h);
+  padding: 0 var(--sp-3);
+  border: var(--border-control);
+  border-radius: var(--r-1);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.action:hover {
+  /* 规则 22：按钮坐在 --paper 上，--hover 在纸面底是空操作；纸面 hover 改用 --shell。 */
+  background: var(--shell);
+}
+
+.action:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
+}
+
 .about {
   margin: 0;
 }
@@ -390,5 +482,14 @@
 
   .tiles {
     flex-wrap: wrap;
+  }
+
+  /* 窄屏：能力行允许换行，按钮不与状态文字挤成一行 */
+  .capRow {
+    flex-wrap: wrap;
+  }
+
+  .pluginHead {
+    gap: var(--sp-2);
   }
 }

@@ -198,6 +198,13 @@ class PluginFenceWidget extends WidgetType {
       })
       .catch((e: unknown) => {
         if (!box.isConnected) return;
+        // 撤权 / 禁用 / 停用 / 「立即卸载全部」打断在途渲染 → `CANCELLED`：宿主撤下了这次调用，
+        // 不是渲染器出错。丢弃占位、不呈现错误态（与 ipc.rs `render_runtime_error` 的口径一致）：
+        // 原文以代码块形态留在原地，等准入快照刷新后围栏自然退化为代码块。
+        if (isCancelled(e)) {
+          this.showCancelled(box);
+          return;
+        }
         this.showError(box, errorText(e));
       });
     return box;
@@ -214,6 +221,25 @@ class PluginFenceWidget extends WidgetType {
     box.replaceChildren(note, pre);
     box.title = message;
   }
+  /**
+   * 在途渲染被宿主撤下（`CANCELLED`）：丢弃占位、不呈现错误态——原文以代码块形态留在原地，
+   * 不加错误类、不设 `title`（撤权不是渲染器故障）。
+   */
+  private showCancelled(box: HTMLElement): void {
+    box.dataset.longformState = "cancelled";
+    const pre = document.createElement("pre");
+    pre.textContent = this.source;
+    box.replaceChildren(pre);
+  }
+}
+
+/** 宿主错误是否是「调用被撤下」（`CANCELLED`）；IPC 拒绝形状为 `{code, message, details}`。 */
+function isCancelled(e: unknown): boolean {
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    (e as { code?: unknown }).code === "CANCELLED"
+  );
 }
 
 type LongformState = {

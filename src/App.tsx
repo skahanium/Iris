@@ -123,12 +123,16 @@ import {
   viewsList,
   pluginAdmission,
   pluginRender,
+  pluginSafeModeApply,
+  pluginSafeModeState,
   pluginSlotActivate,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
 import { listenKernel } from "./ipc/events";
 import type { IndexStatus } from "./ipc/bindings/IndexStatus";
 import type { PluginAdmission } from "./ipc/bindings/PluginAdmission";
+import type { PluginListEntry } from "./ipc/bindings/PluginListEntry";
+import type { PluginSafeModeState } from "./ipc/bindings/PluginSafeModeState";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
 import type { DocContent } from "./ipc/bindings/DocContent";
 import type { DocMeta } from "./ipc/bindings/DocMeta";
@@ -360,6 +364,107 @@ export default function App() {
     },
     [setToast],
   );
+
+  // —— M6-8H：设置页插件管理（宿主管理面，`docs/plugins.md` §5 的入口）——
+  // 列表来自 `app.pluginList`（管理面）；贡献面仍走 `plugin_admission`（安全模式下宿主回空快照）。
+  const hasVault = Boolean(vault);
+  const [pluginList, setPluginList] = useState<PluginListEntry[]>([]);
+  const [pluginListLoaded, setPluginListLoaded] = useState(false);
+  const [pluginListError, setPluginListError] = useState<string | null>(null);
+  const [safeMode, setSafeMode] = useState<PluginSafeModeState | null>(null);
+  const pluginListSeqRef = useRef(0);
+
+  const refreshPluginList = useCallback(() => {
+    const seq = ++pluginListSeqRef.current;
+    if (!hasVault) {
+      setPluginList([]);
+      setPluginListError(null);
+      setPluginListLoaded(true);
+      return;
+    }
+    void executeCommand("app.pluginList")
+      .then((value) => {
+        if (seq !== pluginListSeqRef.current) return;
+        // 宿主回包是数组；测试路由 / 异常回包不是数组时按「没有插件」处理，不把非数组塞进列表。
+        setPluginList(Array.isArray(value) ? (value as PluginListEntry[]) : []);
+        setPluginListError(null);
+        setPluginListLoaded(true);
+      })
+      .catch((err: unknown) => {
+        if (seq !== pluginListSeqRef.current) return;
+        setPluginList([]);
+        setPluginListError(errorText(err));
+        setPluginListLoaded(true);
+      });
+  }, [hasVault]);
+
+  const refreshSafeMode = useCallback(() => {
+    void pluginSafeModeState()
+      .then((state) => setSafeMode(state))
+      .catch(() => setSafeMode(null));
+  }, []);
+
+  // 设置面板打开时拉一次（管理面数据不进 ⌘K，也不常驻轮询）；库变化时同步。
+  useEffect(() => {
+    if (!settingsOpen) return;
+    refreshPluginList();
+    refreshSafeMode();
+  }, [settingsOpen, refreshPluginList, refreshSafeMode]);
+
+  /** 管理面动作：走四条内部命令；成功后刷新列表与准入快照（贡献面跟着变）。 */
+  const runPluginAdmin = useCallback(
+    (id: string, params: unknown) => {
+      void executeCommand(id, params)
+        .then(() => {
+          refreshPluginAdmission();
+          refreshPluginList();
+        })
+        .catch((err: unknown) => setToast(errorText(err), "error"));
+    },
+    [refreshPluginAdmission, refreshPluginList, setToast],
+  );
+
+  const setNextSafeMode = useCallback(
+    (enabled: boolean) => {
+      void pluginSafeModeApply({ action: "nextLaunch", enabled })
+        .then((result) => {
+          setSafeMode({ active: result.active, nextLaunch: result.nextLaunch });
+          setToast(
+            enabled ? "已设置：下次启动进入安全模式" : "已取消：下次启动恢复正常",
+            "info",
+          );
+        })
+        .catch((err: unknown) => setToast(errorText(err), "error"));
+    },
+    [setToast],
+  );
+
+  const unloadAllPlugins = useCallback(async () => {
+    const confirmed = await dialogConfirm(
+      "立即卸载全部插件？\n\n将停用全部插件并清空本库的插件密钥。启用状态与授权不变；本次会话不再加载插件，下次正常启动仍会按 iris.yaml 激活（密钥需重新配置）。",
+      { title: "Iris", okLabel: "卸载全部", cancelLabel: "取消" },
+    );
+    if (!confirmed) return;
+    try {
+      const result = await pluginSafeModeApply({ action: "unloadAll" });
+      setSafeMode({ active: result.active, nextLaunch: result.nextLaunch });
+      refreshPluginAdmission();
+      refreshPluginList();
+      if (result.purgeError) {
+        setToast(
+          `已停用全部插件并进入安全模式，但密钥清理未完成：${result.purgeError}`,
+          "error",
+        );
+      } else {
+        setToast(
+          `已卸载全部插件（清空密钥 ${result.purgedKeys} 项），本次会话不再加载插件`,
+          "info",
+        );
+      }
+    } catch (err: unknown) {
+      setToast(errorText(err), "error");
+    }
+  }, [refreshPluginAdmission, refreshPluginList, setToast]);
 
   // v0.12.12 / A69：权威文本替换的唯一入口——同时推进 revision，保证等值重载也能整块替换。
   const commitEditorText = useCallback((next: string) => {
@@ -3648,6 +3753,22 @@ export default function App() {
         onMarker={(step, data) => {
           if (testRef.current?.hook) void testMarker(step, data);
         }}
+        plugins={pluginList}
+        pluginsLoaded={pluginListLoaded}
+        pluginsError={pluginListError}
+        hasVault={hasVault}
+        safeMode={safeMode}
+        onSetPluginEnabled={(pluginId, enabled) =>
+          runPluginAdmin("app.pluginSetEnabled", { pluginId, enabled })
+        }
+        onGrantPlugin={(pluginId, capability) =>
+          runPluginAdmin("app.pluginGrant", { pluginId, capability })
+        }
+        onRevokePlugin={(pluginId, capability) =>
+          runPluginAdmin("app.pluginRevoke", { pluginId, capability })
+        }
+        onSetNextSafeMode={setNextSafeMode}
+        onUnloadAllPlugins={() => void unloadAllPlugins()}
       />
 
       {paletteOpen && (

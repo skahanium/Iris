@@ -23,8 +23,10 @@ pub struct AppState {
     /// 仅测试钩子使用：进程启动时刻，用于冷启动计时。
     started: std::time::Instant,
     runs: RunRegistry,
-    /// 安全模式：进程以 `--safe-mode` 或 `IRIS_SAFE_MODE=1` 启动时置真，开库不激活任何插件。
-    safe_mode: bool,
+    /// 安全模式（M6-8H 起可在会话内进入）：进程以 `--safe-mode` / `IRIS_SAFE_MODE=1` 启动、
+    /// 「下次以安全模式启动」标记被消费、或本次会话执行了「立即卸载全部」时置真；
+    /// 置真后本次会话不再激活任何插件（契约 §8：不加载、不执行、不贡献）。
+    safe_mode: Arc<std::sync::atomic::AtomicBool>,
     /// 插件运行时宿主（M6-8C 运行时；M6-8D 的 `KernelHostApi` 作为宿主 API 执行端）。
     /// 激活入口：开库与 `app.pluginSetEnabled` 成功后接线（见 `activate_admitted_plugins`）。
     plugin_host: Arc<iris_plugin_host::PluginHost>,
@@ -44,7 +46,7 @@ impl Default for AppState {
             session,
             started: std::time::Instant::now(),
             runs,
-            safe_mode: false,
+            safe_mode: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             plugin_host,
             host_api,
             render_gate: Arc::new(RenderGate::default()),
@@ -73,7 +75,7 @@ impl AppState {
             session,
             started: std::time::Instant::now(),
             runs,
-            safe_mode: false,
+            safe_mode: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             plugin_host,
             host_api,
             render_gate: Arc::new(RenderGate::default()),
@@ -84,9 +86,20 @@ impl AppState {
         let safe_mode = std::env::var("IRIS_SAFE_MODE").is_ok_and(|v| v == "1")
             || std::env::args().any(|a| a == "--safe-mode");
         Self {
-            safe_mode,
+            safe_mode: Arc::new(std::sync::atomic::AtomicBool::new(safe_mode)),
             ..Self::default()
         }
+    }
+
+    /// 本次会话是否处于安全模式（不加载、不执行、不贡献）。
+    pub fn is_safe_mode(&self) -> bool {
+        self.safe_mode.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// 进入安全模式（「立即卸载全部」用）：只影响本次会话，**不改写**启用状态。
+    pub fn enter_safe_mode(&self) {
+        self.safe_mode
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// 插件运行时宿主（M6-8C）。
@@ -266,6 +279,15 @@ impl KernelHostApi {
             }
         }
         self.net.cancel_plugin(plugin_id);
+    }
+
+    /// 「立即卸载全部」的密钥清理入口（M6-8H）：只删**该 vault** 自己的条目，
+    /// 绝不触及他人；返回删除的键数。
+    pub fn purge_vault_secrets(
+        &self,
+        vault_id: &str,
+    ) -> Result<usize, crate::secrets::SecretError> {
+        self.secrets.purge_vault(vault_id)
     }
 
     /// M6-8F：`net.*` 的现场准入 + 网关调用。锁内只取 vault 根；准入与网络 IO 在锁外。
@@ -1452,7 +1474,7 @@ fn plugin_to_cancel_after(request: &CommandRequest) -> Option<String> {
 ///
 /// `only` 用于单插件启停：只处理该插件；`None` 处理全部已启用且已准入的插件。
 fn activate_admitted_plugins(state: &AppState, only: Option<&str>) {
-    if state.safe_mode {
+    if state.is_safe_mode() {
         return;
     }
     let root = {
@@ -1985,32 +2007,185 @@ pub async fn types_get(
 
 /// 只读接口：插件准入快照（M6-8B）。启用列表来自 `iris.yaml`，授权来自宿主 app data；
 /// 外壳围栏加载器据此准入，**不自建快照**（debt C9 尾句）。未打开 vault 时返回空快照。
+///
+/// M6-8H：安全模式下同样返回**空快照**——契约 §8「不加载、不执行、不贡献」，贡献面归零
+/// 后插件围栏退化为代码块、状态栏不出现插件项；管理面仍走 `app.pluginList`，不受影响。
 #[tauri::command]
 pub async fn plugin_admission(
     state: tauri::State<'_, AppState>,
 ) -> Result<iris_core::plugin::PluginAdmission, IpcError> {
     let state = (*state).clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let root = {
-            let session = iris_core::coord::lock_session(&state.session)?;
-            session.vault().ok().map(|v| v.root_string())
-        };
-        Ok(match root {
-            Some(root) => iris_core::plugin::admission_snapshot(
-                std::path::Path::new(&root),
-                iris_core::plugin::grants::app_data_dir(),
-            ),
-            None => iris_core::plugin::PluginAdmission {
-                enabled_plugin_ids: Vec::new(),
-                admitted_plugin_ids: Vec::new(),
-                grants: Vec::new(),
-                renderers: Vec::new(),
-                slots: Vec::new(),
-            },
-        })
+    tauri::async_runtime::spawn_blocking(move || plugin_admission_snapshot(&state))
+        .await
+        .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// `plugin_admission` 的实现体（同步；IPC 命令在 `spawn_blocking` 里调用它）。
+fn plugin_admission_snapshot(
+    state: &AppState,
+) -> Result<iris_core::plugin::PluginAdmission, IpcError> {
+    if state.is_safe_mode() {
+        return Ok(empty_plugin_admission());
+    }
+    let root = {
+        let session = iris_core::coord::lock_session(&state.session)?;
+        session.vault().ok().map(|v| v.root_string())
+    };
+    Ok(match root {
+        Some(root) => iris_core::plugin::admission_snapshot(
+            std::path::Path::new(&root),
+            iris_core::plugin::grants::app_data_dir(),
+        ),
+        None => empty_plugin_admission(),
     })
-    .await
-    .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 空准入快照（未开库 / 安全模式共用）：宿主不给贡献，外壳就不呈现。
+fn empty_plugin_admission() -> iris_core::plugin::PluginAdmission {
+    iris_core::plugin::PluginAdmission {
+        enabled_plugin_ids: Vec::new(),
+        admitted_plugin_ids: Vec::new(),
+        grants: Vec::new(),
+        renderers: Vec::new(),
+        slots: Vec::new(),
+    }
+}
+
+/// 安全模式状态（`plugin_safe_mode` 的返回；`plugin_safe_mode_apply` 的返回在此两项之外
+/// 另带 `purgedKeys` / `purgeError`）。
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSafeModeState {
+    /// 本次启动 / 本次会话是否处于安全模式。
+    pub active: bool,
+    /// 「下次以安全模式启动」标记是否已挂起。
+    pub next_launch: bool,
+}
+
+/// 安全模式入口的返回（`plugin_safe_mode_apply`）。
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSafeModeResult {
+    pub active: bool,
+    pub next_launch: bool,
+    /// 「立即卸载全部」清掉的密钥条数（未执行清理时为 0）。
+    pub purged_keys: usize,
+    /// 密钥清理失败的原因（成功或未执行时为 `None`）；停用与安全模式**不回滚**。
+    pub purge_error: Option<String>,
+}
+
+fn safe_mode_state(state: &AppState) -> PluginSafeModeState {
+    PluginSafeModeState {
+        active: state.is_safe_mode(),
+        next_launch: iris_core::plugin::grants::app_data_dir()
+            .is_some_and(crate::safe_mode::is_armed),
+    }
+}
+
+/// secure-storage 内部错误 → 给用户看的中文原因（`SecretError` 没有 `Display`）。
+fn secret_error_text(e: crate::secrets::SecretError) -> String {
+    use crate::secrets::SecretError as E;
+    match e {
+        E::NotFound => "密钥不存在".to_string(),
+        E::TooLarge(detail) => format!("密钥过大：{detail}"),
+        E::InvalidKey(detail) => format!("键名非法：{detail}"),
+        E::LimitReached => "每插件键数已达上限".to_string(),
+        E::Unavailable(detail) => format!("系统密钥库不可用：{detail}"),
+        E::InvalidParams(detail) => format!("参数非法：{detail}"),
+    }
+}
+
+/// 「立即卸载全部」的密钥清理：只清**该 vault** 的插件密钥。
+/// 失败以中文原因回报（调用方不回滚已完成的停用与安全模式）。
+fn purge_vault_secrets(state: &AppState) -> Result<usize, String> {
+    let root = {
+        let session = iris_core::coord::lock_session(&state.session)
+            .map_err(|e| format!("会话不可用：{e}"))?;
+        session
+            .vault()
+            .map_err(|_| "未打开 vault：没有可清理的插件密钥".to_string())?
+            .root()
+            .to_path_buf()
+    };
+    let vault_id = iris_core::plugin::grants::vault_id(&root)
+        .map_err(|e| format!("vault 身份不可解析：{e}"))?;
+    state
+        .host_api()
+        .purge_vault_secrets(&vault_id)
+        .map_err(|e| format!("密钥清理失败：{}", secret_error_text(e)))
+}
+
+/// 安全模式两个入口的实现体（M6-8H，契约 §8）。
+///
+/// - `nextLaunch`：挂起 / 取消「下次以安全模式启动」标记（宿主 app data；未初始化 → `UNAVAILABLE`）。
+/// - `unloadAll`：「立即卸载全部」——顺序固定：① 停用全部实例（取消在途）② 本次会话进入
+///   安全模式（不再激活）③ 清空该 vault 的插件密钥。**不改写** `iris.yaml` 的 `plugins.enabled`、
+///   **不动**授权；密钥清理失败只回报原因，前两步不回滚。
+fn apply_safe_mode(
+    state: &AppState,
+    action: &str,
+    enabled: Option<bool>,
+) -> Result<PluginSafeModeResult, IpcError> {
+    let mut purged_keys = 0usize;
+    let mut purge_error = None;
+    match action {
+        "nextLaunch" => {
+            let enabled = enabled.ok_or_else(|| IpcError::from(CoreError::InvalidParams))?;
+            let dir = iris_core::plugin::grants::app_data_dir()
+                .ok_or_else(|| IpcError::from(CoreError::Unavailable))?;
+            let written = if enabled {
+                crate::safe_mode::arm(dir)
+            } else {
+                crate::safe_mode::disarm(dir)
+            };
+            written.map_err(|e| {
+                IpcError::from(CoreError::Internal(format!("安全模式标记写入失败：{e}")))
+            })?;
+        }
+        "unloadAll" => {
+            state.plugin_host().deactivate_all();
+            state.enter_safe_mode();
+            match purge_vault_secrets(state) {
+                Ok(n) => purged_keys = n,
+                Err(reason) => purge_error = Some(reason),
+            }
+        }
+        _ => return Err(IpcError::from(CoreError::InvalidParams)),
+    }
+    let PluginSafeModeState {
+        active,
+        next_launch,
+    } = safe_mode_state(state);
+    Ok(PluginSafeModeResult {
+        active,
+        next_launch,
+        purged_keys,
+        purge_error,
+    })
+}
+
+/// 只读接口：安全模式状态（M6-8H）。
+#[tauri::command]
+pub async fn plugin_safe_mode(
+    state: tauri::State<'_, AppState>,
+) -> Result<PluginSafeModeState, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || Ok(safe_mode_state(&state)))
+        .await
+        .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
+}
+
+/// 控制面：安全模式的两个入口（M6-8H）。参数与返回见 `docs/commands.md` 只读 IPC 表。
+#[tauri::command]
+pub async fn plugin_safe_mode_apply(
+    state: tauri::State<'_, AppState>,
+    action: String,
+    enabled: Option<bool>,
+) -> Result<PluginSafeModeResult, IpcError> {
+    let state = (*state).clone();
+    tauri::async_runtime::spawn_blocking(move || apply_safe_mode(&state, &action, enabled))
+        .await
+        .map_err(|e| IpcError::from(CoreError::Internal(e.to_string())))?
 }
 
 /// 只读接口：全文检索（M1b S4）。索引不可用 `INDEX_UNAVAILABLE`。
@@ -2260,7 +2435,8 @@ pub fn attach_event_bridge(app_handle: tauri::AppHandle, state: &AppState) {
 mod tests {
     use super::{
         AppState, CommandCancelResult, CommandRequest, CommandResult, IpcError, KernelHostApi,
-        dispatch_plugin_long, execute_request, execute_request_with, execution_budget_ms,
+        PluginSafeModeResult, PluginSafeModeState, apply_safe_mode, dispatch_plugin_long,
+        execute_request, execute_request_with, execution_budget_ms, plugin_admission_snapshot,
         plugin_command_descriptors, plugin_to_cancel_after, prepare_run, read_doc_request,
     };
     use iris_core::commands;
@@ -2441,6 +2617,9 @@ mod tests {
         IpcError::export_all_to(&dir).unwrap();
         // M6-8G：声明式渲染树（`iris-plugin-host` 单一真相，host 类型导出到同一目录）。
         iris_plugin_host::RenderNode::export_all_to(&dir).unwrap();
+        // M6-8H：安全模式状态与入口返回。
+        PluginSafeModeState::export_all_to(&dir).unwrap();
+        PluginSafeModeResult::export_all_to(&dir).unwrap();
     }
 
     /// 关窗依赖的 ACL 权限必须显式授予。
@@ -4285,10 +4464,8 @@ export async function invoke(method, params) {
     fn safe_mode_opens_the_vault_without_activating_plugins() {
         let root = temp_docs_vault("plugin-safe-mode", 1);
         plugin_fixture(&root);
-        let state = AppState {
-            safe_mode: true,
-            ..AppState::default()
-        };
+        let state = AppState::default();
+        state.enter_safe_mode();
         execute_request(&state, open_vault_request(&root)).unwrap();
         assert!(!state.plugin_host().is_active(PLUGIN_ID));
         assert!(plugin_command_descriptors(&state).is_empty());
@@ -4304,6 +4481,147 @@ export async function invoke(method, params) {
         .unwrap_err();
         assert_eq!(err.code, "INVALID_COMMAND");
         assert!(read_doc_request(&state, "doc0000.md").is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // —— M6-8H：安全模式的两个入口 ——
+
+    /// 「下次以安全模式启动」：挂起 / 取消经 `apply_safe_mode` 生效，启动消费是一次性的；
+    /// 缺 `enabled` 与未知 action 一律 `INVALID_PARAMS`。
+    #[test]
+    fn next_launch_flag_round_trips_and_is_consumed_once() {
+        let dir = ensure_plugin_app_data();
+        // 标记是进程级共享文件：别的用例可能留下挂起状态，先归零。
+        crate::safe_mode::disarm(dir).unwrap();
+        let state = AppState::default();
+
+        let armed = apply_safe_mode(&state, "nextLaunch", Some(true)).unwrap();
+        assert!(armed.next_launch, "挂起后 nextLaunch 必须为真");
+        assert!(!armed.active, "挂起只影响下次启动，本次会话不进安全模式");
+        assert!(crate::safe_mode::is_armed(dir));
+
+        let off = apply_safe_mode(&state, "nextLaunch", Some(false)).unwrap();
+        assert!(!off.next_launch);
+        assert!(!crate::safe_mode::is_armed(dir));
+
+        assert_eq!(
+            apply_safe_mode(&state, "nextLaunch", None)
+                .unwrap_err()
+                .code,
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            apply_safe_mode(&state, "nope", None).unwrap_err().code,
+            "INVALID_PARAMS"
+        );
+
+        // 挂起后被启动消费：进入安全模式且标记消失（一次性）。
+        apply_safe_mode(&state, "nextLaunch", Some(true)).unwrap();
+        assert!(crate::safe_mode::consume(dir), "挂起后启动必须进入安全模式");
+        assert!(!crate::safe_mode::is_armed(dir), "消费必须删除标记");
+        assert!(
+            !crate::safe_mode::consume(dir),
+            "第二次启动不得再次进入安全模式"
+        );
+    }
+
+    /// 「立即卸载全部」：停用全部实例 + 本次会话进入安全模式 + 清空该 vault 的密钥；
+    /// **不改写** `iris.yaml`、**不动**授权；随后启用也不激活，准入快照为空（不贡献）。
+    #[test]
+    fn unload_all_deactivates_purges_secrets_and_freezes_activation() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-unload-all", 1);
+        plugin_fixture(&root);
+        let (store, keychain) = secrets_store();
+        let state = AppState::with_gateways(
+            stub_net_gateway(StubNetTransport::new(vec![])),
+            store.clone(),
+        );
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        assert!(state.plugin_host().is_active(PLUGIN_ID));
+
+        // 授权与密钥各就位：授权**不得**被卸载动到，密钥必须清空。
+        let grants = iris_core::plugin::grants::GrantStore::new(app_data);
+        grants.grant(&root, PLUGIN_ID, Capability::FsRead).unwrap();
+        let vault_id = iris_core::plugin::grants::vault_id(&root).unwrap();
+        store.set(&vault_id, PLUGIN_ID, "token", "s3cret").unwrap();
+        assert_eq!(keychain.len(), 1);
+
+        let registry_before = std::fs::read_to_string(root.join("iris.yaml")).unwrap();
+        let out = apply_safe_mode(&state, "unloadAll", None).unwrap();
+        assert!(out.active, "卸载后本次会话必须处于安全模式");
+        assert_eq!(out.purged_keys, 1);
+        assert_eq!(out.purge_error, None);
+        assert!(
+            !state.plugin_host().is_active(PLUGIN_ID),
+            "实例必须全部停用"
+        );
+        assert_eq!(keychain.len(), 0, "该 vault 的插件密钥必须清空");
+        assert!(store.list(&vault_id, PLUGIN_ID).unwrap().is_empty());
+        assert_eq!(
+            std::fs::read_to_string(root.join("iris.yaml")).unwrap(),
+            registry_before,
+            "安全模式不得改写启用状态"
+        );
+        assert!(
+            grants
+                .granted(&root, PLUGIN_ID)
+                .contains(&Capability::FsRead),
+            "卸载不动授权（撤权仍是显式动作）"
+        );
+
+        // 不贡献：准入快照为空；随后启用也不激活。
+        let snapshot = plugin_admission_snapshot(&state).unwrap();
+        assert!(snapshot.admitted_plugin_ids.is_empty());
+        assert!(snapshot.enabled_plugin_ids.is_empty());
+        assert!(snapshot.renderers.is_empty() && snapshot.slots.is_empty());
+        for enabled in [false, true] {
+            execute_request(
+                &state,
+                CommandRequest {
+                    id: "app.pluginSetEnabled".into(),
+                    params: serde_json::json!({ "pluginId": PLUGIN_ID, "enabled": enabled }),
+                    context: None,
+                    run_id: None,
+                },
+            )
+            .unwrap();
+            assert!(
+                !state.plugin_host().is_active(PLUGIN_ID),
+                "安全模式下启用不得激活（enabled = {enabled}）"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 未开库时「立即卸载全部」仍然进入安全模式，密钥清理以 `purgeError` 显式回报。
+    #[test]
+    fn unload_all_without_vault_reports_purge_failure() {
+        let (store, _keychain) = secrets_store();
+        let state = AppState::with_gateways(stub_net_gateway(StubNetTransport::new(vec![])), store);
+        let out = apply_safe_mode(&state, "unloadAll", None).unwrap();
+        assert!(out.active, "未开库也必须进入安全模式");
+        assert_eq!(out.purged_keys, 0);
+        assert!(
+            out.purge_error.is_some(),
+            "未开库必须显式回报清理未执行，不得静默当成已清干净"
+        );
+    }
+
+    /// 安全模式下准入快照为空（不贡献）；同一 vault 在正常模式下仍有贡献。
+    #[test]
+    fn admission_snapshot_is_empty_in_safe_mode() {
+        let root = temp_docs_vault("plugin-safe-snapshot", 1);
+        plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        let normal = plugin_admission_snapshot(&state).unwrap();
+        assert!(normal.admitted_plugin_ids.iter().any(|id| id == PLUGIN_ID));
+        state.enter_safe_mode();
+        let safe = plugin_admission_snapshot(&state).unwrap();
+        assert!(safe.admitted_plugin_ids.is_empty());
+        assert!(safe.enabled_plugin_ids.is_empty());
+        assert!(safe.grants.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 

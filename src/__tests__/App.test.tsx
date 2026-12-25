@@ -59,6 +59,9 @@ const h = vi.hoisted(() => {
   // M6-8G：准入快照与插槽激活（默认空快照 / 成功 null；用例按需覆盖）。
   const pluginAdmission = vi.fn();
   const pluginSlotActivate = vi.fn();
+  // M6-8H：安全模式状态与两个入口（默认未挂起；用例按需覆盖）。
+  const pluginSafeModeState = vi.fn();
+  const pluginSafeModeApply = vi.fn();
   const close = vi.fn();
   // Windows 自绘标题栏（ADR-0026）的窗口控制 mock
   const minimize = vi.fn(async () => undefined);
@@ -238,6 +241,8 @@ const h = vi.hoisted(() => {
     setPropertyAndSync,
     pluginAdmission,
     pluginSlotActivate,
+    pluginSafeModeState,
+    pluginSafeModeApply,
     close,
     minimize,
     toggleMaximize,
@@ -326,6 +331,9 @@ vi.mock("../ipc/commands", () => ({
   pluginAdmission: h.pluginAdmission,
   pluginRender: async () => ({ kind: "text", value: "" }),
   pluginSlotActivate: h.pluginSlotActivate,
+  // M6-8H：安全模式状态与入口（mock 需与真实模块同形）。
+  pluginSafeModeState: h.pluginSafeModeState,
+  pluginSafeModeApply: h.pluginSafeModeApply,
   docSaveExecutor: (relPath: string) => async (content: string, expectedHash: string) => {
     const value = (await h.executeCommand(
       "doc.save",
@@ -599,6 +607,15 @@ beforeEach(() => {
   });
   h.pluginSlotActivate.mockReset();
   h.pluginSlotActivate.mockResolvedValue(null);
+  h.pluginSafeModeState.mockReset();
+  h.pluginSafeModeState.mockResolvedValue({ active: false, nextLaunch: false });
+  h.pluginSafeModeApply.mockReset();
+  h.pluginSafeModeApply.mockResolvedValue({
+    active: false,
+    nextLaunch: false,
+    purgedKeys: 0,
+    purgeError: null,
+  });
 });
 
 async function mountWithDoc() {

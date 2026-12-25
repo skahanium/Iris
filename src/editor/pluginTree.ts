@@ -6,7 +6,9 @@
 // 都不把原始树放进 DOM（契约：宿主先校验后渲染）。
 //
 // 规则逐项镜像 `render_tree.rs`（tag / 属性白名单、href scheme、span、lang、全部上限
-// 与 path/reason 短词）。任一不一致都会被两侧对拍测试抓住；改这里必须同步改 Rust。
+// 与 path/reason 短词）。两侧各有一份白名单与上限：TS 侧由 `pluginTree.test.ts` 锁定，
+// Rust 侧由 `render_tree.rs` 的单测锁定，**没有跨语言对拍测试**——改规则必须两侧同改，
+// 并各自补断言。
 //
 // 渲染（`treeToDom`）只做三件事：`document.createElement`、`textContent`、
 // `setAttribute`——**不用 innerHTML**，文本一律走文本节点。

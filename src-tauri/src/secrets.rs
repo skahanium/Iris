@@ -391,8 +391,7 @@ impl Secrets {
     }
 
     /// 卸载清理：只删该插件自己的条目（`NoEntry` 视为已清理），返回删除的键数。
-    /// 宿主函数，入口在 M6-8H 的「立即卸载全部」；本阶段无调用方。
-    #[allow(dead_code)]
+    /// 宿主函数，由 [`Secrets::purge_vault`]（M6-8H「立即卸载全部」）逐插件调用。
     pub fn purge_plugin(&self, vault_id: &str, plugin_id: &str) -> Result<usize, SecretError> {
         let keys = self.list(vault_id, plugin_id)?;
         let service = Self::service(vault_id);
@@ -415,8 +414,7 @@ impl Secrets {
     }
 
     /// 卸载全部（该 vault 内所有插件）；只触及该 vault 的条目。
-    /// 宿主函数，入口在 M6-8H；本阶段无调用方。
-    #[allow(dead_code)]
+    /// 宿主函数，入口是 M6-8H 的「立即卸载全部」（`plugin_safe_mode_apply`）。
     pub fn purge_vault(&self, vault_id: &str) -> Result<usize, SecretError> {
         let plugin_ids: Vec<String> = self.with_index(|index, _| {
             Ok(index

@@ -106,6 +106,8 @@ review_when: 命令或事件增删改时
 | `plugin_admission` | — | 插件准入快照（启用列表 + 已准入列表 + 各插件已授权能力 + 已准入插件的渲染器 / 插槽声明），供外壳围栏加载器与状态栏插槽使用；未开库返回空快照 | M6-8B / M6-8G |
 | `plugin_render` | pluginId, rendererId, doc, info, source | 围栏渲染器调用：现场准入（启用 + 准入 + 声明归属 + `requires` 全部已授权）→ 插件 `invoke("render", …)`（3 s，每插件并发 ≤2）→ 宿主校验声明式树后返回；错误码见 plugins.md §6（`RENDER_*` / `PLUGIN_ACCESS_DENIED`） | M6-8G |
 | `plugin_slot_activate` | pluginId, contributionId | 插槽激活：现场准入（启用 + 准入 + 贡献属该插件 + `ui:slot` 已授权）→ 插件 `invoke("slot.activate", {contributionId})`（5 s）→ 成功返回 `null`；错误码 `SLOT_ACTIVATE_TIMEOUT` / `SLOT_ACTIVATE_ERROR` / `SLOT_UNAVAILABLE`，准入拒绝 `PLUGIN_ACCESS_DENIED`（`details.command` = `plugin_slot_activate`） | M6-8G |
+| `plugin_safe_mode` | — | 安全模式状态：`{active, nextLaunch}`——`active` 是本次启动是否处于安全模式（启动标志或「下次以安全模式启动」标记被消费），`nextLaunch` 是标记是否已挂起；app data 不可用时 `nextLaunch` 为 `false` | M6-8H |
+| `plugin_safe_mode_apply` | action, enabled? | 安全模式两个入口（[plugins.md](plugins.md) §8）：`action: "nextLaunch"` + `enabled` 挂起 / 取消「下次以安全模式启动」标记（app data 未初始化 → `UNAVAILABLE`）；`action: "unloadAll"` = 「立即卸载全部」——停用全部实例（取消在途）→ 本次会话进入安全模式（不再激活）→ 清空**该 vault** 的插件密钥（`purge_vault`）；**不改写** `iris.yaml` 的 `plugins.enabled`、**不动**授权；返回 `{active, nextLaunch, purgedKeys, purgeError}`（清理失败时 `purgedKeys = 0` 且 `purgeError` 显式回报，停用与安全模式不回滚）；未知 action / 缺 `enabled` → `INVALID_PARAMS` | M6-8H |
 | `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
 | `views_list` | — | `type: view` 笔记清单（path/name/layout） | M2 S2 |
 | `export_assets_get` | doc | 导出待预渲染资源清单（mermaid 围栏：key + 源码） | M3 S0 |
@@ -325,6 +327,7 @@ review_when: 命令或事件增删改时
 - **UI 上下文**：UI 上下文命令仍宿主专属；无 UI 上下文的公共命令对插件可用。 反例：插件调用 `doc.openQuickly` 打开宿主浮层。
 - **拒绝原因**（结构化，命令与渲染器共用）：`plugin_disabled` / `not_admitted` / `command_not_public` / `command_not_exposed` / `capability_not_granted`。
 - **宿主管理面**：`app.pluginList` / `app.pluginSetEnabled` / `app.pluginGrant` / `app.pluginRevoke` 四条内部命令（见上「命令目录」主表，内部栏，M6-8B 实现），**不进 ⌘K 命令面板**，入口是设置页。
+- **安全模式入口不是命令**：「下次以安全模式启动」与「立即卸载全部」是宿主 IPC（`plugin_safe_mode` / `plugin_safe_mode_apply`，见上「只读 IPC」表，M6-8H），管理面仍只有上面四条内部命令；启动标志 `--safe-mode` / `IRIS_SAFE_MODE=1` 是进程参数。 反例：把安全模式入口登记成第五条内部命令或公共命令。
 
 ## 维护
 

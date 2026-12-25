@@ -319,6 +319,24 @@ describe("M6-8G 插件围栏装饰（pluginFenceConfig facet）", () => {
     view.destroy();
   });
 
+  it("撤权 / 停用打断在途渲染（CANCELLED）：丢弃占位、不呈现错误态", async () => {
+    const view = makePluginView(
+      "```chart\nA --> B\n```\n",
+      pluginDeps(async () => {
+        // 宿主撤下这次调用（撤权 / 禁用 / 停用 / 「立即卸载全部」），不是渲染器出错。
+        throw { code: "CANCELLED", message: "操作已取消" };
+      }),
+    );
+    const box = view.dom.querySelector(".cm-plugin-fence") as HTMLElement;
+    await vi.waitFor(() => expect(box.dataset.longformState).toBe("cancelled"));
+    expect(box.classList.contains("cm-longform-error")).toBe(false);
+    expect(box.querySelector(".cm-longform-error-note")).toBeNull();
+    expect(box.getAttribute("title")).toBeNull();
+    // 原文以代码块形态留在原地（不吞内容），等快照刷新后围栏退化为代码块。
+    expect(box.querySelector("pre")?.textContent).toBe("A --> B");
+    view.destroy();
+  });
+
   it("迟到结果丢弃：widget 移出文档后不再注入（不抛错）", async () => {
     let release!: (v: unknown) => void;
     const pending = new Promise((r) => {
