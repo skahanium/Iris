@@ -345,6 +345,22 @@
   color: var(--info);
 }
 
+.indexingBar button {
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--info);
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--info);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+
+.indexingBar button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .externalBar button {
   padding: var(--sp-1) var(--sp-3);
   border: 1px solid var(--danger);

@@ -7,11 +7,16 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 const listenMock = vi.fn();
 const collectMock = vi.fn();
 const exportMock = vi.fn();
+const cancelMock = vi.fn();
 const saveMock = vi.fn();
 
 vi.mock("../../ipc/events", () => ({
-  listenKernel: (name: string, handler: (payload: never) => void) => {
-    listenMock(name, handler);
+  listenKernel: (
+    name: string,
+    handler: (payload: never) => void,
+    options?: { runId?: string },
+  ) => {
+    listenMock(name, handler, options);
     return Promise.resolve(() => {});
   },
 }));
@@ -20,6 +25,8 @@ vi.mock("../../ipc/exportAssets", () => ({
 }));
 vi.mock("../../ipc/commands", () => ({
   exportDoc: (...args: unknown[]) => exportMock(...args),
+  newRunId: () => "run-test",
+  cancelCommand: (...args: unknown[]) => cancelMock(...args),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   save: (...args: unknown[]) => saveMock(...args),
@@ -103,10 +110,14 @@ describe("导出浮层：成功与进度", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
     await waitFor(() => expect(exportMock).toHaveBeenCalled());
-    // 进度态：命令进行中，事件驱动阶段文案与百分比
-    const progressHandler = listenMock.mock.calls.find(
-      (c) => c[0] === "export.progress",
-    )?.[1] as (p: { phase: string; pct: number }) => void;
+    // 进度态：命令进行中，事件驱动阶段文案与百分比。
+    // M6-7D 起订阅只在本次运行期间建立（runId 就绪后），且按 runId 过滤。
+    await waitFor(() =>
+      expect(listenMock.mock.calls.some((c) => c[0] === "export.progress")).toBe(true),
+    );
+    const progressCall = listenMock.mock.calls.find((c) => c[0] === "export.progress");
+    expect(progressCall?.[2]).toEqual({ runId: "run-test" });
+    const progressHandler = progressCall?.[1] as (p: { phase: string; pct: number }) => void;
     progressHandler({ phase: "typst", pct: 62 });
     await waitFor(() => screen.getByText("编译 PDF · Typst"));
     screen.getByText("62%");
@@ -143,6 +154,12 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
     await failCase("EXPORT_FAILED", "Typst 编译失败：未定义的标签 x");
     screen.getByText("导出失败");
     screen.getByText(/未定义的标签/);
+  });
+
+  it("TIMED_OUT：导出超时给出可执行指引（M6-7D）", async () => {
+    await failCase("TIMED_OUT", "操作超时");
+    screen.getByText("导出超时");
+    screen.getByText(/超过 300 秒预算/);
   });
 
   it("IO：无法写入目标 + 可执行指引", async () => {
@@ -214,13 +231,17 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
   });
 
   it("进度按 phase 去重上报全部阶段（此前只报首个）", async () => {
+    // M6-7D：订阅只在本次运行期间存在，导出必须停在进行中才能拿到 handler。
+    exportMock.mockReturnValue(new Promise(() => undefined));
     const { onMarker } = setup();
     fireEvent.change(screen.getByPlaceholderText("选择导出目标（须在库外）"), {
       target: { value: "/tmp/out/综述.docx" },
     });
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
-    await waitFor(() => expect(exportMock).toHaveBeenCalled());
-    const handler = listenMock.mock.calls.at(-1)?.[1] as (p: {
+    await waitFor(() =>
+      expect(listenMock.mock.calls.some((c) => c[0] === "export.progress")).toBe(true),
+    );
+    const handler = listenMock.mock.calls.find((c) => c[0] === "export.progress")?.[1] as (p: {
       phase: string;
       pct: number;
     }) => void;
@@ -273,5 +294,23 @@ describe("导出浮层：失败态可执行指引（失败注入矩阵）", () =
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(exportMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("取消导出：请求取消当前运行，受理后按终态 CANCELLED 关闭", async () => {
+    let rejectExport!: (e: unknown) => void;
+    exportMock.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectExport = reject;
+      }),
+    );
+    cancelMock.mockResolvedValue({ accepted: true, reason: "cancelling" });
+    const { onClose } = setup({ initialDest: "/tmp/out.docx" });
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    await waitFor(() => screen.getByRole("button", { name: "取消导出" }));
+    fireEvent.click(screen.getByRole("button", { name: "取消导出" }));
+    await waitFor(() => expect(cancelMock).toHaveBeenCalledWith("run-test"));
+    expect(exportMock.mock.calls[0]?.[5]).toBe("run-test");
+    rejectExport({ code: "CANCELLED", message: "操作已取消" });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });

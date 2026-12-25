@@ -63,8 +63,13 @@ review_when: 模块边界、管线或选型变更时
 | `error` | `CoreError` 与错误码唯一来源（`code()`） | 不含业务逻辑 |
 | `event` | 内核事件定义、事件汇、`SelfWriteLog` 自写登记 | 不含业务逻辑 |
 | `commands` | 命令注册表、`when` 校验、命令分发 | 不含业务逻辑 |
+| `coord` | 会话锁与索引句柄的协调（v0.13.0 / M6-2）：锁内只取 handle，重活放锁外 | 不含业务逻辑、不持锁跨函数 |
+| `run` | 长任务运行控制（M6-7）：取消 / 超时 / 成功的单写状态机与取消令牌 | 不序列化令牌、不从命令参数构造令牌 |
+| `plugin` | 插件 manifest 静态校验、原子准入与授权计算（M6-8B）；文件网关 `plugin::gateway`（fs / ext / data / cache，M6-8E）；渲染器 / 插槽声明进准入快照（M6-8G） | 不加载插件代码、不执行插件、不注册任何贡献；网关只做宿主代理的文件 IO，不成长任务 |
 
-> 表与 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单一一对应（19 个模块）。
+> 表与 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单一一对应（22 个模块）。
+
+**workspace crate**：除 `iris-core` 外还有 `xtask`（门禁与工具）与 `iris-app`（`src-tauri`，宿主）。插件宿主是独立 crate **`iris-plugin-host`**（M6-8A 建骨架，M6-8C 落地运行时，M6-8F 落地网络网关 `net` 模块，M6-8G 落地声明式树校验器 `render_tree` 与事件邮箱）：`iris-core` **不依赖它**、保持零网络与零 JS 运行时；`src-tauri` 对它的依赖在运行时落地时引入；网络客户端依赖只允许出现在它的能力网关内（[ADR-0059](decisions.md)，豁免清单见 [ADR-0062](decisions.md)）；secure-storage 网关（OS keychain + 键名索引）在宿主 `src-tauri` 侧。它**不在上表**——上表只对应 `iris-core` 的 `pub mod`。
 
 **文件系统职责**：`path` 是身份与路径安全的单一入口；`write` 只接受文档路径并负责元数据，不负责扫描；`vault` / `index` 只读文件系统，不调用写入层，也不清理临时文件。`.iris/` 临时文件的清理只在 `Session::open_vault_impl` 触发一次，且清理对象必须可丢弃。
 
@@ -167,7 +172,7 @@ sequenceDiagram
 
 ## 6. 复杂度预算（单人可维护）
 
-1. 内核模块数以 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单为准，当前 19 个；新增模块须先在 §2 表登记并说明为何不能并入既有模块（新增模块必须先在 §2 表登记 + 给出不可合并的理由）。
+1. 内核模块数以 `crates/iris-core/src/lib.rs` 的 `pub mod` 清单为准，当前 22 个；新增模块须先在 §2 表登记并说明为何不能并入既有模块（新增模块必须先在 §2 表登记 + 给出不可合并的理由）。
 2. 不引入 DI 框架、事件框架、状态框架带来的大抽象。
 3. 派生数据只做"重建"，不做迁移。
 4. 两种语言之间只有一个契约（IPC schema）。
@@ -204,16 +209,28 @@ sequenceDiagram
 | S8 | UI 只提供命名插槽，不注入 DOM：侧栏分区、状态栏、面板、编辑器覆盖层；插件只贡献声明式描述，设计 token 注入容器 | 现在不插槽化，以后每个硬编码布局都要拆 | slot 名称 + 容器抽象 |
 | S9 | 编辑器对外发布视图模型（块 ID/类型/范围、选区、活动文档），而非 CM6 内部对象 | 解耦编辑器；装饰与跳转不依赖实现 | 块视图模型（索引本来就要） |
 | S10 | 插件身份与命名空间：`pluginId` 反向域名；命令 / 字段 / 视图 / 主题 ID 一律带前缀；manifest 声明 `apiVersion`；冲突拒绝加载 | 冲突处理、迁移、启用记录全靠它；后补必撞名 | 命名规范 + 校验 |
-| S11 | 宿主 API 全异步、带超时、可取消；长任务不得阻塞内核与 UI | 同步 API 将来无法在沙箱里限流，且会卡死界面 | API 风格从第一天定死 |
+| S11 | 宿主 API 全异步、带超时、可取消；长任务不得阻塞内核与 UI | 同步 API 将来无法在沙箱里限流，且会卡死界面 | 长任务的超时 / 取消 / runId 已落地（v0.13.3 M6-7）；插件宿主侧的异步与超时已落地（M6-8C）；内核签名仍同步，async 化不在 M6-8 范围（[debt.md](debt.md) C46） |
 | S12 | 零插件可完整运行；插件启用在 `iris.yaml` 可审计；提供"安全模式"（禁用全部插件启动） | 插件永远是可选的；故障时用户能自救 | 启停状态落在 vault 配置 |
 
 **M6-6 兑现状态**：S1、S2、S10、S12 的接缝已形成最小闭环。宿主持有插件身份、能力授权与启用状态；插件命令和渲染器贡献默认拒绝，所需能力必须是宿主已授权能力的子集，启用不等于授权。写入者由宿主准入身份产生，不能由请求参数指定；宿主仍可执行全部命令，内建渲染器不依赖插件。
 
-接缝的三条硬约束：插件可达性逐条登记且不得为零能力命令；长任务命令不对插件开放（插件入口在 session 锁内执行，异步化属 M6-7）；插件渲染器 ID 必须落在 `<pluginId>.` 之下，贡献不能自证宿主身份。当前只有 `search.fullText`（`fs-read`）与 `doc.delete`（`fs-write`）两条真实路径，生产环境加载的渲染器仍只有两个内建项——没有插件运行时或沙箱，完整插件面与隔离仍属 M6-8。
+接缝的三条硬约束：插件可达性逐条登记且不得为零能力命令；插件渲染器 ID 必须落在 `<pluginId>.` 之下，贡献不能自证宿主身份；**长任务命令对插件开放**（锁外分派 + 预算超时 + 取消令牌，M6-8D 已兑现——`export.docx` / `export.pdf` 对插件开放（`export.typst` 是内部命令），插件侧长任务走与宿主同一套锁外分派，在途运行按插件登记、撤权 / 禁用 / 停用时取消；插件长任务与宿主共用 `RunRegistry`，`runId` 可经 `command_cancel` 取消）。当前对插件开放的真实路径：`search.fullText`（`fs-read`）；`doc.save` / `doc.create` / `view.create` / `doc.delete`（`fs-write`）；`view.addRow` 与 `export.docx` / `export.pdf`（`fs-read` + `fs-write`）。生产环境加载的渲染器仍只有两个内建项。插件运行时已在 M6-8C 落地（每插件一线程一运行时、宿主 API 异步带超时、停用撤回贡献并取消在途）；**文件网关（fs / ext / data / cache）已在 M6-8E 落地**（`plugin::gateway`，`iris.call` 的固定方法面，见下文与 [plugins.md](plugins.md) §3）；**network / secure-storage 网关已在 M6-8F 落地**；**声明式 UI 与事件已在 M6-8G 落地**（`plugin_render` / `plugin_slot_activate` / 状态栏插槽 / 事件邮箱与 `iris.on`，见下文）；**设置页与安全模式其余入口已在 M6-8H 落地**（插件页签 + 「下次以安全模式启动」/「立即卸载全部」，见下文）。生产环境加载的渲染器已不只有两个内建项：已准入插件的围栏渲染器经 `plugin_admission` 快照与内建项**同一条准入路径**进入注册表。
 
-**S11 尚未落地**：内核 API 至今是全同步的（`Session` 50 个公开方法、0 个 `async fn`）。[ADR-0049](decisions.md) 的 `CommandDescriptor.long_running` 只把 `export.*`、`index.rebuild` 与开库对账移出 session 锁的持有范围，没有异步 API、超时或取消点，`cancelable` 字段继续诚实为 `false`。真正的异步 API + 超时 + 取消需单独评估。
+**M6-8A 契约落地状态（v0.13.3）**：S4（权限清单默认拒绝与能力网关）、S5（`apiVersion` 进 manifest、公共 / 内部分层）、S6（数据位置三处）、S8（宿主命名插槽与声明式贡献）、S10（插件身份与命名空间、冲突拒绝加载）、S12（`iris.yaml` 可审计启用 + 安全模式 + 零插件可完整运行）的**契约条款已在 [plugins.md](plugins.md) 落定**；实现状态见下：M6-8B（准入与授权）、M6-8C（运行时）、M6-8D（命令开放）、M6-8E（fs 文件网关）与 M6-8F（network / secure-storage 网关）已完成；激活接线与安全模式的启动标志已落地，M6-8G 的 UI 与事件、M6-8H 的设置页与其余两个安全模式入口也已在 v0.13.3 落地（见下）。另补一条接缝口径：**外壳渲染器准入快照与内核结论同源，外壳不自建快照**（debt C9 尾句；快照由内核生成并含准入结论，生产环境的注入随 M6-8G 接入）。未落地前不得声称对应能力已交付。
 
-**现在明确不做**：官方市场、签名与自动更新、插件 UI 框架、热重载。插件运行时与沙箱改由 M6-8 交付（[ADR-0058](decisions.md)）；触发条件见 §7.2。
+**M6-8B / M6-8C / M6-8D 落地状态（v0.13.3）**：M6-8B 落地 manifest 静态校验与原子准入、`plugins.enabled` 两种 block 序列解析修复、授权存宿主 app data、`effective = manifest ∩ grant ∩ enabled` 的现场准入、四条内部管理命令与 `plugin_admission` 只读 IPC（外壳准入快照与内核同源，debt C9 尾句）。M6-8C 落地 `iris-plugin-host` 运行时：`rquickjs =0.15.0`（`loader` + `parallel`）、每插件一线程一运行时、受限模块解析（只允许插件目录内相对导入）、`iris.call` 异步宿主桥（独立线程执行、超时 / 取消由运行时裁决）、激活 / 停用生命周期（停用撤回贡献、取消在途、join 线程并回收运行时）。M6-8D 落地公共命令对插件的逐条开放（读 `fs-read`；写命令走 `fs-write`，写入者 `Actor::Plugin`；`doc.save` 带 `expectedHash` 条件写、`view.addRow` 读后写故 `fs-read` + `fs-write`；导出长任务 `fs-read` + `fs-write`，锁外分派 + 预算超时 + 取消令牌）、插件命令 `<pluginId>.` 后缀的命名空间（加载后动态并入命令清单、停用即撤回；插件之间不可互调）与 `iris.call` 的内核执行端（`KernelHostApi`）。M6-8A–D 复核补齐：网关现场准入与 `app.pluginList` 走同一条准入路径（被冲突拒绝、符号链接目录、非法 ID 的插件一律 `not_admitted`）；文档命令不得作用于 `plugins/`（扫描 / 监听 / 写入闸门口径一致，目录名不分大小写）；`plugins.enabled` 的解析与写回对行尾注释、文件末尾无换行、空映射保持注册表完整；`app.pluginSetEnabled` 受只读闸门约束，启停与授权只对真实存在 / 已准入且声明了该能力的插件生效；运行时的 invoke 期限能打断同步死循环、在途宿主调用有上限、插件侧拿到结构化拒绝原因。**激活接线已接入**：开库成功（锁释放后）按 `plugins.enabled` 与准入结论激活；`app.pluginSetEnabled` 停用即撤、启用即激活；切库先停用旧库实例；激活失败只记日志、不阻塞开库；`--safe-mode` / `IRIS_SAFE_MODE=1` 下不激活。设置页与其余两个安全模式入口见 M6-8H 落地状态。
+
+**M6-8E 落地状态（v0.13.3）**：文件网关落在 `iris-core::plugin::gateway`（[ADR-0061](decisions.md)），是 `iris.call` 的固定方法面而不是公共命令——`fs.read / fs.list / fs.links / fs.backlinks`、`ext.get / ext.set / ext.remove`、`data.* / cache.*`（list / read / write / delete），不进 `commands::registry` 与 `command_list`，宿主在注册表查找之前按方法名分派，未知方法仍 `INVALID_COMMAND`。每次调用现场准入，缺能力在路径校验与 IO 之前拒绝（`command` = 方法名、`capabilities` 只列缺的能力）；读方法锁内只取 `read_parts()`、准入与 IO 在锁外，写方法锁内完成并先过只读闸门。`fs.*` / `ext.*` 只接受扫描口径可见的文档，`ext.set` 只改 `ext.<pluginId>` 一个键（不经类型注册表，其余字节含 BOM / 行尾保持不变，写入者 `Actor::Plugin`，写后立即索引；候选文本落盘前按 `ext.get` 的同一套解析做无损读回校验，无法原样读回的值 `INVALID_PROPERTY` 且不写盘，目标键重复与 unsupported 同为 `INVALID_FRONTMATTER`）；data / cache 原样字节、原子写 + 条件校验（`expectedHash` / must-not-exist / `WRITE_CONFLICT.currentHash`）、逐段确认父目录且符号链接一律拒绝，不经 `after_write`、不触索引与事件。`file_list` 与 `fs.list` 都不含顶层 `plugins/`。
+
+**M6-8F 落地状态（v0.13.3）**：网络网关落在 `iris-plugin-host` 的 `net` 模块（[ADR-0062](decisions.md)）：`net.fetch` 是 `iris.call` 的固定方法面而不是公共命令，宿主在注册表查找之前按方法名分派；每次调用现场准入并要求 `network`，能力与 manifest `networkAllow` 白名单由宿主以 `NetContext` 传入（插件与请求参数都伪造不了）；仅 https 与 443、仅 HTTP/1.1、不读环境代理、无压缩 / cookie jar；DNS 一次解析、**全量**校验返回地址并把已校验地址钉住给连接（阻断 rebinding），重定向跟随并逐跳复检（≤5 跳）；各项上限（URL / 请求体 / 响应体 / 头 / 连接与总超时 / 并发 / 速率）与错误码按 plugins.md §3；撤权 / 禁用 / 停用取消在途网络调用。secure-storage 网关在宿主 `src-tauri`：值只存 OS keychain（service `iris.vault.<vault 身份>` + account `<pluginId>/<key>`，按 vault + plugin 隔离），无文件回退，宿主 app data 只存键名索引（不含值）；`secrets.get|set|delete|list` 同样现场准入并要求 `secure-storage`，不要求 vault 可写；停用不清密钥，卸载清理函数 `purge_plugin` / `purge_vault` 的入口是 M6-8H 的「立即卸载全部」（见下）。R5 manifest 扫描的具名豁免只覆盖 `crates/iris-plugin-host/Cargo.toml`，`iris-core` / `src-tauri` / 根 manifest 与源码符号扫描仍全检。
+
+**M6-8G 落地状态（v0.13.3）**：声明式 UI 与事件落在三处，契约见 [plugins.md](plugins.md) §6。**围栏渲染器**：`iris-plugin-host::render_tree` 是宿主侧校验器（17 个 tag 白名单、属性白名单、深度 ≤8 / 节点 ≤512 / 单文本 ≤8 KiB / 整树 JSON ≤256 KiB 等上限，`RENDER_TREE_INVALID` / `RENDER_TOO_LARGE`），外壳 `src/editor/pluginTree.ts` 以同一份形状再做一次 TS 校验后才自建节点（不用 `innerHTML`）；`plugin_render` 现场准入（启用 + 已准入 + 渲染器归属 + `requires` 全部已授权）后经 `invoke("render", {rendererId, info, source, doc})` 调插件（3 s、每插件并发 ≤2，超出 `RENDER_BUSY`），`cancel_inflight_invokes` 让撤权 / 禁用 / 停用打断在途渲染而不拆运行时；`plugin_admission` 快照带上 `renderers[]` 与 `slots[]`，前端 `loadFenceRendererRegistryFromAdmission` 让插件渲染器与两个内建项走同一条准入路径（ID 必须在 `<pluginId>.` 之下、冲突拒绝），`fenceRenderers.ts` 仍是唯一注册表；`longform` 新增 `plugin-fence` 区间，`longformDecor` 的异步 widget 有 pending → 渲染 / 错误态、迟到结果丢弃、点击显源码，`editorModel` 缓存按注册表引用分桶并在 facet 变化时重建。**插槽**：`plugin_slot_activate`（5 s，`SLOT_ACTIVATE_TIMEOUT` / `SLOT_ACTIVATE_ERROR` / `SLOT_UNAVAILABLE`，点击不写 vault）；外壳 `statusBarSlotsFromAdmission` 只收启用 ∩ 准入 ∩ 授 `ui:slot` 的项（按 `pluginId` → `contributionId` 升序），StatusBar 以宿主图标 token（gear / info / warning / check / clock / link，未知 token 无图标）渲染 label，失败弹 error toast。**事件**：`iris-plugin-host` 的每插件**有界合并邮箱**（按事件名一条「最新载荷 + 合并计数」，上限 = 订阅数）；`PluginHost::emit_event` 只做非阻塞入队 + 一个 `EventPump` 唤醒（不执行插件代码），内核事件桥（`attach_event_bridge`）在广播给外壳的同一条路上把事件投给订阅插件；`iris.on(eventName, handler)` 只接受 manifest 已声明的订阅，`handler({name, payload, coalesced})` 同步执行、单次 1 s 期限，抛错 / 超时只计数；停用清空邮箱，再激活不重放。
+
+**M6-8H 落地状态（v0.13.3）**：设置页与安全模式的另两个入口。**设置页**：`src/shell/SettingsPanel.tsx` 新增「插件」页签，作为宿主管理面的入口（`app.pluginList` / `app.pluginSetEnabled` / `app.pluginGrant` / `app.pluginRevoke` 四条内部命令），呈现启停开关、声明 / 已授权 / 生效三列（`effective = manifest ∩ grant ∩ enabled`）与未准入原因；面板仍是薄壳，数据与动作由 `App.tsx` 注入，外壳不自建准入结论。**「下次以安全模式启动」**：`src-tauri/src/safe_mode.rs` 的宿主 app data 标记文件（tmp + rename 原子写；启动时在 `init_app_data_dir` 之后**一次性消费**，读不到标记按已挂起处理并告警）；`AppState.safe_mode` 由 bool 改为 `Arc<AtomicBool>`，会话内可进入。**「立即卸载全部」**：停用全部实例（取消在途）→ 本次会话进入安全模式（不再激活）→ 清空**该 vault** 的插件密钥（`Secrets::purge_vault`，经 `KernelHostApi::purge_vault_secrets`）；不改写 `iris.yaml`、不动授权，清理失败以 `purgeError` 显式回报且前两步不回滚。两条入口是宿主 IPC `plugin_safe_mode` / `plugin_safe_mode_apply`（不是第五条命令，见 [commands.md](commands.md) 只读 IPC 表）。安全模式下 `plugin_admission` 返回**空快照**（不贡献：插件围栏退化为代码块、状态栏不出现插件项），管理面仍可用。撤权 / 禁用 / 停用 / 卸载打断在途渲染时，外壳按 `CANCELLED` 丢弃占位、不呈现错误态。验收：真实 fixture 插件端到端（命令 / 网关 / 渲染器 / 插槽 / 事件 / 生命周期）、零插件回归与视觉回归（新增状态 `36-settings-plugins`）全绿。
+
+**S11 落地状态（v0.13.3 M6-7）**：长任务侧已兑现——`export.*` / `index.rebuild` / `index.verify` / `app.openVault` 四条路径都带取消令牌与预算超时（导出与开库 300s、索引 600s），提交点用 `begin_commit` 线性化，提交点前被抢占终态一律零副作用（影子库、导出目标、候选 vault 都不落地）；五个事件带 `runId`，外壳有取消入口（导出浮层、索引任务条、开库进度条）。**未兑现**：内核 API 仍是同步的（`Session` 无 `async fn`）——M6-8 交付的是插件宿主侧的全异步与超时（M6-8C 的 `iris-plugin-host`：每插件一线程一运行时、`iris.call` 异步宿主桥）；内核 `Session` 签名 async 化不在 M6-8 范围（ADR-0059，debt C46 余项保留）。
+
+**现在明确不做**：官方市场、签名与自动更新、插件 UI 框架、热重载。插件运行时与沙箱已由 M6-8 交付（[ADR-0058](decisions.md) 立项、[ADR-0059](decisions.md) 选型），缺口表已按 M6-8H 收口移出；上述五项仍不做。
 
 **防线靠工具，不靠自觉**：CI 中加依赖规则——UI 层禁止导入文件系统/网络模块；功能代码不得直接调用 IPC，只能经命令注册表；编辑区不得缓存第二份文档真相。违反即构建失败。这些断言由 `xtask boundaries` 机械执行：R1 IPC 入口、R2/R3 禁用 API、R4 平台 API 入口白名单、R5 内核零网络、R6 跨层 import 登记（只加断言不拆，debt C4）、**R7 语法识别单入口**（v0.49 / spec §2.7.2 I11；ADR-0048，v0.12.8 换代：生产代码只允许唯一 TS IR 构建器 `editor/ir.ts` 解析原文；旧装饰层 10 文件仅作为冻结白名单暂存，只减不增，v0.12.9 清零；测试文件豁免）。
 
@@ -223,9 +240,8 @@ sequenceDiagram
 
 | 缺口 | 今天的预留 | 补充触发 | 方向 | 规模 |
 |---|---|---|---|---|
-| 插件运行时 | 命令注册表 + 事件总线 + 权限清单（`fs-read / fs-write / network`） | M6 立项（[ADR-0058](decisions.md)）；原触发「出现第三个真实插件需求」保留为提前触发 | JS 沙箱 + 能力网关，插件只写文件 | L |
 | 视觉可解释性工具 | 视觉回归 runner 与基线对拍 | 外壳解耦（M6-5）开工前 | DOM 签名、几何签名与逐帧对拍，把像素差异定位到层 | S |
-| 内核异步 API | `CommandDescriptor.long_running` 移出锁 | M6-7 开工（插件运行时 M6-8 依赖超时与取消） | 长任务路径 async 化，加超时与取消点（[debt.md](debt.md) C46） | M |
+| 内核 async 化 | 取消令牌 + 预算超时 + `runId` 已落地（v0.13.3 M6-7），长任务已移出 session 锁；插件宿主侧的异步与超时已落地（v0.13.3 M6-8C） | 出现必须挂起内核调用的需求（沙箱内等待内核、多个在途长任务共享内核）；原触发「M6-8 插件运行时」已按 [ADR-0059](decisions.md) 收窄——内核 `Session` 签名 async 化**不在 M6-8 范围** | 长任务签名 async 化仍留待后续；超时与取消点已具备，不重做（[debt.md](debt.md) C46 的 async 化余项保留） | S |
 | 同步 | 文件层保持普通、ID 内嵌在文本 | 多设备需求出现 | 先 Syncthing/Git 指南，再评估 CRDT | L–XL |
 | 移动端 | 内核无头、格式简单 | 需要随手捕获 | 轻壳：阅读 + 捕获，编辑降级 | L |
 | 剪藏 / PDF 批注 | 插件写文件通道 | 用户 1 提出 | 插件 + 标注文件格式 | M |

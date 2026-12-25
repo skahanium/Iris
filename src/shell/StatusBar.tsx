@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { IndexStatus } from "../ipc/bindings/IndexStatus";
-import { GearIcon } from "./icons";
+import {
+  AlertIcon,
+  CheckIcon,
+  ClockIcon,
+  GearIcon,
+  InfoIcon,
+  LinkIcon,
+} from "./icons";
 import { Button } from "./components/Button";
 import { UI_COPY } from "./copy";
+import type { StatusBarSlot } from "./pluginSlots";
 import styles from "./StatusBar.module.css";
 
 export interface ParseErrorItem {
@@ -17,6 +25,37 @@ export interface StatusBarProps {
   parseErrors: ParseErrorItem[];
   saveState: string | null;
   onOpenSettings: () => void;
+  /**
+   * M6-8G：已按准入筛过的状态栏插槽项（`pluginId` → `contributionId` 升序）。
+   * 缺省为空——零插件 / 无快照时状态栏与之前完全一样。
+   */
+  pluginSlots?: readonly StatusBarSlot[];
+  /** 点击插槽项：由根组件注入的 `plugin_slot_activate` 调用（壳不 import ipc 值）。 */
+  onActivateSlot?: (pluginId: string, contributionId: string) => void;
+}
+
+/**
+ * M6-8G：manifest `icon` token → 宿主图标。白名单 `gear` / `info` / `warning` /
+ * `check` / `clock` / `link`（`SLOT_ICONS`）；未知（或 null）即无图标——不拿一个
+ * 默认图标冒充未知 token。
+ */
+function slotIcon(token: string | null, size: number) {
+  switch (token) {
+    case "gear":
+      return <GearIcon size={size} />;
+    case "info":
+      return <InfoIcon size={size} />;
+    case "warning":
+      return <AlertIcon size={size} />;
+    case "check":
+      return <CheckIcon size={size} />;
+    case "clock":
+      return <ClockIcon size={size} />;
+    case "link":
+      return <LinkIcon size={size} />;
+    default:
+      return null;
+  }
 }
 
 /**
@@ -33,6 +72,8 @@ export function StatusBar({
   parseErrors,
   saveState,
   onOpenSettings,
+  pluginSlots = [],
+  onActivateSlot,
 }: StatusBarProps) {
   const [errorsOpen, setErrorsOpen] = useState(false);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -150,6 +191,23 @@ export function StatusBar({
                 ))}
               </ul>
             )}
+          </div>
+        )}
+        {pluginSlots.length > 0 && (
+          <div className={styles.slots} role="group" aria-label="插件状态栏项">
+            {pluginSlots.map((slot) => (
+              <button
+                key={`${slot.pluginId}:${slot.contributionId}`}
+                type="button"
+                className={styles.slotButton}
+                data-plugin-slot={slot.contributionId}
+                title={`${slot.label}（插件：${slot.pluginId}）`}
+                onClick={() => onActivateSlot?.(slot.pluginId, slot.contributionId)}
+              >
+                {slotIcon(slot.icon, 14)}
+                <span className={styles.slotLabel}>{slot.label}</span>
+              </button>
+            ))}
           </div>
         )}
       </div>

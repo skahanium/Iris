@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { gfmParser } from "../markdownParser";
-import { findLongformRanges as findLongformRangesWithTree } from "../longform";
+import {
+  findLongformRanges as findLongformRangesWithTree,
+  hasLongformCandidates,
+} from "../longform";
+import { loadFenceRendererRegistry } from "../fenceRenderers";
 
 /** 测试用：R7 清零后 `findLongformRanges` 需要调用方传入同一次 parse 的树。 */
 const findLongformRanges = (text: string) => findLongformRangesWithTree(text, gfmParser.parse(text));
@@ -215,3 +219,111 @@ describe("longform 区间识别（M3 S3）", () => {
     expect(shape("> x\n> $$\n> y\n")).toEqual([["math-block", 6, 12, false]]);
   });
 })
+
+describe("M6-8G 插件围栏渲染器区间", () => {
+  const admission = (renderers: string[]) => ({
+    enabledPluginIds: ["com.example.chart"],
+    admittedPluginIds: ["com.example.chart"],
+    grants: [{ pluginId: "com.example.chart", capabilities: ["editor:decorate" as const] }],
+    renderers: renderers.map((info) => ({
+      pluginId: "com.example.chart",
+      id: "com.example.chart.chart",
+      info,
+      match: "prefix",
+      caseSensitive: false,
+      requires: ["editor:decorate" as const],
+    })),
+    slots: [],
+  });
+  const load = (renderers: string[]) => {
+    const snap = admission(renderers);
+    return loadFenceRendererRegistry(
+      snap.renderers.map((r) => ({
+        id: r.id,
+        info: r.info,
+        match: "prefix" as const,
+        caseSensitive: false,
+        owner: { kind: "plugin" as const, pluginId: r.pluginId },
+        requires: r.requires,
+      })),
+      snap,
+    );
+  };
+  const rangesOf = (text: string, renderers: ReturnType<typeof load>["renderers"]) =>
+    findLongformRangesWithTree(text, gfmParser.parse(text), renderers);
+
+  it("已准入的插件围栏产出 plugin-fence 区间（rendererId / pluginId / info / source）", () => {
+    const reg = load(["chart"]);
+    expect(reg.refusals).toEqual([]);
+    const text = "前\n\n```chart alt\nA --> B\n```\n\n后 $x$\n";
+    const rs = rangesOf(text, reg.renderers);
+    expect(rs.map((r) => r.kind)).toEqual(["plugin-fence", "math-inline"]);
+    expect(rs[0]).toMatchObject({
+      kind: "plugin-fence",
+      rendererId: "com.example.chart.chart",
+      pluginId: "com.example.chart",
+      info: "chart alt",
+      source: "A --> B",
+    });
+    expect(text.slice(rs[0].from, rs[0].to)).toBe("```chart alt\nA --> B\n```");
+    // 围栏内对数学扫描不可见
+    expect(rs.filter((r) => r.kind === "math-inline").every((r) => r.from > rs[0].to)).toBe(true);
+  });
+
+  it("未准入 / 未授权的插件围栏不进入注册表（按普通代码块）", () => {
+    const snap = admission(["chart"]);
+    const reg = loadFenceRendererRegistry(
+      snap.renderers.map((r) => ({
+        id: r.id,
+        info: r.info,
+        match: "prefix" as const,
+        caseSensitive: false,
+        owner: { kind: "plugin" as const, pluginId: r.pluginId },
+        requires: r.requires,
+      })),
+      { ...snap, grants: [] },
+    );
+    expect(reg.renderers.map((d) => d.id)).toEqual(["mermaid", "iris"]);
+    expect(rangesOf("```chart\nA --> B\n```\n", reg.renderers)).toEqual([]);
+  });
+
+  it("内建项不受影响：mermaid 仍是 mermaid 区间，iris 不产出 plugin-fence", () => {
+    const reg = load(["chart"]);
+    const rs = rangesOf("```mermaid\nflowchart LR\n```\n\n```iris\nx\n```\n", reg.renderers);
+    expect(rs.map((r) => r.kind)).toEqual(["mermaid"]);
+  });
+
+  it("未闭合的插件围栏按源码处理（不产出区间）", () => {
+    const reg = load(["chart"]);
+    expect(rangesOf("```chart\nA --> B\n", reg.renderers)).toEqual([]);
+  });
+
+  it("普通围栏（未知 info）不被误判为插件围栏", () => {
+    const reg = load(["chart"]);
+    expect(rangesOf("```js\nconst x = 1;\n```\n", reg.renderers)).toEqual([]);
+    expect(rangesOf("~~~\nx\n~~~\n", reg.renderers)).toEqual([]);
+  });
+
+  it("hasLongformCandidates：没有 $ 也认得围栏候选；无注册表时只看 $", () => {
+    expect(hasLongformCandidates("纯文本")).toBe(false);
+    expect(hasLongformCandidates("```chart\nx\n```")).toBe(true);
+    expect(hasLongformCandidates("~~~\nx\n~~~")).toBe(true);
+    expect(hasLongformCandidates("$x$")).toBe(true);
+    // 只有内建 iris 时围栏候选仍要扫（iris 块要剥，但区间只由 longform 之外接管）——
+    // 内建注册表含 mermaid（prefix），所以围栏行要扫。
+    expect(hasLongformCandidates("```mermaid\nx\n```")).toBe(true);
+    // 只有 iris 一个渲染器（不含 mermaid / 插件）：不需要长文扫描
+    expect(
+      hasLongformCandidates("```iris\nx\n```", [
+        {
+          id: "iris",
+          info: "iris",
+          match: "exact",
+          caseSensitive: true,
+          owner: { kind: "host" },
+          requires: ["editor:decorate"],
+        },
+      ]),
+    ).toBe(false);
+  });
+});

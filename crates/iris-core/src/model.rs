@@ -62,17 +62,43 @@ pub enum Capability {
 pub struct PluginAccess {
     plugin_id: String,
     capabilities: BTreeSet<Capability>,
+    /// manifest `networkAllow`（M6-8F）：`network` 能力的域名上限，已去重；
+    /// 空 = 没有任何可访问域名（fail-closed）。由 `plugin::admit` 从已准入的 manifest 带入，
+    /// 不得由宿主或插件伪造。
+    network_allow: Vec<String>,
+    /// manifest 声明的围栏渲染器（M6-8G）：渲染器调用的现场准入要核对
+    /// 「rendererId 属它声明的渲染器」与「该渲染器的 requires 全部已授权」。
+    renderers: Vec<crate::plugin::manifest::RendererDecl>,
+    /// manifest 声明的插槽贡献（M6-8G）：插槽点击的现场准入要核对贡献归属。
+    slots: Vec<crate::plugin::manifest::SlotDecl>,
 }
 
 impl PluginAccess {
-    /// 只应由宿主在完成身份与授权判定后调用；测试也用它模拟宿主。
-    pub fn new(
+    /// 测试便捷构造：白名单为空。生产途径只有 `crate::plugin::admit`（现场计算
+    /// `effective = manifest ∩ grant ∩ enabled` 并带入 manifest 的 `networkAllow`），
+    /// 能力集合与域名上限都不得由宿主或插件伪造。
+    #[cfg(test)]
+    pub(crate) fn from_admitted(
         plugin_id: impl Into<String>,
         capabilities: impl IntoIterator<Item = Capability>,
+    ) -> Self {
+        Self::from_admitted_with_decls(plugin_id, capabilities, Vec::new(), Vec::new(), Vec::new())
+    }
+
+    /// 生产构造（M6-8F / M6-8G）：带上 manifest 声明的域名上限、渲染器与插槽贡献。
+    pub(crate) fn from_admitted_with_decls(
+        plugin_id: impl Into<String>,
+        capabilities: impl IntoIterator<Item = Capability>,
+        network_allow: Vec<String>,
+        renderers: Vec<crate::plugin::manifest::RendererDecl>,
+        slots: Vec<crate::plugin::manifest::SlotDecl>,
     ) -> Self {
         Self {
             plugin_id: plugin_id.into(),
             capabilities: capabilities.into_iter().collect(),
+            network_allow,
+            renderers,
+            slots,
         }
     }
 
@@ -83,6 +109,33 @@ impl PluginAccess {
     pub fn has(&self, capability: Capability) -> bool {
         self.capabilities.contains(&capability)
     }
+
+    /// `network` 能力的域名上限（精确主机名，已去重）；空表示无任何可访问域名。
+    pub fn network_allow(&self) -> &[String] {
+        &self.network_allow
+    }
+
+    /// manifest 声明的围栏渲染器（与现场准入同一份 manifest）。
+    pub fn renderers(&self) -> &[crate::plugin::manifest::RendererDecl] {
+        &self.renderers
+    }
+
+    /// manifest 声明的插槽贡献。
+    pub fn slots(&self) -> &[crate::plugin::manifest::SlotDecl] {
+        &self.slots
+    }
+
+    /// 按渲染器 ID 找声明；找不到 = 不属于该插件（渲染器未注册）。
+    pub fn renderer(&self, id: &str) -> Option<&crate::plugin::manifest::RendererDecl> {
+        self.renderers.iter().find(|r| r.id == id)
+    }
+
+    /// 按插槽贡献 ID 找声明。
+    pub fn slot(&self, contribution_id: &str) -> Option<&crate::plugin::manifest::SlotDecl> {
+        self.slots
+            .iter()
+            .find(|s| s.contribution_id == contribution_id)
+    }
 }
 
 /// 插件入口拒绝的结构化原因。命令与渲染器共用能力/启用相关词汇。
@@ -91,6 +144,8 @@ impl PluginAccess {
 #[serde(rename_all = "snake_case")]
 pub enum PluginDenyReason {
     PluginDisabled,
+    /// manifest 缺失 / 无效 / 未通过准入（plugins.md §2）。
+    NotAdmitted,
     CommandNotPublic,
     CommandNotExposed,
     CapabilityNotGranted,
@@ -100,6 +155,7 @@ impl PluginDenyReason {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::PluginDisabled => "plugin_disabled",
+            Self::NotAdmitted => "not_admitted",
             Self::CommandNotPublic => "command_not_public",
             Self::CommandNotExposed => "command_not_exposed",
             Self::CapabilityNotGranted => "capability_not_granted",
@@ -164,6 +220,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(PluginDenyReason::CapabilityNotGranted).unwrap(),
             serde_json::json!("capability_not_granted")
+        );
+        assert_eq!(
+            serde_json::to_value(PluginDenyReason::NotAdmitted).unwrap(),
+            serde_json::json!("not_admitted")
         );
     }
 }

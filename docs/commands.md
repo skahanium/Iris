@@ -15,6 +15,7 @@ review_when: 命令或事件增删改时
 
 - ID 形如 `namespace.verbNoun`；核心用功能域（app / doc / folder / editor / view / export / search），插件命令必须以 `pluginId.` 为前缀。
 - 本表登记 ID、参数、作用、可见性与里程碑；返回、`when`、可取消性在实现时于代码中定义。
+- 长任务命令的取消与超时：`long_running` 命令按宿主为该命令 ID 维护的预算超时（`export.*` 与 `app.openVault` 300s、`index.rebuild` / `index.verify` 600s；唯一来源是 IPC 的 `execution_budget_ms`，每个 `long_running` 命令都必须有预算）。调用方用 `runId` 关联一次运行，`command_cancel` 取消以该 `runId` 登记的运行并返回 `{accepted, reason}`——`runId` 即取消凭据，宿主内不做调用者鉴权。取消或超时后原调用以 `CANCELLED` / `TIMED_OUT` 结束，或以更早的成功为准；已过提交点返回 `accepted: false`。取消与超时不留半截产物，也不改动现库。
 - 只读查询不强制走命令；事件只作失效信号，订阅者必须回查（spec §3.2 与 S3）。
 - 命令表分公共与内部两栏；插件只能调用公共命令。**可见性只约束插件通道，不约束宿主 UI**：宿主可列出并执行全部命令。
 - 参数类型严格：可选参数若存在但类型错误，返回 `INVALID_PARAMS`，不得静默视为缺省。写入类命令只接受文档路径（`.md`、非 `.iris`、非 dot 缓存目录）。
@@ -23,15 +24,15 @@ review_when: 命令或事件增删改时
 
 | ID | 参数 | 作用 | 可见性 | 里程碑 |
 |---|---|---|---|---|
-| `app.openVault` | path | 打开文件夹为 vault | 内部 | M0 |
+| `app.openVault` | path | 打开文件夹为 vault（候选在锁外构建、提交点才安装；可取消，预算 300s） | 内部 | M0 |
 | `app.about` | — | 显示版本与构建信息 | 公共 | M0 |
 | `doc.create` | folder, name, content? | 新建文档 | 公共 | M0 |
 | `folder.create` | folder?, name | 在当前文件夹下新建单层文件夹；must-not-exist | 内部 | M1a |
 | `doc.openQuickly` | query? | 宿主 UI：请求打开统一搜索浮层（文档区），返回 `{action:"quickOpen",query?}`；候选来自 `doc_list` | 内部 | M0 |
-| `doc.save` | path, content, expectedHash | 保存当前文档（hash 必填） | 内部 | M0 |
+| `doc.save` | path, content, expectedHash | 保存当前文档（带 expectedHash 前置条件） | 公共 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
-| `index.rebuild` | — | 全量重建索引 | 内部 | M0 |
-| `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制） | 内部 | v0.4.1 |
+| `index.rebuild` | — | 全量重建索引（影子库执行，成功后换入；可取消，预算 600s） | 内部 | M0 |
+| `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制；影子库执行，可取消，预算 600s） | 内部 | v0.4.1 |
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；八项：主题/字号/栏宽/章节编号/字体/强调色/段首缩进/关于） | 内部 | M2 |
 | `editor.toggleSource` | — | 切换源码模式（显示/隐藏块 ID 等语法标记；只改装饰，不改文档） | 公共 | M1a |
 | `editor.focusMode` | — | 专注模式（隐藏侧栏/右栏/状态栏，只留正文；宿主 UI 意图，返回 `{action:"toggleFocusMode"}`） | 公共 | M4 |
@@ -48,9 +49,9 @@ review_when: 命令或事件增删改时
 | `view.addRow` | viewPath | 按 `folder` 新建行 | 公共 | M2 S5 |
 | `view.state` | viewPath, columns?, sort?, clearSort?, collapse? | 写视图本地状态（列宽/排序/折叠，落 `.iris/view_state.json`） | 内部 | M2 S3 |
 | `property.set` | doc, key, value, expectedHash | 写回属性 | 内部 | M1b |
-| `export.docx` | doc, dest, assets?, numbering? | 导出 docx（assets 为 mermaid SVG 资源；`numbering` 见命令细节） | 公共 | M3 S2 |
+| `export.docx` | doc, dest, assets?, numbering? | 导出 docx（assets 为 mermaid SVG 资源；`numbering` 见命令细节；可取消，预算 300s） | 公共 | M3 S2 |
 | `export.pdf` | doc, dest, assets?, numbering? | 导出 PDF（同上） | 公共 | M3 S2 |
-| `export.typst` | doc, dest, assets?, numbering? | 导出 Typst 源（调试与黄金样例） | 内部 | M3 S2 |
+| `export.typst` | doc, dest, assets?, numbering? | 导出 Typst 源（调试与黄金样例；可取消，预算 300s） | 内部 | M3 S2 |
 | `table.mergeCells` | — | 合并表格组件中当前选中的连续单元格；产生合并时升格为 HTML table 块（spec §2.7，合并不丢） | 公共 | M3 |
 | `table.splitCell` | — | 拆分当前单元格的合并；全部合并拆除且可由 GFM 表达时降格回 GFM 表格 | 公共 | M3 |
 | `table.insertRowAbove` | — | 在当前行上方插入空行 | 公共 | M3 |
@@ -59,10 +60,14 @@ review_when: 命令或事件增删改时
 | `table.insertColLeft` | — | 在当前列左侧插入空列 | 公共 | M3 |
 | `table.insertColRight` | — | 在当前列右侧插入空列 | 公共 | M3 |
 | `table.deleteCol` | — | 删除当前列 | 公共 | M3 |
+| `app.pluginList` | — | 列出已发现的插件及其启用、准入与授权状态 | 内部 | M6-8 |
+| `app.pluginSetEnabled` | pluginId, enabled | 启停插件（写 vault 根 `iris.yaml` 的 `plugins.enabled`，经写入闸门） | 内部 | M6-8 |
+| `app.pluginGrant` | pluginId, capability | 授予某插件一项能力（写宿主 app data，不进 vault） | 内部 | M6-8 |
+| `app.pluginRevoke` | pluginId, capability | 撤销某插件的一项能力（下一次网关调用前生效） | 内部 | M6-8 |
 
 说明：`app.openSettings` 在 M0 不注册；M2 薄壳实现时登记并出现在命令面板，避免提前出现“看似可用但执行报错”。
 
-说明（[ADR-0038](decisions.md)）：**面板可见性是宿主展示策略，不是命令契约**。以下 11 条已登记命令砍出 ⌘K 命令面板——它们不是死入口，而是各有更直接的常驻入口：`app.about`（设置面板「关于」页）· `app.openSettings`（状态栏齿轮）· `doc.save`（自动保存 + ⌘S）· `doc.rename` / `doc.move`（文件行 ⋯ 菜单）· `doc.openQuickly`（统一搜索：⌘P 与侧栏搜索入口，仍经命令层）· `search.fullText`（统一搜索内容分区：⌘⇧F 直接开浮层）· `panel.toggleBacklinks`（顶栏右栏开关 + ⌘⇧B）· `view.create`（侧栏视图分区）· `export.docx` / `export.pdf`（编辑区右缘导出按钮 → 导出浮层）。注册表 ID / 参数 / 可见性均不变。
+说明（[ADR-0038](decisions.md)）：**面板可见性是宿主展示策略，不是命令契约**。以下 11 条已登记命令砍出 ⌘K 命令面板——它们不是死入口，而是各有更直接的常驻入口：`app.about`（设置面板「关于」页）· `app.openSettings`（状态栏齿轮）· `doc.save`（自动保存 + ⌘S）· `doc.rename` / `doc.move`（文件行 ⋯ 菜单）· `doc.openQuickly`（统一搜索：⌘P 与侧栏搜索入口，仍经命令层）· `search.fullText`（统一搜索内容分区：⌘⇧F 直接开浮层）· `panel.toggleBacklinks`（顶栏右栏开关 + ⌘⇧B）· `view.create`（侧栏视图分区）· `export.docx` / `export.pdf`（编辑区右缘导出按钮 → 导出浮层）。该轮不改注册表 ID / 参数 / 可见性（`doc.save` 的可见性在 M6-8D 复核后续升为公共，见上表；面板仍不列它）。
 
 **计划中（未注册，不进 `command_list`）**：**当前为空**。保留表头是为了让「先登记后实现」有落点；新增未注册命令时填入本表。
 
@@ -92,12 +97,17 @@ review_when: 命令或事件增删改时
 | `outline` | doc | 文档大纲（标题层级/文本/地址/起点） | S4 |
 | `missing_assets` | doc | 缺失附件清单（图片/非 md 目标，raw + 路径） | S4 |
 | `invalid_links` | doc | 非法链接清单（路径逃逸/绝对路径等，raw + 路径） | v0.2.1 |
-| `file_list` | folder? | 文件清单：entries（md + 常见附件，含 size/mtime）+ folders（含空目录）+ warnings；**不含 AppleDouble `._*` 与 `.DS_Store`**（v0.9.1，spec §2.2） | S5/v0.2.3 |
+| `file_list` | folder? | 文件清单：entries（md + 常见附件，含 size/mtime）+ folders（含空目录）+ warnings；**不含 AppleDouble `._*` 与 `.DS_Store`**（v0.9.1，spec §2.2）；**不含顶层 `plugins/`**（目录名不分大小写，v0.13.3 M6-8E，[plugins.md](plugins.md) §4） | S5/v0.2.3 |
 | `link_candidates` | doc, query, limit? | `[[` 补全候选 | S2 |
 | `links_for_source` | doc | 来源文档链接清单（含悬空；**v0.35 起追加 frontmatter `note_ref`/`note_refs` 出链**，见下） | S1 |
 | `backlinks_for` | doc, blockId? | 目标文档/块反链（含悬空；note_ref 记录的 `status` 按目标是否存在计算） | S1 |
 | `properties_get` | doc | 文档属性快照 `{doc,type,properties:[{key,type,value}],warnings}` | M1b S1 |
 | `types_get` | — | 类型注册表快照（`iris.yaml`）；malformed 返回 `INVALID_REGISTRY` | M1b S1 |
+| `plugin_admission` | — | 插件准入快照（启用列表 + 已准入列表 + 各插件已授权能力 + 已准入插件的渲染器 / 插槽声明），供外壳围栏加载器与状态栏插槽使用；未开库返回空快照 | M6-8B / M6-8G |
+| `plugin_render` | pluginId, rendererId, doc, info, source | 围栏渲染器调用：现场准入（启用 + 准入 + 声明归属 + `requires` 全部已授权）→ 插件 `invoke("render", …)`（3 s，每插件并发 ≤2）→ 宿主校验声明式树后返回；错误码见 plugins.md §6（`RENDER_*` / `PLUGIN_ACCESS_DENIED`） | M6-8G |
+| `plugin_slot_activate` | pluginId, contributionId | 插槽激活：现场准入（启用 + 准入 + 贡献属该插件 + `ui:slot` 已授权）→ 插件 `invoke("slot.activate", {contributionId})`（5 s）→ 成功返回 `null`；错误码 `SLOT_ACTIVATE_TIMEOUT` / `SLOT_ACTIVATE_ERROR` / `SLOT_UNAVAILABLE`，准入拒绝 `PLUGIN_ACCESS_DENIED`（`details.command` = `plugin_slot_activate`） | M6-8G |
+| `plugin_safe_mode` | — | 安全模式状态：`{active, nextLaunch}`——`active` 是本次启动是否处于安全模式（启动标志或「下次以安全模式启动」标记被消费），`nextLaunch` 是标记是否已挂起；app data 不可用时 `nextLaunch` 为 `false` | M6-8H |
+| `plugin_safe_mode_apply` | action, enabled? | 安全模式两个入口（[plugins.md](plugins.md) §8）：`action: "nextLaunch"` + `enabled` 挂起 / 取消「下次以安全模式启动」标记（app data 未初始化 → `UNAVAILABLE`）；`action: "unloadAll"` = 「立即卸载全部」——停用全部实例（取消在途）→ 本次会话进入安全模式（不再激活）→ 清空**该 vault** 的插件密钥（`purge_vault`）；**不改写** `iris.yaml` 的 `plugins.enabled`、**不动**授权；返回 `{active, nextLaunch, purgedKeys, purgeError}`（清理失败时 `purgedKeys = 0` 且 `purgeError` 显式回报，停用与安全模式不回滚）；未知 action / 缺 `enabled` → `INVALID_PARAMS` | M6-8H |
 | `search_full_text` | query, limit? | 全文检索；与 `search.fullText` 同语义、共享同一实现 | M1b S4 |
 | `views_list` | — | `type: view` 笔记清单（path/name/layout） | M2 S2 |
 | `export_assets_get` | doc | 导出待预渲染资源清单（mermaid 围栏：key + 源码） | M3 S0 |
@@ -106,7 +116,8 @@ review_when: 命令或事件增删改时
 | `view_note_model` | viewPath | 视图笔记模型：frontmatter 键集 + `iris` 块源码/行号 + 说明文字 + 解析后 `sort`；非视图 `NOT_FOUND`（ADR-0043 决定 7 的 `view.note_model`，只读 IPC 命名按本表惯例） | M5.5 B6b |
 | `index_status` / `index_errors` | — | 索引状态/解析错误 | M0 |
 | `command_list` | context? | 可用命令清单（按 `when` 谓词过滤；可见性不约束宿主） | M0 |
-| `command_execute` | id, params, context? | **唯一写通道**：执行注册表命令，返回 `{ok, code, value}` 封套 | M0 |
+| `command_execute` | id, params, context?, runId? | **唯一写通道**：执行注册表命令，返回 `{ok, code, value}` 封套；可取消命令用调用方生成的 `runId` 关联 | M0 / M6-7 |
+| `command_cancel` | runId | 控制面：请求取消以该 `runId` 登记的长任务（`runId` 即凭据）；返回 `{accepted, reason}`，原调用仍以 `CANCELLED` / `TIMED_OUT` 或更早的成功为准 | M6-7 |
 | `asset_url` | path | 附件显示 URL（Tauri asset 协议，scope 按附件目录动态放行；ADR-0022） | v0.5.0 |
 
 ## 窗口 chrome（宿主 UI，不新增 IPC）
@@ -128,14 +139,14 @@ review_when: 命令或事件增删改时
 
 | 事件 | 载荷 | 说明 |
 |---|---|---|
-| `index.ready` | docs, blocks | 索引可用（首建 / 重建 / 全量对账完成） |
-| `index.progress` | done, total | 索引进度 |
+| `index.ready` | docs, blocks, runId | 索引可用（首建 / 重建 / 全量对账完成）；`runId` 为发起该运行的标识，watcher 等非命令来源为 `null` |
+| `index.progress` | done, total, runId | 索引进度；`runId` 语义同 `index.ready` |
 | `doc.changed` | relPath, change | change = modified / created / deleted。**始终逐文件发**——外壳的外部修改/冲突检测依赖 `relPath`，合并会漏掉对活动文档的检测 |
 | `docs.changed` | — | 文档集合可能变化（目录移动/删除、need_rescan、**批量变更**）；订阅者回查 `doc_list`。同一批次 ≥2 个文件变更时内核在批次末尾**追加一次**，供外壳做一次批量刷新 |
-| `index.error` | relPath, message | 单文件解析/索引失败；relPath 可为空表示全局索引不可用 |
+| `index.error` | relPath, message, runId | 单文件解析/索引失败；relPath 可为空表示全局索引不可用；`runId` 语义同 `index.ready` |
 | `links.changed` | relPath | 链接 / 反链失效（M1a）；空字符串表示全库失效（目录移动 / need_rescan / 重建）。**同一批次内合并为一次**：≥2 个来源时只发一次 `relPath: ""`（v0.4.1，防事件风暴） |
-| `export.progress` | phase, pct | 导出进度（M3） |
-| `export.done` | path, format | 导出完成（M3） |
+| `export.progress` | phase, pct, runId | 导出进度（M3）；`runId` 用于并发导出互不串线 |
+| `export.done` | path, format, runId | 导出完成（M3）；`runId` 同 `export.progress` |
 
 ## 命令细节
 
@@ -270,8 +281,8 @@ review_when: 命令或事件增删改时
 - 语义：导出输入永远是磁盘文本——调用方须先 `ensureSaved`（活动文档按 spec §3.1 处理）；管线与产物见 spec §2.8（docx = Pandoc；PDF = Pandoc→Typst 源→typst crate；`export.typst` 只产 Typst 源）。vault 与源文档零写入；图片与 mermaid SVG 全部物化到导出临时目录（Drop 清理），Pandoc 的 `--resource-path` 只指向该目录。
 - `assets` 口径：`key` 必须来自 `export_assets_get` 的返回（同一请求内配对）；`svg` 非 `<svg` 开头、含 mermaid 围栏但缺对应资源、或 SVG 无法被 typst / Pandoc 消费 → 一律 `EXPORT_FAILED` 显式失败，不落空图、不静默降级为代码块（spec §2.8）。
 - 返回：`{path, format: "docx"|"pdf"|"typst"}`（`path` = 规范化绝对路径）。
-- 错误：`INVALID_PARAMS`（含 `dest` 校验失败）、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失 / 版本不符、typst 编译依赖异常、本构建未启用 `export-pdf` 特性时的 `export.pdf`；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器 / 编译 / 资源渲染失败；携带结构化 detail）、`IO`（目标只读 / 写失败）。失败不产生半截产物（同目录临时文件 + rename）。
-- 进度与事件：执行中发射 `export.progress`（在真实阶段边界）；成功发射 `export.done`。导出为同步长任务，不承诺中途取消；浮层可关闭但任务继续，结果以 `export.done` 为准。
+- 错误：`INVALID_PARAMS`（含 `dest` 校验失败）、`DOC_NOT_FOUND`、`EXPORT_DEPENDENCY`（随包 Pandoc 缺失 / 版本不符、typst 编译依赖异常、本构建未启用 `export-pdf` 特性时的 `export.pdf`；携带可执行修复指引文案）、`EXPORT_FAILED`（过滤器 / 编译 / 资源渲染失败；携带结构化 detail）、`IO`（目标只读 / 写失败）、`CANCELLED`（调用方经 `command_cancel` 取消）、`TIMED_OUT`（预算 300s 到点）。失败不产生半截产物（同目录临时文件 + rename）；取消与超时同样不留半截产物，Pandoc 子进程被终止、导出临时目录被清理。
+- 进度与事件：执行中发射 `export.progress`（在真实阶段边界）；成功发射 `export.done`。导出为可取消长任务：调用方带 `runId` 发起，取消后原调用以 `CANCELLED` / `TIMED_OUT` 结束；浮层可关闭但任务继续，结果以 `export.done` 或命令返回为准。
 - 外壳消费：导出浮层经命令返回值 + 宿主回调（`onDone` / `onFail`）消费结果，两者都从 `runExport` 的闭包发出，浮层卸载后仍能调用；`export.done` 事件供其他消费者（插件）使用。失败经 `onFail` 显式提示（spec §2.8「失败必须显式」）。
 - `render` 阶段不发射：mermaid 预渲染在外壳侧（`collectExportAssets`）完成，不产生内核进度事件；外壳显示「渲染插图」文案但不伪造 `export.progress`（pct 不动）。
 - 入口：编辑区右缘悬浮导出按钮（活动文档）与文件行 ⋯ 菜单「导出…」→ 导出浮层（格式在浮层内选）；⌘K 命令面板不列导出条目（[ADR-0038](decisions.md)）。
@@ -295,14 +306,32 @@ review_when: 命令或事件增删改时
 
 ### 事件载荷
 
-- `export.progress`：`{phase: "prepare"|"filter"|"pandoc"|"typst"|"write", pct: number}`（pct 0–100 单调；phase 语义随实现可缺省阶段，不得回退）。`render` 不在内核发射（mermaid 预渲染在外壳侧）。
-- `export.done`：`{path, format: "docx"|"pdf"|"typst"}`。失败不发 `export.done`，以命令错误返回为准。
+- `export.progress`：`{phase: "prepare"|"filter"|"pandoc"|"typst"|"write", pct: number, runId: string|null}`（pct 0–100 单调；phase 语义随实现可缺省阶段，不得回退）。`render` 不在内核发射（mermaid 预渲染在外壳侧）。
+- `export.done`：`{path, format: "docx"|"pdf"|"typst", runId: string|null}`。失败不发 `export.done`，以命令错误返回为准。
+- `runId`（M6-7D）：`index.progress` / `index.ready` / `index.error` / `export.progress` / `export.done` 五个事件都带它，取值是发起该次运行的标识（调用方在 `CommandRequest.runId` 给出，或宿主生成）；订阅方按它过滤并发运行。watcher、保存后重索引等**非命令来源**为 `null`。重复 `runId` 由 IPC 以 `INVALID_PARAMS` 显式拒绝（不得静默降级为不可取消执行）。
+- 长任务的终态：取消以命令错误 `CANCELLED` 返回、超时以 `TIMED_OUT` 返回；`command_cancel` 受理（`accepted: true`）不等于已停住，原调用仍以这两个终态之一或更早的成功为准。
+- 取消 / 超时的响应上界（已知残余）：Pandoc 子进程阶段与版本校验可即时 kill；**不可中断阶段**（整库扫描、影子库整库复制、PDF 进程内编译）内被抢占的终态在该阶段结束后才生效——期间不产生半截产物，提交点之后的产物照常落盘。Pandoc 取消只回收直接子进程；包装脚本派生的孙进程不在保证内。
 - 不设 `properties.changed`：`property.set` 为自写，面板用返回值刷新；链接 / 文档集合变化沿用 `doc.changed` / `docs.changed` / `links.changed`。
 - 不设 `view.changed`：设置变更即时生效（prefs 本地）；视图 / 表格在文档切换、`doc.changed`、编辑写回后由宿主重查 `view_query`。
 
+## 插件命令（M6-8）
+
+条款本体见 [plugins.md](plugins.md)（§1 命名与冲突、§2 启用与授权、§5 命令）；本节只写与命令目录相关的口径。
+
+- **命名与并入**：插件命令 ID 必须以 `<pluginId>.` 为前缀，插件加载后并入注册表；插件命令**只返回数据**，不产生宿主 UI 副作用；插件之间不可互调。 反例：插件命令不带前缀，或插件 A 调用插件 B 的命令。
+- **与公共 / 内部两栏的关系**：插件只能调用**公共**命令（公共命令对插件开放但不承诺兼容）；内部命令对插件不可达。插件命令本身不占上表两栏——它们在加载后动态并入，未加载时不出现。 反例：把内部命令登记为对插件可达。
+- **来源字段**：`CommandDescriptor.origin` 为 `host` 或 `plugin`，标明这条命令来自宿主注册表还是活动插件贡献。它是数据来源的显式声明，不是可见性字段；外壳据此决定展示策略——**插件命令不进 ⌘K 命令面板**（manifest 只声明命令 ID，没有参数 schema 与可读说明），但 `command_list` 仍包含它们。 反例：靠命令 ID 的前缀猜测来源，或把 `origin: plugin` 当成权限。
+- **能力标注与可达性**：公共命令对插件的可达性逐条登记所需能力，**不得出现所需能力为空的可达命令**；可达性表是宿主侧私有表，不是 `CommandDescriptor` 字段。 反例：一条写命令对插件开放却不要求 `fs-write`。
+- **写入**：插件写命令必须带前置条件，写入者由宿主准入身份产生（`Actor::Plugin`），不能由请求参数指定；改写 / 删除既有内容带 `expectedHash`，创建类命令以 must-not-exist 为前置条件（已存在即拒绝）。`view.addRow` 先读视图笔记再以 must-not-exist 建行，故要求 **`fs-read` + `fs-write` 两项**。 反例：插件写文档不带 `expectedHash`，覆盖用户刚改的内容；或只要求 `fs-write` 就让它读视图笔记。
+- **长任务**：对插件开放的长任务走 session 锁外分派 + 预算超时 + 取消令牌，终态口径与宿主一致（`CANCELLED` / `TIMED_OUT`、提交点前零副作用）。插件长任务与宿主长任务**共用同一张 `RunRegistry`**：`runId` 由宿主生成并出现在事件里，`command_cancel(runId)` 可取消；撤权 / 禁用 / 停用仍按插件取消其全部在途令牌。 反例：插件触发的导出在 session 锁内同步等待；或插件长任务不登记 `runId`，只能靠停用插件来打断。
+- **UI 上下文**：UI 上下文命令仍宿主专属；无 UI 上下文的公共命令对插件可用。 反例：插件调用 `doc.openQuickly` 打开宿主浮层。
+- **拒绝原因**（结构化，命令与渲染器共用）：`plugin_disabled` / `not_admitted` / `command_not_public` / `command_not_exposed` / `capability_not_granted`。
+- **宿主管理面**：`app.pluginList` / `app.pluginSetEnabled` / `app.pluginGrant` / `app.pluginRevoke` 四条内部命令（见上「命令目录」主表，内部栏，M6-8B 实现），**不进 ⌘K 命令面板**，入口是设置页。
+- **安全模式入口不是命令**：「下次以安全模式启动」与「立即卸载全部」是宿主 IPC（`plugin_safe_mode` / `plugin_safe_mode_apply`，见上「只读 IPC」表，M6-8H），管理面仍只有上面四条内部命令；启动标志 `--safe-mode` / `IRIS_SAFE_MODE=1` 是进程参数。 反例：把安全模式入口登记成第五条内部命令或公共命令。
+
 ## 维护
 
-- 新命令先登记再实现；删除或改名视为破坏性变更。插件命令以 `pluginId.` 为前缀，权限在 manifest 声明（architecture §7.1）。
+- 新命令先登记再实现；删除或改名视为破坏性变更。插件命令以 `pluginId.` 为前缀，权限在 manifest 声明（architecture §7.1）；插件条款本体在 [plugins.md](plugins.md)。
 - 本目录是契约与评审视图；代码注册表必须与这里同步，不以代码生成替代评审。`xtask doc-check` 规则 7 / 11 / 28 机械对拍注册表、事件与只读 IPC。
 - 命令细节只写契约（参数 / 返回 / 错误 / 写入语义 / 入口）；实现状态与施工记录按维护规则 8 删除，不在此复述。
 - 里程碑列与 roadmap 的里程碑对齐；新命令的里程碑填首次登记时的所属阶段。

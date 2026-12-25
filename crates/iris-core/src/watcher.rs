@@ -165,7 +165,12 @@ fn is_watched(root: &Path, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(root) else {
         return false;
     };
-    if rel.components().next().is_none() {
+    let mut comps = rel.components();
+    let Some(first) = comps.next() else {
+        return false;
+    };
+    // 顶层 `plugins/` 不监听（plugins.md §4）：与扫描同口径，避免插件文件产生无意义事件。
+    if crate::plugin::is_plugin_dir_name(&first.as_os_str().to_string_lossy()) {
         return false;
     }
     for comp in rel.parent().into_iter().flat_map(|p| p.components()) {
@@ -222,6 +227,7 @@ fn process_batch(
             sink(KernelEvent::IndexError {
                 rel_path: rel.to_string_lossy().to_string(),
                 message: "路径不是合法 UTF-8，已跳过".into(),
+                run_id: None,
             });
             continue;
         };
@@ -279,6 +285,7 @@ fn process_batch(
                             sink(KernelEvent::IndexError {
                                 rel_path: rel_str.clone(),
                                 message: format!("索引锁损坏：{e}"),
+                                run_id: None,
                             });
                             continue;
                         }
@@ -298,6 +305,7 @@ fn process_batch(
                             sink(KernelEvent::IndexError {
                                 rel_path: rel_str.clone(),
                                 message,
+                                run_id: None,
                             });
                         }
                         let change = if existed {
@@ -316,6 +324,7 @@ fn process_batch(
                         sink(KernelEvent::IndexError {
                             rel_path: rel_str,
                             message: e.to_string(),
+                            run_id: None,
                         });
                         continue;
                     }
@@ -355,6 +364,7 @@ fn process_batch(
                 sink(KernelEvent::IndexError {
                     rel_path: rel_str,
                     message: format!("无法读取元数据：{e}"),
+                    run_id: None,
                 });
             }
         }
@@ -381,7 +391,7 @@ fn process_batch(
     if any_reconcile {
         // v0.12.11 / B4：reconcile 仍在 index 锁内跑，但进度事件经转发线程 emit
         // （不再在持 index 锁时调 sink）。
-        let result = crate::event::with_progress_forwarder(sink.clone(), |progress| {
+        let result = crate::event::with_progress_forwarder(sink.clone(), None, |progress| {
             let mut idx = match index.lock() {
                 Ok(i) => i,
                 Err(e) => {
@@ -407,6 +417,7 @@ fn process_batch(
                 sink(KernelEvent::IndexReady {
                     docs: status.docs,
                     blocks: status.blocks,
+                    run_id: None,
                 });
                 sink(KernelEvent::DocsChanged);
                 // 目录移动/need_rescan 可能改变任意链接：全局失效，订阅者回查。
@@ -417,6 +428,7 @@ fn process_batch(
             Err(e) => sink(KernelEvent::IndexError {
                 rel_path: String::new(),
                 message: format!("全量对账失败：{e}"),
+                run_id: None,
             }),
         }
     }
@@ -1038,5 +1050,24 @@ mod tests {
         );
         drop(handle);
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod plugins_watch_tests {
+    use super::is_watched;
+    use std::path::Path;
+
+    #[test]
+    fn top_level_plugins_dir_is_not_watched() {
+        let root = Path::new("/vault");
+        assert!(!is_watched(
+            root,
+            &root.join("plugins/com.example.alpha/entry.js")
+        ));
+        assert!(!is_watched(root, &root.join("plugins/x.md")));
+        // 嵌套同名目录仍是用户内容
+        assert!(is_watched(root, &root.join("notes/plugins/keep.md")));
+        assert!(is_watched(root, &root.join("a.md")));
     }
 }

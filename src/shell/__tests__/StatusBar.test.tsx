@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StatusBar } from "../StatusBar";
 import type { IndexStatus } from "../../ipc/bindings/IndexStatus";
+import type { StatusBarSlot } from "../pluginSlots";
 
 const base: IndexStatus = {
   state: "ready",
@@ -147,5 +148,103 @@ describe("StatusBar", () => {
     screen.getByText("Iris 0.1.0");
     expect(screen.getByTestId("index-state").textContent).toBe("—");
     expect(screen.queryByText(/篇/)).toBeNull();
+  });
+});
+
+describe("StatusBar · 插件插槽项（M6-8G）", () => {
+  const slot = (over: Partial<StatusBarSlot> = {}): StatusBarSlot => ({
+    pluginId: "com.example.alpha",
+    contributionId: "com.example.alpha.item",
+    label: "项",
+    icon: null,
+    ...over,
+  });
+
+  const baseProps = {
+    version: "0.1.0",
+    vaultName: "v",
+    index: base,
+    parseErrors: [],
+    saveState: "已保存",
+    onOpenSettings: () => undefined,
+  };
+
+  it("无插槽项时不渲染插件分组（零插件不占位）", () => {
+    render(<StatusBar {...baseProps} />);
+    expect(screen.queryByRole("group", { name: "插件状态栏项" })).toBeNull();
+  });
+
+  it("渲染 label，点击带上 pluginId / contributionId", () => {
+    const onActivate = vi.fn();
+    render(
+      <StatusBar
+        {...baseProps}
+        pluginSlots={[slot({ label: "统计" })]}
+        onActivateSlot={onActivate}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "插件状态栏项" });
+    const button = screen.getByRole("button", { name: "统计" });
+    expect(group.contains(button)).toBe(true);
+    expect(button.getAttribute("data-plugin-slot")).toBe("com.example.alpha.item");
+    fireEvent.click(button);
+    expect(onActivate).toHaveBeenCalledWith("com.example.alpha", "com.example.alpha.item");
+  });
+
+  it("按传入顺序渲染多条（排序由准入筛选负责）", () => {
+    render(
+      <StatusBar
+        {...baseProps}
+        pluginSlots={[
+          slot({ contributionId: "com.example.alpha.a", label: "甲" }),
+          slot({ pluginId: "com.example.beta", contributionId: "com.example.beta.b", label: "乙" }),
+        ]}
+        onActivateSlot={() => undefined}
+      />,
+    );
+    const buttons = screen.getAllByRole("button").filter((b) => b.hasAttribute("data-plugin-slot"));
+    expect(buttons.map((b) => b.textContent)).toEqual(["甲", "乙"]);
+  });
+
+  it("icon token 映射到宿主图标；未知 token 不拿默认图标冒充", () => {
+    const { container } = render(
+      <StatusBar
+        {...baseProps}
+        pluginSlots={[
+          slot({ contributionId: "com.example.alpha.gear", label: "齿轮", icon: "gear" }),
+          slot({ contributionId: "com.example.alpha.info", label: "信息", icon: "info" }),
+          slot({ contributionId: "com.example.alpha.warning", label: "警告", icon: "warning" }),
+          slot({ contributionId: "com.example.alpha.check", label: "完成", icon: "check" }),
+          slot({ contributionId: "com.example.alpha.clock", label: "时钟", icon: "clock" }),
+          slot({ contributionId: "com.example.alpha.link", label: "链接", icon: "link" }),
+          slot({ contributionId: "com.example.alpha.unknown", label: "未知", icon: "nope" }),
+          slot({ contributionId: "com.example.alpha.none", label: "无" }),
+        ]}
+        onActivateSlot={() => undefined}
+      />,
+    );
+    for (const [id, hasIcon] of [
+      ["com.example.alpha.gear", true],
+      ["com.example.alpha.info", true],
+      ["com.example.alpha.warning", true],
+      ["com.example.alpha.check", true],
+      ["com.example.alpha.clock", true],
+      ["com.example.alpha.link", true],
+      ["com.example.alpha.unknown", false],
+      ["com.example.alpha.none", false],
+    ] as const) {
+      const button = container.querySelector(`[data-plugin-slot="${id}"]`);
+      expect(button, id).not.toBeNull();
+      expect(button!.querySelector("svg") !== null, `${id} 的图标`).toBe(hasIcon);
+    }
+    // 图标一律 aria-hidden（可访问名来自 label）。
+    for (const svg of container.querySelectorAll("[data-plugin-slot] svg")) {
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
+  it("缺 onActivateSlot 时点击不报错（渲染面可单独使用）", () => {
+    render(<StatusBar {...baseProps} pluginSlots={[slot({ label: "只读" })]} />);
+    fireEvent.click(screen.getByRole("button", { name: "只读" }));
   });
 });

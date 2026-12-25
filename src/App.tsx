@@ -72,6 +72,11 @@ import type { FileEntry } from "./ipc/bindings/FileEntry";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
 import { renderMermaidSvg } from "./editor/renderMermaid";
+import {
+  EMPTY_PLUGIN_ADMISSION,
+  loadFenceRendererRegistryFromAdmission,
+} from "./editor/fenceRenderers";
+import type { PluginFenceBindings } from "./editor/pluginFence";
 import { dialectField } from "./editor/longformViews";
 import {
   lastTableActionError,
@@ -83,6 +88,7 @@ import {
 } from "./editor/tableViews";
 import { SaveCoordinator, saveBeforeClose } from "./editor/autosave";
 import { errorText } from "./shared/errorText";
+import { statusBarSlotsFromAdmission } from "./shell/pluginSlots";
 import { bindShortcuts } from "./shell/keymap";
 import { flushBeforeNavigate } from "./shell/navigation";
 import { discardBlankDoc, isUntitledPath, untitledName } from "./shell/blankDoc";
@@ -93,6 +99,7 @@ import {
   blockAt,
   blockGet,
   blockGetById,
+  cancelCommand,
   docList,
   docSaveExecutor,
   executeCommand,
@@ -105,6 +112,7 @@ import {
   listCommands,
   missingAssets,
   moveDoc,
+  newRunId,
   outline,
   readDoc,
   renameDoc,
@@ -113,10 +121,18 @@ import {
   toAssetSrc,
   viewQuery,
   viewsList,
+  pluginAdmission,
+  pluginRender,
+  pluginSafeModeApply,
+  pluginSafeModeState,
+  pluginSlotActivate,
 } from "./ipc/commands";
 import { testConfig, testMarker, type TestConfig } from "./ipc/testHooks";
 import { listenKernel } from "./ipc/events";
 import type { IndexStatus } from "./ipc/bindings/IndexStatus";
+import type { PluginAdmission } from "./ipc/bindings/PluginAdmission";
+import type { PluginListEntry } from "./ipc/bindings/PluginListEntry";
+import type { PluginSafeModeState } from "./ipc/bindings/PluginSafeModeState";
 import type { CommandDescriptor } from "./ipc/bindings/CommandDescriptor";
 import type { DocContent } from "./ipc/bindings/DocContent";
 import type { DocMeta } from "./ipc/bindings/DocMeta";
@@ -277,6 +293,51 @@ export default function App() {
   const [unifiedAnchor, setUnifiedAnchor] = useState<"content" | undefined>(undefined);
   const recentRef = useRef<string[]>([]);
   const [indexInfo, setIndexInfo] = useState<IndexStatus | null>(null);
+  // M6-8G：插件准入快照（宿主给，外壳不自建）。初始为空快照（只有内建围栏）。
+  const [pluginAdmissionSnapshot, setPluginAdmissionSnapshot] = useState<PluginAdmission>(
+    EMPTY_PLUGIN_ADMISSION,
+  );
+  /** 拉取序号：只接受最后一次拉取的结果（开库 / 启停的竞争调用不互相覆盖）。 */
+  const admissionSeqRef = useRef(0);
+  const refreshPluginAdmission = useCallback(() => {
+    const seq = ++admissionSeqRef.current;
+    void pluginAdmission()
+      .then((snapshot) => {
+        if (seq !== admissionSeqRef.current) return;
+        // 测试路由对未知 IPC 回 null；容错为空快照（未开库的真实回包也是空快照）。
+        setPluginAdmissionSnapshot(snapshot ?? EMPTY_PLUGIN_ADMISSION);
+      })
+      .catch(() => {
+        if (seq !== admissionSeqRef.current) return;
+        setPluginAdmissionSnapshot(EMPTY_PLUGIN_ADMISSION);
+      });
+  }, []);
+  // 外壳围栏注册表（内建 + 已准入插件贡献，走同一条准入路径）。
+  const fenceRegistry = useMemo(
+    () => loadFenceRendererRegistryFromAdmission(pluginAdmissionSnapshot),
+    [pluginAdmissionSnapshot],
+  );
+  /** DocEditor 的插件围栏跨层依赖（稳定引用：注册表变化才换身份）。 */
+  const pluginFenceDeps = useMemo<PluginFenceBindings>(
+    () => ({ renderers: fenceRegistry.renderers, render: pluginRender }),
+    [fenceRegistry],
+  );
+  /** M6-8G：状态栏插槽项（启用 ∩ 准入 ∩ 授 `ui:slot`，按 pluginId → contributionId）。
+   *  筛选是纯函数；真正点击时内核还会现场复核一遍。 */
+  const pluginStatusSlots = useMemo(
+    () => statusBarSlotsFromAdmission(pluginAdmissionSnapshot),
+    [pluginAdmissionSnapshot],
+  );
+  // 开库成功（vault 变化）→ 重新拉准入快照（宿主在开库完成前已按启用 / 准入激活插件）；
+  // 启停 / 授权 / 撤权命令成功后另在 `runCommand` 里补拉（没有对应事件）。
+  useEffect(() => {
+    if (!vault) {
+      admissionSeqRef.current += 1;
+      setPluginAdmissionSnapshot(EMPTY_PLUGIN_ADMISSION);
+      return;
+    }
+    refreshPluginAdmission();
+  }, [vault, refreshPluginAdmission]);
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
   const [exportOpen, setExportOpen] = useState<{
     doc: string;
@@ -293,6 +354,117 @@ export default function App() {
     setToastText(text);
     setToastKind(text === null ? "info" : kind);
   }, []);
+
+  const activatePluginSlot = useCallback(
+    (pluginId: string, contributionId: string) => {
+      void pluginSlotActivate({ pluginId, contributionId }).catch((err: unknown) => {
+        // 失败要显式可见（超时 / 插件抛错 / 准入被撤回）；成功不弹 toast（点击本身无副作用回执）。
+        setToast(errorText(err), "error");
+      });
+    },
+    [setToast],
+  );
+
+  // —— M6-8H：设置页插件管理（宿主管理面，`docs/plugins.md` §5 的入口）——
+  // 列表来自 `app.pluginList`（管理面）；贡献面仍走 `plugin_admission`（安全模式下宿主回空快照）。
+  const hasVault = Boolean(vault);
+  const [pluginList, setPluginList] = useState<PluginListEntry[]>([]);
+  const [pluginListLoaded, setPluginListLoaded] = useState(false);
+  const [pluginListError, setPluginListError] = useState<string | null>(null);
+  const [safeMode, setSafeMode] = useState<PluginSafeModeState | null>(null);
+  const pluginListSeqRef = useRef(0);
+
+  const refreshPluginList = useCallback(() => {
+    const seq = ++pluginListSeqRef.current;
+    if (!hasVault) {
+      setPluginList([]);
+      setPluginListError(null);
+      setPluginListLoaded(true);
+      return;
+    }
+    void executeCommand("app.pluginList")
+      .then((value) => {
+        if (seq !== pluginListSeqRef.current) return;
+        // 宿主回包是数组；测试路由 / 异常回包不是数组时按「没有插件」处理，不把非数组塞进列表。
+        setPluginList(Array.isArray(value) ? (value as PluginListEntry[]) : []);
+        setPluginListError(null);
+        setPluginListLoaded(true);
+      })
+      .catch((err: unknown) => {
+        if (seq !== pluginListSeqRef.current) return;
+        setPluginList([]);
+        setPluginListError(errorText(err));
+        setPluginListLoaded(true);
+      });
+  }, [hasVault]);
+
+  const refreshSafeMode = useCallback(() => {
+    void pluginSafeModeState()
+      .then((state) => setSafeMode(state))
+      .catch(() => setSafeMode(null));
+  }, []);
+
+  // 设置面板打开时拉一次（管理面数据不进 ⌘K，也不常驻轮询）；库变化时同步。
+  useEffect(() => {
+    if (!settingsOpen) return;
+    refreshPluginList();
+    refreshSafeMode();
+  }, [settingsOpen, refreshPluginList, refreshSafeMode]);
+
+  /** 管理面动作：走四条内部命令；成功后刷新列表与准入快照（贡献面跟着变）。 */
+  const runPluginAdmin = useCallback(
+    (id: string, params: unknown) => {
+      void executeCommand(id, params)
+        .then(() => {
+          refreshPluginAdmission();
+          refreshPluginList();
+        })
+        .catch((err: unknown) => setToast(errorText(err), "error"));
+    },
+    [refreshPluginAdmission, refreshPluginList, setToast],
+  );
+
+  const setNextSafeMode = useCallback(
+    (enabled: boolean) => {
+      void pluginSafeModeApply({ action: "nextLaunch", enabled })
+        .then((result) => {
+          setSafeMode({ active: result.active, nextLaunch: result.nextLaunch });
+          setToast(
+            enabled ? "已设置：下次启动进入安全模式" : "已取消：下次启动恢复正常",
+            "info",
+          );
+        })
+        .catch((err: unknown) => setToast(errorText(err), "error"));
+    },
+    [setToast],
+  );
+
+  const unloadAllPlugins = useCallback(async () => {
+    const confirmed = await dialogConfirm(
+      "立即卸载全部插件？\n\n将停用全部插件并清空本库的插件密钥。启用状态与授权不变；本次会话不再加载插件，下次正常启动仍会按 iris.yaml 激活（密钥需重新配置）。",
+      { title: "Iris", okLabel: "卸载全部", cancelLabel: "取消" },
+    );
+    if (!confirmed) return;
+    try {
+      const result = await pluginSafeModeApply({ action: "unloadAll" });
+      setSafeMode({ active: result.active, nextLaunch: result.nextLaunch });
+      refreshPluginAdmission();
+      refreshPluginList();
+      if (result.purgeError) {
+        setToast(
+          `已停用全部插件并进入安全模式，但密钥清理未完成：${result.purgeError}`,
+          "error",
+        );
+      } else {
+        setToast(
+          `已卸载全部插件（清空密钥 ${result.purgedKeys} 项），本次会话不再加载插件`,
+          "info",
+        );
+      }
+    } catch (err: unknown) {
+      setToast(errorText(err), "error");
+    }
+  }, [refreshPluginAdmission, refreshPluginList, setToast]);
 
   // v0.12.12 / A69：权威文本替换的唯一入口——同时推进 revision，保证等值重载也能整块替换。
   const commitEditorText = useCallback((next: string) => {
@@ -928,10 +1100,26 @@ export default function App() {
     }
   }, [setToast]);
 
+  // M6-7 复核：开库带 runId 并给取消入口——命令声明可取消（预算 300s），外壳此前既不传
+  // runId 也没有入口，能力在界面上不可达。
+  const [openRunId, setOpenRunId] = useState<string | null>(null);
+
+  const cancelOpenVault = useCallback(async () => {
+    if (!openRunId) return;
+    try {
+      const result = await cancelCommand(openRunId);
+      if (!result.accepted) setToast("无法取消：开库已进入提交或已完成");
+    } catch {
+      // 取消通道失败不影响终态：原调用仍以 CANCELLED / TIMED_OUT 或成功为准。
+    }
+  }, [openRunId, setToast]);
+
   const openVaultPath = useCallback(
     async (picked: string, flush = true): Promise<boolean> => {
       if (navLockRef.current !== "idle") return false;
       setNav("opening");
+      const runId = newRunId();
+      setOpenRunId(runId);
       try {
         if (flush) {
           const canProceed = await flushBeforeNavigate(
@@ -941,7 +1129,7 @@ export default function App() {
           );
           if (!canProceed) return false;
         }
-        const value = await executeCommand("app.openVault", { path: picked });
+        const value = await executeCommand("app.openVault", { path: picked }, null, runId);
         const info = value as VaultInfo;
         epochRef.current += 1;
         docSession.ref.current?.coordinator?.dispose();
@@ -968,15 +1156,23 @@ export default function App() {
         return true;
       } catch (e: unknown) {
         // 失败保留当前 vault；把失败尝试写过的进度状态回查成旧 vault 真相。
-        setToast(errorText(e), "error");
+        const code = (e as { code?: string } | null)?.code;
+        if (code === "CANCELLED") {
+          setToast("已取消打开文件夹，当前库保持不变");
+        } else if (code === "TIMED_OUT") {
+          setToast("打开超时（超过 300 秒预算），已中止，当前库保持不变", "error");
+        } else {
+          setToast(errorText(e), "error");
+        }
         void indexStatus().then(setIndexInfo).catch(() => undefined);
         void indexErrors().then(setParseErrors).catch(() => undefined);
         return false;
       } finally {
+        setOpenRunId(null);
         if (navLockRef.current !== "idle") setNav("idle");
       }
     },
-    [confirmDiscard, setConflictPath, setDocStatus, setMissingPath, setNav, setOpenTabs, setRecentVaults, setSelected, setToast, setVault, setViewPaths],
+    [confirmDiscard, setConflictPath, setDocStatus, setMissingPath, setNav, setOpenTabs, setOpenRunId, setRecentVaults, setSelected, setToast, setVault, setViewPaths],
   );
 
   const openVault = useCallback(async () => {
@@ -2444,6 +2640,89 @@ export default function App() {
     if (testRef.current?.hook) void testMarker("settings_changed", next);
   }, [setToast]);
 
+  // M6-7D：index.rebuild / index.verify 走「确认 → 进度 → 取消」的可取消长任务路径。
+  const [longTask, setLongTask] = useState<{
+    id: "index.rebuild" | "index.verify";
+    label: string;
+    runId: string;
+    done: number;
+    total: number;
+    cancelling: boolean;
+  } | null>(null);
+
+  // 进度按 runId 过滤：只有本次运行的 index.progress 驱动这条进度条。
+  useEffect(() => {
+    const runId = longTask?.runId;
+    if (!runId) return;
+    const un = listenKernel<{ done: number; total: number }>(
+      "index.progress",
+      (payload) => {
+        setLongTask((prev) =>
+          prev && prev.runId === runId
+            ? { ...prev, done: payload.done, total: payload.total }
+            : prev,
+        );
+      },
+      { runId },
+    );
+    let cancelled = false;
+    void un.then((dispose) => {
+      if (cancelled) dispose();
+    });
+    return () => {
+      cancelled = true;
+      void un.then((dispose) => dispose());
+    };
+  }, [longTask?.runId]);
+
+  const startIndexTask = useCallback(
+    async (id: "index.rebuild" | "index.verify", label: string) => {
+      if (longTask) {
+        // 已有索引任务在跑：再起一个会让先前的运行失去取消入口，直接拒绝。
+        setToast(`已有${longTask.label}在进行，请先取消或等待完成`, "error");
+        return;
+      }
+      const runId = newRunId();
+      setLongTask({ id, label, runId, done: 0, total: 0, cancelling: false });
+      try {
+        const context = buildCommandContext(
+          selected,
+          docSession.ref.current?.coordinator?.isDirty() ?? false,
+        );
+        const value = (await executeCommand(id, null, context, runId)) as
+          | { docs?: number; blocks?: number }
+          | null;
+        setToast(`${label}完成：${value?.docs ?? 0} 篇文档`);
+        refreshIndexRef.current();
+      } catch (e: unknown) {
+        const code = (e as { code?: string } | null)?.code;
+        if (code === "CANCELLED") {
+          setToast(`${label}已取消，索引未改动`);
+        } else if (code === "TIMED_OUT") {
+          setToast(`${label}超时（超过 600 秒预算），索引未改动`, "error");
+        } else {
+          setToast(errorText(e), "error");
+        }
+      } finally {
+        // 取消 / 超时不会发 index.ready，状态栏可能停在「索引中」——回查一次真实状态。
+        refreshIndexRef.current();
+        setLongTask((prev) => (prev && prev.runId === runId ? null : prev));
+      }
+    },
+    [longTask, selected, setToast],
+  );
+
+  const cancelLongTask = useCallback(async () => {
+    if (!longTask || longTask.cancelling) return;
+    setLongTask((prev) => (prev ? { ...prev, cancelling: true } : prev));
+    try {
+      const result = await cancelCommand(longTask.runId);
+      if (!result.accepted) setToast("无法取消：任务已进入提交或已完成");
+    } catch {
+      setLongTask((prev) => (prev ? { ...prev, cancelling: false } : prev));
+    }
+  }, [longTask, setToast]);
+
   const runCommand = async (id: string) => {
     setPaletteOpen(false);
     if (id === "app.openVault") return void openVault();
@@ -2466,14 +2745,16 @@ export default function App() {
     }
     if (id === "doc.create") return void createDoc();
     if (id === "index.rebuild" || id === "index.verify") {
-      // v0.10.2：这两条参数为空，兜底分支会**直接执行**全库重索引/校验——没有确认、
-      // 没有进度、没有其它入口。重建期间保存与检索会变慢，必须先问一次。
+      // 重建 / 校验期间保存与检索会变慢，必须先问一次；确认后走可取消的长任务路径
+      // （M6-7D：进度条 + 取消入口，不再由兜底分支裸调命令）。
       const what = id === "index.rebuild" ? "全量重建索引" : "全量校验索引与文件一致";
       const ok = await dialogConfirm(
         `${what}？期间保存与检索会变慢；文件本身不会被修改。`,
         { title: "Iris", okLabel: "继续", cancelLabel: "取消" },
       );
       if (!ok) return;
+      await startIndexTask(id, what);
+      return;
     }
     /*
      * v0.11.19（ADR-0038）：`app.openSettings` / `doc.save` / `doc.rename` / `doc.move` /
@@ -2577,6 +2858,8 @@ export default function App() {
       }
       const context = buildCommandContext(selected, docSession.ref.current?.coordinator?.isDirty() ?? false);
       await executeCommand(id, null, context);
+      // M6-8G：插件启停 / 授权 / 撤权成功后准入快照变了 → 围栏注册表与状态栏插槽要跟着变。
+      if (id.startsWith("app.plugin")) refreshPluginAdmission();
       setToast(describeResult(id, descriptor?.title));
     } catch (e: unknown) {
       setToast(errorText(e), "error");
@@ -3032,6 +3315,31 @@ export default function App() {
         }}
         onTogglePanel={() => void toggleBacklinks()}
       />
+      {navLock === "opening" && (
+        <div className={styles.indexingBar} role="status">
+          <span>正在打开文件夹并建立索引…</span>
+          {openRunId && (
+            <button type="button" onClick={() => void cancelOpenVault()}>
+              取消
+            </button>
+          )}
+        </div>
+      )}
+      {longTask && (
+        <div className={styles.indexingBar} role="status">
+          <span>
+            {longTask.label}
+            {longTask.total > 0 ? `：${longTask.done}/${longTask.total}` : "…"}
+          </span>
+          <button
+            type="button"
+            onClick={() => void cancelLongTask()}
+            disabled={longTask.cancelling}
+          >
+            {longTask.cancelling ? "正在取消…" : "取消"}
+          </button>
+        </div>
+      )}
       <div className={styles.main}>
         <aside
           id="file-sidebar"
@@ -3170,11 +3478,6 @@ export default function App() {
                     </button>
                   </div>
                 )}
-                {navLock === "opening" && (
-                  <div className={styles.indexingBar} role="status">
-                    正在打开文件夹并建立索引…
-                  </div>
-                )}
                 {selectedIsView && viewSourceMode && (
                   <div className={styles.viewSourceBar} role="status">
                     <span>正在编辑视图源码（frontmatter 与 iris 块）</span>
@@ -3221,6 +3524,7 @@ export default function App() {
                   invalidLinks={invalidLinkMap}
                   preserveRaw={preserveRaw}
                   docPath={selected}
+                  pluginFence={pluginFenceDeps}
                   linkCompletionDeps={LINK_COMPLETION_DEPS}
                   narrowMax={NARROW_MAX}
                   resolveAsset={resolveAssetForEditor}
@@ -3429,6 +3733,8 @@ export default function App() {
           parseErrors={parseErrors}
           saveState={saveStateText}
           onOpenSettings={() => void openSettings()}
+          pluginSlots={pluginStatusSlots}
+          onActivateSlot={activatePluginSlot}
         />
       )}
 
@@ -3447,6 +3753,22 @@ export default function App() {
         onMarker={(step, data) => {
           if (testRef.current?.hook) void testMarker(step, data);
         }}
+        plugins={pluginList}
+        pluginsLoaded={pluginListLoaded}
+        pluginsError={pluginListError}
+        hasVault={hasVault}
+        safeMode={safeMode}
+        onSetPluginEnabled={(pluginId, enabled) =>
+          runPluginAdmin("app.pluginSetEnabled", { pluginId, enabled })
+        }
+        onGrantPlugin={(pluginId, capability) =>
+          runPluginAdmin("app.pluginGrant", { pluginId, capability })
+        }
+        onRevokePlugin={(pluginId, capability) =>
+          runPluginAdmin("app.pluginRevoke", { pluginId, capability })
+        }
+        onSetNextSafeMode={setNextSafeMode}
+        onUnloadAllPlugins={() => void unloadAllPlugins()}
       />
 
       {paletteOpen && (

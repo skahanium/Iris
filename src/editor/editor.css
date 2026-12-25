@@ -52,6 +52,45 @@
   padding-left: var(--sp-2);
 }
 
+/* M6-8G：插件围栏渲染器（声明式树由宿主建 DOM）。容器样式与 mermaid 同族——
+   只用「砚」token，无阴影；宽内容横向滚动，不撑破正文列。 */
+.cm-plugin-fence {
+  display: block;
+  margin: 0.6em 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--hairline);
+  border-radius: var(--r-1);
+  overflow-x: auto;
+  background: transparent;
+  font-family: var(--font-prose);
+  font-size: var(--fs-prose);
+  line-height: var(--lh-prose);
+  color: var(--ink);
+}
+
+.cm-plugin-fence[data-longform-state="pending"] {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.cm-plugin-fence pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+
+.cm-plugin-fence table {
+  border-collapse: collapse;
+}
+
+.cm-plugin-fence th,
+.cm-plugin-fence td {
+  padding: var(--sp-1) var(--sp-2);
+  border: var(--hairline);
+}
+
 .cm-longform-error-note {
   font-family: var(--font-mono);
   font-size: var(--fs-12);

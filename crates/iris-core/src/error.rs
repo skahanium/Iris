@@ -43,6 +43,10 @@ pub enum CoreError {
         command: String,
         capabilities: Vec<Capability>,
     },
+    /// 长任务被调用方取消，且取消在提交前赢得终态。
+    RunCancelled,
+    /// 长任务超过宿主声明的上限，且超时在提交前赢得终态。
+    RunTimedOut,
     // 通用
     InvalidPath,
     InvalidParams,
@@ -52,6 +56,32 @@ pub enum CoreError {
     InvalidCommand,
     /// 索引因只读 vault / `.iris` 不可用而降级；vault 本身仍可打开
     IndexUnavailable(String),
+    // M6-8G：声明式 UI（渲染器 / 插槽）的错误码；契约见 plugins.md §6。
+    /// 渲染器返回的声明式树未通过校验：`path` 指向首个问题节点、`reason` 是短词。
+    RenderTreeInvalid {
+        path: String,
+        reason: String,
+    },
+    /// 渲染树超过契约上限（不截断）。
+    RenderTooLarge {
+        path: String,
+        reason: String,
+    },
+    /// 渲染调用超过 3 s。
+    RenderTimeout,
+    /// 渲染器抛错 / 返回值不可用。
+    RenderError(String),
+    /// 每插件并发渲染超过 2。
+    RenderBusy,
+    /// 插件未激活 / 渲染器未注册。
+    RenderUnavailable(String),
+    // M6-8G：插槽激活错误码（plugins.md §6「插槽调用面」）。
+    /// 插槽激活超过 5 s。
+    SlotActivateTimeout,
+    /// 插件 `slot.activate` 抛错 / 返回值不可用。
+    SlotActivateError(String),
+    /// 插件未激活或插槽贡献未注册。
+    SlotUnavailable(String),
     Io(std::io::Error),
     Internal(String),
 }
@@ -75,6 +105,8 @@ impl CoreError {
             CoreError::ExportFailed(_) => "EXPORT_FAILED",
             CoreError::ExportDependency(_) => "EXPORT_DEPENDENCY",
             CoreError::PluginAccessDenied { .. } => "PLUGIN_ACCESS_DENIED",
+            CoreError::RunCancelled => "CANCELLED",
+            CoreError::RunTimedOut => "TIMED_OUT",
             CoreError::InvalidPath => "INVALID_PATH",
             CoreError::InvalidParams => "INVALID_PARAMS",
             CoreError::NotFound => "NOT_FOUND",
@@ -82,6 +114,15 @@ impl CoreError {
             CoreError::Unavailable => "UNAVAILABLE",
             CoreError::InvalidCommand => "INVALID_COMMAND",
             CoreError::IndexUnavailable(_) => "INDEX_UNAVAILABLE",
+            CoreError::RenderTreeInvalid { .. } => "RENDER_TREE_INVALID",
+            CoreError::RenderTooLarge { .. } => "RENDER_TOO_LARGE",
+            CoreError::RenderTimeout => "RENDER_TIMEOUT",
+            CoreError::RenderError(_) => "RENDER_ERROR",
+            CoreError::RenderBusy => "RENDER_BUSY",
+            CoreError::RenderUnavailable(_) => "RENDER_UNAVAILABLE",
+            CoreError::SlotActivateTimeout => "SLOT_ACTIVATE_TIMEOUT",
+            CoreError::SlotActivateError(_) => "SLOT_ACTIVATE_ERROR",
+            CoreError::SlotUnavailable(_) => "SLOT_UNAVAILABLE",
             CoreError::Io(_) => "IO",
             CoreError::Internal(_) => "INTERNAL",
         }
@@ -130,6 +171,8 @@ impl fmt::Display for CoreError {
             } => {
                 write!(f, "插件无权调用命令 `{command}`（{}）", reason.as_str())
             }
+            CoreError::RunCancelled => write!(f, "操作已取消"),
+            CoreError::RunTimedOut => write!(f, "操作超时"),
             CoreError::PartialRewrite { rewritten, failed } => write!(
                 f,
                 "改链部分失败：已改写 {} 篇，失败 {} 篇",
@@ -140,6 +183,19 @@ impl fmt::Display for CoreError {
             CoreError::Unavailable => write!(f, "命令当前不可用"),
             CoreError::InvalidCommand => write!(f, "未知命令"),
             CoreError::IndexUnavailable(reason) => write!(f, "索引不可用：{reason}"),
+            CoreError::RenderTreeInvalid { path, reason } => {
+                write!(f, "渲染树非法（{path}）：{reason}")
+            }
+            CoreError::RenderTooLarge { path, reason } => {
+                write!(f, "渲染树超过上限（{path}）：{reason}")
+            }
+            CoreError::RenderTimeout => write!(f, "渲染超时"),
+            CoreError::RenderError(msg) => write!(f, "渲染器出错：{msg}"),
+            CoreError::RenderBusy => write!(f, "该插件的渲染调用过多（并发上限 2）"),
+            CoreError::RenderUnavailable(msg) => write!(f, "渲染器不可用：{msg}"),
+            CoreError::SlotActivateTimeout => write!(f, "插槽激活超时"),
+            CoreError::SlotActivateError(msg) => write!(f, "插槽激活失败：{msg}"),
+            CoreError::SlotUnavailable(msg) => write!(f, "插槽不可用：{msg}"),
             CoreError::Io(e) => write!(f, "IO 错误：{e}"),
             CoreError::Internal(msg) => write!(f, "内部错误：{msg}"),
         }
@@ -215,6 +271,43 @@ mod tests {
         );
         assert_eq!(CoreError::Io(std::io::Error::other("x")).code(), "IO");
         assert_eq!(CoreError::Internal("x".into()).code(), "INTERNAL");
+        // M6-8G：渲染器 / 插槽错误码（contract 固定词）。
+        assert_eq!(
+            CoreError::RenderTreeInvalid {
+                path: "$".into(),
+                reason: "tag_not_allowed".into()
+            }
+            .code(),
+            "RENDER_TREE_INVALID"
+        );
+        assert_eq!(
+            CoreError::RenderTooLarge {
+                path: "$".into(),
+                reason: "too_many_nodes".into()
+            }
+            .code(),
+            "RENDER_TOO_LARGE"
+        );
+        assert_eq!(CoreError::RenderTimeout.code(), "RENDER_TIMEOUT");
+        assert_eq!(CoreError::RenderError("x".into()).code(), "RENDER_ERROR");
+        assert_eq!(CoreError::RenderBusy.code(), "RENDER_BUSY");
+        assert_eq!(
+            CoreError::RenderUnavailable("x".into()).code(),
+            "RENDER_UNAVAILABLE"
+        );
+        // M6-8G：插槽激活错误码（plugins.md §6）。
+        assert_eq!(
+            CoreError::SlotActivateTimeout.code(),
+            "SLOT_ACTIVATE_TIMEOUT"
+        );
+        assert_eq!(
+            CoreError::SlotActivateError("x".into()).code(),
+            "SLOT_ACTIVATE_ERROR"
+        );
+        assert_eq!(
+            CoreError::SlotUnavailable("x".into()).code(),
+            "SLOT_UNAVAILABLE"
+        );
     }
 
     #[test]

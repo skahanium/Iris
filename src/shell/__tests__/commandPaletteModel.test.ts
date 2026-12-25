@@ -13,12 +13,14 @@ import {
 function cmd(
   id: string,
   visibility: "public" | "internal" = "public",
+  origin: "host" | "plugin" = "host",
 ): CommandDescriptor {
   return {
     id,
     title: id,
     description: "",
     visibility,
+    origin,
     milestone: "test",
     shortcut: null,
     when: null,
@@ -61,6 +63,11 @@ describe("命令面板模型（v0.10.2）", () => {
       "view.create",
       "export.docx",
       "export.pdf",
+      // M6-8B 宿主管理面（入口是设置页）
+      "app.pluginList",
+      "app.pluginSetEnabled",
+      "app.pluginGrant",
+      "app.pluginRevoke",
     ];
     for (const id of pruned) expect(PALETTE_HIDDEN_IDS.has(id), id).toBe(true);
     expect(PALETTE_HIDDEN_IDS.size).toBe(7 + pruned.length);
@@ -99,6 +106,16 @@ describe("命令面板模型（v0.10.2）", () => {
     expect(isInternalCommand(cmd("app.openVault", "internal"))).toBe(false);
     expect(isInternalCommand(cmd("index.rebuild", "internal"))).toBe(true);
     expect(isInternalCommand(cmd("doc.create", "public"))).toBe(false);
+  });
+
+  it("插件命令（origin = plugin）不进 ⌘K 面板，宿主命令照常展示", () => {
+    const shown = paletteCommands([
+      cmd("doc.create"),
+      cmd("com.example.plugin.hello", "public", "plugin"),
+      cmd("com.example.plugin.export", "public", "plugin"),
+      cmd("doc.save"),
+    ]).map((c) => c.id);
+    expect(shown).toEqual(["doc.create"]);
   });
 
   it("按命名空间分组，内部组排最后且合并为一组；砍出面板的命令不进任何组", () => {

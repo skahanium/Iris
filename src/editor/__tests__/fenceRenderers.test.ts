@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  EMPTY_PLUGIN_ADMISSION,
   FENCE_RENDERERS,
+  fenceContributionsFromAdmission,
   fenceRendererFor,
   loadFenceRendererRegistry,
+  loadFenceRendererRegistryFromAdmission,
   type FencePluginAdmission,
   type FenceRendererDef,
 } from "../fenceRenderers";
@@ -112,6 +115,18 @@ describe("围栏渲染器注册表（spec §2.7.2 / v0.12.14）", () => {
     expect(fenceRendererFor("chart", foreign.renderers)).toBeNull();
   });
 
+  it("已启用但未通过准入的插件渲染器被拒（not_admitted）", () => {
+    const snapshot = admission(["com.example.plugin"], [
+      ["com.example.plugin", ["editor:decorate"]],
+    ]);
+    const loaded = loadFenceRendererRegistry([pluginRenderer()], {
+      ...snapshot,
+      admittedPluginIds: [],
+    });
+    expect(loaded.renderers.map((d) => d.id)).toEqual(["mermaid", "iris"]);
+    expect(loaded.refusals[0]?.reason).toBe("not_admitted");
+  });
+
   it("空能力声明不能绕开能力校验", () => {
     const loaded = loadFenceRendererRegistry(
       [pluginRenderer({ requires: [] })],
@@ -143,10 +158,124 @@ function admission(
   grants: [string, FenceRendererDef["requires"]][],
 ): FencePluginAdmission {
   return {
-    enabledPluginIds,
+    enabledPluginIds: [...enabledPluginIds],
+    // 缺省：已启用的插件也已通过准入；需要「启用但未准入」的用例单独覆盖这个字段。
+    admittedPluginIds: [...enabledPluginIds],
+    // 绑定类型（PluginAdmission）用可变数组；这里复制一份，避免 readonly 不兼容。
     grants: grants.map(([pluginId, capabilities]) => ({
       pluginId,
-      capabilities,
+      capabilities: [...capabilities],
     })),
+    // M6-8G：声明快照的渲染器 / 插槽字段（本文件只测渲染器准入）。
+    renderers: [],
+    slots: [],
   };
 }
+
+describe("M6-8G 从内核准入快照装配围栏注册表", () => {
+  it("fenceContributionsFromAdmission 把声明转成插件贡献（含大小写 / match / requires 透传）", () => {
+    const snapshot: FencePluginAdmission = {
+      ...admission(["com.example.plugin"], [["com.example.plugin", ["editor:decorate"]]]),
+      renderers: [
+        {
+          pluginId: "com.example.plugin",
+          id: "com.example.plugin.chart",
+          info: "Chart",
+          match: "exact",
+          caseSensitive: true,
+          requires: ["editor:decorate"],
+        },
+      ],
+    };
+    expect(fenceContributionsFromAdmission(snapshot)).toEqual([
+      {
+        id: "com.example.plugin.chart",
+        info: "Chart",
+        match: "exact",
+        caseSensitive: true,
+        owner: { kind: "plugin", pluginId: "com.example.plugin" },
+        requires: ["editor:decorate"],
+      },
+    ]);
+  });
+
+  it("match 不是 exact / prefix 的声明被丢弃（不猜匹配方向）", () => {
+    const bad = {
+      ...admission(["com.example.plugin"], [["com.example.plugin", ["editor:decorate"]]]),
+      renderers: [
+        {
+          pluginId: "com.example.plugin",
+          id: "com.example.plugin.re",
+          info: "re",
+          match: "regex",
+          caseSensitive: false,
+          requires: ["editor:decorate"],
+        },
+      ],
+    } as FencePluginAdmission;
+    expect(fenceContributionsFromAdmission(bad)).toEqual([]);
+    expect(loadFenceRendererRegistryFromAdmission(bad).renderers.map((d) => d.id)).toEqual([
+      "mermaid",
+      "iris",
+    ]);
+  });
+
+  it("loadFenceRendererRegistryFromAdmission 与 loadFenceRendererRegistry(contributions, admission) 等价", () => {
+    const snapshot: FencePluginAdmission = {
+      ...admission(["com.example.plugin"], [["com.example.plugin", ["editor:decorate"]]]),
+      renderers: [
+        {
+          pluginId: "com.example.plugin",
+          id: "com.example.plugin.chart",
+          info: "chart",
+          match: "prefix",
+          caseSensitive: false,
+          requires: ["editor:decorate"],
+        },
+      ],
+    };
+    const viaSnapshot = loadFenceRendererRegistryFromAdmission(snapshot);
+    const direct = loadFenceRendererRegistry(
+      fenceContributionsFromAdmission(snapshot),
+      snapshot,
+    );
+    expect(viaSnapshot.renderers).toEqual(direct.renderers);
+    expect(viaSnapshot.refusals).toEqual(direct.refusals);
+    expect(fenceRendererFor("chart", viaSnapshot.renderers)?.id).toBe(
+      "com.example.plugin.chart",
+    );
+  });
+
+  it("快照里已启用但未授权 / 未准入的插件仍被同一条准入路径拒绝", () => {
+    const decl: FencePluginAdmission["renderers"][number] = {
+      pluginId: "com.example.plugin",
+      id: "com.example.plugin.chart",
+      info: "chart",
+      match: "prefix",
+      caseSensitive: false,
+      requires: ["editor:decorate"],
+    };
+    const noGrant: FencePluginAdmission = {
+      ...admission(["com.example.plugin"], []),
+      renderers: [decl],
+    };
+    expect(loadFenceRendererRegistryFromAdmission(noGrant).renderers.map((d) => d.id)).toEqual([
+      "mermaid",
+      "iris",
+    ]);
+    const notAdmitted: FencePluginAdmission = {
+      ...admission(["com.example.plugin"], [["com.example.plugin", ["editor:decorate"]]]),
+      admittedPluginIds: [],
+      renderers: [decl],
+    };
+    expect(
+      loadFenceRendererRegistryFromAdmission(notAdmitted).refusals[0]?.reason,
+    ).toBe("not_admitted");
+  });
+
+  it("空快照只得到两个内建项（未开库 / 读取失败的回退形状）", () => {
+    expect(loadFenceRendererRegistryFromAdmission(EMPTY_PLUGIN_ADMISSION).renderers).toEqual(
+      FENCE_RENDERERS,
+    );
+  });
+});

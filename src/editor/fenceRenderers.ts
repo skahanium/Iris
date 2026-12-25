@@ -30,6 +30,7 @@
 //   `loadFenceRendererRegistry`；`FENCE_RENDERERS` 只是内建项的冻结结果。
 
 import type { Capability } from "../ipc/bindings/Capability";
+import type { PluginAdmission } from "../ipc/bindings/PluginAdmission";
 import type { PluginDenyReason } from "../ipc/bindings/PluginDenyReason";
 
 export type FenceRendererId = string;
@@ -50,17 +51,17 @@ export interface FenceRendererDef {
   requires: readonly Capability[];
 }
 
-/** 宿主内核生成的准入快照。前端不读 iris.yaml，也不能凭它扩大权限。 */
-export interface FencePluginAdmission {
-  readonly enabledPluginIds: readonly string[];
-  readonly grants: readonly {
-    readonly pluginId: string;
-    readonly capabilities: readonly Capability[];
-  }[];
-}
+/**
+ * 宿主内核生成的准入快照：**与内核同源**（ts-rs 绑定 `PluginAdmission`，
+ * 由只读 IPC `plugin_admission` 提供）。前端不读 iris.yaml，也不能凭它扩大权限。
+ */
+export type FencePluginAdmission = PluginAdmission;
 
 export type FenceRendererRefusalReason =
-  | Extract<PluginDenyReason, "plugin_disabled" | "capability_not_granted">
+  | Extract<
+      PluginDenyReason,
+      "plugin_disabled" | "not_admitted" | "capability_not_granted"
+    >
   | "renderer_conflict"
   | "id_not_namespaced"
   | "invalid_declaration";
@@ -97,7 +98,14 @@ const BUILTIN_FENCE_RENDERERS: readonly FenceRendererDef[] = [
   },
 ];
 
-const EMPTY_ADMISSION: FencePluginAdmission = { enabledPluginIds: [], grants: [] };
+/** 空准入快照（未开库 / 读取失败 / 单测缺省）。 */
+export const EMPTY_PLUGIN_ADMISSION: FencePluginAdmission = {
+  enabledPluginIds: [],
+  admittedPluginIds: [],
+  grants: [],
+  renderers: [],
+  slots: [],
+};
 
 /** 准入输入：可信与否由调用来源决定，不看声明自己怎么说。 */
 interface AdmitInput {
@@ -146,6 +154,8 @@ function admitDeclarations(
   const refusals: FenceRendererRefusal[] = [];
   // 快照由宿主构造；这里仍按规范形式比对，避免空白差异造成「看起来已授权却拒绝」。
   const enabled = new Set(admission.enabledPluginIds.map((id) => id.trim()));
+  // 准入结论来自内核（manifest 有效且未与其他已准入插件冲突）：外壳只消费，不自行判定。
+  const admittedIds = new Set(admission.admittedPluginIds.map((id) => id.trim()));
   const grants = new Map(
     admission.grants.map((grant) => [
       grant.pluginId.trim(),
@@ -198,6 +208,11 @@ function admitDeclarations(
         refusals.push(refusal(definition, "plugin_disabled"));
         continue;
       }
+      if (!admittedIds.has(pluginId)) {
+        // 已启用但 manifest 无效 / 与其他插件冲突：与命令侧共用 `not_admitted` 词。
+        refusals.push(refusal(definition, "not_admitted"));
+        continue;
+      }
       const granted = grants.get(pluginId) ?? new Set<Capability>();
       const missing = definition.requires.filter((capability) => !granted.has(capability));
       if (missing.length > 0) {
@@ -235,7 +250,7 @@ function admitDeclarations(
  */
 export function loadFenceRendererRegistry(
   contributions: readonly FenceRendererDef[],
-  admission: FencePluginAdmission = EMPTY_ADMISSION,
+  admission: FencePluginAdmission = EMPTY_PLUGIN_ADMISSION,
 ): FenceRendererRegistry {
   return admitDeclarations(
     [
@@ -248,7 +263,7 @@ export function loadFenceRendererRegistry(
 
 const builtinRegistry = admitDeclarations(
   BUILTIN_FENCE_RENDERERS.map((def) => ({ def, trusted: true })),
-  EMPTY_ADMISSION,
+  EMPTY_PLUGIN_ADMISSION,
 );
 if (builtinRegistry.refusals.length > 0) {
   // 内建项是随程序发布的声明；缺项或冲突属于开发缺陷，不能悄悄变成代码块。
@@ -260,6 +275,44 @@ if (builtinRegistry.refusals.length > 0) {
 }
 
 export const FENCE_RENDERERS: readonly FenceRendererDef[] = builtinRegistry.renderers;
+
+/** 准入快照里的一条渲染器声明（不新 import 绑定，避免再登记一条跨层类型依赖）。 */
+type AdmissionRendererDecl = PluginAdmission["renderers"][number];
+
+/**
+ * M6-8G：把 `plugin_admission.renderers`（已准入插件的声明）转成 `loadFenceRendererRegistry`
+ * 的贡献输入。`match` 不是 `exact` / `prefix` 的声明在这里就丢弃——准入由加载器按
+ * 「无效声明」拒绝，不能先猜一个匹配方向。
+ *
+ * 只做形状转换，不做授权判定：启用 / 准入 / 能力全部交给加载器的同一条准入路径。
+ */
+export function fenceContributionsFromAdmission(
+  admission: FencePluginAdmission,
+): FenceRendererDef[] {
+  const out: FenceRendererDef[] = [];
+  for (const decl of (admission.renderers ?? []) as AdmissionRendererDecl[]) {
+    if (decl.match !== "exact" && decl.match !== "prefix") continue;
+    out.push({
+      id: decl.id,
+      info: decl.info,
+      match: decl.match,
+      caseSensitive: decl.caseSensitive,
+      owner: { kind: "plugin", pluginId: decl.pluginId },
+      requires: decl.requires,
+    });
+  }
+  return out;
+}
+
+/**
+ * M6-8G：从内核准入快照直接装配围栏注册表（内建项 + 已准入插件贡献，同一条准入路径）。
+ * 返回值每次调用都是新对象；`DocEditor` 以 `.renderers` 的引用身份触发模型重建。
+ */
+export function loadFenceRendererRegistryFromAdmission(
+  admission: FencePluginAdmission,
+): FenceRendererRegistry {
+  return loadFenceRendererRegistry(fenceContributionsFromAdmission(admission), admission);
+}
 
 /** 按 info string 取渲染器；未知 info string 返回 null（退化代码块）。 */
 export function fenceRendererFor(

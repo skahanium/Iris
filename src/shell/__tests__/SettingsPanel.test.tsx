@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SettingsPanel } from "../SettingsPanel";
 import { DEFAULT_APPEARANCE } from "../appearance";
+import type { PluginListEntry } from "../../ipc/bindings/PluginListEntry";
 
 afterEach(cleanup);
 
@@ -112,5 +113,108 @@ describe("SettingsPanel", () => {
     const props = renderPanel();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+// —— M6-8H：插件页签（宿主管理面，`docs/plugins.md` §5 的入口）——
+const ADMITTED: PluginListEntry = {
+  pluginId: "com.example.chart",
+  enabled: true,
+  admitted: true,
+  declared: ["editor:decorate", "fs-read"],
+  granted: ["editor:decorate"],
+  effective: ["editor:decorate"],
+  refusal: null,
+};
+
+const REFUSED: PluginListEntry = {
+  pluginId: "com.example.broken",
+  enabled: false,
+  admitted: false,
+  declared: [],
+  granted: [],
+  effective: [],
+  refusal: "manifest 缺失",
+};
+
+describe("SettingsPanel 插件页签（M6-8H）", () => {
+  it("列出插件：状态、启停开关与逐项授权 / 撤销；未准入只给原因", () => {
+    const props = renderPanel({
+      hasVault: true,
+      pluginsLoaded: true,
+      plugins: [ADMITTED, REFUSED],
+      safeMode: { active: false, nextLaunch: false },
+      onSetPluginEnabled: vi.fn(),
+      onGrantPlugin: vi.fn(),
+      onRevokePlugin: vi.fn(),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "插件" }));
+    const dialog = screen.getByTestId("settings-panel");
+    expect(within(dialog).getByText("com.example.chart")).toBeTruthy();
+    expect(within(dialog).getByText("已启用 · 已准入")).toBeTruthy();
+    expect(within(dialog).getByText(/未准入：manifest 缺失/)).toBeTruthy();
+    // 未准入插件不给任何操作入口。
+    expect(
+      within(dialog).queryByRole("switch", { name: "启用 com.example.broken" }),
+    ).toBeNull();
+
+    const toggle = within(dialog).getByRole("switch", { name: "启用 com.example.chart" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(props.onSetPluginEnabled).toHaveBeenCalledWith("com.example.chart", false);
+
+    // 逐项：已授权给「撤销」，未授权给「授权」。
+    fireEvent.click(within(dialog).getByRole("button", { name: "撤销" }));
+    expect(props.onRevokePlugin).toHaveBeenCalledWith("com.example.chart", "editor:decorate");
+    fireEvent.click(within(dialog).getByRole("button", { name: "授权" }));
+    expect(props.onGrantPlugin).toHaveBeenCalledWith("com.example.chart", "fs-read");
+  });
+
+  it("已授权但插件停用时标「未生效」（effective = manifest ∩ grant ∩ enabled）", () => {
+    renderPanel({
+      hasVault: true,
+      pluginsLoaded: true,
+      plugins: [{ ...ADMITTED, enabled: false, effective: [] }],
+      safeMode: { active: false, nextLaunch: false },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "插件" }));
+    expect(screen.getByText("已授权 · 未生效（插件已停用）")).toBeTruthy();
+    expect(screen.getByText("已停用 · 已准入")).toBeTruthy();
+  });
+
+  it("安全模式：横幅、挂起开关与卸载入口", () => {
+    const props = renderPanel({
+      hasVault: true,
+      pluginsLoaded: true,
+      plugins: [],
+      safeMode: { active: true, nextLaunch: true },
+      onSetNextSafeMode: vi.fn(),
+      onUnloadAllPlugins: vi.fn(),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "插件" }));
+    const dialog = screen.getByTestId("settings-panel");
+    expect(within(dialog).getByRole("status").textContent).toContain("当前处于安全模式");
+    const next = within(dialog).getByRole("switch", { name: "下次以安全模式启动" });
+    expect(next.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(next);
+    expect(props.onSetNextSafeMode).toHaveBeenCalledWith(false);
+    fireEvent.click(within(dialog).getByRole("button", { name: "立即卸载全部" }));
+    expect(props.onUnloadAllPlugins).toHaveBeenCalledTimes(1);
+  });
+
+  it("未开库 / 空列表 / 读取失败各有显式文案（不静默）", () => {
+    renderPanel({ hasVault: false, pluginsLoaded: true });
+    fireEvent.click(screen.getByRole("button", { name: "插件" }));
+    expect(screen.getByText("打开 vault 后可管理插件。")).toBeTruthy();
+
+    cleanup();
+    renderPanel({ hasVault: true, pluginsLoaded: true, plugins: [] });
+    fireEvent.click(screen.getByRole("button", { name: "插件" }));
+    expect(screen.getByText("此 vault 没有插件。")).toBeTruthy();
+
+    cleanup();
+    renderPanel({ hasVault: true, pluginsLoaded: true, pluginsError: "读取失败" });
+    fireEvent.click(screen.getByRole("button", { name: "插件" }));
+    expect(screen.getByRole("alert").textContent).toContain("读取失败");
   });
 });

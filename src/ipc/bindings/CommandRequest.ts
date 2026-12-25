@@ -3,4 +3,8 @@
 /**
  * 命令请求信封。`context` 为 `when` 谓词的外壳断言（后端复核）。
  */
-export type CommandRequest = { id: string, params: unknown, context: unknown, };
+export type CommandRequest = { id: string, params: unknown, context: unknown, 
+/**
+ * M6-7：可取消命令由调用方生成的随机运行标识；不提供则只执行、不能从界面取消。
+ */
+runId?: string, };

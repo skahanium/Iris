@@ -56,6 +56,12 @@ const h = vi.hoisted(() => {
   const moveDoc = vi.fn();
   const rewriteLinks = vi.fn();
   const setPropertyAndSync = vi.fn();
+  // M6-8G：准入快照与插槽激活（默认空快照 / 成功 null；用例按需覆盖）。
+  const pluginAdmission = vi.fn();
+  const pluginSlotActivate = vi.fn();
+  // M6-8H：安全模式状态与两个入口（默认未挂起；用例按需覆盖）。
+  const pluginSafeModeState = vi.fn();
+  const pluginSafeModeApply = vi.fn();
   const close = vi.fn();
   // Windows 自绘标题栏（ADR-0026）的窗口控制 mock
   const minimize = vi.fn(async () => undefined);
@@ -233,6 +239,10 @@ const h = vi.hoisted(() => {
     moveDoc,
     rewriteLinks,
     setPropertyAndSync,
+    pluginAdmission,
+    pluginSlotActivate,
+    pluginSafeModeState,
+    pluginSafeModeApply,
     close,
     minimize,
     toggleMaximize,
@@ -281,6 +291,9 @@ vi.mock("../ipc/commands", () => ({
   toAssetSrc: (abs: string) => abs,
   listCommands: h.listCommands,
   executeCommand: h.executeCommand,
+  // M6-7：开库与索引长任务都带 runId / 取消入口，mock 需与真实模块同形。
+  newRunId: () => "run-test",
+  cancelCommand: async () => ({ accepted: true, reason: "cancelling" }),
   readDoc: h.readDoc,
   docList: h.docList,
   blockAt: h.blockAt,
@@ -314,6 +327,13 @@ vi.mock("../ipc/commands", () => ({
     parse_errors: 0,
   }),
   indexErrors: async () => [],
+  // M6-8G：围栏渲染器 / 状态栏插槽的准入快照与渲染调用（mock 需与真实模块同形）。
+  pluginAdmission: h.pluginAdmission,
+  pluginRender: async () => ({ kind: "text", value: "" }),
+  pluginSlotActivate: h.pluginSlotActivate,
+  // M6-8H：安全模式状态与入口（mock 需与真实模块同形）。
+  pluginSafeModeState: h.pluginSafeModeState,
+  pluginSafeModeApply: h.pluginSafeModeApply,
   docSaveExecutor: (relPath: string) => async (content: string, expectedHash: string) => {
     const value = (await h.executeCommand(
       "doc.save",
@@ -577,6 +597,25 @@ beforeEach(() => {
   h.listCommands.mockResolvedValue(commands);
   h.readDoc.mockResolvedValue(docContent);
   h.executeCommand.mockImplementation(defaultExecute);
+  h.pluginAdmission.mockReset();
+  h.pluginAdmission.mockResolvedValue({
+    enabledPluginIds: [],
+    admittedPluginIds: [],
+    grants: [],
+    renderers: [],
+    slots: [],
+  });
+  h.pluginSlotActivate.mockReset();
+  h.pluginSlotActivate.mockResolvedValue(null);
+  h.pluginSafeModeState.mockReset();
+  h.pluginSafeModeState.mockResolvedValue({ active: false, nextLaunch: false });
+  h.pluginSafeModeApply.mockReset();
+  h.pluginSafeModeApply.mockResolvedValue({
+    active: false,
+    nextLaunch: false,
+    purgedKeys: 0,
+    purgeError: null,
+  });
 });
 
 async function mountWithDoc() {
@@ -2555,5 +2594,54 @@ describe("B6a · A50 链接激活（v0.12.14）", () => {
     fireEvent.mouseDown(el, { metaKey: true });
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(h.readDoc.mock.calls.length).toBe(before);
+  });
+});
+
+describe("M6-8G · 状态栏插槽（plugin_admission → plugin_slot_activate）", () => {
+  const admissionWithSlot = {
+    enabledPluginIds: ["com.example.alpha"],
+    admittedPluginIds: ["com.example.alpha"],
+    grants: [{ pluginId: "com.example.alpha", capabilities: ["ui:slot"] }],
+    renderers: [],
+    slots: [
+      {
+        pluginId: "com.example.alpha",
+        contributionId: "com.example.alpha.stat",
+        slot: "statusbar",
+        label: "字数统计",
+        icon: "info",
+      },
+    ],
+  };
+
+  it("准入快照里的状态栏项出现在状态栏，点击调 plugin_slot_activate", async () => {
+    h.pluginAdmission.mockResolvedValue(admissionWithSlot);
+    await mountWithDoc();
+    const button = await screen.findByRole("button", { name: "字数统计" });
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(h.pluginSlotActivate).toHaveBeenCalledWith({
+        pluginId: "com.example.alpha",
+        contributionId: "com.example.alpha.stat",
+      }),
+    );
+  });
+
+  it("未授 ui:slot 的插槽不出现（筛选在呈现面，内核另会现场复核）", async () => {
+    h.pluginAdmission.mockResolvedValue({
+      ...admissionWithSlot,
+      grants: [{ pluginId: "com.example.alpha", capabilities: ["fs-read"] }],
+    });
+    await mountWithDoc();
+    await waitFor(() => expect(h.pluginAdmission).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "字数统计" })).toBeNull();
+  });
+
+  it("激活失败显示错误 toast", async () => {
+    h.pluginAdmission.mockResolvedValue(admissionWithSlot);
+    h.pluginSlotActivate.mockRejectedValueOnce({ code: "SLOT_ACTIVATE_TIMEOUT", message: "插件超时" });
+    await mountWithDoc();
+    fireEvent.click(await screen.findByRole("button", { name: "字数统计" }));
+    expect(await screen.findByText("插件超时")).toBeTruthy();
   });
 });

@@ -151,9 +151,14 @@ pub fn scan_vault(root: &Path) -> Result<VaultInfo, CoreError> {
         .follow_links(false)
         .into_iter()
         .filter_entry(|e| {
-            e.depth() == 0
-                || !(e.file_type().is_dir()
-                    && is_skipped_dir_name(&e.file_name().to_string_lossy()))
+            if e.depth() == 0 || !e.file_type().is_dir() {
+                return true;
+            }
+            let name = e.file_name().to_string_lossy();
+            // 顶层 `plugins/` 不进扫描与索引（plugins.md §4）；嵌套同名目录仍是用户内容。
+            // 目录名不分大小写：大小写不敏感文件系统上 `Plugins/` 就是同一目录。
+            !(is_skipped_dir_name(&name)
+                || (e.depth() == 1 && crate::plugin::is_plugin_dir_name(&name)))
         });
 
     for entry in walker {
@@ -294,7 +299,7 @@ pub struct FileEntry {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct FileList {
     pub entries: Vec<FileEntry>,
-    /// vault 相对目录（含空目录）；不含根、dot 目录、node_modules、symlink。
+    /// vault 相对目录（含空目录）；不含根、dot 目录、node_modules、顶层 `plugins/`、symlink。
     pub folders: Vec<String>,
     pub warnings: Vec<ScanWarning>,
 }
@@ -334,9 +339,13 @@ pub fn list_files(root: &Path, folder: Option<&str>) -> Result<FileList, CoreErr
         .follow_links(false)
         .into_iter()
         .filter_entry(|e| {
-            e.depth() == 0
-                || !(e.file_type().is_dir()
-                    && is_skipped_dir_name(&e.file_name().to_string_lossy()))
+            if e.depth() == 0 || !e.file_type().is_dir() {
+                return true;
+            }
+            let name = e.file_name().to_string_lossy();
+            // 与 scan_vault 同口径：顶层 `plugins/` 不进清单（plugins.md §4），嵌套同名目录仍是用户内容。
+            !(is_skipped_dir_name(&name)
+                || (e.depth() == 1 && crate::plugin::is_plugin_dir_name(&name)))
         });
 
     for entry in walker {
@@ -1116,5 +1125,62 @@ mod tests {
             elapsed < std::time::Duration::from_millis(500),
             "2k 扫描超预算（500ms）：{elapsed:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod plugins_exclusion_tests {
+    use super::*;
+    use std::fs;
+
+    /// 顶层 `plugins/` 不进扫描（plugins.md §4）；嵌套同名目录仍是用户内容。
+    #[test]
+    fn scan_skips_top_level_plugins_dir_only() {
+        let root = std::env::temp_dir().join(format!(
+            "iris-scan-plugins-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(root.join("plugins/com.example.alpha")).unwrap();
+        fs::write(
+            root.join("plugins/com.example.alpha/readme.md"),
+            b"# plugin",
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("notes/plugins")).unwrap();
+        fs::write(root.join("notes/plugins/keep.md"), b"# keep").unwrap();
+        fs::write(root.join("a.md"), b"# a").unwrap();
+
+        let info = scan_vault(&root).unwrap();
+        let rels: Vec<&str> = info.docs.iter().map(|d| d.rel_path.as_str()).collect();
+        assert!(rels.contains(&"a.md"));
+        assert!(rels.contains(&"notes/plugins/keep.md"), "{rels:?}");
+        assert!(
+            !rels.iter().any(|r| r.starts_with("plugins/")),
+            "顶层 plugins/ 不得进扫描：{rels:?}"
+        );
+        // 目录名不分大小写：大小写不敏感文件系统上 `Plugins/` 就是同一目录。
+        let mixed =
+            std::env::temp_dir().join(format!("iris-scan-plugins-mixed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&mixed);
+        fs::create_dir_all(mixed.join("Plugins/com.example.alpha")).unwrap();
+        fs::write(
+            mixed.join("Plugins/com.example.alpha/readme.md"),
+            b"# readme",
+        )
+        .unwrap();
+        let mixed_info = scan_vault(&mixed).unwrap();
+        assert!(
+            mixed_info
+                .docs
+                .iter()
+                .all(|d| !d.rel_path.to_ascii_lowercase().starts_with("plugins/")),
+            "顶层 Plugins/ 同样不得进扫描：{:?}",
+            mixed_info.docs
+        );
+        let _ = fs::remove_dir_all(&mixed);
+        let _ = fs::remove_dir_all(&root);
     }
 }

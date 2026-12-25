@@ -19,7 +19,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 
 ## 索引
 
-- 编号 0001–0058。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
+- 编号 0001–0062。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
 - **合并**：ADR-0008 → ADR-0006；ADR-0011 → ADR-0007；ADR-0025、ADR-0035 → ADR-0021。
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。
@@ -205,8 +205,9 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 状态：接受
 ### ADR-0049 · 长任务执行与索引锁边界
 - 决定：执行策略归 `CommandDescriptor`（`long_running`），`ipc.rs` 只按元数据分派；长任务不得进入 `&mut Session` 路径，改吃 `parts` 锁外执行；`rebuild` 按批释放 index 锁；`open_vault` 的索引对账移出 session 锁；写路径逐步改 parts。不拆 Session、不引连接池；S11 的完整异步 API + 超时 + 取消仍不承诺，`cancelable` 保持 false。
+- 修正（v0.13.3 M6-7，只追加）：长任务的预算超时、取消令牌与 `runId` 已交付，六条长任务命令（`export.docx` / `export.pdf` / `export.typst` / `index.rebuild` / `index.verify` / `app.openVault`）`cancelable: true`；上段末句「超时 + 取消仍不承诺，`cancelable` 保持 false」不再有效。仍有效的是锁边界、`long_running` 分派与 `parts` 锁外执行；未兑现的是内核签名 async 化（留 M6-8）。
 - 现行文本：[architecture.md](architecture.md) §2；§7.1 S11
-- 重估触发：多窗口 / 插件 / 真实取消需求出现；锁测试证明批间一致性无法保持（未触发）
+- 重估触发：多窗口 / 插件 / 真实取消需求出现（**已触发**——M6-7 已按此交付）；锁测试证明批间一致性无法保持（未触发）
 - 状态：接受
 ### ADR-0050 · GPU 利用边界：合成层卫生优先，WebGL/WebGPU 按场景引入
 - 决定：GPU 利用分三层：P0 测量与基线；P1 合成层卫生（`contain` / `content-visibility` 精准使用、去 layout / paint 过渡、保持零全局 `will-change`）；P2 仅在真实业务立项时评估 WebGL / WebGPU。不做 WebGL/WebGPU 编辑器、不做着色器 / 弹跳动效、不做 `backdrop-filter` / vibrancy、不在发布版用 `--disable-gpu`。
@@ -253,4 +254,25 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 决定：M6 立项为十二阶段，编号 M6-0 至 M6-11。依赖顺序：M6-1 是 M6-2、M6-3、M6-4、M6-5、M6-6、M6-9 的前置；M6-2 是 M6-7 的前置；M6-4 是 M6-5 的前置；M6-6 与 M6-7 是 M6-8 的前置；M6-8 与 v1.0.0 立项是 M6-11 的前置。版本级别：M6-1、M6-2、M6-3 与 M6-7、M6-8 为小版本（spec 实质修订）；M6-4、M6-5、M6-6、M6-9、M6-10 为补丁；M6-11 为大版本（判据含插件 API）。semver 口径：公共命令对插件开放但不承诺兼容，起点仍是首次对外发布（未立项）。不做：官方市场、签名与自动更新、插件 UI 框架、热重载、磁盘契约变更、新增公共命令。M6 收口不构成 v1.0.0 准入。
 - 现行文本：[roadmap.md](roadmap.md) §1.2 与 §1.3；[architecture.md](architecture.md) §4、§7.1 与 §7.2；[m6/README.md](m6/README.md)
 - 重估触发：某一阶段超出提交上限两倍仍无法收口；M6-3 全部改为「声明不支持」使 v0.13.0 失去小版本判据；第三个真实插件需求早于 M6-8 出现；v1.0.0 立项（触发 M6-11）（未触发）
+- 状态：接受
+- 修正：M6-7、M6-8 各拆为子阶段（M6-7A–E、M6-8A–H），组级提交上限 6、8 作废，改为每子阶段不超过 3 次；前置链改为 M6-7A→…→M6-7E，M6-8A 前置 M6-7E；版本级别、v0.13.3 一次合入与 tag、契约归宿不变。阶段划分见 [m6/README.md](m6/README.md)。
+### ADR-0059 · 插件运行时选型与宿主 crate 边界
+- 决定：插件运行时用 `rquickjs =0.15.0`，启用 `loader` 与 `parallel` 特性（版本与特性名已对 crates.io 核实，0.15.0 为当前最新稳定版）；每插件一线程一运行时，插件之间不共享运行时；插件宿主是根工作区 crate `iris-plugin-host`（`version.workspace = true`），`iris-core` 不依赖它、保持零网络与零 JS 运行时，`src-tauri` 对它的依赖在运行时落地（M6-8C）时引入；网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内，`xtask boundaries` 的 R5 manifest 扫描覆盖 `crates/*/Cargo.toml` 全部成员，为 `iris-plugin-host` 开具名豁免的口径由本 ADR 记录、由 M6-8F 随依赖落地，`iris-core`、`src-tauri` 与外壳仍全检；M6-8 交付的是插件宿主侧的全异步与超时，内核 `Session` 签名 async 化不在 M6-8 范围（debt C46 余项保留）；不做 Node 兼容、原生插件、热重载、官方市场、签名与自动更新。
+- 现行文本：[plugins.md](plugins.md) §7 与 §9；[architecture.md](architecture.md) §2、§7.1 与 §7.2；[AGENTS.md](../AGENTS.md) 铁律 2；[commands.md](commands.md) 插件命令节；延续 ADR-0007 的插件 caller / capability 轮廓与 ADR-0058 的 M6 立项口径
+- 重估触发：rquickjs 0.15.0 的版本或 `loader` / `parallel` 特性名与实际不符；M6-8B 冻结鉴权模型时复核本 ADR 的能力网关口径；`iris-core` 出现对 `iris-plugin-host` 的依赖（未触发）
+- 状态：接受
+### ADR-0060 · M6-8 复核后续：来源字段、长任务登记、激活接线与安全模式启动标志
+- 决定：`CommandDescriptor` 加 `origin`（`host` / `plugin`）显式标明来源，外壳据此把插件命令挡在 ⌘K 外而保留 `command_list`；`doc.save` 升为公共命令（`when` 为 HasVault，带 `expectedHash` 条件写）；`view.addRow` 读后写，要求 `fs-read` + `fs-write`；插件长任务与宿主共用 `RunRegistry`（`runId` 随事件发出、`command_cancel` 可取消，撤权 / 禁用 / 停用仍按插件取消）；激活接线落地（开库成功锁释放后按 `plugins.enabled` + 准入激活、启停触发激活 / 停用、切库先停用旧库实例、激活失败只告警）；安全模式先落启动标志 `--safe-mode` / `IRIS_SAFE_MODE=1`，不改写启用状态，设置页与其两个入口（「下次以安全模式启动」「立即卸载全部」）留 M6-8H。
+- 现行文本：[commands.md](commands.md) 插件命令节；[plugins.md](plugins.md) §5、§8、§10；[architecture.md](architecture.md) §7.1、§7.2
+- 重估触发：插件命令出现参数 schema 与可读说明（面板展示策略可改）；设置页提交后复评安全模式的三个入口是否齐备；`RunRegistry` 语义扩展到非命令来源（未触发）
+- 状态：接受
+### ADR-0061 · M6-8E 文件网关落点：`iris-core::plugin::gateway` 与固定方法面
+- 决定：文件网关落 `iris-core` 的 `plugin::gateway`（不新增顶层模块、不新增依赖、不进 `iris-plugin-host`）：`fs.*` / `ext.*` / `data.*` / `cache.*` 是 `iris.call` 的固定方法面，**不是公共命令、不进命令注册表**，由宿主 `KernelHostApi::dispatch` 在查注册表前按方法名分支；每次调用现场准入（`plugin::admit`）并按方法要求 `fs-read` / `fs-write`，缺能力在路径校验与 IO 之前拒绝。`fs.*` / `ext.*` 用 vault 相对路径，`data.*` 相对 `plugins/<id>/data/`，`cache.*` 相对 `.iris/plugins/<id>/`（插件不能寻址他人）；`ext.<pluginId>` 只写自己的键、经 `Session` 的插件写路径（`Actor::Plugin`）走 `after_write` 进索引，data / cache 原样存取且不进索引，缓存仍可丢弃、可重建；不新增锁、数据位置、磁盘契约、`CoreError` 变体或门禁规则。
+- 现行文本：[plugins.md](plugins.md) §3「方法面」、§4、§10；[architecture.md](architecture.md) §2 的 `plugin` 行与 §7.1
+- 重估触发：出现第二个不得由方法名分派、必须进命令注册表的文件类入口；网络 / secure-storage 网关落地时复评网关落点是否仍应同在 `iris-core`（**已触发**：结论是**不**——network 因零网络铁律落 `iris-plugin-host`、secure-storage 因 OS 集成落 `src-tauri`，见 ADR-0062）
+- 状态：接受
+### ADR-0062 · M6-8F 网络与 secure-storage 网关落点：方法面、`networkAllow` 与 R5 具名豁免清单
+- 决定：network 网关落 `iris-plugin-host` 的 `net` 模块（`iris-core` 零网络铁律与 R5 禁 `std::net` / `hyper`，故**不**与文件网关同在 `iris-core`；`iris-plugin-host` 不依赖 `iris-core`，准入身份与域名白名单由宿主以 `NetContext` 传入，能力与白名单都不得由插件或请求参数伪造）；secure-storage 网关落 `src-tauri`（OS keychain 集成在宿主侧，R5 不禁 keychain）。方法面固定为 `net.fetch` 与 `secrets.get|set|delete|list`——**不是公共命令、不进命令注册表**，由 `KernelHostApi` 在查注册表前按方法名分支，未知方法仍 `INVALID_COMMAND`；每次调用现场准入并按方法要求 `network` / `secure-storage`，缺能力在 URL / 键校验与 IO 之前拒绝。manifest 新增 `networkAllow`（精确域名上限：非空但未声明 `network` 权限即整插件拒绝；声明 `network` 而白名单为空则无任何可访问域名）。network 的可执行口径（仅 https 与 443、仅 HTTP/1.1、不读环境代理、无压缩、无 cookie jar、证书按 OS 信任库且不提供跳过开关、DNS 一次解析全量校验并把已校验地址钉住给连接、重定向跟随并逐跳复检 ≤5 跳、地址策略与各项上限）与 secure-storage 口径（值只存 OS keychain、service `iris.vault.<vault 身份>` + account `<pluginId>/<key>`、无文件回退、宿主 app data 只存**键名索引**且不含值、停用不清密钥、`purge_plugin` / `purge_vault` 只删自己的条目、`secrets.*` 不要求 vault 可写）写入契约；新增网关错误码（`NETWORK_DENIED` + `details.reason`、`NETWORK_TIMEOUT`、`NETWORK_TOO_LARGE`、`NETWORK_ERROR`、`RATE_LIMITED`、`SECRET_NOT_FOUND`、`SECRET_TOO_LARGE`、`SECRET_INVALID_KEY`、`SECRET_LIMIT_REACHED`、`KEYCHAIN_UNAVAILABLE`）。R5 manifest 扫描的具名豁免**清单**为且仅为 `crates/iris-plugin-host/Cargo.toml`（`iris-core`、`src-tauri`、根 manifest 与源码符号扫描仍全检）；不新增门禁规则、CI job、xtask 子命令。
+- 现行文本：[plugins.md](plugins.md) §1、§3、§9、§10；[architecture.md](architecture.md) §2、§7.1；[spec-history.md](spec-history.md) v0.52；[m6/README.md](m6/README.md) M6-8F 行
+- 重估触发：出现 per-host 授权粒度需求（域名白名单需与授权存储交叉）；插件需要二进制 / 流式响应体、HTTP/2 或代理；`secrets.list` 依赖的键名索引被判定为不可接受的宿主状态；`iris-plugin-host` 出现对 `iris-core` 的依赖（未触发）
 - 状态：接受

@@ -20,17 +20,29 @@ pub struct CommandDescriptor {
     pub title: String,
     pub description: String,
     pub visibility: CommandVisibility,
+    /// 命令来源：宿主静态注册表，还是活动插件贡献的动态命令（M6-8D 复核补齐）。
+    /// 插件命令在加载后并入命令清单、停用即撤回；它们没有宿主侧的用户可见元数据
+    /// （无参数 schema、无说明），外壳据此把它们与宿主命令分开处理。
+    pub origin: CommandOrigin,
     pub milestone: String,
     pub shortcut: Option<String>,
     /// 简单上下文谓词；不满足时面板隐藏、后端拒绝（UNAVAILABLE）
     pub when: Option<WhenPredicate>,
     /// 参数 schema（仅描述，M0 不生成表单）
     pub params: Vec<ParamSpec>,
-    /// 是否可取消（M0 全部 false；S11 起 API 全异步可取消）
+    /// 是否可取消（M6-7 起：提交点前有真实取消检查点的长任务为 true；内核签名仍同步）
     pub cancelable: bool,
     /// 长任务执行元数据（v0.12.11 / B4 / ADR-0049）：`true` 表示该命令的慢工作
     /// 可在 session 锁外执行（IPC 只按本字段分派，不再维护 `LONG_OPS` 名单）。
     pub long_running: bool,
+}
+
+/// 命令来源。宿主静态命令与插件贡献的动态命令共用同一个 `CommandDescriptor` 形状。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum CommandOrigin {
+    Host,
+    Plugin,
 }
 
 /// 命令可用性谓词（S4 §4.1）。
@@ -136,6 +148,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "关于 Iris".into(),
             description: "版本与构建信息".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: None,
             when: None,
@@ -149,6 +162,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             description:
                 "打开设置（主题 / 字号 / 栏宽 / 章节编号 / 字体 / 强调色 / 段首缩进 / 关于）".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M2".into(),
             shortcut: None,
             when: None,
@@ -161,11 +175,12 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "打开文件夹…".into(),
             description: "选择一个文件夹作为库".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: Some("Cmd+O".into()),
             when: None,
             params: vec![param("path", "string", true)],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         CommandDescriptor {
@@ -173,6 +188,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "新建文档".into(),
             description: "新建一篇文档".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: Some("Cmd+N".into()),
             when: Some(WhenPredicate::HasVault),
@@ -189,6 +205,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "新建文件夹".into(),
             description: "在当前文件夹下新建文件夹".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -204,6 +221,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "快速打开".into(),
             description: "按标题打开文档".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: Some("Cmd+P".into()),
             when: Some(WhenPredicate::HasVault),
@@ -216,6 +234,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "全文检索".into(),
             description: "全库检索正文与标题".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1b".into(),
             shortcut: Some("Cmd+Shift+F".into()),
             // 有 vault 即可调用；索引不可用时由 session 返回 INDEX_UNAVAILABLE。
@@ -232,6 +251,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "重命名".into(),
             description: "重命名并更新引用它的链接".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1b".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -247,6 +267,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "移动".into(),
             description: "移动到别的文件夹并更新链接".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1b".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -262,6 +283,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "重写链接".into(),
             description: "把指向旧路径的链接改为新路径".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M1b".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -276,10 +298,14 @@ fn build_registry() -> Vec<CommandDescriptor> {
             id: "doc.save".into(),
             title: "保存".into(),
             description: "保存当前文档".into(),
-            visibility: CommandVisibility::Internal,
+            visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: Some("Cmd+S".into()),
-            when: Some(WhenPredicate::HasDoc),
+            // M6-8D 复核补齐：`doc.save` 升为公共命令后对插件开放。它的前置条件
+            // （path + expectedHash）自足，不需要 UI 上下文——`when` 不能是 HasDoc，
+            // 否则插件（context = null）永远不可达。
+            when: Some(WhenPredicate::HasVault),
             params: vec![
                 param("path", "string", true),
                 param("content", "string", true),
@@ -293,6 +319,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "重新载入".into(),
             description: "放弃未保存修改，从磁盘重新读取".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -305,6 +332,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "切换源码模式".into(),
             description: "显示或隐藏语法标记（只改显示）".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -317,6 +345,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "插入链接".into(),
             description: "插入指向文档或段落的链接".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -334,6 +363,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "复制段链".into(),
             description: "复制指向当前段落的链接".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -350,6 +380,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "固定段落编号".into(),
             description: "给段落分配一个可被引用的固定编号".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -365,6 +396,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "切换反链面板".into(),
             description: "打开或关闭右侧面板".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M1a".into(),
             shortcut: Some("Cmd+Shift+B".into()),
             when: Some(WhenPredicate::HasDoc),
@@ -377,6 +409,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "写入属性".into(),
             description: "修改笔记的属性字段".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M1b".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -394,6 +427,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "保存视图状态".into(),
             description: "记住列宽、排序与折叠".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M2 S3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -412,6 +446,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "新建视图".into(),
             description: "在所选文件夹新建视图（表格或看板）".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M2 S5".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -428,6 +463,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "新建行".into(),
             description: "在视图所属文件夹新建一行笔记".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M2 S5".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -440,11 +476,12 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "重建索引".into(),
             description: "重新扫描全库并重建索引".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M0".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasIndex),
             params: vec![],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         CommandDescriptor {
@@ -452,11 +489,12 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "校验索引".into(),
             description: "核对索引与文件是否一致".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "v0.4.1".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasIndex),
             params: vec![],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         CommandDescriptor {
@@ -464,6 +502,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "导出 Word".into(),
             description: "导出为 .docx".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3 S2".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -474,7 +513,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 // v0.8.0（spec v0.45 §2.8）：是否写章节编号；缺省 false。
                 param("numbering", "boolean", false),
             ],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         CommandDescriptor {
@@ -482,6 +521,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "导出 PDF".into(),
             description: "导出为 .pdf".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3 S2".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -492,7 +532,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 // v0.8.0（spec v0.45 §2.8）：是否写章节编号；缺省 false。
                 param("numbering", "boolean", false),
             ],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         CommandDescriptor {
@@ -500,6 +540,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "导出 Typst 源".into(),
             description: "导出排版源文件（调试用）".into(),
             visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
             milestone: "M3 S2".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -510,7 +551,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
                 // v0.8.0（spec v0.45 §2.8）：是否写章节编号；缺省 false。
                 param("numbering", "boolean", false),
             ],
-            cancelable: false,
+            cancelable: true,
             long_running: true,
         },
         // M3 S5 表格组件（commands.md M3 登记）：内核无 UI，一律返回宿主意图，
@@ -520,6 +561,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "合并单元格".into(),
             description: "合并选中的单元格".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -532,6 +574,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "拆分单元格".into(),
             description: "拆开合并的单元格".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -544,6 +587,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "上方插入行".into(),
             description: "在上方插入一行".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -556,6 +600,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "下方插入行".into(),
             description: "在下方插入一行".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -568,6 +613,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "删除行".into(),
             description: "删除当前行".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -580,6 +626,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "左插一列".into(),
             description: "在左侧插入一列".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -592,6 +639,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "右插一列".into(),
             description: "在右侧插入一列".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -604,6 +652,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "删除列".into(),
             description: "删除当前列".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M3".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
@@ -617,6 +666,7 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "删除笔记".into(),
             description: "物理删除指定笔记（不可恢复；写入闸门 actor/expectedHash）".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M4".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasVault),
@@ -637,10 +687,74 @@ fn build_registry() -> Vec<CommandDescriptor> {
             title: "专注模式".into(),
             description: "隐藏侧栏/右栏/状态栏，只留正文".into(),
             visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
             milestone: "M4".into(),
             shortcut: None,
             when: Some(WhenPredicate::HasDoc),
             params: vec![],
+            cancelable: false,
+            long_running: false,
+        },
+        // M6-8B 宿主管理面（commands.md「插件命令」节）：内部命令，不进 ⌘K 面板，
+        // 入口是设置页；插件不可调用（内部命令对插件不可达）。
+        CommandDescriptor {
+            id: "app.pluginList".into(),
+            title: "插件列表".into(),
+            description: "列出已发现的插件及其启用、准入与授权状态".into(),
+            visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
+            milestone: "M6-8".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![],
+            cancelable: false,
+            long_running: false,
+        },
+        CommandDescriptor {
+            id: "app.pluginSetEnabled".into(),
+            title: "启用或停用插件".into(),
+            description: "写 vault 根 iris.yaml 的 plugins.enabled（经写入闸门）".into(),
+            visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
+            milestone: "M6-8".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("pluginId", "string", true),
+                param("enabled", "boolean", true),
+            ],
+            cancelable: false,
+            long_running: false,
+        },
+        CommandDescriptor {
+            id: "app.pluginGrant".into(),
+            title: "授予插件能力".into(),
+            description: "授予某插件一项能力（写宿主 app data，不进 vault）".into(),
+            visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
+            milestone: "M6-8".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("pluginId", "string", true),
+                param("capability", "string", true),
+            ],
+            cancelable: false,
+            long_running: false,
+        },
+        CommandDescriptor {
+            id: "app.pluginRevoke".into(),
+            title: "撤销插件能力".into(),
+            description: "撤销某插件的一项能力（下一次网关调用前生效）".into(),
+            visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
+            milestone: "M6-8".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasVault),
+            params: vec![
+                param("pluginId", "string", true),
+                param("capability", "string", true),
+            ],
             cancelable: false,
             long_running: false,
         },
@@ -650,10 +764,16 @@ fn build_registry() -> Vec<CommandDescriptor> {
 /// 公共命令的插件可达性分类。默认拒绝：每条公共命令必须在此明确登记。
 /// 这个表不是 IPC 契约，不改变 `CommandDescriptor`；M6-8 扩展插件面时逐条补齐。
 ///
-/// 两条硬约束由测试守住：
-/// - `Allowed` 不得是空能力表——那等于给插件一条零门槛命令；
-/// - 不得登记 `long_running` 命令——插件入口在 session 锁内执行，长任务的锁外分派
-///   由 IPC 按 `long_running` 单独处理，异步化属 M6-7。
+/// 口径（`docs/plugins.md` §5 / commands.md「插件命令」节）：
+/// - **能力**：读走 `fs-read`；写走 `fs-write`；导出读源文档 + 写导出目标（`fs-read` + `fs-write`）；
+/// - **不得是空能力表**（那等于给插件一条零门槛命令）；
+/// - **UI 上下文命令仍宿主专属**：`when` 需要 `HasDoc` / `IsDirty`（外壳上下文）的一律
+///   `HostOnly`，插件调用没有 UI 上下文；
+/// - **写**：改写与删除带 `expectedHash` 前置条件（`doc.save` / `doc.delete`）；创建类
+///   （`doc.create` / `view.create` / `view.addRow`）以 must-not-exist 为前置条件
+///   （不会覆盖既有内容），写入者记 `Actor::Plugin`；`view.addRow` 先读视图笔记再
+///   写新行，故同时要求 `fs-read`；
+/// - **长任务**：M6-8D 起对插件开放（`export.*`），走锁外分派 + 预算超时 + 取消令牌。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PluginExposure {
     HostOnly,
@@ -665,21 +785,28 @@ fn plugin_exposure(command: &str) -> Option<PluginExposure> {
     use PluginExposure::HostOnly;
 
     Some(match command {
+        // 读：fs-read。
         "search.fullText" => PluginExposure::Allowed(&[FsRead]),
-        "doc.delete" => PluginExposure::Allowed(&[FsWrite]),
-        // 公共但尚未给插件开放：明确列为宿主专用，新增公共命令漏登记时测试失败。
+        // 写：fs-write。改写与删除带 expectedHash；创建类以 must-not-exist 保护（不会覆盖）。
+        "doc.save" | "doc.delete" | "doc.create" | "view.create" => {
+            PluginExposure::Allowed(&[FsWrite])
+        }
+        // view.addRow 先读视图笔记（folder / row_type）再以 must-not-exist 建行：读写都要。
+        "view.addRow" => PluginExposure::Allowed(&[FsRead, FsWrite]),
+        // 导出：读源文档 + 写导出目标。长任务，锁外分派、超时与取消与宿主同口径。
+        "export.docx" | "export.pdf" => PluginExposure::Allowed(&[FsRead, FsWrite]),
+        // 公共但对插件不可达——逐条列出：
+        // - UI 上下文命令（`when` 需要 HasDoc）：doc.rename / doc.move / editor.* /
+        //   link.insert / block.copyLink / table.*
+        // - 无对应能力的宿主信息命令：app.about
+        // - 写命令缺 expectedHash 前置条件：doc.rename / doc.move（与上面的 UI 上下文重叠）
         "app.about"
-        | "doc.create"
         | "doc.rename"
         | "doc.move"
         | "editor.toggleSource"
         | "editor.focusMode"
         | "link.insert"
         | "block.copyLink"
-        | "view.create"
-        | "view.addRow"
-        | "export.docx"
-        | "export.pdf"
         | "table.mergeCells"
         | "table.splitCell"
         | "table.insertRowAbove"
@@ -780,8 +907,10 @@ pub fn execute(
     execute_inner(session, None, id, params, context)
 }
 
-/// 插件执行入口：身份与授权由宿主直接传入，绝不从命令请求或参数反序列化。
+/// 插件执行入口（已准入身份）：身份与授权由宿主直接传入，绝不从命令请求或参数反序列化。
 /// 未登记的公共命令同样拒绝；能力检查先于 `when` 和任何处理分支。
+/// 外部调用方拿不到可伪造的 `PluginAccess`（构造函数是 crate 内可见），应改用
+/// [`execute_for_plugin_id`] 现场准入。
 pub fn execute_for_plugin(
     session: &mut Session,
     access: &PluginAccess,
@@ -790,6 +919,70 @@ pub fn execute_for_plugin(
     context: &Value,
 ) -> Result<Value, CoreError> {
     execute_inner(session, Some(access), id, params, context)
+}
+
+/// 插件执行入口（推荐）：**每次调用现场准入**——`plugin::admit` 重读启用状态、manifest
+/// 与授权，因此撤权 / 禁用在下一次网关调用前生效；`PluginAccess` 只能由此产生。
+pub fn execute_for_plugin_id(
+    session: &mut Session,
+    plugin_id: &str,
+    grants_dir: Option<&std::path::Path>,
+    id: &str,
+    params: Value,
+    context: &Value,
+) -> Result<Value, CoreError> {
+    let access = plugin_access(session, plugin_id, grants_dir, id)?;
+    execute_for_plugin(session, &access, id, params, context)
+}
+
+/// 现场准入（M6-8B）：`manifest ∩ grant ∩ enabled` → 不可伪造的 `PluginAccess`。
+/// 拒绝原因映射到 `CoreError::PluginAccessDenied`（`command` 用于错误详情）。
+fn plugin_access(
+    session: &Session,
+    plugin_id: &str,
+    grants_dir: Option<&std::path::Path>,
+    command: &str,
+) -> Result<PluginAccess, CoreError> {
+    let Ok(vault) = session.vault() else {
+        return Err(plugin_denied(
+            PluginDenyReason::PluginDisabled,
+            command,
+            Vec::new(),
+        ));
+    };
+    let root = vault.root().to_path_buf();
+    match crate::plugin::admit(&root, plugin_id, grants_dir) {
+        Ok(access) => Ok(access),
+        Err(crate::plugin::AdmitError::Disabled) => Err(plugin_denied(
+            PluginDenyReason::PluginDisabled,
+            command,
+            Vec::new(),
+        )),
+        Err(crate::plugin::AdmitError::NotAdmitted(reason)) => {
+            tracing::warn!(plugin = plugin_id, %reason, "插件未通过准入");
+            Err(plugin_denied(
+                PluginDenyReason::NotAdmitted,
+                command,
+                Vec::new(),
+            ))
+        }
+        Err(crate::plugin::AdmitError::GrantsUnavailable) => Err(CoreError::Unavailable),
+    }
+}
+
+/// 只做「准入 + 授权」检查、不执行命令（M6-8D）：长任务插件调用在锁外分派前先过这道闸。
+/// 顺序与 [`execute_for_plugin_id`] 相同：准入 → 启用 → 公共 → 可达性 → 能力。
+pub fn authorize_plugin_command(
+    session: &Session,
+    plugin_id: &str,
+    grants_dir: Option<&std::path::Path>,
+    command_id: &str,
+) -> Result<(), CoreError> {
+    let Some(desc) = registry().iter().find(|d| d.id == command_id) else {
+        return Err(CoreError::InvalidCommand);
+    };
+    let access = plugin_access(session, plugin_id, grants_dir, command_id)?;
+    authorize_plugin(session, &access, desc)
 }
 
 fn execute_inner(
@@ -808,7 +1001,101 @@ fn execute_inner(
     if !when_satisfied(desc.when, session.has_vault(), session.has_index(), context) {
         return Err(CoreError::Unavailable);
     }
+    // M6-8D：长任务对插件开放，但必须走锁外分派（IPC 的 `dispatch_plugin_long`：
+    // 授权 → 取 parts → 释放 session 锁 → 超时 / 取消令牌）。本入口是锁内同步执行，
+    // 插件调它等于把长任务占在 session 锁上——到达这里说明调用路径错了，显式拒绝。
+    if plugin.is_some() && desc.long_running {
+        return Err(CoreError::Internal(format!(
+            "long_running 命令 `{id}` 对插件的调用须走锁外分派"
+        )));
+    }
     match id {
+        // M6-8B 宿主管理面（内部命令；插件不可调用）。
+        "app.pluginList" => {
+            let root = session.vault()?.root_string();
+            let dir = crate::plugin::grants::app_data_dir();
+            let entries = crate::plugin::list_plugins(std::path::Path::new(&root), dir);
+            serde_json::to_value(entries).map_err(|e| CoreError::Internal(e.to_string()))
+        }
+        "app.pluginSetEnabled" => {
+            let plugin_id = str_param(&params, "pluginId")?;
+            if !is_valid_command_id(plugin_id) {
+                return Err(CoreError::InvalidParams);
+            }
+            let enabled = params
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .ok_or(CoreError::InvalidParams)?;
+            // 只读 vault（dialect 无法解析 / 高于支持版）下全部 vault 写命令 `READ_ONLY`；
+            // `plugins.enabled` 的写回例外只是「注册表只读」的例外，不是只读闸门的例外。
+            session.ensure_writable()?;
+            let root = session.vault()?.root_string();
+            // 只能启停 vault 内真实存在的插件：否则会写入永不生效的幽灵启用项。
+            if !crate::plugin::manifest::discover(std::path::Path::new(&root))
+                .iter()
+                .any(|id| id == plugin_id)
+            {
+                return Err(CoreError::NotFound);
+            }
+            let path = std::path::Path::new(&root).join("iris.yaml");
+            let current = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(CoreError::Io(e)),
+            };
+            // 条件写：文件存在则必须等于刚读到的那一版；不存在则必须仍不存在。
+            let expected = if path.exists() {
+                Some(blake3::hash(current.as_bytes()).to_hex().to_string())
+            } else {
+                None
+            };
+            let next = crate::properties::set_plugin_enabled(&current, plugin_id, enabled);
+            crate::write::write_registry_file(&root, &next, expected.as_deref(), &Actor::User)?;
+            Ok(serde_json::json!({ "pluginId": plugin_id, "enabled": enabled }))
+        }
+        "app.pluginGrant" | "app.pluginRevoke" => {
+            let plugin_id = str_param(&params, "pluginId")?;
+            let wire = str_param(&params, "capability")?;
+            let capability = crate::plugin::manifest::parse_capability(wire)
+                .map_err(|_| CoreError::InvalidParams)?;
+            let root = session.vault()?.root_string();
+            let root_path = std::path::Path::new(&root);
+            if !crate::plugin::manifest::discover(root_path)
+                .iter()
+                .any(|id| id == plugin_id)
+            {
+                return Err(CoreError::NotFound);
+            }
+            if id == "app.pluginGrant" {
+                // 授权只给「已通过准入」且「manifest 声明了该能力」的插件：effective 本就是
+                // manifest ∩ grant ∩ enabled，其余授权永远不会生效，只会留下误导性记录。
+                // 撤销不设前提——撤权永远应当成功。
+                let admission = crate::plugin::manifest::admit_all(root_path);
+                let declared = admission
+                    .admitted
+                    .iter()
+                    .find(|m| m.id == plugin_id)
+                    .map(|m| m.permissions.contains(&capability));
+                if declared != Some(true) {
+                    return Err(CoreError::InvalidParams);
+                }
+            }
+            let Some(dir) = crate::plugin::grants::app_data_dir() else {
+                return Err(CoreError::Unavailable);
+            };
+            let store = crate::plugin::grants::GrantStore::new(dir);
+            let granting = id == "app.pluginGrant";
+            if granting {
+                store.grant(root_path, plugin_id, capability)?;
+            } else {
+                store.revoke(root_path, plugin_id, capability)?;
+            }
+            Ok(serde_json::json!({
+                "pluginId": plugin_id,
+                "capability": wire,
+                "granted": granting,
+            }))
+        }
         "app.about" => {
             let _ = &params;
             // 构建信息只描述构建形态，不含机器/用户信息；M2 设置「关于」消费。
@@ -850,7 +1137,9 @@ fn execute_inner(
             let folder = str_param(&params, "folder")?;
             let name = str_param(&params, "name")?;
             let content = optional_str(&params, "content")?.unwrap_or("");
-            let (rel_path, result) = session.create_doc(folder, name, content)?;
+            let actor = write_actor(plugin, Actor::User);
+            let (rel_path, result) =
+                session.create_doc_with_actor(folder, name, content, &actor)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
                 "hash": result.hash,
@@ -1116,7 +1405,9 @@ fn execute_inner(
             let folder = str_param(&params, "folder")?;
             let name = str_param(&params, "name")?;
             let row_type = optional_str(&params, "row_type")?;
-            let (rel_path, result) = session.view_create(folder, name, row_type)?;
+            let actor = write_actor(plugin, Actor::User);
+            let (rel_path, result) =
+                session.view_create_with_actor(folder, name, row_type, &actor)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
                 "hash": result.hash,
@@ -1125,7 +1416,8 @@ fn execute_inner(
         "view.addRow" => {
             let view_path = str_param(&params, "viewPath")?;
             validate_md_path(view_path)?;
-            let (rel_path, result, visible) = session.view_add_row(view_path)?;
+            let actor = write_actor(plugin, Actor::User);
+            let (rel_path, result, visible) = session.view_add_row_with_actor(view_path, &actor)?;
             Ok(serde_json::json!({
                 "rel_path": rel_path,
                 "hash": result.hash,
@@ -1268,7 +1560,8 @@ fn doc_title(session: &Session, target: &str) -> Result<String, CoreError> {
 mod tests {
     use super::{
         CommandDescriptor, PluginExposure, WhenPredicate, execute, execute_for_plugin,
-        is_valid_command_id, plugin_exposure, registry, when_satisfied, write_actor,
+        execute_for_plugin_id, is_valid_command_id, plugin_exposure, registry, when_satisfied,
+        write_actor,
     };
     use crate::error::CoreError;
     use crate::model::{Actor, Capability, CommandVisibility, PluginAccess, PluginDenyReason};
@@ -1290,7 +1583,7 @@ mod tests {
     }
 
     fn plugin(capabilities: impl IntoIterator<Item = Capability>) -> PluginAccess {
-        PluginAccess::new("com.example.plugin", capabilities)
+        PluginAccess::from_admitted("com.example.plugin", capabilities)
     }
 
     fn write_enabled_plugins(root: &std::path::Path, ids: &str) {
@@ -1331,12 +1624,22 @@ mod tests {
                 "{} 可见性非法",
                 d.id
             );
-            // `execute` 是同步函数：不存在可取消窗口。声明 cancelable 等于向未来的插件
-            // SDK 承诺一个不存在的取消点（v0.11.4：doc.delete 曾是 35 条里唯一一条 true，
-            // 而它是同步不可逆的物理删除）。
+            // M6-7：只有走异步取消入口、在提交前有真实检查点的长任务能声明可取消——
+            // 导出在提交点前检查；index.rebuild / index.verify 在影子库上执行；
+            // app.openVault 的候选在提交点前可整体丢弃。
             assert!(
-                !d.cancelable,
-                "{} 声明了 cancelable，但 execute 是同步的",
+                !d.cancelable
+                    || (d.long_running
+                        && matches!(
+                            d.id.as_str(),
+                            "export.docx"
+                                | "export.pdf"
+                                | "export.typst"
+                                | "index.rebuild"
+                                | "index.verify"
+                                | "app.openVault"
+                        )),
+                "{} 声明了 cancelable，但没有可取消的长任务路径",
                 d.id
             );
         }
@@ -2541,8 +2844,8 @@ mod tests {
         // hasDoc 谓词未满足 → UNAVAILABLE（后端再校验）
         let err = execute(
             &mut session,
-            "doc.save",
-            serde_json::json!({ "path": "a.md", "content": "x", "expectedHash": "h" }),
+            "doc.rename",
+            serde_json::json!({ "path": "a.md", "newName": "b" }),
             &Value::Null,
         )
         .unwrap_err();
@@ -2661,13 +2964,20 @@ mod tests {
             "long_running 元数据只能声明真正走锁外/分片执行的慢命令"
         );
         for d in registry() {
-            if d.long_running {
-                assert!(
-                    !d.cancelable,
-                    "{} 尚无取消点，cancelable 必须为 false",
-                    d.id
-                );
-            }
+            let should_cancel = matches!(
+                d.id.as_str(),
+                "export.docx"
+                    | "export.pdf"
+                    | "export.typst"
+                    | "index.rebuild"
+                    | "index.verify"
+                    | "app.openVault"
+            );
+            assert_eq!(
+                d.cancelable, should_cancel,
+                "{} 的取消能力声明与真实检查点不一致",
+                d.id
+            );
         }
     }
 
@@ -2688,9 +2998,24 @@ mod tests {
                     "{} 对插件开放却不需要任何能力",
                     desc.id
                 );
+                // M6-8D：长任务对插件开放（锁外分派 + 超时 + 取消）。长任务需要「读 + 写」
+                // 两种能力——导出读源文档、写导出目标。
+                if desc.long_running {
+                    assert!(
+                        required.contains(&Capability::FsRead)
+                            && required.contains(&Capability::FsWrite),
+                        "{} 是长任务且对插件开放，需同时要求 fs-read + fs-write",
+                        desc.id
+                    );
+                }
+                // UI 上下文命令仍宿主专属：when 需要外壳上下文（HasDoc / IsDirty）的命令
+                // 不得对插件开放——插件调用没有 UI 上下文。
                 assert!(
-                    !desc.long_running,
-                    "{} 是长任务，插件入口在 session 锁内执行，不得对插件开放",
+                    !matches!(
+                        desc.when,
+                        Some(WhenPredicate::HasDoc) | Some(WhenPredicate::IsDirty)
+                    ),
+                    "{} 需要 UI 上下文（when = HasDoc / IsDirty），不得对插件开放",
                     desc.id
                 );
             }
@@ -2703,7 +3028,59 @@ mod tests {
             plugin_exposure("doc.delete"),
             Some(PluginExposure::Allowed([Capability::FsWrite]))
         ));
-        assert_eq!(plugin_exposure("doc.save"), None);
+        assert!(
+            matches!(
+                plugin_exposure("doc.save"),
+                Some(PluginExposure::Allowed([Capability::FsWrite]))
+            ),
+            "doc.save 应以 fs-write 对插件开放（带 expectedHash 的改写）"
+        );
+        for id in ["doc.create", "view.create"] {
+            assert!(
+                matches!(
+                    plugin_exposure(id),
+                    Some(PluginExposure::Allowed([Capability::FsWrite]))
+                ),
+                "{id} 应作为 fs-write 写命令对插件开放"
+            );
+        }
+        assert!(
+            matches!(
+                plugin_exposure("view.addRow"),
+                Some(PluginExposure::Allowed([
+                    Capability::FsRead,
+                    Capability::FsWrite
+                ]))
+            ),
+            "view.addRow 读视图笔记再建行，应同时要求 fs-read + fs-write"
+        );
+        for id in ["export.docx", "export.pdf"] {
+            assert!(
+                matches!(
+                    plugin_exposure(id),
+                    Some(PluginExposure::Allowed([
+                        Capability::FsRead,
+                        Capability::FsWrite
+                    ]))
+                ),
+                "{id} 应作为长任务对插件开放（读 + 写）"
+            );
+        }
+        for id in [
+            "doc.rename",
+            "doc.move",
+            "editor.toggleSource",
+            "editor.focusMode",
+            "link.insert",
+            "block.copyLink",
+            "table.mergeCells",
+            "app.about",
+        ] {
+            assert!(
+                matches!(plugin_exposure(id), Some(PluginExposure::HostOnly)),
+                "{id} 应保持宿主专属"
+            );
+        }
     }
 
     #[test]
@@ -2761,7 +3138,7 @@ mod tests {
         ));
 
         // 空身份：即使配置里出现空项也不成立（解析器本就拒绝空元素，这里锁住性质）
-        let blank = PluginAccess::new("  ", [Capability::FsWrite]);
+        let blank = PluginAccess::from_admitted("  ", [Capability::FsWrite]);
         let err = execute_for_plugin(&mut no_vault, &blank, "doc.delete", params.clone(), &ctx)
             .unwrap_err();
         assert!(matches!(
@@ -2836,6 +3213,8 @@ mod tests {
         assert!(file.exists(), "能力不足的插件不得删除文件");
 
         let writer = plugin([Capability::FsRead, Capability::FsWrite]);
+        // doc.save 自 M6-8D 复核起对插件开放：缺 expectedHash 是参数错误（不是权限拒绝），
+        // 且不得产生任何写入。
         let err = execute_for_plugin(
             &mut session,
             &writer,
@@ -2844,14 +3223,46 @@ mod tests {
             &ctx,
         )
         .unwrap_err();
-        assert!(matches!(
-            err,
-            CoreError::PluginAccessDenied {
-                reason: PluginDenyReason::CommandNotPublic,
-                ..
-            }
-        ));
-
+        assert_eq!(err.code(), "INVALID_PARAMS");
+        // 带 expectedHash 的改写成功，写入者由准入身份产生（Actor::Plugin）。
+        execute_for_plugin(
+            &mut session,
+            &writer,
+            "doc.save",
+            serde_json::json!({
+                "path": "a.md",
+                "content": "插件改写",
+                "expectedHash": doc.hash,
+            }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(
+            crate::vault::read_doc(root.to_str().unwrap(), "a.md")
+                .unwrap()
+                .text,
+            "插件改写"
+        );
+        // 旧 hash 的插件写回被拒（WRITE_CONFLICT），且不覆盖较新内容。
+        let err = execute_for_plugin(
+            &mut session,
+            &writer,
+            "doc.save",
+            serde_json::json!({
+                "path": "a.md",
+                "content": "基于旧版本的改写",
+                "expectedHash": doc.hash,
+            }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "WRITE_CONFLICT");
+        assert_eq!(
+            crate::vault::read_doc(root.to_str().unwrap(), "a.md")
+                .unwrap()
+                .text,
+            "插件改写"
+        );
         let err = execute_for_plugin(
             &mut session,
             &writer,
@@ -2881,7 +3292,16 @@ mod tests {
         assert!(file.exists(), "禁用后的插件不得使用之前持有的授权");
 
         write_enabled_plugins(&root, "com.example.plugin");
-        execute_for_plugin(&mut session, &writer, "doc.delete", params, &ctx).unwrap();
+        // 内容已被上面的插件改写，删除要用当前 hash。
+        let current = crate::vault::read_doc(root.to_str().unwrap(), "a.md").unwrap();
+        execute_for_plugin(
+            &mut session,
+            &writer,
+            "doc.delete",
+            serde_json::json!({ "path": "a.md", "expectedHash": current.hash }),
+            &ctx,
+        )
+        .unwrap();
         assert!(!file.exists(), "已授权且启用的插件通过真实写入闸门");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2934,8 +3354,718 @@ mod tests {
         Capability::export_all_to(&dir).unwrap();
         PluginDenyReason::export_all_to(&dir).unwrap();
         CommandDescriptor::export_all_to(&dir).unwrap();
-        use super::{ParamSpec, WhenPredicate};
+        use super::{CommandOrigin, ParamSpec, WhenPredicate};
+        CommandOrigin::export_all_to(&dir).unwrap();
         WhenPredicate::export_all_to(&dir).unwrap();
         ParamSpec::export_all_to(&dir).unwrap();
+        crate::plugin::PluginAdmission::export_all_to(&dir).unwrap();
+        crate::plugin::PluginGrantEntry::export_all_to(&dir).unwrap();
+        crate::plugin::PluginListEntry::export_all_to(&dir).unwrap();
+        crate::plugin::PluginRendererDecl::export_all_to(&dir).unwrap();
+        crate::plugin::PluginSlotDecl::export_all_to(&dir).unwrap();
+    }
+
+    /// 装一个带插件的 vault：a.md + iris.yaml（启用）+ plugins/<id>/manifest.json + entry.js。
+    fn plugin_vault(label: &str, manifest: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let root = temp_root(label);
+        let app_data = temp_root(&format!("{label}-appdata"));
+        std::fs::write(root.join("a.md"), "原始内容").unwrap();
+        std::fs::write(
+            root.join("iris.yaml"),
+            "plugins:\n  enabled: [com.example.plugin]\n",
+        )
+        .unwrap();
+        let dir = root.join("plugins").join("com.example.plugin");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("entry.js"), "// noop\n").unwrap();
+        std::fs::write(dir.join("manifest.json"), manifest).unwrap();
+        (root, app_data)
+    }
+
+    const GOOD_MANIFEST: &str = r#"{"id":"com.example.plugin","apiVersion":1,"entry":"entry.js","permissions":["fs-read","fs-write"]}"#;
+
+    #[test]
+    fn admit_computes_manifest_grant_intersection() {
+        let (root, app_data) = plugin_vault("admit", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin", Capability::FsRead)
+            .unwrap();
+        let access = crate::plugin::admit(&root, "com.example.plugin", Some(&app_data)).unwrap();
+        assert!(access.has(Capability::FsRead));
+        assert!(!access.has(Capability::FsWrite), "未授予的能力不得出现");
+        assert_eq!(access.plugin_id(), "com.example.plugin");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    #[test]
+    fn plugin_gateway_reads_grants_on_every_call() {
+        let (root, app_data) = plugin_vault("gateway", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin", Capability::FsRead)
+            .unwrap();
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let doc = crate::vault::read_doc(root.to_str().unwrap(), "a.md").unwrap();
+        let params = serde_json::json!({ "path": "a.md", "expectedHash": doc.hash });
+        let ctx = serde_json::json!({ "hasDoc": true });
+
+        // 撤权后**下一次**调用即拒：每次现场准入，没有缓存的授权。
+        store
+            .revoke(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.delete",
+            params.clone(),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::CapabilityNotGranted,
+                ref capabilities,
+                ..
+            } if capabilities == &vec![Capability::FsWrite]
+        ));
+        assert!(root.join("a.md").exists(), "撤权后不得删除文件");
+
+        // 重新授予后同一路径放行（授权与调用之间没有陈旧状态）。
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.delete",
+            params,
+            &ctx,
+        )
+        .unwrap();
+        assert!(!root.join("a.md").exists());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    #[test]
+    fn disabled_not_admitted_and_missing_grants_are_distinct() {
+        let (root, app_data) = plugin_vault("reasons", GOOD_MANIFEST);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({});
+
+        // 未初始化授权存储：宿主侧 UNAVAILABLE，不是插件拒绝。
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            None,
+            "search.fullText",
+            serde_json::json!({ "query": "x" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::Unavailable));
+
+        // manifest 坏 → not_admitted（与「没启用」区分）。
+        std::fs::write(
+            root.join("plugins")
+                .join("com.example.plugin")
+                .join("manifest.json"),
+            r#"{"id":"com.example.plugin","apiVersion":2,"entry":"entry.js"}"#,
+        )
+        .unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "search.fullText",
+            serde_json::json!({ "query": "x" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::NotAdmitted,
+                ..
+            }
+        ));
+
+        // 禁用 → plugin_disabled。
+        std::fs::write(root.join("iris.yaml"), "plugins:\n  enabled: []\n").unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "search.fullText",
+            serde_json::json!({ "query": "x" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::PluginDisabled,
+                ..
+            }
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// 进程级 app data 目录只初始化一次；各测试用不同 vault（授权按 vault 身份隔离）。
+    fn ensure_app_data_dir() -> &'static std::path::Path {
+        static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            let p = temp_root("appdata");
+            crate::plugin::grants::init_app_data_dir(p.clone()).expect("app data 目录只初始化一次");
+            p
+        })
+        .as_path()
+    }
+
+    #[test]
+    fn plugin_management_commands_round_trip() {
+        let (root, _unused) = plugin_vault("mgmt", GOOD_MANIFEST);
+        let _ = ensure_app_data_dir();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({});
+
+        // 列表：已准入、已启用、尚无授权 → effective 为空。
+        let list = execute(&mut session, "app.pluginList", serde_json::json!({}), &ctx).unwrap();
+        let entries = list.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["pluginId"], "com.example.plugin");
+        assert_eq!(entries[0]["admitted"], true);
+        assert_eq!(entries[0]["enabled"], true);
+        assert_eq!(entries[0]["effective"], serde_json::json!([]));
+
+        // 授权 → effective 出现该能力；撤销 → 下一次列表即失效。
+        execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap();
+        let list = execute(&mut session, "app.pluginList", serde_json::json!({}), &ctx).unwrap();
+        assert_eq!(list[0]["effective"], serde_json::json!(["fs-read"]));
+        execute(
+            &mut session,
+            "app.pluginRevoke",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap();
+        let list = execute(&mut session, "app.pluginList", serde_json::json!({}), &ctx).unwrap();
+        assert_eq!(list[0]["effective"], serde_json::json!([]));
+
+        // 停用：写回 iris.yaml，其余内容按原字节保留。
+        std::fs::write(
+            root.join("iris.yaml"),
+            "dialect: 1\nplugins:\n  enabled: [com.example.plugin] # 备注\nunknown: keep\n",
+        )
+        .unwrap();
+        execute(
+            &mut session,
+            "app.pluginSetEnabled",
+            serde_json::json!({ "pluginId": "com.example.plugin", "enabled": false }),
+            &ctx,
+        )
+        .unwrap();
+        let yaml = std::fs::read_to_string(root.join("iris.yaml")).unwrap();
+        assert!(yaml.contains("# 备注"), "注释必须保留：{yaml}");
+        assert!(yaml.contains("unknown: keep"), "未知键必须保留：{yaml}");
+        assert!(yaml.contains("enabled: []"), "{yaml}");
+        let list = execute(&mut session, "app.pluginList", serde_json::json!({}), &ctx).unwrap();
+        assert_eq!(list[0]["enabled"], false);
+
+        // 未知能力 / 未知插件 / 非法 ID 一律拒绝。
+        let err = execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs_read" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidParams));
+        let err = execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.nope.nope", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::NotFound));
+        let err = execute(
+            &mut session,
+            "app.pluginSetEnabled",
+            serde_json::json!({ "pluginId": "not-an-id", "enabled": true }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidParams));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// M6-8D：创建类写命令对插件开放（FsWrite）且写入者记 `Actor::Plugin`。
+    #[test]
+    fn plugin_can_create_doc_with_fs_write_and_is_denied_without_it() {
+        let (root, app_data) = plugin_vault("d8-write", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({});
+
+        // 只有 FsRead：写命令被拒（能力不足），且不产生副作用。
+        store
+            .grant(&root, "com.example.plugin", Capability::FsRead)
+            .unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "来自插件.md", "content": "hi" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            CoreError::PluginAccessDenied {
+                reason: PluginDenyReason::CapabilityNotGranted,
+                ref capabilities,
+                ..
+            } if capabilities == &vec![Capability::FsWrite]
+        ));
+        assert!(!root.join("来自插件.md").exists(), "越权命令不得产生副作用");
+
+        // 加 FsWrite：创建成功（无 UI 上下文也可用）。
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let value = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "来自插件.md", "content": "hi" }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(value["rel_path"], "来自插件.md");
+        assert!(root.join("来自插件.md").is_file());
+        assert_eq!(
+            std::fs::read_to_string(root.join("来自插件.md")).unwrap(),
+            "hi"
+        );
+
+        // 视图的创建 / 加行同样按 fs-write 开放（视图必须位于已存在的文件夹）。
+        std::fs::create_dir_all(root.join("views")).unwrap();
+        let v = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "view.create",
+            serde_json::json!({ "folder": "views", "name": "插件视图" }),
+            &ctx,
+        )
+        .unwrap();
+        assert!(v["rel_path"].as_str().unwrap().ends_with(".md"));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// M6-8D：UI 上下文命令（when 需要 HasDoc）仍宿主专属。
+    #[test]
+    fn plugin_cannot_call_ui_context_commands() {
+        let (root, app_data) = plugin_vault("d8-ui", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin", Capability::FsRead)
+            .unwrap();
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        for (id, params) in [
+            (
+                "doc.rename",
+                serde_json::json!({ "path": "a.md", "newName": "b" }),
+            ),
+            (
+                "doc.move",
+                serde_json::json!({ "path": "a.md", "newFolder": "" }),
+            ),
+            ("editor.toggleSource", serde_json::json!({})),
+            (
+                "link.insert",
+                serde_json::json!({ "sourceDoc": "a.md", "targetDoc": "a.md" }),
+            ),
+            ("table.deleteRow", serde_json::json!({})),
+        ] {
+            let err = execute_for_plugin_id(
+                &mut session,
+                "com.example.plugin",
+                Some(&app_data),
+                id,
+                params,
+                &serde_json::json!({ "hasDoc": true }),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    CoreError::PluginAccessDenied {
+                        reason: PluginDenyReason::CommandNotExposed,
+                        ..
+                    }
+                ),
+                "{id} 应保持宿主专属（CommandNotExposed）：{err:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// M6-8D：长任务对插件开放，但不能走锁内同步入口（须走 IPC 的锁外分派）。
+    #[test]
+    fn plugin_long_running_call_is_refused_by_the_in_lock_entry() {
+        let (root, app_data) = plugin_vault("d8-long", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        for cap in [Capability::FsRead, Capability::FsWrite] {
+            store.grant(&root, "com.example.plugin", cap).unwrap();
+        }
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "export.docx",
+            serde_json::json!({ "doc": "a.md", "dest": "/tmp/never.docx" }),
+            &serde_json::json!({}),
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::Internal(_)), "{err:?}");
+        assert!(err.to_string().contains("锁外分派"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// M6-8 复核：被跨插件冲突「拒绝加载」的插件，网关现场准入同样拒绝（同一条准入路径）。
+    #[test]
+    fn plugin_refused_by_cross_plugin_conflict_cannot_use_the_gateway() {
+        let (root, app_data) = plugin_vault(
+            "review-conflict",
+            r#"{"id":"com.example.plugin","apiVersion":1,"entry":"entry.js","permissions":["fs-write"],"commands":[{"id":"com.example.plugin.sub.shared"}]}"#,
+        );
+        let other = root.join("plugins").join("com.example.plugin.sub");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("entry.js"), "// noop\n").unwrap();
+        std::fs::write(
+            other.join("manifest.json"),
+            r#"{"id":"com.example.plugin.sub","apiVersion":1,"entry":"entry.js","permissions":["fs-write"],"commands":[{"id":"com.example.plugin.sub.shared"}]}"#,
+        )
+        .unwrap();
+        let _ = std::fs::write(
+            root.join("iris.yaml"),
+            "plugins:\n  enabled: [com.example.plugin, com.example.plugin.sub]\n",
+        );
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin.sub", Capability::FsWrite)
+            .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin.sub",
+            Some(&app_data),
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "by-refused.md", "content": "" }),
+            &serde_json::json!({}),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                CoreError::PluginAccessDenied {
+                    reason: PluginDenyReason::NotAdmitted,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert!(
+            !root.join("by-refused.md").exists(),
+            "被拒插件不得产生副作用"
+        );
+        // 快照与列表口径一致：只有先到者算已准入。
+        let snap = crate::plugin::admission_snapshot(&root, Some(&app_data));
+        assert_eq!(snap.admitted_plugin_ids, vec!["com.example.plugin"]);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// 非法插件 ID（含路径段）在任何读盘之前被拒。
+    #[test]
+    fn malformed_plugin_id_is_refused_before_any_io() {
+        let (root, app_data) = plugin_vault("review-bad-id", GOOD_MANIFEST);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        for bad in ["../../etc", "com/example/plugin", "a..b"] {
+            let err = execute_for_plugin_id(
+                &mut session,
+                bad,
+                Some(&app_data),
+                "doc.create",
+                serde_json::json!({ "folder": "", "name": "x.md" }),
+                &serde_json::json!({}),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    CoreError::PluginAccessDenied {
+                        reason: PluginDenyReason::NotAdmitted,
+                        ..
+                    }
+                ),
+                "{bad}: {err:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// 指向 vault 外的符号链接插件目录：网关准入与 `discover` 同口径（不认）。
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_plugin_dir_is_not_admitted_at_the_gateway() {
+        let (root, app_data) = plugin_vault("review-symlink", GOOD_MANIFEST);
+        let real = root.join("plugins").join("com.example.plugin");
+        let outside = app_data.join("outside-plugin");
+        std::fs::rename(&real, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &real).unwrap();
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.create",
+            serde_json::json!({ "folder": "", "name": "x.md" }),
+            &serde_json::json!({}),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                CoreError::PluginAccessDenied {
+                    reason: PluginDenyReason::NotAdmitted,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// `plugins/` 是插件数据目录：文档命令（宿主与插件）不得在其中建、改、删 `.md`，
+    /// 否则写后立即索引会把插件数据带进搜索与反链（`plugins.md` §4）。
+    #[test]
+    fn document_commands_cannot_touch_the_plugins_dir() {
+        let (root, app_data) = plugin_vault("review-plugins-write", GOOD_MANIFEST);
+        let store = crate::plugin::grants::GrantStore::new(&app_data);
+        store
+            .grant(&root, "com.example.plugin", Capability::FsWrite)
+            .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({});
+        for folder in [
+            "plugins/com.example.plugin",
+            "Plugins/com.example.plugin",
+            "plugins",
+        ] {
+            for plugin in [Some("com.example.plugin"), None] {
+                let err = match plugin {
+                    Some(id) => execute_for_plugin_id(
+                        &mut session,
+                        id,
+                        Some(&app_data),
+                        "doc.create",
+                        serde_json::json!({ "folder": folder, "name": "leak.md", "content": "" }),
+                        &ctx,
+                    )
+                    .unwrap_err(),
+                    None => execute(
+                        &mut session,
+                        "doc.create",
+                        serde_json::json!({ "folder": folder, "name": "leak.md", "content": "" }),
+                        &ctx,
+                    )
+                    .unwrap_err(),
+                };
+                assert!(
+                    matches!(err, CoreError::InvalidPath),
+                    "{folder} / {plugin:?}: {err:?}"
+                );
+            }
+        }
+        // 视图同样不得建进插件目录；删除也不得指向插件目录里的 .md。
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "view.create",
+            serde_json::json!({ "folder": "plugins/com.example.plugin", "name": "视图" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidPath), "{err:?}");
+        let secret = root
+            .join("plugins")
+            .join("com.example.plugin")
+            .join("secret.md");
+        std::fs::write(&secret, "插件私有数据").unwrap();
+        let hash = blake3::hash("插件私有数据".as_bytes()).to_hex().to_string();
+        let err = execute_for_plugin_id(
+            &mut session,
+            "com.example.plugin",
+            Some(&app_data),
+            "doc.delete",
+            serde_json::json!({ "path": "plugins/com.example.plugin/secret.md", "expectedHash": hash }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidPath), "{err:?}");
+        assert!(secret.is_file(), "插件目录里的文件不得被文档命令删除");
+        assert!(!root.join("plugins").join("leak.md").exists());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// 只读 vault（dialect 高于支持版）下 `app.pluginSetEnabled` 是 vault 写命令：`READ_ONLY`。
+    #[test]
+    fn plugin_set_enabled_respects_the_read_only_gate() {
+        let (root, app_data) = plugin_vault("review-readonly", GOOD_MANIFEST);
+        std::fs::write(
+            root.join("iris.yaml"),
+            "dialect: 2\nplugins:\n  enabled: [com.example.plugin]\n",
+        )
+        .unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let err = execute(
+            &mut session,
+            "app.pluginSetEnabled",
+            serde_json::json!({ "pluginId": "com.example.plugin", "enabled": false }),
+            &serde_json::json!({}),
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::ReadOnly(_)), "{err:?}");
+        assert!(
+            std::fs::read_to_string(root.join("iris.yaml"))
+                .unwrap()
+                .contains("com.example.plugin"),
+            "只读态下 iris.yaml 不得被改写"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    /// 管理面的前提校验：只能启停真实存在的插件；授权只给已准入且声明了该能力的插件；
+    /// 撤销不设前提（撤权永远应当成功）。
+    #[test]
+    fn plugin_management_commands_reject_ghost_and_undeclared_targets() {
+        let (root, app_data) = plugin_vault("review-mgmt", GOOD_MANIFEST);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let ctx = serde_json::json!({});
+        let err = execute(
+            &mut session,
+            "app.pluginSetEnabled",
+            serde_json::json!({ "pluginId": "com.nope.nope", "enabled": true }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::NotFound), "{err:?}");
+        assert!(
+            !std::fs::read_to_string(root.join("iris.yaml"))
+                .unwrap()
+                .contains("com.nope.nope"),
+            "不存在的插件不得进入 plugins.enabled"
+        );
+
+        // 未声明的能力不能授权；已声明的可以；撤销总能执行。授权写在进程级 app data
+        // （管理命令用的是宿主初始化的目录），所以用 `app.pluginList` 的 granted 列核对。
+        let granted = |session: &mut Session| {
+            execute(session, "app.pluginList", serde_json::json!({}), &ctx).unwrap()[0]["granted"]
+                .clone()
+        };
+        let err = execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "network" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidParams), "{err:?}");
+        assert_eq!(granted(&mut session), serde_json::json!([]));
+        execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(granted(&mut session), serde_json::json!(["fs-read"]));
+
+        // manifest 坏掉的插件：不能授权，但撤销不受影响。
+        std::fs::write(
+            root.join("plugins")
+                .join("com.example.plugin")
+                .join("manifest.json"),
+            "{ not json",
+        )
+        .unwrap();
+        let err = execute(
+            &mut session,
+            "app.pluginGrant",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidParams), "{err:?}");
+        execute(
+            &mut session,
+            "app.pluginRevoke",
+            serde_json::json!({ "pluginId": "com.example.plugin", "capability": "fs-read" }),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(granted(&mut session), serde_json::json!([]));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&app_data);
     }
 }

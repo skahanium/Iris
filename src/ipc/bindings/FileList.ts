@@ -7,6 +7,6 @@ import type { ScanWarning } from "./ScanWarning";
  */
 export type FileList = { entries: Array<FileEntry>, 
 /**
- * vault 相对目录（含空目录）；不含根、dot 目录、node_modules、symlink。
+ * vault 相对目录（含空目录）；不含根、dot 目录、node_modules、顶层 `plugins/`、symlink。
  */
 folders: Array<string>, warnings: Array<ScanWarning>, };

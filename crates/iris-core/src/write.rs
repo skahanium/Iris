@@ -143,6 +143,67 @@ pub fn write_doc(
     Ok(result)
 }
 
+/// 写 vault 根的 `iris.yaml`（M6-8B）：**唯一**允许的非 `.md` 写入面。
+///
+/// 与 [`write_doc`] 同一套算法（条件校验 → `.iris/tmp/` 临时文件 + fsync → rename），
+/// 只是路径固定为 vault 根的 `iris.yaml`；其余非 `.md` 路径与嵌套路径一律拒绝。
+pub fn write_registry_file(
+    root: &str,
+    content: &str,
+    expected_hash: Option<&str>,
+    actor: &Actor,
+) -> Result<WriteResult, CoreError> {
+    const REL: &str = "iris.yaml";
+    let target = resolve_write_target(root, REL)?;
+    let target_meta = std::fs::metadata(&target).ok();
+    let current_raw = match std::fs::read(&target) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let current_hash = current_raw
+        .as_ref()
+        .map(|b| blake3::hash(b).to_hex().to_string());
+    match expected_hash {
+        Some(h) => {
+            if current_hash.as_deref() != Some(h) {
+                return Err(CoreError::WriteConflict {
+                    current: current_hash,
+                });
+            }
+        }
+        None => {
+            if current_hash.is_some() {
+                return Err(CoreError::DocExists);
+            }
+        }
+    }
+    let bytes = encode_content(content, current_raw.as_deref());
+    let hash = write_bytes_atomic(root, &target, &bytes, expected_hash, target_meta.as_ref())?;
+    let mtime_ms = std::fs::metadata(&target)
+        .map(|m| mtime_ms(&m))
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => CoreError::DocNotFound,
+            std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+            _ => CoreError::Io(e),
+        })?;
+    let result = WriteResult {
+        hash,
+        mtime_ms,
+        bytes,
+    };
+    tracing::debug!(
+        actor = %actor.label(),
+        vault = %root,
+        path = REL,
+        hash = %result.hash,
+        pid = std::process::id(),
+        op = "commit",
+        "registry write commit"
+    );
+    Ok(result)
+}
+
 /// 重命名/移动文档路径（S5）。文件已改名即成功；调用方负责随后改链。
 ///
 /// - 源必须存在且是普通 `.md`；目标父目录必须已存在且在 vault 内；
@@ -223,8 +284,10 @@ fn map_rename_error(e: std::io::Error) -> CoreError {
     }
 }
 
+/// 目录 fsync：rename 之后调用，保证目录项（新文件名）也落到稳定存储。
+/// 插件授权存储（`plugin/grants.rs`）复用它，与文档写入同一个耐久口径。
 #[cfg(unix)]
-fn sync_dir(dir: &Path) {
+pub(crate) fn sync_dir(dir: &Path) {
     if let Ok(file) = std::fs::File::open(dir) {
         let _ = file.sync_all();
     }
@@ -232,13 +295,20 @@ fn sync_dir(dir: &Path) {
 
 /// 非 Unix 平台没有目录 fsync 语义（spec §2.9 只承诺权限位语义）。
 #[cfg(not(unix))]
-fn sync_dir(_dir: &Path) {}
+pub(crate) fn sync_dir(_dir: &Path) {}
 
 /// 文档写入范围：只允许 `.md`，且中间目录不得是 dot 缓存或 node_modules。
 /// 附件/未来 `iris.yaml` 需要独立 API，不能复用文档闸门。
+///
+/// 顶层 `plugins/` 是插件数据目录（`plugins.md` §4）：文档命令不得在其中建、改、删 `.md`
+/// ——否则写后立即索引会把插件数据带进搜索与反链，而扫描重建时又把它排除。
+/// 插件自有数据走后续的能力网关，不经文档闸门。
 fn validate_doc_rel(rel: &str) -> Result<(), CoreError> {
     validate_rel_path(rel)?;
     if !is_md(rel) {
+        return Err(CoreError::InvalidPath);
+    }
+    if crate::plugin::is_plugin_data_path(rel) {
         return Err(CoreError::InvalidPath);
     }
     let parts: Vec<&str> = rel.split('/').collect();
@@ -255,9 +325,10 @@ fn validate_writable_parent(rel: &str) -> Result<(), CoreError> {
         return Ok(());
     }
     validate_rel_path(rel)?;
-    if rel
-        .split('/')
-        .any(|comp| comp.starts_with('.') || comp == "node_modules")
+    if crate::plugin::is_plugin_data_path(rel)
+        || rel
+            .split('/')
+            .any(|comp| comp.starts_with('.') || comp == "node_modules")
     {
         return Err(CoreError::InvalidPath);
     }
@@ -270,6 +341,18 @@ pub fn create_doc(
     folder: &str,
     name: &str,
     content: &str,
+) -> Result<(String, WriteResult), CoreError> {
+    create_doc_with_actor(root, folder, name, content, &Actor::User)
+}
+
+/// 同 [`create_doc`]，但写入者由调用方给出（M6-8D：插件创建文档记 `Actor::Plugin`）。
+/// 前置条件仍是 must-not-exist：不可能覆盖既有内容。
+pub fn create_doc_with_actor(
+    root: &str,
+    folder: &str,
+    name: &str,
+    content: &str,
+    actor: &Actor,
 ) -> Result<(String, WriteResult), CoreError> {
     let file_name = validate_new_name(name)?;
     let folder = folder.trim_end_matches('/');
@@ -287,7 +370,7 @@ pub fn create_doc(
         format!("{folder}/{file_name}")
     };
     check_no_case_duplicate(root, folder, &file_name)?;
-    let result = write_doc(root, &rel_path, content, None, &Actor::User)?;
+    let result = write_doc(root, &rel_path, content, None, actor)?;
     Ok((rel_path, result))
 }
 
@@ -628,6 +711,235 @@ pub fn delete_doc(
         sync_dir(parent);
     }
     tracing::debug!(actor = %actor.label(), vault = %root, rel = %rel, "文档已删除");
+    Ok(())
+}
+
+// ── 插件数据位置（M6-8E，plugins.md §4）────────────────────────────────────
+//
+// 两个位置、同一套路径闸门：data = `plugins/<id>/data/`（随 vault 走），cache =
+// `.iris/plugins/<id>/`（可丢弃）。字节原样存取（UTF-8 校验在网关），不经 `after_write`、
+// 不触索引与事件；`.iris` 路径只在本文件构造（boundaries R9 白名单）。
+
+/// 插件数据文件的相对路径闸门：严格词法校验（`..` / 绝对 / 空段 / 保留名 / 非法字符）
+/// + 中间目录不得以 `.` 开头。
+pub(crate) fn validate_plugin_rel(rel: &str) -> Result<(), CoreError> {
+    validate_rel_path(rel)?;
+    let parts: Vec<&str> = rel.split('/').collect();
+    for comp in &parts[..parts.len().saturating_sub(1)] {
+        if comp.starts_with('.') {
+            return Err(CoreError::InvalidPath);
+        }
+    }
+    Ok(())
+}
+
+/// 区根各段（相对 vault 根）：cache = `.iris/plugins/<id>`，data = `plugins/<id>/data`。
+fn plugin_area_components(plugin_id: &str, cache: bool) -> Result<Vec<String>, CoreError> {
+    if !crate::commands::is_valid_command_id(plugin_id) {
+        return Err(CoreError::InvalidParams);
+    }
+    let mut comps = vec![crate::plugin::PLUGIN_DIR.to_string(), plugin_id.to_string()];
+    if cache {
+        comps.insert(0, ".iris".to_string());
+    } else {
+        comps.push("data".to_string());
+    }
+    Ok(comps)
+}
+
+/// 解析插件数据文件的目标路径：区根各段与父目录逐段确认——既存段必须是真实目录
+/// （符号链接 / 非目录 → `InvalidPath`）；`create_parents` 时缺失段按需创建，否则任一段
+/// 缺失即 `Ok(None)`。目标本身存在时必须是普通文件（FIFO / 设备文件会让读取阻塞）。
+fn plugin_blob_target(
+    vault_root: &str,
+    plugin_id: &str,
+    cache: bool,
+    rel: &str,
+    create_parents: bool,
+) -> Result<Option<PathBuf>, CoreError> {
+    validate_plugin_rel(rel)?;
+    let rel_parts: Vec<&str> = rel.split('/').collect();
+    let comps = plugin_area_components(plugin_id, cache)?;
+    let mut current = Path::new(vault_root).to_path_buf();
+    for comp in comps
+        .iter()
+        .map(String::as_str)
+        .chain(rel_parts[..rel_parts.len() - 1].iter().copied())
+    {
+        current.push(comp);
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.is_dir() {
+                    return Err(CoreError::InvalidPath);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !create_parents {
+                    return Ok(None);
+                }
+                ensure_dir_once(&current)?;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    current.push(rel_parts[rel_parts.len() - 1]);
+    if let Ok(meta) = std::fs::symlink_metadata(&current)
+        && (meta.file_type().is_symlink() || !meta.is_file())
+    {
+        return Err(CoreError::InvalidPath);
+    }
+    Ok(Some(current))
+}
+
+/// 创建单段目录；已存在（竞态）时重新校验它仍是真实目录。
+fn ensure_dir_once(dir: &Path) -> Result<(), CoreError> {
+    match std::fs::create_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let meta = std::fs::symlink_metadata(dir)?;
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(CoreError::InvalidPath);
+            }
+            Ok(())
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// 读插件数据文件：原样字节 + blake3；文件或所在区不存在 → `Ok(None)`。
+pub(crate) fn read_plugin_blob(
+    vault_root: &str,
+    plugin_id: &str,
+    cache: bool,
+    rel: &str,
+) -> Result<Option<(Vec<u8>, String)>, CoreError> {
+    let Some(target) = plugin_blob_target(vault_root, plugin_id, cache, rel, false)? else {
+        return Ok(None);
+    };
+    match std::fs::read(&target) {
+        Ok(bytes) => {
+            let hash = blake3::hash(&bytes).to_hex().to_string();
+            Ok(Some((bytes, hash)))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// 列插件数据文件：递归、只收普通文件、不跟随符号链接；按路径排序。区不存在 → 空。
+pub(crate) fn list_plugin_files(
+    vault_root: &str,
+    plugin_id: &str,
+    cache: bool,
+) -> Result<Vec<(String, u64, i64)>, CoreError> {
+    let mut area = Path::new(vault_root).to_path_buf();
+    for comp in plugin_area_components(plugin_id, cache)? {
+        area.push(comp);
+        match std::fs::symlink_metadata(&area) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+                return Err(CoreError::InvalidPath);
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let mut out = Vec::new();
+    for entry in walkdir::WalkDir::new(&area).follow_links(false) {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let Some(rel) =
+            crate::path::rel_path_string(entry.path().strip_prefix(&area).unwrap_or(entry.path()))
+        else {
+            continue;
+        };
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        out.push((rel, meta.len(), mtime_ms(&meta)));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+/// 写插件数据文件：既有原子写（临时文件 + fsync + 提交前复检 + 失败清理）+ 条件校验
+/// （与 `check_expected` 同语义：`None` = 必须不存在 → `DocExists`；`Some(h)` 不符或目标
+/// 消失 → `WriteConflict`）。内容不变不写盘，直接返回当前 hash。父目录按需逐段创建；
+/// 根 / 任一段 / 目标都不得是符号链接。
+pub(crate) fn write_plugin_blob(
+    vault_root: &str,
+    plugin_id: &str,
+    cache: bool,
+    rel: &str,
+    bytes: &[u8],
+    expected_hash: Option<&str>,
+) -> Result<String, CoreError> {
+    let Some(target) = plugin_blob_target(vault_root, plugin_id, cache, rel, true)? else {
+        return Err(CoreError::Internal("插件数据目标解析失败".into()));
+    };
+    let current = match std::fs::read(&target) {
+        Ok(b) => Some(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let current_hash = current
+        .as_deref()
+        .map(|b| blake3::hash(b).to_hex().to_string());
+    match expected_hash {
+        Some(h) if current_hash.as_deref() != Some(h) => {
+            return Err(CoreError::WriteConflict {
+                current: current_hash,
+            });
+        }
+        None if current_hash.is_some() => return Err(CoreError::DocExists),
+        _ => {}
+    }
+    let new_hash = blake3::hash(bytes).to_hex().to_string();
+    if current_hash.as_deref() == Some(new_hash.as_str()) {
+        return Ok(new_hash);
+    }
+    let target_meta = std::fs::metadata(&target).ok();
+    write_bytes_atomic(
+        vault_root,
+        &target,
+        bytes,
+        expected_hash,
+        target_meta.as_ref(),
+    )
+}
+
+/// 删除插件数据文件：`expected_hash` 必填；文件（或所在区）不存在 → `NotFound`；
+/// 不符 → `WriteConflict`（不静默销毁较新内容）。
+pub(crate) fn delete_plugin_blob(
+    vault_root: &str,
+    plugin_id: &str,
+    cache: bool,
+    rel: &str,
+    expected_hash: &str,
+) -> Result<(), CoreError> {
+    let Some(target) = plugin_blob_target(vault_root, plugin_id, cache, rel, false)? else {
+        return Err(CoreError::NotFound);
+    };
+    let current = match std::fs::read(&target) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(CoreError::NotFound),
+        Err(e) => return Err(e.into()),
+    };
+    let current_hash = blake3::hash(&current).to_hex().to_string();
+    if current_hash != expected_hash {
+        return Err(CoreError::WriteConflict {
+            current: Some(current_hash),
+        });
+    }
+    std::fs::remove_file(&target).map_err(map_rename_error)?;
+    if let Some(parent) = target.parent() {
+        sync_dir(parent);
+    }
     Ok(())
 }
 

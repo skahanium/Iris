@@ -3,7 +3,7 @@
 //! 索引是缓存不是数据（spec I1/I2）：随时可从 vault 重建，任何损坏都以删库重建处理。
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -14,6 +14,7 @@ use crate::error::CoreError;
 use crate::parser::{BlockKind, is_valid_block_id, parse_doc};
 use crate::path::{mtime_ms, normalize_nfc, reject_symlink};
 use crate::resolver::{LinkKind, LinkStatus, block_snapshot, indexable_text, resolve_target};
+use crate::run::CancelToken;
 use crate::search::{
     SearchHit, is_short_query, like_literal_pattern, like_pattern, relevance_score, text_snippet,
 };
@@ -48,6 +49,16 @@ const VERIFY_BUDGET: Option<std::time::Duration> = Some(std::time::Duration::fro
 /// 读本来就要等重建结束），批太小则 commit 数降不下来。200 是「20k → 100 次 commit」
 /// 与「单批内存峰值（200 篇 ParsedInput）」的折中。
 pub(crate) const BATCH_FILES: usize = 200;
+
+/// 取消 / 超时检查点：`None` = 不可取消的同步调用方（watcher、开库对账、测试）。
+///
+/// 返回 `Err` 后调用方必须立刻停止并清理（影子库、临时文件），不得再写现库。
+pub(crate) fn checkpoint(cancel: Option<&CancelToken>) -> Result<(), CoreError> {
+    match cancel {
+        Some(token) => token.check().map_err(CoreError::from),
+        None => Ok(()),
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IndexStatus {
@@ -162,6 +173,177 @@ impl Indexer {
     fn invalidate_view_rows(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.view_rows_cache = None;
+    }
+}
+
+/// 影子索引：`.iris/tmp/` 下的独立库文件 + 自己的 `Indexer`。
+///
+/// `Drop` 先关连接再删文件（含 `-wal` / `-shm`）：取消、失败都不留影子；崩溃残留另由
+/// 开库的 `cleanup_temp_files` 按年龄兜底。影子库是可丢弃缓存（铁律 1）。
+pub struct ShadowIndex {
+    indexer: Option<Indexer>,
+    path: PathBuf,
+}
+
+impl ShadowIndex {
+    pub fn indexer(&self) -> &Indexer {
+        self.indexer.as_ref().expect("影子索引已关闭")
+    }
+
+    pub fn indexer_mut(&mut self) -> &mut Indexer {
+        self.indexer.as_mut().expect("影子索引已关闭")
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for ShadowIndex {
+    fn drop(&mut self) {
+        // 先关连接：Windows 下文件被占用时删不掉。
+        self.indexer = None;
+        remove_db_files(&self.path);
+    }
+}
+
+/// 整库复制（rusqlite 在线备份）。源连接可继续被读；目的连接在备份期间不得他用。
+fn copy_database(from: &Connection, to: &mut Connection) -> Result<(), CoreError> {
+    use rusqlite::backup::{Backup, StepResult};
+    let backup = Backup::new(from, to)
+        .map_err(|e| CoreError::IndexUnavailable(format!("索引影子库初始化失败：{e}")))?;
+    let mut retries = 0;
+    loop {
+        match backup.step(-1) {
+            Ok(StepResult::Done) => return Ok(()),
+            Ok(StepResult::More) => continue,
+            Ok(StepResult::Busy) | Ok(StepResult::Locked) => {
+                retries += 1;
+                if retries > 100 {
+                    return Err(CoreError::IndexUnavailable(
+                        "索引影子库复制长期被占用".into(),
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            // `StepResult` 是 non_exhaustive：未知变体不能「继续重试」——那可能无限循环，
+            // 而此刻已在提交点之后（取消 / 超时都赢不了），挂死等于整条运行卡住。按失败处理。
+            Ok(_) => {
+                return Err(CoreError::IndexUnavailable(
+                    "索引影子库复制返回未知状态".into(),
+                ));
+            }
+            Err(e) => {
+                return Err(CoreError::IndexUnavailable(format!(
+                    "索引影子库复制失败：{e}"
+                )));
+            }
+        }
+    }
+}
+
+impl Indexer {
+    /// 由已打开的连接构造（影子库用；schema 由调用方保证）。
+    fn from_connection(conn: Connection) -> Self {
+        Self {
+            conn,
+            done: 0,
+            total: 0,
+            registry_cache: None,
+            generation: 0,
+            view_rows_cache: None,
+            #[cfg(test)]
+            index_file_calls: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            full_link_passes: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    /// 影子库路径：`.iris/tmp/index-shadow-<pid>-<nanos>.sqlite3`。
+    fn shadow_path(root: &Path) -> Result<PathBuf, CoreError> {
+        let iris_dir = root.join(".iris");
+        if reject_symlink(&iris_dir).is_err() {
+            return Err(CoreError::IndexUnavailable(
+                ".iris 是符号链接，拒绝写入索引".into(),
+            ));
+        }
+        let tmp = iris_dir.join("tmp");
+        if reject_symlink(&tmp).is_err() {
+            return Err(CoreError::IndexUnavailable(
+                ".iris/tmp 是符号链接，拒绝写入影子索引".into(),
+            ));
+        }
+        std::fs::create_dir_all(&tmp).map_err(|e| {
+            CoreError::IndexUnavailable(format!("无法创建 .iris/tmp（只读 vault？）：{e}"))
+        })?;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        Ok(tmp.join(format!(
+            "index-shadow-{}-{nanos}.sqlite3",
+            std::process::id()
+        )))
+    }
+
+    /// 空影子库（`index.rebuild` 用）：重建会清空三表，不需要现库内容，
+    /// 因此准备阶段不触碰现库，也就不阻塞读路径。
+    pub fn open_shadow_empty(root: &Path) -> Result<ShadowIndex, CoreError> {
+        let path = Self::shadow_path(root)?;
+        let mut me = match Self::connect(&path) {
+            Ok(conn) => Self::from_connection(conn),
+            Err(e) => {
+                remove_db_files(&path);
+                return Err(e);
+            }
+        };
+        if let Err(e) = me.ensure_schema() {
+            drop(me);
+            remove_db_files(&path);
+            return Err(e);
+        }
+        Ok(ShadowIndex {
+            indexer: Some(me),
+            path,
+        })
+    }
+
+    /// 现库副本影子（`index.verify` 用）：全量 hash 校验要比对现库的 `documents` 行，
+    /// 所以先把现库整库复制到影子（复制期间持索引锁，读者短暂等待）。
+    pub fn open_shadow_from(root: &Path, live: &Indexer) -> Result<ShadowIndex, CoreError> {
+        let path = Self::shadow_path(root)?;
+        let mut conn = match Self::connect(&path) {
+            Ok(conn) => conn,
+            Err(e) => {
+                remove_db_files(&path);
+                return Err(e);
+            }
+        };
+        if let Err(e) = copy_database(&live.conn, &mut conn) {
+            drop(conn);
+            remove_db_files(&path);
+            return Err(e);
+        }
+        Ok(ShadowIndex {
+            indexer: Some(Self::from_connection(conn)),
+            path,
+        })
+    }
+
+    /// 提交点：把影子库整库换入现库（调用方必须持索引锁）。
+    ///
+    /// 用 SQLite 在线备份把影子页写进现库连接——现库文件、句柄与 watcher 都不变，
+    /// 读者在锁外看到的仍是换入前的库。换入失败时现库可能不一致：索引是可丢弃缓存，
+    /// 下次开库 `Indexer::open` 会删库重建。
+    pub fn adopt_shadow(&mut self, shadow: &ShadowIndex) -> Result<IndexStatus, CoreError> {
+        let src = shadow.indexer();
+        copy_database(&src.conn, &mut self.conn)?;
+        self.done = src.done;
+        self.total = src.total;
+        self.invalidate_view_rows();
+        self.maybe_incremental_vacuum();
+        self.checkpoint_truncate();
+        Ok(self.status())
     }
 }
 
@@ -2368,7 +2550,21 @@ impl Indexer {
         batch_files: usize,
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<(), CoreError> {
+        self.write_batches_with(root, docs, batch_files, progress, None)
+    }
+
+    /// 带取消检查点的批写入（M6-7B）：每批开始前检查一次；`cancel` 为 `None` 时与
+    /// `write_batches` 等价。
+    fn write_batches_with(
+        &mut self,
+        root: &Path,
+        docs: &[DocMeta],
+        batch_files: usize,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&CancelToken>,
+    ) -> Result<(), CoreError> {
         for chunk in docs.chunks(batch_files.max(1)) {
+            checkpoint(cancel)?;
             let (done, total) = self.rebuild_apply_chunk(root, chunk)?;
             // v0.12.10：进度终点用 `self.total`（reconcile 的批阶段从「未变更篇数」起算、
             // 总数仍是全部文档）；rebuild 先设 self.total=docs.len()，行为不变。
@@ -2588,6 +2784,18 @@ impl Indexer {
         self.reconcile_with_budget(root, docs, progress, VERIFY_BUDGET)
     }
 
+    /// 带取消检查点的开库对账（M6-7C）：预算与 `reconcile` 相同，额外在检测循环、批写入
+    /// 与消失行清理处检查取消 / 超时。
+    pub fn reconcile_with_cancel(
+        &mut self,
+        root: &Path,
+        docs: &[DocMeta],
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&CancelToken>,
+    ) -> Result<IndexStatus, CoreError> {
+        self.reconcile_with_budget_with(root, docs, progress, VERIFY_BUDGET, cancel)
+    }
+
     /// 带 hash 校验预算的对账（`budget` 为 `None` 时不校验）。
     pub fn reconcile_with_budget(
         &mut self,
@@ -2596,6 +2804,20 @@ impl Indexer {
         progress: &mut dyn FnMut(usize, usize),
         budget: Option<std::time::Duration>,
     ) -> Result<IndexStatus, CoreError> {
+        self.reconcile_with_budget_with(root, docs, progress, budget, None)
+    }
+
+    /// 带取消检查点的对账（M6-7B）：`cancel` 为 `None` 时与 `reconcile_with_budget` 等价。
+    /// 检查点落在检测循环、批写入与消失行清理三处；返回 `Err` 时调用方必须丢弃影子。
+    pub fn reconcile_with_budget_with(
+        &mut self,
+        root: &Path,
+        docs: &[DocMeta],
+        progress: &mut dyn FnMut(usize, usize),
+        budget: Option<std::time::Duration>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<IndexStatus, CoreError> {
+        checkpoint(cancel)?;
         let total = docs.len();
         self.total = total;
         self.done = 0;
@@ -2642,6 +2864,9 @@ impl Indexer {
         let generation_before = self.generation;
         let mut changed_docs: Vec<DocMeta> = Vec::new();
         for (i, doc) in docs.iter().enumerate() {
+            if i % 64 == 0 {
+                checkpoint(cancel)?;
+            }
             seen.insert(doc.rel_path.clone());
             let changed = match existing.get(&doc.rel_path) {
                 None => true,
@@ -2682,8 +2907,9 @@ impl Indexer {
         }
 
         if !changed_docs.is_empty() {
+            checkpoint(cancel)?;
             self.done = total - changed_docs.len();
-            self.write_batches(root, &changed_docs, BATCH_FILES, progress)?;
+            self.write_batches_with(root, &changed_docs, BATCH_FILES, progress, cancel)?;
         }
 
         // 清理消失的文档行（逐篇事务；与旧顺序一致：changed 批之后）。
@@ -2700,7 +2926,10 @@ impl Indexer {
                 .collect()
         };
         let stale_count = stale_paths.len();
-        for p in stale_paths {
+        for (i, p) in stale_paths.into_iter().enumerate() {
+            if i % 64 == 0 {
+                checkpoint(cancel)?;
+            }
             let _ = self.remove_file(&p);
         }
         self.done = total;
@@ -2732,8 +2961,19 @@ impl Indexer {
         root: &Path,
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<IndexStatus, CoreError> {
+        self.verify_hashes_with(root, progress, None)
+    }
+
+    /// 带取消检查点的全量 hash 校验（M6-7B）。
+    pub fn verify_hashes_with(
+        &mut self,
+        root: &Path,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&CancelToken>,
+    ) -> Result<IndexStatus, CoreError> {
+        checkpoint(cancel)?;
         let docs = crate::vault::scan_vault(root)?.docs;
-        self.reconcile_with_budget(root, &docs, progress, None)
+        self.reconcile_with_budget_with(root, &docs, progress, None, cancel)
     }
 
     /// 全库链接终态校正（v0.12.10 起仅测试使用的对拍工具；生产路径已改成增量解析）。
@@ -4689,5 +4929,41 @@ mod tests {
             0,
             "有变更的 reconcile 也不得跑全量链接 pass"
         );
+    }
+
+    /// M6-7B：影子上的全量校验在提交前被取消——返回 `CANCELLED`，影子随 Drop 清理，
+    /// 现库一个字节都不动（进度闭包在本线程同步执行，取消时点确定）。
+    #[test]
+    fn shadow_verify_cancel_midway_drops_shadow_and_keeps_live() {
+        let v = TempVault::new();
+        for i in 0..200 {
+            v.write(&format!("d{i:04}.md"), &format!("# D{i}\n\n正文 {i}。\n"));
+        }
+        let mut live = Indexer::open(&v.root).unwrap();
+        live.rebuild(&v.root, &mut |_, _| {}).unwrap();
+        live.remove_file("d0000.md").unwrap();
+        assert!(!live.contains("d0000.md"));
+
+        let mut shadow = Indexer::open_shadow_from(&v.root, &live).unwrap();
+        let shadow_path = shadow.path().to_path_buf();
+        let token = crate::run::CancelToken::new();
+        let cancel = token.clone();
+        let err = shadow
+            .indexer_mut()
+            .verify_hashes_with(
+                &v.root,
+                &mut |done, _total| {
+                    if done >= 50 {
+                        cancel.cancel();
+                    }
+                },
+                Some(&token),
+            )
+            .unwrap_err();
+        assert_eq!(err.code(), "CANCELLED");
+        assert!(shadow_path.exists(), "取消发生在影子被丢弃之前");
+        drop(shadow);
+        assert!(!shadow_path.exists(), "影子库必须随 Drop 清理");
+        assert!(!live.contains("d0000.md"), "现库不得被影子覆盖");
     }
 }

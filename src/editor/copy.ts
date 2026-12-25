@@ -7,6 +7,8 @@ export const LONGFORM_COPY = {
   mathError: (message: string): string => `公式解析失败：${message}`,
   mermaidError: (message: string): string => `mermaid 渲染失败：${message}`,
   mermaidNotSvg: "mermaid 产出非 SVG",
+  /** M6-8G：插件围栏渲染失败（`plugin_render` 拒绝 / 校验失败时的就地提示）。 */
+  pluginFenceError: (message: string): string => `插件渲染器失败：${message}`,
   mermaidTooLong: (length: number, limit: number): string =>
     `mermaid 源码 ${length} 字符超过上限 ${limit}，未渲染`,
   mermaidDirectiveDenied: (key: string): string =>

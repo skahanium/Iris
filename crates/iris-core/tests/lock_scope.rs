@@ -151,13 +151,15 @@ fn long_op_parts_need_no_session_after_fetch() {
 
     let (index, vault_root, sink) = session.long_op_parts().unwrap();
     // 释放 session（`session` 仍在此作用域，但下面的调用不碰它）。
-    let status = iris_core::session::rebuild_index_with(&index, &vault_root, sink).unwrap();
+    let status =
+        iris_core::session::rebuild_index_with(&index, &vault_root, sink, None, None).unwrap();
     assert_eq!(status.docs, 20, "rebuild 应索引全部文档");
     assert!(status.blocks > 0);
 
     // rebuild 之后再取一次 parts 做 verify（索引句柄跨重建仍有效）。
     let (index2, root2, sink2) = session.long_op_parts().unwrap();
-    let verified = iris_core::session::verify_index_with(&index2, &root2, sink2).unwrap();
+    let verified =
+        iris_core::session::verify_index_with(&index2, &root2, sink2, None, None).unwrap();
     assert_eq!(verified.docs, 20);
 
     let _ = fs::remove_dir_all(&root);

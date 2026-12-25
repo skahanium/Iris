@@ -4,7 +4,7 @@
 //! 事件经 `EventSink` 汇出（外壳桥接到 Tauri 事件）。
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
@@ -32,6 +32,14 @@ pub struct PropertySetResult {
     pub value: crate::properties::PropertyValue,
 }
 
+/// `ext.set` / `ext.remove` 的结果（M6-8E）：`written == false` 表示文本无变化、未写盘；
+/// `hash` 为当前磁盘原始字节的 blake3。
+#[derive(Debug, Clone, Serialize)]
+pub struct PluginExtResult {
+    pub hash: String,
+    pub written: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct FreezeResult {
     pub rel_path: String,
@@ -57,10 +65,330 @@ pub struct Session {
     sink: Option<EventSink>,
     /// dialect 只读模式原因（spec §2.7）：Some 时全部 vault 写命令拒绝
     read_only_reason: Option<String>,
+    /// 开库代数（M6-7C）：每次开库尝试 +1；候选提交时必须与当前代数一致。
+    open_epoch: u64,
 }
 
 /// 应用支持的方言版本（spec §2.7 `dialect` 字段；v0.5.0 = dialect 1）。
 pub const SUPPORTED_DIALECT: i64 = 1;
+
+/// 候选期事件闸门（M6-7C）：提交前丢弃候选库的事件，提交后转发到会话事件汇。
+///
+/// 候选监听器在提交点之前就在跑（消除「扫描完成 → 开始监听」的漏事件窗口），但它的事件
+/// 讲的是一个还没安装的库——闸门把它们丢掉，提交时再打开。
+#[derive(Clone, Default)]
+struct EventGate {
+    target: Arc<Mutex<Option<EventSink>>>,
+    /// 候选期缓存的逐文件事件（提交后按序重放）。只存 `doc.changed` / `index.error`：
+    /// 全库失效由提交时的 `docs.changed` + `links.changed` 兜底；超上限即丢弃。
+    buffered: Arc<Mutex<Vec<KernelEvent>>>,
+}
+
+impl EventGate {
+    const CAP: usize = 256;
+
+    fn sink(&self) -> EventSink {
+        let gate = self.clone();
+        Arc::new(move |ev: KernelEvent| {
+            let target = gate
+                .target
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            match target {
+                Some(sink) => sink(ev),
+                None => {
+                    if matches!(
+                        ev,
+                        KernelEvent::DocChanged { .. } | KernelEvent::IndexError { .. }
+                    ) {
+                        let mut buffered = gate.buffered.lock().unwrap_or_else(|e| e.into_inner());
+                        if buffered.len() < Self::CAP {
+                            buffered.push(ev);
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    /// 打开闸门：先接上会话事件汇，再按序重放候选期缓存的事件。
+    ///
+    /// 候选期外部改写会进候选索引，但逐文件 `doc.changed` 不能丢——外壳的外部修改 / 冲突
+    /// 检测依赖 `relPath`（commands.md 事件表）。
+    fn open(&self, sink: EventSink) {
+        let replay = {
+            let mut target = self.target.lock().unwrap_or_else(|e| e.into_inner());
+            let mut buffered = self.buffered.lock().unwrap_or_else(|e| e.into_inner());
+            *target = Some(sink.clone());
+            std::mem::take(&mut *buffered)
+        };
+        for ev in replay {
+            sink(ev);
+        }
+    }
+}
+
+/// dialect 只读判定（spec §2.7 / M3 S1）：高于支持 → 只读打开 + 告警；低于支持 → 提示迁移。
+/// 返回 `Some(原因)` 即只读。纯函数：候选期算好，提交时才装进 session。
+fn dialect_read_only(root: &Path, info: &mut VaultInfo) -> Option<String> {
+    let registry = crate::properties::load_registry(root);
+    if registry.dialect_unparsed {
+        // fail-closed：dialect 键存在但无法解析 → 未知方言，按只读打开并告警
+        let reason =
+            "iris.yaml 的 dialect 无法解析（未知方言版本）：只读模式，修正 iris.yaml 后再写入"
+                .to_string();
+        info.warnings.push(crate::vault::ScanWarning {
+            kind: crate::vault::ScanWarningKind::Dialect,
+            path: "iris.yaml".to_string(),
+            message: reason.clone(),
+        });
+        return Some(reason);
+    }
+    if let Some(d) = registry.dialect {
+        if d > SUPPORTED_DIALECT {
+            let reason = format!(
+                "vault dialect {d} 高于应用支持 {SUPPORTED_DIALECT}：只读模式，升级 Iris 后再写入"
+            );
+            info.warnings.push(crate::vault::ScanWarning {
+                kind: crate::vault::ScanWarningKind::Dialect,
+                path: "iris.yaml".to_string(),
+                message: reason.clone(),
+            });
+            return Some(reason);
+        }
+        if d < SUPPORTED_DIALECT {
+            info.warnings.push(crate::vault::ScanWarning {
+                kind: crate::vault::ScanWarningKind::Dialect,
+                path: "iris.yaml".to_string(),
+                message: format!(
+                    "vault dialect {d} 低于应用支持 {SUPPORTED_DIALECT}，建议迁移；不自动改写"
+                ),
+            });
+        }
+    }
+    None
+}
+
+/// 开库候选（M6-7C）：候选 vault / 索引 / 监听器全部在 session 锁外构建，提交点前一个
+/// 字节都不进 session。
+///
+/// `Drop` 停候选监听器：取消、超时、失败都不留候选；旧库与首次开库的「无 vault」状态
+/// 都不受影响。
+pub struct PendingVault {
+    root: PathBuf,
+    epoch: u64,
+    /// 与当前已打开的 vault 是同一个 root：候选不另起监听器，提交时保留现监听器与自写记录
+    /// （它们本就在监听这个 root、写同一个索引库）。
+    same_root: bool,
+    vault: Option<VaultSession>,
+    info: Option<VaultInfo>,
+    index: Option<IndexHandle>,
+    unavailable_reason: Option<String>,
+    watcher: Option<WatcherHandle>,
+    self_writes: Option<Arc<SelfWriteLog>>,
+    gate: EventGate,
+    read_only_reason: Option<String>,
+    docs: Vec<DocMeta>,
+}
+
+impl PendingVault {
+    /// 构建候选（锁外）：校验 → 清临时文件 → 开索引 → 起监听 → 扫描。
+    ///
+    /// 监听先于扫描启动：扫描期间候选索引锁住排队事件，消除漏事件窗口；候选期事件走闸门，
+    /// 不进会话。
+    pub fn prepare(
+        root: &str,
+        epoch: u64,
+        cancel: Option<&crate::run::CancelToken>,
+    ) -> Result<Self, CoreError> {
+        Self::prepare_with(root, epoch, cancel, false)
+    }
+
+    /// `same_root`：目标就是当前已打开的 vault（调用方在 session 锁内比对 canonical 路径）。
+    /// 此时不另起候选监听器——现有监听器已覆盖这个 root，再起一个只会双写同一索引库。
+    pub fn prepare_with(
+        root: &str,
+        epoch: u64,
+        cancel: Option<&crate::run::CancelToken>,
+        same_root: bool,
+    ) -> Result<Self, CoreError> {
+        crate::index::checkpoint(cancel)?;
+        crate::vault::validate_root(root)?;
+        // 崩溃恢复：由 session 统一清理 .iris/tmp/；索引不可用时也要执行。
+        crate::write::cleanup_temp_files(root);
+        let root_path = PathBuf::from(root);
+        let self_writes = SelfWriteLog::new();
+        let gate = EventGate::default();
+        let mut me = PendingVault {
+            root: root_path.clone(),
+            epoch,
+            same_root,
+            vault: None,
+            info: None,
+            index: None,
+            unavailable_reason: None,
+            watcher: None,
+            self_writes: Some(self_writes.clone()),
+            gate,
+            read_only_reason: None,
+            docs: Vec::new(),
+        };
+        match Indexer::open(&root_path) {
+            Ok(indexer) => {
+                let arc = IndexHandle::from_indexer(indexer);
+                let watcher = if same_root {
+                    None
+                } else {
+                    Some(crate::watcher::start(
+                        root_path.clone(),
+                        arc.clone(),
+                        self_writes,
+                        me.gate.sink(),
+                    )?)
+                };
+                let (vault, mut info) = VaultSession::open(root)?;
+                crate::index::checkpoint(cancel)?;
+                me.read_only_reason = dialect_read_only(&root_path, &mut info);
+                me.docs = info.docs.clone();
+                me.index = Some(arc);
+                me.watcher = watcher;
+                me.vault = Some(vault);
+                me.info = Some(info);
+            }
+            Err(e) if e.is_index_unavailable() => {
+                let (vault, mut info) = VaultSession::open(root)?;
+                me.read_only_reason = dialect_read_only(&root_path, &mut info);
+                me.unavailable_reason = Some(e.to_string());
+                me.docs = info.docs.clone();
+                me.vault = Some(vault);
+                me.info = Some(info);
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(me)
+    }
+
+    /// 候选对账（锁外，带取消检查点）。索引不可用时返回 `Ok(None)`。
+    ///
+    /// 取消 / 超时以 `Err` 返回——调用方必须丢弃候选、不得提交。其它失败按既有口径降级：
+    /// 索引是缓存，vault 照常打开。
+    pub fn reconcile(
+        &mut self,
+        cancel: Option<&crate::run::CancelToken>,
+    ) -> Result<Option<IndexStatus>, CoreError> {
+        let Some(index) = self.index.clone() else {
+            return Ok(None);
+        };
+        let outcome = {
+            let mut idx = index.lock()?;
+            idx.reconcile_with_cancel(&self.root, &self.docs, &mut |_, _| {}, cancel)
+        };
+        match outcome {
+            Ok(status) => Ok(Some(status)),
+            Err(e) if matches!(e, CoreError::RunCancelled | CoreError::RunTimedOut) => Err(e),
+            Err(e) => {
+                self.unavailable_reason = Some(e.to_string());
+                self.index = None;
+                if let Some(w) = self.watcher.take() {
+                    w.signal_stop();
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// 提交点（session 锁内）：`begin_commit` 做线性化点，然后安装候选。
+    ///
+    /// 代数不符（更新的开库已开始）时拒绝安装并返回 `UNAVAILABLE`；取消 / 超时在提交点
+    /// 之前已经赢得终态时返回 `CANCELLED` / `TIMED_OUT`。
+    ///
+    /// 失败时候选**不**在本函数内析构：调用方必须在**释放 session 锁之后**再 drop 它
+    /// （`Drop` 会 join 候选监听线程，在锁内做会冻结全部 IPC）。
+    pub fn commit(
+        &mut self,
+        session: &mut Session,
+        reconciled: Option<IndexStatus>,
+        cancel: Option<&crate::run::CancelToken>,
+        run_id: Option<&str>,
+    ) -> Result<VaultInfo, CoreError> {
+        if let Some(token) = cancel {
+            token.begin_commit()?;
+        }
+        let outcome = self.install(session, reconciled, run_id);
+        if let Some(token) = cancel {
+            match &outcome {
+                Ok(_) => token.commit_done(),
+                Err(_) => token.fail(),
+            }
+        }
+        outcome
+    }
+
+    fn install(
+        &mut self,
+        session: &mut Session,
+        reconciled: Option<IndexStatus>,
+        run_id: Option<&str>,
+    ) -> Result<VaultInfo, CoreError> {
+        if session.open_epoch != self.epoch {
+            return Err(CoreError::Unavailable);
+        }
+        let vault = self
+            .vault
+            .take()
+            .ok_or_else(|| CoreError::Internal("开库候选缺少 vault".into()))?;
+        let info = self
+            .info
+            .take()
+            .ok_or_else(|| CoreError::Internal("开库候选缺少扫描结果".into()))?;
+        if !self.same_root {
+            if let Some(old) = session.watcher.take() {
+                old.signal_stop();
+                session.retired_watchers.push(old);
+            }
+            session.watcher = self.watcher.take();
+            session.self_writes = self.self_writes.take();
+        }
+        session.vault = Some(vault);
+        session.index = self.index.take();
+        session.index_unavailable_reason = self.unavailable_reason.take();
+        session.read_only_reason = self.read_only_reason.take();
+        self.gate.open(session.sink());
+        let sink = session.sink();
+        let event_run_id = run_id.map(str::to_string);
+        match reconciled {
+            Some(status) => sink(KernelEvent::IndexReady {
+                docs: status.docs,
+                blocks: status.blocks,
+                run_id: event_run_id,
+            }),
+            None => {
+                if let Some(reason) = session.index_unavailable_reason.clone() {
+                    sink(KernelEvent::IndexError {
+                        rel_path: String::new(),
+                        message: reason,
+                        run_id: event_run_id,
+                    });
+                }
+            }
+        }
+        // 换库即全库失效：候选期被闸门丢掉的事件由这两条补上。
+        sink(KernelEvent::LinksChanged {
+            rel_path: String::new(),
+        });
+        sink(KernelEvent::DocsChanged);
+        Ok(info)
+    }
+}
+
+impl Drop for PendingVault {
+    fn drop(&mut self) {
+        if let Some(w) = self.watcher.take() {
+            w.signal_stop();
+        }
+    }
+}
 
 impl Session {
     pub fn new() -> Self {
@@ -82,197 +410,48 @@ impl Session {
 
     /// 打开并替换当前 vault（同步组合；测试 / 内嵌调用）。
     ///
-    /// v0.12.11 / B4：开库对账拆成三段——`open_vault_begin`（session 锁内：扫描 +
-    /// 设状态，返回待对账任务）→ `run_open_vault_reconcile`（session 锁外跑 index
-    /// reconcile）→ `open_vault_finish`（发 IndexReady/IndexError）。IPC `app.openVault`
-    /// 走三段式，开库对账期间不持 session 锁，`doc_read` 等只读命令不被阻塞；本函数
-    /// 保持旧同步语义（测试与内嵌调用）。
+    /// M6-7C：开库分三段——`begin_open`（session 锁内只登记代数）→ `PendingVault::prepare`
+    /// 与 `reconcile`（全部在 session 锁外）→ `commit`（提交点才安装）。候选期 session
+    /// 保持原状：旧库仍可读，首次开库时仍无 vault。
     pub fn open_vault(&mut self, root: &str) -> Result<VaultInfo, CoreError> {
-        let (info, pending) = self.open_vault_begin(root)?;
-        if let Some(job) = pending {
-            let result = run_open_vault_reconcile(job);
-            self.open_vault_finish(result);
-            let retired = self.take_retired_watchers();
-            drop(retired);
-        }
+        let epoch = self.begin_open();
+        let same_root = self.is_same_root(root);
+        let mut pending = PendingVault::prepare_with(root, epoch, None, same_root)?;
+        let reconciled = pending.reconcile(None)?;
+        let info = pending.commit(self, reconciled, None, None)?;
+        let retired = self.take_retired_watchers();
+        drop(retired);
         Ok(info)
+    }
+
+    /// 目标是否就是当前已打开的 vault（canonical 路径比对；无法 canonical 时按字面比较）。
+    ///
+    /// 同 root 重开不需要第二个监听器：现有监听器已在监听它、写同一个索引库。
+    pub fn is_same_root(&self, root: &str) -> bool {
+        let Some(current) = self.vault.as_ref() else {
+            return false;
+        };
+        match (
+            current.root().canonicalize(),
+            Path::new(root).canonicalize(),
+        ) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => current.root() == Path::new(root),
+        }
+    }
+
+    /// 登记一次开库尝试（session 锁内）：代数 +1，旧库一个字节都不动。
+    ///
+    /// 代数是提交点的护栏：候选携带它，提交时与当前代数不符即拒绝安装（更新的开库已开始）。
+    pub fn begin_open(&mut self) -> u64 {
+        self.open_epoch = self.open_epoch.wrapping_add(1);
+        self.open_epoch
     }
 
     /// 取走待回收的旧 watcher（v0.11.9）。调用方**必须在释放 session 锁之后**再让返回值
     /// drop——那时才 join 监听线程。
     pub fn take_retired_watchers(&mut self) -> Vec<crate::watcher::WatcherHandle> {
         std::mem::take(&mut self.retired_watchers)
-    }
-
-    fn restart_watcher(&mut self) {
-        if self.watcher.is_some() {
-            return;
-        }
-        let Some(vault) = self.vault.as_ref() else {
-            return;
-        };
-        let Some(index) = self.index.clone() else {
-            return;
-        };
-        if let Ok(watcher) = crate::watcher::start(
-            vault.root().to_path_buf(),
-            index,
-            self.self_writes(),
-            self.sink(),
-        ) {
-            self.watcher = Some(watcher);
-        }
-    }
-
-    /// v0.12.11 / B4：开库第一段（session 锁内）。
-    ///
-    /// 停止旧 watcher → 校验/扫描 vault → 建立 index/watcher → 设置 session 状态；
-    /// **不做 index 对账**。返回 `(info, Some(待对账任务))`；索引不可用时为 `None`
-    /// （发 IndexError、vault 照常打开）。调用方释放 session 锁后跑
-    /// `run_open_vault_reconcile`，再调 `open_vault_finish`。
-    pub fn open_vault_begin(
-        &mut self,
-        root: &str,
-    ) -> Result<(VaultInfo, Option<PendingVaultReconcile>), CoreError> {
-        if let Some(old) = self.watcher.take() {
-            old.signal_stop();
-            self.retired_watchers.push(old);
-        }
-        let result = self.open_vault_begin_impl(root);
-        if result.is_err() {
-            self.restart_watcher();
-        }
-        result
-    }
-
-    /// B4：开库对账结束后的收尾（session 锁内；调用方已在锁外跑完 reconcile）。
-    /// 成功 → IndexReady；失败 → 清空 index/watcher、记 unavailable、发 IndexError
-    /// （索引是缓存，vault 仍视为已打开——与旧 `open_vault_impl` 一致）。
-    pub fn open_vault_finish(&mut self, result: Result<IndexStatus, String>) {
-        match result {
-            Ok(s) => {
-                self.sink()(KernelEvent::IndexReady {
-                    docs: s.docs,
-                    blocks: s.blocks,
-                });
-            }
-            Err(message) => {
-                self.index = None;
-                if let Some(w) = self.watcher.take() {
-                    w.signal_stop();
-                    self.retired_watchers.push(w);
-                }
-                self.index_unavailable_reason = Some(message.clone());
-                self.sink()(KernelEvent::IndexError {
-                    rel_path: String::new(),
-                    message,
-                });
-            }
-        }
-    }
-
-    fn open_vault_begin_impl(
-        &mut self,
-        root: &str,
-    ) -> Result<(VaultInfo, Option<PendingVaultReconcile>), CoreError> {
-        crate::vault::validate_root(root)?;
-        // 崩溃恢复：由 session 统一清理 .iris/tmp/；索引不可用时也要执行。
-        crate::write::cleanup_temp_files(root);
-        let sink = self.sink();
-        let root_path = PathBuf::from(root);
-        let self_writes = SelfWriteLog::new();
-        let mut unavailable: Option<String> = None;
-        let mut index = None;
-        let mut watcher = None;
-        let mut pending: Option<PendingVaultReconcile> = None;
-        let opened: (VaultSession, crate::vault::VaultInfo);
-
-        match Indexer::open(&root_path) {
-            Ok(indexer) => {
-                let arc = IndexHandle::from_indexer(indexer);
-                // 先启动监听、再扫描；扫描期间持 index 锁，让 watcher 事件排队，
-                // 消除“扫描完成 → 开始监听”的漏事件窗口。
-                let pending_watcher = crate::watcher::start(
-                    root_path.clone(),
-                    arc.clone(),
-                    self_writes.clone(),
-                    sink.clone(),
-                )?;
-                let (vault, info) = VaultSession::open(root)?;
-                pending = Some(PendingVaultReconcile {
-                    root: root_path.clone(),
-                    index: arc.clone(),
-                    docs: info.docs.clone(),
-                    sink: sink.clone(),
-                });
-                index = Some(arc);
-                watcher = Some(pending_watcher);
-                opened = (vault, info);
-            }
-            Err(e) if e.is_index_unavailable() => {
-                unavailable = Some(e.to_string());
-                opened = VaultSession::open(root)?;
-            }
-            Err(e) => return Err(e),
-        }
-
-        let (vault, mut info) = opened;
-
-        // dialect 只读模式（spec §2.7 / M3 S1）：高于支持 → 只读打开 + 告警；
-        // 低于支持 → 提示迁移，不自动改写。
-        self.read_only_reason = None;
-        let registry = crate::properties::load_registry(&root_path);
-        if registry.dialect_unparsed {
-            // fail-closed：dialect 键存在但无法解析 → 未知方言，按只读打开并告警
-            let reason =
-                "iris.yaml 的 dialect 无法解析（未知方言版本）：只读模式，修正 iris.yaml 后再写入"
-                    .to_string();
-            info.warnings.push(crate::vault::ScanWarning {
-                kind: crate::vault::ScanWarningKind::Dialect,
-                path: "iris.yaml".to_string(),
-                message: reason.clone(),
-            });
-            self.read_only_reason = Some(reason);
-        } else if let Some(d) = registry.dialect {
-            if d > SUPPORTED_DIALECT {
-                let reason = format!(
-                    "vault dialect {d} 高于应用支持 {SUPPORTED_DIALECT}：只读模式，升级 Iris 后再写入"
-                );
-                info.warnings.push(crate::vault::ScanWarning {
-                    kind: crate::vault::ScanWarningKind::Dialect,
-                    path: "iris.yaml".to_string(),
-                    message: reason.clone(),
-                });
-                self.read_only_reason = Some(reason);
-            } else if d < SUPPORTED_DIALECT {
-                info.warnings.push(crate::vault::ScanWarning {
-                    kind: crate::vault::ScanWarningKind::Dialect,
-                    path: "iris.yaml".to_string(),
-                    message: format!(
-                        "vault dialect {d} 低于应用支持 {SUPPORTED_DIALECT}，建议迁移；不自动改写"
-                    ),
-                });
-            }
-        }
-
-        // 先把状态落到 session：IPC 路径随后释锁并在锁外对账，此时 doc_read 需要
-        // vault root；依赖索引的读会被 index 锁挡住（B4 的边界）。
-        self.vault = Some(vault);
-        self.index = index;
-        self.index_unavailable_reason = unavailable;
-        self.watcher = watcher;
-        self.self_writes = Some(self_writes);
-
-        if pending.is_none() {
-            // 索引不可用：旧实现在此处发 IndexError；没有对账任务可跑。
-            if let Some(reason) = &self.index_unavailable_reason {
-                sink(KernelEvent::IndexError {
-                    rel_path: String::new(),
-                    message: reason.clone(),
-                });
-            }
-        }
-        Ok((info, pending))
     }
 
     pub fn vault(&self) -> Result<&VaultSession, CoreError> {
@@ -388,21 +567,46 @@ impl Session {
         assets: Vec<crate::export::ExportAsset>,
         numbering: bool,
     ) -> Result<(String, String), CoreError> {
+        Self::export_doc_with_cancel(
+            root, sink, rel_path, dest, format, assets, numbering, None, None,
+        )
+    }
+
+    /// M6-7：带取消令牌的导出版本。令牌只在真正提交目标文件前抢占终态。
+    #[allow(clippy::too_many_arguments)]
+    pub fn export_doc_with_cancel(
+        root: &str,
+        sink: EventSink,
+        rel_path: &str,
+        dest: &str,
+        format: &str,
+        assets: Vec<crate::export::ExportAsset>,
+        numbering: bool,
+        cancel: Option<&crate::run::CancelToken>,
+        run_id: Option<&str>,
+    ) -> Result<(String, String), CoreError> {
         if !matches!(format, "docx" | "pdf" | "typst") {
             return Err(CoreError::InvalidParams);
         }
         let root_path = Path::new(root);
+        // M6-7B：读盘与预解析之前先看取消 / 超时，别为已作废的运行白干。
+        if let Some(token) = cancel {
+            token.check()?;
+        }
         let dest_path = Self::validate_export_dest(root_path, dest, format)?;
         let doc = crate::vault::read_doc(root, rel_path)?;
         // 临时目录守卫：任何返回路径都清理（含 Pandoc 校验失败）
         let res_dir = crate::export::ExportTempDir::new("iris-export")?;
         // 随包 Pandoc 版本校验（spec §2.8：失败显式 + 可执行修复指引）
         let pandoc = crate::export::resolve_pandoc()?;
-        crate::export::check_pandoc(&pandoc)?;
+        crate::export::check_pandoc_with(&pandoc, cancel)?;
         // 一次解析复用（spec §2.8「单一解析」）：mermaid 预检与导出共用同一次
         // `expand_embeds_parsed`，避免同一份源文档被解析两次（旧实现预检一次、导出再一次）。
         let (compiled, pre_parsed) =
             crate::export::expand_embeds_parsed(root_path, rel_path, &doc.text)?;
+        if let Some(token) = cancel {
+            token.check()?;
+        }
         // 资源 key 必须覆盖展开稿的全部 mermaid 围栏（与 export_assets_get 同口径）
         let mermaid_keys = match &pre_parsed {
             Some(parsed) => crate::export::mermaid_sources_of(parsed),
@@ -415,14 +619,17 @@ impl Session {
                 )));
             }
         }
+        let event_run_id = run_id.map(str::to_string);
         sink(KernelEvent::ExportProgress {
             phase: "prepare".into(),
             pct: 10,
+            run_id: event_run_id.clone(),
         });
         let mut progress = |phase: &str, pct: u8| {
             sink(KernelEvent::ExportProgress {
                 phase: phase.to_string(),
                 pct,
+                run_id: event_run_id.clone(),
             });
         };
         let job = crate::export::ExportJob {
@@ -438,6 +645,7 @@ impl Session {
                 compiled: &compiled,
                 parsed: pre_parsed.as_ref(),
             }),
+            cancel,
         };
         let result = match format {
             "docx" => crate::export::export_docx(job, &mut progress),
@@ -453,11 +661,13 @@ impl Session {
         sink(KernelEvent::ExportProgress {
             phase: "write".into(),
             pct: 100,
+            run_id: event_run_id.clone(),
         });
         let path = dest_path.to_string_lossy().to_string();
         sink(KernelEvent::ExportDone {
             path: path.clone(),
             format: format.to_string(),
+            run_id: event_run_id,
         });
         Ok((path, format.to_string()))
     }
@@ -566,16 +776,29 @@ impl Session {
         })
     }
 
-    /// 新建：must-not-exist 语义 + 自写登记 + 立即索引。
+    /// 新建：must-not-exist 语义 + 自写登记 + 立即索引（写入者缺省 `Actor::User`）。
     pub fn create_doc(
         &self,
         folder: &str,
         name: &str,
         content: &str,
     ) -> Result<(String, WriteResult), CoreError> {
+        self.create_doc_with_actor(folder, name, content, &Actor::User)
+    }
+
+    /// 同 [`Session::create_doc`]，但写入者由调用方给出（M6-8D：插件创建文档记
+    /// `Actor::Plugin`）。
+    pub fn create_doc_with_actor(
+        &self,
+        folder: &str,
+        name: &str,
+        content: &str,
+        actor: &Actor,
+    ) -> Result<(String, WriteResult), CoreError> {
         self.ensure_writable()?;
         let root = self.vault()?.root_string();
-        let (rel_path, result) = crate::write::create_doc(&root, folder, name, content)?;
+        let (rel_path, result) =
+            crate::write::create_doc_with_actor(&root, folder, name, content, actor)?;
         self.after_write(
             &rel_path,
             &result.hash,
@@ -649,11 +872,13 @@ impl Session {
                     message: format!(
                         "文档已删除，但索引行未移除（索引锁损坏：{e}）；下一次对账会补上"
                     ),
+                    run_id: None,
                 }),
             },
             Err(e) => self.sink()(KernelEvent::IndexError {
                 rel_path: path.to_string(),
                 message: format!("文档已删除，但索引行未移除（{e}）；下一次对账会补上"),
+                run_id: None,
             }),
         }
         Ok(())
@@ -760,6 +985,7 @@ impl Session {
                 Err(e) => self.sink()(KernelEvent::IndexError {
                     rel_path: path.to_string(),
                     message: format!("改链已落盘，但旧路径索引行未移除（索引锁损坏：{e}）"),
+                    run_id: None,
                 }),
             }
         }
@@ -791,6 +1017,7 @@ impl Session {
                         self.sink()(KernelEvent::IndexError {
                             rel_path: new_path.to_string(),
                             message,
+                            run_id: None,
                         });
                     }
                     for rel in outcome.links_changed {
@@ -800,6 +1027,7 @@ impl Session {
                 Err(()) => self.sink()(KernelEvent::IndexError {
                     rel_path: new_path.to_string(),
                     message: "重命名已落盘，但索引更新失败（索引锁损坏或索引不可用）".into(),
+                    run_id: None,
                 }),
             }
         }
@@ -951,11 +1179,13 @@ impl Session {
                     Err(e) => self.sink()(KernelEvent::IndexError {
                         rel_path: target_nfc.to_string(),
                         message: format!("改链候选的索引补充失败（{e}）"),
+                        run_id: None,
                     }),
                 },
                 Err(e) => self.sink()(KernelEvent::IndexError {
                     rel_path: target_nfc.to_string(),
                     message: format!("改链候选的索引补充失败（索引锁损坏：{e}）"),
+                    run_id: None,
                 }),
             }
         }
@@ -1055,6 +1285,7 @@ impl Session {
                     sink(KernelEvent::IndexError {
                         rel_path: rel_path.to_string(),
                         message: format!("索引锁损坏：{e}"),
+                        run_id: None,
                     });
                     return;
                 }
@@ -1067,6 +1298,7 @@ impl Session {
                     sink(KernelEvent::IndexError {
                         rel_path: rel_path.to_string(),
                         message,
+                        run_id: None,
                     });
                 }
                 // S3 强化：与 watcher 路径同口径合并——≥2 个受影响文档时发一条空 relPath，
@@ -1085,6 +1317,7 @@ impl Session {
                 sink(KernelEvent::IndexError {
                     rel_path: rel_path.to_string(),
                     message: format!("保存已落盘，但索引更新失败：{e}"),
+                    run_id: None,
                 });
             }
         }
@@ -1095,11 +1328,23 @@ impl Session {
     /// `documents.hash`，不一致即重索引。用于「怀疑索引与文件真相分叉」时的一次性校正，
     /// 以及 nightly 规模门。
     pub fn verify_index(&self) -> Result<IndexStatus, CoreError> {
-        verify_index_with(&self.index()?, &self.vault()?.root_string(), self.sink())
+        verify_index_with(
+            &self.index()?,
+            &self.vault()?.root_string(),
+            self.sink(),
+            None,
+            None,
+        )
     }
 
     pub fn rebuild_index(&self) -> Result<IndexStatus, CoreError> {
-        rebuild_index_with(&self.index()?, &self.vault()?.root_string(), self.sink())
+        rebuild_index_with(
+            &self.index()?,
+            &self.vault()?.root_string(),
+            self.sink(),
+            None,
+            None,
+        )
     }
 
     pub fn index_status(&self) -> Result<IndexStatus, CoreError> {
@@ -1263,6 +1508,17 @@ impl Session {
         name: &str,
         row_type: Option<&str>,
     ) -> Result<(String, crate::write::WriteResult), CoreError> {
+        self.view_create_with_actor(folder, name, row_type, &Actor::User)
+    }
+
+    /// 同 [`Session::view_create`]，但写入者由调用方给出（M6-8D：插件记 `Actor::Plugin`）。
+    pub fn view_create_with_actor(
+        &self,
+        folder: &str,
+        name: &str,
+        row_type: Option<&str>,
+        actor: &Actor,
+    ) -> Result<(String, crate::write::WriteResult), CoreError> {
         self.ensure_writable()?;
         let folder = folder.trim().trim_end_matches('/');
         if folder.is_empty() || name.trim().is_empty() {
@@ -1290,7 +1546,7 @@ impl Session {
         }
         fm.push_str("---\n\n```iris\n");
         let content = format!("{fm}{iris}```\n");
-        self.create_doc(folder, name, &content)
+        self.create_doc_with_actor(folder, name, &content, actor)
     }
 
     /// 按视图 `folder` 新建行笔记（M2 S5；v0.4.1 起按 ADR-0015 定行类型）。
@@ -1302,6 +1558,15 @@ impl Session {
     pub fn view_add_row(
         &self,
         view_path: &str,
+    ) -> Result<(String, crate::write::WriteResult, bool), CoreError> {
+        self.view_add_row_with_actor(view_path, &Actor::User)
+    }
+
+    /// 同 [`Session::view_add_row`]，但写入者由调用方给出（M6-8D）。
+    pub fn view_add_row_with_actor(
+        &self,
+        view_path: &str,
+        actor: &Actor,
     ) -> Result<(String, crate::write::WriteResult, bool), CoreError> {
         self.ensure_writable()?;
         if view_path.trim().is_empty() || !view_path.ends_with(".md") {
@@ -1352,7 +1617,7 @@ impl Session {
         content.push_str("---\n");
 
         let name = auto_row_name();
-        let (rel, write) = self.create_doc(folder, &name, &content)?;
+        let (rel, write) = self.create_doc_with_actor(folder, &name, &content, actor)?;
         // visible：新建行不保证满足 where 的范围条件（如 rating >= 4），如实回报。
         let visible = self
             .view_query(view_path)
@@ -1523,6 +1788,78 @@ impl Session {
         let hash = result.hash.clone();
         self.after_write(rel_path, &hash, result.bytes, result.mtime_ms);
         Ok(PropertySetResult { hash, value: echo })
+    }
+
+    /// 插件扩展键单键写回（M6-8E，plugins.md §3「ext 值」）：只改自己的键 `ext.<pluginId>`。
+    ///
+    /// `value = None` 删除该键；否则只收字符串 / 数 / 布尔 / 字符串数组（对象、嵌套数组、
+    /// `null` → `InvalidProperty`），不经类型注册表。写前提与 frontmatter 口径同
+    /// [`Session::set_property`]（冲突 `WriteConflict`；坏 frontmatter / 目标键 unsupported
+    /// `InvalidFrontmatter`；文本不变不写盘）；其余字节（BOM、行尾、其他键）保持不变。
+    /// 候选文本落盘前先按 `ext.get` 的同一套解析做无损读回校验（[`verify_ext_roundtrip`]）：
+    /// 无法无损表示的值一律 `InvalidProperty` 且不写盘。
+    /// 写入者记 `Actor::Plugin`；写后自写登记并立即索引。
+    pub(crate) fn set_plugin_ext(
+        &self,
+        rel_path: &str,
+        plugin_id: &str,
+        value: Option<&serde_json::Value>,
+        expected_hash: &str,
+    ) -> Result<PluginExtResult, CoreError> {
+        self.ensure_writable()?;
+        let key = format!("ext.{plugin_id}");
+        crate::properties::validate_property_key(&key)?;
+        let root = self.vault()?.root_string();
+        let doc = self.vault()?.read_doc(rel_path)?;
+        if doc.hash != expected_hash {
+            return Err(CoreError::WriteConflict {
+                current: Some(doc.hash),
+            });
+        }
+        let parsed = parse_doc(&doc.text);
+        if parsed.frontmatter_error.is_some() {
+            return Err(CoreError::InvalidFrontmatter);
+        }
+        let fm = crate::properties::parse(&doc.text, parsed.body_offset);
+        let own = fm.entries.iter().filter(|e| e.key == key).count();
+        if fm.error.is_some() || own > 1 || fm.entries.iter().any(|e| e.key == key && e.unsupported)
+        {
+            return Err(CoreError::InvalidFrontmatter);
+        }
+        let canonical = match value {
+            None => None,
+            Some(v) => Some(ext_canonical_text(v)?),
+        };
+        let mut new_text =
+            crate::properties::apply_property(&doc.text, &parsed, &key, canonical.as_deref())?;
+        // 落盘前按 `ext.get` 的同一套解析校验：写进去的值必须能原样读回，且不得把 frontmatter
+        // 写坏（canonical flow 列表对含 `,` / `[` / `{` / `]` / `}` 的元素无法无损表示）。
+        verify_ext_roundtrip(&new_text, &key, value)?;
+        if new_text == doc.text {
+            // 幂等：键已是该值（或删除缺席键）→ 不重写磁盘
+            return Ok(PluginExtResult {
+                hash: doc.hash,
+                written: false,
+            });
+        }
+        // `read_doc` 已去 BOM：原文带 BOM 时补回，保证「其余字节保持不变」（行尾由
+        // `write_doc` 按原文恢复）。
+        if raw_has_bom(&root, rel_path)? {
+            new_text.insert(0, '\u{FEFF}');
+        }
+        let result = crate::write::write_doc(
+            &root,
+            rel_path,
+            &new_text,
+            Some(expected_hash),
+            &Actor::Plugin(plugin_id.to_string()),
+        )?;
+        let hash = result.hash.clone();
+        self.after_write(rel_path, &hash, result.bytes, result.mtime_ms);
+        Ok(PluginExtResult {
+            hash,
+            written: true,
+        })
     }
 
     pub fn parse_errors(&self) -> Result<Vec<(String, String)>, CoreError> {
@@ -1917,6 +2254,75 @@ pub fn file_list_with(
     Ok(list)
 }
 
+/// ext 值 → canonical YAML 文本（plugins.md §3：字符串 / 数 / 布尔 / 字符串数组；其余一律
+/// `InvalidProperty`——删除走 `ext.remove`，不接受 `null`）。不经类型注册表。
+fn ext_canonical_text(v: &serde_json::Value) -> Result<String, CoreError> {
+    match v {
+        serde_json::Value::Null => Err(CoreError::InvalidProperty),
+        serde_json::Value::Bool(b) => Ok(b.to_string()),
+        serde_json::Value::Number(n) => Ok(n.to_string()),
+        serde_json::Value::String(s) => Ok(crate::properties::canonical_scalar_string(s)),
+        serde_json::Value::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                match item.as_str() {
+                    Some(s) => out.push(s.to_string()),
+                    None => return Err(CoreError::InvalidProperty),
+                }
+            }
+            Ok(crate::properties::canonical_flow_list(&out))
+        }
+        serde_json::Value::Object(_) => Err(CoreError::InvalidProperty),
+    }
+}
+
+/// 磁盘原始字节是否以 UTF-8 BOM 开头（`read_doc` 已剥掉，单键写回时需补回）。
+fn raw_has_bom(root: &str, rel_path: &str) -> Result<bool, CoreError> {
+    let Some(real) = crate::path::resolve_read_target(root, rel_path)? else {
+        return Err(CoreError::DocNotFound);
+    };
+    let mut file = std::fs::File::open(&real)?;
+    let mut prefix = [0u8; 3];
+    let mut n = 0;
+    while n < 3 {
+        match std::io::Read::read(&mut file, &mut prefix[n..])? {
+            0 => break,
+            k => n += k,
+        }
+    }
+    Ok(n == 3 && prefix == [0xEF, 0xBB, 0xBF])
+}
+
+/// ext 候选文本的无损读回校验（M6-8E）：按 `ext.get` 的同一套解析重新解析，要求
+/// frontmatter 仍可解析、目标键恰好一条（删除则缺席）、不是 unsupported、且读回值与入参
+/// 逐字相等。不满足一律 `InvalidProperty` 且不写盘——原文档在写前已通过 pre-check
+/// （可解析、目标键 ≤1 条且非 unsupported），因此这里的任何失败都源自本次的值：canonical
+/// 文本无法无损表示的形态（数组元素含 `,` / `[` / `{` / `]` / `}` 等）不会落盘，
+/// 也不会把 frontmatter 写坏。
+fn verify_ext_roundtrip(
+    text: &str,
+    key: &str,
+    value: Option<&serde_json::Value>,
+) -> Result<(), CoreError> {
+    let parsed = parse_doc(text);
+    if parsed.frontmatter_error.is_some() {
+        return Err(CoreError::InvalidProperty);
+    }
+    let fm = crate::properties::parse(text, parsed.body_offset);
+    if fm.error.is_some() {
+        return Err(CoreError::InvalidProperty);
+    }
+    let own: Vec<_> = fm.entries.iter().filter(|e| e.key == key).collect();
+    if own.iter().any(|e| e.unsupported) || own.len() > 1 {
+        return Err(CoreError::InvalidProperty);
+    }
+    match value {
+        None if own.is_empty() => Ok(()),
+        Some(v) if own.len() == 1 && &own[0].value.json() == v => Ok(()),
+        _ => Err(CoreError::InvalidProperty),
+    }
+}
+
 /// 索引状态（v0.11.9 锁外）。索引不可用时回退全量扫描。
 pub fn index_status_with(
     root: &str,
@@ -1958,96 +2364,123 @@ pub fn doc_list_with(root: &str, index: Option<&IndexHandle>) -> Result<Vec<DocM
 // （search / outline / backlinks）仍会等；本项解放的是不依赖索引的那批——文件树、
 // 文档读取、命令面板——它们恰好是首屏要的东西。
 
-/// v0.12.11 / B4：开库对账的待执行任务（`Session::open_vault_begin` 返回）。
-/// 字段不透明；调用方只需在 session 锁外交给 `run_open_vault_reconcile`。
-pub struct PendingVaultReconcile {
-    root: PathBuf,
-    index: IndexHandle,
-    docs: Vec<crate::vault::DocMeta>,
-    sink: EventSink,
+/// 提交点：把影子库换入现库，并做一次有预算的对账校正。
+///
+/// 换入用 `begin_commit` 做线性化点——之后的取消 / 超时都不能再撤下。校正的必要性：
+/// 影子运行期间 watcher 可能已把新写入索引进现库，整库换入会覆盖它们；用与开库同口径
+/// 的对账把「磁盘与索引不一致」的文档补回来（零变更时不写库）。
+fn commit_shadow(
+    index: &IndexHandle,
+    shadow: crate::index::ShadowIndex,
+    root_path: &Path,
+    cancel: Option<&crate::run::CancelToken>,
+) -> Result<IndexStatus, CoreError> {
+    if let Some(token) = cancel {
+        token.begin_commit()?;
+    }
+    let result = (|| {
+        let mut live = index.lock()?;
+        if let Err(e) = live.adopt_shadow(&shadow) {
+            // 备份中止时目标库的状态不确定（可能停在半截）。索引是可丢弃缓存：就地重开一个
+            // 干净的库，让本会话继续可用（后续对账补齐），错误照旧上抛。
+            if let Ok(fresh) = Indexer::open(root_path) {
+                *live = fresh;
+            }
+            return Err(e);
+        }
+        let reconciled = live.reconcile_all(root_path, &mut |_, _| {})?;
+        Ok(reconciled)
+    })();
+    if let Some(token) = cancel {
+        match &result {
+            Ok(_) => token.commit_done(),
+            Err(_) => token.fail(),
+        }
+    }
+    result
 }
 
-/// v0.12.11 / B4：在 session 锁外执行开库对账。仍持 index 锁跑 reconcile（依赖索引
-/// 的读在首开对账期间会等），但 `doc_read`/`file_list` 等只读不需要 index 的路径可用；
-/// 进度事件经转发线程 emit，不在 index 锁内调 sink。
-pub fn run_open_vault_reconcile(job: PendingVaultReconcile) -> Result<IndexStatus, String> {
-    let PendingVaultReconcile {
-        root,
-        index,
-        docs,
-        sink,
-    } = job;
-    iris_core_progress_forwarder(sink, |progress| {
-        let mut idx = index.lock().map_err(|_| "索引锁损坏".to_string())?;
-        idx.reconcile(&root, &docs, progress)
-            .map_err(|e| e.to_string())
-    })
-}
-
-fn iris_core_progress_forwarder<R>(
-    sink: EventSink,
-    run: impl FnOnce(&mut dyn FnMut(usize, usize)) -> R,
-) -> R {
-    crate::event::with_progress_forwarder(sink, run)
-}
-
+/// 全量重建（`index.rebuild`，M6-7B 起在影子库上执行）。
+///
+/// 影子库让重建期间依赖索引的读（search / outline / backlinks / view）不再冻结：锁只在
+/// 提交点被取一次。取消 / 超时发生在提交点之前时，影子被丢弃、现库一个字节都不动。
 pub fn rebuild_index_with(
     index: &IndexHandle,
     root: &str,
     sink: EventSink,
+    cancel: Option<&crate::run::CancelToken>,
+    run_id: Option<&str>,
 ) -> Result<IndexStatus, CoreError> {
-    // v0.12.11 / B4：按批释放 index 锁。
-    //
-    // v0.11.10 起 rebuild 已是 200 篇/事务 + rayon；但 `Indexer::rebuild` 全程持
-    // `Mutex<Indexer>`，期间任何依赖索引的读（search / outline / backlinks / view）
-    // 仍冻结。现在锁内只做 prepare / 每批 apply / finish，批间释放 index 锁并 emit
-    // 进度（emit 也不再发生在锁内）。
     let root_path = Path::new(root);
-    let docs = {
-        let mut idx = index.lock()?;
-        idx.rebuild_prepare(root_path)?
-    };
+    crate::index::checkpoint(cancel)?;
+    let mut shadow = Indexer::open_shadow_empty(root_path)?;
+    let docs = shadow.indexer_mut().rebuild_prepare(root_path)?;
+    crate::index::checkpoint(cancel)?;
     for chunk in docs.chunks(BATCH_FILES) {
-        let (done, total) = {
-            let mut idx = index.lock()?;
-            idx.rebuild_apply_chunk(root_path, chunk)?
-        };
+        let (done, total) = shadow.indexer_mut().rebuild_apply_chunk(root_path, chunk)?;
         if done.is_multiple_of(50) || done == total {
-            sink(KernelEvent::IndexProgress { done, total });
+            sink(KernelEvent::IndexProgress {
+                done,
+                total,
+                run_id: run_id.map(str::to_string),
+            });
         }
+        crate::index::checkpoint(cancel)?;
     }
-    let status = {
-        let mut idx = index.lock()?;
-        idx.rebuild_finish()?
-    };
+    let _ = shadow.indexer_mut().rebuild_finish()?;
+    crate::index::checkpoint(cancel)?;
+    let mut status = commit_shadow(index, shadow, root_path, cancel)?;
+    // 重建不做内容校验：提交后的校正对账只补回影子运行期间的变化，不计入 verified_docs。
+    status.verified_docs = 0;
+    status.verify_partial = false;
     sink(KernelEvent::IndexReady {
         docs: status.docs,
         blocks: status.blocks,
+        run_id: run_id.map(str::to_string),
     });
     sink(KernelEvent::LinksChanged {
         rel_path: String::new(),
     });
+    // 提交后的校正对账可能补回 / 清掉文档行：文档集合失效同样要通知订阅者回查。
+    sink(KernelEvent::DocsChanged);
     Ok(status)
 }
 
+/// 全量内容 hash 校验（`index.verify`，M6-7B 起在现库副本影子上执行）。
+///
+/// `verified_docs` / `verify_partial` 取自影子上的全量校验（不受对账时间预算限制），
+/// 换入后的校正对账不覆盖这两个字段。
 pub fn verify_index_with(
     index: &IndexHandle,
     root: &str,
     sink: EventSink,
+    cancel: Option<&crate::run::CancelToken>,
+    run_id: Option<&str>,
 ) -> Result<IndexStatus, CoreError> {
-    // v0.12.11 / B4：verify 仍持 index 锁跑全量 hash 校验，但进度事件经转发线程
-    // emit，不在 index 锁内调 sink。
-    let status = crate::event::with_progress_forwarder(sink.clone(), |progress| {
-        let mut idx = index.lock()?;
-        idx.verify_hashes(Path::new(root), progress)
+    let root_path = Path::new(root);
+    crate::index::checkpoint(cancel)?;
+    let mut shadow = {
+        let live = index.lock()?;
+        Indexer::open_shadow_from(root_path, &live)?
+    };
+    let verified = crate::event::with_progress_forwarder(sink.clone(), run_id, |progress| {
+        shadow
+            .indexer_mut()
+            .verify_hashes_with(root_path, progress, cancel)
     })?;
+    crate::index::checkpoint(cancel)?;
+    let mut status = commit_shadow(index, shadow, root_path, cancel)?;
+    status.verified_docs = verified.verified_docs;
+    status.verify_partial = verified.verify_partial;
     sink(KernelEvent::IndexReady {
         docs: status.docs,
         blocks: status.blocks,
+        run_id: run_id.map(str::to_string),
     });
     sink(KernelEvent::LinksChanged {
         rel_path: String::new(),
     });
+    sink(KernelEvent::DocsChanged);
     Ok(status)
 }
 
@@ -2672,55 +3105,161 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// v0.12.11 / B4：开库两段式——begin 之后 session 状态已可用（doc_read 可读），
-    /// 对账在锁外执行；open 对账的 IndexProgress 不在持锁调用线程上 emit。
+    /// M6-7C：候选在提交点前不安装——旧库仍可读、候选事件不进会话；提交后才换库。
     #[test]
-    fn open_vault_begin_exposes_state_and_progress_off_lock_thread() {
-        let root = temp_vault();
-        let events: Arc<Mutex<Vec<(KernelEvent, std::thread::ThreadId)>>> =
-            Arc::new(Mutex::new(Vec::new()));
+    fn open_vault_candidate_is_not_installed_until_commit() {
+        let old_root = temp_vault();
+        let new_root = vault_with_docs("staged-new", 3);
+        let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
         let events2 = events.clone();
-        let sink: crate::event::EventSink = Arc::new(move |ev| {
-            events2
-                .lock()
-                .unwrap()
-                .push((ev, std::thread::current().id()));
-        });
+        let sink: crate::event::EventSink = Arc::new(move |ev| events2.lock().unwrap().push(ev));
         let mut session = Session::new();
         session.attach_sink(sink);
-        let (info, pending) = session.open_vault_begin(root.to_str().unwrap()).unwrap();
-        assert_eq!(info.docs.len(), 1);
-        assert!(session.vault().is_ok(), "begin 后 vault 应可用");
-        let (index, root_str) = session.read_parts().unwrap();
-        assert!(index.is_some(), "begin 后 index 状态已挂上");
+        session.open_vault(old_root.to_str().unwrap()).unwrap();
+        events.lock().unwrap().clear();
+
+        let epoch = session.begin_open();
+        let mut pending =
+            crate::session::PendingVault::prepare(new_root.to_str().unwrap(), epoch, None).unwrap();
+        assert_eq!(
+            session.vault().unwrap().root(),
+            old_root.as_path(),
+            "候选期旧库必须仍可读"
+        );
         assert_eq!(
             session.vault().unwrap().read_doc("a.md").unwrap().text,
-            "# a",
-            "对账前 doc_read 路径（只读 vault）应可用"
+            "# a"
         );
-        let _ = root_str;
-        let pending = pending.expect("索引可用时应有待对账任务");
-        let status = crate::session::run_open_vault_reconcile(pending).unwrap();
-        assert_eq!(status.docs, 1);
-        session.open_vault_finish(Ok(status));
-
-        let evs = events.lock().unwrap();
-        let progress: Vec<_> = evs
-            .iter()
-            .filter(|(e, _)| matches!(e, KernelEvent::IndexProgress { .. }))
-            .collect();
-        assert!(!progress.is_empty(), "应发 IndexProgress");
-        let caller = std::thread::current().id();
+        let reconciled = pending.reconcile(None).unwrap();
+        assert!(reconciled.is_some(), "索引可用时候选对账应产出状态");
         assert!(
-            progress.iter().all(|(_, tid)| *tid != caller),
-            "对账进度应由转发线程 emit，不得在持锁的调用线程上调 sink"
+            events.lock().unwrap().is_empty(),
+            "候选期不得向会话发事件（闸门关闭）"
+        );
+        assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+
+        let info = pending
+            .commit(&mut session, reconciled, None, None)
+            .unwrap();
+        assert_eq!(info.docs.len(), 3);
+        assert_eq!(session.vault().unwrap().root(), new_root.as_path());
+        assert!(session.vault().unwrap().read_doc("d0000.md").is_ok());
+        let evs = events.lock().unwrap();
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, KernelEvent::IndexReady { .. })),
+            "提交后应发 IndexReady"
         );
         assert!(
             evs.iter()
-                .any(|(e, _)| matches!(e, KernelEvent::IndexReady { .. })),
-            "finish 后应发 IndexReady"
+                .any(|e| matches!(e, KernelEvent::LinksChanged { .. })),
+            "换库即全库链接失效"
         );
+        assert!(
+            evs.iter().any(|e| matches!(e, KernelEvent::DocsChanged)),
+            "换库即文档集合失效"
+        );
+        drop(evs);
+        drop(session);
+        let _ = fs::remove_dir_all(&old_root);
+        let _ = fs::remove_dir_all(&new_root);
+    }
+
+    /// M6-7C：提交点前取消——旧库原封不动，候选随 Drop 清理。
+    #[test]
+    fn open_vault_cancel_before_commit_keeps_previous_vault() {
+        use crate::run::CancelToken;
+        let old_root = temp_vault();
+        let new_root = vault_with_docs("staged-cancel", 5);
+        let mut session = Session::new();
+        session.open_vault(old_root.to_str().unwrap()).unwrap();
+        let epoch = session.begin_open();
+        let mut pending =
+            crate::session::PendingVault::prepare(new_root.to_str().unwrap(), epoch, None).unwrap();
+        let reconciled = pending.reconcile(None).unwrap();
+        let token = CancelToken::new();
+        token.cancel();
+        let err = pending
+            .commit(&mut session, reconciled, Some(&token), None)
+            .unwrap_err();
+        assert_eq!(err.code(), "CANCELLED");
+        assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+        assert_eq!(
+            session.vault().unwrap().read_doc("a.md").unwrap().text,
+            "# a",
+            "取消后旧库仍可读写"
+        );
+        drop(session);
+        let _ = fs::remove_dir_all(&old_root);
+        let _ = fs::remove_dir_all(&new_root);
+    }
+
+    /// M6-7C：超时与取消同口径——提交点前超时同样不动旧库。
+    #[test]
+    fn open_vault_timeout_before_commit_keeps_previous_vault() {
+        use crate::run::CancelToken;
+        let old_root = temp_vault();
+        let new_root = vault_with_docs("staged-timeout", 5);
+        let mut session = Session::new();
+        session.open_vault(old_root.to_str().unwrap()).unwrap();
+        let epoch = session.begin_open();
+        let mut pending =
+            crate::session::PendingVault::prepare(new_root.to_str().unwrap(), epoch, None).unwrap();
+        let reconciled = pending.reconcile(None).unwrap();
+        let token = CancelToken::new();
+        assert!(token.timeout());
+        let err = pending
+            .commit(&mut session, reconciled, Some(&token), None)
+            .unwrap_err();
+        assert_eq!(err.code(), "TIMED_OUT");
+        assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+        drop(session);
+        let _ = fs::remove_dir_all(&old_root);
+        let _ = fs::remove_dir_all(&new_root);
+    }
+
+    /// M6-7C：首次开库在提交点前取消——不留半成品 vault。
+    #[test]
+    fn first_open_cancel_leaves_no_vault() {
+        use crate::run::CancelToken;
+        let root = vault_with_docs("staged-first-cancel", 4);
+        let mut session = Session::new();
+        let epoch = session.begin_open();
+        let mut pending =
+            crate::session::PendingVault::prepare(root.to_str().unwrap(), epoch, None).unwrap();
+        let reconciled = pending.reconcile(None).unwrap();
+        let token = CancelToken::new();
+        token.cancel();
+        let err = pending
+            .commit(&mut session, reconciled, Some(&token), None)
+            .unwrap_err();
+        assert_eq!(err.code(), "CANCELLED");
+        assert!(!session.has_vault(), "首次开库取消后不得留下半成品 vault");
+        assert!(session.vault().is_err());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7C：代数护栏——被更新的开库取代的候选不得安装。
+    #[test]
+    fn stale_candidate_cannot_install() {
+        let old_root = temp_vault();
+        let new_root = vault_with_docs("staged-stale", 2);
+        let mut session = Session::new();
+        session.open_vault(old_root.to_str().unwrap()).unwrap();
+        let stale_epoch = session.begin_open();
+        let mut pending =
+            crate::session::PendingVault::prepare(new_root.to_str().unwrap(), stale_epoch, None)
+                .unwrap();
+        let reconciled = pending.reconcile(None).unwrap();
+        let _newer = session.begin_open();
+        let err = pending
+            .commit(&mut session, reconciled, None, None)
+            .unwrap_err();
+        assert_eq!(err.code(), "UNAVAILABLE");
+        assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+        drop(session);
+        let _ = fs::remove_dir_all(&old_root);
+        let _ = fs::remove_dir_all(&new_root);
     }
 
     /// v0.12.11 / B4：`rebuild_index_with` 按批释放 index 锁——批间 emit 进度时
@@ -2749,7 +3288,7 @@ mod tests {
                 flags2.lock().unwrap().push(index2.try_lock().is_ok());
             }
         });
-        let status = rebuild_index_with(&index, &root_str, sink).unwrap();
+        let status = rebuild_index_with(&index, &root_str, sink, None, None).unwrap();
         assert_eq!(status.docs, crate::index::BATCH_FILES + 5);
         let flags = flags.lock().unwrap().clone();
         assert!(!flags.is_empty(), "应收到 rebuild 进度事件");
@@ -2757,6 +3296,462 @@ mod tests {
             flags.iter().all(|f| *f),
             "rebuild 进度必须在批间释放 index 锁之后 emit：try_lock 结果={flags:?}"
         );
+        drop(session);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7B：`.iris/tmp/` 里残留的影子库文件名（取消 / 成功路径都必须为空）。
+    fn shadow_leftovers(root: &std::path::Path) -> Vec<String> {
+        let dir = root.join(".iris").join("tmp");
+        let mut out = Vec::new();
+        if let Ok(rd) = fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with("index-shadow-") {
+                    out.push(name);
+                }
+            }
+        }
+        out
+    }
+
+    fn vault_with_docs(tag: &str, n: usize) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("iris-{tag}-{}", unique_suffix()));
+        fs::create_dir_all(&root).unwrap();
+        for i in 0..n {
+            fs::write(
+                root.join(format!("d{i:04}.md")),
+                format!("# D{i}\n\n正文 {i}。\n"),
+            )
+            .unwrap();
+        }
+        root
+    }
+
+    /// M6-7D：事件带 runId 归属；取消一个运行不影响另一个。
+    #[test]
+    fn events_carry_run_id_and_cancel_is_per_run() {
+        use crate::run::CancelToken;
+        use crate::session::rebuild_index_with;
+        let root_a = vault_with_docs("runid-a", 120);
+        let root_b = vault_with_docs("runid-b", 40);
+        let mut session_a = Session::new();
+        session_a.open_vault(root_a.to_str().unwrap()).unwrap();
+        let (index_a, root_a_str, _sink_a) = session_a.long_op_parts().unwrap();
+        let mut session_b = Session::new();
+        session_b.open_vault(root_b.to_str().unwrap()).unwrap();
+        let (index_b, root_b_str, _sink_b) = session_b.long_op_parts().unwrap();
+
+        fn run_id_of(ev: &KernelEvent) -> Option<&str> {
+            match ev {
+                KernelEvent::IndexProgress { run_id, .. }
+                | KernelEvent::IndexReady { run_id, .. }
+                | KernelEvent::IndexError { run_id, .. } => run_id.as_deref(),
+                _ => None,
+            }
+        }
+
+        // A：进度一到就取消——A 必须在提交点前停下。
+        let seen_a: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_a2 = seen_a.clone();
+        let token_a = CancelToken::new();
+        let cancel_on_progress = token_a.clone();
+        let sink_a: crate::event::EventSink = Arc::new(move |ev| {
+            if matches!(ev, KernelEvent::IndexProgress { .. }) {
+                cancel_on_progress.cancel();
+            }
+            seen_a2.lock().unwrap().push(ev);
+        });
+        let err = rebuild_index_with(&index_a, &root_a_str, sink_a, Some(&token_a), Some("run-a"))
+            .unwrap_err();
+        assert_eq!(err.code(), "CANCELLED");
+
+        // B：不带令牌，照常跑完——A 的取消不影响它。
+        let seen_b: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_b2 = seen_b.clone();
+        let sink_b: crate::event::EventSink = Arc::new(move |ev| seen_b2.lock().unwrap().push(ev));
+        let status =
+            rebuild_index_with(&index_b, &root_b_str, sink_b, None, Some("run-b")).unwrap();
+        assert_eq!(status.docs, 40);
+
+        let evs_a = seen_a.lock().unwrap();
+        assert!(!evs_a.is_empty(), "A 应发出过进度事件");
+        assert!(
+            evs_a.iter().all(|e| run_id_of(e) != Some("run-b")),
+            "A 的事件里不得出现 B 的 runId"
+        );
+        assert!(
+            evs_a.iter().any(|e| run_id_of(e) == Some("run-a")),
+            "A 的事件应带 run-a"
+        );
+        let evs_b = seen_b.lock().unwrap();
+        assert!(
+            evs_b
+                .iter()
+                .filter(|e| matches!(
+                    e,
+                    KernelEvent::IndexProgress { .. } | KernelEvent::IndexReady { .. }
+                ))
+                .all(|e| run_id_of(e) == Some("run-b")),
+            "B 的进度 / 完成事件都应带 run-b"
+        );
+        drop(session_a);
+        drop(session_b);
+        let _ = fs::remove_dir_all(&root_a);
+        let _ = fs::remove_dir_all(&root_b);
+    }
+
+    /// M6-7E 夹具：在提交点前抢占终态（超时或用户取消），跑完四条长任务并断言
+    /// 「终态正确 + 零副作用」——影子库、导出目标、候选 vault 一个都不落。
+    fn assert_long_tasks_preempted_before_commit(
+        expected_code: &'static str,
+        preempt: impl Fn(&crate::run::CancelToken) + Send + Sync + 'static,
+    ) {
+        use crate::run::CancelToken;
+        use crate::session::{rebuild_index_with, verify_index_with};
+
+        fn err_of<T>(result: Result<T, crate::error::CoreError>) -> crate::error::CoreError {
+            match result {
+                Ok(_) => panic!("抢占终态的长任务不得成功"),
+                Err(e) => e,
+            }
+        }
+        // 入口预抢占与「运行中抢占」共用同一个抢占动作（后者要搬进 sink 闭包）。
+        let preempt = Arc::new(preempt);
+
+        // 1) index.rebuild / 2) index.verify：影子不得换入现库、不得残留影子文件。
+        for verify in [false, true] {
+            let root = vault_with_docs("preempt-index", 60);
+            let mut session = Session::new();
+            session.open_vault(root.to_str().unwrap()).unwrap();
+            let (index, root_str, _sink) = session.long_op_parts().unwrap();
+            // 现库打标记：抢占终态后它必须仍然缺席。
+            index.lock().unwrap().remove_file("d0000.md").unwrap();
+            let token = CancelToken::new();
+            preempt(&token);
+            let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+            let events2 = events.clone();
+            let sink: crate::event::EventSink =
+                Arc::new(move |ev| events2.lock().unwrap().push(ev));
+            let err = if verify {
+                verify_index_with(&index, &root_str, sink, Some(&token), None)
+            } else {
+                rebuild_index_with(&index, &root_str, sink, Some(&token), None)
+            }
+            .unwrap_err();
+            assert_eq!(err.code(), expected_code);
+            assert!(
+                !index.lock().unwrap().contains("d0000.md"),
+                "影子不得换入现库"
+            );
+            assert!(shadow_leftovers(&root).is_empty(), "不得残留影子库");
+            assert!(
+                !events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| matches!(e, KernelEvent::IndexReady { .. })),
+                "抢占终态不得发 IndexReady"
+            );
+            drop(session);
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        // 3) export.*（三种格式）：目标文件不落盘，临时目录不留残余。
+        //    三条导出共用同一入口检查点，所以 pdf / typst 也在覆盖内——此前只测 docx。
+        for format in ["docx", "pdf", "typst"] {
+            let root = vault_with_docs("preempt-export", 3);
+            let dest_dir =
+                std::env::temp_dir().join(format!("iris-preempt-dest-{}", unique_suffix()));
+            fs::create_dir_all(&dest_dir).unwrap();
+            let dest = dest_dir.join(format!("out.{format}"));
+            let token = CancelToken::new();
+            preempt(&token);
+            let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+            let events2 = events.clone();
+            let sink: crate::event::EventSink =
+                Arc::new(move |ev| events2.lock().unwrap().push(ev));
+            let err = Session::export_doc_with_cancel(
+                root.to_str().unwrap(),
+                sink,
+                "d0000.md",
+                dest.to_str().unwrap(),
+                format,
+                Vec::new(),
+                false,
+                Some(&token),
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(err.code(), expected_code, "format = {format}");
+            assert!(!dest.exists(), "抢占终态不得落目标文件（{format}）");
+            let leftovers: Vec<String> = fs::read_dir(&dest_dir)
+                .map(|rd| {
+                    rd.flatten()
+                        .map(|e| e.file_name().to_string_lossy().to_string())
+                        .filter(|n| n.contains(".iris-tmp-"))
+                        .collect()
+                })
+                .unwrap_or_default();
+            assert!(
+                leftovers.is_empty(),
+                "不得残留导出临时文件（{format}）：{leftovers:?}"
+            );
+            assert!(
+                !events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| matches!(e, KernelEvent::ExportDone { .. })),
+                "抢占终态不得发 ExportDone（{format}）"
+            );
+            let _ = fs::remove_dir_all(&root);
+            let _ = fs::remove_dir_all(&dest_dir);
+        }
+
+        // 3b) 运行中被抢占（重建）：进度一到就抢占——现库不动、影子清理、不发 IndexReady。
+        //     入口预抢占之外的第二种时点：证明「提交点前任何时刻被抢占」都零副作用。
+        {
+            let root = vault_with_docs("preempt-midrun", 120);
+            let mut session = Session::new();
+            session.open_vault(root.to_str().unwrap()).unwrap();
+            let (index, root_str, _sink) = session.long_op_parts().unwrap();
+            index.lock().unwrap().remove_file("d0000.md").unwrap();
+            let token = CancelToken::new();
+            let preempt2 = preempt.clone();
+            let token2 = token.clone();
+            let events: Arc<Mutex<Vec<KernelEvent>>> = Arc::new(Mutex::new(Vec::new()));
+            let events2 = events.clone();
+            let sink: crate::event::EventSink = Arc::new(move |ev| {
+                if matches!(ev, KernelEvent::IndexProgress { .. }) {
+                    preempt2(&token2);
+                }
+                events2.lock().unwrap().push(ev);
+            });
+            let err = err_of(rebuild_index_with(
+                &index,
+                &root_str,
+                sink,
+                Some(&token),
+                None,
+            ));
+            assert_eq!(err.code(), expected_code);
+            assert!(
+                !index.lock().unwrap().contains("d0000.md"),
+                "运行中被抢占也不得换入影子"
+            );
+            assert!(shadow_leftovers(&root).is_empty(), "不得残留影子库");
+            assert!(
+                !events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| matches!(e, KernelEvent::IndexReady { .. })),
+                "运行中被抢占不得发 IndexReady"
+            );
+            drop(session);
+            let _ = fs::remove_dir_all(&root);
+        }
+
+        // 4) app.openVault：旧库不动；首次开库不留半成品 vault。
+        {
+            let old_root = temp_vault();
+            let new_root = vault_with_docs("preempt-open", 4);
+            let mut session = Session::new();
+            session.open_vault(old_root.to_str().unwrap()).unwrap();
+            let token = CancelToken::new();
+            preempt(&token);
+            let epoch = session.begin_open();
+            let err = err_of(crate::session::PendingVault::prepare(
+                new_root.to_str().unwrap(),
+                epoch,
+                Some(&token),
+            ));
+            assert_eq!(err.code(), expected_code);
+            assert_eq!(session.vault().unwrap().root(), old_root.as_path());
+            assert_eq!(
+                session.vault().unwrap().read_doc("a.md").unwrap().text,
+                "# a"
+            );
+            drop(session);
+
+            // 首次开库：抢占终态后仍无 vault。
+            let mut fresh = Session::new();
+            let token = CancelToken::new();
+            preempt(&token);
+            let epoch = fresh.begin_open();
+            let err = err_of(crate::session::PendingVault::prepare(
+                new_root.to_str().unwrap(),
+                epoch,
+                Some(&token),
+            ));
+            assert_eq!(err.code(), expected_code);
+            assert!(!fresh.has_vault(), "首次开库被抢占后不得留下半成品 vault");
+            let _ = fs::remove_dir_all(&old_root);
+            let _ = fs::remove_dir_all(&new_root);
+        }
+    }
+
+    /// M6-7 复核：同 root 重开不另起候选监听器，提交后保留原监听器与自写记录
+    /// （否则会出现两个监听器双写同一索引库；取消还可能把现库改在半路）。
+    #[test]
+    fn same_root_reopen_keeps_existing_watcher() {
+        let root = vault_with_docs("same-root", 3);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        assert!(session.watcher.is_some(), "首次开库应有监听器");
+        let epoch = session.begin_open();
+        assert!(session.is_same_root(root.to_str().unwrap()));
+        let mut pending =
+            crate::session::PendingVault::prepare_with(root.to_str().unwrap(), epoch, None, true)
+                .unwrap();
+        assert!(pending.watcher.is_none(), "同 root 候选不得另起监听器");
+        let reconciled = pending.reconcile(None).unwrap();
+        let info = pending
+            .commit(&mut session, reconciled, None, None)
+            .unwrap();
+        assert_eq!(info.docs.len(), 3);
+        assert!(session.watcher.is_some(), "提交后必须仍有监听器");
+        drop(session);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7E 常驻断言（1/2 · 超时取消）：四条长任务在提交点前被超时打断时，一律以
+    /// `TIMED_OUT` 结束且不留半成品。
+    ///
+    /// 理由：spec §3.2 的「提交点前被抢占终态不得留下副作用」在超时一侧的可执行形式——
+    /// 超时与用户取消同走一台状态机，宿主计时器到点即抢占；影子库、导出目标、候选 vault
+    /// 都不允许因超时落地。
+    #[test]
+    fn long_tasks_time_out_before_commit_without_side_effects() {
+        assert_long_tasks_preempted_before_commit("TIMED_OUT", |token| {
+            assert!(token.timeout(), "超时必须赢得终态");
+        });
+    }
+
+    /// M6-7E 常驻断言（2/2 · 用户取消）：四条长任务在提交点前被用户取消时，一律以
+    /// `CANCELLED` 结束且不留半成品。
+    ///
+    /// 理由：与超时同一台状态机的取消一侧——`command_cancel` 受理不等于已停住，命令仍以
+    /// `CANCELLED` 或更早的成功为准；这条断言把「取消必达终态 + 零副作用」钉在四条长任务上。
+    #[test]
+    fn long_tasks_cancel_before_commit_without_side_effects() {
+        assert_long_tasks_preempted_before_commit("CANCELLED", |token| {
+            token.cancel();
+        });
+    }
+
+    /// M6-7B：重建在提交点前被取消——现库不动、影子被清理、不发 IndexReady。
+    #[test]
+    fn rebuild_cancel_before_commit_keeps_live_index_and_drops_shadow() {
+        use crate::run::CancelToken;
+        use crate::session::rebuild_index_with;
+        let root = vault_with_docs("rebuild-cancel", 120);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let (index, root_str, _sink) = session.long_op_parts().unwrap();
+        // 现库打标记：删掉一篇的索引行；提交前取消时它必须仍然缺席。
+        index.lock().unwrap().remove_file("d0000.md").unwrap();
+        assert!(!index.lock().unwrap().contains("d0000.md"));
+
+        let token = CancelToken::new();
+        let cancel_token = token.clone();
+        let ready = Arc::new(Mutex::new(false));
+        let ready2 = ready.clone();
+        let sink: crate::event::EventSink = Arc::new(move |ev| match ev {
+            KernelEvent::IndexProgress { .. } => {
+                cancel_token.cancel();
+            }
+            KernelEvent::IndexReady { .. } => {
+                *ready2.lock().unwrap() = true;
+            }
+            _ => {}
+        });
+        let err = rebuild_index_with(&index, &root_str, sink, Some(&token), None).unwrap_err();
+        assert_eq!(err.code(), "CANCELLED");
+        assert!(
+            !index.lock().unwrap().contains("d0000.md"),
+            "取消后现库不得被影子覆盖"
+        );
+        assert!(!*ready.lock().unwrap(), "取消不得发 IndexReady");
+        assert!(shadow_leftovers(&root).is_empty(), "取消后不得残留影子库");
+        drop(session);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7B：超时与取消走同一台状态机——超时同样不动现库、清影子、不发 IndexReady。
+    #[test]
+    fn rebuild_timeout_before_commit_keeps_live_index_and_drops_shadow() {
+        use crate::run::CancelToken;
+        use crate::session::rebuild_index_with;
+        let root = vault_with_docs("rebuild-timeout", 120);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let (index, root_str, _sink) = session.long_op_parts().unwrap();
+        index.lock().unwrap().remove_file("d0000.md").unwrap();
+
+        let token = CancelToken::new();
+        let timeout_token = token.clone();
+        let ready = Arc::new(Mutex::new(false));
+        let ready2 = ready.clone();
+        let sink: crate::event::EventSink = Arc::new(move |ev| match ev {
+            KernelEvent::IndexProgress { .. } => {
+                timeout_token.timeout();
+            }
+            KernelEvent::IndexReady { .. } => {
+                *ready2.lock().unwrap() = true;
+            }
+            _ => {}
+        });
+        let err = rebuild_index_with(&index, &root_str, sink, Some(&token), None).unwrap_err();
+        assert_eq!(err.code(), "TIMED_OUT");
+        assert!(!index.lock().unwrap().contains("d0000.md"));
+        assert!(!*ready.lock().unwrap());
+        assert!(shadow_leftovers(&root).is_empty());
+        drop(session);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7B：校验的入口检查点——已超时的运行不得建影子、不得动现库。
+    #[test]
+    fn verify_timeout_at_entry_keeps_live_index_and_drops_shadow() {
+        use crate::run::CancelToken;
+        use crate::session::verify_index_with;
+        let root = vault_with_docs("verify-timeout", 40);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let (index, root_str, _sink) = session.long_op_parts().unwrap();
+        index.lock().unwrap().remove_file("d0000.md").unwrap();
+
+        let token = CancelToken::new();
+        assert!(token.timeout());
+        let err = verify_index_with(
+            &index,
+            &root_str,
+            crate::event::null_sink(),
+            Some(&token),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "TIMED_OUT");
+        assert!(!index.lock().unwrap().contains("d0000.md"));
+        assert!(shadow_leftovers(&root).is_empty());
+        drop(session);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// M6-7B：成功路径同样不留影子（重建与校验各跑一次）。
+    #[test]
+    fn shadow_index_is_removed_after_success() {
+        let root = vault_with_docs("shadow-success", 30);
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let rebuilt = session.rebuild_index().unwrap();
+        assert_eq!(rebuilt.docs, 30);
+        assert!(shadow_leftovers(&root).is_empty(), "重建后不得残留影子库");
+        let verified = session.verify_index().unwrap();
+        assert_eq!(verified.docs, 30);
+        assert!(shadow_leftovers(&root).is_empty(), "校验后不得残留影子库");
         drop(session);
         let _ = fs::remove_dir_all(&root);
     }

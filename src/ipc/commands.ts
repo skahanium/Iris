@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { BlockRecord } from "./bindings/BlockRecord";
 import type { CommandDescriptor } from "./bindings/CommandDescriptor";
+import type { CommandCancelResult } from "./bindings/CommandCancelResult";
 import type { CommandResult } from "./bindings/CommandResult";
 import type { DocContent } from "./bindings/DocContent";
 import type { DocMeta } from "./bindings/DocMeta";
@@ -8,6 +9,10 @@ import type { IndexStatus } from "./bindings/IndexStatus";
 import type { LinkCandidate } from "./bindings/LinkCandidate";
 import type { LinkRecord } from "./bindings/LinkRecord";
 import type { OutlineItem } from "./bindings/OutlineItem";
+import type { PluginAdmission } from "./bindings/PluginAdmission";
+import type { PluginSafeModeResult } from "./bindings/PluginSafeModeResult";
+import type { PluginSafeModeState } from "./bindings/PluginSafeModeState";
+import type { RenderNode } from "./bindings/RenderNode";
 import type { AssetRef } from "./bindings/AssetRef";
 import type { FileList } from "./bindings/FileList";
 import type { PropertiesSnapshot } from "./bindings/PropertiesSnapshot";
@@ -41,11 +46,25 @@ export async function executeCommand(
   id: string,
   params: unknown = null,
   context?: CommandContext | null,
+  runId?: string,
 ): Promise<unknown> {
   const result = await invoke<CommandResult>("command_execute", {
-    request: { id, params, context: context ?? null },
+    request: { id, params, context: context ?? null, ...(runId ? { runId } : {}) },
   });
   return result.value;
+}
+
+/** 可取消长任务使用调用方生成的随机标识；只有持有该标识的发起方能请求取消。 */
+export function newRunId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `run-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+/** 请求取消一个长任务；受理不等于已经停住，原调用会以 CANCELLED 或更早的成功为准。 */
+export async function cancelCommand(runId: string): Promise<CommandCancelResult> {
+  return invoke<CommandCancelResult>("command_cancel", { runId });
 }
 
 /** 只读：读取当前 vault 中的文档（S1）。 */
@@ -158,6 +177,61 @@ export async function setPropertyAndSync(args: {
 /** 只读：索引状态（S3）。 */
 export async function indexStatus(): Promise<IndexStatus> {
   return invoke<IndexStatus>("index_status");
+}
+
+/**
+ * M6-8G：插件准入快照（只读 IPC）——启用 / 准入 / 授权 + 已准入插件的渲染器与插槽声明。
+ * 未开库时宿主返回空快照；外壳不自建准入结论（debt C9 尾句）。
+ */
+export async function pluginAdmission(): Promise<PluginAdmission> {
+  return invoke<PluginAdmission>("plugin_admission");
+}
+
+/**
+ * M6-8G：围栏渲染器调用（只读 IPC，不是命令）。成功返回已通过宿主校验的声明式树；
+ * 失败抛出 `{code,message,details}`（`RENDER_*` / `PLUGIN_ACCESS_DENIED`）。
+ */
+export async function pluginRender(args: {
+  pluginId: string;
+  rendererId: string;
+  doc: string;
+  info: string;
+  source: string;
+}): Promise<RenderNode> {
+  return invoke<RenderNode>("plugin_render", args);
+}
+
+/**
+ * M6-8G：插槽激活（只读 IPC，不是命令）。现场准入后调插件 `invoke("slot.activate",
+ * {contributionId})`，成功返回 null；失败抛出 `{code,message,details}`（`SLOT_*` /
+ * `PLUGIN_ACCESS_DENIED`）。点击不写 vault。
+ */
+export async function pluginSlotActivate(args: {
+  pluginId: string;
+  contributionId: string;
+}): Promise<null> {
+  return invoke<null>("plugin_slot_activate", args);
+}
+
+/**
+ * M6-8H：安全模式状态（只读 IPC）。`active` 是本次会话是否处于安全模式，`nextLaunch` 是
+ * 「下次以安全模式启动」标记是否已挂起；app data 不可用时宿主回 `nextLaunch: false`。
+ */
+export async function pluginSafeModeState(): Promise<PluginSafeModeState> {
+  return invoke<PluginSafeModeState>("plugin_safe_mode");
+}
+
+/**
+ * M6-8H：安全模式的两个入口（控制面 IPC，不是命令——契约 §5 的管理面仍只有四条内部命令）。
+ * `nextLaunch` 挂起 / 取消下次启动标记；`unloadAll` = 「立即卸载全部」：停用全部实例 +
+ * 本次会话进入安全模式 + 清空该 vault 的插件密钥（不改写启用状态、不动授权）。
+ * 密钥清理失败时 `purgeError` 非空，前两步不回滚。
+ */
+export async function pluginSafeModeApply(args: {
+  action: "nextLaunch" | "unloadAll";
+  enabled?: boolean;
+}): Promise<PluginSafeModeResult> {
+  return invoke<PluginSafeModeResult>("plugin_safe_mode_apply", args);
 }
 
 /** 只读：文档清单（查询 = 真相；树刷新与 ⌘P 数据源）。 */
@@ -295,8 +369,9 @@ export async function exportDoc(
   dest: string,
   assets: ExportAsset[] = [],
   numbering = false,
+  runId?: string,
 ): Promise<{ path: string; format: string }> {
-  return (await executeCommand(id, { doc, dest, assets, numbering })) as {
+  return (await executeCommand(id, { doc, dest, assets, numbering }, null, runId)) as {
     path: string;
     format: string;
   };

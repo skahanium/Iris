@@ -501,6 +501,12 @@ const HOVER_SHELL_OK: &[(&str, &str)] = &[
     ),
     ("src/shell/StatusBar.module.css", ".gear:hover"),
     ("src/shell/StatusBar.module.css", ".gear:focus-visible"),
+    // M6-8G：状态栏插件插槽项与齿轮同层（--shell 面），hover 底同样走 --hover。
+    ("src/shell/StatusBar.module.css", ".slotButton:hover"),
+    (
+        "src/shell/StatusBar.module.css",
+        ".slotButton:focus-visible",
+    ),
     ("src/shell/FileTree.module.css", ".toolButton:hover"),
     ("src/shell/FileTree.module.css", ".toolButton:focus-visible"),
     ("src/shell/FileTree.module.css", ".focusBack:hover"),

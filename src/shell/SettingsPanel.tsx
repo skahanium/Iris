@@ -1,6 +1,8 @@
 // 设置面板薄壳（M2 S1，spec §3.5 / 设计屏 6）。
-// 五项（v0.8.0 起，spec §3.5）：主题深浅、正文字号、正文栏宽、章节编号（开关，默认关）、关于；
+// 外观五项（v0.8.0 起，spec §3.5）：主题深浅、正文字号、正文栏宽、章节编号（开关，默认关）、关于；
 // 偏好为应用级，不写 vault。
+// M6-8H：新增「插件」页签——宿主管理面的入口（`docs/plugins.md` §5），启停 / 授权 / 撤权 /
+// 状态 + 安全模式的两个入口。面板仍是薄壳：数据与动作都由 App 注入，这里不 invoke、不自建准入结论。
 // 浮层语言复用共享 Modal：半透明墨色遮罩、焦点陷阱、Esc 关闭。
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -13,7 +15,20 @@ import {
   type Appearance,
   type Theme,
 } from "./appearance";
+import type { Capability } from "../ipc/bindings/Capability";
+import type { PluginListEntry } from "../ipc/bindings/PluginListEntry";
+import type { PluginSafeModeState } from "../ipc/bindings/PluginSafeModeState";
 import styles from "./SettingsPanel.module.css";
+
+/** 能力 wire 名 → 用户可读标签（wire 名仍作等宽副行，便于与 manifest / 授权文件对账）。 */
+const CAPABILITY_LABELS: Record<Capability, string> = {
+  "fs-read": "读取文件",
+  "fs-write": "写入文件",
+  network: "访问网络",
+  "ui:slot": "状态栏插槽",
+  "editor:decorate": "围栏渲染",
+  "secure-storage": "密钥存储",
+};
 
 export interface SettingsPanelProps {
   open: boolean;
@@ -26,9 +41,22 @@ export interface SettingsPanelProps {
   onChange: (patch: Partial<Appearance>) => void;
   onClose: () => void;
   onMarker?: (step: string, data?: unknown) => void;
+  /** M6-8H：插件管理（宿主管理面）。缺省视为未开库、无插件。 */
+  plugins?: PluginListEntry[];
+  /** 列表是否已拉取过（未拉取时显示读取中，而不是「没有插件」）。 */
+  pluginsLoaded?: boolean;
+  pluginsError?: string | null;
+  hasVault?: boolean;
+  /** 安全模式状态；null 表示尚未拉到（入口仍可用，按「未挂起」呈现）。 */
+  safeMode?: PluginSafeModeState | null;
+  onSetPluginEnabled?: (pluginId: string, enabled: boolean) => void;
+  onGrantPlugin?: (pluginId: string, capability: Capability) => void;
+  onRevokePlugin?: (pluginId: string, capability: Capability) => void;
+  onSetNextSafeMode?: (enabled: boolean) => void;
+  onUnloadAllPlugins?: () => void;
 }
 
-type Tab = "appearance" | "about";
+type Tab = "appearance" | "plugins" | "about";
 
 export function SettingsPanel({
   open,
@@ -40,6 +68,16 @@ export function SettingsPanel({
   onChange,
   onClose,
   onMarker,
+  plugins = [],
+  pluginsLoaded = false,
+  pluginsError = null,
+  hasVault = false,
+  safeMode = null,
+  onSetPluginEnabled,
+  onGrantPlugin,
+  onRevokePlugin,
+  onSetNextSafeMode,
+  onUnloadAllPlugins,
 }: SettingsPanelProps) {
   const [tab, setTab] = useState<Tab>("appearance");
   const titleId = useId();
@@ -142,6 +180,15 @@ export function SettingsPanel({
             onClick={() => setTab("appearance")}
           >
             外观
+          </button>
+          <button
+            type="button"
+            className={styles.navItem}
+            aria-current={tab === "plugins" ? "page" : undefined}
+            data-settings-control="nav-plugins"
+            onClick={() => setTab("plugins")}
+          >
+            插件
           </button>
           <button
             type="button"
@@ -319,6 +366,154 @@ export function SettingsPanel({
                   </button>
                 </div>
               </div>
+            </>
+          ) : tab === "plugins" ? (
+            <>
+              <h3 className={styles.heading}>插件</h3>
+
+              {safeMode?.active && (
+                <p className={styles.banner} role="status">
+                  当前处于安全模式：插件不加载、不执行、不贡献。
+                  {safeMode.nextLaunch ? "已设置下次启动仍以安全模式启动。" : ""}
+                </p>
+              )}
+
+              {pluginsError && (
+                <p className={styles.error} role="alert">
+                  {pluginsError}
+                </p>
+              )}
+
+              {!hasVault ? (
+                <p className={styles.note}>打开 vault 后可管理插件。</p>
+              ) : !pluginsLoaded ? (
+                <p className={styles.note}>正在读取插件列表…</p>
+              ) : plugins.length === 0 ? (
+                <p className={styles.note}>此 vault 没有插件。</p>
+              ) : (
+                <div className={styles.group}>
+                  <div className={styles.groupHead}>已发现的插件</div>
+                  {plugins.map((plugin) => (
+                    <div
+                      key={plugin.pluginId}
+                      className={styles.plugin}
+                      data-plugin-id={plugin.pluginId}
+                    >
+                      <div className={styles.pluginHead}>
+                        <div className={styles.fieldCopy}>
+                          <div className={styles.pluginId}>{plugin.pluginId}</div>
+                          <div className={styles.hint}>
+                            {plugin.admitted
+                              ? plugin.enabled
+                                ? "已启用 · 已准入"
+                                : "已停用 · 已准入"
+                              : `未准入：${plugin.refusal ?? "manifest 无效"}`}
+                          </div>
+                        </div>
+                        {plugin.admitted && (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={plugin.enabled}
+                            aria-label={`启用 ${plugin.pluginId}`}
+                            className={styles.switch}
+                            data-settings-control={`plugin-enabled-${plugin.pluginId}`}
+                            onClick={() =>
+                              onSetPluginEnabled?.(plugin.pluginId, !plugin.enabled)
+                            }
+                          >
+                            <span className={styles.switchTrack} aria-hidden="true">
+                              <span className={styles.switchKnob} />
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                      {plugin.admitted && plugin.declared.length > 0 && (
+                        <ul className={styles.capList}>
+                          {plugin.declared.map((capability) => {
+                            const granted = plugin.granted.includes(capability);
+                            const effective = plugin.effective.includes(capability);
+                            return (
+                              <li key={capability} className={styles.capRow}>
+                                <span className={styles.capLabel}>
+                                  {CAPABILITY_LABELS[capability] ?? capability}
+                                  <span className={styles.capWire}>{capability}</span>
+                                </span>
+                                <span className={styles.capState}>
+                                  {granted
+                                    ? effective
+                                      ? "已授权 · 生效"
+                                      : "已授权 · 未生效（插件已停用）"
+                                    : "未授权"}
+                                </span>
+                                <button
+                                  type="button"
+                                  className={styles.action}
+                                  data-settings-control={`plugin-${
+                                    granted ? "revoke" : "grant"
+                                  }-${plugin.pluginId}-${capability}`}
+                                  onClick={() =>
+                                    granted
+                                      ? onRevokePlugin?.(plugin.pluginId, capability)
+                                      : onGrantPlugin?.(plugin.pluginId, capability)
+                                  }
+                                >
+                                  {granted ? "撤销" : "授权"}
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className={styles.group}>
+                <div className={styles.groupHead}>安全模式</div>
+                <div className={styles.field}>
+                  <div className={styles.fieldCopy}>
+                    <div className={styles.label}>下次以安全模式启动</div>
+                    <div className={styles.hint}>
+                      下次启动不加载任何插件；不改写启用状态。
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={safeMode?.nextLaunch ?? false}
+                    aria-label="下次以安全模式启动"
+                    className={styles.switch}
+                    data-settings-control="safe-mode-next-launch"
+                    onClick={() => onSetNextSafeMode?.(!(safeMode?.nextLaunch ?? false))}
+                  >
+                    <span className={styles.switchTrack} aria-hidden="true">
+                      <span className={styles.switchKnob} />
+                    </span>
+                  </button>
+                </div>
+                <div className={styles.field}>
+                  <div className={styles.fieldCopy}>
+                    <div className={styles.label}>立即卸载全部</div>
+                    <div className={styles.hint}>
+                      停用全部插件并清空本库的插件密钥；启用状态与授权不变，本次会话不再加载插件。
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.action}
+                    data-settings-control="safe-mode-unload-all"
+                    onClick={() => onUnloadAllPlugins?.()}
+                  >
+                    立即卸载全部
+                  </button>
+                </div>
+              </div>
+
+              <p className={styles.note}>
+                插件是可选能力：零插件时 Iris 完整可用。启用不等于授权，能力逐项授权、随时可撤销。
+              </p>
             </>
           ) : (
             <>
