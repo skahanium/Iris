@@ -1188,3 +1188,154 @@ export function invoke(method) { if (method === "fast") return fast; return null
     h.deactivate("com.example.slowhandler").unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// —— M6-8G 复核：早退路径上的 Persistent 清理 ——
+//
+// `iris.on` 登记的回调与未落定的 `iris.call` 都是 Persistent。入口求值 / `activate()` 中途
+// 失败时若不清掉，它们会跨过 `JS_FreeRuntime`，QuickJS 断言 `gc_obj_list` 非空而 abort
+// 整个进程（不是可捕获的 Rust panic）。
+
+#[test]
+fn plugin_that_registers_iris_on_then_throws_during_eval_does_not_abort() {
+    let dir = temp_plugin("events-early-eval-error");
+    let spec = spec_with_events(
+        &dir,
+        "com.example.evalboom",
+        r#"
+iris.on("index.progress", () => {});
+throw new Error("eval boom");
+export function activate() {}
+"#,
+        &["index.progress"],
+    );
+    let h = host();
+    let err = h.activate(spec).unwrap_err();
+    assert!(matches!(err, PluginRuntimeError::Activation(_)), "{err:?}");
+    assert!(!h.is_active("com.example.evalboom"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn plugin_that_registers_iris_on_then_throws_in_activate_does_not_abort() {
+    let dir = temp_plugin("events-activate-error");
+    let spec = spec_with_events(
+        &dir,
+        "com.example.actboom",
+        r#"
+export function activate() {
+  iris.on("index.progress", () => {});
+  throw new Error("activate boom");
+}
+"#,
+        &["index.progress"],
+    );
+    let h = host();
+    let err = h.activate(spec).unwrap_err();
+    assert!(matches!(err, PluginRuntimeError::Activation(_)), "{err:?}");
+    assert!(!h.is_active("com.example.actboom"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pending_host_call_at_activation_failure_does_not_abort_runtime() {
+    let dir = temp_plugin("pending-early-error");
+    let spec = spec_for(
+        &dir,
+        "com.example.pendingboom",
+        "entry.js",
+        r#"
+export function activate() {
+  iris.call("noop", null);
+  throw new Error("pending boom");
+}
+"#,
+    );
+    let h = host();
+    let err = h.activate(spec).unwrap_err();
+    assert!(matches!(err, PluginRuntimeError::Activation(_)), "{err:?}");
+    assert!(!h.is_active("com.example.pendingboom"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// —— M6-8G 复核：`await` 之后的微任务续体同样受期限约束 ——
+//
+// `ctx.drain_jobs()` 跑的 `.then` / `await` 续体也在 QuickJS 里执行，但旧实现把
+// `invoke_deadline` 清成 0 后再 drain：`async () => { await 0; while (true) {} }`
+// 的 handler 会让插件线程永久卡住，之后任何 invoke 都不再返回（3 s 渲染期限也绕过）。
+
+#[test]
+fn event_handler_that_spins_in_a_microtask_is_bounded() {
+    let dir = temp_plugin("events-async-timeout");
+    let spec = spec_with_events(
+        &dir,
+        "com.example.asyncspin",
+        r#"
+export function activate() {
+  iris.on("index.progress", async () => { await 0; while (true) {} });
+}
+export function invoke(method) { if (method === "ok") return true; return null; }
+"#,
+        &["index.progress"],
+    );
+    let h = host();
+    h.activate(spec).unwrap();
+    let started = Instant::now();
+    h.emit_event(
+        "index.progress",
+        &json!({"done": 1, "total": 1, "runId": "r"}),
+    );
+    let ok = h.invoke("com.example.asyncspin", "ok", json!({}));
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "async handler 的微任务续体必须在期限内被打断：{:?}",
+        started.elapsed()
+    );
+    assert_eq!(ok.unwrap(), json!(true));
+    let stats = h.event_stats("com.example.asyncspin").unwrap();
+    assert!(
+        stats.handler_timeouts >= 1,
+        "微任务续体到期应计入 handler_timeouts：{stats:?}"
+    );
+    h.deactivate("com.example.asyncspin").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn microtask_left_by_invoke_is_bounded_and_later_invokes_still_work() {
+    let dir = temp_plugin("invoke-async-timeout");
+    let spec = spec_for(
+        &dir,
+        "com.example.thenspin",
+        "entry.js",
+        r#"
+export function invoke(method) {
+  if (method === "spin") {
+    Promise.resolve().then(() => { while (true) {} });
+    return "queued";
+  }
+  return "ok";
+}
+"#,
+    );
+    let h = host();
+    h.activate(spec).unwrap();
+    let started = Instant::now();
+    let first = h.invoke("com.example.thenspin", "spin", json!({}));
+    assert!(
+        first.is_ok(),
+        "同步部分已返回，微任务续体属于后续推进：{first:?}"
+    );
+    let second = h.invoke("com.example.thenspin", "ping", json!({}));
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "遗留的微任务死循环必须在期限内被打断：{:?}",
+        started.elapsed()
+    );
+    assert_eq!(
+        second.unwrap(),
+        json!("ok"),
+        "打断后续体后线程仍应服务 invoke"
+    );
+    h.deactivate("com.example.thenspin").unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

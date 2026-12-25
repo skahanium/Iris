@@ -31,6 +31,12 @@ pub const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// 激活（入口模块求值 + `activate()`）的默认超时。
 pub const DEFAULT_ACTIVATE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// 一次 `iris.on` 回调的期限（`plugins.md` §6：「单次期限 1 s」）。
+const EVENT_HANDLER_DEADLINE_MS: u64 = 1000;
+
+/// 没有 invoke 期限在身时，推进一圈微任务队列的临时期限（M6-8G 复核）。
+const MICROTASK_DRAIN_DEADLINE_MS: u64 = 1000;
+
 /// 一次激活的静态描述（来自已准入的 manifest 与宿主路径）。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ContributionSet {
@@ -652,7 +658,28 @@ fn run_runtime(
     // M6-8G：`iris.on(event, handler)` 注册的回调（按事件名分组）。
     let handlers: HandlerMap = Rc::new(RefCell::new(HashMap::new()));
 
+    // M6-8G：`ctx.with` 里可能在中途早退（入口求值失败 / activate 抛错 / 宿主 API 安装
+    // 失败）。`iris.on` 注册的回调与未落定的宿主调用都是 Persistent——留在 `Handlers` /
+    // `pending` 里就跨过了 `JS_FreeRuntime`，QuickJS 会断言 `gc_obj_list` 非空并 abort。
+    // 因此把「清 Persistent」放进一个 Drop 守卫里，任何出口（含 `?` 早退）都会执行。
+    struct ClearPersistents<'a> {
+        pending: &'a PendingMap,
+        handlers: &'a HandlerMap,
+    }
+    impl Drop for ClearPersistents<'_> {
+        fn drop(&mut self) {
+            self.handlers.borrow_mut().clear();
+            // 这里的 `pending` 只在早退路径上还有内容（正常路径在 serve 之后已清空）。
+            // 直接 drain 即可：运行时即将释放，迟到结果不会被观察。
+            self.pending.borrow_mut().clear();
+        }
+    }
+
     let engine = ctx.with(|ctx| -> Result<(), String> {
+        let _persistents = ClearPersistents {
+            pending: &pending,
+            handlers: &handlers,
+        };
         install_globals(
             &ctx,
             spec,
@@ -686,6 +713,7 @@ fn run_runtime(
             &mut backlog,
             None,
             None,
+            &invoke_deadline,
         )
         .map_err(|e| format!("入口模块求值失败：{e}"))?;
 
@@ -712,6 +740,7 @@ fn run_runtime(
                     &mut backlog,
                     None,
                     None,
+                    &invoke_deadline,
                 )
                 .map_err(|e| format!("activate() 失败：{e}"))?;
             }
@@ -751,9 +780,9 @@ fn run_runtime(
         {
             let expired: Vec<PendingCall> = pending.borrow_mut().drain().map(|(_, v)| v).collect();
             for call in expired {
-                reject_pending(&ctx, call, &call_cancelled());
+                reject_pending(&ctx, call, &call_cancelled(), &invoke_deadline);
             }
-            let _ = ctx.drain_jobs();
+            drain_jobs_within(&ctx, &invoke_deadline);
         }
         // 停用导出：显式生命周期钩子，尽力而为（异常 / 未落定的 promise 不阻塞回收）。
         if let Some(deactivate_export) = deactivate_export
@@ -762,20 +791,17 @@ fn run_runtime(
             // 限时宽限（500ms）：允许钩子做收尾；超时仍由中断回调打断，停用不会无限等。
             grace_until.store(epoch_ms_now() + 500, Ordering::SeqCst);
             let _ = f.call::<_, Value>(());
-            let _ = ctx.drain_jobs();
+            drain_jobs_within(&ctx, &invoke_deadline);
             // 停用钩子自己也可能发起宿主调用：同样取消并清掉，不能在运行时里留 Persistent。
             let extra: Vec<PendingCall> = pending.borrow_mut().drain().map(|(_, v)| v).collect();
             for call in extra {
-                reject_pending(&ctx, call, &call_cancelled());
+                reject_pending(&ctx, call, &call_cancelled(), &invoke_deadline);
             }
-            let _ = ctx.drain_jobs();
+            drain_jobs_within(&ctx, &invoke_deadline);
         }
         drop(invoke);
         drop(namespace);
         drop(module);
-        // M6-8G：`iris.on` 注册的回调是 Persistent——必须在运行时释放前清掉，
-        // 否则 QuickJS 在 JS_FreeRuntime 里断言 gc_obj_list 非空并 abort。
-        handlers.borrow_mut().clear();
 
         outcome
     });
@@ -804,7 +830,7 @@ fn serve<'js>(
     event_pump: &Arc<AtomicBool>,
 ) -> Result<(), String> {
     loop {
-        let _ = ctx.drain_jobs();
+        drain_jobs_within(ctx, invoke_deadline);
         if cancel.load(Ordering::SeqCst) {
             return Ok(());
         }
@@ -820,14 +846,14 @@ fn serve<'js>(
         };
         match msg {
             None => {
-                expire_pending(ctx, pending);
+                expire_pending(ctx, pending, invoke_deadline);
             }
             Some(ToPlugin::Stop) => return Ok(()),
             Some(ToPlugin::EventPump) => {
                 deliver_events(ctx, handlers, events, event_pump, invoke_deadline);
             }
             Some(ToPlugin::HostResult { call_id, result }) => {
-                resolve_host_result(ctx, pending, call_id, result);
+                resolve_host_result(ctx, pending, call_id, result, invoke_deadline);
             }
             Some(ToPlugin::Invoke {
                 method,
@@ -871,7 +897,7 @@ fn next_wait(pending: &PendingMap, default: Duration) -> Duration {
         .max(Duration::from_millis(1))
 }
 
-fn expire_pending<'js>(ctx: &Ctx<'js>, pending: &PendingMap) {
+fn expire_pending<'js>(ctx: &Ctx<'js>, pending: &PendingMap, invoke_deadline: &AtomicU64) {
     let now = Instant::now();
     let expired: Vec<u64> = pending
         .borrow()
@@ -886,11 +912,12 @@ fn expire_pending<'js>(ctx: &Ctx<'js>, pending: &PendingMap) {
                 ctx,
                 call,
                 &HostCallError::new("TIMED_OUT", "宿主 API 调用超时"),
+                invoke_deadline,
             );
         }
     }
     if any {
-        let _ = ctx.drain_jobs();
+        drain_jobs_within(ctx, invoke_deadline);
     }
 }
 
@@ -899,6 +926,7 @@ fn resolve_host_result<'js>(
     pending: &PendingMap,
     call_id: u64,
     result: Result<serde_json::Value, HostCallError>,
+    invoke_deadline: &AtomicU64,
 ) {
     let Some(call) = pending.borrow_mut().remove(&call_id) else {
         return; // 已超时 / 已取消：迟到结果丢弃
@@ -918,22 +946,28 @@ fn resolve_host_result<'js>(
                         ctx,
                         call,
                         &HostCallError::new("HOST_ERROR", format!("宿主结果无法解析：{e}")),
+                        invoke_deadline,
                     );
                 }
             }
         }
-        Err(err) => reject_pending(ctx, call, &err),
+        Err(err) => reject_pending(ctx, call, &err, invoke_deadline),
     }
-    let _ = ctx.drain_jobs();
+    drain_jobs_within(ctx, invoke_deadline);
 }
 
-fn reject_pending<'js>(ctx: &Ctx<'js>, call: PendingCall, err: &HostCallError) {
+fn reject_pending<'js>(
+    ctx: &Ctx<'js>,
+    call: PendingCall,
+    err: &HostCallError,
+    invoke_deadline: &AtomicU64,
+) {
     if let Some(err) = make_error(ctx, err)
         && let Ok(f) = call.reject.restore(ctx)
     {
         let _ = f.call::<_, ()>((err,));
     }
-    let _ = ctx.drain_jobs();
+    drain_jobs_within(ctx, invoke_deadline);
 }
 
 /// 构造带结构化字段的 JS Error 对象：`code` 恒有；`reason` / `details` 仅宿主给出时挂上
@@ -990,16 +1024,17 @@ fn describe_error(ctx: &Ctx, err: rquickjs::Error) -> String {
 
 /// M6-8G：在途 invoke 被取消后，把它尚未落定的宿主调用以 `CANCELLED` 拒绝并清空登记，
 /// 避免取消之后的迟到结果再驱动 JS。
-fn abort_pending<'js>(ctx: &Ctx<'js>, pending: &PendingMap) {
+fn abort_pending<'js>(ctx: &Ctx<'js>, pending: &PendingMap, invoke_deadline: &AtomicU64) {
     let expired: Vec<PendingCall> = pending.borrow_mut().drain().map(|(_, v)| v).collect();
     for call in expired {
         reject_pending(
             ctx,
             call,
             &HostCallError::new("CANCELLED", "插件调用被取消"),
+            invoke_deadline,
         );
     }
-    let _ = ctx.drain_jobs();
+    drain_jobs_within(ctx, invoke_deadline);
 }
 
 /// 等一个 promise 落定；期间照常处理宿主 API 结果与 Stop（不能把事件循环堵死）。
@@ -1013,6 +1048,7 @@ fn settle_promise<'js>(
     backlog: &mut Vec<ToPlugin>,
     deadline: Option<Instant>,
     invoke_gen: Option<(&Arc<AtomicU64>, u64)>,
+    invoke_deadline: &AtomicU64,
 ) -> Result<Value<'js>, String> {
     loop {
         if let Some(result) = promise.result::<Value>() {
@@ -1021,7 +1057,7 @@ fn settle_promise<'js>(
                 Err(e) => Err(describe_error(ctx, e)),
             };
         }
-        let _ = ctx.drain_jobs();
+        drain_jobs_within(ctx, invoke_deadline);
         if let Some(result) = promise.result::<Value>() {
             return match result {
                 Ok(v) => Ok(v),
@@ -1049,11 +1085,11 @@ fn settle_promise<'js>(
         let wait = next_wait(pending, Duration::from_millis(50));
         match rx.recv_timeout(wait) {
             Ok(ToPlugin::HostResult { call_id, result }) => {
-                resolve_host_result(ctx, pending, call_id, result);
+                resolve_host_result(ctx, pending, call_id, result, invoke_deadline);
             }
             Ok(ToPlugin::Stop) => return Err("插件已停用".to_string()),
             Ok(other) => backlog.push(other),
-            Err(RecvTimeoutError::Timeout) => expire_pending(ctx, pending),
+            Err(RecvTimeoutError::Timeout) => expire_pending(ctx, pending, invoke_deadline),
             Err(RecvTimeoutError::Disconnected) => return Err("宿主已关闭".to_string()),
         }
         if let Some(result) = promise.result::<Value>() {
@@ -1144,11 +1180,12 @@ fn handle_invoke<'js>(
             backlog,
             deadline,
             Some((invoke_cancel, gen_base)),
+            invoke_deadline,
         ) {
             Ok(v) => v,
             Err(e) => {
                 if cancel.load(Ordering::SeqCst) || gen_cancelled(gen_base) {
-                    abort_pending(ctx, pending);
+                    abort_pending(ctx, pending, invoke_deadline);
                     return Err(PluginRuntimeError::Cancelled);
                 }
                 if timed_out(deadline_ms) {
@@ -1243,10 +1280,11 @@ fn deliver_events<'js>(
                 continue;
             };
             // 单次 1 s 期限：到点由中断回调打断同步死循环（与 invoke 期限同一条路）。
-            let deadline = epoch_ms_now() + 1000;
-            invoke_deadline.store(deadline, Ordering::SeqCst);
+            // 记下旧值并在回调返回后恢复：不能把外层 invoke 的期限清成 0。
+            let deadline = epoch_ms_now() + EVENT_HANDLER_DEADLINE_MS;
+            let outer = invoke_deadline.swap(deadline, Ordering::SeqCst);
             let result: rquickjs::Result<Value<'js>> = f.call((arg,));
-            invoke_deadline.store(0, Ordering::SeqCst);
+            invoke_deadline.store(outer, Ordering::SeqCst);
             match result {
                 Ok(_) => delivered = delivered.saturating_add(1),
                 Err(e) => {
@@ -1262,8 +1300,11 @@ fn deliver_events<'js>(
             }
         }
     }
-    // 回调里登记的 Promise / job 一并推进（不等待——回调是同步语义）。
-    let _ = ctx.drain_jobs();
+    // 回调里登记的 Promise / job 一并推进（不等待——回调是同步语义）；`await` 续体
+    // 同样有时限，到期被中断也计入 handler_timeouts（否则 async 回调能让插件线程卡死）。
+    if drain_jobs_within(ctx, invoke_deadline) {
+        timeouts = timeouts.saturating_add(1);
+    }
     let mut share = events.lock().unwrap_or_else(|p| p.into_inner());
     share.stats.delivered = share.stats.delivered.saturating_add(delivered);
     share.stats.handler_errors = share.stats.handler_errors.saturating_add(errors);
@@ -1350,6 +1391,36 @@ static CALL_ID: AtomicU64 = AtomicU64::new(1);
 /// 超出时立即以 `UNAVAILABLE` 拒绝（不排队、不起线程）。
 pub const MAX_IN_FLIGHT_HOST_CALLS: usize = 16;
 
+/// 有时限地推进微任务队列（M6-8G 复核）。
+///
+/// `ctx.drain_jobs()` 跑的 `await` 续体与 `.then` 回调和同步代码一样在 QuickJS 里执行，
+/// 但中断回调只看 `invoke_deadline`——旧代码在事件投递尾 / 事件循环顶把它清成 0，于是
+/// `async () => { await 0; while (true) {} }` 这样的回调会让插件线程永久卡住，之后任何
+/// invoke 都不再返回。因此推进队列前先保证有期限：已有 invoke 期限（含宿主调用顺延）沿用，
+/// 否则临时 arm 1 s，drain 完恢复原值。
+///
+/// 返回 `true` 表示 drain 因到期被打断（事件投递据此计入 `handler_timeouts`）；
+/// 普通异常不算。
+fn drain_jobs_within(ctx: &Ctx<'_>, invoke_deadline: &AtomicU64) -> bool {
+    struct Restore<'a>(&'a AtomicU64, u64);
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            self.0.store(self.1, Ordering::SeqCst);
+        }
+    }
+    let prev = invoke_deadline.load(Ordering::SeqCst);
+    let limit = if prev == 0 {
+        let temp = epoch_ms_now() + MICROTASK_DRAIN_DEADLINE_MS;
+        invoke_deadline.store(temp, Ordering::SeqCst);
+        temp
+    } else {
+        prev
+    };
+    let _restore = Restore(invoke_deadline, prev);
+    let outcome = ctx.drain_jobs();
+    outcome.is_err() && epoch_ms_now() >= limit
+}
+
 /// 把 armed 的 invoke 截止时刻抬高到不早于 `until_ms`（未 armed 时不动）。
 fn bump_invoke_deadline(invoke_deadline: &AtomicU64, until_ms: u64) {
     let mut current = invoke_deadline.load(Ordering::SeqCst);
@@ -1400,7 +1471,7 @@ fn make_host_call<'js>(
                     reject: Persistent::save(&ctx, reject),
                     deadline: Instant::now(),
                 };
-                reject_pending(&ctx, call, &busy());
+                reject_pending(&ctx, call, &busy(), &invoke_deadline);
                 return Ok(promise.into_value());
             }
             let call_id = CALL_ID.fetch_add(1, Ordering::SeqCst);
