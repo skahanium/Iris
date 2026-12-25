@@ -200,6 +200,28 @@ export function mockIpcSource(platform = "darwin") {
     { id: "app.pluginRevoke", title: "撤销插件能力", description: "撤销某插件的一项能力（下一次网关调用前生效）", visibility: "internal", origin: "host", milestone: "M6-8", shortcut: null, when: "hasVault", params: [{ name: "pluginId", type: "string", required: true }, { name: "capability", type: "string", required: true }], cancelable: false },
   ];
 
+  // M6-8H：设置页插件管理面的 fixture（确定性：一条已准入已启用、一条未准入带原因）。
+  const PLUGIN_LIST = [
+    {
+      pluginId: "com.example.chart",
+      enabled: true,
+      admitted: true,
+      declared: ["editor:decorate", "fs-read"],
+      granted: ["editor:decorate"],
+      effective: ["editor:decorate"],
+      refusal: null,
+    },
+    {
+      pluginId: "com.example.broken",
+      enabled: false,
+      admitted: false,
+      declared: [],
+      granted: [],
+      effective: [],
+      refusal: "manifest 缺失",
+    },
+  ];
+
   const TYPES = {
     dialect: null,
     types: {
@@ -247,6 +269,11 @@ export function mockIpcSource(platform = "darwin") {
         return { ok: true, value: { root: "/tmp/vault", name: "vault", docs: DOCS, warnings: [] } };
       }
       if (id === "app.openSettings") return { ok: true, value: { action: "openSettings" } };
+      // M6-8H：插件管理面四条内部命令（设置页入口；视觉回归只拍呈现，不做真实启停）。
+      if (id === "app.pluginList") return { ok: true, value: PLUGIN_LIST };
+      if (id === "app.pluginSetEnabled" || id === "app.pluginGrant" || id === "app.pluginRevoke") {
+        return { ok: true, value: { ...(args.request.params || {}) } };
+      }
       // 源码模式：内核返回宿主意图，外壳自己切装饰（不写盘、不触发保存）。
       if (id === "editor.toggleSource") return { ok: true, value: { action: "toggleSource" } };
       // doc.save 返回 { hash }（docSaveExecutor 契约）；缺它会让状态栏常驻「保存失败」，
@@ -388,6 +415,23 @@ export function mockIpcSource(platform = "darwin") {
         },
       ];
     },
+    // M6-8H：准入快照保持**空**——贡献面（插件围栏 / 状态栏插槽）不进视觉基线，
+    // 既有状态不因插件贡献而变；设置页管理面走上面的 app.pluginList。
+    plugin_admission: () => ({
+      enabledPluginIds: [],
+      admittedPluginIds: [],
+      grants: [],
+      renderers: [],
+      slots: [],
+    }),
+    // M6-8H：安全模式状态与两个入口（确定性回包，不含时间戳）。
+    plugin_safe_mode: () => ({ active: false, nextLaunch: false }),
+    plugin_safe_mode_apply: (a) => ({
+      active: a?.action === "unloadAll",
+      nextLaunch: a?.action === "nextLaunch" ? !!a.enabled : false,
+      purgedKeys: a?.action === "unloadAll" ? 2 : 0,
+      purgeError: null,
+    }),
     "plugin:event|listen": () => 1,
     "plugin:event|unlisten": () => null,
     "plugin:dialog|open": () => "/tmp/vault",

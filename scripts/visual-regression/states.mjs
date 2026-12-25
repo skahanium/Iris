@@ -763,6 +763,22 @@ export const STATES = [
     // 补 200ms 等待不改像素：OPEN_DOC 自带 `ready: .cm-content` 仍 gate 住终态。
     actions: [OPEN_VAULT, OPEN_FOLDER, OPEN_DOC],
   },
+  {
+    // M6-8H：设置页「插件」页签——宿主管理面（启停 / 逐项授权 / 未准入原因 + 安全模式
+    // 两个入口）。列表来自 mock 的 `app.pluginList`；准入快照保持空，贡献面不进基线。
+    name: "36-settings-plugins",
+    viewports: ["wide", "narrow"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-modal]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="nav-plugins"]'))`,
+        // 列表是异步拉的：等第一行插件出现再拍（否则拍到「正在读取插件列表…」）
+        ready: `[data-plugin-id]`,
+      },
+    ],
+  },
 ];
 
 /** 视口档位：设计基线评审视口 + 窄屏降级验收视口。 */

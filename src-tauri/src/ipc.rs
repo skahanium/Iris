@@ -5172,4 +5172,264 @@ export function invoke(method) { if (method === "seen") return { last, n }; retu
         state.plugin_host().deactivate_all();
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    // —— M6-8H：真实 fixture 插件端到端（命令 / 网关 / 渲染器 / 插槽 / 事件 / 生命周期）——
+
+    const E2E_PLUGIN_ID: &str = "com.example.e2e";
+    const E2E_MANIFEST: &str = r#"{
+        "id":"com.example.e2e","apiVersion":1,"entry":"entry.js",
+        "permissions":["fs-read","editor:decorate","ui:slot"],
+        "commands":[{"id":"com.example.e2e.hello"}],
+        "renderers":[{"id":"com.example.e2e.chart","info":"chart","match":"exact","caseSensitive":true,"requires":["editor:decorate"]}],
+        "slots":[{"contributionId":"com.example.e2e.status","slot":"statusbar","label":"E2E"}],
+        "events":["index.ready"]
+    }"#;
+    const E2E_ENTRY_JS: &str = r#"
+let seen = null;
+export function activate() { iris.on("index.ready", (e) => { seen = e; }); }
+export async function invoke(method, params) {
+  switch (method) {
+    case "render":
+      return { kind: "element", tag: "p", attrs: {}, children: [{ kind: "text", value: "chart:" + params.source }] };
+    case "slot.activate":
+      return null;
+    case "com.example.e2e.hello": {
+      // 经能力网关读一份文档：未授权拿到结构化拒绝，授权后拿到正文；顺带回带事件邮箱的观察值。
+      try {
+        const read = await iris.call("fs.read", { path: "doc0000.md" });
+        return { ok: true, via: "gateway", bytes: read.text.length, seen: seen === null ? null : seen.payload.runId };
+      } catch (e) {
+        return { ok: false, code: e.code, reason: e.reason ?? null, seen: seen === null ? null : seen.payload.runId };
+      }
+    }
+    default:
+      return null;
+  }
+}
+"#;
+
+    fn e2e_plugin_fixture(root: &std::path::Path) {
+        std::fs::write(
+            root.join("iris.yaml"),
+            "plugins:\n  enabled: [com.example.e2e]\n",
+        )
+        .unwrap();
+        let dir = root.join("plugins").join(E2E_PLUGIN_ID);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("manifest.json"), E2E_MANIFEST).unwrap();
+        std::fs::write(dir.join("entry.js"), E2E_ENTRY_JS).unwrap();
+    }
+
+    /// 一个 fixture 插件把 M6-8 的六个面串起来：开库自动激活 → 插件命令进清单并可执行 →
+    /// 网关现场准入（授权 / 撤权即时生效）→ 渲染器（`requires` 全部授权 + 树校验）→
+    /// 插槽（`ui:slot`）→ 事件邮箱 → 停用撤回贡献。
+    #[test]
+    fn fixture_plugin_end_to_end_covers_every_surface() {
+        let app_data = ensure_plugin_app_data();
+        let root = temp_docs_vault("plugin-e2e", 1);
+        e2e_plugin_fixture(&root);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        // ① 开库按 `plugins.enabled` + 准入自动激活。
+        assert!(state.plugin_host().is_active(E2E_PLUGIN_ID));
+
+        let run_hello = |state: &AppState| {
+            execute_request(
+                state,
+                CommandRequest {
+                    id: "com.example.e2e.hello".into(),
+                    params: serde_json::json!({}),
+                    context: None,
+                    run_id: None,
+                },
+            )
+            .unwrap()
+            .value
+            .unwrap()
+        };
+        let value = |state: &AppState| run_hello(state);
+
+        // ② 插件命令进命令清单；未授权时网关给结构化拒绝（插件侧拿到 reason）。
+        assert!(
+            plugin_command_descriptors(&state)
+                .iter()
+                .any(|d| d.id == "com.example.e2e.hello")
+        );
+        let denied = value(&state);
+        assert_eq!(denied["ok"], serde_json::json!(false));
+        assert_eq!(denied["code"], serde_json::json!("PLUGIN_ACCESS_DENIED"));
+        assert_eq!(
+            denied["reason"],
+            serde_json::json!("capability_not_granted")
+        );
+
+        // ③ 授权后放行；撤权在下一次网关调用前生效。
+        let store = iris_core::plugin::grants::GrantStore::new(app_data);
+        store
+            .grant(&root, E2E_PLUGIN_ID, Capability::FsRead)
+            .unwrap();
+        let allowed = value(&state);
+        assert_eq!(allowed["ok"], serde_json::json!(true), "{allowed:?}");
+        assert_eq!(allowed["via"], serde_json::json!("gateway"));
+        assert!(allowed["bytes"].as_u64().unwrap() > 0);
+        store
+            .revoke(&root, E2E_PLUGIN_ID, Capability::FsRead)
+            .unwrap();
+        assert_eq!(
+            value(&state)["reason"],
+            serde_json::json!("capability_not_granted"),
+            "撤权必须在下一次网关调用前生效"
+        );
+
+        // ④ 渲染器：`requires` 未全部授权 → 拒绝；授权后返回通过校验的声明式树。
+        let render = |state: &AppState| {
+            super::run_plugin_render(
+                state,
+                E2E_PLUGIN_ID,
+                "com.example.e2e.chart",
+                "doc0000.md",
+                "chart",
+                "A --> B",
+            )
+        };
+        assert_eq!(render(&state).unwrap_err().code, "PLUGIN_ACCESS_DENIED");
+        store
+            .grant(&root, E2E_PLUGIN_ID, Capability::EditorDecorate)
+            .unwrap();
+        let tree = render(&state).unwrap();
+        assert_eq!(tree["tag"], serde_json::json!("p"));
+        assert_eq!(
+            tree["children"][0]["value"],
+            serde_json::json!("chart:A --> B")
+        );
+
+        // ⑤ 插槽：未授 `ui:slot` 拒绝；授权后激活成功返回 null，且不写 vault。
+        let slot = |state: &AppState| {
+            super::run_plugin_slot_activate(state, E2E_PLUGIN_ID, "com.example.e2e.status")
+        };
+        assert_eq!(slot(&state).unwrap_err().code, "PLUGIN_ACCESS_DENIED");
+        store
+            .grant(&root, E2E_PLUGIN_ID, Capability::UiSlot)
+            .unwrap();
+        let before = read_doc_request(&state, "doc0000.md").unwrap();
+        assert_eq!(slot(&state).unwrap(), Value::Null);
+        assert_eq!(
+            read_doc_request(&state, "doc0000.md").unwrap().hash,
+            before.hash
+        );
+
+        // ⑥ 事件：订阅的 `index.ready` 进邮箱并被插件 handler 看到；未订阅的事件不投递。
+        state.plugin_host().emit_event(
+            "index.ready",
+            &serde_json::json!({ "docs": 1, "blocks": 2, "runId": "run-e2e" }),
+        );
+        state
+            .plugin_host()
+            .emit_event("doc.changed", &serde_json::json!({ "relPath": "a.md" }));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while state
+            .plugin_host()
+            .event_stats(E2E_PLUGIN_ID)
+            .map(|s| s.delivered)
+            .unwrap_or(0)
+            == 0
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "订阅的事件应在 5 s 内投递到插件"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(value(&state)["seen"], serde_json::json!("run-e2e"));
+
+        // ⑦ 停用撤回贡献：命令从清单消失、执行回 `INVALID_COMMAND`，渲染 / 插槽现场拒绝。
+        execute_request(
+            &state,
+            CommandRequest {
+                id: "app.pluginSetEnabled".into(),
+                params: serde_json::json!({ "pluginId": E2E_PLUGIN_ID, "enabled": false }),
+                context: None,
+                run_id: None,
+            },
+        )
+        .unwrap();
+        assert!(!state.plugin_host().is_active(E2E_PLUGIN_ID));
+        assert!(plugin_command_descriptors(&state).is_empty());
+        assert_eq!(
+            execute_request(
+                &state,
+                CommandRequest {
+                    id: "com.example.e2e.hello".into(),
+                    params: serde_json::json!({}),
+                    context: None,
+                    run_id: None,
+                },
+            )
+            .unwrap_err()
+            .code,
+            "INVALID_COMMAND"
+        );
+        assert_eq!(render(&state).unwrap_err().code, "PLUGIN_ACCESS_DENIED");
+        assert_eq!(slot(&state).unwrap_err().code, "PLUGIN_ACCESS_DENIED");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 零插件可完整运行（M6-8H 验收）：没有 `plugins/` 的 vault 照常开库、读文档、跑内建命令；
+    /// 插件入口对不存在的插件一律结构化拒绝，不影响宿主。
+    #[test]
+    fn zero_plugin_vault_is_fully_usable() {
+        let root = temp_docs_vault("zero-plugin", 2);
+        let state = AppState::default();
+        execute_request(&state, open_vault_request(&root)).unwrap();
+        assert!(read_doc_request(&state, "doc0000.md").is_ok());
+        assert!(plugin_command_descriptors(&state).is_empty());
+        let snapshot = plugin_admission_snapshot(&state).unwrap();
+        assert!(snapshot.enabled_plugin_ids.is_empty());
+        assert!(snapshot.admitted_plugin_ids.is_empty());
+        assert!(snapshot.grants.is_empty());
+        assert!(snapshot.renderers.is_empty() && snapshot.slots.is_empty());
+        let listed = execute_request(
+            &state,
+            CommandRequest {
+                id: "app.pluginList".into(),
+                params: serde_json::json!({}),
+                context: None,
+                run_id: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(listed.value, Some(serde_json::json!([])));
+        assert_eq!(
+            super::run_plugin_render(
+                &state,
+                "com.example.none",
+                "com.example.none.chart",
+                "doc0000.md",
+                "chart",
+                "A --> B",
+            )
+            .unwrap_err()
+            .code,
+            "PLUGIN_ACCESS_DENIED"
+        );
+        assert_eq!(
+            super::run_plugin_slot_activate(&state, "com.example.none", "com.example.none.status")
+                .unwrap_err()
+                .code,
+            "PLUGIN_ACCESS_DENIED"
+        );
+        // 内建命令照常执行。
+        let about = execute_request(
+            &state,
+            CommandRequest {
+                id: "app.about".into(),
+                params: serde_json::json!({}),
+                context: None,
+                run_id: None,
+            },
+        )
+        .unwrap();
+        assert!(about.value.is_some());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
