@@ -30,10 +30,10 @@ review_when: 设计资产、视觉基线或门禁变更时
 ## 已定决策
 
 - **浮层语言统一**：半透明墨色遮罩（`--overlay`），无模糊；⌘K / ⌘P / 冲突对话框 / 设置面板同一语言。
-- **偏好 / schema 分界**：设置面板只放**跨 vault 的应用级偏好**；`types` / `dialect` / `plugins.enabled` 属 vault schema，不在设置面板。vault 级偏好不存在。
+- **偏好 / schema 分界**：设置面板只放**跨 vault 的应用级偏好**；`types` / `dialect` 属 vault schema，不在设置面板。vault 级偏好不存在。**唯一例外是插件管理**（v0.13.3 M6-8H）：契约 [plugins.md](../plugins.md) §5 指定宿主管理面（四条内部命令）的入口就是设置页，它写 `plugins.enabled` 与宿主授权，但**不是偏好**、也不编辑 `types` / `dialect`——页签独立，呈现的是「状态 + 动作」，不是可保存的偏好项。
 - **文件清单**：文件浏览器只读列出 vault 内 md 与常见附件（图片、PDF 等）；附件不进入块索引/全文检索，只做展示与路径定位，不承诺预览或外部打开。扫描/索引仍只收 `.md`。
 - **齿轮入口**：状态栏**最左侧**，线性齿轮图标 20px，不带文字。
-- **设置范围**：主题深浅（跟随系统/浅/深）、正文字号（15–21px）、正文栏宽（48–96ch）、**章节编号开关（默认关，只作用于章编号线）**、关于。设置面板不承载 vault schema。
+- **设置范围**：外观（主题深浅（跟随系统/浅/深）、正文字号（15–21px）、正文栏宽（48–96ch）、**章节编号开关（默认关，只作用于章编号线）**、正文字体、强调色、段首缩进）、插件（宿主管理面 + 安全模式两个入口，M6-8H）、关于。设置面板不承载 vault schema（插件管理是上面那条例外）。
 - **主题化**：默认强调色为朱砂；所有颜色/字体只经 token，主题不写入 vault。
 - **正文排版**：17px / 1.8 / 68ch 居中；标题 1.5/1.3/1.15；段距 0.75em（spec §3.5）；块间空行在渲染视图折叠为零高（ADR-0045）。
 - **选中由一块 `--raised` 面表达**（外壳侧）；**朱砂只表示引用与当前块**。
@@ -51,7 +51,7 @@ review_when: 设计资产、视觉基线或门禁变更时
 ## 视觉回归
 
 - **唯一非 Rust 工具**：`scripts/visual-regression.mjs`（headless Chrome + mock Tauri IPC）+ `scripts/visual-regression/{cdp,mock-ipc,png,states}.mjs`；`scripts/test-visual-cdp-timeout.mjs` 是 `cdp.mjs` 超时逻辑的单测。
-- **状态清单** `states.mjs` 当前 **36 个状态**（各带 `viewports` 白名单）；基线目录 `docs/design/visual-baseline/`（**154 张 PNG**，以 git 跟踪的文件数为唯一口径；本行是唯一声明处，其它文档不复述数字）。
+- **状态清单** `states.mjs` 当前 **37 个状态**（各带 `viewports` 白名单）；基线目录 `docs/design/visual-baseline/`（**156 张 PNG**，以 git 跟踪的文件数为唯一口径；本行是唯一声明处，其它文档不复述数字）。
 - **跑法**：`node scripts/visual-regression.mjs`（对拍，超阈值失败）· `--update`（重写基线）· `--only <name>` · `--threshold 0.002`。基线更新后必须跑一次 `--threshold 0` 复验。
 - **不进 CI**：基线绑定单台开发机（字体 + 光栅化器跨机器不可比），只在基线机本地随 `xtask gates --tier release` 执行（`xtask gates` 的 visual 步骤）。
 - **确定性**：mock 冻结 `Date`、清除 localStorage、`STABILIZE_CARET` 固化输入光标、`app.about` 版本用中性占位 `0.0.0-vr`（版本一致性由 `xtask version-check` 管）。

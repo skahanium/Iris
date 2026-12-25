@@ -144,9 +144,11 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 | §5 命令（插件命令、公共命令开放、写入 Actor、长任务） | M6-8A | M6-8D |
 | §6 UI（渲染器 / 插槽 / 事件） | M6-8A | M6-8G |
 | §7 运行时 | M6-8A | M6-8C |
-| §8 安全模式与设置页 | M6-8A | M6-8H（启动标志已落地，其余入口随设置页） |
+| §8 安全模式与设置页 | M6-8A | M6-8H |
 
-**激活接线与安全模式启动标志的已落地部分**（M6-8A–D 复核后续，v0.13.3）：开库成功且 session 锁释放后，按 `plugins.enabled` 与静态准入结论激活已启用且已准入的插件；`app.pluginSetEnabled(enabled=false)` 停用（撤回贡献、取消在途），`enabled=true` 重新激活；切库先停用旧库实例。激活失败只记日志、不阻塞开库。安全模式启动标志 `--safe-mode`（或环境变量 `IRIS_SAFE_MODE=1`）使本次启动跳过激活，不改写启用状态。设置页 UI 与「下次以安全模式启动」「立即卸载全部」仍是 M6-8H 的剩余。
+**激活接线与安全模式启动标志的已落地部分**（M6-8A–D 复核后续，v0.13.3）：开库成功且 session 锁释放后，按 `plugins.enabled` 与静态准入结论激活已启用且已准入的插件；`app.pluginSetEnabled(enabled=false)` 停用（撤回贡献、取消在途），`enabled=true` 重新激活；切库先停用旧库实例。激活失败只记日志、不阻塞开库。安全模式启动标志 `--safe-mode`（或环境变量 `IRIS_SAFE_MODE=1`）使本次启动跳过激活，不改写启用状态。
+
+**设置页与安全模式其余入口已落地部分**（M6-8H，v0.13.3）：设置页「插件」页签是宿主管理面的入口（`app.pluginList` / `app.pluginSetEnabled` / `app.pluginGrant` / `app.pluginRevoke` 四条内部命令），呈现启停、声明 / 已授权 / 生效三列与未准入原因；安全模式补齐另两个入口——「下次以安全模式启动」是宿主 app data 里的标记文件（原子写、启动时**一次性消费**，读不到标记时按已挂起处理），「立即卸载全部」= 停用全部实例（取消在途）→ 本次会话进入安全模式（不再激活）→ 清空**该 vault** 的插件密钥（`purge_vault`）。两个入口都不改写 `iris.yaml` 的 `plugins.enabled`、都不动授权；密钥清理失败以 `purgeError` 显式回报，停用与安全模式不回滚。安全模式下 `plugin_admission` 返回**空快照**（不贡献：插件围栏退化为代码块、状态栏不出现插件项），管理面仍可用。入口是宿主 IPC（`plugin_safe_mode` / `plugin_safe_mode_apply`），不是第五条命令。
 
 **文件网关已落地部分**（M6-8E，v0.13.3）：`fs.read` / `fs.list` / `fs.links` / `fs.backlinks` / `ext.get` / `ext.set` / `ext.remove` / `data.read|write|delete|list` / `cache.read|write|delete|list` 按上表方法面交付，每次调用现场准入与授权，`fs-read` / `fs-write` 分离，写入走原子写与条件校验；`plugins/` 不进 `file_list` 与 `fs.list`。
 
