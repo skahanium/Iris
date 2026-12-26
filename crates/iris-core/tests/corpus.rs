@@ -404,12 +404,29 @@ fn corpus_matches_expected_json() {
                 path.display()
             );
             assert_eq!(a.text, e.text, "{} 第 {i} 块 text", path.display());
-            assert_eq!(
-                a.block_id,
-                e.block_id,
-                "{} 第 {i} 块 block_id",
-                path.display()
-            );
+            match (&a.block_id, &e.block_id) {
+                (None, None) => {}
+                (Some(actual_id), Some(expected_id)) => {
+                    // `is_trailer` 是跨侧 IR 的 placement 来源，不进块快照 JSON；
+                    // 这里逐字段对拍 block_id 的序列化契约。
+                    assert_eq!(
+                        actual_id.id,
+                        expected_id.id,
+                        "{} 第 {i} 块 block_id.id",
+                        path.display()
+                    );
+                    assert_eq!(actual_id.start_byte, expected_id.start_byte);
+                    assert_eq!(actual_id.end_byte, expected_id.end_byte);
+                    assert_eq!(actual_id.start_utf16, expected_id.start_utf16);
+                    assert_eq!(actual_id.end_utf16, expected_id.end_utf16);
+                }
+                _ => panic!(
+                    "{} 第 {i} 块 block_id 存在性不一致：{:?} vs {:?}",
+                    path.display(),
+                    a.block_id,
+                    e.block_id
+                ),
+            }
         }
     }
     assert!(

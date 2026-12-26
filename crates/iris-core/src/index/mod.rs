@@ -16,7 +16,8 @@ use crate::path::{mtime_ms, normalize_nfc, reject_symlink};
 use crate::resolver::{LinkKind, LinkStatus, block_snapshot, indexable_text, resolve_target};
 use crate::run::CancelToken;
 use crate::search::{
-    SearchHit, is_short_query, like_literal_pattern, like_pattern, relevance_score, text_snippet,
+    SearchHit, is_short_query, like_literal_pattern, like_pattern, normalize_search_text,
+    relevance_score, text_snippet,
 };
 use crate::vault::DocMeta;
 use crate::view::{self, Layout};
@@ -35,7 +36,9 @@ use rows::*;
 /// （v5 = M1b S4 块级 FTS5 trigram 表。）
 /// v8（M3 S1 自检）：新增派生表 `note_ref_links`（NFC 归一化的 note_ref 目标），
 /// 让反链/改链候选从「全库物化 properties + 逐行 JSON 解析」变成按目标点查。
-pub const SCHEMA_VERSION: &str = "8";
+/// v9（v0.15.0）：`search_fts` 改为独立 FTS5（存 CJK 软换行归一后的文本），
+/// 使跨软换行 / 中文空白的查询可命中（spec §4.2「软换行归一」）；旧库版本不符重建。
+pub const SCHEMA_VERSION: &str = "9";
 
 /// 对账时内容 hash 校验的时间预算。预算内逐篇校验，耗尽后停止并置 `verify_partial`
 /// ——既堵住「保留 mtime 的同长度改写」导致的索引永久偏离，又不让 20k/500MB vault
@@ -585,8 +588,6 @@ impl Indexer {
              CREATE INDEX idx_note_ref_links_doc ON note_ref_links(doc_id);
              CREATE VIRTUAL TABLE search_fts USING fts5(
                text,
-               content='blocks',
-               content_rowid='id',
                tokenize='trigram',
                detail=none
              );",
@@ -1065,11 +1066,12 @@ impl Indexer {
                     .map_err(|e| CoreError::Internal(e.to_string()))?;
                 let block_row_id = tx.last_insert_rowid();
                 block_ids.push(block_row_id);
-                // FTS external-content 必须与 content 列（原文）同源，否则删除/
-                // 重建不一致；语法标记的假命中在查询层用 indexable_text 拦截。
+                // search_fts 是独立 FTS5（v9）：存 CJK 软换行归一后的文本，供跨软换行
+                // 查询命中；原文 blocks.text 不变，语法标记的假命中仍在查询层过滤。
                 if !b.text.trim().is_empty() {
+                    let search_text = normalize_search_text(&b.text);
                     ins_fts
-                        .execute(params![block_row_id, b.text])
+                        .execute(params![block_row_id, search_text])
                         .map_err(|e| CoreError::Internal(e.to_string()))?;
                 }
             }
@@ -1505,19 +1507,23 @@ impl Indexer {
             return Ok(Vec::new());
         }
         let limit = limit.clamp(1, 50);
-        let short = is_short_query(query);
-        let needle = query.to_ascii_lowercase();
+        // 入库与查询使用同一 CJK 软换行归一化（spec §4.2）；匹配/snippet 都在归一化文本上进行。
+        let normalized = normalize_search_text(query);
+        let short = is_short_query(&normalized);
+        let needle = normalized.to_ascii_lowercase();
         let mut hits: Vec<SearchHit> = Vec::new();
         let mut seen: HashSet<(String, Option<String>)> = HashSet::new();
 
         if short {
-            let pattern = like_literal_pattern(query);
+            let pattern = like_literal_pattern(&normalized);
             let mut stmt = self
                 .conn
                 .prepare_cached(
                     "SELECT d.path, d.title, b.text, b.heading_index, b.ordinal
-                     FROM blocks b JOIN documents d ON d.id = b.doc_id
-                     WHERE b.text LIKE ?1 ESCAPE '\\'
+                     FROM search_fts
+                     JOIN blocks b ON b.id = search_fts.rowid
+                     JOIN documents d ON d.id = b.doc_id
+                     WHERE search_fts.text LIKE ?1 ESCAPE '\\'
                      ORDER BY d.path, b.start_utf16 LIMIT ?2",
                 )
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
@@ -1537,7 +1543,7 @@ impl Indexer {
                     row.map_err(|e| CoreError::Internal(e.to_string()))?;
                 // SQL 扫的是原文（可能含 fence 等标记）；命中判定/片段/评分
                 // 一律用剥离后的纯文本，语法标记不产生命中（spec §4.1）。
-                let text = indexable_text(&text);
+                let text = normalize_search_text(&indexable_text(&text));
                 if !text.to_ascii_lowercase().contains(&needle) {
                     continue;
                 }
@@ -1545,7 +1551,7 @@ impl Indexer {
                 if !seen.insert((path.clone(), Some(address.clone()))) {
                     continue;
                 }
-                let (snippet, ranges) = text_snippet(&text, query);
+                let (snippet, ranges) = text_snippet(&text, &normalized);
                 hits.push(SearchHit {
                     path,
                     title,
@@ -1561,7 +1567,7 @@ impl Indexer {
             // 再在 Rust 中按命中密度排序，避免在 500MB/20k 规模上对全命中集排序。
             // trigram 表对含 ≥3 连续字面字符的 LIKE 模式走索引；LIKE 不转义
             // `%`/`_`（ESCAPE 会关闭索引优化），由 instr + Rust 复核精确字面。
-            let pattern = like_pattern(query);
+            let pattern = like_pattern(&normalized);
             let candidate_limit = limit.saturating_mul(4).max(limit);
             let mut stmt = self
                 .conn
@@ -1571,12 +1577,11 @@ impl Indexer {
                      JOIN blocks b ON b.id = search_fts.rowid
                      JOIN documents d ON d.id = b.doc_id
                      WHERE search_fts.text LIKE ?1
-                       AND instr(lower(b.text), lower(?2)) > 0
-                     LIMIT ?3",
+                     LIMIT ?2",
                 )
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
             let rows = stmt
-                .query_map(params![pattern, query, candidate_limit as i64], |r| {
+                .query_map(params![pattern, candidate_limit as i64], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, String>(1)?,
@@ -1595,11 +1600,11 @@ impl Indexer {
                 }
                 // 候选来自 trigram 索引（原文，可含标记）；命中判定/片段
                 // 用剥离文本拦截语法假命中（ASCII 折叠，与 SQL 同口径）。
-                let text = indexable_text(&text);
+                let text = normalize_search_text(&indexable_text(&text));
                 if !text.to_ascii_lowercase().contains(&needle) {
                     continue;
                 }
-                let (snippet, ranges) = text_snippet(&text, query);
+                let (snippet, ranges) = text_snippet(&text, &normalized);
                 hits.push(SearchHit {
                     path,
                     title,
@@ -1622,7 +1627,7 @@ impl Indexer {
             )
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         let rows = stmt
-            .query_map(params![query, limit as i64], |r| {
+            .query_map(params![&normalized, limit as i64], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
             })
             .map_err(|e| CoreError::Internal(e.to_string()))?;
@@ -1631,7 +1636,7 @@ impl Indexer {
             if !seen.insert((path.clone(), None)) {
                 continue;
             }
-            let (snippet, ranges) = text_snippet(&title, query);
+            let (snippet, ranges) = text_snippet(&title, &normalized);
             hits.push(SearchHit {
                 path,
                 title,
@@ -2599,8 +2604,7 @@ impl Indexer {
     /// 后续由调用方逐批调用 `rebuild_apply_chunk` 并在批间释放 index 锁。
     pub fn rebuild_prepare(&mut self, root: &Path) -> Result<Vec<DocMeta>, CoreError> {
         let info = crate::vault::scan_vault(root)?;
-        // 外部内容 FTS 索引不随 blocks 删除自动清空；先 delete-all，
-        // 再由 index_file 按新 rowid 逐块写入，避免全量 replay 二次分词。
+        // 独立 FTS5 索引不随 blocks 删除自动清空；先清空再按新 rowid 逐块写入。
         //
         // v0.11.8：这 5 条清空语句包进一个事务——此前各自 autocommit（5 次 WAL commit
         // + 5 次 fsync），且「删了 documents 但 blocks 还在」的中间态对并发读者可见。
@@ -2611,7 +2615,7 @@ impl Indexer {
                 .transaction()
                 .map_err(|e| CoreError::Internal(e.to_string()))?;
             tx.execute_batch(
-                "INSERT INTO search_fts(search_fts) VALUES('delete-all');
+                "DELETE FROM search_fts;
                  DELETE FROM links;
                  DELETE FROM note_ref_links;
                  DELETE FROM documents;
@@ -4120,7 +4124,7 @@ mod tests {
             {
                 let tx = idx.conn.transaction().unwrap();
                 tx.execute_batch(
-                    "INSERT INTO search_fts(search_fts) VALUES('delete-all');
+                    "DELETE FROM search_fts;
                      DELETE FROM links; DELETE FROM note_ref_links;
                      DELETE FROM documents; DELETE FROM blocks;",
                 )
@@ -4286,7 +4290,7 @@ mod tests {
             {
                 let tx = idx.conn.transaction().unwrap();
                 tx.execute_batch(
-                    "INSERT INTO search_fts(search_fts) VALUES('delete-all');
+                    "DELETE FROM search_fts;
                      DELETE FROM links; DELETE FROM note_ref_links;
                      DELETE FROM documents; DELETE FROM blocks;",
                 )

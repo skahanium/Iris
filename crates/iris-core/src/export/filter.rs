@@ -97,6 +97,117 @@ fn apply_replacements_in(
     apply_replacements(region, shifted)
 }
 
+/// `line` 上若是以非 1 开始的有序列表标记（CommonMark 规定它不能打断段落），
+/// 返回分隔符 `.` / `)` 的字节下标；已允许打断段落的 `1.` / `1)` 返回 None。
+///
+/// 跳过引用前缀（`> ` 链）与前导 ≤3 空格，覆盖 `> 2. 二` / 列表项续行等容器形态。
+fn ordered_marker_delim(line: &str) -> Option<usize> {
+    let b = line.as_bytes();
+    let mut i = 0usize;
+    loop {
+        let mut j = i;
+        let mut spaces = 0usize;
+        while j < b.len() && b[j] == b' ' && spaces < 3 {
+            j += 1;
+            spaces += 1;
+        }
+        if j < b.len() && b[j] == b'>' {
+            j += 1;
+            if j < b.len() && (b[j] == b' ' || b[j] == b'\t') {
+                j += 1;
+            }
+            i = j;
+            continue;
+        }
+        i = j;
+        break;
+    }
+    let digits = i;
+    while i < b.len() && b[i].is_ascii_digit() && i - digits < 9 {
+        i += 1;
+    }
+    if i == digits || i >= b.len() || (b[i] != b'.' && b[i] != b')') {
+        return None;
+    }
+    if i + 1 >= b.len() || (b[i + 1] != b' ' && b[i + 1] != b'\t') {
+        return None;
+    }
+    let value: u64 = line[digits..i].parse().ok()?;
+    (value != 1).then_some(i)
+}
+
+/// 按 IR 的 `paragraph` 构造，把段落续行里的非 1 有序列表标记转义，避免 Pandoc 的
+/// `+lists_without_preceding_blankline` 把它拆成列表（spec §2.8，如 `段落\n2. 二`）。
+fn escape_paragraph_list_interruptions(
+    text: &str,
+    syntax: &crate::syntax::model::SyntaxModel,
+    repls: &mut Vec<(usize, usize, String)>,
+) {
+    for c in syntax
+        .constructs
+        .iter()
+        .filter(|c| c.id == ConstructId::Paragraph)
+    {
+        let mut line_start = match text[c.start_byte..c.end_byte].find('\n') {
+            Some(rel) => c.start_byte + rel + 1,
+            None => continue,
+        };
+        while line_start < c.end_byte {
+            let line_end = text[line_start..c.end_byte]
+                .find('\n')
+                .map(|rel| line_start + rel)
+                .unwrap_or(c.end_byte);
+            let line = &text[line_start..line_end];
+            if let Some(delim) = ordered_marker_delim(line) {
+                let at = line_start + delim;
+                if !overlaps_any_repl(repls, at, at + 1) {
+                    repls.push((at, at + 1, format!("\\{}", &text[at..at + 1])));
+                }
+            }
+            if line_end >= c.end_byte {
+                break;
+            }
+            line_start = line_end + 1;
+        }
+    }
+}
+
+/// 把一条裸自动链接 span 重写为显式内联链接（与 (11a) 同一替换形态）。
+fn autolink_replacement(raw: &str, url: &str) -> String {
+    let display = raw
+        .replace('\\', "\\\\")
+        .replace('[', "\\[")
+        .replace(']', "\\]");
+    let dest = percent_encode_dest(url);
+    format!("[{display}](<{dest}>)")
+}
+
+/// 对 `text`（原文坐标 `base..base+text.len()`）内的裸自动链接做重写；用于表题注这类
+/// 被整块替换、会跳过 (11a) 的区间（reader 不再自带 bare autolink）。
+fn rewrite_autolinks_in_range(
+    text: &str,
+    base: usize,
+    syntax: &crate::syntax::model::SyntaxModel,
+) -> String {
+    let end = base + text.len();
+    let mut repls: Vec<(usize, usize, String)> = Vec::new();
+    for c in &syntax.constructs {
+        if c.id != ConstructId::Autolink || c.start_byte < base || c.end_byte > end {
+            continue;
+        }
+        let ConstructPayload::Autolink { url, kind } = &c.payload else {
+            continue;
+        };
+        if *kind != AutolinkKind::Bare {
+            continue;
+        }
+        let from = c.start_byte - base;
+        let to = c.end_byte - base;
+        repls.push((from, to, autolink_replacement(&text[from..to], url)));
+    }
+    apply_replacements(text, repls).unwrap_or_else(|_| text.to_string())
+}
+
 /// FNV-1a 64：mermaid key 与物化文件名的稳定哈希（无外部依赖）。
 fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -778,18 +889,24 @@ fn filter_markdown_with(
     for t in &dialect.tables {
         let b = &parsed.blocks[t.caption_block_index];
         let html_table = parsed.blocks[t.table_block_index].kind == BlockKind::Html;
+        // 题注整块替换会覆盖 (11a) 的裸链改写；先在题注原文区间内做一次同样的重写，
+        // 否则 reader 关闭 autolink_bare_uris 后题注里的 URL 会退化成纯文本（golden 表 3）。
+        let caption = text[b.start_byte..b.end_byte]
+            .find(&t.caption)
+            .map(|rel| rewrite_autolinks_in_range(&t.caption, b.start_byte + rel, syntax))
+            .unwrap_or_else(|| t.caption.clone());
         let replacement = match ctx.target {
             ExportTarget::Typst if html_table => String::new(),
             ExportTarget::Typst => format!(
                 "Table: {} · {} {{#tbl:{}}}",
-                t.number_label, t.caption, t.tbl_id
+                t.number_label, caption, t.tbl_id
             ),
             ExportTarget::Docx => {
                 let (bs, be) =
                     next_bookmark(&mut openxml_id, &mut used_bookmarks, "tbl", &t.tbl_id);
                 format!(
                     "::: {{custom-style=\"ImageCaption\"}}\n{bs}{}{be} · {}\n:::",
-                    t.number_label, t.caption
+                    t.number_label, caption
                 )
             }
         };
@@ -890,10 +1007,10 @@ fn filter_markdown_with(
         repls.push((b.start_byte, b.end_byte, replacement));
     }
 
-    // —— (11a) `www.` 裸自动链接 → 显式内联链接（spec §2.8 v0.50）——
-    // scheme URL 与邮箱交给 reader（`autolink_bare_uris`）：实测其尾部标点边界比内核
-    // IR span 更准；reader 不处理 `www.`，由过滤器按语法模型的 `autolink`（Bare）span
-    // 窄重写。已被整块替换（图题注 / 表题注 / HTML 表 / mermaid）覆盖的 span 跳过。
+    // —— (11a) 全部裸自动链接 → 显式内联链接（spec §2.8，ADR-0067）——
+    // reader 不启用 `autolink_bare_uris`：scheme URL、邮箱与 `www.` 都由过滤器按
+    // 语法模型的 `autolink`（Bare）span 统一窄重写，边界只认 IR（与编辑器同口径）。
+    // 已被整块替换（图题注 / 表题注 / HTML 表 / mermaid）覆盖的 span 跳过。
     for c in syntax
         .constructs
         .iter()
@@ -906,18 +1023,10 @@ fn filter_markdown_with(
             continue;
         }
         let raw = &text[c.start_byte..c.end_byte];
-        if !raw.starts_with("www.") {
-            continue;
-        }
         if covered_by_repl(&repls, c.start_byte, c.end_byte) {
             continue;
         }
-        let display = raw
-            .replace('\\', "\\\\")
-            .replace('[', "\\[")
-            .replace(']', "\\]");
-        let dest = percent_encode_dest(url);
-        repls.push((c.start_byte, c.end_byte, format!("[{display}](<{dest}>)")));
+        repls.push((c.start_byte, c.end_byte, autolink_replacement(raw, url)));
     }
 
     // —— (11b) 围栏 info string 归一化（spec §2.8 v0.50）——
@@ -940,6 +1049,12 @@ fn filter_markdown_with(
             repls.push((start, end, replacement));
         }
     }
+
+    // —— (11c) 有序列表打断段落：按 IR 的 paragraph 续行转义（spec §2.8）——
+    // Pandoc reader 开启 +lists_without_preceding_blankline 后会把 `段落\n2. 二` 拆成
+    // 列表，而 CommonMark / comrak 只在有序列表从 1 开始时允许打断段落。只对 IR 判为
+    // 段落续行的行生效；真正的列表（IR list_ordered）不受影响。
+    escape_paragraph_list_interruptions(text, syntax, &mut repls);
 
     // —— (11) callout：已知类型 → fenced div；未知类型保持引用块（退化） ——
     // 放最后处理：区域按整行扩张会吞掉内部的交叉引用/图片/脚注/块 ID/mermaid/

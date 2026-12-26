@@ -37,6 +37,17 @@ export function findTerminalId(line: string): TerminalId | null {
   return { id: m[1].slice(1), start, end: start + 6 };
 }
 
+/**
+ * 文本块行尾 ID（与内核 `find_inline_id` 同口径）：token 所在行之前必须有非空白正文。
+ * 仅有缩进的 `  ^abcde` 独立一行不是行内 ID；否则 `- 项\n  ^abcde` 会被误认成
+ * 列表项的行尾 ID，而内核把它当列表项的续行正文（A82）。
+ */
+function findInlineTerminalId(line: string): TerminalId | null {
+  const found = findTerminalId(line);
+  if (!found) return null;
+  return line.slice(0, found.start).trim() === "" ? null : found;
+}
+
 /** 供测试与调试：判断一个字符串是否是合法 ID 形态。 */
 export function isValidBlockId(id: string): boolean {
   return new RegExp(`^${ID_BODY}$`).test(id);
@@ -237,7 +248,7 @@ export function scanBlocksFromTree(
     if (start >= end) return;
     const startLine = lineIndexAt(starts, start);
     const endLine = lineIndexAt(starts, Math.max(start, end - 1));
-    const found = findTerminalId(lines[endLine] ?? "");
+    const found = findInlineTerminalId(lines[endLine] ?? "");
     blocks.push({ kind: "list_item", startLine, endLine, idLine: endLine, id: found?.id ?? null });
   };
   tree.iterate({
@@ -246,6 +257,14 @@ export function scanBlocksFromTree(
       stack.push(node.name);
       if (insideNonText) return;
       if (node.from < fmEnd) return;
+      // 表格 / HTML 块会把紧跟其后的 `^id` trailer 吸进块节点（Lezer 的 Table / HTMLBlock
+      // 一直延伸到无空行的下一行）；内核把该行剥离成 block_id。此处按尾行补识别。
+      if (node.name === "Table" || node.name === "HTMLBlock") {
+        const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
+        const endLine = lineIndexAt(starts, endPos);
+        const found = findTrailerId(lines[endLine] ?? "");
+        if (found) trailers.push({ idLine: endLine, id: found.id });
+      }
       // C31（v0.12.15）：列表项按内核 `visit_item` 分段——只在**嵌套子列表**处切段
       // （父项被子列表切开、尾段不丢）；loose 项内的空行**不**切段；项内的段落 / 任务
       // 标记 / 引用 / 围栏代码 / 表格 / 标题全部并入项段（内核 `is_text_block` 口径）。
@@ -298,7 +317,7 @@ export function scanBlocksFromTree(
         // Lezer 的节点包含下划线行；ID 落在下划线前的内容末行。
         while (idLine > startLine && /^\s*[=-]+\s*$/.test(lines[idLine] ?? "")) idLine -= 1;
       }
-      const found = findTerminalId(lines[idLine] ?? "");
+      const found = findInlineTerminalId(lines[idLine] ?? "");
       blocks.push({
         kind: TEXT_BLOCK_RE.test(node.name) ? "heading" : "paragraph",
         startLine,

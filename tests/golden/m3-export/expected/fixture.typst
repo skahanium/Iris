@@ -51,7 +51,7 @@ typst 源 / PDF 三件套对拍（口径见本目录 README）。内容刻意紧
 
 ]
 #quote(block: true)[
-\[!danger\] 未知类型 退化为引用块并标注，内容保留。
+\[!danger\] 未知类型 \ 退化为引用块并标注，内容保留。
 ]
 
 #block[

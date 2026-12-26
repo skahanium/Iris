@@ -282,7 +282,18 @@ function setextContentEnd(text: string): number | null {
 
 /** 分隔行对齐（`:--` / `:-:` / `--:`）；导出供表格组件复用，避免第二份实现（I10）。 */
 export function tableAlignments(text: string): Align[] {
-  const lines = text.split("\n");
+  // 引用块内的表格每行带 `> ` 前缀；按容器前缀剥离后再解析分隔行，
+  // 否则 `> |---|---|` 会被拆成 3 列（Rust 侧 comrak 给出 2 列）。
+  const stripContainer = (line: string): string => {
+    let rest = line;
+    for (;;) {
+      const m = /^[ \t]{0,3}>[ \t]?/.exec(rest);
+      if (!m || m[0].length === 0) break;
+      rest = rest.slice(m[0].length);
+    }
+    return rest;
+  };
+  const lines = text.split("\n").map(stripContainer);
   const delim = (lines[1] ?? "").replace(/\r$/, "").trim();
   const inner = delim.replace(/^\|/, "").replace(/\|$/, "");
   if (!inner.trim()) return [];
@@ -400,6 +411,8 @@ class Builder {
   private refMap = new Map<string, string>();
   private readonly claimed = new Set<string>();
   private readonly taskNodes: TreeNode[] = [];
+  /** 行内链接/图片的 destination 段区间：其中的换行是语法空白，不是 soft_break。 */
+  private readonly linkSyntaxRanges: Array<[number, number]> = [];
   private readonly refs: RefDef[] = [];
   private readonly pendingDiagnostics: Array<{ severity: Severity; code: string; message: string }> =
     [];
@@ -473,6 +486,11 @@ class Builder {
       if (inFrontmatter(node)) return;
       if (this.skipFootnoteBoundary(node)) return;
       const name = node.type.name;
+      if (name === "Link" || name === "Image") {
+        const raw = this.base.slice(node.from, node.to);
+        const start = this.inlineDestinationStart(raw);
+        if (start !== null) this.linkSyntaxRanges.push([node.from + start, node.to]);
+      }
       if (name === "FencedCode" || name === "CodeBlock" || name === "InlineCode") {
         this.masks.push({ kind: "code", start: node.from, end: node.to });
       } else if (name === "HTMLBlock" || name === "CommentBlock" || name === "ProcessingInstructionBlock") {
@@ -545,6 +563,7 @@ class Builder {
     };
     collect(this.tree.topNode);
     for (const f of this.dialect.footnotes) {
+      if (f.number === null) continue;
       const bodyEnd = trimNewlineEnd(this.base, f.bodyFrom, f.bodyTo);
       if (bodyEnd <= f.bodyFrom) continue;
       const norm = normalizeFootnoteBody(this.base, f.bodyFrom, bodyEnd, f.quoteDepth, f.indent);
@@ -824,6 +843,9 @@ class Builder {
     // 容器前缀规则规范化定义体（续行剥离引用前缀 + 4 列缩进），再做一次子文档解析，
     // 并用坐标映射还原回原文偏移；顶层仍然只有一次完整 parse。
     for (const f of this.dialect.footnotes) {
+      // 未被引用的脚注定义：内核不建 FootnoteDefinition 块（也无构造）；
+      // 不解析其正文，否则会凭空多出段落 / 软换行构造（spec §2.7：整体丢弃该块）。
+      if (f.number === null) continue;
       const bodyEnd = trimNewlineEnd(this.base, f.bodyFrom, f.bodyTo);
       if (bodyEnd <= f.bodyFrom) continue;
       const cachedBody = this.footnoteBodyTrees.get(f.from);
@@ -940,6 +962,7 @@ class Builder {
       });
     }
     for (const f of this.dialect.footnotes) {
+      if (f.number === null) continue;
       const end = trimNewlineEnd(this.base, f.from, f.to);
       this.constructs.push({
         id: "footnote",
@@ -962,12 +985,15 @@ class Builder {
 
   private pushBlockIds(): void {
     for (const b of this.blockIds) {
+      const lineStart = this.base.lastIndexOf("\n", b.start - 1) + 1;
+      const before = this.base.slice(lineStart, b.start);
+      const placement: IdPlacement = before.trim() === "" ? "trailer" : "inline";
       this.constructs.push({
         id: "block_id",
         start: b.start,
         end: b.end,
         owner: null,
-        payload: { type: "block_id", value: b.id, placement: "trailer" },
+        payload: { type: "block_id", value: b.id, placement },
       });
     }
   }
@@ -1067,7 +1093,26 @@ class Builder {
       case "Paragraph": {
         const end = this.blockEnd(node);
         if (this.mathRanges.some((r) => r.kind === "math-block" && node.from >= r.from && end <= r.to)) {
-          this.pushMathWithin(node.from, node.to, owner);
+          // 单行的 `$$…$$`（独占一段的展示式）在内核里仍是一个 Paragraph + Math；
+          // 多行 `$$\n…\n$$` 是 MathBlock（没有 Paragraph）。按行形态对齐两侧。
+          if (!this.base.slice(node.from, end).includes("\n")) {
+            const idx = this.pushRaw("paragraph", node.from, end, owner, { type: "none" });
+            this.pushMathWithin(node.from, node.to, idx);
+          } else {
+            this.pushMathWithin(node.from, node.to, owner);
+          }
+          return;
+        }
+        // 展示公式后紧跟 `^id` trailer（无空行）时，Lezer 把 trailer 留在同一 Paragraph 中；
+        // 内核拆成 math + block_id + trailer 段落。按同形切分，不把整段当普通段落。
+        const mathPrefix = this.mathRanges.find(
+          (r) => r.kind === "math-block" && r.from === node.from && r.to < end,
+        );
+        if (mathPrefix && /^\n\^[a-z0-9]{5}[ \t]*$/.test(this.base.slice(mathPrefix.to, end))) {
+          this.pushMathWithin(node.from, mathPrefix.to, owner);
+          const start = mathPrefix.to + 1;
+          const idx = this.pushRaw("paragraph", start, end, owner, { type: "none" });
+          this.emitSoftBreaks(start, end, idx);
           return;
         }
         const idx = this.pushRaw("paragraph", node.from, end, owner, { type: "none" });
@@ -1190,6 +1235,9 @@ class Builder {
         return;
       }
       case "Escape":
+        // 表格单元格内联子集不含 escape（spec §2.7.1；comrak 的表格内联也不产出
+        // Escaped 节点）——不在表格里多出这一条，双侧 IR 才同形。
+        if (this.insideTable(owner)) return;
         this.push("escape", node, owner, { type: "escape", text: this.base.slice(node.from, node.to) });
         return;
       case "HardBreak":
@@ -1273,7 +1321,14 @@ class Builder {
     }
     const raw = this.base.slice(node.from, node.to);
     if (url !== null) {
-      return { target: url };
+      // `[t](<https://…/a b>)` 的 destination 尖括号只是语法定界符，不属于目标串；
+      // comrak 去掉它们，Lezer 的 URL 子节点保留原文——此处统一为去括号形态。
+      const target =
+        url.length >= 2 && url.startsWith("<") && url.endsWith(">") ? url.slice(1, -1) : url;
+      // `[https://example.com]` 是 shortcut reference，Lezer 的 GFM autolink 扩展会在
+      // 方括号内造 URL 子节点；但 URL 子节点只有 inline `[...](...)` 才是 destination。
+      // 其余（shortcut / 引用式）必须走文内引用定义表，未定义则返回 null（按原文）。
+      if (this.hasInlineDestination(raw)) return { target, url: target };
     }
     const explicit = labelNode ? stripBrackets(this.base.slice(labelNode.from, labelNode.to)) : null;
     const label = explicit ?? extractLinkText(raw);
@@ -1281,6 +1336,40 @@ class Builder {
     const resolved = this.refMap.get(normalizeLabel(label));
     if (resolved === undefined) return null;
     return { target: resolved, label, url: resolved };
+  }
+
+  /** `raw` 是否是 inline 链接/图片（`[...](...)` / `![...](...)`，括号配对）。 */
+  private inlineDestinationStart(raw: string): number | null {
+    const open = raw.startsWith("![") ? 1 : 0;
+    if (raw[open] !== "[") return null;
+    let depth = 0;
+    for (let i = open; i < raw.length; i += 1) {
+      const ch = raw[i];
+      if (ch === "\\") {
+        i += 1;
+      } else if (ch === "[") {
+        depth += 1;
+      } else if (ch === "]") {
+        depth -= 1;
+        if (depth === 0) return raw[i + 1] === "(" ? i + 1 : null;
+      }
+    }
+    return null;
+  }
+
+  private hasInlineDestination(raw: string): boolean {
+    return this.inlineDestinationStart(raw) !== null;
+  }
+
+  private insideTable(owner: number | null): boolean {
+    let idx = owner;
+    for (let guard = 0; guard < 64 && idx !== null; guard += 1) {
+      const c: Pending | undefined = this.constructs[idx];
+      if (!c) return false;
+      if (c.id === "table" || c.id === "html_table") return true;
+      idx = c.owner;
+    }
+    return false;
   }
 
   private normalizeAutolink(raw: string, kind: AutolinkKind): string {
@@ -1309,6 +1398,7 @@ class Builder {
       this.masks.some((m) => m.kind !== "frontmatter" && pos >= m.start && pos < m.end);
     for (let p = from; p < to; p++) {
       if (this.base[p] !== "\n") continue;
+      if (this.linkSyntaxRanges.some(([a, b]) => p >= a && p < b)) continue;
       if (this.hardBreaks.some((h) => p >= h.from && p < h.to)) continue;
       if (inMask(p)) continue;
       const start = p > from && this.base[p - 1] === "\r" ? p - 1 : p;
@@ -1558,16 +1648,23 @@ export function parseEditorSource(
   const hasBom = source.charCodeAt(0) === 0xfeff;
   const offset = hasBom ? 1 : 0;
   const base = hasBom ? source.slice(1) : source;
-  // A52：表后紧跟的 `=` / `-` 行按 GFM/comrak 口径修复后再交给 Lezer（等长掩码，保偏移）。
-  const { parseText, repaired } = repairTableUnderlines(base);
-  const tree = gfmParser.parse(parseText);
-  // M6-8G：围栏候选（` 或 ~）也要进长文扫描——纯插件围栏文档没有 `$`。
-  const mathAll = hasLongformCandidates(base, renderers)
-    ? findLongformRanges(base, tree, renderers)
-    : [];
-  const dialect = analyzeDialect(source, mathAll);
+  // 先做 frontmatter 定界（与内核 split_frontmatter 同口径），再把定界区间等长掩码为
+  // 空白后交给 Lezer：Lezer 不认 `...` 闭合、也不认 YAML，会让 frontmatter 的行产生
+  // 段落 / 软换行 / Setext 标题等构造并跨过 body_offset。掩码保留换行与全部偏移。
   const frontier = detectFrontmatter(source);
   const bodyOffset = frontier.range?.to ?? 0;
+  const parseBase =
+    bodyOffset > 0
+      ? base.slice(0, bodyOffset).replace(/[^\r\n]/g, " ") + base.slice(bodyOffset)
+      : base;
+  // A52：表后紧跟的 `=` / `-` 行按 GFM/comrak 口径修复后再交给 Lezer（等长掩码，保偏移）。
+  const { parseText, repaired } = repairTableUnderlines(parseBase);
+  const tree = gfmParser.parse(parseText);
+  // M6-8G：围栏候选（` 或 ~）也要进长文扫描——纯插件围栏文档没有 `$`。
+  const mathAll = hasLongformCandidates(parseBase, renderers)
+    ? findLongformRanges(parseBase, tree, renderers)
+    : [];
+  const dialect = analyzeDialect(source, mathAll);
   return { source, base, offset, tree, mathAll, dialect, frontier, bodyOffset, repaired };
 }
 

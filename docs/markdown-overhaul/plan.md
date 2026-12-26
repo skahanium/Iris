@@ -9,7 +9,7 @@ review_when: Markdown 体系系统整治按阶段全部交付、契约与门禁�
 本文回答：针对 [audit.md](audit.md) 暴露的 23 项问题，产品方向如何拍板、架构如何重构，以及分阶段落地的验收口径。
 本文不回答：缺陷实证细节（见 [audit.md](audit.md)）；既有冻结契约全文（见 [spec.md](../spec.md)）。
 
-> 进度（2026-12-26）：**阶段 0 契约修订已完成**——[spec.md](../spec.md) v0.54、[commands.md](../commands.md)（`editor.normalizeParagraphs`、`doc.saveAsset` 已登记为计划中）、[decisions.md](../decisions.md) ADR-0066–0068、[spec-history.md](../spec-history.md)。下一阶段：阶段 1（P0 止血与双侧解析对齐）。
+> 进度（2026-12-27）：**阶段 0 契约修订已完成**——[spec.md](../spec.md) v0.54、[commands.md](../commands.md)（`editor.normalizeParagraphs`、`doc.saveAsset` 已登记为计划中）、[decisions.md](../decisions.md) ADR-0066–0068、[spec-history.md](../spec-history.md)。**阶段 1 P0 止血与双侧解析对齐已完成**——自动链接非嵌入 / CJK 边界统一、全部裸链由 IR 重写、软换行导出保留、FTS 跨行归一与 CJK 快照、单波浪线 / IdPlacement / `...` frontmatter / 引用表对齐 / 未引用脚注 / 列表打断；136 组双侧审计探针除 1 项 spec §2.7.1 已登记已知差异（leading-pipe 单列表）外全部对齐。下一阶段：阶段 2（换行、块分隔、跨选与排版重塑）。
 
 ## 1. 已拍板的产品决策（4 项）
 

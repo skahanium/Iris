@@ -293,6 +293,64 @@ fn gfm_inline_constructs_exported() {
     assert_eq!(before, fs::read(root.join("main.md")).unwrap());
 }
 
+/// 阶段 1（v0.15.0）：软换行保留真实换行、裸 URL 边界 / 非嵌入、列表打断按 IR。
+#[test]
+fn soft_break_cjk_autolink_and_list_interruption_exported() {
+    require_deps();
+    let root = temp_dir("unified-export");
+    let res = root.join("res");
+    let src = "第一行中文\n第二行中文\n\n见 https://example.com，后面\n\nhttps://standalone.example/path\n\n段落\n2. 二\n";
+    fs::write(root.join("main.md"), src).unwrap();
+    let inputs = || ExportInputs {
+        assets: &[],
+        resource_dir: &res,
+        numbering: false,
+    };
+
+    let dest = root.join("out.typst");
+    export_typst_to(&pandoc(), &root, "main.md", src, &dest, inputs()).unwrap();
+    let typst = fs::read_to_string(&dest).unwrap();
+    assert!(
+        typst.contains("第一行中文 \\ 第二行中文"),
+        "中文软换行必须保留为真实换行，不得合并 / 插空格：{typst}"
+    );
+    assert!(
+        typst.contains("#link(\"https://example.com\")，后面"),
+        "裸 URL 只链到中文标点前的 URL：{typst}"
+    );
+    assert!(
+        !typst.contains("缺失嵌入"),
+        "独占段落的自动链接不得被当嵌入：{typst}"
+    );
+    assert!(
+        typst.contains("#link(\"https://standalone.example/path\")"),
+        "独占段落 URL 应正常导出为链接：{typst}"
+    );
+    assert!(
+        !typst.contains("#enum"),
+        "`段落\\n2. 二` 是同一段落，不得被拆成有序列表：{typst}"
+    );
+    assert!(typst.contains("2. 二"), "字面 `2. 二` 应保留：{typst}");
+
+    let dest = root.join("out.docx");
+    export_docx_to(&pandoc(), &root, "main.md", src, &dest, inputs()).unwrap();
+    let xml = unzip_entry(&dest, "word/document.xml");
+    assert!(xml.contains("<w:br"), "docx 软换行应保留 `<w:br>`：{xml}");
+    assert!(
+        !xml.contains("<w:numPr"),
+        "`段落\\n2. 二` 在 docx 中不得变成列表：{xml}"
+    );
+    let text = docx_text_layer(&dest);
+    assert!(
+        text.contains("第一行中文") && text.contains("第二行中文"),
+        "{text}"
+    );
+    assert!(
+        text.contains("https://example.com") && text.contains("2. 二"),
+        "{text}"
+    );
+}
+
 #[test]
 #[cfg(feature = "export-pdf")]
 fn golden_fixture_three_outputs() {

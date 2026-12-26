@@ -98,7 +98,7 @@
       "payload": {
         "type": "block_id",
         "value": "tk001",
-        "placement": "trailer"
+        "placement": "inline"
       }
     },
     {

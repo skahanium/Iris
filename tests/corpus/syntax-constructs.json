@@ -229,7 +229,7 @@
       "name": "autolink-basic",
       "construct": "autolink",
       "source": "裸链 https://example.com 与 <https://x.y>\n",
-      "expect_filtered": "裸链 https://example.com 与 <https://x.y>\n"
+      "expect_filtered": "裸链 [https://example.com](<https://example.com>) 与 <https://x.y>\n"
     },
     {
       "name": "soft-break-basic",
@@ -283,13 +283,13 @@
       "name": "callout-with-bare-url",
       "construct": "callout",
       "source": "> [!note] t\n> 详见 https://example.com\n",
-      "expect_filtered": "::: {.callout .note}\n**t**\n\n详见 https://example.com\n:::\n"
+      "expect_filtered": "::: {.callout .note}\n**t**\n\n详见 [https://example.com](<https://example.com>)\n:::\n"
     },
     {
       "name": "table-caption-with-url",
       "construct": "table_caption",
       "source": "Table: 见 https://example.com {#tbl:t}\n\n| a |\n|---|\n| 1 |\n",
-      "expect_filtered": "Table: 表 1 · 见 https://example.com {#tbl:t}\n\n| a |\n|---|\n| 1 |\n"
+      "expect_filtered": "Table: 表 1 · 见 [https://example.com](<https://example.com>) {#tbl:t}\n\n| a |\n|---|\n| 1 |\n"
     },
     {
       "name": "figure-in-blockquote",
@@ -476,6 +476,42 @@
       "construct": "code_fenced",
       "source": "> ```\n> $$\n> ```\n",
       "expect_filtered": "> ```\n> $$\n> ```\n"
+    },
+    {
+      "name": "autolink-cjk-boundary",
+      "construct": "autolink",
+      "source": "见 https://example.com，后面\n",
+      "expect_filtered": "见 [https://example.com](<https://example.com>)，后面\n"
+    },
+    {
+      "name": "autolink-cjk-path",
+      "construct": "autolink",
+      "source": "https://example.com/path中文\n",
+      "expect_filtered": "[https://example.com/path中文](<https://example.com/path中文>)\n"
+    },
+    {
+      "name": "autolink-standalone-not-embed",
+      "construct": "autolink",
+      "source": "https://example.com\n",
+      "expect_filtered": "[https://example.com](<https://example.com>)\n"
+    },
+    {
+      "name": "autolink-www-cjk-boundary",
+      "construct": "autolink",
+      "source": "见 www.example.com。后面\n",
+      "expect_filtered": "见 [www.example.com](<http://www.example.com>)。后面\n"
+    },
+    {
+      "name": "paragraph-ordered-list-interrupt",
+      "construct": "paragraph",
+      "source": "段落\n2. 二\n",
+      "expect_filtered": "段落\n2\\. 二\n"
+    },
+    {
+      "name": "table-in-quote-alignment",
+      "construct": "table",
+      "source": "> | a | b |\n> |:-:|--:|\n> | 1 | 2 |\n",
+      "expect_filtered": "> | a | b |\n> |:-:|--:|\n> | 1 | 2 |\n"
     }
   ]
 }

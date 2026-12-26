@@ -93,7 +93,7 @@ fn first_span(model: &SyntaxModel, id: ConstructId) -> Option<(usize, usize)> {
 }
 
 /// 既有识别结果逐项投影到 IR。
-fn assert_projection_matches(source: &str, doc: &ParsedDoc) {
+fn assert_projection_matches(_source: &str, doc: &ParsedDoc) {
     let model = doc.syntax.as_ref().unwrap();
 
     // frontmatter 掩码
@@ -127,7 +127,7 @@ fn assert_projection_matches(source: &str, doc: &ParsedDoc) {
         match &found.payload {
             ConstructPayload::BlockId { value, placement } => {
                 assert_eq!(value, &span.id);
-                let expect = if source[span.start_byte..].starts_with('^') {
+                let expect = if span.is_trailer {
                     IdPlacement::Trailer
                 } else {
                     IdPlacement::Inline
