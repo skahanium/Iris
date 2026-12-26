@@ -16,7 +16,7 @@
 
 - `xtask export-deps` 校验 zip / 可执行文件的 sha256 与 `pandoc --version` 首行，但**尚未把许可文本纳入校验或复制**。
 - 发布前必须确认：安装包内同时存在 `OFL-1.1` 全文（随 Noto Sans SC）与 `GPL-2.0` 全文（随 Pandoc）。缺一即不满足分发条件。
-- 该义务记录在 [docs/debt.md](docs/debt.md) 的「合规债」与发布标准（`docs/roadmap.md` §2 第 6 条，发布门槛未立项）中；补齐方式（扩展 `xtask export-deps` 或打包脚本显式复制）在任何对外发布前完成。
+- 该义务登记在 [docs/debt.md](docs/debt.md) C50；补齐方式（扩展 `xtask export-deps` 或打包脚本显式复制）在任何对外发布前完成（发布门槛未立项，见 [docs/roadmap.md](docs/roadmap.md) §2）。
 
 ## 2. 编译期内嵌的组件（Cargo / npm）
 
@@ -30,6 +30,6 @@
 
 > 静态链接的 Rust 依赖的具体清单以 `Cargo.lock` 为准；需要生成完整机器可读清单时使用 `cargo tree` / `cargo metadata`（本仓库不额外维护一份手写清单，避免与锁文件漂移）。
 
-## 3. 仓库内不含许可文本的历史原因
+## 3. 与项目自身许可的关系
 
-v0.10.0 及之前，仓库**没有任何许可证文件**（`docs/m3e/results.md:77` 已把「OFL 许可证文本」列为待办）。v0.10.1 补上本文件与 [LICENSE](LICENSE)，但**未代表版权持有人选择项目自身的开源许可**——那属对外发布决定（发布门槛未立项，见 [docs/decisions.md](docs/decisions.md) ADR-0053 与 roadmap §2）。
+本文件只覆盖第三方组件，不决定项目自身的许可。项目自身的许可见 [LICENSE](LICENSE)：当前为专有（版权声明 + All rights reserved）；开源许可的选择归发布门槛立项时一并决定（[docs/decisions.md](docs/decisions.md) ADR-0063、ADR-0053）。

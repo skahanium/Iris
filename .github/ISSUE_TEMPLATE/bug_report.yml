@@ -1,0 +1,78 @@
+name: 缺陷报告
+description: 报告 Iris 的行为与文档不符、数据损坏、崩溃或其他缺陷
+title: "[缺陷] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。本文只收集能复现的事实；契约条款见 [docs/spec.md](../docs/spec.md)，已知问题见 [docs/debt.md](../docs/debt.md)。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 发生了什么
+      description: 描述你观察到的行为。
+      placeholder: 导出 PDF 时……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为
+      description: 你认为正确的行为是什么，以及依据的文档（手册 / spec 的节号）。
+      placeholder: 按 manual.md §5.3，导出应显式失败而不是产出空图。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 最小步骤；能复现的语料请附上或说明形状。
+      placeholder: |
+        1. 打开 vault……
+        2. ……
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      options:
+        - 编辑器与写作
+        - 视图与查询
+        - 导出（docx / PDF）
+        - 链接与块引用
+        - 属性与类型注册表
+        - 插件
+        - 安装与启动
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: data-impact
+    attributes:
+      label: 是否影响磁盘上的文件
+      description: 文件是唯一真相。若缺陷涉及文件被改写、丢失或产生未预期字节，请明确说明。
+      placeholder: 未影响磁盘文件 / 影响了：……
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 设置面板「关于」页显示的版本与构建标识。
+      placeholder: 0.13.x（debug / release / 构建标识）
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: 平台
+      placeholder: macOS 14.x（arm64）
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 诊断信息（可选）
+      description: 应用日志目录下的 audit.jsonl 片段，或界面提示的错误原文。请勿粘贴 vault 正文内容。
