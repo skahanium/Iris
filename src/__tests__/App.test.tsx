@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { linkViews } from "../editor/linkViews";
+import { resetImeStateForTests } from "../shared/ime";
 import { danglingLinks, invalidLinks, missingAssets, preserveRaw } from "../editor/linkDisplay";
 
 const h = vi.hoisted(() => {
@@ -892,10 +893,13 @@ describe("App 导航守卫与关窗", () => {
     fireEvent.click(rail!.querySelector("[data-chrome-palette]")!);
     expect(await screen.findByLabelText("命令过滤")).toBeTruthy();
     // v0.12.20（debt A76 ②）：不再用 5s 墙钟死线；用 waitFor 默认窗口吸收 React 的
-    // 异步 flush。v0.13.4（debt C45）：本用例内迟到的异步 compositionend 由
-    // 「孤儿 end 不武装宽限窗口」挡住（src/shared/ime.ts），派发前不再需要归零；
+    // 异步 flush。v0.13.4（debt C45）：孤儿 compositionend 不武装宽限窗口，迟到的孤儿 end
+    // 已挡住；但**成对**的迟到组合（编辑器异步补发的 start+end）仍按设计开 100ms 宽限窗口，
+    // Esc 落进去会被守卫吞掉——表现为全量跑偶发红（v0.13.4 gates --tier behavior 实测一次）。
+    // 本断言的前提是「此刻没有组合在途」，所以派发前显式归零（时钟一并恢复缺省）；
     // 「Esc 必须能关面板」这一断言不变，IME 守卫本身由 Modal / CommandPalette 的
-    // isComposing 用例覆盖。
+    // isComposing 用例与 src/shell/__tests__/ime.test.ts 覆盖。
+    resetImeStateForTests();
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => {
       expect(screen.queryByLabelText("命令过滤")).toBeNull();
@@ -1648,7 +1652,9 @@ describe("App 导航守卫与关窗", () => {
       ).toBe("70ch"),
     );
 
-    // 同 debt C45（v0.13.4）：孤儿 compositionend 不武装宽限窗口，无需派发前归零。
+    // 同 debt C45（v0.13.4）：孤儿 compositionend 不武装宽限窗口；成对迟到组合仍会开
+    // 宽限窗口，断言前提是「无组合在途」，故派发前显式归零（理由见上方命令面板用例）。
+    resetImeStateForTests();
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() =>
       expect(screen.queryByTestId("settings-panel")).toBeNull(),
