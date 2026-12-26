@@ -53,7 +53,7 @@ review_when: 债务条目新增、闭合或判定时
 | C8 | `ViewPane` 列宽防抖**已覆盖**、**竞态仍无测试** | `src/shell/__tests__/ViewPane.test.tsx:280-308`（`it("C8：列宽防抖合并…")`） | 登记（原推 M4，M4 已收口未补；下一次外壳测试批次再补落盘期间再调宽 / 卸载后落盘 / 响应乱序） |
 | C14 | 4 个零引用 binding | `src/ipc/bindings/` | 接受（ts-rs 镜像，删除会与漂移门禁脱钩） |
 | C24 | **脚本无自动化调用方**：`scripts/` 只剩视觉回归工具链，其中 `scripts/test-visual-cdp-timeout.mjs`（`cdp.mjs` 超时逻辑的单测）需手动 `node` 跑，无门禁 / `package.json` / CI 调用方 | `scripts/test-visual-cdp-timeout.mjs`、`scripts/visual-regression/cdp.mjs:3`、[design/README.md](design/README.md)「视觉回归」节 | **接受（2026-12-26 订正）**：原证据（32 个非 archive 脚本、真零执行点 `perf-release-blackbox.sh`、`scripts/archive/` 已归档 30 个）已随 v0.12.21 大清理失效；剩余 1 个手动单测脚本，理由——只验证 cdp 超时分支、秒级跑完，接进门禁的收益低于多一个常驻步骤；代价/收益——该单测不进 CI，超时逻辑回归靠手动跑；可观测触发——cdp 超时逻辑再次改动或视觉回归出现超时误判；复核点——下一次视觉回归工具链改动 |
-| C25 | `dogfood/` 146 文件已跟踪，与验收语料耦合 | `.gitignore`；v0.12.21 大清理后引用它的脚本已删，现无脚本调用方 | 接受 |
+| C25 | `dogfood/` 146 文件已跟踪（真实语料 + 可复现证据，与验收语料耦合） | `.gitignore`；v0.12.21 大清理后引用它的脚本已删，现无脚本调用方 | **接受（v0.14.0 M6 收口补理由）**：理由——`dogfood/` 是历史验收的原始材料与黄金语料来源（M3 真实长文、导出金样、视觉基线），已入库的文件是证据不是资产债，删除会打断 `git show <tag>` 与金样对拍的可追溯；代价/收益——保持仓库体积与验收语料耦合，换取证据链完整、金样可复现；可观测触发——仓库体积成为实际障碍（克隆 / CI / 打包），或金样迁出 `dogfood/`；复核点——下一次仓库体积或语料治理 |
 | C28 | **窗口化假设等高行**：`ROW_PITCH = ROW_H + 1`（33px）写死 | `src/shell/FileTree.tsx:65,68,573-574,739-742,1077-1078`；视觉基线张数见 [design/README.md](design/README.md)「视觉回归」节 | M5.5 B5：仅当 Profiler/视觉 A/B 证明有必要时动；否则保留现状（非等高行的收益不足） |
 | C30 | 内核丢弃有序列表信息（`NodeList` 整块不读） | `crates/iris-core/src/parser.rs:903` | 不做（v0.11.20）；触发：需要按列表类型检索 / 视图筛选 / 由内核生成导出时 |
 | C33 | 表格源码内 Tab / Shift+Tab 无单元格导航 | `src/editor/listIndent.ts:336`（全局绑定）；`src/editor/tableViews.ts` 无 Tab 处理 | 不做（v0.11.20 用户裁定）；触发：表格编辑效率成为高频抱怨时 |

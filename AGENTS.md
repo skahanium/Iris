@@ -42,7 +42,7 @@
 
 ## 版本与分支纪律
 
-- 当前版本：**0.13.5**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`xtask version-check` 负责校验五处，以及 workspace 各成员在 `Cargo.lock` 中的条目（包名以各自 `Cargo.toml` 为准，当前为 `iris-app` / `iris-core` / `xtask`）。
+- 当前版本：**0.14.0**。版本号唯一来源为根 `Cargo.toml` 的 `[workspace.package].version`；`package.json`、`src-tauri/tauri.conf.json`、`Cargo.lock`（`iris-core` 的 version）与本文件这一行必须同步，`xtask version-check` 负责校验五处，以及 workspace 各成员在 `Cargo.lock` 中的条目（包名以各自 `Cargo.toml` 为准，当前为 `iris-app` / `iris-core` / `xtask`）。
 - **每一次新建分支都必须是版本分支**，命名 **`branch-vMAJOR.MINOR.PATCH`**（v0.9.1 起；此前是裸 `vMAJOR.MINOR.PATCH`）；禁止 `feature/*`、`fix/*`、`m1/*` 等主题分支。版本与里程碑的映射见 [docs/roadmap.md](docs/roadmap.md) §1.3。
 - **例外（v0.12.10 起）：纯文档/规则/门禁/CI 改动可直接在 `main` 提交**——只动 `docs/**`、`*.md`、`.github/**`、`crates/xtask/**` 等不参与应用构建与测试的规则面时，不新建版本分支、不 bump 版本、不打 tag、不写 evidence；`cargo run -p xtask -- gates --tier commit` 照跑。只要触及 `src/**`、`crates/**`、`src-tauri/**`、`tests/**`、依赖清单/锁文件等被编译或被测试的行为面，就必须走版本分支。
 - **为什么带 `branch-` 前缀**：裸 `vX.Y.Z` 与同名 tag 冲突，**所有**裸引用都会报 `refname is ambiguous`——v0.4.0 即如此，v0.4.1 起靠「打完 tag 删分支」绕开；但删分支只是回避，v0.9.0 发布时删 `v0.6.2` 仍实测报 `dst refspec v0.6.2 matches more than one`，打 tag 时也报 `refname 'v0.9.0' is ambiguous`。前缀从结构上消除歧义，`xtask version-check` 对旧式裸名**硬失败**（不再静默回退到 Cargo 版本——那会让规则形同虚设）。
@@ -62,6 +62,8 @@
 | **补丁** `v0.9.0 → v0.9.1`（**默认档**） | 契约面不变：数据模型、链接语法、扩展方言、视图格式、命令与事件的公共语义、用户可见能力面都不新增 | 修缺陷（含「实现与契约冲突」这类按铁律即缺陷的）· 补门禁规则 / 修门禁死代码 · 契约与实现/脚本/文档的对齐订正 · 清理死资产与死导出 · 视觉基线重拍 · 证据链补全与验收档案订正 · 性能优化与交互打磨 · 文档/注释/工具脚本改进 |
 | **小版本** `v0.9.x → v0.10.0` | 交付 [roadmap](docs/roadmap.md) 里的一个里程碑（`M*`）：**spec 有实质修订**（在 docs/spec-history.md 登记为新版本）**且**对应用户可见的新能力面或新的设计语言 | v0.3.0（M1b 属性/搜索/改链）· v0.6.0（M3b 视觉契约重写）· v0.7.0（M3c 语法体系）· v0.8.0（M3d 偏好与呈现开关）· v0.9.0（M3e 设计兑现） |
 | **大版本**（版本号由判据决定，**不预设 v1.0.0**；v1.0.0 是未立项的发布门槛，见 [ADR-0053](docs/decisions.md)） | 破坏性变更 | 数据模型 · 块身份 · 链接语法 · 插件 API · 导出格式 |
+
+插件 API 面：**首次冻结（首次承诺兼容）按小版本**（v0.14.0；属新增承诺面，非破坏性变更）；**冻结后的破坏性插件 API 变更按大版本**。冻结清单见 [docs/plugins.md](docs/plugins.md) §11。
 
 **三条反模式（v0.9.0 发布就是第一条）**：
 

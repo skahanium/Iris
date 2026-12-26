@@ -20,7 +20,7 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 - 插件位于 vault 内 `plugins/<id>/`，清单文件固定为 `plugins/<id>/manifest.json`（UTF-8 JSON 对象）。反例：把清单放在 vault 外、放在 `.iris/` 下，或用 `plugin.json` / `manifest.yaml` 之类的别的名字。
 - manifest 字段（wire 名固定，大小写敏感）：`id`（字符串）、`apiVersion`（整数）、`entry`（字符串）、`permissions`（字符串数组）、`networkAllow`（字符串数组，缺省为空数组）、`commands` / `renderers` / `slots` / `events`（声明数组，缺省为空数组）。**未知字段一律拒绝**。反例：manifest 带 `version` / `author` / `enabled` 等未登记字段仍被加载。
 - `id` 是反向域名，且**必须满足命令 ID 前缀规则**（`crates/iris-core/src/commands.rs::is_valid_command_id`：首段全小写字母加数字，后续段以小写字母开头且仅含字母数字）。反例：`com.my-plugin.x`、`com.Example.plugin`、`my_plugin` 通过校验——它们无法作为 `<pluginId>.<命令>` 注册进命令表。
-- `apiVersion` 恒为 `1`；其他值整插件拒绝。反例：`apiVersion: 2` 的插件被加载。
+- `apiVersion` 恒为 `1`；其他值整插件拒绝。**语义冻结**（§11）：`apiVersion` 是插件声明所依赖的宿主 API 版本，不是插件自身的版本；演进规则见 §11。反例：`apiVersion: 2` 的插件被加载。
 - `entry` 是相对 `plugins/<id>/` 的路径：不得逃逸出该目录、不得是符号链接、必须存在。扩展名约定为 `.js` / `.mjs`（M6-8C 加载）。反例：`entry: "../../../etc/passwd"` 或指向不存在的文件仍通过校验。
 - `permissions` 的取值必须与内核 `Capability` 的 wire 名**逐字一致**：`fs-read` / `fs-write` / `network` / `ui:slot` / `editor:decorate` / `secure-storage`。未知取值整插件拒绝。反例：manifest 写 `fs_read` 或 `fs:read` 被当作 `fs-read` 接受。
 - `networkAllow` 是 `network` 能力的**域名上限**：每项是精确主机名（小写 ASCII；标签 1–63 字符 `[a-z0-9-]`、不以 `-` 开头或结尾；总长 ≤253；允许 `xn--` punycode 标签），**不得**是 IP 字面量、不得含端口 / 路径 / scheme / userinfo / 通配符 `*`；重复项去重。`networkAllow` 非空但 `permissions` 不含 `network` → 整插件拒绝；`permissions` 含 `network` 而 `networkAllow` 为空 → 能力可被授权但**没有任何可访问域名**（fail-closed，等于没有网络）。反例：`*.example.com`、`https://api.example.com/v1`、`API.Example.com` 或 `192.0.2.1` 通过校验。
@@ -90,7 +90,7 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 ## 5. 命令
 
 - 插件命令 ID 必须以 `<pluginId>.` 为前缀；加载后并入命令注册表；**只返回数据**（不产生宿主 UI 副作用）；插件之间不可互调。反例：插件命令直接 `execute` 另一个插件的命令。
-- 插件**只能调用公共命令**；公共命令对插件开放但**不承诺兼容**（semver 起点仍是首次对外发布，见 [ADR-0058](decisions.md)）。反例：把内部命令登记为对插件可达。`doc.save` 是公共命令：带 `expectedHash` 的条件写对插件开放（`fs-write`）。
+- 插件**只能调用公共命令**，且只有冻结清单列出的 **8 条**对插件可达（§11）；**自 v0.14.0 起这些命令按 semver 兼容**（[ADR-0064](decisions.md)）。反例：把内部命令登记为对插件可达；或插件依赖未列入冻结清单的公共命令（如 `doc.rename`，`command_not_exposed`）。`doc.save` 是公共命令：带 `expectedHash` 的条件写对插件开放（`fs-write`）。
 - 读走 `fs-read`；写命令走 `fs-write`，且必须带前置条件与 `Actor::Plugin`（写入可审计、可冲突检测）：改写或删除既有内容带 `expectedHash`；创建类命令（如新建文档）以 must-not-exist 为前置条件——目标已存在即拒绝，不可能覆盖既有内容。读后再写的命令（如 `view.addRow` 读视图笔记再建行）**同时要求两项能力**。反例：插件写文档时不带 `expectedHash`，覆盖了用户刚改的内容；或读后写只要求 `fs-write`。
 - **UI 上下文命令仍宿主专属**；无 UI 上下文的公共命令对插件可用。反例：插件调用 `doc.openQuickly` 打开宿主浮层。
 - **长任务对插件开放**：走 session 锁外分派 + 预算超时 + 取消令牌，受与宿主相同的终态口径约束（`CANCELLED` / `TIMED_OUT`、提交点前零副作用）。插件长任务与宿主共用 `RunRegistry`：`runId` 由宿主生成并出现在事件里，`command_cancel(runId)` 可取消；撤权 / 禁用 / 停用同时按插件取消其全部在途运行。反例：插件触发导出后在 session 锁内同步等待；或它的长任务不登记 `runId`，只能把插件整个停掉才能打断。
@@ -157,3 +157,19 @@ review_when: 插件条款增删改时（在 spec-history.md 登记）
 **声明式 UI 与事件已落地部分**（M6-8G，v0.13.3）：围栏渲染器走 `plugin_render`（现场准入 + `requires` 全部授权 + `render` 3 s 超时 + 每插件并发 ≤2），返回值经 `iris-plugin-host` 的渲染树校验器与外壳 TS 校验器**双校验**后由宿主以白名单 tag / 属性自建 DOM；插槽贡献扩 `label` / `icon` 并走 `plugin_slot_activate`（状态栏项由宿主按 `pluginId` → `contributionId` 升序渲染）；事件投递改 `iris-plugin-host` 的按名合并邮箱 + `iris.on`，内核 sink 只入队不执行插件代码。
 
 未落地前，任何文档都不得声称对应能力已交付。
+
+## 11. 冻结清单（v0.14.0 · M6-11）
+
+**自 v0.14.0 起，插件 API 面按 semver 兼容**（[spec.md](spec.md) §3.2、[ADR-0064](decisions.md)）；下列各项是全部冻结内容，未列者不承诺稳定，其余面仍按 0.x 惯例。
+
+- **SDK 面**：宿主注入的全局 `iris` 对象只有三个成员——`pluginId`（string）、`call(method, params) -> Promise`、`on(eventName, handler)`；对象被 `Object.freeze`，不可改写。entry 模块可导出 `activate(iris)`（可返回 Promise） / `deactivate()` / `invoke(method, params)`。插件只允许目录内相对 import（`./`、`../`）；裸模块名 / `node:` / URL 一律拒绝。反例：插件 `import fs from "fs"`、改写 `iris.call` 或依赖未列的第四个 `iris` 成员。
+- **插件可达的公共命令（8 条）**：`search.fullText`（`fs-read`）· `doc.save` / `doc.delete` / `doc.create` / `view.create`（`fs-write`）· `view.addRow`（`fs-read` + `fs-write`）· `export.docx` / `export.pdf`（`fs-read` + `fs-write`）。其余 **15 条**公共命令宿主专属（`command_not_exposed`）。反例：插件调用 `doc.rename` 被放行。
+- **事件（8 个）**：`index.progress` / `index.ready` / `index.error` / `doc.changed` / `links.changed` / `docs.changed` / `export.progress` / `export.done`。manifest 的 `events` 只能订阅这些；`iris.on` 的 `eventName` 必须在 manifest 已声明。反例：订阅 `foo.bar` 未报错。
+- **方法面**：§3 表格列出的固定方法（`fs.read|list|links|backlinks`、`ext.get|set|remove`、`data.list|read|write|delete`、`cache.list|read|write|delete`、`net.fetch`、`secrets.get|set|delete|list`）；不进公共命令注册表、不承诺可扩展；未知方法 `INVALID_COMMAND`。反例：把新增的 `fs.stat` 当作已冻结方法。
+- **权限清单 6 值**：`fs-read` / `fs-write` / `network` / `ui:slot` / `editor:decorate` / `secure-storage`。新增能力走 `apiVersion` 递增或新增权限名 + 版本演进。反例：在不递增 `apiVersion` 的前提下给既有权限扩义。
+- **manifest 字段 9 个**（wire 名固定、大小写敏感）：`id` / `apiVersion` / `entry` / `permissions` / `networkAllow` / `commands` / `renderers` / `slots` / `events`。未知字段一律拒绝。反例：manifest 带 `version` 被加载。
+- **渲染树形状**（§6）：只有 `{kind:"text", value}` 与 `{kind:"element", tag, attrs?, children?}` 两种节点；未知字段 / 未知 kind / 未知 tag / 类型不符一律拒绝。反例：依赖未登记的 `kind:"raw"`。
+- **`apiVersion` 语义**：恒为 `1`，其他值整插件拒绝；`apiVersion` 指宿主 API 版本，不是插件版本。演进规则：新增能力 → 递增 `apiVersion` 或新增权限名并走版本演进；冻结后的破坏性 API 变更 → 大版本（[AGENTS.md](../AGENTS.md) 版本级别表）。
+- **已知限制**：内核 `Session` 的公开方法仍是同步签名（[debt.md](debt.md) C46 余项）；插件不可见——插件侧 API 全异步。冻结范围不含宿主内部 API。
+
+**取证**：每条都有现有测试兵底（`xtask gates --tier behavior` 运行）——`every_public_command_is_classified_for_plugins`（8 条 Allowed + 15 条 HostOnly 的分类与零能力拒绝）、`unknown_field_rejects_whole_plugin` / `api_version_must_be_one` / `unknown_permission_is_rejected`（manifest.rs）、`rejects_unknown_fields_and_kinds`（render_tree.rs）、`relative_import_within_plugin_is_allowed_and_escape_is_refused`（iris-plugin-host/tests/runtime.rs）、`plugin_capability_gate_is_checked_before_any_effect` 与 `zero_plugin_host_flow_remains_complete`（commands.rs）。按 [ADR-0064](decisions.md)，不新增常驻断言、不新增 doc-check / boundaries 规则。
