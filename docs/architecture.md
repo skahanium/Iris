@@ -203,7 +203,7 @@ sequenceDiagram
 | S2 | 命令是唯一功能入口：功能与写操作走命令，只读查询不受限；稳定 ID、参数 schema、可用条件、异步可取消 | 插件未来只是"再注册一些命令"；否则每个按钮都是硬编码 handler | 命令注册表（M0 本来就要） |
 | S3 | 事件 = 失效信号，查询 = 真相：事件不保证顺序、不重放、不携带完整数据 | 插件 API 不会长成脆弱的"事件即数据流"；索引重建与事件丢失不破坏正确性 | 事件载荷最小化 + 一条文档规则 |
 | S4 | 权限清单默认拒绝：`fs-read / fs-write / network(域名白名单) / ui:slot / editor:decorate / secure-storage`；敏感操作由宿主代理 | 后加权限无需改调用点；否则 API 已泄漏 ambient authority | 命令表标注敏感级别；SDK 只暴露代理函数 |
-| S5 | 公共 API 与内部 API 分层：SDK 是唯一可导入面；公共 API 从第一天 semver，`apiVersion` 进 manifest | 防止插件依赖内部细节，锁死重构自由 | 一个常量 + 命令表两栏 |
+| S5 | 公共 API 与内部 API 分层：**SDK 是唯一宿主面**（全局 `iris` 对象 + entry 导出；插件只允许目录内相对 import）；自 v0.14.0 起插件 API 面按 semver（[plugins.md](plugins.md) §11 冻结清单）；`apiVersion` 进 manifest | 防止插件依赖内部细节，锁死重构自由 | 已冻结（M6-11 / v0.14.0）：冻结清单、`apiVersion` 语义、semver 起点 |
 | S6 | 数据位置只有两处：用户数据 = vault 纯文本（`ext.<pluginId>` 命名空间或 `plugins/<id>/` 文件）；缓存 = `.iris/plugins/<id>/`；密钥只走宿主 secure-storage | 保持 I1/I2；不出现"不可重建的 `.iris` 数据"或 vault 外的暗数据 | 命名规范（无代码） |
 | S7 | 插件不定义新语法，只注册围栏渲染器（按 info string，未知围栏退化为代码块） | 新语法属于核心方言三形态；保住 vault 可移植性（Obsidian 语法插件的前车之鉴） | 一个渲染器注册表（自 v0.49 起实现，`iris` / `mermaid` 为首批注册项，见 spec §2.7.2） |
 | S8 | UI 只提供命名插槽，不注入 DOM：侧栏分区、状态栏、面板、编辑器覆盖层；插件只贡献声明式描述，设计 token 注入容器 | 现在不插槽化，以后每个硬编码布局都要拆 | slot 名称 + 容器抽象 |
