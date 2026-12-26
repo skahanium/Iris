@@ -14,7 +14,7 @@ import type { FileEntry } from "../ipc/bindings/FileEntry";
 import type { SearchHit } from "../ipc/bindings/SearchHit";
 import type { SearchRange } from "../ipc/bindings/SearchRange";
 import { searchFullText } from "../ipc/commands";
-import { isImeComposing } from "../shared/ime";
+import { createImeTracker } from "../shared/ime";
 import { fuzzyFilterTerms } from "./fuzzy";
 import { Modal } from "./Modal";
 import { filesInFolder, parseSearchQuery } from "./tree";
@@ -75,8 +75,8 @@ export function UnifiedSearch({
   const contentRef = useRef<HTMLDivElement>(null);
   const measureStart = useRef(0);
   const lastQuery = useRef("");
-  const composingRef = useRef(false);
-  const compositionEndedAt = useRef(Number.NEGATIVE_INFINITY);
+  /** 组合态守卫与模块级共用同一实现（v0.13.4 / C45：语义只有一份）。 */
+  const ime = useMemo(() => createImeTracker(), []);
   const markerRef = useRef(onMarker);
   markerRef.current = onMarker;
 
@@ -268,7 +268,7 @@ export function UnifiedSearch({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (isImeComposing(e.nativeEvent, composingRef.current, compositionEndedAt.current)) {
+    if (ime.isComposing(e.nativeEvent)) {
       return;
     }
     switch (e.key) {
@@ -336,13 +336,8 @@ export function UnifiedSearch({
         aria-activedescendant={activeId}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={handleKeyDown}
-        onCompositionStart={() => {
-          composingRef.current = true;
-        }}
-        onCompositionEnd={() => {
-          composingRef.current = false;
-          compositionEndedAt.current = performance.now();
-        }}
+        onCompositionStart={() => ime.onStart()}
+        onCompositionEnd={() => ime.onEnd()}
       />
 
       <div className={styles.section}>
