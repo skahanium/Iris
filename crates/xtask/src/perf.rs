@@ -973,6 +973,18 @@ pub fn p95(mut xs: Vec<f64>) -> Option<f64> {
     Some(xs[(xs.len() - 1) * 95 / 100])
 }
 
+/// 样本数不足 `min` 时返回 `None`（记 `unavailable`，不写假数字）；够数才按既有 P95 口径取值。
+fn gated_p95(samples: Vec<f64>, min: usize, label: &str) -> Option<f64> {
+    if samples.len() >= min {
+        return p95(samples);
+    }
+    eprintln!(
+        "{label} 样本不足（{} < {min}）：记 unavailable，不写假数字",
+        samples.len()
+    );
+    None
+}
+
 /// 进程树 RSS（KB）：`ps -axo pid,ppid,rss` 汇总 root_pid 及其全部后代。
 fn process_tree_rss_kb(root_pid: u32) -> u64 {
     let Ok(out) = Command::new("ps").args(["-axo", "pid,ppid,rss"]).output() else {
@@ -1199,7 +1211,7 @@ fn run_gui(root: &Path, args: &[String], opts: &Opts, g: &GuiOpts) -> i32 {
         ),
         "cold_start_input_ms 含 App 在 editor_ready 后 setTimeout(50) 再注入的偏差（input_inject_delay_ms=50）：跨版本口径一致，但不是绝对值".into(),
         "memory_rss_kb = input_accepted 后 0.2s 的进程树 RSS，非稳态；600MB 预算按此口径判".into(),
-        "keystroke_p95_ms = keydown→rAF（输入延迟硬门槛），不是 paint；frame_proxy_p95_ms = keydown→double-rAF（趋势代理，不得冒充 paint）".into(),
+        "keystroke_p95_ms = keydown→rAF（输入延迟硬门槛），不是 paint；frame_proxy_p95_ms = keydown→double-rAF（趋势代理，不得冒充 paint）；两者样本 <20 一律记 unavailable".into(),
         "paint_p95_ms = Event Timing（source=event_timing；durationThreshold=16ms 只上报 ≥16ms，是有下限的趋势值；目标线不判）".into(),
         "驱动：osascript System Events 真实击键（合成事件不产生 Event Timing entry）；需为驱动进程授予辅助功能权限并让应用在前台".into(),
         format!(
@@ -1373,19 +1385,15 @@ fn run_gui(root: &Path, args: &[String], opts: &Opts, g: &GuiOpts) -> i32 {
         }
     }
     const MIN_SAMPLES: usize = 20;
-    let input_p95 = if perf_samples.len() >= MIN_SAMPLES {
-        p95(perf_samples.clone())
-    } else {
-        if !perf_samples.is_empty() || !osa_note.starts_with("osascript=ok") {
-            phase_failed = true;
-        }
-        eprintln!(
-            "输入 P95 样本不足（{} < {MIN_SAMPLES}）：记 unavailable，不写假数字",
-            perf_samples.len()
-        );
-        None
-    };
-    let frame_p95 = p95(frame_samples.clone());
+    let input_p95 = gated_p95(perf_samples.clone(), MIN_SAMPLES, "输入 P95");
+    if input_p95.is_none() && (!perf_samples.is_empty() || !osa_note.starts_with("osascript=ok")) {
+        phase_failed = true;
+    }
+    // frame_proxy 与输入 P95 同源（每次击键一个 double-rAF 样本）：同样按最小样本门控，
+    // 否则只剩个位数样本时会报出一个没有意义的「P95」。
+    let frame_p95 = gated_p95(frame_samples.clone(), MIN_SAMPLES, "frame_proxy");
+    // paint 不门控：Event Timing 的 durationThreshold=16ms 只上报 ≥16ms 的交互，样本天然稀少；
+    // 样本为 0 时仍记 unavailable（不得用 frame_proxy 冒充），样本数随记录给出。
     let paint_p95 = p95(paint_samples.clone());
     items.push(gui_item(
         "gui_input_p95",
@@ -1808,6 +1816,15 @@ mod tests {
         let xs: Vec<f64> = (1..=100).map(|i| i as f64).collect();
         // 旧脚本：vals[int((len-1)*0.95)] = vals[94] = 95
         assert_eq!(p95(xs), Some(95.0));
+    }
+
+    #[test]
+    fn gated_p95_requires_min_samples() {
+        let few: Vec<f64> = (1..=19).map(|i| i as f64).collect();
+        assert_eq!(gated_p95(few, 20, "t"), None);
+        let enough: Vec<f64> = (1..=20).map(|i| i as f64).collect();
+        // 20 个样本：vals[int((20-1)*0.95)] = vals[18] = 19
+        assert_eq!(gated_p95(enough, 20, "t"), Some(19.0));
     }
 
     #[test]
