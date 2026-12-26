@@ -1037,7 +1037,9 @@ fn check_dangling_refs(root: &Path, f: &mut impl FnMut(String)) {
     let debt = util::read(&root.join("docs/debt.md"));
     let decisions = util::read(&root.join("docs/decisions.md"));
     // 债务编号从两张表的**第一列**收集：开放表每行一个编号；已了结锚点按状态分组，
-    // 一组一行、编号用顿号分隔（`- **已修 · vX**：A1、A2`）。两处都只认行首编号，
+    // 一组一行、编号用顿号分隔（`- **已修 · vX**：A1、A2`）。锚点行前缀接受
+    // `- **已修` 与 `- **已了结`（判定不做 / 作废等非「已修」归宿同样是有效锚点，
+    // 否则 roadmap 与源码注释里对它们的引用会被判成悬空）。两处都只认行首编号，
     // 免得把正文里的 `A100 显卡` 之类当成编号。
     let debt_id_re = Regex::new(r"\b(A\d+|B\d+|C\d+|G\d+[a-z]?)\b").unwrap();
     let known_debt: BTreeSet<String> = debt
@@ -1045,7 +1047,7 @@ fn check_dangling_refs(root: &Path, f: &mut impl FnMut(String)) {
         .filter_map(|l| {
             if let Some(rest) = l.strip_prefix('|') {
                 rest.split('|').next().map(|s| s.to_string())
-            } else if l.starts_with("- **已修") {
+            } else if l.starts_with("- **已修") || l.starts_with("- **已了结") {
                 l.split_once('：').map(|(_, ids)| ids.to_string())
             } else {
                 None
@@ -1935,6 +1937,23 @@ mod rule_fixtures {
             &format!("引用了不存在的债务编号 {bogus}"),
         );
         let _ = std::fs::remove_dir_all(&bad);
+    }
+
+    #[test]
+    fn closed_anchor_labels_are_collected() {
+        // 非「已修」归宿的锚点行（判定不做 / 作废）同样是有效编号锚点。
+        let id = format!("A{}", 77);
+        let anchor = format!("- **已了结（判定不做）· v0.13.0**：{id}\n");
+        let ref_line = format!("见 debt {id} 的处置。\n");
+        let root = root_with(&[
+            ("docs/debt.md", anchor.as_str()),
+            ("docs/decisions.md", "## ADR-0001 · 测试\n"),
+            ("docs/other.md", ref_line.as_str()),
+        ]);
+        let mut msgs = Vec::new();
+        check_dangling_refs(&root, &mut |m| msgs.push(m));
+        assert_clean("非已修锚点可解析", &msgs);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // ---- v0.13.0 文档治理判据 D1–D4 的正/负夹具 ----
