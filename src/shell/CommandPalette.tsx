@@ -3,7 +3,7 @@ import type { CommandDescriptor } from "../ipc/bindings/CommandDescriptor";
 import { isSubsequence } from "./fuzzy";
 import { groupCommands, isInternalCommand } from "./commandPaletteModel";
 import { shortcutLabel } from "./shortcutLabel";
-import { isImeComposing } from "../shared/ime";
+import { createImeTracker } from "../shared/ime";
 import { Modal } from "./Modal";
 import styles from "./CommandPalette.module.css";
 
@@ -27,8 +27,8 @@ export function CommandPalette({
   /** 「内部」组默认折叠；有搜索词时自动展开（搜到的命令必须可见）。 */
   const [internalOpen, setInternalOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const composingRef = useRef(false);
-  const compositionEndedAt = useRef(Number.NEGATIVE_INFINITY);
+  /** 组合态守卫与模块级共用同一实现（v0.13.4 / C45：语义只有一份）。 */
+  const ime = useMemo(() => createImeTracker(), []);
 
   // 子序列匹配标题 / ID / 描述；不排序（S4 §4.3）
   const filtered = useMemo(() => {
@@ -72,9 +72,7 @@ export function CommandPalette({
   }, [selectedIndex, navItems.length]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (
-      isImeComposing(event.nativeEvent, composingRef.current, compositionEndedAt.current)
-    ) {
+    if (ime.isComposing(event.nativeEvent)) {
       return;
     }
     switch (event.key) {
@@ -119,13 +117,8 @@ export function CommandPalette({
         placeholder="输入命令…"
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={handleKeyDown}
-        onCompositionStart={() => {
-          composingRef.current = true;
-        }}
-        onCompositionEnd={() => {
-          composingRef.current = false;
-          compositionEndedAt.current = performance.now();
-        }}
+        onCompositionStart={() => ime.onStart()}
+        onCompositionEnd={() => ime.onEnd()}
         aria-label="命令过滤"
         aria-controls="command-palette-list"
         aria-activedescendant={

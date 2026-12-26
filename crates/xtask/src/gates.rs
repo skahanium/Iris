@@ -439,7 +439,7 @@ fn run_step(root: &Path, name: &str, kind: &StepKind, log: &mut Log) -> Status {
     }
 }
 
-fn is_git_tracked(root: &Path, path: &Path) -> bool {
+pub(crate) fn is_git_tracked(root: &Path, path: &Path) -> bool {
     let rel = path.strip_prefix(root).unwrap_or(path);
     let rel = rel.to_string_lossy().replace('\\', "/");
     Command::new("git")
@@ -491,7 +491,7 @@ fn has_dirty_code(root: &Path) -> bool {
     !dirty_code(root).is_empty()
 }
 
-fn git_tree(root: &Path) -> Option<String> {
+pub(crate) fn git_tree(root: &Path) -> Option<String> {
     Command::new("git")
         .arg("-C")
         .arg(root)

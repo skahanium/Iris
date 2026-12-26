@@ -1945,6 +1945,16 @@ export default function App() {
     }
   }, []);
 
+  // 测试钩子专用的回调 ref：启动期间 `openVaultPath` / `selectDoc` 会换身份
+  // （setVault / setCommands 等状态更新重建 useCallback），effect 若把它们列进依赖就会
+  // 重跑，cleanup 把**已经开完库**的第一轮标成 cancelled —— 于是 `vault_opened` /
+  // `doc_opened` / `editor_ready` 一个都不发，GUI 测量装置采不到任何样本
+  // （v0.13.4 M6-9 实测）。改为「只跑一次 + 经 ref 取最新回调」。
+  const hookOpenVaultRef = useRef(openVaultPath);
+  hookOpenVaultRef.current = openVaultPath;
+  const hookSelectDocRef = useRef(selectDoc);
+  hookSelectDocRef.current = selectDoc;
+
   // 测试构建专用：IRIS_TEST_HOOK=1 时自动打开 vault/doc，供 E1 证据脚本使用。
   useEffect(() => {
     let cancelled = false;
@@ -2010,11 +2020,11 @@ export default function App() {
         ready: listenerStatusRef.current.ready,
         errors: listenerStatusRef.current.errors,
       });
-      const ok = await openVaultPath(cfg.vault, false);
+      const ok = await hookOpenVaultRef.current(cfg.vault, false);
       if (!ok || cancelled) return;
       await testMarker("vault_opened");
       if (cfg.doc) {
-        await selectDoc(cfg.doc, true);
+        await hookSelectDocRef.current(cfg.doc, true);
         if (!cancelled) await testMarker("doc_opened");
         // E1：真实验证只读块查询（地址与 ID 两条路径）与索引一致。
         try {
@@ -2177,7 +2187,10 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [openVaultPath, selectDoc]);
+    // 只跑一次：回调经 ref 取最新值（见上方注释）；其余闭包值在挂载时捕获即可
+    // （钩子只在启动阶段用一次）。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 面板打开或切回「大纲」tab 时，用当前选区初始化高亮（此前只在后续选区变化才有值）。
   useEffect(() => {

@@ -296,6 +296,18 @@ fn gfm_inline_constructs_exported() {
 #[test]
 #[cfg(feature = "export-pdf")]
 fn golden_fixture_three_outputs() {
+    // C41（v0.13.4）：只重算文本层基线——从**已入库**的 `.docx` 重算 `.docx.txt`，
+    // 不重新导出、不触碰 `.docx` / `.typst` / `.pdf`，也不需要导出依赖。
+    if std::env::var("IRIS_UPDATE_GOLDEN_TEXT_ONLY").is_ok() {
+        let expected = repo_root().join("tests/golden/m3-export/expected");
+        let text = docx_text_layer(&expected.join("fixture.docx"));
+        fs::write(expected.join("fixture.docx.txt"), text).unwrap();
+        eprintln!(
+            "docx 文本层基线已更新（人工复核后再提交）：{}",
+            expected.display()
+        );
+        return;
+    }
     require_deps();
     let golden = repo_root().join("tests/golden/m3-export");
     let fixture = fs::read_to_string(golden.join("fixture.md")).unwrap();
@@ -459,6 +471,17 @@ fn unzip_entry(docx: &Path, entry: &str) -> String {
 /// docx 文本层两件；**不进** PDF 三件套与 accept 脚本基线（无 mermaid / 图片 / 脚注）。
 #[test]
 fn golden_view_note_two_outputs() {
+    // C41（v0.13.4）：同 `golden_fixture_three_outputs` 的 text-only 重算分支。
+    if std::env::var("IRIS_UPDATE_GOLDEN_TEXT_ONLY").is_ok() {
+        let expected = repo_root().join("tests/golden/m3-export/expected");
+        let text = docx_text_layer(&expected.join("fixture-view.docx"));
+        fs::write(expected.join("fixture-view.docx.txt"), text).unwrap();
+        eprintln!(
+            "视图笔记 docx 文本层基线已更新（人工复核后再提交）：{}",
+            expected.display()
+        );
+        return;
+    }
     require_deps();
     let golden = repo_root().join("tests/golden/m3-export");
     let fixture = fs::read_to_string(golden.join("fixture-view.md")).unwrap();
@@ -546,8 +569,9 @@ fn docx_text_layer(docx: &Path) -> String {
         let xml = unzip_entry(docx, entry);
         for piece in xml.split("</w:p>") {
             let mut s = piece.to_string();
+            // C41（v0.13.4）：`w:br` 改在下面的标签扫描里处理——Pandoc 实际产出
+            // `<w:br />`（带空格），此前只认字面 `<w:br/>`，多行代码块被粘成一行。
             for (a, b) in [
-                ("<w:br/>", "\n"),
                 ("&lt;", "<"),
                 ("&gt;", ">"),
                 ("&amp;", "&"),
@@ -569,6 +593,10 @@ fn docx_text_layer(docx: &Path) -> String {
                         inside = false;
                         if tag.starts_with("w:tab") {
                             plain.push('\t');
+                        }
+                        // `<w:br/>` / `<w:br />` / `<w:br w:type="page"/>` 一律插行。
+                        if tag.starts_with("w:br") {
+                            plain.push('\n');
                         }
                     }
                     _ if inside => tag.push(c),

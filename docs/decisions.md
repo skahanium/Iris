@@ -250,6 +250,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 现行文本：[spec.md](spec.md) §4.1；`scripts/visual-regression`
 - 重估触发：出现可稳定在 CI runner 上复现的 GUI 性能判据（未触发）
 - 状态：接受
+- 修正：M6-9（v0.13.4）起 GUI 测量装置以 `xtask perf --gui` 回归——opt-in、不进发布门、不进 CI、仍无自动门；`perf-gui.sh` / `perf-release-blackbox.sh` / `perf-headless.sh` 等已删载体不恢复。决定本身（不设 GUI 性能自动门、发布前显式人工验收）不变；spec §4.1 的「不再有脚本载体」一句随之订正为「由 `xtask perf --gui` 手动驱动并留档」。
 ### ADR-0058 · M6 立项：十二阶段与依赖
 - 决定：M6 立项为十二阶段，编号 M6-0 至 M6-11。依赖顺序：M6-1 是 M6-2、M6-3、M6-4、M6-5、M6-6、M6-9 的前置；M6-2 是 M6-7 的前置；M6-4 是 M6-5 的前置；M6-6 与 M6-7 是 M6-8 的前置；M6-8 与 v1.0.0 立项是 M6-11 的前置。版本级别：M6-1、M6-2、M6-3 与 M6-7、M6-8 为小版本（spec 实质修订）；M6-4、M6-5、M6-6、M6-9、M6-10 为补丁；M6-11 为大版本（判据含插件 API）。semver 口径：公共命令对插件开放但不承诺兼容，起点仍是首次对外发布（未立项）。不做：官方市场、签名与自动更新、插件 UI 框架、热重载、磁盘契约变更、新增公共命令。M6 收口不构成 v1.0.0 准入。
 - 现行文本：[roadmap.md](roadmap.md) §1.2 与 §1.3；[architecture.md](architecture.md) §4、§7.1 与 §7.2；[m6/README.md](m6/README.md)
