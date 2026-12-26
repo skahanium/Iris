@@ -19,7 +19,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 
 ## 索引
 
-- 编号 0001–0065。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
+- 编号 0001–0068。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
 - **合并**：ADR-0008 → ADR-0006；ADR-0011 → ADR-0007；ADR-0025、ADR-0035 → ADR-0021。
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。
@@ -188,11 +188,13 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 现行文本：[spec.md](spec.md) §2.7.2、§2.8
 - 重估触发：Pandoc 升级改变 `autolink_bare_uris` 边界口径（尤其 CJK 标点）；编辑器 `www.` 呈现与导出口径分叉；frontmatter 严格子集扩展到能覆盖坏 YAML（未触发）
 - 状态：接受
+- 修正（v0.15.0）：`EXPORT_READER` 换代——不再开启 `+autolink_bare_uris`（全部裸自动链接由过滤器按 IR 的 `autolink` span 窄重写）、启用 `+hard_line_breaks`；其余（frontmatter 透传、跳过整块替换 span、I12 与双侧坐标口径）不变（[ADR-0067](decisions.md)）。
 ### ADR-0045 · 块分隔的呈现：保留空行、渲染折叠（拒绝 Enter 单换行）
 - 决定：块分隔保留 `\n\n`，渲染视图把顶层块间第一个空行折叠为零高；光标 / 选区进入、源码模式与 `preserveRaw` 时展开。空行可无限叠加，其余空行逐行可见。
 - 现行文本：[spec.md](spec.md) §3.5「块分隔」
 - 重估触发：用户要求导出保留段内手动断行；出现依赖空行可见 / 可点击的工作流；真机或视觉回归发现折叠造成光标 / 滚动异常（未触发）
 - 状态：已兑现
+- 修正（v0.15.0）：非空选区跨越折叠空行时不再展开（保持零高）；仅折叠光标意外落入该行、源码模式或 `preserveRaw` 展开。其余（保留 `\n\n`、首空行折叠、空行可叠加）不变（[ADR-0066](decisions.md)）。
 ### ADR-0046 · 开发环境钉版本 + AppleDouble 口径收口
 - 决定：开发环境钉版本：`.nvmrc`（Node 26）、`.npmrc` 的 `engine-strict=true`、`package.json` 的 `packageManager: pnpm@12.26.0`，CI 读 `.nvmrc`。AppleDouble 防线：`.gitignore` 补 `._*` 与 `__MACOSX/`，`reconcile_prefix` 复用 `is_ignored_file_name`。
 - 现行文本：[AGENTS.md](../AGENTS.md) 技术约定；[spec.md](spec.md) §2.2
@@ -203,6 +205,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 现行文本：[spec.md](spec.md) §2.7.2 I11；[architecture.md](architecture.md) §7.2 R7
 - 重估触发：TS IR 与 Rust 无法在语料上对齐；视觉回归无法解释；需要第二解析入口（未触发）
 - 状态：接受
+- 修正（v0.15.0）：R7 在解析入口之外增加消费面断言——除 `editor/ir.ts` 与 `editor/editorModel.ts` 外生产代码不得访问 `.tree`；I11 的现行口径见 spec §2.7.2「呈现只读」（[ADR-0068](decisions.md)）。
 ### ADR-0049 · 长任务执行与索引锁边界
 - 决定：执行策略归 `CommandDescriptor`（`long_running`），`ipc.rs` 只按元数据分派；长任务不得进入 `&mut Session` 路径，改吃 `parts` 锁外执行；`rebuild` 按批释放 index 锁；`open_vault` 的索引对账移出 session 锁；写路径逐步改 parts。不拆 Session、不引连接池；S11 的完整异步 API + 超时 + 取消仍不承诺，`cancelable` 保持 false。
 - 修正（v0.13.3 M6-7，只追加）：长任务的预算超时、取消令牌与 `runId` 已交付，六条长任务命令（`export.docx` / `export.pdf` / `export.typst` / `index.rebuild` / `index.verify` / `app.openVault`）`cancelable: true`；上段末句「超时 + 取消仍不承诺，`cancelable` 保持 false」不再有效。仍有效的是锁边界、`long_running` 分派与 `parts` 锁外执行；未兑现的是内核签名 async 化（留 M6-8）。
@@ -295,4 +298,19 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 常驻断言留档（m6/README §7 删除后的唯一留档，合计 5 条）：① M6-1 解析次数 1 条——`crates/iris-core/tests/export_single_parse.rs::open_save_export_parse_source_once`（open / save / export 对同一源文档各解析不超过 1 次）；②③ M6-6 接缝 2 条——`crates/iris-core/src/commands.rs::plugin_capability_gate_is_checked_before_any_effect`（未授权 / 非公共 / 未登记 / 未启用一律在副作用前拒绝，授权写入带 `Actor::Plugin` 过闸门）与 `zero_plugin_host_flow_remains_complete`（零插件下宿主完整流程不依赖插件策略）；外壳侧对应 `fenceRenderers.test.ts` 的「未获批能力或未启用时不进入注册表」与「零插件贡献时宿主加载器仍只准入两个内建项」；理由是 S4 默认拒绝与 S12 零插件可用的可执行形式；④⑤ M6-7 取消点 2 条——`crates/iris-core/src/session.rs::long_tasks_time_out_before_commit_without_side_effects` 与 `long_tasks_cancel_before_commit_without_side_effects`；理由是 spec §3.2「提交点前被抢占终态不得留下副作用」在四条长任务（`index.rebuild` / `index.verify` / `export.*` / `app.openVault`）上的可执行形式。其余（分类表完备性、写契约不被绕过、配置状态、命名空间与来源）属普通单元测试，不占预算。
 - 归档注记：`0915884` 的 `docs/m6/README.md` 进度段未随 M6-11 完成与 ADR-0064 更新（仍写「M6-11 进行中」与「待 v1.0.0 立项」）；以本 ADR、[roadmap.md](roadmap.md) §1.3 与 [ADR-0064](decisions.md) 为准。该文件已按维护规则 8 删除，不在 HEAD。
 - 重估触发：M7 或下一阶段立项（须另立 ADR）；发布门槛立项（ADR-0053）；已冻结插件 API 出现破坏性变更需求（转 ADR-0064 的大版本路径）
+- 状态：接受
+### ADR-0066 · v0.15.0 Markdown 语法与排版体系系统整治：换行、块分隔、选区与交互
+- 决定：v0.15.0（小版本）系统整治 Markdown 语法与排版体系，不背历史债务、以产品素质与长期质量为判据。产品拍板四项：①段内单换行（`soft_break`）在编辑器与导出产物中都保留为真实换行（导出 reader 启用 `+hard_line_breaks`，不合并为空格）；②`Enter` 写块分隔、`Shift+Enter` 写段内换行，新增显式可撤销命令 `editor.normalizeParagraphs`（只把顶层普通段落内的软换行转为空行）；③顶层规范块分隔空行在非空选区跨过时保持零高不展开（仅折叠光标落入、源码模式、`preserveRaw` 展开）；④富文本转 Markdown 与图片落盘 `assets/` 的粘贴、任务列表复选框点击切换一并纳入本次交付。同时统一全块级块底距 0.75em、空行仅认 ASCII 空格与制表符、块首 Backspace 逐空行删除并保护全角空格正文、范围拖选不展开沿途标记与不撤回列表标记列。
+- 现行文本：[spec.md](spec.md) §2.7.1、§3.1、§3.5；[commands.md](commands.md) `editor.normalizeParagraphs`、`doc.saveAsset` 与宿主 UI 行为；[design/README.md](design/README.md)「已定决策」；[manual.md](manual.md) §3.1
+- 重估触发：真实使用中发现跨选 / 换行体验回退；用户要求调整块分隔视觉或导出段内换行口径；性能硬门槛回归（未触发）
+- 状态：接受
+### ADR-0067 · Markdown 解析、导出与检索的中文一致性
+- 决定：以 IR 为唯一语义来源统一前端、内核、检索与导出：独占段落的自动链接永不判为 embed；裸链接在空白、CJK 字符与中文全角标点处终止（Rust comrak 后处理与前端 Lezer 同表）；EXPORT_READER 换代——移除 +autolink_bare_uris、启用 +hard_line_breaks，全部裸自动链接由过滤器按 IR 的 autolink span 窄重写，列表打断按 IR 块边界在过滤器中校正；FTS 入库与查询统一 CJK 软换行 / 空白归一化，块快照按 CJK 感知拼接；单波浪线只认 ~~x~~、block_id 的 inline / trailer 放置如实入 IR、frontmatter 按 body_offset 切分后解析、引用内表格对齐按容器前缀校正、未引用脚注与列表内 Setext 两侧对齐。
+- 现行文本：[spec.md](spec.md) §2.4、§2.7.1、§2.7.2、§2.8、§4.2
+- 重估触发：Pandoc 升级改变 hard_line_breaks 或列表打断语义；CJK 裸链边界与用户预期冲突；检索归一化造成误命中（未触发）
+- 状态：接受
+### ADR-0068 · 编辑器 IR 单轨化、I11 消费面与语料门禁升级
+- 决定：I10 口径澄清：语法注册表是构造集合、三形态、写盘策略与语料的唯一来源，内核与编辑器两套识别实现都以同一份共享语料对拍出同一 IR（不再声称两侧共用同一份识别代码）。编辑器语法模型单轨化：IR 增加结构投影（块边界、容器前缀、列表层级、围栏开闭行、表格对齐、链接 span 等），typography / markerHide / listIndent / linkDisplay / blockScan 退出直接读取 Lezer 树并只消费 IR；R7 门禁由「只锁解析入口」升级为「除 editor/ir.ts 与 editor/editorModel.ts 外禁止访问 .tree」；补齐中文与边界共享语料（至少 30 条）并把 diagnostics 纳入双侧对拍；导出门禁增加 filter → Pandoc 3.14 → Typst/docx 实际产物断言；恢复可执行的 allowlist 机制或明文清理其承诺。
+- 现行文本：[spec.md](spec.md) §1（I10–I14）、§2.7.2（呈现只读、双侧一致）、§2.8；[architecture.md](architecture.md) §7.2 R7
+- 重估触发：IR 结构投影重建 3 万字 P95 > 8ms 或输入延迟硬门槛回归；装饰层迁移无法消解现有断言；需要引入第二解析入口（未触发）
 - 状态：接受
