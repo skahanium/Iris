@@ -277,7 +277,7 @@ sequenceDiagram
   - 内核：语料 golden tests（输入 → 期望块/链接/属性 JSON）、索引重建一致性、kill -9 写入恢复、property-based 的文件事件乱序。
   - 外壳：Playwright 冒烟（打开/编辑/保存/引用/视图）+ 关键界面截图基线。
   - 导出：固定文档 → docx/pdf 快照对比（人工抽检 + 文本层 diff）。
-- **性能**：`xtask perf`（2k）/ `xtask scale`（20k）跑 `crates/iris-core/benches/` 与 `#[ignore]` 预算测试；回归 >10% 阻断。
+- **性能**：`xtask perf`（2k）/ `xtask scale`（20k）跑 `crates/iris-core/benches/` 与 `#[ignore]` 预算测试，断言的是预算阈值本身；`--out` 留档、`--compare` 机械对拍（verdict 段零 diff，数值漂移只记录 `drift_over_10pct`、不判失败）。硬门槛回归 >10% 目前靠人工对比证据，无自动阻断（[debt.md](debt.md) G27）；GUI 三项与帧预算由 `xtask perf --gui` 手动驱动（opt-in，不进发布门、不进 CI，见 [spec.md](spec.md) §4.1）。
 - **构建**：GitHub Actions；**当前只有 `macos-latest`（arm64）单矩阵**（`ci.yml` 三 job：commit / behavior / heavy），windows-latest x64 矩阵随 Windows 真机验收加入（未立项）；Linux 不承诺。
 - **门禁输出**：`xtask gates --tier behavior` 把原始输出写到 `target/iris-evidence/behavior-<tree>.txt`（gitignore，不入库）；合入前用 `xtask verify-merge` 校验当前 tree 的证据为全绿。
 - **签名**：macOS 签名与公证；Windows 暂不签名，安装说明标注 SmartScreen 提示。

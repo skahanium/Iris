@@ -514,7 +514,7 @@ columns: [title, authors, year, rating, status]
 | 吞吐类（基准机实测） | 视图查询 | 2k 笔记 vault 单次 `view_query` p95 < 50ms（硬门槛）；20k 记录线 p95 < 200ms。无 `limit` 子句时服务端行数上限 5000，超出置 `truncated=true` |
 | 规模 | vault | 2 万篇 / 500MB |
 | 资源 | 常驻内存（2k 笔记） | < 600MB |
-| 资源 | `.iris/` 索引体积 | **按语料形状分档**：**≥ 10 KB/篇（长文库）< ×3.0** · **1–10 KB/篇（常规笔记库）< ×3.5** · **< 1 KB/篇（碎片 / 卡片库）< ×6.5**。**口径**：主库逻辑字节，**不含 WAL**；文本与索引均按文件逻辑字节求和，不得把 `du` 的分配块体积当作文本体积。**驱动项是「字节 / 篇」**（每篇的 `documents` / `properties` / `links` / `note_ref_links` 固定开销摊在多短的文档上），**不是链接密度**（`xtask gen-vault` 的 sparse / dense 两档实测相差不到 0.05）。**小库不适用 ratio**：固定开销（schema + FTS5 表）约 300KB，库小于约 1MB 文本时它主导，小库改看绝对体积。**WAL 不计入**：瞬态，自动检查点搬回主库后即无用，`rebuild` 末尾 `wal_checkpoint(TRUNCATE)`。残余：保存路径不截断 WAL，`benches/m0` 语料连续保存后 `.iris/` 合计可达主库的 2.2 倍（见 [debt.md](debt.md)） |
+| 资源 | `.iris/` 索引体积 | **按语料形状分档**：**≥ 10 KB/篇（长文库）< ×3.0** · **1–10 KB/篇（常规笔记库）< ×3.5** · **< 1 KB/篇（碎片 / 卡片库）< ×6.5**。**口径**：主库逻辑字节，**不含 WAL**；文本与索引均按文件逻辑字节求和，不得把 `du` 的分配块体积当作文本体积。**驱动项是「字节 / 篇」**（每篇的 `documents` / `properties` / `links` / `note_ref_links` 固定开销摊在多短的文档上），**不是链接密度**（`xtask gen-vault` 的 sparse / dense 两档实测相差不到 0.05）。**小库不适用 ratio**：固定开销（schema + FTS5 表）约 300KB，库小于约 1MB 文本时它主导，小库改看绝对体积。**WAL 不计入**：瞬态，自动检查点搬回主库后即无用，`rebuild` 末尾 `wal_checkpoint(TRUNCATE)`。残余：保存路径不截断 WAL，`benches/m0` 语料连续保存后 `.iris/` 合计可达主库的 2.2 倍（见 [debt.md](debt.md) C49） |
 | 结构 | 单文档解析次数 | 一次 open、save、export 对同一文档解析原文不超过 1 次（`parse_stats().parse_doc_calls` 增量）。反例：同一次导出对同一源文档解析两次 |
 
 ### 4.2 目标线（记录趋势，不判缺陷、不阻断发布）
@@ -535,12 +535,12 @@ columns: [title, authors, year, rating, status]
   - **搜索（FTS）**：全文索引按块一行（块文本，与原文同源）；文档标题走 `documents.title` 单独匹配、不重复入 FTS。frontmatter 不入索引；Markdown 语法标记（fence / `$$` / ATX / 列表 / 引用前缀等）**不产生检索命中**——候选可含原文标记，命中判定与 snippet 一律以剥离标记后的纯文本为准，代码内容可检索。短查询（1–2 个 Unicode 标量）走 `LIKE` 回退并在结果标 `short_query`，不冒充 FTS 达标。匹配按 ASCII 大小写不敏感（与 SQLite `lower()` / `LIKE` 同口径），Unicode 等价形不折叠；结果数上限 50。
   - **视图查询**：从 `view_query` 进入到返回（含行集装配、谓词求值、排序与序列化），不含索引首次构建；`limit: 200` 与无 `limit` 两种形态分别记录，后者受 5000 行服务端上限约束。测量入口为 `xtask scale`（release，`view_perf.rs` 断言阈值即预算本身）。
   - **保存**：含 hub-note 形态（1000 条入链）。保存路径按入链数线性放大（重解析每一条指向被编辑文档的入链），语料须覆盖该形态。
-- 回归规则：**硬门槛项**回归 >10% 阻断发布并使夜间检查红；**目标线项**只记录趋势，不阻断。
+- 回归规则：**硬门槛项**回归 >10% 由人工对比证据判定——`xtask perf --out` 留档、`--compare` 机械对拍（verdict 段必须零 diff，数值漂移只记录并标 `drift_over_10pct`、**不判失败**）；**目标线项**只记录趋势，不阻断。自动阻断（基线比对）尚无实现，见 [debt.md](debt.md) G27；是否转为自动阻断须另立 ADR。
 - **执行门禁**（[ADR-0054](decisions.md)）：
-  - **behavior 层**（`cargo run -p xtask -- gates --tier behavior`）：`xtask perf` 跑 `cargo bench --bench m0`（`save_30k` / `save_id_2k` / `save_hub_1000_inbound` 三个 p95 断言）+ 2k `view_perf` 五项 + `search_2k_p95_budget` + `parse_perf` + 崩溃注入（`crash_recovery`）+ macOS 磁盘满（`disk_full`）+ blockIds 800 块墙钟。release、单线程。
+  - **behavior 层**（`cargo run -p xtask -- gates --tier behavior`）：`xtask perf` 跑 `cargo bench --bench m0`（`save_30k` / `save_id_2k` / `save_hub_1000_inbound` 三个 p95 断言）+ 2k `view_perf` 五项 + `search_2k_p95_budget` + `parse_perf` + 崩溃注入（`crash_recovery`）+ macOS 磁盘满（`disk_full`）。release、单线程；blockIds 800 块的**计数**断言已并入默认 `pnpm test`（v0.12.18，debt G23），不在 perf 重复跑。
   - **heavy**（`cargo run -p xtask -- scale`，CI 的 heavy job / 手动）：20k 三项 + `scale_20k_docs_500mb_budget`（20k/500MB + `.iris/` < 文本 ×3）。
   - **发布门外人工验收**：GUI 性能（冷启动 / 内存 / 输入 P95）与帧预算（`paint_p95_ms`）由 `xtask perf --gui` 手动驱动并留档——opt-in、**不进发布门、不进 CI、仍无自动门**（[ADR-0057](decisions.md)）；`perf-probe` 特性仍只供该显式构建使用，发布构建不得带。
-  - **release 口径**：`xtask perf` 显式传 `--release`；`perf-probe` 特性（`ipc.rs::test_hook_enabled` 在 `cfg!(debug_assertions) || cfg!(feature = "perf-probe")` 时放行；**默认 release 构建仍零钩子**）只供手动 GUI 验收。
+  - **release 口径**：`xtask perf` 内部一律以 release 跑（给 `cargo test` / `cargo bench` 传 `--release`），**`xtask perf` 自身不接受 `--release` 参数**（未知参数 fail-closed，exit 2）；`perf-probe` 特性（`ipc.rs::test_hook_enabled` 在 `cfg!(debug_assertions) || cfg!(feature = "perf-probe")` 时放行；**默认 release 构建仍零钩子**）只供手动 GUI 验收。
 - 默认运行只记录观察值，不冒充达标。
 
 ## 5. 兼容性与迁移
