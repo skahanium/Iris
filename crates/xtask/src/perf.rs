@@ -1133,7 +1133,8 @@ fn run_gui(root: &Path, args: &[String], opts: &Opts, g: &GuiOpts) -> i32 {
         (&cold, vec!["--notes", "2000"]),
         (&perf_vault, vec!["--notes", "12", "--long", "1"]),
     ] {
-        let mut a: Vec<String> = vec![dir.to_string_lossy().to_string()];
+        // xtask 的首参必须是子命令名；`gen-vault` 的位置参数（输出目录）随后给出。
+        let mut a: Vec<String> = vec!["gen-vault".into(), dir.to_string_lossy().to_string()];
         a.extend(extra.iter().map(|s| s.to_string()));
         a.push("--links".into());
         a.push(g.links.clone());
@@ -1220,6 +1221,7 @@ fn run_gui(root: &Path, args: &[String], opts: &Opts, g: &GuiOpts) -> i32 {
     let cold_markers = cold_ev.join("markers.jsonl");
     let mut cold_detail = String::new();
     let mut cold_ms: Option<f64> = None;
+    let mut cold_accepted = false;
     let mut rss_kb: u64 = 0;
     match spawn_app(
         &app,
@@ -1242,6 +1244,7 @@ fn run_gui(root: &Path, args: &[String], opts: &Opts, g: &GuiOpts) -> i32 {
             std::thread::sleep(Duration::from_millis(200));
             rss_kb = process_tree_rss_kb(pid);
             drop(guard);
+            cold_accepted = accepted && cold_ms.is_some();
             cold_detail = format!("editor_ready={ready} input_accepted={accepted} pid={pid}");
             if !accepted || cold_ms.is_none() {
                 phase_failed = true;
@@ -1275,9 +1278,21 @@ fn run_gui(root: &Path, args: &[String], opts: &Opts, g: &GuiOpts) -> i32 {
         "gui_memory_rss",
         Tier::Hard,
         "常驻内存 <600MB（input_accepted 后 0.2s 进程树 RSS，非稳态）",
-        judged(g.strict, Some(rss_kb as f64), 600.0 * 1024.0),
-        vec![("memory_rss_kb".to_string(), format!("{rss_kb}KB"))],
-        cold_detail,
+        // 采样点以「已可输入」为前提：冷启动阶段没到 input_accepted 时不报预算口径的数字。
+        judged(
+            g.strict,
+            cold_accepted.then_some(rss_kb as f64),
+            600.0 * 1024.0,
+        ),
+        vec![(
+            "memory_rss_kb".to_string(),
+            if cold_accepted {
+                format!("{rss_kb}KB")
+            } else {
+                "unavailable".to_string()
+            },
+        )],
+        format!("{cold_detail}（采样时 rss_kb={rss_kb}，未到 input_accepted 时不计入预算口径）"),
         String::new(),
     ));
 
