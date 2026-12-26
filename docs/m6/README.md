@@ -65,7 +65,7 @@ review_when: M6 整体收口时（各阶段与子阶段验收通过并写入结�
 | M6-8F | 网络与 secure-storage 网关（已完成） | `branch-v0.13.3` | plugins.md §1 `networkAllow` / §3 方法面与网关错误码 / §9、spec-history v0.52、ADR-0062 | — | M6-8E | 已收口删除 | 3（已用） |
 | M6-8G | 声明式 UI 与事件（已完成） | `branch-v0.13.3` | plugins.md §1 声明字段 / §6 渲染树、调用面与事件 / §7 `iris.on` / §10、commands.md 只读 IPC（`plugin_render` / `plugin_slot_activate` / `plugin_admission` 扩声明）、spec-history v0.52 | — | M6-8F | 已收口删除 | 3（已用） |
 | M6-8H | 设置页、安全模式、端到端验收与收口（已完成） | `branch-v0.13.3` | 不变（08a 已落）；收口记录：README §3/§8、roadmap §1.3 | — | M6-8G | 已收口删除 | 3（已用） |
-| M6-9 | 性能与规模测量（已完成） | `branch-v0.13.4` · 补丁 | 不变（spec §4.1 载体事实一句订正，预算与口径不变） | G0、G25、C41、C45 | M6-1 | 已收口删除 | 5（实耗 9） |
+| M6-9 | 性能与规模测量（已完成） | `branch-v0.13.4` · 补丁 | 不变（spec §4.1 载体事实一句订正，预算与口径不变） | G0、G25、G26、C41、C45 | M6-1 | 已收口删除 | 5（实耗 9） |
 | M6-10 | 产品化补齐 | `branch-v0.13.5` · 补丁 | 不变 | C47、G13 | — | `10-product.md` | 6 |
 | M6-11 | SDK 与插件 API 冻结 | 大版本（绑 v1.0.0 立项） | 破坏性（插件 API） | — | M6-8H、v1.0.0 立项 | `11-sdk.md` | — |
 
