@@ -6,7 +6,7 @@
 
 - 状态：版本与阶段状态见 [docs/roadmap.md §1.3](docs/roadmap.md)；spec v0.52。
 - 文档入口：[docs/README.md](docs/README.md)
-- 当前阶段入口：当前里程碑 M6（已立项），M6-0 至 M6-10 已完成，M6-11 进行中（`branch-v0.14.0`）；版本与分支状态见 [docs/roadmap.md §1.3](docs/roadmap.md)。
+- 当前阶段：M6 已收口（v0.14.0，[ADR-0065](docs/decisions.md)），无活跃里程碑；插件 API 自 v0.14.0 起冻结（[plugins.md](docs/plugins.md) §11）；版本与分支状态见 [docs/roadmap.md §1.3](docs/roadmap.md)。
 - 协作须知：[AGENTS.md](AGENTS.md)
 
 ## 是什么
