@@ -7,7 +7,7 @@ review_when: 用户可见能力、安装方式或导出流程变更时
 # 用户手册
 
 本文回答：怎么安装、怎么打开 vault、怎么写作、怎么用视图、怎么导出、常见问题。
-本文不回答：契约条款（见 [spec.md](spec.md)）；平台承诺与验收（见 [platforms.md](platforms.md)）；决策与债项（见 [decisions.md](decisions.md)、[debt.md](debt.md)）。
+本文不回答：契约条款（见 [spec.md](spec.md)）；平台承诺与验收（见 [platforms.md](platforms.md)）；迁移（见 [migration.md](migration.md)）；决策与债项（见 [decisions.md](decisions.md)、[debt.md](debt.md)）。
 
 本手册只写当前已兑现的能力。未兑现或已延后的项，在「常见问题」里写明现状与去处。
 

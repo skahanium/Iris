@@ -28,6 +28,7 @@ review_when: 文档增删、分类或维护规则变更时
 | [glossary.md](glossary.md) | contract | 术语的唯一解释 | 实现细节（spec） |
 | [design/README.md](design/README.md) | contract | 「砚」设计资产与视觉回归的当前口径 | 视觉契约条款（spec §3.5） |
 | [manual.md](manual.md) | contract | 怎么安装、打开 vault、写作、用视图、导出、常见问题 | 契约条款（spec）；平台承诺与验收（platforms）；决策与债项（decisions / debt） |
+| [migration.md](migration.md) | contract | 怎么把 Obsidian vault 迁到 Iris、注意事项与自查 | 契约条款（spec §5）；怎么用 Iris（manual）；平台承诺（platforms） |
 | [writing.md](writing.md) | contract | 文档分类、frontmatter 与写作规范 | 文档清单（本文件） |
 | [m6/](m6/README.md) | transient | M6 阶段规划（含 M6-7、M6-8 子阶段）与施工文档 | 契约条款（spec / architecture / commands）；债项判定（debt） |
 
