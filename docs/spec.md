@@ -539,7 +539,7 @@ columns: [title, authors, year, rating, status]
 - **执行门禁**（[ADR-0054](decisions.md)）：
   - **behavior 层**（`cargo run -p xtask -- gates --tier behavior`）：`xtask perf` 跑 `cargo bench --bench m0`（`save_30k` / `save_id_2k` / `save_hub_1000_inbound` 三个 p95 断言）+ 2k `view_perf` 五项 + `search_2k_p95_budget` + `parse_perf` + 崩溃注入（`crash_recovery`）+ macOS 磁盘满（`disk_full`）+ blockIds 800 块墙钟。release、单线程。
   - **heavy**（`cargo run -p xtask -- scale`，CI 的 heavy job / 手动）：20k 三项 + `scale_20k_docs_500mb_budget`（20k/500MB + `.iris/` < 文本 ×3）。
-  - **发布门外人工验收**：GUI 性能（冷启动 / 内存 / 输入 P95）与 E1 证据不再有脚本载体（[ADR-0057](decisions.md)）；`perf-probe` 特性仍可供显式构建使用。
+  - **发布门外人工验收**：GUI 性能（冷启动 / 内存 / 输入 P95）与帧预算（`paint_p95_ms`）由 `xtask perf --gui` 手动驱动并留档——opt-in、**不进发布门、不进 CI、仍无自动门**（[ADR-0057](decisions.md)）；`perf-probe` 特性仍只供该显式构建使用，发布构建不得带。
   - **release 口径**：`xtask perf` 显式传 `--release`；`perf-probe` 特性（`ipc.rs::test_hook_enabled` 在 `cfg!(debug_assertions) || cfg!(feature = "perf-probe")` 时放行；**默认 release 构建仍零钩子**）只供手动 GUI 验收。
 - 默认运行只记录观察值，不冒充达标。
 
