@@ -83,7 +83,7 @@ review_when: 术语增删改时
 | 权限清单 | 插件在 manifest 中声明的能力集合（`fs-read`、`fs-write`、`network`、`ui:slot`、`editor:decorate`、`secure-storage`）；默认拒绝 |
 | manifest | 插件的声明文件：身份、版本、`apiVersion`、权限清单与入口 |
 | apiVersion | 插件声明的宿主 API 版本；宿主按它拒绝不兼容的插件 |
-| SDK | 插件唯一可导入的公共 API 面：宿主注入的全局 `iris` 对象（`pluginId` / `call` / `on`）+ entry 导出（`activate` / `deactivate` / `invoke`）+ 插件目录内相对 import；M6-11 / v0.14.0 冻结（[plugins.md](plugins.md) 冻结清单） |
+| SDK | 插件的唯一宿主面：宿主注入的全局 `iris` 对象（`pluginId` / `call` / `on`）+ entry 导出（`activate` / `deactivate` / `invoke`）+ 插件目录内相对 import；M6-11 / v0.14.0 冻结（[plugins.md](plugins.md) §11 冻结清单） |
 | 安全模式 | 禁用全部插件启动的运行模式；零插件可完整运行（architecture §7.1 S12） |
 | 解析次数 | 一次 open、save、export 对同一文档解析原文的次数；上限 1（M6-1 约束） |
 | coord | 持有 `Session` 锁与 index handle 的内核模块；领域函数签名不出现锁类型（M6-2） |
