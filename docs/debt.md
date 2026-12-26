@@ -39,7 +39,7 @@ review_when: 债务条目新增、闭合或判定时
 | B45 | `docs/platforms.md` §4 承诺的「字体加载失败时在状态栏提示」零实现 | `src/shell/bundledFonts.ts` 只 `console.warn`；`src/` 与 `crates/` 无字体回退的状态栏文案 | **延后（v0.12.20 B7c 复核）**：理由——补状态栏提示属新增用户可见能力面，需小版本；代价/收益——字体失败仅控制台告警，换取不越补丁契约面；可观测触发——字体加载失败反馈成为用户问题或状态栏入口设计落定；复核点——下一功能批次 |
 | B50 | **散文状态行与 tag 事实的漂移无门禁**：规则 27 只覆盖 roadmap §1.3 的分支名列（`xtask doc-check` 规则 27 只覆盖 roadmap §1.3 的分支名列），`docs/README.md` / 根 `README.md` / 当前里程碑 README 的散文状态行不在检查面 | 本轮实测漂移（行号为订正前）：`docs/README.md:25-26`（已交付只到 v0.12.13、M5.5 区间写 –v0.12.14）、`docs/m5/README.md:3/35/36`（状态行仍写「v0.12.16 进行中」、已交付只到 v0.12.13、退役义务重编入 `8/9/13`）、`docs/m5/plan.md:1/42`（标题 –v0.12.16、B7 证据列写 `v0.12.16/result.md`）、`docs/m5/hardening.md:14`（范围末尾写 v0.12.16）、根 `README.md:7`（已交付只到 v0.12.13）；`docs/m5/**` 已按规则 8 删除，检出：`git show 1c5224b^:docs/m5/<path>` | **接受残余（v0.12.20 B7c 复核）**：上述漂移已订正；机械断言不做——理由：散文解析脆弱、误报风险高于收益；代价/收益：接受散文状态行仍可能漂移，换取不引入脆弱正则；可观测触发：再次出现同类漂移并造成评审误判；复核点——下一阶段收口复核 |
 
-## C 类 · 结构型（开放 21 项）
+## C 类 · 结构型（开放 22 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -65,6 +65,7 @@ review_when: 债务条目新增、闭合或判定时
 | C47 | **产品化缺口**：用户手册、迁移指南、issue 模板、发布流程、签名与公证、项目许可决定均未做（`LICENSE` 仍是 All rights reserved） | `LICENSE:3`；[roadmap.md](roadmap.md) §2 必要条件 | 登记（M6 方向：产品化）；发布门槛未立项（[ADR-0053](decisions.md)）；M6-10 补齐（[ADR-0058](decisions.md)）：手册、迁移指南、issue 模板、发布流程、许可决定；M6 已立项（ADR-0058） |
 | C48 | **GFM 边角无外部看守**：Math 容器 / 跨行边界、tagfilter、单波浪线删除线、实体判据、容器内表格仍分叉（A39–A41、A77–A81） | A39–A41 见本表 A 类；A77–A81 已判定不做（见文末锚点）与 spec §2.7.1「已知差异」；[roadmap.md](roadmap.md) §1.2 | 登记（M6 方向：GFM 符合度）；先补语料再动实现；M6-3 收口（[ADR-0058](decisions.md)）：先补语料再动实现；M6 已立项（ADR-0058）；M6-3 收口（已知差异进 spec §2.7.1） |
 | C49 | **保存路径不截断 WAL**：连续保存后 `.iris/` 合计可达主库的 2.2 倍（`benches/m0` 语料实测）；spec §4.1 的索引体积口径不含 WAL，故不计入 ratio 预算 | `crates/iris-core/src/write.rs::write_doc`（保存路径无检查点）；`crates/iris-core/src/index/mod.rs:679`（`rebuild` 末尾 `wal_checkpoint(TRUNCATE)`）；`crates/iris-core/benches/m0.rs` 语料；[spec.md](spec.md) §4.1「`.iris/` 索引体积」 | **接受（登记，2026-12-26）**：理由——WAL 是瞬态，`rebuild` 末尾 `wal_checkpoint(TRUNCATE)` 会搬回主库；代价/收益——连续保存期间磁盘占用可短暂达主库 2.2 倍，换取保存路径不额外做检查点；可观测触发——大库连续保存出现磁盘压力反馈，或 ratio 口径改为含 WAL；复核点——下一次索引体积口径复核 |
+| C50 | **随包第三方许可文本未纳入 `export-deps` 校验或复制**：`xtask export-deps` 只校验 zip / 可执行文件的 sha256 与 `pandoc --version` 首行，**不校验也不复制** OFL-1.1（Noto Sans SC / Noto Serif SC）与 GPL-2.0（Pandoc）的许可文本；安装包可能缺少分发所要求的许可全文 | `crates/xtask/src/export_deps.rs`；[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) §1「打包义务」；`src-tauri/tauri.conf.json` 的 `bundle.resources` | **登记**：现状——本地构建与开发模式不对外分发，义务尚未到期；处置——任何对外发布前扩展 `export-deps`（校验 + 复制到 `deps/` 并随 `bundle.resources` 入包）或在打包脚本显式复制，二者选一并写进 [release-process.md](release-process.md) §7；可观测触发——发布门槛立项（ADR-0053）、首次对外分发 dmg；复核点——下一次 `export-deps` 或打包流程改动 |
 
 ## 门禁覆盖盲区（开放 7 项）
 

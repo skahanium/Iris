@@ -19,7 +19,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 
 ## 索引
 
-- 编号 0001–0062。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
+- 编号 0001–0063。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
 - **合并**：ADR-0008 → ADR-0006；ADR-0011 → ADR-0007；ADR-0025、ADR-0035 → ADR-0021。
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。
@@ -276,4 +276,9 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 决定：network 网关落 `iris-plugin-host` 的 `net` 模块（`iris-core` 零网络铁律与 R5 禁 `std::net` / `hyper`，故**不**与文件网关同在 `iris-core`；`iris-plugin-host` 不依赖 `iris-core`，准入身份与域名白名单由宿主以 `NetContext` 传入，能力与白名单都不得由插件或请求参数伪造）；secure-storage 网关落 `src-tauri`（OS keychain 集成在宿主侧，R5 不禁 keychain）。方法面固定为 `net.fetch` 与 `secrets.get|set|delete|list`——**不是公共命令、不进命令注册表**，由 `KernelHostApi` 在查注册表前按方法名分支，未知方法仍 `INVALID_COMMAND`；每次调用现场准入并按方法要求 `network` / `secure-storage`，缺能力在 URL / 键校验与 IO 之前拒绝。manifest 新增 `networkAllow`（精确域名上限：非空但未声明 `network` 权限即整插件拒绝；声明 `network` 而白名单为空则无任何可访问域名）。network 的可执行口径（仅 https 与 443、仅 HTTP/1.1、不读环境代理、无压缩、无 cookie jar、证书按 OS 信任库且不提供跳过开关、DNS 一次解析全量校验并把已校验地址钉住给连接、重定向跟随并逐跳复检 ≤5 跳、地址策略与各项上限）与 secure-storage 口径（值只存 OS keychain、service `iris.vault.<vault 身份>` + account `<pluginId>/<key>`、无文件回退、宿主 app data 只存**键名索引**且不含值、停用不清密钥、`purge_plugin` / `purge_vault` 只删自己的条目、`secrets.*` 不要求 vault 可写）写入契约；新增网关错误码（`NETWORK_DENIED` + `details.reason`、`NETWORK_TIMEOUT`、`NETWORK_TOO_LARGE`、`NETWORK_ERROR`、`RATE_LIMITED`、`SECRET_NOT_FOUND`、`SECRET_TOO_LARGE`、`SECRET_INVALID_KEY`、`SECRET_LIMIT_REACHED`、`KEYCHAIN_UNAVAILABLE`）。R5 manifest 扫描的具名豁免**清单**为且仅为 `crates/iris-plugin-host/Cargo.toml`（`iris-core`、`src-tauri`、根 manifest 与源码符号扫描仍全检）；不新增门禁规则、CI job、xtask 子命令。
 - 现行文本：[plugins.md](plugins.md) §1、§3、§9、§10；[architecture.md](architecture.md) §2、§7.1；[spec-history.md](spec-history.md) v0.52；[m6/README.md](m6/README.md) M6-8F 行
 - 重估触发：出现 per-host 授权粒度需求（域名白名单需与授权存储交叉）；插件需要二进制 / 流式响应体、HTTP/2 或代理；`secrets.list` 依赖的键名索引被判定为不可接受的宿主状态；`iris-plugin-host` 出现对 `iris-core` 的依赖（未触发）
+- 状态：接受
+### ADR-0063 · 项目许可：维持专有，开源许可的选择挂发布门槛立项
+- 决定：Iris 项目自身的许可维持**专有**（`LICENSE` 为版权声明 + All rights reserved），不在 0.x 阶段选择开源许可；开源许可（MIT / Apache-2.0 / 其他）的选择归**发布门槛立项**时一并决定，不由阶段序列推导。本决定不改变随包第三方组件的分发义务（Pandoc GPL-2.0-or-later、Noto 字体 OFL-1.1、typst Apache-2.0，见 [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)）。
+- 现行文本：[LICENSE](../LICENSE)；[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) §3；[release-process.md](release-process.md) §7
+- 重估触发：发布门槛立项（ADR-0053）；版权持有人决定对外开源；对外分发出现必须选择许可的硬需求（应用商店、包管理器上架）。最近一次判定：M6-10（v0.13.5），维持专有。
 - 状态：接受
