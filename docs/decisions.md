@@ -19,7 +19,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 
 ## 索引
 
-- 编号 0001–0063。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
+- 编号 0001–0064。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
 - **合并**：ADR-0008 → ADR-0006；ADR-0011 → ADR-0007；ADR-0025、ADR-0035 → ADR-0021。
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。
@@ -229,6 +229,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 现行文本：[AGENTS.md](../AGENTS.md) 铁律 11；[roadmap.md](roadmap.md) §2
 - 重估触发：用户决定立项 v1.0.0 / v1.1；出现对外分发硬需求（签名与公证、安装包分发、许可决定）；第二维护者加入需要 semver 承诺（未触发）
 - 状态：接受
+- 修正（v0.14.0）：**用户裁定长期不立项 v1.0.0 / v1.1**（2026-12-26）。M6-11 因此不走「v1.0.0 立项」前置，改为另立 ADR-0064 前置交付；0.x 序列继续建设。v1.0.0 / v1.1 仍为未立项的发布门槛，本次裁定不改变本条的其余内容。
 ### ADR-0054 · 门禁与证据机制重构：删载体、留判据
 - 决定：门禁与证据机制重构：判据迁入 `crates/xtask`（唯一入口 `cargo run -p xtask -- <cmd>`），旧 shell / Python 脚本在双跑对拍后删除；门禁三层为 commit / behavior / release；删步数断言、步骤名快照、证据目录推导、历史路径白名单、负载守卫；保留 `--out` 证据写入、脏树守卫、SKIP fail-closed。
 - 现行文本：[AGENTS.md](../AGENTS.md) 铁律 10；`crates/xtask`
@@ -257,6 +258,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 重估触发：某一阶段超出提交上限两倍仍无法收口；M6-3 全部改为「声明不支持」使 v0.13.0 失去小版本判据；第三个真实插件需求早于 M6-8 出现；v1.0.0 立项（触发 M6-11）（未触发）
 - 状态：接受
 - 修正：M6-7、M6-8 各拆为子阶段（M6-7A–E、M6-8A–H），组级提交上限 6、8 作废，改为每子阶段不超过 3 次；前置链改为 M6-7A→…→M6-7E，M6-8A 前置 M6-7E；版本级别、v0.13.3 一次合入与 tag、契约归宿不变。阶段划分见 [m6/README.md](m6/README.md)。
+- 修正（v0.14.0）：M6-11 的前置由「M6-8 与 v1.0.0 立项」改为「M6-8 与另立决策的前置交付」（ADR-0064）；M6-11 的版本级别由「大版本（判据含插件 API）」改为**小版本**——本次是首次承诺兼容（新增承诺面），不是破坏性变更；冻结之后的破坏性插件 API 变更才按大版本判据。M6 十二阶段至此全部收口。
 ### ADR-0059 · 插件运行时选型与宿主 crate 边界
 - 决定：插件运行时用 `rquickjs =0.15.0`，启用 `loader` 与 `parallel` 特性（版本与特性名已对 crates.io 核实，0.15.0 为当前最新稳定版）；每插件一线程一运行时，插件之间不共享运行时；插件宿主是根工作区 crate `iris-plugin-host`（`version.workspace = true`），`iris-core` 不依赖它、保持零网络与零 JS 运行时，`src-tauri` 对它的依赖在运行时落地（M6-8C）时引入；网络客户端依赖只允许出现在 `iris-plugin-host` 的能力网关内，`xtask boundaries` 的 R5 manifest 扫描覆盖 `crates/*/Cargo.toml` 全部成员，为 `iris-plugin-host` 开具名豁免的口径由本 ADR 记录、由 M6-8F 随依赖落地，`iris-core`、`src-tauri` 与外壳仍全检；M6-8 交付的是插件宿主侧的全异步与超时，内核 `Session` 签名 async 化不在 M6-8 范围（debt C46 余项保留）；不做 Node 兼容、原生插件、热重载、官方市场、签名与自动更新。
 - 现行文本：[plugins.md](plugins.md) §7 与 §9；[architecture.md](architecture.md) §2、§7.1 与 §7.2；[AGENTS.md](../AGENTS.md) 铁律 2；[commands.md](commands.md) 插件命令节；延续 ADR-0007 的插件 caller / capability 轮廓与 ADR-0058 的 M6 立项口径
@@ -281,4 +283,9 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 决定：Iris 项目自身的许可维持**专有**（`LICENSE` 为版权声明 + All rights reserved），不在 0.x 阶段选择开源许可；开源许可（MIT / Apache-2.0 / 其他）的选择归**发布门槛立项**时一并决定，不由阶段序列推导。本决定不改变随包第三方组件的分发义务（Pandoc GPL-2.0-or-later、Noto 字体 OFL-1.1、typst Apache-2.0，见 [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)）。
 - 现行文本：[LICENSE](../LICENSE)；[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) §3；[release-process.md](release-process.md) §7
 - 重估触发：发布门槛立项（ADR-0053）；版权持有人决定对外开源；对外分发出现必须选择许可的硬需求（应用商店、包管理器上架）。最近一次判定：M6-10（v0.13.5），维持专有。
+- 状态：接受
+### ADR-0064 · M6-11 前置交付：插件 API 在 0.x 冻结，semver 自 v0.14.0 起只对插件 API 面
+- 决定：不立项 v1.0.0（用户裁定长期不立项，ADR-0053 修正行），M6-11 另立决策前置交付。版本 **v0.14.0（小版本）**：本次是**首次承诺兼容**（此前明写「不承诺兼容」），是新增承诺面而非破坏性变更，故不按大版本判据；冻结之后的任何破坏性插件 API 变更才按大版本处理（AGENTS 版本级别表同步）。**semver 自 v0.14.0 起，只对插件 API 面**（插件可达的公共命令、`iris.call` 方法面、事件、权限清单、manifest 字段、渲染树形状、`apiVersion` 语义）；其余面仍按 0.x 惯例，不承诺稳定。SDK 面 = 宿主注入的全局 `iris` 对象（`pluginId` / `call` / `on`）+ entry 导出（`activate` / `deactivate` / `invoke`）+ 插件目录内相对 import（裸模块名一律拒绝）；**不改实现**。`apiVersion` 恒为 `1`，其他值整插件拒绝；演进规则：新增能力走 `apiVersion` 递增或新权限名 + 版本演进，不为冻结面新增无版本的能力。冻结清单落 [plugins.md](plugins.md)（插件契约权威），每条对应现有测试或登记债项——按用户裁定**不新增常驻断言、不新增 doc-check / boundaries 规则**。C46 余项（内核 `Session` 同步签名）记为已知限制：插件不可见。
+- 现行文本：[plugins.md](plugins.md) 冻结清单节；[spec.md](spec.md) §3.2；[architecture.md](architecture.md) §7.1 S5；[AGENTS.md](../AGENTS.md) 版本级别表；[spec-history.md](spec-history.md) v0.53
+- 重估触发：出现必须破坏已冻结插件 API 的需求（转大版本并另立 ADR）；第二维护者加入；发布门槛立项（ADR-0053）。最近一次判定：M6-11（v0.14.0），按小版本前置交付。
 - 状态：接受

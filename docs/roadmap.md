@@ -19,7 +19,7 @@ review_when: 版本状态、发布门槛或里程碑范围变更时（§1.3 与 
 
 ### 1.2 M6（已立项，[ADR-0058](decisions.md)）
 
-十二阶段与依赖见 [ADR-0058](decisions.md)。下列六条方向是 M6 的分组，每条附完成判据方向；六条分组覆盖 M6-1 至 M6-10，**M6-0（立项与登记，已完成）与 M6-11（SDK 与插件 API 冻结）不在其中**：M6-11 判据含插件 API 属大版本、版本号不预设，前置是 M6-8H 与 **v1.0.0 立项**（[ADR-0053](decisions.md) 未立项），故不列完成判据，详见 [m6/README.md](m6/README.md) §3 / §5 与 `docs/m6/11-sdk.md`。逐阶段施工文档在 `docs/m6/`，按维护规则 8 到期删除。M6-7、M6-8 各含子阶段（M6-7A–E、M6-8A–H），见 [m6/README.md](m6/README.md)。
+十二阶段与依赖见 [ADR-0058](decisions.md)。下列六条方向是 M6 的分组，每条附完成判据方向；六条分组覆盖 M6-1 至 M6-10，**M6-0（立项与登记，已完成）与 M6-11（SDK 与插件 API 冻结）不在其中**：M6-11 的前置是 M6-8H 与另立决策的前置交付（[ADR-0064](decisions.md)，v1.0.0 不立项），版本级别为**小版本**（[ADR-0058](decisions.md) 修正行：首次承诺兼容，非破坏性变更）；冻结清单见 [plugins.md](plugins.md)。逐阶段施工文档在 `docs/m6/`，按维护规则 8 到期删除。M6-7、M6-8 各含子阶段（M6-7A–E、M6-8A–H），见 [m6/README.md](m6/README.md)。
 
 - **内核管线与解耦**（M6-1、M6-2）：生产环 `parser ↔ syntax::build ↔ properties`、索引路径白算 IR（[debt.md](debt.md) C39）、Session 锁边界与异步 API（[architecture.md](architecture.md) §7.1 S11）。完成判据方向：一次 open、save、export 对同一文档解析次数不超过 1；`parser → syntax::build → properties` 单向；领域函数签名不出现锁类型。
 - **GFM 符合度**（M6-3）：Math 容器 / 跨行边界、GFM 边角（tagfilter、单波浪线删除线、实体判据、容器内表格）、外部 oracle 的取舍（[debt.md](debt.md) A39–A41、A54、A77–A81）。完成判据方向：逐条「统一到内核 IR」或「写进 spec 声明不支持并关闭」；A54 改固定夹具加双侧对拍加已知差异清单。
@@ -113,6 +113,7 @@ review_when: 版本状态、发布门槛或里程碑范围变更时（§1.3 与 
 | v0.13.3 | M6-7、M6-8（小版本：spec 实质修订与新能力面） | `branch-v0.13.3`（已合入，tag 保留） |
 | v0.13.4 | M6-9（补丁） | `branch-v0.13.4`（已合入，tag 保留） |
 | v0.13.5 | M6-10（补丁） | `branch-v0.13.5`（已合入，tag 保留） |
+| v0.14.0 | M6-11（小版本：插件 API 首次冻结，spec 实质修订） | `branch-v0.14.0`（进行中） |
 
 ## 2. 发布标准
 
