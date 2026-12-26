@@ -19,8 +19,8 @@ tests/golden/m3-export/
     fixture.pdf         # PDF 产物（参考；版本锁定与编译由 export_pipeline 断言覆盖）
     fixture-view.typst     # 视图笔记 Typst 源；逐行 diff（export_pipeline::golden_view_note）
     fixture-view.docx      # 视图笔记 docx；文本层对拍
-    fixture-view.docx.txt  # 视图笔记 docx 文本层；多行代码块在 docx 里是同段 <w:br/>，
-                           #   文本层抽取不断行（见 debt C41），复核时以 typst 源为准
+    fixture-view.docx.txt  # 视图笔记 docx 文本层；多行代码块在 docx 里是同段 <w:br />，
+                           #   文本层抽取遇 w:br 插行（v0.13.4 / C41 已修），与 typst 源同口径
   README.md             # 本文件
 ```
 
@@ -46,6 +46,9 @@ tests/golden/m3-export/
   块锚点/剥离、跨文档展开、悬空占位、图片占位（无法解析时）。
 - 基线更新流程：`IRIS_UPDATE_GOLDEN=1 cargo test -p iris-core --test export_pipeline` 更新
   `fixture.typst` / `fixture.docx` / `fixture.docx.txt`；**人工复核后**一并提交（禁止无记录覆盖基线）。
+- **只重算文本层**（v0.13.4 / C41）：`IRIS_UPDATE_GOLDEN_TEXT_ONLY=1 cargo test -p iris-core --test export_pipeline golden_ -- --nocapture`
+  从**已入库**的 `expected/*.docx` 重算 `expected/*.docx.txt`——不重新导出、不触碰 `.docx` / `.typst` / `.pdf`、
+  不需要导出依赖；文本层抽取口径（`docx_text_layer`）变更时用它重生成基线，同样**人工复核后**提交。
 
 ## v0.12.0 收口重拍与人工抽检记录（2026-12-13）
 
