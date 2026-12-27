@@ -36,6 +36,7 @@ review_when: 命令或事件增删改时
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；八项：主题/字号/栏宽/章节编号/字体/强调色/段首缩进/关于） | 内部 | M2 |
 | `editor.toggleSource` | — | 切换源码模式（显示/隐藏块 ID 等语法标记；只改装饰，不改文档） | 公共 | M1a |
 | `editor.focusMode` | — | 专注模式（隐藏侧栏/右栏/状态栏，只留正文；宿主 UI 意图，返回 `{action:"toggleFocusMode"}`） | 公共 | M4 |
+| `editor.normalizeParagraphs` | — | 把当前选区（无选区时为全篇）顶层普通段落内的软换行转为空行（块分隔）；显式可撤销，不自动触发；见 spec §3.1 | 公共 | v0.15.0 |
 | `search.fullText` | query, limit? | 全库检索（⌘⇧F 打开统一搜索浮层并锚定内容分区；浮层内的检索经同语义的只读 IPC `search_full_text` 发起） | 公共 | M1b |
 | `link.insert` | sourceDoc, targetDoc, targetBlock?, text? | 插入标准文档链接 / 块引用；块地址首次引用经 block.freeze | 公共 | M1a |
 | `block.freeze` | doc, address | 冻结块 ID | 内部 | M1a |
@@ -69,11 +70,10 @@ review_when: 命令或事件增删改时
 
 说明（[ADR-0038](decisions.md)）：**面板可见性是宿主展示策略，不是命令契约**。以下 11 条已登记命令砍出 ⌘K 命令面板——它们不是死入口，而是各有更直接的常驻入口：`app.about`（设置面板「关于」页）· `app.openSettings`（状态栏齿轮）· `doc.save`（自动保存 + ⌘S）· `doc.rename` / `doc.move`（文件行 ⋯ 菜单）· `doc.openQuickly`（统一搜索：⌘P 与侧栏搜索入口，仍经命令层）· `search.fullText`（统一搜索内容分区：⌘⇧F 直接开浮层）· `panel.toggleBacklinks`（顶栏右栏开关 + ⌘⇧B）· `view.create`（侧栏视图分区）· `export.docx` / `export.pdf`（编辑区右缘导出按钮 → 导出浮层）。该轮不改注册表 ID / 参数 / 可见性（`doc.save` 的可见性在 M6-8D 复核后续升为公共，见上表；面板仍不列它）。
 
-**计划中（未注册，不进 `command_list`）**：v0.15.0 Markdown 体系系统整治的计划中命令（`editor.normalizeParagraphs` 阶段 2 实现；`doc.saveAsset` 阶段 3 实现）。保留表头是为了让「先登记后实现」有落点；新增未注册命令时填入本表。
+**计划中（未注册，不进 `command_list`）**：v0.15.0 Markdown 体系系统整治的计划中命令（`doc.saveAsset` 阶段 3 实现）。保留表头是为了让「先登记后实现」有落点；新增未注册命令时填入本表。
 
 | ID | 参数 | 作用 | 可见性 | 里程碑 |
 |---|---|---|---|---|
-| `editor.normalizeParagraphs` | — | 把当前选区（无选区时为全篇）顶层普通段落内的软换行转为空行（块分隔）；显式可撤销，不自动触发；见 spec §3.1 | 公共 | v0.15.0 |
 | `doc.saveAsset` | doc, ext, data | 将剪贴板图片（base64）经写入闸门落盘至文档同级 `assets/`，文件名 `<时间戳>-<随机>.<ext>`；返回 vault 相对路径；见 spec §3.1 粘贴 | 内部 | v0.15.0 |
 
 > 未注册的命令不得出现在命令面板（`command_list` 走 `registry()`），否则与「宿主可列出并执行全部命令」冲突（[debt.md](debt.md) B7）。
@@ -190,7 +190,7 @@ review_when: 命令或事件增删改时
 - 返回：`{path, title, address, snippet, ranges: [{start, end}], score, short_query}[]`。`address` 为块地址（标题命中为 `null`）；`snippet` 为纯文本，不返回 HTML；`ranges` 为相对 `snippet` 的 UTF-16 半开区间 `[start, end)`；同一文档多块命中按块返回、同块去重；结果数受 `limit` 约束。
 - 错误：`INVALID_PARAMS`、`INDEX_UNAVAILABLE`、`UNAVAILABLE`（无 vault）。
 
-### `editor.normalizeParagraphs`（公共；计划中，v0.15.0）
+### `editor.normalizeParagraphs`（公共，v0.15.0）
 
 - 参数：无。作用对象为当前文档的当前选区；无选区时为全篇。
 - 语义：只把选区内（或全篇）**顶层普通段落**（`paragraph` 构造）中的软换行 `soft_break` 替换为块分隔 `\n\n`；围栏 / 缩进代码块、公式块、表格、HTML 块、frontmatter、列表项与引用块内部的换行不变（spec §3.1）。

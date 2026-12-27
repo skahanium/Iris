@@ -695,6 +695,20 @@ fn build_registry() -> Vec<CommandDescriptor> {
             cancelable: false,
             long_running: false,
         },
+        // v0.15.0：段落规范化，宿主意图；改写由外壳驱动当前编辑器事务（commands.md）。
+        CommandDescriptor {
+            id: "editor.normalizeParagraphs".into(),
+            title: "段落规范化".into(),
+            description: "把选区或全篇普通段落内的软换行转为空行（可撤销）".into(),
+            visibility: CommandVisibility::Public,
+            origin: CommandOrigin::Host,
+            milestone: "v0.15.0".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![],
+            cancelable: false,
+            long_running: false,
+        },
         // M6-8B 宿主管理面（commands.md「插件命令」节）：内部命令，不进 ⌘K 面板，
         // 入口是设置页；插件不可调用（内部命令对插件不可达）。
         CommandDescriptor {
@@ -805,6 +819,7 @@ fn plugin_exposure(command: &str) -> Option<PluginExposure> {
         | "doc.move"
         | "editor.toggleSource"
         | "editor.focusMode"
+        | "editor.normalizeParagraphs"
         | "link.insert"
         | "block.copyLink"
         | "table.mergeCells"
@@ -1199,6 +1214,15 @@ fn execute_inner(
         }
         // 内核无 UI：返回宿主意图，由外壳切换装饰；不触碰文档与保存。
         "editor.toggleSource" => Ok(serde_json::json!({ "action": "toggleSource" })),
+        // v0.15.0：只返回宿主意图，选区判定与事务由外壳驱动当前编辑器完成。
+        // 参数 schema 为空：null 或空对象视为无参；其余形态一律 INVALID_PARAMS。
+        "editor.normalizeParagraphs" => match &params {
+            Value::Null => Ok(serde_json::json!({ "action": "normalizeParagraphs" })),
+            Value::Object(map) if map.is_empty() => {
+                Ok(serde_json::json!({ "action": "normalizeParagraphs" }))
+            }
+            _ => Err(CoreError::InvalidParams),
+        },
         "panel.toggleBacklinks" => Ok(serde_json::json!({ "action": "toggleBacklinks" })),
         // M3 S5 表格组件：意图对象，表块重写由前端组件执行（commands.md M3 登记）。
         "table.mergeCells" => Ok(serde_json::json!({ "action": "table.mergeCells" })),
@@ -2762,6 +2786,85 @@ mod tests {
         )
         .unwrap();
         assert_eq!(value["action"], "toggleSource");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn normalize_paragraphs_is_registered_public_and_returns_host_intent() {
+        let desc = registry()
+            .iter()
+            .find(|d| d.id == "editor.normalizeParagraphs")
+            .expect("editor.normalizeParagraphs 必须登记");
+        assert_eq!(desc.visibility, CommandVisibility::Public);
+        assert_eq!(desc.origin, crate::commands::CommandOrigin::Host);
+        assert_eq!(desc.milestone, "v0.15.0");
+        assert_eq!(desc.when, Some(WhenPredicate::HasDoc));
+        assert!(desc.params.is_empty());
+        assert!(!desc.cancelable);
+        assert!(!desc.long_running);
+        assert!(matches!(
+            plugin_exposure("editor.normalizeParagraphs"),
+            Some(PluginExposure::HostOnly)
+        ));
+
+        let mut session = Session::new();
+        // 无文档上下文：后端拒绝
+        assert_eq!(
+            execute(
+                &mut session,
+                "editor.normalizeParagraphs",
+                serde_json::Value::Null,
+                &Value::Null,
+            )
+            .unwrap_err()
+            .code(),
+            "UNAVAILABLE"
+        );
+
+        let root = temp_root("normalize-paragraphs");
+        std::fs::write(root.join("a.md"), "# A\n").unwrap();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        let context = serde_json::json!({ "hasDoc": true });
+        let value = execute(
+            &mut session,
+            "editor.normalizeParagraphs",
+            serde_json::Value::Null,
+            &context,
+        )
+        .unwrap();
+        assert_eq!(value["action"], "normalizeParagraphs");
+        // 空对象等价于无参
+        let value = execute(
+            &mut session,
+            "editor.normalizeParagraphs",
+            serde_json::json!({}),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(value["action"], "normalizeParagraphs");
+        // 参数非空：INVALID_PARAMS，不静默视为缺省
+        let err = execute(
+            &mut session,
+            "editor.normalizeParagraphs",
+            serde_json::json!({ "scope": "all" }),
+            &context,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
+        let err = execute(
+            &mut session,
+            "editor.normalizeParagraphs",
+            serde_json::json!(["x"]),
+            &context,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "INVALID_PARAMS");
         let _ = std::fs::remove_dir_all(&root);
     }
 
