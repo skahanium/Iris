@@ -2549,6 +2549,7 @@ dependencies = [
 name = "iris-core"
 version = "0.15.0"
 dependencies = [
+ "base64 0.22.1",
  "blake3",
  "comrak",
  "entities",

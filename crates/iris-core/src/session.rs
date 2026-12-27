@@ -705,6 +705,23 @@ impl Session {
         Ok(result)
     }
 
+    /// v0.15.0（doc.saveAsset）：剪贴板图片经写入闸门原子落盘到目标文档同级 `assets/`。
+    /// 返回 vault 相对路径；不触索引（非 .md），成功后发 DocsChanged 让外壳刷新文件树。
+    pub fn save_asset(
+        &self,
+        doc: &str,
+        ext: &str,
+        bytes: &[u8],
+        actor: &Actor,
+    ) -> Result<String, CoreError> {
+        self.ensure_writable()?;
+        let root = self.vault()?.root_string();
+        let path = crate::write::write_asset(&root, doc, ext, bytes, actor)?;
+        let sink = self.sink();
+        sink(KernelEvent::DocsChanged);
+        Ok(path)
+    }
+
     /// R1：冻结块身份。文本块在行尾追加 ` ^id`；非文本块在块后追加独立行 `^id`。
     /// 已有有效 ID 幂等返回；重复/冲突候选按普通文本保留旧 token 并重新分配
     /// 新的全库唯一 ID（spec §2.3）。

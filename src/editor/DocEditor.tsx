@@ -50,6 +50,7 @@ import { tableViewsExtension } from "./tableViews";
 import { markerHideExtension } from "./markerHide";
 import { listIndentKeymap } from "./listIndent";
 import { markerSpaceHandler } from "./markerSpace";
+import { pasteExtension } from "./paste";
 import { htmlBlocksExtension } from "./htmlBlocks";
 import { frontmatterFoldExtension } from "./frontmatterFold";
 import {
@@ -102,6 +103,17 @@ export interface DocEditorProps {
   narrowMax?: number;
   /** 图片资源解析器，由 App 注入（经 ipc/commands）；缺省恒 null。 */
   resolveAsset?: AssetResolver;
+  /**
+   * 粘贴图片落盘命令（v0.15.0 阶段 3；由 App 注入，editor 不 import ipc 的值）。
+   * 缺省时粘贴图片显式报错、不插入链接。
+   */
+  saveAsset?: (args: {
+    doc: string;
+    ext: string;
+    data: string;
+  }) => Promise<{ path: string }>;
+  /** 粘贴失败提示（v0.15.0 阶段 3；App 注入 → toast）。 */
+  onPasteError?: (message: string) => void;
   /** 光标闪烁周期（ms），由 App 从 motion token 注入；缺省 1200（CM6 默认、= --dur-caret）。 */
   caretBlinkMs?: number;
   /** 光标/选区变化；反链面板用它同步当前块（S3）。 */
@@ -508,6 +520,8 @@ export function DocEditor({
   linkCompletionDeps,
   narrowMax,
   resolveAsset,
+  saveAsset,
+  onPasteError,
   caretBlinkMs = 1200,
   onSelectionChange,
   onCompletionOpen,
@@ -557,6 +571,10 @@ export function DocEditor({
   onCopyBlockLinkRef.current = onCopyBlockLink;
   onSelectionChangeRef.current = onSelectionChange;
   onCompletionOpenRef.current = onCompletionOpen;
+  const saveAssetRef = useRef(saveAsset);
+  saveAssetRef.current = saveAsset;
+  const onPasteErrorRef = useRef(onPasteError);
+  onPasteErrorRef.current = onPasteError;
 
   // M6-8G：插件围栏依赖。`docPath` 用本组件已有的 prop；未注入时退化为「只有内建注册表」。
   // 引用身份即 facet 的「是否变化」判据——App 用 useMemo 稳定 renderers / render 引用。
@@ -696,6 +714,17 @@ export function DocEditor({
         // v0.11.20（ADR-0039）：行首块标记后的全角空格转半角（输入辅助，不是方言扩展；
         // 组合事务期间不重写）。
         EditorView.inputHandler.of(markerSpaceHandler),
+        // v0.15.0 阶段 3（spec §3.1）：粘贴处理——图片落盘插标准链接 / HTML 清洗转
+        // Markdown / 纯文本交给默认粘贴；依赖由 App 注入（editor 不 import ipc 的值）。
+        pasteExtension({
+          docPath: docPath ?? "",
+          saveAsset: (args) => {
+            const fn = saveAssetRef.current;
+            if (!fn) return Promise.reject(new Error("未接入图片保存命令"));
+            return fn(args);
+          },
+          onError: (message) => onPasteErrorRef.current?.(message),
+        }),
         // 组合结束补一次非组合态变更：不依赖 CM6 是否额外补发 docChanged
         EditorView.domEventHandlers({
           mousedown: () => {

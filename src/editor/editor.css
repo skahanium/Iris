@@ -852,10 +852,17 @@
   text-decoration: line-through;
 }
 
-/* 任务列表只读复选框（v0.7.0 S4；spec §2.7.1：勾选状态不写回） */
+/* 任务列表复选框（v0.7.0 S4；v0.15.0 阶段 3：点击原地切换） */
 .cm-ink-task-box {
   color: var(--text-secondary);
   font-family: var(--font-ui);
+  cursor: pointer;
+  user-select: none;
+}
+
+[data-readonly="true"] .cm-ink-task-box {
+  cursor: default;
+  pointer-events: none;
 }
 
 /* 表格单元格内联子集（v0.7.0 S5；spec §2.7.1） */

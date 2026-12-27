@@ -112,12 +112,12 @@ interface Marker {
   /** 整行隐身（含行尾换行）：Setext 下划线行用，避免只隐藏文本后留下空行。 */
   block: boolean;
   /**
-   * `marker` = 语法标记隐身；`task` = 任务列表复选框（只读呈现）；`entity` = 实体解码呈现；
+   * `marker` = 语法标记隐身；`task` = 任务列表复选框（点击切换）；`entity` = 实体解码呈现；
    * `list` = 列表标记隐身并以符号 / 编号 widget 呈现（v0.11.20）；`listIndent` = 列表项
    * 续行的行首缩进（渲染模式恒隐）。
    */
   kind: "marker" | "task" | "entity" | "fold" | "list" | "listIndent";
-  /** 任务列表的勾选状态（只读，不写回）。 */
+  /** 任务列表的勾选状态（点击复选框原地切换，v0.15.0 阶段 3）。 */
   checked: boolean;
   /** 实体解码后的文本（`kind === "entity"`）；列表标记的显示文本（`kind === "list"`，如 `•` / `1.`）。 */
   text: string;
@@ -150,30 +150,68 @@ class EntityText extends WidgetType {
   }
 }
 
-/** 任务列表复选框：只读呈现，勾选状态不写回（改动需切源码模式，spec §2.7.1）。 */
+/**
+ * 点击任务列表复选框原地切换 `[ ]` ↔ `[x]`（v0.15.0 阶段 3，spec §3.1；M-17）。
+ *
+ * 只替换方括号内的单字符，保留缩进与容器前缀（引用 / 列表标记原样）；一次 CM6 事务
+ * 进入撤销栈并触发自动保存。只读态、IME 组合期间、源码模式 / preserveRaw 不切换。
+ */
+export function toggleTaskCheckbox(view: EditorView, from: number): boolean {
+  const state = view.state;
+  if (state.readOnly || view.composing) return false;
+  if (state.facet(sourceMode) || state.facet(preserveRaw)) return false;
+  if (from < 0 || from + 3 > state.doc.length) return false;
+  const marker = state.sliceDoc(from, from + 3);
+  if (!/^\[[ xX]\]$/.test(marker)) return false;
+  const insert = marker[1] === " " ? "x" : " ";
+  view.dispatch({
+    changes: { from: from + 1, to: from + 2, insert },
+    userEvent: "input",
+  });
+  return true;
+}
+
+/** 任务列表复选框：点击原地切换（spec §3.1；v0.15.0 M-17）。 */
 class TaskCheckbox extends WidgetType {
-  constructor(readonly checked: boolean) {
+  constructor(
+    readonly checked: boolean,
+    readonly from: number,
+  ) {
     super();
   }
 
   eq(other: TaskCheckbox): boolean {
-    return other.checked === this.checked;
+    return other.checked === this.checked && other.from === this.from;
   }
 
   ignoreEvent(): boolean {
     return false;
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const span = document.createElement("span");
     span.className = "cm-ink-task-box";
     span.textContent = this.checked ? "☑" : "☐";
-    span.title = "任务列表（只读）：勾选状态不写回，改动请切源码模式";
-    span.setAttribute("role", "img");
-    span.setAttribute(
-      "aria-label",
-      this.checked ? "任务已完成（只读）" : "任务未完成（只读）",
-    );
+    span.title = "点击切换任务完成状态";
+    span.setAttribute("role", "checkbox");
+    span.setAttribute("aria-checked", this.checked ? "true" : "false");
+    span.setAttribute("aria-label", this.checked ? "任务已完成" : "任务未完成");
+    span.addEventListener("mousedown", (e) => {
+      // 不让编辑器把指针点击映射成光标落入原子区间 / 启动选区拖拽。
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    span.addEventListener("click", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (toggleTaskCheckbox(view, this.from)) return;
+      // 兜底：装饰位置若因映射滞后，按 DOM 位置再探测一次标记起点。
+      const at = view.posAtDOM(span);
+      for (const pos of [at - 1, at]) {
+        if (pos >= 0 && toggleTaskCheckbox(view, pos)) return;
+      }
+    });
     return span;
   }
 }
@@ -514,7 +552,7 @@ function collect(state: EditorState): Marker[] {
         return;
       }
       if (name === "TaskMarker") {
-        // 任务列表 `[ ]` / `[x]`：只读复选框呈现，勾选不写回。
+        // 任务列表 `[ ]` / `[x]`：复选框呈现，点击原地切换（v0.15.0 阶段 3）。
         const owner = ownerOf(ref.node) ?? { from: ref.from, to: ref.to, inline: false };
         const raw = doc.sliceString(ref.from, ref.to);
         pushRaw(ref.from, ref.to, owner, false, "task", /\[x\]/i.test(raw));
@@ -598,7 +636,7 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
       continue;
     }
     if (m.kind === "task") {
-      const box = Decoration.replace({ widget: new TaskCheckbox(m.checked) });
+      const box = Decoration.replace({ widget: new TaskCheckbox(m.checked, m.from) });
       decos.push(box.range(m.from, m.to));
       if (m.atomic) atomic.push(box.range(m.from, m.to));
       continue;

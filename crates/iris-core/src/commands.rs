@@ -709,6 +709,24 @@ fn build_registry() -> Vec<CommandDescriptor> {
             cancelable: false,
             long_running: false,
         },
+        // v0.15.0（阶段 3，commands.md）：剪贴板图片落盘，内部命令（宿主粘贴图片时调用）。
+        CommandDescriptor {
+            id: "doc.saveAsset".into(),
+            title: "保存附件".into(),
+            description: "把剪贴板图片落盘到文档同级 assets/（写入闸门）".into(),
+            visibility: CommandVisibility::Internal,
+            origin: CommandOrigin::Host,
+            milestone: "v0.15.0".into(),
+            shortcut: None,
+            when: Some(WhenPredicate::HasDoc),
+            params: vec![
+                param("doc", "string", true),
+                param("ext", "string", true),
+                param("data", "string", true),
+            ],
+            cancelable: false,
+            long_running: false,
+        },
         // M6-8B 宿主管理面（commands.md「插件命令」节）：内部命令，不进 ⌘K 面板，
         // 入口是设置页；插件不可调用（内部命令对插件不可达）。
         CommandDescriptor {
@@ -1147,6 +1165,30 @@ fn execute_inner(
             let actor = write_actor(plugin, Actor::Editor);
             let result = session.save_doc(path, content, expected, &actor)?;
             Ok(serde_json::json!({ "hash": result.hash, "mtime_ms": result.mtime_ms }))
+        }
+        "doc.saveAsset" => {
+            // v0.15.0（阶段 3，commands.md）：剪贴板图片经写入闸门落盘到目标文档同级
+            // assets/。doc 必须是已存在的 .md；ext 白名单严格小写；data 是不带 data:
+            // 前缀的 base64，解码失败 / 空数据 → INVALID_PARAMS。
+            let doc = str_param(&params, "doc")?;
+            let ext = str_param(&params, "ext")?;
+            let data = str_param(&params, "data")?;
+            validate_md_path(doc)?;
+            if !crate::write::is_valid_asset_ext(ext) || data.is_empty() {
+                return Err(CoreError::InvalidParams);
+            }
+            let bytes = {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .map_err(|_| CoreError::InvalidParams)?
+            };
+            if bytes.is_empty() {
+                return Err(CoreError::InvalidParams);
+            }
+            let actor = write_actor(plugin, Actor::User);
+            let path = session.save_asset(doc, ext, &bytes, &actor)?;
+            Ok(serde_json::json!({ "path": path }))
         }
         "doc.create" => {
             let folder = str_param(&params, "folder")?;
@@ -4170,5 +4212,199 @@ mod tests {
         assert_eq!(granted(&mut session), serde_json::json!([]));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&app_data);
+    }
+
+    // ── doc.saveAsset（v0.15.0 阶段 3，commands.md）────────────────────────────
+
+    const ASSET_BYTES: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x01";
+
+    fn asset_b64() -> String {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(ASSET_BYTES)
+    }
+
+    #[test]
+    fn save_asset_command_is_registered_as_internal_v0_15() {
+        let desc = registry()
+            .iter()
+            .find(|d| d.id == "doc.saveAsset")
+            .expect("doc.saveAsset 必须登记");
+        assert_eq!(desc.visibility, CommandVisibility::Internal);
+        assert_eq!(desc.milestone, "v0.15.0");
+        assert_eq!(desc.when, Some(WhenPredicate::HasDoc));
+        let names: Vec<&str> = desc.params.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["doc", "ext", "data"]);
+        assert!(desc.params.iter().all(|p| p.required));
+        assert!(!desc.cancelable && !desc.long_running);
+
+        // 内部命令对插件不可达（插件入口先按可见性拒绝）。
+        let writer = plugin([Capability::FsWrite]);
+        let root = temp_root("save-asset-internal");
+        std::fs::write(root.join("a.md"), "x").unwrap();
+        let mut session = Session::new();
+        session.open_vault(root.to_str().unwrap()).unwrap();
+        let err = execute_for_plugin(
+            &mut session,
+            &writer,
+            "doc.saveAsset",
+            serde_json::json!({ "doc": "a.md", "ext": "png", "data": asset_b64() }),
+            &serde_json::json!({ "hasDoc": true }),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, CoreError::PluginAccessDenied { .. }),
+            "{err:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_asset_command_writes_bytes_and_returns_vault_relative_path() {
+        let root = temp_root("save-asset-ok");
+        std::fs::write(root.join("a.md"), "x").unwrap();
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub/b.md"), "y").unwrap();
+        let mut session = Session::new();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        let ctx = serde_json::json!({ "hasDoc": true });
+
+        // vault 根文档 → assets/
+        let value = execute(
+            &mut session,
+            "doc.saveAsset",
+            serde_json::json!({ "doc": "a.md", "ext": "png", "data": asset_b64() }),
+            &ctx,
+        )
+        .unwrap();
+        let path = value["path"].as_str().unwrap();
+        assert!(path.starts_with("assets/"), "{path}");
+        assert!(path.ends_with(".png"), "{path}");
+        assert_eq!(std::fs::read(root.join(path)).unwrap(), ASSET_BYTES);
+
+        // 嵌套文档 → 同级 assets/
+        let value = execute(
+            &mut session,
+            "doc.saveAsset",
+            serde_json::json!({ "doc": "sub/b.md", "ext": "jpeg", "data": asset_b64() }),
+            &ctx,
+        )
+        .unwrap();
+        let path = value["path"].as_str().unwrap();
+        assert!(path.starts_with("sub/assets/"), "{path}");
+        assert!(path.ends_with(".jpeg"), "{path}");
+        assert_eq!(std::fs::read(root.join(path)).unwrap(), ASSET_BYTES);
+
+        // 扩展名白名单的其余成员都可用
+        for ext in ["jpg", "gif", "webp"] {
+            let value = execute(
+                &mut session,
+                "doc.saveAsset",
+                serde_json::json!({ "doc": "a.md", "ext": ext, "data": asset_b64() }),
+                &ctx,
+            )
+            .unwrap();
+            assert!(
+                value["path"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with(&format!(".{ext}"))
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_asset_command_validates_params_and_paths() {
+        let root = temp_root("save-asset-errors");
+        std::fs::write(root.join("a.md"), "x").unwrap();
+        let mut session = Session::new();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        let ctx = serde_json::json!({ "hasDoc": true });
+        let cases: Vec<(Value, &str)> = vec![
+            (
+                serde_json::json!({ "doc": "a.md", "ext": "exe", "data": asset_b64() }),
+                "INVALID_PARAMS",
+            ),
+            (
+                serde_json::json!({ "doc": "a.md", "ext": "PNG", "data": asset_b64() }),
+                "INVALID_PARAMS",
+            ),
+            (
+                serde_json::json!({ "doc": "a.md", "ext": "png", "data": "not base64!!" }),
+                "INVALID_PARAMS",
+            ),
+            (
+                serde_json::json!({ "doc": "a.md", "ext": "png", "data": "data:image/png;base64,AAAA" }),
+                "INVALID_PARAMS",
+            ),
+            (
+                serde_json::json!({ "doc": "a.md", "ext": "png", "data": "" }),
+                "INVALID_PARAMS",
+            ),
+            (
+                serde_json::json!({ "doc": "a.md", "ext": "png", "data": 123 }),
+                "INVALID_PARAMS",
+            ),
+            (
+                serde_json::json!({ "doc": "a.md", "ext": "png" }),
+                "INVALID_PARAMS",
+            ),
+            (
+                serde_json::json!({ "doc": "a.md", "data": asset_b64() }),
+                "INVALID_PARAMS",
+            ),
+            (
+                serde_json::json!({ "ext": "png", "data": asset_b64() }),
+                "INVALID_PARAMS",
+            ),
+            (
+                serde_json::json!({ "doc": "a.txt", "ext": "png", "data": asset_b64() }),
+                "INVALID_PARAMS",
+            ),
+            (
+                serde_json::json!({ "doc": "nope.md", "ext": "png", "data": asset_b64() }),
+                "DOC_NOT_FOUND",
+            ),
+            (
+                serde_json::json!({ "doc": "../escape.md", "ext": "png", "data": asset_b64() }),
+                "INVALID_PATH",
+            ),
+            (
+                serde_json::json!({ "doc": "sub/../a.md", "ext": "png", "data": asset_b64() }),
+                "INVALID_PATH",
+            ),
+        ];
+        for (params, code) in cases {
+            let err = execute(&mut session, "doc.saveAsset", params.clone(), &ctx).unwrap_err();
+            assert_eq!(err.code(), code, "{params}");
+        }
+        // 无活动文档上下文 → UNAVAILABLE（HasDoc 谓词不满足）
+        let err = execute(
+            &mut session,
+            "doc.saveAsset",
+            serde_json::json!({ "doc": "a.md", "ext": "png", "data": asset_b64() }),
+            &Value::Null,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), "UNAVAILABLE");
+        // 失败不得留下任何附件目录或文件
+        let assets = root.join("assets");
+        let count = std::fs::read_dir(&assets)
+            .map(|rd| rd.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(count, 0, "参数/路径失败不得留下附件");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

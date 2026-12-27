@@ -31,6 +31,7 @@ review_when: 命令或事件增删改时
 | `doc.openQuickly` | query? | 宿主 UI：请求打开统一搜索浮层（文档区），返回 `{action:"quickOpen",query?}`；候选来自 `doc_list` | 内部 | M0 |
 | `doc.save` | path, content, expectedHash | 保存当前文档（带 expectedHash 前置条件） | 公共 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
+| `doc.saveAsset` | doc, ext, data | 将剪贴板图片（base64）经写入闸门落盘至文档同级 `assets/`，文件名 `<时间戳>-<随机>.<ext>`；返回 vault 相对路径 | 内部 | v0.15.0 |
 | `index.rebuild` | — | 全量重建索引（影子库执行，成功后换入；可取消，预算 600s） | 内部 | M0 |
 | `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制；影子库执行，可取消，预算 600s） | 内部 | v0.4.1 |
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；八项：主题/字号/栏宽/章节编号/字体/强调色/段首缩进/关于） | 内部 | M2 |
@@ -70,11 +71,10 @@ review_when: 命令或事件增删改时
 
 说明（[ADR-0038](decisions.md)）：**面板可见性是宿主展示策略，不是命令契约**。以下 11 条已登记命令砍出 ⌘K 命令面板——它们不是死入口，而是各有更直接的常驻入口：`app.about`（设置面板「关于」页）· `app.openSettings`（状态栏齿轮）· `doc.save`（自动保存 + ⌘S）· `doc.rename` / `doc.move`（文件行 ⋯ 菜单）· `doc.openQuickly`（统一搜索：⌘P 与侧栏搜索入口，仍经命令层）· `search.fullText`（统一搜索内容分区：⌘⇧F 直接开浮层）· `panel.toggleBacklinks`（顶栏右栏开关 + ⌘⇧B）· `view.create`（侧栏视图分区）· `export.docx` / `export.pdf`（编辑区右缘导出按钮 → 导出浮层）。该轮不改注册表 ID / 参数 / 可见性（`doc.save` 的可见性在 M6-8D 复核后续升为公共，见上表；面板仍不列它）。
 
-**计划中（未注册，不进 `command_list`）**：v0.15.0 Markdown 体系系统整治的计划中命令（`doc.saveAsset` 阶段 3 实现）。保留表头是为了让「先登记后实现」有落点；新增未注册命令时填入本表。
+**计划中（未注册，不进 `command_list`）**：当前没有计划中命令（v0.15.0 的 `doc.saveAsset` 已在阶段 3 注册并实现）。保留本节是为了让「先登记后实现」有落点；新增未注册命令时填入下表。
 
 | ID | 参数 | 作用 | 可见性 | 里程碑 |
 |---|---|---|---|---|
-| `doc.saveAsset` | doc, ext, data | 将剪贴板图片（base64）经写入闸门落盘至文档同级 `assets/`，文件名 `<时间戳>-<随机>.<ext>`；返回 vault 相对路径；见 spec §3.1 粘贴 | 内部 | v0.15.0 |
 
 > 未注册的命令不得出现在命令面板（`command_list` 走 `registry()`），否则与「宿主可列出并执行全部命令」冲突（[debt.md](debt.md) B7）。
 
@@ -84,7 +84,7 @@ review_when: 命令或事件增删改时
 - **Tab / Shift+Tab 缩进**：编辑器行为（spec §3.1「Tab / Shift+Tab 缩进」，[ADR-0039](decisions.md)），不新增命令；⌘] / ⌘[ 与 Tab / Shift+Tab 走同一对列表层级缩进命令。
 - **Enter / Shift+Enter**：编辑器行为（spec §3.1「拆分 / 合并」，[ADR-0066](decisions.md)）；`Enter` 写块分隔，`Shift+Enter` 写段内单换行，不新增命令。
 - **任务列表勾选**：点击任务列表复选框原地切换，属于 CM6 编辑器事务（spec §3.1），不新增内核写命令。
-- **粘贴**：富文本转 Markdown 属于编辑器事务；剪贴板图片经计划中内部命令 `doc.saveAsset` 走内核写入闸门落盘（spec §3.1；命令细节见下）。
+- **粘贴**：富文本转 Markdown 属于编辑器事务；剪贴板图片经内部命令 `doc.saveAsset` 走内核写入闸门落盘（spec §3.1；命令细节见下）。
 - 文档标签的打开/切换/关闭是宿主导航 chrome，不触碰内核；切换/关闭前复用保存守卫（`flushBeforeNavigate`），不新增 `doc.close` 命令。
 - `文件 > 打开文件夹…` 与 `⌘O` 复用已登记的 `app.openVault`；`文件 > 关闭标签页` 由宿主执行，不是插件命令。
 - 侧栏/右侧面板开关是宿主布局状态；面板开关仍复用内部命令 `panel.toggleBacklinks`，侧栏开关不新增命令。
@@ -198,11 +198,13 @@ review_when: 命令或事件增删改时
 - 返回：宿主意图；执行后由外壳驱动当前编辑器事务。
 - 错误：`INVALID_PARAMS`（参数非空）、`UNAVAILABLE`（无活动文档）。
 
-### `doc.saveAsset`（内部；计划中，v0.15.0）
+### `doc.saveAsset`（内部；v0.15.0）
 
 - 参数：`doc`（目标文档 vault 相对 `.md`）、`ext`（图片扩展名：`png` / `jpg` / `jpeg` / `gif` / `webp`）、`data`（base64 编码字节，不带 `data:` 前缀）。
 - 语义：经内核写入闸门把图片字节原子落盘到目标文档同级 `assets/`（vault 根文档为 `vault/assets/`）；目录不存在时创建。文件名由内核生成 `<时间戳>-<随机>.<ext>`，不得由外壳指定路径或穿越目录。返回 `{path}`（vault 相对路径）供外壳插入标准图片链接 `![…](<path>)`。
-- 错误：`INVALID_PARAMS`（参数类型 / 扩展名不在清单 / base64 解码失败）、`INVALID_PATH`、`DOC_NOT_FOUND`、`PERMISSION_DENIED` / `IO`。失败不留半截附件，也不得插入坏链接。
+- 写回：一次调用一个文件（must-not-exist：目标随机名已存在就重新生成，不覆盖）；临时文件在 `.iris/tmp/`，fsync 后 rename，失败清理；成功后发 `docs.changed` 刷新文件树，不触索引（非 `.md`）。
+- `when`：`HasDoc`（当前有活动文档）。
+- 错误：`INVALID_PARAMS`（参数类型 / 扩展名不在清单 / base64 解码失败 / 空图片数据）、`INVALID_PATH`（非 `.md` / 越界 / 符号链接 `assets` 目录或文档）、`DOC_NOT_FOUND`、`UNAVAILABLE`（无活动文档）、`READ_ONLY`、`PERMISSION_DENIED` / `IO`。失败不留半截附件，也不得插入坏链接。
 
 ### `properties_get`（只读 IPC）
 

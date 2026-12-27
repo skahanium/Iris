@@ -174,6 +174,7 @@ export function mockIpcSource(platform = "darwin") {
     { id: "editor.toggleSource", title: "切换源码模式", description: "显示或隐藏语法标记（只改显示）", visibility: "public", origin: "host", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
     { id: "editor.focusMode", title: "专注模式", description: "隐藏侧栏/右栏/状态栏，只留正文", visibility: "public", origin: "host", milestone: "M4", shortcut: null, when: null, params: [], cancelable: false },
     { id: "editor.normalizeParagraphs", title: "段落规范化", description: "把选区或全篇普通段落内的软换行转为空行（可撤销）", visibility: "public", origin: "host", milestone: "v0.15.0", shortcut: null, when: null, params: [], cancelable: false },
+    { id: "doc.saveAsset", title: "保存附件", description: "把剪贴板图片落盘到文档同级 assets/（写入闸门）", visibility: "internal", origin: "host", milestone: "v0.15.0", shortcut: null, when: "hasDoc", params: [{ name: "doc", type: "string", required: true }, { name: "ext", type: "string", required: true }, { name: "data", type: "string", required: true }], cancelable: false },
     { id: "link.insert", title: "插入链接", description: "插入指向文档或段落的链接", visibility: "public", origin: "host", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
     { id: "block.copyLink", title: "复制段链", description: "复制指向当前段落的链接", visibility: "public", origin: "host", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
     { id: "block.freeze", title: "固定段落编号", description: "给段落分配一个可被引用的固定编号", visibility: "internal", origin: "host", milestone: "M1a", shortcut: null, when: null, params: [], cancelable: false },
@@ -280,6 +281,10 @@ export function mockIpcSource(platform = "darwin") {
       // 段落规范化：内核返回宿主意图，改写由外壳驱动当前编辑器事务（v0.15.0）。
       if (id === "editor.normalizeParagraphs") {
         return { ok: true, value: { action: "normalizeParagraphs" } };
+      }
+      // 粘贴图片落盘：返回 vault 相对路径（视觉回归只拍呈现，不落真实附件）。
+      if (id === "doc.saveAsset") {
+        return { ok: true, value: { path: "assets/1700000000000-vr.png" } };
       }
       // doc.save 返回 { hash }（docSaveExecutor 契约）；缺它会让状态栏常驻「保存失败」，
       // 污染所有含编辑动作的状态截图。

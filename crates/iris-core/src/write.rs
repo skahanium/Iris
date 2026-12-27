@@ -682,6 +682,163 @@ fn is_cross_device(e: &std::io::Error) -> bool {
     matches!(e.raw_os_error(), Some(17 | 18))
 }
 
+// ── 剪贴板图片附件（v0.15.0，doc.saveAsset）────────────────────────────────
+//
+// 与文档写入同一套闸门算法：路径校验 → .iris/tmp 临时文件 + fsync → 提交前复检 →
+// rename → 失败清理。目标目录固定为文档同级 assets/，文件名由内核生成，外壳只能给
+// 扩展名与字节，不能指定路径。
+
+/// 剪贴板图片允许的扩展名白名单（commands.md `doc.saveAsset`）。
+pub const ASSET_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
+
+/// 校验附件扩展名是否在白名单内（小写精确匹配）。
+pub fn is_valid_asset_ext(ext: &str) -> bool {
+    ASSET_EXTS.contains(&ext)
+}
+
+/// 附件文件名的时间戳段：Unix 毫秒。
+fn asset_timestamp_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// 附件文件名的随机段：进程 / 时刻 / 计数器经随机种子散列，8 位十六进制。
+fn asset_random_hex() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let rand =
+        std::collections::hash_map::RandomState::new().hash_one((std::process::id(), nanos, seq));
+    format!("{:08x}", rand as u32)
+}
+
+/// 把剪贴板图片字节原子落盘到目标文档同级 `assets/`（vault 根文档为 `assets/`），
+/// 文件名 `<时间戳>-<随机>.<ext>`。返回 vault 相对路径。
+///
+/// - 目标文档必须存在（`resolve_read_target`：非 md / 越界 / 符号链接 → `INVALID_PATH`，
+///   缺失 → `DOC_NOT_FOUND`）；
+/// - `assets/` 不存在时创建（仅一层）；既存 `assets` 或文档目录不得是符号链接；
+/// - 目标文件名不复用（极小概率撞名则重新生成），提交后不留临时文件；
+/// - 不触碰索引（非 .md），调用方负责发事件。
+pub fn write_asset(
+    root: &str,
+    doc_rel: &str,
+    ext: &str,
+    bytes: &[u8],
+    actor: &Actor,
+) -> Result<String, CoreError> {
+    validate_doc_rel(doc_rel)?;
+    if !is_valid_asset_ext(ext) {
+        return Err(CoreError::InvalidParams);
+    }
+    let doc_real = resolve_read_target(root, doc_rel)?.ok_or(CoreError::DocNotFound)?;
+    let doc_dir = doc_real.parent().ok_or(CoreError::InvalidPath)?;
+    let assets_dir = doc_dir.join("assets");
+    match std::fs::symlink_metadata(&assets_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(CoreError::InvalidPath);
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => match ensure_dir_once(&assets_dir) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        },
+        Err(e) => return Err(e.into()),
+    }
+    // 目录 canonicalize 后仍在 vault 内（防竞态替换为符号链接）
+    let root_canon = std::path::Path::new(root)
+        .canonicalize()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => CoreError::VaultNotFound,
+            std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+            _ => CoreError::Io(e),
+        })?;
+    let assets_canon = assets_dir.canonicalize().map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+        _ => CoreError::Io(e),
+    })?;
+    if !assets_canon.starts_with(&root_canon) {
+        return Err(CoreError::InvalidPath);
+    }
+
+    // 文件名：<毫秒时间戳>-<随机>.<ext>；不复用已存在名字。
+    let file_name = loop {
+        let name = format!("{}-{}.{}", asset_timestamp_ms(), asset_random_hex(), ext);
+        match std::fs::symlink_metadata(assets_dir.join(&name)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break name,
+            Ok(_) => continue,
+            Err(e) => return Err(e.into()),
+        }
+    };
+    let target = assets_dir.join(&file_name);
+    // 目标本身不得是符号链接（could be raced in）；提交前复检。
+    if let Ok(meta) = std::fs::symlink_metadata(&target)
+        && (meta.file_type().is_symlink() || !meta.is_file())
+    {
+        return Err(CoreError::InvalidPath);
+    }
+
+    // 临时文件 + fsync（与 document 写入同闸门）；提交前再确认目标不存在。
+    let iris_dir = Path::new(root).join(".iris");
+    reject_symlink(&iris_dir)?;
+    let tmp_dir = iris_dir.join("tmp");
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => CoreError::PermissionDenied,
+        _ => CoreError::Io(e),
+    })?;
+    reject_symlink(&tmp_dir)?;
+    let tmp = create_temp_file(&tmp_dir, "", bytes)?;
+    match std::fs::symlink_metadata(&target) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Ok(_) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(CoreError::DocExists);
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
+    }
+    match commit_temp(&tmp, &target) {
+        Ok(()) => {}
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            if is_cross_device(&e) {
+                tracing::warn!(path = ?target, "跨卷，回退同目录临时文件");
+                let fallback = create_temp_file(&assets_dir, ".iris-tmp-", bytes)?;
+                if let Err(e2) = commit_temp(&fallback, &target) {
+                    let _ = std::fs::remove_file(&fallback);
+                    return Err(e2.into());
+                }
+            } else {
+                return Err(e.into());
+            }
+        }
+    }
+    let rel_dir = doc_rel.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let rel_path = if rel_dir.is_empty() {
+        format!("assets/{file_name}")
+    } else {
+        format!("{rel_dir}/assets/{file_name}")
+    };
+    tracing::debug!(
+        actor = %actor.label(),
+        vault = %root,
+        path = %rel_path,
+        bytes = bytes.len(),
+        pid = std::process::id(),
+        op = "asset",
+        "asset write commit"
+    );
+    Ok(rel_path)
+}
+
 /// 删除文档（v0.11.0 / ADR-0037；v0.11.4 补齐 spec I9 的写入闸门）：物理删除，不可恢复。
 ///
 /// 路径闸门与 `rename_doc_path` 同（`validate_doc_rel` + `resolve_read_target`：拒符号链接 /
@@ -1538,5 +1695,148 @@ mod tests {
             b"secret",
             "vault 外的目标不得被删除"
         );
+    }
+
+    // ── doc.saveAsset 附件写入闸门（v0.15.0 阶段 3）──────────────────────────
+
+    #[test]
+    fn asset_writes_root_doc_sibling_assets_with_generated_name() {
+        let v = TempVault::new();
+        fs::write(v.root.join("a.md"), "x").unwrap();
+        let bytes = b"\x89PNG\r\n\x1a\nfake";
+        let rel = write_asset(&v.path(), "a.md", "png", bytes, &Actor::User).unwrap();
+        assert!(rel.starts_with("assets/"), "{rel}");
+        assert!(rel.ends_with(".png"), "{rel}");
+        let name = rel.strip_prefix("assets/").unwrap();
+        let stem = name.strip_suffix(".png").unwrap();
+        let (ts, rand) = stem.split_once('-').expect("文件名应为 <时间戳>-<随机>");
+        assert!(!ts.is_empty() && ts.chars().all(|c| c.is_ascii_digit()));
+        assert_eq!(rand.len(), 8);
+        assert!(rand.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(fs::read(v.root.join(&rel)).unwrap(), bytes);
+        let leftovers: Vec<_> = fs::read_dir(v.root.join(".iris/tmp"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert!(leftovers.is_empty(), "临时文件不得残留：{leftovers:?}");
+    }
+
+    #[test]
+    fn asset_writes_nested_doc_sibling_assets_and_creates_dir() {
+        let v = TempVault::new();
+        fs::create_dir_all(v.root.join("sub/深")).unwrap();
+        fs::write(v.root.join("sub/深/a.md"), "x").unwrap();
+        let rel = write_asset(&v.path(), "sub/深/a.md", "webp", b"RIFF", &Actor::User).unwrap();
+        assert!(rel.starts_with("sub/深/assets/"), "{rel}");
+        assert!(rel.ends_with(".webp"), "{rel}");
+        assert_eq!(fs::read(v.root.join(&rel)).unwrap(), b"RIFF");
+        assert!(v.root.join("sub/深/assets").is_dir());
+    }
+
+    #[test]
+    fn asset_names_unique_across_calls() {
+        let v = TempVault::new();
+        fs::write(v.root.join("a.md"), "x").unwrap();
+        let a = write_asset(&v.path(), "a.md", "png", b"a", &Actor::User).unwrap();
+        let b = write_asset(&v.path(), "a.md", "png", b"b", &Actor::User).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(fs::read(v.root.join(&a)).unwrap(), b"a");
+        assert_eq!(fs::read(v.root.join(&b)).unwrap(), b"b");
+    }
+
+    #[test]
+    fn asset_rejects_missing_doc_bad_ext_and_escape() {
+        let v = TempVault::new();
+        assert_eq!(
+            write_asset(&v.path(), "nope.md", "png", b"x", &Actor::User)
+                .unwrap_err()
+                .code(),
+            "DOC_NOT_FOUND"
+        );
+        fs::write(v.root.join("a.md"), "x").unwrap();
+        for bad in ["exe", "PNG", "", "../png"] {
+            assert_eq!(
+                write_asset(&v.path(), "a.md", bad, b"x", &Actor::User)
+                    .unwrap_err()
+                    .code(),
+                "INVALID_PARAMS",
+                "{bad:?}"
+            );
+        }
+        for bad_doc in [
+            "a.txt",
+            "../a.md",
+            ".iris/a.md",
+            "plugins/x/a.md",
+            "sub/../a.md",
+        ] {
+            assert_eq!(
+                write_asset(&v.path(), bad_doc, "png", b"x", &Actor::User)
+                    .unwrap_err()
+                    .code(),
+                "INVALID_PATH",
+                "{bad_doc}"
+            );
+        }
+        assert!(!v.root.join("assets").exists(), "失败不得创建 assets");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn asset_rejects_symlinked_assets_dir_and_doc() {
+        let v = TempVault::new();
+        let outside = TempVault::new();
+        fs::write(v.root.join("a.md"), "x").unwrap();
+        std::os::unix::fs::symlink(&outside.root, v.root.join("assets")).unwrap();
+        let err = write_asset(&v.path(), "a.md", "png", b"x", &Actor::User).unwrap_err();
+        assert_eq!(err.code(), "INVALID_PATH");
+        assert_eq!(
+            fs::read_dir(&outside.root).unwrap().count(),
+            0,
+            "不得写出 vault"
+        );
+
+        // 文档本身是符号链接 → INVALID_PATH
+        let v2 = TempVault::new();
+        fs::write(outside.root.join("real.md"), "x").unwrap();
+        std::os::unix::fs::symlink(outside.root.join("real.md"), v2.root.join("link.md")).unwrap();
+        let err = write_asset(&v2.path(), "link.md", "png", b"x", &Actor::User).unwrap_err();
+        assert_eq!(err.code(), "INVALID_PATH");
+    }
+
+    #[test]
+    fn asset_write_failure_leaves_no_half_file_or_temp() {
+        let v = TempVault::new();
+        fs::write(v.root.join("a.md"), "x").unwrap();
+        set_fail_write(true);
+        let err = write_asset(&v.path(), "a.md", "png", b"bytes", &Actor::User).unwrap_err();
+        set_fail_write(false);
+        assert!(matches!(err, CoreError::Io(_)), "{err:?}");
+        let asset_count = fs::read_dir(v.root.join("assets"))
+            .map(|rd| rd.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(asset_count, 0, "失败不得留下半截附件");
+        let tmp_count = fs::read_dir(v.root.join(".iris/tmp"))
+            .map(|rd| rd.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(tmp_count, 0, "失败不得留下临时文件");
+    }
+
+    #[test]
+    fn asset_rename_failure_cleans_temp() {
+        let v = TempVault::new();
+        fs::write(v.root.join("a.md"), "x").unwrap();
+        set_fail_rename(true);
+        let err = write_asset(&v.path(), "a.md", "png", b"bytes", &Actor::User).unwrap_err();
+        set_fail_rename(false);
+        assert!(matches!(err, CoreError::Io(_)), "{err:?}");
+        let asset_count = fs::read_dir(v.root.join("assets"))
+            .map(|rd| rd.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(asset_count, 0);
+        let tmp_count = fs::read_dir(v.root.join(".iris/tmp"))
+            .map(|rd| rd.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(tmp_count, 0);
     }
 }

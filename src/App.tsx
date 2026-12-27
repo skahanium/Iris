@@ -104,6 +104,7 @@ import {
   docList,
   docSaveExecutor,
   executeCommand,
+  saveAsset,
   indexErrors,
   indexStatus,
   linkCandidates,
@@ -3568,6 +3569,8 @@ export default function App() {
                   linkCompletionDeps={LINK_COMPLETION_DEPS}
                   narrowMax={NARROW_MAX}
                   resolveAsset={resolveAssetForEditor}
+                  saveAsset={saveAsset}
+                  onPasteError={(message) => setToast(message, "error")}
                   caretBlinkMs={motionMs("--dur-caret")}
                   onSelectionChange={handleSelectionChange}
                   onCopyBlockLink={(id) => void copyBlockLink(id)}
