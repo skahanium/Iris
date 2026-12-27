@@ -21,6 +21,8 @@ struct Expected {
     constructs: Vec<ExpectedConstruct>,
     /// 语法模型的掩码（同上，只写 UTF-16 坐标）。
     masks: Vec<ExpectedMask>,
+    /// 语法模型的诊断（同上，只写 UTF-16 坐标；v0.15.0 阶段 4 纳入双侧对拍）。
+    diagnostics: Vec<ExpectedDiagnostic>,
 }
 
 /// 语料里的构造（跨侧断言口径：id + UTF-16 半开区间 + 归属 + 载荷）。
@@ -37,6 +39,16 @@ struct ExpectedConstruct {
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 struct ExpectedMask {
     kind: iris_core::syntax::model::MaskKind,
+    start_utf16: usize,
+    end_utf16: usize,
+}
+
+/// 语料里的诊断（severity + code + message + UTF-16 半开区间）。
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+struct ExpectedDiagnostic {
+    severity: iris_core::syntax::model::Severity,
+    code: String,
+    message: String,
     start_utf16: usize,
     end_utf16: usize,
 }
@@ -113,6 +125,20 @@ fn to_expected(doc: &iris_core::parser::ParsedDoc) -> Expected {
                 kind: m.kind,
                 start_utf16: m.start_utf16,
                 end_utf16: m.end_utf16,
+            })
+            .collect(),
+        diagnostics: doc
+            .syntax
+            .as_ref()
+            .unwrap()
+            .diagnostics
+            .iter()
+            .map(|d| ExpectedDiagnostic {
+                severity: d.severity,
+                code: d.code.clone(),
+                message: d.message.clone(),
+                start_utf16: d.start_utf16,
+                end_utf16: d.end_utf16,
             })
             .collect(),
     }
@@ -305,6 +331,24 @@ fn corpus_covers_boundary_cases() {
         "emoji-zwj.md",
         "nfd-body.md",
         "malformed-frontmatter.md",
+        // v0.15.0 阶段 4：高风险中文与边界共享语料（30+ 条）的代表项。
+        "zh-single-newline-paragraph.md",
+        "zh-fullwidth-space-line.md",
+        "zh-punct-adjacent-bold.md",
+        "zh-punct-adjacent-url.md",
+        "zh-standalone-url.md",
+        "zh-single-tilde.md",
+        "zh-dots-frontmatter.md",
+        "zh-four-backtick-fence.md",
+        "zh-quote-fence.md",
+        "zh-quote-table.md",
+        "zh-quote-heading.md",
+        "zh-multiline-setext.md",
+        "zh-empty-atx-heading.md",
+        "zh-link-code-bracket.md",
+        "zh-paragraph-then-ordered2.md",
+        "zh-frontmatter-unclosed.md",
+        "zh-refdef-in-paragraph.md",
     ] {
         let path = dir.join(name);
         assert!(path.exists(), "缺少边界语料 {name}");
@@ -362,6 +406,12 @@ fn corpus_matches_expected_json() {
             "{} 语法模型掩码不符",
             path.display()
         );
+        assert_eq!(
+            actual.diagnostics,
+            expected.diagnostics,
+            "{} 语法模型诊断不符",
+            path.display()
+        );
 
         assert_eq!(
             actual.blocks.len(),
@@ -404,16 +454,33 @@ fn corpus_matches_expected_json() {
                 path.display()
             );
             assert_eq!(a.text, e.text, "{} 第 {i} 块 text", path.display());
-            assert_eq!(
-                a.block_id,
-                e.block_id,
-                "{} 第 {i} 块 block_id",
-                path.display()
-            );
+            match (&a.block_id, &e.block_id) {
+                (None, None) => {}
+                (Some(actual_id), Some(expected_id)) => {
+                    // `is_trailer` 是跨侧 IR 的 placement 来源，不进块快照 JSON；
+                    // 这里逐字段对拍 block_id 的序列化契约。
+                    assert_eq!(
+                        actual_id.id,
+                        expected_id.id,
+                        "{} 第 {i} 块 block_id.id",
+                        path.display()
+                    );
+                    assert_eq!(actual_id.start_byte, expected_id.start_byte);
+                    assert_eq!(actual_id.end_byte, expected_id.end_byte);
+                    assert_eq!(actual_id.start_utf16, expected_id.start_utf16);
+                    assert_eq!(actual_id.end_utf16, expected_id.end_utf16);
+                }
+                _ => panic!(
+                    "{} 第 {i} 块 block_id 存在性不一致：{:?} vs {:?}",
+                    path.display(),
+                    a.block_id,
+                    e.block_id
+                ),
+            }
         }
     }
     assert!(
-        cases >= 10,
-        "语料至少 10 个 .md 用例（含 v0.4.1 边界用例），实际 {cases}"
+        cases >= 44,
+        "语料至少 44 个 .md 用例（含 v0.4.1 边界与 v0.15.0 中文风险用例），实际 {cases}"
     );
 }

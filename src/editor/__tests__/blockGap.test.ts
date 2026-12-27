@@ -138,11 +138,13 @@ describe("块分隔空行折叠（v0.12.5）", () => {
     }
   });
 
-  it("选区跨过空行时展开（复制内容仍含空行）", () => {
+  it("非空选区跨过空行时保持零高（v0.15.0：跨选不弹开，M-05）", () => {
     const { view, host } = makeView("甲\n\n乙");
     try {
       view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
-      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
+      expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
+      // 数据层不变：复制内容仍含空行。
+      expect(view.state.sliceDoc(0, view.state.doc.length)).toBe("甲\n\n乙");
     } finally {
       view.destroy();
       host.remove();
@@ -199,20 +201,28 @@ describe("块分隔空行折叠（v0.12.5）", () => {
     }
   });
 
-  it("loose list 项间空行不折叠（是列表结构）", () => {
+  it("loose list 项间空行折叠为容器内分隔（v0.15.0：容器内段距 = 块底距，M-08）", () => {
     const { view, host } = makeView("- a\n\n- b");
     try {
-      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
+      expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
     } finally {
       view.destroy();
       host.remove();
     }
   });
 
-  it("引用内的 `>` 空行不是空行，不折叠", () => {
+  it("引用内只剩 `>` 的分隔行折叠（v0.15.0：容器内段距不叠加整行行高，M-08）", () => {
     const { view, host } = makeView("> a\n>\n> b");
     try {
-      expect(lineClasses(view, 2)).not.toContain("cm-ink-block-gap");
+      expect(lineClasses(view, 2)).toContain("cm-ink-block-gap");
+      // 引用块内部的空行（`>` 剥前缀后为空）之后仍可继续折叠下一段；代码块内不折叠。
+      const code = makeView("> ```\n> a\n>\n> b\n> ```");
+      try {
+        expect(lineClasses(code.view, 3)).not.toContain("cm-ink-block-gap");
+      } finally {
+        code.view.destroy();
+        code.host.remove();
+      }
     } finally {
       view.destroy();
       host.remove();

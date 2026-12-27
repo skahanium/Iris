@@ -19,11 +19,12 @@ import { scanBlocksFromTree, type BlockScan } from "./blockScan";
 import {
   parseEditorSource,
   parseSourceTree,
+  projectTree,
   syntaxModelFromSource,
-  type ParseTree,
   type SyntaxModel,
 } from "./ir";
 import type { DialectStructure } from "./dialect";
+import type { StructureTree } from "./structure";
 
 /** 树上的 Link / Image 节点（source 坐标）：未解析的 wikilink / 悬空引用不产出 IR construct，装饰层仍需它们。 */
 export interface LinkSpan {
@@ -38,9 +39,10 @@ export interface EditorModel extends DialectStructure {
   raw: string;
   /** 剥掉的 BOM 长度（0 / 1）；dialect 数组是剥 BOM 坐标，其余（syntax/tree/longform）是 source 坐标。 */
   bom: number;
-  /** 同一次解析的 Lezer 树，**source 坐标**（BOM 文档会单独再 parse 一次，仅此边界）。 */
-  tree: ParseTree;
-  /** 与 `tree` 同坐标的 Text（= state.doc 内容）。 */
+  /** 同一次解析的结构投影，**source 坐标**（BOM 文档会单独再 parse 一次，仅此边界）。
+   * 装饰层唯一可读的结构面；原始 Lezer 树不再外露（R7 禁读 `.tree`）。 */
+  projection: StructureTree;
+  /** 与 `projection` 同坐标的 Text（= state.doc 内容）。 */
   baseDoc: Text;
   longform: LongformRange[];
   blockScan: BlockScan;
@@ -85,15 +87,16 @@ function buildEditorModelUncached(
 ): EditorModel {
   const parsed = parseEditorSource(source, renderers);
   const syntax = syntaxModelFromSource(parsed);
-  const blockScan = scanBlocksFromTree(parsed.base, parsed.tree, {
+  const blockScan = scanBlocksFromTree(parsed.base, parsed.projection, {
     frontmatterEnd: parsed.bodyOffset,
     mathRanges: parsed.mathAll,
   });
-  // 装饰层的树用 source 坐标（旧 CM6 增量树的坐标口径）。无 BOM 时就是同一次
-  // parse 的树；有 BOM 时（少见）才额外 parse 一份，避免把偏移量泄漏到十个装饰文件。
-  const tree = parsed.offset === 0 ? parsed.tree : parseSourceTree(source);
+  // 装饰层的投影用 source 坐标（旧 CM6 增量树的坐标口径）。无 BOM 时就是同一次
+  // parse 的投影；有 BOM 时（少见）才额外 parse 一份，避免把偏移量泄漏到十个装饰文件。
+  const projection =
+    parsed.offset === 0 ? parsed.projection : projectTree(parseSourceTree(source));
   const links: LinkSpan[] = [];
-  tree.iterate({
+  projection.iterate({
     enter: (n) => {
       if (n.name === "Link" || n.name === "Image") {
         links.push({ from: n.from, to: n.to, image: n.name === "Image" });
@@ -105,7 +108,7 @@ function buildEditorModelUncached(
     syntax,
     raw: source,
     bom: parsed.offset,
-    tree,
+    projection,
     baseDoc: Text.of(source.split("\n")),
     // 同一次 parse 的长文扫描：`parseEditorSource` 已按 `hasLongformCandidates` 门控
     // （`$` 或围栏行）扫好，含 mermaid 与 M6-8G 的插件围栏；这里直接复用，不再另扫。

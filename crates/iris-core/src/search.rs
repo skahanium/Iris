@@ -35,6 +35,57 @@ pub fn is_short_query(query: &str) -> bool {
     query.chars().count() < 3
 }
 
+/// CJK 文字与全角标点：软换行归一时只在两侧都是 CJK 时删除空白（spec §4.2）。
+pub(crate) fn is_cjk_char(c: char) -> bool {
+    matches!(c as u32,
+        0x2010..=0x2027
+        | 0x2E80..=0x2FFF
+        | 0x3000..=0x303F
+        | 0x3040..=0x30FF
+        | 0x3100..=0x312F
+        | 0x31A0..=0x31BF
+        | 0x31F0..=0x31FF
+        | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF
+        | 0xAC00..=0xD7AF
+        | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F
+        | 0xFF00..=0xFFEF
+        | 0x20000..=0x323AF
+    )
+}
+
+/// 检索文本归一化（spec §4.2「软换行归一」）：CJK 字符之间的空白（含软换行）折叠为
+/// 空串，其余空白折叠为单空格；首尾空白去掉。入库的 `search_fts.text` 与查询都用同一
+/// 规则，才能命中 `第一行中文\\n第二行中文` 的 `中文第二行` / `第一行中文 第二行中文`。
+///
+/// 原文 `blocks.text` 与 IR 坐标不变；只有检索索引 / 匹配 / snippet 用归一化文本。
+pub fn normalize_search_text(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i].is_whitespace() {
+            let start = i;
+            while i < chars.len() && chars[i].is_whitespace() {
+                i += 1;
+            }
+            if start == 0 || i == chars.len() {
+                continue;
+            }
+            let prev = chars[start - 1];
+            let next = chars[i];
+            if !(is_cjk_char(prev) && is_cjk_char(next)) {
+                out.push(' ');
+            }
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
 /// 构造 FTS5 trigram 索引可下推的 `LIKE` 模式：首尾加 `%`。
 ///
 /// 用户输入中的 `%`/`_` 不转义：SQLite 的 `ESCAPE` 子句会关闭 trigram 的

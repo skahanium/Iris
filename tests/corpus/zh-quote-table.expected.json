@@ -1,0 +1,43 @@
+{
+  "blocks": [
+    {
+      "heading_index": 0,
+      "ordinal": 1,
+      "kind": "table",
+      "level": null,
+      "start_byte": 2,
+      "end_byte": 39,
+      "start_utf16": 2,
+      "end_utf16": 39,
+      "text": "| a | b |\n> | --- | --- |\n> | 1 | 2 |",
+      "block_id": null
+    }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "blockquote",
+      "start_utf16": 0,
+      "end_utf16": 39,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "table",
+      "start_utf16": 2,
+      "end_utf16": 39,
+      "owner": 0,
+      "payload": {
+        "type": "table",
+        "align": [
+          "none",
+          "none"
+        ]
+      }
+    }
+  ],
+  "masks": [],
+  "diagnostics": []
+}

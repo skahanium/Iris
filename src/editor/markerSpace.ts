@@ -13,6 +13,7 @@
 import { EditorView } from "@codemirror/view";
 import { frontmatterRangeOf } from "./frontmatterFold";
 import { editorModelOf } from "./dialectField";
+import type { StructNode } from "./structure";
 
 const FULLWIDTH_SPACE = "\u3000";
 
@@ -50,9 +51,9 @@ export function markerSpaceHandler(
   if (replacement === null) return false;
   const fm = frontmatterRangeOf(state);
   if (fm && from >= fm.from && from < fm.to) return false;
-  // B2：不再自行 parse/syntaxTree；读同一份 EditorModel 的树（source 坐标）。
+  // B2 / v0.15.0 阶段 4：不再自行 parse/syntaxTree；读同一份 EditorModel 的结构投影。
   const model = editorModelOf(state);
-  for (let a: ReturnType<typeof model.tree.resolveInner> | null = model.tree.resolveInner(from, -1); a; a = a.parent) {
+  for (let a: StructNode | null = model.projection.resolveInner(from, -1); a; a = a.parent) {
     if (a.name === "FencedCode" || a.name === "CodeBlock") return false;
   }
   view.dispatch(

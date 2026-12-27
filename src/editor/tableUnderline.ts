@@ -11,7 +11,9 @@
 // 判定刻意保守（避免误伤真 Setext 标题与嵌套结构）：表块必须**每行都含 `|`**、第 2 行是
 // 分隔行、缩进 ≤3、不在引用/列表/围栏内。只认「无空行紧跟」的形态。
 //
-// 本模块零依赖（不 import ir / dialect），避免循环引用。
+// 本模块零依赖（不 import ir / dialect），避免循环引用；blankLine 同样是零依赖模块。
+
+import { isBlankLine } from "./blankLine";
 
 export type TableUnderlineKind = "thematic_break" | "table_row";
 
@@ -41,7 +43,7 @@ export function tableUnderlineAt(
   const m = /^ {0,3}(=+|-+)[ \t]*$/.exec(line);
   if (!m) return null;
   let start = index - 1;
-  while (start >= 0 && lines[start].replace(/\r$/, "").trim() !== "") start -= 1;
+  while (start >= 0 && !isBlankLine(lines[start])) start -= 1;
   start += 1;
   if (index - start < 2) return null;
   for (let k = start; k < index; k++) {

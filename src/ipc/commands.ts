@@ -258,6 +258,21 @@ export function docSaveExecutor(
   };
 }
 
+/**
+ * v0.15.0（阶段 3）：剪贴板图片落盘（内部命令 doc.saveAsset）。经内核写入闸门原子写到
+ * 目标文档同级 assets/，返回 { path }（vault 相对路径）供外壳插入标准图片链接。
+ */
+export async function saveAsset(args: {
+  doc: string;
+  ext: string;
+  data: string;
+}): Promise<{ path: string }> {
+  return (await executeCommand("doc.saveAsset", args, {
+    hasDoc: true,
+    isDirty: false,
+  })) as { path: string };
+}
+
 /** S5：重命名文档并重写全库链接（公共命令）。 */
 export async function renameDoc(path: string, newName: string): Promise<RenameResult> {
   return (await executeCommand(

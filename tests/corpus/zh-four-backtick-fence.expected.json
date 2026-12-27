@@ -1,0 +1,37 @@
+{
+  "blocks": [
+    {
+      "heading_index": 0,
+      "ordinal": 1,
+      "kind": "code",
+      "level": null,
+      "start_byte": 0,
+      "end_byte": 34,
+      "start_utf16": 0,
+      "end_utf16": 34,
+      "text": "````md\n```js\nconst x = 1;\n```\n````",
+      "block_id": null
+    }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "code_fenced",
+      "start_utf16": 0,
+      "end_utf16": 34,
+      "owner": null,
+      "payload": {
+        "type": "code_fence",
+        "info": "md"
+      }
+    }
+  ],
+  "masks": [
+    {
+      "kind": "code",
+      "start_utf16": 0,
+      "end_utf16": 34
+    }
+  ],
+  "diagnostics": []
+}

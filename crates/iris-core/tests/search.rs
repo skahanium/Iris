@@ -101,6 +101,41 @@ fn search_multi_segment_query_uses_fts_and_requires_exact_substring() {
 }
 
 #[test]
+fn search_matches_across_soft_line_breaks_with_cjk_normalization() {
+    let root = temp_dir("softbreak");
+    fs::write(root.join("a.md"), "第一行中文\n第二行中文\n").unwrap();
+    fs::write(root.join("b.md"), "hello\nworld\n").unwrap();
+    let mut idx = Indexer::open(&root).unwrap();
+    idx.rebuild(&root, &mut |_, _| {}).unwrap();
+
+    for q in [
+        "中文第二行",
+        "第一行中文 第二行中文",
+        "第一行中文\n第二行中文",
+    ] {
+        let hits = idx.search(q, 20).unwrap();
+        assert!(
+            hits.iter().any(|h| h.path == "a.md"),
+            "{q:?} 必须命中跨软换行的中文：{hits:?}"
+        );
+    }
+    // 英文软换行归一为单空格，与 `hello world` 的查询一致。
+    let hits = idx.search("hello world", 20).unwrap();
+    assert!(hits.iter().any(|h| h.path == "b.md"), "{hits:?}");
+
+    // 快照包含归一化后的命中（snippet 内 ranges 指回归一化文本）。
+    let hit = idx
+        .search("中文第二行", 20)
+        .unwrap()
+        .into_iter()
+        .find(|h| h.path == "a.md")
+        .unwrap();
+    assert!(hit.snippet.contains("中文第二行"), "{hit:?}");
+    assert!(!hit.ranges.is_empty(), "{hit:?}");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn search_special_chars_are_literal_and_empty_is_empty() {
     let (_root, idx) = indexed("special");
     assert!(idx.search("", 20).unwrap().is_empty());

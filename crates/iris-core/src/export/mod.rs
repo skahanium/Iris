@@ -35,14 +35,15 @@ pub const PANDOC_VERSION_PIN: &str = "3.14";
 
 /// 导出使用的 Pandoc reader 方言（spec §2.8 v0.50）：**显式声明并锁定**，不依赖
 /// Pandoc 的默认 reader。禁用 Iris 方言不含的扩展（上下标 / 智能标点 / 隐式 figure），
-/// 开启 GFM 该有的行为（裸 URL 与邮箱自动链接、列表/引用可打断段落）。
+/// 开启列表可打断段落（与 CommonMark / comrak 一致）；不启用 bare autolink reader。
 ///
-/// 裸自动链接分工（ADR-0044 决定 1）：scheme URL 与邮箱由 reader 转（尾部标点边界
-/// 比内核 IR span 更准）；`www.` reader 不处理，由过滤器按 IR span 窄重写。
+/// 裸自动链接分工（ADR-0067）：全部裸自动链接由过滤器按 IR 的 `autolink` span 统一窄
+/// 重写（reader 的边界不参与，避免 comrak / Lezer / Pandoc 三套边界）；`+hard_line_breaks`
+/// 让段内单换行在 Typst / docx 保留真实换行（ADR-0066）。
 ///
 /// 不切 `-f gfm`：filter 输出依赖 fenced_divs / raw_attribute / attributes / REF 域，
 /// gfm reader 不支持（ADR-0043）。
-pub const EXPORT_READER: &str = "markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+autolink_bare_uris+lists_without_preceding_blankline";
+pub const EXPORT_READER: &str = "markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header-autolink_bare_uris+hard_line_breaks+lists_without_preceding_blankline";
 
 /// 导出进度回调（phase, pct）：只在真实阶段边界发射，供 `export.progress` 用。
 pub type Progress<'a> = &'a mut dyn FnMut(&str, u8);
@@ -701,7 +702,7 @@ mod tests {
         // 逐字 pin：reader 方言变更必须同时改 spec §2.8 与本常量（同一次提交）。
         assert_eq!(
             EXPORT_READER,
-            "markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header+autolink_bare_uris+lists_without_preceding_blankline"
+            "markdown-superscript-subscript-smart-implicit_figures-blank_before_blockquote-blank_before_header-autolink_bare_uris+hard_line_breaks+lists_without_preceding_blankline"
         );
         // 不得开启 Iris 方言不含的扩展。
         for banned in [
@@ -710,16 +711,17 @@ mod tests {
             "+smart",
             "+implicit_figures",
             "+emoji",
+            "+autolink_bare_uris",
         ] {
             assert!(
                 !EXPORT_READER.contains(banned),
                 "reader 开启了禁用扩展：{banned}"
             );
         }
-        // 裸 URL 与邮箱由 reader 接管（ADR-0044 决定 1）；`www.` 仍由过滤器窄重写。
+        // 段内单换行保留真实换行（ADR-0066）；裸自动链接统一由过滤器按 IR 窄重写。
         assert!(
-            EXPORT_READER.contains("+autolink_bare_uris"),
-            "reader 必须启用 autolink_bare_uris（scheme URL 与邮箱由 reader 转）"
+            EXPORT_READER.contains("+hard_line_breaks"),
+            "reader 必须启用 hard_line_breaks（段内单换行保留真实换行）"
         );
         // 两种目标都必须使用同一显式 reader。
         let dir = Path::new("/tmp");

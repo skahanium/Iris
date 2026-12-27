@@ -19,7 +19,7 @@ import type { CommandDescriptor } from "../ipc/bindings/CommandDescriptor";
 
 /**
  * 面板不展示的命令。两类：
- *   · 死入口——缺必填参数、只能从各自的上下文触发（v0.10.2 起的 7 条）；
+ *   · 死入口——缺必填参数、只能从各自的上下文触发（v0.10.2 起的 7 条；v0.15.0 追加 `doc.saveAsset`）；
  *   · 入口收敛（v0.11.19，ADR-0038）——不是死入口，而是各有更直接的常驻入口。
  *     其中只有 `doc.openQuickly` 仍经命令层（它是返回宿主意图的命令；⌘P 与侧栏搜索
  *     入口走 `App.tsx` 的 `runCommand` 分支）。`search.fullText` 是「执行检索」的命令
@@ -33,6 +33,9 @@ export const PALETTE_HIDDEN_IDS: ReadonlySet<string> = new Set([
   "view.addRow", // 视图工具条「＋ 新建行」
   "export.typst", // 调试/黄金样例，无用户入口
   "property.set", // 属性面板单键写回
+  // v0.15.0（阶段 3）：粘贴剪贴板图片时由编辑器上下文调用（doc / ext / data 必填），
+  // 面板给不出参数，也不该出现裸调入口。
+  "doc.saveAsset",
   // v0.11.4：doc.delete 的必填参数（path + expectedHash）面板给不出，runCommand 也没有
   // 专属分支——落到兜底只会弹「需要在对应位置操作（需要参数：path、expectedHash）」。
   // ADR-0037 声明的「⌘K 命令面板」入口因此是死入口；正确入口是文件行右键菜单。

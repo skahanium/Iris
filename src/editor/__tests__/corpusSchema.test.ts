@@ -33,6 +33,7 @@ describe("语料 schema v3", () => {
       expect(Array.isArray(parsed.blocks), path).toBe(true);
       expect(Array.isArray(parsed.constructs), path).toBe(true);
       expect(Array.isArray(parsed.masks), path).toBe(true);
+      expect(Array.isArray(parsed.diagnostics), path).toBe(true);
     }
   });
 

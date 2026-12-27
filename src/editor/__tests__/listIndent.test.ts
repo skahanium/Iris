@@ -327,3 +327,40 @@ describe("按键绑定", () => {
     expect(docOf(view)).toBe(`${FW}para\n`);
   });
 });
+
+describe("v0.15.0 M-10：段首（offset 0）按 Tab 缩进整个段落", () => {
+  it("光标在段首：整段全部源行一起缩进", () => {
+    const view = mount("甲\n乙\n丙");
+    at(view, 1, 0);
+    expect(indentMarkdown(view)).toBe(true);
+    expect(docOf(view)).toBe(`${FW}甲\n${FW}乙\n${FW}丙`);
+  });
+
+  it("光标在段中：同样作用于整个块（回归）", () => {
+    const view = mount("甲\n乙\n丙");
+    at(view, 2, 1);
+    expect(indentMarkdown(view)).toBe(true);
+    expect(docOf(view)).toBe(`${FW}甲\n${FW}乙\n${FW}丙`);
+  });
+
+  it("光标在段末：同样作用于整个块", () => {
+    const view = mount("甲\n乙");
+    at(view, 2, 1);
+    expect(indentMarkdown(view)).toBe(true);
+    expect(docOf(view)).toBe(`${FW}甲\n${FW}乙`);
+  });
+
+  it("Shift+Tab 在段首退掉整段缩进", () => {
+    const view = mount(`${FW}甲\n${FW}乙`);
+    at(view, 1, 0);
+    expect(outdentMarkdown(view)).toBe(true);
+    expect(docOf(view)).toBe("甲\n乙");
+  });
+
+  it("列表项首行仍走列表层级语义（不被段落探针抢走）", () => {
+    const view = mount("- a\n- b");
+    at(view, 2, 0);
+    expect(indentMarkdown(view)).toBe(true);
+    expect(docOf(view)).toBe("- a\n  - b");
+  });
+});

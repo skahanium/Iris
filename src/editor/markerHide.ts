@@ -52,12 +52,12 @@ import { linkDisplayReplacedRanges } from "./linkDisplay";
 import { longformReplacedRanges } from "./longformDecor";
 import { irisBlockReplacedRanges } from "./irisBlockDecor";
 import { replacedRangesOf } from "./replacedRanges";
+import { isDragging, rangeExpandsInline } from "./selectionFreeze";
+import { isBlankLine } from "./blankLine";
+import type { StructNode } from "./structure";
 
-/** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
-type SyntaxNode = ReturnType<import("./editorModel").EditorModel["tree"]["resolveInner"]>;
-
-/** 围栏行（``` / ~~~ 开头）：整行折叠的判据。 */
-const FENCE_RE = /^\s*(?:```|~~~)/;
+/** 结构投影节点（v0.15.0 阶段 4：只读 IR 结构投影，不再直接访问 `.tree`）。 */
+type SyntaxNode = StructNode;
 
 /** 行内缩进字符：列表缩进只认 ASCII 空格与制表符（与 Lezer 的 `space()` 同口径）。 */
 function isIndentChar(ch: string): boolean {
@@ -108,15 +108,17 @@ interface Marker {
   /** 所属结构区间（光标进入判据）。 */
   ownerFrom: number;
   ownerTo: number;
+  /** 所属结构是否**行内**结构（强调 / 行内代码 / 删除线）——范围选区只对行内结构按需展开。 */
+  ownerInline: boolean;
   /** 整行隐身（含行尾换行）：Setext 下划线行用，避免只隐藏文本后留下空行。 */
   block: boolean;
   /**
-   * `marker` = 语法标记隐身；`task` = 任务列表复选框（只读呈现）；`entity` = 实体解码呈现；
+   * `marker` = 语法标记隐身；`task` = 任务列表复选框（点击切换）；`entity` = 实体解码呈现；
    * `list` = 列表标记隐身并以符号 / 编号 widget 呈现（v0.11.20）；`listIndent` = 列表项
    * 续行的行首缩进（渲染模式恒隐）。
    */
   kind: "marker" | "task" | "entity" | "fold" | "list" | "listIndent";
-  /** 任务列表的勾选状态（只读，不写回）。 */
+  /** 任务列表的勾选状态（点击复选框原地切换，v0.15.0 阶段 3）。 */
   checked: boolean;
   /** 实体解码后的文本（`kind === "entity"`）；列表标记的显示文本（`kind === "list"`，如 `•` / `1.`）。 */
   text: string;
@@ -149,30 +151,68 @@ class EntityText extends WidgetType {
   }
 }
 
-/** 任务列表复选框：只读呈现，勾选状态不写回（改动需切源码模式，spec §2.7.1）。 */
+/**
+ * 点击任务列表复选框原地切换 `[ ]` ↔ `[x]`（v0.15.0 阶段 3，spec §3.1；M-17）。
+ *
+ * 只替换方括号内的单字符，保留缩进与容器前缀（引用 / 列表标记原样）；一次 CM6 事务
+ * 进入撤销栈并触发自动保存。只读态、IME 组合期间、源码模式 / preserveRaw 不切换。
+ */
+export function toggleTaskCheckbox(view: EditorView, from: number): boolean {
+  const state = view.state;
+  if (state.readOnly || view.composing) return false;
+  if (state.facet(sourceMode) || state.facet(preserveRaw)) return false;
+  if (from < 0 || from + 3 > state.doc.length) return false;
+  const marker = state.sliceDoc(from, from + 3);
+  if (!/^\[[ xX]\]$/.test(marker)) return false;
+  const insert = marker[1] === " " ? "x" : " ";
+  view.dispatch({
+    changes: { from: from + 1, to: from + 2, insert },
+    userEvent: "input",
+  });
+  return true;
+}
+
+/** 任务列表复选框：点击原地切换（spec §3.1；v0.15.0 M-17）。 */
 class TaskCheckbox extends WidgetType {
-  constructor(readonly checked: boolean) {
+  constructor(
+    readonly checked: boolean,
+    readonly from: number,
+  ) {
     super();
   }
 
   eq(other: TaskCheckbox): boolean {
-    return other.checked === this.checked;
+    return other.checked === this.checked && other.from === this.from;
   }
 
   ignoreEvent(): boolean {
     return false;
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const span = document.createElement("span");
     span.className = "cm-ink-task-box";
     span.textContent = this.checked ? "☑" : "☐";
-    span.title = "任务列表（只读）：勾选状态不写回，改动请切源码模式";
-    span.setAttribute("role", "img");
-    span.setAttribute(
-      "aria-label",
-      this.checked ? "任务已完成（只读）" : "任务未完成（只读）",
-    );
+    span.title = "点击切换任务完成状态";
+    span.setAttribute("role", "checkbox");
+    span.setAttribute("aria-checked", this.checked ? "true" : "false");
+    span.setAttribute("aria-label", this.checked ? "任务已完成" : "任务未完成");
+    span.addEventListener("mousedown", (e) => {
+      // 不让编辑器把指针点击映射成光标落入原子区间 / 启动选区拖拽。
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    span.addEventListener("click", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (toggleTaskCheckbox(view, this.from)) return;
+      // 兜底：装饰位置若因映射滞后，按 DOM 位置再探测一次标记起点。
+      const at = view.posAtDOM(span);
+      for (const pos of [at - 1, at]) {
+        if (pos >= 0 && toggleTaskCheckbox(view, pos)) return;
+      }
+    });
     return span;
   }
 }
@@ -261,9 +301,22 @@ export function makeClaimedBy(claimed: Span[]): (from: number, to: number) => bo
   };
 }
 
-function ownerOf(node: SyntaxNode): Span | null {
+/** 所属结构：区间 + 是否行内结构。 */
+type Owner = Span & { inline: boolean };
+
+/** 行内结构：范围选区完整落在其内（含端点）时按需展开（spec §3.1「范围选区不展开沿途标记」）。 */
+const INLINE_OWNER_NAMES: ReadonlySet<string> = new Set([
+  "Emphasis",
+  "StrongEmphasis",
+  "Strikethrough",
+  "InlineCode",
+]);
+
+function ownerOf(node: SyntaxNode): Owner | null {
   for (let a: SyntaxNode | null = node.parent; a; a = a.parent) {
-    if (OWNER_NAMES.has(a.name)) return { from: a.from, to: a.to };
+    if (OWNER_NAMES.has(a.name)) {
+      return { from: a.from, to: a.to, inline: INLINE_OWNER_NAMES.has(a.name) };
+    }
   }
   return null;
 }
@@ -273,7 +326,7 @@ function collect(state: EditorState): Marker[] {
   const doc = state.doc;
   // B2：读 EditorModel 的同一次 parse 树（全文；不再 ensureSyntaxTree）。
   const model = editorModelOf(state);
-  const tree = model.tree;
+  const tree = model.projection;
   const out: Marker[] = [];
   /** 树里已有的 HorizontalRule 区间（A52：IR 合成的分割线不能与之重复）。 */
   const treeThematic: Span[] = [];
@@ -281,7 +334,7 @@ function collect(state: EditorState): Marker[] {
   const pushRaw = (
     from: number,
     to: number,
-    owner: Span,
+    owner: Owner,
     block: boolean,
     kind: Marker["kind"] = "marker",
     checked = false,
@@ -298,6 +351,7 @@ function collect(state: EditorState): Marker[] {
       to,
       ownerFrom: owner.from,
       ownerTo: owner.to,
+      ownerInline: owner.inline,
       block,
       kind,
       checked,
@@ -321,13 +375,14 @@ function collect(state: EditorState): Marker[] {
    * CM6 会丢弃紧跟 block replace 之后那一行的行装饰（含换行折叠时后一行丢排版类）；
    * 不含换行 + 零高占位 widget（`FoldGapWidget`）则既不留空行、也不影响后一行。
    */
-  const pushFold = (from: number, to: number, owner: Span): void => {
+  const pushFold = (from: number, to: number, owner: Owner): void => {
     if (to <= from) return;
     out.push({
       from,
       to,
       ownerFrom: owner.from,
       ownerTo: owner.to,
+      ownerInline: false,
       block: true,
       kind: "fold",
       checked: false,
@@ -336,7 +391,7 @@ function collect(state: EditorState): Marker[] {
     });
   };
 
-  const push = (from: number, to: number, owner: Span, name = ""): void => {
+  const push = (from: number, to: number, owner: Owner, name = "", atomic = true): void => {
     if (ABSORB_TRAILING.has(name)) {
       while (to < owner.to && to < doc.length) {
         const ch = doc.sliceString(to, to + 1);
@@ -344,7 +399,7 @@ function collect(state: EditorState): Marker[] {
         to += 1;
       }
     }
-    pushRaw(from, to, owner, false);
+    pushRaw(from, to, owner, false, "marker", false, "", atomic);
   };
 
   /** 列表标记的显示文本：无序 `•`；有序 = 首项起始号 + 本项在兄弟中的下标，沿用首项分隔符。 */
@@ -374,7 +429,7 @@ function collect(state: EditorState): Marker[] {
     const mark = item.firstChild;
     if (!mark || mark.name !== "ListMark") return;
     const first = doc.lineAt(item.from);
-    const owner = { from: item.from, to: item.to };
+    const owner: Owner = { from: item.from, to: item.to, inline: false };
     let isTask = false;
     for (let c = mark.nextSibling; c; c = c.nextSibling) {
       if (c.name === "Task") {
@@ -387,7 +442,7 @@ function collect(state: EditorState): Marker[] {
     let from = mark.from;
     const before = first.text.slice(0, mark.from - first.from);
     const gt = before.lastIndexOf(">");
-    if (gt < 0 || !/^[ \t]*$/.test(before.slice(gt + 1))) {
+    if (gt < 0 || !isBlankLine(before.slice(gt + 1))) {
       while (from > first.from && isIndentChar(doc.sliceString(from - 1, from))) from -= 1;
     }
     let to = mark.to;
@@ -430,12 +485,25 @@ function collect(state: EditorState): Marker[] {
         // 围栏行整行折叠（含换行）：只隐藏 ``` 与 info string 会留下空行（v0.7.1 S4；
         // spec §2.7.1「围栏行隐藏后不得留下空行」）。围栏内的 CodeMark / CodeInfo 由
         // 整行折叠覆盖，故不再单独收集（`return false` 不下钻）。
-        const owner = { from: ref.from, to: ref.to };
-        const first = doc.lineAt(ref.from);
-        const last = doc.lineAt(Math.max(ref.from, ref.to - 1));
-        if (FENCE_RE.test(first.text)) pushFold(first.from, first.to, owner);
-        if (last.number !== first.number && FENCE_RE.test(last.text)) {
-          pushFold(last.from, last.to, owner);
+        //
+        // v0.15.0（M-12）：开闭行改由 `FencedCode` 的首 / 末 `CodeMark` **节点**定位，
+        // 不再按行文本正则判——四反引号围栏里的 ```` ``` ```` 内容行、未闭合围栏的末行
+        // 曾被误折叠；引用内围栏（`> ```js`）因行首是 `>` 而完全不折叠、残留 `> `。
+        const owner: Owner = { from: ref.from, to: ref.to, inline: false };
+        let openLine: number | null = null;
+        let closeLine: number | null = null;
+        for (let c = ref.node.firstChild; c; c = c.nextSibling) {
+          if (c.name !== "CodeMark") continue;
+          if (openLine === null) openLine = doc.lineAt(c.from).number;
+          else closeLine = doc.lineAt(c.from).number;
+        }
+        if (openLine !== null) {
+          const open = doc.line(openLine);
+          pushFold(open.from, open.to, owner);
+        }
+        if (closeLine !== null && closeLine !== openLine) {
+          const close = doc.line(closeLine);
+          pushFold(close.from, close.to, owner);
         }
         return false;
       }
@@ -443,19 +511,32 @@ function collect(state: EditorState): Marker[] {
         // 所属结构取自身且**不设原子**（spec §3.1 v0.44）：否则光标永远进不去，
         // 源码模式下也只剩边界可停。
         treeThematic.push({ from: ref.from, to: ref.to });
-        pushRaw(ref.from, ref.to, { from: ref.from, to: ref.to }, false, "marker", false, "", false);
+        pushRaw(
+          ref.from,
+          ref.to,
+          { from: ref.from, to: ref.to, inline: false },
+          false,
+          "marker",
+          false,
+          "",
+          false,
+        );
         return;
       }
       if (name === "SetextHeading1" || name === "SetextHeading2") {
         const line = doc.lineAt(ref.to);
         // 下划线行整行折叠（不含换行 + 零高占位，见 pushFold 的说明）。
-        pushFold(line.from, line.to, { from: ref.from, to: ref.to });
+        // v0.15.0（M-16）：下划线里的 `HeaderMark` 不再单独收集——否则同一区间会落
+        // fold + marker 两个 replace。**这里仍要继续下钻**：标题正文里的行内标记
+        // （强调 / 行内代码等）照常显隐，只有下划线那一个节点被跳过（见下方
+        // `HeaderMark` 分支）。
+        pushFold(line.from, line.to, { from: ref.from, to: ref.to, inline: false });
         return;
       }
       if (name === "Entity") {
         // 实体：按 §2.7 解码口径显示为字符。所属结构取节点自身（不是段落），
         // 且不进 atomicRanges——否则光标进不去、源码永远无法编辑。
-        const self = { from: ref.from, to: ref.to };
+        const self: Owner = { from: ref.from, to: ref.to, inline: false };
         const raw = doc.sliceString(ref.from, ref.to);
         pushRaw(ref.from, ref.to, self, false, "entity", false, decodeEntity(raw), false);
         return;
@@ -465,23 +546,36 @@ function collect(state: EditorState): Marker[] {
         // typography 的 tags.url → cm-ink-url 负责）。所属结构取节点自身、不进原子区间。
         const src = doc.sliceString(ref.from, ref.to);
         if (src.startsWith("<") && src.endsWith(">") && src.length > 2) {
-          const self = { from: ref.from, to: ref.to };
+          const self: Owner = { from: ref.from, to: ref.to, inline: false };
           pushRaw(ref.from, ref.from + 1, self, false, "marker", false, "", false);
           pushRaw(ref.to - 1, ref.to, self, false, "marker", false, "", false);
         }
         return;
       }
       if (name === "TaskMarker") {
-        // 任务列表 `[ ]` / `[x]`：只读复选框呈现，勾选不写回。
-        const owner = ownerOf(ref.node) ?? { from: ref.from, to: ref.to };
+        // 任务列表 `[ ]` / `[x]`：复选框呈现，点击原地切换（v0.15.0 阶段 3）。
+        const owner = ownerOf(ref.node) ?? { from: ref.from, to: ref.to, inline: false };
         const raw = doc.sliceString(ref.from, ref.to);
         pushRaw(ref.from, ref.to, owner, false, "task", /\[x\]/i.test(raw));
         return;
       }
       if (!MARKER_NAMES.has(name)) return;
+      if (name === "HeaderMark") {
+        const parent = ref.node.parent?.name;
+        // Setext 下划线已整行折叠，不再重复收集（否则同区间两个 replace）。
+        if (parent === "SetextHeading1" || parent === "SetextHeading2") return;
+      }
       const owner = ownerOf(ref.node);
       if (!owner) return;
-      push(ref.from, ref.to, owner, name);
+      // v0.15.0（M-14）：空 ATX 标题（整行只有 `#`）的标记不设原子区间——标记隐身 +
+      // atomic 会让整行没有可落脚的正文，键盘左右键永远进不去（幽灵行）。光标仍可
+      // 进入隐身区间继续输入。
+      let atomic = true;
+      if (name === "HeaderMark") {
+        const body = doc.sliceString(owner.from, owner.to).replace(/^[ \t]*#{1,6}[ \t]*/, "");
+        if (isBlankLine(body)) atomic = false;
+      }
+      push(ref.from, ref.to, owner, name, atomic);
     },
   });
   // A52（v0.12.14）：表后紧跟的 `---` 在解析树里被等长掩码（否则 Lezer 把整块当
@@ -492,15 +586,25 @@ function collect(state: EditorState): Marker[] {
     const from = c.start_utf16;
     const to = c.end_utf16;
     if (treeThematic.some((r) => r.from < to && r.to > from)) continue;
-    pushRaw(from, to, { from, to }, false, "marker", false, "", false);
+    pushRaw(from, to, { from, to, inline: false }, false, "marker", false, "", false);
   }
   return out;
 }
 
-/** 选区是否严格重叠标记所属结构（边界相接不算进入）。 */
+/**
+ * 选区是否进入标记所属结构（spec §3.1）。
+ *
+ * - **折叠光标**：严格 overlap（边界相接不算进入，方向键经过不塌陷）；
+ * - **非空选区**：不按 strict overlap 展开沿途标记；仅当整个选区完整包含在单个
+ *   **行内**结构区间内（含端点）且拖拽已结束时才按需展开（M-06）。
+ */
 function entered(state: EditorState, m: Marker): boolean {
   for (const r of state.selection.ranges) {
-    if (r.from < m.ownerTo && r.to > m.ownerFrom) return true;
+    if (r.empty) {
+      if (r.from < m.ownerTo && r.to > m.ownerFrom) return true;
+      continue;
+    }
+    if (rangeExpandsInline(state, r.from, r.to, m.ownerFrom, m.ownerTo, m.ownerInline)) return true;
   }
   return false;
 }
@@ -509,6 +613,13 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
   if (state.facet(sourceMode) || state.facet(preserveRaw)) {
     return { markers, decos: Decoration.none, atomic: Decoration.none };
   }
+  // v0.15.0（M-16）：光标在块公式区间内时该区间按源码编辑——区间内的普通 Markdown
+  // 标记（反引号 / 强调 / 引用等）不再隐身，否则改公式源码时看不到自己在改什么。
+  const openMath = editorModelOf(state).longform.filter(
+    (r) =>
+      r.kind === "math-block" &&
+      state.selection.ranges.some((s) => s.from < r.to && s.to > r.from),
+  );
   // 让位：与其它层**当前实际替换**的区间相交即跳过（claimed 按 from 升序，
   // markers 也按 from 升序，cursor 单向前进）。
   const claimedBy = makeClaimedBy(claimedRanges(state));
@@ -516,7 +627,8 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
   const atomic: Array<Range<Decoration>> = [];
   for (const m of markers) {
     // 续行缩进（listIndent）是结构空白：渲染模式恒隐，不随光标进入展开。
-    if (m.kind !== "listIndent" && entered(state, m)) continue;
+    const inOpenMath = openMath.some((r) => m.from >= r.from && m.to <= r.to);
+    if (m.kind !== "listIndent" && (inOpenMath || entered(state, m))) continue;
     if (claimedBy(m.from, m.to)) continue;
     if (m.kind === "fold") {
       // 整行折叠：零高占位 widget，不进 atomicRanges（光标进入结构时本层整体让位）。
@@ -525,7 +637,7 @@ function build(state: EditorState, markers: Marker[]): MarkerState {
       continue;
     }
     if (m.kind === "task") {
-      const box = Decoration.replace({ widget: new TaskCheckbox(m.checked) });
+      const box = Decoration.replace({ widget: new TaskCheckbox(m.checked, m.from) });
       decos.push(box.range(m.from, m.to));
       if (m.atomic) atomic.push(box.range(m.from, m.to));
       continue;
@@ -567,6 +679,10 @@ const markerField = StateField.define<MarkerState>({
     const modeToggled =
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
+    // 拖拽状态变化会改「范围选区是否按需展开行内结构标记」（M-06）。
+    if (isDragging(tr.startState) !== isDragging(tr.state)) {
+      return build(tr.state, value.markers);
+    }
     if (tr.docChanged || modeToggled) return build(tr.state, collect(tr.state));
     // B2：模型随 docChanged 同步重建（没有后台 parse 完成事件）。字段缺席的极简
     // 测试组合会得到 undefined === undefined，不触发重建。

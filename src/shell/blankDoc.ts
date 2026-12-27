@@ -28,6 +28,8 @@ export function untitledName(n: number): string {
 
 /** 文本是否「实质空白」：仅 ASCII 空白（全角空格 / NBSP / BOM 都算内容）。 */
 export function isBlankText(text: string): boolean {
+  // 口径与 `src/editor/blankLine.ts` 的 `isAsciiWhitespace` 相同（只认 ASCII 空白）；
+  // 这里刻意不 import 编辑器模块——`xtask boundaries` R6 不允许 shell → editor 的跨层值 import。
   return /^[ \t\r\n]*$/.test(text);
 }
 

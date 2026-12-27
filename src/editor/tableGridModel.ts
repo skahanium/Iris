@@ -4,6 +4,7 @@
 
 import { decodeEntitiesStrict } from "./htmlEntities";
 import { tableAlignments, type Align } from "./ir";
+import { isBlankLine } from "./blankLine";
 
 export type { Align } from "./ir";
 
@@ -42,7 +43,7 @@ export function parseGfm(text: string): Grid {
   for (const line of text.split("\n")) {
     const lineOffset = offset;
     offset += line.length + 1;
-    if (line.trim() === "") continue;
+    if (isBlankLine(line)) continue;
     // 第 2 行是分隔行（|---|---|），只跳这一行；正文里的 --- 行不误杀
     const isSecond = lineIndex === 1;
     lineIndex += 1;
@@ -74,7 +75,7 @@ export function parseGfm(text: string): Grid {
   }
   for (const c of rows[0]) c.anchor.header = true;
   // 对齐复用 ir.ts 的 tableAlignments（不写第二份解析）；分隔行没有的列补 none。
-  const headerStart = text.split("\n").findIndex((l) => l.trim() !== "");
+  const headerStart = text.split("\n").findIndex((l) => !isBlankLine(l));
   const alignedText =
     headerStart > 0 ? text.split("\n").slice(headerStart).join("\n") : text;
   const parsedAlign = delimiterSeen ? tableAlignments(alignedText) : [];

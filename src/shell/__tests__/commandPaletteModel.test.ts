@@ -30,7 +30,7 @@ function cmd(
 }
 
 describe("命令面板模型（v0.10.2）", () => {
-  it("隐藏 7 条缺参数的死入口（它们各有正确位置）", () => {
+  it("隐藏 8 条缺参数的死入口（它们各有正确位置）", () => {
     const all = [
       cmd("folder.create"),
       cmd("links.rewrite"),
@@ -41,6 +41,8 @@ describe("命令面板模型（v0.10.2）", () => {
       // v0.11.4：doc.delete 的必填参数（path + expectedHash）面板给不出，runCommand 也
       // 没有专属分支——ADR-0037 声明的「⌘K 命令面板」入口此前是死入口。
       cmd("doc.delete"),
+      // v0.15.0：doc.saveAsset 的必填参数（doc / ext / data）只能由编辑器粘贴上下文补齐。
+      cmd("doc.saveAsset"),
       cmd("doc.create"),
     ];
     const shown = paletteCommands(all).map((c) => c.id);
@@ -70,7 +72,7 @@ describe("命令面板模型（v0.10.2）", () => {
       "app.pluginRevoke",
     ];
     for (const id of pruned) expect(PALETTE_HIDDEN_IDS.has(id), id).toBe(true);
-    expect(PALETTE_HIDDEN_IDS.size).toBe(7 + pruned.length);
+    expect(PALETTE_HIDDEN_IDS.size).toBe(8 + pruned.length);
     expect(paletteCommands(pruned.map((id) => cmd(id)))).toEqual([]);
     // 真正的命令型动作（无常驻专属 UI）仍在面板里
     const kept = [

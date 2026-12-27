@@ -2,5 +2,6 @@
   "blocks": [],
   "syntax_version": 3,
   "constructs": [],
-  "masks": []
+  "masks": [],
+  "diagnostics": []
 }

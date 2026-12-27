@@ -41,7 +41,7 @@ describe("A52 · 表后下划线（v0.12.14）", () => {
     expect(model.headings).toEqual([]);
     expect(model.blockScan.blocks).toEqual([]);
     const names: string[] = [];
-    model.tree.iterate({
+    model.projection.iterate({
       enter: (n) => {
         names.push(n.name);
       },
@@ -66,7 +66,8 @@ describe("A52 · 表后下划线（v0.12.14）", () => {
     const plain = buildSyntaxModel("标题\n---\n");
     expect(plain.constructs.map((c) => c.id)).toEqual(["heading_setext"]);
     const withPipe = buildSyntaxModel("a | b\nc | d\n---\n");
-    expect(withPipe.constructs.map((c) => c.id)).toEqual(["heading_setext"]);
+    // 多行 Setext 标题的行间换行在内核里是 soft_break（owner 指标题），双侧同形。
+    expect(withPipe.constructs.map((c) => c.id)).toEqual(["heading_setext", "soft_break"]);
     expect(buildEditorModel("a | b\nc | d\n---\n").headings.length).toBe(1);
   });
 

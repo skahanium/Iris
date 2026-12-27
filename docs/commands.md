@@ -31,11 +31,13 @@ review_when: 命令或事件增删改时
 | `doc.openQuickly` | query? | 宿主 UI：请求打开统一搜索浮层（文档区），返回 `{action:"quickOpen",query?}`；候选来自 `doc_list` | 内部 | M0 |
 | `doc.save` | path, content, expectedHash | 保存当前文档（带 expectedHash 前置条件） | 公共 | M0 |
 | `doc.reload` | path | 从磁盘重载 | 内部 | M0 |
+| `doc.saveAsset` | doc, ext, data | 将剪贴板图片（base64）经写入闸门落盘至文档同级 `assets/`，文件名 `<时间戳>-<随机>.<ext>`；返回 vault 相对路径 | 内部 | v0.15.0 |
 | `index.rebuild` | — | 全量重建索引（影子库执行，成功后换入；可取消，预算 600s） | 内部 | M0 |
 | `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制；影子库执行，可取消，预算 600s） | 内部 | v0.4.1 |
 | `app.openSettings` | — | 打开设置面板（宿主 UI 意图；八项：主题/字号/栏宽/章节编号/字体/强调色/段首缩进/关于） | 内部 | M2 |
 | `editor.toggleSource` | — | 切换源码模式（显示/隐藏块 ID 等语法标记；只改装饰，不改文档） | 公共 | M1a |
 | `editor.focusMode` | — | 专注模式（隐藏侧栏/右栏/状态栏，只留正文；宿主 UI 意图，返回 `{action:"toggleFocusMode"}`） | 公共 | M4 |
+| `editor.normalizeParagraphs` | — | 把当前选区（无选区时为全篇）顶层普通段落内的软换行转为空行（块分隔）；显式可撤销，不自动触发；见 spec §3.1 | 公共 | v0.15.0 |
 | `search.fullText` | query, limit? | 全库检索（⌘⇧F 打开统一搜索浮层并锚定内容分区；浮层内的检索经同语义的只读 IPC `search_full_text` 发起） | 公共 | M1b |
 | `link.insert` | sourceDoc, targetDoc, targetBlock?, text? | 插入标准文档链接 / 块引用；块地址首次引用经 block.freeze | 公共 | M1a |
 | `block.freeze` | doc, address | 冻结块 ID | 内部 | M1a |
@@ -69,7 +71,7 @@ review_when: 命令或事件增删改时
 
 说明（[ADR-0038](decisions.md)）：**面板可见性是宿主展示策略，不是命令契约**。以下 11 条已登记命令砍出 ⌘K 命令面板——它们不是死入口，而是各有更直接的常驻入口：`app.about`（设置面板「关于」页）· `app.openSettings`（状态栏齿轮）· `doc.save`（自动保存 + ⌘S）· `doc.rename` / `doc.move`（文件行 ⋯ 菜单）· `doc.openQuickly`（统一搜索：⌘P 与侧栏搜索入口，仍经命令层）· `search.fullText`（统一搜索内容分区：⌘⇧F 直接开浮层）· `panel.toggleBacklinks`（顶栏右栏开关 + ⌘⇧B）· `view.create`（侧栏视图分区）· `export.docx` / `export.pdf`（编辑区右缘导出按钮 → 导出浮层）。该轮不改注册表 ID / 参数 / 可见性（`doc.save` 的可见性在 M6-8D 复核后续升为公共，见上表；面板仍不列它）。
 
-**计划中（未注册，不进 `command_list`）**：**当前为空**。保留表头是为了让「先登记后实现」有落点；新增未注册命令时填入本表。
+**计划中（未注册，不进 `command_list`）**：当前没有计划中命令（v0.15.0 的 `doc.saveAsset` 已在阶段 3 注册并实现）。保留本节是为了让「先登记后实现」有落点；新增未注册命令时填入下表。
 
 | ID | 参数 | 作用 | 可见性 | 里程碑 |
 |---|---|---|---|---|
@@ -80,6 +82,9 @@ review_when: 命令或事件增删改时
 
 - **⌘F（文档内查找）vs ⌘⇧F（全库检索）**：⌘F 是 CodeMirror 6 `@codemirror/search` 的 `searchKeymap` 内建绑定，只在编辑器焦点内生效，打开编辑器内查找面板（不注册为命令）；⌘⇧F 是 `search.fullText` 全库检索命令（快捷键 `Cmd+Shift+F`），在任意焦点下打开统一搜索浮层并锚定内容分区。两者语义分界：⌘F 限当前文档文本，⌘⇧F 跨全库。
 - **Tab / Shift+Tab 缩进**：编辑器行为（spec §3.1「Tab / Shift+Tab 缩进」，[ADR-0039](decisions.md)），不新增命令；⌘] / ⌘[ 与 Tab / Shift+Tab 走同一对列表层级缩进命令。
+- **Enter / Shift+Enter**：编辑器行为（spec §3.1「拆分 / 合并」，[ADR-0066](decisions.md)）；`Enter` 写块分隔，`Shift+Enter` 写段内单换行，不新增命令。
+- **任务列表勾选**：点击任务列表复选框原地切换，属于 CM6 编辑器事务（spec §3.1），不新增内核写命令。
+- **粘贴**：富文本转 Markdown 属于编辑器事务；剪贴板图片经内部命令 `doc.saveAsset` 走内核写入闸门落盘（spec §3.1；命令细节见下）。
 - 文档标签的打开/切换/关闭是宿主导航 chrome，不触碰内核；切换/关闭前复用保存守卫（`flushBeforeNavigate`），不新增 `doc.close` 命令。
 - `文件 > 打开文件夹…` 与 `⌘O` 复用已登记的 `app.openVault`；`文件 > 关闭标签页` 由宿主执行，不是插件命令。
 - 侧栏/右侧面板开关是宿主布局状态；面板开关仍复用内部命令 `panel.toggleBacklinks`，侧栏开关不新增命令。
@@ -184,6 +189,22 @@ review_when: 命令或事件增删改时
 - 查询：去首尾空白；≥3 个 Unicode 标量用 FTS5 trigram 索引的 `LIKE` 下推（`%query%`；`%` / `_` 不转义）作为候选，再由 SQL `instr` 精确复核字面（空格 / 标点按字面），标题在 `documents` 单独匹配并置顶（`address=null`）；正文在有限候选窗口内按命中密度排序。候选可含原文语法标记，命中判定与 snippet 以剥离标记后的纯文本为准（语法标记不产生命中）。1–2 个标量走 `LIKE` 扫描（转义 `%` / `_`）并标 `short_query`。
 - 返回：`{path, title, address, snippet, ranges: [{start, end}], score, short_query}[]`。`address` 为块地址（标题命中为 `null`）；`snippet` 为纯文本，不返回 HTML；`ranges` 为相对 `snippet` 的 UTF-16 半开区间 `[start, end)`；同一文档多块命中按块返回、同块去重；结果数受 `limit` 约束。
 - 错误：`INVALID_PARAMS`、`INDEX_UNAVAILABLE`、`UNAVAILABLE`（无 vault）。
+
+### `editor.normalizeParagraphs`（公共，v0.15.0）
+
+- 参数：无。作用对象为当前文档的当前选区；无选区时为全篇。
+- 语义：只把选区内（或全篇）**顶层普通段落**（`paragraph` 构造）中的软换行 `soft_break` 替换为块分隔 `\n\n`；围栏 / 缩进代码块、公式块、表格、HTML 块、frontmatter、列表项与引用块内部的换行不变（spec §3.1）。
+- 写回：作为一次 CM6 编辑器事务进入撤销栈并触发自动保存；没有可改写的软换行时不产生变更、不写盘。只在显式执行该命令时发生，打开 / 保存 / 导出不自动改写（I13）。
+- 返回：宿主意图；执行后由外壳驱动当前编辑器事务。
+- 错误：`INVALID_PARAMS`（参数非空）、`UNAVAILABLE`（无活动文档）。
+
+### `doc.saveAsset`（内部；v0.15.0）
+
+- 参数：`doc`（目标文档 vault 相对 `.md`）、`ext`（图片扩展名：`png` / `jpg` / `jpeg` / `gif` / `webp`）、`data`（base64 编码字节，不带 `data:` 前缀）。
+- 语义：经内核写入闸门把图片字节原子落盘到目标文档同级 `assets/`（vault 根文档为 `vault/assets/`）；目录不存在时创建。文件名由内核生成 `<时间戳>-<随机>.<ext>`，不得由外壳指定路径或穿越目录。返回 `{path}`（vault 相对路径）供外壳插入标准图片链接 `![…](<path>)`。
+- 写回：一次调用一个文件（must-not-exist：目标随机名已存在就重新生成，不覆盖）；临时文件在 `.iris/tmp/`，fsync 后 rename，失败清理；成功后发 `docs.changed` 刷新文件树，不触索引（非 `.md`）。
+- `when`：`HasDoc`（当前有活动文档）。
+- 错误：`INVALID_PARAMS`（参数类型 / 扩展名不在清单 / base64 解码失败 / 空图片数据）、`INVALID_PATH`（非 `.md` / 越界 / 符号链接 `assets` 目录或文档）、`DOC_NOT_FOUND`、`UNAVAILABLE`（无活动文档）、`READ_ONLY`、`PERMISSION_DENIED` / `IO`。失败不留半截附件，也不得插入坏链接。
 
 ### `properties_get`（只读 IPC）
 

@@ -78,6 +78,7 @@ import {
 } from "./editor/fenceRenderers";
 import type { PluginFenceBindings } from "./editor/pluginFence";
 import { dialectField } from "./editor/longformViews";
+import { normalizeParagraphs } from "./editor/normalizeParagraphs";
 import {
   lastTableActionError,
   runTableAction,
@@ -103,6 +104,7 @@ import {
   docList,
   docSaveExecutor,
   executeCommand,
+  saveAsset,
   indexErrors,
   indexStatus,
   linkCandidates,
@@ -2830,6 +2832,32 @@ export default function App() {
       }
       return;
     }
+    if (id === "editor.normalizeParagraphs") {
+      try {
+        const context = buildCommandContext(
+          selected,
+          docSession.ref.current?.coordinator?.isDirty() ?? false,
+        );
+        const value = await executeCommand(id, null, context);
+        if (
+          value &&
+          typeof value === "object" &&
+          (value as { action?: string }).action === "normalizeParagraphs"
+        ) {
+          const view = editorViewRef.current;
+          const changed = view ? normalizeParagraphs(view) : false;
+          if (changed) {
+            setToast("已把段落内的软换行转为空行");
+            focusEditor();
+          } else {
+            setToast("没有可改写的软换行");
+          }
+        }
+      } catch (e: unknown) {
+        setToast(errorText(e), "error");
+      }
+      return;
+    }
     if (id === "editor.focusMode") {
       try {
         const context = buildCommandContext(
@@ -3541,6 +3569,8 @@ export default function App() {
                   linkCompletionDeps={LINK_COMPLETION_DEPS}
                   narrowMax={NARROW_MAX}
                   resolveAsset={resolveAssetForEditor}
+                  saveAsset={saveAsset}
+                  onPasteError={(message) => setToast(message, "error")}
                   caretBlinkMs={motionMs("--dur-caret")}
                   onSelectionChange={handleSelectionChange}
                   onCopyBlockLink={(id) => void copyBlockLink(id)}

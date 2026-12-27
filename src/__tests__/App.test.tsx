@@ -334,6 +334,8 @@ vi.mock("../ipc/commands", () => ({
   // M6-8H：安全模式状态与入口（mock 需与真实模块同形）。
   pluginSafeModeState: h.pluginSafeModeState,
   pluginSafeModeApply: h.pluginSafeModeApply,
+  saveAsset: (args: { doc: string; ext: string; data: string }) =>
+    h.executeCommand("doc.saveAsset", args, { hasDoc: true, isDirty: false }),
   docSaveExecutor: (relPath: string) => async (content: string, expectedHash: string) => {
     const value = (await h.executeCommand(
       "doc.save",
@@ -398,6 +400,7 @@ async function defaultExecute(id: string) {
     return { rel_path: "new.md", hash: "h-new", mtime_ms: 0 };
   if (id === "folder.create") return { rel_path: "新夹" };
   if (id === "doc.save") return { hash: "h-save", mtime_ms: 0 };
+  if (id === "doc.saveAsset") return { path: "assets/1700000000000-abcd1234.png" };
   if (id === "editor.toggleSource") return { action: "toggleSource" };
   if (id === "editor.focusMode") return { action: "toggleFocusMode" };
   if (id === "panel.toggleBacklinks") return { action: "toggleBacklinks" };
@@ -2647,5 +2650,74 @@ describe("M6-8G · 状态栏插槽（plugin_admission → plugin_slot_activate�
     await mountWithDoc();
     fireEvent.click(await screen.findByRole("button", { name: "字数统计" }));
     expect(await screen.findByText("插件超时")).toBeTruthy();
+  });
+});
+
+describe("App 粘贴图片接线（v0.15.0 阶段 3）", () => {
+  const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47];
+
+  function pngPasteEvent(): ClipboardEvent {
+    const file = new File([new Uint8Array(PNG_BYTES)], "shot.png", { type: "image/png" });
+    const data = {
+      files: [file],
+      items: [{ kind: "file", type: "image/png", getAsFile: () => file }],
+      getData: () => "",
+    };
+    const ev = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, "clipboardData", { value: data });
+    return ev as unknown as ClipboardEvent;
+  }
+
+  async function editorView(): Promise<EditorView> {
+    const dom = document.querySelector<HTMLElement>(".cm-editor");
+    const view = dom ? EditorView.findFromDOM(dom) : null;
+    expect(view).toBeTruthy();
+    return view!;
+  }
+
+  it("剪贴板图片经注入的 saveAsset 落盘后插入标准图片链接", async () => {
+    await mountWithDoc();
+    const view = await editorView();
+    act(() => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+    });
+
+    view.contentDOM.dispatchEvent(pngPasteEvent());
+
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(([id]) => id === "doc.saveAsset"),
+      ).toBe(true),
+    );
+    const call = h.executeCommand.mock.calls.find(([id]) => id === "doc.saveAsset")!;
+    expect(call[1]).toEqual({
+      doc: "a.md",
+      ext: "png",
+      data: btoa(String.fromCharCode(...PNG_BYTES)),
+    });
+    await waitFor(() =>
+      expect(view.state.doc.toString()).toBe(
+        "hello![图片](assets/1700000000000-abcd1234.png)",
+      ),
+    );
+  });
+
+  it("落盘失败显示错误 toast 且不插入坏链接", async () => {
+    h.executeCommand.mockImplementation(async (id: string) => {
+      if (id === "doc.saveAsset") throw { code: "IO", message: "磁盘已满" };
+      return defaultExecute(id);
+    });
+    await mountWithDoc();
+    const view = await editorView();
+
+    view.contentDOM.dispatchEvent(pngPasteEvent());
+
+    expect(await screen.findByText(/未插入链接/)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(([id]) => id === "doc.saveAsset"),
+      ).toBe(true),
+    );
+    expect(view.state.doc.toString()).toBe("hello");
   });
 });

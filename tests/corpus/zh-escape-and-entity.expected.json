@@ -1,0 +1,83 @@
+{
+  "blocks": [
+    {
+      "heading_index": 0,
+      "ordinal": 1,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 0,
+      "end_byte": 41,
+      "start_utf16": 0,
+      "end_utf16": 33,
+      "text": "\\*不是强调\\* &amp; &#20013; &unknown;",
+      "block_id": null
+    }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "escape",
+      "start_utf16": 0,
+      "end_utf16": 2,
+      "owner": 1,
+      "payload": {
+        "type": "escape",
+        "text": "\\*"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_utf16": 0,
+      "end_utf16": 33,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "escape",
+      "start_utf16": 6,
+      "end_utf16": 8,
+      "owner": 1,
+      "payload": {
+        "type": "escape",
+        "text": "\\*"
+      }
+    },
+    {
+      "id": "entity",
+      "start_utf16": 9,
+      "end_utf16": 14,
+      "owner": null,
+      "payload": {
+        "type": "entity",
+        "raw": "&amp;",
+        "known": true
+      }
+    },
+    {
+      "id": "entity",
+      "start_utf16": 15,
+      "end_utf16": 23,
+      "owner": null,
+      "payload": {
+        "type": "entity",
+        "raw": "&#20013;",
+        "known": true
+      }
+    },
+    {
+      "id": "entity",
+      "start_utf16": 24,
+      "end_utf16": 33,
+      "owner": null,
+      "payload": {
+        "type": "entity",
+        "raw": "&unknown;",
+        "known": false
+      }
+    }
+  ],
+  "masks": [],
+  "diagnostics": []
+}

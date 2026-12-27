@@ -6,9 +6,11 @@
 
 import { detectFrontmatter } from "./dialect";
 import { findLongformRanges } from "./longform";
-// v0.12.18 B7a（debt G19）：本模块只用解析树的**类型**，不再从 markdownParser 导入
-// `gfmParser`（R7 改按导入点断言：生产代码里只有唯一 IR 构建器 editor/ir.ts 可导入它）。
-import type { ParseTree } from "./ir";
+import { isBlankLine } from "./blankLine";
+// v0.12.18 B7a（debt G19）：本模块不再从 markdownParser 导入 `gfmParser`（R7 改按导入点
+// 断言：生产代码里只有唯一 IR 构建器 editor/ir.ts 可导入它）。v0.15.0 阶段 4：只消费
+// 结构投影（R7 禁读 `.tree`）。
+import type { StructNode, StructureTree } from "./structure";
 
 const ID_BODY = "[a-z0-9]{5}";
 /** 行尾 ID：一个 ASCII 空格/制表符 + `^` + 5 位 base36，后接可选行尾空白。 */
@@ -35,6 +37,17 @@ export function findTerminalId(line: string): TerminalId | null {
   if (!m) return null;
   const start = m.index + m[0].indexOf("^");
   return { id: m[1].slice(1), start, end: start + 6 };
+}
+
+/**
+ * 文本块行尾 ID（与内核 `find_inline_id` 同口径）：token 所在行之前必须有非空白正文。
+ * 仅有缩进的 `  ^abcde` 独立一行不是行内 ID；否则 `- 项\n  ^abcde` 会被误认成
+ * 列表项的行尾 ID，而内核把它当列表项的续行正文（A82）。
+ */
+function findInlineTerminalId(line: string): TerminalId | null {
+  const found = findTerminalId(line);
+  if (!found) return null;
+  return isBlankLine(line.slice(0, found.start)) ? null : found;
 }
 
 /** 供测试与调试：判断一个字符串是否是合法 ID 形态。 */
@@ -180,10 +193,10 @@ export type TrailerId = { idLine: number; id: string };
 /** 一次扫描的两个产物：文本块表（与内核 blocks 对齐）+ trailer ID 落点（供徽记）。 */
 export type BlockScan = { blocks: TextBlock[]; trailers: TrailerId[] };
 
-/** 同一扫描的预解析入口（IR 构建器传入唯一一次 parse 的树，避免二次解析）。 */
+/** 同一扫描的预解析入口（IR 构建器传入唯一一次 parse 的结构投影，避免二次解析）。 */
 export function scanBlocksFromTree(
   text: string,
-  tree: ParseTree,
+  tree: StructureTree,
   options: { frontmatterEnd?: number; mathRanges?: ReturnType<typeof findLongformRanges> } = {},
 ): BlockScan {
   const lines = text.split("\n");
@@ -209,23 +222,17 @@ export function scanBlocksFromTree(
   // 里 Task 之外的段落）整段丢失。
   const isNestedList = (name: string): boolean =>
     name === "BulletList" || name === "OrderedList";
-  type WalkNode = {
-    name: string;
-    from: number;
-    firstChild: WalkNode | null;
-    nextSibling: WalkNode | null;
-  };
   tree.iterate({
     enter: (n) => {
       if (n.name !== "ListItem") return;
-      const walk = (node: WalkNode): void => {
+      const walk = (node: StructNode): void => {
         for (let c = node.firstChild; c; c = c.nextSibling) {
           if (isNestedList(c.name)) continue; // 子列表的项各自成块，不并入父项
           if (c.name === "Paragraph" || TEXT_BLOCK_RE.test(c.name)) inListItem.add(c.from);
           walk(c);
         }
       };
-      walk(n.node as unknown as WalkNode);
+      walk(n.node);
     },
   });
   /** 内核 `push_item_segment`：trim 后非空才成块；ID 落在段末行。 */
@@ -237,7 +244,7 @@ export function scanBlocksFromTree(
     if (start >= end) return;
     const startLine = lineIndexAt(starts, start);
     const endLine = lineIndexAt(starts, Math.max(start, end - 1));
-    const found = findTerminalId(lines[endLine] ?? "");
+    const found = findInlineTerminalId(lines[endLine] ?? "");
     blocks.push({ kind: "list_item", startLine, endLine, idLine: endLine, id: found?.id ?? null });
   };
   tree.iterate({
@@ -246,6 +253,14 @@ export function scanBlocksFromTree(
       stack.push(node.name);
       if (insideNonText) return;
       if (node.from < fmEnd) return;
+      // 表格 / HTML 块会把紧跟其后的 `^id` trailer 吸进块节点（Lezer 的 Table / HTMLBlock
+      // 一直延伸到无空行的下一行）；内核把该行剥离成 block_id。此处按尾行补识别。
+      if (node.name === "Table" || node.name === "HTMLBlock") {
+        const endPos = node.to > node.from ? Math.min(node.to - 1, text.length) : node.from;
+        const endLine = lineIndexAt(starts, endPos);
+        const found = findTrailerId(lines[endLine] ?? "");
+        if (found) trailers.push({ idLine: endLine, id: found.id });
+      }
       // C31（v0.12.15）：列表项按内核 `visit_item` 分段——只在**嵌套子列表**处切段
       // （父项被子列表切开、尾段不丢）；loose 项内的空行**不**切段；项内的段落 / 任务
       // 标记 / 引用 / 围栏代码 / 表格 / 标题全部并入项段（内核 `is_text_block` 口径）。
@@ -298,7 +313,7 @@ export function scanBlocksFromTree(
         // Lezer 的节点包含下划线行；ID 落在下划线前的内容末行。
         while (idLine > startLine && /^\s*[=-]+\s*$/.test(lines[idLine] ?? "")) idLine -= 1;
       }
-      const found = findTerminalId(lines[idLine] ?? "");
+      const found = findInlineTerminalId(lines[idLine] ?? "");
       blocks.push({
         kind: TEXT_BLOCK_RE.test(node.name) ? "heading" : "paragraph",
         startLine,

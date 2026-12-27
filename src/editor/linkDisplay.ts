@@ -229,7 +229,9 @@ function exclusiveLine(lineText: string, raw: string): boolean {
 
 /**
  * 链接 label 的闭合 `]` 位置（相对全文坐标）：对齐旧实现里 Lezer `LinkMark` 的
- * `]` 子节点。忽略反斜杠转义，按嵌套 `[` 深度配对。找不到返回 -1。
+ * `]` 子节点。忽略反斜杠转义，按嵌套 `[` 深度配对；**跳过行内 code span**——label 里的
+ * `` `]` `` 是代码内容，不是 label 结束（v0.15.0 / M-15：否则 `[a `]` b](target.md)`
+ * 只显示 `a `，后半文字被当成 destination 隐藏）。找不到返回 -1。
  */
 function labelEnd(text: string, from: number, to: number): number {
   const open = text.indexOf("[", from);
@@ -239,6 +241,37 @@ function labelEnd(text: string, from: number, to: number): number {
     const ch = text[i];
     if (ch === "\\") {
       i += 1;
+      continue;
+    }
+    if (ch === "`") {
+      // 行内代码：定界串是同长度的反引号 run；未闭合时按字面处理（不跳过）。
+      let run = 0;
+      while (text[i + run] === "`") run += 1;
+      let j = i + run;
+      let closed = false;
+      while (j < to) {
+        if (text[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (text[j] !== "`") {
+          j += 1;
+          continue;
+        }
+        let run2 = 0;
+        while (text[j + run2] === "`") run2 += 1;
+        if (run2 === run) {
+          j += run2;
+          closed = true;
+          break;
+        }
+        j += run2;
+      }
+      if (closed) {
+        i = j - 1;
+        continue;
+      }
+      i += run - 1;
       continue;
     }
     if (ch === "[") depth += 1;

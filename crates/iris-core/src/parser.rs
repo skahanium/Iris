@@ -32,6 +32,9 @@ pub struct BlockIdSpan {
     pub end_byte: usize,
     pub start_utf16: usize,
     pub end_utf16: usize,
+    /// 独立 trailer 行（true）还是文本块行尾 inline ID（false）；不进 JSON 快照。
+    #[serde(skip)]
+    pub is_trailer: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -273,6 +276,151 @@ fn collect_links<'n>(
     out
 }
 
+/// 裸自动链接是否为可修剪的 URL 形态（`http://` / `https://` / `www.`）。
+pub(crate) fn is_bare_url_form(raw: &str) -> bool {
+    raw.starts_with("http://") || raw.starts_with("https://") || raw.starts_with("www.")
+}
+
+/// 该源切片是否是自动链接（`<url>` / 裸 URL / `www.` / 邮箱），而不是 `[t](u)` 形式的链接。
+fn is_autolink_raw(raw: &str) -> bool {
+    raw.starts_with('<') || (!raw.starts_with('[') && !raw.starts_with("!["))
+}
+
+fn char_count(s: &str, needle: char) -> usize {
+    s.chars().filter(|c| *c == needle).count()
+}
+
+/// 裸自动链接是否被 Lezer / GFM 口径拒绝：源切片形似 `http(s)://` / `www.`（含大小写变体），
+/// 但前缀不是精确小写，或域名不合法（非 ASCII / 少于两段 / 末两段含 `_` 等）。
+/// 用于排除 comrak 会识别、而 Lezer 不认识的自动链接，保持双侧 IR 同形。
+pub(crate) fn is_invalid_bare_autolink(raw: &str) -> bool {
+    let scheme_like = raw
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+        || raw
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("http://"));
+    let www_like = raw.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("www."));
+    if !scheme_like && !www_like {
+        return false;
+    }
+    let lower_prefix =
+        raw.starts_with("www.") || raw.starts_with("https://") || raw.starts_with("http://");
+    !lower_prefix || bare_autolink_end(raw).is_none()
+}
+
+/// 把 GFM 裸自动链接（`http(s)://` / `www.`）的源切片裁剪到有效结束位置（字节）。
+///
+/// 口径对齐 `@lezer/markdown` 的 `autolinkURLEnd`（v1.8.1）：
+/// - 前缀只认小写 `www.` / `http://` / `https://`；
+/// - 域名段只吃 ASCII `[A-Za-z0-9_-]`，至少两段，末两段不得含 `_`；
+/// - 可带 `:端口`；有 `/` 路径时路径内允许 CJK 字符与全角标点，直到空白或 `<`；
+/// - 末尾的 `?!.,:*_~`、未配对的 `)` 与完整 HTML 实体按 GFM 规则回退。
+///
+/// 修复 comrak 把 `见 https://example.com，后面` 的 `，后面` 吃进 URL 的边界差异；
+/// 不符合裸 URL 形态（`<…>` 自动链接、邮箱、非法域名、大写协议）返回 `None`。
+pub(crate) fn bare_autolink_end(raw: &str) -> Option<usize> {
+    let bytes = raw.as_bytes();
+    let mut i = if raw.starts_with("www.") {
+        4
+    } else if raw.starts_with("https://") {
+        8
+    } else if raw.starts_with("http://") {
+        7
+    } else {
+        return None;
+    };
+    let first = i;
+    while i < bytes.len()
+        && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'-')
+    {
+        i += 1;
+    }
+    if i == first || i >= bytes.len() || bytes[i] != b'.' {
+        return None;
+    }
+    let mut labels: Vec<&str> = vec![&raw[first..i]];
+    while i < bytes.len() && bytes[i] == b'.' {
+        let after_dot = i + 1;
+        let mut j = after_dot;
+        while j < bytes.len()
+            && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_' || bytes[j] == b'-')
+        {
+            j += 1;
+        }
+        if j == after_dot {
+            break;
+        }
+        labels.push(&raw[after_dot..j]);
+        i = j;
+    }
+    if labels.len() < 2 {
+        return None;
+    }
+    if labels[labels.len() - 2..].iter().any(|l| l.contains('_')) {
+        return None;
+    }
+    if i < bytes.len() && bytes[i] == b':' {
+        let save = i;
+        i += 1;
+        let digits = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == digits {
+            i = save;
+        }
+    }
+    if i < bytes.len() && bytes[i] == b'/' {
+        i += 1;
+        while i < bytes.len() {
+            let Some(ch) = raw[i..].chars().next() else {
+                break;
+            };
+            if ch.is_whitespace() || ch == '<' {
+                break;
+            }
+            i += ch.len_utf8();
+        }
+    }
+    loop {
+        let Some(last) = raw[..i].chars().next_back() else {
+            break;
+        };
+        if matches!(last, '?' | '!' | '.' | ',' | ':' | '*' | '_' | '~') {
+            i -= last.len_utf8();
+        } else if last == ')' && char_count(&raw[..i], ')') > char_count(&raw[..i], '(') {
+            i -= 1;
+        } else if last == ';' {
+            let Some(amp) = raw[..i].rfind('&') else {
+                break;
+            };
+            let entity = &raw[amp + 1..i - 1];
+            let valid = if let Some(hex) = entity.strip_prefix("#x") {
+                !hex.is_empty()
+                    && hex
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            } else if let Some(dec) = entity.strip_prefix('#') {
+                !dec.is_empty() && dec.bytes().all(|b| b.is_ascii_digit())
+            } else {
+                !entity.is_empty()
+                    && entity
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            };
+            if valid {
+                i = amp;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    Some(i)
+}
+
 fn collect_links_into<'n>(
     node: &'n AstNode<'n>,
     source: &str,
@@ -308,17 +456,43 @@ fn collect_links_into<'n>(
                 pos.end.column,
             ) + 1)
                 .min(source.len());
-            let raw = &source[start..end];
-            let path_span = inline_path_span(raw, start);
-            out.push(RawLink {
-                target: url,
-                text: child.collect_text().trim().to_string(),
-                raw: raw.to_string(),
-                start_byte: start,
-                path_start_byte: path_span.map(|s| s.0),
-                path_end_byte: path_span.map(|s| s.1),
-                is_image,
-            });
+            let full_raw = &source[start..end];
+            let mut raw = full_raw;
+            let mut target = url;
+            let mut text = child.collect_text().trim().to_string();
+            let mut skip = false;
+            // comrak 的裸自动链接会把中文标点 / 后续中文吃进 URL，也可能认 Lezer 不认的
+            // 形态（大写协议 / 非法域名 / 末两段含 `_`）。按 GFM / Lezer 口径重算：
+            // 合法时从原文起点重扫（可补齐 comrak 少吃的尾部），非法时整条丢弃。
+            if is_autolink_raw(full_raw)
+                && (is_bare_url_form(full_raw) || is_invalid_bare_autolink(full_raw))
+            {
+                let rest = &source[start..];
+                match bare_autolink_end(rest) {
+                    Some(cut) if is_bare_url_form(rest) => {
+                        raw = &rest[..cut];
+                        target = if raw.starts_with("www.") {
+                            format!("http://{raw}")
+                        } else {
+                            raw.to_string()
+                        };
+                        text = raw.to_string();
+                    }
+                    _ => skip = true,
+                }
+            }
+            if !skip {
+                let path_span = inline_path_span(raw, start);
+                out.push(RawLink {
+                    target,
+                    text,
+                    raw: raw.to_string(),
+                    start_byte: start,
+                    path_start_byte: path_span.map(|s| s.0),
+                    path_end_byte: path_span.map(|s| s.1),
+                    is_image,
+                });
+            }
         }
         collect_links_into(child, source, line_starts, body_offset, out);
     }
@@ -336,6 +510,36 @@ pub(crate) fn to_byte_at(
     }
     let start = line_starts.get(line - 1).copied().unwrap_or(source.len());
     (start + column.saturating_sub(1) + body_offset).min(source.len())
+}
+
+/// 从 `start` 处的反引号串开始，跳过整个行内代码段（CommonMark code span）。
+///
+/// - 命中等长闭合反引号串时返回闭合串之后的位置；
+/// - 找不到闭合串时，开头的反引号串按字面量处理，返回该串之后的位置。
+///
+/// 字节扫描只比较 ASCII 反引号，UTF-8 续字节不会误命中。
+pub(crate) fn skip_backtick_run(raw: &str, start: usize) -> usize {
+    let bytes = raw.as_bytes();
+    let mut open_end = start;
+    while open_end < bytes.len() && bytes[open_end] == b'`' {
+        open_end += 1;
+    }
+    let run = open_end - start;
+    let mut i = open_end;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            let run_start = i;
+            while i < bytes.len() && bytes[i] == b'`' {
+                i += 1;
+            }
+            if i - run_start == run {
+                return i;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    open_end
 }
 
 /// 定位行内链接 destination 的 path 段（不含 fragment），返回绝对字节区间。
@@ -356,6 +560,8 @@ fn inline_path_span(raw: &str, abs_start: usize) -> Option<(usize, usize)> {
     while i < b.len() {
         match b[i] {
             b'\\' => i = (i + 2).min(b.len()),
+            // ```代码]段``` 里的方括号是字面量，不参与链接标签配对。
+            b'`' => i = skip_backtick_run(raw, i),
             b'[' => {
                 depth += 1;
                 i += 1;
@@ -457,7 +663,9 @@ fn attach_links(blocks: &[Block], raw_links: Vec<RawLink>) -> Vec<BlockLink> {
         let block = &blocks[index];
         block_links.sort_by_key(|l| l.start_byte);
         let standalone = block.kind == BlockKind::Paragraph && block_links.len() == 1;
-        let embed = standalone && {
+        // 自动链接（裸 URL / 邮箱 / `<url>` / `www.`）永远不是嵌入（spec §2.4）。
+        let is_autolink = block_links.len() == 1 && is_autolink_raw(&block_links[0].raw);
+        let embed = standalone && !is_autolink && {
             let raw = &block_links[0].raw;
             // ID 是徽记，不参与“独占段落链接”判断；否则显式/隐式嵌入
             // 只要带冻结 ID 就会退化成普通链接。
@@ -664,6 +872,7 @@ fn attach_block_ids(source: &str, blocks: &mut Vec<Block>) {
                 end_byte: end,
                 start_utf16: utf16.at(start),
                 end_utf16: utf16.at(end),
+                is_trailer: false,
             });
         }
     }
@@ -729,6 +938,7 @@ fn attach_block_ids(source: &str, blocks: &mut Vec<Block>) {
             end_byte: end,
             start_utf16: utf16.at(start),
             end_utf16: utf16.at(end),
+            is_trailer: true,
         });
         remove[j] = true;
     }
@@ -892,6 +1102,7 @@ impl<'a> Ctx<'a> {
                 end_byte: id_end,
                 start_utf16,
                 end_utf16,
+                is_trailer: true,
             });
             return;
         }
@@ -917,6 +1128,7 @@ impl<'a> Ctx<'a> {
                 end_byte: id_end,
                 start_utf16,
                 end_utf16,
+                is_trailer: true,
             });
             return;
         }
@@ -2404,6 +2616,85 @@ $$"
         assert_eq!(doc.links.len(), 3);
         assert!(doc.links.iter().all(|l| l.embed), "独占段落应为嵌入");
         assert_eq!(doc.links[1].raw, "[显式](sub/b.md)");
+    }
+
+    #[test]
+    fn standalone_autolinks_are_never_embeds() {
+        let src = "https://example.com\n\n<https://example.com>\n\na@b.com\n\nwww.example.com\n\n[真链接](doc.md)\n";
+        let doc = parse_doc(src);
+        assert_eq!(doc.links.len(), 5, "{:?}", doc.links);
+        let embeds: Vec<_> = doc.links.iter().filter(|l| l.embed).collect();
+        assert_eq!(embeds.len(), 1, "只有真正的链接才能是嵌入：{:?}", doc.links);
+        assert_eq!(embeds[0].target, "doc.md");
+        for link in doc.links.iter().filter(|l| l.target != "doc.md") {
+            assert!(!link.embed, "自动链接永不判为嵌入：{link:?}");
+        }
+        assert_eq!(doc.links[2].target, "mailto:a@b.com");
+        assert_eq!(doc.links[3].target, "http://www.example.com");
+    }
+
+    #[test]
+    fn autolink_cjk_boundaries_trim_comrak_tail_and_keep_cjk_path() {
+        let doc = parse_doc("见 https://example.com，后面\n");
+        assert_eq!(doc.links.len(), 1);
+        assert_eq!(doc.links[0].target, "https://example.com");
+        assert_eq!(doc.links[0].raw, "https://example.com");
+        assert_eq!(doc.links[0].text, "https://example.com");
+        assert!(!doc.links[0].embed);
+
+        let doc = parse_doc("见 www.example.com。后面\n");
+        assert_eq!(doc.links[0].target, "http://www.example.com");
+        assert_eq!(doc.links[0].raw, "www.example.com");
+
+        // 带路径时 CJK 字符 / 全角标点属于路径（与 GFM 自动链接 / Lezer 同口径）。
+        let doc = parse_doc("https://example.com/path中文\n");
+        assert_eq!(doc.links[0].target, "https://example.com/path中文");
+        assert_eq!(doc.links[0].raw, "https://example.com/path中文");
+
+        let doc = parse_doc("https://example.com.\n");
+        assert_eq!(doc.links[0].target, "https://example.com");
+        assert_eq!(doc.links[0].raw, "https://example.com");
+    }
+
+    #[test]
+    fn bare_autolink_domains_follow_gfm_and_lezer_rules() {
+        let invalid = "www.a_b.com\n\nwww.foo_bar.com\n\nwww..com\n\nHTTPS://example.com\n\nwww.例子.com\n\nhttps://例子.com\n\nwww.example.com_\n";
+        let doc = parse_doc(invalid);
+        assert!(
+            doc.links.is_empty(),
+            "非法裸链不得进入 links：{:?}",
+            doc.links
+        );
+
+        let valid = "www.example.com\n\nhttp://a_b.example.com\n\nhttps://example.com/a&amp;x\n\nhttps://example.com/a&#xAB;\n\nhttps://example.com/foo_bar\n";
+        let doc = parse_doc(valid);
+        assert_eq!(doc.links.len(), 5, "{:?}", doc.links);
+        assert_eq!(doc.links[0].target, "http://www.example.com");
+        assert_eq!(doc.links[1].target, "http://a_b.example.com");
+        assert_eq!(doc.links[2].target, "https://example.com/a&amp;x");
+        assert_eq!(doc.links[3].target, "https://example.com/a&#xAB;");
+        assert_eq!(doc.links[4].target, "https://example.com/foo_bar");
+    }
+
+    #[test]
+    fn block_id_placement_records_inline_and_trailer_origin() {
+        let doc = parse_doc("段落 ^abcde\n\n# 标题 ^fghij\n\n```\nx\n```\n^klmno\n");
+        let inline: Vec<_> = doc
+            .blocks
+            .iter()
+            .filter_map(|b| b.block_id.as_ref())
+            .filter(|id| !id.is_trailer)
+            .map(|id| id.id.as_str())
+            .collect();
+        let trailers: Vec<_> = doc
+            .blocks
+            .iter()
+            .filter_map(|b| b.block_id.as_ref())
+            .filter(|id| id.is_trailer)
+            .map(|id| id.id.as_str())
+            .collect();
+        assert_eq!(inline, vec!["abcde", "fghij"]);
+        assert_eq!(trailers, vec!["klmno"]);
     }
 
     #[test]

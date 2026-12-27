@@ -45,6 +45,9 @@ const R4_ALLOW: &[&str] = &[
 ];
 const R7_IR_BUILDER: &str = "editor/ir.ts";
 const R7_LEZER_PARSER_ALLOW: &[&str] = &["editor/markdownParser.ts"];
+/// R7（v0.15.0 阶段 4）：解析树 `.tree` 只允许唯一 IR 构建器与编辑器模型宿主访问；
+/// 其余生产代码一律消费结构投影（`model.projection` / `parsed.projection`）。
+const R7_TREE_ACCESS_ALLOW: &[&str] = &["editor/ir.ts", "editor/editorModel.ts"];
 const IRIS_WRITE_ALLOW: &[&str] = &[
     "crates/iris-core/src/index/mod.rs",
     "crates/iris-core/src/view_state.rs",
@@ -300,6 +303,17 @@ fn check_dir(_root: &Path, dir: &Path, v: &mut Violations) {
                 v.report(format!("R7 @lezer/* 建 parser 只允许唯一 IR 构建器与具名登记的定义处（editor/markdownParser.ts）：{}", s.abs), format!("{}:{}: {}", s.abs, l.line, l.call));
             }
         }
+        for t in &s.tree_access {
+            if !R7_TREE_ACCESS_ALLOW.contains(&s.rel.as_str()) {
+                v.report(
+                    format!(
+                        "R7 直接访问解析树 `.tree` 未登记（只有 {} / {} 可访问；消费层应读结构投影）：{}",
+                        R7_TREE_ACCESS_ALLOW[0], R7_TREE_ACCESS_ALLOW[1], s.abs
+                    ),
+                    format!("{}:{}: .tree", s.abs, t.line),
+                );
+            }
+        }
         for imp in &s.imports {
             if imp.spec.contains("markdownParser")
                 && s.rel != R7_IR_BUILDER
@@ -336,6 +350,7 @@ struct FileScan {
     parsecalls: Vec<ts_scan::ParseCall>,
     gfmrefs: Vec<ts_scan::GfmRef>,
     lezer: Vec<ts_scan::ParseCall>,
+    tree_access: Vec<ts_scan::TreeAccess>,
 }
 
 fn scan_dir(dir: &Path) -> Vec<FileScan> {
@@ -353,6 +368,7 @@ fn scan_dir(dir: &Path) -> Vec<FileScan> {
             parsecalls: r.parse_calls,
             gfmrefs: r.gfm_refs,
             lezer: r.lezer_parser_calls,
+            tree_access: r.tree_access,
         });
     }
     out
@@ -1259,6 +1275,31 @@ mod rule_fixtures {
 
         let ok = root_with(&[("src/editor/ir.ts", "const tree = gfmParser.parse(doc);\n")]);
         assert_clean("R7 正向（唯一 IR 构建器）", &dir_titles(&ok));
+        let _ = std::fs::remove_dir_all(&ok);
+    }
+
+    #[test]
+    fn r7_tree_access_only_in_ir_and_model() {
+        let bad = root_with(&[(
+            "src/editor/bad_tree.ts",
+            "const a = model.tree.resolveInner(0, 1);\nconst b = model?.tree;\nconst c = model[\"tree\"];\n",
+        )]);
+        let got = dir_titles(&bad);
+        assert_blocked(
+            "R7 .tree 访问负向",
+            &got,
+            "R7 直接访问解析树 `.tree` 未登记",
+        );
+        let _ = std::fs::remove_dir_all(&bad);
+
+        let ok = root_with(&[
+            ("src/editor/ir.ts", "const t = tree.topNode;\n"),
+            ("src/editor/editorModel.ts", "const t = model.tree;\n"),
+        ]);
+        assert_clean(
+            "R7 .tree 访问正向（ir.ts / editorModel.ts）",
+            &dir_titles(&ok),
+        );
         let _ = std::fs::remove_dir_all(&ok);
     }
 

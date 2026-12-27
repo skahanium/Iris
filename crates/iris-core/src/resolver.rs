@@ -385,11 +385,19 @@ fn block_snapshot_impl(text: &str, strip_terminal_id: bool) -> String {
     } else if body.len() >= 2 && is_setext_underline(body[body.len() - 1]) {
         body = &body[..body.len() - 1];
     }
-    let one_line = body
-        .iter()
-        .map(|line| strip_block_marker(line))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let cleaned: Vec<&str> = body.iter().map(|line| strip_block_marker(line)).collect();
+    let mut one_line = String::new();
+    for line in cleaned {
+        if line.is_empty() {
+            continue;
+        }
+        if let (Some(prev), Some(next)) = (one_line.chars().next_back(), line.chars().next())
+            && !(crate::search::is_cjk_char(prev) && crate::search::is_cjk_char(next))
+        {
+            one_line.push(' ');
+        }
+        one_line.push_str(line);
+    }
     snapshot_prefix(&one_line, 40)
 }
 
@@ -693,11 +701,12 @@ mod tests {
         assert_eq!(super::block_snapshot("段落正文 ^a1b2c\n"), "段落正文");
         assert_eq!(
             super::block_snapshot("第一行\n第二行 ^a1b2c"),
-            "第一行 第二行"
+            "第一行第二行"
         );
+        assert_eq!(super::block_snapshot("中文\nenglish 词"), "中文 english 词");
         let long = format!("{} ^a1b2c", "a".repeat(80));
         assert_eq!(super::block_snapshot(&long), "a".repeat(40));
-        assert_eq!(super::block_snapshot("代码\n块"), "代码 块");
+        assert_eq!(super::block_snapshot("代码\n块"), "代码块");
     }
 
     #[test]

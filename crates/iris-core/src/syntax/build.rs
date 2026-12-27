@@ -93,6 +93,10 @@ pub fn build(input: &BuildInput<'_, '_>) -> SyntaxModel {
 
     b.walk(input.root, None);
 
+    // comrak 的 `www.` 自动链接只允许前一个字节是 ASCII 空白或 `*_~([`；
+    // 全角括号 / 中文之后它会漏识别，而 GFM / Lezer 识别。补扫遗漏的 `www.`。
+    b.push_missed_www_autolinks();
+
     // 引用式链接定义：comrak 解析后丢弃定义节点，这里按行补回（行首 `[label]:`）。
     b.push_reference_definitions();
 
@@ -102,7 +106,7 @@ pub fn build(input: &BuildInput<'_, '_>) -> SyntaxModel {
     // 块 ID（parser 已做全库唯一性之外的语法判定）。
     for block in input.blocks {
         if let Some(span) = &block.block_id {
-            let placement = if input.source[span.start_byte..].starts_with('^') {
+            let placement = if span.is_trailer {
                 IdPlacement::Trailer
             } else {
                 IdPlacement::Inline
@@ -191,10 +195,97 @@ impl<'a, 'n> Builder<'a, 'n> {
         });
     }
 
+    /// 补扫 comrak 漏掉的 `www.` 自动链接（前面是中文 / 全角标点等非 ASCII 情形）。
+    ///
+    /// 只补「在段内、不在掩码 / 既有链接 / 代码 / 表格等不可自动链接构造中、且
+    /// `bare_autolink_end` 能给出有效域名」的 `www.`；与 Lezer / 同一边界实现对齐。
+    /// 这些补充 span 只进语法模型（导出过滤器消费它）；`ParsedDoc.links` 表保持
+    /// comrak 的原生识别（自动链接本就不是持久链接 / 块引用的来源）。
+    fn push_missed_www_autolinks(&mut self) {
+        let source = self.input.source;
+        let mut found: Vec<(usize, usize, u32)> = Vec::new();
+        let mut search = 0usize;
+        while let Some(rel) = source[search..].find("www.") {
+            let start = search + rel;
+            search = start + 1;
+            if let Some(prev) = source[..start].chars().next_back()
+                && (prev.is_ascii_alphanumeric() || prev == '_')
+            {
+                continue;
+            }
+            let Some(cut) = crate::parser::bare_autolink_end(&source[start..]) else {
+                continue;
+            };
+            let end = start + cut;
+            if self
+                .masks
+                .iter()
+                .any(|m| m.start_byte <= start && start < m.end_byte)
+            {
+                continue;
+            }
+            const OPAQUE: &[ConstructId] = &[
+                ConstructId::Autolink,
+                ConstructId::LinkInline,
+                ConstructId::LinkReference,
+                ConstructId::Image,
+                ConstructId::ImageReference,
+                ConstructId::Embed,
+                ConstructId::BlockRef,
+                ConstructId::CodeInline,
+                ConstructId::CodeFenced,
+                ConstructId::CodeIndented,
+                ConstructId::HtmlInline,
+                ConstructId::HtmlBlock,
+                ConstructId::HtmlComment,
+                ConstructId::HtmlTable,
+                ConstructId::Math,
+            ];
+            if self
+                .constructs
+                .iter()
+                .any(|c| c.start_byte <= start && start < c.end_byte && OPAQUE.contains(&c.id))
+            {
+                continue;
+            }
+            if found.iter().any(|(s, e, _)| start >= *s && start < *e) {
+                continue;
+            }
+            // 归属最近的包裹构造（段落 / 标题 / 表格 / 强调…；walk 先推外层再推内层，
+            // 排序前下标最大即最内层），与编辑器 IR 的 owner 口径一致。
+            let Some(owner) = self
+                .constructs
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| {
+                    !OPAQUE.contains(&c.id) && c.start_byte <= start && end <= c.end_byte
+                })
+                .max_by_key(|(idx, _)| *idx)
+                .map(|(idx, _)| idx as u32)
+            else {
+                continue;
+            };
+            found.push((start, end, owner));
+        }
+        for (start, end, owner) in found {
+            let url = format!("http://{}", &source[start..end]);
+            self.push(
+                ConstructId::Autolink,
+                (start, end),
+                Some(owner),
+                ConstructPayload::Autolink {
+                    url,
+                    kind: AutolinkKind::Bare,
+                },
+            );
+        }
+    }
+
     fn walk(&mut self, node: &'n AstNode<'n>, owner: Option<u32>) {
         for child in node.children() {
             let span = self.span_of(child);
             let mut pushed: Option<u32> = None;
+            let mut skip_children = false;
 
             {
                 let data = child.data.borrow();
@@ -364,12 +455,16 @@ impl<'a, 'n> Builder<'a, 'n> {
                     }
                     NodeValue::Strikethrough(_) => {
                         if let Some(s) = span {
-                            pushed = Some(self.push(
-                                ConstructId::Strikethrough,
-                                s,
-                                owner,
-                                ConstructPayload::None,
-                            ));
+                            // spec §2.7.1：只认 `~~x~~`；comrak 的 strikethrough 扩展同时接受
+                            // 单 `~`，按源切片首字符把它挡在 IR 之外（与 Lezer 同口径）。
+                            if self.input.source[s.0..s.1].starts_with("~~") {
+                                pushed = Some(self.push(
+                                    ConstructId::Strikethrough,
+                                    s,
+                                    owner,
+                                    ConstructPayload::None,
+                                ));
+                            }
                         }
                     }
                     NodeValue::Code(_) => {
@@ -401,7 +496,25 @@ impl<'a, 'n> Builder<'a, 'n> {
                         if let Some(s) = span
                             && !self.claimed.contains(&s)
                         {
-                            pushed = Some(self.push_link(s, owner, &link.url, child, false));
+                            let raw = &self.input.source[s.0..s.1];
+                            let rest = &self.input.source[s.0..];
+                            let looks_bare = crate::parser::is_bare_url_form(raw)
+                                || crate::parser::is_invalid_bare_autolink(raw);
+                            // comrak 的 span 可能少吃尾部（如末尾 `_` / `;`），合法性要按
+                            // 原文整段重算，与 parser / Lezer 同口径。
+                            let valid_bare = !looks_bare
+                                || (crate::parser::is_bare_url_form(rest)
+                                    && crate::parser::bare_autolink_end(rest).is_some());
+                            if valid_bare {
+                                let autolink = matches!(
+                                    bracket_shape(raw),
+                                    BracketShape::Angle | BracketShape::Bare
+                                );
+                                pushed = Some(self.push_link(s, owner, &link.url, child, false));
+                                // 自动链接的 URL 子节点在 Lezer 侧不产出任何子构造
+                                // （实体等齐省）；comrak 的 Text 子节点也不再下钻。
+                                skip_children = autolink;
+                            }
                         }
                     }
                     NodeValue::Image(link) => {
@@ -444,21 +557,47 @@ impl<'a, 'n> Builder<'a, 'n> {
                 }
             }
 
-            self.walk(child, pushed.or(owner));
+            if !skip_children {
+                self.walk(child, pushed.or(owner));
+            }
         }
     }
 
     /// 行内链接分类：自动链接 / 引用式 / 内联 / 块引用 / 嵌入。
     fn push_link(
         &mut self,
-        span: (usize, usize),
+        mut span: (usize, usize),
         owner: Option<u32>,
         url: &str,
         node: &'n AstNode<'n>,
         image: bool,
     ) -> u32 {
+        // comrak 裸自动链接会把中文标点 / 后续中文吃进 span 与 URL，也可能少吃尾部。
+        // 按与编辑器相同的 GFM 边界从原文起点重算（与 parser::bare_autolink_end 共用）。
+        let mut url_buf = url.to_string();
+        if bracket_shape(&self.input.source[span.0..span.1]) == BracketShape::Bare {
+            let full_raw = &self.input.source[span.0..span.1];
+            if crate::parser::is_bare_url_form(full_raw) {
+                let rest = &self.input.source[span.0..];
+                if let Some(cut) = crate::parser::bare_autolink_end(rest) {
+                    span.1 = span.0 + cut;
+                    let raw = &rest[..cut];
+                    url_buf = if raw.starts_with("www.") {
+                        format!("http://{raw}")
+                    } else {
+                        raw.to_string()
+                    };
+                }
+            }
+        }
+        let url = url_buf.as_str();
         let raw = self.input.source[span.0..span.1].to_string();
-        let text = node.collect_text().trim().to_string();
+        // 链接文本 / 图片 alt 取括号内原文标签（含内部反引号 / 强调等标记），
+        // 与编辑器 `extractLinkText` 同口径；无方括号的自动链接形态才退回纯文本。
+        let text = match bracket_label_span(&raw) {
+            Some((start, end)) => raw[start..end].trim().to_string(),
+            None => node.collect_text().trim().to_string(),
+        };
         let shape = bracket_shape(&raw);
 
         if image {
@@ -908,6 +1047,7 @@ fn entity_is_known(raw: &str) -> bool {
 }
 
 /// 行内链接的括号形态。
+#[derive(PartialEq, Eq)]
 enum BracketShape {
     Inline,
     /// 引用式（full / collapsed / shortcut 统一）
@@ -916,26 +1056,27 @@ enum BracketShape {
     Bare,
 }
 
-fn bracket_shape(raw: &str) -> BracketShape {
-    if raw.starts_with('<') {
-        return BracketShape::Angle;
-    }
+/// 外层 `[...]` / `![...]` 标签的字节区间（不含两侧方括号）。
+///
+/// 括号配对时整体跳过反斜杠转义与行内代码段，嵌套的 `![...](...)` / `[...](...)`
+/// 也按深度跳过：`[![a](b)][ref]` 不能在内层 `]` 截断，`[含 \`]\` 的标签](url)`
+/// 与 `[\`代码]\`](x.md)` 的 `]` 在代码段内是字面量。
+/// 与编辑器 `extractLinkText` 同一口径（原文标签）。
+fn bracket_label_span(raw: &str) -> Option<(usize, usize)> {
     let start = if raw.starts_with("![") {
         2usize
     } else if raw.starts_with('[') {
         1usize
     } else {
-        return BracketShape::Bare;
+        return None;
     };
     let bytes = raw.as_bytes();
     let mut i = start;
-    // 括号配对：嵌套的 `![...](...)` / `[...](...)` 片段必须整体跳过，否则
-    // `[![a](b)][ref]` 会在内层 `]` 处截断，把引用式链接误判成内联链接。
     let mut depth = 1usize;
-    let mut first_close = None;
     while i < bytes.len() {
         match bytes[i] {
             b'\\' => i += 2,
+            b'`' => i = crate::parser::skip_backtick_run(raw, i),
             b'[' => {
                 depth += 1;
                 i += 1;
@@ -943,15 +1084,21 @@ fn bracket_shape(raw: &str) -> BracketShape {
             b']' => {
                 depth -= 1;
                 if depth == 0 {
-                    first_close = Some(i);
-                    break;
+                    return Some((start, i));
                 }
                 i += 1;
             }
             _ => i += 1,
         }
     }
-    let Some(close) = first_close else {
+    None
+}
+
+fn bracket_shape(raw: &str) -> BracketShape {
+    if raw.starts_with('<') {
+        return BracketShape::Angle;
+    }
+    let Some((start, close)) = bracket_label_span(raw) else {
         return BracketShape::Bare;
     };
     let label = raw[start..close].to_string();

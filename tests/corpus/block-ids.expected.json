@@ -74,7 +74,7 @@
       "payload": {
         "type": "block_id",
         "value": "h3k9m",
-        "placement": "trailer"
+        "placement": "inline"
       }
     },
     {
@@ -94,7 +94,7 @@
       "payload": {
         "type": "block_id",
         "value": "abc12",
-        "placement": "trailer"
+        "placement": "inline"
       }
     },
     {
@@ -134,5 +134,6 @@
       "start_utf16": 24,
       "end_utf16": 46
     }
-  ]
+  ],
+  "diagnostics": []
 }

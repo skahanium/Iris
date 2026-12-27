@@ -1,4 +1,4 @@
-import type { ParseTree } from "./ir";
+import type { WalkableNode, WalkableTree } from "./structure";
 import { FENCE_RENDERERS, fenceRendererFor, type FenceRendererDef } from "./fenceRenderers";
 import { inlineCodeRanges } from "./dialect";
 
@@ -79,9 +79,9 @@ export function hasLongformCandidates(
  * `owner.kind === "plugin"` 时产出 `plugin-fence` 区间——内建 `iris` 仍由
  * irisBlockDecor 接管，`mermaid` 维持既有的 `mermaid` 区间。
  */
-export function findLongformRanges(
+export function findLongformRanges<N extends WalkableNode = WalkableNode>(
   text: string,
-  parsedTree: ParseTree,
+  parsedTree: WalkableTree<N> | null,
   renderers: readonly FenceRendererDef[] = FENCE_RENDERERS,
 ): LongformRange[] {
   const chars = text.split("");
@@ -116,79 +116,131 @@ export function findLongformRanges(
 
   // —— 第一遍：围栏。mermaid / 插件渲染器收集区间并对内掩码；其余整段掩码 ——
   {
-    const lines = text.split("\n");
-    let lineStart = 0;
-    let fence: {
-      mark: string;
+    /*
+     * v0.15.0（M-12）：围栏改由语法树的 `FencedCode` 节点 + 首 / 末 `CodeMark` 定位，
+     * 不再按行文本正则扫——旧实现有三处误判：
+     * - 引用内围栏（`> ```mermaid`）行首是 `>`，正则扫不到 → 扫描不到渲染器；
+     * - 四反引号围栏里的 ```` ```js ```` 内容行会被当成新围栏；
+     * - 未闭合围栏的末行若形似围栏会被当成闭栏。
+     * 树缺席（极简测试组合）时退回既有的行文本扫描。
+     */
+    const fences: Array<{
       from: number;
+      to: number;
       contentFrom: number;
-      mermaid: boolean;
-      plugin: { rendererId: string; pluginId: string; info: string } | null;
-    } | null = null;
-    for (const line of lines) {
-      const trimmed = line.trimStart();
-      const indent = indentColumns(line.slice(0, line.length - trimmed.length));
-      const fenceMark = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0];
-      // A47：围栏起始缩进 < 4；≥4 是缩进代码块，不能在这里渲染成 mermaid。
-      // v0.12.20 / A47 补：闭合分支同样要求 indent < 4——`fence ||` 短路曾让已开栏
-      // 时任意缩进（含 ≥4 空格）的空 info 围栏行被当作闭栏，而 CommonMark / comrak
-      // 只允许 ≤3 缩进闭合（`    ``` ` 在内核里是内容、不闭合）。
-      if (fenceMark && indent < 4) {
-        const mark = fenceMark;
-        const rawInfo = trimmed.slice(mark.length).trim();
-        const info = rawInfo.toLowerCase();
-        if (!fence) {
-          // 围栏渲染器注册表（spec §2.7.2）：按 info string 分派。传原始 trim 后的
-          // info（`fenceRendererFor` 自按 caseSensitive 折大小写，调用方不得先 lower）。
-          const def = fenceRendererFor(rawInfo, renderers);
-          fence = {
-            mark,
-            from: lineStart,
-            contentFrom: lineStart + line.length + 1,
-            // 内建 mermaid 前缀匹配，与导出侧同口径。
-            mermaid: def?.id === "mermaid" && def.owner.kind === "host",
-            // M6-8G：只对插件贡献产出 plugin-fence；内建 iris 由 irisBlockDecor 接管。
-            plugin:
-              def && def.owner.kind === "plugin"
-                ? { rendererId: def.id, pluginId: def.owner.pluginId, info: rawInfo }
-                : null,
-          };
-        } else if (
-          mark[0] === fence.mark[0] &&
-          mark.length >= fence.mark.length &&
-          info === ""
-        ) {
-          const to = lineStart + line.length;
-          if (fence.mermaid) {
-            out.push({
-              kind: "mermaid",
-              from: fence.from,
-              to,
-              source: text.slice(fence.contentFrom, lineStart).trim(),
+      contentTo: number;
+      info: string;
+      closed: boolean;
+    }> = [];
+    if (tree) {
+      tree.iterate({
+        enter: (node) => {
+          if (node.name !== "FencedCode") return;
+          let open: { from: number; to: number } | null = null;
+          let close: { from: number; to: number } | null = null;
+          let info = "";
+          for (let c = node.node.firstChild; c; c = c.nextSibling) {
+            if (c.name === "CodeMark") {
+              if (!open) open = { from: c.from, to: c.to };
+              else close = { from: c.from, to: c.to };
+            } else if (c.name === "CodeInfo") {
+              info = text.slice(c.from, c.to).trim();
+            }
+          }
+          if (!open) return;
+          const openLineStart = text.lastIndexOf("\n", open.from - 1) + 1;
+          const openLineEnd = text.indexOf("\n", open.to);
+          const contentFrom = openLineEnd < 0 ? text.length : openLineEnd + 1;
+          if (close) {
+            const closeLineStart = text.lastIndexOf("\n", close.from - 1) + 1;
+            const closeLineEnd = text.indexOf("\n", close.to);
+            fences.push({
+              from: openLineStart,
+              to: closeLineEnd < 0 ? text.length : closeLineEnd,
+              contentFrom,
+              contentTo: closeLineStart,
+              info,
+              closed: true,
             });
-          } else if (fence.plugin) {
-            out.push({
-              kind: "plugin-fence",
-              from: fence.from,
-              to,
-              rendererId: fence.plugin.rendererId,
-              pluginId: fence.plugin.pluginId,
-              info: fence.plugin.info,
-              source: text.slice(fence.contentFrom, lineStart).trim(),
+          } else {
+            fences.push({
+              from: openLineStart,
+              to: text.length,
+              contentFrom,
+              contentTo: text.length,
+              info,
+              closed: false,
             });
           }
-          // 围栏内一律对数学/行内代码扫描不可见
-          maskRange(chars, fence.from, to);
-          fence = null;
+        },
+      });
+    } else {
+      const lines = text.split("\n");
+      let lineStart = 0;
+      let open: { mark: string; from: number; contentFrom: number } | null = null;
+      for (const line of lines) {
+        const trimmed = line.trimStart();
+        const indent = indentColumns(line.slice(0, line.length - trimmed.length));
+        const fenceMark = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0];
+        // A47：围栏起始缩进 < 4；≥4 是缩进代码块，不能在这里渲染成 mermaid。
+        if (fenceMark && indent < 4) {
+          const mark = fenceMark;
+          const rawInfo = trimmed.slice(mark.length).trim();
+          if (!open) {
+            open = { mark, from: lineStart, contentFrom: lineStart + line.length + 1 };
+            fences.push({
+              from: lineStart,
+              to: text.length,
+              contentFrom: open.contentFrom,
+              contentTo: text.length,
+              info: rawInfo,
+              closed: false,
+            });
+          } else if (
+            mark[0] === open.mark[0] &&
+            mark.length >= open.mark.length &&
+            rawInfo === ""
+          ) {
+            const last = fences[fences.length - 1];
+            last.to = lineStart + line.length;
+            last.contentTo = lineStart;
+            last.closed = true;
+            open = null;
+          }
         }
         lineStart += line.length + 1;
-        continue;
       }
-      lineStart += line.length + 1;
     }
-    if (fence) {
-      // 未闭合围栏：按源码处理，内部不解析
-      maskRange(chars, fence.from, text.length);
+    for (const fence of fences) {
+      // 围栏渲染器注册表（spec §2.7.2）：按 info string 分派。传原始 trim 后的 info
+      // （`fenceRendererFor` 自按 caseSensitive 折大小写，调用方不得先 lower）。
+      const def = fenceRendererFor(fence.info, renderers);
+      if (fence.closed) {
+        // 容器内围栏（`> ```mermaid`）的内容行带引用前缀，剥掉后再交给渲染器。
+        const source = text
+          .slice(fence.contentFrom, fence.contentTo)
+          .split("\n")
+          .map((l) => l.replace(/^(?:[ \t]*>[ \t]?)+/, ""))
+          .join("\n")
+          .trim();
+        // 内建 mermaid 前缀匹配，与导出侧同口径。
+        if (def?.id === "mermaid" && def.owner.kind === "host") {
+          out.push({ kind: "mermaid", from: fence.from, to: fence.to, source });
+        } else if (def && def.owner.kind === "plugin") {
+          // M6-8G：只对插件贡献产出 plugin-fence；内建 iris 由 irisBlockDecor 接管。
+          out.push({
+            kind: "plugin-fence",
+            from: fence.from,
+            to: fence.to,
+            rendererId: def.id,
+            pluginId: def.owner.pluginId,
+            info: fence.info,
+            source,
+          });
+        }
+      }
+      // 围栏内一律对数学/行内代码扫描不可见（未闭合围栏按源码处理）
+      maskRange(chars, fence.from, fence.to);
     }
   }
 

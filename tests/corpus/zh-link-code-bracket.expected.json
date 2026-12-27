@@ -1,0 +1,81 @@
+{
+  "blocks": [
+    {
+      "heading_index": 0,
+      "ordinal": 1,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 0,
+      "end_byte": 64,
+      "start_utf16": 0,
+      "end_utf16": 50,
+      "text": "[含 `]` 的标签](https://example.com/a) 与 [`代码]`](x.md)",
+      "block_id": null
+    }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "link_inline",
+      "start_utf16": 0,
+      "end_utf16": 34,
+      "owner": 1,
+      "payload": {
+        "type": "link",
+        "target": "https://example.com/a",
+        "text": "含 `]` 的标签"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_utf16": 0,
+      "end_utf16": 50,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "code_inline",
+      "start_utf16": 3,
+      "end_utf16": 6,
+      "owner": 0,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "link_inline",
+      "start_utf16": 37,
+      "end_utf16": 50,
+      "owner": 1,
+      "payload": {
+        "type": "link",
+        "target": "x.md",
+        "text": "`代码]`"
+      }
+    },
+    {
+      "id": "code_inline",
+      "start_utf16": 38,
+      "end_utf16": 43,
+      "owner": 3,
+      "payload": {
+        "type": "none"
+      }
+    }
+  ],
+  "masks": [
+    {
+      "kind": "code",
+      "start_utf16": 3,
+      "end_utf16": 6
+    },
+    {
+      "kind": "code",
+      "start_utf16": 38,
+      "end_utf16": 43
+    }
+  ],
+  "diagnostics": []
+}

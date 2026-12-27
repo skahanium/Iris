@@ -1,0 +1,86 @@
+{
+  "blocks": [
+    {
+      "heading_index": 0,
+      "ordinal": 1,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 0,
+      "end_byte": 17,
+      "start_utf16": 0,
+      "end_utf16": 13,
+      "text": "- 项一\n  ^abcde",
+      "block_id": null
+    },
+    {
+      "heading_index": 0,
+      "ordinal": 2,
+      "kind": "list_item",
+      "level": null,
+      "start_byte": 18,
+      "end_byte": 33,
+      "start_utf16": 14,
+      "end_utf16": 25,
+      "text": "- 项二 ^fghij",
+      "block_id": {
+        "id": "fghij",
+        "start_byte": 27,
+        "end_byte": 33,
+        "start_utf16": 19,
+        "end_utf16": 25
+      }
+    }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "list_bullet",
+      "start_utf16": 0,
+      "end_utf16": 25,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_utf16": 2,
+      "end_utf16": 13,
+      "owner": 0,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "soft_break",
+      "start_utf16": 4,
+      "end_utf16": 5,
+      "owner": 1,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_utf16": 16,
+      "end_utf16": 25,
+      "owner": 0,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "block_id",
+      "start_utf16": 19,
+      "end_utf16": 25,
+      "owner": null,
+      "payload": {
+        "type": "block_id",
+        "value": "fghij",
+        "placement": "inline"
+      }
+    }
+  ],
+  "masks": [],
+  "diagnostics": []
+}
