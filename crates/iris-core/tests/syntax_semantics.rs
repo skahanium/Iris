@@ -325,3 +325,73 @@ fn nested_image_reference_link_is_not_misclassified() {
         "嵌套图片的引用式链接必须判为 link_reference（旧实现在内层 ] 处截断，误判为 link_inline）"
     );
 }
+
+#[test]
+fn bare_autolink_domains_follow_gfm_and_lezer_rules() {
+    let invalid = "www.a_b.com\n\nwww.foo_bar.com\n\nwww..com\n\nHTTPS://example.com\n\nwww.例子.com\n\nhttps://例子.com\n\nwww.example.com_\n";
+    let model = parse_doc(invalid).syntax.unwrap();
+    assert!(
+        model
+            .constructs
+            .iter()
+            .all(|c| c.id != ConstructId::Autolink),
+        "非法域名 / 大写协议 / 末两段含 `_` 不得产出自动链接：{:?}",
+        model.constructs
+    );
+
+    let valid =
+        "http://a_b.example.com\n\nhttps://example.com:8080/x\n\nhttps://example.com/foo_bar\n";
+    let model = parse_doc(valid).syntax.unwrap();
+    let autos: Vec<_> = model
+        .constructs
+        .iter()
+        .filter(|c| c.id == ConstructId::Autolink)
+        .collect();
+    assert_eq!(autos.len(), 3, "{autos:?}");
+}
+
+#[test]
+fn autolink_owner_and_url_entities_match_editor() {
+    let src = "# 见www.example.com。后\n\n| 见www.example.com。 |\n|---|\n| x |\n\n**见www.example.com。后**\n";
+    let model = parse_doc(src).syntax.unwrap();
+    let autos: Vec<_> = model
+        .constructs
+        .iter()
+        .filter(|c| c.id == ConstructId::Autolink)
+        .collect();
+    assert_eq!(
+        autos.len(),
+        3,
+        "标题 / 表格 / 强调内都要补出自动链接：{autos:?}"
+    );
+    let owners: Vec<_> = autos
+        .iter()
+        .map(|c| model.constructs[c.owner.unwrap() as usize].id)
+        .collect();
+    assert_eq!(
+        owners,
+        vec![
+            ConstructId::HeadingAtx,
+            ConstructId::Table,
+            ConstructId::Emphasis
+        ]
+    );
+
+    let src = "https://example.com/a&amp;x\n\nhttps://example.com/a&#xAB;\n";
+    let model = parse_doc(src).syntax.unwrap();
+    assert!(
+        model.constructs.iter().all(|c| c.id != ConstructId::Entity),
+        "自动链接 URL 内的 `&…;` 不得另产 entity 构造：{:?}",
+        model.constructs
+    );
+    let spans: Vec<_> = model
+        .constructs
+        .iter()
+        .filter(|c| c.id == ConstructId::Autolink)
+        .map(|c| &src[c.start_utf16..c.end_utf16])
+        .collect();
+    assert_eq!(
+        spans,
+        vec!["https://example.com/a&amp;x", "https://example.com/a&#xAB;"]
+    );
+}

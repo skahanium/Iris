@@ -213,12 +213,10 @@ impl<'a, 'n> Builder<'a, 'n> {
             {
                 continue;
             }
-            let end = start + crate::parser::bare_autolink_end(&source[start..]);
-            let raw = &source[start..end];
-            let host_end = raw[4..].find('/').map(|i| 4 + i).unwrap_or(raw.len());
-            if !raw[4..host_end].contains('.') {
+            let Some(cut) = crate::parser::bare_autolink_end(&source[start..]) else {
                 continue;
-            }
+            };
+            let end = start + cut;
             if self
                 .masks
                 .iter()
@@ -240,7 +238,6 @@ impl<'a, 'n> Builder<'a, 'n> {
                 ConstructId::HtmlInline,
                 ConstructId::HtmlBlock,
                 ConstructId::HtmlComment,
-                ConstructId::Table,
                 ConstructId::HtmlTable,
                 ConstructId::Math,
             ];
@@ -254,12 +251,21 @@ impl<'a, 'n> Builder<'a, 'n> {
             if found.iter().any(|(s, e, _)| start >= *s && start < *e) {
                 continue;
             }
-            let Some(owner) = self.constructs.iter().position(|c| {
-                c.id == ConstructId::Paragraph && c.start_byte <= start && end <= c.end_byte
-            }) else {
+            // 归属最近的包裹构造（段落 / 标题 / 表格 / 强调…；walk 先推外层再推内层，
+            // 排序前下标最大即最内层），与编辑器 IR 的 owner 口径一致。
+            let Some(owner) = self
+                .constructs
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| {
+                    !OPAQUE.contains(&c.id) && c.start_byte <= start && end <= c.end_byte
+                })
+                .max_by_key(|(idx, _)| *idx)
+                .map(|(idx, _)| idx as u32)
+            else {
                 continue;
             };
-            found.push((start, end, owner as u32));
+            found.push((start, end, owner));
         }
         for (start, end, owner) in found {
             let url = format!("http://{}", &source[start..end]);
@@ -279,6 +285,7 @@ impl<'a, 'n> Builder<'a, 'n> {
         for child in node.children() {
             let span = self.span_of(child);
             let mut pushed: Option<u32> = None;
+            let mut skip_children = false;
 
             {
                 let data = child.data.borrow();
@@ -489,7 +496,25 @@ impl<'a, 'n> Builder<'a, 'n> {
                         if let Some(s) = span
                             && !self.claimed.contains(&s)
                         {
-                            pushed = Some(self.push_link(s, owner, &link.url, child, false));
+                            let raw = &self.input.source[s.0..s.1];
+                            let rest = &self.input.source[s.0..];
+                            let looks_bare = crate::parser::is_bare_url_form(raw)
+                                || crate::parser::is_invalid_bare_autolink(raw);
+                            // comrak 的 span 可能少吃尾部（如末尾 `_` / `;`），合法性要按
+                            // 原文整段重算，与 parser / Lezer 同口径。
+                            let valid_bare = !looks_bare
+                                || (crate::parser::is_bare_url_form(rest)
+                                    && crate::parser::bare_autolink_end(rest).is_some());
+                            if valid_bare {
+                                let autolink = matches!(
+                                    bracket_shape(raw),
+                                    BracketShape::Angle | BracketShape::Bare
+                                );
+                                pushed = Some(self.push_link(s, owner, &link.url, child, false));
+                                // 自动链接的 URL 子节点在 Lezer 侧不产出任何子构造
+                                // （实体等齐省）；comrak 的 Text 子节点也不再下钻。
+                                skip_children = autolink;
+                            }
                         }
                     }
                     NodeValue::Image(link) => {
@@ -532,7 +557,9 @@ impl<'a, 'n> Builder<'a, 'n> {
                 }
             }
 
-            self.walk(child, pushed.or(owner));
+            if !skip_children {
+                self.walk(child, pushed.or(owner));
+            }
         }
     }
 
@@ -545,18 +572,22 @@ impl<'a, 'n> Builder<'a, 'n> {
         node: &'n AstNode<'n>,
         image: bool,
     ) -> u32 {
-        // comrak 裸自动链接会把中文标点 / 后续中文吃进 span 与 URL。按与编辑器
-        // 相同的 GFM 边界裁剪（与 parser::bare_autolink_end 共用一份实现）。
+        // comrak 裸自动链接会把中文标点 / 后续中文吃进 span 与 URL，也可能少吃尾部。
+        // 按与编辑器相同的 GFM 边界从原文起点重算（与 parser::bare_autolink_end 共用）。
         let mut url_buf = url.to_string();
         if bracket_shape(&self.input.source[span.0..span.1]) == BracketShape::Bare {
             let full_raw = &self.input.source[span.0..span.1];
             if crate::parser::is_bare_url_form(full_raw) {
-                let cut = crate::parser::bare_autolink_end(full_raw);
-                span.1 = span.0 + cut;
-            }
-            let target_cut = crate::parser::bare_autolink_end(&url_buf);
-            if target_cut < url_buf.len() {
-                url_buf.truncate(target_cut);
+                let rest = &self.input.source[span.0..];
+                if let Some(cut) = crate::parser::bare_autolink_end(rest) {
+                    span.1 = span.0 + cut;
+                    let raw = &rest[..cut];
+                    url_buf = if raw.starts_with("www.") {
+                        format!("http://{raw}")
+                    } else {
+                        raw.to_string()
+                    };
+                }
             }
         }
         let url = url_buf.as_str();

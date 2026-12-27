@@ -182,4 +182,96 @@ describe("编辑器 IR · 语义", () => {
     const table = buildSyntaxModel("| a | b |\n|---|---|\n| a\\|b | 2 |\n");
     expect(table.constructs.some((c) => c.id === "escape")).toBe(false);
   });
+
+  it("空目的地与嵌套方括号标签的内联链接产出构造且目标与内核一致", () => {
+    for (const src of ["[t]()\n", "[t]( )\n"]) {
+      const embed = buildSyntaxModel(src).constructs.find((c) => c.id === "embed")!;
+      expect(embed.payload).toEqual({ type: "embed", target: "" });
+    }
+    const nested = buildSyntaxModel("[[x]](u)\n").constructs.find((c) => c.id === "embed")!;
+    expect(nested.payload).toEqual({ type: "embed", target: "u" });
+    expect([nested.start_utf16, nested.end_utf16]).toEqual([0, 8]);
+
+    const label = buildSyntaxModel("[a [b] c](u)\n").constructs.find((c) => c.id === "embed")!;
+    expect(label.payload).toEqual({ type: "embed", target: "u" });
+
+    const code = buildSyntaxModel("[a `]` b](target.md)\n").constructs.find(
+      (c) => c.id === "embed",
+    )!;
+    expect(code.payload).toEqual({ type: "embed", target: "target.md" });
+  });
+
+  it("未闭合围栏到 EOF 的构造与掩码不包含尾部换行", () => {
+    const m = buildSyntaxModel("~~~\nx\n\n");
+    const code = m.constructs.find((c) => c.id === "code_fenced")!;
+    expect(code.end_utf16).toBe(5);
+    expect(m.masks.find((x) => x.kind === "code")!.end_utf16).toBe(5);
+  });
+
+  it("嵌套方括号修复不改写围栏代码、frontmatter 与链接目的地内的方括号", () => {
+    const fenced = buildSyntaxModel("```md\n[[x]](u)\n```\n");
+    expect(fenced.constructs.some((c) => c.id === "link_inline" || c.id === "embed")).toBe(false);
+    expect(fenced.constructs.filter((c) => c.id === "code_fenced")).toHaveLength(1);
+
+    const fm = buildSyntaxModel("---\ntitle: \"[[x]](u)\"\n---\n\n正文\n");
+    expect(fm.constructs.some((c) => c.id === "link_inline" || c.id === "embed")).toBe(false);
+
+    const dest = buildSyntaxModel("[t](https://e.com/[[a]]())\n");
+    const embed = dest.constructs.find((c) => c.id === "embed" || c.id === "link_inline")!;
+    expect((embed.payload as { target?: string }).target).toBe("https://e.com/[[a]]()");
+
+    const both = buildSyntaxModel("```\n[[x]](u)\n```\n\n[[y]](v)\n");
+    const out = both.constructs.find((c) => c.id === "embed")!;
+    expect((out.payload as { target?: string }).target).toBe("v");
+  });
+
+  it("嵌套方括号：内层已定义的引用链接优先，图片与完整引用外层照常解析", () => {
+    const innerRef = buildSyntaxModel("[a [b] c](u)\n\n[b]: /x\n");
+    expect(innerRef.constructs.some((c) => c.id === "embed")).toBe(false);
+    expect(innerRef.constructs.find((c) => c.id === "link_reference")!.payload).toEqual({
+      type: "reference",
+      label: "b",
+      image: false,
+    });
+
+    const outerRef = buildSyntaxModel("[a [b] c][r]\n\n[r]: /x\n");
+    expect(outerRef.constructs.find((c) => c.id === "embed")!.payload).toEqual({
+      type: "embed",
+      target: "/x",
+    });
+
+    const image = buildSyntaxModel("[a ![img](i) c](u)\n");
+    expect(image.constructs.find((c) => c.id === "embed")!.payload).toEqual({
+      type: "embed",
+      target: "u",
+    });
+    expect(image.constructs.some((c) => c.id === "image")).toBe(true);
+  });
+
+  it("Setext 标题跨行产 soft_break、任务项 span 与 owner 与内核同形", () => {
+    expect(shape("一\n二\n===\n")).toEqual(["heading_setext:0-7:null", "soft_break:1-2:0"]);
+    expect(shape("- 一\n  标题\n  ---\n")).toEqual([
+      "list_bullet:0-14:null",
+      "heading_setext:2-14:0",
+      "soft_break:3-4:1",
+    ]);
+    expect(shape("- [ ] 父\n  - [x] 子\n")).toEqual([
+      "list_bullet:0-17:null",
+      "task_list:0-17:0",
+      "paragraph:6-7:1",
+      "list_bullet:10-17:1",
+      "task_list:10-17:3",
+      "paragraph:16-17:4",
+    ]);
+  });
+
+  it("折叠引用 `[t][]` 解析为引用链接，未闭合块公式吞掉后续段落不产 paragraph", () => {
+    const collapsed = buildSyntaxModel("[t][]\n\n[t]: /u\n");
+    expect(collapsed.constructs.some((c) => c.id === "embed")).toBe(true);
+    expect(collapsed.constructs.find((c) => c.id === "embed")!.payload).toEqual({
+      type: "embed",
+      target: "/u",
+    });
+    expect(shape("$$\nx\n\n段落\n")).toEqual(["math:0-8:null"]);
+  });
 });
