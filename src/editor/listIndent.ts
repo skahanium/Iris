@@ -251,17 +251,26 @@ function itemDelta(state: EditorState, tree: Tree, item: SyntaxNode, outdent: bo
   return target - indent;
 }
 
-/** 光标所在块：最近的列表项，否则最近的段落（无段落则取当前行）。 */
+/**
+ * 光标所在块：最近的列表项，否则最近的段落（无段落则取当前行）。
+ *
+ * v0.15.0（M-10）：先做**正向**探针（`side = 1`：`start <= pos < end`）再退回反向探针。
+ * 旧实现只用 `resolveInner(pos, -1)`（`start < pos <= end`），光标在段首（offset 0）时
+ * 段落起点恰等于 pos，正向区间不成立 → 只拿到当前行，Tab 只缩进首行；正向探针把
+ * `Paragraph.from === pos` 的整段（含全部源行）纳入作用范围（spec §3.1「作用范围」）。
+ */
 function blockAt(
   state: EditorState,
   tree: Tree,
   pos: number,
 ): { item: SyntaxNode } | { lines: Line[] } {
-  for (let a: SyntaxNode | null = tree.resolveInner(pos, -1); a; a = a.parent) {
-    if (a.name === "ListItem") return { item: a };
-  }
-  for (let a: SyntaxNode | null = tree.resolveInner(pos, -1); a; a = a.parent) {
-    if (a.name === "Paragraph") return { lines: linesOfNode(state, a) };
+  for (const side of [1, -1] as const) {
+    for (let a: SyntaxNode | null = tree.resolveInner(pos, side); a; a = a.parent) {
+      if (a.name === "ListItem") return { item: a };
+    }
+    for (let a: SyntaxNode | null = tree.resolveInner(pos, side); a; a = a.parent) {
+      if (a.name === "Paragraph") return { lines: linesOfNode(state, a) };
+    }
   }
   const line = state.doc.lineAt(pos);
   const start = itemStartAt(state, tree, line);

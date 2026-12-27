@@ -52,12 +52,13 @@ import {
   lineAt,
   reconcileAfterEdit,
 } from "./blockIdReconcile";
-import { insertBlockBreak, mergeBlockBackward } from "./blockIdCommands";
+import { insertBlockBreak, insertSoftBreak, mergeBlockBackward } from "./blockIdCommands";
 
 export { findTerminalId, findTrailerId, isValidBlockId, scanBlocksFromTree };
 export type { BlockScan, TerminalId, TextBlock, TrailerId };
 export { reconcileAfterEdit, reconcileComposition } from "./blockIdReconcile";
 export { scanBlocks } from "./blockIdReconcile";
+export { insertBlockBreak, insertSoftBreak, mergeBlockBackward } from "./blockIdCommands";
 
 
 /** 程序化换文（外部载入/文档切换）不参与仲裁。 */
@@ -275,6 +276,10 @@ export function blockIdExtension(options: {
     Prec.highest(
       keymap.of([
         { key: "Enter", run: insertBlockBreak },
+        // v0.15.0（spec §3.1「拆分 / 合并」）：Shift+Enter 写段内单换行 `\n`（soft_break），
+        // 不产生新块、不产生段距；`defaultKeymap` 的 `insertNewlineAndIndent` 会按缩进
+        // 服务补缩进，与「恰好一个换行」的契约不符，故显式接管。
+        { key: "Shift-Enter", run: insertSoftBreak },
         { key: "Backspace", run: mergeBlockBackward },
       ]),
     ),

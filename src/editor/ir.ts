@@ -477,7 +477,7 @@ function collectDefinedRefLabels(text: string): Set<string> {
       if (!m || m[0].length === 0) break;
       rest = rest.slice(m[0].length);
     }
-    const m = /^[ \t]{0,3}\[([^\[\]]+)\]:/.exec(rest);
+    const m = /^[ \t]{0,3}\[([^[\]]+)\]:/.exec(rest);
     if (m) labels.add(normalizeLabel(m[1]));
     i = nl < 0 ? text.length : nl + 1;
   }

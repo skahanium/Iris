@@ -41,6 +41,7 @@ import "./editor.css";
 import { longformExtension } from "./longformDecor";
 import { inkHighlighting, typography } from "./typography";
 import { blockGapCaretGuard } from "./blockGapCaret";
+import { selectionFreezeExtension } from "./selectionFreeze";
 import {
   longformViewsExtension,
   type AssetResolver,
@@ -635,6 +636,12 @@ export function DocEditor({
         // 零高的块分隔行上（否则该行被「触碰即展开」撑成整行高，内容下移一行）。只拦
         // 纯选择集事务，删除语义零改动（见 blockGapCaret.ts 头部的实测依据）。
         blockGapCaretGuard,
+        // v0.15.0（M-05 / M-06）：范围选区呈现冻结——拖拽期间与非空选区不展开沿途标记、
+        // 不弹开折叠空行、不撤回列表标记列（spec §3.1「范围选区不展开沿途标记」）。
+        selectionFreezeExtension,
+        // v0.15.0（M-16）：生产编辑器开启多光标——此前只有测试组合装这个 facet，
+        // 「多光标」在生产里等于不存在。
+        EditorState.allowMultipleSelections.of(true),
         /*
          * v0.6.0 S10：`drawSelection()` 此前**全仓零命中**——`.cm-cursor` /
          * `.cm-cursorLayer` / `.cm-selectionBackground` 从不在 DOM 里，

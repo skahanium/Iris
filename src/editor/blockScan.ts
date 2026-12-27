@@ -6,6 +6,7 @@
 
 import { detectFrontmatter } from "./dialect";
 import { findLongformRanges } from "./longform";
+import { isBlankLine } from "./blankLine";
 // v0.12.18 B7a（debt G19）：本模块只用解析树的**类型**，不再从 markdownParser 导入
 // `gfmParser`（R7 改按导入点断言：生产代码里只有唯一 IR 构建器 editor/ir.ts 可导入它）。
 import type { ParseTree } from "./ir";
@@ -45,7 +46,7 @@ export function findTerminalId(line: string): TerminalId | null {
 function findInlineTerminalId(line: string): TerminalId | null {
   const found = findTerminalId(line);
   if (!found) return null;
-  return line.slice(0, found.start).trim() === "" ? null : found;
+  return isBlankLine(line.slice(0, found.start)) ? null : found;
 }
 
 /** 供测试与调试：判断一个字符串是否是合法 ID 形态。 */

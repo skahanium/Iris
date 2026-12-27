@@ -17,7 +17,7 @@ review_when: 文档增删、分类或维护规则变更时
 |---|---|---|---|
 | [vision.md](vision.md) | contract | 为什么做、给谁、什么算成功 | 数据与交互细节（spec）；选型（architecture） |
 | [platforms.md](platforms.md) | contract | 支持哪些平台、如何验收 | 路径与文件规则（spec §2.9）；选型理由（architecture §5） |
-| [spec.md](spec.md) | contract | 数据与交互契约、预算、兼容性（当前 v0.54） | 理由与历史（decisions）；模块边界（architecture） |
+| [spec.md](spec.md) | contract | 数据与交互契约、预算、兼容性（当前 v0.55） | 理由与历史（decisions）；模块边界（architecture） |
 | [plugins.md](plugins.md) | contract | 插件契约：身份与 manifest、启用与授权、能力网关、数据位置、命令、UI、运行时、安全模式 | 选型与 crate 边界（architecture / ADR-0059）；交互交叉条款（spec §2.5、§3.2） |
 | [architecture.md](architecture.md) | contract | 模块边界、管线、选型与开放缺口 | 契约条款（spec）；为什么这样选（decisions） |
 | [roadmap.md](roadmap.md) | contract | 版本状态（§1.3）与发布门槛 | 逐版变更理由（decisions）；债务（debt） |
@@ -34,7 +34,7 @@ review_when: 文档增删、分类或维护规则变更时
 
 ## 当前阶段
 
-**当前无活跃里程碑；v0.15.0（Markdown 语法与排版体系系统整治，小版本）进行中**：阶段规划与审计见 [plan.md](markdown-overhaul/plan.md)、[audit.md](markdown-overhaul/audit.md)；契约修订已落 [spec.md](spec.md) v0.54（[ADR-0066](decisions.md)–[ADR-0068](decisions.md)）。M6（含 M6-7、M6-8 子阶段）已于 v0.14.0 收口（[ADR-0065](decisions.md)）；按维护规则 8，`docs/m6/` 已删除，档案内容按 `git show <commit>:<path>` 从 git 提交历史检出。插件 API 自 v0.14.0 起冻结（[plugins.md](plugins.md) §11、[ADR-0064](decisions.md)）。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。下一阶段未立项；v1.0.0 / v1.1 发布门槛未立项（用户裁定长期不立项，[ADR-0053](decisions.md)）。
+**当前无活跃里程碑；v0.15.0（Markdown 语法与排版体系系统整治，小版本）进行中**：阶段规划与审计见 [plan.md](markdown-overhaul/plan.md)、[audit.md](markdown-overhaul/audit.md)；契约修订已落 [spec.md](spec.md) v0.55（[ADR-0066](decisions.md)–[ADR-0068](decisions.md)）。M6（含 M6-7、M6-8 子阶段）已于 v0.14.0 收口（[ADR-0065](decisions.md)）；按维护规则 8，`docs/m6/` 已删除，档案内容按 `git show <commit>:<path>` 从 git 提交历史检出。插件 API 自 v0.14.0 起冻结（[plugins.md](plugins.md) §11、[ADR-0064](decisions.md)）。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。下一阶段未立项；v1.0.0 / v1.1 发布门槛未立项（用户裁定长期不立项，[ADR-0053](decisions.md)）。
 
 历史阶段的文档与证据已按维护规则 8 删除。需要时从 git 检出：`git show <删除提交的父提交>:docs/<path>`（收口 tag 打在删除之后的合入提交上，`git show <tag>:docs/<path>` 检不出已删的阶段文档）。
 

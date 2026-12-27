@@ -25,6 +25,7 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import { headingNumbering, sourceMode } from "./blockIds";
+import { isBlankLine } from "./blankLine";
 import { CALLOUT_TYPES } from "./dialect";
 import { dialectField, editorModelOf, type DialectStructure } from "./dialectField";
 import { invalidLinks, missingAssets, preserveRaw } from "./linkDisplay";
@@ -304,7 +305,7 @@ function buildViews(
     // 独占整行时给行加居中样式（设计屏 9：插图居中）
     const line = state.doc.lineAt(from);
     const covered =
-      raw.slice(line.from, from).trim() === "" && raw.slice(to, line.to).trim() === "";
+      isBlankLine(raw.slice(line.from, from)) && isBlankLine(raw.slice(to, line.to));
     if (covered) {
       ranges.push({
         from: line.from,

@@ -302,6 +302,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 ### ADR-0066 · v0.15.0 Markdown 语法与排版体系系统整治：换行、块分隔、选区与交互
 - 决定：v0.15.0（小版本）系统整治 Markdown 语法与排版体系，不背历史债务、以产品素质与长期质量为判据。产品拍板四项：①段内单换行（`soft_break`）在编辑器与导出产物中都保留为真实换行（导出 reader 启用 `+hard_line_breaks`，不合并为空格）；②`Enter` 写块分隔、`Shift+Enter` 写段内换行，新增显式可撤销命令 `editor.normalizeParagraphs`（只把顶层普通段落内的软换行转为空行）；③顶层规范块分隔空行在非空选区跨过时保持零高不展开（仅折叠光标落入、源码模式、`preserveRaw` 展开）；④富文本转 Markdown 与图片落盘 `assets/` 的粘贴、任务列表复选框点击切换一并纳入本次交付。同时统一全块级块底距 0.75em、空行仅认 ASCII 空格与制表符、块首 Backspace 逐空行删除并保护全角空格正文、范围拖选不展开沿途标记与不撤回列表标记列。
 - 现行文本：[spec.md](spec.md) §2.7.1、§3.1、§3.5；[commands.md](commands.md) `editor.normalizeParagraphs`、`doc.saveAsset` 与宿主 UI 行为；[design/README.md](design/README.md)「已定决策」；[manual.md](manual.md) §3.1
+- 修正（v0.15.0 阶段 2）：块分隔折叠范围由「仅顶层块之间」扩为「块之间的分隔空行」——引用块 / 列表项（含 loose list）内部的分隔行同样折叠，容器内段距因此等于块底距 0.75em；代码块 / 表格 / HTML 块 / 公式块 / mermaid / 插件围栏内部的空行仍不折叠（是内容）。现行文本见 [spec.md](spec.md) §3.5「块分隔」（v0.55）。
 - 重估触发：真实使用中发现跨选 / 换行体验回退；用户要求调整块分隔视觉或导出段内换行口径；性能硬门槛回归（未触发）
 - 状态：接受
 ### ADR-0067 · Markdown 解析、导出与检索的中文一致性

@@ -48,7 +48,8 @@ function gapTarget(state: EditorState, lineNumber: number, forward: boolean): nu
 /**
  * 块分隔光标守卫：纯选择集事务里，折叠光标不得停留在可折叠的块分隔行上。
  *
- * - 只处理 `!tr.docChanged` 的事务；选区跨越分隔行（非空 range）按契约展开，不动；
+ * - 只处理 `!tr.docChanged` 的事务；选区跨越分隔行（非空 range）按契约保持零高，不动
+ *   （spec §3.5「块分隔」v0.54：非空选区触碰或跨越该行时不得展开）；
  * - 方向取「该 range 旧位置 → 新位置」：前进落到下一块首，后退落到上一块末；点击 /
  *   程序化定位无方向时取前进；
  * - 幂等：推出后光标已不在分隔行上，过滤器不会被自身结果再次触发。

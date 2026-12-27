@@ -327,3 +327,34 @@ describe("M6-8G 插件围栏渲染器区间", () => {
     ).toBe(false);
   });
 });
+
+describe("围栏去正则化（v0.15.0 M-12）", () => {
+  it("引用内围栏识别为 mermaid，内容剥掉引用前缀", () => {
+    const text = "> ```mermaid\n> flowchart LR\n>   A --> B\n> ```\n";
+    const rs = findLongformRanges(text);
+    expect(rs.map((r) => r.kind)).toEqual(["mermaid"]);
+    expect(rs[0]).toMatchObject({ source: "flowchart LR\n  A --> B" });
+    // 区间按整行（块对齐），含引用前缀
+    expect(text.slice(rs[0].from, rs[0].to)).toBe("> ```mermaid\n> flowchart LR\n>   A --> B\n> ```");
+  });
+
+  it("四反引号围栏内的 ``` 行不是新围栏（内容整体掩码）", () => {
+    const text = "````\n```mermaid\nflowchart LR\n```\n````\n\n后 $y$。\n";
+    const rs = findLongformRanges(text);
+    // 只有一个（外层）围栏，内部 ```mermaid 是代码内容，不产出 mermaid 区间
+    expect(rs.filter((r) => r.kind === "mermaid")).toEqual([]);
+    // 围栏内对数学扫描不可见：只有围栏之后的 $y$ 被识别
+    expect(rs.filter((r) => r.kind === "math-inline")).toHaveLength(1);
+  });
+
+  it("未闭合围栏的末行形似围栏也不产出区间（按源码处理）", () => {
+    const text = "```mermaid\nflowchart LR\n```js\n";
+    const rs = findLongformRanges(text);
+    expect(rs.filter((r) => r.kind === "mermaid")).toEqual([]);
+  });
+
+  it("闭合围栏仍按 info string 分派（回归）", () => {
+    const rs = findLongformRanges("```mermaid\nflowchart LR\n```\n");
+    expect(rs[0]).toMatchObject({ kind: "mermaid", source: "flowchart LR" });
+  });
+});

@@ -25,15 +25,15 @@
 
 .cm-math-block {
   display: block;
-  /* 段距按 em 随正文字号缩放：与 spec §3.5 的 0.75em 段距同族 */
-  margin: 0.5em 0;
+  /* 段距按 em 随正文字号缩放：块底距按 spec §3.5「块距」统一 0.75em（v0.15.0） */
+  margin: 0.5em 0 0.75em;
   text-align: center;
   overflow-x: auto;
 }
 
 .cm-mermaid {
   display: block;
-  margin: 0.6em 0;
+  margin: 0.6em 0 0.75em;
   padding: var(--sp-2) var(--sp-3);
   border: var(--hairline);
   border-radius: var(--r-1);
@@ -153,7 +153,8 @@
   border-bottom-left-radius: var(--r-1);
   border-bottom-right-radius: var(--r-1);
   padding-bottom: var(--sp-2);
-  margin-bottom: 1.2em;
+  /* 块底距按 spec §3.5「块距」统一 0.75em（v0.15.0） */
+  margin-bottom: 0.75em;
 }
 
 /*
@@ -233,7 +234,7 @@
   display: inline-block;
   text-align: center;
   vertical-align: top;
-  margin: 1.2em 0;
+  margin: 1.2em 0 0.75em;
 }
 
 .cm-figure-frame {
@@ -276,7 +277,7 @@
 /* —— 表格组件（屏 9：只画横向发丝线 + 32px 行高带 + font-ui）—— */
 .cm-table-wrap {
   display: block;
-  margin: 1em 0;
+  margin: 1em 0 0.75em;
   overflow-x: auto;
 }
 
@@ -584,6 +585,26 @@
 /* 段距 0.75em 落在段落末行（段内行之间不加） */
 .cm-line.cm-ink-para-end {
   padding-bottom: 0.75em;
+}
+
+/*
+ * 块底距（v0.15.0；spec §3.5「块距」）：所有顶层块类型统一 0.75em。
+ *
+ * 段落末行（`cm-ink-para-end`）与 H1–H3 已自带 0.75em 下边距、分割线自带上下 1.5em，
+ * typography 只对**其余**块类型（H4–H6、代码块末行、引用块末行、列表末项、HTML 块）
+ * 与容器内部块末行发本类。
+ *
+ * 用 `margin-bottom` 而不是 `padding-bottom`：代码块末行与引用末行自带内边距与描边，
+ * margin 才能与它们叠加而不覆盖。列表项自带 0.25em 项间距，块末项要的是 0.75em
+ * 块底距——整条让给块底距，不叠加成 1em。
+ */
+.cm-line.cm-ink-block-end {
+  margin-bottom: 0.75em;
+}
+
+.cm-line.cm-ink-li.cm-ink-block-end {
+  padding-bottom: 0;
+  margin-bottom: 0.75em;
 }
 
 /*

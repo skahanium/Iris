@@ -5,6 +5,7 @@
 import { ChangeSet, EditorSelection, Annotation } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { buildEditorModel } from "./editorModel";
+import { isBlankLine } from "./blankLine";
 import {
   findTerminalId,
   lineStarts,
@@ -37,7 +38,7 @@ function removeIdToken(line: string, id: string): string {
       continue;
     }
     const end = at + token.length;
-    if (/^[ \t]*$/.test(line.slice(end))) {
+    if (isBlankLine(line.slice(end))) {
       let cut = at;
       if (cut > 0) cut -= 1; // token 前必有空白
       return (line.slice(0, cut) + line.slice(end)).replace(/[ \t]+$/, "");
