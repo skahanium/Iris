@@ -1,0 +1,75 @@
+{
+  "blocks": [
+    {
+      "heading_index": 0,
+      "ordinal": 1,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 0,
+      "end_byte": 98,
+      "start_utf16": 0,
+      "end_utf16": 56,
+      "text": "中文**加粗**，后面紧接[链接](https://example.com/a)，再后面`代码`与~~删除~~。",
+      "block_id": null
+    }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "paragraph",
+      "start_utf16": 0,
+      "end_utf16": 56,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "emphasis",
+      "start_utf16": 2,
+      "end_utf16": 8,
+      "owner": 0,
+      "payload": {
+        "type": "emphasis",
+        "strong": true
+      }
+    },
+    {
+      "id": "link_inline",
+      "start_utf16": 13,
+      "end_utf16": 40,
+      "owner": 0,
+      "payload": {
+        "type": "link",
+        "target": "https://example.com/a",
+        "text": "链接"
+      }
+    },
+    {
+      "id": "code_inline",
+      "start_utf16": 44,
+      "end_utf16": 48,
+      "owner": 0,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "strikethrough",
+      "start_utf16": 49,
+      "end_utf16": 55,
+      "owner": 0,
+      "payload": {
+        "type": "none"
+      }
+    }
+  ],
+  "masks": [
+    {
+      "kind": "code",
+      "start_utf16": 44,
+      "end_utf16": 48
+    }
+  ],
+  "diagnostics": []
+}

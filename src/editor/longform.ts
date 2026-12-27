@@ -1,4 +1,4 @@
-import type { ParseTree } from "./ir";
+import type { WalkableNode, WalkableTree } from "./structure";
 import { FENCE_RENDERERS, fenceRendererFor, type FenceRendererDef } from "./fenceRenderers";
 import { inlineCodeRanges } from "./dialect";
 
@@ -79,9 +79,9 @@ export function hasLongformCandidates(
  * `owner.kind === "plugin"` 时产出 `plugin-fence` 区间——内建 `iris` 仍由
  * irisBlockDecor 接管，`mermaid` 维持既有的 `mermaid` 区间。
  */
-export function findLongformRanges(
+export function findLongformRanges<N extends WalkableNode = WalkableNode>(
   text: string,
-  parsedTree: ParseTree,
+  parsedTree: WalkableTree<N> | null,
   renderers: readonly FenceRendererDef[] = FENCE_RENDERERS,
 ): LongformRange[] {
   const chars = text.split("");

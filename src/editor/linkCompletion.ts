@@ -12,6 +12,7 @@ import type { Extension } from "@codemirror/state";
 import type { LinkCandidate } from "../ipc/bindings/LinkCandidate";
 import { editorModelOf } from "./dialectField";
 import { parseEditorSource } from "./ir";
+import type { StructNode } from "./structure";
 
 /**
  * 补全的跨层依赖（architecture §3 外壳模块边界）：命令执行与候选查询由 App 注入，
@@ -43,10 +44,10 @@ const TRIGGER_RE = /\[\[([^[\]\n]*)$/;
 export function sanitizeTransientWikilinks(text: string): string {
   if (!text.includes("[[")) return text;
   // B2：解析只经唯一 IR 构建器（ir.ts）。`parseEditorSource` 是它的 parse 阶段，
-  // 这里只要树做代码区判定，不构建整套 IR。坐标按 BOM 偏移还原到原文。
+  // 这里只要结构投影做代码区判定，不构建整套 IR。坐标按 BOM 偏移还原到原文。
   const parsed = parseEditorSource(text);
   const ranges: Array<[number, number]> = [];
-  parsed.tree.iterate({
+  parsed.projection.iterate({
     enter: (node) => {
       if (
         node.name === "FencedCode" ||
@@ -103,8 +104,7 @@ export function sanitizeTransientWikilinks(text: string): string {
 export function posInsideCode(state: EditorView["state"], pos: number): boolean {
   const model = editorModelOf(state);
   const at = Math.min(Math.max(pos, 0), state.doc.length);
-  let node: ReturnType<typeof model.tree.resolveInner> | null = model.tree.resolveInner(at, -1);
-  while (node) {
+  for (let node: StructNode | null = model.projection.resolveInner(at, -1); node; node = node.parent) {
     if (
       node.name === "FencedCode" ||
       node.name === "CodeBlock" ||
@@ -112,7 +112,6 @@ export function posInsideCode(state: EditorView["state"], pos: number): boolean 
     ) {
       return true;
     }
-    node = node.parent;
   }
   return false;
 }

@@ -22,6 +22,7 @@ import { findLongformRanges, hasLongformCandidates, type LongformRange } from ".
 import { FENCE_RENDERERS, type FenceRendererDef } from "./fenceRenderers";
 import { repairTableUnderlines, type RepairedUnderline } from "./tableUnderline";
 import { gfmParser } from "./markdownParser";
+import { StructureProjectionBuilder, type StructureTree } from "./structure";
 
 export type IdPlacement = "inline" | "trailer";
 export type FootnoteKind = "definition" | "reference";
@@ -97,6 +98,25 @@ export interface SyntaxModel {
 
 export type ParseTree = ReturnType<typeof gfmParser.parse>;
 type TreeNode = ParseTree["topNode"];
+
+/**
+ * 把唯一一次解析的 Lezer 树投影为纯数据结构树（v0.15.0 阶段 4）。
+ *
+ * 投影与 Lezer 默认 iterate 的可见节点同构：消费层只读投影，R7 禁止 `ir.ts` /
+ * `editorModel.ts` 之外直接访问 `.tree`。
+ */
+export function projectTree(tree: ParseTree): StructureTree {
+  const builder = new StructureProjectionBuilder();
+  tree.iterate({
+    enter: (ref) => {
+      builder.enter(ref.name, ref.from, ref.to);
+    },
+    leave: () => {
+      builder.leave();
+    },
+  });
+  return builder.finish();
+}
 
 interface Pending {
   id: ConstructId;
@@ -239,7 +259,7 @@ function stripBrackets(raw: string): string {
   return raw;
 }
 
-/** 行内链接/图片的可见文本：括号配对，跳过反斜杠转义。 */
+/** 行内链接/图片的标签原文：括号配对，跳过反斜杠转义与行内代码段（```[` / `]``` 是字面量）。 */
 function extractLinkText(raw: string): string {
   const open = raw.indexOf("[");
   if (open < 0) return "";
@@ -249,7 +269,9 @@ function extractLinkText(raw: string): string {
       i++;
       continue;
     }
-    if (raw[i] === "[") depth++;
+    if (raw[i] === "`") {
+      i = skipInlineCodeSpan(raw, i) - 1;
+    } else if (raw[i] === "[") depth++;
     else if (raw[i] === "]") {
       depth--;
       if (depth === 0) return raw.slice(open + 1, i).trim();
@@ -629,6 +651,7 @@ class Builder {
   >();
   private blockIds: BlockIdSpan[] = [];
   private readonly embedStarts = new Set<number>();
+  private projection: StructureTree | null = null;
 
   constructor(
     private readonly source: string,
@@ -647,11 +670,14 @@ class Builder {
       skipBlockIds?: boolean;
       /** A52：表后下划线行的修复区间（base 坐标）；仅整篇解析传。 */
       repaired?: RepairedUnderline[];
+      /** 同一棵树的结构投影（整篇解析复用，避免重复投影）；缺省时按需构建。 */
+      projection?: StructureTree;
     } = {},
   ) {
     this.skipIris = options.skipIris ?? false;
     this.skipReferenceDefinitions = options.skipReferenceDefinitions ?? false;
     this.repaired = options.repaired ?? [];
+    this.projection = options.projection ?? null;
     if (options.seedRefMap) this.refMap = new Map(options.seedRefMap);
     this.footnoteRegions = dialect.footnotes.map((f) => ({
       from: f.from,
@@ -802,7 +828,8 @@ class Builder {
     const lines = this.base.split("\n");
     const starts = lineStartsOf(this.base);
     const out = new Map<string, BlockIdSpan>();
-    const scan = scanBlocksFromTree(this.base, this.tree, {
+    if (!this.projection) this.projection = projectTree(this.tree);
+    const scan = scanBlocksFromTree(this.base, this.projection, {
       frontmatterEnd: this.bodyOffset,
       mathRanges: this.allMathRanges,
     });
@@ -1882,6 +1909,8 @@ export interface ParsedEditorSource {
   /** 剥掉的 BOM 长度（0 / 1）；IR 的 UTF-16 坐标 = base 坐标 + offset。 */
   offset: number;
   tree: ParseTree;
+  /** 同一次 parse 的结构投影（base 坐标）；装饰层与块扫描只读它。 */
+  projection: StructureTree;
   mathAll: LongformRange[];
   dialect: DialectStructure;
   frontier: ReturnType<typeof detectFrontmatter>;
@@ -1914,8 +1943,9 @@ export function parseEditorSource(
   const mathAll = hasLongformCandidates(parseBase, renderers)
     ? findLongformRanges(parseBase, tree, renderers)
     : [];
+  const projection = projectTree(tree);
   const dialect = analyzeDialect(source, mathAll);
-  return { source, base, offset, tree, mathAll, dialect, frontier, bodyOffset, repaired };
+  return { source, base, offset, tree, projection, mathAll, dialect, frontier, bodyOffset, repaired };
 }
 
 /** 只取一份原文的 Lezer 树（BOM 文档的装饰投影需要 source 坐标；仍在本模块内 parse）。 */
@@ -1950,7 +1980,7 @@ export function syntaxModelFromSource(parsed: ParsedEditorSource): SyntaxModel {
     parsed.mathAll,
     parsed.frontier,
     parsed.bodyOffset,
-    { repaired: parsed.repaired },
+    { repaired: parsed.repaired, projection: parsed.projection },
   ).build();
 }
 

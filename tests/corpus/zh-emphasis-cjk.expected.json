@@ -1,0 +1,104 @@
+{
+  "blocks": [
+    {
+      "heading_index": 0,
+      "ordinal": 1,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 0,
+      "end_byte": 82,
+      "start_utf16": 0,
+      "end_utf16": 42,
+      "text": "**加粗**、*斜体*、***粗斜***、`代码`、~~删~~、__下划线加粗__。",
+      "block_id": null
+    }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "emphasis",
+      "start_utf16": 0,
+      "end_utf16": 6,
+      "owner": 1,
+      "payload": {
+        "type": "emphasis",
+        "strong": true
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_utf16": 0,
+      "end_utf16": 42,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "emphasis",
+      "start_utf16": 7,
+      "end_utf16": 11,
+      "owner": 1,
+      "payload": {
+        "type": "emphasis",
+        "strong": false
+      }
+    },
+    {
+      "id": "emphasis",
+      "start_utf16": 12,
+      "end_utf16": 20,
+      "owner": 1,
+      "payload": {
+        "type": "emphasis",
+        "strong": false
+      }
+    },
+    {
+      "id": "emphasis",
+      "start_utf16": 13,
+      "end_utf16": 19,
+      "owner": 3,
+      "payload": {
+        "type": "emphasis",
+        "strong": true
+      }
+    },
+    {
+      "id": "code_inline",
+      "start_utf16": 21,
+      "end_utf16": 25,
+      "owner": 1,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "strikethrough",
+      "start_utf16": 26,
+      "end_utf16": 31,
+      "owner": 1,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "emphasis",
+      "start_utf16": 32,
+      "end_utf16": 41,
+      "owner": 1,
+      "payload": {
+        "type": "emphasis",
+        "strong": true
+      }
+    }
+  ],
+  "masks": [
+    {
+      "kind": "code",
+      "start_utf16": 21,
+      "end_utf16": 25
+    }
+  ],
+  "diagnostics": []
+}

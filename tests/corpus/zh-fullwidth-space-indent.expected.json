@@ -1,0 +1,51 @@
+{
+  "blocks": [
+    {
+      "heading_index": 0,
+      "ordinal": 1,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 0,
+      "end_byte": 51,
+      "start_utf16": 0,
+      "end_utf16": 17,
+      "text": "　　这是用两个全角空格缩进的段落。",
+      "block_id": null
+    },
+    {
+      "heading_index": 0,
+      "ordinal": 2,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 53,
+      "end_byte": 89,
+      "start_utf16": 19,
+      "end_utf16": 31,
+      "text": "第二段　中间有全角空格。",
+      "block_id": null
+    }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "paragraph",
+      "start_utf16": 0,
+      "end_utf16": 17,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "paragraph",
+      "start_utf16": 19,
+      "end_utf16": 31,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    }
+  ],
+  "masks": [],
+  "diagnostics": []
+}

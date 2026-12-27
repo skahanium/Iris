@@ -26,11 +26,12 @@ import { getIndentUnit } from "@codemirror/language";
 import { Prec, type ChangeSpec, type EditorState, type Line } from "@codemirror/state";
 import { keymap, type EditorView } from "@codemirror/view";
 import { frontmatterRangeOf } from "./frontmatterFold";
-import { editorModelOf, type EditorModel } from "./editorModel";
+import { editorModelOf } from "./editorModel";
+import type { StructNode, StructureTree } from "./structure";
 
-/** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
-type SyntaxNode = ReturnType<EditorModel["tree"]["resolveInner"]>;
-type Tree = EditorModel["tree"];
+/** 结构投影节点（v0.15.0 阶段 4：只读 IR 结构投影，不再直接访问 `.tree`）。 */
+type SyntaxNode = StructNode;
+type Tree = StructureTree;
 
 /** 引用块前缀（`>` 链，含其前导空白与每个 `>` 后的一个空格）；缩进从它之后算起。 */
 const QUOTE_PREFIX_RE = /^(?:[ \t]*>[ \t]?)*/;
@@ -281,7 +282,7 @@ function run(view: EditorView, outdent: boolean): boolean {
   if (view.composing) return false;
   const state = view.state;
   if (state.readOnly) return false;
-  const tree = editorModelOf(state).tree;
+  const tree = editorModelOf(state).projection;
   const head = state.selection.main.head;
   if (inCode(tree, head)) {
     return outdent ? indentLess(view) : indentMore(view);

@@ -512,6 +512,36 @@ pub(crate) fn to_byte_at(
     (start + column.saturating_sub(1) + body_offset).min(source.len())
 }
 
+/// 从 `start` 处的反引号串开始，跳过整个行内代码段（CommonMark code span）。
+///
+/// - 命中等长闭合反引号串时返回闭合串之后的位置；
+/// - 找不到闭合串时，开头的反引号串按字面量处理，返回该串之后的位置。
+///
+/// 字节扫描只比较 ASCII 反引号，UTF-8 续字节不会误命中。
+pub(crate) fn skip_backtick_run(raw: &str, start: usize) -> usize {
+    let bytes = raw.as_bytes();
+    let mut open_end = start;
+    while open_end < bytes.len() && bytes[open_end] == b'`' {
+        open_end += 1;
+    }
+    let run = open_end - start;
+    let mut i = open_end;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            let run_start = i;
+            while i < bytes.len() && bytes[i] == b'`' {
+                i += 1;
+            }
+            if i - run_start == run {
+                return i;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    open_end
+}
+
 /// 定位行内链接 destination 的 path 段（不含 fragment），返回绝对字节区间。
 ///
 /// 只处理 `[text](dest)` / `![alt](dest)`（含 `<...>` 与平衡括号）；
@@ -530,6 +560,8 @@ fn inline_path_span(raw: &str, abs_start: usize) -> Option<(usize, usize)> {
     while i < b.len() {
         match b[i] {
             b'\\' => i = (i + 2).min(b.len()),
+            // ```代码]段``` 里的方括号是字面量，不参与链接标签配对。
+            b'`' => i = skip_backtick_run(raw, i),
             b'[' => {
                 depth += 1;
                 i += 1;

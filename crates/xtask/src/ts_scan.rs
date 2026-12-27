@@ -25,6 +25,11 @@ pub struct GfmRef {
     pub line: usize,
 }
 
+#[derive(Debug, Clone)]
+pub struct TreeAccess {
+    pub line: usize,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ScanResult {
     pub imports: Vec<ImportRec>,
@@ -33,6 +38,8 @@ pub struct ScanResult {
     pub gfm_refs: Vec<GfmRef>,
     pub lezer_parser_calls: Vec<ParseCall>,
     pub parser_exports: Vec<(usize, String)>,
+    /// R7：直接访问解析树属性 `.tree`（含可选链与下标）的行号。
+    pub tree_access: Vec<TreeAccess>,
 }
 
 /// 把注释替换为空格、字符串内容替换为空格（保留换行与引号位置）。
@@ -346,6 +353,26 @@ pub fn scan_file(rel: &str, original: &str) -> ScanResult {
             line: line_no(&masked, m.start()),
             call: m.as_str().trim().to_string(),
         });
+    }
+    // R7（v0.15.0 阶段 4）：直接访问解析树 `.tree`（含可选链 `?.tree`）。
+    // masked 已剥离注释与字符串，不会误伤文档注释里写的 `.tree`。
+    for m in Regex::new(r"\.\s*tree\b").unwrap().find_iter(&masked) {
+        res.tree_access.push(TreeAccess {
+            line: line_no(&masked, m.start()),
+        });
+    }
+    // 下标访问 `obj["tree"]` / `obj['tree']`：字符串内容在 masked 中被抹空，改扫原文；
+    // 行号按原文自己算（masked 的字节长度与原文不同）。
+    for m in Regex::new(r#"\[\s*(?:"tree"|'tree')\s*\]"#)
+        .unwrap()
+        .find_iter(original)
+    {
+        let line = original[..m.start().min(original.len())]
+            .bytes()
+            .filter(|b| *b == b'\n')
+            .count()
+            + 1;
+        res.tree_access.push(TreeAccess { line });
     }
     // parser construction: import { parser } from "@lezer/..."（见上方 from-import 收集，
     // masked 会抹掉 spec 字符串，故不能用 masked 直接匹配 @lezer/）/ parser.configure(

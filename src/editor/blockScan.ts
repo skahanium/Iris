@@ -7,9 +7,10 @@
 import { detectFrontmatter } from "./dialect";
 import { findLongformRanges } from "./longform";
 import { isBlankLine } from "./blankLine";
-// v0.12.18 B7a（debt G19）：本模块只用解析树的**类型**，不再从 markdownParser 导入
-// `gfmParser`（R7 改按导入点断言：生产代码里只有唯一 IR 构建器 editor/ir.ts 可导入它）。
-import type { ParseTree } from "./ir";
+// v0.12.18 B7a（debt G19）：本模块不再从 markdownParser 导入 `gfmParser`（R7 改按导入点
+// 断言：生产代码里只有唯一 IR 构建器 editor/ir.ts 可导入它）。v0.15.0 阶段 4：只消费
+// 结构投影（R7 禁读 `.tree`）。
+import type { StructNode, StructureTree } from "./structure";
 
 const ID_BODY = "[a-z0-9]{5}";
 /** 行尾 ID：一个 ASCII 空格/制表符 + `^` + 5 位 base36，后接可选行尾空白。 */
@@ -192,10 +193,10 @@ export type TrailerId = { idLine: number; id: string };
 /** 一次扫描的两个产物：文本块表（与内核 blocks 对齐）+ trailer ID 落点（供徽记）。 */
 export type BlockScan = { blocks: TextBlock[]; trailers: TrailerId[] };
 
-/** 同一扫描的预解析入口（IR 构建器传入唯一一次 parse 的树，避免二次解析）。 */
+/** 同一扫描的预解析入口（IR 构建器传入唯一一次 parse 的结构投影，避免二次解析）。 */
 export function scanBlocksFromTree(
   text: string,
-  tree: ParseTree,
+  tree: StructureTree,
   options: { frontmatterEnd?: number; mathRanges?: ReturnType<typeof findLongformRanges> } = {},
 ): BlockScan {
   const lines = text.split("\n");
@@ -221,23 +222,17 @@ export function scanBlocksFromTree(
   // 里 Task 之外的段落）整段丢失。
   const isNestedList = (name: string): boolean =>
     name === "BulletList" || name === "OrderedList";
-  type WalkNode = {
-    name: string;
-    from: number;
-    firstChild: WalkNode | null;
-    nextSibling: WalkNode | null;
-  };
   tree.iterate({
     enter: (n) => {
       if (n.name !== "ListItem") return;
-      const walk = (node: WalkNode): void => {
+      const walk = (node: StructNode): void => {
         for (let c = node.firstChild; c; c = c.nextSibling) {
           if (isNestedList(c.name)) continue; // 子列表的项各自成块，不并入父项
           if (c.name === "Paragraph" || TEXT_BLOCK_RE.test(c.name)) inListItem.add(c.from);
           walk(c);
         }
       };
-      walk(n.node as unknown as WalkNode);
+      walk(n.node);
     },
   });
   /** 内核 `push_item_segment`：trim 后非空才成块；ID 落在段末行。 */

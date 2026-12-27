@@ -592,7 +592,12 @@ impl<'a, 'n> Builder<'a, 'n> {
         }
         let url = url_buf.as_str();
         let raw = self.input.source[span.0..span.1].to_string();
-        let text = node.collect_text().trim().to_string();
+        // 链接文本 / 图片 alt 取括号内原文标签（含内部反引号 / 强调等标记），
+        // 与编辑器 `extractLinkText` 同口径；无方括号的自动链接形态才退回纯文本。
+        let text = match bracket_label_span(&raw) {
+            Some((start, end)) => raw[start..end].trim().to_string(),
+            None => node.collect_text().trim().to_string(),
+        };
         let shape = bracket_shape(&raw);
 
         if image {
@@ -1051,26 +1056,27 @@ enum BracketShape {
     Bare,
 }
 
-fn bracket_shape(raw: &str) -> BracketShape {
-    if raw.starts_with('<') {
-        return BracketShape::Angle;
-    }
+/// 外层 `[...]` / `![...]` 标签的字节区间（不含两侧方括号）。
+///
+/// 括号配对时整体跳过反斜杠转义与行内代码段，嵌套的 `![...](...)` / `[...](...)`
+/// 也按深度跳过：`[![a](b)][ref]` 不能在内层 `]` 截断，`[含 \`]\` 的标签](url)`
+/// 与 `[\`代码]\`](x.md)` 的 `]` 在代码段内是字面量。
+/// 与编辑器 `extractLinkText` 同一口径（原文标签）。
+fn bracket_label_span(raw: &str) -> Option<(usize, usize)> {
     let start = if raw.starts_with("![") {
         2usize
     } else if raw.starts_with('[') {
         1usize
     } else {
-        return BracketShape::Bare;
+        return None;
     };
     let bytes = raw.as_bytes();
     let mut i = start;
-    // 括号配对：嵌套的 `![...](...)` / `[...](...)` 片段必须整体跳过，否则
-    // `[![a](b)][ref]` 会在内层 `]` 处截断，把引用式链接误判成内联链接。
     let mut depth = 1usize;
-    let mut first_close = None;
     while i < bytes.len() {
         match bytes[i] {
             b'\\' => i += 2,
+            b'`' => i = crate::parser::skip_backtick_run(raw, i),
             b'[' => {
                 depth += 1;
                 i += 1;
@@ -1078,15 +1084,21 @@ fn bracket_shape(raw: &str) -> BracketShape {
             b']' => {
                 depth -= 1;
                 if depth == 0 {
-                    first_close = Some(i);
-                    break;
+                    return Some((start, i));
                 }
                 i += 1;
             }
             _ => i += 1,
         }
     }
-    let Some(close) = first_close else {
+    None
+}
+
+fn bracket_shape(raw: &str) -> BracketShape {
+    if raw.starts_with('<') {
+        return BracketShape::Angle;
+    }
+    let Some((start, close)) = bracket_label_span(raw) else {
         return BracketShape::Bare;
     };
     let label = raw[start..close].to_string();

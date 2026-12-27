@@ -15,16 +15,14 @@ review_when: 债务条目新增、闭合或判定时
 - **ADR 的重估触发与判定不在此表**：每条 ADR 的四行单元（决定 / 现行文本 / 重估触发 / 状态）在 [decisions.md](decisions.md)。
 - 分类判据：**A 类 · 契约违反型**（契约写了、实现没达标）· **B 类 · 文档漂移型**（同一事实多处各写一遍）· **C 类 · 结构型**（规模 / 边界 / 死资产；记台账，不在补丁内动）· **G 类 · 门禁覆盖盲区**。
 
-## A 类 · 契约违反型（开放 6 项）
+## A 类 · 契约违反型（开放 4 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
-| A41 | **v0.11.23 后剩余非阻塞 Math 边界**：缩进 trailer `$$x$$⏎  ^abcde` 两侧不一致；容器内 fenced math 内核有 MathBlock、编辑器无 range；无管道表头单列表 / 脚注定义内 link-ref 等 Lezer 与 comrak 扩展差异；fenced math 在段落行后 + trailer 的 blockIds 徽记丢失 | `src/editor/longform.ts` / `blockIds.ts` / `dialect.ts`；`crates/iris-core/src/parser.rs` | **部分修 + 其余声明不做**：已修（v0.13.0 M6-3）——段落行后 fenced math + trailer 的 blockIds 徽记（blockScan math 判定合并）；已修（v0.13.0 复检）——容器内整行 `$$` 的开 / 闭 / 未闭合口径与掩码区判定（见 A39 锚点）。声明不做（spec §2.7.1「已知差异」）——只有前导管道、无尾随管道的单列表（Lezer 不识别，需改 grammar）；脚注定义内 link-ref 的两侧 IR 形状差异；容器内 math 吞掉后续围栏时的 IR 掩码 / owner 差异。复核点：下一次 GFM 符合度复核（M6-3 已收口） |
-| A54 | **GFM 符合度无外部看守**：语料 expected 由内核自生成，发布门无 Markdown 检查（步数与顺序见 `AGENTS.md` 铁律 10） | [decisions.md](decisions.md) ADR-0051 | **延后（ADR-0051）**：固定夹具 + 注册表完备性 + 双侧 IR 对拍继续承担看守，外部 oracle 明确不引入；M6-3（v0.13.0）把已知差异清单写进 spec §2.7.1。触发：第二维护者 / GFM 升级争议；复核点：下一次 GFM 符合度复核（M6-3 已收口） |
+| A54 | **GFM 符合度无外部看守**：语料 expected 由内核自生成，发布门无 Markdown 检查（步数与顺序见 `AGENTS.md` 铁律 10） | [decisions.md](decisions.md) ADR-0051 | **延后（ADR-0051）**：固定夹具 + 注册表完备性 + 双侧 IR 对拍继续承担看守，外部 oracle 明确不引入；M6-3（v0.13.0）把已知差异清单写进 spec §2.7.1；v0.15.0 阶段 4 复核：补齐 49 篇中文 / 边界共享语料、非空 `diagnostics` 对拍、人工冻结断言集（`tests/frozen/zh-boundary.json`，不受 `IRIS_UPDATE_*` 覆盖）与 filter → 真实 Pandoc 3.14 → Typst / docx 端到端产物门禁，内部看守加强但外部 oracle 仍不引入。触发：第二维护者 / GFM 升级争议；复核点：下一次 GFM 符合度复核 |
 | A71 | **外部 URL 点击打开未兑现**：spec §2.7.1 写「可点」，v0.12.14 起内部目标可跳转、外部 URL 只悬停不打开（用户裁决：不引入系统 opener 能力） | `src/editor/linkDisplay.ts`（`linkActivationExtension`）；`docs/spec.md` §2.7.1 点击口径 | **延后（v0.12.14）**：理由——打开外部 URL 需要系统 opener 能力，与「核心零网络 / 能力只属于插件」的铁律 2 与 I5 决策耦合，需先定能力边界；代价收益——放弃一键打开外链的便利，换取不引入新的系统能力面；可观测触发——用户明确要求打开外链，或插件能力面（I5）落地；复核点——M5.5 收口（v0.12.20）复核，仍延后 |
 | A74 | **文首 / 文末空行只能单向前推**：块分隔光标守卫（v0.12.16）在文首空行上只能把光标推向前进方向、文末空行只能推向后退方向，于是「文首按 ←」「文末按 →」成为无操作 | `src/editor/blockGapCaret.ts`（`gapTarget`）；`src/editor/typography.ts` | **延后（v0.12.16）**：理由——零高行没有可停靠的落点，推向另一侧是唯一自洽的选择；代价收益——到头时该方向键不移动（与「文档开头 / 结尾」的心智一致）；可观测触发——用户要求在文首 / 文末空行上停靠编辑；复核点——M5.5 收口（v0.12.20）复核，仍延后 |
 | A75 | **手动创建的空 `未命名.md` 也会被销毁**：关闭标签的判定是「默认名 + 磁盘仅 ASCII 空白」，无从区分文件由外壳创建还是用户手动创建 | `src/shell/blankDoc.ts`（`isUntitledPath` / `isBlankText`）；`src/App.tsx`（`discardBlank`） | **接受（v0.12.16）**：理由——内容为空意味着没有数据损失，且名字与自动生成口径完全一致；代价收益——放弃「来源可区分」，换取判定可跨重启成立（记录来源的方案在重启后必然丢失）；可观测触发——用户反馈空白文档被误删；复核点——出现误删反馈时改为记录自动创建来源（vault 内可再生标记） |
-| A82 | **列表项末行 trailer 的 block_id 两侧不一致**：编辑器 `pushItemSegment` 用 `findTerminalId` 取段末行 ID，列表项内单独一行 `  ^abcde` 也算；内核列表项只认行内 ID（`- a ^abcde` 有、`- a` 后续行 `  ^abcde` 无） | `src/editor/blockScan.ts::pushItemSegment`；`crates/iris-core/src/parser.rs`（visit_item / find_inline_id） | **登记（v0.13.0 复检发现，先于 M6-3 存在）**：理由——改列表项 ID 语义会动 blockIds 仲裁与既有语料，超出本轮复检范围；可观测触发——用户在列表项末行写 `^id` 时徽记与内核块表不一致，或双语料新增该样本；复核点：下一次编辑器 / 内核块身份复核（M6-4 / M6-5 已收口） |
 
 
 ## B 类 · 文档漂移型（开放 8 项）
@@ -64,7 +62,7 @@ review_when: 债务条目新增、闭合或判定时
 
 | C46 | **内核 async 化未立项**：`Session` 全部公开方法仍是同步签名、0 个 `async fn`（长任务的超时与取消点已在 M6-7 落地，不再是本条缺口） | `docs/architecture.md` §7.1（S11 落地状态）、§7.2「内核 async 化」行；[ADR-0049](decisions.md)；`crates/iris-core/src/run.rs` | **已修（v0.13.3 M6-7）**：长任务（`export.*` / `index.rebuild` / `index.verify` / `app.openVault`）带取消令牌与预算超时，提交点前抢占终态零副作用；事件带 `runId`，外壳有取消入口，两条常驻断言钉住终态与零副作用。**余项**：内核签名仍同步，async 化未立项（M6-8 已收口，插件沙箱限流未随之落地）；复核点——下一次内核 async 化或插件限流立项 |
 | C47 | **产品化缺口（部分收口）**：用户手册、迁移指南、issue 模板、发布流程、项目许可决定已在 M6-10 补齐；**签名与公证的实操仍未做**（需发布门槛立项） | [manual.md](manual.md)；[migration.md](migration.md)；[release-process.md](release-process.md)；`.github/ISSUE_TEMPLATE/`；[LICENSE](../LICENSE)（ADR-0063）；[roadmap.md](roadmap.md) §2 必要条件 | **部分修（v0.13.5 M6-10）**：手册 / 迁移指南 / 发布流程三篇 `kind: contract` 文档与两类 issue 模板已落地，许可维持专有并写入 LICENSE 与 ADR-0063；余项——签名与公证的实操归发布门槛立项（[ADR-0053](decisions.md)）；可观测触发——发布门槛立项；复核点——下一次发布门槛讨论 |
-| C48 | **GFM 边角无外部看守**：Math 容器 / 跨行边界、tagfilter、单波浪线删除线、实体判据、容器内表格仍分叉（A39–A41、A77–A81） | A39–A41 见本表 A 类；A77–A81 已判定不做（见文末锚点）与 spec §2.7.1「已知差异」；[roadmap.md](roadmap.md) §1.2 | 登记（M6 方向：GFM 符合度）；先补语料再动实现；M6-3 收口（[ADR-0058](decisions.md)）：先补语料再动实现；M6 已立项（ADR-0058）；M6-3 收口（已知差异进 spec §2.7.1） |
+| C48 | **GFM 边角无外部看守**：Math 容器 / 跨行边界、tagfilter、引用块 span、脚注定义内 link-ref、leading-pipe 单列表维持已知差异（A39–A41、A77–A81）；单波浪线、实体判据、引用内表格、未引用脚注、列表内 Setext 与 A82 已在 v0.15.0 阶段 1 对齐 | `tests/corpus/`（v0.15.0 新增 49 篇中文 / 边界语料）、`tests/frozen/zh-boundary.json`、spec §2.7.1「已知差异」、[roadmap.md](roadmap.md) §1.2 | 登记（M6 方向：GFM 符合度）；先补语料再动实现；v0.15.0 阶段 4 复检：单波浪线 / 实体 / 引用表 / 未引用脚注 / 列表内 Setext 已对齐并有共享语料与冻结断言看守；余项维持 spec §2.7.1 明文已知差异，外部 oracle 仍不引入（A54 / ADR-0051 不变） |
 | C49 | **保存路径不截断 WAL**：连续保存后 `.iris/` 合计可达主库的 2.2 倍（`benches/m0` 语料实测）；spec §4.1 的索引体积口径不含 WAL，故不计入 ratio 预算 | `crates/iris-core/src/write.rs::write_doc`（保存路径无检查点）；`crates/iris-core/src/index/mod.rs:679`（`rebuild` 末尾 `wal_checkpoint(TRUNCATE)`）；`crates/iris-core/benches/m0.rs` 语料；[spec.md](spec.md) §4.1「`.iris/` 索引体积」 | **接受（登记，2026-12-26）**：理由——WAL 是瞬态，`rebuild` 末尾 `wal_checkpoint(TRUNCATE)` 会搬回主库；代价/收益——连续保存期间磁盘占用可短暂达主库 2.2 倍，换取保存路径不额外做检查点；可观测触发——大库连续保存出现磁盘压力反馈，或 ratio 口径改为含 WAL；复核点——下一次索引体积口径复核 |
 | C50 | **随包第三方许可文本未纳入 `export-deps` 校验或复制**：`xtask export-deps` 只校验 zip / 可执行文件的 sha256 与 `pandoc --version` 首行，**不校验也不复制** OFL-1.1（Noto Sans SC / Noto Serif SC）与 GPL-2.0（Pandoc）的许可文本；安装包可能缺少分发所要求的许可全文 | `crates/xtask/src/export_deps.rs`；[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) §1「打包义务」；`src-tauri/tauri.conf.json` 的 `bundle.resources` | **登记**：现状——本地构建与开发模式不对外分发，义务尚未到期；处置——任何对外发布前扩展 `export-deps`（校验 + 复制到 `deps/` 并随 `bundle.resources` 入包）或在打包脚本显式复制，二者选一并写进 [release-process.md](release-process.md) §7；可观测触发——发布门槛立项（ADR-0053）、首次对外分发 dmg；复核点——下一次 `export-deps` 或打包流程改动 |
 
@@ -86,6 +84,8 @@ review_when: 债务条目新增、闭合或判定时
 > 以下编号已了结，只留编号锚点：`docs/` 与源码注释里仍有按编号的引用，删号会打断它们。细节（证据、修复内容、实测数字）在 git 历史（`git log -S` / `git show`）。锚点行前缀用 `- **已修` 或 `- **已了结`（判定不做 / 作废等非「已修」归宿），`xtask doc-check` 的悬空编号检查认这两种前缀。
 
 - **已修 · v0.13.4**：C41、C45
+- **已修 · v0.15.0**：A82（列表项末行缩进独立 `^id` 行与内核 `find_inline_id` 同口径；共享语料 `zh-nested-list-tail-id.md` 与 `irSemantics.test.ts` 看守）
+- **已了结（判定不做）· v0.15.0**：A41（余项均为 spec §2.7.1 明文已知差异：leading-pipe 单列表、脚注定义内 link-ref、容器内 Math 吞围栏；共享语料与冻结断言集覆盖其余形态）
 - **已修 · v0.13.0**：A39（分批修 + 复检 150 例双侧对拍归零）、A40、A73、C39（生产环单向 + 白算 IR 消除 + index 拆分）
 - **已了结（判定不做）· v0.13.0**：A77、A78、A79、A80、A81（GFM 已知差异已写进 spec §2.7.1；复核点：下一次 GFM 符合度复核）
 - **已修 · v0.13.1**：C43（R6 值依赖清零）、C44（`tableCellInline` 改走 IR 片段入口）

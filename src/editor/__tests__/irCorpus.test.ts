@@ -81,6 +81,7 @@ function mdModel(actual: SyntaxModel) {
       start_utf16: m.start_utf16,
       end_utf16: m.end_utf16,
     })),
+    diagnostics: actual.diagnostics,
   };
 }
 
@@ -105,7 +106,7 @@ describe("编辑器 IR · 双侧语料", () => {
     }
   });
 
-  it("md 语料的 constructs / masks 与 Rust expected.json 一致", () => {
+  it("md 语料的 constructs / masks / diagnostics 与 Rust expected.json 一致", () => {
     const mdFiles = import.meta.glob("../../../tests/corpus/*.md", {
       eager: true,
       query: "?raw",
@@ -126,12 +127,14 @@ describe("编辑器 IR · 双侧语料", () => {
       const exp = JSON.parse(raw!) as {
         constructs: RawSyntax["constructs"];
         masks: RawSyntax["masks"];
+        diagnostics: RawSyntax["diagnostics"];
       };
       const actual = buildSyntaxModel(source);
       expect(
         {
           constructs: mdModel(actual).constructs,
           masks: mdModel(actual).masks,
+          diagnostics: mdModel(actual).diagnostics,
         },
         name,
       ).toEqual({
@@ -147,9 +150,33 @@ describe("编辑器 IR · 双侧语料", () => {
           start_utf16: m.start_utf16,
           end_utf16: m.end_utf16,
         })),
+        diagnostics: exp.diagnostics,
       });
       checked++;
     }
-    expect(checked).toBeGreaterThanOrEqual(14);
+    expect(checked).toBeGreaterThanOrEqual(60);
+    // 高风险中文 / 边界用例必须在场（v0.15.0 阶段 4，spec §2.7.2）。
+    const names = Object.keys(mdFiles).map((p) => p.split("/").pop()!);
+    for (const required of [
+      "zh-single-newline-paragraph.md",
+      "zh-fullwidth-space-line.md",
+      "zh-punct-adjacent-bold.md",
+      "zh-punct-adjacent-url.md",
+      "zh-standalone-url.md",
+      "zh-single-tilde.md",
+      "zh-dots-frontmatter.md",
+      "zh-four-backtick-fence.md",
+      "zh-quote-fence.md",
+      "zh-quote-table.md",
+      "zh-quote-heading.md",
+      "zh-multiline-setext.md",
+      "zh-empty-atx-heading.md",
+      "zh-link-code-bracket.md",
+      "zh-paragraph-then-ordered2.md",
+      "zh-frontmatter-unclosed.md",
+      "zh-refdef-in-paragraph.md",
+    ]) {
+      expect(names, required).toContain(required);
+    }
   });
 });

@@ -312,6 +312,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 状态：接受
 ### ADR-0068 · 编辑器 IR 单轨化、I11 消费面与语料门禁升级
 - 决定：I10 口径澄清：语法注册表是构造集合、三形态、写盘策略与语料的唯一来源，内核与编辑器两套识别实现都以同一份共享语料对拍出同一 IR（不再声称两侧共用同一份识别代码）。编辑器语法模型单轨化：IR 增加结构投影（块边界、容器前缀、列表层级、围栏开闭行、表格对齐、链接 span 等），typography / markerHide / listIndent / linkDisplay / blockScan 退出直接读取 Lezer 树并只消费 IR；R7 门禁由「只锁解析入口」升级为「除 editor/ir.ts 与 editor/editorModel.ts 外禁止访问 .tree」；补齐中文与边界共享语料（至少 30 条）并把 diagnostics 纳入双侧对拍；导出门禁增加 filter → Pandoc 3.14 → Typst/docx 实际产物断言；恢复可执行的 allowlist 机制或明文清理其承诺。
-- 现行文本：[spec.md](spec.md) §1（I10–I14）、§2.7.2（呈现只读、双侧一致）、§2.8；[architecture.md](architecture.md) §7.2 R7
+- 现行文本：[spec.md](spec.md) §1（I10–I14）、§2.7.2（呈现只读、双侧一致、语料与冻结断言）、§2.8（导出门禁）；[architecture.md](architecture.md) §7.2 R7；[spec-history.md](spec-history.md) v0.57
+- 修正（v0.15.0 阶段 4）：单轨化落地——新增 `editor/structure.ts` 统一 IR 结构投影，`editorModel` 只暴露 `projection`；R7 消费面断言已升级（`.tree` 仅允许 `editor/ir.ts` 与 `editor/editorModel.ts`）；共享语料扩至 65 篇（含 49 篇中文 / 边界语料与 2 篇非空诊断），建立不受 `IRIS_UPDATE_*` 覆盖的人工冻结断言集 `tests/frozen/zh-boundary.json`；导出门禁补齐中文边界语料的 filter → 真实 Pandoc 3.14 → Typst / docx 实际产物断言；spec §2.7.2 悬空 allowlist 承诺明文清理（除 §2.7.1 明文已知差异外须逐字段精确相等，不设 allowlist）。
 - 重估触发：IR 结构投影重建 3 万字 P95 > 8ms 或输入延迟硬门槛回归；装饰层迁移无法消解现有断言；需要引入第二解析入口（未触发）
 - 状态：接受

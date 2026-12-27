@@ -41,7 +41,7 @@ describe("A52 · 表后下划线（v0.12.14）", () => {
     expect(model.headings).toEqual([]);
     expect(model.blockScan.blocks).toEqual([]);
     const names: string[] = [];
-    model.tree.iterate({
+    model.projection.iterate({
       enter: (n) => {
         names.push(n.name);
       },

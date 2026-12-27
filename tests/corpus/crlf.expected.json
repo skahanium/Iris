@@ -67,5 +67,6 @@
       }
     }
   ],
-  "masks": []
+  "masks": [],
+  "diagnostics": []
 }

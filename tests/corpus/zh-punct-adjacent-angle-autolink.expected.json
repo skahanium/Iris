@@ -1,0 +1,41 @@
+{
+  "blocks": [
+    {
+      "heading_index": 0,
+      "ordinal": 1,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 0,
+      "end_byte": 38,
+      "start_utf16": 0,
+      "end_utf16": 28,
+      "text": "见<https://example.com/x>，后文。",
+      "block_id": null
+    }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "paragraph",
+      "start_utf16": 0,
+      "end_utf16": 28,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "autolink",
+      "start_utf16": 1,
+      "end_utf16": 24,
+      "owner": 0,
+      "payload": {
+        "type": "autolink",
+        "url": "https://example.com/x",
+        "kind": "angle"
+      }
+    }
+  ],
+  "masks": [],
+  "diagnostics": []
+}

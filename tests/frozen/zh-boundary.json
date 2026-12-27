@@ -1,0 +1,919 @@
+{
+  "version": 1,
+  "syntax_version": 3,
+  "comment": "人工冻结断言集（v0.15.0 阶段 4；spec §2.7.2）：Rust 内核与编辑器 TS 两侧读同一份文件并逐字段对拍 constructs / masks / diagnostics。本文件不受任何 IRIS_UPDATE_* 覆盖，也不得由脚本重写；修改 IR 或语料后必须由人工复核差异并手工更新本文件。",
+  "cases": [
+    {
+      "name": "zh-single-newline-paragraph",
+      "file": "zh-single-newline-paragraph.md",
+      "constructs": [
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 50,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 8,
+          "end_utf16": 9,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "emphasis",
+          "start_utf16": 26,
+          "end_utf16": 32,
+          "owner": 0,
+          "payload": {
+            "type": "emphasis",
+            "strong": true
+          }
+        },
+        {
+          "id": "code_inline",
+          "start_utf16": 35,
+          "end_utf16": 41,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 42,
+          "end_utf16": 43,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [
+        {
+          "kind": "code",
+          "start_utf16": 35,
+          "end_utf16": 41
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-single-newline-law",
+      "file": "zh-single-newline-law.md",
+      "constructs": [
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 32,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 10,
+          "end_utf16": 11,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 22,
+          "end_utf16": 23,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 34,
+          "end_utf16": 38,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-fullwidth-space-indent",
+      "file": "zh-fullwidth-space-indent.md",
+      "constructs": [
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 17,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 19,
+          "end_utf16": 31,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-fullwidth-space-line",
+      "file": "zh-fullwidth-space-line.md",
+      "constructs": [
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 3,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 5,
+          "end_utf16": 7,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 9,
+          "end_utf16": 12,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-punct-adjacent-bold",
+      "file": "zh-punct-adjacent-bold.md",
+      "constructs": [
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 32,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "emphasis",
+          "start_utf16": 8,
+          "end_utf16": 13,
+          "owner": 0,
+          "payload": {
+            "type": "emphasis",
+            "strong": true
+          }
+        },
+        {
+          "id": "emphasis",
+          "start_utf16": 16,
+          "end_utf16": 22,
+          "owner": 0,
+          "payload": {
+            "type": "emphasis",
+            "strong": true
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-punct-adjacent-url",
+      "file": "zh-punct-adjacent-url.md",
+      "constructs": [
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 144,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "autolink",
+          "start_utf16": 2,
+          "end_utf16": 21,
+          "owner": 0,
+          "payload": {
+            "type": "autolink",
+            "url": "https://example.com",
+            "kind": "bare"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 27,
+          "end_utf16": 28,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "autolink",
+          "start_utf16": 30,
+          "end_utf16": 60,
+          "owner": 0,
+          "payload": {
+            "type": "autolink",
+            "url": "https://example.com/path，后续中文。",
+            "kind": "bare"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 60,
+          "end_utf16": 61,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "autolink",
+          "start_utf16": 63,
+          "end_utf16": 93,
+          "owner": 0,
+          "payload": {
+            "type": "autolink",
+            "url": "https://example.com/path。后续中文。",
+            "kind": "bare"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 93,
+          "end_utf16": 94,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "autolink",
+          "start_utf16": 95,
+          "end_utf16": 144,
+          "owner": 0,
+          "payload": {
+            "type": "autolink",
+            "url": "https://example.com/a/b）和「https://example.com/c」。",
+            "kind": "bare"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-punct-adjacent-angle-autolink",
+      "file": "zh-punct-adjacent-angle-autolink.md",
+      "constructs": [
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 28,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "autolink",
+          "start_utf16": 1,
+          "end_utf16": 24,
+          "owner": 0,
+          "payload": {
+            "type": "autolink",
+            "url": "https://example.com/x",
+            "kind": "angle"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-standalone-url",
+      "file": "zh-standalone-url.md",
+      "constructs": [
+        {
+          "id": "autolink",
+          "start_utf16": 0,
+          "end_utf16": 24,
+          "owner": 1,
+          "payload": {
+            "type": "autolink",
+            "url": "https://example.com/only",
+            "kind": "bare"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 24,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 26,
+          "end_utf16": 30,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-standalone-www",
+      "file": "zh-standalone-www.md",
+      "constructs": [
+        {
+          "id": "autolink",
+          "start_utf16": 0,
+          "end_utf16": 15,
+          "owner": 1,
+          "payload": {
+            "type": "autolink",
+            "url": "http://www.example.com",
+            "kind": "bare"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 15,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 17,
+          "end_utf16": 20,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-single-tilde",
+      "file": "zh-single-tilde.md",
+      "constructs": [
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 24,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "strikethrough",
+          "start_utf16": 12,
+          "end_utf16": 19,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-dots-frontmatter",
+      "file": "zh-dots-frontmatter.md",
+      "constructs": [
+        {
+          "id": "frontmatter",
+          "start_utf16": 0,
+          "end_utf16": 19,
+          "owner": null,
+          "payload": {
+            "type": "frontmatter",
+            "body_offset_utf16": 19
+          }
+        },
+        {
+          "id": "heading_atx",
+          "start_utf16": 20,
+          "end_utf16": 24,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 26,
+          "end_utf16": 29,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [
+        {
+          "kind": "frontmatter",
+          "start_utf16": 0,
+          "end_utf16": 19
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-four-backtick-fence",
+      "file": "zh-four-backtick-fence.md",
+      "constructs": [
+        {
+          "id": "code_fenced",
+          "start_utf16": 0,
+          "end_utf16": 34,
+          "owner": null,
+          "payload": {
+            "type": "code_fence",
+            "info": "md"
+          }
+        }
+      ],
+      "masks": [
+        {
+          "kind": "code",
+          "start_utf16": 0,
+          "end_utf16": 34
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-quote-fence",
+      "file": "zh-quote-fence.md",
+      "constructs": [
+        {
+          "id": "blockquote",
+          "start_utf16": 0,
+          "end_utf16": 38,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "code_fenced",
+          "start_utf16": 2,
+          "end_utf16": 28,
+          "owner": 0,
+          "payload": {
+            "type": "code_fence",
+            "info": "js"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 33,
+          "end_utf16": 38,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [
+        {
+          "kind": "code",
+          "start_utf16": 2,
+          "end_utf16": 28
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-quote-table",
+      "file": "zh-quote-table.md",
+      "constructs": [
+        {
+          "id": "blockquote",
+          "start_utf16": 0,
+          "end_utf16": 39,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "table",
+          "start_utf16": 2,
+          "end_utf16": 39,
+          "owner": 0,
+          "payload": {
+            "type": "table",
+            "align": [
+              "none",
+              "none"
+            ]
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-quote-heading",
+      "file": "zh-quote-heading.md",
+      "constructs": [
+        {
+          "id": "blockquote",
+          "start_utf16": 0,
+          "end_utf16": 32,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "heading_atx",
+          "start_utf16": 2,
+          "end_utf16": 8,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "blockquote",
+          "start_utf16": 13,
+          "end_utf16": 22,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "heading_atx",
+          "start_utf16": 15,
+          "end_utf16": 22,
+          "owner": 2,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "list_bullet",
+          "start_utf16": 27,
+          "end_utf16": 32,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 29,
+          "end_utf16": 32,
+          "owner": 4,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-multiline-setext",
+      "file": "zh-multiline-setext.md",
+      "constructs": [
+        {
+          "id": "heading_setext",
+          "start_utf16": 0,
+          "end_utf16": 22,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 5,
+          "end_utf16": 6,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "heading_setext",
+          "start_utf16": 24,
+          "end_utf16": 42,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 28,
+          "end_utf16": 29,
+          "owner": 2,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-multiline-setext-list",
+      "file": "zh-multiline-setext-list.md",
+      "constructs": [
+        {
+          "id": "list_bullet",
+          "start_utf16": 0,
+          "end_utf16": 24,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "heading_setext",
+          "start_utf16": 2,
+          "end_utf16": 24,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 7,
+          "end_utf16": 8,
+          "owner": 1,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-empty-atx-heading",
+      "file": "zh-empty-atx-heading.md",
+      "constructs": [
+        {
+          "id": "heading_atx",
+          "start_utf16": 0,
+          "end_utf16": 3,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "heading_atx",
+          "start_utf16": 5,
+          "end_utf16": 6,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "heading_atx",
+          "start_utf16": 8,
+          "end_utf16": 14,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 15,
+          "end_utf16": 17,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-link-code-bracket",
+      "file": "zh-link-code-bracket.md",
+      "constructs": [
+        {
+          "id": "link_inline",
+          "start_utf16": 0,
+          "end_utf16": 34,
+          "owner": 1,
+          "payload": {
+            "type": "link",
+            "target": "https://example.com/a",
+            "text": "含 `]` 的标签"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 50,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "code_inline",
+          "start_utf16": 3,
+          "end_utf16": 6,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "link_inline",
+          "start_utf16": 37,
+          "end_utf16": 50,
+          "owner": 1,
+          "payload": {
+            "type": "link",
+            "target": "x.md",
+            "text": "`代码]`"
+          }
+        },
+        {
+          "id": "code_inline",
+          "start_utf16": 38,
+          "end_utf16": 43,
+          "owner": 3,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [
+        {
+          "kind": "code",
+          "start_utf16": 3,
+          "end_utf16": 6
+        },
+        {
+          "kind": "code",
+          "start_utf16": 38,
+          "end_utf16": 43
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-paragraph-then-ordered2",
+      "file": "zh-paragraph-then-ordered2.md",
+      "constructs": [
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 7,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 2,
+          "end_utf16": 3,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": []
+    },
+    {
+      "name": "zh-frontmatter-unclosed",
+      "file": "zh-frontmatter-unclosed.md",
+      "constructs": [
+        {
+          "id": "thematic_break",
+          "start_utf16": 0,
+          "end_utf16": 3,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 4,
+          "end_utf16": 14,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "paragraph",
+          "start_utf16": 16,
+          "end_utf16": 19,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": [
+        {
+          "severity": "warning",
+          "code": "frontmatter",
+          "message": "frontmatter 未闭合（缺结束定界符）",
+          "start_utf16": 0,
+          "end_utf16": 20
+        }
+      ]
+    },
+    {
+      "name": "zh-refdef-in-paragraph",
+      "file": "zh-refdef-in-paragraph.md",
+      "constructs": [
+        {
+          "id": "paragraph",
+          "start_utf16": 0,
+          "end_utf16": 14,
+          "owner": null,
+          "payload": {
+            "type": "none"
+          }
+        },
+        {
+          "id": "soft_break",
+          "start_utf16": 2,
+          "end_utf16": 3,
+          "owner": 0,
+          "payload": {
+            "type": "none"
+          }
+        }
+      ],
+      "masks": [],
+      "diagnostics": [
+        {
+          "severity": "info",
+          "code": "refdef_ambiguous",
+          "message": "`[ref]:` 形态落在段落内，按段落内容处理（不登记为链接引用定义）",
+          "start_utf16": 0,
+          "end_utf16": 15
+        }
+      ]
+    }
+  ]
+}

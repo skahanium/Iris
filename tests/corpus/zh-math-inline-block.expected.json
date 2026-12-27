@@ -1,0 +1,89 @@
+{
+  "blocks": [
+    {
+      "heading_index": 0,
+      "ordinal": 1,
+      "kind": "paragraph",
+      "level": null,
+      "start_byte": 0,
+      "end_byte": 31,
+      "start_utf16": 0,
+      "end_utf16": 19,
+      "text": "行内 $x^2$ 与代码 `$y$`。",
+      "block_id": null
+    },
+    {
+      "heading_index": 0,
+      "ordinal": 2,
+      "kind": "math",
+      "level": null,
+      "start_byte": 33,
+      "end_byte": 54,
+      "start_utf16": 21,
+      "end_utf16": 42,
+      "text": "$$\na^2 + b^2 = c^2\n$$",
+      "block_id": null
+    }
+  ],
+  "syntax_version": 3,
+  "constructs": [
+    {
+      "id": "paragraph",
+      "start_utf16": 0,
+      "end_utf16": 19,
+      "owner": null,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "math",
+      "start_utf16": 3,
+      "end_utf16": 8,
+      "owner": 0,
+      "payload": {
+        "type": "math",
+        "display": false,
+        "closed": true
+      }
+    },
+    {
+      "id": "code_inline",
+      "start_utf16": 13,
+      "end_utf16": 18,
+      "owner": 0,
+      "payload": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "math",
+      "start_utf16": 21,
+      "end_utf16": 42,
+      "owner": null,
+      "payload": {
+        "type": "math",
+        "display": true,
+        "closed": true
+      }
+    }
+  ],
+  "masks": [
+    {
+      "kind": "math",
+      "start_utf16": 3,
+      "end_utf16": 8
+    },
+    {
+      "kind": "code",
+      "start_utf16": 13,
+      "end_utf16": 18
+    },
+    {
+      "kind": "math",
+      "start_utf16": 21,
+      "end_utf16": 42
+    }
+  ],
+  "diagnostics": []
+}

@@ -54,9 +54,10 @@ import { irisBlockReplacedRanges } from "./irisBlockDecor";
 import { replacedRangesOf } from "./replacedRanges";
 import { isDragging, rangeExpandsInline } from "./selectionFreeze";
 import { isBlankLine } from "./blankLine";
+import type { StructNode } from "./structure";
 
-/** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
-type SyntaxNode = ReturnType<import("./editorModel").EditorModel["tree"]["resolveInner"]>;
+/** 结构投影节点（v0.15.0 阶段 4：只读 IR 结构投影，不再直接访问 `.tree`）。 */
+type SyntaxNode = StructNode;
 
 /** 行内缩进字符：列表缩进只认 ASCII 空格与制表符（与 Lezer 的 `space()` 同口径）。 */
 function isIndentChar(ch: string): boolean {
@@ -325,7 +326,7 @@ function collect(state: EditorState): Marker[] {
   const doc = state.doc;
   // B2：读 EditorModel 的同一次 parse 树（全文；不再 ensureSyntaxTree）。
   const model = editorModelOf(state);
-  const tree = model.tree;
+  const tree = model.projection;
   const out: Marker[] = [];
   /** 树里已有的 HorizontalRule 区间（A52：IR 合成的分割线不能与之重复）。 */
   const treeThematic: Span[] = [];

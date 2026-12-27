@@ -28,13 +28,14 @@ import { RangeSetBuilder } from "@codemirror/state";
 import { Decoration, ViewPlugin, type DecorationSet, type EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { sourceMode } from "./blockIds";
-import { dialectField, editorModelField, editorModelOf, type EditorModel } from "./dialectField";
+import { dialectField, editorModelField, editorModelOf } from "./dialectField";
+import type { StructNode } from "./structure";
 import { preserveRaw } from "./linkDisplay";
 import { isBlankLine } from "./blankLine";
 import { isDragging } from "./selectionFreeze";
 
-/** 语法树节点类型：从 syntaxTree 推断，不引 `@lezer/common`（isolated 下非直接依赖不可解析）。 */
-type Node = ReturnType<EditorModel["tree"]["resolveInner"]>;
+/** 结构投影节点（v0.15.0 阶段 4：装饰层只读 IR 结构投影，不再直接访问 `.tree`）。 */
+type Node = StructNode;
 
 /** 引用块前缀（`>` 链，含其前导空白与每个 `>` 后的一个空格）。 */
 const QUOTE_PREFIX_RE = /^(?:[ \t]*>[ \t]?)*/;
@@ -93,7 +94,7 @@ const HAS_BLOCK_BOTTOM: ReadonlySet<string> = new Set([
 
 /** 找到包含 `pos` 的最近块级祖先（按 name 匹配）。 */
 function enclosing(state: EditorState, pos: number, name: string): Node | null {
-  let node: Node | null = editorModelOf(state).tree.resolveInner(pos, 1);
+  let node: Node | null = editorModelOf(state).projection.resolveInner(pos, 1);
   for (; node; node = node.parent) {
     if (node.name === name) return node;
   }
@@ -190,7 +191,7 @@ export function isCollapsibleGapLine(
   ) {
     return false;
   }
-  const tree = model.tree;
+  const tree = model.projection;
   // 空行不是任何块节点的**内容**：两侧最近节点及其祖先都不得跨过该行
   // （`from <= lineFrom < to`）。只查解析到的那个节点不够——`resolveInner` 会落到
   // 起点在行内的 `CodeText` / `QuoteMark` 上，它们自身不跨行，跨行的是祖先
@@ -254,7 +255,7 @@ function classesFor(
   /** 顶层块（父节点直抵 Document 的那一层）。 */
   let topLevel: Node | null = null;
   let blockEndsHere = false;
-  for (let node: Node | null = model.tree.resolveInner(probe, 1); node; node = node.parent) {
+  for (let node: Node | null = model.projection.resolveInner(probe, 1); node; node = node.parent) {
     const cls = BLOCK_CLASS[node.name];
     if (cls) {
       // Setext 标题的下划线行不挂标题类：v0.7.0 S1 的标记显隐会整行隐藏下划线，
@@ -358,7 +359,7 @@ function classesFor(
   if (liProbe !== null) {
     let liDepth = 0;
     let nearest: Node | null = null;
-    for (let a: Node | null = model.tree.resolveInner(liProbe, 1); a; a = a.parent) {
+    for (let a: Node | null = model.projection.resolveInner(liProbe, 1); a; a = a.parent) {
       if (a.name === "ListItem") {
         liDepth += 1;
         if (!nearest) nearest = a;

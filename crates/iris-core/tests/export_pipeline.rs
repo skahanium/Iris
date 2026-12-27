@@ -351,6 +351,237 @@ fn soft_break_cjk_autolink_and_list_interruption_exported() {
     );
 }
 
+/// 阶段 4（v0.15.0）：共享中文边界语料走 **filter → 真实 Pandoc 3.14 → Typst / docx**
+/// 全链路，断言实际产物（此前导出门禁只测 filter 字符串，不测 Pandoc 产物）。
+///
+/// 每条语料同时校验：Typst 源非空且含预期正文 / 不得泄漏构造 / 不得出现缺失嵌入；
+/// docx 是合法 zip、文本层非空且含预期正文、特定结构不得出现（如列表打断）。
+#[test]
+fn zh_boundary_corpus_filtered_reaches_pandoc_typst_and_docx() {
+    require_deps();
+    struct Case {
+        file: &'static str,
+        typst_has: &'static [&'static str],
+        typst_not: &'static [&'static str],
+        docx_text_has: &'static [&'static str],
+        docx_xml_not: &'static [&'static str],
+    }
+    let cases = [
+        Case {
+            file: "zh-single-newline-paragraph.md",
+            typst_has: &[
+                "中文段内第一行，",
+                "这一行也是同一段落的一部分",
+                "最后一行结尾。",
+                "#strong[加粗]",
+            ],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["中文段内第一行，", "这一行也是同一段落的一部分"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-single-newline-law.md",
+            typst_has: &["第一条 为了规范", "第二条 本法适用于", "第三条 施行日期。"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["第一条 为了规范", "第二条 本法适用于"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-fullwidth-space-line.md",
+            typst_has: &["第一段", "第二段"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["第一段", "第二段"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-punct-adjacent-bold.md",
+            typst_has: &["#strong[", "加粗", "括注"],
+            typst_not: &["缺失嵌入", "**"],
+            docx_text_has: &["加粗", "括注"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-punct-adjacent-url.md",
+            typst_has: &[
+                "#link(\"https://example.com\")，后续中文。",
+                "#link(\"https://example.com/path，后续中文。\")",
+                "后续中文",
+            ],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["后续中文"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-standalone-url.md",
+            typst_has: &["#link(\"https://example.com/only\")", "第二段。"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["第二段。"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-single-tilde.md",
+            typst_has: &["\\~单波浪线\\~", "#strike[删除线]"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["~单波浪线~", "删除线"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-dots-frontmatter.md",
+            typst_has: &["标题", "正文。"],
+            typst_not: &["缺失嵌入", "title: 点闭合"],
+            docx_text_has: &["标题", "正文。"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-four-backtick-fence.md",
+            typst_has: &["const x = 1;"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["const x = 1;"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-quote-fence.md",
+            typst_has: &["const x = 1;", "引用段落。"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["const x = 1;", "引用段落。"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-quote-table.md",
+            typst_has: &["#table(", "1", "2"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["1", "2"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-quote-heading.md",
+            typst_has: &["引用标题", "嵌套标题", "列表项"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["引用标题", "嵌套标题", "列表项"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-multiline-setext.md",
+            typst_has: &["第一行标题", "第二行标题", "续行标题", "另一行"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["第一行标题", "第二行标题", "续行标题"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-empty-atx-heading.md",
+            typst_has: &["文本"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["文本"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-link-code-bracket.md",
+            typst_has: &["#link(\"https://example.com/a\")[含 `]` 的标签]", "代码\\]"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["含 ] 的标签", "代码]"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-paragraph-then-ordered2.md",
+            typst_has: &["段落", "2. 二"],
+            typst_not: &["缺失嵌入", "#enum"],
+            docx_text_has: &["段落", "2. 二"],
+            docx_xml_not: &["<w:numPr"],
+        },
+        Case {
+            file: "zh-frontmatter-unclosed.md",
+            typst_has: &["正文。"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["正文。"],
+            docx_xml_not: &[],
+        },
+        Case {
+            file: "zh-refdef-in-paragraph.md",
+            typst_has: &["正文"],
+            typst_not: &["缺失嵌入"],
+            docx_text_has: &["正文"],
+            docx_xml_not: &[],
+        },
+    ];
+
+    let root = temp_dir("zh-corpus-export");
+    let res = root.join("res");
+    let inputs = || ExportInputs {
+        assets: &[],
+        resource_dir: &res,
+        numbering: false,
+    };
+    let mut failures: Vec<String> = Vec::new();
+    for case in cases {
+        let src = fs::read_to_string(repo_root().join("tests/corpus").join(case.file))
+            .unwrap_or_else(|e| panic!("读语料 {} 失败：{e}", case.file));
+        fs::write(root.join("main.md"), &src).unwrap();
+
+        let typst_dest = root.join("out.typst");
+        match export_typst_to(&pandoc(), &root, "main.md", &src, &typst_dest, inputs()) {
+            Ok(()) => {
+                let typst = fs::read_to_string(&typst_dest).unwrap();
+                if typst.trim().is_empty() {
+                    failures.push(format!("{} Typst 产物为空", case.file));
+                }
+                for want in case.typst_has {
+                    if !typst.contains(want) {
+                        failures.push(format!(
+                            "{} Typst 产物缺 {want:?}；实测：{typst}",
+                            case.file
+                        ));
+                    }
+                }
+                for banned in case.typst_not {
+                    if typst.contains(banned) {
+                        failures.push(format!(
+                            "{} Typst 产物不应含 {banned:?}；实测：{typst}",
+                            case.file
+                        ));
+                    }
+                }
+            }
+            Err(e) => failures.push(format!("{} filter→Pandoc→Typst 失败：{e}", case.file)),
+        }
+
+        let docx_dest = root.join("out.docx");
+        match export_docx_to(&pandoc(), &root, "main.md", &src, &docx_dest, inputs()) {
+            Ok(()) => {
+                let head = fs::read(&docx_dest).unwrap();
+                if &head[..2] != b"PK" {
+                    failures.push(format!("{} docx 不是 zip 容器", case.file));
+                }
+                let text = docx_text_layer(&docx_dest);
+                if text.trim().is_empty() {
+                    failures.push(format!("{} docx 文本层为空", case.file));
+                }
+                for want in case.docx_text_has {
+                    if !text.contains(want) {
+                        failures.push(format!(
+                            "{} docx 文本层缺 {want:?}；实测：{text}",
+                            case.file
+                        ));
+                    }
+                }
+                if !case.docx_xml_not.is_empty() {
+                    let xml = unzip_entry(&docx_dest, "word/document.xml");
+                    for banned in case.docx_xml_not {
+                        if xml.contains(banned) {
+                            failures.push(format!("{} docx XML 不应含 {banned:?}", case.file));
+                        }
+                    }
+                }
+            }
+            Err(e) => failures.push(format!("{} filter→Pandoc→docx 失败：{e}", case.file)),
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "中文边界语料 filter → Pandoc 3.14 → Typst / docx 断言失败：\n{}",
+        failures.join("\n")
+    );
+}
+
 #[test]
 #[cfg(feature = "export-pdf")]
 fn golden_fixture_three_outputs() {
