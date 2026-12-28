@@ -34,7 +34,7 @@ review_when: 文档增删、分类或维护规则变更时
 
 ## 当前阶段
 
-**当前无活跃里程碑；v0.15.0（Markdown 语法与排版体系系统整治，小版本）已交付并合入（阶段 0–4 全部完成）**：结论已迁入 [spec.md](spec.md) v0.57、[ADR-0066](decisions.md)–[ADR-0068](decisions.md) 与 [debt.md](debt.md)；阶段规划与审计文档按维护规则 8 已删除（历史从 git 提交检出）。M6（含 M6-7、M6-8 子阶段）已于 v0.14.0 收口（[ADR-0065](decisions.md)）；按维护规则 8，`docs/m6/` 已删除，档案内容按 `git show <commit>:<path>` 从 git 提交历史检出。插件 API 自 v0.14.0 起冻结（[plugins.md](plugins.md) §11、[ADR-0064](decisions.md)）。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。下一阶段未立项；v1.0.0 / v1.1 发布门槛未立项（用户裁定长期不立项，[ADR-0053](decisions.md)）。
+**当前阶段：v0.15.2（视图能力强化与 HTML 注释呈现改造，补丁）进行中**——阶段文档见 [v0.15.2/](v0.15.2/README.md)，按维护规则 8 到期删除。v0.15.0（Markdown 语法与排版体系系统整治，小版本）已交付并合入（阶段 0–4 全部完成）：结论已迁入 [spec.md](spec.md) v0.57、[ADR-0066](decisions.md)–[ADR-0068](decisions.md) 与 [debt.md](debt.md)；阶段规划与审计文档按维护规则 8 已删除（历史从 git 提交检出）。M6（含 M6-7、M6-8 子阶段）已于 v0.14.0 收口（[ADR-0065](decisions.md)）；按维护规则 8，`docs/m6/` 已删除，档案内容按 `git show <commit>:<path>` 从 git 提交历史检出。插件 API 自 v0.14.0 起冻结（[plugins.md](plugins.md) §11、[ADR-0064](decisions.md)）。版本状态唯一记载是 [roadmap.md §1.3](roadmap.md)。v1.0.0 / v1.1 发布门槛未立项（用户裁定长期不立项，[ADR-0053](decisions.md)）。
 
 历史阶段的文档与证据已按维护规则 8 删除。需要时从 git 检出：`git show <删除提交的父提交>:docs/<path>`（收口 tag 打在删除之后的合入提交上，`git show <tag>:docs/<path>` 检不出已删的阶段文档）。
 
