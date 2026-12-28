@@ -17,6 +17,21 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  /*
+   * v0.15.1：滚动链在**任何**元素处终止，任何容器都不做弹性过滚。
+   *
+   * 触发路径（Windows 精度触控板双指滑动）：Chromium 对平滑滚动手势走弹性过滚分支。
+   * 内层滚动容器（`.cm-scroller` / 文件树 / 右栏列表）滑到边界后继续滑，滚动链会**跳过**
+   * 中间不可用户滚动的 `overflow: hidden` 容器（`.content` / `.sidebar`），一路传到根视口；
+   * 根视口再弹性过滚——整页连同顶栏、状态栏被拖出视口，露出页面底色，松手回弹。
+   * 鼠标滚轮是离散滚动、不走这条分支，所以在滚轮路径下从未暴露；文档本身也从未溢出
+   * （`scrollHeight === clientHeight`），弹性过滚不需要真实溢出。
+   *
+   * 取 `none` 而不是 `contain`：`contain` 只阻断继续向上链，容器自身仍会弹性过滚。外壳的
+   * 不变量是「顶栏 / 状态栏固定高度，内层滚到边界后继续滚动零变化」，两级都要关。
+   * 对非滚动容器此属性无效果，所以放在通配规则里一处生效，新增滚动容器自动被覆盖。
+   */
+  overscroll-behavior: none;
 }
 
 button,
@@ -292,6 +307,22 @@ body,
 #root {
   height: 100%;
   margin: 0;
+}
+
+/*
+ * v0.15.1：根视口不可滚、不做弹性过滚。
+ *
+ * 此前 `html` / `body` 只有 `height: 100%`，overflow 取默认 `visible`——视口因此是一个
+ * 能被滚动链命中的滚动容器，触控板双指到边界后把整页拉出视口（机制见通配规则处注释）。
+ * `overflow: hidden` 让视口对用户彻底不可滚：即便将来某个状态让文档多出一行高度，用户
+ * 也拖不动整页（程序化 `scrollIntoView` 仍可滚，与既有行为一致）。`overscroll-behavior:
+ * none` 关掉视口自身的弹性过滚——这是 Chromium 对根元素上该属性的标准语义。
+ * 与通配规则互为冗余：任何一条被误删，另一条仍兜住。
+ */
+html,
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 body {
