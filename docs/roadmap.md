@@ -115,7 +115,7 @@ review_when: 版本状态、发布门槛或里程碑范围变更时（§1.3 与 
 | v0.13.4 | M6-9（补丁） | `branch-v0.13.4`（已合入，tag 保留） |
 | v0.13.5 | M6-10（补丁） | `branch-v0.13.5`（已合入，tag 保留） |
 | v0.14.0 | M6-11（小版本：插件 API 首次冻结，spec 实质修订） | `branch-v0.14.0`（已合入，tag 保留） |
-| v0.15.0 | Markdown 语法与排版体系系统整治（小版本：spec 实质修订与新能力面，[ADR-0066](decisions.md)–[ADR-0068](decisions.md)） | `branch-v0.15.0`（已合入，未打 tag） |
+| v0.15.0 | Markdown 语法与排版体系系统整治（小版本：spec 实质修订与新能力面，[ADR-0066](decisions.md)–[ADR-0068](decisions.md)） | `branch-v0.15.0`（已合入，tag 保留） |
 
 ## 2. 发布标准
 
