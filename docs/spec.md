@@ -6,7 +6,7 @@ review_when: 契约条款增删改时（在 spec-history.md 登记）
 
 # 设计规约：数据与交互契约
 
-> v0.59 · 2026-12-29 · 状态：冻结
+> v0.60 · 2026-12-29 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -222,6 +222,7 @@ columns: [title, authors, year, rating, status]
   - **被排除的笔记必须在视图内可见**：`view_query` 返回因解析失败而未入集的笔记数（`excluded_parse_errors`，口径见 [commands.md](commands.md)），视图须在顶部提示该计数并给出查看解析错误的入口；计数为 0 时不得显示提示条。反例：笔记解析失败被排除出行集，视图内没有任何提示，用户只能靠行数变少去猜。
 - **视图笔记模型**：视图笔记的结构（`type: view` 键集、`iris` 块源码与行号、说明文字、解析后 `sort`）经只读 IPC `view_note_model` 暴露（[commands.md](commands.md)）。外壳不得自行扫描视图笔记（[decisions.md](decisions.md) ADR-0043）。键集属于 §2.5 的核心保留键。 反例：外壳自行扫描视图笔记并解析 `iris` 块。
 - **`iris` 查询块的三形态**：磁盘形态 = **顶层**围栏代码块，info string（trim 后）为 `iris`，围栏字符可为反引号或 `~`（GFM 合法形态），全文恰好一个；空块合法。CommonMark 退化 = 普通代码块（任何渲染器可原样读取）。Iris 渲染 = 视图打开时以查询结果替代正文、`iris` 块折叠为一行摘要并可展开源码，另有「编辑源码」逃生入口直通编辑器。导出 = 代码块（§2.8）。识别口径与注册表见 §2.7.2；本条的构造 id 为 `iris_query_block`；`type: view` 的 frontmatter 键集（`name / layout / folder / row_type`）为 `view_note`。
+- **新建视图的模板正文是说明性内容**：`view.create` 写出的笔记仍是 `type: view` frontmatter + **唯一**一个 `iris` 块（磁盘形态不变，空 `iris` 块仍合法）；块内给**示例查询**（须带 `limit` 或窄 `columns`，不得新建即全库扫描），块后给一句「改查询」的引导（渲染为视图说明）。模板正文不改变命令的参数与错误码。反例：模板只写 `columns: [title]` 的空壳——用户打开后不知道该改什么。
 - 视图行 = 带 frontmatter 的非 `view` 笔记（字段缺失取空值），允许正文为空；无 frontmatter 的纯正文笔记不入行集。
 - 视图本地状态：列宽、排序、折叠为本地状态，落 `.iris/view_state.json`（可丢弃、删 `.iris/` 回默认），不写 vault、不写视图笔记（ADR-0014）。文件格式 `{version:1, views:{<viewPath>:{columns:{<field>:<px>}, sort:{field, dir:"asc"|"desc"}|null, collapse:{query:boolean}}}}`；`collapse.query` 为查询摘要折叠态（默认 `true` = 折叠为一行摘要）；列宽 60–800px 钳制（越界钳制，不报错）；字段名非法在写入命令报 `INVALID_PARAMS`，读盘时对坏文件做清理（丢非法键、钳制宽度）或整文件回默认；坏文件、缺失、版本不符回默认。
 

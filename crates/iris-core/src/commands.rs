@@ -2211,6 +2211,30 @@ mod tests {
             !text.contains("row_type"),
             "未传 row_type 时不写该键：{text}"
         );
+        // v0.15.2 步骤 05：模板给可读示例查询 + 改查询引导，磁盘形态不变（唯一 iris 块）。
+        assert_eq!(
+            text.matches("```iris").count(),
+            1,
+            "必须恰好一个 iris 块：{text}"
+        );
+        let (spec, errors, _warnings) = crate::view::parse_view_note(&text);
+        assert!(errors.is_empty(), "模板必须可解析：{errors:?}\n{text}");
+        assert_eq!(
+            spec.query.limit,
+            Some(20),
+            "示例查询须带 limit（不得新建即全库扫描）：{text}"
+        );
+        assert!(
+            text.contains("编辑源码"),
+            "块后须给「改查询」的引导：{text}"
+        );
+        // 引导在 iris 块之后 → 内核把它当视图说明（explanation）。
+        let model = session.view_note_model("library/文献库.md").unwrap();
+        assert!(
+            model.explanation.contains("编辑源码"),
+            "引导应成为视图说明：{:?}",
+            model.explanation
+        );
 
         // 重名 → DOC_EXISTS
         let err = execute(
@@ -2308,6 +2332,73 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code(), "NOT_FOUND");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// v0.15.2 步骤 05：新建视图的示例查询受 `limit` 约束（不得新建即全库量级行集），
+    /// 且新建行仍可见——`sort: created desc` 让今天创建的行排在 `limit` 之内。
+    #[test]
+    fn view_create_template_bounds_rows_and_keeps_new_row_visible() {
+        let root = std::env::temp_dir().join(format!(
+            "iris-view-template-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(root.join("library")).unwrap();
+        std::fs::write(
+            root.join("iris.yaml"),
+            "dialect: 1\ntypes:\n  note:\n    properties:\n      title: text\nplugins:\n  enabled: []\n",
+        )
+        .unwrap();
+        // 25 篇同类型笔记 > limit 20
+        for i in 0..25 {
+            std::fs::write(
+                root.join(format!("library/笔记{i:02}.md")),
+                format!("---\ntype: note\ntitle: 笔记{i:02}\n---\n正文。\n"),
+            )
+            .unwrap();
+        }
+
+        let mut session = Session::new();
+        execute(
+            &mut session,
+            "app.openVault",
+            serde_json::json!({ "path": root.to_str().unwrap() }),
+            &Value::Null,
+        )
+        .unwrap();
+        execute(
+            &mut session,
+            "view.create",
+            serde_json::json!({ "folder": "library", "name": "最近", "row_type": "note" }),
+            &Value::Null,
+        )
+        .unwrap();
+        session.rebuild_index().unwrap();
+
+        let q = session.view_query("library/最近.md").unwrap();
+        assert!(q.errors.is_empty(), "{:?}", q.errors);
+        assert_eq!(q.rows.len(), 20, "行数须受模板的 limit 约束");
+        // 模板自带 limit：超出部分如实标 truncated（界面据此显示「已截断」），不是服务端上限。
+        assert!(q.truncated, "limit 生效时应如实标 truncated");
+
+        // 新建行今天创建 → `created desc` 排在前面 → 仍在 limit 内可见。
+        let value = execute(
+            &mut session,
+            "view.addRow",
+            serde_json::json!({ "viewPath": "library/最近.md" }),
+            &Value::Null,
+        )
+        .unwrap();
+        assert_eq!(
+            value["visible"],
+            serde_json::json!(true),
+            "模板的 limit 不得把新建行挤出视图"
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }

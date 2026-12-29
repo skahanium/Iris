@@ -228,8 +228,8 @@ review_when: 命令或事件增删改时
 ### `view.create`（公共）
 
 - 参数：`folder`（视图笔记落盘目录；同值写入 frontmatter `folder` 作为行创建落点，可手改）、`name`（视图名，写 `name` 属性）、`row_type?`（声明新建行的类型）。
-- 返回：`{rel_path, hash}`（新建 `type: view` 笔记：最小 frontmatter `type/name/layout: table/folder` + 带 `columns: [title]` 的最小 `iris` 查询块）。
-- 语义：`name` / `folder` 按 §2.5 的 canonical YAML 序列化写入（歧义值加双引号），不得裸插值——否则 `#` 等字符会被 YAML 当注释，导致 `name` / `folder` 静默变 null。空 `iris` 块合法（等价于列出全部非 `view` 的带 frontmatter 笔记），模板默认给最小 `columns` 以避免新建即全库。
+- 返回：`{rel_path, hash}`（新建 `type: view` 笔记：frontmatter 键集 `type / name / layout: table / folder`（给了 `row_type` 时加该键）+ **单个** `iris` 块，块内是示例查询 `sort: title asc` / `columns: [title]` / `limit: 20`（给了 `row_type` 时再加 `where: type = "<row_type>"`），块后一段「改查询」的引导说明）。
+- 语义：`name` / `folder` 按 §2.5 的 canonical YAML 序列化写入（歧义值加双引号），不得裸插值——否则 `#` 等字符会被 YAML 当注释，导致 `name` / `folder` 静默变 null。空 `iris` 块合法（等价于列出全部非 `view` 的带 frontmatter 笔记）；模板正文是说明性内容（spec §2.6）：示例查询必须带 `limit` 或窄 `columns`，不得新建即全库扫描；引导文字写在 `iris` 块之后，渲染为视图说明。
 - 入口：侧栏视图分区「＋」；`folder` 取当前选中文件夹（无选中时入口不禁用，点击弹出落点选择，列出库内现有文件夹）；⌘K 命令面板不列本命令。
 - 错误：`INVALID_PARAMS`、`INVALID_NAME`、`INVALID_PATH`、`DOC_EXISTS`、`NOT_FOUND`（落盘目录不存在）、`PERMISSION_DENIED` / `IO`。
 
