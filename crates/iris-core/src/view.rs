@@ -124,6 +124,10 @@ pub struct ViewQueryResult {
     /// 可降级说明（如未知 layout 回退 table）；非空**不**清行集（spec v0.29）。
     pub warnings: Vec<String>,
     pub truncated: bool,
+    /// 因解析失败而未入集的笔记数（`documents.parse_status = 'error'`；与 `index_errors`
+    /// 同谓词、同源）。**全库口径**——解析失败的笔记没有属性，无法判定它本应属于哪个视图，
+    /// 故不做视图内收窄。界面据此在视图顶部提示并给出查看解析错误的入口（spec §2.6）。
+    pub excluded_parse_errors: usize,
 }
 
 /// `view_note_model` 的 `iris` 块（v0.12.15 / B6b）：源码 + 围栏行的绝对行号。

@@ -249,13 +249,14 @@ review_when: 命令或事件增删改时
 ### `view_query`（只读 IPC）
 
 - 参数：`viewPath`。非 `type: view` 笔记与不存在的路径返回 `NOT_FOUND`，空路径 / 非 `.md` 返回 `INVALID_PARAMS`。frontmatter 无法解析但正文含 `iris` 块的疑似视图返回结构化 `errors`（行集为空），不返回 `NOT_FOUND`。
-- 返回：`{name, layout: "table"|"board", group: string|null, folder: string|null, row_type: string|null, columns: string[], rows: [{path, fields, error?}], errors: string[], warnings: string[], truncated: boolean}`。
+- 返回：`{name, layout: "table"|"board", group: string|null, folder: string|null, row_type: string|null, columns: string[], rows: [{path, fields, error?}], errors: string[], warnings: string[], truncated: boolean, excluded_parse_errors: number}`。
   - `folder` / `row_type` 供界面判断「新建行」是否可用。`row_type` 是 `view.addRow` 将实际使用的类型：视图 frontmatter 的 `row_type` 优先，否则 `where` 的 `type =` 唯一候选；两者都不可得时为 `null`，界面必须禁用「新建行」（[ADR-0015](decisions.md)）。
   - `fields` 值形态 = 属性值形态（`string|number|boolean|string[]|null`；`backlinks` 为 `string[]`、`backlinks_count` 为 number）；键集至少含 `columns` ∪ where 涉及字段 ∪ sort 涉及字段 ∪ `group` 字段，缺失字段以 `null` 出现。字段名允许 Unicode（CJK 键合法）。`group` 必须进投影，否则看板无法分组（[ADR-0015](decisions.md)）。
   - 看板（`layout: board`）行序 = 组内按同一排序规则（无 `sort` 时 `path` 升序）；组序 = `group` 字段 options 声明序，未分组值进尾部「未分组」列。
   - `errors`：查询语法错误 / 缺查询块 / 多查询块 / frontmatter 无法解析等结构化说明（供视图顶部就地显示，不抛崩）；`errors` 非空时行集为 `[]`、`truncated` 为 false。行级类型不符进 `rows[i].error`，行保留。
   - `warnings`：可降级情形（如未知 `layout` 回退 `table`）；`warnings` 非空不清行集。错误文案中的行号为视图笔记全文 1-based 绝对行号。
   - `truncated`：结果被 `limit` 截断时为 true；无 `limit` 子句时服务端上限 5000 行，超出同样置 `truncated=true`（spec §4.1）。
+  - `excluded_parse_errors`：因解析失败而未入集的笔记数（`documents.parse_status = 'error'`），与 `index_errors` / 状态栏「解析错误」**同谓词、同源**，界面据此在视图顶部提示并给出查看解析错误的入口（spec §2.6）。**全库口径**：解析失败的笔记没有属性，无法判定它本应属于哪个视图，故不做视图内收窄；计数为 0 时界面不得显示提示条。查询有 `errors`、行集为空时照常返回该计数。
   - 无 `sort` 子句按 `path` 升序；字符串比较 UTF-8 字节序；缺失字段为 `null`，与空字符串 `""` 不相等；排序时缺失值恒在尾部。
 - 错误：`NOT_FOUND`、`INDEX_UNAVAILABLE`、`INVALID_PARAMS`、`VAULT_NOT_FOUND`（无 vault）。查询语法错误不是 IPC 失败：`errors` 非空 + 空行集返回。
 

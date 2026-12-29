@@ -1952,11 +1952,14 @@ pub fn view_query_with(
     let (spec, mut errors, mut warnings) = crate::view::parse_view_note(&text);
     ensure_suspected_error(&mut errors, suspected);
     let narrowing = crate::view::derive_row_narrowing(&spec.query);
-    let rows = {
+    let (rows, excluded_parse_errors) = {
         let mut idx = index
             .lock()
             .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.view_rows_for(&narrowing)?
+        let rows = idx.view_rows_for(&narrowing)?;
+        // 计数与行集装配取**同一把锁内的同一快照**：解析失败的笔记不入行集（spec §2.6），
+        // 界面顶部提示的条数必须与这一次查询看到的索引一致，不能是上一次刷新的残留。
+        (rows, idx.parse_error_count())
     };
     let (mut out_rows, mut truncated) = crate::view::eval_query(&spec.query, &rows);
     if !errors.is_empty() {
@@ -2029,6 +2032,7 @@ pub fn view_query_with(
         errors,
         warnings,
         truncated,
+        excluded_parse_errors,
     })
 }
 

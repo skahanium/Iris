@@ -86,6 +86,7 @@ function result(overrides: Partial<ViewQueryResult> = {}): ViewQueryResult {
     errors: [],
     warnings: [],
     truncated: false,
+    excluded_parse_errors: 0,
     ...overrides,
   };
 }
@@ -604,5 +605,55 @@ describe("ViewPane", () => {
     const row = screen.getByText("坏值").closest("tr")!;
     expect(row.getAttribute("data-error")).toBe("true");
     within(row).getByLabelText("字段类型不符");
+  });
+
+  // v0.15.2 步骤 03 / debt C51：解析失败未入集的笔记必须在视图内可见。
+  it("excluded_parse_errors > 0 时顶部提示条给出计数与查看入口", async () => {
+    h.viewQuery.mockResolvedValue(result({ excluded_parse_errors: 3 }));
+    const onShowParseErrors = vi.fn();
+    renderPane({ onShowParseErrors });
+    await screen.findByRole("table");
+
+    const notice = document.querySelector("[data-view-excluded]")!;
+    expect(notice.textContent).toContain("3 篇笔记因解析失败未入集");
+    fireEvent.click(within(notice as HTMLElement).getByRole("button", { name: "查看解析错误" }));
+    expect(onShowParseErrors).toHaveBeenCalledTimes(1);
+  });
+
+  it("excluded_parse_errors 为 0 时不显示提示条", async () => {
+    renderPane({ onShowParseErrors: vi.fn() });
+    await screen.findByRole("table");
+    expect(document.querySelector("[data-view-excluded]")).toBeNull();
+  });
+
+  it("未给 onShowParseErrors 时只显示计数，不摆死控件", async () => {
+    h.viewQuery.mockResolvedValue(result({ excluded_parse_errors: 2 }));
+    renderPane();
+    await screen.findByRole("table");
+    const notice = document.querySelector("[data-view-excluded]")!;
+    expect(notice.textContent).toContain("2 篇笔记因解析失败未入集");
+    expect(
+      within(notice as HTMLElement).queryByRole("button", { name: "查看解析错误" }),
+    ).toBeNull();
+  });
+
+  it("提示条计数随重查更新（修好一篇后 3 → 2）", async () => {
+    h.viewQuery.mockResolvedValue(result({ excluded_parse_errors: 3 }));
+    const props = {
+      docPath: "文献库.md",
+      refreshKey: 0,
+      onOpenDoc: vi.fn(),
+      onMarker: vi.fn(),
+      onShowParseErrors: vi.fn(),
+    };
+    const view = render(<ViewPane {...props} />);
+    await screen.findByRole("table");
+    expect(document.querySelector("[data-view-excluded]")?.textContent).toContain("3 篇");
+
+    h.viewQuery.mockResolvedValue(result({ excluded_parse_errors: 2 }));
+    view.rerender(<ViewPane {...props} refreshKey={1} />);
+    await waitFor(() =>
+      expect(document.querySelector("[data-view-excluded]")?.textContent).toContain("2 篇"),
+    );
   });
 });

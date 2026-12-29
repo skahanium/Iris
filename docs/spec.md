@@ -6,7 +6,7 @@ review_when: 契约条款增删改时（在 spec-history.md 登记）
 
 # 设计规约：数据与交互契约
 
-> v0.58 · 2026-12-29 · 状态：冻结
+> v0.59 · 2026-12-29 · 状态：冻结
 >
 > 本文只定义契约，不解释理由。愿景见 [vision.md](vision.md)，选型理由见 [architecture.md](architecture.md)。修改须在 §6 变更记录登记。
 
@@ -219,6 +219,7 @@ columns: [title, authors, year, rating, status]
   - 查询块：正文恰好一个 `iris` 块；缺失或多个 → 结构化查询错误（视图顶部就地显示，不丢笔记）。**空 `iris` 块合法**，等价于无 `where / sort / columns / limit / group`，即列出 vault 内全部非 `view` 的带 frontmatter 笔记。
   - 错误与警告分级：查询语法错误、缺查询块、多查询块、frontmatter 无法解析 → `errors`（返回空行集，`truncated` 清零）；未知 `layout` 回退 `table`、未知子句以外的可降级情形 → `warnings`（行集照常返回，不因警告清空）。行级类型不符进 `rows[i].error`，行保留。结构化错误文案中的行号为**视图笔记全文的 1-based 绝对行号**（非 `iris` 块内相对行号）。
   - **frontmatter 无法解析的笔记不进行集**（含视图笔记自身）：它既不作为行出现，也不进入 `views_list`；`view_query` 对疑似视图（正文含 `iris` 块）返回结构化 `errors` 而非 `NOT_FOUND`。
+  - **被排除的笔记必须在视图内可见**：`view_query` 返回因解析失败而未入集的笔记数（`excluded_parse_errors`，口径见 [commands.md](commands.md)），视图须在顶部提示该计数并给出查看解析错误的入口；计数为 0 时不得显示提示条。反例：笔记解析失败被排除出行集，视图内没有任何提示，用户只能靠行数变少去猜。
 - **视图笔记模型**：视图笔记的结构（`type: view` 键集、`iris` 块源码与行号、说明文字、解析后 `sort`）经只读 IPC `view_note_model` 暴露（[commands.md](commands.md)）。外壳不得自行扫描视图笔记（[decisions.md](decisions.md) ADR-0043）。键集属于 §2.5 的核心保留键。 反例：外壳自行扫描视图笔记并解析 `iris` 块。
 - **`iris` 查询块的三形态**：磁盘形态 = **顶层**围栏代码块，info string（trim 后）为 `iris`，围栏字符可为反引号或 `~`（GFM 合法形态），全文恰好一个；空块合法。CommonMark 退化 = 普通代码块（任何渲染器可原样读取）。Iris 渲染 = 视图打开时以查询结果替代正文、`iris` 块折叠为一行摘要并可展开源码，另有「编辑源码」逃生入口直通编辑器。导出 = 代码块（§2.8）。识别口径与注册表见 §2.7.2；本条的构造 id 为 `iris_query_block`；`type: view` 的 frontmatter 键集（`name / layout / folder / row_type`）为 `view_note`。
 - 视图行 = 带 frontmatter 的非 `view` 笔记（字段缺失取空值），允许正文为空；无 frontmatter 的纯正文笔记不入行集。

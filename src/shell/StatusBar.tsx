@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { IndexStatus } from "../ipc/bindings/IndexStatus";
 import {
   AlertIcon,
@@ -25,6 +25,12 @@ export interface StatusBarProps {
   parseErrors: ParseErrorItem[];
   saveState: string | null;
   onOpenSettings: () => void;
+  /**
+   * 解析错误浮层的受控开关（v0.15.2 步骤 03）：视图顶部的「查看解析错误」入口复用本浮层，
+   * 由上层打开。缺省（未传）时仍走组件内部状态，既有行为不变。
+   */
+  errorsOpen?: boolean;
+  onErrorsOpenChange?: (open: boolean) => void;
   /**
    * M6-8G：已按准入筛过的状态栏插槽项（`pluginId` → `contributionId` 升序）。
    * 缺省为空——零插件 / 无快照时状态栏与之前完全一样。
@@ -72,10 +78,21 @@ export function StatusBar({
   parseErrors,
   saveState,
   onOpenSettings,
+  errorsOpen: errorsOpenProp,
+  onErrorsOpenChange,
   pluginSlots = [],
   onActivateSlot,
 }: StatusBarProps) {
-  const [errorsOpen, setErrorsOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  // 受控优先：上层传了 errorsOpen 就以它为准（视图入口打开的正是这一份浮层）。
+  const errorsOpen = errorsOpenProp ?? internalOpen;
+  const setErrorsOpen = useCallback(
+    (open: boolean) => {
+      setInternalOpen(open);
+      onErrorsOpenChange?.(open);
+    },
+    [onErrorsOpenChange],
+  );
   const errorRef = useRef<HTMLDivElement>(null);
   /*
    * v0.9.0 S9：计数与列表**必须同源**。此前计数取 `index.parse_errors`（index_status
@@ -111,7 +128,7 @@ export function StatusBar({
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [errorsOpen]);
+  }, [errorsOpen, setErrorsOpen]);
 
   return (
     <footer className={styles.bar}>
@@ -177,7 +194,7 @@ export function StatusBar({
               aria-expanded={errorsOpen}
               disabled={!canShowErrors}
               title={canShowErrors ? "查看解析错误" : "没有解析错误"}
-              onClick={() => setErrorsOpen((open) => !open)}
+              onClick={() => setErrorsOpen(!errorsOpen)}
             >
               解析错误 {parseCount} 条
             </button>

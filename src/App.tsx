@@ -341,6 +341,9 @@ export default function App() {
     refreshPluginAdmission();
   }, [vault, refreshPluginAdmission]);
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
+  // 状态栏解析错误浮层的开关（v0.15.2 步骤 03）：视图顶部「查看解析错误」入口复用这一份浮层，
+  // 清单只有一份（index_errors），计数与列表同源。
+  const [parseErrorsOpen, setParseErrorsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState<{
     doc: string;
     format: "docx" | "pdf";
@@ -3537,6 +3540,12 @@ export default function App() {
                     onCommitProperty={commitViewCell}
                     onAddRow={addViewRow}
                     docPaths={viewDocPaths}
+                    onShowParseErrors={
+                      // 清单为空或状态栏被专注模式收起时不给入口——点了没反应就是死控件。
+                      !focusMode && parseErrors.length > 0
+                        ? () => setParseErrorsOpen(true)
+                        : undefined
+                    }
                     onMarker={(step, data) => {
                       if (testRef.current?.hook) void testMarker(step, data);
                     }}
@@ -3774,6 +3783,8 @@ export default function App() {
           vaultName={vault?.name ?? null}
           index={indexInfo}
           parseErrors={parseErrors}
+          errorsOpen={parseErrorsOpen}
+          onErrorsOpenChange={setParseErrorsOpen}
           saveState={saveStateText}
           onOpenSettings={() => void openSettings()}
           pluginSlots={pluginStatusSlots}

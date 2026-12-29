@@ -55,6 +55,11 @@ export interface ViewPaneProps {
   onAddRow?: () => Promise<void>;
   /** note_ref 候选路径。 */
   docPaths?: string[];
+  /**
+   * 打开解析错误清单（v0.15.2 步骤 03 / debt C51）：复用状态栏浮层，不在视图里另造一份清单。
+   * 缺省时提示条只给计数、不给入口——清单不可用时不能摆一个点了没反应的死控件。
+   */
+  onShowParseErrors?: () => void;
   onMarker?: (step: string, data?: unknown) => void;
 }
 
@@ -147,6 +152,7 @@ export function ViewPane({
   onCommitProperty,
   onAddRow,
   docPaths,
+  onShowParseErrors,
   onMarker,
 }: ViewPaneProps) {
   const [result, setResult] = useState<ViewQueryResult | null>(null);
@@ -740,6 +746,25 @@ export function ViewPane({
           {queryWarnings.map((warning) => (
             <div key={warning}>{warning}</div>
           ))}
+        </div>
+      )}
+      {!loadError && result && result.excluded_parse_errors > 0 && (
+        <div className={styles.excluded} role="status" data-view-excluded>
+          <span
+            title="这些笔记的 frontmatter 无法解析或文档读不出来，因此不进入任何视图；完整清单见状态栏「解析错误」"
+          >
+            {result.excluded_parse_errors} 篇笔记因解析失败未入集
+          </span>
+          {onShowParseErrors && (
+            <button
+              type="button"
+              className={styles.excludedButton}
+              onClick={onShowParseErrors}
+              data-view-excluded-open
+            >
+              查看解析错误
+            </button>
+          )}
         </div>
       )}
 

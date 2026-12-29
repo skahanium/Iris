@@ -319,6 +319,41 @@
   font-size: var(--fs-12);
 }
 
+/*
+ * 解析失败未入集提示（v0.15.2 步骤 03 / debt C51）：行集静默少行必须在视图内可见。
+ * 面差表达层级（--shell 底 + 发丝线），不是错误——笔记本身没坏，是它读不出属性。
+ */
+.excluded {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: var(--sp-2) var(--content-gutter) 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--hairline);
+  border-radius: var(--r-1);
+  background: var(--shell);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+}
+
+.excludedButton {
+  flex-shrink: 0;
+  min-height: 24px; /* 命中区 ≥24px（砚） */
+  padding: var(--sp-1) var(--sp-3);
+  border: var(--border-control);
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+
+.excludedButton:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
 .explanation {
   padding: var(--sp-2) var(--content-gutter) var(--sp-4);
   color: var(--text-secondary);
@@ -339,7 +374,8 @@
   }
 
   .error,
-  .notice {
+  .notice,
+  .excluded {
     margin-right: var(--sp-4);
     margin-left: var(--sp-4);
   }
