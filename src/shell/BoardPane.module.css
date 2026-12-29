@@ -1,12 +1,11 @@
 /*
- * 看板（屏 8）。此前 BoardPane.tsx 整个组件零 CSS module——275 行全靠 inline style
- * 写完，结构上无法写 :hover / :focus-visible / :active / transition（inline style
- * 写不了伪类），也用不了任何间距/字号/圆角 token，还带着 6 个死 fallback
- * （var(--line, #ddd) / var(--shell, #fafafa) / var(--accent, #c23) /
- * var(--muted, #777) 与 #888 / var(--paper, #fff)）和**不存在的** --danger。
- * 结果：看板看起来像另一个产品。
+ * 看板（屏 8）。设计语言与表格（v0.15.2 步骤 06）一致：
+ * - 面差表达层级：列是壳层面（--shell），卡片是纸面（--paper），不描边。
+ * - 列头是次要文字标签（12px / semibold / --text-secondary），与表格表头同一语言。
+ * - 卡片分两层：标题 13px semibold（--ink），元信息 12px（--text-secondary）。
+ * - 朱砂唯一且克制：状态与拖拽反馈不使用 --accent；拖放目标用中性虚线环。
  *
- * 迁移后行为契约全部保持：data-view-board / data-testid / data-board-column /
+ * 行为契约全部保持：data-view-board / data-testid / data-board-column /
  * data-board-card / role="alert" / 卡片 draggable + tabIndex + role="button" +
  * aria-label / 列宽 220 固定 / 列序（options 声明序 → 未覆盖值 → 未分组）。
  */
@@ -14,7 +13,9 @@
 .board {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   min-height: 0;
+  padding: var(--sp-2) var(--content-gutter) var(--sp-4);
 }
 
 /* 换列写入失败：常驻直到下次成功，此前是裸红字且无容器 */
@@ -29,16 +30,18 @@
 
 .columns {
   display: flex;
+  flex: 1 1 auto;
   gap: var(--sp-3);
   align-items: flex-start;
+  min-height: 0;
   padding-bottom: var(--sp-2);
-  overflow-x: auto;
+  overflow: auto;
 }
 
 /*
- * 列 = 底色轨道，不描边。此前列有 1px 边框、卡片又有 1px 边框，构成「盒套盒」，
- * 视觉上像 2010 年代的 kanban 插件。列只留底色与圆角，卡片单独描边；
- * 拖放目标由 data-over 的虚线描边与空列的虚线落区表达。
+ * 列 = 壳面轨道（--shell），不描边；卡片 = 纸面（--paper）。层级靠面差，
+ * 不构成「盒套盒」。拖放目标由 data-over 的壳面压暗与中性虚线环表达，
+ * 空列另有虚线落区提示「可以拖进来」。
  */
 .column {
   display: flex;
@@ -51,10 +54,12 @@
   padding: var(--sp-2);
   border-radius: var(--r-1);
   background: var(--shell);
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .column[data-over="true"] {
-  outline: 2px dashed var(--accent);
+  background: var(--hover);
+  outline: 2px dashed var(--text-secondary);
   outline-offset: var(--focus-offset-inset);
 }
 
@@ -62,28 +67,62 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding: var(--sp-1) var(--sp-1);
+  gap: var(--sp-2);
+  /* 与卡片内文字左对齐（列 padding --sp-2 + 此处 --sp-3） */
+  padding: var(--sp-1) var(--sp-3);
+  color: var(--text-secondary);
   font-size: var(--fs-12);
   font-weight: var(--fw-semibold);
+  line-height: var(--lh-ui);
 }
 
-/* 列计数是信息不是装饰：--muted（3.19:1）不达 AA */
+.columnTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 「未分组」不是真实分组值：名称退半档，仍是可读的次要文字 */
+.column[data-ungrouped="true"] .columnTitle {
+  font-weight: var(--fw-medium);
+}
+
+/* 列计数是信息不是装饰：--muted（3.19:1）不达 AA；计数不加粗，与列名拉开层级 */
 .columnCount {
+  flex-shrink: 0;
   color: var(--text-secondary);
+  font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
 }
 
 /* 空列落区：此前是一行裸灰字，看不出「可以拖进来」 */
 .emptyColumn {
-  padding: var(--sp-3) var(--sp-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--sp-4) * 4);
+  padding: var(--sp-3);
   border: 1px dashed var(--line);
   border-radius: var(--r-1);
   color: var(--text-secondary);
   font-size: var(--fs-12);
+  line-height: var(--lh-ui);
   text-align: center;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.column[data-over="true"] .emptyColumn {
+  border-color: var(--text-secondary);
+  background: var(--paper);
+  color: var(--ink);
 }
 
 .card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-1);
   background: var(--paper);
@@ -93,14 +132,17 @@
   contain-intrinsic-size: auto 80px;
   transition:
     background-color var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease),
     opacity var(--dur-fast) var(--ease);
 }
 
 .card:hover,
 .card:focus-visible {
-  border-color: var(--text-secondary);
   background: var(--hover);
+}
+
+.card:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset-inset);
 }
 
 .card:active {
@@ -109,37 +151,54 @@
 }
 
 .card[data-dragging="true"] {
-  outline: 2px dashed var(--accent);
+  outline: 2px dashed var(--text-secondary);
   outline-offset: var(--focus-offset-inset);
   opacity: 0.6;
+  cursor: grabbing;
   /* v0.6.0 S2：拖拽抬起此前零阴影，只有虚线环 + 半透明——「抬起」读不出来。 */
   box-shadow: var(--shadow-drag);
 }
 
 .card[data-busy="true"] {
   opacity: 0.6;
+  cursor: progress;
 }
 
+/* 卡片第一层：标题（--fs-13 / semibold / --ink） */
 .cardTitle {
-  font-size: var(--fs-12);
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-ui);
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 /*
- * 卡片元信息：此前是裸 <span> 拼接（渲染成「2021 3 5」这样一串无意义数字，
- * 用户不知道 3 是什么、5 是什么）。用分隔点明确字段边界。
+ * 卡片第二层：元信息（--fs-12 / --text-secondary）。此前是裸 <span> 拼接
+ * （渲染成「2021 3 5」这样一串无意义数字），用分隔点明确字段边界；
+ * 分隔点挂在字段尾部（span:not(:last-child)::after），换行时不会以「·」开头。
  */
 .cardMeta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-top: var(--sp-1);
+  gap: 0 var(--sp-1);
   color: var(--text-secondary);
   font-size: var(--fs-12);
+  line-height: var(--lh-ui);
 }
 
-.cardMeta > span + span::before {
+.cardMeta > span {
+  overflow-wrap: anywhere;
+}
+
+.cardMeta > span:not(:last-child)::after {
   content: "·";
-  margin-right: var(--sp-2);
+  margin-left: var(--sp-1);
   color: var(--text-secondary);
+}
+
+@media (max-width: 880px) {
+  .board {
+    padding: var(--sp-2) var(--sp-4) var(--sp-3);
+  }
 }

@@ -622,6 +622,164 @@ describe("ViewPane", () => {
     expect(value).not.toContain("注意力");
   });
 
+  // v0.15.2 步骤 07：看板呈现的状态标记与文案（样式在 CSS module，测试锁状态与文本）。
+  it("看板卡片分标题与元信息两层；空值元信息不占位，分组与标题字段不重复进元信息", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({
+        layout: "board",
+        group: "status",
+        columns: ["title", "status", "rating"],
+        rows: [
+          {
+            path: "lit-000.md",
+            fields: { title: "注意力机制", status: "已读", rating: 5 },
+          },
+          {
+            path: "lit-005.md",
+            fields: { title: "知识图谱", status: "已读", rating: null },
+          },
+        ],
+      }),
+    );
+    renderPane();
+    const board = await screen.findByTestId("view-board");
+    const filled = within(board).getByRole("button", { name: /注意力机制/ });
+    expect(
+      filled.querySelector('[data-board-card-title="true"]')!.textContent,
+    ).toBe("注意力机制");
+    const meta = filled.querySelector('[data-board-card-meta="true"]');
+    expect(meta).not.toBeNull();
+    expect(meta!.textContent).toBe("5");
+    // 分组值在列头、标题在第一层——都不重复出现在元信息里
+    expect(meta!.textContent).not.toContain("已读");
+    expect(meta!.textContent).not.toContain("注意力机制");
+
+    // rating 为 null：元信息整层缺席（不留「—」占位）
+    const empty = within(board).getByRole("button", { name: /知识图谱/ });
+    expect(empty.querySelector('[data-board-card-meta="true"]')).toBeNull();
+    expect(empty.textContent).toBe("知识图谱");
+  });
+
+  it("空列给出落区提示；未分组列带 data-ungrouped 且空时提示移出分组", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({
+        layout: "board",
+        group: "status",
+        columns: ["title", "status"],
+        rows: [{ path: "lit-005.md", fields: { title: "知识图谱", status: null } }],
+      }),
+    );
+    renderPane();
+    const board = await screen.findByTestId("view-board");
+    // options 声明序建列：待读/在读/已读 为空列
+    const emptyNormal = board.querySelector<HTMLElement>(
+      '[data-board-column="待读"]',
+    )!;
+    expect(emptyNormal.getAttribute("data-ungrouped")).toBeNull();
+    expect(
+      emptyNormal.querySelector('[data-empty-hint="true"]')!.textContent,
+    ).toBe("拖到此处");
+    expect(emptyNormal.textContent).not.toContain("移出分组");
+
+    // 有卡片的「未分组」列带标记
+    const ungrouped = board.querySelector<HTMLElement>(
+      '[data-board-column="未分组"]',
+    )!;
+    expect(ungrouped.getAttribute("data-ungrouped")).toBe("true");
+    expect(within(ungrouped).getByText("知识图谱")).toBeTruthy();
+    cleanup();
+
+    // 分组字段没有 options 且所有行都有值 → 尾部「未分组」为空列，提示移出分组
+    h.typesGet.mockResolvedValue({
+      dialect: 1,
+      types: {
+        source: {
+          properties: {
+            title: { type: "text", label: "标题" },
+            authors: { type: "text", label: "作者" },
+          },
+          property_order: ["title", "authors"],
+        },
+      },
+      warnings: [],
+    });
+    h.viewQuery.mockResolvedValue(
+      result({
+        layout: "board",
+        group: "authors",
+        columns: ["title", "authors"],
+        rows: [
+          {
+            path: "lit-000.md",
+            fields: { title: "注意力机制", authors: "Ashish" },
+          },
+        ],
+      }),
+    );
+    renderPane();
+    const board2 = await screen.findByTestId("view-board");
+    const emptyUngrouped = board2.querySelector<HTMLElement>(
+      '[data-board-column="未分组"]',
+    )!;
+    expect(emptyUngrouped.getAttribute("data-ungrouped")).toBe("true");
+    expect(
+      emptyUngrouped.querySelector('[data-empty-hint="true"]')!.textContent,
+    ).toBe("拖到此处移出分组");
+  });
+
+  it("看板拖拽过程给出可见反馈：拖动卡片标 data-dragging，悬停列标 data-over，结束后清除", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({
+        layout: "board",
+        group: "status",
+        columns: ["title", "status"],
+        rows: [
+          { path: "lit-000.md", fields: { title: "注意力机制", status: "已读" } },
+        ],
+      }),
+    );
+    renderPane();
+    const board = await screen.findByTestId("view-board");
+    const card = within(board).getByRole("button", { name: /注意力机制/ });
+    const target = board.querySelector<HTMLElement>(
+      '[data-board-column="待读"]',
+    )!;
+    expect(card.getAttribute("data-dragging")).toBeNull();
+    expect(target.getAttribute("data-over")).toBeNull();
+
+    fireEvent.dragStart(card);
+    expect(card.getAttribute("data-dragging")).toBe("true");
+    fireEvent.dragOver(target);
+    expect(target.getAttribute("data-over")).toBe("true");
+
+    fireEvent.dragEnd(card);
+    expect(card.getAttribute("data-dragging")).toBeNull();
+    expect(target.getAttribute("data-over")).toBeNull();
+  });
+
+  it("看板换列写回失败时保留卡片并给出可读提示（role=alert）", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({
+        layout: "board",
+        group: "status",
+        columns: ["title", "status"],
+        rows: [
+          { path: "lit-000.md", fields: { title: "注意力机制", status: "已读" } },
+        ],
+      }),
+    );
+    const onCommitProperty = vi.fn(async () => false);
+    renderPane({ onCommitProperty });
+    const board = await screen.findByTestId("view-board");
+    const card = within(board).getByRole("button", { name: /注意力机制/ });
+    fireEvent.keyDown(card, { key: "ArrowLeft" });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("换列写入失败，卡片未移动");
+    // 写回失败不假装移动：卡片仍在原列
+    const from = board.querySelector<HTMLElement>('[data-board-column="已读"]')!;
+    expect(within(from).getByText("注意力机制")).toBeTruthy();
+  });
+
   it("行级类型错误保留行并标警", async () => {
     h.viewQuery.mockResolvedValue(
       result({
