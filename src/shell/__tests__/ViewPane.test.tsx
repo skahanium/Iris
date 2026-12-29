@@ -504,6 +504,24 @@ describe("ViewPane", () => {
     expect(screen.getAllByText("视图未声明行类型，无法新建行").length).toBeGreaterThan(0);
   });
 
+  it("refreshKey 变化触发重查（外部修改 / 重索引的失效信号，v0.15.2 步骤 02）", async () => {
+    const props = {
+      docPath: "文献库.md",
+      refreshKey: 0,
+      onOpenDoc: vi.fn(),
+      onMarker: vi.fn(),
+    };
+    const view = render(<ViewPane {...props} />);
+    await screen.findByRole("table");
+    const before = h.viewQuery.mock.calls.length;
+
+    // 上层 bumpViewRefresh（doc.changed / index.ready 合并后）→ 视图必须重查并换上新股集。
+    h.viewQuery.mockResolvedValue(result({ rows: [] }));
+    view.rerender(<ViewPane {...props} refreshKey={1} />);
+    await waitFor(() => expect(h.viewQuery.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByTestId("view-meta").textContent).toContain("0 行"));
+  });
+
   it("看板拖拽换列调用 onMoveRow 写回 group 属性", async () => {
     h.viewQuery.mockResolvedValue(
       result({

@@ -1796,6 +1796,61 @@ describe("App 导航守卫与关窗", () => {
     );
   });
 
+  it("行笔记外部修改（doc.changed）后视图行集重查（v0.15.2 步骤 02 / debt A83）", async () => {
+    const viewText =
+      '---\ntype: view\nname: 文献库\nlayout: table\n---\n# 文献库\n\n```iris\nwhere: type = "source"\nsort: rating desc\ncolumns: [title, rating]\n```\n\n评分 ≥4 的文献。\n';
+    h.fileList.mockResolvedValue({
+      entries: [{ rel_path: "文献库.md", kind: "md", size: 10 }],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "文献库.md"
+        ? {
+            rel_path: "文献库.md",
+            text: viewText,
+            hash: "hv",
+            mtime_ms: 0,
+            original_line_ending: "lf",
+          }
+        : { ...docContent, rel_path: path },
+    );
+    h.viewsList.mockResolvedValue([
+      { path: "文献库.md", name: "文献库", layout: "table" },
+    ]);
+    const queryResult = (withRow: boolean) => ({
+      name: "文献库",
+      layout: "table",
+      group: null,
+      columns: ["title", "rating"],
+      rows: withRow
+        ? [{ path: "lit-000.md", fields: { title: "注意力机制", rating: 5 } }]
+        : [],
+      errors: [],
+      warnings: [],
+      truncated: false,
+    });
+    h.viewQuery.mockResolvedValue(queryResult(true));
+    h.viewNoteModel.mockImplementation(async () =>
+      noteModelOf((await h.readDoc("文献库.md")).text),
+    );
+
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    fireEvent.click(await screen.findByTitle("文献库（table）"));
+    await waitFor(() => expect(h.viewQuery).toHaveBeenCalledWith("文献库.md"));
+    await screen.findByRole("table");
+
+    const before = h.viewQuery.mock.calls.length;
+    // 行笔记在应用外被修改 → 内核重索引并发 doc.changed → 外壳合并刷新 → 视图重查。
+    h.viewQuery.mockResolvedValue(queryResult(false));
+    await act(async () => {
+      await h.emit("doc.changed", { relPath: "lit-000.md", change: "modified" });
+    });
+    await waitFor(() => expect(h.viewQuery.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByTestId("view-meta").textContent).toContain("0 行"));
+  });
+
   it("关闭脏标签在保存失败时阻止关闭", async () => {
     const coordinator = await mountWithDoc();
     coordinator.dirty = true;
