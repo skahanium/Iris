@@ -1556,8 +1556,10 @@ impl Session {
             format!("---\ntype: view\nname: {yaml_name}\nlayout: table\nfolder: {yaml_folder}\n");
         // v0.15.2 步骤 05：模板给**可读示例查询**而不是 `columns: [title]` 空壳——
         // `limit` 让新建即打开也不做全库量级的行集装配，`columns` 保持窄列（spec §2.6）。
-        // 排序用 `created desc`：新建行（今天创建）排在前面，不会因为 `limit` 掉出行集
-        // 而让「新建行」立刻看不见（view.addRow 的 `visible` 靠行集成员判断）。
+        // 排序用 `created desc`（虚字段，本地日期粒度，spec §2.6）：新建行日期更新时排在
+        // 旧笔记之前。同日并列由 `title asc` 决定；若同日已有超过 `limit` 且标题更靠前的
+        // 行，新建行仍可能落在 `limit` 之外——此时 view.addRow 如实返回 `visible=false`，
+        // 界面按既有契约提示并提供打开入口，不假装可见。
         let mut iris = String::from("sort: created desc, title asc\ncolumns: [title]\nlimit: 20\n");
         let mut guide = String::from("示例查询：按创建日期倒序（最近创建的在前），只列前 20 条。");
         if let Some(t) = row_type {
