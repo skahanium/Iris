@@ -483,7 +483,7 @@ describe("ViewPane", () => {
     await waitFor(() => expect(onAddRow).toHaveBeenCalled());
   });
 
-  it("缺 folder 或 row_type 时禁用「新建行」并说明原因（ADR-0015）", async () => {
+  it("缺 folder 或 row_type 时禁用「新建行」，并在按钮旁可见说明原因（ADR-0015）", async () => {
     h.viewQuery.mockResolvedValue(result({ folder: null, row_type: "source" }));
     const onAddRow = vi.fn(async () => {});
     renderPane({ onAddRow });
@@ -491,6 +491,7 @@ describe("ViewPane", () => {
     const btn = screen.getByRole("button", { name: /新建行/ });
     expect((btn as HTMLButtonElement).disabled).toBe(true);
     expect(btn.getAttribute("title")).toContain("folder");
+    expect(screen.getByText("视图未声明 folder，无法新建行")).toBeTruthy();
     fireEvent.click(btn);
     expect(onAddRow).not.toHaveBeenCalled();
 
@@ -500,6 +501,7 @@ describe("ViewPane", () => {
     const btn2 = screen.getAllByRole("button", { name: /新建行/ }).at(-1)!;
     expect((btn2 as HTMLButtonElement).disabled).toBe(true);
     expect(btn2.getAttribute("title")).toContain("行类型");
+    expect(screen.getAllByText("视图未声明行类型，无法新建行").length).toBeGreaterThan(0);
   });
 
   it("看板拖拽换列调用 onMoveRow 写回 group 属性", async () => {

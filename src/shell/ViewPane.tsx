@@ -676,6 +676,13 @@ export function ViewPane({
             {note?.errors.length ? "iris 查询块有误" : "缺少 iris 查询块"}
           </span>
         )}
+        {onAddRow && result && !canAddRow && (
+          <span className={styles.rowHint} data-view-row-hint>
+            {result.folder
+              ? "视图未声明行类型，无法新建行"
+              : "视图未声明 folder，无法新建行"}
+          </span>
+        )}
         {onEditSource && (
           <button
             type="button"

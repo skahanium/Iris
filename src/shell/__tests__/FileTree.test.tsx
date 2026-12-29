@@ -472,3 +472,40 @@ describe("FileTree S5 行内操作按钮", () => {
     expect(onRequestRename).toHaveBeenCalledWith("a.md");
   });
 });
+
+describe("FileTree 视图分区「新建视图」入口（v0.15.2 步骤 01）", () => {
+  const renderWithCreateView = (folders: string[] = []) => {
+    const onCreateView = vi.fn(async () => null);
+    render(
+      <FileTree
+        entries={entries}
+        folders={folders}
+        warnings={[]}
+        rootName="vault"
+        selected={null}
+        onOpen={vi.fn()}
+        onCreateView={onCreateView}
+      />,
+    );
+    return onCreateView;
+  };
+
+  it("未选中文件夹时入口不禁用，点击把空落点交给 onCreateView（宿主弹落点选择）", async () => {
+    const onCreateView = renderWithCreateView();
+    const btn = screen.getByRole("button", { name: /新建视图/ });
+    expect((btn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(btn);
+    await waitFor(() => expect(onCreateView).toHaveBeenCalledWith(""));
+  });
+
+  it("选中文件夹后点击带当前文件夹路径", async () => {
+    const onCreateView = renderWithCreateView(["sub/child"]);
+    const tree = screen.getByRole("tree");
+    tree.focus();
+    // 键盘移动是用户选择：光标落到文件夹行时 currentFolder 跟着走
+    fireEvent.keyDown(tree, { key: "ArrowDown" });
+    fireEvent.keyDown(tree, { key: "ArrowUp" });
+    fireEvent.click(screen.getByRole("button", { name: /新建视图/ }));
+    await waitFor(() => expect(onCreateView).toHaveBeenCalledWith("sub"));
+  });
+});

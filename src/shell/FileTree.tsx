@@ -1147,10 +1147,9 @@ function FileTreeImpl({
             <button
               type="button"
               className={styles.dbCreate}
-              disabled={currentFolder === ""}
               title={
                 currentFolder === ""
-                  ? "先在侧栏选一个文件夹（视图与它的新建行都会落在那里）"
+                  ? "选择视图落点（视图与它的新建行都会落在那里）"
                   : `在「${currentFolder}」下新建视图`
               }
               onClick={() => {

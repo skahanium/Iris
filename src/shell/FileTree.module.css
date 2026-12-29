@@ -531,15 +531,9 @@
     color var(--dur-fast) var(--ease);
 }
 
-.dbCreate:hover:not(:disabled) {
+.dbCreate:hover {
   background: var(--hover);
   color: var(--ink);
-}
-
-/* 未选中文件夹时禁用：视图与它的新建行都要落在某个目录里，不能替用户猜 */
-.dbCreate:disabled {
-  cursor: default;
-  opacity: 0.5;
 }
 
 .assetBar {

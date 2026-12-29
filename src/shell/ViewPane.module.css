@@ -81,6 +81,14 @@
   background: var(--hover);
 }
 
+/* 新建行不可用时的可见原因（v0.15.2 步骤 01）：原因不再只藏在 hover title 里 */
+.rowHint {
+  flex-shrink: 0;
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
 .newRow {
   flex-shrink: 0;
   display: inline-flex;
