@@ -473,6 +473,40 @@ describe("ViewPane", () => {
     expect(onCommitProperty).not.toHaveBeenCalled();
   });
 
+  // v0.15.2 步骤 06：表格呈现的可断言状态（样式在 CSS module，测试锁的是状态标记与文本）。
+  it("空值单元格带 data-empty 标记（占位弱化），有值的不带", async () => {
+    renderPane();
+    await screen.findByRole("table");
+    const statusCells = [
+      ...document.querySelectorAll<HTMLElement>('td[data-field="status"]'),
+    ];
+    // lit-005 的 status 是 null → 占位「—」弱化；lit-000 的「已读」不带标记。
+    const empty = statusCells.filter((cell) => cell.getAttribute("data-empty") === "true");
+    const filled = statusCells.filter((cell) => cell.getAttribute("data-empty") !== "true");
+    expect(empty.length).toBeGreaterThan(0);
+    expect(empty.every((cell) => cell.textContent === "—")).toBe(true);
+    expect(filled.length).toBeGreaterThan(0);
+    expect(filled.some((cell) => cell.textContent === "已读")).toBe(true);
+  });
+
+  it("编辑中的行带 data-editing（面表达选中态），退出编辑后清除", async () => {
+    const onCommitProperty = vi.fn(async () => true);
+    renderPane({ onCommitProperty });
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByText("5"));
+    await screen.findByRole("spinbutton");
+    const row = screen.getByText("注意力机制").closest("tr")!;
+    expect(row.getAttribute("data-editing")).toBe("true");
+    // 其它行不带
+    const other = screen.getByText("强化学习基础").closest("tr")!;
+    expect(other.getAttribute("data-editing")).toBeNull();
+    // 退出编辑（Esc）→ 标记清除
+    fireEvent.keyDown(screen.getByRole("spinbutton"), { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.getByText("注意力机制").closest("tr")!.getAttribute("data-editing")).toBeNull(),
+    );
+  });
+
   it("新建行按钮调用 onAddRow（folder 与 row_type 齐备时）", async () => {
     h.viewQuery.mockResolvedValue(
       result({ folder: "library/", row_type: "source" }),

@@ -138,6 +138,17 @@ function formatCell(value: unknown): string {
   return String(value);
 }
 
+/**
+ * 空值（null / undefined / 空数组）：渲染为占位破折号并弱化。
+ * 「缺失 = 空」是视图查询的既有语义（spec §2.6），界面上它与真实值同色会让表格
+ * 读起来像「有内容」—— 06 步把占位退到 --text-secondary（可读文本仍 ≥4.5:1）。
+ */
+function isEmptyCell(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (Array.isArray(value)) return value.length === 0;
+  return false;
+}
+
 function rectOf(el: Element | null) {
   if (!el) return null;
   const r = el.getBoundingClientRect();
@@ -906,6 +917,9 @@ export function ViewPane({
                   className={styles.row}
                   data-view-row={row.path}
                   data-error={row.error ? "true" : undefined}
+                  data-editing={
+                    editing?.path === row.path ? "true" : undefined
+                  }
                   tabIndex={0}
                   aria-label={`打开 ${formatCell(row.fields.title) === "—" ? row.path : formatCell(row.fields.title)}`}
                   onClick={(event) => {
@@ -950,6 +964,11 @@ export function ViewPane({
                         key={field}
                         data-field={field}
                         data-editable={editable ? "true" : undefined}
+                        data-empty={
+                          isEmptyCell(row.fields[field]) && !isEditing
+                            ? "true"
+                            : undefined
+                        }
                         className={
                           numericColumns.has(field) ? styles.numeric : undefined
                         }

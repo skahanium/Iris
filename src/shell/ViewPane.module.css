@@ -126,7 +126,10 @@
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  font-size: var(--fs-12);
+  /* v0.15.2 步骤 06：视图表格与文档内表格同一字号基准（--fs-13 / --lh-ui），
+     12px 是元信息档，读数据行偏小。 */
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
   color: var(--ink);
 }
 
@@ -142,6 +145,10 @@
   background: var(--paper);
   text-align: left;
   font-weight: var(--fw-semibold);
+  /* 列头是「标签」不是数据：退到次要文字，仍 ≥4.5:1（--text-secondary 在 paper 7.52:1）。
+     此前列头与数据同为 --ink，表头行读起来像一行数据。 */
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
 }
 
 .headerCell:last-child {
@@ -153,6 +160,8 @@
   align-items: center;
   gap: var(--sp-1);
   max-width: calc(100% - 6px);
+  /* 命中区 ≥24px（spec §3.5）：列头高 32px，按钮垂直吃满即可 */
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -161,6 +170,10 @@
   font-weight: var(--fw-semibold);
   text-align: left;
   cursor: pointer;
+}
+
+.sortButton:hover {
+  color: var(--ink);
 }
 
 .sortButton > span:first-child {
@@ -173,7 +186,9 @@
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  color: var(--accent);
+  /* 排序是「状态」不是「可跳转引用 / 当前块」：按 spec §3.5「色」，状态与选中
+     一律由面表达，不得用朱砂。箭头退回墨色，表头不再出现两处强调色。 */
+  color: var(--ink);
 }
 
 .resizer {
@@ -230,14 +245,32 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .row td:last-child {
   border-right: none;
 }
 
+/* 行 hover：向纸面压暗半档（--hover，spec §3.5「色」）。列分隔线是半透明之外的
+   叠加，仍然可见。 */
 .row:hover td {
   background: var(--hover);
+}
+
+/*
+ * 编辑中的行（v0.15.2 步骤 06）：此前只有鼠标停在格子上才有底色，移开就丢了「我在
+ * 改哪一行」。用 --shell 面标出（纸面选中的语言，spec §3.5；与文档内表格的选中
+ * 单元格同一取值）。放在 hover 规则之后：编辑行 hover 时保持选中面，鼠标越界不丢状态；
+ * 反馈由正在编辑的控件焦点环承担。
+ */
+.row[data-editing="true"] td {
+  background: var(--shell);
+}
+
+/* 空值占位（—）：弱化到 --text-secondary，与真实数据区分；可读文本仍 ≥4.5:1 */
+.row td[data-empty="true"] {
+  color: var(--text-secondary);
 }
 
 /*
