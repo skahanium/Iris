@@ -509,3 +509,126 @@ describe("FileTree 视图分区「新建视图」入口（v0.15.2 步骤 01）",
     await waitFor(() => expect(onCreateView).toHaveBeenCalledWith("sub"));
   });
 });
+
+describe("FileTree 视图分区折叠与高度（v0.15.2 步骤 04）", () => {
+  const views = [
+    { path: "视图-文献库.md", name: "文献库", layout: "table" as const },
+    { path: "视图-状态看板.md", name: "状态看板", layout: "board" as const },
+  ];
+
+  const renderTree = (onCreateView?: (folder: string) => Promise<string | null>) =>
+    render(
+      <FileTree
+        entries={entries}
+        folders={[]}
+        warnings={[]}
+        rootName="vault"
+        selected={null}
+        onOpen={vi.fn()}
+        views={views}
+        onCreateView={onCreateView}
+      />,
+    );
+
+  /** jsdom 没有 PointerEvent：造一个带 clientY 的原生事件（React 与 Resizer 都读 clientY）。 */
+  const pointer = (type: string, clientY: number) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clientY", { value: clientY });
+    return event;
+  };
+
+  const separator = () =>
+    screen.getByRole("separator", { name: "调整视图分区高度" });
+
+  it("默认展开：标题行开关 aria-expanded=true，列表、拖拽条与新建入口都在", () => {
+    renderTree(vi.fn(async () => null));
+    const toggle = screen.getByRole("button", { name: "视图" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector("[data-db-list]")).toBeTruthy();
+    separator();
+    screen.getByRole("button", { name: /新建视图/ });
+  });
+
+  it("点开关折叠：只剩标题行（列表 / 拖拽条 / 新建入口都不渲染），再点恢复", () => {
+    renderTree(vi.fn(async () => null));
+    const toggle = screen.getByRole("button", { name: "视图" });
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("[data-db-list]")).toBeNull();
+    expect(screen.queryByRole("separator", { name: "调整视图分区高度" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /新建视图/ })).toBeNull();
+    // 标题行仍在：分区可发现，计数照常
+    expect(document.querySelector("[data-db-section]")?.textContent).toContain("视图");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector("[data-db-list]")).toBeTruthy();
+  });
+
+  it("折叠态从偏好恢复（重启保持）", () => {
+    localStorage.setItem("iris.viewSectionCollapsed", "true");
+    renderTree();
+    expect(screen.getByRole("button", { name: "视图" }).getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+    expect(document.querySelector("[data-db-list]")).toBeNull();
+  });
+
+  it("高度从偏好恢复并驱动列表上限", () => {
+    localStorage.setItem("iris.viewSectionHeight", "240");
+    renderTree();
+    const list = document.querySelector<HTMLElement>("[data-db-list]")!;
+    expect(list.style.maxHeight).toBe("240px");
+    expect(separator().getAttribute("aria-valuenow")).toBe("240");
+  });
+
+  it("键盘调整高度并在上下限内钳制（jsdom 无 ResizeObserver → 上限走兜底 480）", async () => {
+    renderTree();
+    const sep = separator();
+    expect(sep.getAttribute("aria-valuenow")).toBe("160");
+    expect(sep.getAttribute("aria-valuemin")).toBe("80");
+    expect(sep.getAttribute("aria-valuemax")).toBe("480");
+
+    // 分隔条在列表上沿：向上 = 列表更高
+    fireEvent.keyDown(sep, { key: "ArrowUp" });
+    await waitFor(() => expect(sep.getAttribute("aria-valuenow")).toBe("168"));
+    fireEvent.keyDown(sep, { key: "End" });
+    await waitFor(() => expect(sep.getAttribute("aria-valuenow")).toBe("480"));
+    fireEvent.keyDown(sep, { key: "Home" });
+    await waitFor(() => expect(sep.getAttribute("aria-valuenow")).toBe("80"));
+  });
+
+  it("指针拖拽：向上变高、向下变矮，并夹在上下限内", async () => {
+    renderTree();
+    const sep = separator();
+    sep.dispatchEvent(pointer("pointerdown", 300));
+    window.dispatchEvent(pointer("pointermove", 200)); // 向上 100px
+    window.dispatchEvent(pointer("pointerup", 200));
+    await waitFor(() => expect(sep.getAttribute("aria-valuenow")).toBe("260"));
+
+    sep.dispatchEvent(pointer("pointerdown", 300));
+    window.dispatchEvent(pointer("pointermove", 900)); // 向下拖过头 → 夹到下限
+    window.dispatchEvent(pointer("pointerup", 900));
+    await waitFor(() => expect(sep.getAttribute("aria-valuenow")).toBe("80"));
+  });
+
+  it("高度改动去抖后写入偏好（重启保持）", async () => {
+    renderTree();
+    fireEvent.keyDown(separator(), { key: "ArrowUp" });
+    await waitFor(() =>
+      expect(localStorage.getItem("iris.viewSectionHeight")).toBe("168"),
+    );
+  });
+
+  it("折叠后重新展开仍保留上次高度", async () => {
+    renderTree();
+    const toggle = screen.getByRole("button", { name: "视图" });
+    fireEvent.keyDown(separator(), { key: "ArrowUp" });
+    await waitFor(() => expect(separator().getAttribute("aria-valuenow")).toBe("168"));
+    fireEvent.click(toggle);
+    expect(document.querySelector("[data-db-list]")).toBeNull();
+    fireEvent.click(toggle);
+    expect(separator().getAttribute("aria-valuenow")).toBe("168");
+  });
+});

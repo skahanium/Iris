@@ -133,6 +133,29 @@ export function saveNumberPref(key: string, value: number) {
   }
 }
 
+/**
+ * 布尔偏好（v0.15.2 步骤 04：视图分区折叠态）。与 `loadNumberPref` 同命名空间与降级口径：
+ * 缺失 / 非法值回退默认，localStorage 不可用时静默降级。
+ */
+export function loadBoolPref(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(`${PREF_PREFIX}${key}`);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveBoolPref(key: string, value: boolean) {
+  try {
+    localStorage.setItem(`${PREF_PREFIX}${key}`, String(value));
+  } catch {
+    // 见上。
+  }
+}
+
 /** 只清界面偏好，不触碰 vault、文档或 `.iris`。 */
 export function clearUiPrefs() {
   try {

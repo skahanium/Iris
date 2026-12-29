@@ -455,8 +455,56 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 160px;
+  /* 高度上限由行内数值驱动（v0.15.2 步骤 04：偏好 + 侧栏高度钳制），不再写死 160px */
   overflow-y: auto;
+}
+
+/* —— 视图分区标题行的折叠开关（v0.15.2 步骤 04）—— */
+.secToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  /* 命中区 ≥24×24（spec §3.5）；--icon-btn = 28px */
+  min-height: var(--icon-btn);
+  padding: 0 var(--sp-1);
+  border: none;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.secToggle:hover,
+.secToggle:focus-visible {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.secCaret {
+  transition: transform var(--dur-base) var(--ease);
+}
+
+.secCaret[data-open="true"] {
+  transform: rotate(90deg);
+}
+
+/*
+ * 视图列表的拖拽条：在标题行之下、列表之上——**不**压在分区顶边的区域线上
+ * （spec §3.5：区域线必须与相邻面直接相邻，中间不得夹着拖拽条死区）。
+ */
+.dbResizer {
+  margin: 0 var(--sp-2);
+}
+
+.dbResizer:hover,
+.dbResizer:focus-visible {
+  background: var(--hover);
+}
+
+.dbSection[data-collapsed="true"] {
+  padding-bottom: var(--sp-1);
 }
 
 .dbItem {
