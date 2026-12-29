@@ -3003,9 +3003,10 @@ impl Indexer {
     /// 与 [`Self::parse_errors`] 同谓词——状态栏「解析错误」列表的完整长度即此数。
     /// `view_query` 用它在视图顶部提示「N 篇笔记解析失败未入集」（spec §2.6）。
     pub fn parse_error_count(&self) -> usize {
-        let Ok(mut stmt) = self.conn.prepare_cached(
-            "SELECT COUNT(*) FROM documents WHERE parse_status = 'error'",
-        ) else {
+        let Ok(mut stmt) = self
+            .conn
+            .prepare_cached("SELECT COUNT(*) FROM documents WHERE parse_status = 'error'")
+        else {
             return 0;
         };
         stmt.query_row([], |r| r.get::<_, i64>(0))

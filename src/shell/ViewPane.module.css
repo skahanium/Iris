@@ -160,7 +160,9 @@
   align-items: center;
   gap: var(--sp-1);
   max-width: calc(100% - 6px);
-  /* 命中区 ≥24px（spec §3.5）：列头高 32px，按钮垂直吃满即可 */
+  /* 命中区 ≥24×24px（spec §3.5）：列头高 32px；单字列名时内容宽度不足 24px，
+     用 min-width 兜底可点击宽度 */
+  min-width: 24px;
   min-height: 24px;
   padding: 0;
   border: 0;
@@ -213,7 +215,8 @@
   left: 3px;
   width: 2px;
   border-radius: var(--r-pill);
-  background: var(--accent);
+  /* 拖拽手柄是控件装饰，不是可跳转引用 / 当前块：按 spec §3.5「色」不得消费朱砂 */
+  background: var(--text-secondary);
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease);
 }
@@ -354,7 +357,8 @@
 
 /*
  * 解析失败未入集提示（v0.15.2 步骤 03 / debt C51）：行集静默少行必须在视图内可见。
- * 面差表达层级（--shell 底 + 发丝线），不是错误——笔记本身没坏，是它读不出属性。
+ * 面差表达层级（--shell 底，纸↔壳 ≥1.2:1）；不加发丝线——按 spec §3.5「结构」，
+ * 1px 发丝线只留给文档层与功能性控件边界。不是错误——笔记本身没坏，是它读不出属性。
  */
 .excluded {
   display: flex;
@@ -362,7 +366,6 @@
   gap: var(--sp-3);
   margin: var(--sp-2) var(--content-gutter) 0;
   padding: var(--sp-2) var(--sp-3);
-  border: var(--hairline);
   border-radius: var(--r-1);
   background: var(--shell);
   color: var(--text-secondary);

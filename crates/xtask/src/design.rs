@@ -515,10 +515,14 @@ const HOVER_SHELL_OK: &[(&str, &str)] = &[
     ("src/shell/FileTree.module.css", ".rowAction:hover"),
     ("src/shell/FileTree.module.css", ".dbItem:hover"),
     ("src/shell/FileTree.module.css", ".dbItem:focus-visible"),
-    (
-        "src/shell/FileTree.module.css",
-        ".dbCreate:hover:not(:disabled)",
-    ),
+    // v0.15.2 步骤 04：视图分区标题折叠开关与高度拖拽条与树同层（--shell 面）。
+    ("src/shell/FileTree.module.css", ".secToggle:hover"),
+    ("src/shell/FileTree.module.css", ".secToggle:focus-visible"),
+    ("src/shell/FileTree.module.css", ".dbResizer:hover"),
+    ("src/shell/FileTree.module.css", ".dbResizer:focus-visible"),
+    // v0.15.2 步骤 01 起「新建视图」入口不再禁用（无选中文件夹走落点选择），
+    // 选择器随之去掉 :not(:disabled)；仍在 --shell 面的侧栏内，hover 走 --hover。
+    ("src/shell/FileTree.module.css", ".dbCreate:hover"),
     (
         "src/shell/FileTree.module.css",
         ".treeScroll:focus-within .cursorFolder",
@@ -537,6 +541,8 @@ const HOVER_SHELL_OK: &[(&str, &str)] = &[
     ),
     ("src/shell/SettingsPanel.module.css", ".navItem:hover"),
     ("src/shell/PropertiesPanel.module.css", ".delete:hover"),
+    // v0.15.2 步骤 03：解析失败未入集提示条是纸面上的 --shell 面，按钮悬停在其上走 --hover。
+    ("src/shell/ViewPane.module.css", ".excludedButton:hover"),
 ];
 const HOVER_PAPER_OK: &[(&str, &str)] = &[
     ("src/shell/CommandPalette.module.css", ".item:hover"),

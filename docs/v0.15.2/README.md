@@ -7,7 +7,7 @@ review_when: v0.15.2 全部步骤交付并验收、结论迁入 spec / commands 
 # v0.15.2 · 视图能力强化与 HTML 注释呈现改造
 
 本文回答：这一版做什么、按什么顺序做、每一步的施工文档在哪、什么不做。
-本文不回答：契约条款全文（见 [spec.md](../spec.md)）；债务细节（见 [debt.md](../debt.md)）；版本级别判据（见 [AGENTS.md](../AGENTS.md)）。
+本文不回答：契约条款全文（见 [spec.md](../spec.md)）；债务细节（见 [debt.md](../debt.md)）；版本级别判据（见 [AGENTS.md](../../AGENTS.md)）。
 
 ## 1. 定位
 
