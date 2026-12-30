@@ -4,7 +4,8 @@
 // **子集外构造**（标题 / 列表 / 引用 / 代码块 / 表格 / 图片 / 行内 HTML / 引用式链接 /
 // 公式）一律**原文 + 显式提示**，不静默改写（沿用 §2.7「子集外构造拒绝改写」口径）；
 // 单元格内公式仍不渲染，但必须显式提示而非静默显示源码。
-// 单元格内**注释**按「不进入正文呈现」折叠为徽记（spec §3.1 v0.44）。
+// 单元格内**注释**按「不进入正文呈现」折叠为「注释 · 首行预览」徽记，可展开预览、
+// 可进入源码编辑（与正文同口径；spec §2.7.1 / §3.1 v0.61）。
 //
 // 语法树来自唯一 IR 构建器（`ir.ts` 的 `parseInlineFragment`，v0.13.1 M6-5 C44）：
 // 转义（`\*`）、嵌套、代码片段内的标记由同一套 CommonMark + GFM 语法判定，本模块
@@ -18,8 +19,14 @@
 
 import { parseInlineFragment, type ParseTree } from "./ir";
 import { decodeEntity } from "./htmlEntities";
+import { createCommentNode } from "./commentPreview";
 
 type CellTree = ParseTree;
+
+export interface CellInlineOptions {
+  /** 注释预览里「编辑」入口的动作；由表格组件传入（进入单元格源码）。 */
+  onCommentEdit?: () => void;
+}
 
 /** 子集外构造：出现即整格按原文显示 + 显式提示。 */
 const BLOCK_NAMES: ReadonlySet<string> = new Set([
@@ -124,7 +131,12 @@ function maskedForFormula(tree: CellTree, text: string): string {
 }
 
 
-function walk(node: CellTree["topNode"], out: Node, text: string): void {
+function walk(
+  node: CellTree["topNode"],
+  out: Node,
+  text: string,
+  options: CellInlineOptions,
+): void {
   // Lezer 的文本不是节点：相邻子节点之间的间隙与尾部文本要按位置补出来。
   let pos = node.from;
   const emitGap = (to: number): void => {
@@ -139,10 +151,11 @@ function walk(node: CellTree["topNode"], out: Node, text: string): void {
       continue;
     }
     if (COMMENT_NAMES.has(name)) {
-      const badge = span("cm-ink-comment-badge");
-      badge.textContent = "注释";
-      badge.title = "HTML 注释：不进入正文呈现，导出不含";
-      out.appendChild(badge);
+      out.appendChild(
+        createCommentNode(text.slice(child.from, child.to), {
+          onEdit: options.onCommentEdit,
+        }),
+      );
       pos = child.to;
       continue;
     }
@@ -154,7 +167,7 @@ function walk(node: CellTree["topNode"], out: Node, text: string): void {
             ? "cm-ink-em"
             : "cm-ink-strike";
       const el = span(cls);
-      walk(child, el, text);
+      walk(child, el, text, options);
       out.appendChild(el);
       pos = child.to;
       continue;
@@ -182,7 +195,7 @@ function walk(node: CellTree["topNode"], out: Node, text: string): void {
       continue;
     }
     if (child.firstChild) {
-      walk(child, out, text);
+      walk(child, out, text, options);
       pos = child.to;
       continue;
     }
@@ -197,7 +210,10 @@ function walk(node: CellTree["topNode"], out: Node, text: string): void {
  * 渲染单元格文本为 DOM 片段。
  * 子集内：标记不进入呈现，文字带对应样式；子集外：原文 + 显式提示徽记。
  */
-export function renderCellInline(text: string): DocumentFragment {
+export function renderCellInline(
+  text: string,
+  options: CellInlineOptions = {},
+): DocumentFragment {
   const out = document.createDocumentFragment();
   const tree = parseInlineFragment(text);
   const formula = FORMULA.test(maskedForFormula(tree, text));
@@ -212,6 +228,6 @@ export function renderCellInline(text: string): DocumentFragment {
     out.appendChild(hint);
     return out;
   }
-  walk(tree.topNode, out, text);
+  walk(tree.topNode, out, text, options);
   return out;
 }

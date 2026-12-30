@@ -108,6 +108,14 @@ class TableBlockWidget extends WidgetType {
   /** 键盘 shift+方向键的选区锚点（表格光标 active 是移动端，锚点另记）。 */
   private kbAnchor: { r: number; c: number } | null = null;
 
+  /** 把光标放回指定单元格的源码位置（点选单元格与注释预览的「编辑」入口同走这里）。 */
+  private enterCellSource(view: EditorView, g: Grid, r: number, c: number): void {
+    const a = g.slot[r][c].anchor;
+    const base = this.ctx.block.from + this.ctx.bom;
+    const pos = a.from !== undefined ? base + a.from : base;
+    view.dispatch({ selection: { anchor: pos }, effects: setTableUi.of(null) });
+  }
+
   toDOM(view: EditorView): HTMLElement {
     const g = this.ctx.grid;
     const wrap = document.createElement("span");
@@ -133,7 +141,11 @@ class TableBlockWidget extends WidgetType {
         const td = document.createElement(a.header ? "th" : "td");
         // v0.7.0 S5：单元格内联子集（strong / em / 行内代码 / 删除线 / 链接）；
         // 块级构造与公式按原文显示并给显式提示（spec §2.7.1）。
-        td.appendChild(renderCellInline(a.text));
+        td.appendChild(
+          renderCellInline(a.text, {
+            onCommentEdit: () => this.enterCellSource(view, g, r, c),
+          }),
+        );
         td.setAttribute("role", a.header ? "columnheader" : "gridcell");
         td.setAttribute("aria-colindex", String(c + 1));
         if (a.header) td.setAttribute("scope", "col");
@@ -175,10 +187,7 @@ class TableBlockWidget extends WidgetType {
     };
     const enterSource = (cell: { r: number; c: number }) => {
       // 单击 / Enter：光标进单元格源码（选中态清空，编辑走文本）
-      const a = g.slot[cell.r][cell.c].anchor;
-      const base = blockFrom + this.ctx.bom;
-      const pos = a.from !== undefined ? base + a.from : base;
-      view.dispatch({ selection: { anchor: pos }, effects: setTableUi.of(null) });
+      this.enterCellSource(view, g, cell.r, cell.c);
       sync();
     };
 

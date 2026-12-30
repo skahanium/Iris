@@ -72,6 +72,26 @@ describe("表格组件：渲染与双态", () => {
     expect(view.contentDOM.textContent).toContain("甲");
   });
 
+  it("单元格内注释预览可展开，「编辑」入口进入表格源码", () => {
+    const doc = "| 甲 | 乙 |\n|---|---|\n| 1 | <!-- 单元格注释 --> |\n";
+    const view = mount(doc);
+    const badge = view.contentDOM.querySelector<HTMLButtonElement>(
+      ".cm-table .cm-ink-comment-badge",
+    );
+    expect(badge?.textContent).toBe("注释 · 单元格注释");
+    badge!.click();
+    expect(view.contentDOM.querySelector(".cm-ink-comment-body")?.textContent).toBe(
+      "单元格注释",
+    );
+    view.contentDOM.querySelector<HTMLButtonElement>(".cm-ink-comment-edit")!.click();
+    expect(view.contentDOM.querySelector(".cm-table")).toBeNull();
+    expect(view.contentDOM.textContent ?? "").toContain("<!-- 单元格注释 -->");
+    const block = blockOf(view);
+    const head = view.state.selection.main.head;
+    expect(head).toBeGreaterThanOrEqual(block.from);
+    expect(head).toBeLessThanOrEqual(block.to);
+  });
+
   it("光标进入表块显源码（标记显隐）", () => {
     const view = mount(DOC);
     const block = blockOf(view);
