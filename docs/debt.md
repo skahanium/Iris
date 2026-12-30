@@ -15,7 +15,7 @@ review_when: 债务条目新增、闭合或判定时
 - **ADR 的重估触发与判定不在此表**：每条 ADR 的四行单元（决定 / 现行文本 / 重估触发 / 状态）在 [decisions.md](decisions.md)。
 - 分类判据：**A 类 · 契约违反型**（契约写了、实现没达标）· **B 类 · 文档漂移型**（同一事实多处各写一遍）· **C 类 · 结构型**（规模 / 边界 / 死资产；记台账，不在补丁内动）· **G 类 · 门禁覆盖盲区**。
 
-## A 类 · 契约违反型（开放 5 项）
+## A 类 · 契约违反型（开放 4 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -23,8 +23,6 @@ review_when: 债务条目新增、闭合或判定时
 | A71 | **外部 URL 点击打开未兑现**：spec §2.7.1 写「可点」，v0.12.14 起内部目标可跳转、外部 URL 只悬停不打开（用户裁决：不引入系统 opener 能力） | `src/editor/linkDisplay.ts`（`linkActivationExtension`）；`docs/spec.md` §2.7.1 点击口径 | **延后（v0.12.14）**：理由——打开外部 URL 需要系统 opener 能力，与「核心零网络 / 能力只属于插件」的铁律 2 与 I5 决策耦合，需先定能力边界；代价收益——放弃一键打开外链的便利，换取不引入新的系统能力面；可观测触发——用户明确要求打开外链，或插件能力面（I5）落地；复核点——M5.5 收口（v0.12.20）复核，仍延后 |
 | A74 | **文首 / 文末空行只能单向前推**：块分隔光标守卫（v0.12.16）在文首空行上只能把光标推向前进方向、文末空行只能推向后退方向，于是「文首按 ←」「文末按 →」成为无操作 | `src/editor/blockGapCaret.ts`（`gapTarget`）；`src/editor/typography.ts` | **延后（v0.12.16）**：理由——零高行没有可停靠的落点，推向另一侧是唯一自洽的选择；代价收益——到头时该方向键不移动（与「文档开头 / 结尾」的心智一致）；可观测触发——用户要求在文首 / 文末空行上停靠编辑；复核点——M5.5 收口（v0.12.20）复核，仍延后 |
 | A75 | **手动创建的空 `未命名.md` 也会被销毁**：关闭标签的判定是「默认名 + 磁盘仅 ASCII 空白」，无从区分文件由外壳创建还是用户手动创建 | `src/shell/blankDoc.ts`（`isUntitledPath` / `isBlankText`）；`src/App.tsx`（`discardBlank`） | **接受（v0.12.16）**：理由——内容为空意味着没有数据损失，且名字与自动生成口径完全一致；代价收益——放弃「来源可区分」，换取判定可跨重启成立（记录来源的方案在重启后必然丢失）；可观测触发——用户反馈空白文档被误删；复核点——出现误删反馈时改为记录自动创建来源（vault 内可再生标记） |
-| A83 | **行笔记被外部修改后视图行集不刷新**：[commands.md](commands.md) 写「视图 / 表格在文档切换、`doc.changed`、编辑写回后由宿主重查 `view_query`」，但行笔记在应用外被修改（frontmatter 修复）后索引已更新、状态栏「解析错误」清零，界面视图仍显示旧行集；关闭标签页重开视图（文档切换）也不刷新，重启应用后才正确 | 2026-12-28 实测（演示库 8 篇 `source` + 3 个视图）：`BERT` / `LoRA` / `Transformer-XL` 的 `title` 含 `: ` 未加引号 → 解析失败被排除出行集（「全部笔记」6 行、「文献库」3 行）；加引号后 `.iris/index.sqlite3` 属性齐全且 `parse_status=ok`，两视图仍为 6 / 3 行；关闭并重开视图标签页不变；重启应用后为 9 / 5 行。相关位置：`src/shell/useViewState.ts`（`viewItems` / `viewRefresh`）、`src/App.tsx`（视图查询触发）、`src/shell/ViewPane.tsx` | **未复现（2026-12-29 复测，v0.15.2 步骤 02）**：当前构建下六个场景（单文件 / 批量 × 掉出行集 / 修复回集 × 长跑实例 / 全新实例）视图均在重索引后自动更新，无需重启；关闭并重开标签页行集一致。链路已由测试锁定（`doc.changed` → 合并刷新 → `viewRefresh` → `ViewPane` 重查），本轮无代码修复。条目保留作对照：若再现，先查事件是否在监听注册前丢失与 watcher 是否在运行。复核点——下一次视图刷新相关改动 |
-
 
 ## B 类 · 文档漂移型（开放 8 项）
 
@@ -39,7 +37,7 @@ review_when: 债务条目新增、闭合或判定时
 | B50 | **散文状态行与 tag 事实的漂移无门禁**：规则 27 只覆盖 roadmap §1.3 的分支名列（`xtask doc-check` 规则 27 只覆盖 roadmap §1.3 的分支名列），`docs/README.md` / 根 `README.md` / 当前里程碑 README 的散文状态行不在检查面 | 本轮实测漂移（行号为订正前）：`docs/README.md:25-26`（已交付只到 v0.12.13、M5.5 区间写 –v0.12.14）、`docs/m5/README.md:3/35/36`（状态行仍写「v0.12.16 进行中」、已交付只到 v0.12.13、退役义务重编入 `8/9/13`）、`docs/m5/plan.md:1/42`（标题 –v0.12.16、B7 证据列写 `v0.12.16/result.md`）、`docs/m5/hardening.md:14`（范围末尾写 v0.12.16）、根 `README.md:7`（已交付只到 v0.12.13）；`docs/m5/**` 已按规则 8 删除，检出：`git show 1c5224b^:docs/m5/<path>` | **接受残余（v0.12.20 B7c 复核）**：上述漂移已订正；机械断言不做——理由：散文解析脆弱、误报风险高于收益；代价/收益：接受散文状态行仍可能漂移，换取不引入脆弱正则；可观测触发：再次出现同类漂移并造成评审误判；复核点——下一阶段收口复核 |
 | B51 | **文档三分类没有「用户文档」类**：用户手册、迁移指南、发布流程三篇按 `kind: contract` 承载，但契约类的更新语义（只能更正）与写作约束（「必须 / 不得」须配反例、不写实现细节）面向的是契约条款，不是操作说明 | [writing.md](writing.md) §1 三分类表；[manual.md](manual.md)、[migration.md](migration.md)、[release-process.md](release-process.md) 的 frontmatter | **登记**：现状——三篇用户文档已按 contract 落地并进 D1 / D4 校验，写作时刻意避开「必须 / 不得」；处置——不改 writing.md 与 D1 的 kind 白名单（M6 门禁预算：零新增 doc-check 规则）；代价——用户文档的更新语义与契约类混用，「只能更正」对操作说明偏严；可观测触发——用户文档数量增长到需要独立生命周期（如随版本重写、允许整篇推翻），或 doc-check 升级 kind 枚举；复核点——下一次 writing.md 修订 |
 
-## C 类 · 结构型（开放 23 项）
+## C 类 · 结构型（开放 22 项）
 
 | # | 项 | 证据 | 处置 |
 |---|---|---|---|
@@ -66,7 +64,6 @@ review_when: 债务条目新增、闭合或判定时
 | C48 | **GFM 边角无外部看守**：Math 容器 / 跨行边界、tagfilter、引用块 span、脚注定义内 link-ref、leading-pipe 单列表维持已知差异（A39–A41、A77–A81）；单波浪线、实体判据、引用内表格、未引用脚注、列表内 Setext 与 A82 已在 v0.15.0 阶段 1 对齐 | `tests/corpus/`（v0.15.0 新增 49 篇中文 / 边界语料）、`tests/frozen/zh-boundary.json`、spec §2.7.1「已知差异」、[roadmap.md](roadmap.md) §1.2 | 登记（M6 方向：GFM 符合度）；先补语料再动实现；v0.15.0 阶段 4 复检：单波浪线 / 实体 / 引用表 / 未引用脚注 / 列表内 Setext 已对齐并有共享语料与冻结断言看守；余项维持 spec §2.7.1 明文已知差异，外部 oracle 仍不引入（A54 / ADR-0051 不变） |
 | C49 | **保存路径不截断 WAL**：连续保存后 `.iris/` 合计可达主库的 2.2 倍（`benches/m0` 语料实测）；spec §4.1 的索引体积口径不含 WAL，故不计入 ratio 预算 | `crates/iris-core/src/write.rs::write_doc`（保存路径无检查点）；`crates/iris-core/src/index/mod.rs:679`（`rebuild` 末尾 `wal_checkpoint(TRUNCATE)`）；`crates/iris-core/benches/m0.rs` 语料；[spec.md](spec.md) §4.1「`.iris/` 索引体积」 | **接受（登记，2026-12-26）**：理由——WAL 是瞬态，`rebuild` 末尾 `wal_checkpoint(TRUNCATE)` 会搬回主库；代价/收益——连续保存期间磁盘占用可短暂达主库 2.2 倍，换取保存路径不额外做检查点；可观测触发——大库连续保存出现磁盘压力反馈，或 ratio 口径改为含 WAL；复核点——下一次索引体积口径复核 |
 | C50 | **随包第三方许可文本未纳入 `export-deps` 校验或复制**：`xtask export-deps` 只校验 zip / 可执行文件的 sha256 与 `pandoc --version` 首行，**不校验也不复制** OFL-1.1（Noto Sans SC / Noto Serif SC）与 GPL-2.0（Pandoc）的许可文本；安装包可能缺少分发所要求的许可全文 | `crates/xtask/src/export_deps.rs`；[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) §1「打包义务」；`src-tauri/tauri.conf.json` 的 `bundle.resources` | **登记**：现状——本地构建与开发模式不对外分发，义务尚未到期；处置——任何对外发布前扩展 `export-deps`（校验 + 复制到 `deps/` 并随 `bundle.resources` 入包）或在打包脚本显式复制，二者选一并写进 [release-process.md](release-process.md) §7；可观测触发——发布门槛立项（ADR-0053）、首次对外分发 dmg；复核点——下一次 `export-deps` 或打包流程改动 |
-| C51 | **frontmatter 解析失败的笔记被静默排除出视图行集**：spec §2.6 规定「frontmatter 无法解析的笔记不进行集」，实现符合契约，但用户视角是「视图少了几行、视图内没有任何提示」——线索只在状态栏「解析错误 N 条」；实测 3 篇因 `title` 含 `: ` 未加引号被排除 | [spec.md](spec.md) §2.6「frontmatter 无法解析的笔记不进行集」；`src/shell/ViewPane.tsx`（视图顶部错误区只呈现视图自身的查询错误）；状态栏解析错误入口 | **已修（v0.15.2 步骤 03）**：`view_query` 返回 `excluded_parse_errors`（`documents.parse_status = 'error'`，与 `index_errors` 同谓词同源；全库口径，不做视图内收窄），视图顶部提示「N 篇笔记因解析失败未入集」并给「查看解析错误」入口（复用状态栏浮层，清单为空或专注模式时不入口）；计数为 0 不显示提示条。契约同步：spec §2.6 新增「被排除的笔记必须在视图内可见」+ 反例（v0.59）、commands.md 返回结构订正。「不进行集」口径不变；「属性编辑器对需加引号的值给提示」仍是可选改进，未做 |
 
 ## 门禁覆盖盲区（开放 8 项）
 
@@ -92,6 +89,8 @@ review_when: 债务条目新增、闭合或判定时
 - **已了结（判定不做）· v0.13.0**：A77、A78、A79、A80、A81（GFM 已知差异已写进 spec §2.7.1；复核点：下一次 GFM 符合度复核）
 - **已修 · v0.13.1**：C43（R6 值依赖清零）、C44（`tableCellInline` 改走 IR 片段入口）
 - **已修 · v0.13.2**：C9、C10、C11（插件入口重读 `plugins_enabled` / `Actor::Plugin` 生产构造 / `CommandVisibility` 校验）
+- **已修 · v0.15.2**：C51
+- **已了结（未复现）· v0.15.2**：A83
 - **已了结（作废）**：B46（M4 验收清单三件交付物不存在，需求并入 `docs/m5/` 验收档案）
 
 - **已修 · v0.11.13**：A0
