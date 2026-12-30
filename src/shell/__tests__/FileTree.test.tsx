@@ -575,12 +575,22 @@ describe("FileTree 视图分区折叠与高度（v0.15.2 步骤 04）", () => {
     expect(document.querySelector("[data-db-list]")).toBeNull();
   });
 
-  it("高度从偏好恢复并驱动列表上限", () => {
+  it("高度从偏好恢复并驱动列表高度（固定高度，短列表拖拽也有可见反馈）", () => {
     localStorage.setItem("iris.viewSectionHeight", "240");
     renderTree();
     const list = document.querySelector<HTMLElement>("[data-db-list]")!;
-    expect(list.style.maxHeight).toBe("240px");
+    expect(list.style.height).toBe("240px");
     expect(separator().getAttribute("aria-valuenow")).toBe("240");
+  });
+
+  it("高侧栏下保存的高度（>480）不会被读取夹取并回写覆盖", async () => {
+    localStorage.setItem("iris.viewSectionHeight", "650");
+    renderTree();
+    // 偏好值不因当前兜底上限 480 被夹掉；200ms 去抖写回仍保持原值 650。
+    await waitFor(
+      () => expect(localStorage.getItem("iris.viewSectionHeight")).toBe("650"),
+      { timeout: 1500 },
+    );
   });
 
   it("键盘调整高度并在上下限内钳制（jsdom 无 ResizeObserver → 上限走兜底 480）", async () => {
@@ -611,6 +621,28 @@ describe("FileTree 视图分区折叠与高度（v0.15.2 步骤 04）", () => {
     window.dispatchEvent(pointer("pointermove", 900)); // 向下拖过头 → 夹到下限
     window.dispatchEvent(pointer("pointerup", 900));
     await waitFor(() => expect(sep.getAttribute("aria-valuenow")).toBe("80"));
+  });
+
+  it("pointercancel 收尾：清掉 data-resizing 与监听，后续移动不再改高度", async () => {
+    renderTree();
+    const sep = separator();
+    sep.dispatchEvent(pointer("pointerdown", 300));
+    window.dispatchEvent(pointer("pointermove", 260));
+    await waitFor(() => expect(sep.getAttribute("aria-valuenow")).toBe("200"));
+    expect(document.documentElement.dataset.resizing).toBe("true");
+    window.dispatchEvent(pointer("pointercancel", 260));
+    expect(document.documentElement.dataset.resizing).toBeUndefined();
+    window.dispatchEvent(pointer("pointermove", 100));
+    expect(sep.getAttribute("aria-valuenow")).toBe("200");
+  });
+
+  it("拖拽中卸载（切库 / 折叠）清理 data-resizing 与监听", () => {
+    const view = renderTree();
+    const sep = separator();
+    sep.dispatchEvent(pointer("pointerdown", 300));
+    expect(document.documentElement.dataset.resizing).toBe("true");
+    view.unmount();
+    expect(document.documentElement.dataset.resizing).toBeUndefined();
   });
 
   it("高度改动去抖后写入偏好（重启保持）", async () => {

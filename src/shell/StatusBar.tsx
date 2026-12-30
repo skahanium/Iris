@@ -104,6 +104,7 @@ export function StatusBar({
    */
   const parseCount = parseErrors.length;
   const canShowErrors = parseCount > 0;
+  const errorsVisible = errorsOpen && canShowErrors;
   const indexText = !index
     ? "—"
     : index.state === "indexing"
@@ -113,7 +114,7 @@ export function StatusBar({
         : "索引完成";
 
   useEffect(() => {
-    if (!errorsOpen) return;
+    if (!errorsVisible) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!errorRef.current?.contains(event.target as Node)) {
         setErrorsOpen(false);
@@ -128,7 +129,7 @@ export function StatusBar({
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [errorsOpen, setErrorsOpen]);
+  }, [errorsVisible, setErrorsOpen]);
 
   return (
     <footer className={styles.bar}>
@@ -191,7 +192,8 @@ export function StatusBar({
               type="button"
               className={styles.errorButton}
               data-testid="parse-errors"
-              aria-expanded={errorsOpen}
+              aria-expanded={errorsVisible}
+              aria-controls="parse-error-list"
               disabled={!canShowErrors}
               title={canShowErrors ? "查看解析错误" : "没有解析错误"}
               onClick={() => setErrorsOpen(!errorsOpen)}
@@ -199,7 +201,11 @@ export function StatusBar({
               解析错误 {parseCount} 条
             </button>
             {errorsOpen && canShowErrors && (
-              <ul className={styles.errorList} aria-label="解析错误列表">
+              <ul
+                id="parse-error-list"
+                className={styles.errorList}
+                aria-label="解析错误列表"
+              >
                 {parseErrors.map((error) => (
                   <li key={error.path}>
                     <span className={styles.errorPath}>{error.path}</span>

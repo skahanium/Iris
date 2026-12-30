@@ -433,7 +433,7 @@ describe("ViewPane", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("truncated=true 时给出可见的「已截断」提示条并说明可调 limit", async () => {
+  it("truncated=true（无 limit 子句）时说明 5000 行服务端上限，不引导去调不存在的 limit", async () => {
     h.viewQuery.mockResolvedValue(result({ truncated: true }));
     renderPane();
     await screen.findByRole("table");
@@ -441,6 +441,25 @@ describe("ViewPane", () => {
     const notice = document.querySelector<HTMLElement>("[data-view-truncated]")!;
     expect(notice).toBeTruthy();
     expect(within(notice).getByText("已截断")).toBeTruthy();
+    expect(notice.textContent).toContain("5000 行");
+    expect(notice.textContent).not.toContain("limit");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("truncated=true（有 limit 子句）时建议调大 limit", async () => {
+    h.viewNoteModel.mockResolvedValue(
+      note({
+        iris: {
+          query: "limit: 20\ncolumns: [title]",
+          start_line: 8,
+          end_line: 10,
+        },
+      }),
+    );
+    h.viewQuery.mockResolvedValue(result({ truncated: true }));
+    renderPane();
+    await screen.findByRole("table");
+    const notice = document.querySelector<HTMLElement>("[data-view-truncated]")!;
     expect(notice.textContent).toContain("limit");
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -507,6 +526,38 @@ describe("ViewPane", () => {
         collapse: { query: true },
       }),
     );
+  });
+
+  it("空 iris 块（无任何子句、无行）的摘要显示「（空查询）」而非只剩布局标签", async () => {
+    h.viewNoteModel.mockResolvedValue(
+      note({
+        iris: { query: "", start_line: 8, end_line: 8 },
+        sort: [],
+      }),
+    );
+    h.viewQuery.mockResolvedValue(result({ rows: [], columns: [] }));
+    renderPane();
+    const summary = (await screen.findByTestId("view-query-details")).querySelector(
+      "summary",
+    )!;
+    expect(summary.querySelector('[data-query-tag="empty"]')?.textContent).toBe(
+      "（空查询）",
+    );
+  });
+
+  it("错误文案「第 N 行：…」的冒号属于位置分隔，正文不再以冒号开头", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({
+        rows: [],
+        errors: ["第 11 行：重复的 sort 子句"],
+      }),
+    );
+    renderPane();
+    const alert = await screen.findByRole("alert");
+    const item = alert.querySelector("[data-error-badge]")!;
+    expect(item.getAttribute("data-error-badge")).toBe("第 11 行");
+    expect(item.textContent).toContain("重复的 sort 子句");
+    expect(item.textContent).not.toContain("：重复");
   });
 
   it("B6b：多 iris 块 → 摘要区显示有误且不出源码，说明文字照常（内核语义）", async () => {

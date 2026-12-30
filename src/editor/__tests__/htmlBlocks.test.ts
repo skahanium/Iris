@@ -12,7 +12,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { GFM } from "@lezer/markdown";
 import { afterEach, describe, expect, it } from "vitest";
 import { htmlBlocksExtension } from "../htmlBlocks";
-import { COMMENT_PREVIEW_MAX } from "../commentPreview";
+import { COMMENT_PREVIEW_MAX, parseCommentPreview } from "../commentPreview";
 import { markerHideExtension } from "../markerHide";
 import { frontmatterFoldExtension } from "../frontmatterFold";
 import { linkDisplayExtension } from "../linkDisplay";
@@ -25,7 +25,10 @@ import { invalidLinks, missingAssets, preserveRaw } from "../linkDisplay";
 
 const views: EditorView[] = [];
 
-function mount(doc: string, opts: { source?: boolean; raw?: boolean } = {}): EditorView {
+function mount(
+  doc: string,
+  opts: { source?: boolean; raw?: boolean; readOnly?: boolean } = {},
+): EditorView {
   const parent = document.createElement("div");
   document.body.appendChild(parent);
   const view = new EditorView({
@@ -46,6 +49,7 @@ function mount(doc: string, opts: { source?: boolean; raw?: boolean } = {}): Edi
         missingAssets.of(new Map()),
         invalidLinks.of(new Map()),
         preserveRaw.of(opts.raw ?? false),
+        EditorState.readOnly.of(opts.readOnly ?? false),
         EditorView.editable.of(true),
       ],
     }),
@@ -258,5 +262,65 @@ describe("HTML 注释与原生 HTML", () => {
     view.dispatch({ selection: { anchor: view.state.doc.length } });
     expect(view.dom.querySelector(".cm-ink-comment-badge")?.textContent).toBe("注释 · 新注释");
     expect(view.dom.textContent ?? "").not.toContain("<!--");
+  });
+
+  it("点「编辑」后编辑器重新获得焦点（可直接输入 / 撤销）", () => {
+    const doc = "<!--\n第一行\n第二行\n-->\n";
+    const view = mount(doc);
+    view.dispatch({ selection: { anchor: doc.length } });
+    view.dom.querySelector<HTMLButtonElement>(".cm-ink-comment-badge")!.click();
+    const edit = view.dom.querySelector<HTMLButtonElement>(".cm-ink-comment-edit")!;
+    // 真实浏览器里 mousedown 会先聚焦按钮；显式聚焦一次模拟该路径。
+    edit.focus();
+    edit.click();
+    expect(document.activeElement).toBe(view.contentDOM);
+    expect(view.hasFocus).toBe(true);
+  });
+
+  it("展开后 aria-label 同步为「收起预览」而非仍说「展开预览」", () => {
+    const view = mount("<!-- 注释内容 -->\n");
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    const badge = view.dom.querySelector<HTMLButtonElement>(".cm-ink-comment-badge")!;
+    expect(badge.getAttribute("aria-label")).toContain("展开预览");
+    badge.click();
+    expect(badge.getAttribute("aria-label")).toContain("收起预览");
+    expect(badge.getAttribute("aria-label")).not.toContain("展开预览");
+    badge.click();
+    expect(badge.getAttribute("aria-label")).toContain("展开预览");
+  });
+
+  it("只读态不给「编辑」入口（避免死控件），切回可编辑后恢复", () => {
+    const doc = "<!--\n第一行\n-->\n";
+    const view = mount(doc, { readOnly: true });
+    view.dispatch({ selection: { anchor: doc.length } });
+    view.dom.querySelector<HTMLButtonElement>(".cm-ink-comment-badge")!.click();
+    const edit = view.dom.querySelector<HTMLButtonElement>(".cm-ink-comment-edit")!;
+    expect(edit.disabled).toBe(true);
+  });
+
+  it("块级节点里的多条注释 / 尾随文本不静默丢失", () => {
+    const two = parseCommentPreview("<!-- a --> <!-- b -->");
+    expect(two.body).toContain("a");
+    expect(two.body).toContain("b");
+    const trailing = parseCommentPreview("<!-- a --> trailing");
+    expect(trailing.body).toContain("a");
+    expect(trailing.body).toContain("trailing");
+  });
+
+  it("U+3000 全角空格与 NBSP 属于正文：不被当空行吞掉，也不被裁掉", () => {
+    expect(parseCommentPreview("<!--\n\u3000\n-->").body).toBe("\u3000");
+    expect(parseCommentPreview("<!--\n\u00a0\n-->").body).toBe("\u00a0");
+    expect(parseCommentPreview("<!--\n\u3000首行\n-->").preview).toBe("\u3000首行");
+    // ASCII 空行仍照常裁掉。
+    expect(parseCommentPreview("<!--\n   \n正文\n\t\n-->").body).toBe("正文");
+  });
+
+  it("超长注释与大量前导空行不抛异常（无 O(n²) / 参数展开）", () => {
+    const blanks = "\n".repeat(4000);
+    expect(() => parseCommentPreview(`<!--\n${blanks}正文\n-->`)).not.toThrow();
+    const many = Array.from({ length: 2000 }, (_, i) => `  行 ${i}`).join("\n");
+    const parts = parseCommentPreview(`<!--\n${many}\n-->`);
+    expect(parts.preview).toBe("行 0");
+    expect(parts.body.split("\n").length).toBe(2000);
   });
 });

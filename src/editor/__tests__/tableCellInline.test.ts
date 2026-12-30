@@ -144,4 +144,21 @@ describe("表格单元格内联子集", () => {
     disabled.click();
     expect(edits).toBe(1);
   });
+
+  it("链接 label 内的注释同样折叠为徽记（不原样显示 <!-- -->）", () => {
+    let edits = 0;
+    const el = host("[前文 <!-- 链接注释 --> 后文](target.md)", {
+      onCommentEdit: () => {
+        edits += 1;
+      },
+    });
+    expect(el.textContent).not.toContain("<!--");
+    expect(el.querySelector(".cm-ink-comment-badge")?.textContent).toBe(
+      "注释 · 链接注释",
+    );
+    const root = el.querySelector<HTMLElement>(".cm-ink-comment")!;
+    root.querySelector<HTMLButtonElement>(".cm-ink-comment-badge")!.click();
+    root.querySelector<HTMLButtonElement>(".cm-ink-comment-edit")!.click();
+    expect(edits).toBe(1);
+  });
 });

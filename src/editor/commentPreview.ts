@@ -11,7 +11,7 @@
 /** 折叠态首行预览的最大字符数（超出以「…」截断）。 */
 export const COMMENT_PREVIEW_MAX = 36;
 
-export interface CommentPreviewParts {
+interface CommentPreviewParts {
   /** 去掉 `<!--` / `-->` 后的多行正文（行尾归一、去公共缩进）。 */
   body: string;
   /** 折叠态展示的首行预览（空白折叠、超长截断）。 */
@@ -20,9 +20,16 @@ export interface CommentPreviewParts {
 
 function stripCommentMarkers(raw: string): string {
   const open = raw.indexOf("<!--");
-  const start = open >= 0 ? open + 4 : 0;
-  const close = raw.indexOf("-->", start);
-  return raw.slice(start, close >= 0 ? close : raw.length);
+  let content = open >= 0 ? raw.slice(open + 4) : raw;
+  // 块级注释节点可能覆盖「<!-- a --> 尾随文本」或「<!-- a --> <!-- b -->」整段：
+  // 只在整段以 `-->` 收尾时剥掉最后一个闭合标记，中间内容原样保留——按第一个
+  // `-->` 截断会把尾随文本 / 第二条注释静默丢掉，用户从预览看不出块里还有内容。
+  const trimmedEnd = content.replace(/[ \t\r\n]+$/, "");
+  if (trimmedEnd.endsWith("-->")) {
+    const end = content.lastIndexOf("-->");
+    content = content.slice(0, end) + content.slice(end + 3);
+  }
+  return content;
 }
 
 function truncatePreview(line: string): string {
@@ -33,31 +40,44 @@ function truncatePreview(line: string): string {
 
 export function parseCommentPreview(raw: string): CommentPreviewParts {
   const normalized = stripCommentMarkers(raw).replace(/\r\n?/g, "\n");
-  const lines = normalized.split("\n");
-  while (lines.length > 0 && lines[0].trim() === "") lines.shift();
-  while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
+  const rawLines = normalized.split("\n");
+  // 空行只由 ASCII 空格与制表符组成（spec §3.1）：U+3000 全角空格与 NBSP 属于正文，
+  // 不得当作空行，也不能在预览里被折叠掉。
+  const isBlank = (line: string): boolean => /^[ \t]*$/.test(line);
+  // 索引裁剪而非 `shift()`：k 个前导空行时前者 O(n)、后者 O(k·n)。
+  let first = 0;
+  let last = rawLines.length;
+  while (first < last && isBlank(rawLines[first])) first += 1;
+  while (last > first && isBlank(rawLines[last - 1])) last -= 1;
+  const lines = rawLines.slice(first, last);
   // 首行紧贴 `<!--` 时的空白是分隔空白，不是缩进（`<!-- 注释 -->`）。
   if (!normalized.startsWith("\n") && lines.length > 0) {
-    lines[0] = lines[0].trimStart();
+    lines[0] = lines[0].replace(/^[ \t]+/, "");
   }
-  const indents = lines
-    .filter((line) => line.trim() !== "")
-    .map((line) => /^[\t ]*/.exec(line)?.[0].length ?? 0);
-  const common = indents.length > 0 ? Math.min(...indents) : 0;
+  // 逐行求最小缩进而不是 `Math.min(...indents)`：后者把每行摊成一个参数，
+  // 超长注释会触发 `RangeError: Maximum call stack size exceeded`。
+  let common = Number.POSITIVE_INFINITY;
+  for (const line of lines) {
+    if (isBlank(line)) continue;
+    const indent = /^[\t ]*/.exec(line)?.[0].length ?? 0;
+    if (indent < common) common = indent;
+  }
+  if (!Number.isFinite(common)) common = 0;
   const body = lines
     .map((line) => {
-      if (line.trim() === "") return "";
+      if (isBlank(line)) return "";
       const dedented = line.slice(Math.min(common, line.length));
       return dedented.replace(/[\t ]+$/, "");
     })
     .join("\n");
-  const firstLine = (body.split("\n").find((line) => line.trim() !== "") ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const firstLine = (body.split("\n").find((line) => !isBlank(line)) ?? "")
+    .replace(/[ \t]+/g, " ")
+    // 只裁 ASCII 空白：String#trim() 会把 U+3000 / NBSP 也裁掉，与 spec §3.1 冲突。
+    .replace(/^[ \t]+|[ \t]+$/g, "");
   return { body, preview: truncatePreview(firstLine) };
 }
 
-export interface CommentNodeOptions {
+interface CommentNodeOptions {
   /** 进入源码编辑的动作；不传表示当前上下文不可编辑（如脚注页边注）。 */
   onEdit?: () => void;
 }
@@ -79,10 +99,11 @@ export function createCommentNode(
   badge.type = "button";
   badge.className = "cm-ink-comment-badge";
   badge.setAttribute("aria-expanded", "false");
-  badge.setAttribute(
-    "aria-label",
-    preview ? `HTML 注释：${preview}，展开预览` : "HTML 注释，展开预览",
-  );
+  const badgeLabel = (expanded: boolean): string =>
+    preview
+      ? `HTML 注释：${preview}，${expanded ? "收起预览" : "展开预览"}`
+      : `HTML 注释，${expanded ? "收起预览" : "展开预览"}`;
+  badge.setAttribute("aria-label", badgeLabel(false));
   badge.title = "HTML 注释：不进入正文，导出不含。点击展开预览";
 
   const label = document.createElement("span");
@@ -126,6 +147,8 @@ export function createCommentNode(
   const setExpanded = (expanded: boolean): void => {
     root.setAttribute("data-comment-expanded", expanded ? "true" : "false");
     badge.setAttribute("aria-expanded", expanded ? "true" : "false");
+    // 无障碍名称随展开态同步，避免「已展开」却仍播报「展开预览」的自相矛盾。
+    badge.setAttribute("aria-label", badgeLabel(expanded));
     badge.title = expanded
       ? "HTML 注释：不进入正文，导出不含。点击收起预览"
       : "HTML 注释：不进入正文，导出不含。点击展开预览";

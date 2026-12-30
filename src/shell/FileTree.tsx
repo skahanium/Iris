@@ -156,6 +156,12 @@ function messageOf(error: unknown): string {
 const VIEW_SECTION_MIN = 80;
 const VIEW_SECTION_DEFAULT = 160;
 const VIEW_SECTION_MAX_FALLBACK = 480;
+/**
+ * 偏好值的存储上限，只是防御性夹取（防止坏值 / 手改 localStorage 变成 NaN/1e9）。
+ * 不能拿「侧栏 50%」的运行时上限（VIEW_SECTION_MAX_FALLBACK=480）当读取夹取：
+ * 高侧栏下用户拖到 650 会被读成 480 并在 200ms 后的去抖写回里永久覆盖原偏好。
+ */
+const VIEW_SECTION_LOAD_MAX = 4000;
 /** 偏好键与应用级 `iris.*` 命名空间（与侧栏宽度同源，决策 3）。 */
 const VIEW_SECTION_HEIGHT_PREF = "viewSectionHeight";
 const VIEW_SECTION_COLLAPSED_PREF = "viewSectionCollapsed";
@@ -222,7 +228,7 @@ function FileTreeImpl({
       VIEW_SECTION_HEIGHT_PREF,
       VIEW_SECTION_DEFAULT,
       VIEW_SECTION_MIN,
-      VIEW_SECTION_MAX_FALLBACK,
+      VIEW_SECTION_LOAD_MAX,
     ),
   );
   /** 视图分区折叠态：折叠后只剩标题行（列表 / 空态 / 新建入口 / 拖拽条都不渲染）。 */
@@ -256,6 +262,15 @@ function FileTreeImpl({
     }, 200);
     return () => clearTimeout(timer);
   }, [viewHeight]);
+  // 卸载时补齐尚未落盘的最后一次高度（200ms 内切换库 / 卸载组件也不丢偏好）。
+  const viewHeightRef = useRef(viewHeight);
+  viewHeightRef.current = viewHeight;
+  useEffect(
+    () => () => {
+      saveNumberPref(VIEW_SECTION_HEIGHT_PREF, viewHeightRef.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     saveBoolPref(VIEW_SECTION_COLLAPSED_PREF, viewCollapsed);
@@ -1208,7 +1223,9 @@ function FileTreeImpl({
               <ul
                 className={styles.dbList}
                 data-db-list
-                style={{ maxHeight: viewListHeight }}
+                // 用固定高度而非 maxHeight：视图少（1–2 条）时 maxHeight 拖拽没有任何
+                // 可见反馈，拖拽条会表现成死控件；固定高度让拖拽始终改变分区高度。
+                style={{ height: viewListHeight }}
               >
                 {views.map((view) => (
                   <li key={view.path}>

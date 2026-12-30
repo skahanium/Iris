@@ -1913,6 +1913,66 @@ describe("App 导航守卫与关窗", () => {
     expect(screen.getByTestId("parse-errors").getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("专注模式下「查看解析错误」仍可用：点击退出专注并打开浮层（spec §2.6 无专注例外）", async () => {
+    const viewText =
+      '---\ntype: view\nname: 文献库\nlayout: table\n---\n# 文献库\n\n```iris\nwhere: type = "source"\ncolumns: [title]\n```\n';
+    h.fileList.mockResolvedValue({
+      entries: [{ rel_path: "文献库.md", kind: "md", size: 10 }],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "文献库.md"
+        ? {
+            rel_path: "文献库.md",
+            text: viewText,
+            hash: "hv",
+            mtime_ms: 0,
+            original_line_ending: "lf",
+          }
+        : { ...docContent, rel_path: path },
+    );
+    h.viewsList.mockResolvedValue([
+      { path: "文献库.md", name: "文献库", layout: "table" },
+    ]);
+    h.viewQuery.mockResolvedValue({
+      name: "文献库",
+      layout: "table",
+      group: null,
+      folder: "library/",
+      row_type: "source",
+      columns: ["title"],
+      rows: [{ path: "lit-000.md", fields: { title: "注意力机制" } }],
+      errors: [],
+      warnings: [],
+      truncated: false,
+      excluded_parse_errors: 2,
+    });
+    h.viewNoteModel.mockImplementation(async () =>
+      noteModelOf((await h.readDoc("文献库.md")).text),
+    );
+    h.indexErrors.mockResolvedValue([
+      { path: "坏一.md", message: "frontmatter 无法解析" },
+      { path: "坏二.md", message: "frontmatter 无法解析" },
+    ]);
+
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    fireEvent.click(await screen.findByTitle("文献库（table）"));
+    await screen.findByText("2 篇笔记因解析失败未入集");
+
+    // 进入专注模式：状态栏不再渲染。
+    fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+    await screen.findByTestId("palette-backdrop");
+    fireEvent.click(document.querySelector('[data-command-id="editor.focusMode"]')!);
+    await waitFor(() => expect(screen.queryByTestId("parse-errors")).toBeNull());
+
+    // 入口仍在，点击后退出专注模式（状态栏回来）并展开解析错误列表。
+    fireEvent.click(screen.getByRole("button", { name: "查看解析错误" }));
+    expect(await screen.findByText("坏一.md")).toBeTruthy();
+    expect(screen.getByTestId("parse-errors").getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("关闭脏标签在保存失败时阻止关闭", async () => {
     const coordinator = await mountWithDoc();
     coordinator.dirty = true;

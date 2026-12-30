@@ -86,6 +86,8 @@ describe("表格组件：渲染与双态", () => {
     view.contentDOM.querySelector<HTMLButtonElement>(".cm-ink-comment-edit")!.click();
     expect(view.contentDOM.querySelector(".cm-table")).toBeNull();
     expect(view.contentDOM.textContent ?? "").toContain("<!-- 单元格注释 -->");
+    expect(document.activeElement).toBe(view.contentDOM);
+    expect(view.hasFocus).toBe(true);
     const block = blockOf(view);
     const head = view.state.selection.main.head;
     expect(head).toBeGreaterThanOrEqual(block.from);

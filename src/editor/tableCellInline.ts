@@ -183,8 +183,18 @@ function walk(
       const src = text.slice(child.from, child.to);
       const parts = linkParts(src);
       const el = span("cm-ink-cell-link");
-      el.textContent = parts ? parts.label : src;
-      if (parts) el.title = parts.target;
+      if (parts) {
+        el.title = parts.target;
+        // 链接 label 内的注释同样按「不进入正文呈现」折叠为徽记；此前直接写
+        // textContent 会把 `<!-- ... -->` 原样显示，与正文/单元格其余注释口径不一致。
+        if (parts.label.includes("<!--")) {
+          el.appendChild(renderCellInline(parts.label, options));
+        } else {
+          el.textContent = parts.label;
+        }
+      } else {
+        el.textContent = src;
+      }
       out.appendChild(el);
       pos = child.to;
       continue;

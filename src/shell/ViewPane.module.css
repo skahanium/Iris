@@ -49,6 +49,14 @@
   display: none;
 }
 
+/* `<summary>` 不在全局 :where(button, input, select, textarea, [tabindex]) 焦点环里，
+   单独补上同一套 2px --focus-color（spec §3.5 焦点环统一）。 */
+.querySummary:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset-inset);
+  border-radius: var(--r-1);
+}
+
 /*
  * 结构化短标签（v0.15.2 步骤 08）：布局 / 分组 / 筛选 / 排序 / 列 / 上限。
  * 取代此前把整段 DSL 原文挤成一行等宽小字；原文仍在展开区的 querySource。

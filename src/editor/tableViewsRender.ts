@@ -114,6 +114,8 @@ class TableBlockWidget extends WidgetType {
     const base = this.ctx.block.from + this.ctx.bom;
     const pos = a.from !== undefined ? base + a.from : base;
     view.dispatch({ selection: { anchor: pos }, effects: setTableUi.of(null) });
+    // 点「编辑」后 widget 被移除、焦点落回 body；不显式聚焦则用户直接打字不生效。
+    view.focus();
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -143,7 +145,10 @@ class TableBlockWidget extends WidgetType {
         // 块级构造与公式按原文显示并给显式提示（spec §2.7.1）。
         td.appendChild(
           renderCellInline(a.text, {
-            onCommentEdit: () => this.enterCellSource(view, g, r, c),
+            // 只读态不给「编辑」入口（避免死控件）；readOnly 切换由 tablesField 重建。
+            onCommentEdit: view.state.readOnly
+              ? undefined
+              : () => this.enterCellSource(view, g, r, c),
           }),
         );
         td.setAttribute("role", a.header ? "columnheader" : "gridcell");
@@ -507,7 +512,9 @@ export const tablesField = StateField.define<TablesResult>({
     const uiTouched = tr.effects.some((e) => e.is(setTableUi));
     const facetTouched =
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
-      tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
+      tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw) ||
+      // 只读态切换重建表格：注释「编辑」入口的可用性随之更新。
+      tr.startState.readOnly !== tr.state.readOnly;
     if (uiTouched || facetTouched || !tr.startState.selection.eq(tr.state.selection)) {
       return buildTables(tr.state, { raw: value.raw, parsed: value.parsed });
     }

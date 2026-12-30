@@ -1,7 +1,7 @@
 // 通用拖拽分隔条：左栏、右栏、文件树上下格共用。
 // 指针拖动 + 键盘调整 + aria-valuenow，避免三套重复实现。
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { HTMLAttributes, KeyboardEvent, PointerEvent } from "react";
 import styles from "./Resizer.module.css";
 
@@ -35,12 +35,22 @@ export function Resizer({
   ...rest
 }: ResizerProps) {
   const drag = useRef<{ start: number; value: number } | null>(null);
+  /** 当前拖拽的清理函数：组件在拖拽中卸载（切库、折叠分区）时必须收尾。 */
+  const cleanupRef = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      cleanupRef.current?.();
+    },
+    [],
+  );
   const clamp = (next: number) => Math.min(Math.max(next, min), max);
   /** 把「指针位移」换成「值变化」，按分隔条相对被调元素的位置决定方向。 */
   const apply = (delta: number) => onChange(clamp(value + (invert ? -delta : delta)));
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
+    const target = event.currentTarget;
+    cleanupRef.current?.();
     drag.current = {
       start: orientation === "vertical" ? event.clientX : event.clientY,
       value,
@@ -55,14 +65,37 @@ export function Resizer({
       const delta = current - state.start;
       onChange(clamp(state.value + (invert ? -delta : delta)));
     };
-    const up = () => {
+    let done = false;
+    const cleanup = () => {
+      if (done) return;
+      done = true;
       drag.current = null;
       delete document.documentElement.dataset.resizing;
       window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+      window.removeEventListener("blur", cleanup);
+      target.removeEventListener("lostpointercapture", cleanup);
+      try {
+        target.releasePointerCapture(event.pointerId);
+      } catch {
+        // 指针已释放 / 元素已卸载：无需处理。
+      }
+      cleanupRef.current = null;
     };
+    cleanupRef.current = cleanup;
+    // 指针捕获 + cancel / 失焦 / 丢失捕获兜底：此前只挂 pointerup，窗口外释放或
+    // 触摸取消会残留监听器与 `data-resizing`，后续移动继续改高度且全局过渡被禁用。
+    try {
+      target.setPointerCapture(event.pointerId);
+    } catch {
+      // 合成事件等场景不支持捕获：仍靠 window 监听。
+    }
+    target.addEventListener("lostpointercapture", cleanup);
     window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
+    window.addEventListener("blur", cleanup);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

@@ -48,14 +48,21 @@ class CommentBadge extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const node = createCommentNode(this.raw, {
-      onEdit: () => {
-        const pos = view.posAtDOM(node);
-        const item = pickComment(view.state, pos);
-        if (!item) return;
-        view.dispatch({
-          selection: { anchor: Math.min(item.from + 1, item.to - 1) },
-        });
-      },
+      // 只读态（冲突 / 文件缺失 / 属性写入 / navLock）不给「编辑」入口：点了也不能输入，
+      // 是死控件。状态由 StateField 观察 readOnly 变化后重建（见 update）。
+      onEdit: view.state.readOnly
+        ? undefined
+        : () => {
+            const pos = view.posAtDOM(node);
+            const item = pickComment(view.state, pos);
+            if (!item) return;
+            view.dispatch({
+              selection: { anchor: Math.min(item.from + 1, item.to - 1) },
+            });
+            // 徽记 button 被事务移除后焦点会掉到 body：不显式聚焦，用户点完「编辑」
+            // 直接打字或 Cmd+Z 都不生效。键盘激活同理需要显式聚焦。
+            view.focus();
+          },
     });
     return node;
   }
@@ -180,10 +187,13 @@ const htmlField = StateField.define<HtmlState>({
     const modeToggled =
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
+    // 只读态切换影响「编辑」入口是否可用（死控件规避），同样需要重建 widget。
+    const readOnlyToggled = tr.startState.readOnly !== tr.state.readOnly;
     // 模型随 docChanged 同步重建（无后台 parse 完成事件）；模型身份变化也重扫。
     if (
       tr.docChanged ||
       modeToggled ||
+      readOnlyToggled ||
       tr.startState.field(editorModelField, false) !== tr.state.field(editorModelField, false)
     ) {
       return build(tr.state, collect(editorModelOf(tr.state)));

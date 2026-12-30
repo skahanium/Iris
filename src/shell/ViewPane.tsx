@@ -60,6 +60,8 @@ export interface ViewPaneProps {
    * 缺省时提示条只给计数、不给入口——清单不可用时不能摆一个点了没反应的死控件。
    */
   onShowParseErrors?: () => void;
+  /** 解析错误浮层的当前开合态（与状态栏同一份），用于视图入口按钮的 aria-expanded。 */
+  parseErrorsOpen?: boolean;
   onMarker?: (step: string, data?: unknown) => void;
 }
 
@@ -191,7 +193,9 @@ function presentError(
   error: string,
   note: ViewNoteModel | null,
 ): ErrorPresentation {
-  const explicit = /^第\s*(\d+)\s*行\s*/.exec(error);
+  // 内核文案有两种：`第 N 行 查询…`（空格）与 `第 N 行：…`（全角冒号，如重复子句）。
+  // 冒号属于位置分隔，不进正文，否则界面会渲染成「第 N 行 ：…」。
+  const explicit = /^第\s*(\d+)\s*行\s*[：:]?\s*/.exec(error);
   if (explicit) {
     return {
       badge: `第 ${explicit[1]} 行`,
@@ -232,6 +236,7 @@ export function ViewPane({
   onAddRow,
   docPaths,
   onShowParseErrors,
+  parseErrorsOpen = false,
   onMarker,
 }: ViewPaneProps) {
   const [result, setResult] = useState<ViewQueryResult | null>(null);
@@ -449,11 +454,24 @@ export function ViewPane({
     if (limit && /^\d+$/.test(limit)) {
       tags.push({ key: "limit", label: "上限", value: `${limit} 行` });
     }
-    if (tags.length === 0) {
+    // layout 标签恒存在，不能用 `tags.length === 0` 判空查询（那条回退永远不可达）。
+    // 空 `iris` 块（spec §2.6 合法）没有任何子句时补一个「（空查询）」标签。
+    const hasClause =
+      Boolean(where) ||
+      Boolean(note?.sort.length) ||
+      columns.length > 0 ||
+      Boolean(limit) ||
+      Boolean(result?.group);
+    if (!hasClause) {
       tags.push({ key: "empty", value: "（空查询）" });
     }
     return tags;
   }, [result, note, columns, labelOf]);
+  /** 截断是否可能由显式 `limit` 引起（无 limit 时 truncated 只可能来自服务端 5000 行上限）。 */
+  const hasLimitClause = useMemo(
+    () => displayClauses(note?.iris?.query ?? "").has("limit"),
+    [note],
+  );
 
   const displaySort = useMemo(() => {
     const map = new Map<string, "asc" | "desc">();
@@ -920,7 +938,9 @@ export function ViewPane({
         <div className={styles.notice} role="status" data-view-truncated>
           <span className={styles.noticeLabel}>已截断</span>
           <span className={styles.noticeText}>
-            当前结果被截断，只显示了一部分行；可调大查询的 limit 或缩小筛选范围后查看其余结果。
+            {hasLimitClause
+              ? "当前结果被截断，只显示了一部分行；可调大查询的 limit 或缩小筛选范围后查看其余结果。"
+              : "当前结果已达到 5000 行服务端上限，只显示了一部分行；请缩小筛选范围后查看其余结果。"}
           </span>
         </div>
       )}
@@ -936,6 +956,8 @@ export function ViewPane({
               type="button"
               className={styles.excludedButton}
               onClick={onShowParseErrors}
+              aria-expanded={parseErrorsOpen}
+              aria-controls="parse-error-list"
               data-view-excluded-open
             >
               查看解析错误
