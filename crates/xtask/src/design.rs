@@ -556,6 +556,10 @@ const HOVER_PAPER_OK: &[(&str, &str)] = &[
     ("src/shell/PropertiesPanel.module.css", ".addItem:hover"),
     ("src/shell/ExportDialog.module.css", ".formatChip:hover"),
     ("src/shell/ViewPane.module.css", ".sourceButton:hover"),
+    // v0.15.2 步骤 08：错误条 / 空态里的「编辑源码」「重试」按钮在纸面上，悬停走 --hover。
+    ("src/shell/ViewPane.module.css", ".retry:hover"),
+    ("src/shell/ViewPane.module.css", ".errorAction:hover"),
+    ("src/shell/ViewPane.module.css", ".emptyAction:hover"),
     ("src/shell/ViewPane.module.css", ".row:hover td"),
     ("src/shell/BoardPane.module.css", ".card:hover"),
     ("src/shell/BoardPane.module.css", ".card:focus-visible"),

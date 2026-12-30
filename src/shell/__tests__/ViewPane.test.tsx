@@ -348,6 +348,141 @@ describe("ViewPane", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  // v0.15.2 步骤 08：摘要 / 错误 / 警告 / 截断 / 空态的可读呈现。
+  it("查询摘要渲染结构化短标签，原文保留在展开源码中", async () => {
+    renderPane();
+    await screen.findByRole("table");
+    const details = screen.getByTestId("view-query-details");
+    const summary = details.querySelector("summary")!;
+    // 标签：布局 / 筛选 / 排序 / 列（字段名经注册表 label 投影）
+    expect(
+      summary.querySelector('[data-query-tag="layout"]')!.textContent,
+    ).toBe("表格");
+    const where = summary.querySelector('[data-query-tag="where"]')!;
+    expect(where.textContent).toContain("筛选");
+    expect(where.textContent).toContain("rating >= 4");
+    const sort = summary.querySelector('[data-query-tag="sort"]')!;
+    expect(sort.textContent).toContain("排序");
+    expect(sort.textContent).toContain("评分 ↓");
+    expect(sort.textContent).toContain("标题 ↑");
+    const columns = summary.querySelector('[data-query-tag="columns"]')!;
+    expect(columns.textContent).toContain("列");
+    expect(columns.textContent).toContain("标题、评分、状态、tags");
+    // 摘要本身不再是原始 DSL 单行
+    expect(summary.textContent).not.toContain("where:");
+    expect(summary.textContent).not.toContain("sort:");
+    expect(summary.textContent).not.toContain("columns: [");
+    // 展开区仍完整保留原文
+    const source = details.querySelector("pre")!;
+    expect(source.textContent).toContain('where: type = "source" and rating >= 4');
+    expect(source.textContent).toContain(
+      "columns: [title, rating, status, tags]",
+    );
+    expect(summary.textContent).toContain("展开原文");
+    fireEvent.click(summary);
+    await waitFor(() =>
+      expect(details.hasAttribute("open")).toBe(true),
+    );
+    expect(details.querySelector("summary")!.textContent).toContain("收起原文");
+  });
+
+  it("查询错误按行号拆成徽标并给出「编辑源码」入口", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({
+        rows: [],
+        errors: [
+          "第 1 行 where：缺少右操作数",
+          "看板视图缺少 group 子句",
+          "frontmatter 无法解析",
+        ],
+      }),
+    );
+    const onEditSource = vi.fn();
+    renderPane({ onEditSource });
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => {
+      const items = [...alert.querySelectorAll("[data-error-badge]")];
+      expect(items.map((el) => el.getAttribute("data-error-badge"))).toEqual([
+        "第 1 行",
+        "第 8–12 行",
+        "frontmatter",
+      ]);
+    });
+    const items = [...alert.querySelectorAll("[data-error-badge]")];
+    expect(items[0].textContent).toContain("where：缺少右操作数");
+    // 原有文案不丢字（「第 N 行 …」仍可整句读到）
+    expect(alert.textContent).toContain("第 1 行 where：缺少右操作数");
+    expect(alert.textContent).toContain("看板视图缺少 group 子句");
+    expect(alert.textContent).toContain("frontmatter 无法解析");
+    const edit = within(alert).getByRole("button", { name: "编辑源码" });
+    fireEvent.click(edit);
+    expect(onEditSource).toHaveBeenCalledTimes(1);
+  });
+
+  it("警告提示条带「警告」标签与壳面容器，且不清行集", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({ warnings: ["未知布局 `diagram`，按 table 处理"] }),
+    );
+    renderPane();
+    await screen.findByRole("table");
+    const notice = document.querySelector<HTMLElement>("[data-view-warnings]")!;
+    expect(notice).toBeTruthy();
+    expect(notice.getAttribute("role")).toBe("status");
+    expect(within(notice).getByText("警告")).toBeTruthy();
+    expect(notice.textContent).toContain("未知布局");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("truncated=true 时给出可见的「已截断」提示条并说明可调 limit", async () => {
+    h.viewQuery.mockResolvedValue(result({ truncated: true }));
+    renderPane();
+    await screen.findByRole("table");
+    expect(screen.getByTestId("view-meta").textContent).toContain("已截断");
+    const notice = document.querySelector<HTMLElement>("[data-view-truncated]")!;
+    expect(notice).toBeTruthy();
+    expect(within(notice).getByText("已截断")).toBeTruthy();
+    expect(notice.textContent).toContain("limit");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("0 行空态给出放宽条件的引导与「编辑源码」入口", async () => {
+    h.viewQuery.mockResolvedValue(result({ rows: [] }));
+    const onEditSource = vi.fn();
+    renderPane({ onEditSource });
+    const empty = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-view-empty]");
+      if (!el) throw new Error("空态尚未渲染");
+      return el;
+    });
+    expect(within(empty).getByText("没有符合条件的笔记")).toBeTruthy();
+    expect(empty.textContent).toContain("放宽筛选条件");
+    expect(screen.queryByRole("table")).toBeNull();
+    fireEvent.click(within(empty).getByRole("button", { name: "编辑源码" }));
+    expect(onEditSource).toHaveBeenCalledTimes(1);
+  });
+
+  it("警告 / 截断 / 解析失败提示条同区叠放，互不遮挡且表格照常", async () => {
+    h.viewQuery.mockResolvedValue(
+      result({
+        warnings: ["未知布局 `diagram`，按 table 处理"],
+        truncated: true,
+        excluded_parse_errors: 2,
+      }),
+    );
+    renderPane();
+    await screen.findByRole("table");
+    const warnings = document.querySelector("[data-view-warnings]");
+    const truncated = document.querySelector("[data-view-truncated]");
+    const excluded = document.querySelector("[data-view-excluded]");
+    expect(warnings && truncated && excluded).toBeTruthy();
+    const parent = warnings!.parentElement!;
+    expect(parent).toBe(truncated!.parentElement);
+    expect(parent).toBe(excluded!.parentElement);
+    const children = [...parent.children];
+    expect(children.indexOf(warnings!)).toBeLessThan(children.indexOf(truncated!));
+    expect(children.indexOf(truncated!)).toBeLessThan(children.indexOf(excluded!));
+  });
+
   it("查询摘要折叠态读写 .iris（默认折叠，展开后持久化）", async () => {
     h.viewStateGet.mockResolvedValue({
       version: 1,
