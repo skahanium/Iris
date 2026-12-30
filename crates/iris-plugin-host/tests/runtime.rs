@@ -1010,7 +1010,20 @@ fn event_flood_coalesces_per_name_and_mailbox_is_bounded() {
         "com.example.flood",
         r#"
 const seen = [];
-export function activate() { iris.on("index.progress", (e) => { seen.push(e); }); }
+let first = true;
+export function activate() {
+  iris.on("index.progress", (e) => {
+    // 首个回调忙等 400ms（< 1s 回调期限），让随后的洪泛确保在邮箱里合并；
+    // 不忙等时插件线程可能在 1000 次同步 emit_event 之间反复排空邮箱，
+    // 最后一次投递的 coalesced 可能为 0（测试对调度敏感）。
+    if (first) {
+      first = false;
+      const end = Date.now() + 400;
+      while (Date.now() < end) {}
+    }
+    seen.push(e);
+  });
+}
 export function invoke(method) {
   if (method === "seen") return seen;
   return null;
@@ -1020,8 +1033,14 @@ export function invoke(method) {
     );
     let h = host();
     h.activate(spec).unwrap();
+    // 先发一条进入首个回调的忙等窗口，再在窗口内洪泛：确定性验证合并。
+    h.emit_event(
+        "index.progress",
+        &json!({"done": 0, "total": 1000, "runId": "r"}),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(80));
     // 洪泛：同一事件 1000 次（入队不执行插件代码；插件线程只会在 EventPump 时处理）。
-    for i in 0..1000u64 {
+    for i in 1..1000u64 {
         h.emit_event(
             "index.progress",
             &json!({"done": i, "total": 1000, "runId": "r"}),
