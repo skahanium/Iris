@@ -117,7 +117,7 @@ review_when: 版本状态、发布门槛或里程碑范围变更时（§1.3 与 
 | v0.14.0 | M6-11（小版本：插件 API 首次冻结，spec 实质修订） | `branch-v0.14.0`（已合入，tag 保留） |
 | v0.15.0 | Markdown 语法与排版体系系统整治（小版本：spec 实质修订与新能力面，[ADR-0066](decisions.md)–[ADR-0068](decisions.md)） | `branch-v0.15.0`（已合入，tag 保留） |
 | v0.15.1 | 触控板弹性过滚根治（补丁：契约面不变，修「内层滚到边界后双指继续滑把整页连顶栏/状态栏一起拉出视口」） | `branch-v0.15.1`（已合入，tag 保留） |
-| v0.15.2 | 视图能力强化与 HTML 注释呈现改造（补丁：视图 / 注释呈现改进，含 spec 订正 v0.58–v0.62 与 `view_query` 新增只读字段 `excluded_parse_errors`） | `branch-v0.15.2`（进行中） |
+| v0.15.2 | 视图能力强化与 HTML 注释呈现改造（**维护者裁定维持补丁**：视图 / 注释呈现改进，含 spec 订正 v0.58–v0.62 与 `view_query` 新增只读字段 `excluded_parse_errors`，[ADR-0069](decisions.md)） | `branch-v0.15.2`（进行中） |
 
 ## 2. 发布标准
 
