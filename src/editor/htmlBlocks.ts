@@ -1,8 +1,9 @@
-// HTML 注释折叠与原生 HTML 标注（v0.7.0 S3；spec §3.1 v0.43 / §2.7.1）。
+// HTML 注释折叠与原生 HTML 标注（v0.7.0 S3；v0.15.2 步骤 09；spec §3.1 v0.61 / §2.7.1）。
 //
 // 契约：
-// - HTML 注释**不进入正文呈现**：折叠为一行可点按的「注释」徽记（不占正文排版），
-//   光标进入或源码模式 / `preserveRaw` 下展开原文；导出不含注释。
+// - HTML 注释**不进入正文呈现**：折叠为一行「注释 · 首行预览」徽记（超长截断，
+//   不占正文排版）；点击展开多行纯文本预览（不可编辑），预览内「编辑」入口进入
+//   源码编辑，再点收起；光标进入或源码模式 / `preserveRaw` 下展开原文；导出不含注释。
 // - 原生 HTML 块按原文显示并标注为「原生 HTML」：不渲染为 DOM、不执行、
 //   不套用正文排版类。
 // - 让位：dialect 识别为表格块的 HTML table 交由 tableViews，本层不碰。
@@ -26,30 +27,44 @@ import { sourceMode } from "./blockIds";
 import { preserveRaw } from "./linkDisplay";
 import { claimedRanges, makeClaimedBy } from "./markerHide";
 import { editorModelField, editorModelOf, type EditorModel } from "./editorModel";
+import { createCommentNode } from "./commentPreview";
 
-/** 折叠后的注释徽记：不占正文排版，点击 / Enter / 空格展开源码。 */
+/** 折叠后的注释徽记：显示「注释 · 首行预览」，点击展开预览，预览内「编辑」进源码。 */
 class CommentBadge extends WidgetType {
-  constructor(readonly block: boolean) {
+  constructor(
+    readonly raw: string,
+    readonly block: boolean,
+  ) {
     super();
   }
 
   eq(other: CommentBadge): boolean {
-    return other.block === this.block;
+    return other.block === this.block && other.raw === this.raw;
   }
 
   ignoreEvent(): boolean {
-    return false;
+    return true; // 点按 / 键盘自持处理（展开预览、进入源码）
   }
 
-  toDOM(): HTMLElement {
-    const span = document.createElement("span");
-    span.className = "cm-ink-comment-badge";
-    span.textContent = "注释";
-    span.title = "HTML 注释：不进入正文，导出不含。点击展开源码";
-    span.setAttribute("role", "button");
-    span.setAttribute("tabindex", "0");
-    span.setAttribute("aria-label", "HTML 注释，展开源码");
-    return span;
+  toDOM(view: EditorView): HTMLElement {
+    const node = createCommentNode(this.raw, {
+      // 只读态（冲突 / 文件缺失 / 属性写入 / navLock）不给「编辑」入口：点了也不能输入，
+      // 是死控件。状态由 StateField 观察 readOnly 变化后重建（见 update）。
+      onEdit: view.state.readOnly
+        ? undefined
+        : () => {
+            const pos = view.posAtDOM(node);
+            const item = pickComment(view.state, pos);
+            if (!item) return;
+            view.dispatch({
+              selection: { anchor: Math.min(item.from + 1, item.to - 1) },
+            });
+            // 徽记 button 被事务移除后焦点会掉到 body：不显式聚焦，用户点完「编辑」
+            // 直接打字或 Cmd+Z 都不生效。键盘激活同理需要显式聚焦。
+            view.focus();
+          },
+    });
+    return node;
   }
 }
 
@@ -138,7 +153,7 @@ function build(state: EditorState, items: Item[]): HtmlState {
     if (item.kind === "comment") {
       if (entered(state, item)) continue;
       const deco = Decoration.replace({
-        widget: new CommentBadge(item.block),
+        widget: new CommentBadge(doc.sliceString(item.from, item.to), item.block),
         block: item.block,
       });
       decos.push(deco.range(item.from, item.to));
@@ -172,10 +187,13 @@ const htmlField = StateField.define<HtmlState>({
     const modeToggled =
       tr.startState.facet(sourceMode) !== tr.state.facet(sourceMode) ||
       tr.startState.facet(preserveRaw) !== tr.state.facet(preserveRaw);
+    // 只读态切换影响「编辑」入口是否可用（死控件规避），同样需要重建 widget。
+    const readOnlyToggled = tr.startState.readOnly !== tr.state.readOnly;
     // 模型随 docChanged 同步重建（无后台 parse 完成事件）；模型身份变化也重扫。
     if (
       tr.docChanged ||
       modeToggled ||
+      readOnlyToggled ||
       tr.startState.field(editorModelField, false) !== tr.state.field(editorModelField, false)
     ) {
       return build(tr.state, collect(editorModelOf(tr.state)));
@@ -197,39 +215,6 @@ function pickComment(state: EditorState, pos: number): Item | undefined {
   return exact ?? items.find((i) => i.kind === "comment" && pos >= i.from && pos < i.to);
 }
 
-/** 点按徽记 / 聚焦后按 Enter 或空格 → 光标进入注释区间（否则键盘与鼠标都进不去源码）。 */
-const revealOnPointer = EditorView.domEventHandlers({
-  mousedown(event, view) {
-    const target = event.target;
-    if (!(target instanceof Element)) return false;
-    const host = target.closest(".cm-ink-comment-badge");
-    if (!host) return false;
-    const pos = view.posAtDOM(host);
-    const item = pickComment(view.state, pos);
-    if (!item) return false;
-    event.preventDefault();
-    view.dispatch({
-      selection: { anchor: Math.min(item.from + 1, item.to - 1) },
-    });
-    return true;
-  },
-  keydown(event, view) {
-    if (event.key !== "Enter" && event.key !== " ") return false;
-    const target = event.target;
-    if (!(target instanceof Element)) return false;
-    const host = target.closest(".cm-ink-comment-badge");
-    if (!host) return false;
-    const pos = view.posAtDOM(host);
-    const item = pickComment(view.state, pos);
-    if (!item) return false;
-    event.preventDefault();
-    view.dispatch({
-      selection: { anchor: Math.min(item.from + 1, item.to - 1) },
-    });
-    return true;
-  },
-});
-
 /** HTML 注释折叠 + 原生 HTML 标注扩展（DocEditor 装配）。 */
 export function htmlBlocksExtension(): Extension {
   return [
@@ -237,6 +222,5 @@ export function htmlBlocksExtension(): Extension {
     htmlField,
     EditorView.decorations.from(htmlField, (value) => value.decos),
     EditorView.atomicRanges.of((view) => view.state.field(htmlField).atomic),
-    revealOnPointer,
   ];
 }

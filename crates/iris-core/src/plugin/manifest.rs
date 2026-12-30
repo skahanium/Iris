@@ -690,15 +690,23 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn vault_with_plugin(id: &str, manifest: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "iris-manifest-{}-{}",
-            id,
+    /// 并行测试的临时目录唯一化：`id` + 纳秒在同一时刻可能撞车（多个测试都用
+    /// `com.example.alpha`），再加进程内自增序号，避免互相覆盖 / 提前删除。
+    static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    fn unique_temp(prefix: &str) -> std::path::PathBuf {
+        let seq = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "iris-manifest-{prefix}-{}-{seq}",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
-        ));
+        ))
+    }
+
+    fn vault_with_plugin(id: &str, manifest: &str) -> std::path::PathBuf {
+        let root = unique_temp(id);
         let dir = root.join(PLUGIN_DIR).join(id);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("entry.js"), "// noop\n").unwrap();
@@ -822,13 +830,7 @@ mod tests {
 
     #[test]
     fn missing_manifest_is_refused_not_ignored() {
-        let root = std::env::temp_dir().join(format!(
-            "iris-manifest-missing-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let root = unique_temp("missing");
         fs::create_dir_all(root.join(PLUGIN_DIR).join("com.example.alpha")).unwrap();
         let admission = admit_all(&root);
         assert!(admission.admitted.is_empty());
@@ -934,13 +936,7 @@ mod tests {
     #[test]
     fn symlinked_plugin_dir_is_not_discovered() {
         let root = vault_with_plugin("com.example.alpha", &minimal("com.example.alpha"));
-        let outside = std::env::temp_dir().join(format!(
-            "iris-manifest-outside-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let outside = unique_temp("outside");
         let real = root.join(PLUGIN_DIR).join("com.example.alpha");
         fs::rename(&real, &outside).unwrap();
         std::os::unix::fs::symlink(&outside, &real).unwrap();

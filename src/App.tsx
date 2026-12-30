@@ -341,6 +341,14 @@ export default function App() {
     refreshPluginAdmission();
   }, [vault, refreshPluginAdmission]);
   const [parseErrors, setParseErrors] = useState<{ path: string; message: string }[]>([]);
+  // 状态栏解析错误浮层的开关（v0.15.2 步骤 03）：视图顶部「查看解析错误」入口复用这一份浮层，
+  // 清单只有一份（index_errors），计数与列表同源。
+  const [parseErrorsOpen, setParseErrorsOpen] = useState(false);
+  // 清单清空或进入专注模式（状态栏卸载）时收起浮层，避免再次出现时自动弹出
+  // 一个用户没打开、且可能指向已卸载状态的浮层。
+  useEffect(() => {
+    if (parseErrors.length === 0 || focusMode) setParseErrorsOpen(false);
+  }, [parseErrors.length, focusMode]);
   const [exportOpen, setExportOpen] = useState<{
     doc: string;
     format: "docx" | "pdf";
@@ -3537,6 +3545,18 @@ export default function App() {
                     onCommitProperty={commitViewCell}
                     onAddRow={addViewRow}
                     docPaths={viewDocPaths}
+                    onShowParseErrors={
+                      // 清单为空时不给入口（点了没反应就是死控件）。专注模式下状态栏
+                      // 不渲染，点击入口先退出专注模式再打开浮层——spec §2.6「给出查看
+                      // 解析错误的入口」没有专注模式例外。
+                      parseErrors.length > 0
+                        ? () => {
+                            if (focusMode) setFocusMode(false);
+                            setParseErrorsOpen(true);
+                          }
+                        : undefined
+                    }
+                    parseErrorsOpen={parseErrorsOpen}
                     onMarker={(step, data) => {
                       if (testRef.current?.hook) void testMarker(step, data);
                     }}
@@ -3774,6 +3794,8 @@ export default function App() {
           vaultName={vault?.name ?? null}
           index={indexInfo}
           parseErrors={parseErrors}
+          errorsOpen={parseErrorsOpen}
+          onErrorsOpenChange={setParseErrorsOpen}
           saveState={saveStateText}
           onOpenSettings={() => void openSettings()}
           pluginSlots={pluginStatusSlots}

@@ -102,6 +102,50 @@ describe("StatusBar", () => {
     expect(screen.queryByTestId("parse-errors")).toBeNull();
   });
 
+  // v0.15.2 步骤 03：视图顶部「查看解析错误」入口复用本浮层 → 上层受控打开。
+  it("受控 errorsOpen 打开浮层，点击按钮回调上层", () => {
+    const onErrorsOpenChange = vi.fn();
+    render(
+      <StatusBar
+        version="0.1.0"
+        vaultName="v"
+        index={{ ...base, parse_errors: 1 }}
+        parseErrors={[{ path: "bad.md", message: "frontmatter 未闭合" }]}
+        saveState="未保存"
+        onOpenSettings={() => undefined}
+        errorsOpen
+        onErrorsOpenChange={onErrorsOpenChange}
+      />,
+    );
+    // 受控为开：列表直接可见（上层从视图入口打开）
+    screen.getByText("bad.md");
+    expect(screen.getByTestId("parse-errors").getAttribute("aria-expanded")).toBe("true");
+    // 点击切换交回上层（组件不自作主张）
+    fireEvent.click(screen.getByTestId("parse-errors"));
+    expect(onErrorsOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("受控 errorsOpen 为 false 时不因内部点击自行展开", () => {
+    const onErrorsOpenChange = vi.fn();
+    render(
+      <StatusBar
+        version="0.1.0"
+        vaultName="v"
+        index={{ ...base, parse_errors: 1 }}
+        parseErrors={[{ path: "bad.md", message: "frontmatter 未闭合" }]}
+        saveState="未保存"
+        onOpenSettings={() => undefined}
+        errorsOpen={false}
+        onErrorsOpenChange={onErrorsOpenChange}
+      />,
+    );
+    expect(screen.queryByText("bad.md")).toBeNull();
+    fireEvent.click(screen.getByTestId("parse-errors"));
+    expect(onErrorsOpenChange).toHaveBeenCalledWith(true);
+    // 受控值未变 → 仍不展开
+    expect(screen.queryByText("bad.md")).toBeNull();
+  });
+
   it("右侧显示保存状态", () => {
     render(
       <StatusBar

@@ -1,14 +1,14 @@
-// 表格单元格内联子集（v0.7.0 S5；v0.7.1 S7 收口；spec §2.7.1）。
+// 表格单元格内联子集（v0.7.0 S5；v0.7.1 S7 收口；spec §2.7.1 v0.61）。
 //
 // 此前单元格一律 `td.textContent = a.text`（纯文本）：单元格内的强调 / 行内代码 /
 // 删除线 / 链接既无呈现也无测试，表内公式则静默显示源码。
 
 import { describe, expect, it } from "vitest";
-import { renderCellInline } from "../tableCellInline";
+import { renderCellInline, type CellInlineOptions } from "../tableCellInline";
 
-function host(text: string): HTMLElement {
+function host(text: string, options?: CellInlineOptions): HTMLElement {
   const el = document.createElement("td");
-  el.appendChild(renderCellInline(text));
+  el.appendChild(renderCellInline(text, options));
   return el;
 }
 
@@ -95,11 +95,70 @@ describe("表格单元格内联子集", () => {
     expect(esc.textContent).toBe("\\$5 到 \\$10");
   });
 
-  it("单元格内注释折叠为徽记（不进入正文呈现）", () => {
+  it("单元格内注释折叠为「注释 · 首行预览」徽记（不进入正文呈现）", () => {
     const el = host("前文 <!-- 注释 --> 后文");
-    expect(el.textContent).not.toContain("注释 -->");
-    expect(el.querySelector(".cm-ink-comment-badge")?.textContent).toBe("注释");
+    expect(el.textContent).not.toContain("<!--");
+    expect(el.textContent).not.toContain("-->");
+    expect(el.querySelector(".cm-ink-comment-badge")?.textContent).toBe("注释 · 注释");
+    expect(el.querySelector(".cm-ink-comment-panel")?.hasAttribute("hidden")).toBe(true);
+    expect(el.querySelector(".cm-ink-comment-edit")).toBeNull();
     expect(el.textContent).toContain("前文");
     expect(el.textContent).toContain("后文");
+  });
+
+  it("单元格内注释与正文同口径：展开多行预览、再点收起", () => {
+    const el = host("<!-- 第一行\n第二行 -->");
+    const root = el.querySelector<HTMLElement>(".cm-ink-comment")!;
+    const badge = root.querySelector<HTMLButtonElement>(".cm-ink-comment-badge")!;
+    expect(badge.textContent).toBe("注释 · 第一行");
+    expect(el.textContent).not.toContain("第二行");
+    badge.click();
+    expect(root.getAttribute("data-comment-expanded")).toBe("true");
+    expect(badge.getAttribute("aria-expanded")).toBe("true");
+    expect(root.querySelector(".cm-ink-comment-panel")?.hasAttribute("hidden")).toBe(false);
+    expect(root.querySelector(".cm-ink-comment-body")?.textContent).toBe("第一行\n第二行");
+    badge.click();
+    expect(root.getAttribute("data-comment-expanded")).toBe("false");
+    expect(root.querySelector(".cm-ink-comment-panel")?.hasAttribute("hidden")).toBe(true);
+    expect(root.querySelector(".cm-ink-comment-body")).toBeNull();
+  });
+
+  it("单元格内注释预览的「编辑」入口调用宿主回调；无编辑上下文时禁用", () => {
+    let edits = 0;
+    const el = host("前文 <!-- 待编辑 --> 后文", {
+      onCommentEdit: () => {
+        edits += 1;
+      },
+    });
+    const root = el.querySelector<HTMLElement>(".cm-ink-comment")!;
+    root.querySelector<HTMLButtonElement>(".cm-ink-comment-badge")!.click();
+    const edit = root.querySelector<HTMLButtonElement>(".cm-ink-comment-edit")!;
+    expect(edit.disabled).toBe(false);
+    edit.click();
+    expect(edits).toBe(1);
+
+    const readonly = host("前文 <!-- 不可编辑 --> 后文");
+    readonly.querySelector<HTMLButtonElement>(".cm-ink-comment-badge")!.click();
+    const disabled = readonly.querySelector<HTMLButtonElement>(".cm-ink-comment-edit")!;
+    expect(disabled.disabled).toBe(true);
+    disabled.click();
+    expect(edits).toBe(1);
+  });
+
+  it("链接 label 内的注释同样折叠为徽记（不原样显示 <!-- -->）", () => {
+    let edits = 0;
+    const el = host("[前文 <!-- 链接注释 --> 后文](target.md)", {
+      onCommentEdit: () => {
+        edits += 1;
+      },
+    });
+    expect(el.textContent).not.toContain("<!--");
+    expect(el.querySelector(".cm-ink-comment-badge")?.textContent).toBe(
+      "注释 · 链接注释",
+    );
+    const root = el.querySelector<HTMLElement>(".cm-ink-comment")!;
+    root.querySelector<HTMLButtonElement>(".cm-ink-comment-badge")!.click();
+    root.querySelector<HTMLButtonElement>(".cm-ink-comment-edit")!.click();
+    expect(edits).toBe(1);
   });
 });

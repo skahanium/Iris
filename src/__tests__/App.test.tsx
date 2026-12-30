@@ -49,6 +49,7 @@ const h = vi.hoisted(() => {
   const searchFullText = vi.fn();
   const viewsList = vi.fn();
   const viewQuery = vi.fn();
+  const indexErrors = vi.fn();
   const viewNoteModel = vi.fn();
   const viewStateGet = vi.fn();
   const setViewState = vi.fn();
@@ -232,6 +233,7 @@ const h = vi.hoisted(() => {
     searchFullText,
     viewsList,
     viewQuery,
+    indexErrors,
     viewNoteModel,
     viewStateGet,
     setViewState,
@@ -326,7 +328,7 @@ vi.mock("../ipc/commands", () => ({
     blocks: 0,
     parse_errors: 0,
   }),
-  indexErrors: async () => [],
+  indexErrors: h.indexErrors,
   // M6-8G：围栏渲染器 / 状态栏插槽的准入快照与渲染调用（mock 需与真实模块同形）。
   pluginAdmission: h.pluginAdmission,
   pluginRender: async () => ({ kind: "text", value: "" }),
@@ -531,6 +533,8 @@ beforeEach(() => {
   h.viewsList.mockReset();
   h.viewsList.mockResolvedValue([]);
   h.viewQuery.mockReset();
+  h.indexErrors.mockReset();
+  h.indexErrors.mockResolvedValue([]);
   h.viewStateGet.mockReset();
   h.viewStateGet.mockResolvedValue({ version: 1, views: {} });
   h.setViewState.mockReset();
@@ -1794,6 +1798,179 @@ describe("App 导航守卫与关窗", () => {
     await waitFor(() =>
       expect(h.readDoc).toHaveBeenCalledWith("lit-000.md"),
     );
+  });
+
+  it("行笔记外部修改（doc.changed）后视图行集重查（v0.15.2 步骤 02 / debt A83）", async () => {
+    const viewText =
+      '---\ntype: view\nname: 文献库\nlayout: table\n---\n# 文献库\n\n```iris\nwhere: type = "source"\nsort: rating desc\ncolumns: [title, rating]\n```\n\n评分 ≥4 的文献。\n';
+    h.fileList.mockResolvedValue({
+      entries: [{ rel_path: "文献库.md", kind: "md", size: 10 }],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "文献库.md"
+        ? {
+            rel_path: "文献库.md",
+            text: viewText,
+            hash: "hv",
+            mtime_ms: 0,
+            original_line_ending: "lf",
+          }
+        : { ...docContent, rel_path: path },
+    );
+    h.viewsList.mockResolvedValue([
+      { path: "文献库.md", name: "文献库", layout: "table" },
+    ]);
+    const queryResult = (withRow: boolean) => ({
+      name: "文献库",
+      layout: "table",
+      group: null,
+      columns: ["title", "rating"],
+      rows: withRow
+        ? [{ path: "lit-000.md", fields: { title: "注意力机制", rating: 5 } }]
+        : [],
+      errors: [],
+      warnings: [],
+      truncated: false,
+    });
+    h.viewQuery.mockResolvedValue(queryResult(true));
+    h.viewNoteModel.mockImplementation(async () =>
+      noteModelOf((await h.readDoc("文献库.md")).text),
+    );
+
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    fireEvent.click(await screen.findByTitle("文献库（table）"));
+    await waitFor(() => expect(h.viewQuery).toHaveBeenCalledWith("文献库.md"));
+    await screen.findByRole("table");
+
+    const before = h.viewQuery.mock.calls.length;
+    // 行笔记在应用外被修改 → 内核重索引并发 doc.changed → 外壳合并刷新 → 视图重查。
+    h.viewQuery.mockResolvedValue(queryResult(false));
+    await act(async () => {
+      await h.emit("doc.changed", { relPath: "lit-000.md", change: "modified" });
+    });
+    await waitFor(() => expect(h.viewQuery.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByTestId("view-meta").textContent).toContain("0 行"));
+  });
+
+  it("视图顶部提示解析失败未入集，入口打开状态栏解析错误浮层（v0.15.2 步骤 03 / debt C51）", async () => {
+    const viewText =
+      '---\ntype: view\nname: 文献库\nlayout: table\n---\n# 文献库\n\n```iris\nwhere: type = "source"\ncolumns: [title]\n```\n';
+    h.fileList.mockResolvedValue({
+      entries: [{ rel_path: "文献库.md", kind: "md", size: 10 }],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "文献库.md"
+        ? {
+            rel_path: "文献库.md",
+            text: viewText,
+            hash: "hv",
+            mtime_ms: 0,
+            original_line_ending: "lf",
+          }
+        : { ...docContent, rel_path: path },
+    );
+    h.viewsList.mockResolvedValue([
+      { path: "文献库.md", name: "文献库", layout: "table" },
+    ]);
+    h.viewQuery.mockResolvedValue({
+      name: "文献库",
+      layout: "table",
+      group: null,
+      folder: "library/",
+      row_type: "source",
+      columns: ["title"],
+      rows: [{ path: "lit-000.md", fields: { title: "注意力机制" } }],
+      errors: [],
+      warnings: [],
+      truncated: false,
+      excluded_parse_errors: 2,
+    });
+    h.viewNoteModel.mockImplementation(async () =>
+      noteModelOf((await h.readDoc("文献库.md")).text),
+    );
+    h.indexErrors.mockResolvedValue([
+      { path: "坏一.md", message: "frontmatter 无法解析" },
+      { path: "坏二.md", message: "frontmatter 无法解析" },
+    ]);
+
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    fireEvent.click(await screen.findByTitle("文献库（table）"));
+    await screen.findByRole("table");
+
+    // 计数来自 view_query（内核），清单来自 index_errors——两者同谓词同源。
+    const notice = await screen.findByText("2 篇笔记因解析失败未入集");
+    expect(notice).toBeTruthy();
+    // 入口复用状态栏浮层：点一下，状态栏解析错误列表展开。
+    expect(screen.queryByText("坏一.md")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "查看解析错误" }));
+    expect(await screen.findByText("坏一.md")).toBeTruthy();
+    expect(screen.getByTestId("parse-errors").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("专注模式下「查看解析错误」仍可用：点击退出专注并打开浮层（spec §2.6 无专注例外）", async () => {
+    const viewText =
+      '---\ntype: view\nname: 文献库\nlayout: table\n---\n# 文献库\n\n```iris\nwhere: type = "source"\ncolumns: [title]\n```\n';
+    h.fileList.mockResolvedValue({
+      entries: [{ rel_path: "文献库.md", kind: "md", size: 10 }],
+      warnings: [],
+    });
+    h.readDoc.mockImplementation(async (path: string) =>
+      path === "文献库.md"
+        ? {
+            rel_path: "文献库.md",
+            text: viewText,
+            hash: "hv",
+            mtime_ms: 0,
+            original_line_ending: "lf",
+          }
+        : { ...docContent, rel_path: path },
+    );
+    h.viewsList.mockResolvedValue([
+      { path: "文献库.md", name: "文献库", layout: "table" },
+    ]);
+    h.viewQuery.mockResolvedValue({
+      name: "文献库",
+      layout: "table",
+      group: null,
+      folder: "library/",
+      row_type: "source",
+      columns: ["title"],
+      rows: [{ path: "lit-000.md", fields: { title: "注意力机制" } }],
+      errors: [],
+      warnings: [],
+      truncated: false,
+      excluded_parse_errors: 2,
+    });
+    h.viewNoteModel.mockImplementation(async () =>
+      noteModelOf((await h.readDoc("文献库.md")).text),
+    );
+    h.indexErrors.mockResolvedValue([
+      { path: "坏一.md", message: "frontmatter 无法解析" },
+      { path: "坏二.md", message: "frontmatter 无法解析" },
+    ]);
+
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    fireEvent.click(await screen.findByTitle("文献库（table）"));
+    await screen.findByText("2 篇笔记因解析失败未入集");
+
+    // 进入专注模式：状态栏不再渲染。
+    fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+    await screen.findByTestId("palette-backdrop");
+    fireEvent.click(document.querySelector('[data-command-id="editor.focusMode"]')!);
+    await waitFor(() => expect(screen.queryByTestId("parse-errors")).toBeNull());
+
+    // 入口仍在，点击后退出专注模式（状态栏回来）并展开解析错误列表。
+    fireEvent.click(screen.getByRole("button", { name: "查看解析错误" }));
+    expect(await screen.findByText("坏一.md")).toBeTruthy();
+    expect(screen.getByTestId("parse-errors").getAttribute("aria-expanded")).toBe("true");
   });
 
   it("关闭脏标签在保存失败时阻止关闭", async () => {

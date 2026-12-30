@@ -515,10 +515,14 @@ const HOVER_SHELL_OK: &[(&str, &str)] = &[
     ("src/shell/FileTree.module.css", ".rowAction:hover"),
     ("src/shell/FileTree.module.css", ".dbItem:hover"),
     ("src/shell/FileTree.module.css", ".dbItem:focus-visible"),
-    (
-        "src/shell/FileTree.module.css",
-        ".dbCreate:hover:not(:disabled)",
-    ),
+    // v0.15.2 步骤 04：视图分区标题折叠开关与高度拖拽条与树同层（--shell 面）。
+    ("src/shell/FileTree.module.css", ".secToggle:hover"),
+    ("src/shell/FileTree.module.css", ".secToggle:focus-visible"),
+    ("src/shell/FileTree.module.css", ".dbResizer:hover"),
+    ("src/shell/FileTree.module.css", ".dbResizer:focus-visible"),
+    // v0.15.2 步骤 01 起「新建视图」入口不再禁用（无选中文件夹走落点选择），
+    // 选择器随之去掉 :not(:disabled)；仍在 --shell 面的侧栏内，hover 走 --hover。
+    ("src/shell/FileTree.module.css", ".dbCreate:hover"),
     (
         "src/shell/FileTree.module.css",
         ".treeScroll:focus-within .cursorFolder",
@@ -537,6 +541,13 @@ const HOVER_SHELL_OK: &[(&str, &str)] = &[
     ),
     ("src/shell/SettingsPanel.module.css", ".navItem:hover"),
     ("src/shell/PropertiesPanel.module.css", ".delete:hover"),
+    // v0.15.2 步骤 03：解析失败未入集提示条是纸面上的 --shell 面，按钮悬停在其上走 --hover。
+    ("src/shell/ViewPane.module.css", ".excludedButton:hover"),
+    // v0.15.2 步骤 07：看板列是壳层面（--shell），拖放目标悬停压暗走 --hover。
+    (
+        "src/shell/BoardPane.module.css",
+        ".column[data-over=\"true\"]",
+    ),
 ];
 const HOVER_PAPER_OK: &[(&str, &str)] = &[
     ("src/shell/CommandPalette.module.css", ".item:hover"),
@@ -545,6 +556,10 @@ const HOVER_PAPER_OK: &[(&str, &str)] = &[
     ("src/shell/PropertiesPanel.module.css", ".addItem:hover"),
     ("src/shell/ExportDialog.module.css", ".formatChip:hover"),
     ("src/shell/ViewPane.module.css", ".sourceButton:hover"),
+    // v0.15.2 步骤 08：错误条 / 空态里的「编辑源码」「重试」按钮在纸面上，悬停走 --hover。
+    ("src/shell/ViewPane.module.css", ".retry:hover"),
+    ("src/shell/ViewPane.module.css", ".errorAction:hover"),
+    ("src/shell/ViewPane.module.css", ".emptyAction:hover"),
     ("src/shell/ViewPane.module.css", ".row:hover td"),
     ("src/shell/BoardPane.module.css", ".card:hover"),
     ("src/shell/BoardPane.module.css", ".card:focus-visible"),
@@ -626,15 +641,15 @@ fn builtin_legacy() -> Vec<LegacyRow> {
             "src/shell/BoardPane.module.css".into(),
             ".column[data-over=\"true\"]".into(),
             "outline".into(),
-            "2px dashed var(--accent)".into(),
-            "拖放目标虚线环；v0.6.0 S6「不应统一」".into(),
+            "2px dashed var(--text-secondary)".into(),
+            "v0.15.2 步骤 07：拖放目标虚线环改中性色（朱砂唯一且克制，状态不用 --accent）；2px 是拖放可见性宽度，保留".into(),
         ),
         (
             "src/shell/BoardPane.module.css".into(),
             ".card[data-dragging=\"true\"]".into(),
             "outline".into(),
-            "2px dashed var(--accent)".into(),
-            "拖拽抬起虚线环；v0.6.0 S2/S6".into(),
+            "2px dashed var(--text-secondary)".into(),
+            "v0.15.2 步骤 07：拖拽抬起虚线环改中性色（状态不用 --accent）；2px 是拖拽可见性宽度，保留".into(),
         ),
         (
             "src/editor/DocEditor.tsx".into(),

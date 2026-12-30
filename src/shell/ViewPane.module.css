@@ -34,19 +34,93 @@
 }
 
 .querySummary {
-  display: block;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  list-style: none;
   color: var(--text-secondary);
-  font-family: var(--font-mono);
   font-size: var(--fs-12);
-  line-height: var(--lh-prose);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: var(--lh-ui);
   cursor: pointer;
 }
 
 .querySummary::-webkit-details-marker {
   display: none;
+}
+
+/* `<summary>` 不在全局 :where(button, input, select, textarea, [tabindex]) 焦点环里，
+   单独补上同一套 2px --focus-color（spec §3.5 焦点环统一）。 */
+.querySummary:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset-inset);
+  border-radius: var(--r-1);
+}
+
+/*
+ * 结构化短标签（v0.15.2 步骤 08）：布局 / 分组 / 筛选 / 排序 / 列 / 上限。
+ * 取代此前把整段 DSL 原文挤成一行等宽小字；原文仍在展开区的 querySource。
+ */
+.queryTags {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--sp-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.queryTag {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+  flex: 0 0 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* 长值（筛选表达式 / 排序 / 列清单）允许截断，短标签保持完整 */
+.queryTag[data-query-tag="where"],
+.queryTag[data-query-tag="sort"],
+.queryTag[data-query-tag="columns"] {
+  flex: 0 1 auto;
+}
+
+.queryTag + .queryTag::before {
+  content: "·";
+  margin-right: var(--sp-1);
+  color: var(--text-secondary);
+}
+
+.queryTagLabel {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.queryTagValue {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+
+.queryTag[data-query-tag="layout"] .queryTagValue {
+  font-weight: var(--fw-semibold);
+}
+
+.queryToggle {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.queryFallback {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  line-height: var(--lh-prose);
 }
 
 .querySource {
@@ -79,6 +153,14 @@
 .sourceButton:hover {
   color: var(--ink);
   background: var(--hover);
+}
+
+/* 新建行不可用时的可见原因（v0.15.2 步骤 01）：原因不再只藏在 hover title 里 */
+.rowHint {
+  flex-shrink: 0;
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .newRow {
@@ -118,7 +200,10 @@
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  font-size: var(--fs-12);
+  /* v0.15.2 步骤 06：视图表格与文档内表格同一字号基准（--fs-13 / --lh-ui），
+     12px 是元信息档，读数据行偏小。 */
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
   color: var(--ink);
 }
 
@@ -134,6 +219,10 @@
   background: var(--paper);
   text-align: left;
   font-weight: var(--fw-semibold);
+  /* 列头是「标签」不是数据：退到次要文字，仍 ≥4.5:1（--text-secondary 在 paper 7.52:1）。
+     此前列头与数据同为 --ink，表头行读起来像一行数据。 */
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
 }
 
 .headerCell:last-child {
@@ -145,6 +234,10 @@
   align-items: center;
   gap: var(--sp-1);
   max-width: calc(100% - 6px);
+  /* 命中区 ≥24×24px（spec §3.5）：列头高 32px；单字列名时内容宽度不足 24px，
+     用 min-width 兜底可点击宽度 */
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -153,6 +246,10 @@
   font-weight: var(--fw-semibold);
   text-align: left;
   cursor: pointer;
+}
+
+.sortButton:hover {
+  color: var(--ink);
 }
 
 .sortButton > span:first-child {
@@ -165,7 +262,9 @@
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  color: var(--accent);
+  /* 排序是「状态」不是「可跳转引用 / 当前块」：按 spec §3.5「色」，状态与选中
+     一律由面表达，不得用朱砂。箭头退回墨色，表头不再出现两处强调色。 */
+  color: var(--ink);
 }
 
 .resizer {
@@ -190,7 +289,8 @@
   left: 3px;
   width: 2px;
   border-radius: var(--r-pill);
-  background: var(--accent);
+  /* 拖拽手柄是控件装饰，不是可跳转引用 / 当前块：按 spec §3.5「色」不得消费朱砂 */
+  background: var(--text-secondary);
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease);
 }
@@ -222,14 +322,32 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .row td:last-child {
   border-right: none;
 }
 
+/* 行 hover：向纸面压暗半档（--hover，spec §3.5「色」）。列分隔线是半透明之外的
+   叠加，仍然可见。 */
 .row:hover td {
   background: var(--hover);
+}
+
+/*
+ * 编辑中的行（v0.15.2 步骤 06）：此前只有鼠标停在格子上才有底色，移开就丢了「我在
+ * 改哪一行」。用 --shell 面标出（纸面选中的语言，spec §3.5；与文档内表格的选中
+ * 单元格同一取值）。放在 hover 规则之后：编辑行 hover 时保持选中面，鼠标越界不丢状态；
+ * 反馈由正在编辑的控件焦点环承担。
+ */
+.row[data-editing="true"] td {
+  background: var(--shell);
+}
+
+/* 空值占位（—）：弱化到 --text-secondary，与真实数据区分；可读文本仍 ≥4.5:1 */
+.row td[data-empty="true"] {
+  color: var(--text-secondary);
 }
 
 /*
@@ -275,10 +393,52 @@
   font-size: var(--fs-12);
 }
 
+/* 0 行空态（v0.15.2 步骤 08）：标题 + 可操作引导，不再只有一句居中灰字 */
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--content-gutter);
+  text-align: center;
+}
+
+.emptyTitle {
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-ui);
+}
+
+.emptyHint {
+  max-width: 42ch;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+}
+
+.emptyAction {
+  min-height: 24px; /* 命中区 ≥24px（砚） */
+  padding: var(--sp-1) var(--sp-3);
+  border: var(--border-control);
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+
+.emptyAction:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
 .error {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: var(--sp-2);
   margin: var(--sp-2) var(--content-gutter) 0;
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--danger);
@@ -289,26 +449,133 @@
   line-height: var(--lh-ui);
 }
 
+.errorHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
 .errorTitle {
   font-weight: var(--fw-semibold);
 }
 
-.retry {
-  align-self: flex-start;
-  margin-top: var(--sp-1);
-  padding: var(--sp-1) var(--sp-2);
-  border: 1px solid var(--accent);
+.errorList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.errorItem {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.errorBadge {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.errorMessage {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.retry,
+.errorAction {
+  flex-shrink: 0;
+  min-height: 24px; /* 命中区 ≥24px（砚） */
+  padding: var(--sp-1) var(--sp-3);
+  border: var(--border-control);
   border-radius: var(--r-1);
   background: transparent;
-  color: var(--accent);
+  color: var(--ink);
   font-size: var(--fs-12);
   cursor: pointer;
 }
 
+.retry:hover {
+  background: var(--hover);
+}
+
+.errorAction:hover {
+  background: var(--hover);
+}
+
+/*
+ * 查询警告 / 截断提示（v0.15.2 步骤 08）：与步骤 03 的解析失败提示条同一区
+ * （--shell 面，无发丝线；纸↔壳 ≥1.2:1），按块叠放互不遮挡；语义色只用
+ * --warning 标标签，正文仍是可读的次要墨色（shell 上 5.92:1）。
+ */
 .notice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
   margin: var(--sp-2) var(--content-gutter) 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-1);
+  background: var(--shell);
   color: var(--text-secondary);
   font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+}
+
+.noticeLabel {
+  flex-shrink: 0;
+  color: var(--warning);
+  font-weight: var(--fw-semibold);
+}
+
+.noticeBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.noticeLine,
+.noticeText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * 解析失败未入集提示（v0.15.2 步骤 03 / debt C51）：行集静默少行必须在视图内可见。
+ * 面差表达层级（--shell 底，纸↔壳 ≥1.2:1）；不加发丝线——按 spec §3.5「结构」，
+ * 1px 发丝线只留给文档层与功能性控件边界。不是错误——笔记本身没坏，是它读不出属性。
+ */
+.excluded {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: var(--sp-2) var(--content-gutter) 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-1);
+  background: var(--shell);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+}
+
+.excludedButton {
+  flex-shrink: 0;
+  min-height: 24px; /* 命中区 ≥24px（砚） */
+  padding: var(--sp-1) var(--sp-3);
+  border: var(--border-control);
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+
+.excludedButton:hover {
+  color: var(--ink);
+  background: var(--hover);
 }
 
 .explanation {
@@ -326,12 +593,23 @@
     padding: var(--sp-2) var(--sp-4) 0;
   }
 
+  /*
+   * 窄屏工具栏横向空间紧张：摘要只留布局 / 分组 / 筛选（完整内容在
+   * 底部展开的原文里），避免多个标签被压成「排序…」这样没有值的碎块。
+   */
+  .queryTag[data-query-tag="sort"],
+  .queryTag[data-query-tag="columns"],
+  .queryTag[data-query-tag="limit"] {
+    display: none;
+  }
+
   .tableWrap {
     padding: var(--sp-2) var(--sp-4) var(--sp-3);
   }
 
   .error,
-  .notice {
+  .notice,
+  .excluded {
     margin-right: var(--sp-4);
     margin-left: var(--sp-4);
   }

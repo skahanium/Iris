@@ -1554,15 +1554,30 @@ impl Session {
         let yaml_folder = crate::properties::canonical_scalar_string(folder);
         let mut fm =
             format!("---\ntype: view\nname: {yaml_name}\nlayout: table\nfolder: {yaml_folder}\n");
-        let mut iris = String::from("columns: [title]\n");
+        // v0.15.2 步骤 05：模板给**可读示例查询**而不是 `columns: [title]` 空壳——
+        // `limit` 让新建即打开也不做全库量级的行集装配，`columns` 保持窄列（spec §2.6）。
+        // 排序用 `created desc`（虚字段，本地日期粒度，spec §2.6）：新建行日期更新时排在
+        // 旧笔记之前。同日并列由 `title asc` 决定；若同日已有超过 `limit` 且标题更靠前的
+        // 行，新建行仍可能落在 `limit` 之外——此时 view.addRow 如实返回 `visible=false`，
+        // 界面按既有契约提示并提供打开入口，不假装可见。
+        let mut iris = String::from("sort: created desc, title asc\ncolumns: [title]\nlimit: 20\n");
+        let mut guide = String::from("示例查询：按创建日期倒序（最近创建的在前），只列前 20 条。");
         if let Some(t) = row_type {
             let yaml_type = crate::properties::canonical_scalar_string(t);
             fm.push_str(&format!("row_type: {yaml_type}\n"));
             // where 与 row_type 保持一致：视图只看该类型，新行也落在该类型。
-            iris = format!("where: type = {yaml_type}\ncolumns: [title]\n");
+            iris = format!(
+                "where: type = {yaml_type}\nsort: created desc, title asc\ncolumns: [title]\nlimit: 20\n"
+            );
+            guide.push_str("「新建行」会按 `folder` 新建一篇该类型的笔记。");
         }
+        // 引导写在 `iris` 块**之后**：内核把它当视图说明（view_note_model 的 explanation），
+        // 界面在表格下方显示；块内保持唯一，磁盘形态不变。
+        guide.push_str(
+            "改 `where` / `sort` / `columns` / `limit` 后保存，视图立刻按新查询刷新；需要看板时加 `group` 并把 `layout` 改成 `board`。点工具条「编辑源码」即可修改这段查询。",
+        );
         fm.push_str("---\n\n```iris\n");
-        let content = format!("{fm}{iris}```\n");
+        let content = format!("{fm}{iris}```\n\n{guide}\n");
         self.create_doc_with_actor(folder, name, &content, actor)
     }
 
@@ -1952,11 +1967,14 @@ pub fn view_query_with(
     let (spec, mut errors, mut warnings) = crate::view::parse_view_note(&text);
     ensure_suspected_error(&mut errors, suspected);
     let narrowing = crate::view::derive_row_narrowing(&spec.query);
-    let rows = {
+    let (rows, excluded_parse_errors) = {
         let mut idx = index
             .lock()
             .map_err(|_| CoreError::Internal("索引锁损坏".into()))?;
-        idx.view_rows_for(&narrowing)?
+        let rows = idx.view_rows_for(&narrowing)?;
+        // 计数与行集装配取**同一把锁内的同一快照**：解析失败的笔记不入行集（spec §2.6），
+        // 界面顶部提示的条数必须与这一次查询看到的索引一致，不能是上一次刷新的残留。
+        (rows, idx.parse_error_count())
     };
     let (mut out_rows, mut truncated) = crate::view::eval_query(&spec.query, &rows);
     if !errors.is_empty() {
@@ -2029,6 +2047,7 @@ pub fn view_query_with(
         errors,
         warnings,
         truncated,
+        excluded_parse_errors,
     })
 }
 

@@ -55,6 +55,13 @@ export interface ViewPaneProps {
   onAddRow?: () => Promise<void>;
   /** note_ref 候选路径。 */
   docPaths?: string[];
+  /**
+   * 打开解析错误清单（v0.15.2 步骤 03 / debt C51）：复用状态栏浮层，不在视图里另造一份清单。
+   * 缺省时提示条只给计数、不给入口——清单不可用时不能摆一个点了没反应的死控件。
+   */
+  onShowParseErrors?: () => void;
+  /** 解析错误浮层的当前开合态（与状态栏同一份），用于视图入口按钮的 aria-expanded。 */
+  parseErrorsOpen?: boolean;
   onMarker?: (step: string, data?: unknown) => void;
 }
 
@@ -133,6 +140,87 @@ function formatCell(value: unknown): string {
   return String(value);
 }
 
+/**
+ * 空值（null / undefined / 空数组）：渲染为占位破折号并弱化。
+ * 「缺失 = 空」是视图查询的既有语义（spec §2.6），界面上它与真实值同色会让表格
+ * 读起来像「有内容」—— 06 步把占位退到 --text-secondary（可读文本仍 ≥4.5:1）。
+ */
+function isEmptyCell(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (Array.isArray(value)) return value.length === 0;
+  return false;
+}
+
+/**
+ * 查询摘要的展示用子句切分（v0.15.2 步骤 08）：只按首个冒号拆 `子句: 值` 行，
+ * 不做任何语义解析——查询语义与校验归内核（ADR-0043）；排序与列清单取内核
+ * 已结构化的 note.sort / result.columns。
+ */
+function displayClauses(query: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const raw of query.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    const idx = line.indexOf(":");
+    if (idx <= 0) continue;
+    const key = line.slice(0, idx).trim();
+    const value = line.slice(idx + 1).trim();
+    if (!key || !value || out.has(key)) continue;
+    out.set(key, value);
+  }
+  return out;
+}
+
+interface QuerySummaryTag {
+  key: string;
+  label?: string;
+  value: string;
+}
+
+interface ErrorPresentation {
+  badge: string | null;
+  message: string;
+}
+
+/**
+ * 错误文案拆分（v0.15.2 步骤 08）：
+ * - 语法错误的行号是视图笔记全文 1-based 绝对行号（spec §2.6），形如「第 N 行 …」；
+ *   拆成行号徽标 + 正文，界面更易扫读，文案本身不丢字。
+ * - 块级错误（如看板缺 group）没有行号，用 view_note_model 给出的 iris 块行区间作位置；
+ *   frontmatter / 缺块 / 多块错误给位置标签，不编造行号。
+ */
+function presentError(
+  error: string,
+  note: ViewNoteModel | null,
+): ErrorPresentation {
+  // 内核文案有两种：`第 N 行 查询…`（空格）与 `第 N 行：…`（全角冒号，如重复子句）。
+  // 冒号属于位置分隔，不进正文，否则界面会渲染成「第 N 行 ：…」。
+  const explicit = /^第\s*(\d+)\s*行\s*[：:]?\s*/.exec(error);
+  if (explicit) {
+    return {
+      badge: `第 ${explicit[1]} 行`,
+      message: error.slice(explicit[0].length),
+    };
+  }
+  if (error.includes("frontmatter")) {
+    return { badge: "frontmatter", message: error };
+  }
+  if (error.includes("iris 查询块")) {
+    return { badge: "查询块", message: error };
+  }
+  if (note?.iris) {
+    const { start_line, end_line } = note.iris;
+    return {
+      badge:
+        start_line === end_line
+          ? `第 ${start_line} 行`
+          : `第 ${start_line}–${end_line} 行`,
+      message: error,
+    };
+  }
+  return { badge: null, message: error };
+}
+
 function rectOf(el: Element | null) {
   if (!el) return null;
   const r = el.getBoundingClientRect();
@@ -147,6 +235,8 @@ export function ViewPane({
   onCommitProperty,
   onAddRow,
   docPaths,
+  onShowParseErrors,
+  parseErrorsOpen = false,
   onMarker,
 }: ViewPaneProps) {
   const [result, setResult] = useState<ViewQueryResult | null>(null);
@@ -326,16 +416,62 @@ export function ViewPane({
     return set;
   }, [columns, result]);
 
-  /** 一行摘要（与编辑器 `irisBlockDecor.irisSummary` 同口径）。 */
-  const querySummary = useMemo(() => {
-    const text = (note?.iris?.query ?? "")
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .join(" · ");
-    if (!text) return "（空查询）";
-    return text.length > 120 ? `${text.slice(0, 117)}…` : text;
-  }, [note]);
+  /**
+   * 查询摘要标签（v0.15.2 步骤 08）：结构化短标签替代原始 DSL 单行。
+   * 布局 / 分组 / 排序 / 列取内核字段；筛选与上限只做展示用的 `子句: 值` 切分，
+   * 原文仍在折叠区内的 querySource 完整保留。
+   */
+  const queryTags = useMemo<QuerySummaryTag[]>(() => {
+    const tags: QuerySummaryTag[] = [];
+    const layout = result?.layout ?? note?.layout;
+    if (layout) {
+      tags.push({ key: "layout", value: layout === "board" ? "看板" : "表格" });
+    }
+    if (layout === "board" && result?.group) {
+      tags.push({ key: "group", label: "分组", value: labelOf(result.group) });
+    }
+    const query = note?.iris?.query ?? "";
+    const clauses = displayClauses(query);
+    const where = clauses.get("where");
+    if (where) tags.push({ key: "where", label: "筛选", value: where });
+    if (note && note.sort.length > 0) {
+      tags.push({
+        key: "sort",
+        label: "排序",
+        value: note.sort
+          .map(([field, desc]) => `${labelOf(field)} ${desc ? "↓" : "↑"}`)
+          .join("、"),
+      });
+    }
+    if (columns.length > 0) {
+      tags.push({
+        key: "columns",
+        label: "列",
+        value: columns.map(labelOf).join("、"),
+      });
+    }
+    const limit = clauses.get("limit");
+    if (limit && /^\d+$/.test(limit)) {
+      tags.push({ key: "limit", label: "上限", value: `${limit} 行` });
+    }
+    // layout 标签恒存在，不能用 `tags.length === 0` 判空查询（那条回退永远不可达）。
+    // 空 `iris` 块（spec §2.6 合法）没有任何子句时补一个「（空查询）」标签。
+    const hasClause =
+      Boolean(where) ||
+      Boolean(note?.sort.length) ||
+      columns.length > 0 ||
+      Boolean(limit) ||
+      Boolean(result?.group);
+    if (!hasClause) {
+      tags.push({ key: "empty", value: "（空查询）" });
+    }
+    return tags;
+  }, [result, note, columns, labelOf]);
+  /** 截断是否可能由显式 `limit` 引起（无 limit 时 truncated 只可能来自服务端 5000 行上限）。 */
+  const hasLimitClause = useMemo(
+    () => displayClauses(note?.iris?.query ?? "").has("limit"),
+    [note],
+  );
 
   const displaySort = useMemo(() => {
     const map = new Map<string, "asc" | "desc">();
@@ -666,14 +802,42 @@ export function ViewPane({
             }}
             data-testid="view-query-details"
           >
-            <summary className={styles.querySummary} title={querySummary}>
-              {querySummary}
+            <summary
+              className={styles.querySummary}
+              title={queryCollapsed ? "展开查看查询原文" : "收起查询原文"}
+              data-query-summary
+            >
+              <span className={styles.queryTags} data-query-tags>
+                {queryTags.map((tag) => (
+                  <span
+                    key={tag.key}
+                    className={styles.queryTag}
+                    data-query-tag={tag.key}
+                    title={tag.label ? `${tag.label} ${tag.value}` : tag.value}
+                  >
+                    {tag.label && (
+                      <span className={styles.queryTagLabel}>{tag.label}</span>
+                    )}
+                    <span className={styles.queryTagValue}>{tag.value}</span>
+                  </span>
+                ))}
+              </span>
+              <span className={styles.queryToggle} data-query-toggle>
+                {queryCollapsed ? "展开原文" : "收起原文"}
+              </span>
             </summary>
             <pre className={styles.querySource}>{note.iris.query}</pre>
           </details>
         ) : (
-          <span className={styles.querySummary}>
+          <span className={styles.queryFallback}>
             {note?.errors.length ? "iris 查询块有误" : "缺少 iris 查询块"}
+          </span>
+        )}
+        {onAddRow && result && !canAddRow && (
+          <span className={styles.rowHint} data-view-row-hint>
+            {result.folder
+              ? "视图未声明行类型，无法新建行"
+              : "视图未声明 folder，无法新建行"}
           </span>
         )}
         {onEditSource && (
@@ -709,30 +873,96 @@ export function ViewPane({
       </div>
 
       {loadError && (
-        <div className={styles.error} role="alert">
-          <span>{loadError}</span>
-          <button
-            type="button"
-            className={styles.retry}
-            onClick={() => setRetry((n) => n + 1)}
-          >
-            重试
-          </button>
+        <div className={styles.error} role="alert" data-view-error="load">
+          <div className={styles.errorHead}>
+            <span className={styles.errorTitle}>视图加载失败</span>
+            <button
+              type="button"
+              className={styles.retry}
+              onClick={() => setRetry((n) => n + 1)}
+            >
+              重试
+            </button>
+          </div>
+          <div className={styles.errorMessage}>{loadError}</div>
         </div>
       )}
       {!loadError && queryErrors.length > 0 && (
-        <div className={styles.error} role="alert">
-          <div className={styles.errorTitle}>查询错误</div>
-          {queryErrors.map((error) => (
-            <div key={error}>{error}</div>
-          ))}
+        <div className={styles.error} role="alert" data-view-query-error>
+          <div className={styles.errorHead}>
+            <span className={styles.errorTitle}>查询错误</span>
+            {onEditSource && (
+              <button
+                type="button"
+                className={styles.errorAction}
+                onClick={onEditSource}
+                data-view-error-edit-source
+              >
+                编辑源码
+              </button>
+            )}
+          </div>
+          <div className={styles.errorList}>
+            {queryErrors.map((error) => {
+              const item = presentError(error, note);
+              return (
+                <div
+                  key={error}
+                  className={styles.errorItem}
+                  data-error-badge={item.badge ?? undefined}
+                >
+                  {item.badge && (
+                    <span className={styles.errorBadge}>{item.badge}</span>
+                  )}
+                  {item.badge ? " " : null}
+                  <span className={styles.errorMessage}>{item.message}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
       {!loadError && queryErrors.length === 0 && queryWarnings.length > 0 && (
-        <div className={styles.notice} role="status">
-          {queryWarnings.map((warning) => (
-            <div key={warning}>{warning}</div>
-          ))}
+        <div className={styles.notice} role="status" data-view-warnings>
+          <span className={styles.noticeLabel}>警告</span>
+          <div className={styles.noticeBody}>
+            {queryWarnings.map((warning) => (
+              <div key={warning} className={styles.noticeLine}>
+                {warning}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {!loadError && queryErrors.length === 0 && result?.truncated && (
+        <div className={styles.notice} role="status" data-view-truncated>
+          <span className={styles.noticeLabel}>已截断</span>
+          <span className={styles.noticeText}>
+            {hasLimitClause
+              ? "当前结果被截断，只显示了一部分行；可调大查询的 limit 或缩小筛选范围后查看其余结果。"
+              : "当前结果已达到 5000 行服务端上限，只显示了一部分行；请缩小筛选范围后查看其余结果。"}
+          </span>
+        </div>
+      )}
+      {!loadError && result && result.excluded_parse_errors > 0 && (
+        <div className={styles.excluded} role="status" data-view-excluded>
+          <span
+            title="这些笔记的 frontmatter 无法解析或文档读不出来，因此不进入任何视图；完整清单见状态栏「解析错误」"
+          >
+            {result.excluded_parse_errors} 篇笔记因解析失败未入集
+          </span>
+          {onShowParseErrors && (
+            <button
+              type="button"
+              className={styles.excludedButton}
+              onClick={onShowParseErrors}
+              aria-expanded={parseErrorsOpen}
+              aria-controls="parse-error-list"
+              data-view-excluded-open
+            >
+              查看解析错误
+            </button>
+          )}
         </div>
       )}
 
@@ -769,8 +999,23 @@ export function ViewPane({
         queryErrors.length === 0 &&
         result &&
         rows.length === 0 && (
-          <div className={styles.status} role="status">
-            没有符合条件的笔记
+          <div className={styles.empty} data-view-empty>
+            <div className={styles.emptyTitle} role="status">
+              没有符合条件的笔记
+            </div>
+            <div className={styles.emptyHint}>
+              试试放宽筛选条件，或检查查询中的字段名与取值是否匹配。
+            </div>
+            {onEditSource && (
+              <button
+                type="button"
+                className={styles.emptyAction}
+                onClick={onEditSource}
+                data-view-empty-edit-source
+              >
+                编辑源码
+              </button>
+            )}
           </div>
         )}
 
@@ -874,6 +1119,9 @@ export function ViewPane({
                   className={styles.row}
                   data-view-row={row.path}
                   data-error={row.error ? "true" : undefined}
+                  data-editing={
+                    editing?.path === row.path ? "true" : undefined
+                  }
                   tabIndex={0}
                   aria-label={`打开 ${formatCell(row.fields.title) === "—" ? row.path : formatCell(row.fields.title)}`}
                   onClick={(event) => {
@@ -918,6 +1166,11 @@ export function ViewPane({
                         key={field}
                         data-field={field}
                         data-editable={editable ? "true" : undefined}
+                        data-empty={
+                          isEmptyCell(row.fields[field]) && !isEditing
+                            ? "true"
+                            : undefined
+                        }
                         className={
                           numericColumns.has(field) ? styles.numeric : undefined
                         }

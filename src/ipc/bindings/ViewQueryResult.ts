@@ -17,4 +17,10 @@ row_type: string | null, columns: Array<string>, rows: Array<RowOut>, errors: Ar
 /**
  * 可降级说明（如未知 layout 回退 table）；非空**不**清行集（spec v0.29）。
  */
-warnings: Array<string>, truncated: boolean, };
+warnings: Array<string>, truncated: boolean, 
+/**
+ * 因解析失败而未入集的笔记数（`documents.parse_status = 'error'`；与 `index_errors`
+ * 同谓词、同源）。**全库口径**——解析失败的笔记没有属性，无法判定它本应属于哪个视图，
+ * 故不做视图内收窄。界面据此在视图顶部提示并给出查看解析错误的入口（spec §2.6）。
+ */
+excluded_parse_errors: number, };

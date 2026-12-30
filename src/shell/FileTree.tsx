@@ -31,8 +31,17 @@ import {
   SearchIcon,
   TableIcon,
 } from "./icons";
-import { loadTreePrefs, saveTreePrefs, type TreePrefs } from "./prefs";
+import {
+  loadBoolPref,
+  loadNumberPref,
+  loadTreePrefs,
+  saveBoolPref,
+  saveNumberPref,
+  saveTreePrefs,
+  type TreePrefs,
+} from "./prefs";
 import { Modal } from "./Modal";
+import { Resizer } from "./Resizer";
 import styles from "./FileTree.module.css";
 
 /**
@@ -139,6 +148,24 @@ function messageOf(error: unknown): string {
   return String(error);
 }
 
+/*
+ * 视图分区高度（v0.15.2 步骤 04）：下限 80px（约两条行高，再少就只剩标题行）；
+ * 上限 = 侧栏高度的 50%（运行时测得），保证文件树至少占一半。
+ * 侧栏高度测不到时（首帧 / 测试环境）用兜底上限，避免把分区顶到不可用。
+ */
+const VIEW_SECTION_MIN = 80;
+const VIEW_SECTION_DEFAULT = 160;
+const VIEW_SECTION_MAX_FALLBACK = 480;
+/**
+ * 偏好值的存储上限，只是防御性夹取（防止坏值 / 手改 localStorage 变成 NaN/1e9）。
+ * 不能拿「侧栏 50%」的运行时上限（VIEW_SECTION_MAX_FALLBACK=480）当读取夹取：
+ * 高侧栏下用户拖到 650 会被读成 480 并在 200ms 后的去抖写回里永久覆盖原偏好。
+ */
+const VIEW_SECTION_LOAD_MAX = 4000;
+/** 偏好键与应用级 `iris.*` 命名空间（与侧栏宽度同源，决策 3）。 */
+const VIEW_SECTION_HEIGHT_PREF = "viewSectionHeight";
+const VIEW_SECTION_COLLAPSED_PREF = "viewSectionCollapsed";
+
 /** 单窗格递归树：文件夹与其下文件同级，层级只由缩进表达（v0.9.0）。 */
 function FileTreeImpl({
   entries,
@@ -195,6 +222,60 @@ function FileTreeImpl({
   // P3-2：窗口化滚动追踪
   const [scrollTop, setScrollTop] = useState(0);
   const [containerHeight, setContainerHeight] = useState(0);
+  /** 视图分区高度（偏好值；渲染时再按当前侧栏高度钳制）。 */
+  const [viewHeight, setViewHeight] = useState(() =>
+    loadNumberPref(
+      VIEW_SECTION_HEIGHT_PREF,
+      VIEW_SECTION_DEFAULT,
+      VIEW_SECTION_MIN,
+      VIEW_SECTION_LOAD_MAX,
+    ),
+  );
+  /** 视图分区折叠态：折叠后只剩标题行（列表 / 空态 / 新建入口 / 拖拽条都不渲染）。 */
+  const [viewCollapsed, setViewCollapsed] = useState(() =>
+    loadBoolPref(VIEW_SECTION_COLLAPSED_PREF, false),
+  );
+  /** 侧栏可用高度（ResizeObserver 测得）；0 = 尚未测到。 */
+  const [sidebarHeight, setSidebarHeight] = useState(0);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setSidebarHeight(el.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // 上限随侧栏高度变化：窗口变矮时分区自动收窄，不必等用户再拖一次。
+  const viewMaxHeight =
+    sidebarHeight > 0
+      ? Math.max(VIEW_SECTION_MIN, Math.floor(sidebarHeight * 0.5))
+      : VIEW_SECTION_MAX_FALLBACK;
+  const viewListHeight = Math.min(Math.max(viewHeight, VIEW_SECTION_MIN), viewMaxHeight);
+
+  // 拖拽期间每次 pointermove 都写偏好会打满 localStorage：去抖 200ms 落盘。
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      saveNumberPref(VIEW_SECTION_HEIGHT_PREF, viewHeight);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [viewHeight]);
+  // 卸载时补齐尚未落盘的最后一次高度（200ms 内切换库 / 卸载组件也不丢偏好）。
+  const viewHeightRef = useRef(viewHeight);
+  viewHeightRef.current = viewHeight;
+  useEffect(
+    () => () => {
+      saveNumberPref(VIEW_SECTION_HEIGHT_PREF, viewHeightRef.current);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    saveBoolPref(VIEW_SECTION_COLLAPSED_PREF, viewCollapsed);
+  }, [viewCollapsed]);
+
 
   const root = useMemo(
     () => buildFolderTree(entries, folders, { folderSort, folderReverse }),
@@ -1099,14 +1180,53 @@ function FileTreeImpl({
           空态让分区可发现，用户知道视图功能存在。v0.9.0 曾整段隐藏（占三行且入口必败），
           但那是入口参数问题（已修好），不该连分区一起藏。
         */}
-        <div className={styles.dbSection} data-db-section>
+        <div
+          className={styles.dbSection}
+          data-db-section
+          data-collapsed={viewCollapsed ? "true" : undefined}
+        >
           <div className={styles.secLabel}>
-            <span>视图</span>
+            <button
+              type="button"
+              className={styles.secToggle}
+              aria-expanded={!viewCollapsed}
+              title={viewCollapsed ? "展开视图分区" : "折叠视图分区"}
+              onClick={() => setViewCollapsed((prev) => !prev)}
+              data-view-section-toggle
+            >
+              <ChevronRightIcon
+                size={12}
+                className={styles.secCaret}
+                data-open={viewCollapsed ? undefined : "true"}
+              />
+              <span>视图</span>
+            </button>
             <span className={styles.secCount}>{views.length}</span>
           </div>
-          {views.length > 0 ? (
+          {!viewCollapsed &&
+            (views.length > 0 ? (
             <>
-              <ul className={styles.dbList} data-db-list>
+              {/*
+                拖拽条在标题行之下、列表之上：分隔条**不**压在区域线上（spec §3.5 要求
+                区域线与相邻面直接相邻），它调的是列表高度上限，不是分区顶边。
+              */}
+              <Resizer
+                orientation="horizontal"
+                className={styles.dbResizer}
+                value={viewListHeight}
+                min={VIEW_SECTION_MIN}
+                max={viewMaxHeight}
+                label="调整视图分区高度"
+                invert
+                onChange={setViewHeight}
+              />
+              <ul
+                className={styles.dbList}
+                data-db-list
+                // 用固定高度而非 maxHeight：视图少（1–2 条）时 maxHeight 拖拽没有任何
+                // 可见反馈，拖拽条会表现成死控件；固定高度让拖拽始终改变分区高度。
+                style={{ height: viewListHeight }}
+              >
                 {views.map((view) => (
                   <li key={view.path}>
                     <button
@@ -1142,15 +1262,14 @@ function FileTreeImpl({
             <p className={styles.empty} data-db-empty>
               还没有视图。
             </p>
-          )}
-          {onCreateView && (
+          ))}
+          {!viewCollapsed && onCreateView && (
             <button
               type="button"
               className={styles.dbCreate}
-              disabled={currentFolder === ""}
               title={
                 currentFolder === ""
-                  ? "先在侧栏选一个文件夹（视图与它的新建行都会落在那里）"
+                  ? "选择视图落点（视图与它的新建行都会落在那里）"
                   : `在「${currentFolder}」下新建视图`
               }
               onClick={() => {

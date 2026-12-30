@@ -5133,7 +5133,21 @@ export function invoke(method, params) {
             r#"
 let last = null;
 let n = 0;
-export function activate() { iris.on("index.ready", (e) => { last = e; n += 1; }); }
+let first = true;
+export function activate() {
+  iris.on("index.ready", (e) => {
+    // 首个回调忙等 400ms（< 1s 回调期限）：测试在这段窗口内再发两条事件，
+    // 它们才会真的在邮箱里合并。否则两次同步 emit_event 之间插件线程可能
+    // 已经把第一条排空，是否合并取决于调度（旧断言偶发 n=2）。
+    if (first) {
+      first = false;
+      const end = Date.now() + 400;
+      while (Date.now() < end) {}
+    }
+    last = e;
+    n += 1;
+  });
+}
 export function invoke(method) { if (method === "seen") return { last, n }; return null; }
 "#,
         )
@@ -5146,17 +5160,26 @@ export function invoke(method) { if (method === "seen") return { last, n }; retu
             "index.ready",
             &serde_json::json!({ "docs": 1, "blocks": 2, "runId": "run-1" }),
         );
+        // 等插件线程进入首个回调的忙等窗口，再发两条：确定性验证同一事件名合并。
+        std::thread::sleep(std::time::Duration::from_millis(80));
         state.plugin_host().emit_event(
             "index.ready",
             &serde_json::json!({ "docs": 1, "blocks": 2, "runId": "run-2" }),
+        );
+        state.plugin_host().emit_event(
+            "index.ready",
+            &serde_json::json!({ "docs": 1, "blocks": 2, "runId": "run-3" }),
         );
         let seen = state
             .plugin_host()
             .invoke("com.example.sub", "seen", Value::Null)
             .unwrap();
-        assert_eq!(seen["n"], 1, "同一事件名合并为一条：{seen:?}");
-        assert_eq!(seen["last"]["payload"]["runId"], "run-2", "合并取最新载荷");
-        assert!(seen["last"]["coalesced"].as_u64().unwrap() >= 1, "{seen:?}");
+        assert_eq!(
+            seen["n"], 2,
+            "首条已投递 + 忙等窗口内两条合并为一条：{seen:?}"
+        );
+        assert_eq!(seen["last"]["payload"]["runId"], "run-3", "合并取最新载荷");
+        assert_eq!(seen["last"]["coalesced"], 1, "被并入的旧事件数：{seen:?}");
         // 未订阅的事件不会进邮箱 / 不调用 handler。
         state.plugin_host().emit_event(
             "doc.changed",
@@ -5166,7 +5189,7 @@ export function invoke(method) { if (method === "seen") return { last, n }; retu
             .plugin_host()
             .invoke("com.example.sub", "seen", Value::Null)
             .unwrap();
-        assert_eq!(again["n"], 1);
+        assert_eq!(again["n"], 2);
         // `attach_event_bridge` 需要 AppHandle，单测里不挂 Tauri；广播入口的形状已由上面
         // 的 `emit_event` 走过（映射在桥里，Tauri 事件 payload 与 docs 事件表由 28b 对拍）。
         state.plugin_host().deactivate_all();

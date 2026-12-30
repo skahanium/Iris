@@ -19,7 +19,7 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 
 ## 索引
 
-- 编号 0001–0068。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
+- 编号 0001–0069。**已删除**（零引用，编号在此声明，不再出现在正文）：ADR-0013、ADR-0019、ADR-0024、ADR-0031。`doc-check:ignore`（D3 对已声明断号的豁免）
 - **合并**：ADR-0008 → ADR-0006；ADR-0011 → ADR-0007；ADR-0025、ADR-0035 → ADR-0021。
 - **流程类已被取代**（现行文本在 [AGENTS.md](../AGENTS.md)）：ADR-0032、ADR-0034 → ADR-0054。
 - **并入契约文本**：ADR-0002 → [architecture.md](architecture.md) §5；ADR-0004 → [spec.md](spec.md) §2.3；ADR-0005 → [spec.md](spec.md) §2.9；ADR-0010 → [architecture.md](architecture.md) §5。
@@ -315,4 +315,9 @@ review_when: 新增决策、决策被取代或重估触发条件成立时
 - 现行文本：[spec.md](spec.md) §1（I10–I14）、§2.7.2（呈现只读、双侧一致、语料与冻结断言）、§2.8（导出门禁）；[architecture.md](architecture.md) §7.2 R7；[spec-history.md](spec-history.md) v0.57
 - 修正（v0.15.0 阶段 4）：单轨化落地——新增 `editor/structure.ts` 统一 IR 结构投影，`editorModel` 只暴露 `projection`；R7 消费面断言已升级（`.tree` 仅允许 `editor/ir.ts` 与 `editor/editorModel.ts`）；共享语料扩至 65 篇（含 49 篇中文 / 边界语料与 2 篇非空诊断），建立不受 `IRIS_UPDATE_*` 覆盖的人工冻结断言集 `tests/frozen/zh-boundary.json`；导出门禁补齐中文边界语料的 filter → 真实 Pandoc 3.14 → Typst / docx 实际产物断言；spec §2.7.2 悬空 allowlist 承诺明文清理（除 §2.7.1 明文已知差异外须逐字段精确相等，不设 allowlist）。
 - 重估触发：IR 结构投影重建 3 万字 P95 > 8ms 或输入延迟硬门槛回归；装饰层迁移无法消解现有断言；需要引入第二解析入口（未触发）
+- 状态：接受
+### ADR-0069 · v0.15.2 维持补丁级别：视图与注释呈现改进的维护者裁定
+- 决定：v0.15.2 维持**补丁**级别（0.15.1 → 0.15.2，不升 0.16.0、不改版本分支名、不补里程碑声明）。本分支含 spec 订正 v0.58–v0.62 与 `view_query` 新增只读字段 `excluded_parse_errors`，形式上超出 AGENTS 版本级别表「补丁：契约面不变」的判据；维护者裁定按补丁接收：改动性质是视图 / 注释呈现与缺陷修复（新建视图 / 新建行的死控件、解析失败静默排除 C51、视图分区折叠与高度、表格 / 看板呈现打磨、注释徽记改造），不新增命令、事件、磁盘格式或插件 API 面，不交付 roadmap 里程碑或新的设计语言。本裁定是一次性例外，不改写 AGENTS 的通用判据，后续版本仍按原判据核对；[roadmap.md](roadmap.md) §1.3 的 v0.15.2 行如实登记范围与「补丁」。
+- 现行文本：[roadmap.md](roadmap.md) §1.3；[spec-history.md](spec-history.md) v0.58–v0.62；[commands.md](commands.md) `view_query` / `view.create`；[AGENTS.md](../AGENTS.md) 版本级别表
+- 重估触发：维护者改判 v0.15.2 的版本级别或发布流程要求版本号与级别严格一一对应时（未触发）
 - 状态：接受

@@ -621,3 +621,67 @@ fn duplicate_columns_are_deduped() {
     assert_eq!(r.columns, vec!["title".to_string(), "rating".to_string()]);
     let _ = fs::remove_dir_all(&root);
 }
+
+/// v0.15.2 步骤 03（debt C51）：`view_query` 返回因解析失败而未入集的笔记数。
+///
+/// 口径：`documents.parse_status = 'error'`，与 `parse_errors`（状态栏「解析错误」列表）
+/// 同谓词、同源——计数与清单不允许分叉（v0.9.0 S9 的死控件教训）。
+#[test]
+fn view_query_reports_excluded_parse_errors() {
+    let (root, session) = corpus_vault("excluded");
+
+    // 基线：语料里没有解析失败的笔记 → 计数为 0（界面此时不得显示提示条）。
+    let baseline = session.view_query("文献库.md").unwrap();
+    assert_eq!(baseline.excluded_parse_errors, 0, "基线应为 0");
+
+    // 两篇 frontmatter 解析失败（`title` 含 `: ` 未加引号 → YAML 坏）。
+    fs::write(
+        root.join("坏一.md"),
+        "---\ntype: source\ntitle: BERT: Pre-training\nrating: 5\n---\n正文。\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("坏二.md"),
+        "---\ntype: source\ntitle: LoRA: Low-Rank\nrating: 5\n---\n正文。\n",
+    )
+    .unwrap();
+    session.rebuild_index().unwrap();
+
+    let r = session.view_query("文献库.md").unwrap();
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(r.excluded_parse_errors, 2, "两篇解析失败必须被计数");
+    assert!(
+        r.rows
+            .iter()
+            .all(|row| row.path != "坏一.md" && row.path != "坏二.md"),
+        "解析失败的笔记不得入集（spec §2.6）"
+    );
+    // 计数与清单同源：状态栏列表长度即此数。
+    assert_eq!(session.parse_errors().unwrap().len(), 2);
+
+    // 修好一篇 → 计数减一。
+    fs::write(
+        root.join("坏一.md"),
+        "---\ntype: source\ntitle: \"BERT: Pre-training\"\nrating: 5\n---\n正文。\n",
+    )
+    .unwrap();
+    session.rebuild_index().unwrap();
+    let r2 = session.view_query("文献库.md").unwrap();
+    assert_eq!(r2.excluded_parse_errors, 1, "修好一篇后应为 1");
+    assert_eq!(session.parse_errors().unwrap().len(), 1);
+
+    // 全部修好 → 回到 0，且修好的那篇重新入集。
+    fs::write(
+        root.join("坏二.md"),
+        "---\ntype: source\ntitle: \"LoRA: Low-Rank\"\nrating: 5\n---\n正文。\n",
+    )
+    .unwrap();
+    session.rebuild_index().unwrap();
+    let r3 = session.view_query("文献库.md").unwrap();
+    assert_eq!(r3.excluded_parse_errors, 0);
+    assert!(
+        r3.rows.iter().any(|row| row.path == "坏二.md"),
+        "修好后必须重新入集"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
