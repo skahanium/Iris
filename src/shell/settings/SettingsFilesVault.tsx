@@ -5,7 +5,8 @@
 // 「清空全部」的确认弹窗在 App 侧（dialogConfirm），面板只把点击交出去。
 
 import type { SettingsPanelProps } from "../SettingsPanel";
-import { recentLabel } from "../recentVaults";
+import { recentLabel, type RecentVault } from "../recentVaults";
+import { pageSearchItem, type SettingsSearchItem } from "./search";
 import styles from "../SettingsPanel.module.css";
 
 type SettingsFilesVaultProps = Pick<
@@ -21,6 +22,56 @@ type SettingsFilesVaultProps = Pick<
   | "onAutoOpenLastVaultChange"
   | "onMarker"
 >;
+
+/** 文件与库的可搜索项（含页签入口）；动态项与下方渲染条件一致。 */
+export function filesVaultSearchItems({
+  hasVault = false,
+  recentVaults = [],
+}: {
+  hasVault?: boolean;
+  recentVaults?: readonly RecentVault[];
+} = {}): SettingsSearchItem[] {
+  const tab = "files" as const;
+  const items: SettingsSearchItem[] = [
+    pageSearchItem(tab, "布局、最近打开、启动与类型注册表。"),
+  ];
+  if (hasVault) {
+    items.push({
+      id: "layout-reset",
+      title: "恢复默认布局",
+      description:
+        "侧栏 272 px、右栏 264 px；不改文件树与视图分区的其他偏好。",
+      tab,
+      controlKey: "layout-reset",
+    });
+  }
+  recentVaults.forEach((item, index) => {
+    items.push({
+      id: `recent-remove-${index}`,
+      title: `从最近打开移除 ${item.name}`,
+      description: "只从最近打开列表移除这个库，不删除文件夹或笔记。",
+      tab,
+      controlKey: `recent-remove-${index}`,
+    });
+  });
+  if (recentVaults.length > 0) {
+    items.push({
+      id: "recent-clear-all",
+      title: "清空全部",
+      description: "清空最近打开列表，不删除文件夹或笔记；操作前会确认。",
+      tab,
+      controlKey: "recent-clear-all",
+    });
+  }
+  items.push({
+    id: "auto-open-last-vault",
+    title: "启动时自动打开上次的库",
+    description: "关闭后，每次启动都停在扉页。",
+    tab,
+    controlKey: "auto-open-last-vault",
+  });
+  return items;
+}
 
 export function SettingsFilesVault({
   hasVault = false,

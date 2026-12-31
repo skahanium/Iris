@@ -4,14 +4,59 @@
 // 纯展示 + 回调：本组件不 invoke、不轮询、不新建数据源；关闭面板不中止任务（App 持有）。
 // 无库时整段不渲染，只留一句提示，不留点了没反应的死控件。
 
-import type { SettingsPanelProps } from "../SettingsPanel";
+import type { IndexTaskState, SettingsPanelProps } from "../SettingsPanel";
 import { UI_COPY } from "../copy";
+import { pageSearchItem, type SettingsSearchItem } from "./search";
 import styles from "../SettingsPanel.module.css";
 
 type SettingsIndexProps = Pick<
   SettingsPanelProps,
   "hasVault" | "indexInfo" | "parseErrors" | "longTask" | "onStartIndexTask" | "onCancelIndexTask"
 >;
+
+/** 索引与维护的可搜索项（含页签入口）；无库时只有页签入口，任务项仅在任务存在时出现。 */
+export function indexSearchItems({
+  hasVault = false,
+  longTask = null,
+}: {
+  hasVault?: boolean;
+  longTask?: IndexTaskState | null;
+} = {}): SettingsSearchItem[] {
+  const tab = "index" as const;
+  const items: SettingsSearchItem[] = [
+    pageSearchItem(tab, "索引状态、维护与解析错误。"),
+  ];
+  if (hasVault) {
+    items.push(
+      {
+        id: "index-rebuild",
+        title: "重建索引",
+        description:
+          "全量重建索引：重新扫描全库并重建索引；期间保存与检索会变慢，文件本身不会被修改。",
+        tab,
+        controlKey: "index-rebuild",
+      },
+      {
+        id: "index-verify",
+        title: "校验索引",
+        description:
+          "全量校验索引与文件一致；核对索引与文件是否一致，文件本身不会被修改。",
+        tab,
+        controlKey: "index-verify",
+      },
+    );
+  }
+  if (longTask) {
+    items.push({
+      id: "index-task-cancel",
+      title: "取消索引任务",
+      description: `取消正在运行的「${longTask.label}」；关闭设置面板不会中止任务。`,
+      tab,
+      controlKey: "index-task-cancel",
+    });
+  }
+  return items;
+}
 
 export function SettingsIndex({
   hasVault = false,

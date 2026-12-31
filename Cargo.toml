@@ -3,7 +3,7 @@ members = ["crates/iris-core", "crates/iris-plugin-host", "crates/xtask", "src-t
 resolver = "2"
 
 [workspace.package]
-version = "0.16.7"
+version = "0.16.8"
 edition = "2024"
 
 [workspace.dependencies]

@@ -268,6 +268,26 @@ const h = vi.hoisted(() => {
   };
 });
 
+// v0.16.8：设置内搜索的几何 marker 断言需要测试钩子；默认关闭（等价于非测试构建），
+// 仅用例显式打开 hook 并记录 test_marker，避免影响其余 App 用例。
+const markerLog = vi.hoisted(() => ({
+  hook: false,
+  entries: [] as Array<{ step: string; data: unknown }>,
+}));
+
+vi.mock("../ipc/testHooks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../ipc/testHooks")>();
+  return {
+    ...actual,
+    testConfig: vi.fn(async () =>
+      markerLog.hook ? { hook: true, vault: "/vault" } : null,
+    ),
+    testMarker: vi.fn(async (step: string, data?: unknown) => {
+      markerLog.entries.push({ step, data });
+    }),
+  };
+});
+
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: h.open,
   confirm: h.confirm,
@@ -554,6 +574,8 @@ const commands = [
 afterEach(cleanup);
 
 beforeEach(() => {
+  markerLog.hook = false;
+  markerLog.entries.length = 0;
   h.open.mockReset();
   h.confirm.mockReset();
   h.listCommands.mockReset();
@@ -2171,6 +2193,78 @@ describe("App 导航守卫与关窗", () => {
     );
     expect(within(group).queryByTestId("types-empty")).toBeNull();
     expect(group.querySelector("[data-settings-type]")).toBeNull();
+  });
+
+  it("设置内搜索不影响 settings_geometry 的既有字段（tab / panel / controls）", async () => {
+    // 走测试钩子路径：打开设置后，SettingsPanel 的 marker 会落到 test_marker；
+    // 这里只验证 settings_geometry 的既有字段仍齐备，不改变其形状。
+    markerLog.hook = true;
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    await screen.findByTitle("a.md");
+    await waitFor(() =>
+      expect(document.querySelector('[data-nav-lock="idle"]')).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    const geometryEntries = () =>
+      markerLog.entries
+        .filter((entry) => entry.step === "settings_geometry")
+        .map(
+          (entry) =>
+            entry.data as {
+              tab: string;
+              viewport: { w: number; h: number };
+              panel: { x: number; y: number; w: number; h: number } | null;
+              controls: Array<{ key: string }>;
+            },
+        );
+    await waitFor(() => expect(geometryEntries().length).toBeGreaterThan(0));
+    const before = geometryEntries().at(-1)!;
+    expect(before.tab).toBe("appearance");
+    expect(before.panel).not.toBeNull();
+    expect(Array.isArray(before.controls)).toBe(true);
+    const beforeKeys = before.controls.map((control) => control.key);
+    expect(beforeKeys).toEqual(
+      expect.arrayContaining([
+        "settings-search",
+        "nav-appearance",
+        "font-size",
+      ]),
+    );
+
+    // 搜「索引」并点击页签入口结果：切到索引页签后，既有字段仍齐备，
+    // 且新键 settings-search 进入 controls，不带坏既有键。
+    const input = within(dialog).getByRole("searchbox", { name: "搜索设置" });
+    fireEvent.change(input, { target: { value: "索引" } });
+    const results = within(dialog).getByTestId("settings-search-results");
+    const indexEntry = results.querySelector<HTMLElement>(
+      '[data-settings-search-result="nav-index"]',
+    );
+    expect(indexEntry).not.toBeNull();
+    fireEvent.click(indexEntry!);
+    await waitFor(() => expect(geometryEntries().length).toBeGreaterThan(1));
+    const after = geometryEntries().at(-1)!;
+    expect(after.tab).toBe("index");
+    expect(after.panel).not.toBeNull();
+    expect(Array.isArray(after.controls)).toBe(true);
+    const afterKeys = after.controls.map((control) => control.key);
+    expect(afterKeys).toEqual(
+      expect.arrayContaining([
+        "settings-search",
+        "nav-index",
+        "index-rebuild",
+        "index-verify",
+      ]),
+    );
+    expect(after.viewport.w).toBeGreaterThan(0);
+    expect(after.viewport.h).toBeGreaterThan(0);
+    expect(screen.queryByTestId("settings-search-results")).toBeNull();
+    expect(
+      within(dialog)
+        .getByRole("heading", { name: "索引与维护" })
+        .textContent,
+    ).toBe("索引与维护");
   });
 
   it("偏好写入失败时提示并回退默认", async () => {
