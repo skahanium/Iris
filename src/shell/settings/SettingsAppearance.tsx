@@ -1,5 +1,5 @@
-// 设置 · 外观页签（v0.16.1 拆分）。
-// 分组顺序固定为「主题 / 正文排版 / 启动」；正文排版依次为字号、栏宽、字体、
+// 设置 · 外观页签（v0.16.1 拆分；v0.16.2 启动分组迁入「文件与库」）。
+// 分组顺序固定为「主题 / 正文排版」；正文排版依次为字号、栏宽、字体、
 // 强调色、段首缩进、章节编号。纯展示 + 回调：偏好读写与失败提示由 App 注入，
 // 本组件不 invoke、不读 localStorage。
 
@@ -15,15 +15,13 @@ import styles from "../SettingsPanel.module.css";
 
 type SettingsAppearanceProps = Pick<
   SettingsPanelProps,
-  "prefs" | "onChange" | "onMarker" | "autoOpenLastVault" | "onAutoOpenLastVaultChange"
+  "prefs" | "onChange" | "onMarker"
 >;
 
 export function SettingsAppearance({
   prefs,
   onChange,
   onMarker,
-  autoOpenLastVault = true,
-  onAutoOpenLastVaultChange,
 }: SettingsAppearanceProps) {
   const setTheme = (theme: Theme) => {
     if (theme === prefs.theme) return;
@@ -60,12 +58,6 @@ export function SettingsAppearance({
     onChange({ headingNumbering: on });
     onMarker?.("settings_heading_numbering", { headingNumbering: on });
   };
-  const setAutoOpenLastVault = (on: boolean) => {
-    if (on === autoOpenLastVault) return;
-    onAutoOpenLastVaultChange?.(on);
-    onMarker?.("settings_auto_open_last_vault", { value: on });
-  };
-
   return (
     <>
       <h3 className={styles.heading}>外观</h3>
@@ -217,28 +209,6 @@ export function SettingsAppearance({
         </div>
       </div>
 
-      <div className={styles.group} data-settings-group="startup">
-        <div className={styles.groupHead}>启动</div>
-        <div className={styles.field}>
-          <div className={styles.fieldCopy}>
-            <div className={styles.label}>启动时自动打开上次的库</div>
-            <div className={styles.hint}>关闭后，每次启动都停在扉页。</div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoOpenLastVault}
-            aria-label="启动时自动打开上次的库"
-            className={styles.switch}
-            data-settings-control="auto-open-last-vault"
-            onClick={() => setAutoOpenLastVault(!autoOpenLastVault)}
-          >
-            <span className={styles.switchTrack} aria-hidden="true">
-              <span className={styles.switchKnob} />
-            </span>
-          </button>
-        </div>
-      </div>
     </>
   );
 }

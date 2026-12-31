@@ -401,6 +401,34 @@ export default function App() {
   // —— M6-8H：设置页插件管理（宿主管理面，`docs/plugins.md` §5 的入口）——
   // 列表来自 `app.pluginList`（管理面）；贡献面仍走 `plugin_admission`（安全模式下宿主回空快照）。
   const hasVault = Boolean(vault);
+
+  const removeRecentVault = useCallback(
+    (path: string) => setRecentVaults(forgetVault(path)),
+    [setRecentVaults],
+  );
+
+  // 清空全部：先确认（复用 dialogConfirm），再逐条 forgetVault，最后一次性回写状态。
+  // localStorage 不可用时 forgetVault 静默失败，与移除单条口径一致，不提示假成功。
+  const clearRecentVaults = useCallback(() => {
+    void (async () => {
+      const confirmed = await dialogConfirm(
+        "清空最近打开列表？\n\n只会移除这份列表，不会删除任何文件夹或笔记。",
+        { title: "Iris", okLabel: "清空", cancelLabel: "取消" },
+      );
+      if (!confirmed) return;
+      let next = recentVaults;
+      for (const item of recentVaults) next = forgetVault(item.path);
+      setRecentVaults(next);
+    })();
+  }, [recentVaults, setRecentVaults]);
+
+  // 恢复默认布局宽度：写回默认值后由既有 saveNumberPref effect 落盘。
+  // 272 / 264 与 tokens.css 的 --sidebar-w / --panel-w 一致（规则 20 对拍）。
+  const resetLayoutWidths = useCallback(() => {
+    setSidebarWidth(272);
+    setPanelWidth(264);
+  }, []);
+
   const [pluginList, setPluginList] = useState<PluginListEntry[]>([]);
   const [pluginListLoaded, setPluginListLoaded] = useState(false);
   const [pluginListError, setPluginListError] = useState<string | null>(null);
@@ -3805,7 +3833,7 @@ export default function App() {
           version={version === "—" ? "" : version}
           onOpenVault={() => void openVault()}
           onOpenRecent={(path) => void openVaultPath(path)}
-          onRemoveRecent={(path) => setRecentVaults(forgetVault(path))}
+          onRemoveRecent={removeRecentVault}
           onOpenSettings={() => void openSettings()}
         />
       )}
@@ -3835,6 +3863,12 @@ export default function App() {
         onChange={updateAppearance}
         autoOpenLastVault={autoOpenLastVault}
         onAutoOpenLastVaultChange={changeAutoOpenLastVault}
+        sidebarWidth={sidebarWidth}
+        panelWidth={panelWidth}
+        onResetLayout={resetLayoutWidths}
+        recentVaults={recentVaults}
+        onRemoveRecent={removeRecentVault}
+        onClearRecent={clearRecentVaults}
         onClose={() => {
           setSettingsOpen(false);
           if (testRef.current?.hook) void testMarker("settings_closed", {});

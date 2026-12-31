@@ -6,11 +6,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Modal } from "./Modal";
 import type { Appearance } from "./appearance";
+import type { RecentVault } from "./recentVaults";
 import type { Capability } from "../ipc/bindings/Capability";
 import type { PluginListEntry } from "../ipc/bindings/PluginListEntry";
 import type { PluginSafeModeState } from "../ipc/bindings/PluginSafeModeState";
 import { SettingsAbout } from "./settings/SettingsAbout";
 import { SettingsAppearance } from "./settings/SettingsAppearance";
+import { SettingsFilesVault } from "./settings/SettingsFilesVault";
 import { SettingsPlugins } from "./settings/SettingsPlugins";
 import styles from "./SettingsPanel.module.css";
 
@@ -26,6 +28,14 @@ export interface SettingsPanelProps {
   /** 启动时自动打开上次的库（应用级偏好，默认开启）。 */
   autoOpenLastVault?: boolean;
   onAutoOpenLastVaultChange?: (value: boolean) => void;
+  /** 文件与库页签：侧栏 / 右栏当前宽度（只读展示）与布局动作。 */
+  sidebarWidth?: number;
+  panelWidth?: number;
+  onResetLayout?: () => void;
+  /** 最近打开的库（只读展示名称与相对时间，不显示路径）。 */
+  recentVaults?: readonly RecentVault[];
+  onRemoveRecent?: (path: string) => void;
+  onClearRecent?: () => void;
   onClose: () => void;
   onMarker?: (step: string, data?: unknown) => void;
   /** M6-8H：插件管理（宿主管理面）。缺省视为未开库、无插件。 */
@@ -43,7 +53,7 @@ export interface SettingsPanelProps {
   onUnloadAllPlugins?: () => void;
 }
 
-type Tab = "appearance" | "plugins" | "about";
+type Tab = "appearance" | "files" | "plugins" | "about";
 
 export function SettingsPanel({
   open,
@@ -55,6 +65,12 @@ export function SettingsPanel({
   onChange,
   autoOpenLastVault = true,
   onAutoOpenLastVaultChange,
+  sidebarWidth = 272,
+  panelWidth = 264,
+  onResetLayout,
+  recentVaults = [],
+  onRemoveRecent,
+  onClearRecent,
   onClose,
   onMarker,
   plugins = [],
@@ -136,6 +152,15 @@ export function SettingsPanel({
           <button
             type="button"
             className={styles.navItem}
+            aria-current={tab === "files" ? "page" : undefined}
+            data-settings-control="nav-files"
+            onClick={() => setTab("files")}
+          >
+            文件与库
+          </button>
+          <button
+            type="button"
+            className={styles.navItem}
             aria-current={tab === "plugins" ? "page" : undefined}
             data-settings-control="nav-plugins"
             onClick={() => setTab("plugins")}
@@ -165,8 +190,19 @@ export function SettingsPanel({
               prefs={prefs}
               onChange={onChange}
               onMarker={onMarker}
+            />
+          ) : tab === "files" ? (
+            <SettingsFilesVault
+              hasVault={hasVault}
+              sidebarWidth={sidebarWidth}
+              panelWidth={panelWidth}
+              onResetLayout={onResetLayout}
+              recentVaults={recentVaults}
+              onRemoveRecent={onRemoveRecent}
+              onClearRecent={onClearRecent}
               autoOpenLastVault={autoOpenLastVault}
               onAutoOpenLastVaultChange={onAutoOpenLastVaultChange}
+              onMarker={onMarker}
             />
           ) : tab === "plugins" ? (
             <SettingsPlugins

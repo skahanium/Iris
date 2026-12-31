@@ -3007,6 +3007,7 @@ describe("首屏扉页与启动自动开库（v0.16.0）", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
     const dialog = await screen.findByTestId("settings-panel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "文件与库" }));
     const toggle = within(dialog).getByRole("switch", {
       name: "启动时自动打开上次的库",
     });
@@ -3041,5 +3042,86 @@ describe("首屏扉页与启动自动开库（v0.16.0）", () => {
     expect(openVaultCalls()).toHaveLength(0);
     expect(document.querySelector("[data-launcher]")).toBeTruthy();
     screen.getByText("Latest");
+  });
+});
+
+describe("设置「文件与库」页签（v0.16.2）", () => {
+  const RECENT = [
+    { path: "/Users/demo/Documents/研究笔记", name: "研究笔记", openedAt: 300 },
+    { path: "/Users/demo/Documents/长文草稿", name: "长文草稿", openedAt: 100 },
+  ];
+
+  function seedRecent(items: Array<{ path: string; name: string; openedAt: number }>) {
+    localStorage.setItem("iris.recentVaults", JSON.stringify(items));
+  }
+
+  function openFilesTab(dialog: HTMLElement) {
+    fireEvent.click(within(dialog).getByRole("button", { name: "文件与库" }));
+  }
+
+  it("清空全部（确认后）使扉页最近列表为空并落盘", async () => {
+    localStorage.setItem("iris.autoOpenLastVault", "false");
+    seedRecent(RECENT);
+    h.confirm.mockResolvedValue(true);
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    expect(document.querySelectorAll("[data-launcher-recent]").length).toBe(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    openFilesTab(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "清空全部" }));
+    await waitFor(() =>
+      expect(localStorage.getItem("iris.recentVaults")).toBe("[]"),
+    );
+    expect(document.querySelectorAll("[data-launcher-recent]").length).toBe(0);
+    expect(h.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("清空最近打开列表"),
+      expect.objectContaining({ title: "Iris", okLabel: "清空" }),
+    );
+  });
+
+  it("清空全部取消时最近列表保持不变", async () => {
+    localStorage.setItem("iris.autoOpenLastVault", "false");
+    seedRecent(RECENT);
+    h.confirm.mockResolvedValue(false);
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    openFilesTab(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "清空全部" }));
+    await waitFor(() => expect(h.confirm).toHaveBeenCalled());
+    expect(
+      JSON.parse(localStorage.getItem("iris.recentVaults") ?? "[]") as unknown[],
+    ).toHaveLength(2);
+  });
+
+  it("恢复默认布局宽度后 iris.sidebarWidth / iris.panelWidth 写回默认值", async () => {
+    localStorage.setItem("iris.sidebarWidth", "400");
+    localStorage.setItem("iris.panelWidth", "380");
+    seedRecent([{ path: "/vaults/latest", name: "Latest", openedAt: 300 }]);
+    render(<App />);
+    await waitFor(() => expect(document.querySelector("#file-sidebar")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    openFilesTab(dialog);
+    expect(within(dialog).getByTestId("sidebar-width-value").textContent).toBe(
+      "400 px",
+    );
+    expect(within(dialog).getByTestId("panel-width-value").textContent).toBe(
+      "380 px",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "恢复默认" }));
+    await waitFor(() => {
+      expect(localStorage.getItem("iris.sidebarWidth")).toBe("272");
+      expect(localStorage.getItem("iris.panelWidth")).toBe("264");
+    });
+    expect(within(dialog).getByTestId("sidebar-width-value").textContent).toBe(
+      "272 px",
+    );
+    expect(within(dialog).getByTestId("panel-width-value").textContent).toBe(
+      "264 px",
+    );
   });
 });

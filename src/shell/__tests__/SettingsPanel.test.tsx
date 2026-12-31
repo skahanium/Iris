@@ -64,7 +64,7 @@ describe("SettingsPanel", () => {
     });
   });
 
-  it("外观页按 主题 / 正文排版 / 启动 分组，三个分组标题都在", () => {
+  it("外观页只按 主题 / 正文排版 两组（启动已迁入「文件与库」）", () => {
     renderPanel();
     const dialog = screen.getByTestId("settings-panel");
     const groups = Array.from(
@@ -73,11 +73,12 @@ describe("SettingsPanel", () => {
     expect(groups.map((el) => el.dataset.settingsGroup)).toEqual([
       "theme",
       "typography",
-      "startup",
     ]);
     within(groups[0]).getByText("主题");
     within(groups[1]).getByText("正文排版");
-    within(groups[2]).getByText("启动");
+    expect(
+      dialog.querySelector('[data-settings-group="startup"]'),
+    ).toBeNull();
   });
 
   it("正文排版六项在同一分组，按字号、栏宽、字体、强调色、段首缩进、章节编号排列", () => {
@@ -98,13 +99,10 @@ describe("SettingsPanel", () => {
       "paragraph-indent",
       "heading-numbering",
     ]);
-    // 启动开关仍在（分组重排不丢启动分组）
-    const startup = dialog.querySelector<HTMLElement>(
-      '[data-settings-group="startup"]',
-    );
+    // 启动开关已迁出外观页
     expect(
-      startup!.querySelector('[data-settings-control="auto-open-last-vault"]'),
-    ).not.toBeNull();
+      dialog.querySelector('[data-settings-control="auto-open-last-vault"]'),
+    ).toBeNull();
   });
 
   it("既有 data-settings-control 键保持不变", () => {
@@ -117,13 +115,13 @@ describe("SettingsPanel", () => {
       .sort();
     expect(keys).toEqual([
       "accent-color",
-      "auto-open-last-vault",
       "content-width",
       "font-prose",
       "font-size",
       "heading-numbering",
       "nav-about",
       "nav-appearance",
+      "nav-files",
       "nav-plugins",
       "paragraph-indent",
       "theme-dark",
@@ -149,29 +147,6 @@ describe("SettingsPanel", () => {
     expect(props.onMarker).toHaveBeenCalledWith("settings_heading_numbering", {
       headingNumbering: true,
     });
-  });
-
-  it("启动分组：自动打开上次的库默认开启，切换提交回调与 marker", () => {
-    const onAutoOpenLastVaultChange = vi.fn();
-    const props = renderPanel({ onAutoOpenLastVaultChange });
-    const dialog = screen.getByTestId("settings-panel");
-    within(dialog).getByText("启动");
-    const toggle = within(dialog).getByRole("switch", {
-      name: "启动时自动打开上次的库",
-    });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(toggle.getAttribute("data-settings-control")).toBe("auto-open-last-vault");
-    fireEvent.click(toggle);
-    expect(onAutoOpenLastVaultChange).toHaveBeenCalledWith(false);
-    expect(props.onMarker).toHaveBeenCalledWith("settings_auto_open_last_vault", {
-      value: false,
-    });
-  });
-
-  it("启动自动开库偏好关闭时开关呈关闭态", () => {
-    renderPanel({ autoOpenLastVault: false });
-    const toggle = screen.getByRole("switch", { name: "启动时自动打开上次的库" });
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
   it("滑杆取值范围由契约常量约束", () => {
@@ -204,6 +179,136 @@ describe("SettingsPanel", () => {
     const props = renderPanel();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+// —— v0.16.2：「文件与库」页签（布局 / 最近打开 / 启动）——
+const RECENT = [
+  {
+    path: "/Users/demo/Documents/研究笔记",
+    name: "研究笔记",
+    openedAt: new Date(2026, 0, 1, 8, 30).getTime(),
+  },
+  {
+    path: "/Users/demo/Documents/长文草稿",
+    name: "长文草稿",
+    openedAt: new Date(2025, 11, 31, 18, 0).getTime(),
+  },
+];
+
+describe("SettingsPanel 文件与库页签（v0.16.2）", () => {
+  function openFilesTab(overrides: Partial<Parameters<typeof SettingsPanel>[0]> = {}) {
+    const props = renderPanel(overrides);
+    fireEvent.click(screen.getByRole("button", { name: "文件与库" }));
+    return props;
+  }
+
+  it("无库：布局段整段不渲染，最近空态与启动开关仍在，没有死控件", () => {
+    openFilesTab({ hasVault: false, recentVaults: [] });
+    const dialog = screen.getByTestId("settings-panel");
+    expect(dialog.querySelector('[data-settings-group="layout"]')).toBeNull();
+    expect(dialog.querySelector('[data-settings-control="layout-reset"]')).toBeNull();
+    within(dialog).getByText("还没有最近打开的库。打开库后会出现在这里。");
+    expect(dialog.querySelector('[data-settings-control="recent-clear-all"]')).toBeNull();
+    expect(dialog.querySelector('[data-settings-control="auto-open-last-vault"]')).not.toBeNull();
+  });
+
+  it("有库无最近：三组顺序为 布局 / 最近打开 / 启动，宽度只读且恢复默认走注入回调", () => {
+    const onResetLayout = vi.fn();
+    openFilesTab({
+      hasVault: true,
+      sidebarWidth: 320,
+      panelWidth: 300,
+      recentVaults: [],
+      onResetLayout,
+    });
+    const dialog = screen.getByTestId("settings-panel");
+    const groups = Array.from(
+      dialog.querySelectorAll<HTMLElement>("[data-settings-group]"),
+    );
+    expect(groups.map((el) => el.dataset.settingsGroup)).toEqual([
+      "layout",
+      "recent",
+      "startup",
+    ]);
+    expect(within(dialog).getByTestId("sidebar-width-value").textContent).toBe(
+      "320 px",
+    );
+    expect(within(dialog).getByTestId("panel-width-value").textContent).toBe(
+      "300 px",
+    );
+    const reset = dialog.querySelector<HTMLButtonElement>(
+      '[data-settings-control="layout-reset"]',
+    );
+    expect(reset).not.toBeNull();
+    fireEvent.click(reset!);
+    expect(onResetLayout).toHaveBeenCalledTimes(1);
+    within(dialog).getByText("还没有最近打开的库。打开库后会出现在这里。");
+    expect(dialog.querySelector('[data-settings-control="recent-clear-all"]')).toBeNull();
+  });
+
+  it("有库有最近：名称 + 相对时间且不显示路径；逐条移除走注入回调", () => {
+    const now = new Date(2026, 0, 1, 9, 30).getTime();
+    const spy = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const onRemoveRecent = vi.fn();
+      openFilesTab({ hasVault: true, recentVaults: RECENT, onRemoveRecent });
+      const dialog = screen.getByTestId("settings-panel");
+      within(dialog).getByText("研究笔记");
+      within(dialog).getByText("长文草稿");
+      within(dialog).getByText("今天");
+      within(dialog).getByText("昨天");
+      expect(dialog.textContent).not.toContain("/Users/demo/Documents");
+      const remove0 = dialog.querySelector<HTMLButtonElement>(
+        '[data-settings-control="recent-remove-0"]',
+      );
+      const remove1 = dialog.querySelector<HTMLButtonElement>(
+        '[data-settings-control="recent-remove-1"]',
+      );
+      expect(remove0).not.toBeNull();
+      expect(remove1).not.toBeNull();
+      fireEvent.click(remove0!);
+      expect(onRemoveRecent).toHaveBeenLastCalledWith(RECENT[0].path);
+      fireEvent.click(remove1!);
+      expect(onRemoveRecent).toHaveBeenLastCalledWith(RECENT[1].path);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("清空确认：清空全部只调注入回调（确认弹窗在 App，面板不自弹）", () => {
+    const onClearRecent = vi.fn();
+    openFilesTab({ hasVault: true, recentVaults: RECENT, onClearRecent });
+    const dialog = screen.getByTestId("settings-panel");
+    const clear = dialog.querySelector<HTMLButtonElement>(
+      '[data-settings-control="recent-clear-all"]',
+    );
+    expect(clear).not.toBeNull();
+    fireEvent.click(clear!);
+    expect(onClearRecent).toHaveBeenCalledTimes(1);
+  });
+
+  it("启动分组：自动打开上次的库默认开启，切换提交回调与 marker", () => {
+    const onAutoOpenLastVaultChange = vi.fn();
+    const props = openFilesTab({ onAutoOpenLastVaultChange });
+    const dialog = screen.getByTestId("settings-panel");
+    within(dialog).getByText("启动");
+    const toggle = within(dialog).getByRole("switch", {
+      name: "启动时自动打开上次的库",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.getAttribute("data-settings-control")).toBe("auto-open-last-vault");
+    fireEvent.click(toggle);
+    expect(onAutoOpenLastVaultChange).toHaveBeenCalledWith(false);
+    expect(props.onMarker).toHaveBeenCalledWith("settings_auto_open_last_vault", {
+      value: false,
+    });
+  });
+
+  it("启动自动开库偏好关闭时开关呈关闭态", () => {
+    openFilesTab({ autoOpenLastVault: false });
+    const toggle = screen.getByRole("switch", { name: "启动时自动打开上次的库" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 });
 
