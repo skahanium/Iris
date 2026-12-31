@@ -82,11 +82,6 @@
   background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-.sidebarEmpty {
-  padding: var(--sp-3);
-  color: var(--text-secondary);
-}
-
 .content {
   flex: 1;
   min-width: 0;
@@ -107,8 +102,8 @@
 }
 
 /*
- * 空态（v0.9.0）：此前是一小段居中灰字浮在巨大空白里，应用唯一的入口动作藏在 ⌘O。
- * 现在是「标题 + 一句话说清这个应用做什么 + 主按钮 + 最近打开」，左对齐、限宽 52ch。
+ * 工作台内空态（未选择文档）：左对齐、限宽 52ch。
+ * 首次启动的「扉页」由 src/shell/Launcher.tsx 单独承担，不复用这里的样式。
  */
 .contentEmpty {
   margin: auto 0;
@@ -136,102 +131,6 @@
   font-size: var(--fs-14);
   line-height: var(--lh-ui);
   color: var(--text-secondary);
-}
-
-.emptyActions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-10);
-}
-
-.emptyPrimary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: var(--control-h-lg);
-  padding: 0 var(--sp-4);
-  border: 0;
-  border-radius: var(--r-1);
-  background: var(--ink);
-  color: var(--paper);
-  font-family: var(--font-ui);
-  font-size: var(--fs-13);
-  font-weight: var(--fw-semibold);
-  cursor: pointer;
-  transition:
-    background var(--dur-fast) var(--ease),
-    transform var(--dur-fast) var(--ease);
-}
-
-.emptyPrimary:hover {
-  background: color-mix(in srgb, var(--ink) 86%, var(--paper));
-}
-
-.emptyPrimary:active {
-  transform: translateY(1px);
-}
-
-.emptyPrimary svg {
-  width: 16px;
-  height: 16px;
-}
-
-.emptyKeyHint {
-  font-size: var(--fs-12);
-  color: var(--text-secondary);
-}
-
-.emptyRecent {
-  padding-top: var(--sp-2);
-}
-
-.emptyRecentHead {
-  font-size: var(--fs-12);
-  letter-spacing: 0.08em;
-  color: var(--text-secondary);
-  margin-bottom: var(--sp-2);
-}
-
-.emptyRecentRow {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  width: 100%;
-  padding: var(--sp-2);
-  border: 0;
-  border-radius: var(--r-1);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease);
-}
-
-.emptyRecentRow:hover {
-  background: var(--shell);
-}
-
-.emptyRecentRow svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  color: var(--muted);
-}
-
-.emptyRecentName {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-13);
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.emptyRecentMeta {
-  font-size: var(--fs-12);
-  color: var(--text-secondary);
-  white-space: nowrap;
 }
 
 .toast {

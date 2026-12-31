@@ -1,0 +1,366 @@
+/*
+ * 首屏「扉页」（v0.16.0 / spec §3.5 首次启动）：
+ * 纸面通栏、无卡片 / 投影 / 装饰线；hover 一律走 --shell（纸面规则 22）；
+ * 唯一彩色点是标识里的圆点（--accent）。
+ */
+
+.page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-5) var(--sp-6) var(--sp-4);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* 书眉：印刷页眉的角色，读屏不重复播报（标题由 h1 承担）。 */
+.runningHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  flex-shrink: 0;
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+}
+
+.runningBrand {
+  letter-spacing: 0.18em;
+}
+
+.runningKind {
+  letter-spacing: 0.06em;
+}
+
+.center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-10) 0 var(--sp-5);
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.mark {
+  display: block;
+  flex-shrink: 0;
+}
+
+.markPlate {
+  fill: var(--ink);
+}
+
+.markSheet {
+  fill: var(--paper);
+}
+
+.markDot {
+  fill: var(--accent);
+}
+
+/* 深色下外牌回 --shell、页片用暖白 --ink；若页片用 --paper 会与纸面同色消失。 */
+[data-theme="dark"] .markPlate {
+  fill: var(--shell);
+}
+
+[data-theme="dark"] .markSheet {
+  fill: var(--ink);
+}
+
+.title {
+  margin: var(--sp-3) 0 var(--sp-2);
+  font-family: var(--font-prose);
+  font-size: var(--fs-40);
+  line-height: var(--lh-head);
+  letter-spacing: -0.02em;
+  font-weight: var(--fw-semibold);
+  color: var(--ink);
+}
+
+.tagline {
+  margin: 0;
+  font-size: var(--fs-14);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+}
+
+.subline {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+}
+
+.column {
+  width: min(360px, 100%);
+  margin-top: var(--sp-6);
+}
+
+/* 目录主行动：左动作、中导引点线、右键位提示。 */
+.openButton {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  height: calc(var(--control-h-lg) + var(--sp-1));
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.openButton:hover,
+.openButton:focus-visible {
+  background: var(--shell);
+}
+
+.openLabel {
+  flex-shrink: 0;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-ui);
+  color: var(--ink);
+}
+
+/* 唯一装饰：文字点线 + 裁切，不用 border，不用背景图。 */
+.guideDots {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  letter-spacing: 0.24em;
+  color: var(--text-secondary);
+  opacity: 0.55;
+  user-select: none;
+}
+
+.keyHint {
+  flex-shrink: 0;
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+}
+
+.emptyHint {
+  margin: var(--sp-4) 0 0;
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+}
+
+.recent {
+  margin-top: var(--sp-4);
+}
+
+.recentHead {
+  margin: 0 0 var(--sp-2);
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-ui);
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+
+.recentList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recentRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-1) 0 var(--sp-3);
+  border-radius: var(--r-1);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.recentRow:hover,
+.recentRow:focus-within {
+  background: var(--shell);
+}
+
+.recentMain {
+  flex: 1;
+  min-width: 0;
+  height: min(var(--control-h-lg), var(--panel-tab-h));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.recentName {
+  display: block;
+  overflow: hidden;
+  font-family: var(--font-prose);
+  font-size: var(--fs-14);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-ui);
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recentTime {
+  flex-shrink: 0;
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.menuAnchor {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+/* 默认隐形但仍在 Tab 序里：行 :focus-within 时显形。类名含 Icon 以合法消费 --muted。 */
+.moreIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-btn);
+  height: var(--icon-btn);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-14);
+  line-height: var(--lh-ui);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.recentRow:hover .moreIcon,
+.recentRow:focus-within .moreIcon {
+  opacity: 1;
+}
+
+.moreIcon:hover,
+.moreIcon:focus-visible {
+  color: var(--ink);
+  background: var(--shell);
+}
+
+/*
+ * 菜单是浮层语言（与 FileTree 菜单一致）：--paper 底 + --shadow-menu。
+ * 不画 1px 边框——外壳结构线只允许区域线白名单（规则 16）。
+ */
+.menu {
+  position: absolute;
+  top: calc(100% + var(--sp-1));
+  right: 0;
+  z-index: var(--z-menu);
+  display: flex;
+  flex-direction: column;
+  min-width: max-content;
+  padding: var(--sp-1);
+  border-radius: var(--r-2);
+  background: var(--paper);
+  box-shadow: var(--shadow-menu);
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  height: var(--control-h);
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: var(--shell);
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-shrink: 0;
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+}
+
+.settingsButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--icon-btn);
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.settingsButton:hover,
+.settingsButton:focus-visible {
+  color: var(--ink);
+  background: var(--shell);
+}
+
+.settingsIcon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.version {
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .page {
+    padding-left: var(--sp-4);
+    padding-right: var(--sp-4);
+  }
+}

@@ -157,14 +157,34 @@ const settleScroll = (selector, wait = 300) => ({
 });
 
 /**
- * @typedef {{ name: string, mode?: string, themes?: string[], viewports?: string[], keepToast?: boolean, ready: string, actions: Array<{ js: string, input?: string, hover?: string, wait?: number, ready?: string, gone?: string }> }} VrState
+ * @typedef {{ name: string, mode?: string, themes?: string[], viewports?: string[], keepToast?: boolean, storage?: Record<string, string>, ready: string, actions: Array<{ js: string, input?: string, hover?: string, wait?: number, ready?: string, gone?: string }> }} VrState
  */
+
+// 与 mock-ipc 的冻结时间（2026-01-01 09:30 本地时间）对齐，保证相对时间标签稳定。
+const RECENT_TODAY = new Date(2026, 0, 1, 8, 30).getTime();
+const RECENT_YESTERDAY = new Date(2025, 11, 31, 18, 0).getTime();
+const RECENT_OLDER = new Date(2025, 11, 20, 12, 0).getTime();
 
 /** @type {VrState[]} */
 export const STATES = [
   {
     name: "01-empty",
-    ready: `#root > div`,
+    themes: ["light", "dark"],
+    ready: `[data-launcher]`,
+    actions: [],
+  },
+  {
+    name: "01b-empty-recent",
+    themes: ["light", "dark"],
+    storage: {
+      "iris.autoOpenLastVault": "false",
+      "iris.recentVaults": JSON.stringify([
+        { path: "/Users/demo/Documents/研究笔记", name: "研究笔记", openedAt: RECENT_TODAY },
+        { path: "/Users/demo/Documents/长文草稿", name: "长文草稿", openedAt: RECENT_YESTERDAY },
+        { path: "/Users/demo/Documents/读书摘录", name: "读书摘录", openedAt: RECENT_OLDER },
+      ]),
+    },
+    ready: `[data-launcher]`,
     actions: [],
   },
   {

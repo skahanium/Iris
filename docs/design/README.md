@@ -46,15 +46,16 @@ review_when: 设计资产、视觉基线或门禁变更时
 - **Callout 封闭类型清单 6 种**：`note` / `tip` / `important` / `warning` / `caution` / `quote`。未知类型退化为引用块并在块首标注原类型；不新增类型。
 - **题注与编号**：图注在插图下方、表注在表格上方；交叉引用为朱砂链接色；编号由解析层统一计数；带 `{-}` 的标题不编号。`章节编号` 开关只影响章编号线，不影响图/表题注编号。
 - **脚注**：正文上标引用 + 页边槽；≤880px 退化为文末脚注。
+- **首屏「扉页」**（v0.16.0，[ADR-0070](../decisions.md)）：未打开库时不渲染工作台外壳，只留 44px 裸顶栏 + 纸面扉页；五段（书眉 / 标识与 40px 衬线标题 / 目录式打开文件夹 / 最近索引 / 页脚），主体光学抬升；最近库只显示名称与相对时间、不显示路径；标识双主题反相（深色页片用 `--ink`）；导引点线是唯一装饰；朱砂仅标识圆点一处。
 - **导出浮层**沿 `--overlay` 语言；失败态必须给可执行修复指引；mermaid 渲染失败显式报错，不落空图。
 
 ## 视觉回归
 
 - **唯一非 Rust 工具**：`scripts/visual-regression.mjs`（headless Chrome + mock Tauri IPC）+ `scripts/visual-regression/{cdp,mock-ipc,png,states}.mjs`；`scripts/test-visual-cdp-timeout.mjs` 是 `cdp.mjs` 超时逻辑的单测。
-- **状态清单** `states.mjs` 当前 **37 个状态**（各带 `viewports` 白名单）；基线目录 `docs/design/visual-baseline/`（**156 张 PNG**，以 git 跟踪的文件数为唯一口径；本行是唯一声明处，其它文档不复述数字）。
+- **状态清单** `states.mjs` 当前 **38 个状态**（各带 `viewports` 白名单）；基线目录 `docs/design/visual-baseline/`（**168 张 PNG**，以 git 跟踪的文件数为唯一口径；本行是唯一声明处，其它文档不复述数字）。
 - **跑法**：`node scripts/visual-regression.mjs`（对拍，超阈值失败）· `--update`（重写基线）· `--only <name>` · `--threshold 0.002`。基线更新后必须跑一次 `--threshold 0` 复验。
 - **不进 CI**：基线绑定单台开发机（字体 + 光栅化器跨机器不可比），只在基线机本地随 `xtask gates --tier release` 执行（`xtask gates` 的 visual 步骤）。
-- **确定性**：mock 冻结 `Date`、清除 localStorage、`STABILIZE_CARET` 固化输入光标、`app.about` 版本用中性占位 `0.0.0-vr`（版本一致性由 `xtask version-check` 管）。
+- **确定性**：mock 冻结 `Date`、清除 localStorage（状态可用可选 `storage` 种子覆盖，每个 target 独立）、`STABILIZE_CARET` 固化输入光标、`app.about` 版本用中性占位 `0.0.0-vr`（版本一致性由 `xtask version-check` 管）。
 - **平台维度**：darwin 用 `docs/design/visual-baseline/`，其他平台用 `docs/design/visual-baseline-<platform>/`；目录不存在时显式 SKIP（exit 77）。Windows 基线属 Windows 真机验收（未立项）。
 - **窗口级（WKWebView）基线门禁已删**：`accept-visual-baseline.sh` 随 v0.12.21 大清理删除（ADR-0057）；现存基线全部来自上述 headless 内环。
 

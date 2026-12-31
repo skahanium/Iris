@@ -76,6 +76,17 @@ export function rememberVault(path: string, name: string): RecentVault[] {
   return next;
 }
 
+/** 从最近列表移除一条（按绝对路径）；写失败静默，返回新列表。 */
+export function forgetVault(path: string): RecentVault[] {
+  const next = loadRecentVaults().filter((item) => item.path !== path);
+  try {
+    localStorage.setItem(RECENT_VAULTS_KEY, JSON.stringify(next));
+  } catch {
+    // 隐私模式 / 配额满：缓存丢了不影响功能。
+  }
+  return next;
+}
+
 /** 相对时间标签：今天 / 昨天 / MM-DD（跨年时给年份）。 */
 export function recentLabel(openedAt: number, now = Date.now()): string {
   const d = new Date(openedAt);

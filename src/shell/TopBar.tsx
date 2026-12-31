@@ -31,6 +31,8 @@ export interface TopBarProps {
   active: string | null;
   dirty: boolean;
   hasVault: boolean;
+  /** 首屏扉页模式：只保留 44px 裸顶栏（拖拽区 + Windows 窗口控制），不渲染任何工作台按钮。 */
+  chromeOnly?: boolean;
   sidebarCollapsed: boolean;
   panelOpen: boolean;
   /** 窄屏时右栏不可用：保留按钮但禁用，避免“打开却看不见”。 */
@@ -53,6 +55,7 @@ export function TopBar({
   active,
   dirty,
   hasVault,
+  chromeOnly = false,
   sidebarCollapsed,
   panelOpen,
   panelAvailable = true,
@@ -93,6 +96,56 @@ export function TopBar({
       tabRefs.current.get(next.relPath)?.focus();
     });
   };
+
+  const windowControlsNode = windowControls && (
+    <div className={styles.windowControls} data-chrome-window-controls>
+      <Button size="icon"
+        type="button"
+        className={styles.captionButton}
+        onClick={windowControls.onMinimize}
+        aria-label="最小化"
+        title="最小化"
+        data-chrome-minimize
+      >
+        <MinimizeIcon />
+      </Button>
+      <Button size="icon"
+        type="button"
+        className={styles.captionButton}
+        onClick={windowControls.onToggleMaximize}
+        aria-label={windowControls.maximized ? "还原" : "最大化"}
+        title={windowControls.maximized ? "还原" : "最大化"}
+        data-chrome-maximize
+      >
+        {windowControls.maximized ? <RestoreIcon /> : <MaximizeIcon />}
+      </Button>
+      <Button size="icon"
+        type="button"
+        className={`${styles.captionButton} ${styles.captionClose}`}
+        onClick={windowControls.onClose}
+        aria-label="关闭"
+        title="关闭"
+        data-chrome-close
+      >
+        <CloseIcon />
+      </Button>
+    </div>
+  );
+
+  if (chromeOnly) {
+    return (
+      <div
+        className={styles.bar}
+        data-shell-topbar
+        data-window-chrome
+        data-tauri-drag-region="deep"
+        data-platform={platform}
+      >
+        <span className={styles.spacer} />
+        {windowControlsNode}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -242,40 +295,7 @@ export function TopBar({
         <PanelRightIcon size={17} />
       </Button>
 
-      {windowControls && (
-        <div className={styles.windowControls} data-chrome-window-controls>
-          <Button size="icon"
-            type="button"
-            className={styles.captionButton}
-            onClick={windowControls.onMinimize}
-            aria-label="最小化"
-            title="最小化"
-            data-chrome-minimize
-          >
-            <MinimizeIcon />
-          </Button>
-          <Button size="icon"
-            type="button"
-            className={styles.captionButton}
-            onClick={windowControls.onToggleMaximize}
-            aria-label={windowControls.maximized ? "还原" : "最大化"}
-            title={windowControls.maximized ? "还原" : "最大化"}
-            data-chrome-maximize
-          >
-            {windowControls.maximized ? <RestoreIcon /> : <MaximizeIcon />}
-          </Button>
-          <Button size="icon"
-            type="button"
-            className={`${styles.captionButton} ${styles.captionClose}`}
-            onClick={windowControls.onClose}
-            aria-label="关闭"
-            title="关闭"
-            data-chrome-close
-          >
-            <CloseIcon />
-          </Button>
-        </div>
-      )}
+      {windowControlsNode}
     </div>
   );
 }
