@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SettingsPanel } from "../SettingsPanel";
 import { DEFAULT_APPEARANCE } from "../appearance";
+import { shortcutLabel } from "../shortcutLabel";
+import type { CommandDescriptor } from "../../ipc/bindings/CommandDescriptor";
 import type { IndexStatus } from "../../ipc/bindings/IndexStatus";
 import type { PluginListEntry } from "../../ipc/bindings/PluginListEntry";
 
@@ -138,6 +140,7 @@ describe("SettingsPanel", () => {
       "heading-numbering",
       "nav-about",
       "nav-appearance",
+      "nav-commands",
       "nav-files",
       "nav-index",
       "nav-plugins",
@@ -530,6 +533,152 @@ describe("SettingsPanel 索引与维护页签（v0.16.3）", () => {
     expect(
       document.querySelector('[data-settings-group="parse-errors"]'),
     ).toBeNull();
+  });
+});
+
+// —— v0.16.5：「命令与快捷键」只读页签（宿主命令按命名空间分组）——
+function command(
+  overrides: Partial<CommandDescriptor> & Pick<CommandDescriptor, "id">,
+): CommandDescriptor {
+  return {
+    title: overrides.id,
+    description: "",
+    visibility: "public",
+    origin: "host",
+    milestone: "里程碑-M0",
+    shortcut: null,
+    when: null,
+    params: [],
+    cancelable: false,
+    long_running: false,
+    ...overrides,
+  };
+}
+
+const HOST_COMMANDS: CommandDescriptor[] = [
+  command({
+    id: "app.openVault",
+    title: "打开文件夹…",
+    description: "选择一个文件夹作为库",
+    visibility: "internal",
+    shortcut: "Cmd+O",
+  }),
+  command({ id: "app.about", title: "关于 Iris", description: "版本与构建信息" }),
+  command({
+    id: "doc.create",
+    title: "新建文档",
+    description: "新建一篇文档",
+    shortcut: "Cmd+N",
+  }),
+  command({
+    id: "doc.save",
+    title: "保存",
+    description: "保存当前文档",
+    visibility: "internal",
+    shortcut: "Cmd+S",
+  }),
+  command({
+    id: "index.rebuild",
+    title: "重建索引",
+    description: "重新扫描全库",
+    visibility: "internal",
+  }),
+  command({
+    id: "com.example.chart.decorate",
+    title: "插件命令",
+    description: "不应出现",
+    origin: "plugin",
+  }),
+];
+
+describe("SettingsPanel 命令与快捷键页签（v0.16.5）", () => {
+  function openCommandsTab(commands: CommandDescriptor[] | null) {
+    renderPanel({ commands });
+    fireEvent.click(screen.getByRole("button", { name: "命令与快捷键" }));
+    return screen.getByTestId("settings-commands-tab");
+  }
+
+  it("按命名空间分组并显示标题 / 说明 / 等宽 ID；插件命令与 milestone 不出现", () => {
+    const tab = openCommandsTab(HOST_COMMANDS);
+    expect(
+      screen
+        .getByRole("button", { name: "命令与快捷键" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+    const groups = Array.from(
+      tab.querySelectorAll<HTMLElement>("[data-settings-group]"),
+    ).map((el) => el.dataset.settingsGroup);
+    expect(groups).toEqual(["commands-app", "commands-doc", "commands-__internal"]);
+
+    const app = tab.querySelector<HTMLElement>(
+      '[data-settings-group="commands-app"]',
+    )!;
+    within(app).getByText("应用");
+    within(app).getByText("打开文件夹…");
+    within(app).getByText("选择一个文件夹作为库");
+    const id = within(app).getByText("app.openVault");
+    expect(id.tagName).toBe("CODE");
+
+    const doc = tab.querySelector<HTMLElement>(
+      '[data-settings-group="commands-doc"]',
+    )!;
+    within(doc).getByText("新建文档");
+    within(doc).getByText("新建一篇文档");
+
+    const internal = tab.querySelector<HTMLElement>(
+      '[data-settings-group="commands-__internal"]',
+    )!;
+    within(internal).getByText("内部");
+    within(internal).getByText("保存");
+    within(internal).getByText("doc.save");
+    within(internal).getByText("重建索引");
+    within(internal).getByText("index.rebuild");
+
+    expect(tab.textContent).not.toContain("插件命令");
+    expect(tab.textContent).not.toContain("com.example.chart.decorate");
+    expect(tab.textContent).not.toContain("里程碑-M0");
+
+    within(tab).getByText(/清单按当前上下文过滤/);
+    within(tab).getByText(/本页只读，不执行命令、不修改快捷键/);
+    within(tab).getByText(/插件贡献的命令不在此列/);
+    within(tab).getByText(/命令面板（⌘K）等宿主界面快捷键不在命令注册表内/);
+  });
+
+  it("有 shortcut 时渲染 kbd 且文本等于 shortcutLabel()；无 shortcut 不出现空 chip", () => {
+    const tab = openCommandsTab(HOST_COMMANDS);
+    const kbds = Array.from(tab.querySelectorAll("kbd")).map(
+      (el) => el.textContent,
+    );
+    expect(kbds).toEqual([
+      shortcutLabel("Cmd+O"),
+      shortcutLabel("Cmd+N"),
+      shortcutLabel("Cmd+S"),
+    ]);
+    expect(kbds.every((text) => Boolean(text))).toBe(true);
+    const noShortcut = tab.querySelector<HTMLElement>(
+      '[data-settings-command-id="app.about"]',
+    )!;
+    expect(noShortcut.querySelector("kbd")).toBeNull();
+    expect(noShortcut.querySelector('[data-settings-control]')).toBeNull();
+  });
+
+  it("页面只读：不含任何可执行按钮或链接", () => {
+    const tab = openCommandsTab(HOST_COMMANDS);
+    expect(within(tab).queryAllByRole("button")).toHaveLength(0);
+    expect(within(tab).queryAllByRole("link")).toHaveLength(0);
+  });
+
+  it("尚未读取时显示正在读取；空清单给显式空态，顶部说明仍在", () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "命令与快捷键" }));
+    let tab = screen.getByTestId("settings-commands-tab");
+    within(tab).getByText("正在读取命令清单…");
+    within(tab).getByText(/清单按当前上下文过滤/);
+    cleanup();
+
+    tab = openCommandsTab([]);
+    within(tab).getByText("当前上下文中没有可列出的宿主命令。");
+    within(tab).getByText(/本页只读，不执行命令、不修改快捷键/);
   });
 });
 

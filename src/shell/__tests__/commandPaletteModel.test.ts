@@ -139,6 +139,20 @@ describe("命令面板模型（v0.10.2）", () => {
     expect(groups[0].items.map((c) => c.id)).toEqual(["app.openVault"]);
   });
 
+  it("groupCommands 对原始清单仍按命名空间分组（PALETTE_HIDDEN_IDS 不被丢弃）", () => {
+    const groups = groupCommands([
+      cmd("doc.save"), // 面板隐藏，但原始清单要留在「文档」组
+      cmd("index.rebuild", "internal"),
+      cmd("app.about"), // 面板隐藏，但原始清单要留在「应用」组
+      cmd("doc.create"),
+    ]);
+    expect(groups.map((g) => g.label)).toEqual(["应用", "文档", "内部"]);
+    expect(groups[0].items.map((c) => c.id)).toEqual(["app.about"]);
+    expect(groups[1].items.map((c) => c.id)).toEqual(["doc.save", "doc.create"]);
+    expect(groups[2].items.map((c) => c.id)).toEqual(["index.rebuild"]);
+    expect(groups[2].internal).toBe(true);
+  });
+
   it("未登记的命名空间不丢（未来功能域按字母序追加）", () => {
     const groups = groupCommands([cmd("future.doThing"), cmd("app.openVault")]);
     expect(groups.map((g) => g.key)).toEqual(["app", "future"]);

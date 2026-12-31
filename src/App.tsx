@@ -188,6 +188,16 @@ const LINK_COMPLETION_DEPS: LinkCompletionDeps = { executeCommand, linkCandidate
 
 export default function App() {
   const [commands, setCommands] = useState<CommandDescriptor[]>([]);
+  /** v0.16.5：原始 command_list 清单（设置页只读展示，不受面板可见性策略影响）。 */
+  const [allCommands, setAllCommands] = useState<CommandDescriptor[] | null>(null);
+  /**
+   * 三个调用点（挂载、openPalette、上下文 effect）共享同一写入：
+   * 原始清单供设置页，paletteCommands 过滤后的清单供命令面板，避免两处口径漂移。
+   */
+  const applyCommandList = useCallback((items: CommandDescriptor[]) => {
+    setAllCommands(items);
+    setCommands(paletteCommands(items));
+  }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** 面板里当前上下文不可执行的命令（光标不在表格里时的 table.*）：灰显不隐藏。 */
   const [paletteUnavailable, setPaletteUnavailable] = useState<ReadonlySet<string>>(
@@ -1086,7 +1096,7 @@ export default function App() {
     );
     listenersReadyRef.current = Promise.all(tracks).then(() => undefined);
     listCommands(buildCommandContext(null, false))
-      .then((items) => setCommands(items))
+      .then(applyCommandList)
       .catch((e: unknown) => setToast(errorText(e), "error"));
     executeCommand("app.about")
       .then((value) => {
@@ -1103,7 +1113,7 @@ export default function App() {
     return () => {
       for (const u of unlisteners) void u.then((f) => f()).catch(() => undefined);
     };
-  }, [setConflictPath, setDocStatus, setMissingPath, setToast, setVault]);
+  }, [applyCommandList, setConflictPath, setDocStatus, setMissingPath, setToast, setVault]);
 
   const ensureSaved = useCallback(async (): Promise<boolean> => {
     const coordinator = docSession.ref.current?.coordinator;
@@ -2688,7 +2698,7 @@ export default function App() {
       // v0.10.2：面板可见性统一由 commandPaletteModel 决定（隐藏 6 条缺参数的死入口，
       // 它们各有正确位置；property.set 也在其中）。此前这里只剔 property.set，
       // 于是其它 5 条在面板里点了只弹「需要参数：…」。
-      setCommands(paletteCommands(items));
+      applyCommandList(items);
       const view = editorViewRef.current;
       const inTable = view ? hasTableTarget(view.state) : false;
       setPaletteUnavailable(
@@ -2706,7 +2716,7 @@ export default function App() {
     }
     setUnifiedOpen(false);
     setPaletteOpen(true);
-  }, [setToast]);
+  }, [applyCommandList, setToast]);
 
   // app.openSettings 是宿主 UI 意图；设置面板由外壳渲染（无 vault 亦可开）。
   const openSettings = useCallback(async () => {
@@ -3064,10 +3074,10 @@ export default function App() {
     );
     listCommands(context)
       .then((next) => {
-        if (epochRef.current === epoch) setCommands(paletteCommands(next));
+        if (epochRef.current === epoch) applyCommandList(next);
       })
       .catch(() => undefined);
-  }, [vault?.root, selected, missingPath, docStatus?.kind, docStatus?.baselineHash]);
+  }, [applyCommandList, vault?.root, selected, missingPath, docStatus?.kind, docStatus?.baselineHash]);
 
   // 关窗流程里要调 discardBlank（稳定引用），走 ref 以免给这个 effect 增依赖。
   const discardBlankRef = useRef(discardBlank);
@@ -3888,6 +3898,7 @@ export default function App() {
         indexInfo={indexInfo}
         parseErrors={parseErrors}
         longTask={longTask}
+        commands={allCommands}
         onStartIndexTask={(id) => void confirmAndStartIndexTask(id)}
         onCancelIndexTask={() => void cancelLongTask()}
         onClose={() => {

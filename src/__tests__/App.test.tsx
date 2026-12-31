@@ -534,6 +534,15 @@ const commands = [
     milestone: "M1a",
     shortcut: "Cmd+Shift+B",
   },
+  {
+    id: "com.example.chart.decorate",
+    title: "插件命令",
+    description: "",
+    visibility: "public",
+    origin: "plugin",
+    milestone: "M6",
+    shortcut: null,
+  },
 ];
 
 afterEach(cleanup);
@@ -840,6 +849,78 @@ describe("设置「索引与维护」页签（v0.16.3）", () => {
       resolveTask({ docs: 5, blocks: 20 });
       await pending;
     });
+  });
+});
+
+describe("设置「命令与快捷键」页签（v0.16.5）", () => {
+  const saveCommand = {
+    id: "doc.save",
+    title: "保存",
+    description: "保存当前文档",
+    visibility: "public",
+    origin: "host",
+    milestone: "M0",
+    shortcut: "Cmd+S",
+  };
+
+  function openCommandsTab(dialog: HTMLElement) {
+    fireEvent.click(within(dialog).getByRole("button", { name: "命令与快捷键" }));
+    return within(dialog).getByTestId("settings-commands-tab");
+  }
+
+  it("挂载调用点写入原始清单：设置页列出命令面板隐藏的宿主命令", async () => {
+    localStorage.setItem("iris.autoOpenLastVault", "false");
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    const tab = openCommandsTab(dialog);
+    await waitFor(() => within(tab).getByText("关于 Iris"));
+    within(tab).getByText("app.about");
+    // 插件命令不列（与命令面板同口径）
+    expect(within(tab).queryByText("插件命令")).toBeNull();
+    expect(within(tab).queryByText("com.example.chart.decorate")).toBeNull();
+  });
+
+  it("上下文 effect 写入原始清单：选中文档后设置页列出面板隐藏的 doc.save", async () => {
+    h.listCommands.mockImplementation(async (context: { hasDoc?: boolean } | null) =>
+      context?.hasDoc ? [...commands, saveCommand] : commands,
+    );
+    await mountWithDoc();
+    // 打开文档后，上下文 effect 以 hasDoc=true 重新拉取命令清单。
+    await waitFor(() => expect(h.listCommands.mock.calls.length).toBeGreaterThanOrEqual(2));
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    const tab = openCommandsTab(dialog);
+    await waitFor(() => within(tab).getByText("保存"));
+    within(tab).getByText("doc.save");
+    expect(within(tab).queryByText("插件命令")).toBeNull();
+  });
+
+  it("命令面板调用点写入原始清单；面板仍过滤隐藏与插件命令", async () => {
+    let paletteList = false;
+    h.listCommands.mockImplementation(async () =>
+      paletteList ? [...commands, saveCommand] : commands,
+    );
+    await mountWithDoc();
+    await waitFor(() => expect(h.listCommands.mock.calls.length).toBeGreaterThanOrEqual(2));
+    paletteList = true;
+    await openPalette();
+    expect(screen.queryByText("保存")).toBeNull();
+    expect(screen.queryByText("关于 Iris")).toBeNull();
+    expect(screen.queryByText("插件命令")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByLabelText("命令过滤")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    const tab = openCommandsTab(dialog);
+    within(tab).getByText("保存");
+    within(tab).getByText("doc.save");
+    within(tab).getByText("关于 Iris");
+    within(tab).getByText("app.about");
+    within(tab).getByText("app.openVault");
+    expect(within(tab).queryByText("插件命令")).toBeNull();
   });
 });
 

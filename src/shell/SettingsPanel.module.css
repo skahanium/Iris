@@ -545,6 +545,85 @@
   overflow-wrap: anywhere;
 }
 
+/* —— v0.16.5：命令与快捷键页签（只读清单，按命名空间分组）—— */
+.commandGroups {
+  margin-top: var(--sp-5);
+}
+
+.commandGroupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-12);
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+
+.commandGroupCount {
+  font-variant-numeric: tabular-nums;
+}
+
+.commandList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.commandItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-px);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-1);
+  background: var(--shell);
+}
+
+.commandHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+}
+
+.commandTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-13);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.commandShortcut {
+  flex-shrink: 0;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-1);
+  background: var(--paper);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: var(--lh-normal);
+}
+
+.commandDescription {
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.commandId {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 720px) {
   .layout {
     grid-template-columns: 132px minmax(0, 1fr);
