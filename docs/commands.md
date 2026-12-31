@@ -34,7 +34,7 @@ review_when: 命令或事件增删改时
 | `doc.saveAsset` | doc, ext, data | 将剪贴板图片（base64）经写入闸门落盘至文档同级 `assets/`，文件名 `<时间戳>-<随机>.<ext>`；返回 vault 相对路径 | 内部 | v0.15.0 |
 | `index.rebuild` | — | 全量重建索引（影子库执行，成功后换入；可取消，预算 600s） | 内部 | M0 |
 | `index.verify` | — | 全量内容 hash 校验；不一致即重索引（不受对账时间预算限制；影子库执行，可取消，预算 600s） | 内部 | v0.4.1 |
-| `app.openSettings` | — | 打开设置面板（宿主 UI 意图；外观 / 插件 / 关于三页签，外观按主题 / 正文排版 / 启动分组） | 内部 | M2 |
+| `app.openSettings` | — | 打开设置面板（宿主 UI 意图；页签与各页签内容见 spec §3.5） | 内部 | M2 |
 | `editor.toggleSource` | — | 切换源码模式（显示/隐藏块 ID 等语法标记；只改装饰，不改文档） | 公共 | M1a |
 | `editor.focusMode` | — | 专注模式（隐藏侧栏/右栏/状态栏，只留正文；宿主 UI 意图，返回 `{action:"toggleFocusMode"}`） | 公共 | M4 |
 | `editor.normalizeParagraphs` | — | 把当前选区（无选区时为全篇）顶层普通段落内的软换行转为空行（块分隔）；显式可撤销，不自动触发；见 spec §3.1 | 公共 | v0.15.0 |
@@ -221,7 +221,7 @@ review_when: 命令或事件增删改时
 ### `app.openSettings`（内部）
 
 - 参数：无。`when`：无（应用级，无 vault 亦可开）。返回 `{action: "openSettings"}`（宿主意图；外壳渲染设置浮层）。
-- 设置浮层三页签：外观（主题 / 正文排版 / 启动）、插件（宿主管理面）、关于（版本 / 构建，只读）。外观页正文排版依次为正文字号、正文栏宽、正文字体、强调色、段首缩进、章节编号；启动组为「启动时自动打开上次的库」开关。偏好读写失败在面板内提示并回退默认，不作为命令失败。
+- 设置浮层页签与各页签内容见 [spec.md](spec.md) §3.5；偏好读写失败在面板内提示并回退默认，不作为命令失败。
 - 关于数据：复用 `app.about` 的 `{name, version, build, platform}`；`build` 为 `IRIS_BUILD_ID` 或 debug / release 标识（只读，不含机器信息）。
 - 错误：无（除 `INTERNAL`）。
 

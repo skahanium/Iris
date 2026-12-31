@@ -4,9 +4,9 @@
 
 > Markdown 是数据格式，不是排版系统；文件是唯一真相，数据库是视图。
 
-- 状态：版本与阶段状态见 [docs/roadmap.md §1.3](docs/roadmap.md)；spec v0.64。
+- 状态：版本与阶段状态见 [docs/roadmap.md §1.3](docs/roadmap.md)；spec v0.65。
 - 文档入口：[docs/README.md](docs/README.md)
-- 当前阶段：无进行中版本；v0.16.1（设置面板骨架拆分与外观页签重排，补丁）已合入并打 tag（tag 保留）；结论已迁入 [docs/spec.md](docs/spec.md) v0.64、[docs/commands.md](docs/commands.md)、[docs/manual.md](docs/manual.md) 与 [docs/roadmap.md §1.3](docs/roadmap.md)，设置面板分步规划见 [docs/settings/README.md](docs/settings/README.md)（阶段收口时按维护规则 8 删除）。v0.16.0 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.63、[docs/decisions.md](docs/decisions.md) ADR-0070 与 [docs/manual.md](docs/manual.md)）；v0.15.2 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.58–v0.62 与 [ADR-0069](docs/decisions.md)）。v0.15.0 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.57、[docs/decisions.md](docs/decisions.md) ADR-0066–0068）；M6 已收口（v0.14.0，[ADR-0065](docs/decisions.md)），插件 API 自 v0.14.0 起冻结（[plugins.md](docs/plugins.md) §11）；版本与分支状态见 [docs/roadmap.md §1.3](docs/roadmap.md)。
+- 当前阶段：v0.16.2（「文件与库」页签，补丁）进行中（branch-v0.16.2，未合入）；结论已迁入 [docs/spec.md](docs/spec.md) v0.65、[docs/manual.md](docs/manual.md) 与 [docs/roadmap.md §1.3](docs/roadmap.md)，设置面板分步规划见 [docs/settings/README.md](docs/settings/README.md)（阶段收口时按维护规则 8 删除）。v0.16.1 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.64、[docs/commands.md](docs/commands.md) 与 [docs/manual.md](docs/manual.md)）。v0.16.0 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.63、[docs/decisions.md](docs/decisions.md) ADR-0070 与 [docs/manual.md](docs/manual.md)）；v0.15.2 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.58–v0.62 与 [ADR-0069](docs/decisions.md)）。v0.15.0 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.57、[docs/decisions.md](docs/decisions.md) ADR-0066–0068）；M6 已收口（v0.14.0，[ADR-0065](docs/decisions.md)），插件 API 自 v0.14.0 起冻结（[plugins.md](docs/plugins.md) §11）；版本与分支状态见 [docs/roadmap.md §1.3](docs/roadmap.md)。
 - 协作须知：[AGENTS.md](AGENTS.md)
 
 ## 是什么
