@@ -508,6 +508,23 @@ export const STATES = [
     ],
   },
   {
+    name: "08i-settings-search",
+    // v0.16.8：设置内搜索（查询「恢复」）——搜索框在 nav 底部，查询非空时
+    // 结果列表替代当前页签内容；08f–08h 已被占用，故顺延为 08i。
+    themes: ["light"],
+    viewports: ["wide", "narrow"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-settings-control="nav-appearance"]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="settings-search"]'))`,
+        input: "恢复",
+        ready: `[data-settings-search-result="layout-reset"]`,
+      },
+    ],
+  },
+  {
     name: "09-palette",
     ready: `#root > div`,
     actions: [STABILIZE_CARET, OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
