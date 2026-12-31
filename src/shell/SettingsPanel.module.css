@@ -108,7 +108,8 @@
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  padding: var(--sp-2) 0;
+  /* v0.16.1：行高收紧（不改面板高度），让正文排版六项尽量落在首屏。 */
+  padding: var(--sp-1) 0;
 }
 
 .fieldCopy {
