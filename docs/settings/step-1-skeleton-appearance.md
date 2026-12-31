@@ -17,7 +17,7 @@ review_when: 步 1 合入 main 后，或方案体系调整时
 
 ## 2. 依据
 
-- `src/shell/SettingsPanel.tsx` 549 行，已在债务 C2 的大文件清单里；nav 三页签、body 按页签切换、数据全由 props 注入。
+- `src/shell/SettingsPanel.tsx` 拆分前 583 行，已在债务 C2 的大文件清单里；nav 三页签、body 按页签切换、数据全由 props 注入。
 - `src/shell/SettingsPanel.module.css` 的 `.panel` 固定高度、`.body` 滚动、`.group` 只靠间距分组。
 - `src/shell/appearance.ts` 的 `applyAppearance` 只在 `fontProse` 与 `accentColor` 非空时 `setProperty`，清空时不 `removeProperty`。
 - `docs/spec.md` 第 511 行写「六项」，实现里还有正文字体、强调色、段首缩进；`docs/commands.md` 有两处漂移——命令表第 37 行写「八项」，`app.openSettings` 细节节第 224 行写「设置浮层五项」。
@@ -53,6 +53,7 @@ review_when: 步 1 合入 main 后，或方案体系调整时
 - 重拍 `08-settings` 的 4 张（wide、narrow、large、medium，light）。
 - `node scripts/visual-regression.mjs --update --only 08-settings` 后跑 `--threshold 0` 复验。
 - `docs/design/README.md` 的状态数与基线张数在重拍后核对。
+- 审视补记（v0.16.4）：设置面板共享样式变化会波及 `36-settings-plugins`；后续步骤一律跑全量视觉回归，不以「只点名 08-settings」为准。
 
 ## 8. 门禁与分支
 

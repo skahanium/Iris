@@ -4,7 +4,7 @@ owner: skahanium
 review_when: 步 7 合入 main 后，或方案体系调整时
 ---
 
-# 步 7 · 设置内搜索与收口（v0.16.7）
+# 步 7 · 设置内搜索与收口（v0.16.8）
 
 本文回答：这一步加什么搜索、怎么保证不改值、收口要做哪些事。
 本文不回答：各页签的内容（见步 1 至步 6）；契约条款本体（见 [spec.md](../spec.md)）。
@@ -57,7 +57,7 @@ review_when: 步 7 合入 main 后，或方案体系调整时
 
 ## 8. 门禁与分支
 
-- 分支：`branch-v0.16.7`（补丁），五处版本号同步，roadmap §1.3 加行。
+- 分支：`branch-v0.16.8`（补丁），五处版本号同步，roadmap §1.3 加行。
 - 依赖：步 1 至步 6 全部合入 main。
 - 提交层 `gates --tier commit`；合入前 `gates --tier behavior` 与 `verify-merge`。
 
