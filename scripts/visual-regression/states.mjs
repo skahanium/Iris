@@ -457,6 +457,21 @@ export const STATES = [
     ],
   },
   {
+    name: "08f-settings-commands",
+    // v0.16.5：设置「命令与快捷键」只读页签（宿主命令按命名空间分组；v0.16.4 已占用 08d / 08e）。
+    themes: ["light"],
+    viewports: ["wide", "narrow"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-settings-control="nav-commands"]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="nav-commands"]'))`,
+        ready: `[data-settings-command-id]`,
+      },
+    ],
+  },
+  {
     name: "09-palette",
     ready: `#root > div`,
     actions: [STABILIZE_CARET, OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
