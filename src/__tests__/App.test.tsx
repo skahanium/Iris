@@ -455,6 +455,22 @@ const commands = [
     shortcut: null,
   },
   {
+    id: "index.rebuild",
+    title: "重建索引",
+    description: "",
+    visibility: "internal",
+    milestone: "M0",
+    shortcut: null,
+  },
+  {
+    id: "index.verify",
+    title: "校验索引",
+    description: "",
+    visibility: "internal",
+    milestone: "v0.4.1",
+    shortcut: null,
+  },
+  {
     id: "doc.rename",
     title: "重命名",
     description: "",
@@ -676,7 +692,7 @@ describe("设置「索引与维护」页签（v0.16.3）", () => {
     });
     await waitFor(() => expect(rebuild.hasAttribute("disabled")).toBe(true));
     expect(verify.hasAttribute("disabled")).toBe(true);
-    // 运行中再点被拒绝：入口已禁用，不会再发一次执行。
+    // 入口禁用态：指针点击不触发第二次执行（App 级守卫另见下方命令面板用例）。
     fireEvent.click(rebuild);
     expect(
       h.executeCommand.mock.calls.filter(([id]) => id === "index.rebuild"),
@@ -694,6 +710,136 @@ describe("设置「索引与维护」页签（v0.16.3）", () => {
         within(dialog).queryByRole("button", { name: "取消" }),
       ).toBeNull(),
     );
+  });
+
+  async function openPending(taskId: "index.rebuild" | "index.verify") {
+    localStorage.setItem(
+      "iris.recentVaults",
+      JSON.stringify([{ path: "/vaults/latest", name: "Latest", openedAt: 300 }]),
+    );
+    let resolveTask: (value: unknown) => void = () => {};
+    const pending = new Promise((resolve) => {
+      resolveTask = resolve;
+    });
+    h.executeCommand.mockImplementation(async (id: string) =>
+      id === taskId ? pending : defaultExecute(id),
+    );
+    h.confirm.mockResolvedValue(true);
+    render(<App />);
+    await waitFor(() => expect(document.querySelector("#file-sidebar")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    openIndexTab(dialog);
+    return { dialog, resolveTask, pending };
+  }
+
+  it("确认取消：不启动 index.rebuild，也不出现进度与取消", async () => {
+    localStorage.setItem(
+      "iris.recentVaults",
+      JSON.stringify([{ path: "/vaults/latest", name: "Latest", openedAt: 300 }]),
+    );
+    h.confirm.mockResolvedValue(false);
+    render(<App />);
+    await waitFor(() => expect(document.querySelector("#file-sidebar")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    openIndexTab(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "全量重建索引" }));
+    await waitFor(() => expect(h.confirm).toHaveBeenCalled());
+    expect(
+      h.executeCommand.mock.calls.some(([id]) => id === "index.rebuild"),
+    ).toBe(false);
+    expect(within(dialog).queryByRole("button", { name: "取消" })).toBeNull();
+    expect(within(dialog).queryByText(/进度|正在准备/)).toBeNull();
+  });
+
+  it("全量校验入口经确认后调用 index.verify", async () => {
+    localStorage.setItem(
+      "iris.recentVaults",
+      JSON.stringify([{ path: "/vaults/latest", name: "Latest", openedAt: 300 }]),
+    );
+    h.confirm.mockResolvedValue(true);
+    render(<App />);
+    await waitFor(() => expect(document.querySelector("#file-sidebar")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    openIndexTab(dialog);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "全量校验索引与文件一致" }),
+    );
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(([id]) => id === "index.verify"),
+      ).toBe(true),
+    );
+    expect(h.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("全量校验索引与文件一致？期间保存与检索会变慢"),
+      expect.objectContaining({ okLabel: "继续", cancelLabel: "取消" }),
+    );
+  });
+
+  it("取消被拒（accepted:false）：提示无法取消，不卡在「正在取消…」", async () => {
+    const { dialog, resolveTask, pending } = await openPending("index.rebuild");
+    h.cancelCommand.mockResolvedValue({ accepted: false, reason: "committing" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "全量重建索引" }));
+    await waitFor(() =>
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "全量重建索引" })
+          .hasAttribute("disabled"),
+      ).toBe(true),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(h.cancelCommand).toHaveBeenCalledWith("run-test"));
+    const toast = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-toast]");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(toast.textContent).toContain("无法取消：任务已进入提交或已完成");
+    const cancel = within(dialog).getByRole("button", { name: "取消" });
+    expect(cancel.hasAttribute("disabled")).toBe(false);
+    await act(async () => {
+      resolveTask({ docs: 5, blocks: 20 });
+      await pending;
+    });
+  });
+
+  it("运行中经命令面板再发起被 startIndexTask 守卫拒绝（不产生第二次执行）", async () => {
+    const { resolveTask, pending } = await openPending("index.rebuild");
+    const dialog = screen.getByTestId("settings-panel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "全量重建索引" }));
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(([id]) => id === "index.rebuild"),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "全量重建索引" })
+          .hasAttribute("disabled"),
+      ).toBe(true),
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("settings-panel")).toBeNull());
+    const input = await openPalette();
+    fireEvent.change(input, { target: { value: "重建" } });
+    fireEvent.click(await screen.findByText("重建索引"));
+    await waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(2));
+    const toast = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-toast]");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(toast.textContent).toContain("已有全量重建索引在进行，请先取消或等待完成");
+    expect(
+      h.executeCommand.mock.calls.filter(([id]) => id === "index.rebuild"),
+    ).toHaveLength(1);
+    await act(async () => {
+      resolveTask({ docs: 5, blocks: 20 });
+      await pending;
+    });
   });
 });
 
@@ -3167,6 +3313,37 @@ describe("设置「文件与库」页签（v0.16.2）", () => {
     expect(
       JSON.parse(localStorage.getItem("iris.recentVaults") ?? "[]") as unknown[],
     ).toHaveLength(2);
+  });
+
+  it("清空全部以确认后的当前存储为准（确认期间新增的最近库一并清除）", async () => {
+    localStorage.setItem("iris.autoOpenLastVault", "false");
+    seedRecent(RECENT);
+    let resolveConfirm: (value: boolean) => void = () => {};
+    h.confirm.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveConfirm = resolve;
+        }),
+    );
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    openFilesTab(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "清空全部" }));
+    await waitFor(() => expect(h.confirm).toHaveBeenCalled());
+    // 确认期间模拟另一条最近库写入（如启动自动开库的 rememberVault）。
+    seedRecent([
+      ...RECENT,
+      { path: "/vaults/auto", name: "Auto", openedAt: 500 },
+    ]);
+    await act(async () => {
+      resolveConfirm(true);
+    });
+    await waitFor(() =>
+      expect(localStorage.getItem("iris.recentVaults")).toBe("[]"),
+    );
+    expect(document.querySelectorAll("[data-launcher-recent]").length).toBe(0);
   });
 
   it("恢复默认布局宽度后 iris.sidebarWidth / iris.panelWidth 写回默认值", async () => {

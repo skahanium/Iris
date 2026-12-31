@@ -60,7 +60,11 @@ export function SettingsIndex({
                 : "与状态栏同源，随索引事件刷新。"}
             </div>
           </div>
-          <output className={styles.value} data-testid="index-state-value">
+          <output
+            className={styles.value}
+            data-testid="index-state-value"
+            aria-label="当前索引状态"
+          >
             {stateText}
           </output>
         </div>
@@ -69,7 +73,11 @@ export function SettingsIndex({
             <div className={styles.label}>已索引文档数</div>
             <div className={styles.hint}>索引中已收录的笔记篇数。</div>
           </div>
-          <output className={styles.value} data-testid="index-docs-value">
+          <output
+            className={styles.value}
+            data-testid="index-docs-value"
+            aria-label="已索引文档数"
+          >
             {indexInfo ? `${indexInfo.docs} 篇` : "—"}
           </output>
         </div>
@@ -131,6 +139,19 @@ export function SettingsIndex({
       {parseErrors.length > 0 && (
         <div className={styles.group} data-settings-group="parse-errors">
           <div className={styles.groupHead}>解析错误</div>
+          <div className={styles.field}>
+            <div className={styles.fieldCopy}>
+              <div className={styles.label}>解析错误数</div>
+              <div className={styles.hint}>取解析错误清单长度，与状态栏同源。</div>
+            </div>
+            <output
+              className={styles.value}
+              data-testid="parse-error-count"
+              aria-label="解析错误数"
+            >
+              {parseErrors.length} 条
+            </output>
+          </div>
           <ul className={styles.parseErrorList}>
             {parseErrors.map((error) => (
               <li key={error.path} className={styles.parseErrorRow}>
@@ -139,7 +160,7 @@ export function SettingsIndex({
               </li>
             ))}
           </ul>
-          <p className={styles.hint}>条数与状态栏「解析错误 N 条」同源，只读；修复请打开对应笔记。</p>
+          <p className={styles.hint}>只读；修复请打开对应笔记。</p>
         </div>
       )}
     </>

@@ -1,7 +1,8 @@
 // 设置面板薄壳（M2 S1，spec §3.5 / 设计屏 6；v0.16.1 拆为薄壳 + 页签组件）。
-// 只保留 Modal、nav、页签切换、几何 marker 与 props 汇总；外观 / 插件 / 关于三页签
-// 分别在 settings/ 下的组件里。面板仍是薄壳：数据与动作都由 App 注入，这里不 invoke、
-// 不自建准入结论。浮层语言复用共享 Modal：半透明墨色遮罩、焦点陷阱、Esc 关闭。
+// 只保留 Modal、nav、页签切换、几何 marker 与 props 汇总；外观 / 文件与库 /
+// 索引与维护 / 插件 / 关于五页签分别在 settings/ 下的组件里。面板仍是薄壳：数据与
+// 动作都由 App 注入，这里不 invoke、不自建准入结论。浮层语言复用共享 Modal：
+// 半透明墨色遮罩、焦点陷阱、Esc 关闭。
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Modal } from "./Modal";
