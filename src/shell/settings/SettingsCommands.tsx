@@ -8,9 +8,15 @@
 import type { SettingsPanelProps } from "../SettingsPanel";
 import { groupCommands } from "../commandPaletteModel";
 import { shortcutLabel } from "../shortcutLabel";
+import { pageSearchItem, type SettingsSearchItem } from "./search";
 import styles from "../SettingsPanel.module.css";
 
 type SettingsCommandsProps = Pick<SettingsPanelProps, "commands">;
+
+/** 命令与快捷键只读页签：只有页签入口，不逐条索引宿主命令。 */
+export function commandsSearchItems(): SettingsSearchItem[] {
+  return [pageSearchItem("commands", "只读宿主命令与快捷键清单。")];
+}
 
 export function SettingsCommands({ commands = null }: SettingsCommandsProps) {
   const hostCommands =

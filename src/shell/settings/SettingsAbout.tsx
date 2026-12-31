@@ -5,6 +5,7 @@
 // 本组件不读写 localStorage、不 invoke。
 
 import type { SettingsPanelProps } from "../SettingsPanel";
+import { pageSearchItem, type SettingsSearchItem } from "./search";
 import styles from "../SettingsPanel.module.css";
 
 type SettingsAboutProps = Pick<
@@ -22,6 +23,21 @@ type SettingsAboutProps = Pick<
   | "uiPrefCount"
   | "onClearUiPrefs"
 >;
+
+/** 关于与诊断的可搜索项（含页签入口）；只清除动作一个控件。 */
+export function aboutSearchItems(): SettingsSearchItem[] {
+  return [
+    pageSearchItem("about", "应用与诊断信息。"),
+    {
+      id: "clear-ui-prefs",
+      title: "清除界面偏好并重载",
+      description:
+        "清除外观、最近库、启动开关、布局宽度、文件树与视图分区偏好；不修改库与文档；确认后先保存当前文档再整页重载。",
+      tab: "about",
+      controlKey: "clear-ui-prefs",
+    },
+  ];
+}
 
 export function SettingsAbout({
   version,

@@ -1,6 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { SettingsPanel } from "../SettingsPanel";
+import {
+  SettingsPanel,
+  buildSettingsSearchItems,
+  type IndexTaskState,
+} from "../SettingsPanel";
 import { DEFAULT_APPEARANCE } from "../appearance";
 import { shortcutLabel } from "../shortcutLabel";
 import type { CommandDescriptor } from "../../ipc/bindings/CommandDescriptor";
@@ -124,7 +128,7 @@ describe("SettingsPanel", () => {
     ).toBeNull();
   });
 
-  it("既有 data-settings-control 键保持不变", () => {
+  it("既有 data-settings-control 键保持不变，并新增 settings-search", () => {
     renderPanel();
     const dialog = screen.getByTestId("settings-panel");
     const keys = Array.from(
@@ -146,6 +150,7 @@ describe("SettingsPanel", () => {
       "nav-index",
       "nav-plugins",
       "paragraph-indent",
+      "settings-search",
       "theme-dark",
       "theme-light",
       "theme-system",
@@ -1058,5 +1063,270 @@ describe("SettingsPanel 插件页签（M6-8H）", () => {
     expect(button.getAttribute("data-settings-control")).toBe("plugin-refresh");
     fireEvent.click(button);
     expect(onRefreshPlugins).toHaveBeenCalledTimes(1);
+  });
+});
+
+// —— v0.16.8：设置内搜索 ——
+describe("SettingsPanel 设置内搜索（v0.16.8）", () => {
+  const originalScrollIntoView = Element.prototype.scrollIntoView;
+  const scrollIntoView = vi.fn();
+
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+
+  afterEach(() => {
+    scrollIntoView.mockReset();
+    if (originalScrollIntoView === undefined) {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    } else {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  function searchFor(value: string) {
+    const input = screen.getByRole("searchbox", { name: "搜索设置" });
+    fireEvent.change(input, { target: { value } });
+    return input;
+  }
+
+  it("搜索框在 nav 底部（type=search，键 settings-search）；空查询不渲染结果并显示当前页签", () => {
+    renderPanel();
+    const input = screen.getByRole("searchbox", { name: "搜索设置" });
+    expect(input.getAttribute("type")).toBe("search");
+    expect(input.getAttribute("data-settings-control")).toBe("settings-search");
+    expect(input.getAttribute("placeholder")).toBe("搜索设置");
+    const nav = input.closest("nav");
+    expect(nav).not.toBeNull();
+    expect(nav!.lastElementChild?.contains(input)).toBe(true);
+    expect(screen.queryByTestId("settings-search-results")).toBeNull();
+    within(screen.getByTestId("settings-panel")).getByRole("heading", {
+      name: "外观",
+    });
+  });
+
+  it("输入关键字出现匹配结果（标题与说明、大小写不敏感），不渲染当前页签且不改任何控件值", () => {
+    const props = renderPanel();
+    const input = searchFor("字号");
+    expect((input as HTMLInputElement).value).toBe("字号");
+    const results = screen.getByTestId("settings-search-results");
+    within(results).getByRole("heading", { name: "搜索结果" });
+    const buttons = Array.from(
+      results.querySelectorAll<HTMLElement>("[data-settings-search-result]"),
+    );
+    expect(buttons.map((el) => el.dataset.settingsSearchResult)).toEqual([
+      "font-size",
+    ]);
+    within(results).getByText("正文字号");
+    within(results).getByText("外观");
+    within(results).getByText("调整正文字号；长文阅读建议 17–19 px。");
+    // 非空查询时结果替代当前页签内容。
+    expect(screen.queryByRole("heading", { name: "外观" })).toBeNull();
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.prefs).toEqual(DEFAULT_APPEARANCE);
+
+    // 仅空白按空查询处理：回到当前页签，不渲染结果。
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(screen.queryByTestId("settings-search-results")).toBeNull();
+    screen.getByRole("heading", { name: "外观" });
+
+    // 去首尾空白 + 大小写不敏感：小写 h1 命中说明里的 H1–H3。
+    searchFor("  h1 ");
+    expect(
+      screen
+        .getByTestId("settings-search-results")
+        .querySelector('[data-settings-search-result="heading-numbering"]'),
+    ).not.toBeNull();
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
+
+  it("无匹配时给出明确空态", () => {
+    const props = renderPanel();
+    searchFor("不存在的设置项");
+    expect(screen.getByTestId("settings-search-empty").textContent).toContain(
+      "没有匹配的设置项",
+    );
+    expect(
+      document.querySelectorAll("[data-settings-search-result]"),
+    ).toHaveLength(0);
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
+
+  it("点击「字号」结果：切到外观页、滚动并聚焦字号滑杆一次，清空查询且不改值", async () => {
+    const props = renderPanel({ prefs: { ...DEFAULT_APPEARANCE } });
+    fireEvent.click(screen.getByRole("button", { name: "文件与库" }));
+    within(screen.getByTestId("settings-panel")).getByRole("heading", {
+      name: "文件与库",
+    });
+    searchFor("字号");
+    const result = screen
+      .getByTestId("settings-search-results")
+      .querySelector<HTMLElement>(
+        '[data-settings-search-result="font-size"]',
+      );
+    expect(result).not.toBeNull();
+    fireEvent.click(result!);
+    await waitFor(() =>
+      expect(screen.getByRole("slider", { name: "正文字号" })).toBeTruthy(),
+    );
+    const slider = screen.getByRole("slider", { name: "正文字号" });
+    expect(
+      (screen.getByRole("searchbox", { name: "搜索设置" }) as HTMLInputElement)
+        .value,
+    ).toBe("");
+    expect(screen.queryByTestId("settings-search-results")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "外观" }).getAttribute("aria-current"),
+    ).toBe("page");
+    expect((slider as HTMLInputElement).value).toBe("17");
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+    expect(
+      scrollIntoView.mock.instances[scrollIntoView.mock.instances.length - 1],
+    ).toBe(slider);
+    expect(document.activeElement).toBe(slider);
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
+
+  it("搜「索引」：页签入口排在结果首位，点击切到索引页签并聚焦页签入口", async () => {
+    const props = renderPanel();
+    searchFor("索引");
+    const results = screen.getByTestId("settings-search-results");
+    const buttons = Array.from(
+      results.querySelectorAll<HTMLElement>("[data-settings-search-result]"),
+    );
+    expect(buttons[0]?.dataset.settingsSearchResult).toBe("nav-index");
+    fireEvent.click(buttons[0]!);
+    await waitFor(() =>
+      within(screen.getByTestId("settings-panel")).getByRole("heading", {
+        name: "索引与维护",
+      }),
+    );
+    const navIndex = document.querySelector<HTMLElement>(
+      '[data-settings-control="nav-index"]',
+    )!;
+    expect(navIndex.getAttribute("aria-current")).toBe("page");
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+    expect(
+      scrollIntoView.mock.instances[scrollIntoView.mock.instances.length - 1],
+    ).toBe(navIndex);
+    expect(document.activeElement).toBe(navIndex);
+    expect(
+      (screen.getByRole("searchbox", { name: "搜索设置" }) as HTMLInputElement)
+        .value,
+    ).toBe("");
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
+
+  it("查询非空时 Esc 只清空查询（焦点不在搜索框也生效），空查询再 Esc 才关闭", () => {
+    const props = renderPanel();
+    searchFor("字号");
+    expect(screen.getByTestId("settings-search-results")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(
+      (screen.getByRole("searchbox", { name: "搜索设置" }) as HTMLInputElement)
+        .value,
+    ).toBe("");
+    expect(screen.queryByTestId("settings-search-results")).toBeNull();
+    expect(props.onClose).not.toHaveBeenCalled();
+
+    searchFor("索引");
+    fireEvent.keyDown(screen.getByRole("button", { name: "外观" }), {
+      key: "Escape",
+    });
+    expect(
+      (screen.getByRole("searchbox", { name: "搜索设置" }) as HTMLInputElement)
+        .value,
+    ).toBe("");
+    expect(screen.queryByTestId("settings-search-results")).toBeNull();
+    expect(props.onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("可搜索项清单覆盖全部既有 data-settings-control 键（含动态项），并覆盖六页签入口", () => {
+    const richRecent = [
+      { path: "/vault/一", name: "研究笔记", openedAt: Date.now() - 1000 },
+      { path: "/vault/二", name: "长文草稿", openedAt: Date.now() - 2000 },
+    ];
+    const richPlugins: PluginListEntry[] = [
+      ADMITTED,
+      {
+        pluginId: "com.example.off",
+        enabled: false,
+        admitted: true,
+        declared: ["fs-write", "network"],
+        granted: ["fs-write"],
+        effective: [],
+        refusal: null,
+      },
+      REFUSED,
+    ];
+    const richTask: IndexTaskState = {
+      id: "index.rebuild",
+      label: "重建索引",
+      runId: "run-1",
+      done: 1,
+      total: 3,
+      cancelling: false,
+    };
+    const options = {
+      hasVault: true,
+      recentVaults: richRecent,
+      longTask: richTask,
+      plugins: richPlugins,
+      pluginsLoaded: true,
+      pluginsError: null,
+    };
+    renderPanel(options);
+
+    const labels = {
+      appearance: "外观",
+      files: "文件与库",
+      index: "索引与维护",
+      commands: "命令与快捷键",
+      plugins: "插件",
+      about: "关于与诊断",
+    } as const;
+    const keysByTab: Record<string, Set<string>> = {};
+    for (const tab of Object.keys(labels) as (keyof typeof labels)[]) {
+      fireEvent.click(screen.getByRole("button", { name: labels[tab] }));
+      const keys = new Set(
+        Array.from(
+          document.querySelectorAll<HTMLElement>("[data-settings-control]"),
+        ).map((el) => el.dataset.settingsControl ?? ""),
+      );
+      // 搜索框在每一页签都渲染，且不是被索引项。
+      expect(keys.has("settings-search")).toBe(true);
+      keysByTab[tab] = keys;
+    }
+
+    const rendered = new Set<string>();
+    for (const keys of Object.values(keysByTab)) {
+      for (const key of keys) if (key !== "settings-search") rendered.add(key);
+    }
+    const items = buildSettingsSearchItems(options);
+    const itemKeys = items.map((item) => item.controlKey);
+    // 每项一键、无重复；集合与全部既有控件键完全一致（不是单向前缀匹配）。
+    expect(new Set(itemKeys).size).toBe(itemKeys.length);
+    expect(new Set(itemKeys)).toEqual(rendered);
+    // 每一项的控件键在它声明的页签里确实存在。
+    for (const item of items) {
+      expect(keysByTab[item.tab]?.has(item.controlKey)).toBe(true);
+    }
+    // 六页签入口齐全；settings-search 自身不进入索引。
+    expect(
+      items
+        .filter((item) => item.controlKey.startsWith("nav-"))
+        .map((item) => item.controlKey),
+    ).toEqual([
+      "nav-appearance",
+      "nav-files",
+      "nav-index",
+      "nav-commands",
+      "nav-plugins",
+      "nav-about",
+    ]);
+    expect(itemKeys).not.toContain("settings-search");
   });
 });

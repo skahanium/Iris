@@ -11,12 +11,97 @@ import {
   type Theme,
 } from "../appearance";
 import type { SettingsPanelProps } from "../SettingsPanel";
+import {
+  pageSearchItem,
+  type SettingsSearchItem,
+} from "./search";
 import styles from "../SettingsPanel.module.css";
 
 type SettingsAppearanceProps = Pick<
   SettingsPanelProps,
   "prefs" | "onChange" | "onMarker"
 >;
+
+/** 外观页签的可搜索项（含页签入口）；与下方控件键一一对应。 */
+export function appearanceSearchItems(): SettingsSearchItem[] {
+  const tab = "appearance" as const;
+  return [
+    pageSearchItem(tab, "主题与正文排版。"),
+    {
+      id: "theme-light",
+      title: "浅色",
+      description: "主题：浅色；改动立即生效。",
+      tab,
+      controlKey: "theme-light",
+    },
+    {
+      id: "theme-dark",
+      title: "深色",
+      description: "主题：深色；改动立即生效。",
+      tab,
+      controlKey: "theme-dark",
+    },
+    {
+      id: "theme-system",
+      title: "跟随系统",
+      description:
+        "主题：跟随系统；按 macOS / Windows 的深浅设置切换，改动立即生效。",
+      tab,
+      controlKey: "theme-system",
+    },
+    {
+      id: "font-size",
+      title: "正文字号",
+      description: "调整正文字号；长文阅读建议 17–19 px。",
+      tab,
+      controlKey: "font-size",
+    },
+    {
+      id: "content-width",
+      title: "正文栏宽",
+      description: "每行字数。行太长会看得累，太短会显得碎。",
+      tab,
+      controlKey: "content-width",
+    },
+    {
+      id: "font-prose",
+      title: "正文字体",
+      description: "正文与标题的衬线字体。留空使用系统默认。",
+      tab,
+      controlKey: "font-prose",
+    },
+    {
+      id: "accent-color",
+      title: "强调色",
+      description:
+        "链接与当前块标记的颜色。留空使用朱砂；改过之后可用「恢复默认」清除。",
+      tab,
+      controlKey: "accent-color",
+    },
+    {
+      id: "accent-color-reset",
+      title: "恢复默认强调色",
+      description: "清除自定义强调色，回到默认朱砂。",
+      tab,
+      controlKey: "accent-color-reset",
+    },
+    {
+      id: "paragraph-indent",
+      title: "段首缩进",
+      description: "为正文段落首行缩进 2em（中文排版惯例）。",
+      tab,
+      controlKey: "paragraph-indent",
+    },
+    {
+      id: "heading-numbering",
+      title: "章节编号",
+      description:
+        "为 H1–H3 标题自动编号（1 / 1.1 / 1.1.1）。图与表的题注不受影响。",
+      tab,
+      controlKey: "heading-numbering",
+    },
+  ];
+}
 
 export function SettingsAppearance({
   prefs,

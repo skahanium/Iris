@@ -3,7 +3,9 @@
 // 数据与动作由 App 注入，这里不 invoke、不自建准入结论。
 
 import type { Capability } from "../../ipc/bindings/Capability";
+import type { PluginListEntry } from "../../ipc/bindings/PluginListEntry";
 import type { SettingsPanelProps } from "../SettingsPanel";
+import { pageSearchItem, type SettingsSearchItem } from "./search";
 import styles from "../SettingsPanel.module.css";
 
 /** 能力 wire 名 → 用户可读标签（wire 名仍作等宽副行，便于与 manifest / 授权文件对账）。 */
@@ -30,6 +32,84 @@ type SettingsPluginsProps = Pick<
   | "onUnloadAllPlugins"
   | "onRefreshPlugins"
 >;
+
+/** 插件页的可搜索项（含页签入口）；插件项与下方渲染条件、授权状态保持一致。 */
+export function pluginSearchItems({
+  hasVault = false,
+  plugins = [],
+  pluginsLoaded = false,
+  pluginsError = null,
+}: {
+  hasVault?: boolean;
+  plugins?: PluginListEntry[];
+  pluginsLoaded?: boolean;
+  pluginsError?: string | null;
+} = {}): SettingsSearchItem[] {
+  const tab = "plugins" as const;
+  const items: SettingsSearchItem[] = [
+    pageSearchItem(tab, "插件管理与安全模式。"),
+  ];
+  if (hasVault) {
+    items.push({
+      id: "plugin-refresh",
+      title: "重新读取插件列表",
+      description: "重新读取插件目录与启用状态；不安装、不卸载。",
+      tab,
+      controlKey: "plugin-refresh",
+    });
+  }
+  if (hasVault && pluginsLoaded && !pluginsError) {
+    for (const plugin of plugins) {
+      if (!plugin.admitted) continue;
+      items.push({
+        id: `plugin-enabled-${plugin.pluginId}`,
+        title: `启用 ${plugin.pluginId}`,
+        description: plugin.enabled
+          ? "当前已启用；点击停用。只影响该插件是否加载。"
+          : "当前已停用；点击启用。只影响该插件是否加载。",
+        tab,
+        controlKey: `plugin-enabled-${plugin.pluginId}`,
+      });
+      for (const capability of plugin.declared) {
+        const granted = plugin.granted.includes(capability);
+        const effective = plugin.effective.includes(capability);
+        const label = CAPABILITY_LABELS[capability] ?? capability;
+        const key = `plugin-${granted ? "revoke" : "grant"}-${plugin.pluginId}-${capability}`;
+        items.push({
+          id: key,
+          title: `${label} · ${plugin.pluginId}`,
+          description: `能力 ${capability}；当前${
+            granted
+              ? effective
+                ? "已授权且生效（点击撤销）"
+                : "已授权但未生效（插件已停用，点击撤销）"
+              : "未授权（点击授权）"
+          }。`,
+          tab,
+          controlKey: key,
+        });
+      }
+    }
+  }
+  items.push(
+    {
+      id: "safe-mode-next-launch",
+      title: "下次以安全模式启动",
+      description: "下次启动不加载任何插件；不改写启用状态。",
+      tab,
+      controlKey: "safe-mode-next-launch",
+    },
+    {
+      id: "safe-mode-unload-all",
+      title: "立即卸载全部插件",
+      description:
+        "停用全部插件并清空本库的插件密钥；启用状态与授权不变，本次会话不再加载插件。",
+      tab,
+      controlKey: "safe-mode-unload-all",
+    },
+  );
+  return items;
+}
 
 export function SettingsPlugins({
   plugins = [],

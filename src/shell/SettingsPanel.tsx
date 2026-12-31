@@ -3,25 +3,44 @@
 // 索引与维护 / 命令与快捷键 / 插件 / 关于与诊断六页签分别在 settings/ 下的组件里。
 // 面板仍是薄壳：数据与动作都由 App 注入，这里不 invoke、不自建准入结论。浮层语言
 // 复用共享 Modal：半透明墨色遮罩、焦点陷阱、Esc 关闭。
+// v0.16.8：nav 底部加搜索框；可搜索项由各页签组件导出、这里汇总。查询非空时
+// `.body` 展示结果，Esc 先清空查询（由本面板接管，Modal 的 Esc 关闭让位）。
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Modal } from "./Modal";
+import { SearchIcon } from "./icons";
 import type { Appearance } from "./appearance";
 import type { RecentVault } from "./recentVaults";
 import type { ParseErrorItem } from "./StatusBar";
+import { imeGraceActive } from "../shared/ime";
 import type { Capability } from "../ipc/bindings/Capability";
 import type { CommandDescriptor } from "../ipc/bindings/CommandDescriptor";
 import type { IndexStatus } from "../ipc/bindings/IndexStatus";
 import type { PluginListEntry } from "../ipc/bindings/PluginListEntry";
 import type { PluginSafeModeState } from "../ipc/bindings/PluginSafeModeState";
 import type { TypesSnapshot } from "../ipc/bindings/TypesSnapshot";
-import { SettingsAbout } from "./settings/SettingsAbout";
-import { SettingsAppearance } from "./settings/SettingsAppearance";
-import { SettingsCommands } from "./settings/SettingsCommands";
-import { SettingsFilesVault } from "./settings/SettingsFilesVault";
-import { SettingsIndex } from "./settings/SettingsIndex";
-import { SettingsPlugins } from "./settings/SettingsPlugins";
+import { SettingsAbout, aboutSearchItems } from "./settings/SettingsAbout";
+import {
+  SettingsAppearance,
+  appearanceSearchItems,
+} from "./settings/SettingsAppearance";
+import {
+  SettingsCommands,
+  commandsSearchItems,
+} from "./settings/SettingsCommands";
+import {
+  SettingsFilesVault,
+  filesVaultSearchItems,
+} from "./settings/SettingsFilesVault";
+import { SettingsIndex, indexSearchItems } from "./settings/SettingsIndex";
+import { SettingsPlugins, pluginSearchItems } from "./settings/SettingsPlugins";
 import { SettingsTypeRegistry } from "./settings/SettingsTypeRegistry";
+import {
+  SETTINGS_TAB_LABELS,
+  matchSettingsItems,
+  type SettingsSearchItem,
+  type SettingsTab,
+} from "./settings/search";
 import styles from "./SettingsPanel.module.css";
 
 export type IndexTaskId = "index.rebuild" | "index.verify";
@@ -34,6 +53,39 @@ export interface IndexTaskState {
   done: number;
   total: number;
   cancelling: boolean;
+}
+
+type Tab = SettingsTab;
+
+export interface SettingsSearchIndexOptions {
+  hasVault?: boolean;
+  recentVaults?: readonly RecentVault[];
+  longTask?: IndexTaskState | null;
+  plugins?: PluginListEntry[];
+  pluginsLoaded?: boolean;
+  pluginsError?: string | null;
+}
+
+/**
+ * 汇总六页签组件导出的可搜索项，顺序固定为页签顺序
+ *（外观 → 文件与库 → 索引与维护 → 命令与快捷键 → 插件 → 关于与诊断）。
+ */
+export function buildSettingsSearchItems({
+  hasVault = false,
+  recentVaults = [],
+  longTask = null,
+  plugins = [],
+  pluginsLoaded = false,
+  pluginsError = null,
+}: SettingsSearchIndexOptions = {}): SettingsSearchItem[] {
+  return [
+    ...appearanceSearchItems(),
+    ...filesVaultSearchItems({ hasVault, recentVaults }),
+    ...indexSearchItems({ hasVault, longTask }),
+    ...commandsSearchItems(),
+    ...pluginSearchItems({ hasVault, plugins, pluginsLoaded, pluginsError }),
+    ...aboutSearchItems(),
+  ];
 }
 
 export interface SettingsPanelProps {
@@ -93,8 +145,6 @@ export interface SettingsPanelProps {
   onRefreshPlugins?: () => void;
 }
 
-type Tab = "appearance" | "files" | "index" | "commands" | "plugins" | "about";
-
 export function SettingsPanel({
   open,
   prefs,
@@ -140,9 +190,81 @@ export function SettingsPanel({
   onRefreshPlugins,
 }: SettingsPanelProps) {
   const [tab, setTab] = useState<Tab>("appearance");
+  const [query, setQuery] = useState("");
   const titleId = useId();
   const markerRef = useRef(onMarker);
   markerRef.current = onMarker;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const pendingTargetRef = useRef<string | null>(null);
+  const searching = query.trim() !== "";
+
+  const searchItems = useMemo(
+    () =>
+      buildSettingsSearchItems({
+        hasVault,
+        recentVaults,
+        longTask,
+        plugins,
+        pluginsLoaded,
+        pluginsError,
+      }),
+    [hasVault, recentVaults, longTask, plugins, pluginsLoaded, pluginsError],
+  );
+  const results = matchSettingsItems(searchItems, query);
+
+  // 关闭后清空搜索：再次打开回到当前页签，而不是残留上一次结果。
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      pendingTargetRef.current = null;
+    }
+  }, [open]);
+
+  // Esc 语义（v0.16.8）：查询非空只清空查询；查询为空（含仅空白）才关闭面板。
+  // Modal 的 Esc 关闭由 dismissOnEsc={false} 让出，这里统一接管（含焦点不在搜索框时）。
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (event.isComposing || imeGraceActive()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (query.trim() !== "") {
+        setQuery("");
+        return;
+      }
+      closeRef.current?.();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [open, query]);
+
+  // 结果点击：内容渲染完成后定位到对应控件一次（滚动入视口 + 可聚焦时聚焦）。
+  useEffect(() => {
+    if (!open) return;
+    const target = pendingTargetRef.current;
+    if (!target) return;
+    const el = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-settings-control]"),
+    ).find((node) => node.dataset.settingsControl === target);
+    pendingTargetRef.current = null;
+    if (!el) return;
+    el.scrollIntoView?.({ block: "center" });
+    el.focus({ preventScroll: true });
+  }, [open, tab, query]);
+
+  const selectTab = (next: Tab) => {
+    pendingTargetRef.current = null;
+    setTab(next);
+    setQuery("");
+  };
+
+  const jumpTo = (item: SettingsSearchItem) => {
+    pendingTargetRef.current = item.controlKey;
+    setTab(item.tab);
+    setQuery("");
+  };
 
   // E1 仅：输出控件视口矩形，验收脚本不依赖 Tab 顺序。
   useEffect(() => {
@@ -186,6 +308,7 @@ export function SettingsPanel({
     <Modal
       open={open}
       onClose={onClose}
+      dismissOnEsc={false}
       labelledBy={titleId}
       className={styles.panel}
       testId="settings-panel"
@@ -200,7 +323,7 @@ export function SettingsPanel({
             className={styles.navItem}
             aria-current={tab === "appearance" ? "page" : undefined}
             data-settings-control="nav-appearance"
-            onClick={() => setTab("appearance")}
+            onClick={() => selectTab("appearance")}
           >
             外观
           </button>
@@ -209,7 +332,7 @@ export function SettingsPanel({
             className={styles.navItem}
             aria-current={tab === "files" ? "page" : undefined}
             data-settings-control="nav-files"
-            onClick={() => setTab("files")}
+            onClick={() => selectTab("files")}
           >
             文件与库
           </button>
@@ -218,7 +341,7 @@ export function SettingsPanel({
             className={styles.navItem}
             aria-current={tab === "index" ? "page" : undefined}
             data-settings-control="nav-index"
-            onClick={() => setTab("index")}
+            onClick={() => selectTab("index")}
           >
             索引与维护
           </button>
@@ -227,7 +350,7 @@ export function SettingsPanel({
             className={styles.navItem}
             aria-current={tab === "commands" ? "page" : undefined}
             data-settings-control="nav-commands"
-            onClick={() => setTab("commands")}
+            onClick={() => selectTab("commands")}
           >
             命令与快捷键
           </button>
@@ -236,7 +359,7 @@ export function SettingsPanel({
             className={styles.navItem}
             aria-current={tab === "plugins" ? "page" : undefined}
             data-settings-control="nav-plugins"
-            onClick={() => setTab("plugins")}
+            onClick={() => selectTab("plugins")}
           >
             插件
           </button>
@@ -245,10 +368,24 @@ export function SettingsPanel({
             className={styles.navItem}
             aria-current={tab === "about" ? "page" : undefined}
             data-settings-control="nav-about"
-            onClick={() => setTab("about")}
+            onClick={() => selectTab("about")}
           >
             关于与诊断
           </button>
+          <div className={styles.searchBox}>
+            <SearchIcon size={14} className={styles.searchIcon} />
+            <input
+              type="search"
+              className={styles.searchInput}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索设置"
+              aria-label="搜索设置"
+              data-settings-control="settings-search"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
         </nav>
 
         <section className={styles.body} aria-labelledby={titleId}>
@@ -258,7 +395,45 @@ export function SettingsPanel({
             </p>
           )}
 
-          {tab === "appearance" ? (
+          {searching ? (
+            <div data-testid="settings-search-results">
+              <h3 className={styles.heading}>搜索结果</h3>
+              {results.length === 0 ? (
+                <p
+                  className={styles.note}
+                  data-testid="settings-search-empty"
+                  role="status"
+                >
+                  没有匹配的设置项。试试更短的关键词，例如「字号」「索引」或「插件」。
+                </p>
+              ) : (
+                <ul className={styles.searchResultList}>
+                  {results.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className={styles.searchResult}
+                        data-settings-search-result={item.controlKey}
+                        onClick={() => jumpTo(item)}
+                      >
+                        <span className={styles.searchResultHead}>
+                          <span className={styles.searchResultTitle}>
+                            {item.title}
+                          </span>
+                          <span className={styles.searchResultTab}>
+                            {SETTINGS_TAB_LABELS[item.tab]}
+                          </span>
+                        </span>
+                        <span className={styles.searchResultDesc}>
+                          {item.description}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : tab === "appearance" ? (
             <SettingsAppearance
               prefs={prefs}
               onChange={onChange}
