@@ -6,7 +6,7 @@
 
 - 状态：版本与阶段状态见 [docs/roadmap.md §1.3](docs/roadmap.md)；spec v0.64。
 - 文档入口：[docs/README.md](docs/README.md)
-- 当前阶段：v0.16.1（设置面板骨架拆分与外观页签重排，补丁）进行中（branch-v0.16.1，未合入）；结论已迁入 [docs/spec.md](docs/spec.md) v0.64、[docs/commands.md](docs/commands.md) 与 [docs/roadmap.md §1.3](docs/roadmap.md)，阶段文档按维护规则 8 已删除。v0.16.0 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.63、[docs/decisions.md](docs/decisions.md) ADR-0070 与 [docs/manual.md](docs/manual.md)）；v0.15.2 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.58–v0.62 与 [ADR-0069](docs/decisions.md)）。v0.15.0 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.57、[docs/decisions.md](docs/decisions.md) ADR-0066–0068）；M6 已收口（v0.14.0，[ADR-0065](docs/decisions.md)），插件 API 自 v0.14.0 起冻结（[plugins.md](docs/plugins.md) §11）；版本与分支状态见 [docs/roadmap.md §1.3](docs/roadmap.md)。
+- 当前阶段：v0.16.1（设置面板骨架拆分与外观页签重排，补丁）进行中（branch-v0.16.1，未合入）；结论已迁入 [docs/spec.md](docs/spec.md) v0.64、[docs/commands.md](docs/commands.md)、[docs/manual.md](docs/manual.md) 与 [docs/roadmap.md §1.3](docs/roadmap.md)，设置面板分步规划见 [docs/settings/README.md](docs/settings/README.md)（阶段收口时按维护规则 8 删除）。v0.16.0 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.63、[docs/decisions.md](docs/decisions.md) ADR-0070 与 [docs/manual.md](docs/manual.md)）；v0.15.2 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.58–v0.62 与 [ADR-0069](docs/decisions.md)）。v0.15.0 已交付并合入（结论见 [docs/spec.md](docs/spec.md) v0.57、[docs/decisions.md](docs/decisions.md) ADR-0066–0068）；M6 已收口（v0.14.0，[ADR-0065](docs/decisions.md)），插件 API 自 v0.14.0 起冻结（[plugins.md](docs/plugins.md) §11）；版本与分支状态见 [docs/roadmap.md §1.3](docs/roadmap.md)。
 - 协作须知：[AGENTS.md](AGENTS.md)
 
 ## 是什么
