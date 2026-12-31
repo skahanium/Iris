@@ -351,6 +351,38 @@
   color: var(--text-secondary);
 }
 
+/* —— v0.16.2：文件与库页签的最近打开（名称 + 相对时间，不显示路径）—— */
+.recentList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.recentRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--control-h);
+}
+
+.recentName {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-13);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.recentTime {
+  flex-shrink: 0;
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
 /* —— M6-8H：插件页签（宿主管理面）—— */
 .banner {
   margin: 0 0 var(--sp-3);

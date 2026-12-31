@@ -372,6 +372,30 @@ export const STATES = [
     actions: [OPEN_VAULT, { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-modal]` }],
   },
   {
+    name: "08b-settings-files",
+    // v0.16.2：设置「文件与库」页签（布局 / 最近打开 / 启动）。预置最近库并关闭自动
+    // 开库，再经 ⌘O 打开库（成功打开会把 vault 记到最近列表首位），保证三组都有内容。
+    themes: ["light"],
+    viewports: ["wide", "narrow"],
+    storage: {
+      "iris.autoOpenLastVault": "false",
+      "iris.recentVaults": JSON.stringify([
+        { path: "/Users/demo/Documents/研究笔记", name: "研究笔记", openedAt: RECENT_TODAY },
+        { path: "/Users/demo/Documents/长文草稿", name: "长文草稿", openedAt: RECENT_YESTERDAY },
+        { path: "/Users/demo/Documents/读书摘录", name: "读书摘录", openedAt: RECENT_OLDER },
+      ]),
+    },
+    ready: `[data-launcher]`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-settings-control="nav-files"]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="nav-files"]'))`,
+        ready: `[data-settings-control="layout-reset"]`,
+      },
+    ],
+  },
+  {
     name: "09-palette",
     ready: `#root > div`,
     actions: [STABILIZE_CARET, OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
