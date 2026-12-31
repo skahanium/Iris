@@ -206,15 +206,112 @@ describe("SettingsPanel", () => {
     expect(width.getAttribute("max")).toBe("96");
   });
 
-  it("关于页展示版本/构建，且只读", () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "关于" }));
+  it("关于与诊断：版本/构建 + 四类只读诊断信息", () => {
+    const plugins: PluginListEntry[] = [
+      {
+        pluginId: "com.example.a",
+        enabled: true,
+        admitted: true,
+        declared: [],
+        granted: [],
+        effective: [],
+        refusal: null,
+      },
+      {
+        pluginId: "com.example.b",
+        enabled: true,
+        admitted: false,
+        declared: [],
+        granted: [],
+        effective: [],
+        refusal: "manifest 缺失",
+      },
+    ];
+    renderPanel({
+      hasVault: true,
+      vaultName: "研究笔记",
+      vaultDocCount: 7,
+      pluginsLoaded: true,
+      plugins,
+      safeMode: { active: false, nextLaunch: true },
+      uiPrefCount: 5,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "关于与诊断" }));
+    screen.getByRole("heading", { name: "关于与诊断" });
     expect(screen.getByTestId("about-version").textContent).toBe("0.4.0");
     expect(screen.getByTestId("about-build").textContent).toBe(
       "debug · macos-aarch64",
     );
-    // 关于页不出现可编辑控件（四项里只有只读信息）。
+    expect(screen.getByTestId("about-vault").textContent).toBe(
+      "研究笔记 · 7 篇文档",
+    );
+    expect(screen.getByTestId("about-plugins").textContent).toBe(
+      "已发现 2 个 · 已准入 1 个",
+    );
+    expect(screen.getByTestId("about-safe-mode").textContent).toBe(
+      "未启用 · 下次启动仍启用",
+    );
+    expect(screen.getByTestId("about-ui-prefs").textContent).toBe("5 项");
+    // 应用与诊断信息只读：没有输入、滑杆或开关；清除动作是唯一显式按钮。
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByRole("button", { name: "深色" })).toBeNull();
+  });
+
+  it("关于与诊断：无库显示未打开库；读取中 / 失败 / 不可读都有显式文案", () => {
+    renderPanel({
+      hasVault: false,
+      pluginsLoaded: false,
+      safeMode: null,
+      uiPrefCount: null,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "关于与诊断" }));
+    expect(screen.getByTestId("about-vault").textContent).toBe("未打开库");
+    expect(screen.getByTestId("about-plugins").textContent).toBe("未打开库");
+    expect(screen.getByTestId("about-safe-mode").textContent).toBe("正在读取…");
+    expect(screen.getByTestId("about-ui-prefs").textContent).toBe("无法读取");
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "清除界面偏好并重载",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    cleanup();
+
+    renderPanel({
+      hasVault: true,
+      pluginsLoaded: false,
+      safeMode: { active: true, nextLaunch: false },
+      uiPrefCount: 0,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "关于与诊断" }));
+    expect(screen.getByTestId("about-plugins").textContent).toBe("正在读取…");
+    expect(screen.getByTestId("about-safe-mode").textContent).toBe(
+      "生效中 · 下次启动正常",
+    );
+    expect(screen.getByTestId("about-ui-prefs").textContent).toBe("0 项");
+    cleanup();
+
+    renderPanel({
+      hasVault: true,
+      pluginsLoaded: true,
+      pluginsError: "读取插件列表失败",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "关于与诊断" }));
+    expect(screen.getByTestId("about-plugins").textContent).toBe("读取失败");
+  });
+
+  it("清除界面偏好按钮只调注入回调（确认、冲刷保存与重载在 App）", () => {
+    const onClearUiPrefs = vi.fn();
+    renderPanel({ hasVault: true, onClearUiPrefs });
+    fireEvent.click(screen.getByRole("button", { name: "关于与诊断" }));
+    const button = screen.getByRole("button", { name: "清除界面偏好并重载" });
+    expect(button.getAttribute("data-settings-control")).toBe("clear-ui-prefs");
+    fireEvent.click(button);
+    expect(onClearUiPrefs).toHaveBeenCalledTimes(1);
+    screen.getByText(/不修改库与文档/);
   });
 
   it("偏好错误以 alert 显示", () => {
@@ -762,6 +859,7 @@ describe("SettingsPanel 插件页签（M6-8H）", () => {
     ).map((el) => el.dataset.settingsControl);
     expect(keys).toEqual(
       expect.arrayContaining([
+        "plugin-refresh",
         "plugin-enabled-com.example.chart",
         "plugin-revoke-com.example.chart-editor:decorate",
         "plugin-grant-com.example.chart-fs-read",
@@ -795,15 +893,38 @@ describe("SettingsPanel 插件页签（M6-8H）", () => {
     renderPanel({ hasVault: false, pluginsLoaded: true });
     fireEvent.click(screen.getByRole("button", { name: "插件" }));
     expect(screen.getByText("打开 vault 后可管理插件。")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重新读取插件列表" })).toBeNull();
 
     cleanup();
     renderPanel({ hasVault: true, pluginsLoaded: true, plugins: [] });
     fireEvent.click(screen.getByRole("button", { name: "插件" }));
-    expect(screen.getByText("此 vault 没有插件。")).toBeTruthy();
+    screen.getByText(/此 vault 没有插件。/);
+    screen.getByText(/plugins\/<id>\/ 目录（清单为 manifest\.json）/);
+    screen.getByText(/启用状态在 vault 根 iris\.yaml 的 plugins\.enabled/);
+    screen.getByText(/零插件时 Iris 完整可用，本页不提供安装与卸载/);
+    screen.getByRole("button", { name: "重新读取插件列表" });
 
     cleanup();
     renderPanel({ hasVault: true, pluginsLoaded: true, pluginsError: "读取失败" });
     fireEvent.click(screen.getByRole("button", { name: "插件" }));
     expect(screen.getByRole("alert").textContent).toContain("读取失败");
+    // 读取失败时不再同时声称「此 vault 没有插件」。
+    expect(screen.queryByText(/此 vault 没有插件。/)).toBeNull();
+  });
+
+  it("空态指引与「重新读取插件列表」：按钮只调注入回调", () => {
+    const onRefreshPlugins = vi.fn();
+    renderPanel({
+      hasVault: true,
+      pluginsLoaded: true,
+      plugins: [],
+      onRefreshPlugins,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "插件" }));
+    screen.getByText(/插件放在 vault 的 plugins\/<id>\/ 目录/);
+    const button = screen.getByRole("button", { name: "重新读取插件列表" });
+    expect(button.getAttribute("data-settings-control")).toBe("plugin-refresh");
+    fireEvent.click(button);
+    expect(onRefreshPlugins).toHaveBeenCalledTimes(1);
   });
 });

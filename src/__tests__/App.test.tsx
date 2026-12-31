@@ -33,6 +33,7 @@ const h = vi.hoisted(() => {
   const listCommands = vi.fn();
   const executeCommand = vi.fn();
   const cancelCommand = vi.fn();
+  const reloadPage = vi.fn();
   const readDoc = vi.fn();
   const docList = vi.fn();
   const blockAt = vi.fn();
@@ -218,6 +219,7 @@ const h = vi.hoisted(() => {
     listCommands,
     executeCommand,
     cancelCommand,
+    reloadPage,
     readDoc,
     docList,
     blockAt,
@@ -288,6 +290,10 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 vi.mock("../shell/appMenu", () => ({
   installAppMenu: vi.fn(async () => undefined),
+}));
+
+vi.mock("../shell/reload", () => ({
+  reloadPage: h.reloadPage,
 }));
 
 vi.mock("../ipc/commands", () => ({
@@ -552,6 +558,7 @@ beforeEach(() => {
   h.confirm.mockReset();
   h.listCommands.mockReset();
   h.executeCommand.mockReset();
+  h.reloadPage.mockReset();
   h.readDoc.mockReset();
   h.docList.mockReset();
   h.docList.mockResolvedValue([]);
@@ -1981,11 +1988,28 @@ describe("App 导航守卫与关窗", () => {
     expect(screen.queryByText("先打开一个文件夹")).toBeNull();
   });
 
-  it("设置「关于」显示版本、构建与平台", async () => {
+  it("设置「关于与诊断」显示版本、构建、平台与四类诊断信息", async () => {
     await mountWithDoc();
+    h.executeCommand.mockImplementation(async (id: string) => {
+      if (id === "app.pluginList") {
+        return [
+          {
+            pluginId: "com.example.chart",
+            enabled: true,
+            admitted: true,
+            declared: [],
+            granted: [],
+            effective: [],
+            refusal: null,
+          },
+        ];
+      }
+      return defaultExecute(id);
+    });
+    h.pluginSafeModeState.mockResolvedValue({ active: true, nextLaunch: false });
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
     const dialog = await screen.findByTestId("settings-panel");
-    fireEvent.click(within(dialog).getByRole("button", { name: "关于" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "关于与诊断" }));
     await waitFor(() =>
       expect(within(dialog).getByTestId("about-version").textContent).toBe(
         "0.1.0",
@@ -1996,6 +2020,105 @@ describe("App 导航守卫与关窗", () => {
     );
     expect(within(dialog).getByTestId("about-build").textContent).toContain(
       "macos-aarch64",
+    );
+    expect(within(dialog).getByTestId("about-vault").textContent).toBe(
+      "vault · 1 篇文档",
+    );
+    await waitFor(() =>
+      expect(within(dialog).getByTestId("about-plugins").textContent).toBe(
+        "已发现 1 个 · 已准入 1 个",
+      ),
+    );
+    await waitFor(() =>
+      expect(within(dialog).getByTestId("about-safe-mode").textContent).toBe(
+        "生效中 · 下次启动正常",
+      ),
+    );
+    const prefText = within(dialog).getByTestId("about-ui-prefs").textContent;
+    expect(prefText).toMatch(/^\d+ 项$/);
+    expect(Number.parseInt(prefText ?? "0", 10)).toBeGreaterThan(0);
+  });
+
+  it("关于与诊断：确认后清空 iris.* 并重载，不碰其他 localStorage 键", async () => {
+    localStorage.setItem("iris.sidebarWidth", "300");
+    localStorage.setItem("other.key", "keep");
+    h.confirm.mockResolvedValue(true);
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "关于与诊断" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "清除界面偏好并重载" }),
+    );
+    await waitFor(() => expect(h.reloadPage).toHaveBeenCalledTimes(1));
+    expect(h.confirm).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "外观、最近库、启动开关、布局宽度、文件树与视图分区偏好",
+      ),
+      expect.objectContaining({ title: "Iris", okLabel: "清除并重载" }),
+    );
+    expect(h.confirm.mock.calls[0][0]).toContain("不修改库与文档");
+    expect(h.confirm.mock.calls[0][0]).toContain("请先保存当前文档");
+    const irisKeys = Array.from(
+      { length: localStorage.length },
+      (_, i) => localStorage.key(i),
+    ).filter((key) => key?.startsWith("iris."));
+    expect(irisKeys).toEqual([]);
+    expect(localStorage.getItem("other.key")).toBe("keep");
+  });
+
+  it("关于与诊断：清除确认取消则不清空、不重载", async () => {
+    localStorage.setItem("iris.sidebarWidth", "300");
+    h.confirm.mockResolvedValue(false);
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "关于与诊断" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "清除界面偏好并重载" }),
+    );
+    await waitFor(() => expect(h.confirm).toHaveBeenCalled());
+    expect(localStorage.getItem("iris.sidebarWidth")).toBe("300");
+    expect(h.reloadPage).not.toHaveBeenCalled();
+  });
+
+  it("关于与诊断：当前文档保存失败时不清空偏好、不重载", async () => {
+    const coordinator = await mountWithDoc();
+    coordinator.dirty = true;
+    coordinator.requestSave = vi.fn(async () => {});
+    localStorage.setItem("iris.sidebarWidth", "300");
+    h.confirm.mockResolvedValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "关于与诊断" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "清除界面偏好并重载" }),
+    );
+    await waitFor(() => expect(coordinator.requestSave).toHaveBeenCalled());
+    expect(h.confirm).toHaveBeenCalled();
+    expect(h.reloadPage).not.toHaveBeenCalled();
+    expect(localStorage.getItem("iris.sidebarWidth")).toBe("300");
+  });
+
+  it("设置「插件」：重新读取插件列表再次拉取 app.pluginList", async () => {
+    await mountWithDoc();
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "插件" }));
+    const refresh = await within(dialog).findByRole("button", {
+      name: "重新读取插件列表",
+    });
+    const before = h.executeCommand.mock.calls.filter(
+      ([id]) => id === "app.pluginList",
+    ).length;
+    fireEvent.click(refresh);
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.filter(([id]) => id === "app.pluginList")
+          .length,
+      ).toBe(before + 1),
     );
   });
 

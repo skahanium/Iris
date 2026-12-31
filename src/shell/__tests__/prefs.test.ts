@@ -3,6 +3,7 @@ import {
   AUTO_OPEN_LAST_VAULT_DEFAULT,
   AUTO_OPEN_LAST_VAULT_KEY,
   clearUiPrefs,
+  countUiPrefs,
   loadBoolPref,
   loadNumberPref,
   saveBoolPref,
@@ -67,5 +68,23 @@ describe("prefs", () => {
     clearUiPrefs();
     expect(localStorage.getItem("iris.sidebarWidth")).toBeNull();
     expect(localStorage.getItem("other.key")).toBe("keep");
+  });
+
+  it("countUiPrefs 只数 iris.*，不可读时返回 null（不伪装成 0）", () => {
+    localStorage.setItem("iris.sidebarWidth", "300");
+    localStorage.setItem("iris.autoOpenLastVault", "false");
+    localStorage.setItem("other.key", "keep");
+    expect(countUiPrefs()).toBe(2);
+    clearUiPrefs();
+    expect(countUiPrefs()).toBe(0);
+
+    const keySpy = vi.spyOn(Storage.prototype, "key").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    try {
+      expect(countUiPrefs()).toBeNull();
+    } finally {
+      keySpy.mockRestore();
+    }
   });
 });

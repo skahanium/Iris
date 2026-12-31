@@ -71,11 +71,14 @@ import { usePanelQueries } from "./shell/usePanelQueries";
 import {
   AUTO_OPEN_LAST_VAULT_DEFAULT,
   AUTO_OPEN_LAST_VAULT_KEY,
+  clearUiPrefs,
+  countUiPrefs,
   loadBoolPref,
   loadNumberPref,
   saveBoolPref,
   saveNumberPref,
 } from "./shell/prefs";
+import { reloadPage } from "./shell/reload";
 import type { FileEntry } from "./ipc/bindings/FileEntry";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
@@ -411,6 +414,8 @@ export default function App() {
   // —— M6-8H：设置页插件管理（宿主管理面，`docs/plugins.md` §5 的入口）——
   // 列表来自 `app.pluginList`（管理面）；贡献面仍走 `plugin_admission`（安全模式下宿主回空快照）。
   const hasVault = Boolean(vault);
+  // 关于与诊断：界面偏好项数在设置打开时按 iris. 前缀现算，面板不直接读 localStorage。
+  const uiPrefCount = settingsOpen ? countUiPrefs() : null;
 
   const removeRecentVault = useCallback(
     (path: string) => setRecentVaults(forgetVault(path)),
@@ -1125,6 +1130,19 @@ export default function App() {
     }
     return true;
   }, [setToast]);
+
+  // 清除界面偏好并重载：先确认；确认后先冲刷当前文档（保存失败则中止），再只清 iris.*
+  // 并整页重载，与错误边界同一套 clearUiPrefs + reloadPage 做法。
+  const clearUiPrefsAndReload = useCallback(async () => {
+    const confirmed = await dialogConfirm(
+      "清除界面偏好并重载？\n\n会清除外观、最近库、启动开关、布局宽度、文件树与视图分区偏好；不修改库与文档。未保存的编辑会丢失，请先保存当前文档。",
+      { title: "Iris", okLabel: "清除并重载", cancelLabel: "取消" },
+    );
+    if (!confirmed) return;
+    if (!(await ensureSaved())) return;
+    clearUiPrefs();
+    reloadPage();
+  }, [ensureSaved]);
 
   const editViewSource = useCallback(() => {
     setViewSourceMode(true);
@@ -3899,6 +3917,10 @@ export default function App() {
         parseErrors={parseErrors}
         longTask={longTask}
         commands={allCommands}
+        vaultName={vault?.name ?? null}
+        vaultDocCount={vault?.docs.length ?? 0}
+        uiPrefCount={uiPrefCount}
+        onClearUiPrefs={() => void clearUiPrefsAndReload()}
         onStartIndexTask={(id) => void confirmAndStartIndexTask(id)}
         onCancelIndexTask={() => void cancelLongTask()}
         onClose={() => {
@@ -3924,6 +3946,7 @@ export default function App() {
         }
         onSetNextSafeMode={setNextSafeMode}
         onUnloadAllPlugins={() => void unloadAllPlugins()}
+        onRefreshPlugins={refreshPluginList}
       />
 
       {paletteOpen && (

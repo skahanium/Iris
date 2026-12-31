@@ -1,8 +1,8 @@
 // 设置面板薄壳（M2 S1，spec §3.5 / 设计屏 6；v0.16.1 拆为薄壳 + 页签组件）。
 // 只保留 Modal、nav、页签切换、几何 marker 与 props 汇总；外观 / 文件与库 /
-// 索引与维护 / 命令与快捷键 / 插件 / 关于六页签分别在 settings/ 下的组件里。面板仍是
-// 薄壳：数据与动作都由 App 注入，这里不 invoke、不自建准入结论。浮层语言复用共享
-// Modal：半透明墨色遮罩、焦点陷阱、Esc 关闭。
+// 索引与维护 / 命令与快捷键 / 插件 / 关于与诊断六页签分别在 settings/ 下的组件里。
+// 面板仍是薄壳：数据与动作都由 App 注入，这里不 invoke、不自建准入结论。浮层语言
+// 复用共享 Modal：半透明墨色遮罩、焦点陷阱、Esc 关闭。
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Modal } from "./Modal";
@@ -63,6 +63,11 @@ export interface SettingsPanelProps {
   onCancelIndexTask?: () => void;
   /** 命令与快捷键页签：原始 command_list 清单（null 表示尚未读取）。 */
   commands?: readonly CommandDescriptor[] | null;
+  /** 关于与诊断页签：本库信息与界面偏好项数（App 注入；面板不直接读 localStorage）。 */
+  vaultName?: string | null;
+  vaultDocCount?: number;
+  uiPrefCount?: number | null;
+  onClearUiPrefs?: () => void;
   onClose: () => void;
   onMarker?: (step: string, data?: unknown) => void;
   /** M6-8H：插件管理（宿主管理面）。缺省视为未开库、无插件。 */
@@ -78,6 +83,7 @@ export interface SettingsPanelProps {
   onRevokePlugin?: (pluginId: string, capability: Capability) => void;
   onSetNextSafeMode?: (enabled: boolean) => void;
   onUnloadAllPlugins?: () => void;
+  onRefreshPlugins?: () => void;
 }
 
 type Tab = "appearance" | "files" | "index" | "commands" | "plugins" | "about";
@@ -104,6 +110,10 @@ export function SettingsPanel({
   onStartIndexTask,
   onCancelIndexTask,
   commands = null,
+  vaultName = null,
+  vaultDocCount = 0,
+  uiPrefCount = null,
+  onClearUiPrefs,
   onClose,
   onMarker,
   plugins = [],
@@ -116,6 +126,7 @@ export function SettingsPanel({
   onRevokePlugin,
   onSetNextSafeMode,
   onUnloadAllPlugins,
+  onRefreshPlugins,
 }: SettingsPanelProps) {
   const [tab, setTab] = useState<Tab>("appearance");
   const titleId = useId();
@@ -225,7 +236,7 @@ export function SettingsPanel({
             data-settings-control="nav-about"
             onClick={() => setTab("about")}
           >
-            关于
+            关于与诊断
           </button>
         </nav>
 
@@ -278,9 +289,23 @@ export function SettingsPanel({
               onRevokePlugin={onRevokePlugin}
               onSetNextSafeMode={onSetNextSafeMode}
               onUnloadAllPlugins={onUnloadAllPlugins}
+              onRefreshPlugins={onRefreshPlugins}
             />
           ) : (
-            <SettingsAbout version={version} build={build} platform={platform} />
+            <SettingsAbout
+              version={version}
+              build={build}
+              platform={platform}
+              hasVault={hasVault}
+              vaultName={vaultName}
+              vaultDocCount={vaultDocCount}
+              plugins={plugins}
+              pluginsLoaded={pluginsLoaded}
+              pluginsError={pluginsError}
+              safeMode={safeMode}
+              uiPrefCount={uiPrefCount}
+              onClearUiPrefs={onClearUiPrefs}
+            />
           )}
         </section>
       </div>
