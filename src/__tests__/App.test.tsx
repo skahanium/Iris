@@ -32,6 +32,7 @@ const h = vi.hoisted(() => {
   const confirm = vi.fn();
   const listCommands = vi.fn();
   const executeCommand = vi.fn();
+  const cancelCommand = vi.fn();
   const readDoc = vi.fn();
   const docList = vi.fn();
   const blockAt = vi.fn();
@@ -216,6 +217,7 @@ const h = vi.hoisted(() => {
     confirm,
     listCommands,
     executeCommand,
+    cancelCommand,
     readDoc,
     docList,
     blockAt,
@@ -295,7 +297,7 @@ vi.mock("../ipc/commands", () => ({
   executeCommand: h.executeCommand,
   // M6-7：开库与索引长任务都带 runId / 取消入口，mock 需与真实模块同形。
   newRunId: () => "run-test",
-  cancelCommand: async () => ({ accepted: true, reason: "cancelling" }),
+  cancelCommand: h.cancelCommand,
   readDoc: h.readDoc,
   docList: h.docList,
   blockAt: h.blockAt,
@@ -604,6 +606,8 @@ beforeEach(() => {
   h.listCommands.mockResolvedValue(commands);
   h.readDoc.mockResolvedValue(docContent);
   h.executeCommand.mockImplementation(defaultExecute);
+  h.cancelCommand.mockReset();
+  h.cancelCommand.mockResolvedValue({ accepted: true, reason: "cancelling" });
   h.pluginAdmission.mockReset();
   h.pluginAdmission.mockResolvedValue({
     enabledPluginIds: [],
@@ -622,6 +626,74 @@ beforeEach(() => {
     nextLaunch: false,
     purgedKeys: 0,
     purgeError: null,
+  });
+});
+
+describe("设置「索引与维护」页签（v0.16.3）", () => {
+  function openIndexTab(dialog: HTMLElement) {
+    fireEvent.click(within(dialog).getByRole("button", { name: "索引与维护" }));
+  }
+
+  it("点全量重建索引 → 确认 → index.rebuild；运行中入口禁用；取消带同一 runId", async () => {
+    localStorage.setItem(
+      "iris.recentVaults",
+      JSON.stringify([{ path: "/vaults/latest", name: "Latest", openedAt: 300 }]),
+    );
+    let resolveRebuild: (value: unknown) => void = () => {};
+    const rebuildPromise = new Promise((resolve) => {
+      resolveRebuild = resolve;
+    });
+    h.executeCommand.mockImplementation(async (id: string) => {
+      if (id === "index.rebuild") return rebuildPromise;
+      return defaultExecute(id);
+    });
+    h.confirm.mockResolvedValue(true);
+
+    render(<App />);
+    await waitFor(() => expect(document.querySelector("#file-sidebar")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    openIndexTab(dialog);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "全量重建索引" }));
+    await waitFor(() =>
+      expect(
+        h.executeCommand.mock.calls.some(([id]) => id === "index.rebuild"),
+      ).toBe(true),
+    );
+    const call = h.executeCommand.mock.calls.find(
+      ([id]) => id === "index.rebuild",
+    )!;
+    expect(call[3]).toBe("run-test");
+    expect(h.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("全量重建索引？期间保存与检索会变慢"),
+      expect.objectContaining({ title: "Iris", okLabel: "继续", cancelLabel: "取消" }),
+    );
+
+    const rebuild = within(dialog).getByRole("button", { name: "全量重建索引" });
+    const verify = within(dialog).getByRole("button", {
+      name: "全量校验索引与文件一致",
+    });
+    await waitFor(() => expect(rebuild.hasAttribute("disabled")).toBe(true));
+    expect(verify.hasAttribute("disabled")).toBe(true);
+    // 运行中再点被拒绝：入口已禁用，不会再发一次执行。
+    fireEvent.click(rebuild);
+    expect(
+      h.executeCommand.mock.calls.filter(([id]) => id === "index.rebuild"),
+    ).toHaveLength(1);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(h.cancelCommand).toHaveBeenCalledWith("run-test"));
+
+    await act(async () => {
+      resolveRebuild({ docs: 5, blocks: 20 });
+      await rebuildPromise;
+    });
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("button", { name: "取消" }),
+      ).toBeNull(),
+    );
   });
 });
 

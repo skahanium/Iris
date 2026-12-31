@@ -396,6 +396,21 @@ export const STATES = [
     ],
   },
   {
+    name: "08c-settings-index",
+    // v0.16.3：设置「索引与维护」页签（索引状态 / 维护 / 解析错误）。
+    themes: ["light"],
+    viewports: ["wide", "narrow"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-settings-control="nav-index"]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="nav-index"]'))`,
+        ready: `[data-settings-control="index-rebuild"]`,
+      },
+    ],
+  },
+  {
     name: "09-palette",
     ready: `#root > div`,
     actions: [STABILIZE_CARET, OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
