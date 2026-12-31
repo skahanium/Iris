@@ -6,6 +6,7 @@ import { shortcutLabel } from "../shortcutLabel";
 import type { CommandDescriptor } from "../../ipc/bindings/CommandDescriptor";
 import type { IndexStatus } from "../../ipc/bindings/IndexStatus";
 import type { PluginListEntry } from "../../ipc/bindings/PluginListEntry";
+import type { TypesSnapshot } from "../../ipc/bindings/TypesSnapshot";
 
 afterEach(cleanup);
 
@@ -357,7 +358,7 @@ describe("SettingsPanel 文件与库页签（v0.16.2）", () => {
     expect(dialog.querySelector('[data-settings-control="auto-open-last-vault"]')).not.toBeNull();
   });
 
-  it("有库无最近：三组顺序为 布局 / 最近打开 / 启动，宽度只读且恢复默认走注入回调", () => {
+  it("有库无最近：四组顺序为 布局 / 最近打开 / 启动 / 类型注册表，宽度只读且恢复默认走注入回调", () => {
     const onResetLayout = vi.fn();
     openFilesTab({
       hasVault: true,
@@ -374,6 +375,7 @@ describe("SettingsPanel 文件与库页签（v0.16.2）", () => {
       "layout",
       "recent",
       "startup",
+      "type-registry",
     ]);
     expect(within(dialog).getByTestId("sidebar-width-value").textContent).toBe(
       "320 px",
@@ -453,6 +455,136 @@ describe("SettingsPanel 文件与库页签（v0.16.2）", () => {
     openFilesTab({ autoOpenLastVault: false });
     const toggle = screen.getByRole("switch", { name: "启动时自动打开上次的库" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+// —— v0.16.7：「文件与库」页签新增类型注册表只读分组 ——
+describe("SettingsPanel 类型注册表（v0.16.7）", () => {
+  function openFilesTab(overrides: Partial<Parameters<typeof SettingsPanel>[0]> = {}) {
+    const props = renderPanel(overrides);
+    fireEvent.click(screen.getByRole("button", { name: "文件与库" }));
+    return props;
+  }
+
+  it("成功态：dialect、类型与属性按 property_order、label 回退、options 与 warnings", () => {
+    const snapshot: TypesSnapshot = {
+      dialect: 1,
+      types: {
+        source: {
+          properties: {
+            title: { type: "text", label: "标题" },
+            year: { type: "number" },
+            status: {
+              type: "select",
+              label: "状态",
+              options: ["已读", "在读", "待读"],
+            },
+          },
+          // 故意与对象键序（title / year / status）不同：页面必须按 property_order 渲染。
+          property_order: ["status", "year", "title"],
+        },
+      },
+      warnings: ["警告一", "警告二"],
+    };
+    openFilesTab({ hasVault: true, types: snapshot, typesLoaded: true });
+    const group = document.querySelector<HTMLElement>(
+      '[data-settings-group="type-registry"]',
+    )!;
+    within(group).getByText("类型注册表");
+    expect(within(group).getByTestId("types-dialect").textContent).toBe("1");
+
+    const type = group.querySelector<HTMLElement>(
+      '[data-settings-type="source"]',
+    )!;
+    within(type).getByText("source");
+    const rows = Array.from(
+      type.querySelectorAll<HTMLElement>("[data-settings-type-prop]"),
+    );
+    expect(rows.map((el) => el.dataset.settingsTypeProp)).toEqual([
+      "status",
+      "year",
+      "title",
+    ]);
+    within(rows[0]).getByText("状态");
+    within(rows[0]).getByText("status");
+    within(rows[0]).getByText("select");
+    within(rows[0]).getByText("可选：已读、在读、待读");
+    // year 无 label：回退键名，且不重复渲染第二个键名。
+    within(rows[1]).getByText("year");
+    expect(within(rows[1]).queryByText("year", { selector: "code" })).toBeNull();
+    within(rows[1]).getByText("number");
+    within(rows[2]).getByText("标题");
+    within(rows[2]).getByText("title");
+    within(rows[2]).getByText("text");
+
+    const warnings = within(group).getByTestId("types-warnings");
+    within(warnings).getByText("警告一");
+    within(warnings).getByText("警告二");
+    // 只读：不出现任何可操作控件。
+    expect(group.querySelectorAll("[data-settings-control]")).toHaveLength(0);
+    expect(within(group).queryAllByRole("button")).toHaveLength(0);
+    expect(within(group).queryAllByRole("textbox")).toHaveLength(0);
+  });
+
+  it("空注册表：dialect 未声明 + 「此库没有类型注册表」说明；不渲染类型与警告区", () => {
+    openFilesTab({
+      hasVault: true,
+      types: { dialect: null, types: {}, warnings: [] },
+      typesLoaded: true,
+    });
+    const group = document.querySelector<HTMLElement>(
+      '[data-settings-group="type-registry"]',
+    )!;
+    expect(within(group).getByTestId("types-dialect").textContent).toBe("未声明");
+    expect(within(group).getByTestId("types-empty").textContent).toBe(
+      "此库没有类型注册表：iris.yaml 缺失或未声明 types。",
+    );
+    expect(group.querySelector("[data-settings-type]")).toBeNull();
+    expect(within(group).queryByTestId("types-warnings")).toBeNull();
+  });
+
+  it("读取中显示正在读取；无库整段不渲染", () => {
+    openFilesTab({ hasVault: true, typesLoaded: false });
+    let group = document.querySelector<HTMLElement>(
+      '[data-settings-group="type-registry"]',
+    )!;
+    expect(within(group).getByTestId("types-loading").textContent).toBe(
+      "正在读取类型注册表…",
+    );
+    expect(within(group).queryByTestId("types-dialect")).toBeNull();
+    cleanup();
+
+    openFilesTab({ hasVault: false, typesLoaded: true });
+    group = document.querySelector<HTMLElement>(
+      '[data-settings-group="type-registry"]',
+    )!;
+    expect(group).toBeNull();
+  });
+
+  it("失败态：malformed 与普通读取失败分开文案，都不伪装成空注册表", () => {
+    openFilesTab({ hasVault: true, typesLoaded: true, typesMalformed: true });
+    let group = document.querySelector<HTMLElement>(
+      '[data-settings-group="type-registry"]',
+    )!;
+    const alert = within(group).getByRole("alert");
+    expect(alert.textContent).toContain("iris.yaml 无法解析");
+    expect(alert.textContent).toContain("类型注册表不可用");
+    expect(within(group).queryByTestId("types-empty")).toBeNull();
+    expect(group.querySelector("[data-settings-type]")).toBeNull();
+    cleanup();
+
+    openFilesTab({
+      hasVault: true,
+      typesLoaded: true,
+      typesError: "IPC 超时",
+    });
+    group = document.querySelector<HTMLElement>(
+      '[data-settings-group="type-registry"]',
+    )!;
+    expect(within(group).getByRole("alert").textContent).toBe(
+      "无法读取类型注册表：IPC 超时",
+    );
+    expect(within(group).queryByTestId("types-empty")).toBeNull();
   });
 });
 

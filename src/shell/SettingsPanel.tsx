@@ -14,12 +14,14 @@ import type { CommandDescriptor } from "../ipc/bindings/CommandDescriptor";
 import type { IndexStatus } from "../ipc/bindings/IndexStatus";
 import type { PluginListEntry } from "../ipc/bindings/PluginListEntry";
 import type { PluginSafeModeState } from "../ipc/bindings/PluginSafeModeState";
+import type { TypesSnapshot } from "../ipc/bindings/TypesSnapshot";
 import { SettingsAbout } from "./settings/SettingsAbout";
 import { SettingsAppearance } from "./settings/SettingsAppearance";
 import { SettingsCommands } from "./settings/SettingsCommands";
 import { SettingsFilesVault } from "./settings/SettingsFilesVault";
 import { SettingsIndex } from "./settings/SettingsIndex";
 import { SettingsPlugins } from "./settings/SettingsPlugins";
+import { SettingsTypeRegistry } from "./settings/SettingsTypeRegistry";
 import styles from "./SettingsPanel.module.css";
 
 export type IndexTaskId = "index.rebuild" | "index.verify";
@@ -54,6 +56,11 @@ export interface SettingsPanelProps {
   recentVaults?: readonly RecentVault[];
   onRemoveRecent?: (path: string) => void;
   onClearRecent?: () => void;
+  /** 文件与库 · 类型注册表：只读快照与加载态（App 注入；面板不 invoke）。 */
+  types?: TypesSnapshot | null;
+  typesError?: string | null;
+  typesLoaded?: boolean;
+  typesMalformed?: boolean;
   /** 索引与维护页签：索引状态、解析错误与索引长任务（数据与动作都由 App 注入）。 */
   indexInfo?: IndexStatus | null;
   parseErrors?: readonly ParseErrorItem[];
@@ -104,6 +111,10 @@ export function SettingsPanel({
   recentVaults = [],
   onRemoveRecent,
   onClearRecent,
+  types = null,
+  typesError = null,
+  typesLoaded = false,
+  typesMalformed = false,
   indexInfo = null,
   parseErrors = [],
   longTask = null,
@@ -254,18 +265,27 @@ export function SettingsPanel({
               onMarker={onMarker}
             />
           ) : tab === "files" ? (
-            <SettingsFilesVault
-              hasVault={hasVault}
-              sidebarWidth={sidebarWidth}
-              panelWidth={panelWidth}
-              onResetLayout={onResetLayout}
-              recentVaults={recentVaults}
-              onRemoveRecent={onRemoveRecent}
-              onClearRecent={onClearRecent}
-              autoOpenLastVault={autoOpenLastVault}
-              onAutoOpenLastVaultChange={onAutoOpenLastVaultChange}
-              onMarker={onMarker}
-            />
+            <>
+              <SettingsFilesVault
+                hasVault={hasVault}
+                sidebarWidth={sidebarWidth}
+                panelWidth={panelWidth}
+                onResetLayout={onResetLayout}
+                recentVaults={recentVaults}
+                onRemoveRecent={onRemoveRecent}
+                onClearRecent={onClearRecent}
+                autoOpenLastVault={autoOpenLastVault}
+                onAutoOpenLastVaultChange={onAutoOpenLastVaultChange}
+                onMarker={onMarker}
+              />
+              <SettingsTypeRegistry
+                hasVault={hasVault}
+                types={types}
+                typesError={typesError}
+                typesLoaded={typesLoaded}
+                typesMalformed={typesMalformed}
+              />
+            </>
           ) : tab === "index" ? (
             <SettingsIndex
               hasVault={hasVault}
