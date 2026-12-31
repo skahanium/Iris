@@ -159,14 +159,31 @@ export function saveBoolPref(key: string, value: boolean) {
   }
 }
 
-/** 只清界面偏好，不触碰 vault、文档或 `.iris`。 */
-export function clearUiPrefs() {
+/** 枚举所有界面偏好键；localStorage 不可用时返回 null（不抛异常）。 */
+function uiPrefKeys(): string[] | null {
   try {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
       if (key?.startsWith(PREF_PREFIX)) keys.push(key);
     }
+    return keys;
+  } catch {
+    return null;
+  }
+}
+
+/** 本机界面偏好项数（仅 `iris.` 前缀，与 clearUiPrefs 同口径）；不可读时返回 null。 */
+export function countUiPrefs(): number | null {
+  const keys = uiPrefKeys();
+  return keys === null ? null : keys.length;
+}
+
+/** 只清界面偏好，不触碰 vault、文档或 `.iris`。 */
+export function clearUiPrefs() {
+  const keys = uiPrefKeys();
+  if (keys === null) return;
+  try {
     for (const key of keys) localStorage.removeItem(key);
   } catch {
     // 无法清理时由用户手动处理。

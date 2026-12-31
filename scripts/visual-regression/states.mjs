@@ -472,6 +472,23 @@ export const STATES = [
     ],
   },
   {
+    name: "08g-settings-about",
+    // v0.16.6：设置「关于与诊断」页签（应用信息 / 诊断四类 / 清除界面偏好）。
+    // 08e 已被解析错误状态占用，故顺延为 08g；等待插件摘要与安全模式读取稳定。
+    themes: ["light"],
+    viewports: ["wide", "narrow"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-settings-control="nav-about"]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="nav-about"]'))`,
+        ready: `[data-testid="about-vault"]`,
+        wait: 500,
+      },
+    ],
+  },
+  {
     name: "09-palette",
     ready: `#root > div`,
     actions: [STABILIZE_CARET, OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
@@ -896,6 +913,22 @@ export const STATES = [
         js: `__vr.click(document.querySelector('[data-settings-control="nav-plugins"]'))`,
         // 列表是异步拉的：等第一行插件出现再拍（否则拍到「正在读取插件列表…」）
         ready: `[data-plugin-id]`,
+      },
+    ],
+  },
+  {
+    // v0.16.6：插件页空态指引（插件位置 / 启用状态 / 零插件可用）+ 重新读取按钮。
+    name: "36b-settings-plugins-empty",
+    mode: "no-plugins",
+    viewports: ["wide", "narrow"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-settings-control="nav-plugins"]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="nav-plugins"]'))`,
+        ready: `[data-testid="plugins-empty"]`,
+        wait: 300,
       },
     ],
   },

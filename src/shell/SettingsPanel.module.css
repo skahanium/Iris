@@ -92,6 +92,19 @@
   color: var(--ink);
 }
 
+/* v0.16.6：插件页标题行承载「重新读取插件列表」，不把它另起一行挤占首屏。 */
+.tabHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-5);
+}
+
+.tabHead .heading {
+  margin: 0;
+}
+
 /* 分组靠间距与标签，不靠分隔线 */
 .group {
   padding-bottom: var(--sp-5);

@@ -13,6 +13,7 @@
 //   export-progress    export.docx 永不 resolve（浮层停在进度态，可确定性截图）
 //   export-error       export.docx 以 IO 拒绝（浮层失败态）
 //   parse-errors       index_errors 返回两条解析错误（设置「索引与维护」解析错误组）
+//   no-plugins         app.pluginList 返回空数组（设置「插件」空态指引）
 //   no-views           views_list 返回空（侧栏「视图」分区整段隐藏的**新行为**——
 //                      v0.9.0 之前这里恒返回 1 个视图，空态从不被视觉回归覆盖）
 //
@@ -273,7 +274,9 @@ export function mockIpcSource(platform = "darwin") {
       }
       if (id === "app.openSettings") return { ok: true, value: { action: "openSettings" } };
       // M6-8H：插件管理面四条内部命令（设置页入口；视觉回归只拍呈现，不做真实启停）。
-      if (id === "app.pluginList") return { ok: true, value: PLUGIN_LIST };
+      if (id === "app.pluginList") {
+        return { ok: true, value: MODE === "no-plugins" ? [] : PLUGIN_LIST };
+      }
       if (id === "app.pluginSetEnabled" || id === "app.pluginGrant" || id === "app.pluginRevoke") {
         return { ok: true, value: { ...(args.request.params || {}) } };
       }

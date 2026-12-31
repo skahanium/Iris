@@ -28,6 +28,7 @@ type SettingsPluginsProps = Pick<
   | "onRevokePlugin"
   | "onSetNextSafeMode"
   | "onUnloadAllPlugins"
+  | "onRefreshPlugins"
 >;
 
 export function SettingsPlugins({
@@ -41,10 +42,24 @@ export function SettingsPlugins({
   onRevokePlugin,
   onSetNextSafeMode,
   onUnloadAllPlugins,
+  onRefreshPlugins,
 }: SettingsPluginsProps) {
   return (
     <>
-      <h3 className={styles.heading}>插件</h3>
+      <div className={styles.tabHead}>
+        <h3 className={styles.heading}>插件</h3>
+        {hasVault && (
+          <button
+            type="button"
+            className={styles.action}
+            data-settings-control="plugin-refresh"
+            disabled={!onRefreshPlugins}
+            onClick={() => onRefreshPlugins?.()}
+          >
+            重新读取插件列表
+          </button>
+        )}
+      </div>
 
       {safeMode?.active && (
         <p className={styles.banner} role="status">
@@ -63,8 +78,10 @@ export function SettingsPlugins({
         <p className={styles.note}>打开 vault 后可管理插件。</p>
       ) : !pluginsLoaded ? (
         <p className={styles.note}>正在读取插件列表…</p>
-      ) : plugins.length === 0 ? (
-        <p className={styles.note}>此 vault 没有插件。</p>
+      ) : pluginsError ? null : plugins.length === 0 ? (
+        <p className={styles.note} data-testid="plugins-empty">
+          {"此 vault 没有插件。插件放在 vault 的 plugins/<id>/ 目录（清单为 manifest.json），启用状态在 vault 根 iris.yaml 的 plugins.enabled；零插件时 Iris 完整可用，本页不提供安装与卸载。"}
+        </p>
       ) : (
         <div className={styles.group}>
           <div className={styles.groupHead}>已发现的插件</div>

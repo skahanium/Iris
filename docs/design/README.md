@@ -52,7 +52,7 @@ review_when: 设计资产、视觉基线或门禁变更时
 ## 视觉回归
 
 - **唯一非 Rust 工具**：`scripts/visual-regression.mjs`（headless Chrome + mock Tauri IPC）+ `scripts/visual-regression/{cdp,mock-ipc,png,states}.mjs`；`scripts/test-visual-cdp-timeout.mjs` 是 `cdp.mjs` 超时逻辑的单测。
-- **状态清单** `states.mjs` 当前 **43 个状态**（各带 `viewports` 白名单）；基线目录 `docs/design/visual-baseline/`（**178 张 PNG**，以 git 跟踪的文件数为唯一口径；本行是唯一声明处，其它文档不复述数字）。
+- **状态清单** `states.mjs` 当前 **45 个状态**（各带 `viewports` 白名单）；基线目录 `docs/design/visual-baseline/`（**182 张 PNG**，以 git 跟踪的文件数为唯一口径；本行是唯一声明处，其它文档不复述数字）。
 - **跑法**：`node scripts/visual-regression.mjs`（对拍，超阈值失败）· `--update`（重写基线）· `--only <name>` · `--threshold 0.002`。基线更新后必须跑一次 `--threshold 0` 复验。
 - **不进 CI**：基线绑定单台开发机（字体 + 光栅化器跨机器不可比），只在基线机本地随 `xtask gates --tier release` 执行（`xtask gates` 的 visual 步骤）。
 - **确定性**：mock 冻结 `Date`、清除 localStorage（状态可用可选 `storage` 种子覆盖，每个 target 独立）、`STABILIZE_CARET` 固化输入光标、`app.about` 版本用中性占位 `0.0.0-vr`（版本一致性由 `xtask version-check` 管）。

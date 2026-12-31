@@ -44,15 +44,16 @@ review_when: 步 5 合入 main 后，或方案体系调整时
 
 ## 6. 测试与验收
 
-- `SettingsPanel.test.tsx`：空态指引文案与「重新读取」按钮回调；关于页四类只读信息；清除按钮先确认再回调；无库时库信息显示「未打开库」。
+- `SettingsPanel.test.tsx`：空态指引文案与「重新读取」按钮回调；关于页四类只读信息；清除按钮只调注入回调（确认、冲刷保存与重载在 App）；无库时库信息显示「未打开库」；读取中 / 失败 / 不可读的显式文案。
 - `src/__tests__/App.test.tsx`：确认后 `iris.*` 键被清空且触发重载（用可注入的重载或断言回调）。
 - 手工：清除后重启回到默认外观与扉页，最近库为空。
 
 ## 7. 视觉基线
 
-- 重拍 `36-settings-plugins` 的 2 张（空态文案与新增按钮）。
-- 重拍 `08-settings` 的 4 张（关于页签改名与新增分组），并新增 `08e-settings-about`（viewports wide 与 narrow，light）。
-- 更新 `docs/design/README.md` 的状态数与基线张数，跑 `--threshold 0` 复验。
+- 重拍 `36-settings-plugins` 的 2 张（新增「重新读取插件列表」按钮；空态另见新状态）。
+- 重拍 `08-settings` 的 4 张与其余含设置浮层的状态（`08b`–`08f`；nav 的「关于」改名「关于与诊断」波及全部设置状态）。
+- 新增 `08g-settings-about`（viewports wide 与 narrow，light；`08e` 已被解析错误状态占用）与 `36b-settings-plugins-empty`（`no-plugins` 模式，wide 与 narrow，light）。
+- 更新 `docs/design/README.md` 的状态数与基线张数，跑全量 `--threshold 0` 复验。
 
 ## 8. 门禁与分支
 

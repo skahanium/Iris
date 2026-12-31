@@ -4,6 +4,7 @@
 import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { clearUiPrefs } from "./prefs";
+import { reloadPage } from "./reload";
 import { Button } from "./components/Button";
 import styles from "./AppErrorBoundary.module.css";
 
@@ -44,7 +45,7 @@ export class AppErrorBoundary extends Component<Props, State> {
             variant="primary"
             onClick={() => {
               clearUiPrefs();
-              window.location.reload();
+              reloadPage();
             }}
           >
             清除界面偏好并重载
