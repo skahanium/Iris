@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SettingsPanel } from "../SettingsPanel";
 import { DEFAULT_APPEARANCE } from "../appearance";
+import type { IndexStatus } from "../../ipc/bindings/IndexStatus";
 import type { PluginListEntry } from "../../ipc/bindings/PluginListEntry";
 
 afterEach(cleanup);
@@ -122,6 +123,7 @@ describe("SettingsPanel", () => {
       "nav-about",
       "nav-appearance",
       "nav-files",
+      "nav-index",
       "nav-plugins",
       "paragraph-indent",
       "theme-dark",
@@ -309,6 +311,180 @@ describe("SettingsPanel 文件与库页签（v0.16.2）", () => {
     openFilesTab({ autoOpenLastVault: false });
     const toggle = screen.getByRole("switch", { name: "启动时自动打开上次的库" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+// —— v0.16.3：「索引与维护」页签（状态 / 维护 / 解析错误）——
+const READY_INDEX: IndexStatus = {
+  state: "ready",
+  done: 0,
+  total: 0,
+  docs: 42,
+  blocks: 0,
+  parse_errors: 0,
+  verified_docs: 0,
+  verify_partial: false,
+};
+
+describe("SettingsPanel 索引与维护页签（v0.16.3）", () => {
+  function openIndexTab(overrides: Partial<Parameters<typeof SettingsPanel>[0]> = {}) {
+    const props = renderPanel(overrides);
+    fireEvent.click(screen.getByRole("button", { name: "索引与维护" }));
+    return props;
+  }
+
+  it("无库：整段不渲染，只留一句提示，没有死控件", () => {
+    openIndexTab({ hasVault: false });
+    const dialog = screen.getByTestId("settings-panel");
+    within(dialog).getByText("打开 vault 后可查看索引状态。");
+    expect(dialog.querySelector('[data-settings-group="index-status"]')).toBeNull();
+    expect(dialog.querySelector('[data-settings-control="index-rebuild"]')).toBeNull();
+    expect(dialog.querySelector('[data-settings-control="index-verify"]')).toBeNull();
+    expect(dialog.querySelector('[data-settings-group="parse-errors"]')).toBeNull();
+  });
+
+  it("有库：状态与已索引文档数只读展示，两个入口只调注入回调", () => {
+    const onStartIndexTask = vi.fn();
+    openIndexTab({
+      hasVault: true,
+      indexInfo: READY_INDEX,
+      parseErrors: [],
+      onStartIndexTask,
+    });
+    const dialog = screen.getByTestId("settings-panel");
+    expect(within(dialog).getByTestId("index-state-value").textContent).toBe(
+      "索引完成",
+    );
+    expect(within(dialog).getByTestId("index-docs-value").textContent).toBe(
+      "42 篇",
+    );
+    const rebuild = dialog.querySelector<HTMLButtonElement>(
+      '[data-settings-control="index-rebuild"]',
+    );
+    const verify = dialog.querySelector<HTMLButtonElement>(
+      '[data-settings-control="index-verify"]',
+    );
+    expect(rebuild).not.toBeNull();
+    expect(verify).not.toBeNull();
+    expect(rebuild!.disabled).toBe(false);
+    expect(verify!.disabled).toBe(false);
+    fireEvent.click(rebuild!);
+    expect(onStartIndexTask).toHaveBeenLastCalledWith("index.rebuild");
+    fireEvent.click(verify!);
+    expect(onStartIndexTask).toHaveBeenLastCalledWith("index.verify");
+    expect(dialog.querySelector('[data-settings-group="parse-errors"]')).toBeNull();
+  });
+
+  it("索引中 / 不可用（带原因）/ 读取中三态文案", () => {
+    openIndexTab({
+      hasVault: true,
+      indexInfo: { ...READY_INDEX, state: "indexing", done: 3, total: 10 },
+    });
+    expect(screen.getByTestId("index-state-value").textContent).toBe("索引中 3/10");
+    cleanup();
+
+    openIndexTab({
+      hasVault: true,
+      indexInfo: {
+        ...READY_INDEX,
+        state: "unavailable",
+        reason: "索引目录不可写",
+      },
+    });
+    expect(screen.getByTestId("index-state-value").textContent).toBe("索引不可用");
+    screen.getByText("原因：索引目录不可写");
+    cleanup();
+
+    openIndexTab({ hasVault: true, indexInfo: null });
+    expect(screen.getByTestId("index-state-value").textContent).toBe(
+      "正在读取索引状态…",
+    );
+    expect(screen.getByTestId("index-docs-value").textContent).toBe("—");
+  });
+
+  it("longTask 存在时显示进度与取消，两个入口同时置灰禁用", () => {
+    const onCancelIndexTask = vi.fn();
+    const onStartIndexTask = vi.fn();
+    openIndexTab({
+      hasVault: true,
+      indexInfo: READY_INDEX,
+      longTask: {
+        id: "index.rebuild",
+        label: "全量重建索引",
+        runId: "r1",
+        done: 3,
+        total: 10,
+        cancelling: false,
+      },
+      onStartIndexTask,
+      onCancelIndexTask,
+    });
+    const dialog = screen.getByTestId("settings-panel");
+    expect(
+      dialog.querySelector<HTMLButtonElement>('[data-settings-control="index-rebuild"]')!
+        .disabled,
+    ).toBe(true);
+    expect(
+      dialog.querySelector<HTMLButtonElement>('[data-settings-control="index-verify"]')!
+        .disabled,
+    ).toBe(true);
+    within(dialog).getByText("进度 3/10 · 关闭设置面板不会中止任务");
+    const cancel = dialog.querySelector<HTMLButtonElement>(
+      '[data-settings-control="index-task-cancel"]',
+    );
+    expect(cancel).not.toBeNull();
+    expect(cancel!.disabled).toBe(false);
+    fireEvent.click(cancel!);
+    expect(onCancelIndexTask).toHaveBeenCalledTimes(1);
+    expect(onStartIndexTask).not.toHaveBeenCalled();
+  });
+
+  it("取消中：取消按钮禁用并显示「正在取消…」；无进度时显示「正在准备…」", () => {
+    openIndexTab({
+      hasVault: true,
+      indexInfo: READY_INDEX,
+      longTask: {
+        id: "index.verify",
+        label: "全量校验索引与文件一致",
+        runId: "r2",
+        done: 0,
+        total: 0,
+        cancelling: true,
+      },
+    });
+    const dialog = screen.getByTestId("settings-panel");
+    const cancel = dialog.querySelector<HTMLButtonElement>(
+      '[data-settings-control="index-task-cancel"]',
+    );
+    expect(cancel!.disabled).toBe(true);
+    expect(cancel!.textContent).toBe("正在取消…");
+    within(dialog).getByText("正在准备… · 关闭设置面板不会中止任务");
+  });
+
+  it("解析错误按清单渲染路径与信息；0 条整段不渲染", () => {
+    openIndexTab({
+      hasVault: true,
+      indexInfo: READY_INDEX,
+      parseErrors: [
+        { path: "a.md", message: "frontmatter 无法解析" },
+        { path: "b.md", message: "坏块" },
+      ],
+    });
+    const dialog = screen.getByTestId("settings-panel");
+    const group = dialog.querySelector<HTMLElement>(
+      '[data-settings-group="parse-errors"]',
+    );
+    expect(group).not.toBeNull();
+    within(group!).getByText("a.md");
+    within(group!).getByText("frontmatter 无法解析");
+    within(group!).getByText("b.md");
+    within(group!).getByText("坏块");
+    cleanup();
+
+    openIndexTab({ hasVault: true, indexInfo: READY_INDEX, parseErrors: [] });
+    expect(
+      document.querySelector('[data-settings-group="parse-errors"]'),
+    ).toBeNull();
   });
 });
 

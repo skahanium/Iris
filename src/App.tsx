@@ -4,7 +4,7 @@ import { open, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CommandPalette } from "./shell/CommandPalette";
 import { UnifiedSearch } from "./shell/UnifiedSearch";
-import { SettingsPanel } from "./shell/SettingsPanel";
+import { SettingsPanel, type IndexTaskState } from "./shell/SettingsPanel";
 import { ViewPane } from "./shell/ViewPane";
 import {
   applyAppearance,
@@ -2745,14 +2745,7 @@ export default function App() {
   }, [setToast]);
 
   // M6-7D：index.rebuild / index.verify 走「确认 → 进度 → 取消」的可取消长任务路径。
-  const [longTask, setLongTask] = useState<{
-    id: "index.rebuild" | "index.verify";
-    label: string;
-    runId: string;
-    done: number;
-    total: number;
-    cancelling: boolean;
-  } | null>(null);
+  const [longTask, setLongTask] = useState<IndexTaskState | null>(null);
 
   // 进度按 runId 过滤：只有本次运行的 index.progress 驱动这条进度条。
   useEffect(() => {
@@ -2827,6 +2820,21 @@ export default function App() {
     }
   }, [longTask, setToast]);
 
+  // 确认 + 启动长任务：命令面板与设置页「索引与维护」共用同一套文案与入口，
+  // 不在两处各写一份（否则必然漂移）。
+  const confirmAndStartIndexTask = useCallback(
+    async (id: "index.rebuild" | "index.verify") => {
+      const what = id === "index.rebuild" ? "全量重建索引" : "全量校验索引与文件一致";
+      const ok = await dialogConfirm(
+        `${what}？期间保存与检索会变慢；文件本身不会被修改。`,
+        { title: "Iris", okLabel: "继续", cancelLabel: "取消" },
+      );
+      if (!ok) return;
+      await startIndexTask(id, what);
+    },
+    [startIndexTask],
+  );
+
   const runCommand = async (id: string) => {
     setPaletteOpen(false);
     if (id === "app.openVault") return void openVault();
@@ -2850,14 +2858,8 @@ export default function App() {
     if (id === "doc.create") return void createDoc();
     if (id === "index.rebuild" || id === "index.verify") {
       // 重建 / 校验期间保存与检索会变慢，必须先问一次；确认后走可取消的长任务路径
-      // （M6-7D：进度条 + 取消入口，不再由兜底分支裸调命令）。
-      const what = id === "index.rebuild" ? "全量重建索引" : "全量校验索引与文件一致";
-      const ok = await dialogConfirm(
-        `${what}？期间保存与检索会变慢；文件本身不会被修改。`,
-        { title: "Iris", okLabel: "继续", cancelLabel: "取消" },
-      );
-      if (!ok) return;
-      await startIndexTask(id, what);
+      // （M6-7D：进度条 + 取消入口）。确认与启动是共用函数，设置页走同一处。
+      await confirmAndStartIndexTask(id);
       return;
     }
     /*
@@ -3869,6 +3871,11 @@ export default function App() {
         recentVaults={recentVaults}
         onRemoveRecent={removeRecentVault}
         onClearRecent={clearRecentVaults}
+        indexInfo={indexInfo}
+        parseErrors={parseErrors}
+        longTask={longTask}
+        onStartIndexTask={(id) => void confirmAndStartIndexTask(id)}
+        onCancelIndexTask={() => void cancelLongTask()}
         onClose={() => {
           setSettingsOpen(false);
           if (testRef.current?.hook) void testMarker("settings_closed", {});

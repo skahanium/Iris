@@ -7,14 +7,29 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Modal } from "./Modal";
 import type { Appearance } from "./appearance";
 import type { RecentVault } from "./recentVaults";
+import type { ParseErrorItem } from "./StatusBar";
 import type { Capability } from "../ipc/bindings/Capability";
+import type { IndexStatus } from "../ipc/bindings/IndexStatus";
 import type { PluginListEntry } from "../ipc/bindings/PluginListEntry";
 import type { PluginSafeModeState } from "../ipc/bindings/PluginSafeModeState";
 import { SettingsAbout } from "./settings/SettingsAbout";
 import { SettingsAppearance } from "./settings/SettingsAppearance";
 import { SettingsFilesVault } from "./settings/SettingsFilesVault";
+import { SettingsIndex } from "./settings/SettingsIndex";
 import { SettingsPlugins } from "./settings/SettingsPlugins";
 import styles from "./SettingsPanel.module.css";
+
+export type IndexTaskId = "index.rebuild" | "index.verify";
+
+/** 索引长任务状态（App 持有；顶部进度条与设置页共用同一份）。 */
+export interface IndexTaskState {
+  id: IndexTaskId;
+  label: string;
+  runId: string;
+  done: number;
+  total: number;
+  cancelling: boolean;
+}
 
 export interface SettingsPanelProps {
   open: boolean;
@@ -36,6 +51,13 @@ export interface SettingsPanelProps {
   recentVaults?: readonly RecentVault[];
   onRemoveRecent?: (path: string) => void;
   onClearRecent?: () => void;
+  /** 索引与维护页签：索引状态、解析错误与索引长任务（数据与动作都由 App 注入）。 */
+  indexInfo?: IndexStatus | null;
+  parseErrors?: readonly ParseErrorItem[];
+  longTask?: IndexTaskState | null;
+  /** 先走与命令面板同一套确认，再启动长任务。 */
+  onStartIndexTask?: (id: IndexTaskId) => void;
+  onCancelIndexTask?: () => void;
   onClose: () => void;
   onMarker?: (step: string, data?: unknown) => void;
   /** M6-8H：插件管理（宿主管理面）。缺省视为未开库、无插件。 */
@@ -53,7 +75,7 @@ export interface SettingsPanelProps {
   onUnloadAllPlugins?: () => void;
 }
 
-type Tab = "appearance" | "files" | "plugins" | "about";
+type Tab = "appearance" | "files" | "index" | "plugins" | "about";
 
 export function SettingsPanel({
   open,
@@ -71,6 +93,11 @@ export function SettingsPanel({
   recentVaults = [],
   onRemoveRecent,
   onClearRecent,
+  indexInfo = null,
+  parseErrors = [],
+  longTask = null,
+  onStartIndexTask,
+  onCancelIndexTask,
   onClose,
   onMarker,
   plugins = [],
@@ -161,6 +188,15 @@ export function SettingsPanel({
           <button
             type="button"
             className={styles.navItem}
+            aria-current={tab === "index" ? "page" : undefined}
+            data-settings-control="nav-index"
+            onClick={() => setTab("index")}
+          >
+            索引与维护
+          </button>
+          <button
+            type="button"
+            className={styles.navItem}
             aria-current={tab === "plugins" ? "page" : undefined}
             data-settings-control="nav-plugins"
             onClick={() => setTab("plugins")}
@@ -203,6 +239,15 @@ export function SettingsPanel({
               autoOpenLastVault={autoOpenLastVault}
               onAutoOpenLastVaultChange={onAutoOpenLastVaultChange}
               onMarker={onMarker}
+            />
+          ) : tab === "index" ? (
+            <SettingsIndex
+              hasVault={hasVault}
+              indexInfo={indexInfo}
+              parseErrors={parseErrors}
+              longTask={longTask}
+              onStartIndexTask={onStartIndexTask}
+              onCancelIndexTask={onCancelIndexTask}
             />
           ) : tab === "plugins" ? (
             <SettingsPlugins

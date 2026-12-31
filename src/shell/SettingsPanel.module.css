@@ -470,9 +470,48 @@
   background: var(--shell);
 }
 
+.action:disabled {
+  /* v0.16.3：索引任务运行中两个入口同时置灰；禁用态不给可点击的假象。 */
+  background: var(--shell);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
 .action:focus-visible {
   outline: var(--focus-outline);
   outline-offset: var(--focus-offset);
+}
+
+/* —— v0.16.3：索引与维护页签的解析错误清单（只读，按 parseErrors 渲染）—— */
+.parseErrorList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.parseErrorRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-px);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-1);
+  background: var(--shell);
+}
+
+.parseErrorPath {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.parseErrorMessage {
+  font-size: var(--fs-13);
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .about {
