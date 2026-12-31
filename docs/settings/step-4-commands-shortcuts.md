@@ -18,7 +18,7 @@ review_when: 步 4 合入 main 后，或方案体系调整时
 
 - `CommandDescriptor` 字段：`id` / `title` / `description` / `visibility` / `origin` / `milestone` / `shortcut` / `when` / `params` / `cancelable` / `long_running`。
 - `command_list` 按 `when` 过滤：`hasVault` / `hasIndex` 由后端会话决定，`hasDoc` / `isDirty` 由外壳上下文断言（`crates/iris-core/src/commands.rs::when_satisfied`）。
-- **App 的 `commands` state 在三个调用点口径不一致**：挂载时（`src/App.tsx:1057`）存的是 `listCommands` 的原始结果，`openPalette`（`:2656`）与上下文 effect（`:3021`）存的是 `paletteCommands(...)` 过滤后的结果。设置页不能直接复用这一份，否则清单会先宽后窄、与页面说明对不上。
+- **App 的 `commands` state 在三个调用点口径不一致**：挂载时存的是 `listCommands` 的原始结果，`openPalette` 与上下文 effect 存的是 `paletteCommands(...)` 过滤后的结果。设置页不能直接复用这一份，否则清单会先宽后窄、与页面说明对不上。
 - `src/shell/commandPaletteModel.ts` 的 `groupCommands` 按命名空间分组（`GROUP_ORDER` 未导出）、内部命令合并为「内部」组；`src/shell/shortcutLabel.ts` 的 `shortcutLabel()` 把 `Cmd+Shift+F` 按平台符号化，命令面板已在用。
 - 注册表里只有 6 条命令带 `shortcut`：`app.openVault`、`doc.create`、`doc.openQuickly`、`search.fullText`、`doc.save`、`panel.toggleBacklinks`。⌘K 命令面板与 ⌘⇧F 别名写在 `App.tsx` 的 `bindShortcuts` 里，不在注册表内。
 
@@ -54,9 +54,10 @@ review_when: 步 4 合入 main 后，或方案体系调整时
 
 ## 7. 视觉基线
 
-- 新增状态 `08d-settings-commands`（viewports wide 与 narrow，light）。
+- 新增状态 `08f-settings-commands`（viewports wide 与 narrow，light；v0.16.4 审视轮已占用 `08d` / `08e`，本步顺延命名）。
 - 重拍 `08-settings` 的 4 张（nav 多一项）。
-- 更新 `docs/design/README.md` 的状态数与基线张数，跑 `--threshold 0` 复验。
+- 重拍 `08b-settings-files`、`08c-settings-index`、`08d-settings-files-startup`、`08e-settings-parse-errors`、`36-settings-plugins`（nav 多一项，所有含设置浮层的状态都受波及）。
+- 更新 `docs/design/README.md` 的状态数与基线张数，跑全量 `--threshold 0` 复验。
 
 ## 8. 门禁与分支
 

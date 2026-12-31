@@ -1,8 +1,8 @@
 // 设置面板薄壳（M2 S1，spec §3.5 / 设计屏 6；v0.16.1 拆为薄壳 + 页签组件）。
 // 只保留 Modal、nav、页签切换、几何 marker 与 props 汇总；外观 / 文件与库 /
-// 索引与维护 / 插件 / 关于五页签分别在 settings/ 下的组件里。面板仍是薄壳：数据与
-// 动作都由 App 注入，这里不 invoke、不自建准入结论。浮层语言复用共享 Modal：
-// 半透明墨色遮罩、焦点陷阱、Esc 关闭。
+// 索引与维护 / 命令与快捷键 / 插件 / 关于六页签分别在 settings/ 下的组件里。面板仍是
+// 薄壳：数据与动作都由 App 注入，这里不 invoke、不自建准入结论。浮层语言复用共享
+// Modal：半透明墨色遮罩、焦点陷阱、Esc 关闭。
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Modal } from "./Modal";
@@ -10,11 +10,13 @@ import type { Appearance } from "./appearance";
 import type { RecentVault } from "./recentVaults";
 import type { ParseErrorItem } from "./StatusBar";
 import type { Capability } from "../ipc/bindings/Capability";
+import type { CommandDescriptor } from "../ipc/bindings/CommandDescriptor";
 import type { IndexStatus } from "../ipc/bindings/IndexStatus";
 import type { PluginListEntry } from "../ipc/bindings/PluginListEntry";
 import type { PluginSafeModeState } from "../ipc/bindings/PluginSafeModeState";
 import { SettingsAbout } from "./settings/SettingsAbout";
 import { SettingsAppearance } from "./settings/SettingsAppearance";
+import { SettingsCommands } from "./settings/SettingsCommands";
 import { SettingsFilesVault } from "./settings/SettingsFilesVault";
 import { SettingsIndex } from "./settings/SettingsIndex";
 import { SettingsPlugins } from "./settings/SettingsPlugins";
@@ -59,6 +61,8 @@ export interface SettingsPanelProps {
   /** 先走与命令面板同一套确认，再启动长任务。 */
   onStartIndexTask?: (id: IndexTaskId) => void;
   onCancelIndexTask?: () => void;
+  /** 命令与快捷键页签：原始 command_list 清单（null 表示尚未读取）。 */
+  commands?: readonly CommandDescriptor[] | null;
   onClose: () => void;
   onMarker?: (step: string, data?: unknown) => void;
   /** M6-8H：插件管理（宿主管理面）。缺省视为未开库、无插件。 */
@@ -76,7 +80,7 @@ export interface SettingsPanelProps {
   onUnloadAllPlugins?: () => void;
 }
 
-type Tab = "appearance" | "files" | "index" | "plugins" | "about";
+type Tab = "appearance" | "files" | "index" | "commands" | "plugins" | "about";
 
 export function SettingsPanel({
   open,
@@ -99,6 +103,7 @@ export function SettingsPanel({
   longTask = null,
   onStartIndexTask,
   onCancelIndexTask,
+  commands = null,
   onClose,
   onMarker,
   plugins = [],
@@ -198,6 +203,15 @@ export function SettingsPanel({
           <button
             type="button"
             className={styles.navItem}
+            aria-current={tab === "commands" ? "page" : undefined}
+            data-settings-control="nav-commands"
+            onClick={() => setTab("commands")}
+          >
+            命令与快捷键
+          </button>
+          <button
+            type="button"
+            className={styles.navItem}
             aria-current={tab === "plugins" ? "page" : undefined}
             data-settings-control="nav-plugins"
             onClick={() => setTab("plugins")}
@@ -250,6 +264,8 @@ export function SettingsPanel({
               onStartIndexTask={onStartIndexTask}
               onCancelIndexTask={onCancelIndexTask}
             />
+          ) : tab === "commands" ? (
+            <SettingsCommands commands={commands} />
           ) : tab === "plugins" ? (
             <SettingsPlugins
               plugins={plugins}
