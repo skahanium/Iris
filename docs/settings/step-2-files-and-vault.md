@@ -50,6 +50,7 @@ review_when: 步 2 合入 main 后，或方案体系调整时
 
 - 新增状态 `08b-settings-files`（viewports wide 与 narrow，light，ready 指向 `[data-settings-control="nav-files"]`）。
 - 重拍 `08-settings` 的 4 张（启动分组移走）。
+- 重拍 `36-settings-plugins` 的 2 张（nav 与共享样式变化波及所有含设置浮层的状态；v0.16.4 审视轮补拍）。
 - 更新 `docs/design/README.md` 的状态数与基线张数，跑 `--threshold 0` 复验。
 
 ## 8. 门禁与分支

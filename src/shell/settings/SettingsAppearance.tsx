@@ -156,16 +156,30 @@ export function SettingsAppearance({
         <div className={styles.field}>
           <div className={styles.fieldCopy}>
             <div className={styles.label}>强调色</div>
-            <div className={styles.hint}>链接与当前块标记的颜色。留空使用朱砂。</div>
+            <div className={styles.hint}>
+              链接与当前块标记的颜色。留空使用朱砂；改过之后可用「恢复默认」清除。
+            </div>
           </div>
-          <input
-            type="color"
-            className={styles.colorInput}
-            value={prefs.accentColor || "#a8352a"}
-            aria-label="强调色"
-            data-settings-control="accent-color"
-            onChange={(event) => setAccentColor(event.target.value)}
-          />
+          <div className={styles.colorActions}>
+            <input
+              type="color"
+              className={styles.colorInput}
+              value={prefs.accentColor || "#a8352a"}
+              aria-label="强调色"
+              data-settings-control="accent-color"
+              onChange={(event) => setAccentColor(event.target.value)}
+            />
+            <button
+              type="button"
+              className={styles.action}
+              data-settings-control="accent-color-reset"
+              aria-label="恢复默认强调色"
+              disabled={!prefs.accentColor}
+              onClick={() => setAccentColor("")}
+            >
+              恢复默认
+            </button>
+          </div>
         </div>
         <div className={styles.field}>
           <div className={styles.fieldCopy}>

@@ -300,6 +300,14 @@
   flex-shrink: 0;
 }
 
+/* v0.16.4：强调色的「恢复默认」与取色器同排（清空后回落到朱砂 token）。 */
+.colorActions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+}
+
 .switchTrack {
   position: relative;
   width: var(--control-switch-w);

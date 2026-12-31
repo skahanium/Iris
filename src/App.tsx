@@ -47,7 +47,7 @@ import {
   SIDEBAR_MIN,
 } from "./shell/breakpoints";
 import { AlertIcon } from "./shell/icons";
-import { forgetVault, rememberVault } from "./shell/recentVaults";
+import { forgetVault, loadRecentVaults, rememberVault } from "./shell/recentVaults";
 import { Launcher } from "./shell/Launcher";
 import { PropertiesPanel } from "./shell/PropertiesPanel";
 import { usePropertiesPanel } from "./shell/usePropertiesPanel";
@@ -416,11 +416,14 @@ export default function App() {
         { title: "Iris", okLabel: "清空", cancelLabel: "取消" },
       );
       if (!confirmed) return;
-      let next = recentVaults;
-      for (const item of recentVaults) next = forgetVault(item.path);
+      // 确认期间可能有新的最近库写入（如启动自动开库）：以当前存储为准逐条清理，
+      // 不沿用点击时的旧快照。
+      const current = loadRecentVaults();
+      let next = current;
+      for (const item of current) next = forgetVault(item.path);
       setRecentVaults(next);
     })();
-  }, [recentVaults, setRecentVaults]);
+  }, [setRecentVaults]);
 
   // 恢复默认布局宽度：写回默认值后由既有 saveNumberPref effect 落盘。
   // 272 / 264 与 tokens.css 的 --sidebar-w / --panel-w 一致（规则 20 对拍）。
@@ -2811,12 +2814,23 @@ export default function App() {
 
   const cancelLongTask = useCallback(async () => {
     if (!longTask || longTask.cancelling) return;
-    setLongTask((prev) => (prev ? { ...prev, cancelling: true } : prev));
+    const runId = longTask.runId;
+    setLongTask((prev) =>
+      prev && prev.runId === runId ? { ...prev, cancelling: true } : prev,
+    );
     try {
-      const result = await cancelCommand(longTask.runId);
-      if (!result.accepted) setToast("无法取消：任务已进入提交或已完成");
+      const result = await cancelCommand(runId);
+      if (!result.accepted) {
+        setToast("无法取消：任务已进入提交或已完成");
+        // 取消被拒（任务已进入提交或完成）：不能继续挂着「正在取消…」，否则页面卡死。
+        setLongTask((prev) =>
+          prev && prev.runId === runId ? { ...prev, cancelling: false } : prev,
+        );
+      }
     } catch {
-      setLongTask((prev) => (prev ? { ...prev, cancelling: false } : prev));
+      setLongTask((prev) =>
+        prev && prev.runId === runId ? { ...prev, cancelling: false } : prev,
+      );
     }
   }, [longTask, setToast]);
 

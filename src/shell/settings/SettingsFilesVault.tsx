@@ -52,7 +52,11 @@ export function SettingsFilesVault({
               <div className={styles.label}>侧栏宽度</div>
               <div className={styles.hint}>拖动侧栏边缘调整。</div>
             </div>
-            <output className={styles.value} data-testid="sidebar-width-value">
+            <output
+              className={styles.value}
+              data-testid="sidebar-width-value"
+              aria-label="侧栏宽度"
+            >
               {sidebarWidth} px
             </output>
           </div>
@@ -61,7 +65,11 @@ export function SettingsFilesVault({
               <div className={styles.label}>右栏宽度</div>
               <div className={styles.hint}>拖动右栏边缘调整。</div>
             </div>
-            <output className={styles.value} data-testid="panel-width-value">
+            <output
+              className={styles.value}
+              data-testid="panel-width-value"
+              aria-label="右栏宽度"
+            >
               {panelWidth} px
             </output>
           </div>

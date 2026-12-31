@@ -65,6 +65,20 @@ describe("SettingsPanel", () => {
     });
   });
 
+  it("切换页签后几何 marker 以新 tab 再次触发", async () => {
+    const props = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "文件与库" }));
+    await waitFor(() => {
+      const marker = props.onMarker as ReturnType<typeof vi.fn>;
+      const calls = marker.mock.calls.filter(
+        (c: unknown[]) => c[0] === "settings_geometry",
+      );
+      expect(
+        calls.some((c: unknown[]) => (c[1] as { tab: string }).tab === "files"),
+      ).toBe(true);
+    });
+  });
+
   it("外观页只按 主题 / 正文排版 两组（启动已迁入「文件与库」）", () => {
     renderPanel();
     const dialog = screen.getByTestId("settings-panel");
@@ -97,6 +111,7 @@ describe("SettingsPanel", () => {
       "content-width",
       "font-prose",
       "accent-color",
+      "accent-color-reset",
       "paragraph-indent",
       "heading-numbering",
     ]);
@@ -116,6 +131,7 @@ describe("SettingsPanel", () => {
       .sort();
     expect(keys).toEqual([
       "accent-color",
+      "accent-color-reset",
       "content-width",
       "font-prose",
       "font-size",
@@ -149,6 +165,32 @@ describe("SettingsPanel", () => {
     expect(props.onMarker).toHaveBeenCalledWith("settings_heading_numbering", {
       headingNumbering: true,
     });
+  });
+
+  it("强调色「恢复默认」清空自定义值并回落默认", () => {
+    const props = renderPanel({
+      prefs: { ...DEFAULT_APPEARANCE, accentColor: "#123456" },
+    });
+    const reset = screen.getByRole("button", {
+      name: "恢复默认强调色",
+    }) as HTMLButtonElement;
+    expect(reset.disabled).toBe(false);
+    fireEvent.click(reset);
+    expect(props.onChange).toHaveBeenLastCalledWith({ accentColor: "" });
+    expect(props.onMarker).toHaveBeenCalledWith("settings_accent_color", {
+      accentColor: "",
+    });
+  });
+
+  it("强调色未自定义时「恢复默认」禁用（不留点了没反应的死控件）", () => {
+    renderPanel();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "恢复默认强调色",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
 
   it("滑杆取值范围由契约常量约束", () => {
@@ -475,6 +517,9 @@ describe("SettingsPanel 索引与维护页签（v0.16.3）", () => {
       '[data-settings-group="parse-errors"]',
     );
     expect(group).not.toBeNull();
+    expect(
+      within(group!).getByTestId("parse-error-count").textContent,
+    ).toBe("2 条");
     within(group!).getByText("a.md");
     within(group!).getByText("frontmatter 无法解析");
     within(group!).getByText("b.md");
@@ -552,6 +597,29 @@ describe("SettingsPanel 插件页签（M6-8H）", () => {
     fireEvent.click(screen.getByRole("button", { name: "插件" }));
     expect(screen.getByText("已授权 · 未生效（插件已停用）")).toBeTruthy();
     expect(screen.getByText("已停用 · 已准入")).toBeTruthy();
+  });
+
+  it("拆分后插件页与安全模式的既有 data-settings-control 键不丢", () => {
+    renderPanel({
+      hasVault: true,
+      pluginsLoaded: true,
+      plugins: [ADMITTED],
+      safeMode: { active: false, nextLaunch: false },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "插件" }));
+    const dialog = screen.getByTestId("settings-panel");
+    const keys = Array.from(
+      dialog.querySelectorAll<HTMLElement>("[data-settings-control]"),
+    ).map((el) => el.dataset.settingsControl);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        "plugin-enabled-com.example.chart",
+        "plugin-revoke-com.example.chart-editor:decorate",
+        "plugin-grant-com.example.chart-fs-read",
+        "safe-mode-next-launch",
+        "safe-mode-unload-all",
+      ]),
+    );
   });
 
   it("安全模式：横幅、挂起开关与卸载入口", () => {

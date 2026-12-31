@@ -4,7 +4,7 @@ owner: skahanium
 review_when: 步 4 合入 main 后，或方案体系调整时
 ---
 
-# 步 4 · 「命令与快捷键」只读页签（v0.16.4）
+# 步 4 · 「命令与快捷键」只读页签（v0.16.5）
 
 本文回答：这一步新增哪个页签、数据从哪来、口径怎么写、哪些不做。
 本文不回答：设置内搜索（见步 7）；契约条款本体（见 [spec.md](../spec.md)）。
@@ -60,7 +60,7 @@ review_when: 步 4 合入 main 后，或方案体系调整时
 
 ## 8. 门禁与分支
 
-- 分支：`branch-v0.16.4`（补丁），五处版本号同步，roadmap §1.3 加行。
+- 分支：`branch-v0.16.5`（补丁），五处版本号同步，roadmap §1.3 加行。
 - 提交层 `gates --tier commit`；合入前 `gates --tier behavior` 与 `verify-merge`。
 
 ## 9. 风险与回滚
