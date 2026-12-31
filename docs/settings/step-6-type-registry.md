@@ -50,9 +50,9 @@ review_when: 步 6 合入 main 后，或方案体系调整时
 
 ## 7. 视觉基线
 
-- 新增状态 `08f-settings-types`（viewports wide 与 narrow，light，ready 指向 `[data-settings-control="nav-files"]`）。
-- 重拍步 2 的 `08b-settings-files`（同页签新增分组）。
-- 更新 `docs/design/README.md` 的状态数与基线张数，跑 `--threshold 0` 复验。
+- 新增状态 `08h-settings-types`（viewports wide 与 narrow，light；`08f` 已被命令与快捷键状态占用，故顺延命名），滚动到 `[data-settings-group="type-registry"]`。
+- 重拍步 2 的 `08b-settings-files` 与 `08d-settings-files-startup`（同页签新增分组）。
+- 更新 `docs/design/README.md` 的状态数与基线张数，跑全量 `--threshold 0` 复验。
 
 ## 8. 门禁与分支
 

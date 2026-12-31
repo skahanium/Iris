@@ -557,6 +557,7 @@ beforeEach(() => {
   h.open.mockReset();
   h.confirm.mockReset();
   h.listCommands.mockReset();
+  h.typesGet.mockClear();
   h.executeCommand.mockReset();
   h.reloadPage.mockReset();
   h.readDoc.mockReset();
@@ -2120,6 +2121,56 @@ describe("App 导航守卫与关窗", () => {
           .length,
       ).toBe(before + 1),
     );
+  });
+
+  it("设置「文件与库」：打开时拉一次 types_get，关闭后不再拉，重开再拉", async () => {
+    await mountWithDoc();
+    h.typesGet.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    await waitFor(() => expect(h.typesGet).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(dialog).getByRole("button", { name: "文件与库" }));
+    await waitFor(() =>
+      expect(within(dialog).getByTestId("types-dialect").textContent).toBe("1"),
+    );
+    within(dialog).getByText("source");
+    within(dialog).getByText("标题");
+    resetImeStateForTests();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("settings-panel")).toBeNull());
+    expect(h.typesGet).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    await screen.findByTestId("settings-panel");
+    await waitFor(() => expect(h.typesGet).toHaveBeenCalledTimes(2));
+  });
+
+  it("类型注册表 malformed：面板显示注册表错误而不是空注册表", async () => {
+    await mountWithDoc();
+    h.typesGet.mockRejectedValueOnce({
+      code: "INVALID_REGISTRY",
+      message: "iris.yaml 解析失败",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    fireEvent.click(within(dialog).getByRole("button", { name: "文件与库" }));
+    const group = await waitFor(() => {
+      const el = dialog.querySelector<HTMLElement>(
+        '[data-settings-group="type-registry"]',
+      );
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await waitFor(() =>
+      expect(within(group).getByRole("alert").textContent).toContain(
+        "iris.yaml 无法解析",
+      ),
+    );
+    expect(within(group).getByRole("alert").textContent).toContain(
+      "类型注册表不可用",
+    );
+    expect(within(group).queryByTestId("types-empty")).toBeNull();
+    expect(group.querySelector("[data-settings-type]")).toBeNull();
   });
 
   it("偏好写入失败时提示并回退默认", async () => {

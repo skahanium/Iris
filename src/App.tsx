@@ -131,6 +131,7 @@ import {
   renameDoc,
   rewriteLinks,
   setPropertyAndSync,
+  typesGet,
   toAssetSrc,
   viewQuery,
   viewsList,
@@ -152,6 +153,7 @@ import type { DocMeta } from "./ipc/bindings/DocMeta";
 import type { LinkRecord } from "./ipc/bindings/LinkRecord";
 import type { OutlineItem } from "./ipc/bindings/OutlineItem";
 import type { VaultInfo } from "./ipc/bindings/VaultInfo";
+import type { TypesSnapshot } from "./ipc/bindings/TypesSnapshot";
 import type { ScanWarning } from "./ipc/bindings/ScanWarning";
 import type { SearchHit } from "./ipc/bindings/SearchHit";
 import type { RenameResult } from "./ipc/bindings/RenameResult";
@@ -452,6 +454,12 @@ export default function App() {
   const [pluginListError, setPluginListError] = useState<string | null>(null);
   const [safeMode, setSafeMode] = useState<PluginSafeModeState | null>(null);
   const pluginListSeqRef = useRef(0);
+  // 设置「文件与库 · 类型注册表」：只读快照（v0.16.7）。
+  const [types, setTypes] = useState<TypesSnapshot | null>(null);
+  const [typesError, setTypesError] = useState<string | null>(null);
+  const [typesLoaded, setTypesLoaded] = useState(false);
+  const [typesMalformed, setTypesMalformed] = useState(false);
+  const typeRegistrySeqRef = useRef(0);
 
   const refreshPluginList = useCallback(() => {
     const seq = ++pluginListSeqRef.current;
@@ -483,12 +491,46 @@ export default function App() {
       .catch(() => setSafeMode(null));
   }, []);
 
+  // 类型注册表：与 refreshPluginList 同款序号防覆盖；区分 INVALID_REGISTRY 与其他失败。
+  const refreshTypeRegistry = useCallback(() => {
+    const seq = ++typeRegistrySeqRef.current;
+    if (!hasVault) {
+      setTypes(null);
+      setTypesError(null);
+      setTypesMalformed(false);
+      setTypesLoaded(true);
+      return;
+    }
+    setTypesLoaded(false);
+    void typesGet()
+      .then((snapshot) => {
+        if (seq !== typeRegistrySeqRef.current) return;
+        setTypes(snapshot);
+        setTypesError(null);
+        setTypesMalformed(false);
+        setTypesLoaded(true);
+      })
+      .catch((err: unknown) => {
+        if (seq !== typeRegistrySeqRef.current) return;
+        setTypes(null);
+        setTypesLoaded(true);
+        if ((err as { code?: string })?.code === "INVALID_REGISTRY") {
+          setTypesMalformed(true);
+          setTypesError(null);
+        } else {
+          setTypesMalformed(false);
+          setTypesError(errorText(err));
+        }
+      });
+  }, [hasVault]);
+
   // 设置面板打开时拉一次（管理面数据不进 ⌘K，也不常驻轮询）；库变化时同步。
   useEffect(() => {
     if (!settingsOpen) return;
     refreshPluginList();
     refreshSafeMode();
-  }, [settingsOpen, refreshPluginList, refreshSafeMode]);
+    refreshTypeRegistry();
+  }, [settingsOpen, refreshPluginList, refreshSafeMode, refreshTypeRegistry]);
 
   /** 管理面动作：走四条内部命令；成功后刷新列表与准入快照（贡献面跟着变）。 */
   const runPluginAdmin = useCallback(
@@ -3917,6 +3959,10 @@ export default function App() {
         parseErrors={parseErrors}
         longTask={longTask}
         commands={allCommands}
+        types={types}
+        typesError={typesError}
+        typesLoaded={typesLoaded}
+        typesMalformed={typesMalformed}
         vaultName={vault?.name ?? null}
         vaultDocCount={vault?.docs.length ?? 0}
         uiPrefCount={uiPrefCount}

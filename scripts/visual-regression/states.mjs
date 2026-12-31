@@ -489,6 +489,25 @@ export const STATES = [
     ],
   },
   {
+    name: "08h-settings-types",
+    // v0.16.7：文件与库页签的类型注册表只读分组（08f 已被命令页签占用，故顺延 08h）。
+    themes: ["light"],
+    viewports: ["wide", "narrow"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-settings-control="nav-files"]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="nav-files"]'))`,
+        ready: `[data-settings-group="type-registry"] [data-testid="types-dialect"]`,
+      },
+      {
+        js: `document.querySelector('[data-settings-group="type-registry"]').scrollIntoView({ block: "start" })`,
+        wait: 300,
+      },
+    ],
+  },
+  {
     name: "09-palette",
     ready: `#root > div`,
     actions: [STABILIZE_CARET, OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
