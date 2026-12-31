@@ -1,5 +1,6 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import {
+  forgetVault,
   loadRecentVaults,
   rememberVault,
   recentLabel,
@@ -74,6 +75,51 @@ describe("recentVaults", () => {
     expect(result).toHaveLength(RECENT_VAULTS_MAX);
     // 最新的在前
     expect(result[0].path).toBe(`/v${RECENT_VAULTS_MAX + 2}`);
+  });
+
+  it("forgetVault 移除指定项，保留顺序与其它条目", () => {
+    localStorage.setItem(
+      RECENT_VAULTS_KEY,
+      JSON.stringify([
+        { path: "/a", name: "A", openedAt: 300 },
+        { path: "/b", name: "B", openedAt: 200 },
+        { path: "/c", name: "C", openedAt: 100 },
+      ]),
+    );
+    const result = forgetVault("/b");
+    expect(result.map((item) => item.path)).toEqual(["/a", "/c"]);
+    expect(loadRecentVaults().map((item) => item.path)).toEqual(["/a", "/c"]);
+  });
+
+  it("forgetVault 未知路径无副作用，上限保持", () => {
+    const items = Array.from({ length: RECENT_VAULTS_MAX }, (_, i) => ({
+      path: `/v${i}`,
+      name: `V${i}`,
+      openedAt: (i + 1) * 100,
+    }));
+    localStorage.setItem(RECENT_VAULTS_KEY, JSON.stringify(items));
+    const before = loadRecentVaults();
+    const result = forgetVault("/missing");
+    expect(result).toEqual(before);
+    expect(result).toHaveLength(RECENT_VAULTS_MAX);
+  });
+
+  it("forgetVault 写入失败时仍返回过滤后的列表", () => {
+    localStorage.setItem(
+      RECENT_VAULTS_KEY,
+      JSON.stringify([
+        { path: "/a", name: "A", openedAt: 200 },
+        { path: "/b", name: "B", openedAt: 100 },
+      ]),
+    );
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    try {
+      expect(forgetVault("/a").map((item) => item.path)).toEqual(["/b"]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("recentLabel：今天/昨天/MM-DD/YYYY-MM-DD", () => {

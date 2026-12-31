@@ -39,6 +39,9 @@ export interface SettingsPanelProps {
   /** 偏好读取/写入失败的提示；null 表示正常。 */
   error: string | null;
   onChange: (patch: Partial<Appearance>) => void;
+  /** 启动时自动打开上次的库（应用级偏好，默认开启）。 */
+  autoOpenLastVault?: boolean;
+  onAutoOpenLastVaultChange?: (value: boolean) => void;
   onClose: () => void;
   onMarker?: (step: string, data?: unknown) => void;
   /** M6-8H：插件管理（宿主管理面）。缺省视为未开库、无插件。 */
@@ -66,6 +69,8 @@ export function SettingsPanel({
   platform,
   error,
   onChange,
+  autoOpenLastVault = true,
+  onAutoOpenLastVaultChange,
   onClose,
   onMarker,
   plugins = [],
@@ -157,6 +162,12 @@ export function SettingsPanel({
     if (on === prefs.headingNumbering) return;
     onChange({ headingNumbering: on });
     onMarker?.("settings_heading_numbering", { headingNumbering: on });
+  };
+
+  const setAutoOpenLastVault = (on: boolean) => {
+    if (on === autoOpenLastVault) return;
+    onAutoOpenLastVaultChange?.(on);
+    onMarker?.("settings_auto_open_last_vault", { value: on });
   };
 
   return (
@@ -359,6 +370,29 @@ export function SettingsPanel({
                     className={styles.switch}
                     data-settings-control="paragraph-indent"
                     onClick={() => setParagraphIndent(!prefs.paragraphIndent)}
+                  >
+                    <span className={styles.switchTrack} aria-hidden="true">
+                      <span className={styles.switchKnob} />
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className={styles.group}>
+                <div className={styles.groupHead}>启动</div>
+                <div className={styles.field}>
+                  <div className={styles.fieldCopy}>
+                    <div className={styles.label}>启动时自动打开上次的库</div>
+                    <div className={styles.hint}>关闭后，每次启动都停在扉页。</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoOpenLastVault}
+                    aria-label="启动时自动打开上次的库"
+                    className={styles.switch}
+                    data-settings-control="auto-open-last-vault"
+                    onClick={() => setAutoOpenLastVault(!autoOpenLastVault)}
                   >
                     <span className={styles.switchTrack} aria-hidden="true">
                       <span className={styles.switchKnob} />

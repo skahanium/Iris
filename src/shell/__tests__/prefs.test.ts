@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AUTO_OPEN_LAST_VAULT_DEFAULT,
+  AUTO_OPEN_LAST_VAULT_KEY,
   clearUiPrefs,
   loadBoolPref,
   loadNumberPref,
@@ -41,6 +43,22 @@ describe("prefs", () => {
     expect(localStorage.getItem("iris.viewSectionCollapsed")).toBe("true");
     saveBoolPref("viewSectionCollapsed", false);
     expect(localStorage.getItem("iris.viewSectionCollapsed")).toBe("false");
+  });
+
+  it("启动自动开库偏好：缺省开启，false 读取为关闭，写入失败不抛", () => {
+    expect(AUTO_OPEN_LAST_VAULT_DEFAULT).toBe(true);
+    expect(loadBoolPref(AUTO_OPEN_LAST_VAULT_KEY, AUTO_OPEN_LAST_VAULT_DEFAULT)).toBe(true);
+    saveBoolPref(AUTO_OPEN_LAST_VAULT_KEY, false);
+    expect(localStorage.getItem(`iris.${AUTO_OPEN_LAST_VAULT_KEY}`)).toBe("false");
+    expect(loadBoolPref(AUTO_OPEN_LAST_VAULT_KEY, AUTO_OPEN_LAST_VAULT_DEFAULT)).toBe(false);
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    try {
+      expect(() => saveBoolPref(AUTO_OPEN_LAST_VAULT_KEY, true)).not.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("clearUiPrefs 只清 iris.*，不碰其他 localStorage 键", () => {

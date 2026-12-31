@@ -46,8 +46,9 @@ import {
   SIDEBAR_MAX,
   SIDEBAR_MIN,
 } from "./shell/breakpoints";
-import { AlertIcon, FolderIcon } from "./shell/icons";
-import { recentLabel, rememberVault } from "./shell/recentVaults";
+import { AlertIcon } from "./shell/icons";
+import { forgetVault, rememberVault } from "./shell/recentVaults";
+import { Launcher } from "./shell/Launcher";
 import { PropertiesPanel } from "./shell/PropertiesPanel";
 import { usePropertiesPanel } from "./shell/usePropertiesPanel";
 import type { PropValue } from "./shell/properties";
@@ -67,7 +68,14 @@ import { useDocumentState } from "./shell/useDocumentState";
 import { usePanelState } from "./shell/usePanelState";
 import { useViewState } from "./shell/useViewState";
 import { usePanelQueries } from "./shell/usePanelQueries";
-import { loadNumberPref, saveNumberPref } from "./shell/prefs";
+import {
+  AUTO_OPEN_LAST_VAULT_DEFAULT,
+  AUTO_OPEN_LAST_VAULT_KEY,
+  loadBoolPref,
+  loadNumberPref,
+  saveBoolPref,
+  saveNumberPref,
+} from "./shell/prefs";
 import type { FileEntry } from "./ipc/bindings/FileEntry";
 import { ConflictDialog } from "./shell/ConflictDialog";
 import { DocEditor } from "./editor/DocEditor";
@@ -241,6 +249,14 @@ export default function App() {
     () => loadAppearance().error,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // 启动时自动打开最近列表第一条（应用级偏好，默认开启）。
+  const [autoOpenLastVault, setAutoOpenLastVault] = useState(() =>
+    loadBoolPref(AUTO_OPEN_LAST_VAULT_KEY, AUTO_OPEN_LAST_VAULT_DEFAULT),
+  );
+  const changeAutoOpenLastVault = useCallback((next: boolean) => {
+    setAutoOpenLastVault(next);
+    saveBoolPref(AUTO_OPEN_LAST_VAULT_KEY, next);
+  }, []);
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
   const {
@@ -271,6 +287,13 @@ export default function App() {
     navLock,
     setNavLock,
   } = useDocumentState();
+  // 启动自动开库只尝试一次：快照取首次渲染时的偏好与最近一条，
+  // 之后用户改开关或移除最近项都不触发本次启动的二次开库。
+  const autoOpenAttemptedRef = useRef(false);
+  const autoOpenSnapshotRef = useRef<{ enabled: boolean; lastPath: string | null }>({
+    enabled: autoOpenLastVault,
+    lastPath: recentVaults[0]?.path ?? null,
+  });
   const {
     viewPaths,
     setViewPaths,
@@ -1125,8 +1148,13 @@ export default function App() {
   }, [openRunId, setToast]);
 
   const openVaultPath = useCallback(
-    async (picked: string, flush = true): Promise<boolean> => {
+    async (
+      picked: string,
+      flush = true,
+      options?: { announceSuccess?: boolean; fromStartup?: boolean },
+    ): Promise<boolean> => {
       if (navLockRef.current !== "idle") return false;
+      const announceSuccess = options?.announceSuccess ?? true;
       setNav("opening");
       const runId = newRunId();
       setOpenRunId(runId);
@@ -1159,7 +1187,7 @@ export default function App() {
         setMissingPath(null);
         recentRef.current = [];
         setRecentVaults(rememberVault(info.root, info.name));
-        setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
+        if (announceSuccess) setToast(`已打开 ${info.name}（${info.docs.length} 篇）`);
         refreshIndexRef.current();
         void indexStatus().then(setIndexInfo).catch(() => undefined);
         void indexErrors().then(setParseErrors).catch(() => undefined);
@@ -1168,9 +1196,20 @@ export default function App() {
         // 失败保留当前 vault；把失败尝试写过的进度状态回查成旧 vault 真相。
         const code = (e as { code?: string } | null)?.code;
         if (code === "CANCELLED") {
-          setToast("已取消打开文件夹，当前库保持不变");
+          // 无库（扉页 / 启动自动开库被取消）时静默：没有「当前库保持不变」可承诺。
+          if (vaultRef.current) {
+            setToast("已取消打开文件夹，当前库保持不变");
+          }
         } else if (code === "TIMED_OUT") {
-          setToast("打开超时（超过 300 秒预算），已中止，当前库保持不变", "error");
+          setToast(
+            vaultRef.current
+              ? "打开超时（超过 300 秒预算），已中止，当前库保持不变"
+              : "打开超时（超过 300 秒预算），已中止",
+            "error",
+          );
+        } else if (code === "VAULT_NOT_FOUND") {
+          // 不显示路径：最近列表本身也不展示路径。
+          setToast("这个文件夹已不存在或无法访问，可从「最近打开」中移除。", "error");
         } else {
           setToast(errorText(e), "error");
         }
@@ -1184,6 +1223,20 @@ export default function App() {
     },
     [confirmDiscard, setConflictPath, setDocStatus, setMissingPath, setNav, setOpenTabs, setOpenRunId, setRecentVaults, setSelected, setToast, setVault, setViewPaths],
   );
+
+  // 启动自动开库：偏好开启且最近列表非空时，等事件监听就绪后直接打开最近一条。
+  // 失败不自动移除最近项——由用户在扉页的「⋯」里移除；成功后进入正常工作台且不弹成功 toast。
+  useEffect(() => {
+    if (autoOpenAttemptedRef.current) return;
+    autoOpenAttemptedRef.current = true;
+    const { enabled, lastPath } = autoOpenSnapshotRef.current;
+    if (!enabled || !lastPath) return;
+    void (async () => {
+      await listenersReadyRef.current;
+      if (navLockRef.current !== "idle" || vaultRef.current || vaultPickerOpenRef.current) return;
+      await openVaultPath(lastPath, false, { announceSuccess: false, fromStartup: true });
+    })();
+  }, [openVaultPath]);
 
   const openVault = useCallback(async () => {
     if (navLockRef.current !== "idle" || vaultPickerOpenRef.current) return;
@@ -3346,6 +3399,7 @@ export default function App() {
         active={selected}
         dirty={!!docStatus && docStatus.kind !== "saved"}
         hasVault={vault !== null}
+        chromeOnly={vault === null}
         sidebarCollapsed={sidebarCollapsed}
         panelOpen={panelOpen && !narrow}
         panelAvailable={!narrow}
@@ -3389,6 +3443,7 @@ export default function App() {
           </button>
         </div>
       )}
+      {vault ? (
       <div className={styles.main}>
         <aside
           id="file-sidebar"
@@ -3421,9 +3476,7 @@ export default function App() {
               onRequestDelete={onRequestDeleteFromTree}
               onTestMarker={onTestMarkerFromTree}
             />
-          ) : (
-            <div className={styles.sidebarEmpty}>打开文件夹后在此显示</div>
-          )}
+          ) : null}
           </ScopedErrorBoundary>
         </aside>
         {!sidebarCollapsed && (
@@ -3459,48 +3512,7 @@ export default function App() {
           />
           <ScopedErrorBoundary label="编辑区">
           <div className={styles.contentBody}>
-            {!vault && (
-              <div className={styles.contentEmpty}>
-                <p className={styles.emptyTitle}>打开一个库</p>
-                <p className={styles.emptyHint}>
-                  选择一个文件夹，Iris 会把它当作一个库：索引其中的 Markdown，建立大纲、反链与视图。文件始终留在本地，不会上传。
-                </p>
-                <div className={styles.emptyActions}>
-                  <button
-                    type="button"
-                    className={styles.emptyPrimary}
-                    onClick={() => void openVault()}
-                    data-chrome-open-vault-primary
-                  >
-                    <FolderIcon />
-                    选择文件夹…
-                  </button>
-                  <span className={styles.emptyKeyHint}>或按 {hintKey("O")}</span>
-                </div>
-                {recentVaults.length > 0 && (
-                  <div className={styles.emptyRecent}>
-                    <div className={styles.emptyRecentHead}>最近打开</div>
-                    {recentVaults.map((item) => (
-                      <button
-                        key={item.path}
-                        type="button"
-                        className={styles.emptyRecentRow}
-                        onClick={() => void openVaultPath(item.path)}
-                        title={item.path}
-                      >
-                        <FolderIcon />
-                        <span className={styles.emptyRecentName}>{item.name}</span>
-                        <span className={styles.emptyRecentMeta}>{item.path}</span>
-                        <span className={styles.emptyRecentMeta}>
-                          {recentLabel(item.openedAt)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-            {vault && !selected && (
+            {!selected && (
               <div className={styles.contentEmpty}>
                 <p className={`${styles.emptyTitle} ${styles.emptyTitleSmall}`}>
                   未选择文档
@@ -3787,8 +3799,18 @@ export default function App() {
           </ScopedErrorBoundary>
         )}
       </div>
+      ) : (
+        <Launcher
+          recentVaults={recentVaults}
+          version={version === "—" ? "" : version}
+          onOpenVault={() => void openVault()}
+          onOpenRecent={(path) => void openVaultPath(path)}
+          onRemoveRecent={(path) => setRecentVaults(forgetVault(path))}
+          onOpenSettings={() => void openSettings()}
+        />
+      )}
 
-      {!focusMode && (
+      {vault && !focusMode && (
         <StatusBar
           version={version}
           vaultName={vault?.name ?? null}
@@ -3811,6 +3833,8 @@ export default function App() {
         platform={buildInfo.platform}
         error={appearanceError}
         onChange={updateAppearance}
+        autoOpenLastVault={autoOpenLastVault}
+        onAutoOpenLastVaultChange={changeAutoOpenLastVault}
         onClose={() => {
           setSettingsOpen(false);
           if (testRef.current?.hook) void testMarker("settings_closed", {});

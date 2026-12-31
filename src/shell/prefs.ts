@@ -4,6 +4,9 @@
 import type { FileSort, FolderSort } from "./tree";
 
 export const PREF_PREFIX = "iris.";
+/** 启动时自动打开最近列表第一条（应用级偏好，默认开启；关闭后每次启动停在扉页）。 */
+export const AUTO_OPEN_LAST_VAULT_KEY = "autoOpenLastVault";
+export const AUTO_OPEN_LAST_VAULT_DEFAULT = true;
 export const TREE_PREF_SCHEMA = 2;
 
 export interface TreePrefs {

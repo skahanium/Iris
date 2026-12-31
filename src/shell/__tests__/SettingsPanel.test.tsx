@@ -83,6 +83,29 @@ describe("SettingsPanel", () => {
     });
   });
 
+  it("启动分组：自动打开上次的库默认开启，切换提交回调与 marker", () => {
+    const onAutoOpenLastVaultChange = vi.fn();
+    const props = renderPanel({ onAutoOpenLastVaultChange });
+    const dialog = screen.getByTestId("settings-panel");
+    within(dialog).getByText("启动");
+    const toggle = within(dialog).getByRole("switch", {
+      name: "启动时自动打开上次的库",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.getAttribute("data-settings-control")).toBe("auto-open-last-vault");
+    fireEvent.click(toggle);
+    expect(onAutoOpenLastVaultChange).toHaveBeenCalledWith(false);
+    expect(props.onMarker).toHaveBeenCalledWith("settings_auto_open_last_vault", {
+      value: false,
+    });
+  });
+
+  it("启动自动开库偏好关闭时开关呈关闭态", () => {
+    renderPanel({ autoOpenLastVault: false });
+    const toggle = screen.getByRole("switch", { name: "启动时自动打开上次的库" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("滑杆取值范围由契约常量约束", () => {
     renderPanel();
     const font = screen.getByRole("slider", { name: "正文字号" });

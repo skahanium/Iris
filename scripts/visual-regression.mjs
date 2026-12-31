@@ -412,6 +412,21 @@ async function captureState(cdp, state, viewport, theme = "light", onShot = null
       { origin: new URL(DEV_URL).origin, storageTypes: "local_storage" },
       sessionId,
     );
+    /*
+     * 可选状态种子（v0.16.0）：清空之后、导航之前注入 localStorage。
+     * 页面脚本在目标文档创建时执行，此时 origin 已就绪；每个状态独立 target，互不影响。
+     * 例：扉页最近打开态需要预置 iris.recentVaults，并关闭自动开库以免跳进工作台。
+     */
+    if (state.storage) {
+      const payload = JSON.stringify(state.storage);
+      await cdp.send(
+        "Page.addScriptToEvaluateOnNewDocument",
+        {
+          source: `(() => { try { const entries = ${payload}; for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value); } catch {} })();`,
+        },
+        sessionId,
+      );
+    }
     const url = state.mode ? `${DEV_URL}?vr=${encodeURIComponent(state.mode)}` : DEV_URL;
     await cdp.send("Page.navigate", { url }, sessionId);
     await waitFor(cdp, sessionId, state.ready);

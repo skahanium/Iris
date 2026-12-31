@@ -94,6 +94,34 @@ describe("TopBar", () => {
     expect(screen.getByRole("tablist", { name: "打开的文档" }).children).toHaveLength(0);
     screen.getByRole("button", { name: "新建笔记" });
   });
+
+  it("chromeOnly 只渲染裸顶栏：没有工作台按钮，Windows 三键仍可用", () => {
+    const c = {
+      maximized: false,
+      onMinimize: vi.fn(),
+      onToggleMaximize: vi.fn(),
+      onClose: vi.fn(),
+    };
+    renderBar({
+      chromeOnly: true,
+      platform: "windows",
+      windowControls: c,
+      onOpenVault: vi.fn(),
+    });
+    expect(document.querySelector("[data-shell-topbar]")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "展开侧栏" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "收起侧栏" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "新建笔记" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "打开文件夹…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "展开面板" })).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "最小化" }));
+    fireEvent.click(screen.getByRole("button", { name: "最大化" }));
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(c.onMinimize).toHaveBeenCalledTimes(1);
+    expect(c.onToggleMaximize).toHaveBeenCalledTimes(1);
+    expect(c.onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("TopBar · Windows 自绘标题栏（ADR-0026）", () => {

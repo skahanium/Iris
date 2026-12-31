@@ -918,12 +918,12 @@ describe("App 导航守卫与关窗", () => {
     });
   });
 
-  it("无文档时右缘导出按钮禁用并提示先打开文档", async () => {
+  it("无库时由扉页取代工作台，不渲染右缘工具列", async () => {
     render(<App />);
     await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
-    const exportBtn = document.querySelector<HTMLButtonElement>("[data-chrome-export]");
-    expect(exportBtn?.disabled).toBe(true);
-    expect(exportBtn?.title).toBe("先打开一篇文档");
+    expect(document.querySelector("[data-launcher]")).toBeTruthy();
+    expect(document.querySelector("[data-chrome-rail]")).toBeNull();
+    expect(document.querySelector("[data-chrome-export]")).toBeNull();
   });
 
   it("命令面板列出插入链接/复制块链接；冻结点在「内部」组（v0.10.2 分组）", async () => {
@@ -2316,7 +2316,9 @@ describe("Windows 自绘标题栏（ADR-0026）", () => {
       screen.getByRole("button", { name: "最小化" });
       screen.getByRole("button", { name: "最大化" });
       screen.getByRole("button", { name: "关闭" });
-      screen.getByRole("button", { name: "打开文件夹…" });
+      // 扉页是裸顶栏：打开文件夹入口在扉页，不在顶栏。
+      expect(screen.queryByRole("button", { name: "打开文件夹…" })).toBeNull();
+      screen.getByRole("button", { name: /打开文件夹/ });
       // 空态提示按平台呈现快捷键：Windows 不应出现 ⌘。
       screen.getByText(/Ctrl\+O/);
       await waitFor(() => expect(h.isMaximized).toHaveBeenCalled());
@@ -2896,5 +2898,148 @@ describe("App 粘贴图片接线（v0.15.0 阶段 3）", () => {
       ).toBe(true),
     );
     expect(view.state.doc.toString()).toBe("hello");
+  });
+});
+
+describe("首屏扉页与启动自动开库（v0.16.0）", () => {
+  function seedRecent(items: Array<{ path: string; name: string; openedAt: number }>) {
+    localStorage.setItem("iris.recentVaults", JSON.stringify(items));
+  }
+
+  function renderApp() {
+    render(<App />);
+    return waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+  }
+
+  function openVaultCalls() {
+    return h.executeCommand.mock.calls.filter(([id]) => id === "app.openVault");
+  }
+
+  it("无库时只渲染扉页与裸顶栏，不渲染侧栏/工具列/状态栏，设置入口仍可用", async () => {
+    await renderApp();
+    expect(document.querySelector("[data-launcher]")).toBeTruthy();
+    expect(document.querySelector("#file-sidebar")).toBeNull();
+    expect(document.querySelector("[data-chrome-rail]")).toBeNull();
+    expect(document.querySelector("[data-chrome-new]")).toBeNull();
+    expect(document.querySelector("[data-chrome-settings]")).toBeNull();
+    expect(document.querySelector("[data-shell-topbar]")).toBeTruthy();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    expect(await screen.findByTestId("settings-panel")).toBeTruthy();
+  });
+
+  it("默认开启：启动自动打开最近一条，成功进入工作台且不弹成功 toast", async () => {
+    seedRecent([
+      { path: "/vaults/latest", name: "Latest", openedAt: 300 },
+      { path: "/vaults/older", name: "Older", openedAt: 100 },
+    ]);
+    await renderApp();
+    await waitFor(() => expect(openVaultCalls()).toHaveLength(1));
+    expect(openVaultCalls()[0][1]).toEqual({ path: "/vaults/latest" });
+    await waitFor(() => expect(document.querySelector("#file-sidebar")).toBeTruthy());
+    expect(document.querySelector("[data-launcher]")).toBeNull();
+    expect(screen.queryByText(/已打开/)).toBeNull();
+  });
+
+  it("自动打开返回 VAULT_NOT_FOUND：停在扉页并给出可操作文案，不泄露路径", async () => {
+    seedRecent([{ path: "/vaults/gone", name: "Gone", openedAt: 300 }]);
+    h.executeCommand.mockImplementation(async (id: string) => {
+      if (id === "app.openVault") {
+        throw { code: "VAULT_NOT_FOUND", message: "vault not found: /vaults/gone" };
+      }
+      return defaultExecute(id);
+    });
+    await renderApp();
+    await waitFor(() => expect(openVaultCalls()).toHaveLength(1));
+    const toast = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-toast]");
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(toast.textContent).toContain("已不存在或无法访问");
+    expect(toast.textContent).toContain("最近打开");
+    expect(toast.textContent).not.toContain("/vaults/gone");
+    expect(screen.queryByText(/当前库保持不变/)).toBeNull();
+    expect(document.querySelector("[data-launcher]")).toBeTruthy();
+  });
+
+  it("无库自动打开被取消时静默停在扉页，不出现「当前库保持不变」", async () => {
+    seedRecent([{ path: "/vaults/latest", name: "Latest", openedAt: 300 }]);
+    h.executeCommand.mockImplementation(async (id: string) => {
+      if (id === "app.openVault") throw { code: "CANCELLED", message: "cancelled" };
+      return defaultExecute(id);
+    });
+    await renderApp();
+    await waitFor(() => expect(openVaultCalls()).toHaveLength(1));
+    await waitFor(() =>
+      expect(document.querySelector('[data-nav-lock="idle"]')).toBeTruthy(),
+    );
+    expect(document.querySelector("[data-toast]")).toBeNull();
+    expect(screen.queryByText(/当前库保持不变/)).toBeNull();
+    expect(document.querySelector("[data-launcher]")).toBeTruthy();
+  });
+
+  it("自动打开失败后锁复位，可再次点击「打开文件夹」", async () => {
+    seedRecent([{ path: "/vaults/gone", name: "Gone", openedAt: 300 }]);
+    h.open.mockResolvedValue("/vaults/new");
+    h.executeCommand.mockImplementation(async (id: string, params?: Record<string, unknown>) => {
+      if (id === "app.openVault" && params?.path === "/vaults/gone") {
+        throw { code: "VAULT_NOT_FOUND", message: "not found" };
+      }
+      return defaultExecute(id);
+    });
+    await renderApp();
+    await waitFor(() => expect(openVaultCalls()).toHaveLength(1));
+    await waitFor(() =>
+      expect(document.querySelector('[data-nav-lock="idle"]')).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /打开文件夹/ }));
+    await waitFor(() => expect(openVaultCalls()).toHaveLength(2));
+    expect(h.open).toHaveBeenCalledWith({ directory: true });
+    expect(openVaultCalls()[1][1]).toEqual({ path: "/vaults/new" });
+    await waitFor(() => expect(document.querySelector("#file-sidebar")).toBeTruthy());
+  });
+
+  it("设置中关闭自动开库后持久化，下一次挂载停在扉页且不自动开库", async () => {
+    seedRecent([{ path: "/vaults/latest", name: "Latest", openedAt: 300 }]);
+    await renderApp();
+    await waitFor(() => expect(document.querySelector("#file-sidebar")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    const dialog = await screen.findByTestId("settings-panel");
+    const toggle = within(dialog).getByRole("switch", {
+      name: "启动时自动打开上次的库",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(localStorage.getItem("iris.autoOpenLastVault")).toBe("false"),
+    );
+
+    cleanup();
+    h.listCommands.mockClear();
+    h.executeCommand.mockClear();
+    render(<App />);
+    await waitFor(() => expect(h.listCommands).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(openVaultCalls()).toHaveLength(0);
+    expect(document.querySelector("[data-launcher]")).toBeTruthy();
+    expect(document.querySelector("#file-sidebar")).toBeNull();
+  });
+
+  it("偏好关闭时即使有最近库也不自动开库", async () => {
+    localStorage.setItem("iris.autoOpenLastVault", "false");
+    seedRecent([{ path: "/vaults/latest", name: "Latest", openedAt: 300 }]);
+    await renderApp();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(openVaultCalls()).toHaveLength(0);
+    expect(document.querySelector("[data-launcher]")).toBeTruthy();
+    screen.getByText("Latest");
   });
 });
