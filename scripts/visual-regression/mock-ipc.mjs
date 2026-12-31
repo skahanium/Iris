@@ -12,6 +12,7 @@
 //   render-error       properties_get 返回含 null 的数组（触发局部渲染期异常）
 //   export-progress    export.docx 永不 resolve（浮层停在进度态，可确定性截图）
 //   export-error       export.docx 以 IO 拒绝（浮层失败态）
+//   parse-errors       index_errors 返回两条解析错误（设置「索引与维护」解析错误组）
 //   no-views           views_list 返回空（侧栏「视图」分区整段隐藏的**新行为**——
 //                      v0.9.0 之前这里恒返回 1 个视图，空态从不被视觉回归覆盖）
 //
@@ -329,7 +330,13 @@ export function mockIpcSource(platform = "darwin") {
       verified_docs: DOCS.length,
       verify_partial: false,
     }),
-    index_errors: () => [],
+    index_errors: () =>
+      MODE === "parse-errors"
+        ? [
+            { path: "坏笔记.md", message: "frontmatter 无法解析" },
+            { path: "文献/S4 渲染.md", message: "解析失败：未闭合的围栏" },
+          ]
+        : [],
     views_list: () =>
       MODE === "no-views"
         ? []

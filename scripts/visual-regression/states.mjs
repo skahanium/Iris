@@ -411,6 +411,52 @@ export const STATES = [
     ],
   },
   {
+    name: "08d-settings-files-startup",
+    // v0.16.4：文件与库页签滚到「启动」组，锁住迁入的自动打开上次的库开关呈现。
+    themes: ["light"],
+    viewports: ["wide", "narrow"],
+    storage: {
+      "iris.autoOpenLastVault": "false",
+      "iris.recentVaults": JSON.stringify([
+        { path: "/Users/demo/Documents/研究笔记", name: "研究笔记", openedAt: RECENT_TODAY },
+        { path: "/Users/demo/Documents/长文草稿", name: "长文草稿", openedAt: RECENT_YESTERDAY },
+      ]),
+    },
+    ready: `[data-launcher]`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-settings-control="nav-files"]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="nav-files"]'))`,
+        ready: `[data-settings-control="layout-reset"]`,
+      },
+      {
+        js: `document.querySelector('[data-settings-control="auto-open-last-vault"]').scrollIntoView({ block: "center" })`,
+        wait: 300,
+      },
+    ],
+  },
+  {
+    name: "08e-settings-parse-errors",
+    // v0.16.4：索引与维护页签的解析错误组（计数取清单长度），由 mock 注入两条错误。
+    mode: "parse-errors",
+    themes: ["light"],
+    viewports: ["wide", "narrow"],
+    ready: `#root > div`,
+    actions: [
+      OPEN_VAULT,
+      { js: `__vr.click(__vr.byLabel("设置"))`, ready: `[data-settings-control="nav-index"]` },
+      {
+        js: `__vr.click(document.querySelector('[data-settings-control="nav-index"]'))`,
+        ready: `[data-settings-group="parse-errors"]`,
+      },
+      {
+        js: `document.querySelector('[data-settings-group="parse-errors"]').scrollIntoView({ block: "center" })`,
+        wait: 300,
+      },
+    ],
+  },
+  {
     name: "09-palette",
     ready: `#root > div`,
     actions: [STABILIZE_CARET, OPEN_VAULT, { js: `__vr.key("k", { meta: true })`, ready: `[data-modal]` }],
