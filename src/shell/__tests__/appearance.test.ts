@@ -101,6 +101,28 @@ describe("appearance prefs", () => {
     ).toEqual({ theme: "system", fontSize: 21, contentWidth: 48, headingNumbering: false, fontProse: "", accentColor: "", paragraphIndent: false });
   });
 
+  it("清空字体与强调色后内联属性被移除，回落 token 默认", () => {
+    applyAppearance({
+      theme: "light",
+      fontSize: 17,
+      contentWidth: 68,
+      headingNumbering: false,
+      fontProse: "Songti SC, Georgia, serif",
+      accentColor: "#a8352a",
+      paragraphIndent: false,
+    });
+    expect(document.documentElement.style.getPropertyValue("--font-prose")).toBe(
+      "Songti SC, Georgia, serif",
+    );
+    expect(document.documentElement.style.getPropertyValue("--accent")).toBe(
+      "#a8352a",
+    );
+
+    applyAppearance({ ...DEFAULT_APPEARANCE, fontProse: "", accentColor: "" });
+    expect(document.documentElement.style.getPropertyValue("--font-prose")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--accent")).toBe("");
+  });
+
   it("applyAppearance 只改根元素 token", () => {
     applyAppearance({ theme: "dark", fontSize: 19, contentWidth: 80, headingNumbering: false, fontProse: "", accentColor: "", paragraphIndent: false });
     expect(document.documentElement.dataset.theme).toBe("dark");

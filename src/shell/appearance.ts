@@ -208,7 +208,16 @@ export function applyAppearance(prefs: Appearance): void {
   root.style.setProperty("--fs-prose", `${normalized.fontSize}px`);
   root.style.setProperty("--content-width", `${normalized.contentWidth}ch`);
   // v0.11.0：字体 / 强调色 / 段首缩进
-  if (normalized.fontProse) root.style.setProperty("--font-prose", normalized.fontProse);
-  if (normalized.accentColor) root.style.setProperty("--accent", normalized.accentColor);
+  // v0.16.1 缺陷修：清空字体或强调色时必须移除内联属性，否则上一次的值仍留在根元素上。
+  if (normalized.fontProse) {
+    root.style.setProperty("--font-prose", normalized.fontProse);
+  } else {
+    root.style.removeProperty("--font-prose");
+  }
+  if (normalized.accentColor) {
+    root.style.setProperty("--accent", normalized.accentColor);
+  } else {
+    root.style.removeProperty("--accent");
+  }
   root.style.setProperty("--paragraph-indent", normalized.paragraphIndent ? "2em" : "0");
 }

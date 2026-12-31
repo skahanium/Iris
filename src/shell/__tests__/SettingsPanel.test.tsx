@@ -64,6 +64,74 @@ describe("SettingsPanel", () => {
     });
   });
 
+  it("外观页按 主题 / 正文排版 / 启动 分组，三个分组标题都在", () => {
+    renderPanel();
+    const dialog = screen.getByTestId("settings-panel");
+    const groups = Array.from(
+      dialog.querySelectorAll<HTMLElement>("[data-settings-group]"),
+    );
+    expect(groups.map((el) => el.dataset.settingsGroup)).toEqual([
+      "theme",
+      "typography",
+      "startup",
+    ]);
+    within(groups[0]).getByText("主题");
+    within(groups[1]).getByText("正文排版");
+    within(groups[2]).getByText("启动");
+  });
+
+  it("正文排版六项在同一分组，按字号、栏宽、字体、强调色、段首缩进、章节编号排列", () => {
+    renderPanel();
+    const dialog = screen.getByTestId("settings-panel");
+    const typography = dialog.querySelector<HTMLElement>(
+      '[data-settings-group="typography"]',
+    );
+    expect(typography).not.toBeNull();
+    const keys = Array.from(
+      typography!.querySelectorAll<HTMLElement>("[data-settings-control]"),
+    ).map((el) => el.dataset.settingsControl);
+    expect(keys).toEqual([
+      "font-size",
+      "content-width",
+      "font-prose",
+      "accent-color",
+      "paragraph-indent",
+      "heading-numbering",
+    ]);
+    // 启动开关仍在（分组重排不丢启动分组）
+    const startup = dialog.querySelector<HTMLElement>(
+      '[data-settings-group="startup"]',
+    );
+    expect(
+      startup!.querySelector('[data-settings-control="auto-open-last-vault"]'),
+    ).not.toBeNull();
+  });
+
+  it("既有 data-settings-control 键保持不变", () => {
+    renderPanel();
+    const dialog = screen.getByTestId("settings-panel");
+    const keys = Array.from(
+      dialog.querySelectorAll<HTMLElement>("[data-settings-control]"),
+    )
+      .map((el) => el.dataset.settingsControl)
+      .sort();
+    expect(keys).toEqual([
+      "accent-color",
+      "auto-open-last-vault",
+      "content-width",
+      "font-prose",
+      "font-size",
+      "heading-numbering",
+      "nav-about",
+      "nav-appearance",
+      "nav-plugins",
+      "paragraph-indent",
+      "theme-dark",
+      "theme-light",
+      "theme-system",
+    ]);
+  });
+
   it("改主题/字号/栏宽只提交补丁", () => {
     const props = renderPanel();
     fireEvent.click(screen.getByRole("button", { name: "深色" }));
